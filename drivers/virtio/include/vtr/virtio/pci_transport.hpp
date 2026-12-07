@@ -1,0 +1,155 @@
+// Virtio over PCI, modern interface (VIRTIO 1.2 section 4.1): finds the common, notify,
+// ISR and device configuration structures through vendor capabilities, maps their BARs and
+// accesses them as MMIO. MSI-X entries are programmed here too.
+#pragma once
+
+#include <cstdint>
+#include <vtr/pci/pci.hpp>
+#include <vtr/virtio/transport.hpp>
+
+namespace vtr::virtio {
+
+inline constexpr std::uint16_t pci_vendor = 0x1af4;
+inline constexpr std::uint16_t pci_device_net_transitional = 0x1000, pci_device_net_modern = 0x1041;
+
+class pci_transport {
+public:
+  // `map(phys, size)` maps MMIO uncached and returns its address.
+  template <pci::config_access C, class Map>
+  bool probe(pci::device<C>& dev, Map&& map) noexcept {
+    dev.set_command(0x6); // memory space + bus master
+    for (std::uint8_t c = dev.find_capability(pci::cap::vendor); c;
+         c = dev.find_capability(pci::cap::vendor, c)) {
+      const std::uint8_t type = dev.read8(c + 3), bar_index = dev.read8(c + 4);
+      const std::uint32_t off = dev.read32(c + 8), len = dev.read32(c + 12);
+      if (bar_index > 5 || (type < 1 || type > 4))
+        continue;
+      const pci::bar b = dev.read_bar(bar_index);
+      if (!b.present() || !b.memory || std::uint64_t{off} + len > b.size)
+        continue;
+      auto* p = static_cast<volatile std::uint8_t*>(map(b.base + off, len));
+      switch (type) {
+      case 1:
+        if (!common_)
+          common_ = p;
+        break;
+      case 2:
+        if (!notify_) {
+          notify_ = p;
+          notify_mult_ = dev.read32(c + 16);
+          notify_len_ = len;
+        }
+        break;
+      case 3:
+        if (!isr_)
+          isr_ = p;
+        break;
+      case 4:
+        if (!device_) {
+          device_ = p;
+          device_len_ = len;
+        }
+        break;
+      default:
+        break;
+      }
+    }
+    if (!common_ || !notify_ || !isr_)
+      return false;
+    if (dev.read_msix(msix_)) {
+      const pci::bar tb = dev.read_bar(msix_.table_bar);
+      msix_table_ = static_cast<volatile std::uint32_t*>(
+          map(tb.base + msix_.table_offset, std::uint64_t{msix_.table_size} * 16));
+      dev.enable_msix(msix_, true);
+    }
+    return true;
+  }
+
+  // Programs MSI-X table entry `entry`; false without MSI-X.
+  bool set_msix(unsigned entry, std::uint64_t address, std::uint32_t data) noexcept {
+    if (!msix_table_ || entry >= msix_.table_size)
+      return false;
+    pci::write_msix_entry(msix_table_, entry, address, data);
+    return true;
+  }
+
+  void reset() noexcept {
+    w8(20, 0);
+    while (r8(20) != 0) {
+    }
+  }
+  std::uint8_t status() noexcept { return r8(20); }
+  void set_status(std::uint8_t s) noexcept { w8(20, s); }
+  std::uint64_t device_features() noexcept {
+    w32(0, 0);
+    const std::uint64_t lo = r32(4);
+    w32(0, 1);
+    return lo | (std::uint64_t{r32(4)} << 32);
+  }
+  void set_driver_features(std::uint64_t f) noexcept {
+    w32(8, 0);
+    w32(12, static_cast<std::uint32_t>(f));
+    w32(8, 1);
+    w32(12, static_cast<std::uint32_t>(f >> 32));
+  }
+  std::uint16_t queue_max(std::uint16_t q) noexcept {
+    w16(22, q);
+    return r16(24);
+  }
+  void setup_queue(std::uint16_t q, std::uint16_t size, std::uint64_t desc, std::uint64_t driver,
+                   std::uint64_t device, std::uint16_t vector) noexcept {
+    w16(22, q);
+    w16(24, size);
+    w16(26, vector);
+    w64(32, desc);
+    w64(40, driver);
+    w64(48, device);
+    queue_notify_off_[q & 7] = r16(30);
+  }
+  void enable_queue(std::uint16_t q) noexcept {
+    w16(22, q);
+    w16(28, 1);
+  }
+  void set_config_vector(std::uint16_t v) noexcept { w16(16, v); }
+  void notify(std::uint16_t q) noexcept {
+    const std::uint64_t off = std::uint64_t{queue_notify_off_[q & 7]} * notify_mult_;
+    if (off + 2 <= notify_len_)
+      *reinterpret_cast<volatile std::uint16_t*>(notify_ + off) = q;
+  }
+  std::uint8_t config8(std::uint16_t off) noexcept {
+    return device_ && off < device_len_ ? device_[off] : 0;
+  }
+  std::uint8_t isr() noexcept { return *isr_; }
+
+private:
+  std::uint8_t r8(unsigned o) noexcept { return common_[o]; }
+  std::uint16_t r16(unsigned o) noexcept {
+    return *reinterpret_cast<volatile std::uint16_t*>(common_ + o);
+  }
+  std::uint32_t r32(unsigned o) noexcept {
+    return *reinterpret_cast<volatile std::uint32_t*>(common_ + o);
+  }
+  void w8(unsigned o, std::uint8_t v) noexcept { common_[o] = v; }
+  void w16(unsigned o, std::uint16_t v) noexcept {
+    *reinterpret_cast<volatile std::uint16_t*>(common_ + o) = v;
+  }
+  void w32(unsigned o, std::uint32_t v) noexcept {
+    *reinterpret_cast<volatile std::uint32_t*>(common_ + o) = v;
+  }
+  void w64(unsigned o, std::uint64_t v) noexcept {
+    w32(o, static_cast<std::uint32_t>(v));
+    w32(o + 4, static_cast<std::uint32_t>(v >> 32));
+  }
+
+  volatile std::uint8_t* common_ = nullptr;
+  volatile std::uint8_t* notify_ = nullptr;
+  volatile std::uint8_t* isr_ = nullptr;
+  volatile std::uint8_t* device_ = nullptr;
+  std::uint32_t notify_mult_ = 0, notify_len_ = 0, device_len_ = 0;
+  std::uint16_t queue_notify_off_[8]{};
+  pci::msix_info msix_{};
+  volatile std::uint32_t* msix_table_ = nullptr;
+};
+static_assert(transport<pci_transport>);
+
+} // namespace vtr::virtio

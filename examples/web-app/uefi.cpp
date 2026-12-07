@@ -1,0 +1,172 @@
+// Composition root: bootable x86-64 UEFI image. The platform hands over the machine; this
+// file finds the virtio-net device on PCI, wires its MSI-X interrupt to the executor's
+// interrupt source, and runs the native stack, DHCP client and the same app as the Linux
+// compositions. Diagnostics go to the serial console.
+#include "app.hpp"
+
+#include <vtr/dhcp/dhcp.hpp>
+#include <vtr/exec/event_loop.hpp>
+#include <vtr/exec/interrupt.hpp>
+#include <vtr/net/device.hpp>
+#include <vtr/net/host_adapters.hpp>
+#include <vtr/platform/platform.hpp>
+#include <vtr/telemetry/counters.hpp>
+#include <vtr/virtio/net.hpp>
+#include <vtr/virtio/pci_transport.hpp>
+
+using namespace vtr;
+
+namespace {
+using nic_type = virtio::net_device<virtio::pci_transport, platform::identity_dma>;
+using dhcp_client = dhcp::client<net::udp_socket, exec::executor, net::dhcp_host_adapter>;
+
+fixed_buffer_pool<16384, 40> conn_pool;
+fixed_buffer_pool<4096, 40> resp_pool;
+fixed_buffer_pool<2048, 16> mdns_pool;
+fixed_buffer_pool<2048, 8> dhcp_pool;
+fixed_buffer_pool<2048, 256> tx_pool;
+fixed_buffer_pool<2048, 256> rx_pool; // 128 posted to the device, the rest for swaps
+constexpr net::stack_config stack_cfg{};
+alignas(64) std::byte tcp_memory[net::stack::tcp_memory_needed(stack_cfg)];
+constexpr unsigned nic_line = 0;
+
+struct env {
+  exec::executor& ex;
+  net::stack& st;
+  net::tcp_listener& listener;
+  net::udp_socket& mdns;
+  dhcp_client& dhcp;
+
+  exec::executor& timers() { return ex; }
+  exec::executor& spawner() { return ex; }
+  net::tcp_listener& http_listener() { return listener; }
+  net::udp_socket& mdns_socket() { return mdns; }
+  io::ipv4_address address() const noexcept { return st.interface().address; }
+  buffer_pool& conn_pool() { return ::conn_pool; }
+  buffer_pool& resp_pool() { return ::resp_pool; }
+  buffer_pool& mdns_pool() { return ::mdns_pool; }
+  const char* name() const { return "uefi-virtio"; }
+  const char* hostname() const { return "vtr"; }
+  task<void> configure_network(io::cancel_token stop) { co_await dhcp.run(stop); }
+};
+
+void to_serial(void*, std::string_view s) noexcept { platform::write(s.data(), s.size()); }
+
+long long ms(time::instant t) { return static_cast<long long>(t.ns / 1'000'000); }
+
+// Boot-to-ready milestones on the serial console, and counters every 30 s.
+task<void> monitor(exec::executor& ex, net::stack& st, nic_type& nic, web_app::app<env>& a,
+                   io::cancel_token stop) {
+  io::ipv4_address last{};
+  bool serving = false;
+  time::instant next_dump = ex.now() + time::seconds(30);
+  while (!stop.requested()) {
+    if (st.interface().address != last) {
+      last = st.interface().address;
+      char text[16];
+      text[io::format(last, text)] = 0;
+      platform::print("address %s at %lld ms since power-on\n", text, ms(ex.now()));
+    }
+    if (!serving && a.responder.current() == mdns::state::serving) {
+      serving = true;
+      platform::print("ready: %s.local serving HTTP at %lld ms since power-on\n",
+                      a.responder.hostname(), ms(ex.now()));
+    }
+    if (ex.now() >= next_dump) {
+      next_dump = ex.now() + time::seconds(30);
+      const auto& s = st.stats();
+      const auto& n = nic.stats();
+      const telemetry::counter c[] = {
+          {"net.rx_frames", s.rx_frames},   {"net.tx_frames", s.tx_frames},
+          {"net.rx_dropped", s.rx_dropped}, {"virtio.tx_full", n.tx_full},
+          {"virtio.bad_used", n.bad_used},  {"http.requests", a.http_stats.requests}};
+      telemetry::dump("vtr", c, to_serial, nullptr);
+    }
+    (void)co_await ex.sleep_for(time::milliseconds(20), stop);
+  }
+}
+
+task<void> main_task(exec::executor& ex, net::stack& st, nic_type& nic, web_app::app<env>& a,
+                     io::cancel_source& stop) {
+  ex.spawn(net::receive_loop(st, nic, rx_pool, stop.token()));
+  ex.spawn(monitor(ex, st, nic, a, stop.token()));
+  co_await a.run(stop.token());
+}
+
+struct found_device {
+  bool found = false;
+  pci::address addr{};
+};
+} // namespace
+
+int vtr::platform::app_main() noexcept {
+  platform::print_boot_timing();
+  platform::tsc_clock clock;
+  exec::fixed_executor<256> ex{time::clock_ref(clock)};
+  exec::interrupt_source irq(ex);
+  platform::set_interrupt_sink(&irq);
+
+  platform::port_config_access cfg;
+  found_device nicdev;
+  pci::enumerate(cfg, [&](pci::device<platform::port_config_access>& d) {
+    if (!nicdev.found && d.vendor() == virtio::pci_vendor &&
+        (d.device_id() == virtio::pci_device_net_modern ||
+         d.device_id() == virtio::pci_device_net_transitional)) {
+      nicdev = {true, d.addr()};
+    }
+  });
+  if (!nicdev.found) {
+    platform::print("no virtio-net device\n");
+    return 1;
+  }
+  pci::device<platform::port_config_access> pdev(cfg, nicdev.addr);
+  virtio::pci_transport transport;
+  if (!transport.probe(pdev, [](std::uint64_t phys, std::uint64_t size) {
+        return platform::map_mmio(phys, size);
+      })) {
+    platform::print("virtio-net: no modern interface\n");
+    return 1;
+  }
+  const auto msg = platform::msi_for_line(nic_line);
+  if (!transport.set_msix(0, msg.address, msg.data)) {
+    platform::print("virtio-net: no MSI-X\n");
+    return 1;
+  }
+  auto dma_mem = platform::memory().allocate(nic_type::memory_needed(256), 4096);
+  if (!dma_mem)
+    return 1;
+  platform::identity_dma dma;
+  static nic_type nic;
+  virtio::net_config nc;
+  nc.rx_vector = 0;
+  if (auto r = nic.init(transport, dma, *dma_mem, rx_pool, nc); !r) {
+    platform::print("virtio-net: init failed (%d)\n", static_cast<int>(r.error()));
+    return 1;
+  }
+  const auto mac = nic.mac();
+  platform::print("virtio-net %02x:%02x:%02x:%02x:%02x:%02x, queue %u, at %lld ms since power-on\n",
+                  mac.bytes[0], mac.bytes[1], mac.bytes[2], mac.bytes[3], mac.bytes[4],
+                  mac.bytes[5], nic.queue_size(), ms(clock.now()));
+
+  net::stack_config scfg = stack_cfg;
+  scfg.mac = mac;
+  static net::stack st(scfg, time::clock_ref(clock), tx_pool, tcp_memory);
+  net::attach_device(st, nic);
+  auto listener = st.tcp_listen(80);
+  auto mdns_sock = st.udp_bind(mdns::port);
+  auto dhcp_sock = st.udp_bind(dhcp::client_port);
+  if (!listener || !mdns_sock || !dhcp_sock)
+    return 1;
+  st.join_group(mdns::group);
+  net::dhcp_host_adapter host(st);
+  dhcp::config dc;
+  dc.hostname = "vtr";
+  dc.xid_seed = static_cast<std::uint32_t>(clock.now().ns);
+  static dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc);
+  static env e{ex, st, *listener, *mdns_sock, dhcp};
+  static web_app::app<env> a(e);
+  io::cancel_source stop;
+  platform::idle_source idle;
+  exec::run(ex, main_task(ex, st, nic, a, stop), idle, irq, nic, st);
+  return 0;
+}

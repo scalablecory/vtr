@@ -35,5 +35,7 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0016](0016-single-core-scheduling.md) | Single-core scheduling and freestanding frame policy | accepted (single core) |
 | [0017](0017-io-uring-backend.md) | io_uring backend | accepted (first cut) |
 | [0018](0018-platform-abstraction.md) | Platform abstraction, x86-64 UEFI | accepted (first cut) |
+| [0019](0019-network-stack-scope.md) | Network stack scope and policies for M1 | accepted (first cut) |
+| [0020](0020-virtio-net-and-m1-composition.md) | virtio-net driver and M1 composition | accepted (first cut) |
 
 Records are added to this index as they land.

@@ -42,6 +42,15 @@ __attribute__((no_builtin)) int memcmp(const void* a, const void* b, std::size_t
 __attribute__((no_builtin)) int bcmp(const void* a, const void* b, std::size_t n) {
   return memcmp(a, b, n);
 }
+// Named through an asm label: <cstring> declares C++ overloads of memchr.
+void* vtr_memchr(const void* s, int c, std::size_t n) __asm__("memchr");
+__attribute__((no_builtin)) void* vtr_memchr(const void* s, int c, std::size_t n) {
+  auto* p = static_cast<const unsigned char*>(s);
+  for (std::size_t i = 0; i < n; ++i)
+    if (p[i] == static_cast<unsigned char>(c))
+      return const_cast<unsigned char*>(p + i);
+  return nullptr;
+}
 __attribute__((no_builtin)) std::size_t strlen(const char* s) {
   std::size_t n = 0;
   while (s[n])
@@ -70,6 +79,11 @@ void vtr_frame_deallocate(void* p, std::size_t) noexcept {
   vtr::platform::detail::heap->deallocate(p);
 }
 }
+
+// libstdc++ calls this when a noexcept boundary or a hardened precondition fails.
+namespace std {
+void terminate() noexcept { vtr_panic_handler("std::terminate", "", 0); }
+} // namespace std
 
 // Library code does not use the general-purpose heap, but deleting destructors of
 // polymorphic types reference these.

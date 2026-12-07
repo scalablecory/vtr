@@ -42,10 +42,11 @@ first is the subset needed for M1.
 | `uring` | Native Linux io_uring backend | 2, 7 |
 | `pci`, `acpi` | Hardware discovery | 3 |
 | `ethernet`, `ip`, `udp`, `tcp` | Native network stack cores | 4, 9 |
+| `netstack` | Integration of the cores into one interface's stack, sockets on the I/O contracts | 4, 9 |
 | `dhcp` | DHCPv4 client, later DHCPv6 | 4, 9 |
 | `mdns` | mDNS responder, later DNS-SD | 4, 9 |
 | `http` | HTTP/1.1, then HTTP/2 and HTTP/3, client and server | 5, 11 |
-| `platform` | Composition root for bootable applications | 6 |
+| `platform` | Composition root for bootable applications (today `platforms/x86_64-uefi`) | 3, 6 |
 | `telemetry` | Metrics, tracing, diagnostics | 6 |
 | `topology` | CPU, cache, NUMA and device topology discovery | 7 |
 | `collections` | Specialized queues, maps and rings | As needed |

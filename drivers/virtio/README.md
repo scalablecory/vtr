@@ -1,0 +1,42 @@
+# virtio
+
+Status: experimental (0.1.0). Decision 0020.
+
+Virtio 1.2 drivers, independent of any platform: they reach the device through the
+`virtio::transport` concept and map buffers through a `dma_mapper`.
+
+- `vtr/virtio/transport.hpp`: the transport concept, status and feature bits.
+- `vtr/virtio/pci_transport.hpp`: modern virtio-pci (vendor capabilities, MMIO common,
+  notify, ISR and device config; MSI-X table programming).
+- `vtr/virtio/virtqueue.hpp`: split virtqueue, driver side.
+- `vtr/virtio/net.hpp`: `virtio::net_device<Transport, Dma>`, one queue pair, an
+  `io::packet_device` and `io::event_source`.
+
+## Ownership and lifetime
+Every lease posted to the device stays owned by the driver until the used ring returns it,
+or until `shutdown()` (also the destructor) resets the device and then releases it. Receive
+swaps the caller's empty lease into the ring for the filled one. Transmit takes ownership;
+a full ring fails with `no_buffer_space`. Used entries naming slots that are not in flight
+are ignored and counted (`bad_used`).
+
+## Cancellation
+A canceled receive completes with `error::canceled` at the next `poll()`; its lease is
+returned to the caller.
+
+## Locality and concurrency
+Single core. Interrupts (MSI-X entry `rx_vector`) only need to wake the core; the run loop
+polls the driver. Transmit interrupts are suppressed.
+
+## Allocation
+None. DMA memory for the rings (`memory_needed(queue_size)`) and the receive pool are
+supplied by the caller.
+
+## Not yet
+Legacy/transitional interface, packed virtqueues, event index, offloads, multiqueue,
+virtio-blk (phase 12).
+
+## Verification
+`tests/virtio_test.cpp` against a simulated device model (`tests/sim_device.hpp`):
+initialization and negotiation failures, the packet contract, ring wraparound with
+out-of-order completion, hostile used ids, backpressure, small receive buffers, shutdown.
+On QEMU: the `m1_uefi` acceptance test.

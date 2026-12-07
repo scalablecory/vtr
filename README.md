@@ -5,8 +5,8 @@ A from-scratch C++23 ecosystem of independently shippable, coroutine-native syst
 composed into a self-contained application image that boots directly on a VM or on physical
 hardware, with no guest operating system.
 
-> **Status: experimental.** Work is in progress toward the first milestone; no API is final,
-> and no performance or platform support is claimed. See [PLAN.md](PLAN.md) for status.
+> **Status: experimental.** The first milestone (M1) is reached; no API is final, and no
+> performance or platform support is claimed. See [PLAN.md](PLAN.md) for status.
 
 ## The idea
 
@@ -82,11 +82,13 @@ full planned set is listed in [libraries/README.md](libraries/README.md).
 ## First milestone
 
 M1 is one application that configures itself with DHCPv4, answers mDNS for its host name, and
-serves an HTTP response containing a greeting and its uptime. The same source is built two
+serves an HTTP response containing a greeting and its uptime. The same source is built three
 ways: as an image that boots on QEMU with no guest OS, using the project's own drivers and
-TCP/IP stack, and as an ordinary Linux process on io_uring. Every I/O abstraction therefore
-has an OS and a no-OS implementation from the start, and most development and testing
-happens on Linux. M1 is verified by automated tests and needs no physical hardware; nothing
+TCP/IP stack; as an ordinary Linux process on io_uring sockets; and as a Linux process
+running the native stack over a TAP device (the development vehicle for the no-OS path).
+All three pass the automated acceptance test in [examples/web-app](examples/web-app/README.md).
+Every I/O abstraction therefore has an OS and a no-OS implementation from the start, and most
+development and testing happens on Linux. M1 is verified by automated tests and needs no physical hardware; nothing
 in the plan before the final, open-ended hardware phases depends on owning a board.
 
 ## Building

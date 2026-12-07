@@ -1,0 +1,39 @@
+// The transport concept: how a virtio driver reaches its device's registers. Implemented by
+// the PCI transport (pci_transport.hpp) and by the simulated device model in tests.
+#pragma once
+
+#include <concepts>
+#include <cstdint>
+
+namespace vtr::virtio {
+
+namespace status {
+inline constexpr std::uint8_t acknowledge = 1, driver = 2, driver_ok = 4, features_ok = 8,
+                              needs_reset = 64, failed = 128;
+}
+namespace feature {
+inline constexpr std::uint64_t version_1 = std::uint64_t{1} << 32;
+inline constexpr std::uint64_t access_platform = std::uint64_t{1} << 33;
+inline constexpr std::uint64_t net_mac = std::uint64_t{1} << 5;
+inline constexpr std::uint64_t net_status = std::uint64_t{1} << 16;
+} // namespace feature
+inline constexpr std::uint16_t no_vector = 0xffff;
+
+template <class T>
+concept transport = requires(T& t, std::uint16_t q, std::uint64_t a, std::uint8_t s) {
+  t.reset();
+  { t.status() } -> std::same_as<std::uint8_t>;
+  t.set_status(s);
+  { t.device_features() } -> std::same_as<std::uint64_t>;
+  t.set_driver_features(a);
+  { t.queue_max(q) } -> std::same_as<std::uint16_t>;
+  // size, descriptor area, driver (avail) area, device (used) area, MSI-X vector
+  t.setup_queue(q, q, a, a, a, q);
+  t.enable_queue(q);
+  t.set_config_vector(q);
+  t.notify(q);
+  { t.config8(q) } -> std::same_as<std::uint8_t>;
+  { t.isr() } -> std::same_as<std::uint8_t>;
+};
+
+} // namespace vtr::virtio

@@ -8,6 +8,7 @@ Starts the composition in an unprivileged network namespace, resolves its name w
 resolved address, and checks that the uptime advances. For linux-tap and uefi the app gets
 its address from dnsmasq over DHCP.
 """
+import http.client
 import os
 import re
 import shutil
@@ -130,7 +131,7 @@ def main():
                        '-drive', 'if=pflash,format=raw,file=' + vars_,
                        '-drive', 'format=raw,file=' + target,
                        '-netdev', 'tap,id=n0,ifname=tap0,script=no,downscript=no',
-                       '-device', 'virtio-net-pci,netdev=n0,mac=02:76:74:72:00:02',
+                       '-device', 'virtio-net-pci,netdev=n0,mac=02:76:74:72:00:02,romfile=',
                        '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04']
             app = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT)
             procs.append(('app', app, out))
@@ -149,6 +150,19 @@ def main():
             raise RuntimeError('uptime did not advance: %d then %d' % (up1, up2))
         if 'requests: 2' not in body2:
             raise RuntimeError('request counter wrong: %r' % body2)
+        # A second, independent HTTP client (Python's http.client) on one kept-alive
+        # connection: two requests, the second a 404.
+        c = http.client.HTTPConnection(addr, 80, timeout=5)
+        c.request('GET', '/')
+        r = c.getresponse()
+        if r.status != 200 or b'Hello from vtr!' not in r.read():
+            raise RuntimeError('http.client GET / failed: %d' % r.status)
+        c.request('GET', '/nope')
+        r = c.getresponse()
+        r.read()
+        if r.status != 404:
+            raise RuntimeError('http.client GET /nope: %d' % r.status)
+        c.close()
         # ICMP echo and a 404 through the same path.
         if kind != 'linux-sockets':
             subprocess.run(['ping', '-c', '1', '-W', '2', addr], check=True, capture_output=True)

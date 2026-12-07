@@ -4,7 +4,7 @@ This is the working roadmap for vtr. It is derived from the draft architecture p
 (December 2026), which is itself not final: phase order, library names and scope are expected
 to change as research and prototypes come in. Update this file when they do.
 
-Last updated: 2026-12-06
+Last updated: 2026-12-06 (M1 reached)
 
 ## Status
 
@@ -14,9 +14,9 @@ Last updated: 2026-12-06
 | 1 | Buffers, allocation interfaces, I/O contracts, time, simulation | Host | Done |
 | 2 | Cooperative executor, async synchronization and io_uring backend, single core | Host | Done |
 | 3 | Native boot on QEMU | QEMU | Done |
-| 4 | IPv4 network cores: Ethernet, ARP, IPv4, UDP, TCP, DHCPv4, mDNS | Host | Not started |
-| 5 | HTTP/1.1 | Host | Not started |
-| 6 | VirtIO-net and the web application on QEMU and on Linux (**M1**) | Host, QEMU | Not started |
+| 4 | IPv4 network cores: Ethernet, ARP, IPv4, UDP, TCP, DHCPv4, mDNS | Host | Done |
+| 5 | HTTP/1.1 | Host | Done (streaming bodies and retain/detach/forward carried into phase 7) |
+| 6 | VirtIO-net and the web application on QEMU and on Linux (**M1**) | Host, QEMU | Done |
 | 7 | Multicore executor, HTTP client, standalone library releases (**M2**) | Host | Not started |
 | 8 | Second architecture and a constrained no-heap profile, on QEMU (**M3**) | QEMU | Not started |
 | 9 | Protocol completeness: IPv6, full TCP feature set, DNS | Host, QEMU | Not started |
@@ -299,7 +299,8 @@ Libraries: `ethernet`, `ip`, `udp`, `tcp`, `dhcp`, `mdns`.
 - [x] Interoperability on the host through TAP: ping, a Linux TCP peer, a real DHCP server,
       `avahi` or `systemd-resolved` resolving the mDNS name. (dnsmasq, curl, ping; the name is
       resolved by an independent querier and `dig`, since avahi cannot run unprivileged.)
-- [ ] A dated standards register of the RFCs and errata implemented.
+- [x] A dated standards register of the RFCs and errata implemented
+      ([research/protocols/standards.md](research/protocols/standards.md)).
 
 Exit criteria: the stack survives the simulation fault matrix; a Linux process attached to
 TAP obtains a lease, is resolvable by name, and exchanges TCP data with the kernel's stack;
@@ -317,15 +318,17 @@ finished.
       fast paths for x86-64 and AArch64 may land here or in phase 7.
 - [ ] Connection and request model as concepts: the logical exchange, admission, streaming
       bodies, deadlines, cancellation. Pipelining and trailers may follow in phase 7.
-      (Done except streaming bodies: bodies must fit the connection buffer.)
+      (Done except streaming bodies, carried into phase 7: bodies must fit the connection
+      buffer.)
 - [ ] Zero-copy header and body access with explicit borrow, retain, detach and forward
-      operations, and retention budgets that charge backing capacity. (Borrow only so far.)
+      operations, and retention budgets that charge backing capacity. (Borrow only so far;
+      the rest is carried into phase 7.)
 - [x] Limits on header size, field count, body size and connection resources; defenses
       against ambiguous framing and request smuggling; slow-peer handling.
 - [x] Transport adapter concept, with adapters for the simulated byte stream, io_uring TCP
       sockets and the phase 4 TCP. No dependency on the project's executor, `uring` or TCP
       in the core.
-- [ ] Parser fuzzing; interoperability tests against independent clients over both
+- [x] Parser fuzzing; interoperability tests against independent clients over both
       transports.
 
 Exit criteria: the server answers `curl` and a second independent client over io_uring
@@ -336,19 +339,19 @@ links no TCP, `uring`, executor or platform code.
 
 Goal: put phases 2 to 5 together, on QEMU and on Linux, from one application source.
 
-- [ ] `virtio`: PCI transport, feature negotiation, virtqueues, virtio-net with a single
+- [x] `virtio`: PCI transport, feature negotiation, virtqueues, virtio-net with a single
       queue pair, device reset and in-flight buffer lifetime. Tested first against a
       simulated device model.
-- [ ] `platform`: the composition root that wires boot, memory, interrupts, the driver, the
+- [x] `platform`: the composition root that wires boot, memory, interrupts, the driver, the
       network stack and the executor around an application.
-- [ ] `examples/web-app`: DHCPv4, mDNS and the HTTP server as concurrent tasks; the response
+- [x] `examples/web-app`: DHCPv4, mDNS and the HTTP server as concurrent tasks; the response
       carries the greeting and the uptime. One application source with three composition
       roots: bootable on QEMU, Linux on io_uring sockets, and Linux with the native stack on
       TAP. Network configuration is a capability the composition supplies, so the Linux
       sockets build starts no DHCP client and carries no code for one.
 - [x] `telemetry` first cut: counters dumped over serial or stderr, so diagnosing the network
       stack does not need the network stack.
-- [ ] The M1 acceptance test in CI for all three compositions, plus boot-to-ready timing and
+- [x] The M1 acceptance test in CI for all three compositions, plus boot-to-ready timing and
       per-composition footprint reports with the cross-linkage checks from the M1 definition.
 
 Exit criteria: M1 reached.
@@ -367,7 +370,9 @@ Libraries: `topology` (hosted provider); multicore additions to `executor`, `syn
 - [ ] `topology`: hosted discovery of CPUs, caches and NUMA nodes, with a single-node
       fallback.
 - [ ] Core-local allocator caches and batched remote-return of cross-core frees.
-- [ ] HTTP: client, pipelining, trailers, SIMD fast paths.
+- [ ] HTTP: client, trailers exposed to handlers, SIMD fast paths; from phase 5, streaming
+      request and response bodies and retain/detach/forward with retention budgets.
+      (Server-side pipelining landed in phase 5.)
 - [ ] `examples/hosted-http-client`, and a reverse-proxy example that forwards body chunks
       without copying.
 - [ ] Bring each M1-path library up to the independent release criteria.

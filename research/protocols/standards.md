@@ -1,0 +1,30 @@
+# Standards register
+
+The RFCs (and other specifications) the implementation follows, with the parts implemented
+and the deviations. Dated; update the date of an entry when its scope changes. Errata: none
+of the verified errata for these documents is implemented specifically yet; entries say so
+where an erratum is known to matter.
+
+| Specification | Library | Implemented | Not implemented / deviations | Date |
+|---|---|---|---|---|
+| IEEE 802.3 Ethernet II framing | ethernet | Ethernet II header, VLAN-tagged frames dropped | 802.1Q, jumbo frames | 2026-12-06 |
+| RFC 826 ARP | ethernet, netstack | Request/reply, bounded neighbor cache with retries and expiry, frames parked during resolution (16) | Proxy ARP | 2026-12-06 |
+| RFC 5227 IPv4 address conflict detection | netstack, dhcp | ARP probe of a DHCP-offered address, conflict reported to DHCP (DECLINE); gratuitous announcement on configure | Ongoing defense after configuration | 2026-12-06 |
+| RFC 791 IPv4 | ip, netstack | Header parse/validate, checksum, one interface with netmask and gateway, TTL | Options are skipped, fragments are dropped (counted) rather than reassembled (decision 0019) | 2026-12-06 |
+| RFC 1122 host requirements | ip, tcp, netstack | Silent discard of invalid datagrams, broadcast handling, TCP items listed below | Source routing, IP options processing | 2026-12-06 |
+| RFC 792 ICMP | ip, netstack | Echo reply | Destination unreachable generation and processing | 2026-12-06 |
+| RFC 1112 / RFC 2236 IGMPv2 | ip, netstack | Membership reports on join and in reply to queries; multicast MAC mapping | Leave messages, IGMPv3 | 2026-12-06 |
+| RFC 768 UDP | udp, netstack | Checksum generation and verification (zero accepted on receive) | | 2026-12-06 |
+| RFC 9293 TCP | tcp | Full state machine, wrapping sequence arithmetic, MSS option, retransmission, flow control, zero-window persist, TIME-WAIT, RST validation | Window scaling, SACK, timestamps (phase 9); urgent data is ignored; no Nagle and no delayed ACK (decision 0019) | 2026-12-06 |
+| RFC 6298 RTO | tcp | SRTT/RTTVAR, Karn's rule, exponential backoff, 1 s minimum | | 2026-12-06 |
+| RFC 5681 congestion control | tcp | Slow start, congestion avoidance, fast retransmit/recovery behind a replaceable interface | | 2026-12-06 |
+| RFC 6582 NewReno | tcp | Partial ACK handling | | 2026-12-06 |
+| RFC 5961 blind-attack mitigation | tcp | Challenge ACKs for in-window RST and SYN | ACK throttling of challenge ACKs | 2026-12-06 |
+| RFC 6528 ISN generation | tcp | Clock-driven ISN with a per-connection offset | The offset is not a keyed cryptographic PRF yet (no crypto before phase 10; decision 0019) | 2026-12-06 |
+| RFC 2131 DHCPv4 | dhcp | INIT, SELECTING, REQUESTING, BOUND, RENEWING, REBINDING, expiry, NAK, DECLINE, retransmission backoff | INIT-REBOOT, RELEASE, INFORM, relays | 2026-12-06 |
+| RFC 2132 DHCP options | dhcp | 1, 3, 6, 12, 50, 51, 53, 54, 55, 57, 58, 59, 61 | Option overload (52) messages are ignored | 2026-12-06 |
+| RFC 1035 DNS messages | mdns (dns codec) | Header, names with compression (bounded), questions, resource records | | 2026-12-06 |
+| RFC 6762 mDNS | mdns | Probing (QU first), tie-breaking, renaming, announcing, multicast/QU/legacy unicast answers, known-answer suppression, one-second multicast rate limit | Goodbye packets, NSEC, response aggregation delay, cache (responder only) | 2026-12-06 |
+| RFC 9110 HTTP semantics | http | Methods as tokens, status codes and reasons used, Content-Length, Expect: 100-continue, HEAD | Conditional and range requests, Date field (no wall clock) | 2026-12-06 |
+| RFC 9112 HTTP/1.1 | http | Request line, field syntax, persistent connections, pipelining, chunked transfer coding with extensions and trailers (discarded), smuggling defenses of section 6.3 by rejection | obs-fold and bare LF are rejected, not tolerated | 2026-12-06 |
+| VIRTIO 1.2 | virtio | PCI modern transport, split virtqueues, device initialization (3.1.1), virtio-net with VERSION_1 and MAC | Legacy and transitional interfaces, packed virtqueues, event index, offloads, multiqueue | 2026-12-06 |
