@@ -151,6 +151,11 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   (`m1_sim_exhaustion` measures it); the stack sheds the excess by dropping SYNs and
   recovers fully afterwards. Per-peer caps and adaptive timeouts are candidates for the
   phase 12 hardening work (not scheduled; the owner decides).
+- **Orphaned FIN-WAIT-2**: a connection the application has closed waits at most
+  `tcp::config::orphan_fin_timeout` (60 s, Linux's `tcp_fin_timeout`) for the peer's FIN,
+  then is dropped silently. Without it a peer that never closes (the soak test's
+  kept-alive client in CLOSE-WAIT) held a connection slot forever. A connection the
+  application still holds after `shutdown_write` waits as long as the application likes.
 
 ## Consequences
 Each of these costs code in compositions that link the native stack; the footprint gates

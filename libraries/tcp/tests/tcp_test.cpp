@@ -188,6 +188,32 @@ TEST_CASE("tcp: handshake, bidirectional transfer and orderly close") {
   CHECK(h.now >= instant{seconds(60).ns});
 }
 
+TEST_CASE("tcp: an orphaned connection waits a bounded time in FIN-WAIT-2") {
+  // The peer acknowledges our FIN but never sends its own (a client that left a kept-alive
+  // connection in CLOSE-WAIT). A half-closed connection the application still holds waits
+  // as long as it likes; an orphaned one is dropped after orphan_fin_timeout.
+  for (bool orphaned : {false, true}) {
+    harness h;
+    h.connect();
+    h.c[0].shutdown_write();
+    if (orphaned)
+      h.c[0].orphan(h.now);
+    REQUIRE(h.run_until([&] { return h.c[1].eof(); }));
+    REQUIRE(h.run_until([&] { return h.c[0].current() == tcp::state::fin_wait_2; }));
+    const instant entered = h.now;
+    h.run_until([&] { return h.c[0].finished(); });
+    if (orphaned) {
+      CHECK(h.c[0].finished());
+      CHECK(h.now >= entered + seconds(60));
+      CHECK(h.now < entered + seconds(61));
+      CHECK(!h.c[0].error().has_value()); // dropped silently, like TIME-WAIT's end
+    } else {
+      CHECK(h.c[0].current() == tcp::state::fin_wait_2);
+    }
+    CHECK(h.c[1].current() == tcp::state::close_wait);
+  }
+}
+
 TEST_CASE("tcp: sequence numbers wrap during a transfer") {
   harness h;
   h.connect(0xffffff00u, 0xfffffff0u);

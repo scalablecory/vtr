@@ -495,9 +495,11 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
   // FIN acknowledged?
   const bool fin_acked = fin_sent_ && snd_una_ == data_end() + 1;
   if (fin_acked) {
-    if (state_ == state::fin_wait_1)
+    if (state_ == state::fin_wait_1) {
       state_ = state::fin_wait_2;
-    else if (state_ == state::closing)
+      if (orphaned_)
+        time_wait_deadline_ = now + cfg_.orphan_fin_timeout;
+    } else if (state_ == state::closing)
       enter_time_wait(now);
     else if (state_ == state::last_ack)
       enter_closed(std::nullopt);
@@ -893,6 +895,12 @@ void connection::shutdown_write() noexcept {
   default:
     break;
   }
+}
+
+void connection::orphan(time::instant now) noexcept {
+  orphaned_ = true;
+  if (state_ == state::fin_wait_2 && time_wait_deadline_ == time::instant::max())
+    time_wait_deadline_ = now + cfg_.orphan_fin_timeout;
 }
 
 void connection::abort() noexcept {

@@ -195,6 +195,11 @@ struct config {
   unsigned max_retransmissions = 12;
   unsigned max_syn_retransmissions = 6;
   time::duration time_wait = time::seconds(60); // 2 MSL
+  // How long an orphaned connection (the application has closed it: orphan()) may wait in
+  // FIN-WAIT-2 for the peer's FIN before it is dropped silently. RFC 9293 sets no limit,
+  // but without one a peer that never closes holds the slot forever (Linux's
+  // tcp_fin_timeout, also 60 s by default, RFC 9293 3.10.7 note).
+  time::duration orphan_fin_timeout = time::seconds(60);
   time::duration persist_min = time::milliseconds(500);
   // Nagle's algorithm is on unless `nodelay` (RFC 1122 4.2.3.4: MUST be possible to turn
   // off per connection).
@@ -292,6 +297,9 @@ public:
   void set_quickack(bool on) noexcept { cfg_.quickack = on; }
   void set_keepalive(bool on, time::instant now) noexcept;
   void abort() noexcept; // sends RST (if synchronized) and closes
+  // The application has closed its side for good (after shutdown_write): in FIN-WAIT-2
+  // the connection now waits at most `orphan_fin_timeout` for the peer's FIN.
+  void orphan(time::instant now) noexcept;
 
   [[nodiscard]] state current() const noexcept { return state_; }
   [[nodiscard]] bool established_once() const noexcept { return established_once_; }
@@ -388,6 +396,7 @@ private:
   seq recover_{};
   unsigned dup_acks_ = 0;
   bool established_once_ = false;
+  bool orphaned_ = false;
   std::optional<io::error> error_{};
   std::optional<io::error> soft_error_{};
   connection_stats stats_{};
