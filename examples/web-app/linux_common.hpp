@@ -12,6 +12,7 @@
 #include <vtr/random/generator.hpp>
 #include <vtr/random/getrandom.hpp>
 #include <vtr/telemetry/counters.hpp>
+#include <vtr/uring/ring.hpp>
 
 namespace web_app::linux_host {
 
@@ -84,6 +85,15 @@ inline vtr::random::key new_key() {
 
 inline void to_stderr(void*, std::string_view s) noexcept {
   std::fwrite(s.data(), 1, s.size(), stderr);
+}
+
+// The io_uring ring's counters (report.hpp reporter).
+template <class Emit>
+void report_ring(Emit&& emit, const vtr::uring::ring& r) {
+  const auto& s = r.stats();
+  const vtr::telemetry::counter c[] = {
+      {"enters", s.enters}, {"sqes", s.sqes}, {"cqes", s.cqes}, {"cancels", s.cancels}};
+  emit("uring", std::span<const vtr::telemetry::counter>(c));
 }
 
 inline void say(const char* fmt, auto... args) {

@@ -114,9 +114,15 @@ Performance
       in its commit.
 
 Observability
-- [ ] Counters for every M1-path library (drops by reason, retransmissions, timeouts,
+- [x] Counters for every M1-path library (drops by reason, retransmissions, timeouts,
       pool high-water marks) through `telemetry`, asserted in tests and dumped by all three
       compositions; an optional `/stats` route in the web app.
+      `examples/web-app/report.hpp` and `report_net.hpp` list each library's counters;
+      `app::counters()` reports the app's and the composition's. The image dumps them to
+      serial every 30 s, and the Linux compositions to stderr on exit. `/stats` serves them
+      where the composition sets `stats_route` (all four do). The stack now sums TCP
+      retransmissions, RTO expiries and close reasons over all connections.
+      `m1_sim_stats` and `netstack_test` assert them.
 
 Documentation
 - [ ] Standards register, READMEs and decision records updated for everything above;

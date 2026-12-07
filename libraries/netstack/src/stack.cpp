@@ -1032,7 +1032,47 @@ void stack::refill_backlog(std::size_t li) noexcept {
   }
 }
 
+namespace {
+void add_tcp(stack_stats& to, const tcp::connection_stats& s) noexcept {
+  to.tcp_segments_in += s.segments_in;
+  to.tcp_segments_out += s.segments_out;
+  to.tcp_retransmissions += s.retransmissions;
+  to.tcp_rto_expiries += s.timeouts;
+  to.tcp_fast_retransmits += s.fast_retransmits;
+  to.tcp_out_of_order += s.out_of_order;
+  to.tcp_bad_segments += s.bad_segments;
+  to.tcp_keepalive_probes += s.keepalive_probes;
+}
+} // namespace
+
+const stack_stats& stack::stats() const noexcept {
+  stack_stats& s = stats_;
+  s.challenge_acks_suppressed = challenge_.suppressed;
+  s.tcp_segments_in = closed_tcp_.tcp_segments_in;
+  s.tcp_segments_out = closed_tcp_.tcp_segments_out;
+  s.tcp_retransmissions = closed_tcp_.tcp_retransmissions;
+  s.tcp_rto_expiries = closed_tcp_.tcp_rto_expiries;
+  s.tcp_fast_retransmits = closed_tcp_.tcp_fast_retransmits;
+  s.tcp_out_of_order = closed_tcp_.tcp_out_of_order;
+  s.tcp_bad_segments = closed_tcp_.tcp_bad_segments;
+  s.tcp_keepalive_probes = closed_tcp_.tcp_keepalive_probes;
+  for (const auto& c : conns_)
+    if (c.in_use)
+      add_tcp(s, c.c.stats());
+  return s;
+}
+
 void stack::release_conn(conn_slot& c) noexcept {
+  add_tcp(closed_tcp_, c.c.stats());
+  ++stats_.tcp_closed;
+  if (const auto e = c.c.error()) {
+    if (*e == io::error::timed_out)
+      ++stats_.tcp_timed_out;
+    else if (*e == io::error::connection_reset || *e == io::error::connection_refused)
+      ++stats_.tcp_reset_by_peer;
+    else if (*e == io::error::connection_aborted)
+      ++stats_.tcp_aborted;
+  }
   index_erase(c);
   set_timer(c, time::instant::max());
   c.in_use = false;
@@ -1159,8 +1199,10 @@ void stack::detach_conn(handle_id id) noexcept {
   c->attached = false;
   if (c->c.readable_bytes() > 0 && !c->c.finished())
     c->c.abort(); // unread data: RFC 9293 3.10.4 / RFC 2525 2.17
-  else
+  else {
     c->c.shutdown_write();
+    c->c.orphan(clock_.now()); // a peer that never sends its FIN cannot hold the slot
+  }
   flush_conn(*c);
   after_change(*c);
 }

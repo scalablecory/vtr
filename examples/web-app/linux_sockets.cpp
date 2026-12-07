@@ -24,7 +24,9 @@ struct env {
   const char* host;
   uring::tcp_listener& discard;
   uring::tcp_listener& chargen;
+  const uring::ring& ring;
 
+  static constexpr bool stats_route = true;
   exec::executor& timers() { return ex; }
   exec::executor& spawner() { return ex; }
   uring::tcp_listener& http_listener() { return listener; }
@@ -39,6 +41,15 @@ struct env {
   std::int64_t unix_time() const { return web_app::linux_host::unix_time(); }
   const char* hostname() const { return host; }
   random::generator& rng() { return lh::root_rng(); }
+
+  template <class Emit>
+  void report_counters(Emit&& emit) const {
+    lh::report_ring(emit, ring);
+    web_app::report::executor(emit, ex);
+    web_app::report::pool(emit, "pool.conn", ::conn_pool);
+    web_app::report::pool(emit, "pool.resp", ::resp_pool);
+    web_app::report::pool(emit, "pool.mdns", ::mdns_pool);
+  }
 };
 
 task<void> main_task(exec::executor& ex, web_app::app<env>& a, io::cancel_source& stop) {
@@ -72,23 +83,13 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "cannot open sockets\n");
     return 1;
   }
-  env e{ex, *listener, *sock, *addr, opt.hostname, *discard, *chargen};
+  env e{ex, *listener, *sock, *addr, opt.hostname, *discard, *chargen, ring};
   web_app::app<env> a(e);
   char text[16];
   text[io::format(*addr, text)] = 0;
   lh::say("ready %s port %u\n", text, static_cast<unsigned>(listener->local_endpoint().port));
   io::cancel_source stop;
   exec::run(ex, main_task(ex, a, stop), ring);
-  const telemetry::counter http_c[] = {{"requests", a.http_stats.requests},
-                                       {"connections", a.http_stats.connections},
-                                       {"bad_requests", a.http_stats.bad_requests}};
-  const auto& m = a.responder.stats();
-  const telemetry::counter mdns_c[] = {{"queries", m.queries},
-                                       {"probes", m.probes},
-                                       {"announcements", m.announcements},
-                                       {"legacy_unicast", m.legacy_unicast},
-                                       {"conflicts", m.conflicts}};
-  telemetry::dump("http", http_c, lh::to_stderr, nullptr);
-  telemetry::dump("mdns", mdns_c, lh::to_stderr, nullptr);
+  a.counters(web_app::report::to_sink{lh::to_stderr, nullptr});
   return 0;
 }

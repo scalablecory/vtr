@@ -3,6 +3,7 @@
 // interrupt source, and runs the native stack, DHCP client and the same app as the Linux
 // compositions. Diagnostics go to the serial console.
 #include "app.hpp"
+#include "report_net.hpp"
 
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/exec/event_loop.hpp>
@@ -44,7 +45,9 @@ struct env {
   dhcp_client& dhcp;
   net::tcp_listener& discard;
   net::tcp_listener& chargen;
+  const nic_type& nic;
 
+  static constexpr bool stats_route = true;
   exec::executor& timers() { return ex; }
   exec::executor& spawner() { return ex; }
   net::tcp_listener& http_listener() { return listener; }
@@ -59,14 +62,41 @@ struct env {
   const char* hostname() const { return "vtr"; }
   random::generator& rng() { return root_rng; }
   task<void> configure_network(io::cancel_token stop) { co_await dhcp.run(stop); }
+
+  template <class Emit>
+  void report_counters(Emit&& emit) const {
+    web_app::report::stack(emit, st);
+    web_app::report::dhcp(emit, dhcp.stats());
+    const auto& n = nic.stats();
+    const telemetry::counter v[] = {{"rx_frames", n.rx_frames},
+                                    {"tx_frames", n.tx_frames},
+                                    {"tx_full", n.tx_full},
+                                    {"rx_short", n.rx_short},
+                                    {"bad_used", n.bad_used},
+                                    {"notifications", n.notifications},
+                                    {"tx_csum_offloaded", n.tx_csum_offloaded},
+                                    {"rx_csum_valid", n.rx_csum_valid},
+                                    {"link_changes", n.link_changes}};
+    emit("virtio", std::span<const telemetry::counter>(v));
+    web_app::report::executor(emit, ex);
+    web_app::report::pool(emit, "pool.conn", ::conn_pool);
+    web_app::report::pool(emit, "pool.resp", ::resp_pool);
+    web_app::report::pool(emit, "pool.mdns", ::mdns_pool);
+    web_app::report::pool(emit, "pool.dhcp", ::dhcp_pool);
+    web_app::report::pool(emit, "pool.tx", ::tx_pool);
+    web_app::report::pool(emit, "pool.rx", ::rx_pool);
+    web_app::report::pool(emit, "pool.reasm", ::reasm_pool);
+  }
 };
 
 void to_serial(void*, std::string_view s) noexcept { platform::write(s.data(), s.size()); }
 
 long long ms(time::instant t) { return static_cast<long long>(t.ns / 1'000'000); }
 
-// Boot-to-ready milestones on the serial console, and counters every 30 s.
-task<void> monitor(exec::executor& ex, net::stack& st, nic_type& nic, web_app::app<env>& a,
+// Boot-to-ready milestones on the serial console, and every library's counters every 30 s
+// (the soak test compares the resource gauges among them between quiet points:
+// examples/web-app/tests/soak_test.py).
+task<void> monitor(exec::executor& ex, net::stack& st, web_app::app<env>& a,
                    io::cancel_token stop) {
   io::ipv4_address last{};
   bool serving = false;
@@ -85,13 +115,9 @@ task<void> monitor(exec::executor& ex, net::stack& st, nic_type& nic, web_app::a
     }
     if (ex.now() >= next_dump) {
       next_dump = ex.now() + time::seconds(30);
-      const auto& s = st.stats();
-      const auto& n = nic.stats();
-      const telemetry::counter c[] = {
-          {"net.rx_frames", s.rx_frames},   {"net.tx_frames", s.tx_frames},
-          {"net.rx_dropped", s.rx_dropped}, {"virtio.tx_full", n.tx_full},
-          {"virtio.bad_used", n.bad_used},  {"http.requests", a.http_stats.requests}};
-      telemetry::dump("vtr", c, to_serial, nullptr);
+      platform::print("vtr.dump\n");
+      a.counters(web_app::report::to_sink{to_serial, nullptr});
+      platform::print("vtr.uptime_ms %lld\n", ms(ex.now()));
     }
     (void)co_await ex.sleep_for(time::milliseconds(20), stop);
   }
@@ -117,7 +143,7 @@ bool link_irq = false;
 task<void> main_task(exec::executor& ex, exec::interrupt_source& irq, net::stack& st, nic_type& nic,
                      dhcp_client& dhcp, web_app::app<env>& a, io::cancel_source& stop) {
   ex.spawn(net::receive_loop(st, nic, rx_pool, stop.token()));
-  ex.spawn(monitor(ex, st, nic, a, stop.token()));
+  ex.spawn(monitor(ex, st, a, stop.token()));
   if (link_irq)
     ex.spawn(watch_link(irq, nic, dhcp, a, stop.token()));
   co_await a.run(stop.token());
@@ -206,7 +232,7 @@ int vtr::platform::app_main() noexcept {
   dhcp::config dc{.seed = new_key()};
   dc.hostname = "vtr";
   static dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc);
-  static env e{ex, st, *listener, *mdns_sock, dhcp, *discard, *chargen};
+  static env e{ex, st, *listener, *mdns_sock, dhcp, *discard, *chargen, nic};
   static web_app::app<env> a(e);
   io::cancel_source stop;
   platform::idle_source idle;

@@ -5,6 +5,7 @@
 // [--lease-file path]
 #include "app.hpp"
 #include "linux_common.hpp"
+#include "report_net.hpp"
 
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/exec/event_loop.hpp>
@@ -71,7 +72,10 @@ struct env {
   const char* host;
   net::tcp_listener& discard;
   net::tcp_listener& chargen;
+  const uring::ring& ring;
+  const uring::tap_device& tap;
 
+  static constexpr bool stats_route = true;
   exec::executor& timers() { return ex; }
   exec::executor& spawner() { return ex; }
   net::tcp_listener& http_listener() { return listener; }
@@ -87,6 +91,25 @@ struct env {
   const char* hostname() const { return host; }
   random::generator& rng() { return lh::root_rng(); }
   task<void> configure_network(io::cancel_token stop) { co_await dhcp.run(stop); }
+
+  template <class Emit>
+  void report_counters(Emit&& emit) const {
+    web_app::report::stack(emit, st);
+    web_app::report::dhcp(emit, dhcp.stats());
+    const auto& t = tap.stats();
+    const telemetry::counter tc[] = {
+        {"tx_frames", t.tx_frames}, {"tx_dropped", t.tx_dropped}, {"tx_errors", t.tx_errors}};
+    emit("tap", std::span<const telemetry::counter>(tc));
+    lh::report_ring(emit, ring);
+    web_app::report::executor(emit, ex);
+    web_app::report::pool(emit, "pool.conn", ::conn_pool);
+    web_app::report::pool(emit, "pool.resp", ::resp_pool);
+    web_app::report::pool(emit, "pool.mdns", ::mdns_pool);
+    web_app::report::pool(emit, "pool.dhcp", ::dhcp_pool);
+    web_app::report::pool(emit, "pool.tx", ::tx_pool);
+    web_app::report::pool(emit, "pool.rx", ::rx_pool);
+    web_app::report::pool(emit, "pool.reasm", ::reasm_pool);
+  }
 };
 
 task<void> report_lease(exec::executor& ex, net::stack& st, io::cancel_token stop) {
@@ -144,30 +167,11 @@ int main(int argc, char** argv) {
   // With a lease file, stopping keeps the lease for the next start instead of releasing it.
   dc.release_on_stop = opt.lease_file == nullptr;
   dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc, file_lease_store{opt.lease_file});
-  env e{ex, st, *listener, *mdns_sock, dhcp, opt.hostname, *discard, *chargen};
+  env e{ex, st, *listener, *mdns_sock, dhcp, opt.hostname, *discard, *chargen, ring, *tap};
   web_app::app<env> a(e);
   lh::say("ready port %u\n", static_cast<unsigned>(opt.port));
   io::cancel_source stop;
   exec::run(ex, main_task(ex, st, *tap, a, stop), ring, st);
-  const auto& s = st.stats();
-  const telemetry::counter net_c[] = {{"rx_frames", s.rx_frames},
-                                      {"tx_frames", s.tx_frames},
-                                      {"rx_dropped", s.rx_dropped},
-                                      {"tx_dropped", s.tx_dropped},
-                                      {"arp_requests", s.arp_requests},
-                                      {"icmp_echo", s.icmp_echo},
-                                      {"tcp_resets_sent", s.tcp_resets_sent},
-                                      {"no_buffer", s.no_buffer}};
-  const auto& d = dhcp.stats();
-  const telemetry::counter dhcp_c[] = {{"discovers", d.discovers},
-                                       {"requests", d.requests},
-                                       {"acks", d.acks},
-                                       {"naks", d.naks},
-                                       {"declines", d.declines}};
-  const telemetry::counter http_c[] = {{"requests", a.http_stats.requests},
-                                       {"connections", a.http_stats.connections}};
-  telemetry::dump("net", net_c, lh::to_stderr, nullptr);
-  telemetry::dump("dhcp", dhcp_c, lh::to_stderr, nullptr);
-  telemetry::dump("http", http_c, lh::to_stderr, nullptr);
+  a.counters(web_app::report::to_sink{lh::to_stderr, nullptr});
   return 0;
 }

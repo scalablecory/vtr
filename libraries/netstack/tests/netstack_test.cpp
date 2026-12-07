@@ -110,6 +110,15 @@ TEST_CASE("netstack: native TCP passes the stream contract") {
   auto r = io::testing::run_stream_contract(f);
   print(r);
   CHECK(r.ok());
+  // TCP counters are summed over released and live connections.
+  const auto& s0 = f.n.hosts[0]->net.stats();
+  const auto& s1 = f.n.hosts[1]->net.stats();
+  CHECK(s0.tcp_closed + s1.tcp_closed > 0u);
+  CHECK(s0.tcp_segments_in > 0u);
+  CHECK(s0.tcp_segments_out > 0u);
+  // Segments reaching a released slot are not a connection's input, so `<=`.
+  CHECK(s1.tcp_segments_in <= s0.tcp_segments_out);
+  CHECK(s1.tcp_segments_in + 20 > s0.tcp_segments_out);
 }
 
 TEST_CASE("netstack: native TCP passes the stream contract over a lossy, reordering link") {
@@ -122,6 +131,10 @@ TEST_CASE("netstack: native TCP passes the stream contract over a lossy, reorder
     auto r = io::testing::run_stream_contract(f);
     print(r);
     CHECK(r.ok());
+    // Losses show up as retransmissions in the stack's totals.
+    const auto& s0 = f.n.hosts[0]->net.stats();
+    const auto& s1 = f.n.hosts[1]->net.stats();
+    CHECK(s0.tcp_retransmissions + s1.tcp_retransmissions > 0u);
   }
 }
 

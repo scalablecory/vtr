@@ -17,12 +17,16 @@
 //     pool, slot, timer and task counts sampled at quiet points on day 1 and day 7 must be
 //     equal.
 #include "app.hpp"
+#include "report_net.hpp"
 #include "sim_device.hpp"
 #include "sim_network.hpp"
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/net/device.hpp>
@@ -66,6 +70,9 @@ struct env {
   const char* hostname() const { return "vtr"; }
   random::generator& rng();
   task<void> configure_network(io::cancel_token stop);
+  static constexpr bool stats_route = true;
+  template <class Emit>
+  void report_counters(Emit&& emit) const;
 };
 
 // The app's machine: the virtio device model, the driver, the stack, the DHCP client and
@@ -160,6 +167,26 @@ buffer_pool& env::resp_pool() { return h->resp_pool; }
 buffer_pool& env::mdns_pool() { return h->mdns_pool; }
 random::generator& env::rng() { return h->rng; }
 task<void> env::configure_network(io::cancel_token stop) { co_await h->dhcp->run(stop); }
+// The same groups as the bootable image (uefi.cpp).
+template <class Emit>
+void env::report_counters(Emit&& emit) const {
+  web_app::report::stack(emit, *h->st);
+  web_app::report::dhcp(emit, h->dhcp->stats());
+  const auto& v = h->nic.stats();
+  const telemetry::counter vc[] = {{"rx_frames", v.rx_frames},
+                                   {"tx_frames", v.tx_frames},
+                                   {"tx_full", v.tx_full},
+                                   {"bad_used", v.bad_used}};
+  emit("virtio", std::span<const telemetry::counter>(vc));
+  web_app::report::executor(emit, *h->ex);
+  web_app::report::pool(emit, "pool.conn", h->conn_pool);
+  web_app::report::pool(emit, "pool.resp", h->resp_pool);
+  web_app::report::pool(emit, "pool.mdns", h->mdns_pool);
+  web_app::report::pool(emit, "pool.dhcp", h->dhcp_pool);
+  web_app::report::pool(emit, "pool.tx", h->tx_pool);
+  web_app::report::pool(emit, "pool.rx", h->rx_pool);
+  web_app::report::pool(emit, "pool.reasm", h->reasm_pool);
+}
 
 // Whether a host backend with checksum validation would mark this frame DATA_VALID: an
 // unfragmented IPv4 TCP or UDP frame whose transport checksum is right. Corruption on the
@@ -394,6 +421,32 @@ task<outcome> session(network& n, net::stack& st, buffer_pool& pool, io::ipv4_ad
   if (!text.starts_with("HTTP/1.1 200 OK\r\n") || text.find("Hello from vtr!") == text.npos)
     co_return outcome::failed;
   co_return outcome::ok;
+}
+
+// One GET of `path` on a new connection; the whole response (head and body) into `out`.
+task<void> fetch(network& n, net::stack& st, buffer_pool& pool, io::ipv4_address server,
+                 std::string_view path, std::string& out) {
+  io::cancel_source src;
+  exec::executor::deadline dl(n.ex, src, n.ex.now() + seconds(30));
+  auto s = co_await st.tcp_connect({server, 80}, src.token());
+  if (!s)
+    co_return;
+  char req[128];
+  const int len = std::snprintf(req, sizeof req,
+                                "GET %.*s HTTP/1.1\r\nHost: vtr.local\r\n"
+                                "Connection: close\r\n\r\n",
+                                static_cast<int>(path.size()), path.data());
+  lease l = pool.try_acquire();
+  std::memcpy(l.append(static_cast<std::uint32_t>(len)).data(), req, static_cast<std::size_t>(len));
+  if (!(co_await io::write_all(*s, std::move(l), src.token())).status)
+    co_return;
+  for (;;) {
+    auto c = co_await s->read(pool.try_acquire(), src.token());
+    if (!c.status || *c.status == 0)
+      break;
+    const auto b = c.buffer.bytes();
+    out.append(reinterpret_cast<const char*>(b.data()), b.size());
+  }
 }
 
 struct client_cfg {
@@ -801,6 +854,33 @@ TEST_CASE("m1-sim: the link fault matrix, one virtual hour each, with a link fla
     CHECK_EQ(w.sh.gave_up, 0u);
     CHECK_EQ(w.app->link_events, 2u);
   }
+}
+
+TEST_CASE("m1-sim: /stats reports every library's counters") {
+  world_cfg c;
+  c.seed = 3;
+  c.resolve_every = seconds(20);
+  c.clients = {minutes(1), minutes(2), instant{seconds(30).ns}};
+  sim_world w(c);
+  w.start();
+  w.run_for(minutes(3));
+  std::string got;
+  w.n->ex.spawn(fetch(*w.n, w.n->hosts[2]->net, *w.client_pools[0], addr(50), "/stats", got));
+  w.run_for(seconds(5));
+  if (got.find("tcp.retransmissions") == got.npos || std::getenv("SHOW"))
+    std::printf("  /stats response:\n%s\n", got.c_str());
+  REQUIRE(got.starts_with("HTTP/1.1 200 OK\r\n"));
+  CHECK(got.find("truncated") == got.npos); // it fits in one response buffer
+  for (const char* key :
+       {"\nhttp.requests ", "\nmdns.queries ", "\nnet.rx_frames ", "\ntcp.retransmissions ",
+        "\ntcp.connections ", "\ndhcp.acks 1\n", "\nvirtio.rx_frames ", "\nexec.live_tasks ",
+        "\npool.conn.count 40\n", "\npool.reasm.available 4\n"})
+    CHECK(got.find(key) != got.npos);
+  // The counters are the live ones: requests were served before this one.
+  const auto at = got.find("\nhttp.requests ");
+  REQUIRE(at != got.npos);
+  CHECK(std::strtoull(got.c_str() + at + 15, nullptr, 10) > 10u);
+  std::printf("  /stats body: %zu bytes\n", got.size() - got.find("\r\n\r\n") - 4);
 }
 
 TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floods; recovery") {

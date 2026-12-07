@@ -1,0 +1,90 @@
+// Counters of the M1-path libraries as telemetry groups, for the compositions' periodic or
+// exit dumps and the optional /stats route. A reporter is any callable
+// emit(std::string_view group, std::span<const vtr::telemetry::counter>). The reporters
+// here cover the libraries every composition has; those of the native stack, DHCP, virtio
+// and io_uring are in report_net.hpp, so a composition includes only what it links.
+#pragma once
+
+#include <span>
+#include <string_view>
+#include <vtr/exec/executor.hpp>
+#include <vtr/http/server.hpp>
+#include <vtr/mdns/responder.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/telemetry/counters.hpp>
+
+namespace web_app::report {
+
+using vtr::telemetry::counter;
+
+// "pool.<name>": buffers free now, the most ever leased at once, failed acquisitions.
+template <class Emit>
+void pool(Emit&& emit, std::string_view group, const vtr::buffer_pool& p) {
+  const counter c[] = {{"available", p.available()},
+                       {"count", p.count()},
+                       {"high_water", p.stats().high_water_live / p.buffer_size()},
+                       {"acquire_failures", p.stats().acquire_failures}};
+  emit(group, std::span<const counter>(c));
+}
+
+template <class Emit>
+void executor(Emit&& emit, const vtr::exec::executor& ex) {
+  const auto& s = ex.stats();
+  const counter c[] = {
+      {"live_tasks", s.live_tasks},
+      {"armed_timers", ex.armed_timers()},
+      {"resumed", s.resumed},
+      {"timers_fired", s.timers_fired},
+      {"idle_waits", s.idle_waits},
+      {"ready_high_water", s.ready_high_water},
+      {"stalls", s.stalls},
+      {"longest_resume_us", static_cast<std::uint64_t>(s.longest_resume.ns / 1000)}};
+  emit("exec", std::span<const counter>(c));
+}
+
+template <class Emit>
+void http(Emit&& emit, const vtr::http::server_stats& s) {
+  const counter c[] = {{"connections", s.connections}, {"active", s.active},
+                       {"requests", s.requests},       {"bad_requests", s.bad_requests},
+                       {"timeouts", s.timeouts},       {"rejected", s.rejected_connections},
+                       {"pipelined", s.pipelined},     {"streamed", s.streamed}};
+  emit("http", std::span<const counter>(c));
+}
+
+template <class Emit>
+void mdns(Emit&& emit, const vtr::mdns::responder_stats& s) {
+  const counter c[] = {{"received", s.received},
+                       {"queries", s.queries},
+                       {"answered_multicast", s.answered_multicast},
+                       {"answered_unicast", s.answered_unicast},
+                       {"legacy_unicast", s.legacy_unicast},
+                       {"suppressed", s.suppressed},
+                       {"rate_limited", s.rate_limited},
+                       {"probes", s.probes},
+                       {"announcements", s.announcements},
+                       {"conflicts", s.conflicts},
+                       {"malformed", s.malformed}};
+  emit("mdns", std::span<const counter>(c));
+}
+
+// Writes "<group>.<name> <value>\n" lines through a telemetry sink (stderr, serial).
+struct to_sink {
+  vtr::telemetry::sink_fn sink;
+  void* ctx = nullptr;
+  void operator()(std::string_view group, std::span<const counter> c) const {
+    vtr::telemetry::dump(group, c, sink, ctx);
+  }
+};
+
+// The same lines into an HTTP response body; false once the buffer is full.
+struct to_response {
+  vtr::http::response* rs;
+  bool ok = true;
+  void operator()(std::string_view group, std::span<const counter> cs) {
+    for (const counter& c : cs)
+      ok = ok && rs->write(group) && rs->write(".") && rs->write(c.name) && rs->write(" ") &&
+           rs->write_number(c.value) && rs->write("\n");
+  }
+};
+
+} // namespace web_app::report

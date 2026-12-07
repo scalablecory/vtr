@@ -18,9 +18,14 @@
 //   optional: unix_time() -> std::int64_t, a wall clock (then responses carry Date)
 //   optional: discard_listener(), chargen_listener()   io::stream_listeners on ports 9 and
 //             19; the app then serves TCP discard and chargen (bulk.hpp)
+//   optional: report_counters(emit)   the composition's own counters (report.hpp), after
+//             the app's in counters()
+//   optional: static constexpr bool stats_route = true   serve counters() as text at
+//             /stats (without it the route and its code are not in the binary)
 #pragma once
 
 #include "bulk.hpp"
+#include "report.hpp"
 
 #include <vtr/coro/when_all.hpp>
 #include <vtr/http/server.hpp>
@@ -30,6 +35,12 @@ namespace web_app {
 
 using namespace vtr;
 
+template <class Env>
+struct app;
+
+template <class Env>
+concept has_stats_route = requires { requires Env::stats_route; };
+
 template <class Timers, class Env>
 struct greeting {
   Timers* timers;
@@ -38,6 +49,7 @@ struct greeting {
   const char* const* hostname; // the responder's current label (it may be renamed)
   std::uint64_t served = 0;
   Env* env = nullptr;
+  app<Env>* owner = nullptr;
 
   // Only where the composition has a wall clock; the server then sends Date.
   std::int64_t unix_time() const noexcept
@@ -48,6 +60,15 @@ struct greeting {
 
   void operator()(const http::request& rq, http::response& rs) {
     ++served;
+    if constexpr (has_stats_route<Env>) {
+      if (rq.path() == "/stats") {
+        report::to_response out{&rs};
+        owner->counters(out);
+        if (!out.ok) // the response buffer is full: say so rather than end mid-line
+          rs.write("\ntruncated\n");
+        return;
+      }
+    }
     if (rq.path() != "/") {
       rs.status = 404;
       rs.write("not found\n");
@@ -80,7 +101,7 @@ struct app {
   explicit app(Env& e) noexcept
       : env(&e),
         responder(e.mdns_socket(), e.timers(), e.mdns_pool(), &address_of<Env>, &e, mdns_config(e)),
-        handler{&e.timers(), e.timers().now(), e.name(), &label, 0, &e} {
+        handler{&e.timers(), e.timers().now(), e.name(), &label, 0, &e, this} {
     label = responder.hostname();
   }
 
@@ -121,6 +142,23 @@ struct app {
     else
       co_await serve_bulk(env->discard_listener(), env->spawner(), env->conn_pool(), discard_stats,
                           false, 2, stop);
+  }
+
+  // The app's counters, then the composition's (report.hpp).
+  template <class Emit>
+  void counters(Emit&& emit) {
+    report::http(emit, http_stats);
+    report::mdns(emit, responder.stats());
+    if constexpr (has_bulk) {
+      const report::counter b[] = {{"discard_sessions", discard_stats.sessions},
+                                   {"discard_bytes", discard_stats.bytes},
+                                   {"chargen_sessions", chargen_stats.sessions},
+                                   {"chargen_bytes", chargen_stats.bytes},
+                                   {"rejected", discard_stats.rejected + chargen_stats.rejected}};
+      emit("bulk", std::span<const report::counter>(b));
+    }
+    if constexpr (requires { env->report_counters(emit); })
+      env->report_counters(emit);
   }
 
   task<void> run_mdns(io::cancel_token stop) { co_await responder.run(stop); }

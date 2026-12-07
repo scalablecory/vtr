@@ -70,6 +70,14 @@ struct stack_stats {
   std::uint64_t tcp_syn_evicted = 0, challenge_acks_suppressed = 0;
   // IGMP and ARP address defense (RFC 5227 2.4).
   std::uint64_t igmp_reports = 0, igmp_leaves = 0, address_defended = 0, address_conflicts = 0;
+  // TCP, summed over every connection (closed ones and those in use when read).
+  std::uint64_t tcp_segments_in = 0, tcp_segments_out = 0, tcp_retransmissions = 0,
+                tcp_rto_expiries = 0, tcp_fast_retransmits = 0, tcp_out_of_order = 0,
+                tcp_bad_segments = 0, tcp_keepalive_probes = 0;
+  // Connection slots released, and of those: timed out (retransmission or keep-alive),
+  // reset or refused by the peer, aborted by us. The rest closed in order (orphans dropped
+  // after FIN-WAIT-2 and SYN backlog evictions among them).
+  std::uint64_t tcp_closed = 0, tcp_timed_out = 0, tcp_reset_by_peer = 0, tcp_aborted = 0;
 };
 
 // The last ICMP error a UDP socket received (RFC 1122 4.1.3.3).
@@ -384,10 +392,8 @@ public:
   };
   tick_awaiter next_poll() noexcept { return tick_awaiter(this); }
 
-  [[nodiscard]] const stack_stats& stats() const noexcept {
-    stats_.challenge_acks_suppressed = challenge_.suppressed;
-    return stats_;
-  }
+  // Folds in counters kept elsewhere (the challenge ACK limiter, live connections).
+  [[nodiscard]] const stack_stats& stats() const noexcept;
   [[nodiscard]] time::instant now() const noexcept { return clock_.now(); }
   [[nodiscard]] std::size_t connections_in_use() const noexcept;
   // Calls fn(const tcp::connection&, local, remote) for every connection slot in use
@@ -603,6 +609,7 @@ private:
   io::ipv4_address probing_{};
   bool probe_conflict_ = false;
   mutable stack_stats stats_{}; // mutable: stats() folds in counters kept elsewhere
+  stack_stats closed_tcp_{};    // TCP counters of released connections
 };
 static_assert(io::event_source<stack>);
 
