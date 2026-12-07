@@ -9,6 +9,10 @@
 #   fuzz                  build fuzz targets and run each for a short time
 #   netns                 QEMU + TAP + dnsmasq probe (needs kvm-x86_64 built)
 #   all                   everything above
+#
+# Each stage prints one line, `ci: [ok] <stage> (<seconds> s)` or `ci: [FAIL] ...` with an
+# excerpt and the path of its full log in build/ci-logs/. Set VTR_CI_VERBOSE=1 (implied
+# under GitHub Actions) to stream the output instead.
 set -eu
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
@@ -69,22 +73,57 @@ stage_netns() {
   python3 tests/integration/netns_probe.py build/kvm-x86_64/vtr/x86_64-uefi/boot_smoke.img
 }
 
+LOGS="$ROOT/build/ci-logs"
+
+# run_stage <label> <function> [args]: runs a stage in a subshell, logged.
+run_stage() {
+  label=$1
+  shift
+  mkdir -p "$LOGS"
+  log="$LOGS/$(echo "$label" | tr ' /' '__').log"
+  start=$(date +%s)
+  # The inner subshell keeps `set -e` (a stage stops at its first failing command); the
+  # outer one records its status, which a pipeline into tee would otherwise hide.
+  rm -f "$log.status"
+  if [ "${VTR_CI_VERBOSE:-}" = 1 ] || [ "${GITHUB_ACTIONS:-}" = true ]; then
+    ( set +e; ( set -e; "$@" ); echo $? >"$log.status" ) 2>&1 | tee "$log"
+  else
+    ( set +e; ( set -e; "$@" ); echo $? >"$log.status" ) >"$log" 2>&1
+  fi
+  status=$(cat "$log.status" 2>/dev/null || echo 1)
+  rm -f "$log.status"
+  secs=$(( $(date +%s) - start ))
+  if [ "$status" -eq 0 ]; then
+    echo "ci: [ok] $label (${secs} s)"
+    return 0
+  fi
+  echo "ci: [FAIL] $label (${secs} s)"
+  grep -E 'error:|undefined (reference|symbol)|check failed|^FAILED|Failed|failed|ERROR:|panic|Timeout|warning:' "$log" |
+    sed "s|$ROOT/||g" | awk '!seen[$0]++' | head -20 | sed 's/^/    /'
+  echo "    --- tail ---"
+  tail -n 8 "$log" | sed "s|$ROOT/||g; s/^/    /"
+  echo "    log: build/ci-logs/$(basename "$log")"
+  exit 1
+}
+
 case "${1:-all}" in
-  build-test) stage_build_test "$2" ;;
-  deps) stage_deps ;;
-  standalone) stage_standalone ;;
-  format) stage_format ;;
-  tidy) stage_tidy ;;
-  fuzz) stage_fuzz ;;
-  netns) stage_netns ;;
+  build-test) run_stage "build-test $2" stage_build_test "$2" ;;
+  deps) run_stage deps stage_deps ;;
+  standalone) run_stage standalone stage_standalone ;;
+  format) run_stage format stage_format ;;
+  tidy) run_stage tidy stage_tidy ;;
+  fuzz) run_stage fuzz stage_fuzz ;;
+  netns) run_stage netns stage_netns ;;
   all)
-    for p in linux-gcc linux-clang linux-asan linux-tsan kvm-x86_64; do stage_build_test $p; done
-    stage_deps
-    stage_format
-    stage_tidy
-    stage_standalone
-    stage_fuzz
-    stage_netns
+    for p in linux-gcc linux-clang linux-asan linux-tsan kvm-x86_64; do
+      run_stage "build-test $p" stage_build_test $p
+    done
+    run_stage deps stage_deps
+    run_stage format stage_format
+    run_stage tidy stage_tidy
+    run_stage standalone stage_standalone
+    run_stage fuzz stage_fuzz
+    run_stage netns stage_netns
     echo "ci: all stages passed"
     ;;
   *) echo "unknown stage $1"; exit 2 ;;

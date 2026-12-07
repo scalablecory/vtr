@@ -2,9 +2,23 @@
 
 Development tooling. Unlike the libraries, tools may use third-party dependencies.
 
-Planned:
+Everyday entry points. Each prints one `[ok]`/`[FAIL]` line per step, a short excerpt on
+failure, and the path of the full log, so output stays small:
 
-- `image-builder/`: turns a linked application into a bootable or flashable image (Phase 3).
-- `test-runner/`: boots images under QEMU and asserts on serial and network behavior
-  (Phase 3); later drives Hyper-V and hardware runs.
-- Footprint and dependency-rule checkers used by CI (Phase 0).
+| Command | Purpose |
+|---|---|
+| `tools/check.py build [-p PRESET] [TARGET ...]` | Configure if needed and build. Failures show the first distinct compiler or linker errors. Log: `build/logs/`. |
+| `tools/check.py test [-p PRESET] TEST [FILTER]` | Build what a ctest test needs and run it. FILTER selects test cases of a harness binary. Failures show failed checks with values, sanitizer reports and script errors. |
+| `tools/check.py lint [--fix] [--all] [FILE ...]` | clang-format and clang-tidy on changed files (tidy covers every `.cpp` of a library whose header changed). |
+| `tools/ci.sh [stage]` | Every CI stage, or one. One line per stage; logs in `build/ci-logs/`. `VTR_CI_VERBOSE=1` streams the output. |
+| `tools/netns/m1_lab.py` | Network debugging lab: a composition in a namespace with dnsmasq, optional packet capture, commands run against it, artifacts kept. |
+
+Components:
+
+- `check-deps/`: dependency-rule checker (`rules.json`).
+- `footprint/`: binary content reports and gates (sections, symbols).
+- `image-builder/`: ELF to PE/COFF conversion and the FAT ESP image.
+- `netns/`: unprivileged network namespace helpers (`netns.py`), the dnsmasq
+  `nosetgroups` shim, `run_in_netns.py` and the lab.
+- `test-runner/`: boots images under QEMU and asserts on serial output (`qemu_run.py`).
+- `testing/`, `bench/`: the in-tree test harness and benchmark harness.
