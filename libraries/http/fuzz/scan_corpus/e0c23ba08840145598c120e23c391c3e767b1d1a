@@ -1,0 +1,28 @@
+GET /a/b?c=d HTTP/1.1
+Lost: P/1.1
+Lost: exampz
+A'gcept:0
+Host: a
+X-:0
+Host: aýÿÿÿ: exa1
+Lost: examlp1.1
+L: exT1.1
+Lost: exampz
+Accept:-:1a
+Lost: exampz
+Accept:0
+Host: a
+X-:0
+Host: a: exa1
+Lost: exT1.1
+Lost: exampz
+Accept:
+Host: a
+X-:0
+$ost: a:amp
+Host:
+Accept:0
+Host: a
+X-:0
+Host: a
+

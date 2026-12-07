@@ -1,0 +1,54 @@
+# Fuzzing campaigns
+
+Every parser of network, device or file input has a libFuzzer target (`vtr_fuzz` in its
+library's `CMakeLists.txt`) with a committed seed corpus. Ordinary builds replay the corpus
+as the `<target>_replay` test, so CI runs every input a campaign reached. `tools/ci.sh fuzz`
+fuzzes each target for a short time on every run. Campaigns are the long runs recorded here
+(M1b item 5: at least one CPU-hour per target):
+
+```sh
+cmake --preset linux-fuzz && cmake --build --preset linux-fuzz
+tools/fuzz/campaign.py --no-build --jobs 5     # one CPU-hour per target, 5 at a time
+```
+
+The tool merges what each target found into its committed corpus (`-merge=1`: the smallest
+set covering the same features) and prints one table row per target. A finding stops its
+target and leaves the reproducer under `build/fuzz-campaigns/<target>/`. It is fixed in
+the same commit that adds the reproducer to the corpus, and the row says so.
+
+## Targets
+
+| Target | Input | Library |
+|---|---|---|
+| `dhcp_message_fuzz` | a DHCP message (options, overload, client validation) | `dhcp` |
+| `dns_message_fuzz` | a DNS message (names, compression pointers, records) | `mdns` |
+| `http_parser_fuzz` | request heads and bodies through the parser | `http` |
+| `http_chunked_fuzz` | the chunked decoder alone, trailers included | `http` |
+| `http_scan_fuzz` | the SIMD and portable scans, checked against each other | `http` |
+| `netstack_input_fuzz` | frames into `net::stack::input`: Ethernet, ARP, IPv4 (options, fragments), ICMP, IGMP, UDP, TCP | `netstack` |
+| `tcp_connection_fuzz` | segment sequences between two connections, with a stream-integrity oracle | `tcp` |
+| `virtio_used_ring_fuzz` | used-ring entries a hostile device writes (ids, lengths, index skew) | `virtio` |
+
+## Results
+
+2026-12-07, Intel Core i7-4810MQ at 2.80 GHz (4 cores, 8 threads), clang 20.1.2
+(`linux-fuzz`: libFuzzer with ASan and UBSan), 3600 s per target, 5 targets at a time,
+`-max_len=8192`. Coverage is libFuzzer's count at the end of the run.
+
+| Target | Date | CPU s | Runs | Coverage (edges / features) | Corpus after merge | Result |
+|---|---|---|---|---|---|---|
+| `dhcp_message_fuzz` | 2026-12-07 | 3600 | 180,860,143 | 91 / 258 | 156 | clean |
+| `http_chunked_fuzz` | 2026-12-07 | 3600 | 52,935,570 | 164 / 700 | 203 | clean |
+| `http_parser_fuzz` | 2026-12-07 | 3600 | 100,145,251 | 271 / 1092 | 435 | clean |
+| `http_scan_fuzz` | 2026-12-07 | 3600 | 4,283,364 | 201 / 883 | 272 | clean |
+| `dns_message_fuzz` | 2026-12-07 | 3600 | 154,042,231 | 53 / 251 | 67 | clean |
+| `netstack_input_fuzz` | 2026-12-07 | 3600 | 5,456,901 | 1531 / 8474 | 1912 | clean |
+| `tcp_connection_fuzz` | 2026-12-07 | 3600 | 3,081,586 | 773 / 4998 | 1657 | clean |
+| `virtio_used_ring_fuzz` | 2026-12-07 | 3600 | 389,000 | 262 / 1411 | 231 | clean |
+
+Shorter runs while the stateful targets were being written found two bugs in the harnesses
+(a `memcpy` from an empty vector; an oracle that corruption disabled almost always), and
+none in the libraries. The stack, TCP and virtio targets run slowest per input because each
+input builds a stack or a device and drives a whole exchange. Only the stack target was
+still finding coverage late in the hour (1525 to 1531 edges over the last sixth of its
+log); it is the one to give a longer campaign next. The others had levelled off.

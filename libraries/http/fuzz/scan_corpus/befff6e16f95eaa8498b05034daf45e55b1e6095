@@ -1,0 +1,7 @@
+GET /?HTd HTTP/1.1
+Host: eg.com
+UserAccept: amplg.com
+User-Agent: t:xamom
+User-Agent:
+User-Agent: fuzz
+

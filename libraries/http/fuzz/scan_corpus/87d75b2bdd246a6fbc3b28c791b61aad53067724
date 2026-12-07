@@ -1,0 +1,66 @@
+GET /a/b?HTTP/c=d HTTP/1.1
+Host: eAgent2:?c=d HTTP/1.1
+Host:"uxamplg.com
+UserAccept:t: eAgent2:?c=d HTTP/1.1
+Host:"uxamplg.com
+UserAccept: */*
+Host:"examplg.com
+User-Agent: fuzz ftzzAccept:xamom
+User-Agent: fuzz fu–zept: */*
+Host:"examplg.com
+User-Agent: fuZz fuzc=d HTTP/1.1
+Host:"uxamplg.com
+UserAccept: */*
+Host:"examplg.com
+User-Agent: fuzz ftzz
+Accept:xamom
+User-Agent: fuzz fu–zept: */*
+Host:"examplg.com
+User-Agent: fuzz fuzccamplg.com
+UserAccept: */*
+Host:"examplg.com
+User-Agent: fuzz ftzz
+Accept:xamom
+User-Agent: fuzz fu–zept: */*
+User-Agent: fuzz fλλ */*
+Host:"examplg.com
+User-Agent: HTTP/1.1
+Host: eAgent2:?c=d HTTP/1.1
+Host:"uxamplg.com
+UserAccept: */*
+Host:"examplg.com
+User-Agent: fuzz ftzz
+Accept:xamom
+User-Agent: fuzz fu–zept: */*
+Host:"examplg.com
+User-Agent: fuzz fuzc=d HTTP/1.1
+Host:"uxamplg.com
+UserAccept: */*
+Host:"examplg.com
+User-Agent: fuzz ftzz
+Accept:xamom
+User-Agent: fuzz fu–zept: */*
+Host:"examplg.com
+User-Agent: fuzz fuzccamplg.com
+UserAccept: */*
+Host:"examplg.com
+User-Agent: fuzz ftzz
+Accept:xamom
+User-Agent: fuzz fu–zept: */*
+User-Agent: fuzz fλλλλλλλλλλλλλλλλλλλλλλλλλλepλλλλλλλ.1
+Host: eAge.1
+Host:"examplg.com
+UserAccept: */%*
+Host:"examplg.com
+User-Agent: fuzz ftzz
+Accept:xamom
+User-Agent: fuzz fu–zeΐpt: */*
+Host:"examplg.com
+User-Agent: fuzz fλλλλλλλλλλλrAccept: */%*
+Host:"examplg.com
+User-Agent: fuzz ftzz
+Accept:xamom
+User-Agent: fuzz fu–zept: */*
+Host:"examplg.com
+User-Agent: fuzz fλλλλλλλλλλλλλλλλλλλλλλλλλλλλλt:(*/*
+

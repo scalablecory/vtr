@@ -1,0 +1,7 @@
+GET /a/b?c=d HTTP/1.1
+HoSt: le.com
+User-Agent:?P/1.1
+Host: example.com
+User-Agent: fuzz fuzz
+Accept: *
+

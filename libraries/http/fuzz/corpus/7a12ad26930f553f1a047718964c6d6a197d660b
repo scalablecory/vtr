@@ -1,0 +1,6 @@
+T /; HTTP/1.0
+Connect&io:,,,,,,,,,,,,,,,,,
+Connection: keep-alive,,,,ke.0
+Connection: keep-alive,,,,,,,keep-alive,,nect1
+Connection: keep-alive,,,,keep-a,,,,
+

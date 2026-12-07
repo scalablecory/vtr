@@ -1,0 +1,11 @@
+T /; HTTP/1.0
+Connection:
+Connection: keep-alive,,,,keep-aliv1.0
+Connection: keep-alive,,,,,,,necti.0
+Connection: keep-alive,,,,ke
+Connection: keep-alive,,,,,,,,,,,,,,,,,,,,,,,,,,,,GET / HTTP/1.0
+Connection: keep-alive,,liv1.0
+Connection: keep-alive,,,,,,,nection:,,,,,,,,,,,,,,,,,,GET / HTTP/1.0
+Connection: keep-alive,,,,keep-aliv1.0
+Connection: keep-alive,,,,,"
+

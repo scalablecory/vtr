@@ -77,10 +77,13 @@ Testing
       of the M1b definition.
 - [x] Integration tests now missing in the simulator: HTTP over the native TCP, virtio
       device feeding the stack, DHCP and mDNS through link flaps.
-- [ ] Fuzz targets with seed corpora: DNS codec, DHCP parser, ARP, Ethernet/IPv4/ICMP/UDP
+- [x] Fuzz targets with seed corpora: DNS codec, DHCP parser, ARP, Ethernet/IPv4/ICMP/UDP
       through stack input, a stateful TCP target (segment sequences against one
       connection), the virtio used ring, the chunked decoder alone; campaign results
       recorded.
+      Eight targets (ARP and the IPv4 family through `netstack_input_fuzz`). One CPU-hour
+      each on 2026-12-07, all clean, with the merged corpora committed and replayed by the
+      `*_fuzz_replay` tests: `tools/fuzz/campaigns.md`, run with `tools/fuzz/campaign.py`.
 - [x] Interoperability: a second DHCP server (Kea or BusyBox udhcpd), a second mDNS
       resolver (Avahi or systemd-resolved, inside the namespace), HTTP load generators
       (`wrk` or `h2load` in HTTP/1.1 mode, `ab`), the Linux TCP peer with SACK, timestamps and

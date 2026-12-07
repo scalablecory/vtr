@@ -1,0 +1,34 @@
+GET /?c=d HTTP/1.1
+Host: a
+X:a/b?c=d HTTP/$.1
+H0st:a/b?c=d HTTP/$.1
+Host:
+Host: aost:
+H5st:a/?c=d HTTP.1
+H0st:a/b?c=
+Host: aost:
+H0st:a/b?c=d 
+H0st:a/b?c=d Ha
+X:a/b?c=c=d HTTP/$.1
+t:
+H0st:a/b?c=d 
+H0st:a/b?c=d H.1
+H0st:?c=d HTTP/$.1
+Host:
+st:
+H0st:a/b?cd HT/?c=d HTTP.0
+H0st:a/b?c=d HTT/)$.1
+Host:
+Host: aost:
+H0st:a/bd HTTP/$.1
+H0st:a/b?c=d HTTP/$.1
+Host:
+st:
+H0st:a/b?cd HT/?c=d HTTP.1
+H0t:
+Host: aost:
+H0st:a/b?c=d 
+H0st:a/b?st:
+Ho+t: aÿÿÿÿÿÿÿÿÿ: a
+X:a/b?c=d HTTP/0.1â2ÿÿÿè2/
+

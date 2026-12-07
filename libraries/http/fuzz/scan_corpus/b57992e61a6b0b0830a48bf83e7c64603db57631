@@ -1,0 +1,10 @@
+BET /=d HTTP/1.1
+Host: example.
+Usgent2:HTTP/1.1
+ost:"examplg.com
+Usert: fØÿÿ¿uzz fuzz
+Accept: */*
+Agent: fuzz fuzz
+Accept: :"examplg.com
+Us
+

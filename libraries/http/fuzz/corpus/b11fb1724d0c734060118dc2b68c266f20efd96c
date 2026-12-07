@@ -1,0 +1,6 @@
+SP /x HTTP/1.2
+Hos: : 
+Transfer-Encoding:,
+Transfer-Encoding:,Ciux
+Transfer-Encoding:,chunk a
+

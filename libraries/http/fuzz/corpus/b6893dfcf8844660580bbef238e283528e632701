@@ -1,0 +1,6 @@
+T /; HTTP/1.0
+Connection:,,,TTP/1.0
+Connection: keep-alive,,,,keep-aliv1.0
+Connection: keep-alive,,,,,,,,/1.0
+Connection: keep-alive,,,,,,,,,,e
+

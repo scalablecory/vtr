@@ -1,0 +1,9 @@
+GET /a/b?c=d HTTP/1.1
+Ho: exaplencom
+nt-Length: 30t: fuzz
+yAccept: *=d HTTP/1.1
+Hos0t: fuzz
+yAccept: *=d HTTP/1.1
+Host:1.1
+Host:ost: exa/*
+

@@ -1,0 +1,29 @@
+GET /?c=d HTTP/1.1
+Host:
+Host: a
+X:á/b
+Host:
+HostHost:
+Host: a
+X:a.1Thttps:.1
+Host:
+Hostt:
+Host: a
+X:a HTTP/2.1
+Host:
+HostHist!:
+Host: a
+X:a/b?c=d HTTP/1.1
+Host:
+Host:pÿÿ: a
+X:a/b?c=d HTTP/0.1
+Host:
+HostHist!:
+Host: a
+X:a/b?c=d HTTP/1.1
+Host:
+Host: ÿst:
+Host: aÿÿÿ~ÿÿÿÿÿÿ/1.1
+Host:
+2/
+

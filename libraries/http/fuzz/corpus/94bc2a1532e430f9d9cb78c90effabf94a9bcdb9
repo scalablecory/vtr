@@ -1,0 +1,21 @@
+POST /x HTTP/1.1
+Host: a.1
+Host: a
+Tra:AchuTP/1.1
+Host: a.%1
+Host:: a.,
+Host:.1
+Host:: a.,
+Host: : a.1
+Host: a
+Transfeg: chunkex HTTP/2.1
+Host: a.1
+Host: unkex HTTP/2.1
+Host: a.1
+Host: un2.1
+Host: a.1
+Host: unkex HTT : a.1
+Host: a
+Transfeg: chunkex H1
+Host: ÿÿ
+

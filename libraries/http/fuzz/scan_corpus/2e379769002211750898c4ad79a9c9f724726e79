@@ -1,0 +1,69 @@
+GET /?c=d HTTP/1.1
+Host:
+Host: a
+X:a/b?c=d HTTst:
+Host: a
+~X:a/b?c=d .1
+Host:
+Host: aÿÿÿÿÿÿÿÿÿÿÿÿÿ/1.1
+Host:
+Host: a
+X:a/b?c=d HTTP/1.1
+Host:
+Host: aÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿst: a
+X:P/1ÿ"ÿÿÿÿÿÿÿÿ/1.1
+Host:
+Host: a
+X:a/b?c=d HTst: aÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ/1.1
+Hovt:
+Host: a
+X:a/b?cHTTP/2.1
+Host:
+Host: aÿÿÿÿÿÿÿÿÿÿÿÿÿÿ/1.1
+Host:
+Host: a
+X:a/b?c=d HTTP/1.1
+Host:P/1.1
+Host:
+Ht:
+Host: a
+X:a/b?c=d HTTPTP/1.1
+Host:
+Host: a
+X:a/b?c=d HTTst:
+Host: a
+~X:a/b?c=d .1
+Host:
+Host: aÿÿÿÿÿÿÿÿÿÿÿÿÿ/1.1
+Host:
+Host: a
+X:a/b?c=d HTTP/1.1
+Host:
+Host: aÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿst: a
+X:P/1ÿ"ÿÿÿÿÿÿÿÿ/1.1
+Host:
+Host: a
+X:a/b?c=d HTst: aÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ/1.1
+Host:
+Host: a
+X:a/b?cHTTP/2.1
+Host:
+Host: aÿÿÿÿÿÿÿÿÿÿÿÿÿÿ/1.1
+Host:
+Host: a
+X:a/b?c=d HTTP/1.1
+Host:P/1.1
+Host:
+Host: aost:
+Host: a
+X:a/b?c=d HTTP/2.1
+Host:
+Host: aÿÿ/2.1
+Host:
+Host: aÿÿÿÿÿÿÿÿ/1.1
+Host:
+Host: a
+X:a/b?c=d HTTP/1.1
+:
+ÿÿÿÿÿÿÿ4ÿÿÿè2/
+

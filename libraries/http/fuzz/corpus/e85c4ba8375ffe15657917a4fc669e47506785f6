@@ -1,0 +1,19 @@
+POST /x HTTP/1.1
+H: A
+Transfer-Encoding:diy
+Transfer-Encoding: sx
+Transfer-Encoding: k
+Transfer-Encoding:+
+Transfer-Encoding:(kex
+Transfer-Encoding: ux
+Transfer-Encoding: hu a
+Transfer-Encoding: x
+Transfer-Encoding:.a
+Transfer-Encoding:n
+Transfer-Encoding: u0
+Transfer-Encoding: x
+Transfer-Encoding:ex
+Transfer-Encoding:ca
+Transfer-Encoding: cdx
+Transfer-Encoding: ch
+

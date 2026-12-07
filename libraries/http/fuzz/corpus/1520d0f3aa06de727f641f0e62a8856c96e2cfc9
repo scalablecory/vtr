@@ -1,0 +1,18 @@
+POST /x HTTP/1.1
+Host: a.1
+Host: a
+Transfer-Encoding: chun: a.,
+Host: a
+Transfer-Encoding:n: gch chu(kedx
+Transfer-Encoding: chunke
+Host: a.1
+Host: a
+Transfer-Encoding: chun: a.,
+Host: : a.1
+Host: a
+Transfer-Encoding:a.,
+Host: a
+Transfer-Encoding:
+Tr
+
+

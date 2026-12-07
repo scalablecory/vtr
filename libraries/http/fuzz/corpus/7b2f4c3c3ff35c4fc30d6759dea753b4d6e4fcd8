@@ -1,0 +1,38 @@
+T /; HTTP/1.0
+Connection:
+Connection: keep-alive,,,,keep-aliv1.0
+Connection: keep-alive,,,/; HTTP/1.0
+Connection:
+Connection: keep-alive,,,,keep-aliv1.0
+Connection: keep-alive,,,,,,,nection:,,,,,,,,,,,,,,,,,,GET / HTTP/1.0
+Connection: keep-alive,,,,keep-aliv1.0
+Connection: keep-alive,,,,,,,,,,,,,,,,,,,,,,,,GET / HTTP/1.0
+Connection: keep-alive,,,,keep-aliv1.0
+Connection: keep-alive,,,,,,,nection:,,,,,,/ HTTP/1.0
+Connection: keep-alive,,,,keep-a/; HTTP/1.0
+Connection:
+Connection: keep-alive,,,,keep-aliv1.0
+Connection: keep-alive,,,/; HTTP/1.0
+Connection:
+Connection: keep-alive,,,,keep-aliv1.0
+Connection: keep-alive,,,,,,,nection:,,,,,,,,,,,,,,,,,,GET / HTTP/1.0
+Connection: keep-alive,,,,keep-aliv1.0
+Connection: keep-alive,,,,,,,,,,,,,,,,,,,,,,,,,,,,GET / HTTP/1.0
+Connection: keep-alive,,,,keep-aliv1.0
+Connection: keep-alive,,,,,,,nection:,,,,,,,,,,,,,,,,,,G*ET / HTTP/1.0
+Connection: keep-alive,,,,keep-aliv1.0
+Connection: keep-alive,,,,,,,,,,nection:,,,,,,,,,,,,,,,,,,GET / HTTP/1.0
+Connection: keep-alive,,,,keep-aliv1.0
+Connection: keep-alive,,,,,,,,,,,,,,,,,,,,,,,,,,,,GET / HTT
+Connection: keep-alive,,,,keep-aliv1.0
+Connection: keep-alive,,,,,,,nection:,,,,,,,,,,,,,,,,,,G*ET / HTTP/1.0
+Connection: keep-alive,,,,keep-aliv1.0
+Connection: keep-alive,,,,liv1.0
+Connection: keep-alive,,,,,,,,,,nection:,,,,,,,,,,,,,,,,,,GET / HTTP/1.0
+Connection: keep-alive,,,,keep-aliv1.0
+Connection: keep-alive,,,,,,,,,,,,,,,,,,,,,,,,,,,,GET / HTT
+Connection: keep-alive,,,,keep-aliv1.0
+Connection: keep-alive,,,,,,,nection:,,,,,,,,,,,,,,,,,,G*ET / HTTP/1.0
+Connection: keep-alive,,,,keep-aliv1.0
+Connection: keep-alive,,,,,,"
+

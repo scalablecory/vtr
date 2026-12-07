@@ -1,0 +1,6 @@
+GET / HTTP/1.0
+Connection: 1
+Connection: 1.0
+Connection: kpe.0
+Connection: live
+

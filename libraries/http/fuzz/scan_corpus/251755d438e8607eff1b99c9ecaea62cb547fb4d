@@ -1,0 +1,14 @@
+GET /?c=d HTTP/1.1
+Host:
+Host: aost:
+Host: a
+Host: aÿÿÿ.1
+Host:
+Host: a€ÿ4€ÿ
+Content-Length: 3
+Content-Length: 3
+Host:7ÿ: 3
+Content-Length: 3
+Content-Length: 3
+=d H/
+

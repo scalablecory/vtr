@@ -1,0 +1,10 @@
+GET / HTTP/1.0
+Connection: 1
+Connection: 1
+Connection:1.0
+Connection: 0
+Connection: 1.0
+Connection: kee0
+Connection: keve.0
+Connection: kealive
+
