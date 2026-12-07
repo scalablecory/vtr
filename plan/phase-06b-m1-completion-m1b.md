@@ -46,7 +46,7 @@ Network stack completeness (the M1 subset, to requirement level)
 - [x] DHCPv4: option overload (52), RELEASE on orderly shutdown, INIT-REBOOT when the
       composition supplies lease storage (the TAP build; the image keeps the lease across
       link loss only), a link-down and link-up path that re-verifies the lease.
-- [ ] mDNS: random initial probe delay (RFC 6762 8.1), goodbye packets on shutdown and
+- [x] mDNS: random initial probe delay (RFC 6762 8.1), goodbye packets on shutdown and
       rename (10.1), NSEC negative answers for AAAA and other types we do not have (6.1),
       conflict detection after probing (9), probe and rename under simultaneous-start tests.
 - [ ] Compliance matrices for RFC 791, 792, 826, 1112/2236, 1122, 768, 9293, 6298, 5681,

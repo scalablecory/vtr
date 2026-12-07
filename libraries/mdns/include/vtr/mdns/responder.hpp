@@ -1,9 +1,12 @@
 // mDNS responder (RFC 6762) for one host name's A record, generic over a datagram socket
-// bound to port 5353 and joined to 224.0.0.251, and a timer service. Probes the name,
-// renames on conflict (name-2, name-3, ...), announces, and answers multicast, QU and
-// legacy unicast queries with known-answer suppression and multicast rate limiting. The
-// interface address is read through a callback, so it can change (DHCP) and the responder
-// re-probes and re-announces.
+// bound to port 5353 and joined to 224.0.0.251, and a timer service. Probes the name after
+// a random delay (8.1), defers on a lost simultaneous-probe tie-break (8.2), renames when a
+// response defends the name (name-2, name-3, ...), announces, and answers multicast, QU and
+// legacy unicast queries with known-answer suppression and multicast rate limiting. Queries
+// for other types of our name get an NSEC record (6.1). A conflicting response after
+// probing sends the name back to probing (9). Records leave caches with goodbye packets
+// (TTL 0, 10.1) on stop, rename and address change. The interface address is read through
+// a callback, so it can change (DHCP) and the responder re-probes and re-announces.
 #pragma once
 
 #include <algorithm>
@@ -32,7 +35,10 @@ struct config {
   unsigned probes = 3;
   time::duration announce_interval = time::seconds(1);
   unsigned announcements = 2;
+  // Wait after a rename before probing the new name. At least 1 s keeps renames under
+  // RFC 6762 8.1's limit (15 conflicts in 10 s) without separate throttling.
   time::duration conflict_wait = time::seconds(1);
+  time::duration tiebreak_wait = time::seconds(1); // RFC 6762 8.2
 };
 
 using address_fn = io::ipv4_address (*)(void* ctx) noexcept;
@@ -42,7 +48,8 @@ enum class state : std::uint8_t { waiting_address, probing, announcing, serving 
 struct responder_stats {
   std::uint64_t received = 0, queries = 0, answered_multicast = 0, answered_unicast = 0,
                 legacy_unicast = 0, suppressed = 0, rate_limited = 0, probes = 0, announcements = 0,
-                conflicts = 0, malformed = 0;
+                conflicts = 0, malformed = 0, tiebreaks_lost = 0, reprobes = 0, goodbyes = 0,
+                nsec_answers = 0;
 };
 
 template <io::datagram_socket Socket, io::timer_service Timers>
@@ -64,6 +71,8 @@ public:
     while (!stop.requested()) {
       const io::ipv4_address a = addr_fn_(addr_ctx_);
       if (a != address_) {
+        if (announced_)
+          co_await goodbye();
         address_ = a;
         state_ = a.is_any() ? state::waiting_address : state::probing;
         step_ = 0;
@@ -95,15 +104,35 @@ public:
       if (c.status->source.address == address_ && c.status->source.port == port &&
           !address_.is_any())
         continue; // our own multicast looped back (a local querier uses another port)
-      const bool conflict = co_await handle(c.buffer.bytes(), c.status->source);
-      if (conflict) {
+      switch (co_await handle(c.buffer.bytes(), c.status->source)) {
+      case verdict::none:
+        break;
+      case verdict::rename: // a response defends the name while we probe it
         ++stats_.conflicts;
+        if (announced_)
+          co_await goodbye();
         set_label(++rename_);
         state_ = state::probing;
         step_ = 0;
         next = timers_->now() + cfg_.conflict_wait;
+        break;
+      case verdict::reprobe: // conflict after probing: probe the same name again (9)
+        ++stats_.conflicts;
+        ++stats_.reprobes;
+        state_ = state::probing;
+        step_ = 0;
+        next = timers_->now();
+        break;
+      case verdict::defer: // lost a simultaneous-probe tie-break (8.2)
+        ++stats_.tiebreaks_lost;
+        state_ = state::probing;
+        step_ = 0;
+        next = timers_->now() + cfg_.tiebreak_wait;
+        break;
       }
     }
+    if (announced_)
+      co_await goodbye();
   }
 
 private:
@@ -159,6 +188,29 @@ private:
   std::span<const std::byte> rdata() const noexcept { return {addr_bytes_, 4}; }
   void refresh_rdata() noexcept { store_be32(addr_bytes_, address_.value); }
 
+  // NSEC (RFC 6762 6.1, RFC 4034 4.1): next name is our own, and the type bitmap holds only
+  // A (window 0, one byte, bit 1).
+  std::span<const std::byte> nsec_rdata() noexcept {
+    std::memcpy(nsec_bytes_, name_.bytes, name_.size);
+    nsec_bytes_[name_.size] = std::byte{0};
+    nsec_bytes_[name_.size + 1] = std::byte{1};
+    nsec_bytes_[name_.size + 2] = std::byte{0x40};
+    return {nsec_bytes_, name_.size + 3};
+  }
+
+  // TTL 0 for what we announced, so caches drop it within a second (RFC 6762 10.1). No
+  // cache-flush bit: the goodbye is about our data only.
+  vtr::task<void> goodbye() {
+    announced_ = false;
+    ++stats_.goodbyes;
+    std::byte old[4];
+    store_be32(old, announced_address_.value);
+    co_await emit(io::ipv4_endpoint{group, port}, [&](dns::writer& w) {
+      w.write_header({0, dns::flag_qr | dns::flag_aa, 0, 1, 0, 0});
+      w.write_record(announced_name_, dns::type_a, dns::class_in, 0, old);
+    });
+  }
+
   vtr::task<void> send_pending() {
     refresh_rdata();
     if (pending_ == pending::probe) {
@@ -178,6 +230,9 @@ private:
         w.write_record(name_, dns::type_a, dns::class_in | cache_flush, cfg_.ttl, rdata());
       });
       last_multicast_ = timers_->now();
+      announced_ = true;
+      announced_name_ = name_;
+      announced_address_ = address_;
     }
     pending_ = pending::none;
   }
@@ -195,50 +250,67 @@ private:
     (void)co_await sock_->send_to(std::move(l), to);
   }
 
-  // Processes one message; true if it shows a conflict for our name.
-  vtr::task<bool> handle(std::span<const std::byte> msg, io::ipv4_endpoint from) {
+  enum class verdict : std::uint8_t { none, rename, reprobe, defer };
+
+  // Writes our answer: A (with NSEC as additional data) or, for other types, NSEC alone.
+  void write_answer(dns::writer& w, bool a, std::uint16_t cls, std::uint32_t ttl) noexcept {
+    if (a) {
+      w.write_record(name_, dns::type_a, cls, ttl, rdata());
+      w.write_record(name_, dns::type_nsec, cls, ttl, nsec_rdata());
+    } else {
+      w.write_record(name_, dns::type_nsec, cls, ttl, nsec_rdata());
+    }
+  }
+
+  // Processes one message and says what it means for our name.
+  vtr::task<verdict> handle(std::span<const std::byte> msg, io::ipv4_endpoint from) {
     dns::reader r(msg);
     auto h = r.read_header();
     if (!h || h->opcode() != 0) {
       ++stats_.malformed;
-      co_return false;
+      co_return verdict::none;
     }
     if (h->is_response()) {
-      // Anyone else claiming our name with a different address is a conflict.
+      // Anyone else claiming our name with a different address (and a live TTL; a goodbye
+      // is no claim) is a conflict: while probing it defends the name, so we rename; after
+      // probing we probe again (RFC 6762 9).
       for (unsigned i = 0; i < h->qdcount; ++i) {
         dns::reader::question q;
         if (!r.read_question(q))
-          co_return false;
+          co_return verdict::none;
       }
       const unsigned records = h->ancount + h->nscount + h->arcount;
       for (unsigned i = 0; i < records; ++i) {
         dns::reader::record rr;
         if (!r.read_record(rr))
           break;
-        if (rr.type == dns::type_a && equal(rr.rname, name_) &&
-            (state_ != state::waiting_address) &&
+        if (rr.type == dns::type_a && equal(rr.rname, name_) && rr.ttl > 0 &&
+            state_ != state::waiting_address &&
             !(rr.rdata.size() == 4 && load_be32(rr.rdata.data()) == address_.value))
-          co_return true;
+          co_return state_ == state::probing ? verdict::rename : verdict::reprobe;
       }
-      co_return false;
+      co_return verdict::none;
     }
     ++stats_.queries;
-    bool want = false, qu = false, any_query = false;
+    bool want_a = false, want_nsec = false, qu = false, any_query = false;
     dns::reader::question match;
     for (unsigned i = 0; i < h->qdcount; ++i) {
       dns::reader::question q;
       if (!r.read_question(q)) {
         ++stats_.malformed;
-        co_return false;
+        co_return verdict::none;
       }
       const auto cls = static_cast<std::uint16_t>(q.qclass & 0x7fff);
-      if (equal(q.qname, name_) && (q.type == dns::type_a || q.type == dns::type_any) &&
-          (cls == dns::class_in || cls == dns::type_any)) {
-        want = true;
-        qu |= (q.qclass & unicast_response) != 0;
+      if (!equal(q.qname, name_) || (cls != dns::class_in && cls != dns::type_any))
+        continue;
+      if (q.type == dns::type_a || q.type == dns::type_any) {
+        want_a = true;
         any_query |= q.type == dns::type_any;
-        match = q;
+      } else {
+        want_nsec = true; // a type we do not have (AAAA, TXT, ...)
       }
+      qu |= (q.qclass & unicast_response) != 0;
+      match = q;
     }
     // Known answers (and, for probes, the authority section's proposed records).
     bool known = false, rival_probe = false;
@@ -261,46 +333,55 @@ private:
       }
     }
     if (state_ == state::probing) {
-      // Simultaneous probe tie-break (RFC 6762 8.2): the lexicographically later data wins.
-      co_return rival_probe&& any_query&& rival > address_.value;
+      // Simultaneous probe tie-break (RFC 6762 8.2): the lexicographically later data wins;
+      // the loser waits a second and probes again.
+      co_return rival_probe&& any_query&& rival > address_.value ? verdict::defer : verdict::none;
     }
-    if (!want || state_ == state::waiting_address)
-      co_return false;
+    if ((!want_a && !want_nsec) || state_ == state::waiting_address)
+      co_return verdict::none;
+    if (want_a && known && !want_nsec) {
+      ++stats_.suppressed;
+      co_return verdict::none;
+    }
     refresh_rdata();
+    const bool a = want_a && !known;
+    if (!a)
+      ++stats_.nsec_answers;
     const bool legacy = from.port != port;
     if (legacy) {
       ++stats_.legacy_unicast;
       co_await emit(from, [&](dns::writer& w) {
-        w.write_header({h->id, dns::flag_qr | dns::flag_aa, 1, 1, 0, 0});
+        w.write_header(
+            {h->id, dns::flag_qr | dns::flag_aa, 1, 1, 0, static_cast<std::uint16_t>(a)});
         w.write_question(match.qname, match.type, dns::class_in);
-        w.write_record(name_, dns::type_a, dns::class_in, cfg_.ttl < 10 ? cfg_.ttl : 10, rdata());
+        write_answer(w, a, dns::class_in, cfg_.ttl < 10 ? cfg_.ttl : 10);
       });
-      co_return false;
-    }
-    if (known) {
-      ++stats_.suppressed;
-      co_return false;
+      co_return verdict::none;
     }
     if (qu) {
       ++stats_.answered_unicast;
       co_await emit(from, [&](dns::writer& w) {
-        w.write_header({0, dns::flag_qr | dns::flag_aa, 0, 1, 0, 0});
-        w.write_record(name_, dns::type_a, dns::class_in | cache_flush, cfg_.ttl, rdata());
+        w.write_header({0, dns::flag_qr | dns::flag_aa, 0, 1, 0, static_cast<std::uint16_t>(a)});
+        write_answer(w, a, dns::class_in | cache_flush, cfg_.ttl);
       });
-      co_return false;
+      co_return verdict::none;
     }
+    // At most one multicast answer per record per second (RFC 6762 6), except for probes,
+    // which are answered at once so the prober sees its name defended.
     const time::instant now = timers_->now();
-    if (now - last_multicast_ < time::seconds(1) && last_multicast_ != time::instant{}) {
-      ++stats_.rate_limited; // RFC 6762 6: at most once per second per record
-      co_return false;
+    time::instant& last = a ? last_multicast_ : last_nsec_;
+    const bool probe = h->nscount > 0;
+    if (!probe && last != time::instant{} && now - last < time::seconds(1)) {
+      ++stats_.rate_limited;
+      co_return verdict::none;
     }
-    last_multicast_ = now;
+    last = now;
     ++stats_.answered_multicast;
     co_await emit(io::ipv4_endpoint{group, port}, [&](dns::writer& w) {
-      w.write_header({0, dns::flag_qr | dns::flag_aa, 0, 1, 0, 0});
-      w.write_record(name_, dns::type_a, dns::class_in | cache_flush, cfg_.ttl, rdata());
+      w.write_header({0, dns::flag_qr | dns::flag_aa, 0, 1, 0, static_cast<std::uint16_t>(a)});
+      write_answer(w, a, dns::class_in | cache_flush, cfg_.ttl);
     });
-    co_return false;
+    co_return verdict::none;
   }
 
   enum class pending : std::uint8_t { none, probe, announce };
@@ -320,7 +401,11 @@ private:
   state state_ = state::waiting_address;
   unsigned step_ = 0;
   pending pending_ = pending::none;
-  time::instant last_multicast_{};
+  time::instant last_multicast_{}, last_nsec_{};
+  std::byte nsec_bytes_[dns::max_name + 4]{};
+  bool announced_ = false; // announced_name_/address_ may be in caches: goodbye due
+  dns::name announced_name_{};
+  io::ipv4_address announced_address_{};
   responder_stats stats_{};
 };
 

@@ -7,3 +7,4 @@ vtr_test(NAME mdns_test SOURCES tests/mdns_test.cpp DEPS mdns netstack executor 
 if(TARGET mdns_test)
   target_include_directories(mdns_test PRIVATE ${VTR_ROOT}/libraries/netstack/tests)
 endif()
+vtr_fuzz(NAME dns_message_fuzz SOURCES fuzz/dns_fuzz.cpp DEPS mdns CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

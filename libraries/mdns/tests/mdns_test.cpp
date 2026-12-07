@@ -225,6 +225,184 @@ TEST_CASE("mdns: waits for an address, then probes and answers with it") {
   CHECK(ok);
 }
 
+namespace {
+struct seen_record {
+  dns::name rname;
+  std::uint16_t type = 0;
+  std::uint32_t ttl = 0;
+  io::ipv4_address address{}; // for A records
+  std::size_t rdlength = 0;
+  bool additional = false;
+};
+
+// Collects every record arriving on `sock` until `stop`.
+task<void> collect(net::udp_socket& sock, std::vector<seen_record>* out, io::cancel_token stop) {
+  fixed_buffer_pool<2048, 4> pool;
+  while (!stop.requested()) {
+    auto c = co_await sock.receive_from(pool.try_acquire(), stop);
+    if (!c.status)
+      co_return;
+    dns::reader r(c.buffer.bytes());
+    auto h = r.read_header();
+    if (!h || !h->is_response())
+      continue;
+    for (unsigned i = 0; i < h->qdcount; ++i) {
+      dns::reader::question q;
+      r.read_question(q);
+    }
+    const unsigned n = h->ancount + h->nscount + h->arcount;
+    for (unsigned i = 0; i < n; ++i) {
+      dns::reader::record rr;
+      if (!r.read_record(rr))
+        break;
+      seen_record s{rr.rname, rr.type, rr.ttl, {}, rr.rdata.size(), i >= h->ancount + h->nscount};
+      if (rr.type == dns::type_a && rr.rdata.size() == 4)
+        s.address = {load_be32(rr.rdata.data())};
+      out->push_back(s);
+    }
+  }
+}
+
+std::size_t count(const std::vector<seen_record>& v, const char* name, std::uint16_t type,
+                  bool zero_ttl) {
+  dns::name n;
+  n.assign(name);
+  std::size_t k = 0;
+  for (auto& s : v)
+    if (equal(s.rname, n) && s.type == type && (s.ttl == 0) == zero_ttl)
+      ++k;
+  return k;
+}
+
+// Sends one query (any type) or one unsolicited response claiming `name` for `a`.
+task<void> send_dns(net::udp_socket& sock, const char* name, std::uint16_t type, bool response,
+                    io::ipv4_address a = {}, std::uint32_t ttl = 120) {
+  fixed_buffer_pool<2048, 2> pool;
+  dns::name qn;
+  qn.assign(name);
+  auto l = pool.try_acquire();
+  dns::writer w(l.spare());
+  if (response) {
+    std::byte rd[4];
+    store_be32(rd, a.value);
+    w.write_header({0, dns::flag_qr | dns::flag_aa, 0, 1, 0, 0});
+    w.write_record(qn, dns::type_a, dns::class_in | mdns::cache_flush, ttl, rd);
+  } else {
+    w.write_header({0, 0, 1, 0, 0, 0});
+    w.write_question(qn, type, dns::class_in);
+  }
+  l.commit(static_cast<std::uint32_t>(w.size()));
+  (void)co_await sock.send_to(std::move(l), {mdns::group, mdns::port});
+}
+
+task<void> nsec_and_goodbye(net3& t, bool* ok) {
+  responder_host a(t.n, t.n.hosts[0]->net, "vtr");
+  io::cancel_source rstop;
+  t.n.ex.spawn(run_responder(*a.r, rstop.token()));
+  auto& qs = t.n.hosts[1]->net;
+  auto mc = qs.udp_bind(mdns::port);
+  qs.join_group(mdns::group);
+  std::vector<seen_record> seen;
+  t.n.ex.spawn(collect(*mc, &seen, t.stop.token()));
+  co_await t.n.ex.sleep_for(seconds(4));
+  const bool served = a.r->current() == mdns::state::serving;
+  // AAAA: we have none, so an NSEC saying only A exists.
+  co_await send_dns(*mc, "vtr.local", dns::type_aaaa, false);
+  co_await t.n.ex.sleep_for(milliseconds(100));
+  const std::size_t nsec = count(seen, "vtr.local", dns::type_nsec, false);
+  // A query: the A record, with NSEC as additional data.
+  co_await send_dns(*mc, "vtr.local", dns::type_a, false);
+  co_await t.n.ex.sleep_for(milliseconds(100));
+  bool nsec_additional = false;
+  for (auto& s : seen)
+    nsec_additional |= s.type == dns::type_nsec && s.additional;
+  // Stop: a goodbye for the announced record.
+  rstop.request_cancel();
+  co_await t.n.ex.sleep_for(milliseconds(100));
+  const std::size_t bye = count(seen, "vtr.local", dns::type_a, true);
+  *ok = served && nsec == 1 && nsec_additional && bye == 1 && a.r->stats().goodbyes == 1 &&
+        a.r->stats().nsec_answers == 1;
+  if (!*ok)
+    std::fprintf(stderr, "served %d nsec %zu additional %d bye %zu\n", served, nsec,
+                 nsec_additional, bye);
+  t.stop.request_cancel();
+  co_await t.n.ex.sleep_for(milliseconds(1));
+}
+
+// After probing, a conflicting response sends the name back to probing; nobody defends
+// it, so the name is kept. A second host that later probes the same name is defended
+// against and renames.
+task<void> after_probing(net3& t, bool* ok) {
+  responder_host a(t.n, t.n.hosts[0]->net, "vtr"); // 10.0.0.2
+  t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
+  co_await t.n.ex.sleep_for(seconds(4));
+  auto rogue = t.n.hosts[1]->net.udp_bind(0);
+  co_await send_dns(*rogue, "vtr.local", 0, true, addr(3));
+  co_await t.n.ex.sleep_for(milliseconds(50));
+  const bool reprobing = a.r->current() == mdns::state::probing;
+  co_await t.n.ex.sleep_for(seconds(4));
+  const bool kept = a.r->current() == mdns::state::serving &&
+                    std::strcmp(a.r->hostname(), "vtr") == 0 && a.r->stats().reprobes == 1;
+  // A goodbye from someone else is no conflict.
+  co_await send_dns(*rogue, "vtr.local", 0, true, addr(3), 0);
+  co_await t.n.ex.sleep_for(milliseconds(50));
+  const bool ignored_goodbye = a.r->current() == mdns::state::serving;
+  responder_host late(t.n, t.n.hosts[2]->net, "vtr"); // 10.0.0.4 would win a tie-break
+  t.n.ex.spawn(run_responder(*late.r, t.stop.token()));
+  co_await t.n.ex.sleep_for(seconds(6));
+  *ok = reprobing && kept && ignored_goodbye && std::strcmp(a.r->hostname(), "vtr") == 0 &&
+        std::strcmp(late.r->hostname(), "vtr-2") == 0 && late.r->current() == mdns::state::serving;
+  if (!*ok)
+    std::fprintf(stderr, "reprobing %d kept %d goodbye %d a=%s late=%s\n", reprobing, kept,
+                 ignored_goodbye, a.r->hostname(), late.r->hostname());
+  t.stop.request_cancel();
+  co_await t.n.ex.sleep_for(milliseconds(1));
+}
+
+task<void> three_way(net3& t, bool* ok) {
+  responder_host a(t.n, t.n.hosts[0]->net, "vtr");
+  responder_host b(t.n, t.n.hosts[1]->net, "vtr");
+  responder_host c(t.n, t.n.hosts[2]->net, "vtr");
+  t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
+  t.n.ex.spawn(run_responder(*b.r, t.stop.token()));
+  t.n.ex.spawn(run_responder(*c.r, t.stop.token()));
+  co_await t.n.ex.sleep_for(seconds(15));
+  const char* names[] = {a.r->hostname(), b.r->hostname(), c.r->hostname()};
+  bool distinct = std::strcmp(names[0], names[1]) != 0 && std::strcmp(names[0], names[2]) != 0 &&
+                  std::strcmp(names[1], names[2]) != 0;
+  bool serving = a.r->current() == mdns::state::serving && b.r->current() == mdns::state::serving &&
+                 c.r->current() == mdns::state::serving;
+  *ok = distinct && serving && std::strcmp(c.r->hostname(), "vtr") == 0;
+  if (!*ok)
+    std::fprintf(stderr, "names %s %s %s serving %d\n", names[0], names[1], names[2], serving);
+  t.stop.request_cancel();
+  co_await t.n.ex.sleep_for(milliseconds(1));
+}
+} // namespace
+
+TEST_CASE("mdns: NSEC for missing types, NSEC as additional data, goodbye on stop") {
+  net3 t;
+  bool ok = false;
+  REQUIRE(t.n.run(nsec_and_goodbye(t, &ok), seconds(60)));
+  CHECK(ok);
+}
+
+TEST_CASE("mdns: conflicts after probing re-probe; a late prober is defended against") {
+  net3 t;
+  bool ok = false;
+  REQUIRE(t.n.run(after_probing(t, &ok), seconds(60)));
+  CHECK(ok);
+}
+
+TEST_CASE("mdns: three hosts starting together with one name end with distinct names") {
+  for (std::uint64_t seed = 1; seed <= 5; ++seed) {
+    net3 t(seed);
+    bool ok = false;
+    REQUIRE(t.n.run(three_way(t, &ok), seconds(60)));
+    CHECK(ok);
+  }
+}
+
 TEST_CASE("mdns: DNS codec handles compression and rejects pointer loops") {
   // "a.local" at 12, then a name "x" + pointer to 12.
   std::byte msg[64]{};
