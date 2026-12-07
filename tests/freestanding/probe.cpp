@@ -1,0 +1,61 @@
+// Compiled only in the freestanding profile (kvm-x86_64): proves the freestanding-capable
+// libraries and the standard headers they rely on build without a hosted runtime
+// (decision 0005 feature-probe matrix).
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <bit>
+#include <concepts>
+#include <coroutine>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <expected>
+#include <limits>
+#include <new>
+#include <optional>
+#include <source_location>
+#include <span>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+
+#include <vtr/allocators/arena.hpp>
+#include <vtr/allocators/heap.hpp>
+#include <vtr/buffer/chain.hpp>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/buffer/shared.hpp>
+#include <vtr/coro/detached.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/coro/when_all.hpp>
+#include <vtr/io/concepts.hpp>
+#include <vtr/io/op_table.hpp>
+#include <vtr/io/slot_awaiter.hpp>
+#include <vtr/io/stream_util.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/object_pool.hpp>
+#include <vtr/time/timer_heap.hpp>
+
+#if __STDC_HOSTED__
+#error "probe must be compiled freestanding"
+#endif
+
+namespace {
+vtr::task<int> child() { co_return 1; }
+vtr::task<void> parent(int* out) { *out = co_await child(); }
+} // namespace
+
+extern "C" int vtr_freestanding_probe() {
+  static vtr::fixed_buffer_pool<256, 4> pool;
+  static vtr::time::fixed_timer_heap<8> timers;
+  static vtr::fixed_frame_pool<256, 4> frames;
+  auto l = pool.try_acquire(vtr::share_headroom<vtr::local_count>);
+  l.append(10);
+  auto s = vtr::share<vtr::local_count>(std::move(l));
+  vtr::time::timer_node n;
+  n.when = vtr::time::instant{5};
+  (void)timers.insert(n);
+  int out = 0;
+  vtr::start_detached(parent(&out));
+  return static_cast<int>(s.size()) + out + static_cast<int>(frames.in_use());
+}

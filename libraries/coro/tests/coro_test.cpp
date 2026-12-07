@@ -93,3 +93,34 @@ TEST_CASE("coro: fixed frame pool provides bounded frame storage") {
   CHECK_EQ(pool.in_use(), 0u);
   CHECK_EQ(pool.high_water(), 1u);
 }
+
+#include <vtr/coro/when_all.hpp>
+
+namespace {
+vtr::task<void> step(manual_event& e, int& counter) {
+  co_await e;
+  ++counter;
+}
+vtr::task<int> immediate(int& counter) {
+  ++counter;
+  co_return 5;
+}
+vtr::task<void> join_three(manual_event& a, manual_event& b, int& counter, bool& done) {
+  co_await vtr::when_all(step(a, counter), step(b, counter), immediate(counter));
+  done = true;
+}
+} // namespace
+
+TEST_CASE("coro: when_all resumes parent after the last child") {
+  manual_event a, b;
+  int counter = 0;
+  bool done = false;
+  vtr::start_detached(join_three(a, b, counter, done));
+  CHECK_EQ(counter, 1);
+  CHECK(!done);
+  b.fire();
+  CHECK(!done);
+  a.fire();
+  CHECK_EQ(counter, 3);
+  CHECK(done);
+}

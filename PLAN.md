@@ -11,7 +11,7 @@ Last updated: 2026-12-06
 | Phase | Deliverable | Needs | Status |
 |---|---|---|---|
 | 0 | Foundations: decisions, process, build and QEMU test scaffolding | Host | Done |
-| 1 | Buffers, allocation interfaces, I/O contracts, time, simulation | Host | Not started |
+| 1 | Buffers, allocation interfaces, I/O contracts, time, simulation | Host | Done |
 | 2 | Cooperative executor, async synchronization and io_uring backend, single core | Host | Not started |
 | 3 | Native boot on QEMU | QEMU | Not started |
 | 4 | IPv4 network cores: Ethernet, ARP, IPv4, UDP, TCP, DHCPv4, mDNS | Host | Not started |
@@ -179,28 +179,29 @@ Goal: the vocabulary every I/O library shares, testable deterministically from d
 
 Libraries: `buffer`, `allocators`, `pools`, `async-io` (contracts only), `time`, `simulation`.
 
-- [ ] `buffer`: exclusive owned buffers and leases, borrowed views, retained slices, local
+- [x] `buffer`: exclusive owned buffers and leases, borrowed views, retained slices, local
       (non-atomic) and shared (atomic) reference counting, chains and cursors, scatter/gather
       vectors, static storage. Hooks for DMA and registered memory without implementing them.
-- [ ] `allocators`: backing-memory provider interface, a hosted provider, arena, and the
+- [x] `allocators`: backing-memory provider interface, a hosted provider, arena, and the
       interface for independent heaps. A full general-purpose heap can follow later.
-- [ ] `pools`: typed object pools and bounded buffer pools with move-only leases, checked
+- [x] `pools`: typed object pools and bounded buffer pools with move-only leases, checked
       ownership transitions and separate accounting of live, cached and reserved bytes.
-- [ ] `async-io`: operation lifecycle and completion contracts for stream, datagram, packet
+- [x] `async-io`: operation lifecycle and completion contracts for stream, datagram, packet
       and block I/O; cancellation model; stale-completion protection; capability discovery.
-- [ ] `time`: monotonic clock abstraction, deadlines and a timer structure behind an interface
+- [x] `time`: monotonic clock abstraction, deadlines and a timer structure behind an interface
       that lets the timer design be changed later.
-- [ ] `simulation`: virtual clock, seeded randomness, deterministic event ordering, a
+- [x] `simulation`: virtual clock, seeded randomness, deterministic event ordering, a
       simulated completion backend, a virtual packet network, fault injection and trace
       replay.
-- [ ] A minimal coroutine `Task` sufficient to drive the simulation and the cancellation
+- [x] A minimal coroutine `Task` sufficient to drive the simulation and the cancellation
       tests. Where it lives is a phase 1 decision; it must not drag a scheduler into
-      `async-io`.
-- [ ] Cancellation and lifetime test suite: inline completion, completion before, during and
+      `async-io`. It lives in the new `coro` library (decision 0013).
+- [x] Cancellation and lifetime test suite: inline completion, completion before, during and
       after suspension, abandoned operations, late completions, pool reuse.
 
 Decisions to close: shared buffer model; native I/O API shape; coroutine ABI and frame policy
-(first cut); allocation API; timer architecture (interface).
+(first cut); allocation API; timer architecture (interface). Closed by decisions 0011 to
+0015.
 
 Exit criteria: the cancellation and lifetime suite passes under simulation and sanitizers;
 buffer and pool hot types have asserted sizes; `buffer`, `pools` and `time` build

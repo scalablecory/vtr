@@ -1,10 +1,19 @@
 # allocators
 
-Status: not started (Phase 1 for interfaces and arenas; native provider in Phase 3; heaps and locality in Phase 7).
+Status: experimental (0.1.0). Freestanding, header-only. Decision 0014.
 
-Composable allocation: a backing-memory provider interface with hosted and native providers,
-arenas, slab and size-class allocation, independently managed general-purpose heaps, and
-batched remote-return of cross-core frees.
+- `vtr/allocators/provider.hpp`: `memory_provider` concept, `alloc_error`,
+  `span_provider` (regions from one fixed span).
+- `vtr/allocators/arena.hpp`: bump arena with mark/rewind.
+- `vtr/allocators/heap.hpp`: `heap` interface for independent heaps; `free_list_heap`.
+- `vtr/allocators/testing/provider_contract.hpp`: contract suite for providers.
 
-Constraints: no compulsory process-wide heap, explicit failure and alignment contracts,
-PMR adapters optional.
+Hosted provider: `allocators-hosted` (`mmap_provider`). Native provider: the x86-64 UEFI
+platform. Simulated provider with fault injection: `simulation` (`faulty_provider`).
+
+## Ownership
+Providers and heaps never track ownership beyond their own bookkeeping; freeing memory the
+heap did not allocate, or freeing twice, panics (block tags).
+
+## Concurrency
+Single core. Heap topology (per-core, per-node) is phase 7.

@@ -15,7 +15,6 @@
       "displayName": "Linux, GCC 14, debug",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/g++-14",
-        "CMAKE_C_COMPILER": "/usr/bin/gcc-14",
         "CMAKE_BUILD_TYPE": "Debug"
       }
     },
@@ -25,7 +24,6 @@
       "displayName": "Linux, Clang 20, optimized with debug info",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
-        "CMAKE_C_COMPILER": "/usr/bin/clang-20",
         "CMAKE_BUILD_TYPE": "RelWithDebInfo"
       }
     },
@@ -35,7 +33,6 @@
       "displayName": "Linux, Clang 20, ASan + UBSan",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
-        "CMAKE_C_COMPILER": "/usr/bin/clang-20",
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined"
@@ -47,7 +44,6 @@
       "displayName": "Linux, Clang 20, TSan",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
-        "CMAKE_C_COMPILER": "/usr/bin/clang-20",
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_CXX_FLAGS": "-fsanitize=thread",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread"
@@ -59,7 +55,6 @@
       "displayName": "Linux, Clang 20, libFuzzer + ASan",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
-        "CMAKE_C_COMPILER": "/usr/bin/clang-20",
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "VTR_FUZZ": "ON",
         "VTR_BUILD_BENCHMARKS": "OFF",

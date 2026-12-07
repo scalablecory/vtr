@@ -27,5 +27,10 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0008](0008-test-and-benchmark-tools.md) | Test, benchmark and fuzzing tools | accepted |
 | [0009](0009-feature-composition.md) | Feature composition | accepted |
 | [0010](0010-library-layout.md) | Library layout and build helpers | accepted |
+| [0011](0011-native-io-api-shape.md) | Native I/O API shape | accepted (first cut) |
+| [0012](0012-shared-buffer-model.md) | Shared buffer model | accepted |
+| [0013](0013-coroutine-abi-and-frames.md) | Coroutine ABI and frame policy | accepted (first cut) |
+| [0014](0014-allocation-api.md) | Allocation API | accepted (first cut) |
+| [0015](0015-timer-architecture.md) | Timer architecture | accepted (interface) |
 
-Records from phase 1 onward are added to this index as they land.
+Records are added to this index as they land.

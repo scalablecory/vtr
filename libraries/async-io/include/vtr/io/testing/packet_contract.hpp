@@ -1,0 +1,133 @@
+// Contract suite for packet_device implementations (VirtIO-net, TAP over uring, simulated).
+//
+// Fixture requirements:
+//   typename F::device_type;  F::device_type& device();
+//   vtr::task<void> inject(std::span<const std::byte> frame);  // frame arrives at the device
+//   vtr::task<std::size_t> capture(std::span<std::byte> out); // next frame the device sent
+//   vtr::lease buffer();       // fresh, capacity >= 1600
+//   bool run(vtr::task<void>);
+#pragma once
+
+#include <array>
+#include <cstring>
+#include <vtr/coro/when_all.hpp>
+#include <vtr/io/concepts.hpp>
+#include <vtr/io/testing/report.hpp>
+
+namespace vtr::io::testing {
+
+namespace packet_cases {
+
+// A broadcast Ethernet frame with an experimental EtherType (0x88b5) and a payload pattern.
+inline std::size_t make_frame(std::span<std::byte> out, mac_address src, std::size_t payload,
+                              std::uint8_t seed) {
+  std::size_t n = 14 + payload;
+  for (int i = 0; i < 6; ++i)
+    out[i] = std::byte{0xff};
+  for (int i = 0; i < 6; ++i)
+    out[6 + i] = static_cast<std::byte>(src.bytes[i]);
+  out[12] = std::byte{0x88};
+  out[13] = std::byte{0xb5};
+  for (std::size_t i = 0; i < payload; ++i)
+    out[14 + i] = static_cast<std::byte>(seed + i);
+  return n;
+}
+
+template <class F>
+vtr::task<void> identity(F& f, report& r) {
+  auto& d = f.device();
+  auto mac = d.mac();
+  VTR_CONTRACT(r, !mac.is_multicast());
+  VTR_CONTRACT(r, mac != mac_address{});
+  VTR_CONTRACT(r, d.capabilities().mtu >= 1500);
+  co_return;
+}
+
+template <class F>
+vtr::task<void> transmit(F& f, report& r) {
+  auto& d = f.device();
+  for (std::uint8_t k = 0; k < 8; ++k) {
+    auto l = f.buffer();
+    std::size_t n = make_frame(l.spare(), d.mac(), 46 + k * 100, k);
+    l.commit(static_cast<std::uint32_t>(n));
+    VTR_CONTRACT(r, d.try_transmit(std::move(l)).has_value());
+    std::array<std::byte, 2048> got{};
+    std::size_t m = co_await f.capture(got);
+    VTR_CONTRACT(r, m == n);
+    std::array<std::byte, 2048> want{};
+    make_frame(want, d.mac(), 46 + k * 100, k);
+    VTR_CONTRACT(r, std::memcmp(got.data(), want.data(), n) == 0);
+  }
+}
+
+template <class F>
+vtr::task<void> receive(F& f, report& r) {
+  auto& d = f.device();
+  mac_address peer{{0x02, 0, 0, 0, 0, 0x99}};
+  for (std::uint8_t k = 0; k < 8; ++k) {
+    std::array<std::byte, 2048> frame{};
+    std::size_t n = make_frame(frame, peer, 60 + k * 150, static_cast<std::uint8_t>(k * 3));
+    co_await f.inject(std::span<const std::byte>(frame.data(), n));
+    auto c = co_await d.receive(f.buffer());
+    VTR_CONTRACT(r, c.status.has_value());
+    VTR_CONTRACT(r, *c.status == n && c.buffer.size() == n);
+    VTR_CONTRACT(r, std::memcmp(c.buffer.bytes().data(), frame.data(), n) == 0);
+  }
+}
+
+template <class F, class D>
+vtr::task<void> expect_canceled(F& f, D& d, cancel_token t, report& r) {
+  auto c = co_await d.receive(f.buffer(), t);
+  VTR_CONTRACT(r, !c.status && c.status.error() == error::canceled);
+  VTR_CONTRACT(r, !c.buffer.empty());
+}
+
+inline vtr::task<void> cancel_now(cancel_source& src) {
+  src.request_cancel();
+  co_return;
+}
+
+template <class F>
+vtr::task<void> cancel_receive(F& f, report& r) {
+  auto& d = f.device();
+  cancel_source src;
+  co_await vtr::when_all(expect_canceled(f, d, src.token(), r), cancel_now(src));
+  if (!r.ok())
+    co_return;
+  // The device still receives after a canceled receive.
+  std::array<std::byte, 128> frame{};
+  std::size_t n = make_frame(frame, mac_address{{0x02, 0, 0, 0, 0, 1}}, 50, 9);
+  co_await f.inject(std::span<const std::byte>(frame.data(), n));
+  auto c = co_await d.receive(f.buffer());
+  VTR_CONTRACT(r, c.status && *c.status == n);
+}
+
+} // namespace packet_cases
+
+template <class F>
+report run_packet_contract(F& f) {
+  using namespace packet_cases;
+  struct entry {
+    const char* name;
+    vtr::task<void> (*fn)(F&, report&);
+  };
+  const entry cases[] = {
+      {"identity", &identity<F>},
+      {"transmit", &transmit<F>},
+      {"receive", &receive<F>},
+      {"cancel_receive", &cancel_receive<F>},
+  };
+  for (const auto& c : cases) {
+    report r;
+    r.suite_case = c.name;
+    if (!f.run(c.fn(f, r))) {
+      r.expr = "did not complete (stall or timeout)";
+      return r;
+    }
+    if (!r.ok())
+      return r;
+  }
+  return {};
+}
+
+} // namespace vtr::io::testing

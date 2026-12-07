@@ -1,0 +1,114 @@
+// The I/O abstractions (decision 0011). Each is a concept satisfied by a Linux
+// implementation (uring), a no-OS implementation (native stack / drivers) and a simulated
+// one, all checked by the contract suites in vtr/io/testing/.
+//
+// Common rules for every operation that takes a lease:
+// - The operation owns the lease from the call until terminal completion, and returns it in
+//   the completion (also on error and cancellation).
+// - Operations are awaiters (returned by value and awaited at once). The awaiter must not
+//   be awaited twice.
+// - Destroying a suspended awaiter abandons the operation: the backend cancels it and
+//   keeps the buffer until terminal completion.
+// - The optional cancel_token requests early termination with error::canceled. Data
+//   already transferred is not lost: a read canceled after receiving bytes reports them.
+// - Completions are delivered from the backend's poll(), never from inside the call that
+//   started the operation or from inside request_cancel().
+#pragma once
+
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <utility>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/completion.hpp>
+#include <vtr/time/time.hpp>
+
+namespace vtr::io {
+
+template <class A>
+using await_result_t = decltype(std::declval<A&>().await_resume());
+
+template <class A, class R>
+concept awaiter_of = requires(A& a) {
+  { a.await_ready() } -> std::convertible_to<bool>;
+  { a.await_resume() } -> std::same_as<R>;
+};
+
+// Reliable, ordered, connected byte stream (TCP).
+//  read(lease): appends received bytes to the lease's spare region (commit()s them);
+//    status is the number of bytes read, 0 meaning the peer finished sending (EOF).
+//  write(lease): sends the lease's active region; status is bytes accepted, which may be
+//    less than the region (callers loop, see write_all).
+//  shutdown_write(): no more writes; the peer reads EOF after the data already written.
+//  close(): releases the stream; pending operations complete with an error.
+template <class S>
+concept byte_stream = std::movable<S> && requires(S& s, vtr::lease l, cancel_token t) {
+  { s.read(std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
+  { s.write(std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
+  { s.shutdown_write() } -> std::same_as<result<void>>;
+  { s.close() } -> std::same_as<void>;
+};
+
+// Accepts inbound streams.
+template <class L>
+concept stream_listener = requires(L& l, cancel_token t) {
+  typename L::stream_type;
+  requires byte_stream<typename L::stream_type>;
+  { l.accept(t) } -> awaiter_of<result<typename L::stream_type>>;
+  { l.local_endpoint() } -> std::same_as<ipv4_endpoint>;
+};
+
+// Unreliable message socket (UDP). Message boundaries are preserved; a datagram larger
+// than the lease's spare space is truncated and reported with info.truncated.
+template <class D>
+concept datagram_socket = requires(D& d, vtr::lease l, ipv4_endpoint ep, cancel_token t) {
+  { d.receive_from(std::move(l), t) } -> awaiter_of<completion<datagram_info>>;
+  { d.send_to(std::move(l), ep, t) } -> awaiter_of<completion<std::size_t>>;
+  { d.local_endpoint() } -> std::same_as<ipv4_endpoint>;
+};
+
+struct packet_capabilities {
+  std::uint16_t mtu = 1500;           // payload bytes, excluding the 14-byte Ethernet header
+  bool rx_checksum_validated = false; // device verified L3/L4 checksums
+  bool tx_checksum_offload = false;
+};
+
+// Ethernet frame device (VirtIO-net, TAP, simulated link).
+//  receive(lease): completes with one frame in the returned lease's active region. The
+//    returned lease may be different storage from the one passed in (devices with posted
+//    receive buffers swap them).
+//  try_transmit(lease): queues one frame (the active region) and takes ownership of the
+//    lease until the device is done with it. error::no_buffer_space when the transmit
+//    queue is full; the frame is dropped and the lease released.
+template <class P>
+concept packet_device = requires(P& p, vtr::lease l, cancel_token t) {
+  { p.receive(std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
+  { p.try_transmit(std::move(l)) } -> std::same_as<result<void>>;
+  { p.mac() } -> std::same_as<mac_address>;
+  { p.capabilities() } -> std::same_as<packet_capabilities>;
+};
+
+// Block devices are phase 12; the contract is reserved here so stream, datagram, packet
+// and block stay separate abstractions.
+template <class B>
+concept block_device = requires(B& b, std::uint64_t lba, vtr::lease l, cancel_token t) {
+  { b.read_blocks(lba, std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
+  { b.write_blocks(lba, std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
+  { b.block_size() } -> std::same_as<std::uint32_t>;
+};
+
+// Something that delivers completions: a ring, a device, a protocol stack, the simulator.
+//  poll(): deliver whatever is ready without blocking; true if anything was done.
+template <class S>
+concept event_source = requires(S& s) {
+  { s.poll() } -> std::same_as<bool>;
+};
+
+// A source that can also put the core to sleep until it has work or `deadline` passes.
+// Exactly one blocking source drives an event loop; the others are polled.
+template <class S>
+concept blocking_event_source = event_source<S> && requires(S& s, vtr::time::instant deadline) {
+  { s.wait(deadline) } -> std::same_as<void>;
+};
+
+} // namespace vtr::io

@@ -1,0 +1,33 @@
+// Helpers over the byte_stream concept.
+#pragma once
+
+#include <vtr/coro/task.hpp>
+#include <vtr/io/concepts.hpp>
+
+namespace vtr::io {
+
+// Writes the whole active region of the lease, looping over partial writes. The lease is
+// returned with its region restored on success.
+template <byte_stream S>
+vtr::task<completion<std::size_t>> write_all(S& s, vtr::lease l, cancel_token t = {}) {
+  const std::uint32_t off = l.offset(), size = l.size();
+  std::size_t done = 0;
+  while (done < size) {
+    auto c = co_await s.write(std::move(l), t);
+    l = std::move(c.buffer);
+    if (!c.status) {
+      l.set_region(off, size);
+      co_return completion<std::size_t>{std::unexpected(c.status.error()), std::move(l)};
+    }
+    if (*c.status == 0) {
+      l.set_region(off, size);
+      co_return completion<std::size_t>{std::unexpected(error::io_failure), std::move(l)};
+    }
+    done += *c.status;
+    l.trim_front(static_cast<std::uint32_t>(*c.status));
+  }
+  l.set_region(off, size);
+  co_return completion<std::size_t>{done, std::move(l)};
+}
+
+} // namespace vtr::io
