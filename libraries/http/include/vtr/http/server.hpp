@@ -278,6 +278,9 @@ public:
     }
     for (std::uint32_t served = 0; served < cfg_->max_requests_per_connection && !stop.requested();
          ++served) {
+      // The last request this connection may carry is answered with Connection: close
+      // (RFC 9112 9.6), so the client does not send another one into the closing connection.
+      last_ = served + 1 == cfg_->max_requests_per_connection;
       const bool keep = co_await one_request(in, stop);
       if (!keep)
         break;
@@ -783,7 +786,7 @@ private:
       co_return false;
     }
     const bool is_head = head.method == "HEAD";
-    const bool keep_alive = head.keep_alive;
+    const bool keep_alive = head.keep_alive && !last_;
     response rs(out);
     detail::detach_state ds{&in, conn_pool_, head_size, body_size, consumed};
     {
@@ -823,7 +826,7 @@ private:
     ++stats_->streamed;
     body_reader body(this, &in, head_size, &head, t_->now() + cfg_->body_timeout, stop);
     response_stream out(this, head.method == "HEAD", head.version_minor == 0);
-    out.keep_ = head.keep_alive;
+    out.keep_ = head.keep_alive && !last_;
     co_await h_->stream(head, body, out);
     // The handler may stop reading early: the rest of the body is read and discarded so the
     // next request can be found, unless the client still waits for 100 Continue (then it
@@ -977,6 +980,7 @@ private:
   Handler* h_;
   const server_config* cfg_;
   server_stats* stats_;
+  bool last_ = false; // the request being served is the connection's last
 };
 
 // Serves one accepted stream to completion.

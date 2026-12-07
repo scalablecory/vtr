@@ -22,10 +22,14 @@ struct env {
   uring::udp_socket& mdns;
   io::ipv4_address addr;
   const char* host;
+  uring::tcp_listener& discard;
+  uring::tcp_listener& chargen;
 
   exec::executor& timers() { return ex; }
   exec::executor& spawner() { return ex; }
   uring::tcp_listener& http_listener() { return listener; }
+  uring::tcp_listener& discard_listener() { return discard; }
+  uring::tcp_listener& chargen_listener() { return chargen; }
   uring::udp_socket& mdns_socket() { return mdns; }
   io::ipv4_address address() const noexcept { return addr; }
   buffer_pool& conn_pool() { return ::conn_pool; }
@@ -62,11 +66,13 @@ int main(int argc, char** argv) {
   uo.multicast_group = mdns::group;
   uo.multicast_interface = *addr;
   auto sock = uring::udp_socket::bind(ring, {io::ipv4_address::any(), mdns::port}, uo);
-  if (!listener || !sock) {
+  auto discard = uring::tcp_listener::listen(ring, {io::ipv4_address::any(), opt.discard_port});
+  auto chargen = uring::tcp_listener::listen(ring, {io::ipv4_address::any(), opt.chargen_port});
+  if (!listener || !sock || !discard || !chargen) {
     std::fprintf(stderr, "cannot open sockets\n");
     return 1;
   }
-  env e{ex, *listener, *sock, *addr, opt.hostname};
+  env e{ex, *listener, *sock, *addr, opt.hostname, *discard, *chargen};
   web_app::app<env> a(e);
   char text[16];
   text[io::format(*addr, text)] = 0;

@@ -8,6 +8,10 @@ if(VTR_FREESTANDING)
     add_test(NAME m1_uefi COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
       uefi $<TARGET_FILE_DIR:web_app_uefi>/web_app_uefi.img)
     set_tests_properties(m1_uefi PROPERTIES LABELS "netns;m1;qemu" TIMEOUT 180)
+    # Interoperability and impairment (udhcpd, Avahi, wrk, Linux TCP options, tc netem).
+    add_test(NAME interop_uefi COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py
+      uefi $<TARGET_FILE_DIR:web_app_uefi>/web_app_uefi.img --netem)
+    set_tests_properties(interop_uefi PROPERTIES LABELS "netns;m1;qemu;interop" TIMEOUT 600)
     # M1 footprint gate: the bootable image carries no io_uring code.
     add_test(NAME m1_footprint_uefi COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:web_app_uefi> --forbid "vtr::uring::" --forbid "io_uring"
@@ -38,6 +42,12 @@ else()
     add_test(NAME m1_linux_tap COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
       linux-tap $<TARGET_FILE:web_app_tap>)
     set_tests_properties(m1_linux_sockets m1_linux_tap PROPERTIES LABELS "netns;m1" TIMEOUT 120)
+    add_test(NAME interop_linux_sockets COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py linux-sockets $<TARGET_FILE:web_app_linux>)
+    add_test(NAME interop_linux_tap COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py linux-tap $<TARGET_FILE:web_app_tap> --netem)
+    set_tests_properties(interop_linux_sockets interop_linux_tap PROPERTIES
+      LABELS "netns;m1;interop" TIMEOUT 600)
     # M1 footprint gate: the Linux sockets build carries no native stack, driver, DHCP or
     # platform code; the TAP build carries no virtio or platform code.
     add_test(NAME m1_footprint_linux COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check

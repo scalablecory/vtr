@@ -858,8 +858,8 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
       if (!l.in_use || l.port != local.port)
         continue;
       // Accepted connections waiting in the backlog cap the listener; half-open ones are
-      // bounded too, and when they (or the slots) run out the oldest half-open connection
-      // is evicted to admit the new SYN (decision 0022, RFC 4987 3.3).
+      // bounded too (detail::max_half_open), and when they (or the slots) run out the oldest
+      // half-open connection is evicted to admit the new SYN (decision 0022, RFC 4987 3.3).
       if (l.count >= accept_backlog) {
         ++stats_.tcp_syn_dropped;
         return;
@@ -874,7 +874,7 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
         if (!oldest || c.opened < oldest->opened)
           oldest = &c;
       }
-      auto idx = half_open < accept_backlog ? alloc_conn() : std::nullopt;
+      auto idx = half_open < detail::max_half_open ? alloc_conn() : std::nullopt;
       if (!idx && oldest) {
         ++stats_.tcp_syn_evicted;
         release_conn(*oldest); // silently: its peer gets a reset if it ever completes
@@ -1005,6 +1005,20 @@ void stack::after_change(conn_slot& c) noexcept {
   }
   if (dead && !c.attached && !c.queued && !c.connecting)
     release_conn(c);
+}
+
+void stack::refill_backlog(std::size_t li) noexcept {
+  auto& l = listeners_[li];
+  for (auto& c : conns_) {
+    if (l.count >= accept_backlog)
+      return;
+    if (c.in_use && c.listener == static_cast<std::int16_t>(li) && !c.queued && !c.attached &&
+        c.c.established_once() && !c.c.finished()) {
+      l.backlog[(l.head + l.count) % accept_backlog] = static_cast<std::uint16_t>(&c - conns_);
+      ++l.count;
+      c.queued = true;
+    }
+  }
 }
 
 void stack::release_conn(conn_slot& c) noexcept {
@@ -1377,6 +1391,9 @@ io::result<tcp_stream> tcp_listener::accept_awaiter::await_resume() noexcept {
     }
     c.attached = true;
     c.listener = -1; // owned by the application from now on
+    // Room in the backlog: connections that completed while it was full take it, so a
+    // client waiting for the server to speak first is not left unaccepted.
+    s_->refill_backlog(index_);
     return tcp_stream(s_, {i, c.generation});
   }
   // Woken, but every queued connection was reset before it could be accepted: that is

@@ -16,7 +16,11 @@
 //   rng()         a random::generator keyed from the platform entropy source
 //   optional: configure_network(stop) -> task<void>
 //   optional: unix_time() -> std::int64_t, a wall clock (then responses carry Date)
+//   optional: discard_listener(), chargen_listener()   io::stream_listeners on ports 9 and
+//             19; the app then serves TCP discard and chargen (bulk.hpp)
 #pragma once
+
+#include "bulk.hpp"
 
 #include <vtr/coro/when_all.hpp>
 #include <vtr/http/server.hpp>
@@ -87,11 +91,36 @@ struct app {
     return c;
   }
 
+  static constexpr bool has_network =
+      requires(Env& e, io::cancel_token t) { e.configure_network(t); };
+  static constexpr bool has_bulk = requires(Env& e) {
+    e.discard_listener();
+    e.chargen_listener();
+  };
+
   task<void> run(io::cancel_token stop) {
-    if constexpr (requires { env->configure_network(stop); })
+    if constexpr (has_network && has_bulk)
+      co_await when_all(env->configure_network(stop), run_mdns(stop), run_http(stop),
+                        run_bulk(stop, false), run_bulk(stop, true));
+    else if constexpr (has_network)
       co_await when_all(env->configure_network(stop), run_mdns(stop), run_http(stop));
+    else if constexpr (has_bulk)
+      co_await when_all(run_mdns(stop), run_http(stop), run_bulk(stop, false),
+                        run_bulk(stop, true));
     else
       co_await when_all(run_mdns(stop), run_http(stop));
+  }
+
+  // Bulk services: two sessions of each at a time, buffers from the connection pool.
+  task<void> run_bulk(io::cancel_token stop, bool generate)
+    requires has_bulk
+  {
+    if (generate)
+      co_await serve_bulk(env->chargen_listener(), env->spawner(), env->conn_pool(), chargen_stats,
+                          true, 2, stop);
+    else
+      co_await serve_bulk(env->discard_listener(), env->spawner(), env->conn_pool(), discard_stats,
+                          false, 2, stop);
   }
 
   task<void> run_mdns(io::cancel_token stop) { co_await responder.run(stop); }
@@ -106,6 +135,7 @@ struct app {
   greeting<timers_type, Env> handler;
   http::server_config http_cfg{};
   http::server_stats http_stats{};
+  bulk_stats discard_stats{}, chargen_stats{};
 };
 
 } // namespace web_app

@@ -433,13 +433,14 @@ TEST_CASE("netstack-ipv4: a SYN flood evicts the oldest half-open connection") {
   n.ex.spawn(capture(peer));
   peer.send(arp_reply_to(h.port.mac(), addr(2)));
   advance(n, milliseconds(1));
-  // Nobody completes these handshakes. The listener's half-open budget is the backlog (8);
-  // every SYN beyond it replaces the oldest.
-  for (std::uint16_t i = 0; i < 20; ++i) {
+  // Nobody completes these handshakes. The listener's half-open budget is half the slots
+  // (16); every SYN beyond it replaces the oldest.
+  for (std::uint16_t i = 0; i < 28; ++i) {
     peer.send(syn_frame(h.port.mac(), addr(2), static_cast<std::uint16_t>(30000 + i), 1000u * i));
     advance(n, milliseconds(1));
   }
   CHECK_EQ(h.net.stats().tcp_syn_evicted, 12u);
+  CHECK_EQ(h.net.connections_in_use(), 16u); // the other half stays free
   CHECK_EQ(h.net.stats().tcp_syn_dropped, 0u);
   // Every SYN was answered, so a legitimate client arriving now is never refused.
   std::size_t synacks = 0;
@@ -449,7 +450,7 @@ TEST_CASE("netstack-ipv4: a SYN flood evicts the oldest half-open connection") {
         (std::to_integer<std::uint8_t>(f[34 + 13]) & (tcp::flag::syn | tcp::flag::ack)) ==
             (tcp::flag::syn | tcp::flag::ack))
       ++synacks;
-  CHECK(synacks >= 20u);
+  CHECK(synacks >= 28u);
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
 }
@@ -570,6 +571,55 @@ TEST_CASE("netstack-ipv4: a connection reset in the accept backlog does not end 
   REQUIRE(r.has_value());
   CHECK_EQ(r->peer_endpoint().port, 40001u);
   r->close();
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+namespace {
+task<void> accept_all(net::tcp_listener& l, std::vector<net::tcp_stream>* out, io::cancel_token t) {
+  for (;;) {
+    auto r = co_await l.accept(t);
+    if (r)
+      out->push_back(std::move(*r));
+    else if (r.error() != io::error::connection_aborted)
+      co_return;
+  }
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: sixteen clients connecting at once are all admitted") {
+  sim_network n(24);
+  auto& h = n.add_host(2);
+  auto l = h.net.tcp_listen(80);
+  REQUIRE(l.has_value());
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  std::vector<net::tcp_stream> accepted;
+  io::cancel_source stop;
+  n.ex.spawn(accept_all(*l, &accepted, stop.token()));
+  // All SYNs first (a wave of reconnecting clients), then all the handshakes complete.
+  peer.captured.clear();
+  for (std::uint16_t i = 0; i < 16; ++i)
+    peer.send(syn_frame(h.port.mac(), addr(2), static_cast<std::uint16_t>(41000 + i), 1000));
+  advance(n, milliseconds(1));
+  std::size_t acked = 0;
+  for (auto& f : std::vector(peer.captured))
+    if (f.size() >= 54 && std::to_integer<std::uint8_t>(f[23]) == ip::proto::tcp) {
+      const std::uint16_t port = load_be16(f.data() + 36);
+      peer.send(tcp_frame(h.port.mac(), addr(2), port, 1001, load_be32(f.data() + 38) + 1,
+                          tcp::flag::ack));
+      ++acked;
+    }
+  advance(n, milliseconds(5));
+  CHECK_EQ(acked, 16u);
+  CHECK_EQ(accepted.size(), 16u);
+  CHECK_EQ(h.net.stats().tcp_syn_evicted, 0u);
+  CHECK_EQ(h.net.stats().tcp_resets_sent, 0u);
+  for (auto& s : accepted)
+    s.close();
+  stop.request_cancel();
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
 }

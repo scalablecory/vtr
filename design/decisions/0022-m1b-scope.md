@@ -81,7 +81,9 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
 - **Keep-alive**: off by default (RFC 1122 4.2.3.6 MUST default off), per-connection
   opt-in with interval at least 2 hours by default.
 - **SYN backlog under flood**: no SYN cookies (they cannot carry the window scale option
-  without timestamps). Each listener has a bounded half-open budget; when it is full the
+  without timestamps). Each listener has a half-open budget of half the connection slots
+  (16; at first it was the accept backlog, 8, until 16 wrk clients reconnecting together
+  evicted each other); when it is full the
   oldest SYN-RECEIVED connection is evicted (reset silently) to admit the new SYN (RFC 4987
   3.3, "oldest drop"). Legitimate clients that complete the handshake within one eviction
   cycle succeed; the eviction count is a telemetry counter.
@@ -126,6 +128,19 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   and sends none.
 - **Trailers**: exposed to handlers, stored in the head's field slots after the header
   fields (max_fields bounds both), never merged into the header fields (RFC 9110 6.5.1).
+
+- **Last request on a connection**: the response to the last request a connection may
+  carry (`max_requests_per_connection`) says `Connection: close` (RFC 9112 9.6); closing
+  without saying so made wrk lose the request it had already sent on the connection.
+- **Accept backlog overflow**: a connection that completes its handshake while the
+  listener's backlog is full stays established and is queued as soon as `accept` makes
+  room, so clients of server-speaks-first protocols are not left waiting.
+- **Bulk services in the M1 app**: TCP discard (RFC 863, port 9) and chargen (RFC 864,
+  port 19), two sessions each, are an optional environment capability that all three
+  compositions provide. They give the interoperability, impairment and throughput tests
+  bulk transfer in each direction without adding streaming handlers (and their code) to
+  the image. They cost about 1 KiB of code and nothing while idle; a composition that
+  does not want them leaves out `discard_listener()` and `chargen_listener()`.
 
 ## Consequences
 Each of these costs code in compositions that link the native stack; the footprint gates

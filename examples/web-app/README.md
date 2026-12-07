@@ -2,7 +2,10 @@
 
 The M1 application ([M1 definition](../../plan/milestones.md#m1-definition)): it configures its address with DHCPv4 where
 the composition owns addressing, answers mDNS for `vtr.local`, and serves HTTP/1.1 with a
-greeting and its uptime. Decision 0020.
+greeting and its uptime. Decision 0020. For tests and measurements it also serves TCP
+discard (port 9) and chargen (port 19), two sessions each (`bulk.hpp`, decision 0022); the
+Linux builds take `--discard-port` and `--chargen-port`, so an unprivileged run outside a
+namespace needs ports above 1023 for those too.
 
 - `app.hpp`: the application, written once against an environment type's capabilities.
 - `linux_sockets.cpp` (`web_app_linux`): io_uring kernel sockets; no DHCP, no native stack.
@@ -44,6 +47,18 @@ unshare -Urn sh -c 'ip link add eth0 type dummy && ip addr add 192.168.100.1/24 
   12 hours, all clients starting within one second, about 89,000 sessions. Pool, slot,
   timer and task counts sampled at quiet points on day 1 and day 7 must be equal; one
   DISCOVER in the whole run. About 12 s optimized.
+- `tests/interop_test.py <kind> <target> [--netem]` (`interop_linux_sockets`,
+  `interop_linux_tap`, `interop_uefi`; label `interop`): the same compositions against
+  other implementations. BusyBox udhcpd serves DHCP with 30 s leases (renewed during the
+  test); Avahi (avahi-daemon on a private D-Bus in a mount namespace,
+  `tools/netns/avahi_shim.c`) resolves `vtr.local`; wrk drives HTTP with 16 keep-alive
+  connections and must see no errors; chargen downloads (checked against RFC 864) and
+  discard uploads run with the Linux peer's SACK, timestamps, ECN and window scaling
+  toggled; with `--netem` (TAP and image), `tc netem` delay, loss, duplication,
+  corruption and reordering on the TAP in both directions (ingress through an ifb
+  device), each row resolving, serving and moving 2 MiB each way. First run
+  (2026-12-07, debug build, under load): every row passes; the numbers it prints are
+  for the record, not criteria.
 - `m1_footprint_linux`, `m1_footprint_tap`, `m1_footprint_uefi`: the cross-linkage gates
   (no native stack, driver, DHCP or platform code in the sockets build; no io_uring code in
   the image; no streaming HTTP or date code in the image).
@@ -52,7 +67,10 @@ The simulated twin found two bugs the TAP and QEMU tests had not: a peer adverti
 tiny MSS made the server send one byte per segment and hold connection slots for minutes
 (now `tcp::config::min_mss`, 64), and a connection reset while waiting in the accept
 backlog made `accept` report `canceled`, which ended the HTTP accept loop for good (now
-`connection_aborted`).
+`connection_aborted`). The interoperability test found three more: the response to the
+1,000th request on a connection did not say `Connection: close`, a listener's half-open
+budget (then 8) let 16 clients reconnecting together evict each other, and connections
+completing while the accept backlog was full were not queued until they sent something.
 
 Boot-to-ready on QEMU/KVM (2026-12-06): firmware about 5.5 s, platform 50 ms, DHCP bound at
 about 9.5 s after power-on (dnsmasq checks the offered address before offering), mDNS

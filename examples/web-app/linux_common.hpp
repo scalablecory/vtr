@@ -19,7 +19,8 @@ struct options {
   const char* interface = "tap0";
   const char* hostname = "vtr";
   std::uint16_t port = 80;
-  const char* lease_file = nullptr; // TAP build: DHCP lease kept across restarts
+  std::uint16_t discard_port = 9, chargen_port = 19; // TCP discard and chargen (bulk.hpp)
+  const char* lease_file = nullptr;                  // TAP build: DHCP lease kept across restarts
 };
 
 inline options parse(int argc, char** argv) {
@@ -34,6 +35,10 @@ inline options parse(int argc, char** argv) {
       o.lease_file = argv[i + 1];
     else if (k == "--port")
       o.port = static_cast<std::uint16_t>(std::atoi(argv[i + 1]));
+    else if (k == "--discard-port")
+      o.discard_port = static_cast<std::uint16_t>(std::atoi(argv[i + 1]));
+    else if (k == "--chargen-port")
+      o.chargen_port = static_cast<std::uint16_t>(std::atoi(argv[i + 1]));
   }
   return o;
 }

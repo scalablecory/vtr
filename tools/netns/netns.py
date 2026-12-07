@@ -15,10 +15,13 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def reexec_in_netns():
+def reexec_in_netns(mount=False):
+    """With mount=True the namespace also gets its own mounts, so /run can be replaced
+    (Avahi needs that)."""
     if os.environ.get('VTR_IN_NETNS') != '1':
         env = dict(os.environ, VTR_IN_NETNS='1')
-        os.execvpe('unshare', ['unshare', '-Urn', sys.executable] + sys.argv, env)
+        flags = '-Urnm' if mount else '-Urn'
+        os.execvpe('unshare', ['unshare', flags, sys.executable] + sys.argv, env)
 
 
 def sh(*cmd):
@@ -43,9 +46,9 @@ def setup_dummy(name='eth0', addr='192.168.100.1/24', multicast=True):
         sh('ip', 'route', 'add', '224.0.0.0/4', 'dev', name)
 
 
-def _shim(tmp):
-    so = os.path.join(tmp, 'nosetgroups.so')
-    subprocess.run(['cc', '-shared', '-fPIC', '-o', so, os.path.join(HERE, 'nosetgroups.c')],
+def _shim(tmp, name='nosetgroups'):
+    so = os.path.join(tmp, name + '.so')
+    subprocess.run(['cc', '-shared', '-fPIC', '-o', so, os.path.join(HERE, name + '.c'), '-ldl'],
                    check=True)
     return so
 
@@ -139,3 +142,140 @@ class Dnsmasq:
         if self.proc.poll() is None:
             self.proc.terminate()
             self.proc.wait()
+
+
+class Udhcpd:
+    """BusyBox udhcpd as a second DHCP server implementation."""
+
+    def __init__(self, iface='tap0', start='192.168.100.50', end='192.168.100.99',
+                 lease_seconds=120, router='192.168.100.1'):
+        self.tmp = tempfile.mkdtemp(prefix='vtr-udhcpd-')
+        self.leases = os.path.join(self.tmp, 'leases')
+        open(self.leases, 'wb').close()
+        conf = os.path.join(self.tmp, 'udhcpd.conf')
+        with open(conf, 'w') as f:
+            f.write('start %s\nend %s\ninterface %s\nlease_file %s\npidfile %s\n'
+                    'option subnet 255.255.255.0\noption router %s\noption lease %d\n'
+                    'auto_time 1\n' % (start, end, iface, self.leases,
+                                        os.path.join(self.tmp, 'pid'), router, lease_seconds))
+        self.log = os.path.join(self.tmp, 'udhcpd.log')
+        self.out = open(self.log, 'w')
+        self.proc = subprocess.Popen(['busybox', 'udhcpd', '-f', conf], stdout=self.out,
+                                     stderr=subprocess.STDOUT)
+        time.sleep(0.3)
+        if self.proc.poll() is not None:
+            raise RuntimeError('udhcpd failed to start: ' + self.read_log())
+
+    def read_log(self):
+        try:
+            return open(self.log).read()
+        except OSError:
+            return ''
+
+    def stop(self):
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            self.proc.wait()
+        self.out.close()
+
+
+_BUS_CONF = """<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>system</type>
+  <listen>unix:path=/run/dbus/system_bus_socket</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow user="*"/><allow own="*"/><allow send_type="method_call"/>
+    <allow send_destination="*"/><allow receive_sender="*"/>
+  </policy>
+</busconfig>
+"""
+
+
+class Avahi:
+    """avahi-daemon as a second mDNS resolver (publishing nothing), on a private system
+    D-Bus. Needs reexec_in_netns(mount=True): a tmpfs replaces /run in the namespace."""
+
+    def __init__(self, iface='tap0'):
+        self.tmp = tempfile.mkdtemp(prefix='vtr-avahi-')
+        sh('mount', '-t', 'tmpfs', 'none', '/run')
+        os.makedirs('/run/dbus')
+        os.makedirs('/run/avahi-daemon')
+        bus = os.path.join(self.tmp, 'bus.conf')
+        open(bus, 'w').write(_BUS_CONF)
+        conf = os.path.join(self.tmp, 'avahi.conf')
+        open(conf, 'w').write('[server]\nuse-ipv4=yes\nuse-ipv6=no\nallow-interfaces=%s\n'
+                              'enable-dbus=yes\n[publish]\ndisable-publishing=yes\n' % iface)
+        self.log = os.path.join(self.tmp, 'avahi.log')
+        self.out = open(self.log, 'w')
+        self.bus = subprocess.Popen(['dbus-daemon', '--config-file=' + bus, '--nofork',
+                                     '--nopidfile'], stdout=self.out, stderr=subprocess.STDOUT)
+        for _ in range(50):
+            if os.path.exists('/run/dbus/system_bus_socket'):
+                break
+            time.sleep(0.05)
+        env = dict(os.environ, LD_PRELOAD=_shim(self.tmp, 'avahi_shim'))
+        self.proc = subprocess.Popen(['avahi-daemon', '--no-drop-root', '--no-chroot',
+                                      '--no-rlimits', '-f', conf], env=env, stdout=self.out,
+                                     stderr=subprocess.STDOUT)
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            if 'Server startup complete' in self.read_log():
+                return
+            if self.proc.poll() is not None:
+                break
+            time.sleep(0.1)
+        raise RuntimeError('avahi-daemon failed to start: ' + self.read_log())
+
+    def resolve(self, name, deadline):
+        """`avahi-resolve -4 -n name.local` until it answers or `deadline` passes."""
+        while time.time() < deadline:
+            r = subprocess.run(['avahi-resolve', '-4', '-n', name + '.local'],
+                               capture_output=True, text=True, timeout=10)
+            parts = r.stdout.split()
+            if r.returncode == 0 and len(parts) == 2:
+                return parts[1]
+            time.sleep(0.5)
+        raise RuntimeError('avahi-resolve %s.local timed out' % name)
+
+    def read_log(self):
+        try:
+            return open(self.log).read()
+        except OSError:
+            return ''
+
+    def stop(self):
+        for p in (self.proc, self.bus):
+            if p.poll() is None:
+                p.terminate()
+                p.wait()
+        self.out.close()
+
+
+def netem(iface, spec):
+    """Impairs both directions of `iface` with `tc netem <spec>` (a string such as
+    'delay 20ms 5ms loss 1%'): egress directly, ingress through an ifb device. An empty
+    spec removes the impairment."""
+    subprocess.run(['tc', 'qdisc', 'del', 'dev', iface, 'root'], capture_output=True)
+    subprocess.run(['tc', 'qdisc', 'del', 'dev', iface, 'ingress'], capture_output=True)
+    if not spec:
+        return
+    ifb = 'ifb-' + iface
+    if subprocess.run(['ip', 'link', 'show', ifb], capture_output=True).returncode != 0:
+        sh('ip', 'link', 'add', ifb, 'type', 'ifb')
+        sh('ip', 'link', 'set', ifb, 'up')
+    subprocess.run(['tc', 'qdisc', 'del', 'dev', ifb, 'root'], capture_output=True)
+    sh('tc', 'qdisc', 'add', 'dev', iface, 'root', 'netem', *spec.split())
+    sh('tc', 'qdisc', 'add', 'dev', iface, 'handle', 'ffff:', 'ingress')
+    sh('tc', 'filter', 'add', 'dev', iface, 'parent', 'ffff:', 'matchall', 'action', 'mirred',
+       'egress', 'redirect', 'dev', ifb)
+    sh('tc', 'qdisc', 'add', 'dev', ifb, 'root', 'netem', *spec.split())
+
+
+def set_tcp_options(sack=True, timestamps=True, ecn=False, window_scaling=True):
+    """The Linux peer's TCP options for new connections (per network namespace)."""
+    for k, v in (('tcp_sack', sack), ('tcp_timestamps', timestamps), ('tcp_ecn', ecn),
+                 ('tcp_window_scaling', window_scaling)):
+        with open('/proc/sys/net/ipv4/' + k, 'w') as f:
+            f.write('1' if v else '0')

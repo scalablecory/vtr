@@ -55,6 +55,15 @@ It prints one line per step and keeps artifacts in `build/lab/<time>/`:
 - dnsmasq in the namespace needs the `nosetgroups` preload shim and `--user=root`; the
   minimum lease is 2 minutes.
 - tcpdump inside the namespace needs `-Z root`, for writing and for reading captures.
+  Its AppArmor profile also refuses to write under hidden directories (such as a job's
+  `~/.claude/...` scratch directory): "Permission denied". Write to stdout (`-U -w -`)
+  and redirect, or capture somewhere visible.
+- Avahi (the second mDNS resolver) runs in the namespace only with a mount namespace
+  (`netns.reexec_in_netns(mount=True)`, a tmpfs over `/run`), a private system D-Bus and
+  the `avahi_shim.c` preload (the `avahi` user's uid is not mapped). `netns.Avahi` does
+  all of it; see `examples/web-app/tests/interop_test.py`.
+- `tc netem` on the TAP shapes only what the host sends; `netns.netem` also redirects
+  ingress through an ifb device so both directions are impaired.
 - Our own multicast loops back: the mDNS responder ignores packets from its own address
   only when the source port is 5353 (legacy unicast queriers use other ports).
 - QEMU option ROM: `romfile=` on the virtio-net device saves about 3 s of boot

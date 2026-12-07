@@ -81,11 +81,17 @@ Testing
       through stack input, a stateful TCP target (segment sequences against one
       connection), the virtio used ring, the chunked decoder alone; campaign results
       recorded.
-- [ ] Interoperability: a second DHCP server (Kea or BusyBox udhcpd), a second mDNS
+- [x] Interoperability: a second DHCP server (Kea or BusyBox udhcpd), a second mDNS
       resolver (Avahi or systemd-resolved, inside the namespace), HTTP load generators
       (`wrk` or `h2load` in HTTP/1.1 mode, `ab`), the Linux TCP peer with SACK, timestamps and
       ECN toggled.
-- [ ] Impairment matrix with `tc netem` in the namespace for the TAP and QEMU compositions.
+      Done in `examples/web-app/tests/interop_test.py` for all three compositions: udhcpd,
+      Avahi, wrk, and the Linux peer's SACK, timestamps, ECN and window scaling toggled
+      under chargen and discard bulk transfers. `ab` is not installed on the development
+      machine (installing it needs root); curl and Python's `http.client` are the other
+      HTTP clients.
+- [x] Impairment matrix with `tc netem` in the namespace for the TAP and QEMU compositions.
+      `interop_test.py --netem`: six rows, both directions (ingress through ifb).
 - [ ] Resource exhaustion: more clients than slots, pools empty, slowloris at scale, SYN
       flood; the composition degrades by refusing work and recovers afterwards.
 - [ ] 24-hour soak of the bootable composition (item 7 of the M1b definition), with

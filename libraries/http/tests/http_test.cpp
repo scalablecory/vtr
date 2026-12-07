@@ -287,6 +287,21 @@ TEST_CASE("http: server answers pipelined keep-alive requests and closes on EOF"
   CHECK(f.stats.pipelined >= 3u);
 }
 
+TEST_CASE("http: the last request a connection may carry is answered with Connection: close") {
+  fixture f;
+  f.cfg.max_requests_per_connection = 2;
+  std::string reply;
+  REQUIRE(f.run(exchange(f,
+                         "GET /one HTTP/1.1\r\nHost: a\r\n\r\n"
+                         "GET /two HTTP/1.1\r\nHost: a\r\n\r\n"
+                         "GET /three HTTP/1.1\r\nHost: a\r\n\r\n",
+                         &reply)));
+  CHECK_EQ(count(reply, "HTTP/1.1 200 OK\r\n"), 2u);
+  CHECK_EQ(count(reply, "Connection: close\r\n"), 1u);
+  CHECK(reply.find("GET /two") > reply.find("Connection: close")); // on the second, not the first
+  CHECK(reply.find("GET /three") == std::string::npos);
+}
+
 TEST_CASE("http: server decodes chunked bodies split across many segments") {
   fixture f;
   std::string reply;

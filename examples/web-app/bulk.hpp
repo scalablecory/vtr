@@ -1,0 +1,99 @@
+// TCP discard (RFC 863, port 9) and character generator (RFC 864, port 19): bulk transfer
+// in each direction, for interoperability, impairment and throughput tests of the
+// compositions against Linux peers. A composition offers them by providing
+// discard_listener() and chargen_listener() (decision 0022); the app then serves both,
+// with a few sessions each, from its connection pool.
+#pragma once
+
+#include <vtr/coro/task.hpp>
+#include <vtr/io/concepts.hpp>
+#include <vtr/io/stream_util.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+
+namespace web_app {
+
+struct bulk_stats {
+  std::uint64_t sessions = 0, rejected = 0, bytes = 0;
+  unsigned active = 0;
+};
+
+// RFC 864: 72-character lines of the 95 printable ASCII characters, each line starting
+// one character later than the one before.
+struct chargen_pattern {
+  unsigned line = 0, column = 0;
+  void fill(std::span<std::byte> out) noexcept {
+    for (auto& b : out) {
+      if (column == 72) {
+        b = std::byte{'\r'};
+        ++column;
+      } else if (column == 73) {
+        b = std::byte{'\n'};
+        column = 0;
+        line = (line + 1) % 95;
+      } else {
+        b = static_cast<std::byte>(' ' + (line + column) % 95);
+        ++column;
+      }
+    }
+  }
+};
+
+template <vtr::io::byte_stream Stream>
+vtr::task<void> discard_session(Stream s, vtr::buffer_pool& pool, bulk_stats& st,
+                                vtr::io::cancel_token stop) {
+  for (;;) {
+    vtr::lease l = pool.try_acquire();
+    if (l.empty())
+      break; // out of buffers: drop the session rather than stall the others
+    auto r = co_await s.read(std::move(l), stop);
+    if (!r.status || *r.status == 0)
+      break;
+    st.bytes += *r.status;
+  }
+  s.close();
+  --st.active;
+}
+
+template <vtr::io::byte_stream Stream>
+vtr::task<void> chargen_session(Stream s, vtr::buffer_pool& pool, bulk_stats& st,
+                                vtr::io::cancel_token stop) {
+  chargen_pattern p;
+  for (;;) {
+    vtr::lease l = pool.try_acquire();
+    if (l.empty())
+      break;
+    p.fill(l.append(l.tailroom()));
+    auto r = co_await vtr::io::write_all(s, std::move(l), stop);
+    if (!r.status)
+      break; // the peer closed (or reset) the connection, or we are stopping
+    st.bytes += *r.status;
+  }
+  s.close();
+  --st.active;
+}
+
+template <vtr::io::stream_listener Listener, class Spawner>
+vtr::task<void> serve_bulk(Listener& l, Spawner& sp, vtr::buffer_pool& pool, bulk_stats& st,
+                           bool generate, unsigned max_sessions, vtr::io::cancel_token stop) {
+  while (!stop.requested()) {
+    auto s = co_await l.accept(stop);
+    if (!s) {
+      if (s.error() == vtr::io::error::canceled)
+        co_return;
+      continue;
+    }
+    if (st.active >= max_sessions) {
+      ++st.rejected;
+      s->close();
+      continue;
+    }
+    ++st.active;
+    ++st.sessions;
+    if (generate)
+      sp.spawn(chargen_session(std::move(*s), pool, st, stop));
+    else
+      sp.spawn(discard_session(std::move(*s), pool, st, stop));
+  }
+}
+
+} // namespace web_app

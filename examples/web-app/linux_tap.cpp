@@ -69,10 +69,14 @@ struct env {
   net::udp_socket& mdns;
   dhcp_client& dhcp;
   const char* host;
+  net::tcp_listener& discard;
+  net::tcp_listener& chargen;
 
   exec::executor& timers() { return ex; }
   exec::executor& spawner() { return ex; }
   net::tcp_listener& http_listener() { return listener; }
+  net::tcp_listener& discard_listener() { return discard; }
+  net::tcp_listener& chargen_listener() { return chargen; }
   net::udp_socket& mdns_socket() { return mdns; }
   io::ipv4_address address() const noexcept { return st.interface().address; }
   buffer_pool& conn_pool() { return ::conn_pool; }
@@ -129,7 +133,9 @@ int main(int argc, char** argv) {
   auto listener = st.tcp_listen(opt.port);
   auto mdns_sock = st.udp_bind(mdns::port);
   auto dhcp_sock = st.udp_bind(dhcp::client_port);
-  if (!listener || !mdns_sock || !dhcp_sock)
+  auto discard = st.tcp_listen(opt.discard_port);
+  auto chargen = st.tcp_listen(opt.chargen_port);
+  if (!listener || !mdns_sock || !dhcp_sock || !discard || !chargen)
     return 1;
   st.join_group(mdns::group);
   net::dhcp_host_adapter host(st);
@@ -138,7 +144,7 @@ int main(int argc, char** argv) {
   // With a lease file, stopping keeps the lease for the next start instead of releasing it.
   dc.release_on_stop = opt.lease_file == nullptr;
   dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc, file_lease_store{opt.lease_file});
-  env e{ex, st, *listener, *mdns_sock, dhcp, opt.hostname};
+  env e{ex, st, *listener, *mdns_sock, dhcp, opt.hostname, *discard, *chargen};
   web_app::app<env> a(e);
   lh::say("ready port %u\n", static_cast<unsigned>(opt.port));
   io::cancel_source stop;

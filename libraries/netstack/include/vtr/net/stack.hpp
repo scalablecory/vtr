@@ -94,6 +94,10 @@ struct wait_node : wake_hook, io::cancel_registration {
 
 namespace detail {
 inline constexpr std::size_t max_connections = 32;
+// Half-open (SYN-RECEIVED) connections one listener may hold before a new SYN evicts the
+// oldest: half the slots, so a burst of clients reconnecting together is admitted whole,
+// and a SYN flood on one port still leaves the other half to everything else.
+inline constexpr std::size_t max_half_open = max_connections / 2;
 inline constexpr std::size_t max_listeners = 8;
 inline constexpr std::size_t max_udp = 16;
 inline constexpr std::size_t udp_queue = 8;
@@ -530,6 +534,9 @@ private:
   void flush_conn(conn_slot& c) noexcept;
   void after_change(conn_slot& c) noexcept;
   void release_conn(conn_slot& c) noexcept;
+  // Queues connections of listener `li` that completed their handshake while its backlog
+  // was full (called when accept() makes room).
+  void refill_backlog(std::size_t li) noexcept;
   void detach_conn(detail::handle_id id) noexcept;
   tcp::seq make_isn(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept;
   // RFC 6056 algorithm 3: a keyed hash of the destination picks where the search starts, a
