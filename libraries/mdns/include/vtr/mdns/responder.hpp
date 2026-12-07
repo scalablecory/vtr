@@ -13,6 +13,7 @@
 #include <vtr/io/timer.hpp>
 #include <vtr/mdns/dns.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/random/generator.hpp>
 
 namespace vtr::mdns {
 
@@ -21,9 +22,13 @@ inline constexpr std::uint16_t port = 5353;
 inline constexpr std::uint16_t cache_flush = 0x8000, unicast_response = 0x8000;
 
 struct config {
+  // Keys the responder's generator for the random initial probe delay (RFC 6762 8.1) and
+  // response delays. From the platform entropy source; no default.
+  random::key seed;
   const char* hostname = "vtr"; // without ".local"
   std::uint32_t ttl = 120;      // RFC 6762 10: host address records
   time::duration probe_interval = time::milliseconds(250);
+  time::duration max_initial_probe_delay = time::milliseconds(250); // RFC 6762 8.1
   unsigned probes = 3;
   time::duration announce_interval = time::seconds(1);
   unsigned announcements = 2;
@@ -44,8 +49,9 @@ template <io::datagram_socket Socket, io::timer_service Timers>
 class responder {
 public:
   responder(Socket& s, Timers& t, buffer_pool& pool, address_fn addr, void* ctx,
-            config c = {}) noexcept
-      : sock_(&s), timers_(&t), pool_(&pool), addr_fn_(addr), addr_ctx_(ctx), cfg_(c) {
+            const config& c) noexcept
+      : sock_(&s), timers_(&t), pool_(&pool), addr_fn_(addr), addr_ctx_(ctx), cfg_(c),
+        rng_(c.seed) {
     set_label(0);
   }
 
@@ -61,7 +67,10 @@ public:
         address_ = a;
         state_ = a.is_any() ? state::waiting_address : state::probing;
         step_ = 0;
-        next = timers_->now();
+        // RFC 6762 8.1: wait a random 0-250 ms before the first probe, so hosts that start
+        // together do not probe in lockstep.
+        next = timers_->now() +
+               time::microseconds(rng_.between(0, cfg_.max_initial_probe_delay.count_us()));
       }
       const time::instant now = timers_->now();
       if (now >= next) {
@@ -302,6 +311,7 @@ private:
   address_fn addr_fn_;
   void* addr_ctx_;
   config cfg_;
+  random::generator rng_;
   char label_[64]{};
   dns::name name_{};
   unsigned rename_ = 0;

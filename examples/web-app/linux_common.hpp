@@ -8,6 +8,8 @@
 #include <cstring>
 #include <string_view>
 #include <vtr/exec/executor.hpp>
+#include <vtr/random/generator.hpp>
+#include <vtr/random/getrandom.hpp>
 #include <vtr/telemetry/counters.hpp>
 
 namespace web_app::linux_host {
@@ -43,6 +45,25 @@ inline vtr::task<void> watch_signals(vtr::exec::executor& ex, vtr::io::cancel_so
   while (!stop_requested && !stop.requested())
     co_await ex.sleep_for(vtr::time::milliseconds(100));
   stop.request_cancel();
+}
+
+// The process's root generator, keyed from getrandom(2); every secret and seed in the
+// composition (stack key, DHCP and mDNS generators) is drawn from it. Exits on failure.
+inline vtr::random::generator& root_rng() {
+  static vtr::random::generator g = [] {
+    vtr::random::getrandom_source src;
+    vtr::random::generator r(vtr::random::key{0, 0});
+    if (!vtr::random::seed_from(src, r)) {
+      std::fprintf(stderr, "getrandom failed\n");
+      std::exit(1);
+    }
+    return r;
+  }();
+  return g;
+}
+inline vtr::random::key new_key() {
+  auto& g = root_rng();
+  return vtr::random::key{g.next(), g.next()};
 }
 
 inline void to_stderr(void*, std::string_view s) noexcept {

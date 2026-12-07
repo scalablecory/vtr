@@ -24,6 +24,7 @@
 #include <vtr/io/concepts.hpp>
 #include <vtr/ip/ipv4.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/random/siphash.hpp>
 #include <vtr/tcp/tcp.hpp>
 #include <vtr/time/time.hpp>
 
@@ -31,14 +32,20 @@ namespace vtr::net {
 
 class stack;
 
+inline constexpr std::uint32_t default_tcp_buffer = 16 * 1024;
+
 struct stack_config {
+  // The stack's secret, from the platform entropy source. It keys TCP initial sequence
+  // numbers (RFC 6528), ephemeral port selection (RFC 6056 algorithm 3) and table hashing,
+  // each under its own derived subkey. random::key has no default: leaving this out of a
+  // designated initializer does not compile.
+  random::key secret;
   io::mac_address mac{};
   ip::interface_config ip{}; // may start unconfigured (DHCP)
   tcp::config tcp{};
-  std::uint32_t tcp_rx_buffer = 16 * 1024;
-  std::uint32_t tcp_tx_buffer = 16 * 1024;
+  std::uint32_t tcp_rx_buffer = default_tcp_buffer;
+  std::uint32_t tcp_tx_buffer = default_tcp_buffer;
   bool verify_checksums = true;
-  std::uint64_t isn_secret = 0x9e3779b97f4a7c15ull; // seed from platform entropy
 };
 
 struct stack_stats {
@@ -272,8 +279,12 @@ public:
         std::span<std::byte> tcp_memory) noexcept;
   stack(const stack&) = delete;
   ~stack();
+  static constexpr std::size_t tcp_memory_needed(std::uint32_t rx = default_tcp_buffer,
+                                                 std::uint32_t tx = default_tcp_buffer) noexcept {
+    return detail::max_connections * (std::size_t{rx} + tx);
+  }
   static constexpr std::size_t tcp_memory_needed(const stack_config& c) noexcept {
-    return detail::max_connections * (std::size_t{c.tcp_rx_buffer} + c.tcp_tx_buffer);
+    return tcp_memory_needed(c.tcp_rx_buffer, c.tcp_tx_buffer);
   }
 
   void attach(transmit_fn fn, void* ctx, io::packet_capabilities caps) noexcept;
@@ -322,6 +333,12 @@ public:
   [[nodiscard]] std::size_t connections_in_use() const noexcept;
   // Diagnostics for tests.
   [[nodiscard]] const tcp::connection* connection_for(const tcp_stream& s) const noexcept;
+  [[nodiscard]] tcp::seq isn_for(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept {
+    return make_isn(local, remote);
+  }
+  [[nodiscard]] std::uint16_t next_ephemeral_port(io::ipv4_endpoint to) noexcept {
+    return ephemeral_port(to);
+  }
 
 private:
   friend class tcp_stream;
@@ -423,7 +440,9 @@ private:
   void release_conn(conn_slot& c) noexcept;
   void detach_conn(detail::handle_id id) noexcept;
   tcp::seq make_isn(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept;
-  std::uint16_t ephemeral_port() noexcept;
+  // RFC 6056 algorithm 3: a keyed hash of the destination picks where the search starts, a
+  // counter moves it on. `to` is any() for UDP binds without a peer.
+  std::uint16_t ephemeral_port(io::ipv4_endpoint to) noexcept;
   void service_timers(time::instant now) noexcept;
   void recompute_deadline() noexcept;
 
@@ -431,6 +450,7 @@ private:
   bool accepts(io::ipv4_address dst, bool l2_multicast) const noexcept;
 
   stack_config cfg_;
+  random::key isn_key_, port_key_;
   time::clock_ref clock_;
   buffer_pool* pool_;
   transmit_fn transmit_ = nullptr;
@@ -446,7 +466,7 @@ private:
   std::span<std::byte> tcp_memory_;
   time::instant next_deadline_ = time::instant::max();
   std::uint16_t ip_id_ = 1;
-  std::uint16_t next_port_ = 49152;
+  std::uint16_t port_counter_ = 0;
   io::ipv4_address probing_{};
   bool probe_conflict_ = false;
   stack_stats stats_{};

@@ -20,8 +20,11 @@ OVMF_VARS = '/usr/share/OVMF/OVMF_VARS_4M.fd'
 SUCCESS = 33
 
 
-def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256):
-    cmd = ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host', '-smp', '1',
+def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'):
+    # cpu 'host' runs under KVM; 'max' runs QEMU's TCG emulator with every feature it models
+    # (RDSEED, for instance, which some hosts lack). TCG is much slower.
+    accel = 'kvm' if cpu == 'host' else 'tcg'
+    cmd = ['qemu-system-x86_64', '-machine', 'q35,accel=' + accel, '-cpu', cpu, '-smp', '1',
            '-m', str(memory), '-display', 'none', '-serial', 'stdio', '-no-reboot',
            '-drive', 'if=pflash,format=raw,readonly=on,file=' + OVMF_CODE,
            '-drive', 'if=pflash,format=raw,file=' + vars_copy,
@@ -40,14 +43,14 @@ def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256):
 class Guest:
     """A running QEMU guest whose serial output is collected in the background."""
 
-    def __init__(self, image, netdev=None, mac=None, echo=True):
+    def __init__(self, image, netdev=None, mac=None, echo=True, cpu='host'):
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
         vars_copy = os.path.join(self.tmp, 'vars.fd')
         shutil.copy(OVMF_VARS, vars_copy)
         img_copy = os.path.join(self.tmp, 'esp.img')
         shutil.copy(image, img_copy)
         self.start = time.monotonic()
-        self.proc = subprocess.Popen(qemu_command(img_copy, vars_copy, netdev, mac),
+        self.proc = subprocess.Popen(qemu_command(img_copy, vars_copy, netdev, mac, cpu=cpu),
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT)
         self.output = ''
@@ -101,8 +104,9 @@ def main():
     ap.add_argument('--timeout', type=float, default=60)
     ap.add_argument('--netdev')
     ap.add_argument('--expect-status', type=int, default=SUCCESS)
+    ap.add_argument('--cpu', default='host', help="'host' (KVM) or a TCG model such as 'max'")
     args = ap.parse_args()
-    g = Guest(args.image, args.netdev)
+    g = Guest(args.image, args.netdev, cpu=args.cpu)
     try:
         status = g.wait_exit(args.timeout)
         g.reader.join(2)

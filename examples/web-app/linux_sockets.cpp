@@ -33,6 +33,7 @@ struct env {
   buffer_pool& mdns_pool() { return ::mdns_pool; }
   const char* name() const { return "linux-sockets"; }
   const char* hostname() const { return host; }
+  random::generator& rng() { return lh::root_rng(); }
 };
 
 task<void> main_task(exec::executor& ex, web_app::app<env>& a, io::cancel_source& stop) {

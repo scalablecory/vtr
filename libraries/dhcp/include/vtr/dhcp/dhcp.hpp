@@ -15,6 +15,7 @@
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/random/generator.hpp>
 
 namespace vtr::dhcp {
 
@@ -208,13 +209,16 @@ concept dhcp_host = requires(H& h, const lease_info& l, io::ipv4_address a) {
 };
 
 struct config {
+  // Keys the client's generator for transaction IDs (RFC 2131 4.1: "random") and
+  // retransmission jitter. From the platform entropy source; no default, so a composition
+  // that forgets it does not compile.
+  random::key seed;
   const char* hostname = nullptr;
   time::duration initial_retransmit = time::seconds(4); // RFC 2131 4.1
   time::duration max_retransmit = time::seconds(64);
   unsigned request_attempts = 4;
   time::duration probe_wait = time::seconds(1);
   time::duration decline_wait = time::seconds(10); // RFC 2131 3.1.5
-  std::uint32_t xid_seed = 0x5eed1234;
 };
 
 enum class state : std::uint8_t {
@@ -236,8 +240,8 @@ template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host>
 class client {
 public:
   client(Socket& s, Timers& t, Host& h, io::mac_address mac, buffer_pool& pool,
-         config c = {}) noexcept
-      : sock_(&s), timers_(&t), host_(&h), mac_(mac), pool_(&pool), cfg_(c), xid_(c.xid_seed) {}
+         const config& c) noexcept
+      : sock_(&s), timers_(&t), host_(&h), mac_(mac), pool_(&pool), cfg_(c), rng_(c.seed) {}
 
   [[nodiscard]] state current() const noexcept { return state_; }
   [[nodiscard]] const lease_info& lease() const noexcept { return lease_; }
@@ -266,19 +270,15 @@ public:
   }
 
 private:
-  std::uint32_t next_xid() noexcept {
-    xid_ = xid_ * 1664525u + 1013904223u;
-    return xid_;
-  }
-  time::duration backoff(unsigned attempt) const noexcept {
+  std::uint32_t next_xid() noexcept { return rng_.next32(); }
+  time::duration backoff(unsigned attempt) noexcept {
     time::duration d = cfg_.initial_retransmit;
     for (unsigned i = 0; i < attempt && d < cfg_.max_retransmit; ++i)
       d = time::duration{d.ns * 2};
     if (d > cfg_.max_retransmit)
       d = cfg_.max_retransmit;
-    // +/- 1 s randomization (RFC 2131 4.1), derived from the xid stream.
-    const std::int64_t jitter = static_cast<std::int64_t>(xid_ % 2001) - 1000;
-    return d + time::milliseconds(jitter);
+    // Uniform +/- 1 s randomization (RFC 2131 4.1).
+    return d + time::microseconds(rng_.between(-1'000'000, 1'000'000));
   }
 
   vtr::task<bool> send(const request_fields& f, io::ipv4_endpoint to) {
@@ -482,7 +482,7 @@ private:
   io::mac_address mac_;
   buffer_pool* pool_;
   config cfg_;
-  std::uint32_t xid_;
+  random::generator rng_;
   state state_ = state::init;
   lease_info lease_{};
   time::instant request_sent_{};

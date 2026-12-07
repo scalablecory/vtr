@@ -57,14 +57,21 @@ def main(build):
                 if libs[d]['kind'] in kinds:
                     errors.append('%s must not depend on %s library %s' % (name, libs[d]['kind'], d))
 
-    # Map header directories to libraries.
+    # Map header files to libraries. Several libraries may share a header directory
+    # (random and random-linux both install into vtr/random/), so the owner is the library
+    # that has the file; a directory alone resolves only when one library uses it.
     header_owner = {}
+    file_owner = {}
     for name, e in libs.items():
         inc = os.path.join(e['dir'], 'include', 'vtr')
         if os.path.isdir(inc):
             for sub in os.listdir(inc):
-                header_owner[sub] = name
-    inc_re = re.compile(r'#\s*include\s*<vtr/([^/>]+)/')
+                header_owner.setdefault(sub, name)
+            for dirpath, _, files in os.walk(inc):
+                for f in files:
+                    rel = os.path.relpath(os.path.join(dirpath, f), inc).replace(os.sep, '/')
+                    file_owner[rel] = name
+    inc_re = re.compile(r'#\s*include\s*<vtr/(([^/>]+)/[^>]*)>')
     for name, e in libs.items():
         allowed = closures[name] | {name}
         for sub in ('include', 'src'):
@@ -76,12 +83,12 @@ def main(build):
                         m = inc_re.search(line)
                         if not m:
                             continue
-                        owner = header_owner.get(m.group(1))
+                        owner = file_owner.get(m.group(1)) or header_owner.get(m.group(2))
                         if owner is None:
                             errors.append('%s:%d: include of unknown vtr header dir %s' %
-                                          (os.path.relpath(path, ROOT), i, m.group(1)))
+                                          (os.path.relpath(path, ROOT), i, m.group(2)))
                         elif owner not in allowed:
-                            errors.append('%s:%d: %s includes <vtr/%s/...> from %s, not a dependency' %
+                            errors.append('%s:%d: %s includes <vtr/%s> from %s, not a dependency' %
                                           (os.path.relpath(path, ROOT), i, name, m.group(1), owner))
     for err in errors:
         print('check-deps: ' + err)

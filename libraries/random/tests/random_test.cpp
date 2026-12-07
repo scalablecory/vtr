@@ -1,0 +1,194 @@
+#include <cstring>
+#include <vtr/random/entropy.hpp>
+#include <vtr/random/generator.hpp>
+#include <vtr/random/hardware.hpp>
+#include <vtr/random/siphash.hpp>
+#include <vtr/random/testing/entropy_contract.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr;
+
+namespace {
+// The reference key 00 01 .. 0f and messages 00 01 .. n-1 (SipHash paper, appendix A).
+constexpr random::key ref_key{0x0706050403020100ull, 0x0f0e0d0c0b0a0908ull};
+std::uint64_t ref(std::size_t n) {
+  std::byte m[64];
+  for (std::size_t i = 0; i < n; ++i)
+    m[i] = static_cast<std::byte>(i);
+  return random::siphash24(ref_key, std::span<const std::byte>(m, n));
+}
+
+// A source that fails, and one that is stuck: the contract must reject the latter.
+struct stuck_source {
+  bool fill(std::span<std::byte> out) noexcept {
+    std::memset(out.data(), 0xff, out.size());
+    return true;
+  }
+};
+} // namespace
+
+TEST_CASE("random: siphash-2-4 reference vectors") {
+  CHECK_EQ(ref(0), 0x726fdb47dd0e0e31ull);
+  CHECK_EQ(ref(1), 0x74f839c593dc67fdull);
+  CHECK_EQ(ref(7), 0xab0200f58b01d137ull);
+  CHECK_EQ(ref(8), 0x93f5f5799a932462ull);
+  CHECK_EQ(ref(15), 0xa129ca6149be45e5ull);
+  CHECK_EQ(ref(63), 0x958a324ceb064572ull);
+  static_assert(random::siphash24(ref_key, {}) == 0x726fdb47dd0e0e31ull);
+}
+
+TEST_CASE("random: siphash words form equals byte form") {
+  const std::uint64_t w[2] = {0x0706050403020100ull, 0x0f0e0d0c0b0a0908ull};
+  std::byte m[16];
+  for (int i = 0; i < 16; ++i)
+    m[i] = static_cast<std::byte>(i);
+  CHECK_EQ(random::siphash24_words(ref_key, w), random::siphash24(ref_key, m));
+  const random::key a = random::derive(ref_key, 1), b = random::derive(ref_key, 2);
+  CHECK(!(a == b));
+  CHECK(!(a == ref_key));
+}
+
+TEST_CASE("random: seeded source passes the entropy contract and is deterministic") {
+  random::seeded_source s(42);
+  CHECK(random::testing::entropy_contract(s) == nullptr);
+  random::seeded_source x(7), y(7), z(8);
+  std::byte a[32], b[32], c[32];
+  CHECK(x.fill(a) && y.fill(b) && z.fill(c));
+  CHECK(std::memcmp(a, b, 32) == 0);
+  CHECK(std::memcmp(a, c, 32) != 0);
+}
+
+TEST_CASE("random: the contract rejects a stuck source") {
+  stuck_source s;
+  CHECK(random::testing::entropy_contract(s) != nullptr);
+}
+
+TEST_CASE("random: entropy_ref forwards") {
+  random::seeded_source s(1);
+  random::entropy_ref r(s);
+  CHECK(random::testing::entropy_contract(r) == nullptr);
+}
+
+namespace {
+// Scripted CPU instructions: `seed_fail`/`rand_fail` attempts fail before each success;
+// values come from a seeded stream unless `stuck` forces one.
+struct fake_hw {
+  bool seed_ok = true, rand_ok = true;
+  int seed_fail = 0, rand_fail = 0;
+  int seed_left = 0, rand_left = 0;
+  bool seed_dead = false;
+  std::uint64_t stuck = 0;
+  bool use_stuck = false;
+  std::uint64_t counter = 1;
+  int pauses = 0;
+  bool has_seed() const noexcept { return seed_ok; }
+  bool has_rand() const noexcept { return rand_ok; }
+  std::uint64_t value() noexcept {
+    const std::uint64_t w[1] = {counter++};
+    return use_stuck ? stuck : random::siphash24_words(random::key{5, 6}, w);
+  }
+  bool seed(std::uint64_t& v) noexcept {
+    if (seed_dead)
+      return false;
+    if (seed_left++ < seed_fail)
+      return false;
+    seed_left = 0;
+    v = value();
+    return true;
+  }
+  bool rand(std::uint64_t& v) noexcept {
+    if (rand_left++ < rand_fail)
+      return false;
+    rand_left = 0;
+    v = value();
+    return true;
+  }
+  void pause() noexcept { ++pauses; }
+};
+} // namespace
+
+TEST_CASE("random: hardware source prefers the seed instruction and retries") {
+  fake_hw hw;
+  hw.seed_fail = 3;
+  random::hardware_source<fake_hw> s(hw);
+  CHECK(random::testing::entropy_contract(s) == nullptr);
+  CHECK(s.stats().seed_words > 0);
+  CHECK_EQ(s.stats().rand_words, 0u);
+  CHECK(s.stats().retries >= 3 * s.stats().seed_words);
+  CHECK(s.hardware().pauses > 0);
+}
+
+TEST_CASE("random: hardware source falls back to the DRBG instruction") {
+  fake_hw hw;
+  hw.seed_ok = false;
+  random::hardware_source<fake_hw> a(hw);
+  CHECK(random::testing::entropy_contract(a) == nullptr);
+  CHECK_EQ(a.stats().seed_words, 0u);
+  CHECK(a.stats().rand_words > 0);
+  // RDSEED present but exhausted: 128 attempts, then RDRAND.
+  fake_hw dead;
+  dead.seed_dead = true;
+  random::hardware_source<fake_hw> b(dead);
+  std::byte x[8];
+  CHECK(b.fill(x));
+  CHECK_EQ(b.stats().retries, 128u);
+  CHECK_EQ(b.stats().rand_words, 1u);
+}
+
+TEST_CASE("random: hardware source fails closed") {
+  fake_hw none;
+  none.seed_ok = none.rand_ok = false;
+  random::hardware_source<fake_hw> a(none);
+  std::byte x[8];
+  CHECK(!a.fill(x));
+  // RDRAND failing 10 times in a row with no RDSEED.
+  fake_hw broken;
+  broken.seed_ok = false;
+  broken.rand_fail = 10;
+  random::hardware_source<fake_hw> b(broken);
+  CHECK(!b.fill(x));
+  // Stuck at all ones (the failure mode of some parts that still set CF), all zeros, or one
+  // repeating value: health checks reject it.
+  for (std::uint64_t v : {~std::uint64_t{0}, std::uint64_t{0}, std::uint64_t{0x1234}}) {
+    fake_hw stuck;
+    stuck.use_stuck = true;
+    stuck.stuck = v;
+    random::hardware_source<fake_hw> c(stuck);
+    std::byte y[16];
+    CHECK(!c.fill(y));
+    CHECK(c.stats().health_failures > 0);
+  }
+}
+
+TEST_CASE("random: generator bounds and uniformity") {
+  random::generator g(random::key{1, 2});
+  unsigned counts[10]{};
+  for (int i = 0; i < 100000; ++i) {
+    const auto v = g.below(10);
+    REQUIRE(v < 10);
+    ++counts[v];
+  }
+  for (unsigned c : counts) // mean 10000, sd ~95
+    CHECK(c > 9500 && c < 10500);
+  for (int i = 0; i < 1000; ++i) {
+    const auto v = g.between(-1000, 1000);
+    CHECK(v >= -1000 && v <= 1000);
+  }
+  CHECK_EQ(g.below(0), 0u);
+  CHECK_EQ(g.between(5, 5), 5);
+}
+
+TEST_CASE("random: generator rekeys and stays deterministic per key") {
+  random::generator a(random::key{3, 4}), b(random::key{3, 4});
+  std::uint64_t last = 0;
+  for (std::uint64_t i = 0; i < random::generator::rekey_interval + 10; ++i) {
+    last = a.next();
+    CHECK_EQ(last, b.next());
+  }
+  random::generator c = a.fork();
+  CHECK(c.next() != a.next());
+  random::seeded_source s(9);
+  random::generator d(random::key{0, 0});
+  CHECK(random::seed_from(s, d));
+  CHECK(d.next() != random::generator(random::key{0, 0}).next());
+}

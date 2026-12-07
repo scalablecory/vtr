@@ -36,6 +36,7 @@ first is the subset needed for M1.
 | `pools` | Typed object pools and bounded buffer pools | 1 |
 | `async-io` | Completion-oriented I/O contracts, cancellation, capabilities | 1 |
 | `time` | Clocks, deadlines, timers | 1 |
+| `random`, `random-linux` | Entropy sources, SipHash, protocol randomness (decision 0021) | 6b |
 | `simulation` | Deterministic scheduling, virtual devices, fault injection, replay | 1 |
 | `executor` | Cooperative execution and structured task lifetime | 2, 7 |
 | `sync` | Async locks, semaphores, channels, verified queues | 2, 7 |

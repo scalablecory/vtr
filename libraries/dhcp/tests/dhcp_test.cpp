@@ -132,7 +132,7 @@ task<void> scenario(setup& s, std::function<bool(setup&, setup::client_type&)> u
   auto sock = client_stack.udp_bind(dhcp::client_port);
   VTR_ASSERT(sock.has_value());
   net::dhcp_host_adapter host(client_stack);
-  dhcp::config cfg;
+  dhcp::config cfg{.seed = random::key{0x6468, 0x6370}};
   cfg.hostname = "vtr";
   setup::client_type c(*sock, s.n.ex, host, client_stack.mac(), s.pool, cfg);
   s.n.ex.spawn(server(s.n.hosts[0]->net, s.script, s.stop.token()));
@@ -205,3 +205,6 @@ TEST_CASE("dhcp: lease expiry after server loss unconfigures the interface") {
       seconds(400), &ok)));
   CHECK(ok);
 }
+
+// The generator seed has no default: forgetting it does not compile.
+static_assert(!std::is_default_constructible_v<vtr::dhcp::config>);

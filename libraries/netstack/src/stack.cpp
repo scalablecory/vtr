@@ -11,17 +11,16 @@ namespace {
 constexpr std::uint32_t frame_headroom = 0;
 constexpr std::size_t max_frame = 1514;
 
-std::uint64_t mix(std::uint64_t x) noexcept {
-  x += 0x9e3779b97f4a7c15ull;
-  x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ull;
-  x = (x ^ (x >> 27)) * 0x94d049bb133111ebull;
-  return x ^ (x >> 31);
-}
+// Domain-separation constants for the subkeys derived from stack_config::secret.
+constexpr std::uint64_t purpose_isn = 0x69736e, purpose_port = 0x706f7274;
+constexpr std::uint16_t ephemeral_min = 49152, ephemeral_count = 16384; // RFC 6335
 } // namespace
 
 stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_pool,
              std::span<std::byte> tcp_memory) noexcept
-    : cfg_(cfg), clock_(clock), pool_(&tx_pool), tcp_memory_(tcp_memory) {
+    : cfg_(cfg), isn_key_(random::derive(cfg.secret, purpose_isn)),
+      port_key_(random::derive(cfg.secret, purpose_port)), clock_(clock), pool_(&tx_pool),
+      tcp_memory_(tcp_memory) {
   VTR_ASSERT(tcp_memory.size() >= tcp_memory_needed(cfg));
   if (cfg_.tcp.mss > 1460)
     cfg_.tcp.mss = 1460;
@@ -565,18 +564,23 @@ stack::conn_slot* stack::conn(handle_id id) noexcept {
 }
 
 tcp::seq stack::make_isn(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept {
-  // RFC 6528: keyed hash of the 4-tuple plus a 4-microsecond clock. The mix is not a
-  // cryptographic PRF (threat model T-NET-ISN).
-  const std::uint64_t h =
-      mix(cfg_.isn_secret ^ (std::uint64_t{local.address.value} << 32 | remote.address.value) ^
-          mix(std::uint64_t{local.port} << 16 | remote.port));
+  // RFC 6528: ISN = M + F(localip, localport, remoteip, remoteport, secretkey), with M a
+  // 4-microsecond timer and F SipHash-2-4 under a key from the platform entropy source.
+  const std::uint64_t w[2] = {std::uint64_t{local.address.value} << 32 | remote.address.value,
+                              std::uint64_t{local.port} << 16 | remote.port};
+  const std::uint64_t h = random::siphash24_words(isn_key_, w);
   return {static_cast<std::uint32_t>(h) + static_cast<std::uint32_t>(clock_.now().ns / 4000)};
 }
 
-std::uint16_t stack::ephemeral_port() noexcept {
-  for (int tries = 0; tries < 16384; ++tries) {
-    const std::uint16_t p = next_port_;
-    next_port_ = next_port_ == 65535 ? 49152 : static_cast<std::uint16_t>(next_port_ + 1);
+std::uint16_t stack::ephemeral_port(io::ipv4_endpoint to) noexcept {
+  // RFC 6056 3.3.3 (algorithm 3): offset = F(local address, remote address, remote port,
+  // secret); try min + (offset + counter) % count, counter advancing on every attempt.
+  const std::uint64_t w[2] = {std::uint64_t{cfg_.ip.address.value} << 32 | to.address.value,
+                              to.port};
+  const auto offset = static_cast<std::uint32_t>(random::siphash24_words(port_key_, w));
+  for (unsigned tries = 0; tries < ephemeral_count; ++tries) {
+    const auto p =
+        static_cast<std::uint16_t>(ephemeral_min + (offset + port_counter_++) % ephemeral_count);
     bool used = false;
     for (auto& c : conns_)
       used |= c.in_use && c.local.port == p;
@@ -664,7 +668,7 @@ const tcp::connection* stack::connection_for(const tcp_stream& s) const noexcept
 
 io::result<udp_socket> stack::udp_bind(std::uint16_t port) noexcept {
   if (port == 0)
-    port = ephemeral_port();
+    port = ephemeral_port({});
   for (auto& u : udps_)
     if (u.in_use && u.port == port)
       return std::unexpected(io::error::address_in_use);
@@ -884,7 +888,7 @@ bool stack::connect_awaiter::await_ready() noexcept {
     return true;
   }
   auto idx = s_->alloc_conn();
-  const std::uint16_t port = s_->ephemeral_port();
+  const std::uint16_t port = s_->ephemeral_port(to_);
   if (!idx || port == 0) {
     if (idx)
       s_->release_conn(s_->conns_[*idx]);

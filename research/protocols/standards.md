@@ -27,7 +27,8 @@ under `compliance/`. Rows change when the work lands.
 | RFC 5681 congestion control | tcp | Slow start, congestion avoidance, fast retransmit/recovery behind a replaceable interface | | 2026-12-06 |
 | RFC 6582 NewReno | tcp | Partial ACK handling | | 2026-12-06 |
 | RFC 5961 blind-attack mitigation | tcp | Challenge ACKs for in-window RST and SYN | ACK throttling of challenge ACKs | 2026-12-06 |
-| RFC 6528 ISN generation | tcp | Clock-driven ISN with a per-connection offset | The offset is not a keyed cryptographic PRF yet (no crypto before phase 10; decision 0019) | 2026-12-06 |
+| RFC 6528 ISN generation | random, netstack | ISN = 4 us clock + SipHash-2-4 of the four-tuple under a key derived from the stack secret, which comes from the platform entropy source (decision 0021) | | 2026-12-07 |
+| RFC 6056 port randomization | netstack | Algorithm 3 (simple hash-based): SipHash of the destination under a derived key as the offset, a counter per attempt, range 49152-65535 | | 2026-12-07 |
 | RFC 2131 DHCPv4 | dhcp | INIT, SELECTING, REQUESTING, BOUND, RENEWING, REBINDING, expiry, NAK, DECLINE, retransmission backoff | INIT-REBOOT, RELEASE, INFORM, relays | 2026-12-06 |
 | RFC 2132 DHCP options | dhcp | 1, 3, 6, 12, 50, 51, 53, 54, 55, 57, 58, 59, 61 | Option overload (52) messages are ignored | 2026-12-06 |
 | RFC 1035 DNS messages | mdns (dns codec) | Header, names with compression (bounded), questions, resource records | | 2026-12-06 |

@@ -28,6 +28,7 @@ anything.
   ACK). Window scaling, SACK and timestamps are phase 9. The MSS option is supported.
 - ISN = 4 us clock plus a per-connection offset from a non-cryptographic mix of the
   four-tuple and a boot secret. Recorded as a deviation until phase 10 provides a PRF.
+  Superseded by decision 0021 (SipHash-2-4 keyed from platform entropy, 2026-12-07).
 - `net::stack` is a non-template class with fixed slot counts (32 TCP connections, 8
   listeners with backlog 8, UDP sockets with 8-datagram queues, 16 ARP-parked frames). Each
   TCP connection gets fixed receive and send rings from caller-supplied memory, so memory is

@@ -15,9 +15,9 @@ if(VTR_FREESTANDING)
     set_tests_properties(m1_footprint_uefi PROPERTIES LABELS "m1;footprint")
   endif()
 else()
-  vtr_example(NAME web_app_linux SOURCES linux_sockets.cpp DEPS http mdns uring executor telemetry pools)
+  vtr_example(NAME web_app_linux SOURCES linux_sockets.cpp DEPS http mdns uring executor telemetry pools random-linux)
   vtr_example(NAME web_app_tap SOURCES linux_tap.cpp
-    DEPS http mdns dhcp netstack uring executor telemetry pools)
+    DEPS http mdns dhcp netstack uring executor telemetry pools random-linux)
   if(TARGET web_app_linux AND VTR_BUILD_TESTS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME m1_linux_sockets COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py

@@ -25,10 +25,12 @@ struct sim_host {
     attach_device(net, port);
   }
   static stack_config config(io::mac_address mac, ip::interface_config ipc, std::uint64_t seed) {
-    stack_config c;
+    random::seeded_source entropy(seed * 131 + mac.bytes[5]); // per host
+    random::key k{0, 0};
+    (void)random::make_key(entropy, k);
+    stack_config c{.secret = k};
     c.mac = mac;
     c.ip = ipc;
-    c.isn_secret = seed * 0x9e3779b97f4a7c15ull + 1;
     c.tcp_rx_buffer = 8192;
     c.tcp_tx_buffer = 8192;
     return c;

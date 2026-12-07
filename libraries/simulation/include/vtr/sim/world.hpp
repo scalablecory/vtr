@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 #include <vtr/coro/task.hpp>
+#include <vtr/random/entropy.hpp>
 #include <vtr/time/time.hpp>
 
 namespace vtr::sim {
@@ -114,5 +115,9 @@ private:
 };
 
 static_assert(vtr::time::clock<virtual_clock>);
+
+// The simulator's entropy source: deterministic for a seed, so secrets (ISN keys, DHCP
+// xids, mDNS delays) replay exactly. Passes the shared entropy contract.
+using entropy = vtr::random::seeded_source;
 
 } // namespace vtr::sim

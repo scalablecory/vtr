@@ -26,9 +26,11 @@ fixed_buffer_pool<2048, 16> mdns_pool;
 fixed_buffer_pool<2048, 8> dhcp_pool;
 fixed_buffer_pool<2048, 256> tx_pool;
 fixed_buffer_pool<2048, 256> rx_pool; // 128 posted to the device, the rest for swaps
-constexpr net::stack_config stack_cfg{};
-alignas(64) std::byte tcp_memory[net::stack::tcp_memory_needed(stack_cfg)];
+alignas(64) std::byte tcp_memory[net::stack::tcp_memory_needed()];
 constexpr unsigned nic_line = 0;
+// Keyed from RDSEED/RDRAND in app_main before anything draws from it.
+random::generator root_rng(random::key{0, 0});
+random::key new_key() noexcept { return random::key{root_rng.next(), root_rng.next()}; }
 
 struct env {
   exec::executor& ex;
@@ -47,6 +49,7 @@ struct env {
   buffer_pool& mdns_pool() { return ::mdns_pool; }
   const char* name() const { return "uefi-virtio"; }
   const char* hostname() const { return "vtr"; }
+  random::generator& rng() { return root_rng; }
   task<void> configure_network(io::cancel_token stop) { co_await dhcp.run(stop); }
 };
 
@@ -101,6 +104,11 @@ struct found_device {
 
 int vtr::platform::app_main() noexcept {
   platform::print_boot_timing();
+  platform::cpu_entropy entropy;
+  if (!random::seed_from(entropy, root_rng)) {
+    platform::print("no working entropy source (RDSEED/RDRAND)\n");
+    return 1;
+  }
   platform::tsc_clock clock;
   exec::fixed_executor<256> ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
@@ -148,7 +156,7 @@ int vtr::platform::app_main() noexcept {
                   mac.bytes[0], mac.bytes[1], mac.bytes[2], mac.bytes[3], mac.bytes[4],
                   mac.bytes[5], nic.queue_size(), ms(clock.now()));
 
-  net::stack_config scfg = stack_cfg;
+  net::stack_config scfg{.secret = new_key()};
   scfg.mac = mac;
   static net::stack st(scfg, time::clock_ref(clock), tx_pool, tcp_memory);
   net::attach_device(st, nic);
@@ -159,9 +167,8 @@ int vtr::platform::app_main() noexcept {
     return 1;
   st.join_group(mdns::group);
   net::dhcp_host_adapter host(st);
-  dhcp::config dc;
+  dhcp::config dc{.seed = new_key()};
   dc.hostname = "vtr";
-  dc.xid_seed = static_cast<std::uint32_t>(clock.now().ns);
   static dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc);
   static env e{ex, st, *listener, *mdns_sock, dhcp};
   static web_app::app<env> a(e);

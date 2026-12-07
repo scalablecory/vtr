@@ -304,3 +304,35 @@ TEST_CASE("netstack: connection slots are recycled (TIME-WAIT reuse)") {
   REQUIRE(n.run(many_connections(n, 100, &done), seconds(600)));
   CHECK_EQ(done, 100);
 }
+
+TEST_CASE("netstack: ISNs are keyed per stack and advance with the clock (RFC 6528)") {
+  sim_network n(3);
+  auto& a = n.add_host(1).net;
+  auto& b = n.add_host(2).net;
+  const io::ipv4_endpoint l{addr(1), 80}, r{addr(9), 40000};
+  const tcp::seq a0 = a.isn_for(l, r), b0 = b.isn_for(l, r);
+  CHECK(a0 != b0); // different secrets
+  CHECK(a.isn_for(l, r) == a0);
+  CHECK(a.isn_for(l, {addr(9), 40001}) != a0);
+  // 1 ms later the ISN has moved by 250 (4 us ticks).
+  n.w.after(milliseconds(1), [] {});
+  n.w.wait(instant::max());
+  CHECK_EQ(a.isn_for(l, r) - a0, 250);
+}
+
+TEST_CASE("netstack: ephemeral ports follow RFC 6056 algorithm 3") {
+  sim_network n(4);
+  auto& a = n.add_host(1).net;
+  auto& b = n.add_host(2).net;
+  const io::ipv4_endpoint d1{addr(9), 80}, d2{addr(9), 443};
+  const std::uint16_t p1 = a.next_ephemeral_port(d1), p2 = a.next_ephemeral_port(d1);
+  CHECK(p1 >= 49152 && p2 >= 49152);
+  CHECK_EQ(static_cast<std::uint16_t>(p2 - p1), 1); // the counter, mod the range
+  // Another destination starts somewhere unrelated; another stack too.
+  const std::uint16_t q = a.next_ephemeral_port(d2), r = b.next_ephemeral_port(d1);
+  CHECK(q != static_cast<std::uint16_t>(p2 + 1));
+  CHECK(r != p1);
+}
+
+// The stack secret has no default: forgetting it does not compile.
+static_assert(!std::is_default_constructible_v<net::stack_config>);

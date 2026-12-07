@@ -21,8 +21,7 @@ fixed_buffer_pool<2048, 16> mdns_pool;
 fixed_buffer_pool<2048, 8> dhcp_pool;
 fixed_buffer_pool<2048, 256> tx_pool;
 fixed_buffer_pool<2048, 128> rx_pool;
-constexpr net::stack_config stack_cfg{};
-alignas(64) std::byte tcp_memory[net::stack::tcp_memory_needed(stack_cfg)];
+alignas(64) std::byte tcp_memory[net::stack::tcp_memory_needed()];
 
 using dhcp_client = dhcp::client<net::udp_socket, exec::executor, net::dhcp_host_adapter>;
 
@@ -44,6 +43,7 @@ struct env {
   buffer_pool& mdns_pool() { return ::mdns_pool; }
   const char* name() const { return "linux-native-tap"; }
   const char* hostname() const { return host; }
+  random::generator& rng() { return lh::root_rng(); }
   task<void> configure_network(io::cancel_token stop) { co_await dhcp.run(stop); }
 };
 
@@ -83,7 +83,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "cannot open TAP %s\n", opt.interface);
     return 1;
   }
-  net::stack_config cfg = stack_cfg;
+  net::stack_config cfg{.secret = lh::new_key()};
   cfg.mac = mac;
   net::stack st(cfg, time::clock_ref(clock), tx_pool, tcp_memory);
   net::attach_device(st, *tap);
@@ -94,7 +94,7 @@ int main(int argc, char** argv) {
     return 1;
   st.join_group(mdns::group);
   net::dhcp_host_adapter host(st);
-  dhcp::config dc;
+  dhcp::config dc{.seed = lh::new_key()};
   dc.hostname = opt.hostname;
   dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc);
   env e{ex, st, *listener, *mdns_sock, dhcp, opt.hostname};

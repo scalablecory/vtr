@@ -15,6 +15,7 @@
 #include <vtr/exec/interrupt.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/pci/pci.hpp>
+#include <vtr/random/hardware.hpp>
 #include <vtr/time/time.hpp>
 
 namespace vtr::platform {
@@ -36,6 +37,25 @@ struct tsc_clock {
 };
 static_assert(time::clock<tsc_clock>);
 std::uint64_t tsc_hz() noexcept;
+
+// --- entropy -------------------------------------------------------------------------------
+// The bare-metal entropy source: RDSEED (a conditioned entropy source, NIST SP 800-90B/C),
+// falling back to RDRAND (a DRBG reseeded from it) when RDSEED is absent or exhausted.
+// Health checks per 64-bit word: bounded retries (RDSEED 128, RDRAND 10, as Intel
+// recommends), a repetition-count test against the previous word, and rejection of the
+// all-zero and all-ones words some broken parts return with the carry flag set. fill()
+// returns false if no instruction exists or a check keeps failing; compositions treat that
+// as fatal at start-up. The policy is random::hardware_source (tested on the host with a
+// scripted fake); this supplies the instructions. Decision 0021.
+struct x86_rng {
+  static bool has_seed() noexcept; // CPUID.7.EBX[18]
+  static bool has_rand() noexcept; // CPUID.1.ECX[30]
+  static bool seed(std::uint64_t& v) noexcept;
+  static bool rand(std::uint64_t& v) noexcept;
+  static void pause() noexcept;
+};
+using cpu_entropy = random::hardware_source<x86_rng>;
+static_assert(random::entropy_source<cpu_entropy>);
 
 // --- interrupts ----------------------------------------------------------------------------
 // MSI vectors start here; line L of the interrupt sink is vector msi_vector_base + L.

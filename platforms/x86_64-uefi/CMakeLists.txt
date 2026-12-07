@@ -4,8 +4,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 if(VTR_FREESTANDING)
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
-  vtr_library(NAME x86_64-uefi KIND platform DEPS core time coro executor allocators buffer pci acpi
-    SOURCES src/entry.cpp src/machine.cpp src/isr.cpp src/console.cpp src/runtime.cpp)
+  vtr_library(NAME x86_64-uefi KIND platform DEPS core random time coro executor allocators buffer pci acpi
+    SOURCES src/entry.cpp src/machine.cpp src/isr.cpp src/console.cpp src/runtime.cpp src/entropy.cpp)
   set_source_files_properties(src/isr.cpp PROPERTIES COMPILE_OPTIONS -mgeneral-regs-only)
   # The C runtime functions must not be turned back into calls to themselves.
   set_source_files_properties(src/runtime.cpp PROPERTIES COMPILE_OPTIONS -fno-builtin)
@@ -17,6 +17,12 @@ if(VTR_FREESTANDING)
   vtr_qemu_test(NAME tick_demo_qemu IMAGE tick_demo TIMEOUT 60
     EXPECT "tick fast 5 at" "tick slow 2 at" "ticks done in" "boot: firmware"
            "interrupt handoff: 10 of 10 delivered" "device irqs 10")
+  vtr_uefi_image(NAME entropy_test SOURCES tests/entropy_test.cpp DEPS x86_64-uefi random)
+  # The guest sees the host's instructions; on a host without RDSEED the RDRAND fallback
+  # runs. Both paths and the health checks are covered on the host by random_test with a
+  # scripted fake (QEMU 8.2's TCG, which models RDSEED, has no x2APIC to boot the platform).
+  vtr_qemu_test(NAME entropy_contract_qemu IMAGE entropy_test TIMEOUT 60
+    EXPECT "rdrand 1" "entropy contract ok")
   vtr_uefi_image(NAME fault_demo SOURCES demo/fault_demo.cpp DEPS x86_64-uefi)
   vtr_qemu_test(NAME fault_demo_qemu IMAGE fault_demo TIMEOUT 60
     EXPECT "vtr exception 6 #UD" ARGS --expect-status 35)

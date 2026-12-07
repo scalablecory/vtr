@@ -19,7 +19,7 @@ struct responder_host {
     VTR_ASSERT(s.has_value());
     sock = std::move(*s);
     st.join_group(mdns::group);
-    mdns::config c;
+    mdns::config c{.seed = random::key{0x6d64, reinterpret_cast<std::uintptr_t>(&st)}};
     c.hostname = name;
     r.emplace(sock, n.ex, pool, &net::interface_address, &st, c);
   }
@@ -253,3 +253,6 @@ TEST_CASE("mdns: DNS codec handles compression and rejects pointer loops") {
   dns::reader::question q3;
   CHECK(!rb.read_question(q3));
 }
+
+// The generator seed has no default: forgetting it does not compile.
+static_assert(!std::is_default_constructible_v<vtr::mdns::config>);

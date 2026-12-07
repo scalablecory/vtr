@@ -13,6 +13,7 @@
 //   address()     the interface's current IPv4 address (any() while unconfigured)
 //   conn_pool(), resp_pool(), mdns_pool()   buffer pools
 //   name()        the composition's name, hostname()   the mDNS host label
+//   rng()         a random::generator keyed from the platform entropy source
 //   optional: configure_network(stop) -> task<void>
 #pragma once
 
@@ -71,7 +72,8 @@ struct app {
   }
 
   static mdns::config mdns_config(Env& e) noexcept {
-    mdns::config c;
+    random::generator& g = e.rng();
+    mdns::config c{.seed = random::key{g.next(), g.next()}};
     c.hostname = e.hostname();
     return c;
   }

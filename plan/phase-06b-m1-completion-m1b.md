@@ -19,12 +19,12 @@ Gates and tooling
       stays deferred and why (supersedes the policy parts of decision 0019 it changes).
 
 Entropy and secrets
-- [ ] `random` (portable contract plus implementations): RDSEED with RDRAND fallback and
+- [x] `random` (portable contract plus implementations): RDSEED with RDRAND fallback and
       health checks on x86-64 bare metal, `getrandom` on Linux, a seeded generator in the
       simulator; one contract suite for all three. Decision record.
 - [ ] Keyed PRF for TCP ISNs (RFC 6528), SipHash-2-4 in `core` or `random`, also used to
       key connection and neighbor table hashing; closes the decision 0019 deviation.
-- [ ] Every secret and seed from the entropy source, with no config default: ISN key,
+- [x] Every secret and seed from the entropy source, with no config default: ISN key,
       DHCP xid, DHCP retransmission jitter, mDNS probe delay and tie-break data, ephemeral
       port selection (RFC 6056).
 

@@ -5,6 +5,7 @@
 #include <vtr/io/testing/packet_contract.hpp>
 #include <vtr/io/testing/stream_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/random/testing/entropy_contract.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/memory.hpp>
 #include <vtr/testing/testing.hpp>
@@ -133,4 +134,13 @@ TEST_CASE("sim: faulty provider passes the contract and injects failures") {
   p.fail_after = 0;
   CHECK(!p.allocate(64, 8).has_value());
   CHECK_EQ(p.injected_failures(), 1u);
+}
+
+TEST_CASE("sim: entropy contract and replay") {
+  sim::entropy a(11), b(11);
+  CHECK(vtr::random::testing::entropy_contract(a) == nullptr);
+  CHECK(vtr::random::testing::entropy_contract(b) == nullptr);
+  std::byte x[16], y[16];
+  CHECK(a.fill(x) && b.fill(y));
+  CHECK(std::memcmp(x, y, sizeof x) == 0);
 }
