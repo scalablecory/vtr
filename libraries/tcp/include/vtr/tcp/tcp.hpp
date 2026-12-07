@@ -323,6 +323,7 @@ private:
   void on_data_received(bool full_sized, bool immediate, time::instant now) noexcept;
   void note_activity(time::instant now) noexcept;
   bool acceptable(const segment& s) const noexcept;
+  void after_handshake_timeout() noexcept;
   bool process_ack(const segment& s, time::instant now) noexcept; // false: drop the segment
   void process_data(const segment& s, time::instant now) noexcept;
   void enter_closed(std::optional<io::error> e) noexcept;
@@ -380,6 +381,7 @@ private:
   time::duration srtt_{}, rttvar_{};
   bool have_rtt_ = false;
   bool rtt_active_ = false;
+  bool syn_timed_out_ = false; // RFC 6298 5.7
   seq rtt_seq_{};
   time::instant rtt_start_{};
   unsigned retries_ = 0;

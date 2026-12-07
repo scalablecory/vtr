@@ -73,6 +73,12 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   dropped and never out of band. The receive urgent pointer is tracked and the application
   can ask how many readable bytes precede the mark (`urgent_offset`, RFC 9293 MUST-31/32);
   `mark_urgent` sends URG with the pointer at the end of what was written.
+- **Minimum RTO**: 200 ms (`tcp::config::rto_min`), not the 1 s RFC 6298 2.4 says an RTO
+  SHOULD be rounded up to: the M1 links are local (a TAP, a virtio NIC under QEMU, LANs),
+  where a 1 s floor turns every tail loss into a one-second stall; Linux uses the same
+  200 ms. Configurable per stack. The initial RTO stays 1 s (2.1), and after a SYN or
+  SYN-ACK timeout the RTO restarts at 3 s when data begins (5.7; missing until the
+  compliance matrix found it on 2026-12-07).
 - **Smallest peer MSS**: a peer MSS below `tcp::config::min_mss` (64) is raised to it.
   RFC 9293 lets the peer's MSS bound what we send, but honoring 1 makes a response take
   hundreds of one-byte segments and holds a slot for minutes (the CVE-2019-11479 class;

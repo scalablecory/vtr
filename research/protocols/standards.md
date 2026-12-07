@@ -25,7 +25,7 @@ under `compliance/`. Rows change when the work lands.
 | RFC 9293 TCP | tcp, netstack | Full state machine, wrapping sequence arithmetic, MSS option, retransmission, flow control, zero-window persist, sender and receiver SWS avoidance, Nagle (per-connection opt-out), TIME-WAIT, RST validation, urgent pointer tracked and reported with data inline (RFC 6093), RFC 5961 5.2 ACK range check | SACK, timestamps (phase 9); urgent data is never out of band; SYN backlog evicts the oldest half-open connection, no SYN cookies (decision 0022) | 2026-12-07 |
 | RFC 1122 4.2.3 TCP host items | tcp | Delayed ACK (at most 200 ms, every second full segment, immediate for out-of-order), Nagle with opt-out, keep-alive (off by default, 2 h idle, per connection), soft ICMP errors reported on timeout | | 2026-12-07 |
 | RFC 7323 window scaling | tcp | Section 2 only: option on SYN when enabled, used only if both sides offer it, shift from the receive ring size, capped at 14 | Timestamps and PAWS (section 3-5) not implemented (phase 9) | 2026-12-07 |
-| RFC 6298 RTO | tcp | SRTT/RTTVAR, Karn's rule, exponential backoff, 1 s minimum | | 2026-12-06 |
+| RFC 6298 RTO | tcp | SRTT/RTTVAR, Karn's rule, exponential backoff, initial RTO 1 s, 3 s after a SYN timeout (5.7) | Minimum RTO 200 ms, not 1 s (2.4 SHOULD; decision 0022) | 2026-12-07 |
 | RFC 5681 congestion control | tcp | Slow start, congestion avoidance, fast retransmit/recovery behind a replaceable interface | | 2026-12-06 |
 | RFC 6582 NewReno | tcp | Partial ACK handling | | 2026-12-06 |
 | RFC 5961 blind-attack mitigation | tcp, netstack | Challenge ACKs for in-window RST and SYN and for unacceptable ACKs (5.2), limited per stack to 10 per second with a randomized budget (section 7, CVE-2016-5696) | | 2026-12-07 |

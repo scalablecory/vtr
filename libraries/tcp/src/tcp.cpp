@@ -338,6 +338,7 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
         rto_ = std::clamp(srtt_ + std::max(time::milliseconds(1), time::duration{4 * rttvar_.ns}),
                           cfg_.rto_min, cfg_.rto_max);
       }
+      after_handshake_timeout();
       state_ = state::established;
       established_once_ = true;
       if (fin_queued_)
@@ -405,6 +406,19 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
   }
 }
 
+// RFC 6298 5.7: a SYN (or SYN-ACK) that timed out leaves no RTT sample (Karn) and a
+// backed-off RTO; when data transmission begins, the RTO is re-initialized to 3 s if the
+// initial RTO was shorter.
+void connection::after_handshake_timeout() noexcept {
+  if (!syn_timed_out_ || have_rtt_)
+    return;
+  syn_timed_out_ = false;
+  if (cfg_.rto_initial < time::seconds(3)) {
+    rto_ = time::seconds(3);
+    stats_.rto = rto_;
+  }
+}
+
 bool connection::process_ack(const segment& s, time::instant now) noexcept {
   const seq a = s.acknowledgment;
   if (state_ == state::syn_received) {
@@ -454,6 +468,7 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
       stats_.srtt = srtt_;
       stats_.rto = rto_;
     }
+    after_handshake_timeout();
     retries_ = 0;
     rto_deadline_ = flight() == 0 ? time::instant::max() : now + rto_;
     if (in_recovery_) {
@@ -648,6 +663,7 @@ void connection::on_timer(time::instant now) noexcept {
     } else {
       ++retries_;
       const bool syn_state = state_ == state::syn_sent || state_ == state::syn_received;
+      syn_timed_out_ |= syn_state;
       if (retries_ > (syn_state ? cfg_.max_syn_retransmissions : cfg_.max_retransmissions)) {
         if (!syn_state)
           rst_now_ = true;

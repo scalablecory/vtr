@@ -568,3 +568,47 @@ TEST_CASE("tcp: a tiny peer MSS is raised to min_mss (no one-byte segments)") {
   REQUIRE(g.run_until([&] { return g.c[1].readable_bytes() == 3000; }));
   CHECK(g.data_segments[0] >= 3u); // still at most 1460 per segment
 }
+
+TEST_CASE("tcp: after a SYN or SYN-ACK timeout the RTO starts data at 3 s (RFC 6298 5.7)") {
+  {
+    harness h; // the first SYN is lost
+    h.c[0].open_active({1000}, h.now);
+    h.flush(0);
+    h.w.q.clear();
+    h.now = h.c[0].next_deadline(); // 1 s: the SYN is retransmitted
+    h.c[0].on_timer(h.now);
+    h.flush(0);
+    REQUIRE(h.w.q.size() == 1u);
+    packet p = std::move(h.w.q.front());
+    h.w.q.pop_front();
+    h.now = p.at;
+    auto syn = tcp::parse(p.bytes, A, B, true);
+    REQUIRE(syn.has_value());
+    h.c[1].open_passive(*syn, {5000}, h.now);
+    REQUIRE(h.run_until([&] { return h.c[0].current() == tcp::state::established; }));
+    CHECK(h.c[0].stats().rto == seconds(3)); // not the backed-off 2 s, and no RTT sample
+  }
+  {
+    harness h; // the first SYN-ACK is lost
+    h.c[0].open_active({1000}, h.now);
+    h.flush(0);
+    packet p = std::move(h.w.q.front());
+    h.w.q.pop_front();
+    h.now = p.at;
+    auto syn = tcp::parse(p.bytes, A, B, true);
+    REQUIRE(syn.has_value());
+    h.c[1].open_passive(*syn, {5000}, h.now);
+    h.flush(1);
+    h.w.q.clear();
+    REQUIRE(h.run_until([&] {
+      return h.c[0].current() == tcp::state::established &&
+             h.c[1].current() == tcp::state::established;
+    }));
+    CHECK(h.c[1].stats().rto == seconds(3));
+  }
+  {
+    harness h; // no timeout: the RTO comes from the handshake's RTT sample
+    h.connect();
+    CHECK(h.c[0].stats().rto < seconds(3));
+  }
+}
