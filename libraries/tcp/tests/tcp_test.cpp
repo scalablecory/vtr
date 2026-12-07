@@ -522,3 +522,23 @@ TEST_CASE("tcp: keep-alive probes an idle connection and aborts a dead one") {
   quiet.flush(0);
   CHECK_EQ(quiet.pure_acks[0], acks);
 }
+
+TEST_CASE("tcp: a tiny peer MSS is raised to min_mss (no one-byte segments)") {
+  auto tiny = test_config();
+  tiny.mss = 8; // the peer advertises 8
+  harness h(test_config(), tiny);
+  h.connect();
+  auto d = pattern(640, 3);
+  CHECK_EQ(h.c[0].write(d), 640u);
+  REQUIRE(h.run_until([&] { return h.c[1].readable_bytes() == 640; }));
+  CHECK(h.data_segments[0] <= 10u); // 64-byte segments, not 80 of 8
+  // A larger min_mss never exceeds what we would send anyway.
+  auto big_min = test_config();
+  big_min.min_mss = 4000;
+  harness g(big_min, test_config());
+  g.connect();
+  auto e = pattern(3000, 4);
+  CHECK_EQ(g.c[0].write(e), 3000u);
+  REQUIRE(g.run_until([&] { return g.c[1].readable_bytes() == 3000; }));
+  CHECK(g.data_segments[0] >= 3u); // still at most 1460 per segment
+}

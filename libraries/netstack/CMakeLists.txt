@@ -7,3 +7,5 @@ vtr_library(NAME netstack KIND portable DEPS core random coro time buffer pools 
 vtr_test(NAME netstack_test SOURCES tests/netstack_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_ipv4_test SOURCES tests/ipv4_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_benchmark(NAME netstack_bench SOURCES benchmarks/netstack_bench.cpp DEPS netstack coro)
+vtr_fuzz(NAME netstack_input_fuzz SOURCES fuzz/stack_input_fuzz.cpp DEPS netstack coro
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

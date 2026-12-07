@@ -19,6 +19,18 @@ else()
   vtr_example(NAME web_app_linux SOURCES linux_sockets.cpp DEPS http mdns uring executor telemetry pools random-linux)
   vtr_example(NAME web_app_tap SOURCES linux_tap.cpp
     DEPS http mdns dhcp netstack uring executor telemetry pools random-linux)
+  # The simulated twin: the same app on the native stack and virtio driver over the
+  # simulator (M1b item 4). m1_sim runs the link fault matrix in every preset; the
+  # seven-day run (m1_sim_week, label "long") takes about 12 s optimized and minutes in
+  # debug and sanitizer builds, so CI runs it in the linux-clang stage (tools/ci.sh).
+  vtr_test(NAME m1_sim SOURCES sim.cpp ARGS "fault matrix" LABELS "m1;sim"
+    DEPS http mdns dhcp netstack virtio executor simulation pools random telemetry TIMEOUT 900)
+  if(TARGET m1_sim)
+    target_include_directories(m1_sim PRIVATE ${VTR_ROOT}/libraries/netstack/tests
+      ${VTR_ROOT}/drivers/virtio/tests)
+    add_test(NAME m1_sim_week COMMAND m1_sim "seven virtual days")
+    set_tests_properties(m1_sim_week PROPERTIES LABELS "m1;sim;long" TIMEOUT 1800)
+  endif()
   if(TARGET web_app_linux AND VTR_BUILD_TESTS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME m1_linux_sockets COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py

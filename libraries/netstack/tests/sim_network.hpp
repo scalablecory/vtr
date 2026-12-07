@@ -46,12 +46,14 @@ struct sim_host {
   bool loop_running = false;
 };
 
-class sim_network {
+// `Timers` is the executor's timer capacity (one per sleeping task or deadline).
+template <std::size_t Timers = 256>
+class basic_sim_network {
 public:
-  explicit sim_network(std::uint64_t seed = 1, sim::link_config link = {})
+  explicit basic_sim_network(std::uint64_t seed = 1, sim::link_config link = {})
       : w(seed), b(w), clock(w), seg(b, link), ex(time::clock_ref(clock)) {}
-  sim_network(const sim_network&) = delete;
-  ~sim_network() {
+  basic_sim_network(const basic_sim_network&) = delete;
+  ~basic_sim_network() {
     for (auto& h : hosts)
       h->stop.request_cancel();
     for (int i = 0; i < 1000 && running_loops() > 0; ++i) {
@@ -128,8 +130,9 @@ public:
   sim::io_backend b;
   sim::virtual_clock clock;
   sim::ethernet_segment seg;
-  exec::fixed_executor<256> ex;
+  exec::fixed_executor<Timers> ex;
   std::vector<std::unique_ptr<sim_host>> hosts;
 };
+using sim_network = basic_sim_network<>;
 
 } // namespace vtr::net::testing

@@ -386,6 +386,14 @@ public:
   }
   [[nodiscard]] time::instant now() const noexcept { return clock_.now(); }
   [[nodiscard]] std::size_t connections_in_use() const noexcept;
+  // Calls fn(const tcp::connection&, local, remote) for every connection slot in use
+  // (diagnostics and telemetry; does not change anything).
+  template <class F>
+  void for_each_connection(F&& fn) const {
+    for (const auto& c : conns_)
+      if (c.in_use)
+        fn(c.c, c.local, c.remote);
+  }
   // Diagnostics for tests.
   [[nodiscard]] const tcp::connection* connection_for(const tcp_stream& s) const noexcept;
   [[nodiscard]] tcp::seq isn_for(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept {

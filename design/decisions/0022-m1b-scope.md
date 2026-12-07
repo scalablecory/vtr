@@ -73,6 +73,11 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   dropped and never out of band. The receive urgent pointer is tracked and the application
   can ask how many readable bytes precede the mark (`urgent_offset`, RFC 9293 MUST-31/32);
   `mark_urgent` sends URG with the pointer at the end of what was written.
+- **Smallest peer MSS**: a peer MSS below `tcp::config::min_mss` (64) is raised to it.
+  RFC 9293 lets the peer's MSS bound what we send, but honoring 1 makes a response take
+  hundreds of one-byte segments and holds a slot for minutes (the CVE-2019-11479 class;
+  Linux added `tcp_min_snd_mss`, default 48). The simulated composition found it: garbage
+  SYNs with valid checksums wedged the server.
 - **Keep-alive**: off by default (RFC 1122 4.2.3.6 MUST default off), per-connection
   opt-in with interval at least 2 hours by default.
 - **SYN backlog under flood**: no SYN cookies (they cannot carry the window scale option

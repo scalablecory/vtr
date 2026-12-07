@@ -25,11 +25,12 @@ stage_build_test() {
   preset=$1
   cmake --preset "$preset"
   cmake --build --preset "$preset"
-  if [ "$preset" = linux-tsan ]; then
-    ctest --preset "$preset" -L tsan
-  else
-    ctest --preset "$preset"
-  fi
+  case "$preset" in
+    linux-tsan) ctest --preset "$preset" -L tsan ;;
+    # Tests labelled "long" (the simulated week) run optimized only.
+    linux-clang) ctest --preset "$preset" ;;
+    *) ctest --preset "$preset" -LE long ;;
+  esac
 }
 
 stage_deps() {
@@ -62,9 +63,15 @@ stage_tidy() {
 stage_fuzz() {
   cmake --preset linux-fuzz >/dev/null
   cmake --build --preset linux-fuzz
+  # Each target starts from its committed corpus (named in <binary>.corpus), in a scratch
+  # copy so CI never writes to the tree. Long campaigns: tools/fuzz/campaign.py.
   find build/linux-fuzz -name '*_fuzz' -type f -perm -u+x | while read -r f; do
     echo "== fuzz: $f"
-    "$f" -max_total_time="${VTR_FUZZ_SECONDS:-20}" -print_final_stats=0 >/dev/null 2>"$f.log" ||
+    work="$f.work"
+    rm -rf "$work" && mkdir -p "$work"
+    [ -f "$f.corpus" ] && cp -r "$(cat "$f.corpus")"/. "$work"/
+    "$f" -max_total_time="${VTR_FUZZ_SECONDS:-20}" -max_len=8192 -print_final_stats=0 \
+      -artifact_prefix="$f." "$work" >/dev/null 2>"$f.log" ||
       { tail -40 "$f.log"; exit 1; }
   done
 }

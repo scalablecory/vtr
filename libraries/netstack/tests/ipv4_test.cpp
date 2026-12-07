@@ -510,3 +510,66 @@ TEST_CASE("netstack-ipv4: checksum offload in both directions") {
   store_be16(done.data() + 34 + 16, static_cast<std::uint16_t>(~sum));
   CHECK(tcp::parse(std::span(done).subspan(34), addr(2), addr(99), true).has_value());
 }
+
+namespace {
+std::vector<std::byte> tcp_frame(io::mac_address to_mac, io::ipv4_address to, std::uint16_t sport,
+                                 std::uint32_t seq, std::uint32_t ack, std::uint8_t flags) {
+  tcp::segment s;
+  s.source_port = sport;
+  s.destination_port = 80;
+  s.sequence = tcp::seq{seq};
+  s.acknowledgment = tcp::seq{ack};
+  s.flags = flags;
+  s.window = 8192;
+  std::vector<std::byte> seg(tcp::header_length(s));
+  tcp::write(seg, s, addr(99), to);
+  return ipv4_frame(to_mac, to, ip::proto::tcp, seg, sport);
+}
+// Completes a handshake from port `sport`; returns the server's ISN + 1.
+std::uint32_t handshake(sim_network& n, raw_peer& peer, net::testing::sim_host& h,
+                        std::uint16_t sport) {
+  peer.captured.clear();
+  peer.send(syn_frame(h.port.mac(), addr(2), sport, 1000));
+  advance(n, milliseconds(1));
+  for (auto& f : peer.captured)
+    if (f.size() >= 54 && std::to_integer<std::uint8_t>(f[23]) == ip::proto::tcp &&
+        load_be16(f.data() + 36) == sport) {
+      const std::uint32_t isn = load_be32(f.data() + 38);
+      peer.send(tcp_frame(h.port.mac(), addr(2), sport, 1001, isn + 1, tcp::flag::ack));
+      advance(n, milliseconds(1));
+      return isn + 1;
+    }
+  return 0;
+}
+task<void> accept_one(net::tcp_listener& l, io::result<net::tcp_stream>* out) {
+  *out = co_await l.accept();
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: a connection reset in the accept backlog does not end accept loops") {
+  sim_network n(23);
+  auto& h = n.add_host(2);
+  auto l = h.net.tcp_listen(80);
+  REQUIRE(l.has_value());
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  // Established and queued, then reset before anyone accepts it.
+  const std::uint32_t snd = handshake(n, peer, h, 40000);
+  REQUIRE(snd != 0);
+  peer.send(tcp_frame(h.port.mac(), addr(2), 40000, 1001, snd, tcp::flag::rst));
+  advance(n, milliseconds(1));
+  io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
+  REQUIRE(n.run(accept_one(*l, &r), seconds(1)));
+  REQUIRE(!r.has_value());
+  CHECK(r.error() == io::error::connection_aborted); // not canceled: try again
+  // The next connection is accepted as usual.
+  REQUIRE(handshake(n, peer, h, 40001) != 0);
+  REQUIRE(n.run(accept_one(*l, &r), seconds(1)));
+  REQUIRE(r.has_value());
+  CHECK_EQ(r->peer_endpoint().port, 40001u);
+  r->close();
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}

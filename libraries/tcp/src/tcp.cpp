@@ -183,7 +183,7 @@ void connection::open_passive(const segment& syn, seq iss, time::instant now) no
   rcv_nxt_ = syn.sequence + 1;
   rcv_read_ = rcv_nxt_;
   if (syn.mss)
-    mss_ = std::min(syn.mss, cfg_.mss);
+    mss_ = std::clamp(syn.mss, std::min(cfg_.min_mss, cfg_.mss), cfg_.mss);
   // Window scaling only if the peer offered it and we allow it (RFC 7323 2.2).
   if (cfg_.window_scaling && syn.wscale >= 0) {
     ws_offered_ = true;
@@ -310,7 +310,7 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
     rcv_nxt_ = s.sequence + 1;
     rcv_read_ = rcv_nxt_;
     if (s.mss)
-      mss_ = std::min(s.mss, cfg_.mss);
+      mss_ = std::clamp(s.mss, std::min(cfg_.min_mss, cfg_.mss), cfg_.mss);
     if (ws_offered_ && s.wscale >= 0) { // both sides offered: scaling is on (RFC 7323 2.2)
       snd_shift_ = static_cast<std::uint8_t>(s.wscale);
       rcv_shift_ = wanted_shift();

@@ -1379,7 +1379,12 @@ io::result<tcp_stream> tcp_listener::accept_awaiter::await_resume() noexcept {
     c.listener = -1; // owned by the application from now on
     return tcp_stream(s_, {i, c.generation});
   }
-  return std::unexpected(io::error::canceled);
+  // Woken, but every queued connection was reset before it could be accepted: that is
+  // ECONNABORTED (try again), not a cancellation. Reporting canceled here made accept loops
+  // that stop on cancellation (http::serve) stop for good.
+  if (w_.canceled || t_.requested())
+    return std::unexpected(io::error::canceled);
+  return std::unexpected(io::error::connection_aborted);
 }
 
 // --- connect

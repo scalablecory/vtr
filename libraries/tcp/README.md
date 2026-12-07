@@ -3,7 +3,8 @@
 Status: experimental (0.1.0). Decisions 0019, 0022.
 
 TCP as a sans-I/O state machine (`vtr/tcp/tcp.hpp`): wrapping sequence numbers, segment
-codec (MSS and window scale options), byte rings over caller storage, and
+codec (MSS and window scale options; a peer MSS below `config::min_mss`, 64, is raised
+to it, decision 0022), byte rings over caller storage, and
 `tcp::connection`: handshake, RFC 6298 retransmission with Karn's rule, Reno with NewReno
 partial ACKs behind the `congestion_controller` concept, window scaling (RFC 7323 section
 2), Nagle and sender/receiver SWS avoidance, delayed ACKs, zero-window probing,

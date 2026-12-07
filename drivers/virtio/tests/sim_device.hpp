@@ -125,6 +125,30 @@ public:
   }
 
   std::deque<std::vector<std::byte>> sent;
+
+  // --- a hostile device (fuzzing) ------------------------------------------------------------
+  // Writes a used entry with any id and length into queue `qi` (0 receive, 1 transmit) and
+  // publishes it, whether or not that buffer was ever posted.
+  void inject_used(unsigned qi, std::uint16_t id, std::uint32_t len) noexcept {
+    queue& q = q_[qi & 1];
+    if (!live(q))
+      return;
+    auto* ring = reinterpret_cast<std::uint32_t*>(q.used + 2);
+    const std::uint16_t i = q.used_idx & (q.size - 1);
+    ring[2 * i] = id;
+    ring[2 * i + 1] = len;
+    ++q.used_idx;
+    *reinterpret_cast<volatile std::uint16_t*>(q.used + 1) = q.used_idx;
+  }
+  // Moves the published used index by `delta` without writing entries (stale or garbage
+  // entries become visible, or entries are taken back).
+  void skew_used(unsigned qi, std::uint16_t delta) noexcept {
+    queue& q = q_[qi & 1];
+    if (!live(q))
+      return;
+    q.used_idx = static_cast<std::uint16_t>(q.used_idx + delta);
+    *reinterpret_cast<volatile std::uint16_t*>(q.used + 1) = q.used_idx;
+  }
   std::uint8_t mac[6] = {0x52, 0x54, 0x00, 0x12, 0x34, 0x56};
   std::uint64_t driver_features = 0;
   unsigned resets = 0, notifications = 0, interrupts = 0, rx_dropped = 0, csum_completed = 0;

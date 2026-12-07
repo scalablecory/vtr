@@ -86,6 +86,7 @@ public:
       timers_.erase(t);
   }
   [[nodiscard]] time::instant next_timer() const noexcept { return timers_.next(); }
+  [[nodiscard]] std::size_t armed_timers() const noexcept { return timers_.size(); }
   std::size_t fire_timers() noexcept {
     std::size_t n = 0;
     const time::instant t = now();

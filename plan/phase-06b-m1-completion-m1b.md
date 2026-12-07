@@ -72,10 +72,10 @@ virtio and platform
       stack timers and connection tables), checked by a benchmark that scales slots.
 
 Testing
-- [ ] Simulated M1 composition: `examples/web-app` against the simulator (native stack,
+- [x] Simulated M1 composition: `examples/web-app` against the simulator (native stack,
       simulated virtio device, simulated DHCP server and clients), in ctest, meeting item 4
       of the M1b definition.
-- [ ] Integration tests now missing in the simulator: HTTP over the native TCP, virtio
+- [x] Integration tests now missing in the simulator: HTTP over the native TCP, virtio
       device feeding the stack, DHCP and mDNS through link flaps.
 - [ ] Fuzz targets with seed corpora: DNS codec, DHCP parser, ARP, Ethernet/IPv4/ICMP/UDP
       through stack input, a stateful TCP target (segment sequences against one

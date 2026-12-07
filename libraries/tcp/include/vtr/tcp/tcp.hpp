@@ -185,6 +185,10 @@ private:
 
 struct config {
   std::uint16_t mss = 1460; // what we advertise and the most we send
+  // The smallest peer MSS we honor: a smaller option is raised to this, so a peer cannot
+  // make us send a response one byte per segment and hold a connection slot for minutes
+  // (the low-MSS resource exhaustion of CVE-2019-11479; Linux's tcp_min_snd_mss is 48).
+  std::uint16_t min_mss = 64;
   time::duration rto_initial = time::seconds(1);
   time::duration rto_min = time::milliseconds(200);
   time::duration rto_max = time::seconds(60);
