@@ -1,0 +1,295 @@
+// TCP (RFC 9293) as a sans-I/O state machine: the caller feeds parsed segments and time in,
+// and pulls segments to transmit out. No allocation; buffers are caller-provided spans.
+//
+// Scope (decision 0019): MSS option only (no window scaling, SACK or timestamps),
+// RFC 6298 retransmission timer with Karn's rule, Reno congestion control (RFC 5681) behind
+// the `congestion_controller` concept, zero-window probing, RFC 5961 challenge ACKs,
+// out-of-order reassembly into the receive ring with a bounded range set, immediate ACKs,
+// no Nagle.
+#pragma once
+
+#include <algorithm>
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <vtr/core/endian.hpp>
+#include <vtr/io/address.hpp>
+#include <vtr/io/error.hpp>
+#include <vtr/time/time.hpp>
+
+namespace vtr::tcp {
+
+// 32-bit sequence number with wrapping comparison (RFC 1982 style).
+struct seq {
+  std::uint32_t v = 0;
+  friend constexpr seq operator+(seq a, std::uint32_t n) noexcept { return {a.v + n}; }
+  friend constexpr seq operator-(seq a, std::uint32_t n) noexcept { return {a.v - n}; }
+  friend constexpr std::int32_t operator-(seq a, seq b) noexcept {
+    return static_cast<std::int32_t>(a.v - b.v);
+  }
+  friend constexpr bool operator==(seq a, seq b) noexcept = default;
+  friend constexpr bool operator<(seq a, seq b) noexcept { return (a - b) < 0; }
+  friend constexpr bool operator<=(seq a, seq b) noexcept { return (a - b) <= 0; }
+  friend constexpr bool operator>(seq a, seq b) noexcept { return (a - b) > 0; }
+  friend constexpr bool operator>=(seq a, seq b) noexcept { return (a - b) >= 0; }
+  seq& operator+=(std::uint32_t n) noexcept {
+    v += n;
+    return *this;
+  }
+};
+// a <= x < b, modulo 2^32.
+constexpr bool in_range(seq x, seq a, seq b) noexcept { return a <= x && x < b; }
+
+namespace flag {
+inline constexpr std::uint8_t fin = 0x01, syn = 0x02, rst = 0x04, psh = 0x08, ack = 0x10,
+                              urg = 0x20;
+}
+
+inline constexpr std::size_t header_size = 20;
+
+struct segment {
+  std::uint16_t source_port = 0, destination_port = 0;
+  seq sequence{}, acknowledgment{};
+  std::uint8_t flags = 0;
+  std::uint16_t window = 0;
+  std::uint16_t mss = 0; // MSS option, 0 when absent
+  std::span<const std::byte> payload{};
+  [[nodiscard]] bool has(std::uint8_t f) const noexcept { return flags & f; }
+  // Sequence space consumed: payload plus SYN and FIN.
+  [[nodiscard]] std::uint32_t length() const noexcept {
+    return static_cast<std::uint32_t>(payload.size()) + (has(flag::syn) ? 1 : 0) +
+           (has(flag::fin) ? 1 : 0);
+  }
+};
+
+// Parses the IP payload `d` (checksum verified against the pseudo-header if requested).
+std::optional<segment> parse(std::span<const std::byte> d, io::ipv4_address src,
+                             io::ipv4_address dst, bool verify_checksum) noexcept;
+// Header bytes for a segment with these options (20, or 24 with MSS).
+constexpr std::size_t header_length(bool with_mss) noexcept { return with_mss ? 24 : 20; }
+// Writes header (and MSS option) at the start of `out`, whose payload follows, then the
+// checksum over the whole of `out`.
+void write(std::span<std::byte> out, const segment& s, io::ipv4_address src,
+           io::ipv4_address dst) noexcept;
+
+// Fixed-capacity byte ring over caller storage.
+class byte_ring {
+public:
+  byte_ring() noexcept = default;
+  explicit byte_ring(std::span<std::byte> storage) noexcept : buf_(storage) {}
+  [[nodiscard]] std::size_t capacity() const noexcept { return buf_.size(); }
+  [[nodiscard]] std::size_t size() const noexcept { return size_; }
+  [[nodiscard]] std::size_t free() const noexcept { return buf_.size() - size_; }
+  std::size_t push(std::span<const std::byte> d) noexcept;
+  // Copies bytes at logical offset `off` (from the head) into `out`; returns bytes copied.
+  std::size_t peek(std::size_t off, std::span<std::byte> out) const noexcept;
+  // Writes `d` at logical offset `off` beyond the current size (out-of-order data). Does
+  // not change size. Bytes past capacity are dropped; returns bytes written.
+  std::size_t write_at(std::size_t off, std::span<const std::byte> d) noexcept;
+  void grow(std::size_t n) noexcept { size_ += n; } // makes write_at bytes part of the ring
+  void consume(std::size_t n) noexcept;
+  void clear() noexcept { head_ = size_ = 0; }
+
+private:
+  std::span<std::byte> buf_{};
+  std::size_t head_ = 0;
+  std::size_t size_ = 0;
+};
+
+// Congestion control interface: Reno is the default; replacements are selected at
+// compile time (no runtime dispatch).
+template <class C>
+concept congestion_controller = requires(C& c, std::uint32_t n, std::uint32_t mss) {
+  c.init(mss);
+  c.on_ack(n, mss);              // n new bytes acknowledged, not in recovery
+  c.on_triple_dup_ack(n, mss);   // n = flight size; enters fast recovery
+  c.on_dup_ack_in_recovery(mss); // inflate
+  c.on_recovery_exit();          // new ACK ended recovery
+  c.on_timeout(n, mss);          // n = flight size
+  { c.window() } -> std::same_as<std::uint32_t>;
+};
+
+class reno {
+public:
+  void init(std::uint32_t mss) noexcept {
+    cwnd_ = 10 * mss; // RFC 6928 initial window
+    ssthresh_ = 0xffffffffu;
+  }
+  void on_ack(std::uint32_t n, std::uint32_t mss) noexcept {
+    if (cwnd_ < ssthresh_)
+      cwnd_ += n < mss ? n : mss; // slow start (RFC 5681 3.1, appropriate byte counting L=1)
+    else
+      cwnd_ += std::max<std::uint32_t>(1, mss * mss / cwnd_);
+  }
+  void on_triple_dup_ack(std::uint32_t flight, std::uint32_t mss) noexcept {
+    ssthresh_ = std::max(flight / 2, 2 * mss);
+    cwnd_ = ssthresh_ + 3 * mss;
+  }
+  void on_dup_ack_in_recovery(std::uint32_t mss) noexcept { cwnd_ += mss; }
+  void on_recovery_exit() noexcept { cwnd_ = ssthresh_; }
+  void on_timeout(std::uint32_t flight, std::uint32_t mss) noexcept {
+    ssthresh_ = std::max(flight / 2, 2 * mss);
+    cwnd_ = mss;
+  }
+  [[nodiscard]] std::uint32_t window() const noexcept { return cwnd_; }
+  [[nodiscard]] std::uint32_t ssthresh() const noexcept { return ssthresh_; }
+
+private:
+  std::uint32_t cwnd_ = 0;
+  std::uint32_t ssthresh_ = 0xffffffffu;
+};
+static_assert(congestion_controller<reno>);
+
+struct config {
+  std::uint16_t mss = 1460; // what we advertise and the most we send
+  time::duration rto_initial = time::seconds(1);
+  time::duration rto_min = time::milliseconds(200);
+  time::duration rto_max = time::seconds(60);
+  unsigned max_retransmissions = 12;
+  unsigned max_syn_retransmissions = 6;
+  time::duration time_wait = time::seconds(60); // 2 MSL
+  time::duration persist_min = time::milliseconds(500);
+};
+
+enum class state : std::uint8_t {
+  closed,
+  syn_sent,
+  syn_received,
+  established,
+  fin_wait_1,
+  fin_wait_2,
+  close_wait,
+  closing,
+  last_ack,
+  time_wait,
+};
+const char* to_string(state s) noexcept;
+
+// A segment the connection wants transmitted. Payload bytes are taken from the send ring
+// with copy_payload().
+struct outgoing {
+  segment seg;                    // ports are zero; the caller fills them
+  std::size_t payload_offset = 0; // send ring offset of the first payload byte
+  std::size_t payload_length = 0;
+  bool with_mss = false;
+};
+
+struct connection_stats {
+  std::uint64_t segments_in = 0, segments_out = 0, retransmissions = 0, timeouts = 0,
+                fast_retransmits = 0, dup_acks = 0, out_of_order = 0, bad_segments = 0,
+                challenge_acks = 0, window_probes = 0;
+  time::duration srtt{}, rto{};
+};
+
+class connection {
+public:
+  using cc_type = reno;
+
+  connection() noexcept = default;
+  connection(const connection&) = delete;
+  connection& operator=(const connection&) = delete;
+
+  // Buffers must outlive the connection; `rx` bounds the advertised window (<= 65535 used).
+  void reset(std::span<std::byte> rx, std::span<std::byte> tx, const config& cfg) noexcept;
+
+  void open_active(seq iss, time::instant now) noexcept;
+  // From a listener: `syn` is the peer's SYN.
+  void open_passive(const segment& syn, seq iss, time::instant now) noexcept;
+
+  // Processes one inbound segment for this connection.
+  void on_segment(const segment& s, time::instant now) noexcept;
+  // Handles expired timers.
+  void on_timer(time::instant now) noexcept;
+  [[nodiscard]] time::instant next_deadline() const noexcept;
+
+  // Produces the next segment to send now, or nullopt. Call repeatedly until nullopt.
+  std::optional<outgoing> next_output(time::instant now) noexcept;
+  void copy_payload(const outgoing& o, std::span<std::byte> out) const noexcept;
+
+  // Application side.
+  std::size_t read(std::span<std::byte> out) noexcept;
+  std::size_t write(std::span<const std::byte> in) noexcept;
+  void shutdown_write() noexcept;
+  void abort() noexcept; // sends RST (if synchronized) and closes
+
+  [[nodiscard]] state current() const noexcept { return state_; }
+  [[nodiscard]] bool established_once() const noexcept { return established_once_; }
+  [[nodiscard]] std::size_t readable_bytes() const noexcept { return rx_.size(); }
+  [[nodiscard]] bool eof() const noexcept { return fin_received_; }
+  [[nodiscard]] std::size_t writable_bytes() const noexcept { return can_write() ? tx_.free() : 0; }
+  [[nodiscard]] bool can_write() const noexcept;
+  [[nodiscard]] std::optional<io::error> error() const noexcept { return error_; }
+  [[nodiscard]] bool finished() const noexcept { return state_ == state::closed; }
+  [[nodiscard]] std::size_t unsent_or_unacked() const noexcept { return tx_.size(); }
+  [[nodiscard]] const connection_stats& stats() const noexcept { return stats_; }
+  [[nodiscard]] std::uint32_t send_window() const noexcept { return snd_wnd_; }
+  [[nodiscard]] std::uint32_t cwnd() const noexcept { return cc_.window(); }
+  [[nodiscard]] std::uint16_t peer_mss() const noexcept { return mss_; }
+
+private:
+  std::uint16_t receive_window() const noexcept;
+  bool acceptable(const segment& s) const noexcept;
+  void process_ack(const segment& s, time::instant now) noexcept;
+  void process_data(const segment& s) noexcept;
+  void enter_closed(std::optional<io::error> e) noexcept;
+  void enter_time_wait(time::instant now) noexcept;
+  void arm_rto(time::instant now) noexcept;
+  std::uint32_t flight() const noexcept { return static_cast<std::uint32_t>(snd_max_ - snd_una_); }
+  seq data_end() const noexcept { return data_seq_ + static_cast<std::uint32_t>(tx_.size()); }
+  outgoing make(std::uint8_t flags, seq s) noexcept;
+
+  config cfg_{};
+  state state_ = state::closed;
+  byte_ring rx_, tx_;
+  cc_type cc_{};
+
+  // send sequence space
+  seq iss_{}, snd_una_{}, snd_nxt_{}, snd_max_{};
+  seq data_seq_{}; // sequence number of tx_'s first byte
+  std::uint32_t snd_wnd_ = 0;
+  seq snd_wl1_{}, snd_wl2_{};
+  std::uint16_t mss_ = 536;
+  bool fin_queued_ = false;
+  bool fin_sent_ = false; // FIN occupies data_end() in sequence space once sent
+  // receive sequence space
+  seq irs_{}, rcv_nxt_{};
+  std::uint16_t rcv_wnd_advertised_ = 0;
+  bool fin_received_ = false;
+  bool ooo_fin_ = false;
+  seq ooo_fin_seq_{};
+  struct range {
+    seq begin, end;
+  };
+  static constexpr unsigned max_ranges = 4;
+  range ranges_[max_ranges]{};
+  unsigned range_count_ = 0;
+
+  // timers
+  time::instant rto_deadline_ = time::instant::max();
+  time::instant persist_deadline_ = time::instant::max();
+  time::instant time_wait_deadline_ = time::instant::max();
+  time::duration rto_{};
+  time::duration srtt_{}, rttvar_{};
+  bool have_rtt_ = false;
+  bool rtt_active_ = false;
+  seq rtt_seq_{};
+  time::instant rtt_start_{};
+  unsigned retries_ = 0;
+  unsigned persist_backoff_ = 0;
+
+  // pending output
+  bool ack_now_ = false;
+  bool rst_now_ = false;
+  bool probe_now_ = false;
+  bool retransmit_one_ = false;
+  bool in_recovery_ = false;
+  seq recover_{};
+  unsigned dup_acks_ = 0;
+  bool established_once_ = false;
+  std::optional<io::error> error_{};
+  connection_stats stats_{};
+};
+
+} // namespace vtr::tcp
