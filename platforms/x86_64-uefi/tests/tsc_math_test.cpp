@@ -1,0 +1,31 @@
+// Host test of the TSC conversions behind the bare-metal clock and timer.
+#include <vtr/platform/tsc_math.hpp>
+#include <vtr/testing/testing.hpp>
+
+using vtr::platform::detail::tsc_scale;
+
+TEST_CASE("tsc: a deadline tick never reads before its deadline") {
+  for (std::uint64_t hz : {1'000'000'000ull, 2'793'000'000ull, 2'800'123'457ull, 3'999'999'999ull,
+                           24'000'000ull, 5'200'000'001ull}) {
+    const auto s = tsc_scale::from_hz(hz);
+    // From boot to more than a year of uptime.
+    for (std::uint64_t ns = 1; ns < 40'000'000'000'000'000ull; ns = ns * 3 + 7) {
+      const std::uint64_t t = s.deadline_tick(ns);
+      CHECK(s.to_ns(t) >= ns);
+      // ... and is not late by more than a couple of nanoseconds, or one tick when a tick
+      // is longer than that.
+      CHECK(s.to_ns(t) <= ns + 2 || s.to_ns(t - 1) < ns);
+    }
+  }
+}
+
+TEST_CASE("tsc: tick multiplier is exact to 32 fractional bits") {
+  // With hz / 1000 truncated first, 2,800,123,457 Hz lost 457 Hz: 457,000 ticks (163 us)
+  // short after 1000 s. Now the error is under ns / 2^32 ticks (233 here).
+  const auto s = tsc_scale::from_hz(2'800'123'457ull);
+  const std::uint64_t ns = 1'000'000'000'000ull; // 1000 s
+  const std::uint64_t exact = 2'800'123'457'000ull;
+  const std::uint64_t got = s.to_tsc(ns);
+  CHECK(got <= exact);
+  CHECK(exact - got <= ns >> 32);
+}

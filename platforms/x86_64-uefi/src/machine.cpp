@@ -2,6 +2,7 @@
 // TSC-deadline timer, the TSC clock and the idle source.
 #include <vtr/platform/cpu.hpp>
 #include <vtr/platform/platform.hpp>
+#include <vtr/platform/tsc_math.hpp>
 
 extern "C" char vtr_isr_stubs[];
 
@@ -17,20 +18,12 @@ extern std::uint64_t* irq_pending_word;
 
 // --- clock ----------------------------------------------------------------------------------
 std::uint64_t tsc_frequency = 0;
-std::uint64_t ns_mult = 0;  // ns = ticks * ns_mult >> 32
-std::uint64_t tsc_mult = 0; // ticks = ns * tsc_mult >> 32
-// 64-bit divisions only: 128-bit division would need compiler-rt.
+tsc_scale scale;
 void set_tsc_frequency(std::uint64_t hz) noexcept {
   tsc_frequency = hz;
-  ns_mult = (1'000'000'000ull << 32) / hz;
-  tsc_mult = ((hz / 1000) << 32) / 1'000'000;
+  scale = tsc_scale::from_hz(hz);
 }
-std::uint64_t tsc_to_ns(std::uint64_t t) noexcept {
-  return static_cast<std::uint64_t>((static_cast<unsigned __int128>(t) * ns_mult) >> 32);
-}
-std::uint64_t ns_to_tsc(std::uint64_t ns) noexcept {
-  return static_cast<std::uint64_t>((static_cast<unsigned __int128>(ns) * tsc_mult) >> 32);
-}
+std::uint64_t tsc_to_ns(std::uint64_t t) noexcept { return scale.to_ns(t); }
 
 // --- GDT and IDT ------------------------------------------------------------------------------
 namespace {
@@ -190,15 +183,22 @@ void self_interrupt(unsigned line) noexcept {
   cpu::wrmsr(0x83f, msi_vector_base + line); // x2APIC SELF IPI register
 }
 
+// The TSC-deadline timer is one-shot. If it fires between the wrmsr and the cli, the
+// check after the cli must see that, or the hlt below sleeps until some other interrupt
+// (a soak run once idled 100 s past a 20 ms timer this way). So the check compares the
+// TSC with the value programmed, and the value is the first tick whose time in ns is at
+// or past the deadline (tsc_scale::deadline_tick).
 void idle_source::wait(time::instant deadline) noexcept {
+  std::uint64_t armed = ~std::uint64_t{0};
   if (deadline != time::instant::max()) {
-    std::uint64_t target =
-        deadline.ns <= 0 ? 0 : detail::ns_to_tsc(static_cast<std::uint64_t>(deadline.ns));
-    std::uint64_t now = cpu::rdtsc();
-    cpu::wrmsr(detail::ia32_tsc_deadline, target > now ? target : now + 1);
+    const auto ns = deadline.ns <= 0 ? 0 : static_cast<std::uint64_t>(deadline.ns);
+    const std::uint64_t target = detail::scale.deadline_tick(ns);
+    const std::uint64_t now = cpu::rdtsc();
+    armed = target > now ? target : now + 1;
+    cpu::wrmsr(detail::ia32_tsc_deadline, armed);
   }
   cpu::cli();
-  if (deadline != time::instant::max() && tsc_clock{}.now() >= deadline) {
+  if (cpu::rdtsc() >= armed) {
     cpu::sti();
     return;
   }
