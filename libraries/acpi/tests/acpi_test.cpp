@@ -1,0 +1,82 @@
+#include <cstring>
+#include <vector>
+#include <vtr/acpi/acpi.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr;
+
+namespace {
+// Builds tables in one buffer whose "physical" addresses are offsets.
+std::vector<std::byte> mem(4096);
+const std::byte* translate(std::uint64_t phys, std::size_t len) noexcept {
+  return phys + len <= mem.size() ? mem.data() + phys : nullptr;
+}
+void put(std::size_t at, const void* p, std::size_t n) { std::memcpy(mem.data() + at, p, n); }
+template <class T>
+void put(std::size_t at, T v) {
+  put(at, &v, sizeof v);
+}
+void fix_checksum(std::size_t at, std::size_t len, std::size_t field) {
+  mem[at + field] = std::byte{0};
+  std::uint8_t s = 0;
+  for (std::size_t i = 0; i < len; ++i)
+    s = static_cast<std::uint8_t>(s + std::to_integer<std::uint8_t>(mem[at + i]));
+  mem[at + field] = std::byte(static_cast<std::uint8_t>(-s));
+}
+void header(std::size_t at, const char* sig, std::uint32_t len) {
+  put(at, sig, 4);
+  put<std::uint32_t>(at + 4, len);
+}
+} // namespace
+
+TEST_CASE("acpi: RSDP, XSDT, MADT parsing and validation") {
+  // RSDP at 0x10
+  put(0x10, "RSD PTR ", 8);
+  put<std::uint8_t>(0x10 + 15, 2);
+  put<std::uint32_t>(0x10 + 20, 36);
+  put<std::uint64_t>(0x10 + 24, 0x100);
+  fix_checksum(0x10, 20, 8);
+  fix_checksum(0x10, 36, 32);
+  // XSDT at 0x100 with two entries: FACP at 0x200, APIC at 0x300
+  header(0x100, "XSDT", 36 + 16);
+  put<std::uint64_t>(0x100 + 36, 0x200);
+  put<std::uint64_t>(0x100 + 44, 0x300);
+  fix_checksum(0x100, 52, 9);
+  header(0x200, "FACP", 40);
+  fix_checksum(0x200, 40, 9);
+  // MADT: two enabled LAPICs, one disabled, one IOAPIC
+  std::uint32_t len = 44 + 8 * 3 + 12;
+  header(0x300, "APIC", len);
+  put<std::uint32_t>(0x300 + 36, 0xfee00000);
+  put<std::uint32_t>(0x300 + 40, 1);
+  std::size_t e = 0x300 + 44;
+  for (std::uint32_t flags : {1u, 1u, 0u}) {
+    put<std::uint8_t>(e, 0);
+    put<std::uint8_t>(e + 1, 8);
+    put<std::uint32_t>(e + 4, flags);
+    e += 8;
+  }
+  put<std::uint8_t>(e, 1);
+  put<std::uint8_t>(e + 1, 12);
+  put<std::uint32_t>(e + 4, 0xfec00000);
+  fix_checksum(0x300, len, 9);
+
+  acpi::tables t;
+  REQUIRE(t.init(0x10, &translate));
+  CHECK_EQ(t.revision(), 2);
+  CHECK_EQ(t.find("FACP").size(), 40u);
+  CHECK(t.find("MCFG").empty());
+  auto m = t.madt();
+  CHECK_EQ(m.local_apic_address, 0xfee00000u);
+  CHECK_EQ(m.processors, 2u);
+  CHECK_EQ(m.io_apic_address, 0xfec00000u);
+  CHECK(m.has_8259);
+
+  // Corrupt the FACP: it must no longer be found.
+  mem[0x200 + 20] = std::byte{0x55};
+  CHECK(t.find("FACP").empty());
+  // A bad RSDP checksum is rejected.
+  mem[0x10 + 9] = std::byte{0x01};
+  acpi::tables t2;
+  CHECK(!t2.init(0x10, &translate));
+}

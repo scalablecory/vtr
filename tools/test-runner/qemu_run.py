@@ -100,6 +100,7 @@ def main():
     ap.add_argument('--expect', action='append', default=[])
     ap.add_argument('--timeout', type=float, default=60)
     ap.add_argument('--netdev')
+    ap.add_argument('--expect-status', type=int, default=SUCCESS)
     args = ap.parse_args()
     g = Guest(args.image, args.netdev)
     try:
@@ -109,8 +110,8 @@ def main():
         if status is None:
             print('qemu_run: timeout after %.0f s' % args.timeout)
             ok = False
-        elif status != SUCCESS:
-            print('qemu_run: guest exit status %d (expected %d)' % (status, SUCCESS))
+        elif status != args.expect_status:
+            print('qemu_run: guest exit status %d (expected %d)' % (status, args.expect_status))
             ok = False
         for e in args.expect:
             if not re.search(e, g.output):

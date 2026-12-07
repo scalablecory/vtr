@@ -36,6 +36,9 @@ public:
   [[nodiscard]] bool pending() const noexcept {
     return pending_.load(std::memory_order_acquire) != 0;
   }
+  // For interrupt entry code that cannot include this header (built without SSE): the
+  // word raise() sets bits in, with release order.
+  std::atomic<std::uint64_t>& pending_word() noexcept { return pending_; }
 
   // Thread context: claims raised lines and posts their waiters. Lines raised with no
   // waiter are remembered and satisfy the next wait immediately.

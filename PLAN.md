@@ -13,7 +13,7 @@ Last updated: 2026-12-06
 | 0 | Foundations: decisions, process, build and QEMU test scaffolding | Host | Done |
 | 1 | Buffers, allocation interfaces, I/O contracts, time, simulation | Host | Done |
 | 2 | Cooperative executor, async synchronization and io_uring backend, single core | Host | Done |
-| 3 | Native boot on QEMU | QEMU | Not started |
+| 3 | Native boot on QEMU | QEMU | Done |
 | 4 | IPv4 network cores: Ethernet, ARP, IPv4, UDP, TCP, DHCPv4, mDNS | Host | Not started |
 | 5 | HTTP/1.1 | Host | Not started |
 | 6 | VirtIO-net and the web application on QEMU and on Linux (**M1**) | Host, QEMU | Not started |
@@ -249,18 +249,18 @@ reverse; the single-core profile contains no atomics or locks beyond the interru
 Goal: reach a running executor on the M1 target with a serial console. Runs in parallel with
 phases 4 and 5.
 
-- [ ] Startup code, linker script, static initialization and the freestanding C++ runtime
+- [x] Startup code, linker script, static initialization and the freestanding C++ runtime
       support the toolchain requires.
-- [ ] Firmware handoff, memory-map validation, paging, exception handlers.
-- [ ] Interrupt controller, timer interrupt and a monotonic clock source feeding `time`.
-- [ ] Serial console as the out-of-band diagnostic channel.
-- [ ] A native backing-memory provider for `allocators`.
-- [ ] `pci` and `acpi` to the extent needed to find a VirtIO device.
-- [ ] DMA mapping interface.
-- [ ] Interrupt-to-executor completion handoff, real this time.
-- [ ] Image builder (first version) and a test runner that boots an image under QEMU and
+- [x] Firmware handoff, memory-map validation, paging, exception handlers.
+- [x] Interrupt controller, timer interrupt and a monotonic clock source feeding `time`.
+- [x] Serial console as the out-of-band diagnostic channel.
+- [x] A native backing-memory provider for `allocators`.
+- [x] `pci` and `acpi` to the extent needed to find a VirtIO device.
+- [x] DMA mapping interface.
+- [x] Interrupt-to-executor completion handoff, real this time.
+- [x] Image builder (first version) and a test runner that boots an image under QEMU and
       asserts on serial output.
-- [ ] Boot-stage timing.
+- [x] Boot-stage timing.
 
 Decision to close: platform abstraction (first cut, one architecture).
 

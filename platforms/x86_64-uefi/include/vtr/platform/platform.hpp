@@ -1,0 +1,109 @@
+// The x86-64 UEFI platform (decision 0018): the composition root for no-OS images.
+//
+// The platform owns the machine: it takes the firmware handoff, exits boot services, sets
+// up its own GDT, IDT and identity page tables, the x2APIC with a TSC-deadline timer, COM1
+// and the memory map, then calls the application's `vtr::platform::app_main`. Everything
+// here runs on one core with interrupts handled by `exec::interrupt_source`.
+#pragma once
+
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vtr/allocators/provider.hpp>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/exec/interrupt.hpp>
+#include <vtr/io/concepts.hpp>
+#include <vtr/pci/pci.hpp>
+#include <vtr/time/time.hpp>
+
+namespace vtr::platform {
+
+// --- serial console (COM1) -------------------------------------------------------------
+void write(const char* s, std::size_t n) noexcept;
+void write(const char* s) noexcept;
+// printf subset: %d %i %u %x %X %s %c %p %%, with flags '0' '-', width, and l/ll/z.
+void print(const char* fmt, ...) noexcept __attribute__((format(printf, 1, 2)));
+void vprint(const char* fmt, va_list ap) noexcept;
+std::size_t format(char* out, std::size_t n, const char* fmt, ...) noexcept
+    __attribute__((format(printf, 3, 4)));
+std::size_t vformat(char* out, std::size_t n, const char* fmt, va_list ap) noexcept;
+
+// --- time ----------------------------------------------------------------------------------
+// Invariant TSC, calibrated against firmware Stall(). Instant 0 is TSC 0 (VM power-on).
+struct tsc_clock {
+  [[nodiscard]] time::instant now() const noexcept;
+};
+static_assert(time::clock<tsc_clock>);
+std::uint64_t tsc_hz() noexcept;
+
+// --- interrupts ----------------------------------------------------------------------------
+// MSI vectors start here; line L of the interrupt sink is vector msi_vector_base + L.
+inline constexpr unsigned timer_vector = 32;
+inline constexpr unsigned msi_vector_base = 48;
+// Routes device interrupts to `sink` (lines 0..63). Call before enabling device interrupts.
+void set_interrupt_sink(exec::interrupt_source* sink) noexcept;
+struct msi_message {
+  std::uint64_t address;
+  std::uint32_t data;
+};
+// The MSI/MSI-X message that raises `line` on this core.
+msi_message msi_for_line(unsigned line) noexcept;
+// Raises `line` through the local APIC (a self-IPI): the same path a device MSI takes.
+void self_interrupt(unsigned line) noexcept;
+
+// The blocking event source for the run loop: arms the TSC deadline and halts until an
+// interrupt arrives. Returns at once if a device interrupt is already pending.
+class idle_source {
+public:
+  bool poll() noexcept { return false; }
+  void wait(time::instant deadline) noexcept;
+};
+static_assert(io::blocking_event_source<idle_source>);
+
+// --- memory and devices --------------------------------------------------------------------
+// Physical memory left after the platform heap: for buffer pools and DMA rings.
+alloc::span_provider& memory() noexcept;
+// Ensures [phys, phys+size) is mapped uncached and returns its (identity) address.
+volatile void* map_mmio(std::uint64_t phys, std::uint64_t size) noexcept;
+// Identity DMA: device address == virtual address. Assumes cache-coherent DMA (true for
+// x86-64 and virtio); recorded in decision 0018.
+struct identity_dma {
+  device_address map(const lease& l) noexcept {
+    return device_address{reinterpret_cast<std::uint64_t>(l.bytes().data())};
+  }
+  void unmap(const lease&) noexcept {}
+  static std::uint64_t address_of(const void* p) noexcept {
+    return reinterpret_cast<std::uint64_t>(p);
+  }
+};
+static_assert(dma_mapper<identity_dma>);
+
+// PCI configuration through ports 0xcf8/0xcfc (enough for the first 256 bytes).
+struct port_config_access {
+  std::uint32_t read32(pci::address a, std::uint16_t off) noexcept;
+  void write32(pci::address a, std::uint16_t off, std::uint32_t v) noexcept;
+};
+
+// --- boot information ----------------------------------------------------------------------
+struct boot_info {
+  std::uint64_t rsdp = 0;
+  std::uint64_t conventional_bytes = 0;
+  unsigned memory_regions = 0;
+  // TSC values at each stage.
+  std::uint64_t tsc_entry = 0, tsc_exit_boot = 0, tsc_ready = 0;
+};
+const boot_info& info() noexcept;
+// Prints the boot-stage timeline in milliseconds.
+void print_boot_timing() noexcept;
+
+// --- end of run ----------------------------------------------------------------------------
+// Signals the result to a QEMU test harness (isa-debug-exit on port 0xf4, a no-op elsewhere)
+// and powers off through UEFI runtime services.
+[[noreturn]] void finish(int status) noexcept;
+
+// Implemented by the application. Interrupts are enabled when it is called. Its return value
+// is passed to finish().
+int app_main() noexcept;
+
+} // namespace vtr::platform

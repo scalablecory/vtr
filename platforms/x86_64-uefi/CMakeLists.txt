@@ -1,9 +1,23 @@
 cmake_minimum_required(VERSION 3.28)
-project(vtr-platform-x86-64-uefi VERSION 0.1.0 LANGUAGES CXX)
+project(vtr-x86-64-uefi VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 if(VTR_FREESTANDING)
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
+  vtr_library(NAME x86_64-uefi KIND platform DEPS core time coro executor allocators buffer pci acpi
+    SOURCES src/entry.cpp src/machine.cpp src/isr.cpp src/console.cpp src/runtime.cpp)
+  set_source_files_properties(src/isr.cpp PROPERTIES COMPILE_OPTIONS -mgeneral-regs-only)
+  # The C runtime functions must not be turned back into calls to themselves.
+  set_source_files_properties(src/runtime.cpp PROPERTIES COMPILE_OPTIONS -fno-builtin)
+
   vtr_uefi_image(NAME boot_smoke SOURCES smoke/boot_smoke.cpp)
   vtr_qemu_test(NAME boot_smoke_qemu IMAGE boot_smoke EXPECT "vtr boot smoke: hello" TIMEOUT 60)
+
+  vtr_uefi_image(NAME tick_demo SOURCES demo/tick_demo.cpp DEPS x86_64-uefi)
+  vtr_qemu_test(NAME tick_demo_qemu IMAGE tick_demo TIMEOUT 60
+    EXPECT "tick fast 5 at" "tick slow 2 at" "ticks done in" "boot: firmware"
+           "interrupt handoff: 10 of 10 delivered" "device irqs 10")
+  vtr_uefi_image(NAME fault_demo SOURCES demo/fault_demo.cpp DEPS x86_64-uefi)
+  vtr_qemu_test(NAME fault_demo_qemu IMAGE fault_demo TIMEOUT 60
+    EXPECT "vtr exception 6 #UD" ARGS --expect-status 35)
 endif()

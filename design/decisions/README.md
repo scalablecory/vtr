@@ -34,5 +34,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0015](0015-timer-architecture.md) | Timer architecture | accepted (interface) |
 | [0016](0016-single-core-scheduling.md) | Single-core scheduling and freestanding frame policy | accepted (single core) |
 | [0017](0017-io-uring-backend.md) | io_uring backend | accepted (first cut) |
+| [0018](0018-platform-abstraction.md) | Platform abstraction, x86-64 UEFI | accepted (first cut) |
 
 Records are added to this index as they land.

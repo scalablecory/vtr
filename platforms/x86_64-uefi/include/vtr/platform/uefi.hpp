@@ -1,0 +1,101 @@
+// The few UEFI definitions the platform uses (UEFI 2.10). Function pointers use the
+// Microsoft x64 calling convention.
+#pragma once
+
+#include <cstdint>
+
+namespace vtr::platform::uefi {
+
+#define VTR_EFIAPI __attribute__((ms_abi))
+using status = std::uint64_t;
+inline constexpr status success = 0;
+inline constexpr status error_bit = 1ull << 63;
+inline constexpr status buffer_too_small = error_bit | 5;
+inline constexpr status invalid_parameter = error_bit | 2;
+
+struct guid {
+  std::uint32_t d1;
+  std::uint16_t d2, d3;
+  std::uint8_t d4[8];
+};
+inline bool operator==(const guid& a, const guid& b) noexcept {
+  if (a.d1 != b.d1 || a.d2 != b.d2 || a.d3 != b.d3)
+    return false;
+  for (int i = 0; i < 8; ++i)
+    if (a.d4[i] != b.d4[i])
+      return false;
+  return true;
+}
+inline constexpr guid acpi20_table = {
+    0x8868e871, 0xe4f1, 0x11d3, {0xbc, 0x22, 0x00, 0x80, 0xc7, 0x3c, 0x88, 0x81}};
+
+struct table_header {
+  std::uint64_t signature;
+  std::uint32_t revision, header_size, crc32, reserved;
+};
+
+struct memory_descriptor {
+  std::uint32_t type;
+  std::uint64_t physical_start;
+  std::uint64_t virtual_start;
+  std::uint64_t pages;
+  std::uint64_t attribute;
+};
+enum memory_type : std::uint32_t { conventional = 7, max_type = 15 };
+
+struct boot_services {
+  table_header hdr;
+  void* fn[44];
+  // Indices into fn (UEFI spec order after the header).
+  static constexpr int get_memory_map_i = 4, exit_boot_services_i = 26, stall_i = 28;
+
+  status get_memory_map(std::uint64_t* size, memory_descriptor* map, std::uint64_t* key,
+                        std::uint64_t* desc_size, std::uint32_t* desc_version) {
+    using f = status VTR_EFIAPI (*)(std::uint64_t*, memory_descriptor*, std::uint64_t*,
+                                    std::uint64_t*, std::uint32_t*);
+    return reinterpret_cast<f>(fn[get_memory_map_i])(size, map, key, desc_size, desc_version);
+  }
+  status exit_boot_services(void* image, std::uint64_t key) {
+    using f = status VTR_EFIAPI (*)(void*, std::uint64_t);
+    return reinterpret_cast<f>(fn[exit_boot_services_i])(image, key);
+  }
+  status stall(std::uint64_t microseconds) {
+    using f = status VTR_EFIAPI (*)(std::uint64_t);
+    return reinterpret_cast<f>(fn[stall_i])(microseconds);
+  }
+};
+
+struct runtime_services {
+  table_header hdr;
+  void* fn[14];
+  static constexpr int reset_system_i = 10;
+  enum reset_type : std::uint32_t { cold = 0, warm = 1, shutdown = 2 };
+  [[noreturn]] void reset_system(reset_type t) {
+    using f = void VTR_EFIAPI (*)(std::uint32_t, status, std::uint64_t, void*);
+    reinterpret_cast<f>(fn[reset_system_i])(t, success, 0, nullptr);
+    __builtin_unreachable();
+  }
+};
+
+struct configuration_table {
+  guid vendor;
+  void* table;
+};
+
+struct system_table {
+  table_header hdr;
+  char16_t* firmware_vendor;
+  std::uint32_t firmware_revision;
+  void* console_in_handle;
+  void* con_in;
+  void* console_out_handle;
+  void* con_out;
+  void* standard_error_handle;
+  void* std_err;
+  runtime_services* runtime;
+  boot_services* boot;
+  std::uint64_t table_entries;
+  configuration_table* configuration;
+};
+
+} // namespace vtr::platform::uefi

@@ -74,6 +74,8 @@ cross-library work.
   `platforms/x86_64-uefi/linker.ld`, convert with `tools/image-builder/elf2efi.py`, and
   build the ESP with `tools/image-builder/mkesp.sh`. The Windows triple cannot use
   libstdc++ headers. Firmware entry points and calls need `__attribute__((ms_abi))`.
+  Native code has no compiler-rt: avoid 128-bit division (`__udivti3`). Clang rejects
+  libstdc++ headers under `-mgeneral-regs-only`, so the ISR file includes none.
 - Boot under QEMU:
   ```sh
   qemu-system-x86_64 -machine q35,accel=kvm -cpu host -m 256 -display none -serial stdio \

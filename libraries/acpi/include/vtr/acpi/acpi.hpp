@@ -1,0 +1,142 @@
+// Read-only ACPI table discovery: RSDP, XSDT/RSDT, table lookup with checksum validation,
+// and the MADT fields the platform needs. Portable: tables are addressed through a
+// caller-supplied physical-to-virtual translation (identity on the M1 platform). Every
+// length is bounds-checked; malformed tables are rejected, not trusted.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <span>
+
+namespace vtr::acpi {
+
+struct table_header {
+  char signature[4];
+  std::uint32_t length;
+  std::uint8_t revision;
+  std::uint8_t checksum;
+  char oem_id[6];
+  char oem_table_id[8];
+  std::uint32_t oem_revision;
+  std::uint32_t creator_id;
+  std::uint32_t creator_revision;
+};
+static_assert(sizeof(table_header) == 36);
+
+inline bool checksum_ok(const void* p, std::size_t n) noexcept {
+  std::uint8_t s = 0;
+  auto* b = static_cast<const std::uint8_t*>(p);
+  for (std::size_t i = 0; i < n; ++i)
+    s = static_cast<std::uint8_t>(s + b[i]);
+  return s == 0;
+}
+
+template <class T>
+T load(const std::byte* p) noexcept {
+  T v;
+  std::memcpy(&v, p, sizeof v);
+  return v;
+}
+
+// Maps a physical address and length to readable memory, or nullptr.
+using translate_fn = const std::byte* (*)(std::uint64_t phys, std::size_t len) noexcept;
+
+inline const std::byte* identity(std::uint64_t phys, std::size_t) noexcept {
+  return reinterpret_cast<const std::byte*>(static_cast<std::uintptr_t>(phys));
+}
+
+struct madt_info {
+  std::uint32_t local_apic_address = 0;
+  unsigned processors = 0; // enabled or online-capable local APICs / x2APICs
+  std::uint32_t io_apic_address = 0;
+  bool has_8259 = false;
+};
+
+class tables {
+public:
+  // Validates the RSDP (and its extended checksum for revision >= 2).
+  bool init(std::uint64_t rsdp_phys, translate_fn t = &identity) noexcept {
+    tr_ = t;
+    const std::byte* r = tr_(rsdp_phys, 36);
+    if (!r || std::memcmp(r, "RSD PTR ", 8) != 0 || !checksum_ok(r, 20))
+      return false;
+    revision_ = load<std::uint8_t>(r + 15);
+    if (revision_ >= 2) {
+      std::uint32_t len = load<std::uint32_t>(r + 20);
+      if (len < 36 || !checksum_ok(r, len))
+        return false;
+      root_ = load<std::uint64_t>(r + 24);
+      entry_size_ = 8;
+    } else {
+      root_ = load<std::uint32_t>(r + 16);
+      entry_size_ = 4;
+    }
+    const std::byte* h = header_at(root_);
+    if (!h)
+      return false;
+    return std::memcmp(h, entry_size_ == 8 ? "XSDT" : "RSDT", 4) == 0;
+  }
+
+  // The `index`th table (from 0) with `sig`, validated, or an empty span.
+  std::span<const std::byte> find(const char (&sig)[5], unsigned index = 0) const noexcept {
+    const std::byte* root = header_at(root_);
+    if (!root)
+      return {};
+    const std::uint32_t len = load<std::uint32_t>(root + 4);
+    for (std::uint32_t off = 36; off + entry_size_ <= len; off += entry_size_) {
+      std::uint64_t p =
+          entry_size_ == 8 ? load<std::uint64_t>(root + off) : load<std::uint32_t>(root + off);
+      const std::byte* h = header_at(p);
+      if (h && std::memcmp(h, sig, 4) == 0 && index-- == 0)
+        return {h, load<std::uint32_t>(h + 4)};
+    }
+    return {};
+  }
+
+  [[nodiscard]] madt_info madt() const noexcept {
+    madt_info m;
+    auto t = find("APIC");
+    if (t.size() < 44)
+      return m;
+    m.local_apic_address = load<std::uint32_t>(t.data() + 36);
+    m.has_8259 = load<std::uint32_t>(t.data() + 40) & 1;
+    for (std::size_t off = 44; off + 2 <= t.size();) {
+      const auto type = load<std::uint8_t>(t.data() + off);
+      const auto len = load<std::uint8_t>(t.data() + off + 1);
+      if (len < 2 || off + len > t.size())
+        break;
+      const std::byte* e = t.data() + off;
+      if (type == 0 && len >= 8 && (load<std::uint32_t>(e + 4) & 3))
+        ++m.processors;
+      else if (type == 9 && len >= 16 && (load<std::uint32_t>(e + 8) & 3))
+        ++m.processors;
+      else if (type == 1 && len >= 12 && !m.io_apic_address)
+        m.io_apic_address = load<std::uint32_t>(e + 4);
+      off += len;
+    }
+    return m;
+  }
+  [[nodiscard]] std::uint8_t revision() const noexcept { return revision_; }
+
+private:
+  const std::byte* header_at(std::uint64_t phys) const noexcept {
+    if (!phys)
+      return nullptr;
+    const std::byte* h = tr_(phys, 36);
+    if (!h)
+      return nullptr;
+    std::uint32_t len = load<std::uint32_t>(h + 4);
+    if (len < 36 || len > (1u << 24))
+      return nullptr;
+    h = tr_(phys, len);
+    return h && checksum_ok(h, len) ? h : nullptr;
+  }
+
+  translate_fn tr_ = &identity;
+  std::uint64_t root_ = 0;
+  std::uint32_t entry_size_ = 8;
+  std::uint8_t revision_ = 0;
+};
+
+} // namespace vtr::acpi
