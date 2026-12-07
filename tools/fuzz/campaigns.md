@@ -20,11 +20,13 @@ the same commit that adds the reproducer to the corpus, and the row says so.
 
 | Target | Input | Library |
 |---|---|---|
+| `acpi_tables_fuzz` | a physical memory image: RSDP, root table, tables and MADT entries | `acpi` |
 | `dhcp_message_fuzz` | a DHCP message (options, overload, client validation) | `dhcp` |
 | `dns_message_fuzz` | a DNS message (names, compression pointers, records) | `mdns` |
 | `http_parser_fuzz` | request heads and bodies through the parser | `http` |
 | `http_chunked_fuzz` | the chunked decoder alone, trailers included | `http` |
 | `http_scan_fuzz` | the SIMD and portable scans, checked against each other | `http` |
+| `pci_config_fuzz` | configuration space and BAR sizing answers, bridges included | `pci` |
 | `netstack_input_fuzz` | frames into `net::stack::input`: Ethernet, ARP, IPv4 (options, fragments), ICMP, IGMP, UDP, TCP | `netstack` |
 | `tcp_connection_fuzz` | segment sequences between two connections, with a stream-integrity oracle | `tcp` |
 | `virtio_used_ring_fuzz` | used-ring entries a hostile device writes (ids, lengths, index skew) | `virtio` |

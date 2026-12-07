@@ -80,3 +80,14 @@ TEST_CASE("acpi: RSDP, XSDT, MADT parsing and validation") {
   acpi::tables t2;
   CHECK(!t2.init(0x10, &translate));
 }
+
+TEST_CASE("acpi: an RSDP length past mapped memory is rejected, not read") {
+  std::fill(mem.begin(), mem.end(), std::byte{0});
+  const std::size_t at = mem.size() - 40; // the 36-byte RSDP fits; its claimed length does not
+  put(at, "RSD PTR ", 8);
+  put<std::uint8_t>(at + 15, 2);
+  put<std::uint32_t>(at + 20, 4000);
+  fix_checksum(at, 20, 8);
+  acpi::tables t;
+  CHECK(!t.init(at, &translate));
+}

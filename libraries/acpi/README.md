@@ -5,4 +5,41 @@ Status: experimental (0.1.0).
 Read-only ACPI table discovery (`vtr/acpi/acpi.hpp`): RSDP and XSDT/RSDT validation, table
 lookup with checksums and bounds checks, and MADT processor/interrupt-controller summary.
 No AML. Header-only, portable, no allocation; physical memory is reached through a
-caller-supplied translation. Tested with synthetic and corrupted tables.
+caller-supplied translation (`translate_fn`; the x86-64 platform identity-maps).
+
+Entry points: `acpi::tables::init(rsdp_phys, translate)`, `find("SIG", index)` (a table's
+bytes, empty if absent or corrupt), `madt()`. Example: `examples/acpi_example.cpp`.
+
+Untrusted input: firmware tables (every pointer and length in them), fuzzed by `acpi_tables_fuzz`
+Footprint gate: `acpi_footprint`
+
+## Ownership, cancellation, allocation
+
+`tables` holds the translation function and the root table's address; the bytes stay in
+firmware memory and spans returned by `find` point into it (valid for as long as the
+translation's mapping). Every table is re-validated (length bounds, checksum) on each
+lookup. Nothing allocates, blocks or is cancellable; it runs once at boot.
+
+## Not supported
+
+- AML (the DSDT and SSDTs are found but not interpreted): no power management, no device
+  enumeration through ACPI namespace.
+- Tables other than the MADT are returned as bytes, not decoded (FADT, HPET, MCFG, SRAT).
+- MADT entries beyond local APIC, x2APIC and I/O APIC (overrides, NMI sources).
+
+## Verification
+
+- `tests/acpi_test.cpp`: synthetic RSDP/XSDT/MADT, corrupted checksums, an RSDP whose
+  claimed length runs past mapped memory (it was read past the mapping until 2026-12-07).
+- `acpi_tables_fuzz`: a memory image whose pointers and lengths the fuzzer controls;
+  corpus in `fuzz/corpus/`, replayed by `acpi_tables_fuzz_replay`.
+- Boots in the image under QEMU (the x86-64 platform reads the MADT).
+
+## Benchmarks
+
+Boot-time code; the benchmark guards against a walk gone quadratic. 2026-12-07, Core
+i7-4810MQ, clang 20 optimized, fastest of 5 (`tools/bench/collect.py acpi_bench`):
+
+| Benchmark | ns/op |
+|---|---|
+| init and read MADT (8 tables, 16 CPUs) | 150 |

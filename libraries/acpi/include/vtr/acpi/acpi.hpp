@@ -63,8 +63,9 @@ public:
       return false;
     revision_ = load<std::uint8_t>(r + 15);
     if (revision_ >= 2) {
+      // The extended length comes from the table: map that much before summing it.
       std::uint32_t len = load<std::uint32_t>(r + 20);
-      if (len < 36 || !checksum_ok(r, len))
+      if (len < 36 || len > 4096 || !(r = tr_(rsdp_phys, len)) || !checksum_ok(r, len))
         return false;
       root_ = load<std::uint64_t>(r + 24);
       entry_size_ = 8;
