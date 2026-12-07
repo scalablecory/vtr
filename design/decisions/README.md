@@ -2,9 +2,30 @@
 
 Architecture decision records. One file per decision, numbered in order: `0001-title.md`.
 
-The format and process are settled in Phase 0. At minimum a record states the context, the
-alternatives considered, the decision, its consequences (including any pay-for-use cost it
-accepts), and the evidence behind it. A superseded record is kept and marked with its
-replacement.
+## Process
 
-The open decisions waiting for records are listed in [PLAN.md](../../PLAN.md#open-decisions).
+1. Copy [template.md](template.md) to the next free number. Status starts as `proposed`.
+2. A decision is `accepted` when it is committed with the code or plan change that relies on
+   it. The project owner may reopen any record.
+3. A record is never deleted. A replaced record gets status `superseded by NNNN` and the new
+   record links back.
+4. Where a record and [architecture.md](../architecture.md) disagree, the record wins and the
+   architecture document gets a pointer to it.
+5. Any accepted pay-for-use cost must be stated under Consequences.
+
+## Index
+
+| # | Decision | Status |
+|---|---|---|
+| [0001](0001-license-and-contributions.md) | License and contribution policy | accepted (license pending owner) |
+| [0002](0002-naming.md) | Project, namespace, target and package names | accepted |
+| [0003](0003-versioning-and-release-topology.md) | Versioning and release topology | accepted |
+| [0004](0004-error-handling.md) | Error handling and exception policy | accepted |
+| [0005](0005-compilers-and-feature-probes.md) | Supported compilers and freestanding feature probes | accepted |
+| [0006](0006-freestanding-standard-headers.md) | Standard headers for native targets | accepted |
+| [0007](0007-m1-target.md) | M1 architecture, machine and boot method | accepted |
+| [0008](0008-test-and-benchmark-tools.md) | Test, benchmark and fuzzing tools | accepted |
+| [0009](0009-feature-composition.md) | Feature composition | accepted |
+| [0010](0010-library-layout.md) | Library layout and build helpers | accepted |
+
+Records from phase 1 onward are added to this index as they land.
