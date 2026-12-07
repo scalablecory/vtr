@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Release-criteria check (plan/rules.md, M1b item 1): fails every library or driver in the
+build manifest that lacks one of the things a release needs.
+
+    tools/check-release/check_release.py build/linux-gcc [--only NAME ...]
+
+For each component of kind portable, driver or hosted (tools and platforms are not
+libraries), it checks:
+  standalone   its CMakeLists.txt is a project of its own (tools/ci.sh standalone builds it)
+  tests        a vtr_test
+  benchmark    a vtr_benchmark
+  example      a vtr_example (a standalone use of the library)
+  fuzz         a vtr_fuzz, when the README declares untrusted input
+  readme       README.md with a "Status:" line and sections for ownership, "Not supported"
+               and "Verification", and the two declaration lines below
+  footprint    the footprint gate the README names is a registered test
+
+README declarations (one line each, anywhere in the file):
+  Untrusted input: <what> | none
+      Untrusted input needs a fuzz target: the library's own vtr_fuzz, or the targets the
+      line names in backticks (`netstack_input_fuzz`), each a registered <name>_replay test.
+  Footprint gate: <ctest name> [, <ctest name> ...]
+A gate may be registered in another preset (the image gates are kvm-x86_64 tests); the check
+looks for the name in every configured preset under build/.
+Prints one line per library with what is missing; exit status 1 if anything is.
+"""
+import argparse
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+KINDS = ('portable', 'driver', 'hosted')
+
+
+def registered_tests():
+    names = set()
+    for d in (ROOT / 'build').iterdir():
+        if (d / 'CTestTestfile.cmake').exists():
+            r = subprocess.run(['ctest', '--test-dir', str(d), '-N'], capture_output=True,
+                               text=True)
+            names.update(re.findall(r'Test\s+#\d+: (\S+)', r.stdout))
+    return names
+
+
+def check(comp, tests):
+    d = pathlib.Path(comp['dir'])
+    cm = (d / 'CMakeLists.txt').read_text()
+    missing = []
+    if not re.search(r'^project\(', cm, re.M):
+        missing.append('standalone (no project())')
+    for fn, what in (('vtr_test', 'tests'), ('vtr_benchmark', 'benchmark'),
+                     ('vtr_example', 'example')):
+        if fn + '(' not in cm:
+            missing.append(what)
+    readme = d / 'README.md'
+    if not readme.exists():
+        return missing + ['README.md']
+    text = readme.read_text()
+    if not re.search(r'^Status: ', text, re.M):
+        missing.append('README "Status:" line')
+    for title, pat in (('ownership', r'^## .*[Oo]wnership'), ('Not supported', r'^## Not supported'),
+                       ('Verification', r'^## Verification')):
+        if not re.search(pat, text, re.M):
+            missing.append('README section ' + title)
+    m = re.search(r'^Untrusted input: (.+)$', text, re.M)
+    if not m:
+        missing.append('README "Untrusted input:" line')
+    elif m.group(1).strip().lower() != 'none':
+        named = re.findall(r'`(\w+_fuzz)`', m.group(1))
+        for t in named:  # a target elsewhere (the stack's input target covers ARP, IPv4, UDP)
+            if t + '_replay' not in tests:
+                missing.append('fuzz target %s (no %s_replay test)' % (t, t))
+        if not named and 'vtr_fuzz(' not in cm:
+            missing.append('fuzz target (README declares untrusted input)')
+    g = re.search(r'^Footprint gate: (.+)$', text, re.M)
+    if not g:
+        missing.append('README "Footprint gate:" line')
+    else:
+        for name in (n.strip(' `') for n in g.group(1).split(',')):
+            if name not in tests:
+                missing.append('footprint gate %s (not a registered test)' % name)
+    return missing
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('build', help='a configured build directory (for its manifest)')
+    ap.add_argument('--only', nargs='*', default=None)
+    a = ap.parse_args()
+    manifest = json.loads((pathlib.Path(a.build) / 'vtr-manifest.json').read_text())
+    tests = registered_tests()
+    bad = 0
+    for comp in sorted(manifest, key=lambda c: c['name']):
+        if comp['kind'] not in KINDS or (a.only and comp['name'] not in a.only):
+            continue
+        missing = check(comp, tests)
+        if missing:
+            bad += 1
+            print('[FAIL] %-18s %s' % (comp['name'], '; '.join(missing)))
+        else:
+            print('[ok]   %s' % comp['name'])
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == '__main__':
+    main()

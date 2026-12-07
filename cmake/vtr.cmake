@@ -182,8 +182,12 @@ function(vtr_benchmark)
 endfunction()
 
 # Hosted example executable.
+# A standalone example. RUN: also a test (exit status 0, with ARGS). FOOTPRINT <component>:
+# registers <component>_footprint, the library's footprint gate (decision 0010, M1b item
+# 1): the example is its minimal consumer and must link nothing from libraries outside
+# the component's dependency closure (and the DEPS listed after it, used on purpose).
 function(vtr_example)
-  cmake_parse_arguments(A "" "NAME" "SOURCES;DEPS" ${ARGN})
+  cmake_parse_arguments(A "RUN" "NAME;FOOTPRINT" "SOURCES;DEPS;ARGS" ${ARGN})
   if(VTR_FREESTANDING OR NOT VTR_BUILD_EXAMPLES)
     return()
   endif()
@@ -196,6 +200,24 @@ function(vtr_example)
   add_executable(${A_NAME} ${A_SOURCES})
   target_link_libraries(${A_NAME} PRIVATE ${deps})
   _vtr_link_common(${A_NAME})
+  if(NOT VTR_BUILD_TESTS)
+    return()
+  endif()
+  if(A_RUN)
+    add_test(NAME ${A_NAME}_runs COMMAND ${A_NAME} ${A_ARGS})
+    set_tests_properties(${A_NAME}_runs PROPERTIES LABELS example TIMEOUT 60)
+  endif()
+  if(A_FOOTPRINT)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(also "")
+    foreach(d IN LISTS A_DEPS)
+      list(APPEND also --also ${d})
+    endforeach()
+    add_test(NAME ${A_FOOTPRINT}_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py consumer $<TARGET_FILE:${A_NAME}>
+      --component ${A_FOOTPRINT} --manifest ${CMAKE_BINARY_DIR}/vtr-manifest.json ${also})
+    set_tests_properties(${A_FOOTPRINT}_footprint PROPERTIES LABELS footprint TIMEOUT 60)
+  endif()
 endfunction()
 
 # libFuzzer target; in non-fuzz builds it becomes a test that replays the corpus directory.

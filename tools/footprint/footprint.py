@@ -5,8 +5,13 @@
   footprint.py check BINARY [--forbid REGEX]... [--require REGEX]... [--no-init-array]
                                                  symbol checks; exits 1 on violation
   footprint.py diff A B                          symbols present in one binary only
+  footprint.py consumer BINARY --component C --manifest M
+                                                 a library's minimal consumer (its example)
+                                                 links nothing from libraries outside C's
+                                                 dependency closure; exits 1 on violation
 """
 import argparse
+import json
 import re
 import subprocess
 import sys
@@ -72,6 +77,37 @@ def check(binary, forbid, require, no_init_array):
     return 1 if bad else 0
 
 
+# The symbol namespace of each component whose namespace is its own. Components in the root
+# namespace (core, buffer, coro, pools) cannot be told apart by symbol and are left out.
+NAMESPACES = {
+    'acpi': r'vtr::acpi::', 'allocators': r'vtr::alloc::', 'async-io': r'vtr::io::',
+    'dhcp': r'vtr::dhcp::', 'ethernet': r'vtr::ethernet::', 'executor': r'vtr::exec::',
+    'http': r'vtr::http::', 'ip': r'vtr::ip::', 'mdns': r'vtr::(mdns|dns)::',
+    'netstack': r'vtr::net::', 'pci': r'vtr::pci::', 'random': r'vtr::random::',
+    'simulation': r'vtr::sim::', 'sync': r'vtr::sync::', 'tcp': r'vtr::tcp::',
+    'telemetry': r'vtr::telemetry::', 'time': r'vtr::time::', 'udp': r'vtr::udp::',
+    'uring': r'vtr::uring::', 'virtio': r'vtr::virtio::', 'x86_64-uefi': r'vtr::platform::',
+}
+# Implementation components that share their contract's namespace.
+SHARED = {'allocators-hosted': 'allocators', 'random-linux': 'random'}
+
+
+def consumer(binary, component, manifest, extra):
+    comps = {c['name']: c for c in json.load(open(manifest))}
+    closure, todo = set(), [component] + list(extra)
+    while todo:
+        c = todo.pop()
+        if c in closure or c not in comps:
+            continue
+        closure.add(c)
+        todo.extend(comps[c]['deps'])
+    closure |= {SHARED[c] for c in closure if c in SHARED}
+    forbid = [rx for name, rx in NAMESPACES.items() if name not in closure]
+    print('footprint: %s is a consumer of %s (closure: %s)' % (binary, component,
+                                                              ', '.join(sorted(closure))))
+    return check(binary, forbid, [], False)
+
+
 def diff(a, b):
     sa = {n for _, n in symbols(a)}
     sb = {n for _, n in symbols(b)}
@@ -94,7 +130,15 @@ def main():
     d = sub.add_parser('diff')
     d.add_argument('a')
     d.add_argument('b')
+    u = sub.add_parser('consumer')
+    u.add_argument('binary')
+    u.add_argument('--component', required=True)
+    u.add_argument('--manifest', required=True)
+    u.add_argument('--also', action='append', default=[],
+                   help='other components the example uses on purpose (e.g. an executor)')
     args = ap.parse_args()
+    if args.cmd == 'consumer':
+        return consumer(args.binary, args.component, args.manifest, args.also)
     if args.cmd == 'report':
         report(args.binaries)
         return 0
