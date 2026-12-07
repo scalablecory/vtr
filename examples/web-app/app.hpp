@@ -15,6 +15,7 @@
 //   name()        the composition's name, hostname()   the mDNS host label
 //   rng()         a random::generator keyed from the platform entropy source
 //   optional: configure_network(stop) -> task<void>
+//   optional: unix_time() -> std::int64_t, a wall clock (then responses carry Date)
 #pragma once
 
 #include <vtr/coro/when_all.hpp>
@@ -25,13 +26,21 @@ namespace web_app {
 
 using namespace vtr;
 
-template <class Timers>
+template <class Timers, class Env>
 struct greeting {
   Timers* timers;
   time::instant started;
   const char* composition;
   const char* const* hostname; // the responder's current label (it may be renamed)
   std::uint64_t served = 0;
+  Env* env = nullptr;
+
+  // Only where the composition has a wall clock; the server then sends Date.
+  std::int64_t unix_time() const noexcept
+    requires requires(Env& e) { e.unix_time(); }
+  {
+    return env->unix_time();
+  }
 
   void operator()(const http::request& rq, http::response& rs) {
     ++served;
@@ -67,7 +76,7 @@ struct app {
   explicit app(Env& e) noexcept
       : env(&e),
         responder(e.mdns_socket(), e.timers(), e.mdns_pool(), &address_of<Env>, &e, mdns_config(e)),
-        handler{&e.timers(), e.timers().now(), e.name(), &label, 0} {
+        handler{&e.timers(), e.timers().now(), e.name(), &label, 0, &e} {
     label = responder.hostname();
   }
 
@@ -94,7 +103,7 @@ struct app {
   Env* env;
   mdns::responder<socket_type, timers_type> responder;
   const char* label = nullptr;
-  greeting<timers_type> handler;
+  greeting<timers_type, Env> handler;
   http::server_config http_cfg{};
   http::server_stats http_stats{};
 };

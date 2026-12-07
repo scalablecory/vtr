@@ -11,6 +11,7 @@ if(VTR_FREESTANDING)
     # M1 footprint gate: the bootable image carries no io_uring code.
     add_test(NAME m1_footprint_uefi COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:web_app_uefi> --forbid "vtr::uring::" --forbid "io_uring"
+      --forbid "format_http_date" --forbid "response_stream" --forbid "body_reader"
       --require "vtr::virtio::" --require "vtr::net::stack" --require "vtr::platform::")
     set_tests_properties(m1_footprint_uefi PROPERTIES LABELS "m1;footprint")
   endif()
@@ -33,6 +34,7 @@ else()
       --require "vtr::uring::" --require "vtr::mdns::" --require "vtr::http::")
     add_test(NAME m1_footprint_tap COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:web_app_tap> --forbid "vtr::virtio::" --forbid "vtr::platform::"
+      --forbid "response_stream" --forbid "body_reader"
       --require "vtr::net::stack" --require "vtr::dhcp::" --require "vtr::uring::")
     set_tests_properties(m1_footprint_linux m1_footprint_tap PROPERTIES LABELS "m1;footprint")
   endif()

@@ -100,6 +100,27 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   on traffic, so keying it would add nothing. Connection timers live in a binary heap, and
   interrupt waiters in a bitmask kept with the table, so per-packet and per-poll work does
   not grow with slot counts (`netstack_bench` checks 1 against 32 connections).
+- **virtio offloads**: EVENT_IDX, CSUM and GUEST_CSUM are negotiated when offered and can
+  be turned off per composition; the stack learns transmit offload from the device's
+  capabilities and the receive verdict per frame, so one stack binary serves devices with
+  and without offloads. Segmentation offloads (TSO/GSO, LRO) stay deferred with phase 9.
+- **HTTP handler kinds**: two, chosen at compile time by the handler's shape, not a runtime
+  flag, so a buffered composition carries no streaming code (footprint gate). Buffered
+  handlers keep the M1 shape; streaming handlers are coroutines that pull the body (the
+  pull is the backpressure: an unread body stays in the transport's window) and push the
+  response, chunked unless a length is declared. A streaming response finished before its
+  first flush goes out with a Content-Length.
+- **Retention**: a buffered handler keeps a request past its call by detaching the
+  connection buffer (no copy; the connection continues with a fresh buffer), charged its
+  full capacity against a `retention_budget` the composition owns and shares, because the
+  capacity is what the pool loses; forwarding sends the detached buffer as the response
+  body without a copy. Slicing a detached buffer into shared views stays with the buffer
+  library (`share()`, decision 0012).
+- **Date**: sent only by handlers that expose a wall clock (`unix_time()`), as RFC 9110
+  6.6.1 requires of servers without a reliable clock; the bootable image has none in M1
+  and sends none.
+- **Trailers**: exposed to handlers, stored in the head's field slots after the header
+  fields (max_fields bounds both), never merged into the header fields (RFC 9110 6.5.1).
 
 ## Consequences
 Each of these costs code in compositions that link the native stack; the footprint gates

@@ -79,6 +79,7 @@ struct env {
   buffer_pool& resp_pool() { return ::resp_pool; }
   buffer_pool& mdns_pool() { return ::mdns_pool; }
   const char* name() const { return "linux-native-tap"; }
+  std::int64_t unix_time() const { return web_app::linux_host::unix_time(); }
   const char* hostname() const { return host; }
   random::generator& rng() { return lh::root_rng(); }
   task<void> configure_network(io::cancel_token stop) { co_await dhcp.run(stop); }

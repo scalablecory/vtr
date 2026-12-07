@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <string_view>
 
@@ -35,19 +36,43 @@ struct field {
 enum class framing : std::uint8_t { none, length, chunked };
 
 struct request_head {
+  // The field storage is left uninitialized (it is 2 KiB, and zeroing it dominated the
+  // cost of parsing a small head); only the first field_count + trailer_count entries are
+  // ever read.
+  request_head() noexcept {}
   std::string_view method, target;
   std::uint8_t version_minor = 1; // HTTP/1.x
-  field fields[max_fields_storage];
+  union {
+    field fields[max_fields_storage];
+  };
   std::uint16_t field_count = 0;
   framing body = framing::none;
   std::uint64_t content_length = 0;
   std::string_view host;
   bool keep_alive = true;
   bool expect_continue = false;
+  // Trailer fields of a chunked body, stored after the head's fields (parse_trailers).
+  std::uint16_t trailer_count = 0;
+
+  // Back to the state of a new head (the field storage is not touched).
+  void clear() noexcept {
+    method = target = host = {};
+    version_minor = 1;
+    field_count = trailer_count = 0;
+    body = framing::none;
+    content_length = 0;
+    keep_alive = true;
+    expect_continue = false;
+  }
 
   // First field with this name (case-insensitive), or empty.
   [[nodiscard]] std::string_view find(std::string_view name) const noexcept;
   [[nodiscard]] std::span<const field> all_fields() const noexcept { return {fields, field_count}; }
+  [[nodiscard]] std::span<const field> trailers() const noexcept {
+    return {fields + field_count, trailer_count};
+  }
+  // First trailer field with this name (case-insensitive), or empty.
+  [[nodiscard]] std::string_view find_trailer(std::string_view name) const noexcept;
 };
 
 // Outcome of parsing: `status` is the HTTP status to answer with when `ok` is false.
@@ -89,6 +114,10 @@ public:
     std::size_t produced = 0; // decoded bytes now at the start of the input region
     bool done = false;        // last chunk and trailers consumed
     bool failed = false;
+    // Bytes of the trailer section consumed in this call, at buf[trailer_from..]: field
+    // lines with their CR LF, up to and including the final empty line. They follow every
+    // produced byte and are left in place, for parse_trailers().
+    std::size_t trailer_from = 0, trailer_size = 0;
   };
   result feed(std::span<char> buf, const limits& lim) noexcept;
   [[nodiscard]] std::uint64_t total() const noexcept { return total_; }
@@ -113,8 +142,17 @@ private:
   parse_error err_{};
 };
 
-// RFC 9110 token character.
-constexpr bool is_tchar(char c) noexcept {
+// Parses a trailer section (field lines each ending in CR LF, optionally the final empty
+// line) into `head`'s field storage after its header fields, setting trailer_count. The
+// strings borrow from `text`. Fails with 431 when the fields do not fit (max_fields counts
+// header and trailer fields together) and 400 for a malformed line. Trailer fields never
+// change framing or routing; the server only exposes them (RFC 9110 6.5).
+bool parse_trailers(std::string_view text, const limits& lim, request_head& head,
+                    parse_error& err) noexcept;
+
+namespace detail {
+// RFC 9110 token character, the definition.
+constexpr bool is_tchar_slow(char c) noexcept {
   if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
     return true;
   switch (c) {
@@ -138,6 +176,18 @@ constexpr bool is_tchar(char c) noexcept {
     return false;
   }
 }
+struct tchar_table {
+  bool t[256];
+  constexpr tchar_table() noexcept : t{} {
+    for (int c = 0; c < 256; ++c)
+      t[c] = is_tchar_slow(static_cast<char>(c));
+  }
+};
+inline constexpr tchar_table tchars{};
+} // namespace detail
+
+// RFC 9110 token character.
+constexpr bool is_tchar(char c) noexcept { return detail::tchars.t[static_cast<unsigned char>(c)]; }
 
 constexpr bool iequal(std::string_view a, std::string_view b) noexcept {
   if (a.size() != b.size())
@@ -155,5 +205,50 @@ constexpr bool iequal(std::string_view a, std::string_view b) noexcept {
 }
 
 std::string_view reason_phrase(std::uint16_t status) noexcept;
+
+// IMF-fixdate (RFC 9110 5.6.7), e.g. "Sun, 06 Nov 1994 08:49:37 GMT": 29 characters.
+// Inline, so compositions without a wall clock carry none of it.
+inline void format_http_date(std::int64_t t, char (&out)[29]) noexcept {
+  // Days since 1970-01-01 to a civil date (H. Hinnant's algorithm), proleptic Gregorian.
+  std::int64_t days = t / 86400, secs = t % 86400;
+  if (secs < 0) {
+    secs += 86400;
+    --days;
+  }
+  static constexpr char wdays[] = "ThuFriSatSunMonTueWed"; // 1970-01-01 was a Thursday
+  static constexpr char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+  const auto wd = static_cast<int>(((days % 7) + 7) % 7);
+  const std::int64_t z = days + 719468;
+  const std::int64_t era = (z >= 0 ? z : z - 146096) / 146097;
+  const auto doe = static_cast<unsigned>(z - era * 146097);
+  const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  const unsigned mp = (5 * doy + 2) / 153;
+  const unsigned d = doy - (153 * mp + 2) / 5 + 1;
+  const unsigned m = mp < 10 ? mp + 3 : mp - 9;
+  const std::int64_t y = static_cast<std::int64_t>(yoe) + era * 400 + (m <= 2 ? 1 : 0);
+  auto two = [](char* p, unsigned v) {
+    p[0] = static_cast<char>('0' + v / 10);
+    p[1] = static_cast<char>('0' + v % 10);
+  };
+  std::memcpy(out, wdays + wd * 3, 3);
+  out[3] = ',';
+  out[4] = ' ';
+  two(out + 5, d);
+  out[7] = ' ';
+  std::memcpy(out + 8, months + (m - 1) * 3, 3);
+  out[11] = ' ';
+  const auto yy = static_cast<unsigned>(y < 0 ? 0 : (y > 9999 ? 9999 : y));
+  two(out + 12, yy / 100);
+  two(out + 14, yy % 100);
+  out[16] = ' ';
+  const auto s = static_cast<unsigned>(secs);
+  two(out + 17, s / 3600);
+  out[19] = ':';
+  two(out + 20, s / 60 % 60);
+  out[22] = ':';
+  two(out + 23, s % 60);
+  std::memcpy(out + 25, " GMT", 4);
+}
 
 } // namespace vtr::http

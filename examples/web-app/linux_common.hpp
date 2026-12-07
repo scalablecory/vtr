@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <string_view>
 #include <vtr/exec/executor.hpp>
 #include <vtr/random/generator.hpp>
@@ -35,6 +36,13 @@ inline options parse(int argc, char** argv) {
       o.port = static_cast<std::uint16_t>(std::atoi(argv[i + 1]));
   }
   return o;
+}
+
+// The host's wall clock: Linux compositions send a Date field (RFC 9110 6.6.1).
+inline std::int64_t unix_time() noexcept {
+  timespec ts{};
+  clock_gettime(CLOCK_REALTIME, &ts);
+  return ts.tv_sec;
 }
 
 inline volatile std::sig_atomic_t stop_requested = 0;

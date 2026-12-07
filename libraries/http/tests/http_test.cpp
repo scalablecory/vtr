@@ -1,6 +1,8 @@
 // HTTP parser and server tests. The server runs over simulated byte streams with a virtual
 // clock, so timeouts are exact and runs are deterministic.
+#include <cstdio>
 #include <string>
+#include <vector>
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/sim/devices.hpp>
@@ -169,8 +171,9 @@ struct echo_handler {
   }
 };
 
-struct fixture {
-  fixture() : b(w), clock(w), ex(clock_ref(clock)) {}
+template <class Handler>
+struct fixture_t {
+  fixture_t() : b(w), clock(w), ex(clock_ref(clock)) {}
   sim::world w;
   sim::io_backend b;
   sim::virtual_clock clock;
@@ -180,10 +183,10 @@ struct fixture {
   fixed_buffer_pool<4096, 32> client_pool;
   http::server_config cfg;
   http::server_stats stats;
-  echo_handler h;
+  Handler h;
   io::cancel_source stop;
 
-  ~fixture() {
+  ~fixture_t() {
     // Stop lingering server connections before their streams and pools go away.
     stop.request_cancel();
     run_until([this] { return ex.stats().live_tasks == 0; }, seconds(60));
@@ -215,13 +218,16 @@ struct fixture {
   }
 };
 
+using fixture = fixture_t<echo_handler>;
+
 task<void> send_text(sim::stream& s, lease l, std::string_view text) {
   std::memcpy(l.append(static_cast<std::uint32_t>(text.size())).data(), text.data(), text.size());
   (void)co_await io::write_all(s, std::move(l));
 }
 
 // Reads until EOF (or the deadline).
-task<void> read_all(fixture& f, sim::stream& s, std::string* out, duration limit = seconds(120)) {
+template <class F>
+task<void> read_all(F& f, sim::stream& s, std::string* out, duration limit = seconds(120)) {
   io::cancel_source src;
   exec::executor::deadline dl(f.ex, src, f.ex.now() + limit);
   for (;;) {
@@ -234,7 +240,8 @@ task<void> read_all(fixture& f, sim::stream& s, std::string* out, duration limit
 
 // Sends `text` (in pieces of `chunk` bytes, `gap` apart), optionally half-closes, and
 // collects the reply until EOF.
-task<void> exchange(fixture& f, std::string text, std::string* reply, std::size_t chunk = 0,
+template <class F>
+task<void> exchange(F& f, std::string text, std::string* reply, std::size_t chunk = 0,
                     duration gap = {}, bool half_close = true) {
   auto [client, server] = sim::make_stream_pair(f.b);
   f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
@@ -366,4 +373,403 @@ TEST_CASE("http: 100-continue, body limits and oversize heads") {
       f.run(exchange(f, "GET / HTTP/1.1\r\nHost: a\r\nX: " + std::string(9000, 'q') + "\r\n\r\n",
                      &head431, 2000)));
   CHECK(head431.starts_with("HTTP/1.1 431 "));
+}
+
+// --- trailers, Date, retention ------------------------------------------------------------
+
+TEST_CASE("http: trailers of a chunked body reach the handler; malformed ones get 400") {
+  struct trailer_handler {
+    std::string seen;
+    void operator()(const http::request& rq, http::response& rs) {
+      seen.clear();
+      for (const auto& t : rq.trailers())
+        seen += std::string(t.name) + "=" + std::string(t.value) + ";";
+      rs.write(seen);
+    }
+  };
+  fixture_t<trailer_handler> f;
+  std::string reply;
+  REQUIRE(f.run(exchange(f,
+                         "POST /t HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n"
+                         "3\r\nabc\r\n0\r\nX-Sum:  12 \r\nX-Other: y\r\n\r\n"
+                         "GET /n HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n",
+                         &reply, 2, milliseconds(1))));
+  CHECK(reply.find("X-Sum=12;X-Other=y;") != std::string::npos);
+  CHECK_EQ(count(reply, "HTTP/1.1 200 OK"), 2u);
+  // Field lookups do not see trailers, and trailers do not see fields.
+  http::request_head h;
+  h.fields[0] = {"Host", "a"};
+  h.field_count = 1;
+  http::parse_error e;
+  REQUIRE(http::parse_trailers("Host: b\r\nT: 1\r\n\r\n", {}, h, e));
+  CHECK(h.find("host") == "a");
+  CHECK(h.find_trailer("host") == "b");
+  CHECK(h.find("t").empty());
+  CHECK(!http::parse_trailers("bad trailer\r\n\r\n", {}, h, e));
+  CHECK_EQ(e.status, 400u);
+  http::limits few;
+  few.max_fields = 2;
+  CHECK(!http::parse_trailers("A: 1\r\nB: 2\r\n\r\n", few, h, e));
+  CHECK_EQ(e.status, 431u);
+  std::string bad;
+  REQUIRE(f.run(exchange(f,
+                         "POST /t HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n"
+                         "0\r\nno colon here\r\n\r\n",
+                         &bad)));
+  CHECK(bad.starts_with("HTTP/1.1 400 "));
+}
+
+TEST_CASE("http: Date is sent only by handlers with a wall clock, as IMF-fixdate") {
+  char d[29];
+  http::format_http_date(784111777, d);
+  CHECK(std::string_view(d, 29) == "Sun, 06 Nov 1994 08:49:37 GMT");
+  http::format_http_date(0, d);
+  CHECK(std::string_view(d, 29) == "Thu, 01 Jan 1970 00:00:00 GMT");
+  http::format_http_date(951782400, d); // leap day
+  CHECK(std::string_view(d, 29) == "Tue, 29 Feb 2000 00:00:00 GMT");
+  http::format_http_date(4102444799, d);
+  CHECK(std::string_view(d, 29) == "Thu, 31 Dec 2099 23:59:59 GMT");
+  struct dated : echo_handler {
+    std::int64_t unix_time() const noexcept { return 784111777; }
+  };
+  fixture_t<dated> f;
+  std::string reply;
+  REQUIRE(f.run(exchange(f, "GET / HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
+  CHECK(reply.find("\r\nDate: Sun, 06 Nov 1994 08:49:37 GMT\r\n") != std::string::npos);
+  fixture g;
+  std::string plain;
+  REQUIRE(g.run(exchange(g, "GET / HTTP/1.1\r\nHost: a\r\n\r\n", &plain)));
+  CHECK(plain.find("Date:") == std::string::npos);
+}
+
+namespace {
+struct forwarding_handler {
+  http::retention_budget* budget;
+  std::vector<http::retained> kept; // /keep holds the body past the call
+  void operator()(const http::request& rq, http::response& rs) {
+    auto r = rq.detach(*budget);
+    if (!r) {
+      rs.status = 503;
+      rs.write("no budget\n");
+      return;
+    }
+    if (rq.path() == "/keep") {
+      kept.push_back(std::move(r));
+      rs.write("kept\n");
+      return;
+    }
+    // The head still reads fine from the detached storage while the handler runs.
+    rs.add_field("X-Target", rq.target());
+    rs.forward(std::move(r));
+  }
+};
+} // namespace
+
+TEST_CASE("http: a detached body is forwarded without a copy, charged to a budget") {
+  http::retention_budget budget(2 * 16384);
+  fixture_t<forwarding_handler> f;
+  f.h.budget = &budget;
+  std::string reply;
+  REQUIRE(f.run(exchange(f,
+                         "POST /echo HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhello"
+                         "POST /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n"
+                         "2\r\nhi\r\n0\r\n\r\n"
+                         "HEAD /echo HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\n\r\nabc",
+                         &reply)));
+  CHECK(reply.find("Content-Length: 5\r\nX-Target: /echo\r\n\r\nhello") != std::string::npos);
+  CHECK(reply.find("Content-Length: 2\r\nX-Target: /echo\r\n\r\nhi") != std::string::npos);
+  CHECK(reply.find("Content-Length: 3\r\nX-Target: /echo\r\n\r\n") != std::string::npos);
+  CHECK(reply.find("abc") == std::string::npos); // HEAD: no body
+  CHECK_EQ(budget.detached, 3u);
+  CHECK_EQ(budget.used, 0u); // refunded after each send
+  CHECK_EQ(budget.peak, 16384u);
+  // Kept buffers stay charged; past the budget, detach is refused and the pool is intact.
+  std::string keep;
+  REQUIRE(f.run(exchange(f,
+                         "POST /keep HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\n1"
+                         "POST /keep HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\n2"
+                         "POST /keep HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\n3",
+                         &keep)));
+  CHECK_EQ(count(keep, "kept"), 2u);
+  CHECK_EQ(count(keep, "503"), 1u);
+  CHECK_EQ(budget.used, 2u * 16384u);
+  CHECK_EQ(budget.refused, 1u);
+  CHECK(std::string_view(reinterpret_cast<const char*>(f.h.kept[1].bytes().data()), 1) == "2");
+  f.h.kept.clear();
+  CHECK_EQ(budget.used, 0u);
+  CHECK_EQ(f.conn_pool.available(), 8u);
+}
+
+// --- streaming ----------------------------------------------------------------------------
+
+namespace {
+struct stream_handler {
+  std::uint64_t reads = 0;
+  exec::executor* ex = nullptr;
+  buffer_pool *conn = nullptr, *resp = nullptr;
+  std::uint32_t min_conn = ~0u, min_resp = ~0u;
+  template <class Body, class Out>
+  task<void> stream(const http::request_head& h, Body& body, Out& out) {
+    const std::string_view path = h.target.substr(0, h.target.find('?'));
+    if (path == "/slow") {
+      // A handler slower than the sender: it paces the reads; the server holds one
+      // connection buffer, whatever the body size.
+      std::uint64_t n = 0;
+      for (;;) {
+        auto piece = co_await body.read();
+        if (!piece || piece->empty())
+          break;
+        n += piece->size();
+        min_conn = std::min(min_conn, conn->available());
+        co_await ex->sleep_for(milliseconds(5));
+      }
+      for (int i = 0; i < 20; ++i) { // and the response goes out one buffer at a time
+        if (!co_await out.write(std::string(3000, 'r')))
+          co_return;
+        min_resp = std::min(min_resp, resp->available());
+      }
+      co_return;
+    }
+    if (path == "/lease") {
+      // Owned buffers with room for chunk framing go out as they are; others are copied.
+      for (int i = 0; i < 3; ++i) {
+        vtr::lease l = resp->try_acquire(32);
+        std::memset(l.append(1000).data(), '0' + i, 1000);
+        if (i == 1)
+          l = lease::borrow(no_headroom_);
+        if (i == 1)
+          std::memset(l.append(10).data(), 'n', 10);
+        if (!co_await out.write(std::move(l)))
+          co_return;
+      }
+      co_return;
+    }
+    if (path == "/ignore") {
+      (void)co_await out.write("ignored\n");
+      co_return;
+    }
+    if (path == "/big") {
+      // 100 000 bytes in pieces of 999: more than any one response buffer.
+      std::string piece(999, 'x');
+      for (std::size_t sent = 0; sent < 100000;) {
+        const std::size_t n = std::min<std::size_t>(999, 100000 - sent);
+        for (std::size_t i = 0; i < n; ++i)
+          piece[i] = static_cast<char>('a' + (sent + i) % 26);
+        if (!co_await out.write(std::string_view(piece).substr(0, n)))
+          co_return;
+        sent += n;
+      }
+      out.add_trailer("X-Sent", "100000");
+      co_return;
+    }
+    if (path == "/len") {
+      out.content_length = 6;
+      (void)co_await out.write("abc");
+      (void)co_await out.flush();
+      (void)co_await out.write("def");
+      (void)co_await out.finish();
+      co_return;
+    }
+    // Default: read the whole body, report its size, a checksum and the trailers.
+    std::uint64_t n = 0, sum = 0;
+    for (;;) {
+      auto piece = co_await body.read();
+      ++reads;
+      if (!piece) {
+        out.status = 499; // handler saw the error; the server answers if not started
+        co_return;
+      }
+      if (piece->empty())
+        break;
+      for (std::byte b : *piece)
+        sum = sum * 31 + std::to_integer<unsigned>(b);
+      n += piece->size();
+    }
+    std::string text = "n=" + std::to_string(n) + " sum=" + std::to_string(sum);
+    for (const auto& t : body.trailers())
+      text += " " + std::string(t.name) + "=" + std::string(t.value);
+    (void)co_await out.write(text);
+  }
+  std::byte no_headroom_[10];
+};
+using sfixture = fixture_t<stream_handler>;
+
+std::uint64_t pattern_sum(std::size_t n) {
+  std::uint64_t sum = 0;
+  for (std::size_t i = 0; i < n; ++i)
+    sum = sum * 31 + static_cast<unsigned>('a' + i % 26);
+  return sum;
+}
+std::string pattern(std::size_t n) {
+  std::string s(n, 0);
+  for (std::size_t i = 0; i < n; ++i)
+    s[i] = static_cast<char>('a' + i % 26);
+  return s;
+}
+// Decodes the chunked body that follows the first head in `reply`.
+std::string dechunk(const std::string& reply, std::string* trailers) {
+  const auto at = reply.find("\r\n\r\n");
+  std::string raw = reply.substr(at + 4);
+  http::chunked_decoder d;
+  http::limits lim;
+  lim.max_body = 1 << 20;
+  auto r = d.feed({raw.data(), raw.size()}, lim);
+  if (r.failed || !r.done)
+    return "<bad chunked body>";
+  *trailers = raw.substr(r.trailer_from, r.trailer_size);
+  return raw.substr(0, r.produced);
+}
+} // namespace
+
+TEST_CASE("http: streamed request bodies larger than the connection buffer") {
+  sfixture f;
+  const std::string body = pattern(100000); // the connection buffer is 16 KiB
+  f.cfg.limits.max_body = 1 << 20;
+  std::string reply;
+  REQUIRE(f.run(exchange(f,
+                         "POST /up HTTP/1.1\r\nHost: a\r\nContent-Length: 100000\r\n\r\n" + body +
+                             "GET /after HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n",
+                         &reply, 3000)));
+  const std::string expect = "n=100000 sum=" + std::to_string(pattern_sum(100000));
+  CHECK(reply.find(expect) != std::string::npos);
+  CHECK(reply.find("n=0 sum=0") != std::string::npos); // the pipelined GET after it
+  CHECK(f.h.reads > 7u);                               // pieces, not one buffer
+  // Chunked, with trailers, in odd segment sizes.
+  std::string chunked = "POST /up HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n";
+  for (std::size_t at = 0; at < body.size(); at += 7000) {
+    const std::size_t n = std::min<std::size_t>(7000, body.size() - at);
+    char line[16];
+    std::snprintf(line, sizeof line, "%zx\r\n", n);
+    chunked += line + body.substr(at, n) + "\r\n";
+  }
+  chunked += "0\r\nX-Check: yes\r\n\r\n";
+  std::string reply2;
+  REQUIRE(f.run(exchange(f, chunked, &reply2, 1777)));
+  CHECK(reply2.find(expect + " X-Check=yes") != std::string::npos);
+  // Past max_body: the handler sees an error and the server answers 413.
+  f.cfg.limits.max_body = 50000;
+  std::string reply3;
+  REQUIRE(f.run(exchange(f, chunked, &reply3, 4000)));
+  CHECK(reply3.starts_with("HTTP/1.1 413 "));
+  CHECK(reply3.find("499") == std::string::npos);
+}
+
+TEST_CASE("http: streamed responses are chunked, with trailers, or length-delimited") {
+  sfixture f;
+  std::string reply;
+  REQUIRE(f.run(exchange(f, "GET /big HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
+  CHECK(reply.find("Transfer-Encoding: chunked\r\n") != std::string::npos);
+  CHECK(reply.find("Content-Length") == std::string::npos);
+  std::string trailers;
+  CHECK(dechunk(reply, &trailers) == pattern(100000));
+  CHECK(trailers == "X-Sent: 100000\r\n\r\n");
+  // A declared length: no chunking, written across two flushes.
+  std::string len;
+  REQUIRE(f.run(exchange(f, "GET /len HTTP/1.1\r\nHost: a\r\n\r\n", &len)));
+  CHECK(len.find("Content-Length: 6\r\n") != std::string::npos);
+  CHECK(len.ends_with("\r\n\r\nabcdef"));
+  // Small enough to finish before a flush: a Content-Length, not chunks.
+  std::string small;
+  REQUIRE(f.run(exchange(f, "GET / HTTP/1.1\r\nHost: a\r\n\r\n", &small)));
+  CHECK(small.find("Content-Length: 9\r\n") != std::string::npos);
+  CHECK(small.ends_with("n=0 sum=0"));
+  // HTTP/1.0 cannot take chunks: the body ends at close.
+  std::string old;
+  REQUIRE(f.run(exchange(f, "GET /big HTTP/1.0\r\n\r\n", &old)));
+  CHECK(old.find("Transfer-Encoding") == std::string::npos);
+  CHECK(old.find("Connection: close") != std::string::npos);
+  CHECK(old.ends_with(pattern(100000)));
+  // HEAD: the head only.
+  std::string head;
+  REQUIRE(f.run(exchange(f, "HEAD /big HTTP/1.1\r\nHost: a\r\n\r\n", &head)));
+  CHECK(head.ends_with("Transfer-Encoding: chunked\r\n\r\n"));
+}
+
+TEST_CASE("http: a streaming handler that ignores the body; 100-continue is lazy") {
+  sfixture f;
+  f.cfg.limits.max_body = 1 << 20;
+  // The unread body is drained so the pipelined request after it is served.
+  std::string reply;
+  REQUIRE(f.run(exchange(f,
+                         "POST /ignore HTTP/1.1\r\nHost: a\r\nContent-Length: 40000\r\n\r\n" +
+                             std::string(40000, 'q') +
+                             "GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n",
+                         &reply, 4000)));
+  CHECK(reply.find("ignored") != std::string::npos);
+  CHECK(reply.find("n=0 sum=0") != std::string::npos);
+  // A client waiting for 100 Continue gets no 100 when the handler does not read: the
+  // response, then close, and the body is never requested.
+  std::string waited;
+  REQUIRE(f.run(exchange(
+      f, "POST /ignore HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nContent-Length: 9\r\n\r\n",
+      &waited)));
+  CHECK(waited.find("100 Continue") == std::string::npos);
+  CHECK(waited.find("ignored") != std::string::npos);
+  CHECK(waited.find("Connection: close") != std::string::npos);
+  // One that reads gets the 100 first.
+  std::string go;
+  REQUIRE(f.run(exchange(
+      f, "POST / HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nContent-Length: 2\r\n\r\n", &go)));
+  CHECK(go.starts_with("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 "));
+}
+
+TEST_CASE("http: streaming keeps one connection buffer; owned buffers are sent as they are") {
+  sfixture f;
+  f.cfg.limits.max_body = 1 << 20;
+  f.h.ex = &f.ex;
+  f.h.conn = &f.conn_pool;
+  f.h.resp = &f.resp_pool;
+  std::string reply;
+  REQUIRE(f.run(exchange(f,
+                         "POST /slow HTTP/1.1\r\nHost: a\r\nContent-Length: 200000\r\n\r\n" +
+                             std::string(200000, 'u'),
+                         &reply, 4000)));
+  std::string trailers;
+  CHECK_EQ(dechunk(reply, &trailers).size(), 60000u);
+  CHECK_EQ(f.h.min_conn, 7u); // this connection's buffer only
+  CHECK(f.h.min_resp >= 7u);  // at most one response buffer in flight
+  std::string leased;
+  REQUIRE(f.run(exchange(f, "GET /lease HTTP/1.1\r\nHost: a\r\n\r\n", &leased)));
+  CHECK(dechunk(leased, &trailers) ==
+        std::string(1000, '0') + std::string(10, 'n') + std::string(1000, '2'));
+  CHECK_EQ(f.resp_pool.available(), 8u);
+}
+
+#include <vtr/http/detail/scan.hpp>
+
+TEST_CASE("http: SIMD and portable scans agree, at every alignment and boundary") {
+  // A deterministic generator over an alphabet rich in the bytes the scans care about.
+  std::uint64_t x = 0x9e3779b97f4a7c15;
+  auto next = [&] {
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    return x;
+  };
+  const char alphabet[] = {'\r',   '\n',   'a',    ' ',    '\t',   '\x7f', '\x00', '\x1f',
+                           '\x20', '\x21', '\x7e', '\x80', '\xff', ':',    '/'};
+  std::uint64_t compared = 0;
+  for (int round = 0; round < 3000; ++round) {
+    std::string s(next() % 80, 'x');
+    for (char& c : s)
+      if (next() % 4 == 0)
+        c = alphabet[next() % sizeof alphabet];
+    for (std::size_t from = 0; from <= s.size(); ++from) {
+      CHECK_EQ(http::detail::find_head_end(s, from), http::detail::find_head_end_portable(s, from));
+      CHECK_EQ(http::detail::find_crlf(s, from), http::detail::find_crlf_portable(s, from));
+      const std::string_view t = std::string_view(s).substr(from);
+      CHECK_EQ(http::detail::invalid_value_char(t), http::detail::invalid_value_char_portable(t));
+      CHECK_EQ(http::detail::invalid_target_char(t), http::detail::invalid_target_char_portable(t));
+      ++compared;
+    }
+  }
+  CHECK(compared > 100000u);
+  // The terminator straddling a 16-byte block, and at the very end.
+  for (std::size_t at = 0; at < 40; ++at) {
+    std::string s(at, 'a');
+    s += "\r\n\r\n";
+    CHECK_EQ(http::detail::find_head_end(s, 0), at);
+    s.pop_back();
+    CHECK_EQ(http::detail::find_head_end(s, 0), http::detail::not_found);
+  }
 }

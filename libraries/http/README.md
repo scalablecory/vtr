@@ -7,10 +7,13 @@ HTTP client and server, intended to stand on its own on conventional operating s
 library depends only on `core`, `coro`, `time`, `buffer`, `pools` and the `async-io`
 concepts: no executor, TCP, `uring`, TLS or platform code.
 
-- `vtr/http/parser.hpp` (`src/parser.cpp`): sans-I/O request head parser and chunked
-  decoder. Linear in input under any segmentation; strict framing against smuggling (see
-  the header comment); limits on head size, field count, body size, chunk extensions and
-  trailers.
+- `vtr/http/parser.hpp` (`src/parser.cpp`): sans-I/O request head parser, chunked decoder
+  (reporting the trailer section), `parse_trailers`, `format_http_date`. Linear in input
+  under any segmentation; strict framing against smuggling (see the header comment);
+  limits on head size, field count, body size, chunk extensions and trailers. The byte
+  scans (head terminator, line ends, field values, request target) have SSE2 and portable
+  versions (`vtr/http/detail/scan.hpp`; `VTR_HTTP_NO_SIMD` forces portable), compared by a
+  differential fuzz target.
 - `vtr/http/server.hpp`: `http::connection` and `serve_connection` generic over any
   `io::byte_stream` (the transport adapter concept: simulated streams, io_uring TCP, native
   TCP) and any `io::timer_service`; `http::serve` is the accept loop over any
@@ -19,23 +22,70 @@ concepts: no executor, TCP, `uring`, TLS or platform code.
   deadlines (slow senders cannot extend them), idle timeout, graceful lingering close, and a
   connection cap.
 
+Two handler kinds, chosen at compile time (only the chosen one is instantiated; the
+bootable web app's footprint gate forbids the streaming code):
+- **Buffered**, `void operator()(const request&, response&)`: the whole body in the
+  connection buffer, trailers in `request::trailers()`, the response built in one buffer.
+  `request::detach(retention_budget&)` keeps the request buffer past the call without a
+  copy, charged its capacity to a budget the composition owns; `response::forward()` sends
+  a detached buffer as the body without a copy.
+- **Streaming**, `task<void> stream(const request_head&, auto& body, auto& out)`:
+  `co_await body.read()` returns the next piece of the decoded body (borrowed until the
+  next read; empty at the end, then `body.trailers()`), so bodies need not fit the buffer
+  and reading is paced by the handler. `out` takes fields, an optional `content_length`
+  and trailers, coalesces `write()`s into response buffers and sends each before returning
+  (backpressure), chunked when no length is declared (close-delimited for HTTP/1.0), and
+  `write(lease)` sends an owned buffer without a copy when it has room for chunk framing.
+  `100 Continue` goes out only when the handler first reads; an unread body is drained
+  (or the connection closed if the client still waits for 100).
+
+A handler with `std::int64_t unix_time()` (a wall clock) gets a `Date` field on every
+response; without one, `Date` is omitted (RFC 9110 6.6.1). The Linux web apps have one,
+the bootable image does not.
+
 ## Ownership and lifetime
 Each connection takes one buffer from `conn_pool` for its whole life (its capacity bounds
-head plus body) and one from `resp_pool` per response. The handler sees the head and body
-borrowed from the connection buffer for the duration of the call.
+the head, plus the body for buffered handlers) and one from `resp_pool` per response (per
+piece when streaming). A buffered handler sees the head and body borrowed from the
+connection buffer for the duration of the call, unless it detaches the buffer; a retained
+buffer releases its budget charge when destroyed. Streaming pieces are borrowed until the
+next `read()`.
+
+## Benchmarks
+`benchmarks/http_bench.cpp`, linux-clang (optimized), i7-4810MQ at 2.8 GHz, 2026-12-07:
+
+| Case | Portable | SSE2 |
+|---|---|---|
+| find head end, 4 KiB head | 2959 ns | 381 ns |
+| validate a 4 KiB field value | 4297 ns | 435 ns |
+| parse a 480-byte browser head | | 763 ns (1424 ns before this phase) |
+| parse a 4 KiB head (57 fields) | | 4065 ns (5607 ns before) |
+| chunked decode, 64 KiB in 4 KiB chunks | 6868 ns | |
+
+The parse speedup came first from not zeroing the 2 KiB field array of `request_head` on
+every parse (it is now left uninitialized; only stored entries are read), then from the
+scans, a table for token characters, a single pass for name and colon, and comparing
+field names only when the length matches a framing field. A scratch probe with 12 extra
+fields measured 1351 ns before and 541 ns after (1105 ns with `VTR_HTTP_NO_SIMD`).
 
 ## Not yet
-Streaming request and response bodies (bodies must fit the connection buffer), explicit
-retain/detach/forward of borrowed views with retention budgets, trailers exposed to the
-handler, SIMD scanning, a `Date` field (no wall clock on bare metal), the client.
+The client (phase 7), HTTP/2 and HTTP/3 (phase 11), conditional and range requests.
 
 ## Verification
 - `tests/http_test.cpp`: parser under every segmentation, a rejection table for framing
-  ambiguities and malformed heads, chunked decoding, and the server over simulated streams
-  (pipelining, chunked uploads in 3-byte segments, smuggling, slowloris 408, idle close,
-  100-continue, 413 and 431).
-- `fuzz/parser_fuzz.cpp`: libFuzzer target (`linux-fuzz` preset); the corpus replays as a
-  test in other builds.
+  ambiguities and malformed heads, chunked decoding, trailers, the date format, the scans
+  against their portable versions at every alignment, and the server over simulated
+  streams: pipelining, chunked uploads in 3-byte segments, smuggling, slowloris 408, idle
+  close, 100-continue, 413 and 431, trailers, Date only with a wall clock, detach and
+  forward against a budget, streamed uploads of 100 KB through a 16 KiB buffer (length and
+  chunked with trailers), streamed responses (chunked with trailers, declared length,
+  HTTP/1.0, HEAD), unread bodies drained, lazy 100-continue, one buffer held under a slow
+  handler, and zero-copy lease writes.
+- Fuzz targets (libFuzzer, `linux-fuzz` preset; corpora replay as tests elsewhere):
+  `http_parser_fuzz` (head and decoder), `http_scan_fuzz` (SSE2 against portable scans,
+  whole against byte-at-a-time parsing), `http_chunked_fuzz` (the decoder alone, the
+  output independent of segmentation).
 - `tests/interop_test.py` (`http_interop`): `examples/hello.cpp` on io_uring sockets
   against curl (chunked upload, connection reuse, HEAD), Python `http.client` and raw
-  pipelining. The M1 web-app tests repeat this over the native stack on TAP.
+  pipelining. The M1 web-app tests repeat this over the native stack on TAP and QEMU, and
+  check Date per composition.

@@ -1,3 +1,5 @@
+#include <cstring>
+#include <vtr/http/detail/scan.hpp>
 #include <vtr/http/parser.hpp>
 
 namespace vtr::http {
@@ -66,14 +68,13 @@ head_state head_parser::feed(std::span<const char> data, const limits& lim,
     break;
   }
   // Search for CR LF CR LF, resuming 3 bytes back so a split terminator is found.
-  std::size_t i = scanned_ > start_ + 3 ? scanned_ - 3 : start_;
-  for (; i + 3 < data.size(); ++i) {
-    if (data[i] == '\r' && data[i + 1] == '\n' && data[i + 2] == '\r' && data[i + 3] == '\n') {
-      end_ = i + 4;
-      if (end_ - start_ > lim.max_head)
-        return fail(431, "request head too large");
-      return parse({data.data() + start_, end_ - start_}, lim, out);
-    }
+  const std::size_t from = scanned_ > start_ + 3 ? scanned_ - 3 : start_;
+  if (const std::size_t i = detail::find_head_end({data.data(), data.size()}, from);
+      i != detail::not_found) {
+    end_ = i + 4;
+    if (end_ - start_ > lim.max_head)
+      return fail(431, "request head too large");
+    return parse({data.data() + start_, end_ - start_}, lim, out);
   }
   scanned_ = data.size();
   if (scanned_ - start_ > lim.max_head)
@@ -83,9 +84,9 @@ head_state head_parser::feed(std::span<const char> data, const limits& lim,
 
 head_state head_parser::parse(std::string_view head, const limits& lim,
                               request_head& out) noexcept {
-  out = {};
+  out.clear();
   // Every line must end in CR LF; a CR or LF anywhere else is an error.
-  const auto line_end = head.find("\r\n");
+  const auto line_end = detail::find_crlf(head, 0);
   std::string_view line = head.substr(0, line_end);
   // request-line = method SP request-target SP HTTP-version
   const auto sp1 = line.find(' ');
@@ -99,9 +100,8 @@ head_state head_parser::parse(std::string_view head, const limits& lim,
   if (sp2 == std::string_view::npos || sp2 == sp1 + 1)
     return fail(400, "malformed request line");
   out.target = line.substr(sp1 + 1, sp2 - sp1 - 1);
-  for (char c : out.target)
-    if (!is_vchar_or_obs(static_cast<unsigned char>(c)) || static_cast<unsigned char>(c) >= 0x80)
-      return fail(400, "invalid request target");
+  if (detail::invalid_target_char(out.target) != out.target.size())
+    return fail(400, "invalid request target");
   if (out.target[0] != '/' && !(out.target == "*" && out.method == "OPTIONS") &&
       !out.target.starts_with("http://") && !out.target.starts_with("https://") &&
       out.method != "CONNECT")
@@ -119,8 +119,8 @@ head_state head_parser::parse(std::string_view head, const limits& lim,
   unsigned hosts = 0;
   std::size_t pos = line_end + 2;
   for (;;) {
-    const auto e = head.find("\r\n", pos);
-    if (e == std::string_view::npos)
+    const auto e = detail::find_crlf(head, pos);
+    if (e == detail::not_found)
       return fail(400, "malformed field line");
     if (e == pos)
       break; // empty line: end of head
@@ -128,22 +128,27 @@ head_state head_parser::parse(std::string_view head, const limits& lim,
     pos = e + 2;
     if (fl[0] == ' ' || fl[0] == '\t')
       return fail(400, "obsolete line folding");
-    const auto colon = fl.find(':');
-    if (colon == std::string_view::npos || colon == 0)
+    // One pass validates the name and finds the colon.
+    std::size_t colon = 0;
+    while (colon < fl.size() && is_tchar(fl[colon]))
+      ++colon;
+    if (colon == fl.size() || colon == 0)
       return fail(400, "malformed field line");
+    if (fl[colon] != ':')
+      return fail(400, "invalid field name");
     const std::string_view name = fl.substr(0, colon);
-    for (char c : name)
-      if (!is_tchar(c))
-        return fail(400, "invalid field name");
     const std::string_view raw = fl.substr(colon + 1);
-    for (char c : raw)
-      if (!is_field_value_char(static_cast<unsigned char>(c)))
-        return fail(400, "invalid field value");
+    if (detail::invalid_value_char(raw) != raw.size())
+      return fail(400, "invalid field value");
     const std::string_view value = trim_ows(raw);
     if (out.field_count >= lim.max_fields || out.field_count >= max_fields_storage)
       return fail(431, "too many fields");
     out.fields[out.field_count++] = {name, value};
 
+    // Only names of the right length are compared.
+    const std::size_t nl = name.size();
+    if (nl != 4 && nl != 6 && nl != 10 && nl != 14 && nl != 17)
+      continue;
     if (iequal(name, "content-length")) {
       std::uint64_t n = 0;
       if (!parse_decimal(value, n))
@@ -210,6 +215,13 @@ chunked_decoder::result chunked_decoder::feed(std::span<char> buf, const limits&
     r.produced = out;
     return r;
   };
+  bool in_trailer = state_ == st::trailer_line || state_ == st::trailer_lf;
+  auto note_trailer = [&] {
+    if (!in_trailer) {
+      in_trailer = true;
+      r.trailer_from = in;
+    }
+  };
   while (in < buf.size() && state_ != st::done) {
     const char c = buf[in];
     switch (state_) {
@@ -260,6 +272,7 @@ chunked_decoder::result chunked_decoder::feed(std::span<char> buf, const limits&
       if (remaining_ == 0) {
         state_ = st::trailer_line;
         line_ = 0;
+        note_trailer();
         break;
       }
       if (remaining_ > lim.max_body || total_ + remaining_ > lim.max_body)
@@ -323,7 +336,58 @@ chunked_decoder::result chunked_decoder::feed(std::span<char> buf, const limits&
   r.consumed = in;
   r.produced = out;
   r.done = state_ == st::done;
+  if (in_trailer)
+    r.trailer_size = in - r.trailer_from;
   return r;
+}
+
+bool parse_trailers(std::string_view text, const limits& lim, request_head& head,
+                    parse_error& err) noexcept {
+  head.trailer_count = 0;
+  std::size_t pos = 0;
+  while (pos < text.size()) {
+    const auto e = text.find("\r\n", pos);
+    if (e == std::string_view::npos) {
+      err = {400, "malformed trailer"};
+      return false;
+    }
+    if (e == pos)
+      break; // the final empty line
+    const std::string_view fl = text.substr(pos, e - pos);
+    pos = e + 2;
+    const auto colon = fl.find(':');
+    if (colon == std::string_view::npos || colon == 0 || fl[0] == ' ' || fl[0] == '\t') {
+      err = {400, "malformed trailer"};
+      return false;
+    }
+    const std::string_view name = fl.substr(0, colon);
+    for (char c : name)
+      if (!is_tchar(c)) {
+        err = {400, "invalid trailer name"};
+        return false;
+      }
+    const std::string_view raw = fl.substr(colon + 1);
+    for (char c : raw)
+      if (!is_field_value_char(static_cast<unsigned char>(c))) {
+        err = {400, "invalid trailer value"};
+        return false;
+      }
+    const std::size_t n = std::size_t{head.field_count} + head.trailer_count;
+    if (n >= lim.max_fields || n >= max_fields_storage) {
+      err = {431, "too many trailer fields"};
+      return false;
+    }
+    head.fields[n] = {name, trim_ows(raw)};
+    ++head.trailer_count;
+  }
+  return true;
+}
+
+std::string_view request_head::find_trailer(std::string_view name) const noexcept {
+  for (const field& f : trailers())
+    if (iequal(f.name, name))
+      return f.value;
+  return {};
 }
 
 std::string_view reason_phrase(std::uint16_t s) noexcept {

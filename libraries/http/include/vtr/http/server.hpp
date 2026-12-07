@@ -4,15 +4,31 @@
 //
 // One connection: read the head into the connection buffer (absolute deadline, so a slow
 // sender cannot extend it), validate it, read the body (Content-Length or chunked, also
-// under a deadline) into the same buffer, call the handler, write the response, and keep
-// the connection for the next request (pipelined bytes stay buffered) unless either side
-// asked to close. Errors answer with the parser's status and close. Closing is graceful:
-// shut down writing, drain input briefly, then close, so the response is not lost to a
-// reset.
+// under a deadline), call the handler, write the response, and keep the connection for the
+// next request (pipelined bytes stay buffered) unless either side asked to close. Errors
+// answer with the parser's status and close. Closing is graceful: shut down writing, drain
+// input briefly, then close, so the response is not lost to a reset.
+//
+// Two kinds of handler, chosen at compile time (only the chosen path is instantiated):
+//   - buffered: `void operator()(const request&, response&)`. The whole body is in the
+//     connection buffer (its capacity bounds head plus body) and the response is built in
+//     one response buffer. The handler may detach the request buffer against a retention
+//     budget and forward it as the response body without a copy.
+//   - streaming: `task<void> stream(const request_head&, auto& body, auto& out)`. The body
+//     is pulled piece by piece (`co_await body.read()`), so it need not fit the buffer and
+//     a handler that stops reading stops the sender (TCP flow control does the rest); the
+//     response is written in pieces, chunked when its length is not declared, each write
+//     awaiting the transport.
+// A handler with a `std::int64_t unix_time()` member (seconds since 1970, from a wall
+// clock) gets a Date field on every response (RFC 9110 6.6.1); without one, Date is
+// omitted, as the RFC requires of a server without a clock.
 #pragma once
 
+#include <concepts>
 #include <cstring>
+#include <optional>
 #include <string_view>
+#include <utility>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/io/concepts.hpp>
@@ -27,15 +43,78 @@ struct server_config {
   time::duration idle_timeout = time::seconds(30);  // waiting for a request's first byte
   time::duration head_timeout = time::seconds(10);  // first byte to end of head
   time::duration body_timeout = time::seconds(30);  // end of head to end of body
-  time::duration write_timeout = time::seconds(30); // one response
+  time::duration write_timeout = time::seconds(30); // one response (one write when streaming)
   time::duration linger = time::seconds(1);         // draining input before close
   std::uint32_t max_requests_per_connection = 1000;
   std::string_view server_name = "vtr";
 };
 
-// The request as the handler sees it: the head and the complete body, both borrowed from
-// the connection buffer for the duration of the handler call. Copy what must outlive it.
-struct request {
+// Bytes of connection buffers that handlers may keep past the handler call, shared by all
+// the connections the owner points at it. A detached buffer is charged its full capacity
+// (what it keeps from the pool), not its body size, and refunded when released.
+struct retention_budget {
+  explicit retention_budget(std::uint64_t limit_bytes) noexcept : limit(limit_bytes) {}
+  std::uint64_t limit;
+  std::uint64_t used = 0, peak = 0, refused = 0, detached = 0;
+};
+
+// A request buffer taken out of its connection: owns the lease, and the budget charge
+// until destroyed. bytes() is the body; the head the handler saw is in the same storage.
+class retained {
+public:
+  retained() noexcept = default;
+  retained(retained&& o) noexcept
+      : l_(std::move(o.l_)), b_(std::exchange(o.b_, nullptr)), charged_(o.charged_) {}
+  retained& operator=(retained&& o) noexcept {
+    if (this != &o) {
+      release();
+      l_ = std::move(o.l_);
+      b_ = std::exchange(o.b_, nullptr);
+      charged_ = o.charged_;
+    }
+    return *this;
+  }
+  retained(const retained&) = delete;
+  retained& operator=(const retained&) = delete;
+  ~retained() { release(); }
+
+  explicit operator bool() const noexcept { return !l_.empty(); }
+  [[nodiscard]] std::span<const std::byte> bytes() const noexcept { return l_.bytes(); }
+  [[nodiscard]] std::size_t size() const noexcept { return l_.size(); }
+  void release() noexcept {
+    l_.reset();
+    if (b_)
+      b_->used -= charged_;
+    b_ = nullptr;
+  }
+
+private:
+  template <io::byte_stream, io::timer_service, class>
+  friend class connection;
+  friend class request;
+  vtr::lease l_;
+  retention_budget* b_ = nullptr;
+  std::uint32_t charged_ = 0;
+};
+
+namespace detail {
+// What a request needs to give its buffer away (filled by the connection).
+struct detach_state {
+  vtr::lease* in;
+  buffer_pool* pool;
+  std::size_t body_from, body_size, consumed;
+  bool detached = false;
+};
+} // namespace detail
+
+// The request as a buffered handler sees it: the head and the complete body, both borrowed
+// from the connection buffer for the duration of the handler call. Copy what must outlive
+// it, or detach().
+class request {
+public:
+  request(const request_head& h, std::span<const std::byte> b,
+          detail::detach_state* d = nullptr) noexcept
+      : head(h), body(b), d_(d) {}
   const request_head& head;
   std::span<const std::byte> body;
   [[nodiscard]] std::string_view method() const noexcept { return head.method; }
@@ -44,23 +123,71 @@ struct request {
   [[nodiscard]] std::string_view path() const noexcept {
     return head.target.substr(0, head.target.find('?'));
   }
+  // Trailer fields of a chunked body (empty otherwise).
+  [[nodiscard]] std::span<const field> trailers() const noexcept { return head.trailers(); }
+
+  // Takes the connection buffer, with the body as its active region, so the body (and the
+  // head, in the same storage) outlives the call without a copy. Charged to `budget`; the
+  // connection continues with a fresh buffer from its pool. Empty (and `budget.refused`
+  // counted) when the budget or the pool cannot cover it, or when already detached.
+  [[nodiscard]] retained detach(retention_budget& budget) const noexcept {
+    retained r;
+    if (!d_ || d_->detached) {
+      ++budget.refused;
+      return r;
+    }
+    const std::uint32_t cap = d_->in->capacity();
+    if (budget.limit - budget.used < cap) {
+      ++budget.refused;
+      return r;
+    }
+    vtr::lease fresh = d_->pool->try_acquire();
+    const std::size_t rest = d_->in->size() - d_->consumed;
+    if (fresh.empty() || fresh.tailroom() < rest) {
+      ++budget.refused;
+      return r;
+    }
+    if (rest)
+      std::memcpy(fresh.append(static_cast<std::uint32_t>(rest)).data(),
+                  d_->in->bytes().data() + d_->consumed, rest);
+    r.l_ = std::move(*d_->in);
+    r.l_.set_region(static_cast<std::uint32_t>(r.l_.offset() + d_->body_from),
+                    static_cast<std::uint32_t>(d_->body_size));
+    *d_->in = std::move(fresh);
+    d_->detached = true;
+    r.b_ = &budget;
+    r.charged_ = cap;
+    budget.used += cap;
+    if (budget.used > budget.peak)
+      budget.peak = budget.used;
+    ++budget.detached;
+    return r;
+  }
+
+private:
+  detail::detach_state* d_;
 };
 
-// The response: status, a few extra fields, and a body written into the response buffer.
-class response {
+// Status, content type and extra fields of a response, shared by both handler kinds.
+class response_fields {
 public:
-  static constexpr std::uint32_t header_room = 512;
   static constexpr unsigned max_extra = 8;
-
-  explicit response(vtr::lease& buf) noexcept : buf_(&buf) {}
   std::uint16_t status = 200;
   std::string_view content_type = "text/plain; charset=utf-8";
   bool close = false; // ask to close the connection after this response
 
-  // Adds a field; name and value must stay valid until the handler returns and must not
-  // contain CR, LF or NUL (fields failing that are dropped).
+  // Adds a field; name and value must stay valid until the response head is written and
+  // must not contain CR, LF or NUL (fields failing that are refused).
   bool add_field(std::string_view name, std::string_view value) noexcept {
-    if (extra_count_ == max_extra)
+    if (extra_count_ == max_extra || !valid_field(name, value))
+      return false;
+    extra_[extra_count_++] = {name, value};
+    return true;
+  }
+
+protected:
+  static bool valid_field(std::string_view name, std::string_view value) noexcept {
+    if (name.empty())
       return false;
     for (char c : name)
       if (!is_tchar(c))
@@ -68,12 +195,25 @@ public:
     for (char c : value)
       if (c == '\r' || c == '\n' || c == '\0')
         return false;
-    extra_[extra_count_++] = {name, value};
     return true;
   }
-  // Appends body bytes; false (and nothing appended) when the buffer is full.
+  template <io::byte_stream, io::timer_service, class>
+  friend class connection;
+  field extra_[max_extra]{};
+  unsigned extra_count_ = 0;
+};
+
+// A buffered response: a body written into the response buffer, or forwarded.
+class response : public response_fields {
+public:
+  static constexpr std::uint32_t header_room = 512;
+
+  explicit response(vtr::lease& buf) noexcept : buf_(&buf) {}
+
+  // Appends body bytes; false (and nothing appended) when the buffer is full or the body
+  // was forwarded.
   bool write(std::string_view s) noexcept {
-    if (s.size() > buf_->tailroom())
+    if (forwarded_ || s.size() > buf_->tailroom())
       return false;
     std::memcpy(buf_->append(static_cast<std::uint32_t>(s.size())).data(), s.data(), s.size());
     return true;
@@ -90,14 +230,21 @@ public:
       out[i] = d[n - 1 - i];
     return write({out, static_cast<std::size_t>(n)});
   }
-  [[nodiscard]] std::size_t body_size() const noexcept { return buf_->size(); }
+  // Sends a retained buffer as the whole body, without copying it (anything written
+  // before is discarded). The budget is refunded once it has been sent.
+  void forward(retained r) noexcept {
+    buf_->clear(buf_->headroom());
+    forwarded_ = std::move(r);
+  }
+  [[nodiscard]] std::size_t body_size() const noexcept {
+    return forwarded_ ? forwarded_.size() : buf_->size();
+  }
 
 private:
   template <io::byte_stream, io::timer_service, class>
   friend class connection;
   vtr::lease* buf_;
-  field extra_[max_extra]{};
-  unsigned extra_count_ = 0;
+  retained forwarded_;
 };
 
 template <class H>
@@ -105,15 +252,18 @@ concept handler = requires(H& h, const request& rq, response& rs) { h(rq, rs); }
 
 struct server_stats {
   std::uint64_t connections = 0, requests = 0, bad_requests = 0, timeouts = 0,
-                rejected_connections = 0, pipelined = 0;
+                rejected_connections = 0, pipelined = 0, streamed = 0;
   std::uint64_t active = 0; // connections being served now
 };
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler>
 class connection {
+  // How a response body is delimited.
+  enum class body_kind : std::uint8_t { length, chunked, until_close };
+
 public:
-  // `conn_pool` buffers hold one request head plus body (their capacity bounds both);
-  // `resp_pool` buffers hold one response.
+  // `conn_pool` buffers hold one request head plus (buffered) body; `resp_pool` buffers
+  // hold one response (buffered) or one piece of it (streaming).
   connection(Stream& s, Timers& t, buffer_pool& conn_pool, buffer_pool& resp_pool, Handler& h,
              const server_config& cfg, server_stats& stats) noexcept
       : s_(&s), t_(&t), conn_pool_(&conn_pool), resp_pool_(&resp_pool), h_(&h), cfg_(&cfg),
@@ -135,8 +285,348 @@ public:
     co_await finish(stop);
   }
 
+  // --- streaming ---------------------------------------------------------------------------
+
+  // The request body, pulled by a streaming handler. Each piece is borrowed from the
+  // connection buffer until the next read(); an empty piece means the body ended (then
+  // trailers() holds a chunked body's trailer fields). An error ends the body for good:
+  // timed_out (408 is answered if the response has not started), invalid_argument
+  // (malformed framing, 400/413/431), connection_reset (the peer went away).
+  class body_reader {
+  public:
+    vtr::task<io::result<std::span<const std::byte>>> read() {
+      if (error_)
+        co_return std::unexpected(*error_);
+      compact();
+      if (finished_)
+        co_return std::span<const std::byte>{};
+      if (!continued_) {
+        continued_ = true;
+        // 100-continue only once the handler wants the body, and only if the client is
+        // still waiting for it (nothing beyond the head has arrived).
+        if (head_->expect_continue && in_->size() == h_) {
+          if (!co_await c_->send_raw("HTTP/1.1 100 Continue\r\n\r\n"))
+            co_return fail(io::error::connection_reset, 0, "");
+        }
+      }
+      auto* base = in_->bytes().data();
+      for (;;) {
+        const std::size_t s = h_ + kept_;
+        if (head_->body == framing::length) {
+          if (remaining_ == 0) {
+            finished_ = true;
+            co_return std::span<const std::byte>{};
+          }
+          if (in_->size() > s) {
+            const std::size_t n =
+                static_cast<std::size_t>(std::min<std::uint64_t>(in_->size() - s, remaining_));
+            remaining_ -= n;
+            received_ += n;
+            raw_ = s + n;
+            co_return std::span<const std::byte>(base + s, n);
+          }
+        } else if (ended_) {
+          // The last chunk and the trailer section are in (compacted behind the head).
+          parse_error e;
+          if (!parse_trailers({reinterpret_cast<const char*>(base) + h_, kept_}, c_->cfg_->limits,
+                              *head_, e))
+            co_return fail(io::error::invalid_argument, e.status, e.reason);
+          finished_ = true;
+          co_return std::span<const std::byte>{};
+        } else if (in_->size() > s) {
+          auto res =
+              dec_.feed({reinterpret_cast<char*>(base) + s, in_->size() - s}, c_->cfg_->limits);
+          if (res.failed)
+            co_return fail(io::error::invalid_argument, dec_.error().status, dec_.error().reason);
+          raw_ = s + res.consumed;
+          if (res.trailer_size) {
+            pend_from_ = s + res.trailer_from;
+            pend_len_ = res.trailer_size;
+          }
+          ended_ = res.done;
+          if (res.produced) {
+            received_ += res.produced;
+            co_return std::span<const std::byte>(base + s, res.produced);
+          }
+          compact();
+          continue; // ended, or the input was a partial line: decide again
+        }
+        if (in_->tailroom() == 0)
+          co_return fail(io::error::invalid_argument, 431, "chunk line or trailers too large");
+        const auto r = co_await c_->read_more(*in_, deadline_, stop_);
+        base = in_->bytes().data();
+        if (r == read_result::timeout) {
+          ++c_->stats_->timeouts;
+          co_return fail(io::error::timed_out, 408, "request body timeout");
+        }
+        if (r != read_result::data)
+          co_return fail(io::error::connection_reset, 0, "");
+      }
+    }
+    [[nodiscard]] bool done() const noexcept { return finished_; }
+    [[nodiscard]] std::uint64_t received() const noexcept { return received_; }
+    [[nodiscard]] std::span<const field> trailers() const noexcept { return head_->trailers(); }
+
+  private:
+    friend class connection;
+    body_reader(connection* c, vtr::lease* in, std::size_t head_size, request_head* head,
+                time::instant deadline, io::cancel_token stop) noexcept
+        : c_(c), in_(in), head_(head), h_(head_size), raw_(head_size), deadline_(deadline),
+          stop_(stop), remaining_(head->body == framing::length ? head->content_length : 0),
+          finished_(head->body == framing::none) {}
+
+    io::result<std::span<const std::byte>> fail(io::error e, std::uint16_t status,
+                                                const char* why) noexcept {
+      error_ = e;
+      status_ = status;
+      why_ = why;
+      return std::unexpected(e);
+    }
+    // Drops the piece handed out last: kept trailer bytes move down behind the head, the
+    // unprocessed rest behind them.
+    void compact() noexcept {
+      auto* base = in_->bytes().data();
+      std::size_t dst = h_ + kept_;
+      if (pend_len_) {
+        std::memmove(base + dst, base + pend_from_, pend_len_);
+        kept_ += pend_len_;
+        dst += pend_len_;
+        pend_len_ = 0;
+      }
+      const std::size_t rest = in_->size() - raw_;
+      if (dst != raw_)
+        std::memmove(base + dst, base + raw_, rest);
+      in_->trim_back(static_cast<std::uint32_t>(in_->size() - (dst + rest)));
+      raw_ = dst;
+    }
+
+    connection* c_;
+    vtr::lease* in_;
+    request_head* head_;
+    std::size_t h_;                            // head size: the head stays at the front
+    std::size_t kept_ = 0;                     // trailer bytes kept behind the head
+    std::size_t raw_;                          // first byte not yet processed
+    std::size_t pend_from_ = 0, pend_len_ = 0; // trailer bytes from the last feed
+    time::instant deadline_;
+    io::cancel_token stop_;
+    std::uint64_t remaining_; // Content-Length bytes still to come
+    std::uint64_t received_ = 0;
+    chunked_decoder dec_;
+    std::optional<io::error> error_;
+    std::uint16_t status_ = 0;
+    const char* why_ = "";
+    bool finished_, ended_ = false, continued_ = false;
+  };
+
+  // The response of a streaming handler. Set status, content_type, fields and optionally
+  // content_length before the first write; the head goes out with the first flush. Writes
+  // are coalesced into response buffers and each full buffer is sent before write returns
+  // (backpressure). Without a declared length the body is chunked (HTTP/1.1) or delimited
+  // by close (HTTP/1.0); a response finished before anything was flushed gets a
+  // Content-Length instead. finish() is called for the handler if it returns without.
+  // A write returning false means the connection failed: stop writing.
+  class response_stream : public response_fields {
+  public:
+    static constexpr std::uint64_t unknown_length = ~std::uint64_t{0};
+    static constexpr unsigned max_trailers = 4;
+    std::uint64_t content_length = unknown_length;
+
+    // A trailer field sent after a chunked body; refused otherwise, or when full.
+    bool add_trailer(std::string_view name, std::string_view value) noexcept {
+      if (trailer_count_ == max_trailers || !valid_field(name, value))
+        return false;
+      trailers_[trailer_count_++] = {name, value};
+      return true;
+    }
+    vtr::task<bool> write(std::string_view s) {
+      co_return co_await write(std::span(reinterpret_cast<const std::byte*>(s.data()), s.size()));
+    }
+    vtr::task<bool> write(std::span<const std::byte> data) {
+      while (!data.empty()) {
+        if (failed_)
+          co_return false;
+        if (!ensure_buffer())
+          co_return fail();
+        const std::size_t room = pending_.tailroom() - chunk_tail;
+        const std::size_t n = std::min(room, data.size());
+        std::memcpy(pending_.append(static_cast<std::uint32_t>(n)).data(), data.data(), n);
+        data = data.subspan(n);
+        if (pending_.tailroom() == chunk_tail && !co_await flush())
+          co_return false;
+      }
+      co_return !failed_;
+    }
+    // Sends an owned buffer as the next piece of the body, without copying it when it has
+    // room for chunk framing (18 bytes of headroom, 2 of tailroom).
+    vtr::task<bool> write(vtr::lease l) {
+      if (failed_)
+        co_return false;
+      if (l.size() == 0)
+        co_return true;
+      if (!co_await flush())
+        co_return false;
+      if (!started_ || l.headroom() < chunk_head || l.tailroom() < chunk_tail)
+        co_return co_await write(std::span<const std::byte>(l.bytes()));
+      written_ += l.size();
+      if (head_only_)
+        co_return true;
+      if (kind_ == body_kind::chunked)
+        frame_chunk(l);
+      if (!co_await c_->send(std::move(l)))
+        co_return fail();
+      co_return true;
+    }
+    // Sends what is buffered (and the head, the first time).
+    vtr::task<bool> flush() {
+      if (failed_)
+        co_return false;
+      if (!started_) {
+        if (!ensure_buffer())
+          co_return fail();
+        start();
+      }
+      if (pending_.empty())
+        co_return true;
+      vtr::lease l = std::move(pending_);
+      if (!finish_head(l))
+        co_return fail();
+      if (l.size() == 0)
+        co_return true;
+      if (!co_await c_->send(std::move(l)))
+        co_return fail();
+      co_return true;
+    }
+    // Ends the body (last chunk and trailers when chunked).
+    vtr::task<bool> finish() {
+      if (finished_)
+        co_return !failed_;
+      finished_ = true;
+      if (failed_)
+        co_return false;
+      if (!started_) {
+        // Nothing flushed yet: send it all with a Content-Length.
+        if (content_length == unknown_length)
+          content_length = pending_.empty() ? 0 : pending_.size();
+        if (!ensure_buffer())
+          co_return fail();
+        start();
+      }
+      vtr::lease l = std::move(pending_);
+      if (l.empty())
+        l = resp_pool().try_acquire(chunk_head);
+      if (l.empty() || !finish_head(l))
+        co_return fail();
+      if (kind_ == body_kind::chunked && !head_only_) {
+        // The last chunk and trailers, in the same buffer when they fit.
+        if (!append_last(l)) {
+          if (l.size() && !co_await c_->send(std::move(l)))
+            co_return fail();
+          l = resp_pool().try_acquire();
+          if (l.empty() || !append_last(l))
+            co_return fail();
+        }
+      }
+      if (l.size() && !co_await c_->send(std::move(l)))
+        co_return fail();
+      if (content_length != unknown_length && written_ != content_length)
+        failed_ = true; // the declared length was not met: the connection must close
+      co_return !failed_;
+    }
+    [[nodiscard]] bool started() const noexcept { return started_; }
+    [[nodiscard]] std::uint64_t written() const noexcept { return written_; }
+
+  private:
+    friend class connection;
+    static constexpr std::uint32_t chunk_head = 18; // 16 hex digits and CR LF
+    static constexpr std::uint32_t chunk_tail = 2;
+    response_stream(connection* c, bool head_only, bool http10) noexcept
+        : c_(c), head_only_(head_only), http10_(http10) {}
+
+    buffer_pool& resp_pool() const noexcept { return *c_->resp_pool_; }
+    bool fail() noexcept {
+      failed_ = true;
+      return false;
+    }
+    bool ensure_buffer() noexcept {
+      if (!pending_.empty())
+        return true;
+      pending_ =
+          resp_pool().try_acquire(started_ ? chunk_head : response::header_room + chunk_head);
+      return !pending_.empty() && pending_.tailroom() > chunk_tail;
+    }
+    void start() noexcept {
+      started_ = true;
+      if (content_length != unknown_length)
+        kind_ = body_kind::length;
+      else if (http10_)
+        kind_ = body_kind::until_close;
+      else
+        kind_ = body_kind::chunked;
+    }
+    // Frames the body in `l` as a chunk and, the first time, puts the head in front.
+    bool finish_head(vtr::lease& l) noexcept {
+      written_ += l.size();
+      if (head_only_)
+        l.clear(l.headroom());
+      else if (kind_ == body_kind::chunked && l.size())
+        frame_chunk(l);
+      if (head_sent_)
+        return true;
+      head_sent_ = true;
+      return c_->write_head(l, *this, kind_, content_length, keep());
+    }
+    static void frame_chunk(vtr::lease& l) noexcept {
+      char hex[16];
+      int n = 0;
+      for (std::uint64_t v = l.size(); v || n == 0; v >>= 4)
+        hex[n++] = "0123456789abcdef"[v & 15];
+      auto p = l.prepend(static_cast<std::uint32_t>(n + 2));
+      for (int i = 0; i < n; ++i)
+        p[static_cast<std::size_t>(i)] = std::byte(hex[n - 1 - i]);
+      p[static_cast<std::size_t>(n)] = std::byte{'\r'};
+      p[static_cast<std::size_t>(n) + 1] = std::byte{'\n'};
+      std::memcpy(l.append(2).data(), "\r\n", 2);
+    }
+    bool append_last(vtr::lease& l) noexcept {
+      std::size_t need = 5;
+      for (unsigned i = 0; i < trailer_count_; ++i)
+        need += trailers_[i].name.size() + trailers_[i].value.size() + 4;
+      if (l.tailroom() < need)
+        return false;
+      auto put = [&](std::string_view s) {
+        std::memcpy(l.append(static_cast<std::uint32_t>(s.size())).data(), s.data(), s.size());
+      };
+      put("0\r\n");
+      for (unsigned i = 0; i < trailer_count_; ++i) {
+        put(trailers_[i].name);
+        put(": ");
+        put(trailers_[i].value);
+        put("\r\n");
+      }
+      put("\r\n");
+      return true;
+    }
+    [[nodiscard]] bool keep() const noexcept {
+      return keep_ && !close && kind_ != body_kind::until_close;
+    }
+
+    connection* c_;
+    vtr::lease pending_;
+    field trailers_[max_trailers]{};
+    unsigned trailer_count_ = 0;
+    std::uint64_t written_ = 0;
+    body_kind kind_ = body_kind::length;
+    bool keep_ = true, head_only_, http10_, started_ = false, head_sent_ = false, finished_ = false,
+         failed_ = false;
+  };
+
 private:
   enum class read_result : std::uint8_t { data, eof, timeout, failed };
+
+  static constexpr bool streaming =
+      requires(Handler& h, const request_head& hd, body_reader& b, response_stream& w) {
+        { h.stream(hd, b, w) } -> std::same_as<vtr::task<void>>;
+      };
 
   // Reads more input into `in` (appending) until `deadline`.
   vtr::task<read_result> read_more(vtr::lease& in, time::instant deadline, io::cancel_token stop) {
@@ -195,8 +685,16 @@ private:
       co_await send_error(parser.error().status, parser.error().reason);
       co_return false;
     }
-    // Body. The head and decoded body stay contiguous in `in`.
-    const std::size_t head_size = parser.head_size();
+    if constexpr (streaming)
+      co_return co_await stream_request(in, parser.head_size(), head, stop);
+    else
+      co_return co_await buffered_request(in, parser.head_size(), head, stop);
+  }
+
+  vtr::task<bool> buffered_request(vtr::lease& in, std::size_t head_size, request_head& head,
+                                   io::cancel_token stop) {
+    const limits& lim = cfg_->limits;
+    // Body. The head and decoded body (then trailers) stay contiguous in `in`.
     const time::instant body_deadline = t_->now() + cfg_->body_timeout;
     std::size_t body_size = 0, consumed = head_size; // consumed: bytes of `in` used by this request
     if (head.body != framing::none && head.expect_continue && in.size() == head_size) {
@@ -224,20 +722,27 @@ private:
     } else if (head.body == framing::chunked) {
       chunked_decoder dec;
       std::size_t raw = head_size; // next undecoded byte
+      std::size_t trailer = 0;     // trailer bytes kept after the body
       for (;;) {
         auto* base = reinterpret_cast<char*>(in.bytes().data());
         auto res = dec.feed({base + raw, in.size() - raw}, lim);
-        // Move decoded bytes down to directly follow the previous decoded data.
+        // Move decoded bytes down to directly follow the previous decoded data, and
+        // trailer bytes behind them (trailers only follow the last data).
         std::memmove(base + head_size + body_size, base + raw, res.produced);
         body_size += res.produced;
+        if (res.trailer_size) {
+          std::memmove(base + head_size + body_size + trailer, base + raw + res.trailer_from,
+                       res.trailer_size);
+          trailer += res.trailer_size;
+        }
         raw += res.consumed;
         if (res.failed) {
           ++stats_->bad_requests;
           co_await send_error(dec.error().status, dec.error().reason);
           co_return false;
         }
-        // Compact: drop the consumed raw bytes between the decoded body and the rest.
-        const std::size_t keep_from = head_size + body_size;
+        // Compact: drop the consumed raw bytes between what is kept and the rest.
+        const std::size_t keep_from = head_size + body_size + trailer;
         const std::size_t rest = in.size() - raw;
         std::memmove(base + keep_from, base + raw, rest);
         in.trim_back(static_cast<std::uint32_t>(raw - keep_from));
@@ -258,36 +763,115 @@ private:
         if (r != read_result::data)
           co_return false;
       }
+      parse_error e;
+      if (!parse_trailers(
+              {reinterpret_cast<const char*>(in.bytes().data()) + head_size + body_size, trailer},
+              lim, head, e)) {
+        ++stats_->bad_requests;
+        co_await send_error(e.status, e.reason);
+        co_return false;
+      }
       consumed = raw;
     }
     ++stats_->requests;
 
-    // Handler and response.
+    // Handler and response. What the connection needs from the head is read first: a
+    // detached buffer takes the head with it.
     vtr::lease out = resp_pool_->try_acquire(response::header_room);
     if (out.empty()) {
       co_await send_error(503, "no response buffer");
       co_return false;
     }
-    response rs(out);
-    const request rq{head, in.bytes().subspan(head_size, body_size)};
-    (*h_)(rq, rs);
-    const bool keep = head.keep_alive && !rs.close;
     const bool is_head = head.method == "HEAD";
-    if (!write_head(out, rs, keep, is_head))
+    const bool keep_alive = head.keep_alive;
+    response rs(out);
+    detail::detach_state ds{&in, conn_pool_, head_size, body_size, consumed};
+    {
+      const request rq{head, in.bytes().subspan(head_size, body_size), &ds};
+      (*h_)(rq, rs);
+    }
+    const bool keep = keep_alive && !rs.close;
+    const std::uint64_t length = rs.body_size();
+    if (rs.forwarded_ || is_head)
+      out.clear(out.headroom()); // fields describe the body that GET would send
+    if (!write_head(out, rs, body_kind::length, length, keep))
       co_return false;
     if (!co_await send(std::move(out)))
       co_return false;
+    if (rs.forwarded_ && !is_head && rs.forwarded_.size()) {
+      vtr::lease body = std::move(rs.forwarded_.l_);
+      const bool ok = co_await send(std::move(body));
+      rs.forwarded_.release();
+      if (!ok)
+        co_return false;
+    }
+    rs.forwarded_.release();
 
-    // Keep pipelined bytes, drop this request's.
-    const std::size_t rest = in.size() - consumed;
-    if (rest)
-      std::memmove(in.bytes().data(), in.bytes().data() + consumed, rest);
-    in.trim_back(static_cast<std::uint32_t>(consumed));
+    // Keep pipelined bytes, drop this request's (a detached buffer already left only them).
+    if (!ds.detached) {
+      const std::size_t rest = in.size() - consumed;
+      if (rest)
+        std::memmove(in.bytes().data(), in.bytes().data() + consumed, rest);
+      in.trim_back(static_cast<std::uint32_t>(consumed));
+    }
     co_return keep;
   }
 
+  vtr::task<bool> stream_request(vtr::lease& in, std::size_t head_size, request_head& head,
+                                 io::cancel_token stop) {
+    ++stats_->requests;
+    ++stats_->streamed;
+    body_reader body(this, &in, head_size, &head, t_->now() + cfg_->body_timeout, stop);
+    response_stream out(this, head.method == "HEAD", head.version_minor == 0);
+    out.keep_ = head.keep_alive;
+    co_await h_->stream(head, body, out);
+    // The handler may stop reading early: the rest of the body is read and discarded so the
+    // next request can be found, unless the client still waits for 100 Continue (then it
+    // never sent the body and the connection closes). A failed body is answered here if
+    // the response has not started.
+    bool keep = !out.failed_;
+    if (body.error_) {
+      keep = false;
+      if (body.status_ && !out.started()) {
+        ++stats_->bad_requests;
+        co_await send_error(body.status_, body.why_);
+        co_return false;
+      }
+    } else if (!body.done()) {
+      if (head.expect_continue && !body.continued_ && in.size() == head_size) {
+        keep = false;
+      } else {
+        body.continued_ = true;
+        for (;;) {
+          auto piece = co_await body.read();
+          if (!piece) {
+            keep = false;
+            break;
+          }
+          if (piece->empty())
+            break;
+        }
+      }
+    }
+    if (!keep)
+      out.keep_ = false; // said in the head when it has not gone out yet
+    if (!out.finished_)
+      keep &= co_await out.finish();
+    keep &= out.keep();
+    if (!keep)
+      co_return false;
+    body.compact(); // only the pipelined rest remains behind the head and trailers
+    const std::size_t used = body.raw_;
+    const std::size_t rest = in.size() - used;
+    if (rest)
+      std::memmove(in.bytes().data(), in.bytes().data() + used, rest);
+    in.trim_back(static_cast<std::uint32_t>(used));
+    co_return true;
+  }
+
   // Prepends the status line and fields to the body in `out`.
-  bool write_head(vtr::lease& out, const response& rs, bool keep, bool is_head) const noexcept {
+  bool write_head(vtr::lease& out, const response_fields& rs, body_kind kind, std::uint64_t length,
+                  bool keep) const noexcept {
     char h[response::header_room];
     std::size_t n = 0;
     auto put = [&](std::string_view s) {
@@ -313,10 +897,22 @@ private:
     put(reason_phrase(rs.status));
     put("\r\nServer: ");
     put(cfg_->server_name);
+    if constexpr (requires {
+                    { h_->unix_time() } -> std::convertible_to<std::int64_t>;
+                  }) {
+      char date[29];
+      format_http_date(h_->unix_time(), date);
+      put("\r\nDate: ");
+      put({date, sizeof date});
+    }
     put("\r\nContent-Type: ");
     put(rs.content_type);
-    put("\r\nContent-Length: ");
-    put_num(out.size());
+    if (kind == body_kind::length) {
+      put("\r\nContent-Length: ");
+      put_num(length);
+    } else if (kind == body_kind::chunked) {
+      put("\r\nTransfer-Encoding: chunked");
+    }
     put("\r\n");
     for (unsigned i = 0; i < rs.extra_count_; ++i) {
       put(rs.extra_[i].name);
@@ -329,8 +925,6 @@ private:
     put("\r\n");
     if (n > sizeof h || n > out.headroom())
       return false;
-    if (is_head)
-      out.clear(out.headroom()); // fields describe the body that GET would send
     std::memcpy(out.prepend(static_cast<std::uint32_t>(n)).data(), h, n);
     return true;
   }
@@ -358,7 +952,7 @@ private:
     rs.status = status;
     rs.write(why);
     rs.write("\n");
-    if (write_head(out, rs, false, false))
+    if (write_head(out, rs, body_kind::length, out.size(), false))
       (void)co_await send(std::move(out));
   }
 

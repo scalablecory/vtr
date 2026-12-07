@@ -126,6 +126,14 @@ def main():
         r = c.getresponse()
         if r.status != 200 or b'Hello from vtr!' not in r.read():
             raise RuntimeError('http.client GET / failed: %d' % r.status)
+        # Date only where the composition has a wall clock (RFC 9110 6.6.1).
+        date = r.getheader('Date')
+        if kind == 'uefi' and date is not None:
+            raise RuntimeError('clockless image sent Date: %s' % date)
+        if kind != 'uefi':
+            import email.utils
+            if date is None or abs(email.utils.parsedate_to_datetime(date).timestamp() - time.time()) > 5:
+                raise RuntimeError('missing or wrong Date: %r' % date)
         c.request('GET', '/nope')
         r = c.getresponse()
         r.read()

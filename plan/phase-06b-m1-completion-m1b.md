@@ -54,13 +54,13 @@ Network stack completeness (the M1 subset, to requirement level)
       requirement mapped to code and a test, in `research/protocols/compliance/`.
 
 HTTP (pulled from phases 5 and 7)
-- [ ] Streaming request and response bodies with backpressure, so bodies need not fit the
+- [x] Streaming request and response bodies with backpressure, so bodies need not fit the
       connection buffer.
-- [ ] Retain, detach and forward on borrowed views, with retention budgets that charge
+- [x] Retain, detach and forward on borrowed views, with retention budgets that charge
       backing capacity.
-- [ ] Trailers exposed to handlers; `Date` omitted by design on clockless compositions
+- [x] Trailers exposed to handlers; `Date` omitted by design on clockless compositions
       (RFC 9110 6.6.1) and sent where a wall clock exists.
-- [ ] SIMD fast paths for the head parser on x86-64, with the portable path kept and both
+- [x] SIMD fast paths for the head parser on x86-64, with the portable path kept and both
       fuzzed differentially.
 
 virtio and platform
