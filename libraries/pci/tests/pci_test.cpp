@@ -115,3 +115,24 @@ TEST_CASE("pci: enumeration, BAR sizing and MSI-X capability") {
   CHECK_EQ(table[6], 48u);
   CHECK_EQ(table[7], 0u);
 }
+
+TEST_CASE("pci: a bus that two bridges name is scanned once") {
+  static fake_config c{};
+  for (int d : {1, 2}) { // two bridges, both claiming bus 1
+    auto& br = c.fns[0][d][0];
+    br.present = true;
+    br.cfg[0] = 0x00018086;
+    br.cfg[3] = 0x00010000; // header type 1 (bridge)
+    br.cfg[6] = 0x00000100; // secondary bus 1
+  }
+  auto& leaf = c.fns[1][0][0];
+  leaf.present = true;
+  leaf.cfg[0] = 0x10411af4;
+  int leaf_visits = 0, total = 0;
+  pci::enumerate(c, [&](pci::device<fake_config>& d) {
+    ++total;
+    leaf_visits += d.addr().bus == 1 ? 1 : 0;
+  });
+  CHECK_EQ(leaf_visits, 1);
+  CHECK_EQ(total, 3);
+}

@@ -176,8 +176,21 @@ inline void write_msix_entry(volatile std::uint32_t* table, unsigned i, std::uin
 }
 
 namespace detail {
+// Buses already scanned: bridges that name the same secondary bus (a misconfigured or
+// hostile topology) would otherwise rescan it once per path, exponentially in depth.
+struct bus_set {
+  std::uint32_t bits[8]{};
+  bool insert(std::uint8_t b) noexcept {
+    const std::uint32_t m = 1u << (b % 32);
+    if (bits[b / 32] & m)
+      return false;
+    bits[b / 32] |= m;
+    return true;
+  }
+};
+
 template <config_access C, class F>
-void scan_bus(C& c, std::uint8_t bus, F& f, int depth) {
+void scan_bus(C& c, std::uint8_t bus, F& f, int depth, bus_set& seen) {
   for (std::uint8_t d = 0; d < 32; ++d) {
     device<C> dev0(c, {bus, d, 0});
     if (dev0.vendor() == 0xffff)
@@ -190,18 +203,21 @@ void scan_bus(C& c, std::uint8_t bus, F& f, int depth) {
       f(dev);
       if (dev.header_type() == 1 && depth < 8) {
         std::uint8_t sec = dev.read8(reg::secondary_bus);
-        if (sec > bus)
-          scan_bus(c, sec, f, depth + 1);
+        if (sec > bus && seen.insert(sec))
+          scan_bus(c, sec, f, depth + 1, seen);
       }
     }
   }
 }
 } // namespace detail
 
-// Calls f(device<C>&) for every function reachable from bus 0 through bridges.
+// Calls f(device<C>&) for every function reachable from bus 0 through bridges; each bus
+// is scanned once.
 template <config_access C, class F>
 void enumerate(C& c, F&& f) {
-  detail::scan_bus(c, 0, f, 0);
+  detail::bus_set seen;
+  seen.insert(0);
+  detail::scan_bus(c, 0, f, 0, seen);
 }
 
 } // namespace vtr::pci
