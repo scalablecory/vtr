@@ -67,7 +67,7 @@ TEST_CASE("buffer: shared slices keep storage alive until last release") {
   l.clear(vtr::share_headroom<vtr::local_count>);
   put(l.append(11), "hello world");
   auto whole = vtr::share<vtr::local_count>(std::move(l));
-  CHECK(l.empty());
+  CHECK(l.empty()); // NOLINT(bugprone-use-after-move): moved-from state is specified
   auto world = whole.sub(6, 5);
   CHECK_EQ(text(world.bytes()), "world");
   CHECK_EQ(whole.use_count(), 2u);

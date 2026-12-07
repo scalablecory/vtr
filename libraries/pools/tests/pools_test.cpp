@@ -30,7 +30,7 @@ TEST_CASE("pools: leases move without double release") {
   vtr::fixed_buffer_pool<64, 1> pool;
   vtr::lease x = pool.try_acquire();
   vtr::lease y = std::move(x);
-  CHECK(x.empty());
+  CHECK(x.empty()); // NOLINT(bugprone-use-after-move): moved-from state is specified
   CHECK(!y.empty());
   y = vtr::lease{};
   CHECK_EQ(pool.available(), 1u);
