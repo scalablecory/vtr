@@ -509,6 +509,9 @@ private:
   void send_arp(ethernet::arp_op op, io::mac_address dst_mac, io::ipv4_address sender_ip,
                 io::mac_address target_mac, io::ipv4_address target_ip) noexcept;
   void flush_pending(io::ipv4_address ip, std::optional<io::mac_address> mac) noexcept;
+  // Drops parked frames whose resolution was evicted from the full neighbor cache (they
+  // would otherwise hold their buffers forever).
+  void drop_orphaned_pending() noexcept;
 
   void on_arp(std::span<const std::byte> p) noexcept;
   void on_ipv4(vtr::lease& frame, std::span<const std::byte> p, bool l2_multicast) noexcept;

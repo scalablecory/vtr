@@ -244,12 +244,21 @@ void stack::send_ipv4(vtr::lease f, io::ipv4_address dst) noexcept {
         ++stats_.arp_requests;
         send_arp(ethernet::arp_op::request, io::mac_address::broadcast(), cfg_.ip.address, {}, hop);
       }
+      drop_orphaned_pending(); // want_request may have evicted another resolution
       recompute_deadline();
       return;
     }
   }
   ethernet::write(eth, h);
   send_frame(std::move(f));
+}
+
+void stack::drop_orphaned_pending() noexcept {
+  for (auto& p : pending_)
+    if (!p.frame.empty() && !arp_.known(p.next_hop)) {
+      ++stats_.arp_pending_dropped;
+      p.frame.reset();
+    }
 }
 
 void stack::flush_pending(io::ipv4_address ip, std::optional<io::mac_address> mac) noexcept {
@@ -423,8 +432,10 @@ void stack::on_arp(std::span<const std::byte> p) noexcept {
     return; // never learn a mapping for our own address
   }
   const bool to_us = a->target_ip == cfg_.ip.address;
-  if (arp_.learn(a->sender_ip, a->sender_mac, now, to_us))
+  if (arp_.learn(a->sender_ip, a->sender_mac, now, to_us)) {
     flush_pending(a->sender_ip, a->sender_mac);
+    drop_orphaned_pending(); // learning may have evicted a resolution in progress
+  }
   if (to_us && a->op == ethernet::arp_op::request) {
     ++stats_.arp_replies;
     send_arp(ethernet::arp_op::reply, a->sender_mac, cfg_.ip.address, a->sender_mac, a->sender_ip);

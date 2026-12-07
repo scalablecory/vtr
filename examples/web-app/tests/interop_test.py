@@ -139,7 +139,7 @@ def start(kind, target, out):
            '-display', 'none', '-serial', 'stdio', '-no-reboot',
            '-drive', 'if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd',
            '-drive', 'if=pflash,format=raw,file=' + vars_,
-           '-drive', 'format=raw,file=' + target,
+           '-drive', 'format=raw,snapshot=on,file=' + target,
            '-netdev', 'tap,id=n0,ifname=tap0,script=no,downscript=no',
            '-device', 'virtio-net-pci,netdev=n0,mac=02:76:74:72:00:02,romfile=',
            '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04',

@@ -623,3 +623,45 @@ TEST_CASE("netstack-ipv4: sixteen clients connecting at once are all admitted") 
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
 }
+
+namespace {
+struct manual_clock {
+  instant t{1'000'000'000};
+  instant now() const noexcept { return t; }
+};
+} // namespace
+
+TEST_CASE("netstack-ipv4: frames waiting on evicted ARP resolutions are released") {
+  manual_clock clock;
+  fixed_buffer_pool<2048, 64> tx, rx;
+  std::vector<std::byte> mem(net::stack::tcp_memory_needed());
+  net::stack_config cfg{.secret = random::key{5, 6}};
+  cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
+  cfg.ip = {addr(2), 24, {}};
+  net::stack st(cfg, time::clock_ref(clock), tx, mem);
+  capture_sink out;
+  st.attach(&capture_sink::transmit, &out, {});
+  // Echo requests from 40 addresses nobody answers ARP for: each reply is parked, and the
+  // 16-entry neighbor cache evicts resolutions to make room for newer ones.
+  for (std::uint8_t i = 0; i < 40; ++i) {
+    std::vector<std::byte> echo(8 + 32);
+    echo[0] = std::byte{8};
+    store_be16(echo.data() + 2, ip::checksum(echo));
+    auto f = ipv4_frame(cfg.mac, addr(2), ip::proto::icmp, echo);
+    store_be32(f.data() + 14 + 12, addr(static_cast<std::uint8_t>(100 + i)).value);
+    store_be16(f.data() + 14 + 10, 0);
+    store_be16(f.data() + 14 + 10, ip::checksum(std::span(f).subspan(14, 20)));
+    auto l = rx.try_acquire();
+    std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
+    st.input(std::move(l));
+    st.poll();
+  }
+  CHECK(st.stats().arp_pending_dropped > 0u);
+  // Once every resolution has given up, no frame is left holding a buffer.
+  for (int s = 0; s < 10; ++s) {
+    clock.t = clock.t + seconds(1);
+    st.poll();
+  }
+  out.frames.clear();
+  CHECK_EQ(tx.available(), 64u);
+}

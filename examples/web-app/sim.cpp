@@ -6,8 +6,12 @@
 // stack, all in virtual time and driven by fixed seeds.
 //
 // Scenarios (ctest cases):
-//   - the link fault matrix: two virtual hours each under loss, duplication, corruption,
+//   - the link fault matrix: one virtual hour each under loss, duplication, corruption,
 //     jitter (reordering) and all of them together, with a link flap;
+//   - resource exhaustion: slowloris from eight hosts, a spoofed SYN flood, mDNS and ping
+//     floods while the clients carry on; the app must refuse work rather than fail, and
+//     afterwards serve every client again with its pools, slots and timers back where they
+//     were;
 //   - the long run: seven virtual days with one-hour leases (renewed every 30 minutes),
 //     light loss, a link flap every 12 hours and a burst where all clients start at once;
 //     pool, slot, timer and task counts sampled at quiet points on day 1 and day 7 must be
@@ -23,6 +27,7 @@
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/net/device.hpp>
 #include <vtr/net/host_adapters.hpp>
+#include <vtr/tcp/tcp.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/udp/udp.hpp>
 #include <vtr/virtio/net.hpp>
@@ -431,6 +436,120 @@ task<void> client(network& n, net::stack& st, buffer_pool& pool, shared_state& s
   }
 }
 
+// --- attackers ---------------------------------------------------------------------------
+
+struct attack_stats {
+  std::uint64_t slow_opened = 0, slow_failed = 0, syns = 0, queries = 0, pings = 0;
+};
+
+// Opens connections and sends a request head one byte at a time, five seconds apart, until
+// the server gives up on it; then again.
+task<void> slowloris(network& n, net::stack& st, buffer_pool& pool, io::ipv4_address server,
+                     attack_stats& as, io::cancel_token stop) {
+  static constexpr std::string_view head = "GET / HTTP/1.1\r\nHost: vtr.local\r\nX-Slow: ";
+  while (!stop.requested()) {
+    auto s = co_await st.tcp_connect({server, 80}, stop);
+    if (!s) {
+      ++as.slow_failed;
+      if (!co_await n.ex.sleep_for(milliseconds(500), stop))
+        co_return;
+      continue;
+    }
+    ++as.slow_opened;
+    for (std::size_t i = 0;; ++i) {
+      lease l = pool.try_acquire();
+      if (l.empty())
+        break;
+      l.append(1)[0] = static_cast<std::byte>(i < head.size() ? head[i] : 'x');
+      auto w = co_await s->write(std::move(l), stop);
+      if (!w.status || !co_await n.ex.sleep_for(seconds(5), stop))
+        break;
+      // The server answered (408) or closed: a write after its FIN fails soon.
+      if (const auto* c = st.connection_for(*s); !c || c->eof())
+        break;
+    }
+    s->close();
+  }
+}
+
+std::vector<std::byte> raw_ipv4(io::mac_address dst_mac, io::mac_address src_mac,
+                                io::ipv4_address src, io::ipv4_address dst, std::uint8_t proto,
+                                std::span<const std::byte> payload) {
+  std::vector<std::byte> f(14 + 20 + payload.size());
+  ethernet::write(f, {dst_mac, src_mac, ethernet::type_ipv4});
+  auto ipb = std::span(f).subspan(14);
+  ipb[0] = std::byte{0x45};
+  store_be16(ipb.data() + 2, static_cast<std::uint16_t>(20 + payload.size()));
+  ipb[8] = std::byte{64};
+  ipb[9] = std::byte{proto};
+  store_be32(ipb.data() + 12, src.value);
+  store_be32(ipb.data() + 16, dst.value);
+  store_be16(ipb.data() + 10, ip::checksum(ipb.first(20)));
+  std::memcpy(ipb.data() + 20, payload.data(), payload.size());
+  return f;
+}
+
+// SYNs from spoofed, unanswering addresses (200 a second), mDNS queries for vtr.local and
+// 1,000-byte pings (100 a second each), from one raw port.
+task<void> flood(network& n, sim::packet_port& port, buffer_pool& pool, io::ipv4_address server,
+                 io::mac_address server_mac, attack_stats& as, io::cancel_token stop) {
+  random::generator g(random::key{0x666c6f6f64, 1});
+  const io::mac_address mdns_mac{{0x01, 0x00, 0x5e, 0x00, 0x00, 0xfb}};
+  dns::name qn;
+  qn.assign("vtr.local");
+  auto send = [&](std::span<const std::byte> f) {
+    lease l = pool.try_acquire();
+    if (l.empty())
+      return;
+    std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
+    (void)port.try_transmit(std::move(l));
+  };
+  for (std::uint32_t tick = 0; !stop.requested(); ++tick) {
+    // Spoofed sources in .150 to .249, which nobody answers ARP for.
+    const auto spoofed = addr(static_cast<std::uint8_t>(150 + g.between(0, 99)));
+    tcp::segment syn;
+    syn.source_port = static_cast<std::uint16_t>(g.between(1024, 65535));
+    syn.destination_port = 80;
+    syn.sequence = tcp::seq{static_cast<std::uint32_t>(g.next())};
+    syn.flags = tcp::flag::syn;
+    syn.window = 65535;
+    syn.mss = 1460;
+    std::vector<std::byte> seg(tcp::header_length(syn));
+    tcp::write(seg, syn, spoofed, server);
+    send(raw_ipv4(server_mac, port.mac(), spoofed, server, ip::proto::tcp, seg));
+    ++as.syns;
+    if (tick % 2 == 0) {
+      std::byte q[64];
+      dns::writer w(q);
+      w.write_header({static_cast<std::uint16_t>(tick), 0, 1, 0, 0, 0});
+      w.write_question(qn, dns::type_a, dns::class_in);
+      std::vector<std::byte> u(udp::header_size + w.size());
+      std::memcpy(u.data() + udp::header_size, q, w.size());
+      udp::finish(u, static_cast<std::uint16_t>(tick % 4 ? 5353 : 40000 + tick % 1000), mdns::port,
+                  addr(99), mdns::group);
+      send(raw_ipv4(mdns_mac, port.mac(), addr(99), mdns::group, ip::proto::udp, u));
+      ++as.queries;
+      std::vector<std::byte> echo(8 + 1000);
+      echo[0] = std::byte{8};
+      store_be16(echo.data() + 6, static_cast<std::uint16_t>(tick));
+      store_be16(echo.data() + 2, ip::checksum(echo));
+      send(raw_ipv4(server_mac, port.mac(), addr(99), server, ip::proto::icmp, echo));
+      ++as.pings;
+    }
+    if (!co_await n.ex.sleep_for(milliseconds(5), stop))
+      co_return;
+  }
+}
+
+// Reads and drops what the segment delivers to the raw port.
+task<void> drain(sim::packet_port& port, buffer_pool& pool, io::cancel_token stop) {
+  while (!stop.requested()) {
+    auto r = co_await port.receive(pool.try_acquire(), stop);
+    if (!r.status && r.status.error() == io::error::canceled)
+      co_return;
+  }
+}
+
 // --- the world ---------------------------------------------------------------------------
 
 struct world_cfg {
@@ -440,7 +559,11 @@ struct world_cfg {
   client_cfg clients{minutes(30), minutes(90)};
   duration resolve_every = minutes(5);
   bool vouch_all = false;
+  unsigned attacker_hosts = 0; // hosts .100 and up, for the exhaustion scenario
 };
+
+constexpr std::uint8_t first_attacker_octet = 100;
+constexpr unsigned slow_per_attacker = 25;
 
 struct snapshot {
   std::uint32_t conn, resp, mdns, dhcp, tx, nic_rx, rx, reasm, bridge;
@@ -454,6 +577,13 @@ struct sim_world {
     n->add_host(resolver_octet);
     for (unsigned i = 0; i < client_hosts; ++i)
       n->add_host(static_cast<std::uint8_t>(first_client_octet + i));
+    for (unsigned i = 0; i < c.attacker_hosts; ++i) {
+      n->add_host(static_cast<std::uint8_t>(first_attacker_octet + i));
+      attacker_pools.push_back(std::make_unique<fixed_buffer_pool<2048, 64>>());
+    }
+    if (c.attacker_hosts)
+      flood_port =
+          std::make_unique<sim::packet_port>(n->seg, io::mac_address{{0x02, 0, 0, 0, 0, 0xee}});
     app = std::make_unique<app_host>(*n, c.seed);
     app->vouch_all = c.vouch_all;
     for (unsigned i = 0; i < client_hosts; ++i)
@@ -468,7 +598,26 @@ struct sim_world {
       run_for(seconds(1));
     VTR_ASSERT(n->ex.stats().live_tasks == 0);
     app.reset();
+    flood_port.reset();
     n.reset();
+  }
+
+  // Starts the attackers; stop_attack() ends them all and waits until they have.
+  void start_slowloris() {
+    const auto server = app->st->interface().address;
+    for (unsigned h = 0; h < cfg.attacker_hosts; ++h)
+      for (unsigned k = 0; k < slow_per_attacker; ++k)
+        n->ex.spawn(slowloris(*n, n->hosts[2 + client_hosts + h]->net, *attacker_pools[h], server,
+                              attack, attack_stop.token()));
+  }
+  void start_floods() {
+    n->ex.spawn(flood(*n, *flood_port, flood_pool, app->st->interface().address, app->mac, attack,
+                      attack_stop.token()));
+    n->ex.spawn(drain(*flood_port, flood_pool, attack_stop.token()));
+  }
+  void stop_attack() {
+    attack_stop.request_cancel();
+    run_for(seconds(5));
   }
 
   void start() {
@@ -588,7 +737,12 @@ struct sim_world {
 
   world_cfg cfg;
   std::vector<std::unique_ptr<fixed_buffer_pool<2048, 96>>> client_pools;
+  std::vector<std::unique_ptr<fixed_buffer_pool<2048, 64>>> attacker_pools;
+  fixed_buffer_pool<2048, 64> flood_pool;
   std::unique_ptr<network> n;
+  std::unique_ptr<sim::packet_port> flood_port;
+  attack_stats attack;
+  io::cancel_source attack_stop;
   std::unique_ptr<app_host> app;
   shared_state sh;
   dhcp_server_stats server_stats;
@@ -646,6 +800,77 @@ TEST_CASE("m1-sim: the link fault matrix, one virtual hour each, with a link fla
     CHECK_EQ(w.clients_served(), client_hosts * clients_per_host);
     CHECK_EQ(w.sh.gave_up, 0u);
     CHECK_EQ(w.app->link_events, 2u);
+  }
+}
+
+TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floods; recovery") {
+  world_cfg c;
+  c.seed = 5;
+  c.attacker_hosts = 8; // 200 slowloris connections against 32 slots
+  c.lease_seconds = 600;
+  c.clients = {minutes(1), minutes(4), instant{seconds(60).ns}};
+  sim_world w(c);
+  w.start();
+  w.run_for(minutes(10));
+  const snapshot before = w.quiet_snapshot();
+  const auto ok_before = w.sh.ok;
+  const auto& hs = w.app->a->http_stats;
+  const auto& ns = w.app->st->stats();
+  const auto rejected_before = hs.rejected_connections, timeouts_before = hs.timeouts;
+
+  auto attack_report = [&](const char* phase) {
+    w.report(phase);
+    std::fprintf(stderr,
+                 "    attack: slowloris opened %llu (failed %llu), SYNs %llu, mDNS queries %llu, "
+                 "pings %llu; app: http rejected %llu, timeouts %llu; syn evicted %llu, "
+                 "dropped %llu; no_buffer %llu, arp pending dropped %llu\n",
+                 static_cast<unsigned long long>(w.attack.slow_opened),
+                 static_cast<unsigned long long>(w.attack.slow_failed),
+                 static_cast<unsigned long long>(w.attack.syns),
+                 static_cast<unsigned long long>(w.attack.queries),
+                 static_cast<unsigned long long>(w.attack.pings),
+                 static_cast<unsigned long long>(hs.rejected_connections - rejected_before),
+                 static_cast<unsigned long long>(hs.timeouts - timeouts_before),
+                 static_cast<unsigned long long>(ns.tcp_syn_evicted),
+                 static_cast<unsigned long long>(ns.tcp_syn_dropped),
+                 static_cast<unsigned long long>(ns.no_buffer),
+                 static_cast<unsigned long long>(ns.arp_pending_dropped));
+  };
+  // Five minutes of slowloris: 200 connections that never finish a head, against 32 slots.
+  // The app times them out (head_timeout) and refuses what it cannot take.
+  w.start_slowloris();
+  w.run_for(minutes(5));
+  attack_report("slowloris");
+  CHECK(w.attack.slow_opened > 200u);
+  CHECK(hs.timeouts - timeouts_before > 100u);
+  // Five more with the floods added: spoofed SYNs, mDNS queries, 1,000-byte pings.
+  w.start_floods();
+  w.run_for(minutes(5));
+  const auto ok_during = w.sh.ok - ok_before;
+  attack_report("slowloris and floods");
+  // Refused, not failed: flood SYNs are dropped (no slot) or displace half-open ones.
+  CHECK(ns.tcp_syn_evicted + ns.tcp_syn_dropped > 50000u);
+  CHECK(w.app->dhcp->current() == dhcp::state::bound);
+
+  // Afterwards: every client is served again and nothing stayed allocated.
+  w.stop_attack();
+  std::fill(w.sh.client_succeeded.begin(), w.sh.client_succeeded.end(), false);
+  w.run_for(minutes(15));
+  w.report("after the attack");
+  std::fprintf(stderr, "    sessions ok during the attack: %llu\n",
+               static_cast<unsigned long long>(ok_during));
+  CHECK_EQ(w.clients_served(), client_hosts * clients_per_host);
+  CHECK_EQ(w.sh.wrong_answers, 0u);
+  const snapshot after = w.quiet_snapshot();
+  CHECK(after == before);
+  if (!(after == before)) {
+    std::fprintf(stderr,
+                 "    before: conn %u resp %u tx %u rx %u app_conns %zu timers %zu tasks %zu\n",
+                 before.conn, before.resp, before.tx, before.rx, before.app_conns, before.timers,
+                 before.tasks);
+    std::fprintf(
+        stderr, "    after:  conn %u resp %u tx %u rx %u app_conns %zu timers %zu tasks %zu\n",
+        after.conn, after.resp, after.tx, after.rx, after.app_conns, after.timers, after.tasks);
   }
 }
 

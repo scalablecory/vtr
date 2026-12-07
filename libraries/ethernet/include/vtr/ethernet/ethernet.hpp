@@ -156,11 +156,20 @@ public:
     return true;
   }
 
-  // Next time a pending resolution wants attention, for timers.
+  // Whether `ip` has an entry, complete or not (no side effects, unlike lookup()).
+  [[nodiscard]] bool known(io::ipv4_address ip) const noexcept {
+    for (auto& e : entries_)
+      if (e.valid && e.ip == ip)
+        return true;
+    return false;
+  }
+
+  // Next time a pending resolution wants attention, for timers: a retry, or giving up
+  // (service() reports the failure at the next_retry after the last request).
   [[nodiscard]] time::instant next_deadline() const noexcept {
     time::instant t = time::instant::max();
     for (auto& e : entries_)
-      if (e.valid && !e.complete && e.retries <= cfg_.max_retries && e.next_retry < t)
+      if (e.valid && !e.complete && e.next_retry < t)
         t = e.next_retry;
     return t;
   }

@@ -142,6 +142,16 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   the image. They cost about 1 KiB of code and nothing while idle; a composition that
   does not want them leaves out `discard_listener()` and `chargen_listener()`.
 
+- **Neighbor cache under pressure**: a full cache evicts the least recently used entry,
+  resolutions in progress included; frames parked on an evicted resolution are dropped at
+  once (they held transmit buffers forever before), and a resolution's give-up is a
+  scheduled deadline like its retries.
+- **Slowloris**: no per-peer limits in M1. Head (10 s) and idle (30 s) timeouts bound
+  each slow connection, and with 32 slots enough slow peers deny service while they last
+  (`m1_sim_exhaustion` measures it); the stack sheds the excess by dropping SYNs and
+  recovers fully afterwards. Per-peer caps and adaptive timeouts are candidates for the
+  phase 12 hardening work (not scheduled; the owner decides).
+
 ## Consequences
 Each of these costs code in compositions that link the native stack; the footprint gates
 record the totals. Free when unselected: reassembly memory (no pool, no slots used), keep-

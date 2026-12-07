@@ -42,6 +42,20 @@ unshare -Urn sh -c 'ip link add eth0 type dummy && ip addr add 192.168.100.1/24 
   and all of them together, each with a 30 s link flap. Every row: the lease renewed and
   kept across the flap (INIT-REBOOT), mDNS answers always the leased address, all 1,000
   clients served, no client gives up after five tries.
+- `m1_sim_exhaustion` (every preset): eight attacker hosts run 200 slowloris
+  connections (a request head one byte every 5 s) against the app's 32 connection slots
+  for five virtual minutes, then add a spoofed SYN flood (200 a second from addresses
+  nobody answers ARP for), mDNS queries and 1,000-byte pings (100 a second each) for five
+  more, while the 1,000 clients carry on. The app must stay bound and refuse what it
+  cannot take (head timeouts, SYNs dropped or displacing half-open ones); afterwards every
+  client is served again and pools, slots, timers and tasks at a quiet point equal the
+  pre-attack sample. First run: under slowloris the clients got 68 sessions through in
+  ten minutes (about 3,000 normally), mDNS answered 2 of 4 queries under the query flood,
+  and everything recovered. Fixed-slot servers lose to slowloris from enough addresses;
+  the requirement is that it is load shed, not a failure.
+  It found two neighbor-cache leaks: frames parked for an ARP resolution that the full
+  cache evicted were never released, and a resolution's final give-up was never
+  scheduled, so its frames waited for unrelated traffic.
 - `m1_sim_week` (label `long`, run by the linux-clang CI stage): seven and a half virtual
   days with one-hour leases (360 renewals), 0.2% loss and 200 us jitter, a link flap every
   12 hours, all clients starting within one second, about 89,000 sessions. Pool, slot,

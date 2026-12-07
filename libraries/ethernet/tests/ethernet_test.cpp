@@ -46,12 +46,18 @@ TEST_CASE("ethernet: neighbor cache resolves, expires, retries and evicts") {
   CHECK(c.lookup(ip1, t + seconds(61)).has_value()); // stale but usable, re-resolving
   CHECK(c.next_deadline() == t + seconds(61));
   int retries = 0, failures = 0;
-  for (int i = 0; i < 6; ++i)
+  for (int i = 0; i < 4; ++i)
     c.service(
         t + seconds(61 + i), [&](io::ipv4_address) { ++retries; },
         [&](io::ipv4_address) { ++failures; });
   CHECK_EQ(retries, 4); // the first request and three retries
+  // Giving up is scheduled too: a stack that sleeps until next_deadline() must wake to
+  // report the failure (and release what waited on the resolution).
+  CHECK(c.next_deadline() == t + seconds(65));
+  c.service(
+      t + seconds(65), [&](io::ipv4_address) { ++retries; }, [&](io::ipv4_address) { ++failures; });
   CHECK_EQ(failures, 1);
+  CHECK(c.next_deadline() == instant::max());
   CHECK(c.learn(ip2, m1, t, true));
   CHECK(c.learn(ip3, m1, t + seconds(1), true));
   c.lookup(ip3, t + seconds(2));

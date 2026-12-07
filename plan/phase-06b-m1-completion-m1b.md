@@ -92,8 +92,9 @@ Testing
       HTTP clients.
 - [x] Impairment matrix with `tc netem` in the namespace for the TAP and QEMU compositions.
       `interop_test.py --netem`: six rows, both directions (ingress through ifb).
-- [ ] Resource exhaustion: more clients than slots, pools empty, slowloris at scale, SYN
+- [x] Resource exhaustion: more clients than slots, pools empty, slowloris at scale, SYN
       flood; the composition degrades by refusing work and recovers afterwards.
+      `m1_sim_exhaustion` (the simulated composition, `examples/web-app/README.md`).
 - [ ] 24-hour soak of the bootable composition (item 7 of the M1b definition), with
       telemetry snapshots compared at start and end.
 
