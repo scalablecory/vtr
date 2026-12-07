@@ -109,7 +109,8 @@ C++26 facilities and C++ modules are not assumed. `tools/ci.sh all` runs every C
 
 ## Documentation
 
-- [PLAN.md](PLAN.md): phased roadmap, exit criteria and open decisions.
+- [PLAN.md](PLAN.md): roadmap index (status, ordering, milestones); phase work items,
+  exit criteria, milestone definitions and open decisions in [plan/](plan/).
 - [design/](design/README.md): architecture, principles, requirements, threat model and
   decision records.
 - [research/](research/README.md): how findings from other projects are recorded and traced

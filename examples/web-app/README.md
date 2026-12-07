@@ -1,6 +1,6 @@
 # web-app
 
-The M1 application (PLAN.md, "M1 definition"): it configures its address with DHCPv4 where
+The M1 application ([M1 definition](../../plan/milestones.md#m1-definition)): it configures its address with DHCPv4 where
 the composition owns addressing, answers mDNS for `vtr.local`, and serves HTTP/1.1 with a
 greeting and its uptime. Decision 0020.
 

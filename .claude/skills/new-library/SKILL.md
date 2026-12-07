@@ -69,7 +69,7 @@ If a composition selects the library, add or extend a footprint gate
   stated.
 - A decision record in `design/decisions/` for any policy or cost with alternatives,
   plus a row in its index.
-- `PLAN.md` checkboxes and "Last updated"; `libraries/README.md` table if the library is
-  new.
+- The checkbox in `plan/phase-NN-*.md`, and the status row and "Last updated" in
+  `PLAN.md`; `libraries/README.md` table if the library is new.
 - Moving PLAN scope between phases or marking a phase done with items open needs the
   owner's approval: ask, don't decide.

@@ -1,0 +1,67 @@
+# Open decisions and known risks
+
+## Open decisions
+
+Each is resolved by a decision record. The phase is the latest point at which it must be
+closed; a first cut may be needed earlier.
+
+| Decision | Close by |
+|---|---|
+| License, contribution policy, naming, release topology | 0 |
+| Error-handling and exception policy | 0 |
+| M1 architecture, QEMU machine and boot method | 0 |
+| Feature composition: library split versus options versus policy templates; cost budgets | 0, revisited each phase |
+| Shared buffer model | 1 |
+| Native I/O API shape | 1 |
+| Allocation API and heap topology | 1 (API), 7 (topology) |
+| Coroutine ABI and frame policy | 1 (first cut), 2 (freestanding) |
+| Timer architecture | 1 (interface), 2 (implementation) |
+| Runtime scheduling | 2 (single core), 7 (multicore) |
+| Platform abstraction | 3 (first cut), 8 (final) |
+| Shared-state and reclamation policy | 7 |
+| Locality policy | 7, revisited in 14 |
+| M1b scope: what is pulled forward, what stays deferred | 6b |
+| Entropy source and keyed hashing | 6b |
+| Benchmark commitments | 6b (M1 targets), 7 (comparisons) |
+| Standard-library compatibility for freestanding | 8 |
+| Crypto provider contracts | 10 |
+| Storage model | 12 |
+| Deployment and operations | 12 |
+| First physical NICs | 14 |
+
+## Known risks
+
+- **Scope.** This is many products. M1 is a narrow vertical slice through all of them, so
+  the libraries on its path start as correct subsets; the risk is that they are declared
+  finished there. This happened once: phases 4 to 6 were marked done without fuzzing or
+  benchmarks. Phase 6b completes them for the M1 scope, `tools/check-release` makes the
+  mechanical criteria a CI gate, and phases 7 and 9 extend the scope.
+- **Phase 6b growing without end.** It is the M1 scope finished, not new scope; anything
+  outside the M1b definition goes to a later phase. Performance work stops at the targets
+  in its decision record.
+- **M1 test networking.** QEMU's user-mode networking provides a DHCP server but does not
+  carry multicast, so the mDNS part of the M1 test needs TAP or bridged networking and a
+  DHCP server on the host side, likely inside a network namespace. The Linux TAP composition
+  needs the same. On the development machine this works without root (checked 2026-12-06):
+  `unshare -Urn` with a TAP device, a multicast route, dnsmasq as the DHCP server and QEMU
+  with KVM. CI runners may still forbid unprivileged user namespaces; checked in phase 0 so
+  it does not surface in phase 6.
+- **mDNS beside a host responder.** The Linux sockets composition shares UDP port 5353 with
+  any `avahi` or `systemd-resolved` already running, and two responders on one host can
+  conflict over names. Tests run it in a network namespace; behavior on a developer's own
+  machine needs a decision in phase 4.
+- **A lowest-common-denominator I/O contract.** Fitting io_uring sockets and a native stack
+  behind one stream and datagram contract could hide what each does best. The contract is
+  capability-based so backend-specific features stay reachable, and phase 7 tests that by
+  adding advanced io_uring features without changing the contract's core.
+- **Single-core design leaking into the multicore one.** M1 is single core. Ownership and
+  affinity contracts are still written in phases 1 and 2, and phase 7 must add multicore
+  without changing the single-core profile.
+- **Emulation is not hardware.** QEMU hides non-coherent DMA, real interrupt latency and
+  device quirks. Assumptions are recorded when made and verified in phase 14.
+- **Pay-for-use eroding as features arrive.** Mitigated by footprint and layout checks being
+  CI gates from phase 0 rather than later audits.
+- **From-scratch cryptography.** Nothing in phase 10 is production-ready until independently
+  reviewed.
+- **Unverified inputs.** Hardware details, standards lists and research leads in the proposal
+  are starting points and must be verified before they become requirements.

@@ -7,8 +7,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 M1 is reached (phases 0 to 6 done); next is phase 6b, milestone M1b (the M1-path
 libraries finished to their release criteria, plus the post-M1 review findings). See the
 status table in `PLAN.md`, which is the roadmap and the source of truth for scope and
-ordering. Update its checkboxes and "Last updated" date when
-work lands, and keep it consistent with `README.md` and the directory READMEs. The
+ordering. `PLAN.md` is the index (status, ordering, milestones); work items live in
+`plan/phase-NN-*.md`, milestone definitions in `plan/milestones.md`, the every-phase rules
+in `plan/rules.md`, and open decisions and risks in `plan/decisions-and-risks.md`. When
+work lands, tick its checkbox in the phase file and update the status row and "Last
+updated" date in `PLAN.md`; keep all of it consistent with `README.md` and the directory
+READMEs. The
 architecture proposal is imported as `design/architecture.md`. It is a draft; decision records in
 `design/decisions/` override it.
 
@@ -136,14 +140,15 @@ cross-library work.
 
 Commit regularly during development, without waiting to be asked:
 
-- Commit after each coherent unit of work: a completed `PLAN.md` checklist item, a decision
+- Commit after each coherent unit of work: a completed plan checklist item, a decision
   record, a new library skeleton, a passing test suite for a feature, a bug fix. Don't let
   several unrelated changes accumulate in the working tree, and don't end a session with
   finished work uncommitted.
 - Code commits should build and pass the tests that exist for what they touch. If a commit
   must land in a broken state (e.g. saving a long-running investigation), say so in the
   message.
-- Update `PLAN.md` checkboxes in the same commit as the work that completes them.
+- Update plan checkboxes (`plan/phase-NN-*.md`) and the `PLAN.md` status and date in the
+  same commit as the work that completes them.
 - Messages: short imperative subject naming the library or area (`buffer: add BufferSlice`,
   `plan: move io_uring into M1`), then a body explaining why when it isn't obvious.
 - Never commit build output, scratch probes, or anything under the session scratchpad.

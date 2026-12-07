@@ -1,0 +1,17 @@
+# Phase 8: Second architecture and constrained profile (M3)
+
+Goal: flush out architecture and hosted assumptions using emulation only.
+
+- [ ] AArch64 on the QEMU `virt` machine: boot, device tree, GIC, generic timer, VirtIO.
+      Attention to weak memory ordering and page-size variation.
+- [ ] `arch-x86`, `arch-arm` and `device-tree` factored out of what phases 3 and 8 wrote.
+- [ ] Multicore startup on both architectures, with one VirtIO queue pair per core.
+- [ ] A constrained profile on an emulated Cortex-M machine: startup, linker script, bounded
+      coroutine frames, timers, no heap, no MMU, no networking. QEMU does not model the
+      RP2350; the candidate is `mps2-an505`, which has the same Cortex-M33 core and TrustZone-M
+      (available in QEMU 8.2, checked 2026-12-06).
+
+Decisions to close: platform abstraction (final); standard-library compatibility for
+freestanding profiles.
+
+Exit criteria: M3 reached; the portable libraries are unmodified between architectures.

@@ -5,7 +5,7 @@ and the deviations. Dated; update the date of an entry when its scope changes. E
 of the verified errata for these documents is implemented specifically yet; entries say so
 where an erratum is known to matter.
 
-Phase 6b (milestone M1b in [PLAN.md](../../PLAN.md)) closes most deviations listed here for
+Phase 6b ([plan/phase-06b-m1-completion-m1b.md](../../plan/phase-06b-m1-completion-m1b.md), milestone M1b) closes most deviations listed here for
 the M1 scope: fragment reassembly, ICMP errors, IGMP leave, ongoing address defense, IPv4
 options, Nagle and delayed ACK, window scaling, challenge ACK throttling, a keyed ISN PRF,
 DHCP option overload, RELEASE and INIT-REBOOT, mDNS goodbye packets and NSEC, and virtio
