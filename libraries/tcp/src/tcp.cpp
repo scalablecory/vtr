@@ -485,6 +485,19 @@ void connection::process_data(const segment& s) noexcept {
   }
 }
 
+bool connection::on_icmp_error(io::error e, bool hard, seq quoted) noexcept {
+  if (state_ == state::closed || state_ == state::time_wait)
+    return false;
+  if (!(snd_una_ <= quoted && quoted < snd_max_))
+    return false; // RFC 5927 4.1: not a segment in flight
+  if (hard && state_ == state::syn_sent) {
+    enter_closed(e);
+    return true;
+  }
+  soft_error_ = e;
+  return true;
+}
+
 void connection::on_timer(time::instant now) noexcept {
   if (now >= time_wait_deadline_) {
     enter_closed(std::nullopt);
@@ -499,7 +512,7 @@ void connection::on_timer(time::instant now) noexcept {
       if (retries_ > (syn_state ? cfg_.max_syn_retransmissions : cfg_.max_retransmissions)) {
         if (!syn_state)
           rst_now_ = true;
-        enter_closed(io::error::timed_out);
+        enter_closed(soft_error_.value_or(io::error::timed_out));
         return;
       }
       ++stats_.timeouts;

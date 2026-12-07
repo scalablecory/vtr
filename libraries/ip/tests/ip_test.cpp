@@ -1,3 +1,5 @@
+#include <cstring>
+#include <vector>
 #include <vtr/ip/ipv4.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -51,4 +53,130 @@ TEST_CASE("ip: routing decision for one interface") {
   CHECK(c.subnet_broadcast() == io::ipv4_address::from_octets(10, 0, 2, 255));
   ip::interface_config none{};
   CHECK(!none.configured());
+}
+
+#include <vtr/ip/reassembly.hpp>
+
+namespace {
+std::vector<std::byte> bytes_of(std::initializer_list<int> v) {
+  std::vector<std::byte> r;
+  for (int x : v)
+    r.push_back(static_cast<std::byte>(x));
+  return r;
+}
+std::vector<std::byte> pattern(std::size_t n, int seed) {
+  std::vector<std::byte> r(n);
+  for (std::size_t i = 0; i < n; ++i)
+    r[i] = static_cast<std::byte>((i * 7 + static_cast<std::size_t>(seed)) & 0xff);
+  return r;
+}
+} // namespace
+
+TEST_CASE("ip: options are validated, unknown ones skipped, source routes flagged") {
+  using V = ip::options_verdict;
+  CHECK(ip::check_options({}) == V::ok);
+  CHECK(ip::check_options(bytes_of({1, 1, 1, 0})) == V::ok);
+  CHECK(ip::check_options(bytes_of({0, 0xff, 0xff, 0xff})) == V::ok);    // after EOL: ignored
+  CHECK(ip::check_options(bytes_of({7, 7, 4, 0, 0, 0, 0, 0})) == V::ok); // record route
+  CHECK(ip::check_options(bytes_of({0x99, 4, 1, 2})) == V::ok);          // unknown, well formed
+  CHECK(ip::check_options(bytes_of({0x99, 1, 0, 0})) == V::malformed);   // length < 2
+  CHECK(ip::check_options(bytes_of({0x99, 9, 0, 0})) == V::malformed);   // past the end
+  CHECK(ip::check_options(bytes_of({1, 1, 1, 0x99})) == V::malformed);   // no length byte
+  CHECK(ip::check_options(bytes_of({131, 7, 4, 10, 0, 0, 1, 0})) == V::source_route);
+  CHECK(ip::check_options(bytes_of({1, 137, 7, 4, 10, 0, 0, 1})) == V::source_route);
+}
+
+TEST_CASE("ip: fragment tracker reassembles in any order") {
+  const auto data = pattern(3000, 1);
+  std::vector<std::byte> buf(4096);
+  using R = ip::fragment_tracker::result;
+  for (int order = 0; order < 3; ++order) {
+    ip::fragment_tracker t;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> parts = {
+        {0, 1480}, {1480, 1480}, {2960, 40}};
+    if (order == 1)
+      std::swap(parts[0], parts[2]);
+    if (order == 2)
+      std::swap(parts[1], parts[2]);
+    R last = R::incomplete;
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+      auto [off, len] = parts[i];
+      last = t.add(buf, off, std::span(data).subspan(off, len), off + len < 3000);
+      if (i + 1 < parts.size())
+        CHECK(last == R::incomplete);
+    }
+    CHECK(last == R::complete);
+    CHECK_EQ(t.payload_length(), 3000u);
+    CHECK(std::memcmp(buf.data(), data.data(), 3000) == 0);
+    CHECK(t.have_first());
+  }
+}
+
+TEST_CASE("ip: fragment tracker rejects overlaps and contradictions, ignores duplicates") {
+  const auto data = pattern(2000, 2);
+  std::vector<std::byte> buf(2048);
+  using R = ip::fragment_tracker::result;
+  {
+    ip::fragment_tracker t; // exact duplicate is harmless
+    CHECK(t.add(buf, 0, std::span(data).first(800), true) == R::incomplete);
+    CHECK(t.add(buf, 0, std::span(data).first(800), true) == R::incomplete);
+    CHECK(t.add(buf, 800, std::span(data).subspan(800, 200), false) == R::complete);
+  }
+  {
+    ip::fragment_tracker t; // same range, different bytes: an overlap attack
+    CHECK(t.add(buf, 0, std::span(data).first(800), true) == R::incomplete);
+    auto other = pattern(800, 9);
+    CHECK(t.add(buf, 0, other, true) == R::overlap);
+  }
+  {
+    ip::fragment_tracker t; // partial overlap
+    CHECK(t.add(buf, 0, std::span(data).first(808), true) == R::incomplete);
+    CHECK(t.add(buf, 800, std::span(data).subspan(800, 200), false) == R::overlap);
+  }
+  {
+    ip::fragment_tracker t; // two different ends
+    CHECK(t.add(buf, 800, std::span(data).subspan(800, 200), false) == R::incomplete);
+    CHECK(t.add(buf, 1600, std::span(data).subspan(1600, 200), false) == R::inconsistent);
+  }
+  {
+    ip::fragment_tracker t; // data past a known end
+    CHECK(t.add(buf, 0, std::span(data).first(400), false) == R::complete);
+    ip::fragment_tracker u;
+    CHECK(u.add(buf, 8, std::span(data).first(400), false) == R::incomplete);
+    CHECK(u.add(buf, 800, std::span(data).subspan(0, 8), true) == R::inconsistent);
+  }
+  {
+    ip::fragment_tracker t; // non-final fragment not a multiple of 8, or too big
+    CHECK(t.add(buf, 0, std::span(data).first(801), true) == R::inconsistent);
+    CHECK(t.add(buf, 2040, std::span(data).first(16), true) == R::too_big);
+  }
+  {
+    ip::fragment_tracker t; // too many disjoint pieces
+    R r = R::incomplete;
+    for (std::uint32_t i = 0; i < 9 && r == R::incomplete; ++i)
+      r = t.add(buf, i * 16, std::span(data).first(8), true);
+    CHECK(r == R::too_many_holes);
+  }
+}
+
+TEST_CASE("ip: ICMP error parsing needs the quoted header and 8 bytes") {
+  std::byte msg[8 + 20 + 8]{};
+  msg[0] = std::byte{3};
+  msg[1] = std::byte{3};
+  ip::header h;
+  h.total_length = 28;
+  h.protocol = ip::proto::udp;
+  h.source = io::ipv4_address::from_octets(10, 0, 0, 1);
+  h.destination = io::ipv4_address::from_octets(10, 0, 0, 2);
+  ip::write(std::span(msg).subspan(8), h);
+  store_be16(msg + 28, 5353);
+  store_be16(msg + 30, 9);
+  auto e = ip::icmp::parse_error(msg, io::ipv4_address::from_octets(10, 0, 0, 2));
+  REQUIRE(e.has_value());
+  CHECK_EQ(e->code, 3);
+  CHECK(e->original_source == h.source);
+  CHECK_EQ(load_be16(e->transport.data()), 5353);
+  CHECK(!ip::icmp::parse_error(std::span(msg).first(30), {}).has_value());
+  msg[0] = std::byte{8}; // echo request is not an error
+  CHECK(!ip::icmp::parse_error(msg, {}).has_value());
 }

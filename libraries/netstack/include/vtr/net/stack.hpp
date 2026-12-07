@@ -23,8 +23,9 @@
 #include <vtr/io/completion.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/ip/ipv4.hpp>
+#include <vtr/ip/reassembly.hpp>
 #include <vtr/pools/buffer_pool.hpp>
-#include <vtr/random/siphash.hpp>
+#include <vtr/random/generator.hpp>
 #include <vtr/tcp/tcp.hpp>
 #include <vtr/time/time.hpp>
 
@@ -46,6 +47,12 @@ struct stack_config {
   std::uint32_t tcp_rx_buffer = default_tcp_buffer;
   std::uint32_t tcp_tx_buffer = default_tcp_buffer;
   bool verify_checksums = true;
+  // ICMP errors we generate (port and protocol unreachable, reassembly time exceeded) are
+  // limited by a token bucket (decision 0022).
+  unsigned icmp_errors_per_second = 10;
+  unsigned icmp_error_burst = 10;
+  // Fragments of one datagram must all arrive within this time (decision 0022).
+  time::duration reassembly_timeout = time::seconds(30);
 };
 
 struct stack_stats {
@@ -53,6 +60,21 @@ struct stack_stats {
                 bad_tcp = 0, bad_udp = 0, fragments_dropped = 0, arp_requests = 0, arp_replies = 0,
                 arp_pending_dropped = 0, icmp_echo = 0, udp_queue_drops = 0, tcp_resets_sent = 0,
                 tcp_syn_dropped = 0, no_buffer = 0;
+  // IPv4 options and reassembly.
+  std::uint64_t bad_options = 0, source_routed_dropped = 0, fragments_received = 0, reassembled = 0,
+                reassembly_timeouts = 0, reassembly_overlaps = 0, reassembly_evictions = 0;
+  // ICMP.
+  std::uint64_t icmp_errors_sent = 0, icmp_errors_rate_limited = 0, icmp_errors_received = 0,
+                icmp_errors_ignored = 0, udp_no_port = 0, unknown_protocol = 0;
+  // IGMP and ARP address defense (RFC 5227 2.4).
+  std::uint64_t igmp_reports = 0, igmp_leaves = 0, address_defended = 0, address_conflicts = 0;
+};
+
+// The last ICMP error a UDP socket received (RFC 1122 4.1.3.3).
+struct udp_error {
+  std::uint8_t type = 0, code = 0;
+  io::ipv4_endpoint destination{}; // where the offending datagram went
+  io::ipv4_address reporter{};
 };
 
 struct wake_hook : list_hook {};
@@ -76,6 +98,7 @@ inline constexpr std::size_t udp_queue = 8;
 inline constexpr std::size_t accept_backlog = 8;
 inline constexpr std::size_t arp_pending = 16;
 inline constexpr std::size_t max_groups = 4;
+inline constexpr std::size_t max_reassembly = 4;
 
 struct handle_id {
   std::uint16_t index = 0xffff;
@@ -257,6 +280,8 @@ public:
   }
   send_awaiter send_to(vtr::lease l, io::ipv4_endpoint to, io::cancel_token t = {}) noexcept;
   [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept;
+  // The last ICMP error reported for a datagram this socket sent, if any; clears it.
+  std::optional<udp_error> take_error() noexcept;
   void close() noexcept;
 
 private:
@@ -299,12 +324,25 @@ public:
   void configure(const ip::interface_config& c) noexcept;
   [[nodiscard]] const ip::interface_config& interface() const noexcept { return cfg_.ip; }
   [[nodiscard]] io::mac_address mac() const noexcept { return cfg_.mac; }
-  // Accept and report membership of a multicast group (IGMPv2).
+  // Accept and report membership of a multicast group (IGMPv2, RFC 2236): an unsolicited
+  // report now and one repeat, delayed random responses to queries, suppression when
+  // another member reports first.
   bool join_group(io::ipv4_address g) noexcept;
+  // Leaves a group: stops accepting it and sends a Leave to 224.0.0.2 if we were the last
+  // host to report it (no Leave while an IGMPv1 querier is present).
+  void leave_group(io::ipv4_address g) noexcept;
   // RFC 5227 address probe: sends an ARP probe for `a`; conflict() reports whether any
   // other host claimed `a` since.
   void probe_address(io::ipv4_address a) noexcept;
   [[nodiscard]] bool probe_conflict() const noexcept { return probe_conflict_; }
+  // RFC 5227 2.4 ongoing defense of the configured address: the first conflicting ARP is
+  // answered by one announcement (policy b); a second within 10 s means the address is
+  // lost: address_lost() turns true and stays true until the next configure().
+  [[nodiscard]] bool address_lost() const noexcept { return address_lost_; }
+
+  // Enables IPv4 reassembly into leases from `pool`; each lease bounds the largest datagram
+  // (capacity minus 20 header bytes). Without it, fragments are dropped and counted.
+  void enable_reassembly(buffer_pool& pool) noexcept { reasm_pool_ = &pool; }
 
   // Sockets.
   io::result<udp_socket> udp_bind(std::uint16_t port) noexcept;
@@ -377,6 +415,21 @@ private:
     datagram queue[detail::udp_queue]{};
     std::uint8_t head = 0, count = 0;
     wait_node* reader = nullptr;
+    udp_error error{};
+    bool has_error = false;
+  };
+  struct reasm_slot {
+    vtr::lease buf; // 20-byte IPv4 header, then the payload being reassembled
+    io::ipv4_address source{}, destination{};
+    std::uint16_t id = 0;
+    std::uint8_t protocol = 0;
+    time::instant deadline = time::instant::max();
+    ip::fragment_tracker tracker{};
+  };
+  struct group_slot {
+    io::ipv4_address group{};
+    time::instant report_at = time::instant::max(); // pending (delayed or repeat) report
+    bool last_reporter = false;
   };
   struct pending_frame {
     vtr::lease frame; // complete Ethernet frame missing only the destination MAC
@@ -426,11 +479,21 @@ private:
 
   void on_arp(std::span<const std::byte> p) noexcept;
   void on_ipv4(vtr::lease& frame, std::span<const std::byte> p, bool l2_multicast) noexcept;
+  void deliver(vtr::lease& frame, const ip::parsed& pk) noexcept;
+  void on_fragment(const ip::parsed& pk) noexcept;
+  void expire_reassembly(time::instant now) noexcept;
   void on_icmp(const ip::parsed& pk) noexcept;
+  void on_icmp_error(const ip::icmp::error_info& e) noexcept;
   void on_igmp(const ip::parsed& pk) noexcept;
   void on_udp(vtr::lease& frame, const ip::parsed& pk) noexcept;
   void on_tcp(const ip::parsed& pk) noexcept;
   void send_reset(const ip::parsed& pk, const tcp::segment& s) noexcept;
+  // ICMP error about the datagram `pk` (its header precedes pk.payload in memory: a frame
+  // or a reassembly lease), rate limited; checks the RFC 1122 3.2.2 rules itself.
+  void send_icmp_error(std::uint8_t type, std::uint8_t code, const ip::parsed& pk) noexcept;
+  bool icmp_token(time::instant now) noexcept;
+  void send_igmp(std::uint8_t type, io::ipv4_address group, io::ipv4_address dst) noexcept;
+  void service_groups(time::instant now) noexcept;
 
   // TCP
   std::optional<std::uint16_t> alloc_conn() noexcept;
@@ -461,7 +524,17 @@ private:
   conn_slot conns_[detail::max_connections]{};
   listener_slot listeners_[detail::max_listeners]{};
   udp_slot udps_[detail::max_udp]{};
-  io::ipv4_address groups_[detail::max_groups]{};
+  group_slot groups_[detail::max_groups]{};
+  time::instant igmpv1_querier_until_{};
+  random::generator rng_;
+  buffer_pool* reasm_pool_ = nullptr;
+  reasm_slot reasm_[detail::max_reassembly]{};
+  // ICMP error token bucket, in tokens scaled by 1000 for sub-token refill.
+  std::uint64_t icmp_tokens_ = 0;
+  time::instant icmp_refill_{};
+  time::instant last_defense_{};
+  bool defended_once_ = false;
+  bool address_lost_ = false;
   intrusive_list<wait_node, wake_hook> wake_list_;
   std::span<std::byte> tcp_memory_;
   time::instant next_deadline_ = time::instant::max();

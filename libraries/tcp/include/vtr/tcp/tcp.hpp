@@ -200,6 +200,12 @@ public:
 
   // Processes one inbound segment for this connection.
   void on_segment(const segment& s, time::instant now) noexcept;
+  // An ICMP error quoting one of our segments with sequence number `quoted`. Ignored unless
+  // SND.UNA <= quoted < SND.NXT (RFC 5927 4.1). `hard` errors (protocol or port
+  // unreachable) abort a connection in SYN-SENT; otherwise the error is soft (RFC 5461):
+  // remembered and reported only if the connection later times out (RFC 1122 4.2.3.9).
+  // Returns true if the error was accepted.
+  bool on_icmp_error(io::error e, bool hard, seq quoted) noexcept;
   // Handles expired timers.
   void on_timer(time::instant now) noexcept;
   [[nodiscard]] time::instant next_deadline() const noexcept;
@@ -289,6 +295,7 @@ private:
   unsigned dup_acks_ = 0;
   bool established_once_ = false;
   std::optional<io::error> error_{};
+  std::optional<io::error> soft_error_{};
   connection_stats stats_{};
 };
 

@@ -12,7 +12,12 @@ constexpr std::uint32_t frame_headroom = 0;
 constexpr std::size_t max_frame = 1514;
 
 // Domain-separation constants for the subkeys derived from stack_config::secret.
-constexpr std::uint64_t purpose_isn = 0x69736e, purpose_port = 0x706f7274;
+constexpr std::uint64_t purpose_isn = 0x69736e, purpose_port = 0x706f7274, purpose_rng = 0x726e67;
+constexpr time::duration defend_interval = time::seconds(10);        // RFC 5227 DEFEND_INTERVAL
+constexpr time::duration igmp_unsolicited = time::seconds(10);       // RFC 2236 8.10
+constexpr time::duration igmpv1_router_timeout = time::seconds(400); // RFC 2236 8.12
+const io::ipv4_address all_routers = io::ipv4_address::from_octets(224, 0, 0, 2);
+const io::ipv4_address all_systems = io::ipv4_address::from_octets(224, 0, 0, 1);
 constexpr std::uint16_t ephemeral_min = 49152, ephemeral_count = 16384; // RFC 6335
 } // namespace
 
@@ -20,7 +25,8 @@ stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_poo
              std::span<std::byte> tcp_memory) noexcept
     : cfg_(cfg), isn_key_(random::derive(cfg.secret, purpose_isn)),
       port_key_(random::derive(cfg.secret, purpose_port)), clock_(clock), pool_(&tx_pool),
-      tcp_memory_(tcp_memory) {
+      rng_(random::derive(cfg.secret, purpose_rng)), tcp_memory_(tcp_memory) {
+  icmp_tokens_ = std::uint64_t{cfg_.icmp_error_burst} * 1000;
   VTR_ASSERT(tcp_memory.size() >= tcp_memory_needed(cfg));
   if (cfg_.tcp.mss > 1460)
     cfg_.tcp.mss = 1460;
@@ -116,6 +122,10 @@ void stack::recompute_deadline() noexcept {
   for (auto& c : conns_)
     if (c.in_use)
       t = std::min(t, c.c.next_deadline());
+  for (auto& r : reasm_)
+    t = std::min(t, r.deadline);
+  for (auto& g : groups_)
+    t = std::min(t, g.report_at);
   next_deadline_ = t;
 }
 
@@ -134,6 +144,8 @@ void stack::service_timers(time::instant now) noexcept {
     flush_conn(c);
     after_change(c);
   }
+  expire_reassembly(now);
+  service_groups(now);
   recompute_deadline();
 }
 
@@ -253,30 +265,82 @@ void stack::send_arp(ethernet::arp_op op, io::mac_address dst_mac, io::ipv4_addr
 }
 
 void stack::configure(const ip::interface_config& c) noexcept {
+  const bool changed = c.address != cfg_.ip.address;
   cfg_.ip = c;
   arp_.clear();
-  if (c.configured()) // gratuitous ARP announcement (RFC 5227 section 3)
+  address_lost_ = false;
+  defended_once_ = false;
+  if (c.configured()) { // gratuitous ARP announcement (RFC 5227 section 3)
     send_arp(ethernet::arp_op::request, io::mac_address::broadcast(), c.address, {}, c.address);
+    // Report memberships again from the new address.
+    if (changed)
+      for (auto& g : groups_)
+        if (!g.group.is_any())
+          g.report_at = clock_.now();
+  }
+  recompute_deadline();
+}
+
+// --- IGMPv2 (RFC 2236) --------------------------------------------------------------------------
+
+void stack::send_igmp(std::uint8_t type, io::ipv4_address group, io::ipv4_address dst) noexcept {
+  if (vtr::lease f = begin_ipv4(ip::igmp::size); !f.empty()) {
+    ip::igmp::write(f.append(ip::igmp::size), type, group);
+    finish_ipv4(f, ip::proto::igmp, cfg_.ip.address, dst, 1);
+    send_ipv4(std::move(f), dst);
+  }
 }
 
 bool stack::join_group(io::ipv4_address g) noexcept {
   if (!g.is_multicast())
     return false;
   for (auto& x : groups_)
-    if (x == g)
+    if (x.group == g)
       return true;
   for (auto& x : groups_) {
-    if (x.is_any()) {
-      x = g;
-      if (vtr::lease f = begin_ipv4(ip::igmp::size); !f.empty()) {
-        ip::igmp::write(f.append(ip::igmp::size), ip::igmp::v2_report, g);
-        finish_ipv4(f, ip::proto::igmp, cfg_.ip.address, g, 1);
-        send_ipv4(std::move(f), g);
-      }
-      return true;
+    if (!x.group.is_any())
+      continue;
+    x.group = g;
+    // Unsolicited report now, repeated once after a random delay up to the Unsolicited
+    // Report Interval (RFC 2236 3), in case the first is lost. 224.0.0.1 is never reported.
+    if (g != all_systems) {
+      ++stats_.igmp_reports;
+      send_igmp(igmpv1_querier_until_ > clock_.now() ? ip::igmp::v1_report : ip::igmp::v2_report, g,
+                g);
+      x.last_reporter = true;
+      x.report_at = clock_.now() + time::microseconds(rng_.between(1, igmp_unsolicited.count_us()));
+      recompute_deadline();
     }
+    return true;
   }
   return false;
+}
+
+void stack::leave_group(io::ipv4_address g) noexcept {
+  for (auto& x : groups_) {
+    if (x.group != g || g.is_any())
+      continue;
+    // RFC 2236 3: send a Leave if we were the last host to report, and no v1 querier is
+    // present (v1 has no Leave).
+    if (x.last_reporter && igmpv1_querier_until_ <= clock_.now() && g != all_systems) {
+      ++stats_.igmp_leaves;
+      send_igmp(ip::igmp::leave, g, all_routers);
+    }
+    x = group_slot{};
+  }
+  recompute_deadline();
+}
+
+void stack::service_groups(time::instant now) noexcept {
+  for (auto& x : groups_) {
+    if (x.group.is_any() || now < x.report_at)
+      continue;
+    x.report_at = time::instant::max();
+    ++stats_.igmp_reports;
+    send_igmp(igmpv1_querier_until_ > now ? ip::igmp::v1_report : ip::igmp::v2_report, x.group,
+              x.group);
+    x.last_reporter = true;
+  }
 }
 
 void stack::probe_address(io::ipv4_address a) noexcept {
@@ -327,6 +391,21 @@ void stack::on_arp(std::span<const std::byte> p) noexcept {
     probe_conflict_ = true; // simultaneous probe (RFC 5227 2.1.1)
   if (!cfg_.ip.configured())
     return;
+  if (a->sender_ip == cfg_.ip.address && a->sender_mac != cfg_.mac) {
+    // RFC 5227 2.4: someone else claims our address. Policy (b): defend once with an
+    // announcement; a second conflict within DEFEND_INTERVAL means we must stop using it.
+    ++stats_.address_conflicts;
+    if (defended_once_ && now - last_defense_ < defend_interval) {
+      address_lost_ = true;
+    } else {
+      defended_once_ = true;
+      last_defense_ = now;
+      ++stats_.address_defended;
+      send_arp(ethernet::arp_op::request, io::mac_address::broadcast(), cfg_.ip.address, {},
+               cfg_.ip.address);
+    }
+    return; // never learn a mapping for our own address
+  }
   const bool to_us = a->target_ip == cfg_.ip.address;
   if (arp_.learn(a->sender_ip, a->sender_mac, now, to_us))
     flush_pending(a->sender_ip, a->sender_mac);
@@ -343,7 +422,7 @@ bool stack::accepts(io::ipv4_address dst, bool l2_multicast) const noexcept {
     if (dst == io::ipv4_address::from_octets(224, 0, 0, 1))
       return true;
     for (auto& g : groups_)
-      if (g == dst)
+      if (g.group == dst)
         return true;
     return false;
   }
@@ -361,40 +440,279 @@ void stack::on_ipv4(vtr::lease& frame, std::span<const std::byte> p, bool l2_mul
     ++stats_.bad_ip;
     return;
   }
-  if (pk->h.is_fragment()) {
-    ++stats_.fragments_dropped;
-    return;
-  }
   if (!accepts(pk->h.destination, l2_multicast) || pk->h.source.is_multicast() ||
       pk->h.source.is_broadcast()) {
     ++stats_.rx_dropped;
     return;
   }
-  switch (pk->h.protocol) {
+  switch (ip::check_options(pk->options)) {
+  case ip::options_verdict::ok:
+    break;
+  case ip::options_verdict::malformed:
+    ++stats_.bad_options;
+    return;
+  case ip::options_verdict::source_route:
+    ++stats_.source_routed_dropped; // RFC 7126 4.3/4.4, decision 0022
+    return;
+  }
+  if (pk->h.is_fragment()) {
+    on_fragment(*pk);
+    return;
+  }
+  deliver(frame, *pk);
+}
+
+void stack::deliver(vtr::lease& frame, const ip::parsed& pk) noexcept {
+  switch (pk.h.protocol) {
   case ip::proto::icmp:
-    on_icmp(*pk);
+    on_icmp(pk);
     break;
   case ip::proto::igmp:
-    on_igmp(*pk);
+    on_igmp(pk);
     break;
   case ip::proto::udp:
-    on_udp(frame, *pk);
+    on_udp(frame, pk);
     break;
   case ip::proto::tcp:
-    on_tcp(*pk);
+    on_tcp(pk);
     break;
   default:
-    ++stats_.rx_dropped;
+    ++stats_.unknown_protocol;
+    send_icmp_error(ip::icmp::dest_unreachable, ip::icmp::protocol_unreachable, pk);
   }
+}
+
+// --- reassembly (RFC 791 3.2, RFC 1122 3.3.2; policy in decision 0022) -------------------------
+
+void stack::on_fragment(const ip::parsed& pk) noexcept {
+  ++stats_.fragments_received;
+  if (!reasm_pool_) {
+    ++stats_.fragments_dropped;
+    return;
+  }
+  const time::instant now = clock_.now();
+  reasm_slot* slot = nullptr;
+  for (auto& r : reasm_)
+    if (!r.buf.empty() && r.source == pk.h.source && r.destination == pk.h.destination &&
+        r.id == pk.h.id && r.protocol == pk.h.protocol) {
+      slot = &r;
+      break;
+    }
+  if (!slot) {
+    for (auto& r : reasm_)
+      if (r.buf.empty()) {
+        slot = &r;
+        break;
+      }
+    if (!slot) { // every slot busy: evict the datagram that started first
+      slot = &reasm_[0];
+      for (auto& r : reasm_)
+        if (r.deadline < slot->deadline)
+          slot = &r;
+      ++stats_.reassembly_evictions;
+      ++stats_.fragments_dropped;
+      slot->buf.reset();
+    }
+    slot->buf = reasm_pool_->try_acquire();
+    if (slot->buf.empty() || slot->buf.capacity() <= ip::header_size) {
+      slot->buf.reset();
+      ++stats_.no_buffer;
+      ++stats_.fragments_dropped;
+      return;
+    }
+    slot->source = pk.h.source;
+    slot->destination = pk.h.destination;
+    slot->id = pk.h.id;
+    slot->protocol = pk.h.protocol;
+    slot->deadline = now + cfg_.reassembly_timeout;
+    slot->tracker.reset();
+    slot->buf.clear(0);
+    (void)slot->buf.append(ip::header_size); // the header slot; payload follows
+    recompute_deadline();
+  }
+  // The active region is the 20-byte header slot at offset 0; the payload area is the rest
+  // of the storage.
+  const std::size_t cap = slot->buf.capacity() - ip::header_size;
+  std::span<std::byte> area{slot->buf.bytes().data() + ip::header_size, cap};
+  const auto res = slot->tracker.add(area, std::uint32_t{pk.h.fragment_offset} * 8, pk.payload,
+                                     pk.h.more_fragments);
+  using R = ip::fragment_tracker::result;
+  if (res == R::incomplete)
+    return;
+  if (res != R::complete) {
+    if (res == R::overlap)
+      ++stats_.reassembly_overlaps;
+    ++stats_.fragments_dropped;
+    slot->buf.reset();
+    slot->deadline = time::instant::max();
+    return;
+  }
+  // Complete: write a header in front of the payload and deliver from the lease.
+  ++stats_.reassembled;
+  vtr::lease d = std::move(slot->buf);
+  slot->deadline = time::instant::max();
+  const std::uint32_t total = ip::header_size + slot->tracker.payload_length();
+  d.clear(0);
+  auto all = d.append(total);
+  ip::header h;
+  h.total_length = static_cast<std::uint16_t>(total);
+  h.id = pk.h.id;
+  h.ttl = pk.h.ttl;
+  h.protocol = pk.h.protocol;
+  h.source = pk.h.source;
+  h.destination = pk.h.destination;
+  ip::write(all, h);
+  auto whole = ip::parse(all, false);
+  if (whole)
+    deliver(d, *whole);
+}
+
+void stack::expire_reassembly(time::instant now) noexcept {
+  for (auto& r : reasm_) {
+    if (r.buf.empty() || now < r.deadline)
+      continue;
+    ++stats_.reassembly_timeouts;
+    ++stats_.fragments_dropped;
+    // RFC 1122 3.3.2: time exceeded (reassembly) to the source if fragment zero arrived;
+    // quote the header and the first 8 bytes of what we have.
+    if (r.tracker.have_first()) {
+      ip::header h;
+      h.total_length = static_cast<std::uint16_t>(ip::header_size + 8);
+      h.id = r.id;
+      h.protocol = r.protocol;
+      h.source = r.source;
+      h.destination = r.destination;
+      r.buf.clear(0);
+      auto b = r.buf.append(std::min<std::uint32_t>(ip::header_size + 8, r.buf.capacity()));
+      if (b.size() >= ip::header_size + 8) {
+        ip::write(b.first(ip::header_size), h);
+        if (auto q = ip::parse(b.first(ip::header_size + 8), false))
+          send_icmp_error(ip::icmp::time_exceeded, ip::icmp::reassembly_time_exceeded, *q);
+      }
+    }
+    r.buf.reset();
+    r.deadline = time::instant::max();
+  }
+}
+
+// --- ICMP ---------------------------------------------------------------------------------------
+
+bool stack::icmp_token(time::instant now) noexcept {
+  const std::uint64_t cap = std::uint64_t{cfg_.icmp_error_burst} * 1000;
+  if (now > icmp_refill_) {
+    const auto ms = static_cast<std::uint64_t>((now - icmp_refill_).count_ms());
+    if (ms > 0) {
+      icmp_tokens_ = std::min(cap, icmp_tokens_ + ms * cfg_.icmp_errors_per_second);
+      icmp_refill_ = icmp_refill_ + time::milliseconds(static_cast<std::int64_t>(ms));
+    }
+  }
+  if (icmp_tokens_ < 1000)
+    return false;
+  icmp_tokens_ -= 1000;
+  return true;
+}
+
+void stack::send_icmp_error(std::uint8_t type, std::uint8_t code, const ip::parsed& pk) noexcept {
+  // RFC 1122 3.2.2: never about an ICMP error, a datagram to a broadcast or multicast
+  // address, a non-initial fragment, or from a source that is not a unique host.
+  if (!cfg_.ip.configured() || pk.h.destination != cfg_.ip.address || pk.h.fragment_offset != 0 ||
+      pk.h.source.is_any() || pk.h.source.is_broadcast() || pk.h.source.is_multicast() ||
+      pk.h.source == cfg_.ip.subnet_broadcast() || (pk.h.source.value >> 24) == 127)
+    return;
+  if (pk.h.protocol == ip::proto::icmp &&
+      (pk.payload.empty() || ip::icmp::is_error(std::to_integer<std::uint8_t>(pk.payload[0]))))
+    return;
+  if (!icmp_token(clock_.now())) {
+    ++stats_.icmp_errors_rate_limited;
+    return;
+  }
+  const std::byte* start = pk.payload.data() - pk.h.header_length;
+  const std::size_t orig =
+      std::min<std::size_t>(pk.h.header_length + pk.payload.size(), ip::icmp::max_error_size);
+  vtr::lease f = begin_ipv4(ip::icmp::header_size + orig);
+  if (f.empty())
+    return;
+  auto out = f.append(static_cast<std::uint32_t>(ip::icmp::header_size + orig));
+  std::memset(out.data(), 0, ip::icmp::header_size);
+  out[0] = std::byte{type};
+  out[1] = std::byte{code};
+  std::memcpy(out.data() + ip::icmp::header_size, start, orig);
+  store_be16(out.data() + 2, ip::checksum(out));
+  ++stats_.icmp_errors_sent;
+  finish_ipv4(f, ip::proto::icmp, cfg_.ip.address, pk.h.source, 64);
+  send_ipv4(std::move(f), pk.h.source);
+}
+
+void stack::on_icmp_error(const ip::icmp::error_info& e) noexcept {
+  ++stats_.icmp_errors_received;
+  if (e.original_source != cfg_.ip.address || e.type == ip::icmp::source_quench ||
+      e.type == ip::icmp::redirect) { // RFC 6633: ignore source quench; no routing table
+    ++stats_.icmp_errors_ignored;
+    return;
+  }
+  const std::uint16_t sport = load_be16(e.transport.data());
+  const std::uint16_t dport = load_be16(e.transport.data() + 2);
+  bool hard = false;
+  io::error err = io::error::host_unreachable;
+  if (e.type == ip::icmp::dest_unreachable) {
+    switch (e.code) {
+    case ip::icmp::net_unreachable:
+      err = io::error::network_unreachable;
+      break;
+    case ip::icmp::protocol_unreachable:
+    case ip::icmp::port_unreachable:
+      err = io::error::connection_refused;
+      hard = true;
+      break;
+    case ip::icmp::fragmentation_needed:
+      err = io::error::message_too_long; // PMTU discovery is phase 9: soft only
+      break;
+    default:
+      break;
+    }
+  }
+  if (e.protocol == ip::proto::tcp) {
+    const io::ipv4_endpoint local{e.original_source, sport}, remote{e.original_destination, dport};
+    for (auto& c : conns_) {
+      if (!c.in_use || c.local != local || c.remote != remote)
+        continue;
+      if (!c.c.on_icmp_error(err, hard, tcp::seq{load_be32(e.transport.data() + 4)})) {
+        ++stats_.icmp_errors_ignored; // RFC 5927: not in the send window
+        return;
+      }
+      flush_conn(c);
+      after_change(c);
+      return;
+    }
+  } else if (e.protocol == ip::proto::udp) {
+    for (auto& u : udps_) {
+      if (!u.in_use || u.port != sport)
+        continue;
+      u.error = {e.type, e.code, {e.original_destination, dport}, e.reporter};
+      u.has_error = true;
+      return;
+    }
+  }
+  ++stats_.icmp_errors_ignored;
 }
 
 void stack::on_icmp(const ip::parsed& pk) noexcept {
   const auto& d = pk.payload;
+  // Echo requests to broadcast or multicast addresses are silently discarded (RFC 1122
+  // 3.2.2.6 permits it; it avoids amplification). Errors arrive at our unicast address.
   if (d.size() < ip::icmp::header_size || pk.h.destination != cfg_.ip.address ||
-      !cfg_.ip.configured())
+      !cfg_.ip.configured() || ip::checksum(d) != 0)
     return;
-  if (std::to_integer<std::uint8_t>(d[0]) != ip::icmp::echo_request || ip::checksum(d) != 0)
+  const auto type = std::to_integer<std::uint8_t>(d[0]);
+  if (ip::icmp::is_error(type)) {
+    if (auto e = ip::icmp::parse_error(d, pk.h.source))
+      on_icmp_error(*e);
+    else
+      ++stats_.icmp_errors_ignored;
     return;
+  }
+  if (type != ip::icmp::echo_request)
+    return; // other informational messages: silently discarded (RFC 1122 3.2.2)
   ++stats_.icmp_echo;
   vtr::lease f = begin_ipv4(d.size());
   if (f.empty())
@@ -410,20 +728,38 @@ void stack::on_icmp(const ip::parsed& pk) noexcept {
 
 void stack::on_igmp(const ip::parsed& pk) noexcept {
   const auto& d = pk.payload;
-  if (d.size() < ip::igmp::size || ip::checksum(d.first(ip::igmp::size)) != 0)
+  // The checksum covers the whole IGMP message (RFC 2236 2.3).
+  if (d.size() < ip::igmp::size || ip::checksum(d) != 0)
     return;
-  if (std::to_integer<std::uint8_t>(d[0]) != ip::igmp::membership_query)
-    return;
+  const auto type = std::to_integer<std::uint8_t>(d[0]);
   const io::ipv4_address group{load_be32(d.data() + 4)};
-  for (auto& g : groups_) {
-    if (g.is_any() || (!group.is_any() && group != g))
-      continue;
-    if (vtr::lease f = begin_ipv4(ip::igmp::size); !f.empty()) {
-      ip::igmp::write(f.append(ip::igmp::size), ip::igmp::v2_report, g);
-      finish_ipv4(f, ip::proto::igmp, cfg_.ip.address, g, 1);
-      send_ipv4(std::move(f), g);
-    }
+  const time::instant now = clock_.now();
+  if (type == ip::igmp::v1_report || type == ip::igmp::v2_report) {
+    // Another member reported: cancel our pending report (RFC 2236 3, suppression).
+    for (auto& g : groups_)
+      if (!g.group.is_any() && g.group == group && pk.h.source != cfg_.ip.address) {
+        g.report_at = time::instant::max();
+        g.last_reporter = false;
+      }
+    return;
   }
+  if (type != ip::igmp::membership_query)
+    return;
+  // Max Response Time in tenths of a second; 0 means an IGMPv1 query (RFC 2236 4).
+  std::int64_t max_resp_us = std::int64_t{std::to_integer<std::uint8_t>(d[1])} * 100'000;
+  if (max_resp_us == 0) {
+    igmpv1_querier_until_ = now + igmpv1_router_timeout;
+    max_resp_us = 10'000'000;
+  }
+  for (auto& g : groups_) {
+    if (g.group.is_any() || g.group == all_systems || (!group.is_any() && group != g.group))
+      continue;
+    // Report after a random delay in (0, Max Response Time], keeping an earlier pending one.
+    const time::instant at = now + time::microseconds(rng_.between(1, max_resp_us));
+    if (at < g.report_at)
+      g.report_at = at;
+  }
+  recompute_deadline();
 }
 
 void stack::on_udp(vtr::lease& frame, const ip::parsed& pk) noexcept {
@@ -453,6 +789,10 @@ void stack::on_udp(vtr::lease& frame, const ip::parsed& pk) noexcept {
     wake(s.reader);
     return;
   }
+  // No socket: port unreachable for unicast datagrams (RFC 1122 4.1.3.1); send_icmp_error
+  // skips broadcast and multicast destinations.
+  ++stats_.udp_no_port;
+  send_icmp_error(ip::icmp::dest_unreachable, ip::icmp::port_unreachable, pk);
 }
 
 void stack::send_reset(const ip::parsed& pk, const tcp::segment& s) noexcept {
@@ -679,6 +1019,7 @@ io::result<udp_socket> stack::udp_bind(std::uint16_t port) noexcept {
     u.in_use = true;
     u.port = port;
     u.head = u.count = 0;
+    u.has_error = false;
     ++u.generation;
     return udp_socket(this, {static_cast<std::uint16_t>(i), u.generation});
   }
@@ -951,6 +1292,14 @@ void udp_socket::close() noexcept {
 io::ipv4_endpoint udp_socket::local_endpoint() const noexcept {
   auto* u = s_ ? s_->udp(id_) : nullptr;
   return u ? io::ipv4_endpoint{s_->cfg_.ip.address, u->port} : io::ipv4_endpoint{};
+}
+
+std::optional<udp_error> udp_socket::take_error() noexcept {
+  auto* u = s_ ? s_->udp(id_) : nullptr;
+  if (!u || !u->has_error)
+    return std::nullopt;
+  u->has_error = false;
+  return u->error;
 }
 
 udp_socket::send_awaiter udp_socket::send_to(vtr::lease l, io::ipv4_endpoint to,

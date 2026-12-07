@@ -99,6 +99,41 @@ inline std::optional<parsed> parse(std::span<const std::byte> p, bool verify_che
                 p.subspan(header_size, h.header_length - header_size)};
 }
 
+// --- options (RFC 791 3.1) ----------------------------------------------------------------
+namespace option {
+inline constexpr std::uint8_t end = 0, nop = 1, record_route = 7, timestamp = 68, lsrr = 131,
+                              ssrr = 137, router_alert = 148;
+}
+enum class options_verdict : std::uint8_t {
+  ok,           // well formed; nothing that changes delivery
+  malformed,    // bad length or truncated option: discard the datagram
+  source_route, // LSRR or SSRR present: discarded by policy (RFC 7126, decision 0022)
+};
+// Validates the option area: single-byte EOL and NOP, every other option with a length
+// byte >= 2 that fits. Unknown options are skipped (RFC 1122 3.2.1.8: ignore options not
+// understood). Nothing after EOL is examined.
+inline options_verdict check_options(std::span<const std::byte> o) noexcept {
+  bool source_route = false;
+  for (std::size_t i = 0; i < o.size();) {
+    const auto kind = std::to_integer<std::uint8_t>(o[i]);
+    if (kind == option::end)
+      break;
+    if (kind == option::nop) {
+      ++i;
+      continue;
+    }
+    if (i + 1 >= o.size())
+      return options_verdict::malformed;
+    const auto len = std::to_integer<std::uint8_t>(o[i + 1]);
+    if (len < 2 || i + len > o.size())
+      return options_verdict::malformed;
+    if (kind == option::lsrr || kind == option::ssrr)
+      source_route = true;
+    i += len;
+  }
+  return source_route ? options_verdict::source_route : options_verdict::ok;
+}
+
 // Writes a 20-byte header (no options) with checksum.
 inline void write(std::span<std::byte> out, const header& h) noexcept {
   out[0] = std::byte{0x45};
@@ -141,8 +176,56 @@ struct interface_config {
 
 // --- ICMP ---------------------------------------------------------------------------------
 namespace icmp {
-inline constexpr std::uint8_t echo_reply = 0, dest_unreachable = 3, echo_request = 8;
+inline constexpr std::uint8_t echo_reply = 0, dest_unreachable = 3, source_quench = 4, redirect = 5,
+                              echo_request = 8, time_exceeded = 11, parameter_problem = 12;
+// Destination unreachable codes (RFC 792, RFC 1122 3.2.2.1).
+inline constexpr std::uint8_t net_unreachable = 0, host_unreachable = 1, protocol_unreachable = 2,
+                              port_unreachable = 3, fragmentation_needed = 4,
+                              source_route_failed = 5;
+inline constexpr std::uint8_t reassembly_time_exceeded = 1; // time exceeded code
 inline constexpr std::size_t header_size = 8;
+// Error messages quote the offending datagram's header and as much of its data as keeps
+// the error within 576 bytes (RFC 1812 4.3.2.3; RFC 792 requires at least 8 bytes).
+inline constexpr std::size_t max_error_size = 576 - header_size - 20;
+
+[[nodiscard]] constexpr bool is_error(std::uint8_t type) noexcept {
+  return type == dest_unreachable || type == source_quench || type == redirect ||
+         type == time_exceeded || type == parameter_problem;
+}
+
+// A received ICMP error, with the quoted datagram's addressing parsed out.
+struct error_info {
+  std::uint8_t type = 0, code = 0;
+  io::ipv4_address reporter{};        // who sent the error
+  io::ipv4_address original_source{}; // the quoted datagram's source (us)
+  io::ipv4_address original_destination{};
+  std::uint8_t protocol = 0;
+  std::span<const std::byte> transport{}; // at least 8 bytes of the quoted transport header
+};
+// Parses an ICMP error message body `d` (the ICMP header and quote). nullopt if it is not an
+// error, is truncated, or quotes less than the IP header plus 8 bytes.
+inline std::optional<error_info> parse_error(std::span<const std::byte> d,
+                                             io::ipv4_address reporter) noexcept {
+  if (d.size() < header_size + 20 + 8)
+    return std::nullopt;
+  const auto type = std::to_integer<std::uint8_t>(d[0]);
+  if (!is_error(type))
+    return std::nullopt;
+  auto q = d.subspan(header_size);
+  const auto vihl = std::to_integer<std::uint8_t>(q[0]);
+  const std::size_t ihl = (vihl & 0xfu) * 4u;
+  if ((vihl >> 4) != 4 || ihl < 20 || q.size() < ihl + 8)
+    return std::nullopt;
+  error_info e;
+  e.type = type;
+  e.code = std::to_integer<std::uint8_t>(d[1]);
+  e.reporter = reporter;
+  e.protocol = std::to_integer<std::uint8_t>(q[9]);
+  e.original_source = {load_be32(q.data() + 12)};
+  e.original_destination = {load_be32(q.data() + 16)};
+  e.transport = q.subspan(ihl);
+  return e;
+}
 } // namespace icmp
 
 // --- IGMPv2 -------------------------------------------------------------------------------

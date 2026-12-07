@@ -29,15 +29,15 @@ Entropy and secrets
       port selection (RFC 6056).
 
 Network stack completeness (the M1 subset, to requirement level)
-- [ ] IPv4 fragment reassembly with bounded memory, a per-datagram timeout and
+- [x] IPv4 fragment reassembly with bounded memory, a per-datagram timeout and
       overlap rejection (RFC 1122 3.3.2 requires reassembly; RFC 5722-style handling of
       overlaps); replaces drop-and-count.
-- [ ] ICMP: generate port unreachable for UDP and protocol unreachable, rate-limited;
+- [x] ICMP: generate port unreachable for UDP and protocol unreachable, rate-limited;
       deliver received ICMP errors to UDP and TCP (soft errors, RFC 1122 4.2.3.9; RFC 5927
       checks against forged errors).
-- [ ] IGMPv2 leave on group exit; ongoing address defense after configuration (RFC 5227
+- [x] IGMPv2 leave on group exit; ongoing address defense after configuration (RFC 5227
       section 2.4).
-- [ ] IPv4 options: parse and validate, ignore unknown ones correctly, never forward.
+- [x] IPv4 options: parse and validate, ignore unknown ones correctly, never forward.
 - [ ] TCP: Nagle and delayed ACK as the default with per-socket opt-out (RFC 1122
       4.2.3.2 and 4.2.3.4), window scaling (RFC 7323; the 64 KiB window caps throughput),
       challenge ACK rate limiting (RFC 5961 section 7), urgent data handled per RFC 9293

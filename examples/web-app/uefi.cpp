@@ -25,6 +25,9 @@ fixed_buffer_pool<4096, 40> resp_pool;
 fixed_buffer_pool<2048, 16> mdns_pool;
 fixed_buffer_pool<2048, 8> dhcp_pool;
 fixed_buffer_pool<2048, 256> tx_pool;
+// IPv4 reassembly: 4 datagrams in progress, up to 9 KiB each (the largest mDNS message,
+// RFC 6762 17).
+fixed_buffer_pool<9216, 4> reasm_pool;
 fixed_buffer_pool<2048, 256> rx_pool; // 128 posted to the device, the rest for swaps
 alignas(64) std::byte tcp_memory[net::stack::tcp_memory_needed()];
 constexpr unsigned nic_line = 0;
@@ -160,6 +163,7 @@ int vtr::platform::app_main() noexcept {
   scfg.mac = mac;
   static net::stack st(scfg, time::clock_ref(clock), tx_pool, tcp_memory);
   net::attach_device(st, nic);
+  st.enable_reassembly(reasm_pool);
   auto listener = st.tcp_listen(80);
   auto mdns_sock = st.udp_bind(mdns::port);
   auto dhcp_sock = st.udp_bind(dhcp::client_port);

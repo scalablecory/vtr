@@ -16,11 +16,11 @@ under `compliance/`. Rows change when the work lands.
 |---|---|---|---|---|
 | IEEE 802.3 Ethernet II framing | ethernet | Ethernet II header, VLAN-tagged frames dropped | 802.1Q, jumbo frames | 2026-12-06 |
 | RFC 826 ARP | ethernet, netstack | Request/reply, bounded neighbor cache with retries and expiry, frames parked during resolution (16) | Proxy ARP | 2026-12-06 |
-| RFC 5227 IPv4 address conflict detection | netstack, dhcp | ARP probe of a DHCP-offered address, conflict reported to DHCP (DECLINE); gratuitous announcement on configure | Ongoing defense after configuration | 2026-12-06 |
-| RFC 791 IPv4 | ip, netstack | Header parse/validate, checksum, one interface with netmask and gateway, TTL | Options are skipped, fragments are dropped (counted) rather than reassembled (decision 0019) | 2026-12-06 |
-| RFC 1122 host requirements | ip, tcp, netstack | Silent discard of invalid datagrams, broadcast handling, TCP items listed below | Source routing, IP options processing | 2026-12-06 |
-| RFC 792 ICMP | ip, netstack | Echo reply | Destination unreachable generation and processing | 2026-12-06 |
-| RFC 1112 / RFC 2236 IGMPv2 | ip, netstack | Membership reports on join and in reply to queries; multicast MAC mapping | Leave messages, IGMPv3 | 2026-12-06 |
+| RFC 5227 IPv4 address conflict detection | netstack, dhcp | ARP probe of a DHCP-offered address, conflict reported to DHCP (DECLINE); gratuitous announcement on configure; ongoing defense (2.4 policy b: defend once, address lost on a second conflict within 10 s) | | 2026-12-07 |
+| RFC 791 IPv4 | ip, netstack | Header parse/validate, checksum, option syntax validation (unknown options ignored), reassembly with bounded memory (decision 0022), one interface with netmask and gateway, TTL | LSRR/SSRR datagrams are dropped (RFC 7126); no forwarding | 2026-12-07 |
+| RFC 1122 host requirements | ip, tcp, netstack | Silent discard of invalid datagrams, broadcast handling, reassembly (3.3.2) with ICMP time exceeded, ICMP error rules (3.2.2), TCP items listed below | Source routes dropped rather than reversed (3.2.1.8, 4.2.3.8; decision 0022); reassembly timeout 30 s instead of the recommended 60-120 s | 2026-12-07 |
+| RFC 792 ICMP | ip, netstack | Echo reply; destination unreachable (port, protocol) and time exceeded (reassembly) generated with a token bucket; received errors delivered to TCP and UDP | Echo to broadcast/multicast discarded (permitted); redirects and source quench ignored (RFC 6633) | 2026-12-07 |
+| RFC 1112 / RFC 2236 IGMPv2 | ip, netstack | Unsolicited report and one repeat on join, random delayed responses to general and group queries, report suppression, IGMPv1 querier compatibility (v1 reports, no Leave), Leave when last reporter; multicast MAC mapping | IGMPv3 | 2026-12-07 |
 | RFC 768 UDP | udp, netstack | Checksum generation and verification (zero accepted on receive) | | 2026-12-06 |
 | RFC 9293 TCP | tcp | Full state machine, wrapping sequence arithmetic, MSS option, retransmission, flow control, zero-window persist, TIME-WAIT, RST validation | Window scaling (phase 6b), SACK, timestamps (phase 9); urgent data is ignored; no Nagle and no delayed ACK (decision 0019; phase 6b) | 2026-12-06 |
 | RFC 6298 RTO | tcp | SRTT/RTTVAR, Karn's rule, exponential backoff, 1 s minimum | | 2026-12-06 |

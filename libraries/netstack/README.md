@@ -1,11 +1,18 @@
 # netstack
 
-Status: experimental (0.1.0). Decision 0019.
+Status: experimental (0.1.0). Decisions 0019, 0021, 0022.
 
 The native IPv4 stack for one interface, composed from `ethernet`, `ip`, `udp` and `tcp`:
-ARP resolution with parked frames, ICMP echo, IGMPv2 membership, UDP sockets and TCP
-listeners/streams that satisfy the async-io concepts (`vtr/net/stack.hpp`), and
-`attach_device`/`receive_loop` to drive it from any `packet_device` (`vtr/net/device.hpp`).
+ARP resolution with parked frames and ongoing address defense (RFC 5227 2.4), IPv4 option
+validation (source-routed datagrams dropped), fragment reassembly into leases from an
+optional pool (`enable_reassembly`), ICMP echo and rate-limited errors (port and protocol
+unreachable, reassembly time exceeded), received ICMP errors delivered to TCP (RFC 5927
+window check, RFC 5461 soft errors) and UDP (`udp_socket::take_error`), IGMPv2 membership
+with delayed query responses, report suppression, IGMPv1 querier compatibility and Leave,
+UDP sockets and TCP listeners/streams that satisfy the async-io concepts
+(`vtr/net/stack.hpp`), and `attach_device`/`receive_loop` to drive it from any
+`packet_device` (`vtr/net/device.hpp`). TCP ISNs (RFC 6528) and ephemeral ports (RFC 6056)
+are keyed by `stack_config::secret`.
 
 ## Ownership and lifetime
 The stack owns connection, listener and socket slots (fixed counts) and the TCP ring
@@ -25,10 +32,17 @@ timers, `next_deadline()` bounds the run loop's sleep. Protocol processing never
 a coroutine.
 
 ## Allocation
-None after construction. Transmit frames come from a caller-supplied pool.
+None after construction. Transmit frames come from a caller-supplied pool; reassembly
+buffers from another (optional) one, held until the datagram completes, is read, or times
+out (30 s).
 
 ## Verification
 `tests/netstack_test.cpp` runs two or three simulated hosts on a shared segment
 (`tests/sim_network.hpp`): the stream and datagram contract suites (also over loss,
 duplication, jitter and corruption), ARP and ICMP, hostile random frames, zero windows,
-refused and timed-out connects, and slot recycling.
+refused and timed-out connects, slot recycling, keyed ISNs and ports.
+`tests/ipv4_test.cpp` (`netstack_ipv4_test`) drives one host from a raw peer: reassembly in
+reverse order, overlap rejection, timeouts with ICMP time exceeded, slot eviction,
+fragments without reassembly, option handling, port unreachable delivered to the sender's
+socket, the ICMP token bucket, forged ICMP errors outside the TCP window, IGMP timers,
+suppression and Leave, and address defense.
