@@ -38,5 +38,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0019](0019-network-stack-scope.md) | Network stack scope and policies for M1 | accepted (first cut) |
 | [0020](0020-virtio-net-and-m1-composition.md) | virtio-net driver and M1 composition | accepted (first cut) |
 | [0021](0021-entropy-and-secrets.md) | Entropy sources, secrets and keyed hashing | accepted |
+| [0022](0022-m1b-scope.md) | M1b scope and network policies | accepted |
 
 Records are added to this index as they land.
