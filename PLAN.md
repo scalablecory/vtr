@@ -312,15 +312,16 @@ Library: `http` (HTTP/1.1; server required for M1, client completed by phase 7).
 only on phases 1 and 2, so it can start on Linux over io_uring sockets before phase 4 is
 finished.
 
-- [ ] Incremental parser tolerant of arbitrary segmentation, with a portable baseline. SIMD
+- [x] Incremental parser tolerant of arbitrary segmentation, with a portable baseline. SIMD
       fast paths for x86-64 and AArch64 may land here or in phase 7.
 - [ ] Connection and request model as concepts: the logical exchange, admission, streaming
       bodies, deadlines, cancellation. Pipelining and trailers may follow in phase 7.
+      (Done except streaming bodies: bodies must fit the connection buffer.)
 - [ ] Zero-copy header and body access with explicit borrow, retain, detach and forward
-      operations, and retention budgets that charge backing capacity.
-- [ ] Limits on header size, field count, body size and connection resources; defenses
+      operations, and retention budgets that charge backing capacity. (Borrow only so far.)
+- [x] Limits on header size, field count, body size and connection resources; defenses
       against ambiguous framing and request smuggling; slow-peer handling.
-- [ ] Transport adapter concept, with adapters for the simulated byte stream, io_uring TCP
+- [x] Transport adapter concept, with adapters for the simulated byte stream, io_uring TCP
       sockets and the phase 4 TCP. No dependency on the project's executor, `uring` or TCP
       in the core.
 - [ ] Parser fuzzing; interoperability tests against independent clients over both
