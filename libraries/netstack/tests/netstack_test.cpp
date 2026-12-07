@@ -1,0 +1,306 @@
+#include "sim_network.hpp"
+
+#include <cstring>
+#include <vtr/coro/when_all.hpp>
+#include <vtr/io/stream_util.hpp>
+#include <vtr/io/testing/datagram_contract.hpp>
+#include <vtr/io/testing/stream_contract.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr;
+using namespace vtr::time;
+using net::testing::addr;
+using net::testing::sim_network;
+
+namespace {
+net::stack* g_b = nullptr;
+void print(const io::testing::report& r) {
+  if (!r.ok())
+    std::fprintf(stderr, "  contract case '%s' failed: %s (line %d)\n",
+                 r.suite_case ? r.suite_case : "?", r.expr, r.line);
+}
+
+struct stream_fixture {
+  using stream_type = net::tcp_stream;
+  explicit stream_fixture(std::uint64_t seed = 1, sim::link_config link = {}) : n(seed, link) {
+    n.add_host(1);
+    n.add_host(2);
+  }
+  sim_network n;
+  fixed_buffer_pool<2048, 512> pool;
+  std::uint16_t port = 7000;
+
+  static task<void> do_accept(net::tcp_listener& l, net::tcp_stream* out) {
+    auto s = co_await l.accept();
+    if (!s)
+      std::fprintf(stderr, "accept: %s\n", io::to_string(s.error()).data());
+    VTR_ASSERT(s.has_value());
+    *out = std::move(*s);
+  }
+  static task<void> do_connect(net::stack& st, io::ipv4_endpoint to, net::tcp_stream* out) {
+    auto s = co_await st.tcp_connect(to);
+    if (!s) {
+      std::fprintf(stderr, "connect: %s\n", io::to_string(s.error()).data());
+      auto& x = st.stats();
+      std::fprintf(stderr,
+                   "A: tx %llu txdrop %llu nobuf %llu arpreq %llu pend_drop %llu rx %llu rxdrop "
+                   "%llu badtcp %llu\n",
+                   (unsigned long long)x.tx_frames, (unsigned long long)x.tx_dropped,
+                   (unsigned long long)x.no_buffer, (unsigned long long)x.arp_requests,
+                   (unsigned long long)x.arp_pending_dropped, (unsigned long long)x.rx_frames,
+                   (unsigned long long)x.rx_dropped, (unsigned long long)x.bad_tcp);
+      if (g_b) {
+        auto& y = g_b->stats();
+        std::fprintf(stderr,
+                     "B: tx %llu rx %llu rxdrop %llu badip %llu badtcp %llu syndrop %llu rst %llu "
+                     "arprep %llu\n",
+                     (unsigned long long)y.tx_frames, (unsigned long long)y.rx_frames,
+                     (unsigned long long)y.rx_dropped, (unsigned long long)y.bad_ip,
+                     (unsigned long long)y.bad_tcp, (unsigned long long)y.tcp_syn_dropped,
+                     (unsigned long long)y.tcp_resets_sent, (unsigned long long)y.arp_replies);
+      }
+    }
+    VTR_ASSERT(s.has_value());
+    *out = std::move(*s);
+  }
+  task<std::pair<net::tcp_stream, net::tcp_stream>> connect() {
+    auto l = n.hosts[1]->net.tcp_listen(++port);
+    VTR_ASSERT(l.has_value());
+    net::tcp_stream a, b;
+    co_await when_all(do_accept(*l, &b), do_connect(n.hosts[0]->net, {addr(2), port}, &a));
+    co_return std::pair{std::move(a), std::move(b)};
+  }
+  lease buffer() {
+    auto l = pool.try_acquire();
+    VTR_ASSERT(!l.empty());
+    return l;
+  }
+  bool run(task<void> t) { return n.run(std::move(t)); }
+};
+
+struct datagram_fixture {
+  using socket_type = net::udp_socket;
+  datagram_fixture() {
+    n.add_host(1);
+    n.add_host(2);
+  }
+  sim_network n;
+  fixed_buffer_pool<2048, 64> pool;
+  task<std::pair<net::udp_socket, net::udp_socket>> open_pair() {
+    auto a = n.hosts[0]->net.udp_bind(0);
+    auto b = n.hosts[1]->net.udp_bind(0);
+    VTR_ASSERT(a && b);
+    co_return std::pair{std::move(*a), std::move(*b)};
+  }
+  lease buffer() { return pool.try_acquire(); }
+  bool run(task<void> t) { return n.run(std::move(t)); }
+};
+} // namespace
+
+TEST_CASE("netstack: native UDP passes the datagram contract") {
+  datagram_fixture f;
+  auto r = io::testing::run_datagram_contract(f);
+  print(r);
+  CHECK(r.ok());
+  CHECK(f.n.hosts[0]->net.stats().arp_requests >= 1u);
+}
+
+TEST_CASE("netstack: native TCP passes the stream contract") {
+  stream_fixture f;
+  auto r = io::testing::run_stream_contract(f);
+  print(r);
+  CHECK(r.ok());
+}
+
+TEST_CASE("netstack: native TCP passes the stream contract over a lossy, reordering link") {
+  for (std::uint64_t seed : {11u, 12u, 13u}) {
+    sim::link_config link;
+    link.loss = 0.03;
+    link.duplicate = 0.02;
+    link.jitter = microseconds(300);
+    stream_fixture f(seed, link);
+    auto r = io::testing::run_stream_contract(f);
+    print(r);
+    CHECK(r.ok());
+  }
+}
+
+TEST_CASE("netstack: corrupted frames are rejected by checksums, not delivered") {
+  sim::link_config link;
+  link.corrupt = 0.05;
+  stream_fixture f(21, link);
+  auto r = io::testing::run_stream_contract(f);
+  print(r);
+  CHECK(r.ok());
+  auto& s = f.n.hosts[1]->net.stats();
+  CHECK(s.bad_ip + s.bad_tcp + s.rx_dropped > 0u);
+}
+
+namespace {
+// Raw frame injection from a third port on the segment.
+struct raw_peer {
+  sim::packet_port port;
+  fixed_buffer_pool<2048, 32> pool;
+  raw_peer(sim::ethernet_segment& seg) : port(seg, {{0x02, 0, 0, 0, 0, 0x99}}) {}
+  void send(std::span<const std::byte> f) {
+    auto l = pool.try_acquire();
+    std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
+    (void)port.try_transmit(std::move(l));
+  }
+};
+
+std::vector<std::byte> icmp_echo(io::mac_address dst_mac, io::ipv4_address src,
+                                 io::ipv4_address dst) {
+  std::vector<std::byte> f(14 + 20 + 16);
+  ethernet::write(f, {dst_mac, {{0x02, 0, 0, 0, 0, 0x99}}, ethernet::type_ipv4});
+  auto icmp = std::span(f).subspan(34);
+  icmp[0] = std::byte{8};
+  store_be16(icmp.data() + 4, 0x1234);
+  store_be16(icmp.data() + 6, 1);
+  store_be16(icmp.data() + 2, ip::checksum(icmp));
+  ip::header h;
+  h.total_length = 36;
+  h.protocol = ip::proto::icmp;
+  h.source = src;
+  h.destination = dst;
+  ip::write(std::span(f).subspan(14), h);
+  return f;
+}
+} // namespace
+
+TEST_CASE("netstack: answers ARP and ICMP echo; survives hostile frames") {
+  sim_network n(3);
+  auto& h = n.add_host(2);
+  raw_peer peer(n.seg);
+  // Unresolved: the stack must ARP for the requester before replying.
+  auto ping = icmp_echo(h.port.mac(), addr(99), addr(2));
+  peer.send(ping);
+  REQUIRE(n.run_until([&] { return h.net.stats().icmp_echo == 1; }, seconds(5)));
+  n.run_until([] { return false; }, milliseconds(10));
+  CHECK_EQ(h.net.stats().arp_requests, 1u); // the reply waits on ARP for 10.0.0.99
+  // Answer the ARP: the parked reply goes out.
+  std::vector<std::byte> arp(60);
+  ethernet::write(arp, {h.port.mac(), peer.port.mac(), ethernet::type_arp});
+  ethernet::write_arp(std::span(arp).subspan(14),
+                      {ethernet::arp_op::reply, peer.port.mac(), addr(99), h.port.mac(), addr(2)});
+  const auto tx_before = h.net.stats().tx_frames;
+  peer.send(arp);
+  REQUIRE(n.run_until([&] { return h.net.stats().tx_frames > tx_before; }, seconds(1)));
+  // Garbage: random frames of random sizes, all addressed to the host.
+  for (int i = 0; i < 2000; ++i) {
+    std::vector<std::byte> junk(14 + n.w.random().below(200));
+    for (auto& b : junk)
+      b = std::byte(static_cast<std::uint8_t>(n.w.random().below(256)));
+    ethernet::write(
+        junk, {h.port.mac(), peer.port.mac(), i % 2 ? ethernet::type_ipv4 : ethernet::type_arp});
+    if (i % 3 == 0 && junk.size() > 34) {
+      ip::header ih;
+      ih.total_length = static_cast<std::uint16_t>(junk.size() - 14);
+      ih.protocol = static_cast<std::uint8_t>(i % 2 ? ip::proto::tcp : ip::proto::udp);
+      ih.source = addr(99);
+      ih.destination = addr(2);
+      ip::write(std::span(junk).subspan(14), ih);
+    }
+    peer.send(junk);
+    if (i % 100 == 99) // the link queues at most 256 frames per port
+      n.run_until([] { return false; }, milliseconds(1));
+  }
+  n.run_until([] { return false; }, seconds(1));
+  CHECK(h.net.stats().rx_frames >= 2000u);
+  CHECK_EQ(h.net.connections_in_use(), 0u);
+}
+
+namespace {
+task<void> zero_window(sim_network& n, bool* ok) {
+  auto& a = n.hosts[0]->net;
+  auto& b = n.hosts[1]->net;
+  auto l = b.tcp_listen(80);
+  net::tcp_stream client, server;
+  co_await when_all(stream_fixture::do_accept(*l, &server),
+                    stream_fixture::do_connect(a, {addr(2), 80}, &client));
+  // Fill the peer's receive buffer and more; nobody reads for 10 s.
+  fixed_buffer_pool<2048, 64> pool;
+  std::size_t sent = 0;
+  for (int i = 0; i < 6; ++i) {
+    auto buf = pool.try_acquire();
+    buf.append(1500);
+    auto w = co_await io::write_all(client, std::move(buf));
+    if (!w.status)
+      co_return;
+    sent += *w.status;
+    if (i == 5) {
+      // The receiver's window is now closed; the sender must keep probing, not give up.
+      const tcp::connection* k = a.connection_for(client);
+      co_await n.ex.sleep_for(seconds(10));
+      if (!k || k->send_window() != 0 || k->stats().window_probes < 3 || k->error())
+        co_return;
+      // Drain the receiver so the remaining writes complete.
+      std::size_t got = 0;
+      while (got < sent) {
+        auto r = co_await server.read(pool.try_acquire());
+        if (!r.status || *r.status == 0)
+          co_return;
+        got += *r.status;
+      }
+      *ok = true;
+      co_return;
+    }
+  }
+}
+} // namespace
+
+TEST_CASE("netstack: zero window is held open by persist probes") {
+  sim_network n(5);
+  n.add_host(1);
+  n.add_host(2);
+  bool ok = false;
+  REQUIRE(n.run(zero_window(n, &ok), seconds(120)));
+  CHECK(ok);
+}
+
+namespace {
+task<void> refused(net::stack& a, io::result<net::tcp_stream>* out) {
+  *out = co_await a.tcp_connect({addr(2), 81});
+}
+task<void> unreachable(net::stack& a, io::result<net::tcp_stream>* out) {
+  *out = co_await a.tcp_connect({addr(77), 80});
+}
+} // namespace
+
+TEST_CASE("netstack: connecting to a closed port is refused; to a silent host times out") {
+  sim_network n(6);
+  n.add_host(1);
+  n.add_host(2);
+  io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
+  REQUIRE(n.run(refused(n.hosts[0]->net, &r), seconds(10)));
+  CHECK(!r && r.error() == io::error::connection_refused);
+  io::result<net::tcp_stream> r2 = std::unexpected(io::error::io_failure);
+  REQUIRE(n.run(unreachable(n.hosts[0]->net, &r2), seconds(600)));
+  CHECK(!r2 && r2.error() == io::error::timed_out);
+  CHECK(n.hosts[0]->net.stats().arp_pending_dropped > 0u);
+  CHECK_EQ(n.hosts[0]->net.connections_in_use(), 0u);
+}
+
+namespace {
+task<void> many_connections(sim_network& n, int count, int* done) {
+  auto l = n.hosts[1]->net.tcp_listen(90);
+  g_b = &n.hosts[1]->net;
+  for (int i = 0; i < count; ++i) {
+    net::tcp_stream a, b;
+    co_await when_all(stream_fixture::do_accept(*l, &b),
+                      stream_fixture::do_connect(n.hosts[0]->net, {addr(2), 90}, &a));
+    a.close();
+    b.close();
+    ++*done;
+  }
+}
+} // namespace
+
+TEST_CASE("netstack: connection slots are recycled (TIME-WAIT reuse)") {
+  sim_network n(8);
+  n.add_host(1);
+  n.add_host(2);
+  int done = 0;
+  REQUIRE(n.run(many_connections(n, 100, &done), seconds(600)));
+  CHECK_EQ(done, 100);
+}

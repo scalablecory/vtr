@@ -1,0 +1,133 @@
+// Simulated hosts running the native stack on a shared Ethernet segment, plus a driver that
+// runs the executor, the world and every stack together. Used by the netstack, dhcp and
+// mdns tests.
+#pragma once
+
+#include <memory>
+#include <vector>
+#include <vtr/coro/detached.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/net/device.hpp>
+#include <vtr/net/stack.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/sim/devices.hpp>
+#include <vtr/sim/world.hpp>
+
+namespace vtr::net::testing {
+
+inline io::ipv4_address addr(std::uint8_t d) { return io::ipv4_address::from_octets(10, 0, 0, d); }
+
+struct sim_host {
+  sim_host(sim::ethernet_segment& seg, time::clock_ref clk, io::mac_address mac,
+           ip::interface_config ipc, std::uint64_t seed)
+      : port(seg, mac), tcp_mem(stack::tcp_memory_needed(config(mac, ipc, seed))),
+        net(config(mac, ipc, seed), clk, tx, tcp_mem) {
+    attach_device(net, port);
+  }
+  static stack_config config(io::mac_address mac, ip::interface_config ipc, std::uint64_t seed) {
+    stack_config c;
+    c.mac = mac;
+    c.ip = ipc;
+    c.isn_secret = seed * 0x9e3779b97f4a7c15ull + 1;
+    c.tcp_rx_buffer = 8192;
+    c.tcp_tx_buffer = 8192;
+    return c;
+  }
+  sim::packet_port port;
+  fixed_buffer_pool<2048, 256> tx, rx;
+  std::vector<std::byte> tcp_mem;
+  stack net;
+  io::cancel_source stop;
+  struct hook_t : detached_hook {
+    sim_host* host = nullptr;
+  } loop_hook{};
+  bool loop_running = false;
+};
+
+class sim_network {
+public:
+  explicit sim_network(std::uint64_t seed = 1, sim::link_config link = {})
+      : w(seed), b(w), clock(w), seg(b, link), ex(time::clock_ref(clock)) {}
+  sim_network(const sim_network&) = delete;
+  ~sim_network() {
+    for (auto& h : hosts)
+      h->stop.request_cancel();
+    for (int i = 0; i < 1000 && running_loops() > 0; ++i) {
+      w.wait(time::instant::max());
+      for (auto& h : hosts)
+        h->net.poll();
+    }
+  }
+
+  sim_host& add_host(std::uint8_t last_octet, bool configured = true) {
+    io::mac_address mac{{0x02, 0, 0, 0, 0, last_octet}};
+    ip::interface_config ipc{};
+    if (configured)
+      ipc = {addr(last_octet), 24, {}};
+    hosts.push_back(std::make_unique<sim_host>(seg, time::clock_ref(clock), mac, ipc, last_octet));
+    auto& h = *hosts.back();
+    h.loop_running = true;
+    h.loop_hook.host = &h;
+    h.loop_hook.on_done = [](detached_hook* hk) noexcept {
+      static_cast<sim_host::hook_t*>(hk)->host->loop_running = false;
+    };
+    start_detached(receive_loop(h.net, h.port, h.rx, h.stop.token()), &h.loop_hook);
+    return h;
+  }
+
+  std::size_t running_loops() const {
+    std::size_t n = 0;
+    for (auto& h : hosts)
+      n += h->loop_running ? 1 : 0;
+    return n;
+  }
+
+  // One pass; false if nothing happened.
+  bool pass() {
+    bool progress = ex.fire_timers() > 0;
+    progress |= ex.run_ready(64) > 0;
+    progress |= w.poll();
+    for (auto& h : hosts)
+      progress |= h->net.poll();
+    return progress;
+  }
+  time::instant deadline() const {
+    time::instant d = ex.next_timer();
+    for (auto& h : hosts)
+      d = std::min(d, h->net.next_deadline());
+    return d;
+  }
+  // Runs until `done` or the virtual time limit; false on timeout or stall.
+  template <class Done>
+  bool run_until(Done&& done, time::duration limit = time::seconds(600)) {
+    const time::instant end = w.now() + limit;
+    while (!done()) {
+      if (pass())
+        continue;
+      const time::instant d = deadline();
+      if (d == time::instant::max() && w.pending_events() == 0)
+        return false; // stall
+      if (std::min(d, w.next_event()) > end)
+        return false;
+      w.wait(d);
+    }
+    return true;
+  }
+  bool run(task<void> t, time::duration limit = time::seconds(600)) {
+    struct hook_t : detached_hook {
+      bool done = false;
+    } hook;
+    hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
+    start_detached(std::move(t), &hook);
+    return run_until([&] { return hook.done; }, limit);
+  }
+
+  sim::world w;
+  sim::io_backend b;
+  sim::virtual_clock clock;
+  sim::ethernet_segment seg;
+  exec::fixed_executor<256> ex;
+  std::vector<std::unique_ptr<sim_host>> hosts;
+};
+
+} // namespace vtr::net::testing

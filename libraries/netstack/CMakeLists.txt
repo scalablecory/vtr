@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-netstack VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
+
+vtr_library(NAME netstack KIND portable DEPS core coro time buffer pools async-io ethernet ip udp tcp
+  SOURCES src/stack.cpp)
+vtr_test(NAME netstack_test SOURCES tests/netstack_test.cpp DEPS netstack executor simulation TIMEOUT 300)

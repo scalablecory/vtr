@@ -16,6 +16,19 @@ struct loop_config {
   std::size_t ready_budget = 64; // resumptions between I/O polls
 };
 
+// Polled sources with their own timers (protocol stacks) expose next_deadline(); the loop
+// never sleeps past it.
+template <class S>
+void min_deadline(time::instant& d, S& s) noexcept {
+  if constexpr (requires {
+                  { s.next_deadline() } -> std::convertible_to<time::instant>;
+                }) {
+    const time::instant t = s.next_deadline();
+    if (t < d)
+      d = t;
+  }
+}
+
 // Runs until `done()` returns true. `Blocking` provides wait(); `Polled` are additional
 // non-blocking sources (protocol stacks, secondary devices).
 template <class Done, io::blocking_event_source Blocking, io::event_source... Polled>
@@ -34,7 +47,9 @@ void event_loop(executor& ex, Done&& done, Blocking& blocking, Polled&... polled
     if (done())
       return;
     ++ex.mutable_stats().idle_waits;
-    blocking.wait(ex.next_timer());
+    time::instant deadline = ex.next_timer();
+    (min_deadline(deadline, polled), ...);
+    blocking.wait(deadline);
   }
 }
 

@@ -1,0 +1,1008 @@
+#include <vtr/net/stack.hpp>
+#include <vtr/udp/udp.hpp>
+
+#include <cstring>
+
+namespace vtr::net {
+
+using namespace detail;
+
+namespace {
+constexpr std::uint32_t frame_headroom = 0;
+constexpr std::size_t max_frame = 1514;
+
+std::uint64_t mix(std::uint64_t x) noexcept {
+  x += 0x9e3779b97f4a7c15ull;
+  x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ull;
+  x = (x ^ (x >> 27)) * 0x94d049bb133111ebull;
+  return x ^ (x >> 31);
+}
+} // namespace
+
+stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_pool,
+             std::span<std::byte> tcp_memory) noexcept
+    : cfg_(cfg), clock_(clock), pool_(&tx_pool), tcp_memory_(tcp_memory) {
+  VTR_ASSERT(tcp_memory.size() >= tcp_memory_needed(cfg));
+  if (cfg_.tcp.mss > 1460)
+    cfg_.tcp.mss = 1460;
+}
+
+stack::~stack() {
+  // Sockets must be closed and operations finished first; queued wakeups are dropped.
+  while (auto* w = wake_list_.pop_front())
+    (void)w;
+}
+
+void stack::attach(transmit_fn fn, void* ctx, io::packet_capabilities caps) noexcept {
+  transmit_ = fn;
+  transmit_ctx_ = ctx;
+  caps_ = caps;
+  if (caps_.mtu < 576)
+    caps_.mtu = 576;
+  const auto mss = static_cast<std::uint16_t>(caps_.mtu - 40);
+  if (cfg_.tcp.mss > mss)
+    cfg_.tcp.mss = mss;
+}
+
+// --- wakeups ------------------------------------------------------------------------------------
+
+bool stack::register_waiter(wait_node& w, wait_node*& field, std::coroutine_handle<> h,
+                            io::cancel_token t) noexcept {
+  if (t.requested()) {
+    w.canceled = true;
+    return false;
+  }
+  VTR_ASSERT(field == nullptr); // one operation of each kind at a time
+  w.handle = h;
+  w.owner = this;
+  w.registered = &field;
+  field = &w;
+  t.register_callback(w, &on_cancel);
+  return true;
+}
+
+void stack::wake(wait_node*& field) noexcept {
+  wait_node* w = field;
+  if (!w)
+    return;
+  field = nullptr;
+  w->registered = nullptr;
+  w->unregister();
+  wake_list_.push_back(*w);
+}
+
+void stack::on_cancel(io::cancel_registration* r) noexcept {
+  auto* w = static_cast<wait_node*>(r);
+  if (w->registered && *w->registered == w) {
+    *w->registered = nullptr;
+    w->registered = nullptr;
+    w->canceled = true;
+    w->owner->wake_list_.push_back(*w);
+  }
+}
+
+void stack::unregister_waiter(wait_node& w) noexcept {
+  w.unregister();
+  if (w.registered && *w.registered == &w)
+    *w.registered = nullptr;
+  w.registered = nullptr;
+  if (w.in_wake_list())
+    intrusive_list<wait_node, wake_hook>::erase(w);
+}
+
+bool stack::poll() noexcept {
+  bool progress = false;
+  const time::instant now = clock_.now();
+  if (now >= next_deadline_) {
+    service_timers(now);
+    progress = true;
+  }
+  // Resume everything queued so far; wakeups queued while resuming wait for the next poll.
+  intrusive_list<wait_node, wake_hook> batch;
+  while (auto* w = wake_list_.pop_front())
+    batch.push_back(*w);
+  while (auto* w = batch.pop_front()) {
+    progress = true;
+    w->handle.resume();
+  }
+  return progress;
+}
+
+time::instant stack::next_deadline() const noexcept {
+  return wake_list_.empty() ? next_deadline_ : time::instant{};
+}
+
+void stack::recompute_deadline() noexcept {
+  time::instant t = arp_.next_deadline();
+  for (auto& c : conns_)
+    if (c.in_use)
+      t = std::min(t, c.c.next_deadline());
+  next_deadline_ = t;
+}
+
+void stack::service_timers(time::instant now) noexcept {
+  arp_.service(
+      now,
+      [&](io::ipv4_address ip) {
+        ++stats_.arp_requests;
+        send_arp(ethernet::arp_op::request, io::mac_address::broadcast(), cfg_.ip.address, {}, ip);
+      },
+      [&](io::ipv4_address ip) { flush_pending(ip, std::nullopt); });
+  for (auto& c : conns_) {
+    if (!c.in_use || c.c.next_deadline() > now)
+      continue;
+    c.c.on_timer(now);
+    flush_conn(c);
+    after_change(c);
+  }
+  recompute_deadline();
+}
+
+// --- frames
+// ---------------------------------------------------------------------------------------
+
+vtr::lease stack::new_frame() noexcept {
+  vtr::lease l = pool_->try_acquire(frame_headroom);
+  if (l.empty() || l.capacity() < max_frame) {
+    ++stats_.no_buffer;
+    return {};
+  }
+  return l;
+}
+
+void stack::send_frame(vtr::lease f) noexcept {
+  if (!transmit_) {
+    ++stats_.tx_dropped;
+    return;
+  }
+  ++stats_.tx_frames;
+  if (!transmit_(transmit_ctx_, std::move(f)))
+    ++stats_.tx_dropped;
+}
+
+vtr::lease stack::begin_ipv4(std::size_t payload) noexcept {
+  if (ethernet::header_size + ip::header_size + payload > max_frame)
+    return {};
+  vtr::lease f = new_frame();
+  if (f.empty())
+    return f;
+  f.clear(static_cast<std::uint32_t>(ethernet::header_size + ip::header_size));
+  return f;
+}
+
+void stack::finish_ipv4(vtr::lease& f, std::uint8_t proto, io::ipv4_address src,
+                        io::ipv4_address dst, std::uint8_t ttl) noexcept {
+  ip::header h;
+  h.total_length = static_cast<std::uint16_t>(ip::header_size + f.size());
+  h.id = ip_id_++;
+  h.dont_fragment = true;
+  h.ttl = ttl;
+  h.protocol = proto;
+  h.source = src;
+  h.destination = dst;
+  ip::write(f.prepend(ip::header_size), h);
+}
+
+void stack::send_ipv4(vtr::lease f, io::ipv4_address dst) noexcept {
+  auto eth = f.prepend(ethernet::header_size);
+  ethernet::header h{{}, cfg_.mac, ethernet::type_ipv4};
+  const time::instant now = clock_.now();
+  if (dst.is_broadcast() || (cfg_.ip.configured() && dst == cfg_.ip.subnet_broadcast())) {
+    h.destination = io::mac_address::broadcast();
+  } else if (dst.is_multicast()) {
+    h.destination = io::mac_address::for_ipv4_multicast(dst);
+  } else {
+    const io::ipv4_address hop = cfg_.ip.next_hop(dst);
+    if (hop.is_any()) {
+      ++stats_.tx_dropped;
+      return;
+    }
+    if (auto mac = arp_.lookup(hop, now)) {
+      h.destination = *mac;
+    } else {
+      // Park the frame until resolution completes.
+      ethernet::write(eth, h);
+      pending_frame* slot = nullptr;
+      for (auto& p : pending_)
+        if (p.frame.empty()) {
+          slot = &p;
+          break;
+        }
+      if (!slot) {
+        ++stats_.arp_pending_dropped;
+      } else {
+        slot->frame = std::move(f);
+        slot->next_hop = hop;
+      }
+      if (arp_.want_request(hop, now)) {
+        ++stats_.arp_requests;
+        send_arp(ethernet::arp_op::request, io::mac_address::broadcast(), cfg_.ip.address, {}, hop);
+      }
+      recompute_deadline();
+      return;
+    }
+  }
+  ethernet::write(eth, h);
+  send_frame(std::move(f));
+}
+
+void stack::flush_pending(io::ipv4_address ip, std::optional<io::mac_address> mac) noexcept {
+  for (auto& p : pending_) {
+    if (p.frame.empty() || p.next_hop != ip)
+      continue;
+    if (!mac) {
+      ++stats_.arp_pending_dropped;
+      p.frame.reset();
+      continue;
+    }
+    ethernet::store_mac(p.frame.bytes().data(), *mac);
+    send_frame(std::move(p.frame));
+  }
+}
+
+void stack::send_arp(ethernet::arp_op op, io::mac_address dst_mac, io::ipv4_address sender_ip,
+                     io::mac_address target_mac, io::ipv4_address target_ip) noexcept {
+  vtr::lease f = new_frame();
+  if (f.empty())
+    return;
+  auto b = f.append(60); // minimum frame size, zero padded
+  std::memset(b.data(), 0, b.size());
+  ethernet::write(b, {dst_mac, cfg_.mac, ethernet::type_arp});
+  ethernet::write_arp(b.subspan(ethernet::header_size),
+                      {op, cfg_.mac, sender_ip, target_mac, target_ip});
+  send_frame(std::move(f));
+}
+
+void stack::configure(const ip::interface_config& c) noexcept {
+  cfg_.ip = c;
+  arp_.clear();
+  if (c.configured()) // gratuitous ARP announcement (RFC 5227 section 3)
+    send_arp(ethernet::arp_op::request, io::mac_address::broadcast(), c.address, {}, c.address);
+}
+
+bool stack::join_group(io::ipv4_address g) noexcept {
+  if (!g.is_multicast())
+    return false;
+  for (auto& x : groups_)
+    if (x == g)
+      return true;
+  for (auto& x : groups_) {
+    if (x.is_any()) {
+      x = g;
+      if (vtr::lease f = begin_ipv4(ip::igmp::size); !f.empty()) {
+        ip::igmp::write(f.append(ip::igmp::size), ip::igmp::v2_report, g);
+        finish_ipv4(f, ip::proto::igmp, cfg_.ip.address, g, 1);
+        send_ipv4(std::move(f), g);
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+void stack::probe_address(io::ipv4_address a) noexcept {
+  probing_ = a;
+  probe_conflict_ = false;
+  send_arp(ethernet::arp_op::request, io::mac_address::broadcast(), io::ipv4_address::any(), {}, a);
+}
+
+// --- input
+// ------------------------------------------------------------------------------------------
+
+void stack::input(vtr::lease frame) noexcept {
+  ++stats_.rx_frames;
+  auto bytes = frame.bytes();
+  auto eh = ethernet::parse(bytes);
+  if (!eh) {
+    ++stats_.rx_dropped;
+    return;
+  }
+  const bool for_us = eh->destination == cfg_.mac || eh->destination.is_broadcast() ||
+                      eh->destination.is_multicast();
+  if (!for_us || eh->source == cfg_.mac) {
+    ++stats_.rx_dropped;
+    return;
+  }
+  auto payload = bytes.subspan(ethernet::header_size);
+  if (eh->type == ethernet::type_arp) {
+    on_arp(payload);
+  } else if (eh->type == ethernet::type_ipv4) {
+    on_ipv4(frame, payload, eh->destination.is_multicast());
+  } else {
+    ++stats_.rx_dropped;
+  }
+  recompute_deadline();
+}
+
+void stack::on_arp(std::span<const std::byte> p) noexcept {
+  auto a = ethernet::parse_arp(p);
+  if (!a) {
+    ++stats_.rx_dropped;
+    return;
+  }
+  const time::instant now = clock_.now();
+  if (!probing_.is_any() && a->sender_ip == probing_ && a->sender_mac != cfg_.mac)
+    probe_conflict_ = true;
+  if (!probing_.is_any() && a->op == ethernet::arp_op::request && a->target_ip == probing_ &&
+      a->sender_ip.is_any() && a->sender_mac != cfg_.mac)
+    probe_conflict_ = true; // simultaneous probe (RFC 5227 2.1.1)
+  if (!cfg_.ip.configured())
+    return;
+  const bool to_us = a->target_ip == cfg_.ip.address;
+  if (arp_.learn(a->sender_ip, a->sender_mac, now, to_us))
+    flush_pending(a->sender_ip, a->sender_mac);
+  if (to_us && a->op == ethernet::arp_op::request) {
+    ++stats_.arp_replies;
+    send_arp(ethernet::arp_op::reply, a->sender_mac, cfg_.ip.address, a->sender_mac, a->sender_ip);
+  }
+}
+
+bool stack::accepts(io::ipv4_address dst, bool l2_multicast) const noexcept {
+  if (dst.is_broadcast())
+    return true;
+  if (dst.is_multicast()) {
+    if (dst == io::ipv4_address::from_octets(224, 0, 0, 1))
+      return true;
+    for (auto& g : groups_)
+      if (g == dst)
+        return true;
+    return false;
+  }
+  if (l2_multicast)
+    return false;
+  if (!cfg_.ip.configured())
+    return true; // DHCP may unicast offers to the address being offered
+  return dst == cfg_.ip.address || dst == cfg_.ip.subnet_broadcast();
+}
+
+void stack::on_ipv4(vtr::lease& frame, std::span<const std::byte> p, bool l2_multicast) noexcept {
+  const bool verify = cfg_.verify_checksums && !caps_.rx_checksum_validated;
+  auto pk = ip::parse(p, verify);
+  if (!pk) {
+    ++stats_.bad_ip;
+    return;
+  }
+  if (pk->h.is_fragment()) {
+    ++stats_.fragments_dropped;
+    return;
+  }
+  if (!accepts(pk->h.destination, l2_multicast) || pk->h.source.is_multicast() ||
+      pk->h.source.is_broadcast()) {
+    ++stats_.rx_dropped;
+    return;
+  }
+  switch (pk->h.protocol) {
+  case ip::proto::icmp:
+    on_icmp(*pk);
+    break;
+  case ip::proto::igmp:
+    on_igmp(*pk);
+    break;
+  case ip::proto::udp:
+    on_udp(frame, *pk);
+    break;
+  case ip::proto::tcp:
+    on_tcp(*pk);
+    break;
+  default:
+    ++stats_.rx_dropped;
+  }
+}
+
+void stack::on_icmp(const ip::parsed& pk) noexcept {
+  const auto& d = pk.payload;
+  if (d.size() < ip::icmp::header_size || pk.h.destination != cfg_.ip.address ||
+      !cfg_.ip.configured())
+    return;
+  if (std::to_integer<std::uint8_t>(d[0]) != ip::icmp::echo_request || ip::checksum(d) != 0)
+    return;
+  ++stats_.icmp_echo;
+  vtr::lease f = begin_ipv4(d.size());
+  if (f.empty())
+    return;
+  auto out = f.append(static_cast<std::uint32_t>(d.size()));
+  std::memcpy(out.data(), d.data(), d.size());
+  out[0] = std::byte{ip::icmp::echo_reply};
+  store_be16(out.data() + 2, 0);
+  store_be16(out.data() + 2, ip::checksum(out));
+  finish_ipv4(f, ip::proto::icmp, cfg_.ip.address, pk.h.source, 64);
+  send_ipv4(std::move(f), pk.h.source);
+}
+
+void stack::on_igmp(const ip::parsed& pk) noexcept {
+  const auto& d = pk.payload;
+  if (d.size() < ip::igmp::size || ip::checksum(d.first(ip::igmp::size)) != 0)
+    return;
+  if (std::to_integer<std::uint8_t>(d[0]) != ip::igmp::membership_query)
+    return;
+  const io::ipv4_address group{load_be32(d.data() + 4)};
+  for (auto& g : groups_) {
+    if (g.is_any() || (!group.is_any() && group != g))
+      continue;
+    if (vtr::lease f = begin_ipv4(ip::igmp::size); !f.empty()) {
+      ip::igmp::write(f.append(ip::igmp::size), ip::igmp::v2_report, g);
+      finish_ipv4(f, ip::proto::igmp, cfg_.ip.address, g, 1);
+      send_ipv4(std::move(f), g);
+    }
+  }
+}
+
+void stack::on_udp(vtr::lease& frame, const ip::parsed& pk) noexcept {
+  const bool verify = cfg_.verify_checksums && !caps_.rx_checksum_validated;
+  auto u = udp::parse(pk.payload, pk.h.source, pk.h.destination, verify);
+  if (!u) {
+    ++stats_.bad_udp;
+    return;
+  }
+  for (auto& s : udps_) {
+    if (!s.in_use || s.port != u->h.destination_port)
+      continue;
+    if (s.count == udp_queue) {
+      ++stats_.udp_queue_drops;
+      return;
+    }
+    auto& q = s.queue[(s.head + s.count) % udp_queue];
+    // Keep the received frame; trim its active region to the UDP payload.
+    const auto start = static_cast<std::uint32_t>(u->payload.data() - frame.bytes().data());
+    const auto len = static_cast<std::uint32_t>(u->payload.size());
+    q.frame = std::move(frame);
+    q.frame.trim_front(start);
+    q.frame.trim_back(q.frame.size() - len);
+    q.source = {pk.h.source, u->h.source_port};
+    q.destination = pk.h.destination;
+    ++s.count;
+    wake(s.reader);
+    return;
+  }
+}
+
+void stack::send_reset(const ip::parsed& pk, const tcp::segment& s) noexcept {
+  if (s.has(tcp::flag::rst) || pk.h.destination != cfg_.ip.address)
+    return;
+  tcp::segment r;
+  r.source_port = s.destination_port;
+  r.destination_port = s.source_port;
+  if (s.has(tcp::flag::ack)) {
+    r.sequence = s.acknowledgment;
+    r.flags = tcp::flag::rst;
+  } else {
+    r.acknowledgment = s.sequence + s.length();
+    r.flags = tcp::flag::rst | tcp::flag::ack;
+  }
+  vtr::lease f = begin_ipv4(tcp::header_size);
+  if (f.empty())
+    return;
+  ++stats_.tcp_resets_sent;
+  tcp::write(f.append(tcp::header_size), r, cfg_.ip.address, pk.h.source);
+  finish_ipv4(f, ip::proto::tcp, cfg_.ip.address, pk.h.source, 64);
+  send_ipv4(std::move(f), pk.h.source);
+}
+
+void stack::on_tcp(const ip::parsed& pk) noexcept {
+  if (pk.h.destination != cfg_.ip.address || !cfg_.ip.configured())
+    return;
+  const bool verify = cfg_.verify_checksums && !caps_.rx_checksum_validated;
+  auto s = tcp::parse(pk.payload, pk.h.source, pk.h.destination, verify);
+  if (!s) {
+    ++stats_.bad_tcp;
+    return;
+  }
+  const io::ipv4_endpoint local{pk.h.destination, s->destination_port},
+      remote{pk.h.source, s->source_port};
+  const time::instant now = clock_.now();
+  for (auto& c : conns_) {
+    if (c.in_use && c.local == local && c.remote == remote && !c.c.finished()) {
+      c.c.on_segment(*s, now);
+      flush_conn(c);
+      after_change(c);
+      return;
+    }
+  }
+  // New connection?
+  if (s->has(tcp::flag::syn) && !s->has(tcp::flag::ack) && !s->has(tcp::flag::rst)) {
+    for (std::size_t li = 0; li < max_listeners; ++li) {
+      auto& l = listeners_[li];
+      if (!l.in_use || l.port != local.port)
+        continue;
+      // Count connections still in the handshake against the backlog too.
+      std::size_t pending = l.count;
+      for (auto& c : conns_)
+        if (c.in_use && c.listener == static_cast<std::int16_t>(li) &&
+            c.c.current() == tcp::state::syn_received)
+          ++pending;
+      auto idx = pending < accept_backlog ? alloc_conn() : std::nullopt;
+      if (!idx) {
+        ++stats_.tcp_syn_dropped;
+        return;
+      }
+      auto& c = conns_[*idx];
+      c.local = local;
+      c.remote = remote;
+      c.listener = static_cast<std::int16_t>(li);
+      c.c.open_passive(*s, make_isn(local, remote), now);
+      flush_conn(c);
+      after_change(c);
+      return;
+    }
+  }
+  send_reset(pk, *s);
+}
+
+// --- TCP connections
+// ---------------------------------------------------------------------------------
+
+std::optional<std::uint16_t> stack::alloc_conn() noexcept {
+  for (std::size_t i = 0; i < max_connections; ++i) {
+    auto& c = conns_[i];
+    if (c.in_use)
+      continue;
+    c.in_use = true;
+    c.attached = false;
+    c.queued = false;
+    c.connecting = false;
+    c.listener = -1;
+    ++c.generation;
+    const std::size_t per = std::size_t{cfg_.tcp_rx_buffer} + cfg_.tcp_tx_buffer;
+    auto mem = tcp_memory_.subspan(i * per, per);
+    c.c.reset(mem.first(cfg_.tcp_rx_buffer), mem.subspan(cfg_.tcp_rx_buffer), cfg_.tcp);
+    return static_cast<std::uint16_t>(i);
+  }
+  // Reuse a TIME-WAIT connection if every slot is taken.
+  for (std::size_t i = 0; i < max_connections; ++i) {
+    if (conns_[i].c.current() == tcp::state::time_wait && !conns_[i].attached) {
+      conns_[i].in_use = false;
+      return alloc_conn();
+    }
+  }
+  return std::nullopt;
+}
+
+stack::conn_slot* stack::conn(handle_id id) noexcept {
+  if (!id.valid() || id.index >= max_connections)
+    return nullptr;
+  auto& c = conns_[id.index];
+  return c.in_use && c.generation == id.generation ? &c : nullptr;
+}
+
+tcp::seq stack::make_isn(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept {
+  // RFC 6528: keyed hash of the 4-tuple plus a 4-microsecond clock. The mix is not a
+  // cryptographic PRF (threat model T-NET-ISN).
+  const std::uint64_t h =
+      mix(cfg_.isn_secret ^ (std::uint64_t{local.address.value} << 32 | remote.address.value) ^
+          mix(std::uint64_t{local.port} << 16 | remote.port));
+  return {static_cast<std::uint32_t>(h) + static_cast<std::uint32_t>(clock_.now().ns / 4000)};
+}
+
+std::uint16_t stack::ephemeral_port() noexcept {
+  for (int tries = 0; tries < 16384; ++tries) {
+    const std::uint16_t p = next_port_;
+    next_port_ = next_port_ == 65535 ? 49152 : static_cast<std::uint16_t>(next_port_ + 1);
+    bool used = false;
+    for (auto& c : conns_)
+      used |= c.in_use && c.local.port == p;
+    for (auto& u : udps_)
+      used |= u.in_use && u.port == p;
+    if (!used)
+      return p;
+  }
+  return 0;
+}
+
+void stack::flush_conn(conn_slot& c) noexcept {
+  const time::instant now = clock_.now();
+  while (auto o = c.c.next_output(now)) {
+    o->seg.source_port = c.local.port;
+    o->seg.destination_port = c.remote.port;
+    const std::size_t hl = tcp::header_length(o->with_mss);
+    vtr::lease f = begin_ipv4(hl + o->payload_length);
+    if (f.empty())
+      break; // the connection's retransmission timer recovers
+    auto seg = f.append(static_cast<std::uint32_t>(hl + o->payload_length));
+    c.c.copy_payload(*o, seg.subspan(hl));
+    tcp::write(seg, o->seg, c.local.address, c.remote.address);
+    finish_ipv4(f, ip::proto::tcp, c.local.address, c.remote.address, 64);
+    send_ipv4(std::move(f), c.remote.address);
+  }
+  next_deadline_ = std::min(next_deadline_, c.c.next_deadline());
+}
+
+void stack::after_change(conn_slot& c) noexcept {
+  const auto& k = c.c;
+  const bool dead = k.finished();
+  if (c.reader && (k.readable_bytes() > 0 || k.eof() || k.error() || dead))
+    wake(c.reader);
+  if (c.writer && (k.writable_bytes() > 0 || k.error() || !k.can_write()))
+    wake(c.writer);
+  if (c.connector && (k.established_once() || dead))
+    wake(c.connector);
+  // Completed passive opens go to the listener's backlog.
+  if (c.listener >= 0 && !c.queued && !c.attached && k.established_once() && !dead) {
+    auto& l = listeners_[c.listener];
+    if (l.in_use && l.count < accept_backlog) {
+      l.backlog[(l.head + l.count) % accept_backlog] = static_cast<std::uint16_t>(&c - conns_);
+      ++l.count;
+      c.queued = true;
+      wake(l.acceptor);
+    }
+  }
+  if (dead && !c.attached && !c.queued && !c.connecting)
+    release_conn(c);
+}
+
+void stack::release_conn(conn_slot& c) noexcept {
+  c.in_use = false;
+  c.listener = -1;
+}
+
+void stack::detach_conn(handle_id id) noexcept {
+  conn_slot* c = conn(id);
+  if (!c)
+    return;
+  c->attached = false;
+  if (c->c.readable_bytes() > 0 && !c->c.finished())
+    c->c.abort(); // unread data: RFC 9293 3.10.4 / RFC 2525 2.17
+  else
+    c->c.shutdown_write();
+  flush_conn(*c);
+  after_change(*c);
+}
+
+std::size_t stack::connections_in_use() const noexcept {
+  std::size_t n = 0;
+  for (auto& c : conns_)
+    n += c.in_use ? 1 : 0;
+  return n;
+}
+
+const tcp::connection* stack::connection_for(const tcp_stream& s) const noexcept {
+  return const_cast<stack*>(this)->conn(s.id_) ? &const_cast<stack*>(this)->conn(s.id_)->c
+                                               : nullptr;
+}
+
+// --- sockets
+// -------------------------------------------------------------------------------------------
+
+io::result<udp_socket> stack::udp_bind(std::uint16_t port) noexcept {
+  if (port == 0)
+    port = ephemeral_port();
+  for (auto& u : udps_)
+    if (u.in_use && u.port == port)
+      return std::unexpected(io::error::address_in_use);
+  for (std::size_t i = 0; i < max_udp; ++i) {
+    auto& u = udps_[i];
+    if (u.in_use)
+      continue;
+    u.in_use = true;
+    u.port = port;
+    u.head = u.count = 0;
+    ++u.generation;
+    return udp_socket(this, {static_cast<std::uint16_t>(i), u.generation});
+  }
+  return std::unexpected(io::error::no_buffer_space);
+}
+
+stack::udp_slot* stack::udp(handle_id id) noexcept {
+  if (!id.valid() || id.index >= max_udp)
+    return nullptr;
+  auto& u = udps_[id.index];
+  return u.in_use && u.generation == id.generation ? &u : nullptr;
+}
+
+io::result<tcp_listener> stack::tcp_listen(std::uint16_t port) noexcept {
+  for (auto& l : listeners_)
+    if (l.in_use && l.port == port)
+      return std::unexpected(io::error::address_in_use);
+  for (std::size_t i = 0; i < max_listeners; ++i) {
+    auto& l = listeners_[i];
+    if (l.in_use)
+      continue;
+    l.in_use = true;
+    l.port = port;
+    l.head = l.count = 0;
+    return tcp_listener(this, static_cast<std::uint16_t>(i));
+  }
+  return std::unexpected(io::error::no_buffer_space);
+}
+
+stack::connect_awaiter stack::tcp_connect(io::ipv4_endpoint to, io::cancel_token t) noexcept {
+  return {this, to, t};
+}
+
+// --- tcp_stream
+// ------------------------------------------------------------------------------------------
+
+void tcp_stream::close() noexcept {
+  if (s_) {
+    s_->detach_conn(id_);
+    s_ = nullptr;
+  }
+}
+
+io::result<void> tcp_stream::shutdown_write() noexcept {
+  auto* c = s_ ? s_->conn(id_) : nullptr;
+  if (!c)
+    return std::unexpected(io::error::closed);
+  c->c.shutdown_write();
+  s_->flush_conn(*c);
+  s_->after_change(*c);
+  return {};
+}
+
+io::ipv4_endpoint tcp_stream::peer_endpoint() const noexcept {
+  auto* c = s_ ? s_->conn(id_) : nullptr;
+  return c ? c->remote : io::ipv4_endpoint{};
+}
+io::ipv4_endpoint tcp_stream::local_endpoint() const noexcept {
+  auto* c = s_ ? s_->conn(id_) : nullptr;
+  return c ? c->local : io::ipv4_endpoint{};
+}
+
+tcp_stream::read_awaiter::~read_awaiter() { stack::unregister_waiter(w_); }
+
+bool tcp_stream::read_awaiter::await_ready() noexcept {
+  auto* c = s_ ? s_->conn(id_) : nullptr;
+  if (!c)
+    return true;
+  const auto& k = c->c;
+  return k.readable_bytes() > 0 || k.eof() || k.error() || k.finished();
+}
+
+bool tcp_stream::read_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
+  return s_->register_waiter(w_, s_->conn(id_)->reader, h, t_);
+}
+
+io::completion<std::size_t> tcp_stream::read_awaiter::await_resume() noexcept {
+  auto* c = s_ ? s_->conn(id_) : nullptr;
+  if (!c)
+    return {std::unexpected(io::error::closed), std::move(l_)};
+  auto& k = c->c;
+  if (k.readable_bytes() > 0) {
+    const std::size_t n = k.read(l_.spare());
+    l_.commit(static_cast<std::uint32_t>(n));
+    s_->flush_conn(*c); // window update
+    return {n, std::move(l_)};
+  }
+  if (w_.canceled)
+    return {std::unexpected(io::error::canceled), std::move(l_)};
+  if (k.eof())
+    return {std::size_t{0}, std::move(l_)};
+  if (auto e = k.error())
+    return {std::unexpected(*e), std::move(l_)};
+  return {std::unexpected(io::error::closed), std::move(l_)};
+}
+
+tcp_stream::write_awaiter::~write_awaiter() { stack::unregister_waiter(w_); }
+
+bool tcp_stream::write_awaiter::await_ready() noexcept {
+  auto* c = s_ ? s_->conn(id_) : nullptr;
+  if (!c)
+    return true;
+  const auto& k = c->c;
+  return k.writable_bytes() > 0 || k.error() || !k.can_write();
+}
+
+bool tcp_stream::write_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
+  return s_->register_waiter(w_, s_->conn(id_)->writer, h, t_);
+}
+
+io::completion<std::size_t> tcp_stream::write_awaiter::await_resume() noexcept {
+  auto* c = s_ ? s_->conn(id_) : nullptr;
+  if (!c)
+    return {std::unexpected(io::error::closed), std::move(l_)};
+  auto& k = c->c;
+  if (auto e = k.error())
+    return {std::unexpected(*e), std::move(l_)};
+  if (!k.can_write())
+    return {std::unexpected(io::error::closed), std::move(l_)};
+  if (k.writable_bytes() == 0)
+    return {std::unexpected(io::error::canceled), std::move(l_)};
+  const std::size_t n = k.write(l_.bytes());
+  s_->flush_conn(*c);
+  return {n, std::move(l_)};
+}
+
+// --- tcp_listener
+// -----------------------------------------------------------------------------------------
+
+io::ipv4_endpoint tcp_listener::local_endpoint() const noexcept {
+  return s_ ? io::ipv4_endpoint{s_->cfg_.ip.address, s_->listeners_[index_].port}
+            : io::ipv4_endpoint{};
+}
+
+void tcp_listener::close() noexcept {
+  if (!s_)
+    return;
+  auto& l = s_->listeners_[index_];
+  s_->wake(l.acceptor);
+  // Connections not yet accepted are reset.
+  while (l.count) {
+    auto& c = s_->conns_[l.backlog[l.head]];
+    l.head = static_cast<std::uint8_t>((l.head + 1) % accept_backlog);
+    --l.count;
+    c.queued = false;
+    c.c.abort();
+    s_->flush_conn(c);
+    s_->after_change(c);
+  }
+  for (auto& c : s_->conns_)
+    if (c.in_use && c.listener == static_cast<std::int16_t>(index_))
+      c.listener = -1;
+  l.in_use = false;
+  s_ = nullptr;
+}
+
+tcp_listener::accept_awaiter::~accept_awaiter() { stack::unregister_waiter(w_); }
+
+bool tcp_listener::accept_awaiter::await_ready() noexcept {
+  return !s_ || !s_->listeners_[index_].in_use || s_->listeners_[index_].count > 0;
+}
+
+bool tcp_listener::accept_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
+  return s_->register_waiter(w_, s_->listeners_[index_].acceptor, h, t_);
+}
+
+io::result<tcp_stream> tcp_listener::accept_awaiter::await_resume() noexcept {
+  if (!s_ || !s_->listeners_[index_].in_use)
+    return std::unexpected(io::error::closed);
+  auto& l = s_->listeners_[index_];
+  while (l.count) {
+    const auto i = l.backlog[l.head];
+    l.head = static_cast<std::uint8_t>((l.head + 1) % accept_backlog);
+    --l.count;
+    auto& c = s_->conns_[i];
+    c.queued = false;
+    if (c.c.finished()) { // reset while waiting in the backlog
+      s_->after_change(c);
+      continue;
+    }
+    c.attached = true;
+    c.listener = -1; // owned by the application from now on
+    return tcp_stream(s_, {i, c.generation});
+  }
+  return std::unexpected(io::error::canceled);
+}
+
+// --- connect
+// -----------------------------------------------------------------------------------------------
+
+stack::connect_awaiter::~connect_awaiter() {
+  stack::unregister_waiter(w_);
+  // Abandoned or failed before completion: drop the half-open connection.
+  if (auto* c = s_->conn(id_); c && c->connecting) {
+    c->connecting = false;
+    if (!c->attached) {
+      c->c.abort();
+      s_->flush_conn(*c);
+      s_->after_change(*c);
+    }
+  }
+}
+
+bool stack::connect_awaiter::await_ready() noexcept {
+  if (!s_->cfg_.ip.configured()) {
+    early_ = io::error::network_unreachable;
+    return true;
+  }
+  auto idx = s_->alloc_conn();
+  const std::uint16_t port = s_->ephemeral_port();
+  if (!idx || port == 0) {
+    if (idx)
+      s_->release_conn(s_->conns_[*idx]);
+    early_ = io::error::no_buffer_space;
+    return true;
+  }
+  auto& c = s_->conns_[*idx];
+  id_ = {*idx, c.generation};
+  c.local = {s_->cfg_.ip.address, port};
+  c.remote = to_;
+  c.connecting = true;
+  c.c.open_active(s_->make_isn(c.local, c.remote), s_->now());
+  started_ = true;
+  s_->flush_conn(c);
+  return c.c.established_once() || c.c.finished();
+}
+
+bool stack::connect_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
+  return s_->register_waiter(w_, s_->conn(id_)->connector, h, t_);
+}
+
+io::result<tcp_stream> stack::connect_awaiter::await_resume() noexcept {
+  if (!started_)
+    return std::unexpected(early_);
+  auto* c = s_->conn(id_);
+  if (!c)
+    return std::unexpected(io::error::connection_aborted);
+  c->connecting = false;
+  if (c->c.established_once() && !c->c.error()) {
+    c->attached = true;
+    return tcp_stream(s_, id_);
+  }
+  if (!c->c.finished())
+    c->c.abort();
+  s_->flush_conn(*c);
+  s_->after_change(*c);
+  if (w_.canceled)
+    return std::unexpected(io::error::canceled);
+  return std::unexpected(c->c.error().value_or(io::error::connection_refused));
+}
+
+// --- udp_socket
+// ----------------------------------------------------------------------------------------------
+
+void udp_socket::close() noexcept {
+  if (!s_)
+    return;
+  if (auto* u = s_->udp(id_)) {
+    s_->wake(u->reader);
+    while (u->count) {
+      u->queue[u->head].frame.reset();
+      u->head = static_cast<std::uint8_t>((u->head + 1) % udp_queue);
+      --u->count;
+    }
+    u->in_use = false;
+  }
+  s_ = nullptr;
+}
+
+io::ipv4_endpoint udp_socket::local_endpoint() const noexcept {
+  auto* u = s_ ? s_->udp(id_) : nullptr;
+  return u ? io::ipv4_endpoint{s_->cfg_.ip.address, u->port} : io::ipv4_endpoint{};
+}
+
+udp_socket::send_awaiter udp_socket::send_to(vtr::lease l, io::ipv4_endpoint to,
+                                             io::cancel_token) noexcept {
+  auto* u = s_ ? s_->udp(id_) : nullptr;
+  if (!u)
+    return {{std::unexpected(io::error::closed), std::move(l)}};
+  const std::size_t n = l.size();
+  if (n + udp::header_size + ip::header_size > s_->caps_.mtu)
+    return {{std::unexpected(io::error::message_too_long), std::move(l)}};
+  if (!to.address.is_broadcast() && !to.address.is_multicast() &&
+      s_->cfg_.ip.next_hop(to.address).is_any())
+    return {{std::unexpected(io::error::network_unreachable), std::move(l)}};
+  vtr::lease f = s_->begin_ipv4(udp::header_size + n);
+  if (f.empty())
+    return {{std::unexpected(io::error::no_buffer_space), std::move(l)}};
+  auto seg = f.append(static_cast<std::uint32_t>(udp::header_size + n));
+  std::memcpy(seg.data() + udp::header_size, l.bytes().data(), n);
+  const io::ipv4_address src = s_->cfg_.ip.address;
+  udp::finish(seg, u->port, to.port, src, to.address);
+  s_->finish_ipv4(f, ip::proto::udp, src, to.address, to.address.is_multicast() ? 255 : 64);
+  s_->send_ipv4(std::move(f), to.address);
+  return {{n, std::move(l)}};
+}
+
+udp_socket::receive_awaiter::~receive_awaiter() { stack::unregister_waiter(w_); }
+
+bool udp_socket::receive_awaiter::await_ready() noexcept {
+  auto* u = s_ ? s_->udp(id_) : nullptr;
+  return !u || u->count > 0;
+}
+
+bool udp_socket::receive_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
+  return s_->register_waiter(w_, s_->udp(id_)->reader, h, t_);
+}
+
+io::completion<io::datagram_info> udp_socket::receive_awaiter::await_resume() noexcept {
+  auto* u = s_ ? s_->udp(id_) : nullptr;
+  if (!u)
+    return {std::unexpected(io::error::closed), std::move(l_)};
+  if (u->count == 0)
+    return {std::unexpected(w_.canceled ? io::error::canceled : io::error::closed), std::move(l_)};
+  auto& d = u->queue[u->head];
+  u->head = static_cast<std::uint8_t>((u->head + 1) % udp_queue);
+  --u->count;
+  io::datagram_info info;
+  const auto src = d.frame.bytes();
+  const auto room = l_.tailroom();
+  info.truncated = src.size() > room;
+  info.size = info.truncated ? room : src.size();
+  std::memcpy(l_.spare().data(), src.data(), info.size);
+  l_.commit(static_cast<std::uint32_t>(info.size));
+  info.source = d.source;
+  info.destination = d.destination;
+  d.frame.reset();
+  return {info, std::move(l_)};
+}
+
+} // namespace vtr::net

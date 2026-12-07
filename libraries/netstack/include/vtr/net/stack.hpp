@@ -1,0 +1,456 @@
+// The native IPv4 stack for one interface (decision 0019): Ethernet/ARP, IPv4 with ICMP
+// echo and IGMP, UDP and TCP sockets that satisfy the async-io datagram_socket,
+// stream_listener and byte_stream concepts, so consumers cannot tell them from io_uring
+// sockets.
+//
+// The stack is an io::event_source with no dependency on the executor: socket operations
+// suspend on intrusive waiters, protocol processing (which runs inside device completions)
+// only queues wakeups, and poll() resumes them and services timers. next_deadline() tells
+// the run loop when poll() must run again. Frames enter through input() (see
+// run_device() in device.hpp) and leave through the transmit function the composition
+// root attaches.
+#pragma once
+
+#include <coroutine>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/core/intrusive.hpp>
+#include <vtr/ethernet/ethernet.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/completion.hpp>
+#include <vtr/io/concepts.hpp>
+#include <vtr/ip/ipv4.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/tcp/tcp.hpp>
+#include <vtr/time/time.hpp>
+
+namespace vtr::net {
+
+class stack;
+
+struct stack_config {
+  io::mac_address mac{};
+  ip::interface_config ip{}; // may start unconfigured (DHCP)
+  tcp::config tcp{};
+  std::uint32_t tcp_rx_buffer = 16 * 1024;
+  std::uint32_t tcp_tx_buffer = 16 * 1024;
+  bool verify_checksums = true;
+  std::uint64_t isn_secret = 0x9e3779b97f4a7c15ull; // seed from platform entropy
+};
+
+struct stack_stats {
+  std::uint64_t rx_frames = 0, tx_frames = 0, rx_dropped = 0, tx_dropped = 0, bad_ip = 0,
+                bad_tcp = 0, bad_udp = 0, fragments_dropped = 0, arp_requests = 0, arp_replies = 0,
+                arp_pending_dropped = 0, icmp_echo = 0, udp_queue_drops = 0, tcp_resets_sent = 0,
+                tcp_syn_dropped = 0, no_buffer = 0;
+};
+
+struct wake_hook : list_hook {};
+
+// A suspended socket operation.
+struct wait_node : wake_hook, io::cancel_registration {
+  [[nodiscard]] bool in_wake_list() const noexcept {
+    return static_cast<const wake_hook&>(*this).linked();
+  }
+  std::coroutine_handle<> handle{};
+  wait_node** registered = nullptr; // the slot field pointing at this node
+  stack* owner = nullptr;
+  bool canceled = false;
+};
+
+namespace detail {
+inline constexpr std::size_t max_connections = 32;
+inline constexpr std::size_t max_listeners = 8;
+inline constexpr std::size_t max_udp = 16;
+inline constexpr std::size_t udp_queue = 8;
+inline constexpr std::size_t accept_backlog = 8;
+inline constexpr std::size_t arp_pending = 16;
+inline constexpr std::size_t max_groups = 4;
+
+struct handle_id {
+  std::uint16_t index = 0xffff;
+  std::uint16_t generation = 0;
+  [[nodiscard]] bool valid() const noexcept { return index != 0xffff; }
+};
+} // namespace detail
+
+class tcp_stream;
+class tcp_listener;
+class udp_socket;
+
+// --- TCP stream -------------------------------------------------------------------------------
+class tcp_stream {
+public:
+  tcp_stream() noexcept = default;
+  tcp_stream(tcp_stream&& o) noexcept
+      : s_(std::exchange(o.s_, nullptr)), id_(std::exchange(o.id_, {})) {}
+  tcp_stream& operator=(tcp_stream&& o) noexcept {
+    if (this != &o) {
+      close();
+      s_ = std::exchange(o.s_, nullptr);
+      id_ = std::exchange(o.id_, {});
+    }
+    return *this;
+  }
+  ~tcp_stream() { close(); }
+
+  class read_awaiter;
+  class write_awaiter;
+  read_awaiter read(vtr::lease l, io::cancel_token t = {}) noexcept;
+  write_awaiter write(vtr::lease l, io::cancel_token t = {}) noexcept;
+  io::result<void> shutdown_write() noexcept;
+  // Orderly close if all received data was read, otherwise abortive (RST). The connection
+  // finishes in the background.
+  void close() noexcept;
+  [[nodiscard]] io::ipv4_endpoint peer_endpoint() const noexcept;
+  [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept;
+  [[nodiscard]] bool valid() const noexcept { return s_ != nullptr; }
+
+private:
+  friend class stack;
+  friend class tcp_listener;
+  tcp_stream(stack* s, detail::handle_id id) noexcept : s_(s), id_(id) {}
+  stack* s_ = nullptr;
+  detail::handle_id id_{};
+};
+
+class tcp_stream::read_awaiter {
+public:
+  read_awaiter(stack* s, detail::handle_id id, vtr::lease l, io::cancel_token t) noexcept
+      : s_(s), id_(id), l_(std::move(l)), t_(t) {}
+  read_awaiter(const read_awaiter&) = delete;
+  ~read_awaiter();
+  bool await_ready() noexcept;
+  bool await_suspend(std::coroutine_handle<> h) noexcept;
+  io::completion<std::size_t> await_resume() noexcept;
+
+private:
+  stack* s_;
+  detail::handle_id id_;
+  vtr::lease l_;
+  io::cancel_token t_;
+  wait_node w_{};
+};
+
+class tcp_stream::write_awaiter {
+public:
+  write_awaiter(stack* s, detail::handle_id id, vtr::lease l, io::cancel_token t) noexcept
+      : s_(s), id_(id), l_(std::move(l)), t_(t) {}
+  write_awaiter(const write_awaiter&) = delete;
+  ~write_awaiter();
+  bool await_ready() noexcept;
+  bool await_suspend(std::coroutine_handle<> h) noexcept;
+  io::completion<std::size_t> await_resume() noexcept;
+
+private:
+  stack* s_;
+  detail::handle_id id_;
+  vtr::lease l_;
+  io::cancel_token t_;
+  wait_node w_{};
+};
+
+inline tcp_stream::read_awaiter tcp_stream::read(vtr::lease l, io::cancel_token t) noexcept {
+  return {s_, id_, std::move(l), t};
+}
+inline tcp_stream::write_awaiter tcp_stream::write(vtr::lease l, io::cancel_token t) noexcept {
+  return {s_, id_, std::move(l), t};
+}
+static_assert(io::byte_stream<tcp_stream>);
+
+// --- TCP listener -----------------------------------------------------------------------------
+class tcp_listener {
+public:
+  using stream_type = tcp_stream;
+  tcp_listener() noexcept = default;
+  tcp_listener(tcp_listener&& o) noexcept : s_(std::exchange(o.s_, nullptr)), index_(o.index_) {}
+  tcp_listener& operator=(tcp_listener&& o) noexcept {
+    if (this != &o) {
+      close();
+      s_ = std::exchange(o.s_, nullptr);
+      index_ = o.index_;
+    }
+    return *this;
+  }
+  ~tcp_listener() { close(); }
+
+  class accept_awaiter {
+  public:
+    accept_awaiter(stack* s, std::uint16_t index, io::cancel_token t) noexcept
+        : s_(s), index_(index), t_(t) {}
+    accept_awaiter(const accept_awaiter&) = delete;
+    ~accept_awaiter();
+    bool await_ready() noexcept;
+    bool await_suspend(std::coroutine_handle<> h) noexcept;
+    io::result<tcp_stream> await_resume() noexcept;
+
+  private:
+    stack* s_;
+    std::uint16_t index_;
+    io::cancel_token t_;
+    wait_node w_{};
+  };
+  accept_awaiter accept(io::cancel_token t = {}) noexcept { return {s_, index_, t}; }
+  [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept;
+  void close() noexcept;
+
+private:
+  friend class stack;
+  tcp_listener(stack* s, std::uint16_t index) noexcept : s_(s), index_(index) {}
+  stack* s_ = nullptr;
+  std::uint16_t index_ = 0;
+};
+static_assert(io::stream_listener<tcp_listener>);
+
+// --- UDP ----------------------------------------------------------------------------------------
+class udp_socket {
+public:
+  udp_socket() noexcept = default;
+  udp_socket(udp_socket&& o) noexcept : s_(std::exchange(o.s_, nullptr)), id_(o.id_) {}
+  udp_socket& operator=(udp_socket&& o) noexcept {
+    if (this != &o) {
+      close();
+      s_ = std::exchange(o.s_, nullptr);
+      id_ = o.id_;
+    }
+    return *this;
+  }
+  ~udp_socket() { close(); }
+
+  class receive_awaiter {
+  public:
+    receive_awaiter(stack* s, detail::handle_id id, vtr::lease l, io::cancel_token t) noexcept
+        : s_(s), id_(id), l_(std::move(l)), t_(t) {}
+    receive_awaiter(const receive_awaiter&) = delete;
+    ~receive_awaiter();
+    bool await_ready() noexcept;
+    bool await_suspend(std::coroutine_handle<> h) noexcept;
+    io::completion<io::datagram_info> await_resume() noexcept;
+
+  private:
+    stack* s_;
+    detail::handle_id id_;
+    vtr::lease l_;
+    io::cancel_token t_;
+    wait_node w_{};
+  };
+  // Sending never waits: the datagram is built and queued (or dropped) immediately.
+  struct send_awaiter {
+    io::completion<std::size_t> result;
+    bool await_ready() const noexcept { return true; }
+    void await_suspend(std::coroutine_handle<>) const noexcept {}
+    io::completion<std::size_t> await_resume() noexcept { return std::move(result); }
+  };
+
+  receive_awaiter receive_from(vtr::lease l, io::cancel_token t = {}) noexcept {
+    return {s_, id_, std::move(l), t};
+  }
+  send_awaiter send_to(vtr::lease l, io::ipv4_endpoint to, io::cancel_token t = {}) noexcept;
+  [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept;
+  void close() noexcept;
+
+private:
+  friend class stack;
+  udp_socket(stack* s, detail::handle_id id) noexcept : s_(s), id_(id) {}
+  stack* s_ = nullptr;
+  detail::handle_id id_{};
+};
+static_assert(io::datagram_socket<udp_socket>);
+
+// --- the stack ----------------------------------------------------------------------------------
+class stack {
+public:
+  // Transmits one frame (the lease's active region), taking ownership.
+  using transmit_fn = io::result<void> (*)(void* ctx, vtr::lease frame) noexcept;
+
+  // `tcp_memory` must hold max_connections * (tcp_rx_buffer + tcp_tx_buffer) bytes;
+  // `tx_pool` supplies transmit frames (at least 1514 bytes each).
+  stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_pool,
+        std::span<std::byte> tcp_memory) noexcept;
+  stack(const stack&) = delete;
+  ~stack();
+  static constexpr std::size_t tcp_memory_needed(const stack_config& c) noexcept {
+    return detail::max_connections * (std::size_t{c.tcp_rx_buffer} + c.tcp_tx_buffer);
+  }
+
+  void attach(transmit_fn fn, void* ctx, io::packet_capabilities caps) noexcept;
+  // One received frame.
+  void input(vtr::lease frame) noexcept;
+
+  // event_source
+  bool poll() noexcept;
+  [[nodiscard]] time::instant next_deadline() const noexcept;
+
+  // Interface addressing. Configuring sends a gratuitous ARP announcement.
+  void configure(const ip::interface_config& c) noexcept;
+  [[nodiscard]] const ip::interface_config& interface() const noexcept { return cfg_.ip; }
+  [[nodiscard]] io::mac_address mac() const noexcept { return cfg_.mac; }
+  // Accept and report membership of a multicast group (IGMPv2).
+  bool join_group(io::ipv4_address g) noexcept;
+  // RFC 5227 address probe: sends an ARP probe for `a`; conflict() reports whether any
+  // other host claimed `a` since.
+  void probe_address(io::ipv4_address a) noexcept;
+  [[nodiscard]] bool probe_conflict() const noexcept { return probe_conflict_; }
+
+  // Sockets.
+  io::result<udp_socket> udp_bind(std::uint16_t port) noexcept;
+  io::result<tcp_listener> tcp_listen(std::uint16_t port) noexcept;
+  class connect_awaiter;
+  connect_awaiter tcp_connect(io::ipv4_endpoint to, io::cancel_token t = {}) noexcept;
+
+  // Resumes the caller at the next poll() (used to retry after buffer exhaustion).
+  struct tick_awaiter {
+    stack* s;
+    wait_node w{};
+    explicit tick_awaiter(stack* st) noexcept : s(st) {}
+    tick_awaiter(const tick_awaiter&) = delete;
+    ~tick_awaiter() { unregister_waiter(w); }
+    bool await_ready() const noexcept { return false; }
+    void await_suspend(std::coroutine_handle<> h) noexcept {
+      w.handle = h;
+      s->wake_list_.push_back(w);
+    }
+    void await_resume() const noexcept {}
+  };
+  tick_awaiter next_poll() noexcept { return tick_awaiter(this); }
+
+  [[nodiscard]] const stack_stats& stats() const noexcept { return stats_; }
+  [[nodiscard]] time::instant now() const noexcept { return clock_.now(); }
+  [[nodiscard]] std::size_t connections_in_use() const noexcept;
+  // Diagnostics for tests.
+  [[nodiscard]] const tcp::connection* connection_for(const tcp_stream& s) const noexcept;
+
+private:
+  friend class tcp_stream;
+  friend class tcp_listener;
+  friend class udp_socket;
+
+  struct conn_slot {
+    tcp::connection c;
+    io::ipv4_endpoint local{}, remote{};
+    std::uint16_t generation = 0;
+    std::int16_t listener = -1;
+    bool in_use = false;
+    bool attached = false;   // an application handle refers to it
+    bool queued = false;     // in a listener's accept backlog
+    bool connecting = false; // a connect_awaiter still refers to it
+    wait_node* reader = nullptr;
+    wait_node* writer = nullptr;
+    wait_node* connector = nullptr;
+  };
+  struct listener_slot {
+    std::uint16_t port = 0;
+    bool in_use = false;
+    std::uint16_t backlog[detail::accept_backlog]{};
+    std::uint8_t head = 0, count = 0;
+    wait_node* acceptor = nullptr;
+  };
+  struct datagram {
+    vtr::lease frame; // active region is the payload
+    io::ipv4_endpoint source{};
+    io::ipv4_address destination{};
+  };
+  struct udp_slot {
+    std::uint16_t port = 0;
+    std::uint16_t generation = 0;
+    bool in_use = false;
+    datagram queue[detail::udp_queue]{};
+    std::uint8_t head = 0, count = 0;
+    wait_node* reader = nullptr;
+  };
+  struct pending_frame {
+    vtr::lease frame; // complete Ethernet frame missing only the destination MAC
+    io::ipv4_address next_hop{};
+  };
+
+public:
+  class connect_awaiter {
+  public:
+    connect_awaiter(stack* s, io::ipv4_endpoint to, io::cancel_token t) noexcept
+        : s_(s), to_(to), t_(t) {}
+    connect_awaiter(const connect_awaiter&) = delete;
+    ~connect_awaiter();
+    bool await_ready() noexcept;
+    bool await_suspend(std::coroutine_handle<> h) noexcept;
+    io::result<tcp_stream> await_resume() noexcept;
+
+  private:
+    stack* s_;
+    io::ipv4_endpoint to_;
+    io::cancel_token t_;
+    detail::handle_id id_{};
+    io::error early_{};
+    bool started_ = false;
+    wait_node w_{};
+  };
+
+private:
+  // wakeups
+  void wake(wait_node*& slot_field) noexcept;
+  bool register_waiter(wait_node& w, wait_node*& field, std::coroutine_handle<> h,
+                       io::cancel_token t) noexcept;
+  static void unregister_waiter(wait_node& w) noexcept;
+  static void on_cancel(io::cancel_registration* r) noexcept;
+
+  // frames
+  vtr::lease new_frame() noexcept;
+  void send_frame(vtr::lease f) noexcept;
+  void send_ipv4(vtr::lease f,
+                 io::ipv4_address dst) noexcept;       // f: IPv4 packet with 14-byte headroom
+  vtr::lease begin_ipv4(std::size_t payload) noexcept; // lease positioned at the IP payload
+  void finish_ipv4(vtr::lease& f, std::uint8_t proto, io::ipv4_address src, io::ipv4_address dst,
+                   std::uint8_t ttl) noexcept;
+  void send_arp(ethernet::arp_op op, io::mac_address dst_mac, io::ipv4_address sender_ip,
+                io::mac_address target_mac, io::ipv4_address target_ip) noexcept;
+  void flush_pending(io::ipv4_address ip, std::optional<io::mac_address> mac) noexcept;
+
+  void on_arp(std::span<const std::byte> p) noexcept;
+  void on_ipv4(vtr::lease& frame, std::span<const std::byte> p, bool l2_multicast) noexcept;
+  void on_icmp(const ip::parsed& pk) noexcept;
+  void on_igmp(const ip::parsed& pk) noexcept;
+  void on_udp(vtr::lease& frame, const ip::parsed& pk) noexcept;
+  void on_tcp(const ip::parsed& pk) noexcept;
+  void send_reset(const ip::parsed& pk, const tcp::segment& s) noexcept;
+
+  // TCP
+  std::optional<std::uint16_t> alloc_conn() noexcept;
+  conn_slot* conn(detail::handle_id id) noexcept;
+  void flush_conn(conn_slot& c) noexcept;
+  void after_change(conn_slot& c) noexcept;
+  void release_conn(conn_slot& c) noexcept;
+  void detach_conn(detail::handle_id id) noexcept;
+  tcp::seq make_isn(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept;
+  std::uint16_t ephemeral_port() noexcept;
+  void service_timers(time::instant now) noexcept;
+  void recompute_deadline() noexcept;
+
+  udp_slot* udp(detail::handle_id id) noexcept;
+  bool accepts(io::ipv4_address dst, bool l2_multicast) const noexcept;
+
+  stack_config cfg_;
+  time::clock_ref clock_;
+  buffer_pool* pool_;
+  transmit_fn transmit_ = nullptr;
+  void* transmit_ctx_ = nullptr;
+  io::packet_capabilities caps_{};
+  ethernet::neighbor_cache<16> arp_;
+  pending_frame pending_[detail::arp_pending]{};
+  conn_slot conns_[detail::max_connections]{};
+  listener_slot listeners_[detail::max_listeners]{};
+  udp_slot udps_[detail::max_udp]{};
+  io::ipv4_address groups_[detail::max_groups]{};
+  intrusive_list<wait_node, wake_hook> wake_list_;
+  std::span<std::byte> tcp_memory_;
+  time::instant next_deadline_ = time::instant::max();
+  std::uint16_t ip_id_ = 1;
+  std::uint16_t next_port_ = 49152;
+  io::ipv4_address probing_{};
+  bool probe_conflict_ = false;
+  stack_stats stats_{};
+};
+static_assert(io::event_source<stack>);
+
+} // namespace vtr::net
