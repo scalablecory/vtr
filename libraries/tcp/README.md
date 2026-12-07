@@ -1,18 +1,38 @@
 # tcp
 
-Status: experimental (0.1.0). Decision 0019.
+Status: experimental (0.1.0). Decisions 0019, 0022.
 
 TCP as a sans-I/O state machine (`vtr/tcp/tcp.hpp`): wrapping sequence numbers, segment
-codec, byte rings over caller storage, and `tcp::connection` (handshake, RFC 6298
-retransmission with Karn's rule, Reno with NewReno partial ACKs behind the
-`congestion_controller` concept, zero-window probing, out-of-order reassembly, RFC 5961
-challenge ACKs, orderly and abortive close, TIME-WAIT). The caller passes segments and time
-in and pulls segments out; sockets and demultiplexing live in `netstack`.
+codec (MSS and window scale options), byte rings over caller storage, and
+`tcp::connection`: handshake, RFC 6298 retransmission with Karn's rule, Reno with NewReno
+partial ACKs behind the `congestion_controller` concept, window scaling (RFC 7323 section
+2), Nagle and sender/receiver SWS avoidance, delayed ACKs, zero-window probing,
+out-of-order reassembly, RFC 5961 challenge ACKs through a shared `challenge_limiter`,
+urgent data inline with the mark reported (`urgent_offset`, `mark_urgent`), keep-alive,
+ICMP error handling (`on_icmp_error`), orderly and abortive close, TIME-WAIT. The caller
+passes segments and time in and pulls segments out; sockets and demultiplexing live in
+`netstack`.
+
+## Defaults and options (`tcp::config`, per connection)
+Nagle on (`nodelay` turns it off), delayed ACK on (`quickack` turns it off; at most 200 ms,
+immediate for every second full segment and for anything out of order), window scaling
+offered, keep-alive off (2 h idle, 75 s interval, 9 probes when on). `set_nodelay`,
+`set_quickack` and `set_keepalive` change them on a live connection.
 
 ## Ownership and allocation
 No allocation: each connection works in two caller-provided spans (receive and send rings),
-which are its independent memory budget. The receive ring bounds the advertised window.
+which are its independent memory budget. The receive ring bounds the advertised window and
+picks the window scale shift. A `challenge_limiter`, if given, is shared and must outlive
+the connections.
+
+## Not supported
+SACK, timestamps and PAWS (phase 9), out-of-band urgent data, SYN cookies (the stack evicts
+the oldest half-open connection instead, decision 0022).
 
 ## Verification
 `tests/tcp_test.cpp`: two connections over a simulated wire with virtual time, loss,
-reordering, targeted drops, wraparound, zero windows, aborts and timeouts.
+reordering, targeted drops, wraparound, zero windows, aborts and timeouts; window scale
+negotiation (both, one side) with a 600 kB transfer over 256 KiB windows; Nagle with and
+without nodelay; delayed, every-second and quick ACKs; immediate duplicate ACKs; the
+challenge ACK budget and unacceptable ACKs; urgent marks; keep-alive probing and abort.
+SYN flood eviction is tested at the stack level (`netstack_ipv4_test`).

@@ -424,6 +424,10 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
       s->close();
       continue;
     }
+    // Responses are written whole, so Nagle only delays them (decision 0022); streams
+    // that expose the option get it turned off.
+    if constexpr (requires { s->set_nodelay(true); })
+      s->set_nodelay(true);
     ++stats.active;
     sp.spawn(counted::run(std::move(*s), t, conn_pool, resp_pool, h, cfg, stats, stop));
   }

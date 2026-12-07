@@ -27,6 +27,10 @@ stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_poo
       port_key_(random::derive(cfg.secret, purpose_port)), clock_(clock), pool_(&tx_pool),
       rng_(random::derive(cfg.secret, purpose_rng)), tcp_memory_(tcp_memory) {
   icmp_tokens_ = std::uint64_t{cfg_.icmp_error_burst} * 1000;
+  challenge_.jitter = [](void* ctx, std::uint32_t bound) noexcept {
+    return static_cast<stack*>(ctx)->rng_.below(bound);
+  };
+  challenge_.jitter_ctx = this;
   VTR_ASSERT(tcp_memory.size() >= tcp_memory_needed(cfg));
   if (cfg_.tcp.mss > 1460)
     cfg_.tcp.mss = 1460;
@@ -843,13 +847,29 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
       auto& l = listeners_[li];
       if (!l.in_use || l.port != local.port)
         continue;
-      // Count connections still in the handshake against the backlog too.
-      std::size_t pending = l.count;
-      for (auto& c : conns_)
-        if (c.in_use && c.listener == static_cast<std::int16_t>(li) &&
-            c.c.current() == tcp::state::syn_received)
-          ++pending;
-      auto idx = pending < accept_backlog ? alloc_conn() : std::nullopt;
+      // Accepted connections waiting in the backlog cap the listener; half-open ones are
+      // bounded too, and when they (or the slots) run out the oldest half-open connection
+      // is evicted to admit the new SYN (decision 0022, RFC 4987 3.3).
+      if (l.count >= accept_backlog) {
+        ++stats_.tcp_syn_dropped;
+        return;
+      }
+      std::size_t half_open = 0;
+      conn_slot* oldest = nullptr;
+      for (auto& c : conns_) {
+        if (!c.in_use || c.attached || c.queued || c.c.current() != tcp::state::syn_received)
+          continue;
+        if (c.listener == static_cast<std::int16_t>(li))
+          ++half_open;
+        if (!oldest || c.opened < oldest->opened)
+          oldest = &c;
+      }
+      auto idx = half_open < accept_backlog ? alloc_conn() : std::nullopt;
+      if (!idx && oldest) {
+        ++stats_.tcp_syn_evicted;
+        release_conn(*oldest); // silently: its peer gets a reset if it ever completes
+        idx = alloc_conn();
+      }
       if (!idx) {
         ++stats_.tcp_syn_dropped;
         return;
@@ -883,7 +903,9 @@ std::optional<std::uint16_t> stack::alloc_conn() noexcept {
     ++c.generation;
     const std::size_t per = std::size_t{cfg_.tcp_rx_buffer} + cfg_.tcp_tx_buffer;
     auto mem = tcp_memory_.subspan(i * per, per);
-    c.c.reset(mem.first(cfg_.tcp_rx_buffer), mem.subspan(cfg_.tcp_rx_buffer), cfg_.tcp);
+    c.c.reset(mem.first(cfg_.tcp_rx_buffer), mem.subspan(cfg_.tcp_rx_buffer), cfg_.tcp,
+              &challenge_);
+    c.opened = clock_.now();
     return static_cast<std::uint16_t>(i);
   }
   // Reuse a TIME-WAIT connection if every slot is taken.
@@ -937,7 +959,7 @@ void stack::flush_conn(conn_slot& c) noexcept {
   while (auto o = c.c.next_output(now)) {
     o->seg.source_port = c.local.port;
     o->seg.destination_port = c.remote.port;
-    const std::size_t hl = tcp::header_length(o->with_mss);
+    const std::size_t hl = tcp::header_length(o->seg);
     vtr::lease f = begin_ipv4(hl + o->payload_length);
     if (f.empty())
       break; // the connection's retransmission timer recovers
@@ -1071,6 +1093,31 @@ io::result<void> tcp_stream::shutdown_write() noexcept {
   s_->flush_conn(*c);
   s_->after_change(*c);
   return {};
+}
+
+void tcp_stream::set_nodelay(bool on) noexcept {
+  if (auto* c = s_ ? s_->conn(id_) : nullptr) {
+    c->c.set_nodelay(on);
+    s_->flush_conn(*c); // held data may go now
+  }
+}
+void tcp_stream::set_quickack(bool on) noexcept {
+  if (auto* c = s_ ? s_->conn(id_) : nullptr)
+    c->c.set_quickack(on);
+}
+void tcp_stream::set_keepalive(bool on) noexcept {
+  if (auto* c = s_ ? s_->conn(id_) : nullptr) {
+    c->c.set_keepalive(on, s_->now());
+    s_->recompute_deadline();
+  }
+}
+void tcp_stream::mark_urgent() noexcept {
+  if (auto* c = s_ ? s_->conn(id_) : nullptr)
+    c->c.mark_urgent();
+}
+std::optional<std::size_t> tcp_stream::urgent_offset() const noexcept {
+  auto* c = s_ ? s_->conn(id_) : nullptr;
+  return c ? c->c.urgent_offset() : std::nullopt;
 }
 
 io::ipv4_endpoint tcp_stream::peer_endpoint() const noexcept {

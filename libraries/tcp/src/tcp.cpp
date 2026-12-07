@@ -53,7 +53,8 @@ std::optional<segment> parse(std::span<const std::byte> d, io::ipv4_address src,
   s.acknowledgment = {load_be32(d.data() + 8)};
   s.flags = std::to_integer<std::uint8_t>(d[13]) & 0x3f;
   s.window = load_be16(d.data() + 14);
-  // Options: only MSS is interpreted; malformed options end parsing.
+  s.urgent = load_be16(d.data() + 18);
+  // Options: MSS and window scale are interpreted; malformed options end parsing.
   for (std::size_t i = header_size; i < off;) {
     const auto kind = std::to_integer<std::uint8_t>(d[i]);
     if (kind == 0)
@@ -69,6 +70,9 @@ std::optional<segment> parse(std::span<const std::byte> d, io::ipv4_address src,
       break;
     if (kind == 2 && len == 4)
       s.mss = load_be16(d.data() + i + 2);
+    else if (kind == 3 && len == 3)
+      s.wscale = static_cast<std::int8_t>(
+          std::min<std::uint8_t>(std::to_integer<std::uint8_t>(d[i + 2]), max_window_shift));
     i += len;
   }
   s.payload = d.subspan(off);
@@ -77,8 +81,7 @@ std::optional<segment> parse(std::span<const std::byte> d, io::ipv4_address src,
 
 void write(std::span<std::byte> out, const segment& s, io::ipv4_address src,
            io::ipv4_address dst) noexcept {
-  const bool mss = s.mss != 0;
-  const std::size_t hl = header_length(mss);
+  const std::size_t hl = header_length(s);
   store_be16(out.data(), s.source_port);
   store_be16(out.data() + 2, s.destination_port);
   store_be32(out.data() + 4, s.sequence.v);
@@ -87,11 +90,19 @@ void write(std::span<std::byte> out, const segment& s, io::ipv4_address src,
   out[13] = std::byte{s.flags};
   store_be16(out.data() + 14, s.window);
   store_be16(out.data() + 16, 0);
-  store_be16(out.data() + 18, 0);
-  if (mss) {
-    out[20] = std::byte{2};
-    out[21] = std::byte{4};
-    store_be16(out.data() + 22, s.mss);
+  store_be16(out.data() + 18, (s.flags & flag::urg) ? s.urgent : 0);
+  std::size_t o = 20;
+  if (s.mss) {
+    out[o] = std::byte{2};
+    out[o + 1] = std::byte{4};
+    store_be16(out.data() + o + 2, s.mss);
+    o += 4;
+  }
+  if (s.wscale >= 0) {
+    out[o] = std::byte{1}; // NOP, so the option ends on a 4-byte boundary
+    out[o + 1] = std::byte{3};
+    out[o + 2] = std::byte{3};
+    out[o + 3] = std::byte{static_cast<std::uint8_t>(s.wscale)};
   }
   auto sum =
       ip::pseudo_header_sum(src, dst, ip::proto::tcp, static_cast<std::uint16_t>(out.size()));
@@ -139,11 +150,12 @@ void byte_ring::consume(std::size_t n) noexcept {
 
 // --- connection -------------------------------------------------------------------------------
 
-void connection::reset(std::span<std::byte> rx, std::span<std::byte> tx,
-                       const config& cfg) noexcept {
+void connection::reset(std::span<std::byte> rx, std::span<std::byte> tx, const config& cfg,
+                       challenge_limiter* limiter) noexcept {
   this->~connection();
   new (this) connection();
   cfg_ = cfg;
+  limiter_ = limiter;
   rx_ = byte_ring(rx);
   tx_ = byte_ring(tx);
   rto_ = cfg.rto_initial;
@@ -154,28 +166,86 @@ void connection::open_active(seq iss, time::instant now) noexcept {
   iss_ = iss;
   snd_una_ = snd_nxt_ = snd_max_ = iss;
   data_seq_ = iss + 1;
+  ws_offered_ = cfg_.window_scaling;
   cc_.init(mss_);
   state_ = state::syn_sent;
 }
 
 void connection::open_passive(const segment& syn, seq iss, time::instant now) noexcept {
-  (void)now;
   iss_ = iss;
   snd_una_ = snd_nxt_ = snd_max_ = iss;
   data_seq_ = iss + 1;
   irs_ = syn.sequence;
   rcv_nxt_ = syn.sequence + 1;
+  rcv_read_ = rcv_nxt_;
   if (syn.mss)
     mss_ = std::min(syn.mss, cfg_.mss);
-  snd_wnd_ = syn.window;
+  // Window scaling only if the peer offered it and we allow it (RFC 7323 2.2).
+  if (cfg_.window_scaling && syn.wscale >= 0) {
+    ws_offered_ = true;
+    snd_shift_ = static_cast<std::uint8_t>(syn.wscale);
+    rcv_shift_ = wanted_shift();
+  }
+  snd_wnd_ = syn.window; // never scaled in a SYN
+  max_snd_wnd_ = snd_wnd_;
+  note_activity(now);
   snd_wl1_ = syn.sequence;
   snd_wl2_ = iss;
   cc_.init(mss_);
   state_ = state::syn_received;
 }
 
-std::uint16_t connection::receive_window() const noexcept {
-  return static_cast<std::uint16_t>(std::min<std::size_t>(rx_.free(), 65535));
+std::uint8_t connection::wanted_shift() const noexcept {
+  std::uint8_t sh = 0;
+  while (sh < max_window_shift && (rx_.capacity() >> sh) > 65535)
+    ++sh;
+  return sh;
+}
+
+std::uint32_t connection::receive_window() const noexcept {
+  return static_cast<std::uint32_t>(
+      std::min<std::size_t>(rx_.free(), std::size_t{65535} << rcv_shift_));
+}
+
+std::uint16_t connection::window_field() const noexcept {
+  return static_cast<std::uint16_t>(std::min<std::uint32_t>(receive_window() >> rcv_shift_, 65535));
+}
+
+void connection::note_activity(time::instant now) noexcept {
+  keepalive_sent_ = 0;
+  // Armed from the handshake on (callers may run before the move to ESTABLISHED); the
+  // timer only probes in ESTABLISHED and CLOSE-WAIT.
+  if (cfg_.keepalive && (state_ == state::established || state_ == state::close_wait ||
+                         state_ == state::syn_received || state_ == state::syn_sent))
+    keepalive_deadline_ = now + cfg_.keepalive_idle;
+}
+
+void connection::set_keepalive(bool on, time::instant now) noexcept {
+  cfg_.keepalive = on;
+  keepalive_deadline_ = time::instant::max();
+  note_activity(now);
+}
+
+void connection::challenge(time::instant now) noexcept {
+  if (limiter_ && !limiter_->allow(now)) {
+    ++stats_.challenge_acks_suppressed;
+    return;
+  }
+  ++stats_.challenge_acks;
+  ack_now_ = true;
+}
+
+void connection::mark_urgent() noexcept {
+  if (tx_.size() == 0)
+    return;
+  snd_up_ = data_end();
+  snd_urgent_ = true;
+}
+
+std::optional<std::size_t> connection::urgent_offset() const noexcept {
+  if (!rcv_urgent_ || rcv_up_ <= rcv_read_)
+    return std::nullopt;
+  return static_cast<std::size_t>(rcv_up_ - rcv_read_);
 }
 
 bool connection::can_write() const noexcept {
@@ -201,11 +271,13 @@ void connection::enter_closed(std::optional<io::error> e) noexcept {
   if (e && !error_)
     error_ = e;
   rto_deadline_ = persist_deadline_ = time_wait_deadline_ = time::instant::max();
+  delack_deadline_ = keepalive_deadline_ = time::instant::max();
 }
 
 void connection::enter_time_wait(time::instant now) noexcept {
   state_ = state::time_wait;
   rto_deadline_ = persist_deadline_ = time::instant::max();
+  delack_deadline_ = keepalive_deadline_ = time::instant::max();
   time_wait_deadline_ = now + cfg_.time_wait;
 }
 
@@ -232,14 +304,24 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
       return;
     irs_ = s.sequence;
     rcv_nxt_ = s.sequence + 1;
+    rcv_read_ = rcv_nxt_;
     if (s.mss)
       mss_ = std::min(s.mss, cfg_.mss);
+    if (ws_offered_ && s.wscale >= 0) { // both sides offered: scaling is on (RFC 7323 2.2)
+      snd_shift_ = static_cast<std::uint8_t>(s.wscale);
+      rcv_shift_ = wanted_shift();
+    } else {
+      ws_offered_ = false;
+      snd_shift_ = rcv_shift_ = 0;
+    }
     cc_.init(mss_);
+    note_activity(now);
     if (ack_ok) {
       snd_una_ = s.acknowledgment;
       if (snd_nxt_ < snd_una_)
         snd_nxt_ = snd_una_;
-      snd_wnd_ = s.window;
+      snd_wnd_ = s.window; // never scaled in a SYN
+      max_snd_wnd_ = snd_wnd_;
       snd_wl1_ = s.sequence;
       snd_wl2_ = s.acknowledgment;
       rto_deadline_ = time::instant::max();
@@ -281,8 +363,7 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
                        ? io::error::connection_refused
                        : io::error::connection_reset);
     } else {
-      ++stats_.challenge_acks;
-      ack_now_ = true; // RFC 5961 3.2
+      challenge(now); // RFC 5961 3.2
     }
     return;
   }
@@ -291,18 +372,19 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
       snd_nxt_ = iss_; // retransmitted SYN: resend SYN-ACK
       return;
     }
-    ++stats_.challenge_acks;
-    ack_now_ = true; // RFC 5961 4.2
+    challenge(now); // RFC 5961 4.2
     return;
   }
   if (!s.has(flag::ack))
     return;
-  process_ack(s, now);
+  note_activity(now);
+  if (!process_ack(s, now))
+    return;
   if (state_ == state::closed || state_ == state::syn_received)
     return;
   if (zero_window_ack_only)
     return;
-  process_data(s);
+  process_data(s, now);
   if (state_ == state::time_wait && s.has(flag::fin)) {
     ack_now_ = true;
     time_wait_deadline_ = now + cfg_.time_wait;
@@ -319,23 +401,26 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
   }
 }
 
-void connection::process_ack(const segment& s, time::instant now) noexcept {
+bool connection::process_ack(const segment& s, time::instant now) noexcept {
   const seq a = s.acknowledgment;
   if (state_ == state::syn_received) {
     if (!(snd_una_ < a && a <= snd_max_)) {
       rst_now_ = false; // RFC 9293 would send a reset; the peer will retransmit its ACK
-      return;
+      return false;
     }
     state_ = state::established;
     established_once_ = true;
     if (fin_queued_)
       state_ = state::fin_wait_1;
   }
-  if (a > snd_max_) {
-    ack_now_ = true;
-    return;
+  // RFC 5961 5.2: acceptable ACKs lie in [SND.UNA - MAX.SND.WND, SND.NXT]; anything else
+  // (including RFC 9293's "ACK of something not yet sent") is dropped with a challenge ACK.
+  if (a > snd_max_ || a < snd_una_ - max_snd_wnd_) {
+    challenge(now);
+    return false;
   }
-  const bool window_changed = s.window != snd_wnd_;
+  const std::uint32_t seg_wnd = std::uint32_t{s.window} << snd_shift_;
+  const bool window_changed = seg_wnd != snd_wnd_;
   if (a > snd_una_) {
     const std::uint32_t acked = static_cast<std::uint32_t>(a - snd_una_);
     // Data bytes acknowledged.
@@ -394,7 +479,8 @@ void connection::process_ack(const segment& s, time::instant now) noexcept {
   }
   // Window update (RFC 9293 3.10.7.4).
   if (snd_wl1_ < s.sequence || (snd_wl1_ == s.sequence && snd_wl2_ <= a)) {
-    snd_wnd_ = s.window;
+    snd_wnd_ = seg_wnd;
+    max_snd_wnd_ = std::max(max_snd_wnd_, snd_wnd_);
     snd_wl1_ = s.sequence;
     snd_wl2_ = a;
     if (snd_wnd_ > 0) {
@@ -412,16 +498,47 @@ void connection::process_ack(const segment& s, time::instant now) noexcept {
     else if (state_ == state::last_ack)
       enter_closed(std::nullopt);
   }
+  // Urgent data we sent is acknowledged: stop flagging segments.
+  if (snd_urgent_ && snd_una_ >= snd_up_)
+    snd_urgent_ = false;
+  return true;
 }
 
-void connection::process_data(const segment& s) noexcept {
+void connection::on_data_received(bool full_sized, bool immediate, time::instant now) noexcept {
+  if (immediate || cfg_.quickack) {
+    ack_now_ = true;
+    return;
+  }
+  if (full_sized && ++unacked_segments_ >= 2) {
+    ack_now_ = true; // at least every second full-sized segment (RFC 5681 4.2)
+    return;
+  }
+  if (delack_deadline_ == time::instant::max()) {
+    delack_deadline_ = now + cfg_.delayed_ack;
+    ++stats_.delayed_acks;
+  }
+}
+
+void connection::process_data(const segment& s, time::instant now) noexcept {
   if (state_ != state::established && state_ != state::fin_wait_1 && state_ != state::fin_wait_2)
     return;
+  if (s.has(flag::urg)) {
+    // RFC 9293 3.10.7.4: RCV.UP <- max(RCV.UP, SEG.UP); data stays inline (RFC 6093).
+    const seq up = s.sequence + s.urgent;
+    if (!rcv_urgent_ || up > rcv_up_) {
+      rcv_up_ = up;
+      rcv_urgent_ = true;
+      ++stats_.urgent_marks;
+    }
+  }
   std::span<const std::byte> p = s.payload;
   seq sq = s.sequence;
   const seq fin_seq = s.sequence + static_cast<std::uint32_t>(s.payload.size());
   if (!p.empty()) {
-    ack_now_ = true;
+    // Immediate ACK for anything not simply the next in-order data (RFC 5681 4.2: out of
+    // order, duplicate, or filling a hole).
+    const bool in_order = sq == rcv_nxt_ && range_count_ == 0;
+    on_data_received(p.size() >= mss_, !in_order, now);
     if (sq < rcv_nxt_) {
       const auto skip = static_cast<std::uint32_t>(rcv_nxt_ - sq);
       p = skip >= p.size() ? std::span<const std::byte>{} : p.subspan(skip);
@@ -503,6 +620,22 @@ void connection::on_timer(time::instant now) noexcept {
     enter_closed(std::nullopt);
     return;
   }
+  if (now >= delack_deadline_) {
+    delack_deadline_ = time::instant::max();
+    ack_now_ = true;
+  }
+  if (now >= keepalive_deadline_) {
+    if (keepalive_sent_ >= cfg_.keepalive_probes) {
+      rst_now_ = true;
+      enter_closed(io::error::timed_out);
+      return;
+    }
+    if (flight() == 0) { // only probe an idle connection
+      keepalive_now_ = true;
+      ++keepalive_sent_;
+    }
+    keepalive_deadline_ = now + cfg_.keepalive_interval;
+  }
   if (now >= rto_deadline_) {
     if (flight() == 0) {
       rto_deadline_ = time::instant::max();
@@ -536,7 +669,8 @@ void connection::on_timer(time::instant now) noexcept {
 }
 
 time::instant connection::next_deadline() const noexcept {
-  return std::min({rto_deadline_, persist_deadline_, time_wait_deadline_});
+  return std::min({rto_deadline_, persist_deadline_, time_wait_deadline_, delack_deadline_,
+                   keepalive_deadline_});
 }
 
 outgoing connection::make(std::uint8_t flags, seq s) noexcept {
@@ -545,9 +679,16 @@ outgoing connection::make(std::uint8_t flags, seq s) noexcept {
   o.seg.sequence = s;
   if (flags & flag::ack) {
     o.seg.acknowledgment = rcv_nxt_;
+    delack_deadline_ = time::instant::max();
+    unacked_segments_ = 0;
   }
-  o.seg.window = receive_window();
-  rcv_wnd_advertised_ = o.seg.window;
+  if (flags & flag::syn) { // the window in a SYN is never scaled (RFC 7323 2.2)
+    o.seg.window = static_cast<std::uint16_t>(std::min<std::size_t>(rx_.free(), 65535));
+    rcv_wnd_advertised_ = o.seg.window;
+  } else {
+    o.seg.window = window_field();
+    rcv_wnd_advertised_ = std::uint32_t{o.seg.window} << rcv_shift_;
+  }
   ack_now_ = false;
   ++stats_.segments_out;
   return o;
@@ -570,7 +711,8 @@ std::optional<outgoing> connection::next_output(time::instant now) noexcept {
                                               : static_cast<std::uint8_t>(flag::syn | flag::ack),
                     iss_);
       o.seg.mss = cfg_.mss;
-      o.with_mss = true;
+      if (ws_offered_)
+        o.seg.wscale = static_cast<std::int8_t>(wanted_shift());
       snd_nxt_ = iss_ + 1;
       if (snd_max_ < snd_nxt_)
         snd_max_ = snd_nxt_;
@@ -610,18 +752,56 @@ std::optional<outgoing> connection::next_output(time::instant now) noexcept {
         return make(flag::fin | flag::ack, end);
       }
     }
+    if (keepalive_now_) {
+      keepalive_now_ = false;
+      if (state_ == state::established || state_ == state::close_wait) {
+        ++stats_.keepalive_probes;
+        return make(flag::ack, snd_una_ - 1); // RFC 1122 4.2.3.6: SEG.SEQ = SND.NXT-1
+      }
+    }
     if (snd_nxt_ < end) {
       const std::uint32_t usable = std::min(snd_wnd_, cc_.window());
       const std::uint32_t in_flight = static_cast<std::uint32_t>(snd_nxt_ - snd_una_);
       const std::uint32_t can = usable > in_flight ? usable - in_flight : 0;
       const auto avail = static_cast<std::uint32_t>(end - snd_nxt_);
-      const std::uint32_t n = std::min({avail, can, static_cast<std::uint32_t>(mss_)});
+      std::uint32_t n = std::min({avail, can, static_cast<std::uint32_t>(mss_)});
+      // Nagle and sender SWS avoidance (RFC 1122 4.2.3.4, RFC 9293 3.8.6.2.1): send a
+      // full-sized segment; or, when nothing is outstanding (or Nagle is off, or the
+      // application is closing), all remaining data or at least half the largest window
+      // the peer has offered. Retransmissions (snd_nxt < snd_max) are never held.
+      if (n > 0 && n < mss_ && snd_nxt_ >= snd_max_) {
+        const bool idle = snd_nxt_ == snd_una_;
+        const bool push = cfg_.nodelay || fin_queued_ || idle;
+        const bool enough = n == avail || (max_snd_wnd_ > 0 && n >= max_snd_wnd_ / 2);
+        if (!(push && enough)) {
+          ++stats_.nagle_holds;
+          if (idle && can < std::min<std::uint32_t>(avail, mss_)) {
+            // Held only by the peer's small window with nothing outstanding: the SWS
+            // override timeout (RFC 9293 3.8.6.2.1), run on the persist timer, sends what
+            // fits when it expires.
+            if (probe_now_) {
+              probe_now_ = false;
+            } else {
+              if (persist_deadline_ == time::instant::max())
+                persist_deadline_ = now + std::max(rto_, cfg_.persist_min);
+              n = 0;
+            }
+          } else {
+            n = 0;
+          }
+        }
+      }
       if (n > 0) {
         const bool retransmission = snd_nxt_ < snd_max_;
         auto o =
             make(static_cast<std::uint8_t>(flag::ack | (n == avail ? flag::psh : 0)), snd_nxt_);
         o.payload_offset = static_cast<std::size_t>(snd_nxt_ - data_seq_);
         o.payload_length = n;
+        if (snd_urgent_ && snd_up_ > snd_nxt_) {
+          o.seg.flags |= flag::urg;
+          o.seg.urgent = static_cast<std::uint16_t>(
+              std::min<std::uint32_t>(static_cast<std::uint32_t>(snd_up_ - snd_nxt_), 65535));
+        }
         if (retransmission)
           ++stats_.retransmissions;
         else if (!rtt_active_) {
@@ -635,7 +815,7 @@ std::optional<outgoing> connection::next_output(time::instant now) noexcept {
         arm_rto(now);
         return o;
       }
-      if (snd_wnd_ == 0 && flight() == 0) {
+      if (snd_wnd_ == 0 && flight() == 0 && avail > 0) {
         if (probe_now_) {
           probe_now_ = false;
           ++stats_.window_probes;
@@ -672,9 +852,12 @@ void connection::copy_payload(const outgoing& o, std::span<std::byte> out) const
 std::size_t connection::read(std::span<std::byte> out) noexcept {
   const std::size_t n = rx_.peek(0, out);
   rx_.consume(n);
+  rcv_read_ += static_cast<std::uint32_t>(n);
+  if (rcv_urgent_ && rcv_read_ >= rcv_up_)
+    rcv_urgent_ = false;
   if (n && (state_ == state::established || state_ == state::fin_wait_1 ||
             state_ == state::fin_wait_2)) {
-    const std::uint16_t w = receive_window();
+    const std::uint32_t w = std::uint32_t{window_field()} << rcv_shift_;
     const std::uint32_t threshold =
         std::min<std::uint32_t>(mss_, static_cast<std::uint32_t>(rx_.capacity() / 2));
     if (w >= rcv_wnd_advertised_ + threshold)

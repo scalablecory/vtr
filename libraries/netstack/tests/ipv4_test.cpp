@@ -75,7 +75,8 @@ std::vector<std::byte> ipv4_frame(io::mac_address dst_mac, io::ipv4_address dst,
   ipb[9] = std::byte{proto};
   store_be32(ipb.data() + 12, addr(99).value);
   store_be32(ipb.data() + 16, dst.value);
-  std::memcpy(ipb.data() + 20, options.data(), options.size());
+  if (!options.empty())
+    std::memcpy(ipb.data() + 20, options.data(), options.size());
   store_be16(ipb.data() + 10, ip::checksum(ipb.first(hl)));
   std::memcpy(ipb.data() + hl, payload.data(), payload.size());
   return f;
@@ -405,4 +406,50 @@ TEST_CASE("netstack-ipv4: the configured address is defended once, then given up
   advance(n, milliseconds(10));
   CHECK(!h.net.address_lost());
   CHECK_EQ(h.net.stats().address_defended, 2u);
+}
+
+namespace {
+std::vector<std::byte> syn_frame(io::mac_address to_mac, io::ipv4_address to, std::uint16_t sport,
+                                 std::uint32_t seq) {
+  tcp::segment s;
+  s.source_port = sport;
+  s.destination_port = 80;
+  s.sequence = tcp::seq{seq};
+  s.flags = tcp::flag::syn;
+  s.window = 8192;
+  s.mss = 1460;
+  std::vector<std::byte> seg(tcp::header_length(s));
+  tcp::write(seg, s, addr(99), to);
+  return ipv4_frame(to_mac, to, ip::proto::tcp, seg, sport);
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: a SYN flood evicts the oldest half-open connection") {
+  sim_network n(21);
+  auto& h = n.add_host(2);
+  auto l = h.net.tcp_listen(80);
+  REQUIRE(l.has_value());
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  // Nobody completes these handshakes. The listener's half-open budget is the backlog (8);
+  // every SYN beyond it replaces the oldest.
+  for (std::uint16_t i = 0; i < 20; ++i) {
+    peer.send(syn_frame(h.port.mac(), addr(2), static_cast<std::uint16_t>(30000 + i), 1000u * i));
+    advance(n, milliseconds(1));
+  }
+  CHECK_EQ(h.net.stats().tcp_syn_evicted, 12u);
+  CHECK_EQ(h.net.stats().tcp_syn_dropped, 0u);
+  // Every SYN was answered, so a legitimate client arriving now is never refused.
+  std::size_t synacks = 0;
+  for (auto& f : peer.captured)
+    if (f.size() >= 54 && load_be16(f.data() + 12) == ethernet::type_ipv4 &&
+        std::to_integer<std::uint8_t>(f[23]) == ip::proto::tcp &&
+        (std::to_integer<std::uint8_t>(f[34 + 13]) & (tcp::flag::syn | tcp::flag::ack)) ==
+            (tcp::flag::syn | tcp::flag::ack))
+      ++synacks;
+  CHECK(synacks >= 20u);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
 }

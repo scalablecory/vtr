@@ -33,24 +33,39 @@ struct wire {
   std::uint64_t delivered = 0, dropped = 0;
 };
 
+tcp::config test_config() {
+  tcp::config cfg{};
+  cfg.mss = 1000;
+  return cfg;
+}
+
 struct harness {
-  std::vector<std::byte> mem = std::vector<std::byte>(4 * 8192);
+  std::vector<std::byte> mem;
   tcp::connection c[2];
   wire w;
   instant now{};
-  tcp::config cfg{};
+  tcp::config cfg = test_config();
+  // Segments each side has sent: pure ACKs (no data, no SYN/FIN/RST) and data segments.
+  std::uint64_t pure_acks[2]{}, data_segments[2]{};
 
-  explicit harness(std::size_t rx0 = 8192, std::size_t rx1 = 8192) {
-    cfg.mss = 1000;
-    c[0].reset({mem.data(), rx0}, {mem.data() + 8192, 8192}, cfg);
-    c[1].reset({mem.data() + 16384, rx1}, {mem.data() + 24576, 8192}, cfg);
+  explicit harness(std::size_t rx0 = 8192, std::size_t rx1 = 8192)
+      : harness(test_config(), test_config(), rx0, rx1) {}
+  harness(const tcp::config& cfg0, const tcp::config& cfg1, std::size_t rx0 = 8192,
+          std::size_t rx1 = 8192, std::size_t tx = 8192, tcp::challenge_limiter* limiter = nullptr)
+      : mem(rx0 + rx1 + 2 * tx) {
+    c[0].reset({mem.data(), rx0}, {mem.data() + rx0, tx}, cfg0, limiter);
+    c[1].reset({mem.data() + rx0 + tx, rx1}, {mem.data() + rx0 + tx + rx1, tx}, cfg1, limiter);
   }
   void flush(int from) {
     while (auto o = c[from].next_output(now)) {
-      std::vector<std::byte> buf(tcp::header_length(o->with_mss) + o->payload_length);
+      if (o->payload_length > 0)
+        ++data_segments[from];
+      else if (o->seg.flags == tcp::flag::ack)
+        ++pure_acks[from];
+      std::vector<std::byte> buf(tcp::header_length(o->seg) + o->payload_length);
       o->seg.source_port = from == 0 ? 1000 : 80;
       o->seg.destination_port = from == 0 ? 80 : 1000;
-      c[from].copy_payload(*o, std::span(buf).subspan(tcp::header_length(o->with_mss)));
+      c[from].copy_payload(*o, std::span(buf).subspan(tcp::header_length(o->seg)));
       tcp::write(buf, o->seg, from == 0 ? A : B, from == 0 ? B : A);
       if (from == 0 && o->payload_length > 0 && ++w.sent_data == w.drop_nth) {
         ++w.dropped;
@@ -301,9 +316,209 @@ TEST_CASE("tcp: parser rejects malformed headers and bad checksums") {
   auto p = tcp::parse(seg, A, B, true);
   REQUIRE(p.has_value());
   CHECK_EQ(p->mss, 1400);
+  CHECK_EQ(p->wscale, -1);
   seg[5] ^= std::byte{1};
   CHECK(!tcp::parse(seg, A, B, true).has_value());
+  // MSS and window scale together; a shift above 14 is treated as 14 (RFC 7323 2.3).
+  std::byte seg2[28]{};
+  s.wscale = 15;
+  REQUIRE(tcp::header_length(s) == 28u);
+  tcp::write(seg2, s, A, B);
+  auto p2 = tcp::parse(seg2, A, B, true);
+  REQUIRE(p2.has_value());
+  CHECK_EQ(p2->mss, 1400);
+  CHECK_EQ(p2->wscale, 14);
   seg[12] = std::byte{0x10}; // data offset 4 bytes: invalid
   CHECK(!tcp::parse(seg, A, B, false).has_value());
   CHECK(!tcp::parse(std::span(seg, 10), A, B, false).has_value());
+}
+
+TEST_CASE("tcp: window scaling is used only when both sides offer it") {
+  {
+    harness h(test_config(), test_config(), 262144, 262144, 262144);
+    h.connect();
+    // 256 KiB >> 2 is 65536, one more than the field holds: shift 3.
+    CHECK_EQ(h.c[0].receive_shift(), 3);
+    CHECK_EQ(h.c[1].send_shift(), 3);
+    CHECK_EQ(h.c[1].receive_shift(), 3);
+    CHECK_EQ(h.c[0].send_shift(), 3);
+    auto d = pattern(600000, 9);
+    std::vector<std::byte> g;
+    REQUIRE(transfer(h, 0, d, g));
+    CHECK(g == d);
+    CHECK(h.c[1].send_window() > 65535u || h.c[0].send_window() > 65535u);
+  }
+  {
+    auto off = test_config();
+    off.window_scaling = false;
+    harness h(test_config(), off, 262144, 262144, 8192);
+    h.connect();
+    CHECK_EQ(h.c[0].receive_shift(), 0);
+    CHECK_EQ(h.c[0].send_shift(), 0);
+    CHECK_EQ(h.c[1].receive_shift(), 0);
+    CHECK(h.c[0].send_window() <= 65535u);
+  }
+}
+
+namespace {
+// Writes `n` one-byte messages back to back, flushing after each, before anything arrives.
+std::uint64_t tinygrams(harness& h, int n) {
+  const std::uint64_t before = h.data_segments[0];
+  const std::byte b{1};
+  for (int i = 0; i < n; ++i) {
+    h.c[0].write(std::span(&b, 1));
+    h.flush(0);
+  }
+  return h.data_segments[0] - before;
+}
+} // namespace
+
+TEST_CASE("tcp: Nagle holds small segments while data is unacknowledged; nodelay does not") {
+  {
+    harness h;
+    h.connect();
+    CHECK_EQ(tinygrams(h, 10), 1u); // the first goes, the rest wait for its ACK
+    CHECK(h.c[0].stats().nagle_holds > 0u);
+    REQUIRE(h.run_until([&] { return h.c[1].readable_bytes() == 10; }));
+    CHECK_EQ(h.data_segments[0], 2u); // everything held went in one segment
+  }
+  {
+    auto nd = test_config();
+    nd.nodelay = true;
+    harness h(nd, test_config());
+    h.connect();
+    CHECK_EQ(tinygrams(h, 10), 10u);
+  }
+  {
+    harness h;
+    h.connect();
+    h.c[0].set_nodelay(true); // per connection, after the handshake
+    CHECK_EQ(tinygrams(h, 5), 5u);
+  }
+}
+
+TEST_CASE("tcp: ACKs are delayed for one small segment, immediate for two full ones") {
+  {
+    harness h;
+    h.connect();
+    const instant start = h.now;
+    auto d = pattern(10, 10);
+    h.c[0].write(d);
+    REQUIRE(h.run_until([&] { return h.c[0].unsent_or_unacked() == 0; }));
+    CHECK(h.now - start >= milliseconds(200));
+    CHECK(h.now - start < milliseconds(250));
+    CHECK_EQ(h.c[1].stats().delayed_acks, 1u);
+  }
+  {
+    harness h;
+    h.connect();
+    const instant start = h.now;
+    auto d = pattern(2000, 11); // two full-sized segments
+    h.c[0].write(d);
+    REQUIRE(h.run_until([&] { return h.c[0].unsent_or_unacked() == 0; }));
+    CHECK(h.now - start < milliseconds(50));
+  }
+  {
+    auto q = test_config();
+    q.quickack = true;
+    harness h(test_config(), q);
+    h.connect();
+    const instant start = h.now;
+    auto d = pattern(10, 12);
+    h.c[0].write(d);
+    REQUIRE(h.run_until([&] { return h.c[0].unsent_or_unacked() == 0; }));
+    CHECK(h.now - start < milliseconds(50));
+    CHECK_EQ(h.c[1].stats().delayed_acks, 0u);
+  }
+}
+
+TEST_CASE("tcp: an out-of-order segment is acknowledged at once") {
+  auto nd = test_config();
+  nd.nodelay = true; // so the small tail is not held behind the lost segment
+  harness h(nd, test_config());
+  h.connect();
+  h.w.drop_nth = 1;
+  auto d = pattern(1500, 13); // a full segment (lost) and a small one
+  h.c[0].write(d);
+  h.flush(0);
+  const std::uint64_t acks = h.pure_acks[1];
+  REQUIRE(h.run_until([&] { return h.c[1].stats().out_of_order > 0; }));
+  h.flush(1);
+  CHECK_EQ(h.pure_acks[1], acks + 1); // the duplicate ACK went immediately
+}
+
+TEST_CASE("tcp: challenge ACKs share a per-second budget") {
+  tcp::challenge_limiter lim;
+  lim.per_second = 2;
+  harness h(test_config(), test_config(), 8192, 8192, 8192, &lim);
+  h.connect();
+  std::byte buf[16]{};
+  h.c[0].write(std::span(buf, 10));
+  auto out = h.c[0].next_output(h.now);
+  REQUIRE(out.has_value());
+  tcp::segment bad = out->seg;
+  bad.flags = tcp::flag::rst;
+  bad.sequence = bad.sequence + 5;
+  bad.payload = {};
+  for (int i = 0; i < 5; ++i)
+    h.c[1].on_segment(bad, h.now);
+  CHECK_EQ(h.c[1].stats().challenge_acks, 2u);
+  CHECK_EQ(h.c[1].stats().challenge_acks_suppressed, 3u);
+  CHECK_EQ(lim.suppressed, 3u);
+  h.now = h.now + seconds(1);
+  h.c[1].on_segment(bad, h.now);
+  CHECK_EQ(h.c[1].stats().challenge_acks, 3u);
+  CHECK(h.c[1].current() == tcp::state::established);
+  // An ACK for data never sent is dropped with a challenge, not processed.
+  tcp::segment future = out->seg;
+  future.acknowledgment = future.acknowledgment + 100000;
+  future.payload = {};
+  h.c[1].on_segment(future, h.now);
+  CHECK_EQ(h.c[1].stats().challenge_acks, 4u);
+}
+
+TEST_CASE("tcp: urgent data is delivered inline and its mark reported") {
+  harness h;
+  h.connect();
+  auto d = pattern(15, 14);
+  h.c[0].write(std::span(d).first(10));
+  h.c[0].mark_urgent();
+  h.c[0].write(std::span(d).subspan(10));
+  REQUIRE(h.run_until([&] { return h.c[1].readable_bytes() == 15; }));
+  CHECK_EQ(h.c[1].stats().urgent_marks, 1u);
+  REQUIRE(h.c[1].urgent_offset().has_value());
+  CHECK_EQ(h.c[1].urgent_offset().value_or(0), 10u);
+  std::byte buf[16];
+  CHECK_EQ(h.c[1].read(std::span(buf, 4)), 4u);
+  CHECK_EQ(h.c[1].urgent_offset().value_or(0), 6u);
+  CHECK_EQ(h.c[1].read(std::span(buf, 11)), 11u);
+  CHECK(!h.c[1].urgent_offset().has_value());
+  CHECK(std::memcmp(buf, d.data() + 4, 11) == 0);
+}
+
+TEST_CASE("tcp: keep-alive probes an idle connection and aborts a dead one") {
+  auto ka = test_config();
+  ka.keepalive = true;
+  ka.keepalive_idle = seconds(10);
+  ka.keepalive_interval = seconds(1);
+  ka.keepalive_probes = 3;
+  harness h(ka, test_config());
+  h.connect();
+  const instant start = h.now;
+  REQUIRE(h.run_until([&] { return h.now >= start + seconds(25); }));
+  CHECK(h.c[0].stats().keepalive_probes >= 2u); // each answered, so the idle timer restarts
+  CHECK(!h.c[0].error().has_value());
+  h.w.loss = 1.0;
+  const instant cut = h.now;
+  REQUIRE(h.run_until([&] { return h.c[0].finished(); }));
+  CHECK(h.c[0].error() == io::error::timed_out);
+  CHECK(h.now - cut <= seconds(10 + 4));
+  // Off by default: an idle connection without it sends nothing.
+  harness quiet;
+  quiet.connect();
+  const std::uint64_t acks = quiet.pure_acks[0];
+  quiet.now = quiet.now + seconds(100000);
+  quiet.c[0].on_timer(quiet.now);
+  quiet.flush(0);
+  CHECK_EQ(quiet.pure_acks[0], acks);
 }

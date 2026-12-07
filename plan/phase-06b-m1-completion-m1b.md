@@ -38,7 +38,7 @@ Network stack completeness (the M1 subset, to requirement level)
 - [x] IGMPv2 leave on group exit; ongoing address defense after configuration (RFC 5227
       section 2.4).
 - [x] IPv4 options: parse and validate, ignore unknown ones correctly, never forward.
-- [ ] TCP: Nagle and delayed ACK as the default with per-socket opt-out (RFC 1122
+- [x] TCP: Nagle and delayed ACK as the default with per-socket opt-out (RFC 1122
       4.2.3.2 and 4.2.3.4), window scaling (RFC 7323; the 64 KiB window caps throughput),
       challenge ACK rate limiting (RFC 5961 section 7), urgent data handled per RFC 9293
       (passed inline or rejected, not silently dropped), keep-alive, a SYN backlog policy

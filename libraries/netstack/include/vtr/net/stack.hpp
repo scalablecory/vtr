@@ -66,6 +66,8 @@ struct stack_stats {
   // ICMP.
   std::uint64_t icmp_errors_sent = 0, icmp_errors_rate_limited = 0, icmp_errors_received = 0,
                 icmp_errors_ignored = 0, udp_no_port = 0, unknown_protocol = 0;
+  // TCP SYN backlog evictions (decision 0022) and challenge ACK throttling (RFC 5961 7).
+  std::uint64_t tcp_syn_evicted = 0, challenge_acks_suppressed = 0;
   // IGMP and ARP address defense (RFC 5227 2.4).
   std::uint64_t igmp_reports = 0, igmp_leaves = 0, address_defended = 0, address_conflicts = 0;
 };
@@ -138,6 +140,15 @@ public:
   [[nodiscard]] io::ipv4_endpoint peer_endpoint() const noexcept;
   [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept;
   [[nodiscard]] bool valid() const noexcept { return s_ != nullptr; }
+  // Per-connection options (RFC 1122 4.2.3.4, 4.2.3.2, 4.2.3.6): Nagle off, delayed ACK
+  // off, keep-alive on. Defaults come from stack_config::tcp.
+  void set_nodelay(bool on) noexcept;
+  void set_quickack(bool on) noexcept;
+  void set_keepalive(bool on) noexcept;
+  // Marks everything written so far as urgent (RFC 9293 3.8.5; sent with URG).
+  void mark_urgent() noexcept;
+  // Readable bytes before the peer's urgent mark, if urgent data is pending.
+  [[nodiscard]] std::optional<std::size_t> urgent_offset() const noexcept;
 
 private:
   friend class stack;
@@ -366,7 +377,10 @@ public:
   };
   tick_awaiter next_poll() noexcept { return tick_awaiter(this); }
 
-  [[nodiscard]] const stack_stats& stats() const noexcept { return stats_; }
+  [[nodiscard]] const stack_stats& stats() const noexcept {
+    stats_.challenge_acks_suppressed = challenge_.suppressed;
+    return stats_;
+  }
   [[nodiscard]] time::instant now() const noexcept { return clock_.now(); }
   [[nodiscard]] std::size_t connections_in_use() const noexcept;
   // Diagnostics for tests.
@@ -388,6 +402,7 @@ private:
     io::ipv4_endpoint local{}, remote{};
     std::uint16_t generation = 0;
     std::int16_t listener = -1;
+    time::instant opened{}; // when the slot was taken (SYN eviction order)
     bool in_use = false;
     bool attached = false;   // an application handle refers to it
     bool queued = false;     // in a listener's accept backlog
@@ -527,6 +542,7 @@ private:
   group_slot groups_[detail::max_groups]{};
   time::instant igmpv1_querier_until_{};
   random::generator rng_;
+  tcp::challenge_limiter challenge_{};
   buffer_pool* reasm_pool_ = nullptr;
   reasm_slot reasm_[detail::max_reassembly]{};
   // ICMP error token bucket, in tokens scaled by 1000 for sub-token refill.
@@ -542,7 +558,7 @@ private:
   std::uint16_t port_counter_ = 0;
   io::ipv4_address probing_{};
   bool probe_conflict_ = false;
-  stack_stats stats_{};
+  mutable stack_stats stats_{}; // mutable: stats() folds in counters kept elsewhere
 };
 static_assert(io::event_source<stack>);
 

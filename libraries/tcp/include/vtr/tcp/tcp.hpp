@@ -1,11 +1,14 @@
 // TCP (RFC 9293) as a sans-I/O state machine: the caller feeds parsed segments and time in,
 // and pulls segments to transmit out. No allocation; buffers are caller-provided spans.
 //
-// Scope (decision 0019): MSS option only (no window scaling, SACK or timestamps),
-// RFC 6298 retransmission timer with Karn's rule, Reno congestion control (RFC 5681) behind
-// the `congestion_controller` concept, zero-window probing, RFC 5961 challenge ACKs,
-// out-of-order reassembly into the receive ring with a bounded range set, immediate ACKs,
-// no Nagle.
+// Scope (decisions 0019, 0022): MSS and window scale (RFC 7323 section 2) options, no SACK
+// or timestamps; RFC 6298 retransmission timer with Karn's rule; Reno congestion control
+// (RFC 5681) with NewReno recovery (RFC 6582) behind the `congestion_controller` concept;
+// Nagle (RFC 1122 4.2.3.4) and sender/receiver SWS avoidance; delayed ACKs (RFC 1122
+// 4.2.3.2, RFC 5681 4.2); zero-window probing; RFC 5961 challenge ACKs with a shared
+// rate limiter; urgent data delivered inline with the urgent mark reported (RFC 9293
+// 3.8.5, RFC 6093); keep-alive (RFC 1122 4.2.3.6, off by default); out-of-order
+// reassembly into the receive ring with a bounded range set.
 #pragma once
 
 #include <algorithm>
@@ -48,13 +51,16 @@ inline constexpr std::uint8_t fin = 0x01, syn = 0x02, rst = 0x04, psh = 0x08, ac
 }
 
 inline constexpr std::size_t header_size = 20;
+inline constexpr std::uint8_t max_window_shift = 14; // RFC 7323 2.3
 
 struct segment {
   std::uint16_t source_port = 0, destination_port = 0;
   seq sequence{}, acknowledgment{};
   std::uint8_t flags = 0;
   std::uint16_t window = 0;
-  std::uint16_t mss = 0; // MSS option, 0 when absent
+  std::uint16_t urgent = 0; // urgent pointer (offset from sequence), meaningful with URG
+  std::uint16_t mss = 0;    // MSS option, 0 when absent
+  std::int8_t wscale = -1;  // window scale option (shift), -1 when absent
   std::span<const std::byte> payload{};
   [[nodiscard]] bool has(std::uint8_t f) const noexcept { return flags & f; }
   // Sequence space consumed: payload plus SYN and FIN.
@@ -67,8 +73,11 @@ struct segment {
 // Parses the IP payload `d` (checksum verified against the pseudo-header if requested).
 std::optional<segment> parse(std::span<const std::byte> d, io::ipv4_address src,
                              io::ipv4_address dst, bool verify_checksum) noexcept;
-// Header bytes for a segment with these options (20, or 24 with MSS).
-constexpr std::size_t header_length(bool with_mss) noexcept { return with_mss ? 24 : 20; }
+// Header bytes for a segment with its options: 20, plus 4 with MSS, plus 4 with a window
+// scale option (NOP-padded).
+constexpr std::size_t header_length(const segment& s) noexcept {
+  return 20 + (s.mss ? 4 : 0) + (s.wscale >= 0 ? 4 : 0);
+}
 // Writes header (and MSS option) at the start of `out`, whose payload follows, then the
 // checksum over the whole of `out`.
 void write(std::span<std::byte> out, const segment& s, io::ipv4_address src,
@@ -142,6 +151,37 @@ private:
 };
 static_assert(congestion_controller<reno>);
 
+// Limits challenge ACKs across all connections of a stack (RFC 5961 section 7). A window of
+// one second holds `per_second` challenge ACKs; `jitter`, if set, varies the budget of each
+// window (the shared counter is otherwise a side channel, CVE-2016-5696).
+class challenge_limiter {
+public:
+  unsigned per_second = 10;
+  std::uint32_t (*jitter)(void* ctx, std::uint32_t bound) noexcept = nullptr;
+  void* jitter_ctx = nullptr;
+  std::uint64_t allowed = 0, suppressed = 0;
+
+  bool allow(time::instant now) noexcept {
+    if (now >= window_end_) {
+      window_end_ = now + time::seconds(1);
+      budget_ = per_second;
+      if (jitter && per_second > 1) // uniform in [per_second/2, per_second*3/2)
+        budget_ = per_second / 2 + jitter(jitter_ctx, per_second);
+    }
+    if (budget_ == 0) {
+      ++suppressed;
+      return false;
+    }
+    --budget_;
+    ++allowed;
+    return true;
+  }
+
+private:
+  time::instant window_end_{};
+  unsigned budget_ = 0;
+};
+
 struct config {
   std::uint16_t mss = 1460; // what we advertise and the most we send
   time::duration rto_initial = time::seconds(1);
@@ -151,6 +191,22 @@ struct config {
   unsigned max_syn_retransmissions = 6;
   time::duration time_wait = time::seconds(60); // 2 MSL
   time::duration persist_min = time::milliseconds(500);
+  // Nagle's algorithm is on unless `nodelay` (RFC 1122 4.2.3.4: MUST be possible to turn
+  // off per connection).
+  bool nodelay = false;
+  // Delayed ACKs (RFC 1122 4.2.3.2) unless `quickack`: at most `delayed_ack` late, and an
+  // ACK for at least every second full-sized segment.
+  bool quickack = false;
+  time::duration delayed_ack = time::milliseconds(200);
+  // Window scaling is offered on SYNs and used if the peer offers it too (RFC 7323).
+  bool window_scaling = true;
+  // Keep-alive (RFC 1122 4.2.3.6): off by default; when on, probes after `keepalive_idle`
+  // without receiving anything, every `keepalive_interval`, and aborts after
+  // `keepalive_probes` unanswered probes.
+  bool keepalive = false;
+  time::duration keepalive_idle = time::seconds(7200);
+  time::duration keepalive_interval = time::seconds(75);
+  unsigned keepalive_probes = 9;
 };
 
 enum class state : std::uint8_t {
@@ -173,13 +229,13 @@ struct outgoing {
   segment seg;                    // ports are zero; the caller fills them
   std::size_t payload_offset = 0; // send ring offset of the first payload byte
   std::size_t payload_length = 0;
-  bool with_mss = false;
 };
 
 struct connection_stats {
   std::uint64_t segments_in = 0, segments_out = 0, retransmissions = 0, timeouts = 0,
                 fast_retransmits = 0, dup_acks = 0, out_of_order = 0, bad_segments = 0,
-                challenge_acks = 0, window_probes = 0;
+                challenge_acks = 0, challenge_acks_suppressed = 0, window_probes = 0,
+                delayed_acks = 0, nagle_holds = 0, keepalive_probes = 0, urgent_marks = 0;
   time::duration srtt{}, rto{};
 };
 
@@ -191,8 +247,10 @@ public:
   connection(const connection&) = delete;
   connection& operator=(const connection&) = delete;
 
-  // Buffers must outlive the connection; `rx` bounds the advertised window (<= 65535 used).
-  void reset(std::span<std::byte> rx, std::span<std::byte> tx, const config& cfg) noexcept;
+  // Buffers must outlive the connection; `rx` bounds the advertised window. `limiter`, if
+  // given, is shared by the stack's connections and must outlive them.
+  void reset(std::span<std::byte> rx, std::span<std::byte> tx, const config& cfg,
+             challenge_limiter* limiter = nullptr) noexcept;
 
   void open_active(seq iss, time::instant now) noexcept;
   // From a listener: `syn` is the peer's SYN.
@@ -217,7 +275,17 @@ public:
   // Application side.
   std::size_t read(std::span<std::byte> out) noexcept;
   std::size_t write(std::span<const std::byte> in) noexcept;
+  // Marks everything written so far as urgent: segments carrying it set URG with the
+  // pointer at its end (RFC 6093 semantics).
+  void mark_urgent() noexcept;
+  // Bytes of readable data before the urgent mark, if the peer sent urgent data we have
+  // not read past (RFC 9293 MUST-31/32: the application learns of it and how much remains).
+  [[nodiscard]] std::optional<std::size_t> urgent_offset() const noexcept;
   void shutdown_write() noexcept;
+  // Per-connection options that may change after reset (RFC 1122: Nagle off, keep-alive).
+  void set_nodelay(bool on) noexcept { cfg_.nodelay = on; }
+  void set_quickack(bool on) noexcept { cfg_.quickack = on; }
+  void set_keepalive(bool on, time::instant now) noexcept;
   void abort() noexcept; // sends RST (if synchronized) and closes
 
   [[nodiscard]] state current() const noexcept { return state_; }
@@ -231,20 +299,27 @@ public:
   [[nodiscard]] std::size_t unsent_or_unacked() const noexcept { return tx_.size(); }
   [[nodiscard]] const connection_stats& stats() const noexcept { return stats_; }
   [[nodiscard]] std::uint32_t send_window() const noexcept { return snd_wnd_; }
+  [[nodiscard]] std::uint8_t send_shift() const noexcept { return snd_shift_; }
+  [[nodiscard]] std::uint8_t receive_shift() const noexcept { return rcv_shift_; }
   [[nodiscard]] std::uint32_t cwnd() const noexcept { return cc_.window(); }
   [[nodiscard]] std::uint16_t peer_mss() const noexcept { return mss_; }
 
 private:
-  std::uint16_t receive_window() const noexcept;
+  std::uint32_t receive_window() const noexcept;
+  std::uint16_t window_field() const noexcept; // receive_window() >> rcv_shift_, capped
+  void on_data_received(bool full_sized, bool immediate, time::instant now) noexcept;
+  void note_activity(time::instant now) noexcept;
   bool acceptable(const segment& s) const noexcept;
-  void process_ack(const segment& s, time::instant now) noexcept;
-  void process_data(const segment& s) noexcept;
+  bool process_ack(const segment& s, time::instant now) noexcept; // false: drop the segment
+  void process_data(const segment& s, time::instant now) noexcept;
   void enter_closed(std::optional<io::error> e) noexcept;
   void enter_time_wait(time::instant now) noexcept;
   void arm_rto(time::instant now) noexcept;
   std::uint32_t flight() const noexcept { return static_cast<std::uint32_t>(snd_max_ - snd_una_); }
   seq data_end() const noexcept { return data_seq_ + static_cast<std::uint32_t>(tx_.size()); }
   outgoing make(std::uint8_t flags, seq s) noexcept;
+  void challenge(time::instant now) noexcept;
+  std::uint8_t wanted_shift() const noexcept;
 
   config cfg_{};
   state state_ = state::closed;
@@ -257,11 +332,19 @@ private:
   std::uint32_t snd_wnd_ = 0;
   seq snd_wl1_{}, snd_wl2_{};
   std::uint16_t mss_ = 536;
+  std::uint32_t max_snd_wnd_ = 0; // largest window the peer offered (sender SWS avoidance)
+  std::uint8_t snd_shift_ = 0, rcv_shift_ = 0;
+  bool ws_offered_ = false; // we put a window scale option on our SYN
+  seq snd_up_{};            // send urgent pointer (end of urgent data)
+  bool snd_urgent_ = false;
   bool fin_queued_ = false;
   bool fin_sent_ = false; // FIN occupies data_end() in sequence space once sent
   // receive sequence space
   seq irs_{}, rcv_nxt_{};
-  std::uint16_t rcv_wnd_advertised_ = 0;
+  std::uint32_t rcv_wnd_advertised_ = 0; // bytes, as the peer sees it
+  seq rcv_up_{};                         // receive urgent pointer (end of urgent data)
+  seq rcv_read_{};                       // sequence number of the next byte read() returns
+  bool rcv_urgent_ = false;
   bool fin_received_ = false;
   bool ooo_fin_ = false;
   seq ooo_fin_seq_{};
@@ -276,6 +359,10 @@ private:
   time::instant rto_deadline_ = time::instant::max();
   time::instant persist_deadline_ = time::instant::max();
   time::instant time_wait_deadline_ = time::instant::max();
+  time::instant delack_deadline_ = time::instant::max();
+  time::instant keepalive_deadline_ = time::instant::max();
+  unsigned keepalive_sent_ = 0;
+  unsigned unacked_segments_ = 0; // received full-sized segments not yet acknowledged
   time::duration rto_{};
   time::duration srtt_{}, rttvar_{};
   bool have_rtt_ = false;
@@ -289,6 +376,8 @@ private:
   bool ack_now_ = false;
   bool rst_now_ = false;
   bool probe_now_ = false;
+  bool keepalive_now_ = false;
+  challenge_limiter* limiter_ = nullptr;
   bool retransmit_one_ = false;
   bool in_recovery_ = false;
   seq recover_{};
