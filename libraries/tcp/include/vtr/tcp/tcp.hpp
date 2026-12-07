@@ -78,10 +78,11 @@ std::optional<segment> parse(std::span<const std::byte> d, io::ipv4_address src,
 constexpr std::size_t header_length(const segment& s) noexcept {
   return 20 + (s.mss ? 4 : 0) + (s.wscale >= 0 ? 4 : 0);
 }
-// Writes header (and MSS option) at the start of `out`, whose payload follows, then the
-// checksum over the whole of `out`.
-void write(std::span<std::byte> out, const segment& s, io::ipv4_address src,
-           io::ipv4_address dst) noexcept;
+// Writes header (and options) at the start of `out`, whose payload follows, then the
+// checksum over the whole of `out`; with `offload`, only the pseudo-header sum, for a
+// device that completes the checksum.
+void write(std::span<std::byte> out, const segment& s, io::ipv4_address src, io::ipv4_address dst,
+           bool offload = false) noexcept;
 
 // Fixed-capacity byte ring over caller storage.
 class byte_ring {

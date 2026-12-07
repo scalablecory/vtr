@@ -64,9 +64,9 @@ HTTP (pulled from phases 5 and 7)
       fuzzed differentially.
 
 virtio and platform
-- [ ] virtio-net event index (VIRTIO_F_EVENT_IDX) and checksum offload in both directions
+- [x] virtio-net event index (VIRTIO_F_EVENT_IDX) and checksum offload in both directions
       (VIRTIO_NET_F_CSUM, GUEST_CSUM), negotiated, with the software path kept.
-- [ ] Driver and stack link-state handling (VIRTIO_NET_F_STATUS): carrier loss and return
+- [x] Driver and stack link-state handling (VIRTIO_NET_F_STATUS): carrier loss and return
       reach DHCP.
 - [x] Per-poll work proportional to events, not to slot counts (interrupt waiters,
       stack timers and connection tables), checked by a benchmark that scales slots.

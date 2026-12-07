@@ -453,3 +453,60 @@ TEST_CASE("netstack-ipv4: a SYN flood evicts the oldest half-open connection") {
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
 }
+
+namespace {
+struct capture_sink {
+  std::vector<std::vector<std::byte>> frames;
+  static io::result<void> transmit(void* ctx, vtr::lease f) noexcept {
+    auto b = f.bytes();
+    static_cast<capture_sink*>(ctx)->frames.emplace_back(b.begin(), b.end());
+    return {};
+  }
+};
+struct fixed_clock {
+  instant now() const noexcept { return instant{1'000'000'000}; }
+};
+} // namespace
+
+TEST_CASE("netstack-ipv4: checksum offload in both directions") {
+  fixed_clock clock;
+  fixed_buffer_pool<2048, 8> tx, rx;
+  std::vector<std::byte> mem(net::stack::tcp_memory_needed());
+  net::stack_config cfg{.secret = random::key{3, 4}};
+  cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
+  cfg.ip = {addr(2), 24, {}};
+  net::stack st(cfg, time::clock_ref(clock), tx, mem);
+  capture_sink out;
+  io::packet_capabilities caps;
+  caps.tx_checksum_offload = true;
+  st.attach(&capture_sink::transmit, &out, caps);
+  auto feed = [&](const std::vector<std::byte>& f, bool ok) {
+    auto l = rx.try_acquire();
+    std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
+    st.input(std::move(l), ok);
+  };
+  feed(arp_reply_to(cfg.mac, addr(2)), false);
+  // A segment to a closed port with a wrong checksum: dropped unless the device vouched.
+  auto syn = syn_frame(cfg.mac, addr(2), 4000, 1);
+  syn[14 + 20 + 16] ^= std::byte{0xff};
+  feed(syn, false);
+  CHECK_EQ(st.stats().bad_tcp, 1u);
+  CHECK(out.frames.empty() || load_be16(out.frames.back().data() + 12) != ethernet::type_ipv4);
+  feed(syn, true);
+  CHECK_EQ(st.stats().bad_tcp, 1u);
+  REQUIRE(!out.frames.empty());
+  // The RST carries only the pseudo-header sum, for the device to complete.
+  const auto& rst = out.frames.back();
+  REQUIRE(std::to_integer<int>(rst[23]) == ip::proto::tcp);
+  CHECK_EQ(load_be16(rst.data() + 34 + 16),
+           ip::partial_checksum(addr(2), addr(99), ip::proto::tcp, 20));
+  // Completing it as a device would gives a valid segment.
+  auto done = rst;
+  std::uint32_t sum = 0;
+  for (std::size_t i = 34; i < done.size(); i += 2)
+    sum += load_be16(done.data() + i);
+  while (sum >> 16)
+    sum = (sum & 0xffff) + (sum >> 16);
+  store_be16(done.data() + 34 + 16, static_cast<std::uint16_t>(~sum));
+  CHECK(tcp::parse(std::span(done).subspan(34), addr(2), addr(99), true).has_value());
+}

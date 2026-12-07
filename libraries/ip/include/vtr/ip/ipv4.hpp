@@ -35,6 +35,13 @@ inline std::uint32_t pseudo_header_sum(io::ipv4_address src, io::ipv4_address ds
   return (src.value >> 16) + (src.value & 0xffff) + (dst.value >> 16) + (dst.value & 0xffff) +
          protocol + length;
 }
+// The value a sender stores in a TCP or UDP checksum field when the device completes the
+// checksum: the folded pseudo-header sum, not complemented. The device sums from the
+// transport header to the end (this field included) and stores the complement.
+inline std::uint16_t partial_checksum(io::ipv4_address src, io::ipv4_address dst,
+                                      std::uint8_t protocol, std::uint16_t length) noexcept {
+  return static_cast<std::uint16_t>(~checksum_fold(pseudo_header_sum(src, dst, protocol, length)));
+}
 
 inline constexpr std::size_t header_size = 20;
 namespace proto {

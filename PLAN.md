@@ -15,7 +15,7 @@ This file is the index: status, ordering and milestones. The detail lives in [pl
 When work lands, tick its checkbox in the phase file, update the phase's row below if its
 status changed, and update the date here, all in the same commit.
 
-Last updated: 2026-12-07 (phase 6b started: entropy sources and keyed secrets)
+Last updated: 2026-12-07 (phase 6b: network completeness, virtio event index, offloads, link state)
 
 ## Status
 

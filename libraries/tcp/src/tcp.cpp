@@ -79,8 +79,8 @@ std::optional<segment> parse(std::span<const std::byte> d, io::ipv4_address src,
   return s;
 }
 
-void write(std::span<std::byte> out, const segment& s, io::ipv4_address src,
-           io::ipv4_address dst) noexcept {
+void write(std::span<std::byte> out, const segment& s, io::ipv4_address src, io::ipv4_address dst,
+           bool offload) noexcept {
   const std::size_t hl = header_length(s);
   store_be16(out.data(), s.source_port);
   store_be16(out.data() + 2, s.destination_port);
@@ -104,8 +104,12 @@ void write(std::span<std::byte> out, const segment& s, io::ipv4_address src,
     out[o + 2] = std::byte{3};
     out[o + 3] = std::byte{static_cast<std::uint8_t>(s.wscale)};
   }
-  auto sum =
-      ip::pseudo_header_sum(src, dst, ip::proto::tcp, static_cast<std::uint16_t>(out.size()));
+  const auto len = static_cast<std::uint16_t>(out.size());
+  if (offload) { // the device completes it (CHECKSUM_PARTIAL convention)
+    store_be16(out.data() + 16, ip::partial_checksum(src, dst, ip::proto::tcp, len));
+    return;
+  }
+  auto sum = ip::pseudo_header_sum(src, dst, ip::proto::tcp, len);
   store_be16(out.data() + 16, ip::checksum_fold(ip::checksum_add(sum, out)));
 }
 

@@ -31,6 +31,7 @@ fixed_buffer_pool<9216, 4> reasm_pool;
 fixed_buffer_pool<2048, 256> rx_pool; // 128 posted to the device, the rest for swaps
 alignas(64) std::byte tcp_memory[net::stack::tcp_memory_needed()];
 constexpr unsigned nic_line = 0;
+constexpr unsigned link_line = 1; // virtio config changes (link state)
 // Keyed from RDSEED/RDRAND in app_main before anything draws from it.
 random::generator root_rng(random::key{0, 0});
 random::key new_key() noexcept { return random::key{root_rng.next(), root_rng.next()}; }
@@ -92,10 +93,29 @@ task<void> monitor(exec::executor& ex, net::stack& st, nic_type& nic, web_app::a
   }
 }
 
-task<void> main_task(exec::executor& ex, net::stack& st, nic_type& nic, web_app::app<env>& a,
-                     io::cancel_source& stop) {
+// Link-state changes arrive as config-change interrupts; carrier loss and return reach DHCP
+// (which confirms the lease on return) and mDNS (which probes and announces again).
+task<void> watch_link(exec::interrupt_source& irq, nic_type& nic, dhcp_client& dhcp,
+                      web_app::app<env>& a, io::cancel_token stop) {
+  while (!stop.requested()) {
+    if (!co_await irq.wait(link_line, stop))
+      co_return;
+    if (auto up = nic.link_changed()) {
+      platform::print("link %s\n", *up ? "up" : "down");
+      dhcp.link_changed(*up);
+      a.responder.link_changed(*up);
+    }
+  }
+}
+
+bool link_irq = false;
+
+task<void> main_task(exec::executor& ex, exec::interrupt_source& irq, net::stack& st, nic_type& nic,
+                     dhcp_client& dhcp, web_app::app<env>& a, io::cancel_source& stop) {
   ex.spawn(net::receive_loop(st, nic, rx_pool, stop.token()));
   ex.spawn(monitor(ex, st, nic, a, stop.token()));
+  if (link_irq)
+    ex.spawn(watch_link(irq, nic, dhcp, a, stop.token()));
   co_await a.run(stop.token());
 }
 
@@ -150,14 +170,20 @@ int vtr::platform::app_main() noexcept {
   static nic_type nic;
   virtio::net_config nc;
   nc.rx_vector = 0;
+  const auto link_msg = platform::msi_for_line(link_line);
+  link_irq = transport.set_msix(1, link_msg.address, link_msg.data);
+  if (link_irq)
+    nc.config_vector = 1;
   if (auto r = nic.init(transport, dma, *dma_mem, rx_pool, nc); !r) {
     platform::print("virtio-net: init failed (%d)\n", static_cast<int>(r.error()));
     return 1;
   }
   const auto mac = nic.mac();
-  platform::print("virtio-net %02x:%02x:%02x:%02x:%02x:%02x, queue %u, at %lld ms since power-on\n",
+  platform::print("virtio-net %02x:%02x:%02x:%02x:%02x:%02x, queue %u, features %llx, link %s, "
+                  "at %lld ms since power-on\n",
                   mac.bytes[0], mac.bytes[1], mac.bytes[2], mac.bytes[3], mac.bytes[4],
-                  mac.bytes[5], nic.queue_size(), ms(clock.now()));
+                  mac.bytes[5], nic.queue_size(), static_cast<unsigned long long>(nic.features()),
+                  nic.link_up() ? "up" : "down", ms(clock.now()));
 
   net::stack_config scfg{.secret = new_key()};
   scfg.mac = mac;
@@ -178,6 +204,6 @@ int vtr::platform::app_main() noexcept {
   static web_app::app<env> a(e);
   io::cancel_source stop;
   platform::idle_source idle;
-  exec::run(ex, main_task(ex, st, nic, a, stop), idle, irq, nic, st);
+  exec::run(ex, main_task(ex, irq, st, nic, dhcp, a, stop), idle, irq, nic, st);
   return 0;
 }

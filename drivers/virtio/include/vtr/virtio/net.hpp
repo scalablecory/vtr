@@ -12,11 +12,20 @@
 // Lifetime: the driver owns every posted lease until the device returns it in the used
 // ring, or until shutdown(), which resets the device (stopping DMA) before releasing them.
 // Used entries naming a slot that is not in flight are counted and ignored.
+//
+// Negotiated when offered and enabled in net_config (each has a software path kept):
+// VIRTIO_F_RING_EVENT_IDX (notification and interrupt suppression by ring index),
+// VIRTIO_NET_F_CSUM (IPv4 TCP/UDP frames go out with NEEDS_CSUM; the stack then writes
+// only the pseudo-header sum, see capabilities()), VIRTIO_NET_F_GUEST_CSUM (received
+// frames marked DATA_VALID or NEEDS_CSUM skip the stack's L4 check, see rx_checksum_ok()),
+// VIRTIO_NET_F_STATUS (link state through link_changed(), with an optional config-change
+// interrupt vector).
 #pragma once
 
 #include <coroutine>
 #include <cstring>
 #include <expected>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
@@ -35,15 +44,26 @@ inline constexpr std::uint32_t max_frame = 1514;
 inline constexpr std::uint16_t max_queue = 256;
 
 struct net_config {
-  std::uint16_t queue_size = 256;      // per queue, power of two, <= max_queue
-  std::uint16_t rx_vector = 0;         // MSI-X entry for receive interrupts
-  std::uint16_t tx_vector = no_vector; // transmit completions are reclaimed by polling
+  std::uint16_t queue_size = 256;          // per queue, power of two, <= max_queue
+  std::uint16_t rx_vector = 0;             // MSI-X entry for receive interrupts
+  std::uint16_t tx_vector = no_vector;     // transmit completions are reclaimed by polling
+  std::uint16_t config_vector = no_vector; // MSI-X entry for link-state changes
+  bool event_idx = true;                   // negotiate VIRTIO_F_RING_EVENT_IDX if offered
+  bool checksum_offload = true;            // negotiate CSUM and GUEST_CSUM if offered
 };
 
 struct net_stats {
   std::uint64_t rx_frames = 0, tx_frames = 0, tx_full = 0, rx_copied = 0, rx_short = 0,
-                bad_used = 0, notifications = 0;
+                bad_used = 0, notifications = 0, tx_csum_offloaded = 0, rx_csum_valid = 0,
+                rx_csum_partial = 0, link_changes = 0;
 };
+
+// virtio_net_hdr fields (VIRTIO 1.2 5.1.6).
+namespace net_hdr {
+inline constexpr std::uint8_t needs_csum = 1, data_valid = 2;
+inline constexpr std::size_t flags = 0, csum_start = 6, csum_offset = 8;
+} // namespace net_hdr
+inline constexpr std::uint16_t net_s_link_up = 1;
 
 enum class init_error : std::uint8_t {
   no_version_1,
@@ -78,7 +98,12 @@ public:
     const std::uint64_t offered = t.device_features();
     if (!(offered & feature::version_1))
       return fail(init_error::no_version_1);
-    features_ = offered & (feature::version_1 | feature::net_mac);
+    std::uint64_t wanted = feature::version_1 | feature::net_mac | feature::net_status;
+    if (cfg.event_idx)
+      wanted |= feature::ring_event_idx;
+    if (cfg.checksum_offload)
+      wanted |= feature::net_csum | feature::net_guest_csum;
+    features_ = offered & wanted;
     t.set_driver_features(features_);
     t.set_status(status::acknowledge | status::driver | status::features_ok);
     if (!(t.status() & status::features_ok))
@@ -98,12 +123,15 @@ public:
     const std::size_t qbytes = split_queue::bytes_needed(n);
     rx_.init(mem.subspan(0, qbytes), n);
     tx_.init(mem.subspan(qbytes, qbytes), n);
+    rx_.use_event_idx(features_ & feature::ring_event_idx);
+    tx_.use_event_idx(features_ & feature::ring_event_idx);
+    rx_.set_interrupts(true);
     hdrs_ = mem.data() + 2 * qbytes; // rx headers, then tx headers, 16 bytes apart
     std::memset(hdrs_, 0, std::size_t{slots_} * 32);
     tx_.set_interrupts(cfg.tx_vector != no_vector);
     setup(t, 0, rx_, cfg.rx_vector);
     setup(t, 1, tx_, cfg.tx_vector);
-    t.set_config_vector(no_vector);
+    t.set_config_vector((features_ & feature::net_status) ? cfg.config_vector : no_vector);
 
     if (features_ & feature::net_mac)
       for (std::uint16_t i = 0; i < 6; ++i)
@@ -122,9 +150,30 @@ public:
     t.set_status(status::acknowledge | status::driver | status::features_ok | status::driver_ok);
     kick(rx_, 0);
     ready_ = true;
+    link_up_ = read_link();
     return {};
   }
   [[nodiscard]] bool ready() const noexcept { return ready_; }
+  [[nodiscard]] std::uint64_t features() const noexcept { return features_; }
+
+  // Link state (carrier). Without VIRTIO_NET_F_STATUS the link is always up.
+  [[nodiscard]] bool link_up() const noexcept { return link_up_; }
+  // Reads the link state (call on a config-change interrupt, or periodically); returns the
+  // new state if it changed since the last call.
+  std::optional<bool> link_changed() noexcept {
+    if (!ready_)
+      return std::nullopt;
+    const bool up = read_link();
+    if (up == link_up_)
+      return std::nullopt;
+    link_up_ = up;
+    ++stats_.link_changes;
+    return up;
+  }
+  // Whether the device vouched for the TCP/UDP checksum of the frame the last receive
+  // completed with (GUEST_CSUM: DATA_VALID, or NEEDS_CSUM for a host-local frame whose
+  // checksum was never computed). net::receive_loop passes it to stack::input.
+  [[nodiscard]] bool rx_checksum_ok() const noexcept { return last_rx_csum_ok_; }
 
   // Resets the device, then releases every in-flight buffer; a waiting receive fails with
   // error::closed at the next poll.
@@ -159,6 +208,8 @@ public:
     const std::uint16_t s = tx_free_[--tx_free_count_];
     std::byte* hdr = hdrs_ + (std::size_t{slots_} + s) * 16;
     std::memset(hdr, 0, net_hdr_size);
+    if (features_ & feature::net_csum)
+      mark_checksum(hdr, l.bytes());
     const auto head = static_cast<std::uint16_t>(2 * s);
     desc& d0 = tx_.descriptor(head);
     d0 = {Dma::address_of(hdr), net_hdr_size, desc_next, static_cast<std::uint16_t>(head + 1)};
@@ -171,7 +222,11 @@ public:
     return {};
   }
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
-  [[nodiscard]] io::packet_capabilities capabilities() const noexcept { return {}; }
+  [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
+    io::packet_capabilities c;
+    c.tx_checksum_offload = (features_ & feature::net_csum) != 0;
+    return c;
+  }
 
   // --- event_source ----------------------------------------------------------------------
   bool poll() noexcept {
@@ -259,7 +314,7 @@ private:
     t.enable_queue(q);
   }
   void kick(split_queue& vq, std::uint16_t q) noexcept {
-    if (!vq.notify_suppressed()) {
+    if (vq.needs_notify()) {
       t_->notify(q);
       ++stats_.notifications;
     }
@@ -283,6 +338,38 @@ private:
       return -1;
     }
     return static_cast<int>(e.id / 2);
+  }
+  bool read_link() const noexcept {
+    if (!(features_ & feature::net_status))
+      return true;
+    const auto lo = t_->config8(6), hi = t_->config8(7); // le16 status after the MAC
+    return ((lo | (hi << 8)) & net_s_link_up) != 0;
+  }
+  // Asks the device to complete the TCP or UDP checksum of an IPv4 frame (the stack wrote
+  // the pseudo-header sum when capabilities() said tx_checksum_offload). Other frames,
+  // fragments included, carry complete checksums and are left alone.
+  void mark_checksum(std::byte* hdr, std::span<const std::byte> f) noexcept {
+    if (f.size() < 34 || f[12] != std::byte{0x08} || f[13] != std::byte{0x00})
+      return;
+    const auto vihl = std::to_integer<std::uint8_t>(f[14]);
+    const std::size_t ihl = std::size_t{vihl & 0xfu} * 4;
+    if ((vihl >> 4) != 4 || ihl < 20 || f.size() < 14 + ihl + 8)
+      return;
+    if ((std::to_integer<std::uint8_t>(f[20]) & 0x3f) || f[21] != std::byte{0}) // MF or offset
+      return;
+    const auto proto = std::to_integer<std::uint8_t>(f[23]);
+    std::uint16_t off;
+    if (proto == 6)
+      off = 16;
+    else if (proto == 17)
+      off = 6;
+    else
+      return;
+    const auto start = static_cast<std::uint16_t>(14 + ihl);
+    hdr[net_hdr::flags] = std::byte{net_hdr::needs_csum};
+    std::memcpy(hdr + net_hdr::csum_start, &start, 2); // little-endian (checked in virtqueue)
+    std::memcpy(hdr + net_hdr::csum_offset, &off, 2);
+    ++stats_.tx_csum_offloaded;
   }
   bool reclaim_tx() noexcept {
     bool any = false;
@@ -315,6 +402,18 @@ private:
       }
       filled.commit(len);
       ++stats_.rx_frames;
+      last_rx_csum_ok_ = false;
+      if (features_ & feature::net_guest_csum) {
+        const auto fl =
+            std::to_integer<std::uint8_t>(hdrs_[std::size_t{static_cast<unsigned>(s)} * 16]);
+        if (fl & net_hdr::data_valid) {
+          last_rx_csum_ok_ = true;
+          ++stats_.rx_csum_valid;
+        } else if (fl & net_hdr::needs_csum) {
+          last_rx_csum_ok_ = true;
+          ++stats_.rx_csum_partial;
+        }
+      }
       if (fresh.capacity() >= max_frame) {
         post_rx(static_cast<std::uint16_t>(s), std::move(fresh));
         kick(rx_, 0);
@@ -344,6 +443,8 @@ private:
   io::mac_address mac_{};
   net_stats stats_{};
   bool ready_ = false;
+  bool link_up_ = true;
+  bool last_rx_csum_ok_ = false;
 };
 
 } // namespace vtr::virtio

@@ -16,6 +16,9 @@ inline constexpr std::uint64_t version_1 = std::uint64_t{1} << 32;
 inline constexpr std::uint64_t access_platform = std::uint64_t{1} << 33;
 inline constexpr std::uint64_t net_mac = std::uint64_t{1} << 5;
 inline constexpr std::uint64_t net_status = std::uint64_t{1} << 16;
+inline constexpr std::uint64_t net_csum = std::uint64_t{1} << 0;       // device checksums tx
+inline constexpr std::uint64_t net_guest_csum = std::uint64_t{1} << 1; // rx may be unchecked
+inline constexpr std::uint64_t ring_event_idx = std::uint64_t{1} << 29;
 } // namespace feature
 inline constexpr std::uint16_t no_vector = 0xffff;
 

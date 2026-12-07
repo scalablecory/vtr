@@ -7,6 +7,11 @@
 // index; used entries are read after an acquire fence on the used index; the
 // notification-suppression check needs a full fence. With coherent DMA (decision 0018) these
 // are compiler-only on x86-64 except the full fence.
+//
+// Notification suppression either way (VIRTIO 1.2 2.7.7, 2.7.10): with the flags (the
+// device's NO_NOTIFY, our NO_INTERRUPT), or with VIRTIO_F_RING_EVENT_IDX, where each side
+// names the ring index at which it next wants to hear from the other (`avail_event` in the
+// used ring, `used_event` in the avail ring).
 #pragma once
 
 #include <atomic>
@@ -57,7 +62,14 @@ public:
     used_ = reinterpret_cast<std::uint16_t*>(base_ + used_offset(n));
     avail_idx_ = 0;
     last_used_ = 0;
+    kicked_idx_ = 0;
+    event_idx_ = false;
+    interrupts_ = true;
   }
+
+  // Call after init and before use when VIRTIO_F_RING_EVENT_IDX was negotiated.
+  void use_event_idx(bool on) noexcept { event_idx_ = on; }
+  [[nodiscard]] bool event_idx() const noexcept { return event_idx_; }
 
   [[nodiscard]] std::uint16_t size() const noexcept { return size_; }
   [[nodiscard]] std::byte* base() const noexcept { return base_; }
@@ -74,13 +86,35 @@ public:
     ++avail_idx_;
     *reinterpret_cast<volatile std::uint16_t*>(avail_ + 1) = avail_idx_;
   }
-  // Whether the device asked not to be notified (checked after publishing).
-  [[nodiscard]] bool notify_suppressed() const noexcept {
+  // Whether to notify the device about what was published since the last call.
+  [[nodiscard]] bool needs_notify() noexcept {
     std::atomic_thread_fence(std::memory_order_seq_cst);
-    return *reinterpret_cast<const volatile std::uint16_t*>(used_) & used_no_notify;
+    const std::uint16_t old = kicked_idx_;
+    kicked_idx_ = avail_idx_;
+    if (event_idx_) {
+      const std::uint16_t event =
+          *reinterpret_cast<const volatile std::uint16_t*>(used_ + 2 + 4 * std::size_t{size_});
+      return need_event(event, avail_idx_, old);
+    }
+    return !(*reinterpret_cast<const volatile std::uint16_t*>(used_) & used_no_notify);
   }
+  // Asks for an interrupt when the device next adds used entries (on), or for none (off).
+  // With event indexes "on" is re-armed at the current position, so it must be called again
+  // after consuming entries; callers then re-check has_used() to close the race.
   void set_interrupts(bool on) noexcept {
+    interrupts_ = on;
+    if (event_idx_) {
+      // Off: an event index half the ring space away, which a batch never reaches.
+      write_used_event(on ? last_used_ : static_cast<std::uint16_t>(last_used_ + 0x8000));
+      return;
+    }
     *reinterpret_cast<volatile std::uint16_t*>(avail_) = on ? 0 : avail_no_interrupt;
+  }
+  // VIRTIO 1.2 2.7.10: true if `event` lies in (old, new].
+  static constexpr bool need_event(std::uint16_t event, std::uint16_t new_idx,
+                                   std::uint16_t old) noexcept {
+    return static_cast<std::uint16_t>(new_idx - event - 1) <
+           static_cast<std::uint16_t>(new_idx - old);
   }
 
   [[nodiscard]] bool has_used() const noexcept {
@@ -93,6 +127,8 @@ public:
     const std::uint16_t i = last_used_ & (size_ - 1);
     used_elem e{ring[2 * i], ring[2 * i + 1]};
     ++last_used_;
+    if (event_idx_ && interrupts_)
+      write_used_event(last_used_); // interrupt for the entry after this one
     return e;
   }
   [[nodiscard]] std::uint16_t in_flight() const noexcept {
@@ -100,6 +136,10 @@ public:
   }
 
 private:
+  void write_used_event(std::uint16_t v) noexcept {
+    *reinterpret_cast<volatile std::uint16_t*>(avail_ + 2 + size_) = v;
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+  }
   std::byte* base_ = nullptr;
   desc* descs_ = nullptr;
   std::uint16_t* avail_ = nullptr; // flags, idx, ring[n], used_event
@@ -107,6 +147,9 @@ private:
   std::uint16_t size_ = 0;
   std::uint16_t avail_idx_ = 0;
   std::uint16_t last_used_ = 0;
+  std::uint16_t kicked_idx_ = 0; // avail index at the last notification decision
+  bool event_idx_ = false;
+  bool interrupts_ = true;
 };
 
 } // namespace vtr::virtio

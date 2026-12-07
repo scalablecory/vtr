@@ -12,7 +12,10 @@ with delayed query responses, report suppression, IGMPv1 querier compatibility a
 UDP sockets and TCP listeners/streams that satisfy the async-io concepts
 (`vtr/net/stack.hpp`), and `attach_device`/`receive_loop` to drive it from any
 `packet_device` (`vtr/net/device.hpp`). TCP ISNs (RFC 6528) and ephemeral ports (RFC 6056)
-are keyed by `stack_config::secret`.
+are keyed by `stack_config::secret`. Checksum offload: a device reporting
+`tx_checksum_offload` gets TCP and UDP headers carrying only the pseudo-header sum, and
+`input(frame, l4_checksum_ok)` skips the transport check for a frame the device vouched
+for (`receive_loop` passes the device's `rx_checksum_ok()` when it has one).
 
 ## Benchmarks
 `netstack_bench`, linux-clang (RelWithDebInfo), Intel Core i7-4810MQ (Haswell, 2.8 GHz,

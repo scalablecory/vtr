@@ -66,10 +66,27 @@ public:
   [[nodiscard]] state current() const noexcept { return state_; }
   [[nodiscard]] const responder_stats& stats() const noexcept { return stats_; }
 
+  // The composition reports link state. On link return the name is probed and announced
+  // again (RFC 6762 13: the host may now share a link with another owner of the name);
+  // noticed within a second.
+  void link_changed(bool up) noexcept {
+    if (up)
+      relink_ = true;
+  }
+
   vtr::task<void> run(io::cancel_token stop) {
     time::instant next = timers_->now();
     while (!stop.requested()) {
       const io::ipv4_address a = addr_fn_(addr_ctx_);
+      if (relink_ && a == address_ && !a.is_any()) {
+        relink_ = false;
+        ++stats_.reprobes;
+        state_ = state::probing;
+        step_ = 0;
+        next = timers_->now() +
+               time::microseconds(rng_.between(0, cfg_.max_initial_probe_delay.count_us()));
+      }
+      relink_ = false;
       if (a != address_) {
         if (announced_)
           co_await goodbye();
@@ -404,6 +421,7 @@ private:
   time::instant last_multicast_{}, last_nsec_{};
   std::byte nsec_bytes_[dns::max_name + 4]{};
   bool announced_ = false; // announced_name_/address_ may be in caches: goodbye due
+  bool relink_ = false;    // link came back: probe and announce again
   dns::name announced_name_{};
   io::ipv4_address announced_address_{};
   responder_stats stats_{};

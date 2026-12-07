@@ -30,7 +30,11 @@ vtr::task<void> receive_loop(stack& s, D& d, buffer_pool& rx_pool, io::cancel_to
         co_return;
       continue;
     }
-    s.input(std::move(c.buffer));
+    // Devices that check checksums per frame say so for the frame just received.
+    if constexpr (requires { d.rx_checksum_ok(); })
+      s.input(std::move(c.buffer), d.rx_checksum_ok());
+    else
+      s.input(std::move(c.buffer));
   }
 }
 

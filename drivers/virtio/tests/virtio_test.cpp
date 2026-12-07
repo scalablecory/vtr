@@ -3,6 +3,7 @@
 // backpressure and shutdown with buffers in flight.
 #include "sim_device.hpp"
 
+#include <vtr/core/endian.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/io/testing/packet_contract.hpp>
 #include <vtr/testing/testing.hpp>
@@ -18,9 +19,9 @@ alignas(64) std::byte dma_memory[driver::memory_needed(256)];
 
 struct fixture {
   using device_type = driver;
-  explicit fixture(sim_net_device::options o = sim_net_device::options(), std::uint16_t qsize = 256)
+  explicit fixture(sim_net_device::options o = sim_net_device::options(), std::uint16_t qsize = 256,
+                   virtio::net_config c = {})
       : dev(o) {
-    virtio::net_config c;
     c.queue_size = qsize;
     auto r = drv.init(dev, dma, dma_memory, rx_pool, c);
     ok = r.has_value();
@@ -70,7 +71,10 @@ TEST_CASE("virtio: initializes, negotiates VERSION_1 and MAC, and fills the rece
   fixture f;
   REQUIRE(f.ok);
   CHECK(f.dev.driver_ok());
-  CHECK(f.dev.driver_features == (virtio::feature::version_1 | virtio::feature::net_mac));
+  // Everything we use, nothing else (bit 15, MRG_RXBUF, is offered and declined).
+  CHECK(f.dev.driver_features == (virtio::feature::version_1 | virtio::feature::net_mac |
+                                  virtio::feature::net_status | virtio::feature::ring_event_idx |
+                                  virtio::feature::net_csum | virtio::feature::net_guest_csum));
   CHECK(f.drv.mac() == io::mac_address{{0x52, 0x54, 0x00, 0x12, 0x34, 0x56}});
   CHECK_EQ(f.rx_pool.available(), 160u - 128u);
   // Rejected features and missing VERSION_1 fail cleanly and release everything.
@@ -180,4 +184,147 @@ TEST_CASE("virtio: shutdown resets the device before releasing in-flight buffers
   CHECK_EQ(f->rx_pool.available(), 160u);
   CHECK(!f->drv.try_transmit(std::move(l)));
   delete f;
+}
+
+namespace {
+// An IPv4 frame with a UDP or TCP header whose checksum field holds `partial` (the
+// pseudo-header sum, as the stack writes it under offload).
+std::vector<std::byte> l4_frame(std::uint8_t proto, std::uint16_t partial, bool fragment = false) {
+  const std::size_t l4 = proto == 6 ? 20 : 8, payload = 37;
+  std::vector<std::byte> f(14 + 20 + l4 + payload);
+  f[12] = std::byte{0x08};
+  f[14] = std::byte{0x45};
+  store_be16(f.data() + 16, static_cast<std::uint16_t>(20 + l4 + payload));
+  if (fragment)
+    f[20] = std::byte{0x20}; // MF
+  f[23] = std::byte{proto};
+  for (std::size_t i = 0; i < payload; ++i)
+    f[14 + 20 + l4 + i] = std::byte(static_cast<std::uint8_t>(i * 7));
+  store_be16(f.data() + 14 + 20 + (proto == 6 ? 16 : 6), partial);
+  return f;
+}
+// Ones' complement sum of f[from..] folded: 0xffff when a stored checksum is right.
+std::uint16_t sum_from(const std::vector<std::byte>& f, std::size_t from, std::uint32_t seed) {
+  std::uint32_t s = seed;
+  for (std::size_t i = from; i < f.size(); i += 2)
+    s += (std::to_integer<std::uint32_t>(f[i]) << 8) |
+         (i + 1 < f.size() ? std::to_integer<std::uint32_t>(f[i + 1]) : 0);
+  while (s >> 16)
+    s = (s & 0xffff) + (s >> 16);
+  return static_cast<std::uint16_t>(s);
+}
+} // namespace
+
+TEST_CASE("virtio: checksum offload marks TCP and UDP frames; the device completes them") {
+  fixture f;
+  REQUIRE(f.ok);
+  CHECK(f.drv.capabilities().tx_checksum_offload);
+  for (std::uint8_t proto : {std::uint8_t{6}, std::uint8_t{17}}) {
+    auto fr = l4_frame(proto, 0x1234);
+    auto l = f.pool.try_acquire();
+    std::memcpy(l.append(static_cast<std::uint32_t>(fr.size())).data(), fr.data(), fr.size());
+    REQUIRE(f.drv.try_transmit(std::move(l)).has_value());
+    REQUIRE(!f.dev.sent.empty());
+    auto out = std::move(f.dev.sent.back());
+    // A receiver adds the pseudo-header sum (0x1234 here) to the segment: all ones.
+    CHECK_EQ(sum_from(out, 34, 0x1234), 0xffffu);
+  }
+  CHECK_EQ(f.dev.csum_completed, 2u);
+  CHECK_EQ(f.drv.stats().tx_csum_offloaded, 2u);
+  // Fragments and other protocols are left alone.
+  for (auto fr : {l4_frame(17, 0x1234, true), l4_frame(1, 0)}) {
+    auto l = f.pool.try_acquire();
+    std::memcpy(l.append(static_cast<std::uint32_t>(fr.size())).data(), fr.data(), fr.size());
+    REQUIRE(f.drv.try_transmit(std::move(l)).has_value());
+  }
+  CHECK_EQ(f.dev.csum_completed, 2u);
+  // Turned off in the config: not negotiated, no capability.
+  virtio::net_config off;
+  off.checksum_offload = false;
+  fixture g({}, 256, off);
+  REQUIRE(g.ok);
+  CHECK(!g.drv.capabilities().tx_checksum_offload);
+  CHECK(!(g.dev.driver_features & virtio::feature::net_csum));
+}
+
+TEST_CASE("virtio: the device's checksum verdict on received frames is reported per frame") {
+  fixture f;
+  REQUIRE(f.ok);
+  auto get = [](driver& d, lease l, bool* ok_csum) -> task<void> {
+    auto c = co_await d.receive(std::move(l));
+    *ok_csum = c.status && d.rx_checksum_ok();
+  };
+  bool v = false;
+  f.dev.rx_flags = virtio::net_hdr::data_valid;
+  f.dev.deliver(frame(1));
+  REQUIRE(f.run(get(f.drv, f.pool.try_acquire(), &v)));
+  CHECK(v);
+  f.dev.rx_flags = virtio::net_hdr::needs_csum;
+  f.dev.deliver(frame(2));
+  REQUIRE(f.run(get(f.drv, f.pool.try_acquire(), &v)));
+  CHECK(v);
+  f.dev.rx_flags = 0;
+  f.dev.deliver(frame(3));
+  REQUIRE(f.run(get(f.drv, f.pool.try_acquire(), &v)));
+  CHECK(!v);
+  CHECK_EQ(f.drv.stats().rx_csum_valid, 1u);
+  CHECK_EQ(f.drv.stats().rx_csum_partial, 1u);
+}
+
+TEST_CASE("virtio: event indexes suppress notifications and interrupts") {
+  // Five frames arrive before the driver looks: one interrupt. Consuming re-arms it.
+  fixture f;
+  REQUIRE(f.ok);
+  for (int i = 0; i < 5; ++i)
+    f.dev.deliver(frame(static_cast<std::uint8_t>(i)));
+  CHECK_EQ(f.dev.interrupts, 1u);
+  auto drain = [](driver& d, buffer_pool& p, int n) -> task<void> {
+    for (int i = 0; i < n; ++i)
+      (void)co_await d.receive(p.try_acquire());
+  };
+  REQUIRE(f.run(drain(f.drv, f.pool, 5)));
+  f.dev.deliver(frame(9));
+  CHECK_EQ(f.dev.interrupts, 2u);
+  // Reposting receive buffers does not notify a device that is not short of them.
+  const unsigned before = f.dev.notifications;
+  REQUIRE(f.run(drain(f.drv, f.pool, 1)));
+  CHECK_EQ(f.dev.notifications, before);
+  // Without EVENT_IDX every frame interrupts and every repost notifies.
+  virtio::net_config plain;
+  plain.event_idx = false;
+  fixture g({}, 256, plain);
+  REQUIRE(g.ok);
+  for (int i = 0; i < 5; ++i)
+    g.dev.deliver(frame(static_cast<std::uint8_t>(i)));
+  CHECK_EQ(g.dev.interrupts, 5u);
+  const unsigned gb = g.dev.notifications;
+  REQUIRE(g.run(drain(g.drv, g.pool, 5)));
+  CHECK_EQ(g.dev.notifications, gb + 5);
+  // With EVENT_IDX the whole contract still holds (rings wrap with suppression on).
+  bool ok = false;
+  sim_net_device::options o;
+  fixture h(o, 16);
+  REQUIRE(h.run(many(h, 500, &ok)));
+  CHECK(ok);
+}
+
+TEST_CASE("virtio: link state comes from the status field when negotiated") {
+  fixture f;
+  REQUIRE(f.ok);
+  CHECK(f.drv.link_up());
+  CHECK(!f.drv.link_changed().has_value());
+  f.dev.link = false;
+  CHECK(f.drv.link_changed() == std::optional<bool>(false));
+  CHECK(!f.drv.link_up());
+  CHECK(!f.drv.link_changed().has_value());
+  f.dev.link = true;
+  CHECK(f.drv.link_changed() == std::optional<bool>(true));
+  CHECK_EQ(f.drv.stats().link_changes, 2u);
+  sim_net_device::options nostatus;
+  nostatus.features &= ~virtio::feature::net_status;
+  fixture g(nostatus);
+  REQUIRE(g.ok);
+  g.dev.link = false;
+  CHECK(g.drv.link_up()); // no STATUS feature: always up
+  CHECK(!g.drv.link_changed().has_value());
 }

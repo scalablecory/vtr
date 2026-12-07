@@ -39,14 +39,19 @@ inline std::optional<parsed> parse(std::span<const std::byte> segment, io::ipv4_
 }
 
 // Writes the header over the first 8 bytes of `segment` (whose payload is already in
-// place) and computes the checksum.
+// place) and computes the checksum (with `offload`, only the pseudo-header sum, for a
+// device that completes it).
 inline void finish(std::span<std::byte> segment, std::uint16_t src_port, std::uint16_t dst_port,
-                   io::ipv4_address src, io::ipv4_address dst) noexcept {
+                   io::ipv4_address src, io::ipv4_address dst, bool offload = false) noexcept {
   const auto len = static_cast<std::uint16_t>(segment.size());
   store_be16(segment.data(), src_port);
   store_be16(segment.data() + 2, dst_port);
   store_be16(segment.data() + 4, len);
   store_be16(segment.data() + 6, 0);
+  if (offload) {
+    store_be16(segment.data() + 6, ip::partial_checksum(src, dst, ip::proto::udp, len));
+    return;
+  }
   auto c = ip::checksum_fold(
       ip::checksum_add(ip::pseudo_header_sum(src, dst, ip::proto::udp, len), segment));
   store_be16(segment.data() + 6, c == 0 ? 0xffff : c);

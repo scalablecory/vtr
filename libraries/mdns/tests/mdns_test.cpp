@@ -403,6 +403,33 @@ TEST_CASE("mdns: three hosts starting together with one name end with distinct n
   }
 }
 
+namespace {
+task<void> relink(net3& t, bool* ok) {
+  responder_host a(t.n, t.n.hosts[0]->net, "vtr");
+  t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
+  co_await t.n.ex.sleep_for(seconds(4));
+  const bool served = a.r->current() == mdns::state::serving;
+  const auto probes = a.r->stats().probes, announcements = a.r->stats().announcements;
+  a.r->link_changed(false); // nothing happens on loss
+  co_await t.n.ex.sleep_for(seconds(2));
+  const bool quiet = a.r->stats().probes == probes;
+  a.r->link_changed(true);
+  co_await t.n.ex.sleep_for(seconds(5));
+  *ok = served && quiet && a.r->stats().probes == probes + 3 &&
+        a.r->stats().announcements == announcements + 2 && a.r->current() == mdns::state::serving &&
+        std::strcmp(a.r->hostname(), "vtr") == 0;
+  t.stop.request_cancel();
+  co_await t.n.ex.sleep_for(milliseconds(1));
+}
+} // namespace
+
+TEST_CASE("mdns: link return probes and announces the name again") {
+  net3 t;
+  bool ok = false;
+  REQUIRE(t.n.run(relink(t, &ok), seconds(60)));
+  CHECK(ok);
+}
+
 TEST_CASE("mdns: DNS codec handles compression and rejects pointer loops") {
   // "a.local" at 12, then a name "x" + pointer to 12.
   std::byte msg[64]{};

@@ -367,8 +367,9 @@ void stack::probe_address(io::ipv4_address a) noexcept {
 // --- input
 // ------------------------------------------------------------------------------------------
 
-void stack::input(vtr::lease frame) noexcept {
+void stack::input(vtr::lease frame, bool l4_checksum_ok) noexcept {
   ++stats_.rx_frames;
+  rx_l4_ok_ = l4_checksum_ok;
   auto bytes = frame.bytes();
   auto eh = ethernet::parse(bytes);
   if (!eh) {
@@ -501,6 +502,7 @@ void stack::deliver(vtr::lease& frame, const ip::parsed& pk) noexcept {
 
 void stack::on_fragment(const ip::parsed& pk) noexcept {
   ++stats_.fragments_received;
+  rx_l4_ok_ = false; // a device's verdict covers one frame, never a reassembled datagram
   if (!reasm_pool_) {
     ++stats_.fragments_dropped;
     return;
@@ -776,7 +778,7 @@ void stack::on_igmp(const ip::parsed& pk) noexcept {
 }
 
 void stack::on_udp(vtr::lease& frame, const ip::parsed& pk) noexcept {
-  const bool verify = cfg_.verify_checksums && !caps_.rx_checksum_validated;
+  const bool verify = cfg_.verify_checksums && !caps_.rx_checksum_validated && !rx_l4_ok_;
   auto u = udp::parse(pk.payload, pk.h.source, pk.h.destination, verify);
   if (!u) {
     ++stats_.bad_udp;
@@ -825,7 +827,8 @@ void stack::send_reset(const ip::parsed& pk, const tcp::segment& s) noexcept {
   if (f.empty())
     return;
   ++stats_.tcp_resets_sent;
-  tcp::write(f.append(tcp::header_size), r, cfg_.ip.address, pk.h.source);
+  tcp::write(f.append(tcp::header_size), r, cfg_.ip.address, pk.h.source,
+             caps_.tx_checksum_offload);
   finish_ipv4(f, ip::proto::tcp, cfg_.ip.address, pk.h.source, 64);
   send_ipv4(std::move(f), pk.h.source);
 }
@@ -833,7 +836,7 @@ void stack::send_reset(const ip::parsed& pk, const tcp::segment& s) noexcept {
 void stack::on_tcp(const ip::parsed& pk) noexcept {
   if (pk.h.destination != cfg_.ip.address || !cfg_.ip.configured())
     return;
-  const bool verify = cfg_.verify_checksums && !caps_.rx_checksum_validated;
+  const bool verify = cfg_.verify_checksums && !caps_.rx_checksum_validated && !rx_l4_ok_;
   auto s = tcp::parse(pk.payload, pk.h.source, pk.h.destination, verify);
   if (!s) {
     ++stats_.bad_tcp;
@@ -973,7 +976,7 @@ void stack::flush_conn(conn_slot& c) noexcept {
       break; // the connection's retransmission timer recovers
     auto seg = f.append(static_cast<std::uint32_t>(hl + o->payload_length));
     c.c.copy_payload(*o, seg.subspan(hl));
-    tcp::write(seg, o->seg, c.local.address, c.remote.address);
+    tcp::write(seg, o->seg, c.local.address, c.remote.address, caps_.tx_checksum_offload);
     finish_ipv4(f, ip::proto::tcp, c.local.address, c.remote.address, 64);
     send_ipv4(std::move(f), c.remote.address);
   }
@@ -1492,7 +1495,7 @@ udp_socket::send_awaiter udp_socket::send_to(vtr::lease l, io::ipv4_endpoint to,
   auto seg = f.append(static_cast<std::uint32_t>(udp::header_size + n));
   std::memcpy(seg.data() + udp::header_size, l.bytes().data(), n);
   const io::ipv4_address src = s_->cfg_.ip.address;
-  udp::finish(seg, u->port, to.port, src, to.address);
+  udp::finish(seg, u->port, to.port, src, to.address, s_->caps_.tx_checksum_offload);
   s_->finish_ipv4(f, ip::proto::udp, src, to.address, to.address.is_multicast() ? 255 : 64);
   s_->send_ipv4(std::move(f), to.address);
   return {{n, std::move(l)}};

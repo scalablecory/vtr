@@ -325,7 +325,10 @@ public:
 
   void attach(transmit_fn fn, void* ctx, io::packet_capabilities caps) noexcept;
   // One received frame.
-  void input(vtr::lease frame) noexcept;
+  // `l4_checksum_ok`: the device vouches for this frame's TCP/UDP checksum (virtio
+  // DATA_VALID, or NEEDS_CSUM for a frame from the same host whose checksum was never
+  // computed); the IPv4 header checksum is still verified.
+  void input(vtr::lease frame, bool l4_checksum_ok = false) noexcept;
 
   // event_source
   bool poll() noexcept;
@@ -551,6 +554,7 @@ private:
   transmit_fn transmit_ = nullptr;
   void* transmit_ctx_ = nullptr;
   io::packet_capabilities caps_{};
+  bool rx_l4_ok_ = false; // the frame being processed came with a device-checked checksum
   ethernet::neighbor_cache<16> arp_;
   pending_frame pending_[detail::arp_pending]{};
   conn_slot conns_[detail::max_connections]{};

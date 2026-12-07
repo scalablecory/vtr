@@ -23,20 +23,42 @@ are ignored and counted (`bad_used`).
 A canceled receive completes with `error::canceled` at the next `poll()`; its lease is
 returned to the caller.
 
+## Features
+Negotiated when the device offers them, each with the software path kept:
+- `VIRTIO_F_RING_EVENT_IDX` (`net_config::event_idx`): notifications and interrupts are
+  suppressed by ring index; a burst of received frames raises one interrupt and reposting
+  receive buffers does not notify a device that is not short of them.
+- `VIRTIO_NET_F_CSUM` (`net_config::checksum_offload`): `capabilities()` reports
+  `tx_checksum_offload`, the stack then writes only the pseudo-header sum in TCP and UDP
+  headers (`ip::partial_checksum`), and the driver marks unfragmented IPv4 TCP/UDP frames
+  NEEDS_CSUM. Other frames carry complete checksums.
+- `VIRTIO_NET_F_GUEST_CSUM`: a frame marked DATA_VALID or NEEDS_CSUM is reported through
+  `rx_checksum_ok()`; `net::receive_loop` passes it to `stack::input`, which skips the TCP
+  or UDP check for that frame (never for a reassembled datagram) and still checks IPv4.
+- `VIRTIO_NET_F_STATUS`: `link_up()`, and `link_changed()` to call on the config-change
+  interrupt (`net_config::config_vector`). The UEFI web app forwards it to DHCP (lease
+  confirmed by INIT-REBOOT on return) and mDNS (probe and announce again).
+
 ## Locality and concurrency
-Single core. Interrupts (MSI-X entry `rx_vector`) only need to wake the core; the run loop
-polls the driver. Transmit interrupts are suppressed.
+Single core. Interrupts (MSI-X entry `rx_vector`, and `config_vector` for link changes)
+only need to wake the core; the run loop polls the driver. Transmit interrupts are
+suppressed.
 
 ## Allocation
 None. DMA memory for the rings (`memory_needed(queue_size)`) and the receive pool are
 supplied by the caller.
 
 ## Not yet
-Legacy/transitional interface, packed virtqueues, event index, offloads, multiqueue,
-virtio-blk (phase 12).
+Legacy/transitional interface, packed virtqueues, mergeable receive buffers, segmentation
+offloads (TSO/GSO), multiqueue, virtio-blk (phase 12).
 
 ## Verification
 `tests/virtio_test.cpp` against a simulated device model (`tests/sim_device.hpp`):
 initialization and negotiation failures, the packet contract, ring wraparound with
-out-of-order completion, hostile used ids, backpressure, small receive buffers, shutdown.
-On QEMU: the `m1_uefi` acceptance test.
+out-of-order completion, hostile used ids, backpressure, small receive buffers, shutdown;
+event-index interrupt and notification counts against the flag scheme; transmit checksum
+completion (the model computes it as a device would) and the receive verdict per frame;
+link state with and without STATUS. `netstack_ipv4_test` covers the stack side of both
+checksum directions. On QEMU: the `m1_uefi` acceptance test, which also takes the link
+down and up through the QEMU monitor and requires the image to report both, confirm its
+lease with the DHCP server and serve again.

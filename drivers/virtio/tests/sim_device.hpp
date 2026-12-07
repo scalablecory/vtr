@@ -1,6 +1,9 @@
 // A simulated virtio-net device: implements the transport concept with the register state
 // machine of a modern virtio-pci device, and processes the driver's virtqueues in host
-// memory (device addresses are host pointers). Faults can be injected.
+// memory (device addresses are host pointers). Faults can be injected. Models the offered
+// features the driver may negotiate: EVENT_IDX (avail_event/used_event, counting the
+// interrupts a real device would raise), CSUM (completes NEEDS_CSUM checksums on
+// transmit), GUEST_CSUM (receive header flags chosen by the test) and STATUS (link state).
 #pragma once
 
 #include <cstring>
@@ -25,8 +28,9 @@ struct host_dma {
 class sim_net_device {
 public:
   struct options {
-    std::uint64_t features =
-        feature::version_1 | feature::net_mac | feature::net_status | (1ull << 15);
+    std::uint64_t features = feature::version_1 | feature::net_mac | feature::net_status |
+                             feature::ring_event_idx | feature::net_csum | feature::net_guest_csum |
+                             (1ull << 15);
     std::uint16_t queue_max = 256;
     bool reject_features = false;
     bool reverse_tx_completion = false; // complete transmissions out of order
@@ -71,7 +75,11 @@ public:
     if (q == 1)
       process_tx();
   }
-  std::uint8_t config8(std::uint16_t off) noexcept { return off < 6 ? mac[off] : 0; }
+  std::uint8_t config8(std::uint16_t off) noexcept {
+    if (off < 6)
+      return mac[off];
+    return off == 6 && link ? 1 : 0; // status: VIRTIO_NET_S_LINK_UP
+  }
   std::uint8_t isr() noexcept { return 0; }
 
   // --- the wire ------------------------------------------------------------------------------
@@ -80,11 +88,14 @@ public:
     auto& q = q_[0];
     if (!live(q) || q.next_avail == avail_idx(q)) {
       ++rx_dropped;
+      if (event_idx()) // out of buffers: ask to be told when more are posted
+        set_avail_event(q, q.next_avail);
       return false;
     }
     const std::uint16_t head = q.avail[2 + (q.next_avail++ & (q.size - 1))];
     // Write header (num_buffers = 1) then data into the writable chain.
     std::byte hdr[12]{};
+    hdr[0] = std::byte{rx_flags};
     hdr[10] = std::byte{1};
     std::size_t hdr_done = 0, data_done = 0;
     for (std::uint16_t i = head;;) {
@@ -107,15 +118,18 @@ public:
         break;
       i = d.next;
     }
-    push_used(q, head, static_cast<std::uint32_t>(12 + data_done));
-    ++interrupts;
+    push_used(q, head, static_cast<std::uint32_t>(12 + data_done), true);
+    if (event_idx())
+      set_avail_event(q, static_cast<std::uint16_t>(q.next_avail + q.size)); // no rx kicks
     return true;
   }
 
   std::deque<std::vector<std::byte>> sent;
   std::uint8_t mac[6] = {0x52, 0x54, 0x00, 0x12, 0x34, 0x56};
   std::uint64_t driver_features = 0;
-  unsigned resets = 0, notifications = 0, interrupts = 0, rx_dropped = 0;
+  unsigned resets = 0, notifications = 0, interrupts = 0, rx_dropped = 0, csum_completed = 0;
+  std::uint8_t rx_flags = 0; // virtio_net_hdr flags put on received frames
+  bool link = true;
 
   [[nodiscard]] bool driver_ok() const noexcept { return status_ & status::driver_ok; }
 
@@ -136,13 +150,53 @@ private:
   static std::uint16_t avail_idx(const queue& q) noexcept {
     return *reinterpret_cast<volatile std::uint16_t*>(q.avail + 1);
   }
-  void push_used(queue& q, std::uint16_t id, std::uint32_t len) {
+  bool event_idx() const noexcept { return driver_features & feature::ring_event_idx; }
+  static void set_avail_event(queue& q, std::uint16_t v) noexcept {
+    *reinterpret_cast<volatile std::uint16_t*>(q.used + 2 + 4 * std::size_t{q.size}) = v;
+  }
+  void push_used(queue& q, std::uint16_t id, std::uint32_t len, bool count_interrupt = false) {
     auto* ring = reinterpret_cast<std::uint32_t*>(q.used + 2);
     const std::uint16_t i = q.used_idx & (q.size - 1);
     ring[2 * i] = o_.corrupt_used_ids ? 0xfffe : id;
     ring[2 * i + 1] = len;
+    const std::uint16_t old = q.used_idx;
     ++q.used_idx;
     *reinterpret_cast<volatile std::uint16_t*>(q.used + 1) = q.used_idx;
+    if (!count_interrupt)
+      return;
+    // The interrupt a device would raise (VIRTIO 1.2 2.7.7, 2.7.10).
+    if (event_idx()) {
+      const std::uint16_t used_event =
+          *reinterpret_cast<volatile std::uint16_t*>(q.avail + 2 + q.size);
+      if (split_queue::need_event(used_event, q.used_idx, old))
+        ++interrupts;
+    } else if (!(*reinterpret_cast<volatile std::uint16_t*>(q.avail) & avail_no_interrupt)) {
+      ++interrupts;
+    }
+  }
+  // Completes a NEEDS_CSUM checksum: the ones' complement sum from csum_start to the end,
+  // complemented, at csum_start + csum_offset.
+  void complete_checksum(const std::byte* hdr, std::vector<std::byte>& frame) {
+    if (!(driver_features & feature::net_csum) || !(std::to_integer<int>(hdr[0]) & 1))
+      return;
+    std::uint16_t start, off;
+    std::memcpy(&start, hdr + 6, 2);
+    std::memcpy(&off, hdr + 8, 2);
+    if (std::size_t{start} + off + 2 > frame.size())
+      return;
+    std::uint32_t sum = 0;
+    for (std::size_t i = start; i < frame.size(); i += 2) {
+      std::uint32_t w = std::to_integer<std::uint32_t>(frame[i]) << 8;
+      if (i + 1 < frame.size())
+        w |= std::to_integer<std::uint32_t>(frame[i + 1]);
+      sum += w;
+    }
+    while (sum >> 16)
+      sum = (sum & 0xffff) + (sum >> 16);
+    const auto c = static_cast<std::uint16_t>(~sum);
+    frame[start + off] = std::byte(static_cast<std::uint8_t>(c >> 8));
+    frame[start + off + 1] = std::byte(static_cast<std::uint8_t>(c));
+    ++csum_completed;
   }
   void process_tx() {
     auto& q = q_[1];
@@ -153,20 +207,27 @@ private:
       const std::uint16_t head = q.avail[2 + (q.next_avail++ & (q.size - 1))];
       std::vector<std::byte> frame;
       std::size_t skip = 12;
+      std::byte hdr[12]{};
+      std::size_t hdr_got = 0;
       for (std::uint16_t i = head;;) {
         virtio::desc& d = q.desc[i];
         auto* p = reinterpret_cast<const std::byte*>(d.addr);
         std::size_t n = d.len;
         const std::size_t k = std::min(skip, n);
+        std::memcpy(hdr + hdr_got, p, k);
+        hdr_got += k;
         skip -= k;
         frame.insert(frame.end(), p + k, p + n);
         if (!(d.flags & desc_next))
           break;
         i = d.next;
       }
+      complete_checksum(hdr, frame);
       sent.push_back(std::move(frame));
       heads.push_back(head);
     }
+    if (event_idx())
+      set_avail_event(q, q.next_avail); // notify me about the next one
     if (o_.reverse_tx_completion)
       for (auto it = heads.rbegin(); it != heads.rend(); ++it)
         push_used(q, *it, 0);

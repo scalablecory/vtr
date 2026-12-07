@@ -6,12 +6,15 @@ usage: m1_test.py linux-sockets|linux-tap|uefi <binary or image>
 Starts the composition in an unprivileged network namespace, resolves its name with mDNS
 (a legacy unicast query to 224.0.0.251:5353, cross-checked with dig), makes two HTTP requests with curl to the
 resolved address, and checks that the uptime advances. For linux-tap and uefi the app gets
-its address from dnsmasq over DHCP.
+its address from dnsmasq over DHCP. For uefi the virtio link is then taken down and up
+through the QEMU monitor: the image must report both, keep its address (DHCP INIT-REBOOT)
+and serve again.
 """
 import http.client
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -42,12 +45,35 @@ def get(url):
     return int(m.group(1)), r.stdout
 
 
+def monitor(path, command):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(path)
+    s.settimeout(2)
+    try:
+        s.recv(4096)  # banner
+    except socket.timeout:
+        pass
+    s.sendall((command + '\n').encode())
+    time.sleep(0.2)
+    s.close()
+
+
+def wait_output(out, text, deadline):
+    while time.time() < deadline:
+        out.seek(0)
+        if text in out.read():
+            return True
+        time.sleep(0.1)
+    return False
+
+
 def main():
     kind, target = sys.argv[1], os.path.abspath(sys.argv[2])
     netns.reexec_in_netns()
     logs = []
     procs = []
     dns = None
+    mon = None
     started = time.time()
     try:
         if kind == 'linux-sockets':
@@ -65,6 +91,7 @@ def main():
             else:
                 tmp = tempfile.mkdtemp(prefix='vtr-m1-')
                 vars_ = os.path.join(tmp, 'vars.fd')
+                mon = os.path.join(tmp, 'monitor')
                 shutil.copy('/usr/share/OVMF/OVMF_VARS_4M.fd', vars_)
                 cmd = ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host', '-m', '256',
                        '-display', 'none', '-serial', 'stdio', '-no-reboot',
@@ -73,7 +100,8 @@ def main():
                        '-drive', 'format=raw,file=' + target,
                        '-netdev', 'tap,id=n0,ifname=tap0,script=no,downscript=no',
                        '-device', 'virtio-net-pci,netdev=n0,mac=02:76:74:72:00:02,romfile=',
-                       '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04']
+                       '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04',
+                       '-monitor', 'unix:%s,server,nowait' % mon]
             app = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT)
             procs.append(('app', app, out))
 
@@ -107,6 +135,25 @@ def main():
         # ICMP echo and a 404 through the same path.
         if kind != 'linux-sockets':
             subprocess.run(['ping', '-c', '1', '-W', '2', addr], check=True, capture_output=True)
+        if mon:
+            # Carrier loss and return: reported by the image, the lease confirmed, served again.
+            monitor(mon, 'set_link n0 off')
+            if not wait_output(out, 'link down', time.time() + 5):
+                raise RuntimeError('no "link down" from the image')
+            time.sleep(1.0)
+            monitor(mon, 'set_link n0 on')
+            if not wait_output(out, 'link up', time.time() + 5):
+                raise RuntimeError('no "link up" from the image')
+            # The responder probes its name again on link return (RFC 6762 13) and answers
+            # nothing while it does; let that finish (about 1 s, noticed within 1 s).
+            time.sleep(3.0)
+            again = netns.resolve(NAME, time.time() + 30)
+            if again != addr:
+                raise RuntimeError('address changed across the link flap: %s -> %s' % (addr, again))
+            get('http://%s/' % addr)
+            acks = dns.read_log().count('DHCPACK(tap0) ' + addr)
+            if acks < 2:
+                raise RuntimeError('lease not confirmed after link return (%d DHCPACKs)' % acks)
         print(body2, end='')
         print('M1 %s ok: %s.local -> %s, uptime %d -> %d ms, ready (resolved) after %.2f s'
               % (kind, NAME, addr, up1, up2, t_resolved))

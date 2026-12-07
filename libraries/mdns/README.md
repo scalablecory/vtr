@@ -21,6 +21,7 @@ answered at once), QU questions by unicast, and legacy unicast queries (source p
 ...) get an NSEC record listing only A; A answers carry it as additional data (section
 6.1). Known-answer suppression applies when the querier's TTL is at least half of ours.
 Goodbye packets for the announced record on stop, rename and address change (10.1).
+`link_changed(true)` from the composition probes and announces the name again (section 13).
 
 Not supported: services (PTR/SRV/TXT), AAAA, response aggregation delays (20-120 ms) for
 shared records (A is unique, so it answers at once), a record cache.
@@ -29,7 +30,8 @@ shared records (A is unique, so it answers at once), a record cache.
 `tests/mdns_test.cpp` on a simulated three-host segment: probe and announce counts, every
 query kind, rate limiting, known-answer suppression, simultaneous-probe conflict and rename,
 three hosts starting together with one name (five seeds), post-probe conflicts and a
-defended late prober, NSEC answers, goodbyes, late address assignment, and codec
+defended late prober, NSEC answers, goodbyes, re-probe on link return, late address
+assignment, and codec
 compression and pointer loops. `fuzz/dns_fuzz.cpp` (`dns_message_fuzz`) fuzzes the reader
 and a name round trip from `fuzz/corpus/`. The web-app integration
 tests resolve the name with `dig` against both the native stack and io_uring sockets.
