@@ -5,9 +5,8 @@ A from-scratch C++23 ecosystem of independently shippable, coroutine-native syst
 composed into a self-contained application image that boots directly on a VM or on physical
 hardware, with no guest operating system.
 
-> **Status: pre-implementation.** This repository currently contains only the plan and the
-> directory skeleton. Nothing builds yet, no API is final, and no performance or platform
-> support is claimed. See [PLAN.md](PLAN.md) for what happens next.
+> **Status: experimental.** Work is in progress toward the first milestone; no API is final,
+> and no performance or platform support is claimed. See [PLAN.md](PLAN.md) for status.
 
 ## The idea
 
@@ -92,23 +91,24 @@ in the plan before the final, open-ended hardware phases depends on owning a boa
 
 ## Building
 
-There is no build yet. The intended interface is CMake presets, one per deployment target:
+CMake presets, one per profile:
 
 ```sh
-cmake --preset linux-uring   && cmake --build --preset linux-uring
-cmake --preset kvm-x86_64    && cmake --build --preset kvm-x86_64
-cmake --preset rp2350-arm    && cmake --build --preset rp2350-arm
+cmake --preset linux-gcc  && cmake --build --preset linux-gcc  && ctest --preset linux-gcc
+cmake --preset kvm-x86_64 && cmake --build --preset kvm-x86_64 && ctest --preset kvm-x86_64
 ```
 
-A hosted preset produces an ordinary executable, a VM preset a bootable image, and an MCU
-preset a flashable image. Toolchains: GCC and Clang everywhere they apply, MSVC for hosted
-Windows. The language baseline is C++23; C++26 facilities and C++ modules are not assumed.
+A hosted preset (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`, `linux-fuzz`)
+produces ordinary executables and tests; `kvm-x86_64` produces bootable UEFI images and runs
+them under QEMU/KVM. Toolchains: GCC 14 and Clang 20 on Linux; Clang 20 for native images
+(see [design/decisions](design/decisions/README.md)). The language baseline is C++23;
+C++26 facilities and C++ modules are not assumed. `tools/ci.sh all` runs every CI stage.
 
 ## Documentation
 
 - [PLAN.md](PLAN.md): phased roadmap, exit criteria and open decisions.
-- [design/](design/README.md): architecture and decision records. The original architecture
-  proposal is a draft and has not been imported yet; doing so is the first Phase 0 task.
+- [design/](design/README.md): architecture, principles, requirements, threat model and
+  decision records.
 - [research/](research/README.md): how findings from other projects are recorded and traced
   to requirements and tests.
 

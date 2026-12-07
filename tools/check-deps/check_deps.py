@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Check the library dependency rules (design/dependency-rules.md).
+
+usage: check_deps.py <build-dir>   (reads <build-dir>/vtr-manifest.json)
+"""
+import json
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def main(build):
+    libs = {e['name']: e for e in json.load(open(os.path.join(build, 'vtr-manifest.json')))}
+    rules = json.load(open(os.path.join(ROOT, 'tools/check-deps/rules.json')))
+    errors = []
+
+    # Directory components must match their location.
+    for name, e in libs.items():
+        rel = os.path.relpath(e['dir'], ROOT)
+        top = rel.split(os.sep)[0]
+        expect = {'libraries': {'portable', 'hosted'}, 'drivers': {'driver'},
+                  'platforms': {'platform'}, 'tools': {'tool'}}.get(top)
+        if expect and e['kind'] not in expect:
+            errors.append('%s: kind %s not allowed under %s/' % (name, e['kind'], top))
+
+    for name, e in libs.items():
+        for d in e['deps']:
+            if d not in libs:
+                errors.append('%s: unknown dependency %s' % (name, d))
+                continue
+            if libs[d]['kind'] not in rules['kinds'][e['kind']]:
+                errors.append('%s (%s) may not depend on %s (%s)' %
+                              (name, e['kind'], d, libs[d]['kind']))
+
+    def closure(name, seen=None, stack=()):
+        if name in stack:
+            errors.append('dependency cycle: %s' % ' -> '.join(stack + (name,)))
+            return set()
+        seen = set() if seen is None else seen
+        for d in libs.get(name, {}).get('deps', []):
+            if d not in seen:
+                seen.add(d)
+                closure(d, seen, stack + (name,))
+        return seen
+
+    closures = {n: closure(n) for n in libs}
+    for name, forbidden in rules['forbidden_transitive'].items():
+        if name in closures:
+            for f in forbidden:
+                if f in closures[name]:
+                    errors.append('%s must not depend on %s' % (name, f))
+    for name, kinds in rules['forbidden_kinds_transitive'].items():
+        if name in closures:
+            for d in closures[name]:
+                if libs[d]['kind'] in kinds:
+                    errors.append('%s must not depend on %s library %s' % (name, libs[d]['kind'], d))
+
+    # Map header directories to libraries.
+    header_owner = {}
+    for name, e in libs.items():
+        inc = os.path.join(e['dir'], 'include', 'vtr')
+        if os.path.isdir(inc):
+            for sub in os.listdir(inc):
+                header_owner[sub] = name
+    inc_re = re.compile(r'#\s*include\s*<vtr/([^/>]+)/')
+    for name, e in libs.items():
+        allowed = closures[name] | {name}
+        for sub in ('include', 'src'):
+            base = os.path.join(e['dir'], sub)
+            for dirpath, _, files in os.walk(base):
+                for f in files:
+                    path = os.path.join(dirpath, f)
+                    for i, line in enumerate(open(path, errors='replace'), 1):
+                        m = inc_re.search(line)
+                        if not m:
+                            continue
+                        owner = header_owner.get(m.group(1))
+                        if owner is None:
+                            errors.append('%s:%d: include of unknown vtr header dir %s' %
+                                          (os.path.relpath(path, ROOT), i, m.group(1)))
+                        elif owner not in allowed:
+                            errors.append('%s:%d: %s includes <vtr/%s/...> from %s, not a dependency' %
+                                          (os.path.relpath(path, ROOT), i, name, m.group(1), owner))
+    for err in errors:
+        print('check-deps: ' + err)
+    print('check-deps: %d libraries, %d errors' % (len(libs), len(errors)))
+    return 1 if errors else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1]))

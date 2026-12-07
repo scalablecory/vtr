@@ -4,12 +4,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current state
 
-Pre-implementation. The repo holds only `README.md`, `PLAN.md` and per-directory READMEs; there
-is no CMake project, no code and no tests yet. `PLAN.md` is the roadmap and the source of
-truth for scope and ordering. Update its checkboxes and "Last updated" date when work
-lands, and keep it consistent with `README.md` and the directory READMEs. The original
-architecture proposal lives outside the repo (`~/Downloads/ARCHITECTURE-CPP23.md`) until
-Phase 0 imports it into `design/architecture.md`. It is a draft; decision records in
+Implementation in progress; see the status table in `PLAN.md`, which is the roadmap and the
+source of truth for scope and ordering. Update its checkboxes and "Last updated" date when
+work lands, and keep it consistent with `README.md` and the directory READMEs. The
+architecture proposal is imported as `design/architecture.md`. It is a draft; decision records in
 `design/decisions/` override it.
 
 ## What this project is
@@ -71,10 +69,11 @@ cross-library work.
   is GCC 13. clang-18 cannot compile libstdc++ 14's `<expected>`; don't target it.
 - Pin compilers by absolute path in CMake presets.
 - GCC TSan binaries must run under `setarch -R` (high ASLR entropy); clang-20 TSan works as is.
-- UEFI builds: `clang++-20 --target=x86_64-unknown-windows -ffreestanding -fno-exceptions
-  -fno-rtti -mno-red-zone`, link with `lld-link-20 /subsystem:efi_application`, put
-  `EFI/BOOT/BOOTX64.EFI` on a FAT image with `mkfs.fat` + `mtools`. The target has no C++
-  headers of its own (open Phase 0 decision).
+- UEFI builds (decision 0006): compile for `x86_64-linux-gnu` with `-ffreestanding` and the
+  host libstdc++ 14 headers, link a static PIE with `ld.lld-20` and
+  `platforms/x86_64-uefi/linker.ld`, convert with `tools/image-builder/elf2efi.py`, and
+  build the ESP with `tools/image-builder/mkesp.sh`. The Windows triple cannot use
+  libstdc++ headers. Firmware entry points and calls need `__attribute__((ms_abi))`.
 - Boot under QEMU:
   ```sh
   qemu-system-x86_64 -machine q35,accel=kvm -cpu host -m 256 -display none -serial stdio \
@@ -85,7 +84,8 @@ cross-library work.
   Writing value `v` to port 0xf4 exits QEMU with status `(v << 1) | 1`; tests use this.
 - Network tests run without root in `unshare -Urn`: create `tap0`, add an address and
   `ip route add 224.0.0.0/4 dev tap0` (needed for mDNS), run dnsmasq with
-  `--user=root --group=root --port=0 --conf-file=/dev/null`, attach QEMU with
+  `--user=root --group=root --port=0 --conf-file=/dev/null` and `LD_PRELOAD` of the
+  `tools/netns/nosetgroups.c` shim (setgroups is denied in the namespace), attach QEMU with
   `-netdev tap,ifname=tap0,script=no,downscript=no`. Use `tcpdump -Z root` inside the
   namespace. The tap has no carrier until QEMU attaches. Query mDNS with
   `dig -p 5353 @224.0.0.251 <name>.local`. The host runs avahi-daemon on port 5353, so mDNS
@@ -111,8 +111,18 @@ Commit regularly during development, without waiting to be asked:
 
 ## Build and test
 
-No build exists yet. The intended interface is CMake presets per target
-(`cmake --preset <name> && cmake --build --preset <name>`, e.g. `linux-uring`,
-`kvm-x86_64`), with `ctest --preset <name>` for tests. When Phase 0 creates the presets and
-test framework, replace this section with the real commands, including how to run a single
-test.
+```sh
+cmake --preset linux-gcc && cmake --build --preset linux-gcc && ctest --preset linux-gcc
+ctest --preset linux-gcc -R core_test          # one test binary
+build/linux-gcc/vtr/core/core_test "byte order" # one test case (substring filter; --list)
+cmake --preset kvm-x86_64 && cmake --build --preset kvm-x86_64 && ctest --preset kvm-x86_64
+tools/ci.sh all                                 # every CI stage locally
+```
+
+Presets: `linux-gcc` (debug), `linux-clang` (optimized), `linux-asan`, `linux-tsan`,
+`linux-fuzz` (libFuzzer), `kvm-x86_64` (bootable UEFI images and QEMU tests). Build output
+lands in `build/<preset>/vtr/<component>/`. Tests use the in-tree harness in `tools/testing`
+(`TEST_CASE`, `CHECK`, `CHECK_EQ`, `REQUIRE`). Network tests re-exec themselves under
+`unshare -Urn` via `tools/netns/netns.py`; dnsmasq there needs the `nosetgroups` preload
+shim that helper builds. `tools/check-deps/check_deps.py build/linux-gcc` checks the
+dependency rules; `tools/footprint/footprint.py` reports and checks binary contents.

@@ -1,0 +1,95 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 28, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": { "VTR_WERROR": "ON" }
+    },
+    {
+      "name": "linux-gcc",
+      "inherits": "base",
+      "displayName": "Linux, GCC 14, debug",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "/usr/bin/g++-14",
+        "CMAKE_C_COMPILER": "/usr/bin/gcc-14",
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "linux-clang",
+      "inherits": "base",
+      "displayName": "Linux, Clang 20, optimized with debug info",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
+        "CMAKE_C_COMPILER": "/usr/bin/clang-20",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    },
+    {
+      "name": "linux-asan",
+      "inherits": "base",
+      "displayName": "Linux, Clang 20, ASan + UBSan",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
+        "CMAKE_C_COMPILER": "/usr/bin/clang-20",
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined"
+      }
+    },
+    {
+      "name": "linux-tsan",
+      "inherits": "base",
+      "displayName": "Linux, Clang 20, TSan",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
+        "CMAKE_C_COMPILER": "/usr/bin/clang-20",
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_FLAGS": "-fsanitize=thread",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread"
+      }
+    },
+    {
+      "name": "linux-fuzz",
+      "inherits": "base",
+      "displayName": "Linux, Clang 20, libFuzzer + ASan",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
+        "CMAKE_C_COMPILER": "/usr/bin/clang-20",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "VTR_FUZZ": "ON",
+        "VTR_BUILD_BENCHMARKS": "OFF",
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined,fuzzer-no-link -fno-sanitize-recover=all",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined"
+      }
+    },
+    {
+      "name": "kvm-x86_64",
+      "inherits": "base",
+      "displayName": "Bootable x86-64 UEFI image (freestanding, Clang 20)",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/x86_64-freestanding.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "linux-gcc", "configurePreset": "linux-gcc" },
+    { "name": "linux-clang", "configurePreset": "linux-clang" },
+    { "name": "linux-asan", "configurePreset": "linux-asan" },
+    { "name": "linux-tsan", "configurePreset": "linux-tsan" },
+    { "name": "linux-fuzz", "configurePreset": "linux-fuzz" },
+    { "name": "kvm-x86_64", "configurePreset": "kvm-x86_64" }
+  ],
+  "testPresets": [
+    { "name": "base", "hidden": true, "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } },
+    { "name": "linux-gcc", "inherits": "base", "configurePreset": "linux-gcc" },
+    { "name": "linux-clang", "inherits": "base", "configurePreset": "linux-clang" },
+    { "name": "linux-asan", "inherits": "base", "configurePreset": "linux-asan" },
+    { "name": "linux-tsan", "inherits": "base", "configurePreset": "linux-tsan" },
+    { "name": "linux-fuzz", "inherits": "base", "configurePreset": "linux-fuzz" },
+    { "name": "kvm-x86_64", "inherits": "base", "configurePreset": "kvm-x86_64" }
+  ]
+}

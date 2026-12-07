@@ -1,0 +1,91 @@
+#!/bin/sh
+# CI entry point; the GitHub workflow runs one stage per job, and `tools/ci.sh all` runs
+# everything locally. Stages:
+#   build-test <preset>   configure, build, ctest for one preset
+#   deps                  dependency-rule check (needs build/linux-gcc configured)
+#   standalone            configure+build+test every library on its own
+#   format                clang-format check on all C++ sources
+#   tidy                  clang-tidy on the linux-clang compile database
+#   fuzz                  build fuzz targets and run each for a short time
+#   netns                 QEMU + TAP + dnsmasq probe (needs kvm-x86_64 built)
+#   all                   everything above
+set -eu
+cd "$(dirname "$0")/.."
+ROOT=$(pwd)
+
+sources() {
+  git ls-files '*.cpp' '*.hpp' | grep -E '^(libraries|drivers|platforms|tools|examples|tests)/'
+}
+
+stage_build_test() {
+  preset=$1
+  cmake --preset "$preset"
+  cmake --build --preset "$preset"
+  if [ "$preset" = linux-tsan ]; then
+    ctest --preset "$preset" -L tsan
+  else
+    ctest --preset "$preset"
+  fi
+}
+
+stage_deps() {
+  [ -f build/linux-gcc/vtr-manifest.json ] || cmake --preset linux-gcc >/dev/null
+  python3 tools/check-deps/check_deps.py build/linux-gcc
+}
+
+stage_standalone() {
+  for d in libraries/*/ drivers/*/; do
+    [ -f "$d/CMakeLists.txt" ] || continue
+    name=$(basename "$d")
+    b="build/standalone/$name"
+    echo "== standalone: $name"
+    cmake -S "$d" -B "$b" -G Ninja -DCMAKE_CXX_COMPILER=/usr/bin/g++-14 -DVTR_WERROR=ON >/dev/null
+    cmake --build "$b" >/dev/null
+    (cd "$b" && ctest --output-on-failure -j8 -LE 'netns|qemu' >/dev/null) || { echo "standalone $name: tests failed"; exit 1; }
+  done
+}
+
+stage_format() {
+  sources | xargs clang-format-20 --dry-run --Werror
+}
+
+stage_tidy() {
+  [ -f build/linux-clang/compile_commands.json ] || cmake --preset linux-clang >/dev/null
+  sources | grep -E '\.cpp$' | grep -E '^(libraries|drivers)/' |
+    xargs -P8 -n4 clang-tidy-20 -p build/linux-clang --quiet
+}
+
+stage_fuzz() {
+  cmake --preset linux-fuzz >/dev/null
+  cmake --build --preset linux-fuzz
+  find build/linux-fuzz -name '*_fuzz' -type f -perm -u+x | while read -r f; do
+    echo "== fuzz: $f"
+    "$f" -max_total_time="${VTR_FUZZ_SECONDS:-20}" -print_final_stats=0 >/dev/null 2>"$f.log" ||
+      { tail -40 "$f.log"; exit 1; }
+  done
+}
+
+stage_netns() {
+  python3 tests/integration/netns_probe.py build/kvm-x86_64/vtr/x86_64-uefi/boot_smoke.img
+}
+
+case "${1:-all}" in
+  build-test) stage_build_test "$2" ;;
+  deps) stage_deps ;;
+  standalone) stage_standalone ;;
+  format) stage_format ;;
+  tidy) stage_tidy ;;
+  fuzz) stage_fuzz ;;
+  netns) stage_netns ;;
+  all)
+    for p in linux-gcc linux-clang linux-asan linux-tsan kvm-x86_64; do stage_build_test $p; done
+    stage_deps
+    stage_format
+    stage_tidy
+    stage_standalone
+    stage_fuzz
+    stage_netns
+    echo "ci: all stages passed"
+    ;;
+  *) echo "unknown stage $1"; exit 2 ;;
+esac

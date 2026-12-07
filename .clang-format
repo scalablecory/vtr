@@ -1,0 +1,8 @@
+BasedOnStyle: LLVM
+ColumnLimit: 100
+IndentWidth: 2
+AllowShortFunctionsOnASingleLine: All
+AllowShortLambdasOnASingleLine: All
+BreakTemplateDeclarations: Yes
+PointerAlignment: Left
+SortIncludes: true

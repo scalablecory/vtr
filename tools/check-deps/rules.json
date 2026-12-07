@@ -1,0 +1,18 @@
+{
+  "kinds": {
+    "portable": ["portable"],
+    "hosted": ["portable", "hosted"],
+    "driver": ["portable", "driver"],
+    "platform": ["portable", "hosted", "driver", "platform"],
+    "tool": ["portable", "hosted", "driver", "platform", "tool"]
+  },
+  "forbidden_transitive": {
+    "http": ["executor", "uring", "tcp", "netstack", "tls"],
+    "uring": ["executor"],
+    "executor": ["uring"],
+    "async-io": ["executor"]
+  },
+  "forbidden_kinds_transitive": {
+    "http": ["driver", "platform", "hosted"]
+  }
+}

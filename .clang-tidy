@@ -1,0 +1,13 @@
+Checks: >
+  -*,
+  bugprone-use-after-move,
+  bugprone-dangling-handle,
+  bugprone-undefined-memory-manipulation,
+  bugprone-infinite-loop,
+  bugprone-move-forwarding-reference,
+  bugprone-sizeof-expression,
+  cppcoreguidelines-avoid-capturing-lambda-coroutines,
+  cppcoreguidelines-avoid-reference-coroutine-parameters,
+  performance-move-const-arg
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*/(libraries|drivers|platforms)/.*'

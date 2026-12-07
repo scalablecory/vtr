@@ -11,3 +11,6 @@ compile_commands.json
 .cache/
 *.swp
 .DS_Store
+/build/
+/.cache/
+__pycache__/

@@ -1,0 +1,37 @@
+/* Static-PIE layout for UEFI images (decision 0006). Segments start at 0x1000 so the PE
+   headers fit at RVA 0; each segment is page aligned so elf2efi maps it to one section. */
+ENTRY(efi_main)
+PHDRS {
+  text PT_LOAD FLAGS(5);
+  rodata PT_LOAD FLAGS(4);
+  data PT_LOAD FLAGS(6);
+  dynamic PT_DYNAMIC FLAGS(6);
+}
+SECTIONS {
+  . = 0x1000;
+  __image_start = .;
+  .text : ALIGN(4096) { *(.text.entry) *(.text .text.*) } :text
+  . = ALIGN(4096);
+  .rodata : ALIGN(4096) { *(.rodata .rodata.*) } :rodata
+  .rela.dyn : { *(.rela.dyn) *(.rela.*) } :rodata
+  .dynsym : { *(.dynsym) } :rodata
+  .dynstr : { *(.dynstr) } :rodata
+  .gnu.hash : { *(.gnu.hash) } :rodata
+  .hash : { *(.hash) } :rodata
+  . = ALIGN(4096);
+  .data : ALIGN(4096) {
+    *(.data .data.*)
+    *(.data.rel.ro .data.rel.ro.*)
+    *(.got .got.plt)
+    . = ALIGN(8);
+    __init_array_start = .;
+    KEEP(*(SORT_BY_INIT_PRIORITY(.init_array.*)))
+    KEEP(*(.init_array))
+    __init_array_end = .;
+  } :data
+  .dynamic : { *(.dynamic) } :data :dynamic
+  .bss : ALIGN(64) { __bss_start = .; *(.bss .bss.*) *(COMMON) __bss_end = .; } :data
+  . = ALIGN(4096);
+  __image_end = .;
+  /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) *(.interp) }
+}
