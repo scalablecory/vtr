@@ -7,3 +7,4 @@ vtr_test(NAME dhcp_test SOURCES tests/dhcp_test.cpp DEPS dhcp netstack executor 
 if(TARGET dhcp_test)
   target_include_directories(dhcp_test PRIVATE ${VTR_ROOT}/libraries/netstack/tests)
 endif()
+vtr_fuzz(NAME dhcp_message_fuzz SOURCES fuzz/message_fuzz.cpp DEPS dhcp CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

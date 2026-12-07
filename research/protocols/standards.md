@@ -31,8 +31,8 @@ under `compliance/`. Rows change when the work lands.
 | RFC 5961 blind-attack mitigation | tcp, netstack | Challenge ACKs for in-window RST and SYN and for unacceptable ACKs (5.2), limited per stack to 10 per second with a randomized budget (section 7, CVE-2016-5696) | | 2026-12-07 |
 | RFC 6528 ISN generation | random, netstack | ISN = 4 us clock + SipHash-2-4 of the four-tuple under a key derived from the stack secret, which comes from the platform entropy source (decision 0021) | | 2026-12-07 |
 | RFC 6056 port randomization | netstack | Algorithm 3 (simple hash-based): SipHash of the destination under a derived key as the offset, a counter per attempt, range 49152-65535 | | 2026-12-07 |
-| RFC 2131 DHCPv4 | dhcp | INIT, SELECTING, REQUESTING, BOUND, RENEWING, REBINDING, expiry, NAK, DECLINE, retransmission backoff | INIT-REBOOT, RELEASE, INFORM, relays | 2026-12-06 |
-| RFC 2132 DHCP options | dhcp | 1, 3, 6, 12, 50, 51, 53, 54, 55, 57, 58, 59, 61 | Option overload (52) messages are ignored | 2026-12-06 |
+| RFC 2131 DHCPv4 | dhcp | INIT, SELECTING, REQUESTING, BOUND, RENEWING, REBINDING, expiry, NAK, DECLINE, retransmission backoff, INIT-REBOOT/REBOOTING from stored leases and on link return, RELEASE on stop | INFORM, relays | 2026-12-07 |
+| RFC 2132 DHCP options | dhcp | 1, 3, 6, 12, 50, 51, 52 (overload into file and sname), 53, 54, 55, 57, 58, 59, 61 | RFC 3396 long options not joined | 2026-12-07 |
 | RFC 1035 DNS messages | mdns (dns codec) | Header, names with compression (bounded), questions, resource records | | 2026-12-06 |
 | RFC 6762 mDNS | mdns | Probing (QU first), tie-breaking, renaming, announcing, multicast/QU/legacy unicast answers, known-answer suppression, one-second multicast rate limit | Goodbye packets, NSEC, response aggregation delay, cache (responder only) | 2026-12-06 |
 | RFC 9110 HTTP semantics | http | Methods as tokens, status codes and reasons used, Content-Length, Expect: 100-continue, HEAD | Conditional and range requests, Date field (no wall clock) | 2026-12-06 |

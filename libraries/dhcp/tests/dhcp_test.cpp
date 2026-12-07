@@ -18,7 +18,9 @@ struct server_script {
   bool stop_after_bind = false;  // go silent once a lease was acknowledged
   std::uint32_t lease_seconds = 120;
   std::uint8_t next_host = 50;
-  unsigned discovers = 0, requests = 0, declines = 0, renewals = 0;
+  bool nak_reboot = false; // NAK INIT-REBOOT requests (the client moved networks)
+  unsigned discovers = 0, requests = 0, declines = 0, renewals = 0, reboots = 0, releases = 0;
+  io::ipv4_address released{};
   bool bound = false;
 };
 
@@ -80,6 +82,16 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
       break;
     case dhcp::message_type::request:
       ++sc.requests;
+      if (m->ciaddr.is_any() && m->requested && !m->server_id) { // INIT-REBOOT
+        ++sc.reboots;
+        if (sc.nak_reboot) {
+          n = reply(out.spare(), *m, dhcp::message_type::nak, {}, 0);
+          break;
+        }
+        n = reply(out.spare(), *m, dhcp::message_type::ack, *m->requested, sc.lease_seconds);
+        sc.bound = true;
+        break;
+      }
       if (!m->ciaddr.is_any()) {
         ++sc.renewals;
         to = {m->ciaddr, dhcp::client_port};
@@ -95,6 +107,10 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
                 sc.lease_seconds);
       sc.bound = true;
       break;
+    case dhcp::message_type::release:
+      ++sc.releases;
+      sc.released = m->ciaddr;
+      continue;
     case dhcp::message_type::decline:
       ++sc.declines;
       ++sc.next_host;
@@ -114,27 +130,45 @@ struct setup {
   }
   sim_network n;
   server_script script;
-  io::cancel_source stop;
+  io::cancel_source stop;        // the server
+  io::cancel_source client_stop; // the client, stopped first so its RELEASE is seen
+  bool release_on_stop = true;
   fixed_buffer_pool<2048, 8> pool;
   ip::interface_config seen{}; // the interface when the scenario's condition held
   instant done_at{};
 
-  using client_type = dhcp::client<net::udp_socket, exec::executor, net::dhcp_host_adapter>;
+  template <class Store = dhcp::no_lease_store>
+  using client_t = dhcp::client<net::udp_socket, exec::executor, net::dhcp_host_adapter, Store>;
+  using client_type = client_t<>;
 
-  task<void> run_client(client_type& c) { co_await c.run(stop.token()); }
+  template <class C>
+  task<void> run_client(C& c) {
+    co_await c.run(client_stop.token());
+  }
+};
+
+// Lease storage backed by a test-owned slot (a file in the TAP composition).
+struct memory_store {
+  std::optional<dhcp::stored_lease>* slot;
+  std::optional<dhcp::stored_lease> load() noexcept { return *slot; }
+  void save(const dhcp::stored_lease& l) noexcept { *slot = l; }
+  void clear() noexcept { slot->reset(); }
 };
 } // namespace
 
 namespace {
-task<void> scenario(setup& s, std::function<bool(setup&, setup::client_type&)> until,
-                    duration limit, bool* ok) {
+template <class Store = dhcp::no_lease_store>
+task<void>
+scenario(setup& s, std::type_identity_t<std::function<bool(setup&, setup::client_t<Store>&)>> until,
+         duration limit, bool* ok, Store store = {}) {
   auto& client_stack = s.n.hosts[1]->net;
   auto sock = client_stack.udp_bind(dhcp::client_port);
   VTR_ASSERT(sock.has_value());
   net::dhcp_host_adapter host(client_stack);
   dhcp::config cfg{.seed = random::key{0x6468, 0x6370}};
   cfg.hostname = "vtr";
-  setup::client_type c(*sock, s.n.ex, host, client_stack.mac(), s.pool, cfg);
+  cfg.release_on_stop = s.release_on_stop;
+  setup::client_t<Store> c(*sock, s.n.ex, host, client_stack.mac(), s.pool, cfg, store);
   s.n.ex.spawn(server(s.n.hosts[0]->net, s.script, s.stop.token()));
   s.n.ex.spawn(s.run_client(c));
   const instant end = s.n.ex.now() + limit;
@@ -143,6 +177,8 @@ task<void> scenario(setup& s, std::function<bool(setup&, setup::client_type&)> u
   *ok = until(s, c);
   s.seen = client_stack.interface();
   s.done_at = s.n.ex.now();
+  s.client_stop.request_cancel();
+  co_await s.n.ex.sleep_for(milliseconds(200));
   s.stop.request_cancel();
   co_await s.n.ex.sleep_for(milliseconds(1));
 }
@@ -204,6 +240,140 @@ TEST_CASE("dhcp: lease expiry after server loss unconfigures the interface") {
       },
       seconds(400), &ok)));
   CHECK(ok);
+}
+
+TEST_CASE("dhcp: an orderly stop releases the lease") {
+  setup s;
+  bool ok = false;
+  REQUIRE(s.n.run(scenario(
+      s, [](setup&, setup::client_type& c) { return c.current() == dhcp::state::bound; },
+      seconds(60), &ok)));
+  CHECK(ok);
+  CHECK_EQ(s.script.releases, 1u);
+  CHECK(s.script.released == addr(50));
+  CHECK(!s.n.hosts[1]->net.interface().configured());
+  setup quiet;
+  quiet.release_on_stop = false;
+  REQUIRE(quiet.n.run(scenario(
+      quiet, [](setup&, setup::client_type& c) { return c.current() == dhcp::state::bound; },
+      seconds(60), &ok)));
+  CHECK_EQ(quiet.script.releases, 0u);
+}
+
+TEST_CASE("dhcp: a stored lease is confirmed with INIT-REBOOT, or replaced after a NAK") {
+  std::optional<dhcp::stored_lease> slot;
+  bool ok = false;
+  {
+    setup s;
+    s.release_on_stop = false; // a restart, not a release: keep the stored lease
+    REQUIRE(s.n.run(scenario<memory_store>(
+        s, [](setup&, auto& c) { return c.current() == dhcp::state::bound; }, seconds(60), &ok,
+        memory_store{&slot})));
+    REQUIRE(ok);
+    REQUIRE(slot.has_value());
+    CHECK(slot->address == addr(50));
+  }
+  {
+    setup s(2);
+    s.script.next_host = 60; // a DISCOVER would get .60
+    REQUIRE(s.n.run(scenario<memory_store>(
+        s, [](setup&, auto& c) { return c.current() == dhcp::state::bound; }, seconds(60), &ok,
+        memory_store{&slot})));
+    CHECK(ok);
+    CHECK(s.seen.address == addr(50));
+    CHECK_EQ(s.script.reboots, 1u);
+    CHECK_EQ(s.script.discovers, 0u);
+    CHECK(!slot.has_value()); // released on stop
+  }
+  {
+    slot = dhcp::stored_lease{addr(50), addr(1)};
+    setup s(3);
+    s.script.nak_reboot = true; // moved to another network
+    s.script.next_host = 70;
+    REQUIRE(s.n.run(scenario<memory_store>(
+        s, [](setup&, auto& c) { return c.current() == dhcp::state::bound; }, seconds(60), &ok,
+        memory_store{&slot})));
+    CHECK(ok);
+    CHECK(s.seen.address == addr(70));
+    CHECK_EQ(s.script.reboots, 1u);
+    CHECK_EQ(s.script.discovers, 1u);
+  }
+}
+
+TEST_CASE("dhcp: link return confirms the lease; a NAK sends the client to INIT") {
+  for (bool nak : {false, true}) {
+    setup s(4);
+    bool ok = false, toggled = false;
+    REQUIRE(s.n.run(scenario(
+        s,
+        [&](setup& st, setup::client_type& c) {
+          if (!toggled && c.current() == dhcp::state::bound) {
+            toggled = true;
+            st.script.nak_reboot = nak;
+            st.script.next_host = 80;
+            c.link_changed(false);
+            c.link_changed(true);
+          }
+          return toggled && st.script.reboots == 1 && c.current() == dhcp::state::bound;
+        },
+        seconds(60), &ok)));
+    CHECK(ok);
+    CHECK(s.seen.address == (nak ? addr(80) : addr(50)));
+    CHECK_EQ(s.script.discovers, nak ? 2u : 1u);
+  }
+}
+
+TEST_CASE("dhcp: link return without an answer keeps a running lease") {
+  setup s(5);
+  s.script.stop_after_bind = true;
+  s.script.lease_seconds = 3600; // T1 stays far away
+  bool ok = false, toggled = false;
+  REQUIRE(s.n.run(scenario(
+      s,
+      [&](setup&, setup::client_type& c) {
+        if (!toggled && c.current() == dhcp::state::bound) {
+          toggled = true;
+          c.link_changed(true);
+        }
+        return toggled && c.stats().reboots == 1 && c.current() == dhcp::state::bound &&
+               c.stats().requests >= 5; // 1 to bind + 4 unanswered
+      },
+      seconds(100), &ok)));
+  CHECK(ok);
+  CHECK(s.seen.address == addr(50));
+}
+
+TEST_CASE("dhcp: options continue in file and sname under option overload") {
+  std::byte d[300]{};
+  d[0] = std::byte{2};
+  d[1] = std::byte{1};
+  d[2] = std::byte{6};
+  store_be32(d + 4, 0x1234);
+  store_be32(d + 16, addr(9).value);
+  store_be32(d + 236, dhcp::magic_cookie);
+  const std::uint8_t opts[] = {53, 1, 5, 52, 1, 3, 255};
+  std::memcpy(d + 240, opts, sizeof opts);
+  const std::uint8_t file[] = {51, 4, 0, 0, 0x0e, 0x10, 255}; // lease 3600 s
+  std::memcpy(d + dhcp::file_offset, file, sizeof file);
+  const std::uint8_t sname[] = {54, 4, 10, 0, 0, 1, 3, 4, 10, 0, 0, 254, 255};
+  std::memcpy(d + dhcp::sname_offset, sname, sizeof sname);
+  auto m = dhcp::parse(d);
+  REQUIRE(m.has_value());
+  CHECK(m->type == dhcp::message_type::ack);
+  CHECK_EQ(m->lease_seconds.value_or(0), 3600u);
+  CHECK(m->server_id == addr(1));
+  CHECK(m->router == addr(254));
+  // Overload only in the file field: sname is a name, not options.
+  d[245] = std::byte{1};
+  m = dhcp::parse(d);
+  REQUIRE(m.has_value());
+  CHECK(!m->server_id.has_value());
+  // An invalid overload value, or a malformed overloaded area, rejects the message.
+  d[245] = std::byte{4};
+  CHECK(!dhcp::parse(d).has_value());
+  d[245] = std::byte{1};
+  d[dhcp::file_offset + 1] = std::byte{200};
+  CHECK(!dhcp::parse(d).has_value());
 }
 
 // The generator seed has no default: forgetting it does not compile.

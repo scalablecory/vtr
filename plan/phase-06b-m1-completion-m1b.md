@@ -43,7 +43,7 @@ Network stack completeness (the M1 subset, to requirement level)
       challenge ACK rate limiting (RFC 5961 section 7), urgent data handled per RFC 9293
       (passed inline or rejected, not silently dropped), keep-alive, a SYN backlog policy
       under flood (bounded, with SYN cookies or explicit drop, decided by record).
-- [ ] DHCPv4: option overload (52), RELEASE on orderly shutdown, INIT-REBOOT when the
+- [x] DHCPv4: option overload (52), RELEASE on orderly shutdown, INIT-REBOOT when the
       composition supplies lease storage (the TAP build; the image keeps the lease across
       link loss only), a link-down and link-up path that re-verifies the lease.
 - [ ] mDNS: random initial probe delay (RFC 6762 8.1), goodbye packets on shutdown and

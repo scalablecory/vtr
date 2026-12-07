@@ -2,6 +2,7 @@
 // io_uring. The same stack, DHCP client and app as the bootable image; only the packet
 // device and the run loop's blocking source differ. The development vehicle for the no-OS
 // path. Usage: web_app_tap --interface tap0 [--port 80] [--hostname vtr]
+// [--lease-file path]
 #include "app.hpp"
 #include "linux_common.hpp"
 
@@ -26,7 +27,40 @@ fixed_buffer_pool<9216, 4> reasm_pool;
 fixed_buffer_pool<2048, 128> rx_pool;
 alignas(64) std::byte tcp_memory[net::stack::tcp_memory_needed()];
 
-using dhcp_client = dhcp::client<net::udp_socket, exec::executor, net::dhcp_host_adapter>;
+// The lease (address and server) in a small file, so a restart confirms it with
+// INIT-REBOOT instead of discovering again. Without --lease-file nothing is stored.
+struct file_lease_store {
+  const char* path = nullptr;
+  std::optional<dhcp::stored_lease> load() noexcept {
+    if (!path)
+      return std::nullopt;
+    std::FILE* f = std::fopen(path, "r");
+    if (!f)
+      return std::nullopt;
+    unsigned a = 0, s = 0; // address and server as 32-bit hex words
+    const int n = std::fscanf(f, "%x %x", &a, &s);
+    std::fclose(f);
+    if (n != 2)
+      return std::nullopt;
+    return dhcp::stored_lease{io::ipv4_address{a}, io::ipv4_address{s}};
+  }
+  void save(const dhcp::stored_lease& l) noexcept {
+    if (!path)
+      return;
+    std::FILE* f = std::fopen(path, "w");
+    if (!f)
+      return;
+    std::fprintf(f, "%08x %08x\n", l.address.value, l.server.value);
+    std::fclose(f);
+  }
+  void clear() noexcept {
+    if (path)
+      std::remove(path);
+  }
+};
+
+using dhcp_client =
+    dhcp::client<net::udp_socket, exec::executor, net::dhcp_host_adapter, file_lease_store>;
 
 struct env {
   exec::executor& ex;
@@ -100,7 +134,9 @@ int main(int argc, char** argv) {
   net::dhcp_host_adapter host(st);
   dhcp::config dc{.seed = lh::new_key()};
   dc.hostname = opt.hostname;
-  dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc);
+  // With a lease file, stopping keeps the lease for the next start instead of releasing it.
+  dc.release_on_stop = opt.lease_file == nullptr;
+  dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc, file_lease_store{opt.lease_file});
   env e{ex, st, *listener, *mdns_sock, dhcp, opt.hostname};
   web_app::app<env> a(e);
   lh::say("ready port %u\n", static_cast<unsigned>(opt.port));

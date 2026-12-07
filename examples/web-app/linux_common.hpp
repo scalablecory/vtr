@@ -18,6 +18,7 @@ struct options {
   const char* interface = "tap0";
   const char* hostname = "vtr";
   std::uint16_t port = 80;
+  const char* lease_file = nullptr; // TAP build: DHCP lease kept across restarts
 };
 
 inline options parse(int argc, char** argv) {
@@ -28,6 +29,8 @@ inline options parse(int argc, char** argv) {
       o.interface = argv[i + 1];
     else if (k == "--hostname")
       o.hostname = argv[i + 1];
+    else if (k == "--lease-file")
+      o.lease_file = argv[i + 1];
     else if (k == "--port")
       o.port = static_cast<std::uint16_t>(std::atoi(argv[i + 1]));
   }

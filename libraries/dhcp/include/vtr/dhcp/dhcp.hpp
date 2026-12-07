@@ -9,6 +9,8 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <type_traits>
+#include <utility>
 #include <vtr/core/endian.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/address.hpp>
@@ -64,22 +66,13 @@ inline std::uint8_t prefix_from_mask(io::ipv4_address m) noexcept {
   return n;
 }
 
-// Parses a BOOTREPLY. Option overload (52) is not supported: such messages are rejected.
-inline std::optional<message> parse(std::span<const std::byte> d) noexcept {
-  if (d.size() < fixed_size + 4 || load_be32(d.data() + fixed_size) != magic_cookie)
-    return std::nullopt;
-  if (d[1] != std::byte{1} || d[2] != std::byte{6})
-    return std::nullopt;
-  message m;
-  m.op = std::to_integer<std::uint8_t>(d[0]);
-  m.xid = load_be32(d.data() + 4);
-  m.flags = load_be16(d.data() + 10);
-  m.ciaddr = {load_be32(d.data() + 12)};
-  m.yiaddr = {load_be32(d.data() + 16)};
-  m.siaddr = {load_be32(d.data() + 20)};
-  std::memcpy(m.chaddr.bytes.data(), d.data() + 28, 6);
+namespace detail {
+// Parses one option area into `m`. `overload`, if non-null, receives option 52 (only the
+// options field may carry it). False if the area is malformed.
+inline bool parse_options(std::span<const std::byte> d, message& m,
+                          std::uint8_t* overload) noexcept {
   auto addr = [](std::span<const std::byte> v) { return io::ipv4_address{load_be32(v.data())}; };
-  for (std::size_t i = fixed_size + 4; i < d.size();) {
+  for (std::size_t i = 0; i < d.size();) {
     const auto code = std::to_integer<std::uint8_t>(d[i]);
     if (code == 255)
       break;
@@ -88,10 +81,10 @@ inline std::optional<message> parse(std::span<const std::byte> d) noexcept {
       continue;
     }
     if (i + 1 >= d.size())
-      return std::nullopt;
+      return false;
     const std::size_t len = std::to_integer<std::size_t>(d[i + 1]);
     if (i + 2 + len > d.size())
-      return std::nullopt;
+      return false;
     auto v = d.subspan(i + 2, len);
     switch (code) {
     case 53:
@@ -131,12 +124,46 @@ inline std::optional<message> parse(std::span<const std::byte> d) noexcept {
         m.t2_seconds = load_be32(v.data());
       break;
     case 52:
-      return std::nullopt;
+      if (len == 1 && overload)
+        *overload = std::to_integer<std::uint8_t>(v[0]);
+      break;
     default:
       break;
     }
     i += 2 + len;
   }
+  return true;
+}
+} // namespace detail
+
+inline constexpr std::size_t sname_offset = 44, sname_size = 64;
+inline constexpr std::size_t file_offset = 108, file_size = 128;
+
+// Parses a BOOTREPLY. Option overload (52, RFC 2132 9.3) is honored: options continue in
+// the `file` field (1), the `sname` field (2) or both (3), read in that order (RFC 2131
+// 4.1). An option split across areas is not concatenated (RFC 3396 is not supported).
+inline std::optional<message> parse(std::span<const std::byte> d) noexcept {
+  if (d.size() < fixed_size + 4 || load_be32(d.data() + fixed_size) != magic_cookie)
+    return std::nullopt;
+  if (d[1] != std::byte{1} || d[2] != std::byte{6})
+    return std::nullopt;
+  message m;
+  m.op = std::to_integer<std::uint8_t>(d[0]);
+  m.xid = load_be32(d.data() + 4);
+  m.flags = load_be16(d.data() + 10);
+  m.ciaddr = {load_be32(d.data() + 12)};
+  m.yiaddr = {load_be32(d.data() + 16)};
+  m.siaddr = {load_be32(d.data() + 20)};
+  std::memcpy(m.chaddr.bytes.data(), d.data() + 28, 6);
+  std::uint8_t overload = 0;
+  if (!detail::parse_options(d.subspan(fixed_size + 4), m, &overload))
+    return std::nullopt;
+  if (overload > 3)
+    return std::nullopt;
+  if ((overload & 1) && !detail::parse_options(d.subspan(file_offset, file_size), m, nullptr))
+    return std::nullopt;
+  if ((overload & 2) && !detail::parse_options(d.subspan(sname_offset, sname_size), m, nullptr))
+    return std::nullopt;
   return m;
 }
 
@@ -208,6 +235,29 @@ concept dhcp_host = requires(H& h, const lease_info& l, io::ipv4_address a) {
   { h.conflict() } -> std::same_as<bool>;
 };
 
+// What survives a restart: enough for INIT-REBOOT (RFC 2131 3.2), which asks the server to
+// confirm the address. Lease times are not kept (the clock restarts).
+struct stored_lease {
+  io::ipv4_address address{};
+  io::ipv4_address server{};
+};
+
+// Lease storage a composition may supply (the TAP build keeps it in a file). Without one
+// (`no_lease_store`, the default) the client always starts in INIT and the code for loading
+// and saving is not instantiated.
+template <class S>
+concept lease_store = requires(S& s, const stored_lease& l) {
+  { s.load() } -> std::same_as<std::optional<stored_lease>>;
+  s.save(l);
+  s.clear();
+};
+
+struct no_lease_store {
+  std::optional<stored_lease> load() noexcept { return std::nullopt; }
+  void save(const stored_lease&) noexcept {}
+  void clear() noexcept {}
+};
+
 struct config {
   // Keys the client's generator for transaction IDs (RFC 2131 4.1: "random") and
   // retransmission jitter. From the platform entropy source; no default, so a composition
@@ -219,6 +269,11 @@ struct config {
   unsigned request_attempts = 4;
   time::duration probe_wait = time::seconds(1);
   time::duration decline_wait = time::seconds(10); // RFC 2131 3.1.5
+  // Send DHCPRELEASE when stopped while holding a lease (RFC 2131 4.4.6).
+  bool release_on_stop = true;
+  // How long the address stays configured after the RELEASE is sent, so resolving the
+  // server's link address (which needs our address) can finish.
+  time::duration release_linger = time::milliseconds(100);
 };
 
 enum class state : std::uint8_t {
@@ -228,48 +283,114 @@ enum class state : std::uint8_t {
   probing,
   bound,
   renewing,
-  rebinding
+  rebinding,
+  rebooting // INIT-REBOOT/REBOOTING: confirming a known address (RFC 2131 3.2)
 };
 
 struct client_stats {
   std::uint64_t discovers = 0, requests = 0, offers = 0, acks = 0, naks = 0, declines = 0,
-                renewals = 0, rebinds = 0, expirations = 0, ignored = 0;
+                renewals = 0, rebinds = 0, expirations = 0, ignored = 0, reboots = 0, releases = 0,
+                link_changes = 0;
 };
 
-template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host>
+template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host,
+          lease_store Store = no_lease_store>
 class client {
 public:
-  client(Socket& s, Timers& t, Host& h, io::mac_address mac, buffer_pool& pool,
-         const config& c) noexcept
-      : sock_(&s), timers_(&t), host_(&h), mac_(mac), pool_(&pool), cfg_(c), rng_(c.seed) {}
+  client(Socket& s, Timers& t, Host& h, io::mac_address mac, buffer_pool& pool, const config& c,
+         Store store = {}) noexcept
+      : sock_(&s), timers_(&t), host_(&h), mac_(mac), pool_(&pool), cfg_(c), rng_(c.seed),
+        store_(std::move(store)) {}
 
   [[nodiscard]] state current() const noexcept { return state_; }
   [[nodiscard]] const lease_info& lease() const noexcept { return lease_; }
   [[nodiscard]] const client_stats& stats() const noexcept { return stats_; }
 
-  // Runs the client until `stop` is canceled.
+  // The composition reports link state (carrier). Losing the link keeps the lease; getting
+  // it back confirms the lease with INIT-REBOOT (RFC 2131 3.2: the client may have moved
+  // to another network) or, without one, restarts discovery at once.
+  void link_changed(bool up) noexcept {
+    ++stats_.link_changes;
+    if (!up || !running_)
+      return;
+    link_returned_ = true;
+    if (wake_)
+      wake_->request_cancel();
+  }
+
+  // Runs the client until `stop` is canceled; then releases the lease (if configured) and
+  // unconfigures the interface.
   vtr::task<void> run(io::cancel_token stop) {
+    running_ = true;
+    if constexpr (!std::is_same_v<Store, no_lease_store>) {
+      if (auto s = store_.load(); s && !s->address.is_any()) {
+        lease_ = {};
+        lease_.address = s->address;
+        lease_.server = s->server;
+        state_ = state::rebooting;
+      }
+    }
     while (!stop.requested()) {
+      io::linked_cancel_source phase(stop);
+      wake_ = &phase.source();
+      const io::cancel_token t = phase.token();
       switch (state_) {
       case state::init:
-        co_await do_init(stop);
+        co_await do_init(t);
         break;
       case state::probing:
-        co_await do_probe(stop);
+        co_await do_probe(t);
         break;
       case state::bound:
-        co_await do_bound(stop);
+        co_await do_bound(t);
+        break;
+      case state::rebooting:
+        co_await do_reboot(t);
         break;
       default:
         state_ = state::init;
         break;
       }
+      wake_ = nullptr;
+      if (link_returned_ && !stop.requested()) {
+        link_returned_ = false;
+        state_ = bound_ ? state::rebooting : state::init;
+      }
     }
-    if (state_ == state::bound || state_ == state::renewing || state_ == state::rebinding)
-      host_->unbind();
+    running_ = false;
+    if (bound_) {
+      if (cfg_.release_on_stop) {
+        ++stats_.releases;
+        request_fields f = make_fields(message_type::release, next_xid());
+        f.ciaddr = lease_.address;
+        f.server_id = lease_.server;
+        f.broadcast = false;
+        co_await send(f, {lease_.server, server_port});
+        (void)co_await timers_->sleep_until(timers_->now() + cfg_.release_linger);
+        store_.clear();
+      }
+      unbind();
+    }
   }
 
 private:
+  void bind() noexcept {
+    host_->bind(lease_);
+    bound_ = true;
+    store_.save({lease_.address, lease_.server});
+  }
+  void unbind() noexcept {
+    if (bound_)
+      host_->unbind();
+    bound_ = false;
+  }
+  void lose_lease() noexcept {
+    unbind();
+    store_.clear();
+    lease_ = {};
+    state_ = state::init;
+  }
+
   std::uint32_t next_xid() noexcept { return rng_.next32(); }
   time::duration backoff(unsigned attempt) noexcept {
     time::duration d = cfg_.initial_retransmit;
@@ -406,8 +527,56 @@ private:
       (void)co_await timers_->sleep_until(timers_->now() + cfg_.decline_wait, stop);
       co_return;
     }
-    host_->bind(lease_);
+    bind();
     state_ = state::bound;
+  }
+
+  // INIT-REBOOT and REBOOTING (RFC 2131 3.2, 4.3.2): REQUEST the known address with no
+  // server identifier and no ciaddr. ACK confirms it, NAK sends us to INIT. With no answer,
+  // a lease that is still running (link return) is kept (3.2 allows it); one loaded from
+  // storage, whose times are unknown, is dropped.
+  vtr::task<void> do_reboot(io::cancel_token stop) {
+    ++stats_.reboots;
+    const std::uint32_t xid = next_xid();
+    const time::instant started = timers_->now();
+    const io::ipv4_address known = lease_.address;
+    for (unsigned attempt = 0; attempt < cfg_.request_attempts && !stop.requested(); ++attempt) {
+      ++stats_.requests;
+      request_fields f = make_fields(message_type::request, xid);
+      f.requested = known;
+      f.hostname = cfg_.hostname;
+      f.secs = secs_since(started);
+      request_sent_ = timers_->now();
+      co_await send(f, {io::ipv4_address::broadcast(), server_port});
+      const time::instant until = timers_->now() + backoff(attempt);
+      while (!stop.requested()) {
+        auto m = co_await receive(xid, until, stop);
+        if (!m)
+          break;
+        if (*m->type == message_type::ack && m->yiaddr == known && take_lease(*m)) {
+          ++stats_.acks;
+          if (bound_) {
+            bind(); // same address, new times
+            state_ = state::bound;
+          } else {
+            state_ = state::probing;
+          }
+          co_return;
+        }
+        if (*m->type == message_type::nak) {
+          ++stats_.naks;
+          lose_lease();
+          co_return;
+        }
+      }
+    }
+    if (stop.requested())
+      co_return;
+    if (bound_ && timers_->now() < lease_.obtained + lease_.lease_time) {
+      state_ = state::bound;
+      co_return;
+    }
+    lose_lease();
   }
 
   // BOUND -> RENEWING -> REBINDING; returns in BOUND (renewed) or INIT (lost).
@@ -422,9 +591,7 @@ private:
       const time::instant now = timers_->now();
       if (now >= expiry) {
         ++stats_.expirations;
-        host_->unbind();
-        lease_ = {};
-        state_ = state::init;
+        lose_lease();
         co_return;
       }
       const bool rebinding = now >= t2;
@@ -448,15 +615,13 @@ private:
           break;
         if (*m->type == message_type::ack && m->yiaddr == lease_.address && take_lease(*m)) {
           ++stats_.acks;
-          host_->bind(lease_);
+          bind();
           state_ = state::bound;
           co_return;
         }
         if (*m->type == message_type::nak) {
           ++stats_.naks;
-          host_->unbind();
-          lease_ = {};
-          state_ = state::init;
+          lose_lease();
           co_return;
         }
       }
@@ -483,6 +648,9 @@ private:
   buffer_pool* pool_;
   config cfg_;
   random::generator rng_;
+  [[no_unique_address]] Store store_;
+  io::cancel_source* wake_ = nullptr; // the running phase's source, canceled on link return
+  bool running_ = false, bound_ = false, link_returned_ = false;
   state state_ = state::init;
   lease_info lease_{};
   time::instant request_sent_{};
