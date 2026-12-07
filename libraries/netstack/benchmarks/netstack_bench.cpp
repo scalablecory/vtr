@@ -1,0 +1,178 @@
+// Per-packet and per-poll costs of net::stack, driven directly (no simulator): frames are
+// built once and fed to stack::input; transmitted frames are dropped by a sink. The
+// connection-count variants check that lookup and poll work do not grow with the number of
+// connections (phase 6b: per-poll work proportional to events, not slots).
+#include <cstring>
+#include <vector>
+#include <vtr/bench/bench.hpp>
+#include <vtr/coro/detached.hpp>
+#include <vtr/net/stack.hpp>
+
+using namespace vtr;
+
+namespace {
+const io::mac_address host_mac{{0x02, 0, 0, 0, 0, 0x01}}, peer_mac{{0x02, 0, 0, 0, 0, 0x02}};
+const io::ipv4_address host_ip = io::ipv4_address::from_octets(10, 0, 0, 1),
+                       peer_ip = io::ipv4_address::from_octets(10, 0, 0, 2);
+
+struct fixed_clock {
+  time::instant t{1'000'000'000};
+  time::instant now() const noexcept { return t; }
+};
+
+struct sink {
+  std::uint64_t frames = 0;
+  std::vector<std::byte> last; // the last frame, when capture is on
+  bool capture = false;
+  static io::result<void> transmit(void* ctx, vtr::lease f) noexcept {
+    auto* s = static_cast<sink*>(ctx);
+    ++s->frames;
+    if (s->capture) {
+      auto b = f.bytes();
+      s->last.assign(b.begin(), b.end());
+    }
+    return {};
+  }
+};
+
+std::vector<std::byte> tcp_frame(const tcp::segment& s) {
+  const std::size_t tl = tcp::header_length(s) + s.payload.size();
+  std::vector<std::byte> f(14 + 20 + tl);
+  ethernet::write(f, {host_mac, peer_mac, ethernet::type_ipv4});
+  ip::header h;
+  h.total_length = static_cast<std::uint16_t>(20 + tl);
+  h.protocol = ip::proto::tcp;
+  h.source = peer_ip;
+  h.destination = host_ip;
+  ip::write(std::span(f).subspan(14), h);
+  auto seg = std::span(f).subspan(34);
+  if (!s.payload.empty())
+    std::memcpy(seg.data() + tcp::header_length(s), s.payload.data(), s.payload.size());
+  tcp::write(seg, s, peer_ip, host_ip);
+  return f;
+}
+
+task<void> accept_all(net::tcp_listener& l, std::vector<net::tcp_stream>& out,
+                      io::cancel_token stop) {
+  for (;;) {
+    auto s = co_await l.accept(stop);
+    if (!s)
+      co_return;
+    out.push_back(std::move(*s));
+  }
+}
+
+// A stack with `n` established connections to port 80 from peer ports 40000.., and the
+// frame of a pure ACK on the last one.
+struct fixture {
+  fixed_clock clock;
+  sink out;
+  fixed_buffer_pool<2048, 64> tx, rx;
+  std::vector<std::byte> mem;
+  alignas(net::stack) std::byte storage[sizeof(net::stack)];
+  net::stack* st;
+  std::optional<net::tcp_listener> listener;
+  std::vector<net::tcp_stream> accepted;
+  io::cancel_source stop;
+  std::vector<std::byte> ack;
+
+  explicit fixture(unsigned n) : mem(net::stack::tcp_memory_needed()) {
+    net::stack_config cfg{.secret = random::key{1, 2}};
+    cfg.mac = host_mac;
+    cfg.ip = {host_ip, 24, {}};
+    st = new (storage) net::stack(cfg, time::clock_ref(clock), tx, mem);
+    st->attach(&sink::transmit, &out, {});
+    // Teach the stack the peer's MAC so replies leave at once.
+    std::vector<std::byte> arp(60);
+    ethernet::write(arp, {host_mac, peer_mac, ethernet::type_arp});
+    ethernet::write_arp(std::span(arp).subspan(14),
+                        {ethernet::arp_op::reply, peer_mac, peer_ip, host_mac, host_ip});
+    feed(arp);
+    listener.emplace(*st->tcp_listen(80));
+    accepted.reserve(n);
+    make_detached(accept_all(*listener, accepted, stop.token())).resume();
+    for (unsigned i = 0; i < n; ++i) {
+      tcp::segment syn;
+      syn.source_port = static_cast<std::uint16_t>(40000 + i);
+      syn.destination_port = 80;
+      syn.sequence = tcp::seq{1000};
+      syn.flags = tcp::flag::syn;
+      syn.window = 65535;
+      syn.mss = 1460;
+      out.capture = true;
+      feed(tcp_frame(syn));
+      out.capture = false;
+      auto synack = tcp::parse(std::span(out.last).subspan(34), host_ip, peer_ip, false);
+      tcp::segment a;
+      a.source_port = syn.source_port;
+      a.destination_port = 80;
+      a.sequence = tcp::seq{1001};
+      a.acknowledgment = synack->sequence + 1;
+      a.flags = tcp::flag::ack;
+      a.window = 65535;
+      ack = tcp_frame(a);
+      feed(ack);
+      st->poll(); // the accept loop takes it
+    }
+  }
+  ~fixture() {
+    stop.request_cancel();
+    st->poll();
+    accepted.clear();
+    listener.reset();
+    st->~stack();
+  }
+  void feed(std::span<const std::byte> f) {
+    auto l = rx.try_acquire();
+    std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
+    st->input(std::move(l));
+  }
+};
+
+void ack_input(std::uint64_t iters, unsigned conns) {
+  fixture fx(conns);
+  for (std::uint64_t i = 0; i < iters; ++i)
+    fx.feed(fx.ack); // a duplicate pure ACK: lookup, checksum, no state change
+  bench::do_not_optimize(fx.st->stats().rx_frames);
+}
+
+void idle_poll(std::uint64_t iters, unsigned conns) {
+  fixture fx(conns);
+  for (std::uint64_t i = 0; i < iters; ++i) {
+    fx.clock.t.ns += 1000;
+    bench::do_not_optimize(fx.st->poll());
+  }
+}
+} // namespace
+
+BENCHMARK("netstack: TCP pure ACK input, 1 connection", n) { ack_input(n, 1); }
+BENCHMARK("netstack: TCP pure ACK input, 32 connections", n) { ack_input(n, 32); }
+BENCHMARK("netstack: poll, 1 idle connection", n) { idle_poll(n, 1); }
+BENCHMARK("netstack: poll, 32 idle connections", n) { idle_poll(n, 32); }
+
+BENCHMARK("netstack: ARP request for us, reply sent", n) {
+  fixture fx(0);
+  std::vector<std::byte> req(60);
+  ethernet::write(req, {io::mac_address::broadcast(), peer_mac, ethernet::type_arp});
+  ethernet::write_arp(std::span(req).subspan(14),
+                      {ethernet::arp_op::request, peer_mac, peer_ip, {}, host_ip});
+  for (std::uint64_t i = 0; i < n; ++i)
+    fx.feed(req);
+  bench::do_not_optimize(fx.out.frames);
+}
+
+BENCHMARK("netstack: TCP segment to no connection, RST sent", n) {
+  fixture fx(0);
+  tcp::segment s;
+  s.source_port = 5555;
+  s.destination_port = 81;
+  s.sequence = tcp::seq{1};
+  s.acknowledgment = tcp::seq{1};
+  s.flags = tcp::flag::ack;
+  auto f = tcp_frame(s);
+  for (std::uint64_t i = 0; i < n; ++i)
+    fx.feed(f);
+  bench::do_not_optimize(fx.out.frames);
+}
+
+VTR_BENCH_MAIN

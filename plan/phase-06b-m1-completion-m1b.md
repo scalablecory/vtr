@@ -15,14 +15,14 @@ Gates and tooling
       fuzz corpora), reported per library; uncovered error paths get tests or a reason.
 - [ ] CI runs `tools/check.py lint` on changed files for every push, and a scheduled job
       runs the long fuzz campaign, the simulated soak and the impairment matrix.
-- [ ] Decision record for M1b scope: what was pulled forward from phases 7 and 9, what
+- [x] Decision record for M1b scope: what was pulled forward from phases 7 and 9, what
       stays deferred and why (supersedes the policy parts of decision 0019 it changes).
 
 Entropy and secrets
 - [x] `random` (portable contract plus implementations): RDSEED with RDRAND fallback and
       health checks on x86-64 bare metal, `getrandom` on Linux, a seeded generator in the
       simulator; one contract suite for all three. Decision record.
-- [ ] Keyed PRF for TCP ISNs (RFC 6528), SipHash-2-4 in `core` or `random`, also used to
+- [x] Keyed PRF for TCP ISNs (RFC 6528), SipHash-2-4 in `core` or `random`, also used to
       key connection and neighbor table hashing; closes the decision 0019 deviation.
 - [x] Every secret and seed from the entropy source, with no config default: ISN key,
       DHCP xid, DHCP retransmission jitter, mDNS probe delay and tie-break data, ephemeral
@@ -68,7 +68,7 @@ virtio and platform
       (VIRTIO_NET_F_CSUM, GUEST_CSUM), negotiated, with the software path kept.
 - [ ] Driver and stack link-state handling (VIRTIO_NET_F_STATUS): carrier loss and return
       reach DHCP.
-- [ ] Per-poll work proportional to events, not to slot counts (interrupt waiters,
+- [x] Per-poll work proportional to events, not to slot counts (interrupt waiters,
       stack timers and connection tables), checked by a benchmark that scales slots.
 
 Testing

@@ -65,10 +65,14 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   the smallest that covers the receive buffer.
 - **Challenge ACKs**: at most 10 per second per stack (RFC 5961 section 7; Linux uses a
   per-host limit too, with randomization added after CVE-2016-5696; the limit here is
-  per stack and the bucket refill time is randomized from the stack generator).
-- **Urgent data**: the urgent pointer is ignored and urgent bytes are delivered inline as
-  ordinary data (RFC 9293 3.8.5 permits the "inline" behavior; RFC 6093 recommends
-  applications not use urgent data). Never silently dropped.
+  per stack, through a `tcp::challenge_limiter` shared by its connections, and each
+  one-second window's budget is drawn uniformly from [5, 15) by the stack generator).
+  Unacceptable ACKs (RFC 5961 5.2: outside [SND.UNA - MAX.SND.WND, SND.NXT]) are dropped
+  with a challenge ACK through the same limiter.
+- **Urgent data**: delivered inline (RFC 6093 semantics; RFC 9293 3.8.5 permits it), never
+  dropped and never out of band. The receive urgent pointer is tracked and the application
+  can ask how many readable bytes precede the mark (`urgent_offset`, RFC 9293 MUST-31/32);
+  `mark_urgent` sends URG with the pointer at the end of what was written.
 - **Keep-alive**: off by default (RFC 1122 4.2.3.6 MUST default off), per-connection
   opt-in with interval at least 2 hours by default.
 - **SYN backlog under flood**: no SYN cookies (they cannot carry the window scale option
@@ -76,13 +80,26 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   oldest SYN-RECEIVED connection is evicted (reset silently) to admit the new SYN (RFC 4987
   3.3, "oldest drop"). Legitimate clients that complete the handshake within one eviction
   cycle succeed; the eviction count is a telemetry counter.
-- **DHCP**: INIT-REBOOT when the composition supplies lease storage (`dhcp::lease_store`);
-  RELEASE on orderly stop; on link loss the client keeps the lease and verifies it on link
-  return (INIT-REBOOT with the stored address, RFC 2131 3.2 and 4.4.2), so a move to
-  another network gets a NAK and a fresh lease.
-- **mDNS**: goodbye packets (TTL 0) on stop and before a rename; NSEC for the record types
-  we do not have on our name (RFC 6762 6.1); a conflict seen after probing restarts probing
-  (RFC 6762 9).
+- **DHCP**: INIT-REBOOT when the composition supplies lease storage (a `dhcp::lease_store`
+  template argument; none by default, compiled out); RELEASE on orderly stop (configurable;
+  the TAP build with a lease file keeps the lease instead), holding the address 100 ms so
+  the unicast RELEASE can resolve; on link loss the client keeps the lease and verifies it
+  on link return (INIT-REBOOT with the known address, RFC 2131 3.2 and 4.4.2), so a move
+  to another network gets a NAK and a fresh lease, and silence keeps a lease that is still
+  running.
+- **mDNS**: goodbye packets (TTL 0, no cache-flush bit) on stop, before a rename and on an
+  address change; NSEC for the record types we do not have on our name, and as additional
+  data with A answers (RFC 6762 6.1); a conflict seen after probing re-probes the same name
+  (RFC 6762 9); a lost simultaneous-probe tie-break waits 1 s and probes again (8.2); only a
+  response defending the name while we probe renames us. Renames are at least 1 s apart,
+  which keeps under 8.1's 15-conflicts-in-10-s limit without a separate counter.
+- **Table hashing** (closes the decision 0019 deviation): connections are found through an
+  open-addressing index keyed with SipHash-2-4 under a subkey of the stack secret, so a
+  remote peer cannot choose four-tuples that collide. The neighbor cache stays a 16-entry
+  array searched linearly: it has no hash function to attack and its size does not depend
+  on traffic, so keying it would add nothing. Connection timers live in a binary heap, and
+  interrupt waiters in a bitmask kept with the table, so per-packet and per-poll work does
+  not grow with slot counts (`netstack_bench` checks 1 against 32 connections).
 
 ## Consequences
 Each of these costs code in compositions that link the native stack; the footprint gates

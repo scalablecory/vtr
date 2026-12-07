@@ -52,7 +52,7 @@ public:
       unsigned line = static_cast<unsigned>(__builtin_ctzll(b));
       latched_ &= ~(std::uint64_t{1} << line);
       waiter* w = waiters_[line];
-      waiters_[line] = nullptr;
+      clear_waiter(line);
       w->unregister();
       w->fired = true;
       ex_->post(w->node);
@@ -81,7 +81,7 @@ public:
     ~awaiter() {
       w_.unregister();
       if (w_.src->waiters_[w_.line] == &w_)
-        w_.src->waiters_[w_.line] = nullptr;
+        w_.src->clear_waiter(w_.line);
     }
     bool await_ready() noexcept {
       auto& s = *w_.src;
@@ -101,7 +101,7 @@ public:
       auto& s = *w_.src;
       VTR_ASSERT(s.waiters_[w_.line] == nullptr); // one waiter per line
       w_.node.handle = h;
-      s.waiters_[w_.line] = &w_;
+      s.set_waiter(w_.line, &w_);
       t_.register_callback(w_, &on_cancel);
       return true;
     }
@@ -115,7 +115,7 @@ public:
     static void on_cancel(io::cancel_registration* r) noexcept {
       auto* w = static_cast<waiter*>(r);
       if (w->src->waiters_[w->line] == w) {
-        w->src->waiters_[w->line] = nullptr;
+        w->src->clear_waiter(w->line);
         w->canceled = true;
         w->src->ex_->post(w->node);
       }
@@ -129,18 +129,22 @@ public:
   [[nodiscard]] std::uint64_t polls() const noexcept { return stats_polls_; }
 
 private:
-  std::uint64_t waiting_mask() const noexcept {
-    std::uint64_t m = 0;
-    for (unsigned i = 0; i < max_lines; ++i)
-      if (waiters_[i])
-        m |= std::uint64_t{1} << i;
-    return m;
+  // Lines with a waiter, kept in step with waiters_ so poll() does not scan every line.
+  std::uint64_t waiting_mask() const noexcept { return waiting_; }
+  void set_waiter(unsigned line, waiter* w) noexcept {
+    waiters_[line] = w;
+    waiting_ |= std::uint64_t{1} << line;
+  }
+  void clear_waiter(unsigned line) noexcept {
+    waiters_[line] = nullptr;
+    waiting_ &= ~(std::uint64_t{1} << line);
   }
 
   executor* ex_;
   std::atomic<std::uint64_t> pending_{0};
   std::uint64_t latched_ = 0;
   waiter* waiters_[max_lines]{};
+  std::uint64_t waiting_ = 0;
   std::uint64_t stats_polls_ = 0;
 };
 static_assert(std::atomic<std::uint64_t>::is_always_lock_free);

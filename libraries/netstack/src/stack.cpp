@@ -12,7 +12,8 @@ constexpr std::uint32_t frame_headroom = 0;
 constexpr std::size_t max_frame = 1514;
 
 // Domain-separation constants for the subkeys derived from stack_config::secret.
-constexpr std::uint64_t purpose_isn = 0x69736e, purpose_port = 0x706f7274, purpose_rng = 0x726e67;
+constexpr std::uint64_t purpose_isn = 0x69736e, purpose_port = 0x706f7274, purpose_rng = 0x726e67,
+                        purpose_index = 0x696478;
 constexpr time::duration defend_interval = time::seconds(10);        // RFC 5227 DEFEND_INTERVAL
 constexpr time::duration igmp_unsolicited = time::seconds(10);       // RFC 2236 8.10
 constexpr time::duration igmpv1_router_timeout = time::seconds(400); // RFC 2236 8.12
@@ -24,13 +25,16 @@ constexpr std::uint16_t ephemeral_min = 49152, ephemeral_count = 16384; // RFC 6
 stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_pool,
              std::span<std::byte> tcp_memory) noexcept
     : cfg_(cfg), isn_key_(random::derive(cfg.secret, purpose_isn)),
-      port_key_(random::derive(cfg.secret, purpose_port)), clock_(clock), pool_(&tx_pool),
+      port_key_(random::derive(cfg.secret, purpose_port)),
+      index_key_(random::derive(cfg.secret, purpose_index)), clock_(clock), pool_(&tx_pool),
       rng_(random::derive(cfg.secret, purpose_rng)), tcp_memory_(tcp_memory) {
   icmp_tokens_ = std::uint64_t{cfg_.icmp_error_burst} * 1000;
   challenge_.jitter = [](void* ctx, std::uint32_t bound) noexcept {
     return static_cast<stack*>(ctx)->rng_.below(bound);
   };
   challenge_.jitter_ctx = this;
+  for (auto& e : conn_index_)
+    e = -1;
   VTR_ASSERT(tcp_memory.size() >= tcp_memory_needed(cfg));
   if (cfg_.tcp.mss > 1460)
     cfg_.tcp.mss = 1460;
@@ -123,9 +127,8 @@ time::instant stack::next_deadline() const noexcept {
 
 void stack::recompute_deadline() noexcept {
   time::instant t = arp_.next_deadline();
-  for (auto& c : conns_)
-    if (c.in_use)
-      t = std::min(t, c.c.next_deadline());
+  if (heap_size_ > 0)
+    t = std::min(t, conns_[timer_heap_[0]].timer_at);
   for (auto& r : reasm_)
     t = std::min(t, r.deadline);
   for (auto& g : groups_)
@@ -141,8 +144,16 @@ void stack::service_timers(time::instant now) noexcept {
         send_arp(ethernet::arp_op::request, io::mac_address::broadcast(), cfg_.ip.address, {}, ip);
       },
       [&](io::ipv4_address ip) { flush_pending(ip, std::nullopt); });
-  for (auto& c : conns_) {
-    if (!c.in_use || c.c.next_deadline() > now)
+  // Take the due connections off the heap first, so each runs its timer once per pass.
+  std::uint8_t due[max_connections];
+  std::size_t n = 0;
+  while (heap_size_ > 0 && conns_[timer_heap_[0]].timer_at <= now) {
+    due[n++] = timer_heap_[0];
+    set_timer(conns_[timer_heap_[0]], time::instant::max()); // removes it
+  }
+  for (std::size_t i = 0; i < n; ++i) {
+    auto& c = conns_[due[i]];
+    if (!c.in_use)
       continue;
     c.c.on_timer(now);
     flush_conn(c);
@@ -677,15 +688,13 @@ void stack::on_icmp_error(const ip::icmp::error_info& e) noexcept {
   }
   if (e.protocol == ip::proto::tcp) {
     const io::ipv4_endpoint local{e.original_source, sport}, remote{e.original_destination, dport};
-    for (auto& c : conns_) {
-      if (!c.in_use || c.local != local || c.remote != remote)
-        continue;
-      if (!c.c.on_icmp_error(err, hard, tcp::seq{load_be32(e.transport.data() + 4)})) {
+    if (conn_slot* c = find_conn(local, remote, true)) {
+      if (!c->c.on_icmp_error(err, hard, tcp::seq{load_be32(e.transport.data() + 4)})) {
         ++stats_.icmp_errors_ignored; // RFC 5927: not in the send window
         return;
       }
-      flush_conn(c);
-      after_change(c);
+      flush_conn(*c);
+      after_change(*c);
       return;
     }
   } else if (e.protocol == ip::proto::udp) {
@@ -833,13 +842,11 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
   const io::ipv4_endpoint local{pk.h.destination, s->destination_port},
       remote{pk.h.source, s->source_port};
   const time::instant now = clock_.now();
-  for (auto& c : conns_) {
-    if (c.in_use && c.local == local && c.remote == remote && !c.c.finished()) {
-      c.c.on_segment(*s, now);
-      flush_conn(c);
-      after_change(c);
-      return;
-    }
+  if (conn_slot* c = find_conn(local, remote)) {
+    c->c.on_segment(*s, now);
+    flush_conn(*c);
+    after_change(*c);
+    return;
   }
   // New connection?
   if (s->has(tcp::flag::syn) && !s->has(tcp::flag::ack) && !s->has(tcp::flag::rst)) {
@@ -877,6 +884,7 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
       auto& c = conns_[*idx];
       c.local = local;
       c.remote = remote;
+      index_insert(c);
       c.listener = static_cast<std::int16_t>(li);
       c.c.open_passive(*s, make_isn(local, remote), now);
       flush_conn(c);
@@ -911,7 +919,7 @@ std::optional<std::uint16_t> stack::alloc_conn() noexcept {
   // Reuse a TIME-WAIT connection if every slot is taken.
   for (std::size_t i = 0; i < max_connections; ++i) {
     if (conns_[i].c.current() == tcp::state::time_wait && !conns_[i].attached) {
-      conns_[i].in_use = false;
+      release_conn(conns_[i]);
       return alloc_conn();
     }
   }
@@ -969,7 +977,8 @@ void stack::flush_conn(conn_slot& c) noexcept {
     finish_ipv4(f, ip::proto::tcp, c.local.address, c.remote.address, 64);
     send_ipv4(std::move(f), c.remote.address);
   }
-  next_deadline_ = std::min(next_deadline_, c.c.next_deadline());
+  schedule(c);
+  next_deadline_ = std::min(next_deadline_, c.timer_at);
 }
 
 void stack::after_change(conn_slot& c) noexcept {
@@ -996,8 +1005,123 @@ void stack::after_change(conn_slot& c) noexcept {
 }
 
 void stack::release_conn(conn_slot& c) noexcept {
+  index_erase(c);
+  set_timer(c, time::instant::max());
   c.in_use = false;
   c.listener = -1;
+}
+
+std::size_t stack::index_hash(io::ipv4_endpoint local, io::ipv4_endpoint remote) const noexcept {
+  const std::uint64_t w[2] = {std::uint64_t{local.address.value} << 32 | remote.address.value,
+                              std::uint64_t{local.port} << 16 | remote.port};
+  return static_cast<std::size_t>(random::siphash24_words(index_key_, w)) & (index_size - 1);
+}
+
+void stack::index_insert(conn_slot& c) noexcept {
+  if (c.indexed)
+    return;
+  std::size_t i = index_hash(c.local, c.remote);
+  while (conn_index_[i] >= 0)
+    i = (i + 1) & (index_size - 1); // never full: twice as many buckets as slots
+  conn_index_[i] = static_cast<std::int8_t>(&c - conns_);
+  c.indexed = true;
+}
+
+void stack::index_erase(conn_slot& c) noexcept {
+  if (!c.indexed)
+    return;
+  c.indexed = false;
+  const auto me = static_cast<std::int8_t>(&c - conns_);
+  std::size_t i = index_hash(c.local, c.remote);
+  while (conn_index_[i] != me)
+    i = (i + 1) & (index_size - 1);
+  // Backward-shift deletion: move later entries of the run into the hole when their home
+  // bucket allows it, so lookups never need tombstones.
+  for (std::size_t j = (i + 1) & (index_size - 1);; j = (j + 1) & (index_size - 1)) {
+    if (conn_index_[j] < 0)
+      break;
+    const auto& o = conns_[conn_index_[j]];
+    const std::size_t home = index_hash(o.local, o.remote);
+    // Movable if home is not in the cyclic range (i, j].
+    const bool in_range = i <= j ? (home > i && home <= j) : (home > i || home <= j);
+    if (!in_range) {
+      conn_index_[i] = conn_index_[j];
+      i = j;
+    }
+  }
+  conn_index_[i] = -1;
+}
+
+stack::conn_slot* stack::find_conn(io::ipv4_endpoint local, io::ipv4_endpoint remote,
+                                   bool finished_too) noexcept {
+  for (std::size_t i = index_hash(local, remote); conn_index_[i] >= 0;
+       i = (i + 1) & (index_size - 1)) {
+    auto& c = conns_[conn_index_[i]];
+    if (c.in_use && c.local == local && c.remote == remote && (finished_too || !c.c.finished()))
+      return &c;
+  }
+  return nullptr;
+}
+
+void stack::schedule(conn_slot& c) noexcept {
+  set_timer(c, c.in_use ? c.c.next_deadline() : time::instant::max());
+}
+
+void stack::set_timer(conn_slot& c, time::instant t) noexcept {
+  c.timer_at = t;
+  if (c.heap_pos < 0) {
+    if (t == time::instant::max())
+      return;
+    c.heap_pos = static_cast<std::int8_t>(heap_size_);
+    timer_heap_[heap_size_++] = static_cast<std::uint8_t>(&c - conns_);
+    heap_up(static_cast<std::size_t>(c.heap_pos));
+    return;
+  }
+  const auto pos = static_cast<std::size_t>(c.heap_pos);
+  if (t == time::instant::max()) { // remove: move the last entry here and restore order
+    const std::size_t last = --heap_size_;
+    c.heap_pos = -1;
+    if (pos != last) {
+      timer_heap_[pos] = timer_heap_[last];
+      conns_[timer_heap_[pos]].heap_pos = static_cast<std::int8_t>(pos);
+      heap_up(pos);
+      heap_down(static_cast<std::size_t>(conns_[timer_heap_[pos]].heap_pos));
+    }
+    return;
+  }
+  heap_up(pos);
+  heap_down(static_cast<std::size_t>(c.heap_pos));
+}
+
+void stack::heap_swap(std::size_t a, std::size_t b) noexcept {
+  std::swap(timer_heap_[a], timer_heap_[b]);
+  conns_[timer_heap_[a]].heap_pos = static_cast<std::int8_t>(a);
+  conns_[timer_heap_[b]].heap_pos = static_cast<std::int8_t>(b);
+}
+
+void stack::heap_up(std::size_t i) noexcept {
+  while (i > 0) {
+    const std::size_t parent = (i - 1) / 2;
+    if (conns_[timer_heap_[parent]].timer_at <= conns_[timer_heap_[i]].timer_at)
+      break;
+    heap_swap(i, parent);
+    i = parent;
+  }
+}
+
+void stack::heap_down(std::size_t i) noexcept {
+  for (;;) {
+    const std::size_t l = 2 * i + 1, r = l + 1;
+    std::size_t m = i;
+    if (l < heap_size_ && conns_[timer_heap_[l]].timer_at < conns_[timer_heap_[m]].timer_at)
+      m = l;
+    if (r < heap_size_ && conns_[timer_heap_[r]].timer_at < conns_[timer_heap_[m]].timer_at)
+      m = r;
+    if (m == i)
+      return;
+    heap_swap(i, m);
+    i = m;
+  }
 }
 
 void stack::detach_conn(handle_id id) noexcept {
@@ -1108,6 +1232,7 @@ void tcp_stream::set_quickack(bool on) noexcept {
 void tcp_stream::set_keepalive(bool on) noexcept {
   if (auto* c = s_ ? s_->conn(id_) : nullptr) {
     c->c.set_keepalive(on, s_->now());
+    s_->schedule(*c);
     s_->recompute_deadline();
   }
 }
@@ -1287,6 +1412,7 @@ bool stack::connect_awaiter::await_ready() noexcept {
   id_ = {*idx, c.generation};
   c.local = {s_->cfg_.ip.address, port};
   c.remote = to_;
+  s_->index_insert(c);
   c.connecting = true;
   c.c.open_active(s_->make_isn(c.local, c.remote), s_->now());
   started_ = true;

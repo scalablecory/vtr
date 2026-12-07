@@ -402,7 +402,10 @@ private:
     io::ipv4_endpoint local{}, remote{};
     std::uint16_t generation = 0;
     std::int16_t listener = -1;
-    time::instant opened{}; // when the slot was taken (SYN eviction order)
+    time::instant opened{};                        // when the slot was taken (SYN eviction order)
+    time::instant timer_at = time::instant::max(); // its key in the timer heap
+    std::int8_t heap_pos = -1;                     // index in timer_heap_, -1 if not there
+    bool indexed = false;                          // in the 4-tuple index
     bool in_use = false;
     bool attached = false;   // an application handle refers to it
     bool queued = false;     // in a listener's accept backlog
@@ -523,12 +526,26 @@ private:
   std::uint16_t ephemeral_port(io::ipv4_endpoint to) noexcept;
   void service_timers(time::instant now) noexcept;
   void recompute_deadline() noexcept;
+  // Connection lookup by 4-tuple through an open-addressing index keyed with SipHash (a
+  // secret key, so remote peers cannot aim collisions), and connection timers in a binary
+  // heap: per-packet and per-poll work does not grow with the slot count.
+  std::size_t index_hash(io::ipv4_endpoint local, io::ipv4_endpoint remote) const noexcept;
+  void index_insert(conn_slot& c) noexcept;
+  void index_erase(conn_slot& c) noexcept;
+  // The live connection for the 4-tuple (or, with `finished_too`, any indexed one).
+  conn_slot* find_conn(io::ipv4_endpoint local, io::ipv4_endpoint remote,
+                       bool finished_too = false) noexcept;
+  void schedule(conn_slot& c) noexcept; // re-keys c in the timer heap from its deadline
+  void set_timer(conn_slot& c, time::instant t) noexcept; // max() removes it
+  void heap_swap(std::size_t a, std::size_t b) noexcept;
+  void heap_up(std::size_t i) noexcept;
+  void heap_down(std::size_t i) noexcept;
 
   udp_slot* udp(detail::handle_id id) noexcept;
   bool accepts(io::ipv4_address dst, bool l2_multicast) const noexcept;
 
   stack_config cfg_;
-  random::key isn_key_, port_key_;
+  random::key isn_key_, port_key_, index_key_;
   time::clock_ref clock_;
   buffer_pool* pool_;
   transmit_fn transmit_ = nullptr;
@@ -537,6 +554,11 @@ private:
   ethernet::neighbor_cache<16> arp_;
   pending_frame pending_[detail::arp_pending]{};
   conn_slot conns_[detail::max_connections]{};
+  static constexpr std::size_t index_size = 2 * detail::max_connections; // a power of two
+  static_assert((index_size & (index_size - 1)) == 0 && detail::max_connections < 127);
+  std::int8_t conn_index_[index_size]; // slot numbers, -1 empty; set in the constructor
+  std::uint8_t timer_heap_[detail::max_connections]{};
+  std::uint8_t heap_size_ = 0;
   listener_slot listeners_[detail::max_listeners]{};
   udp_slot udps_[detail::max_udp]{};
   group_slot groups_[detail::max_groups]{};

@@ -14,6 +14,13 @@ UDP sockets and TCP listeners/streams that satisfy the async-io concepts
 `packet_device` (`vtr/net/device.hpp`). TCP ISNs (RFC 6528) and ephemeral ports (RFC 6056)
 are keyed by `stack_config::secret`.
 
+## Benchmarks
+`netstack_bench`, linux-clang (RelWithDebInfo), Intel Core i7-4810MQ (Haswell, 2.8 GHz,
+not pinned), 2026-12-07: TCP pure ACK input 177 ns with 1 connection and 204 ns with 32
+(keyed index lookup, checksum, state machine), `poll()` 5.5 ns with 1 or 32 idle
+connections (timer heap), ARP request answered 119 ns, segment to no connection answered
+with RST 193 ns.
+
 ## Ownership and lifetime
 The stack owns connection, listener and socket slots (fixed counts) and the TCP ring
 memory passed at construction. Handles are (index, generation) pairs; operations on a
