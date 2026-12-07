@@ -101,7 +101,7 @@ function(vtr_library)
     add_library(${t} STATIC ${A_SOURCES})
     target_include_directories(${t} PUBLIC
       $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
-    target_link_libraries(${t} PUBLIC ${dep_targets} PRIVATE vtr_warnings vtr_profile)
+    target_link_libraries(${t} PUBLIC ${dep_targets} PRIVATE $<BUILD_INTERFACE:vtr_warnings> $<BUILD_INTERFACE:vtr_profile>)
     target_compile_features(${t} PUBLIC cxx_std_23)
   endif()
   add_library(vtr::${A_NAME} ALIAS ${t})

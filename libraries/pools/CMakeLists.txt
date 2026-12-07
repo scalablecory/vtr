@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-pools VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
+
+vtr_library(NAME pools KIND portable HEADER_ONLY DEPS core buffer)
+vtr_test(NAME pools_test SOURCES tests/pools_test.cpp DEPS pools)
+vtr_benchmark(NAME pools_bench SOURCES benchmarks/pools_bench.cpp DEPS pools)

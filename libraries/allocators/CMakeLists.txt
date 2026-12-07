@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-allocators VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
+
+vtr_library(NAME allocators KIND portable HEADER_ONLY DEPS core)
+vtr_test(NAME allocators_test SOURCES tests/allocators_test.cpp DEPS allocators)
+vtr_benchmark(NAME allocators_bench SOURCES benchmarks/allocators_bench.cpp DEPS allocators)

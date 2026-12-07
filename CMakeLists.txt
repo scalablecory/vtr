@@ -4,8 +4,8 @@ include(cmake/vtr.cmake)
 
 # Every component is added through vtr_require so dependency order does not matter and
 # standalone builds use the same code path.
-set(VTR_PORTABLE_COMPONENTS core)
-set(VTR_HOSTED_COMPONENTS)
+set(VTR_PORTABLE_COMPONENTS core coro time buffer pools allocators)
+set(VTR_HOSTED_COMPONENTS allocators-hosted)
 set(VTR_NATIVE_COMPONENTS x86_64-uefi)
 
 foreach(c IN LISTS VTR_PORTABLE_COMPONENTS)
