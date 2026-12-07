@@ -337,6 +337,8 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
         have_rtt_ = true;
         rto_ = std::clamp(srtt_ + std::max(time::milliseconds(1), time::duration{4 * rttvar_.ns}),
                           cfg_.rto_min, cfg_.rto_max);
+        stats_.srtt = srtt_;
+        stats_.rto = rto_;
       }
       after_handshake_timeout();
       state_ = state::established;

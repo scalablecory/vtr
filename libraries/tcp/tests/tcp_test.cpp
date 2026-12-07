@@ -612,3 +612,26 @@ TEST_CASE("tcp: after a SYN or SYN-ACK timeout the RTO starts data at 3 s (RFC 6
     CHECK(h.c[0].stats().rto < seconds(3));
   }
 }
+
+TEST_CASE("tcp: RTO from RTT samples, backoff and Karn's rule (RFC 6298)") {
+  tcp::config cfg = test_config();
+  cfg.rto_min = milliseconds(1); // expose the formula
+  cfg.quickack = true;           // no delayed ACK inflating the samples
+  harness h(cfg, cfg);
+  h.connect(); // the handshake's sample: 10 ms round trip
+  CHECK(h.c[0].stats().srtt == milliseconds(10));
+  CHECK(h.c[0].stats().rto == milliseconds(30)); // SRTT + 4 * RTTVAR (R/2)
+  // The first data segment is lost: the timer doubles the RTO (5.5)...
+  h.w.drop_nth = 1;
+  const auto data = pattern(100, 1);
+  h.c[0].write(data);
+  REQUIRE(h.run_until([&] { return h.c[0].stats().timeouts == 1; }));
+  CHECK(h.c[0].stats().rto == milliseconds(60));
+  // ...and the ACK of the retransmission gives no sample (Karn, 3): the RTO stays.
+  REQUIRE(h.run_until([&] { return h.c[0].unsent_or_unacked() == 0; }));
+  CHECK(h.c[0].stats().rto == milliseconds(60));
+  // A segment sent once is timed again.
+  h.c[0].write(data);
+  REQUIRE(h.run_until([&] { return h.c[0].unsent_or_unacked() == 0; }));
+  CHECK(h.c[0].stats().rto < milliseconds(60));
+}
