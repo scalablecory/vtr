@@ -12,8 +12,6 @@ import http.client
 import os
 import re
 import shutil
-import socket
-import struct
 import subprocess
 import sys
 import tempfile
@@ -32,63 +30,6 @@ def fail(msg, logs=()):
     for title, text in logs:
         sys.stderr.write('--- %s ---\n%s\n' % (title, text))
     sys.exit('M1 FAILED: ' + msg)
-
-
-def mdns_query(name, timeout=1.0):
-    """One legacy unicast mDNS query (RFC 6762 6.7) from an unconnected socket, so replies
-    from the responder's unicast address are accepted (dig connects its socket to the
-    group address and so never sees them). Returns the A address or None."""
-    qid = 0x5a5a
-    q = struct.pack('!HHHHHH', qid, 0, 1, 0, 0, 0)
-    for label in (name + '.local').split('.'):
-        q += bytes([len(label)]) + label.encode()
-    q += b'\x00' + struct.pack('!HH', 1, 1)
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.settimeout(timeout)
-    try:
-        s.sendto(q, ('224.0.0.251', 5353))
-        while True:
-            data, _ = s.recvfrom(2048)
-            rid, flags, qd, an = struct.unpack('!HHHH', data[:8])
-            if rid != qid or not flags & 0x8000 or an == 0:
-                continue
-            pos = 12
-
-            def skip_name(p):
-                while True:
-                    n = data[p]
-                    if n & 0xc0 == 0xc0:
-                        return p + 2
-                    if n == 0:
-                        return p + 1
-                    p += 1 + n
-            for _ in range(qd):
-                pos = skip_name(pos) + 4
-            for _ in range(an):
-                pos = skip_name(pos)
-                typ, _cls, _ttl, rdlen = struct.unpack('!HHIH', data[pos:pos + 10])
-                pos += 10
-                if typ == 1 and rdlen == 4:
-                    return socket.inet_ntoa(data[pos:pos + 4])
-                pos += rdlen
-    except socket.timeout:
-        return None
-    finally:
-        s.close()
-
-
-def resolve(name, deadline):
-    while time.time() < deadline:
-        addr = mdns_query(name)
-        if addr:
-            # Cross-check with an independent client: dig, unicast to the responder.
-            r = subprocess.run(['dig', '+short', '+time=2', '+tries=1', '-p', '5353', '@' + addr,
-                                name + '.local'], capture_output=True, text=True)
-            if r.stdout.strip() != addr:
-                raise RuntimeError('dig @%s disagrees: %r %r' % (addr, r.stdout, r.stderr))
-            return addr
-        time.sleep(0.2)
-    raise RuntimeError('mDNS resolution of %s.local timed out' % name)
 
 
 def get(url):
@@ -137,7 +78,7 @@ def main():
             procs.append(('app', app, out))
 
         deadline = time.time() + 60
-        addr = resolve(NAME, deadline)
+        addr = netns.resolve(NAME, deadline)  # legacy unicast query, cross-checked with dig
         t_resolved = time.time() - started
         if kind != 'linux-sockets' and not addr.startswith('192.168.100.'):
             raise RuntimeError('resolved to %s, not a DHCP address' % addr)

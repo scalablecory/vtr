@@ -5,6 +5,8 @@ Call reexec_in_netns() first thing in a test script; it re-executes the script u
 the functions below. See CLAUDE.md for the background.
 """
 import os
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -46,6 +48,66 @@ def _shim(tmp):
     subprocess.run(['cc', '-shared', '-fPIC', '-o', so, os.path.join(HERE, 'nosetgroups.c')],
                    check=True)
     return so
+
+
+def mdns_query(name, timeout=1.0):
+    """One legacy unicast mDNS query (RFC 6762 6.7) for `<name>.local` A, from an
+    unconnected socket, so replies from the responder's unicast address are accepted (dig
+    connects its socket to the group address and so never sees them). Returns the address
+    as a string, or None."""
+    qid = 0x5a5a
+    q = struct.pack('!HHHHHH', qid, 0, 1, 0, 0, 0)
+    for label in (name + '.local').split('.'):
+        q += bytes([len(label)]) + label.encode()
+    q += b'\x00' + struct.pack('!HH', 1, 1)
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(timeout)
+
+    def skip_name(data, p):
+        while True:
+            n = data[p]
+            if n & 0xc0 == 0xc0:
+                return p + 2
+            if n == 0:
+                return p + 1
+            p += 1 + n
+    try:
+        s.sendto(q, ('224.0.0.251', 5353))
+        while True:
+            data, _ = s.recvfrom(2048)
+            rid, flags, qd, an = struct.unpack('!HHHH', data[:8])
+            if rid != qid or not flags & 0x8000 or an == 0:
+                continue
+            pos = 12
+            for _ in range(qd):
+                pos = skip_name(data, pos) + 4
+            for _ in range(an):
+                pos = skip_name(data, pos)
+                typ, _cls, _ttl, rdlen = struct.unpack('!HHIH', data[pos:pos + 10])
+                pos += 10
+                if typ == 1 and rdlen == 4:
+                    return socket.inet_ntoa(data[pos:pos + 4])
+                pos += rdlen
+    except (socket.timeout, OSError):
+        return None
+    finally:
+        s.close()
+
+
+def resolve(name, deadline, cross_check=True):
+    """Polls mDNS until `name.local` resolves or `deadline` (time.time()) passes. With
+    cross_check, confirms the answer with dig sent unicast to the responder."""
+    while time.time() < deadline:
+        addr = mdns_query(name)
+        if addr:
+            if cross_check:
+                r = subprocess.run(['dig', '+short', '+time=2', '+tries=1', '-p', '5353',
+                                    '@' + addr, name + '.local'], capture_output=True, text=True)
+                if r.stdout.strip() != addr:
+                    raise RuntimeError('dig @%s disagrees: %r %r' % (addr, r.stdout, r.stderr))
+            return addr
+        time.sleep(0.2)
+    raise RuntimeError('mDNS resolution of %s.local timed out' % name)
 
 
 class Dnsmasq:
