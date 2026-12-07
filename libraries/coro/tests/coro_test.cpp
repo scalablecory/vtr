@@ -44,9 +44,13 @@ vtr::task<void> waits(manual_event& e, int& stage) {
 
 vtr::task<int> pooled(std::allocator_arg_t, vtr::frame_resource&, int x) { co_return x + 1; }
 
-vtr::task<void> uses_pool(vtr::frame_resource& r, int* out) {
-  *out = co_await pooled(std::allocator_arg, r, 41);
+// Not inlined, so the optimizer cannot elide the child frame into the parent's (HALO,
+// which clang does at -O2): the test needs the allocation to actually happen.
+[[gnu::noinline]] vtr::task<int> make_pooled(vtr::frame_resource& r, int x) {
+  return pooled(std::allocator_arg, r, x);
 }
+
+vtr::task<void> uses_pool(vtr::frame_resource& r, int* out) { *out = co_await make_pooled(r, 41); }
 
 } // namespace
 
