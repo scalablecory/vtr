@@ -51,6 +51,9 @@ struct stack_config {
   // limited by a token bucket (decision 0022).
   unsigned icmp_errors_per_second = 10;
   unsigned icmp_error_burst = 10;
+  // Challenge ACKs (RFC 5961) across all connections: at most this many per window.
+  unsigned challenge_acks_per_window = 10;
+  time::duration challenge_ack_window = time::seconds(1);
   // Fragments of one datagram must all arrive within this time (decision 0022).
   time::duration reassembly_timeout = time::seconds(30);
 };

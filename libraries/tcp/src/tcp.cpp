@@ -168,16 +168,16 @@ void connection::reset(std::span<std::byte> rx, std::span<std::byte> tx, const c
 void connection::open_active(seq iss, time::instant now) noexcept {
   (void)now;
   iss_ = iss;
-  snd_una_ = snd_nxt_ = snd_max_ = iss;
+  snd_una_ = snd_nxt_ = snd_max_ = recover_ = iss;
   data_seq_ = iss + 1;
   ws_offered_ = cfg_.window_scaling;
-  cc_.init(mss_);
+  cc_.init(mss_, cfg_.initial_window);
   state_ = state::syn_sent;
 }
 
 void connection::open_passive(const segment& syn, seq iss, time::instant now) noexcept {
   iss_ = iss;
-  snd_una_ = snd_nxt_ = snd_max_ = iss;
+  snd_una_ = snd_nxt_ = snd_max_ = recover_ = iss;
   data_seq_ = iss + 1;
   irs_ = syn.sequence;
   rcv_nxt_ = syn.sequence + 1;
@@ -195,7 +195,7 @@ void connection::open_passive(const segment& syn, seq iss, time::instant now) no
   note_activity(now);
   snd_wl1_ = syn.sequence;
   snd_wl2_ = iss;
-  cc_.init(mss_);
+  cc_.init(mss_, cfg_.initial_window);
   state_ = state::syn_received;
 }
 
@@ -318,7 +318,7 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
       ws_offered_ = false;
       snd_shift_ = rcv_shift_ = 0;
     }
-    cc_.init(mss_);
+    cc_.init(mss_, cfg_.initial_window);
     note_activity(now);
     if (ack_ok) {
       snd_una_ = s.acknowledgment;
@@ -412,10 +412,11 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
 // backed-off RTO; when data transmission begins, the RTO is re-initialized to 3 s if the
 // initial RTO was shorter.
 void connection::after_handshake_timeout() noexcept {
-  if (!syn_timed_out_ || have_rtt_)
+  if (!syn_timed_out_)
     return;
   syn_timed_out_ = false;
-  if (cfg_.rto_initial < time::seconds(3)) {
+  cc_.init(mss_, 1); // RFC 5681 3.1: one segment after a lost SYN or SYN-ACK
+  if (!have_rtt_ && cfg_.rto_initial < time::seconds(3)) {
     rto_ = time::seconds(3);
     stats_.rto = rto_;
   }
@@ -442,7 +443,8 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
   const std::uint32_t seg_wnd = std::uint32_t{s.window} << snd_shift_;
   const bool window_changed = seg_wnd != snd_wnd_;
   if (a > snd_una_) {
-    const std::uint32_t acked = static_cast<std::uint32_t>(a - snd_una_);
+    // The SYN's sequence number is not data: its ACK grows no window (RFC 5681 3.1).
+    const std::uint32_t acked = static_cast<std::uint32_t>(a - snd_una_) - (snd_una_ == iss_);
     // Data bytes acknowledged.
     seq data_ack = a > data_end() ? data_end() : a;
     if (data_ack > data_seq_) {
@@ -480,16 +482,20 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
       } else {
         retransmit_one_ = true; // NewReno partial ACK (RFC 6582)
       }
-    } else {
+    } else if (acked > 0) {
       cc_.on_ack(acked, mss_);
     }
     dup_acks_ = 0;
   } else if (a == snd_una_ && s.payload.empty() && !s.has(flag::syn) && !s.has(flag::fin) &&
              !window_changed && flight() > 0) {
     ++stats_.dup_acks;
-    ++dup_acks_;
-    if (dup_acks_ == 3 && !in_recovery_) {
-      cc_.on_triple_dup_ack(flight(), mss_);
+    if (++dup_acks_ == 1)
+      flight_at_dup_ = flight();
+    // After a timeout, duplicate ACKs below `recover` come from the go-back-N
+    // retransmissions and start no fast retransmit (RFC 6582 3.2 step 2).
+    if (dup_acks_ == 3 && !in_recovery_ && a >= recover_) {
+      // Limited transmit's segments are not counted (RFC 5681 3.2 step 2).
+      cc_.on_triple_dup_ack(flight_at_dup_, mss_);
       in_recovery_ = true;
       recover_ = snd_max_;
       retransmit_one_ = true;
@@ -675,6 +681,7 @@ void connection::on_timer(time::instant now) noexcept {
       ++stats_.timeouts;
       cc_.on_timeout(flight(), mss_);
       in_recovery_ = false;
+      recover_ = snd_max_; // RFC 6582 3.2 step 4
       dup_acks_ = 0;
       snd_nxt_ = snd_una_;
       rtt_active_ = false; // Karn
@@ -784,7 +791,14 @@ std::optional<outgoing> connection::next_output(time::instant now) noexcept {
       }
     }
     if (snd_nxt_ < end) {
-      const std::uint32_t usable = std::min(snd_wnd_, cc_.window());
+      // Restart after idle (RFC 5681 4.1): no new data for longer than an RTO.
+      if (flight() == 0 && last_send_ != time::instant::max() && now - last_send_ > rto_)
+        cc_.on_idle(cfg_.initial_window * mss_);
+      // Limited transmit (RFC 3042, RFC 5681 3.2): the first two duplicate ACKs each let
+      // one new segment out beyond cwnd, without changing it.
+      const std::uint32_t limited =
+          !in_recovery_ && dup_acks_ < 3 && snd_nxt_ == snd_max_ ? dup_acks_ * mss_ : 0;
+      const std::uint32_t usable = std::min(snd_wnd_, cc_.window() + limited);
       const std::uint32_t in_flight = static_cast<std::uint32_t>(snd_nxt_ - snd_una_);
       const std::uint32_t can = usable > in_flight ? usable - in_flight : 0;
       const auto avail = static_cast<std::uint32_t>(end - snd_nxt_);
@@ -836,6 +850,7 @@ std::optional<outgoing> connection::next_output(time::instant now) noexcept {
         snd_nxt_ += n;
         if (snd_max_ < snd_nxt_)
           snd_max_ = snd_nxt_;
+        last_send_ = now;
         arm_rto(now);
         return o;
       }

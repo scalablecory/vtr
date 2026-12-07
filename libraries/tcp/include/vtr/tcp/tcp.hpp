@@ -112,19 +112,20 @@ private:
 // compile time (no runtime dispatch).
 template <class C>
 concept congestion_controller = requires(C& c, std::uint32_t n, std::uint32_t mss) {
-  c.init(mss);
+  c.init(mss, n);                // initial window of n segments
   c.on_ack(n, mss);              // n new bytes acknowledged, not in recovery
   c.on_triple_dup_ack(n, mss);   // n = flight size; enters fast recovery
   c.on_dup_ack_in_recovery(mss); // inflate
   c.on_recovery_exit();          // new ACK ended recovery
   c.on_timeout(n, mss);          // n = flight size
+  c.on_idle(n);                  // restart window n bytes after an idle period
   { c.window() } -> std::same_as<std::uint32_t>;
 };
 
 class reno {
 public:
-  void init(std::uint32_t mss) noexcept {
-    cwnd_ = 10 * mss; // RFC 6928 initial window
+  void init(std::uint32_t mss, std::uint32_t segments) noexcept {
+    cwnd_ = segments * mss;
     ssthresh_ = 0xffffffffu;
   }
   void on_ack(std::uint32_t n, std::uint32_t mss) noexcept {
@@ -143,6 +144,9 @@ public:
     ssthresh_ = std::max(flight / 2, 2 * mss);
     cwnd_ = mss;
   }
+  void on_idle(std::uint32_t restart_window) noexcept {
+    cwnd_ = std::min(cwnd_, restart_window); // RFC 5681 4.1
+  }
   [[nodiscard]] std::uint32_t window() const noexcept { return cwnd_; }
   [[nodiscard]] std::uint32_t ssthresh() const noexcept { return ssthresh_; }
 
@@ -152,22 +156,24 @@ private:
 };
 static_assert(congestion_controller<reno>);
 
-// Limits challenge ACKs across all connections of a stack (RFC 5961 section 7). A window of
-// one second holds `per_second` challenge ACKs; `jitter`, if set, varies the budget of each
-// window (the shared counter is otherwise a side channel, CVE-2016-5696).
+// Limits challenge ACKs across all connections of a stack (RFC 5961 section 7). Each
+// `window` (one second by default) holds `per_window` challenge ACKs; both are tunable, as
+// section 7 asks. `jitter`, if set, varies the budget of each window (the shared counter is
+// otherwise a side channel, CVE-2016-5696).
 class challenge_limiter {
 public:
-  unsigned per_second = 10;
+  unsigned per_window = 10;
+  time::duration window = time::seconds(1);
   std::uint32_t (*jitter)(void* ctx, std::uint32_t bound) noexcept = nullptr;
   void* jitter_ctx = nullptr;
   std::uint64_t allowed = 0, suppressed = 0;
 
   bool allow(time::instant now) noexcept {
     if (now >= window_end_) {
-      window_end_ = now + time::seconds(1);
-      budget_ = per_second;
-      if (jitter && per_second > 1) // uniform in [per_second/2, per_second*3/2)
-        budget_ = per_second / 2 + jitter(jitter_ctx, per_second);
+      window_end_ = now + window;
+      budget_ = per_window;
+      if (jitter && per_window > 1) // uniform in [per_window/2, per_window*3/2)
+        budget_ = per_window / 2 + jitter(jitter_ctx, per_window);
     }
     if (budget_ == 0) {
       ++suppressed;
@@ -189,6 +195,10 @@ struct config {
   // make us send a response one byte per segment and hold a connection slot for minutes
   // (the low-MSS resource exhaustion of CVE-2019-11479; Linux's tcp_min_snd_mss is 48).
   std::uint16_t min_mss = 64;
+  // Initial congestion window in segments: 10 per RFC 6928 (as Linux), above RFC 5681's
+  // bound of 2 to 4 (decision 0022); set 4 or fewer for RFC 5681 alone. After a lost SYN
+  // or SYN-ACK it is one segment (RFC 5681 3.1).
+  std::uint32_t initial_window = 10;
   time::duration rto_initial = time::seconds(1);
   time::duration rto_min = time::milliseconds(200);
   time::duration rto_max = time::seconds(60);
@@ -207,7 +217,9 @@ struct config {
   // Delayed ACKs (RFC 1122 4.2.3.2) unless `quickack`: at most `delayed_ack` late, and an
   // ACK for at least every second full-sized segment.
   bool quickack = false;
-  time::duration delayed_ack = time::milliseconds(200);
+  // 40 ms (Linux's minimum), well under `rto_min`: a 200 ms delay would let a peer with a
+  // 200 ms RTO floor time out on a lone tail segment before our ACK leaves.
+  time::duration delayed_ack = time::milliseconds(40);
   // Window scaling is offered on SYNs and used if the peer offers it too (RFC 7323).
   bool window_scaling = true;
   // Keep-alive (RFC 1122 4.2.3.6): off by default; when on, probes after `keepalive_idle`
@@ -381,7 +393,9 @@ private:
   time::duration srtt_{}, rttvar_{};
   bool have_rtt_ = false;
   bool rtt_active_ = false;
-  bool syn_timed_out_ = false; // RFC 6298 5.7
+  bool syn_timed_out_ = false;      // RFC 6298 5.7, RFC 5681 3.1
+  std::uint32_t flight_at_dup_ = 0; // at the first duplicate ACK (RFC 3042 limited transmit)
+  time::instant last_send_ = time::instant::max(); // of new data (RFC 5681 4.1)
   seq rtt_seq_{};
   time::instant rtt_start_{};
   unsigned retries_ = 0;

@@ -431,8 +431,8 @@ TEST_CASE("tcp: ACKs are delayed for one small segment, immediate for two full o
     auto d = pattern(10, 10);
     h.c[0].write(d);
     REQUIRE(h.run_until([&] { return h.c[0].unsent_or_unacked() == 0; }));
-    CHECK(h.now - start >= milliseconds(200));
-    CHECK(h.now - start < milliseconds(250));
+    CHECK(h.now - start >= milliseconds(40)); // the default delay, plus two 5 ms hops
+    CHECK(h.now - start <= milliseconds(50));
     CHECK_EQ(h.c[1].stats().delayed_acks, 1u);
   }
   {
@@ -475,7 +475,7 @@ TEST_CASE("tcp: an out-of-order segment is acknowledged at once") {
 
 TEST_CASE("tcp: challenge ACKs share a per-second budget") {
   tcp::challenge_limiter lim;
-  lim.per_second = 2;
+  lim.per_window = 2;
   harness h(test_config(), test_config(), 8192, 8192, 8192, &lim);
   h.connect();
   std::byte buf[16]{};
@@ -634,4 +634,143 @@ TEST_CASE("tcp: RTO from RTT samples, backoff and Karn's rule (RFC 6298)") {
   h.c[0].write(data);
   REQUIRE(h.run_until([&] { return h.c[0].unsent_or_unacked() == 0; }));
   CHECK(h.c[0].stats().rto < milliseconds(60));
+}
+
+TEST_CASE("tcp: blind RST, SYN and ACK injection (RFC 5961)") {
+  harness h;
+  h.connect();
+  std::byte buf[16]{};
+  h.c[0].write(std::span(buf, 10));
+  auto out = h.c[0].next_output(h.now);
+  REQUIRE(out.has_value());
+  const tcp::segment base = out->seg; // carries side 1's RCV.NXT and SND.NXT
+  // A RST outside the window is dropped silently (3.2): no challenge, no reset.
+  tcp::segment rst = base;
+  rst.flags = tcp::flag::rst;
+  rst.payload = {};
+  rst.sequence = rst.sequence + 1000000;
+  h.c[1].on_segment(rst, h.now);
+  CHECK(h.c[1].current() == tcp::state::established);
+  CHECK_EQ(h.c[1].stats().challenge_acks, 0u);
+  CHECK(!h.c[1].next_output(h.now).has_value());
+  // A SYN in a synchronized state, in window or not, gets a challenge ACK (4.2).
+  tcp::segment syn = base;
+  syn.flags = tcp::flag::syn;
+  syn.payload = {};
+  h.c[1].on_segment(syn, h.now);
+  CHECK(h.c[1].current() == tcp::state::established);
+  CHECK_EQ(h.c[1].stats().challenge_acks, 1u);
+  auto ack = h.c[1].next_output(h.now);
+  REQUIRE(ack.has_value());
+  CHECK(ack->seg.flags == tcp::flag::ack);
+  // An ACK older than SND.UNA - MAX.SND.WND is dropped with a challenge (5.2).
+  tcp::segment old = base;
+  old.payload = {};
+  old.acknowledgment = old.acknowledgment - 1000000;
+  h.c[1].on_segment(old, h.now);
+  CHECK_EQ(h.c[1].stats().challenge_acks, 2u);
+  // A RST at exactly RCV.NXT resets the connection (3.2 step 2).
+  rst.sequence = base.sequence;
+  h.c[1].on_segment(rst, h.now);
+  CHECK(h.c[1].current() == tcp::state::closed);
+}
+
+TEST_CASE("tcp: the challenge ACK budget and window are tunable (RFC 5961 7)") {
+  tcp::challenge_limiter lim;
+  lim.per_window = 1;
+  lim.window = milliseconds(100);
+  instant t{};
+  CHECK(lim.allow(t));
+  CHECK(!lim.allow(t + milliseconds(99)));
+  CHECK(lim.allow(t + milliseconds(100)));
+  CHECK_EQ(lim.suppressed, 1u);
+}
+
+TEST_CASE("tcp: congestion window rules of RFC 5681") {
+  {
+    harness h; // the ACK of the SYN-ACK does not grow cwnd (3.1)
+    h.connect();
+    CHECK_EQ(h.c[0].cwnd(), 10000u);
+    CHECK_EQ(h.c[1].cwnd(), 10000u);
+  }
+  {
+    harness h; // a lost SYN leaves an initial window of one segment (3.1)
+    h.c[0].open_active({1000}, h.now);
+    h.flush(0);
+    h.w.q.clear();
+    h.now = h.c[0].next_deadline();
+    h.c[0].on_timer(h.now);
+    h.flush(0);
+    packet p = std::move(h.w.q.front());
+    h.w.q.pop_front();
+    h.now = p.at;
+    auto syn = tcp::parse(p.bytes, A, B, true);
+    REQUIRE(syn.has_value());
+    h.c[1].open_passive(*syn, {5000}, h.now);
+    REQUIRE(h.run_until([&] { return h.c[0].current() == tcp::state::established; }));
+    CHECK_EQ(h.c[0].cwnd(), 1000u);
+  }
+  {
+    harness h; // restart after idle: cwnd falls back to the initial window (4.1)
+    h.connect();
+    const auto data = pattern(30000, 2);
+    h.c[0].write(data);
+    REQUIRE(h.run_until([&] {
+      std::byte sink[4096];
+      while (h.c[1].read(sink) > 0) {
+      }
+      return h.c[0].unsent_or_unacked() == 0;
+    }));
+    CHECK(h.c[0].cwnd() > 10000u);
+    h.now = h.now + seconds(5);
+    h.c[0].write(std::span(data).first(100));
+    REQUIRE(h.c[0].next_output(h.now).has_value());
+    CHECK_EQ(h.c[0].cwnd(), 10000u);
+  }
+  {
+    // Limited transmit (3.2, RFC 3042): with a 2-segment window and the first segment
+    // lost, the first two duplicate ACKs each release a new segment, so a third duplicate
+    // ACK arrives and fast retransmit repairs the loss without a timeout.
+    tcp::config cfg = test_config();
+    cfg.initial_window = 2;
+    harness h(cfg, cfg);
+    h.connect();
+    h.w.drop_nth = 1;
+    const auto data = pattern(4000, 3);
+    h.c[0].write(data);
+    REQUIRE(h.run_until([&] { return h.c[0].unsent_or_unacked() == 0; }));
+    CHECK_EQ(h.c[0].stats().fast_retransmits, 1u);
+    CHECK_EQ(h.c[0].stats().timeouts, 0u);
+  }
+}
+
+TEST_CASE("tcp: duplicate ACKs below recover after a timeout start no fast retransmit (RFC 6582)") {
+  harness h;
+  h.connect();
+  const auto data = pattern(5000, 4);
+  h.c[0].write(data);
+  h.flush(0);
+  REQUIRE(h.w.q.size() == 5u);
+  std::vector<packet> held(h.w.q.begin() + 1, h.w.q.begin() + 4); // segments 2 to 4
+  h.w.q.clear();
+  h.now = h.c[0].next_deadline(); // the RTO: segment 1 and the rest are lost
+  h.c[0].on_timer(h.now);
+  CHECK_EQ(h.c[0].stats().timeouts, 1u);
+  h.flush(0); // segment 1 again, lost too
+  h.w.q.clear();
+  for (auto& p : held) {
+    auto s = tcp::parse(p.bytes, A, B, true);
+    REQUIRE(s.has_value());
+    h.c[1].on_segment(*s, h.now);
+    h.flush(1); // a duplicate ACK for segment 1
+  }
+  REQUIRE(h.w.q.size() == 3u);
+  for (auto& p : h.w.q) {
+    auto s = tcp::parse(p.bytes, B, A, true);
+    REQUIRE(s.has_value());
+    h.c[0].on_segment(*s, h.now);
+  }
+  h.w.q.clear();
+  CHECK_EQ(h.c[0].stats().dup_acks, 3u);
+  CHECK_EQ(h.c[0].stats().fast_retransmits, 0u);
 }

@@ -56,7 +56,9 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   4.1.3.3 requires passing errors up; a query interface keeps receive loops unchanged).
 - **Nagle and delayed ACK** (supersede 0019 "immediate ACKs, no Nagle"): on by default
   (RFC 1122 4.2.3.2, 4.2.3.4) with per-connection opt-out (`tcp::config::nodelay`,
-  `quickack`). Delayed ACKs: at most 200 ms, an ACK for at least every second full-sized
+  `quickack`). Delayed ACKs: at most 40 ms (Linux's minimum; RFC 1122 allows 500 ms; 200 ms,
+  the first choice, equals the 200 ms minimum RTO, so a lone tail segment held by Nagle
+  timed out spuriously at the sender before its ACK left, found 2026-12-07), an ACK for at least every second full-sized
   segment, immediate ACKs for out-of-order segments and for segments that fill a hole
   (RFC 5681 4.2), and for FIN. The HTTP server sets `nodelay` (it writes whole responses; Nagle would hold
   the tail of a response behind the ACK of its head).
@@ -79,6 +81,12 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   200 ms. Configurable per stack. The initial RTO stays 1 s (2.1), and after a SYN or
   SYN-ACK timeout the RTO restarts at 3 s when data begins (5.7; missing until the
   compliance matrix found it on 2026-12-07).
+- **Initial congestion window**: 10 segments (RFC 6928, Experimental, which every major
+  stack deploys), not RFC 5681 3.1's MUST of at most 4 (2 to 4 by MSS). An HTTP response
+  of a few kilobytes then leaves in one round trip. `tcp::config::initial_window` sets it;
+  4 or fewer gives RFC 5681 alone. After a lost SYN or SYN-ACK it is one segment, as 3.1
+  requires (missing until the compliance matrix found it on 2026-12-07, with the growth of
+  cwnd on the ACK of a SYN-ACK, limited transmit and restart after idle).
 - **Smallest peer MSS**: a peer MSS below `tcp::config::min_mss` (64) is raised to it.
   RFC 9293 lets the peer's MSS bound what we send, but honoring 1 makes a response take
   hundreds of one-byte segments and holds a slot for minutes (the CVE-2019-11479 class;

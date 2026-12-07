@@ -33,6 +33,8 @@ stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_poo
     return static_cast<stack*>(ctx)->rng_.below(bound);
   };
   challenge_.jitter_ctx = this;
+  challenge_.per_window = cfg_.challenge_acks_per_window;
+  challenge_.window = cfg_.challenge_ack_window;
   for (auto& e : conn_index_)
     e = -1;
   VTR_ASSERT(tcp_memory.size() >= tcp_memory_needed(cfg));

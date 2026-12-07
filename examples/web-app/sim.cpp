@@ -339,38 +339,42 @@ task<void> resolver(network& n, net::stack& st, app_host& app, shared_state& sh,
   qn.assign("vtr.local");
   std::uint16_t id = 1;
   while (!stop.requested()) {
-    auto l = pool.try_acquire();
-    dns::writer w(l.spare());
-    w.write_header({id, 0, 1, 0, 0, 0});
-    w.write_question(qn, dns::type_a, dns::class_in);
-    l.commit(static_cast<std::uint32_t>(w.size()));
-    (void)co_await sock->send_to(std::move(l), {mdns::group, mdns::port});
     bool got = false;
-    const instant end = n.ex.now() + seconds(2);
-    while (!got && n.ex.now() < end) {
-      io::cancel_source src;
-      exec::executor::deadline dl(n.ex, src, end);
-      auto c = co_await sock->receive_from(pool.try_acquire(), src.token());
-      if (!c.status)
-        break;
-      dns::reader r(c.buffer.bytes());
-      auto h = r.read_header();
-      if (!h || !h->is_response() || h->id != id)
-        continue;
-      for (unsigned i = 0; i < h->qdcount; ++i) {
-        dns::reader::question q;
-        r.read_question(q);
-      }
-      for (unsigned i = 0; i < h->ancount && !got; ++i) {
-        dns::reader::record rr;
-        if (!r.read_record(rr))
+    // Up to three tries, a second apart, as a one-shot querier retries a lost query or
+    // answer (RFC 6762 5.1); a failure is then a responder that is not answering.
+    for (int attempt = 0; attempt < 3 && !got; ++attempt) {
+      auto l = pool.try_acquire();
+      dns::writer w(l.spare());
+      w.write_header({id, 0, 1, 0, 0, 0});
+      w.write_question(qn, dns::type_a, dns::class_in);
+      l.commit(static_cast<std::uint32_t>(w.size()));
+      (void)co_await sock->send_to(std::move(l), {mdns::group, mdns::port});
+      const instant end = n.ex.now() + seconds(1);
+      while (!got && n.ex.now() < end) {
+        io::cancel_source src;
+        exec::executor::deadline dl(n.ex, src, end);
+        auto c = co_await sock->receive_from(pool.try_acquire(), src.token());
+        if (!c.status)
           break;
-        if (rr.type == dns::type_a && equal(rr.rname, qn) && rr.rdata.size() == 4) {
-          got = true;
-          sh.server = io::ipv4_address{load_be32(rr.rdata.data())};
-          ++sh.resolved;
-          if (sh.server != app.st->interface().address)
-            ++sh.wrong_answers;
+        dns::reader r(c.buffer.bytes());
+        auto h = r.read_header();
+        if (!h || !h->is_response() || h->id != id)
+          continue;
+        for (unsigned i = 0; i < h->qdcount; ++i) {
+          dns::reader::question q;
+          r.read_question(q);
+        }
+        for (unsigned i = 0; i < h->ancount && !got; ++i) {
+          dns::reader::record rr;
+          if (!r.read_record(rr))
+            break;
+          if (rr.type == dns::type_a && equal(rr.rname, qn) && rr.rdata.size() == 4) {
+            got = true;
+            sh.server = io::ipv4_address{load_be32(rr.rdata.data())};
+            ++sh.resolved;
+            if (sh.server != app.st->interface().address)
+              ++sh.wrong_answers;
+          }
         }
       }
     }
