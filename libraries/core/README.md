@@ -6,9 +6,41 @@ The few facilities every other library needs and nothing else: `VTR_ASSERT` and
 `vtr::panic` (decision 0004), intrusive list and queue hooks, and network/little-endian
 loads and stores. Header-only, freestanding, no allocation, no global state.
 
-- Ownership: intrusive containers never own their elements; an element must be unlinked
-  before destruction (`intrusive_list` asserts empty on destruction).
-- Concurrency: none; single owner.
-- Pay-for-use: header-only; nothing is instantiated unless used.
-- Panic: hosted builds print and `abort()`; freestanding builds call
-  `vtr_panic_handler`, which the platform defines.
+Entry points: `vtr/core/assert.hpp`, `vtr/core/intrusive.hpp` (`list_hook`,
+`intrusive_list`, `intrusive_queue`), `vtr/core/endian.hpp` (`load_be16/32/64`,
+`store_be*`, little-endian forms). Example: `examples/core_example.cpp`.
+
+Untrusted input: none
+Footprint gate: `core_footprint`
+
+## Ownership and lifetime
+
+Intrusive containers never own their elements; an element must be unlinked before
+destruction (`intrusive_list` asserts empty on destruction). Loads and stores take raw
+pointers and do no bounds checks: callers check lengths first. Nothing allocates, blocks
+or is cancellable; single owner, no synchronization. Hosted builds' panic prints and
+calls `abort()`; freestanding builds call `vtr_panic_handler`, which the platform
+defines. Header-only: nothing is instantiated unless used.
+
+## Not supported
+
+- Containers that own or allocate (by design; see `pools` and `allocators`).
+- Thread-safe or lock-free hooks (single core; phase 7 adds cross-core queues).
+- Big-endian hosts (the loads and stores are written for any host, but only
+  little-endian ones are built and tested).
+
+## Verification
+
+- `tests/core_test.cpp`: list order and erase, queue FIFO order, byte order round trips.
+- Every other library's tests exercise the hooks and loads.
+- The freestanding link probe links it with no hosted runtime.
+
+## Benchmarks
+
+2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
+machine is shared). Reproduce with `tools/bench/collect.py core_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| load_be32 over 4 KiB | 0.4 |

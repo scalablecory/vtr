@@ -2,6 +2,9 @@
 
 Status: experimental (0.1.0). Freestanding, header-only, no allocation. Decision 0012.
 
+Untrusted input: none
+Footprint gate: `buffer_footprint`
+
 ## Public API
 - `vtr/buffer/lease.hpp`: `vtr::lease` (exclusive owned storage with active region,
   headroom and tailroom; 40 bytes), `static_storage<N>`, `dma_mapper` hook.
@@ -9,7 +12,7 @@ Status: experimental (0.1.0). Freestanding, header-only, no allocation. Decision
   (16 bytes), `local_count`, `atomic_count`.
 - `vtr/buffer/chain.hpp`: `chain<Slice, N>` (bounded segment list with find/copy/consume),
   `io_vector<N>`.
-- Example: `examples/buffer_example.cpp`. Benchmarks: `benchmarks/buffer_bench.cpp`.
+- Example: `examples/buffer_example.cpp`.
 
 ## Ownership and lifetime
 A lease owns its storage until destroyed, `reset()` or `detach()`ed; destruction calls the
@@ -27,3 +30,26 @@ cores (atomic count); the bytes it views are immutable.
 ## Pay-for-use
 Header-only; the atomic counter is only instantiated when `shared_slice` is used. Sizes
 asserted in `tests/buffer_test.cpp`.
+
+## Not supported
+
+- Growing a lease or slice (capacity is fixed by its storage).
+- Scatter-gather beyond `chain`'s bound N; zero-copy into user-space from the kernel.
+- Mutable shared slices (shared bytes are immutable by design).
+
+## Verification
+
+- `tests/buffer_test.cpp`: lease regions, prepend and release; borrowed leases never
+  release; shared slices keep storage alive until the last one; atomic slices across
+  copies; chain find, copy and consume; io_vector bounds; type sizes asserted.
+
+## Benchmarks
+
+2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
+machine is shared). Reproduce with `tools/bench/collect.py buffer_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| lease create+prepend+destroy | 0.4 |
+| local slice copy+destroy | 4.3 |

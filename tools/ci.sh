@@ -4,6 +4,7 @@
 #   build-test <preset>   configure, build, ctest for one preset
 #   deps                  dependency-rule check (needs build/linux-gcc configured)
 #   standalone            configure+build+test every library on its own
+#   release               release-criteria check of every library and platform
 #   format                clang-format check on all C++ sources
 #   tidy                  clang-tidy on the linux-clang compile database
 #   fuzz                  build fuzz targets and run each for a short time
@@ -31,6 +32,14 @@ stage_build_test() {
     linux-clang) ctest --preset "$preset" ;;
     *) ctest --preset "$preset" -LE long ;;
   esac
+}
+
+stage_release() {
+  # Footprint gates are looked up in every configured preset (the image's in kvm-x86_64).
+  for p in linux-gcc kvm-x86_64; do
+    [ -f "build/$p/CTestTestfile.cmake" ] || cmake --preset "$p" >/dev/null
+  done
+  python3 tools/check-release/check_release.py build/linux-gcc
 }
 
 stage_deps() {
@@ -117,6 +126,7 @@ case "${1:-all}" in
   build-test) run_stage "build-test $2" stage_build_test "$2" ;;
   deps) run_stage deps stage_deps ;;
   standalone) run_stage standalone stage_standalone ;;
+  release) run_stage release stage_release ;;
   format) run_stage format stage_format ;;
   tidy) run_stage tidy stage_tidy ;;
   fuzz) run_stage fuzz stage_fuzz ;;
@@ -129,6 +139,7 @@ case "${1:-all}" in
     run_stage format stage_format
     run_stage tidy stage_tidy
     run_stage standalone stage_standalone
+    run_stage release stage_release
     run_stage fuzz stage_fuzz
     run_stage netns stage_netns
     echo "ci: all stages passed"

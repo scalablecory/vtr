@@ -17,3 +17,46 @@ Deterministic simulation for tests:
 Determinism: the same seed and inputs produce the same trace hash
 (`tests/lifetime_test.cpp`). The cancellation and lifetime suite also lives in
 `tests/lifetime_test.cpp`.
+
+Example: `examples/simulation_example.cpp` (a day of jittered timers in virtual time, run
+twice with one seed and compared).
+
+Untrusted input: none
+Footprint gate: `simulation_footprint`
+
+## Ownership and lifetime
+
+The world owns its event queue (`std::function` callbacks on the heap); devices own their
+queued frames and messages. Operations go through the same op table design as the real
+backends, so an operation owns its lease until terminal completion, an abandoned read
+keeps its buffer, and a late completion for a reused slot is ignored, exactly as with
+io_uring and virtio (the lifetime suite checks it). Everything is single-threaded and
+deterministic: no wall clock, no OS randomness, no threads.
+
+## Not supported
+
+- Freestanding builds (it uses the hosted heap and containers; it is a test library).
+- Modelling CPU time: virtual time only advances while every task waits, so code runs in
+  zero virtual time.
+- Wall-clock pacing (a simulation runs as fast as the host does).
+
+## Verification
+
+- `tests/contracts_test.cpp` (`simulation_contracts_test`): the stream (ideal and with
+  chunked deliveries and partial writes), datagram, packet, clock, memory-provider and
+  entropy contracts; the same seed gives the same trace and another seed differs.
+- `tests/lifetime_test.cpp` (`simulation_lifetime_test`): completion inline and during
+  suspension, abandonment, late completions, pool exhaustion as no-buffer.
+- Every network test in the repository runs on it, including the simulated M1
+  composition (`m1_sim*`).
+
+## Benchmarks
+
+2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
+machine is shared). Reproduce with `tools/bench/collect.py simulation_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| schedule and run one event | 38.2 |
+| rng next | 1.3 |

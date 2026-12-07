@@ -12,6 +12,11 @@ Virtio 1.2 drivers, independent of any platform: they reach the device through t
 - `vtr/virtio/net.hpp`: `virtio::net_device<Transport, Dma>`, one queue pair, an
   `io::packet_device` and `io::event_source`.
 
+Example: `examples/virtio_example.cpp` (the driver over the test device model).
+
+Untrusted input: what the device writes (used-ring ids and lengths, received frames, configuration), fuzzed by its own target (`virtio_used_ring_fuzz`)
+Footprint gate: `virtio_footprint`, `m1_footprint_uefi`
+
 ## Ownership and lifetime
 Every lease posted to the device stays owned by the driver until the used ring returns it,
 or until `shutdown()` (also the destructor) resets the device and then releases it. Receive
@@ -48,7 +53,7 @@ suppressed.
 None. DMA memory for the rings (`memory_needed(queue_size)`) and the receive pool are
 supplied by the caller.
 
-## Not yet
+## Not supported
 Legacy/transitional interface, packed virtqueues, mergeable receive buffers, segmentation
 offloads (TSO/GSO), multiqueue, virtio-blk (phase 12).
 
@@ -62,3 +67,16 @@ link state with and without STATUS. `netstack_ipv4_test` covers the stack side o
 checksum directions. On QEMU: the `m1_uefi` acceptance test, which also takes the link
 down and up through the QEMU monitor and requires the image to report both, confirm its
 lease with the DHCP server and serve again.
+
+## Benchmarks
+
+2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
+machine is shared). Reproduce with `tools/bench/collect.py virtio_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| receive a 64-byte frame | 137 |
+| receive a 1514-byte frame | 192 |
+| transmit a 64-byte frame and reclaim, event index | 85.6 |
+| transmit a 64-byte frame and reclaim, no event index | 84.6 |

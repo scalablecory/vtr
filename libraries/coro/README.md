@@ -16,6 +16,9 @@ scheduler (decision 0013).
 - `vtr::start_detached`, `vtr::make_detached`: start a task with no parent (used by
   executors and tests).
 
+Untrusted input: none
+Footprint gate: `coro_footprint`
+
 ## Ownership and lifetime
 A task owns its frame until awaited to completion or destroyed. Destroying a task that is
 suspended inside an I/O operation abandons that operation; the operation keeps its buffer
@@ -26,4 +29,29 @@ Not built into the task: cancellation is passed explicitly as a `vtr::io::cancel
 the operations that support it.
 
 ## Pay-for-use
-Header-only. No global state, no atomics. Example and benchmark: `benchmarks/coro_bench.cpp`.
+Header-only. No global state, no atomics. Example: `examples/coro_example.cpp`.
+
+## Not supported
+
+- Generators and async generators (no `co_yield`).
+- Cancellation built into tasks (passed explicitly, above).
+- Exceptions in coroutines (freestanding profiles build without them; an unhandled
+  exception path is a panic).
+
+## Verification
+
+- `tests/coro_test.cpp`: nested tasks with symmetric transfer, lazy start and external
+  resumption, destroying an unstarted task, the fixed frame pool bounding frame storage,
+  `when_all`.
+- The executor, sync and every coroutine API's tests run on it; asan and tsan presets.
+
+## Benchmarks
+
+2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
+machine is shared). Reproduce with `tools/bench/collect.py coro_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| create+await+destroy child task (heap frame) | 23.9 |
+| create+await+destroy child task (fixed pool) | 9.5 |

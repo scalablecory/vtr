@@ -23,3 +23,48 @@ page tables, x2APIC and TSC-deadline timer, then calls `vtr::platform::app_main(
 Images are built with `vtr_uefi_image()` and run with `vtr_qemu_test()`
 (`cmake/vtr-native.cmake`, `tools/test-runner/qemu_run.py`). Only the `kvm-x86_64` preset
 builds this directory; hosted presets build only its host tests.
+
+Example: `demo/tick_demo.cpp` (timers and an interrupt handoff on the executor, booted by
+`tick_demo_qemu`); the M1 web app (`examples/web-app/uefi.cpp`) is the full composition.
+
+Untrusted input: none (the firmware handoff is trusted; the tables and configuration space it leads to are parsed by `acpi` and `pci`, which are fuzzed)
+Footprint gate: `m1_footprint_uefi`
+
+## Ownership, interrupts, allocation
+
+The platform owns the machine after `ExitBootServices`: the GDT, IDT and identity page
+tables, the x2APIC and its timer, and the serial port. Memory comes from the largest
+conventional region above 1 MiB in the firmware memory map: its first part backs the
+coroutine-frame heap (`vtr_frame_allocate`, a free-list heap; exhaustion panics), the rest
+is the `span_provider` that compositions carve pools and DMA memory from. DMA is identity
+mapped and assumed cache-coherent (true for x86-64 with virtio under QEMU; recorded for
+the hardware phases). Interrupt handlers do no work beyond acknowledging and marking an
+`interrupt_source`; the idle source wakes the executor, which runs the handoff in task
+context. Exceptions print the vector and registers and exit QEMU with a status.
+
+## Not supported
+
+More than one core (phase 7), real hardware (phases 13 and 14; QEMU/KVM q35 with OVMF
+only), legacy BIOS boot, Secure Boot, an IOMMU, xAPIC (x2APIC is required), a TSC that is
+not invariant (a warning is printed and time may drift), power management, a framebuffer
+console.
+
+## Verification
+
+- QEMU tests (`kvm-x86_64` preset): `boot_smoke_qemu`, `tick_demo_qemu` (timers, the
+  interrupt handoff, boot timing), `entropy_contract_qemu` (RDSEED/RDRAND through the
+  entropy contract), `fault_demo_qemu` (exception reporting and exit status).
+- Host test `tsc_math_test`: tick and nanosecond conversions and deadline ticks over a
+  day of uptime at several frequencies.
+- The M1 acceptance test (`m1_uefi`) and the 24-hour soak run the web app on it.
+
+## Benchmarks
+
+2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
+machine is shared). Reproduce with `tools/bench/collect.py tsc_math_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| TSC ticks to nanoseconds | 0.7 |
+| deadline to TSC tick | 3.7 |

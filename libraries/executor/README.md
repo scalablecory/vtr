@@ -4,6 +4,9 @@ Status: experimental (0.1.0). Single core; multicore is phase 7 (decision 0016).
 
 Cooperative coroutine execution for one core.
 
+Untrusted input: none
+Footprint gate: `executor_footprint`
+
 ## Targets and profiles
 Header-only, portable: hosted, freestanding (compiled in the native probe) and simulated.
 
@@ -36,6 +39,22 @@ None. Timer capacity is fixed by `fixed_executor<N>`; frames follow decision 001
 Stall detection costs one branch per resumption when off. `when_any`, scopes and
 interrupts are separate headers.
 
+## Not supported
+
+- More than one core (phase 7, decision 0016): no work stealing, no cross-core wakeups.
+- Priorities or deadlines in scheduling: the ready queue is FIFO, with a budget per pass.
+- Preemption: a task runs until it awaits.
+
 ## Verification
 `tests/executor_test.cpp` (deterministic under `simulation`, threaded interrupt test
 under TSan), benchmark smoke test.
+
+## Benchmarks
+
+2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
+machine is shared). Reproduce with `tools/bench/collect.py executor_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| yield round trip through the ready queue | 10.6 |

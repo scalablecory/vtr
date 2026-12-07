@@ -28,6 +28,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: tools/ci.sh build-test kvm-x86_64
       - run: tools/ci.sh build-test linux-gcc
+      - run: tools/ci.sh release
       - run: tools/ci.sh netns
   checks:
     runs-on: ubuntu-24.04

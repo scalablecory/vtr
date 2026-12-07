@@ -4,8 +4,8 @@ build manifest that lacks one of the things a release needs.
 
     tools/check-release/check_release.py build/linux-gcc [--only NAME ...]
 
-For each component of kind portable, driver or hosted (tools and platforms are not
-libraries), it checks:
+For each component of kind portable, driver or hosted, and each directory under platforms/
+(a QEMU test counts as a test, a bootable image as the example), it checks:
   standalone   its CMakeLists.txt is a project of its own (tools/ci.sh standalone builds it)
   tests        a vtr_test
   benchmark    a vtr_benchmark
@@ -32,7 +32,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-KINDS = ('portable', 'driver', 'hosted')
+KINDS = ('portable', 'driver', 'hosted', 'platform')
 
 
 def registered_tests():
@@ -51,9 +51,12 @@ def check(comp, tests):
     missing = []
     if not re.search(r'^project\(', cm, re.M):
         missing.append('standalone (no project())')
-    for fn, what in (('vtr_test', 'tests'), ('vtr_benchmark', 'benchmark'),
-                     ('vtr_example', 'example')):
-        if fn + '(' not in cm:
+    platform = comp['kind'] == 'platform'
+    for fns, what in ((('vtr_test', 'vtr_qemu_test') if platform else ('vtr_test',), 'tests'),
+                      (('vtr_benchmark',), 'benchmark'),
+                      (('vtr_example', 'vtr_uefi_image') if platform else ('vtr_example',),
+                       'example')):
+        if not any(fn + '(' in cm for fn in fns):
             missing.append(what)
     readme = d / 'README.md'
     if not readme.exists():
@@ -68,7 +71,7 @@ def check(comp, tests):
     m = re.search(r'^Untrusted input: (.+)$', text, re.M)
     if not m:
         missing.append('README "Untrusted input:" line')
-    elif m.group(1).strip().lower() != 'none':
+    elif not re.match(r'none\b', m.group(1).strip().lower()):  # 'none (reason)' allowed
         named = re.findall(r'`(\w+_fuzz)`', m.group(1))
         for t in named:  # a target elsewhere (the stack's input target covers ARP, IPv4, UDP)
             if t + '_replay' not in tests:
@@ -92,8 +95,13 @@ def main():
     a = ap.parse_args()
     manifest = json.loads((pathlib.Path(a.build) / 'vtr-manifest.json').read_text())
     tests = registered_tests()
+    # Platforms are libraries only in the freestanding build; check their directories
+    # directly. Their example is a bootable image and their tests may run under QEMU.
+    platforms = [{'name': d.name, 'dir': str(d), 'kind': 'platform'}
+                 for d in sorted((ROOT / 'platforms').iterdir())
+                 if (d / 'CMakeLists.txt').exists()]
     bad = 0
-    for comp in sorted(manifest, key=lambda c: c['name']):
+    for comp in sorted(manifest, key=lambda c: c['name']) + platforms:
         if comp['kind'] not in KINDS or (a.only and comp['name'] not in a.only):
             continue
         missing = check(comp, tests)

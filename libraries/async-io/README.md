@@ -3,6 +3,9 @@
 Status: experimental (0.1.0). Freestanding, header-only. Contracts only: no backend, no
 scheduler. Decision 0011.
 
+Untrusted input: none
+Footprint gate: `async-io_footprint`
+
 ## Public API
 - `vtr/io/concepts.hpp`: `byte_stream`, `stream_listener`, `datagram_socket`,
   `packet_device`, `block_device`, `event_source`, `blocking_event_source`.
@@ -13,6 +16,7 @@ scheduler. Decision 0011.
   generation IDs, and the awaiter implementing ownership, cancellation and abandonment for
   completion-based backends.
 - `vtr/io/stream_util.hpp`: `write_all`.
+- Example: `examples/async_io_example.cpp`.
 - `vtr/io/testing/*.hpp`: contract suites (stream, datagram, packet, clock), used by every
   implementation's tests.
 
@@ -37,3 +41,28 @@ Single core; no atomics.
 | Packet device | `uring` TAP | `virtio` net | `simulation` port |
 | Clock | `uring` monotonic clock | x86-64 TSC (platform) | `simulation` virtual clock |
 | Memory provider | `allocators-hosted` | x86-64 UEFI (platform) | `simulation` faulty provider |
+
+## Not supported
+
+- Block devices beyond the concept (no implementation until the storage phases).
+- IPv6 addresses (no IPv6 in M1).
+- Cross-core cancellation or completion (phase 7).
+
+## Verification
+
+- `tests/async_io_test.cpp`: cancel callbacks run once and in order; stale completions
+  rejected by generation; an abandoned slot keeps its buffer until terminal completion;
+  the slot awaiter inline, deferred, canceled and abandoned; addresses.
+- The contract suites run against every implementation in the table above, in each
+  implementation's own tests.
+
+## Benchmarks
+
+2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
+machine is shared). Reproduce with `tools/bench/collect.py async_io_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| op slot allocate, abandon, complete | 10.9 |
+| cancel register and unregister | 4.9 |

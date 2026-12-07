@@ -17,12 +17,29 @@ are keyed by `stack_config::secret`. Checksum offload: a device reporting
 `input(frame, l4_checksum_ok)` skips the transport check for a frame the device vouched
 for (`receive_loop` passes the device's `rx_checksum_ok()` when it has one).
 
+Example: `examples/netstack_example.cpp` (frames in, frames out: an ARP request and a ping answered with no device or executor).
+
+Untrusted input: frames from the network, fuzzed by its own target (`netstack_input_fuzz`)
+Footprint gate: `netstack_footprint`, `m1_footprint_tap`, `m1_footprint_uefi`
+
 ## Benchmarks
-`netstack_bench`, linux-clang (RelWithDebInfo), Intel Core i7-4810MQ (Haswell, 2.8 GHz,
-not pinned), 2026-12-07: TCP pure ACK input 177 ns with 1 connection and 204 ns with 32
-(keyed index lookup, checksum, state machine), `poll()` 5.5 ns with 1 or 32 idle
-connections (timer heap), ARP request answered 119 ns, segment to no connection answered
-with RST 193 ns.
+
+2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
+machine is shared). Reproduce with `tools/bench/collect.py netstack_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| TCP pure ACK input, 1 connection | 199 |
+| TCP pure ACK input, 32 connections | 230 |
+| poll, 1 idle connection | 5.6 |
+| poll, 32 idle connections | 5.6 |
+| ARP request for us, reply sent | 122 |
+| TCP segment to no connection, RST sent | 208 |
+| UDP 64-byte datagram out (IPv4, UDP checksum, transmit) | 123 |
+
+The ACK input path covers the keyed index lookup, checksum and state machine; poll is
+the same for 1 or 32 idle connections (timer heap, decision 0022 per-poll work).
 
 ## Ownership and lifetime
 The stack owns connection, listener and socket slots (fixed counts) and the TCP ring
@@ -45,6 +62,13 @@ a coroutine.
 None after construction. Transmit frames come from a caller-supplied pool; reassembly
 buffers from another (optional) one, held until the datagram completes, is read, or times
 out (30 s).
+
+## Not supported
+
+IPv6; more than one interface; forwarding; SACK, timestamps, ECN, RACK/TLP, CUBIC,
+pacing and path MTU discovery (deferred, decision 0022); TCP urgent data beyond inline
+delivery; raw sockets; multicast routing beyond one host's IGMP membership; more than 32
+TCP connections or 16 UDP sockets per stack (compile-time limits).
 
 ## Verification
 `tests/netstack_test.cpp` runs two or three simulated hosts on a shared segment

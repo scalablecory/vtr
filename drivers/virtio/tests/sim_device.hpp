@@ -35,6 +35,7 @@ public:
     bool reject_features = false;
     bool reverse_tx_completion = false; // complete transmissions out of order
     bool corrupt_used_ids = false;      // report used ids that were never posted
+    bool record_tx = true;              // keep transmitted frames in `sent` (benchmarks: no)
   };
   sim_net_device() : o_() {}
   explicit sim_net_device(options o) : o_(o) {}
@@ -226,9 +227,14 @@ private:
     auto& q = q_[1];
     if (!live(q))
       return;
-    std::vector<std::uint16_t> heads;
+    std::uint16_t heads[256];
+    std::size_t nheads = 0;
     while (q.next_avail != avail_idx(q)) {
       const std::uint16_t head = q.avail[2 + (q.next_avail++ & (q.size - 1))];
+      if (!o_.record_tx) {
+        heads[nheads++ & 255] = head;
+        continue;
+      }
       std::vector<std::byte> frame;
       std::size_t skip = 12;
       std::byte hdr[12]{};
@@ -248,16 +254,16 @@ private:
       }
       complete_checksum(hdr, frame);
       sent.push_back(std::move(frame));
-      heads.push_back(head);
+      heads[nheads++ & 255] = head;
     }
     if (event_idx())
       set_avail_event(q, q.next_avail); // notify me about the next one
     if (o_.reverse_tx_completion)
-      for (auto it = heads.rbegin(); it != heads.rend(); ++it)
-        push_used(q, *it, 0);
+      for (std::size_t i = nheads; i-- > 0;)
+        push_used(q, heads[i], 0);
     else
-      for (auto h : heads)
-        push_used(q, h, 0);
+      for (std::size_t i = 0; i < nheads; ++i)
+        push_used(q, heads[i], 0);
   }
 
   options o_;

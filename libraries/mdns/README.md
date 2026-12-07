@@ -23,10 +23,31 @@ answered at once), QU questions by unicast, and legacy unicast queries (source p
 Goodbye packets for the announced record on stop, rename and address change (10.1).
 `link_changed(true)` from the composition probes and announces the name again (section 13).
 
-Not supported: services (PTR/SRV/TXT), AAAA, response aggregation delays (20-120 ms) for
-shared records (A is unique, so it answers at once), a record cache.
+Example: `examples/mdns_example.cpp` (the codec: a query and an answer written and read
+back).
+
+Untrusted input: DNS messages from the network, fuzzed by its own target (`dns_message_fuzz`)
+Footprint gate: `mdns_footprint`
+
+## Ownership, cancellation, allocation
+
+The responder borrows its socket, timer service and a `buffer_pool`; each receive or send
+takes one lease from the pool, which the socket operation owns until it completes, and a
+query is answered from the received lease before it goes back. When the pool is empty
+the responder sleeps until its next action (at most a second) and tries again, and an
+answer it cannot get a buffer for is not sent (mDNS tolerates loss). `run(stop)` returns
+when `stop` is canceled, after sending goodbyes; every wait inside it is canceled with it
+(a linked source). The codec reads and writes spans; names are fixed 255-byte buffers.
+Nothing allocates.
+
+## Not supported
+
+Services (PTR/SRV/TXT, DNS-SD: deferred, decision 0022), AAAA (no IPv6), response
+aggregation delays (20-120 ms) for shared records (A is unique, so it answers at once), a
+record cache, multiple host names or interfaces.
 
 ## Verification
+
 `tests/mdns_test.cpp` on a simulated three-host segment: probe and announce counts, every
 query kind, rate limiting, known-answer suppression, simultaneous-probe conflict and rename,
 three hosts starting together with one name (five seeds), post-probe conflicts and a
@@ -35,3 +56,15 @@ assignment, and codec
 compression and pointer loops. `fuzz/dns_fuzz.cpp` (`dns_message_fuzz`) fuzzes the reader
 and a name round trip from `fuzz/corpus/`. The web-app integration
 tests resolve the name with `dig` against both the native stack and io_uring sockets.
+
+## Benchmarks
+
+2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
+machine is shared). Reproduce with `tools/bench/collect.py mdns_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| write an A query for vtr.local | 11.0 |
+| read a query (header, question) | 20.3 |
+| write and read an A answer | 28.7 |

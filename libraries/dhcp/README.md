@@ -26,8 +26,16 @@ and jitter come from a generator keyed by `config::seed` (no default).
   DHCPRELEASE (unless `release_on_stop` is false), keeps the address for
   `release_linger` (100 ms) so the unicast can resolve, then unbinds.
 
-Not supported: INFORM, relays' giaddr, RFC 3396 long options (an option split across the
-overloaded areas is not joined).
+Example: `examples/dhcp_example.cpp` (the codec: a DISCOVER built and parsed).
+
+Untrusted input: DHCP messages from servers, fuzzed by its own target (`dhcp_message_fuzz`)
+Footprint gate: `dhcp_footprint`
+
+## Not supported
+
+INFORM (no static configuration in M1, decision 0022), relays' giaddr, RFC 3396 long
+options (an option split across the overloaded areas is not joined), more than one
+interface, DHCPv6.
 
 ## Ownership, cancellation, allocation
 The client borrows the socket, timer service, host and buffer pool, and owns its `Store`
@@ -40,3 +48,14 @@ server loss, RELEASE on stop, INIT-REBOOT from storage (ACK and NAK), link retur
 NAK, silence), and option overload. `fuzz/message_fuzz.cpp` (`dhcp_message_fuzz`) fuzzes
 the parser and a build/parse round trip, seeded from `fuzz/corpus/`. The TAP integration
 test in `examples/web-app` takes a lease from dnsmasq.
+
+## Benchmarks
+
+2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
+machine is shared). Reproduce with `tools/bench/collect.py dhcp_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| build REQUEST | 25.1 |
+| parse message | 27.3 |

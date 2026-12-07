@@ -43,6 +43,9 @@ A handler with `std::int64_t unix_time()` (a wall clock) gets a `Date` field on 
 response; without one, `Date` is omitted (RFC 9110 6.6.1). The Linux web apps have one,
 the bootable image does not.
 
+Untrusted input: request heads and bodies from clients, fuzzed by its own targets (`http_parser_fuzz`, `http_chunked_fuzz`, `http_scan_fuzz`)
+Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_footprint_uefi`
+
 ## Ownership and lifetime
 Each connection takes one buffer from `conn_pool` for its whole life (its capacity bounds
 the head, plus the body for buffered handlers) and one from `resp_pool` per response (per
@@ -52,7 +55,9 @@ buffer releases its budget charge when destroyed. Streaming pieces are borrowed 
 next `read()`.
 
 ## Benchmarks
-`benchmarks/http_bench.cpp`, linux-clang (optimized), i7-4810MQ at 2.8 GHz, 2026-12-07:
+`benchmarks/http_bench.cpp`, linux-clang (optimized), i7-4810MQ at 2.8 GHz, 2026-12-07
+(`tools/bench/collect.py http_bench`; the round trips run the server over an in-memory
+stream: parse, handler, response, flush):
 
 | Case | Portable | SSE2 |
 |---|---|---|
@@ -61,6 +66,8 @@ next `read()`.
 | parse a 480-byte browser head | | 763 ns (1424 ns before this phase) |
 | parse a 4 KiB head (57 fields) | | 4065 ns (5607 ns before) |
 | chunked decode, 64 KiB in 4 KiB chunks | 6868 ns | |
+| request round trip in memory, minimal GET, keep-alive | | 334 ns |
+| request round trip in memory, 480-byte browser GET, keep-alive | | 944 ns |
 
 The parse speedup came first from not zeroing the 2 KiB field array of `request_head` on
 every parse (it is now left uninitialized; only stored entries are read), then from the
@@ -68,7 +75,7 @@ scans, a table for token characters, a single pass for name and colon, and compa
 field names only when the length matches a framing field. A scratch probe with 12 extra
 fields measured 1351 ns before and 541 ns after (1105 ns with `VTR_HTTP_NO_SIMD`).
 
-## Not yet
+## Not supported
 The client (phase 7), HTTP/2 and HTTP/3 (phase 11), conditional and range requests.
 
 ## Verification

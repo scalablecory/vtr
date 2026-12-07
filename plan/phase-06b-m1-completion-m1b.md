@@ -7,10 +7,15 @@ scope (no IPv6, TLS, multicore or HTTP client). Exit criteria are the M1b defini
 Work items are grouped by theme; the order inside a group is the suggested order.
 
 Gates and tooling
-- [ ] `tools/check-release`: reads the build manifest and fails a library that lacks a
+- [x] `tools/check-release`: reads the build manifest and fails a library that lacks a
       standalone build, tests, a benchmark target, a fuzz target (where its README declares
       untrusted input), a standalone example, the README sections (status, ownership,
       not supported, verification) or a footprint gate. Runs in CI.
+      `tools/ci.sh release` (the native-qemu job), over all 26 libraries and the platform.
+      Every library gained what it lacked: examples that run as tests with a consumer
+      footprint gate each (`vtr_example(... RUN FOOTPRINT)`), benchmarks with numbers in
+      the READMEs, and fuzz targets for ACPI tables and PCI configuration space (which
+      found a read past the mapped RSDP and an exponential bus rescan).
 - [ ] Code coverage for the M1-path libraries (`llvm-cov` over the linux-clang tests and
       fuzz corpora), reported per library; uncovered error paths get tests or a reason.
 - [ ] CI runs `tools/check.py lint` on changed files for every push, and a scheduled job

@@ -14,6 +14,11 @@ ICMP error handling (`on_icmp_error`), orderly and abortive close, TIME-WAIT. Th
 passes segments and time in and pulls segments out; sockets and demultiplexing live in
 `netstack`.
 
+Example: `examples/tcp_example.cpp` (two connections joined in memory: handshake, transfer, close).
+
+Untrusted input: segments from the network, fuzzed by `tcp_connection_fuzz` (segment sequences against one connection) and `netstack_input_fuzz`
+Footprint gate: `tcp_footprint`
+
 ## Defaults and options (`tcp::config`, per connection)
 Nagle on (`nodelay` turns it off), delayed ACK on (`quickack` turns it off; at most 200 ms,
 immediate for every second full segment and for anything out of order), window scaling
@@ -37,3 +42,14 @@ negotiation (both, one side) with a 600 kB transfer over 256 KiB windows; Nagle 
 without nodelay; delayed, every-second and quick ACKs; immediate duplicate ACKs; the
 challenge ACK budget and unacceptable ACKs; urgent marks; keep-alive probing and abort.
 SYN flood eviction is tested at the stack level (`netstack_ipv4_test`).
+
+## Benchmarks
+
+2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
+machine is shared). Reproduce with `tools/bench/collect.py tcp_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| one 1460-byte segment end to end, ACKed | 346 |
+| 64 KiB transfer, delayed ACKs (per 64 KiB) | 12843 |

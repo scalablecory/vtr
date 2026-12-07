@@ -20,6 +20,11 @@ Entropy sources, keyed hashing and a fast generator for protocol randomness (dec
 Implementations of the entropy abstraction: `platform::cpu_entropy` (x86-64 bare metal),
 `random::getrandom_source` (`random-linux`), `random::seeded_source` / `sim::entropy`.
 
+Example: `examples/keys.cpp`.
+
+Untrusted input: none
+Footprint gate: `random_footprint`
+
 ## Ownership, cancellation, allocation
 Value types; nothing is shared or allocated. A generator is not thread-safe (single core).
 
@@ -35,7 +40,15 @@ getrandom (`random_linux_test`), the simulator (`simulation_contracts_test`) and
 RDRAND under KVM (`entropy_contract_qemu`).
 
 ## Benchmarks
-`random_bench`, linux-clang (RelWithDebInfo), Intel Core i7-4810MQ (Haswell, 2.8 GHz,
-schedutil, not pinned), 2026-12-07: SipHash-2-4 of a 16-byte four-tuple 47-51 ns,
-`generator::next()` 38-43 ns, `below(2001)` 39-43 ns. Used per connection setup and per
-DHCP/mDNS event, not per packet.
+
+2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
+machine is shared). Reproduce with `tools/bench/collect.py random_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| siphash24 of a 12-byte four-tuple (ISN, port key) | 27.8 |
+| generator next() | 22.8 |
+| generator below(2001) | 22.8 |
+
+Used per connection setup and per DHCP/mDNS event, not per packet.

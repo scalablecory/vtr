@@ -8,9 +8,38 @@ untemplated code, and `timer_heap`, a bounded intrusive min-heap of timer nodes.
 
 Clocks live with their environment: Linux `CLOCK_MONOTONIC` in `uring`, the TSC clock in
 the x86-64 platform, the virtual clock in `simulation`. All pass the clock contract in
-`async-io` (`vtr/io/testing/clock_contract.hpp`).
+`async-io` (`vtr/io/testing/clock_contract.hpp`). Example: `examples/time_example.cpp`.
 
-- Ownership: the heap never owns nodes; a node must be erased before it is destroyed.
-- Concurrency: single owner.
-- Allocation: none; capacity is the storage span. `insert` returns false when full.
-- Pay-for-use: header-only.
+Untrusted input: none
+Footprint gate: `time_footprint`
+
+## Ownership and lifetime
+
+The heap never owns nodes; a node must be erased before it is destroyed. Capacity is the
+storage span given at construction; `insert` returns false when full, and nothing
+allocates. Single owner, no synchronization. Arithmetic on `duration` and `instant`
+saturates instead of overflowing (`instant::max()` is "never"). Header-only.
+
+## Not supported
+
+- Wall-clock (calendar) time and time zones: compositions with a wall clock supply it
+  separately (the HTTP `Date` header, decision 0022).
+- Leap seconds and clock slewing.
+- Durations finer than a nanosecond or longer than about 292 years.
+
+## Verification
+
+- `tests/time_test.cpp`: arithmetic and saturation, heap order, erase and bounds,
+  expiry against `now`.
+- The clock contract runs against each clock in its own library (`uring`, the platform's
+  TSC math test, `simulation`).
+
+## Benchmarks
+
+2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
+machine is shared). Reproduce with `tools/bench/collect.py time_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| timer heap insert+pop (1024 live) | 34.9 |

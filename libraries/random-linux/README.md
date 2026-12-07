@@ -7,6 +7,11 @@ The Linux implementation of the `random` entropy-source abstraction:
 with no flags (it blocks only until the kernel's pool is initialized, then never). Kept
 out of `random` so that portable library stays free of OS headers.
 
+Example: `examples/getrandom_example.cpp`.
+
+Untrusted input: none
+Footprint gate: `random-linux_footprint`
+
 ## Ownership, cancellation, allocation
 Stateless; no allocation. `fill()` may block in early boot only.
 
@@ -17,3 +22,13 @@ Stateless; no allocation. `fill()` may block in early boot only.
 `tests/getrandom_test.cpp` runs the shared entropy contract
 (`vtr/random/testing/entropy_contract.hpp`), the same suite as the simulator's seeded
 source and the bare-metal RDSEED/RDRAND source.
+
+## Benchmarks
+
+2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
+machine is shared). Reproduce with `tools/bench/collect.py getrandom_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| getrandom 16 B (one key) | 797 |
