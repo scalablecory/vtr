@@ -5,8 +5,9 @@ A from-scratch C++23 ecosystem of independently shippable, coroutine-native syst
 composed into a self-contained application image that boots directly on a VM or on physical
 hardware, with no guest operating system.
 
-> **Status: experimental.** The first milestone (M1) is reached; no API is final, and no
-> performance or platform support is claimed. See [PLAN.md](PLAN.md) for status.
+> **Status: experimental.** The first milestone (M1) is reached; the next, M1b, finishes
+> the libraries on its path to their release criteria. No API is final, and no performance
+> or platform support is claimed. See [PLAN.md](PLAN.md) for status.
 
 ## The idea
 

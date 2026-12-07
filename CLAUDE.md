@@ -4,8 +4,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current state
 
-M1 is reached (phases 0 to 6 done); see the status table in `PLAN.md`, which is the roadmap and the
-source of truth for scope and ordering. Update its checkboxes and "Last updated" date when
+M1 is reached (phases 0 to 6 done); next is phase 6b, milestone M1b (the M1-path
+libraries finished to their release criteria, plus the post-M1 review findings). See the
+status table in `PLAN.md`, which is the roadmap and the source of truth for scope and
+ordering. Update its checkboxes and "Last updated" date when
 work lands, and keep it consistent with `README.md` and the directory READMEs. The
 architecture proposal is imported as `design/architecture.md`. It is a draft; decision records in
 `design/decisions/` override it.

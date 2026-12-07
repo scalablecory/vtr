@@ -4,7 +4,7 @@ This is the working roadmap for vtr. It is derived from the draft architecture p
 (December 2026), which is itself not final: phase order, library names and scope are expected
 to change as research and prototypes come in. Update this file when they do.
 
-Last updated: 2026-12-07 (M1 review follow-ups recorded)
+Last updated: 2026-12-07 (phase 6b and milestone M1b added from the post-M1 review)
 
 ## Status
 
@@ -15,8 +15,9 @@ Last updated: 2026-12-07 (M1 review follow-ups recorded)
 | 2 | Cooperative executor, async synchronization and io_uring backend, single core | Host | Done |
 | 3 | Native boot on QEMU | QEMU | Done |
 | 4 | IPv4 network cores: Ethernet, ARP, IPv4, UDP, TCP, DHCPv4, mDNS | Host | Done |
-| 5 | HTTP/1.1 | Host | Done (streaming bodies and retain/detach/forward carried into phase 7) |
+| 5 | HTTP/1.1 | Host | Done (streaming bodies and retain/detach/forward carried into phase 6b) |
 | 6 | VirtIO-net and the web application on QEMU and on Linux (**M1**) | Host, QEMU | Done |
+| 6b | M1 completion: release criteria, review findings, performance (**M1b**) | Host, QEMU | Not started |
 | 7 | Multicore executor, HTTP client, standalone library releases (**M2**) | Host | Not started |
 | 8 | Second architecture and a constrained no-heap profile, on QEMU (**M3**) | QEMU | Not started |
 | 9 | Protocol completeness: IPv6, full TCP feature set, DNS | Host, QEMU | Not started |
@@ -49,14 +50,17 @@ Phases are not strictly sequential:
   simulated one before M1 is declared (see the rules below), and Linux is where most
   development and debugging happens.
 - The path to M1 deliberately skips multicore. Executors are single core until phase 7.
-- After M1, phases 7 to 12 can be reordered by interest.
+- Phase 6b comes next and before everything else: later phases build on the M1-path
+  libraries, so those are finished first instead of carried forward as subsets.
+- After M1b, phases 7 to 12 can be reordered by interest.
 
 ## Milestones
 
 | Milestone | Reached when | Phase |
 |---|---|---|
 | **M1: One web application, no OS and Linux** | See below. | 6 |
-| M2: Scale and standalone releases | Executors run one per core with bounded cross-core messaging; the HTTP/1.1 client exists; the M1-path libraries meet the independent release criteria and have published benchmarks against tuned alternatives. | 7 |
+| **M1b: M1, complete** | The M1 application and every library on its path meet the release criteria for their M1 scope: requirement-level standards compliance, fuzzed and benchmarked, a simulated composition, interoperability and soak tested, entropy-seeded. See below. | 6b |
+| M2: Scale and standalone releases | Executors run one per core with bounded cross-core messaging; the HTTP/1.1 client exists; the M1-path libraries are released standalone with published benchmarks against tuned alternatives. | 7 |
 | M3: Portable and constrained | The M1 application runs on a second architecture under QEMU, and a no-heap, no-OS coroutine application with bounded frame storage runs on an emulated microcontroller. | 8 |
 | M4: HTTPS | The M1 application serves TLS 1.3 with the project's own TLS stack, and a plaintext build contains no TLS code. | 10 |
 | M5: Real machines | Hyper-V, a cloud VM, x86-64 bare metal and the Raspberry Pi boards run the application with native networking and out-of-band diagnostics. Open-ended; reached item by item. | 13, 14 |
@@ -94,6 +98,54 @@ Out of scope for M1: IPv6, TLS, DNS-SD service advertisement, multicore, a secon
 architecture, HTTP client, storage, advanced io_uring features beyond what the three
 compositions need.
 
+### M1b definition
+
+M1 proved the slice works. M1b makes it complete: the same application and scope (IPv4,
+DHCPv4, mDNS host name, HTTP/1.1 server, three compositions, single core), with every
+library on its path finished to the release criteria for that scope instead of a tested
+subset. It comes from the post-M1 review (2026-12-07), which found that phases 4 to 6 were
+marked done while missing parts of the every-phase rules (fuzzing, benchmarks), with a
+predictable TCP ISN secret, without a simulated composition, and with performance
+claimed but never measured.
+
+M1b is reached when all of these hold, each checked by a test or a recorded measurement:
+
+1. **Release criteria.** Every M1-path library (`core` through `telemetry`, `virtio`,
+   `uring`, the platform) meets the every-phase rules below, and `tools/check-release`
+   verifies the mechanical parts in CI (standalone build, test and benchmark targets, fuzz
+   target for each untrusted-input parser, standalone example, README sections,
+   footprint gates, freestanding link).
+2. **Standards compliance at requirement level.** For each specification in the standards
+   register that M1 implements, a compliance matrix lists every MUST and SHOULD of the
+   implemented subset with its status and the test that covers it. No MUST is unmet; every
+   unmet SHOULD has a recorded reason. Deviations that remain are listed in the M1b
+   decision record.
+3. **No predictable secrets.** An entropy source exists in all three implementations
+   (bare metal, Linux, simulator) and passes one contract suite; TCP ISNs use a keyed PRF
+   (RFC 6528), and every secret or seed in the M1 libraries comes from it, with no config
+   default.
+4. **Deterministic whole-application testing.** The M1 application also runs as a
+   simulated composition in ctest: fixed seeds, the link fault matrix, at least 1,000
+   clients, and at least 7 days of virtual uptime with DHCP renewals, without growth in pool
+   usage, slot usage or timers.
+5. **Fuzzing.** Every untrusted-input parser and the stateful TCP input path has a fuzz
+   target; a recorded campaign of at least one CPU-hour per target finds nothing open, and
+   the corpora replay in every CI run.
+6. **Interoperability and impairment.** The M1 test passes against a second DHCP server
+   and a second mDNS resolver implementation, HTTP load generators drive all three
+   compositions, and the TAP and QEMU compositions pass the M1 test through `tc netem`
+   loss, delay, reordering and duplication.
+7. **Soak.** The bootable composition runs 24 hours under continuous mixed load with lease
+   renewals, with constant memory and no errors (run on demand and before M1b is declared,
+   not in every CI run).
+8. **Performance measured and acted on.** Benchmarks exist for every hot path, end-to-end
+   throughput and latency of all three compositions are measured against the Linux kernel
+   stack on the same machine, the targets set from those baselines in a decision record are
+   met, and each performance change landed with before and after numbers.
+9. **Pay-for-use held.** The M1 footprint gates still pass, and each new feature in this
+   phase (Nagle, delayed ACK, offloads, reassembly, streaming bodies) is either free when
+   unselected or its cost is stated in a decision record.
+
 ## Rules that apply to every phase
 
 A phase is done when its exit criteria hold, not when its code exists. For every library a
@@ -117,8 +169,10 @@ phase delivers:
 - Every decision it forced is recorded under `design/decisions/`.
 
 Releases before a library meets the full independent release criteria are labeled
-experimental. Libraries on the M1 path are built to a correct, tested subset first; phase 9
-and later complete them.
+experimental. Libraries on the M1 path were built to a correct, tested subset first; phase
+6b (M1b) finishes them to these rules for the M1 scope, and phase 9 and later extend that
+scope. A phase is not marked done while any of these rules is unmet for a library it
+delivers; an exception needs the owner's approval and is recorded in the status table.
 
 ---
 
@@ -318,11 +372,11 @@ finished.
       fast paths for x86-64 and AArch64 may land here or in phase 7.
 - [ ] Connection and request model as concepts: the logical exchange, admission, streaming
       bodies, deadlines, cancellation. Pipelining and trailers may follow in phase 7.
-      (Done except streaming bodies, carried into phase 7: bodies must fit the connection
+      (Done except streaming bodies, carried into phase 6b: bodies must fit the connection
       buffer.)
 - [ ] Zero-copy header and body access with explicit borrow, retain, detach and forward
       operations, and retention budgets that charge backing capacity. (Borrow only so far;
-      the rest is carried into phase 7.)
+      the rest is carried into phase 6b.)
 - [x] Limits on header size, field count, body size and connection resources; defenses
       against ambiguous framing and request smuggling; slow-peer handling.
 - [x] Transport adapter concept, with adapters for the simulated byte stream, io_uring TCP
@@ -356,6 +410,129 @@ Goal: put phases 2 to 5 together, on QEMU and on Linux, from one application sou
 
 Exit criteria: M1 reached.
 
+## Phase 6b: M1 completion (M1b)
+
+Goal: finish every library on the M1 path to the release criteria for the M1 scope, close
+the post-M1 review findings, and measure and improve performance, without widening the
+scope (no IPv6, TLS, multicore or HTTP client). Exit criteria are the M1b definition above.
+Work items are grouped by theme; the order inside a group is the suggested order.
+
+Gates and tooling
+- [ ] `tools/check-release`: reads the build manifest and fails a library that lacks a
+      standalone build, tests, a benchmark target, a fuzz target (where its README declares
+      untrusted input), a standalone example, the README sections (status, ownership,
+      not supported, verification) or a footprint gate. Runs in CI.
+- [ ] Code coverage for the M1-path libraries (`llvm-cov` over the linux-clang tests and
+      fuzz corpora), reported per library; uncovered error paths get tests or a reason.
+- [ ] CI runs `tools/check.py lint` on changed files for every push, and a scheduled job
+      runs the long fuzz campaign, the simulated soak and the impairment matrix.
+- [ ] Decision record for M1b scope: what was pulled forward from phases 7 and 9, what
+      stays deferred and why (supersedes the policy parts of decision 0019 it changes).
+
+Entropy and secrets
+- [ ] `random` (portable contract plus implementations): RDSEED with RDRAND fallback and
+      health checks on x86-64 bare metal, `getrandom` on Linux, a seeded generator in the
+      simulator; one contract suite for all three. Decision record.
+- [ ] Keyed PRF for TCP ISNs (RFC 6528), SipHash-2-4 in `core` or `random`, also used to
+      key connection and neighbor table hashing; closes the decision 0019 deviation.
+- [ ] Every secret and seed from the entropy source, with no config default: ISN key,
+      DHCP xid, DHCP retransmission jitter, mDNS probe delay and tie-break data, ephemeral
+      port selection (RFC 6056).
+
+Network stack completeness (the M1 subset, to requirement level)
+- [ ] IPv4 fragment reassembly with bounded memory, a per-datagram timeout and
+      overlap rejection (RFC 1122 3.3.2 requires reassembly; RFC 5722-style handling of
+      overlaps); replaces drop-and-count.
+- [ ] ICMP: generate port unreachable for UDP and protocol unreachable, rate-limited;
+      deliver received ICMP errors to UDP and TCP (soft errors, RFC 1122 4.2.3.9; RFC 5927
+      checks against forged errors).
+- [ ] IGMPv2 leave on group exit; ongoing address defense after configuration (RFC 5227
+      section 2.4).
+- [ ] IPv4 options: parse and validate, ignore unknown ones correctly, never forward.
+- [ ] TCP: Nagle and delayed ACK as the default with per-socket opt-out (RFC 1122
+      4.2.3.2 and 4.2.3.4), window scaling (RFC 7323; the 64 KiB window caps throughput),
+      challenge ACK rate limiting (RFC 5961 section 7), urgent data handled per RFC 9293
+      (passed inline or rejected, not silently dropped), keep-alive, a SYN backlog policy
+      under flood (bounded, with SYN cookies or explicit drop, decided by record).
+- [ ] DHCPv4: option overload (52), RELEASE on orderly shutdown, INIT-REBOOT when the
+      composition supplies lease storage (the TAP build; the image keeps the lease across
+      link loss only), a link-down and link-up path that re-verifies the lease.
+- [ ] mDNS: random initial probe delay (RFC 6762 8.1), goodbye packets on shutdown and
+      rename (10.1), NSEC negative answers for AAAA and other types we do not have (6.1),
+      conflict detection after probing (9), probe and rename under simultaneous-start tests.
+- [ ] Compliance matrices for RFC 791, 792, 826, 1112/2236, 1122, 768, 9293, 6298, 5681,
+      6582, 5961, 6528, 7323, 5227, 2131, 2132, 1035, 6762, 9110 and 9112 (M1 subset), each
+      requirement mapped to code and a test, in `research/protocols/compliance/`.
+
+HTTP (pulled from phases 5 and 7)
+- [ ] Streaming request and response bodies with backpressure, so bodies need not fit the
+      connection buffer.
+- [ ] Retain, detach and forward on borrowed views, with retention budgets that charge
+      backing capacity.
+- [ ] Trailers exposed to handlers; `Date` omitted by design on clockless compositions
+      (RFC 9110 6.6.1) and sent where a wall clock exists.
+- [ ] SIMD fast paths for the head parser on x86-64, with the portable path kept and both
+      fuzzed differentially.
+
+virtio and platform
+- [ ] virtio-net event index (VIRTIO_F_EVENT_IDX) and checksum offload in both directions
+      (VIRTIO_NET_F_CSUM, GUEST_CSUM), negotiated, with the software path kept.
+- [ ] Driver and stack link-state handling (VIRTIO_NET_F_STATUS): carrier loss and return
+      reach DHCP.
+- [ ] Per-poll work proportional to events, not to slot counts (interrupt waiters,
+      stack timers and connection tables), checked by a benchmark that scales slots.
+
+Testing
+- [ ] Simulated M1 composition: `examples/web-app` against the simulator (native stack,
+      simulated virtio device, simulated DHCP server and clients), in ctest, meeting item 4
+      of the M1b definition.
+- [ ] Integration tests now missing in the simulator: HTTP over the native TCP, virtio
+      device feeding the stack, DHCP and mDNS through link flaps.
+- [ ] Fuzz targets with seed corpora: DNS codec, DHCP parser, ARP, Ethernet/IPv4/ICMP/UDP
+      through stack input, a stateful TCP target (segment sequences against one
+      connection), the virtio used ring, the chunked decoder alone; campaign results
+      recorded.
+- [ ] Interoperability: a second DHCP server (Kea or BusyBox udhcpd), a second mDNS
+      resolver (Avahi or systemd-resolved, inside the namespace), HTTP load generators
+      (`wrk` or `h2load` in HTTP/1.1 mode, `ab`), the Linux TCP peer with SACK, timestamps and
+      ECN toggled.
+- [ ] Impairment matrix with `tc netem` in the namespace for the TAP and QEMU compositions.
+- [ ] Resource exhaustion: more clients than slots, pools empty, slowloris at scale, SYN
+      flood; the composition degrades by refusing work and recovers afterwards.
+- [ ] 24-hour soak of the bootable composition (item 7 of the M1b definition), with
+      telemetry snapshots compared at start and end.
+
+Performance
+- [ ] Benchmarks with recorded baselines: TCP segment input and output, `net::stack`
+      receive and transmit per packet, ARP and connection lookup, HTTP head parser and
+      in-memory request round trip, DNS codec, virtio rx and tx, `uring` submission and
+      completion (`uring/benchmarks` is empty today).
+- [ ] End-to-end measurements for all three compositions: requests per second and latency
+      percentiles under concurrency, bulk TCP throughput, boot-to-ready time; the Linux
+      kernel stack on the same machine is the reference.
+- [ ] Decision record setting the M1b performance targets from those baselines (first
+      cut of the benchmark commitments decision).
+- [ ] TCP send and receive without the ring copy where the consumer can take buffer
+      slices (owned leases through the stream contract), measured.
+- [ ] Profile-guided fixes until the targets are met; each with before and after numbers
+      in its commit.
+
+Observability
+- [ ] Counters for every M1-path library (drops by reason, retransmissions, timeouts,
+      pool high-water marks) through `telemetry`, asserted in tests and dumped by all three
+      compositions; an optional `/stats` route in the web app.
+
+Documentation
+- [ ] Standards register, READMEs and decision records updated for everything above;
+      status of each M1-path library raised from experimental where it meets the criteria.
+
+Stays deferred, with reasons recorded in the M1b decision record: IPv6 and everything in
+phase 9 not named above (SACK, timestamps, ECN, RACK/TLP, CUBIC, pacing, PMTU discovery,
+DNS-SD, multiqueue); DHCP INFORM (no static configuration in M1); legacy and packed
+virtqueues; TLS; multicore; the HTTP client; real hardware (phases 13 and 14).
+
+Exit criteria: M1b reached.
+
 ## Phase 7: Multicore and standalone releases (M2)
 
 Goal: add scale, and finish the M1-path libraries as products in their own right.
@@ -370,12 +547,12 @@ Libraries: `topology` (hosted provider); multicore additions to `executor`, `syn
 - [ ] `topology`: hosted discovery of CPUs, caches and NUMA nodes, with a single-node
       fallback.
 - [ ] Core-local allocator caches and batched remote-return of cross-core frees.
-- [ ] HTTP: client, trailers exposed to handlers, SIMD fast paths; from phase 5, streaming
-      request and response bodies and retain/detach/forward with retention budgets.
-      (Server-side pipelining landed in phase 5.)
+- [ ] HTTP: the client, and SIMD fast paths for AArch64 (x86-64 server-side fast paths,
+      streaming bodies, trailers and retain/detach/forward land in phase 6b).
 - [ ] `examples/hosted-http-client`, and a reverse-proxy example that forwards body chunks
       without copying.
-- [ ] Bring each M1-path library up to the independent release criteria.
+- [ ] Release each M1-path library standalone (packages, versioned changelogs); they meet
+      the release criteria from phase 6b, and the multicore additions must keep them met.
 - [ ] Multicore stress tests; model checking of wakeup registration and the queues.
 - [ ] Choose comparison systems and workloads, record baselines, and publish benchmarks
       against tuned alternatives with equivalent semantics.
@@ -406,7 +583,9 @@ Exit criteria: M3 reached; the portable libraries are unmodified between archite
 ## Phase 9: Protocol completeness
 
 - [ ] IPv6, ICMPv6, neighbor discovery, SLAAC, DHCPv6, PMTU discovery.
-- [ ] TCP: window scaling, SACK, timestamps, ECN, SYN cookies, RACK/TLP, CUBIC, pacing.
+- [ ] TCP: SACK, timestamps, ECN, RACK/TLP, CUBIC, pacing (window scaling, Nagle, delayed
+      ACK and the SYN backlog policy land in phase 6b).
+- [ ] IPv4 PMTU discovery (fragment reassembly lands in phase 6b).
 - [ ] `dns`: asynchronous client and caching resolver; mDNS over IPv6 and DNS-SD.
 - [ ] Per-core connection lookup and flow steering with multiqueue VirtIO.
 - [ ] Differential testing against Linux across the extended feature set.
@@ -480,26 +659,6 @@ Decision to close: first physical NICs.
 
 ---
 
-## M1 review follow-ups (unscheduled)
-
-Found in the post-M1 review (2026-12-07). Phases 4 to 6 were marked done although they
-miss parts of the every-phase rules above (fuzzing of untrusted-input paths, standalone
-benchmarks). The owner places these in a phase; until then they are open.
-
-- [ ] Seed `net::stack_config::isn_secret` from platform entropy in both native
-  compositions (today a fixed default, so ISNs are predictable), remove the default, and
-  add an entropy source to the platform (RDSEED/RDRAND) and the Linux compositions
-  (`getrandom`).
-- [ ] mDNS: random 0 to 250 ms delay before the first probe (RFC 6762 section 8.1), from the
-  same entropy source; DHCP xid from it too (today the clock).
-- [ ] Fuzz targets with seed corpora: DNS message codec, DHCP message parser, Ethernet/IPv4/
-  UDP/TCP header parsing through `net::stack` input, virtio used-ring handling.
-- [ ] Benchmarks with recorded baselines: TCP segment path, `net::stack` receive/transmit,
-  HTTP head parser and request round trip, virtio-net rx/tx (`uring/benchmarks` is empty).
-- [ ] Simulated M1 composition: `examples/web-app` built against the simulator (stack,
-  app, optionally the simulated virtio device), run in ctest with fixed seeds, loss and
-  reordering, many clients and long virtual uptimes (DHCP renewals).
-
 ## Open decisions
 
 Each is resolved by a decision record. The phase is the latest point at which it must be
@@ -520,7 +679,9 @@ closed; a first cut may be needed earlier.
 | Platform abstraction | 3 (first cut), 8 (final) |
 | Shared-state and reclamation policy | 7 |
 | Locality policy | 7, revisited in 14 |
-| Benchmark commitments | 7, once baselines exist |
+| M1b scope: what is pulled forward, what stays deferred | 6b |
+| Entropy source and keyed hashing | 6b |
+| Benchmark commitments | 6b (M1 targets), 7 (comparisons) |
 | Standard-library compatibility for freestanding | 8 |
 | Crypto provider contracts | 10 |
 | Storage model | 12 |
@@ -531,7 +692,12 @@ closed; a first cut may be needed earlier.
 
 - **Scope.** This is many products. M1 is a narrow vertical slice through all of them, so
   the libraries on its path start as correct subsets; the risk is that they are declared
-  finished there. Phases 7 and 9 exist to complete them.
+  finished there. This happened once: phases 4 to 6 were marked done without fuzzing or
+  benchmarks. Phase 6b completes them for the M1 scope, `tools/check-release` makes the
+  mechanical criteria a CI gate, and phases 7 and 9 extend the scope.
+- **Phase 6b growing without end.** It is the M1 scope finished, not new scope; anything
+  outside the M1b definition goes to a later phase. Performance work stops at the targets
+  in its decision record.
 - **M1 test networking.** QEMU's user-mode networking provides a DHCP server but does not
   carry multicast, so the mDNS part of the M1 test needs TAP or bridged networking and a
   DHCP server on the host side, likely inside a network namespace. The Linux TAP composition

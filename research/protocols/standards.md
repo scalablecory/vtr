@@ -5,6 +5,13 @@ and the deviations. Dated; update the date of an entry when its scope changes. E
 of the verified errata for these documents is implemented specifically yet; entries say so
 where an erratum is known to matter.
 
+Phase 6b (milestone M1b in [PLAN.md](../../PLAN.md)) closes most deviations listed here for
+the M1 scope: fragment reassembly, ICMP errors, IGMP leave, ongoing address defense, IPv4
+options, Nagle and delayed ACK, window scaling, challenge ACK throttling, a keyed ISN PRF,
+DHCP option overload, RELEASE and INIT-REBOOT, mDNS goodbye packets and NSEC, and virtio
+event index and checksum offload. It also adds requirement-level compliance matrices
+under `compliance/`. Rows change when the work lands.
+
 | Specification | Library | Implemented | Not implemented / deviations | Date |
 |---|---|---|---|---|
 | IEEE 802.3 Ethernet II framing | ethernet | Ethernet II header, VLAN-tagged frames dropped | 802.1Q, jumbo frames | 2026-12-06 |
@@ -15,7 +22,7 @@ where an erratum is known to matter.
 | RFC 792 ICMP | ip, netstack | Echo reply | Destination unreachable generation and processing | 2026-12-06 |
 | RFC 1112 / RFC 2236 IGMPv2 | ip, netstack | Membership reports on join and in reply to queries; multicast MAC mapping | Leave messages, IGMPv3 | 2026-12-06 |
 | RFC 768 UDP | udp, netstack | Checksum generation and verification (zero accepted on receive) | | 2026-12-06 |
-| RFC 9293 TCP | tcp | Full state machine, wrapping sequence arithmetic, MSS option, retransmission, flow control, zero-window persist, TIME-WAIT, RST validation | Window scaling, SACK, timestamps (phase 9); urgent data is ignored; no Nagle and no delayed ACK (decision 0019) | 2026-12-06 |
+| RFC 9293 TCP | tcp | Full state machine, wrapping sequence arithmetic, MSS option, retransmission, flow control, zero-window persist, TIME-WAIT, RST validation | Window scaling (phase 6b), SACK, timestamps (phase 9); urgent data is ignored; no Nagle and no delayed ACK (decision 0019; phase 6b) | 2026-12-06 |
 | RFC 6298 RTO | tcp | SRTT/RTTVAR, Karn's rule, exponential backoff, 1 s minimum | | 2026-12-06 |
 | RFC 5681 congestion control | tcp | Slow start, congestion avoidance, fast retransmit/recovery behind a replaceable interface | | 2026-12-06 |
 | RFC 6582 NewReno | tcp | Partial ACK handling | | 2026-12-06 |

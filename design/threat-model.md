@@ -23,10 +23,11 @@ at M4 (TLS) and before any production claim.
 
 | Threat | Mitigation in M1 |
 |---|---|
-| Memory corruption from malformed packets | All parsers bounds-check against the received length; fuzzed; sanitizer builds in CI. |
+| Memory corruption from malformed packets | All parsers bounds-check against the received length; sanitizer builds in CI. Only the HTTP parser is fuzzed so far (randomized hostile frames in the simulator cover the rest); fuzz targets for every parser are phase 6b. |
+| Off-path TCP hijacking via predictable ISNs | Not mitigated in M1: the ISN offset uses a non-cryptographic mix and the secret is a fixed default in both native compositions. Phase 6b adds an entropy source and a keyed PRF (RFC 6528). |
 | Resource exhaustion (connections, buffers, ARP entries, reassembly) | Fixed-capacity tables and pools with documented eviction or refusal; per-connection memory budgets. |
-| TCP blind injection and reset | Sequence-number acceptability checks (RFC 9293 section 3.10.7), RST accepted only in window; challenge ACK rate limit is phase 9. |
-| SYN flood | Bounded SYN backlog that drops oldest half-open connection; SYN cookies are phase 9. |
+| TCP blind injection and reset | Sequence-number acceptability checks (RFC 9293 section 3.10.7), RST accepted only in window; challenge ACK rate limit is phase 6b. |
+| SYN flood | Bounded SYN backlog that drops oldest half-open connection; the flood policy (SYN cookies or explicit drop) is decided and tested in phase 6b. |
 | HTTP request smuggling | Reject CL+TE, conflicting CL, non-final or unknown TE, obs-fold, whitespace before colon, bare CR. |
 | Slow peers | Header-read deadline and idle-connection timeout. |
 | DHCP spoofing / rogue server | Not mitigated (no authentication in DHCPv4); a rogue server can misconfigure the host. Accepted for M1. |
