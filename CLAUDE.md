@@ -89,8 +89,10 @@ cross-library work.
   `--user=root --group=root --port=0 --conf-file=/dev/null` and `LD_PRELOAD` of the
   `tools/netns/nosetgroups.c` shim (setgroups is denied in the namespace), attach QEMU with
   `-netdev tap,ifname=tap0,script=no,downscript=no`. Use `tcpdump -Z root` inside the
-  namespace. The tap has no carrier until QEMU attaches. Query mDNS with
-  `dig -p 5353 @224.0.0.251 <name>.local`. The host runs avahi-daemon on port 5353, so mDNS
+  namespace. The tap has no carrier until QEMU attaches. `dig -p 5353 @224.0.0.251 <name>.local` does
+  not work (dig connects its socket to the group, so the responder's unicast reply is
+  dropped): query from an unconnected socket (as `examples/web-app/tests/m1_test.py` does) or
+  use `dig -p 5353 @<responder address>`. The host runs avahi-daemon on port 5353, so mDNS
   tests belong in a namespace.
 
 ## Committing

@@ -83,8 +83,9 @@ public:
       if (!c.status)
         continue;
       ++stats_.received;
-      if (c.status->source.address == address_ && !address_.is_any())
-        continue; // our own multicast looped back
+      if (c.status->source.address == address_ && c.status->source.port == port &&
+          !address_.is_any())
+        continue; // our own multicast looped back (a local querier uses another port)
       const bool conflict = co_await handle(c.buffer.bytes(), c.status->source);
       if (conflict) {
         ++stats_.conflicts;

@@ -1,0 +1,57 @@
+// Pieces shared by the two Linux composition roots: argument parsing, signal-driven stop,
+// and stderr telemetry.
+#pragma once
+
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string_view>
+#include <vtr/exec/executor.hpp>
+#include <vtr/telemetry/counters.hpp>
+
+namespace web_app::linux_host {
+
+struct options {
+  const char* interface = "tap0";
+  const char* hostname = "vtr";
+  std::uint16_t port = 80;
+};
+
+inline options parse(int argc, char** argv) {
+  options o;
+  for (int i = 1; i + 1 < argc; i += 2) {
+    const std::string_view k = argv[i];
+    if (k == "--interface")
+      o.interface = argv[i + 1];
+    else if (k == "--hostname")
+      o.hostname = argv[i + 1];
+    else if (k == "--port")
+      o.port = static_cast<std::uint16_t>(std::atoi(argv[i + 1]));
+  }
+  return o;
+}
+
+inline volatile std::sig_atomic_t stop_requested = 0;
+inline void on_signal(int) { stop_requested = 1; }
+inline void install_signals() {
+  std::signal(SIGINT, on_signal);
+  std::signal(SIGTERM, on_signal);
+}
+// Cancels `stop` once a signal arrived (checked every 100 ms).
+inline vtr::task<void> watch_signals(vtr::exec::executor& ex, vtr::io::cancel_source& stop) {
+  while (!stop_requested && !stop.requested())
+    co_await ex.sleep_for(vtr::time::milliseconds(100));
+  stop.request_cancel();
+}
+
+inline void to_stderr(void*, std::string_view s) noexcept {
+  std::fwrite(s.data(), 1, s.size(), stderr);
+}
+
+inline void say(const char* fmt, auto... args) {
+  std::fprintf(stdout, fmt, args...);
+  std::fflush(stdout);
+}
+
+} // namespace web_app::linux_host

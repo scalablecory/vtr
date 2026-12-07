@@ -296,8 +296,9 @@ Libraries: `ethernet`, `ip`, `udp`, `tcp`, `dhcp`, `mdns`.
       interchangeable with io_uring sockets beneath any consumer.
 - [x] Simulated multi-endpoint tests: loss, duplication, reordering, zero windows, sequence
       wraparound, hostile peers, timer interactions, DHCP server silence and NAKs.
-- [ ] Interoperability on the host through TAP: ping, a Linux TCP peer, a real DHCP server,
-      `avahi` or `systemd-resolved` resolving the mDNS name.
+- [x] Interoperability on the host through TAP: ping, a Linux TCP peer, a real DHCP server,
+      `avahi` or `systemd-resolved` resolving the mDNS name. (dnsmasq, curl, ping; the name is
+      resolved by an independent querier and `dig`, since avahi cannot run unprivileged.)
 - [ ] A dated standards register of the RFCs and errata implemented.
 
 Exit criteria: the stack survives the simulation fault matrix; a Linux process attached to
@@ -345,7 +346,7 @@ Goal: put phases 2 to 5 together, on QEMU and on Linux, from one application sou
       roots: bootable on QEMU, Linux on io_uring sockets, and Linux with the native stack on
       TAP. Network configuration is a capability the composition supplies, so the Linux
       sockets build starts no DHCP client and carries no code for one.
-- [ ] `telemetry` first cut: counters dumped over serial or stderr, so diagnosing the network
+- [x] `telemetry` first cut: counters dumped over serial or stderr, so diagnosing the network
       stack does not need the network stack.
 - [ ] The M1 acceptance test in CI for all three compositions, plus boot-to-ready timing and
       per-composition footprint reports with the cross-linkage checks from the M1 definition.
