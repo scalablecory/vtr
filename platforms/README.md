@@ -1,0 +1,19 @@
+# platforms
+
+Composition roots for bootable targets: firmware handoff, startup code, linker scripts,
+memory map, CPU and interrupt setup, and the selection of drivers for one machine. This is
+the only place allowed to depend on everything else; nothing depends on it.
+
+Directories are created when work starts. Phase numbers refer to [PLAN.md](../PLAN.md).
+Everything up to phase 12 runs on QEMU; real machines come after and never block earlier work.
+
+| Platform | Runs on | Phase |
+|---|---|---|
+| M1 target (recommended: x86-64 UEFI) | QEMU | 3, 6 |
+| `arm-qemu` (AArch64 `virt`) | QEMU | 8 |
+| Constrained Cortex-M profile | QEMU | 8 |
+| `hyperv`, `aws`, `azure` | External hosts | 13 |
+| `x86-uefi` on bare metal | Hardware | 14 |
+| `rp2350` | Hardware | 14 |
+| `rpi-zero2w`, `rpi3b`, `rpi4b`, `rpi5` | Hardware | 14 |
+| `esp32` | Hardware | 14 |

@@ -1,0 +1,118 @@
+# vtr
+
+A from-scratch C++23 ecosystem of independently shippable, coroutine-native systems libraries
+(buffers, allocators, executor, async I/O, networking, TLS, HTTP, drivers) that can also be
+composed into a self-contained application image that boots directly on a VM or on physical
+hardware, with no guest operating system.
+
+> **Status: pre-implementation.** This repository currently contains only the plan and the
+> directory skeleton. Nothing builds yet, no API is final, and no performance or platform
+> support is claimed. See [PLAN.md](PLAN.md) for what happens next.
+
+## The idea
+
+- **Libraries first.** Every substantial component is a standalone product with its own API,
+  tests, benchmarks and releases. The HTTP stack should be a competitive client/server library
+  on Linux with io_uring for people who never touch bare metal.
+- **The platform is a composition.** A bootable application is those same libraries linked
+  with native adapters (boot, CPU, interrupts, DMA, drivers) instead of hosted ones. The
+  platform does not own the libraries, and no library depends on the platform.
+- **The application is the machine.** In a bootable image there is no kernel/userspace split,
+  no process model, no POSIX layer and no preemptive application scheduler. Multitasking is
+  cooperative, expressed with C++ coroutines.
+
+```mermaid
+flowchart TD
+    A[Hosted applications] --> L[Independent libraries]
+    B[Bootable applications] --> L
+    L --> H[Hosted adapters: io_uring, IOCP]
+    L --> N[Native adapters: VirtIO, VMBus, NICs, NVMe, boards]
+    L --> S[Deterministic simulation]
+```
+
+## Governing principles
+
+| Principle | In practice |
+|---|---|
+| Strict pay-for-use | An unselected feature costs no code, state, initialization or steady-state work. Verified by release gates, not assumed. |
+| Ownership before synchronization | Core-local state, move-only handles and explicit transfer first; locks, atomics and lock-free structures only where measured. |
+| Locality first | Cache layout, NUMA placement and queue-to-core ownership are design inputs, not late optimizations. |
+| Completion-oriented I/O | The operation, not the caller's coroutine frame, owns in-flight buffers. Cancellation is not reclamation. |
+| Zero-copy by design | Buffers pass across layers as leases and slices; copying is a deliberate, measured choice. |
+| Bounded resources | Explicit limits and backpressure on tasks, queues, buffers, connections and streams. |
+| Deterministic core logic | Protocol state machines are separated from clocks, devices, scheduling and allocation so they run under simulation. |
+| Evidence-driven | Findings from existing projects become requirements, decisions and regression tests. |
+
+Non-goals: a general-purpose OS, POSIX or Linux ABI compatibility, requiring the whole platform
+to use one library, or permanent dependence on third-party implementations of core components.
+Compilers, firmware, standards, test vectors and interoperability peers are not reimplemented.
+
+## Targets
+
+Planned, in rough order of arrival. None are supported today.
+
+| Kind | Targets |
+|---|---|
+| Emulated | QEMU/KVM with VirtIO, x86-64 then AArch64. Part of the first milestone. |
+| Hosted | Linux (io_uring), also part of the first milestone; Windows (IOCP) later |
+| Other hypervisors and clouds | Hyper-V; AWS EC2 Nitro; Azure |
+| Bare metal | x86-64 UEFI; AArch64; Raspberry Pi Zero 2 W, 3B, 4B, 5 |
+| Microcontrollers | RP2350; ESP32 families |
+| Simulation | Hosted deterministic simulation with virtual network and block devices |
+
+## Repository layout
+
+```text
+cmake/        Shared CMake modules, toolchain files and presets support
+libraries/    Portable, independently shippable libraries (buffer, executor, http, ...)
+drivers/      Device and paravirtual drivers (virtio, vmbus, nvme, NICs, ...)
+platforms/    Composition roots for bootable targets (boot, CPU, memory, interrupts)
+examples/     Standalone hosted examples and bootable applications
+tests/        Cross-library conformance, interoperability, simulation and integration tests
+benchmarks/   Cross-library and end-to-end benchmarks, pay-for-use footprint checks
+research/     Research records on existing projects, protocols and hardware
+design/       Architecture, requirements, threat model and decision records
+tools/        Image builder, test runner and other development tooling
+```
+
+Each directory has a README describing what belongs there. Per-library unit tests, benchmarks
+and examples live inside the library; the top-level `tests/`, `benchmarks/` and `examples/`
+hold only what spans libraries. Only a few early libraries have directories so far; the
+full planned set is listed in [libraries/README.md](libraries/README.md).
+
+## First milestone
+
+M1 is one application that configures itself with DHCPv4, answers mDNS for its host name, and
+serves an HTTP response containing a greeting and its uptime. The same source is built two
+ways: as an image that boots on QEMU with no guest OS, using the project's own drivers and
+TCP/IP stack, and as an ordinary Linux process on io_uring. Every I/O abstraction therefore
+has an OS and a no-OS implementation from the start, and most development and testing
+happens on Linux. M1 is verified by automated tests and needs no physical hardware; nothing
+in the plan before the final, open-ended hardware phases depends on owning a board.
+
+## Building
+
+There is no build yet. The intended interface is CMake presets, one per deployment target:
+
+```sh
+cmake --preset linux-uring   && cmake --build --preset linux-uring
+cmake --preset kvm-x86_64    && cmake --build --preset kvm-x86_64
+cmake --preset rp2350-arm    && cmake --build --preset rp2350-arm
+```
+
+A hosted preset produces an ordinary executable, a VM preset a bootable image, and an MCU
+preset a flashable image. Toolchains: GCC and Clang everywhere they apply, MSVC for hosted
+Windows. The language baseline is C++23; C++26 facilities and C++ modules are not assumed.
+
+## Documentation
+
+- [PLAN.md](PLAN.md): phased roadmap, exit criteria and open decisions.
+- [design/](design/README.md): architecture and decision records. The original architecture
+  proposal is a draft and has not been imported yet; doing so is the first Phase 0 task.
+- [research/](research/README.md): how findings from other projects are recorded and traced
+  to requirements and tests.
+
+## License
+
+Not yet chosen. Until a license is added, no rights are granted to use, modify or
+redistribute this work.

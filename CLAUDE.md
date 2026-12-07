@@ -1,0 +1,118 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Current state
+
+Pre-implementation. The repo holds only `README.md`, `PLAN.md` and per-directory READMEs; there
+is no CMake project, no code and no tests yet. `PLAN.md` is the roadmap and the source of
+truth for scope and ordering. Update its checkboxes and "Last updated" date when work
+lands, and keep it consistent with `README.md` and the directory READMEs. The original
+architecture proposal lives outside the repo (`~/Downloads/ARCHITECTURE-CPP23.md`) until
+Phase 0 imports it into `design/architecture.md`. It is a draft; decision records in
+`design/decisions/` override it.
+
+## What this project is
+
+From-scratch C++23 systems libraries (buffers, allocators, executor, io_uring, TCP/IP,
+DHCP, mDNS, HTTP, TLS, drivers) that are each independently shippable, and that also compose
+into an application image booting on QEMU or hardware with no guest OS. Cooperative
+multitasking via C++ coroutines; no POSIX layer, no preemptive scheduler.
+
+M1, the first milestone, is one web application (DHCPv4 + mDNS + HTTP/1.1 response with a
+greeting and uptime) built three ways from the same source:
+- **No OS**: bootable x86-64 UEFI image on QEMU, VirtIO-net, native TCP/IP stack.
+- **Linux**: ordinary process on io_uring kernel sockets (no DHCP; the OS owns the address).
+- **Linux, native stack**: process running the native TCP/IP stack over a TAP device driven
+  by io_uring. This is the main development and debugging vehicle for the no-OS path.
+
+## Architectural rules that are easy to break
+
+- **Dependency direction:** `libraries/` never depends on `platforms/`; portable protocol code
+  never imports hardware, hypervisor or OS APIs. `http` must not require the project's
+  executor, `uring`, TCP or TLS; transports attach through adapters. `uring` and `executor`
+  must each be usable without the other. `platforms/` is the only composition root that may
+  depend on everything.
+- **Three implementations per I/O abstraction:** a stream, datagram, packet-device, clock or
+  memory-provider abstraction is not settled until it has a Linux, a no-OS and a simulated
+  implementation passing one shared contract test suite.
+- **Strict pay-for-use:** an unselected feature must add no code, object fields, global
+  initializers, allocations, atomics or recurring work. This is a release gate checked with
+  footprint tooling (section sizes, symbols, `sizeof` of hot types), not an aspiration. Prefer
+  separate targets and static composition (concepts, `if constexpr`, `[[no_unique_address]]`)
+  over runtime flags; a `std::optional` or unused `std::variant` alternative is not free.
+- **Ownership and lifetime:** the in-flight operation, not the caller's coroutine frame, owns
+  I/O buffers. Cancellation is not reclamation; buffers are reused only after terminal
+  completion. Guard against stale completions (generation IDs). No ordinary mutex,
+  interrupt guard or borrowed view held across `co_await`. Avoid capturing coroutine lambdas;
+  use named coroutine functions.
+- **Freestanding profiles:** no exceptions, RTTI, general-purpose heap, OS threads or hosted
+  static init. Coroutine frames must support caller-provided/bounded storage. Errors use
+  `std::expected` (or the project type chosen in Phase 0).
+- **Single core first:** M1 is single core. Multicore (Phase 7) must be additive; the
+  single-core profile must stay free of cross-core queues and atomics beyond the
+  interrupt handoff.
+- **No hardware dependency before Phase 13:** everything through M4 must be testable on a dev
+  machine with QEMU. Record hardware assumptions (DMA coherency, etc.) rather than blocking.
+- **From scratch:** no third-party code in the runtime, networking or protocol cores (no
+  liburing). Third-party dev tools (test/benchmark frameworks) are acceptable but need a
+  decision record. Other projects are research references; don't copy their code.
+
+Library layout convention (proposed, confirm in Phase 0): `libraries/<name>/` with its own
+`CMakeLists.txt` defining `vtr::<name>`, `include/vtr/<name>/`, `src/`, `tests/`,
+`benchmarks/`, `examples/`. Top-level `tests/`, `benchmarks/`, `examples/` hold only
+cross-library work.
+
+## Toolchain on the development machine
+
+- `clang`, `clang++`, `clang-tidy`, `clang-format` and `clangd` on PATH are **llvm-mos** (a 6502
+  fork in `~/.local/opt/llvm-mos/bin`). Never use the unversioned names. Use `/usr/bin/g++-14`,
+  `/usr/bin/clang++-20`, `clang-tidy-20`, `clang-format-20`, `clangd-20`, `lldb-20`. Plain `g++`
+  is GCC 13. clang-18 cannot compile libstdc++ 14's `<expected>`; don't target it.
+- Pin compilers by absolute path in CMake presets.
+- GCC TSan binaries must run under `setarch -R` (high ASLR entropy); clang-20 TSan works as is.
+- UEFI builds: `clang++-20 --target=x86_64-unknown-windows -ffreestanding -fno-exceptions
+  -fno-rtti -mno-red-zone`, link with `lld-link-20 /subsystem:efi_application`, put
+  `EFI/BOOT/BOOTX64.EFI` on a FAT image with `mkfs.fat` + `mtools`. The target has no C++
+  headers of its own (open Phase 0 decision).
+- Boot under QEMU:
+  ```sh
+  qemu-system-x86_64 -machine q35,accel=kvm -cpu host -m 256 -display none -serial stdio \
+    -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+    -drive if=pflash,format=raw,file=<copy of OVMF_VARS_4M.fd> -drive format=raw,file=esp.img \
+    -device isa-debug-exit,iobase=0xf4,iosize=0x04
+  ```
+  Writing value `v` to port 0xf4 exits QEMU with status `(v << 1) | 1`; tests use this.
+- Network tests run without root in `unshare -Urn`: create `tap0`, add an address and
+  `ip route add 224.0.0.0/4 dev tap0` (needed for mDNS), run dnsmasq with
+  `--user=root --group=root --port=0 --conf-file=/dev/null`, attach QEMU with
+  `-netdev tap,ifname=tap0,script=no,downscript=no`. Use `tcpdump -Z root` inside the
+  namespace. The tap has no carrier until QEMU attaches. Query mDNS with
+  `dig -p 5353 @224.0.0.251 <name>.local`. The host runs avahi-daemon on port 5353, so mDNS
+  tests belong in a namespace.
+
+## Committing
+
+Commit regularly during development, without waiting to be asked:
+
+- Commit after each coherent unit of work: a completed `PLAN.md` checklist item, a decision
+  record, a new library skeleton, a passing test suite for a feature, a bug fix. Don't let
+  several unrelated changes accumulate in the working tree, and don't end a session with
+  finished work uncommitted.
+- Code commits should build and pass the tests that exist for what they touch. If a commit
+  must land in a broken state (e.g. saving a long-running investigation), say so in the
+  message.
+- Update `PLAN.md` checkboxes in the same commit as the work that completes them.
+- Messages: short imperative subject naming the library or area (`buffer: add BufferSlice`,
+  `plan: move io_uring into M1`), then a body explaining why when it isn't obvious.
+- Never commit build output, scratch probes, or anything under the session scratchpad.
+- Pushing, rewriting published history, and anything else outward-facing still needs the
+  user's go-ahead.
+
+## Build and test
+
+No build exists yet. The intended interface is CMake presets per target
+(`cmake --preset <name> && cmake --build --preset <name>`, e.g. `linux-uring`,
+`kvm-x86_64`), with `ctest --preset <name>` for tests. When Phase 0 creates the presets and
+test framework, replace this section with the real commands, including how to run a single
+test.

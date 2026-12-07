@@ -1,0 +1,59 @@
+# libraries
+
+Portable, independently shippable libraries. Nothing here may depend on `platforms/`, and
+portable protocol code may not import hardware or hypervisor APIs.
+
+## Layout of a library
+
+Proposed convention, to be confirmed in Phase 0:
+
+```text
+libraries/<name>/
+  README.md        Purpose, status, supported targets, pay-for-use contract
+  CHANGELOG.md     Independent semantic versioning
+  CMakeLists.txt   Defines the target vtr::<name>
+  include/vtr/<name>/
+  src/
+  tests/           Unit, property and fuzz tests for this library only
+  benchmarks/
+  examples/
+```
+
+Each library must build, test and benchmark on its own. Tests that span libraries go in the
+top-level `tests/`.
+
+## Planned libraries
+
+Names describe responsibilities and are not final; some will be merged or split. Directories
+exist today only for a few early libraries that have a stub README; the rest are created when
+work on them begins. Phase numbers refer to [PLAN.md](../PLAN.md); where two are given, the
+first is the subset needed for M1.
+
+| Library | Responsibility | Phase |
+|---|---|---|
+| `buffer` | Owned and leased buffers, slices, chains, scatter/gather | 1 |
+| `allocators` | Memory providers, arenas, independent heaps, remote frees | 1, 7 |
+| `pools` | Typed object pools and bounded buffer pools | 1 |
+| `async-io` | Completion-oriented I/O contracts, cancellation, capabilities | 1 |
+| `time` | Clocks, deadlines, timers | 1 |
+| `simulation` | Deterministic scheduling, virtual devices, fault injection, replay | 1 |
+| `executor` | Cooperative execution and structured task lifetime | 2, 7 |
+| `sync` | Async locks, semaphores, channels, verified queues | 2, 7 |
+| `uring` | Native Linux io_uring backend | 2, 7 |
+| `pci`, `acpi` | Hardware discovery | 3 |
+| `ethernet`, `ip`, `udp`, `tcp` | Native network stack cores | 4, 9 |
+| `dhcp` | DHCPv4 client, later DHCPv6 | 4, 9 |
+| `mdns` | mDNS responder, later DNS-SD | 4, 9 |
+| `http` | HTTP/1.1, then HTTP/2 and HTTP/3, client and server | 5, 11 |
+| `platform` | Composition root for bootable applications | 6 |
+| `telemetry` | Metrics, tracing, diagnostics | 6 |
+| `topology` | CPU, cache, NUMA and device topology discovery | 7 |
+| `collections` | Specialized queues, maps and rings | As needed |
+| `arch-x86`, `arch-arm`, `device-tree` | CPU, MMU and interrupt primitives; discovery | 8 |
+| `dns` | Codecs, client, caching resolver | 9 |
+| `crypto`, `x509`, `tls` | Cryptographic primitives, certificates, TLS 1.3 | 10 |
+| `quic` | QUIC transport | 11 |
+| `block`, `partition`, `fat`, `exfat` | Storage and filesystems | 12 |
+| `web` | Routing, middleware, service lifecycle | 12 |
+| `iocp` | Windows completion-port backend | 13 |
+| `usb`, `flash` | USB host and device classes; raw flash | 14 |

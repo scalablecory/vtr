@@ -1,0 +1,15 @@
+# examples
+
+Examples that compose several libraries. An example that exercises one library lives in that
+library's own `examples/` directory.
+
+Planned:
+
+- `web-app`: the M1 application (Phase 6). It configures itself with DHCPv4, answers mDNS for
+  its name, and serves an HTTP response with a greeting and its uptime. One application
+  source, three composition roots:
+  - bootable image on QEMU, using VirtIO-net and the native TCP/IP stack;
+  - Linux process on io_uring kernel sockets (the OS owns the address, so no DHCP);
+  - Linux process running the native TCP/IP stack on a TAP device, for development and
+    debugging of the no-OS path.
+- `hosted-http-client` and a zero-copy reverse proxy (Phase 7).
