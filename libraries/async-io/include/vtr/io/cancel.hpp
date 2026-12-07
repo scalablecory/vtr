@@ -85,6 +85,27 @@ private:
   bool requested_ = false;
 };
 
+// A source that is also canceled when `parent` is (for combining a caller's token with a
+// local deadline).
+class linked_cancel_source : cancel_registration {
+public:
+  explicit linked_cancel_source(cancel_token parent) noexcept {
+    if (parent.requested())
+      src_.request_cancel();
+    else
+      parent.register_callback(*this, &fire);
+  }
+  ~linked_cancel_source() { unregister(); }
+  cancel_source& source() noexcept { return src_; }
+  cancel_token token() noexcept { return src_.token(); }
+
+private:
+  static void fire(cancel_registration* r) noexcept {
+    static_cast<linked_cancel_source*>(r)->src_.request_cancel();
+  }
+  cancel_source src_;
+};
+
 inline bool cancel_token::requested() const noexcept { return src_ && src_->requested_; }
 
 inline bool cancel_token::register_callback(cancel_registration& r,

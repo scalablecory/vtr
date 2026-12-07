@@ -274,27 +274,27 @@ the host before it ever touches a device.
 
 Libraries: `ethernet`, `ip`, `udp`, `tcp`, `dhcp`, `mdns`.
 
-- [ ] Ethernet framing and validation; ARP with a bounded neighbor cache.
-- [ ] IPv4 with a routing decision for one interface and gateway, ICMP echo, checksums. No
+- [x] Ethernet framing and validation; ARP with a bounded neighbor cache.
+- [x] IPv4 with a routing decision for one interface and gateway, ICMP echo, checksums. No
       fragmentation beyond a defined drop or reassembly policy.
-- [ ] IPv4 multicast receive and transmit, and IGMP membership for the mDNS group.
-- [ ] UDP endpoints.
-- [ ] TCP baseline: explicit wrapping sequence types, three-way handshake, retransmission
+- [x] IPv4 multicast receive and transmit, and IGMP membership for the mDNS group.
+- [x] UDP endpoints.
+- [x] TCP baseline: explicit wrapping sequence types, three-way handshake, retransmission
       with adaptive RTO, flow control, zero-window handling, orderly and abortive teardown,
       Reno congestion control behind a replaceable interface, reassembly that retains ordered
       slices, independent memory budgets. Listening sockets are required; active open is
       useful for tests.
-- [ ] DHCPv4 client: discover, request, bind, renew, rebind, expiry, and address-conflict
+- [x] DHCPv4 client: discover, request, bind, renew, rebind, expiry, and address-conflict
       handling to the extent the RFC requires.
-- [ ] mDNS responder: DNS message codec, probing and announcing, answering A queries for the
+- [x] mDNS responder: DNS message codec, probing and announcing, answering A queries for the
       host name, conflict handling. Written against the datagram contract, so it runs over
       native UDP and over an io_uring UDP socket alike. The codec is shared with the later
       `dns` library.
-- [ ] Packet interface concept with a simulated adapter and a Linux TAP adapter driven by
+- [x] Packet interface concept with a simulated adapter and a Linux TAP adapter driven by
       `uring`.
-- [ ] Native TCP and UDP pass the phase 2 stream and datagram contract suites, so they are
+- [x] Native TCP and UDP pass the phase 2 stream and datagram contract suites, so they are
       interchangeable with io_uring sockets beneath any consumer.
-- [ ] Simulated multi-endpoint tests: loss, duplication, reordering, zero windows, sequence
+- [x] Simulated multi-endpoint tests: loss, duplication, reordering, zero windows, sequence
       wraparound, hostile peers, timer interactions, DHCP server silence and NAKs.
 - [ ] Interoperability on the host through TAP: ping, a Linux TCP peer, a real DHCP server,
       `avahi` or `systemd-resolved` resolving the mDNS name.
