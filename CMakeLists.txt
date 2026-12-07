@@ -26,6 +26,26 @@ if(VTR_FREESTANDING)
   add_library(vtr_freestanding_probe OBJECT tests/freestanding/probe.cpp)
   target_link_libraries(vtr_freestanding_probe PRIVATE vtr_sync vtr_executor vtr_buffer vtr_pools vtr_time vtr_coro
     vtr_async_io vtr_allocators vtr_warnings vtr_profile)
+
+  # Every compiled portable library and driver, linked in whole against the platform
+  # runtime, so a missing runtime symbol fails here (tests/freestanding/link_probe.cpp).
+  set(probe_deps x86_64-uefi)
+  set(probe_whole "")
+  foreach(c IN LISTS VTR_PORTABLE_COMPONENTS VTR_DRIVER_COMPONENTS)
+    vtr_target_name(${c} t)
+    list(APPEND probe_deps ${c})
+    get_target_property(type ${t} TYPE)
+    if(type STREQUAL "STATIC_LIBRARY")
+      list(APPEND probe_whole "$<TARGET_FILE:${t}>")
+    endif()
+  endforeach()
+  vtr_uefi_image(NAME freestanding_link_probe SOURCES tests/freestanding/link_probe.cpp
+    DEPS ${probe_deps})
+  # --no-gc-sections: lld does not report undefined symbols in sections it discards.
+  target_link_options(freestanding_link_probe PRIVATE "LINKER:--no-gc-sections"
+    "LINKER:--whole-archive" ${probe_whole} "LINKER:--no-whole-archive")
+  vtr_qemu_test(NAME freestanding_link_probe_qemu IMAGE freestanding_link_probe TIMEOUT 60
+    EXPECT "freestanding link probe ok")
 endif()
 
 if(VTR_BUILD_EXAMPLES)

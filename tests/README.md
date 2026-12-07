@@ -7,5 +7,9 @@ library.
 - `interoperability/`: differential tests against independent implementations.
 - `simulation/`: deterministic multi-endpoint scenarios with fault injection.
 - `integration/`: QEMU, Hyper-V and real-hardware runs.
+- `freestanding/`: kvm-x86_64 only. `probe.cpp` compiles the freestanding-capable libraries
+  without a hosted runtime; `link_probe.cpp` links every compiled portable library and
+  driver in whole against the UEFI runtime (no section garbage collection), so a missing
+  runtime symbol fails in the library's own phase (`freestanding_link_probe_qemu`).
 
 Subdirectories are created as the first tests of each kind are written.

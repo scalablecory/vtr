@@ -1,0 +1,71 @@
+// Freestanding link probe (kvm-x86_64 only). Includes every portable library's and driver's
+// public headers under the freestanding flags, and the build links every compiled
+// (non-header-only) portable library and driver in whole (--whole-archive) against the UEFI
+// platform runtime. A library that needs a runtime symbol the platform does not provide
+// (memchr, std::terminate, __udivti3, ...) fails this link in its own phase instead of when
+// an application first links it.
+//
+// Limit: header-only code is compiled here but only instantiated where an application uses
+// it, so templates can still pull in missing symbols later. Libraries with sources get the
+// full check.
+#include <vtr/acpi/acpi.hpp>
+#include <vtr/allocators/arena.hpp>
+#include <vtr/allocators/heap.hpp>
+#include <vtr/allocators/provider.hpp>
+#include <vtr/buffer/chain.hpp>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/buffer/shared.hpp>
+#include <vtr/core/endian.hpp>
+#include <vtr/core/intrusive.hpp>
+#include <vtr/core/panic.hpp>
+#include <vtr/coro/detached.hpp>
+#include <vtr/coro/frame.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/coro/when_all.hpp>
+#include <vtr/dhcp/dhcp.hpp>
+#include <vtr/ethernet/ethernet.hpp>
+#include <vtr/exec/event_loop.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/exec/interrupt.hpp>
+#include <vtr/exec/scope.hpp>
+#include <vtr/exec/when_any.hpp>
+#include <vtr/http/parser.hpp>
+#include <vtr/http/server.hpp>
+#include <vtr/io/address.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/completion.hpp>
+#include <vtr/io/concepts.hpp>
+#include <vtr/io/error.hpp>
+#include <vtr/io/op_table.hpp>
+#include <vtr/io/slot_awaiter.hpp>
+#include <vtr/io/stream_util.hpp>
+#include <vtr/io/timer.hpp>
+#include <vtr/ip/ipv4.hpp>
+#include <vtr/mdns/dns.hpp>
+#include <vtr/mdns/responder.hpp>
+#include <vtr/net/device.hpp>
+#include <vtr/net/host_adapters.hpp>
+#include <vtr/net/stack.hpp>
+#include <vtr/pci/pci.hpp>
+#include <vtr/platform/platform.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/object_pool.hpp>
+#include <vtr/sync/sync.hpp>
+#include <vtr/tcp/tcp.hpp>
+#include <vtr/telemetry/counters.hpp>
+#include <vtr/time/time.hpp>
+#include <vtr/time/timer_heap.hpp>
+#include <vtr/udp/udp.hpp>
+#include <vtr/virtio/net.hpp>
+#include <vtr/virtio/pci_transport.hpp>
+#include <vtr/virtio/transport.hpp>
+#include <vtr/virtio/virtqueue.hpp>
+
+#if __STDC_HOSTED__
+#error "link probe must be compiled freestanding"
+#endif
+
+int vtr::platform::app_main() noexcept {
+  platform::print("freestanding link probe ok\n");
+  return 0;
+}
