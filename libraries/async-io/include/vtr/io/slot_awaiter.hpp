@@ -13,7 +13,7 @@
 //   // awaiter will not suspend), false if a completion will arrive later, or an error.
 //   static io::result<bool> submit(backend_type&, slot&, const params_type&);
 //   static void cancel(backend_type&, slot&);         // must not resume coroutines
-//   static result_type finish(slot&);                  // build result; move slot.buffer out
+//   static result_type finish(backend_type&, slot&);   // build result; move slot.buffer out
 //   static result_type fail(io::error, vtr::lease&&); // result for an operation never started
 #pragma once
 
@@ -85,7 +85,7 @@ public:
     if (!slot_)
       return Ops::fail(early_, std::move(buf_));
     VTR_ASSERT(slot_->state == slot_state::completed);
-    result_type r = Ops::finish(*slot_);
+    result_type r = Ops::finish(*backend_, *slot_);
     slot_->buffer.reset();
     Ops::table(*backend_).release(*slot_);
     slot_ = nullptr;

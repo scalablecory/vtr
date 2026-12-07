@@ -12,7 +12,7 @@ Last updated: 2026-12-06
 |---|---|---|---|
 | 0 | Foundations: decisions, process, build and QEMU test scaffolding | Host | Done |
 | 1 | Buffers, allocation interfaces, I/O contracts, time, simulation | Host | Done |
-| 2 | Cooperative executor, async synchronization and io_uring backend, single core | Host | Not started |
+| 2 | Cooperative executor, async synchronization and io_uring backend, single core | Host | Done |
 | 3 | Native boot on QEMU | QEMU | Not started |
 | 4 | IPv4 network cores: Ethernet, ARP, IPv4, UDP, TCP, DHCPv4, mDNS | Host | Not started |
 | 5 | HTTP/1.1 | Host | Not started |
@@ -215,23 +215,23 @@ on QEMU.
 
 Libraries: `executor`, `sync`, `uring`.
 
-- [ ] `uring`: native io_uring implementation (no liburing dependency) with safe operation
+- [x] `uring`: native io_uring implementation (no liburing dependency) with safe operation
       APIs over the phase 1 contracts: ring setup, submission and completion, cancellation,
       timeouts, and TCP stream, UDP datagram and plain file-descriptor read/write operations.
       Feature probing with fallbacks from the start; multishot, provided buffers and
       registered buffers are added in phase 7 behind the same capability model.
-- [ ] Contract test suites for stream and datagram I/O, run against both `uring` and the
+- [x] Contract test suites for stream and datagram I/O, run against both `uring` and the
       simulated backend. The same suites are reused for native TCP and UDP in phase 4.
-- [ ] `executor`: lazy move-only tasks, structured scopes with cancel and join, execution
+- [x] `executor`: lazy move-only tasks, structured scopes with cancel and join, execution
       budgets, bounded polling of I/O sources, race-free idle transitions, frame allocation
       hooks and fixed-capacity frame storage.
-- [ ] `sync`: async mutex, semaphore, notification and bounded channels.
-- [ ] `when_all`, `when_any`, task groups, timers and `yield()` as separately selectable
+- [x] `sync`: async mutex, semaphore, notification and bounded channels.
+- [x] `when_all`, `when_any`, task groups, timers and `yield()` as separately selectable
       facilities.
-- [ ] An interrupt-safe completion handoff interface, exercised on the host by a simulated
+- [x] An interrupt-safe completion handoff interface, exercised on the host by a simulated
       interrupt source.
-- [ ] Stall detection and basic task diagnostics.
-- [ ] Freestanding build of both libraries.
+- [x] Stall detection and basic task diagnostics.
+- [x] Freestanding build of both libraries.
 
 Multicore scheduling, cross-core queues and topology are deferred to phase 7 and must be
 additive: the single-core profile stays free of them.

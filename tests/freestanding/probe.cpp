@@ -28,12 +28,17 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/exec/event_loop.hpp>
+#include <vtr/exec/interrupt.hpp>
+#include <vtr/exec/scope.hpp>
+#include <vtr/exec/when_any.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/op_table.hpp>
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/pools/object_pool.hpp>
+#include <vtr/sync/sync.hpp>
 #include <vtr/time/timer_heap.hpp>
 
 #if __STDC_HOSTED__

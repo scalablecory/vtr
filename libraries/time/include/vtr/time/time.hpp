@@ -5,6 +5,7 @@
 #include <concepts>
 #include <cstdint>
 #include <limits>
+#include <type_traits>
 
 namespace vtr::time {
 
@@ -67,6 +68,7 @@ concept clock = requires(C& c) {
 class clock_ref {
 public:
   template <clock C>
+    requires(!std::same_as<std::remove_cv_t<C>, clock_ref>)
   explicit clock_ref(C& c) noexcept
       : ctx_(&c), fn_([](void* p) noexcept { return static_cast<C*>(p)->now(); }) {}
   instant now() const noexcept { return fn_(ctx_); }

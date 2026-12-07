@@ -1,0 +1,157 @@
+// Kernel sockets over io_uring: TCP streams and listeners, UDP sockets. They satisfy the
+// async-io byte_stream, stream_listener and datagram_socket concepts. Socket creation,
+// binding and option setting are synchronous system calls; all data transfer goes through
+// the ring.
+#pragma once
+
+#include <utility>
+#include <vtr/coro/task.hpp>
+#include <vtr/uring/ring.hpp>
+
+namespace vtr::uring {
+
+::sockaddr_in to_sockaddr(io::ipv4_endpoint ep) noexcept;
+io::ipv4_endpoint from_sockaddr(const ::sockaddr_in& a) noexcept;
+
+// Owns a file descriptor and the ring it is used with.
+class fd_handle {
+public:
+  fd_handle() noexcept = default;
+  fd_handle(ring& r, int fd) noexcept : r_(&r), fd_(fd) {}
+  fd_handle(fd_handle&& o) noexcept : r_(o.r_), fd_(std::exchange(o.fd_, -1)) {}
+  fd_handle& operator=(fd_handle&& o) noexcept {
+    if (this != &o) {
+      close();
+      r_ = o.r_;
+      fd_ = std::exchange(o.fd_, -1);
+    }
+    return *this;
+  }
+  ~fd_handle() { close(); }
+  // Cancels operations still using the descriptor (they complete with an error), then
+  // closes it.
+  void close() noexcept;
+  [[nodiscard]] int fd() const noexcept { return fd_; }
+  [[nodiscard]] ring& owner() const noexcept { return *r_; }
+  [[nodiscard]] bool valid() const noexcept { return fd_ >= 0; }
+
+private:
+  ring* r_ = nullptr;
+  int fd_ = -1;
+};
+
+class tcp_stream {
+public:
+  tcp_stream() noexcept = default;
+  tcp_stream(ring& r, int fd) noexcept : h_(r, fd) {}
+
+  io::slot_awaiter<recv_ops> read(vtr::lease l, io::cancel_token t = {}) noexcept {
+    return {h_.owner(), std::move(l), h_.fd(), t};
+  }
+  io::slot_awaiter<send_ops> write(vtr::lease l, io::cancel_token t = {}) noexcept {
+    return {h_.owner(), std::move(l), h_.fd(), t};
+  }
+  io::result<void> shutdown_write() noexcept;
+  void close() noexcept { h_.close(); }
+  [[nodiscard]] int fd() const noexcept { return h_.fd(); }
+  [[nodiscard]] io::ipv4_endpoint peer_endpoint() const noexcept;
+
+private:
+  fd_handle h_;
+};
+static_assert(io::byte_stream<tcp_stream>);
+
+struct accept_ops : ops_base {
+  using params_type = int;
+  using result_type = io::result<tcp_stream>;
+  static io::result<bool> submit(ring& r, table_type::slot& s, const int& fd) noexcept;
+  static result_type finish(ring& r, table_type::slot& s) noexcept;
+  static result_type fail(io::error e, vtr::lease&&) noexcept { return std::unexpected(e); }
+};
+
+struct connect_ops : ops_base {
+  using params_type = std::pair<int, io::ipv4_endpoint>;
+  using result_type = io::result<void>;
+  static io::result<bool> submit(ring& r, table_type::slot& s, const params_type& p) noexcept;
+  static result_type finish(ring& r, table_type::slot& s) noexcept;
+  static result_type fail(io::error e, vtr::lease&&) noexcept { return std::unexpected(e); }
+};
+
+class tcp_listener {
+public:
+  using stream_type = tcp_stream;
+  // Binds and listens (SO_REUSEADDR). Port 0 picks an ephemeral port.
+  static io::result<tcp_listener> listen(ring& r, io::ipv4_endpoint ep, int backlog = 128) noexcept;
+
+  io::slot_awaiter<accept_ops> accept(io::cancel_token t = {}) noexcept {
+    return {h_.owner(), vtr::lease{}, h_.fd(), t};
+  }
+  [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept;
+  void close() noexcept { h_.close(); }
+
+private:
+  fd_handle h_;
+};
+static_assert(io::stream_listener<tcp_listener>);
+
+// Active open (used by tests and the HTTP client later).
+vtr::task<io::result<tcp_stream>> connect(ring& r, io::ipv4_endpoint to, io::cancel_token t = {});
+
+struct recvmsg_ops : ops_base {
+  using params_type = int;
+  using result_type = io::completion<io::datagram_info>;
+  static io::result<bool> submit(ring& r, table_type::slot& s, const int& fd) noexcept;
+  static result_type finish(ring& r, table_type::slot& s) noexcept;
+  static result_type fail(io::error e, vtr::lease&& l) noexcept {
+    return {std::unexpected(e), std::move(l)};
+  }
+};
+struct sendmsg_ops : ops_base {
+  using params_type = std::pair<int, io::ipv4_endpoint>;
+  using result_type = io::completion<std::size_t>;
+  static io::result<bool> submit(ring& r, table_type::slot& s, const params_type& p) noexcept;
+  static result_type finish(ring& r, table_type::slot& s) noexcept {
+    return transfer_ops::finish(r, s);
+  }
+  static result_type fail(io::error e, vtr::lease&& l) noexcept {
+    return {std::unexpected(e), std::move(l)};
+  }
+};
+
+struct udp_options {
+  bool reuse_address = false;
+  bool broadcast = false;
+  // Multicast: join `group` (on the interface with `interface_address`, or the default),
+  // and set TTL/loopback for multicast sends.
+  io::ipv4_address multicast_group{};
+  io::ipv4_address multicast_interface{};
+  int multicast_ttl = 1;
+  bool multicast_loop = true;
+};
+
+class udp_socket {
+public:
+  udp_socket() noexcept = default;
+  static io::result<udp_socket> bind(ring& r, io::ipv4_endpoint ep,
+                                     const udp_options& o = {}) noexcept;
+
+  io::slot_awaiter<recvmsg_ops> receive_from(vtr::lease l, io::cancel_token t = {}) noexcept {
+    return {h_.owner(), std::move(l), h_.fd(), t};
+  }
+  io::slot_awaiter<sendmsg_ops> send_to(vtr::lease l, io::ipv4_endpoint to,
+                                        io::cancel_token t = {}) noexcept {
+    return {h_.owner(), std::move(l), {h_.fd(), to}, t};
+  }
+  [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept;
+  void close() noexcept { h_.close(); }
+
+private:
+  fd_handle h_;
+};
+static_assert(io::datagram_socket<udp_socket>);
+
+// The first IPv4 address of a named interface (for compositions where the OS owns
+// addressing).
+io::result<io::ipv4_address> interface_address(const char* ifname) noexcept;
+
+} // namespace vtr::uring

@@ -105,7 +105,7 @@ struct stream::read_ops {
   static table_type& table(io_backend& b) noexcept { return b.table(); }
   static io::result<bool> submit(io_backend& b, table_type::slot& s, detail::stream_end* const& e);
   static void cancel(io_backend& b, table_type::slot& s);
-  static result_type finish(table_type::slot& s);
+  static result_type finish(io_backend& b, table_type::slot& s);
   static result_type fail(io::error e, vtr::lease&& l) {
     return {std::unexpected(e), std::move(l)};
   }
@@ -178,7 +178,7 @@ struct datagram_socket::recv_ops {
   static io::result<bool> submit(io_backend& b, table_type::slot& s,
                                  detail::datagram_end* const& e);
   static void cancel(io_backend& b, table_type::slot& s);
-  static result_type finish(table_type::slot& s);
+  static result_type finish(io_backend& b, table_type::slot& s);
   static result_type fail(io::error e, vtr::lease&& l) {
     return {std::unexpected(e), std::move(l)};
   }
@@ -191,7 +191,7 @@ struct datagram_socket::send_ops {
   static table_type& table(io_backend& b) noexcept { return b.table(); }
   static io::result<bool> submit(io_backend& b, table_type::slot& s, const params_type& p);
   static void cancel(io_backend&, table_type::slot&) {}
-  static result_type finish(table_type::slot& s) {
+  static result_type finish(io_backend&, table_type::slot& s) {
     if (s.result < 0)
       return {std::unexpected(decode(s.result)), std::move(s.buffer)};
     return {static_cast<std::size_t>(s.result), std::move(s.buffer)};
@@ -262,7 +262,7 @@ struct packet_port::recv_ops {
   static table_type& table(io_backend& b) noexcept { return b.table(); }
   static io::result<bool> submit(io_backend& b, table_type::slot& s, detail::port_impl* const& p);
   static void cancel(io_backend& b, table_type::slot& s);
-  static result_type finish(table_type::slot& s);
+  static result_type finish(io_backend& b, table_type::slot& s);
   static result_type fail(io::error e, vtr::lease&& l) {
     return {std::unexpected(e), std::move(l)};
   }

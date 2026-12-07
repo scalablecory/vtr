@@ -1,0 +1,22 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-uring VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
+
+vtr_library(NAME uring KIND hosted DEPS async-io coro
+  SOURCES src/ring.cpp src/net.cpp src/tap.cpp)
+vtr_test(NAME uring_test SOURCES tests/uring_test.cpp DEPS uring pools)
+vtr_test(NAME uring_tap_test SOURCES tests/tap_test.cpp DEPS uring pools)
+if(TARGET uring_tap_test)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  # Replace the plain registration with one that runs inside a network namespace.
+  set_tests_properties(uring_tap_test PROPERTIES DISABLED TRUE)
+  add_test(NAME uring_tap_netns COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/netns/run_in_netns.py --tap vtrtap0 -- $<TARGET_FILE:uring_tap_test>)
+  set_tests_properties(uring_tap_netns PROPERTIES LABELS netns TIMEOUT 60)
+endif()
+vtr_example(NAME tcp_echo SOURCES examples/tcp_echo.cpp DEPS uring pools)
+vtr_example(NAME udp_echo SOURCES examples/udp_echo.cpp DEPS uring pools)
+if(TARGET tcp_echo AND VTR_BUILD_TESTS)
+  add_test(NAME uring_echo_examples COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/echo_examples_test.py $<TARGET_FILE_DIR:tcp_echo>)
+endif()

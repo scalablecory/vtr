@@ -1,11 +1,41 @@
 # executor
 
-Status: not started (single core in Phase 2; multicore in Phase 7).
+Status: experimental (0.1.0). Single core; multicore is phase 7 (decision 0016).
 
-Cooperative coroutine execution: one executor per core, lazy move-only tasks, structured
-scopes with cancel and join, execution budgets, bounded I/O polling, race-free idle
-transitions, and policy-selectable frame allocation including fixed-capacity storage for
-no-heap builds.
+Cooperative coroutine execution for one core.
 
-Cross-core scheduling and shared tasks are opt-in. No hidden threads, no mandatory type
-erasure.
+## Targets and profiles
+Header-only, portable: hosted, freestanding (compiled in the native probe) and simulated.
+
+## Public API
+- `vtr/exec/executor.hpp`: `executor` / `fixed_executor<N>` (ready queue, timer heap of N),
+  `post`, `run_ready(budget)`, `yield()`, `sleep_for/sleep_until(…, token)`, `deadline`
+  (cancels a source at an instant), `spawn`, stall detection, `stats()`.
+- `vtr/exec/event_loop.hpp`: `run(ex, task, blocking_source, polled_sources...)`.
+- `vtr/exec/scope.hpp`: `task_scope` (spawn, cancel, join).
+- `vtr/exec/when_any.hpp`: structured race over a cancel source.
+- `vtr/exec/interrupt.hpp`: `interrupt_source`, the interrupt-safe handoff.
+- Example: `examples/ticker.cpp`. Benchmark: `benchmarks/executor_bench.cpp`.
+
+## Ownership and lifetime
+Schedule nodes and timers live in the awaiting frames. Destroying a sleeping task disarms
+its timer. Spawned tasks own themselves; scopes must be joined before they are destroyed.
+
+## Cancellation
+Sleeps, interrupt waits and scope members take `io::cancel_token`s and return
+`error::canceled`. Cancellation callbacks post; they never resume inline.
+
+## Locality and concurrency
+One executor per core, never touched from another thread. Only `interrupt_source::raise`
+may be called from interrupt context (or another thread); it is the only atomic.
+
+## Allocation
+None. Timer capacity is fixed by `fixed_executor<N>`; frames follow decision 0013/0016.
+
+## Pay-for-use
+Stall detection costs one branch per resumption when off. `when_any`, scopes and
+interrupts are separate headers.
+
+## Verification
+`tests/executor_test.cpp` (deterministic under `simulation`, threaded interrupt test
+under TSan), benchmark smoke test.

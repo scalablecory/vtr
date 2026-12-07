@@ -121,7 +121,7 @@ void stream::read_ops::cancel(io_backend& b, table_type::slot& s) {
   b.complete_later(id, encode(io::error::canceled));
 }
 
-stream::read_ops::result_type stream::read_ops::finish(table_type::slot& s) {
+stream::read_ops::result_type stream::read_ops::finish(io_backend&, table_type::slot& s) {
   if (s.result < 0)
     return {std::unexpected(decode(s.result)), std::move(s.buffer)};
   return {static_cast<std::size_t>(s.result), std::move(s.buffer)};
@@ -310,7 +310,8 @@ void datagram_socket::recv_ops::cancel(io_backend& b, table_type::slot& s) {
   b.complete_later(id, encode(io::error::canceled));
 }
 
-datagram_socket::recv_ops::result_type datagram_socket::recv_ops::finish(table_type::slot& s) {
+datagram_socket::recv_ops::result_type datagram_socket::recv_ops::finish(io_backend&,
+                                                                         table_type::slot& s) {
   if (s.result < 0)
     return {std::unexpected(decode(s.result)), std::move(s.buffer)};
   auto* e = static_cast<detail::datagram_end*>(s.payload.object);
@@ -481,7 +482,7 @@ void packet_port::recv_ops::cancel(io_backend& b, table_type::slot& s) {
   b.complete_later(id, encode(io::error::canceled));
 }
 
-packet_port::recv_ops::result_type packet_port::recv_ops::finish(table_type::slot& s) {
+packet_port::recv_ops::result_type packet_port::recv_ops::finish(io_backend&, table_type::slot& s) {
   if (s.result < 0)
     return {std::unexpected(decode(s.result)), std::move(s.buffer)};
   return {static_cast<std::size_t>(s.result), std::move(s.buffer)};

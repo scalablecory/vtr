@@ -1,0 +1,250 @@
+#include <vtr/exec/event_loop.hpp>
+#include <vtr/exec/scope.hpp>
+#include <vtr/sim/world.hpp>
+#include <vtr/testing/testing.hpp>
+
+#include <string>
+#include <vector>
+
+using namespace vtr;
+using namespace vtr::time;
+
+static_assert(sizeof(exec::schedule_node) == 16);
+
+namespace {
+struct env {
+  sim::world w{1};
+  sim::virtual_clock clock{w};
+  exec::fixed_executor<64> ex{time::clock_ref(clock)};
+};
+
+task<void> sleeper(exec::executor& ex, duration d, std::vector<std::string>& log,
+                   std::string name) {
+  co_await ex.sleep_for(d);
+  log.push_back(name);
+}
+
+task<void> yielder(exec::executor& ex, std::vector<std::string>& log, std::string name, int n) {
+  for (int i = 0; i < n; ++i) {
+    log.push_back(name + std::to_string(i));
+    co_await ex.yield();
+  }
+}
+
+task<void> main_timers(exec::executor& ex, std::vector<std::string>& log) {
+  exec::task_scope scope(ex);
+  scope.spawn(sleeper(ex, milliseconds(30), log, "c"));
+  scope.spawn(sleeper(ex, milliseconds(10), log, "a"));
+  scope.spawn(sleeper(ex, milliseconds(20), log, "b"));
+  co_await scope.join();
+  log.push_back("joined");
+}
+} // namespace
+
+TEST_CASE("executor: timers fire in deadline order and scope joins") {
+  env e;
+  std::vector<std::string> log;
+  exec::run(e.ex, main_timers(e.ex, log), e.w);
+  REQUIRE(log.size() == 4);
+  CHECK_EQ(log[0], "a");
+  CHECK_EQ(log[1], "b");
+  CHECK_EQ(log[2], "c");
+  CHECK_EQ(log[3], "joined");
+  CHECK(e.w.now() == instant{milliseconds(30).ns});
+  CHECK_EQ(e.ex.stats().live_tasks, 0u);
+}
+
+namespace {
+task<void> main_yield(exec::executor& ex, std::vector<std::string>& log) {
+  exec::task_scope scope(ex);
+  scope.spawn(yielder(ex, log, "x", 3));
+  scope.spawn(yielder(ex, log, "y", 3));
+  co_await scope.join();
+}
+} // namespace
+
+TEST_CASE("executor: yield interleaves tasks fairly (FIFO)") {
+  env e;
+  std::vector<std::string> log;
+  exec::run(e.ex, main_yield(e.ex, log), e.w);
+  std::string joined;
+  for (auto& s : log)
+    joined += s + ",";
+  CHECK_EQ(joined, "x0,y0,x1,y1,x2,y2,");
+}
+
+namespace {
+task<void> cancellable_sleep(exec::executor& ex, io::cancel_token t, io::result<void>* out) {
+  *out = co_await ex.sleep_for(seconds(100), t);
+}
+task<void> main_cancel(exec::executor& ex, io::result<void>* out, instant* finished) {
+  exec::task_scope scope(ex);
+  scope.spawn(cancellable_sleep(ex, scope.token(), out));
+  co_await ex.sleep_for(milliseconds(5));
+  scope.cancel();
+  co_await scope.join();
+  *finished = ex.now();
+}
+task<void> main_deadline(exec::executor& ex, io::result<void>* out) {
+  io::cancel_source src;
+  exec::executor::deadline dl(ex, src, ex.now() + milliseconds(7));
+  *out = co_await ex.sleep_for(seconds(100), src.token());
+}
+} // namespace
+
+TEST_CASE("executor: cancellation and deadlines end sleeps early") {
+  env e;
+  io::result<void> r;
+  instant fin{};
+  exec::run(e.ex, main_cancel(e.ex, &r, &fin), e.w);
+  CHECK(!r && r.error() == io::error::canceled);
+  CHECK(fin == instant{milliseconds(5).ns});
+  io::result<void> r2;
+  exec::run(e.ex, main_deadline(e.ex, &r2), e.w);
+  CHECK(!r2 && r2.error() == io::error::canceled);
+  CHECK(e.w.now() == instant{milliseconds(12).ns});
+}
+
+namespace {
+task<void> abandoned_sleeper(exec::executor& ex) { co_await ex.sleep_for(seconds(1)); }
+} // namespace
+
+TEST_CASE("executor: destroying a sleeping task disarms its timer") {
+  env e;
+  {
+    auto t = abandoned_sleeper(e.ex);
+    t.handle().resume();
+    CHECK(e.ex.next_timer() == instant{seconds(1).ns});
+  }
+  CHECK(e.ex.next_timer() == instant::max());
+}
+
+namespace {
+task<void> busy(exec::executor& ex, sim::world& w) {
+  co_await ex.yield(); // from here on the executor resumes (and measures) this task
+  // Simulate a long computation by advancing virtual time inside one resumption.
+  w.after(milliseconds(50), [] {});
+  w.wait(instant::max());
+}
+} // namespace
+
+TEST_CASE("executor: stall detection reports long resumptions") {
+  env e;
+  static int hook_calls = 0;
+  e.ex.set_stall_threshold(milliseconds(10), [](duration) noexcept { ++hook_calls; });
+  exec::run(e.ex, busy(e.ex, e.w), e.w);
+  CHECK_EQ(e.ex.stats().stalls, 1u);
+  CHECK_EQ(hook_calls, 1);
+  CHECK(e.ex.stats().longest_resume >= milliseconds(50));
+}
+
+// --- when_any ----------------------------------------------------------------------------
+#include <vtr/exec/when_any.hpp>
+
+namespace {
+task<void> sleep_tagged(exec::executor& ex, duration d, io::cancel_token t, int* finished) {
+  auto r = co_await ex.sleep_for(d, t);
+  if (r)
+    ++*finished;
+}
+task<void> race_main(exec::executor& ex, std::size_t* winner, int* finished) {
+  io::cancel_source src;
+  *winner = co_await exec::when_any(src, sleep_tagged(ex, milliseconds(30), src.token(), finished),
+                                    sleep_tagged(ex, milliseconds(10), src.token(), finished),
+                                    sleep_tagged(ex, milliseconds(20), src.token(), finished));
+}
+} // namespace
+
+TEST_CASE("executor: when_any returns the first finisher and cancels the rest") {
+  env e;
+  std::size_t winner = 99;
+  int finished = 0;
+  exec::run(e.ex, race_main(e.ex, &winner, &finished), e.w);
+  CHECK_EQ(winner, 1u);
+  CHECK_EQ(finished, 1);
+  CHECK(e.w.now() == instant{milliseconds(10).ns});
+}
+
+// --- interrupt handoff ---------------------------------------------------------------------
+#include <thread>
+#include <vtr/exec/interrupt.hpp>
+
+namespace {
+task<void> irq_driver(exec::interrupt_source& irq, unsigned line, int n, std::vector<instant>* seen,
+                      exec::executor& ex) {
+  for (int i = 0; i < n; ++i) {
+    auto r = co_await irq.wait(line);
+    VTR_ASSERT(r.has_value());
+    seen->push_back(ex.now());
+  }
+}
+} // namespace
+
+TEST_CASE("executor: simulated interrupts wake waiting drivers through the handoff") {
+  env e;
+  exec::interrupt_source irq(e.ex);
+  std::vector<instant> a, b;
+  // A simulated device raising interrupts from "interrupt context" (world callbacks).
+  for (int i = 1; i <= 3; ++i) {
+    e.w.after(milliseconds(i), [&irq] { irq.raise(0); });
+    e.w.after(milliseconds(i) + microseconds(500), [&irq] { irq.raise(5); });
+  }
+  // Two raises on one line before the poll coalesce into one wakeup.
+  e.w.after(milliseconds(4), [&irq] {
+    irq.raise(0);
+    irq.raise(0);
+  });
+  exec::run(e.ex, irq_driver(irq, 0, 4, &a, e.ex), e.w, irq);
+  REQUIRE(a.size() == 4u);
+  CHECK(a[0] == instant{milliseconds(1).ns});
+  CHECK(a[3] == instant{milliseconds(4).ns});
+  // Line 5 was raised with no waiter: the raise is latched for the next wait.
+  exec::run(e.ex, irq_driver(irq, 5, 1, &b, e.ex), e.w, irq);
+  CHECK_EQ(b.size(), 1u);
+}
+
+namespace {
+task<void> irq_cancel(exec::interrupt_source& irq, io::cancel_token t, io::result<void>* out) {
+  *out = co_await irq.wait(3, t);
+}
+task<void> irq_cancel_main(exec::executor& ex, exec::interrupt_source& irq, io::result<void>* out) {
+  exec::task_scope s(ex);
+  s.spawn(irq_cancel(irq, s.token(), out));
+  co_await ex.sleep_for(milliseconds(1));
+  s.cancel();
+  co_await s.join();
+}
+} // namespace
+
+TEST_CASE("executor: interrupt waits are cancelable") {
+  env e;
+  exec::interrupt_source irq(e.ex);
+  io::result<void> r;
+  exec::run(e.ex, irq_cancel_main(e.ex, irq, &r), e.w, irq);
+  CHECK(!r && r.error() == io::error::canceled);
+}
+
+TEST_CASE("executor: interrupts raised from another thread are never lost") {
+  // Stands in for a real interrupt on the host; run under TSan in CI.
+  env e;
+  exec::interrupt_source irq(e.ex);
+  std::atomic<bool> stop{false};
+  std::thread t([&] {
+    while (!stop.load())
+      irq.raise(1);
+  });
+  std::vector<instant> seen;
+  auto drv = irq_driver(irq, 1, 1000, &seen, e.ex);
+  struct hook_t : detached_hook {
+    bool done = false;
+  } hook;
+  hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
+  start_detached(std::move(drv), &hook);
+  while (!hook.done) {
+    irq.poll();
+    e.ex.run_ready(64);
+  }
+  stop = true;
+  t.join();
+  CHECK_EQ(seen.size(), 1000u);
+}

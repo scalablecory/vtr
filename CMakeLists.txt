@@ -4,8 +4,8 @@ include(cmake/vtr.cmake)
 
 # Every component is added through vtr_require so dependency order does not matter and
 # standalone builds use the same code path.
-set(VTR_PORTABLE_COMPONENTS core coro time buffer pools allocators async-io)
-set(VTR_HOSTED_COMPONENTS allocators-hosted simulation)
+set(VTR_PORTABLE_COMPONENTS core coro time buffer pools allocators async-io executor sync)
+set(VTR_HOSTED_COMPONENTS allocators-hosted simulation uring)
 set(VTR_NATIVE_COMPONENTS x86_64-uefi)
 
 foreach(c IN LISTS VTR_PORTABLE_COMPONENTS)
@@ -23,6 +23,6 @@ endif()
 
 if(VTR_FREESTANDING)
   add_library(vtr_freestanding_probe OBJECT tests/freestanding/probe.cpp)
-  target_link_libraries(vtr_freestanding_probe PRIVATE vtr_buffer vtr_pools vtr_time vtr_coro
+  target_link_libraries(vtr_freestanding_probe PRIVATE vtr_sync vtr_executor vtr_buffer vtr_pools vtr_time vtr_coro
     vtr_async_io vtr_allocators vtr_warnings vtr_profile)
 endif()

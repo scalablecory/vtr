@@ -1,0 +1,268 @@
+// Single-core cooperative executor (decision 0016).
+//
+// The executor owns a FIFO ready queue of intrusive schedule nodes and a bounded timer
+// heap. It does no I/O itself: event_loop() drives it together with I/O sources (an
+// io_uring ring, the native platform, the simulator, a protocol stack). Everything here is
+// single-core: no atomics, no locks. Completion handoff from interrupt handlers goes
+// through the platform's event source, never through the executor.
+#pragma once
+
+#include <coroutine>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vtr/core/intrusive.hpp>
+#include <vtr/coro/detached.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/error.hpp>
+#include <vtr/time/timer_heap.hpp>
+
+namespace vtr::exec {
+
+// A resumption request. Lives in an awaiter (inside the suspended coroutine's frame), so
+// queueing never allocates.
+struct schedule_node : queue_hook {
+  std::coroutine_handle<> handle{};
+};
+
+// A timer with a callback, run from the executor when due. The callback must not resume
+// coroutines inline; it posts them (or requests cancellation).
+struct timer : time::timer_node {
+  void (*on_fire)(timer* self) noexcept = nullptr;
+};
+
+struct executor_stats {
+  std::uint64_t resumed = 0;
+  std::uint64_t timers_fired = 0;
+  std::uint64_t loop_iterations = 0;
+  std::uint64_t idle_waits = 0;
+  std::size_t ready_high_water = 0;
+  std::size_t live_tasks = 0;
+  std::uint64_t stalls = 0; // resumptions longer than the stall threshold
+  time::duration longest_resume{};
+};
+
+class executor {
+public:
+  executor(time::clock_ref clock, std::span<time::timer_node*> timer_storage) noexcept
+      : clock_(clock), timers_(timer_storage) {}
+  executor(const executor&) = delete;
+  executor& operator=(const executor&) = delete;
+  ~executor() { VTR_ASSERT(ready_.empty()); }
+
+  [[nodiscard]] time::instant now() const noexcept { return clock_.now(); }
+
+  // --- ready queue -----------------------------------------------------------------
+  void post(schedule_node& n) noexcept {
+    ready_.push(n);
+    if (++ready_count_ > stats_.ready_high_water)
+      stats_.ready_high_water = ready_count_;
+  }
+  [[nodiscard]] bool has_ready() const noexcept { return !ready_.empty(); }
+
+  // Resumes at most `budget` queued coroutines (FIFO). Returns how many ran.
+  std::size_t run_ready(std::size_t budget) noexcept {
+    std::size_t n = 0;
+    while (n < budget) {
+      schedule_node* node = ready_.pop();
+      if (!node)
+        break;
+      --ready_count_;
+      ++n;
+      resume(node->handle);
+    }
+    return n;
+  }
+
+  // --- timers ----------------------------------------------------------------------
+  // False when the timer heap is full.
+  [[nodiscard]] bool arm(timer& t, time::instant when) noexcept {
+    t.when = when;
+    return timers_.insert(t);
+  }
+  void disarm(timer& t) noexcept {
+    if (t.armed())
+      timers_.erase(t);
+  }
+  [[nodiscard]] time::instant next_timer() const noexcept { return timers_.next(); }
+  std::size_t fire_timers() noexcept {
+    std::size_t n = 0;
+    const time::instant t = now();
+    while (auto* node = timers_.pop_expired(t)) {
+      ++n;
+      auto* tm = static_cast<timer*>(node);
+      tm->on_fire(tm);
+    }
+    stats_.timers_fired += n;
+    return n;
+  }
+
+  // --- awaitables ------------------------------------------------------------------
+  // Requeues the caller behind everything already ready.
+  struct yield_awaiter {
+    executor* ex;
+    schedule_node node{};
+    bool await_ready() const noexcept { return false; }
+    void await_suspend(std::coroutine_handle<> h) noexcept {
+      node.handle = h;
+      ex->post(node);
+    }
+    void await_resume() const noexcept {}
+  };
+  yield_awaiter yield() noexcept { return {this}; }
+  yield_awaiter schedule() noexcept { return {this}; }
+
+  // Suspends until `when` (or cancellation). Result: success, error::canceled, or
+  // error::no_buffer_space if the timer heap is full.
+  class sleep_awaiter : timer, io::cancel_registration {
+  public:
+    sleep_awaiter(executor& ex, time::instant at, io::cancel_token t) noexcept
+        : ex_(&ex), token_(t) {
+      when = at;
+      on_fire = &fired;
+    }
+    sleep_awaiter(const sleep_awaiter&) = delete;
+    ~sleep_awaiter() {
+      unregister();
+      ex_->disarm(*this);
+    }
+    bool await_ready() noexcept {
+      if (token_.requested()) {
+        result_ = std::unexpected(io::error::canceled);
+        return true;
+      }
+      return when <= ex_->now();
+    }
+    bool await_suspend(std::coroutine_handle<> h) noexcept {
+      node_.handle = h;
+      time::instant w = when;
+      if (!ex_->arm(*this, w)) {
+        result_ = std::unexpected(io::error::no_buffer_space);
+        return false;
+      }
+      token_.register_callback(*this, &canceled);
+      return true;
+    }
+    io::result<void> await_resume() noexcept {
+      unregister();
+      return result_;
+    }
+
+  private:
+    static void fired(timer* t) noexcept {
+      auto* self = static_cast<sleep_awaiter*>(t);
+      self->ex_->post(self->node_);
+    }
+    static void canceled(io::cancel_registration* r) noexcept {
+      auto* self = static_cast<sleep_awaiter*>(r);
+      if (self->armed()) {
+        self->ex_->disarm(*self);
+        self->result_ = std::unexpected(io::error::canceled);
+        self->ex_->post(self->node_);
+      }
+    }
+    executor* ex_;
+    io::cancel_token token_;
+    schedule_node node_{};
+    io::result<void> result_{};
+  };
+  sleep_awaiter sleep_until(time::instant when, io::cancel_token t = {}) noexcept {
+    return {*this, when, t};
+  }
+  sleep_awaiter sleep_for(time::duration d, io::cancel_token t = {}) noexcept {
+    return {*this, now() + d, t};
+  }
+
+  // Requests cancellation of `src` at `when` unless destroyed first (deadlines/timeouts).
+  class deadline : timer {
+  public:
+    deadline(executor& ex, io::cancel_source& src, time::instant at) noexcept
+        : ex_(&ex), src_(&src) {
+      on_fire = &fired;
+      armed_ok_ = ex.arm(*this, at);
+    }
+    deadline(const deadline&) = delete;
+    ~deadline() { ex_->disarm(*this); }
+    [[nodiscard]] bool active() const noexcept { return armed_ok_; }
+    [[nodiscard]] bool expired() const noexcept { return expired_; }
+
+  private:
+    static void fired(timer* t) noexcept {
+      auto* self = static_cast<deadline*>(t);
+      self->expired_ = true;
+      self->src_->request_cancel();
+    }
+    executor* ex_;
+    io::cancel_source* src_;
+    bool armed_ok_ = false;
+    bool expired_ = false;
+  };
+
+  // --- tasks -----------------------------------------------------------------------
+  // Starts a detached task now (it runs until its first suspension). The frame of the
+  // starter comes from the default frame allocator.
+  void spawn(task<void> t) noexcept {
+    ++stats_.live_tasks;
+    start_detached(std::move(t), &spawn_hook_);
+  }
+
+  // --- diagnostics -----------------------------------------------------------------
+  // A resumption that runs longer than `threshold` counts as a stall; if `hook` is set it is
+  // called with the duration (stall detection for cooperative code that does not yield).
+  void set_stall_threshold(time::duration threshold,
+                           void (*hook)(time::duration) noexcept = nullptr) noexcept {
+    stall_threshold_ = threshold;
+    stall_hook_ = hook;
+  }
+  [[nodiscard]] const executor_stats& stats() const noexcept { return stats_; }
+  executor_stats& mutable_stats() noexcept { return stats_; }
+
+private:
+  void resume(std::coroutine_handle<> h) noexcept {
+    ++stats_.resumed;
+    if (stall_threshold_ == time::duration::max()) {
+      h.resume();
+      return;
+    }
+    const time::instant t0 = now();
+    h.resume();
+    const time::duration d = now() - t0;
+    if (d > stats_.longest_resume)
+      stats_.longest_resume = d;
+    if (d > stall_threshold_) {
+      ++stats_.stalls;
+      if (stall_hook_)
+        stall_hook_(d);
+    }
+  }
+
+  struct spawn_hook_t : detached_hook {
+    executor* ex;
+  };
+  static void task_done(detached_hook* h) noexcept {
+    --static_cast<spawn_hook_t*>(h)->ex->stats_.live_tasks;
+  }
+
+  time::clock_ref clock_;
+  time::timer_heap timers_;
+  intrusive_queue<schedule_node> ready_;
+  std::size_t ready_count_ = 0;
+  executor_stats stats_{};
+  time::duration stall_threshold_ = time::duration::max();
+  void (*stall_hook_)(time::duration) noexcept = nullptr;
+  spawn_hook_t spawn_hook_{{&task_done}, this};
+};
+
+// Executor with inline timer storage.
+template <std::size_t TimerCapacity = 256>
+class fixed_executor : public executor {
+public:
+  explicit fixed_executor(time::clock_ref clock) noexcept
+      : executor(clock, std::span<time::timer_node*>(storage_)) {}
+
+private:
+  time::timer_node* storage_[TimerCapacity]{};
+};
+
+} // namespace vtr::exec

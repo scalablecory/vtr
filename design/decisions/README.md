@@ -32,5 +32,7 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0013](0013-coroutine-abi-and-frames.md) | Coroutine ABI and frame policy | accepted (first cut) |
 | [0014](0014-allocation-api.md) | Allocation API | accepted (first cut) |
 | [0015](0015-timer-architecture.md) | Timer architecture | accepted (interface) |
+| [0016](0016-single-core-scheduling.md) | Single-core scheduling and freestanding frame policy | accepted (single core) |
+| [0017](0017-io-uring-backend.md) | io_uring backend | accepted (first cut) |
 
 Records are added to this index as they land.

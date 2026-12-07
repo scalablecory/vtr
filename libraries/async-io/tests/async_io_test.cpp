@@ -79,7 +79,7 @@ struct toy_ops {
   static table_type& table(toy_backend& b);
   static result<bool> submit(toy_backend& b, table_type::slot& s, const int& p);
   static void cancel(toy_backend& b, table_type::slot& s);
-  static result_type finish(table_type::slot& s) {
+  static result_type finish(toy_backend&, table_type::slot& s) {
     if (s.result < 0)
       return {std::unexpected(error::canceled), std::move(s.buffer)};
     return {static_cast<std::size_t>(s.result), std::move(s.buffer)};

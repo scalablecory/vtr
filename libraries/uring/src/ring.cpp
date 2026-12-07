@@ -1,0 +1,346 @@
+#include <vtr/uring/ring.hpp>
+
+#include <atomic>
+#include <cerrno>
+#include <csignal>
+#include <cstring>
+#include <ctime>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+namespace vtr::uring {
+
+time::instant monotonic_clock::now() const noexcept {
+  ::timespec ts;
+  ::clock_gettime(CLOCK_MONOTONIC, &ts);
+  return time::instant{static_cast<std::int64_t>(ts.tv_sec) * 1'000'000'000 + ts.tv_nsec};
+}
+
+io::error from_errno(int e) noexcept {
+  switch (e) {
+  case ECANCELED:
+    return io::error::canceled;
+  case ECONNRESET:
+  case EPIPE:
+    return io::error::connection_reset;
+  case ECONNREFUSED:
+    return io::error::connection_refused;
+  case ECONNABORTED:
+    return io::error::connection_aborted;
+  case ETIMEDOUT:
+  case ETIME:
+    return io::error::timed_out;
+  case ENOTCONN:
+    return io::error::not_connected;
+  case EISCONN:
+    return io::error::already_connected;
+  case EADDRINUSE:
+    return io::error::address_in_use;
+  case EADDRNOTAVAIL:
+    return io::error::address_unavailable;
+  case ENETUNREACH:
+    return io::error::network_unreachable;
+  case EHOSTUNREACH:
+    return io::error::host_unreachable;
+  case ENOBUFS:
+  case ENOMEM:
+  case EAGAIN:
+    return io::error::no_buffer_space;
+  case EMSGSIZE:
+    return io::error::message_too_long;
+  case EINVAL:
+    return io::error::invalid_argument;
+  case EBADF:
+    return io::error::closed;
+  case EOPNOTSUPP:
+    return io::error::unsupported;
+  default:
+    return io::error::io_failure;
+  }
+}
+
+namespace {
+template <class T>
+T* at(void* base, unsigned off) {
+  return reinterpret_cast<T*>(static_cast<char*>(base) + off);
+}
+unsigned load_acquire(unsigned* p) {
+  return std::atomic_ref<unsigned>(*p).load(std::memory_order_acquire);
+}
+void store_release(unsigned* p, unsigned v) {
+  std::atomic_ref<unsigned>(*p).store(v, std::memory_order_release);
+}
+} // namespace
+
+int ring::enter(unsigned to_submit, unsigned min_complete, unsigned flags, void* arg,
+                std::size_t argsz) noexcept {
+  ++stats_.enters;
+  int r = static_cast<int>(
+      ::syscall(__NR_io_uring_enter, fd_, to_submit, min_complete, flags, arg, argsz));
+  return r < 0 ? -errno : r;
+}
+
+io::result<void> ring::init(unsigned entries) noexcept {
+  const std::uint32_t attempts[] = {IORING_SETUP_SINGLE_ISSUER | IORING_SETUP_DEFER_TASKRUN,
+                                    IORING_SETUP_COOP_TASKRUN, 0};
+  ::io_uring_params p{};
+  for (std::uint32_t flags : attempts) {
+    std::memset(&p, 0, sizeof p);
+    p.flags = flags | IORING_SETUP_SUBMIT_ALL;
+    p.cq_entries = static_cast<std::uint32_t>(max_ops) * 2;
+    p.flags |= IORING_SETUP_CQSIZE;
+    fd_ = static_cast<int>(::syscall(__NR_io_uring_setup, entries, &p));
+    if (fd_ >= 0) {
+      setup_flags_ = p.flags;
+      break;
+    }
+  }
+  if (fd_ < 0)
+    return std::unexpected(from_errno(errno));
+  features_ = p.features;
+  if (!(features_ & IORING_FEAT_SINGLE_MMAP) || !(features_ & IORING_FEAT_EXT_ARG) ||
+      !(features_ & IORING_FEAT_NODROP))
+    return std::unexpected(io::error::unsupported);
+
+  sq_map_size_ = p.sq_off.array + p.sq_entries * sizeof(unsigned);
+  cq_map_size_ = p.cq_off.cqes + p.cq_entries * sizeof(::io_uring_cqe);
+  std::size_t ring_size = sq_map_size_ > cq_map_size_ ? sq_map_size_ : cq_map_size_;
+  sq_map_ = ::mmap(nullptr, ring_size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_POPULATE, fd_,
+                   IORING_OFF_SQ_RING);
+  if (sq_map_ == MAP_FAILED)
+    return std::unexpected(from_errno(errno));
+  sq_map_size_ = ring_size;
+  cq_map_ = sq_map_;
+  sqes_size_ = p.sq_entries * sizeof(::io_uring_sqe);
+  void* sqes = ::mmap(nullptr, sqes_size_, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_POPULATE, fd_,
+                      IORING_OFF_SQES);
+  if (sqes == MAP_FAILED)
+    return std::unexpected(from_errno(errno));
+  sqes_ = static_cast<::io_uring_sqe*>(sqes);
+
+  sq_head_ = at<unsigned>(sq_map_, p.sq_off.head);
+  sq_tail_ = at<unsigned>(sq_map_, p.sq_off.tail);
+  sq_mask_ = at<unsigned>(sq_map_, p.sq_off.ring_mask);
+  sq_array_ = at<unsigned>(sq_map_, p.sq_off.array);
+  sq_entries_ = p.sq_entries;
+  cq_head_ = at<unsigned>(cq_map_, p.cq_off.head);
+  cq_tail_ = at<unsigned>(cq_map_, p.cq_off.tail);
+  cq_mask_ = at<unsigned>(cq_map_, p.cq_off.ring_mask);
+  cqes_ = at<::io_uring_cqe>(cq_map_, p.cq_off.cqes);
+  local_tail_ = *sq_tail_;
+
+  // Probe supported opcodes.
+  alignas(::io_uring_probe) unsigned char
+      probe_buf[sizeof(::io_uring_probe) + 256 * sizeof(::io_uring_probe_op)]{};
+  auto* probe = reinterpret_cast<::io_uring_probe*>(probe_buf);
+  auto* probe_ops = reinterpret_cast<::io_uring_probe_op*>(probe_buf + sizeof(::io_uring_probe));
+  if (::syscall(__NR_io_uring_register, fd_, IORING_REGISTER_PROBE, probe, 256) == 0) {
+    for (unsigned i = 0; i < probe->ops_len && i < 256; ++i)
+      if (probe_ops[i].flags & IO_URING_OP_SUPPORTED)
+        ops_[probe_ops[i].op / 64] |= std::uint64_t{1} << (probe_ops[i].op % 64);
+  }
+  for (unsigned op :
+       {IORING_OP_RECV, IORING_OP_SEND, IORING_OP_RECVMSG, IORING_OP_SENDMSG, IORING_OP_ACCEPT,
+        IORING_OP_CONNECT, IORING_OP_READ, IORING_OP_WRITE, IORING_OP_ASYNC_CANCEL})
+    if (!op_supported(op))
+      return std::unexpected(io::error::unsupported);
+  return {};
+}
+
+ring::~ring() {
+  if (fd_ >= 0) {
+    // Cancel everything still in flight and wait for terminal completions, so the kernel
+    // never writes into buffers after the ring (and its slots) are gone.
+    table_.for_each_live([this](table_type::slot& s) {
+      if (s.state == io::slot_state::pending || s.state == io::slot_state::abandoned)
+        cancel(s);
+    });
+    while (table_.in_use() > 0 || pending_internal_ > 0) {
+      flush();
+      enter(0, 1, IORING_ENTER_GETEVENTS, nullptr, 0);
+      if (!reap() && table_.in_use() > 0) {
+        // Completed-but-unclaimed slots belong to live awaiters; nothing more to wait for.
+        bool waiting = false;
+        table_.for_each_live(
+            [&](table_type::slot& s) { waiting |= s.state != io::slot_state::completed; });
+        if (!waiting && pending_internal_ == 0)
+          break;
+      }
+    }
+  }
+  if (sqes_)
+    ::munmap(sqes_, sqes_size_);
+  if (sq_map_)
+    ::munmap(sq_map_, sq_map_size_);
+  if (fd_ >= 0)
+    ::close(fd_);
+}
+
+::io_uring_sqe* ring::sqe() noexcept {
+  if (local_tail_ - load_acquire(sq_head_) >= sq_entries_) {
+    flush();
+    if (local_tail_ - load_acquire(sq_head_) >= sq_entries_)
+      return nullptr;
+  }
+  unsigned idx = local_tail_ & *sq_mask_;
+  ::io_uring_sqe* e = &sqes_[idx];
+  std::memset(e, 0, sizeof *e);
+  sq_array_[idx] = idx;
+  ++local_tail_;
+  ++unsubmitted_;
+  ++stats_.sqes;
+  return e;
+}
+
+void ring::flush() noexcept {
+  if (!unsubmitted_)
+    return;
+  store_release(sq_tail_, local_tail_);
+  unsigned n = unsubmitted_;
+  unsubmitted_ = 0;
+  while (n) {
+    int r = enter(n, 0, 0, nullptr, 0);
+    if (r < 0) {
+      if (r == -EINTR)
+        continue;
+      // EAGAIN/EBUSY: the CQ is backed up; reap and retry.
+      reap();
+      continue;
+    }
+    n -= static_cast<unsigned>(r);
+  }
+}
+
+void ring::cancel(table_type::slot& s) noexcept {
+  ::io_uring_sqe* e = sqe();
+  if (!e)
+    return; // the operation will still complete on its own
+  e->opcode = IORING_OP_ASYNC_CANCEL;
+  e->addr = table_.id_of(s).pack();
+  e->user_data = internal_tag;
+  ++pending_internal_;
+  ++stats_.cancels;
+}
+
+void ring::cancel_fd(int fd) noexcept {
+  ::io_uring_sqe* e = sqe();
+  if (!e)
+    return;
+  e->opcode = IORING_OP_ASYNC_CANCEL;
+  e->fd = fd;
+  e->cancel_flags = IORING_ASYNC_CANCEL_FD | IORING_ASYNC_CANCEL_ALL;
+  e->user_data = internal_tag;
+  ++pending_internal_;
+  ++stats_.cancels;
+  flush();
+}
+
+bool ring::reap() noexcept {
+  bool any = false;
+  for (;;) {
+    unsigned head = *cq_head_;
+    if (head == load_acquire(cq_tail_))
+      break;
+    ::io_uring_cqe c = cqes_[head & *cq_mask_];
+    store_release(cq_head_, head + 1); // free the entry before running any continuation
+    ++stats_.cqes;
+    any = true;
+    if (c.user_data == internal_tag) {
+      --pending_internal_;
+      continue;
+    }
+    io::op_id id = io::op_id::unpack(c.user_data);
+    if (auto* s = table_.lookup(id); s && s->payload.on_terminal)
+      s->payload.on_terminal(s->payload.ctx, c.res);
+    if (auto h = table_.complete(id, c.res, c.flags))
+      h.resume();
+  }
+  return any;
+}
+
+bool ring::poll() noexcept {
+  flush();
+  if ((setup_flags_ & IORING_SETUP_DEFER_TASKRUN) && (table_.in_use() || pending_internal_))
+    enter(0, 0, IORING_ENTER_GETEVENTS, nullptr, 0); // run deferred task work
+  return reap();
+}
+
+void ring::wait(time::instant deadline) noexcept {
+  flush();
+  if (reap())
+    return;
+  if (table_.in_use() == 0 && pending_internal_ == 0 && deadline == time::instant::max())
+    return; // nothing can ever complete: let the caller detect the stall
+  ::__kernel_timespec ts{};
+  ::io_uring_getevents_arg arg{};
+  arg.sigmask = 0;
+  arg.sigmask_sz = _NSIG / 8;
+  if (deadline != time::instant::max()) {
+    time::duration d = deadline - monotonic_clock{}.now();
+    if (d.ns <= 0) {
+      poll();
+      return;
+    }
+    ts.tv_sec = d.ns / 1'000'000'000;
+    ts.tv_nsec = d.ns % 1'000'000'000;
+    arg.ts = reinterpret_cast<std::uint64_t>(&ts);
+  }
+  enter(0, 1, IORING_ENTER_GETEVENTS | IORING_ENTER_EXT_ARG, &arg, sizeof arg);
+  reap();
+}
+
+// --- transfer operations -------------------------------------------------------------
+
+transfer_ops::result_type transfer_ops::finish(ring&, table_type::slot& s) noexcept {
+  if (s.result < 0)
+    return {std::unexpected(from_errno(static_cast<int>(-s.result))), std::move(s.buffer)};
+  return {static_cast<std::size_t>(s.result), std::move(s.buffer)};
+}
+
+namespace {
+void commit_on_terminal(void* ctx, std::int64_t res) noexcept {
+  // ctx is the slot's lease: commit received bytes before the awaiter sees them, even if
+  // the awaiter is gone (then the lease is released right after).
+  if (res > 0)
+    static_cast<vtr::lease*>(ctx)->commit(static_cast<std::uint32_t>(res));
+}
+} // namespace
+
+io::result<bool> recv_ops::submit(ring& r, table_type::slot& s, const int& fd) noexcept {
+  auto e = prep(r, s, IORING_OP_RECV, fd);
+  if (!e)
+    return std::unexpected(e.error());
+  auto spare = s.buffer.spare();
+  (*e)->addr = reinterpret_cast<std::uint64_t>(spare.data());
+  (*e)->len = static_cast<std::uint32_t>(spare.size());
+  s.payload.on_terminal = &commit_on_terminal;
+  s.payload.ctx = &s.buffer;
+  return false;
+}
+
+io::result<bool> read_ops::submit(ring& r, table_type::slot& s, const int& fd) noexcept {
+  auto e = prep(r, s, IORING_OP_READ, fd);
+  if (!e)
+    return std::unexpected(e.error());
+  auto spare = s.buffer.spare();
+  (*e)->addr = reinterpret_cast<std::uint64_t>(spare.data());
+  (*e)->len = static_cast<std::uint32_t>(spare.size());
+  (*e)->off = ~std::uint64_t{0};
+  s.payload.on_terminal = &commit_on_terminal;
+  s.payload.ctx = &s.buffer;
+  return false;
+}
+
+io::result<bool> send_ops::submit(ring& r, table_type::slot& s, const int& fd) noexcept {
+  auto e = prep(r, s, IORING_OP_SEND, fd);
+  if (!e)
+    return std::unexpected(e.error());
+  auto b = s.buffer.bytes();
+  (*e)->addr = reinterpret_cast<std::uint64_t>(b.data());
+  (*e)->len = static_cast<std::uint32_t>(b.size());
+  (*e)->msg_flags = MSG_NOSIGNAL;
+  return false;
+}
+
+} // namespace vtr::uring

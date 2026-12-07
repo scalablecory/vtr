@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-executor VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
+
+vtr_library(NAME executor KIND portable HEADER_ONLY DEPS core coro time async-io)
+vtr_test(NAME executor_test SOURCES tests/executor_test.cpp DEPS executor simulation)
+if(TARGET executor_test)
+  find_package(Threads REQUIRED)
+  target_link_libraries(executor_test PRIVATE Threads::Threads)
+endif()
+vtr_benchmark(NAME executor_bench SOURCES benchmarks/executor_bench.cpp DEPS executor simulation)
+vtr_example(NAME ticker SOURCES examples/ticker.cpp DEPS executor)
