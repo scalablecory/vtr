@@ -55,6 +55,18 @@ greeting and uptime) built three ways from the same source:
 - **From scratch:** no third-party code in the runtime, networking or protocol cores (no
   liburing). Third-party dev tools (test/benchmark frameworks) are acceptable but need a
   decision record. Other projects are research references; don't copy their code.
+- **Untrusted input is fuzzed:** every parser of network, device or file input ships a
+  `vtr_fuzz` target with a seed corpus in the same commit as the parser.
+- **Secrets and seeds come from entropy:** ISN secrets, transaction IDs and randomized
+  protocol delays take their values from a platform entropy source (RDSEED/RDRAND on bare
+  metal, `getrandom` on Linux, the seed in the simulator). Their config fields have no
+  default, so a composition that forgets one fails to compile.
+- **Every composition has a simulated twin:** an application composition (like the M1 web
+  app) also builds against the simulator and runs in ctest with fixed seeds and link
+  faults, so composition bugs reproduce deterministically before they reach TAP or QEMU.
+- **Performance claims need numbers:** a hot-path library (parsers, per-packet or
+  per-request code, schedulers, allocators) lands with a `vtr_benchmark` and records its
+  first numbers and machine in its README.
 
 Library layout convention (proposed, confirm in Phase 0): `libraries/<name>/` with its own
 `CMakeLists.txt` defining `vtr::<name>`, `include/vtr/<name>/`, `src/`, `tests/`,
@@ -93,7 +105,30 @@ cross-library work.
   not work (dig connects its socket to the group, so the responder's unicast reply is
   dropped): query from an unconnected socket (as `examples/web-app/tests/m1_test.py` does) or
   use `dig -p 5353 @<responder address>`. The host runs avahi-daemon on port 5353, so mDNS
-  tests belong in a namespace.
+  tests belong in a namespace. `tools/netns/m1_lab.py` does all of this; see the
+  `debug-network` skill.
+
+## Working practices
+
+- **Read before calling.** Open the header of an API before writing a call to it
+  (signature, parameter types, ownership). Don't write calls from memory.
+- **Files through the file tools.** Read files with Read and change them with Edit or
+  Write. Don't write or patch source with shell heredocs, `sed -i` or Python scripts:
+  doing so pushes whole files through the context and skips exact-match edits.
+- **Build and test through `tools/check.py`**, not ad-hoc `cmake | grep | tail` pipelines:
+  it prints one line per step, a short excerpt on failure and the log path. Read the log
+  only when the excerpt is not enough.
+- **Done means gated.** Before ticking a PLAN item for a library, run the gates in the
+  `new-library` skill: the tests on linux-gcc, linux-clang (optimized) and linux-asan,
+  the freestanding link probe for portable and driver code, `tools/check.py lint`
+  (format and tidy), `tools/ci.sh deps` and `standalone`. Run `tools/ci.sh all` before
+  declaring a phase or milestone done.
+- **Scope belongs to the owner.** Moving PLAN items between phases, or marking a phase
+  done with items open, needs the owner's approval. Ask; don't decide.
+- **Instructions can be wrong.** When an instruction here or in a skill fails in practice,
+  verify what actually happens and fix the instruction in the same commit as the work.
+- **Skills:** `new-library` (adding or finishing a library or driver: layout, gates,
+  docs) and `debug-network` (simulator first, then the namespace lab; known traps).
 
 ## Committing
 
@@ -116,12 +151,16 @@ Commit regularly during development, without waiting to be asked:
 ## Build and test
 
 ```sh
-cmake --preset linux-gcc && cmake --build --preset linux-gcc && ctest --preset linux-gcc
-ctest --preset linux-gcc -R core_test          # one test binary
-build/linux-gcc/vtr/core/core_test "byte order" # one test case (substring filter; --list)
-cmake --preset kvm-x86_64 && cmake --build --preset kvm-x86_64 && ctest --preset kvm-x86_64
-tools/ci.sh all                                 # every CI stage locally
+tools/check.py build                            # configure if needed, build linux-gcc
+tools/check.py test core_test                   # build and run one ctest test
+tools/check.py test core_test "byte order"      # one test case (substring filter)
+tools/check.py test -p kvm-x86_64 m1_uefi       # any preset; QEMU and netns tests too
+tools/check.py lint                             # format + tidy on changed files (--fix)
+tools/ci.sh all                                 # every CI stage, one line each
+tools/netns/m1_lab.py --help                    # network debugging lab
 ```
+Plain `cmake --preset P && cmake --build --preset P && ctest --preset P` still works;
+logs from `check.py` are in `build/logs/`, from `ci.sh` in `build/ci-logs/`.
 
 Presets: `linux-gcc` (debug), `linux-clang` (optimized), `linux-asan`, `linux-tsan`,
 `linux-fuzz` (libFuzzer), `kvm-x86_64` (bootable UEFI images and QEMU tests). Build output

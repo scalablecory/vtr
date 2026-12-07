@@ -1,0 +1,75 @@
+---
+name: new-library
+description: Checklist for adding a library or driver to vtr (libraries/<name> or drivers/<name>) or finishing one; layout, CMake registration, dependency rules, tests, fuzz target, benchmark, freestanding link, footprint and docs. Use when creating a component or before marking a library's PLAN item done.
+---
+
+# Adding or finishing a vtr library
+
+Read `libraries/README.md`, decision 0010 (layout) and one finished neighbour first:
+`libraries/dhcp` (header-only, protocol), `libraries/http` (compiled sources, fuzz,
+interop test), `drivers/virtio` (driver with a simulated device).
+
+## 1. Layout and registration
+- `libraries/<name>/` (or `drivers/<name>/`): `CMakeLists.txt`, `README.md`,
+  `include/vtr/<name>/`, `src/` (if compiled), `tests/`, `fuzz/`, `benchmarks/`.
+- `CMakeLists.txt` follows `libraries/http/CMakeLists.txt`:
+  `vtr_library(NAME <name> KIND portable|driver|hosted [HEADER_ONLY] DEPS ... SOURCES ...)`,
+  `vtr_test`, `vtr_fuzz`, `vtr_benchmark`, `vtr_example`. Dependencies are component names
+  (`async-io`), never target names.
+- Add the name to `VTR_PORTABLE_COMPONENTS`, `VTR_DRIVER_COMPONENTS` or
+  `VTR_HOSTED_COMPONENTS` in the root `CMakeLists.txt`. Portable and driver components are
+  then linked into the freestanding link probe automatically.
+- If the library has a dependency rule from CLAUDE.md (like `http` not needing the
+  executor), add it to `tools/check-deps/rules.json`.
+
+## 2. Code rules that reviews keep catching
+- Read the headers of every API you call before calling it (signatures, parameter
+  types, ownership). Don't write calls from memory.
+- No allocation, exceptions, RTTI or hosted static initialization in portable code.
+  Errors are `io::result` / `std::expected`.
+- Generic over the I/O concepts (`io::datagram_socket`, `io::byte_stream`,
+  `io::timer_service`), not over concrete backends. Protocol cores are sans-I/O.
+- Secrets and seeds (ISNs, IDs, probe delays, xids) come from a caller-supplied entropy
+  source. A config field for one has no default value, so forgetting it fails to compile.
+- Anything that holds a buffer across `co_await` owns it (lease), not borrows it.
+
+## 3. Tests (all in the same change as the code)
+- Unit tests with the in-tree harness (`TEST_CASE`, `CHECK_EQ`, `REQUIRE`).
+- Network behaviour: the deterministic simulator. Use `libraries/netstack/tests/sim_network.hpp`
+  for anything above Ethernet, with loss, reordering and corruption cases and fixed seeds.
+- Implementations of an I/O abstraction pass the shared contract suite in
+  `vtr/io/testing/*_contract.hpp`.
+- **Fuzz target** for every parser of network, device or file input: `fuzz/<x>_fuzz.cpp`
+  (see `libraries/http/fuzz/parser_fuzz.cpp`) plus a seed corpus in `fuzz/corpus/`. In
+  ordinary builds it runs as `<x>_fuzz_replay`; `tools/ci.sh fuzz` runs it for real.
+- **Benchmark** for hot paths (parsers, per-packet or per-request code):
+  `benchmarks/<name>_bench.cpp` with `BENCHMARK(...)` and `VTR_BENCH_MAIN`
+  (see `libraries/core/benchmarks/core_bench.cpp`). Record the first numbers and the
+  machine in the README.
+
+## 4. Gates before the PLAN item is ticked
+Run these and get `[ok]` on each:
+```sh
+tools/check.py test <name>_test                  # linux-gcc, debug
+tools/check.py test -p linux-clang <name>_test   # optimized: catches HALO and UB-dependent tests
+tools/check.py test -p linux-asan <name>_test
+tools/check.py build -p kvm-x86_64 freestanding_link_probe   # portable and driver kinds
+tools/check.py lint                               # clang-format + clang-tidy on changed files
+tools/ci.sh deps
+tools/ci.sh standalone                            # builds the library on its own
+```
+If a composition selects the library, add or extend a footprint gate
+(`tools/footprint/footprint.py check --forbid/--require`, as in
+`examples/web-app/CMakeLists.txt`) so compositions that don't select it stay free of it.
+
+## 5. Docs (same commit)
+- `README.md`: status line, purpose, API entry points, ownership/cancellation/allocation,
+  "Not supported" list, "Verification" list. Copy the shape of `libraries/dhcp/README.md`.
+- Standards implemented: a dated row in `research/protocols/standards.md`, deviations
+  stated.
+- A decision record in `design/decisions/` for any policy or cost with alternatives,
+  plus a row in its index.
+- `PLAN.md` checkboxes and "Last updated"; `libraries/README.md` table if the library is
+  new.
+- Moving PLAN scope between phases or marking a phase done with items open needs the
+  owner's approval: ask, don't decide.

@@ -4,7 +4,7 @@ This is the working roadmap for vtr. It is derived from the draft architecture p
 (December 2026), which is itself not final: phase order, library names and scope are expected
 to change as research and prototypes come in. Update this file when they do.
 
-Last updated: 2026-12-06 (M1 reached)
+Last updated: 2026-12-07 (M1 review follow-ups recorded)
 
 ## Status
 
@@ -479,6 +479,26 @@ also verifies the hardware assumptions earlier phases recorded.
 Decision to close: first physical NICs.
 
 ---
+
+## M1 review follow-ups (unscheduled)
+
+Found in the post-M1 review (2026-12-07). Phases 4 to 6 were marked done although they
+miss parts of the every-phase rules above (fuzzing of untrusted-input paths, standalone
+benchmarks). The owner places these in a phase; until then they are open.
+
+- [ ] Seed `net::stack_config::isn_secret` from platform entropy in both native
+  compositions (today a fixed default, so ISNs are predictable), remove the default, and
+  add an entropy source to the platform (RDSEED/RDRAND) and the Linux compositions
+  (`getrandom`).
+- [ ] mDNS: random 0 to 250 ms delay before the first probe (RFC 6762 section 8.1), from the
+  same entropy source; DHCP xid from it too (today the clock).
+- [ ] Fuzz targets with seed corpora: DNS message codec, DHCP message parser, Ethernet/IPv4/
+  UDP/TCP header parsing through `net::stack` input, virtio used-ring handling.
+- [ ] Benchmarks with recorded baselines: TCP segment path, `net::stack` receive/transmit,
+  HTTP head parser and request round trip, virtio-net rx/tx (`uring/benchmarks` is empty).
+- [ ] Simulated M1 composition: `examples/web-app` built against the simulator (stack,
+  app, optionally the simulated virtio device), run in ctest with fixed seeds, loss and
+  reordering, many clients and long virtual uptimes (DHCP renewals).
 
 ## Open decisions
 
