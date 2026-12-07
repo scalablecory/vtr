@@ -102,10 +102,6 @@ struct wait_node : wake_hook, io::cancel_registration {
 
 namespace detail {
 inline constexpr std::size_t max_connections = 32;
-// Half-open (SYN-RECEIVED) connections one listener may hold before a new SYN evicts the
-// oldest: half the slots, so a burst of clients reconnecting together is admitted whole,
-// and a SYN flood on one port still leaves the other half to everything else.
-inline constexpr std::size_t max_half_open = max_connections / 2;
 inline constexpr std::size_t max_listeners = 8;
 inline constexpr std::size_t max_udp = 16;
 inline constexpr std::size_t udp_queue = 8;
@@ -538,7 +534,9 @@ private:
   void service_groups(time::instant now) noexcept;
 
   // TCP
-  std::optional<std::uint16_t> alloc_conn() noexcept;
+  // A slot for a new connection: a free one, a reclaimed closed one, or the oldest
+  // half-open one evicted. `for_syn`: none while connections are draining (stack.cpp).
+  std::optional<std::uint16_t> alloc_conn(bool for_syn) noexcept;
   conn_slot* conn(detail::handle_id id) noexcept;
   void flush_conn(conn_slot& c) noexcept;
   void after_change(conn_slot& c) noexcept;

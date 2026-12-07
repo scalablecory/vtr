@@ -868,29 +868,15 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
       auto& l = listeners_[li];
       if (!l.in_use || l.port != local.port)
         continue;
-      // Accepted connections waiting in the backlog cap the listener; half-open ones are
-      // bounded too (detail::max_half_open), and when they (or the slots) run out the oldest
-      // half-open connection is evicted to admit the new SYN (decision 0022, RFC 4987 3.3).
+      // Accepted connections waiting in the backlog cap the listener. A half-open
+      // connection may take any free slot; when none is left, alloc_conn reclaims a closed
+      // one or evicts the oldest half-open one (decision 0022, RFC 4987 3.3 "oldest
+      // drop"), or the SYN is dropped while connections are draining.
       if (l.count >= accept_backlog) {
         ++stats_.tcp_syn_dropped;
         return;
       }
-      std::size_t half_open = 0;
-      conn_slot* oldest = nullptr;
-      for (auto& c : conns_) {
-        if (!c.in_use || c.attached || c.queued || c.c.current() != tcp::state::syn_received)
-          continue;
-        if (c.listener == static_cast<std::int16_t>(li))
-          ++half_open;
-        if (!oldest || c.opened < oldest->opened)
-          oldest = &c;
-      }
-      auto idx = half_open < detail::max_half_open ? alloc_conn() : std::nullopt;
-      if (!idx && oldest) {
-        ++stats_.tcp_syn_evicted;
-        release_conn(*oldest); // silently: its peer gets a reset if it ever completes
-        idx = alloc_conn();
-      }
+      auto idx = alloc_conn(true);
       if (!idx) {
         ++stats_.tcp_syn_dropped;
         return;
@@ -912,7 +898,7 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
 // --- TCP connections
 // ---------------------------------------------------------------------------------
 
-std::optional<std::uint16_t> stack::alloc_conn() noexcept {
+std::optional<std::uint16_t> stack::alloc_conn(bool for_syn) noexcept {
   for (std::size_t i = 0; i < max_connections; ++i) {
     auto& c = conns_[i];
     if (c.in_use)
@@ -930,14 +916,58 @@ std::optional<std::uint16_t> stack::alloc_conn() noexcept {
     c.opened = clock_.now();
     return static_cast<std::uint16_t>(i);
   }
-  // Reuse a TIME-WAIT connection if every slot is taken.
-  for (std::size_t i = 0; i < max_connections; ++i) {
-    if (conns_[i].c.current() == tcp::state::time_wait && !conns_[i].attached) {
-      release_conn(conns_[i]);
-      return alloc_conn();
+  // Every slot is taken. First reclaim a closed-by-the-application connection that has
+  // nothing left to deliver: TIME-WAIT, then one whose data the peer has all acknowledged
+  // and that waits only on FINs (FIN-WAIT-2, or LAST-ACK and CLOSING after the peer's FIN).
+  // Clients that close and reconnect at once (an HTTP server closing keep-alive connections
+  // after N requests) find their old connections in these states.
+  auto reclaimable = [](const conn_slot& c, bool time_wait_only) noexcept {
+    if (!c.in_use || c.attached)
+      return false;
+    switch (c.c.current()) {
+    case tcp::state::time_wait:
+      return true;
+    case tcp::state::fin_wait_2:
+    case tcp::state::last_ack:
+    case tcp::state::closing:
+      return !time_wait_only && c.c.unsent_or_unacked() == 0;
+    default:
+      return false;
     }
-  }
-  return std::nullopt;
+  };
+  for (const bool time_wait_only : {true, false})
+    for (auto& c : conns_)
+      if (reclaimable(c, time_wait_only)) {
+        release_conn(c);
+        return alloc_conn(for_syn);
+      }
+  // A SYN is dropped (its client retransmits it, as when a backlog is full) while
+  // connections are draining: they free their slots within a round trip or a scheduling
+  // pass (an application that has yet to see EOF and close), and evicting a handshake
+  // instead would reset a client that did nothing wrong. A wave of clients that close and
+  // reconnect together meets this; a SYN flood does not, and meets eviction.
+  if (for_syn)
+    for (auto& c : conns_)
+      if (c.in_use) {
+        const auto st = c.c.current();
+        if (st == tcp::state::fin_wait_1 || st == tcp::state::fin_wait_2 ||
+            st == tcp::state::closing || st == tcp::state::last_ack || st == tcp::state::time_wait)
+          return std::nullopt;
+      }
+  // Else evict the oldest half-open (SYN-RECEIVED, not yet accepted) connection, silently:
+  // its peer gets a reset if it ever completes. Under a SYN flood the flood's own entries
+  // are the oldest, so a legitimate client (or an outgoing connect) still gets a slot, and
+  // has as many new SYNs' time to complete its handshake as there are slots.
+  conn_slot* oldest = nullptr;
+  for (auto& c : conns_)
+    if (c.in_use && !c.attached && !c.queued && c.c.current() == tcp::state::syn_received &&
+        (!oldest || c.opened < oldest->opened))
+      oldest = &c;
+  if (!oldest)
+    return std::nullopt;
+  ++stats_.tcp_syn_evicted;
+  release_conn(*oldest);
+  return alloc_conn(for_syn);
 }
 
 stack::conn_slot* stack::conn(handle_id id) noexcept {
@@ -1478,7 +1508,7 @@ bool stack::connect_awaiter::await_ready() noexcept {
     early_ = io::error::network_unreachable;
     return true;
   }
-  auto idx = s_->alloc_conn();
+  auto idx = s_->alloc_conn(false);
   const std::uint16_t port = s_->ephemeral_port(to_);
   if (!idx || port == 0) {
     if (idx)
