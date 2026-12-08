@@ -11,12 +11,10 @@ run. The footprint gates check that the defaults link no bulk service; `m1_linux
 and `m1_uefi_shipped` check that they refuse ports 9 and 19 and answer `/stats` with 404.
 The UEFI image still writes its counters to the serial console every 30 s. The Linux
 builds take `--discard-port` and `--chargen-port`, so an unprivileged run outside a
-namespace needs ports above 1023 for those too. The bulk sessions have no idle or
-progress timeouts (found by the phase 6c review): a client that connects and goes silent
-holds one of the two sessions until it closes (chargen's sends end at the TCP
-retransmission or zero-window probe limit; an idle discard session has nothing to time
-out). They exist only in the test builds; the timeouts are
-scheduled in phase 7.
+namespace needs ports above 1023 for those too. A bulk session whose read (discard) or
+write (chargen) makes no progress for 30 s (`bulk_idle_timeout`) is closed and counted
+in `bulk_timeouts`, so a client that connects and goes silent does not hold one of the
+two sessions (found by the phase 6c review, fixed in phase 7).
 
 - `app.hpp`: the application, written once against an environment type's capabilities.
 - `linux_sockets.cpp` (`web_app_linux`): io_uring kernel sockets; no DHCP, no native stack.

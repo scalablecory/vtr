@@ -15,8 +15,14 @@ namespace web_app {
 
 struct bulk_stats {
   std::uint64_t sessions = 0, rejected = 0, bytes = 0, accept_errors = 0;
+  std::uint64_t timeouts = 0; // sessions ended: no progress for bulk_idle_timeout
   unsigned active = 0;
 };
+
+// A session whose read (discard) or write (chargen) makes no progress for this long is
+// closed: a client that connects and goes silent, or stops reading, does not hold one of
+// the few sessions forever. One timer per session.
+inline constexpr vtr::time::duration bulk_idle_timeout = vtr::time::seconds(30);
 
 // RFC 864: 72-character lines of the 95 printable ASCII characters, each line starting
 // one character later than the one before.
@@ -40,16 +46,23 @@ struct chargen_pattern {
 };
 
 // Sessions take their frames from the resource named first (the app's frame pools).
-template <vtr::io::byte_stream Stream>
-vtr::task<void> discard_session(vtr::use_frames, Stream s, vtr::buffer_pool& pool, bulk_stats& st,
-                                vtr::io::cancel_token stop) {
+template <vtr::io::byte_stream Stream, vtr::io::timer_service Timers>
+vtr::task<void> discard_session(vtr::use_frames, Stream s, Timers& t, vtr::buffer_pool& pool,
+                                bulk_stats& st, vtr::io::cancel_token stop) {
   for (;;) {
     vtr::lease l = pool.try_acquire();
     if (l.empty())
       break; // out of buffers: drop the session rather than stall the others
-    auto r = co_await s.read(std::move(l), stop);
-    if (!r.status || *r.status == 0)
+    vtr::io::linked_cancel_source src(stop);
+    typename Timers::deadline dl(t, src.source(), t.now() + bulk_idle_timeout);
+    if (!dl.active())
+      break; // no bound on the wait: end the session rather than risk holding it
+    auto r = co_await s.read(std::move(l), src.token());
+    if (!r.status || *r.status == 0) {
+      if (!r.status && src.token().requested() && !stop.requested())
+        ++st.timeouts;
       break;
+    }
     st.bytes += *r.status;
   }
   s.close();
@@ -61,20 +74,28 @@ vtr::task<void> discard_session(vtr::use_frames, Stream s, vtr::buffer_pool& poo
 // that it writes by copy and reuses the buffer at once.
 inline constexpr std::uint32_t chargen_owned_reserve = 16;
 
-template <vtr::io::byte_stream Stream>
-vtr::task<void> chargen_session(vtr::use_frames f, Stream s, vtr::buffer_pool& pool, bulk_stats& st,
-                                vtr::io::cancel_token stop) {
+template <vtr::io::byte_stream Stream, vtr::io::timer_service Timers>
+vtr::task<void> chargen_session(vtr::use_frames f, Stream s, Timers& t, vtr::buffer_pool& pool,
+                                bulk_stats& st, vtr::io::cancel_token stop) {
   chargen_pattern p;
   for (;;) {
     vtr::lease l = pool.try_acquire();
     if (l.empty())
       break;
     p.fill(l.append(l.tailroom()));
+    vtr::io::linked_cancel_source src(stop);
+    typename Timers::deadline dl(t, src.source(), t.now() + bulk_idle_timeout);
+    if (!dl.active())
+      break;
     auto r = pool.available() >= chargen_owned_reserve
-                 ? co_await vtr::io::send_owned(f, s, std::move(l), stop)
-                 : co_await vtr::io::write_all(f, s, std::move(l), stop);
-    if (!r.status)
-      break; // the peer closed (or reset) the connection, or we are stopping
+                 ? co_await vtr::io::send_owned(f, s, std::move(l), src.token())
+                 : co_await vtr::io::write_all(f, s, std::move(l), src.token());
+    if (!r.status) {
+      // The peer closed (or reset) the connection, stopped reading, or we are stopping.
+      if (src.token().requested() && !stop.requested())
+        ++st.timeouts;
+      break;
+    }
     st.bytes += *r.status;
   }
   s.close();
@@ -108,9 +129,9 @@ vtr::task<void> serve_bulk(Listener& l, Timers& t, Spawner& sp, vtr::buffer_pool
     ++st.active;
     ++st.sessions;
     if (generate)
-      sp.spawn(chargen_session({frames}, std::move(*s), pool, st, stop));
+      sp.spawn(chargen_session({frames}, std::move(*s), t, pool, st, stop));
     else
-      sp.spawn(discard_session({frames}, std::move(*s), pool, st, stop));
+      sp.spawn(discard_session({frames}, std::move(*s), t, pool, st, stop));
   }
 }
 

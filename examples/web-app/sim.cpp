@@ -1298,6 +1298,51 @@ TEST_CASE("m1-sim: seven virtual days, 1,000 clients, renewals and flaps, no gro
   CHECK_EQ(w.app->link_events, 26u);
 }
 
+namespace {
+// Connects to `port` and does nothing until stopped: a client that has gone silent (for
+// chargen: one that never reads, so the server's sends stall on its zero window).
+task<void> silent_client(exec::executor& ex, net::stack& st, io::ipv4_address server,
+                         std::uint16_t port, io::cancel_token stop, bool* connected) {
+  auto s = co_await st.tcp_connect({server, port}, stop);
+  if (!s)
+    co_return;
+  *connected = true;
+  (void)co_await ex.sleep_for(seconds(100000), stop); // holds the connection, reads nothing
+}
+
+bool bulk_session_times_out(bool generate) {
+  network n(7);
+  auto& server = n.add_host(1);
+  auto& client = n.add_host(2);
+  auto l = server.net.tcp_listen(generate ? 19 : 9);
+  REQUIRE(l.has_value());
+  fixed_buffer_pool<2048, 32> pool;
+  web_app::bulk_stats st{};
+  io::cancel_source stop;
+  bool connected = false;
+  n.ex.spawn(web_app::serve_bulk(*l, n.ex, n.ex, pool, st, generate, 2, stop.token()));
+  n.ex.spawn(silent_client(n.ex, client.net, io::ipv4_address::from_octets(10, 0, 0, 1),
+                           generate ? 19 : 9, stop.token(), &connected));
+  (void)n.run_until([&] { return st.active == 1; }, seconds(5));
+  const bool started = connected && st.active == 1;
+  (void)n.run_until([&] { return st.active == 0; }, seconds(90)); // the timeout is 30 s
+  const bool ended = st.active == 0 && st.timeouts == 1;
+  stop.request_cancel();
+  (void)n.run_until([] { return false; }, seconds(1));
+  return started && ended;
+}
+} // namespace
+
+TEST_CASE("m1-sim: a silent discard client is closed after the idle timeout") {
+  // The session read without a bound: one silent client held one of two sessions forever.
+  CHECK(bulk_session_times_out(false));
+}
+
+TEST_CASE("m1-sim: a chargen client that stops reading is closed after the idle timeout") {
+  // Its sends stalled on the client's zero window, probed for as long as it answered.
+  CHECK(bulk_session_times_out(true));
+}
+
 TEST_CASE("m1-sim: a failing bulk accept backs off instead of spinning") {
   // In a forked child bounded by an alarm, so a spin fails the test instead of hanging it.
   const ::pid_t pid = ::fork();

@@ -41,18 +41,18 @@ inline constexpr unsigned max_http_connections = 32;
 // Connections over that limit closing gracefully at once (a 503, then their request
 // drained, so the close is not a reset); more are answered and closed at once.
 inline constexpr unsigned lingering_rejections = 2;
-// Timers the app can hold armed at once: a deadline per HTTP connection (a read or a send,
-// never both) and per lingering rejection, one backoff per accept loop (HTTP and the two bulk
-// services), the mDNS responder's and the DHCP client's one each, and the compositions' own loops
-// (link monitor, lease report, counters), with room to spare. Every composition sizes its
-// executor's heap with `executor_timers`, so no deadline the app relies on fails to arm.
-inline constexpr std::size_t timers_needed =
-    max_http_connections + lingering_rejections + 3 + 2 + 8;
-inline constexpr std::size_t executor_timers = 256;
-static_assert(timers_needed <= executor_timers);
-
 // Bulk sessions served at once, per service (discard, chargen).
 inline constexpr unsigned max_bulk_sessions = 2;
+// Timers the app can hold armed at once: a deadline per HTTP connection (a read or a send,
+// never both), per lingering rejection and per bulk session, one backoff per accept loop (HTTP and
+// the two bulk services), the mDNS responder's and the DHCP client's one each, and the
+// compositions' own loops (link monitor, lease report, counters), with room to spare. Every
+// composition sizes its executor's heap with `executor_timers`, so no deadline the app relies on
+// fails to arm.
+inline constexpr std::size_t timers_needed =
+    max_http_connections + lingering_rejections + 2 * max_bulk_sessions + 3 + 2 + 8;
+inline constexpr std::size_t executor_timers = 256;
+static_assert(timers_needed <= executor_timers);
 
 // Coroutine frames of the HTTP connections (and lingering rejections), the bulk sessions
 // and the mDNS responder:
@@ -253,6 +253,7 @@ struct app {
           {"chargen_sessions", chargen_stats.sessions},
           {"chargen_bytes", chargen_stats.bytes},
           {"rejected", discard_stats.rejected + chargen_stats.rejected},
+          {"bulk_timeouts", discard_stats.timeouts + chargen_stats.timeouts},
           {"bulk_accept_errors", discard_stats.accept_errors + chargen_stats.accept_errors}};
       emit("bulk", std::span<const report::counter>(b));
     }

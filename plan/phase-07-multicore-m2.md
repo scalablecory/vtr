@@ -18,8 +18,11 @@ Carried from phase 6c (the M1c adversarial review's open findings, resolved in t
       connection whose request arrived is closed gracefully" (the request is read before
       close, after a shutdown) and "without lingering rejections the 503 is written and
       closed at once" (it is not, the old behaviour).
-- [ ] Web-app test builds: the discard and chargen sessions get idle and progress
-      timeouts, with tests of a client that connects and goes silent.
+- [x] Web-app test builds: the discard and chargen sessions get idle and progress
+      timeouts, with tests of a client that connects and goes silent. Done 2026-12-08:
+      each read or write is bounded by `bulk_idle_timeout` (30 s, one timer per session
+      in the app's budget), counted in `bulk_timeouts`. `m1_sim_bulk_idle` ("a silent
+      discard client …", "a chargen client that stops reading …") fails without it.
 - [ ] uring: `fd_handle::close` calls `cancel_fd` then `::close`; if the cancel-by-fd SQE
       stays unsubmitted (EAGAIN or EBUSY on enter), the kernel resolves the descriptor
       number later, possibly to a new socket, and the old socket's operations are never
