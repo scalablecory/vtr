@@ -114,8 +114,11 @@ Time
       fallbacks. Phase 6c measures these for the M1 compositions and adopts what pays;
       this item is whatever it left, plus what only multicore makes worthwhile.
 - [ ] One executor per core; bounded SPSC and MPSC cross-core queues; targeted wakeups.
-- [ ] `topology`: hosted discovery of CPUs, caches and NUMA nodes, with a single-node
-      fallback.
+- [x] `topology`: hosted discovery of CPUs, caches and NUMA nodes, with a single-node
+      fallback. Done 2026-12-08: `topology` (portable model, placement queries, fuzzed
+      sysfs parsers) and `topology-linux` (sysfs discovery, tested over fake trees and on
+      this machine). Native discovery (ACPI MADT/SRAT) comes with the multicore
+      bring-up item.
 - [ ] Core-local allocator caches and batched remote-return of cross-core frees.
 - [ ] HTTP: the client (x86-64 server-side fast paths, streaming bodies, trailers and
       retain/detach/forward landed in phase 6b; the AArch64 SIMD paths are in phase 8,

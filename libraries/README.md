@@ -14,8 +14,8 @@ Only the directories moved: target names (`vtr::<name>`) and include paths
 | `core/` | core, buffer, pools, allocators, coro, sync, time, telemetry, random |
 | `io/` | async-io, executor, simulation |
 | `net/` | ethernet, ip, udp, tcp, netstack, dhcp, mdns, http |
-| `hosted/` | uring, allocators-hosted, random-linux (host-OS specific: kind `hosted`, only here) |
-| `platform/` | acpi, pci (firmware and bus parsing) |
+| `hosted/` | uring, allocators-hosted, random-linux, topology-linux (host-OS specific: kind `hosted`, only here) |
+| `platform/` | acpi, pci, topology (firmware, bus and machine description) |
 
 `tools/check-deps` refuses a library outside an area, or a hosted one outside `hosted/`.
 
@@ -65,7 +65,7 @@ first is the subset needed for M1.
 | `http` | HTTP/1.1, then HTTP/2 and HTTP/3, client and server | 5, 11 |
 | `platform` | Composition root for bootable applications (today `platforms/x86_64-uefi`) | 3, 6 |
 | `telemetry` | Metrics, tracing, diagnostics | 6 |
-| `topology` | CPU, cache, NUMA and device topology discovery | 7 |
+| `topology`, `topology-linux` | CPU, cache, NUMA and device topology discovery | 7 |
 | `collections` | Specialized queues, maps and rings | As needed |
 | `arch-x86`, `arch-arm`, `device-tree` | CPU, MMU and interrupt primitives; discovery | 8 |
 | `dns` | Codecs, client, caching resolver | 9 |

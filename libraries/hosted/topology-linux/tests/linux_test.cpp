@@ -1,0 +1,175 @@
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <unistd.h>
+#include <vtr/testing/testing.hpp>
+#include <vtr/topology/linux.hpp>
+
+using namespace vtr::topology;
+namespace fs = std::filesystem;
+
+namespace {
+// A sysfs-shaped tree in a fresh temporary directory, removed at the end.
+struct fake_sysfs {
+  fs::path root;
+  fake_sysfs() {
+    char tmpl[] = "/tmp/vtr-topology-XXXXXX";
+    root = ::mkdtemp(tmpl);
+  }
+  ~fake_sysfs() { fs::remove_all(root); }
+  void file(const std::string& rel, const std::string& text) const {
+    const fs::path p = root / rel;
+    fs::create_directories(p.parent_path());
+    std::ofstream(p) << text;
+  }
+  void cpu(unsigned id, unsigned core, unsigned package) const {
+    const std::string d = "cpu/cpu" + std::to_string(id) + "/topology/";
+    file(d + "core_id", std::to_string(core) + "\n");
+    file(d + "physical_package_id", std::to_string(package) + "\n");
+  }
+  void cache(unsigned id, unsigned index, unsigned level, const char* type, const char* size,
+             const char* shared) const {
+    const std::string d =
+        "cpu/cpu" + std::to_string(id) + "/cache/index" + std::to_string(index) + "/";
+    file(d + "level", std::to_string(level) + "\n");
+    file(d + "type", std::string(type) + "\n");
+    file(d + "size", std::string(size) + "\n");
+    file(d + "coherency_line_size", "64\n");
+    file(d + "shared_cpu_list", std::string(shared) + "\n");
+  }
+  [[nodiscard]] std::string str() const { return root.string(); }
+};
+
+cpu_set ids(std::initializer_list<unsigned> l) {
+  cpu_set s;
+  for (unsigned i : l)
+    s.add(i);
+  return s;
+}
+
+// Two nodes of two cores with two threads each: node 0 = CPUs 0,1,4,5; node 1 = 2,3,6,7.
+void two_socket_machine(const fake_sysfs& t) {
+  t.file("cpu/online", "0-7\n");
+  for (unsigned id = 0; id < 8; ++id) {
+    const unsigned pkg = (id % 4) / 2;
+    t.cpu(id, id % 2, pkg);
+    const std::string core = std::to_string(id % 4) + "," + std::to_string(id % 4 + 4);
+    t.cache(id, 0, 1, "Data", "32K", core.c_str());
+    t.cache(id, 1, 1, "Instruction", "32K", core.c_str());
+    t.cache(id, 2, 3, "Unified", "8192K", pkg ? "2-3,6-7" : "0-1,4-5");
+  }
+  t.file("node/node0/cpulist", "0-1,4-5\n");
+  t.file("node/node1/cpulist", "2-3,6-7\n");
+}
+} // namespace
+
+TEST_CASE("topology-linux: a two-node machine with SMT") {
+  fake_sysfs t;
+  two_socket_machine(t);
+  machine m;
+  const auto st = linux_sysfs::discover(m, 1, t.str());
+  CHECK(!m.fallback);
+  CHECK_EQ(m.cpu_count, 8u);
+  CHECK_EQ(m.node_count, 2u);
+  CHECK(m.node_cpus(1) == ids({2, 3, 6, 7}));
+  CHECK(m.smt_siblings(5) == ids({1, 5}));
+  CHECK(m.one_per_core(0) == ids({0, 1}));
+  // 4 L1 data, 4 L1 instruction, 2 L3: identical caches seen from several CPUs once.
+  CHECK_EQ(m.cache_count, 10u);
+  REQUIRE(m.cache_of(6, 3) != nullptr);
+  CHECK_EQ(m.cache_of(6, 3)->size, 8192u * 1024);
+  CHECK_EQ(m.cache_of(6, 3)->line, 64u);
+  CHECK_EQ(st.files_malformed, 0u);
+}
+
+TEST_CASE("topology-linux: without node directories the machine is one node") {
+  fake_sysfs t;
+  t.file("cpu/online", "0-3\n");
+  for (unsigned id = 0; id < 4; ++id)
+    t.cpu(id, id, 0);
+  machine m;
+  linux_sysfs::discover(m, 1, t.str());
+  CHECK(!m.fallback);
+  CHECK_EQ(m.node_count, 1u);
+  CHECK(m.node_cpus(0) == ids({0, 1, 2, 3}));
+}
+
+TEST_CASE("topology-linux: without an online list the fallback is single_node") {
+  fake_sysfs t;
+  machine m;
+  const auto st = linux_sysfs::discover(m, 6, t.str());
+  CHECK(m.fallback);
+  CHECK_EQ(m.cpu_count, 6u);
+  CHECK_EQ(st.files_missing, 1u);
+}
+
+TEST_CASE("topology-linux: a malformed online list falls back and is counted") {
+  fake_sysfs t;
+  t.file("cpu/online", "0-x\n");
+  machine m;
+  const auto st = linux_sysfs::discover(m, 2, t.str());
+  CHECK(m.fallback);
+  CHECK_EQ(m.cpu_count, 2u);
+  CHECK_EQ(st.files_malformed, 1u);
+}
+
+TEST_CASE("topology-linux: cpu ids with gaps keep their ids") {
+  fake_sysfs t;
+  t.file("cpu/online", "0,2,5\n");
+  for (unsigned id : {0u, 2u, 5u})
+    t.cpu(id, id, 0);
+  machine m;
+  linux_sysfs::discover(m, 1, t.str());
+  CHECK_EQ(m.cpu_count, 3u);
+  CHECK(m.all() == ids({0, 2, 5}));
+  CHECK(m.find(5) != nullptr);
+  CHECK(m.find(1) == nullptr);
+}
+
+TEST_CASE("topology-linux: missing or malformed per-cpu files keep the defaults") {
+  fake_sysfs t;
+  t.file("cpu/online", "0-1\n");
+  t.file("cpu/cpu0/topology/core_id", "seven\n");
+  // cpu1 has no topology directory at all.
+  t.cache(0, 0, 2, "Unified", "lots", "0"); // size malformed: cache kept, size 0
+  t.cache(0, 1, 0, "Unified", "1M", "0");   // level 0: not a cache
+  t.cache(0, 2, 3, "Sideways", "1M", "0");  // unknown type: skipped
+  machine m;
+  const auto st = linux_sysfs::discover(m, 1, t.str());
+  CHECK_EQ(m.cpu_count, 2u);
+  CHECK_EQ(m.find(0)->core, 0u); // the CPU id
+  CHECK_EQ(m.find(1)->core, 1u);
+  CHECK_EQ(m.cache_count, 1u);
+  CHECK_EQ(m.caches[0].size, 0u);
+  CHECK(st.files_malformed >= 3u);
+  CHECK(st.files_missing >= 3u);
+}
+
+TEST_CASE("topology-linux: a file too long for the reader is malformed, not truncated") {
+  fake_sysfs t;
+  t.file("cpu/online", std::string(5000, '0'));
+  machine m;
+  const auto st = linux_sysfs::discover(m, 3, t.str());
+  CHECK(m.fallback);
+  CHECK_EQ(st.files_malformed, 1u);
+}
+
+TEST_CASE("topology-linux: cpus past the model are counted") {
+  fake_sysfs t;
+  t.file("cpu/online", "0-299\n");
+  machine m;
+  linux_sysfs::discover(m, 1, t.str());
+  CHECK_EQ(m.cpu_count, max_cpus);
+  CHECK_EQ(m.cpus_ignored, 300u - max_cpus);
+}
+
+TEST_CASE("topology-linux: this machine agrees with sysconf") {
+  machine m;
+  linux_sysfs::discover(m);
+  const long online = ::sysconf(_SC_NPROCESSORS_ONLN);
+  CHECK(!m.fallback);
+  CHECK_EQ(static_cast<long>(m.cpu_count + m.cpus_ignored), online);
+  CHECK(m.node_count >= 1u);
+  CHECK(m.one_per_core(m.cpus[0].node).count() >= 1u);
+}

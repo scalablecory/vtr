@@ -1,0 +1,44 @@
+# topology-linux
+
+Status: experimental (0.1.0).
+
+`vtr/topology/linux.hpp`: `linux_sysfs::discover(machine&)` fills a `topology::machine`
+from sysfs (`/sys/devices/system`): the online CPUs, each one's core and package, its
+caches (level, type, size, line size, sharing CPUs; identical caches recorded once) and
+the NUMA nodes. The root is a parameter, so tests run over fake trees. Host-OS specific:
+kind `hosted`.
+
+Untrusted input: sysfs files, parsed by `topology`'s fuzzed parsers
+Footprint gate: `topology-linux_footprint`
+
+## Ownership, cancellation, allocation
+
+Synchronous, run once at start-up: it opens and reads small files with `open`/`read`
+into a 4 KiB stack buffer and allocates nothing. Not cancellable (it does not wait on
+anything but the file reads).
+
+## Limits and frames
+
+- A file longer than 4095 bytes counts as malformed (no sysfs file used here comes close).
+- Up to 16 cache indexes per CPU and NUMA nodes 0 to 63 are looked at.
+- Paths longer than 511 bytes (a very long root) count as missing.
+- No coroutines, no frames.
+
+## Known hazards
+
+None known. What could not be read is reported (`discovery_stats`, `fallback`, the
+ignored counts), never guessed silently: a missing per-CPU file leaves that CPU its own
+core in package 0; a missing online list gives `single_node()` over the caller's count.
+
+## Not supported
+
+- CPU hot-plug after discovery; cgroup CPU limits (`sched_getaffinity` is the
+  composition's to apply).
+- NUMA distances (`node/nodeN/distance`).
+
+## Verification
+
+`tests/linux_test.cpp`: a two-node SMT machine (nodes, siblings, cache deduplication), no
+node directory, no or a malformed online list (fallback), CPU ids with gaps, missing and
+malformed per-CPU files, an overlong file, more CPUs than the model, and this machine
+against `sysconf`.

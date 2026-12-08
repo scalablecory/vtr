@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-topology-linux VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+
+vtr_library(NAME topology-linux KIND hosted DEPS topology SOURCES src/linux.cpp)
+vtr_test(NAME topology_linux_test SOURCES tests/linux_test.cpp DEPS topology-linux)
+vtr_example(NAME topology_linux_example SOURCES examples/discover.cpp DEPS topology-linux RUN FOOTPRINT topology-linux)
