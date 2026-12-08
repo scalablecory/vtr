@@ -22,6 +22,15 @@ io::ipv4_endpoint from_sockaddr(const ::sockaddr_in& a) noexcept {
   return {{ntohl(a.sin_addr.s_addr)}, ntohs(a.sin_port)};
 }
 
+namespace {
+template <class T>
+io::result<void> set_option(int fd, int level, int name, const T& value) noexcept {
+  if (::setsockopt(fd, level, name, &value, sizeof value) < 0)
+    return std::unexpected(from_errno(errno));
+  return {};
+}
+} // namespace
+
 void fd_handle::close() noexcept {
   if (fd_ < 0)
     return;
@@ -65,9 +74,10 @@ io::result<bool> accept_ops::submit(ring& r, table_type::slot& s, const int& fd)
 accept_ops::result_type accept_ops::finish(ring& r, table_type::slot& s) noexcept {
   if (s.result < 0)
     return std::unexpected(from_errno(static_cast<int>(-s.result)));
-  int one = 1;
-  ::setsockopt(static_cast<int>(s.result), IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-  return tcp_stream(r, static_cast<int>(s.result));
+  tcp_stream stream(r, static_cast<int>(s.result)); // closes the socket on failure below
+  if (auto ok = set_option(static_cast<int>(s.result), IPPROTO_TCP, TCP_NODELAY, 1); !ok)
+    return std::unexpected(ok.error());
+  return stream;
 }
 
 io::result<bool> connect_ops::submit(ring& r, table_type::slot& s, const params_type& p) noexcept {
@@ -94,8 +104,8 @@ vtr::task<io::result<tcp_stream>> connect(ring& r, io::ipv4_endpoint to, io::can
   auto res = co_await io::slot_awaiter<connect_ops>(r, vtr::lease{}, {fd, to}, t);
   if (!res)
     co_return std::unexpected(res.error());
-  int one = 1;
-  ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+  if (auto ok = set_option(fd, IPPROTO_TCP, TCP_NODELAY, 1); !ok)
+    co_return std::unexpected(ok.error());
   co_return std::move(s);
 }
 
@@ -104,9 +114,11 @@ io::result<int> make_socket(int type, io::ipv4_endpoint ep, bool reuse) noexcept
   int fd = ::socket(AF_INET, type | SOCK_CLOEXEC, 0);
   if (fd < 0)
     return std::unexpected(from_errno(errno));
-  int one = 1;
   if (reuse)
-    ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    if (auto ok = set_option(fd, SOL_SOCKET, SO_REUSEADDR, 1); !ok) {
+      ::close(fd);
+      return std::unexpected(ok.error());
+    }
   ::sockaddr_in a = to_sockaddr(ep);
   if (::bind(fd, reinterpret_cast<::sockaddr*>(&a), sizeof a) < 0) {
     int e = errno;
@@ -144,40 +156,35 @@ io::result<udp_socket> udp_socket::bind(ring& r, io::ipv4_endpoint ep,
   auto fd = make_socket(SOCK_DGRAM, ep, o.reuse_address);
   if (!fd)
     return std::unexpected(fd.error());
-  int one = 1;
-  ::setsockopt(*fd, IPPROTO_IP, IP_PKTINFO, &one, sizeof one);
-  if (o.broadcast)
-    ::setsockopt(*fd, SOL_SOCKET, SO_BROADCAST, &one, sizeof one);
-  if (!o.multicast_group.is_any()) {
+  udp_socket s;
+  s.h_ = fd_handle(r, *fd); // closes the socket on any failure below
+  io::result<void> ok = set_option(*fd, IPPROTO_IP, IP_PKTINFO, 1);
+  if (ok && o.broadcast)
+    ok = set_option(*fd, SOL_SOCKET, SO_BROADCAST, 1);
+  if (ok && !o.multicast_group.is_any()) {
     ::ip_mreqn m{};
     m.imr_multiaddr.s_addr = htonl(o.multicast_group.value);
     m.imr_address.s_addr = htonl(o.multicast_interface.value);
-    if (::setsockopt(*fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &m, sizeof m) < 0) {
-      int e = errno;
-      ::close(*fd);
-      return std::unexpected(from_errno(e));
-    }
-    unsigned char ttl = static_cast<unsigned char>(o.multicast_ttl);
-    unsigned char loop = o.multicast_loop ? 1 : 0;
-    ::setsockopt(*fd, IPPROTO_IP, IP_MULTICAST_TTL, &ttl, sizeof ttl);
-    ::setsockopt(*fd, IPPROTO_IP, IP_MULTICAST_LOOP, &loop, sizeof loop);
-    if (!o.multicast_interface.is_any()) {
+    ok = set_option(*fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, m);
+    if (ok)
+      ok = set_option(*fd, IPPROTO_IP, IP_MULTICAST_TTL,
+                      static_cast<unsigned char>(o.multicast_ttl));
+    if (ok)
+      ok = set_option(*fd, IPPROTO_IP, IP_MULTICAST_LOOP,
+                      static_cast<unsigned char>(o.multicast_loop ? 1 : 0));
+    if (ok && !o.multicast_interface.is_any()) {
       ::in_addr ifa{};
       ifa.s_addr = htonl(o.multicast_interface.value);
-      ::setsockopt(*fd, IPPROTO_IP, IP_MULTICAST_IF, &ifa, sizeof ifa);
+      ok = set_option(*fd, IPPROTO_IP, IP_MULTICAST_IF, ifa);
     }
   }
-  udp_socket s;
-  s.h_ = fd_handle(r, *fd);
+  if (!ok)
+    return std::unexpected(ok.error());
   return s;
 }
 
-io::ipv4_endpoint udp_socket::local_endpoint() const noexcept {
-  auto ep = local_of(h_.fd());
-  if (ep.address.is_any())
-    ep.address = io::ipv4_address::from_octets(127, 0, 0, 1);
-  return ep;
-}
+// The bound address, as getsockname reports it: INADDR_ANY for a wildcard bind.
+io::ipv4_endpoint udp_socket::local_endpoint() const noexcept { return local_of(h_.fd()); }
 
 io::result<bool> recvmsg_ops::submit(ring& r, table_type::slot& s, const int& fd) noexcept {
   auto e = prep(r, s, IORING_OP_RECVMSG, fd);

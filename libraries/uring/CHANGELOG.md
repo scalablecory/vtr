@@ -8,6 +8,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 - Fix: a cancel was dropped when the submission queue was full, leaking an operation that never completes on its own; it is now retried by `poll()` and `wait()`.
 - Fix: `wait()` returned at once with nothing in flight and no deadline, so a loop around it spun; it now blocks until a signal.
 - Fix: a failed ring mapping left `MAP_FAILED` for the destructor to unmap.
+- Fix: `udp_socket::local_endpoint` reported 127.0.0.1 for a wildcard bind; it now reports INADDR_ANY. Socket option failures were ignored; they now fail the bind, accept or connect.
 - `ring::set_enter_hook` (test seam), `ring_stats::submits_deferred` and `cancels_deferred`.
 
 ## 0.2.0 (2026-12-07, milestone M1b)

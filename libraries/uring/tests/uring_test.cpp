@@ -13,6 +13,7 @@
 #include <csignal>
 #include <cstdio>
 #include <ctime>
+#include <fcntl.h>
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -150,6 +151,38 @@ TEST_CASE("uring: abandoned receive keeps its buffer until the kernel lets go") 
   CHECK_EQ(pool.available(), 4u);
   CHECK_EQ(r.table().in_use(), 0u);
   CHECK_EQ(r.table().stats().abandoned, 1u);
+}
+
+TEST_CASE("uring: a wildcard-bound UDP socket reports INADDR_ANY, not loopback") {
+  uring::ring r;
+  REQUIRE(r.init().has_value());
+  auto s = uring::udp_socket::bind(r, {io::ipv4_address::any(), 0});
+  REQUIRE(s.has_value());
+  const auto ep = s->local_endpoint();
+  CHECK(ep.address.is_any());
+  CHECK(ep.port != 0u);
+}
+
+namespace {
+std::size_t open_fds() {
+  std::size_t n = 0;
+  for (int fd = 0; fd < 1024; ++fd)
+    if (::fcntl(fd, F_GETFD) >= 0)
+      ++n;
+  return n;
+}
+} // namespace
+
+TEST_CASE("uring: a socket option that fails fails the bind and closes the socket") {
+  uring::ring r;
+  REQUIRE(r.init().has_value());
+  const std::size_t before = open_fds();
+  uring::udp_options o;
+  o.multicast_group = io::ipv4_address::from_octets(224, 0, 0, 251);
+  o.multicast_interface = io::ipv4_address::from_octets(192, 0, 2, 1); // on no interface
+  auto s = uring::udp_socket::bind(r, {io::ipv4_address::any(), 0}, o);
+  CHECK(!s.has_value());
+  CHECK_EQ(open_fds(), before);
 }
 
 TEST_CASE("uring: kernel errno values map to io::error") {

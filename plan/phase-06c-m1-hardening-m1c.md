@@ -95,8 +95,14 @@ Confirmed or reasoned from the code; each needs its failing test before the fix.
       persistent submission error panics instead of spinning", each failing (or hanging)
       on the old code. The `MAP_FAILED` fix has no test: the old `munmap(MAP_FAILED)`
       failed with `EINVAL` and had no other effect.
-- [ ] **uring net: `local_endpoint` rewrites INADDR_ANY to 127.0.0.1**
+- [x] **uring net: `local_endpoint` rewrites INADDR_ANY to 127.0.0.1**
       (`net.cpp:175-180`); `setsockopt` results are ignored.
+      Done 2026-12-07: `local_endpoint` reports what `getsockname` does; every
+      `setsockopt` is checked and fails the bind, accept or connect (closing the socket).
+      `uring_test` "a wildcard-bound UDP socket reports INADDR_ANY, not loopback" fails
+      without the fix; "a socket option that fails fails the bind and closes the socket"
+      covers the failure path (multicast membership, the one option a valid socket can be
+      refused; the others have no failure reachable without injection).
 - [ ] **simulation: trace hashes depend on process history** (`devices.cpp:75`, a static
       `next_tag`), which breaks the determinism the simulated twin rule relies on.
 - [ ] **virtio: `pci_transport::reset()` waits forever** for the device to read back 0
