@@ -917,6 +917,44 @@ TEST_CASE("http: a connection over the limit gets 503 before it is closed") {
   CHECK(first.starts_with("HTTP/1.1 200 OK\r\n")); // the one being served is unaffected
 }
 
+namespace {
+// Reads the response to a closing request, then reports the connection buffers in use
+// while the server lingers (the client has not closed its side yet).
+task<void> linger_buffers(fixture& f, std::string* reply, std::uint32_t* in_use) {
+  auto [client, server] = sim::make_stream_pair(f.b);
+  f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
+                                    f.stats, f.stop.token()));
+  co_await send_text(client, f.client_pool.try_acquire(), "GET /close HTTP/1.1\r\nHost: a\r\n\r\n");
+  co_await read_all(f, client, reply, seconds(5)); // to the server's FIN
+  *in_use = 8 - f.conn_pool.available();
+  client.close();
+}
+} // namespace
+
+TEST_CASE("http: a lingering connection drains into its own buffer, not a second one") {
+  // finish() took a second connection buffer to drain into while the connection still
+  // held its own: under churn, lingering connections emptied the pool.
+  fixture f;
+  std::string reply;
+  std::uint32_t in_use = 0;
+  REQUIRE(f.run(linger_buffers(f, &reply, &in_use), seconds(30)));
+  CHECK(reply.starts_with("HTTP/1.1 200 OK\r\n"));
+  CHECK_EQ(in_use, 1u);
+}
+
+TEST_CASE("http: a connection with no connection buffer gets 503 and a graceful close") {
+  // It was closed at once with its request unread (a reset at the client), uncounted.
+  fixture f;
+  std::vector<lease> held;
+  for (lease l = f.conn_pool.try_acquire(); !l.empty(); l = f.conn_pool.try_acquire())
+    held.push_back(std::move(l));
+  std::string reply;
+  REQUIRE(f.run(exchange(f, "GET / HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
+  CHECK(reply.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
+  CHECK(reply.find("no connection buffer") != std::string::npos);
+  CHECK_EQ(f.stats.no_buffer, 1u);
+}
+
 TEST_CASE("http: a response head that does not fit is answered with 500, not dropped") {
   // The connection closed without a word when the handler's fields overflowed the head.
   fixture f;

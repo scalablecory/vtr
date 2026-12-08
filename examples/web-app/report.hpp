@@ -51,7 +51,8 @@ void http(Emit&& emit, const vtr::http::server_stats& s) {
                        {"requests", s.requests},           {"bad_requests", s.bad_requests},
                        {"timeouts", s.timeouts},           {"rejected", s.rejected_connections},
                        {"pipelined", s.pipelined},         {"streamed", s.streamed},
-                       {"accept_errors", s.accept_errors}, {"oversized_heads", s.oversized_heads}};
+                       {"accept_errors", s.accept_errors}, {"oversized_heads", s.oversized_heads},
+                       {"no_buffer", s.no_buffer}};
   emit("http", std::span<const counter>(c));
 }
 

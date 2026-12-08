@@ -21,7 +21,9 @@ concepts: no executor, TCP, `uring`, TLS or platform code.
   executor). A failed accept ends the loop (stop, closed listener), is retried at once (a
   peer that aborted) or is waited out for `server_config::accept_backoff` (a resource
   failure), counted in `accept_errors`; it never spins. Keep-alive, pipelining, HEAD, `Expect: 100-continue`, absolute head and body
-  deadlines (slow senders cannot extend them), idle timeout, graceful lingering close, and a
+  deadlines (slow senders cannot extend them), idle timeout, graceful lingering close (the
+  input is drained into the connection's own buffer; a connection that finds the
+  connection-buffer pool empty gets 503 and is counted in `no_buffer`), and a
   connection cap (a connection over it gets 503 with `Retry-After: 1`, written by the accept
   loop under `server_config::reject_timeout`). A response whose fields overflow the head's
   512 bytes is answered with 500 and counted in `oversized_heads`; 1xx, 204 and 304 carry

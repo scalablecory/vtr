@@ -134,6 +134,13 @@ Confirmed or reasoned from the code; each needs its failing test before the fix.
       the range set is full" fails without the fix (100 bytes readable, not 500). The lab
       reproduction (30 rounds of 2 MiB each way under the netem row) passes; it stalled
       in round 5 before. The receiver still offers no SACK (README "Known hazards").
+- [x] **http: a lingering close held two connection buffers** (found 2026-12-08 in the
+      section 5 baseline: one wrk read error at 24 connections on linux-sockets). Done
+      2026-12-08: `finish` drains into the connection's own buffer; a connection that
+      finds the pool empty gets 503, a graceful close and stat `no_buffer` (it was closed
+      unread, a reset). `http_test` "a lingering connection drains into its own buffer,
+      not a second one" fails without the fix (2 buffers in use, not 1); "a connection
+      with no connection buffer gets 503 and a graceful close" covers the second part.
 
 ## 2. Failures are not timeouts
 

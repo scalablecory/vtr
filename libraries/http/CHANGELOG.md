@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- A lingering close drains input into the connection's own buffer. It took a second connection buffer while it still held the first, so under connection churn lingering connections emptied the pool and new connections were closed unread, a reset at the client (seen as one wrk read error in a performance run). A connection that finds the pool empty now gets 503, closes gracefully and is counted in stat `no_buffer`.
+
 - A connection over `max_connections` gets `503 Service Unavailable` with `Retry-After: 1` before it is closed (it was closed without a response); `server_config::reject_timeout` bounds that write.
 - A response head over 512 bytes is answered with 500 and counted in stat `oversized_heads` (the connection was dropped without a word).
 - No `Content-Type` with 1xx, 204 and 304 responses.

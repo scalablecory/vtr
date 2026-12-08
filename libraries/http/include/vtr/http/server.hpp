@@ -272,6 +272,7 @@ struct server_stats {
   std::uint64_t connections = 0, requests = 0, bad_requests = 0, timeouts = 0,
                 rejected_connections = 0, pipelined = 0, streamed = 0,
                 oversized_heads = 0, // responses whose head did not fit: answered with 500
+      no_buffer = 0,                 // connections with no connection buffer: answered with 503
       accept_errors = 0,             // accepts that failed (not by stop or a peer's abort)
       timer_failures = 0;            // reads and sends failed: their deadline could not be armed
   std::uint64_t active = 0;          // connections being served now
@@ -299,7 +300,12 @@ public:
     ++stats_->connections;
     vtr::lease in = conn_pool_->try_acquire();
     if (in.empty()) {
-      s_->close();
+      // No connection buffer: say so (503, from a response buffer) and close gracefully,
+      // rather than close at once with the request unread (a reset, at the client a read
+      // error with no cause).
+      ++stats_->no_buffer;
+      co_await send_error(503, "no connection buffer");
+      co_await finish(in, stop);
       co_return;
     }
     for (std::uint32_t served = 0; served < cfg_->max_requests_per_connection && !stop.requested();
@@ -311,7 +317,7 @@ public:
       if (!keep)
         break;
     }
-    co_await finish(stop);
+    co_await finish(in, stop);
   }
 
   // --- streaming ---------------------------------------------------------------------------
@@ -1044,11 +1050,18 @@ private:
       (void)co_await send(std::move(out));
   }
 
-  // Graceful close: FIN, then discard input until EOF or the linger time.
-  vtr::task<void> finish(io::cancel_token stop) {
+  // Graceful close: FIN, then discard input until EOF or the linger time, so unread input
+  // does not turn the close into a reset. The connection's own buffer is reused for the
+  // discarding: a lingering connection holding a second one emptied the pool under churn
+  // (wrk reconnecting every max_requests_per_connection), and new connections were then
+  // turned away. Without a buffer (it went into an error response), any free one serves.
+  vtr::task<void> finish(vtr::lease& scratch, io::cancel_token stop) {
     (void)s_->shutdown_write();
     const time::instant until = t_->now() + cfg_->linger;
-    vtr::lease scratch = conn_pool_->try_acquire();
+    if (scratch.empty())
+      scratch = conn_pool_->try_acquire();
+    if (scratch.empty())
+      scratch = resp_pool_->try_acquire();
     while (!scratch.empty() && t_->now() < until && !stop.requested()) {
       scratch.clear();
       const auto r = co_await read_more(scratch, until, stop);
