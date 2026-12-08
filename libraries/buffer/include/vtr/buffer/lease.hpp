@@ -23,8 +23,10 @@ public:
   lease(std::byte* storage, std::uint32_t capacity, release_fn release, void* ctx) noexcept
       : data_(storage), release_(release), ctx_(ctx), capacity_(capacity) {}
 
-  // Borrows caller-owned storage; nothing happens on destruction.
+  // Borrows caller-owned storage; nothing happens on destruction. Capacities are 32-bit:
+  // a span of 4 GiB or more panics rather than being cut to its low 32 bits.
   static lease borrow(std::span<std::byte> s) noexcept {
+    VTR_ASSERT(s.size() <= UINT32_MAX);
     return lease(s.data(), static_cast<std::uint32_t>(s.size()), nullptr, nullptr);
   }
 

@@ -5,6 +5,9 @@
 
 #include <cstring>
 #include <string_view>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 static_assert(sizeof(vtr::lease) == 40);
 static_assert(sizeof(vtr::local_slice) == 16);
@@ -79,6 +82,42 @@ TEST_CASE("buffer: shared slices keep storage alive until last release") {
   CHECK_EQ(t.releases, 0);
   copy.reset();
   CHECK_EQ(t.releases, 1);
+}
+
+TEST_CASE("buffer: a moved-from slice is empty") {
+  alignas(64) static std::byte storage[128];
+  tracker t;
+  vtr::lease l(storage, sizeof storage, &tracker::release, &t);
+  l.clear(vtr::share_headroom<vtr::local_count>);
+  put(l.append(5), "hello");
+  auto a = vtr::share<vtr::local_count>(std::move(l));
+  auto b = std::move(a);
+  // NOLINTBEGIN(bugprone-use-after-move): the moved-from state is specified
+  CHECK(a.empty());
+  CHECK_EQ(a.size(), 0u);
+  CHECK(a.bytes().empty());
+  // NOLINTEND(bugprone-use-after-move)
+  CHECK_EQ(text(b.bytes()), "hello");
+}
+
+TEST_CASE("buffer: borrowing 4 GiB or more panics rather than truncating") {
+  // Address space only (PROT_NONE, never touched), in a child process: the panic ends it.
+  constexpr std::size_t big = std::size_t{1} << 32;
+  void* p = ::mmap(nullptr, big + 1, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  REQUIRE(p != MAP_FAILED);
+  auto* base = static_cast<std::byte*>(p);
+  CHECK_EQ(vtr::lease::borrow({base, big - 1}).capacity(), 0xffffffffu);
+  const ::pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    auto l = vtr::lease::borrow({base, big + 1}); // capacity 1 if truncated
+    ::_exit(l.capacity() == 1 ? 0 : 2);
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(WIFSIGNALED(status) ||
+        (WIFEXITED(status) && WEXITSTATUS(status) != 0 && WEXITSTATUS(status) != 2));
+  ::munmap(p, big + 1);
 }
 
 TEST_CASE("buffer: atomic slices share across copies") {

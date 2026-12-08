@@ -48,12 +48,18 @@ struct instant {
       return max();
     return {ns + d.ns};
   }
-  constexpr instant operator-(duration d) const noexcept { return {ns - d.ns}; }
+  constexpr instant operator-(duration d) const noexcept {
+    // Saturate the same way at min() (an instant before the epoch is a valid value).
+    if (d.ns > 0 && ns < std::numeric_limits<std::int64_t>::min() + d.ns)
+      return min();
+    return {ns - d.ns};
+  }
   constexpr duration operator-(instant o) const noexcept { return {ns - o.ns}; }
   constexpr instant& operator+=(duration d) noexcept { return *this = *this + d; }
   [[nodiscard]] constexpr duration since_epoch() const noexcept { return {ns}; }
   static constexpr instant max() noexcept { return {std::numeric_limits<std::int64_t>::max()}; }
-  static constexpr instant min() noexcept { return {0}; }
+  // The earliest instant, below every other (instants before the clock's epoch included).
+  static constexpr instant min() noexcept { return {std::numeric_limits<std::int64_t>::min()}; }
 };
 
 // A monotonic clock. Implementations: Linux CLOCK_MONOTONIC (uring), TSC on the native

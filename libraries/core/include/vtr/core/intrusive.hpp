@@ -96,6 +96,7 @@ public:
   [[nodiscard]] bool empty() const noexcept { return head_ == nullptr; }
   void push(T& v) noexcept {
     Hook* h = &static_cast<Hook&>(v);
+    VTR_ASSERT(!h->queued()); // in a queue already: relinking it would cut that queue
     h->next_in_queue = end();
     if (tail_)
       tail_->next_in_queue = h;

@@ -2,6 +2,7 @@
 // across segment boundaries, and a bounded scatter/gather vector (decision 0012).
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>

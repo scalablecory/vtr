@@ -1,3 +1,5 @@
+#include <sys/wait.h>
+#include <unistd.h>
 #include <vtr/core/endian.hpp>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/testing/testing.hpp>
@@ -55,6 +57,33 @@ TEST_CASE("core: intrusive queue knows its members and removes any of them") {
   CHECK(q.empty());
   CHECK(!d.queued());
 }
+
+TEST_CASE("core: pushing an element already in a queue panics") {
+  // In a child process: the panic ends it.
+  const ::pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    item a{1}, b{2};
+    vtr::intrusive_queue<item> q;
+    q.push(a);
+    q.push(b);
+    q.push(a); // would make b's link point back at a: a cycle, and b lost on pop
+    ::_exit(0);
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(!(WIFEXITED(status) && WEXITSTATUS(status) == 0));
+}
+
+// The byte-order helpers run at compile time.
+static_assert([] {
+  std::byte b[8]{};
+  vtr::store_be32(b, 0x01020304u);
+  vtr::store_le32(b + 4, 0x01020304u);
+  return vtr::load_be32(b) == 0x01020304u && vtr::load_le32(b + 4) == 0x01020304u &&
+         vtr::load_be16(b) == 0x0102 && vtr::load_le16(b + 4) == 0x0304 &&
+         vtr::load_le64(b) == 0x0102030404030201ull;
+}());
 
 TEST_CASE("core: byte order") {
   std::byte b[8]{};

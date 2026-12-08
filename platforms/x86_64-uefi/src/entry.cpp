@@ -118,8 +118,12 @@ std::uint64_t validate(const map_view& m) noexcept {
       ++boot.memory_regions;
     }
     std::uint64_t e = d.physical_start + (d.pages << 12);
-    if (d.type <= uefi::max_type && d.type != 0 && d.type != 5 && d.type != 6 && d.type != 11 &&
-        e > end && d.type != 12)
+    // The end of RAM: reserved, runtime-services and memory-mapped I/O ranges do not count.
+    const bool ram = d.type <= uefi::max_type && d.type != uefi::reserved &&
+                     d.type != uefi::runtime_services_code &&
+                     d.type != uefi::runtime_services_data && d.type != uefi::memory_mapped_io &&
+                     d.type != uefi::memory_mapped_io_port_space;
+    if (ram && e > end)
       end = e;
   });
   return end;

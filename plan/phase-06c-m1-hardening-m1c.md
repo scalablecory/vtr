@@ -621,11 +621,16 @@ lingering-close item in section 1.
       reclaim, `min_mss`, ICMP soft errors, the ephemeral port range, one gateway.
 - [ ] `examples/web-app/README.md`: performance table rerun on a quiet machine, with
       the load recorded; soak status stated as it is (the last run covers 0.55 h).
-- [ ] Minor API hygiene found in passing: `intrusive_queue::push` without a double-push
+- [x] Minor API hygiene found in passing: `intrusive_queue::push` without a double-push
       assert, `endian` helpers not `constexpr`, `chain.hpp` uses `std::min` without
       `<algorithm>`, `lease::borrow` truncates to 32 bits, `basic_slice` moved-from keeps
       its size, `instant::min()` returns 0, `validate()` in `entry.cpp` uses bare
-      memory-type numbers.
+      memory-type numbers. Done 2026-12-08: each fixed, with a test that fails without
+      it where behaviour changed (a double push panics, checked in a child process; the
+      byte-order helpers in a `static_assert`; `borrow` of 4 GiB or more panics, over
+      PROT_NONE address space; a moved-from slice is empty; `instant::min()` is the
+      lowest value, below instants before the epoch, and subtraction saturates there
+      as addition does at `max()`); `validate()` names the UEFI memory types.
 
 ## 8. Exit
 

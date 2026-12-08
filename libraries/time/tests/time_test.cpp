@@ -79,9 +79,17 @@ TEST_CASE("time: instant differences, subtraction and the epoch") {
   CHECK((instant{50} - milliseconds(0)) == instant{50});
   CHECK((instant{50} - nanoseconds(20)) == instant{30});
   CHECK(instant{42}.since_epoch() == nanoseconds(42));
-  CHECK(instant::min() == instant{});
-  CHECK(instant::min() < instant{1});
   CHECK(instant{1} < instant::max());
+}
+
+TEST_CASE("time: instant::min() is below every instant, those before the epoch included") {
+  const instant before_epoch = instant{50} - nanoseconds(100);
+  CHECK(before_epoch.ns == -50);
+  CHECK(instant::min() < before_epoch);
+  CHECK(instant::min() < instant{});
+  // Subtraction saturates at min() as addition does at max().
+  CHECK((instant::min() - seconds(1)) == instant::min());
+  CHECK((instant{-5} - duration::max()) == instant::min());
 }
 
 namespace {

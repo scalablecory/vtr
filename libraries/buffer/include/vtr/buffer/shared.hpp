@@ -55,7 +55,8 @@ public:
       c_->count.increment();
   }
   basic_slice(basic_slice&& o) noexcept
-      : c_(std::exchange(o.c_, nullptr)), offset_(o.offset_), size_(o.size_) {}
+      : c_(std::exchange(o.c_, nullptr)), offset_(std::exchange(o.offset_, 0)),
+        size_(std::exchange(o.size_, 0)) {} // moved-from: empty, as after reset()
   basic_slice& operator=(basic_slice o) noexcept {
     std::swap(c_, o.c_);
     std::swap(offset_, o.offset_);

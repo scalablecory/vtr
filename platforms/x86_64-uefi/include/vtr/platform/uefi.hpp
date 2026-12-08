@@ -41,10 +41,14 @@ struct memory_descriptor {
   std::uint64_t pages;
   std::uint64_t attribute;
 };
-enum memory_type : std::uint32_t {
+enum memory_type : std::uint32_t { // UEFI 2.10 7.2, EFI_MEMORY_TYPE (those used here)
+  reserved = 0,
   loader_data = 2,
   runtime_services_code = 5,
+  runtime_services_data = 6,
   conventional = 7,
+  memory_mapped_io = 11,
+  memory_mapped_io_port_space = 12,
   max_type = 15
 };
 
