@@ -105,8 +105,15 @@ struct frame_counters {
   std::size_t allocations = 0, fallbacks = 0, in_use = 0, largest = 0;
 };
 frame_counters default_frames() noexcept;
-// Ensures [phys, phys+size) is mapped uncached and returns its (identity) address.
+// Ensures [phys, phys+size) is mapped uncached and returns its (identity) address. A range
+// inside memory already mapped write-back (the low GiBs, RAM) gets its own uncached 4 KiB
+// pages; the rest of that memory stays write-back. Page tables come from a fixed pool of
+// 32 (a split takes one or two): exhausting it is a panic.
 volatile void* map_mmio(std::uint64_t phys, std::uint64_t size) noexcept;
+namespace detail {
+// Whether the page mapping `addr` is present and uncached (PCD): for tests.
+bool page_uncached(std::uint64_t addr) noexcept;
+} // namespace detail
 // Identity DMA: device address == virtual address. Assumes cache-coherent DMA (true for
 // x86-64 and virtio); recorded in decision 0018.
 struct identity_dma {

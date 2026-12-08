@@ -37,8 +37,13 @@ Footprint gate: `m1_footprint_uefi`
 
 The platform owns the machine after `ExitBootServices`: the GDT, IDT and identity page
 tables, the x2APIC and its timer, and the serial port. The firmware memory map is read
-into a pool buffer sized from the firmware's own answer (and replaced by a larger one if a
-retry needs it). Every conventional region above 1 MiB, up to `memory_regions_max` (32,
+into a pool buffer sized from the firmware's own answer plus 32 descriptors of room
+(`exit_boot.hpp`). It is replaced by a larger one only before ExitBootServices first
+fails: after a failure UEFI allows only GetMemoryMap and ExitBootServices (2.10 7.4), so a
+map that outgrows the room then is a panic. `map_mmio` maps a range uncached: a GiB page
+of its own where nothing is mapped, or uncached 4 KiB pages inside memory already mapped
+write-back (the low GiBs, where OVMF's 32-bit PCI window starts), so MMIO does not rely
+on the firmware's MTRRs. Every conventional region above 1 MiB, up to `memory_regions_max` (32,
 the largest kept), goes to `platform::memory()`, a `region_provider` that compositions
 carve pools and DMA memory from, largest region first; nothing spans two regions. Its
 first allocation is the free-list heap, `heap_bytes` long: 16 MiB unless the composition
@@ -81,7 +86,10 @@ console.
   `stack_overflow_qemu` (unbounded recursion ends in a diagnosed #DF and a failure exit,
   not a triple fault), `null_deref_qemu`, `write_text_qemu` and `exec_data_qemu` (each
   forbidden access ends in a diagnosed #PF), `memory_qemu` (every region is used, the
-  composition's heap size is honoured, the map came through a pool buffer).
+  composition's heap size is honoured, the map came through a pool buffer), `mmio_qemu`
+  (an MMIO range in a write-back GiB gets uncached pages, its neighbours stay cached).
+- Host test `exit_boot_test`: the ExitBootServices retry calls no pool service after a
+  failure, a map that outgrows its room then fails loudly, and the attempts are bounded.
 - Host test `tsc_math_test`: tick and nanosecond conversions and deadline ticks over a
   day of uptime at several frequencies.
 - The M1 acceptance test (`m1_uefi`) and the 24-hour soak run the web app on it.

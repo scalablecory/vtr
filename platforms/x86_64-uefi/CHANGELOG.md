@@ -2,6 +2,11 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased (phase 7)
+
+- Fix: `map_mmio` left a range inside a GiB already mapped write-back (the low GiBs, RAM) write-back, relying on the firmware's MTRRs; its pages are now mapped uncached at 4 KiB granularity. `detail::page_uncached` added for tests.
+- Fix: after a failed ExitBootServices the retry could call FreePool and AllocatePool, which UEFI 2.10 7.4 does not allow. The map buffer now has 32 descriptors of room and is never replaced after a failure (`exit_boot.hpp`, host test `exit_boot_test`).
+
 ## 0.3.0 (2026-12-08, milestone M1c)
 
 - Preview: meets the [M1c definition](../../plan/milestones.md#m1c-definition) (M1, hardened).

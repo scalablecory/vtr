@@ -3,6 +3,7 @@
 #include <vtr/acpi/acpi.hpp>
 #include <vtr/allocators/heap.hpp>
 #include <vtr/platform/cpu.hpp>
+#include <vtr/platform/exit_boot.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/platform/uefi.hpp>
 
@@ -252,38 +253,31 @@ extern "C" __attribute__((ms_abi)) std::uint64_t efi_main(void* image, uefi::sys
     if (st->configuration[i].vendor == uefi::acpi20_table)
       detail::boot.rsdp = reinterpret_cast<std::uint64_t>(st->configuration[i].table);
 
-  // Exit boot services. The first GetMemoryMap has no buffer and reports the size; the
-  // buffer comes from the pool with room for the descriptors its own allocation and later
-  // changes add, and is replaced by a larger one whenever a call finds it too small (the
-  // memory allocation services stay usable after a failed ExitBootServices). The map key
-  // changes whenever the firmware allocates, so ExitBootServices is retried.
-  detail::map_view m;
-  std::byte* buf = nullptr;
-  std::uint64_t cap = 0;
-  for (int attempt = 0;; ++attempt) {
-    if (attempt > 8)
-      vtr::panic("ExitBootServices failed");
-    std::uint64_t size = cap, key = 0, dsize = 0;
-    std::uint32_t dver = 0;
-    const uefi::status s = bs->get_memory_map(
-        &size, reinterpret_cast<uefi::memory_descriptor*>(buf), &key, &dsize, &dver);
-    if (s == uefi::buffer_too_small) {
-      if (buf)
-        (void)bs->free_pool(buf);
-      cap = size + 8 * (dsize ? dsize : sizeof(uefi::memory_descriptor));
-      void* p = nullptr;
-      if (bs->allocate_pool(uefi::loader_data, cap, &p) != uefi::success)
-        vtr::panic("AllocatePool for the memory map failed");
-      buf = static_cast<std::byte*>(p);
-      ++detail::boot.memory_map_allocations;
-      continue;
+  // Exit boot services (exit_boot.hpp: the retry rules, tested on the host). After a
+  // failed ExitBootServices no pool service is called (UEFI 2.10 7.4).
+  struct firmware {
+    uefi::boot_services* bs;
+    void* image;
+    uefi::status get_memory_map(std::uint64_t* size, std::byte* buf, std::uint64_t* key,
+                                std::uint64_t* dsize) {
+      std::uint32_t dver = 0;
+      return bs->get_memory_map(size, reinterpret_cast<uefi::memory_descriptor*>(buf), key, dsize,
+                                &dver);
     }
-    if (s != uefi::success)
-      vtr::panic("GetMemoryMap failed");
-    m = {buf, size, dsize};
-    if (bs->exit_boot_services(image, key) == uefi::success)
-      break;
-  }
+    std::byte* allocate(std::uint64_t bytes) {
+      void* p = nullptr;
+      return bs->allocate_pool(uefi::loader_data, bytes, &p) == uefi::success
+                 ? static_cast<std::byte*>(p)
+                 : nullptr;
+    }
+    void free(std::byte* p) { (void)bs->free_pool(p); }
+    uefi::status exit(std::uint64_t key) { return bs->exit_boot_services(image, key); }
+  } fw{bs, image};
+  const exit_boot_result exited = exit_boot_services(fw);
+  if (exited.failure)
+    vtr::panic(exited.failure);
+  detail::boot.memory_map_allocations = exited.allocations;
+  const detail::map_view m{exited.map, exited.size, exited.desc_size};
   cpu::cli();
   detail::boot.tsc_exit_boot = cpu::rdtsc();
 

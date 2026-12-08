@@ -1,5 +1,6 @@
 // CPU and machine setup after ExitBootServices: GDT, IDT, identity paging, x2APIC with the
 // TSC-deadline timer, the TSC clock and the idle source.
+#include <algorithm>
 #include <vtr/platform/cpu.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/platform/tsc_math.hpp>
@@ -118,7 +119,8 @@ void load_idt() noexcept {
 
 // --- paging ------------------------------------------------------------------------------------
 // Identity map with 1 GiB pages. Low 4 GiB at boot (the top GiB uncached: MMIO on q35),
-// plus all RAM; map_mmio adds uncached GiB pages on demand.
+// plus all RAM; map_mmio adds uncached GiB pages on demand, and uncached 4 KiB pages for
+// MMIO inside a GiB already mapped write-back.
 constexpr std::uint64_t pte_present = 1, pte_write = 2, pte_pwt = 8, pte_pcd = 16, pte_huge = 128,
                         pte_nx = 1ull << 63;
 constexpr unsigned table_pool_size = 32;
@@ -364,9 +366,49 @@ void idle_source::wait(time::instant deadline) noexcept {
 }
 
 volatile void* map_mmio(std::uint64_t phys, std::uint64_t size) noexcept {
-  for (std::uint64_t g = phys >> 30; g <= (phys + size - 1) >> 30; ++g)
-    detail::map_gib(g, true);
+  const std::uint64_t end = phys + size;
+  for (std::uint64_t g = phys >> 30; g <= (end - 1) >> 30; ++g) {
+    std::uint64_t& e = detail::pdpt_for(g)[g & 511];
+    if (!(e & detail::pte_present)) {
+      detail::map_gib(g, true);
+      continue;
+    }
+    if ((e & detail::pte_huge) && (e & detail::pte_pcd))
+      continue; // the whole GiB is uncached already
+    // Mapped write-back (RAM or a low GiB): only the range's own pages become uncached.
+    // Leaving them write-back relied on the firmware's MTRRs to make MMIO uncached.
+    const std::uint64_t lo = std::max(phys, g << 30) & ~0xfffull;
+    const std::uint64_t hi = std::min(end, (g + 1) << 30);
+    for (std::uint64_t a = lo; a < hi; a += 4096) {
+      std::uint64_t& p = detail::entry_4k(a);
+      if (!(p & detail::pte_present))
+        p = a | detail::pte_present | detail::pte_write | detail::pte_nx;
+      p |= detail::pte_pcd | detail::pte_pwt;
+      asm volatile("invlpg (%0)" ::"r"(a) : "memory");
+    }
+  }
   return reinterpret_cast<volatile void*>(phys);
+}
+
+bool detail::page_uncached(std::uint64_t addr) noexcept {
+  const std::uint64_t e4 = detail::pml4[(addr >> 39) & 511];
+  if (!(e4 & detail::pte_present))
+    return false;
+  const auto* pdpt = reinterpret_cast<const std::uint64_t*>(e4 & ~0xfffull & ((1ull << 52) - 1));
+  const std::uint64_t e3 = pdpt[(addr >> 30) & 511];
+  if (!(e3 & detail::pte_present))
+    return false;
+  if (e3 & detail::pte_huge)
+    return (e3 & detail::pte_pcd) != 0;
+  const auto* pd = reinterpret_cast<const std::uint64_t*>(e3 & ~0xfffull & ((1ull << 52) - 1));
+  const std::uint64_t e2 = pd[(addr >> 21) & 511];
+  if (!(e2 & detail::pte_present))
+    return false;
+  if (e2 & detail::pte_huge)
+    return (e2 & detail::pte_pcd) != 0;
+  const auto* pt = reinterpret_cast<const std::uint64_t*>(e2 & ~0xfffull & ((1ull << 52) - 1));
+  const std::uint64_t e1 = pt[(addr >> 12) & 511];
+  return (e1 & detail::pte_present) && (e1 & detail::pte_pcd);
 }
 
 std::uint32_t port_config_access::read32(pci::address a, std::uint16_t off) noexcept {

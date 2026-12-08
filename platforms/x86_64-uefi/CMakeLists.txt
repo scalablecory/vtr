@@ -32,6 +32,8 @@ if(VTR_FREESTANDING)
     ARGS --expect-status 35)
   vtr_uefi_image(NAME memory_demo SOURCES demo/memory_demo.cpp DEPS x86_64-uefi)
   vtr_qemu_test(NAME memory_qemu IMAGE memory_demo TIMEOUT 60 EXPECT "memory demo ok")
+  vtr_uefi_image(NAME mmio_demo SOURCES demo/mmio_demo.cpp DEPS x86_64-uefi)
+  vtr_qemu_test(NAME mmio_qemu IMAGE mmio_demo TIMEOUT 60 EXPECT "mmio demo ok")
   # Page permissions: each forbidden access ends in a diagnosed #PF, not a reset or a
   # silent success.
   foreach(fault IN ITEMS "1;null_deref;null pointer dereference"
@@ -53,7 +55,9 @@ else()
   # Host test of the clock arithmetic (header only, no platform code).
   vtr_test(NAME tsc_math_test SOURCES tests/tsc_math_test.cpp DEPS core)
   vtr_benchmark(NAME tsc_math_bench SOURCES benchmarks/tsc_math_bench.cpp DEPS core)
-  foreach(t tsc_math_test tsc_math_bench)
+  # Host test of the ExitBootServices retry rules (header only).
+  vtr_test(NAME exit_boot_test SOURCES tests/exit_boot_test.cpp DEPS core)
+  foreach(t tsc_math_test tsc_math_bench exit_boot_test)
     if(TARGET ${t})
       target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
     endif()

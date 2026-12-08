@@ -32,14 +32,19 @@ Carried from phase 6c (the M1c adversarial review's open findings, resolved in t
       full), never by number. `uring_test` "close cancels its own operations even when
       the descriptor is reused" fails without it (the old receive stays live, the pool
       leaks).
-- [ ] UEFI platform: `map_mmio` returns early for a GiB already mapped write-back (GiB
+- [x] UEFI platform: `map_mmio` returns early for a GiB already mapped write-back (GiB
       0-2 and RAM), so an MMIO BAR there (OVMF's 32-bit PCI window starts at 2 GiB)
       relies on the firmware's MTRRs to be uncached. Map MMIO uncached at page
-      granularity, with a test of the page attributes.
-- [ ] UEFI platform: after a failed ExitBootServices the retry path calls
+      granularity, with a test of the page attributes. Done 2026-12-08: inside a
+      write-back GiB the range gets uncached 4 KiB pages; `mmio_qemu` checks the range
+      and its neighbours (fails without it: "range 0 0").
+- [x] UEFI platform: after a failed ExitBootServices the retry path calls
       `FreePool`/`AllocatePool`, which UEFI 2.10 7.4 does not allow (only
       `GetMemoryMap` and `ExitBootServices`). Size the map buffer with slack up front so
-      the retry needs no pool call.
+      the retry needs no pool call. Done 2026-12-08: the retry is `exit_boot.hpp`, a
+      template over the firmware calls; 32 descriptors of room, no pool call after a
+      failure (a map that outgrows the room then is a panic). Host test
+      `exit_boot_test` with a fake firmware fails without it.
 
 Organization (first, before the standalone releases fix package names and paths)
 - [ ] Group `libraries/` into sub-areas (for example `core/` for buffers, pools,
