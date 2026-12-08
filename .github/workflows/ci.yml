@@ -58,6 +58,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y g++-14 clang-20 clang-format-20 clang-tidy-20 ninja-build cmake
       - run: tools/ci.sh deps
+      - run: tools/ci.sh compliance
       - run: tools/ci.sh format
       - run: tools/ci.sh tidy
       - run: tools/ci.sh standalone

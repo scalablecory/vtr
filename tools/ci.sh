@@ -3,7 +3,8 @@
 # everything locally. Stages:
 #   build-test <preset>   configure, build, ctest for one preset
 #   deps                  dependency-rule check (needs build/linux-gcc configured)
-#   standalone            configure+build+test every library on its own
+#   compliance            every compliance-matrix claim cites a test that exists
+#   standalone           configure+build+test every library on its own
 #   release               release-criteria check of every library and platform
 #   format                clang-format check on all C++ sources
 #   tidy                  clang-tidy on the linux-clang compile database
@@ -45,6 +46,12 @@ stage_release() {
 stage_deps() {
   [ -f build/linux-gcc/vtr-manifest.json ] || cmake --preset linux-gcc >/dev/null
   python3 tools/check-deps/check_deps.py build/linux-gcc
+}
+
+stage_compliance() {
+  # Backticked ctest names in the matrices are looked up in the configured linux-gcc tree.
+  [ -f build/linux-gcc/build.ninja ] || cmake --preset linux-gcc >/dev/null
+  python3 tools/compliance/compliance.py check
 }
 
 stage_standalone() {
@@ -125,6 +132,7 @@ run_stage() {
 case "${1:-all}" in
   build-test) run_stage "build-test $2" stage_build_test "$2" ;;
   deps) run_stage deps stage_deps ;;
+  compliance) run_stage compliance stage_compliance ;;
   standalone) run_stage standalone stage_standalone ;;
   release) run_stage release stage_release ;;
   format) run_stage format stage_format ;;
@@ -136,6 +144,7 @@ case "${1:-all}" in
       run_stage "build-test $p" stage_build_test $p
     done
     run_stage deps stage_deps
+    run_stage compliance stage_compliance
     run_stage format stage_format
     run_stage tidy stage_tidy
     run_stage standalone stage_standalone

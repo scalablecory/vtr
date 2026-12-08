@@ -538,7 +538,9 @@ lingering-close item in section 1.
       neighbor timeout setting) or `partial` (RFC 1122 TTL 0 is not refused, IP options);
       RFC 2236 row 1 (UDP multicast defaults to TTL 255, not 1) is a deviation that
       needs the owner's acceptance.
-- [ ] `compliance.py check` passes and runs in `tools/ci.sh` and CI.
+- [x] `compliance.py check` passes and runs in `tools/ci.sh` and CI. Done 2026-12-08:
+      the `compliance` stage (in `all`, and in the CI checks job after `deps`, which
+      configures the tree whose ctest names the matrices cite); it fails on any problem.
 - [ ] Split bundled test cases (one behaviour per `TEST_CASE`: "URG is processed with a
       zero window; SYNs retried for 3 minutes" is two); `sync` (3 cases), `pools` (3),
       `time` (3), `udp` (1) and `uring` TAP (1) get cases for each documented behaviour
