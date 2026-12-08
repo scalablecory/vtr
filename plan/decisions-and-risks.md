@@ -28,6 +28,10 @@ closed; a first cut may be needed earlier.
 | Storage model | 12 |
 | Deployment and operations | 12 |
 | First physical NICs | 14 |
+| Repository areas and the compile-time HAL boundary | 7 |
+| Write options (flush, shutdown) in the I/O contract | 7 |
+| Prepared header representation (HTTP/1.1; HPACK and QPACK images) | 7, 11 |
+| NTP disciplining loop, oscillator selection, timestamp sources | 15 |
 
 ## Known risks
 

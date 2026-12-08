@@ -10,6 +10,10 @@ Libraries: `crypto`, `x509`, `tls`.
       interface.
 - [ ] Interoperability testing, fuzzing and an independent security review before any
       production claim.
+- [ ] Write options through TLS (phase 7 contract): `flush` seals buffered plaintext
+      into records and flushes the transport; `flush_and_shutdown_write` also sends
+      close_notify (TLS 1.3 half-close, RFC 8446 6.1), coalesced with the last record
+      and the TCP FIN where possible.
 - [ ] HTTPS integration; verification that a plaintext-only build contains no TLS code or
       per-connection state.
 

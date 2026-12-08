@@ -12,5 +12,8 @@ also verifies the hardware assumptions earlier phases recorded.
 - [ ] SD and raw flash drivers.
 - [ ] Real-hardware DMA, cache-coherency, interrupt and reset tests.
 - [ ] NUMA tuning on a large server.
+- [ ] Precision time on real boards (phase 15): PPS capture from a GNSS receiver over
+      GPIO or NIC timestamping, real oscillators (crystal, TCXO, OCXO) measured and
+      disciplined, NMEA and UBX from a real receiver.
 
 Decision to close: first physical NICs.

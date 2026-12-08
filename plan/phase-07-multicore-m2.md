@@ -3,7 +3,54 @@
 Goal: add scale, and finish the M1-path libraries as products in their own right.
 
 Libraries: `topology` (hosted provider); multicore additions to `executor`, `sync` and
-`allocators`; advanced `uring` features.
+`allocators`; advanced `uring` features; `ntp` (SNTP).
+
+Organization (first, before the standalone releases fix package names and paths)
+- [ ] Group `libraries/` into sub-areas (for example `core/` for buffers, pools,
+      allocators, coro, sync, time and telemetry; `io/` for async-io and the executor;
+      `net/` for ethernet, ip, udp, tcp, netstack, dhcp, mdns and http; `time/` for NTP),
+      with target names, include paths, the dependency rules and the docs moved with them.
+- [ ] A compile-time hardware abstraction layer (`hal/`): every hardware-, hypervisor- or
+      host-OS-specific implementation sits behind it, including `uring` and the Linux
+      entropy source, the x86-64 UEFI platform, the drivers, and later the Raspberry Pi,
+      RP2350, ESP32 and Hyper-V backends. Selection is static (concepts and composition,
+      no virtual dispatch or runtime registry), so an unselected backend adds nothing.
+      `uring` stays usable without the executor and HTTP without the native stack;
+      `tools/check-deps` enforces that only `hal/` and the composition roots name
+      hardware APIs.
+
+I/O writes, flushing and shutdown
+- [ ] Write options in the stream contract (`io/concepts.hpp`): none, `flush` and
+      `flush_and_shutdown_write`. A flush writes buffered bytes to the downstream at once
+      and flushes it in turn, down the stack (HTTP to TLS to TCP); shutting down writes
+      follows the flush (FIN for TCP). Layers that buffer take the option on the last
+      write so the final data and the shutdown leave together (fewer packets: TCP FIN on
+      the last segment; TLS and QUIC extend this in phases 10 and 11). Implemented by the
+      native TCP stream, `uring` (shutdown linked after the send) and the simulator, and
+      covered by the stream contract suite.
+
+HTTP (with the client)
+- [ ] Prepared header sets: one or more header fields validated and serialized once into
+      a byte image that is sent by copying it (or used as the send buffer itself).
+      Fully `constexpr`: a prepared set built at compile time is a static byte array.
+- [ ] Prepared requests and responses: a request or status line bundled with a prepared
+      header set, extendable per message with dynamic fields (for example a prepared
+      `GET` with the authorization header appended per request) without re-validating
+      the prepared part.
+- [ ] Request and response buffering: the start line and headers go to a send buffer with
+      no I/O; content may be written through that buffer or as the caller's own buffers,
+      owned (leases, sent without a copy) or borrowed (until the write completes). The
+      first content write sends the buffered head with it in one I/O (one segment where
+      it fits); an asynchronous `flush()` sends what is buffered at any time, even before
+      the head is complete. Uses the write options above.
+- [ ] Benchmarks: prepared versus dynamic headers, buffered head plus body against
+      separate writes (segments on the wire and req/s).
+
+Time
+- [ ] `ntp`: SNTP client and server (RFC 4330 behavior over the NTPv4 wire format,
+      RFC 5905), with server-side rate limiting and KoD, fuzz target, simulated clock
+      tests, and interop with chrony and ntpd in the network namespace lab. The full
+      NTP work is phase 15.
 
 - [ ] `uring`: batching policy, multishot accept and receive, provided-buffer pools,
       registered buffers and zero-copy send, each capability-negotiated with correct
@@ -23,6 +70,8 @@ Libraries: `topology` (hosted provider); multicore additions to `executor`, `syn
       against tuned alternatives with equivalent semantics.
 
 Decisions to close: multicore scheduling; shared-state and reclamation policy; locality
-policy (first cut); heap topology; benchmark commitments.
+policy (first cut); heap topology; benchmark commitments; repository areas and the
+compile-time HAL boundary; write options (flush, shutdown) in the I/O contract; prepared
+header representation.
 
 Exit criteria: M2 reached; the single-core and M1 profiles did not grow.
