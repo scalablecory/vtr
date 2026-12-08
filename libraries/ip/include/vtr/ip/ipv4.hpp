@@ -9,17 +9,19 @@
 #include <span>
 #include <vtr/core/endian.hpp>
 #include <vtr/io/address.hpp>
+#include <vtr/ip/detail/checksum.hpp>
 
 namespace vtr::ip {
 
-// One's-complement sum over bytes (not folded, not inverted), for incremental use.
+// One's-complement sum over bytes (not folded, not inverted), for incremental use: chain
+// calls by passing the result back in. The 32-bit sum must not wrap: a starting sum below
+// 2^31 and at most 64 KiB in all (a pseudo-header and one datagram) is safe. Every piece but the
+// last must have an even length (an odd piece's last byte is taken as the high byte of a word, so
+// the next piece would be summed one byte out of place). The result is congruent to the sum, not
+// equal to any particular representative: fold it (checksum_fold) before comparing. Eight bytes at
+// a time (detail/checksum.hpp; the SSE2 version there measured no faster, see the README).
 inline std::uint32_t checksum_add(std::uint32_t sum, std::span<const std::byte> d) noexcept {
-  std::size_t i = 0;
-  for (; i + 1 < d.size(); i += 2)
-    sum += load_be16(d.data() + i);
-  if (i < d.size())
-    sum += std::to_integer<std::uint32_t>(d[i]) << 8;
-  return sum;
+  return detail::checksum_add_wide(sum, d);
 }
 inline std::uint16_t checksum_fold(std::uint32_t sum) noexcept {
   while (sum >> 16)

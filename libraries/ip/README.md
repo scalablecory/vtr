@@ -4,8 +4,9 @@ Status: preview (0.2.0).
 
 IPv4 for the native stack, header-only, portable, no allocation:
 
-- `vtr/ip/ipv4.hpp`: header codec with validation; the Internet checksum (incremental, with
-  pseudo-header sums for TCP and UDP); option validation (`check_options`: syntax checked,
+- `vtr/ip/ipv4.hpp`: header codec with validation; the Internet checksum (incremental:
+  every piece but the last of a chained sum must have an even length; eight bytes at a
+  time, `detail/checksum.hpp`; pseudo-header sums for TCP and UDP); option validation (`check_options`: syntax checked,
   unknown options ignored, source routes flagged for the stack to drop, decision 0022);
   ICMP constants, error classification and `icmp::parse_error` (the quoted header and 8
   bytes); IGMPv2 codec; one-interface addressing and routing.
@@ -32,8 +33,12 @@ multiple interfaces or a routing table (one interface with a gateway), IGMPv3.
 
 ## Verification
 
-- `tests/ip_test.cpp`: checksum (RFC 1071 example), header round trip and validation,
-  options, reassembly in every order and every rejection path, ICMP error parsing.
+- `tests/ip_test.cpp`: checksum (RFC 1071 example; the wide and SSE2 sums against the
+  bytewise one at every length to 300, every offset, carry-heavy data and chaining),
+  header round trip and validation, options, reassembly in every order and every rejection
+  path, ICMP error parsing.
+- `fuzz/checksum_fuzz.cpp` (`ip_checksum_fuzz`): the same differential comparison on
+  fuzzed data, offsets and chained piece lengths.
 - The stack-level behavior is in `netstack_ipv4_test`; hostile packets through
   `netstack_input_fuzz`.
 
@@ -48,3 +53,15 @@ machine is shared). Reproduce with `tools/bench/collect.py ip_bench`.
 | write header | 2.6 |
 | parse with checksum, 1500 B | 17.4 |
 | checksum over 1460 B | 381 |
+
+The checksum, 2026-12-08, same machine at a load average of about 1, after the change to
+eight bytes at a time (`checksum_add` is the wide version):
+
+| Sum over | bytewise (was) | wide | SSE2 (not used) |
+|---|---|---|---|
+| 20 B | 6.9 | 5.8 | 6.1 |
+| 1460 B | 378 | 74 | 77 |
+| 64 KiB | 15824 | 2956 | 3363 |
+
+SSE2 is no faster than the wide loop, which the compiler vectorizes itself; at 64 KiB both
+run near cache bandwidth. It is kept, unused, so the comparison stays reproducible.

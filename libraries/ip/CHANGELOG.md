@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- `checksum_add` sums eight bytes at a time: about five times faster from a full segment up (1460 B: 378 to 74 ns). `detail/checksum.hpp` keeps the bytewise reference and an SSE2 version (measured no faster, not used) for the differential test, the fuzz target `ip_checksum_fuzz` and `ip_bench`. The chaining precondition (every piece but the last even) is documented.
+
 - `icmp::error_info` carries `next_hop_mtu` (fragmentation needed) and `quoted_length`; `icmp::plateau_below(length)` gives the RFC 1191 section 7 plateau.
 
 ## 0.2.0 (2026-12-07, milestone M1b)

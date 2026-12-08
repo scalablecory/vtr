@@ -39,4 +39,48 @@ BENCHMARK("ip: checksum over 1460 B", n) {
   }
 }
 
+namespace {
+template <class F>
+void sum_loop(std::uint64_t n, std::span<const std::byte> d, F f) {
+  for (std::uint64_t i = 0; i < n; ++i) {
+    bench::do_not_optimize(d);
+    auto c = ip::checksum_fold(f(0, d));
+    bench::do_not_optimize(c);
+  }
+}
+std::byte data[65536];
+} // namespace
+
+// Each implementation over an IPv4 header, a full TCP segment and a 64 KiB buffer.
+// (BENCHMARK names itself by line: one per line.)
+BENCHMARK("ip: checksum bytewise, 20 B", n) {
+  sum_loop(n, std::span(data, 20), ip::detail::checksum_add_bytewise);
+}
+BENCHMARK("ip: checksum bytewise, 1460 B", n) {
+  sum_loop(n, std::span(data, 1460), ip::detail::checksum_add_bytewise);
+}
+BENCHMARK("ip: checksum bytewise, 64 KiB", n) {
+  sum_loop(n, std::span(data), ip::detail::checksum_add_bytewise);
+}
+BENCHMARK("ip: checksum wide, 20 B", n) {
+  sum_loop(n, std::span(data, 20), ip::detail::checksum_add_wide);
+}
+BENCHMARK("ip: checksum wide, 1460 B", n) {
+  sum_loop(n, std::span(data, 1460), ip::detail::checksum_add_wide);
+}
+BENCHMARK("ip: checksum wide, 64 KiB", n) {
+  sum_loop(n, std::span(data), ip::detail::checksum_add_wide);
+}
+#if VTR_IP_HAVE_SSE2
+BENCHMARK("ip: checksum sse2, 20 B", n) {
+  sum_loop(n, std::span(data, 20), ip::detail::checksum_add_sse2);
+}
+BENCHMARK("ip: checksum sse2, 1460 B", n) {
+  sum_loop(n, std::span(data, 1460), ip::detail::checksum_add_sse2);
+}
+BENCHMARK("ip: checksum sse2, 64 KiB", n) {
+  sum_loop(n, std::span(data), ip::detail::checksum_add_sse2);
+}
+#endif
+
 VTR_BENCH_MAIN

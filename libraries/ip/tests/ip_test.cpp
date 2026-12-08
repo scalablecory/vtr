@@ -13,6 +13,40 @@ TEST_CASE("ip: Internet checksum matches RFC 1071 example") {
   CHECK_EQ(ip::checksum(std::as_bytes(std::span(odd))), static_cast<std::uint16_t>(~0x0100u));
 }
 
+TEST_CASE("ip: wide and SSE2 checksums fold like the bytewise one, at every length and offset") {
+  std::vector<std::byte> d(70000 + 16);
+  std::uint32_t x = 12345;
+  for (auto& b : d) { // includes runs of 0xff, the case where carries pile up
+    x = x * 1103515245 + 12345;
+    b = (x >> 20) & 1 ? std::byte{0xff} : static_cast<std::byte>(x >> 24);
+  }
+  auto agree = [&](std::uint32_t start, std::span<const std::byte> s) {
+    const auto ref = ip::checksum_fold(ip::detail::checksum_add_bytewise(start, s));
+    bool ok = ip::checksum_fold(ip::detail::checksum_add_wide(start, s)) == ref;
+#if VTR_IP_HAVE_SSE2
+    ok &= ip::checksum_fold(ip::detail::checksum_add_sse2(start, s)) == ref;
+#endif
+    return ok && ip::checksum_fold(ip::checksum_add(start, s)) == ref;
+  };
+  bool ok = true;
+  for (std::size_t n = 0; n <= 300; ++n)
+    for (std::size_t off = 0; off < 16; ++off)
+      ok &= agree(static_cast<std::uint32_t>(n * 977), std::span(d).subspan(off, n));
+  for (std::size_t n : {1499u, 1500u, 32768u, 32769u, 65535u, 65536u, 70000u})
+    for (std::size_t off : {0u, 1u, 7u})
+      ok &= agree(0xfffe, std::span(d).subspan(off, n));
+  // All 0xff (sums that are multiples of 0xffff) and all zero.
+  std::vector<std::byte> ff(4096, std::byte{0xff}), zero(4096);
+  ok &= agree(0, ff) && agree(0, zero) && agree(0xffff, zero);
+  CHECK(ok);
+  // Chained in even pieces, the same as the whole.
+  const auto whole = ip::checksum_fold(ip::checksum_add(7, std::span(d).first(3001)));
+  std::uint32_t s = 7;
+  for (std::size_t at = 0; at < 3001; at += 100)
+    s = ip::checksum_add(s, std::span(d).subspan(at, std::min<std::size_t>(100, 3001 - at)));
+  CHECK_EQ(ip::checksum_fold(s), whole);
+}
+
 TEST_CASE("ip: IPv4 header round-trip and validation") {
   std::byte p[60]{};
   ip::header h;

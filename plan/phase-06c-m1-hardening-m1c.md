@@ -448,9 +448,14 @@ timer, in a loop that then never suspends. On one core that is a livelock.
 The published numbers were taken at load averages of 4 to 11; rerun the baseline on a
 quiet machine first (`tools/perf/ab.py run base`, twice).
 
-- [ ] ip: `checksum_add` works two bytes at a time (`ipv4.hpp:16`); wide and SIMD paths
+- [x] ip: `checksum_add` works two bytes at a time (`ipv4.hpp:16`); wide and SIMD paths
       with a differential fuzz target, and the odd-length chaining precondition
-      documented.
+      documented. Done 2026-12-08: `detail/checksum.hpp` has bytewise (reference), wide
+      (eight bytes at a time) and SSE2 sums; the wide one is about five times faster than
+      bytewise from 1460 B up, SSE2 no faster than wide, so `checksum_add` uses wide
+      (numbers in the ip README). `ip_test` "wide and SSE2 checksums fold like the
+      bytewise one, at every length and offset" and the fuzz target `ip_checksum_fuzz`
+      compare all three; the precondition is in the header comment and the README.
 - [ ] http: chunked decode moves data bytewise (`parser.cpp:337`); the response head is
       built on the stack and copied (`server.hpp:892`); two timer-heap operations per
       I/O (one deadline per connection phase instead).
