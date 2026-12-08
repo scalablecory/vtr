@@ -47,6 +47,13 @@ the same commit that adds the reproducer to the corpus, and the row says so.
 | `netstack_input_fuzz` | 2026-12-07 | 3600 | 5,456,901 | 1531 / 8474 | 1912 | clean |
 | `tcp_connection_fuzz` | 2026-12-07 | 3600 | 3,081,586 | 773 / 4998 | 1657 | clean |
 | `virtio_used_ring_fuzz` | 2026-12-07 | 3600 | 389,000 | 262 / 1411 | 231 | clean |
+| `acpi_tables_fuzz` | 2026-12-07 | 3600 | 191,056,045 | 63 / 209 | 92 | clean |
+| `pci_config_fuzz` | 2026-12-07 | 3600 | 106,262,642 | 50 / 245 | 82 | clean |
+
+The ACPI and PCI targets ran later the same day, two at a time; their hand-written seeds
+were replaced by the merged corpus. Writing those targets found two bugs before any
+campaign (a read past the mapped RSDP and a bus scanned once per bridge naming it); the
+campaign found none.
 
 Shorter runs while the stateful targets were being written found two bugs in the harnesses
 (a `memcpy` from an empty vector; an oracle that corruption disabled almost always), and
