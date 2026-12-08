@@ -13,6 +13,16 @@ scheduler (decision 0013).
   frame from a resource; otherwise frames use `::operator new` (hosted) or the platform's
   `vtr_frame_allocate` (freestanding). Each frame carries an 8-byte trailer naming its
   resource. Allocation failure panics.
+- `vtr::frame_resource_owner`: a class with `coroutine_frame_resource()` gets its member
+  coroutines' frames from that resource with no allocator argument on each (the object is
+  the first argument of the promise's `operator new`); a free coroutine does the same with
+  `vtr::use_frames{resource}` as its first parameter. nullptr means the default.
+- `vtr::frame_pool_set<Pools...>`: fixed_frame_pools in increasing block size; a frame
+  takes a block from the first class it fits that has one free (O(classes)), and what
+  fits none goes to a fallback resource, counted (`fallbacks()`, `allocations()`,
+  `largest()`). Frame sizes are the compiler's: Clang at -O2 elides callee frames into the
+  caller's (HALO), so a chain of awaited coroutines can be one large frame where GCC makes
+  several small ones; size classes and counts for both.
 - `vtr::start_detached`, `vtr::make_detached`: start a task with no parent (used by
   executors and tests).
 
@@ -42,6 +52,7 @@ Header-only. No global state, no atomics. Example: `examples/coro_example.cpp`.
 
 - `tests/coro_test.cpp`: nested tasks with symmetric transfer, lazy start and external
   resumption, destroying an unstarted task, the fixed frame pool bounding frame storage,
+  member coroutines of a frame_resource_owner, a pool set's class choice and fallback,
   `when_all`.
 - The executor, sync and every coroutine API's tests run on it; asan and tsan presets.
 

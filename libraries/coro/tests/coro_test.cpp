@@ -1,3 +1,4 @@
+#include <cstring>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/testing/testing.hpp>
@@ -96,6 +97,70 @@ TEST_CASE("coro: fixed frame pool provides bounded frame storage") {
   CHECK_EQ(out, 42);
   CHECK_EQ(pool.in_use(), 0u);
   CHECK_EQ(pool.high_water(), 1u);
+}
+
+namespace {
+// Member coroutines of a frame_resource_owner use its resource with no allocator argument.
+struct owner {
+  vtr::frame_resource* frames = nullptr;
+  int value = 0;
+  vtr::frame_resource* coroutine_frame_resource() const noexcept { return frames; }
+  // noinline: clang -O2 would otherwise elide inner's frame into outer's (HALO).
+  [[gnu::noinline]] vtr::task<int> inner() { co_return value + 1; }
+  vtr::task<void> outer(int* out) {
+    std::byte big[600]; // a larger frame than inner()'s: all of it live across the await
+    std::memset(big, 1, sizeof big);
+    const int v = co_await inner();
+    *out = v + std::to_integer<int>(big[static_cast<std::size_t>(v) % sizeof big]);
+  }
+};
+static_assert(vtr::frame_resource_owner<owner>);
+} // namespace
+
+TEST_CASE("coro: member coroutines of a frame_resource_owner use its frames") {
+  vtr::fixed_frame_pool<2048, 2> pool;
+  owner o{&pool, 40};
+  int out = 0;
+  vtr::start_detached(o.outer(&out));
+  CHECK_EQ(out, 42);
+  CHECK_EQ(pool.high_water(), 2u); // outer and inner, both from the pool
+  CHECK_EQ(pool.in_use(), 0u);
+  o.frames = nullptr; // the default again
+  vtr::start_detached(o.outer(&out));
+  CHECK_EQ(pool.high_water(), 2u);
+}
+
+TEST_CASE("coro: a frame pool set picks the smallest class that fits, then the fallback") {
+  vtr::frame_pool_set<vtr::fixed_frame_pool<256, 1>, vtr::fixed_frame_pool<2048, 1>> set;
+  owner o{&set, 1};
+  int out = 0;
+  vtr::start_detached(o.outer(&out)); // outer (> 600 bytes) in 2048; inner in 256
+  CHECK_EQ(out, 3);
+  CHECK_EQ(set.fallbacks(), 0u);
+  CHECK_EQ(set.pool<0>().high_water(), 1u);
+  CHECK_EQ(set.pool<1>().high_water(), 1u);
+  CHECK(set.largest() > 600);
+  // Two at once at the large size: the second has no class left and falls back.
+  manual_event e1, e2;
+  int stage = 0;
+  struct waiter_owner {
+    vtr::frame_resource* frames;
+    vtr::frame_resource* coroutine_frame_resource() const noexcept { return frames; }
+    vtr::task<void> wait(manual_event& ev, int& st) {
+      std::byte pad[600];
+      std::memset(pad, 2, sizeof pad);
+      co_await ev; // the whole array is live here: the index below is only known later
+      st += std::to_integer<int>(pad[static_cast<std::size_t>(st) % sizeof pad]);
+    }
+  } w{&set};
+  vtr::start_detached(w.wait(e1, stage));
+  vtr::start_detached(w.wait(e2, stage));
+  CHECK_EQ(set.fallbacks(), 1u);
+  CHECK_EQ(set.in_use(), 1u);
+  e1.fire();
+  e2.fire();
+  CHECK_EQ(stage, 4);
+  CHECK_EQ(set.in_use(), 0u);
 }
 
 #include <vtr/coro/when_all.hpp>

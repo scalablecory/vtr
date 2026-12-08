@@ -7,10 +7,14 @@
 // Allocation failure is fatal (panic): frame storage is sized by the composition.
 #pragma once
 
+#include <algorithm>
+#include <concepts>
 #include <cstddef>
 #include <cstring>
 #include <memory>
 #include <new>
+#include <tuple>
+#include <type_traits>
 #include <vtr/core/panic.hpp>
 
 #if !__STDC_HOSTED__
@@ -25,6 +29,21 @@ namespace vtr {
 struct frame_resource {
   void* (*allocate)(frame_resource* self, std::size_t size) noexcept;
   void (*deallocate)(frame_resource* self, void* p, std::size_t size) noexcept;
+};
+
+// A class whose member coroutines take their frames from a resource it names, without an
+// allocator argument on each of them: C++ passes the object to the promise's operator new
+// as the first argument. nullptr means the profile default.
+template <class T>
+concept frame_resource_owner = requires(const T& t) {
+  { t.coroutine_frame_resource() } noexcept -> std::same_as<frame_resource*>;
+};
+
+// The same for a free coroutine: its first parameter, taken by value, names the resource.
+//   task<void> session(vtr::use_frames, stream s);   session({&pool}, std::move(s));
+struct use_frames {
+  frame_resource* resource = nullptr;
+  [[nodiscard]] frame_resource* coroutine_frame_resource() const noexcept { return resource; }
 };
 
 namespace detail {
@@ -73,9 +92,18 @@ inline void frame_deallocate(void* p, std::size_t n) noexcept {
 
 // Mixin for promise types: default allocation, or `std::allocator_arg, frame_resource&`
 // as the first two coroutine parameters (also accepted after an implicit object
-// parameter for member coroutines).
+// parameter for member coroutines), or, for a member coroutine of a
+// frame_resource_owner, the object's resource.
 struct frame_allocation {
   static void* operator new(std::size_t n) { return frame_allocate(n, nullptr); }
+  template <class Self, class... Args>
+    requires frame_resource_owner<std::remove_cvref_t<Self>> &&
+             (sizeof...(Args) == 0 ||
+              !std::is_same_v<std::remove_cvref_t<std::tuple_element_t<0, std::tuple<Args...>>>,
+                              std::allocator_arg_t>)
+  static void* operator new(std::size_t n, Self& self, Args&...) {
+    return frame_allocate(n, self.coroutine_frame_resource());
+  }
   template <class... Args>
   static void* operator new(std::size_t n, std::allocator_arg_t, frame_resource& r, Args&...) {
     return frame_allocate(n, &r);
@@ -104,7 +132,11 @@ public:
 
   [[nodiscard]] std::size_t in_use() const noexcept { return in_use_; }
   [[nodiscard]] std::size_t high_water() const noexcept { return high_water_; }
+  [[nodiscard]] bool owns(const void* p) const noexcept {
+    return p >= storage_ && p < storage_ + sizeof storage_;
+  }
   static constexpr std::size_t block_size = Size;
+  static constexpr std::size_t block_count = Count;
 
 private:
   struct node {
@@ -138,6 +170,82 @@ private:
   node* free_ = nullptr;
   std::size_t in_use_ = 0;
   std::size_t high_water_ = 0;
+};
+
+// Frame storage in size classes, each a fixed_frame_pool listed in increasing block size.
+// A frame takes a block from the first class it fits that has one free, so allocation and
+// release cost O(classes), never a search of free memory. A frame that fits no class, or
+// finds every class it fits empty, goes to `fallback` (nullptr: the profile default, which
+// must not itself be this set) and is counted: a composition sized right sees none.
+template <class... Pools>
+class frame_pool_set : public frame_resource {
+public:
+  explicit frame_pool_set(frame_resource* fallback = nullptr) noexcept
+      : frame_resource{&do_allocate, &do_deallocate}, fallback_(fallback) {}
+  frame_pool_set(const frame_pool_set&) = delete;
+  frame_pool_set& operator=(const frame_pool_set&) = delete;
+
+  [[nodiscard]] std::size_t in_use() const noexcept {
+    return std::apply([](const auto&... p) { return (p.in_use() + ... + 0); }, pools_);
+  }
+  // Frames allocated in all, those the classes could not hold, and the largest frame asked
+  // for (with its trailer).
+  [[nodiscard]] std::size_t allocations() const noexcept { return allocations_; }
+  [[nodiscard]] std::size_t fallbacks() const noexcept { return fallbacks_; }
+  [[nodiscard]] std::size_t largest() const noexcept { return largest_; }
+  template <std::size_t I>
+  [[nodiscard]] const auto& pool() const noexcept {
+    return std::get<I>(pools_);
+  }
+
+private:
+  static_assert(sizeof...(Pools) > 0);
+  static constexpr bool ascending() {
+    const std::size_t sizes[] = {Pools::block_size...};
+    for (std::size_t i = 1; i < sizeof...(Pools); ++i)
+      if (sizes[i] <= sizes[i - 1])
+        return false;
+    return true;
+  }
+  static_assert(ascending(), "size classes must be listed in increasing block size");
+
+  static void* do_allocate(frame_resource* self, std::size_t n) noexcept {
+    auto* s = static_cast<frame_pool_set*>(self);
+    ++s->allocations_;
+    s->largest_ = std::max(s->largest_, n);
+    void* p = std::apply(
+        [n](auto&... pool) {
+          void* r = nullptr;
+          ((r = r ? r : pool.allocate(&pool, n)), ...);
+          return r;
+        },
+        s->pools_);
+    if (p)
+      return p;
+    ++s->fallbacks_;
+    return s->fallback_ ? s->fallback_->allocate(s->fallback_, n)
+                        : detail::default_frame_allocate(n);
+  }
+  static void do_deallocate(frame_resource* self, void* p, std::size_t n) noexcept {
+    auto* s = static_cast<frame_pool_set*>(self);
+    const bool mine = std::apply(
+        [p, n](auto&... pool) {
+          return ((pool.owns(p) && (pool.deallocate(&pool, p, n), true)) || ...);
+        },
+        s->pools_);
+    if (mine)
+      return;
+    if (s->fallback_)
+      s->fallback_->deallocate(s->fallback_, p, n);
+    else
+      detail::default_frame_deallocate(p, n);
+  }
+
+  std::tuple<Pools...> pools_;
+  frame_resource* fallback_;
+  std::size_t allocations_ = 0;
+  std::size_t fallbacks_ = 0;
+  std::size_t largest_ = 0;
 };
 
 } // namespace vtr

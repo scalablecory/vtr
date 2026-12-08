@@ -18,7 +18,8 @@ namespace {
 using responder_type = mdns::responder<net::udp_socket, exec::executor>;
 
 struct responder_host {
-  responder_host(sim_network& n, net::stack& st, const char* name) : stack(&st) {
+  responder_host(sim_network& n, net::stack& st, const char* name, frame_resource* frames = nullptr)
+      : stack(&st) {
     auto s = st.udp_bind(mdns::port);
     VTR_ASSERT(s.has_value());
     sock = std::move(*s);
@@ -26,6 +27,7 @@ struct responder_host {
     mdns::config c{.seed = random::key{0x6d64, reinterpret_cast<std::uintptr_t>(&st)}};
     c.hostname = name;
     c.on_link = &net::interface_on_link;
+    c.frames = frames;
     r.emplace(sock, n.ex, pool, &net::interface_address, &st, c);
   }
   net::stack* stack;
@@ -112,8 +114,8 @@ struct net3 {
 } // namespace
 
 namespace {
-task<void> basic(net3& t, bool* ok) {
-  responder_host a(t.n, t.n.hosts[0]->net, "vtr");
+task<void> basic(net3& t, bool* ok, frame_resource* frames) {
+  responder_host a(t.n, t.n.hosts[0]->net, "vtr", frames);
   t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
   // Querier on 5353 (multicast member) sees the announcements.
   auto& qs = t.n.hosts[1]->net;
@@ -172,10 +174,16 @@ task<void> basic(net3& t, bool* ok) {
 } // namespace
 
 TEST_CASE("mdns: probes, announces and answers multicast, QU and legacy unicast queries") {
+  // The responder's frames come from config::frames: all of them, none left behind.
+  frame_pool_set<fixed_frame_pool<512, 8>, fixed_frame_pool<2048, 8>, fixed_frame_pool<16384, 2>>
+      frames; // the large class for Clang -O2, which merges callee frames (HALO)
   net3 t;
   bool ok = false;
-  REQUIRE(t.n.run(basic(t, &ok), seconds(60)));
+  REQUIRE(t.n.run(basic(t, &ok, &frames), seconds(60)));
   CHECK(ok);
+  CHECK(frames.allocations() > 0);
+  CHECK_EQ(frames.fallbacks(), 0u);
+  CHECK_EQ(frames.in_use(), 0u);
 }
 
 namespace {

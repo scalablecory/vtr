@@ -286,6 +286,8 @@ struct config {
   // How long the address stays configured after the RELEASE is sent, so resolving the
   // server's link address (which needs our address) can finish.
   time::duration release_linger = time::milliseconds(100);
+  // Where the client's coroutine frames come from (nullptr: the profile default).
+  vtr::frame_resource* frames = nullptr;
 };
 
 enum class state : std::uint8_t {
@@ -318,6 +320,9 @@ public:
         store_(std::move(store)) {}
 
   [[nodiscard]] state current() const noexcept { return state_; }
+  [[nodiscard]] vtr::frame_resource* coroutine_frame_resource() const noexcept {
+    return cfg_.frames;
+  }
   [[nodiscard]] const lease_info& lease() const noexcept { return lease_; }
   [[nodiscard]] const client_stats& stats() const noexcept { return stats_; }
 

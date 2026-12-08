@@ -866,6 +866,57 @@ TEST_CASE("http: 204 and 304 responses carry no content or framing fields") {
   CHECK(streamed.substr(0, next).ends_with("\r\n\r\n"));
 }
 
+namespace {
+// Clang at -O2 merges a connection's coroutines into larger frames (HALO): the 16 KiB class.
+using frame_set = frame_pool_set<fixed_frame_pool<512, 16>, fixed_frame_pool<1024, 16>,
+                                 fixed_frame_pool<4096, 8>, fixed_frame_pool<16384, 4>>;
+
+template <class F>
+std::size_t frames_for(F& f, frame_set& set, int requests, const char* req) {
+  std::string text, reply;
+  for (int i = 0; i < requests; ++i)
+    text += req;
+  const std::size_t before = set.allocations();
+  VTR_ASSERT(f.run(exchange(f, text, &reply)));
+  VTR_ASSERT(count(reply, "HTTP/1.1 200 OK\r\n") == static_cast<std::size_t>(requests));
+  return set.allocations() - before;
+}
+} // namespace
+
+TEST_CASE("http: a connection's coroutine frames come from server_config::frames") {
+  // Each request used to take its frames from the general allocator (a first-fit list with
+  // O(n) free on UEFI). With `frames` set, every frame of the server's own coroutines comes
+  // from the resource, and the number per request is fixed.
+  {
+    fixture f;
+    frame_set set;
+    f.cfg.frames = &set;
+    const auto one =
+        frames_for(f, set, 1, "POST /p HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\nhi");
+    const auto five =
+        frames_for(f, set, 5, "POST /p HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\nhi");
+    std::printf("buffered: %zu frames for 1 request, %zu per further request, largest %zu B\n", one,
+                (five - one) / 4, set.largest());
+    CHECK(one > 0);
+    CHECK_EQ((five - one) % 4, 0u); // the same number for each request
+    CHECK(five - one <= 4 * 8);
+    CHECK_EQ(set.fallbacks(), 0u);
+    CHECK_EQ(set.in_use(), 0u);
+  }
+  {
+    sfixture f;
+    frame_set set;
+    f.cfg.frames = &set;
+    const auto one = frames_for(f, set, 1, "GET /s HTTP/1.1\r\nHost: a\r\n\r\n");
+    const auto five = frames_for(f, set, 5, "GET /s HTTP/1.1\r\nHost: a\r\n\r\n");
+    std::printf("streaming: %zu frames for 1 request, %zu per further request, largest %zu B\n",
+                one, (five - one) / 4, set.largest());
+    CHECK_EQ((five - one) % 4, 0u);
+    CHECK_EQ(set.fallbacks(), 0u);
+    CHECK_EQ(set.in_use(), 0u);
+  }
+}
+
 TEST_CASE("http: body timeouts, malformed chunks and no response buffer, buffered handler") {
   fixture f;
   // A declared body that never fully arrives: 408 at the body deadline (length and chunked).

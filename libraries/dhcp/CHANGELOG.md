@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- `config::frames`: the client's coroutine frames come from this resource (default: the profile's).
 - Fix: a receive that failed (empty buffer pool, socket error) ended the attempt at once, so the retry loops never suspended and spun the core. The client now waits out the attempt's time; failures are counted (`receive_no_buffer`, `receive_errors`).
 - A deadline or wait that cannot be armed (timer heap full) is counted (`timer_failures`); the receive then waits for the next packet, and a failed wait yields (`io::pause_until`), so the client is never left spinning.
 - Fix: the RFC 5227 conflict count was never reset, so one conflict per lease eventually rate-limited every later attempt. It restarts after a successful bind.

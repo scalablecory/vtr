@@ -630,7 +630,7 @@ constexpr unsigned slow_per_attacker = 25;
 
 struct snapshot {
   std::uint32_t conn, resp, mdns, dhcp, tx, nic_rx, rx, reasm, bridge;
-  std::size_t app_conns, client_conns, timers, tasks;
+  std::size_t app_conns, client_conns, timers, tasks, frames;
   bool operator==(const snapshot&) const = default;
 };
 
@@ -740,6 +740,7 @@ struct sim_world {
     s.reasm = app->reasm_pool.available();
     s.bridge = app->bridge_pool.available();
     s.app_conns = app->st->connections_in_use();
+    s.frames = app->a->frame_storage.in_use();
     for (unsigned h = 0; h < client_hosts; ++h)
       s.client_conns += n->hosts[2 + h]->net.connections_in_use();
     s.timers = n->ex.armed_timers();
@@ -948,6 +949,16 @@ TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floo
   // app's protocol timeouts all held (http timer_failures would count one that did not).
   CHECK_EQ(w.n->ex.stats().timer_arm_failures, 0u);
   CHECK_EQ(hs.timer_failures, 0u);
+  // Every connection busy at its deepest: each frame still found a block of its class.
+  const auto& fr = w.app->a->frame_storage;
+  std::fprintf(stderr,
+               "    frames: %zu allocated, largest %zu B, high water 512 B %zu/%zu, 1 KiB "
+               "%zu/%zu, 4 KiB %zu/%zu, 16 KiB %zu/%zu, fallbacks %zu\n",
+               fr.allocations(), fr.largest(), fr.pool<0>().high_water(), fr.pool<0>().block_count,
+               fr.pool<1>().high_water(), fr.pool<1>().block_count, fr.pool<2>().high_water(),
+               fr.pool<2>().block_count, fr.pool<3>().high_water(), fr.pool<3>().block_count,
+               fr.fallbacks());
+  CHECK_EQ(fr.fallbacks(), 0u);
 
   // Afterwards: every client is served again and nothing stayed allocated.
   w.stop_attack();

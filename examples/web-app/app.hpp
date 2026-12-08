@@ -46,6 +46,25 @@ inline constexpr std::size_t timers_needed = max_http_connections + 3 + 2 + 8;
 inline constexpr std::size_t executor_timers = 256;
 static_assert(timers_needed <= executor_timers);
 
+// Bulk sessions served at once, per service (discard, chargen).
+inline constexpr unsigned max_bulk_sessions = 2;
+
+// Coroutine frames of the HTTP connections, the bulk sessions and the mDNS responder:
+// fixed blocks in three size classes, O(1), sized for every connection at its deepest
+// (README: frames per request). The DHCP client, built by the composition before the app,
+// and the app's own few long-lived tasks use the platform default.
+// A frame that fits no free block comes from the default allocator and is counted
+// (frames.fallbacks in /stats); the composition tests require none. Frame sizes depend on
+// the compiler: GCC 14 (m1_sim_exhaustion, every connection busy) keeps each coroutine
+// separate, 105 small blocks, 2 medium and 33 of 4 KiB at once, the largest 2448 B (a
+// connection's outermost frame, holding its state); Clang 20 -O2 (the UEFI image) elides
+// the callees' frames into the caller's (HALO), so a connection is one frame of 14.5 KiB.
+// A class that is full hands its frames up to the next, so both fit.
+inline constexpr std::size_t frame_users = max_http_connections + 2 * max_bulk_sessions + 2;
+using frame_pools =
+    frame_pool_set<fixed_frame_pool<512, 4 * frame_users>, fixed_frame_pool<1024, frame_users>,
+                   fixed_frame_pool<4096, frame_users>, fixed_frame_pool<16384, frame_users>>;
+
 template <class Env>
 struct app;
 
@@ -128,15 +147,17 @@ struct app {
   using socket_type = std::remove_reference_t<decltype(std::declval<Env&>().mdns_socket())>;
 
   explicit app(Env& e) noexcept
-      : env(&e),
-        responder(e.mdns_socket(), e.timers(), e.mdns_pool(), &address_of<Env>, &e, mdns_config(e)),
+      : env(&e), responder(e.mdns_socket(), e.timers(), e.mdns_pool(), &address_of<Env>, &e,
+                           mdns_config(e, &frame_storage)),
         handler{&e.timers(), e.timers().now(), e.name(), &label, 0, &e, this} {
     label = responder.hostname();
+    http_cfg.frames = &frame_storage;
   }
 
-  static mdns::config mdns_config(Env& e) noexcept {
+  static mdns::config mdns_config(Env& e, frame_resource* frames) noexcept {
     random::generator& g = e.rng();
     mdns::config c{.seed = random::key{g.next(), g.next()}};
+    c.frames = frames;
     c.hostname = e.hostname();
     if constexpr (requires { e.on_link(io::ipv4_address{}); })
       c.on_link = &on_link_of<Env>; // the native stack knows its subnet
@@ -169,10 +190,10 @@ struct app {
   {
     if (generate)
       co_await serve_bulk(env->chargen_listener(), env->timers(), env->spawner(), env->conn_pool(),
-                          chargen_stats, true, 2, stop);
+                          chargen_stats, true, max_bulk_sessions, stop, &frame_storage);
     else
       co_await serve_bulk(env->discard_listener(), env->timers(), env->spawner(), env->conn_pool(),
-                          discard_stats, false, 2, stop);
+                          discard_stats, false, max_bulk_sessions, stop, &frame_storage);
   }
 
   // The app's counters, then the composition's (report.hpp).
@@ -180,6 +201,15 @@ struct app {
   void counters(Emit&& emit) {
     report::http(emit, http_stats);
     report::mdns(emit, responder.stats());
+    const report::counter f[] = {{"allocated", frame_storage.allocations()},
+                                 {"fallbacks", frame_storage.fallbacks()},
+                                 {"in_use", frame_storage.in_use()},
+                                 {"largest", frame_storage.largest()},
+                                 {"high_water_512", frame_storage.pool<0>().high_water()},
+                                 {"high_water_1k", frame_storage.pool<1>().high_water()},
+                                 {"high_water_4k", frame_storage.pool<2>().high_water()},
+                                 {"high_water_16k", frame_storage.pool<3>().high_water()}};
+    emit("frames", std::span<const report::counter>(f));
     if constexpr (has_bulk) {
       const report::counter b[] = {
           {"discard_sessions", discard_stats.sessions},
@@ -202,6 +232,7 @@ struct app {
   }
 
   Env* env;
+  frame_pools frame_storage; // before the users below
   mdns::responder<socket_type, timers_type> responder;
   const char* label = nullptr;
   greeting<timers_type, Env> handler;

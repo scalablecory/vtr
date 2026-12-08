@@ -84,6 +84,12 @@ static_assert(io::blocking_event_source<idle_source>);
 // --- memory and devices --------------------------------------------------------------------
 // Physical memory left after the platform heap: for buffer pools and DMA rings.
 alloc::span_provider& memory() noexcept;
+// The default coroutine frame allocator (vtr_frame_allocate): fixed blocks in size classes,
+// O(1), with the platform heap behind them for frames that fit no free block (counted).
+struct frame_counters {
+  std::size_t allocations = 0, fallbacks = 0, in_use = 0, largest = 0;
+};
+frame_counters default_frames() noexcept;
 // Ensures [phys, phys+size) is mapped uncached and returns its (identity) address.
 volatile void* map_mmio(std::uint64_t phys, std::uint64_t size) noexcept;
 // Identity DMA: device address == virtual address. Assumes cache-coherent DMA (true for

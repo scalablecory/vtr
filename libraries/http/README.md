@@ -59,6 +59,17 @@ connection buffer for the duration of the call, unless it detaches the buffer; a
 buffer releases its budget charge when destroyed. Streaming pieces are borrowed until the
 next `read()`.
 
+Coroutine frames: with `server_config::frames` set, every frame of the server's own
+coroutines (the connection, each request, reads, sends, the streaming body reader and
+response writer) comes from that resource; a streaming handler's `stream()` frames are its
+own. Measured with GCC 14 (`http_test` "a connection's coroutine frames come from
+server_config::frames"): a connection's first buffered request takes 9 frames and each
+further one 3; a streaming request 7. Clang at -O2 merges most of them into the
+connection's frame (HALO): fewer, larger frames. Frames are freed as each coroutine ends,
+so a connection holds at most its call depth at once. `serve()` allocates the connection's
+outermost frame (which holds its state) from the resource too; `serve_connection()` uses
+the default for that one.
+
 ## Benchmarks
 `benchmarks/http_bench.cpp`, linux-clang (optimized), i7-4810MQ at 2.8 GHz, 2026-12-07
 (`tools/bench/collect.py http_bench`; the round trips run the server over an in-memory

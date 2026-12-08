@@ -50,6 +50,10 @@ struct server_config {
   // After an accept that failed for want of a resource (descriptors, slots, buffers), the
   // accept loop waits this long before trying again: a failure is not a reason to spin.
   time::duration accept_backoff = time::milliseconds(100);
+  // Where each connection's coroutine frames come from (the server's own, not a streaming
+  // handler's): nullptr is the profile default. A frame_pool_set sized for the connections
+  // makes them bounded and O(1) (see the README for frames per request).
+  vtr::frame_resource* frames = nullptr;
 };
 
 // Bytes of connection buffers that handlers may keep past the handler call, shared by all
@@ -281,6 +285,11 @@ public:
       : s_(&s), t_(&t), conn_pool_(&conn_pool), resp_pool_(&resp_pool), h_(&h), cfg_(&cfg),
         stats_(&stats) {}
 
+  // Member coroutines take their frames from `server_config::frames`.
+  [[nodiscard]] vtr::frame_resource* coroutine_frame_resource() const noexcept {
+    return cfg_->frames;
+  }
+
   vtr::task<void> run(io::cancel_token stop) {
     ++stats_->connections;
     vtr::lease in = conn_pool_->try_acquire();
@@ -415,6 +424,12 @@ public:
       raw_ = dst;
     }
 
+  public:
+    [[nodiscard]] vtr::frame_resource* coroutine_frame_resource() const noexcept {
+      return c_->cfg_->frames;
+    }
+
+  private:
     connection* c_;
     vtr::lease* in_;
     request_head* head_;
@@ -631,6 +646,12 @@ public:
       return keep_ && !close && kind_ != body_kind::until_close;
     }
 
+  public:
+    [[nodiscard]] vtr::frame_resource* coroutine_frame_resource() const noexcept {
+      return c_->cfg_->frames;
+    }
+
+  private:
     connection* c_;
     vtr::lease pending_;
     field trailers_[max_trailers]{};
@@ -969,7 +990,7 @@ private:
     }
     // The response buffer is not needed afterwards: hand it over where the stream can
     // send it without copying (io::owned_write_stream).
-    auto c = co_await io::send_owned(*s_, std::move(l), src.token());
+    auto c = co_await io::send_owned({cfg_->frames}, *s_, std::move(l), src.token());
     co_return c.status.has_value();
   }
 
@@ -1044,10 +1065,14 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
                       buffer_pool& resp_pool, Handler& h, const server_config& cfg,
                       server_stats& stats, unsigned max_connections, io::cancel_token stop) {
   struct counted {
-    static vtr::task<void> run(typename Listener::stream_type s, Timers& t, buffer_pool& cp,
-                               buffer_pool& rp, Handler& h, const server_config& cfg,
-                               server_stats& st, io::cancel_token stop) {
-      co_await serve_connection(std::move(s), t, cp, rp, h, cfg, st, stop);
+    // The connection lives in this frame, which comes from `cfg.frames` like the rest.
+    static vtr::task<void> run(vtr::use_frames, typename Listener::stream_type s, Timers& t,
+                               buffer_pool& cp, buffer_pool& rp, Handler& h,
+                               const server_config& cfg, server_stats& st, io::cancel_token stop) {
+      {
+        connection<typename Listener::stream_type, Timers, Handler> c(s, t, cp, rp, h, cfg, st);
+        co_await c.run(stop);
+      }
       --st.active;
     }
   };
@@ -1073,7 +1098,8 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
     if constexpr (requires { s->set_nodelay(true); })
       s->set_nodelay(true);
     ++stats.active;
-    sp.spawn(counted::run(std::move(*s), t, conn_pool, resp_pool, h, cfg, stats, stop));
+    sp.spawn(
+        counted::run({cfg.frames}, std::move(*s), t, conn_pool, resp_pool, h, cfg, stats, stop));
   }
 }
 

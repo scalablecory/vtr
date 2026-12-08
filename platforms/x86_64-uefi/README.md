@@ -37,9 +37,13 @@ Footprint gate: `m1_footprint_uefi`
 
 The platform owns the machine after `ExitBootServices`: the GDT, IDT and identity page
 tables, the x2APIC and its timer, and the serial port. Memory comes from the largest
-conventional region above 1 MiB in the firmware memory map: its first part backs the
-coroutine-frame heap (`vtr_frame_allocate`, a free-list heap; exhaustion panics), the rest
-is the `span_provider` that compositions carve pools and DMA memory from. DMA is identity
+conventional region above 1 MiB in the firmware memory map: its first part backs a
+free-list heap, the rest is the `span_provider` that compositions carve pools and DMA
+memory from. Coroutine frames that no library resource takes (`vtr_frame_allocate`) come
+from fixed blocks in four size classes (256 B to 16 KiB, 232 blocks, in `.bss`), O(1);
+only a frame that fits no free block goes to the first-fit heap, counted
+(`default_frames()`, `platform_frames` in the web app's `/stats`). Exhaustion of both
+panics. DMA is identity
 mapped and assumed cache-coherent (true for x86-64 with virtio under QEMU; recorded for
 the hardware phases). Interrupt handlers do no work beyond acknowledging and marking an
 `interrupt_source`; the idle source wakes the executor, which runs the handoff in task

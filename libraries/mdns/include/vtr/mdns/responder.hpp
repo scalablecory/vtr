@@ -43,6 +43,8 @@ struct config {
   // Messages sent to us by unicast are processed only from on-link sources (RFC 6762 5.5,
   // 11). Null where the composition cannot tell (kernel sockets): all are taken.
   bool (*on_link)(void* ctx, io::ipv4_address a) noexcept = nullptr;
+  // Where the responder's coroutine frames come from (nullptr: the profile default).
+  vtr::frame_resource* frames = nullptr;
 };
 
 using address_fn = io::ipv4_address (*)(void* ctx) noexcept;
@@ -70,6 +72,9 @@ public:
 
   [[nodiscard]] const char* hostname() const noexcept { return label_; } // current, without .local
   [[nodiscard]] state current() const noexcept { return state_; }
+  [[nodiscard]] vtr::frame_resource* coroutine_frame_resource() const noexcept {
+    return cfg_.frames;
+  }
   [[nodiscard]] const responder_stats& stats() const noexcept { return stats_; }
 
   // The composition reports link state. On link return the name is probed and announced

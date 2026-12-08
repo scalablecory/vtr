@@ -156,6 +156,7 @@ struct setup {
   io::cancel_source client_stop; // the client, stopped first so its RELEASE is seen
   bool release_on_stop = true;
   unsigned max_conflicts = 10;
+  frame_resource* frames = nullptr; // the client's coroutine frames
   fixed_buffer_pool<2048, 8> pool;
   ip::interface_config seen{}; // the interface when the scenario's condition held
   instant done_at{};
@@ -192,6 +193,7 @@ scenario(setup& s, std::type_identity_t<std::function<bool(setup&, setup::client
   cfg.hostname = "vtr";
   cfg.release_on_stop = s.release_on_stop;
   cfg.max_conflicts = s.max_conflicts;
+  cfg.frames = s.frames;
   setup::client_t<Store> c(*sock, s.n.ex, host, client_stack.mac(), s.pool, cfg, store);
   net::report_address_loss(client_stack, c);
   s.n.ex.spawn(server(s.n.hosts[0]->net, s.script, s.stop.token()));
@@ -210,7 +212,11 @@ scenario(setup& s, std::type_identity_t<std::function<bool(setup&, setup::client
 } // namespace
 
 TEST_CASE("dhcp: binds, configures the stack and renews at T1") {
+  // The client's frames come from config::frames: all of them, none left behind.
+  frame_pool_set<fixed_frame_pool<512, 8>, fixed_frame_pool<2048, 8>, fixed_frame_pool<16384, 2>>
+      frames; // the large class for Clang -O2, which merges callee frames (HALO)
   setup s;
+  s.frames = &frames;
   bool ok = false;
   REQUIRE(s.n.run(scenario(
       s,
@@ -223,6 +229,9 @@ TEST_CASE("dhcp: binds, configures the stack and renews at T1") {
   CHECK(ifc.address == addr(50));
   CHECK_EQ(ifc.prefix_length, 24);
   CHECK(ifc.gateway == addr(1));
+  CHECK(frames.allocations() > 0);
+  CHECK_EQ(frames.fallbacks(), 0u);
+  CHECK_EQ(frames.in_use(), 0u);
 }
 
 TEST_CASE("dhcp: retries with backoff through server silence, and survives a NAK") {

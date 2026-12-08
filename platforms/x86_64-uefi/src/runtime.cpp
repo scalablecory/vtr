@@ -1,13 +1,42 @@
 // Freestanding C/C++ runtime support the compiler and the libraries require.
 #include <cstddef>
 #include <cstdint>
+#include <new>
 #include <vtr/allocators/heap.hpp>
+#include <vtr/coro/frame.hpp>
 #include <vtr/platform/cpu.hpp>
 #include <vtr/platform/platform.hpp>
 
 namespace vtr::platform::detail {
 alloc::free_list_heap* heap = nullptr;
+
+namespace {
+// Coroutine frames: size classes first (O(1)), the first-fit heap (O(n) free) only for
+// what fits none. Built on first use: the freestanding image runs no static constructors.
+void* heap_frame_allocate(frame_resource*, std::size_t n) noexcept {
+  return heap ? heap->allocate(n, 16) : nullptr;
 }
+void heap_frame_deallocate(frame_resource*, void* p, std::size_t) noexcept { heap->deallocate(p); }
+frame_resource heap_frames{&heap_frame_allocate, &heap_frame_deallocate};
+using default_frame_pools = frame_pool_set<fixed_frame_pool<256, 128>, fixed_frame_pool<1024, 64>,
+                                           fixed_frame_pool<4096, 32>, fixed_frame_pool<16384, 8>>;
+alignas(default_frame_pools) std::byte frames_storage[sizeof(default_frame_pools)];
+default_frame_pools* frames = nullptr;
+
+default_frame_pools& frame_pools() noexcept {
+  if (!frames)
+    frames = new (frames_storage) default_frame_pools(&heap_frames);
+  return *frames;
+}
+} // namespace
+} // namespace vtr::platform::detail
+
+namespace vtr::platform {
+frame_counters default_frames() noexcept {
+  auto& f = detail::frame_pools();
+  return {f.allocations(), f.fallbacks(), f.in_use(), f.largest()};
+}
+} // namespace vtr::platform
 
 extern "C" {
 
@@ -70,13 +99,15 @@ int __cxa_atexit(void (*)(void*), void*, void*) { return 0; }
 }
 
 void* vtr_frame_allocate(std::size_t size) noexcept {
-  void* p = vtr::platform::detail::heap ? vtr::platform::detail::heap->allocate(size, 16) : nullptr;
+  auto& f = vtr::platform::detail::frame_pools();
+  void* p = f.allocate(&f, size);
   if (!p)
     vtr_panic_handler("coroutine frame allocation failed", __FILE__, __LINE__);
   return p;
 }
-void vtr_frame_deallocate(void* p, std::size_t) noexcept {
-  vtr::platform::detail::heap->deallocate(p);
+void vtr_frame_deallocate(void* p, std::size_t size) noexcept {
+  auto& f = vtr::platform::detail::frame_pools();
+  f.deallocate(&f, p, size);
 }
 }
 

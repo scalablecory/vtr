@@ -227,7 +227,7 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       detected (black hole)", "forged fragmentation needed is ignored; UDP learns the path
       MTU", "a lowered path MTU ages out and grows back (RFC 1191 6.3)"; `tcp_test` and
       `ip_test` at the unit level. All five stack tests fail with the handling disabled.
-- [ ] **Coroutine frame storage.** Nothing outside `libraries/coro` passes
+- [x] **Coroutine frame storage.** Nothing outside `libraries/coro` passes
       `std::allocator_arg`; each HTTP request allocates five or more frames from the
       general allocator, and on UEFI that is a first-fit free list with O(n) free
       (`runtime.cpp:72`). Thread a frame resource from the composition through the
@@ -235,6 +235,25 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       (bounded per connection), give the platform a fixed-size-class frame pool, and
       state frames per request in the READMEs. Benchmark before and after
       (`tools/perf/ab.py`).
+      Done 2026-12-07: `coro` gains `frame_resource_owner` (member coroutines of a class
+      naming a resource, no allocator argument), `use_frames` (the same for free
+      coroutines) and `frame_pool_set` (size classes, counted fallback). `http`
+      (`server_config::frames`, also the connection's outermost frame in `serve()`),
+      `dhcp` and `mdns` (`config::frames`), `io::write_all`/`send_owned` and the web app's
+      bulk sessions take it; the app owns a four-class set sized for every connection at
+      its deepest, and the UEFI platform's `vtr_frame_allocate` is a size-class set with
+      the heap behind it. Frames per request (GCC 14): 9 for a connection's first
+      buffered request, 3 for each further one, 7 per streaming request; Clang -O2 merges
+      a connection into one 14.5 KiB frame (HALO), which the first UEFI run caught as 10
+      fallbacks and the 16 KiB class fixed. Tests: `coro_test` (owner, pool set),
+      `http_test` "a connection's coroutine frames come from server_config::frames",
+      dhcp and mdns basic tests (all frames from the set, none left), `m1_sim_exhaustion`
+      (no fallback with every connection busy; frames in use in the no-growth snapshot),
+      `m1_test.py` (`frames.fallbacks` and `platform_frames.fallbacks` 0 over the real
+      compositions). `ab.py` (linux-tap, uefi; two runs each): ready time and throughput
+      unchanged within run-to-run noise (±6%); the gain is bounded, O(1) frame storage,
+      not speed. The DHCP client stays on the platform default: the compositions build it
+      before the app.
 - [ ] **Destroyed waiters.** A waiter already posted to the ready queue, or a slot in the
       `completed` state of `slot_awaiter`, whose coroutine frame is destroyed leaves a
       dangling node or a leaked slot, buffer or permit (executor, sync). Make destruction
