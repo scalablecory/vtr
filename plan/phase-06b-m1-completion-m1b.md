@@ -148,8 +148,11 @@ Observability
       `m1_sim_stats` and `netstack_test` assert them.
 
 Documentation
-- [ ] Standards register, READMEs and decision records updated for everything above;
+- [x] Standards register, READMEs and decision records updated for everything above;
       status of each M1-path library raised from experimental where it meets the criteria.
+      Done 2026-12-07: all 27 M1-path components (26 libraries and the platform) are
+      preview 0.2.0 with a CHANGELOG.md; decision 0003 amended with the status levels
+      (owner's choice), checked by `tools/check-release`.
 
 Stays deferred, with reasons recorded in the M1b decision record: IPv6 and everything in
 phase 9 not named above (SACK, timestamps, ECN, RACK/TLP, CUBIC, pacing, PMTU discovery,

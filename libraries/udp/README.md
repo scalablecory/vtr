@@ -1,6 +1,6 @@
 # udp
 
-Status: experimental (0.1.0).
+Status: preview (0.2.0).
 
 UDP header codec with pseudo-header checksums (`vtr/udp/udp.hpp`): `udp::parse` validates
 the length and (unless zero, "not computed") the checksum; `udp::finish` writes the header

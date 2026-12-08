@@ -1,6 +1,6 @@
 # pools
 
-Status: experimental (0.1.0). Freestanding, header-only.
+Status: preview (0.2.0). Freestanding, header-only.
 
 - `vtr/pools/buffer_pool.hpp`: `buffer_pool` over caller memory (or `fixed_buffer_pool<Size,
   Count>` with inline storage). `try_acquire(headroom)` returns a lease or an empty lease

@@ -1,6 +1,6 @@
 # core
 
-Status: experimental (0.1.0).
+Status: preview (0.2.0).
 
 The few facilities every other library needs and nothing else: `VTR_ASSERT` and
 `vtr::panic` (decision 0004), intrusive list and queue hooks, and network/little-endian

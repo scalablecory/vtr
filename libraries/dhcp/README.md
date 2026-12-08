@@ -1,6 +1,6 @@
 # dhcp
 
-Status: experimental (0.1.0). Decisions 0021, 0022.
+Status: preview (0.2.0). Decisions 0021, 0022.
 
 DHCPv4 client (RFC 2131, options RFC 2132) in `vtr/dhcp/dhcp.hpp`: message codec (with
 option overload into `file` and `sname`), and `dhcp::client<Socket, Timers, Host, Store>`

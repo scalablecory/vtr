@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(vtr-x86-64-uefi VERSION 0.1.0 LANGUAGES CXX)
+project(vtr-x86-64-uefi VERSION 0.2.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 if(VTR_FREESTANDING)

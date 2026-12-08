@@ -21,7 +21,8 @@ phase delivers:
 - Every decision it forced is recorded under `design/decisions/`.
 
 Releases before a library meets the full independent release criteria are labeled
-experimental. Libraries on the M1 path were built to a correct, tested subset first; phase
+experimental; one that meets them for its milestone's scope is labeled preview (decision
+0003). Libraries on the M1 path were built to a correct, tested subset first; phase
 6b (M1b) finishes them to these rules for the M1 scope, and phase 9 and later extend that
 scope. A phase is not marked done while any of these rules is unmet for a library it
 delivers; an exception needs the owner's approval and is recorded in the status table.

@@ -1,6 +1,6 @@
 # time
 
-Status: experimental (0.1.0).
+Status: preview (0.2.0).
 
 Monotonic time for every profile (decision 0015): `vtr::time::duration` and `instant`
 (signed nanoseconds, no `<chrono>`, freestanding), the `clock` concept, `clock_ref` for

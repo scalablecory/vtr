@@ -1,6 +1,6 @@
 # buffer
 
-Status: experimental (0.1.0). Freestanding, header-only, no allocation. Decision 0012.
+Status: preview (0.2.0). Freestanding, header-only, no allocation. Decision 0012.
 
 Untrusted input: none
 Footprint gate: `buffer_footprint`

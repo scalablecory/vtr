@@ -1,6 +1,6 @@
 # random
 
-Status: experimental (0.1.0).
+Status: preview (0.2.0).
 
 Entropy sources, keyed hashing and a fast generator for protocol randomness (decision
 0021). Header-only, freestanding, no allocation, no global state.

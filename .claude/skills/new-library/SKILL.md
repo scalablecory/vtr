@@ -63,7 +63,9 @@ If a composition selects the library, add or extend a footprint gate
 `examples/web-app/CMakeLists.txt`) so compositions that don't select it stay free of it.
 
 ## 5. Docs (same commit)
-- `README.md`: status line, purpose, API entry points, ownership/cancellation/allocation,
+- `CHANGELOG.md` with an entry for the `project()` version; a new library starts at
+  `0.1.0`, experimental (decision 0003 has the levels).
+- `README.md`: status line (`Status: experimental (0.1.0).`), purpose, API entry points, ownership/cancellation/allocation,
   "Not supported" list, "Verification" list. Copy the shape of `libraries/dhcp/README.md`.
 - Standards implemented: a dated row in `research/protocols/standards.md`, deviations
   stated.

@@ -1,0 +1,15 @@
+# Changelog: netstack
+
+Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## 0.2.0 (2026-12-07, milestone M1b)
+
+- Preview: meets the M1b release criteria ([milestones](../../plan/milestones.md#m1b-definition)): standalone build, tests on GCC, Clang and ASan, example, benchmark, README, footprint gate, fuzz target.
+- Address conflict defense (RFC 5227), keyed connection index, timer heap, draining connections reclaimed.
+- Received data skips the TCP receive ring when a reader waits; `write_owned` sends leases without the send-ring copy.
+- Counters for every layer; fixes for two neighbor-cache leaks.
+- RFC 9293, 1122, 2236 compliance; fuzz target over stack input.
+
+## 0.1.0 (2026-12-06, milestone M1)
+
+- First version, on the M1 path.

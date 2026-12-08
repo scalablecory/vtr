@@ -1,6 +1,6 @@
 # async-io
 
-Status: experimental (0.1.0). Freestanding, header-only. Contracts only: no backend, no
+Status: preview (0.2.0). Freestanding, header-only. Contracts only: no backend, no
 scheduler. Decision 0011.
 
 Untrusted input: none

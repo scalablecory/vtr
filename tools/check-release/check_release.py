@@ -11,8 +11,11 @@ For each component of kind portable, driver or hosted, and each directory under 
   benchmark    a vtr_benchmark
   example      a vtr_example (a standalone use of the library)
   fuzz         a vtr_fuzz, when the README declares untrusted input
-  readme       README.md with a "Status:" line and sections for ownership, "Not supported"
-               and "Verification", and the two declaration lines below
+  readme       README.md with a "Status: <level> (<version>)" line (level experimental,
+               preview or stable, decision 0003; version as in project()), sections for
+               ownership, "Not supported" and "Verification", and the two declaration
+               lines below
+  changelog    CHANGELOG.md with a "## <version>" entry
   footprint    the footprint gate the README names is a registered test
 
 README declarations (one line each, anywhere in the file):
@@ -62,8 +65,18 @@ def check(comp, tests):
     if not readme.exists():
         return missing + ['README.md']
     text = readme.read_text()
-    if not re.search(r'^Status: ', text, re.M):
-        missing.append('README "Status:" line')
+    version = re.search(r'^project\([\w-]+ VERSION (\d+\.\d+\.\d+)', cm, re.M)
+    st = re.search(r'^Status: (experimental|preview|stable) \((\d+\.\d+\.\d+)\)', text, re.M)
+    if not st:
+        missing.append('README "Status: <experimental|preview|stable> (<version>)" line')
+    elif version and st.group(2) != version.group(1):
+        missing.append('README status version %s != project() %s' % (st.group(2), version.group(1)))
+    elif st.group(1) == 'stable' and st.group(2).startswith('0.'):
+        missing.append('stable needs a 1.x version (decision 0003)')
+    changelog = d / 'CHANGELOG.md'
+    if version and (not changelog.exists() or not re.search(
+            r'^## ' + re.escape(version.group(1)) + r'\b', changelog.read_text(), re.M)):
+        missing.append('CHANGELOG.md entry for ' + version.group(1))
     for title, pat in (('ownership', r'^## .*[Oo]wnership'), ('Not supported', r'^## Not supported'),
                        ('Verification', r'^## Verification')):
         if not re.search(pat, text, re.M):

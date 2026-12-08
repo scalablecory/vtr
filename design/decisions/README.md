@@ -19,7 +19,7 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 |---|---|---|
 | [0001](0001-license-and-contributions.md) | License and contribution policy | accepted (license pending owner) |
 | [0002](0002-naming.md) | Project, namespace, target and package names | accepted |
-| [0003](0003-versioning-and-release-topology.md) | Versioning and release topology | accepted |
+| [0003](0003-versioning-and-release-topology.md) | Versioning and release topology | accepted (amended 2026-12-07: status levels) |
 | [0004](0004-error-handling.md) | Error handling and exception policy | accepted |
 | [0005](0005-compilers-and-feature-probes.md) | Supported compilers and freestanding feature probes | accepted |
 | [0006](0006-freestanding-standard-headers.md) | Standard headers for native targets | accepted |

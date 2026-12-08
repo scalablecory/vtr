@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(vtr-tcp VERSION 0.1.0 LANGUAGES CXX)
+project(vtr-tcp VERSION 0.2.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 vtr_library(NAME tcp KIND portable DEPS core time async-io ip SOURCES src/tcp.cpp)
