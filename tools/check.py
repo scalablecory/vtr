@@ -4,6 +4,8 @@
   tools/check.py build [-p PRESET] [TARGET ...]   build (configures the preset if needed)
   tools/check.py test  [-p PRESET] TEST [FILTER]  build what TEST needs, run it
   tools/check.py lint  [--fix] [--all] [FILE ...] clang-format + clang-tidy on changed files
+  tools/check.py gate  COMPONENT                  all new-library gates for one component
+  tools/check.py list  [SUBSTR]                   test, test-case and header names
 
 Every step prints one status line, `[ok]` or `[FAIL]`. A failure adds a short excerpt (the
 first distinct compiler errors, failed checks, or the tail of the output) and the path of
@@ -306,6 +308,126 @@ def cmd_lint(args):
     return 0 if ok else 1
 
 
+def component_dir(name):
+    for top in ('libraries', 'drivers', 'platforms', 'examples'):
+        if os.path.isfile(os.path.join(ROOT, top, name, 'CMakeLists.txt')):
+            return top + '/' + name
+    return None
+
+
+def component_tests(preset, name):
+    """ctest tests whose binary is built in the component's directory: (name, binary)."""
+    p = subprocess.run(['ctest', '--preset', preset, '--show-only=json-v1'], cwd=ROOT,
+                       capture_output=True, text=True)
+    if p.returncode != 0:
+        return []
+    prefix = os.path.join(ROOT, 'build', preset, 'vtr', name) + os.sep
+    return [(t['name'], t['command'][0]) for t in json.loads(p.stdout).get('tests', [])
+            if t.get('command') and t['command'][0].startswith(prefix)]
+
+
+def hosted_components():
+    text = open(os.path.join(ROOT, 'CMakeLists.txt')).read()
+    out = []
+    for var in ('VTR_HOSTED_COMPONENTS', 'VTR_NATIVE_COMPONENTS'):
+        m = re.search(r'set\(%s\s+([^)]*)\)' % var, text)
+        out += m.group(1).split() if m else []
+    return out
+
+
+def gate_script(label, cmd, timeout=3600):
+    log = log_path('gate-' + label)
+    st, out, secs = run(cmd, log, timeout=timeout)
+    lines = [l for l in out.splitlines()[1:] if l.strip()]
+    report(st == 0, label, secs, log, [rel(l)[:300] for l in lines[-12:]])
+    return st == 0
+
+
+def cmd_gate(args):
+    """The gates of the new-library skill for one component; every step runs even after a
+    failure, so one call shows everything that is open."""
+    name = args.component
+    cdir = component_dir(name)
+    if not cdir:
+        print('[FAIL] no component %r under libraries/, drivers/, platforms/ or examples/' % name)
+        return 1
+    ok = True
+    for preset in args.presets.split(','):
+        if not ensure_configured(preset):
+            ok = False
+            continue
+        tests = component_tests(preset, name)
+        if not tests:
+            print('[FAIL] gate %s %s: no ctest tests built under vtr/%s' % (preset, name, name))
+            ok = False
+            continue
+        if not build(preset, sorted({os.path.basename(exe) for _, exe in tests})):
+            ok = False
+            continue
+        log = log_path('%s-gate-%s' % (preset, name))
+        rx = '^(%s)$' % '|'.join(re.escape(t) for t, _ in tests)
+        st, out, secs = run(['ctest', '--preset', preset, '-R', rx, '--output-on-failure'], log,
+                            timeout=3600)
+        m = re.search(r'(\d+)% tests passed, (\d+) tests failed out of (\d+)', out)
+        what = 'tests %s %s (%s)' % (preset, name, ('%s of %s failed' % (m.group(2), m.group(3))
+                                                    if m and st else '%d tests' % len(tests)))
+        report(st == 0, what, secs, log, test_excerpt(out))
+        ok &= st == 0
+    if name in hosted_components() or not cdir.startswith(('libraries/', 'drivers/')):
+        print('[skip] freestanding link probe: %s is not a portable or driver component' % name)
+    else:
+        ok &= build('kvm-x86_64', ['freestanding_link_probe'])
+    lint = argparse.Namespace(files=[], all=False, base=args.base, fix=False)
+    ok &= cmd_lint(lint) == 0
+    ok &= gate_script('deps', ['tools/ci.sh', 'deps'])
+    if cdir.startswith(('libraries/', 'drivers/')):
+        b = os.path.join('build', 'standalone', name)
+        ok &= gate_script('standalone configure ' + name, [
+            'cmake', '-S', cdir, '-B', b, '-G', 'Ninja', '-DCMAKE_CXX_COMPILER=/usr/bin/g++-14',
+            '-DVTR_WERROR=ON']) and gate_script(
+                'standalone build ' + name, ['cmake', '--build', b]) and gate_script(
+                    'standalone tests ' + name,
+                    ['ctest', '--test-dir', b, '--output-on-failure', '-j8', '-LE', 'netns|qemu'])
+    print('gate %s: %s' % (name, 'all steps passed (necessary, not sufficient: see '
+                           'plan/rules.md "What implemented means")' if ok else 'FAILED'))
+    return 0 if ok else 1
+
+
+def cmd_list(args):
+    """Names, so nobody guesses them: ctest tests, test cases and headers containing SUBSTR."""
+    sub = (args.substr or '').lower()
+    shown = 0
+
+    def out(kind, text):
+        nonlocal shown
+        if shown < args.limit:
+            print('%-6s %s' % (kind, text))
+        shown += 1
+
+    if ensure_configured(args.preset):
+        for n in test_names(args.preset):
+            if sub in n.lower():
+                out('test', n)
+    files = subprocess.run(['git', 'ls-files', '*.cpp', '*.hpp'], cwd=ROOT, capture_output=True,
+                           text=True).stdout.split()
+    for f in files:
+        if f.endswith('.hpp') and '/include/' in f and sub in f.lower():
+            out('header', f)
+    if sub:
+        for f in files:
+            if '/tests/' not in f and not f.endswith('sim.cpp'):
+                continue
+            for i, line in enumerate(open(os.path.join(ROOT, f), errors='replace'), 1):
+                m = re.match(r'\s*TEST_CASE\("(.*)"\)', line)
+                if m and sub in m.group(1).lower():
+                    out('case', '%s:%d "%s"' % (f, i, m.group(1)))
+    if shown > args.limit:
+        print('(%d more; narrow SUBSTR or raise --limit)' % (shown - args.limit))
+    if shown == 0:
+        print('nothing matches %r' % args.substr)
+    return 0 if shown else 1
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -323,10 +445,19 @@ def main():
     lint.add_argument('--all', action='store_true', help='every source, not just changed ones')
     lint.add_argument('--base', help='lint files changed since this commit (CI)')
     lint.add_argument('files', nargs='*')
+    g = sub.add_parser('gate', help='every new-library gate for one component')
+    g.add_argument('component', help='directory name: tcp, async-io, virtio')
+    g.add_argument('--presets', default='linux-gcc,linux-clang,linux-asan')
+    g.add_argument('--base', help='lint files changed since this commit')
+    ls = sub.add_parser('list', help='find test, test-case and header names')
+    ls.add_argument('substr', nargs='?')
+    ls.add_argument('-p', '--preset', default='linux-gcc')
+    ls.add_argument('--limit', type=int, default=40)
     args = ap.parse_args()
     if not shutil.which('cmake'):
         sys.exit('check.py: cmake not found')
-    return {'build': cmd_build, 'test': cmd_test, 'lint': cmd_lint}[args.cmd](args)
+    return {'build': cmd_build, 'test': cmd_test, 'lint': cmd_lint, 'gate': cmd_gate,
+            'list': cmd_list}[args.cmd](args)
 
 
 if __name__ == '__main__':

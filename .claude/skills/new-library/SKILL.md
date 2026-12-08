@@ -77,7 +77,9 @@ implemented means" for the item, and write down for each mechanism:
   behaviour is broken. Otherwise mark it `partial: <gap>` or `untested`.
 Deferrals and deviations are proposed to the owner, not accepted by you.
 
-Then run these and get `[ok]` on each:
+Then run `tools/check.py gate <name>`, which does all of the following and reports each
+step, and `tools/compliance/compliance.py check <spec>` for each matrix the work touches
+(no claim without a test that exists). The individual steps, for rerunning one:
 ```sh
 tools/check.py test <name>_test                  # linux-gcc, debug
 tools/check.py test -p linux-clang <name>_test   # optimized: catches HALO and UB-dependent tests
@@ -99,7 +101,9 @@ If a composition selects the library, add or extend a footprint gate
 - Standards implemented: a dated row in `research/protocols/standards.md`, deviations
   stated. Compliance matrix rows are written by hand from the code and its tests, one at
   a time, with the status vocabulary of `plan/rules.md`; never generated in bulk. Query a
-  matrix with grep for the section, don't print it.
+  matrix with `tools/compliance/compliance.py show <spec> <regex>`, don't print it.
+- A performance change lands with `tools/perf/ab.py diff base change` in the commit
+  message (two runs each when the machine is loaded).
 - Before the item is ticked: the `adversarial-review` skill, in a fresh session.
 - A decision record in `design/decisions/` for any policy or cost with alternatives,
   plus a row in its index.

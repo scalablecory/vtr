@@ -129,14 +129,16 @@ cross-library work.
 - **Build and test through `tools/check.py`**, not direct `cmake`, `ctest` or
   `cmake | grep | tail` pipelines: it prints one line per step, a short excerpt on failure
   and the log path. Read the log only when the excerpt is not enough. Don't guess names:
-  `ctest --preset P -N` lists tests, and `git ls-files` finds headers.
+  `tools/check.py list SUBSTR` finds tests, test cases and headers.
 - **Keep output out of the context.** Don't print whole documents, RFC tables, captures
   or logs: grep for the rows you need or Read a range. A command expected to print more
   than a screen is filtered or written to `build/` and queried.
 - **Long jobs run in the background and report when done.** Start CI stages, fuzz
   campaigns, soaks and QEMU runs with `run_in_background`, carry on with other work, and
   act on the completion notice. Never `sleep N; cat log` to poll, and don't start a job
-  that outlives its timeout in the foreground.
+  that outlives its timeout in the foreground. For a job the harness does not report on,
+  `tools/wait.py` blocks on its log line or exit; `tools/soak/summary.py` and
+  `tools/perf/ab.py diff` reduce soak and performance runs to a table.
 - **One plan item per session.** Work one checklist item of a phase file to the
   definition of implemented, commit it, and stop there; the next item starts in a fresh
   session (`/clear`). A goal that spans a milestone runs at the context ceiling, compacts
@@ -146,9 +148,10 @@ cross-library work.
   empty pool must not turn into a spin on the single core. A wait on a device register has
   a bound. Check `active()` on a deadline you rely on.
 - **Done means gated.** Before ticking a PLAN item for a library, run the gates in the
-  `new-library` skill: the tests on linux-gcc, linux-clang (optimized) and linux-asan,
-  the freestanding link probe for portable and driver code, `tools/check.py lint`
-  (format and tidy), `tools/ci.sh deps` and `standalone`. Run `tools/ci.sh all` before
+  `new-library` skill with `tools/check.py gate <name>`: the tests on linux-gcc,
+  linux-clang (optimized) and linux-asan, the freestanding link probe for portable and
+  driver code, lint (format and tidy), the dependency rules and the standalone build.
+  Matrices it touches pass `tools/compliance/compliance.py check <spec>`. Run `tools/ci.sh all` before
   declaring a phase or milestone done.
 - **Implemented means complete and robust.** "Implemented", "met" and "done" are claims
   about every input and failure in scope, defined in `plan/rules.md` ("What implemented
@@ -192,6 +195,12 @@ tools/check.py test core_test                   # build and run one ctest test
 tools/check.py test core_test "byte order"      # one test case (substring filter)
 tools/check.py test -p kvm-x86_64 m1_uefi       # any preset; QEMU and netns tests too
 tools/check.py lint                             # format + tidy on changed files (--fix)
+tools/check.py gate tcp                         # every new-library gate for one component
+tools/check.py list "zero window"               # find test, test-case and header names
+tools/compliance/compliance.py show 9293 probe  # matrix rows by regex; `check` audits claims
+tools/perf/ab.py run base; ... diff base change # before/after performance, one table
+tools/soak/summary.py                           # newest soak run in a screenful
+tools/wait.py --file LOG --until REGEX          # block on an external job's log line
 tools/ci.sh all                                 # every CI stage, one line each
 tools/netns/m1_lab.py --help                    # network debugging lab
 ```

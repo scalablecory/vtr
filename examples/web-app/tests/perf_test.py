@@ -3,6 +3,9 @@
 reference (M1b performance item 2).
 
 usage: perf_test.py [--sockets BIN] [--tap BIN] [--image IMG] [--seconds 10] [--repeat 3]
+                    [--only linux-tap,uefi]
+For a before/after comparison of a change use tools/perf/ab.py, which runs this and
+prints one table of differences.
 
 Each composition runs in its own unprivileged network namespace, driven by Linux clients:
   - linux-sockets (the reference): the app on io_uring kernel sockets, on a dummy
@@ -146,10 +149,14 @@ def main():
     ap.add_argument('--image', default=os.path.join(b, 'kvm-x86_64/vtr/web-app/web_app_uefi.img'))
     ap.add_argument('--seconds', type=int, default=10)
     ap.add_argument('--repeat', type=int, default=3)
+    ap.add_argument('--only', help='comma-separated compositions: linux-sockets,linux-tap,uefi')
     a = ap.parse_args()
+    only = a.only.split(',') if a.only else None
     results = []
     for kind, target in (('linux-sockets', a.sockets), ('linux-tap', a.tap),
                          ('uefi', a.image)):
+        if only and kind not in only:
+            continue
         r = subprocess.run([sys.executable, __file__, '--one', kind, os.path.abspath(target),
                             str(a.seconds), str(a.repeat)], capture_output=True, text=True)
         got = [l for l in r.stdout.splitlines() if l.startswith('RESULT ')]

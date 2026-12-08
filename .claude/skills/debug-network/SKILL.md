@@ -74,7 +74,9 @@ It prints one line per step and keeps artifacts in `build/lab/<time>/`:
 
 - Lab, soak and QEMU runs are long: start them in the background and act on the
   completion notice. Don't poll with `sleep`; don't read whole captures or serial logs
-  (grep them, or Read a range).
+  (grep them, or Read a range). `tools/wait.py --file target.log --until '^ready'` blocks
+  on a target started elsewhere; `tools/soak/summary.py` reduces a soak's counter dumps to
+  gauges and trouble counters.
 
 ## 4. When it is fixed
 Add the regression test at the lowest level that shows it (simulator before lab), run

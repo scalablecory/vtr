@@ -45,8 +45,10 @@ hard-codes; test services, polling loops or debug routes in the shipped composit
 copies and timer operations per request or per packet; work done every loop pass or every
 N milliseconds regardless of load.
 
-**Claims.** For each matrix row marked implemented or met in the area: does the named
-test exist, and does it exercise the requirement or only the happy path? For each comment
+**Claims.** `tools/compliance/compliance.py check <spec>` lists claims with no test or a
+test that does not exist. For each remaining row marked implemented or met in the area
+(`compliance.py show <spec> --status met`): does the named test (`tools/check.py list`)
+exercise the requirement, or only the happy path? For each comment
 and README statement about behaviour: is it still true?
 
 ## 3. Prove it
