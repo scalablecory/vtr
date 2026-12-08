@@ -730,6 +730,32 @@ lingering-close item in section 1.
         received (the comment says orderly). 2026-12-08: the comment now says so and the
         http README lists it under Known hazards; the fix moved to phase 7 ("Carried
         from phase 6c") by the owner's rule that open items go to the next wave.
+  - Second pass, 2026-12-08, a fresh subagent over the runtime libraries (core, buffer,
+    pools, allocators, coro, executor, time, sync, async-io, random, uring, the UEFI
+    platform, pci). Findings:
+  - [ ] **Should fix: teardown resumes tasks after the executor is gone.** `exec::run`
+        returns with spawned tasks still suspended; both web-app `main()`s destroy the
+        executor before the ring, whose destructor cancels and reaps inline, resuming
+        coroutines whose deadlines disarm into a freed timer heap (ASan
+        heap-use-after-free). `tap_device`'s destructor does the same.
+  - [x] **Should fix: `task_scope::join()` double post and early return.** A child
+        spawned after the last one posted the joiner, and finished inline, posts the
+        same node again (assertion); one that suspends lets join return with a live
+        child. `join_awaiter` has no destructor to unregister. Done 2026-12-08: `spawn`
+        takes back a joiner post that has not run, `child_done` never posts a queued
+        node, the awaiter unregisters when destroyed suspended. `executor_test` "a child
+        spawned after the joiner was woken, finishing inline", "join does not return
+        while a child spawned after the wakeup lives" and "a joiner destroyed while it
+        waits is not resumed by the last child" (ASan) fail without each.
+  - [ ] Minor: time arithmetic does not saturate as its README says (`duration` +
+        `duration`, the unit constructors, `instant - instant`, `instant + negative`).
+  - [ ] Minor: comments the code contradicts: `write_owned`'s "nothing of it sent" on
+        error (uring's `MSG_WAITALL` send can fail after part of it went), `runtime.cpp`
+        "no static constructors" (`.init_array` runs, kept empty by the footprint
+        gates), `ring.cpp`'s "every pass enters" on the `COOP_TASKRUN` fallback.
+  - Carried to phase 7 (plausible or hardware-only): uring `cancel_fd` then `close`
+    when the cancel SQE is not yet submitted; `map_mmio` leaving an already-mapped GiB
+    write-back; the ExitBootServices retry calling pool services UEFI forbids.
 - [ ] The owner declares M1c. Libraries on the M1 path move to their next preview
       version with the changes in their changelogs.
 

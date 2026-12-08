@@ -23,18 +23,38 @@ public:
 
   // Starts a child now (runs until its first suspension).
   void spawn(task<void> t) noexcept {
+    // The last child may have posted the joiner, which has not run yet: with a child live
+    // again, join is not done, so take the post back (the child's end posts it again).
+    ex_->unpost(joiner_);
     ++live_;
     start_detached(std::move(t), &hook_);
   }
 
   struct join_awaiter {
     task_scope* s;
+    bool suspended = false;
+    join_awaiter(task_scope* scope) noexcept : s(scope) {}
+    join_awaiter(const join_awaiter&) = delete;
+    join_awaiter& operator=(const join_awaiter&) = delete;
+    // Destroyed while suspended (its coroutine's frame destroyed): no child may resume
+    // the dead frame.
+    ~join_awaiter() {
+      if (suspended) {
+        s->ex_->unpost(s->joiner_);
+        s->joiner_.handle = {};
+      }
+    }
     bool await_ready() const noexcept { return s->live_ == 0; }
     void await_suspend(std::coroutine_handle<> h) noexcept {
       VTR_ASSERT(!s->joiner_.handle);
       s->joiner_.handle = h;
+      suspended = true;
     }
-    void await_resume() noexcept { s->joiner_.handle = {}; }
+    void await_resume() noexcept {
+      VTR_ASSERT(s->live_ == 0);
+      s->joiner_.handle = {};
+      suspended = false;
+    }
   };
   join_awaiter join() noexcept { return {this}; }
 
@@ -44,7 +64,7 @@ private:
   };
   static void child_done(detached_hook* h) noexcept {
     task_scope* s = static_cast<hook_t*>(h)->s;
-    if (--s->live_ == 0 && s->joiner_.handle)
+    if (--s->live_ == 0 && s->joiner_.handle && !s->joiner_.queued())
       s->ex_->post(s->joiner_); // resumed by the executor, not inside the child's frame
   }
   executor* ex_;

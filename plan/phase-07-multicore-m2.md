@@ -20,6 +20,19 @@ Carried from phase 6c (the M1c adversarial review's open findings, resolved in t
       closed at once" (it is not, the old behaviour).
 - [ ] Web-app test builds: the discard and chargen sessions get idle and progress
       timeouts, with tests of a client that connects and goes silent.
+- [ ] uring: `fd_handle::close` calls `cancel_fd` then `::close`; if the cancel-by-fd SQE
+      stays unsubmitted (EAGAIN or EBUSY on enter), the kernel resolves the descriptor
+      number later, possibly to a new socket, and the old socket's operations are never
+      cancelled (its slot leaks). Fall back to per-slot cancels by `user_data`; test with
+      an enter hook that fails once plus descriptor reuse.
+- [ ] UEFI platform: `map_mmio` returns early for a GiB already mapped write-back (GiB
+      0-2 and RAM), so an MMIO BAR there (OVMF's 32-bit PCI window starts at 2 GiB)
+      relies on the firmware's MTRRs to be uncached. Map MMIO uncached at page
+      granularity, with a test of the page attributes.
+- [ ] UEFI platform: after a failed ExitBootServices the retry path calls
+      `FreePool`/`AllocatePool`, which UEFI 2.10 7.4 does not allow (only
+      `GetMemoryMap` and `ExitBootServices`). Size the map buffer with slack up front so
+      the retry needs no pool call.
 
 Organization (first, before the standalone releases fix package names and paths)
 - [ ] Group `libraries/` into sub-areas (for example `core/` for buffers, pools,

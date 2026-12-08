@@ -58,6 +58,67 @@ TEST_CASE("executor: timers fire in deadline order and scope joins") {
 }
 
 namespace {
+task<void> scope_quick() { co_return; }
+task<void> scope_slow(exec::executor& ex) { co_await ex.yield(); }
+task<void> scope_joiner(exec::task_scope& s, bool& joined, std::size_t& live_at_join) {
+  co_await s.join();
+  joined = true;
+  live_at_join = s.live();
+}
+} // namespace
+
+TEST_CASE("executor: a child spawned after the joiner was woken, finishing inline") {
+  // The last child posted the joiner; before it ran, a child that finished inline posted
+  // the same node again (the executor's double-post assertion).
+  env e;
+  exec::task_scope scope(e.ex);
+  bool joined = false;
+  std::size_t live_at_join = 99;
+  scope.spawn(scope_slow(e.ex));
+  e.ex.spawn(scope_joiner(scope, joined, live_at_join));
+  e.ex.run_ready(1); // the child ends: the joiner is posted, not yet run
+  scope.spawn(scope_quick());
+  e.ex.run_ready(8);
+  CHECK(joined);
+  CHECK_EQ(live_at_join, 0u);
+}
+
+TEST_CASE("executor: join does not return while a child spawned after the wakeup lives") {
+  // The joiner, posted by the last child, ran after a new child had started and suspended:
+  // join() returned with live() == 1.
+  env e;
+  exec::task_scope scope(e.ex);
+  bool joined = false;
+  std::size_t live_at_join = 99;
+  scope.spawn(scope_slow(e.ex));
+  e.ex.spawn(scope_joiner(scope, joined, live_at_join));
+  e.ex.run_ready(1);
+  scope.spawn(scope_slow(e.ex)); // suspends in its yield
+  e.ex.run_ready(1);
+  CHECK(!joined || live_at_join == 0u);
+  e.ex.run_ready(8);
+  CHECK(joined);
+  CHECK_EQ(live_at_join, 0u);
+}
+
+TEST_CASE("executor: a joiner destroyed while it waits is not resumed by the last child") {
+  // join_awaiter had no destructor: the last child posted the destroyed frame.
+  env e;
+  exec::task_scope scope(e.ex);
+  bool joined = false;
+  std::size_t live_at_join = 99;
+  scope.spawn(scope_slow(e.ex));
+  {
+    task<void> j = scope_joiner(scope, joined, live_at_join);
+    j.handle().resume(); // suspends in join()
+    REQUIRE(!j.handle().done());
+  } // the frame is destroyed while it waits
+  e.ex.run_ready(8); // the child ends: nothing may be posted
+  CHECK(!joined);
+  CHECK_EQ(scope.live(), 0u);
+}
+
+namespace {
 task<void> main_yield(exec::executor& ex, std::vector<std::string>& log) {
   exec::task_scope scope(ex);
   scope.spawn(yielder(ex, log, "x", 3));
