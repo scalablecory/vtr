@@ -2,9 +2,15 @@
 
 The M1 application ([M1 definition](../../plan/milestones.md#m1-definition)): it configures its address with DHCPv4 where
 the composition owns addressing, answers mDNS for `vtr.local`, and serves HTTP/1.1 with a
-greeting and its uptime. Decision 0020. For tests and measurements it also serves TCP
-discard (port 9) and chargen (port 19), two sessions each (`bulk.hpp`, decision 0022); the
-Linux builds take `--discard-port` and `--chargen-port`, so an unprivileged run outside a
+greeting and its uptime. Decision 0020. For tests and measurements the test builds also
+serve TCP discard (port 9) and chargen (port 19), two sessions each (`bulk.hpp`, decision
+0022), and the counters at `/stats`. The native builds ship without them: `web_app_tap`
+and `web_app_uefi` are the defaults, `web_app_tap_test` and `web_app_uefi_test` (defined
+`VTR_WEB_APP_TEST_SERVICES`) the builds the composition, interop and performance tests
+run. The footprint gates check that the defaults link no bulk service; `m1_linux_tap_shipped`
+and `m1_uefi_shipped` check that they refuse ports 9 and 19 and answer `/stats` with 404.
+The UEFI image still writes its counters to the serial console every 30 s. The Linux
+builds take `--discard-port` and `--chargen-port`, so an unprivileged run outside a
 namespace needs ports above 1023 for those too.
 
 - `app.hpp`: the application, written once against an environment type's capabilities.

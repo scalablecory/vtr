@@ -1,28 +1,46 @@
 # The M1 web application: one app source (app.hpp), three composition roots.
 if(VTR_FREESTANDING)
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
-  vtr_uefi_image(NAME web_app_uefi SOURCES uefi.cpp
-    DEPS x86_64-uefi http mdns dhcp netstack virtio telemetry executor pools pci)
+  # The shipped image serves the greeting only; web_app_uefi_test adds the test services
+  # (TCP discard and chargen, /stats) that the composition tests and measurements use.
+  set(uefi_deps x86_64-uefi http mdns dhcp netstack virtio telemetry executor pools pci)
+  vtr_uefi_image(NAME web_app_uefi SOURCES uefi.cpp DEPS ${uefi_deps})
+  vtr_uefi_image(NAME web_app_uefi_test SOURCES uefi.cpp DEPS ${uefi_deps})
+  target_compile_definitions(web_app_uefi_test PRIVATE VTR_WEB_APP_TEST_SERVICES)
   if(VTR_BUILD_TESTS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME m1_uefi COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
-      uefi $<TARGET_FILE_DIR:web_app_uefi>/web_app_uefi.img)
+      uefi $<TARGET_FILE_DIR:web_app_uefi_test>/web_app_uefi_test.img)
     set_tests_properties(m1_uefi PROPERTIES LABELS "netns;m1;qemu" TIMEOUT 180)
+    # The shipped image boots, takes a lease and answers HTTP and mDNS, and serves no test
+    # service.
+    add_test(NAME m1_uefi_shipped COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
+      uefi $<TARGET_FILE_DIR:web_app_uefi>/web_app_uefi.img --shipped)
+    set_tests_properties(m1_uefi_shipped PROPERTIES LABELS "netns;m1;qemu" TIMEOUT 180)
     # Interoperability and impairment (udhcpd, Avahi, wrk, Linux TCP options, tc netem).
     add_test(NAME interop_uefi COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py
-      uefi $<TARGET_FILE_DIR:web_app_uefi>/web_app_uefi.img --netem)
+      uefi $<TARGET_FILE_DIR:web_app_uefi_test>/web_app_uefi_test.img --netem)
     set_tests_properties(interop_uefi PROPERTIES LABELS "netns;m1;qemu;interop" TIMEOUT 600)
-    # M1 footprint gate: the bootable image carries no io_uring code.
+    # M1 footprint gate: the bootable image carries no io_uring code and, as shipped, no
+    # test service (the counters still go to the serial console every 30 s).
     add_test(NAME m1_footprint_uefi COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:web_app_uefi> --forbid "vtr::uring::" --forbid "io_uring"
       --forbid "format_http_date" --forbid "response_stream" --forbid "body_reader"
+      --forbid "serve_bulk" --forbid "bulk_session"
       --require "vtr::virtio::" --require "vtr::net::stack" --require "vtr::platform::")
-    set_tests_properties(m1_footprint_uefi PROPERTIES LABELS "m1;footprint")
+    add_test(NAME m1_footprint_uefi_test COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
+      $<TARGET_FILE:web_app_uefi_test> --require "serve_bulk")
+    set_tests_properties(m1_footprint_uefi m1_footprint_uefi_test PROPERTIES LABELS "m1;footprint")
   endif()
 else()
   vtr_example(NAME web_app_linux SOURCES linux_sockets.cpp DEPS http mdns uring executor telemetry pools random-linux)
-  vtr_example(NAME web_app_tap SOURCES linux_tap.cpp
-    DEPS http mdns dhcp netstack uring executor telemetry pools random-linux)
+  # As for UEFI: web_app_tap ships without the test services, web_app_tap_test has them.
+  set(tap_deps http mdns dhcp netstack uring executor telemetry pools random-linux)
+  vtr_example(NAME web_app_tap SOURCES linux_tap.cpp DEPS ${tap_deps})
+  vtr_example(NAME web_app_tap_test SOURCES linux_tap.cpp DEPS ${tap_deps})
+  if(TARGET web_app_tap_test)
+    target_compile_definitions(web_app_tap_test PRIVATE VTR_WEB_APP_TEST_SERVICES)
+  endif()
   # The simulated twin: the same app on the native stack and virtio driver over the
   # simulator (M1b item 4). m1_sim runs the link fault matrix in every preset; the
   # seven-day run (m1_sim_week, label "long") takes about 12 s optimized and minutes in
@@ -46,12 +64,15 @@ else()
     add_test(NAME m1_linux_sockets COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
       linux-sockets $<TARGET_FILE:web_app_linux>)
     add_test(NAME m1_linux_tap COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
-      linux-tap $<TARGET_FILE:web_app_tap>)
-    set_tests_properties(m1_linux_sockets m1_linux_tap PROPERTIES LABELS "netns;m1" TIMEOUT 120)
+      linux-tap $<TARGET_FILE:web_app_tap_test>)
+    add_test(NAME m1_linux_tap_shipped COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
+      linux-tap $<TARGET_FILE:web_app_tap> --shipped)
+    set_tests_properties(m1_linux_sockets m1_linux_tap m1_linux_tap_shipped PROPERTIES
+      LABELS "netns;m1" TIMEOUT 120)
     add_test(NAME interop_linux_sockets COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py linux-sockets $<TARGET_FILE:web_app_linux>)
     add_test(NAME interop_linux_tap COMMAND ${Python3_EXECUTABLE}
-      ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py linux-tap $<TARGET_FILE:web_app_tap> --netem)
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py linux-tap $<TARGET_FILE:web_app_tap_test> --netem)
     set_tests_properties(interop_linux_sockets interop_linux_tap PROPERTIES
       LABELS "netns;m1;interop" TIMEOUT 600)
     # M1 footprint gate: the Linux sockets build carries no native stack, driver, DHCP or
@@ -62,8 +83,11 @@ else()
       --require "vtr::uring::" --require "vtr::mdns::" --require "vtr::http::")
     add_test(NAME m1_footprint_tap COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:web_app_tap> --forbid "vtr::virtio::" --forbid "vtr::platform::"
-      --forbid "response_stream" --forbid "body_reader"
+      --forbid "response_stream" --forbid "body_reader" --forbid "serve_bulk" --forbid "bulk_session"
       --require "vtr::net::stack" --require "vtr::dhcp::" --require "vtr::uring::")
-    set_tests_properties(m1_footprint_linux m1_footprint_tap PROPERTIES LABELS "m1;footprint")
+    add_test(NAME m1_footprint_tap_test COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
+      $<TARGET_FILE:web_app_tap_test> --require "serve_bulk")
+    set_tests_properties(m1_footprint_linux m1_footprint_tap m1_footprint_tap_test PROPERTIES
+      LABELS "m1;footprint")
   endif()
 endif()

@@ -67,8 +67,26 @@ def wait_output(out, text, deadline):
     return False
 
 
+def check_frames(kind, addr):
+    # Every coroutine frame found a block of its size class (the app's pools, and on UEFI
+    # the platform default): none fell back to a general allocator.
+    r = subprocess.run(['curl', '-sS', '--max-time', '5', 'http://%s/stats' % addr],
+                       capture_output=True, text=True)
+    if r.returncode != 0 or '\nframes.allocated ' not in r.stdout:
+        raise RuntimeError('/stats without frame counters: %r' % r.stdout[:200])
+    for key in ('frames.fallbacks', 'platform_frames.fallbacks'):
+        m = re.search(r'\n%s (\d+)\n' % re.escape(key), r.stdout)
+        if m and int(m.group(1)) != 0:
+            lines = [l for l in r.stdout.splitlines() if 'frames.' in l]
+            raise RuntimeError('%s is %s: %s' % (key, m.group(1), ', '.join(lines)))
+    if kind == 'uefi' and '\nplatform_frames.allocated ' not in r.stdout:
+        raise RuntimeError('/stats without platform frame counters')
+
+
 def main():
     kind, target = sys.argv[1], os.path.abspath(sys.argv[2])
+    # --shipped: the default build, without the test services (discard, chargen, /stats).
+    shipped = '--shipped' in sys.argv[3:]
     netns.reexec_in_netns()
     logs = []
     procs = []
@@ -150,20 +168,22 @@ def main():
         r.read()
         if r.status != 501:
             raise RuntimeError('http.client BREW /: %d' % r.status)
+        if shipped:
+            # No /stats route, and nothing listening on the discard and chargen ports.
+            c.request('GET', '/stats')
+            r = c.getresponse()
+            r.read()
+            if r.status != 404:
+                raise RuntimeError('shipped build serves /stats: %d' % r.status)
+            for port in (9, 19):
+                try:
+                    socket.create_connection((addr, port), timeout=3).close()
+                except ConnectionRefusedError:
+                    continue
+                raise RuntimeError('shipped build accepts TCP port %d' % port)
         c.close()
-        # Every coroutine frame found a block of its size class (the app's pools, and on
-        # UEFI the platform default): none fell back to a general allocator.
-        r = subprocess.run(['curl', '-sS', '--max-time', '5', 'http://%s/stats' % addr],
-                           capture_output=True, text=True)
-        if r.returncode != 0 or '\nframes.allocated ' not in r.stdout:
-            raise RuntimeError('/stats without frame counters: %r' % r.stdout[:200])
-        for key in ('frames.fallbacks', 'platform_frames.fallbacks'):
-            m = re.search(r'\n%s (\d+)\n' % re.escape(key), r.stdout)
-            if m and int(m.group(1)) != 0:
-                lines = [l for l in r.stdout.splitlines() if 'frames.' in l]
-                raise RuntimeError('%s is %s: %s' % (key, m.group(1), ', '.join(lines)))
-        if kind == 'uefi' and '\nplatform_frames.allocated ' not in r.stdout:
-            raise RuntimeError('/stats without platform frame counters')
+        if not shipped:
+            check_frames(kind, addr)
         # ICMP echo and a 404 through the same path.
         if kind != 'linux-sockets':
             subprocess.run(['ping', '-c', '1', '-W', '2', addr], check=True, capture_output=True)

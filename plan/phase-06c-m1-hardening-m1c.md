@@ -291,10 +291,19 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       sizes are the composition's choice` (200 connections, one listener, no UDP),
       `uring: operations in flight are bounded by the ring's size`, and in `m1_sim_stats`,
       every app connection has a receive shift of 2.
-- [ ] **Test services in the shipped image.** The UEFI and TAP compositions always serve
+- [x] **Test services in the shipped image.** The UEFI and TAP compositions always serve
       TCP discard, chargen and `/stats`. Make them a build option, off in the default
       image, on in the test images; footprint gate for the default. (Owner, 2026-12-07:
-      changes decision 0022 "Bulk services in the M1 app".)
+      changes decision 0022 "Bulk services in the M1 app".) Done 2026-12-08:
+      `VTR_WEB_APP_TEST_SERVICES` builds `web_app_tap_test` and `web_app_uefi_test`
+      (used by the composition, interop and performance tests); the defaults
+      `web_app_tap` and `web_app_uefi` have none of the three. The footprint gates forbid
+      `serve_bulk` and `bulk_session` in the defaults and require them in the test
+      builds, so the pattern is known to match. `m1_linux_tap_shipped` and
+      `m1_uefi_shipped` boot the defaults: DHCP, mDNS and HTTP work, ports 9 and 19 are
+      refused, and `/stats` is a 404. The `--shipped` checks fail against a test build.
+      The UEFI image is 224 KiB shipped, 239 KiB with the test services. The Linux
+      sockets build keeps them; it is a development process, not a shipped image.
 - [ ] **virtio `DEVICE_NEEDS_RESET`.** Read the status bit on the config-change interrupt
       and in `link_changed()`; a device in that state is reported as link down, counted,
       and its in-flight buffers are released after reset. Test with the simulated device.

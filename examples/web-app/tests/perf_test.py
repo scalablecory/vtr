@@ -145,8 +145,9 @@ def main():
     ap = argparse.ArgumentParser()
     b = os.path.join(ROOT, 'build')
     ap.add_argument('--sockets', default=os.path.join(b, 'linux-clang/vtr/web-app/web_app_linux'))
-    ap.add_argument('--tap', default=os.path.join(b, 'linux-clang/vtr/web-app/web_app_tap'))
-    ap.add_argument('--image', default=os.path.join(b, 'kvm-x86_64/vtr/web-app/web_app_uefi.img'))
+    # The test builds: the measurements use chargen, discard and /stats.
+    ap.add_argument('--tap', default=os.path.join(b, 'linux-clang/vtr/web-app/web_app_tap_test'))
+    ap.add_argument('--image', default=os.path.join(b, 'kvm-x86_64/vtr/web-app/web_app_uefi_test.img'))
     ap.add_argument('--seconds', type=int, default=10)
     ap.add_argument('--repeat', type=int, default=3)
     ap.add_argument('--only', help='comma-separated compositions: linux-sockets,linux-tap,uefi')

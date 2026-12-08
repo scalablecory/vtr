@@ -24,8 +24,10 @@ understand it, so it stays fixed.
 
 ## 2. The lab: a real composition in a namespace
 ```sh
-tools/check.py build                      # web_app_tap, web_app_linux
-tools/check.py build -p kvm-x86_64        # web_app_uefi.img
+tools/check.py build                      # web_app_tap, web_app_linux (and *_test)
+tools/check.py build -p kvm-x86_64        # web_app_uefi.img, web_app_uefi_test.img
+# The shipped builds have no discard, chargen or /stats: use web_app_tap_test or
+# web_app_uefi_test.img when you need them.
 tools/netns/m1_lab.py --tap-binary build/linux-gcc/vtr/web-app/web_app_tap --capture \
     --run 'curl -sS http://{addr}/' --run 'ping -c1 -W2 {addr}'
 tools/netns/m1_lab.py --image build/kvm-x86_64/vtr/web-app/web_app_uefi.img --capture \

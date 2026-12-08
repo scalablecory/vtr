@@ -42,16 +42,19 @@ struct env {
   net::tcp_listener& listener;
   net::udp_socket& mdns;
   dhcp_client& dhcp;
+  const nic_type& nic;
+#ifdef VTR_WEB_APP_TEST_SERVICES
+  // The test image (web_app_uefi_test) also serves TCP discard, chargen and /stats.
   net::tcp_listener& discard;
   net::tcp_listener& chargen;
-  const nic_type& nic;
-
   static constexpr bool stats_route = true;
+  net::tcp_listener& discard_listener() { return discard; }
+  net::tcp_listener& chargen_listener() { return chargen; }
+#endif
+
   exec::executor& timers() { return ex; }
   exec::executor& spawner() { return ex; }
   net::tcp_listener& http_listener() { return listener; }
-  net::tcp_listener& discard_listener() { return discard; }
-  net::tcp_listener& chargen_listener() { return chargen; }
   net::udp_socket& mdns_socket() { return mdns; }
   io::ipv4_address address() const noexcept { return st.interface().address; }
   bool on_link(io::ipv4_address a) const noexcept { return st.interface().on_link(a); }
@@ -230,17 +233,25 @@ int vtr::platform::app_main() noexcept {
   auto listener = st.tcp_listen(80);
   auto mdns_sock = st.udp_bind(mdns::port);
   auto dhcp_sock = st.udp_bind(dhcp::client_port);
+  if (!listener || !mdns_sock || !dhcp_sock)
+    return 1;
+#ifdef VTR_WEB_APP_TEST_SERVICES
   auto discard = st.tcp_listen(9);  // TCP discard (RFC 863)
   auto chargen = st.tcp_listen(19); // TCP chargen (RFC 864)
-  if (!listener || !mdns_sock || !dhcp_sock || !discard || !chargen)
+  if (!discard || !chargen)
     return 1;
+#endif
   st.join_group(mdns::group);
   net::dhcp_host_adapter host(st);
   dhcp::config dc{.seed = new_key()};
   dc.hostname = "vtr";
   static dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc);
   net::report_address_loss(st, dhcp);
-  static env e{ex, st, *listener, *mdns_sock, dhcp, *discard, *chargen, nic};
+#ifdef VTR_WEB_APP_TEST_SERVICES
+  static env e{ex, st, *listener, *mdns_sock, dhcp, nic, *discard, *chargen};
+#else
+  static env e{ex, st, *listener, *mdns_sock, dhcp, nic};
+#endif
   static web_app::app<env> a(e);
   io::cancel_source stop;
   platform::idle_source idle;

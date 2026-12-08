@@ -70,17 +70,20 @@ struct env {
   net::udp_socket& mdns;
   dhcp_client& dhcp;
   const char* host;
-  net::tcp_listener& discard;
-  net::tcp_listener& chargen;
   const uring::ring& ring;
   const uring::tap_device& tap;
-
+#ifdef VTR_WEB_APP_TEST_SERVICES
+  // The test build (web_app_tap_test) also serves TCP discard, chargen and /stats.
+  net::tcp_listener& discard;
+  net::tcp_listener& chargen;
   static constexpr bool stats_route = true;
+  net::tcp_listener& discard_listener() { return discard; }
+  net::tcp_listener& chargen_listener() { return chargen; }
+#endif
+
   exec::executor& timers() { return ex; }
   exec::executor& spawner() { return ex; }
   net::tcp_listener& http_listener() { return listener; }
-  net::tcp_listener& discard_listener() { return discard; }
-  net::tcp_listener& chargen_listener() { return chargen; }
   net::udp_socket& mdns_socket() { return mdns; }
   io::ipv4_address address() const noexcept { return st.interface().address; }
   bool on_link(io::ipv4_address a) const noexcept { return st.interface().on_link(a); }
@@ -161,10 +164,14 @@ int main(int argc, char** argv) {
   auto listener = st.tcp_listen(opt.port);
   auto mdns_sock = st.udp_bind(mdns::port);
   auto dhcp_sock = st.udp_bind(dhcp::client_port);
+  if (!listener || !mdns_sock || !dhcp_sock)
+    return 1;
+#ifdef VTR_WEB_APP_TEST_SERVICES
   auto discard = st.tcp_listen(opt.discard_port);
   auto chargen = st.tcp_listen(opt.chargen_port);
-  if (!listener || !mdns_sock || !dhcp_sock || !discard || !chargen)
+  if (!discard || !chargen)
     return 1;
+#endif
   st.join_group(mdns::group);
   net::dhcp_host_adapter host(st);
   dhcp::config dc{.seed = lh::new_key()};
@@ -173,7 +180,11 @@ int main(int argc, char** argv) {
   dc.release_on_stop = opt.lease_file == nullptr;
   dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc, file_lease_store{opt.lease_file});
   net::report_address_loss(st, dhcp);
-  env e{ex, st, *listener, *mdns_sock, dhcp, opt.hostname, *discard, *chargen, ring, *tap};
+#ifdef VTR_WEB_APP_TEST_SERVICES
+  env e{ex, st, *listener, *mdns_sock, dhcp, opt.hostname, ring, *tap, *discard, *chargen};
+#else
+  env e{ex, st, *listener, *mdns_sock, dhcp, opt.hostname, ring, *tap};
+#endif
   web_app::app<env> a(e);
   lh::say("ready port %u\n", static_cast<unsigned>(opt.port));
   io::cancel_source stop;
