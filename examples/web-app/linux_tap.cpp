@@ -83,6 +83,7 @@ struct env {
   net::tcp_listener& chargen_listener() { return chargen; }
   net::udp_socket& mdns_socket() { return mdns; }
   io::ipv4_address address() const noexcept { return st.interface().address; }
+  bool on_link(io::ipv4_address a) const noexcept { return st.interface().on_link(a); }
   buffer_pool& conn_pool() { return ::conn_pool; }
   buffer_pool& resp_pool() { return ::resp_pool; }
   buffer_pool& mdns_pool() { return ::mdns_pool; }
@@ -167,6 +168,7 @@ int main(int argc, char** argv) {
   // With a lease file, stopping keeps the lease for the next start instead of releasing it.
   dc.release_on_stop = opt.lease_file == nullptr;
   dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc, file_lease_store{opt.lease_file});
+  net::report_address_loss(st, dhcp);
   env e{ex, st, *listener, *mdns_sock, dhcp, opt.hostname, *discard, *chargen, ring, *tap};
   web_app::app<env> a(e);
   lh::say("ready port %u\n", static_cast<unsigned>(opt.port));

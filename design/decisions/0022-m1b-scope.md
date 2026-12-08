@@ -159,13 +159,36 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   the unicast RELEASE can resolve; on link loss the client keeps the lease and verifies it
   on link return (INIT-REBOOT with the known address, RFC 2131 3.2 and 4.4.2), so a move
   to another network gets a NAK and a fresh lease, and silence keeps a lease that is still
-  running.
-- **mDNS**: goodbye packets (TTL 0, no cache-flush bit) on stop, before a rename and on an
-  address change; NSEC for the record types we do not have on our name, and as additional
+  running. No random 1-10 s wait before the first DISCOVER (RFC 2131 4.4.1, SHOULD): it
+  would add up to 10 s to every boot, and the random xid, backoff jitter and RFC 5227
+  probe delays already desynchronize clients that start together. An offered address is
+  probed as RFC 5227 2.1.1 says (a random wait up to 1 s, three probes 1-2 s apart, 2 s
+  for late answers), which puts about 5 s between the ACK and binding; the boot-to-ready
+  target allows for it.
+- **VirtIO DEVICE_NEEDS_RESET** (VIRTIO 1.2 2.1.1, SHOULD NOT): the driver does not watch
+  the bit; recovering would need a re-initialization that the compositions do not do, and
+  QEMU's network device never sets it. A device in that state stops completing buffers,
+  which the stack sees as a dead link.
+- **Ephemeral ports**: 49152-65535, the dynamic range of RFC 6335, not the whole of
+  1024-65535 that RFC 6056 3.2 recommends (SHOULD): a composition may bind service ports
+  after it has started connecting, and the dynamic range keeps clear of them (Windows and
+  FreeBSD do the same). Listening ports are never handed out.
+- **Address conflicts** (RFC 5227 2.4): the stack defends its address once; a second
+  conflict within 10 s resets its TCP connections, unconfigures the interface and calls
+  an address-lost hook, through which the DHCP client starts over.
+- **mDNS**: goodbye packets (TTL 0, no cache-flush bit) on stop, before a rename and when
+  the address goes away, not when it changes (the cache-flush bit of the announcements
+  replaces it, RFC 6762 8.4); NSEC for the record types we do not have on our name, and as additional
   data with A answers (RFC 6762 6.1); a conflict seen after probing re-probes the same name
   (RFC 6762 9); a lost simultaneous-probe tie-break waits 1 s and probes again (8.2); only a
   response defending the name while we probe renames us. Renames are at least 1 s apart,
   which keeps under 8.1's 15-conflicts-in-10-s limit without a separate counter.
+  Unmet SHOULDs of RFC 6762 (2026-12-07 matrix): QU questions are always answered by
+  unicast, never multicast when the record was not multicast recently (5.4; multicast
+  answers to QM questions keep caches fresh); unicast answers leave with the stack's TTL,
+  not 255 (11; only 2004 draft queriers check it, and a per-socket TTL would be a
+  stack feature for one caller); names are not compressed (18.14; each message names one
+  record set).
 - **Table hashing** (closes the decision 0019 deviation): connections are found through an
   open-addressing index keyed with SipHash-2-4 under a subkey of the stack secret, so a
   remote peer cannot choose four-tuples that collide. The neighbor cache stays a 16-entry

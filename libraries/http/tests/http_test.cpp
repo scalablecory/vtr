@@ -85,6 +85,16 @@ TEST_CASE("http: rejects ambiguous framing and malformed heads") {
       {"GET /\x01 HTTP/1.1\r\nHost: a\r\n\r\n", 400},
       {"GET / HTTP/1.1\r\nHost: a\r\nExpect: 200-ok\r\n\r\n", 417},
       {"GET / HTTP/1.1\r\nHost: a\r\nX: \x7f\r\n\r\n", 400},
+      // RFC 9112 6.1: a final chunked after a coding we lack is unsupported, not unframed.
+      {"POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: gzip, chunked\r\n\r\n", 501},
+      // RFC 9112 3.2: an invalid Host value; userinfo in an absolute-form target.
+      {"GET / HTTP/1.1\r\nHost: a b\r\n\r\n", 400},
+      {"GET / HTTP/1.1\r\nHost: a/b\r\n\r\n", 400},
+      {"GET http://u@b/ HTTP/1.1\r\nHost: b\r\n\r\n", 400},
+      // RFC 9110 9.3.6: CONNECT needs a port.
+      {"CONNECT a: HTTP/1.1\r\nHost: a\r\n\r\n", 400},
+      {"CONNECT a HTTP/1.1\r\nHost: a\r\n\r\n", 400},
+      {"CONNECT a:99999 HTTP/1.1\r\nHost: a\r\n\r\n", 400},
   };
   for (auto& c : cases) {
     const auto got = reject_status(c.req);
@@ -102,11 +112,21 @@ TEST_CASE("http: rejects ambiguous framing and malformed heads") {
   // Incomplete but already over the limit fails early.
   std::string partial = "GET / HTTP/1.1\r\nX: " + std::string(9000, 'a');
   CHECK_EQ(reject_status(partial), 431);
+  // A request line over the limit is a target too long for us (RFC 9112 3: 414).
+  CHECK_EQ(reject_status("GET /" + std::string(9000, 'a') + " HTTP/1.1\r\nHost: a\r\n\r\n"), 414);
+  CHECK_EQ(reject_status("GET /" + std::string(9000, 'a')), 414);
   // HTTP/1.0 without Host is fine, and not persistent unless asked.
   http::head_parser p;
   http::request_head h;
   CHECK(parse_all("GET / HTTP/1.0\r\n\r\n", h, p) == head_state::complete);
   CHECK(!h.keep_alive);
+  // Absolute-form: the target's authority replaces Host (RFC 9112 3.2.2).
+  p.reset();
+  CHECK(parse_all("GET http://b.example:81/x?y HTTP/1.1\r\nHost: a\r\n\r\n", h, p) ==
+        head_state::complete);
+  CHECK(h.host == "b.example:81");
+  p.reset();
+  CHECK(parse_all("GET / HTTP/1.1\r\nHost: [::1]:8080\r\n\r\n", h, p) == head_state::complete);
 }
 
 TEST_CASE("http: chunked decoding across segmentation and its limits") {
@@ -160,6 +180,12 @@ struct echo_handler {
     }
     if (rq.path() == "/close")
       rs.close = true;
+    if (rq.path() == "/nocontent")
+      rs.status = 204; // what the handler writes after this is dropped
+    if (rq.path() == "/notmodified")
+      rs.status = 304;
+    if (rq.path() == "/reset")
+      rs.status = 205;
     rs.add_field("X-Path", rq.path());
     rs.write(rq.method());
     rs.write(" ");
@@ -563,6 +589,13 @@ struct stream_handler {
       (void)co_await out.write("ignored\n");
       co_return;
     }
+    if (path == "/nocontent") {
+      out.status = 204;
+      (void)co_await out.write("dropped");
+      (void)co_await out.flush();
+      (void)co_await out.write("dropped too");
+      co_return;
+    }
     if (path == "/big") {
       // 100 000 bytes in pieces of 999: more than any one response buffer.
       std::string piece(999, 'x');
@@ -787,4 +820,45 @@ TEST_CASE("http: SIMD and portable scans agree, at every alignment and boundary"
     s.pop_back();
     CHECK_EQ(http::detail::find_head_end(s, 0), http::detail::not_found);
   }
+}
+
+TEST_CASE("http: 204 and 304 responses carry no content or framing fields") {
+  // RFC 9110 6.4.1, 8.6 and RFC 9112 6.1. The connection stays usable afterwards.
+  fixture f;
+  std::string reply;
+  REQUIRE(f.run(exchange(f,
+                         "GET /nocontent HTTP/1.1\r\nHost: a\r\n\r\n"
+                         "GET /notmodified HTTP/1.1\r\nHost: a\r\n\r\n"
+                         "GET /x HTTP/1.1\r\nHost: a\r\n\r\n",
+                         &reply)));
+  const auto second = reply.find("HTTP/1.1 304");
+  const auto third = reply.find("HTTP/1.1 200");
+  REQUIRE(reply.starts_with("HTTP/1.1 204 No Content\r\n"));
+  REQUIRE(second != std::string::npos && third != std::string::npos && second < third);
+  const std::string first_two = reply.substr(0, third);
+  CHECK(first_two.find("Content-Length") == std::string::npos);
+  CHECK(first_two.find("Transfer-Encoding") == std::string::npos);
+  CHECK(first_two.find("GET") == std::string::npos); // no body
+  CHECK(reply.substr(second).find("\r\n\r\nHTTP/1.1 200") != std::string::npos);
+  CHECK(reply.ends_with("GET /x 0 "));
+  // 205: no content, but framed with Content-Length: 0 (RFC 9110 15.3.6, RFC 9112 6.3).
+  fixture f2;
+  std::string reset;
+  REQUIRE(f2.run(exchange(f2, "GET /reset HTTP/1.1\r\nHost: a\r\n\r\n", &reset)));
+  CHECK(reset.starts_with("HTTP/1.1 205 Reset Content\r\n"));
+  CHECK(reset.find("\r\nContent-Length: 0\r\n") != std::string::npos);
+  CHECK(reset.ends_with("\r\n\r\n"));
+  // A streaming handler's 204: nothing it writes is sent, and nothing is chunked.
+  sfixture g;
+  std::string streamed;
+  REQUIRE(g.run(exchange(g,
+                         "GET /nocontent HTTP/1.1\r\nHost: a\r\n\r\n"
+                         "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\nhi",
+                         &streamed)));
+  REQUIRE(streamed.starts_with("HTTP/1.1 204 No Content\r\n"));
+  const auto next = streamed.find("HTTP/1.1 200");
+  REQUIRE(next != std::string::npos);
+  CHECK(streamed.substr(0, next).find("dropped") == std::string::npos);
+  CHECK(streamed.substr(0, next).find("Transfer-Encoding") == std::string::npos);
+  CHECK(streamed.substr(0, next).ends_with("\r\n\r\n"));
 }

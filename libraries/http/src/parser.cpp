@@ -73,14 +73,36 @@ head_state head_parser::feed(std::span<const char> data, const limits& lim,
       i != detail::not_found) {
     end_ = i + 4;
     if (end_ - start_ > lim.max_head)
-      return fail(431, "request head too large");
+      return too_large({data.data() + start_, end_ - start_}, lim);
     return parse({data.data() + start_, end_ - start_}, lim, out);
   }
   scanned_ = data.size();
   if (scanned_ - start_ > lim.max_head)
-    return fail(431, "request head too large");
+    return too_large({data.data() + start_, scanned_ - start_}, lim);
   return head_state::incomplete;
 }
+
+// A head over the limit whose request line alone does not fit is a request-target longer
+// than we parse: 414 (RFC 9112 3); otherwise the fields are too large: 431.
+head_state head_parser::too_large(std::string_view head, const limits& lim) noexcept {
+  const std::size_t line_end = detail::find_crlf(head, 0);
+  if (line_end == detail::not_found || line_end >= lim.max_head)
+    return fail(414, "request target too long");
+  return fail(431, "request head too large");
+}
+
+namespace {
+// RFC 9110 7.2: Host = uri-host [ ":" port ], uri-host a reg-name, IPv4 or IP literal.
+bool valid_host(std::string_view h) noexcept {
+  for (char c : h) {
+    const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                    std::string_view("-._~%!$&'()*+,;=:[]").find(c) != std::string_view::npos;
+    if (!ok)
+      return false;
+  }
+  return true;
+}
+} // namespace
 
 head_state head_parser::parse(std::string_view head, const limits& lim,
                               request_head& out) noexcept {
@@ -115,7 +137,8 @@ head_state head_parser::parse(std::string_view head, const limits& lim,
   out.version_minor = static_cast<std::uint8_t>(version[7] - '0');
   out.keep_alive = out.version_minor >= 1;
 
-  bool have_length = false, have_te = false, chunked = false, te_other = false;
+  bool have_length = false, have_te = false, chunked = false, after_chunked = false,
+       te_other = false;
   unsigned hosts = 0;
   std::size_t pos = line_end + 2;
   for (;;) {
@@ -161,7 +184,7 @@ head_state head_parser::parse(std::string_view head, const limits& lim,
       have_te = true;
       each_list_item(value, [&](std::string_view coding) {
         if (chunked)
-          te_other = true; // anything after chunked, including a second chunked
+          after_chunked = true; // anything after chunked, including a second chunked
         else if (iequal(coding, "chunked"))
           chunked = true;
         else if (!coding.empty())
@@ -187,15 +210,43 @@ head_state head_parser::parse(std::string_view head, const limits& lim,
     return fail(400, hosts ? "multiple host fields" : "missing host");
   if (hosts > 1)
     return fail(400, "multiple host fields");
+  if (!valid_host(out.host))
+    return fail(400, "invalid host");
+  // CONNECT takes authority-form, host and a port (RFC 9110 9.3.6: 400 for an empty or
+  // invalid port).
+  if (out.method == "CONNECT") {
+    const auto colon = out.target.rfind(':');
+    const std::string_view port =
+        colon == std::string_view::npos ? std::string_view{} : out.target.substr(colon + 1);
+    std::uint64_t p = 0;
+    if (colon == 0 || port.empty() || port.size() > 5 || !parse_decimal(port, p) || p == 0 ||
+        p > 65535 || !valid_host(out.target))
+      return fail(400, "invalid CONNECT target");
+  }
+  // Absolute-form: the target's authority is the host; the Host field is ignored (RFC 9112
+  // 3.2.2). Userinfo in it is an error (RFC 9110 4.2.4).
+  if (const auto scheme = out.target.find("://");
+      scheme != std::string_view::npos && out.target[0] != '/') {
+    std::string_view authority = out.target.substr(scheme + 3);
+    authority = authority.substr(0, authority.find_first_of("/?#"));
+    if (authority.empty() || authority.find('@') != std::string_view::npos ||
+        !valid_host(authority))
+      return fail(400, "invalid request target");
+    out.host = authority;
+  }
   if (have_te) {
     if (out.version_minor == 0)
       return fail(400, "transfer-encoding in HTTP/1.0");
     if (have_length)
       return fail(400, "both transfer-encoding and content-length");
-    if (!chunked && te_other)
+    // Chunked not final: the length cannot be determined (RFC 9112 6.3, MUST 400). Final
+    // chunked after codings we do not implement: 501 (6.1).
+    if (!chunked || after_chunked)
+      return fail(te_other && !chunked ? 501 : 400, te_other && !chunked
+                                                        ? "unsupported transfer coding"
+                                                        : "chunked must be the final coding");
+    if (te_other)
       return fail(501, "unsupported transfer coding");
-    if (te_other || !chunked)
-      return fail(400, "chunked must be the final coding");
     out.body = framing::chunked;
   } else if (have_length) {
     if (out.content_length > lim.max_body)
@@ -400,6 +451,8 @@ std::string_view reason_phrase(std::uint16_t s) noexcept {
     return "Created";
   case 204:
     return "No Content";
+  case 205:
+    return "Reset Content";
   case 301:
     return "Moved Permanently";
   case 304:

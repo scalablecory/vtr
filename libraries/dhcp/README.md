@@ -8,12 +8,18 @@ generic over any `io::datagram_socket` bound to port 68, any `io::timer_service`
 `dhcp_host` that applies leases and probes addresses (`net::dhcp_host_adapter` for the
 native stack), and an optional `lease_store`.
 
-States: INIT, SELECTING, REQUESTING, address probe (RFC 5227 ARP probe, DECLINE on
-conflict, 10 s back-off), BOUND, RENEWING (unicast to the server at T1), REBINDING
+States: INIT, SELECTING, REQUESTING, address probe (RFC 5227 2.1.1: a random wait up to
+1 s, three ARP probes 1-2 s apart, 2 s for late answers; DECLINE on conflict, 10 s
+back-off, 60 s after ten conflicts), BOUND, RENEWING (unicast to the server at T1), REBINDING
 (broadcast at T2), expiry (interface unconfigured, back to INIT), and INIT-REBOOT /
 REBOOTING (RFC 2131 3.2) to confirm a known address. Retransmission backs off
 exponentially from 4 s to 64 s with +/-1 s jitter. NAKs restart from INIT. Transaction IDs
-and jitter come from a generator keyed by `config::seed` (no default).
+and jitter come from a generator keyed by `config::seed` (no default). T1 and T2 default to
+0.5 and 0.875 of the lease with a random fuzz, and server values out of order are
+replaced by the defaults. `address_lost()` (wired to the stack's address-lost hook with
+`net::report_address_loss`) drops a lease another host took and starts over.
+Requirement-level status: `research/protocols/compliance/rfc2131.md`, `rfc2132.md` and
+`rfc5227.md`.
 
 - **Lease storage:** a `Store` (`load`, `save`, `clear`) makes the client start with
   INIT-REBOOT for the stored address. The default `no_lease_store` compiles that path out.

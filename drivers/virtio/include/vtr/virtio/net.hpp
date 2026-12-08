@@ -22,6 +22,7 @@
 // interrupt vector).
 #pragma once
 
+#include <bit>
 #include <coroutine>
 #include <cstring>
 #include <expected>
@@ -70,7 +71,8 @@ enum class init_error : std::uint8_t {
   features_rejected,
   queue_unavailable,
   no_memory,
-  no_buffers
+  no_buffers,
+  vector_rejected // an MSI-X vector the device did not take
 };
 
 template <transport T, class Dma>
@@ -109,7 +111,8 @@ public:
     if (!(t.status() & status::features_ok))
       return fail(init_error::features_rejected);
 
-    std::uint16_t n = cfg.queue_size > max_queue ? max_queue : cfg.queue_size;
+    // A power of two (4.1.4.3.2), at most what both queues allow.
+    std::uint16_t n = std::bit_floor(cfg.queue_size > max_queue ? max_queue : cfg.queue_size);
     for (std::uint16_t q = 0; q < 2; ++q) {
       const std::uint16_t m = t.queue_max(q);
       if (m == 0)
@@ -129,14 +132,20 @@ public:
     hdrs_ = mem.data() + 2 * qbytes; // rx headers, then tx headers, 16 bytes apart
     std::memset(hdrs_, 0, std::size_t{slots_} * 32);
     tx_.set_interrupts(cfg.tx_vector != no_vector);
-    setup(t, 0, rx_, cfg.rx_vector);
-    setup(t, 1, tx_, cfg.tx_vector);
-    t.set_config_vector((features_ & feature::net_status) ? cfg.config_vector : no_vector);
+    if (!setup(t, 0, rx_, cfg.rx_vector) || !setup(t, 1, tx_, cfg.tx_vector) ||
+        !t.set_config_vector((features_ & feature::net_status) ? cfg.config_vector : no_vector))
+      return fail(init_error::vector_rejected);
 
-    if (features_ & feature::net_mac)
-      for (std::uint16_t i = 0; i < 6; ++i)
-        mac_.bytes[i] = t.config8(i);
-    else
+    if (features_ & feature::net_mac) {
+      // Six fields, read until the configuration generation is the same before and after
+      // (2.5.1), so a change in between is not half seen.
+      for (std::uint8_t before = 0, after = 1; before != after;) {
+        before = t.config_generation();
+        for (std::uint16_t i = 0; i < 6; ++i)
+          mac_.bytes[i] = t.config8(i);
+        after = t.config_generation();
+      }
+    } else
       mac_ = {{0x02, 0x76, 0x74, 0x72, 0x00, 0x00}};
 
     tx_free_count_ = 0;
@@ -308,10 +317,12 @@ private:
     t_ = nullptr;
     return std::unexpected(e);
   }
-  void setup(T& t, std::uint16_t q, split_queue& vq, std::uint16_t vector) noexcept {
-    t.setup_queue(q, vq.size(), Dma::address_of(vq.desc_area()), Dma::address_of(vq.avail_area()),
-                  Dma::address_of(vq.used_area()), vector);
+  bool setup(T& t, std::uint16_t q, split_queue& vq, std::uint16_t vector) noexcept {
+    const bool ok =
+        t.setup_queue(q, vq.size(), Dma::address_of(vq.desc_area()),
+                      Dma::address_of(vq.avail_area()), Dma::address_of(vq.used_area()), vector);
     t.enable_queue(q);
+    return ok;
   }
   void kick(split_queue& vq, std::uint16_t q) noexcept {
     if (vq.needs_notify()) {
@@ -342,8 +353,7 @@ private:
   bool read_link() const noexcept {
     if (!(features_ & feature::net_status))
       return true;
-    const auto lo = t_->config8(6), hi = t_->config8(7); // le16 status after the MAC
-    return ((lo | (hi << 8)) & net_s_link_up) != 0;
+    return (t_->config16(6) & net_s_link_up) != 0; // le16 status after the MAC
   }
   // Asks the device to complete the TCP or UDP checksum of an IPv4 frame (the stack wrote
   // the pseudo-header sum when capabilities() said tx_checksum_offload). Other frames,

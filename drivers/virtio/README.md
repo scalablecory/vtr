@@ -44,6 +44,11 @@ Negotiated when the device offers them, each with the software path kept:
   interrupt (`net_config::config_vector`). The UEFI web app forwards it to DHCP (lease
   confirmed by INIT-REBOOT on return) and mDNS (probe and announce again).
 
+Configuration fields are read at their own width and the MAC under an unchanged
+configuration generation; MSI-X vectors outside the table, or ones the device does not
+take, fail `init` with `init_error::vector_rejected`; the queue size is rounded down to a
+power of two. Requirement-level status: `research/protocols/compliance/virtio-1.2.md`.
+
 ## Locality and concurrency
 Single core. Interrupts (MSI-X entry `rx_vector`, and `config_vector` for link changes)
 only need to wake the core; the run loop polls the driver. Transmit interrupts are

@@ -87,6 +87,21 @@ TEST_CASE("virtio: initializes, negotiates VERSION_1 and MAC, and fills the rece
   legacy.features = virtio::feature::net_mac;
   fixture h(legacy);
   CHECK(!h.ok);
+  // VIRTIO 1.2: a queue size that is not a power of two is rounded down (4.1.4.3.2); a
+  // configuration change while the MAC is read makes the driver read it again (2.5.1); an
+  // MSI-X vector the device does not take fails initialization (4.1.5.1.2.2).
+  sim_net_device::options moving;
+  moving.config_changes_once = true;
+  fixture m(moving, 200);
+  REQUIRE(m.ok);
+  CHECK_EQ(m.rx_pool.available(), 160u - 64u); // 128 entries, 64 receive slots
+  CHECK_EQ(m.dev.generation_reads, 4u);
+  CHECK(m.drv.mac() == io::mac_address{{0x52, 0x54, 0x00, 0x12, 0x34, 0x56}});
+  sim_net_device::options few;
+  few.msix_vectors = 0;
+  fixture v(few);
+  CHECK(!v.ok);
+  CHECK_EQ(v.rx_pool.available(), 160u);
 }
 
 TEST_CASE("virtio: passes the packet device contract") {

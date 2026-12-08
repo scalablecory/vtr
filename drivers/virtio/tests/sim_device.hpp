@@ -36,7 +36,10 @@ public:
     bool reverse_tx_completion = false; // complete transmissions out of order
     bool corrupt_used_ids = false;      // report used ids that were never posted
     bool record_tx = true;              // keep transmitted frames in `sent` (benchmarks: no)
+    std::uint16_t msix_vectors = 4;     // vectors the device takes
+    bool config_changes_once = false;   // the generation moves during the first config read
   };
+  unsigned generation_reads = 0;
   sim_net_device() : o_() {}
   explicit sim_net_device(options o) : o_(o) {}
 
@@ -60,7 +63,7 @@ public:
   std::uint64_t device_features() noexcept { return o_.features; }
   void set_driver_features(std::uint64_t f) noexcept { driver_features = f; }
   std::uint16_t queue_max(std::uint16_t q) noexcept { return q < 2 ? o_.queue_max : 0; }
-  void setup_queue(std::uint16_t q, std::uint16_t size, std::uint64_t d, std::uint64_t a,
+  bool setup_queue(std::uint16_t q, std::uint16_t size, std::uint64_t d, std::uint64_t a,
                    std::uint64_t u, std::uint16_t vector) noexcept {
     auto& s = q_[q];
     s.size = size;
@@ -68,9 +71,10 @@ public:
     s.avail = reinterpret_cast<std::uint16_t*>(a);
     s.used = reinterpret_cast<std::uint16_t*>(u);
     s.vector = vector;
+    return vector == no_vector || vector < o_.msix_vectors;
   }
   void enable_queue(std::uint16_t q) noexcept { q_[q].enabled = true; }
-  void set_config_vector(std::uint16_t) noexcept {}
+  bool set_config_vector(std::uint16_t v) noexcept { return v == no_vector || v < o_.msix_vectors; }
   void notify(std::uint16_t q) noexcept {
     ++notifications;
     if (q == 1)
@@ -80,6 +84,17 @@ public:
     if (off < 6)
       return mac[off];
     return off == 6 && link ? 1 : 0; // status: VIRTIO_NET_S_LINK_UP
+  }
+  std::uint16_t config16(std::uint16_t off) noexcept {
+    return static_cast<std::uint16_t>(config8(off) | config8(static_cast<std::uint16_t>(off + 1))
+                                                         << 8);
+  }
+  // Changes once while the driver reads, if asked to, so the driver must read again.
+  std::uint8_t config_generation() noexcept {
+    ++generation_reads;
+    if (o_.config_changes_once && generation_reads == 2)
+      ++generation_;
+    return generation_;
   }
   std::uint8_t isr() noexcept { return 0; }
 
@@ -268,6 +283,7 @@ private:
 
   options o_;
   std::uint8_t status_ = 0;
+  std::uint8_t generation_ = 0;
   queue q_[2]{};
 };
 static_assert(transport<sim_net_device>);

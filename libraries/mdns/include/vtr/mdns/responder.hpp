@@ -39,6 +39,10 @@ struct config {
   // RFC 6762 8.1's limit (15 conflicts in 10 s) without separate throttling.
   time::duration conflict_wait = time::seconds(1);
   time::duration tiebreak_wait = time::seconds(1); // RFC 6762 8.2
+  // Whether an address is on the local subnet, called with the address function's context.
+  // Messages sent to us by unicast are processed only from on-link sources (RFC 6762 5.5,
+  // 11). Null where the composition cannot tell (kernel sockets): all are taken.
+  bool (*on_link)(void* ctx, io::ipv4_address a) noexcept = nullptr;
 };
 
 using address_fn = io::ipv4_address (*)(void* ctx) noexcept;
@@ -49,7 +53,7 @@ struct responder_stats {
   std::uint64_t received = 0, queries = 0, answered_multicast = 0, answered_unicast = 0,
                 legacy_unicast = 0, suppressed = 0, rate_limited = 0, probes = 0, announcements = 0,
                 conflicts = 0, malformed = 0, tiebreaks_lost = 0, reprobes = 0, goodbyes = 0,
-                nsec_answers = 0;
+                nsec_answers = 0, ignored = 0, deferred = 0, refreshed = 0;
 };
 
 template <io::datagram_socket Socket, io::timer_service Timers>
@@ -88,8 +92,12 @@ public:
       }
       relink_ = false;
       if (a != address_) {
-        if (announced_)
+        // A new address replaces the old in caches through the cache-flush bit of the
+        // announcements, so a goodbye is sent only when the address goes away (8.4).
+        if (announced_ && a.is_any())
           co_await goodbye();
+        announced_ = announced_ && !a.is_any();
+        deferred_.active = false;
         address_ = a;
         state_ = a.is_any() ? state::waiting_address : state::probing;
         step_ = 0;
@@ -99,6 +107,10 @@ public:
                time::microseconds(rng_.between(0, cfg_.max_initial_probe_delay.count_us()));
       }
       const time::instant now = timers_->now();
+      if (deferred_.active && now >= deferred_.at) {
+        co_await send_deferred(now);
+        continue;
+      }
       if (now >= next) {
         next = act(now);
         if (state_ == state::probing || state_ == state::announcing)
@@ -106,7 +118,9 @@ public:
         continue;
       }
       // Wait for a packet, the next action, or a periodic address check.
-      const time::instant until = std::min(next, now + time::seconds(1));
+      time::instant until = std::min(next, now + time::seconds(1));
+      if (deferred_.active)
+        until = std::min(until, deferred_.at);
       io::linked_cancel_source src(stop);
       typename Timers::deadline dl(*timers_, src.source(), until);
       vtr::lease l = pool_->try_acquire();
@@ -121,7 +135,7 @@ public:
       if (c.status->source.address == address_ && c.status->source.port == port &&
           !address_.is_any())
         continue; // our own multicast looped back (a local querier uses another port)
-      switch (co_await handle(c.buffer.bytes(), c.status->source)) {
+      switch (co_await handle(c.buffer.bytes(), c.status->source, c.status->destination)) {
       case verdict::none:
         break;
       case verdict::rename: // a response defends the name while we probe it
@@ -232,6 +246,8 @@ private:
     refresh_rdata();
     if (pending_ == pending::probe) {
       ++stats_.probes;
+      if (step_ == 1)
+        last_qu_ = timers_->now();
       co_await emit(io::ipv4_endpoint{group, port}, [&](dns::writer& w) {
         w.write_header({0, 0, 1, 0, 1, 0});
         // QU on the first probe (RFC 6762 8.1).
@@ -280,14 +296,34 @@ private:
   }
 
   // Processes one message and says what it means for our name.
-  vtr::task<verdict> handle(std::span<const std::byte> msg, io::ipv4_endpoint from) {
+  vtr::task<verdict> handle(std::span<const std::byte> msg, io::ipv4_endpoint from,
+                            io::ipv4_address to) {
     dns::reader r(msg);
     auto h = r.read_header();
-    if (!h || h->opcode() != 0) {
+    if (!h) {
       ++stats_.malformed;
       co_return verdict::none;
     }
+    // Nonzero OPCODE or RCODE: silently ignored (RFC 6762 18.3, 18.11).
+    if (h->opcode() != 0 || (h->flags & 0xf) != 0) {
+      ++stats_.ignored;
+      co_return verdict::none;
+    }
+    // Sent to us by unicast: only from the local subnet (5.5, 11). The backend may not
+    // report the destination (any()); then the message is taken as multicast.
+    const bool unicast = !to.is_any() && to != group;
+    if (unicast && cfg_.on_link && !cfg_.on_link(addr_ctx_, from.address)) {
+      ++stats_.ignored;
+      co_return verdict::none;
+    }
     if (h->is_response()) {
+      // Responses come from port 5353 (6); unicast ones only answer our QU probe of the
+      // last two seconds (6). Conflicts before our first probe are stale (8.1).
+      if (from.port != port || (unicast && (last_qu_ == time::instant{} ||
+                                            timers_->now() - last_qu_ > time::seconds(2)))) {
+        ++stats_.ignored;
+        co_return verdict::none;
+      }
       // Anyone else claiming our name with a different address (and a live TTL; a goodbye
       // is no claim) is a conflict: while probing it defends the name, so we rename; after
       // probing we probe again (RFC 6762 9).
@@ -301,10 +337,17 @@ private:
         dns::reader::record rr;
         if (!r.read_record(rr))
           break;
-        if (rr.type == dns::type_a && equal(rr.rname, name_) && rr.ttl > 0 &&
-            state_ != state::waiting_address &&
-            !(rr.rdata.size() == 4 && load_be32(rr.rdata.data()) == address_.value))
+        if (rr.type != dns::type_a || !equal(rr.rname, name_) || rr.ttl == 0 ||
+            state_ == state::waiting_address || (state_ == state::probing && step_ == 0))
+          continue;
+        if (!(rr.rdata.size() == 4 && load_be32(rr.rdata.data()) == address_.value))
           co_return state_ == state::probing ? verdict::rename : verdict::reprobe;
+        // Our own record from another responder with less than half its TTL: announce
+        // it, so caches hold the true TTL (6.6).
+        if (state_ == state::serving && rr.ttl < cfg_.ttl / 2) {
+          ++stats_.refreshed;
+          defer(timers_->now(), {group, port}, true, false);
+        }
       }
       co_return verdict::none;
     }
@@ -330,6 +373,7 @@ private:
       match = q;
     }
     // Known answers (and, for probes, the authority section's proposed records).
+    const bool truncated = (h->flags & 0x0200) != 0; // more known answers follow (7.2)
     bool known = false, rival_probe = false;
     std::uint32_t rival = 0;
     for (unsigned i = 0; i < h->ancount; ++i) {
@@ -347,6 +391,19 @@ private:
       if (rr.type == dns::type_a && equal(rr.rname, name_) && rr.rdata.size() == 4) {
         rival_probe = true;
         rival = load_be32(rr.rdata.data());
+      }
+    }
+    // Known answers continuing a truncated query from the same host cancel our planned
+    // answer (7.2); further truncated packets extend the wait (18.5).
+    if (deferred_.active && from.address == deferred_.querier) {
+      if (known && deferred_.a) {
+        deferred_.a = false;
+        deferred_.nsec_only = false;
+        deferred_.active = false;
+        ++stats_.suppressed;
+      } else if (truncated && h->qdcount == 0) {
+        deferred_.at =
+            timers_->now() + random_between(time::milliseconds(400), time::milliseconds(500));
       }
     }
     if (state_ == state::probing) {
@@ -375,6 +432,18 @@ private:
       });
       co_return verdict::none;
     }
+    // A truncated query's answer waits 400-500 ms for the rest of its known answers (7.2);
+    // a query of several questions is answered after 20-120 ms (6.3).
+    const bool probe = h->nscount > 0;
+    if (!probe && (truncated || h->qdcount > 1)) {
+      const time::duration d =
+          truncated ? random_between(time::milliseconds(400), time::milliseconds(500))
+                    : random_between(time::milliseconds(20), time::milliseconds(120));
+      ++stats_.deferred;
+      defer(timers_->now() + d, qu ? from : io::ipv4_endpoint{group, port}, a, !a);
+      deferred_.querier = from.address;
+      co_return verdict::none;
+    }
     if (qu) {
       ++stats_.answered_unicast;
       co_await emit(from, [&](dns::writer& w) {
@@ -385,12 +454,15 @@ private:
     }
     // At most one multicast answer per record per second (RFC 6762 6), except for probes,
     // which are answered at once so the prober sees its name defended.
-    const time::instant now = timers_->now();
+    co_await answer_multicast(timers_->now(), a, probe);
+    co_return verdict::none;
+  }
+
+  vtr::task<void> answer_multicast(time::instant now, bool a, bool probe) {
     time::instant& last = a ? last_multicast_ : last_nsec_;
-    const bool probe = h->nscount > 0;
     if (!probe && last != time::instant{} && now - last < time::seconds(1)) {
       ++stats_.rate_limited;
-      co_return verdict::none;
+      co_return;
     }
     last = now;
     ++stats_.answered_multicast;
@@ -398,7 +470,46 @@ private:
       w.write_header({0, dns::flag_qr | dns::flag_aa, 0, 1, 0, static_cast<std::uint16_t>(a)});
       write_answer(w, a, dns::class_in | cache_flush, cfg_.ttl);
     });
-    co_return verdict::none;
+  }
+
+  // One planned answer (a truncated or multi-question query, or a TTL refresh); a second
+  // plan merges into the first.
+  struct deferred_answer {
+    bool active = false;
+    bool a = false, nsec_only = false;
+    time::instant at{};
+    io::ipv4_endpoint to{};
+    io::ipv4_address querier{};
+  };
+  void defer(time::instant at, io::ipv4_endpoint to, bool a, bool nsec_only) noexcept {
+    if (deferred_.active) {
+      deferred_.a |= a;
+      deferred_.nsec_only = deferred_.nsec_only && nsec_only;
+      deferred_.at = std::min(deferred_.at, at);
+      if (to.address == group)
+        deferred_.to = to;
+      return;
+    }
+    deferred_ = {true, a, nsec_only, at, to, {}};
+  }
+  vtr::task<void> send_deferred(time::instant now) {
+    deferred_answer d = deferred_;
+    deferred_.active = false;
+    if (state_ != state::serving || (!d.a && !d.nsec_only))
+      co_return;
+    refresh_rdata();
+    if (d.to.address == group) {
+      co_await answer_multicast(now, d.a, false);
+      co_return;
+    }
+    ++stats_.answered_unicast;
+    co_await emit(d.to, [&](dns::writer& w) {
+      w.write_header({0, dns::flag_qr | dns::flag_aa, 0, 1, 0, static_cast<std::uint16_t>(d.a)});
+      write_answer(w, d.a, dns::class_in | cache_flush, cfg_.ttl);
+    });
+  }
+  time::duration random_between(time::duration lo, time::duration hi) noexcept {
+    return lo + time::microseconds(rng_.between(0, (hi - lo).count_us()));
   }
 
   enum class pending : std::uint8_t { none, probe, announce };
@@ -419,6 +530,8 @@ private:
   unsigned step_ = 0;
   pending pending_ = pending::none;
   time::instant last_multicast_{}, last_nsec_{};
+  time::instant last_qu_{}; // our last QU probe: unicast responses are taken until 2 s after
+  deferred_answer deferred_{};
   std::byte nsec_bytes_[dns::max_name + 4]{};
   bool announced_ = false; // announced_name_/address_ may be in caches: goodbye due
   bool relink_ = false;    // link came back: probe and announce again

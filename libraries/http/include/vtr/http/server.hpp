@@ -173,6 +173,13 @@ class response_fields {
 public:
   static constexpr unsigned max_extra = 8;
   std::uint16_t status = 200;
+  // 1xx, 204 and 304 responses have no content, and no Content-Length or Transfer-Encoding
+  // (RFC 9110 6.4.1, 8.6; RFC 9112 6.1): whatever the handler writes is dropped.
+  [[nodiscard]] bool without_content() const noexcept {
+    return status < 200 || status == 204 || status == 304;
+  }
+  // 205 has no content either, but RFC 9112 6.3 frames it as usual: Content-Length: 0.
+  [[nodiscard]] bool empty_content() const noexcept { return without_content() || status == 205; }
   std::string_view content_type = "text/plain; charset=utf-8";
   bool close = false; // ask to close the connection after this response
 
@@ -559,6 +566,12 @@ public:
     }
     void start() noexcept {
       started_ = true;
+      if (empty_content()) {
+        head_only_ = true;
+        kind_ = body_kind::length;
+        content_length = unknown_length;
+        return;
+      }
       if (content_length != unknown_length)
         kind_ = body_kind::length;
       else if (http10_)
@@ -795,13 +808,14 @@ private:
     }
     const bool keep = keep_alive && !rs.close;
     const std::uint64_t length = rs.body_size();
-    if (rs.forwarded_ || is_head)
+    const bool no_body = is_head || rs.empty_content();
+    if (rs.forwarded_ || no_body)
       out.clear(out.headroom()); // fields describe the body that GET would send
     if (!write_head(out, rs, body_kind::length, length, keep))
       co_return false;
     if (!co_await send(std::move(out)))
       co_return false;
-    if (rs.forwarded_ && !is_head && rs.forwarded_.size()) {
+    if (rs.forwarded_ && !no_body && rs.forwarded_.size()) {
       vtr::lease body = std::move(rs.forwarded_.l_);
       const bool ok = co_await send(std::move(body));
       rs.forwarded_.release();
@@ -910,7 +924,11 @@ private:
     }
     put("\r\nContent-Type: ");
     put(rs.content_type);
-    if (kind == body_kind::length) {
+    if (rs.without_content()) {
+      // no framing fields
+    } else if (rs.status == 205) {
+      put("\r\nContent-Length: 0");
+    } else if (kind == body_kind::length) {
       put("\r\nContent-Length: ");
       put_num(length);
     } else if (kind == body_kind::chunked) {

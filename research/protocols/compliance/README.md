@@ -1,6 +1,7 @@
 # Compliance matrices
 
-Requirement-level compliance for the specifications M1 implements (M1b item 2,
+Requirement-level compliance for the specifications M1 implements, every row of the
+[standards register](../standards.md) (M1b item 2,
 [plan/milestones.md](../../../plan/milestones.md#m1b-definition)). One file per
 specification. Each row is one requirement of the subset we implement: its section, its
 level, what it asks (paraphrased, not quoted at length), our status, where the code is and
@@ -27,7 +28,27 @@ minutes, not 3 (RFC 9293 MUST-23); no negative advice to IP after repeated timeo
 (MUST-20); URG ignored with a zero window (MUST-66); TCP connects to broadcast and
 multicast addresses accepted (MUST-46); a fixed TTL and no Diffserv setting (RFC 1122
 3.2.1.7, RFC 9293 MUST-48); a fixed neighbor cache timeout (RFC 1122 2.3.2.1, SHOULD);
-and IGMP messages without the Router Alert option (RFC 2236 2).
+IGMP messages without the Router Alert option (RFC 2236 2); one ARP probe and a 1 s
+conflict window instead of three probes and ANNOUNCE_WAIT, no rate limit after repeated
+conflicts, one announcement instead of two, and a lost address kept in use (RFC 5227
+2.1.1, 2.3, 2.4); a DHCPREQUEST with a recomputed 'secs', the BROADCAST bit set although
+the stack takes unicast unconfigured, server T1 and T2 taken out of order and without
+fuzz (RFC 2131 3.1, 4.1, 4.4.5); an empty host name sent as a zero-length option
+(RFC 2132 3.14); mDNS messages with a nonzero RCODE processed, responses from ports other
+than 5353 and conflicts from before the first probe acted on, unicast messages from off
+the subnet answered, our record with a low TTL from another host not re-announced,
+truncated known-answer lists and multi-question queries answered at once, and a goodbye
+sent on an address change (RFC 6762 18.11, 6, 8.1, 5.5, 11, 6.6, 7.2, 6.3, 8.4); and, in
+HTTP, 431 for an overlong request target (414), Host values unchecked, absolute-form
+targets not overriding Host, 400 for unknown codings before a final chunked (501),
+CONNECT without a port accepted, Content-Length or chunked framing on 1xx, 204 and 304
+responses with their content sent, content in 205, and every method answered with 200 by
+the M1 app (RFC 9112 3, 3.2, 6.1; RFC 9110 9.3.6, 8.6, 15.3.6, 15.4.5, 9.1); and
+listening ports handed out as ephemeral ports (RFC 6056 2.2); frames from a group source
+address processed (IEEE 802.3 3.2.4); and, in the VirtIO driver, a 16-bit configuration
+field read as two bytes, the MAC read without the configuration generation, MSI-X vectors
+written unchecked, a configured queue size used even when not a power of two, and whole
+structures mapped (VIRTIO 1.2 4.1.3.1, 2.5.1, 4.1.5.1.2.2, 4.1.4.3.2, 4.1.4.1).
 
 Requirement sources: for RFCs written with BCP 14 keywords, every sentence containing
 MUST, MUST NOT, SHALL, REQUIRED, SHOULD, SHOULD NOT or RECOMMENDED in the sections that
@@ -40,12 +61,26 @@ with the test case where useful. Dated 2026-12-07 unless a row says otherwise.
 
 | Specification | File |
 |---|---|
+| IEEE 802.3 Ethernet II framing | [ieee802.3.md](ieee802.3.md) |
+| RFC 768 UDP | [rfc768.md](rfc768.md) |
+| RFC 791 IPv4 | [rfc791.md](rfc791.md) |
+| RFC 792 ICMP | [rfc792.md](rfc792.md) |
+| RFC 826 ARP | [rfc826.md](rfc826.md) |
 | RFC 1112, RFC 2236 host multicast and IGMPv2 | [rfc2236.md](rfc2236.md) |
+| RFC 1035 DNS message format | [rfc1035.md](rfc1035.md) |
 | RFC 1122 host requirements (link, IP, UDP) | [rfc1122.md](rfc1122.md) |
+| RFC 2131 DHCP (client) | [rfc2131.md](rfc2131.md) |
+| RFC 2132 DHCP options | [rfc2132.md](rfc2132.md) |
+| RFC 5227 IPv4 address conflict detection | [rfc5227.md](rfc5227.md) |
 | RFC 5681 TCP congestion control | [rfc5681.md](rfc5681.md) |
 | RFC 5961 blind in-window attacks | [rfc5961.md](rfc5961.md) |
 | RFC 6298 retransmission timer | [rfc6298.md](rfc6298.md) |
+| RFC 6056 port randomization | [rfc6056.md](rfc6056.md) |
 | RFC 6528 initial sequence numbers | [rfc6528.md](rfc6528.md) |
 | RFC 6582 NewReno | [rfc6582.md](rfc6582.md) |
+| RFC 6762 Multicast DNS (responder) | [rfc6762.md](rfc6762.md) |
 | RFC 7323 window scaling | [rfc7323.md](rfc7323.md) |
+| RFC 9110 HTTP semantics (origin server) | [rfc9110.md](rfc9110.md) |
+| RFC 9112 HTTP/1.1 (server) | [rfc9112.md](rfc9112.md) |
 | RFC 9293 TCP | [rfc9293.md](rfc9293.md) |
+| VIRTIO 1.2 driver (PCI, split virtqueues, network device) | [virtio-1.2.md](virtio-1.2.md) |

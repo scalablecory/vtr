@@ -803,3 +803,31 @@ TEST_CASE("netstack-ipv4: three TCP timeouts resolve the next hop again (RFC 929
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
 }
+
+TEST_CASE("netstack-ipv4: a configured address is announced twice, 2 s apart (RFC 5227 2.3)") {
+  sim_network n(24);
+  auto& h = n.add_host(2, false);
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  advance(n, milliseconds(1));
+  h.net.configure({addr(2), 24, {}});
+  auto announcements = [&] {
+    std::size_t k = 0;
+    for (auto& f : peer.captured) {
+      if (f.size() < 42 || load_be16(f.data() + 12) != ethernet::type_arp)
+        continue;
+      auto a = ethernet::parse_arp(std::span(f).subspan(14));
+      k += a && a->op == ethernet::arp_op::request && a->sender_ip == addr(2) &&
+           a->target_ip == addr(2);
+    }
+    return k;
+  };
+  advance(n, milliseconds(1900));
+  CHECK_EQ(announcements(), 1u);
+  advance(n, milliseconds(200));
+  CHECK_EQ(announcements(), 2u);
+  advance(n, seconds(10));
+  CHECK_EQ(announcements(), 2u);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}

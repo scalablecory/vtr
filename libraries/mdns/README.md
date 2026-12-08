@@ -20,7 +20,14 @@ answered at once), QU questions by unicast, and legacy unicast queries (source p
 5353) with the question echoed and TTL 10. Queries for other types of our name (AAAA, TXT,
 ...) get an NSEC record listing only A; A answers carry it as additional data (section
 6.1). Known-answer suppression applies when the querier's TTL is at least half of ours.
-Goodbye packets for the announced record on stop, rename and address change (10.1).
+Goodbye packets for the announced record on stop, rename and loss of the address (10.1);
+a new address is announced with the cache-flush bit instead (8.4). Messages with a nonzero
+OPCODE or RCODE, responses from ports other than 5353, unicast responses not answering
+our QU probe of the last 2 s, and (with `config::on_link`) unicast messages from off the
+subnet are ignored. A truncated query's answer waits 400-500 ms for its known-answer
+continuation (7.2), a multi-question query's 20-120 ms (6.3); our record seen with under
+half its TTL is announced again (6.6). Requirement-level status:
+`research/protocols/compliance/rfc6762.md` and `rfc1035.md`.
 `link_changed(true)` from the composition probes and announces the name again (section 13).
 
 Example: `examples/mdns_example.cpp` (the codec: a query and an answer written and read

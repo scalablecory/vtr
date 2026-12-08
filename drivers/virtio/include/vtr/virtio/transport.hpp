@@ -30,12 +30,17 @@ concept transport = requires(T& t, std::uint16_t q, std::uint64_t a, std::uint8_
   { t.device_features() } -> std::same_as<std::uint64_t>;
   t.set_driver_features(a);
   { t.queue_max(q) } -> std::same_as<std::uint16_t>;
-  // size, descriptor area, driver (avail) area, device (used) area, MSI-X vector
-  t.setup_queue(q, q, a, a, a, q);
+  // size, descriptor area, driver (avail) area, device (used) area, MSI-X vector. The
+  // vector calls are false when the device did not take the vector (VIRTIO 1.2 4.1.5.1.2).
+  { t.setup_queue(q, q, a, a, a, q) } -> std::same_as<bool>;
   t.enable_queue(q);
-  t.set_config_vector(q);
+  { t.set_config_vector(q) } -> std::same_as<bool>;
   t.notify(q);
+  // Device configuration: each field read at its own width (VIRTIO 1.2 4.1.3.1); the
+  // generation changes when the device changes the configuration (2.5).
   { t.config8(q) } -> std::same_as<std::uint8_t>;
+  { t.config16(q) } -> std::same_as<std::uint16_t>;
+  { t.config_generation() } -> std::same_as<std::uint8_t>;
   { t.isr() } -> std::same_as<std::uint8_t>;
 };
 

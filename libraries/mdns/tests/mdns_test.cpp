@@ -21,6 +21,7 @@ struct responder_host {
     st.join_group(mdns::group);
     mdns::config c{.seed = random::key{0x6d64, reinterpret_cast<std::uintptr_t>(&st)}};
     c.hostname = name;
+    c.on_link = &net::interface_on_link;
     r.emplace(sock, n.ex, pool, &net::interface_address, &st, c);
   }
   net::stack* stack;
@@ -336,10 +337,15 @@ task<void> after_probing(net3& t, bool* ok) {
   responder_host a(t.n, t.n.hosts[0]->net, "vtr"); // 10.0.0.2
   t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
   co_await t.n.ex.sleep_for(seconds(4));
-  auto rogue = t.n.hosts[1]->net.udp_bind(0);
+  // A response from a port other than 5353 is ignored (RFC 6762 6).
+  auto stray = t.n.hosts[1]->net.udp_bind(0);
+  co_await send_dns(*stray, "vtr.local", 0, true, addr(3));
+  co_await t.n.ex.sleep_for(milliseconds(50));
+  const bool stray_ignored = a.r->current() == mdns::state::serving && a.r->stats().ignored == 1;
+  auto rogue = t.n.hosts[1]->net.udp_bind(mdns::port);
   co_await send_dns(*rogue, "vtr.local", 0, true, addr(3));
   co_await t.n.ex.sleep_for(milliseconds(50));
-  const bool reprobing = a.r->current() == mdns::state::probing;
+  const bool reprobing = stray_ignored && a.r->current() == mdns::state::probing;
   co_await t.n.ex.sleep_for(seconds(4));
   const bool kept = a.r->current() == mdns::state::serving &&
                     std::strcmp(a.r->hostname(), "vtr") == 0 && a.r->stats().reprobes == 1;
@@ -355,6 +361,75 @@ task<void> after_probing(net3& t, bool* ok) {
   if (!*ok)
     std::fprintf(stderr, "reprobing %d kept %d goodbye %d a=%s late=%s\n", reprobing, kept,
                  ignored_goodbye, a.r->hostname(), late.r->hostname());
+  t.stop.request_cancel();
+  co_await t.n.ex.sleep_for(milliseconds(1));
+}
+
+// Sends a message with the given header flags: a question for `name` (unless `qd` is 0)
+// and, if `known` is set, our A record as a known answer (or as a response's answer).
+task<void> send_raw(net::udp_socket& sock, io::ipv4_endpoint to, std::uint16_t flags,
+                    std::uint16_t qd, const char* name, io::ipv4_address known = {},
+                    std::uint32_t ttl = 120) {
+  fixed_buffer_pool<2048, 2> pool;
+  dns::name qn;
+  qn.assign(name);
+  auto l = pool.try_acquire();
+  dns::writer w(l.spare());
+  w.write_header({0, flags, qd, static_cast<std::uint16_t>(known.is_any() ? 0 : 1), 0, 0});
+  if (qd)
+    w.write_question(qn, dns::type_a, dns::class_in);
+  if (!known.is_any()) {
+    std::byte rd[4];
+    store_be32(rd, known.value);
+    w.write_record(qn, dns::type_a, dns::class_in, ttl, rd);
+  }
+  l.commit(static_cast<std::uint32_t>(w.size()));
+  (void)co_await sock.send_to(std::move(l), to);
+}
+
+// RFC 6762 18.11 (RCODE), 7.2 (truncated known-answer lists), 6.6 (TTL refresh) and 11
+// (unicast only from the local subnet).
+task<void> message_rules(net3& t, bool* ok) {
+  responder_host a(t.n, t.n.hosts[0]->net, "vtr"); // 10.0.0.2
+  t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
+  co_await t.n.ex.sleep_for(seconds(4));
+  auto& st = a.r->stats();
+  auto q = t.n.hosts[1]->net.udp_bind(mdns::port);
+  const io::ipv4_endpoint g{mdns::group, mdns::port};
+  bool steps[5]{};
+  // A query with a nonzero RCODE is ignored.
+  co_await send_raw(*q, g, 0x0003, 1, "vtr.local");
+  co_await t.n.ex.sleep_for(milliseconds(50));
+  steps[0] = st.ignored == 1 && st.answered_multicast == 0;
+  // A truncated query is answered after 400-500 ms, not at once.
+  co_await t.n.ex.sleep_for(seconds(1));
+  co_await send_raw(*q, g, 0x0200, 1, "vtr.local");
+  co_await t.n.ex.sleep_for(milliseconds(300));
+  const bool waited = st.deferred == 1 && st.answered_multicast == 0;
+  co_await t.n.ex.sleep_for(milliseconds(300));
+  steps[1] = waited && st.answered_multicast == 1;
+  // ... unless the continuation lists our answer as known.
+  co_await t.n.ex.sleep_for(seconds(1));
+  co_await send_raw(*q, g, 0x0200, 1, "vtr.local");
+  co_await t.n.ex.sleep_for(milliseconds(100));
+  co_await send_raw(*q, g, 0, 0, "vtr.local", addr(2));
+  co_await t.n.ex.sleep_for(milliseconds(700));
+  steps[2] = st.answered_multicast == 1 && st.suppressed == 1;
+  // Our record from another responder with under half its TTL is announced again.
+  co_await send_raw(*q, g, dns::flag_qr | dns::flag_aa, 0, "vtr.local", addr(2), 30);
+  co_await t.n.ex.sleep_for(milliseconds(50));
+  steps[3] = st.refreshed == 1 && st.answered_multicast == 2;
+  // A unicast query from off the subnet is ignored.
+  t.n.hosts[2]->net.configure({io::ipv4_address::from_octets(192, 168, 5, 5), 24, addr(2)});
+  auto off = t.n.hosts[2]->net.udp_bind(0);
+  const auto ignored = st.ignored;
+  co_await send_raw(*off, {addr(2), mdns::port}, 0, 1, "vtr.local");
+  co_await t.n.ex.sleep_for(milliseconds(200));
+  steps[4] = st.ignored == ignored + 1 && st.legacy_unicast == 0;
+  *ok = steps[0] && steps[1] && steps[2] && steps[3] && steps[4];
+  if (!*ok)
+    std::fprintf(stderr, "steps %d %d %d %d %d\n", steps[0], steps[1], steps[2], steps[3],
+                 steps[4]);
   t.stop.request_cancel();
   co_await t.n.ex.sleep_for(milliseconds(1));
 }
@@ -391,6 +466,13 @@ TEST_CASE("mdns: conflicts after probing re-probe; a late prober is defended aga
   net3 t;
   bool ok = false;
   REQUIRE(t.n.run(after_probing(t, &ok), seconds(60)));
+  CHECK(ok);
+}
+
+TEST_CASE("mdns: RCODE, truncated known answers, TTL refresh and off-link queries") {
+  net3 t;
+  bool ok = false;
+  REQUIRE(t.n.run(message_rules(t, &ok), seconds(60)));
   CHECK(ok);
 }
 

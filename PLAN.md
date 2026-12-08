@@ -15,7 +15,7 @@ This file is the index: status, ordering and milestones. The detail lives in [pl
 When work lands, tick its checkbox in the phase file, update the phase's row below if its
 status changed, and update the date here, all in the same commit.
 
-Last updated: 2026-12-07 (phase 6b: network completeness, virtio offloads and link state, HTTP streaming, retention, trailers, Date, SIMD parser; simulated M1 composition; fuzz targets and campaign; interoperability, netem and exhaustion tests; counters and /stats; idle and FIN-WAIT-2 fixes from the soak; release check over every library with examples, benchmarks and footprint gates)
+Last updated: 2026-12-07 (phase 6b: network completeness, virtio offloads and link state, HTTP streaming, retention, trailers, Date, SIMD parser; simulated M1 composition; fuzz targets and campaign; interoperability, netem and exhaustion tests; counters and /stats; idle and FIN-WAIT-2 fixes from the soak; release check over every library with examples, benchmarks and footprint gates; compliance matrices for every register specification, with the gaps they found fixed)
 
 ## Status
 

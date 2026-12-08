@@ -55,6 +55,7 @@ struct env {
   net::tcp_listener& chargen_listener() { return chargen; }
   net::udp_socket& mdns_socket() { return mdns; }
   io::ipv4_address address() const noexcept { return st.interface().address; }
+  bool on_link(io::ipv4_address a) const noexcept { return st.interface().on_link(a); }
   buffer_pool& conn_pool() { return ::conn_pool; }
   buffer_pool& resp_pool() { return ::resp_pool; }
   buffer_pool& mdns_pool() { return ::mdns_pool; }
@@ -232,6 +233,7 @@ int vtr::platform::app_main() noexcept {
   dhcp::config dc{.seed = new_key()};
   dc.hostname = "vtr";
   static dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc);
+  net::report_address_loss(st, dhcp);
   static env e{ex, st, *listener, *mdns_sock, dhcp, *discard, *chargen, nic};
   static web_app::app<env> a(e);
   io::cancel_source stop;

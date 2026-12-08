@@ -54,9 +54,12 @@ Network stack completeness (the M1 subset, to requirement level)
 - [x] mDNS: random initial probe delay (RFC 6762 8.1), goodbye packets on shutdown and
       rename (10.1), NSEC negative answers for AAAA and other types we do not have (6.1),
       conflict detection after probing (9), probe and rename under simultaneous-start tests.
-- [ ] Compliance matrices for RFC 791, 792, 826, 1112/2236, 1122, 768, 9293, 6298, 5681,
+- [x] Compliance matrices for RFC 791, 792, 826, 1112/2236, 1122, 768, 9293, 6298, 5681,
       6582, 5961, 6528, 7323, 5227, 2131, 2132, 1035, 6762, 9110 and 9112 (M1 subset), each
-      requirement mapped to code and a test, in `research/protocols/compliance/`.
+      requirement mapped to code and a test, in `research/protocols/compliance/`. Done
+      2026-12-07, with RFC 6056, IEEE 802.3 and VIRTIO 1.2 too (every register row); the
+      gaps they found were fixed (listed in the compliance README) and the unmet SHOULDs
+      recorded in decision 0022.
 
 HTTP (pulled from phases 5 and 7)
 - [x] Streaming request and response bodies with backpressure, so bodies need not fit the

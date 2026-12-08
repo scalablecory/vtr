@@ -139,6 +139,17 @@ def main():
         r.read()
         if r.status != 404:
             raise RuntimeError('http.client GET /nope: %d' % r.status)
+        # Methods other than GET and HEAD (RFC 9110 9.1, 10.2.1).
+        c.request('POST', '/', body=b'x')
+        r = c.getresponse()
+        r.read()
+        if r.status != 405 or r.getheader('Allow') != 'GET, HEAD':
+            raise RuntimeError('http.client POST /: %d, Allow %r' % (r.status, r.getheader('Allow')))
+        c.request('BREW', '/')
+        r = c.getresponse()
+        r.read()
+        if r.status != 501:
+            raise RuntimeError('http.client BREW /: %d' % r.status)
         c.close()
         # ICMP echo and a 404 through the same path.
         if kind != 'linux-sockets':

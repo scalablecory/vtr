@@ -21,13 +21,24 @@ public:
     for (std::uint8_t c = dev.find_capability(pci::cap::vendor); c;
          c = dev.find_capability(pci::cap::vendor, c)) {
       const std::uint8_t type = dev.read8(c + 3), bar_index = dev.read8(c + 4);
-      const std::uint32_t off = dev.read32(c + 8), len = dev.read32(c + 12);
+      const std::uint32_t off = dev.read32(c + 8);
+      std::uint32_t len = dev.read32(c + 12);
       if (bar_index > 5 || (type < 1 || type > 4))
         continue;
       const pci::bar b = dev.read_bar(bar_index);
       if (!b.present() || !b.memory || std::uint64_t{off} + len > b.size)
         continue;
-      auto* p = static_cast<volatile std::uint8_t*>(map(b.base + off, len));
+      // Only as much as the driver uses is mapped (4.1.4.1); longer structures are fine.
+      // The notification structure's extent depends on the queues, so all of it is.
+      const std::uint32_t need = type == 1   ? common_size
+                                 : type == 3 ? 1
+                                 : type == 4 ? device_max
+                                             : len;
+      if (len < (type == 4 ? 0 : need))
+        continue; // too short for what we use
+      const std::uint32_t mapped = len < need ? len : need;
+      auto* p = static_cast<volatile std::uint8_t*>(map(b.base + off, mapped));
+      len = mapped;
       switch (type) {
       case 1:
         if (!common_)
@@ -96,21 +107,29 @@ public:
     w16(22, q);
     return r16(24);
   }
-  void setup_queue(std::uint16_t q, std::uint16_t size, std::uint64_t desc, std::uint64_t driver,
+  // A vector outside the MSI-X table is not written; one the device refuses reads back as
+  // NO_VECTOR (4.1.5.1.2.2). Either way the result is false.
+  bool setup_queue(std::uint16_t q, std::uint16_t size, std::uint64_t desc, std::uint64_t driver,
                    std::uint64_t device, std::uint16_t vector) noexcept {
     w16(22, q);
     w16(24, size);
-    w16(26, vector);
+    const std::uint16_t v = vector_in_table(vector) ? vector : no_vector;
+    w16(26, v);
     w64(32, desc);
     w64(40, driver);
     w64(48, device);
     queue_notify_off_[q & 7] = r16(30);
+    return v == vector && r16(26) == vector;
   }
   void enable_queue(std::uint16_t q) noexcept {
     w16(22, q);
     w16(28, 1);
   }
-  void set_config_vector(std::uint16_t v) noexcept { w16(16, v); }
+  bool set_config_vector(std::uint16_t vector) noexcept {
+    const std::uint16_t v = vector_in_table(vector) ? vector : no_vector;
+    w16(16, v);
+    return v == vector && r16(16) == vector;
+  }
   void notify(std::uint16_t q) noexcept {
     const std::uint64_t off = std::uint64_t{queue_notify_off_[q & 7]} * notify_mult_;
     if (off + 2 <= notify_len_)
@@ -119,9 +138,20 @@ public:
   std::uint8_t config8(std::uint16_t off) noexcept {
     return device_ && off < device_len_ ? device_[off] : 0;
   }
+  std::uint16_t config16(std::uint16_t off) noexcept { // `off` even: an aligned 16-bit read
+    return device_ && off + 2u <= device_len_
+               ? *reinterpret_cast<volatile std::uint16_t*>(device_ + off)
+               : 0;
+  }
+  std::uint8_t config_generation() noexcept { return r8(21); }
   std::uint8_t isr() noexcept { return *isr_; }
 
 private:
+  static constexpr std::uint32_t common_size = 56; // through queue_device (4.1.4.3)
+  static constexpr std::uint32_t device_max = 64;
+  bool vector_in_table(std::uint16_t v) const noexcept {
+    return v == no_vector || (msix_table_ && v < msix_.table_size);
+  }
   std::uint8_t r8(unsigned o) noexcept { return common_[o]; }
   std::uint16_t r16(unsigned o) noexcept {
     return *reinterpret_cast<volatile std::uint16_t*>(common_ + o);

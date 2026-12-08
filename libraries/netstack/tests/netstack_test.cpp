@@ -199,6 +199,19 @@ TEST_CASE("netstack: answers ARP and ICMP echo; survives hostile frames") {
   const auto tx_before = h.net.stats().tx_frames;
   peer.send(arp);
   REQUIRE(n.run_until([&] { return h.net.stats().tx_frames > tx_before; }, seconds(1)));
+  // An ARP request from a group (multicast) source address is dropped (IEEE 802.3 3.2.4).
+  {
+    std::vector<std::byte> req(60);
+    const io::mac_address group_src{{0x01, 0x00, 0x5e, 0x00, 0x00, 0x01}};
+    ethernet::write(req, {io::mac_address::broadcast(), group_src, ethernet::type_arp});
+    ethernet::write_arp(std::span(req).subspan(14),
+                        {ethernet::arp_op::request, group_src, addr(98), {}, addr(2)});
+    const auto dropped = h.net.stats().rx_dropped, tx = h.net.stats().tx_frames;
+    peer.send(req);
+    n.run_until([] { return false; }, milliseconds(10));
+    CHECK_EQ(h.net.stats().rx_dropped, dropped + 1);
+    CHECK_EQ(h.net.stats().tx_frames, tx);
+  }
   // Garbage: random frames of random sizes, all addressed to the host.
   for (int i = 0; i < 2000; ++i) {
     std::vector<std::byte> junk(14 + n.w.random().below(200));
@@ -373,6 +386,10 @@ TEST_CASE("netstack: ephemeral ports follow RFC 6056 algorithm 3") {
   const std::uint16_t q = a.next_ephemeral_port(d2), r = b.next_ephemeral_port(d1);
   CHECK(q != static_cast<std::uint16_t>(p2 + 1));
   CHECK(r != p1);
+  // A listening port is skipped (RFC 6056 2.2).
+  auto l = a.tcp_listen(static_cast<std::uint16_t>(p2 + 1));
+  REQUIRE(l.has_value());
+  CHECK_EQ(a.next_ephemeral_port(d1), static_cast<std::uint16_t>(p2 + 2));
 }
 
 // The stack secret has no default: forgetting it does not compile.

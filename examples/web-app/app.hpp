@@ -60,6 +60,20 @@ struct greeting {
 
   void operator()(const http::request& rq, http::response& rs) {
     ++served;
+    // GET and HEAD only (RFC 9110 9.1): 405 with Allow for the other standard methods,
+    // 501 for the rest.
+    if (const std::string_view m = rq.method(); m != "GET" && m != "HEAD") {
+      constexpr std::string_view known[] = {"POST",  "PUT",     "DELETE", "CONNECT",
+                                            "TRACE", "OPTIONS", "PATCH"};
+      bool is_known = false;
+      for (std::string_view k : known)
+        is_known |= k == m;
+      rs.status = is_known ? 405 : 501;
+      if (is_known)
+        rs.add_field("Allow", "GET, HEAD");
+      rs.write(is_known ? "method not allowed\n" : "not implemented\n");
+      return;
+    }
     if constexpr (has_stats_route<Env>) {
       if (rq.path() == "/stats") {
         report::to_response out{&rs};
@@ -92,6 +106,10 @@ template <class Env>
 io::ipv4_address address_of(void* ctx) noexcept {
   return static_cast<Env*>(ctx)->address();
 }
+template <class Env>
+bool on_link_of(void* ctx, io::ipv4_address a) noexcept {
+  return static_cast<Env*>(ctx)->on_link(a);
+}
 
 template <class Env>
 struct app {
@@ -109,6 +127,8 @@ struct app {
     random::generator& g = e.rng();
     mdns::config c{.seed = random::key{g.next(), g.next()}};
     c.hostname = e.hostname();
+    if constexpr (requires { e.on_link(io::ipv4_address{}); })
+      c.on_link = &on_link_of<Env>; // the native stack knows its subnet
     return c;
   }
 

@@ -20,7 +20,10 @@ concepts: no executor, TCP, `uring`, TLS or platform code.
   `io::stream_listener`, spawning through any `spawner` (an `exec::task_scope`, the
   executor). Keep-alive, pipelining, HEAD, `Expect: 100-continue`, absolute head and body
   deadlines (slow senders cannot extend them), idle timeout, graceful lingering close, and a
-  connection cap.
+  connection cap. An overlong request target gets 414, an invalid Host 400, and an
+  absolute-form target's authority replaces Host. 1xx, 204 and 304 responses go without
+  content or framing fields, 205 with `Content-Length: 0`. Requirement-level status:
+  `research/protocols/compliance/rfc9110.md` and `rfc9112.md`.
 
 Two handler kinds, chosen at compile time (only the chosen one is instantiated; the
 bootable web app's footprint gate forbids the streaming code):

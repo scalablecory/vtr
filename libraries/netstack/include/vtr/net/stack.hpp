@@ -364,14 +364,22 @@ public:
   // Leaves a group: stops accepting it and sends a Leave to 224.0.0.2 if we were the last
   // host to report it (no Leave while an IGMPv1 querier is present).
   void leave_group(io::ipv4_address g) noexcept;
-  // RFC 5227 address probe: sends an ARP probe for `a`; conflict() reports whether any
-  // other host claimed `a` since.
+  // RFC 5227 address probe: sends an ARP probe for `a`. probe_conflict() reports whether
+  // another host claimed `a` (or probed for it) since the first probe of the series;
+  // a series ends with end_probe() or a probe for another address.
   void probe_address(io::ipv4_address a) noexcept;
+  void end_probe() noexcept;
   [[nodiscard]] bool probe_conflict() const noexcept { return probe_conflict_; }
   // RFC 5227 2.4 ongoing defense of the configured address: the first conflicting ARP is
   // answered by one announcement (policy b); a second within 10 s means the address is
-  // lost: address_lost() turns true and stays true until the next configure().
+  // lost. The stack then resets its TCP connections, stops using the address (it is
+  // unconfigured) and calls the hook, for the configuring agent (DHCP) to start again.
+  // address_lost() turns true and stays true until the next configure().
   [[nodiscard]] bool address_lost() const noexcept { return address_lost_; }
+  void set_address_lost_hook(void (*fn)(void* ctx) noexcept, void* ctx) noexcept {
+    lost_hook_ = fn;
+    lost_ctx_ = ctx;
+  }
 
   // Enables IPv4 reassembly into leases from `pool`; each lease bounds the largest datagram
   // (capacity minus 20 header bytes). Without it, fragments are dropped and counted.
@@ -517,6 +525,7 @@ private:
   void send_ipv4(vtr::lease f,
                  io::ipv4_address dst) noexcept;       // f: IPv4 packet with 14-byte headroom
   vtr::lease begin_ipv4(std::size_t payload) noexcept; // lease positioned at the IP payload
+  void lose_address() noexcept;
   void finish_ipv4(vtr::lease& f, std::uint8_t proto, io::ipv4_address src, io::ipv4_address dst,
                    std::uint8_t ttl) noexcept;
   void send_arp(ethernet::arp_op op, io::mac_address dst_mac, io::ipv4_address sender_ip,
@@ -611,6 +620,9 @@ private:
   time::instant last_defense_{};
   bool defended_once_ = false;
   bool address_lost_ = false;
+  time::instant announce_at_ = time::instant::max(); // the second announcement (RFC 5227 2.3)
+  void (*lost_hook_)(void*) noexcept = nullptr;
+  void* lost_ctx_ = nullptr;
   intrusive_list<wait_node, wake_hook> wake_list_;
   std::span<std::byte> tcp_memory_;
   time::instant next_deadline_ = time::instant::max();

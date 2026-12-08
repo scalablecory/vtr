@@ -99,6 +99,7 @@ private:
     return head_state::failed;
   }
   head_state parse(std::string_view head, const limits& lim, request_head& out) noexcept;
+  head_state too_large(std::string_view head, const limits& lim) noexcept;
   std::size_t scanned_ = 0; // bytes already searched for the terminator
   std::size_t start_ = 0;   // leading empty lines skipped
   std::size_t end_ = 0;

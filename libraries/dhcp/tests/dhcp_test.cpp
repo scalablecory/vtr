@@ -18,14 +18,17 @@ struct server_script {
   bool stop_after_bind = false;  // go silent once a lease was acknowledged
   std::uint32_t lease_seconds = 120;
   std::uint8_t next_host = 50;
-  bool nak_reboot = false; // NAK INIT-REBOOT requests (the client moved networks)
+  bool nak_reboot = false;      // NAK INIT-REBOOT requests (the client moved networks)
+  std::uint32_t t1 = 0, t2 = 0; // sent as options 58 and 59 if nonzero
+  unsigned broadcast_flags = 0; // client messages with the BROADCAST bit set
   unsigned discovers = 0, requests = 0, declines = 0, renewals = 0, reboots = 0, releases = 0;
   io::ipv4_address released{};
   bool bound = false;
 };
 
 std::size_t reply(std::span<std::byte> out, const dhcp::message& req, dhcp::message_type type,
-                  io::ipv4_address yi, std::uint32_t lease) {
+                  io::ipv4_address yi, std::uint32_t lease, std::uint32_t t1 = 0,
+                  std::uint32_t t2 = 0) {
   std::memset(out.data(), 0, 300);
   out[0] = std::byte{2};
   out[1] = std::byte{1};
@@ -51,6 +54,10 @@ std::size_t reply(std::span<std::byte> out, const dhcp::message& req, dhcp::mess
     opt(51, lease, 4);
     opt(1, 0xffffff00u, 4);
     opt(3, addr(1).value, 4);
+    if (t1 != 0)
+      opt(58, t1, 4);
+    if (t2 != 0)
+      opt(59, t2, 4);
   }
   out[i++] = std::byte{255};
   return 300;
@@ -68,6 +75,7 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
     auto m = dhcp::parse(c.buffer.bytes());
     if (!m || m->op != 1 || !m->type)
       continue;
+    sc.broadcast_flags += (m->flags & 0x8000) != 0;
     if (sc.stop_after_bind && sc.bound)
       continue;
     lease out = pool.try_acquire();
@@ -78,7 +86,8 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
       if (++sc.discovers <= sc.ignore_discovers)
         continue;
       offered = addr(sc.next_host);
-      n = reply(out.spare(), *m, dhcp::message_type::offer, offered, sc.lease_seconds);
+      n = reply(out.spare(), *m, dhcp::message_type::offer, offered, sc.lease_seconds, sc.t1,
+                sc.t2);
       break;
     case dhcp::message_type::request:
       ++sc.requests;
@@ -88,14 +97,16 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
           n = reply(out.spare(), *m, dhcp::message_type::nak, {}, 0);
           break;
         }
-        n = reply(out.spare(), *m, dhcp::message_type::ack, *m->requested, sc.lease_seconds);
+        n = reply(out.spare(), *m, dhcp::message_type::ack, *m->requested, sc.lease_seconds, sc.t1,
+                  sc.t2);
         sc.bound = true;
         break;
       }
       if (!m->ciaddr.is_any()) {
         ++sc.renewals;
         to = {m->ciaddr, dhcp::client_port};
-        n = reply(out.spare(), *m, dhcp::message_type::ack, m->ciaddr, sc.lease_seconds);
+        n = reply(out.spare(), *m, dhcp::message_type::ack, m->ciaddr, sc.lease_seconds, sc.t1,
+                  sc.t2);
         break;
       }
       if (sc.nak_requests > 0) {
@@ -104,7 +115,7 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
         break;
       }
       n = reply(out.spare(), *m, dhcp::message_type::ack, m->requested.value_or(offered),
-                sc.lease_seconds);
+                sc.lease_seconds, sc.t1, sc.t2);
       sc.bound = true;
       break;
     case dhcp::message_type::release:
@@ -169,6 +180,7 @@ scenario(setup& s, std::type_identity_t<std::function<bool(setup&, setup::client
   cfg.hostname = "vtr";
   cfg.release_on_stop = s.release_on_stop;
   setup::client_t<Store> c(*sock, s.n.ex, host, client_stack.mac(), s.pool, cfg, store);
+  net::report_address_loss(client_stack, c);
   s.n.ex.spawn(server(s.n.hosts[0]->net, s.script, s.stop.token()));
   s.n.ex.spawn(s.run_client(c));
   const instant end = s.n.ex.now() + limit;
@@ -224,6 +236,47 @@ TEST_CASE("dhcp: declines a conflicting address and takes the next offer") {
   CHECK(ok);
   CHECK_EQ(s.script.declines, 1u);
   CHECK(s.seen.address == addr(51));
+}
+
+TEST_CASE("dhcp: an address lost to another host is given up and replaced (RFC 5227 2.4)") {
+  setup s;
+  bool ok = false;
+  bool squatter = false;
+  instant bound_at = instant::max();
+  REQUIRE(s.n.run(scenario(
+      s,
+      [&squatter, &bound_at](setup& st, setup::client_type& c) {
+        if (bound_at == instant::max() && c.current() == dhcp::state::bound)
+          bound_at = st.n.ex.now();
+        // Once our announcements are done, a host that skipped probing configures our
+        // address and announces it: we defend once; its defense is the second conflict
+        // within DEFEND_INTERVAL, and we give the address up.
+        if (!squatter && st.n.ex.now() >= bound_at + seconds(5)) {
+          squatter = true;
+          st.n.add_host(50, false).net.configure({addr(50), 24, {}});
+        }
+        return c.stats().addresses_lost == 1 && c.current() == dhcp::state::bound;
+      },
+      seconds(120), &ok)));
+  CHECK(ok);
+  CHECK_EQ(s.script.declines, 1u); // .50 offered again, its probe answered: declined
+  CHECK(s.seen.address == addr(51));
+  CHECK(s.n.hosts[1]->net.stats().address_defended >= 1u);
+}
+
+TEST_CASE("dhcp: T1 and T2 out of order fall back to the defaults (RFC 2131 4.4.5)") {
+  setup s;
+  s.script.t1 = 200; // past the 120 s lease, and after T2
+  s.script.t2 = 100;
+  bool ok = false;
+  REQUIRE(s.n.run(scenario(
+      s,
+      [](setup& st, setup::client_type& c) {
+        return c.current() == dhcp::state::bound && st.script.renewals >= 1;
+      },
+      seconds(100), &ok)));
+  CHECK(ok); // renewed at the default T1 (60 s), not after the lease ran out
+  CHECK_EQ(s.script.broadcast_flags, 0u); // the stack takes unicast before it has an address
 }
 
 TEST_CASE("dhcp: lease expiry after server loss unconfigures the interface") {

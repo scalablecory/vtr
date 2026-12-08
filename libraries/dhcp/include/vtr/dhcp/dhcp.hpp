@@ -218,7 +218,7 @@ inline std::size_t build(std::span<std::byte> out, const request_fields& f) noex
     const std::byte maxsize[2] = {std::byte{0x05}, std::byte{0xdc}}; // 1500
     opt(57, maxsize);
   }
-  if (f.hostname) {
+  if (f.hostname && *f.hostname) { // option 12: at least one octet, no NUL (RFC 2132 3.14)
     const std::size_t n = std::strlen(f.hostname);
     opt(12, std::as_bytes(std::span(f.hostname, n < 63 ? n : 63)));
   }
@@ -231,8 +231,9 @@ template <class H>
 concept dhcp_host = requires(H& h, const lease_info& l, io::ipv4_address a) {
   h.bind(l);
   h.unbind();
-  h.probe(a);
-  { h.conflict() } -> std::same_as<bool>;
+  h.probe(a);                             // one ARP probe of a series (RFC 5227 2.1.1)
+  { h.conflict() } -> std::same_as<bool>; // anyone claimed `a` since the series began
+  h.probe_done();                         // ends the series
 };
 
 // What survives a restart: enough for INIT-REBOOT (RFC 2131 3.2), which asks the server to
@@ -267,8 +268,19 @@ struct config {
   time::duration initial_retransmit = time::seconds(4); // RFC 2131 4.1
   time::duration max_retransmit = time::seconds(64);
   unsigned request_attempts = 4;
+  // Address conflict detection before using an offered address (RFC 5227 2.1.1 and its
+  // constants): a random wait up to `probe_wait`, `probe_num` probes `probe_min` to
+  // `probe_max` apart, then `announce_wait` for late answers.
   time::duration probe_wait = time::seconds(1);
+  unsigned probe_num = 3;
+  time::duration probe_min = time::seconds(1);
+  time::duration probe_max = time::seconds(2);
+  time::duration announce_wait = time::seconds(2);
   time::duration decline_wait = time::seconds(10); // RFC 2131 3.1.5
+  // After `max_conflicts` conflicts, at most one attempt per `rate_limit_interval`
+  // (RFC 5227 MAX_CONFLICTS, RATE_LIMIT_INTERVAL).
+  unsigned max_conflicts = 10;
+  time::duration rate_limit_interval = time::seconds(60);
   // Send DHCPRELEASE when stopped while holding a lease (RFC 2131 4.4.6).
   bool release_on_stop = true;
   // How long the address stays configured after the RELEASE is sent, so resolving the
@@ -290,7 +302,7 @@ enum class state : std::uint8_t {
 struct client_stats {
   std::uint64_t discovers = 0, requests = 0, offers = 0, acks = 0, naks = 0, declines = 0,
                 renewals = 0, rebinds = 0, expirations = 0, ignored = 0, reboots = 0, releases = 0,
-                link_changes = 0;
+                link_changes = 0, addresses_lost = 0;
 };
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host,
@@ -314,6 +326,16 @@ public:
     if (!up || !running_)
       return;
     link_returned_ = true;
+    if (wake_)
+      wake_->request_cancel();
+  }
+
+  // The interface lost its address to another host (RFC 5227 2.4): the lease is dropped and
+  // discovery starts again. The stack calls this through its address-lost hook.
+  void address_lost() noexcept {
+    if (!running_ || !bound_)
+      return;
+    address_lost_ = true;
     if (wake_)
       wake_->request_cancel();
   }
@@ -352,6 +374,13 @@ public:
         break;
       }
       wake_ = nullptr;
+      if (address_lost_ && !stop.requested()) {
+        address_lost_ = false;
+        link_returned_ = false;
+        ++stats_.addresses_lost;
+        lose_lease();
+        continue;
+      }
       if (link_returned_ && !stop.requested()) {
         link_returned_ = false;
         state_ = bound_ ? state::rebooting : state::init;
@@ -443,8 +472,20 @@ private:
     l.server = m.server_id.value_or(m.siaddr);
     const std::uint32_t secs = m.lease_seconds.value_or(3600);
     l.lease_time = time::seconds(secs == 0xffffffffu ? 0x7fffffff : secs);
-    l.t1 = m.t1_seconds ? time::seconds(*m.t1_seconds) : time::duration{l.lease_time.ns / 2};
-    l.t2 = m.t2_seconds ? time::seconds(*m.t2_seconds) : time::duration{l.lease_time.ns / 8 * 7};
+    // Defaults 0.5 and 0.875 of the lease, each with a random fuzz of up to 1/32 of the
+    // lease so that clients leased together do not renew together (RFC 2131 4.4.5).
+    const std::int64_t fuzz = l.lease_time.ns / 32 / 1000; // microseconds
+    const time::duration t1 =
+        time::duration{l.lease_time.ns / 2} + time::microseconds(rng_.between(-fuzz, fuzz));
+    const time::duration t2 =
+        time::duration{l.lease_time.ns / 8 * 7} + time::microseconds(rng_.between(-fuzz, fuzz));
+    l.t1 = m.t1_seconds ? time::seconds(*m.t1_seconds) : t1;
+    l.t2 = m.t2_seconds ? time::seconds(*m.t2_seconds) : t2;
+    // T1 < T2 < lease time (MUST); inconsistent server values get the defaults.
+    if (!(l.t1 < l.t2 && l.t2 < l.lease_time)) {
+      l.t1 = t1;
+      l.t2 = t2;
+    }
     l.obtained = request_sent_;
     if (l.address.is_any() || l.address.is_multicast() || l.address.is_broadcast())
       return false;
@@ -458,11 +499,12 @@ private:
     const std::uint32_t xid = next_xid();
     const time::instant started = timers_->now();
     std::optional<message> offer;
+    std::uint16_t secs = 0; // of the DISCOVER that drew the offer (RFC 2131 3.1)
     for (unsigned attempt = 0; !offer && !stop.requested(); ++attempt) {
       ++stats_.discovers;
       request_fields f = make_fields(message_type::discover, xid);
       f.hostname = cfg_.hostname;
-      f.secs = secs_since(started);
+      f.secs = secs = secs_since(started);
       co_await send(f, {io::ipv4_address::broadcast(), server_port});
       const time::instant until = timers_->now() + backoff(attempt);
       while (!stop.requested()) {
@@ -487,7 +529,7 @@ private:
       f.requested = offer->yiaddr;
       f.server_id = offer->server_id.value_or(offer->siaddr);
       f.hostname = cfg_.hostname;
-      f.secs = secs_since(started);
+      f.secs = secs; // the DISCOVER's value, so relays forward it alike (RFC 2131 3.1)
       request_sent_ = timers_->now();
       co_await send(f, {io::ipv4_address::broadcast(), server_port});
       const time::instant until = timers_->now() + backoff(attempt);
@@ -510,25 +552,52 @@ private:
     state_ = state::init;
   }
 
-  // Probes the acknowledged address; declines it on conflict.
+  // Probes the acknowledged address (RFC 5227 2.1.1); declines it on conflict.
   vtr::task<void> do_probe(io::cancel_token stop) {
-    host_->probe(lease_.address);
-    (void)co_await timers_->sleep_until(timers_->now() + cfg_.probe_wait, stop);
-    if (stop.requested())
-      co_return;
-    if (host_->conflict()) {
+    bool conflict = false;
+    time::duration wait = random_between(time::duration{}, cfg_.probe_wait);
+    for (unsigned i = 0; i < cfg_.probe_num && !conflict; ++i) {
+      (void)co_await timers_->sleep_until(timers_->now() + wait, stop);
+      if (stop.requested()) {
+        host_->probe_done();
+        co_return;
+      }
+      conflict = host_->conflict();
+      if (!conflict)
+        host_->probe(lease_.address);
+      wait = i + 1 < cfg_.probe_num ? random_between(cfg_.probe_min, cfg_.probe_max)
+                                    : cfg_.announce_wait;
+    }
+    if (!conflict) {
+      (void)co_await timers_->sleep_until(timers_->now() + wait, stop);
+      if (stop.requested()) {
+        host_->probe_done();
+        co_return;
+      }
+      conflict = host_->conflict();
+    }
+    host_->probe_done();
+    if (conflict) {
       ++stats_.declines;
+      ++conflicts_;
       request_fields f = make_fields(message_type::decline, next_xid());
       f.requested = lease_.address;
       f.server_id = lease_.server;
       co_await send(f, {io::ipv4_address::broadcast(), server_port});
       lease_ = {};
       state_ = state::init;
-      (void)co_await timers_->sleep_until(timers_->now() + cfg_.decline_wait, stop);
+      const time::duration pause =
+          conflicts_ >= cfg_.max_conflicts ? cfg_.rate_limit_interval : cfg_.decline_wait;
+      (void)co_await timers_->sleep_until(timers_->now() + pause, stop);
       co_return;
     }
     bind();
     state_ = state::bound;
+  }
+  time::duration random_between(time::duration lo, time::duration hi) noexcept {
+    if (hi <= lo)
+      return lo;
+    return lo + time::microseconds(rng_.between(0, (hi - lo).ns / 1000));
   }
 
   // INIT-REBOOT and REBOOTING (RFC 2131 3.2, 4.3.2): REQUEST the known address with no
@@ -633,6 +702,9 @@ private:
     f.type = t;
     f.xid = xid;
     f.mac = mac_;
+    // The stack accepts unicast before it has an address, so the BROADCAST bit stays clear
+    // (RFC 2131 4.1).
+    f.broadcast = false;
     return f;
   }
 
@@ -650,6 +722,8 @@ private:
   random::generator rng_;
   [[no_unique_address]] Store store_;
   io::cancel_source* wake_ = nullptr; // the running phase's source, canceled on link return
+  bool address_lost_ = false;
+  unsigned conflicts_ = 0; // address conflicts so far (RFC 5227 MAX_CONFLICTS)
   bool running_ = false, bound_ = false, link_returned_ = false;
   state state_ = state::init;
   lease_info lease_{};

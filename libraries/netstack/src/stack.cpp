@@ -15,6 +15,7 @@ constexpr std::size_t max_frame = 1514;
 constexpr std::uint64_t purpose_isn = 0x69736e, purpose_port = 0x706f7274, purpose_rng = 0x726e67,
                         purpose_index = 0x696478;
 constexpr time::duration defend_interval = time::seconds(10);        // RFC 5227 DEFEND_INTERVAL
+constexpr time::duration announce_interval = time::seconds(2);       // RFC 5227 ANNOUNCE_INTERVAL
 constexpr time::duration igmp_unsolicited = time::seconds(10);       // RFC 2236 8.10
 constexpr time::duration igmpv1_router_timeout = time::seconds(400); // RFC 2236 8.12
 const io::ipv4_address all_routers = io::ipv4_address::from_octets(224, 0, 0, 2);
@@ -136,10 +137,16 @@ void stack::recompute_deadline() noexcept {
     t = std::min(t, r.deadline);
   for (auto& g : groups_)
     t = std::min(t, g.report_at);
-  next_deadline_ = t;
+  next_deadline_ = std::min(t, announce_at_);
 }
 
 void stack::service_timers(time::instant now) noexcept {
+  if (now >= announce_at_) {
+    announce_at_ = time::instant::max();
+    if (cfg_.ip.configured())
+      send_arp(ethernet::arp_op::request, io::mac_address::broadcast(), cfg_.ip.address, {},
+               cfg_.ip.address);
+  }
   arp_.service(
       now,
       [&](io::ipv4_address ip) {
@@ -304,8 +311,10 @@ void stack::configure(const ip::interface_config& c) noexcept {
   arp_.clear();
   address_lost_ = false;
   defended_once_ = false;
-  if (c.configured()) { // gratuitous ARP announcement (RFC 5227 section 3)
+  announce_at_ = time::instant::max();
+  if (c.configured()) { // ARP announcements, ANNOUNCE_NUM (2) of them (RFC 5227 2.3)
     send_arp(ethernet::arp_op::request, io::mac_address::broadcast(), c.address, {}, c.address);
+    announce_at_ = clock_.now() + announce_interval;
     // Report memberships again from the new address.
     if (changed)
       for (auto& g : groups_)
@@ -392,9 +401,32 @@ void stack::service_groups(time::instant now) noexcept {
 }
 
 void stack::probe_address(io::ipv4_address a) noexcept {
-  probing_ = a;
-  probe_conflict_ = false;
+  if (a != probing_) {
+    probing_ = a;
+    probe_conflict_ = false;
+  }
   send_arp(ethernet::arp_op::request, io::mac_address::broadcast(), io::ipv4_address::any(), {}, a);
+}
+
+void stack::end_probe() noexcept {
+  probing_ = {};
+  probe_conflict_ = false;
+}
+
+// RFC 5227 2.4 (b): a second conflict within DEFEND_INTERVAL. Connections are reset first
+// (SHOULD), then the address is no longer used (MUST) and the configuring agent told.
+void stack::lose_address() noexcept {
+  for (auto& c : conns_) {
+    if (!c.in_use || c.c.finished())
+      continue;
+    c.c.abort();
+    flush_conn(c);
+    after_change(c);
+  }
+  configure({});
+  address_lost_ = true;
+  if (lost_hook_)
+    lost_hook_(lost_ctx_);
 }
 
 // --- input
@@ -411,7 +443,8 @@ void stack::input(vtr::lease frame, bool l4_checksum_ok) noexcept {
   }
   const bool for_us = eh->destination == cfg_.mac || eh->destination.is_broadcast() ||
                       eh->destination.is_multicast();
-  if (!for_us || eh->source == cfg_.mac) {
+  // A group address is never a source (IEEE 802.3 3.2.4).
+  if (!for_us || eh->source == cfg_.mac || eh->source.is_multicast()) {
     ++stats_.rx_dropped;
     return;
   }
@@ -445,7 +478,7 @@ void stack::on_arp(std::span<const std::byte> p) noexcept {
     // announcement; a second conflict within DEFEND_INTERVAL means we must stop using it.
     ++stats_.address_conflicts;
     if (defended_once_ && now - last_defense_ < defend_interval) {
-      address_lost_ = true;
+      lose_address();
     } else {
       defended_once_ = true;
       last_defense_ = now;
@@ -1024,6 +1057,8 @@ std::uint16_t stack::ephemeral_port(io::ipv4_endpoint to) noexcept {
       used |= c.in_use && c.local.port == p;
     for (auto& u : udps_)
       used |= u.in_use && u.port == p;
+    for (auto& l : listeners_) // a listening port is a service's (RFC 6056 2.2)
+      used |= l.in_use && l.port == p;
     if (!used)
       return p;
   }

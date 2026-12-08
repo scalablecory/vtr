@@ -63,6 +63,7 @@ struct env {
   net::tcp_listener& http_listener();
   net::udp_socket& mdns_socket();
   io::ipv4_address address() const noexcept;
+  bool on_link(io::ipv4_address a) const noexcept;
   buffer_pool& conn_pool();
   buffer_pool& resp_pool();
   buffer_pool& mdns_pool();
@@ -103,6 +104,7 @@ struct app_host {
     dhcp::config dc{.seed = random::key{rng.next(), rng.next()}};
     dc.hostname = "vtr";
     dhcp.emplace(*dhcp_sock, n.ex, *adapter, mac, dhcp_pool, dc);
+    net::report_address_loss(*st, *dhcp);
     e.h = this;
     a.emplace(e);
   }
@@ -162,6 +164,7 @@ exec::executor& env::spawner() { return *h->ex; }
 net::tcp_listener& env::http_listener() { return *h->listener; }
 net::udp_socket& env::mdns_socket() { return *h->mdns; }
 io::ipv4_address env::address() const noexcept { return h->st->interface().address; }
+bool env::on_link(io::ipv4_address a) const noexcept { return h->st->interface().on_link(a); }
 buffer_pool& env::conn_pool() { return h->conn_pool; }
 buffer_pool& env::resp_pool() { return h->resp_pool; }
 buffer_pool& env::mdns_pool() { return h->mdns_pool; }
@@ -934,7 +937,10 @@ TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floo
   attack_report("slowloris and floods");
   // Refused, not failed: flood SYNs are dropped (no slot) or displace half-open ones.
   CHECK(ns.tcp_syn_evicted + ns.tcp_syn_dropped > 50000u);
-  CHECK(w.app->dhcp->current() == dhcp::state::bound);
+  // The lease survives the floods (a renewal may be under way: T1 is fuzzed).
+  CHECK(w.app->dhcp->current() == dhcp::state::bound ||
+        w.app->dhcp->current() == dhcp::state::renewing);
+  CHECK(w.app->st->interface().configured());
 
   // Afterwards: every client is served again and nothing stayed allocated.
   w.stop_attack();
