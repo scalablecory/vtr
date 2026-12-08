@@ -41,13 +41,28 @@ struct memory_descriptor {
   std::uint64_t pages;
   std::uint64_t attribute;
 };
-enum memory_type : std::uint32_t { runtime_services_code = 5, conventional = 7, max_type = 15 };
+enum memory_type : std::uint32_t {
+  loader_data = 2,
+  runtime_services_code = 5,
+  conventional = 7,
+  max_type = 15
+};
 
 struct boot_services {
   table_header hdr;
   void* fn[44];
   // Indices into fn (UEFI spec order after the header).
-  static constexpr int get_memory_map_i = 4, exit_boot_services_i = 26, stall_i = 28;
+  static constexpr int get_memory_map_i = 4, allocate_pool_i = 5, free_pool_i = 6,
+                       exit_boot_services_i = 26, stall_i = 28;
+
+  status allocate_pool(memory_type type, std::uint64_t size, void** out) {
+    using f = status VTR_EFIAPI (*)(std::uint32_t, std::uint64_t, void**);
+    return reinterpret_cast<f>(fn[allocate_pool_i])(type, size, out);
+  }
+  status free_pool(void* p) {
+    using f = status VTR_EFIAPI (*)(void*);
+    return reinterpret_cast<f>(fn[free_pool_i])(p);
+  }
 
   status get_memory_map(std::uint64_t* size, memory_descriptor* map, std::uint64_t* key,
                         std::uint64_t* desc_size, std::uint32_t* desc_version) {

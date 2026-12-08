@@ -18,6 +18,11 @@
 
 using namespace vtr;
 
+// The platform heap only backs coroutine frames that fit no fixed block, which this
+// composition's frames all do (frames.fallbacks stays 0 under the interop and soak loads):
+// 2 MiB is margin, not need. The rest of RAM stays with platform::memory().
+const std::size_t vtr::platform::heap_bytes = 2u << 20;
+
 namespace {
 using nic_type = virtio::net_device<virtio::pci_transport, platform::identity_dma>;
 using dhcp_client = dhcp::client<net::udp_socket, exec::executor, notifying_dhcp_host>;

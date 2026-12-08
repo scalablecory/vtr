@@ -416,8 +416,15 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       firmware's runtime-services code stays executable (ResetSystem). Tests
       `null_deref_qemu`, `write_text_qemu`, `exec_data_qemu` fail without the change
       (no diagnosis: the access succeeds).
-- [ ] Use every conventional memory region, not only the largest; size the heap from
+- [x] Use every conventional memory region, not only the largest; size the heap from
       the composition, not a fixed 16 MiB; retry `GetMemoryMap` when the buffer is small.
+      Done 2026-12-08: `platform::memory()` is an `alloc::region_provider<32>` over every
+      conventional region above 1 MiB, largest first (214 of 216 MiB under QEMU, was
+      166); `heap_bytes` is a weak definition a composition overrides (the web app: 2 MiB);
+      the map buffer comes from AllocatePool at the size the firmware reports, replaced by
+      a larger one on `EFI_BUFFER_TOO_SMALL`, so every boot runs that path. Tests:
+      `memory_qemu`, `allocators_test` "region provider passes the provider contract and
+      uses every region".
 - [ ] `isr.cpp` repeats `interrupt_frame` and the vector constants of `machine.cpp` and
       `platform.hpp` by hand: one definition or a `static_assert` tie.
 - [ ] Runtime `memcmp` bytewise, backward `memmove` through `std; rep movsb`: measure,

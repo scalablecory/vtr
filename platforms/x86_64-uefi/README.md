@@ -36,10 +36,13 @@ Footprint gate: `m1_footprint_uefi`
 ## Ownership, interrupts, allocation
 
 The platform owns the machine after `ExitBootServices`: the GDT, IDT and identity page
-tables, the x2APIC and its timer, and the serial port. Memory comes from the largest
-conventional region above 1 MiB in the firmware memory map: its first part backs a
-free-list heap, the rest is the `span_provider` that compositions carve pools and DMA
-memory from. Coroutine frames that no library resource takes (`vtr_frame_allocate`) come
+tables, the x2APIC and its timer, and the serial port. The firmware memory map is read
+into a pool buffer sized from the firmware's own answer (and replaced by a larger one if a
+retry needs it). Every conventional region above 1 MiB, up to `memory_regions_max` (32,
+the largest kept), goes to `platform::memory()`, a `region_provider` that compositions
+carve pools and DMA memory from, largest region first; nothing spans two regions. Its
+first allocation is the free-list heap, `heap_bytes` long: 16 MiB unless the composition
+defines `vtr::platform::heap_bytes` itself (the web app takes 2 MiB). Coroutine frames that no library resource takes (`vtr_frame_allocate`) come
 from fixed blocks in four size classes (256 B to 16 KiB, 232 blocks, in `.bss`), O(1);
 only a frame that fits no free block goes to the first-fit heap, counted
 (`default_frames()`, `platform_frames` in the web app's `/stats`). Exhaustion of both
@@ -77,7 +80,8 @@ console.
   entropy contract), `fault_demo_qemu` (exception reporting and exit status),
   `stack_overflow_qemu` (unbounded recursion ends in a diagnosed #DF and a failure exit,
   not a triple fault), `null_deref_qemu`, `write_text_qemu` and `exec_data_qemu` (each
-  forbidden access ends in a diagnosed #PF).
+  forbidden access ends in a diagnosed #PF), `memory_qemu` (every region is used, the
+  composition's heap size is honoured, the map came through a pool buffer).
 - Host test `tsc_math_test`: tick and nanosecond conversions and deadline ticks over a
   day of uptime at several frequencies.
 - The M1 acceptance test (`m1_uefi`) and the 24-hour soak run the web app on it.

@@ -3,7 +3,8 @@
 Status: preview (0.2.0). Freestanding, header-only. Decision 0014.
 
 - `vtr/allocators/provider.hpp`: `memory_provider` concept, `alloc_error`,
-  `span_provider` (regions from one fixed span).
+  `span_provider` (regions from one fixed span), `region_provider<N>` (from up to N spans,
+  first fit in the order added; nothing spans two).
 - `vtr/allocators/arena.hpp`: bump arena with mark/rewind.
 - `vtr/allocators/heap.hpp`: `heap` interface for independent heaps; `free_list_heap`.
 - `vtr/allocators/testing/provider_contract.hpp`: contract suite for providers.

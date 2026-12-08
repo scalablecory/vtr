@@ -36,7 +36,8 @@ inline constexpr std::size_t align_up(std::size_t v, std::size_t a) noexcept {
 // until reset(). Suitable for static storage and the native boot heap.
 class span_provider {
 public:
-  explicit span_provider(std::span<std::byte> memory, std::size_t page = 4096) noexcept
+  constexpr span_provider() noexcept = default; // empty: every allocation fails
+  constexpr explicit span_provider(std::span<std::byte> memory, std::size_t page = 4096) noexcept
       : mem_(memory), page_(page) {}
 
   std::expected<std::span<std::byte>, alloc_error> allocate(std::size_t n,
@@ -60,14 +61,76 @@ public:
   [[nodiscard]] std::size_t page_size() const noexcept { return page_; }
   [[nodiscard]] std::size_t used() const noexcept { return used_; }
   [[nodiscard]] std::size_t capacity() const noexcept { return mem_.size(); }
+  [[nodiscard]] bool contains(std::span<const std::byte> s) const noexcept {
+    return !mem_.empty() && s.data() >= mem_.data() &&
+           s.data() + s.size() <= mem_.data() + mem_.size();
+  }
   void reset() noexcept { used_ = 0; }
 
 private:
   std::span<std::byte> mem_;
-  std::size_t page_;
+  std::size_t page_ = 4096;
   std::size_t used_ = 0;
 };
 
 static_assert(memory_provider<span_provider>);
+
+// Carves regions from up to N separate spans (the free ranges of a physical memory map),
+// each as a span_provider: an allocation comes from the first span, in the order they were
+// added, that has room for it, so add the largest first. Nothing spans two regions.
+template <std::size_t N>
+class region_provider {
+public:
+  // constexpr, so a static one is constant-initialized (the native platform fills its own
+  // before static constructors run).
+  constexpr explicit region_provider(std::size_t page = 4096) noexcept : page_(page) {}
+
+  // False (the span is not used) when all N slots are taken.
+  bool add(std::span<std::byte> memory) noexcept {
+    if (count_ == N)
+      return false;
+    regions_[count_++] = span_provider(memory, page_);
+    return true;
+  }
+
+  std::expected<std::span<std::byte>, alloc_error> allocate(std::size_t n,
+                                                            std::size_t align) noexcept {
+    if (n == 0)
+      return std::unexpected(alloc_error::bad_size);
+    if (!is_pow2(align))
+      return std::unexpected(alloc_error::bad_alignment);
+    for (std::size_t i = 0; i < count_; ++i)
+      if (auto s = regions_[i].allocate(n, align))
+        return s;
+    return std::unexpected(alloc_error::out_of_memory);
+  }
+  void deallocate(std::span<std::byte> s, std::size_t align) noexcept {
+    for (std::size_t i = 0; i < count_; ++i)
+      if (regions_[i].contains(s)) {
+        regions_[i].deallocate(s, align);
+        return;
+      }
+    VTR_ASSERT(false && "region_provider: memory not from this provider");
+  }
+  [[nodiscard]] std::size_t page_size() const noexcept { return page_; }
+  [[nodiscard]] std::size_t regions() const noexcept { return count_; }
+  [[nodiscard]] std::size_t used() const noexcept {
+    std::size_t u = 0;
+    for (std::size_t i = 0; i < count_; ++i)
+      u += regions_[i].used();
+    return u;
+  }
+  [[nodiscard]] std::size_t capacity() const noexcept {
+    std::size_t c = 0;
+    for (std::size_t i = 0; i < count_; ++i)
+      c += regions_[i].capacity();
+    return c;
+  }
+
+private:
+  span_provider regions_[N]{};
+  std::size_t count_ = 0;
+  std::size_t page_;
+};
 
 } // namespace vtr::alloc

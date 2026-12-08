@@ -17,6 +17,34 @@ TEST_CASE("allocators: span provider passes the provider contract") {
   CHECK(r.failure == nullptr);
 }
 
+TEST_CASE("allocators: region provider passes the provider contract and uses every region") {
+  alignas(4096) static std::byte big[64 * 1024], small[16 * 1024], tiny[4096];
+  region_provider<2> p;
+  CHECK(p.add(big));
+  CHECK(p.add(small));
+  CHECK(!p.add(tiny)); // full: the span is not used
+  CHECK_EQ(p.regions(), 2u);
+  CHECK_EQ(p.capacity(), sizeof big + sizeof small);
+  auto r = testing::provider_contract(p);
+  if (r.failure)
+    vtr::testing::write(r.failure);
+  CHECK(r.failure == nullptr);
+  // First fit in the order added; an allocation that fits only the second region gets it,
+  // and one that fits neither (nothing spans two) fails.
+  auto a = p.allocate(60 * 1024, 4096);
+  REQUIRE(a.has_value());
+  CHECK(a->data() == big);
+  auto b = p.allocate(12 * 1024, 4096);
+  REQUIRE(b.has_value());
+  CHECK(b->data() == small);
+  CHECK(p.allocate(8 * 1024, 4096).error() == alloc_error::out_of_memory);
+  CHECK(p.allocate(4 * 1024, 4096).has_value()); // the rest of `big`
+  // Freeing the last allocation of a region gives it back to that region.
+  p.deallocate(*b, 4096);
+  CHECK(p.allocate(16 * 1024, 4096).has_value());
+  CHECK_EQ(p.used(), sizeof big + sizeof small);
+}
+
 TEST_CASE("allocators: arena mark and rewind") {
   alignas(64) static std::byte mem[1024];
   arena a(mem);

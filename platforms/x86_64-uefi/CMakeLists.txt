@@ -30,6 +30,8 @@ if(VTR_FREESTANDING)
   vtr_qemu_test(NAME stack_overflow_qemu IMAGE stack_overflow_demo TIMEOUT 60
     EXPECT "vtr: stack overflow .main stack, 256 KiB" "vtr exception 8 #DF"
     ARGS --expect-status 35)
+  vtr_uefi_image(NAME memory_demo SOURCES demo/memory_demo.cpp DEPS x86_64-uefi)
+  vtr_qemu_test(NAME memory_qemu IMAGE memory_demo TIMEOUT 60 EXPECT "memory demo ok")
   # Page permissions: each forbidden access ends in a diagnosed #PF, not a reset or a
   # silent success.
   foreach(fault IN ITEMS "1;null_deref;null pointer dereference"

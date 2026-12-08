@@ -25,18 +25,20 @@ extern std::uint64_t timer_interrupts, device_interrupts;
 namespace {
 boot_info boot{};
 uefi::runtime_services* runtime = nullptr;
-alignas(16) std::byte memory_map[64 * 1024];
-alignas(alloc::span_provider) std::byte provider_storage[sizeof(alloc::span_provider)];
+// constinit: filled before the static constructors run, which must not reset it.
+constinit memory_provider provider;
 alignas(alloc::free_list_heap) std::byte heap_storage[sizeof(alloc::free_list_heap)];
-alloc::span_provider* provider = nullptr;
-constexpr std::size_t heap_bytes = 16u << 20;
+std::uint64_t regions_unused = 0; // conventional regions past memory_provider's capacity
 
+// The firmware's memory map, in pool memory (EfiLoaderData, which stays ours after
+// ExitBootServices).
 struct map_view {
+  const std::byte* base = nullptr;
   std::uint64_t size = 0, desc_size = 0;
   template <class F>
   void each(F&& f) const {
     for (std::uint64_t off = 0; off + desc_size <= size; off += desc_size)
-      f(*reinterpret_cast<const uefi::memory_descriptor*>(memory_map + off));
+      f(*reinterpret_cast<const uefi::memory_descriptor*>(base + off));
   }
 };
 
@@ -123,20 +125,42 @@ std::uint64_t validate(const map_view& m) noexcept {
   return end;
 }
 
+// Every conventional region above 1 MiB (the first MiB holds the null page and legacy
+// areas) goes to the provider, largest first, so a large allocation finds the largest
+// region; the heap is the provider's first allocation, `heap_bytes` as the composition
+// chose.
 void setup_memory(const map_view& m) noexcept {
-  std::uint64_t best_start = 0, best_pages = 0;
+  struct region {
+    std::uint64_t start, pages;
+  };
+  region r[memory_regions_max]{};
+  std::size_t n = 0;
   m.each([&](const uefi::memory_descriptor& d) {
-    if (d.type == uefi::conventional && d.pages > best_pages && d.physical_start >= (1u << 20)) {
-      best_start = d.physical_start;
-      best_pages = d.pages;
+    if (d.type != uefi::conventional)
+      return;
+    std::uint64_t start = d.physical_start, end = d.physical_start + (d.pages << 12);
+    if (end <= (1u << 20))
+      return;
+    start = start < (1u << 20) ? (1u << 20) : start;
+    const region x{start, (end - start) >> 12};
+    // Keep the largest memory_regions_max, in descending order (insertion sort).
+    std::size_t i = n < memory_regions_max ? n++ : memory_regions_max;
+    if (i == memory_regions_max) {
+      ++regions_unused;
+      if (x.pages <= r[memory_regions_max - 1].pages)
+        return;
+      i = memory_regions_max - 1; // the smallest kept gives way
     }
+    for (; i > 0 && r[i - 1].pages < x.pages; --i)
+      r[i] = r[i - 1];
+    r[i] = x;
   });
-  if (best_pages * 4096 < 2 * heap_bytes)
-    panic("not enough conventional memory");
-  auto* base = reinterpret_cast<std::byte*>(best_start);
-  heap = new (heap_storage) alloc::free_list_heap(std::span<std::byte>(base, heap_bytes));
-  provider = new (provider_storage)
-      alloc::span_provider(std::span<std::byte>(base + heap_bytes, best_pages * 4096 - heap_bytes));
+  for (std::size_t i = 0; i < n; ++i)
+    provider.add({reinterpret_cast<std::byte*>(r[i].start), r[i].pages << 12});
+  auto h = provider.allocate(heap_bytes, 4096);
+  if (!h)
+    panic("not enough conventional memory for the heap (heap_bytes)");
+  heap = new (heap_storage) alloc::free_list_heap(*h);
 }
 } // namespace
 } // namespace vtr::platform::detail
@@ -144,7 +168,10 @@ void setup_memory(const map_view& m) noexcept {
 namespace vtr::platform {
 
 const boot_info& info() noexcept { return detail::boot; }
-alloc::span_provider& memory() noexcept { return *detail::provider; }
+memory_provider& memory() noexcept { return detail::provider; }
+
+// The default; a composition replaces it with a definition of its own.
+[[gnu::weak]] extern const std::size_t heap_bytes = 16u << 20;
 
 void print_boot_timing() noexcept {
   auto ms = [](std::uint64_t t) {
@@ -195,6 +222,12 @@ namespace {
         static_cast<unsigned long long>(tsc_hz() / 1000),
         static_cast<unsigned long long>(detail::boot.conventional_bytes >> 20),
         detail::boot.memory_regions, cpus, static_cast<unsigned long long>(detail::boot.rsdp));
+  print("vtr: memory: %zu regions, %llu MiB, heap %llu KiB\n", memory().regions(),
+        static_cast<unsigned long long>(memory().capacity() >> 20),
+        static_cast<unsigned long long>(heap_bytes >> 10));
+  if (detail::regions_unused)
+    print("vtr: warning: %llu conventional regions past the first %zu not used\n",
+          static_cast<unsigned long long>(detail::regions_unused), memory_regions_max);
   detail::boot.tsc_ready = cpu::rdtsc();
   cpu::sti();
   finish(app_main());
@@ -215,19 +248,37 @@ extern "C" __attribute__((ms_abi)) std::uint64_t efi_main(void* image, uefi::sys
     if (st->configuration[i].vendor == uefi::acpi20_table)
       detail::boot.rsdp = reinterpret_cast<std::uint64_t>(st->configuration[i].table);
 
-  // Exit boot services. The map key changes whenever the firmware allocates, so retry.
+  // Exit boot services. The first GetMemoryMap has no buffer and reports the size; the
+  // buffer comes from the pool with room for the descriptors its own allocation and later
+  // changes add, and is replaced by a larger one whenever a call finds it too small (the
+  // memory allocation services stay usable after a failed ExitBootServices). The map key
+  // changes whenever the firmware allocates, so ExitBootServices is retried.
   detail::map_view m;
+  std::byte* buf = nullptr;
+  std::uint64_t cap = 0;
   for (int attempt = 0;; ++attempt) {
-    std::uint64_t size = sizeof detail::memory_map, key = 0, dsize = 0;
+    if (attempt > 8)
+      vtr::panic("ExitBootServices failed");
+    std::uint64_t size = cap, key = 0, dsize = 0;
     std::uint32_t dver = 0;
-    if (bs->get_memory_map(&size, reinterpret_cast<uefi::memory_descriptor*>(detail::memory_map),
-                           &key, &dsize, &dver) != uefi::success)
+    const uefi::status s = bs->get_memory_map(
+        &size, reinterpret_cast<uefi::memory_descriptor*>(buf), &key, &dsize, &dver);
+    if (s == uefi::buffer_too_small) {
+      if (buf)
+        (void)bs->free_pool(buf);
+      cap = size + 8 * (dsize ? dsize : sizeof(uefi::memory_descriptor));
+      void* p = nullptr;
+      if (bs->allocate_pool(uefi::loader_data, cap, &p) != uefi::success)
+        vtr::panic("AllocatePool for the memory map failed");
+      buf = static_cast<std::byte*>(p);
+      ++detail::boot.memory_map_allocations;
+      continue;
+    }
+    if (s != uefi::success)
       vtr::panic("GetMemoryMap failed");
-    m = {size, dsize};
+    m = {buf, size, dsize};
     if (bs->exit_boot_services(image, key) == uefi::success)
       break;
-    if (attempt > 4)
-      vtr::panic("ExitBootServices failed");
   }
   cpu::cli();
   detail::boot.tsc_exit_boot = cpu::rdtsc();

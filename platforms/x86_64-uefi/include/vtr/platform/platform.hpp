@@ -89,8 +89,16 @@ public:
 static_assert(io::blocking_event_source<idle_source>);
 
 // --- memory and devices --------------------------------------------------------------------
-// Physical memory left after the platform heap: for buffer pools and DMA rings.
-alloc::span_provider& memory() noexcept;
+// Physical memory left after the platform heap: for buffer pools and DMA rings. Every
+// conventional region above 1 MiB, the largest memory_regions_max of them, largest first;
+// an allocation comes from one region (nothing spans two).
+inline constexpr std::size_t memory_regions_max = 32;
+using memory_provider = alloc::region_provider<memory_regions_max>;
+memory_provider& memory() noexcept;
+// Bytes of the platform heap (the fallback for coroutine frames that fit no fixed block),
+// taken from memory() at boot. The platform's default is 16 MiB; a composition sets its
+// own by defining `const std::size_t vtr::platform::heap_bytes = ...;`.
+extern const std::size_t heap_bytes;
 // The default coroutine frame allocator (vtr_frame_allocate): fixed blocks in size classes,
 // O(1), with the platform heap behind them for frames that fit no free block (counted).
 struct frame_counters {
@@ -123,6 +131,7 @@ struct boot_info {
   std::uint64_t rsdp = 0;
   std::uint64_t conventional_bytes = 0;
   unsigned memory_regions = 0;
+  unsigned memory_map_allocations = 0; // pool buffers taken for the firmware memory map
   // TSC values at each stage.
   std::uint64_t tsc_entry = 0, tsc_calibrated = 0, tsc_exit_boot = 0, tsc_ready = 0;
 };
