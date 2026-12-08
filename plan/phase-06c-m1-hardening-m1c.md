@@ -189,8 +189,16 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       counts it and still binds", `mdns_test` "with the timer heap full the responder
       counts it and stays suspended". Gap found, not in this item: the bulk services'
       sessions (discard, chargen) have no idle timeout.
-- [ ] One test per loop above with the resource failing forever, bounded in steps so a
+- [x] One test per loop above with the resource failing forever, bounded in steps so a
       spin fails instead of hanging.
+      Done 2026-12-07, landed with each item: forked children bounded by `alarm(20)`
+      over always-failing resources (`vtr/io/testing/failing.hpp`). DHCP: "an empty
+      buffer pool paces retries instead of spinning", "a failing socket paces retries
+      instead of spinning"; mDNS: "a failing socket is waited out, not spun on", "with
+      the timer heap full the responder counts it and stays suspended"; HTTP: "a failing
+      accept backs off; a closed listener ends serve()"; bulk: `m1_sim_accept`;
+      netstack: the frame and device-refusal tests run in virtual time, where a spin
+      would never let it advance and the run fails at its limit.
 
 ## 3. Half-built mechanisms and hazards
 
