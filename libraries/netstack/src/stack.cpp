@@ -1541,9 +1541,16 @@ void tcp_listener::close() noexcept {
     s_->flush_conn(c);
     s_->after_change(c);
   }
-  for (auto& c : s_->conns_)
-    if (c.in_use && c.listener == static_cast<std::int16_t>(index_))
+  // So are half-open ones: completing later, they would belong to no one and never be
+  // reclaimed.
+  for (auto& c : s_->conns_) {
+    if (c.in_use && c.listener == static_cast<std::int16_t>(index_)) {
       c.listener = -1;
+      c.c.abort();
+      s_->flush_conn(c);
+      s_->after_change(c);
+    }
+  }
   l.in_use = false;
   s_ = nullptr;
 }

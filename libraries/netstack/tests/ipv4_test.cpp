@@ -586,6 +586,44 @@ TEST_CASE("netstack-ipv4: a connection reset in the accept backlog does not end 
   advance(n, milliseconds(1));
 }
 
+TEST_CASE("netstack-ipv4: closing a listener resets its half-open connections") {
+  sim_network n(24);
+  auto& h = n.add_host(2);
+  auto l = h.net.tcp_listen(80);
+  REQUIRE(l.has_value());
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  peer.captured.clear();
+  peer.send(syn_frame(h.port.mac(), addr(2), 41000, 1000));
+  advance(n, milliseconds(1));
+  std::uint32_t isn = 0;
+  for (auto& f : peer.captured)
+    if (f.size() >= 54 && std::to_integer<std::uint8_t>(f[23]) == ip::proto::tcp &&
+        load_be16(f.data() + 36) == 41000)
+      isn = load_be32(f.data() + 38);
+  REQUIRE(isn != 0);
+  REQUIRE(h.net.connections_in_use() == 1u);
+  peer.captured.clear();
+  l->close();
+  advance(n, milliseconds(1));
+  CHECK_EQ(h.net.connections_in_use(), 0u);
+  bool reset = false;
+  for (auto& f : peer.captured)
+    if (f.size() >= 54 && std::to_integer<std::uint8_t>(f[23]) == ip::proto::tcp &&
+        load_be16(f.data() + 36) == 41000 &&
+        (std::to_integer<std::uint8_t>(f[34 + 13]) & tcp::flag::rst))
+      reset = true;
+  CHECK(reset);
+  // The peer's ACK arrives late: no connection takes it, none is left behind.
+  peer.send(tcp_frame(h.port.mac(), addr(2), 41000, 1001, isn + 1, tcp::flag::ack));
+  advance(n, seconds(1));
+  CHECK_EQ(h.net.connections_in_use(), 0u);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
 namespace {
 task<void> accept_all(net::tcp_listener& l, std::vector<net::tcp_stream>* out, io::cancel_token t) {
   for (;;) {
