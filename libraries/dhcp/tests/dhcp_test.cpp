@@ -640,5 +640,63 @@ TEST_CASE("dhcp: options continue in file and sname under option overload") {
   CHECK(!dhcp::parse(d).has_value());
 }
 
+namespace {
+// The value of option `code` in a message `build` wrote, or an empty vector if absent.
+std::vector<std::uint8_t> option_in(std::span<const std::byte> m, std::uint8_t code, bool* found) {
+  *found = false;
+  for (std::size_t i = dhcp::fixed_size + 4; i < m.size();) {
+    const auto c = std::to_integer<std::uint8_t>(m[i]);
+    if (c == 255)
+      break;
+    if (c == 0) {
+      ++i;
+      continue;
+    }
+    const auto len = std::to_integer<std::size_t>(m[i + 1]);
+    if (c == code) {
+      *found = true;
+      std::vector<std::uint8_t> v(len);
+      for (std::size_t k = 0; k < len; ++k)
+        v[k] = std::to_integer<std::uint8_t>(m[i + 2 + k]);
+      return v;
+    }
+    i += 2 + len;
+  }
+  return {};
+}
+} // namespace
+
+TEST_CASE("dhcp: DISCOVER and REQUEST ask for parameters and 1500 octets (RFC 2132 9.8, 9.10)") {
+  for (auto type : {dhcp::message_type::discover, dhcp::message_type::request}) {
+    std::byte m[600]{};
+    dhcp::request_fields f;
+    f.type = type;
+    const std::size_t n = dhcp::build(m, f);
+    bool found = false;
+    const auto prl = option_in(std::span(m, n), 55, &found);
+    REQUIRE(found);
+    CHECK(prl == (std::vector<std::uint8_t>{1, 3, 6, 51, 58, 59}));
+    const auto size = option_in(std::span(m, n), 57, &found);
+    REQUIRE(found);
+    REQUIRE(size.size() == 2u);
+    CHECK_EQ(size[0] << 8 | size[1], 1500); // at least 576
+  }
+}
+
+TEST_CASE("dhcp: the host name is sent without a NUL, and not at all when empty (RFC 2132 3.14)") {
+  std::byte m[600]{};
+  dhcp::request_fields f;
+  f.hostname = "vtr";
+  std::size_t n = dhcp::build(m, f);
+  bool found = false;
+  const auto name = option_in(std::span(m, n), 12, &found);
+  REQUIRE(found);
+  CHECK(name == (std::vector<std::uint8_t>{'v', 't', 'r'})); // length 3: no NUL
+  f.hostname = "";
+  n = dhcp::build(m, f);
+  (void)option_in(std::span(m, n), 12, &found);
+  CHECK(!found); // a zero-length option 12 is not valid
+}
+
 // The generator seed has no default: forgetting it does not compile.
 static_assert(!std::is_default_constructible_v<vtr::dhcp::config>);

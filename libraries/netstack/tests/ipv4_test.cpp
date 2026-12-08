@@ -1530,3 +1530,140 @@ TEST_CASE("netstack: sockets and connections can set their own IP TTL") {
   CHECK(tcp9 >= 3u);      // the data segments after set_ttl
   CHECK(tcp_other >= 1u); // the SYN went out before it, with 64
 }
+
+TEST_CASE("netstack-ipv4: an ARP request the stack sends is padded to 60 octets (IEEE 802.3)") {
+  sim_network n(21);
+  auto& h = n.add_host(2);
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  fixed_buffer_pool<2048, 4> pool;
+  auto s = h.net.udp_bind(4000);
+  REQUIRE(s.has_value());
+  n.ex.spawn(send_to_closed(*s, pool, {addr(99), 9}));
+  REQUIRE(n.run_until([&] { return peer.count(ethernet::type_arp) > 0; }, seconds(1)));
+  for (const auto& f : peer.captured)
+    if (load_be16(f.data() + 12) == ethernet::type_arp)
+      CHECK_EQ(f.size(), 60u); // 14 + 28 would be 42: below the minimum
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+namespace {
+// The host's socket on port 4000 sends one datagram to 10.0.0.99:9 (resolved); the peer
+// answers with an ICMP message of `type` and `code` quoting it. Returns the socket's error.
+struct icmp_case {
+  sim_network n{24};
+  net::testing::sim_host& h = n.add_host(2);
+  raw_peer peer{n.seg};
+  fixed_buffer_pool<2048, 4> pool;
+  std::optional<net::udp_socket> s;
+  icmp_case() {
+    n.ex.spawn(capture(peer));
+    peer.send(arp_reply_to(h.port.mac(), addr(2)));
+    advance(n, milliseconds(1));
+    auto b = h.net.udp_bind(4000);
+    REQUIRE(b.has_value());
+    s.emplace(std::move(*b));
+    n.ex.spawn(send_to_closed(*s, pool, {addr(99), 9}));
+    REQUIRE(n.run_until([&] { return peer.count(ethernet::type_ipv4, ip::proto::udp) == 1; },
+                        seconds(1)));
+  }
+  ~icmp_case() {
+    peer.stop.request_cancel();
+    advance(n, milliseconds(1));
+  }
+  void answer(std::uint8_t type, std::uint8_t code) {
+    std::vector<std::byte> sent;
+    for (auto& f : peer.captured)
+      if (f.size() >= 42 && load_be16(f.data() + 12) == ethernet::type_ipv4)
+        sent = f;
+    std::vector<std::byte> body(8 + 28);
+    body[0] = std::byte{type};
+    body[1] = std::byte{code};
+    std::memcpy(body.data() + 8, sent.data() + 14, 28);
+    store_be16(body.data() + 2, ip::checksum(body));
+    peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, body));
+    advance(n, milliseconds(10));
+  }
+};
+} // namespace
+
+TEST_CASE(
+    "netstack-ipv4: a received parameter problem reaches the socket as a soft error (RFC 792)") {
+  icmp_case c;
+  c.answer(ip::icmp::parameter_problem, 0);
+  auto e = c.s->take_error();
+  REQUIRE(e.has_value());
+  CHECK_EQ(e->type, ip::icmp::parameter_problem);
+  CHECK_EQ(c.h.net.stats().icmp_errors_received, 1u);
+}
+
+TEST_CASE("netstack-ipv4: a received source quench is ignored (RFC 6633)") {
+  icmp_case c;
+  c.answer(ip::icmp::source_quench, 0);
+  CHECK(!c.s->take_error().has_value());
+}
+
+TEST_CASE("netstack-ipv4: timestamp and information requests get no reply (RFC 792)") {
+  sim_network n(25);
+  auto& h = n.add_host(2);
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  for (std::uint8_t type : {std::uint8_t{13}, std::uint8_t{15}, std::uint8_t{8}}) {
+    std::vector<std::byte> body(20);
+    body[0] = std::byte{type};
+    store_be16(body.data() + 2, ip::checksum(body));
+    peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, body));
+    advance(n, milliseconds(10));
+  }
+  CHECK_EQ(peer.count(ethernet::type_ipv4, ip::proto::icmp, ip::icmp::echo_reply), 1u);
+  CHECK_EQ(peer.count(ethernet::type_ipv4, ip::proto::icmp), 1u); // the echo's reply only
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+TEST_CASE("netstack-ipv4: a datagram that arrives with TTL 1 is delivered (RFC 791 3.1)") {
+  // A host neither decrements nor checks the TTL of what it receives; only a router does.
+  sim_network n(23);
+  auto& h = n.add_host(2);
+  fixed_buffer_pool<2048, 4> rx;
+  auto sock = h.net.udp_bind(5000);
+  REQUIRE(sock.has_value());
+  std::vector<std::byte> got;
+  n.ex.spawn(receive_one(*sock, rx, &got));
+  raw_peer peer(n.seg);
+  const auto dgram = udp_datagram(addr(2), 5000, 10, 3);
+  auto f = ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, dgram);
+  f[14 + 8] = std::byte{1};
+  store_be16(f.data() + 14 + 10, 0);
+  store_be16(f.data() + 14 + 10, ip::checksum(std::span(f).subspan(14, 20)));
+  peer.send(f);
+  REQUIRE(n.run_until([&] { return !got.empty(); }, seconds(1)));
+  CHECK_EQ(got.size(), 10u);
+}
+
+TEST_CASE("netstack-ipv4: each datagram sent has its own identification (RFC 791 3.1)") {
+  sim_network n(22);
+  auto& h = n.add_host(2);
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2))); // 10.0.0.99 is resolved
+  advance(n, milliseconds(1));
+  fixed_buffer_pool<2048, 16> pool;
+  auto s = h.net.udp_bind(4000);
+  REQUIRE(s.has_value());
+  for (int i = 0; i < 8; ++i)
+    n.ex.spawn(send_to_closed(*s, pool, {addr(99), 9}));
+  REQUIRE(n.run_until([&] { return peer.count(ethernet::type_ipv4, ip::proto::udp) == 8; },
+                      seconds(1)));
+  std::vector<std::uint16_t> ids;
+  for (const auto& f : peer.captured)
+    if (load_be16(f.data() + 12) == ethernet::type_ipv4)
+      ids.push_back(load_be16(f.data() + 18));
+  std::sort(ids.begin(), ids.end());
+  CHECK(std::adjacent_find(ids.begin(), ids.end()) == ids.end());
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}

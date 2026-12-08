@@ -9,7 +9,7 @@ keywords; the rows are the frame rules a host stack must follow. 2026-12-07.
 |---|---|---|---|---|---|---|
 | 1 | 3.2.6 | (format) | a type/length field of 0x0600 or more is an EtherType; less is an 802.3 length | met: length frames (LLC, RFC 1042) are dropped (decision 0022) | `ethernet::parse` | `ethernet_test` |
 | 2 | 3.2.3, 3.4 | (format) | frames shorter than the header are invalid | met: dropped | `ethernet::parse` | `ethernet_test`; `netstack_input_fuzz` |
-| 3 | 3.2.7, 4.2.3.3 | (format) | short frames padded to the minimum (60 octets before the FCS) | met for ARP, which the stack pads; other frames are padded by the device (QEMU's VirtIO and TAP accept and deliver short frames) | `stack::send_arp` | |
+| 3 | 3.2.7, 4.2.3.3 | (format) | short frames padded to the minimum (60 octets before the FCS) | met for ARP, which the stack pads; other frames are padded by the device (QEMU's VirtIO and TAP accept and deliver short frames) | `stack::send_arp` | `netstack_ipv4_test` "an ARP request the stack sends is padded to 60 octets (IEEE 802.3)" |
 | 4 | 3.2.7 | (format) | at most 1500 octets of payload (1514 with the header) | met: the MTU and `max_frame` | `stack`, `net_device` | `netstack_test` |
 | 5 | 3.2.3 | (format) | accept frames for our address, broadcast, and multicast groups we joined; drop others | met: multicast frames are filtered by group at the IP layer | `stack::input` | `netstack_test` |
 | 6 | 802.1Q | | VLAN-tagged frames | n/a: dropped (EtherType 0x8100 is not handled) | | |

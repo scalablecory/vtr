@@ -1172,8 +1172,7 @@ TEST_CASE("tcp: a loss in the next window reduces cwnd again (RFC 5681 4.3)") {
   CHECK_EQ(h.c[0].cwnd(), 2000u + 3000u); // max(3000 / 2, 2 SMSS) + 3 SMSS
 }
 
-TEST_CASE("tcp: the retransmission timer starts with data, restarts on new ACKs, stops when all is "
-          "acked (RFC 6298 5.1-5.3)") {
+TEST_CASE("tcp: the RTO timer starts with data, restarts on new ACKs, stops (RFC 6298 5.1-5.3)") {
   harness h(test_config(), test_config(), 8192, 32768, 32768);
   h.connect();
   REQUIRE(h.c[0].next_deadline() == instant::max()); // nothing outstanding: no timer
