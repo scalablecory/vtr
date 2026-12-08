@@ -476,7 +476,10 @@ task<void> send_dns(net::udp_socket& sock, const char* name, std::uint16_t type,
   (void)co_await sock.send_to(std::move(l), {mdns::group, mdns::port});
 }
 
-task<void> nsec_and_goodbye(net3& t, bool* ok) {
+// RFC 6762 6.1 (NSEC for types we lack, and as additional data) and 10.1 (goodbye on
+// stop). Each runs alone on a serving responder: each is its own test case.
+enum nsec_rule { rule_nsec_missing, rule_nsec_additional, rule_goodbye };
+task<void> nsec_and_goodbye(net3& t, nsec_rule rule, bool* ok) {
   responder_host a(t.n, t.n.hosts[0]->net, "vtr");
   io::cancel_source rstop;
   t.n.ex.spawn(run_responder(*a.r, rstop.token()));
@@ -487,62 +490,98 @@ task<void> nsec_and_goodbye(net3& t, bool* ok) {
   t.n.ex.spawn(collect(*mc, &seen, t.stop.token()));
   co_await t.n.ex.sleep_for(seconds(4));
   const bool served = a.r->current() == mdns::state::serving;
-  // AAAA: we have none, so an NSEC saying only A exists.
-  co_await send_dns(*mc, "vtr.local", dns::type_aaaa, false);
+  seen.clear(); // the announcements
+  switch (rule) {
+  case rule_nsec_missing: // AAAA: we have none, so an NSEC saying only A exists
+    co_await send_dns(*mc, "vtr.local", dns::type_aaaa, false);
+    co_await t.n.ex.sleep_for(milliseconds(100));
+    *ok = count(seen, "vtr.local", dns::type_nsec, false) == 1 && a.r->stats().nsec_answers == 1 &&
+          count(seen, "vtr.local", dns::type_a, false) == 0;
+    break;
+  case rule_nsec_additional: { // an A query: the A record, with NSEC as additional data
+    co_await send_dns(*mc, "vtr.local", dns::type_a, false);
+    co_await t.n.ex.sleep_for(milliseconds(100));
+    bool answer = false, additional = false;
+    for (auto& s : seen) {
+      answer |= s.type == dns::type_a && !s.additional;
+      additional |= s.type == dns::type_nsec && s.additional;
+    }
+    *ok = answer && additional;
+    break;
+  }
+  case rule_goodbye: // stop: a goodbye (TTL 0) for the announced record
+    rstop.request_cancel();
+    co_await t.n.ex.sleep_for(milliseconds(100));
+    *ok = count(seen, "vtr.local", dns::type_a, true) == 1 && a.r->stats().goodbyes == 1;
+    break;
+  }
+  *ok = *ok && served;
+  rstop.request_cancel(); // the responder ends before `rstop` does
   co_await t.n.ex.sleep_for(milliseconds(100));
-  const std::size_t nsec = count(seen, "vtr.local", dns::type_nsec, false);
-  // A query: the A record, with NSEC as additional data.
-  co_await send_dns(*mc, "vtr.local", dns::type_a, false);
-  co_await t.n.ex.sleep_for(milliseconds(100));
-  bool nsec_additional = false;
-  for (auto& s : seen)
-    nsec_additional |= s.type == dns::type_nsec && s.additional;
-  // Stop: a goodbye for the announced record.
-  rstop.request_cancel();
-  co_await t.n.ex.sleep_for(milliseconds(100));
-  const std::size_t bye = count(seen, "vtr.local", dns::type_a, true);
-  *ok = served && nsec == 1 && nsec_additional && bye == 1 && a.r->stats().goodbyes == 1 &&
-        a.r->stats().nsec_answers == 1;
-  if (!*ok)
-    std::fprintf(stderr, "served %d nsec %zu additional %d bye %zu\n", served, nsec,
-                 nsec_additional, bye);
   t.stop.request_cancel();
   co_await t.n.ex.sleep_for(milliseconds(1));
 }
 
-// After probing, a conflicting response sends the name back to probing; nobody defends
-// it, so the name is kept. A second host that later probes the same name is defended
-// against and renames.
-task<void> after_probing(net3& t, bool* ok) {
+bool nsec_rule_holds(nsec_rule rule) {
+  net3 t;
+  bool ok = false;
+  return t.n.run(nsec_and_goodbye(t, rule, &ok), seconds(60)) && ok;
+}
+
+// Conflicts after probing (RFC 6762 9): each rule runs alone on a serving responder at
+// 10.0.0.2 and is its own test case.
+enum conflict_rule { rule_stray_port, rule_reprobe, rule_foreign_goodbye, rule_late_prober };
+task<void> after_probing(net3& t, conflict_rule rule, bool* ok) {
   responder_host a(t.n, t.n.hosts[0]->net, "vtr"); // 10.0.0.2
   t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
   co_await t.n.ex.sleep_for(seconds(4));
-  // A response from a port other than 5353 is ignored (RFC 6762 6).
-  auto stray = t.n.hosts[1]->net.udp_bind(0);
-  co_await send_dns(*stray, "vtr.local", 0, true, addr(3));
-  co_await t.n.ex.sleep_for(milliseconds(50));
-  const bool stray_ignored = a.r->current() == mdns::state::serving && a.r->stats().ignored == 1;
+  const bool served = a.r->current() == mdns::state::serving;
   auto rogue = t.n.hosts[1]->net.udp_bind(mdns::port);
-  co_await send_dns(*rogue, "vtr.local", 0, true, addr(3));
-  co_await t.n.ex.sleep_for(milliseconds(50));
-  const bool reprobing = stray_ignored && a.r->current() == mdns::state::probing;
-  co_await t.n.ex.sleep_for(seconds(4));
-  const bool kept = a.r->current() == mdns::state::serving &&
-                    std::strcmp(a.r->hostname(), "vtr") == 0 && a.r->stats().reprobes == 1;
-  // A goodbye from someone else is no conflict.
-  co_await send_dns(*rogue, "vtr.local", 0, true, addr(3), 0);
-  co_await t.n.ex.sleep_for(milliseconds(50));
-  const bool ignored_goodbye = a.r->current() == mdns::state::serving;
-  responder_host late(t.n, t.n.hosts[2]->net, "vtr"); // 10.0.0.4 would win a tie-break
-  t.n.ex.spawn(run_responder(*late.r, t.stop.token()));
-  co_await t.n.ex.sleep_for(seconds(6));
-  *ok = reprobing && kept && ignored_goodbye && std::strcmp(a.r->hostname(), "vtr") == 0 &&
-        std::strcmp(late.r->hostname(), "vtr-2") == 0 && late.r->current() == mdns::state::serving;
-  if (!*ok)
-    std::fprintf(stderr, "reprobing %d kept %d goodbye %d a=%s late=%s\n", reprobing, kept,
-                 ignored_goodbye, a.r->hostname(), late.r->hostname());
+  switch (rule) {
+  case rule_stray_port: { // a response from a port other than 5353 is ignored (RFC 6762 6)
+    auto stray = t.n.hosts[1]->net.udp_bind(0);
+    co_await send_dns(*stray, "vtr.local", 0, true, addr(3));
+    co_await t.n.ex.sleep_for(milliseconds(50));
+    *ok = a.r->current() == mdns::state::serving && a.r->stats().ignored == 1;
+    break;
+  }
+  case rule_reprobe: { // a conflicting response sends the name back to probing; nobody
+                       // defends it, so the name is kept
+    co_await send_dns(*rogue, "vtr.local", 0, true, addr(3));
+    co_await t.n.ex.sleep_for(milliseconds(50));
+    const bool reprobing = a.r->current() == mdns::state::probing;
+    co_await t.n.ex.sleep_for(seconds(4));
+    *ok = reprobing && a.r->current() == mdns::state::serving &&
+          std::strcmp(a.r->hostname(), "vtr") == 0 && a.r->stats().reprobes == 1;
+    break;
+  }
+  case rule_foreign_goodbye: // a goodbye from someone else is no conflict
+    co_await send_dns(*rogue, "vtr.local", 0, true, addr(3), 0);
+    co_await t.n.ex.sleep_for(milliseconds(50));
+    *ok = a.r->current() == mdns::state::serving && a.r->stats().reprobes == 0;
+    break;
+  case rule_late_prober: { // a host that later probes the name is defended against, renames
+    responder_host late(t.n, t.n.hosts[2]->net, "vtr"); // 10.0.0.4 would win a tie-break
+    t.n.ex.spawn(run_responder(*late.r, t.stop.token()));
+    co_await t.n.ex.sleep_for(seconds(6));
+    *ok = std::strcmp(a.r->hostname(), "vtr") == 0 && a.r->current() == mdns::state::serving &&
+          std::strcmp(late.r->hostname(), "vtr-2") == 0 &&
+          late.r->current() == mdns::state::serving;
+    t.stop.request_cancel();
+    co_await t.n.ex.sleep_for(milliseconds(1));
+    *ok = *ok && served;
+    co_return;
+  }
+  }
+  *ok = *ok && served;
   t.stop.request_cancel();
   co_await t.n.ex.sleep_for(milliseconds(1));
+}
+
+bool conflict_rule_holds(conflict_rule rule) {
+  net3 t;
+  bool ok = false;
+  return t.n.run(after_probing(t, rule, &ok), seconds(60)) && ok;
 }
 
 // Sends a message with the given header flags: a question for `name` (unless `qd` is 0)
@@ -670,18 +709,27 @@ task<void> three_way(net3& t, bool* ok) {
 }
 } // namespace
 
-TEST_CASE("mdns: NSEC for missing types, NSEC as additional data, goodbye on stop") {
-  net3 t;
-  bool ok = false;
-  REQUIRE(t.n.run(nsec_and_goodbye(t, &ok), seconds(60)));
-  CHECK(ok);
+TEST_CASE("mdns: a question for a type we lack gets an NSEC (RFC 6762 6.1)") {
+  CHECK(nsec_rule_holds(rule_nsec_missing));
+}
+TEST_CASE("mdns: an answer carries the NSEC as additional data (RFC 6762 6.1)") {
+  CHECK(nsec_rule_holds(rule_nsec_additional));
+}
+TEST_CASE("mdns: stopping sends a goodbye for the announced record (RFC 6762 10.1)") {
+  CHECK(nsec_rule_holds(rule_goodbye));
 }
 
-TEST_CASE("mdns: conflicts after probing re-probe; a late prober is defended against") {
-  net3 t;
-  bool ok = false;
-  REQUIRE(t.n.run(after_probing(t, &ok), seconds(60)));
-  CHECK(ok);
+TEST_CASE("mdns: a response from a port other than 5353 is ignored (RFC 6762 6)") {
+  CHECK(conflict_rule_holds(rule_stray_port));
+}
+TEST_CASE("mdns: a conflict after probing re-probes, and an undefended name is kept (RFC 6762 9)") {
+  CHECK(conflict_rule_holds(rule_reprobe));
+}
+TEST_CASE("mdns: another host's goodbye for our name is no conflict (RFC 6762 9)") {
+  CHECK(conflict_rule_holds(rule_foreign_goodbye));
+}
+TEST_CASE("mdns: a late prober for our name is defended against and renames (RFC 6762 8.1, 9)") {
+  CHECK(conflict_rule_holds(rule_late_prober));
 }
 
 TEST_CASE("mdns: a query with a nonzero RCODE is ignored (RFC 6762 18.11)") {
