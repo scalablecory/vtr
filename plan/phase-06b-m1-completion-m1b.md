@@ -110,8 +110,11 @@ Testing
 - [x] Resource exhaustion: more clients than slots, pools empty, slowloris at scale, SYN
       flood; the composition degrades by refusing work and recovers afterwards.
       `m1_sim_exhaustion` (the simulated composition, `examples/web-app/README.md`).
-- [ ] 24-hour soak of the bootable composition (item 7 of the M1b definition), with
-      telemetry snapshots compared at start and end.
+- Deferred indefinitely by the owner (2026-12-07), not part of M1b: 24-hour soak of the
+      bootable composition (item 7 of the M1b definition), with telemetry snapshots
+      compared at start and end. `examples/web-app/tests/soak_test.py` exists; the
+      longest run, on an image from before the compliance work, gave four hourly samples
+      without errors before it was stopped.
 
 Performance
 - [x] Benchmarks with recorded baselines: TCP segment input and output, `net::stack`
@@ -159,4 +162,5 @@ phase 9 not named above (SACK, timestamps, ECN, RACK/TLP, CUBIC, pacing, PMTU di
 DNS-SD, multiqueue); DHCP INFORM (no static configuration in M1); legacy and packed
 virtqueues; TLS; multicore; the HTTP client; real hardware (phases 13 and 14).
 
-Exit criteria: M1b reached.
+Exit criteria: M1b reached (2026-12-07, with the soak deferred indefinitely by the
+owner).

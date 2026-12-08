@@ -15,7 +15,7 @@ This file is the index: status, ordering and milestones. The detail lives in [pl
 When work lands, tick its checkbox in the phase file, update the phase's row below if its
 status changed, and update the date here, all in the same commit.
 
-Last updated: 2026-12-07 (phase 6b: network completeness, virtio offloads and link state, HTTP streaming, retention, trailers, Date, SIMD parser; simulated M1 composition; fuzz targets and campaign; interoperability, netem and exhaustion tests; counters and /stats; idle and FIN-WAIT-2 fixes from the soak; release check over every library with examples, benchmarks and footprint gates; compliance matrices for every register specification, with the gaps they found fixed; coverage report, CI lint and nightly jobs, performance targets met; TCP send and receive without the ring copy; M1-path libraries raised to preview 0.2.0; plan: library areas and compile-time HAL, write options, HTTP prepared headers and buffering, SNTP in phase 7, precision time as phase 15)
+Last updated: 2026-12-07 (M1b reached: phase 6b done with the 24-hour soak deferred indefinitely by the owner; M1-path libraries preview 0.2.0; plan gains library areas and compile-time HAL, write options, HTTP prepared headers and buffering, SNTP in phase 7, precision time as phase 15)
 
 ## Status
 
@@ -28,7 +28,7 @@ Last updated: 2026-12-07 (phase 6b: network completeness, virtio offloads and li
 | [4](plan/phase-04-ipv4.md) | IPv4 network cores: Ethernet, ARP, IPv4, UDP, TCP, DHCPv4, mDNS | Host | Done |
 | [5](plan/phase-05-http1.md) | HTTP/1.1 | Host | Done (streaming bodies and retain/detach/forward carried into phase 6b) |
 | [6](plan/phase-06-virtio-web-app-m1.md) | VirtIO-net and the web application on QEMU and on Linux (**M1**) | Host, QEMU | Done |
-| [6b](plan/phase-06b-m1-completion-m1b.md) | M1 completion: release criteria, review findings, performance (**M1b**) | Host, QEMU | In progress |
+| [6b](plan/phase-06b-m1-completion-m1b.md) | M1 completion: release criteria, review findings, performance (**M1b**) | Host, QEMU | Done (24-hour soak deferred indefinitely by the owner) |
 | [7](plan/phase-07-multicore-m2.md) | Library areas and compile-time HAL, multicore executor, write options, HTTP client with prepared headers and buffering, SNTP, standalone library releases (**M2**) | Host | Not started |
 | [8](plan/phase-08-second-arch-m3.md) | Second architecture and a constrained no-heap profile, on QEMU (**M3**) | QEMU | Not started |
 | [9](plan/phase-09-protocol-completeness.md) | Protocol completeness: IPv6, full TCP feature set, DNS | Host, QEMU | Not started |
@@ -63,7 +63,7 @@ Phases are not strictly sequential:
   simulated one before M1 is declared (see [plan/rules.md](plan/rules.md)), and Linux is
   where most development and debugging happens.
 - The path to M1 deliberately skips multicore. Executors are single core until phase 7.
-- Phase 6b comes next and before everything else: later phases build on the M1-path
+- Phase 6b came before everything else: later phases build on the M1-path
   libraries, so those are finished first instead of carried forward as subsets.
 - After M1b, phases 7 to 12 can be reordered by interest, except that phase 7's library
   areas and HAL come first: they move every library, and the standalone releases fix the
@@ -74,7 +74,7 @@ Phases are not strictly sequential:
 | Milestone | Reached when | Phase |
 |---|---|---|
 | **M1: One web application, no OS and Linux** | See [M1 definition](plan/milestones.md#m1-definition). | 6 |
-| **M1b: M1, complete** | The M1 application and every library on its path meet the release criteria for their M1 scope: requirement-level standards compliance, fuzzed and benchmarked, a simulated composition, interoperability and soak tested, entropy-seeded. See [M1b definition](plan/milestones.md#m1b-definition). | 6b |
+| **M1b: M1, complete** | The M1 application and every library on its path meet the release criteria for their M1 scope: requirement-level standards compliance, fuzzed and benchmarked, a simulated composition, interoperability tested, entropy-seeded (the 24-hour soak is deferred indefinitely). See [M1b definition](plan/milestones.md#m1b-definition). | 6b |
 | M2: Scale and standalone releases | Executors run one per core with bounded cross-core messaging; the HTTP/1.1 client exists, with prepared headers and buffered requests and responses; an SNTP client and server exist; the M1-path libraries are released standalone with published benchmarks against tuned alternatives. | 7 |
 | M3: Portable and constrained | The M1 application runs on a second architecture under QEMU, and a no-heap, no-OS coroutine application with bounded frame storage runs on an emulated microcontroller. | 8 |
 | M4: HTTPS | The M1 application serves TLS 1.3 with the project's own TLS stack, and a plaintext build contains no TLS code. | 10 |

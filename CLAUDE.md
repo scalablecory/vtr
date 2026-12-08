@@ -4,8 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current state
 
-M1 is reached (phases 0 to 6 done); next is phase 6b, milestone M1b (the M1-path
-libraries finished to their release criteria, plus the post-M1 review findings). See the
+M1b is reached (phases 0 to 6b done; the M1-path libraries are preview 0.2.0, and the
+24-hour soak is deferred indefinitely). Next is phase 7 (M2), starting with the library
+areas and the compile-time HAL. See the
 status table in `PLAN.md`, which is the roadmap and the source of truth for scope and
 ordering. `PLAN.md` is the index (status, ordering, milestones); work items live in
 `plan/phase-NN-*.md`, milestone definitions in `plan/milestones.md`, the every-phase rules

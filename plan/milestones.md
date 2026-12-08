@@ -70,7 +70,8 @@ M1b is reached when all of these hold, each checked by a test or a recorded meas
    and a second mDNS resolver implementation, HTTP load generators drive all three
    compositions, and the TAP and QEMU compositions pass the M1 test through `tc netem`
    loss, delay, reordering and duplication.
-7. **Soak.** The bootable composition runs 24 hours under continuous mixed load with lease
+7. **Soak.** *Deferred indefinitely by the owner (2026-12-07); not required for M1b.*
+   The bootable composition runs 24 hours under continuous mixed load with lease
    renewals, with constant memory and no errors (run on demand and before M1b is declared,
    not in every CI run).
 8. **Performance measured and acted on.** Benchmarks exist for every hot path, end-to-end
