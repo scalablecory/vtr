@@ -7,8 +7,8 @@
 // suspend on intrusive waiters, protocol processing (which runs inside device completions)
 // only queues wakeups, and poll() resumes them and services timers. next_deadline() tells
 // the run loop when poll() must run again. Frames enter through input() (see
-// run_device() in device.hpp) and leave through the transmit function the composition
-// root attaches.
+// receive_loop() in device.hpp) and leave through the transmit function the composition
+// root attaches (attach_device() there).
 #pragma once
 
 #include <array>

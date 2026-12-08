@@ -357,7 +357,8 @@ chunked_decoder::result chunked_decoder::feed(std::span<char> buf, const limits&
       ++in;
       break;
     case st::trailer_line:
-      // Trailer fields are consumed and discarded; the section ends at an empty line.
+      // Trailer fields are consumed here but left in place (result::trailer_from and
+      // trailer_size) for parse_trailers(); the section ends at an empty line.
       if (++trailer_ > lim.max_trailer)
         return failed(431, "trailer section too large");
       if (c == '\r') {

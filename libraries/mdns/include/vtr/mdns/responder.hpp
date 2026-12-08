@@ -418,7 +418,7 @@ private:
         co_return verdict::none;
       }
       const auto cls = static_cast<std::uint16_t>(q.qclass & 0x7fff);
-      if (!equal(q.qname, name_) || (cls != dns::class_in && cls != dns::type_any))
+      if (!equal(q.qname, name_) || (cls != dns::class_in && cls != dns::class_any))
         continue;
       if (q.type == dns::type_a || q.type == dns::type_any) {
         want_a = true;

@@ -597,10 +597,15 @@ lingering-close item in section 1.
 
 ## 7. Comments and documents
 
-- [ ] Stale or false comments: `ip/ipv4.hpp:2` (says fragments are not reassembled),
+- [x] Stale or false comments: `ip/ipv4.hpp:2` (says fragments are not reassembled),
       `http/src/parser.cpp:360` (says trailers are discarded), `netstack/stack.hpp:10`
       (names a `run_device()` that does not exist), `sync.hpp:278`, `tcp.cpp:240-252`,
-      `mdns/responder.hpp:364` (compares a class against `dns::type_any`).
+      `mdns/responder.hpp:364` (compares a class against `dns::type_any`). Done
+      2026-12-08: the first three rewritten (reassembly is the netstack's; trailers are
+      left in place for `parse_trailers()`; `receive_loop()` and `attach_device()`);
+      the responder compares against a new `dns::class_any`. The `sync.hpp` comment (a
+      woken sender may see `no_buffer_space`) went with the channel's handoff rewrite,
+      and `tcp.cpp:240-252` with the `connection::reset()` item above.
 - [ ] Each library README gains "Known hazards" (rules.md item 5) and states its fixed
       limits, allocations and frames per operation.
 - [x] Decision 0022 was written and accepted by its implementer in one session: the

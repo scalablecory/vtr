@@ -14,7 +14,7 @@ namespace vtr::dns {
 
 inline constexpr std::uint16_t type_a = 1, type_ptr = 12, type_txt = 16, type_aaaa = 28,
                                type_srv = 33, type_nsec = 47, type_any = 255;
-inline constexpr std::uint16_t class_in = 1;
+inline constexpr std::uint16_t class_in = 1, class_any = 255; // RFC 1035 3.2.5 QCLASS *
 inline constexpr std::size_t max_name = 255;
 
 struct header {

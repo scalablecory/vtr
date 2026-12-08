@@ -1,6 +1,6 @@
 // IPv4 (RFC 791), ICMP echo (RFC 792), IGMPv2 (RFC 2236) codecs and the Internet checksum
-// (RFC 1071). Fragments are not reassembled: the stack drops them and counts (policy
-// recorded in decision 0019).
+// (RFC 1071). Codecs only: fragment reassembly is the netstack's (stack::enable_reassembly;
+// without a reassembly pool it drops fragments and counts them).
 #pragma once
 
 #include <cstddef>
