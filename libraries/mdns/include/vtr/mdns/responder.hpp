@@ -53,7 +53,8 @@ struct responder_stats {
   std::uint64_t received = 0, queries = 0, answered_multicast = 0, answered_unicast = 0,
                 legacy_unicast = 0, suppressed = 0, rate_limited = 0, probes = 0, announcements = 0,
                 conflicts = 0, malformed = 0, tiebreaks_lost = 0, reprobes = 0, goodbyes = 0,
-                nsec_answers = 0, ignored = 0, deferred = 0, refreshed = 0;
+                nsec_answers = 0, ignored = 0, deferred = 0, refreshed = 0,
+                receive_errors = 0; // receives that failed (not by deadline or stop)
 };
 
 template <io::datagram_socket Socket, io::timer_service Timers>
@@ -129,8 +130,15 @@ public:
         continue;
       }
       auto c = co_await sock_->receive_from(std::move(l), src.token());
-      if (!c.status)
+      if (!c.status) {
+        // The deadline or stop cancels the receive; any other failure is not a timeout and
+        // waits out the same time, so a broken socket cannot spin the loop.
+        if (c.status.error() != io::error::canceled) {
+          ++stats_.receive_errors;
+          (void)co_await timers_->sleep_until(until, stop);
+        }
         continue;
+      }
       ++stats_.received;
       if (c.status->source.address == address_ && c.status->source.port == port &&
           !address_.is_any())

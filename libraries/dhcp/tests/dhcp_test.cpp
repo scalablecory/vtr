@@ -3,6 +3,7 @@
 #include "sim_network.hpp"
 
 #include <vtr/dhcp/dhcp.hpp>
+#include <vtr/io/testing/failing.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -346,26 +347,7 @@ TEST_CASE("dhcp: an empty buffer pool paces retries instead of spinning") {
 }
 
 namespace {
-// A socket whose every operation fails at once (a closed or broken socket).
-struct failing_socket {
-  template <class R>
-  struct now {
-    R r;
-    bool await_ready() const noexcept { return true; }
-    void await_suspend(std::coroutine_handle<>) const noexcept {}
-    R await_resume() noexcept { return std::move(r); }
-  };
-  unsigned receives = 0;
-  now<io::completion<io::datagram_info>> receive_from(lease l, io::cancel_token = {}) {
-    ++receives;
-    return {{std::unexpected(io::error::io_failure), std::move(l)}};
-  }
-  now<io::completion<std::size_t>> send_to(lease l, io::ipv4_endpoint, io::cancel_token = {}) {
-    return {{std::unexpected(io::error::io_failure), std::move(l)}};
-  }
-  io::ipv4_endpoint local_endpoint() const noexcept { return {}; }
-};
-static_assert(io::datagram_socket<failing_socket>);
+using failing_socket = io::testing::failing_datagram_socket;
 
 task<void> run_failing(dhcp::client<failing_socket, exec::executor, net::dhcp_host_adapter>& c,
                        io::cancel_token stop) {

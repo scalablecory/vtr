@@ -1,9 +1,13 @@
 // The mDNS responder over the native stack on a simulated segment, with querier hosts.
 #include "sim_network.hpp"
 
+#include <vtr/io/testing/failing.hpp>
 #include <vtr/mdns/responder.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/testing/testing.hpp>
+
+#include <sys/wait.h>
+#include <unistd.h>
 
 using namespace vtr;
 using namespace vtr::time;
@@ -520,6 +524,41 @@ task<void> relink(net3& t, bool* ok) {
   co_await t.n.ex.sleep_for(milliseconds(1));
 }
 } // namespace
+
+namespace {
+using failing_responder = mdns::responder<io::testing::failing_datagram_socket, exec::executor>;
+task<void> run_failing(failing_responder& r, io::cancel_token t) { co_await r.run(t); }
+} // namespace
+
+TEST_CASE("mdns: a failing socket is waited out, not spun on") {
+  // Every receive fails at once. The responder used to loop straight back to the next
+  // receive; in a forked child bounded by an alarm, a spin fails the test, not hangs it.
+  const ::pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    ::alarm(20);
+    sim_network n(1);
+    n.add_host(2);
+    io::testing::failing_datagram_socket sock;
+    fixed_buffer_pool<2048, 16> pool;
+    mdns::config c{.seed = random::key{1, 2}};
+    c.hostname = "vtr";
+    failing_responder r(sock, n.ex, pool, &net::interface_address, &n.hosts[0]->net, c);
+    io::cancel_source stop;
+    n.ex.spawn(run_failing(r, stop.token()));
+    (void)n.run_until([&] { return n.ex.now() >= instant{seconds(30).ns}; });
+    const auto errors = r.stats().receive_errors;
+    stop.request_cancel();
+    (void)n.run_until([] { return false; }, milliseconds(10));
+    // At most one wait per second (the address check), plus one per probe or announcement.
+    const bool paced = errors >= 20 && errors <= 60 && sock.receives == errors;
+    ::_exit(paced ? 0 : 1);
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(!WIFSIGNALED(status)); // SIGALRM: the responder spun
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
 
 TEST_CASE("mdns: link return probes and announces the name again") {
   net3 t;

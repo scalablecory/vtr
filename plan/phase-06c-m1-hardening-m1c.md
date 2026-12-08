@@ -144,7 +144,11 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       pool paces retries instead of spinning" and "a failing socket paces retries
       instead of spinning" (forked, alarm-bounded), "the conflict count restarts after a
       successful bind". A timer that cannot be armed is the deadlines item below.
-- [ ] mdns: `if (!c.status) continue;` (`responder.hpp:131`).
+- [x] mdns: `if (!c.status) continue;` (`responder.hpp:131`).
+      Done 2026-12-07: an error other than cancellation is counted (`receive_errors`) and
+      waits until the loop's next wake time. `mdns_test` "a failing socket is waited out,
+      not spun on" (forked, alarm-bounded, over `io::testing::failing_datagram_socket`,
+      new and shared with the DHCP tests) fails without it.
 - [ ] http: `serve()` accept loop (`server.hpp:1042`); web-app `serve_bulk` (`bulk.hpp:87`).
 - [ ] netstack: `flush_conn` takes the segment from TCP before it has a frame
       (`stack.cpp:1068-1082`); pool exhaustion or a full device queue is a silent drop
