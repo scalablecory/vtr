@@ -651,8 +651,14 @@ lingering-close item in section 1.
       matrix row of these deviations (RFC 5681 4, RFC 6298 9, RFC 9293 61 and 105, RFC
       1122 87 and 90, RFC 2132 4) now cites one. Mutations (TIME-WAIT 120 s, a hard
       error aborting when established) fail them.
-- [ ] `examples/web-app/README.md`: performance table rerun on a quiet machine, with
+- [x] `examples/web-app/README.md`: performance table rerun on a quiet machine, with
       the load recorded; soak status stated as it is (the last run covers 0.55 h).
+      Done 2026-12-08: rerun at load 1.0 before the builds (5-minute average 2.1 to 2.3
+      during the run, its own load included); every decision 0023 target holds (TAP at
+      92-103% of the kernel's request rate, the image at 62-93%, p99 at 8 connections
+      62 and 83 us). The previous run is kept in summary. A "Soak" section states that
+      the 24-hour soak is deferred, the last run covers 0.55 h, and the simulated week
+      is the long-run evidence, with what it does not cover.
 - [x] Minor API hygiene found in passing: `intrusive_queue::push` without a double-push
       assert, `endian` helpers not `constexpr`, `chain.hpp` uses `std::min` without
       `<algorithm>`, `lease::borrow` truncates to 32 bits, `basic_slice` moved-from keeps

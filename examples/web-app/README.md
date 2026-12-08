@@ -40,23 +40,33 @@ unshare -Urn sh -c 'ip link add eth0 type dummy && ip addr add 192.168.100.1/24 
 `tests/perf_test.py` measures the three compositions end to end, with the Linux kernel stack
 as the reference (`perf_test.py --help`; it needs the linux-clang and kvm-x86_64 builds and
 takes about five minutes). Targets: [decision 0023](../../design/decisions/0023-m1b-performance-targets.md).
-2026-12-07, Intel Core i7-4810MQ (4 cores, 8 threads, shared), load average 5.9, best of 3
-runs of 10 s:
+2026-12-08 (the phase 6c rerun), Intel Core i7-4810MQ (4 cores, 8 threads, shared, no
+other heavy work; load average 1.0 before the builds, 5-minute average 2.1 at the start
+and 2.3 at the end, the run's own load included), best of 3 runs of 10 s:
 
 | Measure | Linux kernel stack (sockets) | native stack on TAP | bootable image (QEMU/KVM, virtio) |
 |---|---|---|---|
-| Ready (start to first HTTP 200) | 0.04 s | 9.68 s | 12.09 s |
-|   image: firmware, then ready (mDNS announced) |  |  | 2.19 s, 13.71 s |
-| wrk, 1 connection: req/s | 31762 | 28728 | 17304 |
-|   p50 / p99 | 28.00us / 61.00us | 32.00us / 65.00us | 54.00us / 107.00us |
-| wrk, 8 connections: req/s | 135220 | 146674 | 98256 |
-|   p50 / p99 | 50.00us / 111.00us | 43.00us / 103.00us | 77.00us / 413.00us |
-| wrk, 24 connections: req/s | 145731 | 160057 | 137244 |
-|   p50 / p99 | 128.00us / 344.00us | 126.00us / 282.00us | 147.00us / 1.72ms |
-| chargen download, 64 MiB | 398.0 MB/s | 202.2 MB/s | 141.6 MB/s |
-| discard upload, 64 MiB | 2616.9 MB/s | 312.7 MB/s | 202.1 MB/s |
+| Ready (start to first HTTP 200) | 0.03 s | 10.90 s | 12.07 s |
+|   image: firmware, then ready (mDNS announced) |  |  | 1.89 s, 13.68 s |
+| wrk, 1 connection: req/s | 42250 | 38693 | 26285 |
+|   p50 / p99 | 20.00us / 39.00us | 23.00us / 38.00us | 33.00us / 77.00us |
+| wrk, 8 connections: req/s | 178190 | 182861 | 135763 |
+|   p50 / p99 | 42.00us / 57.00us | 40.00us / 62.00us | 53.00us / 83.00us |
+| wrk, 24 connections: req/s | 186130 | 190003 | 173071 |
+|   p50 / p99 | 123.00us / 171.00us | 122.00us / 151.00us | 128.00us / 227.00us |
+| chargen download, 64 MiB | 436.1 MB/s | 273.5 MB/s | 417.1 MB/s |
+| discard upload, 64 MiB | 3471.3 MB/s | 482.7 MB/s | 342.9 MB/s |
 
-Every 0023 target holds in this run. Against the morning's baseline (load 5.6), discard on
+Every 0023 target holds: against the kernel column, TAP serves 92%, 103% and 102% of its
+request rate at 1, 8 and 24 connections and the image 62%, 76% and 93%; p99 at 8
+connections is 62 and 83 us; ready takes 10.9 s on TAP and 11.8 s in the image after
+firmware. The quieter machine raised every column, the kernel's by about 30%, so the
+ratios, not the absolute rates, are the comparison with the run below.
+
+2026-12-07, load average 5.9: kernel, TAP and image at 31.8k, 28.7k and 17.3k req/s
+(1 connection), 135k, 147k and 98k (8), 146k, 160k and 137k (24); chargen 398, 202 and
+142 MB/s; discard 2617, 313 and 202 MB/s; image p99 at 24 connections 1.72 ms. Against
+the morning's baseline (load 5.6), discard on
 TAP went from 208 to 313 MB/s and chargen from 181 to 202 MB/s: received TCP data skips the
 ring when a reader waits, and four TAP reads are kept in flight. The image's 1-connection
 p99 went from 497 to 107 us, which no change aimed at, so it is probably the machine. Ready times rose by the RFC 5227 address probing (4-7 s)
@@ -74,6 +84,18 @@ The machine is shared, and under load the absolute numbers fall for every compos
 the kernel's included. At load 11.4 the kernel stack managed 32k req/s at 8 connections,
 the TAP stack kept 105% of that and the image 40%. Compare ratios to the kernel column
 before suspecting a regression.
+
+## Soak
+The 24-hour soak of the bootable image (an M1b release criterion) is deferred
+indefinitely by the owner, and no long run has been made since. The last soak run
+(`tools/soak/`, 2026-12-07, `build/soak/m1b-final`) covers 0.55 h of uptime under
+continuous load: every pool and gauge flat from first to last dump, no failure lines,
+and the trouble counters that grew were peer resets from the load generator (+60) and
+dropped receive frames (+6). The long-run evidence is the simulator instead:
+`m1_sim_week` runs seven virtual days with 1,000 clients, link loss and a link flap every
+12 hours, and checks that pools, connections, timers and tasks on day 7 equal day 1, and
+that the lease was renewed throughout and never lost. It does not exercise the real
+devices, firmware or KVM.
 
 ## Tests
 - `tests/m1_test.py <linux-sockets|linux-tap|uefi> <binary or image>`: the M1 acceptance
