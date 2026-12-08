@@ -1031,6 +1031,65 @@ TEST_CASE("tcp: URG is processed with a zero window; SYNs retried for 3 minutes 
   }
 }
 
+TEST_CASE("tcp: an unacceptable ACK in SYN-RECEIVED draws <SEQ=SEG.ACK><CTL=RST>") {
+  harness h;
+  h.c[0].open_active({1000}, h.now);
+  auto syn_out = h.c[0].next_output(h.now);
+  REQUIRE(syn_out.has_value());
+  tcp::segment syn = syn_out->seg;
+  syn.source_port = 1000;
+  syn.destination_port = 80;
+  h.c[1].open_passive(syn, {5000}, h.now);
+  REQUIRE(h.c[1].current() == tcp::state::syn_received);
+  auto synack = h.c[1].next_output(h.now);
+  REQUIRE(synack.has_value());
+  // Above SND.NXT (5001) and at SND.UNA (5000): neither acknowledges the SYN-ACK.
+  for (std::uint32_t bad : {5000u + 100u, 5000u}) {
+    tcp::segment ack;
+    ack.flags = tcp::flag::ack;
+    ack.sequence = tcp::seq{1001};
+    ack.acknowledgment = tcp::seq{bad};
+    ack.window = 8192;
+    h.c[1].on_segment(ack, h.now);
+    auto rst = h.c[1].next_output(h.now);
+    REQUIRE(rst.has_value());
+    CHECK(rst->seg.flags == tcp::flag::rst);
+    CHECK(rst->seg.sequence == tcp::seq{bad});
+    CHECK(h.c[1].current() == tcp::state::syn_received);
+    CHECK(!h.c[1].next_output(h.now).has_value());
+  }
+  // The real ACK still completes the handshake.
+  tcp::segment ack;
+  ack.flags = tcp::flag::ack;
+  ack.sequence = tcp::seq{1001};
+  ack.acknowledgment = tcp::seq{5001};
+  ack.window = 8192;
+  h.c[1].on_segment(ack, h.now);
+  CHECK(h.c[1].current() == tcp::state::established);
+}
+
+TEST_CASE("tcp: an unacceptable ACK in SYN-SENT draws a reset unless it carries one") {
+  harness h;
+  h.c[0].open_active({1000}, h.now);
+  REQUIRE(h.c[0].next_output(h.now).has_value()); // the SYN, ISS 1000
+  tcp::segment synack;
+  synack.flags = tcp::flag::syn | tcp::flag::ack;
+  synack.sequence = tcp::seq{5000};
+  synack.acknowledgment = tcp::seq{1000 + 50}; // beyond SND.NXT
+  synack.window = 8192;
+  h.c[0].on_segment(synack, h.now);
+  auto rst = h.c[0].next_output(h.now);
+  REQUIRE(rst.has_value());
+  CHECK(rst->seg.flags == tcp::flag::rst);
+  CHECK(rst->seg.sequence == tcp::seq{1050});
+  CHECK(h.c[0].current() == tcp::state::syn_sent);
+  // A RST with a bad ACK is dropped without an answer.
+  synack.flags = tcp::flag::rst | tcp::flag::ack;
+  h.c[0].on_segment(synack, h.now);
+  CHECK(!h.c[0].next_output(h.now).has_value());
+  CHECK(h.c[0].current() == tcp::state::syn_sent);
+}
+
 TEST_CASE("tcp: simultaneous open (RFC 9293 3.5, MUST-10)") {
   harness h;
   h.c[0].open_active({1000}, h.now);

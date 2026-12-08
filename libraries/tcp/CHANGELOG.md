@@ -7,6 +7,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 - Fix: a zero-window probe the peer accepted stalled the connection (its ACK was taken for an ACK of unsent data). The probe now advances SND.NXT; refused probes are resent from SND.UNA; a window that closes under data in flight goes to the persist timer instead of timing out.
 - Fix: Reno's cwnd grew on every ACK and wrapped. It now grows only while cwnd-limited (RFC 7661) and stops at the peer's largest window, recovery inflation included. `congestion_controller::on_ack` and `on_dup_ack_in_recovery` take that cap.
 - Fix: a NewReno partial ACK left cwnd inflated; it now deflates it (RFC 6582 3.2 step 5) through the new `congestion_controller::on_partial_ack`.
+- Fix: an unacceptable ACK in SYN-SENT or SYN-RECEIVED was dropped silently; it now draws <SEQ=SEG.ACK><CTL=RST> (RFC 9293 3.10.7.3, 3.10.7.4).
 
 ## 0.2.0 (2026-12-07, milestone M1b)
 

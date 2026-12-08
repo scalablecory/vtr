@@ -371,6 +371,11 @@ void connection::enter_time_wait(time::instant now) noexcept {
   time_wait_deadline_ = now + cfg_.time_wait;
 }
 
+void connection::reset_bare(seq s) noexcept {
+  rst_bare_ = true;
+  rst_seq_ = s;
+}
+
 void connection::arm_rto(time::instant now) noexcept {
   if (rto_deadline_ == time::instant::max())
     rto_deadline_ = now + rto_;
@@ -383,8 +388,11 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
 
   if (state_ == state::syn_sent) {
     const bool ack_ok = s.has(flag::ack) && s.acknowledgment > iss_ && s.acknowledgment <= snd_max_;
-    if (s.has(flag::ack) && !ack_ok)
+    if (s.has(flag::ack) && !ack_ok) {
+      if (!s.has(flag::rst))
+        reset_bare(s.acknowledgment); // RFC 9293 3.10.7.3
       return;
+    }
     if (s.has(flag::rst)) {
       if (ack_ok)
         enter_closed(io::error::connection_refused);
@@ -514,7 +522,7 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
   const seq a = s.acknowledgment;
   if (state_ == state::syn_received) {
     if (!(snd_una_ < a && a <= snd_max_)) {
-      rst_now_ = false; // RFC 9293 would send a reset; the peer will retransmit its ACK
+      reset_bare(a); // RFC 9293 3.10.7.4; the connection stays in SYN-RECEIVED
       return false;
     }
     state_ = state::established;
@@ -850,6 +858,13 @@ std::optional<outgoing> connection::next_output(time::instant now) noexcept {
   if (rst_now_) {
     rst_now_ = false;
     return make(flag::rst | flag::ack, snd_nxt_);
+  }
+  if (rst_bare_) {
+    rst_bare_ = false;
+    const bool ack = ack_now_; // a pending ACK still goes, after the reset
+    auto o = make(flag::rst, rst_seq_);
+    ack_now_ = ack;
+    return o;
   }
   switch (state_) {
   case state::closed:

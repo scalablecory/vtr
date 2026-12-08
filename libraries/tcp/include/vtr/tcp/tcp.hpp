@@ -433,6 +433,7 @@ private:
   void enter_closed(std::optional<io::error> e) noexcept;
   void enter_time_wait(time::instant now) noexcept;
   void arm_rto(time::instant now) noexcept;
+  void reset_bare(seq s) noexcept;
   std::uint32_t flight() const noexcept { return static_cast<std::uint32_t>(snd_max_ - snd_una_); }
   seq data_end() const noexcept { return data_seq_ + static_cast<std::uint32_t>(tx_.size()); }
   outgoing make(std::uint8_t flags, seq s) noexcept;
@@ -499,6 +500,8 @@ private:
   // pending output
   bool ack_now_ = false;
   bool rst_now_ = false;
+  bool rst_bare_ = false; // <SEQ=rst_seq_><CTL=RST>: the answer to an unacceptable ACK
+  seq rst_seq_{};
   bool probe_now_ = false;
   bool keepalive_now_ = false;
   challenge_limiter* limiter_ = nullptr;

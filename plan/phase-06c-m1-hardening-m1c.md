@@ -45,8 +45,12 @@ Confirmed or reasoned from the code; each needs its failing test before the fix.
       step 5). The matrix calls it "met more conservatively"; it leaves cwnd inflated.
       Done 2026-12-07: `congestion_controller::on_partial_ack`; `tcp_test` "a partial ACK
       deflates cwnd and retransmits the next hole (RFC 6582 3.2)" fails without it.
-- [ ] **tcp: bad ACK in SYN-RECEIVED is dropped without a reset** (`tcp.cpp:515-519`, a
+- [x] **tcp: bad ACK in SYN-RECEIVED is dropped without a reset** (`tcp.cpp:515-519`, a
       no-op `rst_now_ = false;`; RFC 9293 3.10.7.4).
+      Done 2026-12-07, with the same gap in SYN-SENT (3.10.7.3): both answer
+      <SEQ=SEG.ACK><CTL=RST> and keep their state. `tcp_test` "an unacceptable ACK in
+      SYN-RECEIVED ...", "... in SYN-SENT draws a reset unless it carries one"; matrix rows
+      120 and 121 of rfc9293.md.
 - [ ] **tcp: delayed-ACK "full-sized segment" is judged against the send MSS**, not the
       receive MSS.
 - [ ] **sync: `channel::send` loses values.** `sync.hpp:258-281`: a new sender barges past
