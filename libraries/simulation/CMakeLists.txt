@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(vtr-simulation VERSION 0.2.0 LANGUAGES CXX)
+project(vtr-simulation VERSION 0.3.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 # Hosted-only: uses the standard library heap and containers (see README).

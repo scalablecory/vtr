@@ -2,7 +2,11 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased (phase 6c, milestone M1c)
+## 0.3.0 (2026-12-08, milestone M1c)
+
+- Preview: meets the [M1c definition](../../plan/milestones.md#m1c-definition) (M1, hardened).
+
+- Fix: a receive that failed while the timer heap was full returned at once, and each pass of the retry loop broadcast another DISCOVER. After such a failure nothing is sent until a wait is timed again (stat `sends_suppressed`).
 
 - `config::initial_delay_max` (default zero): a random wait before the first DISCOVER (RFC 2131 4.4.1), for deployments that boot many machines together.
 

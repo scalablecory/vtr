@@ -2,7 +2,11 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased (phase 6c, milestone M1c)
+## 0.3.0 (2026-12-08, milestone M1c)
+
+- Preview: meets the [M1c definition](../../plan/milestones.md#m1c-definition) (M1, hardened).
+
+- The MAC is read at most `config_read_attempts` (100) times while the configuration generation changes; then `init` fails with `init_error::config_unstable` (it looped without a bound).
 
 - `DEVICE_NEEDS_RESET` is watched (decision 0022, owner 2026-12-07). `link_changed()` reads it; the device is reset and stopped, its buffers are released, the link is reported down, and stat `needs_reset` counts it.
 - Fix: a receive waiting when the device stopped got `closed` without its lease; the lease now comes back with the error.

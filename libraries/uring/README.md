@@ -1,6 +1,6 @@
 # uring
 
-Status: preview (0.2.0). Linux only (hosted). Decision 0017.
+Status: preview (0.3.0). Linux only (hosted). Decision 0017.
 
 From-scratch io_uring backend: raw syscalls, no liburing.
 

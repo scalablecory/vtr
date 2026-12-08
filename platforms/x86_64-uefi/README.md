@@ -1,6 +1,6 @@
 # x86_64-uefi
 
-Status: preview (0.2.0). Decision 0018.
+Status: preview (0.3.0). Decision 0018.
 
 The no-OS platform for the M1 target: x86-64 under UEFI (QEMU/KVM q35 with OVMF). It takes
 the firmware handoff, exits boot services and runs one core with its own GDT, IDT, identity

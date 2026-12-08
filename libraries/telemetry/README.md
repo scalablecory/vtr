@@ -1,6 +1,6 @@
 # telemetry
 
-Status: preview (0.2.0).
+Status: preview (0.3.0).
 
 `vtr/telemetry/counters.hpp`: named counters dumped as `group.name value` lines through a
 caller-supplied sink, so a composition can print stack, DHCP, mDNS and HTTP counters to

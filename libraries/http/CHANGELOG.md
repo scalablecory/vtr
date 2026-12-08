@@ -6,7 +6,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 - `server_config::lingering_rejections` (default 0): that many connections over `max_connections` close gracefully at once in tasks of their own, the 503 then the request drained, so a request already received does not turn the close into a reset. Stat `rejecting` counts them.
 
-## Unreleased (phase 6c, milestone M1c)
+## 0.3.0 (2026-12-08, milestone M1c)
+
+- Preview: meets the [M1c definition](../../plan/milestones.md#m1c-definition) (M1, hardened).
 
 - A response send ends at the server's stop as well as at `write_timeout`: a peer that does not read held shutdown for up to 30 s.
 

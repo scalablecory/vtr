@@ -1,6 +1,6 @@
 # netstack
 
-Status: preview (0.2.0). Decisions 0019, 0021, 0022.
+Status: preview (0.3.0). Decisions 0019, 0021, 0022.
 
 The native IPv4 stack for one interface, composed from `ethernet`, `ip`, `udp` and `tcp`:
 ARP resolution with parked frames and ongoing address defense (RFC 5227 2.4), IPv4 option

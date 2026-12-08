@@ -2,7 +2,12 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased (phase 6c, milestone M1c)
+## 0.3.0 (2026-12-08, milestone M1c)
+
+- Preview: meets the [M1c definition](../../plan/milestones.md#m1c-definition) (M1, hardened).
+
+- Fix: a peer that stops answering zero-window probes is reset after `max_retransmissions` unanswered ones (it held the connection forever, even orphaned); a peer that answers keeps the window open (RFC 1122 4.2.2.17).
+- Fix: at a zero receive window, a window probe draws an ACK with the window and a FIN without data is accepted (both were dropped without an ACK).
 
 - Fix: out-of-order data that arrived once the four receive ranges were in use was written but not tracked, whatever its position, so filling the hole before it acknowledged one segment at a time. Without SACK the peer then recovered one segment per retransmission timeout: under `netem delay 20ms 5ms` an upload from Linux stalled for minutes. Ranges that touch are now merged transitively, and when the set is full the ranges nearest RCV.NXT are kept (the farthest gives way). Stat `ranges_dropped`.
 

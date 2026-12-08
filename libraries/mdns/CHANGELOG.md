@@ -2,7 +2,11 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased (phase 6c, milestone M1c)
+## 0.3.0 (2026-12-08, milestone M1c)
+
+- Preview: meets the [M1c definition](../../plan/milestones.md#m1c-definition) (M1, hardened).
+
+- Stat `send_failures`: messages not sent for want of a buffer or by a failed socket. With its buffer pool empty the responder no longer claims its name without having sent a probe.
 
 - `responder::address_changed()` and `config::address_poll` (default 1 s; zero: never poll): a composition that reports address changes leaves an idle responder with no timer wakeups. `link_changed(true)` takes effect at once instead of within a second.
 - An optional third template parameter, an observer told of every state change (`no_observer` by default, compiled away).

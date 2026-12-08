@@ -2,7 +2,9 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased (phase 6c, milestone M1c)
+## 0.3.0 (2026-12-08, milestone M1c)
+
+- Preview: meets the [M1c definition](../../plan/milestones.md#m1c-definition) (M1, hardened).
 
 - Benchmark of `free_list_heap` at its worst (512 free blocks to walk): 4935 ns against 7 ns with few; the README says why it stays off request paths.
 

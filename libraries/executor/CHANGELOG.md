@@ -2,7 +2,9 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased (phase 6c, milestone M1c)
+## 0.3.0 (2026-12-08, milestone M1c)
+
+- Preview: meets the [M1c definition](../../plan/milestones.md#m1c-definition) (M1, hardened).
 
 - `exec::drain`: runs the loop until no spawned task is live, for shutdown after the stop. Destroying an executor with a timer still armed is an assertion (that timer's task would disarm into freed memory).
 - `task_scope`: a child spawned after the joiner was woken no longer posts it twice or lets `join()` return early; a joiner destroyed while waiting is unregistered.

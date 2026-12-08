@@ -1,6 +1,6 @@
 # ethernet
 
-Status: preview (0.2.0).
+Status: preview (0.3.0).
 
 Ethernet II framing and ARP for IPv4 (`vtr/ethernet/ethernet.hpp`): header and ARP codecs
 that reject runts, 802.3 length frames and non-IPv4 ARP, and a bounded LRU neighbor cache

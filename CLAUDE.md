@@ -4,10 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current state
 
-M1b is declared (phases 0 to 6b done; the M1-path libraries are preview 0.2.0, and the
-24-hour soak is deferred indefinitely). A code review after it found bugs and gaps in
-work marked done, so next is phase 6c (M1c, M1 hardening:
-`plan/phase-06c-m1-hardening-m1c.md`), one item per session, before phase 7 (M2).
+M1c is declared (phases 0 to 6c done; the M1-path libraries are preview 0.3.0, and the
+24-hour soak is deferred indefinitely). Phase 7 (M2: `plan/phase-07-multicore-m2.md`) is
+in progress, one item per session; its first items are the findings carried from 6c,
+then decision 0024 (library sub-areas, accepted). Open review findings go back into the
+next phase's plan, and Claude declares milestones (the owner's direction, 2026-12-08).
 Physical hardware is the last phase (15). See the
 status table in `PLAN.md`, which is the roadmap and the source of truth for scope and
 ordering. `PLAN.md` is the index (status, ordering, milestones); work items live in

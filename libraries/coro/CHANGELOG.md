@@ -2,7 +2,9 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased (phase 6c, milestone M1c)
+## 0.3.0 (2026-12-08, milestone M1c)
+
+- Preview: meets the [M1c definition](../../plan/milestones.md#m1c-definition) (M1, hardened).
 
 - `frame_resource_owner` and `use_frames`: member coroutines of a class naming a resource, or free coroutines taking `use_frames` first, allocate their frames from it with no allocator argument.
 - `frame_pool_set<Pools...>`: size classes of `fixed_frame_pool`s with a counted fallback; `fixed_frame_pool::owns`, `block_count`.

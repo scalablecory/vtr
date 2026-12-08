@@ -65,6 +65,9 @@ M1c is reached when all of these hold:
    in a fresh session over the M1-path code after the fixes, reports no confirmed or
    plausible bug that the owner has not deferred.
 8. **The owner declares it.** M1c is not self-declared by the session that did the work.
+   Changed by the owner on 2026-12-08: "i don't want to declare M1c, i want you to do
+   so". Claude declared it that day, after both review passes and `tools/ci.sh all`;
+   open findings went into phase 7 by the owner's rule that they go to the next wave.
 
 The 24-hour soak stays deferred (owner, 2026-12-07) and is not part of M1c; it moves to
 phase 12.

@@ -678,9 +678,13 @@ lingering-close item in section 1.
       Done 2026-12-08 at b24308c: all 13 stages passed (build-test on linux-gcc,
       linux-clang, linux-asan, linux-tsan and kvm-x86_64; deps, compliance, format,
       tidy, standalone, release, fuzz, netns).
-- [ ] The `adversarial-review` skill is run in a fresh session over the M1-path code
+- [x] The `adversarial-review` skill is run in a fresh session over the M1-path code
       after the items above; it reports no confirmed or plausible bug, or the owner
-      defers each one it finds.
+      defers each one it finds. Done 2026-12-08: two passes (the network path, then the
+      runtime libraries and the platform); every finding is fixed with a test, or, by
+      the owner's rule that open items go to the next wave, carried into phase 7
+      ("Carried from phase 6c": the bulk services' timeouts, uring `cancel_fd`, UEFI
+      `map_mmio` and the ExitBootServices retry).
       Run 2026-12-08 in a fresh subagent (the owner's choice). It read tcp, netstack,
       dhcp, mdns, http, virtio-net and the web-app composition in full; the runtime
       libraries (core to async-io, uring, the platform) got only an interface read and
@@ -772,8 +776,11 @@ lingering-close item in section 1.
   - Carried to phase 7 (plausible or hardware-only): uring `cancel_fd` then `close`
     when the cancel SQE is not yet submitted; `map_mmio` leaving an already-mapped GiB
     write-back; the ExitBootServices retry calling pool services UEFI forbids.
-- [ ] The owner declares M1c. Libraries on the M1 path move to their next preview
-      version with the changes in their changelogs.
+- [x] The owner declares M1c. Libraries on the M1 path move to their next preview
+      version with the changes in their changelogs. Done 2026-12-08: the owner
+      delegated the declaration ("i don't want to declare M1c, i want you to do so");
+      declared after `tools/ci.sh all` passed with every item above done. The 27 M1-path
+      components are preview 0.3.0.
 
 ## Recorded for later phases, not this one
 

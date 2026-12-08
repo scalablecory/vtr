@@ -1,6 +1,6 @@
 # simulation
 
-Status: preview (0.2.0). Hosted-only: portable code, but uses the standard library
+Status: preview (0.3.0). Hosted-only: portable code, but uses the standard library
 heap and containers.
 
 Deterministic simulation for tests:

@@ -1,6 +1,6 @@
 # virtio
 
-Status: preview (0.2.0). Decision 0020.
+Status: preview (0.3.0). Decision 0020.
 
 Virtio 1.2 drivers, independent of any platform: they reach the device through the
 `virtio::transport` concept and map buffers through a `dma_mapper`.

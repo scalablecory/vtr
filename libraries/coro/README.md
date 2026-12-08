@@ -1,6 +1,6 @@
 # coro
 
-Status: preview (0.2.0).
+Status: preview (0.3.0).
 
 The coroutine task type shared by every library that exposes coroutine APIs, with no
 scheduler (decision 0013).

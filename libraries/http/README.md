@@ -1,6 +1,6 @@
 # http
 
-Status: preview (0.2.0). HTTP/1.1 server; client in Phase 7; HTTP/2 and HTTP/3 in
+Status: preview (0.3.0). HTTP/1.1 server; client in Phase 7; HTTP/2 and HTTP/3 in
 Phase 11.
 
 HTTP client and server, intended to stand on its own on conventional operating systems. The

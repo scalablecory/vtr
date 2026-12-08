@@ -1,6 +1,6 @@
 # acpi
 
-Status: preview (0.2.0).
+Status: preview (0.3.0).
 
 Read-only ACPI table discovery (`vtr/acpi/acpi.hpp`): RSDP and XSDT/RSDT validation, table
 lookup with checksums and bounds checks, and MADT processor/interrupt-controller summary.

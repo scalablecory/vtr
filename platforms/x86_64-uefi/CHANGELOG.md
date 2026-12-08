@@ -2,7 +2,9 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased (phase 6c, milestone M1c)
+## 0.3.0 (2026-12-08, milestone M1c)
+
+- Preview: meets the [M1c definition](../../plan/milestones.md#m1c-definition) (M1, hardened).
 
 - The image runs on its own 256 KiB stack (`main_stack_bytes`) with an unmapped guard page, not the firmware's. A TSS gives #DF, NMI and #MC their own stacks (IST), so a stack overflow is reported (`vtr: stack overflow`) and exits with a failure status instead of triple-faulting.
 - Memory: `platform::memory()` is now a `region_provider` over every conventional region above 1 MiB (was the largest only: 166 of 216 MiB under QEMU with 256 MiB). The heap is `heap_bytes`, which a composition may define (default 16 MiB). The memory map is read into a pool buffer sized by the firmware instead of a fixed 64 KiB in `.bss`, grown on retry; `boot_info::memory_map_allocations`.

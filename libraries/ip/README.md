@@ -1,6 +1,6 @@
 # ip
 
-Status: preview (0.2.0).
+Status: preview (0.3.0).
 
 IPv4 for the native stack, header-only, portable, no allocation:
 

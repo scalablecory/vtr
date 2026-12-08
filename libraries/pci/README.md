@@ -1,6 +1,6 @@
 # pci
 
-Status: preview (0.2.0).
+Status: preview (0.3.0).
 
 PCI configuration space over a platform-supplied `config_access` (port I/O, ECAM or a
 simulation): bridge-aware enumeration, BAR decoding and sizing, capability walking and

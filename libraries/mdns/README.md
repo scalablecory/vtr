@@ -1,6 +1,6 @@
 # mdns
 
-Status: preview (0.2.0). Decisions 0021, 0022.
+Status: preview (0.3.0). Decisions 0021, 0022.
 
 - `vtr/mdns/dns.hpp`: DNS message codec (RFC 1035) shared with the later `dns` library:
   header, names with bounded compression (backward pointers only, 64 hops, 255 bytes),

@@ -2,7 +2,9 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased (phase 6c, milestone M1c)
+## 0.3.0 (2026-12-08, milestone M1c)
+
+- Preview: meets the [M1c definition](../../plan/milestones.md#m1c-definition) (M1, hardened).
 
 - `poll()` enters the kernel only when completions wait for it (`IORING_SETUP_TASKRUN_FLAG`), not on every pass with anything in flight; submissions also run deferred task work (`GETEVENTS` with no minimum). Against the baseline: linux-tap discard +5%, linux-sockets chargen +8%, the rest within noise. Without the second part linux-tap chargen lost 7%.
 - `tcp_options` for `tcp_listener::listen` and `connect`: Nagle is on unless `nodelay` (it was always off, unlike the kernel's and the native stack's default). Accepted streams inherit it; accept no longer makes a `setsockopt` call.
