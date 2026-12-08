@@ -67,8 +67,17 @@ None. DMA memory for the rings (`memory_needed(queue_size)`) and the receive poo
 supplied by the caller.
 
 ## Not supported
-Legacy/transitional interface, packed virtqueues, mergeable receive buffers, segmentation
-offloads (TSO/GSO), multiqueue, virtio-blk (phase 12).
+Legacy/transitional interface, packed virtqueues, mergeable receive buffers, indirect
+descriptors, segmentation offloads (TSO/GSO), multiqueue, virtio-blk (phase 12).
+
+Measured 2026-12-08 (`tools/perf/ab.py`, uefi composition under KVM, QEMU's TAP backend,
+which caps the transmit queue at 256): a frame takes two descriptors, so a 256-entry
+queue holds 128 frames per direction. Halving that to 64 left 64 MiB chargen and discard
+within 1% (413.8 and 338.0 MB/s against 416.3 and 339.8) and HTTP within noise, so the
+bulk transfers are not limited by ring capacity, and neither indirect descriptors nor a
+header in the frame buffer (both double it) would pay. Mergeable receive buffers only
+matter for frames larger than one 2048-byte buffer, which needs segmentation offload
+first.
 
 ## Verification
 `tests/virtio_test.cpp` against a simulated device model (`tests/sim_device.hpp`):

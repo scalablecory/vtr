@@ -499,9 +499,15 @@ lingering-close item in section 1.
       free blocks: about 10 ns per block walked). The web app's performance run now fails
       if any coroutine frame fell back to the heap after its heaviest load; all three
       compositions had none (`build/perf/frames-check.json`).
-- [ ] virtio: one interrupt per received frame without event index, 128 frames per
+- [x] virtio: one interrupt per received frame without event index, 128 frames per
       direction (two descriptors each): measure mergeable receive buffers and indirect
-      descriptors against the bulk tests; adopt or record why not.
+      descriptors against the bulk tests; adopt or record why not. Done 2026-12-08: event
+      index is negotiated already (`net_config::event_idx`, a burst raises one
+      interrupt). Halving the ring to 64 frames per direction left uefi chargen and
+      discard within 1% (`build/perf/virtio-q128.json` against `frames-check.json`), so
+      capacity is not the limit and indirect descriptors are not adopted; mergeable
+      buffers need frames over 2048 bytes, so segmentation offload first. Recorded in
+      the virtio README.
 - [ ] simulation: the segment is a hub (O(ports) per frame), streams have no
       backpressure, `make()` objects are never freed: fix what limits the 1,000-client
       composition test.
