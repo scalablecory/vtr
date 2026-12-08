@@ -934,3 +934,313 @@ TEST_CASE(
 
 // The generator seed has no default: forgetting it does not compile.
 static_assert(!std::is_default_constructible_v<vtr::mdns::config>);
+
+namespace {
+// The DNS payload of every UDP datagram from `from`:5353 seen on the segment.
+struct wire_msg {
+  instant at;
+  io::ipv4_address to;
+  std::uint16_t to_port = 0;
+  std::vector<std::byte> dns;
+};
+task<void> capture_dns(sim_network& n, sim::packet_port& p, io::ipv4_address from,
+                       std::vector<wire_msg>* out, io::cancel_token t) {
+  fixed_buffer_pool<2048, 4> pool;
+  for (;;) {
+    auto c = co_await p.receive(pool.try_acquire(), t);
+    if (!c.status)
+      co_return;
+    auto f = c.buffer.bytes();
+    if (f.size() < 42 || load_be16(f.data() + 12) != ethernet::type_ipv4 ||
+        std::to_integer<int>(f[23]) != ip::proto::udp || load_be32(f.data() + 26) != from.value)
+      continue;
+    const std::size_t u = 14 + 4 * (std::to_integer<std::size_t>(f[14]) & 0xf);
+    const std::size_t len = load_be16(f.data() + u + 4);
+    if (load_be16(f.data() + u) != mdns::port || len < 8 || u + len > f.size())
+      continue;
+    auto payload = f.subspan(u + 8, len - 8);
+    out->push_back({n.ex.now(),
+                    {load_be32(f.data() + 30)},
+                    load_be16(f.data() + u + 2),
+                    {payload.begin(), payload.end()}});
+  }
+}
+
+struct dns_msg {
+  dns::header h;
+  std::vector<dns::reader::question> qs;
+  std::vector<dns::reader::record> an, ns, ar;
+};
+void read_records(dns::reader& r, unsigned k, std::vector<dns::reader::record>& v) {
+  for (unsigned i = 0; i < k; ++i) {
+    dns::reader::record rr;
+    if (r.read_record(rr))
+      v.push_back(rr);
+  }
+}
+dns_msg parse(const wire_msg& m) {
+  dns_msg d;
+  dns::reader r(m.dns);
+  auto h = r.read_header();
+  if (!h)
+    return d;
+  d.h = *h;
+  for (unsigned i = 0; i < h->qdcount; ++i) {
+    dns::reader::question q;
+    if (r.read_question(q))
+      d.qs.push_back(q);
+  }
+  read_records(r, h->ancount, d.an);
+  read_records(r, h->nscount, d.ns);
+  read_records(r, h->arcount, d.ar);
+  return d;
+}
+
+struct q_spec {
+  const char* name;
+  std::uint16_t type;
+  std::uint16_t qclass = dns::class_in;
+};
+struct rr_spec {
+  const char* name;
+  io::ipv4_address a;
+  std::uint32_t ttl = 120;
+};
+// Sends a message of questions, answers and authority records (A records) to `to`.
+task<void> send_msg(net::udp_socket& sock, io::ipv4_endpoint to, std::uint16_t id,
+                    std::uint16_t flags, std::vector<q_spec> qs, std::vector<rr_spec> an = {},
+                    std::vector<rr_spec> ns = {}) {
+  fixed_buffer_pool<2048, 2> pool;
+  auto l = pool.try_acquire();
+  dns::writer w(l.spare());
+  w.write_header({id, flags, static_cast<std::uint16_t>(qs.size()),
+                  static_cast<std::uint16_t>(an.size()), static_cast<std::uint16_t>(ns.size()), 0});
+  for (const auto& q : qs) {
+    dns::name n;
+    n.assign(q.name);
+    w.write_question(n, q.type, q.qclass);
+  }
+  for (const auto* sec : {&an, &ns})
+    for (const auto& rr : *sec) {
+      dns::name n;
+      n.assign(rr.name);
+      std::byte rd[4];
+      store_be32(rd, rr.a.value);
+      w.write_record(n, dns::type_a, dns::class_in, rr.ttl, rd);
+    }
+  l.commit(static_cast<std::uint32_t>(w.size()));
+  (void)co_await sock.send_to(std::move(l), to);
+}
+
+// Step i of wire_rules runs from mark[i] to mark[i + 1].
+constexpr int wire_steps = 10;
+task<void> wire_rules(net3& t, sim::packet_port& sn, std::vector<wire_msg>* out, instant* mark) {
+  io::cancel_source sniff_stop;
+  t.n.ex.spawn(capture_dns(t.n, sn, addr(2), out, sniff_stop.token()));
+  responder_host a(t.n, t.n.hosts[0]->net, "vtr");
+  t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
+  co_await t.n.ex.sleep_for(seconds(4)); // probed and announced
+  auto& qs = t.n.hosts[1]->net;
+  auto mc = qs.udp_bind(mdns::port);
+  auto legacy = qs.udp_bind(0);
+  const io::ipv4_endpoint g{mdns::group, mdns::port};
+  const auto gap = milliseconds(1500); // past the one-second multicast rate limit
+  // 0: a query with a nonzero ID and RD, Z, AD and CD set: those are ignored.
+  mark[0] = t.n.ex.now();
+  co_await send_msg(*mc, g, 0x1234, 0x0100 | 0x0040 | 0x0020 | 0x0010,
+                    {{"vtr.local", dns::type_a}});
+  co_await t.n.ex.sleep_for(gap);
+  // 1: two questions, A and AAAA: both answered, after 20-120 ms, in one message.
+  mark[1] = t.n.ex.now();
+  co_await send_msg(*mc, g, 0, 0, {{"vtr.local", dns::type_a}, {"vtr.local", dns::type_aaaa}});
+  co_await t.n.ex.sleep_for(gap);
+  // 2: qtype ANY, qclass ANY.
+  mark[2] = t.n.ex.now();
+  co_await send_msg(*mc, g, 0, 0, {{"vtr.local", dns::type_any, dns::type_any}});
+  co_await t.n.ex.sleep_for(gap);
+  // 3: a known answer with under half the TTL does not suppress.
+  mark[3] = t.n.ex.now();
+  co_await send_msg(*mc, g, 0, 0, {{"vtr.local", dns::type_a}}, {{"vtr.local", addr(2), 59}});
+  co_await t.n.ex.sleep_for(gap);
+  // 4: a query, then 100 ms later a probe for our name: the probe is answered at once.
+  mark[4] = t.n.ex.now();
+  co_await send_msg(*mc, g, 0, 0, {{"vtr.local", dns::type_a}});
+  co_await t.n.ex.sleep_for(milliseconds(100));
+  co_await send_msg(*mc, g, 0, 0, {{"vtr.local", dns::type_any}}, {}, {{"vtr.local", addr(3)}});
+  co_await t.n.ex.sleep_for(gap);
+  // 5: another responder's record is not cached and answered by us.
+  mark[5] = t.n.ex.now();
+  co_await send_msg(*mc, g, 0, dns::flag_qr | dns::flag_aa, {}, {{"other.local", addr(3)}});
+  co_await t.n.ex.sleep_for(milliseconds(100));
+  co_await send_msg(*mc, g, 0, 0, {{"other.local", dns::type_a}});
+  co_await t.n.ex.sleep_for(gap);
+  // 6: a question inside a response is ignored.
+  mark[6] = t.n.ex.now();
+  co_await send_msg(*mc, g, 0, dns::flag_qr | dns::flag_aa, {{"vtr.local", dns::type_a}});
+  co_await t.n.ex.sleep_for(gap);
+  // 7: legacy unicast (from an ephemeral port).
+  mark[7] = t.n.ex.now();
+  co_await send_msg(*legacy, g, 0x4242, 0, {{"vtr.local", dns::type_a}});
+  co_await t.n.ex.sleep_for(gap);
+  // 8: a QU question.
+  mark[8] = t.n.ex.now();
+  co_await send_msg(*mc, g, 0, 0,
+                    {{"vtr.local", dns::type_a, dns::class_in | mdns::unicast_response}});
+  co_await t.n.ex.sleep_for(gap);
+  // 9: a minute of quiet: no periodic announcements.
+  mark[9] = t.n.ex.now();
+  co_await t.n.ex.sleep_for(seconds(60));
+  mark[10] = t.n.ex.now();
+  t.stop.request_cancel();
+  co_await t.n.ex.sleep_for(milliseconds(1));
+  sniff_stop.request_cancel();
+  co_await t.n.ex.sleep_for(milliseconds(1));
+}
+
+bool has_a(const std::vector<dns::reader::record>& v) {
+  for (const auto& r : v)
+    if (r.type == dns::type_a)
+      return true;
+  return false;
+}
+// An NSEC record in the restricted form (6.1): for our name, with the record's TTL, and
+// its next domain name our own name, uncompressed.
+bool has_nsec(const dns_msg& d) {
+  static constexpr unsigned char own[] = "\3vtr\5local";
+  for (const auto* v : {&d.an, &d.ar})
+    for (const auto& r : *v)
+      if (r.type == dns::type_nsec && r.ttl == 120 && r.rdata.size() > sizeof own &&
+          std::memcmp(r.rdata.data(), own, sizeof own) == 0)
+        return true;
+  return false;
+}
+} // namespace
+
+TEST_CASE("mdns: what the responder sends follows the header and answer rules (RFC 6762 6, 18)") {
+  net3 t;
+  sim::packet_port sn(t.n.seg, io::mac_address{{0x02, 0, 0, 0, 0, 0x99}});
+  std::vector<wire_msg> wire;
+  instant mark[wire_steps + 1]{};
+  REQUIRE(t.n.run(wire_rules(t, sn, &wire, mark), seconds(120)));
+  REQUIRE(mark[wire_steps] != instant{});
+  std::vector<const wire_msg*> step[wire_steps], before;
+  for (const auto& m : wire) {
+    if (m.at < mark[0]) {
+      before.push_back(&m);
+      continue;
+    }
+    for (int i = 0; i < wire_steps; ++i)
+      if (m.at >= mark[i] && m.at < mark[i + 1])
+        step[i].push_back(&m);
+  }
+  for (const auto& m : wire) {
+    const dns_msg d = parse(m);
+    const bool legacy = m.to_port != mdns::port;
+    // 18.2-18.11: only QR and AA may be set; opcode and rcode are zero.
+    CHECK_EQ(d.h.flags & ~(dns::flag_qr | dns::flag_aa), 0);
+    // 18.3, 18.4: AA set in responses, clear in queries (probes).
+    CHECK_EQ((d.h.flags & dns::flag_aa) != 0, d.h.is_response());
+    // 18.1: ID zero, except the echo in a legacy unicast reply.
+    CHECK_EQ(d.h.id, legacy ? 0x4242 : 0);
+    // 6: responses carry no questions, except legacy replies (6.7).
+    if (d.h.is_response())
+      CHECK_EQ(d.qs.size(), legacy ? 1u : 0u);
+    // 10.2: cache-flush on unique answers, never in legacy replies or probe authority records.
+    for (const auto& r : d.an)
+      if (r.type == dns::type_a && r.ttl > 0)
+        CHECK_EQ((r.rclass & mdns::cache_flush) != 0, !legacy);
+    for (const auto& r : d.ns)
+      CHECK_EQ(r.rclass & mdns::cache_flush, 0);
+  }
+  // 8.1, 8.3: three probes (queries), then two announcements 1 s apart.
+  std::vector<instant> ann;
+  unsigned probes = 0;
+  for (auto* m : before)
+    (parse(*m).h.is_response() ? (ann.push_back(m->at), probes) : ++probes);
+  CHECK_EQ(probes, 3u);
+  REQUIRE(ann.size() == 2u);
+  CHECK(ann[1] - ann[0] >= seconds(1));
+  // 6: a unique record is answered at once, by multicast; RD, Z, AD and CD were ignored.
+  REQUIRE(step[0].size() == 1u);
+  CHECK(step[0][0]->at - mark[0] < milliseconds(10));
+  CHECK(step[0][0]->to == mdns::group);
+  // 6.3: two questions, one answer message 20-120 ms later with both (A and NSEC for AAAA).
+  REQUIRE(step[1].size() == 1u);
+  CHECK(step[1][0]->at - mark[1] >= milliseconds(20));
+  CHECK(step[1][0]->at - mark[1] <= milliseconds(121));
+  CHECK(has_a(parse(*step[1][0]).an));
+  CHECK(has_nsec(parse(*step[1][0])));
+  // 6: ANY/ANY returns the A record.
+  REQUIRE(step[2].size() == 1u);
+  CHECK(has_a(parse(*step[2][0]).an));
+  // 7.1: a known answer with less than half the TTL does not suppress.
+  CHECK_EQ(step[3].size(), 1u);
+  // 6: a probe is answered at once even within the one-second rate limit.
+  REQUIRE(step[4].size() == 2u);
+  CHECK(step[4][1]->at - step[4][0]->at < milliseconds(110));
+  // 6: no answers from records learned from others; questions in responses ignored.
+  CHECK(step[5].empty());
+  CHECK(step[6].empty());
+  // 6.7: legacy unicast reply to the source, echoing ID and question (checked above).
+  REQUIRE(step[7].size() == 1u);
+  CHECK(step[7][0]->to == addr(3));
+  // 5.4: QU answered by unicast to 5353, with cache-flush (checked above).
+  REQUIRE(step[8].size() == 1u);
+  CHECK(step[8][0]->to == addr(3));
+  CHECK_EQ(step[8][0]->to_port, mdns::port);
+  // 8.3: no periodic announcements.
+  CHECK(step[9].empty());
+}
+
+namespace {
+// RFC 6762 8.1 (a conflict before the first probe is stale) and 6 (unicast responses only
+// within two seconds of our QU probe). A fixed seed puts the first probe after 1 ms.
+task<void> stale_and_unicast(net3& t, bool* steps) {
+  net::stack& st = t.n.hosts[0]->net; // the base, as the void* context expects
+  auto s = st.udp_bind(mdns::port);
+  st.join_group(mdns::group);
+  fixed_buffer_pool<2048, 16> pool;
+  mdns::config c{.seed = random::key{0x5354, 0x414c}};
+  c.hostname = "vtr";
+  c.on_link = &net::interface_on_link;
+  responder_type r(*s, t.n.ex, pool, &net::interface_address, &st, c);
+  t.n.ex.spawn(run_responder(r, t.stop.token()));
+  auto rogue = t.n.hosts[1]->net.udp_bind(mdns::port);
+  const io::ipv4_endpoint g{mdns::group, mdns::port};
+  const io::ipv4_endpoint direct{addr(2), mdns::port};
+  const std::vector<rr_spec> claim{{"vtr.local", addr(3)}};
+  co_await send_msg(*rogue, g, 0, dns::flag_qr | dns::flag_aa, {}, claim);
+  co_await t.n.ex.sleep_for(milliseconds(1));
+  steps[0] = r.stats().probes == 0; // the claim arrived before the first probe
+  co_await t.n.ex.sleep_for(seconds(4));
+  steps[1] = r.current() == mdns::state::serving && std::strcmp(r.hostname(), "vtr") == 0 &&
+             r.stats().conflicts == 0;
+  // Serving, our QU probe long past: a unicast claim is ignored.
+  const auto ignored = r.stats().ignored;
+  co_await send_msg(*rogue, direct, 0, dns::flag_qr | dns::flag_aa, {}, claim);
+  co_await t.n.ex.sleep_for(milliseconds(10));
+  steps[2] = r.stats().ignored == ignored + 1 && r.current() == mdns::state::serving;
+  // A multicast claim sends us back to probing; within 2 s of the new QU probe a unicast
+  // claim is taken, and while probing it costs us the name.
+  co_await send_msg(*rogue, g, 0, dns::flag_qr | dns::flag_aa, {}, claim);
+  const auto probes = r.stats().probes;
+  for (int i = 0; i < 200 && r.stats().probes == probes; ++i)
+    co_await t.n.ex.sleep_for(milliseconds(5));
+  co_await send_msg(*rogue, direct, 0, dns::flag_qr | dns::flag_aa, {}, claim);
+  co_await t.n.ex.sleep_for(seconds(5));
+  steps[3] = std::strcmp(r.hostname(), "vtr-2") == 0 && r.current() == mdns::state::serving;
+  t.stop.request_cancel();
+  co_await t.n.ex.sleep_for(milliseconds(1));
+}
+} // namespace
+
+TEST_CASE("mdns: claims before the first probe are stale; unicast ones need a recent QU probe (RFC "
+          "6762 6, 8.1)") {
+  net3 t;
+  bool steps[4]{};
+  REQUIRE(t.n.run(stale_and_unicast(t, steps), seconds(30)));
+  CHECK(steps[0]);
+  CHECK(steps[1]);
+  CHECK(steps[2]);
+  CHECK(steps[3]);
+}
