@@ -20,6 +20,48 @@ phase delivers:
   implementation is a guess.
 - Every decision it forced is recorded under `design/decisions/`.
 
+## What "implemented" means
+
+"Implemented", "met" and "done" mean completely implemented and robust for the stated
+scope. They are claims about behaviour under every input and failure the scope allows, not
+about the path the M1 application happens to exercise. A feature, a compliance-matrix row
+or a plan item gets one of these words only when all of the following hold:
+
+1. **Complete.** Every MUST and every state and branch of the mechanism is present. A
+   mechanism with a missing part is `partial`, with the gap named on the same line. There is
+   no "met more conservatively" and no "met" for half of a requirement.
+2. **Both sides of every interaction are tested.** The peer that accepts and the peer that
+   refuses (a zero-window probe byte that is acknowledged, and one that is not); in order
+   and out of order; the first use and the ten-millionth (counters, windows and sequence
+   arithmetic at the limits of their types).
+3. **Every failure of every resource is handled and tested.** For each thing the code
+   acquires or waits on (pool buffer, queue slot, timer, socket operation, device
+   register): what happens when it is exhausted, fails once, fails forever, or is cancelled
+   at each `co_await`. A retry loop suspends on every failure, not only on timeout. A wait
+   on a device has a bound. A drop has a counter. A deadline that could not be armed is an
+   error, not a missing timeout.
+4. **Evidence is a test that fails without the behaviour.** The row or item names the
+   test. Before claiming it, break the behaviour (or check the test against the unfixed
+   code) and see the test fail. A claim with no such test is `untested`, never `met`.
+5. **Nothing deferred leaves a hazard.** Deferring a mechanism does not allow shipping the
+   half that depends on it (setting DF without path MTU discovery). Make the remaining
+   behaviour safe, or list the hazard under "Known hazards" in the library README.
+6. **Deferral is the owner's decision.** The implementer proposes a deferral or deviation;
+   only the owner accepts it, and the record carries the owner's approval and date. A
+   decision record written and accepted in the same session by the implementer is a
+   proposal.
+7. **Someone who did not write it has attacked it.** Before a phase or milestone is
+   declared, the code (not the checklist) is reviewed in a fresh session with the brief
+   "find what breaks this", and each finding is fixed or deferred by the owner.
+8. **Comments and documents say what the code does.** A stale comment or README line in
+   the touched code is part of the work.
+
+Status vocabulary for matrices, READMEs and plan files: `implemented` (all of the above),
+`partial: <gap>`, `untested`, `deferred (owner, date)`, `not offered`. `tools/ci.sh`
+stages passing is necessary and never sufficient.
+
+## Release labels
+
 Releases before a library meets the full independent release criteria are labeled
 experimental; one that meets them for its milestone's scope is labeled preview (decision
 0003). Libraries on the M1 path were built to a correct, tested subset first; phase

@@ -130,8 +130,14 @@ cross-library work.
   the freestanding link probe for portable and driver code, `tools/check.py lint`
   (format and tidy), `tools/ci.sh deps` and `standalone`. Run `tools/ci.sh all` before
   declaring a phase or milestone done.
-- **Scope belongs to the owner.** Moving PLAN items between phases, or marking a phase
-  done with items open, needs the owner's approval. Ask; don't decide.
+- **Implemented means complete and robust.** "Implemented", "met" and "done" are claims
+  about every input and failure in scope, defined in `plan/rules.md` ("What implemented
+  means"): both sides of each interaction tested, every resource failure handled, a named
+  test that fails without the behaviour, no hazard left by a deferral. Anything less is
+  written `partial: <gap>` or `untested`. Passing gates is necessary, not sufficient.
+- **Scope belongs to the owner.** Moving PLAN items between phases, marking a phase
+  done with items open, or accepting a deferral or deviation needs the owner's approval.
+  Ask; don't decide. A decision record you wrote is a proposal until the owner accepts it.
 - **Instructions can be wrong.** When an instruction here or in a skill fails in practice,
   verify what actually happens and fix the instruction in the same commit as the work.
 - **Skills:** `new-library` (adding or finishing a library or driver: layout, gates,

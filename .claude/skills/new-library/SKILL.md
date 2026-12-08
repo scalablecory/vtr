@@ -48,7 +48,18 @@ interop test), `drivers/virtio` (driver with a simulated device).
   machine in the README.
 
 ## 4. Gates before the PLAN item is ticked
-Run these and get `[ok]` on each:
+The gates below are necessary, not sufficient. First walk `plan/rules.md` "What
+implemented means" for the item, and write down for each mechanism:
+- the peer or caller behaviours it must survive (accepts, refuses, reorders, goes silent),
+  with the test for each;
+- each resource it acquires or awaits and the test for exhaustion, permanent failure and
+  cancellation (no retry loop without a suspend, no unbounded device wait, no silent drop);
+- arithmetic that can wrap at the type's limit, and the test at that limit;
+- for each matrix row you mark `implemented`: the test name, confirmed to fail when the
+  behaviour is broken. Otherwise mark it `partial: <gap>` or `untested`.
+Deferrals and deviations are proposed to the owner, not accepted by you.
+
+Then run these and get `[ok]` on each:
 ```sh
 tools/check.py test <name>_test                  # linux-gcc, debug
 tools/check.py test -p linux-clang <name>_test   # optimized: catches HALO and UB-dependent tests
