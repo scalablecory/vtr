@@ -1198,7 +1198,11 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
         else
           ++stats.timer_failures;
       }
-      s->close(); // orderly: nothing was read yet, so the 503 goes out before the FIN
+      // Not always orderly: if the request has already arrived, closing with it unread
+      // resets the connection (RFC 9293 3.10.4) right after the 503, and a client that
+      // processes the reset first may see ECONNRESET instead (README "Known hazards").
+      // Lingering here would stall the accept loop, which runs this inline.
+      s->close();
       continue;
     }
     // Responses are written whole, so Nagle only delays them (decision 0022); streams

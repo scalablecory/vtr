@@ -138,6 +138,11 @@ lifetime" above.
 - **Accept backoff with a full timer heap.** A failed accept waits `accept_backoff`
   through `io::pause_until`; with the timer heap also full it yields instead of sleeping
   (see `async-io`), keeping the core busy until one recovers.
+- **The over-capacity 503 can arrive as a reset.** A connection over the limit gets its
+  503 written, then is closed at once in the accept loop. If its request has already
+  arrived, the close with unread data resets the connection (RFC 9293 3.10.4), and a
+  client may report the reset rather than the 503. A lingering close there would stall
+  accepting; a bounded per-rejection task is the fix (found by the phase 6c review, open).
 - **Trailers on an unflushed stream are dropped.** A streamed response finished before
   its first flush goes out with a Content-Length, so trailers added to it are not sent.
 
