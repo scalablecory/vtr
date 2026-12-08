@@ -15,7 +15,7 @@ This file is the index: status, ordering and milestones. The detail lives in [pl
 When work lands, tick its checkbox in the phase file, update the phase's row below if its
 status changed, and update the date here, all in the same commit.
 
-Last updated: 2026-12-07 (the code review after M1b found bugs and gaps in work marked done: phase 6c and milestone M1c added and next; "implemented" defined in plan/rules.md; precision time is now phase 13, clouds 14, and physical hardware 15, last; the owner reviewed decision 0022: IPv4 path MTU discovery and six smaller changes join phase 6c, slow-sender defence is scheduled in phase 12)
+Last updated: 2026-12-07 (phase 6c started: the TCP zero-window probe stall is fixed; the code review after M1b found bugs and gaps in work marked done: phase 6c and milestone M1c added and next; "implemented" defined in plan/rules.md; precision time is now phase 13, clouds 14, and physical hardware 15, last; the owner reviewed decision 0022: IPv4 path MTU discovery and six smaller changes join phase 6c, slow-sender defence is scheduled in phase 12)
 
 ## Status
 
@@ -29,7 +29,7 @@ Last updated: 2026-12-07 (the code review after M1b found bugs and gaps in work 
 | [5](plan/phase-05-http1.md) | HTTP/1.1 | Host | Done (streaming bodies and retain/detach/forward carried into phase 6b) |
 | [6](plan/phase-06-virtio-web-app-m1.md) | VirtIO-net and the web application on QEMU and on Linux (**M1**) | Host, QEMU | Done |
 | [6b](plan/phase-06b-m1-completion-m1b.md) | M1 completion: release criteria, review findings, performance (**M1b**) | Host, QEMU | Done as declared (24-hour soak deferred indefinitely by the owner); the review that followed found the gaps that are phase 6c |
-| [6c](plan/phase-06c-m1-hardening-m1c.md) | M1 hardening: bugs, failure paths, half-built mechanisms, platform robustness, evidence for every compliance claim (**M1c**) | Host, QEMU | Not started; next |
+| [6c](plan/phase-06c-m1-hardening-m1c.md) | M1 hardening: bugs, failure paths, half-built mechanisms, platform robustness, evidence for every compliance claim (**M1c**) | Host, QEMU | In progress (1 of the section 1 bugs fixed) |
 | [7](plan/phase-07-multicore-m2.md) | Library areas and compile-time HAL, multicore executor, write options, HTTP client with prepared headers and buffering, SNTP, standalone library releases (**M2**) | Host | Not started |
 | [8](plan/phase-08-second-arch-m3.md) | Second architecture and a constrained no-heap profile, on QEMU (**M3**) | QEMU | Not started |
 | [9](plan/phase-09-protocol-completeness.md) | Protocol completeness: IPv6, full TCP feature set, DNS | Host, QEMU | Not started |

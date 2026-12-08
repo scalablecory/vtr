@@ -7,7 +7,7 @@ hardware, with no guest operating system.
 
 > **Status: preview.** Milestones M1 and M1b are declared (libraries on the M1 path are
 > preview 0.2.0). A code review after M1b found bugs and untested claims in that scope,
-> among them a TCP zero-window stall; fixing them is milestone M1c, in progress. No API is final, nothing is
+> among them a TCP zero-window stall (now fixed); fixing them is milestone M1c, in progress. No API is final, nothing is
 > released or licensed yet, and no platform support is claimed beyond the tested ones. See [PLAN.md](PLAN.md) for status.
 
 ## The idea

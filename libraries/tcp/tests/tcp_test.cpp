@@ -47,6 +47,7 @@ struct harness {
   tcp::config cfg = test_config();
   // Segments each side has sent: pure ACKs (no data, no SYN/FIN/RST) and data segments.
   std::uint64_t pure_acks[2]{}, data_segments[2]{};
+  tcp::segment last[2]{}; // the last segment each side sent (payload not kept)
 
   explicit harness(std::size_t rx0 = 8192, std::size_t rx1 = 8192)
       : harness(test_config(), test_config(), rx0, rx1) {}
@@ -65,6 +66,7 @@ struct harness {
       std::vector<std::byte> buf(tcp::header_length(o->seg) + o->payload_length);
       o->seg.source_port = from == 0 ? 1000 : 80;
       o->seg.destination_port = from == 0 ? 80 : 1000;
+      last[from] = o->seg;
       c[from].copy_payload(*o, std::span(buf).subspan(tcp::header_length(o->seg)));
       tcp::write(buf, o->seg, from == 0 ? A : B, from == 0 ? B : A);
       if (from == 0 && o->payload_length > 0 && ++w.sent_data == w.drop_nth) {
@@ -284,6 +286,131 @@ TEST_CASE("tcp: zero window is probed and reopens when the reader drains") {
     return g.size() == d.size();
   }));
   CHECK(g == d);
+}
+
+namespace {
+// Side 1 (a 2000-byte receive buffer, never read) closes its window with nothing in
+// flight; side 0 then answers only to the scripted ACKs below. Returns side 0's next
+// window probe, taken at the expiry of its persist timer.
+tcp::outgoing next_probe(harness& h) {
+  const instant t = h.c[0].next_deadline();
+  VTR_ASSERT(t != instant::max());
+  h.now = t;
+  h.c[0].on_timer(t);
+  auto o = h.c[0].next_output(t);
+  VTR_ASSERT(o.has_value());
+  return *o;
+}
+void close_window(harness& h) {
+  h.connect();
+  static const auto d = pattern(6000, 6);
+  VTR_ASSERT(h.c[0].write(d) == d.size());
+  VTR_ASSERT(h.run_until([&] { return h.c[0].send_window() == 0 && h.w.q.empty(); }));
+  VTR_ASSERT(!h.c[0].next_output(h.now).has_value());
+}
+// Side 1's ACK of `ack` with window field `window`.
+void peer_ack(harness& h, tcp::seq ack, std::uint16_t window) {
+  tcp::segment s = h.last[1];
+  s.sequence = s.sequence + s.length(); // side 1's SND.NXT (its last may be the SYN-ACK)
+  s.flags = tcp::flag::ack;
+  s.payload = {};
+  s.mss = 0;
+  s.wscale = -1;
+  s.acknowledgment = ack;
+  s.window = window;
+  h.c[0].on_segment(s, h.now);
+}
+} // namespace
+
+TEST_CASE("tcp: a probe the peer accepts with the window reopened resumes sending") {
+  harness h(8192, 2000);
+  close_window(h);
+  const auto probe = next_probe(h);
+  REQUIRE(probe.payload_length == 1u);
+  peer_ack(h, probe.seg.sequence + 1, 1000);
+  CHECK_EQ(h.c[0].stats().challenge_acks, 0u);
+  CHECK(h.c[0].send_window() > 0u);
+  auto o = h.c[0].next_output(h.now);
+  REQUIRE(o.has_value());
+  CHECK(o->seg.sequence == probe.seg.sequence + 1);
+  CHECK(o->payload_length > 0u);
+}
+
+TEST_CASE("tcp: probes the peer accepts with the window still closed advance") {
+  harness h(8192, 2000);
+  close_window(h);
+  auto probe = next_probe(h);
+  const tcp::seq first = probe.seg.sequence;
+  // More probes than max_retransmissions: accepted probes never time the connection out.
+  for (std::uint32_t i = 0; i < 20; ++i) {
+    REQUIRE(probe.payload_length == 1u);
+    CHECK(probe.seg.sequence == first + i);
+    peer_ack(h, probe.seg.sequence + 1, 0);
+    CHECK(!h.c[0].next_output(h.now).has_value());
+    probe = next_probe(h);
+  }
+  CHECK_EQ(h.c[0].stats().challenge_acks, 0u);
+  CHECK_EQ(h.c[0].stats().timeouts, 0u);
+  CHECK(!h.c[0].error().has_value());
+}
+
+TEST_CASE("tcp: probes the peer refuses are resent from SND.UNA without timing out") {
+  harness h(8192, 2000);
+  close_window(h);
+  auto probe = next_probe(h);
+  const tcp::seq first = probe.seg.sequence;
+  for (int i = 0; i < 20; ++i) {
+    REQUIRE(probe.payload_length == 1u);
+    CHECK(probe.seg.sequence == first);
+    peer_ack(h, first, 0);
+    CHECK(!h.c[0].next_output(h.now).has_value()); // no fast retransmit, no reply
+    probe = next_probe(h);
+  }
+  CHECK_EQ(h.c[0].stats().fast_retransmits, 0u);
+  CHECK_EQ(h.c[0].stats().timeouts, 0u);
+  CHECK(!h.c[0].error().has_value());
+  // The window opens: sending resumes at SND.UNA.
+  peer_ack(h, first, 1000);
+  auto o = h.c[0].next_output(h.now);
+  REQUIRE(o.has_value());
+  CHECK(o->seg.sequence == first);
+  CHECK(o->payload_length > 1u);
+}
+
+TEST_CASE("tcp: a lost probe is sent again at the next persist expiry") {
+  harness h(8192, 2000);
+  close_window(h);
+  const auto p1 = next_probe(h);
+  const auto p2 = next_probe(h); // no answer
+  CHECK(p2.seg.sequence == p1.seg.sequence);
+  CHECK_EQ(p2.payload_length, 1u);
+  CHECK_EQ(h.c[0].stats().timeouts, 0u);
+}
+
+TEST_CASE("tcp: a window closed under data in flight goes to the persist timer") {
+  // The peer acknowledges part of what is in flight and shrinks its window to zero: the
+  // rest waits for the window instead of timing the connection out.
+  harness h(8192, 8192);
+  h.connect();
+  auto d = pattern(3000, 9);
+  REQUIRE(h.c[0].write(d) == d.size());
+  auto s1 = h.c[0].next_output(h.now);
+  auto s2 = h.c[0].next_output(h.now);
+  REQUIRE(s1.has_value());
+  REQUIRE(s2.has_value());
+  REQUIRE(s1->payload_length > 0u);
+  REQUIRE(s2->payload_length > 0u);
+  peer_ack(h, s1->seg.sequence + static_cast<std::uint32_t>(s1->payload_length), 0);
+  CHECK(!h.c[0].next_output(h.now).has_value());
+  for (int i = 0; i < 20; ++i) {
+    const auto probe = next_probe(h);
+    CHECK(probe.seg.sequence == s2->seg.sequence);
+    CHECK_EQ(probe.payload_length, 1u);
+    peer_ack(h, s2->seg.sequence, 0);
+    CHECK(!h.c[0].next_output(h.now).has_value());
+  }
+  CHECK_EQ(h.c[0].stats().timeouts, 0u);
+  CHECK(!h.c[0].error().has_value());
 }
 
 TEST_CASE("tcp: abort resets the peer; silence times out") {

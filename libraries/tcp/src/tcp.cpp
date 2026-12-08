@@ -575,7 +575,8 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
     }
     dup_acks_ = 0;
   } else if (a == snd_una_ && s.payload.empty() && !s.has(flag::syn) && !s.has(flag::fin) &&
-             !window_changed && flight() > 0) {
+             !window_changed && seg_wnd > 0 && flight() > 0) {
+    // A zero window's ACK (a refused probe) is no sign of loss and counts as no duplicate.
     ++stats_.dup_acks;
     if (++dup_acks_ == 1)
       flight_at_dup_ = flight();
@@ -594,6 +595,9 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
   }
   // Window update (RFC 9293 3.10.7.4).
   if (snd_wl1_ < s.sequence || (snd_wl1_ == s.sequence && snd_wl2_ <= a)) {
+    // Reopened with a probe unacknowledged: the probe byte goes again with what follows it.
+    if (snd_wnd_ == 0 && seg_wnd > 0 && snd_una_ < data_end())
+      snd_nxt_ = snd_una_;
     snd_wnd_ = seg_wnd;
     max_snd_wnd_ = std::max(max_snd_wnd_, snd_wnd_);
     snd_wl1_ = s.sequence;
@@ -602,6 +606,15 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
       persist_deadline_ = time::instant::max();
       persist_backoff_ = 0;
     }
+  }
+  // A closed window with data outstanding (a probe, or segments the peer shrank its window
+  // under) goes to the persist timer: data is resent from SND.UNA once the window opens,
+  // and the RTO, which would count the peer's refusals as losses, stops.
+  if (snd_wnd_ == 0 && snd_una_ < data_end() && snd_nxt_ > snd_una_) {
+    snd_nxt_ = snd_una_;
+    rto_deadline_ = time::instant::max();
+    retries_ = 0;
+    rtt_active_ = false;
   }
   // FIN acknowledged?
   const bool fin_acked = fin_sent_ && snd_una_ == data_end() + 1;
@@ -956,18 +969,28 @@ std::optional<outgoing> connection::next_output(time::instant now) noexcept {
         arm_rto(now);
         return o;
       }
-      if (snd_wnd_ == 0 && flight() == 0 && avail > 0) {
-        if (probe_now_) {
-          probe_now_ = false;
-          ++stats_.window_probes;
-          auto o = make(flag::ack, snd_nxt_);
-          o.payload_offset = static_cast<std::size_t>(snd_nxt_ - data_seq_);
-          o.payload_length = 1;
-          return o;
-        }
-        if (persist_deadline_ == time::instant::max())
-          persist_deadline_ = now + std::max(rto_, cfg_.persist_min);
+    }
+    // Zero-window probe (RFC 9293 3.8.6.1): with the peer's window closed, each expiry of
+    // the persist timer sends the first unacknowledged byte. The byte is ordinary sequence
+    // space: SND.NXT moves past it, so a peer that accepts it can acknowledge it (with the
+    // window open or still closed). A refused or lost probe is sent again from SND.UNA at
+    // the next expiry. The persist timer, not the RTO, owns a closed window, so probes the
+    // peer answers never time the connection out.
+    if (snd_wnd_ == 0 && snd_una_ < end && snd_nxt_ - snd_una_ <= 1) {
+      if (probe_now_) {
+        probe_now_ = false;
+        ++stats_.window_probes;
+        auto o = make(flag::ack, snd_una_);
+        o.payload_offset = static_cast<std::size_t>(snd_una_ - data_seq_);
+        o.payload_length = 1;
+        snd_nxt_ = snd_una_ + 1;
+        if (snd_max_ < snd_nxt_)
+          snd_max_ = snd_nxt_;
+        last_send_ = now;
+        return o;
       }
+      if (persist_deadline_ == time::instant::max())
+        persist_deadline_ = now + std::max(rto_, cfg_.persist_min);
     }
     if (fin_queued_ && snd_nxt_ == end) {
       if (fin_sent_)

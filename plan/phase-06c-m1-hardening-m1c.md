@@ -17,13 +17,19 @@ the tree at commit 8d9ae17.
 
 Confirmed or reasoned from the code; each needs its failing test before the fix.
 
-- [ ] **tcp: zero-window probe stalls the connection when the peer accepts the byte.**
+- [x] **tcp: zero-window probe stalls the connection when the peer accepts the byte.**
       `tcp.cpp:959-967` sends the probe byte without advancing `snd_nxt_`/`snd_max_`; the
       peer's ACK of una+1 is then "an ACK of unsent data" (`:527`), answered with a
       challenge ACK and dropped, window field included. Confirmed with a standalone repro
       (window still 0 after two minutes, 7 probes, 3000 bytes stuck). Tests: a peer that
       accepts the probe byte and reopens the window in the same ACK; one that accepts it
       and stays closed; one that refuses it (exists, `tcp_test.cpp:266`).
+      Done 2026-12-07: the probe advances SND.NXT and is not timed by the RTO; a closed
+      window rolls SND.NXT back to SND.UNA (also when it closes under data in flight, which
+      the RTO used to count as losses); a reopened window resends an unacknowledged probe; a
+      zero-window ACK is no duplicate ACK. `tcp_test` "a probe the peer accepts ...", "probes
+      the peer accepts ... still closed", "... refuses ...", "a lost probe ...", "a window
+      closed under data in flight ...", each failing before the fix.
 - [ ] **tcp: Reno cwnd grows without bound and wraps.** `tcp.hpp:179-184` adds to cwnd on
       every ACK with no clamp and no cwnd-limited check (RFC 7661/5681 2.1 note), with
       ssthresh starting at 0xffffffff; the `uint32` wraps after about 2.9 million ACKs.

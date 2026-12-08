@@ -2,6 +2,10 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased (phase 6c, milestone M1c)
+
+- Fix: a zero-window probe the peer accepted stalled the connection (its ACK was taken for an ACK of unsent data). The probe now advances SND.NXT; refused probes are resent from SND.UNA; a window that closes under data in flight goes to the persist timer instead of timing out.
+
 ## 0.2.0 (2026-12-07, milestone M1b)
 
 - Preview: meets the M1b release criteria ([milestones](../../plan/milestones.md#m1b-definition)): standalone build, tests on GCC, Clang and ASan, example, benchmark, README, footprint gate, fuzz target.
