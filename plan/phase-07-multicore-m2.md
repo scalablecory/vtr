@@ -117,7 +117,6 @@ compile-time HAL boundary; write options (flush, shutdown) in the I/O contract; 
 header representation.
 
 Exit criteria: M2 reached; the single-core and M1 profiles did not grow; every item
-meets [rules.md](rules.md#what-implemented-means) (one item per session, each with its
-failure-path tests); the `adversarial-review` skill has been run in a fresh session over
+meets [rules.md](rules.md#what-implemented-means) (each with its failure-path tests); the `adversarial-review` skill has been run in a fresh session over
 what the phase added and changed, with nothing open that the owner has not deferred; and
 the owner declares the phase done. Phase 7 does not start before M1c is declared.

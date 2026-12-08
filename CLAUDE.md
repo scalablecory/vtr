@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 M1c is declared (phases 0 to 6c done; the M1-path libraries are preview 0.3.0, and the
 24-hour soak is deferred indefinitely). Phase 7 (M2: `plan/phase-07-multicore-m2.md`) is
-in progress, one item per session; its first items are the findings carried from 6c,
+in progress; its first items are the findings carried from 6c,
 then decision 0024 (library sub-areas, accepted). Open review findings go back into the
 next phase's plan, and Claude declares milestones (the owner's direction, 2026-12-08).
 Physical hardware is the last phase (15). See the
@@ -143,10 +143,6 @@ cross-library work.
   that outlives its timeout in the foreground. For a job the harness does not report on,
   `tools/wait.py` blocks on its log line or exit; `tools/soak/summary.py` and
   `tools/perf/ab.py diff` reduce soak and performance runs to a table.
-- **One plan item per session.** Work one checklist item of a phase file to the
-  definition of implemented, commit it, and stop there; the next item starts in a fresh
-  session (`/clear`). A goal that spans a milestone runs at the context ceiling, compacts
-  repeatedly and forgets these rules; say so if asked for one, and propose the item list.
 - **Failures are not timeouts.** A loop that retries (accept, receive, send, acquire)
   suspends on every failure, not only on expiry of its timer; an error from a socket or an
   empty pool must not turn into a spin on the single core. A wait on a device register has

@@ -9,7 +9,7 @@ without widening the scope (IPv4, single core, HTTP/1.1 server, three compositio
 criteria are the M1c definition in [milestones.md](milestones.md#m1c-definition).
 
 Every item lands as: the test that fails first, the fix, the matrix row and comments
-corrected, `tools/check.py gate <component>`. One item per session. An item that turns out
+corrected, `tools/check.py gate <component>`. An item that turns out
 larger than its line is split here, not finished partially. `file:line` references are to
 the tree at commit 8d9ae17.
 
