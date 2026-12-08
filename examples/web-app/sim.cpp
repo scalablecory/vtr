@@ -1314,7 +1314,7 @@ TEST_CASE("m1-sim: a failing bulk accept backs off instead of spinning") {
     const bool ok = l.accepts >= 90 && l.accepts <= 110 && st.accept_errors == l.accepts;
     stop.request_cancel();
     (void)n.run_until([] { return false; }, milliseconds(10));
-    ::_exit(ok ? 0 : 1);
+    vtr::testing::exit_child(ok ? 0 : 1);
   }
   int status = 0;
   REQUIRE(::waitpid(pid, &status, 0) == pid);

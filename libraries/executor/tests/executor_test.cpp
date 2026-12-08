@@ -347,7 +347,7 @@ TEST_CASE("executor: posting a node twice is refused") {
     exec::schedule_node n;
     e.ex.post(n);
     e.ex.post(n); // panics
-    ::_exit(0);
+    vtr::testing::exit_child(0);
   }
   int status = 0;
   REQUIRE(::waitpid(pid, &status, 0) == pid);
@@ -361,7 +361,7 @@ bool dies(F f) {
   const ::pid_t pid = ::fork();
   if (pid == 0) {
     f();
-    ::_exit(0);
+    vtr::testing::exit_child(0);
   }
   int status = 0;
   ::waitpid(pid, &status, 0);
@@ -391,7 +391,7 @@ TEST_CASE("executor: a deadline that could not be armed must be checked") {
     exec::executor::deadline first(s.ex, a, s.ex.now() + seconds(1));
     exec::executor::deadline second(s.ex, b, s.ex.now() + seconds(1));
     if (second.active()) // asked: the caller handles the failure
-      ::_exit(1);
+      vtr::testing::exit_child(1);
   }));
   CHECK(!dies([] { // an armed deadline need not be asked
     small s;
@@ -412,7 +412,7 @@ TEST_CASE("executor: raising an interrupt line past max_lines panics") {
     exec::interrupt_source irq(e.ex);
     irq.raise(exec::interrupt_source::max_lines - 1);
     if (!irq.pending())
-      ::_exit(1);
+      vtr::testing::exit_child(1);
   }));
 }
 

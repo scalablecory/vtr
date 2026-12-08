@@ -26,6 +26,10 @@ void write_int(long long v) noexcept;
 void report_failure(std::string_view expr, std::source_location loc) noexcept;
 [[noreturn]] void abort_test() noexcept;
 std::size_t failures() noexcept;
+// Ends a forked test child with `code` (hosted only). Use it, not _exit: it writes the
+// child's coverage profile first in coverage builds (_exit skips the handler that would),
+// so code that only a child runs is counted.
+[[noreturn]] void exit_child(int code) noexcept;
 
 struct registrar {
   explicit registrar(test_case* t) noexcept { register_test(t); }

@@ -2,6 +2,10 @@
 
 #include <csetjmp>
 #include <cstdio>
+#include <unistd.h>
+
+// Defined by the LLVM profile runtime in coverage builds, absent (null) otherwise.
+extern "C" __attribute__((weak)) int __llvm_profile_write_file(void);
 
 namespace vtr::testing {
 namespace {
@@ -31,6 +35,12 @@ void report_failure(std::string_view expr, std::source_location loc) noexcept {
 [[noreturn]] void abort_test() noexcept { std::longjmp(abort_point, 1); }
 
 std::size_t failures() noexcept { return failure_count; }
+
+[[noreturn]] void exit_child(int code) noexcept {
+  if (__llvm_profile_write_file)
+    (void)__llvm_profile_write_file();
+  ::_exit(code);
+}
 
 int run_all(std::string_view filter, bool list_only) noexcept {
   int failed = 0;

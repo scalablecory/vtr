@@ -519,12 +519,12 @@ TEST_CASE("uring: a persistent submission error panics instead of spinning") {
     ::alarm(5); // a spin is killed by SIGALRM, not reported as the expected abort
     uring::sized_ring<> r;
     if (!r.init(8))
-      ::_exit(2);
+      vtr::testing::exit_child(2);
     enter_faults f{-EBADF};
     r.set_enter_hook(&enter_faults::hook, &f);
     (void)queue_stale_nop(r);
     r.flush();
-    ::_exit(0);
+    vtr::testing::exit_child(0);
   }
   int status = 0;
   REQUIRE(::waitpid(pid, &status, 0) == pid);

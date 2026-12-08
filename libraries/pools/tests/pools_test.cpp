@@ -9,13 +9,13 @@ namespace {
 // Runs `f` in a child process; true if it ended other than by a clean exit (a panic).
 // `f` calls survived() right after the step that should panic, so a later failure (in a
 // destructor, say) cannot stand in for the one under test.
-[[noreturn]] void survived() { ::_exit(0); }
+[[noreturn]] void survived() { vtr::testing::exit_child(0); }
 template <class F>
 bool dies(F f) {
   const ::pid_t pid = ::fork();
   if (pid == 0) {
     f();
-    ::_exit(0);
+    vtr::testing::exit_child(0);
   }
   int status = 0;
   ::waitpid(pid, &status, 0);

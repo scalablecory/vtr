@@ -295,10 +295,10 @@ TEST_CASE("virtio: a device that does not reset at shutdown is fatal, not a use-
     ::alarm(5);
     fixture f;
     if (!f.ok)
-      ::_exit(2);
+      vtr::testing::exit_child(2);
     f.dev.stuck_reset = true;
     f.drv.shutdown();
-    ::_exit(0);
+    vtr::testing::exit_child(0);
   }
   int status = 0;
   REQUIRE(::waitpid(pid, &status, 0) == pid);

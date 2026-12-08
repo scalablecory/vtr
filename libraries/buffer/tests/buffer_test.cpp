@@ -111,7 +111,7 @@ TEST_CASE("buffer: borrowing 4 GiB or more panics rather than truncating") {
   REQUIRE(pid >= 0);
   if (pid == 0) {
     auto l = vtr::lease::borrow({base, big + 1}); // capacity 1 if truncated
-    ::_exit(l.capacity() == 1 ? 0 : 2);
+    vtr::testing::exit_child(l.capacity() == 1 ? 0 : 2);
   }
   int status = 0;
   REQUIRE(::waitpid(pid, &status, 0) == pid);

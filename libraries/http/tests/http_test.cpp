@@ -1183,7 +1183,7 @@ TEST_CASE("http: a failing accept backs off, one attempt per 100 ms") {
       (void)f.run_until([&] { return f.w.now() >= instant{seconds(10).ns}; }, seconds(11));
       ok &= l.accepts >= 90 && l.accepts <= 110 && f.stats.accept_errors == l.accepts;
     }
-    ::_exit(ok ? 0 : 1);
+    vtr::testing::exit_child(ok ? 0 : 1);
   }
   int status = 0;
   REQUIRE(::waitpid(pid, &status, 0) == pid);

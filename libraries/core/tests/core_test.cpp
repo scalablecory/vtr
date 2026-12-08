@@ -68,7 +68,7 @@ TEST_CASE("core: pushing an element already in a queue panics") {
     q.push(a);
     q.push(b);
     q.push(a); // would make b's link point back at a: a cycle, and b lost on pop
-    ::_exit(0);
+    vtr::testing::exit_child(0);
   }
   int status = 0;
   REQUIRE(::waitpid(pid, &status, 0) == pid);

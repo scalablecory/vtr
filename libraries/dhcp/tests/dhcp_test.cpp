@@ -434,7 +434,7 @@ TEST_CASE("dhcp: an empty buffer pool paces retries instead of spinning") {
     // Backoff 4, 8, 16, 32 s (+/- 1 s): about five attempts in the minute, each waited out.
     const bool paced = discovers_starved >= 3 && discovers_starved <= 8 && no_buffer >= 3 &&
                        no_buffer <= discovers_starved;
-    ::_exit(ran && ok && paced ? 0 : 1);
+    vtr::testing::exit_child(ran && ok && paced ? 0 : 1);
   }
   int status = 0;
   REQUIRE(::waitpid(pid, &status, 0) == pid);
@@ -470,7 +470,7 @@ TEST_CASE("dhcp: a failing socket paces retries instead of spinning") {
     (void)s.n.run_until([] { return false; }, milliseconds(10));
     const bool paced = st.discovers >= 3 && st.discovers <= 8 && st.receive_errors >= 3 &&
                        st.receive_errors <= st.discovers && sock.receives == st.receive_errors;
-    ::_exit(paced ? 0 : 1);
+    vtr::testing::exit_child(paced ? 0 : 1);
   }
   int status = 0;
   REQUIRE(::waitpid(pid, &status, 0) == pid);

@@ -16,13 +16,13 @@ static_assert(sizeof(duration) == 8 && sizeof(instant) == 8);
 namespace {
 // Runs `f` in a child process; true if it ended other than by a clean exit (a panic).
 // `f` calls survived() right after the step that should panic.
-[[noreturn]] void survived() { ::_exit(0); }
+[[noreturn]] void survived() { vtr::testing::exit_child(0); }
 template <class F>
 bool dies(F f) {
   const ::pid_t pid = ::fork();
   if (pid == 0) {
     f();
-    ::_exit(0);
+    vtr::testing::exit_child(0);
   }
   int status = 0;
   ::waitpid(pid, &status, 0);

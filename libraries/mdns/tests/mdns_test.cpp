@@ -863,7 +863,7 @@ TEST_CASE("mdns: a failing socket is waited out, not spun on") {
     (void)n.run_until([] { return false; }, milliseconds(10));
     // At most one wait per second (the address check), plus one per probe or announcement.
     const bool paced = errors >= 20 && errors <= 60 && sock.receives == errors;
-    ::_exit(paced ? 0 : 1);
+    vtr::testing::exit_child(paced ? 0 : 1);
   }
   int status = 0;
   REQUIRE(::waitpid(pid, &status, 0) == pid);
@@ -896,7 +896,7 @@ TEST_CASE("mdns: with the timer heap full the responder counts it and stays susp
     fill.clear();
     stop.request_cancel();
     (void)n.run_until([&] { return n.ex.stats().live_tasks == 0; }, seconds(5));
-    ::_exit(ok ? 0 : 1);
+    vtr::testing::exit_child(ok ? 0 : 1);
   }
   int status = 0;
   REQUIRE(::waitpid(pid, &status, 0) == pid);
