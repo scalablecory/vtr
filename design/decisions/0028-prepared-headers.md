@@ -1,6 +1,6 @@
 # 0028: Prepared header representation
 
-- Status: proposed
+- Status: accepted (by the owner, 2026-12-08)
 - Date: 2026-12-08
 - Phase: 7
 
@@ -27,7 +27,7 @@ serialized into a 512-byte head on every response. The server writes the status 
 - C. Pre-encoded HPACK/QPACK as well. Out of scope until HTTP/2 and HTTP/3 (phase 11);
   a later record may add an encoding per protocol beside the HTTP/1.1 image.
 
-## Decision (proposed)
+## Decision
 A.
 
 - `http::prepared_fields<N>`: `std::array<char, N>` of serialized lines plus a

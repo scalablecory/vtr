@@ -1,6 +1,6 @@
 # 0030: Benchmark commitments for M2
 
-- Status: proposed
+- Status: accepted (by the owner, 2026-12-08)
 - Date: 2026-12-08
 - Phase: 7
 
@@ -25,7 +25,7 @@ runs are phase 14 and 15; M2 numbers are hosted and QEMU/KVM only, and say so.
   handling, error behaviour).
 - C. No external comparisons; only vtr's own history. Does not meet M2.
 
-## Decision (proposed)
+## Decision
 A. The committed comparisons:
 
 | What | vtr side | Compared with | Matched semantics | Measure |

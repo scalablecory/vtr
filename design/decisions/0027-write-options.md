@@ -1,6 +1,6 @@
 # 0027: Write options (flush, shutdown) in the stream contract
 
-- Status: proposed
+- Status: accepted (by the owner, 2026-12-08)
 - Date: 2026-12-08
 - Phase: 7
 
@@ -29,7 +29,7 @@ the native stack the FIN goes in its own segment when the data was already sent,
 - C. A stream-level mode set before writing (`set_auto_flush`). State on the stream and a
   call that changes the next write's meaning: easy to misuse across coroutines.
 
-## Decision (proposed)
+## Decision
 A.
 
 - `enum class io::write_option : std::uint8_t { none, flush, flush_and_shutdown_write };`

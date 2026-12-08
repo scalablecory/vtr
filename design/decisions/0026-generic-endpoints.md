@@ -1,6 +1,6 @@
 # 0026: Address-family-generic endpoints in the I/O concepts
 
-- Status: proposed
+- Status: accepted (by the owner, 2026-12-08)
 - Date: 2026-12-08
 - Phase: 7
 
@@ -33,7 +33,7 @@ uses, uring 21, simulation 14) and three consumers (`mdns`, `dhcp`, `http` tests
   as B, but every consumer must spell a family even when it does not care, and a socket
   satisfies the concept for one family only by being asked.
 
-## Decision (proposed)
+## Decision
 B.
 
 - `io::endpoint<E>`: `E::address_type`, `e.address()`, `e.port()`, equality and ordering,

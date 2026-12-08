@@ -1,6 +1,6 @@
 # 0029: Multicore execution, shared state, locality and heap topology
 
-- Status: proposed
+- Status: accepted (by the owner, 2026-12-08)
 - Date: 2026-12-08
 - Phase: 7
 
@@ -32,7 +32,7 @@ Constraints already fixed elsewhere:
 - C. One shared ready queue (global scheduler). Simple balance, contention on every
   scheduling decision; rejected by the architecture's locality requirement.
 
-## Decision (proposed)
+## Decision
 A for phase 7; B stays out until a measured imbalance needs it (recorded under Revisit).
 
 Scheduling:

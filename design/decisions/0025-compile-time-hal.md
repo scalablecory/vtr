@@ -1,6 +1,6 @@
 # 0025: Compile-time hardware abstraction layer
 
-- Status: proposed
+- Status: accepted (by the owner, 2026-12-08)
 - Date: 2026-12-08
 - Phase: 7
 
@@ -38,7 +38,7 @@ What exists on 2026-12-08:
   Rejected: an unselected backend would still be linked and called through, against
   pay-for-use; and the existing concept-based selection already works.
 
-## Decision (proposed)
+## Decision
 B.
 
 - Interfaces: a header-only portable library `libraries/platform/machine` defines the
