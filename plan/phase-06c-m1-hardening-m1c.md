@@ -132,10 +132,18 @@ Confirmed or reasoned from the code; each needs its failing test before the fix.
 The same defect in several places: an error or an empty pool is handled like an expired
 timer, in a loop that then never suspends. On one core that is a livelock.
 
-- [ ] dhcp: `receive()` returns `nullopt` for timeout, pool exhaustion and socket errors
+- [x] dhcp: `receive()` returns `nullopt` for timeout, pool exhaustion and socket errors
       alike, and `do_init`'s DISCOVER loop is unbounded (`dhcp.hpp:445-522`). Distinguish
       the cases; sleep to the deadline on failure. `conflicts_` is never reset after a
       successful bind.
+      Done 2026-12-07: a failed receive (no buffer, socket error other than the deadline
+      or stop) is counted and waits out the attempt, so every retry loop (DISCOVER,
+      REQUEST, reboot, renew) keeps its backoff; the DISCOVER loop stays unbounded by
+      design (RFC 2131: keep trying) but each pass now suspends. `conflicts_` restarts
+      after a bind. Tests in `dhcp_test`, each failing without its fix: "an empty buffer
+      pool paces retries instead of spinning" and "a failing socket paces retries
+      instead of spinning" (forked, alarm-bounded), "the conflict count restarts after a
+      successful bind". A timer that cannot be armed is the deadlines item below.
 - [ ] mdns: `if (!c.status) continue;` (`responder.hpp:131`).
 - [ ] http: `serve()` accept loop (`server.hpp:1042`); web-app `serve_bulk` (`bulk.hpp:87`).
 - [ ] netstack: `flush_conn` takes the segment from TCP before it has a frame

@@ -6,6 +6,10 @@
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include <sys/wait.h>
+#include <unistd.h>
+#include <vector>
+
 using namespace vtr;
 using namespace vtr::time;
 using net::testing::addr;
@@ -150,6 +154,7 @@ struct setup {
   io::cancel_source stop;        // the server
   io::cancel_source client_stop; // the client, stopped first so its RELEASE is seen
   bool release_on_stop = true;
+  unsigned max_conflicts = 10;
   fixed_buffer_pool<2048, 8> pool;
   ip::interface_config seen{}; // the interface when the scenario's condition held
   instant done_at{};
@@ -185,6 +190,7 @@ scenario(setup& s, std::type_identity_t<std::function<bool(setup&, setup::client
   dhcp::config cfg{.seed = random::key{0x6468, 0x6370}};
   cfg.hostname = "vtr";
   cfg.release_on_stop = s.release_on_stop;
+  cfg.max_conflicts = s.max_conflicts;
   setup::client_t<Store> c(*sock, s.n.ex, host, client_stack.mac(), s.pool, cfg, store);
   net::report_address_loss(client_stack, c);
   s.n.ex.spawn(server(s.n.hosts[0]->net, s.script, s.stop.token()));
@@ -268,6 +274,130 @@ TEST_CASE("dhcp: an address lost to another host is given up and replaced (RFC 5
   CHECK_EQ(s.script.declines, 1u); // .50 offered again, its probe answered: declined
   CHECK(s.seen.address == addr(51));
   CHECK(s.n.hosts[1]->net.stats().address_defended >= 1u);
+}
+
+TEST_CASE("dhcp: the conflict count restarts after a successful bind") {
+  // MAX_CONFLICTS 2: one conflict, a bind, the address lost, one more conflict. The second
+  // conflict is the first since the bind, so the client retries after decline_wait (10 s),
+  // not after the 60 s rate limit.
+  setup s;
+  s.max_conflicts = 2;
+  s.n.add_host(50); // the first offer conflicts
+  bool ok = false, squatter = false;
+  instant bound_at = instant::max(), lost_at = instant::max(), rebound_at = instant::max();
+  REQUIRE(s.n.run(scenario(
+      s,
+      [&](setup& st, setup::client_type& c) {
+        const auto now = st.n.ex.now();
+        if (bound_at == instant::max() && c.current() == dhcp::state::bound)
+          bound_at = now;
+        if (!squatter && now >= bound_at + seconds(5)) {
+          squatter = true; // takes 10.0.0.51, which the server offers again after the loss
+          st.n.add_host(51, false).net.configure({addr(51), 24, {}});
+        }
+        if (lost_at == instant::max() && c.stats().addresses_lost == 1)
+          lost_at = now;
+        if (lost_at != instant::max() && rebound_at == instant::max() &&
+            c.current() == dhcp::state::bound)
+          rebound_at = now;
+        return rebound_at != instant::max();
+      },
+      seconds(300), &ok)));
+  REQUIRE(ok);
+  CHECK_EQ(s.script.declines, 2u);
+  CHECK(s.seen.address == addr(52));
+  CHECK(rebound_at - lost_at < seconds(40)); // decline_wait, not rate_limit_interval
+}
+
+TEST_CASE("dhcp: an empty buffer pool paces retries instead of spinning") {
+  // Every buffer is held for a minute: sends and receives fail. A receive failure used to
+  // end the attempt at once, so the DISCOVER loop never suspended. Run in a child bounded
+  // by an alarm, so a spin fails the test instead of hanging it.
+  const ::pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    ::alarm(20);
+    setup s;
+    std::vector<lease> held;
+    for (lease l = s.pool.try_acquire(); !l.empty(); l = s.pool.try_acquire())
+      held.push_back(std::move(l));
+    bool ok = false;
+    std::uint64_t discovers_starved = 0, no_buffer = 0;
+    const bool ran = s.n.run(scenario(
+        s,
+        [&](setup& st, setup::client_type& c) {
+          if (!held.empty() && st.n.ex.now() >= instant{seconds(60).ns}) {
+            discovers_starved = c.stats().discovers;
+            no_buffer = c.stats().receive_no_buffer;
+            held.clear();
+          }
+          return held.empty() && c.current() == dhcp::state::bound;
+        },
+        seconds(200), &ok));
+    // Backoff 4, 8, 16, 32 s (+/- 1 s): about five attempts in the minute, each waited out.
+    const bool paced = discovers_starved >= 3 && discovers_starved <= 8 && no_buffer >= 3 &&
+                       no_buffer <= discovers_starved;
+    ::_exit(ran && ok && paced ? 0 : 1);
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(!WIFSIGNALED(status)); // SIGALRM: the client spun
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+namespace {
+// A socket whose every operation fails at once (a closed or broken socket).
+struct failing_socket {
+  template <class R>
+  struct now {
+    R r;
+    bool await_ready() const noexcept { return true; }
+    void await_suspend(std::coroutine_handle<>) const noexcept {}
+    R await_resume() noexcept { return std::move(r); }
+  };
+  unsigned receives = 0;
+  now<io::completion<io::datagram_info>> receive_from(lease l, io::cancel_token = {}) {
+    ++receives;
+    return {{std::unexpected(io::error::io_failure), std::move(l)}};
+  }
+  now<io::completion<std::size_t>> send_to(lease l, io::ipv4_endpoint, io::cancel_token = {}) {
+    return {{std::unexpected(io::error::io_failure), std::move(l)}};
+  }
+  io::ipv4_endpoint local_endpoint() const noexcept { return {}; }
+};
+static_assert(io::datagram_socket<failing_socket>);
+
+task<void> run_failing(dhcp::client<failing_socket, exec::executor, net::dhcp_host_adapter>& c,
+                       io::cancel_token stop) {
+  co_await c.run(stop);
+}
+} // namespace
+
+TEST_CASE("dhcp: a failing socket paces retries instead of spinning") {
+  const ::pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    ::alarm(20);
+    setup s;
+    failing_socket sock;
+    net::dhcp_host_adapter host(s.n.hosts[1]->net);
+    dhcp::config cfg{.seed = random::key{1, 2}};
+    dhcp::client<failing_socket, exec::executor, net::dhcp_host_adapter> c(
+        sock, s.n.ex, host, s.n.hosts[1]->net.mac(), s.pool, cfg);
+    io::cancel_source stop;
+    s.n.ex.spawn(run_failing(c, stop.token()));
+    (void)s.n.run_until([&] { return s.n.ex.now() >= instant{seconds(60).ns}; });
+    const auto st = c.stats();
+    stop.request_cancel();
+    (void)s.n.run_until([] { return false; }, milliseconds(10));
+    const bool paced = st.discovers >= 3 && st.discovers <= 8 && st.receive_errors >= 3 &&
+                       st.receive_errors <= st.discovers && sock.receives == st.receive_errors;
+    ::_exit(paced ? 0 : 1);
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(!WIFSIGNALED(status)); // SIGALRM: the client spun
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 
 TEST_CASE("dhcp: T1 and T2 out of order fall back to the defaults (RFC 2131 4.4.5)") {

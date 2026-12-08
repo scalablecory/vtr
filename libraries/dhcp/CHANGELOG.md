@@ -2,6 +2,11 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased (phase 6c, milestone M1c)
+
+- Fix: a receive that failed (empty buffer pool, socket error) ended the attempt at once, so the retry loops never suspended and spun the core. The client now waits out the attempt's time; failures are counted (`receive_no_buffer`, `receive_errors`).
+- Fix: the RFC 5227 conflict count was never reset, so one conflict per lease eventually rate-limited every later attempt. It restarts after a successful bind.
+
 ## 0.2.0 (2026-12-07, milestone M1b)
 
 - Preview: meets the M1b release criteria ([milestones](../../plan/milestones.md#m1b-definition)): standalone build, tests on GCC, Clang and ASan, example, benchmark, README, footprint gate.

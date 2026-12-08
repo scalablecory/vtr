@@ -302,7 +302,9 @@ enum class state : std::uint8_t {
 struct client_stats {
   std::uint64_t discovers = 0, requests = 0, offers = 0, acks = 0, naks = 0, declines = 0,
                 renewals = 0, rebinds = 0, expirations = 0, ignored = 0, reboots = 0, releases = 0,
-                link_changes = 0, addresses_lost = 0;
+                link_changes = 0, addresses_lost = 0,
+                receive_no_buffer = 0, // a receive found the pool empty
+      receive_errors = 0;              // a receive failed (not by timeout or stop)
 };
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host,
@@ -441,24 +443,38 @@ private:
     co_return r.status.has_value();
   }
 
-  // Receives a reply matching xid, until `until`. nullopt on timeout or stop.
+  // Receives a reply matching xid, until `until`. nullopt on timeout or stop. A failure (no
+  // buffer, a socket error) is not a timeout: the client waits out the attempt's time, so
+  // its retransmissions keep their backoff instead of spinning on the failure.
   vtr::task<std::optional<message>> receive(std::uint32_t xid, time::instant until,
                                             io::cancel_token stop) {
     while (!stop.requested() && timers_->now() < until) {
       io::linked_cancel_source src(stop);
       typename Timers::deadline dl(*timers_, src.source(), until);
       vtr::lease l = pool_->try_acquire();
-      if (l.empty())
+      if (l.empty()) {
+        ++stats_.receive_no_buffer;
+        co_await wait_out(until, stop);
         co_return std::nullopt;
+      }
       auto c = co_await sock_->receive_from(std::move(l), src.token());
-      if (!c.status)
+      if (!c.status) {
+        if (c.status.error() != io::error::canceled) { // not the deadline or stop
+          ++stats_.receive_errors;
+          co_await wait_out(until, stop);
+        }
         co_return std::nullopt;
+      }
       auto m = parse(c.buffer.bytes());
       if (m && m->op == 2 && m->xid == xid && m->chaddr == mac_ && m->type)
         co_return m;
       ++stats_.ignored;
     }
     co_return std::nullopt;
+  }
+
+  vtr::task<void> wait_out(time::instant until, io::cancel_token stop) {
+    (void)co_await timers_->sleep_until(until, stop);
   }
 
   bool take_lease(const message& m) noexcept {
@@ -591,6 +607,7 @@ private:
       (void)co_await timers_->sleep_until(timers_->now() + pause, stop);
       co_return;
     }
+    conflicts_ = 0; // MAX_CONFLICTS counts conflicts since the last address that held
     bind();
     state_ = state::bound;
   }
