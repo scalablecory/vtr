@@ -312,6 +312,7 @@ struct client_stats {
   std::uint64_t receive_no_buffer = 0; // a receive found the pool empty
   std::uint64_t receive_errors = 0;    // a receive failed (not by timeout or stop)
   std::uint64_t timer_failures = 0;    // a deadline or wait that could not be armed
+  std::uint64_t sends_suppressed = 0;  // not sent: the wait before could not be timed
 };
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host,
@@ -447,6 +448,13 @@ private:
   }
 
   vtr::task<bool> send(const request_fields& f, io::ipv4_endpoint to) {
+    // The last wait could not be timed (a failure with the timer heap full), so the
+    // retry loop runs as fast as the executor yields: sending now would broadcast at that
+    // rate. Nothing is sent until a wait is timed again.
+    if (untimed_) {
+      ++stats_.sends_suppressed;
+      co_return false;
+    }
     vtr::lease l = pool_->try_acquire();
     if (l.empty())
       co_return false;
@@ -472,14 +480,14 @@ private:
       vtr::lease l = pool_->try_acquire();
       if (l.empty()) {
         ++stats_.receive_no_buffer;
-        co_await wait_out(until, stop);
+        co_await wait_out(until, stop, true);
         co_return std::nullopt;
       }
       auto c = co_await sock_->receive_from(std::move(l), src.token());
       if (!c.status) {
         if (c.status.error() != io::error::canceled) { // not the deadline or stop
           ++stats_.receive_errors;
-          co_await wait_out(until, stop);
+          co_await wait_out(until, stop, true);
         }
         co_return std::nullopt;
       }
@@ -491,9 +499,13 @@ private:
     co_return std::nullopt;
   }
 
-  vtr::task<void> wait_out(time::instant until, io::cancel_token stop) {
-    if (!co_await io::pause_until(*timers_, until, stop))
+  // `after_failure`: the wait follows a failed receive, the case that loops when it cannot
+  // be timed (see send()).
+  vtr::task<void> wait_out(time::instant until, io::cancel_token stop, bool after_failure = false) {
+    const bool timed = co_await io::pause_until(*timers_, until, stop);
+    if (!timed)
       ++stats_.timer_failures;
+    untimed_ = after_failure && !timed;
   }
 
   bool take_lease(const message& m) noexcept {
@@ -761,6 +773,7 @@ private:
   bool address_lost_ = false;
   unsigned conflicts_ = 0; // address conflicts so far (RFC 5227 MAX_CONFLICTS)
   bool running_ = false, bound_ = false, link_returned_ = false;
+  bool untimed_ = false; // the last wait_out could not be timed: send nothing (see send)
   state state_ = state::init;
   lease_info lease_{};
   time::instant request_sent_{};

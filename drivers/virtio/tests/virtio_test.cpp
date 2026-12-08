@@ -118,6 +118,17 @@ TEST_CASE("virtio: initializes, negotiates VERSION_1 and MAC, and fills the rece
   CHECK_EQ(v.rx_pool.available(), 160u);
 }
 
+TEST_CASE("virtio: a configuration generation that never settles fails init, bounded") {
+  // A wait on a device register has a bound: before, the MAC was read until the
+  // generation held still, forever if it never did.
+  sim_net_device::options unstable;
+  unstable.config_never_settles = true;
+  fixture u(unstable);
+  CHECK(!u.ok);
+  CHECK_EQ(u.dev.generation_reads, 2u * virtio::config_read_attempts);
+  CHECK_EQ(u.rx_pool.available(), 160u); // nothing posted, nothing kept
+}
+
 TEST_CASE("virtio: a device without queues fails initialization, never DRIVER_OK") {
   sim_net_device::options noq;
   noq.queue_max = 0;

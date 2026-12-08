@@ -62,9 +62,12 @@ value. No allocation.
   config::frames" checks the bound of 5.
 
 ## Known hazards
-- **Pool empty and timer heap full at once.** As in mDNS: a retry then yields instead of
-  sleeping, keeping the core busy (but not starving other work) until either recovers.
-  Size the timer heap for every deadline of the composition.
+- **A failure with the timer heap full.** As in mDNS: a retry after a failed receive (no
+  buffer, a socket error) then yields instead of sleeping, keeping the core busy (but not
+  starving other work) until either recovers. It sends nothing meanwhile
+  (`sends_suppressed`; before 2026-12-08 each pass broadcast a DISCOVER), and once timers
+  work again the next attempt waits the full backoff (up to 64 s). Size the timer heap
+  for every deadline of the composition.
 - **No lease storage by default.** `load()` of the default store returns nothing, so a
   reboot always starts with DISCOVER; a composition that wants INIT-REBOOT after a power
   cycle provides a store.

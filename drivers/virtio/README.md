@@ -72,7 +72,9 @@ supplied by the caller.
 Fixed limits: one receive and one transmit queue of up to 256 descriptors each
 (`max_queue`; a power of two, smaller if the device offers less); frames up to 1514
 bytes without the virtio header (`max_frame`; no jumbo frames, no segmentation offload);
-a bounded reset wait (`reset_polls`, one million reads). No coroutines: operations are
+a bounded reset wait (`reset_polls`, one million reads); the MAC read at most 100 times
+while the configuration generation changes (`config_read_attempts`, then
+`init_error::config_unstable`). No coroutines: operations are
 awaiters and take no frames.
 
 ## Known hazards

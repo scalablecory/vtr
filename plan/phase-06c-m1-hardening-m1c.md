@@ -713,11 +713,17 @@ lingering-close item in section 1.
         window; a FIN without data is accepted. `tcp_test` "a window probe at a zero
         receive window is answered with the window" and "a FIN at a zero receive window
         is accepted and acknowledged" fail without it; RFC 9293 matrix row 122.
-  - [ ] Minor: the test image's discard and chargen services have no timeouts; the
-        virtio MAC read loops on `config_generation` without a bound; the over-limit 503
-        is followed by a reset when the request was already received (the comment says
-        orderly); DHCP `receive` failing with the timer heap full re-broadcasts without a
-        pause.
+  - [x] Minor: the virtio MAC read loops on `config_generation` without a bound. Done
+        2026-12-08: at most `config_read_attempts` (100), then `init_error::config_unstable`;
+        `virtio_test` "a configuration generation that never settles fails init, bounded".
+  - [x] Minor: DHCP `receive` failing with the timer heap full re-broadcasts without a
+        pause. Done 2026-12-08: after a failed receive whose wait could not be timed,
+        nothing is sent until a wait is timed again (`sends_suppressed`); `dhcp_test` "a
+        failing socket with the timer heap full does not broadcast at loop rate" fails
+        without it (10,000 DISCOVERs instead of 1).
+  - [ ] Minor: the test image's discard and chargen services have no timeouts.
+  - [ ] Minor: the over-limit 503 is followed by a reset when the request was already
+        received (the comment says orderly).
 - [ ] The owner declares M1c. Libraries on the M1 path move to their next preview
       version with the changes in their changelogs.
 

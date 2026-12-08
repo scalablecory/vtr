@@ -44,6 +44,7 @@ namespace vtr::virtio {
 inline constexpr std::uint32_t net_hdr_size = 12;
 inline constexpr std::uint32_t max_frame = 1514;
 inline constexpr std::uint16_t max_queue = 256;
+inline constexpr unsigned config_read_attempts = 100; // reads of the MAC before giving up
 
 struct net_config {
   std::uint16_t queue_size = 256;          // per queue, power of two, <= max_queue
@@ -76,7 +77,8 @@ enum class init_error : std::uint8_t {
   no_memory,
   no_buffers,
   vector_rejected, // an MSI-X vector the device did not take
-  reset_timeout    // the device did not finish resetting before initialization
+  reset_timeout,   // the device did not finish resetting before initialization
+  config_unstable  // the configuration generation kept changing while the MAC was read
 };
 
 template <transport T, class Dma>
@@ -143,13 +145,17 @@ public:
 
     if (features_ & feature::net_mac) {
       // Six fields, read until the configuration generation is the same before and after
-      // (2.5.1), so a change in between is not half seen.
-      for (std::uint8_t before = 0, after = 1; before != after;) {
-        before = t.config_generation();
+      // (2.5.1), so a change in between is not half seen. Bounded: a device whose
+      // generation never settles fails initialization rather than hang it.
+      bool stable = false;
+      for (unsigned attempt = 0; attempt < config_read_attempts && !stable; ++attempt) {
+        const std::uint8_t before = t.config_generation();
         for (std::uint16_t i = 0; i < 6; ++i)
           mac_.bytes[i] = t.config8(i);
-        after = t.config_generation();
+        stable = t.config_generation() == before;
       }
+      if (!stable)
+        return fail(init_error::config_unstable);
     } else
       mac_ = {{0x02, 0x76, 0x74, 0x72, 0x00, 0x00}};
 

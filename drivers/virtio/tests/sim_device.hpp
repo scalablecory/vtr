@@ -38,6 +38,7 @@ public:
     bool record_tx = true;              // keep transmitted frames in `sent` (benchmarks: no)
     std::uint16_t msix_vectors = 4;     // vectors the device takes
     bool config_changes_once = false;   // the generation moves during the first config read
+    bool config_never_settles = false;  // the generation moves on every read
     bool never_resets = false;          // a write of 0 to the status never takes effect
   };
   unsigned generation_reads = 0;
@@ -129,7 +130,7 @@ public:
   // Changes once while the driver reads, if asked to, so the driver must read again.
   std::uint8_t config_generation() noexcept {
     ++generation_reads;
-    if (o_.config_changes_once && generation_reads == 2)
+    if ((o_.config_changes_once && generation_reads == 2) || o_.config_never_settles)
       ++generation_;
     return generation_;
   }

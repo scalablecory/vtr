@@ -523,6 +523,48 @@ TEST_CASE("dhcp: a failing socket paces retries instead of spinning") {
   CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 
+TEST_CASE("dhcp: a failing socket with the timer heap full does not broadcast at loop rate") {
+  // Both faults at once: the receive fails at once and its wait cannot be timed, so the
+  // retry loop only yields. Before, each pass sent another DISCOVER.
+  const ::pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    ::alarm(20);
+    setup s;
+    failing_socket sock;
+    net::dhcp_host_adapter host(s.n.hosts[1]->net);
+    dhcp::config cfg{.seed = random::key{1, 2}};
+    dhcp::client<failing_socket, exec::executor, net::dhcp_host_adapter> c(
+        sock, s.n.ex, host, s.n.hosts[1]->net.mac(), s.pool, cfg);
+    io::cancel_source fill_src;
+    std::vector<std::unique_ptr<exec::executor::deadline>> fill;
+    for (;;) {
+      auto d = std::make_unique<exec::executor::deadline>(s.n.ex, fill_src, instant::max());
+      if (!d->active())
+        break;
+      fill.push_back(std::move(d));
+    }
+    io::cancel_source stop;
+    s.n.ex.spawn(run_failing(c, stop.token()));
+    (void)s.n.run_until([&] { return sock.receives >= 10000; }, seconds(1));
+    const bool quiet =
+        sock.receives >= 10000 && sock.sends <= 1 && c.stats().sends_suppressed >= 9000;
+    // With timers back, retransmissions resume. The suppressed passes counted as attempts,
+    // so the backoff is at its cap (64 s, RFC 2131 4.1) and the next DISCOVER waits that.
+    fill.clear();
+    const unsigned sends = sock.sends;
+    (void)s.n.run_until([&] { return s.n.ex.now() >= instant{seconds(200).ns}; });
+    const bool resumed = sock.sends > sends && sock.sends < sends + 6;
+    stop.request_cancel();
+    (void)s.n.run_until([] { return false; }, milliseconds(10));
+    vtr::testing::exit_child(quiet && resumed ? 0 : 1);
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(!WIFSIGNALED(status));
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
 TEST_CASE("dhcp: with the timer heap full the client counts it and still binds") {
   // Every deadline and wait fails to arm. Receives wait for the next packet instead of
   // timing out, so the client is suspended, never spinning, and the server's answers
