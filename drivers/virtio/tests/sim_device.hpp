@@ -57,6 +57,17 @@ public:
   }
   std::uint8_t status() noexcept { return status_; }
   void set_status(std::uint8_t s) noexcept {
+    // VIRTIO 1.2 2.1.2: bits are never cleared, and after FAILED only a reset follows;
+    // 3.1.1: ACKNOWLEDGE, DRIVER, FEATURES_OK, DRIVER_OK in that order.
+    if (status_ & ~s)
+      violation("a device status bit was cleared (2.1.2)");
+    if (status_ & status::failed)
+      violation("device status written after FAILED without a reset (2.1.2)");
+    const std::uint8_t added = s & ~status_;
+    if (((added & status::driver) && !(s & status::acknowledge)) ||
+        ((added & status::features_ok) && !(s & status::driver)) ||
+        ((added & status::driver_ok) && !(s & status::features_ok)))
+      violation("device status bits set out of order (3.1.1)");
     if ((s & status::features_ok) && !(status_ & status::features_ok)) {
       // Accept only a subset of what was offered, with VERSION_1.
       if (o_.reject_features || (driver_features & ~o_.features) ||
@@ -66,11 +77,23 @@ public:
     status_ = s;
   }
   std::uint64_t device_features() noexcept { return o_.features; }
-  void set_driver_features(std::uint64_t f) noexcept { driver_features = f; }
+  void set_driver_features(std::uint64_t f) noexcept {
+    if (status_ & status::features_ok)
+      violation("features written after FEATURES_OK (3.1.1)");
+    if (f & ~o_.features)
+      violation("a feature the device did not offer was accepted (2.2.1)");
+    driver_features = f;
+  }
   std::uint16_t queue_max(std::uint16_t q) noexcept { return q < 2 ? o_.queue_max : 0; }
   bool setup_queue(std::uint16_t q, std::uint16_t size, std::uint64_t d, std::uint64_t a,
                    std::uint64_t u, std::uint16_t vector) noexcept {
     auto& s = q_[q];
+    if (size == 0 || (size & (size - 1)) || size > o_.queue_max)
+      violation("queue size not a power of two, or over the maximum (4.1.4.3.2)");
+    if (d % 16 || a % 2 || u % 4)
+      violation("a ring part is misaligned (2.7)");
+    if (s.enabled)
+      violation("a queue set up while enabled (4.1.4.3.2)");
     s.size = size;
     s.desc = reinterpret_cast<virtio::desc*>(d);
     s.avail = reinterpret_cast<std::uint16_t*>(a);
@@ -82,6 +105,8 @@ public:
   bool set_config_vector(std::uint16_t v) noexcept { return v == no_vector || v < o_.msix_vectors; }
   void notify(std::uint16_t q) noexcept {
     ++notifications;
+    if (!(status_ & status::driver_ok))
+      violation("a notification before DRIVER_OK (3.1.1)");
     if (q == 1)
       process_tx();
   }
@@ -101,7 +126,10 @@ public:
       ++generation_;
     return generation_;
   }
-  std::uint8_t isr() noexcept { return 0; }
+  std::uint8_t isr() noexcept {
+    ++isr_reads;
+    return 0;
+  }
 
   // --- the wire ------------------------------------------------------------------------------
   // Delivers a frame into the next available receive buffer; false if none.
@@ -114,6 +142,8 @@ public:
       return false;
     }
     const std::uint16_t head = q.avail[2 + (q.next_avail++ & (q.size - 1))];
+    if (!check_chain(q, head))
+      return false;
     // Write header (num_buffers = 1) then data into the writable chain.
     std::byte hdr[12]{};
     hdr[0] = std::byte{rx_flags};
@@ -172,11 +202,15 @@ public:
   }
   std::uint8_t mac[6] = {0x52, 0x54, 0x00, 0x12, 0x34, 0x56};
   std::uint64_t driver_features = 0;
-  unsigned resets = 0, notifications = 0, interrupts = 0, rx_dropped = 0, csum_completed = 0;
+  unsigned resets = 0, notifications = 0, interrupts = 0, rx_dropped = 0, csum_completed = 0,
+           isr_reads = 0;
   std::uint8_t rx_flags = 0; // virtio_net_hdr flags put on received frames
   bool link = true;
 
   [[nodiscard]] bool driver_ok() const noexcept { return status_ & status::driver_ok; }
+  // Driver-side rules of VIRTIO 1.2 broken so far (the device checks them on every
+  // access; a conforming driver leaves this empty).
+  std::vector<const char*> violations;
   // The device hit an error it cannot recover from (VIRTIO 1.2 2.1.2): it sets
   // DEVICE_NEEDS_RESET and signals a configuration change.
   void enter_needs_reset() noexcept { status_ |= status::needs_reset; }
@@ -195,8 +229,38 @@ private:
   bool live(const queue& q) const noexcept {
     return (status_ & status::driver_ok) && q.enabled && q.size;
   }
-  static std::uint16_t avail_idx(const queue& q) noexcept {
-    return *reinterpret_cast<volatile std::uint16_t*>(q.avail + 1);
+  std::uint16_t avail_idx(const queue& q) noexcept {
+    const auto a = *reinterpret_cast<volatile std::uint16_t*>(q.avail + 1);
+    // 2.7.13: the available index only moves forward, at most a queue's worth ahead.
+    if (static_cast<std::uint16_t>(a - q.next_avail) > q.size)
+      violation("the available index moved back, or over a queue ahead (2.7.13)");
+    return a;
+  }
+  // 2.7.5, 2.7.5.1: readable descriptors before writable ones; no INDIRECT (never
+  // negotiated); no loops or chains longer than the queue.
+  // False for a chain the device cannot follow (it is then not used).
+  bool check_chain(const queue& q, std::uint16_t head) noexcept {
+    bool writable = false;
+    std::uint16_t i = head;
+    for (std::uint32_t n = 0;; ++n) {
+      if (i >= q.size || n >= q.size) {
+        violation("a descriptor chain leaves the table, loops or outgrows the queue (2.7.5.1)");
+        return false;
+      }
+      const virtio::desc& d = q.desc[i];
+      if (d.flags & 4)
+        violation("an INDIRECT descriptor without VIRTIO_F_INDIRECT_DESC (2.7.5.3)");
+      if (writable && !(d.flags & desc_write))
+        violation("a device-readable descriptor after a writable one (2.7.5.1)");
+      writable |= (d.flags & desc_write) != 0;
+      if (!(d.flags & desc_next))
+        return true;
+      i = d.next;
+    }
+  }
+  void violation(const char* what) {
+    if (violations.size() < 16)
+      violations.push_back(what);
   }
   bool event_idx() const noexcept { return driver_features & feature::ring_event_idx; }
   static void set_avail_event(queue& q, std::uint16_t v) noexcept {
@@ -254,6 +318,8 @@ private:
     std::size_t nheads = 0;
     while (q.next_avail != avail_idx(q)) {
       const std::uint16_t head = q.avail[2 + (q.next_avail++ & (q.size - 1))];
+      if (!check_chain(q, head))
+        continue;
       if (!o_.record_tx) {
         heads[nheads++ & 255] = head;
         continue;

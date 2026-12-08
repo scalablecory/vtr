@@ -8,6 +8,7 @@
 #include <vtr/io/testing/packet_contract.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/virtio/net.hpp>
+#include <vtr/virtio/pci_transport.hpp>
 
 #include <csignal>
 #include <sys/wait.h>
@@ -30,6 +31,15 @@ struct fixture {
     auto r = drv.init(dev, dma, dma_memory, rx_pool, c);
     ok = r.has_value();
   }
+  // Every test also checks that the driver kept the device rules the simulated device
+  // monitors (VIRTIO 1.2 2.1-2.7, 3.1, 4.1).
+  ~fixture() {
+    for (const char* v : dev.violations)
+      std::fprintf(stderr, "  driver broke a device rule: %s\n", v);
+    CHECK(dev.violations.empty());
+  }
+  fixture(const fixture&) = delete;
+  fixture& operator=(const fixture&) = delete;
   sim_net_device dev;
   host_dma dma;
   fixed_buffer_pool<2048, 160> rx_pool;
@@ -181,6 +191,8 @@ TEST_CASE("virtio: rings wrap many times, with out-of-order transmit completion"
   // buffers are reclaimed at the next poll).
   f.drv.poll();
   CHECK_EQ(f.pool.available() + f.rx_pool.available(), 64u + 160u - 8u);
+  // With MSI-X vectors (the device takes four), the ISR is never read (VIRTIO 1.2 4.1.4.5.2).
+  CHECK_EQ(f.dev.isr_reads, 0u);
 }
 
 TEST_CASE("virtio: transmit backpressure, hostile used ids, small receive buffers") {
@@ -459,4 +471,210 @@ TEST_CASE("virtio: link state comes from the status field when negotiated") {
   g.dev.link = false;
   CHECK(g.drv.link_up()); // no STATUS feature: always up
   CHECK(!g.drv.link_changed().has_value());
+}
+
+namespace {
+bool flagged(const sim_net_device& d, const char* what) {
+  for (const char* v : d.violations)
+    if (std::strstr(v, what))
+      return true;
+  return false;
+}
+} // namespace
+
+TEST_CASE("virtio: the simulated device catches a driver that breaks the device rules") {
+  // The monitor every fixture checks: each rule, broken on purpose, is reported.
+  using namespace virtio;
+  sim_net_device d;
+  d.set_status(status::driver); // without ACKNOWLEDGE
+  CHECK(flagged(d, "out of order"));
+  d.notify(1);
+  CHECK(flagged(d, "before DRIVER_OK"));
+  alignas(16) static std::byte raw[256];
+  (void)d.setup_queue(1, 6, host_dma::address_of(raw + 1), host_dma::address_of(raw + 129),
+                      host_dma::address_of(raw + 194), no_vector);
+  CHECK(flagged(d, "power of two"));
+  CHECK(flagged(d, "misaligned"));
+  d.set_driver_features(1ull << 62);
+  CHECK(flagged(d, "did not offer"));
+  d.set_status(status::acknowledge); // DRIVER cleared
+  CHECK(flagged(d, "was cleared"));
+  d.set_status(status::acknowledge | status::failed);
+  d.set_status(status::acknowledge | status::failed | status::driver);
+  CHECK(flagged(d, "after FAILED"));
+
+  // A live receive queue fed bad chains and a backward available index.
+  sim_net_device e;
+  alignas(16) static desc table[4];
+  alignas(4) static std::uint16_t avail[2 + 4 + 1], used[2 + 4 * 4 + 1];
+  alignas(8) static std::byte buf[128];
+  REQUIRE(e.setup_queue(0, 4, host_dma::address_of(table), host_dma::address_of(avail),
+                        host_dma::address_of(used), no_vector));
+  e.enable_queue(0);
+  e.set_status(status::acknowledge);
+  e.set_status(status::acknowledge | status::driver);
+  e.set_driver_features(feature::version_1);
+  e.set_status(status::acknowledge | status::driver | status::features_ok);
+  e.set_driver_features(feature::version_1);
+  CHECK(flagged(e, "after FEATURES_OK"));
+  e.set_status(status::acknowledge | status::driver | status::features_ok | status::driver_ok);
+  const std::byte frame64[64]{};
+  table[0] = {host_dma::address_of(buf), 64, desc_write | desc_next, 1};
+  table[1] = {host_dma::address_of(buf + 64), 64, 0, 0};
+  avail[2] = 0;
+  avail[1] = 1;
+  (void)e.deliver(frame64);
+  CHECK(flagged(e, "readable descriptor after a writable"));
+  table[2] = {host_dma::address_of(buf), 128, desc_write | 4, 0};
+  avail[3] = 2;
+  avail[1] = 2;
+  (void)e.deliver(frame64);
+  CHECK(flagged(e, "INDIRECT"));
+  table[3] = {host_dma::address_of(buf), 128, desc_write | desc_next, 3}; // loops on itself
+  avail[4] = 3;
+  avail[1] = 3;
+  (void)e.deliver(frame64);
+  CHECK(flagged(e, "loops"));
+  avail[1] = 1; // moved back
+  (void)e.deliver(frame64);
+  CHECK(flagged(e, "moved back"));
+}
+
+namespace {
+// One PCI function with a 16 KiB memory BAR 0 at `bar_base`; BAR sizing as a device does.
+constexpr std::uint64_t bar_base = 0x10000;
+struct one_function {
+  std::uint32_t cfg[64]{};
+  std::uint32_t read32(pci::address, std::uint16_t off) { return cfg[off / 4]; }
+  void write32(pci::address, std::uint16_t off, std::uint32_t v) {
+    if (off == 0x04) // the status half is read-only here (no error bits to clear)
+      v = (v & 0xffffu) | (cfg[1] & 0xffff0000u);
+    cfg[off / 4] = off == 0x10 && v == ~0u ? ~(0x4000u - 1) : v;
+  }
+  void put(std::uint16_t off, const void* p, std::size_t n) {
+    std::memcpy(reinterpret_cast<std::byte*>(cfg) + off, p, n);
+  }
+  // A virtio vendor capability (VIRTIO 1.2 4.1.4) at `at`, linked to `next`.
+  void virtio_cap(std::uint8_t at, std::uint8_t next, std::uint8_t type, std::uint8_t bar,
+                  std::uint32_t offset, std::uint32_t length, std::uint32_t extra = 0) {
+    const std::uint8_t head[8] = {pci::cap::vendor, next, 20, type, bar, 0, 0, 0};
+    put(at, head, 8);
+    put(static_cast<std::uint16_t>(at + 8), &offset, 4);
+    put(static_cast<std::uint16_t>(at + 12), &length, 4);
+    put(static_cast<std::uint16_t>(at + 16), &extra, 4);
+  }
+};
+struct mapping {
+  std::uint64_t phys, size;
+};
+alignas(4096) std::byte bar0[0x4000];
+std::vector<mapping> mappings;
+void* map_bar0(std::uint64_t phys, std::uint64_t size) {
+  mappings.push_back({phys, size});
+  return bar0 + (phys - bar_base);
+}
+bool mapped_at(std::uint64_t off) {
+  for (const auto& m : mappings)
+    if (m.phys == bar_base + off)
+      return true;
+  return false;
+}
+std::uint64_t mapped_size(std::uint64_t off) {
+  for (const auto& m : mappings)
+    if (m.phys == bar_base + off)
+      return m.size;
+  return 0;
+}
+using pci_driver = virtio::net_device<virtio::pci_transport, host_dma>;
+alignas(64) std::byte pci_dma_memory[pci_driver::memory_needed(256)];
+} // namespace
+
+TEST_CASE("virtio: the PCI transport takes the first usable structures and maps what it uses "
+          "(VIRTIO 1.2 4.1.4)") {
+  static one_function fn;
+  fn.cfg[0] = 0x10411af4;          // virtio-net, modern
+  fn.cfg[1] = (1u << 20) | 0x0002; // capability list; memory decoding
+  fn.cfg[4] = bar_base;            // BAR 0: 32-bit memory
+  fn.cfg[0x34 / 4] = 0x40;
+  // Structures, in order: a reserved type, then common, notify (multiplier 4), ISR and
+  // device; then a second common one and one in a reserved BAR, both to be passed over.
+  // Every capability is 20 octets long, and every structure longer than what is used.
+  fn.virtio_cap(0x40, 0x54, 9, 0, 0x3000, 0x100);
+  fn.virtio_cap(0x54, 0x68, 1, 0, 0x0000, 0x100);
+  fn.virtio_cap(0x68, 0x7c, 2, 0, 0x1000, 0x100, 4);
+  fn.virtio_cap(0x7c, 0x90, 3, 0, 0x2000, 0x10);
+  fn.virtio_cap(0x90, 0xa4, 4, 0, 0x2100, 0x100);
+  fn.virtio_cap(0xa4, 0xb8, 1, 0, 0x3800, 0x100);
+  fn.virtio_cap(0xb8, 0xcc, 1, 7, 0x3c00, 0x100);
+  fn.cfg[0xcc / 4] = (3u << 16) | 0x11; // MSI-X: four entries
+  fn.cfg[0xd0 / 4] = 0x2800;            // table in BAR 0
+  fn.cfg[0xd4 / 4] = 0x2c00;            // PBA in BAR 0
+  std::uint32_t caps_before[(0xcc - 0x40) / 4];
+  std::memcpy(caps_before, &fn.cfg[0x40 / 4], sizeof caps_before);
+
+  // The common structure's read-only fields hold values the driver must leave alone
+  // (4.1.4.3.2): device_feature (VERSION_1, MAC, CSUM in both halves), num_queues,
+  // config_generation, queue_notify_off.
+  std::memset(bar0, 0, sizeof bar0);
+  const std::uint32_t features = 1u | (1u << 5);
+  std::memcpy(bar0 + 4, &features, 4);
+  const std::uint16_t num_queues = 2, queue_size = 256, notify_off = 1;
+  std::memcpy(bar0 + 18, &num_queues, 2);
+  bar0[21] = std::byte{7};
+  std::memcpy(bar0 + 24, &queue_size, 2);
+  std::memcpy(bar0 + 30, &notify_off, 2);
+  std::memset(bar0 + 0x1000, 0xff, 0x100); // notifications land here
+  const std::byte mac[6] = {std::byte{2}, {}, {}, {}, {}, std::byte{9}};
+  std::memcpy(bar0 + 0x2100, mac, 6);
+
+  mappings.clear();
+  pci::device<one_function> dev(fn, {0, 3, 0});
+  virtio::pci_transport t;
+  const bool probed = t.probe(dev, &map_bar0);
+  if (!probed) {
+    const pci::bar b = dev.read_bar(0);
+    std::fprintf(stderr,
+                 "bar0 base %llx size %llx mem %d; cap %x; mapped:", (unsigned long long)b.base,
+                 (unsigned long long)b.size, b.memory, dev.find_capability(pci::cap::vendor));
+    for (auto& m : mappings)
+      std::fprintf(stderr, " %llx/%llx", (unsigned long long)m.phys, (unsigned long long)m.size);
+    std::fprintf(stderr, "\n");
+  }
+  REQUIRE(probed);
+  host_dma dma;
+  static fixed_buffer_pool<2048, 160> rx;
+  {
+    pci_driver d;
+    REQUIRE(d.init(t, dma, pci_dma_memory, rx, {}).has_value());
+    CHECK(d.mac() == io::mac_address{{2, 0, 0, 0, 0, 9}});
+    // The first common structure is the one used: it holds DRIVER_OK; the second does not.
+    CHECK_EQ(std::to_integer<int>(bar0[20]) & virtio::status::driver_ok, virtio::status::driver_ok);
+    CHECK_EQ(std::to_integer<int>(bar0[0x3800 + 20]), 0);
+    // The receive queue's notification went to queue_notify_off * multiplier.
+    std::uint16_t note = 0xffff;
+    std::memcpy(&note, bar0 + 0x1000 + 4, 2);
+    CHECK_EQ(note, 0u);
+    d.shutdown();
+  }
+  // Read-only fields and the capabilities are as they were.
+  std::uint32_t f = 0;
+  std::uint16_t nq = 0, no = 0;
+  std::memcpy(&f, bar0 + 4, 4);
+  std::memcpy(&nq, bar0 + 18, 2);
+  std::memcpy(&no, bar0 + 30, 2);
+  CHECK_EQ(f, features);
+  CHECK_EQ(nq, num_queues);
+  CHECK_EQ(std::to_integer<int>(bar0[21]), 7);
+  CHECK_EQ(no, notify_off);
+  CHECK(std::memcmp(caps_before, &fn.cfg[0x40 / 4], sizeof caps_before) == 0);
+  // The reserved type and the reserved BAR are not mapped; what is mapped is what is used:
+  // common through queue_device (56), one ISR octet, the device configuration up to 64,
+  // the notification structure whole, and the MSI-X table.
+  CHECK(!mapped_at(0x3000));
+  CHECK(!mapped_at(0x3c00));
+  CHECK_EQ(mapped_size(0x0000), 56u);
+  CHECK_EQ(mapped_size(0x2000), 1u);
+  CHECK_EQ(mapped_size(0x2100), 64u);
+  CHECK_EQ(mapped_size(0x1000), 0x100u);
+  CHECK_EQ(mapped_size(0x2800), 64u);
 }
