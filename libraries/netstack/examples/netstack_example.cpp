@@ -63,11 +63,14 @@ int main() {
   net::stack_config cfg{.secret = random::key{0x0123456789abcdef, 0xfedcba9876543210}};
   cfg.mac = us;
   cfg.ip = {our_ip, 24, {}};
-  cfg.tcp_rx_buffer = cfg.tcp_tx_buffer = 1024; // no TCP here: keep the slots small
-  static std::byte tcp_memory[net::stack::tcp_memory_needed(1024, 1024)];
+  // No TCP here: a stack without connection or listener slots needs no TCP memory, and
+  // its tables hold only what the example uses.
+  using stack_type = net::sized_stack<net::stack_limits{
+      .connections = 0, .listeners = 0, .udp_sockets = 2, .arp_pending = 4}>;
+  static_assert(stack_type::tcp_memory_needed() == 0);
   static fixed_buffer_pool<2048, 8> tx, rx;
   still_clock clock;
-  net::stack st(cfg, time::clock_ref(clock), tx, tcp_memory);
+  stack_type st(cfg, time::clock_ref(clock), tx, {});
   st.attach(&transmit, nullptr, {});
 
   std::byte frame[128];

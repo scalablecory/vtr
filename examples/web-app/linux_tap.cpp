@@ -5,6 +5,7 @@
 // [--lease-file path]
 #include "app.hpp"
 #include "linux_common.hpp"
+#include "native.hpp"
 #include "report_net.hpp"
 
 #include <vtr/dhcp/dhcp.hpp>
@@ -22,12 +23,10 @@ fixed_buffer_pool<4096, 40> resp_pool;
 fixed_buffer_pool<2048, 16> mdns_pool;
 fixed_buffer_pool<2048, 8> dhcp_pool;
 fixed_buffer_pool<2048, 256> tx_pool;
-// IPv4 reassembly: 4 datagrams in progress, up to 9 KiB each (the largest mDNS message,
-// RFC 6762 17).
-fixed_buffer_pool<9216, 4> reasm_pool;
+fixed_buffer_pool<9216, native_limits.reassembly> reasm_pool;
 fixed_buffer_pool<2048, 128> rx_pool;
 constexpr int rx_reads = 4; // receive loops, each with one read in flight
-alignas(64) std::byte tcp_memory[net::stack::tcp_memory_needed()];
+alignas(64) std::byte tcp_memory[native_tcp_memory];
 
 // The lease (address and server) in a small file, so a restart confirms it with
 // INIT-REBOOT instead of discovering again. Without --lease-file nothing is stored.
@@ -142,7 +141,7 @@ task<void> main_task(exec::executor& ex, net::stack& st, uring::tap_device& tap,
 int main(int argc, char** argv) {
   const auto opt = lh::parse(argc, argv);
   lh::install_signals();
-  uring::ring ring;
+  uring::sized_ring<> ring;
   if (!ring.init())
     return 1;
   uring::monotonic_clock clock;
@@ -155,7 +154,8 @@ int main(int argc, char** argv) {
   }
   net::stack_config cfg{.secret = lh::new_key()};
   cfg.mac = mac;
-  net::stack st(cfg, time::clock_ref(clock), tx_pool, tcp_memory);
+  apply_native_buffers(cfg);
+  native_stack st(cfg, time::clock_ref(clock), tx_pool, tcp_memory);
   net::attach_device(st, *tap);
   st.enable_reassembly(reasm_pool);
   auto listener = st.tcp_listen(opt.port);

@@ -32,7 +32,7 @@ bool drive(uring::ring& r, task<void> t) {
 
 struct tap_fixture {
   using device_type = uring::tap_device;
-  uring::ring r;
+  uring::sized_ring<> r;
   fixed_buffer_pool<2048, 64> pool;
   uring::tap_device dev;
   int raw = -1;

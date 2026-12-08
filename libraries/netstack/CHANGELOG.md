@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- Breaking: the table sizes are the composition's. Construct a `sized_stack<stack_limits{...}>`, which holds the tables; `stack` is its base, and code that uses a stack keeps taking `stack&`. Before, every stack had 32 connections, 8 listeners, 16 UDP sockets, 16 ARP-parked frames, 4 reassembly slots and 8 path MTU entries, as namespace constants with 8-bit slot numbers. Now there can be up to 16384 connections, and a zero leaves a table out. `tcp_memory_needed` moves to `sized_stack` (or `stack::tcp_memory_needed(connections, rx, tx)`); `stack::limits()` reports the sizes.
 - IPv4 path MTU discovery (RFC 1191), pulled forward from phase 9: DF on everything sent used to make any path under 1500 bytes a black hole. A validated "fragmentation needed" lowers a per-destination estimate (eight kept, aged after 10 minutes; floor 576) that TCP connections follow at once and UDP sends are checked against (`udp_error::mtu`); TCP black-hole detection lowers it when no ICMP comes. `stack::path_mtu(dst)`; stats `path_mtu_lowered`, `path_mtu_black_holes`, `path_mtu_clamped`, `path_mtu_expired`.
 - Fix: closing a listener left its half-open connections (and completed ones a full backlog had not taken) owned by no one, never reclaimed once they completed. They are now reset with the backlog.
 - Fix: an ICMP echo request larger than one frame (reassembled) got no reply; the reply is now truncated to one frame (RFC 1122 3.2.2.6).

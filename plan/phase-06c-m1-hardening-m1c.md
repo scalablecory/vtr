@@ -277,12 +277,20 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       README say Reno is the only algorithm, `cc_type` is documented as fixed, and RFC
       9293 MAY-18 is recorded as not offered. Making it a real choice would template the
       connection and the netstack above it; nothing in M1 or M2 needs a second algorithm.
-- [ ] **Fixed scale.** `max_connections = 32`, listeners 8, UDP sockets 16, ARP pending
+- [x] **Fixed scale.** `max_connections = 32`, listeners 8, UDP sockets 16, ARP pending
       16, reassembly 4 are namespace constants with `int8_t` indices
       (`stack.hpp:116-123,619-623`); HTTP, discard and chargen share the 32. Make them
       composition parameters (template or config with storage sized by the caller); the
       16 KiB default buffer gives window scale 0, so the scaling code never runs in the
-      compositions. `uring::ring` `max_ops = 1024` likewise.
+      compositions. `uring::ring` `max_ops = 1024` likewise. Done 2026-12-07:
+      `net::sized_stack<stack_limits{...}>` holds the tables (connections up to 16384,
+      16-bit slot numbers; a zero leaves a table out). `uring::sized_ring<max_ops>` holds
+      its slots, through a caller-storage `io::op_table`; a small ring now sets up (the CQ
+      was smaller than the SQ). The web app's native compositions share `native.hpp`
+      (32 connections, 128 KiB receive buffers, window shift 2). Tests: `netstack: table
+      sizes are the composition's choice` (200 connections, one listener, no UDP),
+      `uring: operations in flight are bounded by the ring's size`, and in `m1_sim_stats`,
+      every app connection has a receive shift of 2.
 - [ ] **Test services in the shipped image.** The UEFI and TAP compositions always serve
       TCP discard, chargen and `/stats`. Make them a build option, off in the default
       image, on in the test images; footprint gate for the default. (Owner, 2026-12-07:

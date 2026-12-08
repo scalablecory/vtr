@@ -8,9 +8,11 @@
 // calls poll()/wait() can drive it.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <linux/io_uring.h>
 #include <netinet/in.h>
+#include <span>
 #include <sys/socket.h>
 #include <sys/uio.h>
 #include <vtr/io/concepts.hpp>
@@ -52,12 +54,16 @@ struct ring_stats {
   std::uint64_t cancels_deferred = 0; // SQ full: cancel requests left for the next poll
 };
 
+// Constructed as a sized_ring<max_ops>, which holds the operation slots; code that uses
+// one takes `ring&`.
 class ring {
 public:
-  static constexpr std::size_t max_ops = 1024;
-  using table_type = io::op_table<op_payload, max_ops>;
+  using table_type = io::op_table<op_payload>;
 
-  ring() noexcept = default;
+protected:
+  explicit ring(std::span<table_type::slot> ops) noexcept : table_(ops) {}
+
+public:
   ring(const ring&) = delete;
   ring& operator=(const ring&) = delete;
   ~ring();
@@ -138,6 +144,23 @@ private:
 };
 
 static_assert(io::blocking_event_source<ring>);
+
+namespace detail {
+template <std::size_t N>
+struct ring_slots {
+  std::array<ring::table_type::slot, N> slots{};
+};
+} // namespace detail
+
+// A ring with room for `MaxOps` operations in flight (the completion queue is sized to
+// twice that, so it cannot overflow). A submission past it fails with no_buffer_space.
+template <std::size_t MaxOps = 1024>
+class sized_ring : private detail::ring_slots<MaxOps>, public ring {
+  static_assert(MaxOps > 0 && MaxOps <= 32768); // the kernel caps the CQ at 65536 entries
+public:
+  static constexpr std::size_t max_ops = MaxOps;
+  sized_ring() noexcept : ring(this->slots) {}
+};
 
 // Common pieces of the operation policies (slot_awaiter Ops).
 struct ops_base {

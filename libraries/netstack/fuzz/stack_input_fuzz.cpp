@@ -175,10 +175,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   cfg.ip = {addr(2), 24, addr(1)};
   cfg.tcp_rx_buffer = 4096;
   cfg.tcp_tx_buffer = 4096;
-  static std::vector<std::byte> mem(net::stack::tcp_memory_needed(4096, 4096));
+  static std::vector<std::byte> mem(net::sized_stack<>::tcp_memory_needed(4096, 4096));
   wire w;
   {
-    net::stack st(cfg, time::clock_ref(clock), tx, mem);
+    net::sized_stack<> st(cfg, time::clock_ref(clock), tx, mem);
     io::packet_capabilities caps;
     caps.tx_checksum_offload = (in.u8() & 1) != 0;
     st.attach(&wire::transmit, &w, caps);

@@ -49,7 +49,7 @@ const io::ipv4_address loopback = io::ipv4_address::from_octets(127, 0, 0, 1);
 
 struct stream_fixture {
   using stream_type = uring::tcp_stream;
-  uring::ring r;
+  uring::sized_ring<> r;
   fixed_buffer_pool<2048, 512> pool;
   stream_fixture() { VTR_ASSERT(r.init().has_value()); }
 
@@ -80,7 +80,7 @@ struct stream_fixture {
 
 struct datagram_fixture {
   using socket_type = uring::udp_socket;
-  uring::ring r;
+  uring::sized_ring<> r;
   fixed_buffer_pool<2048, 64> pool;
   datagram_fixture() { VTR_ASSERT(r.init().has_value()); }
   task<std::pair<uring::udp_socket, uring::udp_socket>> open_pair() {
@@ -96,7 +96,7 @@ struct datagram_fixture {
 } // namespace
 
 TEST_CASE("uring: ring setup reports features") {
-  uring::ring r;
+  uring::sized_ring<> r;
   auto ok = r.init();
   REQUIRE(ok.has_value());
   CHECK(r.op_supported(IORING_OP_RECVMSG));
@@ -134,7 +134,7 @@ task<void> read_forever(uring::udp_socket& s, lease l) {
 } // namespace
 
 TEST_CASE("uring: abandoned receive keeps its buffer until the kernel lets go") {
-  uring::ring r;
+  uring::sized_ring<> r;
   REQUIRE(r.init().has_value());
   fixed_buffer_pool<2048, 4> pool;
   auto s = uring::udp_socket::bind(r, {loopback, 0});
@@ -154,7 +154,7 @@ TEST_CASE("uring: abandoned receive keeps its buffer until the kernel lets go") 
 }
 
 TEST_CASE("uring: a wildcard-bound UDP socket reports INADDR_ANY, not loopback") {
-  uring::ring r;
+  uring::sized_ring<> r;
   REQUIRE(r.init().has_value());
   auto s = uring::udp_socket::bind(r, {io::ipv4_address::any(), 0});
   REQUIRE(s.has_value());
@@ -174,7 +174,7 @@ std::size_t open_fds() {
 } // namespace
 
 TEST_CASE("uring: a socket option that fails fails the bind and closes the socket") {
-  uring::ring r;
+  uring::sized_ring<> r;
   REQUIRE(r.init().has_value());
   const std::size_t before = open_fds();
   uring::udp_options o;
@@ -246,7 +246,7 @@ bool queue_stale_nop(uring::ring& r) {
 } // namespace
 
 TEST_CASE("uring: a deferred submission is neither reaped inside flush nor retried in a spin") {
-  uring::ring r;
+  uring::sized_ring<> r;
   REQUIRE(r.init(8).has_value());
   REQUIRE(queue_stale_nop(r));
   r.flush(); // completes at once: a CQE waits to be reaped
@@ -265,7 +265,7 @@ TEST_CASE("uring: a deferred submission is neither reaped inside flush nor retri
 }
 
 TEST_CASE("uring: a cancel that finds the submission queue full is sent later") {
-  uring::ring r;
+  uring::sized_ring<> r;
   REQUIRE(r.init(8).has_value());
   fixed_buffer_pool<2048, 4> pool;
   auto s = uring::udp_socket::bind(r, {loopback, 0});
@@ -289,11 +289,43 @@ TEST_CASE("uring: a cancel that finds the submission queue full is sent later") 
 }
 
 namespace {
+task<void> receive_once(uring::udp_socket& s, lease l, io::error* err) {
+  auto r = co_await s.receive_from(std::move(l));
+  *err = r.status ? io::error{} : r.status.error();
+}
+} // namespace
+
+TEST_CASE("uring: operations in flight are bounded by the ring's size") {
+  // max_ops was a constant 1024 in every ring; it is now the composition's choice.
+  uring::sized_ring<2> r;
+  REQUIRE(r.init(8).has_value());
+  CHECK_EQ(r.table().capacity(), 2u);
+  fixed_buffer_pool<2048, 4> pool;
+  auto s = uring::udp_socket::bind(r, {loopback, 0});
+  REQUIRE(s.has_value());
+  io::error e[3]{io::error::io_failure, io::error::io_failure, io::error::io_failure};
+  {
+    auto a = receive_once(*s, pool.try_acquire(), &e[0]);
+    auto b = receive_once(*s, pool.try_acquire(), &e[1]);
+    auto c = receive_once(*s, pool.try_acquire(), &e[2]);
+    a.handle().resume();
+    b.handle().resume();
+    c.handle().resume(); // no slot left: fails at once and keeps its buffer
+    CHECK(e[2] == io::error::no_buffer_space);
+    CHECK_EQ(r.table().in_use(), 2u);
+    CHECK_EQ(r.table().stats().exhausted, 1u);
+  } // a and b are abandoned; their receives are canceled
+  for (int i = 0; i < 100 && pool.available() != 4u; ++i)
+    r.wait(uring::monotonic_clock{}.now() + time::milliseconds(10));
+  CHECK_EQ(pool.available(), 4u);
+}
+
+namespace {
 void on_alarm(int) {}
 } // namespace
 
 TEST_CASE("uring: wait with nothing in flight blocks until a signal instead of returning") {
-  uring::ring r;
+  uring::sized_ring<> r;
   REQUIRE(r.init().has_value());
   struct ::sigaction sa{}, old{};
   sa.sa_handler = &on_alarm; // no SA_RESTART: the wait returns on the signal
@@ -313,7 +345,7 @@ TEST_CASE("uring: a persistent submission error panics instead of spinning") {
   REQUIRE(pid >= 0);
   if (pid == 0) {
     ::alarm(5); // a spin is killed by SIGALRM, not reported as the expected abort
-    uring::ring r;
+    uring::sized_ring<> r;
     if (!r.init(8))
       ::_exit(2);
     enter_faults f{-EBADF};

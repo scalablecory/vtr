@@ -17,6 +17,12 @@ are keyed by `stack_config::secret`. Checksum offload: a device reporting
 `input(frame, l4_checksum_ok)` skips the transport check for a frame the device vouched
 for (`receive_loop` passes the device's `rx_checksum_ok()` when it has one).
 
+Table sizes are the composition's: construct a `sized_stack<stack_limits{...}>` (TCP
+connections up to 16384, listeners, UDP sockets, frames parked for ARP, reassembly slots,
+path MTU estimates; defaults 32, 8, 16, 16, 4, 8) and pass it on as `stack&`. The tables
+are arrays inside the `sized_stack`, so a zero leaves one out (the example has no TCP).
+`sized_stack<L>::tcp_memory_needed(cfg)` sizes the TCP buffer memory.
+
 Example: `examples/netstack_example.cpp` (frames in, frames out: an ARP request and a ping answered with no device or executor).
 
 Untrusted input: frames from the network, fuzzed by its own target (`netstack_input_fuzz`)

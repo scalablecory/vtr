@@ -61,7 +61,7 @@ task<void> main_task(exec::executor& ex, web_app::app<env>& a, io::cancel_source
 int main(int argc, char** argv) {
   const auto opt = lh::parse(argc, argv);
   lh::install_signals();
-  uring::ring ring;
+  uring::sized_ring<> ring;
   if (!ring.init())
     return 1;
   uring::monotonic_clock clock;

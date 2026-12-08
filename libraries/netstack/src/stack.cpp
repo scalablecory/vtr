@@ -24,11 +24,17 @@ constexpr std::uint16_t ephemeral_min = 49152, ephemeral_count = 16384; // RFC 6
 } // namespace
 
 stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_pool,
-             std::span<std::byte> tcp_memory) noexcept
+             std::span<std::byte> tcp_memory, const tables& t) noexcept
     : cfg_(cfg), isn_key_(random::derive(cfg.secret, purpose_isn)),
       port_key_(random::derive(cfg.secret, purpose_port)),
       index_key_(random::derive(cfg.secret, purpose_index)), clock_(clock), pool_(&tx_pool),
-      rng_(random::derive(cfg.secret, purpose_rng)), tcp_memory_(tcp_memory) {
+      pending_(t.pending), conns_(t.conns), conn_index_(t.conn_index), timer_heap_(t.timer_heap),
+      due_(t.due), listeners_(t.listeners), udps_(t.udps),
+      rng_(random::derive(cfg.secret, purpose_rng)), reasm_(t.reasm), tcp_memory_(tcp_memory),
+      path_mtus_(t.path_mtus) {
+  VTR_ASSERT(std::has_single_bit(conn_index_.size()) || conn_index_.empty());
+  VTR_ASSERT(conn_index_.size() >= 2 * conns_.size() && timer_heap_.size() == conns_.size() &&
+             due_.size() == conns_.size());
   icmp_tokens_ = std::uint64_t{cfg_.icmp_error_burst} * 1000;
   challenge_.jitter = [](void* ctx, std::uint32_t bound) noexcept {
     return static_cast<stack*>(ctx)->rng_.below(bound);
@@ -39,7 +45,8 @@ stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_poo
   challenge_.window = cfg_.challenge_ack_window;
   for (auto& e : conn_index_)
     e = -1;
-  VTR_ASSERT(tcp_memory.size() >= tcp_memory_needed(cfg));
+  VTR_ASSERT(tcp_memory.size() >=
+             tcp_memory_needed(conns_.size(), cfg.tcp_rx_buffer, cfg.tcp_tx_buffer));
   if (cfg_.tcp.mss > 1460)
     cfg_.tcp.mss = 1460;
 }
@@ -158,14 +165,13 @@ void stack::service_timers(time::instant now) noexcept {
       },
       [&](io::ipv4_address ip) { flush_pending(ip, std::nullopt); });
   // Take the due connections off the heap first, so each runs its timer once per pass.
-  std::uint8_t due[max_connections];
   std::size_t n = 0;
   while (heap_size_ > 0 && conns_[timer_heap_[0]].timer_at <= now) {
-    due[n++] = timer_heap_[0];
+    due_[n++] = timer_heap_[0];
     set_timer(conns_[timer_heap_[0]], time::instant::max()); // removes it
   }
   for (std::size_t i = 0; i < n; ++i) {
-    auto& c = conns_[due[i]];
+    auto& c = conns_[due_[i]];
     if (!c.in_use)
       continue;
     const unsigned before = c.c.timeouts_in_a_row();
@@ -586,7 +592,7 @@ void stack::deliver(vtr::lease& frame, const ip::parsed& pk) noexcept {
 void stack::on_fragment(const ip::parsed& pk) noexcept {
   ++stats_.fragments_received;
   rx_l4_ok_ = false; // a device's verdict covers one frame, never a reassembled datagram
-  if (!reasm_pool_) {
+  if (!reasm_pool_ || reasm_.empty()) {
     ++stats_.fragments_dropped;
     return;
   }
@@ -758,7 +764,7 @@ void stack::lower_path_mtu(io::ipv4_address dst, std::uint16_t mtu, time::instan
     ++stats_.path_mtu_clamped;
     mtu = floor;
   }
-  if (mtu >= path_mtu(dst))
+  if (mtu >= path_mtu(dst) || path_mtus_.empty())
     return; // only ever lowered by an error (RFC 1191 6.1); it grows back by ageing
   ++stats_.path_mtu_lowered;
   path_mtu_entry* slot = nullptr;
@@ -1022,7 +1028,7 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
   }
   // New connection?
   if (s->has(tcp::flag::syn) && !s->has(tcp::flag::ack) && !s->has(tcp::flag::rst)) {
-    for (std::size_t li = 0; li < max_listeners; ++li) {
+    for (std::size_t li = 0; li < listeners_.size(); ++li) {
       auto& l = listeners_[li];
       if (!l.in_use || l.port != local.port)
         continue;
@@ -1058,7 +1064,7 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
 // ---------------------------------------------------------------------------------
 
 std::optional<std::uint16_t> stack::alloc_conn(bool for_syn) noexcept {
-  for (std::size_t i = 0; i < max_connections; ++i) {
+  for (std::size_t i = 0; i < conns_.size(); ++i) {
     auto& c = conns_[i];
     if (c.in_use)
       continue;
@@ -1131,7 +1137,7 @@ std::optional<std::uint16_t> stack::alloc_conn(bool for_syn) noexcept {
 }
 
 stack::conn_slot* stack::conn(handle_id id) noexcept {
-  if (!id.valid() || id.index >= max_connections)
+  if (!id.valid() || id.index >= conns_.size())
     return nullptr;
   auto& c = conns_[id.index];
   return c.in_use && c.generation == id.generation ? &c : nullptr;
@@ -1249,7 +1255,8 @@ void stack::after_change(conn_slot& c) noexcept {
   if (c.listener >= 0 && !c.queued && !c.attached && k.established_once() && !dead) {
     auto& l = listeners_[c.listener];
     if (l.in_use && l.count < accept_backlog) {
-      l.backlog[(l.head + l.count) % accept_backlog] = static_cast<std::uint16_t>(&c - conns_);
+      l.backlog[(l.head + l.count) % accept_backlog] =
+          static_cast<std::uint16_t>(&c - conns_.data());
       ++l.count;
       c.queued = true;
       wake(l.acceptor);
@@ -1266,7 +1273,8 @@ void stack::refill_backlog(std::size_t li) noexcept {
       return;
     if (c.in_use && c.listener == static_cast<std::int16_t>(li) && !c.queued && !c.attached &&
         c.c.established_once() && !c.c.finished()) {
-      l.backlog[(l.head + l.count) % accept_backlog] = static_cast<std::uint16_t>(&c - conns_);
+      l.backlog[(l.head + l.count) % accept_backlog] =
+          static_cast<std::uint16_t>(&c - conns_.data());
       ++l.count;
       c.queued = true;
     }
@@ -1327,7 +1335,8 @@ void stack::release_conn(conn_slot& c) noexcept {
 std::size_t stack::index_hash(io::ipv4_endpoint local, io::ipv4_endpoint remote) const noexcept {
   const std::uint64_t w[2] = {std::uint64_t{local.address.value} << 32 | remote.address.value,
                               std::uint64_t{local.port} << 16 | remote.port};
-  return static_cast<std::size_t>(random::siphash24_words(index_key_, w)) & (index_size - 1);
+  return static_cast<std::size_t>(random::siphash24_words(index_key_, w)) &
+         (conn_index_.size() - 1);
 }
 
 void stack::index_insert(conn_slot& c) noexcept {
@@ -1335,8 +1344,8 @@ void stack::index_insert(conn_slot& c) noexcept {
     return;
   std::size_t i = index_hash(c.local, c.remote);
   while (conn_index_[i] >= 0)
-    i = (i + 1) & (index_size - 1); // never full: twice as many buckets as slots
-  conn_index_[i] = static_cast<std::int8_t>(&c - conns_);
+    i = (i + 1) & (conn_index_.size() - 1); // never full: twice as many buckets as slots
+  conn_index_[i] = static_cast<std::int16_t>(&c - conns_.data());
   c.indexed = true;
 }
 
@@ -1344,13 +1353,14 @@ void stack::index_erase(conn_slot& c) noexcept {
   if (!c.indexed)
     return;
   c.indexed = false;
-  const auto me = static_cast<std::int8_t>(&c - conns_);
+  const auto me = static_cast<std::int16_t>(&c - conns_.data());
   std::size_t i = index_hash(c.local, c.remote);
   while (conn_index_[i] != me)
-    i = (i + 1) & (index_size - 1);
+    i = (i + 1) & (conn_index_.size() - 1);
   // Backward-shift deletion: move later entries of the run into the hole when their home
   // bucket allows it, so lookups never need tombstones.
-  for (std::size_t j = (i + 1) & (index_size - 1);; j = (j + 1) & (index_size - 1)) {
+  for (std::size_t j = (i + 1) & (conn_index_.size() - 1);;
+       j = (j + 1) & (conn_index_.size() - 1)) {
     if (conn_index_[j] < 0)
       break;
     const auto& o = conns_[conn_index_[j]];
@@ -1367,8 +1377,10 @@ void stack::index_erase(conn_slot& c) noexcept {
 
 stack::conn_slot* stack::find_conn(io::ipv4_endpoint local, io::ipv4_endpoint remote,
                                    bool finished_too) noexcept {
+  if (conn_index_.empty())
+    return nullptr; // a stack without TCP connection slots
   for (std::size_t i = index_hash(local, remote); conn_index_[i] >= 0;
-       i = (i + 1) & (index_size - 1)) {
+       i = (i + 1) & (conn_index_.size() - 1)) {
     auto& c = conns_[conn_index_[i]];
     if (c.in_use && c.local == local && c.remote == remote && (finished_too || !c.c.finished()))
       return &c;
@@ -1385,8 +1397,8 @@ void stack::set_timer(conn_slot& c, time::instant t) noexcept {
   if (c.heap_pos < 0) {
     if (t == time::instant::max())
       return;
-    c.heap_pos = static_cast<std::int8_t>(heap_size_);
-    timer_heap_[heap_size_++] = static_cast<std::uint8_t>(&c - conns_);
+    c.heap_pos = static_cast<std::int16_t>(heap_size_);
+    timer_heap_[heap_size_++] = static_cast<std::uint16_t>(&c - conns_.data());
     heap_up(static_cast<std::size_t>(c.heap_pos));
     return;
   }
@@ -1396,7 +1408,7 @@ void stack::set_timer(conn_slot& c, time::instant t) noexcept {
     c.heap_pos = -1;
     if (pos != last) {
       timer_heap_[pos] = timer_heap_[last];
-      conns_[timer_heap_[pos]].heap_pos = static_cast<std::int8_t>(pos);
+      conns_[timer_heap_[pos]].heap_pos = static_cast<std::int16_t>(pos);
       heap_up(pos);
       heap_down(static_cast<std::size_t>(conns_[timer_heap_[pos]].heap_pos));
     }
@@ -1408,8 +1420,8 @@ void stack::set_timer(conn_slot& c, time::instant t) noexcept {
 
 void stack::heap_swap(std::size_t a, std::size_t b) noexcept {
   std::swap(timer_heap_[a], timer_heap_[b]);
-  conns_[timer_heap_[a]].heap_pos = static_cast<std::int8_t>(a);
-  conns_[timer_heap_[b]].heap_pos = static_cast<std::int8_t>(b);
+  conns_[timer_heap_[a]].heap_pos = static_cast<std::int16_t>(a);
+  conns_[timer_heap_[b]].heap_pos = static_cast<std::int16_t>(b);
 }
 
 void stack::heap_up(std::size_t i) noexcept {
@@ -1452,6 +1464,11 @@ void stack::detach_conn(handle_id id) noexcept {
   after_change(*c);
 }
 
+stack_limits stack::limits() const noexcept {
+  return {conns_.size(),   listeners_.size(), udps_.size(),
+          pending_.size(), reasm_.size(),     path_mtus_.size()};
+}
+
 std::size_t stack::connections_in_use() const noexcept {
   std::size_t n = 0;
   for (auto& c : conns_)
@@ -1473,7 +1490,7 @@ io::result<udp_socket> stack::udp_bind(std::uint16_t port) noexcept {
   for (auto& u : udps_)
     if (u.in_use && u.port == port)
       return std::unexpected(io::error::address_in_use);
-  for (std::size_t i = 0; i < max_udp; ++i) {
+  for (std::size_t i = 0; i < udps_.size(); ++i) {
     auto& u = udps_[i];
     if (u.in_use)
       continue;
@@ -1488,7 +1505,7 @@ io::result<udp_socket> stack::udp_bind(std::uint16_t port) noexcept {
 }
 
 stack::udp_slot* stack::udp(handle_id id) noexcept {
-  if (!id.valid() || id.index >= max_udp)
+  if (!id.valid() || id.index >= udps_.size())
     return nullptr;
   auto& u = udps_[id.index];
   return u.in_use && u.generation == id.generation ? &u : nullptr;
@@ -1498,7 +1515,7 @@ io::result<tcp_listener> stack::tcp_listen(std::uint16_t port) noexcept {
   for (auto& l : listeners_)
     if (l.in_use && l.port == port)
       return std::unexpected(io::error::address_in_use);
-  for (std::size_t i = 0; i < max_listeners; ++i) {
+  for (std::size_t i = 0; i < listeners_.size(); ++i) {
     auto& l = listeners_[i];
     if (l.in_use)
       continue;

@@ -17,6 +17,10 @@ namespace needs ports above 1023 for those too.
   (event indexes and checksum offload negotiated), bridged onto a simulated Ethernet
   segment with a DHCP server, an mDNS resolver and 1,000 HTTP clients on ten hosts, all in
   virtual time with fixed seeds.
+- `native.hpp`: what the three native-stack compositions share: the stack's table sizes
+  (`native_limits`: 32 connections, 4 listeners, 4 UDP sockets) and the TCP buffers
+  (receive 128 KiB, so connections advertise a window scale, here a shift of 2; send
+  16 KiB). That is 4.5 MiB of TCP memory.
 
 Run by hand inside a namespace, for example:
 

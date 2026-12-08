@@ -24,7 +24,7 @@ bool queue_nop(uring::ring& r) {
 }
 
 void nops(std::uint64_t n, unsigned batch) {
-  uring::ring r;
+  uring::sized_ring<> r;
   if (!r.init(256))
     __builtin_trap();
   for (std::uint64_t i = 0; i < n; i += batch) {
@@ -56,7 +56,7 @@ BENCHMARK("uring: NOP submit and complete, one per enter", n) { nops(n, 1); }
 BENCHMARK("uring: NOP submit and complete, 32 per enter (per 32 NOPs)", n) { nops(n * 32, 32); }
 
 BENCHMARK("uring: UDP 64-byte datagram over loopback, send and receive", n) {
-  uring::ring r;
+  uring::sized_ring<> r;
   if (!r.init(256))
     __builtin_trap();
   fixed_buffer_pool<2048, 8> pool;

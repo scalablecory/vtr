@@ -837,11 +837,11 @@ struct fixed_clock {
 TEST_CASE("netstack-ipv4: checksum offload in both directions") {
   fixed_clock clock;
   fixed_buffer_pool<2048, 8> tx, rx;
-  std::vector<std::byte> mem(net::stack::tcp_memory_needed());
+  std::vector<std::byte> mem(net::sized_stack<>::tcp_memory_needed());
   net::stack_config cfg{.secret = random::key{3, 4}};
   cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
   cfg.ip = {addr(2), 24, {}};
-  net::stack st(cfg, time::clock_ref(clock), tx, mem);
+  net::sized_stack<> st(cfg, time::clock_ref(clock), tx, mem);
   capture_sink out;
   io::packet_capabilities caps;
   caps.tx_checksum_offload = true;
@@ -1192,11 +1192,11 @@ struct manual_clock {
 TEST_CASE("netstack-ipv4: frames waiting on evicted ARP resolutions are released") {
   manual_clock clock;
   fixed_buffer_pool<2048, 64> tx, rx;
-  std::vector<std::byte> mem(net::stack::tcp_memory_needed());
+  std::vector<std::byte> mem(net::sized_stack<>::tcp_memory_needed());
   net::stack_config cfg{.secret = random::key{5, 6}};
   cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
   cfg.ip = {addr(2), 24, {}};
-  net::stack st(cfg, time::clock_ref(clock), tx, mem);
+  net::sized_stack<> st(cfg, time::clock_ref(clock), tx, mem);
   capture_sink out;
   st.attach(&capture_sink::transmit, &out, {});
   // Echo requests from 40 addresses nobody answers ARP for: each reply is parked, and the
@@ -1227,13 +1227,13 @@ TEST_CASE("netstack-ipv4: frames waiting on evicted ARP resolutions are released
 TEST_CASE("netstack-ipv4: TTL and Diffserv are configurable; no TCP to broadcast or multicast") {
   fixed_clock clock;
   fixed_buffer_pool<2048, 8> tx, rx;
-  std::vector<std::byte> mem(net::stack::tcp_memory_needed());
+  std::vector<std::byte> mem(net::sized_stack<>::tcp_memory_needed());
   net::stack_config cfg{.secret = random::key{3, 4}};
   cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
   cfg.ip = {addr(2), 24, {}};
   cfg.ttl = 17;
   cfg.tos = 0x28; // DSCP AF11
-  net::stack st(cfg, time::clock_ref(clock), tx, mem);
+  net::sized_stack<> st(cfg, time::clock_ref(clock), tx, mem);
   capture_sink out;
   st.attach(&capture_sink::transmit, &out, {});
   auto feed = [&](const std::vector<std::byte>& f) {
@@ -1308,4 +1308,59 @@ TEST_CASE("netstack-ipv4: a configured address is announced twice, 2 s apart (RF
   CHECK_EQ(announcements(), 2u);
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
+}
+
+TEST_CASE("netstack: table sizes are the composition's choice") {
+  // They were namespace constants (32 connections, 8 listeners, 16 UDP sockets) with 8-bit
+  // slot numbers: no composition could have more than 127 connections or fewer tables.
+  constexpr net::stack_limits limits{.connections = 200,
+                                     .listeners = 1,
+                                     .udp_sockets = 0,
+                                     .arp_pending = 2,
+                                     .reassembly = 0,
+                                     .path_mtus = 0};
+  using big_stack = net::sized_stack<limits>;
+  fixed_clock clock;
+  fixed_buffer_pool<2048, 16> tx, rx;
+  net::stack_config cfg{.secret = random::key{5, 6}};
+  cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
+  cfg.ip = {addr(2), 24, {}};
+  cfg.tcp_rx_buffer = cfg.tcp_tx_buffer = 1024;
+  std::vector<std::byte> mem(big_stack::tcp_memory_needed(cfg));
+  CHECK_EQ(mem.size(), 200u * 2048);
+  big_stack st(cfg, time::clock_ref(clock), tx, mem);
+  CHECK_EQ(st.limits().connections, 200u);
+  capture_sink out;
+  st.attach(&capture_sink::transmit, &out, {});
+  auto feed = [&](const std::vector<std::byte>& f) {
+    auto l = rx.try_acquire();
+    std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
+    st.input(std::move(l));
+  };
+  feed(arp_reply_to(cfg.mac, addr(2)));
+
+  auto l = st.tcp_listen(80);
+  REQUIRE(l.has_value());
+  auto l2 = st.tcp_listen(81); // one listener
+  CHECK(!l2 && l2.error() == io::error::no_buffer_space);
+  auto u = st.udp_bind(53); // no UDP sockets
+  CHECK(!u && u.error() == io::error::no_buffer_space);
+
+  for (std::uint16_t i = 0; i < 200; ++i)
+    feed(syn_frame(cfg.mac, addr(2), static_cast<std::uint16_t>(4000 + i), 1000u * i));
+  CHECK_EQ(st.connections_in_use(), 200u);
+  // Every one is found again through the index (slot numbers past 127 included): a
+  // repeated SYN is answered by its connection (an ACK of what it already received),
+  // not given a new slot.
+  for (std::uint16_t i : {std::uint16_t{199}, std::uint16_t{130}, std::uint16_t{0}}) {
+    const std::size_t sent = out.frames.size();
+    feed(syn_frame(cfg.mac, addr(2), static_cast<std::uint16_t>(4000 + i), 1000u * i));
+    REQUIRE(out.frames.size() == sent + 1);
+    const auto seg = tcp::parse(std::span(out.frames.back()).subspan(34), addr(2), addr(99), true);
+    REQUIRE(seg.has_value());
+    CHECK(seg->flags & tcp::flag::ack);
+    CHECK(seg->acknowledgment == tcp::seq{1000u * i + 1});
+    CHECK_EQ(seg->destination_port, 4000 + i);
+  }
+  CHECK_EQ(st.connections_in_use(), 200u);
 }

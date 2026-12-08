@@ -20,7 +20,7 @@ inline io::ipv4_address addr(std::uint8_t d) { return io::ipv4_address::from_oct
 struct sim_host {
   sim_host(sim::ethernet_segment& seg, time::clock_ref clk, io::mac_address mac,
            ip::interface_config ipc, std::uint64_t seed)
-      : port(seg, mac), tcp_mem(stack::tcp_memory_needed(config(mac, ipc, seed))),
+      : port(seg, mac), tcp_mem(sized_stack<>::tcp_memory_needed(config(mac, ipc, seed))),
         net(config(mac, ipc, seed), clk, tx, tcp_mem) {
     attach_device(net, port);
   }
@@ -38,7 +38,7 @@ struct sim_host {
   sim::packet_port port;
   fixed_buffer_pool<2048, 256> tx, rx;
   std::vector<std::byte> tcp_mem;
-  stack net;
+  sized_stack<> net;
   io::cancel_source stop;
   struct hook_t : detached_hook {
     sim_host* host = nullptr;

@@ -16,6 +16,8 @@
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <type_traits>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/panic.hpp>
 
@@ -54,23 +56,34 @@ struct op_table_stats {
   std::size_t exhausted = 0;
 };
 
-template <class Payload, std::size_t N>
+// N slots inside the table, or (N = std::dynamic_extent) slots in storage the owner
+// passes to the constructor, so the count can be a parameter of a class that is not a
+// template (uring::sized_ring).
+template <class Payload, std::size_t N = std::dynamic_extent>
 class op_table {
-  static_assert(N > 0 && N < 0xffffffffu);
+  static constexpr bool dynamic = N == std::dynamic_extent;
+  static_assert(dynamic || (N > 0 && N < 0xffffffffu));
 
 public:
   using slot = op_slot<Payload>;
 
-  op_table() noexcept {
-    for (std::uint32_t i = 0; i < N; ++i)
-      slots_[i].next_free = i + 1;
+  op_table() noexcept
+    requires(!dynamic)
+  {
+    link();
+  }
+  explicit op_table(std::span<slot> storage) noexcept
+    requires dynamic
+      : slots_(storage) {
+    VTR_ASSERT(!storage.empty() && storage.size() < 0xffffffffu);
+    link();
   }
   op_table(const op_table&) = delete;
   op_table& operator=(const op_table&) = delete;
 
   // nullptr when every slot is in use.
   [[nodiscard]] slot* allocate() noexcept {
-    if (free_ == N) {
+    if (free_ == slots_.size()) {
       ++stats_.exhausted;
       return nullptr;
     }
@@ -92,7 +105,7 @@ public:
 
   // The slot for `id` if it is still the same operation, else nullptr (stale).
   [[nodiscard]] slot* lookup(op_id id) noexcept {
-    if (id.index >= N)
+    if (id.index >= slots_.size())
       return nullptr;
     slot& s = slots_[id.index];
     if (s.generation != id.generation || s.state == slot_state::free)
@@ -144,7 +157,7 @@ public:
 
   [[nodiscard]] std::size_t in_use() const noexcept { return in_use_; }
   [[nodiscard]] const op_table_stats& stats() const noexcept { return stats_; }
-  static constexpr std::size_t capacity() noexcept { return N; }
+  [[nodiscard]] std::size_t capacity() const noexcept { return slots_.size(); }
 
   template <class F>
   void for_each_live(F&& f) {
@@ -154,7 +167,11 @@ public:
   }
 
 private:
-  std::array<slot, N> slots_{};
+  void link() noexcept {
+    for (std::uint32_t i = 0; i < slots_.size(); ++i)
+      slots_[i].next_free = i + 1;
+  }
+  std::conditional_t<dynamic, std::span<slot>, std::array<slot, dynamic ? 1 : N>> slots_{};
   std::uint32_t free_ = 0;
   std::size_t in_use_ = 0;
   op_table_stats stats_{};

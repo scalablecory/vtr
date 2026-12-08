@@ -35,7 +35,7 @@ vtr::task<void> serve(vtr::uring::tcp_listener& l) {
 } // namespace
 
 int main(int argc, char** argv) {
-  vtr::uring::ring ring;
+  vtr::uring::sized_ring<> ring;
   if (!ring.init()) {
     std::fprintf(stderr, "io_uring setup failed\n");
     return 1;

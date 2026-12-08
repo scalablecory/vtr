@@ -8,7 +8,9 @@ Untrusted input: none (the kernel parses the network; completions come from the 
 Footprint gate: `uring_footprint`, `m1_footprint_linux`, `m1_footprint_tap`
 
 ## Public API
-- `vtr/uring/ring.hpp`: `ring` (an `io::blocking_event_source`), `monotonic_clock`.
+- `vtr/uring/ring.hpp`: `ring` (an `io::blocking_event_source`), constructed as
+  `sized_ring<max_ops>` (operations in flight, default 1024; a submission past it fails
+  with `no_buffer_space`), `monotonic_clock`.
 - `vtr/uring/net.hpp`: `tcp_stream`, `tcp_listener`, `connect()`, `udp_socket` (with
   multicast options), `interface_address()`.
 - `vtr/uring/tap.hpp`: `tap_device`, a `packet_device` over `/dev/net/tun`.

@@ -11,6 +11,8 @@
 // root attaches.
 #pragma once
 
+#include <array>
+#include <bit>
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
@@ -122,18 +124,24 @@ struct wait_node : wake_hook, io::cancel_registration {
   bool canceled = false;
 };
 
+// Table sizes of a stack, chosen by the composition (`sized_stack<limits>`): the tables
+// are arrays in the sized_stack, so a composition pays for the slots it asks for. A zero
+// leaves that table out (no listeners in a client, no reassembly).
+struct stack_limits {
+  std::size_t connections = 32; // TCP connection slots (at most 16384)
+  std::size_t listeners = 8;    // TCP listening ports
+  std::size_t udp_sockets = 16;
+  std::size_t arp_pending = 16; // frames waiting for address resolution
+  std::size_t reassembly = 4;   // IPv4 datagrams being reassembled at once
+  std::size_t path_mtus = 8;    // destinations with a path MTU estimate (RFC 1191)
+};
+
 namespace detail {
-inline constexpr std::size_t max_connections = 32;
-inline constexpr std::size_t max_listeners = 8;
-inline constexpr std::size_t max_udp = 16;
 inline constexpr std::size_t udp_queue = 8;
 inline constexpr std::size_t accept_backlog = 8;
-inline constexpr std::size_t arp_pending = 16;
 inline constexpr std::size_t max_groups = 4;
-inline constexpr std::size_t max_reassembly = 4;
-// Path MTU estimates (RFC 1191): destinations remembered, and how long an estimate lasts
-// before the interface MTU is tried again (RFC 1191 6.3: about 10 minutes).
-inline constexpr std::size_t max_path_mtus = 8;
+// How long a path MTU estimate lasts before the interface MTU is tried again (RFC 1191
+// 6.3: about 10 minutes).
 inline constexpr time::duration path_mtu_age = time::seconds(600);
 // How soon blocked TCP output (no frame, device queue full) is tried again.
 inline constexpr time::duration tx_retry_delay = time::milliseconds(1);
@@ -361,19 +369,17 @@ public:
   // Transmits one frame (the lease's active region), taking ownership.
   using transmit_fn = io::result<void> (*)(void* ctx, vtr::lease frame) noexcept;
 
-  // `tcp_memory` must hold max_connections * (tcp_rx_buffer + tcp_tx_buffer) bytes;
-  // `tx_pool` supplies transmit frames (at least 1514 bytes each).
-  stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_pool,
-        std::span<std::byte> tcp_memory) noexcept;
+  // A stack is constructed as a sized_stack<limits>, which holds its tables; code that
+  // uses one takes `stack&`.
+  template <stack_limits L>
+  struct storage;
   stack(const stack&) = delete;
   ~stack();
-  static constexpr std::size_t tcp_memory_needed(std::uint32_t rx = default_tcp_buffer,
-                                                 std::uint32_t tx = default_tcp_buffer) noexcept {
-    return detail::max_connections * (std::size_t{rx} + tx);
+  static constexpr std::size_t tcp_memory_needed(std::size_t connections, std::uint32_t rx,
+                                                 std::uint32_t tx) noexcept {
+    return connections * (std::size_t{rx} + tx);
   }
-  static constexpr std::size_t tcp_memory_needed(const stack_config& c) noexcept {
-    return tcp_memory_needed(c.tcp_rx_buffer, c.tcp_tx_buffer);
-  }
+  [[nodiscard]] stack_limits limits() const noexcept;
 
   void attach(transmit_fn fn, void* ctx, io::packet_capabilities caps) noexcept;
   // One received frame.
@@ -475,7 +481,7 @@ private:
     std::int16_t listener = -1;
     time::instant opened{};                        // when the slot was taken (SYN eviction order)
     time::instant timer_at = time::instant::max(); // its key in the timer heap
-    std::int8_t heap_pos = -1;                     // index in timer_heap_, -1 if not there
+    std::int16_t heap_pos = -1;                    // index in timer_heap_, -1 if not there
     bool indexed = false;                          // in the 4-tuple index
     bool in_use = false;
     bool attached = false;       // an application handle refers to it
@@ -529,6 +535,29 @@ private:
     vtr::lease frame; // complete Ethernet frame missing only the destination MAC
     io::ipv4_address next_hop{};
   };
+  struct path_mtu_entry {
+    io::ipv4_address dst{};
+    std::uint16_t mtu = 0; // 0: unused
+    time::instant expires = time::instant::max();
+  };
+  // The tables, in storage the sized_stack owns.
+  struct tables {
+    std::span<conn_slot> conns;
+    std::span<std::int16_t> conn_index;  // a power of two, at least twice conns
+    std::span<std::uint16_t> timer_heap; // as many as conns
+    std::span<std::uint16_t> due;        // as many as conns (scratch for service_timers)
+    std::span<listener_slot> listeners;
+    std::span<udp_slot> udps;
+    std::span<pending_frame> pending;
+    std::span<reasm_slot> reasm;
+    std::span<path_mtu_entry> path_mtus;
+  };
+
+protected:
+  // `tcp_memory` must hold tcp_memory_needed(connections, tcp_rx_buffer, tcp_tx_buffer)
+  // bytes; `tx_pool` supplies transmit frames (at least 1514 bytes each).
+  stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_pool,
+        std::span<std::byte> tcp_memory, const tables& t) noexcept;
 
 public:
   class connect_awaiter {
@@ -649,21 +678,20 @@ private:
   bool rx_l4_ok_ = false; // the frame being processed came with a device-checked checksum
   ethernet::neighbor_cache<16> arp_;
   static constexpr unsigned tcp_r1 = 3; // retransmissions before negative advice
-  pending_frame pending_[detail::arp_pending]{};
-  conn_slot conns_[detail::max_connections]{};
-  static constexpr std::size_t index_size = 2 * detail::max_connections; // a power of two
-  static_assert((index_size & (index_size - 1)) == 0 && detail::max_connections < 127);
-  std::int8_t conn_index_[index_size]; // slot numbers, -1 empty; set in the constructor
-  std::uint8_t timer_heap_[detail::max_connections]{};
-  std::uint8_t heap_size_ = 0;
-  listener_slot listeners_[detail::max_listeners]{};
-  udp_slot udps_[detail::max_udp]{};
+  std::span<pending_frame> pending_;
+  std::span<conn_slot> conns_;
+  std::span<std::int16_t> conn_index_; // slot numbers, -1 empty; set in the constructor
+  std::span<std::uint16_t> timer_heap_;
+  std::span<std::uint16_t> due_;
+  std::uint16_t heap_size_ = 0;
+  std::span<listener_slot> listeners_;
+  std::span<udp_slot> udps_;
   group_slot groups_[detail::max_groups]{};
   time::instant igmpv1_querier_until_{};
   random::generator rng_;
   tcp::challenge_limiter challenge_{};
   buffer_pool* reasm_pool_ = nullptr;
-  reasm_slot reasm_[detail::max_reassembly]{};
+  std::span<reasm_slot> reasm_;
   // ICMP error token bucket, in tokens scaled by 1000 for sub-token refill.
   std::uint64_t icmp_tokens_ = 0;
   time::instant icmp_refill_{};
@@ -679,12 +707,7 @@ private:
   // While set, TCP output waits for this retry instead of taking segments it may not be
   // able to send (no frame, or the device queue full).
   time::instant tx_retry_at_ = time::instant::max();
-  struct path_mtu_entry {
-    io::ipv4_address dst{};
-    std::uint16_t mtu = 0; // 0: unused
-    time::instant expires = time::instant::max();
-  };
-  path_mtu_entry path_mtus_[detail::max_path_mtus]{};
+  std::span<path_mtu_entry> path_mtus_;
   std::uint16_t ip_id_ = 1;
   std::uint16_t port_counter_ = 0;
   io::ipv4_address probing_{};
@@ -693,5 +716,42 @@ private:
   stack_stats closed_tcp_{};    // TCP counters of released connections
 };
 static_assert(io::event_source<stack>);
+
+template <stack_limits L>
+struct stack::storage {
+  static_assert(L.connections <= 16384, "slot numbers are 16-bit");
+  static_assert(L.listeners < 0x7fff && L.udp_sockets < 0xffff);
+  static constexpr std::size_t index_size = L.connections ? std::bit_ceil(2 * L.connections) : 0;
+  std::array<conn_slot, L.connections> conns{};
+  std::array<std::int16_t, index_size> conn_index{};
+  std::array<std::uint16_t, L.connections> timer_heap{};
+  std::array<std::uint16_t, L.connections> due{};
+  std::array<listener_slot, L.listeners> listeners{};
+  std::array<udp_slot, L.udp_sockets> udps{};
+  std::array<pending_frame, L.arp_pending> pending{};
+  std::array<reasm_slot, L.reassembly> reasm{};
+  std::array<path_mtu_entry, L.path_mtus> path_mtus{};
+  tables view() noexcept {
+    return {conns, conn_index, timer_heap, due, listeners, udps, pending, reasm, path_mtus};
+  }
+};
+
+// A stack with its tables, sized by `L`. Construct this; pass it on as `stack&`.
+template <stack_limits L = stack_limits{}>
+class sized_stack : private stack::storage<L>, public stack {
+public:
+  static constexpr stack_limits limits_v = L;
+  // `tcp_memory` must hold tcp_memory_needed(cfg) bytes.
+  sized_stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_pool,
+              std::span<std::byte> tcp_memory) noexcept
+      : stack::storage<L>{}, stack(cfg, clock, tx_pool, tcp_memory, this->view()) {}
+  static constexpr std::size_t tcp_memory_needed(std::uint32_t rx = default_tcp_buffer,
+                                                 std::uint32_t tx = default_tcp_buffer) noexcept {
+    return stack::tcp_memory_needed(L.connections, rx, tx);
+  }
+  static constexpr std::size_t tcp_memory_needed(const stack_config& c) noexcept {
+    return tcp_memory_needed(c.tcp_rx_buffer, c.tcp_tx_buffer);
+  }
+};
 
 } // namespace vtr::net

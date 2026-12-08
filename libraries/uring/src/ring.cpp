@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
@@ -94,7 +95,10 @@ io::result<void> ring::init(unsigned entries) noexcept {
   for (std::uint32_t flags : attempts) {
     std::memset(&p, 0, sizeof p);
     p.flags = flags | IORING_SETUP_SUBMIT_ALL;
-    p.cq_entries = static_cast<std::uint32_t>(max_ops) * 2;
+    // Twice the operations that can be in flight (with cancels), and never fewer than the
+    // submission queue (the kernel refuses a smaller CQ).
+    p.cq_entries =
+        std::max(static_cast<std::uint32_t>(table_.capacity()) * 2, std::bit_ceil(entries));
     p.flags |= IORING_SETUP_CQSIZE;
     fd_ = static_cast<int>(::syscall(__NR_io_uring_setup, entries, &p));
     if (fd_ >= 0) {

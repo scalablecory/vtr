@@ -439,7 +439,7 @@ task<void> api_errors(sim_network& n, bool* steps) {
     std::vector<net::tcp_listener> ls;
     io::error last{};
     for (std::uint16_t p = 1000;
-         p < 1000 + static_cast<std::uint16_t>(net::detail::max_listeners) + 1; ++p) {
+         p < 1000 + static_cast<std::uint16_t>(net::stack_limits{}.listeners) + 1; ++p) {
       auto l = b.tcp_listen(p);
       if (!l) {
         last = l.error();
@@ -449,8 +449,8 @@ task<void> api_errors(sim_network& n, bool* steps) {
     }
     std::vector<net::udp_socket> us;
     io::error last_udp{};
-    for (std::uint16_t p = 2000; p < 2000 + static_cast<std::uint16_t>(net::detail::max_udp) + 1;
-         ++p) {
+    for (std::uint16_t p = 2000;
+         p < 2000 + static_cast<std::uint16_t>(net::stack_limits{}.udp_sockets) + 1; ++p) {
       auto u = b.udp_bind(p);
       if (!u) {
         last_udp = u.error();

@@ -17,6 +17,7 @@
 //     pool, slot, timer and task counts sampled at quiet points on day 1 and day 7 must be
 //     equal.
 #include "app.hpp"
+#include "native.hpp"
 #include "report_net.hpp"
 #include "sim_device.hpp"
 #include "sim_network.hpp"
@@ -95,7 +96,8 @@ struct app_host {
     VTR_ASSERT(nic.init(*dev, dma, mem, nic_rx_pool, nc).has_value());
     net::stack_config cfg{.secret = random::key{rng.next(), rng.next()}};
     cfg.mac = mac;
-    tcp_mem.resize(net::stack::tcp_memory_needed(cfg));
+    apply_native_buffers(cfg);
+    tcp_mem.resize(native_stack::tcp_memory_needed(cfg));
     st.emplace(cfg, time::clock_ref(n.clock), tx_pool, tcp_mem);
     net::attach_device(*st, nic);
     st->enable_reassembly(reasm_pool);
@@ -138,7 +140,7 @@ struct app_host {
   fixed_buffer_pool<2048, 256> tx_pool;
   fixed_buffer_pool<2048, 160> nic_rx_pool; // posted to the device
   fixed_buffer_pool<2048, 128> rx_pool;     // swapped in by the receive loop
-  fixed_buffer_pool<9216, 4> reasm_pool;
+  fixed_buffer_pool<9216, native_limits.reassembly> reasm_pool;
   fixed_buffer_pool<2048, 64> bridge_pool;
   sim::packet_port port;
   random::generator rng;
@@ -148,7 +150,7 @@ struct app_host {
   std::vector<std::byte> dma_mem;
   nic_type nic;
   std::vector<std::byte> tcp_mem;
-  std::optional<net::stack> st;
+  std::optional<native_stack> st;
   std::optional<net::tcp_listener> listener;
   std::optional<net::udp_socket> mdns, dhcp_sock;
   std::optional<net::dhcp_host_adapter> adapter;
@@ -881,6 +883,15 @@ TEST_CASE("m1-sim: /stats reports every library's counters") {
   if (got.find("tcp.retransmissions") == got.npos || std::getenv("SHOW"))
     std::printf("  /stats response:\n%s\n", got.c_str());
   REQUIRE(got.starts_with("HTTP/1.1 200 OK\r\n"));
+  // The app's 128 KiB receive buffer is advertised with a window scale (RFC 7323): its
+  // connections (those in TIME-WAIT now) scaled the windows they advertised. With the old
+  // 16 KiB buffer the shift was 0 and the scaling code never ran in a composition.
+  unsigned scaled = 0, unscaled = 0;
+  w.app->st->for_each_connection([&](const tcp::connection& conn, auto, auto) {
+    ++(conn.receive_shift() == 2 ? scaled : unscaled); // 131072 >> 2 fits in 16 bits
+  });
+  CHECK(scaled > 0u);
+  CHECK_EQ(unscaled, 0u);
   CHECK(got.find("truncated") == got.npos); // it fits in one response buffer
   for (const char* key :
        {"\nhttp.requests ", "\nmdns.queries ", "\nnet.rx_frames ", "\ntcp.retransmissions ",
