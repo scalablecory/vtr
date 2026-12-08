@@ -84,11 +84,46 @@ struct packet_fixture {
 
 } // namespace
 
-TEST_CASE("sim: stream contract, ideal link") {
+namespace {
+// One stream contract case on a fresh fixture over an ideal link.
+bool stream_case(const char* name) {
   stream_fixture f(1, {});
-  auto r = io::testing::run_stream_contract(f);
+  auto r = io::testing::run_stream_case(f, name);
   print(r);
-  CHECK(r.ok());
+  return r.ok();
+}
+bool datagram_case(const char* name) {
+  datagram_fixture f;
+  auto r = io::testing::run_datagram_case(f, name);
+  print(r);
+  return r.ok();
+}
+} // namespace
+
+// The stream contract over an ideal link, one test case per contract case.
+TEST_CASE("sim: stream contract: written bytes arrive intact") { CHECK(stream_case("transfer")); }
+TEST_CASE("sim: stream contract: a bulk transfer arrives complete and in order") {
+  CHECK(stream_case("bulk"));
+}
+TEST_CASE("sim: stream contract: both directions at once") { CHECK(stream_case("full_duplex")); }
+TEST_CASE("sim: stream contract: sends of owned buffers arrive in order") {
+  CHECK(stream_case("owned_sends"));
+}
+TEST_CASE("sim: stream contract: a half close gives EOF; the other direction goes on") {
+  CHECK(stream_case("eof_and_half_close"));
+}
+TEST_CASE("sim: stream contract: a canceled read returns its buffer; the stream goes on") {
+  CHECK(stream_case("cancel_pending_read"));
+}
+TEST_CASE("sim: stream contract: a read with a canceled token completes canceled") {
+  CHECK(stream_case("precanceled"));
+}
+TEST_CASE("sim: stream contract: the peer's close gives EOF or a reset") {
+  CHECK(stream_case("peer_close_gives_eof"));
+}
+TEST_CASE("sim: stream contract: an unknown case name is reported, not passed") {
+  stream_fixture f(1, {});
+  CHECK(!io::testing::run_stream_case(f, "no such case").ok());
 }
 
 TEST_CASE("sim: stream contract, chunked deliveries and partial writes") {
@@ -100,11 +135,22 @@ TEST_CASE("sim: stream contract, chunked deliveries and partial writes") {
   }
 }
 
-TEST_CASE("sim: datagram contract") {
+// The datagram contract, one test case per contract case.
+TEST_CASE("sim: datagram contract: a datagram and its reply to the reported source") {
+  CHECK(datagram_case("roundtrip"));
+}
+TEST_CASE("sim: datagram contract: message boundaries are kept") {
+  CHECK(datagram_case("boundaries"));
+}
+TEST_CASE("sim: datagram contract: a datagram larger than the buffer is truncated, and says so") {
+  CHECK(datagram_case("truncation"));
+}
+TEST_CASE("sim: datagram contract: a canceled receive returns its buffer") {
+  CHECK(datagram_case("cancel_receive"));
+}
+TEST_CASE("sim: datagram contract: an unknown case name is reported, not passed") {
   datagram_fixture f;
-  auto r = io::testing::run_datagram_contract(f);
-  print(r);
-  CHECK(r.ok());
+  CHECK(!io::testing::run_datagram_case(f, "no such case").ok());
 }
 
 // The packet contract, one test case per contract case.

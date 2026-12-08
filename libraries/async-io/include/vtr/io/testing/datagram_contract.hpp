@@ -9,6 +9,8 @@
 #pragma once
 
 #include <cstring>
+#include <iterator>
+#include <string_view>
 #include <utility>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/concepts.hpp>
@@ -103,8 +105,13 @@ vtr::task<void> cancel_receive(F& f, report& r) {
 
 } // namespace datagram_cases
 
+// The cases by name, for a test file that gives each its own test case
+// (run_datagram_case) or runs them all in order (run_datagram_contract).
+inline constexpr const char* datagram_case_names[] = {"roundtrip", "boundaries", "truncation",
+                                                      "cancel_receive"};
+
 template <class F>
-report run_datagram_contract(F& f) {
+report run_datagram_case(F& f, std::string_view name) {
   using namespace datagram_cases;
   struct entry {
     const char* name;
@@ -116,16 +123,26 @@ report run_datagram_contract(F& f) {
       {"truncation", &truncation<F>},
       {"cancel_receive", &cancel_receive<F>},
   };
+  static_assert(std::size(cases) == std::size(datagram_case_names));
+  report r;
   for (const auto& c : cases) {
-    report r;
+    if (name != c.name)
+      continue;
     r.suite_case = c.name;
-    if (!f.run(c.fn(f, r))) {
+    if (!f.run(c.fn(f, r)))
       r.expr = "did not complete (stall or timeout)";
-      return r;
-    }
-    if (!r.ok())
-      return r;
+    return r;
   }
+  r.suite_case = "unknown case";
+  r.expr = "no datagram contract case of that name";
+  return r;
+}
+
+template <class F>
+report run_datagram_contract(F& f) {
+  for (const char* name : datagram_case_names)
+    if (report r = run_datagram_case(f, name); !r.ok())
+      return r;
   return {};
 }
 

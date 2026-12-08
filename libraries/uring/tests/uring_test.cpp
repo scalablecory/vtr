@@ -104,19 +104,59 @@ TEST_CASE("uring: ring setup reports features") {
   std::fprintf(stderr, "  setup flags %#x, features %#x\n", r.setup_flags(), r.features());
 }
 
-TEST_CASE("uring: TCP passes the stream contract") {
+namespace {
+// One stream contract case over kernel TCP on a fresh ring; it must leave no operation
+// in flight.
+bool tcp_case(const char* name) {
   stream_fixture f;
-  auto r = io::testing::run_stream_contract(f);
+  auto r = io::testing::run_stream_case(f, name);
   print(r);
-  CHECK(r.ok());
-  CHECK_EQ(f.r.table().in_use(), 0u);
+  return r.ok() && f.r.table().in_use() == 0;
+}
+bool udp_case(const char* name) {
+  datagram_fixture f;
+  auto r = io::testing::run_datagram_case(f, name);
+  print(r);
+  return r.ok();
+}
+} // namespace
+
+// The stream contract over TCP, one test case per contract case.
+TEST_CASE("uring: TCP stream contract: written bytes arrive intact") {
+  CHECK(tcp_case("transfer"));
+}
+TEST_CASE("uring: TCP stream contract: a bulk transfer arrives complete and in order") {
+  CHECK(tcp_case("bulk"));
+}
+TEST_CASE("uring: TCP stream contract: both directions at once") { CHECK(tcp_case("full_duplex")); }
+TEST_CASE("uring: TCP stream contract: sends of owned buffers arrive in order") {
+  CHECK(tcp_case("owned_sends"));
+}
+TEST_CASE("uring: TCP stream contract: a half close gives EOF; the other direction goes on") {
+  CHECK(tcp_case("eof_and_half_close"));
+}
+TEST_CASE("uring: TCP stream contract: a canceled read returns its buffer; the stream goes on") {
+  CHECK(tcp_case("cancel_pending_read"));
+}
+TEST_CASE("uring: TCP stream contract: a read with a canceled token completes canceled") {
+  CHECK(tcp_case("precanceled"));
+}
+TEST_CASE("uring: TCP stream contract: the peer's close gives EOF or a reset") {
+  CHECK(tcp_case("peer_close_gives_eof"));
 }
 
-TEST_CASE("uring: UDP passes the datagram contract") {
-  datagram_fixture f;
-  auto r = io::testing::run_datagram_contract(f);
-  print(r);
-  CHECK(r.ok());
+// The datagram contract over UDP, one test case per contract case.
+TEST_CASE("uring: UDP datagram contract: a datagram and its reply to the reported source") {
+  CHECK(udp_case("roundtrip"));
+}
+TEST_CASE("uring: UDP datagram contract: message boundaries are kept") {
+  CHECK(udp_case("boundaries"));
+}
+TEST_CASE("uring: UDP datagram contract: a datagram larger than the buffer is truncated") {
+  CHECK(udp_case("truncation"));
+}
+TEST_CASE("uring: UDP datagram contract: a canceled receive returns its buffer") {
+  CHECK(udp_case("cancel_receive"));
 }
 
 TEST_CASE("uring: monotonic clock passes the clock contract") {

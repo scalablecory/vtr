@@ -101,19 +101,74 @@ struct datagram_fixture {
 };
 } // namespace
 
-TEST_CASE("netstack: native UDP passes the datagram contract") {
+namespace {
+// One contract case on a fresh simulated network over an ideal link.
+bool udp_case(const char* name) {
   datagram_fixture f;
-  auto r = io::testing::run_datagram_contract(f);
+  auto r = io::testing::run_datagram_case(f, name);
+  print(r);
+  return r.ok();
+}
+bool tcp_case(const char* name) {
+  stream_fixture f;
+  auto r = io::testing::run_stream_case(f, name);
+  print(r);
+  return r.ok();
+}
+} // namespace
+
+// The datagram contract over native UDP, one test case per contract case.
+TEST_CASE("netstack: UDP datagram contract: a datagram and its reply to the reported source") {
+  CHECK(udp_case("roundtrip"));
+}
+TEST_CASE("netstack: UDP datagram contract: message boundaries are kept") {
+  CHECK(udp_case("boundaries"));
+}
+TEST_CASE("netstack: UDP datagram contract: a datagram larger than the buffer is truncated") {
+  CHECK(udp_case("truncation"));
+}
+TEST_CASE("netstack: UDP datagram contract: a canceled receive returns its buffer") {
+  CHECK(udp_case("cancel_receive"));
+}
+TEST_CASE("netstack: the first datagram to a new neighbour is sent after ARP resolves it") {
+  datagram_fixture f;
+  auto r = io::testing::run_datagram_case(f, "roundtrip");
   print(r);
   CHECK(r.ok());
   CHECK(f.n.hosts[0]->net.stats().arp_requests >= 1u);
 }
 
-TEST_CASE("netstack: native TCP passes the stream contract") {
+// The stream contract over native TCP, one test case per contract case.
+TEST_CASE("netstack: TCP stream contract: written bytes arrive intact") {
+  CHECK(tcp_case("transfer"));
+}
+TEST_CASE("netstack: TCP stream contract: a bulk transfer arrives complete and in order") {
+  CHECK(tcp_case("bulk"));
+}
+TEST_CASE("netstack: TCP stream contract: both directions at once") {
+  CHECK(tcp_case("full_duplex"));
+}
+TEST_CASE("netstack: TCP stream contract: sends of owned buffers arrive in order") {
+  CHECK(tcp_case("owned_sends"));
+}
+TEST_CASE("netstack: TCP stream contract: a half close gives EOF; the other direction goes on") {
+  CHECK(tcp_case("eof_and_half_close"));
+}
+TEST_CASE("netstack: TCP stream contract: a canceled read returns its buffer; the stream goes on") {
+  CHECK(tcp_case("cancel_pending_read"));
+}
+TEST_CASE("netstack: TCP stream contract: a read with a canceled token completes canceled") {
+  CHECK(tcp_case("precanceled"));
+}
+TEST_CASE("netstack: TCP stream contract: the peer's close gives EOF or a reset") {
+  CHECK(tcp_case("peer_close_gives_eof"));
+}
+
+TEST_CASE("netstack: TCP counters add up over released and live connections") {
   stream_fixture f;
   auto r = io::testing::run_stream_contract(f);
   print(r);
-  CHECK(r.ok());
+  REQUIRE(r.ok());
   // TCP counters are summed over released and live connections.
   const auto& s0 = f.n.hosts[0]->net.stats();
   const auto& s1 = f.n.hosts[1]->net.stats();

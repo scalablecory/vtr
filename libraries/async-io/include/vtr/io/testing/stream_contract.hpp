@@ -8,6 +8,8 @@
 #pragma once
 
 #include <cstring>
+#include <iterator>
+#include <string_view>
 #include <utility>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/concepts.hpp>
@@ -225,8 +227,15 @@ vtr::task<void> peer_close_gives_eof(F& f, report& r) {
 
 } // namespace stream_cases
 
+// The cases by name, for a test file that gives each its own test case (run_stream_case)
+// or runs them all in order (run_stream_contract).
+inline constexpr const char* stream_case_names[] = {"transfer",           "bulk",
+                                                    "full_duplex",        "owned_sends",
+                                                    "eof_and_half_close", "cancel_pending_read",
+                                                    "precanceled",        "peer_close_gives_eof"};
+
 template <class F>
-report run_stream_contract(F& f) {
+report run_stream_case(F& f, std::string_view name) {
   using namespace stream_cases;
   struct entry {
     const char* name;
@@ -242,16 +251,26 @@ report run_stream_contract(F& f) {
       {"precanceled", &precanceled<F>},
       {"peer_close_gives_eof", &peer_close_gives_eof<F>},
   };
+  static_assert(std::size(cases) == std::size(stream_case_names));
+  report r;
   for (const auto& c : cases) {
-    report r;
+    if (name != c.name)
+      continue;
     r.suite_case = c.name;
-    if (!f.run(c.fn(f, r))) {
+    if (!f.run(c.fn(f, r)))
       r.expr = "did not complete (stall or timeout)";
-      return r;
-    }
-    if (!r.ok())
-      return r;
+    return r;
   }
+  r.suite_case = "unknown case";
+  r.expr = "no stream contract case of that name";
+  return r;
+}
+
+template <class F>
+report run_stream_contract(F& f) {
+  for (const char* name : stream_case_names)
+    if (report r = run_stream_case(f, name); !r.ok())
+      return r;
   return {};
 }
 
