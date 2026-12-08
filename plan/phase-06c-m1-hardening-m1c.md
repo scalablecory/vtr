@@ -70,9 +70,12 @@ Confirmed or reasoned from the code; each needs its failing test before the fix.
       Done 2026-12-07: they are reset with the backlog (so are completed connections a
       full backlog had not taken). `netstack_ipv4_test` "closing a listener resets its
       half-open connections" fails without it.
-- [ ] **netstack: no ICMP echo reply for requests over 1480 bytes** (`stack.cpp:800`).
+- [x] **netstack: no ICMP echo reply for requests over 1480 bytes** (`stack.cpp:800`).
       Reply through reassembly-sized buffers or truncate as RFC 1122 3.2.2.6 allows; fix
       the matrix row either way.
+      Done 2026-12-07: truncated to one frame (3.2.2.6 makes truncation a MUST when
+      fragmentation on send is not implemented, which it is not). `netstack_ipv4_test` "an
+      echo request larger than a frame gets a truncated reply"; rfc1122.md row 59.
 - [ ] **netstack: `write_awaiter` reports `canceled` on a spurious wake.**
 - [ ] **uring: `flush()` spins forever on a persistent errno** and reaps (resuming
       coroutines) re-entrantly from inside `sqe()` (`ring.cpp:196`); a cancel is dropped

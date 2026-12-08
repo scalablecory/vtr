@@ -5,6 +5,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 ## Unreleased (phase 6c, milestone M1c)
 
 - Fix: closing a listener left its half-open connections (and completed ones a full backlog had not taken) owned by no one, never reclaimed once they completed. They are now reset with the backlog.
+- Fix: an ICMP echo request larger than one frame (reassembled) got no reply; the reply is now truncated to one frame (RFC 1122 3.2.2.6).
 
 ## 0.2.0 (2026-12-07, milestone M1b)
 

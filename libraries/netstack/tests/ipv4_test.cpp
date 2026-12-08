@@ -142,6 +142,47 @@ TEST_CASE("netstack-ipv4: fragmented UDP is reassembled in any order") {
   CHECK_EQ(reasm.available(), 4u); // the lease went back after delivery
 }
 
+TEST_CASE("netstack-ipv4: an echo request larger than a frame gets a truncated reply") {
+  // RFC 1122 3.2.2.6: without fragmentation on send, the reply MUST be truncated to the
+  // maximum transmission size and sent.
+  fixed_buffer_pool<4096, 4> reasm;
+  sim_network n(12);
+  auto& h = n.add_host(2);
+  h.net.enable_reassembly(reasm);
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  std::vector<std::byte> echo(8 + 3000);
+  echo[0] = std::byte{ip::icmp::echo_request};
+  store_be16(echo.data() + 4, 0x1234); // identifier
+  store_be16(echo.data() + 6, 7);      // sequence
+  for (std::size_t i = 8; i < echo.size(); ++i)
+    echo[i] = static_cast<std::byte>(i * 7);
+  store_be16(echo.data() + 2, ip::checksum(echo));
+  const std::span<const std::byte> d(echo);
+  peer.captured.clear();
+  peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, d.first(1480), 9, 0, true));
+  peer.send(
+      ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, d.subspan(1480, 1480), 9, 185, true));
+  peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, d.subspan(2960), 9, 370, false));
+  advance(n, milliseconds(5));
+  REQUIRE(peer.count(ethernet::type_ipv4, ip::proto::icmp, ip::icmp::echo_reply) == 1u);
+  for (auto& f : peer.captured) {
+    if (f.size() < 34 || std::to_integer<std::uint8_t>(f[23]) != ip::proto::icmp)
+      continue;
+    const auto reply = std::span<const std::byte>(f).subspan(34);
+    CHECK_EQ(load_be16(f.data() + 16), 1500u); // IP total length: one full frame
+    CHECK_EQ(reply.size(), 1480u);
+    CHECK_EQ(ip::checksum(reply), 0u);
+    CHECK_EQ(load_be16(reply.data() + 4), 0x1234u);
+    CHECK_EQ(load_be16(reply.data() + 6), 7u);
+    CHECK(std::memcmp(reply.data() + 8, echo.data() + 8, 1472) == 0);
+  }
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
 TEST_CASE("netstack-ipv4: overlapping fragments discard the datagram; timeouts send ICMP") {
   fixed_buffer_pool<4096, 2> reasm; // outlives the stack
   sim_network n(12);

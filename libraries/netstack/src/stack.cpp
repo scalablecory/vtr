@@ -797,11 +797,14 @@ void stack::on_icmp(const ip::parsed& pk) noexcept {
   if (type != ip::icmp::echo_request)
     return; // other informational messages: silently discarded (RFC 1122 3.2.2)
   ++stats_.icmp_echo;
-  vtr::lease f = begin_ipv4(d.size());
+  // A request reassembled from fragments may not fit one frame. Fragmentation on send is
+  // not implemented, so the reply is truncated to the largest one (RFC 1122 3.2.2.6, MUST).
+  const std::size_t n = std::min(d.size(), max_frame - ethernet::header_size - ip::header_size);
+  vtr::lease f = begin_ipv4(n);
   if (f.empty())
     return;
-  auto out = f.append(static_cast<std::uint32_t>(d.size()));
-  std::memcpy(out.data(), d.data(), d.size());
+  auto out = f.append(static_cast<std::uint32_t>(n));
+  std::memcpy(out.data(), d.data(), n);
   out[0] = std::byte{ip::icmp::echo_reply};
   store_be16(out.data() + 2, 0);
   store_be16(out.data() + 2, ip::checksum(out));
