@@ -32,9 +32,27 @@ interop test), `drivers/virtio` (driver with a simulated device).
 - Secrets and seeds (ISNs, IDs, probe delays, xids) come from a caller-supplied entropy
   source. A config field for one has no default value, so forgetting it fails to compile.
 - Anything that holds a buffer across `co_await` owns it (lease), not borrows it.
+- Failures are not timeouts. A retry loop (accept, receive, send, pool acquire) suspends
+  on every failure, not only when its timer expires; "returns nullopt on timeout or error"
+  followed by a loop is a spin. Device waits are bounded. Drops are counted.
+- A `Timers::deadline` can fail to arm when the timer heap is full: check `active()` where
+  the timeout is a protection (slow senders), and count the failure.
+- Coroutines on a per-request or per-packet path take a frame resource
+  (`std::allocator_arg`, `coro/frame.hpp`) from the composition, or the README states the
+  frames per operation and where they come from.
+- Sequence, window and counter arithmetic is checked at the limit of its type (clamp cwnd,
+  wrap sequence numbers through the comparison helpers).
+- Comments state what the code does now. When behaviour changes, fix the header comment,
+  the README and the matrix row in the same commit.
 
 ## 3. Tests (all in the same change as the code)
-- Unit tests with the in-tree harness (`TEST_CASE`, `CHECK_EQ`, `REQUIRE`).
+- Unit tests with the in-tree harness (`TEST_CASE`, `CHECK_EQ`, `REQUIRE`). One behaviour
+  per `TEST_CASE`, named for it, so a matrix row can cite it and a failure says what broke.
+- For every exchange with a peer, a test for each thing the peer may do: accept, refuse,
+  answer late, answer twice, never answer.
+- For every resource: a test with it exhausted (pool of zero, full queue, full timer heap)
+  and with the operation failing every time; the test bounds the steps taken, so a spin
+  fails instead of hanging.
 - Network behaviour: the deterministic simulator. Use `libraries/netstack/tests/sim_network.hpp`
   for anything above Ethernet, with loss, reordering and corruption cases and fixed seeds.
 - Implementations of an I/O abstraction pass the shared contract suite in
@@ -79,7 +97,10 @@ If a composition selects the library, add or extend a footprint gate
 - `README.md`: status line (`Status: experimental (0.1.0).`), purpose, API entry points, ownership/cancellation/allocation,
   "Not supported" list, "Verification" list. Copy the shape of `libraries/dhcp/README.md`.
 - Standards implemented: a dated row in `research/protocols/standards.md`, deviations
-  stated.
+  stated. Compliance matrix rows are written by hand from the code and its tests, one at
+  a time, with the status vocabulary of `plan/rules.md`; never generated in bulk. Query a
+  matrix with grep for the section, don't print it.
+- Before the item is ticked: the `adversarial-review` skill, in a fresh session.
 - A decision record in `design/decisions/` for any policy or cost with alternatives,
   plus a row in its index.
 - The checkbox in `plan/phase-NN-*.md`, and the status row and "Last updated" in

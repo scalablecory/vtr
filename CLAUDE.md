@@ -119,12 +119,32 @@ cross-library work.
 
 - **Read before calling.** Open the header of an API before writing a call to it
   (signature, parameter types, ownership). Don't write calls from memory.
-- **Files through the file tools.** Read files with Read and change them with Edit or
-  Write. Don't write or patch source with shell heredocs, `sed -i` or Python scripts:
-  doing so pushes whole files through the context and skips exact-match edits.
-- **Build and test through `tools/check.py`**, not ad-hoc `cmake | grep | tail` pipelines:
-  it prints one line per step, a short excerpt on failure and the log path. Read the log
-  only when the excerpt is not enough.
+- **Files through the file tools.** Change files with Edit or Write, never with shell
+  heredocs, `sed -i`, `tee` or Python patch scripts: those show the owner no diff, leave no
+  checkpoint and cost more context than the edit. A hook
+  (`tools/hooks/no_shell_edits.py`) refuses them. Edit needs no prior Read inside the
+  working directory, including after a context compaction: when you know the exact text
+  (from grep, or an earlier read), edit directly. Read part of a file with Read
+  `offset`/`limit`, not `sed -n` or `cat`.
+- **Build and test through `tools/check.py`**, not direct `cmake`, `ctest` or
+  `cmake | grep | tail` pipelines: it prints one line per step, a short excerpt on failure
+  and the log path. Read the log only when the excerpt is not enough. Don't guess names:
+  `ctest --preset P -N` lists tests, and `git ls-files` finds headers.
+- **Keep output out of the context.** Don't print whole documents, RFC tables, captures
+  or logs: grep for the rows you need or Read a range. A command expected to print more
+  than a screen is filtered or written to `build/` and queried.
+- **Long jobs run in the background and report when done.** Start CI stages, fuzz
+  campaigns, soaks and QEMU runs with `run_in_background`, carry on with other work, and
+  act on the completion notice. Never `sleep N; cat log` to poll, and don't start a job
+  that outlives its timeout in the foreground.
+- **One plan item per session.** Work one checklist item of a phase file to the
+  definition of implemented, commit it, and stop there; the next item starts in a fresh
+  session (`/clear`). A goal that spans a milestone runs at the context ceiling, compacts
+  repeatedly and forgets these rules; say so if asked for one, and propose the item list.
+- **Failures are not timeouts.** A loop that retries (accept, receive, send, acquire)
+  suspends on every failure, not only on expiry of its timer; an error from a socket or an
+  empty pool must not turn into a spin on the single core. A wait on a device register has
+  a bound. Check `active()` on a deadline you rely on.
 - **Done means gated.** Before ticking a PLAN item for a library, run the gates in the
   `new-library` skill: the tests on linux-gcc, linux-clang (optimized) and linux-asan,
   the freestanding link probe for portable and driver code, `tools/check.py lint`
@@ -141,7 +161,9 @@ cross-library work.
 - **Instructions can be wrong.** When an instruction here or in a skill fails in practice,
   verify what actually happens and fix the instruction in the same commit as the work.
 - **Skills:** `new-library` (adding or finishing a library or driver: layout, gates,
-  docs) and `debug-network` (simulator first, then the namespace lab; known traps).
+  docs), `debug-network` (simulator first, then the namespace lab; known traps) and
+  `adversarial-review` (the fresh-session review required before a phase, milestone or
+  library is called implemented).
 
 ## Committing
 

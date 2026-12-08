@@ -72,6 +72,10 @@ It prints one line per step and keeps artifacts in `build/lab/<time>/`:
   a function the library needs: add it to `platforms/x86_64-uefi/src/runtime.cpp`.
   `freestanding_link_probe` catches these per library.
 
+- Lab, soak and QEMU runs are long: start them in the background and act on the
+  completion notice. Don't poll with `sleep`; don't read whole captures or serial logs
+  (grep them, or Read a range).
+
 ## 4. When it is fixed
 Add the regression test at the lowest level that shows it (simulator before lab), run
 `tools/check.py test` for the touched libraries plus the M1 tests
