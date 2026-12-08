@@ -259,7 +259,8 @@ struct connection_stats {
   std::uint64_t segments_in = 0, segments_out = 0, retransmissions = 0, timeouts = 0,
                 fast_retransmits = 0, dup_acks = 0, out_of_order = 0, bad_segments = 0,
                 challenge_acks = 0, challenge_acks_suppressed = 0, window_probes = 0,
-                delayed_acks = 0, nagle_holds = 0, keepalive_probes = 0, urgent_marks = 0;
+                delayed_acks = 0, nagle_holds = 0, keepalive_probes = 0, urgent_marks = 0,
+                direct_bytes = 0; // received bytes that went to an offered sink, not the ring
   time::duration srtt{}, rto{};
 };
 
@@ -298,6 +299,21 @@ public:
 
   // Application side.
   std::size_t read(std::span<std::byte> out) noexcept;
+  // A waiting reader's buffer: in-order data that arrives while the receive ring is empty
+  // is copied straight into it instead of through the ring (one copy instead of two).
+  // `take_sunk` returns how many bytes went there and withdraws the buffer; the buffer
+  // must stay valid until then. `reset` withdraws it too.
+  void offer_sink(std::span<std::byte> out) noexcept {
+    sink_ = out;
+    sunk_ = 0;
+  }
+  std::size_t take_sunk() noexcept {
+    const std::size_t n = sunk_;
+    sink_ = {};
+    sunk_ = 0;
+    return n;
+  }
+  [[nodiscard]] std::size_t sunk() const noexcept { return sunk_; }
   std::size_t write(std::span<const std::byte> in) noexcept;
   // Marks everything written so far as urgent: segments carrying it set URG with the
   // pointer at its end (RFC 6093 semantics).
@@ -355,6 +371,8 @@ private:
   config cfg_{};
   state state_ = state::closed;
   byte_ring rx_, tx_;
+  std::span<std::byte> sink_{};
+  std::size_t sunk_ = 0;
   cc_type cc_{};
 
   // send sequence space

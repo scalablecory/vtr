@@ -119,6 +119,8 @@ TEST_CASE("netstack: native TCP passes the stream contract") {
   // Segments reaching a released slot are not a connection's input, so `<=`.
   CHECK(s1.tcp_segments_in <= s0.tcp_segments_out);
   CHECK(s1.tcp_segments_in + 20 > s0.tcp_segments_out);
+  // Readers that were waiting took data straight from the segments, not through the ring.
+  CHECK(s0.tcp_direct_bytes + s1.tcp_direct_bytes > 0u);
 }
 
 TEST_CASE("netstack: native TCP passes the stream contract over a lossy, reordering link") {

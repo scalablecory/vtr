@@ -585,6 +585,15 @@ void connection::process_data(const segment& s, time::instant now) noexcept {
     if (!p.empty() && off < room) {
       p = p.first(std::min(p.size(), room - off));
       if (off == 0) {
+        if (rx_.size() == 0 && range_count_ == 0 && !sink_.empty()) {
+          const std::size_t n = std::min(p.size(), sink_.size());
+          std::memcpy(sink_.data(), p.data(), n);
+          sink_ = sink_.subspan(n);
+          sunk_ += n;
+          stats_.direct_bytes += n;
+          rcv_nxt_ += static_cast<std::uint32_t>(n);
+          p = p.subspan(n);
+        }
         rcv_nxt_ += static_cast<std::uint32_t>(rx_.push(p));
       } else {
         ++stats_.out_of_order;
@@ -950,6 +959,8 @@ void connection::abort() noexcept {
   rst_now_ = synchronized;
   rx_.clear();
   tx_.clear();
+  sink_ = {};
+  sunk_ = 0;
 }
 
 } // namespace vtr::tcp

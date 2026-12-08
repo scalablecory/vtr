@@ -47,7 +47,12 @@ memory passed at construction. Handles are (index, generation) pairs; operations
 handle whose slot was reused fail with `error::closed`. A closed stream finishes its
 connection in the background (FIN, TIME-WAIT); when every slot is busy, TIME-WAIT slots
 are reused. Received UDP datagrams keep their receive frame lease until read (8 per
-socket).
+socket). A TCP read that waits lends its lease's spare region to the connection, so
+in-order data arriving meanwhile skips the receive ring (`stack_stats::tcp_direct_bytes`);
+on the TAP composition this took bulk receive from 220 to 251 MB/s (best of six) and the
+app's median user CPU per 256 MiB from 0.62 to 0.50 s (2026-12-07, i7-4810MQ, shared
+machine). Destroying a read that already took data loses that data with its lease, as
+for any abandoned read.
 
 ## Cancellation
 All waits take tokens; canceled operations complete with `error::canceled`. Cancellation

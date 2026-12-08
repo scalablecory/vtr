@@ -29,7 +29,9 @@ offered, keep-alive off (2 h idle, 75 s interval, 9 probes when on). `set_nodela
 No allocation: each connection works in two caller-provided spans (receive and send rings),
 which are its independent memory budget. The receive ring bounds the advertised window and
 picks the window scale shift. A `challenge_limiter`, if given, is shared and must outlive
-the connections.
+the connections. `offer_sink` lends the connection a waiting reader's buffer: in-order data
+that arrives while the receive ring is empty is copied straight there (one copy instead of
+two; `connection_stats::direct_bytes`), and `take_sunk` withdraws it.
 
 ## Not supported
 SACK, timestamps and PAWS (phase 9), out-of-band urgent data, SYN cookies (the stack evicts

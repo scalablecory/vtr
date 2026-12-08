@@ -1087,7 +1087,7 @@ void stack::flush_conn(conn_slot& c) noexcept {
 void stack::after_change(conn_slot& c) noexcept {
   const auto& k = c.c;
   const bool dead = k.finished();
-  if (c.reader && (k.readable_bytes() > 0 || k.eof() || k.error() || dead))
+  if (c.reader && (k.sunk() > 0 || k.readable_bytes() > 0 || k.eof() || k.error() || dead))
     wake(c.reader);
   if (c.writer && (k.writable_bytes() > 0 || k.error() || !k.can_write()))
     wake(c.writer);
@@ -1131,6 +1131,7 @@ void add_tcp(stack_stats& to, const tcp::connection_stats& s) noexcept {
   to.tcp_out_of_order += s.out_of_order;
   to.tcp_bad_segments += s.bad_segments;
   to.tcp_keepalive_probes += s.keepalive_probes;
+  to.tcp_direct_bytes += s.direct_bytes;
 }
 } // namespace
 
@@ -1145,6 +1146,7 @@ const stack_stats& stack::stats() const noexcept {
   s.tcp_out_of_order = closed_tcp_.tcp_out_of_order;
   s.tcp_bad_segments = closed_tcp_.tcp_bad_segments;
   s.tcp_keepalive_probes = closed_tcp_.tcp_keepalive_probes;
+  s.tcp_direct_bytes = closed_tcp_.tcp_direct_bytes;
   for (const auto& c : conns_)
     if (c.in_use)
       add_tcp(s, c.c.stats());
@@ -1413,7 +1415,14 @@ io::ipv4_endpoint tcp_stream::local_endpoint() const noexcept {
   return c ? c->local : io::ipv4_endpoint{};
 }
 
-tcp_stream::read_awaiter::~read_awaiter() { stack::unregister_waiter(w_); }
+tcp_stream::read_awaiter::~read_awaiter() {
+  // Destroyed while suspended or before resuming: withdraw the sink (bytes already in it
+  // go with the lease, as with any read abandoned after it took data).
+  if (sink_offered_)
+    if (auto* c = s_ ? s_->conn(id_) : nullptr)
+      c->c.take_sunk();
+  stack::unregister_waiter(w_);
+}
 
 bool tcp_stream::read_awaiter::await_ready() noexcept {
   auto* c = s_ ? s_->conn(id_) : nullptr;
@@ -1424,7 +1433,12 @@ bool tcp_stream::read_awaiter::await_ready() noexcept {
 }
 
 bool tcp_stream::read_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
-  return s_->register_waiter(w_, s_->conn(id_)->reader, h, t_);
+  auto* c = s_->conn(id_);
+  if (!s_->register_waiter(w_, c->reader, h, t_))
+    return false;
+  c->c.offer_sink(l_.spare()); // in-order data skips the receive ring
+  sink_offered_ = true;
+  return true;
 }
 
 io::completion<std::size_t> tcp_stream::read_awaiter::await_resume() noexcept {
@@ -1432,9 +1446,13 @@ io::completion<std::size_t> tcp_stream::read_awaiter::await_resume() noexcept {
   if (!c)
     return {std::unexpected(io::error::closed), std::move(l_)};
   auto& k = c->c;
-  if (k.readable_bytes() > 0) {
-    const std::size_t n = k.read(l_.spare());
-    l_.commit(static_cast<std::uint32_t>(n));
+  // Bytes delivered straight into the lease come first: the ring was empty then.
+  const std::size_t direct = sink_offered_ ? k.take_sunk() : 0;
+  sink_offered_ = false;
+  l_.commit(static_cast<std::uint32_t>(direct));
+  if (direct > 0 || k.readable_bytes() > 0) {
+    const std::size_t n = direct + k.read(l_.spare());
+    l_.commit(static_cast<std::uint32_t>(n - direct));
     s_->flush_conn(*c); // window update
     return {n, std::move(l_)};
   }

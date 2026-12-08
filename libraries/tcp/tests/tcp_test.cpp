@@ -833,3 +833,45 @@ TEST_CASE("tcp: simultaneous open (RFC 9293 3.5, MUST-10)") {
   }));
   CHECK(got == data);
 }
+
+TEST_CASE("tcp: in-order data goes straight into an offered sink while the ring is empty") {
+  auto nd = test_config();
+  nd.nodelay = true; // the small tail is not held behind a lost segment
+  harness h(nd, test_config());
+  h.connect();
+  // 2,500 bytes: three segments of 1000, 1000 and 500. A 1,200-byte sink takes the first
+  // segment and part of the second; the rest goes to the ring, in order behind it.
+  std::vector<std::byte> sink(1200);
+  h.c[1].offer_sink(sink);
+  auto d = pattern(2500, 21);
+  h.c[0].write(d);
+  h.flush(0);
+  REQUIRE(h.run_until([&] { return h.c[1].sunk() + h.c[1].readable_bytes() == 2500; }));
+  CHECK_EQ(h.c[1].sunk(), 1200u);
+  CHECK_EQ(h.c[1].stats().direct_bytes, 1200u);
+  CHECK_EQ(h.c[1].readable_bytes(), 1300u);
+  CHECK_EQ(h.c[1].take_sunk(), 1200u);
+  CHECK_EQ(h.c[1].sunk(), 0u);
+  std::vector<std::byte> got(sink);
+  std::vector<std::byte> rest(1300);
+  CHECK_EQ(h.c[1].read(rest), 1300u);
+  got.insert(got.end(), rest.begin(), rest.end());
+  CHECK(got == d);
+  // With data in the ring, or for out-of-order data, the sink is not used.
+  h.c[1].offer_sink(sink);
+  h.w.drop_nth = h.w.sent_data + 1; // lose the next data segment from side 0
+  auto e = pattern(1500, 22);
+  h.c[0].write(e);
+  h.flush(0);
+  REQUIRE(h.run_until([&] { return h.c[1].stats().out_of_order > 0; }));
+  CHECK_EQ(h.c[1].sunk(), 0u);
+  REQUIRE(h.run_until([&] { return h.c[1].sunk() + h.c[1].readable_bytes() == 1500; }));
+  // The retransmitted first segment is in order with an empty ring: it may go to the sink,
+  // and the out-of-order rest follows in the ring.
+  const std::size_t direct = h.c[1].take_sunk();
+  std::vector<std::byte> got2(sink.begin(), sink.begin() + static_cast<std::ptrdiff_t>(direct));
+  std::vector<std::byte> rest2(1500 - direct);
+  CHECK_EQ(h.c[1].read(rest2), 1500 - direct);
+  got2.insert(got2.end(), rest2.begin(), rest2.end());
+  CHECK(got2 == e);
+}

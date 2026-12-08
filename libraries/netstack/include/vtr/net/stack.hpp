@@ -84,7 +84,8 @@ struct stack_stats {
   // TCP, summed over every connection (closed ones and those in use when read).
   std::uint64_t tcp_segments_in = 0, tcp_segments_out = 0, tcp_retransmissions = 0,
                 tcp_rto_expiries = 0, tcp_fast_retransmits = 0, tcp_out_of_order = 0,
-                tcp_bad_segments = 0, tcp_keepalive_probes = 0;
+                tcp_bad_segments = 0, tcp_keepalive_probes = 0,
+                tcp_direct_bytes = 0; // received straight into a waiting reader's lease
   // Connection slots released, and of those: timed out (retransmission or keep-alive),
   // reset or refused by the peer, aborted by us. The rest closed in order (orphans dropped
   // after FIN-WAIT-2 and SYN backlog evictions among them).
@@ -193,6 +194,7 @@ private:
   vtr::lease l_;
   io::cancel_token t_;
   wait_node w_{};
+  bool sink_offered_ = false; // the connection may write into l_'s spare region
 };
 
 class tcp_stream::write_awaiter {
