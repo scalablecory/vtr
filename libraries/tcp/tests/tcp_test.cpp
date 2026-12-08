@@ -838,7 +838,9 @@ TEST_CASE("tcp: congestion window rules of RFC 5681") {
     CHECK_EQ(h.c[0].cwnd(), 1000u);
   }
   {
-    harness h; // restart after idle: cwnd falls back to the initial window (4.1)
+    // Restart after idle: cwnd falls back to the initial window (4.1). The receiver's
+    // window is large enough for cwnd to grow past the initial window first.
+    harness h(test_config(), test_config(), 8192, 32768, 32768);
     h.connect();
     const auto data = pattern(30000, 2);
     h.c[0].write(data);
@@ -869,6 +871,49 @@ TEST_CASE("tcp: congestion window rules of RFC 5681") {
     CHECK_EQ(h.c[0].stats().fast_retransmits, 1u);
     CHECK_EQ(h.c[0].stats().timeouts, 0u);
   }
+}
+
+TEST_CASE("tcp: cwnd stops growing at the peer's largest window") {
+  // A long bulk transfer to a 32 KiB receiver: every ACK used to add to cwnd.
+  harness h(test_config(), test_config(), 8192, 32768, 32768);
+  h.connect();
+  const auto d = pattern(2000000, 11);
+  std::vector<std::byte> g;
+  REQUIRE(transfer(h, 0, d, g));
+  CHECK(g == d);
+  CHECK(h.c[0].cwnd() <= 32768u);
+}
+
+TEST_CASE("tcp: an application-limited sender does not grow cwnd") {
+  // One small write per round trip uses a tenth of the initial window: cwnd stays put.
+  harness h;
+  h.connect();
+  const auto d = pattern(500, 12);
+  for (int i = 0; i < 200; ++i) {
+    REQUIRE(h.c[0].write(d) == d.size());
+    REQUIRE(h.run_until([&] {
+      std::byte sink[1024];
+      while (h.c[1].read(sink) > 0) {
+      }
+      return h.c[0].unsent_or_unacked() == 0;
+    }));
+  }
+  CHECK_EQ(h.c[0].cwnd(), 10000u);
+}
+
+TEST_CASE("tcp: reno growth and recovery inflation stop at the cap and never wrap") {
+  tcp::reno r;
+  r.init(1460, 10);
+  for (std::uint32_t i = 0; i < 3000000; ++i) // more ACKs than it took to wrap a uint32
+    r.on_ack(1460, 1460, 1u << 30);
+  CHECK_EQ(r.window(), 1u << 30);
+  r.on_triple_dup_ack(1u << 30, 1460);
+  for (std::uint32_t i = 0; i < 3000000; ++i)
+    r.on_dup_ack_in_recovery(1460, 1u << 30);
+  CHECK_EQ(r.window(), 1u << 30);
+  // A window already above the cap (the peer's window shrank) is not cut by growth.
+  r.on_ack(1460, 1460, 1000);
+  CHECK_EQ(r.window(), 1u << 30);
 }
 
 TEST_CASE("tcp: duplicate ACKs below recover after a timeout start no fast retransmit (RFC 6582)") {

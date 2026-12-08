@@ -30,11 +30,17 @@ Confirmed or reasoned from the code; each needs its failing test before the fix.
       zero-window ACK is no duplicate ACK. `tcp_test` "a probe the peer accepts ...", "probes
       the peer accepts ... still closed", "... refuses ...", "a lost probe ...", "a window
       closed under data in flight ...", each failing before the fix.
-- [ ] **tcp: Reno cwnd grows without bound and wraps.** `tcp.hpp:179-184` adds to cwnd on
+- [x] **tcp: Reno cwnd grows without bound and wraps.** `tcp.hpp:179-184` adds to cwnd on
       every ACK with no clamp and no cwnd-limited check (RFC 7661/5681 2.1 note), with
       ssthresh starting at 0xffffffff; the `uint32` wraps after about 2.9 million ACKs.
       Clamp to the send buffer and the peer's maximum window, grow only when
       cwnd-limited, test at the limit.
+      Done 2026-12-07: growth (and recovery inflation) stops at the largest window the peer
+      has offered, and happens only when the flight the ACK answers is at least half of
+      cwnd. The send buffer is no bound: lent spans make it unbounded, and the flight never
+      exceeds the peer's window anyway. `tcp_test` "cwnd stops growing at the peer's largest
+      window", "an application-limited sender does not grow cwnd", "reno growth and recovery
+      inflation stop at the cap and never wrap".
 - [ ] **tcp: NewReno partial ACK does not deflate cwnd** (`tcp.cpp:566-572`; RFC 6582 3.2
       step 5). The matrix calls it "met more conservatively"; it leaves cwnd inflated.
 - [ ] **tcp: bad ACK in SYN-RECEIVED is dropped without a reset** (`tcp.cpp:515-519`, a

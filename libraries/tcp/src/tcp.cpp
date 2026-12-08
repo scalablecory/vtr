@@ -530,6 +530,11 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
   }
   const std::uint32_t seg_wnd = std::uint32_t{s.window} << snd_shift_;
   const bool window_changed = seg_wnd != snd_wnd_;
+  // cwnd grows only while it limits the sender: the flight this ACK answers is at least
+  // half of it (RFC 7661 4's validated window; RFC 5681 2.1 leaves the check open). A
+  // sender limited by its application or the peer's window would otherwise grow cwnd
+  // without bound.
+  const bool cwnd_limited = 2 * std::uint64_t{flight()} >= cc_.window();
   if (a > snd_una_) {
     // The SYN's sequence number is not data: its ACK grows no window (RFC 5681 3.1).
     const std::uint32_t acked = static_cast<std::uint32_t>(a - snd_una_) - (snd_una_ == iss_);
@@ -570,8 +575,8 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
       } else {
         retransmit_one_ = true; // NewReno partial ACK (RFC 6582)
       }
-    } else if (acked > 0) {
-      cc_.on_ack(acked, mss_);
+    } else if (acked > 0 && cwnd_limited) {
+      cc_.on_ack(acked, mss_, max_snd_wnd_);
     }
     dup_acks_ = 0;
   } else if (a == snd_una_ && s.payload.empty() && !s.has(flag::syn) && !s.has(flag::fin) &&
@@ -590,7 +595,7 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
       retransmit_one_ = true;
       ++stats_.fast_retransmits;
     } else if (dup_acks_ > 3 && in_recovery_) {
-      cc_.on_dup_ack_in_recovery(mss_);
+      cc_.on_dup_ack_in_recovery(mss_, max_snd_wnd_);
     }
   }
   // Window update (RFC 9293 3.10.7.4).

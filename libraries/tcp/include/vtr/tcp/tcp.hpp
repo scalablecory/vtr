@@ -160,13 +160,15 @@ private:
 // compile time (no runtime dispatch).
 template <class C>
 concept congestion_controller = requires(C& c, std::uint32_t n, std::uint32_t mss) {
-  c.init(mss, n);                // initial window of n segments
-  c.on_ack(n, mss);              // n new bytes acknowledged, not in recovery
-  c.on_triple_dup_ack(n, mss);   // n = flight size; enters fast recovery
-  c.on_dup_ack_in_recovery(mss); // inflate
-  c.on_recovery_exit();          // new ACK ended recovery
-  c.on_timeout(n, mss);          // n = flight size
-  c.on_idle(n);                  // restart window n bytes after an idle period
+  c.init(mss, n); // initial window of n segments
+  // `n` new bytes acknowledged, not in recovery, while the sender was cwnd-limited; growth
+  // stops at `cap` bytes (the largest window the peer has offered: more is never usable).
+  c.on_ack(n, mss, n);
+  c.on_triple_dup_ack(n, mss);      // n = flight size; enters fast recovery
+  c.on_dup_ack_in_recovery(mss, n); // inflate, up to `cap` bytes
+  c.on_recovery_exit();             // new ACK ended recovery
+  c.on_timeout(n, mss);             // n = flight size
+  c.on_idle(n);                     // restart window n bytes after an idle period
   { c.window() } -> std::same_as<std::uint32_t>;
 };
 
@@ -176,17 +178,15 @@ public:
     cwnd_ = segments * mss;
     ssthresh_ = 0xffffffffu;
   }
-  void on_ack(std::uint32_t n, std::uint32_t mss) noexcept {
-    if (cwnd_ < ssthresh_)
-      cwnd_ += n < mss ? n : mss; // slow start (RFC 5681 3.1, appropriate byte counting L=1)
-    else
-      cwnd_ += std::max<std::uint32_t>(1, mss * mss / cwnd_);
+  void on_ack(std::uint32_t n, std::uint32_t mss, std::uint32_t cap) noexcept {
+    // Slow start (RFC 5681 3.1, appropriate byte counting L=1), else congestion avoidance.
+    grow(cwnd_ < ssthresh_ ? std::min(n, mss) : std::max<std::uint32_t>(1, mss * mss / cwnd_), cap);
   }
   void on_triple_dup_ack(std::uint32_t flight, std::uint32_t mss) noexcept {
     ssthresh_ = std::max(flight / 2, 2 * mss);
     cwnd_ = ssthresh_ + 3 * mss;
   }
-  void on_dup_ack_in_recovery(std::uint32_t mss) noexcept { cwnd_ += mss; }
+  void on_dup_ack_in_recovery(std::uint32_t mss, std::uint32_t cap) noexcept { grow(mss, cap); }
   void on_recovery_exit() noexcept { cwnd_ = ssthresh_; }
   void on_timeout(std::uint32_t flight, std::uint32_t mss) noexcept {
     ssthresh_ = std::max(flight / 2, 2 * mss);
@@ -199,6 +199,11 @@ public:
   [[nodiscard]] std::uint32_t ssthresh() const noexcept { return ssthresh_; }
 
 private:
+  // Adds `inc`, stopping at `cap`; never shrinks a window already above it.
+  void grow(std::uint32_t inc, std::uint32_t cap) noexcept {
+    if (cwnd_ < cap)
+      cwnd_ = cap - cwnd_ < inc ? cap : cwnd_ + inc;
+  }
   std::uint32_t cwnd_ = 0;
   std::uint32_t ssthresh_ = 0xffffffffu;
 };
