@@ -14,7 +14,7 @@ used ring with hostile input, and `m1_uefi` runs the driver on QEMU's device.
 |---|---|---|---|---|---|---|
 | 1 | 2.1.1 | MUST, MUST NOT | status bits set step by step, never cleared | met | `net_device::init` | "initializes, negotiates VERSION_1 and MAC, and fills the receive ring" |
 | 2 | 2.1.1 | MUST | after FAILED, reset before initializing again | met: `fail` resets, and `init` always starts with a reset | `fail`, `init` | as row 1 |
-| 3 | 2.1.1 | SHOULD NOT | rely on completions while DEVICE_NEEDS_RESET is set | unmet SHOULD: the bit is not watched; recovering would need a re-initialization the compositions do not do, and QEMU's network device never sets it (decision 0022) | | |
+| 3 | 2.1.1 | SHOULD NOT | rely on completions while DEVICE_NEEDS_RESET is set | met: `link_changed()` (called on the config-change interrupt) reads the bit; the device is reset and stopped, its buffers released after the reset, the link reported down and `needs_reset` counted. Re-initialization is left to the composition (decision 0022) | `net_device::link_changed` | "a device that needs a reset is stopped and its buffers released" |
 | 4 | 2.2.1, 3.1.1 | MUST NOT, MUST | accept only offered features, none depending on one not accepted; none after FEATURES_OK; FAILED if FEATURES_OK does not stick | met: the accepted set is offered and wanted | `init` | as row 1 |
 | 5 | 2.2.1 | SHOULD, MUST | without VERSION_1: legacy mode, or FAILED and stop | met: FAILED (no legacy interface) | `init` | as row 1 |
 | 6 | 2.4.2, 4.1.4.3.2 | SHOULD, MUST | reset complete when device_status reads 0; wait for that before reinitializing | met | `pci_transport::reset` | |

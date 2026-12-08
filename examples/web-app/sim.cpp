@@ -181,10 +181,9 @@ void env::report_counters(Emit&& emit) const {
   web_app::report::stack(emit, *h->st);
   web_app::report::dhcp(emit, h->dhcp->stats());
   const auto& v = h->nic.stats();
-  const telemetry::counter vc[] = {{"rx_frames", v.rx_frames},
-                                   {"tx_frames", v.tx_frames},
-                                   {"tx_full", v.tx_full},
-                                   {"bad_used", v.bad_used}};
+  const telemetry::counter vc[] = {
+      {"rx_frames", v.rx_frames}, {"tx_frames", v.tx_frames},       {"tx_full", v.tx_full},
+      {"bad_used", v.bad_used},   {"link_changes", v.link_changes}, {"needs_reset", v.needs_reset}};
   emit("virtio", std::span<const telemetry::counter>(vc));
   web_app::report::executor(emit, *h->ex);
   web_app::report::pool(emit, "pool.conn", h->conn_pool);

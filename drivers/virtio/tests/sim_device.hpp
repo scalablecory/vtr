@@ -177,6 +177,9 @@ public:
   bool link = true;
 
   [[nodiscard]] bool driver_ok() const noexcept { return status_ & status::driver_ok; }
+  // The device hit an error it cannot recover from (VIRTIO 1.2 2.1.2): it sets
+  // DEVICE_NEEDS_RESET and signals a configuration change.
+  void enter_needs_reset() noexcept { status_ |= status::needs_reset; }
 
 private:
   struct queue {

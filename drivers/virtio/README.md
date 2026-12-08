@@ -47,6 +47,10 @@ Negotiated when the device offers them, each with the software path kept:
 - `VIRTIO_NET_F_STATUS`: `link_up()`, and `link_changed()` to call on the config-change
   interrupt (`net_config::config_vector`). The UEFI web app forwards it to DHCP (lease
   confirmed by INIT-REBOOT on return) and mDNS (probe and announce again).
+- `DEVICE_NEEDS_RESET`: `link_changed()` also reads the device status. A device that set
+  the bit is reset and stopped: its buffers are released after the reset, the link is
+  reported down, a waiting receive fails with `closed` (and gets its lease back), and
+  `stats().needs_reset` counts it. Initializing it again is the composition's choice.
 
 Configuration fields are read at their own width and the MAC under an unchanged
 configuration generation; MSI-X vectors outside the table, or ones the device does not

@@ -79,7 +79,8 @@ struct env {
                                     {"notifications", n.notifications},
                                     {"tx_csum_offloaded", n.tx_csum_offloaded},
                                     {"rx_csum_valid", n.rx_csum_valid},
-                                    {"link_changes", n.link_changes}};
+                                    {"link_changes", n.link_changes},
+                                    {"needs_reset", n.needs_reset}};
     emit("virtio", std::span<const telemetry::counter>(v));
     web_app::report::executor(emit, ex);
     web_app::report::pool(emit, "pool.conn", ::conn_pool);

@@ -304,10 +304,16 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       refused, and `/stats` is a 404. The `--shipped` checks fail against a test build.
       The UEFI image is 224 KiB shipped, 239 KiB with the test services. The Linux
       sockets build keeps them; it is a development process, not a shipped image.
-- [ ] **virtio `DEVICE_NEEDS_RESET`.** Read the status bit on the config-change interrupt
+- [x] **virtio `DEVICE_NEEDS_RESET`.** Read the status bit on the config-change interrupt
       and in `link_changed()`; a device in that state is reported as link down, counted,
       and its in-flight buffers are released after reset. Test with the simulated device.
-      (Owner, 2026-12-07: changes decision 0022, which left the bit unwatched.)
+      (Owner, 2026-12-07: changes decision 0022, which left the bit unwatched.) Done
+      2026-12-08. `link_changed()` (the compositions call it on the config-change
+      interrupt) reads the status. The device is reset and stopped (`ready()` false),
+      every posted buffer is released, and the link is reported down. A waiting receive
+      fails with `closed` and now gets its lease back, and the `needs_reset` stat is in
+      `/stats` (UEFI, sim). Test: `virtio: a device that needs a reset is stopped and
+      its buffers released`. Compliance row virtio 3 is met.
 - [ ] **Per-socket IP TTL.** `udp_socket` (and `tcp` connections) take an optional TTL
       that overrides `stack_config::ttl`, at no cost to sockets that do not set it. The
       mDNS responder sends everything with TTL 255 (RFC 6762 section 11); the matrix row

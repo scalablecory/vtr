@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- `DEVICE_NEEDS_RESET` is watched (decision 0022, owner 2026-12-07). `link_changed()` reads it; the device is reset and stopped, its buffers are released, the link is reported down, and stat `needs_reset` counts it.
+- Fix: a receive waiting when the device stopped got `closed` without its lease; the lease now comes back with the error.
+
 - Breaking: the transport concept's `reset()` returns `bool` (false when the device did not finish resetting); `pci_transport::reset()` is bounded instead of waiting forever. New `init_error::reset_timeout`; a reset failure at shutdown panics.
 - Fix: a received frame larger than a too-small caller buffer was truncated and reported as received; it now completes with `message_too_long` (stat `rx_too_long`).
 

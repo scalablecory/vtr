@@ -58,7 +58,8 @@ struct net_stats {
   std::uint64_t rx_frames = 0, tx_frames = 0, tx_full = 0, rx_copied = 0, rx_short = 0,
                 bad_used = 0, notifications = 0, tx_csum_offloaded = 0, rx_csum_valid = 0,
                 rx_csum_partial = 0, link_changes = 0,
-                rx_too_long = 0; // frames dropped: larger than a too-small caller buffer
+                rx_too_long = 0, // frames dropped: larger than a too-small caller buffer
+      needs_reset = 0;           // the device set DEVICE_NEEDS_RESET and was stopped
 };
 
 // virtio_net_hdr fields (VIRTIO 1.2 5.1.6).
@@ -173,9 +174,23 @@ public:
   [[nodiscard]] bool link_up() const noexcept { return link_up_; }
   // Reads the link state (call on a config-change interrupt, or periodically); returns the
   // new state if it changed since the last call.
+  //
+  // A device that set DEVICE_NEEDS_RESET (VIRTIO 1.2 2.1.2: it hit an error it cannot
+  // recover from) is reset and stops: its buffers are released after the reset, the link
+  // reads down from then on (reported here if it was up), a waiting receive fails with
+  // error::closed at the next poll, and stats().needs_reset counts it. ready() is then
+  // false; initializing it again is the composition's choice.
   std::optional<bool> link_changed() noexcept {
     if (!ready_)
       return std::nullopt;
+    if (t_->status() & status::needs_reset) {
+      ++stats_.needs_reset;
+      shutdown();
+      if (!std::exchange(link_up_, false))
+        return std::nullopt;
+      ++stats_.link_changes;
+      return false;
+    }
     const bool up = read_link();
     if (up == link_up_)
       return std::nullopt;
@@ -243,12 +258,14 @@ public:
 
   // --- event_source ----------------------------------------------------------------------
   bool poll() noexcept {
-    bool progress = reclaim_tx();
+    bool progress = ready_ && reclaim_tx(); // after shutdown the rings are not ours to read
     if (waiter_ && (waiter_->canceled_ || !ready_ || rx_.has_used())) {
       receive_awaiter* w = std::exchange(waiter_, nullptr);
       w->reg_.unregister();
       if (!w->canceled_ && ready_)
         w->result_ = take_rx(std::move(w->l_));
+      else if (!w->canceled_) // stopped: the caller gets its lease back with the error
+        w->result_ = {std::unexpected(io::error::closed), std::move(w->l_)};
       w->done_ = true;
       w->h_.resume();
       progress = true;

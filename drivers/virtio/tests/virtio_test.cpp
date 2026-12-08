@@ -407,6 +407,39 @@ TEST_CASE("virtio: event indexes suppress notifications and interrupts") {
   CHECK(ok);
 }
 
+namespace {
+task<void> receive_into(driver& d, lease l, io::completion<std::size_t>* out) {
+  *out = co_await d.receive(std::move(l));
+}
+} // namespace
+
+TEST_CASE("virtio: a device that needs a reset is stopped and its buffers released") {
+  // DEVICE_NEEDS_RESET was never read: the driver kept using a device that had given up,
+  // the link stayed up and the posted receive buffers were never returned.
+  fixture f;
+  REQUIRE(f.ok);
+  const std::size_t free_before = f.rx_pool.available(); // the rest are posted to the device
+  REQUIRE(free_before < 160u);
+  io::completion<std::size_t> got{std::unexpected(io::error::io_failure), {}};
+  auto t = receive_into(f.drv, f.pool.try_acquire(), &got);
+  t.handle().resume(); // waits: nothing received yet
+  CHECK(!got.status && got.status.error() == io::error::io_failure);
+
+  f.dev.enter_needs_reset();
+  CHECK(f.drv.link_changed() == std::optional<bool>(false)); // reported as link down
+  CHECK(!f.drv.link_up());
+  CHECK(!f.drv.ready());
+  CHECK_EQ(f.drv.stats().needs_reset, 1u);
+  CHECK_EQ(f.drv.stats().link_changes, 1u);
+  CHECK(f.dev.resets >= 2u);             // init, then this reset
+  CHECK_EQ(f.rx_pool.available(), 160u); // every posted buffer came back
+  f.drv.poll();                          // the waiting receive completes
+  CHECK(!got.status && got.status.error() == io::error::closed);
+  CHECK(!got.buffer.empty()); // with the caller's lease
+  CHECK(!f.drv.try_transmit(f.pool.try_acquire()).has_value());
+  CHECK(!f.drv.link_changed().has_value()); // stopped: nothing more to report
+}
+
 TEST_CASE("virtio: link state comes from the status field when negotiated") {
   fixture f;
   REQUIRE(f.ok);
