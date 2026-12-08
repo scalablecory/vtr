@@ -287,6 +287,83 @@ TEST_CASE("netstack: zero window is held open by persist probes") {
 }
 
 namespace {
+// Sends `total` bytes from host 0 to host 1. `hold_frames`: host 0's transmit pool is
+// empty for the first 50 ms of the transfer. Records when the receiver had everything.
+task<void> transfer(sim_network& n, std::size_t total, bool hold_frames, instant* done_at,
+                    instant* started) {
+  auto& a = n.hosts[0]->net;
+  auto& b = n.hosts[1]->net;
+  auto l = b.tcp_listen(80);
+  net::tcp_stream client, server;
+  co_await when_all(stream_fixture::do_accept(*l, &server),
+                    stream_fixture::do_connect(a, {addr(2), 80}, &client));
+  std::vector<lease> held;
+  if (hold_frames)
+    for (lease f = n.hosts[0]->tx.try_acquire(); !f.empty(); f = n.hosts[0]->tx.try_acquire())
+      held.push_back(std::move(f));
+  fixed_buffer_pool<2048, 64> pool;
+  *started = n.ex.now();
+  std::size_t sent = 0;
+  while (sent < total) {
+    auto buf = pool.try_acquire();
+    const auto chunk = static_cast<std::uint32_t>(std::min<std::size_t>(1000, total - sent));
+    buf.append(chunk);
+    auto w = co_await io::write_all(client, std::move(buf));
+    if (!w.status)
+      co_return;
+    sent += *w.status;
+  }
+  if (hold_frames) {
+    co_await n.ex.sleep_for(milliseconds(50));
+    held.clear();
+  }
+  std::size_t got = 0;
+  while (got < total) {
+    auto r = co_await server.read(pool.try_acquire());
+    if (!r.status || *r.status == 0)
+      co_return;
+    got += *r.status;
+  }
+  *done_at = n.ex.now();
+}
+} // namespace
+
+TEST_CASE("netstack: TCP output waits for a frame instead of losing the segment") {
+  // With no transmit frame the segment used to be taken from the connection and dropped,
+  // so the data waited for the retransmission timer (1 s) and cwnd collapsed.
+  sim_network n(6);
+  n.add_host(1);
+  n.add_host(2);
+  instant done = instant::max(), started{};
+  REQUIRE(n.run(transfer(n, 4000, true, &done, &started), seconds(30)));
+  REQUIRE(done != instant::max());
+  const auto& st = n.hosts[0]->net.stats();
+  CHECK(st.tcp_output_blocked > 0u);
+  CHECK(done - started < milliseconds(200)); // the 50 ms hold, then at once
+  CHECK_EQ(st.tcp_rto_expiries, 0u);
+  CHECK_EQ(st.tcp_retransmissions, 0u);
+}
+
+TEST_CASE("netstack: segments a full device queue refuses go back to the connection") {
+  // A device that holds two frames in flight: a burst is refused past the second frame.
+  sim::link_config link;
+  link.latency = milliseconds(1);
+  link.tx_queue = 2;
+  sim_network n(7, link);
+  n.add_host(1);
+  n.add_host(2);
+  instant done = instant::max(), started{};
+  // Within the receive window: the test reads only after writing everything.
+  REQUIRE(n.run(transfer(n, 12000, false, &done, &started), seconds(60)));
+  REQUIRE(done != instant::max());
+  const auto& st = n.hosts[0]->net.stats();
+  CHECK(st.tcp_segments_refused > 0u);
+  CHECK(st.tcp_output_blocked > 0u);
+  CHECK_EQ(st.tcp_rto_expiries, 0u); // refused segments were resent at the retry, not by RTO
+  CHECK(done - started < seconds(1));
+}
+
+namespace {
 task<void> refused(net::stack& a, io::result<net::tcp_stream>* out) {
   *out = co_await a.tcp_connect({addr(2), 81});
 }

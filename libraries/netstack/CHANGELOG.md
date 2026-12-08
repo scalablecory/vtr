@@ -7,6 +7,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 - Fix: closing a listener left its half-open connections (and completed ones a full backlog had not taken) owned by no one, never reclaimed once they completed. They are now reset with the backlog.
 - Fix: an ICMP echo request larger than one frame (reassembled) got no reply; the reply is now truncated to one frame (RFC 1122 3.2.2.6).
 - Fix: a TCP writer woken for send room could find it taken by a write made before it resumed, and reported `canceled`. The stack now writes for the waiting writer when room appears.
+- Fix: TCP output took a segment from the connection before it had a frame, and a frame the device refused was dropped: either way the segment waited for the retransmission timer and cwnd collapsed. The frame is now taken first; a refused segment goes back to its connection (`tcp::connection::not_sent`); while output is blocked no connection takes segments until a 1 ms retry (local backpressure). Stats `tcp_output_blocked`, `tcp_segments_refused`.
 
 ## 0.2.0 (2026-12-07, milestone M1b)
 

@@ -137,7 +137,7 @@ void stack::recompute_deadline() noexcept {
     t = std::min(t, r.deadline);
   for (auto& g : groups_)
     t = std::min(t, g.report_at);
-  next_deadline_ = std::min(t, announce_at_);
+  next_deadline_ = std::min({t, announce_at_, tx_retry_at_});
 }
 
 void stack::service_timers(time::instant now) noexcept {
@@ -174,6 +174,8 @@ void stack::service_timers(time::instant now) noexcept {
     flush_conn(c);
     after_change(c);
   }
+  if (now >= tx_retry_at_)
+    retry_blocked_output();
   expire_reassembly(now);
   service_groups(now);
   recompute_deadline();
@@ -191,14 +193,17 @@ vtr::lease stack::new_frame() noexcept {
   return l;
 }
 
-void stack::send_frame(vtr::lease f) noexcept {
+bool stack::send_frame(vtr::lease f) noexcept {
   if (!transmit_) {
     ++stats_.tx_dropped;
-    return;
+    return true; // no device: nothing to wait for
   }
   ++stats_.tx_frames;
-  if (!transmit_(transmit_ctx_, std::move(f)))
+  if (!transmit_(transmit_ctx_, std::move(f))) {
     ++stats_.tx_dropped;
+    return false;
+  }
+  return true;
 }
 
 vtr::lease stack::begin_ipv4(std::size_t payload) noexcept {
@@ -226,7 +231,7 @@ void stack::finish_ipv4(vtr::lease& f, std::uint8_t proto, io::ipv4_address src,
   ip::write(f.prepend(ip::header_size), h);
 }
 
-void stack::send_ipv4(vtr::lease f, io::ipv4_address dst) noexcept {
+bool stack::send_ipv4(vtr::lease f, io::ipv4_address dst) noexcept {
   auto eth = f.prepend(ethernet::header_size);
   ethernet::header h{{}, cfg_.mac, ethernet::type_ipv4};
   const time::instant now = clock_.now();
@@ -238,7 +243,7 @@ void stack::send_ipv4(vtr::lease f, io::ipv4_address dst) noexcept {
     const io::ipv4_address hop = cfg_.ip.next_hop(dst);
     if (hop.is_any()) {
       ++stats_.tx_dropped;
-      return;
+      return true;
     }
     if (auto mac = arp_.lookup(hop, now)) {
       h.destination = *mac;
@@ -263,11 +268,11 @@ void stack::send_ipv4(vtr::lease f, io::ipv4_address dst) noexcept {
       }
       drop_orphaned_pending(); // want_request may have evicted another resolution
       recompute_deadline();
-      return;
+      return true;
     }
   }
   ethernet::write(eth, h);
-  send_frame(std::move(f));
+  return send_frame(std::move(f));
 }
 
 void stack::drop_orphaned_pending() noexcept {
@@ -967,6 +972,7 @@ std::optional<std::uint16_t> stack::alloc_conn(bool for_syn) noexcept {
     c.attached = false;
     c.queued = false;
     c.connecting = false;
+    c.output_blocked = false;
     c.listener = -1;
     ++c.generation;
     const std::size_t per = std::size_t{cfg_.tcp_rx_buffer} + cfg_.tcp_tx_buffer;
@@ -1068,23 +1074,62 @@ std::uint16_t stack::ephemeral_port(io::ipv4_endpoint to) noexcept {
   return 0;
 }
 
+// The frame is taken before the segment: a segment taken from the connection without a
+// frame to carry it would be lost until the retransmission timer, with congestion
+// control collapsing for what was only a local shortage. Without a frame, or when the
+// device refuses one (the segment goes back to the connection), output stops here and
+// for every connection until the retry: local backpressure, not loss.
 void stack::flush_conn(conn_slot& c) noexcept {
   const time::instant now = clock_.now();
-  while (auto o = c.c.next_output(now)) {
+  for (;;) {
+    if (tx_retry_at_ != time::instant::max()) {
+      c.output_blocked = true; // anything it has waits for the retry
+      break;
+    }
+    vtr::lease f = new_frame();
+    if (f.empty()) {
+      block_output(c, now);
+      break;
+    }
+    auto o = c.c.next_output(now);
+    if (!o)
+      break; // the frame goes back to the pool
     o->seg.source_port = c.local.port;
     o->seg.destination_port = c.remote.port;
     const std::size_t hl = tcp::header_length(o->seg);
-    vtr::lease f = begin_ipv4(hl + o->payload_length);
-    if (f.empty())
-      break; // the connection's retransmission timer recovers
+    VTR_ASSERT(ethernet::header_size + ip::header_size + hl + o->payload_length <= max_frame);
+    f.clear(static_cast<std::uint32_t>(ethernet::header_size + ip::header_size));
     auto seg = f.append(static_cast<std::uint32_t>(hl + o->payload_length));
     c.c.copy_payload(*o, seg.subspan(hl));
     tcp::write(seg, o->seg, c.local.address, c.remote.address, caps_.tx_checksum_offload);
     finish_ipv4(f, ip::proto::tcp, c.local.address, c.remote.address, cfg_.ttl);
-    send_ipv4(std::move(f), c.remote.address);
+    if (!send_ipv4(std::move(f), c.remote.address)) {
+      ++stats_.tcp_segments_refused;
+      c.c.not_sent(*o);
+      block_output(c, now);
+      break;
+    }
   }
   schedule(c);
-  next_deadline_ = std::min(next_deadline_, c.timer_at);
+  next_deadline_ = std::min({next_deadline_, c.timer_at, tx_retry_at_});
+}
+
+void stack::block_output(conn_slot& c, time::instant now) noexcept {
+  ++stats_.tcp_output_blocked;
+  c.output_blocked = true;
+  if (tx_retry_at_ == time::instant::max())
+    tx_retry_at_ = now + detail::tx_retry_delay;
+}
+
+void stack::retry_blocked_output() noexcept {
+  tx_retry_at_ = time::instant::max();
+  for (auto& c : conns_) {
+    if (!c.in_use || !c.output_blocked)
+      continue;
+    c.output_blocked = false;
+    flush_conn(c);
+    after_change(c);
+  }
 }
 
 void stack::after_change(conn_slot& c) noexcept {

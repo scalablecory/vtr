@@ -18,6 +18,8 @@ void stack(Emit&& emit, const vtr::net::stack& st) {
                          {"rx_dropped", s.rx_dropped},
                          {"tx_dropped", s.tx_dropped},
                          {"no_buffer", s.no_buffer},
+                         {"tcp_output_blocked", s.tcp_output_blocked},
+                         {"tcp_segments_refused", s.tcp_segments_refused},
                          {"bad_ip", s.bad_ip},
                          {"bad_tcp", s.bad_tcp},
                          {"bad_udp", s.bad_udp},

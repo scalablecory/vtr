@@ -156,9 +156,19 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       `serve_bulk` takes the timer service. Tests, each failing without its fix:
       `http_test` "a failing accept backs off; a closed listener ends serve()" and
       `m1_sim_accept` (forked, alarm-bounded, over `io::testing::failing_listener`).
-- [ ] netstack: `flush_conn` takes the segment from TCP before it has a frame
+- [x] netstack: `flush_conn` takes the segment from TCP before it has a frame
       (`stack.cpp:1068-1082`); pool exhaustion or a full device queue is a silent drop
       repaired by RTO. Acquire first; count the drop; add local backpressure.
+      Done 2026-12-07: the frame is acquired before `next_output`; a segment the device
+      refuses goes back to TCP (`connection::not_sent`, every segment kind); while output
+      is blocked no connection takes segments until a 1 ms retry. Counted:
+      `tcp_output_blocked`, `tcp_segments_refused`, `connection_stats::not_sent`. Tests,
+      each failing without its half: `netstack_test` "TCP output waits for a frame
+      instead of losing the segment" and "segments a full device queue refuses go back
+      to the connection" (no RTO expiry in either); `tcp_test` "a segment the host did
+      not send is produced again", "refused data, FIN and ACK segments are taken back in
+      order", "a refused pure ACK is owed again". The `packet_device` contract is
+      unchanged (a refused frame is still destroyed by the device; TCP rebuilds it).
 - [ ] Deadlines that fail to arm: every HTTP read and send builds a `Timers::deadline`
       and never checks `active()` (`server.hpp:652,955`), so a full timer heap removes
       slow-sender protection without a trace. Fail the operation or reserve the timers

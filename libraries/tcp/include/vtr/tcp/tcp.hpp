@@ -322,7 +322,9 @@ struct connection_stats {
                 fast_retransmits = 0, dup_acks = 0, out_of_order = 0, bad_segments = 0,
                 challenge_acks = 0, challenge_acks_suppressed = 0, window_probes = 0,
                 delayed_acks = 0, nagle_holds = 0, keepalive_probes = 0, urgent_marks = 0,
-                direct_bytes = 0; // received bytes that went to an offered sink, not the ring
+                direct_bytes = 0, // received bytes that went to an offered sink, not the ring
+      not_sent = 0;               // segments the host failed to transmit, taken back
+                                  // (not_sent())
   time::duration srtt{}, rto{};
 };
 
@@ -360,6 +362,11 @@ public:
   // Produces the next segment to send now, or nullopt. Call repeatedly until nullopt.
   std::optional<outgoing> next_output(time::instant now) noexcept;
   void copy_payload(const outgoing& o, std::span<std::byte> out) const noexcept;
+  // The segment `o`, the last one next_output returned, never left the host (the device
+  // refused it): the connection takes it back, so the next next_output produces it again
+  // instead of leaving it to the retransmission timer. A refusal is local, not a loss:
+  // congestion state is unchanged.
+  void not_sent(const outgoing& o) noexcept;
 
   // Application side.
   std::size_t read(std::span<std::byte> out) noexcept;

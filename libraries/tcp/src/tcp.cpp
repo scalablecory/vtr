@@ -1032,6 +1032,38 @@ std::optional<outgoing> connection::next_output(time::instant now) noexcept {
   return std::nullopt;
 }
 
+void connection::not_sent(const outgoing& o) noexcept {
+  ++stats_.not_sent;
+  const std::uint8_t f = o.seg.flags;
+  ack_now_ = true; // whatever it acknowledged is still owed (make() cleared the obligation)
+  if (f & flag::rst) {
+    if (f & flag::ack)
+      rst_now_ = true;
+    else
+      rst_bare_ = true; // rst_seq_ is unchanged
+    return;
+  }
+  // Sequence space the segment consumed: SYN and FIN count one each (RFC 9293 3.4).
+  const std::uint32_t len = static_cast<std::uint32_t>(o.payload_length) +
+                            ((f & flag::syn) ? 1u : 0u) + ((f & flag::fin) ? 1u : 0u);
+  if (len == 0) {
+    if (o.seg.sequence == snd_una_ - 1 && o.seg.sequence != snd_nxt_)
+      keepalive_now_ = true; // RFC 1122 4.2.3.6 probe
+    return;                  // a pure ACK: ack_now_ resends it
+  }
+  if (o.seg.sequence + len == snd_nxt_) {
+    // The latest segment: SND.NXT goes back to its start. SND.MAX stays, so the resend
+    // counts as a retransmission and the ACK checks still accept what was sent before.
+    snd_nxt_ = o.seg.sequence;
+    if (rtt_active_ && rtt_seq_ == o.seg.sequence)
+      rtt_active_ = false; // it was never timed on the wire
+    if (snd_wnd_ == 0 && o.payload_length == 1)
+      probe_now_ = true; // a zero-window probe goes again
+  } else if (o.seg.sequence == snd_una_) {
+    retransmit_one_ = true; // a retransmission from SND.UNA that did not move SND.NXT
+  }
+}
+
 void connection::copy_payload(const outgoing& o, std::span<std::byte> out) const noexcept {
   tx_.peek(o.payload_offset, out.first(o.payload_length));
 }

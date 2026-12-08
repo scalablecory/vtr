@@ -1227,6 +1227,81 @@ TEST_CASE("tcp: lent send buffers are sent in order, retransmitted, released on 
   CHECK_EQ(released, 8u);
 }
 
+TEST_CASE("tcp: a segment the host did not send is produced again, not left to the RTO") {
+  harness h;
+  // SYN.
+  h.c[0].open_active({1000}, h.now);
+  auto syn = h.c[0].next_output(h.now);
+  REQUIRE(syn.has_value());
+  h.c[0].not_sent(*syn);
+  auto syn2 = h.c[0].next_output(h.now);
+  REQUIRE(syn2.has_value());
+  CHECK((syn2->seg.flags & tcp::flag::syn) != 0);
+  CHECK(syn2->seg.sequence == syn->seg.sequence);
+}
+
+TEST_CASE("tcp: refused data, FIN and ACK segments are taken back in order") {
+  harness h;
+  h.connect();
+  REQUIRE(h.run_until([&] { return h.c[0].current() == tcp::state::established; }));
+  h.flush(0);
+  h.flush(1);
+  auto d = pattern(3000, 41);
+  CHECK_EQ(h.c[0].write(d), 3000u);
+  auto first = h.c[0].next_output(h.now);
+  auto second = h.c[0].next_output(h.now);
+  REQUIRE(first.has_value());
+  REQUIRE(second.has_value());
+  REQUIRE(second->payload_length > 0);
+  // The device refuses the second: it comes back, same sequence, same length.
+  h.c[0].not_sent(*second);
+  auto again = h.c[0].next_output(h.now);
+  REQUIRE(again.has_value());
+  CHECK(again->seg.sequence == second->seg.sequence);
+  CHECK_EQ(again->payload_length, second->payload_length);
+  CHECK_EQ(h.c[0].stats().not_sent, 1u);
+  CHECK_EQ(h.c[0].stats().timeouts, 0u);
+  // Drain the rest, then a FIN that is refused is produced again.
+  while (h.c[0].next_output(h.now)) {
+  }
+  h.c[0].shutdown_write();
+  auto fin = h.c[0].next_output(h.now);
+  REQUIRE(fin.has_value());
+  REQUIRE((fin->seg.flags & tcp::flag::fin) != 0);
+  h.c[0].not_sent(*fin);
+  auto fin2 = h.c[0].next_output(h.now);
+  REQUIRE(fin2.has_value());
+  CHECK((fin2->seg.flags & tcp::flag::fin) != 0);
+  CHECK(fin2->seg.sequence == fin->seg.sequence);
+}
+
+TEST_CASE("tcp: a refused pure ACK is owed again") {
+  harness h;
+  h.connect();
+  REQUIRE(h.run_until([&] { return h.c[0].current() == tcp::state::established; }));
+  auto e = pattern(100, 42);
+  CHECK_EQ(h.c[1].write(e), 100u);
+  h.flush(1);
+  // Deliver the data without letting side 0 answer yet.
+  REQUIRE(!h.w.q.empty());
+  packet p = std::move(h.w.q.back());
+  h.w.q.pop_back();
+  h.now = p.at;
+  auto s = tcp::parse(p.bytes, A, B, true);
+  REQUIRE(s.has_value());
+  h.c[0].on_segment(*s, h.now);
+  const instant later = h.now + seconds(1); // past the delayed-ACK deadline
+  h.c[0].on_timer(later);
+  auto ack = h.c[0].next_output(later);
+  REQUIRE(ack.has_value());
+  CHECK_EQ(ack->payload_length, 0u);
+  CHECK(!h.c[0].next_output(later).has_value());
+  h.c[0].not_sent(*ack);
+  auto ack2 = h.c[0].next_output(later);
+  REQUIRE(ack2.has_value());
+  CHECK(ack2->seg.acknowledgment == ack->seg.acknowledgment);
+}
+
 TEST_CASE("tcp: reset forgets a previous connection's lent spans; the lender reclaims them") {
   // connection::reset does not hand back tokens: the lender (netstack's release_conn)
   // frees what it lent before reusing the connection, so a stale token never surfaces.

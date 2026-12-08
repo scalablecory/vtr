@@ -71,6 +71,10 @@ struct stack_stats {
                 bad_tcp = 0, bad_udp = 0, fragments_dropped = 0, arp_requests = 0, arp_replies = 0,
                 arp_pending_dropped = 0, icmp_echo = 0, udp_queue_drops = 0, tcp_resets_sent = 0,
                 tcp_syn_dropped = 0, no_buffer = 0;
+  // TCP output held back for want of a frame or of device room (local backpressure: the
+  // segment stays with the connection and is sent at the retry), and segments the device
+  // refused that went back to their connection.
+  std::uint64_t tcp_output_blocked = 0, tcp_segments_refused = 0;
   // IPv4 options and reassembly.
   std::uint64_t bad_options = 0, source_routed_dropped = 0, fragments_received = 0, reassembled = 0,
                 reassembly_timeouts = 0, reassembly_overlaps = 0, reassembly_evictions = 0;
@@ -121,6 +125,8 @@ inline constexpr std::size_t accept_backlog = 8;
 inline constexpr std::size_t arp_pending = 16;
 inline constexpr std::size_t max_groups = 4;
 inline constexpr std::size_t max_reassembly = 4;
+// How soon blocked TCP output (no frame, device queue full) is tried again.
+inline constexpr time::duration tx_retry_delay = time::milliseconds(1);
 
 struct handle_id {
   std::uint16_t index = 0xffff;
@@ -460,9 +466,10 @@ private:
     std::int8_t heap_pos = -1;                     // index in timer_heap_, -1 if not there
     bool indexed = false;                          // in the 4-tuple index
     bool in_use = false;
-    bool attached = false;   // an application handle refers to it
-    bool queued = false;     // in a listener's accept backlog
-    bool connecting = false; // a connect_awaiter still refers to it
+    bool attached = false;       // an application handle refers to it
+    bool queued = false;         // in a listener's accept backlog
+    bool connecting = false;     // a connect_awaiter still refers to it
+    bool output_blocked = false; // has output waiting for a frame or device room
     wait_node* reader = nullptr;
     wait_node* writer = nullptr;
     tcp_stream::write_awaiter* write_op = nullptr; // the waiting writer, valid while `writer`
@@ -542,9 +549,13 @@ private:
 
   // frames
   vtr::lease new_frame() noexcept;
-  void send_frame(vtr::lease f) noexcept;
-  void send_ipv4(vtr::lease f,
-                 io::ipv4_address dst) noexcept;       // f: IPv4 packet with 14-byte headroom
+  // False only when the device refused the frame (its queue is full).
+  bool send_frame(vtr::lease f) noexcept;
+  // f: IPv4 packet with 14-byte headroom. False only when the device refused it; a frame
+  // parked for address resolution, or dropped for want of a route, counts as handed on.
+  bool send_ipv4(vtr::lease f, io::ipv4_address dst) noexcept;
+  void block_output(conn_slot& c, time::instant now) noexcept;
+  void retry_blocked_output() noexcept;
   vtr::lease begin_ipv4(std::size_t payload) noexcept; // lease positioned at the IP payload
   void lose_address() noexcept;
   void finish_ipv4(vtr::lease& f, std::uint8_t proto, io::ipv4_address src, io::ipv4_address dst,
@@ -649,6 +660,9 @@ private:
   intrusive_list<wait_node, wake_hook> wake_list_;
   std::span<std::byte> tcp_memory_;
   time::instant next_deadline_ = time::instant::max();
+  // While set, TCP output waits for this retry instead of taking segments it may not be
+  // able to send (no frame, or the device queue full).
+  time::instant tx_retry_at_ = time::instant::max();
   std::uint16_t ip_id_ = 1;
   std::uint16_t port_counter_ = 0;
   io::ipv4_address probing_{};
