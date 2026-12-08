@@ -45,6 +45,10 @@ if(VTR_FREESTANDING)
     vtr_qemu_test(NAME ${name}_qemu IMAGE ${name}_demo TIMEOUT 60
       EXPECT "vtr: ${says}" "vtr exception 14 #PF" ARGS --expect-status 35)
   endforeach()
+  # The runtime's memory functions, timed in the guest (labels: not part of the test run's
+  # verdict on speed; it checks the candidates' results).
+  vtr_uefi_image(NAME runtime_bench SOURCES benchmarks/runtime_bench.cpp DEPS x86_64-uefi)
+  vtr_qemu_test(NAME runtime_bench_qemu IMAGE runtime_bench TIMEOUT 120 EXPECT "runtime bench ok")
 else()
   # Host test of the clock arithmetic (header only, no platform code).
   vtr_test(NAME tsc_math_test SOURCES tests/tsc_math_test.cpp DEPS core)

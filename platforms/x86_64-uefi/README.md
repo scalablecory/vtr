@@ -96,3 +96,19 @@ machine is shared). Reproduce with `tools/bench/collect.py tsc_math_bench`.
 |---|---|
 | TSC ticks to nanoseconds | 0.7 |
 | deadline to TSC tick | 3.7 |
+
+The runtime's memory functions, timed in the guest (`runtime_bench` image, run by
+`runtime_bench_qemu`; the same machine under KVM, 2026-12-08, fastest of 5 rounds), against
+the versions they replaced: rep movsb at every size, `std; rep movsb` backward, and a
+bytewise memcmp. ns per call:
+
+| Size | memcpy | was | memmove backward | was | memcmp (equal) | was |
+|---|---|---|---|---|---|---|
+| 8 B | 3.5 | 12.8 | 4.6 | 63.2 | 2.8 | 5.7 |
+| 64 B | 5.3 | 12.8 | 6.4 | 83.3 | 3.9 | 7.3 |
+| 256 B | 9.6 | 16.8 | 11.8 | 150.8 | 7.1 | 35.7 |
+| 1500 B | 32.8 | 33.3 | 54.4 | 598.8 | 55.3 | 267.2 |
+| 64 KiB | 2937 | 2940 | 2555 | 24008 | 338 | 2111 |
+
+rep movsb has a fixed start-up cost (about 13 ns), so copies under 512 bytes go a word at a
+time; backward rep movsb is microcoded and an order of magnitude slower than a word loop.

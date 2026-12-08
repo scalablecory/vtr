@@ -6,6 +6,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 - The image runs on its own 256 KiB stack (`main_stack_bytes`) with an unmapped guard page, not the firmware's. A TSS gives #DF, NMI and #MC their own stacks (IST), so a stack overflow is reported (`vtr: stack overflow`) and exits with a failure status instead of triple-faulting.
 - Memory: `platform::memory()` is now a `region_provider` over every conventional region above 1 MiB (was the largest only: 166 of 216 MiB under QEMU with 256 MiB). The heap is `heap_bytes`, which a composition may define (default 16 MiB). The memory map is read into a pool buffer sized by the firmware instead of a fixed 64 KiB in `.bss`, grown on retry; `boot_info::memory_map_allocations`.
+- Runtime: memcmp compares words (2 to 6 times faster), backward memmove copies words instead of `std; rep movsb` (10 to 13 times faster), memcpy copies words under 512 bytes (up to 3.6 times faster). Measured by the `runtime_bench` image.
 - Page permissions: text read-execute, rodata read-only (CR0.WP), everything else no-execute (EFER.NXE), the null page unmapped; runtime-services code stays executable. Page faults are reported by kind (null dereference, write to read-only, execution of no-execute, stack overflow).
 
 ## 0.2.0 (2026-12-07, milestone M1b)

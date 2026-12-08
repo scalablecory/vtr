@@ -40,8 +40,29 @@ frame_counters default_frames() noexcept {
 
 extern "C" {
 
+// Measured by runtime_bench (README "Benchmarks"): rep movsb costs about 13 ns to start, so
+// copies under 512 bytes go a word at a time; backward rep movsb (std) is microcoded and
+// ten times slower than a backward word loop at every size; a bytewise memcmp is two to
+// six times slower than comparing words.
+namespace {
+using u64a = std::uint64_t __attribute__((may_alias, aligned(1)));
+constexpr std::size_t rep_movsb_min = 512;
+
+__attribute__((no_builtin)) void copy_forward_words(unsigned char* d, const unsigned char* s,
+                                                    std::size_t n) {
+  for (; n >= 8; d += 8, s += 8, n -= 8)
+    *reinterpret_cast<u64a*>(d) = *reinterpret_cast<const u64a*>(s);
+  for (; n; --n)
+    *d++ = *s++;
+}
+} // namespace
+
 __attribute__((no_builtin)) void* memcpy(void* d, const void* s, std::size_t n) {
   void* r = d;
+  if (n < rep_movsb_min) {
+    copy_forward_words(static_cast<unsigned char*>(d), static_cast<const unsigned char*>(s), n);
+    return r;
+  }
   asm volatile("rep movsb" : "+D"(d), "+S"(s), "+c"(n) : : "memory");
   return r;
 }
@@ -49,10 +70,18 @@ __attribute__((no_builtin)) void* memmove(void* d, const void* s, std::size_t n)
   auto* dp = static_cast<unsigned char*>(d);
   auto* sp = static_cast<const unsigned char*>(s);
   if (dp <= sp || dp >= sp + n)
-    return memcpy(d, s, n);
-  dp += n - 1;
-  sp += n - 1;
-  asm volatile("std; rep movsb; cld" : "+D"(dp), "+S"(sp), "+c"(n) : : "memory");
+    return memcpy(d, s, n); // forward is safe: dst before src, or no overlap
+  // dst inside src: copy from the end. Each word is loaded before it is stored, and the
+  // later loads are below the stores (dst > src).
+  dp += n;
+  sp += n;
+  for (; n >= 8; n -= 8) {
+    dp -= 8;
+    sp -= 8;
+    *reinterpret_cast<u64a*>(dp) = *reinterpret_cast<const u64a*>(sp);
+  }
+  while (n--)
+    *--dp = *--sp;
   return d;
 }
 __attribute__((no_builtin)) void* memset(void* d, int v, std::size_t n) {
@@ -63,9 +92,17 @@ __attribute__((no_builtin)) void* memset(void* d, int v, std::size_t n) {
 __attribute__((no_builtin)) int memcmp(const void* a, const void* b, std::size_t n) {
   auto* x = static_cast<const unsigned char*>(a);
   auto* y = static_cast<const unsigned char*>(b);
-  for (std::size_t i = 0; i < n; ++i)
-    if (x[i] != y[i])
-      return x[i] < y[i] ? -1 : 1;
+  for (; n >= 8; x += 8, y += 8, n -= 8) {
+    std::uint64_t u = *reinterpret_cast<const u64a*>(x), v = *reinterpret_cast<const u64a*>(y);
+    if (u != v) {
+      u = __builtin_bswap64(u); // the first differing byte decides: compare big-endian
+      v = __builtin_bswap64(v);
+      return u < v ? -1 : 1;
+    }
+  }
+  for (; n; ++x, ++y, --n)
+    if (*x != *y)
+      return *x < *y ? -1 : 1;
   return 0;
 }
 __attribute__((no_builtin)) int bcmp(const void* a, const void* b, std::size_t n) {

@@ -431,8 +431,13 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       all three; `static_assert`s tie `msi_lines` to `interrupt_source::max_lines` and the
       frame's offsets to the stub's pushes. No behaviour change, so no runtime test fails
       without it; the asserts break the build on a mismatch.
-- [ ] Runtime `memcmp` bytewise, backward `memmove` through `std; rep movsb`: measure,
-      then fix what the benchmark shows.
+- [x] Runtime `memcmp` bytewise, backward `memmove` through `std; rep movsb`: measure,
+      then fix what the benchmark shows. Done 2026-12-08: `runtime_bench` (a QEMU image,
+      `runtime_bench_qemu`) showed backward rep movsb 10 to 13 times slower than a word
+      loop, bytewise memcmp 2 to 6 times slower than words, and rep movsb's ~13 ns start
+      dominating copies under 512 B. All three now go by words (memcpy keeps rep movsb
+      from 512 B); the image checks the results against bytewise references at every
+      size to 300 and every alignment. Numbers in the platform README.
 - [x] QEMU tests: deliberate stack overflow, null dereference and write to text each end
       in a diagnosed exit, not a reset. Done 2026-12-08 with the items above:
       `stack_overflow_qemu`, `null_deref_qemu`, `write_text_qemu`, and `exec_data_qemu`
