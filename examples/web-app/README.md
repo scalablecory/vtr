@@ -15,8 +15,8 @@ namespace needs ports above 1023 for those too. The bulk sessions have no idle o
 progress timeouts (found by the phase 6c review): a client that connects and goes silent
 holds one of the two sessions until it closes (chargen's sends end at the TCP
 retransmission or zero-window probe limit; an idle discard session has nothing to time
-out). They exist only in the test builds, so this is open, not
-fixed.
+out). They exist only in the test builds; the timeouts are
+scheduled in phase 7.
 
 - `app.hpp`: the application, written once against an environment type's capabilities.
 - `linux_sockets.cpp` (`web_app_linux`): io_uring kernel sockets; no DHCP, no native stack.

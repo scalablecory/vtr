@@ -1,6 +1,7 @@
 # 0024: Library sub-areas
 
-- Status: proposed
+- Status: accepted (the owner, 2026-12-08: "phase 7 should start immediately", in
+  answer to whether it starts with this proposal)
 - Date: 2026-12-08
 - Phase: 7
 
@@ -30,7 +31,7 @@ What a library is called is visible in three places, and each can move separatel
 - **C. Directories, include paths and targets** (`vtr::net::tcp`). As B, with every
   CMake consumer changed too.
 
-## Decision (proposed)
+## Decision
 A, now. The sub-areas:
 
 | Area | Libraries |

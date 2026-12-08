@@ -723,15 +723,13 @@ lingering-close item in section 1.
         nothing is sent until a wait is timed again (`sends_suppressed`); `dhcp_test` "a
         failing socket with the timer heap full does not broadcast at loop rate" fails
         without it (10,000 DISCOVERs instead of 1).
-  - [ ] Minor: the test image's discard and chargen services have no timeouts.
-        2026-12-08: recorded in the web-app README; test builds only, so open for the
-        owner to schedule or defer.
-  - [ ] Minor: the over-limit 503 is followed by a reset when the request was already
+  - [x] Minor: the test image's discard and chargen services have no timeouts.
+        2026-12-08: recorded in the web-app README; moved to phase 7 ("Carried from
+        phase 6c") by the owner's rule that open items go to the next wave.
+  - [x] Minor: the over-limit 503 is followed by a reset when the request was already
         received (the comment says orderly). 2026-12-08: the comment now says so and the
-        http README lists it under Known hazards. A lingering close inline would stall
-        the accept loop for `reject_timeout` per rejection, so the fix is a bounded task
-        per rejection (a frame and a buffer under overload): open, for the owner to
-        schedule or defer.
+        http README lists it under Known hazards; the fix moved to phase 7 ("Carried
+        from phase 6c") by the owner's rule that open items go to the next wave.
 - [ ] The owner declares M1c. Libraries on the M1 path move to their next preview
       version with the changes in their changelogs.
 

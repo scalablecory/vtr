@@ -5,6 +5,16 @@ Goal: add scale, and finish the M1-path libraries as products in their own right
 Libraries: `topology` (hosted provider); multicore additions to `executor`, `sync` and
 `allocators`; advanced `uring` features; `ntp` (SNTP).
 
+Carried from phase 6c (the M1c adversarial review's open findings, resolved in this wave)
+- [ ] HTTP: the over-capacity 503 can arrive as a reset. The accept loop writes it and
+      closes at once; with the request already received the close resets the
+      connection (RFC 9293 3.10.4). Fix: a bounded lingering close per rejection that
+      does not stall accepting (a frame and a buffer under overload, or a shared
+      drainer), with a test where the request arrives before the 503 and the client
+      reads the 503 and a FIN, not a reset.
+- [ ] Web-app test builds: the discard and chargen sessions get idle and progress
+      timeouts, with tests of a client that connects and goes silent.
+
 Organization (first, before the standalone releases fix package names and paths)
 - [ ] Group `libraries/` into sub-areas (for example `core/` for buffers, pools,
       allocators, coro, sync, time and telemetry; `io/` for async-io and the executor;
