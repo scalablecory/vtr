@@ -2,9 +2,10 @@
 // registers, so nothing on the interrupt path may touch SSE state. Exceptions are fatal and
 // may call into ordinary code. Clang rejects libstdc++ headers under -mgeneral-regs-only
 // (they declare long double functions), so this file includes nothing beyond cpu.hpp and
-// reaches the interrupt sink through its raw pending word.
+// vectors.hpp, and reaches the interrupt sink through its raw pending word.
 #include <cstdint>
 #include <vtr/platform/cpu.hpp>
+#include <vtr/platform/vectors.hpp>
 
 // 256 stubs, 16 bytes apart. Vectors with a CPU-pushed error code skip the dummy push.
 asm(R"(
@@ -64,12 +65,6 @@ vtr_isr_common:
 
 namespace vtr::platform::detail {
 
-struct interrupt_frame {
-  std::uint64_t r15, r14, r13, r12, r11, r10, r9, r8, rbp, rdi, rsi, rdx, rcx, rbx, rax;
-  std::uint64_t vector, error;
-  std::uint64_t rip, cs, rflags, rsp, ss;
-};
-
 // The interrupt_source's atomic pending word (set by set_interrupt_sink).
 std::uint64_t* irq_pending_word = nullptr;
 std::uint64_t timer_interrupts = 0;
@@ -79,7 +74,6 @@ std::uint64_t device_interrupts = 0;
 
 namespace {
 constexpr std::uint32_t x2apic_eoi = 0x80b;
-constexpr unsigned timer_vector = 32, msi_vector_base = 48, msi_lines = 64; // see platform.hpp
 inline void eoi() noexcept { cpu::wrmsr(x2apic_eoi, 0); }
 } // namespace
 
@@ -100,7 +94,7 @@ extern "C" void vtr_isr_dispatch(interrupt_frame* f) noexcept {
     eoi();
     return;
   }
-  if (v == 0xff)
+  if (v == spurious_vector)
     return; // spurious: no EOI
   eoi();
 }

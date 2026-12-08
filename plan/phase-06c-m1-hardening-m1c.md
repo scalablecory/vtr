@@ -425,8 +425,12 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       a larger one on `EFI_BUFFER_TOO_SMALL`, so every boot runs that path. Tests:
       `memory_qemu`, `allocators_test` "region provider passes the provider contract and
       uses every region".
-- [ ] `isr.cpp` repeats `interrupt_frame` and the vector constants of `machine.cpp` and
-      `platform.hpp` by hand: one definition or a `static_assert` tie.
+- [x] `isr.cpp` repeats `interrupt_frame` and the vector constants of `machine.cpp` and
+      `platform.hpp` by hand: one definition or a `static_assert` tie. Done 2026-12-08:
+      `vtr/platform/vectors.hpp` (only `<cstdint>`) holds the frame and the vectors for
+      all three; `static_assert`s tie `msi_lines` to `interrupt_source::max_lines` and the
+      frame's offsets to the stub's pushes. No behaviour change, so no runtime test fails
+      without it; the asserts break the build on a mismatch.
 - [ ] Runtime `memcmp` bytewise, backward `memmove` through `std; rep movsb`: measure,
       then fix what the benchmark shows.
 - [x] QEMU tests: deliberate stack overflow, null dereference and write to text each end

@@ -11,11 +11,8 @@ namespace vtr::platform::detail {
 
 enum class page_fault_kind { null, stack_overflow, execute, write_read_only, other };
 
-struct interrupt_frame {
-  std::uint64_t r15, r14, r13, r12, r11, r10, r9, r8, rbp, rdi, rsi, rdx, rcx, rbx, rax;
-  std::uint64_t vector, error;
-  std::uint64_t rip, cs, rflags, rsp, ss;
-};
+static_assert(msi_lines == exec::interrupt_source::max_lines,
+              "isr.cpp sets one pending bit per MSI vector");
 exec::interrupt_source* irq_sink = nullptr;
 extern std::uint64_t* irq_pending_word;
 

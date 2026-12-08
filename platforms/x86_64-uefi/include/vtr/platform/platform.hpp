@@ -15,6 +15,7 @@
 #include <vtr/exec/interrupt.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/pci/pci.hpp>
+#include <vtr/platform/vectors.hpp>
 #include <vtr/random/hardware.hpp>
 #include <vtr/time/time.hpp>
 
@@ -65,9 +66,8 @@ static_assert(random::entropy_source<cpu_entropy>);
 inline constexpr std::size_t main_stack_bytes = 256 * 1024;
 
 // --- interrupts ----------------------------------------------------------------------------
-// MSI vectors start here; line L of the interrupt sink is vector msi_vector_base + L.
-inline constexpr unsigned timer_vector = 32;
-inline constexpr unsigned msi_vector_base = 48;
+// timer_vector, msi_vector_base (line L of the interrupt sink is vector
+// msi_vector_base + L) and msi_lines are in vectors.hpp, shared with the interrupt entry.
 // Routes device interrupts to `sink` (lines 0..63). Call before enabling device interrupts.
 void set_interrupt_sink(exec::interrupt_source* sink) noexcept;
 struct msi_message {
