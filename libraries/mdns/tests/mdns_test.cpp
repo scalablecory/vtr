@@ -117,73 +117,125 @@ struct net3 {
 } // namespace
 
 namespace {
-task<void> basic(net3& t, bool* ok, frame_resource* frames) {
+// Discards what `sock` has queued (here the announcements, which query() would take for
+// answers).
+task<void> drain(sim_network& n, net::udp_socket& sock) {
+  fixed_buffer_pool<2048, 2> pool;
+  for (;;) {
+    io::cancel_source src;
+    exec::executor::deadline dl(n.ex, src, n.ex.now() + milliseconds(1));
+    auto c = co_await sock.receive_from(pool.try_acquire(), src.token());
+    if (!c.status)
+      co_return;
+  }
+}
+
+// The basic exchanges, each run alone on a responder that has probed and announced (6 s
+// after it started): each is its own test case.
+enum basic_rule {
+  rule_probe_announce,
+  rule_legacy_unicast,
+  rule_direct_unicast,
+  rule_multicast,
+  rule_rate_limit,
+  rule_known_answer,
+  rule_qu
+};
+task<void> basic(net3& t, basic_rule rule, bool* ok, frame_resource* frames) {
   responder_host a(t.n, t.n.hosts[0]->net, "vtr", frames);
   t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
-  // Querier on 5353 (multicast member) sees the announcements.
   auto& qs = t.n.hosts[1]->net;
-  auto mc = qs.udp_bind(mdns::port);
+  auto mc = qs.udp_bind(mdns::port); // a querier on 5353, a multicast member
   qs.join_group(mdns::group);
-  answer ann;
-  co_await query(t.n, *mc, "nobody.local", {mdns::group, mdns::port}, 0, dns::class_in, &ann,
-                 milliseconds(1));
-  answer first;
-  co_await query(t.n, *mc, "unrelated.local", {mdns::group, mdns::port}, 0, dns::class_in, &first,
-                 seconds(3));
-  co_await t.n.ex.sleep_for(seconds(3));
-  if (a.r->current() != mdns::state::serving || a.r->stats().probes != 3 ||
-      a.r->stats().announcements != 2)
-    co_return;
-  // Legacy unicast from an ephemeral port: unicast reply echoing id and question, TTL <= 10.
+  co_await t.n.ex.sleep_for(seconds(6));
+  co_await drain(t.n, *mc);
+  const auto& st = a.r->stats();
+  const io::ipv4_endpoint g{mdns::group, mdns::port};
   auto legacy = qs.udp_bind(0);
-  answer l;
-  co_await query(t.n, *legacy, "vtr.local", {mdns::group, mdns::port}, 0x4242, dns::class_in, &l);
-  if (!l.got || l.id != 0x4242 || l.qdcount != 1 || l.ttl > 10 || l.address != addr(2) ||
-      l.to.is_multicast() || (l.rclass & mdns::cache_flush))
-    co_return;
-  // Also a plain unicast query to the host's address on 5353 (dig @host -p 5353).
-  answer u;
-  co_await query(t.n, *legacy, "VTR.local", {addr(2), mdns::port}, 7, dns::class_in, &u);
-  if (!u.got || u.address != addr(2))
-    co_return;
-  // Multicast query: multicast response with cache-flush, TTL 120.
-  co_await t.n.ex.sleep_for(seconds(2));
-  answer m;
-  co_await query(t.n, *mc, "vtr.local", {mdns::group, mdns::port}, 0, dns::class_in, &m);
-  if (!m.got || !m.to.is_multicast() || m.ttl != 120 || !(m.rclass & mdns::cache_flush))
-    co_return;
-  // Within a second: rate limited. Then with a known answer: suppressed.
-  answer again;
-  co_await query(t.n, *mc, "vtr.local", {mdns::group, mdns::port}, 0, dns::class_in, &again,
-                 milliseconds(300));
-  if (again.got || a.r->stats().rate_limited != 1)
-    co_return;
-  co_await t.n.ex.sleep_for(seconds(2));
-  answer ka;
-  co_await query(t.n, *mc, "vtr.local", {mdns::group, mdns::port}, 0, dns::class_in, &ka,
-                 milliseconds(300), true, addr(2));
-  if (ka.got || a.r->stats().suppressed != 1)
-    co_return;
-  // QU question: unicast response to the querier's port 5353.
-  answer qu;
-  co_await query(t.n, *mc, "vtr.local", {mdns::group, mdns::port}, 0,
-                 dns::class_in | mdns::unicast_response, &qu);
-  if (!qu.got || qu.to.is_multicast())
-    co_return;
-  *ok = true;
+  switch (rule) {
+  case rule_probe_announce: // three probes, two announcements, then serving
+    *ok = a.r->current() == mdns::state::serving && st.probes == 3 && st.announcements == 2;
+    break;
+  case rule_legacy_unicast: { // from an ephemeral port: a unicast reply echoing ID and
+                              // question, TTL at most 10, no cache-flush
+    answer l;
+    co_await query(t.n, *legacy, "vtr.local", g, 0x4242, dns::class_in, &l);
+    *ok = l.got && l.id == 0x4242 && l.qdcount == 1 && l.ttl <= 10 && l.address == addr(2) &&
+          !l.to.is_multicast() && !(l.rclass & mdns::cache_flush);
+    break;
+  }
+  case rule_direct_unicast: { // a query to the host's address (dig @host -p 5353), any case
+    answer u;
+    co_await query(t.n, *legacy, "VTR.local", {addr(2), mdns::port}, 7, dns::class_in, &u);
+    *ok = u.got && u.address == addr(2);
+    break;
+  }
+  case rule_multicast: { // a multicast response with cache-flush, TTL 120
+    answer m;
+    co_await query(t.n, *mc, "vtr.local", g, 0, dns::class_in, &m);
+    *ok = m.got && m.to.is_multicast() && m.ttl == 120 && (m.rclass & mdns::cache_flush);
+    break;
+  }
+  case rule_rate_limit: { // a second multicast answer within a second is not sent
+    answer m, again;
+    co_await query(t.n, *mc, "vtr.local", g, 0, dns::class_in, &m);
+    co_await query(t.n, *mc, "vtr.local", g, 0, dns::class_in, &again, milliseconds(300));
+    *ok = m.got && !again.got && st.rate_limited == 1;
+    break;
+  }
+  case rule_known_answer: { // a known answer with the full TTL suppresses ours
+    answer ka;
+    co_await query(t.n, *mc, "vtr.local", g, 0, dns::class_in, &ka, milliseconds(300), true,
+                   addr(2));
+    *ok = !ka.got && st.suppressed == 1;
+    break;
+  }
+  case rule_qu: { // a QU question: a unicast response to the querier's port 5353
+    answer qu;
+    co_await query(t.n, *mc, "vtr.local", g, 0, dns::class_in | mdns::unicast_response, &qu);
+    *ok = qu.got && !qu.to.is_multicast();
+    break;
+  }
+  }
   t.stop.request_cancel();
   co_await t.n.ex.sleep_for(milliseconds(1));
 }
-} // namespace
 
-TEST_CASE("mdns: probes, announces and answers multicast, QU and legacy unicast queries") {
-  // The responder's frames come from config::frames: all of them, none left behind.
-  frame_pool_set<fixed_frame_pool<512, 8>, fixed_frame_pool<2048, 8>, fixed_frame_pool<16384, 2>>
-      frames; // the large class for Clang -O2, which merges callee frames (HALO)
+bool basic_rule_holds(basic_rule rule, frame_resource* frames = nullptr) {
   net3 t;
   bool ok = false;
-  REQUIRE(t.n.run(basic(t, &ok, &frames), seconds(60)));
-  CHECK(ok);
+  return t.n.run(basic(t, rule, &ok, frames), seconds(60)) && ok;
+}
+} // namespace
+
+TEST_CASE("mdns: probes three times, announces twice, then serves (RFC 6762 8.1, 8.3)") {
+  CHECK(basic_rule_holds(rule_probe_announce));
+}
+TEST_CASE(
+    "mdns: a legacy unicast query gets a unicast reply echoing ID and question (RFC 6762 6.7)") {
+  CHECK(basic_rule_holds(rule_legacy_unicast));
+}
+TEST_CASE("mdns: a query sent to the host's address is answered, names in any case") {
+  CHECK(basic_rule_holds(rule_direct_unicast));
+}
+TEST_CASE("mdns: a multicast query gets a multicast answer with cache-flush and TTL 120") {
+  CHECK(basic_rule_holds(rule_multicast));
+}
+TEST_CASE("mdns: a record is multicast at most once a second (RFC 6762 6)") {
+  CHECK(basic_rule_holds(rule_rate_limit));
+}
+TEST_CASE("mdns: a known answer with the full TTL suppresses ours (RFC 6762 7.1)") {
+  CHECK(basic_rule_holds(rule_known_answer));
+}
+TEST_CASE("mdns: a QU question gets a unicast answer to the querier (RFC 6762 5.4)") {
+  CHECK(basic_rule_holds(rule_qu));
+}
+
+TEST_CASE("mdns: the responder's coroutine frames all come from config::frames") {
+  // All of them, none left behind.
+  frame_pool_set<fixed_frame_pool<512, 8>, fixed_frame_pool<2048, 8>, fixed_frame_pool<16384, 2>>
+      frames; // the large class for Clang -O2, which merges callee frames (HALO)
+  CHECK(basic_rule_holds(rule_qu, &frames));
   CHECK(frames.allocations() > 0);
   CHECK_EQ(frames.fallbacks(), 0u);
   CHECK_EQ(frames.in_use(), 0u);
