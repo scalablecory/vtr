@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <ctime>
 #include <fcntl.h>
+#include <netinet/tcp.h>
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -151,6 +152,82 @@ TEST_CASE("uring: abandoned receive keeps its buffer until the kernel lets go") 
   CHECK_EQ(pool.available(), 4u);
   CHECK_EQ(r.table().in_use(), 0u);
   CHECK_EQ(r.table().stats().abandoned, 1u);
+}
+
+namespace {
+task<void> receive_once(uring::udp_socket& s, lease l, bool* done) {
+  auto c = co_await s.receive_from(std::move(l));
+  *done = c.status.has_value();
+}
+} // namespace
+
+TEST_CASE("uring: poll enters the kernel only when completions wait for it") {
+  // With an operation in flight, poll() entered the kernel on every pass (to run deferred
+  // task work) whether or not any was pending: a system call per executor loop pass.
+  uring::sized_ring<> r;
+  REQUIRE(r.init().has_value());
+  fixed_buffer_pool<2048, 2> pool;
+  auto s = uring::udp_socket::bind(r, {loopback, 0});
+  REQUIRE(s.has_value());
+  bool done = false;
+  auto t = receive_once(*s, pool.try_acquire(), &done);
+  t.handle().resume(); // the receive is submitted with the next poll
+  r.poll();
+  const std::uint64_t before = r.stats().enters;
+  for (int i = 0; i < 100; ++i)
+    r.poll();
+  CHECK(r.stats().enters - before < 10); // was 100
+  // A datagram arrives: poll() alone must see that the completion waits and post it.
+  const int tx = ::socket(AF_INET, SOCK_DGRAM, 0);
+  REQUIRE(tx >= 0);
+  ::sockaddr_in a{};
+  a.sin_family = AF_INET;
+  a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  a.sin_port = htons(s->local_endpoint().port);
+  REQUIRE(::sendto(tx, "x", 1, 0, reinterpret_cast<::sockaddr*>(&a), sizeof a) == 1);
+  for (int i = 0; i < 1000 && !done; ++i) {
+    r.poll();
+    ::usleep(1000);
+  }
+  CHECK(done);
+  ::close(tx);
+}
+
+namespace {
+int nodelay_of(int fd) {
+  int v = -1;
+  ::socklen_t len = sizeof v;
+  ::getsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &v, &len);
+  return v;
+}
+task<void> connect_with(uring::ring& r, io::ipv4_endpoint ep, uring::tcp_options o,
+                        uring::tcp_stream* out) {
+  auto s = co_await uring::connect(r, ep, {}, o);
+  VTR_ASSERT(s.has_value());
+  *out = std::move(*s);
+}
+task<void> connect_pair(uring::ring& r, uring::tcp_options o, int* accepted, int* connected) {
+  auto l = uring::tcp_listener::listen(r, {loopback, 0}, 16, o);
+  VTR_ASSERT(l.has_value());
+  uring::tcp_stream a, b;
+  co_await when_all(stream_fixture::do_accept(*l, &b), connect_with(r, l->local_endpoint(), o, &a));
+  *accepted = nodelay_of(b.fd());
+  *connected = nodelay_of(a.fd());
+}
+} // namespace
+
+TEST_CASE("uring: TCP_NODELAY is the application's choice, off by default") {
+  // Accept and connect always set TCP_NODELAY, unlike the kernel's and the native stack's
+  // default (Nagle on), which skewed the comparison between them.
+  uring::sized_ring<> r;
+  REQUIRE(r.init().has_value());
+  int acc = -1, con = -1;
+  REQUIRE(drive(r, connect_pair(r, {}, &acc, &con)));
+  CHECK_EQ(acc, 0);
+  CHECK_EQ(con, 0);
+  REQUIRE(drive(r, connect_pair(r, {.nodelay = true}, &acc, &con)));
+  CHECK(acc != 0); // inherited from the listener
+  CHECK(con != 0);
 }
 
 TEST_CASE("uring: a wildcard-bound UDP socket reports INADDR_ANY, not loopback") {

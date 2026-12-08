@@ -9,10 +9,12 @@
 
 #include <arpa/inet.h>
 #include <cstdio>
+#include <cstring>
 #include <linux/if_packet.h>
 #include <net/ethernet.h>
 #include <net/if.h>
 #include <poll.h>
+#include <sys/ioctl.h>
 #include <unistd.h>
 
 using namespace vtr;
@@ -93,4 +95,36 @@ TEST_CASE("uring: TAP device passes the packet contract") {
     std::fprintf(stderr, "  contract case '%s' failed: %s (line %d)\n", rep.suite_case, rep.expr,
                  rep.line);
   CHECK(rep.ok());
+}
+
+namespace {
+bool set_mtu(const char* name, int mtu) {
+  const int s = ::socket(AF_INET, SOCK_DGRAM, 0);
+  ::ifreq ifr{};
+  std::strncpy(ifr.ifr_name, name, IFNAMSIZ - 1);
+  ifr.ifr_mtu = mtu;
+  const bool ok = s >= 0 && ::ioctl(s, SIOCSIFMTU, &ifr) == 0;
+  ::close(s);
+  return ok;
+}
+} // namespace
+
+TEST_CASE("uring: a TAP device reports its interface's MTU, at most 1500") {
+  // It always reported 1500: on a smaller MTU the stack sent frames the link drops.
+  uring::sized_ring<> r;
+  REQUIRE(r.init().has_value());
+  const io::mac_address mac{{0x02, 0x00, 0x00, 0x00, 0x00, 0x43}};
+  REQUIRE(set_mtu("vtrtap0", 1400));
+  {
+    auto d = uring::tap_device::open(r, "vtrtap0", mac);
+    REQUIRE(d.has_value());
+    CHECK_EQ(d->capabilities().mtu, 1400u);
+  }
+  REQUIRE(set_mtu("vtrtap0", 9000));
+  {
+    auto d = uring::tap_device::open(r, "vtrtap0", mac);
+    REQUIRE(d.has_value());
+    CHECK_EQ(d->capabilities().mtu, 1500u); // frame buffers are sized for 1500
+  }
+  CHECK(set_mtu("vtrtap0", 1500));
 }

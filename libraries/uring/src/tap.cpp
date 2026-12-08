@@ -1,11 +1,13 @@
 #include <vtr/uring/tap.hpp>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
 #include <linux/if_tun.h>
 #include <net/if.h>
 #include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 namespace vtr::uring {
@@ -23,8 +25,19 @@ io::result<tap_device> tap_device::open(ring& r, const char* name, io::mac_addre
     ::close(fd);
     return std::unexpected(from_errno(e));
   }
+  // The MTU of the interface (ifr_name now holds the name the kernel gave it).
+  const int q = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+  if (q < 0 || ::ioctl(q, SIOCGIFMTU, &ifr) < 0) {
+    int e = errno;
+    if (q >= 0)
+      ::close(q);
+    ::close(fd);
+    return std::unexpected(from_errno(e));
+  }
+  ::close(q);
   tap_device d;
   d.h_ = fd_handle(r, fd);
+  d.mtu_ = static_cast<std::uint16_t>(std::clamp(ifr.ifr_mtu, 576, 1500));
   d.mac_ = mac;
   d.tx_queue_ = tx_queue;
   d.shared_ = new shared{};
@@ -33,7 +46,7 @@ io::result<tap_device> tap_device::open(ring& r, const char* name, io::mac_addre
 }
 
 tap_device::tap_device(tap_device&& o) noexcept
-    : h_(std::move(o.h_)), mac_(o.mac_), tx_queue_(o.tx_queue_),
+    : h_(std::move(o.h_)), mac_(o.mac_), tx_queue_(o.tx_queue_), mtu_(o.mtu_),
       shared_(std::exchange(o.shared_, nullptr)), stats_(std::exchange(o.stats_, nullptr)) {}
 
 tap_device& tap_device::operator=(tap_device&& o) noexcept {

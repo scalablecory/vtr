@@ -74,10 +74,7 @@ io::result<bool> accept_ops::submit(ring& r, table_type::slot& s, const int& fd)
 accept_ops::result_type accept_ops::finish(ring& r, table_type::slot& s) noexcept {
   if (s.result < 0)
     return std::unexpected(from_errno(static_cast<int>(-s.result)));
-  tcp_stream stream(r, static_cast<int>(s.result)); // closes the socket on failure below
-  if (auto ok = set_option(static_cast<int>(s.result), IPPROTO_TCP, TCP_NODELAY, 1); !ok)
-    return std::unexpected(ok.error());
-  return stream;
+  return tcp_stream(r, static_cast<int>(s.result)); // options come from the listener
 }
 
 io::result<bool> connect_ops::submit(ring& r, table_type::slot& s, const params_type& p) noexcept {
@@ -96,16 +93,19 @@ connect_ops::result_type connect_ops::finish(ring&, table_type::slot& s) noexcep
   return {};
 }
 
-vtr::task<io::result<tcp_stream>> connect(ring& r, io::ipv4_endpoint to, io::cancel_token t) {
+vtr::task<io::result<tcp_stream>> connect(ring& r, io::ipv4_endpoint to, io::cancel_token t,
+                                          tcp_options o) {
   int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
   if (fd < 0)
     co_return std::unexpected(from_errno(errno));
   tcp_stream s(r, fd);
+  if (o.nodelay) {
+    if (auto ok = set_option(fd, IPPROTO_TCP, TCP_NODELAY, 1); !ok)
+      co_return std::unexpected(ok.error());
+  }
   auto res = co_await io::slot_awaiter<connect_ops>(r, vtr::lease{}, {fd, to}, t);
   if (!res)
     co_return std::unexpected(res.error());
-  if (auto ok = set_option(fd, IPPROTO_TCP, TCP_NODELAY, 1); !ok)
-    co_return std::unexpected(ok.error());
   co_return std::move(s);
 }
 
@@ -135,10 +135,17 @@ io::ipv4_endpoint local_of(int fd) noexcept {
 }
 } // namespace
 
-io::result<tcp_listener> tcp_listener::listen(ring& r, io::ipv4_endpoint ep, int backlog) noexcept {
+io::result<tcp_listener> tcp_listener::listen(ring& r, io::ipv4_endpoint ep, int backlog,
+                                              const tcp_options& o) noexcept {
   auto fd = make_socket(SOCK_STREAM, ep, true);
   if (!fd)
     return std::unexpected(fd.error());
+  if (o.nodelay) {
+    if (auto ok = set_option(*fd, IPPROTO_TCP, TCP_NODELAY, 1); !ok) {
+      ::close(*fd);
+      return std::unexpected(ok.error());
+    }
+  }
   if (::listen(*fd, backlog) < 0) {
     int e = errno;
     ::close(*fd);

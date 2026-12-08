@@ -480,7 +480,15 @@ lingering-close item in section 1.
       (`ring.cpp:262`); measure multishot accept and receive, provided buffers and
       registered descriptors, adopt what pays; accept always sets `TCP_NODELAY`, which
       skews the kernel-stack comparison (state it or make it the app's choice); TAP
-      without `IFF_VNET_HDR` (no offloads), MTU hard-coded.
+      without `IFF_VNET_HDR` (no offloads), MTU hard-coded. Partial 2026-12-08: `poll()`
+      enters only when the kernel flags waiting completions (`uring_test` "poll enters
+      the kernel only when completions wait for it"); `tcp_options::nodelay`, off by
+      default like the kernel and native stack ("TCP_NODELAY is the application's
+      choice"); the TAP reports its interface's MTU ("a TAP device reports its
+      interface's MTU"); no vnet header, recorded with the arithmetic in the README.
+      Measured (uring README): multishot receive about 4% (needs ring-owned buffers in
+      the stream contract: not adopted), registered descriptors no difference, multishot
+      accept about 20% of server CPU per connection. Open: adopt multishot accept.
 - [ ] allocators: `free_list_heap` free is O(n); off the hot path once frames are pooled,
       measured in case it is not.
 - [ ] virtio: one interrupt per received frame without event index, 128 frames per

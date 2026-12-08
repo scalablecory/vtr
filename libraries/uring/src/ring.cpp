@@ -89,8 +89,11 @@ int ring::enter(unsigned to_submit, unsigned min_complete, unsigned flags, void*
 }
 
 io::result<void> ring::init(unsigned entries) noexcept {
-  const std::uint32_t attempts[] = {IORING_SETUP_SINGLE_ISSUER | IORING_SETUP_DEFER_TASKRUN,
-                                    IORING_SETUP_COOP_TASKRUN, 0};
+  // TASKRUN_FLAG: the kernel sets IORING_SQ_TASKRUN when completions wait for the task to
+  // enter, so poll() enters only then (it entered on every pass with anything in flight).
+  const std::uint32_t attempts[] = {IORING_SETUP_SINGLE_ISSUER | IORING_SETUP_DEFER_TASKRUN |
+                                        IORING_SETUP_TASKRUN_FLAG,
+                                    IORING_SETUP_COOP_TASKRUN | IORING_SETUP_TASKRUN_FLAG, 0};
   ::io_uring_params p{};
   for (std::uint32_t flags : attempts) {
     std::memset(&p, 0, sizeof p);
@@ -134,6 +137,7 @@ io::result<void> ring::init(unsigned entries) noexcept {
   sq_tail_ = at<unsigned>(sq_map_, p.sq_off.tail);
   sq_mask_ = at<unsigned>(sq_map_, p.sq_off.ring_mask);
   sq_array_ = at<unsigned>(sq_map_, p.sq_off.array);
+  sq_flags_ = at<unsigned>(sq_map_, p.sq_off.flags);
   sq_entries_ = p.sq_entries;
   cq_head_ = at<unsigned>(cq_map_, p.cq_off.head);
   cq_tail_ = at<unsigned>(cq_map_, p.cq_off.tail);
@@ -206,7 +210,11 @@ void ring::flush() noexcept {
     return;
   store_release(sq_tail_, local_tail_);
   while (unsubmitted_) {
-    const int r = enter(unsubmitted_, 0, 0, nullptr, 0);
+    // GETEVENTS with no minimum also runs deferred task work: completions are posted (not
+    // reaped: flush() resumes nothing) by the call that submits anyway.
+    const int r = enter(unsubmitted_, 0,
+                        (setup_flags_ & IORING_SETUP_DEFER_TASKRUN) ? IORING_ENTER_GETEVENTS : 0u,
+                        nullptr, 0);
     if (r > 0) {
       unsubmitted_ -= std::min(unsubmitted_, static_cast<unsigned>(r));
       continue;
@@ -316,8 +324,12 @@ bool ring::reap() noexcept {
 bool ring::poll() noexcept {
   retry_cancels();
   flush();
-  if ((setup_flags_ & IORING_SETUP_DEFER_TASKRUN) && (table_.in_use() || pending_internal_))
-    enter(0, 0, IORING_ENTER_GETEVENTS, nullptr, 0); // run deferred task work
+  // Deferred task work (completions not yet posted) or an overflowed CQ: entering posts
+  // them. Without TASKRUN_FLAG the kernel does not say, so every pass enters.
+  if ((setup_flags_ & IORING_SETUP_DEFER_TASKRUN) && (table_.in_use() || pending_internal_) &&
+      (!(setup_flags_ & IORING_SETUP_TASKRUN_FLAG) ||
+       (load_acquire(sq_flags_) & (IORING_SQ_TASKRUN | IORING_SQ_CQ_OVERFLOW))))
+    enter(0, 0, IORING_ENTER_GETEVENTS, nullptr, 0);
   return reap();
 }
 

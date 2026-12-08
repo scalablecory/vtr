@@ -81,11 +81,20 @@ struct connect_ops : ops_base {
   static result_type fail(io::error e, vtr::lease&&) noexcept { return std::unexpected(e); }
 };
 
+// Options for TCP sockets. Nagle's algorithm is on by default, as in the kernel and the
+// native stack (`tcp::config::nodelay`); `nodelay` turns it off (TCP_NODELAY). It was
+// always off for these sockets, which made the kernel-stack comparison unlike.
+struct tcp_options {
+  bool nodelay = false;
+};
+
 class tcp_listener {
 public:
   using stream_type = tcp_stream;
-  // Binds and listens (SO_REUSEADDR). Port 0 picks an ephemeral port.
-  static io::result<tcp_listener> listen(ring& r, io::ipv4_endpoint ep, int backlog = 128) noexcept;
+  // Binds and listens (SO_REUSEADDR). Port 0 picks an ephemeral port. Accepted streams
+  // inherit the options (Linux copies TCP_NODELAY from the listener).
+  static io::result<tcp_listener> listen(ring& r, io::ipv4_endpoint ep, int backlog = 128,
+                                         const tcp_options& o = {}) noexcept;
 
   io::slot_awaiter<accept_ops> accept(io::cancel_token t = {}) noexcept {
     return {h_.owner(), vtr::lease{}, h_.fd(), t};
@@ -99,7 +108,8 @@ private:
 static_assert(io::stream_listener<tcp_listener>);
 
 // Active open (used by tests and the HTTP client later).
-vtr::task<io::result<tcp_stream>> connect(ring& r, io::ipv4_endpoint to, io::cancel_token t = {});
+vtr::task<io::result<tcp_stream>> connect(ring& r, io::ipv4_endpoint to, io::cancel_token t = {},
+                                          tcp_options o = {});
 
 struct recvmsg_ops : ops_base {
   using params_type = int;

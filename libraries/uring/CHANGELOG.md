@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- `poll()` enters the kernel only when completions wait for it (`IORING_SETUP_TASKRUN_FLAG`), not on every pass with anything in flight; submissions also run deferred task work (`GETEVENTS` with no minimum). Against the baseline: linux-tap discard +5%, linux-sockets chargen +8%, the rest within noise. Without the second part linux-tap chargen lost 7%.
+- `tcp_options` for `tcp_listener::listen` and `connect`: Nagle is on unless `nodelay` (it was always off, unlike the kernel's and the native stack's default). Accepted streams inherit it; accept no longer makes a `setsockopt` call.
+- `tap_device` reports the interface's MTU (at most 1500); it always reported 1500.
+
 - `udp_socket::set_ttl`: IP TTL for unicast and multicast datagrams; 0 restores the kernel's defaults.
 
 - Breaking: construct a `sized_ring<max_ops>` (default 1024, at most 32768); `ring` is its base. Every ring used to have room for exactly 1024 operations. A ring with fewer operations than submission entries still sets up: the completion queue is at least the submission queue's size, which the kernel requires.

@@ -11,9 +11,16 @@ Footprint gate: `uring_footprint`, `m1_footprint_linux`, `m1_footprint_tap`
 - `vtr/uring/ring.hpp`: `ring` (an `io::blocking_event_source`), constructed as
   `sized_ring<max_ops>` (operations in flight, default 1024; a submission past it fails
   with `no_buffer_space`), `monotonic_clock`.
-- `vtr/uring/net.hpp`: `tcp_stream`, `tcp_listener`, `connect()`, `udp_socket` (with
-  multicast options and `set_ttl`), `interface_address()`.
-- `vtr/uring/tap.hpp`: `tap_device`, a `packet_device` over `/dev/net/tun`.
+- `vtr/uring/net.hpp`: `tcp_stream`, `tcp_listener`, `connect()` (both take
+  `tcp_options`: Nagle is on unless `nodelay`, as in the kernel and the native stack;
+  accepted streams inherit the listener's setting), `udp_socket` (with multicast options
+  and `set_ttl`), `interface_address()`.
+- `vtr/uring/tap.hpp`: `tap_device`, a `packet_device` over `/dev/net/tun`. It reports the
+  interface's MTU at open, at most 1500 (frame buffers are sized for that). It is opened
+  without `IFF_VNET_HDR`, so there are no offloads: the stack computes and checks every
+  checksum. That costs about 74 ns per full segment each way (ip README) against about
+  5 µs per segment of linux-tap chargen, so checksum offload would gain about 3%; the gain
+  worth the header handling is segmentation offload, which needs TSO in the stack first.
 - Examples: `examples/tcp_echo.cpp`, `examples/udp_echo.cpp` (no executor: the ring is the
   loop).
 
@@ -26,6 +33,13 @@ sockets; destroying the ring waits for outstanding operations.
 Token cancellation submits `ASYNC_CANCEL`; the operation completes with `error::canceled`
 (or with data, if it won the race). A cancel that finds the submission queue full is kept
 on its slot and sent by the next `poll()` or `wait()`.
+
+## System calls
+`flush()` enters to submit. `poll()` enters to run deferred completions only when the
+kernel says some wait (`IORING_SETUP_TASKRUN_FLAG`: it sets `IORING_SQ_TASKRUN`, or
+`IORING_SQ_CQ_OVERFLOW`); it entered on every pass while anything was in flight
+(`uring_test` "poll enters the kernel only when completions wait for it"). `wait()`
+enters to block.
 
 ## Failures
 `flush()` never reaps (it runs inside submissions, and reaping resumes coroutines). When
@@ -50,7 +64,14 @@ Separate library; nothing else depends on it except Linux composition roots.
 ## Not supported
 
 - liburing or any third-party code (from scratch, decision 0017).
-- Registered buffers and files, multishot receives, SQPOLL, `IORING_OP_SEND_ZC`.
+- Registered buffers and files, multishot receives, SQPOLL, `IORING_OP_SEND_ZC`. Measured
+  2026-12-08 with a raw-io_uring probe (loopback, server thread CPU per message or
+  connection, three runs each): multishot receive over provided buffers 10965 to 11490 ns
+  per 64-byte ping-pong message against 11477 to 12160 ns for a receive per message
+  (about 4%), but provided buffers are the ring's, not the caller's lease, which the
+  stream contract would have to allow; a registered descriptor 11284 to 12279 ns (no
+  difference). Multishot accept: 14190 to 14715 ns per connection against 17559 to
+  18421 ns (about 20%: a single accept re-arms through the poll path each time).
   `write_owned` is an ordinary `MSG_WAITALL` send: the kernel still copies, the lease is
   just released after it.
 - IPv6 sockets, Unix sockets, files and block I/O.

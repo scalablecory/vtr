@@ -20,7 +20,10 @@ public:
   }
   io::result<void> try_transmit(vtr::lease l) noexcept;
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
-  [[nodiscard]] io::packet_capabilities capabilities() const noexcept { return {}; }
+  // The interface's MTU as it was at open (it was always reported as 1500), at most 1500:
+  // frame buffers are sized for that. No offloads: the TAP is opened without
+  // IFF_VNET_HDR, so checksums are computed and checked by the stack (README).
+  [[nodiscard]] io::packet_capabilities capabilities() const noexcept { return {.mtu = mtu_}; }
 
   struct stats_t {
     std::uint64_t tx_frames = 0, tx_dropped = 0, tx_errors = 0;
@@ -35,6 +38,7 @@ private:
   fd_handle h_;
   io::mac_address mac_{};
   std::uint32_t tx_queue_ = 0;
+  std::uint16_t mtu_ = 1500;
   // Heap-allocated so in-flight completion hooks keep a stable pointer across moves.
   shared* shared_ = nullptr;
   stats_t* stats_ = nullptr;

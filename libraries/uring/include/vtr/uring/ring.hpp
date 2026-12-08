@@ -125,6 +125,7 @@ private:
   unsigned* sq_tail_ = nullptr;
   unsigned* sq_mask_ = nullptr;
   unsigned* sq_array_ = nullptr;
+  unsigned* sq_flags_ = nullptr; // IORING_SQ_TASKRUN, IORING_SQ_CQ_OVERFLOW: set by the kernel
   unsigned sq_entries_ = 0;
   unsigned* cq_head_ = nullptr;
   unsigned* cq_tail_ = nullptr;
