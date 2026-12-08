@@ -53,7 +53,7 @@ contract (plan rule for I/O abstractions).
 - The host used for development has RDRAND but no RDSEED, so the QEMU test exercises the
   fallback; the RDSEED path is covered by the host test of `hardware_source`. QEMU 8.2's
   TCG models RDSEED but not x2APIC, so the platform cannot boot under it; revisit with
-  QEMU 9 or on hardware (phase 14).
+  QEMU 9 or on hardware (phase 15).
 
 ## Evidence
 - `random_test`: SipHash-2-4 reference vectors (paper appendix A), generator uniformity,

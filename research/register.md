@@ -14,7 +14,7 @@ says in a record file (see [FORMAT.md](FORMAT.md)) and changing its status here.
 | R-0005 | Compio #604, #796 | Cancellation, buffer recovery, customizable pool APIs | async-io, pools | lead |
 | R-0006 | Hyper #3110 | HTTP runtime independence and interoperability | http | lead |
 | R-0007 | Unikraft #2000, #1999, #1992, #1955, #1996 | Device feature negotiation, console backpressure, memory discovery, instruction compatibility, shutdown | platform, virtio | lead |
-| R-0008 | Circle discussion #413 (Pi 5) | RP1 and board-generation changes affecting driver abstractions | drivers (phase 14) | lead |
+| R-0008 | Circle discussion #413 (Pi 5) | RP1 and board-generation changes affecting driver abstractions | drivers (phase 15) | lead |
 | R-0009 | B. Cantrill, "Unikernels are unfit for production" (2016) | Production diagnostics and recovery as first-class; counterarguments | telemetry, operability | lead |
 
 ## Standards register

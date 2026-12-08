@@ -18,6 +18,14 @@ Organization (first, before the standalone releases fix package names and paths)
       `uring` stays usable without the executor and HTTP without the native stack;
       `tools/check-deps` enforces that only `hal/` and the composition roots name
       hardware APIs.
+- [ ] Address-family-generic endpoints in the I/O concepts (`io/concepts.hpp` names
+      `ipv4_endpoint` today, so IPv6 in phase 9 would change every backend): settled here,
+      before the standalone releases fix the API.
+- [ ] `net::stack` split so that pay-for-use holds per protocol: a UDP-only composition
+      links no TCP, one without reassembly or IGMP links neither (footprint gates).
+- [ ] `telemetry` beyond one dump function: a registry-free, compile-time-composed
+      counter and gauge model with a stable text format (the soak and `/stats` readers
+      depend on it).
 
 I/O writes, flushing and shutdown
 - [ ] Write options in the stream contract (`io/concepts.hpp`): none, `flush` and
@@ -50,7 +58,7 @@ Time
 - [ ] `ntp`: SNTP client and server (RFC 4330 behavior over the NTPv4 wire format,
       RFC 5905), with server-side rate limiting and KoD, fuzz target, simulated clock
       tests, and interop with chrony and ntpd in the network namespace lab. The full
-      NTP work is phase 15.
+      NTP work is phase 13.
 
 - [ ] `uring`: batching policy, multishot accept and receive, provided-buffer pools,
       registered buffers and zero-copy send, each capability-negotiated with correct

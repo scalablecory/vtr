@@ -4,9 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current state
 
-M1b is reached (phases 0 to 6b done; the M1-path libraries are preview 0.2.0, and the
-24-hour soak is deferred indefinitely). Next is phase 7 (M2), starting with the library
-areas and the compile-time HAL. See the
+M1b is declared (phases 0 to 6b done; the M1-path libraries are preview 0.2.0, and the
+24-hour soak is deferred indefinitely). A code review after it found bugs and gaps in
+work marked done, so next is phase 6c (M1c, M1 hardening:
+`plan/phase-06c-m1-hardening-m1c.md`), one item per session, before phase 7 (M2).
+Physical hardware is the last phase (15). See the
 status table in `PLAN.md`, which is the roadmap and the source of truth for scope and
 ordering. `PLAN.md` is the index (status, ordering, milestones); work items live in
 `plan/phase-NN-*.md`, milestone definitions in `plan/milestones.md`, the every-phase rules
@@ -57,8 +59,9 @@ greeting and uptime) built three ways from the same source:
 - **Single core first:** M1 is single core. Multicore (Phase 7) must be additive; the
   single-core profile must stay free of cross-core queues and atomics beyond the
   interrupt handoff.
-- **No hardware dependency before Phase 13:** everything through M4 must be testable on a dev
-  machine with QEMU. Record hardware assumptions (DMA coherency, etc.) rather than blocking.
+- **No hardware dependency before Phase 14:** everything through M4 and phase 13 must be
+  testable on a dev machine with QEMU; phase 14 needs cloud hosts and phase 15, physical
+  hardware, is last. Record hardware assumptions (DMA coherency, etc.) rather than blocking.
 - **From scratch:** no third-party code in the runtime, networking or protocol cores (no
   liburing). Third-party dev tools (test/benchmark frameworks) are acceptable but need a
   decision record. Other projects are research references; don't copy their code.

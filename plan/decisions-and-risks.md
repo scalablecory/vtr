@@ -19,7 +19,11 @@ closed; a first cut may be needed earlier.
 | Runtime scheduling | 2 (single core), 7 (multicore) |
 | Platform abstraction | 3 (first cut), 8 (final) |
 | Shared-state and reclamation policy | 7 |
-| Locality policy | 7, revisited in 14 |
+| Locality policy | 7, revisited in 15 |
+| IPv4 path MTU: discovery pulled forward, or DF cleared | 6c |
+| Coroutine frame storage for per-request paths | 6c |
+| Owner review of decision 0022's deferrals and deviations | 6c |
+| Address-family-generic endpoints in the I/O concepts | 7 |
 | M1b scope: what is pulled forward, what stays deferred | 6b |
 | Entropy source and keyed hashing | 6b |
 | Benchmark commitments | 6b (M1 targets), 7 (comparisons) |
@@ -62,7 +66,11 @@ closed; a first cut may be needed earlier.
   affinity contracts are still written in phases 1 and 2, and phase 7 must add multicore
   without changing the single-core profile.
 - **Emulation is not hardware.** QEMU hides non-coherent DMA, real interrupt latency and
-  device quirks. Assumptions are recorded when made and verified in phase 14.
+  device quirks. Assumptions are recorded when made and verified in phase 15.
+- **Gates passing is not the work being right.** M1b was declared with every gate green
+  and a confirmed TCP stall in the tree. Mitigated by the definition of implemented in
+  `rules.md`, `tools/compliance/compliance.py check`, and the `adversarial-review` skill
+  as an exit criterion of every phase from 6c on.
 - **Pay-for-use eroding as features arrive.** Mitigated by footprint and layout checks being
   CI gates from phase 0 rather than later audits.
 - **From-scratch cryptography.** Nothing in phase 10 is production-ready until independently

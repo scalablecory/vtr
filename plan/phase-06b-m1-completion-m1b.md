@@ -160,7 +160,7 @@ Documentation
 Stays deferred, with reasons recorded in the M1b decision record: IPv6 and everything in
 phase 9 not named above (SACK, timestamps, ECN, RACK/TLP, CUBIC, pacing, PMTU discovery,
 DNS-SD, multiqueue); DHCP INFORM (no static configuration in M1); legacy and packed
-virtqueues; TLS; multicore; the HTTP client; real hardware (phases 13 and 14).
+virtqueues; TLS; multicore; the HTTP client; real hardware (phases 14 and 15).
 
 Exit criteria: M1b reached (2026-12-07, with the soak deferred indefinitely by the
 owner).

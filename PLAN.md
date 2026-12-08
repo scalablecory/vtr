@@ -6,7 +6,7 @@ to change as research and prototypes come in. Update it when they do.
 
 This file is the index: status, ordering and milestones. The detail lives in [plan/](plan/):
 
-- [plan/milestones.md](plan/milestones.md): the M1 and M1b definitions and acceptance tests.
+- [plan/milestones.md](plan/milestones.md): the M1, M1b and M1c definitions and acceptance tests.
 - [plan/rules.md](plan/rules.md): rules every phase must meet before it is marked done.
 - `plan/phase-NN-*.md`: one file per phase, with its work items (checkboxes), decisions to
   close and exit criteria; linked from the status table.
@@ -15,7 +15,7 @@ This file is the index: status, ordering and milestones. The detail lives in [pl
 When work lands, tick its checkbox in the phase file, update the phase's row below if its
 status changed, and update the date here, all in the same commit.
 
-Last updated: 2026-12-07 (M1b reached: phase 6b done with the 24-hour soak deferred indefinitely by the owner; M1-path libraries preview 0.2.0; plan gains library areas and compile-time HAL, write options, HTTP prepared headers and buffering, SNTP in phase 7, precision time as phase 15)
+Last updated: 2026-12-07 (the code review after M1b found bugs and gaps in work marked done: phase 6c and milestone M1c added and next; "implemented" defined in plan/rules.md; precision time is now phase 13, clouds 14, and physical hardware 15, last)
 
 ## Status
 
@@ -28,29 +28,31 @@ Last updated: 2026-12-07 (M1b reached: phase 6b done with the 24-hour soak defer
 | [4](plan/phase-04-ipv4.md) | IPv4 network cores: Ethernet, ARP, IPv4, UDP, TCP, DHCPv4, mDNS | Host | Done |
 | [5](plan/phase-05-http1.md) | HTTP/1.1 | Host | Done (streaming bodies and retain/detach/forward carried into phase 6b) |
 | [6](plan/phase-06-virtio-web-app-m1.md) | VirtIO-net and the web application on QEMU and on Linux (**M1**) | Host, QEMU | Done |
-| [6b](plan/phase-06b-m1-completion-m1b.md) | M1 completion: release criteria, review findings, performance (**M1b**) | Host, QEMU | Done (24-hour soak deferred indefinitely by the owner) |
+| [6b](plan/phase-06b-m1-completion-m1b.md) | M1 completion: release criteria, review findings, performance (**M1b**) | Host, QEMU | Done as declared (24-hour soak deferred indefinitely by the owner); the review that followed found the gaps that are phase 6c |
+| [6c](plan/phase-06c-m1-hardening-m1c.md) | M1 hardening: bugs, failure paths, half-built mechanisms, platform robustness, evidence for every compliance claim (**M1c**) | Host, QEMU | Not started; next |
 | [7](plan/phase-07-multicore-m2.md) | Library areas and compile-time HAL, multicore executor, write options, HTTP client with prepared headers and buffering, SNTP, standalone library releases (**M2**) | Host | Not started |
 | [8](plan/phase-08-second-arch-m3.md) | Second architecture and a constrained no-heap profile, on QEMU (**M3**) | QEMU | Not started |
 | [9](plan/phase-09-protocol-completeness.md) | Protocol completeness: IPv6, full TCP feature set, DNS | Host, QEMU | Not started |
 | [10](plan/phase-10-tls-m4.md) | Crypto, X.509, TLS (**M4**) | Host, QEMU | Not started |
 | [11](plan/phase-11-http2-http3.md) | HTTP/2, QUIC, HTTP/3, connection pooling | Host, QEMU | Not started |
 | [12](plan/phase-12-storage-operability.md) | Storage, filesystems, operability, hardening | Host, QEMU | Not started |
-| [13](plan/phase-13-clouds.md) | Hyper-V, AWS, Azure | External hosts | Not started |
-| [14](plan/phase-14-hardware.md) | Physical hardware: RP2350, Raspberry Pi, ESP32, x86-64 bare metal, NICs | Hardware | Not started |
-| [15](plan/phase-15-precision-time.md) | Precision time: NTP interleaved mode and NTPv5, PPS, GNSS, oscillator disciplining and statistics | Host, QEMU (hardware parts in 14) | Not started |
+| [13](plan/phase-13-precision-time.md) | Precision time: NTP interleaved mode and NTPv5, PPS, GNSS, oscillator disciplining and statistics | Host, QEMU (hardware parts in 15) | Not started |
+| [14](plan/phase-14-clouds.md) | Hyper-V, AWS, Azure | External hosts | Not started |
+| [15](plan/phase-15-hardware.md) | Physical hardware, the final bring-up: RP2350, Raspberry Pi, ESP32, x86-64 bare metal, NICs | Hardware | Not started |
 
 ## No blocking on hardware
 
-Phases 0 to 12, phase 15 apart from its hardware verification, and milestones M1 to M4
-need nothing but a development machine and QEMU.
+Phases 0 to 13 and milestones M1 to M4 need nothing but a development machine and QEMU
+(phase 13's hardware verification is an item of phase 15).
 Every exit criterion in those phases is checked by a test that runs in CI on emulated or
 simulated devices.
 
-Phases 13 and 14 depend on things that may not be available (a Hyper-V host, cloud accounts,
-boards, NICs). They are a pool of independent items, picked up whenever the hardware is at
-hand, and nothing in an earlier phase may wait on them. When a design question can only be
-settled on real hardware (non-coherent DMA, real interrupt timing), the earlier phase records
-the assumption and moves on; phase 14 verifies it.
+Phases 14 and 15 depend on things that may not be available (a Hyper-V host, cloud accounts,
+boards, NICs). Phase 15, physical hardware, is last: everything it brings up has already
+run on QEMU, in the simulator or on a cloud host, and nothing in an earlier phase may wait
+on it. Its items and phase 14's are independent and picked up as access allows. When a
+design question can only be settled on real hardware (non-coherent DMA, real interrupt
+timing), the earlier phase records the assumption and moves on; phase 15 verifies it.
 
 ## Ordering
 
@@ -65,17 +67,25 @@ Phases are not strictly sequential:
 - The path to M1 deliberately skips multicore. Executors are single core until phase 7.
 - Phase 6b came before everything else: later phases build on the M1-path
   libraries, so those are finished first instead of carried forward as subsets.
-- After M1b, phases 7 to 12 can be reordered by interest, except that phase 7's library
+- Phase 6c comes before phase 7 for the same reason, and for a second one: phase 7
+  reorganizes and releases the M1-path libraries, and a release should not carry a known
+  TCP stall or untested compliance claims. Within 6c the order is its section order:
+  bugs, failure paths, hazards, platform, performance, evidence, documents.
+- After M1c, phases 7 to 13 can be reordered by interest, except that phase 7's library
   areas and HAL come first: they move every library, and the standalone releases fix the
-  names. Phase 15 needs phase 7's SNTP and HAL; its hardware parts are verified in 14.
+  names. Phase 13 needs phase 7's SNTP and HAL.
+- Phase 15 (physical hardware) is last, after the cloud hosts of phase 14.
+- From 6c on, a phase is declared done by the owner, after the `adversarial-review` skill
+  has been run over it in a fresh session ([plan/rules.md](plan/rules.md)).
 
 ## Milestones
 
 | Milestone | Reached when | Phase |
 |---|---|---|
 | **M1: One web application, no OS and Linux** | See [M1 definition](plan/milestones.md#m1-definition). | 6 |
-| **M1b: M1, complete** | The M1 application and every library on its path meet the release criteria for their M1 scope: requirement-level standards compliance, fuzzed and benchmarked, a simulated composition, interoperability tested, entropy-seeded (the 24-hour soak is deferred indefinitely). See [M1b definition](plan/milestones.md#m1b-definition). | 6b |
+| **M1b: M1, complete** (declared; superseded by M1c) | The M1 application and every library on its path meet the release criteria for their M1 scope: requirement-level standards compliance, fuzzed and benchmarked, a simulated composition, interoperability tested, entropy-seeded (the 24-hour soak is deferred indefinitely). See [M1b definition](plan/milestones.md#m1b-definition). | 6b |
+| **M1c: M1, hardened** | The same scope with "implemented" meaning complete and robust: no known bug, every resource failure handled and tested, no hazard left by a deferral, a platform that fails loudly, every compliance claim backed by a test that exists, and an adversarial review with nothing open. Declared by the owner. See [M1c definition](plan/milestones.md#m1c-definition). | 6c |
 | M2: Scale and standalone releases | Executors run one per core with bounded cross-core messaging; the HTTP/1.1 client exists, with prepared headers and buffered requests and responses; an SNTP client and server exist; the M1-path libraries are released standalone with published benchmarks against tuned alternatives. | 7 |
 | M3: Portable and constrained | The M1 application runs on a second architecture under QEMU, and a no-heap, no-OS coroutine application with bounded frame storage runs on an emulated microcontroller. | 8 |
 | M4: HTTPS | The M1 application serves TLS 1.3 with the project's own TLS stack, and a plaintext build contains no TLS code. | 10 |
-| M5: Real machines | Hyper-V, a cloud VM, x86-64 bare metal and the Raspberry Pi boards run the application with native networking and out-of-band diagnostics. Open-ended; reached item by item. | 13, 14 |
+| M5: Real machines | Hyper-V, a cloud VM, x86-64 bare metal and the Raspberry Pi boards run the application with native networking and out-of-band diagnostics. Open-ended; reached item by item. | 14, 15 |

@@ -13,7 +13,7 @@ x86-64, QEMU `q35` with KVM, UEFI boot through OVMF from a FAT ESP image
 ## Consequences
 - Firmware provides long mode, an identity map and the memory map; the platform then sets
   up its own GDT, IDT and page tables after `ExitBootServices`.
-- The image is a UEFI application, which also boots on real UEFI x86-64 machines (phase 14).
+- The image is a UEFI application, which also boots on real UEFI x86-64 machines (phase 15).
 - KVM is required for reasonable test times; TCG works but is slower.
 
 ## Evidence

@@ -1,4 +1,4 @@
-# Phase 15: Precision time
+# Phase 13: Precision time
 
 Goal: an NTP implementation that serves and disciplines time to the limits of the hardware,
 built on the SNTP client and server from phase 7.
@@ -6,7 +6,7 @@ built on the SNTP client and server from phase 7.
 Libraries: `ntp` (full), `pps`, `gnss` (NMEA, UBX), `oscillator` (models, disciplining,
 statistics). Everything portable runs against simulated oscillators, PPS sources and
 receivers with fixed seeds; hardware drivers for PPS capture and timestamping sit behind the
-HAL (phase 7) and are verified on real boards in phase 14.
+HAL (phase 7) and are verified on real boards in phase 15.
 
 - [ ] Interleaved mode ("xleave", draft-ietf-ntp-interleaved-modes): transmit timestamps
       taken after the packet left (driver or NIC timestamps) and sent in the next packet,

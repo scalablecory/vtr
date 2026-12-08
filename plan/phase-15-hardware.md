@@ -1,7 +1,9 @@
-# Phase 14: Physical hardware
+# Phase 15: Physical hardware
 
-Independent items, done as hardware becomes available. None blocks anything else. Each one
-also verifies the hardware assumptions earlier phases recorded.
+The last phase: final bring-up on real machines. Nothing before it depends on hardware,
+and everything it brings up has already run on QEMU, in the simulator or on a cloud host.
+Its items are independent and done as hardware becomes available. Each one also verifies
+the hardware assumptions earlier phases recorded.
 
 - [ ] RP2350: the phase 8 constrained profile on the real chip, plus GPIO.
 - [ ] x86-64 bare metal with the first physical NIC drivers.
@@ -12,7 +14,9 @@ also verifies the hardware assumptions earlier phases recorded.
 - [ ] SD and raw flash drivers.
 - [ ] Real-hardware DMA, cache-coherency, interrupt and reset tests.
 - [ ] NUMA tuning on a large server.
-- [ ] Precision time on real boards (phase 15): PPS capture from a GNSS receiver over
+- [ ] The phase 6c platform checks on a real x86-64 machine: own stack and guard page,
+      IST stacks, page permissions, every memory region of a real firmware map.
+- [ ] Precision time on real boards (phase 13): PPS capture from a GNSS receiver over
       GPIO or NIC timestamping, real oscillators (crystal, TCXO, OCXO) measured and
       disciplined, NMEA and UBX from a real receiver.
 

@@ -1,0 +1,233 @@
+# Phase 6c: M1 hardening (M1c)
+
+Goal: make "implemented" true for the M1 scope. The review of 2026-12-07 read the M1-path
+code after M1b was declared and found one confirmed data-path bug, several more bugs,
+failure paths that spin or silently drop, mechanisms shipped half-built, and a compliance
+record that claims more than was tested. M1b's gates all passed; they measured form. This
+phase fixes the findings to the definition in [rules.md](rules.md#what-implemented-means)
+without widening the scope (IPv4, single core, HTTP/1.1 server, three compositions). Exit
+criteria are the M1c definition in [milestones.md](milestones.md#m1c-definition).
+
+Every item lands as: the test that fails first, the fix, the matrix row and comments
+corrected, `tools/check.py gate <component>`. One item per session. An item that turns out
+larger than its line is split here, not finished partially. `file:line` references are to
+the tree at commit 8d9ae17.
+
+## 1. Bugs
+
+Confirmed or reasoned from the code; each needs its failing test before the fix.
+
+- [ ] **tcp: zero-window probe stalls the connection when the peer accepts the byte.**
+      `tcp.cpp:959-967` sends the probe byte without advancing `snd_nxt_`/`snd_max_`; the
+      peer's ACK of una+1 is then "an ACK of unsent data" (`:527`), answered with a
+      challenge ACK and dropped, window field included. Confirmed with a standalone repro
+      (window still 0 after two minutes, 7 probes, 3000 bytes stuck). Tests: a peer that
+      accepts the probe byte and reopens the window in the same ACK; one that accepts it
+      and stays closed; one that refuses it (exists, `tcp_test.cpp:266`).
+- [ ] **tcp: Reno cwnd grows without bound and wraps.** `tcp.hpp:179-184` adds to cwnd on
+      every ACK with no clamp and no cwnd-limited check (RFC 7661/5681 2.1 note), with
+      ssthresh starting at 0xffffffff; the `uint32` wraps after about 2.9 million ACKs.
+      Clamp to the send buffer and the peer's maximum window, grow only when
+      cwnd-limited, test at the limit.
+- [ ] **tcp: NewReno partial ACK does not deflate cwnd** (`tcp.cpp:566-572`; RFC 6582 3.2
+      step 5). The matrix calls it "met more conservatively"; it leaves cwnd inflated.
+- [ ] **tcp: bad ACK in SYN-RECEIVED is dropped without a reset** (`tcp.cpp:515-519`, a
+      no-op `rst_now_ = false;`; RFC 9293 3.10.7.4).
+- [ ] **tcp: delayed-ACK "full-sized segment" is judged against the send MSS**, not the
+      receive MSS.
+- [ ] **sync: `channel::send` loses values.** `sync.hpp:258-281`: a new sender barges past
+      queued ones (`await_ready` does not check `senders_.empty()`), and the woken sender
+      gets `no_buffer_space` with its value gone. Fix the fairness and the comment at
+      `:278`; test with a full channel, two queued senders and a barging third.
+- [ ] **netstack: closing a listener leaks half-open connections that complete later**
+      (`stack.cpp:1529-1547`): unattached, never reclaimed.
+- [ ] **netstack: no ICMP echo reply for requests over 1480 bytes** (`stack.cpp:800`).
+      Reply through reassembly-sized buffers or truncate as RFC 1122 3.2.2.6 allows; fix
+      the matrix row either way.
+- [ ] **netstack: `write_awaiter` reports `canceled` on a spurious wake.**
+- [ ] **uring: `flush()` spins forever on a persistent errno** and reaps (resuming
+      coroutines) re-entrantly from inside `sqe()` (`ring.cpp:196`); a cancel is dropped
+      when the SQ is full (`:215`); `wait()` returns at once with nothing in flight, so
+      the loop busy-spins (`:273`); `MAP_FAILED` is passed to `munmap` (`:109-119`).
+- [ ] **uring net: `local_endpoint` rewrites INADDR_ANY to 127.0.0.1**
+      (`net.cpp:175-180`); `setsockopt` results are ignored.
+- [ ] **simulation: trace hashes depend on process history** (`devices.cpp:75`, a static
+      `next_tag`), which breaks the determinism the simulated twin rule relies on.
+- [ ] **virtio: `pci_transport::reset()` waits forever** for the device to read back 0
+      (`pci_transport.hpp:89`); the receive copy path truncates and reports success
+      (`net.hpp:434`); `DEVICE_NEEDS_RESET` is never looked at after init.
+- [ ] **tcp: dead code and a false comment in `connection::reset()`** (`tcp.cpp:240-252`).
+
+## 2. Failures are not timeouts
+
+The same defect in several places: an error or an empty pool is handled like an expired
+timer, in a loop that then never suspends. On one core that is a livelock.
+
+- [ ] dhcp: `receive()` returns `nullopt` for timeout, pool exhaustion and socket errors
+      alike, and `do_init`'s DISCOVER loop is unbounded (`dhcp.hpp:445-522`). Distinguish
+      the cases; sleep to the deadline on failure. `conflicts_` is never reset after a
+      successful bind.
+- [ ] mdns: `if (!c.status) continue;` (`responder.hpp:131`).
+- [ ] http: `serve()` accept loop (`server.hpp:1042`); web-app `serve_bulk` (`bulk.hpp:87`).
+- [ ] netstack: `flush_conn` takes the segment from TCP before it has a frame
+      (`stack.cpp:1068-1082`); pool exhaustion or a full device queue is a silent drop
+      repaired by RTO. Acquire first; count the drop; add local backpressure.
+- [ ] Deadlines that fail to arm: every HTTP read and send builds a `Timers::deadline`
+      and never checks `active()` (`server.hpp:652,955`), so a full timer heap removes
+      slow-sender protection without a trace. Fail the operation or reserve the timers
+      per connection, and count it. Same audit for dhcp, mdns and tcp callers.
+- [ ] One test per loop above with the resource failing forever, bounded in steps so a
+      spin fails instead of hanging.
+
+## 3. Half-built mechanisms and hazards
+
+- [ ] **Path MTU.** DF is set on everything sent (`stack.cpp:219`) while "fragmentation
+      needed" is a soft error (`:752`), a black hole on any path under 1500 bytes. Pull
+      IPv4 PMTU discovery forward from phase 9 (RFC 1191: lower the connection's MSS from
+      a validated ICMP, RFC 5927 checks already exist), or stop setting DF. Owner decides
+      which; decision 0022 is amended either way.
+- [ ] **Coroutine frame storage.** Nothing outside `libraries/coro` passes
+      `std::allocator_arg`; each HTTP request allocates five or more frames from the
+      general allocator, and on UEFI that is a first-fit free list with O(n) free
+      (`runtime.cpp:72`). Thread a frame resource from the composition through the
+      per-connection and per-request coroutines of http, netstack, dhcp and mdns
+      (bounded per connection), give the platform a fixed-size-class frame pool, and
+      state frames per request in the READMEs. Benchmark before and after
+      (`tools/perf/ab.py`).
+- [ ] **Destroyed waiters.** A waiter already posted to the ready queue, or a slot in the
+      `completed` state of `slot_awaiter`, whose coroutine frame is destroyed leaves a
+      dangling node or a leaked slot, buffer or permit (executor, sync). Make destruction
+      safe or assert and document the contract; `when_all` leaks its children if never
+      awaited.
+- [ ] **Compile-time choices that are hard-coded.** `cc_type = reno` (`tcp.hpp:317`)
+      although the header claims selection; `loop_config` not overridable
+      (`event_loop.hpp:36`). Make the choice real or delete the claim.
+- [ ] **Fixed scale.** `max_connections = 32`, listeners 8, UDP sockets 16, ARP pending
+      16, reassembly 4 are namespace constants with `int8_t` indices
+      (`stack.hpp:116-123,619-623`); HTTP, discard and chargen share the 32. Make them
+      composition parameters (template or config with storage sized by the caller); the
+      16 KiB default buffer gives window scale 0, so the scaling code never runs in the
+      compositions. `uring::ring` `max_ops = 1024` likewise.
+- [ ] **Test services in the shipped image.** The UEFI and TAP compositions always serve
+      TCP discard, chargen and `/stats`. Make them a build option, off in the default
+      image, on in the test images; footprint gate for the default.
+- [ ] **Polling tasks.** `monitor()` wakes every 20 ms, `report_lease` every 50 ms,
+      `watch_signals` every 100 ms; `recompute_deadline` scans about 24 entries per
+      received frame (`stack.cpp:132,459`). Make them event driven; the idle image should
+      take no timer interrupts beyond protocol timers (test with the interrupt counters).
+- [ ] **Executor contracts:** no double-post assert (`executor.hpp:57`), deadline
+      silently inactive when the heap is full (`:181`), `interrupt_source::raise` with
+      line >= 64 unchecked, a locked exchange on every poll (`interrupt.hpp:46`).
+- [ ] **Over-capacity connections** are closed without a 503 (`server.hpp:1047`); a
+      response head over 512 bytes drops the connection silently (`:892`);
+      `Content-Type` is sent with 204 and 304.
+
+## 4. Platform robustness (x86-64 UEFI, on QEMU)
+
+- [ ] Own stack after `ExitBootServices` (the image keeps the firmware's), with a guard
+      page.
+- [ ] TSS with IST stacks for #DF, NMI and #MC, so a stack overflow reports instead of
+      triple-faulting.
+- [ ] Page tables with permissions: text read-execute, rodata read-only, data and heap
+      no-execute, the null page unmapped (today everything is RWX in 1 GiB pages).
+- [ ] Use every conventional memory region, not only the largest; size the heap from
+      the composition, not a fixed 16 MiB; retry `GetMemoryMap` when the buffer is small.
+- [ ] `isr.cpp` repeats `interrupt_frame` and the vector constants of `machine.cpp` and
+      `platform.hpp` by hand: one definition or a `static_assert` tie.
+- [ ] Runtime `memcmp` bytewise, backward `memmove` through `std; rep movsb`: measure,
+      then fix what the benchmark shows.
+- [ ] QEMU tests: deliberate stack overflow, null dereference and write to text each end
+      in a diagnosed exit, not a reset.
+
+## 5. Performance: measured, then fixed
+
+The published numbers were taken at load averages of 4 to 11; rerun the baseline on a
+quiet machine first (`tools/perf/ab.py run base`, twice).
+
+- [ ] ip: `checksum_add` works two bytes at a time (`ipv4.hpp:16`); wide and SIMD paths
+      with a differential fuzz target, and the odd-length chaining precondition
+      documented.
+- [ ] http: chunked decode moves data bytewise (`parser.cpp:337`); the response head is
+      built on the stack and copied (`server.hpp:892`); two timer-heap operations per
+      I/O (one deadline per connection phase instead).
+- [ ] uring: `io_uring_enter` on every loop pass with an operation in flight
+      (`ring.cpp:262`); measure multishot accept and receive, provided buffers and
+      registered descriptors, adopt what pays; accept always sets `TCP_NODELAY`, which
+      skews the kernel-stack comparison (state it or make it the app's choice); TAP
+      without `IFF_VNET_HDR` (no offloads), MTU hard-coded.
+- [ ] allocators: `free_list_heap` free is O(n); off the hot path once frames are pooled,
+      measured in case it is not.
+- [ ] virtio: one interrupt per received frame without event index, 128 frames per
+      direction (two descriptors each): measure mergeable receive buffers and indirect
+      descriptors against the bulk tests; adopt or record why not.
+- [ ] simulation: the segment is a hub (O(ports) per frame), streams have no
+      backpressure, `make()` objects are never freed: fix what limits the 1,000-client
+      composition test.
+- [ ] Benchmarks that are tokens (`core_bench`, `pools_bench`, `getrandom_bench`,
+      `mmap_bench`, `telemetry_bench`): one loop each. Replace with benchmarks of the
+      operations callers pay for; the harness reports the median of repeated runs and
+      can pin a CPU.
+
+## 6. Tests and evidence
+
+- [ ] `tools/compliance/compliance.py check` reports 339 rows: claims with no test,
+      statuses outside the vocabulary, one unknown name. Work through every matrix by
+      hand: add the test, or change the status to `untested` or `partial: <gap>`. Rows
+      16, 17 (RFC 9293 zero-window probing) and RFC 6582 row 5 are wrong today.
+- [ ] `compliance.py check` passes and runs in `tools/ci.sh` and CI.
+- [ ] Split bundled test cases (one behaviour per `TEST_CASE`: "URG is processed with a
+      zero window; SYNs retried for 3 minutes" is two); `sync` (3 cases), `pools` (3),
+      `time` (3), `udp` (1) and `uring` TAP (1) get cases for each documented behaviour
+      and failure.
+- [ ] Peer-behaviour tests for every TCP exchange (accepts, refuses, late, twice,
+      never); a TCP differential run against Linux through TAP for the M1 feature set
+      (pulled from phase 9 for that set).
+- [ ] Exhaustion tests for each pool, queue and the timer heap in each composition's
+      simulated twin; the twin's link-fault matrix gains "pool empty" and "timer heap
+      full" columns.
+- [ ] Coverage rerun after the above; uncovered error paths get a test or a reason.
+
+## 7. Comments and documents
+
+- [ ] Stale or false comments: `ip/ipv4.hpp:2` (says fragments are not reassembled),
+      `http/src/parser.cpp:360` (says trailers are discarded), `netstack/stack.hpp:10`
+      (names a `run_device()` that does not exist), `sync.hpp:278`, `tcp.cpp:240-252`,
+      `mdns/responder.hpp:364` (compares a class against `dns::type_any`).
+- [ ] Each library README gains "Known hazards" (rules.md item 5) and states its fixed
+      limits, allocations and frames per operation.
+- [ ] Decision 0022 was written and accepted by its implementer in one session: the
+      owner reviews its deferrals and deviations and signs or changes each.
+- [ ] `examples/web-app/README.md`: performance table rerun on a quiet machine, with
+      the load recorded; soak status stated as it is (the last run covers 0.55 h).
+- [ ] Minor API hygiene found in passing: `intrusive_queue::push` without a double-push
+      assert, `endian` helpers not `constexpr`, `chain.hpp` uses `std::min` without
+      `<algorithm>`, `lease::borrow` truncates to 32 bits, `basic_slice` moved-from keeps
+      its size, `instant::min()` returns 0, `validate()` in `entry.cpp` uses bare
+      memory-type numbers.
+
+## 8. Exit
+
+- [ ] `tools/ci.sh all` passes, including the compliance check.
+- [ ] The `adversarial-review` skill is run in a fresh session over the M1-path code
+      after the items above; it reports no confirmed or plausible bug, or the owner
+      defers each one it finds.
+- [ ] The owner declares M1c. Libraries on the M1 path move to their next preview
+      version with the changes in their changelogs.
+
+## Recorded for later phases, not this one
+
+Out of the M1 scope; listed so the review's findings are not lost. Each is in the phase
+named.
+
+- Phase 7: the I/O concepts take `ipv4_endpoint` by name, so IPv6 will touch every
+  backend: settle an address-family-generic endpoint with the library areas and HAL,
+  before the standalone releases fix names. `telemetry` is one dump function. The
+  monolithic `net::stack` against the pay-for-use rule (UDP-only and no-TCP builds).
+- Phase 8: HTTP scans are SSE2 or scalar; AArch64 gets NEON. The virtqueue is
+  little-endian only.
+- Phase 9: SACK, timestamps, PAWS; SYN cookies; output fragmentation; UDP sockets
+  matched by port only; DNS-SD (the HTTP service resolves but cannot be browsed), AAAA;
+  DHCP options 26, 121 and RFC 3396; mergeable buffers, TSO and multiqueue in virtio;
+  PCI configuration through ECAM.
+- Phase 12: the 24-hour soak (deferred indefinitely by the owner, 2026-12-07) joins the
+  integrated soak and overload tests there.

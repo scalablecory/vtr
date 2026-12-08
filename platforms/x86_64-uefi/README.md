@@ -47,7 +47,7 @@ context. Exceptions print the vector and registers and exit QEMU with a status.
 
 ## Not supported
 
-More than one core (phase 7), real hardware (phases 13 and 14; QEMU/KVM q35 with OVMF
+More than one core (phase 7), real hardware (phases 14 and 15; QEMU/KVM q35 with OVMF
 only), legacy BIOS boot, Secure Boot, an IOMMU, xAPIC (x2APIC is required), a TSC that is
 not invariant (a warning is printed and time may drift), power management, a framebuffer
 console.

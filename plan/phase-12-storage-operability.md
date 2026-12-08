@@ -7,6 +7,8 @@ Storage is developed against QEMU's emulated devices.
 - [ ] Production operability: crash dumps, watchdogs, graceful drain, image update and
       rollback, configuration and secret provisioning.
 - [ ] `web`: the high-level framework (routing, middleware, service lifecycle).
-- [ ] Soak, overload-recovery and leak tests across the integrated platform.
+- [ ] Soak, overload-recovery and leak tests across the integrated platform, including
+      the 24-hour soak of the M1 composition deferred from M1b (owner, 2026-12-07);
+      `tools/soak/summary.py` reads the result.
 
 Decisions to close: storage model; deployment and operations.

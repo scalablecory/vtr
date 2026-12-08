@@ -33,7 +33,46 @@ Out of scope for M1: IPv6, TLS, DNS-SD service advertisement, multicore, a secon
 architecture, HTTP client, storage, advanced io_uring features beyond what the three
 compositions need.
 
+## M1c definition
+
+M1b was declared on 2026-12-07 with every gate passing. A review of the code the same day
+(not of the checklists) found a confirmed TCP stall, further bugs, failure paths that spin
+or drop silently, mechanisms shipped half-built, and 339 compliance-matrix rows claiming a
+requirement with no test. M1c is the same application and scope as M1 and M1b, with
+"implemented" meaning what [rules.md](rules.md#what-implemented-means) says. The work is
+[phase 6c](phase-06c-m1-hardening-m1c.md).
+
+M1c is reached when all of these hold:
+
+1. **No known bug.** Every bug in phase 6c sections 1 and 2 is fixed, each with a test
+   that failed before the fix.
+2. **Failures are handled.** For every pool, queue, timer heap and socket operation on
+   the M1 path there is a test with it exhausted and one with it failing forever; no loop
+   spins, no drop is uncounted, no protective timeout can be silently absent.
+3. **No hazard from a deferral.** Path MTU, coroutine frame storage, fixed limits, test
+   services in the image and periodic polling are resolved as phase 6c section 3 states,
+   or listed under "Known hazards" with the owner's approval.
+4. **The platform fails loudly.** On QEMU, a stack overflow, a null dereference and a
+   write to code each end in a diagnosed exit.
+5. **Claims are evidence.** `tools/compliance/compliance.py check` passes in CI: every
+   row marked implemented names a test that exists, and every other row says `partial`,
+   `untested`, `deferred (owner, date)` or `not offered`. No MUST in scope is `partial`
+   or `untested`.
+6. **Performance is measured on a quiet machine**, the phase 6c section 5 items are
+   adopted or rejected with `tools/perf/ab.py` numbers, and the M1b targets (decision
+   0023) still hold.
+7. **Someone who did not write it has attacked it.** The `adversarial-review` skill, run
+   in a fresh session over the M1-path code after the fixes, reports no confirmed or
+   plausible bug that the owner has not deferred.
+8. **The owner declares it.** M1c is not self-declared by the session that did the work.
+
+The 24-hour soak stays deferred (owner, 2026-12-07) and is not part of M1c; it moves to
+phase 12.
+
 ## M1b definition
+
+*Declared 2026-12-07 and superseded by M1c: the criteria below were met as written, and
+the review that followed showed they did not establish correctness.*
 
 M1 proved the slice works. M1b makes it complete: the same application and scope (IPv4,
 DHCPv4, mDNS host name, HTTP/1.1 server, three compositions, single core), with every

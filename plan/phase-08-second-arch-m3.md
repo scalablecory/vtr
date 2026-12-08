@@ -5,6 +5,11 @@ Goal: flush out architecture and hosted assumptions using emulation only.
 - [ ] AArch64 on the QEMU `virt` machine: boot, device tree, GIC, generic timer, VirtIO.
       Attention to weak memory ordering and page-size variation.
 - [ ] `arch-x86`, `arch-arm` and `device-tree` factored out of what phases 3 and 8 wrote.
+      The phase 6c platform hardening (own stack with guard, fault stacks, page
+      permissions, unmapped null page) is part of the factored contract, so the second
+      architecture gets it from the start.
+- [ ] NEON versions of the HTTP head scans and the checksum (SSE2 or scalar today), under
+      the same differential fuzz targets.
 - [ ] Multicore startup on both architectures, with one VirtIO queue pair per core.
 - [ ] A constrained profile on an emulated Cortex-M machine: startup, linker script, bounded
       coroutine frames, timers, no heap, no MMU, no networking. QEMU does not model the
