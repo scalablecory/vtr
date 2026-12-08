@@ -113,6 +113,89 @@ void write(std::span<std::byte> out, const segment& s, io::ipv4_address src, io:
   store_be16(out.data() + 16, ip::checksum_fold(ip::checksum_add(sum, out)));
 }
 
+// --- send buffer ------------------------------------------------------------------------------
+
+std::size_t send_buffer::push(std::span<const std::byte> d) noexcept {
+  if (d.empty())
+    return 0;
+  if (count_ == 0 || !ranges_[last()].ring) {
+    if (count_ == max_ranges)
+      return 0;
+    ranges_[(head_ + count_) % max_ranges] = {nullptr, 0, 0, true};
+    ++count_;
+  }
+  const std::size_t n = ring_.push(d);
+  ranges_[last()].len += static_cast<std::uint32_t>(n);
+  size_ += n;
+  if (n == 0 && ranges_[last()].len == 0)
+    --count_; // nothing went in: drop the empty range
+  return n;
+}
+
+bool send_buffer::push_external(std::span<const std::byte> d, std::uint16_t token) noexcept {
+  if (!external_room())
+    return false;
+  ranges_[(head_ + count_) % max_ranges] = {d.data(), static_cast<std::uint32_t>(d.size()), token,
+                                            false};
+  ++count_;
+  size_ += d.size();
+  if (d.empty()) // nothing to send: done at once
+    consume(0);
+  return true;
+}
+
+std::size_t send_buffer::peek(std::size_t off, std::span<std::byte> out) const noexcept {
+  std::size_t copied = 0, ring_off = 0;
+  for (unsigned i = 0; i < count_ && copied < out.size(); ++i) {
+    const range& r = ranges_[(head_ + i) % max_ranges];
+    if (off >= r.len) {
+      off -= r.len;
+      if (r.ring)
+        ring_off += r.len;
+      continue;
+    }
+    const std::size_t n = std::min<std::size_t>(r.len - off, out.size() - copied);
+    if (r.ring)
+      ring_.peek(ring_off + off, out.subspan(copied, n));
+    else
+      std::memcpy(out.data() + copied, r.data + off, n);
+    copied += n;
+    if (r.ring)
+      ring_off += r.len;
+    off = 0;
+  }
+  return copied;
+}
+
+void send_buffer::consume(std::size_t n) noexcept {
+  while (count_ > 0) {
+    range& r = ranges_[head_];
+    const std::size_t k = std::min<std::size_t>(n, r.len);
+    if (r.ring)
+      ring_.consume(k);
+    else
+      r.data += k;
+    r.len -= static_cast<std::uint32_t>(k);
+    size_ -= k;
+    n -= k;
+    if (r.len != 0)
+      break;
+    if (!r.ring)
+      release(r.token);
+    head_ = (head_ + 1) % max_ranges;
+    --count_;
+  }
+}
+
+void send_buffer::clear() noexcept {
+  for (unsigned i = 0; i < count_; ++i)
+    if (const range& r = ranges_[(head_ + i) % max_ranges]; !r.ring)
+      release(r.token);
+  ring_.clear();
+  head_ = count_ = 0;
+  size_ = 0;
+}
+
 // --- byte ring --------------------------------------------------------------------------------
 
 std::size_t byte_ring::push(std::span<const std::byte> d) noexcept {
@@ -161,7 +244,10 @@ void connection::reset(std::span<std::byte> rx, std::span<std::byte> tx, const c
   cfg_ = cfg;
   limiter_ = limiter;
   rx_ = byte_ring(rx);
-  tx_ = byte_ring(tx);
+  tx_.clear(); // releases what a previous connection lent
+  while (tx_.take_released()) {
+  }
+  tx_ = send_buffer(tx);
   rto_ = cfg.rto_initial;
 }
 
@@ -925,6 +1011,10 @@ std::size_t connection::write(std::span<const std::byte> in) noexcept {
   if (!can_write())
     return 0;
   return tx_.push(in);
+}
+
+bool connection::write_external(std::span<const std::byte> in, std::uint16_t token) noexcept {
+  return can_write() && tx_.push_external(in, token);
 }
 
 void connection::shutdown_write() noexcept {

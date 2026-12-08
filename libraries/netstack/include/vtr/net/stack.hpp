@@ -153,6 +153,10 @@ public:
   class write_awaiter;
   read_awaiter read(vtr::lease l, io::cancel_token t = {}) noexcept;
   write_awaiter write(vtr::lease l, io::cancel_token t = {}) noexcept;
+  // Sends the lease without copying it into the send ring; it is released once the peer
+  // acknowledged its bytes (io::owned_write_stream). At most tcp::send_buffer::max_ranges
+  // leases (and copied-write ranges) are outstanding per connection; beyond that it waits.
+  write_awaiter write_owned(vtr::lease l, io::cancel_token t = {}) noexcept;
   io::result<void> shutdown_write() noexcept;
   // Orderly close if all received data was read, otherwise abortive (RST). The connection
   // finishes in the background.
@@ -199,8 +203,9 @@ private:
 
 class tcp_stream::write_awaiter {
 public:
-  write_awaiter(stack* s, detail::handle_id id, vtr::lease l, io::cancel_token t) noexcept
-      : s_(s), id_(id), l_(std::move(l)), t_(t) {}
+  write_awaiter(stack* s, detail::handle_id id, vtr::lease l, io::cancel_token t,
+                bool owned = false) noexcept
+      : s_(s), id_(id), l_(std::move(l)), t_(t), owned_(owned) {}
   write_awaiter(const write_awaiter&) = delete;
   ~write_awaiter();
   bool await_ready() noexcept;
@@ -213,6 +218,7 @@ private:
   vtr::lease l_;
   io::cancel_token t_;
   wait_node w_{};
+  bool owned_;
 };
 
 inline tcp_stream::read_awaiter tcp_stream::read(vtr::lease l, io::cancel_token t) noexcept {
@@ -221,7 +227,11 @@ inline tcp_stream::read_awaiter tcp_stream::read(vtr::lease l, io::cancel_token 
 inline tcp_stream::write_awaiter tcp_stream::write(vtr::lease l, io::cancel_token t) noexcept {
   return {s_, id_, std::move(l), t};
 }
-static_assert(io::byte_stream<tcp_stream>);
+inline tcp_stream::write_awaiter tcp_stream::write_owned(vtr::lease l,
+                                                         io::cancel_token t) noexcept {
+  return {s_, id_, std::move(l), t, true};
+}
+static_assert(io::owned_write_stream<tcp_stream>);
 
 // --- TCP listener -----------------------------------------------------------------------------
 class tcp_listener {
@@ -450,6 +460,9 @@ private:
     bool connecting = false; // a connect_awaiter still refers to it
     wait_node* reader = nullptr;
     wait_node* writer = nullptr;
+    bool writer_owned = false; // the writer waits for a send range, not ring space
+    // Leases lent to the send buffer, indexed by token.
+    vtr::lease lent[tcp::send_buffer::max_ranges];
     wait_node* connector = nullptr;
   };
   struct listener_slot {

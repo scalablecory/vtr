@@ -108,6 +108,54 @@ private:
   std::size_t size_ = 0;
 };
 
+// The send buffer: bytes written by copy go to a ring; bytes the caller lends (an external
+// span, named by a token) are sent from where they are. Both are kept in write order as a
+// queue of ranges. When acknowledged data finishes an external range, its token is
+// released (`take_released`) and the caller may reuse the memory.
+class send_buffer {
+public:
+  static constexpr unsigned max_ranges = 8;
+
+  send_buffer() noexcept = default;
+  explicit send_buffer(std::span<std::byte> ring) noexcept : ring_(ring) {}
+  [[nodiscard]] std::size_t size() const noexcept { return size_; }
+  [[nodiscard]] std::size_t ring_free() const noexcept {
+    return count_ == max_ranges && !ranges_[last()].ring ? 0 : ring_.free();
+  }
+  // A free range, and room in the released list for its token (tokens wait there until
+  // the caller takes them).
+  [[nodiscard]] bool external_room() const noexcept {
+    return count_ < max_ranges && count_ + released_count_ < max_ranges;
+  }
+  std::size_t push(std::span<const std::byte> d) noexcept;
+  bool push_external(std::span<const std::byte> d, std::uint16_t token) noexcept;
+  std::size_t peek(std::size_t off, std::span<std::byte> out) const noexcept;
+  void consume(std::size_t n) noexcept;
+  // Every external range goes to the released list, as if acknowledged.
+  void clear() noexcept;
+  std::optional<std::uint16_t> take_released() noexcept {
+    if (released_count_ == 0)
+      return std::nullopt;
+    return released_[--released_count_];
+  }
+
+private:
+  struct range {
+    const std::byte* data; // external bytes not yet consumed; unused for ring ranges
+    std::uint32_t len;
+    std::uint16_t token;
+    bool ring;
+  };
+  unsigned last() const noexcept { return (head_ + count_ - 1) % max_ranges; }
+  void release(std::uint16_t t) noexcept { released_[released_count_++] = t; }
+  byte_ring ring_;
+  range ranges_[max_ranges]{};
+  unsigned head_ = 0, count_ = 0;
+  std::size_t size_ = 0;
+  std::uint16_t released_[max_ranges]{};
+  unsigned released_count_ = 0;
+};
+
 // Congestion control interface: Reno is the default; replacements are selected at
 // compile time (no runtime dispatch).
 template <class C>
@@ -315,6 +363,13 @@ public:
   }
   [[nodiscard]] std::size_t sunk() const noexcept { return sunk_; }
   std::size_t write(std::span<const std::byte> in) noexcept;
+  // Lends `in` to the connection, which sends from it without copying it to the send ring.
+  // False (nothing taken) when it cannot write or the send buffer has no free range. The
+  // bytes must stay valid until `take_released` returns `token` (on acknowledgment, or at
+  // once on abort or reset).
+  bool write_external(std::span<const std::byte> in, std::uint16_t token) noexcept;
+  [[nodiscard]] bool external_room() const noexcept { return can_write() && tx_.external_room(); }
+  std::optional<std::uint16_t> take_released() noexcept { return tx_.take_released(); }
   // Marks everything written so far as urgent: segments carrying it set URG with the
   // pointer at its end (RFC 6093 semantics).
   void mark_urgent() noexcept;
@@ -335,7 +390,9 @@ public:
   [[nodiscard]] bool established_once() const noexcept { return established_once_; }
   [[nodiscard]] std::size_t readable_bytes() const noexcept { return rx_.size(); }
   [[nodiscard]] bool eof() const noexcept { return fin_received_; }
-  [[nodiscard]] std::size_t writable_bytes() const noexcept { return can_write() ? tx_.free() : 0; }
+  [[nodiscard]] std::size_t writable_bytes() const noexcept {
+    return can_write() ? tx_.ring_free() : 0;
+  }
   [[nodiscard]] bool can_write() const noexcept;
   [[nodiscard]] std::optional<io::error> error() const noexcept { return error_; }
   [[nodiscard]] bool finished() const noexcept { return state_ == state::closed; }
@@ -370,7 +427,8 @@ private:
 
   config cfg_{};
   state state_ = state::closed;
-  byte_ring rx_, tx_;
+  byte_ring rx_;
+  send_buffer tx_;
   std::span<std::byte> sink_{};
   std::size_t sunk_ = 0;
   cc_type cc_{};

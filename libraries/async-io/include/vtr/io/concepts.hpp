@@ -49,6 +49,18 @@ concept byte_stream = std::movable<S> && requires(S& s, vtr::lease l, cancel_tok
   { s.close() } -> std::same_as<void>;
 };
 
+// A byte stream that can take ownership of what it sends, avoiding a copy into its own
+// buffer (M1b: TCP send without the ring copy).
+//  write_owned(lease): hands the lease over; the stream sends the whole active region and
+//    releases the lease (back to its pool) when it no longer needs the bytes, which for
+//    TCP is when the peer has acknowledged them. Status is the region size on success;
+//    the returned lease is empty. On error the lease comes back, nothing of it sent.
+//    Waits while the stream cannot take another lease.
+template <class S>
+concept owned_write_stream = byte_stream<S> && requires(S& s, vtr::lease l, cancel_token t) {
+  { s.write_owned(std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
+};
+
 // Accepts inbound streams.
 template <class L>
 concept stream_listener = requires(L& l, cancel_token t) {

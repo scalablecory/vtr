@@ -85,8 +85,11 @@ public:
 
   struct read_ops;
   struct write_ops;
+  struct owned_write_ops;
   io::slot_awaiter<read_ops> read(vtr::lease l, io::cancel_token t = {});
   io::slot_awaiter<write_ops> write(vtr::lease l, io::cancel_token t = {});
+  // io::owned_write_stream: the whole region is sent (never partly) and the lease released.
+  io::slot_awaiter<owned_write_ops> write_owned(vtr::lease l, io::cancel_token t = {});
   io::result<void> shutdown_write();
   void close();
 
@@ -113,6 +116,12 @@ struct stream::read_ops {
 struct stream::write_ops : stream::read_ops {
   static io::result<bool> submit(io_backend& b, table_type::slot& s, detail::stream_end* const& e);
   static void cancel(io_backend&, table_type::slot&) {} // writes complete inline
+  static io::result<bool> send(io_backend& b, table_type::slot& s, detail::stream_end* e,
+                               bool allow_partial);
+};
+struct stream::owned_write_ops : stream::write_ops {
+  static io::result<bool> submit(io_backend& b, table_type::slot& s, detail::stream_end* const& e);
+  static result_type finish(io_backend& b, table_type::slot& s);
 };
 
 // ---------------------------------------------------------------------------------------
@@ -268,7 +277,7 @@ struct packet_port::recv_ops {
   }
 };
 
-static_assert(io::byte_stream<stream>);
+static_assert(io::owned_write_stream<stream>);
 static_assert(io::datagram_socket<datagram_socket>);
 static_assert(io::packet_device<packet_port>);
 static_assert(io::blocking_event_source<world>);

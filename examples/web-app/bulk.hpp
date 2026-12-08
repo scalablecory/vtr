@@ -54,6 +54,11 @@ vtr::task<void> discard_session(Stream s, vtr::buffer_pool& pool, bulk_stats& st
   --st.active;
 }
 
+// Chargen hands its buffers to the stream (io::send_owned: no copy into the send buffer)
+// while the pool has more than this many free, so the HTTP server keeps its share; below
+// that it writes by copy and reuses the buffer at once.
+inline constexpr std::uint32_t chargen_owned_reserve = 16;
+
 template <vtr::io::byte_stream Stream>
 vtr::task<void> chargen_session(Stream s, vtr::buffer_pool& pool, bulk_stats& st,
                                 vtr::io::cancel_token stop) {
@@ -63,7 +68,9 @@ vtr::task<void> chargen_session(Stream s, vtr::buffer_pool& pool, bulk_stats& st
     if (l.empty())
       break;
     p.fill(l.append(l.tailroom()));
-    auto r = co_await vtr::io::write_all(s, std::move(l), stop);
+    auto r = pool.available() >= chargen_owned_reserve
+                 ? co_await vtr::io::send_owned(s, std::move(l), stop)
+                 : co_await vtr::io::write_all(s, std::move(l), stop);
     if (!r.status)
       break; // the peer closed (or reset) the connection, or we are stopping
     st.bytes += *r.status;

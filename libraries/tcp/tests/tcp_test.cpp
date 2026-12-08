@@ -875,3 +875,50 @@ TEST_CASE("tcp: in-order data goes straight into an offered sink while the ring 
   got2.insert(got2.end(), rest2.begin(), rest2.end());
   CHECK(got2 == e);
 }
+
+TEST_CASE("tcp: lent send buffers are sent in order, retransmitted, released on ACK or abort") {
+  harness h;
+  h.connect();
+  // Copied, lent, copied, lent: the peer reads them in write order. The first lent span is
+  // in the segment that gets lost, so it is retransmitted from the lent memory.
+  auto a = pattern(700, 31), b = pattern(2500, 32), c = pattern(300, 33), d = pattern(1800, 34);
+  h.w.drop_nth = h.w.sent_data + 1;
+  CHECK_EQ(h.c[0].write(a), 700u);
+  CHECK(h.c[0].write_external(b, 4));
+  CHECK_EQ(h.c[0].write(c), 300u);
+  CHECK(h.c[0].write_external(d, 2));
+  CHECK_EQ(h.c[0].unsent_or_unacked(), 5300u);
+  CHECK(!h.c[0].take_released()); // nothing acknowledged yet
+  h.flush(0);
+  std::vector<std::byte> got;
+  REQUIRE(h.run_until([&] {
+    std::byte buf[4096];
+    for (std::size_t n; (n = h.c[1].read(buf)) > 0;)
+      got.insert(got.end(), buf, buf + n);
+    return got.size() == 5300 && h.c[0].unsent_or_unacked() == 0;
+  }));
+  CHECK(h.c[0].stats().retransmissions > 0u);
+  std::vector<std::byte> want(a);
+  want.insert(want.end(), b.begin(), b.end());
+  want.insert(want.end(), c.begin(), c.end());
+  want.insert(want.end(), d.begin(), d.end());
+  CHECK(got == want);
+  // Both tokens came back once everything was acknowledged.
+  unsigned mask = 0;
+  while (auto t = h.c[0].take_released())
+    mask |= 1u << *t;
+  CHECK_EQ(mask, (1u << 4) | (1u << 2));
+  // The send buffer has eight ranges; a full one refuses more lent spans.
+  auto e = pattern(10, 35);
+  unsigned taken = 0;
+  for (std::uint16_t t = 0; t < 10; ++t)
+    taken += h.c[0].write_external(e, t) ? 1 : 0;
+  CHECK_EQ(taken, 8u);
+  CHECK(!h.c[0].external_room());
+  // Abort releases every lent span at once.
+  h.c[0].abort();
+  unsigned released = 0;
+  while (h.c[0].take_released())
+    ++released;
+  CHECK_EQ(released, 8u);
+}

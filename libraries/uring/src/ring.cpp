@@ -332,6 +332,28 @@ io::result<bool> read_ops::submit(ring& r, table_type::slot& s, const int& fd) n
   return false;
 }
 
+io::result<bool> send_all_ops::submit(ring& r, table_type::slot& s, const int& fd) noexcept {
+  auto e = prep(r, s, IORING_OP_SEND, fd);
+  if (!e)
+    return std::unexpected(e.error());
+  auto b = s.buffer.bytes();
+  (*e)->addr = reinterpret_cast<std::uint64_t>(b.data());
+  (*e)->len = static_cast<std::uint32_t>(b.size());
+  (*e)->msg_flags = MSG_NOSIGNAL | MSG_WAITALL;
+  return false;
+}
+
+send_all_ops::result_type send_all_ops::finish(ring& r, table_type::slot& s) noexcept {
+  const std::size_t want = s.buffer.size();
+  auto c = transfer_ops::finish(r, s);
+  if (!c.status)
+    return c;
+  if (*c.status != want)
+    return {std::unexpected(io::error::io_failure), std::move(c.buffer)};
+  c.buffer.reset();
+  return c;
+}
+
 io::result<bool> send_ops::submit(ring& r, table_type::slot& s, const int& fd) noexcept {
   auto e = prep(r, s, IORING_OP_SEND, fd);
   if (!e)

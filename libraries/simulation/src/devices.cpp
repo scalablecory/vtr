@@ -127,8 +127,29 @@ stream::read_ops::result_type stream::read_ops::finish(io_backend&, table_type::
   return {static_cast<std::size_t>(s.result), std::move(s.buffer)};
 }
 
+io::slot_awaiter<stream::owned_write_ops> stream::write_owned(vtr::lease l, io::cancel_token t) {
+  return {*b_, std::move(l), e_, t};
+}
+
+io::result<bool> stream::owned_write_ops::submit(io_backend& b, table_type::slot& s,
+                                                 detail::stream_end* const& e) {
+  return send(b, s, e, false);
+}
+
+stream::read_ops::result_type stream::owned_write_ops::finish(io_backend&, table_type::slot& s) {
+  if (s.result < 0)
+    return {std::unexpected(decode(s.result)), std::move(s.buffer)};
+  s.buffer.reset(); // sent whole: the stream no longer needs it
+  return {static_cast<std::size_t>(s.result), vtr::lease{}};
+}
+
 io::result<bool> stream::write_ops::submit(io_backend& b, table_type::slot& s,
                                            detail::stream_end* const& e) {
+  return send(b, s, e, true);
+}
+
+io::result<bool> stream::write_ops::send(io_backend& b, table_type::slot& s, detail::stream_end* e,
+                                         bool allow_partial) {
   if (!e || e->closed)
     return std::unexpected(io::error::closed);
   if (e->write_shut)
@@ -139,7 +160,7 @@ io::result<bool> stream::write_ops::submit(io_backend& b, table_type::slot& s,
   }
   auto data = s.buffer.bytes();
   std::size_t n = data.size();
-  if (n > 1 && b.w().random().chance(e->cfg.partial_write))
+  if (allow_partial && n > 1 && b.w().random().chance(e->cfg.partial_write))
     n = 1 + b.w().random().below(n - 1);
   std::size_t off = 0;
   while (off < n) {

@@ -126,8 +126,11 @@ Performance
       `examples/web-app/tests/perf_test.py`, numbers in `examples/web-app/README.md`.
 - [x] Decision record setting the M1b performance targets from those baselines (first
       cut of the benchmark commitments decision). Done 2026-12-07: decision 0023.
-- [ ] TCP send and receive without the ring copy where the consumer can take buffer
-      slices (owned leases through the stream contract), measured.
+- [x] TCP send and receive without the ring copy where the consumer can take buffer
+      slices (owned leases through the stream contract), measured. Done 2026-12-07:
+      receive (16b689d); send via `io::owned_write_stream` in netstack, uring and the
+      simulator with a shared contract case, used by HTTP and chargen; chargen on the
+      image 62-142 to 283-410 MB/s, on TAP 192 to 267 MB/s.
 - [x] Profile-guided fixes until the targets are met; each with before and after numbers
       in its commit. Done 2026-12-07: receive without the ring copy (16b689d), four TAP
       reads in flight (abaa945), TSC frequency from kvmclock (13cb0ea); every 0023 target

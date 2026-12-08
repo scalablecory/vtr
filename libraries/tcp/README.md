@@ -31,7 +31,12 @@ which are its independent memory budget. The receive ring bounds the advertised 
 picks the window scale shift. A `challenge_limiter`, if given, is shared and must outlive
 the connections. `offer_sink` lends the connection a waiting reader's buffer: in-order data
 that arrives while the receive ring is empty is copied straight there (one copy instead of
-two; `connection_stats::direct_bytes`), and `take_sunk` withdraws it.
+two; `connection_stats::direct_bytes`), and `take_sunk` withdraws it. On the send side,
+`write_external(span, token)` lends a span instead of copying it into the send ring: the
+send buffer (`send_buffer`) keeps copied and lent bytes in write order as a queue of at
+most eight ranges, frames are built from the lent memory (retransmissions too), and the
+token comes back from `take_released` once the peer acknowledged the span, or at once on
+abort or reset.
 
 ## Not supported
 SACK, timestamps and PAWS (phase 9), out-of-band urgent data, SYN cookies (the stack evicts

@@ -52,6 +52,14 @@ ring when a reader waits, and four TAP reads are kept in flight. The image's 1-c
 p99 went from 497 to 107 us, which no change aimed at, so it is probably the machine. Ready times rose by the RFC 5227 address probing (4-7 s)
 added for compliance.
 
+Chargen and HTTP responses then went to owned sends (`io::send_owned`): the native stack
+sends from the lease itself and releases it when the peer acknowledged it, so the copy into
+the send ring is gone. Same day, the two builds run back to back, best of 3: chargen on TAP
+192 to 267 MB/s (load 5.5) and 265-268 MB/s in a second pair (load 4.0-4.4); in the image
+62-142 MB/s before, 283-410 MB/s after. HTTP rates did not move (image, 8 and 24
+connections: 105.9k and 146.9k req/s with HTTP writing by copy, 108.5k and 144.8k with owned
+sends), as the responses are a few hundred bytes.
+
 The machine is shared, and under load the absolute numbers fall for every composition,
 the kernel's included. At load 11.4 the kernel stack managed 32k req/s at 8 connections,
 the TAP stack kept 105% of that and the image 40%. Compare ratios to the kernel column

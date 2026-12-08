@@ -7,7 +7,8 @@ Untrusted input: none
 Footprint gate: `async-io_footprint`
 
 ## Public API
-- `vtr/io/concepts.hpp`: `byte_stream`, `stream_listener`, `datagram_socket`,
+- `vtr/io/concepts.hpp`: `byte_stream`, `owned_write_stream` (`write_owned(lease)`:
+  the stream takes the lease and sends it without a copy), `stream_listener`, `datagram_socket`,
   `packet_device`, `block_device`, `event_source`, `blocking_event_source`.
 - `vtr/io/completion.hpp`, `error.hpp`, `address.hpp`: `completion<T>{status, buffer}`,
   `io::error`, `result<T>`, IPv4/MAC addresses.
@@ -15,7 +16,8 @@ Footprint gate: `async-io_footprint`
 - `vtr/io/op_table.hpp`, `slot_awaiter.hpp`: backend-owned operation slots with
   generation IDs, and the awaiter implementing ownership, cancellation and abandonment for
   completion-based backends.
-- `vtr/io/stream_util.hpp`: `write_all`.
+- `vtr/io/stream_util.hpp`: `write_all`; `send_owned` (`write_owned` where the stream
+  has it, otherwise `write_all` and release).
 - Example: `examples/async_io_example.cpp`.
 - `vtr/io/testing/*.hpp`: contract suites (stream, datagram, packet, clock), used by every
   implementation's tests.

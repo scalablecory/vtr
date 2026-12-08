@@ -37,7 +37,9 @@ Separate library; nothing else depends on it except Linux composition roots.
 ## Not supported
 
 - liburing or any third-party code (from scratch, decision 0017).
-- Registered buffers and files, multishot receives, SQPOLL, zero-copy send.
+- Registered buffers and files, multishot receives, SQPOLL, `IORING_OP_SEND_ZC`.
+  `write_owned` is an ordinary `MSG_WAITALL` send: the kernel still copies, the lease is
+  just released after it.
 - IPv6 sockets, Unix sockets, files and block I/O.
 - Kernels without single-mmap rings, extended enter arguments, no-drop completions or
   the probed opcodes: the ring refuses to start rather than degrade.

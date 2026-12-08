@@ -1085,11 +1085,14 @@ void stack::flush_conn(conn_slot& c) noexcept {
 }
 
 void stack::after_change(conn_slot& c) noexcept {
+  while (const auto t = c.c.take_released()) // acknowledged (or abandoned) lent leases
+    c.lent[*t].reset();
   const auto& k = c.c;
   const bool dead = k.finished();
   if (c.reader && (k.sunk() > 0 || k.readable_bytes() > 0 || k.eof() || k.error() || dead))
     wake(c.reader);
-  if (c.writer && (k.writable_bytes() > 0 || k.error() || !k.can_write()))
+  if (c.writer && ((c.writer_owned ? k.external_room() : k.writable_bytes() > 0) || k.error() ||
+                   !k.can_write()))
     wake(c.writer);
   if (c.connector && (k.established_once() || dead))
     wake(c.connector);
@@ -1154,6 +1157,8 @@ const stack_stats& stack::stats() const noexcept {
 }
 
 void stack::release_conn(conn_slot& c) noexcept {
+  for (auto& l : c.lent)
+    l.reset();
   add_tcp(closed_tcp_, c.c.stats());
   ++stats_.tcp_closed;
   if (const auto e = c.c.error()) {
@@ -1472,11 +1477,15 @@ bool tcp_stream::write_awaiter::await_ready() noexcept {
   if (!c)
     return true;
   const auto& k = c->c;
-  return k.writable_bytes() > 0 || k.error() || !k.can_write();
+  if (owned_ && l_.size() == 0)
+    return true;
+  return (owned_ ? k.external_room() : k.writable_bytes() > 0) || k.error() || !k.can_write();
 }
 
 bool tcp_stream::write_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
-  return s_->register_waiter(w_, s_->conn(id_)->writer, h, t_);
+  auto* c = s_->conn(id_);
+  c->writer_owned = owned_;
+  return s_->register_waiter(w_, c->writer, h, t_);
 }
 
 io::completion<std::size_t> tcp_stream::write_awaiter::await_resume() noexcept {
@@ -1488,6 +1497,20 @@ io::completion<std::size_t> tcp_stream::write_awaiter::await_resume() noexcept {
     return {std::unexpected(*e), std::move(l_)};
   if (!k.can_write())
     return {std::unexpected(io::error::closed), std::move(l_)};
+  if (owned_) {
+    const std::size_t n = l_.size();
+    if (n == 0)
+      return {std::size_t{0}, vtr::lease{}};
+    if (!k.external_room())
+      return {std::unexpected(io::error::canceled), std::move(l_)};
+    std::uint16_t token = 0;
+    while (!c->lent[token].empty()) // a free entry exists: the buffer has a free range
+      ++token;
+    c->lent[token] = std::move(l_);
+    (void)k.write_external(c->lent[token].bytes(), token);
+    s_->flush_conn(*c);
+    return {n, vtr::lease{}};
+  }
   if (k.writable_bytes() == 0)
     return {std::unexpected(io::error::canceled), std::move(l_)};
   const std::size_t n = k.write(l_.bytes());

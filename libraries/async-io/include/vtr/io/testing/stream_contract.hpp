@@ -101,6 +101,38 @@ vtr::task<void> bulk(F& f, report& r) {
   b.close();
 }
 
+// Owned sends (io::send_owned: write_owned where the stream has it) interleaved with
+// copied writes: the bytes arrive in write order, and an owned send gives the lease up.
+template <class F, class S>
+vtr::task<void> owned_writer(F& f, S& s, std::size_t total, std::uint32_t seed, report& r) {
+  std::size_t sent = 0;
+  for (unsigned i = 0; sent < total; ++i) {
+    auto l = f.buffer();
+    std::size_t n = std::min<std::size_t>(i % 2 ? 1000 : l.tailroom(), total - sent);
+    auto span = l.append(static_cast<std::uint32_t>(n));
+    for (std::size_t k = 0; k < n; ++k)
+      span[k] = static_cast<std::byte>((seed + sent + k) * 2654435761u >> 24);
+    if (i % 3 == 2) {
+      auto c = co_await write_all(s, std::move(l));
+      VTR_CONTRACT(r, c.status && *c.status == n);
+    } else {
+      auto c = co_await send_owned(s, std::move(l));
+      VTR_CONTRACT(r, c.status && *c.status == n);
+      VTR_CONTRACT(r, c.buffer.empty());
+    }
+    sent += n;
+  }
+}
+
+template <class F>
+vtr::task<void> owned_sends(F& f, report& r) {
+  auto [a, b] = co_await f.connect();
+  constexpr std::size_t total = 192 * 1024;
+  co_await vtr::when_all(owned_writer(f, a, total, 5, r), bulk_reader(f, b, total, 5, r));
+  a.close();
+  b.close();
+}
+
 template <class F>
 vtr::task<void> full_duplex(F& f, report& r) {
   auto [a, b] = co_await f.connect();
@@ -204,6 +236,7 @@ report run_stream_contract(F& f) {
       {"transfer", &transfer<F>},
       {"bulk", &bulk<F>},
       {"full_duplex", &full_duplex<F>},
+      {"owned_sends", &owned_sends<F>},
       {"eof_and_half_close", &eof_and_half_close<F>},
       {"cancel_pending_read", &cancel_pending_read<F>},
       {"precanceled", &precanceled<F>},

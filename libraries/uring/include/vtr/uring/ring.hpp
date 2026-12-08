@@ -152,6 +152,12 @@ struct recv_ops : transfer_ops {
 struct send_ops : transfer_ops {
   static io::result<bool> submit(ring& r, table_type::slot& s, const int& fd) noexcept;
 };
+// The whole active region (MSG_WAITALL); on success the lease is released and the result
+// carries an empty one (io::owned_write_stream). A short send is an error, lease returned.
+struct send_all_ops : transfer_ops {
+  static io::result<bool> submit(ring& r, table_type::slot& s, const int& fd) noexcept;
+  static result_type finish(ring& r, table_type::slot& s) noexcept;
+};
 struct read_ops : transfer_ops {
   static io::result<bool> submit(ring& r, table_type::slot& s, const int& fd) noexcept;
 };

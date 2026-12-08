@@ -51,6 +51,10 @@ public:
   io::slot_awaiter<send_ops> write(vtr::lease l, io::cancel_token t = {}) noexcept {
     return {h_.owner(), std::move(l), h_.fd(), t};
   }
+  // io::owned_write_stream: the kernel takes the whole region, then the lease is released.
+  io::slot_awaiter<send_all_ops> write_owned(vtr::lease l, io::cancel_token t = {}) noexcept {
+    return {h_.owner(), std::move(l), h_.fd(), t};
+  }
   io::result<void> shutdown_write() noexcept;
   void close() noexcept { h_.close(); }
   [[nodiscard]] int fd() const noexcept { return h_.fd(); }
@@ -59,7 +63,7 @@ public:
 private:
   fd_handle h_;
 };
-static_assert(io::byte_stream<tcp_stream>);
+static_assert(io::owned_write_stream<tcp_stream>);
 
 struct accept_ops : ops_base {
   using params_type = int;

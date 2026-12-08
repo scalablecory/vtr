@@ -953,7 +953,9 @@ private:
   vtr::task<bool> send(vtr::lease l) {
     io::cancel_source src;
     typename Timers::deadline dl(*t_, src, t_->now() + cfg_->write_timeout);
-    auto c = co_await io::write_all(*s_, std::move(l), src.token());
+    // The response buffer is not needed afterwards: hand it over where the stream can
+    // send it without copying (io::owned_write_stream).
+    auto c = co_await io::send_owned(*s_, std::move(l), src.token());
     co_return c.status.has_value();
   }
 

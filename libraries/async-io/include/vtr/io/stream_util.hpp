@@ -30,4 +30,19 @@ vtr::task<completion<std::size_t>> write_all(S& s, vtr::lease l, cancel_token t 
   co_return completion<std::size_t>{done, std::move(l)};
 }
 
+// Sends the lease and gives it up: through write_owned when the stream can take ownership
+// (no copy into the stream's buffer), otherwise through write_all, after which the lease
+// is released here. Either way the returned lease is empty on success.
+template <byte_stream S>
+vtr::task<completion<std::size_t>> send_owned(S& s, vtr::lease l, cancel_token t = {}) {
+  if constexpr (owned_write_stream<S>) {
+    co_return co_await s.write_owned(std::move(l), t);
+  } else {
+    auto c = co_await write_all(s, std::move(l), t);
+    if (c.status)
+      c.buffer.reset();
+    co_return c;
+  }
+}
+
 } // namespace vtr::io
