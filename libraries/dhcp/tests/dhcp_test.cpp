@@ -28,6 +28,9 @@ struct server_script {
   unsigned ignore_renewals = 0; // silence for the first N renewal (or rebinding) requests
   std::uint32_t t1 = 0, t2 = 0; // sent as options 58 and 59 if nonzero
   unsigned broadcast_flags = 0; // client messages with the BROADCAST bit set
+  unsigned ignore_requests = 0; // silence for the first N SELECTING requests
+  unsigned bad_acks = 0;        // ACK the first N SELECTING requests with yiaddr bad_address
+  io::ipv4_address bad_address = io::ipv4_address::broadcast();
   unsigned discovers = 0, requests = 0, declines = 0, renewals = 0, reboots = 0, releases = 0;
   io::ipv4_address released{};
   bool bound = false;
@@ -142,9 +145,18 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
                   sc.t2);
         break;
       }
+      if (sc.ignore_requests > 0) {
+        --sc.ignore_requests;
+        continue;
+      }
       if (sc.nak_requests > 0) {
         --sc.nak_requests;
         n = reply(out.spare(), *m, dhcp::message_type::nak, {}, 0);
+        break;
+      }
+      if (sc.bad_acks > 0) {
+        --sc.bad_acks;
+        n = reply(out.spare(), *m, dhcp::message_type::ack, sc.bad_address, sc.lease_seconds);
         break;
       }
       n = reply(out.spare(), *m, dhcp::message_type::ack, m->requested.value_or(offered),
@@ -333,6 +345,34 @@ TEST_CASE("dhcp: a NAK to the SELECTING REQUEST sends the client back to DISCOVE
   CHECK(ok);
   CHECK_EQ(s.script.discovers, 2u); // answered then NAKed, then answered and bound
   CHECK(s.seen.address != io::ipv4_address{});
+}
+
+TEST_CASE("dhcp: unanswered SELECTING REQUESTs give up after request_attempts, then DISCOVER") {
+  setup s;
+  s.script.ignore_requests = 4; // config::request_attempts
+  bool ok = false;
+  REQUIRE(s.n.run(scenario(
+      s, [](setup&, setup::client_type& c) { return c.current() == dhcp::state::bound; },
+      seconds(300), &ok)));
+  CHECK(ok);
+  CHECK_EQ(s.script.discovers, 2u); // the first offer's requests all went unanswered
+  CHECK_EQ(s.script.requests, 5u);  // four to the first offer, one to the second
+}
+
+TEST_CASE("dhcp: an ACK of a broadcast, multicast or zero address is not taken") {
+  for (const auto bad :
+       {io::ipv4_address::broadcast(), io::ipv4_address{0xe00000fbu}, io::ipv4_address{}}) {
+    setup s;
+    s.script.bad_acks = 1;
+    s.script.bad_address = bad;
+    bool ok = false;
+    REQUIRE(s.n.run(scenario(
+        s, [](setup&, setup::client_type& c) { return c.current() == dhcp::state::bound; },
+        seconds(300), &ok)));
+    CHECK(ok);
+    CHECK_EQ(s.script.requests, 2u); // the bad ACK was ignored and the REQUEST sent again
+    CHECK(s.seen.address == addr(50));
+  }
 }
 
 TEST_CASE("dhcp: declines a conflicting address and takes the next offer") {

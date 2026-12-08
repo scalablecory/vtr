@@ -510,7 +510,9 @@ public:
     static constexpr unsigned max_trailers = 4;
     std::uint64_t content_length = unknown_length;
 
-    // A trailer field sent after a chunked body; refused otherwise, or when full.
+    // A trailer field sent after a chunked body; refused when full, and dropped if the
+    // body turns out not to be chunked. Name and value are borrowed until finish() returns:
+    // a handler that does not call finish() must pass storage that outlives it (literals).
     bool add_trailer(std::string_view name, std::string_view value) noexcept {
       if (trailer_count_ == max_trailers || !valid_field(name, value))
         return false;

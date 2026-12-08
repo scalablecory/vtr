@@ -627,9 +627,47 @@ struct stream_handler {
   exec::executor* ex = nullptr;
   buffer_pool *conn = nullptr, *resp = nullptr;
   std::uint32_t min_conn = ~0u, min_resp = ~0u;
+  int finish_ok = -1, fifth_trailer = -1, write_after_fail = -1;
   template <class Body, class Out>
   task<void> stream(const http::request_head& h, Body& body, Out& out) {
     const std::string_view path = h.target.substr(0, h.target.find('?'));
+    if (path == "/short") {
+      // Declares 10 bytes and sends 3: finish reports it, and the connection must close.
+      out.content_length = 10;
+      (void)co_await out.write("abc");
+      (void)co_await out.flush();
+      finish_ok = co_await out.finish() ? 1 : 0;
+      co_return;
+    }
+    if (path == "/trailers") {
+      // Fills most of a response buffer, then four trailers too large to share it with
+      // the last chunk: they go in a second buffer. A fifth is refused.
+      // Chunked once flushed: a small first piece, then most of a (4 KiB) buffer.
+      if (!co_await out.write("s") || !co_await out.flush())
+        co_return;
+      if (!co_await out.write(std::string(4096 - 600, 't')))
+        co_return;
+      const std::string v(150, 'v');
+      for (const char* n : {"X-A", "X-B", "X-C", "X-D"})
+        (void)out.add_trailer(n, v);
+      fifth_trailer = out.add_trailer("X-E", "e") ? 1 : 0;
+      (void)co_await out.finish(); // while `v`, which the trailers borrow, is alive
+      co_return;
+    }
+    if (path == "/starve") {
+      // Every response buffer taken mid-body: the write fails, and later ones too.
+      (void)co_await out.write("before");
+      (void)co_await out.flush();
+      std::vector<vtr::lease> held;
+      for (auto l = resp->try_acquire(); !l.empty(); l = resp->try_acquire())
+        held.push_back(std::move(l));
+      const bool w1 = co_await out.write("during");
+      const bool f1 = co_await out.flush();
+      held.clear();
+      const bool w2 = co_await out.write("after");
+      write_after_fail = !w1 && !f1 && !w2 ? 1 : 0;
+      co_return;
+    }
     if (path == "/slow") {
       // A handler slower than the sender: it paces the reads; the server holds one
       // connection buffer, whatever the body size.
@@ -814,6 +852,45 @@ TEST_CASE("http: a streamed response to HTTP/1.0 is not chunked; the body ends a
   CHECK(old.find("Transfer-Encoding") == std::string::npos);
   CHECK(old.find("Connection: close") != std::string::npos);
   CHECK(old.ends_with(pattern(100000)));
+}
+
+TEST_CASE("http: a streamed response shorter than its Content-Length closes the connection") {
+  sfixture f;
+  std::string reply;
+  REQUIRE(f.run(exchange(f,
+                         "GET /short HTTP/1.1\r\nHost: a\r\n\r\n"
+                         "GET /after HTTP/1.1\r\nHost: a\r\n\r\n",
+                         &reply)));
+  CHECK_EQ(f.h.finish_ok, 0);
+  CHECK(reply.find("Content-Length: 10\r\n") != std::string::npos);
+  CHECK(reply.ends_with("\r\n\r\nabc")); // nothing after: the pipelined request is not served
+}
+
+TEST_CASE("http: trailers that do not fit with the last chunk go in another buffer") {
+  sfixture f;
+  f.h.resp = &f.resp_pool;
+  std::string reply;
+  REQUIRE(
+      f.run(exchange(f, "GET /trailers HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", &reply)));
+  CHECK_EQ(f.h.fifth_trailer, 0); // max_trailers is 4
+  std::string trailers;
+  CHECK(dechunk(reply, &trailers) == "s" + std::string(4096 - 600, 't'));
+  const std::string v(150, 'v');
+  CHECK(trailers == "X-A: " + v + "\r\nX-B: " + v + "\r\nX-C: " + v + "\r\nX-D: " + v + "\r\n\r\n");
+}
+
+TEST_CASE("http: a response stream that cannot get a buffer fails, and stays failed") {
+  sfixture f;
+  f.h.resp = &f.resp_pool;
+  std::string reply;
+  REQUIRE(f.run(exchange(f,
+                         "GET /starve HTTP/1.1\r\nHost: a\r\n\r\n"
+                         "GET /after HTTP/1.1\r\nHost: a\r\n\r\n",
+                         &reply)));
+  CHECK_EQ(f.h.write_after_fail, 1);
+  CHECK(reply.find("before") != std::string::npos);
+  CHECK(reply.find("after") == std::string::npos); // the connection closed
+  CHECK_EQ(f.resp_pool.available(), 8u);
 }
 
 TEST_CASE("http: a streamed response to HEAD sends the head only") {
