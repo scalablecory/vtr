@@ -55,3 +55,17 @@ endif()
 if(VTR_BUILD_EXAMPLES)
   add_subdirectory(examples/web-app "${CMAKE_BINARY_DIR}/vtr/web-app")
 endif()
+
+# Cross-library tests (tests/README.md).
+vtr_test(NAME tcp_differential_test SOURCES tests/interoperability/tcp_differential.cpp
+  DEPS netstack executor simulation)
+if(TARGET tcp_differential_test)
+  target_include_directories(tcp_differential_test PRIVATE libraries/netstack/tests)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  # Linux's TCP is reached through vtrtap0 in a network namespace.
+  set_tests_properties(tcp_differential_test PROPERTIES DISABLED TRUE)
+  add_test(NAME tcp_differential_netns COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/netns/run_in_netns.py --tap vtrtap0 --addr 10.0.0.1/24 --
+    $<TARGET_FILE:tcp_differential_test>)
+  set_tests_properties(tcp_differential_netns PROPERTIES LABELS netns TIMEOUT 300)
+endif()

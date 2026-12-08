@@ -5,6 +5,8 @@ library.
 
 - `conformance/`: standards conformance and published test vectors.
 - `interoperability/`: differential tests against independent implementations.
+  `tcp_differential.cpp` compares the native TCP with Linux's through a TAP device (ctest
+  `tcp_differential_netns`, in a network namespace).
 - `simulation/`: deterministic multi-endpoint scenarios with fault injection.
 - `integration/`: QEMU, Hyper-V and real-hardware runs.
 - `freestanding/`: kvm-x86_64 only. `probe.cpp` compiles the freestanding-capable libraries

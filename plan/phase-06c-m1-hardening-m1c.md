@@ -559,9 +559,19 @@ lingering-close item in section 1.
       below only). Kept whole, each one scenario whose phases depend on each other:
       the m1-sim link fault matrix and resource exhaustion runs, and the lossy-link
       contract runs (each asserts the whole contract under that link).
-- [ ] Peer-behaviour tests for every TCP exchange (accepts, refuses, late, twice,
+- [x] Peer-behaviour tests for every TCP exchange (accepts, refuses, late, twice,
       never); a TCP differential run against Linux through TAP for the M1 feature set
-      (pulled from phase 9 for that set).
+      (pulled from phase 9 for that set). Done 2026-12-08: `tcp_test` "peer:" cases
+      with a table of exchange by peer behaviour naming the case for each cell (window
+      probes and the unanswered SYN were covered before); `tcp_differential_netns`
+      compares 16 scenarios against Linux through vtrtap0, with one allowed difference
+      (Linux delays its ACK of a FIN). Two bugs found and fixed: a retransmitted SYN
+      in SYN-RECEIVED got a bare ACK instead of the SYN-ACK (the handler sat behind the
+      acceptability test); pure ACKs and the abort RST carried the rewound snd_nxt
+      after a timeout, below the peer's RCV.NXT, so two retransmitting connections
+      discarded each other's ACKs until both timed out. The differential catches the
+      first with the fix removed; the scripted cases and a corrupted-link netstack run
+      catch both.
 - [ ] Exhaustion tests for each pool, queue and the timer heap in each composition's
       simulated twin; the twin's link-fault matrix gains "pool empty" and "timer heap
       full" columns.
