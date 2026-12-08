@@ -8,7 +8,9 @@
 #include <cstring>
 #include <ctime>
 #include <string_view>
+#include <sys/signalfd.h>
 #include <vtr/exec/executor.hpp>
+#include <vtr/pools/buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/random/getrandom.hpp>
 #include <vtr/telemetry/counters.hpp>
@@ -51,17 +53,38 @@ inline std::int64_t unix_time() noexcept {
   return ts.tv_sec;
 }
 
-inline volatile std::sig_atomic_t stop_requested = 0;
-inline void on_signal(int) { stop_requested = 1; }
-inline void install_signals() {
-  std::signal(SIGINT, on_signal);
-  std::signal(SIGTERM, on_signal);
+// SIGINT and SIGTERM are blocked and read from a signalfd on the ring, so waiting for them
+// takes no wakeups (they were a flag checked every 100 ms).
+inline int signal_fd = -1;
+inline ::sigset_t stop_signals() {
+  ::sigset_t s;
+  ::sigemptyset(&s);
+  ::sigaddset(&s, SIGINT);
+  ::sigaddset(&s, SIGTERM);
+  return s;
 }
-// Cancels `stop` once a signal arrived (checked every 100 ms).
-inline vtr::task<void> watch_signals(vtr::exec::executor& ex, vtr::io::cancel_source& stop) {
-  while (!stop_requested && !stop.requested())
-    co_await ex.sleep_for(vtr::time::milliseconds(100));
-  stop.request_cancel();
+inline void install_signals() {
+  const ::sigset_t s = stop_signals();
+  if (::sigprocmask(SIG_BLOCK, &s, nullptr) != 0 ||
+      (signal_fd = ::signalfd(-1, &s, SFD_CLOEXEC)) < 0) {
+    std::perror("signalfd");
+    std::exit(1);
+  }
+}
+// The read's buffer: owned by the operation while it is in flight, so not in the frame.
+inline vtr::fixed_buffer_pool<sizeof(::signalfd_siginfo), 1> signal_pool;
+// Cancels `stop` when SIGINT or SIGTERM arrives. If the read fails, the signals are
+// unblocked again, so they end the process the default way rather than being lost.
+inline vtr::task<void> watch_signals(vtr::uring::ring& r, vtr::io::cancel_source& stop) {
+  auto c = co_await vtr::io::slot_awaiter<vtr::uring::read_ops>{r, signal_pool.try_acquire(),
+                                                                signal_fd, stop.token()};
+  if (c.status) {
+    stop.request_cancel();
+  } else if (c.status.error() != vtr::io::error::canceled) {
+    std::fprintf(stderr, "signalfd read failed; signals end the process\n");
+    const ::sigset_t s = stop_signals();
+    ::sigprocmask(SIG_UNBLOCK, &s, nullptr);
+  }
 }
 
 // The process's root generator, keyed from getrandom(2); every secret and seed in the

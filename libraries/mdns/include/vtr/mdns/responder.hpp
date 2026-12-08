@@ -10,6 +10,7 @@
 #pragma once
 
 #include <algorithm>
+#include <optional>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/concepts.hpp>
@@ -45,11 +46,21 @@ struct config {
   bool (*on_link)(void* ctx, io::ipv4_address a) noexcept = nullptr;
   // Where the responder's coroutine frames come from (nullptr: the profile default).
   vtr::frame_resource* frames = nullptr;
+  // How often the address function is read while nothing else happens. Zero: never; the
+  // composition then calls address_changed() whenever the address may have changed, and an
+  // idle responder takes no timer wakeups.
+  time::duration address_poll = time::seconds(1);
 };
 
 using address_fn = io::ipv4_address (*)(void* ctx) noexcept;
 
 enum class state : std::uint8_t { waiting_address, probing, announcing, serving };
+
+// Told of every state change, with the current hostname: the composition's boot milestones
+// come from here rather than from polling. The default observer compiles away.
+struct no_observer {
+  void state_changed(state, const char*) noexcept {}
+};
 
 struct responder_stats {
   std::uint64_t received = 0, queries = 0, answered_multicast = 0, answered_unicast = 0,
@@ -60,13 +71,13 @@ struct responder_stats {
   std::uint64_t timer_failures = 0; // a deadline or wait that could not be armed
 };
 
-template <io::datagram_socket Socket, io::timer_service Timers>
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer = no_observer>
 class responder {
 public:
-  responder(Socket& s, Timers& t, buffer_pool& pool, address_fn addr, void* ctx,
-            const config& c) noexcept
-      : sock_(&s), timers_(&t), pool_(&pool), addr_fn_(addr), addr_ctx_(ctx), cfg_(c),
-        rng_(c.seed) {
+  responder(Socket& s, Timers& t, buffer_pool& pool, address_fn addr, void* ctx, const config& c,
+            Observer obs = {}) noexcept
+      : sock_(&s), timers_(&t), pool_(&pool), addr_fn_(addr), addr_ctx_(ctx), cfg_(c), rng_(c.seed),
+        observer_(obs) {
     set_label(0);
     // Everything we send, unicast replies included, leaves with IP TTL 255 (RFC 6762 11),
     // so a receiver can tell it came from the local link. A socket without per-socket TTL
@@ -83,11 +94,18 @@ public:
   [[nodiscard]] const responder_stats& stats() const noexcept { return stats_; }
 
   // The composition reports link state. On link return the name is probed and announced
-  // again (RFC 6762 13: the host may now share a link with another owner of the name);
-  // noticed within a second.
+  // again (RFC 6762 13: the host may now share a link with another owner of the name).
   void link_changed(bool up) noexcept {
-    if (up)
+    if (up) {
       relink_ = true;
+      address_changed();
+    }
+  }
+  // The address may have changed: the responder reads it at once instead of at its next
+  // poll (config::address_poll).
+  void address_changed() noexcept {
+    if (wake_)
+      wake_->request_cancel();
   }
 
   vtr::task<void> run(io::cancel_token stop) {
@@ -97,7 +115,7 @@ public:
       if (relink_ && a == address_ && !a.is_any()) {
         relink_ = false;
         ++stats_.reprobes;
-        state_ = state::probing;
+        set_state(state::probing);
         step_ = 0;
         next = timers_->now() +
                time::microseconds(rng_.between(0, cfg_.max_initial_probe_delay.count_us()));
@@ -111,7 +129,7 @@ public:
         announced_ = announced_ && !a.is_any();
         deferred_.active = false;
         address_ = a;
-        state_ = a.is_any() ? state::waiting_address : state::probing;
+        set_state(a.is_any() ? state::waiting_address : state::probing);
         step_ = 0;
         // RFC 6762 8.1: wait a random 0-250 ms before the first probe, so hosts that start
         // together do not probe in lockstep.
@@ -129,23 +147,30 @@ public:
           co_await send_pending();
         continue;
       }
-      // Wait for a packet, the next action, or a periodic address check.
-      time::instant until = std::min(next, now + time::seconds(1));
+      // Wait for a packet, the next action, address_changed(), or a periodic address check.
+      time::instant until = next;
+      if (cfg_.address_poll > time::duration::zero())
+        until = std::min(until, now + cfg_.address_poll);
       if (deferred_.active)
         until = std::min(until, deferred_.at);
       io::linked_cancel_source src(stop);
-      typename Timers::deadline dl(*timers_, src.source(), until);
-      // Without its deadline the receive waits for the next packet (or stop): timed
-      // actions wait too, degraded but suspended rather than spinning.
-      if (!dl.active())
-        ++stats_.timer_failures;
+      std::optional<typename Timers::deadline> dl;
+      if (until != time::instant::max()) {
+        dl.emplace(*timers_, src.source(), until);
+        // Without its deadline the receive waits for the next packet (or stop): timed
+        // actions wait too, degraded but suspended rather than spinning.
+        if (!dl->active())
+          ++stats_.timer_failures;
+      }
       vtr::lease l = pool_->try_acquire();
       if (l.empty()) {
-        if (!co_await io::pause_until(*timers_, until, stop))
+        if (!co_await io::pause_until(*timers_, std::min(until, now + time::seconds(1)), stop))
           ++stats_.timer_failures;
         continue;
       }
+      wake_ = &src.source();
       auto c = co_await sock_->receive_from(std::move(l), src.token());
+      wake_ = nullptr;
       if (!c.status) {
         // The deadline or stop cancels the receive; any other failure is not a timeout and
         // waits out the same time, so a broken socket cannot spin the loop.
@@ -168,20 +193,20 @@ public:
         if (announced_)
           co_await goodbye();
         set_label(++rename_);
-        state_ = state::probing;
+        set_state(state::probing);
         step_ = 0;
         next = timers_->now() + cfg_.conflict_wait;
         break;
       case verdict::reprobe: // conflict after probing: probe the same name again (9)
         ++stats_.conflicts;
         ++stats_.reprobes;
-        state_ = state::probing;
+        set_state(state::probing);
         step_ = 0;
         next = timers_->now();
         break;
       case verdict::defer: // lost a simultaneous-probe tie-break (8.2)
         ++stats_.tiebreaks_lost;
-        state_ = state::probing;
+        set_state(state::probing);
         step_ = 0;
         next = timers_->now() + cfg_.tiebreak_wait;
         break;
@@ -193,6 +218,13 @@ public:
 
 private:
   // label_ = hostname, or hostname-(n+1) after n conflicts; name_ = label_.local
+  void set_state(state s) noexcept {
+    const bool changed = s != state_;
+    state_ = s;
+    if (changed)
+      observer_.state_changed(s, label_);
+  }
+
   void set_label(unsigned n) noexcept {
     std::size_t i = 0;
     for (const char* p = cfg_.hostname; *p && i < 50; ++p)
@@ -226,7 +258,7 @@ private:
         ++step_;
         return now + cfg_.probe_interval;
       }
-      state_ = state::announcing;
+      set_state(state::announcing);
       step_ = 0;
       [[fallthrough]];
     case state::announcing:
@@ -235,7 +267,7 @@ private:
         ++step_;
         return now + cfg_.announce_interval;
       }
-      state_ = state::serving;
+      set_state(state::serving);
       return time::instant::max();
     }
     return time::instant::max();
@@ -560,6 +592,8 @@ private:
   io::ipv4_address address_{};
   std::byte addr_bytes_[4]{};
   state state_ = state::waiting_address;
+  [[no_unique_address]] Observer observer_;
+  io::cancel_source* wake_ = nullptr; // the current wait's source, for address_changed()
   unsigned step_ = 0;
   pending pending_ = pending::none;
   time::instant last_multicast_{}, last_nsec_{};

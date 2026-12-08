@@ -51,7 +51,7 @@ constexpr duration days(std::int64_t v) noexcept { return seconds(v * 86400); }
 
 using network = net::testing::basic_sim_network<4096>;
 using nic_type = virtio::net_device<virtio::testing::sim_net_device, virtio::testing::host_dma>;
-using dhcp_client = dhcp::client<net::udp_socket, exec::executor, net::dhcp_host_adapter>;
+using dhcp_client = dhcp::client<net::udp_socket, exec::executor, notifying_dhcp_host>;
 
 constexpr unsigned client_hosts = 10, clients_per_host = 100;
 constexpr std::uint8_t server_octet = 1, resolver_octet = 9, first_client_octet = 10;
@@ -62,6 +62,7 @@ struct app_host;
 
 struct env {
   app_host* h;
+  static constexpr bool address_events = true; // app_host wires the DHCP host's hook
   exec::executor& timers();
   exec::executor& spawner();
   net::tcp_listener& http_listener();
@@ -112,6 +113,9 @@ struct app_host {
     net::report_address_loss(*st, *dhcp);
     e.h = this;
     a.emplace(e);
+    // As the images do: the address reaches the responder from the DHCP host, not a poll.
+    adapter->on_change([](void* p) noexcept { static_cast<app_host*>(p)->a->address_changed(); },
+                       this);
   }
 
   // Moves frames between the device model and the segment; true if any moved.
@@ -153,7 +157,7 @@ struct app_host {
   std::optional<native_stack> st;
   std::optional<net::tcp_listener> listener;
   std::optional<net::udp_socket> mdns, dhcp_sock;
-  std::optional<net::dhcp_host_adapter> adapter;
+  std::optional<notifying_dhcp_host> adapter;
   std::optional<dhcp_client> dhcp;
   env e{};
   std::optional<web_app::app<env>> a;

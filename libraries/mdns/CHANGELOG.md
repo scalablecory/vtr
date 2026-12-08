@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- `responder::address_changed()` and `config::address_poll` (default 1 s; zero: never poll): a composition that reports address changes leaves an idle responder with no timer wakeups. `link_changed(true)` takes effect at once instead of within a second.
+- An optional third template parameter, an observer told of every state change (`no_observer` by default, compiled away).
+
 - QU questions are answered by multicast when the record was not multicast within a quarter of its TTL, by unicast otherwise (RFC 6762 5.4); they were always unicast.
 
 - Fix: unicast replies left with the stack's default IP TTL (64). The responder now sets TTL 255 on its socket when the socket supports `set_ttl` (RFC 6762 section 11).

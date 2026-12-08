@@ -354,10 +354,22 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       (not INIT-REBOOT, not later restarts), and a stop ends it. Tests: dhcp_test
       "initial_delay_max delays the first DISCOVER by a random time" and "a stop during
       the initial delay sends nothing". RFC 2131 row 21 is `partial: off by default`.
-- [ ] **Polling tasks.** `monitor()` wakes every 20 ms, `report_lease` every 50 ms,
+- [x] **Polling tasks.** `monitor()` wakes every 20 ms, `report_lease` every 50 ms,
       `watch_signals` every 100 ms; `recompute_deadline` scans about 24 entries per
       received frame (`stack.cpp:132,459`). Make them event driven; the idle image should
       take no timer interrupts beyond protocol timers (test with the interrupt counters).
+      Done 2026-12-08. The address reaches the console and the mDNS responder from the
+      DHCP host's hook (`notifying_dhcp_host` in `native.hpp`; the env sets
+      `address_events`), and readiness comes from a responder observer (a new
+      zero-cost template parameter). The mDNS responder's own 1 s address poll, which
+      the item did not list, is now `config::address_poll` (zero in the native
+      compositions) with `address_changed()`. Linux signals are a signalfd read on the
+      ring. The stack no longer scans per frame: deadlines lower `next_deadline_` where
+      they are set, and the neighbor cache keeps an O(1) bound. The 30 s counter dump
+      is the composition's only timer. Tests: `m1_uefi_idle` (1 timer wakeup in 30 s
+      between dumps, against 1514 before), and mdns_test "with address_poll zero an
+      idle responder takes no timer wakeups" (0 in 30 s, against 30 with the poll).
+      The sim composition's 100 ms link poll stays: it stands in for the interrupt.
 - [ ] **Executor contracts:** no double-post assert (`executor.hpp:57`), deadline
       silently inactive when the heap is full (`:181`), `interrupt_source::raise` with
       line >= 64 unchecked, a locked exchange on every poll (`interrupt.hpp:46`).

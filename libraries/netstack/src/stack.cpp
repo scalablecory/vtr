@@ -263,6 +263,7 @@ bool stack::send_ipv4(vtr::lease f, io::ipv4_address dst) noexcept {
     }
     if (auto mac = arp_.lookup(hop, now)) {
       h.destination = *mac;
+      note_deadline(arp_.next_deadline()); // a stale entry resolves again
     } else {
       // Park the frame until resolution completes.
       ethernet::write(eth, h);
@@ -283,7 +284,7 @@ bool stack::send_ipv4(vtr::lease f, io::ipv4_address dst) noexcept {
         send_arp(ethernet::arp_op::request, io::mac_address::broadcast(), cfg_.ip.address, {}, hop);
       }
       drop_orphaned_pending(); // want_request may have evicted another resolution
-      recompute_deadline();
+      note_deadline(arp_.next_deadline());
       return true;
     }
   }
@@ -477,7 +478,10 @@ void stack::input(vtr::lease frame, bool l4_checksum_ok) noexcept {
   } else {
     ++stats_.rx_dropped;
   }
-  recompute_deadline();
+  // No scan per frame: every deadline a frame can create lowers next_deadline_ where it is
+  // set (set_timer, block_output, the neighbor cache's bound below; IGMP, reassembly and
+  // path MTU changes recompute). service_timers() makes it exact again.
+  note_deadline(arp_.next_deadline());
 }
 
 void stack::on_arp(std::span<const std::byte> p) noexcept {
@@ -1225,6 +1229,7 @@ void stack::block_output(conn_slot& c, time::instant now) noexcept {
   c.output_blocked = true;
   if (tx_retry_at_ == time::instant::max())
     tx_retry_at_ = now + detail::tx_retry_delay;
+  note_deadline(tx_retry_at_);
 }
 
 void stack::retry_blocked_output() noexcept {
@@ -1400,6 +1405,7 @@ void stack::schedule(conn_slot& c) noexcept {
 
 void stack::set_timer(conn_slot& c, time::instant t) noexcept {
   c.timer_at = t;
+  note_deadline(t);
   if (c.heap_pos < 0) {
     if (t == time::instant::max())
       return;

@@ -187,6 +187,70 @@ TEST_CASE("mdns: probes, announces and answers multicast, QU and legacy unicast 
 }
 
 namespace {
+struct state_log {
+  std::vector<mdns::state> seen;
+  void state_changed(mdns::state s, const char*) noexcept { seen.push_back(s); }
+};
+struct logging_observer {
+  state_log* log;
+  void state_changed(mdns::state s, const char* name) noexcept { log->state_changed(s, name); }
+};
+using observed_responder = mdns::responder<net::udp_socket, exec::executor, logging_observer>;
+
+task<void> run_observed(observed_responder& r, io::cancel_token t) { co_await r.run(t); }
+
+task<void> event_driven(sim_network& n, state_log* log, std::uint64_t* idle_timers, bool* ok) {
+  io::cancel_source stop;
+  net::stack& st = n.hosts[0]->net; // unconfigured; the base, as the void* context expects
+  auto sock = st.udp_bind(mdns::port);
+  st.join_group(mdns::group);
+  fixed_buffer_pool<2048, 16> pool;
+  mdns::config c{.seed = random::key{1, 2}};
+  c.address_poll = duration::zero(); // the composition reports changes
+  observed_responder r(*sock, n.ex, pool, &net::interface_address, &st, c, logging_observer{log});
+  n.ex.spawn(run_observed(r, stop.token()));
+  co_await n.ex.sleep_for(seconds(5));
+  const bool waited = r.current() == mdns::state::waiting_address && log->seen.empty();
+  // The address arrives; without address_changed() it would not be seen (no polling).
+  st.configure({addr(7), 24, {}});
+  co_await n.ex.sleep_for(seconds(5));
+  const bool not_polled = r.current() == mdns::state::waiting_address;
+  r.address_changed();
+  co_await n.ex.sleep_for(milliseconds(1));
+  const bool woke = r.current() == mdns::state::probing;
+  co_await n.ex.sleep_for(seconds(15)); // probes, announcements, IGMP reports: then idle
+  const bool serving = r.current() == mdns::state::serving;
+  const auto before = n.ex.stats().timers_fired;
+  co_await n.ex.sleep_for(seconds(30));
+  *idle_timers = n.ex.stats().timers_fired - before - 1; // minus this sleep's own timer
+  *ok = waited && not_polled && woke && serving;
+  if (!*ok)
+    std::printf("event_driven: waited %d not_polled %d woke %d serving %d\n", waited, not_polled,
+                woke, serving);
+  stop.request_cancel();
+  co_await n.ex.sleep_for(milliseconds(1));
+}
+} // namespace
+
+TEST_CASE("mdns: with address_poll zero an idle responder takes no timer wakeups") {
+  // The responder read the address every second whatever happened, so an idle image
+  // woke once a second for it. Now the composition calls address_changed() instead.
+  sim_network n(1);
+  n.add_host(2, false);
+  state_log log;
+  std::uint64_t idle_timers = ~0ull;
+  bool ok = false;
+  REQUIRE(n.run(event_driven(n, &log, &idle_timers, &ok), seconds(120)));
+  CHECK(ok);
+  CHECK_EQ(idle_timers, 0u);
+  // The observer saw every transition, in order.
+  REQUIRE(log.seen.size() == 3u);
+  CHECK(log.seen[0] == mdns::state::probing);
+  CHECK(log.seen[1] == mdns::state::announcing);
+  CHECK(log.seen[2] == mdns::state::serving);
+}
+
+namespace {
 task<void> qu_freshness(net3& t, bool* ok) {
   responder_host a(t.n, t.n.hosts[0]->net, "vtr");
   t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
@@ -652,7 +716,8 @@ TEST_CASE("mdns: a failing socket is waited out, not spun on") {
     fixed_buffer_pool<2048, 16> pool;
     mdns::config c{.seed = random::key{1, 2}};
     c.hostname = "vtr";
-    failing_responder r(sock, n.ex, pool, &net::interface_address, &n.hosts[0]->net, c);
+    failing_responder r(sock, n.ex, pool, &net::interface_address,
+                        static_cast<net::stack*>(&n.hosts[0]->net), c); // the base: see below
     io::cancel_source stop;
     n.ex.spawn(run_failing(r, stop.token()));
     (void)n.run_until([&] { return n.ex.now() >= instant{seconds(30).ns}; });

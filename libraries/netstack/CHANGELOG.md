@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- No timer scan per received frame: deadlines lower the stack's next deadline where they are set (TCP timers, blocked output, the neighbor cache's O(1) bound), and the full recompute runs when timers are serviced and on rare configuration events.
+
 - TCP window scaling is negotiated only with on-link peers until timestamps and PAWS exist (decision 0022, known hazard). Off-link connections have a window of at most 65535 bytes.
 
 - `udp_socket::set_ttl` and `tcp_stream::set_ttl`: a per-socket IP TTL overriding `stack_config::ttl` (and 255 for multicast); 0 restores the defaults. Stored in existing padding.

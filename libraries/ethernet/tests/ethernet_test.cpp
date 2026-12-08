@@ -39,12 +39,15 @@ TEST_CASE("ethernet: neighbor cache resolves, expires, retries and evicts") {
   CHECK(!c.lookup(ip1, t).has_value());
   CHECK(c.want_request(ip1, t));
   CHECK(!c.want_request(ip1, t)); // already asked within the retry interval
+  // next_deadline() is an O(1) lower bound, exact after service() (nothing due yet here).
+  CHECK(c.next_deadline() <= t + seconds(1));
+  c.service(t, [](io::ipv4_address) {}, [](io::ipv4_address) {});
   CHECK(c.next_deadline() == t + seconds(1));
   CHECK(!c.learn(ip2, m1, t, false)); // unsolicited, not addressed to us: ignored
   CHECK(c.learn(ip1, m1, t, false));  // answers a pending resolution
   CHECK(c.lookup(ip1, t + seconds(1)).value() == m1);
   CHECK(c.lookup(ip1, t + seconds(61)).has_value()); // stale but usable, re-resolving
-  CHECK(c.next_deadline() == t + seconds(61));
+  CHECK(c.next_deadline() <= t + seconds(61));       // never later than the real deadline
   int retries = 0, failures = 0;
   for (int i = 0; i < 4; ++i)
     c.service(

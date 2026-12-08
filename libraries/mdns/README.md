@@ -32,6 +32,11 @@ continuation (7.2), a multi-question query's 20-120 ms (6.3); our record seen wi
 half its TTL is announced again (6.6). Requirement-level status:
 `research/protocols/compliance/rfc6762.md` and `rfc1035.md`.
 `link_changed(true)` from the composition probes and announces the name again (section 13).
+The address is read every `config::address_poll` (1 s); a composition that calls
+`address_changed()` whenever it may have changed sets it to zero, and an idle responder
+then takes no timer wakeups. A third template parameter, an observer with
+`state_changed(state, hostname)`, is told of every state change (the default compiles
+away).
 
 Example: `examples/mdns_example.cpp` (the codec: a query and an answer written and read
 back).

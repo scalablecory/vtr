@@ -61,7 +61,7 @@ struct file_lease_store {
 };
 
 using dhcp_client =
-    dhcp::client<net::udp_socket, exec::executor, net::dhcp_host_adapter, file_lease_store>;
+    dhcp::client<net::udp_socket, exec::executor, notifying_dhcp_host, file_lease_store>;
 
 struct env {
   exec::executor& ex;
@@ -80,6 +80,9 @@ struct env {
   net::tcp_listener& discard_listener() { return discard; }
   net::tcp_listener& chargen_listener() { return chargen; }
 #endif
+
+  // Address changes come from the DHCP host's hook (address_changed below).
+  static constexpr bool address_events = true;
 
   exec::executor& timers() { return ex; }
   exec::executor& spawner() { return ex; }
@@ -116,27 +119,22 @@ struct env {
   }
 };
 
-task<void> report_lease(exec::executor& ex, net::stack& st, io::cancel_token stop) {
-  io::ipv4_address last{};
-  while (!stop.requested()) {
-    if (st.interface().address != last) {
-      last = st.interface().address;
-      char text[16];
-      text[io::format(last, text)] = 0;
-      lh::say("address %s\n", text);
-    }
-    (void)co_await ex.sleep_for(time::milliseconds(50), stop);
-  }
+// The DHCP host's hook: the address changed (bound, or given up).
+void address_changed(void* ctx) noexcept {
+  auto& a = *static_cast<web_app::app<env>*>(ctx);
+  char text[16];
+  text[io::format(a.env->address(), text)] = 0;
+  lh::say("address %s\n", text);
+  a.address_changed();
 }
 
-task<void> main_task(exec::executor& ex, net::stack& st, uring::tap_device& tap,
+task<void> main_task(exec::executor& ex, uring::ring& ring, net::stack& st, uring::tap_device& tap,
                      web_app::app<env>& a, io::cancel_source& stop) {
-  ex.spawn(lh::watch_signals(ex, stop));
+  ex.spawn(lh::watch_signals(ring, stop));
   // Several reads outstanding on the TAP descriptor, so a burst of frames does not pay a
   // completion-resume-resubmit round trip per frame.
   for (int i = 0; i < rx_reads; ++i)
     ex.spawn(net::receive_loop(st, tap, rx_pool, stop.token()));
-  ex.spawn(report_lease(ex, st, stop.token()));
   co_await a.run(stop.token());
 }
 } // namespace
@@ -173,7 +171,7 @@ int main(int argc, char** argv) {
     return 1;
 #endif
   st.join_group(mdns::group);
-  net::dhcp_host_adapter host(st);
+  notifying_dhcp_host host(st);
   dhcp::config dc{.seed = lh::new_key()};
   dc.hostname = opt.hostname;
   // With a lease file, stopping keeps the lease for the next start instead of releasing it.
@@ -186,9 +184,10 @@ int main(int argc, char** argv) {
   env e{ex, st, *listener, *mdns_sock, dhcp, opt.hostname, ring, *tap};
 #endif
   web_app::app<env> a(e);
+  host.on_change(&address_changed, &a);
   lh::say("ready port %u\n", static_cast<unsigned>(opt.port));
   io::cancel_source stop;
-  exec::run(ex, main_task(ex, st, *tap, a, stop), ring, st);
+  exec::run(ex, main_task(ex, ring, st, *tap, a, stop), ring, st);
   a.counters(web_app::report::to_sink{lh::to_stderr, nullptr});
   return 0;
 }

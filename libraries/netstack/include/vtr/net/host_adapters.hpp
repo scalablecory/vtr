@@ -31,6 +31,8 @@ void report_address_loss(stack& s, Client& client) noexcept {
 }
 
 // For mdns::address_fn: the interface's current address (any() while unconfigured).
+// The context must point at the `stack` itself: pass a `stack*`, not a `sized_stack<L>*`,
+// whose stack base is not at offset 0 (its storage comes first).
 inline io::ipv4_address interface_address(void* ctx) noexcept {
   return static_cast<stack*>(ctx)->interface().address;
 }

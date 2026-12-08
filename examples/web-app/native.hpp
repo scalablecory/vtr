@@ -4,6 +4,7 @@
 
 #include "app.hpp"
 
+#include <vtr/net/host_adapters.hpp>
 #include <vtr/net/stack.hpp>
 
 // Connection slots: every HTTP connection and bulk session at once share the default 32
@@ -29,3 +30,35 @@ inline void apply_native_buffers(vtr::net::stack_config& c) noexcept {
   c.tcp_rx_buffer = native_tcp_rx;
   c.tcp_tx_buffer = native_tcp_tx;
 }
+
+// The native compositions' DHCP host: applies the lease to the stack (as
+// net::dhcp_host_adapter does), then calls the hook. The address changes only here (a
+// lease bound or given up, including after the stack lost it to another host), so the
+// composition reacts at once (the mDNS responder reads the address, the console reports
+// it) instead of polling for it. An env that sets address_events wires this.
+class notifying_dhcp_host : public vtr::net::dhcp_host_adapter {
+public:
+  using hook = void (*)(void* ctx) noexcept;
+  explicit notifying_dhcp_host(vtr::net::stack& s) noexcept : dhcp_host_adapter(s) {}
+  void on_change(hook f, void* ctx) noexcept {
+    f_ = f;
+    ctx_ = ctx;
+  }
+  template <class Lease>
+  void bind(const Lease& l) noexcept {
+    dhcp_host_adapter::bind(l);
+    changed();
+  }
+  void unbind() noexcept {
+    dhcp_host_adapter::unbind();
+    changed();
+  }
+
+private:
+  void changed() const noexcept {
+    if (f_)
+      f_(ctx_);
+  }
+  hook f_ = nullptr;
+  void* ctx_ = nullptr;
+};

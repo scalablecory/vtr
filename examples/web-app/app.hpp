@@ -27,6 +27,7 @@
 #include "bulk.hpp"
 #include "report.hpp"
 
+#include <type_traits>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/mdns/responder.hpp>
@@ -70,6 +71,23 @@ struct app;
 
 template <class Env>
 concept has_stats_route = requires { requires Env::stats_route; };
+
+// An env that reports every address change (calling app::address_changed()) sets
+// `address_events`; the responder then never polls the address, and an idle image takes
+// no wakeups for it.
+template <class Env>
+concept has_address_events = requires { requires Env::address_events; };
+
+// An env with on_mdns_state(state, hostname) is told of the responder's state changes
+// (boot milestones); without it the responder's observer compiles away.
+template <class Env>
+struct env_observer {
+  Env* env;
+  void state_changed(mdns::state s, const char* name) noexcept { env->on_mdns_state(s, name); }
+};
+template <class Env>
+using mdns_observer = std::conditional_t<requires(Env& e) { e.on_mdns_state(mdns::state{}, ""); },
+                                         env_observer<Env>, mdns::no_observer>;
 
 template <class Timers, class Env>
 struct greeting {
@@ -148,7 +166,7 @@ struct app {
 
   explicit app(Env& e) noexcept
       : env(&e), responder(e.mdns_socket(), e.timers(), e.mdns_pool(), &address_of<Env>, &e,
-                           mdns_config(e, &frame_storage)),
+                           mdns_config(e, &frame_storage), make_observer(e)),
         handler{&e.timers(), e.timers().now(), e.name(), &label, 0, &e, this} {
     label = responder.hostname();
     http_cfg.frames = &frame_storage;
@@ -161,8 +179,19 @@ struct app {
     c.hostname = e.hostname();
     if constexpr (requires { e.on_link(io::ipv4_address{}); })
       c.on_link = &on_link_of<Env>; // the native stack knows its subnet
+    if constexpr (has_address_events<Env>)
+      c.address_poll = time::duration::zero();
     return c;
   }
+  static mdns_observer<Env> make_observer(Env& e) noexcept {
+    if constexpr (std::is_same_v<mdns_observer<Env>, mdns::no_observer>)
+      return {};
+    else
+      return {&e};
+  }
+
+  // The env calls this whenever the interface address may have changed (has_address_events).
+  void address_changed() noexcept { responder.address_changed(); }
 
   static constexpr bool has_network =
       requires(Env& e, io::cancel_token t) { e.configure_network(t); };
@@ -233,7 +262,7 @@ struct app {
 
   Env* env;
   frame_pools frame_storage; // before the users below
-  mdns::responder<socket_type, timers_type> responder;
+  mdns::responder<socket_type, timers_type, mdns_observer<Env>> responder;
   const char* label = nullptr;
   greeting<timers_type, Env> handler;
   http::server_config http_cfg{};

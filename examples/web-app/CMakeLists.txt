@@ -17,6 +17,10 @@ if(VTR_FREESTANDING)
     add_test(NAME m1_uefi_shipped COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
       uefi $<TARGET_FILE_DIR:web_app_uefi>/web_app_uefi.img --shipped)
     set_tests_properties(m1_uefi_shipped PROPERTIES LABELS "netns;m1;qemu" TIMEOUT 180)
+    # An idle image takes no timer wakeups beyond protocol timers and its 30 s counter dump.
+    add_test(NAME m1_uefi_idle COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
+      uefi $<TARGET_FILE_DIR:web_app_uefi>/web_app_uefi.img --idle)
+    set_tests_properties(m1_uefi_idle PROPERTIES LABELS "netns;m1;qemu" TIMEOUT 180)
     # Interoperability and impairment (udhcpd, Avahi, wrk, Linux TCP options, tc netem).
     add_test(NAME interop_uefi COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py
       uefi $<TARGET_FILE_DIR:web_app_uefi_test>/web_app_uefi_test.img --netem)

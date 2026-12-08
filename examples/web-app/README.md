@@ -85,6 +85,11 @@ before suspecting a regression.
   For uefi it then takes the virtio link down and up through the QEMU monitor and requires
   the image to report both, confirm its lease (a second DHCPACK) and serve again. `Date` is
   checked: present and current on Linux, absent from the clockless image.
+  `--idle` (`m1_uefi_idle`) boots the shipped image and makes no request: between its two
+  30 s counter dumps the executor fires one timer (the dump's own). Nothing in the
+  compositions polls: the address reaches the console and the mDNS responder from the DHCP
+  host's hook (`notifying_dhcp_host`, `address_events`), readiness from the responder's
+  observer (`on_mdns_state`), and Linux signals from a signalfd read on the ring.
 - `m1_sim` (every preset): the link fault matrix, one virtual hour per row with five-minute leases: clean, 2%
   loss, 2% duplication, 1% corruption, 1% corruption that the device vouches for (garbage
   headers with valid checksums, as a hostile peer sends them), 3 ms jitter (reordering),

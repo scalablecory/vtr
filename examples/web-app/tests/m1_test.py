@@ -83,10 +83,32 @@ def check_frames(kind, addr):
         raise RuntimeError('/stats without platform frame counters')
 
 
+def check_idle(out):
+    # The image dumps its counters every 30 s. Between two dumps of an idle image (a lease
+    # far from renewal, the name announced, no connections) the executor's timers fire only
+    # for the dump itself: no task polls (the console milestones, the responder's address
+    # and the stack's deadlines are event driven), and the protocols have nothing due.
+    deadline = time.time() + 80
+    fired = []
+    while time.time() < deadline and len(fired) < 2:
+        out.seek(0)
+        fired = [int(v) for v in re.findall(r'^exec\.timers_fired (\d+)$', out.read(), re.M)]
+        time.sleep(0.5)
+    if len(fired) < 2:
+        raise RuntimeError('fewer than two counter dumps: %r' % fired)
+    woke = fired[1] - fired[0]
+    print('idle: %d timer wakeups in 30 s' % woke)
+    if woke > 1:
+        raise RuntimeError('idle image took %d timer wakeups in 30 s (expected 1, the dump)'
+                           % woke)
+
+
 def main():
     kind, target = sys.argv[1], os.path.abspath(sys.argv[2])
     # --shipped: the default build, without the test services (discard, chargen, /stats).
     shipped = '--shipped' in sys.argv[3:]
+    # --idle (uefi): no HTTP; the image's timer wakeups between two counter dumps.
+    idle = '--idle' in sys.argv[3:]
     netns.reexec_in_netns()
     logs = []
     procs = []
@@ -128,6 +150,10 @@ def main():
         t_resolved = time.time() - started
         if kind != 'linux-sockets' and not addr.startswith('192.168.100.'):
             raise RuntimeError('resolved to %s, not a DHCP address' % addr)
+        if idle:
+            check_idle(out)
+            print('M1 %s idle ok: %s.local -> %s' % (kind, NAME, addr))
+            return
         if kind == 'linux-sockets' and addr != HOST_ADDR:
             raise RuntimeError('resolved to %s, expected %s' % (addr, HOST_ADDR))
         up1, body1 = get('http://%s/' % addr)

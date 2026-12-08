@@ -2,6 +2,7 @@
 // neighbor cache. Sans-I/O: time is passed in, frames are byte spans.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -120,6 +121,7 @@ public:
       e->complete = false;
       e->retries = 0;
       e->next_retry = now;
+      earliest_ = std::min(earliest_, now);
       return e->mac;
     }
     return e->mac;
@@ -131,6 +133,7 @@ public:
     if (!e) {
       e = &victim();
       *e = entry{ip, {}, {}, now, now, 0, true, false};
+      earliest_ = std::min(earliest_, now);
     }
     if (e->complete)
       return false;
@@ -138,6 +141,7 @@ public:
       return false;
     ++e->retries;
     e->next_retry = now + cfg_.retry;
+    earliest_ = std::min(earliest_, e->next_retry);
     return true;
   }
 
@@ -173,15 +177,11 @@ public:
     return false;
   }
 
-  // Next time a pending resolution wants attention, for timers: a retry, or giving up
-  // (service() reports the failure at the next_retry after the last request).
-  [[nodiscard]] time::instant next_deadline() const noexcept {
-    time::instant t = time::instant::max();
-    for (auto& e : entries_)
-      if (e.valid && !e.complete && e.next_retry < t)
-        t = e.next_retry;
-    return t;
-  }
+  // Next time a pending resolution may want attention, for timers: a retry, or giving up
+  // (service() reports the failure at the next_retry after the last request). O(1): a
+  // lower bound, exact after service(); early only when a resolution finished since, and
+  // then service() finds nothing due and makes it exact again.
+  [[nodiscard]] time::instant next_deadline() const noexcept { return earliest_; }
   // Pending resolutions that should be retried at `now` (calls f(ip)); gives up after
   // max_retries, calling failed(ip).
   template <class F, class G>
@@ -196,10 +196,15 @@ public:
         retry(e.ip);
       }
     }
+    earliest_ = time::instant::max();
+    for (const auto& e : entries_)
+      if (e.valid && !e.complete && e.next_retry < earliest_)
+        earliest_ = e.next_retry;
   }
   void clear() noexcept {
     for (auto& e : entries_)
       e.valid = false;
+    earliest_ = time::instant::max();
   }
 
 private:
@@ -221,6 +226,7 @@ private:
   }
   config cfg_{};
   entry entries_[N]{};
+  time::instant earliest_ = time::instant::max(); // next_deadline(): a lower bound
 };
 
 } // namespace vtr::ethernet

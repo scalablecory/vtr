@@ -657,7 +657,13 @@ private:
   // counter moves it on. `to` is any() for UDP binds without a peer.
   std::uint16_t ephemeral_port(io::ipv4_endpoint to) noexcept;
   void service_timers(time::instant now) noexcept;
-  void recompute_deadline() noexcept;
+  void recompute_deadline() noexcept; // exact, by scanning every timer source
+  // Lowers next_deadline_ to `t` (O(1)); a deadline that is canceled later only causes an
+  // early service_timers(), which recomputes.
+  void note_deadline(time::instant t) noexcept {
+    if (t < next_deadline_)
+      next_deadline_ = t;
+  }
   // Connection lookup by 4-tuple through an open-addressing index keyed with SipHash (a
   // secret key, so remote peers cannot aim collisions), and connection timers in a binary
   // heap: per-packet and per-poll work does not grow with the slot count.

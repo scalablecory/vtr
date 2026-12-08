@@ -20,7 +20,7 @@ using namespace vtr;
 
 namespace {
 using nic_type = virtio::net_device<virtio::pci_transport, platform::identity_dma>;
-using dhcp_client = dhcp::client<net::udp_socket, exec::executor, net::dhcp_host_adapter>;
+using dhcp_client = dhcp::client<net::udp_socket, exec::executor, notifying_dhcp_host>;
 
 fixed_buffer_pool<16384, 40> conn_pool;
 fixed_buffer_pool<4096, 40> resp_pool;
@@ -51,6 +51,11 @@ struct env {
   net::tcp_listener& discard_listener() { return discard; }
   net::tcp_listener& chargen_listener() { return chargen; }
 #endif
+
+  // Address changes come from the DHCP host's hook (address_changed below), so neither the
+  // responder nor the console polls for them; readiness comes from the responder.
+  static constexpr bool address_events = true;
+  void on_mdns_state(mdns::state s, const char* hostname) noexcept;
 
   exec::executor& timers() { return ex; }
   exec::executor& spawner() { return ex; }
@@ -103,33 +108,31 @@ void to_serial(void*, std::string_view s) noexcept { platform::write(s.data(), s
 
 long long ms(time::instant t) { return static_cast<long long>(t.ns / 1'000'000); }
 
-// Boot-to-ready milestones on the serial console, and every library's counters every 30 s
-// (the soak test compares the resource gauges among them between quiet points:
-// examples/web-app/tests/soak_test.py).
-task<void> monitor(exec::executor& ex, net::stack& st, web_app::app<env>& a,
-                   io::cancel_token stop) {
-  io::ipv4_address last{};
-  bool serving = false;
-  time::instant next_dump = ex.now() + time::seconds(30);
-  while (!stop.requested()) {
-    if (st.interface().address != last) {
-      last = st.interface().address;
-      char text[16];
-      text[io::format(last, text)] = 0;
-      platform::print("address %s at %lld ms since power-on\n", text, ms(ex.now()));
-    }
-    if (!serving && a.responder.current() == mdns::state::serving) {
-      serving = true;
-      platform::print("ready: %s.local serving HTTP at %lld ms since power-on\n",
-                      a.responder.hostname(), ms(ex.now()));
-    }
-    if (ex.now() >= next_dump) {
-      next_dump = ex.now() + time::seconds(30);
-      platform::print("vtr.dump\n");
-      a.counters(web_app::report::to_sink{to_serial, nullptr});
-      platform::print("vtr.uptime_ms %lld\n", ms(ex.now()));
-    }
-    (void)co_await ex.sleep_for(time::milliseconds(20), stop);
+// Boot-to-ready milestones on the serial console, as they happen: the address from the
+// DHCP host's hook, readiness from the responder's observer.
+void address_changed(void* ctx) noexcept {
+  auto& a = *static_cast<web_app::app<env>*>(ctx);
+  char text[16];
+  text[io::format(a.env->address(), text)] = 0;
+  platform::print("address %s at %lld ms since power-on\n", text, ms(a.env->ex.now()));
+  a.address_changed();
+}
+bool reported_ready = false;
+void env::on_mdns_state(mdns::state s, const char* hostname) noexcept {
+  if (s != mdns::state::serving || std::exchange(reported_ready, true))
+    return;
+  platform::print("ready: %s.local serving HTTP at %lld ms since power-on\n", hostname,
+                  ms(ex.now()));
+}
+
+// Every library's counters every 30 s (the soak test compares the resource gauges among
+// them between quiet points: examples/web-app/tests/soak_test.py). The only timer of the
+// composition itself: an idle image otherwise wakes only for protocol timers.
+task<void> dump_counters(exec::executor& ex, web_app::app<env>& a, io::cancel_token stop) {
+  while (co_await ex.sleep_for(time::seconds(30), stop)) {
+    platform::print("vtr.dump\n");
+    a.counters(web_app::report::to_sink{to_serial, nullptr});
+    platform::print("vtr.uptime_ms %lld\n", ms(ex.now()));
   }
 }
 
@@ -153,7 +156,7 @@ bool link_irq = false;
 task<void> main_task(exec::executor& ex, exec::interrupt_source& irq, net::stack& st, nic_type& nic,
                      dhcp_client& dhcp, web_app::app<env>& a, io::cancel_source& stop) {
   ex.spawn(net::receive_loop(st, nic, rx_pool, stop.token()));
-  ex.spawn(monitor(ex, st, a, stop.token()));
+  ex.spawn(dump_counters(ex, a, stop.token()));
   if (link_irq)
     ex.spawn(watch_link(irq, nic, dhcp, a, stop.token()));
   co_await a.run(stop.token());
@@ -243,7 +246,7 @@ int vtr::platform::app_main() noexcept {
     return 1;
 #endif
   st.join_group(mdns::group);
-  net::dhcp_host_adapter host(st);
+  notifying_dhcp_host host(st);
   dhcp::config dc{.seed = new_key()};
   dc.hostname = "vtr";
   static dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc);
@@ -254,6 +257,7 @@ int vtr::platform::app_main() noexcept {
   static env e{ex, st, *listener, *mdns_sock, dhcp, nic};
 #endif
   static web_app::app<env> a(e);
+  host.on_change(&address_changed, &a);
   io::cancel_source stop;
   platform::idle_source idle;
   exec::run(ex, main_task(ex, irq, st, nic, dhcp, a, stop), idle, irq, nic, st);

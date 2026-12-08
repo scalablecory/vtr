@@ -52,8 +52,9 @@ struct env {
   }
 };
 
-task<void> main_task(exec::executor& ex, web_app::app<env>& a, io::cancel_source& stop) {
-  ex.spawn(lh::watch_signals(ex, stop));
+task<void> main_task(exec::executor& ex, uring::ring& ring, web_app::app<env>& a,
+                     io::cancel_source& stop) {
+  ex.spawn(lh::watch_signals(ring, stop));
   co_await a.run(stop.token());
 }
 } // namespace
@@ -89,7 +90,7 @@ int main(int argc, char** argv) {
   text[io::format(*addr, text)] = 0;
   lh::say("ready %s port %u\n", text, static_cast<unsigned>(listener->local_endpoint().port));
   io::cancel_source stop;
-  exec::run(ex, main_task(ex, a, stop), ring);
+  exec::run(ex, main_task(ex, ring, a, stop), ring);
   a.counters(web_app::report::to_sink{lh::to_stderr, nullptr});
   return 0;
 }
