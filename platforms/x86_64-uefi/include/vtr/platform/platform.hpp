@@ -57,6 +57,13 @@ struct x86_rng {
 using cpu_entropy = random::hardware_source<x86_rng>;
 static_assert(random::entropy_source<cpu_entropy>);
 
+// --- stacks --------------------------------------------------------------------------------
+// After ExitBootServices the image runs on a stack of its own in .bss, this size, with an
+// unmapped guard page below it: an overflow ends in "vtr: stack overflow" and a failure
+// exit, not a triple fault or silent corruption. Double faults, NMIs and machine checks
+// run on separate 16 KiB stacks.
+inline constexpr std::size_t main_stack_bytes = 256 * 1024;
+
 // --- interrupts ----------------------------------------------------------------------------
 // MSI vectors start here; line L of the interrupt sink is vector msi_vector_base + L.
 inline constexpr unsigned timer_vector = 32;

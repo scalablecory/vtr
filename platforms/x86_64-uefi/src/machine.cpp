@@ -31,11 +31,48 @@ struct [[gnu::packed]] descriptor_pointer {
   std::uint16_t limit;
   std::uint64_t base;
 };
-alignas(16) std::uint64_t gdt[3] = {
+// 0x18 and 0x20 hold the TSS descriptor (16 bytes in long mode), filled in by load_tss.
+alignas(16) std::uint64_t gdt[5] = {
     0,
     0x00af9a000000ffffull, // 0x08: 64-bit code, DPL 0
     0x00cf92000000ffffull, // 0x10: data
+    0,
+    0,
 };
+constexpr std::uint16_t tss_selector = 0x18;
+
+// The 64-bit TSS: only the interrupt stack table is used (no privilege changes, no I/O
+// bitmap).
+struct [[gnu::packed]] task_state {
+  std::uint32_t reserved0;
+  std::uint64_t rsp[3];
+  std::uint64_t reserved1;
+  std::uint64_t ist[7];
+  std::uint64_t reserved2;
+  std::uint16_t reserved3, iopb;
+};
+static_assert(sizeof(task_state) == 104);
+alignas(16) task_state tss{};
+
+// Exceptions that must not use the interrupted stack: a double fault (the stack overflowed
+// into its guard, so pushing the #PF frame faulted again), NMI and machine check (they
+// arrive at any instruction, including one that just moved rsp somewhere odd). Each has a
+// stack of its own, selected through the TSS (IST 1 to 3).
+constexpr std::size_t ist_bytes = 16 * 1024;
+enum : unsigned { ist_double_fault = 1, ist_nmi = 2, ist_machine_check = 3 };
+alignas(4096) std::byte ist_stacks[3][ist_bytes];
+
+void load_tss() noexcept {
+  for (unsigned i = 0; i < 3; ++i)
+    tss.ist[i] = reinterpret_cast<std::uint64_t>(ist_stacks[i] + ist_bytes); // grows down
+  tss.iopb = sizeof(task_state); // no I/O permission bitmap
+  const auto base = reinterpret_cast<std::uint64_t>(&tss);
+  constexpr std::uint64_t limit = sizeof(task_state) - 1;
+  gdt[3] = (limit & 0xffff) | ((base & 0xffffff) << 16) | (0x89ull << 40) // present, 64-bit TSS
+           | (((limit >> 16) & 0xf) << 48) | (((base >> 24) & 0xff) << 56);
+  gdt[4] = base >> 32;
+  asm volatile("ltr %0" ::"r"(tss_selector) : "memory");
+}
 struct idt_gate {
   std::uint16_t offset0, selector;
   std::uint8_t ist, type;
@@ -72,6 +109,9 @@ void load_idt() noexcept {
         static_cast<std::uint16_t>(a),       0x08, 0, 0x8e, static_cast<std::uint16_t>(a >> 16),
         static_cast<std::uint32_t>(a >> 32), 0};
   }
+  idt[8].ist = ist_double_fault;
+  idt[2].ist = ist_nmi;
+  idt[18].ist = ist_machine_check;
   descriptor_pointer p{sizeof idt - 1, reinterpret_cast<std::uint64_t>(idt)};
   asm volatile("lidt %0" ::"m"(p) : "memory");
 }
@@ -103,7 +143,50 @@ void map_gib(std::uint64_t gib, bool uncached) noexcept {
   e = (gib << 30) | pte_present | pte_write | pte_huge | (uncached ? pte_pcd | pte_pwt : 0);
   asm volatile("invlpg (%0)" ::"r"(gib << 30) : "memory");
 }
+
+// Replaces a huge entry by a table of 512 entries covering the same range with the same
+// attributes: `child` is the size of each (2 MiB or 4 KiB). Entries of a 4 KiB table have
+// no huge bit (bit 7 is PAT there).
+std::uint64_t* split(std::uint64_t& e, std::uint64_t child) noexcept {
+  VTR_ASSERT(e & pte_present);
+  if (!(e & pte_huge))
+    return reinterpret_cast<std::uint64_t*>(e & ~0xfffull & ((1ull << 52) - 1));
+  VTR_ASSERT(tables_used < table_pool_size);
+  std::uint64_t* t = table_pool[tables_used++];
+  const std::uint64_t base = e & ~((child << 9) - 1) & ((1ull << 52) - 1);
+  const std::uint64_t flags = (e & 0xfff & ~pte_huge) | (child == 4096 ? 0 : pte_huge);
+  for (std::uint64_t i = 0; i < 512; ++i)
+    t[i] = (base + i * child) | flags;
+  e = reinterpret_cast<std::uint64_t>(t) | pte_present | pte_write;
+  return t;
+}
+
+// The 4 KiB entry mapping `addr`, splitting the huge pages above it as needed.
+std::uint64_t& entry_4k(std::uint64_t addr) noexcept {
+  std::uint64_t* pdpt = pdpt_for(addr >> 30);
+  std::uint64_t* pd = split(pdpt[(addr >> 30) & 511], 2ull << 20);
+  std::uint64_t* pt = split(pd[(addr >> 21) & 511], 4096);
+  return pt[(addr >> 12) & 511];
+}
+
+void unmap_page(std::uint64_t addr) noexcept {
+  entry_4k(addr) = 0;
+  asm volatile("invlpg (%0)" ::"r"(addr) : "memory");
+}
+
+// The stack the image runs on after ExitBootServices (the firmware's is boot-services
+// memory, of a size the image does not choose and with nothing below it). Its lowest page
+// is the guard: unmapped, so an overflow faults there instead of writing over .bss.
+alignas(4096) std::byte main_stack[4096 + main_stack_bytes];
 } // namespace
+
+std::uint64_t main_stack_top() noexcept {
+  return reinterpret_cast<std::uint64_t>(main_stack + sizeof main_stack);
+}
+bool in_stack_guard(std::uint64_t addr) noexcept {
+  const auto g = reinterpret_cast<std::uint64_t>(main_stack);
+  return addr >= g && addr < g + 4096;
+}
 
 void setup_paging(std::uint64_t ram_end) noexcept {
   if (!(cpu::cpuid(0x80000001).edx & (1u << 26)))
@@ -112,6 +195,7 @@ void setup_paging(std::uint64_t ram_end) noexcept {
     map_gib(g, g == 3);
   for (std::uint64_t g = 4; g < (ram_end + (1ull << 30) - 1) >> 30; ++g)
     map_gib(g, false);
+  unmap_page(reinterpret_cast<std::uint64_t>(main_stack));
   asm volatile("mov %0, %%cr3" ::"r"(reinterpret_cast<std::uint64_t>(pml4)) : "memory");
 }
 
@@ -140,6 +224,7 @@ void setup_apic() noexcept {
 
 void setup_cpu(std::uint64_t ram_end) noexcept {
   load_gdt();
+  load_tss();
   load_idt();
   setup_paging(ram_end);
   setup_apic();
@@ -150,6 +235,11 @@ void setup_cpu(std::uint64_t ram_end) noexcept {
                                         "#DF", "?",   "#TS", "#NP", "#SS", "#GP", "#PF", "?",
                                         "#MF", "#AC", "#MC", "#XM", "#VE", "#CP"};
   const char* n = names[f.vector & 31] ? names[f.vector & 31] : "?";
+  // An overflow faults on the guard (#PF), and pushing that fault's frame faults again:
+  // #DF, on its own stack. Either way CR2 or the interrupted rsp is in the guard.
+  if ((f.vector == 8 || f.vector == 14) && (in_stack_guard(cr2) || in_stack_guard(f.rsp)))
+    print("\nvtr: stack overflow (main stack, %llu KiB)",
+          static_cast<unsigned long long>(main_stack_bytes / 1024));
   print("\nvtr exception %llu %s error=0x%llx rip=0x%llx rsp=0x%llx cr2=0x%llx\n",
         static_cast<unsigned long long>(f.vector), n, static_cast<unsigned long long>(f.error),
         static_cast<unsigned long long>(f.rip), static_cast<unsigned long long>(f.rsp),

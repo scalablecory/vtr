@@ -2,6 +2,10 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased (phase 6c, milestone M1c)
+
+- The image runs on its own 256 KiB stack (`main_stack_bytes`) with an unmapped guard page, not the firmware's. A TSS gives #DF, NMI and #MC their own stacks (IST), so a stack overflow is reported (`vtr: stack overflow`) and exits with a failure status instead of triple-faulting.
+
 ## 0.2.0 (2026-12-07, milestone M1b)
 
 - Preview: meets the M1b release criteria ([milestones](../../plan/milestones.md#m1b-definition)): standalone build, tests on GCC, Clang and ASan, example, benchmark, README, footprint gate.

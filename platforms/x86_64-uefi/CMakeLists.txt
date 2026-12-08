@@ -26,6 +26,10 @@ if(VTR_FREESTANDING)
   vtr_uefi_image(NAME fault_demo SOURCES demo/fault_demo.cpp DEPS x86_64-uefi)
   vtr_qemu_test(NAME fault_demo_qemu IMAGE fault_demo TIMEOUT 60
     EXPECT "vtr exception 6 #UD" ARGS --expect-status 35)
+  vtr_uefi_image(NAME stack_overflow_demo SOURCES demo/stack_overflow_demo.cpp DEPS x86_64-uefi)
+  vtr_qemu_test(NAME stack_overflow_qemu IMAGE stack_overflow_demo TIMEOUT 60
+    EXPECT "vtr: stack overflow .main stack, 256 KiB" "vtr exception 8 #DF"
+    ARGS --expect-status 35)
 else()
   # Host test of the clock arithmetic (header only, no platform code).
   vtr_test(NAME tsc_math_test SOURCES tests/tsc_math_test.cpp DEPS core)

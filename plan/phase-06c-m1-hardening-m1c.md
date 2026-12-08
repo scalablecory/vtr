@@ -401,10 +401,14 @@ timer, in a loop that then never suspends. On one core that is a livelock.
 
 ## 4. Platform robustness (x86-64 UEFI, on QEMU)
 
-- [ ] Own stack after `ExitBootServices` (the image keeps the firmware's), with a guard
-      page.
-- [ ] TSS with IST stacks for #DF, NMI and #MC, so a stack overflow reports instead of
-      triple-faulting.
+- [x] Own stack after `ExitBootServices` (the image keeps the firmware's), with a guard
+      page. Done 2026-12-08: 256 KiB in `.bss` (`main_stack_bytes`), the page below
+      unmapped (its GiB split to 4 KiB pages); boot continues there after `setup_cpu`.
+- [x] TSS with IST stacks for #DF, NMI and #MC, so a stack overflow reports instead of
+      triple-faulting. Done 2026-12-08 with the item above (a guard without IST would
+      triple-fault): `stack_overflow_qemu` recurses without bound and expects
+      `vtr: stack overflow` and `#DF` with exit status 35; without the change the run
+      ends without the report. The IST stacks themselves have no guard pages.
 - [ ] Page tables with permissions: text read-execute, rodata read-only, data and heap
       no-execute, the null page unmapped (today everything is RWX in 1 GiB pages).
 - [ ] Use every conventional memory region, not only the largest; size the heap from

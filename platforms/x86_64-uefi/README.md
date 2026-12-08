@@ -49,6 +49,13 @@ the hardware phases). Interrupt handlers do no work beyond acknowledging and mar
 `interrupt_source`; the idle source wakes the executor, which runs the handoff in task
 context. Exceptions print the vector and registers and exit QEMU with a status.
 
+Once the CPU tables are loaded the image leaves the firmware's stack for its own:
+`main_stack_bytes` (256 KiB) in `.bss`, with an unmapped 4 KiB guard page below it (the
+1 GiB page holding it is split down to 4 KiB pages). An overflow faults on the guard, and
+pushing that fault's frame faults again; the double fault runs on its own stack (IST 1, in
+a TSS), and the report says `vtr: stack overflow`. NMI and machine check also have their
+own 16 KiB stacks (IST 2 and 3); those stacks have no guard pages.
+
 ## Not supported
 
 More than one core (phase 7), real hardware (phases 14 and 15; QEMU/KVM q35 with OVMF
@@ -60,7 +67,9 @@ console.
 
 - QEMU tests (`kvm-x86_64` preset): `boot_smoke_qemu`, `tick_demo_qemu` (timers, the
   interrupt handoff, boot timing), `entropy_contract_qemu` (RDSEED/RDRAND through the
-  entropy contract), `fault_demo_qemu` (exception reporting and exit status).
+  entropy contract), `fault_demo_qemu` (exception reporting and exit status),
+  `stack_overflow_qemu` (unbounded recursion ends in a diagnosed #DF and a failure exit,
+  not a triple fault).
 - Host test `tsc_math_test`: tick and nanosecond conversions and deadline ticks over a
   day of uptime at several frequencies.
 - The M1 acceptance test (`m1_uefi`) and the 24-hour soak run the web app on it.

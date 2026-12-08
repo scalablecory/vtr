@@ -17,6 +17,7 @@ void console_init() noexcept;
 void set_tsc_frequency(std::uint64_t hz) noexcept;
 std::uint64_t tsc_to_ns(std::uint64_t t) noexcept;
 void setup_cpu(std::uint64_t ram_end) noexcept;
+std::uint64_t main_stack_top() noexcept;
 extern alloc::free_list_heap* heap;
 extern std::uint64_t timer_interrupts, device_interrupts;
 
@@ -178,6 +179,27 @@ void print_boot_timing() noexcept {
 
 using namespace vtr::platform;
 
+namespace {
+// The rest of the boot, on the image's own stack (see main_stack_bytes).
+[[noreturn]] void run_on_main_stack(const detail::map_view* m) noexcept {
+  detail::setup_memory(*m);
+  for (auto* f = __init_array_start; f != __init_array_end; ++f)
+    (*f)();
+
+  vtr::acpi::tables acpi;
+  unsigned cpus = 0;
+  if (detail::boot.rsdp && acpi.init(detail::boot.rsdp))
+    cpus = acpi.madt().processors;
+  print("vtr: tsc %llu kHz, %llu MiB conventional memory in %u regions, %u cpu(s), rsdp 0x%llx\n",
+        static_cast<unsigned long long>(tsc_hz() / 1000),
+        static_cast<unsigned long long>(detail::boot.conventional_bytes >> 20),
+        detail::boot.memory_regions, cpus, static_cast<unsigned long long>(detail::boot.rsdp));
+  detail::boot.tsc_ready = cpu::rdtsc();
+  cpu::sti();
+  finish(app_main());
+}
+} // namespace
+
 extern "C" __attribute__((ms_abi)) std::uint64_t efi_main(void* image, uefi::system_table* st) {
   detail::boot.tsc_entry = cpu::rdtsc();
   detail::console_init();
@@ -211,19 +233,12 @@ extern "C" __attribute__((ms_abi)) std::uint64_t efi_main(void* image, uefi::sys
 
   const std::uint64_t ram_end = detail::validate(m);
   detail::setup_cpu(ram_end);
-  detail::setup_memory(m);
-  for (auto* f = __init_array_start; f != __init_array_end; ++f)
-    (*f)();
-
-  vtr::acpi::tables acpi;
-  unsigned cpus = 0;
-  if (detail::boot.rsdp && acpi.init(detail::boot.rsdp))
-    cpus = acpi.madt().processors;
-  print("vtr: tsc %llu kHz, %llu MiB conventional memory in %u regions, %u cpu(s), rsdp 0x%llx\n",
-        static_cast<unsigned long long>(tsc_hz() / 1000),
-        static_cast<unsigned long long>(detail::boot.conventional_bytes >> 20),
-        detail::boot.memory_regions, cpus, static_cast<unsigned long long>(detail::boot.rsdp));
-  detail::boot.tsc_ready = cpu::rdtsc();
-  cpu::sti();
-  finish(app_main());
+  // Leave the firmware's stack (`m` stays readable: boot-services memory is not reused).
+  // The call pushes the return address, so the callee starts with rsp = 8 mod 16 as the
+  // ABI requires.
+  asm volatile("mov %0, %%rsp\n\t"
+               "call *%1" ::"r"(detail::main_stack_top()),
+               "r"(&run_on_main_stack), "D"(&m)
+               : "memory");
+  __builtin_unreachable();
 }
