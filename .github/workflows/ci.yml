@@ -30,6 +30,26 @@ jobs:
       - run: tools/ci.sh build-test linux-gcc
       - run: tools/ci.sh release
       - run: tools/ci.sh netns
+  lint:
+    # The developer's own gate (tools/check.py lint) on what this push or pull request
+    # changed: format, and tidy on the changed units (and on every unit of a library whose
+    # header changed). The checks job below still runs both over every source.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-14 clang-20 clang-format-20 clang-tidy-20 ninja-build cmake
+      - name: tools/check.py lint on the changed files
+        env:
+          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            BEFORE=$(git rev-list --max-parents=0 HEAD | tail -1)  # new branch: everything
+          fi
+          tools/check.py lint --base "$BEFORE"
   checks:
     runs-on: ubuntu-24.04
     steps:

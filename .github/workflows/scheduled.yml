@@ -1,0 +1,68 @@
+name: scheduled
+# Long-running checks that do not fit in every push (M1b): a fuzz campaign over every
+# target, the simulated week of the M1 composition, and the impairment (netem) matrix of
+# both native compositions, repeated. Nightly, or by hand.
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      fuzz_seconds:
+        description: 'seconds per fuzz target'
+        default: '1200'
+jobs:
+  fuzz-campaign:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-20 llvm-20 ninja-build cmake
+      # Every libFuzzer target in parallel from its committed corpus. The corpus is not
+      # merged back here (that is a reviewed commit, tools/fuzz/campaigns.md); crashes and
+      # the grown corpora are kept as artifacts.
+      - run: |
+          tools/fuzz/campaign.py --no-merge --jobs "$(nproc)" \
+            --seconds "${{ github.event.inputs.fuzz_seconds || '1200' }}" | tee campaign.md
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-campaign
+          path: |
+            campaign.md
+            build/fuzz-campaigns/*/crash-*
+            build/fuzz-campaigns/*/leak-*
+            build/fuzz-campaigns/*/timeout-*
+  simulated-soak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-20 lld-20 llvm-20 g++-14 ninja-build cmake
+      - run: cmake --preset linux-clang && cmake --build --preset linux-clang --target m1_sim
+      # Seven virtual days with 1,000 clients, renewals, flaps and loss (label "long"),
+      # plus the fault matrix and exhaustion runs.
+      - run: ctest --preset linux-clang -R "^m1_sim" --output-on-failure
+  impairment-matrix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain, QEMU and interop peers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-20 lld-20 llvm-20 g++-14 ninja-build cmake \
+            qemu-system-x86 ovmf mtools dosfstools dnsmasq bind9-dnsutils curl wget \
+            udhcpd avahi-daemon avahi-utils wrk iproute2
+          sudo chmod 666 /dev/kvm
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: |
+          cmake --preset kvm-x86_64 && cmake --build --preset kvm-x86_64
+          cmake --preset linux-clang && cmake --build --preset linux-clang
+      # tc netem delay, loss, duplication, corruption and reordering against the native
+      # stack on TAP and the bootable image, three times over for intermittent failures.
+      - run: ctest --preset linux-clang -L interop --repeat until-fail:3 --output-on-failure
+      - run: ctest --preset kvm-x86_64 -L interop --repeat until-fail:3 --output-on-failure

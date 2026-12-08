@@ -230,12 +230,17 @@ def cmd_test(args):
     return 1
 
 
-def changed_files():
+def changed_files(base=None):
+    """Files changed against HEAD (and untracked ones), or since `base` when given (CI: the
+    commit before a push, or a pull request's base)."""
     def git(*a):
         return subprocess.run(['git'] + list(a), cwd=ROOT, capture_output=True,
                               text=True).stdout.split()
-    files = set(git('diff', '--name-only', 'HEAD')) | set(
-        git('ls-files', '--others', '--exclude-standard'))
+    if base:
+        files = set(git('diff', '--name-only', base + '...HEAD'))
+    else:
+        files = set(git('diff', '--name-only', 'HEAD')) | set(
+            git('ls-files', '--others', '--exclude-standard'))
     return sorted(f for f in files if os.path.exists(os.path.join(ROOT, f)))
 
 
@@ -261,7 +266,7 @@ def tidy_units(files):
 
 
 def cmd_lint(args):
-    files = args.files or (all_sources() if args.all else changed_files())
+    files = args.files or (all_sources() if args.all else changed_files(args.base))
     files = [f for f in files if f.endswith(('.cpp', '.hpp')) and f.startswith(SOURCE_DIRS)]
     if not files:
         print('[ok] lint: no changed C++ sources')
@@ -316,6 +321,7 @@ def main():
     lint = sub.add_parser('lint')
     lint.add_argument('--fix', action='store_true', help='rewrite files with clang-format')
     lint.add_argument('--all', action='store_true', help='every source, not just changed ones')
+    lint.add_argument('--base', help='lint files changed since this commit (CI)')
     lint.add_argument('files', nargs='*')
     args = ap.parse_args()
     if not shutil.which('cmake'):

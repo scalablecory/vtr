@@ -18,8 +18,10 @@ Gates and tooling
       found a read past the mapped RSDP and an exponential bus rescan).
 - [ ] Code coverage for the M1-path libraries (`llvm-cov` over the linux-clang tests and
       fuzz corpora), reported per library; uncovered error paths get tests or a reason.
-- [ ] CI runs `tools/check.py lint` on changed files for every push, and a scheduled job
-      runs the long fuzz campaign, the simulated soak and the impairment matrix.
+- [x] CI runs `tools/check.py lint` on changed files for every push, and a scheduled job
+      runs the long fuzz campaign, the simulated soak and the impairment matrix. Done
+      2026-12-07: the `lint` job of `.github/workflows/ci.yml` (`check.py lint --base`)
+      and the nightly `.github/workflows/scheduled.yml`.
 - [x] Decision record for M1b scope: what was pulled forward from phases 7 and 9, what
       stays deferred and why (supersedes the policy parts of decision 0019 it changes).
 
@@ -110,10 +112,12 @@ Testing
       telemetry snapshots compared at start and end.
 
 Performance
-- [ ] Benchmarks with recorded baselines: TCP segment input and output, `net::stack`
+- [x] Benchmarks with recorded baselines: TCP segment input and output, `net::stack`
       receive and transmit per packet, ARP and connection lookup, HTTP head parser and
       in-memory request round trip, DNS codec, virtio rx and tx, `uring` submission and
-      completion (`uring/benchmarks` is empty today).
+      completion. Done 2026-12-07: `tcp_bench`, `netstack_bench`, `http_bench`,
+      `mdns_bench`, `virtio_bench`, `uring_bench` and the rest, baselines and machine in
+      each library's README (`tools/bench/collect.py`).
 - [ ] End-to-end measurements for all three compositions: requests per second and latency
       percentiles under concurrency, bulk TCP throughput, boot-to-ready time; the Linux
       kernel stack on the same machine is the reference.
