@@ -343,6 +343,95 @@ task<void> close_with_unread(sim_network& n, io::error* seen) {
 }
 } // namespace
 
+namespace {
+// Error returns of the socket API, and a listener closed with a connection it had not yet
+// handed out (the client sees a reset).
+task<void> api_errors(sim_network& n, bool* steps) {
+  auto& a = n.hosts[0]->net; // 10.0.0.1, no gateway
+  auto& b = n.hosts[1]->net; // 10.0.0.2
+  // Ports in use, then slots exhausted.
+  {
+    auto l = b.tcp_listen(80);
+    auto again = b.tcp_listen(80);
+    auto u = b.udp_bind(53);
+    auto u2 = b.udp_bind(53);
+    steps[0] = l && !again && again.error() == io::error::address_in_use && u && !u2 &&
+               u2.error() == io::error::address_in_use;
+  }
+  {
+    std::vector<net::tcp_listener> ls;
+    io::error last{};
+    for (std::uint16_t p = 1000;
+         p < 1000 + static_cast<std::uint16_t>(net::detail::max_listeners) + 1; ++p) {
+      auto l = b.tcp_listen(p);
+      if (!l) {
+        last = l.error();
+        break;
+      }
+      ls.push_back(std::move(*l));
+    }
+    std::vector<net::udp_socket> us;
+    io::error last_udp{};
+    for (std::uint16_t p = 2000; p < 2000 + static_cast<std::uint16_t>(net::detail::max_udp) + 1;
+         ++p) {
+      auto u = b.udp_bind(p);
+      if (!u) {
+        last_udp = u.error();
+        break;
+      }
+      us.push_back(std::move(*u));
+    }
+    steps[1] = last == io::error::no_buffer_space && last_udp == io::error::no_buffer_space;
+  }
+  // Datagrams: too large for the MTU, no route off the subnet, a closed socket.
+  {
+    fixed_buffer_pool<2048, 4> pool;
+    auto u = a.udp_bind(0);
+    auto big = pool.try_acquire();
+    big.append(1500);
+    auto r1 = co_await u->send_to(std::move(big), {addr(2), 9});
+    auto small = pool.try_acquire();
+    small.append(10);
+    auto r2 =
+        co_await u->send_to(std::move(small), {io::ipv4_address::from_octets(192, 168, 9, 9), 9});
+    net::udp_socket closed;
+    auto r3 = co_await closed.send_to(pool.try_acquire(), {addr(2), 9});
+    steps[2] = !r1.status && r1.status.error() == io::error::message_too_long && !r2.status &&
+               r2.status.error() == io::error::network_unreachable && !r3.status &&
+               r3.status.error() == io::error::closed;
+  }
+  // Connecting without an address.
+  {
+    auto& c = n.hosts[2]->net; // added unconfigured
+    auto r = co_await c.tcp_connect({addr(2), 80});
+    steps[3] = !r && r.error() == io::error::network_unreachable;
+  }
+  // A listener closed with a completed connection still in its backlog resets it.
+  {
+    auto l = b.tcp_listen(95);
+    auto client = co_await a.tcp_connect({addr(2), 95});
+    co_await n.ex.sleep_for(milliseconds(10));
+    l->close();
+    fixed_buffer_pool<2048, 2> pool;
+    auto r = client ? co_await client->read(pool.try_acquire()) : io::completion<std::size_t>{};
+    steps[4] = client && !r.status && r.status.error() == io::error::connection_reset;
+  }
+}
+} // namespace
+
+TEST_CASE("netstack: socket API errors; a closed listener resets its backlog") {
+  sim_network n(14);
+  n.add_host(1);
+  n.add_host(2);
+  n.add_host(3, false);
+  bool steps[5]{};
+  REQUIRE(n.run(api_errors(n, steps), seconds(10)));
+  for (int i = 0; i < 5; ++i)
+    if (!steps[i])
+      std::fprintf(stderr, "step %d failed\n", i);
+  CHECK(steps[0] && steps[1] && steps[2] && steps[3] && steps[4]);
+}
+
 TEST_CASE("netstack: closing with unread data resets the connection") {
   sim_network n(9);
   n.add_host(1);

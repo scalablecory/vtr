@@ -862,3 +862,30 @@ TEST_CASE("http: 204 and 304 responses carry no content or framing fields") {
   CHECK(streamed.substr(0, next).find("Transfer-Encoding") == std::string::npos);
   CHECK(streamed.substr(0, next).ends_with("\r\n\r\n"));
 }
+
+TEST_CASE("http: body timeouts, malformed chunks and no response buffer, buffered handler") {
+  fixture f;
+  // A declared body that never fully arrives: 408 at the body deadline (length and chunked).
+  std::string slow, slow_chunked;
+  REQUIRE(f.run(exchange(f, "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 100\r\n\r\nabc", &slow,
+                         0, {}, false)));
+  CHECK(slow.starts_with("HTTP/1.1 408 Request Timeout\r\n"));
+  REQUIRE(
+      f.run(exchange(f, "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nab",
+                     &slow_chunked, 0, {}, false)));
+  CHECK(slow_chunked.starts_with("HTTP/1.1 408 Request Timeout\r\n"));
+  CHECK_EQ(f.stats.timeouts, 2u);
+  // A chunk size that is not hexadecimal: 400, and the connection closes.
+  std::string bad;
+  REQUIRE(f.run(exchange(
+      f, "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nab\r\n0\r\n\r\n",
+      &bad)));
+  CHECK(bad.starts_with("HTTP/1.1 400 Bad Request\r\n"));
+  // Every response buffer in use: 503 from the connection's own buffer.
+  std::vector<lease> held;
+  for (lease l = f.resp_pool.try_acquire(); !l.empty(); l = f.resp_pool.try_acquire())
+    held.push_back(std::move(l));
+  std::string busy;
+  REQUIRE(f.run(exchange(f, "GET / HTTP/1.1\r\nHost: a\r\n\r\n", &busy)));
+  CHECK(busy.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
+}

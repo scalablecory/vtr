@@ -170,7 +170,8 @@ Plain `cmake --preset P && cmake --build --preset P && ctest --preset P` still w
 logs from `check.py` are in `build/logs/`, from `ci.sh` in `build/ci-logs/`.
 
 Presets: `linux-gcc` (debug), `linux-clang` (optimized), `linux-asan`, `linux-tsan`,
-`linux-fuzz` (libFuzzer), `kvm-x86_64` (bootable UEFI images and QEMU tests). Build output
+`linux-fuzz` (libFuzzer), `linux-coverage` (`tools/coverage/coverage.py`), `kvm-x86_64`
+(bootable UEFI images and QEMU tests). Build output
 lands in `build/<preset>/vtr/<component>/`. Tests use the in-tree harness in `tools/testing`
 (`TEST_CASE`, `CHECK`, `CHECK_EQ`, `REQUIRE`). Network tests re-exec themselves under
 `unshare -Urn` via `tools/netns/netns.py`; dnsmasq there needs the `nosetgroups` preload

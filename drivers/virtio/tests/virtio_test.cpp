@@ -104,6 +104,34 @@ TEST_CASE("virtio: initializes, negotiates VERSION_1 and MAC, and fills the rece
   CHECK_EQ(v.rx_pool.available(), 160u);
 }
 
+TEST_CASE("virtio: initialization failures release what they took; no MAC feature") {
+  // A device without queues, too little memory for a ring, too few receive buffers.
+  sim_net_device::options noq;
+  noq.queue_max = 0;
+  fixture a(noq);
+  CHECK(!a.ok);
+  CHECK(!a.dev.driver_ok());
+  fixture b({}, 1); // a one-entry ring cannot hold a two-descriptor chain
+  CHECK(!b.ok);
+  {
+    sim_net_device dev;
+    host_dma dma;
+    fixed_buffer_pool<2048, 4> few;
+    driver d;
+    virtio::net_config c;
+    c.queue_size = 64; // 32 receive slots, 4 buffers
+    auto r = d.init(dev, dma, dma_memory, few, c);
+    CHECK(!r && r.error() == virtio::init_error::no_buffers);
+    CHECK_EQ(few.available(), 4u);
+  }
+  // Without VIRTIO_NET_F_MAC the driver picks a locally administered address (5.1.4.2).
+  sim_net_device::options nomac;
+  nomac.features &= ~virtio::feature::net_mac;
+  fixture m(nomac);
+  REQUIRE(m.ok);
+  CHECK(m.drv.mac() == io::mac_address{{0x02, 0x76, 0x74, 0x72, 0x00, 0x00}});
+}
+
 TEST_CASE("virtio: passes the packet device contract") {
   fixture f;
   REQUIRE(f.ok);

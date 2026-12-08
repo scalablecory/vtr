@@ -10,6 +10,7 @@ failure, and the path of the full log, so output stays small:
 | `tools/check.py build [-p PRESET] [TARGET ...]` | Configure if needed and build. Failures show the first distinct compiler or linker errors. Log: `build/logs/`. |
 | `tools/check.py test [-p PRESET] TEST [FILTER]` | Build what a ctest test needs and run it. FILTER selects test cases of a harness binary. Failures show failed checks with values, sanitizer reports and script errors. |
 | `tools/check.py lint [--fix] [--all] [--base REF] [FILE ...]` | clang-format and clang-tidy on changed files (tidy covers every `.cpp` of a library whose header changed); with `--base`, the files changed since REF (CI's `lint` job). |
+| `tools/coverage/coverage.py [--no-build] [--uncovered LIB] [--html DIR]` | Source-based coverage per library over the `linux-coverage` preset's tests and fuzz corpus replays; `--uncovered` lists line ranges. Results: `research/coverage.md`. |
 | `tools/ci.sh [stage]` | Every CI stage, or one. One line per stage; logs in `build/ci-logs/`. `VTR_CI_VERBOSE=1` streams the output. `.github/workflows/ci.yml` runs the stages on every push; `scheduled.yml` runs a fuzz campaign, the simulated week and the netem matrix nightly. |
 | `tools/netns/m1_lab.py` | Network debugging lab: a composition in a namespace with dnsmasq, optional packet capture, commands run against it, artifacts kept. |
 

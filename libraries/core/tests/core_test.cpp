@@ -46,4 +46,10 @@ TEST_CASE("core: byte order") {
   vtr::store_le64(b, 0x1122334455667788ull);
   CHECK(vtr::load_le64(b) == 0x1122334455667788ull);
   CHECK_EQ(std::to_integer<int>(b[0]), 0x88);
+  vtr::store_le32(b, 0x01020304u);
+  CHECK_EQ(std::to_integer<int>(b[0]), 4);
+  CHECK_EQ(vtr::load_le32(b), 0x01020304u);
+  vtr::store_le16(b, 0xabcd);
+  CHECK_EQ(std::to_integer<int>(b[0]), 0xcd);
+  CHECK_EQ(vtr::load_le16(b), 0xabcd);
 }

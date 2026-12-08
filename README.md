@@ -101,7 +101,8 @@ cmake --preset linux-gcc  && cmake --build --preset linux-gcc  && ctest --preset
 cmake --preset kvm-x86_64 && cmake --build --preset kvm-x86_64 && ctest --preset kvm-x86_64
 ```
 
-A hosted preset (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`, `linux-fuzz`)
+A hosted preset (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`, `linux-fuzz`,
+`linux-coverage`)
 produces ordinary executables and tests; `kvm-x86_64` produces bootable UEFI images and runs
 them under QEMU/KVM. Toolchains: GCC 14 and Clang 20 on Linux; Clang 20 for native images
 (see [design/decisions](design/decisions/README.md)). The language baseline is C++23;

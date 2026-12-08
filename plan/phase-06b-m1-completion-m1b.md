@@ -16,8 +16,10 @@ Gates and tooling
       footprint gate each (`vtr_example(... RUN FOOTPRINT)`), benchmarks with numbers in
       the READMEs, and fuzz targets for ACPI tables and PCI configuration space (which
       found a read past the mapped RSDP and an exponential bus rescan).
-- [ ] Code coverage for the M1-path libraries (`llvm-cov` over the linux-clang tests and
+- [x] Code coverage for the M1-path libraries (`llvm-cov` over the linux-clang tests and
       fuzz corpora), reported per library; uncovered error paths get tests or a reason.
+      Done 2026-12-07: `tools/coverage/coverage.py` (preset `linux-coverage`), report and
+      reasons in `research/coverage.md`; 92.7% of lines.
 - [x] CI runs `tools/check.py lint` on changed files for every push, and a scheduled job
       runs the long fuzz campaign, the simulated soak and the impairment matrix. Done
       2026-12-07: the `lint` job of `.github/workflows/ci.yml` (`check.py lint --base`)

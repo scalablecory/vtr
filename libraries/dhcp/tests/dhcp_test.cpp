@@ -19,6 +19,7 @@ struct server_script {
   std::uint32_t lease_seconds = 120;
   std::uint8_t next_host = 50;
   bool nak_reboot = false;      // NAK INIT-REBOOT requests (the client moved networks)
+  unsigned nak_renewals = 0;    // NAK the first N renewal (or rebinding) requests
   std::uint32_t t1 = 0, t2 = 0; // sent as options 58 and 59 if nonzero
   unsigned broadcast_flags = 0; // client messages with the BROADCAST bit set
   unsigned discovers = 0, requests = 0, declines = 0, renewals = 0, reboots = 0, releases = 0;
@@ -105,6 +106,11 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
       if (!m->ciaddr.is_any()) {
         ++sc.renewals;
         to = {m->ciaddr, dhcp::client_port};
+        if (sc.nak_renewals > 0) {
+          --sc.nak_renewals;
+          n = reply(out.spare(), *m, dhcp::message_type::nak, {}, 0);
+          break;
+        }
         n = reply(out.spare(), *m, dhcp::message_type::ack, m->ciaddr, sc.lease_seconds, sc.t1,
                   sc.t2);
         break;
@@ -277,6 +283,24 @@ TEST_CASE("dhcp: T1 and T2 out of order fall back to the defaults (RFC 2131 4.4.
       seconds(100), &ok)));
   CHECK(ok); // renewed at the default T1 (60 s), not after the lease ran out
   CHECK_EQ(s.script.broadcast_flags, 0u); // the stack takes unicast before it has an address
+}
+
+TEST_CASE("dhcp: a NAK to a renewal drops the lease and starts over (RFC 2131 4.4.5)") {
+  setup s;
+  s.script.nak_renewals = 1;
+  bool ok = false;
+  bool lost = false;
+  REQUIRE(s.n.run(scenario(
+      s,
+      [&lost](setup& st, setup::client_type& c) {
+        lost |= c.stats().naks == 1 && !st.n.hosts[1]->net.interface().configured();
+        // Bound again, with the interface configured (the scenario then stops the client).
+        return lost && c.current() == dhcp::state::bound &&
+               st.n.hosts[1]->net.interface().configured();
+      },
+      seconds(400), &ok)));
+  CHECK(ok);
+  CHECK_EQ(s.script.discovers, 2u); // INIT again after the NAK
 }
 
 TEST_CASE("dhcp: lease expiry after server loss unconfigures the interface") {

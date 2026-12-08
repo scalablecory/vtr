@@ -9,8 +9,10 @@
 #include <vtr/testing/testing.hpp>
 #include <vtr/uring/net.hpp>
 
+#include <cerrno>
 #include <cstdio>
 #include <ctime>
+#include <utility>
 
 using namespace vtr;
 
@@ -144,4 +146,35 @@ TEST_CASE("uring: abandoned receive keeps its buffer until the kernel lets go") 
   CHECK_EQ(pool.available(), 4u);
   CHECK_EQ(r.table().in_use(), 0u);
   CHECK_EQ(r.table().stats().abandoned, 1u);
+}
+
+TEST_CASE("uring: kernel errno values map to io::error") {
+  using vtr::io::error;
+  const std::pair<int, error> cases[] = {{ECONNRESET, error::connection_reset},
+                                         {EPIPE, error::connection_reset},
+                                         {ECONNREFUSED, error::connection_refused},
+                                         {ECONNABORTED, error::connection_aborted},
+                                         {ETIMEDOUT, error::timed_out},
+                                         {ETIME, error::timed_out},
+                                         {ENOTCONN, error::not_connected},
+                                         {EISCONN, error::already_connected},
+                                         {EADDRINUSE, error::address_in_use},
+                                         {EADDRNOTAVAIL, error::address_unavailable},
+                                         {ENETUNREACH, error::network_unreachable},
+                                         {EHOSTUNREACH, error::host_unreachable},
+                                         {ENOBUFS, error::no_buffer_space},
+                                         {ENOMEM, error::no_buffer_space},
+                                         {EAGAIN, error::no_buffer_space},
+                                         {EMSGSIZE, error::message_too_long},
+                                         {EINVAL, error::invalid_argument},
+                                         {EBADF, error::closed},
+                                         {EOPNOTSUPP, error::unsupported},
+                                         {ECANCELED, error::canceled},
+                                         {EIO, error::io_failure}};
+  for (const auto& [e, want] : cases) {
+    if (vtr::uring::from_errno(e) != want)
+      std::fprintf(stderr, "  errno %d -> %s\n", e,
+                   vtr::io::to_string(vtr::uring::from_errno(e)).data());
+    CHECK(vtr::uring::from_errno(e) == want);
+  }
 }

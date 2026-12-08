@@ -63,6 +63,18 @@
       }
     },
     {
+      "name": "linux-coverage",
+      "inherits": "base",
+      "displayName": "Linux, Clang 20, source-based coverage (tools/coverage/coverage.py)",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
+        "CMAKE_BUILD_TYPE": "Debug",
+        "VTR_BUILD_BENCHMARKS": "OFF",
+        "CMAKE_CXX_FLAGS": "-fprofile-instr-generate -fcoverage-mapping",
+        "CMAKE_EXE_LINKER_FLAGS": "-fprofile-instr-generate"
+      }
+    },
+    {
       "name": "kvm-x86_64",
       "inherits": "base",
       "displayName": "Bootable x86-64 UEFI image (freestanding, Clang 20)",
@@ -76,6 +88,7 @@
     { "name": "linux-asan", "configurePreset": "linux-asan" },
     { "name": "linux-tsan", "configurePreset": "linux-tsan" },
     { "name": "linux-fuzz", "configurePreset": "linux-fuzz" },
+    { "name": "linux-coverage", "configurePreset": "linux-coverage" },
     { "name": "kvm-x86_64", "configurePreset": "kvm-x86_64" }
   ],
   "testPresets": [
@@ -85,6 +98,7 @@
     { "name": "linux-asan", "inherits": "base", "configurePreset": "linux-asan" },
     { "name": "linux-tsan", "inherits": "base", "configurePreset": "linux-tsan" },
     { "name": "linux-fuzz", "inherits": "base", "configurePreset": "linux-fuzz" },
+    { "name": "linux-coverage", "inherits": "base", "configurePreset": "linux-coverage" },
     { "name": "kvm-x86_64", "inherits": "base", "configurePreset": "kvm-x86_64" }
   ]
 }

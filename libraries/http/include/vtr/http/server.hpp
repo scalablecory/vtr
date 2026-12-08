@@ -795,7 +795,7 @@ private:
     // detached buffer takes the head with it.
     vtr::lease out = resp_pool_->try_acquire(response::header_room);
     if (out.empty()) {
-      co_await send_error(503, "no response buffer");
+      co_await send_error(503, "no response buffer", &in); // the request is done with `in`
       co_return false;
     }
     const bool is_head = head.method == "HEAD";
@@ -965,8 +965,15 @@ private:
     co_return co_await send(std::move(l));
   }
 
-  vtr::task<void> send_error(std::uint16_t status, const char* why) {
+  // `fallback`, if given, is used when the response pool is empty: a buffer the closing
+  // connection no longer needs (its input).
+  vtr::task<void> send_error(std::uint16_t status, const char* why,
+                             vtr::lease* fallback = nullptr) {
     vtr::lease out = resp_pool_->try_acquire(response::header_room);
+    if (out.empty() && fallback != nullptr && fallback->capacity() > response::header_room) {
+      out = std::move(*fallback);
+      out.clear(response::header_room);
+    }
     if (out.empty())
       co_return;
     response rs(out);

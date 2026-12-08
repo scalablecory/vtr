@@ -369,7 +369,7 @@ task<void> after_probing(net3& t, bool* ok) {
 // and, if `known` is set, our A record as a known answer (or as a response's answer).
 task<void> send_raw(net::udp_socket& sock, io::ipv4_endpoint to, std::uint16_t flags,
                     std::uint16_t qd, const char* name, io::ipv4_address known = {},
-                    std::uint32_t ttl = 120) {
+                    std::uint32_t ttl = 120, std::uint16_t qclass = dns::class_in) {
   fixed_buffer_pool<2048, 2> pool;
   dns::name qn;
   qn.assign(name);
@@ -377,7 +377,7 @@ task<void> send_raw(net::udp_socket& sock, io::ipv4_endpoint to, std::uint16_t f
   dns::writer w(l.spare());
   w.write_header({0, flags, qd, static_cast<std::uint16_t>(known.is_any() ? 0 : 1), 0, 0});
   if (qd)
-    w.write_question(qn, dns::type_a, dns::class_in);
+    w.write_question(qn, dns::type_a, qclass);
   if (!known.is_any()) {
     std::byte rd[4];
     store_be32(rd, known.value);
@@ -396,7 +396,7 @@ task<void> message_rules(net3& t, bool* ok) {
   auto& st = a.r->stats();
   auto q = t.n.hosts[1]->net.udp_bind(mdns::port);
   const io::ipv4_endpoint g{mdns::group, mdns::port};
-  bool steps[5]{};
+  bool steps[7]{};
   // A query with a nonzero RCODE is ignored.
   co_await send_raw(*q, g, 0x0003, 1, "vtr.local");
   co_await t.n.ex.sleep_for(milliseconds(50));
@@ -426,10 +426,26 @@ task<void> message_rules(net3& t, bool* ok) {
   co_await send_raw(*off, {addr(2), mdns::port}, 0, 1, "vtr.local");
   co_await t.n.ex.sleep_for(milliseconds(200));
   steps[4] = st.ignored == ignored + 1 && st.legacy_unicast == 0;
-  *ok = steps[0] && steps[1] && steps[2] && steps[3] && steps[4];
+  // Two truncated queries in one wait merge into one planned answer.
+  co_await t.n.ex.sleep_for(seconds(2));
+  const auto multicast = st.answered_multicast, deferred = st.deferred;
+  co_await send_raw(*q, g, 0x0200, 1, "vtr.local");
+  co_await t.n.ex.sleep_for(milliseconds(100));
+  co_await send_raw(*q, g, 0x0200, 1, "vtr.local");
+  co_await t.n.ex.sleep_for(milliseconds(700));
+  steps[5] = st.deferred == deferred + 2 && st.answered_multicast == multicast + 1;
+  // A truncated QU question is answered by unicast, after the same wait.
+  co_await t.n.ex.sleep_for(seconds(2));
+  const auto unicast = st.answered_unicast;
+  co_await send_raw(*q, g, 0x0200, 1, "vtr.local", {}, 120, dns::class_in | 0x8000);
+  co_await t.n.ex.sleep_for(milliseconds(300));
+  const bool held = st.answered_unicast == unicast;
+  co_await t.n.ex.sleep_for(milliseconds(300));
+  steps[6] = held && st.answered_unicast == unicast + 1;
+  *ok = steps[0] && steps[1] && steps[2] && steps[3] && steps[4] && steps[5] && steps[6];
   if (!*ok)
-    std::fprintf(stderr, "steps %d %d %d %d %d\n", steps[0], steps[1], steps[2], steps[3],
-                 steps[4]);
+    std::fprintf(stderr, "steps %d %d %d %d %d %d %d\n", steps[0], steps[1], steps[2], steps[3],
+                 steps[4], steps[5], steps[6]);
   t.stop.request_cancel();
   co_await t.n.ex.sleep_for(milliseconds(1));
 }

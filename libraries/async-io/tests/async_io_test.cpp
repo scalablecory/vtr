@@ -8,6 +8,7 @@
 #include <vtr/testing/testing.hpp>
 
 #include <deque>
+#include <string_view>
 
 using namespace vtr::io;
 
@@ -177,4 +178,17 @@ TEST_CASE("async-io: addresses") {
   char buf[16];
   auto n = format(ipv4_address::from_octets(192, 168, 100, 5), buf);
   CHECK_EQ(std::string_view(buf, n), "192.168.100.5");
+}
+
+TEST_CASE("async-io: every error has its own name") {
+  std::string_view seen[32];
+  int n = 0;
+  for (int v = static_cast<int>(error::canceled); v <= static_cast<int>(error::io_failure); ++v) {
+    const auto s = to_string(static_cast<error>(v));
+    CHECK(s != "unknown");
+    for (int i = 0; i < n; ++i)
+      CHECK(seen[i] != s);
+    seen[n++] = s;
+  }
+  CHECK(to_string(static_cast<error>(200)) == "unknown");
 }
