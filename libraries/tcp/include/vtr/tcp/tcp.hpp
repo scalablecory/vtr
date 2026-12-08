@@ -464,6 +464,7 @@ private:
   // receive sequence space
   seq irs_{}, rcv_nxt_{};
   std::uint32_t rcv_wnd_advertised_ = 0; // bytes, as the peer sees it
+  std::uint16_t rcv_mss_ = 536;          // the peer's sending MSS, estimated (delayed ACKs)
   seq rcv_up_{};                         // receive urgent pointer (end of urgent data)
   seq rcv_read_{};                       // sequence number of the next byte read() returns
   bool rcv_urgent_ = false;

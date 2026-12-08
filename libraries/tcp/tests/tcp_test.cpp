@@ -1031,6 +1031,34 @@ TEST_CASE("tcp: URG is processed with a zero window; SYNs retried for 3 minutes 
   }
 }
 
+TEST_CASE("tcp: every second segment is acknowledged when the peer sends below our MSS") {
+  // Side 0 offers MSS 1460 in its SYN but sends 1000-byte segments (its own limit, as a
+  // peer behind a smaller path MTU would). Side 1's send MSS is 1460; "full-sized" for its
+  // delayed ACKs is what side 0 sends.
+  tcp::config c0 = test_config(), c1 = test_config();
+  c1.mss = 1460;
+  harness h(c0, c1, 8192, 65536, 65536);
+  h.c[0].open_active({1000}, h.now);
+  h.flush(0);
+  packet p = std::move(h.w.q.front());
+  h.w.q.pop_front();
+  h.now = p.at;
+  auto syn = tcp::parse(p.bytes, A, B, true);
+  REQUIRE(syn.has_value());
+  syn->mss = 1460;
+  h.c[1].open_passive(*syn, {5000}, h.now);
+  REQUIRE(h.run_until([&] { return h.c[0].current() == tcp::state::established; }));
+  REQUIRE(h.c[1].peer_mss() == 1460);
+  const auto d = pattern(200000, 14);
+  std::vector<std::byte> g;
+  const instant start = h.now;
+  REQUIRE(transfer(h, 0, d, g));
+  CHECK(g == d);
+  // About one ACK per two segments, not one per delayed-ACK timer.
+  CHECK(h.pure_acks[1] * 3 >= h.data_segments[0]);
+  CHECK(h.now - start < seconds(2));
+}
+
 TEST_CASE("tcp: an unacceptable ACK in SYN-RECEIVED draws <SEQ=SEG.ACK><CTL=RST>") {
   harness h;
   h.c[0].open_active({1000}, h.now);

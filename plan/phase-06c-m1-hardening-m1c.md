@@ -51,8 +51,11 @@ Confirmed or reasoned from the code; each needs its failing test before the fix.
       <SEQ=SEG.ACK><CTL=RST> and keep their state. `tcp_test` "an unacceptable ACK in
       SYN-RECEIVED ...", "... in SYN-SENT draws a reset unless it carries one"; matrix rows
       120 and 121 of rfc9293.md.
-- [ ] **tcp: delayed-ACK "full-sized segment" is judged against the send MSS**, not the
+- [x] **tcp: delayed-ACK "full-sized segment" is judged against the send MSS**, not the
       receive MSS.
+      Done 2026-12-07: the peer's sending MSS is estimated from the largest segment
+      received (from 536, up to our advertised MSS). `tcp_test` "every second segment is
+      acknowledged when the peer sends below our MSS" fails without it.
 - [ ] **sync: `channel::send` loses values.** `sync.hpp:258-281`: a new sender barges past
       queued ones (`await_ready` does not check `senders_.empty()`), and the woken sender
       gets `no_buffer_space` with its value gone. Fix the fairness and the comment at

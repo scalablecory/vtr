@@ -8,6 +8,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 - Fix: Reno's cwnd grew on every ACK and wrapped. It now grows only while cwnd-limited (RFC 7661) and stops at the peer's largest window, recovery inflation included. `congestion_controller::on_ack` and `on_dup_ack_in_recovery` take that cap.
 - Fix: a NewReno partial ACK left cwnd inflated; it now deflates it (RFC 6582 3.2 step 5) through the new `congestion_controller::on_partial_ack`.
 - Fix: an unacceptable ACK in SYN-SENT or SYN-RECEIVED was dropped silently; it now draws <SEQ=SEG.ACK><CTL=RST> (RFC 9293 3.10.7.3, 3.10.7.4).
+- Fix: delayed ACKs judged "full-sized" by our send MSS, so a peer sending smaller segments got one ACK per delayed-ACK timer; the peer's sending MSS is now estimated from what it sends.
 
 ## 0.2.0 (2026-12-07, milestone M1b)
 

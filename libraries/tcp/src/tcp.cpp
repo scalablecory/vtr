@@ -249,6 +249,7 @@ void connection::reset(std::span<std::byte> rx, std::span<std::byte> tx, const c
   }
   tx_ = send_buffer(tx);
   rto_ = cfg.rto_initial;
+  rcv_mss_ = std::min<std::uint16_t>(cfg.mss, 536);
 }
 
 void connection::open_active(seq iss, time::instant now) noexcept {
@@ -687,7 +688,11 @@ void connection::process_data(const segment& s, time::instant now) noexcept {
     // Immediate ACK for anything not simply the next in-order data (RFC 5681 4.2: out of
     // order, duplicate, or filling a hole).
     const bool in_order = sq == rcv_nxt_ && range_count_ == 0;
-    on_data_received(p.size() >= mss_, !in_order, now);
+    // "Full-sized" is the peer's sending MSS, which is not ours (`mss_`): it is estimated
+    // as the largest segment received, up to the MSS we advertised, from 536 bytes.
+    rcv_mss_ =
+        std::max(rcv_mss_, static_cast<std::uint16_t>(std::min<std::size_t>(p.size(), cfg_.mss)));
+    on_data_received(p.size() >= rcv_mss_, !in_order, now);
     if (sq < rcv_nxt_) {
       const auto skip = static_cast<std::uint32_t>(rcv_nxt_ - sq);
       p = skip >= p.size() ? std::span<const std::byte>{} : p.subspan(skip);
