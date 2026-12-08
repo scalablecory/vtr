@@ -4,6 +4,8 @@
 #include "sim_network.hpp"
 
 #include <cstring>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <vector>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/stream_util.hpp>
@@ -1447,6 +1449,26 @@ TEST_CASE("netstack-ipv4: TTL and Diffserv are configurable") {
   CHECK_EQ(std::to_integer<int>(rst[14 + 8]), 17);
 }
 
+TEST_CASE("netstack-ipv4: a stack configured with TTL 0 is refused (RFC 1122 3.2.1.7)") {
+  // MUST NOT send a datagram with TTL 0: before, such a configuration was taken and
+  // every datagram left with it.
+  const ::pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    fixed_clock clock;
+    fixed_buffer_pool<2048, 8> tx;
+    std::vector<std::byte> mem(net::sized_stack<>::tcp_memory_needed());
+    net::stack_config c = direct_stack::make_config();
+    c.ttl = 0;
+    net::sized_stack<> st{c, time::clock_ref(clock), tx, mem};
+    vtr::testing::exit_child(2); // constructed: not refused
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(WIFSIGNALED(status) ||
+        (WIFEXITED(status) && WEXITSTATUS(status) != 2 && WEXITSTATUS(status) != 0));
+}
+
 TEST_CASE("netstack-ipv4: no TCP to broadcast or multicast addresses (RFC 1122 4.2.3.10)") {
   direct_stack d;
   for (io::ipv4_address bad : {io::ipv4_address::from_octets(224, 0, 0, 251),
@@ -1607,7 +1629,7 @@ task<void> ttl_scenario(sim_network& n, sim::packet_port& sniffer, std::vector<s
     co_await send_one(*u, {addr(2), 1002});                                     // 7
     co_await send_one(*u, {io::ipv4_address::from_octets(224, 0, 0, 9), 1003}); // 7 as well
     u->set_ttl(0);
-    co_await send_one(*u, {io::ipv4_address::from_octets(224, 0, 0, 9), 1004}); // 255 again
+    co_await send_one(*u, {io::ipv4_address::from_octets(224, 0, 0, 9), 1004}); // 1 again
   }
   {
     auto u = a.udp_bind(0); // the slot's setting does not outlive its socket
@@ -1704,8 +1726,9 @@ TEST_CASE("netstack: window scaling is offered only to on-link peers (no PAWS ye
 }
 
 TEST_CASE("netstack: sockets and connections can set their own IP TTL") {
-  // Every datagram had stack_config::ttl (255 for multicast): an mDNS unicast reply could
-  // not carry the 255 RFC 6762 11 asks for.
+  // Every datagram had stack_config::ttl (multicast a fixed default): an mDNS unicast
+  // reply could not carry the 255 RFC 6762 11 asks for. Multicast defaults to TTL 1
+  // (RFC 1112 6.1); before 2026-12-08 it was 255, a deviation.
   sim_network n(1);
   n.add_host(1);
   n.add_host(2);
@@ -1723,7 +1746,7 @@ TEST_CASE("netstack: sockets and connections can set their own IP TTL") {
   CHECK_EQ(udp_ttl(1001), 64);
   CHECK_EQ(udp_ttl(1002), 7);
   CHECK_EQ(udp_ttl(1003), 7);
-  CHECK_EQ(udp_ttl(1004), 255);
+  CHECK_EQ(udp_ttl(1004), 1);
   CHECK_EQ(udp_ttl(1005), 64);
   unsigned tcp9 = 0, tcp_other = 0;
   for (const auto& d : seen)

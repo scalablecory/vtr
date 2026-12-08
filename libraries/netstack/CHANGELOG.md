@@ -4,11 +4,13 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- UDP multicast defaults to IP TTL 1 (RFC 1112 6.1), not 255; a socket that needs more (the mDNS responder: 255) sets it. A `stack_config::ttl` of 0 is refused (RFC 1122 3.2.1.7).
+
 - No timer scan per received frame: deadlines lower the stack's next deadline where they are set (TCP timers, blocked output, the neighbor cache's O(1) bound), and the full recompute runs when timers are serviced and on rare configuration events.
 
 - TCP window scaling is negotiated only with on-link peers until timestamps and PAWS exist (decision 0022, known hazard). Off-link connections have a window of at most 65535 bytes.
 
-- `udp_socket::set_ttl` and `tcp_stream::set_ttl`: a per-socket IP TTL overriding `stack_config::ttl` (and 255 for multicast); 0 restores the defaults. Stored in existing padding.
+- `udp_socket::set_ttl` and `tcp_stream::set_ttl`: a per-socket IP TTL overriding `stack_config::ttl` (and the multicast default); 0 restores the defaults. Stored in existing padding.
 
 - Breaking: the table sizes are the composition's. Construct a `sized_stack<stack_limits{...}>`, which holds the tables; `stack` is its base, and code that uses a stack keeps taking `stack&`. Before, every stack had 32 connections, 8 listeners, 16 UDP sockets, 16 ARP-parked frames, 4 reassembly slots and 8 path MTU entries, as namespace constants with 8-bit slot numbers. Now there can be up to 16384 connections, and a zero leaves a table out. `tcp_memory_needed` moves to `sized_stack` (or `stack::tcp_memory_needed(connections, rx, tx)`); `stack::limits()` reports the sizes.
 - IPv4 path MTU discovery (RFC 1191), pulled forward from phase 9: DF on everything sent used to make any path under 1500 bytes a black hole. A validated "fragmentation needed" lowers a per-destination estimate (eight kept, aged after 10 minutes; floor 576) that TCP connections follow at once and UDP sends are checked against (`udp_error::mtu`); TCP black-hole detection lowers it when no ICMP comes. `stack::path_mtu(dst)`; stats `path_mtu_lowered`, `path_mtu_black_holes`, `path_mtu_clamped`, `path_mtu_expired`.

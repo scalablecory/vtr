@@ -539,8 +539,10 @@ lingering-close item in section 1.
       Found and fixed: the subnet broadcast was dropped (RFC 1122 3.3.6). Rows that
       no test can reach are `untested` with the reason (virtio memory barriers, the
       neighbor timeout setting) or `partial` (RFC 1122 TTL 0 is not refused, IP options);
-      RFC 2236 row 1 (UDP multicast defaults to TTL 255, not 1) is a deviation that
-      needs the owner's acceptance.
+      RFC 2236 row 1 (UDP multicast defaults to TTL 255, not 1) was a deviation; the
+      owner declined it, and since 2026-12-08 multicast defaults to TTL 1 and a stack
+      configured with TTL 0 is refused (`netstack_ipv4_test` "a stack configured with
+      TTL 0 is refused").
 - [x] `compliance.py check` passes and runs in `tools/ci.sh` and CI. Done 2026-12-08:
       the `compliance` stage (in `all`, and in the CI checks job after `deps`, which
       configures the tree whose ctest names the matrices cite); it fails on any problem.

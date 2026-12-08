@@ -32,6 +32,7 @@ stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_poo
       due_(t.due), listeners_(t.listeners), udps_(t.udps),
       rng_(random::derive(cfg.secret, purpose_rng)), reasm_(t.reasm), tcp_memory_(tcp_memory),
       path_mtus_(t.path_mtus) {
+  VTR_ASSERT(cfg.ttl != 0); // RFC 1122 3.2.1.7: MUST NOT send a datagram with TTL 0
   VTR_ASSERT(std::has_single_bit(conn_index_.size()) || conn_index_.empty());
   VTR_ASSERT(conn_index_.size() >= 2 * conns_.size() && timer_heap_.size() == conns_.size() &&
              due_.size() == conns_.size());
@@ -1963,7 +1964,7 @@ udp_socket::send_awaiter udp_socket::send_to(vtr::lease l, io::ipv4_endpoint to,
   std::memcpy(seg.data() + udp::header_size, l.bytes().data(), n);
   const io::ipv4_address src = s_->cfg_.ip.address;
   udp::finish(seg, u->port, to.port, src, to.address, s_->caps_.tx_checksum_offload);
-  const std::uint8_t ttl = u->ttl ? u->ttl : to.address.is_multicast() ? 255 : s_->cfg_.ttl;
+  const std::uint8_t ttl = u->ttl ? u->ttl : to.address.is_multicast() ? 1 : s_->cfg_.ttl;
   s_->finish_ipv4(f, ip::proto::udp, src, to.address, ttl);
   s_->send_ipv4(std::move(f), to.address);
   return {{n, std::move(l)}};

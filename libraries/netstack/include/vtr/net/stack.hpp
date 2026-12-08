@@ -51,7 +51,8 @@ struct stack_config {
   bool verify_checksums = true;
   // IP header fields of what the stack sends (RFC 1122 3.2.1.7: the TTL is configurable;
   // RFC 9293 MUST-48: the application chooses the Diffserv field, passed unchanged).
-  // Multicast keeps TTL 255 (mDNS, RFC 6762 11) and IGMP 1.
+  // Multicast and IGMP go out with TTL 1 (RFC 1112 6.1, RFC 2236 2) unless the socket
+  // sets its own (mDNS sets 255, RFC 6762 11).
   std::uint8_t ttl = 64;
   std::uint8_t tos = 0; // DSCP and ECN bits of TCP and UDP datagrams
   // ICMP errors we generate (port and protocol unreachable, reassembly time exceeded) are
@@ -366,7 +367,7 @@ public:
   // The last ICMP error reported for a datagram this socket sent, if any; clears it.
   std::optional<udp_error> take_error() noexcept;
   // IP TTL of what this socket sends (1 to 255), unicast and multicast alike; 0 goes back
-  // to the defaults (stack_config::ttl for unicast and broadcast, 255 for multicast).
+  // to the defaults (stack_config::ttl for unicast and broadcast, 1 for multicast).
   void set_ttl(std::uint8_t ttl) noexcept;
   void close() noexcept;
 
