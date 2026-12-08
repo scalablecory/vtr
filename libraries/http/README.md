@@ -90,6 +90,24 @@ stream: parse, handler, response, flush):
 | request round trip in memory, minimal GET, keep-alive | | 334 ns |
 | request round trip in memory, 480-byte browser GET, keep-alive | | 944 ns |
 
+2026-12-08, same machine at a load average of about 3, the committed code against this
+change, interleaved runs (phase 6c section 5):
+
+| Case | Before | After |
+|---|---|---|
+| chunked decode, 64 KiB in 4 KiB chunks (includes copying the 64 KiB input) | 6340 ns | 5750 ns |
+| request round trip in memory, minimal GET, keep-alive | 368 ns | 373 ns |
+
+Chunked data moves with `memmove` (it went a byte at a time). The response head is
+formatted by one function for counting and writing (`format_head`); writing it straight
+into the headroom in two passes measured no faster than one pass and a copy, so it is one
+pass. Reads take one deadline per phase (idle wait, head, body, linger), armed at the
+first read that needs it, instead of one per read: `http_test` "a request in many pieces
+arms one timer per phase, not one per read" counts 6 arms for a request in 30 pieces
+where there were 33. The round-trip benchmark's timers are free (`still_timers`), so it
+shows only the cost of the phase objects (5 ns, after keeping them out of the coroutine
+frames where no read needs them), not the heap operations saved.
+
 The parse speedup came first from not zeroing the 2 KiB field array of `request_head` on
 every parse (it is now left uninitialized; only stored entries are read), then from the
 scans, a table for token characters, a single pass for name and colon, and comparing

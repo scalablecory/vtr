@@ -942,6 +942,31 @@ TEST_CASE("http: a lingering connection drains into its own buffer, not a second
   CHECK_EQ(in_use, 1u);
 }
 
+namespace {
+// The server's timer arms for one request, sent whole or in `pieces` pieces 1 ms apart
+// (the client's own arms, one sleep per piece and the read deadline, are subtracted).
+template <class F>
+std::uint64_t server_arms(std::size_t pieces) {
+  F f;
+  const std::string rq =
+      "POST /p HTTP/1.1\r\nHost: a\r\nContent-Length: 40\r\n\r\n" + std::string(40, 'b');
+  const std::size_t chunk = pieces ? (rq.size() + pieces - 1) / pieces : 0;
+  std::string reply;
+  const auto before = f.ex.stats().timers_armed;
+  REQUIRE(f.run(exchange(f, rq, &reply, chunk, pieces ? milliseconds(1) : duration{})));
+  CHECK(reply.starts_with("HTTP/1.1 200 OK\r\n"));
+  const std::uint64_t client = 1 + (pieces ? (rq.size() + chunk - 1) / chunk : 0);
+  return f.ex.stats().timers_armed - before - client;
+}
+} // namespace
+
+TEST_CASE("http: a request in many pieces arms one timer per phase, not one per read") {
+  // Each read armed and removed its own deadline: a head and body in 30 pieces cost 30
+  // heap insertions and removals instead of one per phase (head, body).
+  CHECK_EQ(server_arms<fixture>(30), server_arms<fixture>(0) + 2);
+  CHECK_EQ(server_arms<sfixture>(30), server_arms<sfixture>(0) + 2);
+}
+
 TEST_CASE("http: a connection with no connection buffer gets 503 and a graceful close") {
   // It was closed at once with its request unread (a reset at the client), uncounted.
   fixture f;

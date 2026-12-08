@@ -50,6 +50,7 @@ struct executor_stats {
   time::duration longest_resume{};
   std::size_t timers_high_water = 0;    // most timers armed at once (size the heap above it)
   std::uint64_t timer_arm_failures = 0; // arms refused: the heap was full
+  std::uint64_t timers_armed = 0;       // heap insertions (each is paid again by its removal)
 };
 
 class executor {
@@ -101,6 +102,7 @@ public:
       ++stats_.timer_arm_failures;
       return false;
     }
+    ++stats_.timers_armed;
     if (timers_.size() > stats_.timers_high_water)
       stats_.timers_high_water = timers_.size();
     return true;

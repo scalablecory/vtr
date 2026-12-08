@@ -334,8 +334,8 @@ chunked_decoder::result chunked_decoder::feed(std::span<char> buf, const limits&
       std::size_t n = buf.size() - in;
       if (n > remaining_)
         n = static_cast<std::size_t>(remaining_);
-      for (std::size_t k = 0; k < n; ++k)
-        buf[out + k] = buf[in + k]; // forward copy; out <= in
+      if (out != in) // the chunk lines before it were dropped: move the data down (out < in)
+        std::memmove(buf.data() + out, buf.data() + in, n);
       in += n;
       out += n;
       remaining_ -= n;

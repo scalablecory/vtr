@@ -454,6 +454,10 @@ timer, in a loop that then never suspends. On one core that is a livelock.
 
 The published numbers were taken at load averages of 4 to 11; rerun the baseline on a
 quiet machine first (`tools/perf/ab.py run base`, twice).
+Done 2026-12-08 at commit 9854e9b (`build/perf/base.json`, `base-2.json`): the two runs
+agree within 5% on every measure, at load averages of 3.2 and 3.5 (the machine is
+shared and never got quieter than about 1.6). The first attempt found a bug: see the http
+lingering-close item in section 1.
 
 - [x] ip: `checksum_add` works two bytes at a time (`ipv4.hpp:16`); wide and SIMD paths
       with a differential fuzz target, and the odd-length chaining precondition
@@ -463,9 +467,15 @@ quiet machine first (`tools/perf/ab.py run base`, twice).
       (numbers in the ip README). `ip_test` "wide and SSE2 checksums fold like the
       bytewise one, at every length and offset" and the fuzz target `ip_checksum_fuzz`
       compare all three; the precondition is in the header comment and the README.
-- [ ] http: chunked decode moves data bytewise (`parser.cpp:337`); the response head is
+- [x] http: chunked decode moves data bytewise (`parser.cpp:337`); the response head is
       built on the stack and copied (`server.hpp:892`); two timer-heap operations per
-      I/O (one deadline per connection phase instead).
+      I/O (one deadline per connection phase instead). Done 2026-12-08: chunked data
+      moves with `memmove` (64 KiB decode 6340 to 5750 ns); reads take one lazily armed
+      deadline per phase (idle, head, body, linger), so `http_test` "a request in many
+      pieces arms one timer per phase, not one per read" counts 6 arms where there were
+      33 (executor stat `timers_armed`, new). The head copy stays: writing in place
+      needs a counting pass, measured no faster. Sends keep one deadline each:
+      `write_timeout` bounds each send. Numbers in the http README.
 - [ ] uring: `io_uring_enter` on every loop pass with an operation in flight
       (`ring.cpp:262`); measure multishot accept and receive, provided buffers and
       registered descriptors, adopt what pays; accept always sets `TCP_NODELAY`, which

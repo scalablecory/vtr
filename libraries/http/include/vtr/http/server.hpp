@@ -327,6 +327,43 @@ public:
   // trailers() holds a chunked body's trailer fields). An error ends the body for good:
   // timed_out (408 is answered if the response has not started), invalid_argument
   // (malformed framing, 400/413/431), connection_reset (the peer went away).
+  // One deadline for every read of a phase (the idle wait, a request head, a body, the
+  // lingering close): armed at the first read that needs it, so a head that arrives whole
+  // arms none, and one that arrives in many pieces arms one, not one per read.
+  class read_phase {
+  public:
+    read_phase(Timers& t, time::instant at, io::cancel_token stop) noexcept
+        : t_(&t), at_(at), stop_(stop) {}
+    read_phase(const read_phase&) = delete;
+    // False if the timer heap is full: the read would have no bound. Nothing is armed or
+    // registered with `stop` until the first call.
+    bool arm() noexcept {
+      if (!armed_)
+        armed_.emplace(*t_, at_, stop_);
+      return armed_->dl.active();
+    }
+    // The token for a read; arm() first.
+    io::cancel_token token() noexcept { return armed_->src.token(); }
+    // Starts the next phase (one object serves the idle wait and then the head, which
+    // keeps the coroutine frame small).
+    void restart(time::instant at) noexcept {
+      armed_.reset();
+      at_ = at;
+    }
+
+  private:
+    struct armed {
+      armed(Timers& t, time::instant at, io::cancel_token stop) noexcept
+          : src(stop), dl(t, src.source(), at) {}
+      io::linked_cancel_source src;
+      typename Timers::deadline dl;
+    };
+    Timers* t_;
+    time::instant at_;
+    io::cancel_token stop_;
+    std::optional<armed> armed_;
+  };
+
   class body_reader {
   public:
     vtr::task<io::result<std::span<const std::byte>>> read() {
@@ -388,7 +425,7 @@ public:
         }
         if (in_->tailroom() == 0)
           co_return fail(io::error::invalid_argument, 431, "chunk line or trailers too large");
-        const auto r = co_await c_->read_more(*in_, deadline_, stop_);
+        const auto r = co_await c_->read_more(*in_, phase_, stop_);
         base = in_->bytes().data();
         if (r == read_result::timeout) {
           ++c_->stats_->timeouts;
@@ -406,8 +443,9 @@ public:
     friend class connection;
     body_reader(connection* c, vtr::lease* in, std::size_t head_size, request_head* head,
                 time::instant deadline, io::cancel_token stop) noexcept
-        : c_(c), in_(in), head_(head), h_(head_size), raw_(head_size), deadline_(deadline),
-          stop_(stop), remaining_(head->body == framing::length ? head->content_length : 0),
+        : c_(c), in_(in), head_(head), h_(head_size), raw_(head_size),
+          phase_(*c->t_, deadline, stop), stop_(stop),
+          remaining_(head->body == framing::length ? head->content_length : 0),
           finished_(head->body == framing::none) {}
 
     io::result<std::span<const std::byte>> fail(io::error e, std::uint16_t status,
@@ -448,7 +486,7 @@ public:
     std::size_t kept_ = 0;                     // trailer bytes kept behind the head
     std::size_t raw_;                          // first byte not yet processed
     std::size_t pend_from_ = 0, pend_len_ = 0; // trailer bytes from the last feed
-    time::instant deadline_;
+    read_phase phase_;                         // the body timeout, for every read of the body
     io::cancel_token stop_;
     std::uint64_t remaining_; // Content-Length bytes still to come
     std::uint64_t received_ = 0;
@@ -683,18 +721,18 @@ private:
         { h.stream(hd, b, w) } -> std::same_as<vtr::task<void>>;
       };
 
-  // Reads more input into `in` (appending) until `deadline`.
-  vtr::task<read_result> read_more(vtr::lease& in, time::instant deadline, io::cancel_token stop) {
+  read_phase phase(time::instant at, io::cancel_token stop) noexcept { return {*t_, at, stop}; }
+
+  // Reads more input into `in` (appending) until the phase's deadline.
+  vtr::task<read_result> read_more(vtr::lease& in, read_phase& ph, io::cancel_token stop) {
     if (in.tailroom() == 0)
       co_return read_result::failed;
-    io::linked_cancel_source src(stop);
-    typename Timers::deadline dl(*t_, src.source(), deadline);
-    if (!dl.active()) {
+    if (!ph.arm()) {
       // Without its deadline a read could wait forever (a slow sender): fail it instead.
       ++stats_->timer_failures;
       co_return read_result::failed;
     }
-    auto c = co_await s_->read(std::move(in), src.token());
+    auto c = co_await s_->read(std::move(in), ph.token());
     in = std::move(c.buffer);
     if (!c.status) {
       if (c.status.error() == io::error::canceled && !stop.requested())
@@ -716,22 +754,23 @@ private:
     const limits& lim = cfg_->limits;
     // Wait for the first byte under the idle timeout, the rest of the head under the head
     // timeout.
+    read_phase head_phase = phase(t_->now() + cfg_->idle_timeout, stop);
     if (in.size() == 0) {
       in.clear();
-      const auto r = co_await read_more(in, t_->now() + cfg_->idle_timeout, stop);
+      const auto r = co_await read_more(in, head_phase, stop);
       if (r != read_result::data)
         co_return false;
     } else {
       ++stats_->pipelined;
     }
-    const time::instant head_deadline = t_->now() + cfg_->head_timeout;
+    head_phase.restart(t_->now() + cfg_->head_timeout);
     head_state hs;
     while ((hs = parser.feed(chars(in), lim, head)) == head_state::incomplete) {
       if (in.tailroom() == 0) {
         co_await send_error(431, "request head too large");
         co_return false;
       }
-      const auto r = co_await read_more(in, head_deadline, stop);
+      const auto r = co_await read_more(in, head_phase, stop);
       if (r == read_result::timeout) {
         ++stats_->timeouts;
         co_await send_error(408, "request head timeout");
@@ -767,8 +806,9 @@ private:
         co_await send_error(413, "content too large");
         co_return false;
       }
+      read_phase body_phase = phase(body_deadline, stop);
       while (in.size() < head_size + head.content_length) {
-        const auto r = co_await read_more(in, body_deadline, stop);
+        const auto r = co_await read_more(in, body_phase, stop);
         if (r == read_result::timeout) {
           ++stats_->timeouts;
           co_await send_error(408, "request body timeout");
@@ -781,6 +821,7 @@ private:
       consumed = head_size + body_size;
     } else if (head.body == framing::chunked) {
       chunked_decoder dec;
+      read_phase body_phase = phase(body_deadline, stop);
       std::size_t raw = head_size; // next undecoded byte
       std::size_t trailer = 0;     // trailer bytes kept after the body
       for (;;) {
@@ -814,7 +855,7 @@ private:
           co_await send_error(413, "content too large");
           co_return false;
         }
-        const auto r = co_await read_more(in, body_deadline, stop);
+        const auto r = co_await read_more(in, body_phase, stop);
         if (r == read_result::timeout) {
           ++stats_->timeouts;
           co_await send_error(408, "request body timeout");
@@ -945,24 +986,42 @@ private:
   // Prepends the status line and fields to the body in `out`.
   bool write_head(vtr::lease& out, const response_fields& rs, body_kind kind, std::uint64_t length,
                   bool keep) const noexcept {
+    // Built on the stack and copied in front of the body: writing straight into the
+    // headroom needs the length first, and a counting pass measured no faster than the
+    // copy (http README, Benchmarks).
+    constexpr bool dated = requires {
+      { h_->unix_time() } -> std::convertible_to<std::int64_t>;
+    };
+    char date[29];
+    if constexpr (dated)
+      format_http_date(h_->unix_time(), date);
     char h[response::header_room];
     std::size_t n = 0;
-    auto put = [&](std::string_view s) {
-      if (n + s.size() <= sizeof h) {
-        std::memcpy(h + n, s.data(), s.size());
-        n += s.size();
-      } else {
-        n = sizeof h + 1;
-      }
-    };
+    format_head(
+        [&](std::string_view s) {
+          if (n + s.size() <= sizeof h)
+            std::memcpy(h + n, s.data(), s.size());
+          n += s.size();
+        },
+        rs, kind, length, keep, dated ? std::string_view(date, sizeof date) : std::string_view{});
+    if (n > sizeof h || n > out.headroom())
+      return false;
+    std::memcpy(out.prepend(static_cast<std::uint32_t>(n)).data(), h, n);
+    return true;
+  }
+
+  // The status line and fields of a response head, as pieces handed to `put`. `date` is
+  // the formatted Date value, or empty for none.
+  template <class Put>
+  void format_head(Put&& put, const response_fields& rs, body_kind kind, std::uint64_t length,
+                   bool keep, std::string_view date) const noexcept {
     auto put_num = [&](std::uint64_t v) {
       char d[20];
-      int k = 0;
+      int k = 20;
       do
-        d[k++] = static_cast<char>('0' + v % 10);
+        d[--k] = static_cast<char>('0' + v % 10);
       while (v /= 10);
-      while (k)
-        put({&d[--k], 1});
+      put(std::string_view(d + k, static_cast<std::size_t>(20 - k)));
     };
     put("HTTP/1.1 ");
     put_num(rs.status);
@@ -970,13 +1029,9 @@ private:
     put(reason_phrase(rs.status));
     put("\r\nServer: ");
     put(cfg_->server_name);
-    if constexpr (requires {
-                    { h_->unix_time() } -> std::convertible_to<std::int64_t>;
-                  }) {
-      char date[29];
-      format_http_date(h_->unix_time(), date);
+    if (!date.empty()) {
       put("\r\nDate: ");
-      put({date, sizeof date});
+      put(date);
     }
     // 1xx, 204 and 304 have no content to describe (RFC 9110 15.4.5: a 304 carries only the
     // listed metadata), so no Content-Type either.
@@ -1004,10 +1059,6 @@ private:
     if (!keep)
       put("Connection: close\r\n");
     put("\r\n");
-    if (n > sizeof h || n > out.headroom())
-      return false;
-    std::memcpy(out.prepend(static_cast<std::uint32_t>(n)).data(), h, n);
-    return true;
   }
 
   vtr::task<bool> send(vtr::lease l) {
@@ -1062,9 +1113,10 @@ private:
       scratch = conn_pool_->try_acquire();
     if (scratch.empty())
       scratch = resp_pool_->try_acquire();
+    read_phase linger = phase(until, stop);
     while (!scratch.empty() && t_->now() < until && !stop.requested()) {
       scratch.clear();
-      const auto r = co_await read_more(scratch, until, stop);
+      const auto r = co_await read_more(scratch, linger, stop);
       if (r != read_result::data)
         break;
     }

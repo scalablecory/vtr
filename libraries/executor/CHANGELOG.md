@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- Stat `timers_armed`: timer-heap insertions, so a user can count what its deadlines cost.
+
 - A `deadline` that could not be armed and whose `active()` was never asked panics when destroyed (the io::timer_service contract); an armed one need not be asked.
 - `interrupt_source::raise` panics on a line past `max_lines` (the shift was undefined). `poll()` loads the pending word before exchanging it, so a pass with nothing raised takes no locked instruction.
 - Posting a node twice panics (`post`), and `unpost` takes back a node whose coroutine is destroyed before it runs.

@@ -36,6 +36,7 @@ void executor(Emit&& emit, const vtr::exec::executor& ex) {
       {"timer_capacity", ex.timer_capacity()},
       {"timers_high_water", s.timers_high_water},
       {"timer_arm_failures", s.timer_arm_failures},
+      {"timers_armed", s.timers_armed},
       {"resumed", s.resumed},
       {"timers_fired", s.timers_fired},
       {"idle_waits", s.idle_waits},
