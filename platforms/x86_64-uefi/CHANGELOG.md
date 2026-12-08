@@ -5,6 +5,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 ## Unreleased (phase 6c, milestone M1c)
 
 - The image runs on its own 256 KiB stack (`main_stack_bytes`) with an unmapped guard page, not the firmware's. A TSS gives #DF, NMI and #MC their own stacks (IST), so a stack overflow is reported (`vtr: stack overflow`) and exits with a failure status instead of triple-faulting.
+- Page permissions: text read-execute, rodata read-only (CR0.WP), everything else no-execute (EFER.NXE), the null page unmapped; runtime-services code stays executable. Page faults are reported by kind (null dereference, write to read-only, execution of no-execute, stack overflow).
 
 ## 0.2.0 (2026-12-07, milestone M1b)
 

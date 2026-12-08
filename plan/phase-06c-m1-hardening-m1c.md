@@ -409,16 +409,23 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       triple-fault): `stack_overflow_qemu` recurses without bound and expects
       `vtr: stack overflow` and `#DF` with exit status 35; without the change the run
       ends without the report. The IST stacks themselves have no guard pages.
-- [ ] Page tables with permissions: text read-execute, rodata read-only, data and heap
+- [x] Page tables with permissions: text read-execute, rodata read-only, data and heap
       no-execute, the null page unmapped (today everything is RWX in 1 GiB pages).
+      Done 2026-12-08: EFER.NXE and CR0.WP set; 1 GiB pages stay for RAM and MMIO (all
+      no-execute), the image's text and rodata get 4 KiB pages from linker symbols; the
+      firmware's runtime-services code stays executable (ResetSystem). Tests
+      `null_deref_qemu`, `write_text_qemu`, `exec_data_qemu` fail without the change
+      (no diagnosis: the access succeeds).
 - [ ] Use every conventional memory region, not only the largest; size the heap from
       the composition, not a fixed 16 MiB; retry `GetMemoryMap` when the buffer is small.
 - [ ] `isr.cpp` repeats `interrupt_frame` and the vector constants of `machine.cpp` and
       `platform.hpp` by hand: one definition or a `static_assert` tie.
 - [ ] Runtime `memcmp` bytewise, backward `memmove` through `std; rep movsb`: measure,
       then fix what the benchmark shows.
-- [ ] QEMU tests: deliberate stack overflow, null dereference and write to text each end
-      in a diagnosed exit, not a reset.
+- [x] QEMU tests: deliberate stack overflow, null dereference and write to text each end
+      in a diagnosed exit, not a reset. Done 2026-12-08 with the items above:
+      `stack_overflow_qemu`, `null_deref_qemu`, `write_text_qemu`, and `exec_data_qemu`
+      (execution of .data) each expect the named diagnosis and exit status 35.
 
 ## 5. Performance: measured, then fixed
 

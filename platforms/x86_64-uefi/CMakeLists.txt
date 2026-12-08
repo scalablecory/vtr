@@ -30,6 +30,19 @@ if(VTR_FREESTANDING)
   vtr_qemu_test(NAME stack_overflow_qemu IMAGE stack_overflow_demo TIMEOUT 60
     EXPECT "vtr: stack overflow .main stack, 256 KiB" "vtr exception 8 #DF"
     ARGS --expect-status 35)
+  # Page permissions: each forbidden access ends in a diagnosed #PF, not a reset or a
+  # silent success.
+  foreach(fault IN ITEMS "1;null_deref;null pointer dereference"
+                         "2;write_text;write to a read-only page"
+                         "3;exec_data;execution of a no-execute page")
+    list(GET fault 0 n)
+    list(GET fault 1 name)
+    list(GET fault 2 says)
+    vtr_uefi_image(NAME ${name}_demo SOURCES demo/page_fault_demo.cpp DEPS x86_64-uefi)
+    target_compile_definitions(${name}_demo PRIVATE VTR_FAULT=${n})
+    vtr_qemu_test(NAME ${name}_qemu IMAGE ${name}_demo TIMEOUT 60
+      EXPECT "vtr: ${says}" "vtr exception 14 #PF" ARGS --expect-status 35)
+  endforeach()
 else()
   # Host test of the clock arithmetic (header only, no platform code).
   vtr_test(NAME tsc_math_test SOURCES tests/tsc_math_test.cpp DEPS core)

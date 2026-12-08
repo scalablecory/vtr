@@ -56,6 +56,13 @@ pushing that fault's frame faults again; the double fault runs on its own stack 
 a TSS), and the report says `vtr: stack overflow`. NMI and machine check also have their
 own 16 KiB stacks (IST 2 and 3); those stacks have no guard pages.
 
+Page permissions: the identity map is 1 GiB pages, read-write and no-execute (EFER.NXE),
+except the image's text (read-execute) and rodata (read-only, CR0.WP set so the kernel
+is held to it), which are mapped in 4 KiB pages, and the firmware's runtime-services code
+(executable, for ResetSystem). The null page and the stack guard are not mapped. A page
+fault is reported with its kind: `null pointer dereference`, `write to a read-only page`,
+`execution of a no-execute page` or `stack overflow`.
+
 ## Not supported
 
 More than one core (phase 7), real hardware (phases 14 and 15; QEMU/KVM q35 with OVMF
@@ -69,7 +76,8 @@ console.
   interrupt handoff, boot timing), `entropy_contract_qemu` (RDSEED/RDRAND through the
   entropy contract), `fault_demo_qemu` (exception reporting and exit status),
   `stack_overflow_qemu` (unbounded recursion ends in a diagnosed #DF and a failure exit,
-  not a triple fault).
+  not a triple fault), `null_deref_qemu`, `write_text_qemu` and `exec_data_qemu` (each
+  forbidden access ends in a diagnosed #PF).
 - Host test `tsc_math_test`: tick and nanosecond conversions and deadline ticks over a
   day of uptime at several frequencies.
 - The M1 acceptance test (`m1_uefi`) and the 24-hour soak run the web app on it.

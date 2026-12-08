@@ -41,7 +41,7 @@ struct memory_descriptor {
   std::uint64_t pages;
   std::uint64_t attribute;
 };
-enum memory_type : std::uint32_t { conventional = 7, max_type = 15 };
+enum memory_type : std::uint32_t { runtime_services_code = 5, conventional = 7, max_type = 15 };
 
 struct boot_services {
   table_header hdr;

@@ -10,8 +10,11 @@ PHDRS {
 SECTIONS {
   . = 0x1000;
   __image_start = .;
-  .text : ALIGN(4096) { *(.text.entry) *(.text .text.*) } :text
+  .text : ALIGN(4096) { __text_start = .; *(.text.entry) *(.text .text.*) } :text
   . = ALIGN(4096);
+  /* Page permissions (machine.cpp): text read-execute up to here, rodata read-only up to
+     __data_start, everything else no-execute. */
+  __rodata_start = .;
   .rodata : ALIGN(4096) { *(.rodata .rodata.*) } :rodata
   .rela.dyn : { *(.rela.dyn) *(.rela.*) } :rodata
   .dynsym : { *(.dynsym) } :rodata
@@ -19,6 +22,7 @@ SECTIONS {
   .gnu.hash : { *(.gnu.hash) } :rodata
   .hash : { *(.hash) } :rodata
   . = ALIGN(4096);
+  __data_start = .;
   .data : ALIGN(4096) {
     *(.data .data.*)
     *(.data.rel.ro .data.rel.ro.*)

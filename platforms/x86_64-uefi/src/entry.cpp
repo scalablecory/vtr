@@ -18,6 +18,7 @@ void set_tsc_frequency(std::uint64_t hz) noexcept;
 std::uint64_t tsc_to_ns(std::uint64_t t) noexcept;
 void setup_cpu(std::uint64_t ram_end) noexcept;
 std::uint64_t main_stack_top() noexcept;
+void allow_execute(std::uint64_t start, std::uint64_t pages) noexcept;
 extern alloc::free_list_heap* heap;
 extern std::uint64_t timer_interrupts, device_interrupts;
 
@@ -233,6 +234,10 @@ extern "C" __attribute__((ms_abi)) std::uint64_t efi_main(void* image, uefi::sys
 
   const std::uint64_t ram_end = detail::validate(m);
   detail::setup_cpu(ram_end);
+  m.each([](const uefi::memory_descriptor& d) {
+    if (d.type == uefi::runtime_services_code)
+      detail::allow_execute(d.physical_start, d.pages);
+  });
   // Leave the firmware's stack (`m` stays readable: boot-services memory is not reused).
   // The call pushes the return address, so the callee starts with rsp = 8 mod 16 as the
   // ABI requires.

@@ -5,8 +5,11 @@
 #include <vtr/platform/tsc_math.hpp>
 
 extern "C" char vtr_isr_stubs[];
+extern "C" char __text_start[], __rodata_start[], __data_start[]; // linker.ld
 
 namespace vtr::platform::detail {
+
+enum class page_fault_kind { null, stack_overflow, execute, write_read_only, other };
 
 struct interrupt_frame {
   std::uint64_t r15, r14, r13, r12, r11, r10, r9, r8, rbp, rdi, rsi, rdx, rcx, rbx, rax;
@@ -119,7 +122,8 @@ void load_idt() noexcept {
 // --- paging ------------------------------------------------------------------------------------
 // Identity map with 1 GiB pages. Low 4 GiB at boot (the top GiB uncached: MMIO on q35),
 // plus all RAM; map_mmio adds uncached GiB pages on demand.
-constexpr std::uint64_t pte_present = 1, pte_write = 2, pte_pwt = 8, pte_pcd = 16, pte_huge = 128;
+constexpr std::uint64_t pte_present = 1, pte_write = 2, pte_pwt = 8, pte_pcd = 16, pte_huge = 128,
+                        pte_nx = 1ull << 63;
 constexpr unsigned table_pool_size = 32;
 alignas(4096) std::uint64_t pml4[512];
 alignas(4096) std::uint64_t table_pool[table_pool_size][512];
@@ -140,7 +144,10 @@ void map_gib(std::uint64_t gib, bool uncached) noexcept {
   auto& e = pdpt[gib & 511];
   if (e & pte_present)
     return;
-  e = (gib << 30) | pte_present | pte_write | pte_huge | (uncached ? pte_pcd | pte_pwt : 0);
+  // No-execute: only the image's text (and the firmware's runtime code) may run, and those
+  // are mapped in 4 KiB pages of their own by setup_paging.
+  e = (gib << 30) | pte_present | pte_write | pte_huge | pte_nx |
+      (uncached ? pte_pcd | pte_pwt : 0);
   asm volatile("invlpg (%0)" ::"r"(gib << 30) : "memory");
 }
 
@@ -154,7 +161,7 @@ std::uint64_t* split(std::uint64_t& e, std::uint64_t child) noexcept {
   VTR_ASSERT(tables_used < table_pool_size);
   std::uint64_t* t = table_pool[tables_used++];
   const std::uint64_t base = e & ~((child << 9) - 1) & ((1ull << 52) - 1);
-  const std::uint64_t flags = (e & 0xfff & ~pte_huge) | (child == 4096 ? 0 : pte_huge);
+  const std::uint64_t flags = (e & (0xfff | pte_nx) & ~pte_huge) | (child == 4096 ? 0 : pte_huge);
   for (std::uint64_t i = 0; i < 512; ++i)
     t[i] = (base + i * child) | flags;
   e = reinterpret_cast<std::uint64_t>(t) | pte_present | pte_write;
@@ -189,14 +196,55 @@ bool in_stack_guard(std::uint64_t addr) noexcept {
 }
 
 void setup_paging(std::uint64_t ram_end) noexcept {
-  if (!(cpu::cpuid(0x80000001).edx & (1u << 26)))
+  const auto ext = cpu::cpuid(0x80000001).edx;
+  if (!(ext & (1u << 26)))
     panic("CPU lacks 1 GiB pages");
+  if (!(ext & (1u << 20)))
+    panic("CPU lacks no-execute pages");
+  // EFER.NXE before any table with an NX bit is loaded (the bit is reserved without it).
+  constexpr std::uint32_t ia32_efer = 0xc0000080;
+  cpu::wrmsr(ia32_efer, cpu::rdmsr(ia32_efer) | (1u << 11));
   for (std::uint64_t g = 0; g < 4; ++g)
     map_gib(g, g == 3);
   for (std::uint64_t g = 4; g < (ram_end + (1ull << 30) - 1) >> 30; ++g)
     map_gib(g, false);
+  // The image: text read-execute, rodata read-only; data and bss keep read-write,
+  // no-execute. The null page and the stack guard are not mapped at all.
+  for (auto a = reinterpret_cast<std::uint64_t>(__text_start);
+       a < reinterpret_cast<std::uint64_t>(__rodata_start); a += 4096)
+    entry_4k(a) = a | pte_present;
+  for (auto a = reinterpret_cast<std::uint64_t>(__rodata_start);
+       a < reinterpret_cast<std::uint64_t>(__data_start); a += 4096)
+    entry_4k(a) = a | pte_present | pte_nx;
+  unmap_page(0);
   unmap_page(reinterpret_cast<std::uint64_t>(main_stack));
   asm volatile("mov %0, %%cr3" ::"r"(reinterpret_cast<std::uint64_t>(pml4)) : "memory");
+  // CR0.WP: read-only pages are read-only for the kernel too.
+  std::uint64_t cr0 = 0;
+  asm volatile("mov %%cr0, %0" : "=r"(cr0));
+  asm volatile("mov %0, %%cr0" ::"r"(cr0 | (1u << 16)) : "memory");
+}
+
+// Firmware runtime services stay callable (ResetSystem on hardware without the QEMU exit
+// port): their code pages may execute. Read-write, as the firmware expects of them.
+void allow_execute(std::uint64_t start, std::uint64_t pages) noexcept {
+  for (std::uint64_t i = 0; i < pages; ++i) {
+    const std::uint64_t a = start + (i << 12);
+    entry_4k(a) &= ~pte_nx;
+    asm volatile("invlpg (%0)" ::"r"(a) : "memory");
+  }
+}
+
+page_fault_kind classify_page_fault(std::uint64_t error, std::uint64_t cr2) noexcept {
+  if (cr2 < 4096)
+    return page_fault_kind::null;
+  if (in_stack_guard(cr2))
+    return page_fault_kind::stack_overflow;
+  if (error & 16)
+    return page_fault_kind::execute; // instruction fetch from a no-execute page
+  if ((error & 1) && (error & 2))
+    return page_fault_kind::write_read_only;
+  return page_fault_kind::other;
 }
 
 // --- x2APIC -------------------------------------------------------------------------------------
@@ -237,9 +285,28 @@ void setup_cpu(std::uint64_t ram_end) noexcept {
   const char* n = names[f.vector & 31] ? names[f.vector & 31] : "?";
   // An overflow faults on the guard (#PF), and pushing that fault's frame faults again:
   // #DF, on its own stack. Either way CR2 or the interrupted rsp is in the guard.
-  if ((f.vector == 8 || f.vector == 14) && (in_stack_guard(cr2) || in_stack_guard(f.rsp)))
+  if (f.vector == 8 && (in_stack_guard(cr2) || in_stack_guard(f.rsp)))
     print("\nvtr: stack overflow (main stack, %llu KiB)",
           static_cast<unsigned long long>(main_stack_bytes / 1024));
+  if (f.vector == 14) {
+    switch (classify_page_fault(f.error, cr2)) {
+    case page_fault_kind::null:
+      print("\nvtr: null pointer dereference");
+      break;
+    case page_fault_kind::stack_overflow:
+      print("\nvtr: stack overflow (main stack, %llu KiB)",
+            static_cast<unsigned long long>(main_stack_bytes / 1024));
+      break;
+    case page_fault_kind::execute:
+      print("\nvtr: execution of a no-execute page (data, heap or stack)");
+      break;
+    case page_fault_kind::write_read_only:
+      print("\nvtr: write to a read-only page (text or rodata)");
+      break;
+    case page_fault_kind::other:
+      break;
+    }
+  }
   print("\nvtr exception %llu %s error=0x%llx rip=0x%llx rsp=0x%llx cr2=0x%llx\n",
         static_cast<unsigned long long>(f.vector), n, static_cast<unsigned long long>(f.error),
         static_cast<unsigned long long>(f.rip), static_cast<unsigned long long>(f.rsp),
