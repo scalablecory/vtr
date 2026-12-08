@@ -703,6 +703,34 @@ TEST_CASE("tcp: out-of-order ranges nearest the hole are kept when the range set
   CHECK(std::equal(rest.begin(), rest.end(), d.begin() + 5 * seg));
 }
 
+TEST_CASE("tcp: a segment that fills a hole is acknowledged at once (RFC 5681 4.2)") {
+  harness h;
+  h.connect();
+  std::byte one[1]{};
+  h.c[0].write(std::span(one));
+  auto out = h.c[0].next_output(h.now);
+  REQUIRE(out.has_value());
+  const tcp::segment tmpl = out->seg;
+  constexpr std::uint32_t seg = 100;
+  const auto d = pattern(3 * seg, 16);
+  auto deliver = [&](std::uint32_t k) {
+    tcp::segment s = tmpl;
+    s.sequence = tmpl.sequence + k * seg;
+    s.payload = std::span(d).subspan(k * seg, seg);
+    h.c[1].on_segment(s, h.now);
+  };
+  deliver(1); // out of order: a duplicate ACK at once
+  auto dup = h.c[1].next_output(h.now);
+  REQUIRE(dup.has_value());
+  CHECK(dup->seg.acknowledgment == tmpl.sequence);
+  deliver(0); // fills the hole: acknowledged at once, not after the delayed-ACK timer
+  auto fill = h.c[1].next_output(h.now);
+  REQUIRE(fill.has_value());
+  CHECK(fill->seg.acknowledgment == tmpl.sequence + 2 * seg);
+  deliver(2); // one small segment in order: this one waits for the delayed-ACK timer
+  CHECK(!h.c[1].next_output(h.now).has_value());
+}
+
 TEST_CASE("tcp: challenge ACKs share a per-second budget") {
   tcp::challenge_limiter lim;
   lim.per_window = 2;
@@ -864,6 +892,49 @@ TEST_CASE("tcp: RTO from RTT samples, backoff and Karn's rule (RFC 6298)") {
   h.c[0].write(data);
   REQUIRE(h.run_until([&] { return h.c[0].unsent_or_unacked() == 0; }));
   CHECK(h.c[0].stats().rto < milliseconds(60));
+}
+
+TEST_CASE("tcp: a later RTT sample updates RTTVAR, then SRTT, with 1/4 and 1/8 (RFC 6298 2.3)") {
+  tcp::config cfg = test_config();
+  cfg.rto_min = milliseconds(1);
+  cfg.quickack = true;
+  harness h(cfg, cfg);
+  h.connect(); // SRTT 10 ms, RTTVAR 5 ms
+  h.w.latency = milliseconds(10);
+  const auto data = pattern(100, 2);
+  h.c[0].write(data);
+  REQUIRE(h.run_until([&] { return h.c[0].unsent_or_unacked() == 0; }));
+  // R' = 20 ms: RTTVAR = 3/4 5 + 1/4 |10 - 20| = 6.25; SRTT = 7/8 10 + 1/8 20 = 11.25;
+  // RTO = 11.25 + 4 * 6.25 = 36.25 ms. SRTT updated first would give RTO 35 ms.
+  CHECK(h.c[0].stats().srtt == microseconds(11250));
+  CHECK(h.c[0].stats().rto == microseconds(36250));
+}
+
+TEST_CASE("tcp: a K RTTVAR term that decays to zero is rounded up to G (RFC 6298 4)") {
+  tcp::config cfg = test_config();
+  cfg.rto_min = milliseconds(1);
+  cfg.quickack = true;
+  harness h(cfg, cfg);
+  h.connect();
+  const auto data = pattern(10, 3);
+  for (int i = 0; i < 100; ++i) { // the same RTT every time: RTTVAR shrinks by 1/4 a sample
+    h.c[0].write(data);
+    REQUIRE(h.run_until([&] { return h.c[0].unsent_or_unacked() == 0; }));
+  }
+  CHECK(h.c[0].stats().srtt == milliseconds(10));
+  CHECK(h.c[0].stats().rto == milliseconds(11)); // SRTT + G (1 ms), not SRTT
+}
+
+TEST_CASE("tcp: RTO backoff stops at rto_max (RFC 6298 2.5, 5.5)") {
+  tcp::config cfg = test_config();
+  cfg.rto_max = milliseconds(500);
+  harness h(cfg, cfg);
+  h.connect();
+  h.w.loss = 1.0;
+  const auto data = pattern(10, 4);
+  h.c[0].write(data);
+  REQUIRE(h.run_until([&] { return h.c[0].stats().timeouts >= 6; }));
+  CHECK(h.c[0].stats().rto == milliseconds(500)); // 200 ms doubled would be 12.8 s
 }
 
 TEST_CASE("tcp: blind RST, SYN and ACK injection (RFC 5961)") {
@@ -1050,6 +1121,145 @@ TEST_CASE("tcp: a partial ACK deflates cwnd and retransmits the next hole (RFC 6
   REQUIRE(next.has_value());
   CHECK(next->seg.sequence == segs[4].seg.sequence);
   CHECK(next->payload_length > 0u);
+}
+
+TEST_CASE("tcp: a full ACK ends recovery with cwnd at ssthresh (RFC 6582 3.2)") {
+  harness h(test_config(), test_config(), 8192, 32768, 32768);
+  h.connect();
+  const auto d = pattern(10000, 13);
+  REQUIRE(h.c[0].write(d) == d.size());
+  std::vector<tcp::outgoing> segs;
+  while (auto o = h.c[0].next_output(h.now))
+    segs.push_back(*o);
+  REQUIRE(segs.size() == 10u); // segment 0 is lost
+  const std::uint16_t wnd = h.last[1].window;
+  const tcp::seq first = segs[0].seg.sequence;
+  for (int i = 0; i < 8; ++i) // three start recovery, five more inflate cwnd
+    peer_ack(h, first, wnd);
+  REQUIRE(h.c[0].stats().fast_retransmits == 1u);
+  while (h.c[0].next_output(h.now)) {
+  }
+  REQUIRE(h.c[0].cwnd() > 5000u);   // inflated
+  peer_ack(h, first + 10000u, wnd); // the retransmission fills the only hole: all acked
+  CHECK_EQ(h.c[0].cwnd(), 5000u);   // ssthresh: half the flight at the third dup ACK
+}
+
+TEST_CASE("tcp: a loss in the next window reduces cwnd again (RFC 5681 4.3)") {
+  harness h(test_config(), test_config(), 8192, 32768, 32768);
+  h.connect();
+  const auto d = pattern(15000, 19);
+  REQUIRE(h.c[0].write(d) == d.size());
+  std::vector<tcp::outgoing> segs;
+  while (auto o = h.c[0].next_output(h.now))
+    segs.push_back(*o);
+  REQUIRE(segs.size() == 10u);
+  const std::uint16_t wnd = h.last[1].window;
+  const tcp::seq first = segs[0].seg.sequence;
+  for (int i = 0; i < 3; ++i) { // first loss: recovery, then a full ACK ends it at 5000
+    peer_ack(h, first, wnd);
+    while (h.c[0].next_output(h.now)) {
+    }
+  }
+  peer_ack(h, first + 12000u, wnd); // 10 segments and limited transmit's 2
+  REQUIRE(h.c[0].cwnd() == 5000u);
+  segs.clear();
+  while (auto o = h.c[0].next_output(h.now))
+    segs.push_back(*o);
+  REQUIRE(segs.size() == 3u); // the rest: 3000 bytes, a smaller flight
+  for (int i = 0; i < 3; ++i) // the next window loses its first segment
+    peer_ack(h, first + 12000u, wnd);
+  CHECK_EQ(h.c[0].stats().fast_retransmits, 2u);
+  CHECK_EQ(h.c[0].cwnd(), 2000u + 3000u); // max(3000 / 2, 2 SMSS) + 3 SMSS
+}
+
+TEST_CASE("tcp: the retransmission timer starts with data, restarts on new ACKs, stops when all is "
+          "acked (RFC 6298 5.1-5.3)") {
+  harness h(test_config(), test_config(), 8192, 32768, 32768);
+  h.connect();
+  REQUIRE(h.c[0].next_deadline() == instant::max()); // nothing outstanding: no timer
+  const auto d = pattern(2000, 5);
+  REQUIRE(h.c[0].write(d) == d.size());
+  std::vector<tcp::outgoing> segs;
+  while (auto o = h.c[0].next_output(h.now))
+    segs.push_back(*o);
+  REQUIRE(segs.size() == 2u);
+  const duration rto = h.c[0].stats().rto;
+  CHECK(h.c[0].next_deadline() == h.now + rto); // 5.1: started with the first data
+  const std::uint16_t wnd = h.last[1].window;
+  h.now = h.now + duration{rto.ns / 2};
+  peer_ack(h, segs[1].seg.sequence, wnd); // acknowledges the first segment only
+  CHECK(h.c[0].next_deadline() == h.now + h.c[0].stats().rto); // 5.3: restarted
+  h.now = h.now + duration{rto.ns / 4};
+  peer_ack(h, segs[1].seg.sequence + 1000u, wnd);
+  CHECK(h.c[0].next_deadline() == instant::max()); // 5.2: stopped
+  CHECK_EQ(h.c[0].stats().timeouts, 0u);
+}
+
+TEST_CASE("tcp: an RTO sets cwnd to one segment, in fast recovery too (RFC 5681 3.1, 3.2)") {
+  harness h(test_config(), test_config(), 8192, 32768, 32768);
+  h.connect();
+  const auto d = pattern(10000, 17);
+  REQUIRE(h.c[0].write(d) == d.size());
+  std::vector<tcp::outgoing> segs;
+  while (auto o = h.c[0].next_output(h.now))
+    segs.push_back(*o);
+  REQUIRE(segs.size() == 10u); // segment 0 is lost, and so is its fast retransmission
+  const std::uint16_t wnd = h.last[1].window;
+  for (int i = 0; i < 3; ++i)
+    peer_ack(h, segs[0].seg.sequence, wnd);
+  REQUIRE(h.c[0].stats().fast_retransmits == 1u);
+  while (h.c[0].next_output(h.now)) {
+  }
+  REQUIRE(h.c[0].cwnd() == 8000u); // ssthresh 5000 + 3 SMSS
+  h.now = h.c[0].next_deadline();
+  h.c[0].on_timer(h.now);
+  CHECK_EQ(h.c[0].stats().timeouts, 1u);
+  CHECK_EQ(h.c[0].cwnd(), 1000u); // the loss window: reduced a second time
+  auto rtx = h.c[0].next_output(h.now);
+  REQUIRE(rtx.has_value());
+  CHECK(rtx->seg.sequence == segs[0].seg.sequence);
+  CHECK(!h.c[0].next_output(h.now).has_value()); // one segment, not the window
+}
+
+TEST_CASE("tcp: fast recovery sends new data once inflation opens the window (RFC 5681 3.2)") {
+  harness h(test_config(), test_config(), 8192, 32768, 32768);
+  h.connect();
+  const auto d = pattern(20000, 18);
+  REQUIRE(h.c[0].write(d) == d.size());
+  std::vector<tcp::outgoing> segs;
+  while (auto o = h.c[0].next_output(h.now))
+    segs.push_back(*o);
+  REQUIRE(segs.size() == 10u); // segment 0 is lost
+  const std::uint16_t wnd = h.last[1].window;
+  const tcp::seq first = segs[0].seg.sequence;
+  tcp::seq highest = segs[9].seg.sequence + 1000u;
+  auto drain = [&] {
+    std::uint32_t fresh = 0;
+    while (auto o = h.c[0].next_output(h.now))
+      if (o->payload_length > 0 && o->seg.sequence == highest) {
+        highest = highest + static_cast<std::uint32_t>(o->payload_length);
+        ++fresh;
+      }
+    return fresh;
+  };
+  for (int i = 0; i < 3; ++i) { // limited transmit sends two, then fast retransmit
+    peer_ack(h, first, wnd);
+    drain();
+  }
+  REQUIRE(h.c[0].stats().fast_retransmits == 1u);
+  // cwnd 8000 with 12000 in flight: the next four duplicate ACKs only inflate it.
+  std::uint32_t fresh = 0;
+  for (int i = 0; i < 4; ++i) {
+    peer_ack(h, first, wnd);
+    fresh += drain();
+  }
+  CHECK_EQ(fresh, 0u);
+  for (int i = 0; i < 3; ++i) { // 13000 to 15000: one new segment each
+    peer_ack(h, first, wnd);
+    fresh += drain();
+  }
+  CHECK_EQ(fresh, 3u);
+  CHECK_EQ(h.c[0].stats().timeouts, 0u);
 }
 
 TEST_CASE("tcp: reno partial-ACK deflation adds back one SMSS and keeps at least one") {
