@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vtr/core/endian.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/error.hpp>
@@ -201,6 +202,16 @@ public:
     ssthresh_ = std::max(flight / 2, 2 * mss);
     cwnd_ = mss;
   }
+  // The MSS fell (path MTU): the windows keep their number of segments, so a smaller MSS
+  // does not put more packets in flight (RFC 5681 3.1, RFC 4821 7.7).
+  void on_mss_decrease(std::uint32_t from, std::uint32_t to) noexcept {
+    auto scale = [&](std::uint32_t w) {
+      return static_cast<std::uint32_t>(std::uint64_t{w} * to / from);
+    };
+    cwnd_ = std::max(scale(cwnd_), to);
+    if (ssthresh_ != 0xffffffffu)
+      ssthresh_ = std::max(scale(ssthresh_), 2 * to);
+  }
   void on_idle(std::uint32_t restart_window) noexcept {
     cwnd_ = std::min(cwnd_, restart_window); // RFC 5681 4.1
   }
@@ -293,6 +304,10 @@ struct config {
   time::duration keepalive_idle = time::seconds(7200);
   time::duration keepalive_interval = time::seconds(75);
   unsigned keepalive_probes = 9;
+  // Path MTU black holes (RFC 4821 2, RFC 2923 2.1): after this many retransmission
+  // timeouts in a row with full-sized segments outstanding, the connection sends 536-byte
+  // segments (the IPv4 576-byte minimum MTU) and reports it (take_mss_reduction()).
+  unsigned black_hole_timeouts = 2;
 };
 
 enum class state : std::uint8_t {
@@ -322,9 +337,11 @@ struct connection_stats {
                 fast_retransmits = 0, dup_acks = 0, out_of_order = 0, bad_segments = 0,
                 challenge_acks = 0, challenge_acks_suppressed = 0, window_probes = 0,
                 delayed_acks = 0, nagle_holds = 0, keepalive_probes = 0, urgent_marks = 0,
-                direct_bytes = 0, // received bytes that went to an offered sink, not the ring
-      not_sent = 0;               // segments the host failed to transmit, taken back
-                                  // (not_sent())
+                direct_bytes = 0,  // received bytes that went to an offered sink, not the ring
+      not_sent = 0;                // segments the host failed to transmit, taken back
+                                   // (not_sent())
+  std::uint64_t mss_decreases = 0; // the path MTU lowered the MSS (ICMP or black hole)
+  std::uint64_t black_holes = 0;   // of those, by black-hole detection
   time::duration srtt{}, rto{};
 };
 
@@ -355,6 +372,19 @@ public:
   // remembered and reported only if the connection later times out (RFC 1122 4.2.3.9).
   // Returns true if the error was accepted.
   bool on_icmp_error(io::error e, bool hard, seq quoted) noexcept;
+  // The path MTU to the peer (RFC 1191): the effective send MSS becomes the smaller of the
+  // negotiated MSS and `mtu - 40`, never below 536. A decrease with data in flight sends
+  // it again from SND.UNA at once (the oversized segments were dropped on the way; not a
+  // congestion signal). A larger value lets the MSS grow back, up to the negotiated one.
+  void set_path_mtu(std::uint16_t mtu) noexcept;
+  // Whether `quoted` (from an ICMP error's quote) is sent and not yet acknowledged: the
+  // RFC 5927 4.1 check that an error is about this connection.
+  [[nodiscard]] bool in_flight(seq quoted) const noexcept {
+    return state_ != state::closed && state_ != state::time_wait && snd_una_ <= quoted &&
+           quoted < snd_max_;
+  }
+  // True once after the connection lowered its MSS on suspecting a black hole.
+  bool take_mss_reduction() noexcept { return std::exchange(mss_reduced_, false); }
   // Handles expired timers.
   void on_timer(time::instant now) noexcept;
   [[nodiscard]] time::instant next_deadline() const noexcept;
@@ -462,8 +492,11 @@ private:
   seq data_seq_{}; // sequence number of tx_'s first byte
   std::uint32_t snd_wnd_ = 0;
   seq snd_wl1_{}, snd_wl2_{};
-  std::uint16_t mss_ = 536;
-  std::uint32_t max_snd_wnd_ = 0; // largest window the peer offered (sender SWS avoidance)
+  std::uint16_t mss_ = 536;            // effective: min(negotiated, path)
+  std::uint16_t mss_negotiated_ = 536; // from the peer's SYN option, within our limits
+  std::uint16_t mss_path_ = 65535;     // path MTU - 40 (set_path_mtu, black hole)
+  bool mss_reduced_ = false;           // a black hole lowered mss_path_ (take_mss_reduction)
+  std::uint32_t max_snd_wnd_ = 0;      // largest window the peer offered (sender SWS avoidance)
   std::uint8_t snd_shift_ = 0, rcv_shift_ = 0;
   bool ws_offered_ = false; // we put a window scale option on our SYN
   seq snd_up_{};            // send urgent pointer (end of urgent data)

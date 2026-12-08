@@ -67,6 +67,20 @@ Single core. The stack is an `io::event_source`; `poll()` resumes queued wakeups
 timers, `next_deadline()` bounds the run loop's sleep. Protocol processing never resumes
 a coroutine.
 
+## Path MTU
+Everything is sent with DF, so the stack does path MTU discovery (RFC 1191). A "fragmentation
+needed" lowers the estimate for its destination: to the next-hop MTU it carries, or to the
+plateau (RFC 1191 section 7) below the quoted datagram's length when it carries none, and
+never below 576 (`path_mtu_clamped` counts attempts to go lower; RFC 8900). For TCP the
+error must quote a sequence number in flight (RFC 5927), and every connection to the
+destination takes the new MSS and resends at once; UDP sockets see `message_too_long`
+for larger sends and the new MTU in `take_error()`. A TCP connection whose full-sized
+segments time out twice in a row on a path that sends no ICMP drops to 536-byte segments,
+and the destination's estimate with it (black hole, RFC 4821 / RFC 2923 2.1). Eight
+destinations are remembered (`detail::max_path_mtus`, the soonest to expire is replaced),
+each for 10 minutes, after which the interface MTU is tried again. `path_mtu(dst)` reads
+the estimate.
+
 ## Allocation
 None after construction. Transmit frames come from a caller-supplied pool; reassembly
 buffers from another (optional) one, held until the datagram completes, is read, or times
@@ -74,8 +88,9 @@ out (30 s).
 
 ## Not supported
 
-IPv6; more than one interface; forwarding; SACK, timestamps, ECN, RACK/TLP, CUBIC,
-pacing and path MTU discovery (deferred, decision 0022); TCP urgent data beyond inline
+IPv6; more than one interface; forwarding; SACK, timestamps, ECN, RACK/TLP, CUBIC and
+pacing (deferred, decision 0022); fragmentation on send (DF is set; path MTU discovery
+sizes what is sent instead); TCP urgent data beyond inline
 delivery; raw sockets; multicast routing beyond one host's IGMP membership; more than 32
 TCP connections or 16 UDP sockets per stack (compile-time limits).
 
@@ -87,5 +102,7 @@ refused and timed-out connects, slot recycling, keyed ISNs and ports.
 `tests/ipv4_test.cpp` (`netstack_ipv4_test`) drives one host from a raw peer: reassembly in
 reverse order, overlap rejection, timeouts with ICMP time exceeded, slot eviction,
 fragments without reassembly, option handling, port unreachable delivered to the sender's
-socket, the ICMP token bucket, forged ICMP errors outside the TCP window, IGMP timers,
+socket, the ICMP token bucket, forged ICMP errors outside the TCP window, path MTU
+discovery through a simulated router (fragmentation needed with and without the next-hop
+MTU, a black hole, forged errors, UDP, ageing back up), IGMP timers,
 suppression and Leave, and address defense.

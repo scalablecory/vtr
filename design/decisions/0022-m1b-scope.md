@@ -75,8 +75,8 @@ link status.
 
 ## Stays deferred
 IPv6 and everything else in phase 9: SACK, timestamps (and with them PAWS and RTTM),
-ECN, RACK/TLP, CUBIC, pacing, PMTU discovery (ICMP "fragmentation needed" is recorded as a
-soft error only), DNS-SD, multiqueue. DHCP INFORM (no static configuration in M1) and relay
+ECN, RACK/TLP, CUBIC, pacing, DNS-SD, multiqueue. (IPv4 PMTU discovery was here; it is
+done in phase 6c, see Amendments.) DHCP INFORM (no static configuration in M1) and relay
 agent fields. Legacy and packed virtqueues. TLS, multicore, the HTTP client, real hardware.
 Reasons: none of these is required by the M1 application's standards subset, and each has
 its own phase with the infrastructure it needs (crypto, multicore, a second address family).
@@ -146,9 +146,10 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   - ICMP Redirects are ignored, against 3.2.2.2's MUSTs to update a route cache. There
     is no route cache to update, and accepting redirects lets anyone on the LAN steer
     traffic; Linux and the BSDs make it a switch for the same reason.
-  - The MSS is the interface's (1460), even toward destinations off the subnet. 3.3.3
-    says SHOULD send at most 576 there, a rule from before path MTU discovery that no
-    current stack follows.
+  - The MSS starts at the interface's (1460), even toward destinations off the subnet,
+    and path MTU discovery lowers it per destination (phase 6c). 3.3.3 says SHOULD send
+    at most 576 there, a rule from before path MTU discovery that no current stack
+    follows.
   - Only the forms of the received datagram are kept: no IP options to or from
     transports (with the source-route deviation above), no received TOS passed up, no
     Parameter Problem messages (SHOULD), no ICMP echo client (SHOULD), and Record Route

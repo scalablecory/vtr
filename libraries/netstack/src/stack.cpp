@@ -137,6 +137,9 @@ void stack::recompute_deadline() noexcept {
     t = std::min(t, r.deadline);
   for (auto& g : groups_)
     t = std::min(t, g.report_at);
+  for (const auto& p : path_mtus_)
+    if (p.mtu != 0)
+      t = std::min(t, p.expires);
   next_deadline_ = std::min({t, announce_at_, tx_retry_at_});
 }
 
@@ -171,11 +174,18 @@ void stack::service_timers(time::instant now) noexcept {
     // the path may be broken, so the next hop is resolved again.
     if (before < tcp_r1 && c.c.timeouts_in_a_row() >= tcp_r1)
       arp_.suspect(cfg_.ip.next_hop(c.remote.address), now);
+    if (c.c.take_mss_reduction()) { // a black hole: every connection to it shares the estimate
+      ++stats_.path_mtu_black_holes;
+      lower_path_mtu(c.remote.address, 576, now); // runs after_change on each connection
+      if (!c.in_use)
+        continue;
+    }
     flush_conn(c);
     after_change(c);
   }
   if (now >= tx_retry_at_)
     retry_blocked_output();
+  expire_path_mtus(now);
   expire_reassembly(now);
   service_groups(now);
   recompute_deadline();
@@ -733,6 +743,68 @@ void stack::send_icmp_error(std::uint8_t type, std::uint8_t code, const ip::pars
   send_ipv4(std::move(f), pk.h.source);
 }
 
+std::uint16_t stack::path_mtu(io::ipv4_address dst) const noexcept {
+  for (const auto& p : path_mtus_)
+    if (p.mtu != 0 && p.dst == dst)
+      return std::min(p.mtu, caps_.mtu);
+  return caps_.mtu;
+}
+
+void stack::lower_path_mtu(io::ipv4_address dst, std::uint16_t mtu, time::instant now) noexcept {
+  // RFC 1191 allows 68; anything under 576 is clamped (RFC 8900 2.3: a forged small MTU
+  // would otherwise force tiny segments; every IPv4 host takes 576, RFC 1122 3.3.3).
+  constexpr std::uint16_t floor = 576;
+  if (mtu < floor) {
+    ++stats_.path_mtu_clamped;
+    mtu = floor;
+  }
+  if (mtu >= path_mtu(dst))
+    return; // only ever lowered by an error (RFC 1191 6.1); it grows back by ageing
+  ++stats_.path_mtu_lowered;
+  path_mtu_entry* slot = nullptr;
+  for (auto& p : path_mtus_)
+    if (p.mtu != 0 && p.dst == dst)
+      slot = &p;
+  for (auto& p : path_mtus_)
+    if (!slot && p.mtu == 0)
+      slot = &p;
+  io::ipv4_address evicted{};
+  if (!slot) { // full: the estimate that would expire first goes
+    slot = &path_mtus_[0];
+    for (auto& p : path_mtus_)
+      if (p.expires < slot->expires)
+        slot = &p;
+    evicted = slot->dst;
+  }
+  *slot = {dst, mtu, now + detail::path_mtu_age};
+  if (!evicted.is_any())
+    apply_path_mtu(evicted); // back to the interface MTU; an error lowers it again
+  apply_path_mtu(dst);
+  recompute_deadline();
+}
+
+void stack::apply_path_mtu(io::ipv4_address dst) noexcept {
+  const std::uint16_t mtu = path_mtu(dst);
+  for (auto& c : conns_) {
+    if (!c.in_use || c.remote.address != dst)
+      continue;
+    c.c.set_path_mtu(mtu);
+    flush_conn(c);
+    after_change(c);
+  }
+}
+
+void stack::expire_path_mtus(time::instant now) noexcept {
+  for (auto& p : path_mtus_) {
+    if (p.mtu == 0 || p.expires > now)
+      continue;
+    const io::ipv4_address dst = p.dst;
+    p = {};
+    ++stats_.path_mtu_expired;
+    apply_path_mtu(dst);
+  }
+}
+
 void stack::on_icmp_error(const ip::icmp::error_info& e) noexcept {
   ++stats_.icmp_errors_received;
   if (e.original_source != cfg_.ip.address || e.type == ip::icmp::source_quench ||
@@ -755,15 +827,30 @@ void stack::on_icmp_error(const ip::icmp::error_info& e) noexcept {
       hard = true;
       break;
     case ip::icmp::fragmentation_needed:
-      err = io::error::message_too_long; // PMTU discovery is phase 9: soft only
+      err = io::error::message_too_long;
       break;
     default:
       break;
     }
   }
+  // Path MTU discovery (RFC 1191): the next-hop MTU, or the plateau below the quoted
+  // datagram's length when the router did not give one (or gave one the datagram fits).
+  const bool frag_needed =
+      e.type == ip::icmp::dest_unreachable && e.code == ip::icmp::fragmentation_needed;
+  const std::uint16_t reported = e.next_hop_mtu != 0 && e.next_hop_mtu < e.quoted_length
+                                     ? e.next_hop_mtu
+                                     : ip::icmp::plateau_below(e.quoted_length);
   if (e.protocol == ip::proto::tcp) {
     const io::ipv4_endpoint local{e.original_source, sport}, remote{e.original_destination, dport};
     if (conn_slot* c = find_conn(local, remote, true)) {
+      if (frag_needed) {
+        if (!c->c.in_flight(tcp::seq{load_be32(e.transport.data() + 4)})) {
+          ++stats_.icmp_errors_ignored; // RFC 5927 4.1: forged, or about a stale segment
+          return;
+        }
+        lower_path_mtu(remote.address, reported, clock_.now()); // flushes the connections
+        return;
+      }
       if (!c->c.on_icmp_error(err, hard, tcp::seq{load_be32(e.transport.data() + 4)})) {
         ++stats_.icmp_errors_ignored; // RFC 5927: not in the send window
         return;
@@ -776,7 +863,13 @@ void stack::on_icmp_error(const ip::icmp::error_info& e) noexcept {
     for (auto& u : udps_) {
       if (!u.in_use || u.port != sport)
         continue;
-      u.error = {e.type, e.code, {e.original_destination, dport}, e.reporter};
+      if (frag_needed)
+        lower_path_mtu(e.original_destination, reported, clock_.now());
+      u.error = {e.type,
+                 e.code,
+                 {e.original_destination, dport},
+                 e.reporter,
+                 frag_needed ? path_mtu(e.original_destination) : std::uint16_t{0}};
       u.has_error = true;
       return;
     }
@@ -951,6 +1044,7 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
       c.remote = remote;
       index_insert(c);
       c.listener = static_cast<std::int16_t>(li);
+      c.c.set_path_mtu(path_mtu(remote.address));
       c.c.open_passive(*s, make_isn(local, remote), now);
       flush_conn(c);
       after_change(c);
@@ -1701,6 +1795,7 @@ bool stack::connect_awaiter::await_ready() noexcept {
   c.remote = to_;
   s_->index_insert(c);
   c.connecting = true;
+  c.c.set_path_mtu(s_->path_mtu(c.remote.address));
   c.c.open_active(s_->make_isn(c.local, c.remote), s_->now());
   started_ = true;
   s_->flush_conn(c);
@@ -1768,7 +1863,12 @@ udp_socket::send_awaiter udp_socket::send_to(vtr::lease l, io::ipv4_endpoint to,
   if (!u)
     return {{std::unexpected(io::error::closed), std::move(l)}};
   const std::size_t n = l.size();
-  if (n + udp::header_size + ip::header_size > s_->caps_.mtu)
+  // DF is set on everything sent: a datagram larger than the path MTU (RFC 1191; the
+  // interface MTU for broadcast and multicast) would only be dropped on the way.
+  const std::uint16_t mtu = to.address.is_broadcast() || to.address.is_multicast()
+                                ? s_->caps_.mtu
+                                : s_->path_mtu(to.address);
+  if (n + udp::header_size + ip::header_size > mtu)
     return {{std::unexpected(io::error::message_too_long), std::move(l)}};
   if (!to.address.is_broadcast() && !to.address.is_multicast() &&
       s_->cfg_.ip.next_hop(to.address).is_any())

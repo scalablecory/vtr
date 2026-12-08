@@ -202,7 +202,7 @@ timer, in a loop that then never suspends. On one core that is a livelock.
 
 ## 3. Half-built mechanisms and hazards
 
-- [ ] **Path MTU.** DF is set on everything sent (`stack.cpp:219`) while "fragmentation
+- [x] **Path MTU.** DF is set on everything sent (`stack.cpp:219`) while "fragmentation
       needed" is a soft error (`:752`), a black hole on any path under 1500 bytes. The
       owner decided 2026-12-07: IPv4 PMTU discovery is pulled forward from phase 9.
       RFC 1191: a validated "fragmentation needed" (the RFC 5927 checks exist) lowers the
@@ -216,6 +216,17 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       only moves. Tests in the simulator: a router link with a smaller MTU, with and
       without ICMP, forged ICMP outside the window, MTU increase after ageing. Matrix
       rows RFC 9293 SHLD-6, RFC 1122 3.3.3 and RFC 791 row 6 are rewritten.
+      Done 2026-12-07: `stack::lower_path_mtu` / `path_mtu` (eight destinations, 10 min,
+      floor 576 with `path_mtu_clamped`), the RFC 5927 check through
+      `tcp::connection::in_flight`, `set_path_mtu` with immediate resend and cwnd kept in
+      segments (RFC 5681 row 7 met too), black-hole detection after two timeouts
+      (`black_hole_timeouts`), UDP `message_too_long` and `udp_error::mtu`. Tests in
+      `netstack_ipv4_test` through a simulated router on the segment: "fragmentation
+      needed lowers the path MTU; data resent at once", "a router without next-hop MTU
+      walks the plateaus; floor 576", "a path that drops large segments silently is
+      detected (black hole)", "forged fragmentation needed is ignored; UDP learns the path
+      MTU", "a lowered path MTU ages out and grows back (RFC 1191 6.3)"; `tcp_test` and
+      `ip_test` at the unit level. All five stack tests fail with the handling disabled.
 - [ ] **Coroutine frame storage.** Nothing outside `libraries/coro` passes
       `std::allocator_arg`; each HTTP request allocates five or more frames from the
       general allocator, and on UEFI that is a first-fit free list with O(n) free

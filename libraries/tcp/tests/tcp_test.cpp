@@ -29,6 +29,8 @@ struct wire {
   duration latency = milliseconds(5);
   std::uint32_t drop_nth = 0; // drop the nth data segment (1-based), from side 0
   std::uint32_t sent_data = 0;
+  std::size_t max_payload = SIZE_MAX; // larger segments vanish (a path MTU black hole)
+  std::size_t largest_delivered = 0;  // payload bytes, since the test last reset it
   std::deque<packet> q;
   std::uint64_t delivered = 0, dropped = 0;
 };
@@ -73,10 +75,12 @@ struct harness {
         ++w.dropped;
         continue;
       }
-      if (std::uniform_real_distribution<>(0, 1)(w.rng) < w.loss) {
+      if (std::uniform_real_distribution<>(0, 1)(w.rng) < w.loss ||
+          o->payload_length > w.max_payload) {
         ++w.dropped;
         continue;
       }
+      w.largest_delivered = std::max(w.largest_delivered, o->payload_length);
       duration lat = w.latency;
       if (std::uniform_real_distribution<>(0, 1)(w.rng) < w.reorder)
         lat = lat + milliseconds(3);
@@ -188,6 +192,64 @@ TEST_CASE("tcp: handshake, bidirectional transfer and orderly close") {
   CHECK(!h.c[1].error().has_value());
   REQUIRE(h.run_until([&] { return h.c[0].finished(); }));
   CHECK(h.now >= instant{seconds(60).ns});
+}
+
+TEST_CASE("tcp: a lower path MTU shrinks segments at once; a higher one restores the MSS") {
+  harness h;
+  h.connect();
+  CHECK_EQ(h.c[0].peer_mss(), 1000);
+  // Segments of 1000 are in flight when the path turns out to carry 700 (RFC 1191): they
+  // are resent from SND.UNA at the new size without waiting for the RTO.
+  h.w.max_payload = 660;
+  auto d = pattern(20000, 3);
+  std::size_t sent = h.c[0].write(d);
+  h.flush(0);
+  const std::uint32_t cwnd = h.c[0].cwnd();
+  h.c[0].set_path_mtu(700);
+  CHECK_EQ(h.c[0].peer_mss(), 660);
+  CHECK_EQ(h.c[0].stats().mss_decreases, 1u);
+  CHECK_EQ(h.c[0].cwnd(), cwnd / 1000 * 660); // as many segments as before, not more
+  std::vector<std::byte> got;
+  std::byte buf[700];
+  REQUIRE(h.run_until([&] {
+    if (sent < d.size())
+      sent += h.c[0].write(std::span(d).subspan(sent));
+    std::size_t n;
+    while ((n = h.c[1].read(buf)) > 0)
+      got.insert(got.end(), buf, buf + n);
+    return got.size() >= d.size();
+  }));
+  CHECK(got == d);
+  CHECK_EQ(h.c[0].stats().timeouts, 0u);
+  // Never below 536 (RFC 1122 3.3.3), and back up to the negotiated MSS, not beyond.
+  h.c[0].set_path_mtu(100);
+  CHECK_EQ(h.c[0].peer_mss(), 536);
+  h.c[0].set_path_mtu(9000);
+  CHECK_EQ(h.c[0].peer_mss(), 1000);
+  CHECK_EQ(h.c[0].stats().mss_decreases, 2u);
+}
+
+TEST_CASE("tcp: repeated timeouts of full-sized segments drop the MSS (black hole)") {
+  harness h;
+  h.connect();
+  h.w.max_payload = 600; // the path silently drops anything larger
+  auto d = pattern(20000, 4);
+  std::vector<std::byte> got;
+  REQUIRE(transfer(h, 0, d, got));
+  CHECK(got == d);
+  CHECK_EQ(h.c[0].peer_mss(), 536);
+  CHECK_EQ(h.c[0].stats().black_holes, 1u);
+  CHECK(h.c[0].take_mss_reduction());
+  CHECK(!h.c[0].take_mss_reduction());
+  // With detection off, the same path times the connection out.
+  tcp::config off = test_config();
+  off.black_hole_timeouts = 0;
+  harness h2(off, test_config());
+  h2.connect();
+  h2.w.max_payload = 600;
+  std::vector<std::byte> got2;
+  transfer(h2, 0, d, got2);
+  CHECK(h2.c[0].error().has_value());
 }
 
 TEST_CASE("tcp: an orphaned connection waits a bounded time in FIN-WAIT-2") {

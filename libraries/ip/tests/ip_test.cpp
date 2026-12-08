@@ -180,3 +180,28 @@ TEST_CASE("ip: ICMP error parsing needs the quoted header and 8 bytes") {
   msg[0] = std::byte{8}; // echo request is not an error
   CHECK(!ip::icmp::parse_error(msg, {}).has_value());
 }
+
+TEST_CASE("ip: fragmentation needed carries the next-hop MTU; plateaus below a length") {
+  std::byte msg[8 + 20 + 8]{};
+  msg[0] = std::byte{ip::icmp::dest_unreachable};
+  msg[1] = std::byte{ip::icmp::fragmentation_needed};
+  store_be16(msg + 6, 1280);
+  ip::header h;
+  h.total_length = 1500;
+  h.protocol = ip::proto::tcp;
+  ip::write(std::span(msg).subspan(8), h);
+  auto e = ip::icmp::parse_error(msg, {});
+  REQUIRE(e.has_value());
+  CHECK_EQ(e->next_hop_mtu, 1280);
+  CHECK_EQ(e->quoted_length, 1500);
+  msg[1] = std::byte{ip::icmp::port_unreachable}; // the field is unused in other codes
+  auto other = ip::icmp::parse_error(msg, {});
+  REQUIRE(other.has_value());
+  CHECK_EQ(other->next_hop_mtu, 0);
+  // RFC 1191 section 7.
+  CHECK_EQ(ip::icmp::plateau_below(1500), 1492);
+  CHECK_EQ(ip::icmp::plateau_below(1492), 1006);
+  CHECK_EQ(ip::icmp::plateau_below(65535), 32000);
+  CHECK_EQ(ip::icmp::plateau_below(576), 508);
+  CHECK_EQ(ip::icmp::plateau_below(68), 68);
+}

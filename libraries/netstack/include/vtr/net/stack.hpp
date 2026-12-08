@@ -75,6 +75,11 @@ struct stack_stats {
   // segment stays with the connection and is sent at the retry), and segments the device
   // refused that went back to their connection.
   std::uint64_t tcp_output_blocked = 0, tcp_segments_refused = 0;
+  // Path MTU discovery: estimates lowered by ICMP "fragmentation needed" or by TCP
+  // black-hole detection, ICMP that would have lowered one below 576 (clamped), and
+  // estimates aged out (the interface MTU is tried again).
+  std::uint64_t path_mtu_lowered = 0, path_mtu_black_holes = 0, path_mtu_clamped = 0,
+                path_mtu_expired = 0;
   // IPv4 options and reassembly.
   std::uint64_t bad_options = 0, source_routed_dropped = 0, fragments_received = 0, reassembled = 0,
                 reassembly_timeouts = 0, reassembly_overlaps = 0, reassembly_evictions = 0;
@@ -101,6 +106,7 @@ struct udp_error {
   std::uint8_t type = 0, code = 0;
   io::ipv4_endpoint destination{}; // where the offending datagram went
   io::ipv4_address reporter{};
+  std::uint16_t mtu = 0; // fragmentation needed: the path MTU to `destination` now
 };
 
 struct wake_hook : list_hook {};
@@ -125,6 +131,10 @@ inline constexpr std::size_t accept_backlog = 8;
 inline constexpr std::size_t arp_pending = 16;
 inline constexpr std::size_t max_groups = 4;
 inline constexpr std::size_t max_reassembly = 4;
+// Path MTU estimates (RFC 1191): destinations remembered, and how long an estimate lasts
+// before the interface MTU is tried again (RFC 1191 6.3: about 10 minutes).
+inline constexpr std::size_t max_path_mtus = 8;
+inline constexpr time::duration path_mtu_age = time::seconds(600);
 // How soon blocked TCP output (no frame, device queue full) is tried again.
 inline constexpr time::duration tx_retry_delay = time::milliseconds(1);
 
@@ -384,6 +394,8 @@ public:
   // report now and one repeat, delayed random responses to queries, suppression when
   // another member reports first.
   bool join_group(io::ipv4_address g) noexcept;
+  // The path MTU to `dst` (RFC 1191): the current estimate, or the interface MTU.
+  [[nodiscard]] std::uint16_t path_mtu(io::ipv4_address dst) const noexcept;
   // Leaves a group: stops accepting it and sends a Leave to 224.0.0.2 if we were the last
   // host to report it (no Leave while an IGMPv1 querier is present).
   void leave_group(io::ipv4_address g) noexcept;
@@ -572,6 +584,10 @@ private:
   void deliver(vtr::lease& frame, const ip::parsed& pk) noexcept;
   void on_fragment(const ip::parsed& pk) noexcept;
   void expire_reassembly(time::instant now) noexcept;
+  // Path MTU: lower the estimate for `dst` (and every connection to it); age estimates.
+  void lower_path_mtu(io::ipv4_address dst, std::uint16_t mtu, time::instant now) noexcept;
+  void apply_path_mtu(io::ipv4_address dst) noexcept;
+  void expire_path_mtus(time::instant now) noexcept;
   void on_icmp(const ip::parsed& pk) noexcept;
   void on_icmp_error(const ip::icmp::error_info& e) noexcept;
   void on_igmp(const ip::parsed& pk) noexcept;
@@ -663,6 +679,12 @@ private:
   // While set, TCP output waits for this retry instead of taking segments it may not be
   // able to send (no frame, or the device queue full).
   time::instant tx_retry_at_ = time::instant::max();
+  struct path_mtu_entry {
+    io::ipv4_address dst{};
+    std::uint16_t mtu = 0; // 0: unused
+    time::instant expires = time::instant::max();
+  };
+  path_mtu_entry path_mtus_[detail::max_path_mtus]{};
   std::uint16_t ip_id_ = 1;
   std::uint16_t port_counter_ = 0;
   io::ipv4_address probing_{};

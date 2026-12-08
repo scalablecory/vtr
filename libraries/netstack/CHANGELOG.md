@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- IPv4 path MTU discovery (RFC 1191), pulled forward from phase 9: DF on everything sent used to make any path under 1500 bytes a black hole. A validated "fragmentation needed" lowers a per-destination estimate (eight kept, aged after 10 minutes; floor 576) that TCP connections follow at once and UDP sends are checked against (`udp_error::mtu`); TCP black-hole detection lowers it when no ICMP comes. `stack::path_mtu(dst)`; stats `path_mtu_lowered`, `path_mtu_black_holes`, `path_mtu_clamped`, `path_mtu_expired`.
 - Fix: closing a listener left its half-open connections (and completed ones a full backlog had not taken) owned by no one, never reclaimed once they completed. They are now reset with the backlog.
 - Fix: an ICMP echo request larger than one frame (reassembled) got no reply; the reply is now truncated to one frame (RFC 1122 3.2.2.6).
 - Fix: a TCP writer woken for send room could find it taken by a write made before it resumed, and reported `canceled`. The stack now writes for the waiting writer when room appears.

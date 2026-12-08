@@ -267,7 +267,8 @@ void connection::open_passive(const segment& syn, seq iss, time::instant now) no
   rcv_nxt_ = syn.sequence + 1;
   rcv_read_ = rcv_nxt_;
   if (syn.mss)
-    mss_ = std::clamp(syn.mss, std::min(cfg_.min_mss, cfg_.mss), cfg_.mss);
+    mss_negotiated_ = std::clamp(syn.mss, std::min(cfg_.min_mss, cfg_.mss), cfg_.mss);
+  mss_ = std::min(mss_negotiated_, mss_path_);
   // Window scaling only if the peer offered it and we allow it (RFC 7323 2.2).
   if (cfg_.window_scaling && syn.wscale >= 0) {
     ws_offered_ = true;
@@ -402,7 +403,8 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
     rcv_nxt_ = s.sequence + 1;
     rcv_read_ = rcv_nxt_;
     if (s.mss)
-      mss_ = std::clamp(s.mss, std::min(cfg_.min_mss, cfg_.mss), cfg_.mss);
+      mss_negotiated_ = std::clamp(s.mss, std::min(cfg_.min_mss, cfg_.mss), cfg_.mss);
+    mss_ = std::min(mss_negotiated_, mss_path_);
     if (ws_offered_ && s.wscale >= 0) { // both sides offered: scaling is on (RFC 7323 2.2)
       snd_shift_ = static_cast<std::uint8_t>(s.wscale);
       rcv_shift_ = wanted_shift();
@@ -775,6 +777,25 @@ bool connection::on_icmp_error(io::error e, bool hard, seq quoted) noexcept {
   return true;
 }
 
+void connection::set_path_mtu(std::uint16_t mtu) noexcept {
+  constexpr std::uint16_t min_mss = 536; // RFC 1122 3.3.3: every host takes 576 bytes
+  const std::uint16_t path = std::max<std::uint16_t>(mtu > 40 ? mtu - 40 : 0, min_mss);
+  mss_path_ = path;
+  const std::uint16_t was = mss_;
+  if (state_ == state::closed || state_ == state::syn_sent || state_ == state::syn_received)
+    return; // applied when the MSS is negotiated
+  mss_ = std::min(mss_negotiated_, mss_path_);
+  if (mss_ < was) {
+    ++stats_.mss_decreases;
+    cc_.on_mss_decrease(was, mss_);
+    if (snd_nxt_ != snd_una_ && snd_una_ < data_end()) {
+      // The oversized segments were dropped on the path: send them again now, resized.
+      snd_nxt_ = snd_una_;
+      rtt_active_ = false; // Karn
+    }
+  }
+}
+
 void connection::on_timer(time::instant now) noexcept {
   if (now >= time_wait_deadline_) {
     enter_closed(std::nullopt);
@@ -810,6 +831,18 @@ void connection::on_timer(time::instant now) noexcept {
         return;
       }
       ++stats_.timeouts;
+      // A path that drops full-sized segments without the ICMP that would say so (RFC 2923
+      // 2.1): after repeated timeouts with such segments outstanding, send small ones.
+      constexpr std::uint16_t min_mss = 536;
+      if (!syn_state && cfg_.black_hole_timeouts > 0 && retries_ >= cfg_.black_hole_timeouts &&
+          mss_ > min_mss && flight() > min_mss) {
+        mss_path_ = min_mss;
+        cc_.on_mss_decrease(mss_, min_mss);
+        mss_ = min_mss;
+        mss_reduced_ = true;
+        ++stats_.mss_decreases;
+        ++stats_.black_holes;
+      }
       cc_.on_timeout(flight(), mss_);
       in_recovery_ = false;
       recover_ = snd_max_; // RFC 6582 3.2 step 4

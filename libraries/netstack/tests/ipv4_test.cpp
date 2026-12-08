@@ -6,6 +6,7 @@
 #include <cstring>
 #include <vector>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/io/stream_util.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/udp/udp.hpp>
 
@@ -373,6 +374,318 @@ TEST_CASE("netstack-ipv4: ICMP errors for TCP are checked against the window (RF
   CHECK_EQ(result, io::error::connection_refused);
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
+}
+
+namespace {
+// --- Path MTU (RFC 1191, RFC 4821) ----------------------------------------------------------
+// A router joining 10.0.0.0/24 and 10.0.1.0/24 (gateway .254 on each) on the shared segment.
+// Datagrams longer than `mtu` are not forwarded: with `icmp`, the source gets "fragmentation
+// needed" with next-hop MTU `reported` (0 is a router older than RFC 1191); without it the
+// path is a black hole. Hosts' MACs are 02:00:00:00:00:<last octet>.
+const io::mac_address router_mac{{0x02, 0, 0, 0, 0, 0xfe}};
+io::ipv4_address far(std::uint8_t d) { return io::ipv4_address::from_octets(10, 0, 1, d); }
+
+struct router {
+  sim::packet_port port;
+  fixed_buffer_pool<2048, 64> pool;
+  std::uint16_t mtu, reported;
+  bool icmp;
+  std::uint64_t forwarded = 0, dropped = 0, icmp_sent = 0;
+  std::uint16_t largest_forwarded = 0; // since reset_largest()
+  io::cancel_source stop;
+  sim_network* n;
+  router(sim_network& net, std::uint16_t m, bool i)
+      : port(net.seg, router_mac), mtu(m), reported(m), icmp(i), n(&net) {
+    net.ex.spawn(route(*this));
+  }
+  router(const router&) = delete;
+  router& operator=(const router&) = delete;
+  ~router() {
+    stop.request_cancel();
+    advance(*n, milliseconds(1));
+  }
+  static task<void> route(router& r) {
+    while (!r.stop.requested()) {
+      auto f = co_await r.port.receive(r.pool.try_acquire(), r.stop.token());
+      if (!f.status)
+        co_return;
+      r.on_frame(f.buffer.bytes());
+    }
+  }
+
+  static io::mac_address mac_of(io::ipv4_address a) {
+    return {{0x02, 0, 0, 0, 0, static_cast<std::uint8_t>(a.value & 0xff)}};
+  }
+  static io::ipv4_address gateway_for(io::ipv4_address a) { return {(a.value & ~0xffu) | 254}; }
+  void send(std::span<const std::byte> f) {
+    auto l = pool.try_acquire();
+    std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
+    (void)port.try_transmit(std::move(l));
+  }
+  void on_frame(std::span<const std::byte> f) {
+    auto eh = ethernet::parse(f);
+    if (!eh || eh->source == router_mac)
+      return;
+    if (eh->type == ethernet::type_arp) {
+      auto a = ethernet::parse_arp(f.subspan(ethernet::header_size));
+      if (!a || a->op != ethernet::arp_op::request || (a->target_ip.value & 0xff) != 254)
+        return;
+      std::vector<std::byte> r(60);
+      ethernet::write(r, {a->sender_mac, router_mac, ethernet::type_arp});
+      ethernet::write_arp(
+          std::span(r).subspan(ethernet::header_size),
+          {ethernet::arp_op::reply, router_mac, a->target_ip, a->sender_mac, a->sender_ip});
+      send(r);
+      return;
+    }
+    if (eh->type != ethernet::type_ipv4 || eh->destination != router_mac || f.size() < 34)
+      return;
+    auto ipb = f.subspan(ethernet::header_size);
+    const std::size_t ihl = (std::to_integer<std::size_t>(ipb[0]) & 0xf) * 4;
+    const std::uint16_t len = load_be16(ipb.data() + 2);
+    const io::ipv4_address src{load_be32(ipb.data() + 12)}, dst{load_be32(ipb.data() + 16)};
+    if (len > mtu) {
+      ++dropped;
+      if (icmp && (load_be16(ipb.data() + 6) & 0x4000) != 0) { // DF
+        std::vector<std::byte> body(8 + ihl + 8);
+        body[0] = std::byte{ip::icmp::dest_unreachable};
+        body[1] = std::byte{ip::icmp::fragmentation_needed};
+        store_be16(body.data() + 6, reported);
+        std::memcpy(body.data() + 8, ipb.data(), ihl + 8);
+        store_be16(body.data() + 2, ip::checksum(body));
+        send(icmp_frame(src, body));
+        ++icmp_sent;
+      }
+      return;
+    }
+    std::vector<std::byte> out(f.begin(), f.begin() + ethernet::header_size + len);
+    ethernet::write(out, {mac_of(dst), router_mac, ethernet::type_ipv4});
+    auto h = std::span(out).subspan(ethernet::header_size, ihl);
+    h[8] = std::byte(std::to_integer<std::uint8_t>(h[8]) - 1); // TTL
+    store_be16(h.data() + 10, 0);
+    store_be16(h.data() + 10, ip::checksum(h));
+    send(out);
+    ++forwarded;
+    largest_forwarded = std::max(largest_forwarded, len);
+  }
+  // An ICMP message from the gateway on `to`'s side.
+  std::vector<std::byte> icmp_frame(io::ipv4_address to, std::span<const std::byte> body) const {
+    std::vector<std::byte> f(14 + 20 + body.size());
+    ethernet::write(f, {mac_of(to), router_mac, ethernet::type_ipv4});
+    auto ipb = std::span(f).subspan(14);
+    ipb[0] = std::byte{0x45};
+    store_be16(ipb.data() + 2, static_cast<std::uint16_t>(20 + body.size()));
+    ipb[8] = std::byte{64};
+    ipb[9] = std::byte{ip::proto::icmp};
+    store_be32(ipb.data() + 12, gateway_for(to).value);
+    store_be32(ipb.data() + 16, to.value);
+    store_be16(ipb.data() + 10, ip::checksum(ipb.first(20)));
+    std::memcpy(ipb.data() + 20, body.data(), body.size());
+    return f;
+  }
+};
+
+// Host 10.0.0.1 (index 0) and host 10.0.1.2 (index 1), each behind the router.
+void add_routed_hosts(sim_network& n) {
+  n.add_host(1, ip::interface_config{addr(1), 24, addr(254)});
+  n.add_host(2, ip::interface_config{far(2), 24, far(254)});
+}
+
+task<void> accept_into(net::tcp_listener& l, net::tcp_stream* out) {
+  auto s = co_await l.accept();
+  if (s)
+    *out = std::move(*s);
+}
+task<void> connect_into(net::stack& st, io::ipv4_endpoint to, net::tcp_stream* out) {
+  auto s = co_await st.tcp_connect(to);
+  if (s)
+    *out = std::move(*s);
+}
+task<void> write_bytes(net::tcp_stream& s, std::size_t total) {
+  fixed_buffer_pool<2048, 16> pool;
+  for (std::size_t sent = 0; sent < total;) {
+    auto buf = pool.try_acquire();
+    buf.append(static_cast<std::uint32_t>(std::min<std::size_t>(1400, total - sent)));
+    auto w = co_await io::write_all(s, std::move(buf));
+    if (!w.status)
+      co_return;
+    sent += *w.status;
+  }
+}
+task<void> read_bytes(net::tcp_stream& s, std::size_t total, std::size_t* got) {
+  fixed_buffer_pool<2048, 16> pool;
+  while (*got < total) {
+    auto r = co_await s.read(pool.try_acquire());
+    if (!r.status || *r.status == 0)
+      co_return;
+    *got += *r.status;
+  }
+}
+task<void> send_sized(net::udp_socket& s, buffer_pool& pool, std::uint32_t size,
+                      io::ipv4_endpoint to, io::result<std::size_t>* out) {
+  auto b = pool.try_acquire();
+  b.append(size);
+  auto r = co_await s.send_to(std::move(b), to);
+  *out = r.status;
+}
+// Connects host 0 to host 1 port 80 through the router.
+task<void> open_pair(sim_network& n, net::tcp_stream* client, net::tcp_stream* server) {
+  auto l = n.hosts[1]->net.tcp_listen(80);
+  co_await when_all(accept_into(*l, server), connect_into(n.hosts[0]->net, {far(2), 80}, client));
+}
+// Sends `total` bytes from client to server; `got` counts what arrived.
+task<void> push(net::tcp_stream& client, net::tcp_stream& server, std::size_t total,
+                std::size_t* got) {
+  co_await when_all(write_bytes(client, total), read_bytes(server, total, got));
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: fragmentation needed lowers the path MTU; data resent at once") {
+  sim_network n(31);
+  add_routed_hosts(n);
+  router r(n, 1000, true);
+  auto& a = n.hosts[0]->net;
+  net::tcp_stream client, server;
+  REQUIRE(n.run(open_pair(n, &client, &server), seconds(5)));
+  CHECK_EQ(a.path_mtu(far(2)), 1500);
+  std::size_t got = 0;
+  const instant start = n.w.now();
+  REQUIRE(n.run(push(client, server, 30000, &got), seconds(30)));
+  CHECK_EQ(got, 30000u);
+  // Resent as soon as the ICMP arrived, not after the retransmission timeout (1 s).
+  CHECK(n.w.now() - start < milliseconds(100));
+  CHECK_EQ(a.path_mtu(far(2)), 1000);
+  CHECK_EQ(a.stats().path_mtu_lowered, 1u);
+  CHECK_EQ(a.stats().tcp_rto_expiries, 0u);
+  CHECK(r.dropped >= 1);
+  CHECK(r.icmp_sent >= 1);
+  CHECK(r.largest_forwarded <= 1000);
+  // A new connection to the same destination starts from the estimate: nothing dropped.
+  const auto dropped = r.dropped;
+  net::tcp_stream c2, s2;
+  REQUIRE(n.run(open_pair(n, &c2, &s2), seconds(5)));
+  got = 0;
+  REQUIRE(n.run(push(c2, s2, 10000, &got), seconds(30)));
+  CHECK_EQ(got, 10000u);
+  CHECK_EQ(r.dropped, dropped);
+}
+
+TEST_CASE("netstack-ipv4: a router without next-hop MTU walks the plateaus; floor 576") {
+  sim_network n(32);
+  add_routed_hosts(n);
+  router r(n, 600, true);
+  r.reported = 0; // pre-RFC 1191 router
+  auto& a = n.hosts[0]->net;
+  net::tcp_stream client, server;
+  REQUIRE(n.run(open_pair(n, &client, &server), seconds(5)));
+  std::size_t got = 0;
+  REQUIRE(n.run(push(client, server, 20000, &got), seconds(30)));
+  CHECK_EQ(got, 20000u);
+  // Down the plateaus below each quoted length (1492, 1006, 508), clamped to 576 (RFC 1191
+  // 7 table; RFC 8900 floor). A short segment can skip a plateau, so at least two steps.
+  CHECK_EQ(a.path_mtu(far(2)), 576);
+  CHECK(a.stats().path_mtu_lowered >= 2);
+  CHECK(a.stats().path_mtu_clamped >= 1);
+  CHECK(r.largest_forwarded <= 576);
+}
+
+TEST_CASE("netstack-ipv4: a path that drops large segments silently is detected (black hole)") {
+  sim_network n(33);
+  add_routed_hosts(n);
+  router r(n, 1000, false);
+  auto& a = n.hosts[0]->net;
+  net::tcp_stream client, server;
+  REQUIRE(n.run(open_pair(n, &client, &server), seconds(5)));
+  std::size_t got = 0;
+  REQUIRE(n.run(push(client, server, 20000, &got), seconds(60)));
+  CHECK_EQ(got, 20000u);
+  CHECK_EQ(a.stats().path_mtu_black_holes, 1u);
+  CHECK_EQ(a.path_mtu(far(2)), 576);
+  CHECK(r.icmp_sent == 0);
+  CHECK(r.largest_forwarded <= 576);
+}
+
+TEST_CASE("netstack-ipv4: forged fragmentation needed is ignored; UDP learns the path MTU") {
+  sim_network n(34);
+  add_routed_hosts(n);
+  router r(n, 1500, true);
+  auto& a = n.hosts[0]->net;
+  net::tcp_stream client, server;
+  REQUIRE(n.run(open_pair(n, &client, &server), seconds(5)));
+  std::size_t got = 0;
+  REQUIRE(n.run(push(client, server, 5000, &got), seconds(5)));
+  // An idle connection has nothing in flight: an error quoting any sequence number is
+  // forged or stale (RFC 5927 4.1), and must not shrink the path.
+  const auto local = client.local_endpoint();
+  auto quote = [&](io::ipv4_endpoint from, io::ipv4_endpoint to, std::uint8_t proto,
+                   std::uint32_t seq) {
+    std::vector<std::byte> body(8 + 28);
+    body[0] = std::byte{ip::icmp::dest_unreachable};
+    body[1] = std::byte{ip::icmp::fragmentation_needed};
+    store_be16(body.data() + 6, 300);
+    auto q = std::span(body).subspan(8);
+    q[0] = std::byte{0x45};
+    store_be16(q.data() + 2, 1500);
+    store_be16(q.data() + 6, 0x4000);
+    q[8] = std::byte{64};
+    q[9] = std::byte{proto};
+    store_be32(q.data() + 12, from.address.value);
+    store_be32(q.data() + 16, to.address.value);
+    store_be16(q.data() + 20, from.port);
+    store_be16(q.data() + 22, to.port);
+    store_be32(q.data() + 24, seq);
+    store_be16(body.data() + 2, ip::checksum(body));
+    return r.icmp_frame(from.address, body);
+  };
+  const auto ignored = a.stats().icmp_errors_ignored;
+  r.send(quote(local, {far(2), 80}, ip::proto::tcp, 12345));
+  advance(n, milliseconds(10));
+  CHECK_EQ(a.stats().icmp_errors_ignored, ignored + 1);
+  CHECK_EQ(a.path_mtu(far(2)), 1500);
+  CHECK_EQ(a.stats().path_mtu_lowered, 0u);
+  // UDP has no sequence to check: the error is taken, with the 576 floor, and reported.
+  auto s = a.udp_bind(5353);
+  REQUIRE(s.has_value());
+  r.send(quote({addr(1), 5353}, {far(2), 9}, ip::proto::udp, 0));
+  advance(n, milliseconds(10));
+  CHECK_EQ(a.path_mtu(far(2)), 576);
+  CHECK_EQ(a.stats().path_mtu_clamped, 1u);
+  auto e = s->take_error();
+  REQUIRE(e.has_value());
+  CHECK_EQ(e->code, ip::icmp::fragmentation_needed);
+  CHECK_EQ(e->mtu, 576);
+  // A datagram over the path MTU is refused (DF is set; it would be dropped on the way).
+  fixed_buffer_pool<2048, 4> pool;
+  io::result<std::size_t> big{0}, small{0};
+  REQUIRE(n.run(send_sized(*s, pool, 1000, {far(2), 9}, &big), seconds(1)));
+  REQUIRE(n.run(send_sized(*s, pool, 500, {far(2), 9}, &small), seconds(1)));
+  CHECK(!big.has_value() && big.error() == io::error::message_too_long);
+  CHECK(small.has_value());
+}
+
+TEST_CASE("netstack-ipv4: a lowered path MTU ages out and grows back (RFC 1191 6.3)") {
+  sim_network n(35);
+  add_routed_hosts(n);
+  router r(n, 1000, true);
+  auto& a = n.hosts[0]->net;
+  net::tcp_stream client, server;
+  REQUIRE(n.run(open_pair(n, &client, &server), seconds(5)));
+  std::size_t got = 0;
+  REQUIRE(n.run(push(client, server, 10000, &got), seconds(30)));
+  CHECK_EQ(a.path_mtu(far(2)), 1000);
+  // The path gets better; after 10 minutes the estimate is dropped and the same connection
+  // sends full-sized segments again.
+  r.mtu = 1500;
+  advance(n, seconds(599));
+  CHECK_EQ(a.path_mtu(far(2)), 1000);
+  advance(n, seconds(2));
+  CHECK_EQ(a.path_mtu(far(2)), 1500);
+  CHECK_EQ(a.stats().path_mtu_expired, 1u);
+  r.largest_forwarded = 0;
+  got = 0;
+  REQUIRE(n.run(push(client, server, 10000, &got), seconds(30)));
+  CHECK_EQ(got, 10000u);
+  CHECK_EQ(r.largest_forwarded, 1500);
 }
 
 TEST_CASE("netstack-ipv4: IGMP reports, delayed query responses, suppression and leave") {

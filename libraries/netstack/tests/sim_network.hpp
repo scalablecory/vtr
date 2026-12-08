@@ -64,10 +64,14 @@ public:
   }
 
   sim_host& add_host(std::uint8_t last_octet, bool configured = true) {
-    io::mac_address mac{{0x02, 0, 0, 0, 0, last_octet}};
     ip::interface_config ipc{};
     if (configured)
       ipc = {addr(last_octet), 24, {}};
+    return add_host(last_octet, ipc);
+  }
+  // A host with MAC 02:00:00:00:00:`last_octet` and its own address, prefix and gateway.
+  sim_host& add_host(std::uint8_t last_octet, ip::interface_config ipc) {
+    io::mac_address mac{{0x02, 0, 0, 0, 0, last_octet}};
     hosts.push_back(std::make_unique<sim_host>(seg, time::clock_ref(clock), mac, ipc, last_octet));
     auto& h = *hosts.back();
     h.loop_running = true;

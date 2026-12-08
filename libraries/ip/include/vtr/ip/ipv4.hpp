@@ -217,7 +217,21 @@ struct error_info {
   io::ipv4_address original_destination{};
   std::uint8_t protocol = 0;
   std::span<const std::byte> transport{}; // at least 8 bytes of the quoted transport header
+  // Fragmentation needed (type 3 code 4): the next-hop MTU (RFC 1191 4; zero from routers
+  // older than RFC 1191), and the quoted datagram's total length, for the plateau table.
+  std::uint16_t next_hop_mtu = 0;
+  std::uint16_t quoted_length = 0;
 };
+
+// RFC 1191 7: the next MTU below `length` in the plateau table, for a "fragmentation
+// needed" without a next-hop MTU. 68 below the smallest plateau.
+constexpr std::uint16_t plateau_below(std::uint16_t length) noexcept {
+  constexpr std::uint16_t table[] = {32000, 17914, 8166, 4352, 2002, 1492, 1006, 508, 296, 68};
+  for (const std::uint16_t p : table)
+    if (p < length)
+      return p;
+  return 68;
+}
 // Parses an ICMP error message body `d` (the ICMP header and quote). nullopt if it is not an
 // error, is truncated, or quotes less than the IP header plus 8 bytes.
 inline std::optional<error_info> parse_error(std::span<const std::byte> d,
@@ -240,6 +254,9 @@ inline std::optional<error_info> parse_error(std::span<const std::byte> d,
   e.original_source = {load_be32(q.data() + 12)};
   e.original_destination = {load_be32(q.data() + 16)};
   e.transport = q.subspan(ihl);
+  e.quoted_length = load_be16(q.data() + 2);
+  if (type == dest_unreachable && e.code == fragmentation_needed)
+    e.next_hop_mtu = load_be16(d.data() + 6);
   return e;
 }
 } // namespace icmp

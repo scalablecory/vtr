@@ -25,6 +25,15 @@ immediate for every second full segment and for anything out of order), window s
 offered, keep-alive off (2 h idle, 75 s interval, 9 probes when on). `set_nodelay`,
 `set_quickack` and `set_keepalive` change them on a live connection.
 
+The effective send MSS is the smaller of the negotiated MSS and the path's
+(`set_path_mtu(mtu)` from the host, `mtu - 40`, never below 536). A decrease resends what is
+in flight at once and scales cwnd and ssthresh to the same number of segments; an increase
+restores up to the negotiated MSS. After `black_hole_timeouts` (2) retransmission timeouts
+in a row with more than 536 bytes in flight, the connection drops to 536 on its own and
+reports it once through `take_mss_reduction()`, for the host to share with other
+connections to the same destination. `connection_stats::mss_decreases` and
+`black_holes` count both.
+
 ## Ownership and allocation
 No allocation: each connection works in two caller-provided spans (receive and send rings),
 which are its independent memory budget. The receive ring bounds the advertised window and
@@ -47,7 +56,8 @@ the oldest half-open connection instead, decision 0022).
 reordering, targeted drops, wraparound, zero windows, aborts and timeouts; window scale
 negotiation (both, one side) with a 600 kB transfer over 256 KiB windows; Nagle with and
 without nodelay; delayed, every-second and quick ACKs; immediate duplicate ACKs; the
-challenge ACK budget and unacceptable ACKs; urgent marks; keep-alive probing and abort.
+challenge ACK budget and unacceptable ACKs; urgent marks; keep-alive probing and abort;
+a path MTU decrease mid-transfer and a path that silently drops large segments.
 SYN flood eviction is tested at the stack level (`netstack_ipv4_test`).
 
 ## Benchmarks
