@@ -50,6 +50,10 @@ struct server_config {
   // After an accept that failed for want of a resource (descriptors, slots, buffers), the
   // accept loop waits this long before trying again: a failure is not a reason to spin.
   time::duration accept_backoff = time::milliseconds(100);
+  // A connection over max_connections gets a 503 before it is closed. The write is done
+  // by the accept loop itself, so it is bounded by this (it normally completes at once:
+  // a new connection's send buffer is empty).
+  time::duration reject_timeout = time::milliseconds(100);
   // Where each connection's coroutine frames come from (the server's own, not a streaming
   // handler's): nullptr is the profile default. A frame_pool_set sized for the connections
   // makes them bounded and O(1) (see the README for frames per request).
@@ -267,9 +271,10 @@ concept handler = requires(H& h, const request& rq, response& rs) { h(rq, rs); }
 struct server_stats {
   std::uint64_t connections = 0, requests = 0, bad_requests = 0, timeouts = 0,
                 rejected_connections = 0, pipelined = 0, streamed = 0,
-                accept_errors = 0, // accepts that failed (not by stop or a peer's abort)
-      timer_failures = 0;          // reads and sends failed: their deadline could not be armed
-  std::uint64_t active = 0;        // connections being served now
+                oversized_heads = 0, // responses whose head did not fit: answered with 500
+      accept_errors = 0,             // accepts that failed (not by stop or a peer's abort)
+      timer_failures = 0;            // reads and sends failed: their deadline could not be armed
+  std::uint64_t active = 0;          // connections being served now
 };
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler>
@@ -609,7 +614,8 @@ public:
       if (head_sent_)
         return true;
       head_sent_ = true;
-      return c_->write_head(l, *this, kind_, content_length, keep());
+      head_failed_ = !c_->write_head(l, *this, kind_, content_length, keep());
+      return !head_failed_;
     }
     static void frame_chunk(vtr::lease& l) noexcept {
       char hex[16];
@@ -660,6 +666,7 @@ public:
     body_kind kind_ = body_kind::length;
     bool keep_ = true, head_only_, http10_, started_ = false, head_sent_ = false, finished_ = false,
          failed_ = false;
+    bool head_failed_ = false; // the head did not fit: nothing went out, a 500 can still go
   };
 
 private:
@@ -842,8 +849,15 @@ private:
     const bool no_body = is_head || rs.empty_content();
     if (rs.forwarded_ || no_body)
       out.clear(out.headroom()); // fields describe the body that GET would send
-    if (!write_head(out, rs, body_kind::length, length, keep))
+    if (!write_head(out, rs, body_kind::length, length, keep)) {
+      // The handler's fields do not fit the head's room: say so rather than drop the
+      // connection without a word. The response buffer goes back first, for the error.
+      ++stats_->oversized_heads;
+      rs.forwarded_.release();
+      out = {};
+      co_await send_error(500, "response head too large", &in);
       co_return false;
+    }
     if (!co_await send(std::move(out)))
       co_return false;
     if (rs.forwarded_ && !no_body && rs.forwarded_.size()) {
@@ -873,6 +887,11 @@ private:
     response_stream out(this, head.method == "HEAD", head.version_minor == 0);
     out.keep_ = head.keep_alive && !last_;
     co_await h_->stream(head, body, out);
+    if (out.head_failed_) {
+      ++stats_->oversized_heads;
+      co_await send_error(500, "response head too large");
+      co_return false;
+    }
     // The handler may stop reading early: the rest of the body is read and discarded so the
     // next request can be found, unless the client still waits for 100 Continue (then it
     // never sent the body and the connection closes). A failed body is answered here if
@@ -953,8 +972,12 @@ private:
       put("\r\nDate: ");
       put({date, sizeof date});
     }
-    put("\r\nContent-Type: ");
-    put(rs.content_type);
+    // 1xx, 204 and 304 have no content to describe (RFC 9110 15.4.5: a 304 carries only the
+    // listed metadata), so no Content-Type either.
+    if (!rs.without_content()) {
+      put("\r\nContent-Type: ");
+      put(rs.content_type);
+    }
     if (rs.without_content()) {
       // no framing fields
     } else if (rs.status == 205) {
@@ -1055,7 +1078,8 @@ vtr::task<void> serve_connection(Stream s, Timers& t, buffer_pool& conn_pool,
 }
 
 // Accept loop. `Spawner` starts a task without awaiting it (exec::task_scope, the executor).
-// At most `max_connections` are served at once; further connections are closed at once.
+// At most `max_connections` are served at once; a further connection gets a 503 (with
+// Retry-After: 1) and is closed.
 // `stats` must outlive every connection task (it counts them).
 template <class Spawner>
 concept spawner = requires(Spawner& s, vtr::task<void> t) { s.spawn(std::move(t)); };
@@ -1089,8 +1113,25 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
       continue;
     }
     if (stats.active >= max_connections) {
+      // Tell the client why rather than closing without a word (RFC 9110 15.6.4). No
+      // frame is needed: the write is awaited here, under a short deadline.
       ++stats.rejected_connections;
-      s->close();
+      static constexpr std::string_view busy = "HTTP/1.1 503 Service Unavailable\r\n"
+                                               "Content-Length: 0\r\n"
+                                               "Retry-After: 1\r\n"
+                                               "Connection: close\r\n\r\n";
+      vtr::lease reply = resp_pool.try_acquire(0);
+      if (reply.capacity() >= busy.size()) {
+        std::memcpy(reply.append(static_cast<std::uint32_t>(busy.size())).data(), busy.data(),
+                    busy.size());
+        io::cancel_source src;
+        typename Timers::deadline dl(t, src, t.now() + cfg.reject_timeout);
+        if (dl.active())
+          (void)co_await s->write(std::move(reply), src.token());
+        else
+          ++stats.timer_failures;
+      }
+      s->close(); // orderly: nothing was read yet, so the 503 goes out before the FIN
       continue;
     }
     // Responses are written whole, so Nagle only delays them (decision 0022); streams

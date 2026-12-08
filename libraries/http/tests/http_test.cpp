@@ -189,6 +189,10 @@ struct echo_handler {
       rs.status = 304;
     if (rq.path() == "/reset")
       rs.status = 205;
+    if (rq.path() == "/bighead") { // more fields than the head's 512 bytes hold
+      static const std::string big(600, 'v');
+      rs.add_field("X-Big", big);
+    }
     rs.add_field("X-Path", rq.path());
     rs.write(rq.method());
     rs.write(" ");
@@ -841,6 +845,8 @@ TEST_CASE("http: 204 and 304 responses carry no content or framing fields") {
   const std::string first_two = reply.substr(0, third);
   CHECK(first_two.find("Content-Length") == std::string::npos);
   CHECK(first_two.find("Transfer-Encoding") == std::string::npos);
+  CHECK(first_two.find("Content-Type") == std::string::npos); // nothing to describe
+  CHECK(reply.substr(third).find("\r\nContent-Type: ") != std::string::npos);
   CHECK(first_two.find("GET") == std::string::npos); // no body
   CHECK(reply.substr(second).find("\r\n\r\nHTTP/1.1 200") != std::string::npos);
   CHECK(reply.ends_with("GET /x 0 "));
@@ -864,6 +870,62 @@ TEST_CASE("http: 204 and 304 responses carry no content or framing fields") {
   CHECK(streamed.substr(0, next).find("dropped") == std::string::npos);
   CHECK(streamed.substr(0, next).find("Transfer-Encoding") == std::string::npos);
   CHECK(streamed.substr(0, next).ends_with("\r\n\r\n"));
+}
+
+namespace {
+// Hands out queued server ends, then reports the listener closed (which ends serve()).
+struct queue_listener {
+  using stream_type = sim::stream;
+  std::vector<sim::stream> queued;
+  io::testing::ready<io::result<sim::stream>> accept(io::cancel_token = {}) {
+    if (queued.empty())
+      return {std::unexpected(io::error::closed)};
+    sim::stream s = std::move(queued.front());
+    queued.erase(queued.begin());
+    return {std::move(s)};
+  }
+  io::ipv4_endpoint local_endpoint() const noexcept { return {}; }
+};
+static_assert(io::stream_listener<queue_listener>);
+
+task<void> over_capacity(fixture& f, std::string* first, std::string* second) {
+  auto [c1, s1] = sim::make_stream_pair(f.b);
+  auto [c2, s2] = sim::make_stream_pair(f.b);
+  queue_listener l;
+  l.queued.push_back(std::move(s1));
+  l.queued.push_back(std::move(s2));
+  co_await http::serve(l, f.ex, f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg, f.stats, 1,
+                       f.stop.token());
+  // The first connection is being served (it waits for a request); the second was over
+  // the limit of one.
+  co_await read_all(f, c2, second, seconds(5));
+  co_await send_text(c1, f.client_pool.try_acquire(), "GET / HTTP/1.1\r\nHost: a\r\n\r\n");
+  (void)c1.shutdown_write();
+  co_await read_all(f, c1, first, seconds(5));
+}
+} // namespace
+
+TEST_CASE("http: a connection over the limit gets 503 before it is closed") {
+  // It was closed without a response: the client could not tell overload from a fault.
+  fixture f;
+  std::string first, second;
+  REQUIRE(f.run(over_capacity(f, &first, &second), seconds(30)));
+  CHECK_EQ(f.stats.rejected_connections, 1u);
+  CHECK(second.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
+  CHECK(second.find("\r\nRetry-After: 1\r\n") != std::string::npos);
+  CHECK(second.find("\r\nConnection: close\r\n") != std::string::npos);
+  CHECK(first.starts_with("HTTP/1.1 200 OK\r\n")); // the one being served is unaffected
+}
+
+TEST_CASE("http: a response head that does not fit is answered with 500, not dropped") {
+  // The connection closed without a word when the handler's fields overflowed the head.
+  fixture f;
+  std::string reply;
+  REQUIRE(f.run(exchange(f, "GET /bighead HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
+  CHECK(reply.starts_with("HTTP/1.1 500 Internal Server Error\r\n"));
+  CHECK(reply.find("response head too large") != std::string::npos);
+  CHECK(reply.find("X-Big") == std::string::npos);
+  CHECK_EQ(f.stats.oversized_heads, 1u);
 }
 
 namespace {

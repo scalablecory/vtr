@@ -381,9 +381,15 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       exchanges ("polling an interrupt source with nothing raised does not exchange",
       behaviour only: the load cannot be observed from a test). The UEFI ISR bounds
       its vectors itself (`isr.cpp`).
-- [ ] **Over-capacity connections** are closed without a 503 (`server.hpp:1047`); a
+- [x] **Over-capacity connections** are closed without a 503 (`server.hpp:1047`); a
       response head over 512 bytes drops the connection silently (`:892`);
-      `Content-Type` is sent with 204 and 304.
+      `Content-Type` is sent with 204 and 304. Done 2026-12-08. The accept loop writes
+      `503` with `Retry-After: 1` under `server_config::reject_timeout` (100 ms; it
+      needs no frame), then closes. An oversized head, buffered or streamed, is answered
+      with 500 and counted (`oversized_heads`, in `/stats`). 1xx, 204 and 304 carry no
+      `Content-Type`. Tests: "a connection over the limit gets 503 before it is closed",
+      "a response head that does not fit is answered with 500, not dropped", and "204
+      and 304 responses carry no content or framing fields" (extended).
 
 ## 4. Platform robustness (x86-64 UEFI, on QEMU)
 

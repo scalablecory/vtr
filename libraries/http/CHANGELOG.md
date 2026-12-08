@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- A connection over `max_connections` gets `503 Service Unavailable` with `Retry-After: 1` before it is closed (it was closed without a response); `server_config::reject_timeout` bounds that write.
+- A response head over 512 bytes is answered with 500 and counted in stat `oversized_heads` (the connection was dropped without a word).
+- No `Content-Type` with 1xx, 204 and 304 responses.
+
 - `server_config::frames`: the server's coroutine frames (each connection and request, and the connection's outermost frame in `serve()`) come from this resource instead of the general allocator.
 - Fix: `serve()` retried every failed accept at once, so a closed listener or exhausted descriptors spun the core. It now stops on a closed listener and backs off `server_config::accept_backoff` (100 ms) after a resource failure; stat `accept_errors`.
 - Fix: a read or send whose deadline could not be armed (timer heap full) went ahead without it, so a slow sender or a peer that never reads could hold the connection for ever. It now fails, closing the connection; stat `timer_failures`.

@@ -22,7 +22,10 @@ concepts: no executor, TCP, `uring`, TLS or platform code.
   peer that aborted) or is waited out for `server_config::accept_backoff` (a resource
   failure), counted in `accept_errors`; it never spins. Keep-alive, pipelining, HEAD, `Expect: 100-continue`, absolute head and body
   deadlines (slow senders cannot extend them), idle timeout, graceful lingering close, and a
-  connection cap. An overlong request target gets 414, an invalid Host 400, and an
+  connection cap (a connection over it gets 503 with `Retry-After: 1`, written by the accept
+  loop under `server_config::reject_timeout`). A response whose fields overflow the head's
+  512 bytes is answered with 500 and counted in `oversized_heads`; 1xx, 204 and 304 carry
+  no `Content-Type`. An overlong request target gets 414, an invalid Host 400, and an
   absolute-form target's authority replaces Host. 1xx, 204 and 304 responses go without
   content or framing fields, 205 with `Content-Length: 0`. Requirement-level status:
   `research/protocols/compliance/rfc9110.md` and `rfc9112.md`.
