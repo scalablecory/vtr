@@ -40,5 +40,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0021](0021-entropy-and-secrets.md) | Entropy sources, secrets and keyed hashing | accepted |
 | [0022](0022-m1b-scope.md) | M1b scope and network policies | accepted |
 | [0023](0023-m1b-performance-targets.md) | M1b performance targets | accepted (first cut) |
+| [0024](0024-library-sub-areas.md) | Library sub-areas | proposed |
 
 Records are added to this index as they land.
