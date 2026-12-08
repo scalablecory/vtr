@@ -1,8 +1,11 @@
+#include <sys/wait.h>
+#include <unistd.h>
 #include <vtr/testing/testing.hpp>
 #include <vtr/time/timer_heap.hpp>
 
 #include <algorithm>
 #include <random>
+#include <type_traits>
 #include <vector>
 
 using namespace vtr::time;
@@ -10,50 +13,255 @@ using namespace vtr::time;
 static_assert(sizeof(timer_node) == 16);
 static_assert(sizeof(duration) == 8 && sizeof(instant) == 8);
 
-TEST_CASE("time: arithmetic and saturation") {
+namespace {
+// Runs `f` in a child process; true if it ended other than by a clean exit (a panic).
+// `f` calls survived() right after the step that should panic.
+[[noreturn]] void survived() { ::_exit(0); }
+template <class F>
+bool dies(F f) {
+  const ::pid_t pid = ::fork();
+  if (pid == 0) {
+    f();
+    ::_exit(0);
+  }
+  int status = 0;
+  ::waitpid(pid, &status, 0);
+  return !(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+} // namespace
+
+// duration and instant
+
+TEST_CASE("time: unit constructors and counts") {
+  static_assert(nanoseconds(7).ns == 7);
+  static_assert(microseconds(3).ns == 3'000);
+  static_assert(milliseconds(3).ns == 3'000'000);
+  static_assert(seconds(3).ns == 3'000'000'000);
+  CHECK_EQ(seconds(2).count_ms(), 2000);
+  CHECK_EQ(milliseconds(5).count_us(), 5000);
+  CHECK_EQ(microseconds(1999).count_ms(), 1); // truncates toward zero
+  CHECK_EQ(nanoseconds(-1999).count_us(), -1);
+  CHECK(duration::zero() == nanoseconds(0));
+  CHECK(duration{} == duration::zero());
+}
+
+TEST_CASE("time: duration arithmetic and ordering") {
+  duration d = milliseconds(10);
+  CHECK(d + milliseconds(5) == milliseconds(15));
+  CHECK(d - milliseconds(15) == milliseconds(-5)); // signed
+  CHECK(d * 3 == milliseconds(30));
+  CHECK(d / 4 == microseconds(2500));
+  d += seconds(1);
+  CHECK(d == milliseconds(1010));
+  d -= milliseconds(10);
+  CHECK(d == seconds(1));
+  CHECK(milliseconds(1) < seconds(1));
+  CHECK(milliseconds(-1) < duration::zero());
+  CHECK(duration::max() > seconds(1'000'000'000));
+}
+
+TEST_CASE("time: instant plus a duration saturates at max, which means never") {
   instant t{100};
   CHECK((t + milliseconds(1)).ns == 1'000'100);
   CHECK((t + duration::max()) == instant::max());
+  CHECK((instant::max() + nanoseconds(1)) == instant::max());
+  CHECK((instant{instant::max().ns - 5} + nanoseconds(5)) == instant::max());
+  CHECK((instant{instant::max().ns - 5} + nanoseconds(4)).ns == instant::max().ns - 1);
+  instant u{100};
+  u += duration::max();
+  CHECK(u == instant::max());
+  CHECK((t + nanoseconds(-40)) == instant{60}); // negative durations move back
+}
+
+TEST_CASE("time: instant differences, subtraction and the epoch") {
   CHECK((instant{5} - instant{2}) == nanoseconds(3));
-  CHECK(seconds(2).count_ms() == 2000);
+  CHECK((instant{2} - instant{5}) == nanoseconds(-3));
+  CHECK((instant{50} - milliseconds(0)) == instant{50});
+  CHECK((instant{50} - nanoseconds(20)) == instant{30});
+  CHECK(instant{42}.since_epoch() == nanoseconds(42));
+  CHECK(instant::min() == instant{});
+  CHECK(instant::min() < instant{1});
+  CHECK(instant{1} < instant::max());
 }
 
-TEST_CASE("time: heap orders, erases and bounds") {
-  fixed_timer_heap<64> h;
-  std::vector<timer_node> nodes(64);
-  std::mt19937 rng(1);
-  for (auto& n : nodes) {
-    n.when = instant{static_cast<std::int64_t>(rng() % 1000)};
-    REQUIRE(h.insert(n));
+namespace {
+struct counting_clock {
+  std::int64_t t = 0;
+  int reads = 0;
+  instant now() noexcept {
+    ++reads;
+    return instant{t};
   }
-  timer_node extra;
-  CHECK(!h.insert(extra));
-  // Erase every third.
-  for (std::size_t i = 0; i < nodes.size(); i += 3)
-    h.erase(nodes[i]);
-  std::int64_t last = -1;
-  std::size_t popped = 0;
-  while (auto* n = h.pop_expired(instant{1000})) {
-    CHECK(n->when.ns >= last);
-    CHECK(!n->armed());
-    last = n->when.ns;
-    ++popped;
-  }
-  CHECK_EQ(popped, 64u - 22u);
+};
+struct not_a_clock {
+  std::int64_t now() { return 0; }
+};
+} // namespace
+
+TEST_CASE("time: clock_ref reads the clock it refers to, once per call") {
+  static_assert(clock<counting_clock>);
+  static_assert(!clock<not_a_clock>);
+  counting_clock c;
+  clock_ref r(c);
+  c.t = 7;
+  CHECK(r.now() == instant{7});
+  c.t = 9;
+  clock_ref copy = r; // a copy refers to the same clock
+  CHECK(copy.now() == instant{9});
+  CHECK_EQ(c.reads, 2);
+  static_assert(std::is_trivially_copyable_v<clock_ref>);
+}
+
+// timer_heap
+
+TEST_CASE("time: an empty heap has no deadline and pops nothing") {
+  fixed_timer_heap<4> h;
   CHECK(h.empty());
+  CHECK_EQ(h.size(), 0u);
+  CHECK_EQ(h.capacity(), 4u);
   CHECK(h.next() == instant::max());
+  CHECK(h.pop_expired(instant::max()) == nullptr);
 }
 
-TEST_CASE("time: pop_expired respects now") {
+TEST_CASE("time: insert arms a node; next is the earliest deadline") {
+  fixed_timer_heap<4> h;
+  timer_node a, b, c;
+  CHECK(!a.armed());
+  a.when = instant{30};
+  b.when = instant{10};
+  c.when = instant{20};
+  REQUIRE(h.insert(a));
+  CHECK(a.armed());
+  CHECK(h.next() == instant{30});
+  REQUIRE(h.insert(b));
+  CHECK(h.next() == instant{10});
+  REQUIRE(h.insert(c));
+  CHECK(h.next() == instant{10});
+  CHECK_EQ(h.size(), 3u);
+}
+
+TEST_CASE("time: pop_expired returns only nodes due at now, earliest first") {
   fixed_timer_heap<4> h;
   timer_node a, b;
   a.when = instant{10};
   b.when = instant{20};
   REQUIRE(h.insert(b));
   REQUIRE(h.insert(a));
-  CHECK(h.next() == instant{10});
   CHECK(h.pop_expired(instant{5}) == nullptr);
-  CHECK(h.pop_expired(instant{15}) == &a);
+  CHECK(h.pop_expired(instant{9}) == nullptr);
+  CHECK(h.pop_expired(instant{10}) == &a); // due exactly at its deadline
+  CHECK(!a.armed());
   CHECK(h.pop_expired(instant{15}) == nullptr);
   CHECK(h.pop_expired(instant{20}) == &b);
+  CHECK(h.empty());
+}
+
+TEST_CASE("time: a full heap refuses an insert and leaves the node unarmed") {
+  fixed_timer_heap<2> h;
+  timer_node a, b, c;
+  REQUIRE(h.insert(a));
+  REQUIRE(h.insert(b));
+  CHECK(!h.insert(c));
+  CHECK(!c.armed());
+  CHECK_EQ(h.size(), 2u);
+  h.erase(a);
+  CHECK(h.insert(c)); // room again after an erase
+}
+
+TEST_CASE("time: erasing the root, a middle node or the last node keeps the order") {
+  for (std::size_t victim = 0; victim < 7; ++victim) {
+    fixed_timer_heap<8> h;
+    timer_node n[7];
+    for (std::size_t i = 0; i < 7; ++i) {
+      n[i].when = instant{static_cast<std::int64_t>(10 * (i + 1))};
+      REQUIRE(h.insert(n[i]));
+    }
+    h.erase(n[victim]);
+    CHECK(!n[victim].armed());
+    std::int64_t last = -1;
+    std::size_t popped = 0;
+    while (auto* p = h.pop_expired(instant::max())) {
+      CHECK(p != &n[victim]);
+      CHECK(p->when.ns > last);
+      last = p->when.ns;
+      ++popped;
+    }
+    CHECK_EQ(popped, 6u);
+  }
+}
+
+TEST_CASE("time: equal deadlines all pop, and a popped node can be inserted again") {
+  fixed_timer_heap<4> h;
+  timer_node a, b, c;
+  a.when = b.when = c.when = instant{5};
+  REQUIRE(h.insert(a));
+  REQUIRE(h.insert(b));
+  REQUIRE(h.insert(c));
+  int popped = 0;
+  while (h.pop_expired(instant{5}))
+    ++popped;
+  CHECK_EQ(popped, 3);
+  a.when = instant{8};
+  REQUIRE(h.insert(a));
+  CHECK(h.next() == instant{8});
+}
+
+TEST_CASE("time: random inserts and erases pop in the order of a sorted model") {
+  fixed_timer_heap<64> h;
+  std::vector<timer_node> nodes(64);
+  std::mt19937 rng(1);
+  for (int round = 0; round < 50; ++round) {
+    std::vector<timer_node*> model;
+    for (auto& n : nodes) {
+      n.when = instant{static_cast<std::int64_t>(rng() % 1000)};
+      REQUIRE(h.insert(n));
+      model.push_back(&n);
+    }
+    for (std::size_t i = 0; i < nodes.size(); ++i)
+      if (rng() % 3 == 0) {
+        h.erase(nodes[i]);
+        std::erase(model, &nodes[i]);
+      }
+    CHECK_EQ(h.size(), model.size());
+    std::ranges::stable_sort(model, {}, [](timer_node* n) { return n->when; });
+    const instant cut{500};
+    for (auto* expected : model) {
+      if (expected->when > cut)
+        break;
+      auto* got = h.pop_expired(cut);
+      REQUIRE(got != nullptr);
+      CHECK(got->when == expected->when); // ties may come in any order
+    }
+    CHECK(h.pop_expired(cut) == nullptr);
+    while (h.pop_expired(instant::max()) != nullptr) {
+    }
+    CHECK(h.empty());
+  }
+}
+
+TEST_CASE("time: inserting an armed node panics") {
+  CHECK(dies([] {
+    fixed_timer_heap<4> h;
+    timer_node a;
+    (void)h.insert(a);
+    (void)h.insert(a); // panics
+    survived();
+  }));
+}
+
+TEST_CASE("time: erasing an unarmed node or another heap's node panics") {
+  CHECK(dies([] {
+    fixed_timer_heap<4> h;
+    timer_node a;
+    h.erase(a); // panics
+    survived();
+  }));
+  CHECK(dies([] {
+    fixed_timer_heap<4> h, other;
+    timer_node a, b;
+    (void)h.insert(a);
+    (void)other.insert(b);
+    h.erase(b); // b's index 0 is a's slot here: panics
+    survived();
+  }));
 }
