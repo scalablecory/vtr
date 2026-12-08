@@ -19,6 +19,14 @@ mapped bytes. Failure is `alloc_error::out_of_memory`, never an exception. A sys
 call per allocation: meant for coarse regions (pools, arenas), not per-object use. Not
 cancellable; single owner.
 
+## Limits and frames
+None of its own: the process's address space and `RLIMIT_AS`. No coroutines, no frames.
+
+## Known hazards
+- **A system call per allocation.** Each `allocate` maps and each `deallocate` unmaps;
+  used per object it is slow and fragments the address space. Use it for coarse regions
+  (pools, arenas).
+
 ## Not supported
 
 - Huge pages, NUMA placement, locked (`mlock`) memory.

@@ -20,6 +20,15 @@ storage span given at construction; `insert` returns false when full, and nothin
 allocates. Single owner, no synchronization. Arithmetic on `duration` and `instant`
 saturates instead of overflowing (`instant::max()` is "never"). Header-only.
 
+## Limits and frames
+A `timer_heap` holds as many nodes as its storage span (`insert` fails when full).
+`duration` and `instant` are signed 64-bit nanoseconds (about 292 years either way),
+saturating at the ends. No coroutines, no frames, no allocation.
+
+## Known hazards
+- **A node destroyed while in the heap corrupts it.** The heap does not own its nodes;
+  owners erase them first (the executor's timers do, in their destructors).
+
 ## Not supported
 
 - Wall-clock (calendar) time and time zones: compositions with a wall clock supply it

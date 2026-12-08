@@ -31,6 +31,16 @@ cores (atomic count); the bytes it views are immutable.
 Header-only; the atomic counter is only instantiated when `shared_slice` is used. Sizes
 asserted in `tests/buffer_test.cpp`.
 
+## Limits and frames
+Sizes, offsets and capacities are 32-bit: a lease or slice covers at most 4 GiB − 1
+bytes (`lease::borrow` asserts it). A `chain<Slice, N>` and an `io_vector<N>` hold N
+segments inline. No coroutines, no frames, no allocation.
+
+## Known hazards
+- **Borrowed spans outlive nothing.** `bytes()`, `spare()` and slice views are invalid
+  once the lease or slice is released, moved or shared; nothing detects a use after
+  that (ASan does, in the tests).
+
 ## Not supported
 
 - Growing a lease or slice (capacity is fixed by its storage).

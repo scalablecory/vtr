@@ -15,6 +15,16 @@ Footprint gate: `random-linux_footprint`
 ## Ownership, cancellation, allocation
 Stateless; no allocation. `fill()` may block in early boot only.
 
+## Limits and frames
+None: `getrandom` until the request is filled (retried on interruption and short
+reads). No coroutines, no frames,
+no allocation.
+
+## Known hazards
+- **Early boot may block.** `getrandom` without `GRND_NONBLOCK` waits until the kernel's
+  pool is initialized; a process started that early stalls there rather than run with a
+  weak seed.
+
 ## Not supported
 `GRND_NONBLOCK` and `GRND_RANDOM`; kernels before 3.17.
 

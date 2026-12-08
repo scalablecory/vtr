@@ -58,6 +58,18 @@ Single issuer: one thread per ring.
 The op table (1024 slots) is inline in the ring; the TAP device allocates one small shared
 block for in-flight accounting.
 
+Fixed limits: 1024 operations in flight per ring (the next fails with
+`no_buffer_space`); the TAP device's MTU at most 1500. Frames: socket operations are
+awaiters and take none; `uring::connect` is one coroutine frame.
+
+## Known hazards
+- **Kernel failures are not injected in tests.** `io_uring_setup`, `mmap`, socket and
+  TAP setup failures return mapped errors and close what they opened (checked by review,
+  not by a test: `research/coverage.md`).
+- **A full submission queue delays cancels.** A cancel that finds the SQ full is kept on
+  its slot and sent by the next `poll()` or `wait()`, so the operation it targets runs on
+  until then.
+
 ## Pay-for-use
 Separate library; nothing else depends on it except Linux composition roots.
 

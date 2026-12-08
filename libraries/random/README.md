@@ -28,6 +28,16 @@ Footprint gate: `random_footprint`
 ## Ownership, cancellation, allocation
 Value types; nothing is shared or allocated. A generator is not thread-safe (single core).
 
+## Limits and frames
+Hardware entropy, per 64-bit word: up to 128 RDSEED attempts, then up to 10 RDRAND
+attempts, and at most 4 repeated words discarded, before it reports failure. No
+coroutines, no frames, no allocation.
+
+## Known hazards
+- **Generators are values.** Copying one gives a second generator with the same future
+  output: two users of copies draw the same transaction IDs or delays. Pass generators
+  by reference; copy one only to replay it (tests).
+
 ## Not supported
 A vetted DRBG for long-term keys (phase 10 crypto); entropy estimation; reseeding a
 generator from the source during operation (compositions key once at start-up).

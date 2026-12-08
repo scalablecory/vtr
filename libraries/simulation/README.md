@@ -56,6 +56,11 @@ None of these limits the 1,000-client M1 composition (`m1_sim_week`, measured
 Its clients run on the native stack over one segment of 13 ports, so it makes no stream
 pairs and a fixed number of objects, and the hub costs 13 port visits per frame.
 
+Limits, allocation and frames: a test-only library, hosted, and it allocates freely
+(the event queue's callbacks, stream buffers, the objects `make` creates); none of its
+sizes is fixed. Its operations are awaiters over its op table and take no coroutine
+frames (`world::run` drives the task it is given; it is not a coroutine).
+
 ## Verification
 
 - `tests/contracts_test.cpp` (`simulation_contracts_test`): the stream (ideal and with

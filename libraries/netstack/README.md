@@ -97,6 +97,12 @@ every connection's output waits for one retry (local backpressure, not loss): af
 output flows (`detail::tx_retry_delay`, `tx_retry_max_delay`; counted in
 `tcp_output_blocked`).
 
+Frames: socket operations (accept, connect, read, write, send, receive) are awaiters and
+take none; `receive_loop` is one frame per attached device, for the device's life.
+Fixed limits: the table sizes of `stack_limits` above (the composition's), and fixed in
+the stack an accept backlog of 8 per listener, 8 queued datagrams per UDP socket (more
+are dropped, `udp_queue_drops`) and 4 multicast groups.
+
 ## Not supported
 
 IPv6; more than one interface; forwarding; SACK, timestamps, ECN, RACK/TLP, CUBIC and
@@ -112,6 +118,9 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
   window is at most 65535 bytes, whatever `tcp_rx_buffer` is, which limits off-link
   throughput to about 64 KiB per round trip. On-link connections scale as before. Test:
   `netstack_ipv4_test` "window scaling is offered only to on-link peers".
+- **ARP is unauthenticated.** Any host on the link can answer for an address and take
+  its traffic, as with every IPv4 stack; the stack defends its own address (RFC 5227
+  2.4) but cannot tell a forged reply for a neighbour from a real one.
 
 ## Verification
 `tests/netstack_test.cpp` runs two or three simulated hosts on a shared segment

@@ -19,6 +19,13 @@ dump. Each line is built in a 128-byte buffer on the stack and handed to the sin
 a name too long for it is cut, the value never. Nothing allocates, blocks or is cancellable, and nothing runs
 unless the composition asks for a dump.
 
+## Limits and frames
+A dump line is at most 128 bytes (a longer name is cut, never the value). No coroutines,
+no frames, no allocation.
+
+## Known hazards
+None known. Counters are read without synchronization, which is exact on one core.
+
 ## Not supported
 
 - Tracing, histograms and rates (later; the architecture's observability section).

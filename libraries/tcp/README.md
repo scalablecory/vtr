@@ -48,6 +48,10 @@ most eight ranges, frames are built from the lent memory (retransmissions too), 
 token comes back from `take_released` once the peer acknowledged the span, or at once on
 abort or reset.
 
+Fixed limits: the two rings' sizes (the composition's), 4 out-of-order ranges, 8 send
+ranges, a window shift of at most 14. No coroutines, no frames: a connection is a state
+machine the stack drives.
+
 ## Not supported
 SACK, timestamps and PAWS (phase 9), out-of-band urgent data, SYN cookies (the stack evicts
 the oldest half-open connection instead, decision 0022).

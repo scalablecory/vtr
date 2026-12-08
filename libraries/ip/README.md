@@ -26,6 +26,17 @@ the input). A `fragment_tracker` writes into a buffer the caller owns (the stack
 reassembly pool) and keeps at most 8 piece descriptors by value; its timeout is the
 caller's (time is a parameter). Nothing allocates, blocks or is cancellable.
 
+## Limits and frames
+A `fragment_tracker` keeps 8 disjoint ranges per datagram (adjacent fragments merge; a
+fragment that would make a ninth range is refused, `too_many_holes`); ICMP errors quote at most 576 bytes in all (RFC 1812 4.3.2.3). No coroutines,
+no frames, no allocation.
+
+## Known hazards
+- **Reassembly costs a buffer per datagram for 30 s.** A peer that sends first
+  fragments and never the rest holds a reassembly slot until it times out; the stack
+  evicts the oldest when all are busy, so a flood of fragments can push out a real
+  datagram. Reassembly is optional (no pool, no reassembly).
+
 ## Not supported
 
 Forwarding (and so option processing beyond validation), IPv6, writing options,

@@ -64,6 +64,29 @@ Services (PTR/SRV/TXT, DNS-SD: deferred, decision 0022), AAAA (no IPv6), respons
 aggregation delays (20-120 ms) for shared records (A is unique, so it answers at once), a
 record cache, multiple host names or interfaces.
 
+## Limits and frames
+- Fixed limits: names up to 255 bytes (`dns::max_name`), one hostname, one A record; one
+  planned (delayed) answer at a time, which later plans merge into; multicast answers
+  per record at most once a second (probes exempt); a conflict renames up to `name-N`
+  one second apart.
+- Allocation: none. Buffers are leases from the caller's pool (one per receive or send
+  in flight, so the responder needs at most two at once).
+- Frames: with `config::frames` set, every frame of the responder comes from it. At most
+  5 are live at once with GCC 14 (the largest 2016 bytes) and 2 with Clang 20 -O2, which
+  merges callee frames (the largest 2424 bytes); `mdns_test` "the responder's coroutine
+  frames all come from config::frames" checks the bound of 5.
+
+## Known hazards
+- **Pool empty and timer heap full at once.** Each alone is handled: an empty pool waits
+  up to a second, a full heap leaves the receive waiting for a packet. Both together make
+  `io::pause_until` yield instead of sleep, so the loop lets other work run but keeps the
+  core busy until either recovers. Size the executor's timer heap for every deadline of
+  the composition (`web_app::executor_timers`) so the heap never fills.
+- **One planned answer.** A deferred answer (a truncated query, or a QU question answered
+  late) is one slot. A second querier's plan merges into it, and its destination stays
+  the first querier's unless either asked for multicast. The second querier then gets no
+  unicast answer and must ask again (queriers retry within a second).
+
 ## Verification
 
 `tests/mdns_test.cpp` on a simulated three-host segment: probe and announce counts, every

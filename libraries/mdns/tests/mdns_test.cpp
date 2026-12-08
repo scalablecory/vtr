@@ -236,6 +236,11 @@ TEST_CASE("mdns: the responder's coroutine frames all come from config::frames")
   frame_pool_set<fixed_frame_pool<512, 8>, fixed_frame_pool<2048, 8>, fixed_frame_pool<16384, 2>>
       frames; // the large class for Clang -O2, which merges callee frames (HALO)
   CHECK(basic_rule_holds(rule_qu, &frames));
+  // The README's figure: at most 5 frames live at once (the sum of each class's peak; 5
+  // with GCC 14, 2 with Clang 20 -O2).
+  CHECK(frames.pool<0>().high_water() + frames.pool<1>().high_water() +
+            frames.pool<2>().high_water() <=
+        5u);
   CHECK(frames.allocations() > 0);
   CHECK_EQ(frames.fallbacks(), 0u);
   CHECK_EQ(frames.in_use(), 0u);

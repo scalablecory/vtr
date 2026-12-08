@@ -117,6 +117,30 @@ fields measured 1351 ns before and 541 ns after (1105 ns with `VTR_HTTP_NO_SIMD`
 ## Not supported
 The client (phase 7), HTTP/2 and HTTP/3 (phase 11), conditional and range requests.
 
+## Fixed limits
+`http::limits` (per server, defaults): a request head of 8192 bytes and 64 fields, a
+decoded body of 64 KiB, 256 bytes of chunk extensions per chunk line, 4096 bytes of
+trailers; each also bounded by the connection buffer. A response head is built in the
+first 512 bytes of a response buffer (`response::header_room`: a longer one gets 500 and
+counts `oversized_heads`), with at most 8 extra fields and 4 trailers. 1000 requests per
+connection (`max_requests_per_connection`). Allocation and frames: see "Ownership and
+lifetime" above.
+
+## Known hazards
+- **Slow senders are bounded by time, not per peer.** Head, body and idle timeouts close
+  a connection that stops sending, and the connection pool caps how many are open, but
+  one peer may hold every connection for a timeout each. Per-peer limits are phase 12
+  (decision 0022).
+- **Borrowed response fields.** Response fields and trailers are views: their strings
+  must live until the head is sent, and trailers until `finish()` returns. A streaming
+  handler that leaves `finish()` to the server must pass storage that outlives it
+  (literals, members), not its own locals.
+- **Accept backoff with a full timer heap.** A failed accept waits `accept_backoff`
+  through `io::pause_until`; with the timer heap also full it yields instead of sleeping
+  (see `async-io`), keeping the core busy until one recovers.
+- **Trailers on an unflushed stream are dropped.** A streamed response finished before
+  its first flush goes out with a Content-Length, so trailers added to it are not sent.
+
 ## Verification
 - `tests/http_test.cpp`: parser under every segmentation, a rejection table for framing
   ambiguities and malformed heads, chunked decoding, trailers, the date format, the scans

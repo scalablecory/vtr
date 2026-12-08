@@ -16,6 +16,16 @@ Codecs take and return spans into caller buffers. `neighbor_cache<N>` holds N en
 value; when full it evicts the least recently used. It never allocates or blocks; time
 is a parameter of each call, so it needs no clock and nothing to cancel.
 
+## Limits and frames
+`neighbor_cache<N>` holds N entries and evicts the least recently used. Frames are
+standard Ethernet II (14-byte header, no VLAN tags). No coroutines, no frames (in the
+coroutine sense), no allocation.
+
+## Known hazards
+- **ARP is unauthenticated.** A reply from any host on the link updates the cache, as
+  RFC 826 requires; a forged reply redirects traffic. Defence is the network's (port
+  security, static entries), not this library's.
+
 ## Not supported
 
 - VLAN tags (802.1Q), jumbo frames beyond the device MTU, 802.3 length-field frames.

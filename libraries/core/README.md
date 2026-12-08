@@ -22,6 +22,15 @@ or is cancellable; single owner, no synchronization. Hosted builds' panic prints
 calls `abort()`; freestanding builds call `vtr_panic_handler`, which the platform
 defines. Header-only: nothing is instantiated unless used.
 
+## Limits and frames
+None: no containers with capacity, no coroutines, no allocation.
+
+## Known hazards
+- **Unchecked loads and stores.** The byte-order helpers take raw pointers and do no
+  bounds checks; every caller checks lengths first (the parsers are fuzzed).
+- **Intrusive elements must be unlinked before destruction.** A list asserts it is
+  empty when destroyed, but an element destroyed while linked is not detected.
+
 ## Not supported
 
 - Containers that own or allocate (by design; see `pools` and `allocators`).

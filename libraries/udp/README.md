@@ -16,6 +16,14 @@ Footprint gate: `udp_footprint`
 Spans in and out: `parse` returns a view of the payload inside the caller's buffer;
 `finish` writes in place. Nothing is owned, allocated, blocking or cancellable.
 
+## Limits and frames
+None of its own: a datagram is bounded by the caller's buffer. No coroutines, no frames,
+no allocation.
+
+## Known hazards
+None known. A zero checksum (none sent) is accepted, as IPv4 allows; `parse` verifies a
+nonzero one when asked.
+
 ## Not supported
 
 - UDP-Lite (RFC 3828) and IPv6 (no IPv6 in M1).

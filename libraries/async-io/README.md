@@ -50,6 +50,21 @@ Single core; no atomics.
 - IPv6 addresses (no IPv6 in M1).
 - Cross-core cancellation or completion (phase 7).
 
+## Limits and frames
+- Fixed limits: an `op_table<N>` holds N operations in flight; a backend refuses the
+  next with `no_buffer_space`. Generations (32 bits per slot) detect stale completions;
+  a completion delayed across 2^32 reuses of its slot would match, which no backend's
+  completion latency comes near.
+- Allocation: none; operations own the caller's leases.
+- Frames: operations are awaiters and take none. `pause_until`, `write_all` and
+  `send_owned` are coroutines of one frame each (from `vtr::use_frames` when passed).
+
+## Known hazards
+- **`pause_until` with a full timer heap yields instead of sleeping.** The retry loops
+  that use it (mDNS, DHCP, the HTTP accept backoff) then let other work run but
+  keep the core busy until the heap or the resource they lack recovers. Sized timer
+  heaps avoid it.
+
 ## Verification
 
 - `tests/async_io_test.cpp`: cancel callbacks run once and in order; stale completions

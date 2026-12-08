@@ -618,8 +618,19 @@ lingering-close item in section 1.
       the responder compares against a new `dns::class_any`. The `sync.hpp` comment (a
       woken sender may see `no_buffer_space`) went with the channel's handoff rewrite,
       and `tcp.cpp:240-252` with the `connection::reset()` item above.
-- [ ] Each library README gains "Known hazards" (rules.md item 5) and states its fixed
+- [x] Each library README gains "Known hazards" (rules.md item 5) and states its fixed
       limits, allocations and frames per operation.
+      Done 2026-12-08: all 26 library and driver READMEs have both, each claim checked
+      against the code (several first drafts were wrong and were corrected: the virtio
+      driver takes an address function, the stack's retries do not use the executor's
+      timers, the async mutex may be held across suspension). DHCP's and mDNS's frame
+      counts were measured (each at most 5 live at once under GCC 14, 2 under Clang 20
+      -O2) and their frame tests now check the bound. New hazards recorded: `io::pause_until` yields
+      instead of sleeping when the timer heap is full (mDNS, DHCP, HTTP accept backoff);
+      mDNS merges a second querier's planned answer into the first's; HTTP response
+      fields and trailers are borrowed (a trailer test first read a dangling view), and
+      trailers on an unflushed stream are dropped; copied random generators repeat their
+      output. The `new-library` skill now requires both sections.
 - [x] Decision 0022 was written and accepted by its implementer in one session: the
       owner reviews its deferrals and deviations and signs or changes each. Done
       2026-12-07: the owner accepted the record with seven changes (path MTU discovery,

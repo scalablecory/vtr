@@ -35,6 +35,17 @@ waiters are served in arrival order.
 ## Allocation
 None. Channel storage is inline (`N` slots).
 
+Fixed limits: a `channel<T, N>` holds N values; waiters are intrusive (no limit, no
+storage). No coroutines: waits are awaiters and take no frames.
+
+## Known hazards
+- **Single core only.** No primitive here is safe across cores or from an interrupt
+  handler; they rely on the executor running one task at a time (phase 7 adds the
+  cross-core forms).
+- **No deadlock detection.** A `mutex` may be held across suspension, so two tasks that
+  take two mutexes in opposite orders, or a holder that waits on a task waiting for its
+  mutex, wait forever; nothing reports it. Take mutexes in one order.
+
 ## Pay-for-use
 Header-only; unused primitives cost nothing.
 

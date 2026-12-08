@@ -66,6 +66,22 @@ suppressed.
 None. DMA memory for the rings (`memory_needed(queue_size)`) and the receive pool are
 supplied by the caller.
 
+Fixed limits: one receive and one transmit queue of up to 256 descriptors each
+(`max_queue`; a power of two, smaller if the device offers less); frames up to 1514
+bytes without the virtio header (`max_frame`; no jumbo frames, no segmentation offload);
+a bounded reset wait (`reset_polls`, one million reads). No coroutines: operations are
+awaiters and take no frames.
+
+## Known hazards
+- **DMA coherency is assumed** (decision 0018). Rings and buffers are shared with the
+  device by ordinary stores and fences, which on x86-64 are compiler-only except one
+  full fence. A platform with non-coherent DMA needs cache maintenance the driver does
+  not do.
+- **Little-endian CPUs only.** Ring fields are stored in native order (checked at compile
+  time).
+- **A device that never resets is fatal at shutdown.** `init` fails cleanly, but at
+  `shutdown()` the driver panics, since the device may still write its buffers.
+
 ## Not supported
 Legacy/transitional interface, packed virtqueues, mergeable receive buffers, indirect
 descriptors, segmentation offloads (TSO/GSO), multiqueue, virtio-blk (phase 12).

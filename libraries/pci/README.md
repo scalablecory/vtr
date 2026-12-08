@@ -22,6 +22,16 @@ before returning. Enumeration recurses into bridges only towards higher bus numb
 most 8 deep, and scans each bus once (a 256-bit set on the stack); the capability walk
 stops after 48 entries. Nothing allocates, blocks or is cancellable.
 
+## Limits and frames
+Enumeration recurses at most 8 bridges deep and scans each of the 256 buses once; a
+capability walk stops after 48 entries (a looping list cannot hang it). No coroutines,
+no frames, no allocation.
+
+## Known hazards
+- **BAR sizing briefly disables decoding.** Sizing writes all-ones to a BAR with memory
+  and I/O decoding off, then restores both. It is meant for boot, before the device is
+  in use; sizing a device a driver is using would cut its accesses for that moment.
+
 ## Not supported
 
 - Assigning resources: BARs and bridge windows are read as firmware left them, never

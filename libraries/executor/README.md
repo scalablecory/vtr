@@ -49,6 +49,20 @@ interrupts are separate headers.
 - Priorities or deadlines in scheduling: the ready queue is FIFO, with a budget per pass.
 - Preemption: a task runs until it awaits.
 
+## Limits and frames
+- Fixed limits: `fixed_executor<N>` holds N armed timers (sleeps and deadlines); the
+  ready queue is intrusive (its nodes live in the awaiting frames), so it has no
+  capacity; 64 interrupt lines (`interrupt::max_lines`).
+- Frames: `spawn` takes over the task's frame (freed when it ends); `when_any` takes one
+  frame plus one per entry; sleeping, yielding and deadlines take none.
+
+## Known hazards
+- **A full timer heap fails sleeps.** `sleep_until` and a deadline report
+  `no_buffer_space` (a deadline is inactive) when the heap holds N timers. Callers handle
+  it (`io::pause_until` yields once instead), but a composition whose heap is smaller than
+  its concurrent deadlines degrades to unbounded receives and yielding retries. Size N
+  for every timer that can be armed at once.
+
 ## Verification
 `tests/executor_test.cpp` (deterministic under `simulation`, threaded interrupt test
 under TSan), benchmark smoke test.

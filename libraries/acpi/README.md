@@ -20,6 +20,14 @@ firmware memory and spans returned by `find` point into it (valid for as long as
 translation's mapping). Every table is re-validated (length bounds, checksum) on each
 lookup. Nothing allocates, blocks or is cancellable; it runs once at boot.
 
+## Limits and frames
+A table is read within its own length field, re-validated on every lookup. No
+coroutines, no frames, no allocation.
+
+## Known hazards
+- **Spans point into firmware memory.** They are valid while the translation's mapping
+  is; a platform that remaps or reclaims ACPI memory after boot must copy what it keeps.
+
 ## Not supported
 
 - AML (the DSDT and SSDTs are found but not interpreted): no power management, no device

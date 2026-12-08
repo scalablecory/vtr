@@ -48,6 +48,24 @@ Header-only. No global state, no atomics. Example: `examples/coro_example.cpp`.
 - Exceptions in coroutines (freestanding profiles build without them; an unhandled
   exception path is a panic).
 
+## Limits and frames
+- Fixed limits: a `fixed_frame_pool<Size, Count>` holds Count blocks of Size bytes; a
+  `frame_pool_set` tries its classes in order and sends a frame that fits none, or finds
+  them all full, to its fallback, counted in `fallbacks()`. Each frame carries an 8-byte
+  trailer naming its resource.
+- Allocation: frames only, from the resource given, else `::operator new` (hosted) or the
+  platform's `vtr_frame_allocate` (freestanding).
+- Frames: a task is one frame; `when_all` adds one wrapper frame per child.
+
+## Known hazards
+- **Frame sizes depend on the compiler.** Clang at -O2 merges callee frames into their
+  caller (HALO), giving fewer and larger frames than GCC: a size class measured with one
+  compiler can be too small with the other. Size classes from `largest()` under the
+  compiler that ships, and check `fallbacks()` is 0 (the M1 twin does).
+- **Fallback hides exhaustion.** A set's fallback is the profile default unless one is
+  given: the hosted heap, or on the UEFI platform its own frame pools, which panic when
+  they too are empty. Watch `fallbacks()`: a composition sized right sees none.
+
 ## Verification
 
 - `tests/coro_test.cpp`: nested tasks with symmetric transfer, lazy start and external

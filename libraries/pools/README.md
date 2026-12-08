@@ -23,6 +23,13 @@ Single core, no synchronization. Per-core caches and remote frees are phase 7.
 ## Allocation
 None after construction; capacity is fixed. Exhaustion is reported, never fatal.
 
+Fixed limits: the count and buffer size given at construction (`fixed_buffer_pool<Size,
+Count>`, `object_pool<T, N>`); blocks aligned to 64 bytes. No coroutines, no frames.
+
+## Known hazards
+None known. Exhaustion is reported (an empty lease, a null pointer), and misuse panics:
+releasing what was not leased, or destroying a pool with leases outstanding.
+
 ## Not supported
 
 - Per-core caches and remote frees (phase 7).

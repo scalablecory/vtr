@@ -50,6 +50,25 @@ interface, DHCPv6.
 The client borrows the socket, timer service, host and buffer pool, and owns its `Store`
 value. No allocation.
 
+## Limits and frames
+- Fixed limits: one lease, one gateway (the first router offered, decision 0022);
+  REQUESTs tried `request_attempts` times (4); retransmission
+  from 4 s doubling to 64 s; at most `max_conflicts` (10) declines before the 60 s rate
+  limit (RFC 5227 2.1.1).
+- Allocation: none. One buffer lease per send or receive in flight.
+- Frames: with `config::frames` set, every frame of the client comes from it. At most 5
+  are live at once with GCC 14 (the largest 752 bytes) and 2 with Clang 20 -O2 (the
+  largest 944 bytes); `dhcp_test` "the client's coroutine frames all come from
+  config::frames" checks the bound of 5.
+
+## Known hazards
+- **Pool empty and timer heap full at once.** As in mDNS: a retry then yields instead of
+  sleeping, keeping the core busy (but not starving other work) until either recovers.
+  Size the timer heap for every deadline of the composition.
+- **No lease storage by default.** `load()` of the default store returns nothing, so a
+  reboot always starts with DISCOVER; a composition that wants INIT-REBOOT after a power
+  cycle provides a store.
+
 ## Verification
 `tests/dhcp_test.cpp`: a scripted server on a simulated segment, covering bind and
 renewal, silence with backoff, NAK, address conflict and DECLINE, lease expiry after

@@ -23,6 +23,19 @@ heap did not allocate, or freeing twice, panics (block tags).
 ## Concurrency
 Single core. Heap topology (per-core, per-node) is phase 7.
 
+## Limits and frames
+- Fixed limits: a `region_provider<N>` holds up to N spans (an allocation never spans
+  two); the heap's blocks are multiples of 16 bytes (`granule`) with a tag header; an
+  arena holds its span. Everything comes from memory a provider was given.
+- No coroutines, no frames.
+
+## Known hazards
+- **The free-list heap fragments.** It is first fit, so a long run of mixed sizes can
+  leave a request failing with enough memory free in pieces. Request paths take no heap
+  memory (phase 6c section 5 showed it); the heap is for setup and long-lived objects.
+- **Single core.** No locking: using a heap from an interrupt handler or a second core
+  corrupts it (per-core heaps are phase 7).
+
 ## Not supported
 
 - Per-core or per-NUMA-node heaps and remote frees (phase 7).
