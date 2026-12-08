@@ -188,6 +188,10 @@ int main(int argc, char** argv) {
   lh::say("ready port %u\n", static_cast<unsigned>(opt.port));
   io::cancel_source stop;
   exec::run(ex, main_task(ex, ring, st, *tap, a, stop), ring, st);
+  // Spawned tasks (connections, the receive loop) end on the stop; the ring and the TAP
+  // must not resume them after the executor is gone.
+  stop.request_cancel();
+  exec::drain(ex, ring, st);
   a.counters(web_app::report::to_sink{lh::to_stderr, nullptr});
   return 0;
 }

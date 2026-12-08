@@ -16,7 +16,8 @@ Header-only, portable: hosted, freestanding (compiled in the native probe) and s
   (cancels a source at an instant), `spawn`, stall detection, `stats()`.
 - `vtr/exec/event_loop.hpp`: `run(ex, [loop_config,] task, blocking_source,
   polled_sources...)`. `loop_config::ready_budget` (default 64) is the number of
-  resumptions between I/O polls.
+  resumptions between I/O polls. `drain(ex, blocking_source, polled_sources...)` runs the
+  loop until no spawned task is live (shutdown, after the stop).
 - `vtr/exec/scope.hpp`: `task_scope` (spawn, cancel, join).
 - `vtr/exec/when_any.hpp`: structured race over a cancel source.
 - `vtr/exec/interrupt.hpp`: `interrupt_source`, the interrupt-safe handoff.
@@ -62,6 +63,11 @@ interrupts are separate headers.
   it (`io::pause_until` yields once instead), but a composition whose heap is smaller than
   its concurrent deadlines degrades to unbounded receives and yielding retries. Size N
   for every timer that can be armed at once.
+- **`run` returns when its task does, not when every task has ended.** Spawned tasks may
+  still be suspended on I/O or timers. Request the stop they observe, then
+  `exec::drain(ex, sources...)` before destroying the executor or an I/O backend (whose
+  destructor resumes canceled operations). Destroying an executor with a timer still
+  armed is an assertion: that timer's task would disarm into freed memory.
 
 ## Verification
 `tests/executor_test.cpp` (deterministic under `simulation`, threaded interrupt test

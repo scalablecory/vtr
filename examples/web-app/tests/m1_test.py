@@ -232,6 +232,22 @@ def main():
             acks = dns.read_log().count('DHCPACK(tap0) ' + addr)
             if acks < 2:
                 raise RuntimeError('lease not confirmed after link return (%d DHCPACKs)' % acks)
+        # A clean stop: the hosted builds stop their tasks and drain the executor before
+        # tearing down (a task resumed by the ring's destructor after the executor was
+        # gone was a use after free that this exit status did not show).
+        # An idle connection is open across the stop: its task waits on a deadline.
+        idle = socket.create_connection((addr, 80), timeout=5)
+        time.sleep(0.2)
+        for title, p, o in procs:
+            if title == 'app' and kind != 'uefi' and p.poll() is None:
+                p.terminate()
+                try:
+                    code = p.wait(10)
+                except subprocess.TimeoutExpired:
+                    raise RuntimeError('the app did not stop within 10 s of SIGTERM')
+                if code != 0:
+                    raise RuntimeError('the app exited with %d after SIGTERM' % code)
+        idle.close()
         print(body2, end='')
         print('M1 %s ok: %s.local -> %s, uptime %d -> %d ms, ready (resolved) after %.2f s'
               % (kind, NAME, addr, up1, up2, t_resolved))

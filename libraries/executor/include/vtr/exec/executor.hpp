@@ -59,7 +59,9 @@ public:
       : clock_(clock), timers_(timer_storage) {}
   executor(const executor&) = delete;
   executor& operator=(const executor&) = delete;
-  ~executor() { VTR_ASSERT(ready_.empty()); }
+  // A timer still armed belongs to a task still suspended: it would disarm into freed
+  // memory when that task is resumed or destroyed (exec::drain before destroying).
+  ~executor() { VTR_ASSERT(ready_.empty() && timers_.size() == 0); }
 
   [[nodiscard]] time::instant now() const noexcept { return clock_.now(); }
 

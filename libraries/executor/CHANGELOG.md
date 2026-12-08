@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- `exec::drain`: runs the loop until no spawned task is live, for shutdown after the stop. Destroying an executor with a timer still armed is an assertion (that timer's task would disarm into freed memory).
+- `task_scope`: a child spawned after the joiner was woken no longer posts it twice or lets `join()` return early; a joiner destroyed while waiting is unregistered.
+
 - Stat `timers_armed`: timer-heap insertions, so a user can count what its deadlines cost.
 
 - A `deadline` that could not be armed and whose `active()` was never asked panics when destroyed (the io::timer_service contract); an armed one need not be asked.

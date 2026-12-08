@@ -733,11 +733,21 @@ lingering-close item in section 1.
   - Second pass, 2026-12-08, a fresh subagent over the runtime libraries (core, buffer,
     pools, allocators, coro, executor, time, sync, async-io, random, uring, the UEFI
     platform, pci). Findings:
-  - [ ] **Should fix: teardown resumes tasks after the executor is gone.** `exec::run`
+  - [x] **Should fix: teardown resumes tasks after the executor is gone.** `exec::run`
         returns with spawned tasks still suspended; both web-app `main()`s destroy the
         executor before the ring, whose destructor cancels and reaps inline, resuming
         coroutines whose deadlines disarm into a freed timer heap (ASan
-        heap-use-after-free). `tap_device`'s destructor does the same.
+        heap-use-after-free). `tap_device`'s destructor does the same. Done 2026-12-08:
+        HTTP sends end at the server's stop, not only at `write_timeout` (the task the
+        review traced); `exec::drain` runs the loop until no spawned task is live, and
+        both hosted `main()`s request the stop and drain before teardown; destroying an
+        executor with a timer armed is an assertion. `http_test` "a send blocked by a
+        peer that does not read ends at stop", `executor_test` "run returns with spawned
+        tasks live; drain ends them after the stop" and "destroying it with a timer
+        armed is refused" fail without each; `m1_linux_sockets` and `m1_linux_tap` now
+        stop the app with an idle connection open and require exit status 0 (they pass
+        with the drain removed too, now that sends honour the stop: the drain guards
+        tasks that end later). The uring and executor READMEs list the hazard.
   - [x] **Should fix: `task_scope::join()` double post and early return.** A child
         spawned after the last one posted the joiner, and finished inline, posts the
         same node again (assertion); one that suspends lets join return with a live
@@ -747,12 +757,18 @@ lingering-close item in section 1.
         spawned after the joiner was woken, finishing inline", "join does not return
         while a child spawned after the wakeup lives" and "a joiner destroyed while it
         waits is not resumed by the last child" (ASan) fail without each.
-  - [ ] Minor: time arithmetic does not saturate as its README says (`duration` +
+  - [x] Minor: time arithmetic does not saturate as its README says (`duration` +
         `duration`, the unit constructors, `instant - instant`, `instant + negative`).
-  - [ ] Minor: comments the code contradicts: `write_owned`'s "nothing of it sent" on
+        Done 2026-12-08: every operation saturates (overflow builtins, constexpr);
+        `duration::min()` added. `time_test` static asserts (the review's cases, which
+        did not compile before) and "duration and instant arithmetic saturates in every
+        direction".
+  - [x] Minor: comments the code contradicts: `write_owned`'s "nothing of it sent" on
         error (uring's `MSG_WAITALL` send can fail after part of it went), `runtime.cpp`
         "no static constructors" (`.init_array` runs, kept empty by the footprint
-        gates), `ring.cpp`'s "every pass enters" on the `COOP_TASKRUN` fallback.
+        gates), `ring.cpp`'s "every pass enters" on the `COOP_TASKRUN` fallback. Done
+        2026-12-08: the three comments say what the code does; the uring README lists
+        the partial send and the fallback's latency as hazards.
   - Carried to phase 7 (plausible or hardware-only): uring `cancel_fd` then `close`
     when the cancel SQE is not yet submitted; `map_mmio` leaving an already-mapped GiB
     write-back; the ExitBootServices retry calling pool services UEFI forbids.

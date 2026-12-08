@@ -306,6 +306,7 @@ public:
   }
 
   vtr::task<void> run(io::cancel_token stop) {
+    stop_ = stop;
     ++stats_->connections;
     vtr::lease in = conn_pool_->try_acquire();
     if (in.empty()) {
@@ -1073,8 +1074,10 @@ private:
   }
 
   vtr::task<bool> send(vtr::lease l) {
-    io::cancel_source src;
-    typename Timers::deadline dl(*t_, src, t_->now() + cfg_->write_timeout);
+    // Ended by the server's stop as well as by the write deadline: a send to a peer that
+    // does not read would otherwise hold shutdown for write_timeout.
+    io::linked_cancel_source src(stop_);
+    typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
     if (!dl.active()) { // a send without its deadline could be held by a peer that never reads
       ++stats_->timer_failures;
       co_return false;
@@ -1141,7 +1144,8 @@ private:
   Handler* h_;
   const server_config* cfg_;
   server_stats* stats_;
-  bool last_ = false; // the request being served is the connection's last
+  bool last_ = false;       // the request being served is the connection's last
+  io::cancel_token stop_{}; // run()'s, for the sends
 };
 
 // Serves one accepted stream to completion.

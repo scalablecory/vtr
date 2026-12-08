@@ -8,6 +8,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- A response send ends at the server's stop as well as at `write_timeout`: a peer that does not read held shutdown for up to 30 s.
+
 - Reads take one deadline per phase (idle wait, head, body, lingering close), armed at the first read that needs it, not one per read: a request in 30 pieces arms 6 timers where it armed 33. Chunked data is moved with `memmove`, not a byte at a time (64 KiB decode 6340 to 5750 ns). The response head stays built on the stack and copied: writing it in place took a counting pass that measured no faster.
 
 - A lingering close drains input into the connection's own buffer. It took a second connection buffer while it still held the first, so under connection churn lingering connections emptied the pool and new connections were closed unread, a reset at the client (seen as one wrk read error in a performance run). A connection that finds the pool empty now gets 503, closes gracefully and is counted in stat `no_buffer`.

@@ -91,6 +91,10 @@ int main(int argc, char** argv) {
   lh::say("ready %s port %u\n", text, static_cast<unsigned>(listener->local_endpoint().port));
   io::cancel_source stop;
   exec::run(ex, main_task(ex, ring, a, stop), ring);
+  // Spawned tasks (connections, the signal watcher) end on the stop; the ring must not
+  // resume them after the executor is gone.
+  stop.request_cancel();
+  exec::drain(ex, ring);
   a.counters(web_app::report::to_sink{lh::to_stderr, nullptr});
   return 0;
 }

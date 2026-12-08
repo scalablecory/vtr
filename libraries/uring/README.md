@@ -69,6 +69,16 @@ awaiters and take none; `uring::connect` is one coroutine frame.
 - **A full submission queue delays cancels.** A cancel that finds the SQ full is kept on
   its slot and sent by the next `poll()` or `wait()`, so the operation it targets runs on
   until then.
+- **Destroying a ring (or a TAP device) with operations pending resumes their
+  coroutines inside the destructor**, canceled. If those coroutines use an executor
+  that is already gone, that is a use after free. Stop the tasks and `exec::drain` the
+  executor before tearing down either (the web app's `main()`s do; found by the phase 6c
+  review).
+- **A failed `write_owned` may have sent part of its lease** (`MSG_WAITALL` cut short):
+  close the stream rather than retry the write.
+- **On the `COOP_TASKRUN` fallback** (kernels before 6.1 lack `DEFER_TASKRUN`) `poll()`
+  never enters the kernel, so completions arrive only when the thread next enters or
+  returns from it.
 
 ## Pay-for-use
 Separate library; nothing else depends on it except Linux composition roots.

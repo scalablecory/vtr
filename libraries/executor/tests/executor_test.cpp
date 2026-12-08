@@ -4,6 +4,7 @@
 #include <vtr/testing/testing.hpp>
 
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -116,6 +117,53 @@ TEST_CASE("executor: a joiner destroyed while it waits is not resumed by the las
   e.ex.run_ready(8); // the child ends: nothing may be posted
   CHECK(!joined);
   CHECK_EQ(scope.live(), 0u);
+}
+
+namespace {
+// A spawned task waiting on a deadline it shares with a stop, as a connection does.
+task<void> stoppable_wait(exec::executor& ex, io::cancel_token stop, bool* ended) {
+  io::linked_cancel_source src(stop);
+  exec::executor::deadline dl(ex, src.source(), ex.now() + seconds(30));
+  co_await ex.sleep_for(seconds(60), src.token());
+  *ended = true;
+}
+task<void> spawn_and_return(exec::executor& ex, io::cancel_token stop, bool* ended) {
+  ex.spawn(stoppable_wait(ex, stop, ended));
+  co_return;
+}
+} // namespace
+
+TEST_CASE("executor: run returns with spawned tasks live; drain ends them after the stop") {
+  // The web app's main() destroyed the executor while such a task was suspended; the I/O
+  // backend's destructor then resumed it into the freed timer heap.
+  env e;
+  io::cancel_source stop;
+  bool ended = false;
+  exec::run(e.ex, spawn_and_return(e.ex, stop.token(), &ended), e.w);
+  CHECK_EQ(e.ex.stats().live_tasks, 1u);
+  CHECK(e.ex.armed_timers() > 0u);
+  stop.request_cancel();
+  exec::drain(e.ex, e.w);
+  CHECK(ended);
+  CHECK_EQ(e.ex.stats().live_tasks, 0u);
+  CHECK_EQ(e.ex.armed_timers(), 0u);
+}
+
+TEST_CASE("executor: destroying it with a timer armed is refused") {
+  const ::pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    auto e = std::make_unique<env>();
+    io::cancel_source stop;
+    bool ended = false;
+    exec::run(e->ex, spawn_and_return(e->ex, stop.token(), &ended), e->w);
+    e.reset(); // a task still waits on a deadline of this executor
+    vtr::testing::exit_child(2);
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(WIFSIGNALED(status) ||
+        (WIFEXITED(status) && WEXITSTATUS(status) != 2 && WEXITSTATUS(status) != 0));
 }
 
 namespace {

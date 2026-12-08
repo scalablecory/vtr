@@ -83,4 +83,14 @@ void run(executor& ex, task<void> t, Blocking& blocking, Polled&... polled) {
   run(ex, loop_config{}, std::move(t), blocking, polled...);
 }
 
+// Runs the loop until no spawned task is left. run() returns when its task finishes,
+// with spawned tasks possibly still suspended on I/O or timers; destroying the executor
+// or an event source under them resumes them into freed memory (an I/O backend's
+// destructor cancels and completes what is pending). Request the stop those tasks
+// observe, then drain, then tear down. Returns at once if nothing is live.
+template <io::blocking_event_source Blocking, io::event_source... Polled>
+void drain(executor& ex, Blocking& blocking, Polled&... polled) {
+  event_loop(ex, loop_config{}, [&] { return ex.stats().live_tasks == 0; }, blocking, polled...);
+}
+
 } // namespace vtr::exec
