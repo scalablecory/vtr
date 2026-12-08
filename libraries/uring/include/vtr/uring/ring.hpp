@@ -85,7 +85,8 @@ public:
   // Asks the kernel to cancel the operation in `s` (its completion arrives later). With
   // the SQ full, the request is kept and sent by the next poll() or wait().
   void cancel(table_type::slot& s) noexcept;
-  // Cancels every operation on `fd`.
+  // Cancels every operation on `fd`, each by its own key (safe to close `fd` right after:
+  // a cancel sent late cannot hit a new descriptor with the same number).
   void cancel_fd(int fd) noexcept;
 
   // Test seam: when set, `hook` runs in place of each io_uring_enter call and returns its

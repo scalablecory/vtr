@@ -276,25 +276,16 @@ void ring::retry_cancels() noexcept {
 }
 
 void ring::cancel_fd(int fd) noexcept {
-  ::io_uring_sqe* e = sqe();
-  if (!e) {
-    // Fall back to canceling each operation on `fd` when the SQ has room.
-    table_.for_each_live([&](table_type::slot& s) {
-      if (s.payload.fd == fd &&
-          (s.state == io::slot_state::pending || s.state == io::slot_state::abandoned)) {
-        s.payload.cancel_wanted = true;
-        cancels_deferred_ = true;
-        ++stats_.cancels_deferred;
-      }
-    });
-    return;
-  }
-  e->opcode = IORING_OP_ASYNC_CANCEL;
-  e->fd = fd;
-  e->cancel_flags = IORING_ASYNC_CANCEL_FD | IORING_ASYNC_CANCEL_ALL;
-  e->user_data = internal_tag;
-  ++pending_internal_;
-  ++stats_.cancels;
+  // Each of the descriptor's operations is canceled by its own key, not by descriptor
+  // number: the caller closes the descriptor next, and a cancel by number that is not yet
+  // submitted (enter failed with EBUSY or EAGAIN) would be resolved by the kernel later,
+  // possibly against a new socket that took the number, leaving these operations live.
+  // A cancel that finds the SQ full is deferred (retry_cancels).
+  table_.for_each_live([&](table_type::slot& s) {
+    if (s.payload.fd == fd &&
+        (s.state == io::slot_state::pending || s.state == io::slot_state::abandoned))
+      cancel(s);
+  });
   flush();
 }
 

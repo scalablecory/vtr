@@ -436,6 +436,46 @@ TEST_CASE("uring: a deferred submission is neither reaped inside flush nor retri
   CHECK_EQ(r.stats().cqes, cqes + 2);
 }
 
+namespace {
+task<void> receive_status(uring::udp_socket& s, lease l, io::error* err) {
+  auto r = co_await s.receive_from(std::move(l));
+  *err = r.status ? io::error{} : r.status.error();
+}
+} // namespace
+
+TEST_CASE("uring: close cancels its own operations even when the descriptor is reused") {
+  // close() queued a cancel by descriptor number and closed the descriptor; when the
+  // submission failed (EBUSY), the kernel resolved the number later, after a new socket
+  // had taken it: the new socket's receive was canceled and the old one's never was.
+  uring::sized_ring<> r;
+  REQUIRE(r.init(8).has_value());
+  fixed_buffer_pool<2048, 4> pool;
+  auto a = uring::udp_socket::bind(r, {loopback, 0});
+  REQUIRE(a.has_value());
+  const int number = a->fd();
+  io::error ea = io::error::io_failure, eb = io::error::io_failure;
+  auto ta = receive_status(*a, pool.try_acquire(), &ea);
+  ta.handle().resume();
+  r.poll(); // the receive is in the kernel
+  enter_faults f{-EBUSY, 1};
+  r.set_enter_hook(&enter_faults::hook, &f);
+  a->close(); // its cancel is queued, not submitted
+  r.set_enter_hook(nullptr, nullptr);
+  auto b = uring::udp_socket::bind(r, {loopback, 0});
+  REQUIRE(b.has_value());
+  REQUIRE(b->fd() == number); // the lowest free number: the one just closed
+  auto tb = receive_status(*b, pool.try_acquire(), &eb);
+  tb.handle().resume();
+  for (int i = 0; i < 50 && !ta.handle().done(); ++i)
+    r.wait(uring::monotonic_clock{}.now() + time::milliseconds(10));
+  CHECK(ta.handle().done()); // the old socket's receive ended
+  CHECK(ea == io::error::canceled);
+  CHECK(!tb.handle().done()); // the new socket's is untouched
+  b->close();
+  for (int i = 0; i < 50 && !tb.handle().done(); ++i)
+    r.wait(uring::monotonic_clock{}.now() + time::milliseconds(10));
+}
+
 TEST_CASE("uring: a cancel that finds the submission queue full is sent later") {
   uring::sized_ring<> r;
   REQUIRE(r.init(8).has_value());

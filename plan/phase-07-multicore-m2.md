@@ -23,11 +23,15 @@ Carried from phase 6c (the M1c adversarial review's open findings, resolved in t
       each read or write is bounded by `bulk_idle_timeout` (30 s, one timer per session
       in the app's budget), counted in `bulk_timeouts`. `m1_sim_bulk_idle` ("a silent
       discard client …", "a chargen client that stops reading …") fails without it.
-- [ ] uring: `fd_handle::close` calls `cancel_fd` then `::close`; if the cancel-by-fd SQE
+- [x] uring: `fd_handle::close` calls `cancel_fd` then `::close`; if the cancel-by-fd SQE
       stays unsubmitted (EAGAIN or EBUSY on enter), the kernel resolves the descriptor
       number later, possibly to a new socket, and the old socket's operations are never
       cancelled (its slot leaks). Fall back to per-slot cancels by `user_data`; test with
-      an enter hook that fails once plus descriptor reuse.
+      an enter hook that fails once plus descriptor reuse. Done 2026-12-08: `cancel_fd`
+      cancels each of the descriptor's operations by its key (deferred when the SQ is
+      full), never by number. `uring_test` "close cancels its own operations even when
+      the descriptor is reused" fails without it (the old receive stays live, the pool
+      leaks).
 - [ ] UEFI platform: `map_mmio` returns early for a GiB already mapped write-back (GiB
       0-2 and RAM), so an MMIO BAR there (OVMF's 32-bit PCI window starts at 2 GiB)
       relies on the firmware's MTRRs to be uncached. Map MMIO uncached at page

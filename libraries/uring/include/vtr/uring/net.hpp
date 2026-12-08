@@ -161,6 +161,7 @@ public:
   // kernel's defaults.
   io::result<void> set_ttl(std::uint8_t ttl) noexcept;
   void close() noexcept { h_.close(); }
+  [[nodiscard]] int fd() const noexcept { return h_.fd(); }
 
 private:
   fd_handle h_;
