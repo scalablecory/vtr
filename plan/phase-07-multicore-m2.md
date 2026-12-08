@@ -62,17 +62,22 @@ Time
 
 - [ ] `uring`: batching policy, multishot accept and receive, provided-buffer pools,
       registered buffers and zero-copy send, each capability-negotiated with correct
-      fallbacks.
+      fallbacks. Phase 6c measures these for the M1 compositions and adopts what pays;
+      this item is whatever it left, plus what only multicore makes worthwhile.
 - [ ] One executor per core; bounded SPSC and MPSC cross-core queues; targeted wakeups.
 - [ ] `topology`: hosted discovery of CPUs, caches and NUMA nodes, with a single-node
       fallback.
 - [ ] Core-local allocator caches and batched remote-return of cross-core frees.
-- [ ] HTTP: the client, and SIMD fast paths for AArch64 (x86-64 server-side fast paths,
-      streaming bodies, trailers and retain/detach/forward land in phase 6b).
+- [ ] HTTP: the client (x86-64 server-side fast paths, streaming bodies, trailers and
+      retain/detach/forward landed in phase 6b; the AArch64 SIMD paths are in phase 8,
+      with the architecture they need).
 - [ ] `examples/hosted-http-client`, and a reverse-proxy example that forwards body chunks
       without copying.
-- [ ] Release each M1-path library standalone (packages, versioned changelogs); they meet
-      the release criteria from phase 6b, and the multicore additions must keep them met.
+- [ ] Release each M1-path library standalone (packages, versioned changelogs). They
+      meet the M1c definition ([milestones.md](milestones.md#m1c-definition)) before
+      release, and the reorganization and the multicore additions must keep it met:
+      `tools/check.py gate` and `tools/compliance/compliance.py check` pass for each, and
+      no README lists a known hazard the release notes do not.
 - [ ] Multicore stress tests; model checking of wakeup registration and the queues.
 - [ ] Choose comparison systems and workloads, record baselines, and publish benchmarks
       against tuned alternatives with equivalent semantics.
@@ -82,4 +87,8 @@ policy (first cut); heap topology; benchmark commitments; repository areas and t
 compile-time HAL boundary; write options (flush, shutdown) in the I/O contract; prepared
 header representation.
 
-Exit criteria: M2 reached; the single-core and M1 profiles did not grow.
+Exit criteria: M2 reached; the single-core and M1 profiles did not grow; every item
+meets [rules.md](rules.md#what-implemented-means) (one item per session, each with its
+failure-path tests); the `adversarial-review` skill has been run in a fresh session over
+what the phase added and changed, with nothing open that the owner has not deferred; and
+the owner declares the phase done. Phase 7 does not start before M1c is declared.
