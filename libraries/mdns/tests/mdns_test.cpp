@@ -1429,13 +1429,29 @@ task<void> stale_and_unicast(net3& t, bool* steps) {
 }
 } // namespace
 
-TEST_CASE("mdns: claims before the first probe are stale; unicast ones need a recent QU probe (RFC "
-          "6762 6, 8.1)") {
-  net3 t;
+namespace {
+struct stale_steps {
+  bool ran = false;
   bool steps[4]{};
-  REQUIRE(t.n.run(stale_and_unicast(t, steps), seconds(30)));
-  CHECK(steps[0]);
-  CHECK(steps[1]);
-  CHECK(steps[2]);
-  CHECK(steps[3]);
+};
+stale_steps run_stale_and_unicast() {
+  net3 t;
+  stale_steps s;
+  s.ran = t.n.run(stale_and_unicast(t, s.steps), seconds(30));
+  return s;
+}
+} // namespace
+
+TEST_CASE("mdns: a claim from before the first probe is stale and costs nothing (RFC 6762 8.1)") {
+  const auto s = run_stale_and_unicast();
+  REQUIRE(s.ran);
+  CHECK(s.steps[0]); // the claim arrived before the first probe
+  CHECK(s.steps[1]); // and the name was kept, with no conflict counted
+}
+
+TEST_CASE("mdns: a unicast claim counts only within 2 s of our QU probe (RFC 6762 6)") {
+  const auto s = run_stale_and_unicast();
+  REQUIRE(s.ran);
+  CHECK(s.steps[2]); // serving, the QU probe long past: ignored
+  CHECK(s.steps[3]); // just after a new QU probe: taken, and the name is lost
 }
