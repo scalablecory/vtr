@@ -1598,6 +1598,14 @@ TEST_CASE(
   CHECK_EQ(c.h.net.stats().icmp_errors_received, 1u);
 }
 
+TEST_CASE("netstack-ipv4: a received time exceeded reaches the socket (RFC 1122 3.2.2.4)") {
+  icmp_case c;
+  c.answer(ip::icmp::time_exceeded, 0);
+  auto e = c.s->take_error();
+  REQUIRE(e.has_value());
+  CHECK_EQ(e->type, ip::icmp::time_exceeded);
+}
+
 TEST_CASE("netstack-ipv4: a received source quench is ignored (RFC 6633)") {
   icmp_case c;
   c.answer(ip::icmp::source_quench, 0);

@@ -526,10 +526,18 @@ lingering-close item in section 1.
 
 ## 6. Tests and evidence
 
-- [ ] `tools/compliance/compliance.py check` reports 339 rows: claims with no test,
+- [x] `tools/compliance/compliance.py check` reports 339 rows: claims with no test,
       statuses outside the vocabulary, one unknown name. Work through every matrix by
       hand: add the test, or change the status to `untested` or `partial: <gap>`. Rows
       16, 17 (RFC 9293 zero-window probing) and RFC 6582 row 5 are wrong today.
+      Done 2026-12-08: `compliance.py check` reports ok for every matrix. About 150 new
+      test cases; the virtio simulated device now checks the driver-side rules in every
+      test, and a PCI transport test runs the driver over a fake configuration space.
+      Found and fixed: the subnet broadcast was dropped (RFC 1122 3.3.6). Rows that
+      no test can reach are `untested` with the reason (virtio memory barriers, the
+      neighbor timeout setting) or `partial` (RFC 1122 TTL 0 is not refused, IP options);
+      RFC 2236 row 1 (UDP multicast defaults to TTL 255, not 1) is a deviation that
+      needs the owner's acceptance.
 - [ ] `compliance.py check` passes and runs in `tools/ci.sh` and CI.
 - [ ] Split bundled test cases (one behaviour per `TEST_CASE`: "URG is processed with a
       zero window; SYNs retried for 3 minutes" is two); `sync` (3 cases), `pools` (3),
