@@ -41,5 +41,11 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0022](0022-m1b-scope.md) | M1b scope and network policies | accepted |
 | [0023](0023-m1b-performance-targets.md) | M1b performance targets | accepted (first cut) |
 | [0024](0024-library-sub-areas.md) | Library sub-areas | accepted |
+| [0025](0025-compile-time-hal.md) | Compile-time hardware abstraction layer | proposed |
+| [0026](0026-generic-endpoints.md) | Address-family-generic endpoints | proposed |
+| [0027](0027-write-options.md) | Write options (flush, shutdown) in the stream contract | proposed |
+| [0028](0028-prepared-headers.md) | Prepared header representation | proposed |
+| [0029](0029-multicore-execution.md) | Multicore execution, shared state, locality and heap topology | proposed |
+| [0030](0030-benchmark-commitments.md) | Benchmark commitments for M2 | proposed |
 
 Records are added to this index as they land.
