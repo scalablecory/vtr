@@ -119,7 +119,32 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       compositions. `uring::ring` `max_ops = 1024` likewise.
 - [ ] **Test services in the shipped image.** The UEFI and TAP compositions always serve
       TCP discard, chargen and `/stats`. Make them a build option, off in the default
-      image, on in the test images; footprint gate for the default.
+      image, on in the test images; footprint gate for the default. (Owner, 2026-12-07:
+      changes decision 0022 "Bulk services in the M1 app".)
+- [ ] **virtio `DEVICE_NEEDS_RESET`.** Read the status bit on the config-change interrupt
+      and in `link_changed()`; a device in that state is reported as link down, counted,
+      and its in-flight buffers are released after reset. Test with the simulated device.
+      (Owner, 2026-12-07: changes decision 0022, which left the bit unwatched.)
+- [ ] **Per-socket IP TTL.** `udp_socket` (and `tcp` connections) take an optional TTL
+      that overrides `stack_config::ttl`, at no cost to sockets that do not set it. The
+      mDNS responder sends everything with TTL 255 (RFC 6762 section 11); the matrix row
+      becomes implemented with a test on the wire TTL. (Owner, 2026-12-07.)
+- [ ] **mDNS QU questions** are answered by multicast when the record was not multicast
+      within a quarter of its TTL, by unicast otherwise (RFC 6762 5.4); the responder
+      already keeps `last_multicast_`. Tests for both branches. (Owner, 2026-12-07.)
+- [ ] **Window scaling without PAWS is a stated hazard, not a non-issue.** Decision 0022
+      accepted it "because sequence wrap at M1 speeds takes minutes"; at the measured 300
+      to 400 MB/s the sequence space wraps in about 10 s. Timestamps and PAWS stay in
+      phase 9 (owner, 2026-12-07), with these conditions enforced now: the rationale is
+      corrected in the record, `tcp`'s and `netstack`'s READMEs list it under "Known
+      hazards", and a composition cannot configure a receive buffer that needs a window
+      shift above 0 for a non-local peer until timestamps exist (a config check with a
+      test).
+- [ ] **DHCP initial delay.** `dhcp::config::initial_delay_max` (default zero): a random
+      wait of up to that long before the first DISCOVER (RFC 2131 4.4.1 asks for 1 to
+      10 s); zero keeps the boot-to-ready target, and a deployment that boots many
+      machines together sets it. Matrix row: `partial: off by default`. (Owner,
+      2026-12-07.)
 - [ ] **Polling tasks.** `monitor()` wakes every 20 ms, `report_lease` every 50 ms,
       `watch_signals` every 100 ms; `recompute_deadline` scans about 24 entries per
       received frame (`stack.cpp:132,459`). Make them event driven; the idle image should
@@ -204,8 +229,17 @@ quiet machine first (`tools/perf/ab.py run base`, twice).
       `mdns/responder.hpp:364` (compares a class against `dns::type_any`).
 - [ ] Each library README gains "Known hazards" (rules.md item 5) and states its fixed
       limits, allocations and frames per operation.
-- [ ] Decision 0022 was written and accepted by its implementer in one session: the
-      owner reviews its deferrals and deviations and signs or changes each.
+- [x] Decision 0022 was written and accepted by its implementer in one session: the
+      owner reviews its deferrals and deviations and signs or changes each. Done
+      2026-12-07: the owner accepted the record with seven changes (path MTU discovery,
+      `DEVICE_NEEDS_RESET`, bulk services as a build option, per-socket TTL, the mDNS QU
+      rule, the PAWS rationale and hazard, the DHCP initial delay as a config field) and
+      scheduled per-peer limits in phase 12; see the record's "Owner review". The
+      matching work items are in sections 3 and 6.
+- [ ] Decision 0022's accepted deviations each get a test of the behaviour the record
+      describes (most of their matrix rows cite none): redirects ignored, source routes
+      dropped, IW 10 and its configuration, the 200 ms RTO floor, MSL and TIME-WAIT
+      reclaim, `min_mss`, ICMP soft errors, the ephemeral port range, one gateway.
 - [ ] `examples/web-app/README.md`: performance table rerun on a quiet machine, with
       the load recorded; soak status stated as it is (the last run covers 0.55 h).
 - [ ] Minor API hygiene found in passing: `intrusive_queue::push` without a double-push
@@ -239,4 +273,5 @@ named.
   DHCP options 26, 121 and RFC 3396; mergeable buffers, TSO and multiqueue in virtio;
   PCI configuration through ECAM.
 - Phase 12: the 24-hour soak (deferred indefinitely by the owner, 2026-12-07) joins the
-  integrated soak and overload tests there.
+  integrated soak and overload tests there; per-peer connection limits and adaptive
+  timeouts against slow senders are scheduled there (owner, 2026-12-07).

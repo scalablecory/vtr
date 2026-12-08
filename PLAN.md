@@ -15,7 +15,7 @@ This file is the index: status, ordering and milestones. The detail lives in [pl
 When work lands, tick its checkbox in the phase file, update the phase's row below if its
 status changed, and update the date here, all in the same commit.
 
-Last updated: 2026-12-07 (the code review after M1b found bugs and gaps in work marked done: phase 6c and milestone M1c added and next; "implemented" defined in plan/rules.md; precision time is now phase 13, clouds 14, and physical hardware 15, last)
+Last updated: 2026-12-07 (the code review after M1b found bugs and gaps in work marked done: phase 6c and milestone M1c added and next; "implemented" defined in plan/rules.md; precision time is now phase 13, clouds 14, and physical hardware 15, last; the owner reviewed decision 0022: IPv4 path MTU discovery and six smaller changes join phase 6c, slow-sender defence is scheduled in phase 12)
 
 ## Status
 

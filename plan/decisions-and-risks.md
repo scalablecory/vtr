@@ -22,7 +22,7 @@ closed; a first cut may be needed earlier.
 | Locality policy | 7, revisited in 15 |
 | IPv4 path MTU: discovery pulled forward into 6c (decided by the owner, 2026-12-07) | 6c |
 | Coroutine frame storage for per-request paths | 6c |
-| Owner review of decision 0022's deferrals and deviations | 6c |
+| Owner review of decision 0022's deferrals and deviations (done 2026-12-07; changes recorded in the record) | 6c |
 | Address-family-generic endpoints in the I/O concepts | 7 |
 | M1b scope: what is pulled forward, what stays deferred | 6b |
 | Entropy source and keyed hashing | 6b |

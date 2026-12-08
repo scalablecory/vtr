@@ -10,8 +10,50 @@
   phase 6c. Setting DF while treating "fragmentation needed" as a soft error only was a
   black hole on paths under 1500 bytes.
 - 2026-12-07: this record was written and marked accepted by its implementer in one
-  session. Its other deferrals and deviations are proposals until the owner has reviewed
-  them (phase 6c section 7, plan/rules.md).
+  session, so its deferrals and deviations were proposals (plan/rules.md) until the
+  review below.
+
+## Owner review (2026-12-07)
+The owner reviewed every deferral and deviation in this record and accepted it with the
+changes below. Where a paragraph under "Decisions" disagrees with this section, this
+section holds; the work is in phase 6c unless another phase is named.
+
+Changed:
+- **Path MTU discovery**: done in phase 6c (see Amendments), not deferred.
+- **VirtIO DEVICE_NEEDS_RESET**: watched. The bit is read on the config-change interrupt
+  and in `link_changed()`; the device is then treated as link down and counted.
+- **Bulk services in the M1 app**: a build option, off in the default image and on in
+  the test images. Chargen on an open port is an abuse service whatever its size.
+- **mDNS TTL**: responses leave with IP TTL 255 (RFC 6762 section 11) through a
+  per-socket TTL, which also replaces "TTL is a per-stack setting" for sockets that set
+  one. The Diffserv field stays per stack.
+- **mDNS QU questions**: multicast when the record was not multicast within a quarter of
+  its TTL, unicast otherwise (RFC 6762 5.4). Name compression stays unmet.
+- **Window scaling without PAWS**: still deferred to phase 9, but the stated reason was
+  wrong: at the measured 300 to 400 MB/s the sequence space wraps in about 10 s, not
+  minutes. It is a known hazard, and a window shift above 0 toward a non-local peer is
+  refused until timestamps exist. Timestamps and PAWS are the first TCP item of phase 9.
+- **DHCP initial delay**: a config field, `initial_delay_max`, default zero (the boot
+  target), so the RFC 2131 4.4.1 wait can be turned on where many machines start
+  together.
+- **Slowloris**: per-peer caps and adaptive timeouts are a scheduled item of phase 12,
+  not an unscheduled candidate.
+
+Accepted as written: the TCP values that follow current practice (200 ms minimum RTO,
+initial window 10, MSL 30 s, 40 ms delayed ACK, `min_mss` 64, the challenge ACK budget,
+the 60 s orphaned FIN-WAIT-2 limit); the security-motivated deviations (redirects
+ignored, source routes dropped, ICMP unreachables soft in synchronized states,
+overlapping fragments discarded, the 30 s reassembly timeout); the obsolete requirements
+left unmet (IP options to and from transports, RFC 1042 frames, the 576-byte off-subnet
+MSS, Record Route and Timestamp reflection, the echo client, Parameter Problem); the
+scope limits that belong to phase 9 (one default gateway, ECN, SYN cookies, mDNS name
+compression); the two unmet TCP SHOULDs (SHLD-9, SHLD-17); and the design choices (urgent
+data inline, the ephemeral port range, keep-alive off by default, table hashing, the two
+HTTP handler kinds, retention, Date, trailers, the last-request close, the SYN backlog
+policy, the neighbor cache policy, address conflict handling, the DHCP lease handling).
+
+Acceptance is of the choice, not of evidence that the code makes it: most of these rows
+cite no test in the matrices, and phase 6c section 7 adds them.
 
 ## Context
 The post-M1 review (2026-12-07) found the M1-path libraries were a tested subset: no
