@@ -4,7 +4,10 @@ Status: experimental (0.1.0). Decision 0018.
 
 The no-OS platform for the M1 target: x86-64 under UEFI (QEMU/KVM q35 with OVMF). It takes
 the firmware handoff, exits boot services and runs one core with its own GDT, IDT, identity
-page tables, x2APIC and TSC-deadline timer, then calls `vtr::platform::app_main()`.
+page tables, x2APIC and TSC-deadline timer, then calls `vtr::platform::app_main()`. The TSC
+frequency comes from CPUID leaf 0x15, else from KVM's pvclock parameters (MSR
+`0x4b564d01`, read once and released), else from timing firmware `Stall()`. The boot line
+gives each stage: on QEMU/KVM the platform takes about 11 ms.
 
 - `include/vtr/platform/platform.hpp`: clock, idle source, interrupt sink and MSI messages,
   MMIO mapping, identity DMA, PCI port config access, memory provider, serial console,

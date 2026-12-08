@@ -38,11 +38,58 @@ struct map_view {
   }
 };
 
+// KVM's paravirtual clock (pvclock, Linux Documentation/virt/kvm/x86/msr.rst): the
+// hypervisor publishes how it converts TSC ticks to nanoseconds, which gives the TSC
+// frequency without timing anything. 0 when not under KVM or without the feature.
+struct alignas(32) pvclock_time_info {
+  std::uint32_t version;
+  std::uint32_t pad0;
+  std::uint64_t tsc_timestamp;
+  std::uint64_t system_time;
+  std::uint32_t tsc_to_system_mul;
+  std::int8_t tsc_shift;
+  std::uint8_t flags;
+  std::uint8_t pad[2];
+};
+pvclock_time_info pvclock; // identity-mapped while boot services run
+
+std::uint64_t kvmclock_tsc_hz() noexcept {
+  const auto sig = cpu::cpuid(0x40000000);
+  const bool kvm = sig.ebx == 0x4b4d564b && sig.ecx == 0x564b4d56 && sig.edx == 0x4d; // KVMKVMKVM
+  if (!kvm || sig.eax < 0x40000001 || !(cpu::cpuid(0x40000001).eax & (1u << 3)))
+    return 0; // no KVM_FEATURE_CLOCKSOURCE2
+  constexpr std::uint32_t msr_kvm_system_time_new = 0x4b564d01;
+  auto* p = static_cast<volatile pvclock_time_info*>(&pvclock);
+  p->version = 0;
+  cpu::wrmsr(msr_kvm_system_time_new, reinterpret_cast<std::uint64_t>(&pvclock) | 1);
+  std::uint32_t mul = 0;
+  std::int8_t shift = 0;
+  for (int tries = 0; tries < 1000; ++tries) { // updated before the guest runs again
+    const std::uint32_t v = p->version;
+    if (v == 0 || (v & 1))
+      continue;
+    mul = p->tsc_to_system_mul;
+    shift = p->tsc_shift;
+    if (p->version == v)
+      break;
+  }
+  cpu::wrmsr(msr_kvm_system_time_new, 0); // stop the updates: the page is not kept
+  if (mul == 0)
+    return 0;
+  // ns = ((ticks << shift) * mul) >> 32, so Hz = 1e9 * 2^32 / (mul << shift).
+  // 1e9 * 2^32 fits in 64 bits; no 128-bit division (none in this runtime).
+  const std::uint64_t base = (std::uint64_t{1'000'000'000} << 32) / mul;
+  return shift >= 0 ? base >> shift : base << -shift;
+}
+
 std::uint64_t calibrate_tsc(uefi::boot_services* bs) noexcept {
-  // Leaf 0x15 when the hypervisor or CPU reports it, otherwise firmware Stall().
+  // Leaf 0x15 when the hypervisor or CPU reports it, then KVM's clock parameters, otherwise
+  // firmware Stall().
   auto l15 = cpu::cpuid(0, 0).eax >= 0x15 ? cpu::cpuid(0x15) : cpu::cpuid_result{};
   if (l15.eax && l15.ebx && l15.ecx)
     return static_cast<std::uint64_t>(l15.ecx) * l15.ebx / l15.eax;
+  if (const std::uint64_t hz = kvmclock_tsc_hz())
+    return hz;
   std::uint64_t best = ~0ull;
   for (int i = 0; i < 3; ++i) {
     std::uint64_t t0 = cpu::rdtsc();
@@ -103,10 +150,14 @@ void print_boot_timing() noexcept {
     return us;
   };
   const auto& b = detail::boot;
-  print("boot: firmware %llu.%03llu ms, platform %llu us, total %llu.%03llu ms\n",
+  print("boot: firmware %llu.%03llu ms, platform %llu us (TSC calibration %llu us, exit from "
+        "boot services %llu us, setup %llu us), total %llu.%03llu ms\n",
         static_cast<unsigned long long>(ms(b.tsc_entry) / 1000),
         static_cast<unsigned long long>(ms(b.tsc_entry) % 1000),
         static_cast<unsigned long long>(ms(b.tsc_ready - b.tsc_entry)),
+        static_cast<unsigned long long>(ms(b.tsc_calibrated - b.tsc_entry)),
+        static_cast<unsigned long long>(ms(b.tsc_exit_boot - b.tsc_calibrated)),
+        static_cast<unsigned long long>(ms(b.tsc_ready - b.tsc_exit_boot)),
         static_cast<unsigned long long>(ms(b.tsc_ready) / 1000),
         static_cast<unsigned long long>(ms(b.tsc_ready) % 1000));
 }
@@ -136,6 +187,7 @@ extern "C" __attribute__((ms_abi)) std::uint64_t efi_main(void* image, uefi::sys
   if (!(cpu::cpuid(0x80000007).edx & (1u << 8)))
     print("vtr: warning: TSC not reported invariant\n");
   detail::set_tsc_frequency(detail::calibrate_tsc(bs));
+  detail::boot.tsc_calibrated = cpu::rdtsc();
   for (std::uint64_t i = 0; i < st->table_entries; ++i)
     if (st->configuration[i].vendor == uefi::acpi20_table)
       detail::boot.rsdp = reinterpret_cast<std::uint64_t>(st->configuration[i].table);

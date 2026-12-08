@@ -111,7 +111,7 @@ struct boot_info {
   std::uint64_t conventional_bytes = 0;
   unsigned memory_regions = 0;
   // TSC values at each stage.
-  std::uint64_t tsc_entry = 0, tsc_exit_boot = 0, tsc_ready = 0;
+  std::uint64_t tsc_entry = 0, tsc_calibrated = 0, tsc_exit_boot = 0, tsc_ready = 0;
 };
 const boot_info& info() noexcept;
 // Prints the boot-stage timeline in milliseconds.
