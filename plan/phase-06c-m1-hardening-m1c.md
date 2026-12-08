@@ -544,10 +544,21 @@ lingering-close item in section 1.
 - [x] `compliance.py check` passes and runs in `tools/ci.sh` and CI. Done 2026-12-08:
       the `compliance` stage (in `all`, and in the CI checks job after `deps`, which
       configures the tree whose ctest names the matrices cite); it fails on any problem.
-- [ ] Split bundled test cases (one behaviour per `TEST_CASE`: "URG is processed with a
+- [x] Split bundled test cases (one behaviour per `TEST_CASE`: "URG is processed with a
       zero window; SYNs retried for 3 minutes" is two); `sync` (3 cases), `pools` (3),
       `time` (3), `udp` (1) and `uring` TAP (1) get cases for each documented behaviour
-      and failure.
+      and failure. Done 2026-12-08: `sync` 32 cases, `pools` 18, `time` 15, `udp` and
+      the TAP device one per behaviour and failure, with panics checked in a child
+      process; the tcp, netstack, ipv4, http, ethernet, virtio, mdns and dhcp bundles
+      split (a scenario with steps runs one step per case on a shared preamble, or
+      checks one rule per case on one shared capture); the stream, datagram and packet
+      contracts run one test case per contract case (`run_*_case`) wherever a fixture
+      runs them over an ideal link. Splitting exposed checks the bundles had never made
+      (RFC 826, 5227, 792, 1122 and 2236 rows got real tests) and two that passed by
+      accident (mDNS queries answered by queued announcements; a backoff bound from
+      below only). Kept whole, each one scenario whose phases depend on each other:
+      the m1-sim link fault matrix and resource exhaustion runs, and the lossy-link
+      contract runs (each asserts the whole contract under that link).
 - [ ] Peer-behaviour tests for every TCP exchange (accepts, refuses, late, twice,
       never); a TCP differential run against Linux through TAP for the M1 feature set
       (pulled from phase 9 for that set).
