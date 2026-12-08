@@ -97,6 +97,12 @@ every connection's output waits for one retry (local backpressure, not loss): af
 output flows (`detail::tx_retry_delay`, `tx_retry_max_delay`; counted in
 `tcp_output_blocked`).
 
+`receive_loop` never spins on its device: it ends when the device is closed (VirtIO
+after DEVICE_NEEDS_RESET), waits out other receive failures with the stack's device
+backoff (1 ms doubling to 1 s, back to 1 ms on the next frame; `device_errors`), and an
+empty receive pool 1 ms doubling to 64 ms (`detail::rx_retry_delay`,
+`rx_retry_max_delay`, `rx_pool_max_delay`).
+
 Frames: socket operations (accept, connect, read, write, send, receive) are awaiters and
 take none; `receive_loop` is one frame per attached device, for the device's life.
 Fixed limits: the table sizes of `stack_limits` above (the composition's), and fixed in

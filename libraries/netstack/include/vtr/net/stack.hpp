@@ -77,6 +77,7 @@ struct stack_stats {
   // segment stays with the connection and is sent at the retry), and segments the device
   // refused that went back to their connection.
   std::uint64_t tcp_output_blocked = 0, tcp_segments_refused = 0;
+  std::uint64_t device_errors = 0; // receive failures waited out (device_backoff())
   // Path MTU discovery: estimates lowered by ICMP "fragmentation needed" or by TCP
   // black-hole detection, ICMP that would have lowered one below 576 (clamped), and
   // estimates aged out (the interface MTU is tried again).
@@ -149,6 +150,11 @@ inline constexpr time::duration path_mtu_age = time::seconds(600);
 // that lasts costs about 16 scans a second rather than 1,000. Output that flows resets it.
 inline constexpr time::duration tx_retry_delay = time::milliseconds(1);
 inline constexpr time::duration tx_retry_max_delay = time::milliseconds(64);
+// A failing device's receive is retried after 1 ms, doubling to 1 s (device_backoff()).
+inline constexpr time::duration rx_retry_delay = time::milliseconds(1);
+inline constexpr time::duration rx_retry_max_delay = time::seconds(1);
+// An empty receive pool is retried after 1 ms, doubling to 64 ms (receive_loop).
+inline constexpr time::duration rx_pool_max_delay = time::milliseconds(64);
 
 struct handle_id {
   std::uint16_t index = 0xffff;
@@ -457,6 +463,28 @@ public:
   };
   tick_awaiter next_poll() noexcept { return tick_awaiter(this); }
 
+  // Resumes the caller after a delay, on the stack's own clock, for the device's receive
+  // loop, so neither a failing device nor an empty receive pool is spun on. After a device
+  // error (counted in `device_errors`) the delay is 1 ms, doubling on each error up to 1 s
+  // and back to 1 ms once a frame arrives (input()); for an empty pool it is the caller's
+  // `delay`. One waiter at a time (the stack serves one interface).
+  struct backoff_awaiter {
+    stack* s;
+    time::duration delay; // zero: a device error
+    wait_node w{};
+    backoff_awaiter(stack* st, time::duration d) noexcept : s(st), delay(d) {}
+    backoff_awaiter(const backoff_awaiter&) = delete;
+    ~backoff_awaiter() { s->end_device_backoff(w); }
+    bool await_ready() const noexcept { return false; }
+    void await_suspend(std::coroutine_handle<> h) noexcept {
+      w.handle = h;
+      s->start_device_backoff(w, delay);
+    }
+    void await_resume() const noexcept {}
+  };
+  backoff_awaiter device_backoff() noexcept { return {this, time::duration::zero()}; }
+  backoff_awaiter rx_pool_backoff(time::duration delay) noexcept { return {this, delay}; }
+
   // Folds in counters kept elsewhere (the challenge ACK limiter, live connections).
   [[nodiscard]] const stack_stats& stats() const noexcept;
   [[nodiscard]] time::instant now() const noexcept { return clock_.now(); }
@@ -726,6 +754,11 @@ private:
   // able to send (no frame, or the device queue full).
   time::instant tx_retry_at_ = time::instant::max();
   time::duration tx_retry_backoff_ = detail::tx_retry_delay; // the next retry's delay
+  time::instant rx_retry_at_ = time::instant::max();
+  time::duration rx_retry_backoff_ = detail::rx_retry_delay;
+  wait_node* rx_retry_waiter_ = nullptr;
+  void start_device_backoff(wait_node& w, time::duration delay) noexcept;
+  void end_device_backoff(wait_node& w) noexcept;
   std::span<path_mtu_entry> path_mtus_;
   std::uint16_t ip_id_ = 1;
   std::uint16_t port_counter_ = 0;

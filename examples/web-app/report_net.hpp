@@ -19,6 +19,7 @@ void stack(Emit&& emit, const vtr::net::stack& st) {
                          {"tx_dropped", s.tx_dropped},
                          {"no_buffer", s.no_buffer},
                          {"tcp_output_blocked", s.tcp_output_blocked},
+                         {"device_errors", s.device_errors},
                          {"tcp_segments_refused", s.tcp_segments_refused},
                          {"path_mtu_lowered", s.path_mtu_lowered},
                          {"path_mtu_black_holes", s.path_mtu_black_holes},

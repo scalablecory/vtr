@@ -147,7 +147,29 @@ void stack::recompute_deadline() noexcept {
   for (const auto& p : path_mtus_)
     if (p.mtu != 0)
       t = std::min(t, p.expires);
-  next_deadline_ = std::min({t, announce_at_, tx_retry_at_});
+  next_deadline_ = std::min({t, announce_at_, tx_retry_at_, rx_retry_at_});
+}
+
+void stack::start_device_backoff(wait_node& w, time::duration delay) noexcept {
+  VTR_ASSERT(rx_retry_waiter_ == nullptr); // one receive loop per stack
+  rx_retry_waiter_ = &w;
+  if (delay == time::duration::zero()) { // a device error
+    ++stats_.device_errors;
+    rx_retry_at_ = clock_.now() + rx_retry_backoff_;
+    rx_retry_backoff_ = std::min(rx_retry_backoff_ * 2, detail::rx_retry_max_delay);
+  } else {
+    rx_retry_at_ = clock_.now() + delay;
+  }
+  note_deadline(rx_retry_at_);
+}
+
+void stack::end_device_backoff(wait_node& w) noexcept {
+  if (rx_retry_waiter_ == &w) { // destroyed while waiting
+    rx_retry_waiter_ = nullptr;
+    rx_retry_at_ = time::instant::max();
+  }
+  if (w.in_wake_list())
+    intrusive_list<wait_node, wake_hook>::erase(w);
 }
 
 void stack::service_timers(time::instant now) noexcept {
@@ -191,6 +213,11 @@ void stack::service_timers(time::instant now) noexcept {
   }
   if (now >= tx_retry_at_)
     retry_blocked_output();
+  if (now >= rx_retry_at_) {
+    rx_retry_at_ = time::instant::max();
+    if (auto* w = std::exchange(rx_retry_waiter_, nullptr))
+      wake_list_.push_back(*w);
+  }
   expire_path_mtus(now);
   expire_reassembly(now);
   service_groups(now);
@@ -456,6 +483,7 @@ void stack::lose_address() noexcept {
 
 void stack::input(vtr::lease frame, bool l4_checksum_ok) noexcept {
   ++stats_.rx_frames;
+  rx_retry_backoff_ = detail::rx_retry_delay; // the device works again
   rx_l4_ok_ = l4_checksum_ok;
   auto bytes = frame.bytes();
   auto eh = ethernet::parse(bytes);

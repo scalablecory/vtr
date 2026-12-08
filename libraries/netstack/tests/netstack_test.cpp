@@ -1,10 +1,13 @@
 #include "sim_network.hpp"
 
 #include <cstring>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/testing/datagram_contract.hpp>
 #include <vtr/io/testing/stream_contract.hpp>
+#include <vtr/net/device.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -703,6 +706,75 @@ TEST_CASE("netstack: ephemeral ports follow RFC 6056 algorithm 3") {
   auto l = a.tcp_listen(static_cast<std::uint16_t>(p2 + 1));
   REQUIRE(l.has_value());
   CHECK_EQ(a.next_ephemeral_port(d1), static_cast<std::uint16_t>(p2 + 2));
+}
+
+namespace {
+// A device whose receive fails at once with `err`, as VirtIO-net does after a
+// DEVICE_NEEDS_RESET shutdown (closed) or a TAP read error (io_failure).
+struct failing_device {
+  io::error err;
+  std::uint64_t calls = 0;
+  struct awaiter {
+    failing_device* d;
+    vtr::lease l;
+    bool await_ready() noexcept { return true; }
+    void await_suspend(std::coroutine_handle<>) noexcept {}
+    io::completion<std::size_t> await_resume() noexcept {
+      ++d->calls;
+      return {std::unexpected(d->err), std::move(l)};
+    }
+  };
+  awaiter receive(vtr::lease l, io::cancel_token = {}) noexcept { return {this, std::move(l)}; }
+  io::result<void> try_transmit(vtr::lease) noexcept { return std::unexpected(err); }
+  io::mac_address mac() const noexcept { return {}; }
+  io::packet_capabilities capabilities() const noexcept { return {}; }
+};
+
+// Runs a receive loop over a failing device for 10 virtual seconds in a forked child
+// bounded by an alarm (a loop that never suspends fails the test, not hangs it). The
+// child exits 0 if `ok(device, stack, loop done)` holds.
+template <class Ok>
+void failing_device_case(io::error err, Ok ok) {
+  const ::pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    ::alarm(20);
+    sim_network n(1);
+    auto& h = n.add_host(2);
+    failing_device d{err};
+    fixed_buffer_pool<2048, 4> rx;
+    io::cancel_source stop;
+    bool done = false;
+    auto loop = [](net::stack& s, failing_device& dev, buffer_pool& pool, io::cancel_token t,
+                   bool* finished) -> task<void> {
+      co_await net::receive_loop(s, dev, pool, t);
+      *finished = true;
+    };
+    n.ex.spawn(loop(h.net, d, rx, stop.token(), &done));
+    (void)n.run_until([&] { return n.ex.now() >= instant{seconds(10).ns}; });
+    const bool good = ok(d, h.net, done);
+    stop.request_cancel();
+    (void)n.run_until([&] { return done; }, seconds(5));
+    vtr::testing::exit_child(good && done ? 0 : 1);
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(!WIFSIGNALED(status)); // SIGALRM: the receive loop spun
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+} // namespace
+
+TEST_CASE("netstack: a receive loop ends when its device is closed (VirtIO reset)") {
+  failing_device_case(io::error::closed, [](failing_device& d, net::stack&, bool done) {
+    return done && d.calls == 1;
+  });
+}
+
+TEST_CASE("netstack: a failing device is retried at 1 ms doubling to 1 s, not spun on") {
+  failing_device_case(io::error::io_failure, [](failing_device& d, net::stack& s, bool done) {
+    // 1, 2, 4 ... 512 ms (10 retries in the first second), then one a second: about 20.
+    return !done && d.calls >= 15 && d.calls <= 25 && s.stats().device_errors == d.calls;
+  });
 }
 
 // The stack secret has no default: forgetting it does not compile.

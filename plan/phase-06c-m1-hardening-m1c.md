@@ -679,6 +679,33 @@ lingering-close item in section 1.
 - [ ] The `adversarial-review` skill is run in a fresh session over the M1-path code
       after the items above; it reports no confirmed or plausible bug, or the owner
       defers each one it finds.
+      Run 2026-12-08 in a fresh subagent (the owner's choice). It read tcp, netstack,
+      dhcp, mdns, http, virtio-net and the web-app composition in full; the runtime
+      libraries (core to async-io, uring, the platform) got only an interface read and
+      still need their own pass. Its findings, each to be fixed with a failing test
+      first:
+  - [x] **Blocking: `receive_loop` spun forever on a closed device** (VirtIO after
+        DEVICE_NEEDS_RESET: receive completes at once with `closed`; the loop retried
+        without suspending and hung the core; a TAP read error retried at ring rate).
+        Done 2026-12-08: the loop ends on `closed`, waits out other failures with a new
+        stack device backoff (1 ms doubling to 1 s, reset by the next frame,
+        `device_errors` in `/stats`) and an empty receive pool 1 ms doubling to 64 ms
+        (it was a busy wait on `next_poll()`). `netstack_test` "a receive loop ends when
+        its device is closed (VirtIO reset)" and "a failing device is retried at 1 ms
+        doubling to 1 s, not spun on" fail without it (the second by its alarm).
+  - [ ] **Blocking: a zero-window peer that goes silent holds a connection forever.**
+        Persist probes are never counted and the RTO is stopped at a zero window, so a
+        closed connection sits in FIN-WAIT-1 probing every 60 s indefinitely;
+        FIN-WAIT-1 slots are not reclaimable, and while any exists `alloc_conn` for a
+        SYN refuses to evict half-open connections (the SYN-flood defence is off).
+  - [ ] **Should fix: a window probe or FIN at a zero receive window gets no ACK**
+        (`zero_window_ack_only` sets no `ack_now_`, and drops the FIN; RFC 9293 3.10.7.4,
+        RFC 1122 4.2.2.17).
+  - [ ] Minor: the test image's discard and chargen services have no timeouts; the
+        virtio MAC read loops on `config_generation` without a bound; the over-limit 503
+        is followed by a reset when the request was already received (the comment says
+        orderly); DHCP `receive` failing with the timer heap full re-broadcasts without a
+        pause.
 - [ ] The owner declares M1c. Libraries on the M1 path move to their next preview
       version with the changes in their changelogs.
 
