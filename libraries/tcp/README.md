@@ -57,6 +57,11 @@ SACK, timestamps and PAWS (phase 9), out-of-band urgent data, SYN cookies (the s
 the oldest half-open connection instead, decision 0022).
 
 ## Known hazards
+- **A zero window lasts as long as the peer answers.** Persist probes keep a closed window
+  open indefinitely while the peer acknowledges them (RFC 1122 4.2.2.17), so a live peer
+  that never reads holds the connection (and its slot) until the application times it
+  out; one that stops answering is reset after 12 unanswered probes (about six minutes;
+  before 2026-12-08 it was held forever, even orphaned).
 - **Window scaling without PAWS.** With `window_scaling` on and a receive buffer above
   64 KiB, the shift is above 0. At 300 to 400 MB/s the sequence space then wraps in about
   10 s, and without timestamps an old duplicate segment from a previous wrap can be

@@ -1018,14 +1018,15 @@ TEST_CASE("netstack-ipv4: checksum offload in both directions") {
 
 namespace {
 std::vector<std::byte> tcp_frame(io::mac_address to_mac, io::ipv4_address to, std::uint16_t sport,
-                                 std::uint32_t seq, std::uint32_t ack, std::uint8_t flags) {
+                                 std::uint32_t seq, std::uint32_t ack, std::uint8_t flags,
+                                 std::uint16_t window = 8192) {
   tcp::segment s;
   s.source_port = sport;
   s.destination_port = 80;
   s.sequence = tcp::seq{seq};
   s.acknowledgment = tcp::seq{ack};
   s.flags = flags;
-  s.window = 8192;
+  s.window = window;
   std::vector<std::byte> seg(tcp::header_length(s));
   tcp::write(seg, s, addr(99), to);
   return ipv4_frame(to_mac, to, ip::proto::tcp, seg, sport);
@@ -1317,6 +1318,52 @@ TEST_CASE("netstack-ipv4: a SYN waits for a draining connection instead of evict
     answered |= f.size() >= 54 && std::to_integer<std::uint8_t>(f[23]) == ip::proto::tcp &&
                 load_be16(f.data() + 36) == 44031;
   CHECK(answered);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+namespace {
+task<void> write_n(net::tcp_stream& s, buffer_pool& pool, std::uint32_t n) {
+  vtr::lease l = pool.try_acquire();
+  std::memset(l.append(n).data(), 'r', n);
+  (void)co_await io::write_all(s, std::move(l));
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: a closed connection held by a zero window does not stop SYN eviction") {
+  // Before: any FIN-WAIT-1 connection made a SYN wait for it to drain, but one whose peer
+  // closed its window and went silent never drains (it probes for minutes), so a SYN flood
+  // then refused every new client.
+  sim_network n(26);
+  auto& h = n.add_host(2);
+  auto l = h.net.tcp_listen(80);
+  REQUIRE(l.has_value());
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  const std::uint32_t next = handshake(n, peer, h, 43000);
+  REQUIRE(next != 0);
+  io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
+  REQUIRE(n.run(accept_one(*l, &r), seconds(1)));
+  REQUIRE(r.has_value());
+  // The peer takes 100 bytes, then closes its window; 100 more wait for it to open.
+  fixed_buffer_pool<2048, 4> pool;
+  n.ex.spawn(write_n(*r, pool, 100));
+  advance(n, milliseconds(1));
+  peer.send(tcp_frame(h.port.mac(), addr(2), 43000, 1001, next + 100, tcp::flag::ack, 0));
+  advance(n, milliseconds(1));
+  n.ex.spawn(write_n(*r, pool, 100));
+  advance(n, milliseconds(1));
+  r->close(); // orphaned in FIN-WAIT-1 with data held
+  advance(n, milliseconds(1));
+  // A flood: the 32nd SYN on finds no free slot and evicts the oldest half-open one.
+  for (std::uint16_t i = 0; i < 40; ++i) {
+    peer.send(syn_frame(h.port.mac(), addr(2), static_cast<std::uint16_t>(44000 + i), 1000));
+    advance(n, milliseconds(1));
+  }
+  CHECK_EQ(h.net.stats().tcp_syn_dropped, 0u);
+  CHECK(h.net.stats().tcp_syn_evicted >= 8u);
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
 }

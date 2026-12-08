@@ -693,11 +693,20 @@ lingering-close item in section 1.
         (it was a busy wait on `next_poll()`). `netstack_test` "a receive loop ends when
         its device is closed (VirtIO reset)" and "a failing device is retried at 1 ms
         doubling to 1 s, not spun on" fail without it (the second by its alarm).
-  - [ ] **Blocking: a zero-window peer that goes silent holds a connection forever.**
+  - [x] **Blocking: a zero-window peer that goes silent holds a connection forever.**
         Persist probes are never counted and the RTO is stopped at a zero window, so a
         closed connection sits in FIN-WAIT-1 probing every 60 s indefinitely;
         FIN-WAIT-1 slots are not reclaimable, and while any exists `alloc_conn` for a
         SYN refuses to evict half-open connections (the SYN-flood defence is off).
+        Done 2026-12-08: probes since the peer's last ACK are counted, and after
+        `max_retransmissions` (12) unanswered ones the connection is reset (timed_out),
+        as Linux does; a peer that keeps answering keeps the window open (RFC 1122
+        4.2.2.17). A connection held by a zero window with data outstanding no longer
+        counts as draining, so SYN eviction stays on. `tcp_test` "a peer that stops
+        answering zero-window probes is reset (R2), even orphaned" and `netstack_ipv4_test`
+        "a closed connection held by a zero window does not stop SYN eviction" fail
+        without the changes; "a zero window the peer keeps answering stays open" guards
+        the other side. RFC 9293 rows 15 and 20 say so.
   - [ ] **Should fix: a window probe or FIN at a zero receive window gets no ACK**
         (`zero_window_ack_only` sets no `ack_now_`, and drops the FIN; RFC 9293 3.10.7.4,
         RFC 1122 4.2.2.17).

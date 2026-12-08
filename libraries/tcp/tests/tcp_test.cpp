@@ -2405,3 +2405,90 @@ TEST_CASE("tcp: deviation: ICMP unreachable is a soft error once synchronized") 
   REQUIRE(p.c.current() == tcp::state::closed);
   CHECK(p.c.error() == io::error::connection_refused); // not timed_out
 }
+
+namespace {
+// A passive connection that sent `n` bytes, all acknowledged by a peer that then closed
+// its window: what remains is held for the persist timer.
+struct zero_window_sender {
+  tcp::config cfg{};
+  std::vector<std::byte> rx = std::vector<std::byte>(8192), tx = std::vector<std::byte>(8192);
+  tcp::connection c;
+  instant now{};
+  std::uint32_t acked = 0;
+  explicit zero_window_sender(std::size_t n) {
+    cfg.mss = 1000;
+    c.reset(rx, tx, cfg);
+    tcp::segment syn;
+    syn.flags = tcp::flag::syn;
+    syn.sequence = {100};
+    syn.window = 65535;
+    syn.mss = 1000;
+    c.open_passive(syn, {5000}, now);
+    (void)c.next_output(now);
+    peer_ack(3000);
+    std::vector<std::byte> data(n, std::byte{'x'});
+    c.write(data);
+    while (auto o = c.next_output(now))
+      acked += static_cast<std::uint32_t>(o->payload_length);
+    now = now + milliseconds(10);
+    peer_ack(0); // everything acknowledged, window closed
+    while (c.next_output(now)) {
+    }
+  }
+  void peer_ack(std::uint16_t window) {
+    tcp::segment a;
+    a.flags = tcp::flag::ack;
+    a.sequence = {101};
+    a.acknowledgment = {5001 + acked};
+    a.window = window;
+    c.on_segment(a, now);
+  }
+  // Runs timers until `end`; `answer` makes the peer ACK each probe (window still 0).
+  bool rst_sent = false;
+  void run_until(instant end, bool answer) {
+    while (now < end && c.current() != tcp::state::closed) {
+      const instant t = c.next_deadline();
+      if (t == instant::max() || t > end)
+        break;
+      now = t;
+      c.on_timer(now);
+      bool probed = false;
+      while (auto o = c.next_output(now)) {
+        rst_sent |= (o->seg.flags & tcp::flag::rst) != 0;
+        probed |= o->payload_length > 0 || (o->seg.flags & tcp::flag::fin) != 0;
+      }
+      if (answer && probed && c.current() != tcp::state::closed)
+        peer_ack(0);
+    }
+  }
+};
+} // namespace
+
+TEST_CASE("tcp: a peer that stops answering zero-window probes is reset (R2), even orphaned") {
+  // Before: probes were never counted, so a closed (orphaned) connection stayed in
+  // FIN-WAIT-1 probing every 60 s forever, holding its slot.
+  zero_window_sender z(6000);
+  z.now = z.now + seconds(30);
+  z.c.shutdown_write();
+  z.c.orphan(z.now);
+  while (z.c.next_output(z.now)) {
+  }
+  z.run_until(z.now + seconds(24 * 3600), false);
+  REQUIRE(z.c.current() == tcp::state::closed);
+  CHECK(z.c.error() == io::error::timed_out);
+  CHECK(z.rst_sent);
+  CHECK(z.c.stats().window_probes <= 13u); // max_retransmissions (12) probes, then reset
+}
+
+TEST_CASE("tcp: a zero window the peer keeps answering stays open (RFC 1122 4.2.2.17)") {
+  zero_window_sender z(6000);
+  z.run_until(z.now + seconds(24 * 3600), true);
+  CHECK(z.c.current() == tcp::state::established);
+  CHECK(z.c.stats().window_probes > 100u); // a day of probes, one a minute
+  // The window opens: the held data goes.
+  z.peer_ack(3000);
+  bool sent = false;
+  while (auto o = z.c.next_output(z.now))
+    sent |= o->payload_length > 0;
+  CHECK(sent);
+}

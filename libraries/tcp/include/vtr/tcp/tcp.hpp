@@ -546,6 +546,7 @@ private:
   time::instant rtt_start_{};
   unsigned retries_ = 0;
   unsigned persist_backoff_ = 0;
+  unsigned probes_unanswered_ = 0; // zero-window probes since the peer last sent an ACK
 
   // pending output
   bool ack_now_ = false;

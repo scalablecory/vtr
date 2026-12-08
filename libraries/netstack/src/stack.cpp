@@ -1153,13 +1153,18 @@ std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, io::ipv4_address pe
   // connections are draining: they free their slots within a round trip or a scheduling
   // pass (an application that has yet to see EOF and close), and evicting a handshake
   // instead would reset a client that did nothing wrong. A wave of clients that close and
-  // reconnect together meets this; a SYN flood does not, and meets eviction.
+  // reconnect together meets this; a SYN flood does not, and meets eviction. A connection
+  // whose peer has closed its window with our data or FIN outstanding is not draining: it
+  // waits on the persist timer for as long as the peer allows (until it stops answering,
+  // then about six minutes), and must not switch eviction off meanwhile.
   if (for_syn)
     for (auto& c : conns_)
       if (c.in_use) {
         const auto st = c.c.current();
-        if (st == tcp::state::fin_wait_1 || st == tcp::state::fin_wait_2 ||
-            st == tcp::state::closing || st == tcp::state::last_ack || st == tcp::state::time_wait)
+        const bool held_open = c.c.send_window() == 0 && c.c.unsent_or_unacked() > 0;
+        if (!held_open && (st == tcp::state::fin_wait_1 || st == tcp::state::fin_wait_2 ||
+                           st == tcp::state::closing || st == tcp::state::last_ack ||
+                           st == tcp::state::time_wait))
           return std::nullopt;
       }
   // Else evict the oldest half-open (SYN-RECEIVED, not yet accepted) connection, silently:

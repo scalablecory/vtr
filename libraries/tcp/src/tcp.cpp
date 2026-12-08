@@ -611,6 +611,8 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
       cc_.on_dup_ack_in_recovery(mss_, max_snd_wnd_);
     }
   }
+  // The peer answers: a zero window held open this way stays open (RFC 1122 4.2.2.17).
+  probes_unanswered_ = 0;
   // Window update (RFC 9293 3.10.7.4).
   if (snd_wl1_ < s.sequence || (snd_wl1_ == s.sequence && snd_wl2_ <= a)) {
     // Reopened with a probe unacknowledged: the probe byte goes again with what follows it.
@@ -875,6 +877,16 @@ void connection::on_timer(time::instant now) noexcept {
     }
   }
   if (now >= persist_deadline_) {
+    // RFC 1122 4.2.2.17 keeps the window open only while the receiver answers the probes.
+    // A peer that stops answering is gone: after as many unanswered probes as
+    // retransmissions (R2), the connection is reset, as Linux does (tcp_retries2).
+    if (probes_unanswered_ >= cfg_.max_retransmissions) {
+      ++stats_.timeouts;
+      rst_now_ = true;
+      enter_closed(io::error::timed_out);
+      return;
+    }
+    ++probes_unanswered_;
     probe_now_ = true;
     ++persist_backoff_;
     const unsigned shift = std::min(persist_backoff_, 7u);
