@@ -187,6 +187,48 @@ TEST_CASE("mdns: probes, announces and answers multicast, QU and legacy unicast 
 }
 
 namespace {
+task<void> qu_freshness(net3& t, bool* ok) {
+  responder_host a(t.n, t.n.hosts[0]->net, "vtr");
+  t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
+  co_await t.n.ex.sleep_for(seconds(4)); // probed and announced
+  auto& qs = t.n.hosts[1]->net;          // bound after the announcements: none queued on it
+  auto mc = qs.udp_bind(mdns::port);
+  qs.join_group(mdns::group);
+  const std::uint16_t qu_class = dns::class_in | mdns::unicast_response;
+  // Announced 4 s ago (within TTL/4 = 30 s): unicast.
+  answer fresh;
+  co_await query(t.n, *mc, "vtr.local", {mdns::group, mdns::port}, 0, qu_class, &fresh);
+  const bool step1 = fresh.got && !fresh.to.is_multicast();
+  // Nothing multicast for 35 s: the answer is multicast so every cache is refreshed.
+  co_await t.n.ex.sleep_for(seconds(35));
+  const auto mcast_before = a.r->stats().answered_multicast;
+  answer stale;
+  co_await query(t.n, *mc, "vtr.local", {mdns::group, mdns::port}, 0, qu_class, &stale);
+  const bool step2 =
+      stale.got && stale.to.is_multicast() && a.r->stats().answered_multicast == mcast_before + 1;
+  // That multicast makes the record fresh again: the next QU question is unicast.
+  co_await t.n.ex.sleep_for(seconds(2));
+  answer again;
+  co_await query(t.n, *mc, "vtr.local", {mdns::group, mdns::port}, 0, qu_class, &again);
+  const bool step3 = again.got && !again.to.is_multicast();
+  *ok = step1 && step2 && step3;
+  if (!*ok)
+    std::printf("qu: fresh %d stale %d again %d\n", step1, step2, step3);
+  t.stop.request_cancel();
+  co_await t.n.ex.sleep_for(milliseconds(1));
+}
+} // namespace
+
+TEST_CASE("mdns: QU questions are multicast when the record was not multicast in TTL/4") {
+  // RFC 6762 5.4: every QU question was answered by unicast, so caches on the link that
+  // had not seen the record for a long time were never refreshed.
+  net3 t;
+  bool ok = false;
+  REQUIRE(t.n.run(qu_freshness(t, &ok), seconds(120)));
+  CHECK(ok);
+}
+
+namespace {
 // IP TTLs of the UDP datagrams from `from`:5353 seen on the segment (a hub: this port
 // sees every frame), split by unicast and multicast destination.
 struct ttl_log {

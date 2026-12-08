@@ -460,6 +460,9 @@ private:
     // A truncated query's answer waits 400-500 ms for the rest of its known answers (7.2);
     // a query of several questions is answered after 20-120 ms (6.3).
     const bool probe = h->nscount > 0;
+    // A QU question gets a unicast answer only if the record was multicast within a quarter
+    // of its TTL; otherwise the answer is multicast to refresh every cache (RFC 6762 5.4).
+    qu = qu && multicast_recently(a, timers_->now());
     if (!probe && (truncated || h->qdcount > 1)) {
       const time::duration d =
           truncated ? random_between(time::milliseconds(400), time::milliseconds(500))
@@ -481,6 +484,11 @@ private:
     // which are answered at once so the prober sees its name defended.
     co_await answer_multicast(timers_->now(), a, probe);
     co_return verdict::none;
+  }
+
+  [[nodiscard]] bool multicast_recently(bool a, time::instant now) const noexcept {
+    const time::instant last = a ? last_multicast_ : last_nsec_;
+    return last != time::instant{} && now - last < time::seconds(cfg_.ttl) / 4;
   }
 
   vtr::task<void> answer_multicast(time::instant now, bool a, bool probe) {
@@ -523,7 +531,7 @@ private:
     if (state_ != state::serving || (!d.a && !d.nsec_only))
       co_return;
     refresh_rdata();
-    if (d.to.address == group) {
+    if (d.to.address == group || !multicast_recently(d.a, now)) { // RFC 6762 5.4
       co_await answer_multicast(now, d.a, false);
       co_return;
     }

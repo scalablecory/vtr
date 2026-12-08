@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- QU questions are answered by multicast when the record was not multicast within a quarter of its TTL, by unicast otherwise (RFC 6762 5.4); they were always unicast.
+
 - Fix: unicast replies left with the stack's default IP TTL (64). The responder now sets TTL 255 on its socket when the socket supports `set_ttl` (RFC 6762 section 11).
 
 - `config::frames`: the responder's coroutine frames come from this resource (default: the profile's).

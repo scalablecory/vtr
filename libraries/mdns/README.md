@@ -16,7 +16,8 @@ probe renames to `name-2`, `name-3`, ... (1 s apart, within RFC 6762 8.1's limit
 conflicting response after probing sends the same name back to probing (section 9);
 goodbyes (TTL 0) are ignored as claims. Two announcements a second apart; answers
 multicast queries with cache-flush records rate-limited to once per second (probes are
-answered at once), QU questions by unicast, and legacy unicast queries (source port not
+answered at once), QU questions by unicast (by multicast when the record was not
+multicast within a quarter of its TTL, section 5.4), and legacy unicast queries (source port not
 5353) with the question echoed and TTL 10. Queries for other types of our name (AAAA, TXT,
 ...) get an NSEC record listing only A; A answers carry it as additional data (section
 6.1). Known-answer suppression applies when the querier's TTL is at least half of ours.

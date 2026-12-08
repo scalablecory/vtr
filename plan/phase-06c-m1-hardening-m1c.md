@@ -324,9 +324,13 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       it. Tests on the wire TTL: mdns_test "everything the responder sends has IP TTL
       255", netstack_ipv4_test "sockets and connections can set their own IP TTL", and
       uring_test "set_ttl sets the IP TTL". RFC 6762 row 35 is met.
-- [ ] **mDNS QU questions** are answered by multicast when the record was not multicast
+- [x] **mDNS QU questions** are answered by multicast when the record was not multicast
       within a quarter of its TTL, by unicast otherwise (RFC 6762 5.4); the responder
       already keeps `last_multicast_`. Tests for both branches. (Owner, 2026-12-07.)
+      Done 2026-12-08. `multicast_recently()` decides for immediate and deferred answers;
+      test "QU questions are multicast when the record was not multicast in TTL/4"
+      checks unicast 4 s after the announcements, multicast after 35 s of silence, then
+      unicast again. RFC 6762 row 3 is met.
 - [ ] **Window scaling without PAWS is a stated hazard, not a non-issue.** Decision 0022
       accepted it "because sequence wrap at M1 speeds takes minutes"; at the measured 300
       to 400 MB/s the sequence space wraps in about 10 s. Timestamps and PAWS stay in
