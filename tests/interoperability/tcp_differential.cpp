@@ -86,13 +86,9 @@ private:
 // Linux's TCP behind vtrtap0, with a listening socket the test services between frames.
 class linux_target final : public target {
 public:
-  linux_target() {
-    tap_ = ::open("/dev/net/tun", O_RDWR | O_NONBLOCK);
-    VTR_ASSERT(tap_ >= 0);
+  linux_target() : tap_(tap()) {
     ifreq ifr{};
-    ifr.ifr_flags = IFF_TAP | IFF_NO_PI;
     std::strncpy(ifr.ifr_name, "vtrtap0", IFNAMSIZ - 1);
-    VTR_ASSERT(::ioctl(tap_, TUNSETIFF, &ifr) == 0);
     const int s = ::socket(AF_INET, SOCK_DGRAM, 0);
     VTR_ASSERT(::ioctl(s, SIOCGIFHWADDR, &ifr) == 0);
     std::memcpy(mac.bytes.data(), ifr.ifr_hwaddr.sa_data, 6);
@@ -105,7 +101,6 @@ public:
       ::close(c);
     ::close(listener_);
     ::close(greeter_);
-    ::close(tap_);
   }
   void send(const frame& f) override { VTR_ASSERT(::write(tap_, f.data(), f.size()) > 0); }
 
@@ -127,6 +122,31 @@ protected:
   }
 
 private:
+  // The TAP is opened once for the whole run: opening it raises carrier, and the kernel
+  // starts transmitting on the device only when its link-watch work has run (until then
+  // its frames are dropped), which a loaded machine can delay. So wait for IFF_RUNNING.
+  static int tap() {
+    static const int fd = [] {
+      const int t = ::open("/dev/net/tun", O_RDWR | O_NONBLOCK);
+      VTR_ASSERT(t >= 0);
+      ifreq ifr{};
+      ifr.ifr_flags = IFF_TAP | IFF_NO_PI;
+      std::strncpy(ifr.ifr_name, "vtrtap0", IFNAMSIZ - 1);
+      VTR_ASSERT(::ioctl(t, TUNSETIFF, &ifr) == 0);
+      const int s = ::socket(AF_INET, SOCK_DGRAM, 0);
+      for (int i = 0; i < 500; ++i) { // up to 5 s
+        VTR_ASSERT(::ioctl(s, SIOCGIFFLAGS, &ifr) == 0);
+        if (ifr.ifr_flags & IFF_RUNNING)
+          break;
+        ::usleep(10'000);
+      }
+      VTR_ASSERT(ifr.ifr_flags & IFF_RUNNING);
+      ::close(s);
+      ::usleep(50'000); // the queue is activated just after the operating state is set
+      return t;
+    }();
+    return fd;
+  }
   static int listen_on(std::uint16_t port) {
     const int l = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
     const int one = 1;
