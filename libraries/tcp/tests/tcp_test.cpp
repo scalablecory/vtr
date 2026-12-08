@@ -8,6 +8,7 @@
 #include <cstring>
 #include <deque>
 #include <random>
+#include <sys/mman.h>
 #include <vector>
 
 using namespace vtr;
@@ -548,6 +549,105 @@ TEST_CASE("tcp: parser rejects malformed headers and bad checksums") {
   CHECK(!tcp::parse(std::span(seg, 10), A, B, false).has_value());
 }
 
+TEST_CASE("tcp: SYN windows are not scaled; later windows are, both ways (RFC 7323 2.2, 2.3)") {
+  harness h(test_config(), test_config(), 262144, 262144, 262144);
+  h.c[0].open_active({1000}, h.now);
+  h.flush(0);
+  REQUIRE(h.w.q.size() == 1u);
+  auto syn = tcp::parse(h.w.q.front().bytes, A, B, true);
+  REQUIRE(syn.has_value());
+  CHECK_EQ(syn->window, 65535u); // 256 KiB of room, unscaled, so capped
+  CHECK_EQ(syn->wscale, 3);
+  h.w.q.clear();
+  h.c[1].open_passive(*syn, {5000}, h.now);
+  h.flush(1);
+  REQUIRE(h.w.q.size() == 1u);
+  auto synack = tcp::parse(h.w.q.front().bytes, B, A, true);
+  REQUIRE(synack.has_value());
+  CHECK_EQ(synack->window, 65535u);
+  CHECK_EQ(synack->wscale, 3);
+  REQUIRE(h.run_until([&] {
+    return h.c[0].current() == tcp::state::established &&
+           h.c[1].current() == tcp::state::established;
+  }));
+  const auto d = pattern(10, 21);
+  h.c[0].write(d);
+  REQUIRE(h.run_until([&] { return h.c[0].unsent_or_unacked() == 0; }));
+  // Side 1's ACK: free space 262134 shifted right by 3 (outgoing, 2.3)...
+  CHECK_EQ(h.last[1].window, 262134u >> 3);
+  // ...and side 0 shifts it back left (incoming, 2.3).
+  CHECK_EQ(h.c[0].send_window(), (262134u >> 3) << 3);
+}
+
+TEST_CASE("tcp: the shift we offer stops at 14 however large the buffer (RFC 7323 2.3)") {
+  // 2 GiB of receive buffer would want shift 15; the mapping is reserved, never touched.
+  constexpr std::size_t big = std::size_t{1} << 31;
+  void* m = mmap(nullptr, big + 8192, PROT_READ | PROT_WRITE,
+                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  REQUIRE(m != MAP_FAILED);
+  auto* p = static_cast<std::byte*>(m);
+  {
+    tcp::connection c;
+    c.reset({p, big}, {p + big, 8192}, test_config());
+    c.open_active({1000}, instant{});
+    auto syn = c.next_output(instant{});
+    CHECK(syn.has_value() && syn->seg.wscale == 14); // used once the SYN-ACK agrees
+  }
+  munmap(m, big + 8192);
+}
+
+TEST_CASE(
+    "tcp: data up to the exact window edge is taken, past the rounded-down one (RFC 7323 2.4)") {
+  harness h(test_config(), test_config(), 262144, 262144, 262144);
+  h.connect(); // shift 3 both ways
+  const auto ten = pattern(10, 22);
+  h.c[0].write(ten);
+  REQUIRE(h.run_until([&] { return h.c[0].unsent_or_unacked() == 0; }));
+  // 262134 bytes free; the ACK advertised 262134 >> 3 << 3 = 262128.
+  REQUIRE(h.last[1].window == 262134u >> 3);
+  std::byte one[1]{};
+  h.c[0].write(std::span(one));
+  auto out = h.c[0].next_output(h.now);
+  REQUIRE(out.has_value());
+  const tcp::segment tmpl = out->seg; // at side 1's RCV.NXT
+  const auto d = pattern(262134, 23);
+  auto deliver = [&](std::uint32_t from, std::uint32_t n) {
+    tcp::segment s = tmpl;
+    s.sequence = tmpl.sequence + from;
+    s.payload = std::span(d).subspan(from, n);
+    h.c[1].on_segment(s, h.now);
+  };
+  deliver(262128, 6); // past the advertised edge, inside the exact one
+  deliver(262134, 1); // past the exact edge: not taken
+  deliver(0, 262128); // the hole
+  CHECK_EQ(h.c[1].readable_bytes(), 10u + 262134u);
+}
+
+TEST_CASE("tcp: a Timestamps option on a connection that did not negotiate it is ignored") {
+  // RFC 7323 3.2: we never offer TSopt, so a peer's is skipped like any unknown option.
+  harness h;
+  h.connect();
+  const auto d = pattern(20, 24);
+  h.c[0].write(d);
+  auto out = h.c[0].next_output(h.now);
+  REQUIRE(out.has_value());
+  std::vector<std::byte> plain(20 + out->payload_length);
+  h.c[0].copy_payload(*out, std::span(plain).subspan(20));
+  tcp::write(plain, out->seg, A, B);
+  // The same segment with NOP, NOP, TSopt (kind 8, length 10) after the fixed header.
+  const std::uint8_t ts[12] = {1, 1, 8, 10, 0, 0, 0, 1, 0, 0, 0, 0};
+  std::vector<std::byte> with(plain.size() + 12);
+  std::memcpy(with.data(), plain.data(), 20);
+  std::memcpy(with.data() + 20, ts, 12);
+  std::memcpy(with.data() + 32, plain.data() + 20, plain.size() - 20);
+  with[12] = std::byte{8 << 4}; // data offset: 32 bytes
+  auto seg = tcp::parse(with, A, B, false);
+  REQUIRE(seg.has_value());
+  CHECK_EQ(seg->payload.size(), 20u);
+  h.c[1].on_segment(*seg, h.now);
+  CHECK_EQ(h.c[1].readable_bytes(), 20u);
+}
+
 TEST_CASE("tcp: window scaling is used only when both sides offer it") {
   {
     harness h(test_config(), test_config(), 262144, 262144, 262144);
@@ -974,6 +1074,29 @@ TEST_CASE("tcp: blind RST, SYN and ACK injection (RFC 5961)") {
   rst.sequence = base.sequence;
   h.c[1].on_segment(rst, h.now);
   CHECK(h.c[1].current() == tcp::state::closed);
+}
+
+TEST_CASE("tcp: data with too old an ACK is dropped with a challenge (RFC 5961 5, 6)") {
+  harness h;
+  h.connect();
+  const auto d = pattern(100, 20);
+  h.c[0].write(d);
+  auto out = h.c[0].next_output(h.now);
+  REQUIRE(out.has_value());
+  std::vector<std::byte> payload(out->payload_length);
+  h.c[0].copy_payload(*out, payload);
+  tcp::segment s = out->seg;
+  s.payload = payload;
+  s.acknowledgment = s.acknowledgment - 1000000; // below SND.UNA - MAX.SND.WND: injected
+  h.c[1].on_segment(s, h.now);
+  CHECK_EQ(h.c[1].readable_bytes(), 0u); // the data is not taken
+  CHECK_EQ(h.c[1].stats().challenge_acks, 1u);
+  auto ack = h.c[1].next_output(h.now);
+  REQUIRE(ack.has_value());
+  CHECK(ack->seg.acknowledgment == out->seg.sequence); // RCV.NXT did not move
+  s.acknowledgment = out->seg.acknowledgment;          // the genuine segment is taken
+  h.c[1].on_segment(s, h.now);
+  CHECK_EQ(h.c[1].readable_bytes(), 100u);
 }
 
 TEST_CASE("tcp: the challenge ACK budget and window are tunable (RFC 5961 7)") {
