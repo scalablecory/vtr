@@ -3,7 +3,8 @@
 //
 // Scope (decisions 0019, 0022): MSS and window scale (RFC 7323 section 2) options, no SACK
 // or timestamps; RFC 6298 retransmission timer with Karn's rule; Reno congestion control
-// (RFC 5681) with NewReno recovery (RFC 6582) behind the `congestion_controller` concept;
+// (RFC 5681) with NewReno recovery (RFC 6582), the only algorithm (no selection: see
+// `connection::cc_type`);
 // Nagle (RFC 1122 4.2.3.4) and sender/receiver SWS avoidance; delayed ACKs (RFC 1122
 // 4.2.3.2, RFC 5681 4.2); zero-window probing; RFC 5961 challenge ACKs with a shared
 // rate limiter; urgent data delivered inline with the urgent mark reported (RFC 9293
@@ -347,7 +348,11 @@ struct connection_stats {
 
 class connection {
 public:
+  // Not a selection: Reno is the only algorithm, fixed here. `congestion_controller` names
+  // what the connection calls, so an alternative is a source change to this alias (and a
+  // template parameter if more than one is ever offered).
   using cc_type = reno;
+  static_assert(congestion_controller<cc_type>);
 
   connection() noexcept = default;
   connection(const connection&) = delete;

@@ -14,7 +14,9 @@ Header-only, portable: hosted, freestanding (compiled in the native probe) and s
 - `vtr/exec/executor.hpp`: `executor` / `fixed_executor<N>` (ready queue, timer heap of N),
   `post`, `run_ready(budget)`, `yield()`, `sleep_for/sleep_until(…, token)`, `deadline`
   (cancels a source at an instant), `spawn`, stall detection, `stats()`.
-- `vtr/exec/event_loop.hpp`: `run(ex, task, blocking_source, polled_sources...)`.
+- `vtr/exec/event_loop.hpp`: `run(ex, [loop_config,] task, blocking_source,
+  polled_sources...)`. `loop_config::ready_budget` (default 64) is the number of
+  resumptions between I/O polls.
 - `vtr/exec/scope.hpp`: `task_scope` (spawn, cancel, join).
 - `vtr/exec/when_any.hpp`: structured race over a cancel source.
 - `vtr/exec/interrupt.hpp`: `interrupt_source`, the interrupt-safe handoff.

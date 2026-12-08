@@ -310,6 +310,34 @@ TEST_CASE("executor: a coroutine destroyed after it was woken is not resumed") {
   yb.h.destroy();
 }
 
+namespace {
+struct counting_source {
+  std::size_t polls = 0;
+  bool poll() noexcept {
+    ++polls;
+    return false;
+  }
+};
+task<void> yield_n(exec::executor& ex, int n) {
+  for (int i = 0; i < n; ++i)
+    co_await ex.yield();
+}
+std::size_t polls_with(exec::loop_config cfg) {
+  env e;
+  counting_source src;
+  exec::run(e.ex, cfg, yield_n(e.ex, 100), e.w, src);
+  return src.polls;
+}
+} // namespace
+
+TEST_CASE("executor: the loop's ready budget is the caller's choice") {
+  // The budget was a constant inside event_loop: a caller could not change it.
+  const std::size_t every = polls_with({.ready_budget = 1});
+  const std::size_t batched = polls_with({});
+  CHECK(every >= 100u); // a poll between every resumption
+  CHECK(batched < 10u); // 100 yields in batches of 64
+}
+
 TEST_CASE("executor: posting a node twice is refused") {
   // A double post resumed the coroutine twice, the second time after it had moved on.
   const ::pid_t pid = ::fork();

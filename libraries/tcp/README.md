@@ -6,7 +6,8 @@ TCP as a sans-I/O state machine (`vtr/tcp/tcp.hpp`): wrapping sequence numbers, 
 codec (MSS and window scale options; a peer MSS below `config::min_mss`, 64, is raised
 to it, decision 0022), byte rings over caller storage, and
 `tcp::connection`: handshake, RFC 6298 retransmission with Karn's rule, Reno with NewReno
-partial ACKs behind the `congestion_controller` concept, window scaling (RFC 7323 section
+partial ACKs (the only congestion control; `connection::cc_type` is fixed, not a
+selection), window scaling (RFC 7323 section
 2), Nagle and sender/receiver SWS avoidance, delayed ACKs, zero-window probing,
 out-of-order reassembly, RFC 5961 challenge ACKs through a shared `challenge_limiter`,
 urgent data inline with the mark reported (`urgent_offset`, `mark_urgent`), keep-alive,

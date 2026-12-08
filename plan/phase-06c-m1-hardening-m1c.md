@@ -269,9 +269,14 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       after it was woken leaks nothing`, `coro: a when_all never awaited frees its
       children`, the deferred case in `async-io: slot awaiter ...`, and `core: intrusive
       queue knows its members ...`.
-- [ ] **Compile-time choices that are hard-coded.** `cc_type = reno` (`tcp.hpp:317`)
+- [x] **Compile-time choices that are hard-coded.** `cc_type = reno` (`tcp.hpp:317`)
       although the header claims selection; `loop_config` not overridable
-      (`event_loop.hpp:36`). Make the choice real or delete the claim.
+      (`event_loop.hpp:36`). Make the choice real or delete the claim. Done 2026-12-07:
+      `event_loop` and `run` take a `loop_config` (test `executor: the loop's ready
+      budget is the caller's choice`). For TCP the claim is deleted: the header and
+      README say Reno is the only algorithm, `cc_type` is documented as fixed, and RFC
+      9293 MAY-18 is recorded as not offered. Making it a real choice would template the
+      connection and the netstack above it; nothing in M1 or M2 needs a second algorithm.
 - [ ] **Fixed scale.** `max_connections = 32`, listeners 8, UDP sockets 16, ARP pending
       16, reassembly 4 are namespace constants with `int8_t` indices
       (`stack.hpp:116-123,619-623`); HTTP, discard and chargen share the 32. Make them

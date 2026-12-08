@@ -7,13 +7,20 @@
 // soon as such work exists, so nothing is ever left pending while the core sleeps.
 #pragma once
 
+#include <concepts>
+#include <type_traits>
+#include <utility>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/concepts.hpp>
 
 namespace vtr::exec {
 
+// Pass one to event_loop or run to tune the loop; the overloads without it use these
+// defaults.
 struct loop_config {
-  std::size_t ready_budget = 64; // resumptions between I/O polls
+  // Resumptions between I/O polls (at least 1). Smaller polls devices sooner under load
+  // (lower receive latency); larger runs more tasks per poll (less polling overhead).
+  std::size_t ready_budget = 64;
 };
 
 // Polled sources with their own timers (protocol stacks) expose next_deadline(); the loop
@@ -32,8 +39,9 @@ void min_deadline(time::instant& d, S& s) noexcept {
 // Runs until `done()` returns true. `Blocking` provides wait(); `Polled` are additional
 // non-blocking sources (protocol stacks, secondary devices).
 template <class Done, io::blocking_event_source Blocking, io::event_source... Polled>
-void event_loop(executor& ex, Done&& done, Blocking& blocking, Polled&... polled) {
-  const loop_config cfg{};
+void event_loop(executor& ex, const loop_config& cfg, Done&& done, Blocking& blocking,
+                Polled&... polled) {
+  VTR_ASSERT(cfg.ready_budget > 0); // 0 would never run a task: a spin
   for (;;) {
     if (done())
       return;
@@ -53,15 +61,26 @@ void event_loop(executor& ex, Done&& done, Blocking& blocking, Polled&... polled
   }
 }
 
+template <class Done, io::blocking_event_source Blocking, io::event_source... Polled>
+  requires(!std::same_as<std::remove_cvref_t<Done>, loop_config>)
+void event_loop(executor& ex, Done&& done, Blocking& blocking, Polled&... polled) {
+  event_loop(ex, loop_config{}, std::forward<Done>(done), blocking, polled...);
+}
+
 // Spawns `t` and runs the loop until it finishes.
 template <io::blocking_event_source Blocking, io::event_source... Polled>
-void run(executor& ex, task<void> t, Blocking& blocking, Polled&... polled) {
+void run(executor& ex, const loop_config& cfg, task<void> t, Blocking& blocking,
+         Polled&... polled) {
   struct hook_t : detached_hook {
     bool done = false;
   } hook;
   hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
   start_detached(std::move(t), &hook);
-  event_loop(ex, [&] { return hook.done; }, blocking, polled...);
+  event_loop(ex, cfg, [&] { return hook.done; }, blocking, polled...);
+}
+template <io::blocking_event_source Blocking, io::event_source... Polled>
+void run(executor& ex, task<void> t, Blocking& blocking, Polled&... polled) {
+  run(ex, loop_config{}, std::move(t), blocking, polled...);
 }
 
 } // namespace vtr::exec
