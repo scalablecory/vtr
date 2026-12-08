@@ -308,8 +308,12 @@ def cmd_lint(args):
     return 0 if ok else 1
 
 
+LIBRARY_AREAS = ('core', 'io', 'net', 'hosted', 'platform')  # decision 0024
+
+
 def component_dir(name):
-    for top in ('libraries', 'drivers', 'platforms', 'examples'):
+    for top in tuple('libraries/' + a for a in LIBRARY_AREAS) + ('drivers', 'platforms',
+                                                                 'examples'):
         if os.path.isfile(os.path.join(ROOT, top, name, 'CMakeLists.txt')):
             return top + '/' + name
     return None
@@ -349,7 +353,8 @@ def cmd_gate(args):
     name = args.component
     cdir = component_dir(name)
     if not cdir:
-        print('[FAIL] no component %r under libraries/, drivers/, platforms/ or examples/' % name)
+        print('[FAIL] no component %r under libraries/<area>/, drivers/, platforms/ or examples/'
+              % name)
         return 1
     ok = True
     for preset in args.presets.split(','):

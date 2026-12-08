@@ -245,7 +245,7 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       lowered path MTU ages out and grows back (RFC 1191 6.3)"; `tcp_test` and `ip_test`
       at the unit level. All five stack tests (six since the split) fail with the handling
       disabled.
-- [x] **Coroutine frame storage.** Nothing outside `libraries/coro` passes
+- [x] **Coroutine frame storage.** Nothing outside `libraries/core/coro` passes
       `std::allocator_arg`; each HTTP request allocates five or more frames from the
       general allocator, and on UEFI that is a first-fit free list with O(n) free
       (`runtime.cpp:72`). Thread a frame resource from the composition through the

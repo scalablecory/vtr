@@ -1,0 +1,27 @@
+# Changelog: dhcp
+
+Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## 0.3.0 (2026-12-08, milestone M1c)
+
+- Preview: meets the [M1c definition](../../../plan/milestones.md#m1c-definition) (M1, hardened).
+
+- Fix: a receive that failed while the timer heap was full returned at once, and each pass of the retry loop broadcast another DISCOVER. After such a failure nothing is sent until a wait is timed again (stat `sends_suppressed`).
+
+- `config::initial_delay_max` (default zero): a random wait before the first DISCOVER (RFC 2131 4.4.1), for deployments that boot many machines together.
+
+- `config::frames`: the client's coroutine frames come from this resource (default: the profile's).
+- Fix: a receive that failed (empty buffer pool, socket error) ended the attempt at once, so the retry loops never suspended and spun the core. The client now waits out the attempt's time; failures are counted (`receive_no_buffer`, `receive_errors`).
+- A deadline or wait that cannot be armed (timer heap full) is counted (`timer_failures`); the receive then waits for the next packet, and a failed wait yields (`io::pause_until`), so the client is never left spinning.
+- Fix: the RFC 5227 conflict count was never reset, so one conflict per lease eventually rate-limited every later attempt. It restarts after a successful bind.
+
+## 0.2.0 (2026-12-07, milestone M1b)
+
+- Preview: meets the M1b release criteria ([milestones](../../../plan/milestones.md#m1b-definition)): standalone build, tests on GCC, Clang and ASan, example, benchmark, README, footprint gate.
+- Option overload, RELEASE, INIT-REBOOT with lease storage, renewal after link return.
+- Transaction IDs and delays from the entropy source.
+- RFC 2131 compliance matrix; NAK to a renewal tested.
+
+## 0.1.0 (2026-12-06, milestone M1)
+
+- First version, on the M1 path.

@@ -1,0 +1,35 @@
+# Changelog: uring
+
+Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## Unreleased (phase 7)
+
+- Fix: closing a socket canceled its operations by descriptor number; if that cancel was not submitted at once (EBUSY or EAGAIN on enter), the kernel resolved the number later, possibly against a new socket, and the old operations stayed live. Each is now canceled by its own key. `udp_socket::fd()` added.
+
+## 0.3.0 (2026-12-08, milestone M1c)
+
+- Preview: meets the [M1c definition](../../../plan/milestones.md#m1c-definition) (M1, hardened).
+
+- `poll()` enters the kernel only when completions wait for it (`IORING_SETUP_TASKRUN_FLAG`), not on every pass with anything in flight; submissions also run deferred task work (`GETEVENTS` with no minimum). Against the baseline: linux-tap discard +5%, linux-sockets chargen +8%, the rest within noise. Without the second part linux-tap chargen lost 7%.
+- `tcp_options` for `tcp_listener::listen` and `connect`: Nagle is on unless `nodelay` (it was always off, unlike the kernel's and the native stack's default). Accepted streams inherit it; accept no longer makes a `setsockopt` call.
+- `tap_device` reports the interface's MTU (at most 1500); it always reported 1500.
+
+- `udp_socket::set_ttl`: IP TTL for unicast and multicast datagrams; 0 restores the kernel's defaults.
+
+- Breaking: construct a `sized_ring<max_ops>` (default 1024, at most 32768); `ring` is its base. Every ring used to have room for exactly 1024 operations. A ring with fewer operations than submission entries still sets up: the completion queue is at least the submission queue's size, which the kernel requires.
+- Fix: `flush()` retried a persistent `io_uring_enter` error forever, and reaped (resuming coroutines) from inside `sqe()`. It no longer reaps; `EAGAIN`/`EBUSY` leave the SQEs for the next poll, other errors panic.
+- Fix: a cancel was dropped when the submission queue was full, leaking an operation that never completes on its own; it is now retried by `poll()` and `wait()`.
+- Fix: `wait()` returned at once with nothing in flight and no deadline, so a loop around it spun; it now blocks until a signal.
+- Fix: a failed ring mapping left `MAP_FAILED` for the destructor to unmap.
+- Fix: `udp_socket::local_endpoint` reported 127.0.0.1 for a wildcard bind; it now reports INADDR_ANY. Socket option failures were ignored; they now fail the bind, accept or connect.
+- `ring::set_enter_hook` (test seam), `ring_stats::submits_deferred` and `cancels_deferred`.
+
+## 0.2.0 (2026-12-07, milestone M1b)
+
+- Preview: meets the M1b release criteria ([milestones](../../../plan/milestones.md#m1b-definition)): standalone build, tests on GCC, Clang and ASan, example, benchmark, README, footprint gate.
+- `tcp_stream::write_owned` (`MSG_WAITALL`).
+- errno mapping covered by tests.
+
+## 0.1.0 (2026-12-06, milestone M1)
+
+- First version, on the M1 path.

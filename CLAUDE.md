@@ -79,10 +79,11 @@ greeting and uptime) built three ways from the same source:
   per-request code, schedulers, allocators) lands with a `vtr_benchmark` and records its
   first numbers and machine in its README.
 
-Library layout convention (proposed, confirm in Phase 0): `libraries/<name>/` with its own
+Library layout (decisions 0010 and 0024): `libraries/<area>/<name>/`, the area being
+`core`, `io`, `net`, `hosted` (host-OS code, only there) or `platform`, with its own
 `CMakeLists.txt` defining `vtr::<name>`, `include/vtr/<name>/`, `src/`, `tests/`,
-`benchmarks/`, `examples/`. Top-level `tests/`, `benchmarks/`, `examples/` hold only
-cross-library work.
+`benchmarks/`, `examples/`. Target names and include paths do not mention the area. Top-level
+`tests/`, `benchmarks/`, `examples/` hold only cross-library work.
 
 ## Toolchain on the development machine
 

@@ -64,7 +64,9 @@ def build_and_test(jobs):
 
 def component(path):
     rel = pathlib.Path(path).resolve().relative_to(ROOT).parts
-    return rel[0] + "/" + rel[1] if rel[0] in ("libraries", "drivers") and len(rel) > 2 else None
+    if rel[0] == "libraries":  # libraries/<area>/<name>/... (decision 0024)
+        return "/".join(rel[:3]) if len(rel) > 3 else None
+    return rel[0] + "/" + rel[1] if rel[0] == "drivers" and len(rel) > 2 else None
 
 
 def cov_args(binary):
@@ -139,7 +141,8 @@ def report(data):
 
 
 def uncovered(data, lib):
-    prefix = str(ROOT / ("drivers" if (ROOT / "drivers" / lib).is_dir() else "libraries") / lib)
+    found = [ROOT / "drivers" / lib] + sorted((ROOT / "libraries").glob("*/" + lib))
+    prefix = str(next((d for d in found if d.is_dir()), found[0]))
     lines = data[0]
     for name in sorted(f for f in lines if f.startswith(prefix + "/")):
         ns = sorted(n for n, h in lines[name].items() if not h)

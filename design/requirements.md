@@ -12,7 +12,7 @@ records cite them (`R-xxxx`); none do yet because no lead has been verified (see
 | REQ-S1 | `libraries/` never depends on `platforms/`; portable libraries never depend on hosted or native libraries. | `tools/check-deps` in CI |
 | REQ-S2 | `http` does not require `executor`, `uring`, `tcp` or `tls`. | `tools/check-deps` rule |
 | REQ-S3 | `uring` and `executor` are each usable without the other. | `tools/check-deps` rule; standalone examples |
-| REQ-S4 | Each library configures, builds and tests standalone (`cmake -S libraries/<name>`). | `tools/ci.sh standalone` |
+| REQ-S4 | Each library configures, builds and tests standalone (`cmake -S libraries/<area>/<name>`). | `tools/ci.sh standalone` |
 | REQ-S5 | Freestanding-capable libraries build with `-ffreestanding -fno-exceptions -fno-rtti` and no heap. | `kvm-x86_64` preset in CI |
 
 ## I/O and lifetime

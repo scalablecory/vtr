@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-mdns VERSION 0.3.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+
+vtr_library(NAME mdns KIND portable HEADER_ONLY DEPS core random coro time async-io pools)
+vtr_test(NAME mdns_test SOURCES tests/mdns_test.cpp DEPS mdns netstack executor simulation TIMEOUT 300)
+if(TARGET mdns_test)
+  target_include_directories(mdns_test PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests)
+endif()
+vtr_fuzz(NAME dns_message_fuzz SOURCES fuzz/dns_fuzz.cpp DEPS mdns CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+vtr_benchmark(NAME mdns_bench SOURCES benchmarks/mdns_bench.cpp DEPS mdns)
+vtr_example(NAME mdns_example SOURCES examples/mdns_example.cpp DEPS mdns RUN FOOTPRINT mdns)

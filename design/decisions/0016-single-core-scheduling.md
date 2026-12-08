@@ -48,6 +48,6 @@ Decision 0013 settled the task type and frame resources.
   separate type, not a mode of this one.
 
 ## Evidence
-`libraries/executor/tests` (ordering, timers, cancellation, stalls, simulated and
-threaded interrupts under TSan), `libraries/sync/tests` (deterministic pipeline with trace
+`libraries/io/executor/tests` (ordering, timers, cancellation, stalls, simulated and
+threaded interrupts under TSan), `libraries/core/sync/tests` (deterministic pipeline with trace
 hashes), freestanding probe compiles all headers.

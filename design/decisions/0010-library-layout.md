@@ -1,6 +1,7 @@
 # 0010: Library layout and build helpers
 
-- Status: accepted
+- Status: accepted; the directory amended by [0024](0024-library-sub-areas.md)
+  (`libraries/<area>/<name>/`)
 - Date: 2026-12-06
 - Phase: 0
 

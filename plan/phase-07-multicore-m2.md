@@ -47,10 +47,15 @@ Carried from phase 6c (the M1c adversarial review's open findings, resolved in t
       `exit_boot_test` with a fake firmware fails without it.
 
 Organization (first, before the standalone releases fix package names and paths)
-- [ ] Group `libraries/` into sub-areas (for example `core/` for buffers, pools,
+- [x] Group `libraries/` into sub-areas (for example `core/` for buffers, pools,
       allocators, coro, sync, time and telemetry; `io/` for async-io and the executor;
       `net/` for ethernet, ip, udp, tcp, netstack, dhcp, mdns and http; `time/` for NTP),
       with target names, include paths, the dependency rules and the docs moved with them.
+      Done 2026-12-08 per decision 0024: `core`, `io`, `net`, `hosted`, `platform`; only
+      directories moved (target names and include paths are settled with the release
+      item, as 0024 records). CMake, check.py, ci.sh, coverage and the skills find
+      libraries by area; check-deps refuses a library outside an area or a hosted one
+      outside `hosted/`. NTP has no directory yet; its area is set when it lands.
 - [ ] A compile-time hardware abstraction layer (`hal/`): every hardware-, hypervisor- or
       host-OS-specific implementation sits behind it, including `uring` and the Linux
       entropy source, the x86-64 UEFI platform, the drivers, and later the Raspberry Pi,

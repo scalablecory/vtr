@@ -1,6 +1,6 @@
 # IEEE 802.3: Ethernet II framing
 
-Scope: frame parsing and construction in `libraries/ethernet` and their use in `netstack`.
+Scope: frame parsing and construction in `libraries/net/ethernet` and their use in `netstack`.
 The MAC and PHY (preamble, FCS, inter-frame gap, collision handling, padding on the wire)
 belong to the device: VirtIO, TAP or the NIC. IEEE 802.3 has no RFC-style requirement
 keywords; the rows are the frame rules a host stack must follow. 2026-12-07.

@@ -11,10 +11,10 @@ iteration and loses reproducibility.
 ## 1. Reproduce in the simulator first
 The simulator is deterministic: a seed reproduces a failure exactly, and virtual time
 makes hour-long timers instant.
-- Stack, DHCP, mDNS: `libraries/netstack/tests/sim_network.hpp` (`sim_network`,
+- Stack, DHCP, mDNS: `libraries/net/netstack/tests/sim_network.hpp` (`sim_network`,
   `add_host`, `run_until`). Link faults go through `sim::link_config` (`loss`,
   `duplicate`, `corrupt`, and `jitter` for reordering).
-- HTTP: the simulated streams in `libraries/http/tests/http_test.cpp`.
+- HTTP: the simulated streams in `libraries/net/http/tests/http_test.cpp`.
 - virtio: `drivers/virtio/tests/sim_device.hpp` (a device model with hostile modes).
 - Run one case: `tools/check.py test netstack_test "zero window"`. Failed checks print with
   their values; the full output is in `build/logs/`.

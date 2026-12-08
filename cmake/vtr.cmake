@@ -38,9 +38,15 @@ if(NOT TARGET vtr_warnings)
   target_compile_options(vtr_profile INTERFACE -fno-exceptions -fno-rtti)
 endif()
 
-# Directories searched for a dependency named NAME.
+# Directories searched for a dependency named NAME. Libraries sit in sub-areas
+# (decision 0024).
+set(VTR_LIBRARY_AREAS core io net hosted platform)
 function(_vtr_find_dir name out)
-  foreach(base libraries drivers platforms tools)
+  set(bases)
+  foreach(area IN LISTS VTR_LIBRARY_AREAS)
+    list(APPEND bases libraries/${area})
+  endforeach()
+  foreach(base ${bases} drivers platforms tools)
     if(EXISTS "${VTR_ROOT}/${base}/${name}/CMakeLists.txt")
       set(${out} "${VTR_ROOT}/${base}/${name}" PARENT_SCOPE)
       return()

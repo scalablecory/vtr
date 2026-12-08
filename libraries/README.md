@@ -3,12 +3,28 @@
 Portable, independently shippable libraries. Nothing here may depend on `platforms/`, and
 portable protocol code may not import hardware or hypervisor APIs.
 
+## Areas
+
+Libraries are grouped by area ([decision 0024](../design/decisions/0024-library-sub-areas.md)).
+Only the directories moved: target names (`vtr::<name>`) and include paths
+(`<vtr/<name>/...>`) are unchanged.
+
+| Area | Libraries |
+|---|---|
+| `core/` | core, buffer, pools, allocators, coro, sync, time, telemetry, random |
+| `io/` | async-io, executor, simulation |
+| `net/` | ethernet, ip, udp, tcp, netstack, dhcp, mdns, http |
+| `hosted/` | uring, allocators-hosted, random-linux (host-OS specific: kind `hosted`, only here) |
+| `platform/` | acpi, pci (firmware and bus parsing) |
+
+`tools/check-deps` refuses a library outside an area, or a hosted one outside `hosted/`.
+
 ## Layout of a library
 
-Proposed convention, to be confirmed in Phase 0:
+Decision 0010, with the area added by decision 0024:
 
 ```text
-libraries/<name>/
+libraries/<area>/<name>/
   README.md        Purpose, status, supported targets, pay-for-use contract
   CHANGELOG.md     Independent semantic versioning
   CMakeLists.txt   Defines the target vtr::<name>

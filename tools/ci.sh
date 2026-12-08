@@ -55,7 +55,7 @@ stage_compliance() {
 }
 
 stage_standalone() {
-  for d in libraries/*/ drivers/*/; do
+  for d in libraries/*/*/ drivers/*/; do
     [ -f "$d/CMakeLists.txt" ] || continue
     name=$(basename "$d")
     b="build/standalone/$name"

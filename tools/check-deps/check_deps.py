@@ -9,6 +9,8 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# Keep in step with VTR_LIBRARY_AREAS in cmake/vtr.cmake.
+LIBRARY_AREAS = ('core', 'io', 'net', 'hosted', 'platform')
 
 
 def main(build):
@@ -24,6 +26,16 @@ def main(build):
                   'platforms': {'platform'}, 'tools': {'tool'}}.get(top)
         if expect and e['kind'] not in expect:
             errors.append('%s: kind %s not allowed under %s/' % (name, e['kind'], top))
+        # Libraries sit in a sub-area (decision 0024); host-OS code only in hosted/.
+        if top == 'libraries':
+            parts = rel.split(os.sep)
+            area = parts[1] if len(parts) == 3 else None
+            if area not in LIBRARY_AREAS:
+                errors.append('%s: not in a library area (libraries/{%s}/%s)' %
+                              (name, ','.join(LIBRARY_AREAS), name))
+            elif (area == 'hosted') != (e['kind'] == 'hosted'):
+                errors.append('%s: kind %s belongs %s libraries/hosted/' %
+                              (name, e['kind'], 'in' if e['kind'] == 'hosted' else 'outside'))
 
     for name, e in libs.items():
         for d in e['deps']:

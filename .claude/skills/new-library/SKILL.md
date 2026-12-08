@@ -1,18 +1,21 @@
 ---
 name: new-library
-description: Checklist for adding a library or driver to vtr (libraries/<name> or drivers/<name>) or finishing one; layout, CMake registration, dependency rules, tests, fuzz target, benchmark, freestanding link, footprint and docs. Use when creating a component or before marking a library's PLAN item done.
+description: Checklist for adding a library or driver to vtr (libraries/<area>/<name> or drivers/<name>) or finishing one; layout, CMake registration, dependency rules, tests, fuzz target, benchmark, freestanding link, footprint and docs. Use when creating a component or before marking a library's PLAN item done.
 ---
 
 # Adding or finishing a vtr library
 
 Read `libraries/README.md`, decision 0010 (layout) and one finished neighbour first:
-`libraries/dhcp` (header-only, protocol), `libraries/http` (compiled sources, fuzz,
+`libraries/net/dhcp` (header-only, protocol), `libraries/net/http` (compiled sources, fuzz,
 interop test), `drivers/virtio` (driver with a simulated device).
 
 ## 1. Layout and registration
-- `libraries/<name>/` (or `drivers/<name>/`): `CMakeLists.txt`, `README.md`,
-  `include/vtr/<name>/`, `src/` (if compiled), `tests/`, `fuzz/`, `benchmarks/`.
-- `CMakeLists.txt` follows `libraries/http/CMakeLists.txt`:
+- `libraries/<area>/<name>/` (or `drivers/<name>/`): `CMakeLists.txt`, `README.md`,
+  `include/vtr/<name>/`, `src/` (if compiled), `tests/`, `fuzz/`, `benchmarks/`. The area
+  (decision 0024) is `core`, `io`, `net`, `hosted` (host-OS code, kind `hosted`, and only
+  there) or `platform`; check-deps enforces it. The CMakeLists includes
+  `${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake` and the CHANGELOG links start `../../../`.
+- `CMakeLists.txt` follows `libraries/net/http/CMakeLists.txt`:
   `vtr_library(NAME <name> KIND portable|driver|hosted [HEADER_ONLY] DEPS ... SOURCES ...)`,
   `vtr_test`, `vtr_fuzz`, `vtr_benchmark`, `vtr_example`. Dependencies are component names
   (`async-io`), never target names.
@@ -53,16 +56,16 @@ interop test), `drivers/virtio` (driver with a simulated device).
 - For every resource: a test with it exhausted (pool of zero, full queue, full timer heap)
   and with the operation failing every time; the test bounds the steps taken, so a spin
   fails instead of hanging.
-- Network behaviour: the deterministic simulator. Use `libraries/netstack/tests/sim_network.hpp`
+- Network behaviour: the deterministic simulator. Use `libraries/net/netstack/tests/sim_network.hpp`
   for anything above Ethernet, with loss, reordering and corruption cases and fixed seeds.
 - Implementations of an I/O abstraction pass the shared contract suite in
   `vtr/io/testing/*_contract.hpp`.
 - **Fuzz target** for every parser of network, device or file input: `fuzz/<x>_fuzz.cpp`
-  (see `libraries/http/fuzz/parser_fuzz.cpp`) plus a seed corpus in `fuzz/corpus/`. In
+  (see `libraries/net/http/fuzz/parser_fuzz.cpp`) plus a seed corpus in `fuzz/corpus/`. In
   ordinary builds it runs as `<x>_fuzz_replay`; `tools/ci.sh fuzz` runs it for real.
 - **Benchmark** for hot paths (parsers, per-packet or per-request code):
   `benchmarks/<name>_bench.cpp` with `BENCHMARK(...)` and `VTR_BENCH_MAIN`
-  (see `libraries/core/benchmarks/core_bench.cpp`). Record the first numbers and the
+  (see `libraries/core/core/benchmarks/core_bench.cpp`). Record the first numbers and the
   machine in the README.
 
 ## 4. Gates before the PLAN item is ticked
@@ -100,7 +103,7 @@ If a composition selects the library, add or extend a footprint gate
   "Limits and frames" (every fixed limit, what allocates, coroutine frames per operation,
   measured where a test can check the count), "Known hazards" (`plan/rules.md` item 5;
   "None known" with the reason when there are none), "Not supported" list,
-  "Verification" list. Copy the shape of `libraries/dhcp/README.md`.
+  "Verification" list. Copy the shape of `libraries/net/dhcp/README.md`.
 - Standards implemented: a dated row in `research/protocols/standards.md`, deviations
   stated. Compliance matrix rows are written by hand from the code and its tests, one at
   a time, with the status vocabulary of `plan/rules.md`; never generated in bulk. Query a

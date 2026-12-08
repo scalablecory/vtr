@@ -60,7 +60,7 @@ endif()
 vtr_test(NAME tcp_differential_test SOURCES tests/interoperability/tcp_differential.cpp
   DEPS netstack executor simulation)
 if(TARGET tcp_differential_test)
-  target_include_directories(tcp_differential_test PRIVATE libraries/netstack/tests)
+  target_include_directories(tcp_differential_test PRIVATE libraries/net/netstack/tests)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   # Linux's TCP is reached through vtrtap0 in a network namespace.
   set_tests_properties(tcp_differential_test PROPERTIES DISABLED TRUE)

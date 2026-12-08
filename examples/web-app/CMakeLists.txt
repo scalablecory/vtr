@@ -52,7 +52,7 @@ else()
   vtr_test(NAME m1_sim SOURCES sim.cpp ARGS "fault matrix" LABELS "m1;sim"
     DEPS http mdns dhcp netstack virtio executor simulation pools random telemetry TIMEOUT 900)
   if(TARGET m1_sim)
-    target_include_directories(m1_sim PRIVATE ${VTR_ROOT}/libraries/netstack/tests
+    target_include_directories(m1_sim PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
       ${VTR_ROOT}/drivers/virtio/tests)
     add_test(NAME m1_sim_exhaustion COMMAND m1_sim "resource exhaustion")
     set_tests_properties(m1_sim_exhaustion PROPERTIES LABELS "m1;sim" TIMEOUT 900)
