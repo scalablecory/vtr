@@ -169,7 +169,8 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       on `canceled` or `closed`, retry at once after a peer's abort (it consumed a backlog
       entry), otherwise count `accept_errors` and wait `accept_backoff` (100 ms).
       `serve_bulk` takes the timer service. Tests, each failing without its fix:
-      `http_test` "a failing accept backs off; a closed listener ends serve()" and
+      `http_test` "a failing accept backs off, one attempt per 100 ms", "a closed
+      listener ends serve()" and
       `m1_sim_accept` (forked, alarm-bounded, over `io::testing::failing_listener`).
 - [x] netstack: `flush_conn` takes the segment from TCP before it has a frame
       (`stack.cpp:1068-1082`); pool exhaustion or a full device queue is a silent drop

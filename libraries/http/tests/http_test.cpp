@@ -1113,9 +1113,9 @@ TEST_CASE("http: a connection's coroutine frames come from server_config::frames
   }
 }
 
-TEST_CASE("http: body timeouts, malformed chunks and no response buffer, buffered handler") {
+TEST_CASE("http: a declared body that never fully arrives gets 408, buffered handler") {
   fixture f;
-  // A declared body that never fully arrives: 408 at the body deadline (length and chunked).
+  // Length and chunked: 408 at the body deadline.
   std::string slow, slow_chunked;
   REQUIRE(f.run(exchange(f, "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 100\r\n\r\nabc", &slow,
                          0, {}, false)));
@@ -1125,13 +1125,21 @@ TEST_CASE("http: body timeouts, malformed chunks and no response buffer, buffere
                      &slow_chunked, 0, {}, false)));
   CHECK(slow_chunked.starts_with("HTTP/1.1 408 Request Timeout\r\n"));
   CHECK_EQ(f.stats.timeouts, 2u);
-  // A chunk size that is not hexadecimal: 400, and the connection closes.
+}
+
+TEST_CASE("http: a chunk size that is not hexadecimal gets 400, buffered handler") {
+  fixture f;
   std::string bad;
   REQUIRE(f.run(exchange(
       f, "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nab\r\n0\r\n\r\n",
       &bad)));
   CHECK(bad.starts_with("HTTP/1.1 400 Bad Request\r\n"));
-  // Every response buffer in use: 503 from the connection's own buffer.
+  CHECK(bad.find("Connection: close\r\n") != std::string::npos);
+}
+
+TEST_CASE("http: with every response buffer in use a request gets 503, buffered handler") {
+  fixture f;
+  // 503 from the connection's own buffer.
   std::vector<lease> held;
   for (lease l = f.resp_pool.try_acquire(); !l.empty(); l = f.resp_pool.try_acquire())
     held.push_back(std::move(l));
@@ -1140,7 +1148,7 @@ TEST_CASE("http: body timeouts, malformed chunks and no response buffer, buffere
   CHECK(busy.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
 }
 
-TEST_CASE("http: a failing accept backs off; a closed listener ends serve()") {
+TEST_CASE("http: a failing accept backs off, one attempt per 100 ms") {
   // Accepts that fail for want of a resource used to be retried at once: a spin on one
   // core. In a forked child bounded by an alarm, a spin fails the test, not hangs it.
   const ::pid_t pid = ::fork();
@@ -1154,20 +1162,7 @@ TEST_CASE("http: a failing accept backs off; a closed listener ends serve()") {
       f.ex.spawn(http::serve(l, f.ex, f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg, f.stats, 4,
                              f.stop.token()));
       (void)f.run_until([&] { return f.w.now() >= instant{seconds(10).ns}; }, seconds(11));
-      // One attempt per 100 ms backoff.
       ok &= l.accepts >= 90 && l.accepts <= 110 && f.stats.accept_errors == l.accepts;
-    }
-    {
-      fixture f;
-      io::testing::failing_listener l;
-      l.err = io::error::closed;
-      bool done = false;
-      auto run = [](fixture& fx, io::testing::failing_listener& li, bool* d) -> task<void> {
-        co_await http::serve(li, fx.ex, fx.ex, fx.conn_pool, fx.resp_pool, fx.h, fx.cfg, fx.stats,
-                             4, fx.stop.token());
-        *d = true;
-      };
-      ok &= f.run(run(f, l, &done), seconds(1)) && done && l.accepts == 1;
     }
     ::_exit(ok ? 0 : 1);
   }
@@ -1175,6 +1170,25 @@ TEST_CASE("http: a failing accept backs off; a closed listener ends serve()") {
   REQUIRE(::waitpid(pid, &status, 0) == pid);
   CHECK(!WIFSIGNALED(status)); // SIGALRM: the accept loop spun
   CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+namespace {
+task<void> serve_then_mark(fixture& fx, io::testing::failing_listener& li, bool* d) {
+  co_await http::serve(li, fx.ex, fx.ex, fx.conn_pool, fx.resp_pool, fx.h, fx.cfg, fx.stats, 4,
+                       fx.stop.token());
+  *d = true;
+}
+} // namespace
+
+TEST_CASE("http: a closed listener ends serve()") {
+  fixture f;
+  io::testing::failing_listener l;
+  l.err = io::error::closed;
+  bool done = false;
+  REQUIRE(f.run(serve_then_mark(f, l, &done), seconds(1)));
+  CHECK(done);
+  CHECK_EQ(l.accepts, 1u);             // no retry after closed
+  CHECK_EQ(f.stats.accept_errors, 0u); // and not counted as an error
 }
 
 namespace {
