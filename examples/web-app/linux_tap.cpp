@@ -26,6 +26,7 @@ fixed_buffer_pool<2048, 256> tx_pool;
 // RFC 6762 17).
 fixed_buffer_pool<9216, 4> reasm_pool;
 fixed_buffer_pool<2048, 128> rx_pool;
+constexpr int rx_reads = 4; // receive loops, each with one read in flight
 alignas(64) std::byte tcp_memory[net::stack::tcp_memory_needed()];
 
 // The lease (address and server) in a small file, so a restart confirms it with
@@ -129,7 +130,10 @@ task<void> report_lease(exec::executor& ex, net::stack& st, io::cancel_token sto
 task<void> main_task(exec::executor& ex, net::stack& st, uring::tap_device& tap,
                      web_app::app<env>& a, io::cancel_source& stop) {
   ex.spawn(lh::watch_signals(ex, stop));
-  ex.spawn(net::receive_loop(st, tap, rx_pool, stop.token()));
+  // Several reads outstanding on the TAP descriptor, so a burst of frames does not pay a
+  // completion-resume-resubmit round trip per frame.
+  for (int i = 0; i < rx_reads; ++i)
+    ex.spawn(net::receive_loop(st, tap, rx_pool, stop.token()));
   ex.spawn(report_lease(ex, st, stop.token()));
   co_await a.run(stop.token());
 }
