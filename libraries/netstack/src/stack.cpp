@@ -535,11 +535,15 @@ bool stack::accepts(io::ipv4_address dst, bool l2_multicast) const noexcept {
         return true;
     return false;
   }
+  // The subnet broadcast arrives in a link-layer broadcast (RFC 1122 3.3.6), so it is
+  // accepted before link-layer-only broadcasts of unicast datagrams are refused.
+  if (cfg_.ip.configured() && dst == cfg_.ip.subnet_broadcast())
+    return true;
   if (l2_multicast)
     return false;
   if (!cfg_.ip.configured())
     return true; // DHCP may unicast offers to the address being offered
-  return dst == cfg_.ip.address || dst == cfg_.ip.subnet_broadcast();
+  return dst == cfg_.ip.address;
 }
 
 void stack::on_ipv4(vtr::lease& frame, std::span<const std::byte> p, bool l2_multicast) noexcept {

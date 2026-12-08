@@ -2088,3 +2088,197 @@ TEST_CASE("netstack-ipv4: a new address reports the joined groups again (RFC 223
       from_new |= load_be32(f.data() + 26) == io::ipv4_address::from_octets(10, 0, 0, 7).value;
   CHECK(from_new);
 }
+
+namespace {
+// `f` with another IP source (and no UDP checksum, which covered the old one).
+std::vector<std::byte> resourced(std::vector<std::byte> f, io::ipv4_address src) {
+  store_be32(f.data() + 14 + 12, src.value);
+  store_be16(f.data() + 14 + 10, 0);
+  store_be16(f.data() + 14 + 10, ip::checksum(std::span(f).subspan(14, 20)));
+  if (std::to_integer<std::uint8_t>(f[23]) == ip::proto::udp)
+    store_be16(f.data() + 14 + 20 + 6, 0);
+  return f;
+}
+std::vector<std::byte> icmp_message(io::mac_address mac, io::ipv4_address to, std::uint8_t type) {
+  std::byte m[16]{};
+  m[0] = std::byte{type};
+  store_be16(m + 4, 7);
+  store_be16(m + 2, ip::checksum(m));
+  return ipv4_frame(mac, to, ip::proto::icmp, m);
+}
+const std::vector<std::byte>* first_icmp(const raw_peer& p, std::uint8_t type) {
+  for (const auto& f : p.captured)
+    if (f.size() >= 42 && load_be16(f.data() + 12) == ethernet::type_ipv4 &&
+        std::to_integer<std::uint8_t>(f[23]) == ip::proto::icmp &&
+        std::to_integer<std::uint8_t>(f[34]) == type)
+      return &f;
+  return nullptr;
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: ICMP errors and echo replies follow RFC 1122 3.2.2") {
+  sim_network n(42);
+  auto& h = n.add_host(2);
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  const auto bcast_mac = io::mac_address::broadcast();
+  const auto subnet = io::ipv4_address::from_octets(10, 0, 0, 255);
+  const auto limited = io::ipv4_address::from_octets(255, 255, 255, 255);
+  const auto all_hosts = io::ipv4_address::from_octets(224, 0, 0, 1);
+  const auto all_mac = io::mac_address::for_ipv4_multicast(all_hosts);
+  const auto d = udp_datagram(addr(2), 9, 100, 1); // port 9 is closed
+  // 3.2.2: no error about a datagram to a broadcast or multicast address, one sent as a
+  // link-layer broadcast, a non-initial fragment, or one from a broadcast or multicast
+  // source (3.2.1.3: those are discarded); none for another host's datagram either.
+  peer.send(ipv4_frame(bcast_mac, subnet, ip::proto::udp, udp_datagram(subnet, 9, 100, 1), 2));
+  peer.send(ipv4_frame(bcast_mac, limited, ip::proto::udp, udp_datagram(limited, 9, 100, 1), 3));
+  peer.send(ipv4_frame(all_mac, all_hosts, ip::proto::udp, udp_datagram(all_hosts, 9, 100, 1), 4));
+  peer.send(ipv4_frame(bcast_mac, addr(2), ip::proto::udp, d, 5));
+  peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, d, 6, 1, false));
+  peer.send(resourced(ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, d, 7), limited));
+  peer.send(resourced(ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, d, 8), subnet));
+  peer.send(resourced(ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, d, 9),
+                      io::ipv4_address::from_octets(224, 0, 0, 9)));
+  peer.send(
+      ipv4_frame(h.port.mac(), addr(7), ip::proto::udp, udp_datagram(addr(7), 9, 100, 1), 10));
+  // 3.2.2: an unknown ICMP type is discarded; 3.2.2.6: echo requests to a broadcast or
+  // multicast address are discarded.
+  peer.send(icmp_message(h.port.mac(), addr(2), 42));
+  peer.send(icmp_message(bcast_mac, subnet, ip::icmp::echo_request));
+  peer.send(icmp_message(all_mac, all_hosts, ip::icmp::echo_request));
+  advance(n, milliseconds(20));
+  CHECK_EQ(peer.count(ethernet::type_ipv4, ip::proto::icmp), 0u);
+  CHECK_EQ(h.net.stats().icmp_errors_sent, 0u);
+
+  // One datagram that does earn an error: it comes from our address with TOS 0 and quotes
+  // the datagram as received, beyond its first 8 octets (3.2.2).
+  auto sent = ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, d, 11);
+  sent[15] = std::byte{0x10}; // TOS
+  store_be16(sent.data() + 14 + 10, 0);
+  store_be16(sent.data() + 14 + 10, ip::checksum(std::span(sent).subspan(14, 20)));
+  peer.send(sent);
+  // 3.2.2.6: an echo reply comes from the address the request was sent to.
+  peer.send(icmp_message(h.port.mac(), addr(2), ip::icmp::echo_request));
+  advance(n, milliseconds(20));
+  const auto* e = first_icmp(peer, ip::icmp::dest_unreachable);
+  REQUIRE(e != nullptr);
+  const auto& f = *e;
+  CHECK_EQ(std::to_integer<int>(f[15]), 0);
+  CHECK_EQ(load_be32(f.data() + 26), addr(2).value);
+  const std::size_t quoted = sent.size() - 14; // 20 + 8 + 100 octets
+  REQUIRE(f.size() >= 14 + 20 + 8 + quoted);
+  CHECK_EQ(load_be16(f.data() + 16), 20 + 8 + quoted);
+  CHECK(std::memcmp(f.data() + 14 + 20 + 8, sent.data() + 14, quoted) == 0);
+  const auto* r = first_icmp(peer, ip::icmp::echo_reply);
+  REQUIRE(r != nullptr);
+  CHECK_EQ(load_be32(r->data() + 26), addr(2).value);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+namespace {
+// Records the destination address of every datagram the socket receives, until `stop`.
+task<void> destinations(net::udp_socket& s, std::vector<io::ipv4_address>* out,
+                        io::cancel_token stop) {
+  fixed_buffer_pool<2048, 4> pool;
+  for (;;) {
+    auto c = co_await s.receive_from(pool.try_acquire(), stop);
+    if (!c.status)
+      co_return;
+    out->push_back(c.status->destination);
+  }
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: UDP takes both broadcast forms and all-hosts, and reports the "
+          "destination (RFC 1122 3.3.6, 4.1.3.5)") {
+  sim_network n(44);
+  auto& h = n.add_host(2);
+  auto s = h.net.udp_bind(5000);
+  REQUIRE(s.has_value());
+  io::cancel_source stop;
+  std::vector<io::ipv4_address> got;
+  n.ex.spawn(destinations(*s, &got, stop.token()));
+  raw_peer peer(n.seg);
+  const auto bcast_mac = io::mac_address::broadcast();
+  const auto limited = io::ipv4_address::from_octets(255, 255, 255, 255);
+  const auto subnet = io::ipv4_address::from_octets(10, 0, 0, 255);
+  const auto all_hosts = io::ipv4_address::from_octets(224, 0, 0, 1);
+  const auto zero_form = io::ipv4_address::from_octets(10, 0, 0, 0); // obsolete 0 broadcast
+  for (auto [mac, to] : {std::pair{bcast_mac, limited}, std::pair{bcast_mac, subnet},
+                         std::pair{io::mac_address::for_ipv4_multicast(all_hosts), all_hosts},
+                         std::pair{h.port.mac(), addr(2)},
+                         std::pair{bcast_mac, addr(2)}, // unicast IP, link-layer broadcast
+                         std::pair{bcast_mac, zero_form}}) {
+    peer.send(ipv4_frame(mac, to, ip::proto::udp, udp_datagram(to, 5000, 10, 1)));
+    advance(n, milliseconds(2));
+  }
+  stop.request_cancel();
+  advance(n, milliseconds(1));
+  // 3.3.6: the -1 forms and all-hosts are taken; a unicast datagram in a link-layer
+  // broadcast is discarded; the 0 form is not accepted. 4.1.3.5: each carries the
+  // address it was sent to. (Until 2026-12-08 the subnet broadcast was refused: its
+  // link-layer broadcast was taken for a link-layer-only one.)
+  REQUIRE(got.size() == 4u);
+  CHECK(got[0] == limited);
+  CHECK(got[1] == subnet);
+  CHECK(got[2] == all_hosts);
+  CHECK(got[3] == addr(2));
+}
+
+TEST_CASE("netstack-ipv4: Redirects are ignored; broadcast and multicast use link-layer group "
+          "addresses (RFC 1122 3.2.2.2, 3.3.6)") {
+  sim_network n(43);
+  auto& h = n.add_host(2, ip::interface_config{addr(2), 24, addr(1)}); // gateway .1
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  // A Redirect from the gateway: "send to 192.0.2.1 through 10.0.0.50".
+  const auto far = io::ipv4_address::from_octets(192, 0, 2, 1);
+  std::vector<std::byte> quoted(28);
+  quoted[0] = std::byte{0x45};
+  quoted[8] = std::byte{64};
+  quoted[9] = std::byte{ip::proto::udp};
+  store_be32(quoted.data() + 12, addr(2).value);
+  store_be32(quoted.data() + 16, far.value);
+  std::vector<std::byte> redirect(8 + 28);
+  redirect[0] = std::byte{ip::icmp::redirect};
+  redirect[1] = std::byte{1}; // for the host
+  store_be32(redirect.data() + 4, addr(50).value);
+  std::memcpy(redirect.data() + 8, quoted.data(), 28);
+  store_be16(redirect.data() + 2, ip::checksum(redirect));
+  peer.send(resourced(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, redirect), addr(1)));
+  advance(n, milliseconds(5));
+  auto s = h.net.udp_bind(4000);
+  REQUIRE(s.has_value());
+  n.ex.spawn(send_one(*s, {far, 9}));
+  n.ex.spawn(send_one(*s, {io::ipv4_address::from_octets(255, 255, 255, 255), 9}));
+  n.ex.spawn(send_one(*s, {io::ipv4_address::from_octets(10, 0, 0, 255), 9}));
+  n.ex.spawn(send_one(*s, {io::ipv4_address::from_octets(224, 0, 0, 251), 9}));
+  advance(n, milliseconds(20));
+  bool via_gateway = false, via_redirect = false;
+  unsigned broadcast = 0, multicast = 0;
+  for (const auto& f : peer.captured) {
+    const auto type = load_be16(f.data() + 12);
+    if (type == ethernet::type_arp) {
+      auto a = ethernet::parse_arp(std::span(f).subspan(14));
+      REQUIRE(a.has_value());
+      via_gateway |= a->target_ip == addr(1);
+      via_redirect |= a->target_ip == addr(50);
+    } else if (type == ethernet::type_ipv4 && std::to_integer<int>(f[23]) == ip::proto::udp) {
+      const io::ipv4_address dst{load_be32(f.data() + 30)};
+      if (dst.is_multicast())
+        multicast +=
+            std::memcmp(f.data(), io::mac_address::for_ipv4_multicast(dst).bytes.data(), 6) == 0;
+      else
+        broadcast += std::memcmp(f.data(), io::mac_address::broadcast().bytes.data(), 6) == 0;
+    }
+  }
+  CHECK(via_gateway);      // the off-link datagram still goes to the configured gateway
+  CHECK(!via_redirect);    // 3.2.2.2: the Redirect changed nothing
+  CHECK_EQ(broadcast, 2u); // 3.3.6: both broadcast forms as link-layer broadcasts
+  CHECK_EQ(multicast, 1u); // 3.3.6: multicast to the group's link-layer address
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
