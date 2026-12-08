@@ -1300,6 +1300,7 @@ void add_tcp(stack_stats& to, const tcp::connection_stats& s) noexcept {
   to.tcp_rto_expiries += s.timeouts;
   to.tcp_fast_retransmits += s.fast_retransmits;
   to.tcp_out_of_order += s.out_of_order;
+  to.tcp_ranges_dropped += s.ranges_dropped;
   to.tcp_bad_segments += s.bad_segments;
   to.tcp_keepalive_probes += s.keepalive_probes;
   to.tcp_direct_bytes += s.direct_bytes;
@@ -1315,6 +1316,7 @@ const stack_stats& stack::stats() const noexcept {
   s.tcp_rto_expiries = closed_tcp_.tcp_rto_expiries;
   s.tcp_fast_retransmits = closed_tcp_.tcp_fast_retransmits;
   s.tcp_out_of_order = closed_tcp_.tcp_out_of_order;
+  s.tcp_ranges_dropped = closed_tcp_.tcp_ranges_dropped;
   s.tcp_bad_segments = closed_tcp_.tcp_bad_segments;
   s.tcp_keepalive_probes = closed_tcp_.tcp_keepalive_probes;
   s.tcp_direct_bytes = closed_tcp_.tcp_direct_bytes;

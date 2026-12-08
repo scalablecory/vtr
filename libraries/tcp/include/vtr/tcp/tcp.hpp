@@ -338,11 +338,12 @@ struct connection_stats {
                 fast_retransmits = 0, dup_acks = 0, out_of_order = 0, bad_segments = 0,
                 challenge_acks = 0, challenge_acks_suppressed = 0, window_probes = 0,
                 delayed_acks = 0, nagle_holds = 0, keepalive_probes = 0, urgent_marks = 0,
-                direct_bytes = 0,  // received bytes that went to an offered sink, not the ring
-      not_sent = 0;                // segments the host failed to transmit, taken back
-                                   // (not_sent())
-  std::uint64_t mss_decreases = 0; // the path MTU lowered the MSS (ICMP or black hole)
-  std::uint64_t black_holes = 0;   // of those, by black-hole detection
+                direct_bytes = 0,   // received bytes that went to an offered sink, not the ring
+      not_sent = 0;                 // segments the host failed to transmit, taken back
+                                    // (not_sent())
+  std::uint64_t ranges_dropped = 0; // out-of-order data forgotten: the range set was full
+  std::uint64_t mss_decreases = 0;  // the path MTU lowered the MSS (ICMP or black hole)
+  std::uint64_t black_holes = 0;    // of those, by black-hole detection
   time::duration srtt{}, rto{};
 };
 
@@ -524,6 +525,7 @@ private:
   static constexpr unsigned max_ranges = 4;
   range ranges_[max_ranges]{};
   unsigned range_count_ = 0;
+  void track_range(range r) noexcept;
 
   // timers
   time::instant rto_deadline_ = time::instant::max();

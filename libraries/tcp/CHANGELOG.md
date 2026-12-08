@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- Fix: out-of-order data that arrived once the four receive ranges were in use was written but not tracked, whatever its position, so filling the hole before it acknowledged one segment at a time. Without SACK the peer then recovered one segment per retransmission timeout: under `netem delay 20ms 5ms` an upload from Linux stalled for minutes. Ranges that touch are now merged transitively, and when the set is full the ranges nearest RCV.NXT are kept (the farthest gives way). Stat `ranges_dropped`.
+
 - Docs: congestion control is Reno only. `connection::cc_type` is a fixed alias, not a selection; the header and README said otherwise. RFC 9293 MAY-18 (alternative algorithms) is now recorded as not offered.
 - Path MTU: `connection::set_path_mtu(mtu)` caps the send MSS at `mtu - 40` (at least 536), resends what is in flight at once on a decrease and scales cwnd and ssthresh to keep their segment count (`reno::on_mss_decrease`, RFC 5681 3.1); `in_flight(seq)` is the RFC 5927 check for an ICMP quote. Black-hole detection: `config::black_hole_timeouts` (2) timeouts in a row with full-sized segments outstanding drop the MSS to 536, reported once by `take_mss_reduction()`. Stats `mss_decreases`, `black_holes`.
 - `connection::not_sent(outgoing)`: the host takes back a segment it failed to transmit (SYN, data, FIN, ACK, RST, keep-alive, window probe); the next `next_output` produces it again, with congestion state unchanged. Stat `not_sent`.

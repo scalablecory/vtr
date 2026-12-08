@@ -59,6 +59,11 @@ the oldest half-open connection instead, decision 0022).
   accepted as new data. That takes a path where segments live that long, which the local
   link is not. The netstack therefore negotiates scaling only with on-link peers; a user
   of `tcp::connection` on another stack must do the same until phase 9 adds PAWS.
+- **Four out-of-order ranges, no SACK.** The receiver tracks at most four ranges of
+  out-of-order data, keeping those nearest RCV.NXT; data beyond them is forgotten
+  (`ranges_dropped`) and must be sent again. It does not offer SACK, so a peer learns of
+  each hole only through duplicate ACKs or its retransmission timer. On a heavily
+  reordering path a large window therefore recovers slowly (seconds, not minutes).
 
 ## Verification
 `tests/tcp_test.cpp`: two connections over a simulated wire with virtual time, loss,

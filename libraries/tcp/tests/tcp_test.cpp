@@ -662,6 +662,47 @@ TEST_CASE("tcp: an out-of-order segment is acknowledged at once") {
   CHECK_EQ(h.pure_acks[1], acks + 1); // the duplicate ACK went immediately
 }
 
+TEST_CASE("tcp: out-of-order ranges nearest the hole are kept when the range set is full") {
+  // Reordering left four ranges far ahead; the data that arrived next, just past the
+  // hole, was written but not tracked, so filling the hole acknowledged one segment at a
+  // time: without SACK the peer was left to its retransmission timer for each (an upload
+  // under netem 'delay 20ms 5ms' stalled for minutes).
+  harness h;
+  h.connect();
+  std::byte one[1]{};
+  h.c[0].write(std::span(one));
+  auto out = h.c[0].next_output(h.now);
+  REQUIRE(out.has_value());
+  const tcp::segment tmpl = out->seg; // its sequence is the receiver's next expected
+  constexpr std::uint32_t seg = 100;
+  const auto d = pattern(12 * seg, 15);
+  auto deliver = [&](std::uint32_t k) {
+    tcp::segment s = tmpl;
+    s.sequence = tmpl.sequence + k * seg;
+    s.payload = std::span(d).subspan(k * seg, seg);
+    h.c[1].on_segment(s, h.now);
+  };
+  for (std::uint32_t k : {10u, 8u, 6u, 4u}) // fills the range set, far from the hole
+    deliver(k);
+  for (std::uint32_t k : {2u, 1u, 3u}) // nearer: 1 to 3 join each other and then 4
+    deliver(k);
+  CHECK_EQ(h.c[1].readable_bytes(), 0u);
+  deliver(0); // the hole
+  CHECK_EQ(h.c[1].readable_bytes(), std::size_t{5 * seg});
+  REQUIRE(h.c[1].readable_bytes() == 5 * seg);
+  std::vector<std::byte> got(5 * seg);
+  CHECK_EQ(h.c[1].read(got), got.size());
+  CHECK(std::equal(got.begin(), got.end(), d.begin()));
+  CHECK_EQ(h.c[1].stats().ranges_dropped, 1u); // the farthest, [10], gave way to [2]
+  // The evicted far range comes again (retransmitted) and is taken as usual.
+  for (std::uint32_t k : {5u, 6u, 7u, 8u, 9u, 10u, 11u})
+    deliver(k);
+  CHECK_EQ(h.c[1].readable_bytes(), std::size_t{7 * seg});
+  std::vector<std::byte> rest(7 * seg);
+  CHECK_EQ(h.c[1].read(rest), rest.size());
+  CHECK(std::equal(rest.begin(), rest.end(), d.begin() + 5 * seg));
+}
+
 TEST_CASE("tcp: challenge ACKs share a per-second budget") {
   tcp::challenge_limiter lim;
   lim.per_window = 2;

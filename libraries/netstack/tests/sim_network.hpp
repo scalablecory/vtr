@@ -19,20 +19,23 @@ inline io::ipv4_address addr(std::uint8_t d) { return io::ipv4_address::from_oct
 
 struct sim_host {
   sim_host(sim::ethernet_segment& seg, time::clock_ref clk, io::mac_address mac,
-           ip::interface_config ipc, std::uint64_t seed)
-      : port(seg, mac), tcp_mem(sized_stack<>::tcp_memory_needed(config(mac, ipc, seed))),
-        net(config(mac, ipc, seed), clk, tx, tcp_mem) {
+           ip::interface_config ipc, std::uint64_t seed, std::uint32_t rx_buffer = 8192,
+           std::uint32_t tx_buffer = 8192)
+      : port(seg, mac),
+        tcp_mem(sized_stack<>::tcp_memory_needed(config(mac, ipc, seed, rx_buffer, tx_buffer))),
+        net(config(mac, ipc, seed, rx_buffer, tx_buffer), clk, tx, tcp_mem) {
     attach_device(net, port);
   }
-  static stack_config config(io::mac_address mac, ip::interface_config ipc, std::uint64_t seed) {
+  static stack_config config(io::mac_address mac, ip::interface_config ipc, std::uint64_t seed,
+                             std::uint32_t rx_buffer = 8192, std::uint32_t tx_buffer = 8192) {
     random::seeded_source entropy(seed * 131 + mac.bytes[5]); // per host
     random::key k{0, 0};
     (void)random::make_key(entropy, k);
     stack_config c{.secret = k};
     c.mac = mac;
     c.ip = ipc;
-    c.tcp_rx_buffer = 8192;
-    c.tcp_tx_buffer = 8192;
+    c.tcp_rx_buffer = rx_buffer;
+    c.tcp_tx_buffer = tx_buffer;
     return c;
   }
   sim::packet_port port;
@@ -72,7 +75,8 @@ public:
   // A host with MAC 02:00:00:00:00:`last_octet` and its own address, prefix and gateway.
   sim_host& add_host(std::uint8_t last_octet, ip::interface_config ipc) {
     io::mac_address mac{{0x02, 0, 0, 0, 0, last_octet}};
-    hosts.push_back(std::make_unique<sim_host>(seg, time::clock_ref(clock), mac, ipc, last_octet));
+    hosts.push_back(std::make_unique<sim_host>(seg, time::clock_ref(clock), mac, ipc, last_octet,
+                                               tcp_rx_buffer, tcp_tx_buffer));
     auto& h = *hosts.back();
     h.loop_running = true;
     h.loop_hook.host = &h;
@@ -136,6 +140,7 @@ public:
   sim::ethernet_segment seg;
   exec::fixed_executor<Timers> ex;
   std::vector<std::unique_ptr<sim_host>> hosts;
+  std::uint32_t tcp_rx_buffer = 8192, tcp_tx_buffer = 8192; // for hosts added after a change
 };
 using sim_network = basic_sim_network<>;
 

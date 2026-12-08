@@ -22,7 +22,11 @@ void print(const io::testing::report& r) {
 
 struct stream_fixture {
   using stream_type = net::tcp_stream;
-  explicit stream_fixture(std::uint64_t seed = 1, sim::link_config link = {}) : n(seed, link) {
+  explicit stream_fixture(std::uint64_t seed = 1, sim::link_config link = {},
+                          std::uint32_t rx_buffer = 8192, std::uint32_t tx_buffer = 8192)
+      : n(seed, link) {
+    n.tcp_rx_buffer = rx_buffer;
+    n.tcp_tx_buffer = tx_buffer;
     n.add_host(1);
     n.add_host(2);
   }
@@ -138,6 +142,59 @@ TEST_CASE("netstack: native TCP passes the stream contract over a lossy, reorder
     const auto& s1 = f.n.hosts[1]->net.stats();
     CHECK(s0.tcp_retransmissions + s1.tcp_retransmissions > 0u);
   }
+}
+
+namespace {
+// One-way bulk transfer: `total` bytes from a to b, then a closes; b reads to EOF.
+task<void> bulk_send(stream_fixture& f, net::tcp_stream& s, std::size_t total, std::size_t* sent) {
+  while (*sent < total) {
+    lease l = f.buffer();
+    const auto n = static_cast<std::uint32_t>(std::min<std::size_t>(1400, total - *sent));
+    std::memset(l.append(n).data(), 'x', n);
+    auto c = co_await io::write_all(s, std::move(l));
+    if (!c.status)
+      co_return;
+    *sent += n;
+  }
+  (void)s.shutdown_write();
+}
+task<void> bulk_receive(stream_fixture& f, net::tcp_stream& s, std::size_t* got) {
+  for (;;) {
+    auto c = co_await s.read(f.buffer());
+    if (!c.status || *c.status == 0)
+      co_return;
+    *got += *c.status;
+  }
+}
+task<void> bulk(stream_fixture& f, std::size_t total, std::size_t* sent, std::size_t* got) {
+  auto [a, b] = co_await f.connect();
+  co_await when_all(bulk_send(f, a, total, sent), bulk_receive(f, b, got));
+}
+} // namespace
+
+TEST_CASE("netstack: a bulk transfer completes over delay, jitter, loss, duplication, corruption") {
+  // The interop run's last netem row (delay 15 ms 5 ms, loss 1%, duplicate 1%, corrupt
+  // 0.5%), which stalled an upload to the image for minutes.
+  int stalled = 0;
+  for (std::uint64_t seed = 1; seed <= 20; ++seed) {
+    sim::link_config link;
+    link.latency = milliseconds(10);
+    link.jitter = milliseconds(10);
+    link.loss = 0.01;
+    link.duplicate = 0.01;
+    link.corrupt = 0.005;
+    // The web app's receive buffer (128 KiB: window scaling) and a sender that fills it.
+    stream_fixture f(seed, link, 128 * 1024, 128 * 1024);
+    constexpr std::size_t total = 2u << 20;
+    std::size_t sent = 0, got = 0;
+    const bool done = f.n.run(bulk(f, total, &sent, &got), seconds(900));
+    if (!done || got != total) {
+      ++stalled;
+      std::fprintf(stderr, "  seed %llu: sent %zu, received %zu of %zu\n",
+                   static_cast<unsigned long long>(seed), sent, got, total);
+    }
+  }
+  CHECK_EQ(stalled, 0);
 }
 
 TEST_CASE("netstack: corrupted frames are rejected by checksums, not delivered") {

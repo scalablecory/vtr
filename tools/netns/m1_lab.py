@@ -10,6 +10,7 @@ Options:
   --capture            tcpdump every interface into capture.pcap (and capture.txt)
   --run CMD            shell command run after the name resolves; {addr} and {name} are
                        substituted; repeatable, run in order
+  --run-timeout SECS   limit for each --run command (default 60)
   --hold SECONDS       keep everything running this long after the commands (timers,
                        DHCP renewals: use a short --lease)
   --lease TIME         dnsmasq lease time (default 2m; dnsmasq's minimum)
@@ -106,6 +107,8 @@ def main():
     ap.add_argument('--no-resolve', action='store_true')
     ap.add_argument('--resolve-timeout', type=float, default=60)
     ap.add_argument('--lines', type=int, default=15, help='output lines shown per command')
+    ap.add_argument('--run-timeout', type=float, default=60,
+                    help='seconds each --run command may take')
     ap.add_argument('--out')
     args = ap.parse_args()
 
@@ -178,11 +181,15 @@ def main():
                 t0 = time.monotonic()
                 try:
                     r = subprocess.run(c, shell=True, capture_output=True, text=True,
-                                       timeout=60)
+                                       timeout=args.run_timeout)
                     lines = (r.stdout + r.stderr).splitlines()
                     status = r.returncode
-                except subprocess.TimeoutExpired:
-                    lines, status = ['timed out after 60 s'], 124
+                except subprocess.TimeoutExpired as e:
+                    partial = e.stdout or ''
+                    if isinstance(partial, bytes):
+                        partial = partial.decode(errors='replace')
+                    lines = partial.splitlines() + ['timed out after %g s' % args.run_timeout]
+                    status = 124
                 shown = lines[:args.lines] + (
                     ['... %d more lines' % (len(lines) - args.lines)]
                     if len(lines) > args.lines else [])

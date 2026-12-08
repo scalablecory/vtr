@@ -95,7 +95,8 @@ struct stack_stats {
   // TCP, summed over every connection (closed ones and those in use when read).
   std::uint64_t tcp_segments_in = 0, tcp_segments_out = 0, tcp_retransmissions = 0,
                 tcp_rto_expiries = 0, tcp_fast_retransmits = 0, tcp_out_of_order = 0,
-                tcp_bad_segments = 0, tcp_keepalive_probes = 0,
+                tcp_ranges_dropped = 0, // out-of-order data forgotten (a range set was full)
+      tcp_bad_segments = 0, tcp_keepalive_probes = 0,
                 tcp_direct_bytes = 0; // received straight into a waiting reader's lease
   // Connection slots released, and of those: timed out (retransmission or keep-alive),
   // reset or refused by the peer, aborted by us. The rest closed in order (orphans dropped

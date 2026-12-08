@@ -46,6 +46,7 @@ void stack(Emit&& emit, const vtr::net::stack& st) {
                          {"rto_expiries", s.tcp_rto_expiries},
                          {"fast_retransmits", s.tcp_fast_retransmits},
                          {"out_of_order", s.tcp_out_of_order},
+                         {"ranges_dropped", s.tcp_ranges_dropped},
                          {"bad_segments", s.tcp_bad_segments},
                          {"closed", s.tcp_closed},
                          {"timed_out", s.tcp_timed_out},

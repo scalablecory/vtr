@@ -126,6 +126,14 @@ Confirmed or reasoned from the code; each needs its failing test before the fix.
       forgets lent tokens; the lender, netstack's `release_conn`, reclaims them), pinned
       by `tcp_test` "reset forgets a previous connection's lent spans; the lender reclaims
       them". No behaviour change, so no test fails without it.
+- [x] **tcp: out-of-order data past a full range set was not tracked** (found
+      2026-12-08 while verifying section 4: `interop_linux_tap` failed 3 runs in 4,
+      `interop_uefi` 4 in 10, an upload stalling under netem `delay 20ms 5ms`). Done
+      2026-12-08: ranges merge transitively and the nearest to RCV.NXT are kept; stat
+      `ranges_dropped`. `tcp_test` "out-of-order ranges nearest the hole are kept when
+      the range set is full" fails without the fix (100 bytes readable, not 500). The lab
+      reproduction (30 rounds of 2 MiB each way under the netem row) passes; it stalled
+      in round 5 before. The receiver still offers no SACK (README "Known hazards").
 
 ## 2. Failures are not timeouts
 

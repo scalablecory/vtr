@@ -676,6 +676,34 @@ void connection::note_urgent(const segment& s) noexcept {
   }
 }
 
+// Records buffered out-of-order data. Ranges that touch or overlap it are absorbed (all of
+// them: one segment can bridge two). When the set is full the ranges nearest rcv_nxt are
+// kept, since they are delivered first: the farthest gives way, or the new range is not
+// tracked if it is the farthest. Untracked bytes stay in the ring but count for nothing;
+// the peer sends them again and in-order data overwrites them.
+void connection::track_range(range r) noexcept {
+  for (unsigned i = 0; i < range_count_;) {
+    if (r.begin <= ranges_[i].end && ranges_[i].begin <= r.end) {
+      r.begin = std::min(r.begin, ranges_[i].begin);
+      r.end = std::max(r.end, ranges_[i].end);
+      ranges_[i] = ranges_[--range_count_];
+      continue;
+    }
+    ++i;
+  }
+  if (range_count_ < max_ranges) {
+    ranges_[range_count_++] = r;
+    return;
+  }
+  unsigned far = 0;
+  for (unsigned i = 1; i < range_count_; ++i)
+    if (ranges_[i].begin > ranges_[far].begin)
+      far = i;
+  if (r.begin < ranges_[far].begin)
+    ranges_[far] = r;
+  ++stats_.ranges_dropped; // one range's data forgotten either way
+}
+
 void connection::process_data(const segment& s, time::instant now) noexcept {
   if (state_ != state::established && state_ != state::fin_wait_1 && state_ != state::fin_wait_2)
     return;
@@ -715,19 +743,7 @@ void connection::process_data(const segment& s, time::instant now) noexcept {
       } else {
         ++stats_.out_of_order;
         rx_.write_at(rx_.size() + off, p);
-        range r{sq, sq + static_cast<std::uint32_t>(p.size())};
-        // Merge into the range set; drop the segment's tracking if the set is full.
-        bool merged = false;
-        for (unsigned i = 0; i < range_count_; ++i) {
-          if (r.begin <= ranges_[i].end && ranges_[i].begin <= r.end) {
-            ranges_[i].begin = std::min(ranges_[i].begin, r.begin);
-            ranges_[i].end = std::max(ranges_[i].end, r.end);
-            merged = true;
-            break;
-          }
-        }
-        if (!merged && range_count_ < max_ranges)
-          ranges_[range_count_++] = r;
+        track_range({sq, sq + static_cast<std::uint32_t>(p.size())});
       }
       // Pull in buffered out-of-order ranges that are now contiguous.
       for (bool progress = true; progress;) {
