@@ -5,6 +5,14 @@
 - Phase: 6b
 - Supersedes: the policy parts of decision 0019 named below
 
+## Amendments
+- 2026-12-07 (owner): IPv4 path MTU discovery leaves "Stays deferred" and is done in
+  phase 6c. Setting DF while treating "fragmentation needed" as a soft error only was a
+  black hole on paths under 1500 bytes.
+- 2026-12-07: this record was written and marked accepted by its implementer in one
+  session. Its other deferrals and deviations are proposals until the owner has reviewed
+  them (phase 6c section 7, plan/rules.md).
+
 ## Context
 The post-M1 review (2026-12-07) found the M1-path libraries were a tested subset: no
 fragment reassembly, no ICMP errors, no Nagle or delayed ACK, no window scaling, a

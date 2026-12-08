@@ -20,7 +20,7 @@ closed; a first cut may be needed earlier.
 | Platform abstraction | 3 (first cut), 8 (final) |
 | Shared-state and reclamation policy | 7 |
 | Locality policy | 7, revisited in 15 |
-| IPv4 path MTU: discovery pulled forward, or DF cleared | 6c |
+| IPv4 path MTU: discovery pulled forward into 6c (decided by the owner, 2026-12-07) | 6c |
 | Coroutine frame storage for per-request paths | 6c |
 | Owner review of decision 0022's deferrals and deviations | 6c |
 | Address-family-generic endpoints in the I/O concepts | 7 |

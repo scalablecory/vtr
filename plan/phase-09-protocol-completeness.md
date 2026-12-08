@@ -5,8 +5,8 @@
       ACK and the SYN backlog policy land in phase 6b).
 - [ ] TCP: PAWS with timestamps; SYN cookies; UDP sockets matched by address as well as
       port; IPv4 output fragmentation for datagrams over the MTU.
-- [ ] IPv4 PMTU discovery, unless phase 6c pulled it forward (fragment reassembly lands
-      in phase 6b).
+- IPv4 PMTU discovery moved to phase 6c (owner, 2026-12-07); IPv6 PMTU discovery stays
+  here with IPv6.
 - [ ] `dns`: asynchronous client and caching resolver; mDNS over IPv6, AAAA records and
       DNS-SD (the M1 responder answers A only, so the HTTP service cannot be browsed).
 - [ ] DHCP: interface MTU (option 26), classless static routes (option 121), long

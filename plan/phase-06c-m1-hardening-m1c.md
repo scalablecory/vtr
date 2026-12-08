@@ -82,10 +82,19 @@ timer, in a loop that then never suspends. On one core that is a livelock.
 ## 3. Half-built mechanisms and hazards
 
 - [ ] **Path MTU.** DF is set on everything sent (`stack.cpp:219`) while "fragmentation
-      needed" is a soft error (`:752`), a black hole on any path under 1500 bytes. Pull
-      IPv4 PMTU discovery forward from phase 9 (RFC 1191: lower the connection's MSS from
-      a validated ICMP, RFC 5927 checks already exist), or stop setting DF. Owner decides
-      which; decision 0022 is amended either way.
+      needed" is a soft error (`:752`), a black hole on any path under 1500 bytes. The
+      owner decided 2026-12-07: IPv4 PMTU discovery is pulled forward from phase 9.
+      RFC 1191: a validated "fragmentation needed" (the RFC 5927 checks exist) lowers the
+      path's MTU, from the next-hop MTU field or the plateau table when it is zero, never
+      below 576 (RFC 8900 floor of 68 is refused as an attack); the connection's
+      effective MSS follows and the lost segment is retransmitted at once; estimates are
+      kept per destination in a bounded cache and aged (10 minutes) so the MTU can grow
+      back; UDP senders get `message_too_long` and the path MTU through `take_error()`.
+      Black-hole detection for paths that drop the ICMP (RFC 4821 style MSS reduction
+      after repeated timeouts of full-sized segments) is included: without it the hazard
+      only moves. Tests in the simulator: a router link with a smaller MTU, with and
+      without ICMP, forged ICMP outside the window, MTU increase after ageing. Matrix
+      rows RFC 9293 SHLD-6, RFC 1122 3.3.3 and RFC 791 row 6 are rewritten.
 - [ ] **Coroutine frame storage.** Nothing outside `libraries/coro` passes
       `std::allocator_arg`; each HTTP request allocates five or more frames from the
       general allocator, and on UEFI that is a first-fit free list with O(n) free
