@@ -10,6 +10,8 @@
 
 #include <array>
 #include <cstring>
+#include <iterator>
+#include <string_view>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/testing/report.hpp>
@@ -104,8 +106,13 @@ vtr::task<void> cancel_receive(F& f, report& r) {
 
 } // namespace packet_cases
 
+// The contract's cases by name, so an implementation's tests can run each as its own test
+// case (run_packet_case) or all in order (run_packet_contract).
+inline constexpr const char* packet_case_names[] = {"identity", "transmit", "receive",
+                                                    "cancel_receive"};
+
 template <class F>
-report run_packet_contract(F& f) {
+report run_packet_case(F& f, std::string_view name) {
   using namespace packet_cases;
   struct entry {
     const char* name;
@@ -117,16 +124,26 @@ report run_packet_contract(F& f) {
       {"receive", &receive<F>},
       {"cancel_receive", &cancel_receive<F>},
   };
+  static_assert(std::size(cases) == std::size(packet_case_names));
+  report r;
   for (const auto& c : cases) {
-    report r;
+    if (name != c.name)
+      continue;
     r.suite_case = c.name;
-    if (!f.run(c.fn(f, r))) {
+    if (!f.run(c.fn(f, r)))
       r.expr = "did not complete (stall or timeout)";
-      return r;
-    }
-    if (!r.ok())
-      return r;
+    return r;
   }
+  r.suite_case = "unknown case";
+  r.expr = "no packet contract case of that name";
+  return r;
+}
+
+template <class F>
+report run_packet_contract(F& f) {
+  for (const char* name : packet_case_names)
+    if (report r = run_packet_case(f, name); !r.ok())
+      return r;
   return {};
 }
 

@@ -88,13 +88,130 @@ struct tap_fixture {
 };
 } // namespace
 
-TEST_CASE("uring: TAP device passes the packet contract") {
+namespace {
+bool contract_case(const char* name) {
   tap_fixture f;
-  auto rep = io::testing::run_packet_contract(f);
+  auto rep = io::testing::run_packet_case(f, name);
   if (!rep.ok())
     std::fprintf(stderr, "  contract case '%s' failed: %s (line %d)\n", rep.suite_case, rep.expr,
                  rep.line);
-  CHECK(rep.ok());
+  return rep.ok();
+}
+
+// A valid frame of `payload` octets from `dev`, in a buffer from `pool`.
+lease frame(fixed_buffer_pool<2048, 64>& pool, const uring::tap_device& dev, std::size_t payload) {
+  auto l = pool.try_acquire();
+  VTR_ASSERT(l);
+  const std::size_t n = io::testing::packet_cases::make_frame(l.spare(), dev.mac(), payload, 1);
+  l.commit(static_cast<std::uint32_t>(n));
+  return l;
+}
+
+// Runs the ring until every buffer of `pool` is back (each transmit reached its terminal
+// completion), or a second has passed.
+bool settle(uring::ring& r, const fixed_buffer_pool<2048, 64>& pool) {
+  const auto end = uring::monotonic_clock{}.now() + time::seconds(1);
+  while (pool.available() != pool.count() && uring::monotonic_clock{}.now() < end)
+    r.wait(uring::monotonic_clock{}.now() + time::milliseconds(5));
+  return pool.available() == pool.count();
+}
+
+const io::mac_address test_mac{{0x02, 0x00, 0x00, 0x00, 0x00, 0x44}};
+} // namespace
+
+// The shared packet contract, one test case per contract case.
+TEST_CASE("uring: TAP contract: a unicast address and an MTU of at least 1500") {
+  CHECK(contract_case("identity"));
+}
+TEST_CASE("uring: TAP contract: transmitted frames reach the link unchanged") {
+  CHECK(contract_case("transmit"));
+}
+TEST_CASE("uring: TAP contract: frames from the link are received unchanged") {
+  CHECK(contract_case("receive"));
+}
+TEST_CASE("uring: TAP contract: a canceled receive returns its buffer; receiving goes on") {
+  CHECK(contract_case("cancel_receive"));
+}
+
+TEST_CASE("uring: opening a TAP with an invalid interface name fails") {
+  uring::sized_ring<> r;
+  REQUIRE(r.init().has_value());
+  auto d = uring::tap_device::open(r, "bad/name", test_mac);
+  REQUIRE(!d.has_value());
+  CHECK(d.error() == io::error::invalid_argument);
+}
+
+TEST_CASE("uring: transmits beyond the queue bound are dropped and counted") {
+  uring::sized_ring<> r;
+  REQUIRE(r.init().has_value());
+  fixed_buffer_pool<2048, 64> pool;
+  auto d = uring::tap_device::open(r, "vtrtap0", test_mac, 2);
+  REQUIRE(d.has_value());
+  CHECK(d->try_transmit(frame(pool, *d, 60)).has_value());
+  CHECK(d->try_transmit(frame(pool, *d, 60)).has_value());
+  auto third = d->try_transmit(frame(pool, *d, 60)); // two in flight: the bound
+  REQUIRE(!third.has_value());
+  CHECK(third.error() == io::error::no_buffer_space);
+  CHECK_EQ(d->stats().tx_frames, 2u);
+  CHECK_EQ(d->stats().tx_dropped, 1u);
+  CHECK(settle(r, pool)); // the dropped frame's buffer came back too
+  CHECK(d->try_transmit(frame(pool, *d, 60)).has_value()); // room again once completed
+  CHECK(settle(r, pool));
+  CHECK_EQ(d->stats().tx_frames, 3u);
+  CHECK_EQ(d->stats().tx_errors, 0u);
+}
+
+TEST_CASE("uring: a transmit the kernel refuses is counted as an error, its buffer freed") {
+  uring::sized_ring<> r;
+  REQUIRE(r.init().has_value());
+  fixed_buffer_pool<2048, 64> pool;
+  auto d = uring::tap_device::open(r, "vtrtap0", test_mac);
+  REQUIRE(d.has_value());
+  auto l = pool.try_acquire();
+  l.commit(10); // shorter than an Ethernet header: the TAP rejects the write
+  CHECK(d->try_transmit(std::move(l)).has_value()); // accepted for sending ...
+  CHECK(settle(r, pool));
+  CHECK_EQ(d->stats().tx_errors, 1u); // ... and the failure is counted at completion
+  CHECK(d->try_transmit(frame(pool, *d, 60)).has_value()); // the device still works
+  CHECK(settle(r, pool));
+  CHECK_EQ(d->stats().tx_errors, 1u);
+  CHECK_EQ(d->stats().tx_frames, 2u);
+}
+
+TEST_CASE("uring: destroying a TAP device waits for its transmits in flight") {
+  uring::sized_ring<> r;
+  REQUIRE(r.init().has_value());
+  fixed_buffer_pool<2048, 64> pool;
+  {
+    auto d = uring::tap_device::open(r, "vtrtap0", test_mac);
+    REQUIRE(d.has_value());
+    for (int i = 0; i < 8; ++i)
+      CHECK(d->try_transmit(frame(pool, *d, 100)).has_value());
+    CHECK(pool.available() < pool.count());
+  }
+  // Every buffer is back without running the ring again: the destructor waited.
+  CHECK_EQ(pool.available(), pool.count());
+}
+
+TEST_CASE("uring: a moved TAP device keeps its transmits, counters and receive path") {
+  uring::sized_ring<> r;
+  REQUIRE(r.init().has_value());
+  fixed_buffer_pool<2048, 64> pool;
+  auto d = uring::tap_device::open(r, "vtrtap0", test_mac);
+  REQUIRE(d.has_value());
+  CHECK(d->try_transmit(frame(pool, *d, 60)).has_value());
+  uring::tap_device moved(std::move(*d)); // with a transmit in flight
+  CHECK(settle(r, pool));
+  CHECK_EQ(moved.stats().tx_frames, 1u);
+  CHECK(moved.mac() == test_mac);
+  CHECK(moved.try_transmit(frame(pool, moved, 60)).has_value());
+  // Assigning over a device with transmits in flight waits for them first. (The TAP
+  // takes one open at a time, so what is assigned is an empty device.)
+  moved = uring::tap_device{};
+  CHECK_EQ(pool.available(), pool.count());
+  // The interface is free again.
+  auto again = uring::tap_device::open(r, "vtrtap0", test_mac);
+  CHECK(again.has_value());
 }
 
 namespace {
