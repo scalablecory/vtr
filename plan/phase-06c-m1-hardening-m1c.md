@@ -240,9 +240,11 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       `netstack_ipv4_test` through a simulated router on the segment: "fragmentation
       needed lowers the path MTU; data resent at once", "a router without next-hop MTU
       walks the plateaus; floor 576", "a path that drops large segments silently is
-      detected (black hole)", "forged fragmentation needed is ignored; UDP learns the path
-      MTU", "a lowered path MTU ages out and grows back (RFC 1191 6.3)"; `tcp_test` and
-      `ip_test` at the unit level. All five stack tests fail with the handling disabled.
+      detected (black hole)", "fragmentation needed quoting no TCP data in flight is
+      ignored", "UDP learns the path MTU, floored at 576, and refuses larger sends", "a
+      lowered path MTU ages out and grows back (RFC 1191 6.3)"; `tcp_test` and `ip_test`
+      at the unit level. All five stack tests (six since the split) fail with the handling
+      disabled.
 - [x] **Coroutine frame storage.** Nothing outside `libraries/coro` passes
       `std::allocator_arg`; each HTTP request allocates five or more frames from the
       general allocator, and on UEFI that is a first-fit free list with O(n) free

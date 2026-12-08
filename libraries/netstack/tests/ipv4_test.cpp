@@ -661,7 +661,34 @@ TEST_CASE("netstack-ipv4: a path that drops large segments silently is detected 
   CHECK(r.largest_forwarded <= 576);
 }
 
-TEST_CASE("netstack-ipv4: forged fragmentation needed is ignored; UDP learns the path MTU") {
+namespace {
+// A router's fragmentation-needed error (next-hop MTU 300) quoting a datagram from `from`
+// to `to` with `seq` where a TCP sequence number sits.
+template <class Router>
+auto frag_needed_quoting(Router& r, io::ipv4_endpoint from, io::ipv4_endpoint to,
+                         std::uint8_t proto, std::uint32_t seq) {
+  std::vector<std::byte> body(8 + 28);
+  body[0] = std::byte{ip::icmp::dest_unreachable};
+  body[1] = std::byte{ip::icmp::fragmentation_needed};
+  store_be16(body.data() + 6, 300);
+  auto q = std::span(body).subspan(8);
+  q[0] = std::byte{0x45};
+  store_be16(q.data() + 2, 1500);
+  store_be16(q.data() + 6, 0x4000);
+  q[8] = std::byte{64};
+  q[9] = std::byte{proto};
+  store_be32(q.data() + 12, from.address.value);
+  store_be32(q.data() + 16, to.address.value);
+  store_be16(q.data() + 20, from.port);
+  store_be16(q.data() + 22, to.port);
+  store_be32(q.data() + 24, seq);
+  store_be16(body.data() + 2, ip::checksum(body));
+  return r.icmp_frame(from.address, body);
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: fragmentation needed quoting no TCP data in flight is ignored (RFC "
+          "5927 4.1)") {
   sim_network n(34);
   add_routed_hosts(n);
   router r(n, 1500, true);
@@ -671,38 +698,24 @@ TEST_CASE("netstack-ipv4: forged fragmentation needed is ignored; UDP learns the
   std::size_t got = 0;
   REQUIRE(n.run(push(client, server, 5000, &got), seconds(5)));
   // An idle connection has nothing in flight: an error quoting any sequence number is
-  // forged or stale (RFC 5927 4.1), and must not shrink the path.
-  const auto local = client.local_endpoint();
-  auto quote = [&](io::ipv4_endpoint from, io::ipv4_endpoint to, std::uint8_t proto,
-                   std::uint32_t seq) {
-    std::vector<std::byte> body(8 + 28);
-    body[0] = std::byte{ip::icmp::dest_unreachable};
-    body[1] = std::byte{ip::icmp::fragmentation_needed};
-    store_be16(body.data() + 6, 300);
-    auto q = std::span(body).subspan(8);
-    q[0] = std::byte{0x45};
-    store_be16(q.data() + 2, 1500);
-    store_be16(q.data() + 6, 0x4000);
-    q[8] = std::byte{64};
-    q[9] = std::byte{proto};
-    store_be32(q.data() + 12, from.address.value);
-    store_be32(q.data() + 16, to.address.value);
-    store_be16(q.data() + 20, from.port);
-    store_be16(q.data() + 22, to.port);
-    store_be32(q.data() + 24, seq);
-    store_be16(body.data() + 2, ip::checksum(body));
-    return r.icmp_frame(from.address, body);
-  };
+  // forged or stale, and must not shrink the path.
   const auto ignored = a.stats().icmp_errors_ignored;
-  r.send(quote(local, {far(2), 80}, ip::proto::tcp, 12345));
+  r.send(frag_needed_quoting(r, client.local_endpoint(), {far(2), 80}, ip::proto::tcp, 12345));
   advance(n, milliseconds(10));
   CHECK_EQ(a.stats().icmp_errors_ignored, ignored + 1);
   CHECK_EQ(a.path_mtu(far(2)), 1500);
   CHECK_EQ(a.stats().path_mtu_lowered, 0u);
+}
+
+TEST_CASE("netstack-ipv4: UDP learns the path MTU, floored at 576, and refuses larger sends") {
+  sim_network n(34);
+  add_routed_hosts(n);
+  router r(n, 1500, true);
+  auto& a = n.hosts[0]->net;
   // UDP has no sequence to check: the error is taken, with the 576 floor, and reported.
   auto s = a.udp_bind(5353);
   REQUIRE(s.has_value());
-  r.send(quote({addr(1), 5353}, {far(2), 9}, ip::proto::udp, 0));
+  r.send(frag_needed_quoting(r, {addr(1), 5353}, {far(2), 9}, ip::proto::udp, 0));
   advance(n, milliseconds(10));
   CHECK_EQ(a.path_mtu(far(2)), 576);
   CHECK_EQ(a.stats().path_mtu_clamped, 1u);
@@ -2356,13 +2369,19 @@ TEST_CASE("netstack-ipv4: UDP takes both broadcast forms and all-hosts, and repo
   CHECK(got[3] == addr(2));
 }
 
-TEST_CASE("netstack-ipv4: Redirects are ignored; broadcast and multicast use link-layer group "
-          "addresses (RFC 1122 3.2.2.2, 3.3.6)") {
+namespace {
+// What a host at .2 (gateway .1) puts on the link for UDP to an off-link host, both
+// broadcast forms and a group, after an optional Redirect from its gateway saying "send
+// to 192.0.2.1 through 10.0.0.50".
+struct sent_frames {
+  bool via_gateway = false, via_redirect = false;
+  unsigned broadcast = 0, multicast = 0;
+};
+sent_frames udp_after(bool redirected) {
   sim_network n(43);
   auto& h = n.add_host(2, ip::interface_config{addr(2), 24, addr(1)}); // gateway .1
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
-  // A Redirect from the gateway: "send to 192.0.2.1 through 10.0.0.50".
   const auto far = io::ipv4_address::from_octets(192, 0, 2, 1);
   std::vector<std::byte> quoted(28);
   quoted[0] = std::byte{0x45};
@@ -2376,37 +2395,48 @@ TEST_CASE("netstack-ipv4: Redirects are ignored; broadcast and multicast use lin
   store_be32(redirect.data() + 4, addr(50).value);
   std::memcpy(redirect.data() + 8, quoted.data(), 28);
   store_be16(redirect.data() + 2, ip::checksum(redirect));
-  peer.send(resourced(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, redirect), addr(1)));
+  if (redirected)
+    peer.send(resourced(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, redirect), addr(1)));
   advance(n, milliseconds(5));
   auto s = h.net.udp_bind(4000);
-  REQUIRE(s.has_value());
+  VTR_ASSERT(s.has_value());
   n.ex.spawn(send_one(*s, {far, 9}));
   n.ex.spawn(send_one(*s, {io::ipv4_address::from_octets(255, 255, 255, 255), 9}));
   n.ex.spawn(send_one(*s, {io::ipv4_address::from_octets(10, 0, 0, 255), 9}));
   n.ex.spawn(send_one(*s, {io::ipv4_address::from_octets(224, 0, 0, 251), 9}));
   advance(n, milliseconds(20));
-  bool via_gateway = false, via_redirect = false;
-  unsigned broadcast = 0, multicast = 0;
+  sent_frames out;
   for (const auto& f : peer.captured) {
     const auto type = load_be16(f.data() + 12);
     if (type == ethernet::type_arp) {
       auto a = ethernet::parse_arp(std::span(f).subspan(14));
-      REQUIRE(a.has_value());
-      via_gateway |= a->target_ip == addr(1);
-      via_redirect |= a->target_ip == addr(50);
+      VTR_ASSERT(a.has_value());
+      out.via_gateway |= a->target_ip == addr(1);
+      out.via_redirect |= a->target_ip == addr(50);
     } else if (type == ethernet::type_ipv4 && std::to_integer<int>(f[23]) == ip::proto::udp) {
       const io::ipv4_address dst{load_be32(f.data() + 30)};
       if (dst.is_multicast())
-        multicast +=
+        out.multicast +=
             std::memcmp(f.data(), io::mac_address::for_ipv4_multicast(dst).bytes.data(), 6) == 0;
       else
-        broadcast += std::memcmp(f.data(), io::mac_address::broadcast().bytes.data(), 6) == 0;
+        out.broadcast += std::memcmp(f.data(), io::mac_address::broadcast().bytes.data(), 6) == 0;
     }
   }
-  CHECK(via_gateway);      // the off-link datagram still goes to the configured gateway
-  CHECK(!via_redirect);    // 3.2.2.2: the Redirect changed nothing
-  CHECK_EQ(broadcast, 2u); // 3.3.6: both broadcast forms as link-layer broadcasts
-  CHECK_EQ(multicast, 1u); // 3.3.6: multicast to the group's link-layer address
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
+  return out;
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: Redirects are ignored (RFC 1122 3.2.2.2)") {
+  const sent_frames out = udp_after(true);
+  CHECK(out.via_gateway);   // the off-link datagram still goes to the configured gateway
+  CHECK(!out.via_redirect); // the Redirect changed nothing
+}
+
+TEST_CASE("netstack-ipv4: broadcast and multicast go to link-layer group addresses (RFC 1122 "
+          "3.3.6)") {
+  const sent_frames out = udp_after(false);
+  CHECK_EQ(out.broadcast, 2u); // both broadcast forms as link-layer broadcasts
+  CHECK_EQ(out.multicast, 1u); // multicast to the group's link-layer address
 }
