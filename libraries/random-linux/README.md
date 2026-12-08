@@ -32,3 +32,10 @@ machine is shared). Reproduce with `tools/bench/collect.py getrandom_bench`.
 | Benchmark | ns/op |
 |---|---|
 | getrandom 16 B (one key) | 797 |
+
+Replaced 2026-12-08 by what callers pay for (pinned to CPU 2, median of 5 runs, load
+about 2; `getrandom_bench --cpu 2`): a composition pays this once, at start.
+
+| Benchmark | ns/op |
+|---|---|
+| key a generator from getrandom (once per process) | 734 |

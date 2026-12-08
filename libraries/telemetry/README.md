@@ -39,3 +39,10 @@ machine is shared). Reproduce with `tools/bench/collect.py telemetry_bench`.
 | Benchmark | ns/op |
 |---|---|
 | dump 16 counters | 265 |
+
+Replaced 2026-12-08 by what callers pay for (pinned to CPU 2, median of 5 runs, load
+about 2; `telemetry_bench --cpu 2`):
+
+| Benchmark | ns/op |
+|---|---|
+| format a /stats page (12 groups, 144 counters) | 2596 |

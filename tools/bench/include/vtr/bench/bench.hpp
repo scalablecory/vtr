@@ -2,11 +2,14 @@
 // design/performance-targets.md, then one line per benchmark: name, iterations, ns/op.
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <sched.h>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -43,7 +46,7 @@ inline std::string cpu_model() {
   return "unknown";
 }
 
-inline void print_header() {
+inline void print_header(int cpu, int repeat) {
   std::printf("# compiler: %s\n", __VERSION__);
 #ifdef __OPTIMIZE__
   std::printf("# optimized: yes\n");
@@ -52,26 +55,71 @@ inline void print_header() {
 #endif
   std::printf("# cpu: %s\n# hardware threads: %u\n", cpu_model().c_str(),
               std::thread::hardware_concurrency());
-  std::printf("# affinity: not pinned\n");
+  if (cpu >= 0)
+    std::printf("# affinity: pinned to cpu %d\n", cpu);
+  else
+    std::printf("# affinity: not pinned\n");
+  std::printf("# ns/op: median of %d runs\n", repeat);
 }
 
+inline double time_ns(const entry& e, std::uint64_t n) {
+  auto t0 = std::chrono::steady_clock::now();
+  e.fn(n);
+  auto t1 = std::chrono::steady_clock::now();
+  return std::chrono::duration<double, std::nano>(t1 - t0).count();
+}
+
+// Options: --quick (a smoke run: 1000 iterations, once), --repeat N (runs per benchmark,
+// default 5; the median is printed), --cpu K (pin to CPU K), --filter TEXT (only
+// benchmarks whose name contains TEXT).
 inline int main(int argc, char** argv) {
-  bool quick = argc > 1 && std::strcmp(argv[1], "--quick") == 0;
-  print_header();
-  for (auto& e : registry()) {
-    std::uint64_t n = quick ? 1000 : 1;
-    double ns = 0;
-    for (;;) {
-      auto t0 = std::chrono::steady_clock::now();
-      e.fn(n);
-      auto t1 = std::chrono::steady_clock::now();
-      ns = std::chrono::duration<double, std::nano>(t1 - t0).count();
-      if (quick || ns > 2e8 || n > (1ull << 40))
-        break;
-      n *= 4;
+  bool quick = false;
+  int repeat = 5, cpu = -1;
+  const char* filter = nullptr;
+  for (int i = 1; i < argc; ++i) {
+    const bool more = i + 1 < argc;
+    if (std::strcmp(argv[i], "--quick") == 0) {
+      quick = true;
+    } else if (std::strcmp(argv[i], "--repeat") == 0 && more) {
+      repeat = std::atoi(argv[++i]);
+    } else if (std::strcmp(argv[i], "--cpu") == 0 && more) {
+      cpu = std::atoi(argv[++i]);
+    } else if (std::strcmp(argv[i], "--filter") == 0 && more) {
+      filter = argv[++i];
+    } else {
+      std::fprintf(stderr, "usage: %s [--quick] [--repeat N] [--cpu K] [--filter TEXT]\n", argv[0]);
+      return 2;
     }
+  }
+  if (quick || repeat < 1)
+    repeat = 1;
+  if (cpu >= 0) {
+    ::cpu_set_t set;
+    CPU_ZERO(&set);
+    CPU_SET(cpu, &set);
+    if (::sched_setaffinity(0, sizeof set, &set) != 0) {
+      std::fprintf(stderr, "cannot pin to cpu %d\n", cpu);
+      return 2;
+    }
+  }
+  print_header(cpu, repeat);
+  for (auto& e : registry()) {
+    if (filter && e.name.find(filter) == std::string_view::npos)
+      continue;
+    // Calibrate: grow the count until one run takes 0.1 s, then time `repeat` runs of it.
+    std::uint64_t n = quick ? 1000 : 1;
+    double ns = time_ns(e, n);
+    while (!quick && ns < 1e8 && n < (1ull << 40)) {
+      n *= 4;
+      ns = time_ns(e, n);
+    }
+    std::vector<double> runs{ns};
+    while (static_cast<int>(runs.size()) < repeat)
+      runs.push_back(time_ns(e, n));
+    std::sort(runs.begin(), runs.end());
+    const double median = runs[runs.size() / 2];
     std::printf("%-48.*s %14llu iters %12.2f ns/op\n", static_cast<int>(e.name.size()),
-                e.name.data(), static_cast<unsigned long long>(n), ns / static_cast<double>(n));
+                e.name.data(), static_cast<unsigned long long>(n), median / static_cast<double>(n));
   }
   return 0;
 }

@@ -44,3 +44,13 @@ machine is shared). Reproduce with `tools/bench/collect.py core_bench`.
 | Benchmark | ns/op |
 |---|---|
 | load_be32 over 4 KiB | 0.4 |
+
+Replaced 2026-12-08 by what callers pay for (pinned to CPU 2, median of 5 runs, load
+about 2; `core_bench --cpu 2`):
+
+| Benchmark | ns/op |
+|---|---|
+| read a TCP header's fields at offset 34 | 3.59 |
+| write a TCP header's fields at offset 34 | 4.67 |
+| intrusive_queue push and pop (64 queued) | 1.44 |
+| intrusive_list push_back and remove (64 linked) | 4.71 |

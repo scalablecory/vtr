@@ -45,3 +45,15 @@ machine is shared). Reproduce with `tools/bench/collect.py pools_bench`.
 | Benchmark | ns/op |
 |---|---|
 | buffer acquire+release | 16.5 |
+
+Replaced 2026-12-08 by what callers pay for (pinned to CPU 2, median of 5 runs, load
+about 2; `pools_bench --cpu 2`):
+
+| Benchmark | ns/op |
+|---|---|
+| acquire, fill 1460 B, prepend 54 B of headers, release | 38.3 |
+| acquire, move through 4 layers, release | 37.0 |
+| try_acquire on an exhausted pool | 2.5 |
+
+Each move of a lease through a call costs about 5 ns (the moved-from lease is destroyed
+too).

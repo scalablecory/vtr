@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Runs benchmark binaries several times and prints the fastest ns/op of each benchmark as
-a markdown table, with the machine and its load. The minimum filters out most of the noise
-of a shared machine; the load average says how shared it was.
+a markdown table, with the machine and its load. Each binary already reports the median
+of its own repeated runs (`--repeat`, default 5; `--cpu K` pins it, `--filter TEXT`
+selects benchmarks: tools/bench/include/vtr/bench/bench.hpp); the minimum over binary
+runs filters out most of the noise of a shared machine; the load average says how shared
+it was.
 
     tools/bench/collect.py                       # every *_bench in build/linux-clang
     tools/bench/collect.py --runs 7 tcp_bench http_bench

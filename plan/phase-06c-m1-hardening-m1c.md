@@ -514,10 +514,15 @@ lingering-close item in section 1.
       virtual days, 89,255 sessions, 10.5 s, 32 MiB resident): its clients use the
       native stack over one 13-port segment, so it makes no stream pairs and a fixed set
       of objects. The three are recorded as known hazards in the simulation README.
-- [ ] Benchmarks that are tokens (`core_bench`, `pools_bench`, `getrandom_bench`,
+- [x] Benchmarks that are tokens (`core_bench`, `pools_bench`, `getrandom_bench`,
       `mmap_bench`, `telemetry_bench`): one loop each. Replace with benchmarks of the
       operations callers pay for; the harness reports the median of repeated runs and
-      can pin a CPU.
+      can pin a CPU. Done 2026-12-08: the harness calibrates once and prints the median
+      of `--repeat` runs (default 5), pins with `--cpu K`, selects with `--filter`. Now
+      measured: header fields at frame offsets and the intrusive queues (core), a
+      transmit frame's life, lease moves and an exhausted pool (pools), a whole /stats
+      page (telemetry), first touch of mapped pages (allocators-hosted), keying the root
+      generator (random-linux); numbers in each README.
 
 ## 6. Tests and evidence
 

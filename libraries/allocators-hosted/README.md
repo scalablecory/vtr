@@ -38,3 +38,12 @@ machine is shared). Reproduce with `tools/bench/collect.py mmap_bench`.
 | Benchmark | ns/op |
 |---|---|
 | map and unmap 64 KiB | 4653 |
+
+Replaced 2026-12-08 by what callers pay for (pinned to CPU 2, median of 5 runs, load
+about 2; `mmap_bench --cpu 2`): mapping is lazy, so the first touch of each page is the
+cost.
+
+| Benchmark | ns/op |
+|---|---|
+| map 2 MiB, touch every page, unmap | 908854 (1.8 µs a page) |
+| map and unmap 64 KiB, untouched | 4414 |
