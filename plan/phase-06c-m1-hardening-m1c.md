@@ -76,7 +76,11 @@ Confirmed or reasoned from the code; each needs its failing test before the fix.
       Done 2026-12-07: truncated to one frame (3.2.2.6 makes truncation a MUST when
       fragmentation on send is not implemented, which it is not). `netstack_ipv4_test` "an
       echo request larger than a frame gets a truncated reply"; rfc1122.md row 59.
-- [ ] **netstack: `write_awaiter` reports `canceled` on a spurious wake.**
+- [x] **netstack: `write_awaiter` reports `canceled` on a spurious wake.**
+      Done 2026-12-07: the wake is a handoff (the stack writes for the waiting writer when
+      room appears), so a write between the wakeup and the resumption cannot take the
+      room; `canceled` is now reported only for cancellation. `netstack_ipv4_test` "a writer
+      woken for room keeps it against a barging write" fails without it.
 - [ ] **uring: `flush()` spins forever on a persistent errno** and reaps (resuming
       coroutines) re-entrantly from inside `sqe()` (`ring.cpp:196`); a cancel is dropped
       when the SQ is full (`:215`); `wait()` returns at once with nothing in flight, so

@@ -213,12 +213,17 @@ public:
   io::completion<std::size_t> await_resume() noexcept;
 
 private:
+  friend class stack;
   stack* s_;
   detail::handle_id id_;
   vtr::lease l_;
   io::cancel_token t_;
   wait_node w_{};
   bool owned_;
+  // The stack wrote `written_` bytes for this waiter when room appeared (a handoff: a
+  // write arriving between the wakeup and the resumption cannot take the room).
+  bool done_ = false;
+  std::size_t written_ = 0;
 };
 
 inline tcp_stream::read_awaiter tcp_stream::read(vtr::lease l, io::cancel_token t) noexcept {
@@ -460,6 +465,7 @@ private:
     bool connecting = false; // a connect_awaiter still refers to it
     wait_node* reader = nullptr;
     wait_node* writer = nullptr;
+    tcp_stream::write_awaiter* write_op = nullptr; // the waiting writer, valid while `writer`
     bool writer_owned = false; // the writer waits for a send range, not ring space
     // Leases lent to the send buffer, indexed by token.
     vtr::lease lent[tcp::send_buffer::max_ranges];
@@ -575,6 +581,8 @@ private:
   conn_slot* conn(detail::handle_id id) noexcept;
   void flush_conn(conn_slot& c) noexcept;
   void after_change(conn_slot& c) noexcept;
+  // Writes `l` (copied, or lent if `owned`) with room for it; returns the bytes taken.
+  std::size_t write_now(conn_slot& c, vtr::lease& l, bool owned) noexcept;
   void release_conn(conn_slot& c) noexcept;
   // Queues connections of listener `li` that completed their handshake while its backlog
   // was full (called when accept() makes room).

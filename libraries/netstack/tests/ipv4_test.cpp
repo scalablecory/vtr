@@ -666,6 +666,92 @@ TEST_CASE("netstack-ipv4: closing a listener resets its half-open connections") 
 }
 
 namespace {
+// Writes 1500-byte leases until one fails, or `last` is set when a write completes;
+// records every result.
+task<void> write_until_stopped(net::tcp_stream& s, buffer_pool& pool, const bool* last,
+                               std::vector<io::result<std::size_t>>* out) {
+  for (;;) {
+    auto b = pool.try_acquire();
+    b.append(1500);
+    auto w = co_await s.write(std::move(b));
+    out->push_back(w.status);
+    if (!w.status || *last)
+      co_return;
+  }
+}
+// Reads once, then at once writes a 1500-byte lease (barging past a woken writer).
+task<void> read_then_write(net::tcp_stream& s, buffer_pool& pool, io::cancel_token t,
+                           io::result<std::size_t>* read, io::result<std::size_t>* wrote) {
+  auto r = co_await s.read(pool.try_acquire(), t);
+  *read = r.status;
+  auto b = pool.try_acquire();
+  b.append(1500);
+  auto w = co_await s.write(std::move(b), t);
+  *wrote = w.status;
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: a writer woken for room keeps it against a barging write") {
+  sim_network n(25);
+  auto& h = n.add_host(2);
+  auto l = h.net.tcp_listen(80);
+  REQUIRE(l.has_value());
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  const std::uint32_t snd = handshake(n, peer, h, 42000);
+  REQUIRE(snd != 0);
+  io::result<net::tcp_stream> acc = std::unexpected(io::error::io_failure);
+  REQUIRE(n.run(accept_one(*l, &acc), seconds(1)));
+  REQUIRE(acc.has_value());
+  fixed_buffer_pool<2048, 8> pool;
+  io::cancel_source stop;
+  bool last = false;
+  std::vector<io::result<std::size_t>> writes;
+  io::result<std::size_t> read = std::unexpected(io::error::io_failure);
+  io::result<std::size_t> barged = std::unexpected(io::error::io_failure);
+  // The writer fills the send ring (the peer acknowledges nothing) and waits.
+  n.ex.spawn(write_until_stopped(*acc, pool, &last, &writes));
+  n.ex.spawn(read_then_write(*acc, pool, stop.token(), &read, &barged));
+  advance(n, milliseconds(10));
+  const tcp::connection* k = h.net.connection_for(*acc);
+  REQUIRE(k != nullptr);
+  REQUIRE(k->writable_bytes() == 0u); // the writer waits for room
+  // One segment acknowledges 1000 bytes and carries data: the reader and the writer are
+  // both woken, the reader first, and its write would take the 1000 bytes of room.
+  std::byte data[10]{};
+  tcp::segment s;
+  s.source_port = 42000;
+  s.destination_port = 80;
+  s.sequence = tcp::seq{1001};
+  s.acknowledgment = tcp::seq{snd + 1000};
+  s.flags = tcp::flag::ack | tcp::flag::psh;
+  s.window = 8192;
+  s.payload = data;
+  std::vector<std::byte> seg(tcp::header_length(s) + sizeof data);
+  std::memcpy(seg.data() + tcp::header_length(s), data, sizeof data);
+  tcp::write(seg, s, addr(99), addr(2));
+  const std::size_t before = writes.size();
+  last = true; // one suspended writer at a time: the first stops after this write
+  peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::tcp, seg, 42000));
+  advance(n, milliseconds(1));
+  REQUIRE(read.has_value());
+  CHECK_EQ(*read, 10u);
+  REQUIRE(writes.size() == before + 1);
+  CHECK(writes[before].has_value()); // not canceled: the room was the writer's
+  CHECK_EQ(writes[before].value_or(0), 1000u);
+  for (auto& w : writes)
+    CHECK(w.has_value());
+  // The barging write found no room and waits; cancel it.
+  stop.request_cancel();
+  advance(n, milliseconds(1));
+  CHECK(!barged && barged.error() == io::error::canceled);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+namespace {
 task<void> accept_all(net::tcp_listener& l, std::vector<net::tcp_stream>* out, io::cancel_token t) {
   for (;;) {
     auto r = co_await l.accept(t);

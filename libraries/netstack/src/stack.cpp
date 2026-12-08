@@ -1094,9 +1094,16 @@ void stack::after_change(conn_slot& c) noexcept {
   const bool dead = k.finished();
   if (c.reader && (k.sunk() > 0 || k.readable_bytes() > 0 || k.eof() || k.error() || dead))
     wake(c.reader);
-  if (c.writer && ((c.writer_owned ? k.external_room() : k.writable_bytes() > 0) || k.error() ||
-                   !k.can_write()))
-    wake(c.writer);
+  if (c.writer) {
+    if (k.error() || !k.can_write()) {
+      wake(c.writer);
+    } else if (c.writer_owned ? k.external_room() : k.writable_bytes() > 0) {
+      auto* op = c.write_op;
+      op->written_ = write_now(c, op->l_, op->owned_);
+      op->done_ = true;
+      wake(c.writer);
+    }
+  }
   if (c.connector && (k.established_once() || dead))
     wake(c.connector);
   // Completed passive opens go to the listener's backlog.
@@ -1488,10 +1495,32 @@ bool tcp_stream::write_awaiter::await_ready() noexcept {
 bool tcp_stream::write_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
   auto* c = s_->conn(id_);
   c->writer_owned = owned_;
+  c->write_op = this;
   return s_->register_waiter(w_, c->writer, h, t_);
 }
 
+std::size_t stack::write_now(conn_slot& c, vtr::lease& l, bool owned) noexcept {
+  auto& k = c.c;
+  std::size_t n = 0;
+  if (owned) {
+    n = l.size();
+    std::uint16_t token = 0;
+    while (!c.lent[token].empty()) // a free entry exists: the buffer has a free range
+      ++token;
+    c.lent[token] = std::move(l);
+    (void)k.write_external(c.lent[token].bytes(), token);
+  } else {
+    n = k.write(l.bytes());
+  }
+  flush_conn(c);
+  return n;
+}
+
 io::completion<std::size_t> tcp_stream::write_awaiter::await_resume() noexcept {
+  // Written by the stack when room appeared; the connection may have failed since, but
+  // the bytes are in its send buffer, as with any write that completed before a failure.
+  if (done_)
+    return {written_, std::move(l_)};
   auto* c = s_ ? s_->conn(id_) : nullptr;
   if (!c)
     return {std::unexpected(io::error::closed), std::move(l_)};
@@ -1500,25 +1529,13 @@ io::completion<std::size_t> tcp_stream::write_awaiter::await_resume() noexcept {
     return {std::unexpected(*e), std::move(l_)};
   if (!k.can_write())
     return {std::unexpected(io::error::closed), std::move(l_)};
-  if (owned_) {
-    const std::size_t n = l_.size();
-    if (n == 0)
-      return {std::size_t{0}, vtr::lease{}};
-    if (!k.external_room())
-      return {std::unexpected(io::error::canceled), std::move(l_)};
-    std::uint16_t token = 0;
-    while (!c->lent[token].empty()) // a free entry exists: the buffer has a free range
-      ++token;
-    c->lent[token] = std::move(l_);
-    (void)k.write_external(c->lent[token].bytes(), token);
-    s_->flush_conn(*c);
-    return {n, vtr::lease{}};
-  }
-  if (k.writable_bytes() == 0)
-    return {std::unexpected(io::error::canceled), std::move(l_)};
-  const std::size_t n = k.write(l_.bytes());
-  s_->flush_conn(*c);
-  return {n, std::move(l_)};
+  if (owned_ && l_.size() == 0)
+    return {std::size_t{0}, vtr::lease{}};
+  if (owned_ ? k.external_room() : k.writable_bytes() > 0)
+    return {s_->write_now(*c, l_, owned_), std::move(l_)};
+  // Without room, the waiter was only ever woken by cancellation: the stack writes for a
+  // waiter when room appears.
+  return {std::unexpected(io::error::canceled), std::move(l_)};
 }
 
 // --- tcp_listener
