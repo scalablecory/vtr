@@ -125,6 +125,28 @@ TEST_CASE("lifetime: pool exhaustion surfaces as no buffer, not a crash") {
   CHECK(!e.pool.try_acquire().empty());
 }
 
+TEST_CASE("sim: a stream's trace does not depend on what ran earlier in the process") {
+  // Device tags were a process-wide counter: a second identical world traced different
+  // tags, so trace hashes depended on test order, not on the seed alone.
+  auto run_once = [] {
+    sim::world w(3);
+    sim::io_backend b(w);
+    fixed_buffer_pool<256, 8> pool;
+    auto [x, y] = sim::make_stream_pair(b);
+    io::completion<std::size_t> got{};
+    auto rt = read_into(y, pool.try_acquire(), &got);
+    rt.handle().resume();
+    auto wt = write_text(x, pool.try_acquire(), "hello");
+    wt.handle().resume();
+    while (w.pending_events())
+      w.wait(vtr::time::instant::max());
+    VTR_ASSERT(got.status.has_value());
+    return w.trace_hash();
+  };
+  const auto first = run_once();
+  CHECK_EQ(run_once(), first);
+}
+
 TEST_CASE("sim: same seed gives the same trace, different seed differs") {
   auto run_once = [](std::uint64_t seed) {
     sim::world w(seed);

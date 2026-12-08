@@ -103,8 +103,11 @@ Confirmed or reasoned from the code; each needs its failing test before the fix.
       without the fix; "a socket option that fails fails the bind and closes the socket"
       covers the failure path (multicast membership, the one option a valid socket can be
       refused; the others have no failure reachable without injection).
-- [ ] **simulation: trace hashes depend on process history** (`devices.cpp:75`, a static
+- [x] **simulation: trace hashes depend on process history** (`devices.cpp:75`, a static
       `next_tag`), which breaks the determinism the simulated twin rule relies on.
+      Done 2026-12-07: tags come from the backend (`io_backend::next_tag`); no other
+      mutable static is left in the simulator. `simulation_lifetime_test` "a stream's
+      trace does not depend on what ran earlier in the process" fails without it.
 - [ ] **virtio: `pci_transport::reset()` waits forever** for the device to read back 0
       (`pci_transport.hpp:89`); the receive copy path truncates and reports success
       (`net.hpp:434`); `DEVICE_NEEDS_RESET` is never looked at after init.

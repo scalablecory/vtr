@@ -72,15 +72,14 @@ void serve_readers(stream_end& e) {
 } // namespace detail
 
 std::pair<stream, stream> make_stream_pair(io_backend& b, stream_config cfg) {
-  static std::uint64_t next_tag = 0;
   auto* x = b.make<detail::stream_end>();
   auto* y = b.make<detail::stream_end>();
   x->b = y->b = &b;
   x->peer = y;
   y->peer = x;
   x->cfg = y->cfg = cfg;
-  x->tag = ++next_tag;
-  y->tag = ++next_tag;
+  x->tag = b.next_tag();
+  y->tag = b.next_tag();
   return {stream(b, x), stream(b, y)};
 }
 

@@ -45,10 +45,15 @@ public:
     return raw;
   }
 
+  // A trace tag for a new device endpoint: per backend, so a world's trace depends only on
+  // its own history (and its seed), never on what else ran in the process.
+  std::uint64_t next_tag() noexcept { return ++tags_; }
+
 private:
   world* w_;
   table_type table_;
   std::vector<std::shared_ptr<void>> owned_;
+  std::uint64_t tags_ = 0;
 };
 
 // Raw result encoding in slots: >= 0 success value, < 0 is -(io::error).
