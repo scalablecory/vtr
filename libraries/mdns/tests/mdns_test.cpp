@@ -568,66 +568,85 @@ task<void> send_raw(net::udp_socket& sock, io::ipv4_endpoint to, std::uint16_t f
 }
 
 // RFC 6762 18.11 (RCODE), 7.2 (truncated known-answer lists), 6.6 (TTL refresh) and 11
-// (unicast only from the local subnet).
-task<void> message_rules(net3& t, bool* ok) {
+// (unicast only from the local subnet). Each rule runs alone on a responder that is
+// serving, and is judged by the counters' change during it: each is its own test case.
+enum message_rule {
+  rule_rcode,
+  rule_truncated_waits,
+  rule_truncated_known,
+  rule_ttl_refresh,
+  rule_off_subnet,
+  rule_truncated_merge,
+  rule_truncated_qu
+};
+task<void> message_rules(net3& t, message_rule rule, bool* ok) {
   responder_host a(t.n, t.n.hosts[0]->net, "vtr"); // 10.0.0.2
   t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
   co_await t.n.ex.sleep_for(seconds(4));
-  auto& st = a.r->stats();
+  const auto& st = a.r->stats();
+  const auto base = st; // counts at the start of the rule
   auto q = t.n.hosts[1]->net.udp_bind(mdns::port);
   const io::ipv4_endpoint g{mdns::group, mdns::port};
-  bool steps[7]{};
-  // A query with a nonzero RCODE is ignored.
-  co_await send_raw(*q, g, 0x0003, 1, "vtr.local");
-  co_await t.n.ex.sleep_for(milliseconds(50));
-  steps[0] = st.ignored == 1 && st.answered_multicast == 0;
-  // A truncated query is answered after 400-500 ms, not at once.
-  co_await t.n.ex.sleep_for(seconds(1));
-  co_await send_raw(*q, g, 0x0200, 1, "vtr.local");
-  co_await t.n.ex.sleep_for(milliseconds(300));
-  const bool waited = st.deferred == 1 && st.answered_multicast == 0;
-  co_await t.n.ex.sleep_for(milliseconds(300));
-  steps[1] = waited && st.answered_multicast == 1;
-  // ... unless the continuation lists our answer as known.
-  co_await t.n.ex.sleep_for(seconds(1));
-  co_await send_raw(*q, g, 0x0200, 1, "vtr.local");
-  co_await t.n.ex.sleep_for(milliseconds(100));
-  co_await send_raw(*q, g, 0, 0, "vtr.local", addr(2));
-  co_await t.n.ex.sleep_for(milliseconds(700));
-  steps[2] = st.answered_multicast == 1 && st.suppressed == 1;
-  // Our record from another responder with under half its TTL is announced again.
-  co_await send_raw(*q, g, dns::flag_qr | dns::flag_aa, 0, "vtr.local", addr(2), 30);
-  co_await t.n.ex.sleep_for(milliseconds(50));
-  steps[3] = st.refreshed == 1 && st.answered_multicast == 2;
-  // A unicast query from off the subnet is ignored.
-  t.n.hosts[2]->net.configure({io::ipv4_address::from_octets(192, 168, 5, 5), 24, addr(2)});
-  auto off = t.n.hosts[2]->net.udp_bind(0);
-  const auto ignored = st.ignored;
-  co_await send_raw(*off, {addr(2), mdns::port}, 0, 1, "vtr.local");
-  co_await t.n.ex.sleep_for(milliseconds(200));
-  steps[4] = st.ignored == ignored + 1 && st.legacy_unicast == 0;
-  // Two truncated queries in one wait merge into one planned answer.
-  co_await t.n.ex.sleep_for(seconds(2));
-  const auto multicast = st.answered_multicast, deferred = st.deferred;
-  co_await send_raw(*q, g, 0x0200, 1, "vtr.local");
-  co_await t.n.ex.sleep_for(milliseconds(100));
-  co_await send_raw(*q, g, 0x0200, 1, "vtr.local");
-  co_await t.n.ex.sleep_for(milliseconds(700));
-  steps[5] = st.deferred == deferred + 2 && st.answered_multicast == multicast + 1;
-  // A truncated QU question is answered by unicast, after the same wait.
-  co_await t.n.ex.sleep_for(seconds(2));
-  const auto unicast = st.answered_unicast;
-  co_await send_raw(*q, g, 0x0200, 1, "vtr.local", {}, 120, dns::class_in | 0x8000);
-  co_await t.n.ex.sleep_for(milliseconds(300));
-  const bool held = st.answered_unicast == unicast;
-  co_await t.n.ex.sleep_for(milliseconds(300));
-  steps[6] = held && st.answered_unicast == unicast + 1;
-  *ok = steps[0] && steps[1] && steps[2] && steps[3] && steps[4] && steps[5] && steps[6];
-  if (!*ok)
-    std::fprintf(stderr, "steps %d %d %d %d %d %d %d\n", steps[0], steps[1], steps[2], steps[3],
-                 steps[4], steps[5], steps[6]);
+  switch (rule) {
+  case rule_rcode: // a query with a nonzero RCODE is ignored
+    co_await send_raw(*q, g, 0x0003, 1, "vtr.local");
+    co_await t.n.ex.sleep_for(milliseconds(50));
+    *ok = st.ignored == base.ignored + 1 && st.answered_multicast == base.answered_multicast;
+    break;
+  case rule_truncated_waits: { // a truncated query is answered after 400-500 ms, not at once
+    co_await send_raw(*q, g, 0x0200, 1, "vtr.local");
+    co_await t.n.ex.sleep_for(milliseconds(300));
+    const bool waited =
+        st.deferred == base.deferred + 1 && st.answered_multicast == base.answered_multicast;
+    co_await t.n.ex.sleep_for(milliseconds(300));
+    *ok = waited && st.answered_multicast == base.answered_multicast + 1;
+    break;
+  }
+  case rule_truncated_known: // ... unless the continuation lists our answer as known
+    co_await send_raw(*q, g, 0x0200, 1, "vtr.local");
+    co_await t.n.ex.sleep_for(milliseconds(100));
+    co_await send_raw(*q, g, 0, 0, "vtr.local", addr(2));
+    co_await t.n.ex.sleep_for(milliseconds(700));
+    *ok = st.answered_multicast == base.answered_multicast && st.suppressed == base.suppressed + 1;
+    break;
+  case rule_ttl_refresh: // our record from another responder with under half its TTL
+    co_await send_raw(*q, g, dns::flag_qr | dns::flag_aa, 0, "vtr.local", addr(2), 30);
+    co_await t.n.ex.sleep_for(milliseconds(50));
+    *ok = st.refreshed == base.refreshed + 1 &&
+          st.answered_multicast == base.answered_multicast + 1; // is announced again
+    break;
+  case rule_off_subnet: { // a unicast query from off the subnet is ignored
+    t.n.hosts[2]->net.configure({io::ipv4_address::from_octets(192, 168, 5, 5), 24, addr(2)});
+    auto off = t.n.hosts[2]->net.udp_bind(0);
+    co_await send_raw(*off, {addr(2), mdns::port}, 0, 1, "vtr.local");
+    co_await t.n.ex.sleep_for(milliseconds(200));
+    *ok = st.ignored == base.ignored + 1 && st.legacy_unicast == base.legacy_unicast;
+    break;
+  }
+  case rule_truncated_merge: // two truncated queries in one wait: one planned answer
+    co_await send_raw(*q, g, 0x0200, 1, "vtr.local");
+    co_await t.n.ex.sleep_for(milliseconds(100));
+    co_await send_raw(*q, g, 0x0200, 1, "vtr.local");
+    co_await t.n.ex.sleep_for(milliseconds(700));
+    *ok = st.deferred == base.deferred + 2 && st.answered_multicast == base.answered_multicast + 1;
+    break;
+  case rule_truncated_qu: { // a truncated QU question: unicast, after the same wait
+    co_await send_raw(*q, g, 0x0200, 1, "vtr.local", {}, 120, dns::class_in | 0x8000);
+    co_await t.n.ex.sleep_for(milliseconds(300));
+    const bool held = st.answered_unicast == base.answered_unicast;
+    co_await t.n.ex.sleep_for(milliseconds(300));
+    *ok = held && st.answered_unicast == base.answered_unicast + 1;
+    break;
+  }
+  }
   t.stop.request_cancel();
   co_await t.n.ex.sleep_for(milliseconds(1));
+}
+
+bool message_rule_holds(message_rule rule) {
+  net3 t;
+  bool ok = false;
+  return t.n.run(message_rules(t, rule, &ok), seconds(60)) && ok;
 }
 
 task<void> three_way(net3& t, bool* ok) {
@@ -665,11 +684,26 @@ TEST_CASE("mdns: conflicts after probing re-probe; a late prober is defended aga
   CHECK(ok);
 }
 
-TEST_CASE("mdns: RCODE, truncated known answers, TTL refresh and off-link queries") {
-  net3 t;
-  bool ok = false;
-  REQUIRE(t.n.run(message_rules(t, &ok), seconds(60)));
-  CHECK(ok);
+TEST_CASE("mdns: a query with a nonzero RCODE is ignored (RFC 6762 18.11)") {
+  CHECK(message_rule_holds(rule_rcode));
+}
+TEST_CASE("mdns: a truncated query is answered after 400-500 ms (RFC 6762 7.2)") {
+  CHECK(message_rule_holds(rule_truncated_waits));
+}
+TEST_CASE("mdns: a known answer in a truncated query's continuation suppresses (RFC 6762 7.2)") {
+  CHECK(message_rule_holds(rule_truncated_known));
+}
+TEST_CASE("mdns: our record seen with under half its TTL is announced again (RFC 6762 6.6)") {
+  CHECK(message_rule_holds(rule_ttl_refresh));
+}
+TEST_CASE("mdns: a unicast query from off the subnet is ignored (RFC 6762 11)") {
+  CHECK(message_rule_holds(rule_off_subnet));
+}
+TEST_CASE("mdns: two truncated queries in one wait get one answer (RFC 6762 7.2)") {
+  CHECK(message_rule_holds(rule_truncated_merge));
+}
+TEST_CASE("mdns: a truncated QU question is answered by unicast after the wait (RFC 6762 7.2)") {
+  CHECK(message_rule_holds(rule_truncated_qu));
 }
 
 TEST_CASE("mdns: three hosts starting together with one name end with distinct names") {
