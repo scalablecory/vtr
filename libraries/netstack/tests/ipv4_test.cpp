@@ -1667,3 +1667,152 @@ TEST_CASE("netstack-ipv4: each datagram sent has its own identification (RFC 791
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
 }
+
+namespace {
+// An ICMP message of `type`/`code` from 10.0.0.99 quoting the first 28 bytes of the IP
+// datagram in `frame` (a frame the host sent), with the TCP sequence replaced by `seq`.
+std::vector<std::byte> icmp_quoting(const std::vector<std::byte>& frame, io::mac_address to_mac,
+                                    io::ipv4_address to, std::uint8_t type, std::uint8_t code,
+                                    std::uint32_t seq) {
+  std::vector<std::byte> body(8 + 28);
+  body[0] = std::byte{type};
+  body[1] = std::byte{code};
+  std::memcpy(body.data() + 8, frame.data() + 14, 28);
+  store_be32(body.data() + 8 + 20 + 4, seq);
+  store_be16(body.data() + 2, ip::checksum(body));
+  return ipv4_frame(to_mac, to, ip::proto::icmp, body);
+}
+// The host connects to 10.0.0.99:80 (which never answers); returns the SYN it sent.
+std::vector<std::byte> start_connect(sim_network& n, net::testing::sim_host& h, raw_peer& peer,
+                                     io::error* result) {
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  n.ex.spawn(connect_expect(h.net, {addr(99), 80}, result));
+  VTR_ASSERT(n.run_until([&] { return peer.count(ethernet::type_ipv4, ip::proto::tcp) >= 1; },
+                         seconds(1)));
+  for (auto& f : peer.captured)
+    if (f.size() >= 54 && load_be16(f.data() + 12) == ethernet::type_ipv4 &&
+        std::to_integer<std::uint8_t>(f[23]) == ip::proto::tcp)
+      return f;
+  return {};
+}
+} // namespace
+
+TEST_CASE(
+    "netstack-ipv4: net, host and source-route unreachable never abort TCP (RFC 9293 3.9.2)") {
+  sim_network n(26);
+  auto& h = n.add_host(2);
+  raw_peer peer(n.seg);
+  io::error result = io::error::io_failure; // "still connecting"
+  const auto syn = start_connect(n, h, peer, &result);
+  REQUIRE(!syn.empty());
+  const std::uint32_t iss = load_be32(syn.data() + 34 + 4);
+  for (std::uint8_t code :
+       {ip::icmp::net_unreachable, ip::icmp::host_unreachable, ip::icmp::source_route_failed}) {
+    peer.send(icmp_quoting(syn, h.port.mac(), addr(2), ip::icmp::dest_unreachable, code, iss));
+    advance(n, milliseconds(10));
+  }
+  CHECK_EQ(h.net.stats().icmp_errors_received, 3u);
+  CHECK_EQ(result, io::error::io_failure); // soft errors: still connecting
+  // Port unreachable is hard in SYN-SENT: the connect ends (and its coroutine with it).
+  peer.send(icmp_quoting(syn, h.port.mac(), addr(2), ip::icmp::dest_unreachable,
+                         ip::icmp::port_unreachable, iss));
+  REQUIRE(n.run_until([&] { return result != io::error::io_failure; }, seconds(1)));
+  CHECK_EQ(result, io::error::connection_refused);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+TEST_CASE("netstack-ipv4: a source quench for a TCP connection is discarded (RFC 9293 3.9.2)") {
+  sim_network n(27);
+  auto& h = n.add_host(2);
+  raw_peer peer(n.seg);
+  io::error result = io::error::io_failure;
+  const auto syn = start_connect(n, h, peer, &result);
+  REQUIRE(!syn.empty());
+  const std::uint32_t iss = load_be32(syn.data() + 34 + 4);
+  CHECK_EQ(load_be32(syn.data() + 14 + 12), addr(2).value); // the SYN's source: the stack's
+  const auto syns = peer.count(ethernet::type_ipv4, ip::proto::tcp);
+  peer.send(icmp_quoting(syn, h.port.mac(), addr(2), ip::icmp::source_quench, 0, iss));
+  advance(n, milliseconds(10));
+  CHECK_EQ(result, io::error::io_failure);
+  // Before the first retransmission (1 s) nothing else is sent: no slowing, no reaction.
+  CHECK_EQ(peer.count(ethernet::type_ipv4, ip::proto::tcp), syns);
+  peer.send(icmp_quoting(syn, h.port.mac(), addr(2), ip::icmp::dest_unreachable,
+                         ip::icmp::port_unreachable, iss)); // ends the connect
+  REQUIRE(n.run_until([&] { return result != io::error::io_failure; }, seconds(1)));
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+TEST_CASE("netstack-ipv4: a SYN to a broadcast or multicast address is dropped (RFC 9293 3.9.1)") {
+  sim_network n(29);
+  auto& h = n.add_host(2);
+  auto l = h.net.tcp_listen(80);
+  REQUIRE(l.has_value());
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  for (const io::ipv4_address to :
+       {io::ipv4_address::broadcast(), io::ipv4_address::from_octets(10, 0, 0, 255),
+        io::ipv4_address::from_octets(224, 0, 0, 1)}) {
+    peer.send(syn_frame(io::mac_address::broadcast(), to, 4000, 1));
+    advance(n, milliseconds(10));
+  }
+  CHECK_EQ(peer.count(ethernet::type_ipv4, ip::proto::tcp), 0u); // no SYN-ACK, no RST
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+TEST_CASE("netstack-ipv4: one listener's connections do not reach another (RFC 9293 3.9.1)") {
+  sim_network n(30);
+  auto& a = n.add_host(1);
+  auto& b = n.add_host(2);
+  auto l80 = b.net.tcp_listen(80);
+  auto l81 = b.net.tcp_listen(81);
+  REQUIRE(l80.has_value());
+  REQUIRE(l81.has_value());
+  net::tcp_stream s80, s81, c;
+  n.ex.spawn(accept_into(*l80, &s80));
+  n.ex.spawn(accept_into(*l81, &s81));
+  n.ex.spawn(connect_into(a.net, {addr(2), 81}, &c));
+  REQUIRE(n.run_until([&] { return s81.valid() && c.valid(); }, seconds(2)));
+  advance(n, milliseconds(100));
+  CHECK(!s80.valid()); // the other listener still waits
+  l80->close();
+}
+
+TEST_CASE("netstack-ipv4: a SYN from a broadcast source address is dropped (RFC 9293 3.9.1)") {
+  sim_network n(28);
+  auto& h = n.add_host(2);
+  auto l = h.net.tcp_listen(80);
+  REQUIRE(l.has_value());
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  const io::ipv4_address bcast = io::ipv4_address::broadcast();
+  tcp::segment s;
+  s.source_port = 4000;
+  s.destination_port = 80;
+  s.sequence = tcp::seq{1};
+  s.flags = tcp::flag::syn;
+  s.window = 8192;
+  std::vector<std::byte> seg(tcp::header_length(s));
+  tcp::write(seg, s, bcast, addr(2));
+  auto f = ipv4_frame(h.port.mac(), addr(2), ip::proto::tcp, seg);
+  store_be32(f.data() + 14 + 12, bcast.value); // the IP source
+  store_be16(f.data() + 14 + 10, 0);
+  store_be16(f.data() + 14 + 10, ip::checksum(std::span(f).subspan(14, 20)));
+  peer.send(f);
+  advance(n, milliseconds(10));
+  CHECK_EQ(peer.count(ethernet::type_ipv4, ip::proto::tcp), 0u); // no SYN-ACK, no RST
+  // The same SYN from a unicast source is answered (the frame itself is good).
+  peer.send(syn_frame(h.port.mac(), addr(2), 4000, 1));
+  advance(n, milliseconds(10));
+  CHECK_EQ(peer.count(ethernet::type_ipv4, ip::proto::tcp), 1u);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
