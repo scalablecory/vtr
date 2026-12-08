@@ -50,7 +50,10 @@ The responder borrows its socket, timer service and a `buffer_pool`; each receiv
 takes one lease from the pool, which the socket operation owns until it completes, and a
 query is answered from the received lease before it goes back. When the pool is empty
 the responder sleeps until its next action (at most a second) and tries again, and an
-answer it cannot get a buffer for is not sent (mDNS tolerates loss). `run(stop)` returns
+answer it cannot get a buffer for is not sent (mDNS tolerates loss). A probe or
+announcement that does not go out (no buffer, or the send fails) is not counted: it is
+sent again at the next interval, so the name is never claimed without its probes having
+been sent. `responder_stats::send_failures` counts the messages that did not go out. `run(stop)` returns
 when `stop` is canceled, after sending goodbyes; every wait inside it is canceled with it
 (a linked source). The codec reads and writes spans; names are fixed 255-byte buffers.
 Nothing allocates.

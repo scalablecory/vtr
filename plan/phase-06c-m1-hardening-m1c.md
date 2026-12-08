@@ -583,8 +583,11 @@ lingering-close item in section 1.
       stopped and counted) and full recovery (every client served, names resolve, lease
       held, pools, connections, frames, timers and tasks back to the earlier sample).
       The other bounded queues were already covered by `m1_sim_exhaustion`: connection
-      slots and the SYN queue (SYN flood), the HTTP connection cap (slowloris), UDP
-      receive queues (mDNS flood), ARP pending frames (spoofed sources). Every row of
+      slots and the SYN queue (SYN flood), the HTTP connection cap (slowloris), ARP
+      pending frames (spoofed sources). A full UDP receive queue is not reached there
+      (the responder drains it; the coverage rerun showed the drop never ran) and has a
+      stack-level test, `netstack_ipv4_test` "a full UDP receive queue drops and counts",
+      as does an empty reassembly pool under fragments. Every row of
       the fault matrix now also empties every pool for 10 s and fills the timer heap for
       10 s, and requires sessions to succeed again afterwards. Found and fixed: blocked
       TCP output was retried every 1 ms for as long as the transmit pool or ring stayed
@@ -619,9 +622,6 @@ lingering-close item in section 1.
       describes (most of their matrix rows cite none): redirects ignored, source routes
       dropped, IW 10 and its configuration, the 200 ms RTO floor, MSL and TIME-WAIT
       reclaim, `min_mss`, ICMP soft errors, the ephemeral port range, one gateway.
-- [ ] `examples/web-app/README.md`: performance table rerun on a quiet machine, with
-      the load recorded; soak status stated as it is (the last run covers 0.55 h).
-- [x] Minor API hygiene found in passing: `intrusive_queue::push` without a double-push
       Done 2026-12-08: new `tcp_test` "deviation:" cases (a first flight of 10
       segments, and of 4 with `initial_window` 4; an RTO of exactly `rto_min` after a
       zero RTT, 200 ms and 50 ms; TIME-WAIT ends at 60 s and not before; an unreachable
@@ -631,6 +631,9 @@ lingering-close item in section 1.
       matrix row of these deviations (RFC 5681 4, RFC 6298 9, RFC 9293 61 and 105, RFC
       1122 87 and 90, RFC 2132 4) now cites one. Mutations (TIME-WAIT 120 s, a hard
       error aborting when established) fail them.
+- [ ] `examples/web-app/README.md`: performance table rerun on a quiet machine, with
+      the load recorded; soak status stated as it is (the last run covers 0.55 h).
+- [x] Minor API hygiene found in passing: `intrusive_queue::push` without a double-push
       assert, `endian` helpers not `constexpr`, `chain.hpp` uses `std::min` without
       `<algorithm>`, `lease::borrow` truncates to 32 bits, `basic_slice` moved-from keeps
       its size, `instant::min()` returns 0, `validate()` in `entry.cpp` uses bare

@@ -143,6 +143,76 @@ TEST_CASE("netstack-ipv4: fragmented UDP is reassembled in any order") {
   CHECK_EQ(reasm.available(), 4u); // the lease went back after delivery
 }
 
+TEST_CASE("netstack-ipv4: fragments are dropped and counted while the reassembly pool is empty") {
+  fixed_buffer_pool<4096, 1> reasm; // outlives the stack
+  sim_network n(13);
+  auto& h = n.add_host(2);
+  h.net.enable_reassembly(reasm);
+  fixed_buffer_pool<4096, 4> rx;
+  auto sock = h.net.udp_bind(5000);
+  REQUIRE(sock.has_value());
+  raw_peer peer(n.seg);
+  const auto dgram = udp_datagram(addr(2), 5000, 2000, 1);
+  const std::span<const std::byte> d(dgram);
+  auto send_both = [&](std::uint16_t id) {
+    peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, d.first(1480), id, 0, true));
+    peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, d.subspan(1480), id, 185, false));
+  };
+  std::vector<std::byte> got;
+  n.ex.spawn(receive_one(*sock, rx, &got));
+  {
+    vtr::lease held = reasm.try_acquire(); // the only reassembly buffer
+    REQUIRE(!held.empty());
+    send_both(7);
+    advance(n, milliseconds(10));
+    CHECK(got.empty());
+    CHECK_EQ(h.net.stats().fragments_dropped, 2u);
+    CHECK_EQ(h.net.stats().reassembled, 0u);
+  }
+  // With the buffer back, the next datagram is reassembled.
+  send_both(8);
+  REQUIRE(n.run_until([&] { return !got.empty(); }, seconds(2)));
+  CHECK_EQ(got.size(), 2000u);
+  CHECK_EQ(h.net.stats().reassembled, 1u);
+}
+
+namespace {
+task<void> receive_n(net::udp_socket& s, buffer_pool& pool, int n, int* got) {
+  for (int i = 0; i < n; ++i) {
+    auto r = co_await s.receive_from(pool.try_acquire());
+    if (!r.status)
+      co_return;
+    ++*got;
+  }
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: a full UDP receive queue drops and counts; it takes datagrams again") {
+  sim_network n(14);
+  auto& h = n.add_host(2);
+  fixed_buffer_pool<2048, 4> rx;
+  auto sock = h.net.udp_bind(5000);
+  REQUIRE(sock.has_value());
+  raw_peer peer(n.seg);
+  auto send = [&](std::uint16_t i) {
+    const auto dgram = udp_datagram(addr(2), 5000, 100, i);
+    peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, dgram, i, 0, false));
+  };
+  // Nobody reads: the queue (net::detail::udp_queue, 8) fills, the rest are dropped.
+  for (std::uint16_t i = 0; i < net::detail::udp_queue + 3; ++i)
+    send(i);
+  advance(n, milliseconds(10));
+  CHECK_EQ(h.net.stats().udp_queue_drops, 3u);
+  int got = 0;
+  n.ex.spawn(receive_n(*sock, rx, static_cast<int>(net::detail::udp_queue) + 1, &got));
+  advance(n, milliseconds(10));
+  CHECK_EQ(got, static_cast<int>(net::detail::udp_queue)); // the queued ones
+  send(100);
+  advance(n, milliseconds(10));
+  CHECK_EQ(got, static_cast<int>(net::detail::udp_queue) + 1); // room again
+  CHECK_EQ(h.net.stats().udp_queue_drops, 3u);
+}
+
 TEST_CASE("netstack-ipv4: an echo request larger than a frame gets a truncated reply") {
   // RFC 1122 3.2.2.6: without fragmentation on send, the reply MUST be truncated to the
   // maximum transmission size and sent.

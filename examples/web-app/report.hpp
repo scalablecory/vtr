@@ -69,7 +69,8 @@ void mdns(Emit&& emit, const vtr::mdns::responder_stats& s) {
                        {"probes", s.probes},
                        {"announcements", s.announcements},
                        {"conflicts", s.conflicts},
-                       {"malformed", s.malformed}};
+                       {"malformed", s.malformed},
+                       {"send_failures", s.send_failures}};
   emit("mdns", std::span<const counter>(c));
 }
 

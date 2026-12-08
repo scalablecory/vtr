@@ -69,6 +69,7 @@ struct responder_stats {
                 nsec_answers = 0, ignored = 0, deferred = 0, refreshed = 0;
   std::uint64_t receive_errors = 0; // receives that failed (not by deadline or stop)
   std::uint64_t timer_failures = 0; // a deadline or wait that could not be armed
+  std::uint64_t send_failures = 0;  // messages not sent: no free buffer, or the socket failed
 };
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer = no_observer>
@@ -299,13 +300,15 @@ private:
     });
   }
 
+  // A probe or announcement that did not go out (no free buffer, a failing socket) is not
+  // counted as sent: its step is taken back, so the next action sends it again. Without
+  // this the responder could claim its name having sent no probe (RFC 6762 8.1).
   vtr::task<void> send_pending() {
     refresh_rdata();
     if (pending_ == pending::probe) {
-      ++stats_.probes;
       if (step_ == 1)
         last_qu_ = timers_->now();
-      co_await emit(io::ipv4_endpoint{group, port}, [&](dns::writer& w) {
+      const bool sent = co_await emit(io::ipv4_endpoint{group, port}, [&](dns::writer& w) {
         w.write_header({0, 0, 1, 0, 1, 0});
         // QU on the first probe (RFC 6762 8.1).
         w.write_question(
@@ -313,31 +316,47 @@ private:
             static_cast<std::uint16_t>(dns::class_in | (step_ == 1 ? unicast_response : 0)));
         w.write_record(name_, dns::type_a, dns::class_in, cfg_.ttl, rdata());
       });
+      if (sent)
+        ++stats_.probes;
+      else
+        --step_;
     } else if (pending_ == pending::announce) {
-      ++stats_.announcements;
-      co_await emit(io::ipv4_endpoint{group, port}, [&](dns::writer& w) {
+      const bool sent = co_await emit(io::ipv4_endpoint{group, port}, [&](dns::writer& w) {
         w.write_header({0, dns::flag_qr | dns::flag_aa, 0, 1, 0, 0});
         w.write_record(name_, dns::type_a, dns::class_in | cache_flush, cfg_.ttl, rdata());
       });
-      last_multicast_ = timers_->now();
-      announced_ = true;
-      announced_name_ = name_;
-      announced_address_ = address_;
+      if (sent) {
+        ++stats_.announcements;
+        last_multicast_ = timers_->now();
+        announced_ = true;
+        announced_name_ = name_;
+        announced_address_ = address_;
+      } else {
+        --step_;
+      }
     }
     pending_ = pending::none;
   }
 
+  // True if the message went out.
   template <class Fill>
-  vtr::task<void> emit(io::ipv4_endpoint to, Fill&& fill) {
+  vtr::task<bool> emit(io::ipv4_endpoint to, Fill&& fill) {
     vtr::lease l = pool_->try_acquire();
-    if (l.empty())
-      co_return;
+    if (l.empty()) {
+      ++stats_.send_failures;
+      co_return false;
+    }
     dns::writer w(l.spare());
     fill(w);
     if (!w.ok())
-      co_return;
+      co_return false;
     l.commit(static_cast<std::uint32_t>(w.size()));
-    (void)co_await sock_->send_to(std::move(l), to);
+    auto r = co_await sock_->send_to(std::move(l), to);
+    if (!r.status) {
+      ++stats_.send_failures;
+      co_return false;
+    }
+    co_return true;
   }
 
   enum class verdict : std::uint8_t { none, rename, reprobe, defer };

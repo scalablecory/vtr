@@ -861,9 +861,45 @@ TEST_CASE("mdns: a failing socket is waited out, not spun on") {
     const auto errors = r.stats().receive_errors;
     stop.request_cancel();
     (void)n.run_until([] { return false; }, milliseconds(10));
-    // At most one wait per second (the address check), plus one per probe or announcement.
-    const bool paced = errors >= 20 && errors <= 60 && sock.receives == errors;
+    // Sends fail too, so the first probe is sent again every probe interval (250 ms) and the
+    // name is never claimed: at most one wait per second (the address check) plus four
+    // probe attempts.
+    const bool paced = errors >= 20 && errors <= 160 && sock.receives == errors &&
+                       r.current() == mdns::state::probing && r.stats().probes == 0 &&
+                       r.stats().send_failures > 0;
     vtr::testing::exit_child(paced ? 0 : 1);
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(!WIFSIGNALED(status)); // SIGALRM: the responder spun
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+TEST_CASE("mdns: with its buffer pool empty the responder waits, then serves once it refills") {
+  // Every lease taken before the responder starts: it can neither receive nor send. It
+  // must wait (at most a wakeup a second), not spin; in a forked child bounded by an alarm.
+  const ::pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    ::alarm(20);
+    sim_network n(1);
+    auto& st = n.add_host(2).net;
+    responder_host rh(n, st, "vtr");
+    std::vector<vtr::lease> held;
+    for (auto l = rh.pool.try_acquire(); !l.empty(); l = rh.pool.try_acquire())
+      held.push_back(std::move(l));
+    io::cancel_source stop;
+    n.ex.spawn(run_responder(*rh.r, stop.token()));
+    const auto resumed = n.ex.stats().resumed;
+    (void)n.run_until([&] { return n.ex.now() >= instant{seconds(10).ns}; });
+    const auto wakeups = n.ex.stats().resumed - resumed;
+    const bool waited = wakeups <= 40 && rh.r->current() != mdns::state::serving;
+    held.clear();
+    const bool served =
+        n.run_until([&] { return rh.r->current() == mdns::state::serving; }, seconds(10));
+    stop.request_cancel();
+    (void)n.run_until([&] { return n.ex.stats().live_tasks == 0; }, seconds(5));
+    vtr::testing::exit_child(waited && served ? 0 : 1);
   }
   int status = 0;
   REQUIRE(::waitpid(pid, &status, 0) == pid);
