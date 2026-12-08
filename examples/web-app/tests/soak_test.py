@@ -22,6 +22,7 @@ import datetime
 import http.client
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -157,6 +158,11 @@ def main():
         ROOT, 'build', 'soak', datetime.datetime.now().strftime('%Y%m%d-%H%M%S')))
     os.makedirs(out_dir, exist_ok=True)
     netns.reexec_in_netns()
+    # Boot a copy: the build may replace the image while a day-long run reads it.
+    copy = os.path.join(out_dir, os.path.basename(image))
+    if image != copy:
+        shutil.copy(image, copy)
+        image = copy
 
     netns.setup_tap('tap0', '192.168.100.1/24')
     dns = netns.Dnsmasq('tap0', lease=a.lease)
