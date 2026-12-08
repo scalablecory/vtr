@@ -107,8 +107,15 @@ public:
     ++notifications;
     if (!(status_ & status::driver_ok))
       violation("a notification before DRIVER_OK (3.1.1)");
-    if (q == 1)
+    if (q == 1 && !hold_tx)
       process_tx();
+  }
+  // A device that stops consuming its transmit queue (the ring fills), then catches up:
+  // set hold_tx, then call release_tx().
+  bool hold_tx = false;
+  void release_tx() {
+    hold_tx = false;
+    process_tx();
   }
   std::uint8_t config8(std::uint16_t off) noexcept {
     if (off < 6)

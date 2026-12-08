@@ -144,8 +144,11 @@ inline constexpr std::size_t max_groups = 4;
 // How long a path MTU estimate lasts before the interface MTU is tried again (RFC 1191
 // 6.3: about 10 minutes).
 inline constexpr time::duration path_mtu_age = time::seconds(600);
-// How soon blocked TCP output (no frame, device queue full) is tried again.
+// How soon blocked TCP output (no frame, device queue full) is tried again: after 1 ms,
+// then twice as long after each retry that is blocked again, up to 64 ms, so a shortage
+// that lasts costs about 16 scans a second rather than 1,000. Output that flows resets it.
 inline constexpr time::duration tx_retry_delay = time::milliseconds(1);
+inline constexpr time::duration tx_retry_max_delay = time::milliseconds(64);
 
 struct handle_id {
   std::uint16_t index = 0xffff;
@@ -722,6 +725,7 @@ private:
   // While set, TCP output waits for this retry instead of taking segments it may not be
   // able to send (no frame, or the device queue full).
   time::instant tx_retry_at_ = time::instant::max();
+  time::duration tx_retry_backoff_ = detail::tx_retry_delay; // the next retry's delay
   std::span<path_mtu_entry> path_mtus_;
   std::uint16_t ip_id_ = 1;
   std::uint16_t port_counter_ = 0;

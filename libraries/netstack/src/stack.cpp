@@ -1232,12 +1232,15 @@ void stack::block_output(conn_slot& c, time::instant now) noexcept {
   ++stats_.tcp_output_blocked;
   c.output_blocked = true;
   if (tx_retry_at_ == time::instant::max())
-    tx_retry_at_ = now + detail::tx_retry_delay;
+    tx_retry_at_ = now + tx_retry_backoff_;
   note_deadline(tx_retry_at_);
 }
 
+// A retry that is blocked again waits twice as long next time (up to
+// tx_retry_max_delay); one that flushes everything resets the delay.
 void stack::retry_blocked_output() noexcept {
   tx_retry_at_ = time::instant::max();
+  tx_retry_backoff_ = std::min(tx_retry_backoff_ * 2, detail::tx_retry_max_delay);
   for (auto& c : conns_) {
     if (!c.in_use || !c.output_blocked)
       continue;
@@ -1245,6 +1248,8 @@ void stack::retry_blocked_output() noexcept {
     flush_conn(c);
     after_change(c);
   }
+  if (tx_retry_at_ == time::instant::max())
+    tx_retry_backoff_ = detail::tx_retry_delay;
 }
 
 void stack::after_change(conn_slot& c) noexcept {

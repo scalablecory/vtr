@@ -23,6 +23,7 @@
 #include "sim_network.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -85,7 +86,8 @@ struct env {
 // the app, with the same pool sizes as the bootable image.
 struct app_host {
   app_host(network& n, std::uint64_t seed)
-      : port(n.seg, mac), rng(random::key{seed, 0x617070}), ex(&n.ex) {
+      : port(n.seg, mac), rng(random::key{seed, 0x617070}), own_ex(time::clock_ref(n.clock)),
+        ex(&own_ex) {
     virtio::testing::sim_net_device::options o;
     dev = std::make_unique<virtio::testing::sim_net_device>(o);
     virtio::net_config nc;
@@ -109,7 +111,7 @@ struct app_host {
     adapter.emplace(*st);
     dhcp::config dc{.seed = random::key{rng.next(), rng.next()}};
     dc.hostname = "vtr";
-    dhcp.emplace(*dhcp_sock, n.ex, *adapter, mac, dhcp_pool, dc);
+    dhcp.emplace(*dhcp_sock, own_ex, *adapter, mac, dhcp_pool, dc);
     net::report_address_loss(*st, *dhcp);
     e.h = this;
     a.emplace(e);
@@ -148,6 +150,9 @@ struct app_host {
   fixed_buffer_pool<2048, 64> bridge_pool;
   sim::packet_port port;
   random::generator rng;
+  // The app's own executor, sized as on the images: its tasks and timers only (the
+  // simulated hosts run on the network's), so its timer heap can be filled on its own.
+  exec::fixed_executor<web_app::executor_timers> own_ex;
   exec::executor* ex;
   std::unique_ptr<virtio::testing::sim_net_device> dev;
   virtio::testing::host_dma dma;
@@ -662,9 +667,10 @@ struct sim_world {
   // the pools go away (the app, then the network, then the client pools).
   ~sim_world() {
     stop.request_cancel();
-    for (int i = 0; i < 600 && n->ex.stats().live_tasks > 0; ++i)
+    release();
+    for (int i = 0; i < 600 && live_tasks() > 0; ++i)
       run_for(seconds(1));
-    VTR_ASSERT(n->ex.stats().live_tasks == 0);
+    VTR_ASSERT(live_tasks() == 0);
     app.reset();
     flood_port.reset();
     n.reset();
@@ -690,7 +696,7 @@ struct sim_world {
 
   void start() {
     auto& ex = n->ex;
-    ex.spawn(run_app(*app, stop.token()));
+    app->own_ex.spawn(run_app(*app, stop.token()));
     ex.spawn(dhcp_server(n->hosts[0]->net, cfg.lease_seconds, server_stats, stop.token()));
     ex.spawn(resolver(*n, n->hosts[1]->net, *app, sh, cfg.resolve_every, stop.token()));
     for (unsigned h = 0; h < client_hosts; ++h)
@@ -699,19 +705,90 @@ struct sim_world {
                         h * clients_per_host + k, stop.token()));
   }
 
-  bool pass() {
-    bool p = n->pass();
-    p |= app->nic.poll();
-    p |= app->pump();
-    p |= app->st->poll();
-    return p;
+  std::size_t live_tasks() const {
+    return n->ex.stats().live_tasks + app->own_ex.stats().live_tasks;
   }
+
+  // --- exhaustion: a pool kept empty, the app's timer heap kept full --------------------
+  // While starved, every lease the pool has free (now or once released) is taken and
+  // held; while the heap is filled, every free slot of the app's executor is armed with a
+  // timer that never fires. release() gives everything back.
+  void starve(buffer_pool& p) { starved.push_back(&p); }
+  void starve_all_pools() {
+    for (buffer_pool* p : std::initializer_list<buffer_pool*>{
+             &app->conn_pool, &app->resp_pool, &app->mdns_pool, &app->dhcp_pool, &app->tx_pool,
+             &app->nic_rx_pool, &app->rx_pool, &app->reasm_pool})
+      starve(*p);
+  }
+  void fill_timer_heap() { filling = true; }
+  // Every block of the app's frame classes taken: its frames go to the fallback (counted).
+  void starve_frames() { starving_frames = true; }
+  void release() {
+    starved.clear();
+    filling = false;
+    held.clear();
+    for (auto& t : fillers)
+      app->own_ex.disarm(t);
+    starving_frames = false;
+    auto& fs = app->a->frame_storage;
+    for (void* p : frame_blocks)
+      fs.deallocate(&fs, p, 512);
+    frame_blocks.clear();
+  }
+  void hold_resources() {
+    if (starving_frames) {
+      auto& fs = app->a->frame_storage;
+      for (;;) {
+        const auto before = fs.fallbacks();
+        void* p = fs.allocate(&fs, 512);
+        if (fs.fallbacks() != before) { // every class empty: give the fallback block back
+          fs.deallocate(&fs, p, 512);
+          ++harness_fallbacks;
+          break;
+        }
+        frame_blocks.push_back(p);
+      }
+    }
+    for (buffer_pool* p : starved)
+      for (lease l = p->try_acquire(); !l.empty(); l = p->try_acquire())
+        held.push_back(std::move(l));
+    if (filling)
+      for (auto& t : fillers)
+        if (!t.armed() && !app->own_ex.arm(t, instant::max()))
+          break;
+  }
+
+  bool pass() {
+    ++passes;
+    bool p = n->pass();
+    bool a = app->own_ex.fire_timers() > 0;
+    a |= app->own_ex.run_ready(64) > 0;
+    a |= app->nic.poll();
+    a |= app->pump();
+    a |= app->st->poll();
+    app_passes += a ? 1 : 0;
+    hold_resources();
+    return p || a;
+  }
+  // Runs `d` of virtual time. A loop that makes progress on every pass without letting
+  // time advance (a spin on the single core) is stopped after a million passes and
+  // counted in `spins`.
   void run_for(duration d) {
     const instant end = n->w.now() + d;
+    instant last = n->w.now();
+    std::uint64_t same = 0;
     for (;;) {
+      if (n->w.now() != last) {
+        last = n->w.now();
+        same = 0;
+      } else if (++same > 1'000'000) {
+        ++spins;
+        return;
+      }
       if (pass())
         continue;
-      instant next = std::min({n->deadline(), app->st->next_deadline(), n->w.next_event()});
+      instant next = std::min(
+          {n->deadline(), app->own_ex.next_timer(), app->st->next_deadline(), n->w.next_event()});
       if (next > end)
         next = end;
       if (n->w.now() >= end)
@@ -748,8 +825,8 @@ struct sim_world {
     s.frames = app->a->frame_storage.in_use();
     for (unsigned h = 0; h < client_hosts; ++h)
       s.client_conns += n->hosts[2 + h]->net.connections_in_use();
-    s.timers = n->ex.armed_timers();
-    s.tasks = n->ex.stats().live_tasks;
+    s.timers = n->ex.armed_timers() + app->own_ex.armed_timers();
+    s.tasks = live_tasks();
     sh.paused = false;
     return s;
   }
@@ -816,6 +893,13 @@ struct sim_world {
   shared_state sh;
   dhcp_server_stats server_stats;
   io::cancel_source stop;
+  std::vector<buffer_pool*> starved;
+  bool filling = false, starving_frames = false;
+  std::vector<void*> frame_blocks;
+  std::uint64_t harness_fallbacks = 0;
+  std::vector<lease> held;
+  std::array<exec::timer, web_app::executor_timers> fillers{};
+  std::uint64_t passes = 0, app_passes = 0, spins = 0;
 };
 } // namespace
 
@@ -857,10 +941,41 @@ TEST_CASE("m1-sim: the link fault matrix, one virtual hour each, with a link fla
     w.start();
     w.run_for(minutes(25));
     w.flap(seconds(30));
-    w.run_for(minutes(35));
+    w.run_for(minutes(10));
+    // Two more columns: every pool of the app empty for 10 s, then its timer heap full
+    // for 10 s; after each, sessions succeed again within five minutes.
+    w.starve_all_pools();
+    w.run_for(seconds(10));
+    const bool pools_were_empty = !w.held.empty();
+    w.release();
+    const auto ok_pools = w.sh.ok;
+    w.run_for(minutes(5));
+    const bool served_after_pools = w.sh.ok > ok_pools + 50;
+    w.run_for(minutes(5));
+    const auto arm_failures = w.app->own_ex.stats().timer_arm_failures;
+    w.fill_timer_heap();
+    w.run_for(seconds(10));
+    const bool heap_was_full = w.app->own_ex.armed_timers() == w.app->own_ex.timer_capacity();
+    w.release();
+    const auto ok_timers = w.sh.ok;
+    w.run_for(minutes(5));
+    const bool served_after_timers = w.sh.ok > ok_timers + 50;
+    w.run_for(minutes(9));
     w.report(r.name);
+    std::fprintf(
+        stderr,
+        "    pools empty: served after %d; timer heap full: %llu arms refused, served "
+        "after %d\n",
+        served_after_pools,
+        static_cast<unsigned long long>(w.app->own_ex.stats().timer_arm_failures - arm_failures),
+        served_after_timers);
     if (w.sh.gave_up)
       w.report_connections();
+    CHECK(pools_were_empty);
+    CHECK(heap_was_full);
+    CHECK(served_after_pools);
+    CHECK(served_after_timers);
+    CHECK_EQ(w.spins, 0u);
     CHECK(w.app->dhcp->current() == dhcp::state::bound);
     CHECK(w.app->st->interface().address == addr(50));
     CHECK(w.server_stats.renewals >= 20u);
@@ -961,7 +1076,7 @@ TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floo
   CHECK(w.app->st->interface().configured());
   // Slowloris holds every HTTP connection under a deadline: none failed to arm, and the
   // app's protocol timeouts all held (http timer_failures would count one that did not).
-  CHECK_EQ(w.n->ex.stats().timer_arm_failures, 0u);
+  CHECK_EQ(w.app->own_ex.stats().timer_arm_failures, 0u);
   CHECK_EQ(hs.timer_failures, 0u);
   // Every connection busy at its deepest: each frame still found a block of its class.
   const auto& fr = w.app->a->frame_storage;
@@ -995,6 +1110,146 @@ TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floo
         after.conn, after.resp, after.tx, after.rx, after.app_conns, after.timers, after.tasks);
   }
 }
+
+// --- one resource exhausted at a time -----------------------------------------------------
+// Each of the app's pools kept empty, its transmit ring kept full and its timer heap kept
+// full, for two virtual minutes under the clients' load. The app must refuse work rather
+// than fail: no spin (passes per virtual second stay near those of the minutes before),
+// and afterwards every client is served again, names resolve, the lease is held, and the
+// pools, connections, timers and tasks are back where they were.
+namespace {
+enum class resource : std::uint8_t {
+  conn_pool,
+  resp_pool,
+  mdns_pool,
+  dhcp_pool,
+  tx_pool,
+  nic_rx_pool,
+  rx_pool,
+  reasm_pool,
+  frame_pools,
+  tx_ring,
+  timer_heap
+};
+
+void exhaust(resource r) {
+  world_cfg c;
+  c.seed = 20 + static_cast<std::uint64_t>(r);
+  c.lease_seconds = 300; // T1 at 2.5 minutes: a renewal falls in or near the window
+  c.resolve_every = seconds(30);
+  c.clients = {seconds(30), minutes(2), instant{seconds(60).ns}};
+  sim_world w(c);
+  w.start();
+  w.run_for(minutes(5));
+  const snapshot before = w.quiet_snapshot();
+  // The two minutes before, for the rate of the app's work: passes in which its executor,
+  // device or stack did something (all passes would also count the clients'
+  // retransmissions into a mute app).
+  auto work = [&] { return w.app_passes; };
+  std::uint64_t p0 = work();
+  w.run_for(minutes(2));
+  const std::uint64_t normal = work() - p0;
+
+  app_host& a = *w.app;
+  switch (r) {
+  case resource::conn_pool:
+    w.starve(a.conn_pool);
+    break;
+  case resource::resp_pool:
+    w.starve(a.resp_pool);
+    break;
+  case resource::mdns_pool:
+    w.starve(a.mdns_pool);
+    break;
+  case resource::dhcp_pool:
+    w.starve(a.dhcp_pool);
+    break;
+  case resource::tx_pool:
+    w.starve(a.tx_pool);
+    break;
+  case resource::nic_rx_pool:
+    w.starve(a.nic_rx_pool);
+    break;
+  case resource::rx_pool:
+    w.starve(a.rx_pool);
+    break;
+  case resource::reasm_pool:
+    w.starve(a.reasm_pool);
+    break;
+  case resource::frame_pools:
+    w.starve_frames();
+    break;
+  case resource::tx_ring:
+    a.dev->hold_tx = true;
+    break;
+  case resource::timer_heap:
+    w.fill_timer_heap();
+    break;
+  }
+  p0 = work();
+  const auto rx0 = w.app->st->stats().rx_frames;
+  w.run_for(minutes(2));
+  const std::uint64_t starved = work() - p0;
+  const std::uint64_t frames = w.app->st->stats().rx_frames - rx0;
+  std::fprintf(stderr, "    app frames received while exhausted: %llu\n",
+               static_cast<unsigned long long>(frames));
+  const std::size_t app_fallbacks = a.a->frame_storage.fallbacks() - w.harness_fallbacks;
+  w.release();
+  if (r == resource::tx_ring)
+    a.dev->release_tx();
+  // The classes are sized for every connection at its deepest: only taking their blocks
+  // sends the app's frames to the fallback, where they are counted.
+  if (r == resource::frame_pools)
+    CHECK(app_fallbacks > 0u);
+  else
+    CHECK_EQ(app_fallbacks, 0u);
+  w.report("exhausted");
+  std::fprintf(stderr,
+               "    app resumptions: %llu in the two minutes before, %llu exhausted; spins %llu\n",
+               static_cast<unsigned long long>(normal), static_cast<unsigned long long>(starved),
+               static_cast<unsigned long long>(w.spins));
+  CHECK_EQ(w.spins, 0u);
+  // Work follows traffic (clients retry into a refusing app), not the shortage: a retry
+  // every millisecond would add 120,000.
+  CHECK(starved <= normal + 2 * frames);
+
+  std::fill(w.sh.client_succeeded.begin(), w.sh.client_succeeded.end(), false);
+  const auto resolved1 = w.sh.resolved;
+  w.run_for(minutes(10));
+  w.report("recovered");
+  CHECK_EQ(w.spins, 0u);
+  CHECK_EQ(w.clients_served(), client_hosts * clients_per_host);
+  CHECK(w.sh.resolved >= resolved1 + 10);
+  CHECK_EQ(w.sh.wrong_answers, 0u);
+  CHECK(w.app->dhcp->current() == dhcp::state::bound ||
+        w.app->dhcp->current() == dhcp::state::renewing);
+  CHECK(w.app->st->interface().address == addr(50));
+  const snapshot after = w.quiet_snapshot();
+  CHECK(after == before);
+  if (!(after == before))
+    std::fprintf(stderr,
+                 "    before/after: conn %u/%u resp %u/%u mdns %u/%u dhcp %u/%u tx %u/%u nic %u/%u "
+                 "rx %u/%u reasm %u/%u app_conns %zu/%zu frames %zu/%zu timers %zu/%zu tasks "
+                 "%zu/%zu\n",
+                 before.conn, after.conn, before.resp, after.resp, before.mdns, after.mdns,
+                 before.dhcp, after.dhcp, before.tx, after.tx, before.nic_rx, after.nic_rx,
+                 before.rx, after.rx, before.reasm, after.reasm, before.app_conns, after.app_conns,
+                 before.frames, after.frames, before.timers, after.timers, before.tasks,
+                 after.tasks);
+}
+} // namespace
+
+TEST_CASE("m1-sim exhausted: connection buffer pool empty") { exhaust(resource::conn_pool); }
+TEST_CASE("m1-sim exhausted: response buffer pool empty") { exhaust(resource::resp_pool); }
+TEST_CASE("m1-sim exhausted: mDNS buffer pool empty") { exhaust(resource::mdns_pool); }
+TEST_CASE("m1-sim exhausted: DHCP buffer pool empty") { exhaust(resource::dhcp_pool); }
+TEST_CASE("m1-sim exhausted: transmit buffer pool empty") { exhaust(resource::tx_pool); }
+TEST_CASE("m1-sim exhausted: device receive pool empty") { exhaust(resource::nic_rx_pool); }
+TEST_CASE("m1-sim exhausted: receive swap pool empty") { exhaust(resource::rx_pool); }
+TEST_CASE("m1-sim exhausted: reassembly pool empty") { exhaust(resource::reasm_pool); }
+TEST_CASE("m1-sim exhausted: coroutine frame classes empty") { exhaust(resource::frame_pools); }
+TEST_CASE("m1-sim exhausted: device transmit ring full") { exhaust(resource::tx_ring); }
+TEST_CASE("m1-sim exhausted: timer heap full") { exhaust(resource::timer_heap); }
 
 TEST_CASE("m1-sim: seven virtual days, 1,000 clients, renewals and flaps, no growth") {
   world_cfg c;

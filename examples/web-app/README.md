@@ -95,7 +95,23 @@ before suspecting a regression.
   headers with valid checksums, as a hostile peer sends them), 3 ms jitter (reordering),
   and all of them together, each with a 30 s link flap. Every row: the lease renewed and
   kept across the flap (INIT-REBOOT), mDNS answers always the leased address, all 1,000
-  clients served, no client gives up after five tries.
+  clients served, no client gives up after five tries. Two more columns in every row:
+  every pool of the app emptied for 10 s, then its timer heap filled for 10 s; after
+  each, sessions succeed again within five minutes and nothing spins. In the simulated
+  twin the app has its own executor, sized as on the images (`executor_timers`), so its
+  heap fills without starving the simulated hosts.
+- `m1_sim_exhausted` (every preset): one resource at a time, kept exhausted for two
+  virtual minutes under the clients' load, one test case each: the connection,
+  response, mDNS, DHCP, transmit, device receive, receive swap and reassembly pools
+  empty, the coroutine frame classes empty (frames go to the counted fallback), the
+  device's transmit ring full (the device model stops consuming it), the timer heap full.
+  The app's work while exhausted must follow its traffic (a loop that retries without
+  waiting fails it; one that never lets virtual time advance is stopped and counted),
+  and afterwards every client is served again, names resolve, the lease is held and
+  pools, connections, frames, timers and tasks at a quiet point equal the earlier sample.
+  It found the stack retrying blocked TCP output every millisecond for as long as the
+  transmit pool or ring stayed full (120,000 scans of every connection in two minutes);
+  the retry now backs off to 64 ms.
 - `m1_sim_exhaustion` (every preset): eight attacker hosts run 200 slowloris
   connections (a request head one byte every 5 s) against the app's 32 connection slots
   for five virtual minutes, then add a spoofed SYN flood (200 a second from addresses

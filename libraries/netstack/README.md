@@ -91,7 +91,11 @@ the estimate.
 ## Allocation
 None after construction. Transmit frames come from a caller-supplied pool; reassembly
 buffers from another (optional) one, held until the datagram completes, is read, or times
-out (30 s).
+out (30 s). When TCP output finds the transmit pool empty or the device refusing frames,
+every connection's output waits for one retry (local backpressure, not loss): after
+1 ms, doubling after each retry that is blocked again up to 64 ms, back to 1 ms once
+output flows (`detail::tx_retry_delay`, `tx_retry_max_delay`; counted in
+`tcp_output_blocked`).
 
 ## Not supported
 

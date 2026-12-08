@@ -572,9 +572,27 @@ lingering-close item in section 1.
       discarded each other's ACKs until both timed out. The differential catches the
       first with the fix removed; the scripted cases and a corrupted-link netstack run
       catch both.
-- [ ] Exhaustion tests for each pool, queue and the timer heap in each composition's
+- [x] Exhaustion tests for each pool, queue and the timer heap in each composition's
       simulated twin; the twin's link-fault matrix gains "pool empty" and "timer heap
-      full" columns.
+      full" columns. Done 2026-12-08: `m1_sim_exhausted` (the M1 app's twin, the only
+      composition with one) keeps one resource exhausted for two virtual minutes under
+      load, one test case each: the eight buffer pools, the coroutine frame classes, the
+      device transmit ring (the device model gained `hold_tx`) and the timer heap (the
+      twin's app now has its own executor, sized as on the images). Each checks no spin
+      (the app's work follows its traffic; a pass loop that never lets time advance is
+      stopped and counted) and full recovery (every client served, names resolve, lease
+      held, pools, connections, frames, timers and tasks back to the earlier sample).
+      The other bounded queues were already covered by `m1_sim_exhaustion`: connection
+      slots and the SYN queue (SYN flood), the HTTP connection cap (slowloris), UDP
+      receive queues (mDNS flood), ARP pending frames (spoofed sources). Every row of
+      the fault matrix now also empties every pool for 10 s and fills the timer heap for
+      10 s, and requires sessions to succeed again afterwards. Found and fixed: blocked
+      TCP output was retried every 1 ms for as long as the transmit pool or ring stayed
+      full; the retry now doubles to 64 ms (the transmit-pool and ring cases fail with
+      the fixed delay; the receive-pool case fails if the receive loop gives up on an
+      empty pool). Not modelled: the image's default frame allocator behind the
+      fallback, which panics when exhausted (the classes are sized so no fallback
+      happens: `m1_sim_exhaustion` requires none).
 - [ ] Coverage rerun after the above; uncovered error paths get a test or a reason.
 
 ## 7. Comments and documents
