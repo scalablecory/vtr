@@ -9,52 +9,67 @@
 
 namespace vtr::time {
 
+// Saturating 64-bit arithmetic: every operation on duration and instant clamps to the
+// type's range instead of overflowing (signed overflow is undefined behaviour).
+namespace detail {
+inline constexpr std::int64_t sat_max = std::numeric_limits<std::int64_t>::max();
+inline constexpr std::int64_t sat_min = std::numeric_limits<std::int64_t>::min();
+constexpr std::int64_t sat_add(std::int64_t a, std::int64_t b) noexcept {
+  std::int64_t r = 0;
+  if (__builtin_add_overflow(a, b, &r))
+    return b > 0 ? sat_max : sat_min;
+  return r;
+}
+constexpr std::int64_t sat_sub(std::int64_t a, std::int64_t b) noexcept {
+  std::int64_t r = 0;
+  if (__builtin_sub_overflow(a, b, &r))
+    return b < 0 ? sat_max : sat_min;
+  return r;
+}
+constexpr std::int64_t sat_mul(std::int64_t a, std::int64_t b) noexcept {
+  std::int64_t r = 0;
+  if (__builtin_mul_overflow(a, b, &r))
+    return (a < 0) == (b < 0) ? sat_max : sat_min;
+  return r;
+}
+constexpr std::int64_t sat_div(std::int64_t a, std::int64_t b) noexcept {
+  return a == sat_min && b == -1 ? sat_max : a / b;
+}
+} // namespace detail
+
 // Signed nanosecond count.
 struct duration {
   std::int64_t ns = 0;
 
   constexpr auto operator<=>(const duration&) const = default;
-  constexpr duration operator+(duration o) const noexcept { return {ns + o.ns}; }
-  constexpr duration operator-(duration o) const noexcept { return {ns - o.ns}; }
-  constexpr duration operator*(std::int64_t k) const noexcept { return {ns * k}; }
-  constexpr duration operator/(std::int64_t k) const noexcept { return {ns / k}; }
-  constexpr duration& operator+=(duration o) noexcept {
-    ns += o.ns;
-    return *this;
-  }
-  constexpr duration& operator-=(duration o) noexcept {
-    ns -= o.ns;
-    return *this;
-  }
+  constexpr duration operator+(duration o) const noexcept { return {detail::sat_add(ns, o.ns)}; }
+  constexpr duration operator-(duration o) const noexcept { return {detail::sat_sub(ns, o.ns)}; }
+  constexpr duration operator*(std::int64_t k) const noexcept { return {detail::sat_mul(ns, k)}; }
+  constexpr duration operator/(std::int64_t k) const noexcept { return {detail::sat_div(ns, k)}; }
+  constexpr duration& operator+=(duration o) noexcept { return *this = *this + o; }
+  constexpr duration& operator-=(duration o) noexcept { return *this = *this - o; }
   [[nodiscard]] constexpr std::int64_t count_ms() const noexcept { return ns / 1'000'000; }
   [[nodiscard]] constexpr std::int64_t count_us() const noexcept { return ns / 1'000; }
-  static constexpr duration max() noexcept { return {std::numeric_limits<std::int64_t>::max()}; }
+  static constexpr duration max() noexcept { return {detail::sat_max}; }
+  static constexpr duration min() noexcept { return {detail::sat_min}; }
   static constexpr duration zero() noexcept { return {0}; }
 };
 
 constexpr duration nanoseconds(std::int64_t v) noexcept { return {v}; }
-constexpr duration microseconds(std::int64_t v) noexcept { return {v * 1'000}; }
-constexpr duration milliseconds(std::int64_t v) noexcept { return {v * 1'000'000}; }
-constexpr duration seconds(std::int64_t v) noexcept { return {v * 1'000'000'000}; }
+constexpr duration microseconds(std::int64_t v) noexcept { return {detail::sat_mul(v, 1'000)}; }
+constexpr duration milliseconds(std::int64_t v) noexcept { return {detail::sat_mul(v, 1'000'000)}; }
+constexpr duration seconds(std::int64_t v) noexcept { return {detail::sat_mul(v, 1'000'000'000)}; }
 
 // A point on one monotonic clock: nanoseconds since that clock's (arbitrary) epoch.
 struct instant {
   std::int64_t ns = 0;
 
   constexpr auto operator<=>(const instant&) const = default;
-  constexpr instant operator+(duration d) const noexcept {
-    // Saturate so "now + max()" means "never".
-    if (d.ns > 0 && ns > std::numeric_limits<std::int64_t>::max() - d.ns)
-      return max();
-    return {ns + d.ns};
-  }
-  constexpr instant operator-(duration d) const noexcept {
-    // Saturate the same way at min() (an instant before the epoch is a valid value).
-    if (d.ns > 0 && ns < std::numeric_limits<std::int64_t>::min() + d.ns)
-      return min();
-    return {ns - d.ns};
-  }
-  constexpr duration operator-(instant o) const noexcept { return {ns - o.ns}; }
+  // Saturating, so "now + max()" means "never" and min() is below every instant (one
+  // before the clock's epoch is a valid value), with negative durations as well.
+  constexpr instant operator+(duration d) const noexcept { return {detail::sat_add(ns, d.ns)}; }
+  constexpr instant operator-(duration d) const noexcept { return {detail::sat_sub(ns, d.ns)}; }
+  constexpr duration operator-(instant o) const noexcept { return {detail::sat_sub(ns, o.ns)}; }
   constexpr instant& operator+=(duration d) noexcept { return *this = *this + d; }
   [[nodiscard]] constexpr duration since_epoch() const noexcept { return {ns}; }
   static constexpr instant max() noexcept { return {std::numeric_limits<std::int64_t>::max()}; }

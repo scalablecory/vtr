@@ -54,7 +54,10 @@ concept byte_stream = std::movable<S> && requires(S& s, vtr::lease l, cancel_tok
 //  write_owned(lease): hands the lease over; the stream sends the whole active region and
 //    releases the lease (back to its pool) when it no longer needs the bytes, which for
 //    TCP is when the peer has acknowledged them. Status is the region size on success;
-//    the returned lease is empty. On error the lease comes back, nothing of it sent.
+//    the returned lease is empty. On error the lease comes back; part of it may have
+//    been sent (a stream that failed partway, such as io_uring's MSG_WAITALL send cut
+//    short by a reset or a cancel, cannot take bytes back), so after an error the
+//    stream's output is not resumable: close it.
 //    Waits while the stream cannot take another lease.
 template <class S>
 concept owned_write_stream = byte_stream<S> && requires(S& s, vtr::lease l, cancel_token t) {

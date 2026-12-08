@@ -12,7 +12,8 @@ alloc::free_list_heap* heap = nullptr;
 
 namespace {
 // Coroutine frames: size classes first (O(1)), the first-fit heap (O(n) free) only for
-// what fits none. Built on first use: the freestanding image runs no static constructors.
+// what fits none. Built on first use, not by a static constructor: the entry runs
+// `.init_array`, but the footprint gates keep it empty, and nothing may rely on one.
 void* heap_frame_allocate(frame_resource*, std::size_t n) noexcept {
   return heap ? heap->allocate(n, 16) : nullptr;
 }

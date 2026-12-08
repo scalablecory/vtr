@@ -325,7 +325,10 @@ bool ring::poll() noexcept {
   retry_cancels();
   flush();
   // Deferred task work (completions not yet posted) or an overflowed CQ: entering posts
-  // them. Without TASKRUN_FLAG the kernel does not say, so every pass enters.
+  // them. DEFER_TASKRUN is only set with TASKRUN_FLAG (init), so the kernel says when;
+  // the flag test is a guard. On the COOP_TASKRUN fallback (no DEFER_TASKRUN) poll never
+  // enters: completions are posted by the kernel's task work when the thread next enters
+  // or returns to user space (wait() does), which can add latency to a busy loop.
   if ((setup_flags_ & IORING_SETUP_DEFER_TASKRUN) && (table_.in_use() || pending_internal_) &&
       (!(setup_flags_ & IORING_SETUP_TASKRUN_FLAG) ||
        (load_acquire(sq_flags_) & (IORING_SQ_TASKRUN | IORING_SQ_CQ_OVERFLOW))))

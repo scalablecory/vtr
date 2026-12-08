@@ -60,6 +60,31 @@ TEST_CASE("time: duration arithmetic and ordering") {
   CHECK(duration::max() > seconds(1'000'000'000));
 }
 
+// Each was signed overflow, undefined, and rejected in constant evaluation: only instant
+// plus or minus a positive duration saturated, though the README said all of it did.
+static_assert(duration::max() + milliseconds(1) == duration::max());
+static_assert(duration::min() - nanoseconds(1) == duration::min());
+static_assert(duration::max() * 2 == duration::max());
+static_assert(duration::max() * -2 == duration::min());
+static_assert(duration::min() / -1 == duration::max());
+static_assert(seconds(10'000'000'000) == duration::max()); // about 317 years
+static_assert(milliseconds(-10'000'000'000'000) == duration::min());
+static_assert(microseconds(10'000'000'000'000'000) == duration::max());
+static_assert(instant::min() + duration{-1} == instant::min());
+static_assert(instant::max() - duration{-1} == instant::max());
+static_assert(instant::max() - instant{-1} == duration::max());
+static_assert(instant::min() - instant{1} == duration::min());
+
+TEST_CASE("time: duration and instant arithmetic saturates in every direction") {
+  // The same at run time (the operands unknown to the compiler).
+  volatile std::int64_t big = std::numeric_limits<std::int64_t>::max();
+  CHECK(duration{big} + duration{big} == duration::max());
+  CHECK(seconds(big) == duration::max());
+  CHECK(instant{-big} - instant{big} == duration::min());
+  CHECK(instant{-big - 1} + duration{-big} == instant::min());
+  CHECK((seconds(2) - seconds(3)).ns == -1'000'000'000); // in range: exact
+}
+
 TEST_CASE("time: instant plus a duration saturates at max, which means never") {
   instant t{100};
   CHECK((t + milliseconds(1)).ns == 1'000'100);
