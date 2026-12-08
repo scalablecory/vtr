@@ -40,6 +40,22 @@ deterministic: no wall clock, no OS randomness, no threads.
   zero virtual time.
 - Wall-clock pacing (a simulation runs as fast as the host does).
 
+## Known hazards
+
+- A `segment` is a hub: every frame visits every port (each filters by MAC), O(ports)
+  per frame.
+- A `stream` has no backpressure: a write completes at once and its bytes wait in the
+  peer's receive buffer, which grows without bound, and a read erases from its front
+  (O(buffered bytes)). A test that writes much more than it reads grows memory and slows.
+- Objects made with `io_backend::make` (stream ends, datagram endpoints, segments,
+  ports) live until the backend is destroyed, so a test that opens a stream pair per
+  session grows with the number of sessions.
+
+None of these limits the 1,000-client M1 composition (`m1_sim_week`, measured
+2026-12-08: seven virtual days, 89,255 sessions, 10.5 s and 32 MiB resident, linux-clang).
+Its clients run on the native stack over one segment of 13 ports, so it makes no stream
+pairs and a fixed number of objects, and the hub costs 13 port visits per frame.
+
 ## Verification
 
 - `tests/contracts_test.cpp` (`simulation_contracts_test`): the stream (ideal and with

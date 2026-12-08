@@ -508,9 +508,12 @@ lingering-close item in section 1.
       capacity is not the limit and indirect descriptors are not adopted; mergeable
       buffers need frames over 2048 bytes, so segmentation offload first. Recorded in
       the virtio README.
-- [ ] simulation: the segment is a hub (O(ports) per frame), streams have no
+- [x] simulation: the segment is a hub (O(ports) per frame), streams have no
       backpressure, `make()` objects are never freed: fix what limits the 1,000-client
-      composition test.
+      composition test. Done 2026-12-08: measured, none limits it (`m1_sim_week`: 7
+      virtual days, 89,255 sessions, 10.5 s, 32 MiB resident): its clients use the
+      native stack over one 13-port segment, so it makes no stream pairs and a fixed set
+      of objects. The three are recorded as known hazards in the simulation README.
 - [ ] Benchmarks that are tokens (`core_bench`, `pools_bench`, `getrandom_bench`,
       `mmap_bench`, `telemetry_bench`): one loop each. Replace with benchmarks of the
       operations callers pay for; the harness reports the median of repeated runs and
