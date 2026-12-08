@@ -596,7 +596,16 @@ lingering-close item in section 1.
       empty pool). Not modelled: the image's default frame allocator behind the
       fallback, which panics when exhausted (the classes are sized so no fallback
       happens: `m1_sim_exhaustion` requires none).
-- [ ] Coverage rerun after the above; uncovered error paths get a test or a reason.
+- [x] Coverage rerun after the above; uncovered error paths get a test or a reason.
+      Done 2026-12-08: `research/coverage.md` has the new table (all: 94.4% of 10843
+      lines, from 92.7%; functions and branches fell, which it explains: they count
+      template instantiations that only failure tests run). Forked test children now
+      write their profiles (`vtr::testing::exit_child`). The rerun's uncovered paths got
+      tests in mDNS (empty pool: found the responder claiming its name with no probe
+      sent, fixed), netstack (full UDP queue, empty reassembly pool), HTTP streaming
+      (short Content-Length, trailers in a second buffer, a starved response stream) and
+      DHCP (unanswered REQUESTs, an ACK of a broadcast, multicast or zero address); the
+      rest have reasons there.
 
 ## 7. Comments and documents
 
