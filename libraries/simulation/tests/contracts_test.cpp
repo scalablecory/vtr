@@ -107,11 +107,34 @@ TEST_CASE("sim: datagram contract") {
   CHECK(r.ok());
 }
 
-TEST_CASE("sim: packet contract") {
+// The packet contract, one test case per contract case.
+TEST_CASE("sim: packet contract: a unicast address and an MTU of at least 1500") {
   packet_fixture f;
-  auto r = io::testing::run_packet_contract(f);
+  auto r = io::testing::run_packet_case(f, "identity");
   print(r);
   CHECK(r.ok());
+}
+TEST_CASE("sim: packet contract: transmitted frames reach the link unchanged") {
+  packet_fixture f;
+  auto r = io::testing::run_packet_case(f, "transmit");
+  print(r);
+  CHECK(r.ok());
+}
+TEST_CASE("sim: packet contract: frames from the link are received unchanged") {
+  packet_fixture f;
+  auto r = io::testing::run_packet_case(f, "receive");
+  print(r);
+  CHECK(r.ok());
+}
+TEST_CASE("sim: packet contract: a canceled receive returns its buffer; receiving goes on") {
+  packet_fixture f;
+  auto r = io::testing::run_packet_case(f, "cancel_receive");
+  print(r);
+  CHECK(r.ok());
+}
+TEST_CASE("sim: packet contract: an unknown case name is reported, not passed") {
+  packet_fixture f;
+  CHECK(!io::testing::run_packet_case(f, "no such case").ok());
 }
 
 TEST_CASE("sim: virtual clock contract") {

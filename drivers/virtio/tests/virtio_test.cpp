@@ -118,41 +118,66 @@ TEST_CASE("virtio: initializes, negotiates VERSION_1 and MAC, and fills the rece
   CHECK_EQ(v.rx_pool.available(), 160u);
 }
 
-TEST_CASE("virtio: initialization failures release what they took; no MAC feature") {
-  // A device without queues, too little memory for a ring, too few receive buffers.
+TEST_CASE("virtio: a device without queues fails initialization, never DRIVER_OK") {
   sim_net_device::options noq;
   noq.queue_max = 0;
   fixture a(noq);
   CHECK(!a.ok);
   CHECK(!a.dev.driver_ok());
-  fixture b({}, 1); // a one-entry ring cannot hold a two-descriptor chain
+}
+
+TEST_CASE("virtio: a ring too small for a two-descriptor chain fails initialization") {
+  fixture b({}, 1);
   CHECK(!b.ok);
-  {
-    sim_net_device dev;
-    host_dma dma;
-    fixed_buffer_pool<2048, 4> few;
-    driver d;
-    virtio::net_config c;
-    c.queue_size = 64; // 32 receive slots, 4 buffers
-    auto r = d.init(dev, dma, dma_memory, few, c);
-    CHECK(!r && r.error() == virtio::init_error::no_buffers);
-    CHECK_EQ(few.available(), 4u);
-  }
-  // Without VIRTIO_NET_F_MAC the driver picks a locally administered address (5.1.4.2).
+  CHECK(!b.dev.driver_ok());
+}
+
+TEST_CASE("virtio: initialization without enough receive buffers releases what it took") {
+  sim_net_device dev;
+  host_dma dma;
+  fixed_buffer_pool<2048, 4> few;
+  driver d;
+  virtio::net_config c;
+  c.queue_size = 64; // 32 receive slots, 4 buffers
+  auto r = d.init(dev, dma, dma_memory, few, c);
+  CHECK(!r && r.error() == virtio::init_error::no_buffers);
+  CHECK_EQ(few.available(), 4u);
+  CHECK(!dev.driver_ok());
+}
+
+TEST_CASE("virtio: without the MAC feature the driver uses a local address (VIRTIO 1.2 5.1.4.2)") {
   sim_net_device::options nomac;
   nomac.features &= ~virtio::feature::net_mac;
   fixture m(nomac);
   REQUIRE(m.ok);
   CHECK(m.drv.mac() == io::mac_address{{0x02, 0x76, 0x74, 0x72, 0x00, 0x00}});
+  CHECK(!m.drv.mac().is_multicast());
 }
 
-TEST_CASE("virtio: passes the packet device contract") {
+namespace {
+bool contract_case(const char* name) {
   fixture f;
-  REQUIRE(f.ok);
-  auto r = io::testing::run_packet_contract(f);
+  if (!f.ok)
+    return false;
+  auto r = io::testing::run_packet_case(f, name);
   if (!r.ok())
     std::fprintf(stderr, "  case %s: %s (line %d)\n", r.suite_case, r.expr, r.line);
-  CHECK(r.ok());
+  return r.ok();
+}
+} // namespace
+
+// The shared packet contract, one test case per contract case.
+TEST_CASE("virtio: contract: a unicast address and an MTU of at least 1500") {
+  CHECK(contract_case("identity"));
+}
+TEST_CASE("virtio: contract: transmitted frames reach the device unchanged") {
+  CHECK(contract_case("transmit"));
+}
+TEST_CASE("virtio: contract: frames from the device are received unchanged") {
+  CHECK(contract_case("receive"));
+}
+TEST_CASE("virtio: contract: a canceled receive returns its buffer; receiving goes on") {
+  CHECK(contract_case("cancel_receive"));
 }
 
 namespace {
