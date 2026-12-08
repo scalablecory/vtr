@@ -1,32 +1,82 @@
+#include <cstring>
 #include <vtr/ethernet/ethernet.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
 using namespace vtr::time;
 
-TEST_CASE("ethernet: frame and ARP codecs round-trip; bad input is rejected") {
+namespace {
+const io::mac_address mac1{{2, 0, 0, 0, 0, 1}};
+const io::mac_address mac2{{2, 0, 0, 0, 0, 2}};
+const ethernet::arp_packet sample_arp{ethernet::arp_op::reply, mac1,
+                                      io::ipv4_address::from_octets(10, 0, 0, 1), mac2,
+                                      io::ipv4_address::from_octets(10, 0, 0, 2)};
+} // namespace
+
+TEST_CASE("ethernet: frame and ARP codecs round-trip") {
   std::byte f[64]{};
-  ethernet::header h{io::mac_address::broadcast(), {{2, 0, 0, 0, 0, 1}}, ethernet::type_arp};
-  ethernet::write(f, h);
-  ethernet::arp_packet a{ethernet::arp_op::request,
-                         {{2, 0, 0, 0, 0, 1}},
-                         io::ipv4_address::from_octets(10, 0, 0, 1),
-                         {},
-                         io::ipv4_address::from_octets(10, 0, 0, 2)};
-  ethernet::write_arp(std::span(f).subspan(14), a);
+  ethernet::write(f, {io::mac_address::broadcast(), mac1, ethernet::type_arp});
+  CHECK_EQ(load_be16(f + 12), ethernet::type_arp); // Ethernet II: a type, not a length
+  ethernet::write_arp(std::span(f).subspan(14), sample_arp);
   auto ph = ethernet::parse(f);
   REQUIRE(ph.has_value());
   CHECK(ph->destination.is_broadcast());
+  CHECK(ph->source == mac1);
   CHECK_EQ(ph->type, ethernet::type_arp);
   auto pa = ethernet::parse_arp(std::span(f).subspan(14));
   REQUIRE(pa.has_value());
-  CHECK(pa->target_ip == a.target_ip);
-  CHECK(pa->sender_mac == a.sender_mac);
-  CHECK(!ethernet::parse(std::span(f, 13)).has_value());
-  f[12] = std::byte{0x05}; // 802.3 length field
-  CHECK(!ethernet::parse(f).has_value());
-  f[14 + 7] = std::byte{9}; // bad op
-  CHECK(!ethernet::parse_arp(std::span(f).subspan(14)).has_value());
+  CHECK(pa->op == sample_arp.op);
+  CHECK(pa->sender_mac == sample_arp.sender_mac);
+  CHECK(pa->sender_ip == sample_arp.sender_ip);
+  CHECK(pa->target_mac == sample_arp.target_mac);
+  CHECK(pa->target_ip == sample_arp.target_ip);
+  // The fixed fields RFC 826 defines for Ethernet and IPv4.
+  CHECK_EQ(load_be16(f + 14), 1);                   // hardware: Ethernet
+  CHECK_EQ(load_be16(f + 16), ethernet::type_ipv4); // protocol: IPv4
+  CHECK_EQ(std::to_integer<int>(f[18]), 6);
+  CHECK_EQ(std::to_integer<int>(f[19]), 4);
+}
+
+TEST_CASE("ethernet: an IPv4 group maps to 01:00:5e and its low 23 bits (RFC 1112 6.4)") {
+  auto m = io::mac_address::for_ipv4_multicast(io::ipv4_address::from_octets(239, 255, 255, 250));
+  CHECK(m == io::mac_address{{0x01, 0x00, 0x5e, 0x7f, 0xff, 0xfa}}); // the 24th bit dropped
+  m = io::mac_address::for_ipv4_multicast(io::ipv4_address::from_octets(224, 128, 0, 251));
+  CHECK(m == io::mac_address{{0x01, 0x00, 0x5e, 0x00, 0x00, 0xfb}});
+  CHECK(m.is_multicast());
+}
+
+TEST_CASE("ethernet: a frame shorter than its header is rejected") {
+  std::byte f[64]{};
+  ethernet::write(f, {mac2, mac1, ethernet::type_ipv4});
+  CHECK(ethernet::parse(std::span(f, 14)).has_value());
+  for (std::size_t n = 0; n < 14; ++n)
+    CHECK(!ethernet::parse(std::span(f, n)).has_value());
+}
+
+TEST_CASE("ethernet: 802.3 frames (a length, not a type) are rejected") {
+  std::byte f[64]{};
+  ethernet::write(f, {mac2, mac1, ethernet::type_ipv4});
+  for (std::uint16_t v : {std::uint16_t{0x0005}, std::uint16_t{0x05dc}, std::uint16_t{0x05ff}}) {
+    store_be16(f + 12, v);
+    CHECK(!ethernet::parse(f).has_value());
+  }
+  store_be16(f + 12, 0x0600); // the first type value
+  CHECK(ethernet::parse(f).has_value());
+}
+
+TEST_CASE("ethernet: ARP that is short, not Ethernet/IPv4 or of an unknown op is rejected") {
+  std::byte p[28]{};
+  ethernet::write_arp(p, sample_arp);
+  REQUIRE(ethernet::parse_arp(p).has_value());
+  CHECK(!ethernet::parse_arp(std::span(p, 27)).has_value());
+  // Each fixed field and the op, changed one at a time.
+  for (std::size_t at :
+       {std::size_t{1}, std::size_t{3}, std::size_t{4}, std::size_t{5}, std::size_t{7}}) {
+    std::byte q[28];
+    std::memcpy(q, p, sizeof q);
+    q[at] ^= std::byte{0x08};
+    CHECK(!ethernet::parse_arp(q).has_value());
+  }
 }
 
 TEST_CASE("ethernet: neighbor cache resolves, expires, retries and evicts") {
