@@ -6,6 +6,9 @@
 #include <vtr/sync/sync.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include <coroutine>
+#include <cstdlib>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -225,4 +228,85 @@ TEST_CASE("sync: event and semaphore waits are cancelable") {
   CHECK(r2.has_value());
   CHECK(!r3 && r3.error() == io::error::canceled);
   CHECK_EQ(left, 2u); // the canceled waiter consumed nothing
+}
+
+namespace {
+// Driven by hand so the test can destroy a waiter's frame after it was woken and before
+// the executor resumed it.
+struct manual {
+  struct promise_type {
+    manual get_return_object() noexcept {
+      return {std::coroutine_handle<promise_type>::from_promise(*this)};
+    }
+    std::suspend_never initial_suspend() noexcept { return {}; }
+    std::suspend_always final_suspend() noexcept { return {}; }
+    void return_void() noexcept {}
+    void unhandled_exception() noexcept { std::abort(); }
+  };
+  std::coroutine_handle<promise_type> h;
+};
+
+manual takes_permit(sync::semaphore& s, bool* got) {
+  if (co_await s.acquire())
+    *got = true;
+}
+manual receives(sync::channel<int, 2>& ch, std::optional<int>* out) {
+  *out = co_await ch.receive();
+}
+manual waits(sync::event& ev, bool* woke) {
+  (void)co_await ev.wait();
+  *woke = true;
+}
+} // namespace
+
+TEST_CASE("sync: a waiter destroyed after it was woken leaks nothing") {
+  env e;
+  // Semaphore: the released unit was handed to a waiter whose frame is destroyed before it
+  // runs. It used to be lost (and the executor resumed the freed frame); it passes on.
+  sync::semaphore sem(e.ex, 0);
+  bool got_a = false, got_b = false;
+  auto a = takes_permit(sem, &got_a);
+  auto b = takes_permit(sem, &got_b);
+  sem.release();
+  a.h.destroy(); // granted, posted, never run
+  CHECK_EQ(e.ex.run_ready(8), 1u);
+  CHECK(!got_a);
+  CHECK(got_b); // the unit went to the next waiter
+  b.h.destroy();
+  CHECK_EQ(sem.available(), 0u);
+  auto d = takes_permit(sem, &got_a);
+  sem.release();
+  d.h.destroy(); // granted with no other waiter: back to the count
+  CHECK_EQ(sem.available(), 1u);
+  CHECK(!got_a);
+  CHECK(!e.ex.has_ready());
+
+  // Channel: a value handed to a receiver destroyed before it ran goes to the next one, or
+  // back to the front of the channel.
+  sync::channel<int, 2> ch(e.ex);
+  std::optional<int> r1, r2;
+  auto x = receives(ch, &r1);
+  auto y = receives(ch, &r2);
+  CHECK(ch.try_send(7));
+  x.h.destroy();
+  CHECK_EQ(e.ex.run_ready(8), 1u);
+  CHECK(r2 == 7);
+  y.h.destroy();
+  auto z = receives(ch, &r1);
+  CHECK(ch.try_send(8));
+  z.h.destroy();
+  CHECK(!e.ex.has_ready());
+  CHECK_EQ(ch.size(), 1u);
+  CHECK(ch.try_send(9));
+  CHECK(ch.try_receive() == 8); // order kept: it was the oldest
+  CHECK(ch.try_receive() == 9);
+
+  // Event: a woken waiter destroyed before it ran is simply forgotten.
+  sync::event ev(e.ex);
+  bool woke = false;
+  auto w = waits(ev, &woke);
+  ev.set();
+  w.h.destroy();
+  CHECK_EQ(e.ex.run_ready(8), 0u);
+  CHECK(!woke);
 }

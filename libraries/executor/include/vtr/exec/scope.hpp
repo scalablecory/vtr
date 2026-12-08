@@ -12,7 +12,10 @@ public:
   explicit task_scope(executor& ex) noexcept : ex_(&ex) {}
   task_scope(const task_scope&) = delete;
   task_scope& operator=(const task_scope&) = delete;
-  ~task_scope() { VTR_ASSERT(live_ == 0); }
+  ~task_scope() {
+    VTR_ASSERT(live_ == 0);
+    ex_->unpost(joiner_); // the joiner's frame went away after the last child ended
+  }
 
   [[nodiscard]] io::cancel_token token() noexcept { return cancel_.token(); }
   void cancel() noexcept { cancel_.request_cancel(); }

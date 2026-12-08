@@ -15,7 +15,10 @@ Header-only, portable; depends only on `executor`. Freestanding-clean.
 
 ## Ownership and lifetime
 Waiters are intrusive nodes in the awaiting frames; destroying a waiting coroutine removes
-its node. A channel owns queued values; destroying it destroys them.
+its node, from the wait list or, if it was already woken, from the executor's ready
+queue. A semaphore unit handed to such a waiter goes to the next waiter. A channel value
+handed to it goes to the next receiver or back to the front of the channel. A channel owns
+queued values; destroying it destroys them.
 
 ## Cancellation
 Every wait takes an `io::cancel_token`. A canceled semaphore wait acquires nothing; a

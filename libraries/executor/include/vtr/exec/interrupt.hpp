@@ -82,6 +82,7 @@ public:
       w_.unregister();
       if (w_.src->waiters_[w_.line] == &w_)
         w_.src->clear_waiter(w_.line);
+      w_.src->ex_->unpost(w_.node); // destroyed after it fired, before it ran
     }
     bool await_ready() noexcept {
       auto& s = *w_.src;

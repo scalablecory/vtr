@@ -254,11 +254,21 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       unchanged within run-to-run noise (±6%); the gain is bounded, O(1) frame storage,
       not speed. The DHCP client stays on the platform default: the compositions build it
       before the app.
-- [ ] **Destroyed waiters.** A waiter already posted to the ready queue, or a slot in the
+- [x] **Destroyed waiters.** A waiter already posted to the ready queue, or a slot in the
       `completed` state of `slot_awaiter`, whose coroutine frame is destroyed leaves a
       dangling node or a leaked slot, buffer or permit (executor, sync). Make destruction
       safe or assert and document the contract; `when_all` leaks its children if never
-      awaited.
+      awaited. Done 2026-12-07: destruction is safe. `executor::unpost` takes back a
+      posted node, and every awaiter that posts one calls it in its destructor (sleep,
+      yield, interrupt, scope join, sync waiters). A node destroyed while queued, or
+      posted twice, asserts. A woken semaphore waiter passes its unit on; a woken channel
+      receiver gives its value back to the front of the channel. `slot_awaiter` frees a
+      completed slot it never consumed. A `when_all` that is never awaited frees its
+      children. Tests: `executor: a coroutine destroyed after it was woken is not
+      resumed`, `executor: posting a node twice is refused`, `sync: a waiter destroyed
+      after it was woken leaks nothing`, `coro: a when_all never awaited frees its
+      children`, the deferred case in `async-io: slot awaiter ...`, and `core: intrusive
+      queue knows its members ...`.
 - [ ] **Compile-time choices that are hard-coded.** `cc_type = reno` (`tcp.hpp:317`)
       although the header claims selection; `loop_config` not overridable
       (`event_loop.hpp:36`). Make the choice real or delete the claim.

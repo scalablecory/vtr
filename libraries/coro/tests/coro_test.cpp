@@ -193,3 +193,16 @@ TEST_CASE("coro: when_all resumes parent after the last child") {
   CHECK_EQ(counter, 3);
   CHECK(done);
 }
+
+TEST_CASE("coro: a when_all never awaited frees its children") {
+  // The children's frames (and the tasks they hold) leaked: nothing ever destroyed them.
+  vtr::fixed_frame_pool<2048, 4> pool;
+  owner o{&pool, 1};
+  int out = 0;
+  {
+    auto all = vtr::when_all(o.outer(&out), o.inner());
+    CHECK(pool.in_use() >= 1u); // two, or one where clang -O2 elides inner()'s (HALO)
+  }
+  CHECK_EQ(pool.in_use(), 0u);
+  CHECK_EQ(out, 0); // never ran
+}

@@ -53,8 +53,25 @@ struct when_all_awaiter {
   // One extra count is held while starting children, so a child that finishes during
   // start-up can never resume the parent while this loop still touches the awaiter.
   when_all_state state{N + 1, {}};
+  bool started = false;
+
+  when_all_awaiter(std::array<when_all_child, N> c) noexcept : children(c) {}
+  when_all_awaiter(const when_all_awaiter&) = delete;
+  when_all_awaiter& operator=(const when_all_awaiter&) = delete;
+  // Never awaited: the children never ran, and their frames are freed here. Awaited: each
+  // child freed its own frame when it finished. Destroying the parent while children still
+  // run (they would resume it) is a contract violation.
+  ~when_all_awaiter() {
+    if (!started) {
+      for (auto& c : children)
+        c.h.destroy();
+      return;
+    }
+    VTR_ASSERT(state.remaining == 0);
+  }
   bool await_ready() noexcept { return N == 0; }
   bool await_suspend(std::coroutine_handle<> parent) noexcept {
+    started = true;
     state.parent = parent;
     for (auto& c : children)
       c.h.promise().state = &state;
@@ -69,8 +86,8 @@ struct when_all_awaiter {
 } // namespace detail
 
 template <class... T>
-auto when_all(task<T>... tasks) {
-  return detail::when_all_awaiter<sizeof...(T)>{{detail::when_all_run(std::move(tasks))...}};
+detail::when_all_awaiter<sizeof...(T)> when_all(task<T>... tasks) {
+  return {{detail::when_all_run(std::move(tasks))...}};
 }
 
 } // namespace vtr

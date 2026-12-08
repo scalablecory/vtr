@@ -2,6 +2,10 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased (phase 6c, milestone M1c)
+
+- `intrusive_queue::remove` and `queue_hook::queued()`: the last element points at an end marker instead of null, so whether an element is queued is a field read.
+
 ## 0.2.0 (2026-12-07, milestone M1b)
 
 - Preview: meets the M1b release criteria ([milestones](../../plan/milestones.md#m1b-definition)): standalone build, tests on GCC, Clang and ASan, example, benchmark, README, footprint gate.

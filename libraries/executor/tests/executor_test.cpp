@@ -3,7 +3,10 @@
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include <cstdlib>
 #include <string>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <vector>
 
 using namespace vtr;
@@ -247,4 +250,78 @@ TEST_CASE("executor: interrupts raised from another thread are never lost") {
   stop = true;
   t.join();
   CHECK_EQ(seen.size(), 1000u);
+}
+
+namespace {
+// A coroutine the test drives by hand: it runs at once, and the test destroys it while it
+// is suspended (as an owner that abandons a task would).
+struct manual {
+  struct promise_type {
+    manual get_return_object() noexcept {
+      return {std::coroutine_handle<promise_type>::from_promise(*this)};
+    }
+    std::suspend_never initial_suspend() noexcept { return {}; }
+    std::suspend_always final_suspend() noexcept { return {}; }
+    void return_void() noexcept {}
+    void unhandled_exception() noexcept { std::abort(); }
+  };
+  std::coroutine_handle<promise_type> h;
+};
+
+manual sleeps(exec::executor& ex, duration d, bool* ran) {
+  co_await ex.sleep_for(d);
+  *ran = true;
+}
+manual yields(exec::executor& ex, bool* ran) {
+  co_await ex.yield();
+  *ran = true;
+}
+} // namespace
+
+TEST_CASE("executor: a coroutine destroyed after it was woken is not resumed") {
+  // Its schedule node sat in the ready queue inside a freed frame: the executor resumed
+  // freed memory (ASan: heap-use-after-free). The awaiter now takes it back.
+  env e;
+  bool ran = false;
+  auto s = sleeps(e.ex, milliseconds(1), &ran);
+  e.w.wait(e.ex.next_timer());
+  CHECK_EQ(e.ex.fire_timers(), 1u); // posted, not yet run
+  CHECK(e.ex.has_ready());
+  s.h.destroy();
+  CHECK(!e.ex.has_ready());
+  CHECK_EQ(e.ex.run_ready(8), 0u);
+  CHECK(!ran);
+
+  auto y = yields(e.ex, &ran);
+  CHECK(e.ex.has_ready());
+  y.h.destroy();
+  CHECK_EQ(e.ex.run_ready(8), 0u);
+  CHECK(!ran);
+
+  // The others in the queue keep their order.
+  bool a = false, b = false;
+  auto ya = yields(e.ex, &a);
+  auto yd = yields(e.ex, &ran);
+  auto yb = yields(e.ex, &b);
+  yd.h.destroy();
+  CHECK_EQ(e.ex.run_ready(8), 2u);
+  CHECK(a && b && !ran);
+  ya.h.destroy();
+  yb.h.destroy();
+}
+
+TEST_CASE("executor: posting a node twice is refused") {
+  // A double post resumed the coroutine twice, the second time after it had moved on.
+  const ::pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    env e;
+    exec::schedule_node n;
+    e.ex.post(n);
+    e.ex.post(n); // panics
+    ::_exit(0);
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(!(WIFEXITED(status) && WEXITSTATUS(status) == 0));
 }

@@ -80,9 +80,15 @@ private:
 };
 
 // Singly linked FIFO hook.
+// The last element of a queue points here rather than at null, so whether an element is
+// queued is a field read: next_in_queue is null exactly when it is in no queue.
 struct queue_hook {
   queue_hook* next_in_queue = nullptr;
+  [[nodiscard]] bool queued() const noexcept { return next_in_queue != nullptr; }
 };
+namespace detail {
+inline constinit queue_hook queue_end_node{}; // never written: only its address is used
+}
 
 template <class T, class Hook = queue_hook>
 class intrusive_queue {
@@ -90,7 +96,7 @@ public:
   [[nodiscard]] bool empty() const noexcept { return head_ == nullptr; }
   void push(T& v) noexcept {
     Hook* h = &static_cast<Hook&>(v);
-    h->next_in_queue = nullptr;
+    h->next_in_queue = end();
     if (tail_)
       tail_->next_in_queue = h;
     else
@@ -101,11 +107,32 @@ public:
     Hook* h = head_;
     if (!h)
       return nullptr;
-    head_ = static_cast<Hook*>(h->next_in_queue);
+    head_ = next(h);
     if (!head_)
       tail_ = nullptr;
     h->next_in_queue = nullptr;
     return &static_cast<T&>(*h);
+  }
+  // Unlinks `v` if it is queued: O(n), for the rare path (an element whose owner is
+  // destroyed while it waits). False if it was not in the queue.
+  bool remove(T& v) noexcept {
+    Hook* target = &static_cast<Hook&>(v);
+    if (!target->queued())
+      return false;
+    Hook* prev = nullptr;
+    for (Hook* h = head_; h; prev = h, h = next(h)) {
+      if (h != target)
+        continue;
+      if (prev)
+        prev->next_in_queue = h->next_in_queue; // the end marker too
+      else
+        head_ = next(h);
+      if (tail_ == h)
+        tail_ = prev;
+      h->next_in_queue = nullptr;
+      return true;
+    }
+    return false;
   }
   // Moves all elements out (for draining a snapshot while new ones may be pushed).
   intrusive_queue take() noexcept {
@@ -117,6 +144,11 @@ public:
   }
 
 private:
+  static queue_hook* end() noexcept { return &detail::queue_end_node; }
+  static Hook* next(Hook* h) noexcept {
+    queue_hook* n = h->next_in_queue;
+    return n == end() ? nullptr : static_cast<Hook*>(n);
+  }
   Hook* head_ = nullptr;
   Hook* tail_ = nullptr;
 };

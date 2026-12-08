@@ -22,7 +22,9 @@ Header-only, portable: hosted, freestanding (compiled in the native probe) and s
 
 ## Ownership and lifetime
 Schedule nodes and timers live in the awaiting frames. Destroying a sleeping task disarms
-its timer. Spawned tasks own themselves; scopes must be joined before they are destroyed.
+its timer. Destroying a task that was woken but has not yet run takes its node back out of
+the ready queue (`executor::unpost`). A schedule node destroyed while queued, or posted
+twice, panics. Spawned tasks own themselves; scopes must be joined before they are destroyed.
 
 ## Cancellation
 Sleeps, interrupt waits and scope members take `io::cancel_token`s and return

@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- Fix: `slot_awaiter` destroyed after its slot completed but before its coroutine resumed (a backend that defers resumption) leaked the slot and its buffer; it now frees them.
 - `write_all` and `send_owned` take `vtr::use_frames` first to allocate their frames from a resource.
 - `io::after_failed_accept(error)`: what an accept loop does after a failure (stop, retry at once, back off).
 - `vtr/io/testing/failing.hpp`: a datagram socket, stream and listener whose every operation fails, for testing that retry loops suspend on failure.

@@ -7,8 +7,10 @@
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include <coroutine>
 #include <deque>
 #include <string_view>
+#include <vector>
 
 using namespace vtr::io;
 
@@ -91,13 +93,19 @@ struct toy_backend {
   toy_ops::table_type table;
   std::deque<std::pair<op_id, std::int64_t>> ready;
   int cancels = 0;
+  bool defer = false; // record completions now, resume later (as an executor would)
+  std::vector<std::coroutine_handle<>> deferred;
   bool poll() {
     bool any = false;
     while (!ready.empty()) {
       auto [id, r] = ready.front();
       ready.pop_front();
-      if (auto h = table.complete(id, r))
-        h.resume();
+      if (auto h = table.complete(id, r)) {
+        if (defer)
+          deferred.push_back(h);
+        else
+          h.resume();
+      }
       any = true;
     }
     return any;
@@ -168,6 +176,21 @@ TEST_CASE("async-io: slot awaiter inline, deferred, canceled and abandoned") {
   CHECK_EQ(pool.available(), 4u);
   CHECK_EQ(b.table.in_use(), 0u);
   CHECK_EQ(b.table.stats().abandoned, 1u);
+
+  // Completed but never resumed: destroyed between the completion and the resumption.
+  // The slot and its buffer leaked (the slot stayed `completed` forever).
+  b.defer = true;
+  {
+    auto t = do_op(b, pool.try_acquire(), 0, {}, &out);
+    t.handle().resume();
+    b.poll();
+    CHECK_EQ(b.deferred.size(), 1u);
+    CHECK_EQ(b.table.in_use(), 1u);
+  } // frame destroyed here
+  b.deferred.clear();
+  CHECK_EQ(b.table.in_use(), 0u);
+  CHECK_EQ(pool.available(), 4u);
+  CHECK_EQ(b.cancels, 2); // nothing to cancel
 }
 
 TEST_CASE("async-io: addresses") {

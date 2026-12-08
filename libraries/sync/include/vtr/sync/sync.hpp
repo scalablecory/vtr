@@ -66,12 +66,17 @@ public:
     while (wake_one()) {
     }
   }
-  // For awaiters destroyed while queued (abandoned coroutine).
+  // For awaiters destroyed before they ran (abandoned coroutine): still queued here, or
+  // already woken and posted to the executor, whose node is taken back.
   static void abandon(waiter& w) noexcept {
     w.unregister();
     if (w.queued())
       intrusive_list<waiter, waiter_hook>::erase(w);
+    if (w.owner)
+      w.owner->ex_->unpost(w.node);
   }
+  // Woken (granted or canceled) and not yet resumed.
+  [[nodiscard]] static bool woken_not_run(const waiter& w) noexcept { return w.node.queued(); }
 
 private:
   static void on_cancel(io::cancel_registration* r) noexcept {
@@ -148,6 +153,13 @@ public:
     semaphore* s;
     io::cancel_token t;
     awaiter(semaphore* sem, io::cancel_token tok) noexcept : s(sem), t(tok) {}
+    awaiter(awaiter&&) = delete;
+    // A unit handed to this waiter that its coroutine will never take passes on (to the
+    // next waiter, or back to the count), so a destroyed waiter cannot leak it.
+    ~awaiter() {
+      if (w.granted && wait_list::woken_not_run(w))
+        s->release();
+    }
     bool await_ready() noexcept { return s->try_acquire(); }
     bool await_suspend(std::coroutine_handle<> h) noexcept { return s->waiters_.enqueue(w, h, t); }
     io::result<void> await_resume() noexcept {
@@ -306,7 +318,15 @@ public:
     std::optional<T> out;
     receive_awaiter(channel* ch, io::cancel_token tok) noexcept : c(ch), t(tok) {}
     receive_awaiter(const receive_awaiter&) = delete;
-    ~receive_awaiter() { wait_list::abandon(w); }
+    // A value handed to this receiver that its coroutine will never take goes to the next
+    // receiver, or back to the front of the channel (it was the oldest); it is dropped
+    // only if the channel has filled since and has no room.
+    ~receive_awaiter() {
+      const bool given = w.granted && wait_list::woken_not_run(w) && out.has_value();
+      wait_list::abandon(w);
+      if (given)
+        c->give_back(std::move(*out));
+    }
     bool await_ready() noexcept {
       if (c->count_ > 0) { // no receiver waits while there are values
         out = c->try_receive();
@@ -335,6 +355,17 @@ private:
   void push(T v) noexcept {
     ::new (static_cast<void*>(slot(tail_))) T(std::move(v));
     tail_ = (tail_ + 1) % N;
+    ++count_;
+  }
+  void give_back(T&& v) noexcept {
+    if (waiter* w = receivers_.wake_one()) {
+      *static_cast<receive_waiter*>(w)->out = std::move(v);
+      return;
+    }
+    if (count_ == N)
+      return; // full since: dropped (destroyed here)
+    head_ = (head_ + N - 1) % N;
+    ::new (static_cast<void*>(slot(head_))) T(std::move(v));
     ++count_;
   }
   T pop() noexcept {

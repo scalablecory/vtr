@@ -36,6 +36,26 @@ TEST_CASE("core: intrusive queue fifo") {
   CHECK(t.pop() == nullptr);
 }
 
+TEST_CASE("core: intrusive queue knows its members and removes any of them") {
+  item a{1}, b{2}, c{3}, d{4};
+  vtr::intrusive_queue<item> q;
+  CHECK(!a.queued());
+  q.push(a);
+  CHECK(a.queued()); // also as the last element
+  q.push(b);
+  q.push(c);
+  CHECK(q.remove(b)); // middle
+  CHECK(!b.queued());
+  CHECK(!q.remove(b));
+  CHECK(!q.remove(d)); // never queued
+  CHECK(q.remove(c));  // the tail: pushes still append after a
+  q.push(d);
+  CHECK(q.remove(a)); // the head
+  CHECK_EQ(q.pop()->v, 4);
+  CHECK(q.empty());
+  CHECK(!d.queued());
+}
+
 TEST_CASE("core: byte order") {
   std::byte b[8]{};
   vtr::store_be32(b, 0x01020304u);

@@ -4,7 +4,8 @@
 //   - the coroutine is resumed by the backend's poll() through op_table::complete();
 //   - a cancel_token request calls Ops::cancel, which asks the backend to finish early;
 //   - destroying a suspended awaiter abandons the slot (Ops::cancel, then op_table::abandon);
-//     the slot and buffer live on until the terminal completion arrives.
+//     the slot and buffer live on until the terminal completion arrives;
+//   - destroying one whose slot completed but which never resumed frees the slot and buffer.
 //
 // Ops is a stateless policy:
 //   using backend_type; using table_type; using params_type; using result_type;
@@ -40,10 +41,17 @@ public:
   slot_awaiter& operator=(const slot_awaiter&) = delete;
 
   ~slot_awaiter() {
-    if (slot_ && slot_->state == slot_state::pending) {
-      unregister();
+    if (!slot_)
+      return;
+    unregister();
+    if (slot_->state == slot_state::pending) {
       Ops::cancel(*backend_, *slot_);
       Ops::table(*backend_).abandon(*slot_);
+    } else if (slot_->state == slot_state::completed) {
+      // Completed, but the coroutine was destroyed before it resumed (a backend that
+      // defers the resumption): the result is dropped and the slot and buffer freed.
+      slot_->buffer.reset();
+      Ops::table(*backend_).release(*slot_);
     }
   }
 

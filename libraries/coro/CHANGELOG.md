@@ -6,6 +6,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 - `frame_resource_owner` and `use_frames`: member coroutines of a class naming a resource, or free coroutines taking `use_frames` first, allocate their frames from it with no allocator argument.
 - `frame_pool_set<Pools...>`: size classes of `fixed_frame_pool`s with a counted fallback; `fixed_frame_pool::owns`, `block_count`.
+- Fix: a `when_all` that was never awaited leaked its children's frames and the tasks they held; it now frees them. Destroying the awaiter while its children still run asserts (they would resume a freed parent). The awaiter is no longer copyable.
 
 ## 0.2.0 (2026-12-07, milestone M1b)
 

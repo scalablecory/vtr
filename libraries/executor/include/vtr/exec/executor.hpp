@@ -21,8 +21,15 @@
 namespace vtr::exec {
 
 // A resumption request. Lives in an awaiter (inside the suspended coroutine's frame), so
-// queueing never allocates.
+// queueing never allocates. Contract: a node is never destroyed while posted; an awaiter
+// that may be destroyed with its node posted (its coroutine frame destroyed after it was
+// woken, before it ran) takes it back with executor::unpost in its destructor, as every
+// awaiter here does.
 struct schedule_node : queue_hook {
+  schedule_node() noexcept = default;
+  schedule_node(const schedule_node&) = delete;
+  schedule_node& operator=(const schedule_node&) = delete;
+  ~schedule_node() { VTR_ASSERT(!queued()); }
   std::coroutine_handle<> handle{};
 };
 
@@ -57,9 +64,18 @@ public:
 
   // --- ready queue -----------------------------------------------------------------
   void post(schedule_node& n) noexcept {
+    VTR_ASSERT(!n.queued()); // posted twice: the coroutine would be resumed twice
     ready_.push(n);
     if (++ready_count_ > stats_.ready_high_water)
       stats_.ready_high_water = ready_count_;
+  }
+  // Takes back a posted node that will not be resumed (its coroutine is being destroyed).
+  // O(ready queue); false if it was not posted.
+  bool unpost(schedule_node& n) noexcept {
+    if (!ready_.remove(n))
+      return false;
+    --ready_count_;
+    return true;
   }
   [[nodiscard]] bool has_ready() const noexcept { return !ready_.empty(); }
 
@@ -113,6 +129,7 @@ public:
   struct yield_awaiter {
     executor* ex;
     schedule_node node{};
+    ~yield_awaiter() { ex->unpost(node); } // destroyed while requeued
     bool await_ready() const noexcept { return false; }
     void await_suspend(std::coroutine_handle<> h) noexcept {
       node.handle = h;
@@ -136,6 +153,7 @@ public:
     ~sleep_awaiter() {
       unregister();
       ex_->disarm(*this);
+      ex_->unpost(node_); // destroyed after it fired (or was canceled), before it ran
     }
     bool await_ready() noexcept {
       if (token_.requested()) {

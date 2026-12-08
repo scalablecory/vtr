@@ -5,6 +5,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 ## Unreleased (phase 6c, milestone M1c)
 
 - Stats `timers_high_water` and `timer_arm_failures`; `timer_capacity()`. A full timer heap is now visible instead of silent.
+- Fix: a coroutine destroyed after it was woken (its node posted to the ready queue) left the node in the queue inside freed memory, and the executor later resumed it. `executor::unpost` takes a node back. The sleep, yield, interrupt and scope-join awaiters call it in their destructors. `schedule_node` asserts it is not queued when destroyed, `post` asserts a node is not posted twice, and nodes are no longer copyable.
 
 ## 0.2.0 (2026-12-07, milestone M1b)
 
