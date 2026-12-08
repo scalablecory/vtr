@@ -1085,6 +1085,107 @@ TEST_CASE("http: a connection over the limit gets 503 before it is closed") {
 }
 
 namespace {
+// A server end that records what the server did with it: bytes read before close(), and
+// whether writing was shut down first. Closing with input unread resets a TCP connection.
+struct close_watch {
+  std::size_t read = 0, read_at_close = 0;
+  bool shut = false, closed = false;
+};
+struct watched_stream {
+  sim::stream s;
+  close_watch* w = nullptr;
+  struct counting_read {
+    io::slot_awaiter<sim::stream::read_ops> a;
+    close_watch* w;
+    bool await_ready() { return a.await_ready(); }
+    template <class H>
+    auto await_suspend(H h) {
+      return a.await_suspend(h);
+    }
+    io::completion<std::size_t> await_resume() {
+      auto c = a.await_resume();
+      if (c.status)
+        w->read += *c.status;
+      return c;
+    }
+  };
+  counting_read read(vtr::lease l, io::cancel_token t = {}) { return {s.read(std::move(l), t), w}; }
+  auto write(vtr::lease l, io::cancel_token t = {}) { return s.write(std::move(l), t); }
+  io::result<void> shutdown_write() {
+    w->shut = true;
+    return s.shutdown_write();
+  }
+  void close() {
+    if (w != nullptr && !w->closed) {
+      w->closed = true;
+      w->read_at_close = w->read;
+    }
+    s.close();
+  }
+};
+static_assert(io::byte_stream<watched_stream>);
+
+struct watched_listener {
+  using stream_type = watched_stream;
+  std::vector<watched_stream> queued;
+  io::testing::ready<io::result<watched_stream>> accept(io::cancel_token = {}) {
+    if (queued.empty())
+      return {std::unexpected(io::error::closed)};
+    watched_stream s = std::move(queued.front());
+    queued.erase(queued.begin());
+    return {std::move(s)};
+  }
+  io::ipv4_endpoint local_endpoint() const noexcept { return {}; }
+};
+
+constexpr std::string_view busy_request = "GET / HTTP/1.1\r\nHost: a\r\n\r\n";
+
+// Two connections with a limit of one; the second has sent its request before it is
+// accepted, then waits for the answer.
+task<void> rejected_after_request(fixture& f, close_watch* w, std::string* second) {
+  auto [c1, s1] = sim::make_stream_pair(f.b);
+  auto [c2, s2] = sim::make_stream_pair(f.b);
+  co_await send_text(c2, f.client_pool.try_acquire(), busy_request);
+  (void)c2.shutdown_write();
+  watched_listener l;
+  static close_watch unused;
+  l.queued.push_back({std::move(s1), &unused});
+  l.queued.push_back({std::move(s2), w});
+  co_await http::serve(l, f.ex, f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg, f.stats, 1,
+                       f.stop.token());
+  co_await read_all(f, c2, second, seconds(5));
+  c1.close();
+}
+} // namespace
+
+TEST_CASE("http: a rejected connection whose request arrived is closed gracefully") {
+  // The accept loop wrote the 503 and closed at once, with the request unread: on TCP
+  // that close is a reset, which can reach the client before (or instead of) the 503.
+  fixture f;
+  f.cfg.lingering_rejections = 1;
+  close_watch w;
+  std::string second;
+  REQUIRE(f.run(rejected_after_request(f, &w, &second), seconds(30)));
+  CHECK(second.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
+  CHECK(w.shut);
+  CHECK(w.closed);
+  CHECK_EQ(w.read_at_close, busy_request.size()); // the request was read, not left unread
+  CHECK_EQ(f.stats.rejecting, 0u);
+  CHECK_EQ(f.stats.rejected_connections, 1u);
+}
+
+TEST_CASE("http: without lingering rejections the 503 is written and closed at once") {
+  // lingering_rejections 0 (the default) keeps the inline close: no task, no frame.
+  fixture f;
+  close_watch w;
+  std::string second;
+  REQUIRE(f.run(rejected_after_request(f, &w, &second), seconds(30)));
+  CHECK(second.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
+  CHECK(w.closed);
+  CHECK_EQ(w.read_at_close, 0u);
+}
+
+namespace {
 // Reads the response to a closing request, then reports the connection buffers in use
 // while the server lingers (the client has not closed its side yet).
 task<void> linger_buffers(fixture& f, std::string* reply, std::uint32_t* in_use) {

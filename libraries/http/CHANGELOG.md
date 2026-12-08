@@ -2,6 +2,10 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased (phase 7)
+
+- `server_config::lingering_rejections` (default 0): that many connections over `max_connections` close gracefully at once in tasks of their own, the 503 then the request drained, so a request already received does not turn the close into a reset. Stat `rejecting` counts them.
+
 ## Unreleased (phase 6c, milestone M1c)
 
 - Reads take one deadline per phase (idle wait, head, body, lingering close), armed at the first read that needs it, not one per read: a request in 30 pieces arms 6 timers where it armed 33. Chunked data is moved with `memmove`, not a byte at a time (64 KiB decode 6340 to 5750 ns). The response head stays built on the stack and copied: writing it in place took a counting pass that measured no faster.

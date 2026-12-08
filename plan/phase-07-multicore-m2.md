@@ -6,12 +6,18 @@ Libraries: `topology` (hosted provider); multicore additions to `executor`, `syn
 `allocators`; advanced `uring` features; `ntp` (SNTP).
 
 Carried from phase 6c (the M1c adversarial review's open findings, resolved in this wave)
-- [ ] HTTP: the over-capacity 503 can arrive as a reset. The accept loop writes it and
+- [x] HTTP: the over-capacity 503 can arrive as a reset. The accept loop writes it and
       closes at once; with the request already received the close resets the
       connection (RFC 9293 3.10.4). Fix: a bounded lingering close per rejection that
       does not stall accepting (a frame and a buffer under overload, or a shared
       drainer), with a test where the request arrives before the 503 and the client
-      reads the 503 and a FIN, not a reset.
+      reads the 503 and a FIN, not a reset. Done 2026-12-08:
+      `server_config::lingering_rejections` (default 0; the web app 2, in its frame and
+      timer budgets) closes that many at once in a task each, the 503 then the request
+      drained; past it, the inline close stays (README hazard). `http_test` "a rejected
+      connection whose request arrived is closed gracefully" (the request is read before
+      close, after a shutdown) and "without lingering rejections the 503 is written and
+      closed at once" (it is not, the old behaviour).
 - [ ] Web-app test builds: the discard and chargen sessions get idle and progress
       timeouts, with tests of a client that connects and goes silent.
 

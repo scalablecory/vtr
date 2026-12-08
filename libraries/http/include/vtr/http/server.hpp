@@ -54,6 +54,14 @@ struct server_config {
   // by the accept loop itself, so it is bounded by this (it normally completes at once:
   // a new connection's send buffer is empty).
   time::duration reject_timeout = time::milliseconds(100);
+  // Rejected connections that may close gracefully at once, each in a task of its own
+  // (one frame from `frames` and one timer): it writes the 503, shuts down writing and
+  // discards input for up to `reject_timeout` + `linger`, so a request already received
+  // does not turn the close into a reset (RFC 9293 3.10.4) that the client may see
+  // instead of the 503. With 0, or while that many linger, the accept loop writes the
+  // 503 itself and closes at once (the hazard in the README). Size `frames` and the
+  // timer heap for max_connections + this.
+  unsigned lingering_rejections = 0;
   // Where each connection's coroutine frames come from (the server's own, not a streaming
   // handler's): nullptr is the profile default. A frame_pool_set sized for the connections
   // makes them bounded and O(1) (see the README for frames per request).
@@ -276,6 +284,7 @@ struct server_stats {
       accept_errors = 0,             // accepts that failed (not by stop or a peer's abort)
       timer_failures = 0;            // reads and sends failed: their deadline could not be armed
   std::uint64_t active = 0;          // connections being served now
+  std::uint64_t rejecting = 0;       // rejected connections closing gracefully now
 };
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler>
@@ -1166,6 +1175,34 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
       }
       --st.active;
     }
+    // A rejected connection's graceful close (server_config::lingering_rejections): the
+    // 503, FIN, then input discarded into the reply's own buffer until the client's FIN,
+    // an error or the deadline.
+    static vtr::task<void> reject(vtr::use_frames, typename Listener::stream_type s, Timers& t,
+                                  vtr::lease reply, const server_config& cfg, server_stats& st,
+                                  io::cancel_token stop) {
+      {
+        io::linked_cancel_source src(stop);
+        typename Timers::deadline dl(t, src.source(), t.now() + cfg.reject_timeout + cfg.linger);
+        if (!dl.active())
+          ++st.timer_failures; // nothing waits without a bound: close at once
+        else {
+          auto w = co_await s.write(std::move(reply), src.token());
+          if (w.status && s.shutdown_write()) {
+            vtr::lease drain = std::move(w.buffer);
+            while (!drain.empty() && !src.token().requested()) {
+              drain.clear();
+              auto r = co_await s.read(std::move(drain), src.token());
+              if (!r.status || *r.status == 0)
+                break;
+              drain = std::move(r.buffer);
+            }
+          }
+        }
+        s.close();
+      }
+      --st.rejecting;
+    }
   };
   while (!stop.requested()) {
     auto s = co_await l.accept(stop);
@@ -1191,6 +1228,12 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
       if (reply.capacity() >= busy.size()) {
         std::memcpy(reply.append(static_cast<std::uint32_t>(busy.size())).data(), busy.data(),
                     busy.size());
+        if (stats.rejecting < cfg.lingering_rejections) {
+          ++stats.rejecting;
+          sp.spawn(
+              counted::reject({cfg.frames}, std::move(*s), t, std::move(reply), cfg, stats, stop));
+          continue;
+        }
         io::cancel_source src;
         typename Timers::deadline dl(t, src, t.now() + cfg.reject_timeout);
         if (dl.active())
@@ -1200,8 +1243,9 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
       }
       // Not always orderly: if the request has already arrived, closing with it unread
       // resets the connection (RFC 9293 3.10.4) right after the 503, and a client that
-      // processes the reset first may see ECONNRESET instead (README "Known hazards").
-      // Lingering here would stall the accept loop, which runs this inline.
+      // processes the reset first may see ECONNRESET instead. Lingering here would stall
+      // the accept loop, which runs this inline: server_config::lingering_rejections
+      // moves the close into a task of its own.
       s->close();
       continue;
     }

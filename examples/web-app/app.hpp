@@ -38,19 +38,24 @@ using namespace vtr;
 
 // HTTP connections served at once.
 inline constexpr unsigned max_http_connections = 32;
+// Connections over that limit closing gracefully at once (a 503, then their request
+// drained, so the close is not a reset); more are answered and closed at once.
+inline constexpr unsigned lingering_rejections = 2;
 // Timers the app can hold armed at once: a deadline per HTTP connection (a read or a send,
-// never both), one backoff per accept loop (HTTP and the two bulk services), the mDNS
-// responder's and the DHCP client's one each, and the compositions' own loops (link
-// monitor, lease report, counters), with room to spare. Every composition sizes its
+// never both) and per lingering rejection, one backoff per accept loop (HTTP and the two bulk
+// services), the mDNS responder's and the DHCP client's one each, and the compositions' own loops
+// (link monitor, lease report, counters), with room to spare. Every composition sizes its
 // executor's heap with `executor_timers`, so no deadline the app relies on fails to arm.
-inline constexpr std::size_t timers_needed = max_http_connections + 3 + 2 + 8;
+inline constexpr std::size_t timers_needed =
+    max_http_connections + lingering_rejections + 3 + 2 + 8;
 inline constexpr std::size_t executor_timers = 256;
 static_assert(timers_needed <= executor_timers);
 
 // Bulk sessions served at once, per service (discard, chargen).
 inline constexpr unsigned max_bulk_sessions = 2;
 
-// Coroutine frames of the HTTP connections, the bulk sessions and the mDNS responder:
+// Coroutine frames of the HTTP connections (and lingering rejections), the bulk sessions
+// and the mDNS responder:
 // fixed blocks in three size classes, O(1), sized for every connection at its deepest
 // (README: frames per request). The DHCP client, built by the composition before the app,
 // and the app's own few long-lived tasks use the platform default.
@@ -61,7 +66,8 @@ inline constexpr unsigned max_bulk_sessions = 2;
 // connection's outermost frame, holding its state); Clang 20 -O2 (the UEFI image) elides
 // the callees' frames into the caller's (HALO), so a connection is one frame of 14.5 KiB.
 // A class that is full hands its frames up to the next, so both fit.
-inline constexpr std::size_t frame_users = max_http_connections + 2 * max_bulk_sessions + 2;
+inline constexpr std::size_t frame_users =
+    max_http_connections + lingering_rejections + 2 * max_bulk_sessions + 2;
 using frame_pools =
     frame_pool_set<fixed_frame_pool<512, 4 * frame_users>, fixed_frame_pool<1024, frame_users>,
                    fixed_frame_pool<4096, frame_users>, fixed_frame_pool<16384, frame_users>>;
@@ -170,6 +176,7 @@ struct app {
         handler{&e.timers(), e.timers().now(), e.name(), &label, 0, &e, this} {
     label = responder.hostname();
     http_cfg.frames = &frame_storage;
+    http_cfg.lingering_rejections = lingering_rejections;
   }
 
   static mdns::config mdns_config(Env& e, frame_resource* frames) noexcept {
