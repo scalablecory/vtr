@@ -615,13 +615,22 @@ lingering-close item in section 1.
       rule, the PAWS rationale and hazard, the DHCP initial delay as a config field) and
       scheduled per-peer limits in phase 12; see the record's "Owner review". The
       matching work items are in sections 3 and 6.
-- [ ] Decision 0022's accepted deviations each get a test of the behaviour the record
+- [x] Decision 0022's accepted deviations each get a test of the behaviour the record
       describes (most of their matrix rows cite none): redirects ignored, source routes
       dropped, IW 10 and its configuration, the 200 ms RTO floor, MSL and TIME-WAIT
       reclaim, `min_mss`, ICMP soft errors, the ephemeral port range, one gateway.
 - [ ] `examples/web-app/README.md`: performance table rerun on a quiet machine, with
       the load recorded; soak status stated as it is (the last run covers 0.55 h).
 - [x] Minor API hygiene found in passing: `intrusive_queue::push` without a double-push
+      Done 2026-12-08: new `tcp_test` "deviation:" cases (a first flight of 10
+      segments, and of 4 with `initial_window` 4; an RTO of exactly `rto_min` after a
+      zero RTT, 200 ms and 50 ms; TIME-WAIT ends at 60 s and not before; an unreachable
+      in ESTABLISHED neither aborts nor errors until the timeout, which reports it) and
+      `dhcp_test` "of several routers offered, the first is the one gateway". Redirects,
+      source routes, `min_mss`, TIME-WAIT reclaim and the port range had tests; every
+      matrix row of these deviations (RFC 5681 4, RFC 6298 9, RFC 9293 61 and 105, RFC
+      1122 87 and 90, RFC 2132 4) now cites one. Mutations (TIME-WAIT 120 s, a hard
+      error aborting when established) fail them.
       assert, `endian` helpers not `constexpr`, `chain.hpp` uses `std::min` without
       `<algorithm>`, `lease::borrow` truncates to 32 bits, `basic_slice` moved-from keeps
       its size, `instant::min()` returns 0, `validate()` in `entry.cpp` uses bare

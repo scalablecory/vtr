@@ -2345,3 +2345,63 @@ TEST_CASE("tcp: peer: two answers to one keep-alive probe change nothing") {
   CHECK(p.out().empty());
   CHECK(p.c.current() == tcp::state::established);
 }
+
+// --- The accepted deviations of decision 0022, each as the record describes it ----------
+
+TEST_CASE("tcp: deviation: the initial window is 10 segments, and initial_window sets it") {
+  for (const std::uint32_t iw : {10u, 4u}) {
+    tcp::config cfg = test_config(); // MSS 1000
+    cfg.initial_window = iw;
+    harness h(cfg, cfg, 32768, 32768, 32768);
+    h.connect();
+    CHECK_EQ(h.c[0].cwnd(), iw * 1000u);
+    h.w.q.clear();
+    const auto before = h.data_segments[0];
+    const auto data = pattern(20000, 5);
+    h.c[0].write(data);
+    h.flush(0); // the first flight, before any ACK
+    CHECK_EQ(h.data_segments[0] - before, std::uint64_t{iw});
+  }
+}
+
+TEST_CASE("tcp: deviation: the RTO floor is 200 ms, and rto_min sets it") {
+  for (const auto floor : {milliseconds(200), milliseconds(50)}) {
+    tcp::config cfg = test_config();
+    cfg.rto_min = floor;
+    scripted p(cfg);
+    p.active(); // an RTT sample of zero from the handshake
+    p.c.write(std::span(zeros, 100));
+    const instant sent = p.now;
+    REQUIRE(p.out().size() == 1u);
+    CHECK((p.c.next_deadline() - sent) == floor);
+  }
+}
+
+TEST_CASE("tcp: deviation: TIME-WAIT lasts 2 MSL, 60 s (MSL 30 s)") {
+  scripted p;
+  p.active();
+  p.c.shutdown_write();
+  (void)p.out();
+  p.in(FIN | ACK, 5001, 1002); // acknowledges our FIN and closes theirs
+  (void)p.out();
+  REQUIRE(p.c.current() == tcp::state::time_wait);
+  (void)p.wait(seconds(60) - nanoseconds(1));
+  CHECK(p.c.current() == tcp::state::time_wait);
+  (void)p.wait(nanoseconds(1));
+  CHECK(p.c.current() == tcp::state::closed);
+}
+
+TEST_CASE("tcp: deviation: ICMP unreachable is a soft error once synchronized") {
+  // In SYN-SENT a hard error aborts (tested at the stack level, RFC 5927); established,
+  // the same error is only remembered and reported if the connection times out.
+  scripted p;
+  p.data_in_flight();
+  CHECK(p.c.on_icmp_error(io::error::connection_refused, true, tcp::seq{1001}));
+  CHECK(p.c.current() == tcp::state::established);
+  CHECK(!p.c.error().has_value());
+  // The retransmissions go unanswered until the connection gives up.
+  for (int i = 0; i < 64 && p.c.current() != tcp::state::closed; ++i)
+    (void)p.next_timer();
+  REQUIRE(p.c.current() == tcp::state::closed);
+  CHECK(p.c.error() == io::error::connection_refused); // not timed_out
+}

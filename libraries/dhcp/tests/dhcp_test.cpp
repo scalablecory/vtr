@@ -674,6 +674,22 @@ TEST_CASE("dhcp: link return without an answer keeps a running lease") {
   CHECK(s.seen.address == addr(50));
 }
 
+TEST_CASE("dhcp: of several routers offered, the first is the one gateway (decision 0022)") {
+  std::byte d[300]{};
+  d[0] = std::byte{2};
+  d[1] = std::byte{1};
+  d[2] = std::byte{6};
+  store_be32(d + 4, 0x1234);
+  store_be32(d + 16, addr(9).value);
+  store_be32(d + 236, dhcp::magic_cookie);
+  // Option 3 with three routers (RFC 2132 3.5: in order of preference).
+  const std::uint8_t opts[] = {53, 1, 5, 3, 12, 10, 0, 0, 253, 10, 0, 0, 254, 10, 0, 0, 252, 255};
+  std::memcpy(d + 240, opts, sizeof opts);
+  auto m = dhcp::parse(d);
+  REQUIRE(m.has_value());
+  CHECK(m->router == addr(253));
+}
+
 TEST_CASE("dhcp: options continue in file and sname under option overload") {
   std::byte d[300]{};
   d[0] = std::byte{2};
