@@ -237,44 +237,61 @@ scenario(setup& s, std::type_identity_t<std::function<bool(setup&, setup::client
 }
 } // namespace
 
-TEST_CASE("dhcp: binds, configures the stack and renews at T1") {
-  // The client's frames come from config::frames: all of them, none left behind.
-  frame_pool_set<fixed_frame_pool<512, 8>, fixed_frame_pool<2048, 8>, fixed_frame_pool<16384, 2>>
-      frames; // the large class for Clang -O2, which merges callee frames (HALO)
-  setup s;
-  s.frames = &frames;
+namespace {
+// Binds and renews twice; true if it did. `s.seen` holds the configured interface.
+bool binds_and_renews(setup& s) {
   bool ok = false;
-  REQUIRE(s.n.run(scenario(
-      s,
-      [](setup& st, setup::client_type& c) {
-        return c.current() == dhcp::state::bound && st.script.renewals >= 2;
-      },
-      seconds(400), &ok)));
-  CHECK(ok);
+  return s.n.run(scenario(
+             s,
+             [](setup& st, setup::client_type& c) {
+               return c.current() == dhcp::state::bound && st.script.renewals >= 2;
+             },
+             seconds(400), &ok)) &&
+         ok;
+}
+} // namespace
+
+TEST_CASE("dhcp: binds, configures the stack and renews at T1") {
+  setup s;
+  REQUIRE(binds_and_renews(s));
   auto& ifc = s.seen;
   CHECK(ifc.address == addr(50));
   CHECK_EQ(ifc.prefix_length, 24);
   CHECK(ifc.gateway == addr(1));
+}
+
+TEST_CASE("dhcp: the client's coroutine frames all come from config::frames") {
+  // All of them, none left behind.
+  frame_pool_set<fixed_frame_pool<512, 8>, fixed_frame_pool<2048, 8>, fixed_frame_pool<16384, 2>>
+      frames; // the large class for Clang -O2, which merges callee frames (HALO)
+  setup s;
+  s.frames = &frames;
+  REQUIRE(binds_and_renews(s));
   CHECK(frames.allocations() > 0);
   CHECK_EQ(frames.fallbacks(), 0u);
   CHECK_EQ(frames.in_use(), 0u);
 }
 
+namespace {
+duration first_discover(duration max) {
+  setup s;
+  s.initial_delay_max = max;
+  bool ok = false;
+  VTR_ASSERT(s.n.run(scenario(
+      s, [](setup&, setup::client_type& c) { return c.stats().discovers >= 1; }, seconds(20),
+      &ok)));
+  VTR_ASSERT(ok);
+  return s.done_at - s.started_at;
+}
+} // namespace
+
+TEST_CASE("dhcp: with initial_delay_max zero the first DISCOVER goes at once") {
+  CHECK(first_discover(duration::zero()) <= milliseconds(10)); // the boot-to-ready target
+}
+
 TEST_CASE("dhcp: initial_delay_max delays the first DISCOVER by a random time (RFC 2131 4.4.1)") {
-  auto first_discover = [](duration max) {
-    setup s;
-    s.initial_delay_max = max;
-    bool ok = false;
-    VTR_ASSERT(s.n.run(scenario(
-        s, [](setup&, setup::client_type& c) { return c.stats().discovers >= 1; }, seconds(20),
-        &ok)));
-    VTR_ASSERT(ok);
-    return s.done_at - s.started_at;
-  };
-  // Default zero: the DISCOVER goes at once (the boot-to-ready target).
-  CHECK(first_discover(duration::zero()) <= milliseconds(10));
-  // With 10 s: a random wait, more than none and at most the maximum. (This seed draws
-  // more than 500 ms, which the next case relies on.)
+  // More than none and at most the maximum. (This seed draws more than 500 ms, which the
+  // next case relies on.)
   const duration d = first_discover(seconds(10));
   CHECK(d > milliseconds(500));
   CHECK(d <= seconds(10) + milliseconds(10));
@@ -293,18 +310,29 @@ TEST_CASE("dhcp: a stop during the initial delay sends nothing") {
   CHECK_EQ(s.script.discovers, 0u);
 }
 
-TEST_CASE("dhcp: retries with backoff through server silence, and survives a NAK") {
+TEST_CASE("dhcp: retries with exponential backoff through server silence (RFC 2131 4.1)") {
   setup s;
   s.script.ignore_discovers = 3;
+  bool ok = false;
+  REQUIRE(s.n.run(scenario(
+      s, [](setup&, setup::client_type& c) { return c.current() == dhcp::state::bound; },
+      seconds(300), &ok)));
+  CHECK(ok);
+  CHECK_EQ(s.script.discovers, 4u);                       // 3 ignored, the fourth answered
+  CHECK(s.done_at > instant{seconds(4 + 8 + 16 - 3).ns}); // 4, 8, 16 s, each +/-1 s
+  CHECK(s.done_at < instant{seconds(4 + 8 + 16 + 3 + 1).ns});
+}
+
+TEST_CASE("dhcp: a NAK to the SELECTING REQUEST sends the client back to DISCOVER") {
+  setup s;
   s.script.nak_requests = 1;
   bool ok = false;
   REQUIRE(s.n.run(scenario(
       s, [](setup&, setup::client_type& c) { return c.current() == dhcp::state::bound; },
       seconds(300), &ok)));
   CHECK(ok);
-  CHECK(s.script.discovers >= 5u); // 3 ignored, 1 answered then NAKed, 1 more
-  CHECK(s.done_at >
-        instant{seconds(4 + 8 + 16 - 3).ns}); // exponential backoff (with +/-1 s jitter)
+  CHECK_EQ(s.script.discovers, 2u); // answered then NAKed, then answered and bound
+  CHECK(s.seen.address != io::ipv4_address{});
 }
 
 TEST_CASE("dhcp: declines a conflicting address and takes the next offer") {
@@ -547,67 +575,83 @@ TEST_CASE("dhcp: an orderly stop releases the lease") {
   CHECK_EQ(quiet.script.releases, 0u);
 }
 
-TEST_CASE("dhcp: a stored lease is confirmed with INIT-REBOOT, or replaced after a NAK") {
+TEST_CASE("dhcp: a bound lease is stored, and kept when the client stops without release") {
   std::optional<dhcp::stored_lease> slot;
   bool ok = false;
-  {
-    setup s;
-    s.release_on_stop = false; // a restart, not a release: keep the stored lease
-    REQUIRE(s.n.run(scenario<memory_store>(
-        s, [](setup&, auto& c) { return c.current() == dhcp::state::bound; }, seconds(60), &ok,
-        memory_store{&slot})));
-    REQUIRE(ok);
-    REQUIRE(slot.has_value());
-    CHECK(slot->address == addr(50));
-  }
-  {
-    setup s(2);
-    s.script.next_host = 60; // a DISCOVER would get .60
-    REQUIRE(s.n.run(scenario<memory_store>(
-        s, [](setup&, auto& c) { return c.current() == dhcp::state::bound; }, seconds(60), &ok,
-        memory_store{&slot})));
-    CHECK(ok);
-    CHECK(s.seen.address == addr(50));
-    CHECK_EQ(s.script.reboots, 1u);
-    CHECK_EQ(s.script.discovers, 0u);
-    CHECK(!slot.has_value()); // released on stop
-  }
-  {
-    slot = dhcp::stored_lease{addr(50), addr(1)};
-    setup s(3);
-    s.script.nak_reboot = true; // moved to another network
-    s.script.next_host = 70;
-    REQUIRE(s.n.run(scenario<memory_store>(
-        s, [](setup&, auto& c) { return c.current() == dhcp::state::bound; }, seconds(60), &ok,
-        memory_store{&slot})));
-    CHECK(ok);
-    CHECK(s.seen.address == addr(70));
-    CHECK_EQ(s.script.reboots, 1u);
-    CHECK_EQ(s.script.discovers, 1u);
-  }
+  setup s;
+  s.release_on_stop = false; // a restart, not a release: keep the stored lease
+  REQUIRE(s.n.run(scenario<memory_store>(
+      s, [](setup&, auto& c) { return c.current() == dhcp::state::bound; }, seconds(60), &ok,
+      memory_store{&slot})));
+  CHECK(ok);
+  REQUIRE(slot.has_value());
+  CHECK(slot->address == addr(50));
+  CHECK(slot->server == addr(1));
 }
 
-TEST_CASE("dhcp: link return confirms the lease; a NAK sends the client to INIT") {
-  for (bool nak : {false, true}) {
-    setup s(4);
-    bool ok = false, toggled = false;
-    REQUIRE(s.n.run(scenario(
-        s,
-        [&](setup& st, setup::client_type& c) {
-          if (!toggled && c.current() == dhcp::state::bound) {
-            toggled = true;
-            st.script.nak_reboot = nak;
-            st.script.next_host = 80;
-            c.link_changed(false);
-            c.link_changed(true);
-          }
-          return toggled && st.script.reboots == 1 && c.current() == dhcp::state::bound;
-        },
-        seconds(60), &ok)));
-    CHECK(ok);
-    CHECK(s.seen.address == (nak ? addr(80) : addr(50)));
-    CHECK_EQ(s.script.discovers, nak ? 2u : 1u);
-  }
+TEST_CASE("dhcp: a stored lease is confirmed with INIT-REBOOT, without a DISCOVER (RFC 2131 3.2)") {
+  std::optional<dhcp::stored_lease> slot = dhcp::stored_lease{addr(50), addr(1)};
+  bool ok = false;
+  setup s(2);
+  s.script.next_host = 60; // a DISCOVER would get .60
+  REQUIRE(s.n.run(scenario<memory_store>(
+      s, [](setup&, auto& c) { return c.current() == dhcp::state::bound; }, seconds(60), &ok,
+      memory_store{&slot})));
+  CHECK(ok);
+  CHECK(s.seen.address == addr(50));
+  CHECK_EQ(s.script.reboots, 1u);
+  CHECK_EQ(s.script.discovers, 0u);
+  CHECK(!slot.has_value()); // released on stop
+}
+
+TEST_CASE("dhcp: a NAK to INIT-REBOOT replaces the stored lease through DISCOVER (RFC 2131 3.2)") {
+  std::optional<dhcp::stored_lease> slot = dhcp::stored_lease{addr(50), addr(1)};
+  bool ok = false;
+  setup s(3);
+  s.script.nak_reboot = true; // moved to another network
+  s.script.next_host = 70;
+  REQUIRE(s.n.run(scenario<memory_store>(
+      s, [](setup&, auto& c) { return c.current() == dhcp::state::bound; }, seconds(60), &ok,
+      memory_store{&slot})));
+  CHECK(ok);
+  CHECK(s.seen.address == addr(70));
+  CHECK_EQ(s.script.reboots, 1u);
+  CHECK_EQ(s.script.discovers, 1u);
+}
+
+namespace {
+// Binds, then the link goes down and up; the server ACKs or NAKs the INIT-REBOOT.
+bool link_return(setup& s, bool nak) {
+  bool toggled = false, ok = false;
+  return s.n.run(scenario(
+             s,
+             [&](setup& st, setup::client_type& c) {
+               if (!toggled && c.current() == dhcp::state::bound) {
+                 toggled = true;
+                 st.script.nak_reboot = nak;
+                 st.script.next_host = 80;
+                 c.link_changed(false);
+                 c.link_changed(true);
+               }
+               return toggled && st.script.reboots == 1 && c.current() == dhcp::state::bound;
+             },
+             seconds(60), &ok)) &&
+         ok;
+}
+} // namespace
+
+TEST_CASE("dhcp: link return confirms the lease with INIT-REBOOT (RFC 2131 3.7)") {
+  setup s(4);
+  CHECK(link_return(s, false));
+  CHECK(s.seen.address == addr(50));
+  CHECK_EQ(s.script.discovers, 1u); // only the first bind's
+}
+
+TEST_CASE("dhcp: a NAK after link return sends the client to INIT (RFC 2131 3.7)") {
+  setup s(4);
+  CHECK(link_return(s, true));
+  CHECK(s.seen.address == addr(80));
+  CHECK_EQ(s.script.discovers, 2u);
 }
 
 TEST_CASE("dhcp: link return without an answer keeps a running lease") {
