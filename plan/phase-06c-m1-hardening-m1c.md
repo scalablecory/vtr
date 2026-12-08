@@ -493,8 +493,12 @@ lingering-close item in section 1.
       3.6 µs it saves per connection is under 0.1% of request cost, against a new
       multi-completion slot kind and an eager accept queue that bypasses the kernel
       backlog. It pays for a server without keep-alive; revisit for one.
-- [ ] allocators: `free_list_heap` free is O(n); off the hot path once frames are pooled,
-      measured in case it is not.
+- [x] allocators: `free_list_heap` free is O(n); off the hot path once frames are pooled,
+      measured in case it is not. Done 2026-12-08: `allocators_bench` "alloc+free 256 B
+      behind 512 small holes" measures the worst case (4935 ns, against 7 ns with few
+      free blocks: about 10 ns per block walked). The web app's performance run now fails
+      if any coroutine frame fell back to the heap after its heaviest load; all three
+      compositions had none (`build/perf/frames-check.json`).
 - [ ] virtio: one interrupt per received frame without event index, 128 frames per
       direction (two descriptors each): measure mergeable receive buffers and indirect
       descriptors against the bulk tests; adopt or record why not.

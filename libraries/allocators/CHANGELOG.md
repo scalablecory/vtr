@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- Benchmark of `free_list_heap` at its worst (512 free blocks to walk): 4935 ns against 7 ns with few; the README says why it stays off request paths.
+
 - `region_provider<N>`: regions from up to N separate spans, first fit in the order added (the native platform's memory map). `span_provider` gains a constexpr default constructor (empty) and `contains`.
 
 ## 0.2.0 (2026-12-07, milestone M1b)

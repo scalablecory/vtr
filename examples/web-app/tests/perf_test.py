@@ -36,6 +36,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 sys.path.insert(0, HERE)
 import netns  # noqa: E402
 import interop_test  # noqa: E402
+import m1_test  # noqa: E402
 
 NAME = 'vtr'
 HOST = '192.168.100.1'
@@ -95,6 +96,9 @@ def one(kind, target, seconds, repeat):
                                  for _ in range(repeat))
         res['discard_mbs'] = max(interop_test.discard(addr, size, timeout=300)
                                  for _ in range(repeat))
+        # After the heaviest load: every coroutine frame still came from its size class,
+        # so the first-fit heap (O(n) free) was never on the request path.
+        m1_test.check_frames(kind, addr)
         if kind == 'uefi':  # the image's own account (its ready line follows mDNS probing)
             out.seek(0)
             log = out.read()

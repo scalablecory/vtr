@@ -46,3 +46,11 @@ machine is shared). Reproduce with `tools/bench/collect.py allocators_bench`.
 | Benchmark | ns/op |
 |---|---|
 | free_list_heap alloc+free 256 B (8 live) | 7.3 |
+| free_list_heap alloc+free 256 B behind 512 small holes (2026-12-08, load about 2) | 4935 |
+
+First fit and address-ordered free both walk the free list: about 10 ns per free block
+passed. The heap is kept off request paths rather than made O(1): on the UEFI platform it
+backs only coroutine frames that fit no size class, and the web app's performance run
+(`tools/perf/ab.py`, `perf_test.py`) fails if any frame fell back to it after its
+heaviest load (wrk at 24 connections, 64 MiB chargen and discard). A size-class/TLSF heap
+is phase 7.
