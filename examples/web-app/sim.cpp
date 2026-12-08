@@ -944,6 +944,10 @@ TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floo
   CHECK(w.app->dhcp->current() == dhcp::state::bound ||
         w.app->dhcp->current() == dhcp::state::renewing);
   CHECK(w.app->st->interface().configured());
+  // Slowloris holds every HTTP connection under a deadline: none failed to arm, and the
+  // app's protocol timeouts all held (http timer_failures would count one that did not).
+  CHECK_EQ(w.n->ex.stats().timer_arm_failures, 0u);
+  CHECK_EQ(hs.timer_failures, 0u);
 
   // Afterwards: every client is served again and nothing stayed allocated.
   w.stop_attack();

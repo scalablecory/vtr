@@ -53,8 +53,9 @@ struct responder_stats {
   std::uint64_t received = 0, queries = 0, answered_multicast = 0, answered_unicast = 0,
                 legacy_unicast = 0, suppressed = 0, rate_limited = 0, probes = 0, announcements = 0,
                 conflicts = 0, malformed = 0, tiebreaks_lost = 0, reprobes = 0, goodbyes = 0,
-                nsec_answers = 0, ignored = 0, deferred = 0, refreshed = 0,
-                receive_errors = 0; // receives that failed (not by deadline or stop)
+                nsec_answers = 0, ignored = 0, deferred = 0, refreshed = 0;
+  std::uint64_t receive_errors = 0; // receives that failed (not by deadline or stop)
+  std::uint64_t timer_failures = 0; // a deadline or wait that could not be armed
 };
 
 template <io::datagram_socket Socket, io::timer_service Timers>
@@ -124,9 +125,14 @@ public:
         until = std::min(until, deferred_.at);
       io::linked_cancel_source src(stop);
       typename Timers::deadline dl(*timers_, src.source(), until);
+      // Without its deadline the receive waits for the next packet (or stop): timed
+      // actions wait too, degraded but suspended rather than spinning.
+      if (!dl.active())
+        ++stats_.timer_failures;
       vtr::lease l = pool_->try_acquire();
       if (l.empty()) {
-        (void)co_await timers_->sleep_until(until, stop);
+        if (!co_await io::pause_until(*timers_, until, stop))
+          ++stats_.timer_failures;
         continue;
       }
       auto c = co_await sock_->receive_from(std::move(l), src.token());
@@ -135,7 +141,8 @@ public:
         // waits out the same time, so a broken socket cannot spin the loop.
         if (c.status.error() != io::error::canceled) {
           ++stats_.receive_errors;
-          (void)co_await timers_->sleep_until(until, stop);
+          if (!co_await io::pause_until(*timers_, until, stop))
+            ++stats_.timer_failures;
         }
         continue;
       }

@@ -302,9 +302,10 @@ enum class state : std::uint8_t {
 struct client_stats {
   std::uint64_t discovers = 0, requests = 0, offers = 0, acks = 0, naks = 0, declines = 0,
                 renewals = 0, rebinds = 0, expirations = 0, ignored = 0, reboots = 0, releases = 0,
-                link_changes = 0, addresses_lost = 0,
-                receive_no_buffer = 0, // a receive found the pool empty
-      receive_errors = 0;              // a receive failed (not by timeout or stop)
+                link_changes = 0, addresses_lost = 0;
+  std::uint64_t receive_no_buffer = 0; // a receive found the pool empty
+  std::uint64_t receive_errors = 0;    // a receive failed (not by timeout or stop)
+  std::uint64_t timer_failures = 0;    // a deadline or wait that could not be armed
 };
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host,
@@ -451,6 +452,11 @@ private:
     while (!stop.requested() && timers_->now() < until) {
       io::linked_cancel_source src(stop);
       typename Timers::deadline dl(*timers_, src.source(), until);
+      // Without its deadline the receive waits for the next packet (or stop, or a link
+      // change): degraded, but suspended. Retrying instead would broadcast DISCOVERs as
+      // fast as the loop runs.
+      if (!dl.active())
+        ++stats_.timer_failures;
       vtr::lease l = pool_->try_acquire();
       if (l.empty()) {
         ++stats_.receive_no_buffer;
@@ -474,7 +480,8 @@ private:
   }
 
   vtr::task<void> wait_out(time::instant until, io::cancel_token stop) {
-    (void)co_await timers_->sleep_until(until, stop);
+    if (!co_await io::pause_until(*timers_, until, stop))
+      ++stats_.timer_failures;
   }
 
   bool take_lease(const message& m) noexcept {
@@ -573,7 +580,7 @@ private:
     bool conflict = false;
     time::duration wait = random_between(time::duration{}, cfg_.probe_wait);
     for (unsigned i = 0; i < cfg_.probe_num && !conflict; ++i) {
-      (void)co_await timers_->sleep_until(timers_->now() + wait, stop);
+      co_await wait_out(timers_->now() + wait, stop);
       if (stop.requested()) {
         host_->probe_done();
         co_return;
@@ -585,7 +592,7 @@ private:
                                     : cfg_.announce_wait;
     }
     if (!conflict) {
-      (void)co_await timers_->sleep_until(timers_->now() + wait, stop);
+      co_await wait_out(timers_->now() + wait, stop);
       if (stop.requested()) {
         host_->probe_done();
         co_return;
@@ -604,7 +611,7 @@ private:
       state_ = state::init;
       const time::duration pause =
           conflicts_ >= cfg_.max_conflicts ? cfg_.rate_limit_interval : cfg_.decline_wait;
-      (void)co_await timers_->sleep_until(timers_->now() + pause, stop);
+      co_await wait_out(timers_->now() + pause, stop);
       co_return;
     }
     conflicts_ = 0; // MAX_CONFLICTS counts conflicts since the last address that held
@@ -669,7 +676,7 @@ private:
   vtr::task<void> do_bound(io::cancel_token stop) {
     const time::instant t1 = lease_.obtained + lease_.t1, t2 = lease_.obtained + lease_.t2,
                         expiry = lease_.obtained + lease_.lease_time;
-    (void)co_await timers_->sleep_until(t1, stop);
+    co_await wait_out(t1, stop);
     if (stop.requested())
       co_return;
     const std::uint32_t xid = next_xid();

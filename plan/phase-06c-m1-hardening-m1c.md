@@ -169,10 +169,26 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       not send is produced again", "refused data, FIN and ACK segments are taken back in
       order", "a refused pure ACK is owed again". The `packet_device` contract is
       unchanged (a refused frame is still destroyed by the device; TCP rebuilds it).
-- [ ] Deadlines that fail to arm: every HTTP read and send builds a `Timers::deadline`
+- [x] Deadlines that fail to arm: every HTTP read and send builds a `Timers::deadline`
       and never checks `active()` (`server.hpp:652,955`), so a full timer heap removes
       slow-sender protection without a trace. Fail the operation or reserve the timers
       per connection, and count it. Same audit for dhcp, mdns and tcp callers.
+      Done 2026-12-07, both ways. Fail: an HTTP read or send whose deadline is not
+      armed fails and closes the connection (`server_stats::timer_failures`); DHCP and
+      mDNS count it and receive until the next packet (suspended, no retransmission
+      storm); every wait after a failure goes through `io::pause_until`, which yields
+      when it cannot sleep. Reserve: the compositions size their heaps from
+      `web_app::executor_timers` (256), with `static_assert(timers_needed <= ...)`
+      (32 connections + 3 accept backoffs + 2 protocol + 8 composition). The executor
+      counts `timer_arm_failures` and `timers_high_water` (in `/stats`); `m1_sim_exhaustion`
+      checks no arm failed under slowloris and floods. TCP has no executor deadlines
+      (the stack's per-connection timer heap has a fixed slot per connection). Tests:
+      `http_test` "a read whose deadline cannot be armed fails; a slow sender is not
+      kept" and "a response whose write deadline cannot be armed is not sent unguarded"
+      (both fail without the fix), `dhcp_test` "with the timer heap full the client
+      counts it and still binds", `mdns_test` "with the timer heap full the responder
+      counts it and stays suspended". Gap found, not in this item: the bulk services'
+      sessions (discard, chargen) have no idle timeout.
 - [ ] One test per loop above with the resource failing forever, bounded in steps so a
       spin fails instead of hanging.
 

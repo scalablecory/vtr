@@ -146,7 +146,7 @@ int main(int argc, char** argv) {
   if (!ring.init())
     return 1;
   uring::monotonic_clock clock;
-  exec::fixed_executor<256> ex{time::clock_ref(clock)};
+  exec::fixed_executor<web_app::executor_timers> ex{time::clock_ref(clock)};
   const io::mac_address mac{{0x02, 0x76, 0x74, 0x72, 0x00, 0x01}};
   auto tap = uring::tap_device::open(ring, opt.interface, mac);
   if (!tap) {

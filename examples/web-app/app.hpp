@@ -35,6 +35,17 @@ namespace web_app {
 
 using namespace vtr;
 
+// HTTP connections served at once.
+inline constexpr unsigned max_http_connections = 32;
+// Timers the app can hold armed at once: a deadline per HTTP connection (a read or a send,
+// never both), one backoff per accept loop (HTTP and the two bulk services), the mDNS
+// responder's and the DHCP client's one each, and the compositions' own loops (link
+// monitor, lease report, counters), with room to spare. Every composition sizes its
+// executor's heap with `executor_timers`, so no deadline the app relies on fails to arm.
+inline constexpr std::size_t timers_needed = max_http_connections + 3 + 2 + 8;
+inline constexpr std::size_t executor_timers = 256;
+static_assert(timers_needed <= executor_timers);
+
 template <class Env>
 struct app;
 
@@ -186,7 +197,8 @@ struct app {
   task<void> run_mdns(io::cancel_token stop) { co_await responder.run(stop); }
   task<void> run_http(io::cancel_token stop) {
     co_await http::serve(env->http_listener(), env->timers(), env->spawner(), env->conn_pool(),
-                         env->resp_pool(), handler, http_cfg, http_stats, 32, stop);
+                         env->resp_pool(), handler, http_cfg, http_stats, max_http_connections,
+                         stop);
   }
 
   Env* env;

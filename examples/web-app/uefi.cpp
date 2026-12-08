@@ -164,7 +164,7 @@ int vtr::platform::app_main() noexcept {
     return 1;
   }
   platform::tsc_clock clock;
-  exec::fixed_executor<256> ex{time::clock_ref(clock)};
+  exec::fixed_executor<web_app::executor_timers> ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   platform::set_interrupt_sink(&irq);
 

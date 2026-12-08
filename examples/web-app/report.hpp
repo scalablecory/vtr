@@ -33,6 +33,9 @@ void executor(Emit&& emit, const vtr::exec::executor& ex) {
   const counter c[] = {
       {"live_tasks", s.live_tasks},
       {"armed_timers", ex.armed_timers()},
+      {"timer_capacity", ex.timer_capacity()},
+      {"timers_high_water", s.timers_high_water},
+      {"timer_arm_failures", s.timer_arm_failures},
       {"resumed", s.resumed},
       {"timers_fired", s.timers_fired},
       {"idle_waits", s.idle_waits},

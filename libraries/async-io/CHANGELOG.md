@@ -6,6 +6,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 - `io::after_failed_accept(error)`: what an accept loop does after a failure (stop, retry at once, back off).
 - `vtr/io/testing/failing.hpp`: a datagram socket, stream and listener whose every operation fails, for testing that retry loops suspend on failure.
+- `io::pause_until(timers, at, token)`: the wait after a failure; if no timer can be armed it yields (where the service can) instead of returning into a spin, and reports that it was not timed.
 
 ## 0.2.0 (2026-12-07, milestone M1b)
 

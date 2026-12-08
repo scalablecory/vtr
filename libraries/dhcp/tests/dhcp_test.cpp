@@ -382,6 +382,36 @@ TEST_CASE("dhcp: a failing socket paces retries instead of spinning") {
   CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 
+TEST_CASE("dhcp: with the timer heap full the client counts it and still binds") {
+  // Every deadline and wait fails to arm. Receives wait for the next packet instead of
+  // timing out, so the client is suspended, never spinning, and the server's answers
+  // still bind it; the failures are counted.
+  setup s;
+  auto& client_stack = s.n.hosts[1]->net;
+  auto sock = client_stack.udp_bind(dhcp::client_port);
+  REQUIRE(sock.has_value());
+  net::dhcp_host_adapter host(client_stack);
+  dhcp::config cfg{.seed = random::key{3, 4}};
+  setup::client_type c(*sock, s.n.ex, host, client_stack.mac(), s.pool, cfg);
+  // Full before the client starts: it never holds a slot of its own to reuse.
+  io::cancel_source fill_src;
+  std::vector<std::unique_ptr<exec::executor::deadline>> fill;
+  for (;;) {
+    auto d = std::make_unique<exec::executor::deadline>(s.n.ex, fill_src, instant::max());
+    if (!d->active())
+      break;
+    fill.push_back(std::move(d));
+  }
+  s.n.ex.spawn(server(s.n.hosts[0]->net, s.script, s.stop.token()));
+  s.n.ex.spawn(s.run_client(c));
+  CHECK(s.n.run_until([&] { return c.current() == dhcp::state::bound; }, seconds(60)));
+  CHECK(c.stats().timer_failures > 0u);
+  fill.clear();
+  s.client_stop.request_cancel();
+  s.stop.request_cancel();
+  (void)s.n.run_until([&] { return s.n.ex.stats().live_tasks == 0; }, seconds(5));
+}
+
 TEST_CASE("dhcp: T1 and T2 out of order fall back to the defaults (RFC 2131 4.4.5)") {
   setup s;
   s.script.t1 = 200; // past the 120 s lease, and after T2

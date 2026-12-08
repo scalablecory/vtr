@@ -41,6 +41,8 @@ struct executor_stats {
   std::size_t live_tasks = 0;
   std::uint64_t stalls = 0; // resumptions longer than the stall threshold
   time::duration longest_resume{};
+  std::size_t timers_high_water = 0;    // most timers armed at once (size the heap above it)
+  std::uint64_t timer_arm_failures = 0; // arms refused: the heap was full
 };
 
 class executor {
@@ -79,8 +81,15 @@ public:
   // False when the timer heap is full.
   [[nodiscard]] bool arm(timer& t, time::instant when) noexcept {
     t.when = when;
-    return timers_.insert(t);
+    if (!timers_.insert(t)) {
+      ++stats_.timer_arm_failures;
+      return false;
+    }
+    if (timers_.size() > stats_.timers_high_water)
+      stats_.timers_high_water = timers_.size();
+    return true;
   }
+  [[nodiscard]] std::size_t timer_capacity() const noexcept { return timers_.capacity(); }
   void disarm(timer& t) noexcept {
     if (t.armed())
       timers_.erase(t);

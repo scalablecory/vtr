@@ -131,6 +131,7 @@ struct still_timers {
   ready<io::result<void>> sleep_until(time::instant, io::cancel_token = {}) noexcept { return {}; }
   struct deadline {
     deadline(still_timers&, io::cancel_source&, time::instant) noexcept {}
+    [[nodiscard]] bool active() const noexcept { return true; } // time never passes here
   };
 };
 struct hello {

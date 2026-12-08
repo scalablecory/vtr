@@ -96,7 +96,7 @@ vtr::task<void> serve_bulk(Listener& l, Timers& t, Spawner& sp, vtr::buffer_pool
         co_return;
       ++st.accept_errors;
       if (action == vtr::io::accept_action::back_off)
-        (void)co_await t.sleep_until(t.now() + accept_backoff, stop);
+        (void)co_await vtr::io::pause_until(t, t.now() + accept_backoff, stop);
       continue;
     }
     if (st.active >= max_sessions) {

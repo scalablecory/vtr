@@ -930,6 +930,76 @@ TEST_CASE("http: a failing accept backs off; a closed listener ends serve()") {
   CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 
+namespace {
+// Arms deadlines until the executor's timer heap is full; they never fire in the test.
+struct full_timer_heap {
+  explicit full_timer_heap(exec::executor& ex) {
+    for (;;) {
+      auto d = std::make_unique<exec::executor::deadline>(ex, src, ex.now() + seconds(100000));
+      if (!d->active())
+        break;
+      held.push_back(std::move(d));
+    }
+  }
+  io::cancel_source src;
+  std::vector<std::unique_ptr<exec::executor::deadline>> held;
+};
+
+task<void> slow_client(sim::stream& client, lease l, std::size_t* got, bool* eof) {
+  co_await send_text(client, std::move(l), "GET / HTTP/1.1\r\nHo"); // and nothing more
+  fixed_buffer_pool<4096, 1> pool;
+  for (;;) {
+    auto r = co_await client.read(pool.try_acquire());
+    if (!r.status || *r.status == 0) {
+      *eof = true;
+      co_return;
+    }
+    *got += *r.status;
+  }
+}
+} // namespace
+
+TEST_CASE("http: a read whose deadline cannot be armed fails; a slow sender is not kept") {
+  // With the timer heap full, the head deadline used to be skipped silently: a client that
+  // sent half a head held its connection for ever. The read now fails and is counted.
+  fixture f;
+  auto [client, server] = sim::make_stream_pair(f.b);
+  full_timer_heap full(f.ex);
+  REQUIRE(!full.held.empty());
+  f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
+                                    f.stats, f.stop.token()));
+  std::size_t got = 0;
+  bool eof = false;
+  REQUIRE(f.run(slow_client(client, f.client_pool.try_acquire(), &got, &eof), seconds(10)));
+  CHECK(eof);
+  CHECK_EQ(got, 0u);
+  CHECK(f.stats.timer_failures >= 1u);
+  CHECK(f.ex.stats().timer_arm_failures >= 1u);
+}
+
+namespace {
+// Answers 200, after filling the timer heap: the response's write deadline cannot be armed.
+struct heap_filling_handler {
+  exec::executor* ex = nullptr;
+  std::unique_ptr<full_timer_heap> full;
+  void operator()(const http::request&, http::response& rs) {
+    full = std::make_unique<full_timer_heap>(*ex);
+    rs.write("ok");
+  }
+};
+} // namespace
+
+TEST_CASE("http: a response whose write deadline cannot be armed is not sent unguarded") {
+  // A send without its deadline could be held for ever by a peer that never reads.
+  fixture_t<heap_filling_handler> f;
+  f.h.ex = &f.ex;
+  std::string reply;
+  REQUIRE(f.run(exchange(f, "GET / HTTP/1.1\r\nHost: a\r\n\r\n", &reply), seconds(10)));
+  CHECK(reply.empty());
+  CHECK(f.stats.timer_failures >= 1u);
+  f.h.full.reset();
+}
+
 TEST_CASE("http: failed accepts are classified: stop, retry at once, or back off") {
   using io::accept_action;
   CHECK(io::after_failed_accept(io::error::canceled) == accept_action::stop);

@@ -263,7 +263,8 @@ concept handler = requires(H& h, const request& rq, response& rs) { h(rq, rs); }
 struct server_stats {
   std::uint64_t connections = 0, requests = 0, bad_requests = 0, timeouts = 0,
                 rejected_connections = 0, pipelined = 0, streamed = 0,
-                accept_errors = 0; // accepts that failed (not by stop or a peer's abort)
+                accept_errors = 0, // accepts that failed (not by stop or a peer's abort)
+      timer_failures = 0;          // reads and sends failed: their deadline could not be armed
   std::uint64_t active = 0;        // connections being served now
 };
 
@@ -654,6 +655,11 @@ private:
       co_return read_result::failed;
     io::linked_cancel_source src(stop);
     typename Timers::deadline dl(*t_, src.source(), deadline);
+    if (!dl.active()) {
+      // Without its deadline a read could wait forever (a slow sender): fail it instead.
+      ++stats_->timer_failures;
+      co_return read_result::failed;
+    }
     auto c = co_await s_->read(std::move(in), src.token());
     in = std::move(c.buffer);
     if (!c.status) {
@@ -957,6 +963,10 @@ private:
   vtr::task<bool> send(vtr::lease l) {
     io::cancel_source src;
     typename Timers::deadline dl(*t_, src, t_->now() + cfg_->write_timeout);
+    if (!dl.active()) { // a send without its deadline could be held by a peer that never reads
+      ++stats_->timer_failures;
+      co_return false;
+    }
     // The response buffer is not needed afterwards: hand it over where the stream can
     // send it without copying (io::owned_write_stream).
     auto c = co_await io::send_owned(*s_, std::move(l), src.token());
@@ -1048,8 +1058,9 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
       if (action == io::accept_action::stop)
         co_return;
       ++stats.accept_errors;
-      if (action == io::accept_action::back_off)
-        (void)co_await t.sleep_until(t.now() + cfg.accept_backoff, stop);
+      if (action == io::accept_action::back_off &&
+          !co_await io::pause_until(t, t.now() + cfg.accept_backoff, stop))
+        ++stats.timer_failures;
       continue;
     }
     if (stats.active >= max_connections) {
