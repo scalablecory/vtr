@@ -22,6 +22,63 @@ TEST_CASE("telemetry: an overlong name is cut, the value is kept") {
   CHECK(out.ends_with(" 42\n") || out.ends_with("n42\n"));
 }
 
+TEST_CASE("telemetry: a gauge is marked, a counter is not") {
+  const vtr::telemetry::metric m[] = {{"requests", 5}, vtr::telemetry::gauge("active", 3)};
+  std::string out;
+  vtr::telemetry::dump("http", m, append, &out);
+  CHECK_EQ(out, std::string("http.requests 5\nhttp.active 3 gauge\n"));
+}
+
+TEST_CASE("telemetry: an overlong gauge name is cut, the value and the kind are kept") {
+  const std::string name(200, 'n');
+  const vtr::telemetry::metric m[] = {vtr::telemetry::gauge(name, ~std::uint64_t{0})};
+  std::string out;
+  vtr::telemetry::dump("group", m, append, &out);
+  CHECK(out.size() <= vtr::telemetry::max_line);
+  CHECK(out.ends_with(" 18446744073709551615 gauge\n"));
+}
+
+TEST_CASE("telemetry: bytes outside the name alphabet are written as underscores") {
+  const vtr::telemetry::metric m[] = {{"bad name\n7", 1}};
+  std::string out;
+  vtr::telemetry::dump("Pool.x", m, append, &out);
+  CHECK_EQ(out, std::string("_ool.x.bad_name_7 1\n"));
+}
+
+TEST_CASE("telemetry: report composes sources in order") {
+  std::string out;
+  const vtr::telemetry::text_emitter emit{append, &out};
+  auto a = [](auto& e) {
+    const vtr::telemetry::metric m[] = {{"x", 1}};
+    e("a", std::span<const vtr::telemetry::metric>(m));
+  };
+  auto b = [](auto& e) {
+    const vtr::telemetry::metric m[] = {vtr::telemetry::gauge("y", 2)};
+    e("b", std::span<const vtr::telemetry::metric>(m));
+  };
+  vtr::telemetry::report(emit, a, b);
+  CHECK_EQ(out, std::string("a.x 1\nb.y 2 gauge\n"));
+}
+
+TEST_CASE("telemetry: accumulate adds per-core metrics and saturates") {
+  vtr::telemetry::metric total[] = {{"x", 1}, vtr::telemetry::gauge("y", ~std::uint64_t{0} - 1)};
+  const vtr::telemetry::metric core[] = {{"x", 4}, vtr::telemetry::gauge("y", 5)};
+  REQUIRE(vtr::telemetry::accumulate(total, core));
+  CHECK_EQ(total[0].value, 5u);
+  CHECK_EQ(total[1].value, ~std::uint64_t{0});
+}
+
+TEST_CASE("telemetry: accumulate refuses lists that do not match") {
+  vtr::telemetry::metric total[] = {{"x", 1}};
+  const vtr::telemetry::metric other_name[] = {{"z", 4}};
+  const vtr::telemetry::metric other_kind[] = {vtr::telemetry::gauge("x", 4)};
+  const vtr::telemetry::metric longer[] = {{"x", 4}, {"y", 1}};
+  CHECK(!vtr::telemetry::accumulate(total, other_name));
+  CHECK(!vtr::telemetry::accumulate(total, other_kind));
+  CHECK(!vtr::telemetry::accumulate(total, longer));
+  CHECK_EQ(total[0].value, 1u);
+}
+
 TEST_CASE("telemetry: nothing is written for no counters") {
   std::string out;
   vtr::telemetry::dump("g", {}, append, &out);

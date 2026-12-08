@@ -69,9 +69,12 @@ Organization (first, before the standalone releases fix package names and paths)
       before the standalone releases fix the API.
 - [ ] `net::stack` split so that pay-for-use holds per protocol: a UDP-only composition
       links no TCP, one without reassembly or IGMP links neither (footprint gates).
-- [ ] `telemetry` beyond one dump function: a registry-free, compile-time-composed
+- [x] `telemetry` beyond one dump function: a registry-free, compile-time-composed
       counter and gauge model with a stable text format (the soak and `/stats` readers
-      depend on it).
+      depend on it). Done 2026-12-08: `metric` with a kind, text format 1 (gauges marked,
+      documented as stable), `report` composition and per-core `accumulate`; the web app
+      marks its gauges and `tools/soak/summary.py` reads the marks instead of guessing
+      from names. `telemetry_test` (gauge marking fails without it) and `m1_sim` `/stats`.
 
 I/O writes, flushing and shutdown
 - [ ] Write options in the stream contract (`io/concepts.hpp`): none, `flush` and

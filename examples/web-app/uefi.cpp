@@ -103,7 +103,7 @@ struct env {
     const auto fr = platform::default_frames();
     const telemetry::counter f[] = {{"allocated", fr.allocations},
                                     {"fallbacks", fr.fallbacks},
-                                    {"in_use", fr.in_use},
+                                    telemetry::gauge("in_use", fr.in_use),
                                     {"largest", fr.largest}};
     emit("platform_frames", std::span<const telemetry::counter>(f));
   }

@@ -126,14 +126,14 @@ class Load:
 
 
 def last_dump(serial_path):
-    """The last complete 30 s dump in the serial log ("vtr.dump", "<group>.<name> <value>"
-    lines, "vtr.uptime_ms <ms>"): {name: value}."""
+    """The last complete 30 s dump in the serial log ("vtr.dump", telemetry format 1 lines
+    "<group>.<name> <value>[ gauge]", "vtr.uptime_ms <ms>"): {name: value}."""
     text = open(serial_path, errors='replace').read()
     end = text.rfind('vtr.uptime_ms ')
     start = text.rfind('vtr.dump\n', 0, end)
     if end < 0 or start < 0:
         return None
-    vals = dict(re.findall(r'^([a-z][\w.]*) (\d+)$', text[start:end], re.M))
+    vals = dict(re.findall(r'^([a-z][\w.]*) (\d+)(?: gauge)?$', text[start:end], re.M))
     up = re.match(r'vtr\.uptime_ms (\d+)', text[end:])
     vals['uptime_ms'] = up.group(1) if up else '0'
     return {k: int(v) for k, v in vals.items()}

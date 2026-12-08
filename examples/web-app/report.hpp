@@ -20,8 +20,8 @@ using vtr::telemetry::counter;
 // "pool.<name>": buffers free now, the most ever leased at once, failed acquisitions.
 template <class Emit>
 void pool(Emit&& emit, std::string_view group, const vtr::buffer_pool& p) {
-  const counter c[] = {{"available", p.available()},
-                       {"count", p.count()},
+  const counter c[] = {vtr::telemetry::gauge("available", p.available()),
+                       vtr::telemetry::gauge("count", p.count()),
                        {"high_water", p.stats().high_water_live / p.buffer_size()},
                        {"acquire_failures", p.stats().acquire_failures}};
   emit(group, std::span<const counter>(c));
@@ -31,9 +31,9 @@ template <class Emit>
 void executor(Emit&& emit, const vtr::exec::executor& ex) {
   const auto& s = ex.stats();
   const counter c[] = {
-      {"live_tasks", s.live_tasks},
-      {"armed_timers", ex.armed_timers()},
-      {"timer_capacity", ex.timer_capacity()},
+      vtr::telemetry::gauge("live_tasks", s.live_tasks),
+      vtr::telemetry::gauge("armed_timers", ex.armed_timers()),
+      vtr::telemetry::gauge("timer_capacity", ex.timer_capacity()),
       {"timers_high_water", s.timers_high_water},
       {"timer_arm_failures", s.timer_arm_failures},
       {"timers_armed", s.timers_armed},
@@ -48,12 +48,13 @@ void executor(Emit&& emit, const vtr::exec::executor& ex) {
 
 template <class Emit>
 void http(Emit&& emit, const vtr::http::server_stats& s) {
-  const counter c[] = {{"connections", s.connections},     {"active", s.active},
-                       {"requests", s.requests},           {"bad_requests", s.bad_requests},
-                       {"timeouts", s.timeouts},           {"rejected", s.rejected_connections},
-                       {"pipelined", s.pipelined},         {"streamed", s.streamed},
-                       {"accept_errors", s.accept_errors}, {"oversized_heads", s.oversized_heads},
-                       {"no_buffer", s.no_buffer}};
+  const counter c[] = {
+      {"connections", s.connections},     vtr::telemetry::gauge("active", s.active),
+      {"requests", s.requests},           {"bad_requests", s.bad_requests},
+      {"timeouts", s.timeouts},           {"rejected", s.rejected_connections},
+      {"pipelined", s.pipelined},         {"streamed", s.streamed},
+      {"accept_errors", s.accept_errors}, {"oversized_heads", s.oversized_heads},
+      {"no_buffer", s.no_buffer}};
   emit("http", std::span<const counter>(c));
 }
 
@@ -74,7 +75,7 @@ void mdns(Emit&& emit, const vtr::mdns::responder_stats& s) {
   emit("mdns", std::span<const counter>(c));
 }
 
-// Writes "<group>.<name> <value>\n" lines through a telemetry sink (stderr, serial).
+// Writes telemetry text lines (format version 1) through a sink (stderr, serial).
 struct to_sink {
   vtr::telemetry::sink_fn sink;
   void* ctx = nullptr;
@@ -88,9 +89,10 @@ struct to_response {
   vtr::http::response* rs;
   bool ok = true;
   void operator()(std::string_view group, std::span<const counter> cs) {
-    for (const counter& c : cs)
-      ok = ok && rs->write(group) && rs->write(".") && rs->write(c.name) && rs->write(" ") &&
-           rs->write_number(c.value) && rs->write("\n");
+    for (const counter& c : cs) {
+      char line[vtr::telemetry::max_line];
+      ok = ok && rs->write({line, vtr::telemetry::format_line(group, c, line)});
+    }
   }
 };
 

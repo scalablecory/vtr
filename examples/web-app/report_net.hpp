@@ -40,7 +40,7 @@ void stack(Emit&& emit, const vtr::net::stack& st) {
                          {"icmp_errors_rate_limited", s.icmp_errors_rate_limited},
                          {"address_conflicts", s.address_conflicts}};
   emit("net", std::span<const counter>(net));
-  const counter tcp[] = {{"connections", st.connections_in_use()},
+  const counter tcp[] = {vtr::telemetry::gauge("connections", st.connections_in_use()),
                          {"segments_in", s.tcp_segments_in},
                          {"segments_out", s.tcp_segments_out},
                          {"retransmissions", s.tcp_retransmissions},

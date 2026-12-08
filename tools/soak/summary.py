@@ -28,15 +28,26 @@ import sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 TROUBLE = re.compile(r'fail|drop|error|bad|full|timeout|reject|stall|reset|malformed|lost|'
                      r'exhaust')
+# Logs from before telemetry format 1 do not mark gauges: these names are guessed then.
 GAUGE = re.compile(r'\.available$|^tcp\.connections$|^http\.active$|^exec\.live_tasks$|'
                    r'^exec\.armed_timers$')
+# Names a dump marked as gauges (telemetry format 1: "<name> <value> gauge").
+GAUGES = set()
+
+
+def is_gauge(name):
+    return name in GAUGES if GAUGES else bool(GAUGE.search(name))
 
 
 def dumps(text):
     """[{name: value, 'uptime_ms': ms}] for each complete dump, in order."""
     out = []
     for block in re.finditer(r'^vtr\.dump\n(.*?)^vtr\.uptime_ms (\d+)', text, re.S | re.M):
-        vals = {k: int(v) for k, v in re.findall(r'^([a-z][\w.]*) (\d+)$', block.group(1), re.M)}
+        vals = {}
+        for k, v, g in re.findall(r'^([a-z][\w.]*) (\d+)( gauge)?$', block.group(1), re.M):
+            vals[k] = int(v)
+            if g:
+                GAUGES.add(k)
         vals['uptime_ms'] = int(block.group(2))
         out.append(vals)
     return out
@@ -83,7 +94,7 @@ def main():
 
     print('\ngauges                        first     last      min      max')
     for n in names:
-        if not GAUGE.search(n):
+        if not is_gauge(n):
             continue
         series = [d[n] for d in ds if n in d]
         # Free buffers leak downwards; connections, tasks and timers leak upwards.
@@ -98,7 +109,7 @@ def main():
     def changed(pick):
         rows = []
         for n in names:
-            if GAUGE.search(n) or not pick(n):
+            if is_gauge(n) or not pick(n):
                 continue
             delta = last[n] - first[n]
             if delta:

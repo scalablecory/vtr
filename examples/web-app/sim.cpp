@@ -1014,7 +1014,8 @@ TEST_CASE("m1-sim: /stats reports every library's counters") {
   for (const char* key :
        {"\nhttp.requests ", "\nmdns.queries ", "\nnet.rx_frames ", "\ntcp.retransmissions ",
         "\ntcp.connections ", "\ndhcp.acks 1\n", "\nvirtio.rx_frames ", "\nexec.live_tasks ",
-        "\npool.conn.count 40\n", "\npool.reasm.available 4\n"})
+        "\npool.conn.count 40 gauge\n", "\npool.reasm.available 4 gauge\n",
+        "\nhttp.active 1 gauge\n"}) // gauges marked (telemetry format 1); this request is active
     CHECK(got.find(key) != got.npos);
   // The counters are the live ones: requests were served before this one.
   const auto at = got.find("\nhttp.requests ");
