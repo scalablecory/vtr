@@ -18,7 +18,9 @@ concepts: no executor, TCP, `uring`, TLS or platform code.
   `io::byte_stream` (the transport adapter concept: simulated streams, io_uring TCP, native
   TCP) and any `io::timer_service`; `http::serve` is the accept loop over any
   `io::stream_listener`, spawning through any `spawner` (an `exec::task_scope`, the
-  executor). Keep-alive, pipelining, HEAD, `Expect: 100-continue`, absolute head and body
+  executor). A failed accept ends the loop (stop, closed listener), is retried at once (a
+  peer that aborted) or is waited out for `server_config::accept_backoff` (a resource
+  failure), counted in `accept_errors`; it never spins. Keep-alive, pipelining, HEAD, `Expect: 100-continue`, absolute head and body
   deadlines (slow senders cannot extend them), idle timeout, graceful lingering close, and a
   connection cap. An overlong request target gets 414, an invalid Host 400, and an
   absolute-form target's authority replaces Host. 1xx, 204 and 304 responses go without

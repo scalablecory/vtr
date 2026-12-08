@@ -44,10 +44,11 @@ void executor(Emit&& emit, const vtr::exec::executor& ex) {
 
 template <class Emit>
 void http(Emit&& emit, const vtr::http::server_stats& s) {
-  const counter c[] = {{"connections", s.connections}, {"active", s.active},
-                       {"requests", s.requests},       {"bad_requests", s.bad_requests},
-                       {"timeouts", s.timeouts},       {"rejected", s.rejected_connections},
-                       {"pipelined", s.pipelined},     {"streamed", s.streamed}};
+  const counter c[] = {{"connections", s.connections},    {"active", s.active},
+                       {"requests", s.requests},          {"bad_requests", s.bad_requests},
+                       {"timeouts", s.timeouts},          {"rejected", s.rejected_connections},
+                       {"pipelined", s.pipelined},        {"streamed", s.streamed},
+                       {"accept_errors", s.accept_errors}};
   emit("http", std::span<const counter>(c));
 }
 

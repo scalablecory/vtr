@@ -47,6 +47,9 @@ struct server_config {
   time::duration linger = time::seconds(1);         // draining input before close
   std::uint32_t max_requests_per_connection = 1000;
   std::string_view server_name = "vtr";
+  // After an accept that failed for want of a resource (descriptors, slots, buffers), the
+  // accept loop waits this long before trying again: a failure is not a reason to spin.
+  time::duration accept_backoff = time::milliseconds(100);
 };
 
 // Bytes of connection buffers that handlers may keep past the handler call, shared by all
@@ -259,8 +262,9 @@ concept handler = requires(H& h, const request& rq, response& rs) { h(rq, rs); }
 
 struct server_stats {
   std::uint64_t connections = 0, requests = 0, bad_requests = 0, timeouts = 0,
-                rejected_connections = 0, pipelined = 0, streamed = 0;
-  std::uint64_t active = 0; // connections being served now
+                rejected_connections = 0, pipelined = 0, streamed = 0,
+                accept_errors = 0; // accepts that failed (not by stop or a peer's abort)
+  std::uint64_t active = 0;        // connections being served now
 };
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler>
@@ -1040,8 +1044,12 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
   while (!stop.requested()) {
     auto s = co_await l.accept(stop);
     if (!s) {
-      if (s.error() == io::error::canceled)
+      const auto action = io::after_failed_accept(s.error());
+      if (action == io::accept_action::stop)
         co_return;
+      ++stats.accept_errors;
+      if (action == io::accept_action::back_off)
+        (void)co_await t.sleep_until(t.now() + cfg.accept_backoff, stop);
       continue;
     }
     if (stats.active >= max_connections) {

@@ -157,11 +157,11 @@ struct app {
     requires has_bulk
   {
     if (generate)
-      co_await serve_bulk(env->chargen_listener(), env->spawner(), env->conn_pool(), chargen_stats,
-                          true, 2, stop);
+      co_await serve_bulk(env->chargen_listener(), env->timers(), env->spawner(), env->conn_pool(),
+                          chargen_stats, true, 2, stop);
     else
-      co_await serve_bulk(env->discard_listener(), env->spawner(), env->conn_pool(), discard_stats,
-                          false, 2, stop);
+      co_await serve_bulk(env->discard_listener(), env->timers(), env->spawner(), env->conn_pool(),
+                          discard_stats, false, 2, stop);
   }
 
   // The app's counters, then the composition's (report.hpp).
@@ -170,11 +170,13 @@ struct app {
     report::http(emit, http_stats);
     report::mdns(emit, responder.stats());
     if constexpr (has_bulk) {
-      const report::counter b[] = {{"discard_sessions", discard_stats.sessions},
-                                   {"discard_bytes", discard_stats.bytes},
-                                   {"chargen_sessions", chargen_stats.sessions},
-                                   {"chargen_bytes", chargen_stats.bytes},
-                                   {"rejected", discard_stats.rejected + chargen_stats.rejected}};
+      const report::counter b[] = {
+          {"discard_sessions", discard_stats.sessions},
+          {"discard_bytes", discard_stats.bytes},
+          {"chargen_sessions", chargen_stats.sessions},
+          {"chargen_bytes", chargen_stats.bytes},
+          {"rejected", discard_stats.rejected + chargen_stats.rejected},
+          {"bulk_accept_errors", discard_stats.accept_errors + chargen_stats.accept_errors}};
       emit("bulk", std::span<const report::counter>(b));
     }
     if constexpr (requires { env->report_counters(emit); })

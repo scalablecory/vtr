@@ -2,6 +2,10 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased (phase 6c, milestone M1c)
+
+- Fix: `serve()` retried every failed accept at once, so a closed listener or exhausted descriptors spun the core. It now stops on a closed listener and backs off `server_config::accept_backoff` (100 ms) after a resource failure; stat `accept_errors`.
+
 ## 0.2.0 (2026-12-07, milestone M1b)
 
 - Preview: meets the M1b release criteria ([milestones](../../plan/milestones.md#m1b-definition)): standalone build, tests on GCC, Clang and ASan, example, benchmark, README, footprint gate, fuzz target.

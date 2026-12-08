@@ -2,9 +2,12 @@
 // clock, so timeouts are exact and runs are deterministic.
 #include <cstdio>
 #include <string>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <vector>
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/server.hpp>
+#include <vtr/io/testing/failing.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
@@ -888,4 +891,51 @@ TEST_CASE("http: body timeouts, malformed chunks and no response buffer, buffere
   std::string busy;
   REQUIRE(f.run(exchange(f, "GET / HTTP/1.1\r\nHost: a\r\n\r\n", &busy)));
   CHECK(busy.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
+}
+
+TEST_CASE("http: a failing accept backs off; a closed listener ends serve()") {
+  // Accepts that fail for want of a resource used to be retried at once: a spin on one
+  // core. In a forked child bounded by an alarm, a spin fails the test, not hangs it.
+  const ::pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    ::alarm(20);
+    bool ok = true;
+    {
+      fixture f;
+      io::testing::failing_listener l; // no_buffer_space on every accept
+      f.ex.spawn(http::serve(l, f.ex, f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg, f.stats, 4,
+                             f.stop.token()));
+      (void)f.run_until([&] { return f.w.now() >= instant{seconds(10).ns}; }, seconds(11));
+      // One attempt per 100 ms backoff.
+      ok &= l.accepts >= 90 && l.accepts <= 110 && f.stats.accept_errors == l.accepts;
+    }
+    {
+      fixture f;
+      io::testing::failing_listener l;
+      l.err = io::error::closed;
+      bool done = false;
+      auto run = [](fixture& fx, io::testing::failing_listener& li, bool* d) -> task<void> {
+        co_await http::serve(li, fx.ex, fx.ex, fx.conn_pool, fx.resp_pool, fx.h, fx.cfg, fx.stats,
+                             4, fx.stop.token());
+        *d = true;
+      };
+      ok &= f.run(run(f, l, &done), seconds(1)) && done && l.accepts == 1;
+    }
+    ::_exit(ok ? 0 : 1);
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(!WIFSIGNALED(status)); // SIGALRM: the accept loop spun
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+TEST_CASE("http: failed accepts are classified: stop, retry at once, or back off") {
+  using io::accept_action;
+  CHECK(io::after_failed_accept(io::error::canceled) == accept_action::stop);
+  CHECK(io::after_failed_accept(io::error::closed) == accept_action::stop);
+  CHECK(io::after_failed_accept(io::error::connection_aborted) == accept_action::retry_now);
+  CHECK(io::after_failed_accept(io::error::connection_reset) == accept_action::retry_now);
+  CHECK(io::after_failed_accept(io::error::no_buffer_space) == accept_action::back_off);
+  CHECK(io::after_failed_accept(io::error::io_failure) == accept_action::back_off);
 }

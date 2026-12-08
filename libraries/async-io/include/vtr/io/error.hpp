@@ -70,4 +70,24 @@ constexpr std::string_view to_string(error e) noexcept {
   return "unknown";
 }
 
+// What an accept loop does after a failed accept. A failure is not a timeout: retrying a
+// resource failure at once spins a single core, so it backs off.
+enum class accept_action : std::uint8_t {
+  stop,      // stopping, or the listener is closed: every later accept fails too
+  retry_now, // a peer aborted before its connection was taken; the next one may be fine
+  back_off   // a resource (descriptors, slots, buffers) or the device failed: wait, retry
+};
+constexpr accept_action after_failed_accept(error e) noexcept {
+  switch (e) {
+  case error::canceled:
+  case error::closed:
+    return accept_action::stop;
+  case error::connection_aborted:
+  case error::connection_reset:
+    return accept_action::retry_now;
+  default:
+    return accept_action::back_off;
+  }
+}
+
 } // namespace vtr::io

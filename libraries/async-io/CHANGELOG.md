@@ -2,6 +2,11 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased (phase 6c, milestone M1c)
+
+- `io::after_failed_accept(error)`: what an accept loop does after a failure (stop, retry at once, back off).
+- `vtr/io/testing/failing.hpp`: a datagram socket, stream and listener whose every operation fails, for testing that retry loops suspend on failure.
+
 ## 0.2.0 (2026-12-07, milestone M1b)
 
 - Preview: meets the M1b release criteria ([milestones](../../plan/milestones.md#m1b-definition)): standalone build, tests on GCC, Clang and ASan, example, benchmark, README, footprint gate.

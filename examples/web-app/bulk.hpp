@@ -8,12 +8,13 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/stream_util.hpp>
+#include <vtr/io/timer.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 
 namespace web_app {
 
 struct bulk_stats {
-  std::uint64_t sessions = 0, rejected = 0, bytes = 0;
+  std::uint64_t sessions = 0, rejected = 0, bytes = 0, accept_errors = 0;
   unsigned active = 0;
 };
 
@@ -79,14 +80,23 @@ vtr::task<void> chargen_session(Stream s, vtr::buffer_pool& pool, bulk_stats& st
   --st.active;
 }
 
-template <vtr::io::stream_listener Listener, class Spawner>
-vtr::task<void> serve_bulk(Listener& l, Spawner& sp, vtr::buffer_pool& pool, bulk_stats& st,
-                           bool generate, unsigned max_sessions, vtr::io::cancel_token stop) {
+// A failed accept stops the loop (stop, closed listener), is retried at once (a peer that
+// aborted) or is waited out for `accept_backoff` (a resource failure): never spun on.
+inline constexpr vtr::time::duration accept_backoff = vtr::time::milliseconds(100);
+
+template <vtr::io::stream_listener Listener, vtr::io::timer_service Timers, class Spawner>
+vtr::task<void> serve_bulk(Listener& l, Timers& t, Spawner& sp, vtr::buffer_pool& pool,
+                           bulk_stats& st, bool generate, unsigned max_sessions,
+                           vtr::io::cancel_token stop) {
   while (!stop.requested()) {
     auto s = co_await l.accept(stop);
     if (!s) {
-      if (s.error() == vtr::io::error::canceled)
+      const auto action = vtr::io::after_failed_accept(s.error());
+      if (action == vtr::io::accept_action::stop)
         co_return;
+      ++st.accept_errors;
+      if (action == vtr::io::accept_action::back_off)
+        (void)co_await t.sleep_until(t.now() + accept_backoff, stop);
       continue;
     }
     if (st.active >= max_sessions) {

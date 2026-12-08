@@ -28,7 +28,10 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <vtr/dhcp/dhcp.hpp>
+#include <vtr/io/testing/failing.hpp>
 #include <vtr/net/device.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/tcp/tcp.hpp>
@@ -1009,4 +1012,28 @@ TEST_CASE("m1-sim: seven virtual days, 1,000 clients, renewals and flaps, no gro
   CHECK_EQ(w.sh.gave_up, 0u);
   CHECK_EQ(w.sh.wrong_answers, 0u);
   CHECK_EQ(w.app->link_events, 26u);
+}
+
+TEST_CASE("m1-sim: a failing bulk accept backs off instead of spinning") {
+  // In a forked child bounded by an alarm, so a spin fails the test instead of hanging it.
+  const ::pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    ::alarm(20);
+    network n(1);
+    io::testing::failing_listener l; // no_buffer_space on every accept
+    fixed_buffer_pool<2048, 4> pool;
+    web_app::bulk_stats st{};
+    io::cancel_source stop;
+    n.ex.spawn(web_app::serve_bulk(l, n.ex, n.ex, pool, st, false, 2, stop.token()));
+    (void)n.run_until([&] { return n.ex.now() >= instant{seconds(10).ns}; });
+    const bool ok = l.accepts >= 90 && l.accepts <= 110 && st.accept_errors == l.accepts;
+    stop.request_cancel();
+    (void)n.run_until([] { return false; }, milliseconds(10));
+    ::_exit(ok ? 0 : 1);
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(!WIFSIGNALED(status)); // SIGALRM: the accept loop spun
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }

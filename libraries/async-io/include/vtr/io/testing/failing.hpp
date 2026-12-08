@@ -35,4 +35,31 @@ struct failing_datagram_socket {
 };
 static_assert(datagram_socket<failing_datagram_socket>);
 
+// A stream that is broken: reads and writes fail with `err`.
+struct failing_stream {
+  error err = error::io_failure;
+  ready<completion<std::size_t>> read(vtr::lease l, cancel_token = {}) {
+    return {{std::unexpected(err), std::move(l)}};
+  }
+  ready<completion<std::size_t>> write(vtr::lease l, cancel_token = {}) {
+    return {{std::unexpected(err), std::move(l)}};
+  }
+  result<void> shutdown_write() noexcept { return std::unexpected(err); }
+  void close() noexcept {}
+};
+static_assert(byte_stream<failing_stream>);
+
+// A listener whose every accept fails with `err` (exhausted descriptors, no free slot).
+struct failing_listener {
+  using stream_type = failing_stream;
+  error err = error::no_buffer_space;
+  unsigned accepts = 0;
+  ready<result<failing_stream>> accept(cancel_token = {}) {
+    ++accepts;
+    return {std::unexpected(err)};
+  }
+  ipv4_endpoint local_endpoint() const noexcept { return {}; }
+};
+static_assert(stream_listener<failing_listener>);
+
 } // namespace vtr::io::testing

@@ -149,7 +149,13 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       waits until the loop's next wake time. `mdns_test` "a failing socket is waited out,
       not spun on" (forked, alarm-bounded, over `io::testing::failing_datagram_socket`,
       new and shared with the DHCP tests) fails without it.
-- [ ] http: `serve()` accept loop (`server.hpp:1042`); web-app `serve_bulk` (`bulk.hpp:87`).
+- [x] http: `serve()` accept loop (`server.hpp:1042`); web-app `serve_bulk` (`bulk.hpp:87`).
+      Done 2026-12-07: both classify a failed accept with `io::after_failed_accept`: stop
+      on `canceled` or `closed`, retry at once after a peer's abort (it consumed a backlog
+      entry), otherwise count `accept_errors` and wait `accept_backoff` (100 ms).
+      `serve_bulk` takes the timer service. Tests, each failing without its fix:
+      `http_test` "a failing accept backs off; a closed listener ends serve()" and
+      `m1_sim_accept` (forked, alarm-bounded, over `io::testing::failing_listener`).
 - [ ] netstack: `flush_conn` takes the segment from TCP before it has a frame
       (`stack.cpp:1068-1082`); pool exhaustion or a full device queue is a silent drop
       repaired by RTO. Acquire first; count the drop; add local backpressure.
