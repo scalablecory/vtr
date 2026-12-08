@@ -132,6 +132,44 @@ TEST_CASE("http: rejects ambiguous framing and malformed heads") {
   CHECK(parse_all("GET / HTTP/1.1\r\nHost: [::1]:8080\r\n\r\n", h, p) == head_state::complete);
 }
 
+namespace {
+bool parses(std::string_view s, http::request_head& h) {
+  http::head_parser p;
+  return parse_all(s, h, p) == head_state::complete;
+}
+} // namespace
+
+TEST_CASE("http: request-line and field edge cases (RFC 9110 2-5, RFC 9112 2-3)") {
+  http::request_head h;
+  // 9110 4.2.1: an http URI with an empty host is invalid.
+  CHECK_EQ(reject_status("GET http:///x HTTP/1.1\r\nHost: a\r\n\r\n"), 400);
+  // 9110 5.1: unrecognized fields are kept for the handler.
+  REQUIRE(parses("GET / HTTP/1.1\r\nHost: a\r\nX-Unknown-Thing: 1\r\n\r\n", h));
+  CHECK(h.find("x-unknown-thing") == "1");
+  // 9110 5.5: obs-text in a value is opaque.
+  REQUIRE(parses("GET / HTTP/1.1\r\nHost: a\r\nX: caf\xe9 \xff\r\n\r\n", h));
+  CHECK(h.find("X") == "caf\xe9 \xff");
+  // 9110 5.6.1: empty list elements are ignored.
+  REQUIRE(parses("GET / HTTP/1.1\r\nHost: a\r\nConnection: , ,close,\r\n\r\n", h));
+  CHECK(!h.keep_alive);
+  REQUIRE(parses("POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: , chunked\r\n\r\n", h));
+  CHECK(h.body == http::framing::chunked);
+  // 9110 2.5: a higher minor version is processed as HTTP/1.1 (persistent by default).
+  REQUIRE(parses("GET / HTTP/1.7\r\nHost: a\r\n\r\n", h));
+  CHECK(h.keep_alive);
+  // 9112 2.2: empty lines before the request line are ignored.
+  REQUIRE(parses("\r\n\r\n\r\n\r\nGET / HTTP/1.1\r\nHost: a\r\n\r\n", h));
+  // 9112 2.2: whitespace between the start line and the first field is rejected.
+  CHECK_EQ(reject_status("GET / HTTP/1.1\r\n Host: a\r\n\r\n"), 400);
+  // 9112 3: request lines of 8000 octets are supported.
+  REQUIRE(parses("GET /" + std::string(7980, 'a') + " HTTP/1.1\r\nHost: a\r\n\r\n", h));
+  // 9112 3.2.3, 3.2.4: authority-form only for CONNECT, asterisk-form only for OPTIONS.
+  CHECK_EQ(reject_status("GET a:80 HTTP/1.1\r\nHost: a\r\n\r\n"), 400);
+  CHECK_EQ(reject_status("GET * HTTP/1.1\r\nHost: a\r\n\r\n"), 400);
+  CHECK(parses("OPTIONS * HTTP/1.1\r\nHost: a\r\n\r\n", h));
+  CHECK(parses("CONNECT a:443 HTTP/1.1\r\nHost: a:443\r\n\r\n", h));
+}
+
 TEST_CASE("http: chunked decoding across segmentation and its limits") {
   const std::string body = "4;ext=\"q\"\r\nWiki\r\n6\r\npedia \r\nE\r\nin "
                            "\r\n\r\nchunks.\r\n0\r\nTrailer: x\r\n\r\nREST";
@@ -299,6 +337,39 @@ std::size_t count(const std::string& s, std::string_view what) {
   return n;
 }
 } // namespace
+
+TEST_CASE(
+    "http: response heads: status line, one of each field, HEAD, Upgrade, HTTP/1.0 (RFC 9110)") {
+  fixture f;
+  std::string get, head, up, old;
+  REQUIRE(f.run(exchange(f, "GET /x HTTP/1.1\r\nHost: a\r\n\r\n", &get)));
+  REQUIRE(f.run(exchange(f, "HEAD /x HTTP/1.1\r\nHost: a\r\n\r\n", &head)));
+  REQUIRE(f.run(exchange(
+      f, "GET /x HTTP/1.1\r\nHost: a\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n", &up)));
+  REQUIRE(f.run(exchange(
+      f, "POST /x HTTP/1.0\r\nExpect: 100-continue\r\nContent-Length: 3\r\n\r\nabc", &old)));
+  // RFC 9112 4: the status line keeps the space and a reason phrase.
+  CHECK(get.starts_with("HTTP/1.1 200 OK\r\n"));
+  // RFC 9110 5.3: each of the server's own fields once; 8.6: Content-Length when known;
+  // 10.2.4: the Server field is one product token.
+  for (std::string_view name : {"\r\nServer: ", "\r\nContent-Length: ", "\r\nContent-Type: "})
+    CHECK_EQ(count(get, name), 1u);
+  CHECK(get.find("\r\nServer: vtr\r\n") != std::string::npos);
+  CHECK(get.ends_with("\r\n\r\nGET /x 0 "));
+  // RFC 9110 9.3.2: HEAD gets the GET handler's fields and no content.
+  CHECK(head.starts_with("HTTP/1.1 200 OK\r\n"));
+  CHECK(head.find("\r\nContent-Length: 10\r\n") != std::string::npos); // "HEAD /x 0 "
+  CHECK(head.find("\r\nX-Path: /x\r\n") != std::string::npos);
+  CHECK(head.ends_with("\r\n\r\n"));
+  // RFC 9110 7.8: Upgrade is ignored, never offered.
+  CHECK(up.starts_with("HTTP/1.1 200 OK\r\n"));
+  CHECK(up.find("Upgrade") == std::string::npos);
+  CHECK(up.find("101") == std::string::npos);
+  // RFC 9110 15.2: no 1xx to an HTTP/1.0 client, even one that sent Expect.
+  CHECK(old.starts_with("HTTP/1.1 200 OK\r\n"));
+  CHECK(old.find("100 Continue") == std::string::npos);
+  CHECK(old.ends_with("POST /x 3 abc"));
+}
 
 TEST_CASE("http: server answers pipelined keep-alive requests and closes on EOF") {
   fixture f;

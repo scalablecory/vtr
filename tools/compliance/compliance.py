@@ -167,7 +167,8 @@ def cmd_check(a):
                         if name not in idents and name not in tests:
                             problems.append((n, row, 'missing-name', '`%s`' % tick[:60]))
                             break
-            if word in CLAIMS and not quoted and not re.search(r'`\w*(test|fuzz)\w*`', test):
+            # A quoted test case, or a backticked test target, fuzz target or test script.
+            if word in CLAIMS and not quoted and not re.search(r'`[\w.]*(test|fuzz)[\w.]*`', test):
                 problems.append((n, row, 'no-test', row['status'][:60]))
         if not problems:
             continue
