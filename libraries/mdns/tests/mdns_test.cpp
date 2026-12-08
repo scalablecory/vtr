@@ -1248,82 +1248,143 @@ bool has_nsec(const dns_msg& d) {
         return true;
   return false;
 }
-} // namespace
-
-TEST_CASE("mdns: what the responder sends follows the header and answer rules (RFC 6762 6, 18)") {
-  net3 t;
-  sim::packet_port sn(t.n.seg, io::mac_address{{0x02, 0, 0, 0, 0, 0x99}});
+// One capture of wire_rules, shared by the test cases below (each checks one rule on it;
+// the steps are spaced past the rate limit, so they do not interact).
+struct wire_run {
+  bool ran = false;
   std::vector<wire_msg> wire;
   instant mark[wire_steps + 1]{};
-  REQUIRE(t.n.run(wire_rules(t, sn, &wire, mark), seconds(120)));
-  REQUIRE(mark[wire_steps] != instant{});
   std::vector<const wire_msg*> step[wire_steps], before;
-  for (const auto& m : wire) {
-    if (m.at < mark[0]) {
-      before.push_back(&m);
-      continue;
+};
+const wire_run& wire_capture() {
+  static wire_run r = [] {
+    wire_run w;
+    net3 t;
+    sim::packet_port sn(t.n.seg, io::mac_address{{0x02, 0, 0, 0, 0, 0x99}});
+    w.ran = t.n.run(wire_rules(t, sn, &w.wire, w.mark), seconds(120)) &&
+            w.mark[wire_steps] != instant{};
+    return w;
+  }();
+  if (r.before.empty())
+    for (const auto& m : r.wire) {
+      if (m.at < r.mark[0]) {
+        r.before.push_back(&m);
+        continue;
+      }
+      for (int i = 0; i < wire_steps; ++i)
+        if (m.at >= r.mark[i] && m.at < r.mark[i + 1])
+          r.step[i].push_back(&m);
     }
-    for (int i = 0; i < wire_steps; ++i)
-      if (m.at >= mark[i] && m.at < mark[i + 1])
-        step[i].push_back(&m);
-  }
-  for (const auto& m : wire) {
+  return r;
+}
+bool legacy_reply(const wire_msg& m) { return m.to_port != mdns::port; }
+} // namespace
+
+TEST_CASE("mdns: sent messages set only QR and AA, AA exactly in responses (RFC 6762 18)") {
+  const auto& w = wire_capture();
+  REQUIRE(w.ran);
+  for (const auto& m : w.wire) {
     const dns_msg d = parse(m);
-    const bool legacy = m.to_port != mdns::port;
     // 18.2-18.11: only QR and AA may be set; opcode and rcode are zero.
     CHECK_EQ(d.h.flags & ~(dns::flag_qr | dns::flag_aa), 0);
     // 18.3, 18.4: AA set in responses, clear in queries (probes).
     CHECK_EQ((d.h.flags & dns::flag_aa) != 0, d.h.is_response());
-    // 18.1: ID zero, except the echo in a legacy unicast reply.
-    CHECK_EQ(d.h.id, legacy ? 0x4242 : 0);
-    // 6: responses carry no questions, except legacy replies (6.7).
-    if (d.h.is_response())
-      CHECK_EQ(d.qs.size(), legacy ? 1u : 0u);
-    // 10.2: cache-flush on unique answers, never in legacy replies or probe authority records.
+  }
+}
+TEST_CASE("mdns: sent messages have ID zero; a legacy reply echoes the query's (RFC 6762 18.1)") {
+  const auto& w = wire_capture();
+  REQUIRE(w.ran);
+  for (const auto& m : w.wire)
+    CHECK_EQ(parse(m).h.id, legacy_reply(m) ? 0x4242 : 0); // the query in step 0 had 0x1234
+}
+TEST_CASE("mdns: responses carry no questions, except legacy replies (RFC 6762 6, 6.7)") {
+  const auto& w = wire_capture();
+  REQUIRE(w.ran);
+  for (const auto& m : w.wire)
+    if (const dns_msg d = parse(m); d.h.is_response())
+      CHECK_EQ(d.qs.size(), legacy_reply(m) ? 1u : 0u);
+}
+TEST_CASE("mdns: cache-flush on unique answers, not in legacy replies or probes (RFC 6762 10.2)") {
+  const auto& w = wire_capture();
+  REQUIRE(w.ran);
+  for (const auto& m : w.wire) {
+    const dns_msg d = parse(m);
     for (const auto& r : d.an)
       if (r.type == dns::type_a && r.ttl > 0)
-        CHECK_EQ((r.rclass & mdns::cache_flush) != 0, !legacy);
+        CHECK_EQ((r.rclass & mdns::cache_flush) != 0, !legacy_reply(m));
     for (const auto& r : d.ns)
       CHECK_EQ(r.rclass & mdns::cache_flush, 0);
   }
-  // 8.1, 8.3: three probes (queries), then two announcements 1 s apart.
+}
+TEST_CASE("mdns: two announcements a second apart, none in a quiet minute (RFC 6762 8.3)") {
+  const auto& w = wire_capture();
+  REQUIRE(w.ran);
   std::vector<instant> ann;
   unsigned probes = 0;
-  for (auto* m : before)
+  for (auto* m : w.before)
     (parse(*m).h.is_response() ? (ann.push_back(m->at), probes) : ++probes);
   CHECK_EQ(probes, 3u);
   REQUIRE(ann.size() == 2u);
   CHECK(ann[1] - ann[0] >= seconds(1));
-  // 6: a unique record is answered at once, by multicast; RD, Z, AD and CD were ignored.
-  REQUIRE(step[0].size() == 1u);
-  CHECK(step[0][0]->at - mark[0] < milliseconds(10));
-  CHECK(step[0][0]->to == mdns::group);
-  // 6.3: two questions, one answer message 20-120 ms later with both (A and NSEC for AAAA).
-  REQUIRE(step[1].size() == 1u);
-  CHECK(step[1][0]->at - mark[1] >= milliseconds(20));
-  CHECK(step[1][0]->at - mark[1] <= milliseconds(121));
-  CHECK(has_a(parse(*step[1][0]).an));
-  CHECK(has_nsec(parse(*step[1][0])));
-  // 6: ANY/ANY returns the A record.
-  REQUIRE(step[2].size() == 1u);
-  CHECK(has_a(parse(*step[2][0]).an));
-  // 7.1: a known answer with less than half the TTL does not suppress.
-  CHECK_EQ(step[3].size(), 1u);
-  // 6: a probe is answered at once even within the one-second rate limit.
-  REQUIRE(step[4].size() == 2u);
-  CHECK(step[4][1]->at - step[4][0]->at < milliseconds(110));
-  // 6: no answers from records learned from others; questions in responses ignored.
-  CHECK(step[5].empty());
-  CHECK(step[6].empty());
-  // 6.7: legacy unicast reply to the source, echoing ID and question (checked above).
-  REQUIRE(step[7].size() == 1u);
-  CHECK(step[7][0]->to == addr(3));
-  // 5.4: QU answered by unicast to 5353, with cache-flush (checked above).
-  REQUIRE(step[8].size() == 1u);
-  CHECK(step[8][0]->to == addr(3));
-  CHECK_EQ(step[8][0]->to_port, mdns::port);
-  // 8.3: no periodic announcements.
-  CHECK(step[9].empty());
+  CHECK(w.step[9].empty());
+}
+TEST_CASE(
+    "mdns: a unique record is answered at once; RD, Z, AD and CD are ignored (RFC 6762 6, 18)") {
+  const auto& w = wire_capture();
+  REQUIRE(w.ran);
+  REQUIRE(w.step[0].size() == 1u);
+  CHECK(w.step[0][0]->at - w.mark[0] < milliseconds(10));
+  CHECK(w.step[0][0]->to == mdns::group);
+}
+TEST_CASE("mdns: a two-question query gets one answer with both, 20-120 ms later (RFC 6762 6.3)") {
+  const auto& w = wire_capture();
+  REQUIRE(w.ran);
+  REQUIRE(w.step[1].size() == 1u); // A, and the NSEC (restricted form) for AAAA
+  CHECK(w.step[1][0]->at - w.mark[1] >= milliseconds(20));
+  CHECK(w.step[1][0]->at - w.mark[1] <= milliseconds(121));
+  CHECK(has_a(parse(*w.step[1][0]).an));
+  CHECK(has_nsec(parse(*w.step[1][0])));
+}
+TEST_CASE("mdns: qtype ANY with qclass ANY returns the A record (RFC 6762 6.5)") {
+  const auto& w = wire_capture();
+  REQUIRE(w.ran);
+  REQUIRE(w.step[2].size() == 1u);
+  CHECK(has_a(parse(*w.step[2][0]).an));
+}
+TEST_CASE("mdns: a known answer with under half the TTL does not suppress (RFC 6762 7.1)") {
+  const auto& w = wire_capture();
+  REQUIRE(w.ran);
+  CHECK_EQ(w.step[3].size(), 1u);
+}
+TEST_CASE("mdns: a probe is answered at once, inside the multicast rate limit (RFC 6762 6)") {
+  const auto& w = wire_capture();
+  REQUIRE(w.ran);
+  REQUIRE(w.step[4].size() == 2u);
+  CHECK(w.step[4][1]->at - w.step[4][0]->at < milliseconds(110));
+}
+TEST_CASE("mdns: a record learned from another responder is not answered (RFC 6762 6)") {
+  const auto& w = wire_capture();
+  REQUIRE(w.ran);
+  CHECK(w.step[5].empty());
+}
+TEST_CASE("mdns: a question inside a received response is ignored (RFC 6762 6)") {
+  const auto& w = wire_capture();
+  REQUIRE(w.ran);
+  CHECK(w.step[6].empty());
+}
+TEST_CASE("mdns: a legacy unicast reply goes to the query's source (RFC 6762 6.7)") {
+  const auto& w = wire_capture();
+  REQUIRE(w.ran);
+  REQUIRE(w.step[7].size() == 1u);
+  CHECK(w.step[7][0]->to == addr(3));
+  CHECK(legacy_reply(*w.step[7][0]));
+}
+TEST_CASE("mdns: a QU answer goes by unicast to the querier's port 5353 (RFC 6762 5.4)") {
+  const auto& w = wire_capture();
+  REQUIRE(w.ran);
+  REQUIRE(w.step[8].size() == 1u);
+  CHECK(w.step[8][0]->to == addr(3));
+  CHECK_EQ(w.step[8][0]->to_port, mdns::port);
 }
 
 namespace {
