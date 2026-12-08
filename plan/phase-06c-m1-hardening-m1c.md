@@ -672,7 +672,10 @@ lingering-close item in section 1.
 
 ## 8. Exit
 
-- [ ] `tools/ci.sh all` passes, including the compliance check.
+- [x] `tools/ci.sh all` passes, including the compliance check.
+      Done 2026-12-08 at b24308c: all 13 stages passed (build-test on linux-gcc,
+      linux-clang, linux-asan, linux-tsan and kvm-x86_64; deps, compliance, format,
+      tidy, standalone, release, fuzz, netns).
 - [ ] The `adversarial-review` skill is run in a fresh session over the M1-path code
       after the items above; it reports no confirmed or plausible bug, or the owner
       defers each one it finds.
