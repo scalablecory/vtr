@@ -774,3 +774,62 @@ TEST_CASE("tcp: duplicate ACKs below recover after a timeout start no fast retra
   CHECK_EQ(h.c[0].stats().dup_acks, 3u);
   CHECK_EQ(h.c[0].stats().fast_retransmits, 0u);
 }
+
+TEST_CASE("tcp: URG is processed with a zero window; SYNs retried for 3 minutes (RFC 9293)") {
+  {
+    harness h(8192, 1000); // side 1 can hold 1000 bytes
+    h.connect();
+    const auto data = pattern(1000, 5);
+    h.c[0].write(data);
+    REQUIRE(
+        h.run_until([&] { return h.c[0].send_window() == 0 && h.c[0].unsent_or_unacked() == 0; }));
+    tcp::segment s; // the next bytes, with an urgent mark 5 bytes in, at RCV.NXT
+    s.source_port = 1000;
+    s.destination_port = 80;
+    s.flags = tcp::flag::ack | tcp::flag::urg;
+    s.sequence = tcp::seq{1000 + 1 + 1000};
+    s.acknowledgment = tcp::seq{5000 + 1};
+    s.urgent = 5;
+    s.window = 8192;
+    std::byte payload[10]{};
+    s.payload = payload;
+    h.c[1].on_segment(s, h.now);
+    CHECK_EQ(h.c[1].readable_bytes(), 1000u); // the data is not taken...
+    const auto mark = h.c[1].urgent_offset(); // ...but the mark is (MUST-66)
+    REQUIRE(mark.has_value());
+    CHECK_EQ(*mark, 1005u);
+  }
+  {
+    harness h; // a SYN nobody answers is retried for at least 3 minutes (MUST-23)
+    h.c[0].open_active({1000}, h.now);
+    while (h.c[0].current() != tcp::state::closed) {
+      h.flush(0);
+      h.w.q.clear();
+      h.now = h.c[0].next_deadline();
+      h.c[0].on_timer(h.now);
+    }
+    CHECK(h.now - instant{} >= seconds(180));
+    CHECK(h.now - instant{} < seconds(240));
+    CHECK(h.c[0].error() == io::error::timed_out);
+  }
+}
+
+TEST_CASE("tcp: simultaneous open (RFC 9293 3.5, MUST-10)") {
+  harness h;
+  h.c[0].open_active({1000}, h.now);
+  h.c[1].open_active({5000}, h.now); // both send a SYN; each sees the other's
+  REQUIRE(h.run_until([&] {
+    return h.c[0].current() == tcp::state::established &&
+           h.c[1].current() == tcp::state::established;
+  }));
+  const auto data = pattern(3000, 6);
+  h.c[0].write(data);
+  std::vector<std::byte> got;
+  REQUIRE(h.run_until([&] {
+    std::byte b[1024];
+    for (std::size_t n; (n = h.c[1].read(b)) > 0;)
+      got.insert(got.end(), b, b + n);
+    return got.size() == data.size();
+  }));
+  CHECK(got == data);
+}

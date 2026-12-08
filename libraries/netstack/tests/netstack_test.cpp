@@ -309,6 +309,34 @@ task<void> many_connections(sim_network& n, int count, int* done) {
 }
 } // namespace
 
+namespace {
+// The server closes without reading what the client sent: the client learns the data was
+// lost through a RST (RFC 9293 SHLD-3, RFC 2525 2.17), not an orderly FIN.
+task<void> close_with_unread(sim_network& n, io::error* seen) {
+  auto l = n.hosts[1]->net.tcp_listen(91);
+  net::tcp_stream client, server;
+  co_await when_all(stream_fixture::do_accept(*l, &server),
+                    stream_fixture::do_connect(n.hosts[0]->net, {addr(2), 91}, &client));
+  fixed_buffer_pool<2048, 4> pool;
+  auto buf = pool.try_acquire();
+  buf.append(100);
+  (void)co_await io::write_all(client, std::move(buf));
+  co_await n.ex.sleep_for(milliseconds(100)); // the data has arrived, unread
+  server.close();
+  auto r = co_await client.read(pool.try_acquire());
+  *seen = r.status ? io::error{} : r.status.error();
+}
+} // namespace
+
+TEST_CASE("netstack: closing with unread data resets the connection") {
+  sim_network n(9);
+  n.add_host(1);
+  n.add_host(2);
+  io::error seen{};
+  REQUIRE(n.run(close_with_unread(n, &seen), seconds(10)));
+  CHECK(seen == io::error::connection_reset);
+}
+
 TEST_CASE("netstack: connection slots are recycled (TIME-WAIT reuse)") {
   sim_network n(8);
   n.add_host(1);

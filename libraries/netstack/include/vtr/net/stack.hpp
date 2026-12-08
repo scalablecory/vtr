@@ -47,10 +47,18 @@ struct stack_config {
   std::uint32_t tcp_rx_buffer = default_tcp_buffer;
   std::uint32_t tcp_tx_buffer = default_tcp_buffer;
   bool verify_checksums = true;
+  // IP header fields of what the stack sends (RFC 1122 3.2.1.7: the TTL is configurable;
+  // RFC 9293 MUST-48: the application chooses the Diffserv field, passed unchanged).
+  // Multicast keeps TTL 255 (mDNS, RFC 6762 11) and IGMP 1.
+  std::uint8_t ttl = 64;
+  std::uint8_t tos = 0; // DSCP and ECN bits of TCP and UDP datagrams
   // ICMP errors we generate (port and protocol unreachable, reassembly time exceeded) are
   // limited by a token bucket (decision 0022).
   unsigned icmp_errors_per_second = 10;
   unsigned icmp_error_burst = 10;
+  // Neighbor (ARP) cache: how long an entry is reachable, the request interval and how
+  // many requests before giving up (RFC 1122 2.3.2.1: the timeout is configurable).
+  ethernet::neighbor_cache<16>::config neighbors{};
   // Challenge ACKs (RFC 5961) across all connections: at most this many per window.
   unsigned challenge_acks_per_window = 10;
   time::duration challenge_ack_window = time::seconds(1);
@@ -581,6 +589,7 @@ private:
   io::packet_capabilities caps_{};
   bool rx_l4_ok_ = false; // the frame being processed came with a device-checked checksum
   ethernet::neighbor_cache<16> arp_;
+  static constexpr unsigned tcp_r1 = 3; // retransmissions before negative advice
   pending_frame pending_[detail::arp_pending]{};
   conn_slot conns_[detail::max_connections]{};
   static constexpr std::size_t index_size = 2 * detail::max_connections; // a power of two

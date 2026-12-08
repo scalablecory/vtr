@@ -346,6 +346,17 @@ TEST_CASE("netstack-ipv4: IGMP reports, delayed query responses, suppression and
   h.net.join_group(g);
   advance(n, seconds(11));
   CHECK_EQ(igmp_count(ip::igmp::v2_report), 2u); // unsolicited report and its repeat
+  for (auto& f : peer.captured) {                // TTL 1 and Router Alert (RFC 2236 section 2)
+    if (f.size() < 34 || load_be16(f.data() + 12) != ethernet::type_ipv4 ||
+        std::to_integer<std::uint8_t>(f[23]) != ip::proto::igmp)
+      continue;
+    auto pk = ip::parse(std::span(f).subspan(14), true);
+    REQUIRE(pk.has_value());
+    CHECK_EQ(pk->h.ttl, 1);
+    CHECK_EQ(pk->h.header_length, 24);
+    CHECK_EQ(std::to_integer<int>(pk->options[0]), ip::option::router_alert);
+    CHECK_EQ(ip::check_options(pk->options), ip::options_verdict::ok);
+  }
   // A general query with a 1 s max response time: one report within 1 s, not at once.
   std::byte q[8]{};
   q[0] = std::byte{ip::igmp::membership_query};
@@ -733,4 +744,62 @@ TEST_CASE("netstack-ipv4: frames waiting on evicted ARP resolutions are released
   }
   out.frames.clear();
   CHECK_EQ(tx.available(), 64u);
+}
+
+TEST_CASE("netstack-ipv4: TTL and Diffserv are configurable; no TCP to broadcast or multicast") {
+  fixed_clock clock;
+  fixed_buffer_pool<2048, 8> tx, rx;
+  std::vector<std::byte> mem(net::stack::tcp_memory_needed());
+  net::stack_config cfg{.secret = random::key{3, 4}};
+  cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
+  cfg.ip = {addr(2), 24, {}};
+  cfg.ttl = 17;
+  cfg.tos = 0x28; // DSCP AF11
+  net::stack st(cfg, time::clock_ref(clock), tx, mem);
+  capture_sink out;
+  st.attach(&capture_sink::transmit, &out, {});
+  auto feed = [&](const std::vector<std::byte>& f) {
+    auto l = rx.try_acquire();
+    std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
+    st.input(std::move(l), false);
+  };
+  feed(arp_reply_to(cfg.mac, addr(2)));
+  feed(syn_frame(cfg.mac, addr(2), 4000, 1)); // to a closed port: answered with a RST
+  REQUIRE(!out.frames.empty());
+  const auto& rst = out.frames.back();
+  REQUIRE(std::to_integer<int>(rst[23]) == ip::proto::tcp);
+  CHECK_EQ(std::to_integer<int>(rst[14 + 1]), 0x28);
+  CHECK_EQ(std::to_integer<int>(rst[14 + 8]), 17);
+  for (io::ipv4_address bad : {io::ipv4_address::from_octets(224, 0, 0, 251),
+                               io::ipv4_address::from_octets(255, 255, 255, 255),
+                               io::ipv4_address::from_octets(10, 0, 0, 255)}) {
+    auto a = st.tcp_connect({bad, 80});
+    REQUIRE(a.await_ready());
+    auto r = a.await_resume();
+    REQUIRE(!r.has_value());
+    CHECK(r.error() == io::error::invalid_argument);
+  }
+  CHECK_EQ(st.connections_in_use(), 0u);
+}
+
+TEST_CASE("netstack-ipv4: three TCP timeouts resolve the next hop again (RFC 9293 MUST-20)") {
+  sim_network n(23);
+  auto& h = n.add_host(2);
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2))); // 10.0.0.99 is known, then goes silent
+  advance(n, milliseconds(1));
+  io::error result = io::error::io_failure;
+  n.ex.spawn(connect_expect(h.net, {addr(99), 80}, &result));
+  advance(n, milliseconds(6500)); // SYN timeouts at 1 s and 3 s: two retransmissions
+  CHECK_EQ(peer.count(ethernet::type_arp), 0u);
+  advance(n, milliseconds(1000)); // the third, at 7 s
+  CHECK(peer.count(ethernet::type_arp) >= 1u);
+  CHECK(peer.count(ethernet::type_ipv4, ip::proto::tcp) >= 4u); // still sending meanwhile
+  advance(n, seconds(172)); // 3 minutes in: still trying (MUST-23)...
+  CHECK(result == io::error::io_failure);
+  advance(n, seconds(10)); // ...and given up after about 183 s
+  CHECK(result == io::error::timed_out);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
 }

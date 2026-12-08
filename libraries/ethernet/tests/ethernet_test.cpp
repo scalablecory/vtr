@@ -65,3 +65,16 @@ TEST_CASE("ethernet: neighbor cache resolves, expires, retries and evicts") {
   CHECK(!c.lookup(ip2, t + seconds(3)).has_value());
   CHECK(c.lookup(ip3, t + seconds(3)).has_value());
 }
+
+TEST_CASE("ethernet: negative advice makes a neighbor stale (RFC 1122 3.3.1.4)") {
+  ethernet::neighbor_cache<4> c;
+  const auto ip = io::ipv4_address::from_octets(10, 0, 0, 9);
+  const io::mac_address mac{{0x02, 0, 0, 0, 0, 9}};
+  time::instant t{};
+  REQUIRE(c.learn(ip, mac, t, true));
+  c.suspect(ip, t + time::seconds(1));
+  auto m = c.lookup(ip, t + time::seconds(1)); // still the known MAC...
+  REQUIRE(m.has_value());
+  CHECK(*m == mac);
+  CHECK(c.want_request(ip, t + time::seconds(1))); // ...but resolved again
+}

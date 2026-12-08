@@ -87,6 +87,41 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   4 or fewer gives RFC 5681 alone. After a lost SYN or SYN-ACK it is one segment, as 3.1
   requires (missing until the compliance matrix found it on 2026-12-07, with the growth of
   cwnd on the ACK of a SYN-ACK, limited transmit and restart after idle).
+- **IPv4 host-requirement choices** (RFC 1122 matrix, 2026-12-07):
+  - One default gateway per interface, the first router DHCP offers or the configured
+    one. RFC 1122 3.3.1.2 and 3.3.1.5 ask for several and for switching away from a
+    failed one (MUSTs). The M1 networks are LANs with one router. A dead next hop is
+    still detected (negative advice and ARP failure). Several gateways come with
+    routing (phase 9).
+  - ICMP Redirects are ignored, against 3.2.2.2's MUSTs to update a route cache. There
+    is no route cache to update, and accepting redirects lets anyone on the LAN steer
+    traffic; Linux and the BSDs make it a switch for the same reason.
+  - The MSS is the interface's (1460), even toward destinations off the subnet. 3.3.3
+    says SHOULD send at most 576 there, a rule from before path MTU discovery that no
+    current stack follows.
+  - Only the forms of the received datagram are kept: no IP options to or from
+    transports (with the source-route deviation above), no received TOS passed up, no
+    Parameter Problem messages (SHOULD), no ICMP echo client (SHOULD), and Record Route
+    and Timestamp options are not reflected in echo replies (SHOULD).
+  - Ethernet II only: IEEE 802.3 frames with an 802.2 SNAP header (RFC 1042) are
+    dropped (receiving them is a SHOULD). No current IPv4 network sends them.
+- **TCP host-requirement choices** (RFC 9293 matrix, 2026-12-07):
+  - MSL is taken as 30 s, so TIME-WAIT (2 MSL, MUST-13) lasts 60 s, as in Linux. RFC 9293
+    calls its 2-minute MSL an engineering choice. ISNs advance with a 4 us clock under a
+    per-stack key (RFC 6528), and a slot in TIME-WAIT is the first to be reclaimed.
+  - ICMP destination unreachable codes 2 to 4 abort a connection only in SYN-SENT. In
+    synchronized states they are soft errors, reported if the connection times out.
+    SHLD-26 asks for an abort, but RFC 5927 and RFC 5461 advise against it: a forged ICMP
+    message must not reset a connection. Codes 0, 1 and 5 never abort (MUST-56).
+  - Two SHOULDs are not met:
+    - No notice to the application when R1 retransmissions are reached (SHLD-9): the
+      stream API reports only the final error. IP does get its negative advice
+      (MUST-20).
+    - A peer that shrinks its window under data already in flight (itself a SHOULD NOT)
+      and keeps it shrunk for the whole R2 period could be timed out (SHLD-17).
+  - The Diffserv field and TTL are per-stack settings (`stack_config::tos`, `ttl`,
+    MUST-48 and MUST-49). A composition is one application, and a per-connection field
+    would cost every connection a byte.
 - **Smallest peer MSS**: a peer MSS below `tcp::config::min_mss` (64) is raised to it.
   RFC 9293 lets the peer's MSS bound what we send, but honoring 1 makes a response take
   hundreds of one-byte segments and holds a slot for minutes (the CVE-2019-11479 class;

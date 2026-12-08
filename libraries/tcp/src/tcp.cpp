@@ -389,8 +389,10 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
     return;
   if (state_ == state::closed || state_ == state::syn_received)
     return;
-  if (zero_window_ack_only)
+  if (zero_window_ack_only) {
+    note_urgent(s); // RFC 9293 MUST-66: URG is processed even with a zero window
     return;
+  }
   process_data(s, now);
   if (state_ == state::time_wait && s.has(flag::fin)) {
     ack_now_ = true;
@@ -548,18 +550,23 @@ void connection::on_data_received(bool full_sized, bool immediate, time::instant
   }
 }
 
+void connection::note_urgent(const segment& s) noexcept {
+  if (!s.has(flag::urg) ||
+      (state_ != state::established && state_ != state::fin_wait_1 && state_ != state::fin_wait_2))
+    return;
+  // RFC 9293 3.10.7.4: RCV.UP <- max(RCV.UP, SEG.UP); data stays inline (RFC 6093).
+  const seq up = s.sequence + s.urgent;
+  if (!rcv_urgent_ || up > rcv_up_) {
+    rcv_up_ = up;
+    rcv_urgent_ = true;
+    ++stats_.urgent_marks;
+  }
+}
+
 void connection::process_data(const segment& s, time::instant now) noexcept {
   if (state_ != state::established && state_ != state::fin_wait_1 && state_ != state::fin_wait_2)
     return;
-  if (s.has(flag::urg)) {
-    // RFC 9293 3.10.7.4: RCV.UP <- max(RCV.UP, SEG.UP); data stays inline (RFC 6093).
-    const seq up = s.sequence + s.urgent;
-    if (!rcv_urgent_ || up > rcv_up_) {
-      rcv_up_ = up;
-      rcv_urgent_ = true;
-      ++stats_.urgent_marks;
-    }
-  }
+  note_urgent(s);
   std::span<const std::byte> p = s.payload;
   seq sq = s.sequence;
   const seq fin_seq = s.sequence + static_cast<std::uint32_t>(s.payload.size());

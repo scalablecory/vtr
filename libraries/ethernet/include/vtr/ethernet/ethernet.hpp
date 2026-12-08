@@ -156,6 +156,15 @@ public:
     return true;
   }
 
+  // Negative advice from a transport that is retransmitting to `ip` (RFC 1122 3.3.1.4,
+  // RFC 9293 MUST-20): the entry turns stale, so the next lookup resolves it again while
+  // frames still go to the MAC we know.
+  void suspect(io::ipv4_address ip, time::instant now) noexcept {
+    entry* e = find(ip);
+    if (e && e->complete && e->expires > now)
+      e->expires = now;
+  }
+
   // Whether `ip` has an entry, complete or not (no side effects, unlike lookup()).
   [[nodiscard]] bool known(io::ipv4_address ip) const noexcept {
     for (auto& e : entries_)

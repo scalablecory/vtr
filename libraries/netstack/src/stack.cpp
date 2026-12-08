@@ -34,6 +34,7 @@ stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_poo
   };
   challenge_.jitter_ctx = this;
   challenge_.per_window = cfg_.challenge_acks_per_window;
+  arp_ = ethernet::neighbor_cache<16>(cfg_.neighbors);
   challenge_.window = cfg_.challenge_ack_window;
   for (auto& e : conn_index_)
     e = -1;
@@ -157,7 +158,12 @@ void stack::service_timers(time::instant now) noexcept {
     auto& c = conns_[due[i]];
     if (!c.in_use)
       continue;
+    const unsigned before = c.c.timeouts_in_a_row();
     c.c.on_timer(now);
+    // R1 (RFC 9293 MUST-20, RFC 1122 4.2.3.5: at least 3 retransmissions): advise IP that
+    // the path may be broken, so the next hop is resolved again.
+    if (before < tcp_r1 && c.c.timeouts_in_a_row() >= tcp_r1)
+      arp_.suspect(cfg_.ip.next_hop(c.remote.address), now);
     flush_conn(c);
     after_change(c);
   }
@@ -205,6 +211,8 @@ void stack::finish_ipv4(vtr::lease& f, std::uint8_t proto, io::ipv4_address src,
   h.id = ip_id_++;
   h.dont_fragment = true;
   h.ttl = ttl;
+  if (proto == ip::proto::tcp || proto == ip::proto::udp)
+    h.tos = cfg_.tos;
   h.protocol = proto;
   h.source = src;
   h.destination = dst;
@@ -310,11 +318,25 @@ void stack::configure(const ip::interface_config& c) noexcept {
 // --- IGMPv2 (RFC 2236) --------------------------------------------------------------------------
 
 void stack::send_igmp(std::uint8_t type, io::ipv4_address group, io::ipv4_address dst) noexcept {
-  if (vtr::lease f = begin_ipv4(ip::igmp::size); !f.empty()) {
-    ip::igmp::write(f.append(ip::igmp::size), type, group);
-    finish_ipv4(f, ip::proto::igmp, cfg_.ip.address, dst, 1);
-    send_ipv4(std::move(f), dst);
-  }
+  // TTL 1 and the Router Alert option (RFC 2236 section 2).
+  constexpr std::uint32_t hl = ip::header_size + ip::router_alert_size;
+  vtr::lease f = new_frame();
+  if (f.empty())
+    return;
+  f.clear(static_cast<std::uint32_t>(ethernet::header_size + hl));
+  ip::igmp::write(f.append(ip::igmp::size), type, group);
+  ip::header h;
+  h.header_length = hl;
+  h.total_length = static_cast<std::uint16_t>(hl + ip::igmp::size);
+  h.id = ip_id_++;
+  h.ttl = 1;
+  h.protocol = ip::proto::igmp;
+  h.source = cfg_.ip.address;
+  h.destination = dst;
+  auto hdr = f.prepend(hl);
+  ip::write_router_alert(hdr.subspan(ip::header_size));
+  ip::write(hdr, h);
+  send_ipv4(std::move(f), dst);
 }
 
 bool stack::join_group(io::ipv4_address g) noexcept {
@@ -669,7 +691,7 @@ void stack::send_icmp_error(std::uint8_t type, std::uint8_t code, const ip::pars
   std::memcpy(out.data() + ip::icmp::header_size, start, orig);
   store_be16(out.data() + 2, ip::checksum(out));
   ++stats_.icmp_errors_sent;
-  finish_ipv4(f, ip::proto::icmp, cfg_.ip.address, pk.h.source, 64);
+  finish_ipv4(f, ip::proto::icmp, cfg_.ip.address, pk.h.source, cfg_.ttl);
   send_ipv4(std::move(f), pk.h.source);
 }
 
@@ -750,7 +772,7 @@ void stack::on_icmp(const ip::parsed& pk) noexcept {
   out[0] = std::byte{ip::icmp::echo_reply};
   store_be16(out.data() + 2, 0);
   store_be16(out.data() + 2, ip::checksum(out));
-  finish_ipv4(f, ip::proto::icmp, cfg_.ip.address, pk.h.source, 64);
+  finish_ipv4(f, ip::proto::icmp, cfg_.ip.address, pk.h.source, cfg_.ttl);
   send_ipv4(std::move(f), pk.h.source);
 }
 
@@ -842,7 +864,7 @@ void stack::send_reset(const ip::parsed& pk, const tcp::segment& s) noexcept {
   ++stats_.tcp_resets_sent;
   tcp::write(f.append(tcp::header_size), r, cfg_.ip.address, pk.h.source,
              caps_.tx_checksum_offload);
-  finish_ipv4(f, ip::proto::tcp, cfg_.ip.address, pk.h.source, 64);
+  finish_ipv4(f, ip::proto::tcp, cfg_.ip.address, pk.h.source, cfg_.ttl);
   send_ipv4(std::move(f), pk.h.source);
 }
 
@@ -1020,7 +1042,7 @@ void stack::flush_conn(conn_slot& c) noexcept {
     auto seg = f.append(static_cast<std::uint32_t>(hl + o->payload_length));
     c.c.copy_payload(*o, seg.subspan(hl));
     tcp::write(seg, o->seg, c.local.address, c.remote.address, caps_.tx_checksum_offload);
-    finish_ipv4(f, ip::proto::tcp, c.local.address, c.remote.address, 64);
+    finish_ipv4(f, ip::proto::tcp, c.local.address, c.remote.address, cfg_.ttl);
     send_ipv4(std::move(f), c.remote.address);
   }
   schedule(c);
@@ -1510,6 +1532,13 @@ bool stack::connect_awaiter::await_ready() noexcept {
     early_ = io::error::network_unreachable;
     return true;
   }
+  // RFC 9293 MUST-46: no connection to a broadcast or multicast address.
+  const io::ipv4_address a = to_.address;
+  if (a.is_any() || a.is_broadcast() || a.is_multicast() || a == s_->cfg_.ip.subnet_broadcast() ||
+      to_.port == 0) {
+    early_ = io::error::invalid_argument;
+    return true;
+  }
   auto idx = s_->alloc_conn(false);
   const std::uint16_t port = s_->ephemeral_port(to_);
   if (!idx || port == 0) {
@@ -1603,7 +1632,8 @@ udp_socket::send_awaiter udp_socket::send_to(vtr::lease l, io::ipv4_endpoint to,
   std::memcpy(seg.data() + udp::header_size, l.bytes().data(), n);
   const io::ipv4_address src = s_->cfg_.ip.address;
   udp::finish(seg, u->port, to.port, src, to.address, s_->caps_.tx_checksum_offload);
-  s_->finish_ipv4(f, ip::proto::udp, src, to.address, to.address.is_multicast() ? 255 : 64);
+  s_->finish_ipv4(f, ip::proto::udp, src, to.address,
+                  to.address.is_multicast() ? 255 : s_->cfg_.ttl);
   s_->send_ipv4(std::move(f), to.address);
   return {{n, std::move(l)}};
 }

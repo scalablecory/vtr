@@ -203,7 +203,9 @@ struct config {
   time::duration rto_min = time::milliseconds(200);
   time::duration rto_max = time::seconds(60);
   unsigned max_retransmissions = 12;
-  unsigned max_syn_retransmissions = 6;
+  // 7 retransmissions with a 1 s initial RTO keep trying a SYN for about 183 s: RFC 9293
+  // MUST-23 asks for at least 3 minutes (Linux's 6 give up after about 127 s).
+  unsigned max_syn_retransmissions = 7;
   time::duration time_wait = time::seconds(60); // 2 MSL
   // How long an orphaned connection (the application has closed it: orphan()) may wait in
   // FIN-WAIT-2 for the peer's FIN before it is dropped silently. RFC 9293 sets no limit,
@@ -328,6 +330,8 @@ public:
   [[nodiscard]] std::uint8_t receive_shift() const noexcept { return rcv_shift_; }
   [[nodiscard]] std::uint32_t cwnd() const noexcept { return cc_.window(); }
   [[nodiscard]] std::uint16_t peer_mss() const noexcept { return mss_; }
+  // Consecutive timeouts of the current segment (0 once something new is acknowledged).
+  [[nodiscard]] unsigned timeouts_in_a_row() const noexcept { return retries_; }
 
 private:
   std::uint32_t receive_window() const noexcept;
@@ -336,6 +340,7 @@ private:
   void note_activity(time::instant now) noexcept;
   bool acceptable(const segment& s) const noexcept;
   void after_handshake_timeout() noexcept;
+  void note_urgent(const segment& s) noexcept;
   bool process_ack(const segment& s, time::instant now) noexcept; // false: drop the segment
   void process_data(const segment& s, time::instant now) noexcept;
   void enter_closed(std::optional<io::error> e) noexcept;

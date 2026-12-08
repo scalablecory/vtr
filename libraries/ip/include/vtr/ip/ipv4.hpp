@@ -141,9 +141,10 @@ inline options_verdict check_options(std::span<const std::byte> o) noexcept {
   return source_route ? options_verdict::source_route : options_verdict::ok;
 }
 
-// Writes a 20-byte header (no options) with checksum.
+// Writes the header with its checksum: `h.header_length` bytes, 20 or more. Options, if
+// any, are placed by the caller after the first 20 bytes before this is called.
 inline void write(std::span<std::byte> out, const header& h) noexcept {
-  out[0] = std::byte{0x45};
+  out[0] = std::byte{static_cast<std::uint8_t>(0x40 | (h.header_length / 4))};
   out[1] = std::byte{h.tos};
   store_be16(out.data() + 2, h.total_length);
   store_be16(out.data() + 4, h.id);
@@ -155,7 +156,15 @@ inline void write(std::span<std::byte> out, const header& h) noexcept {
   store_be16(out.data() + 10, 0);
   store_be32(out.data() + 12, h.source.value);
   store_be32(out.data() + 16, h.destination.value);
-  store_be16(out.data() + 10, checksum(out.first(header_size)));
+  store_be16(out.data() + 10, checksum(out.first(h.header_length)));
+}
+
+// The Router Alert option (RFC 2113), which IGMP messages carry (RFC 2236 section 2).
+inline constexpr std::size_t router_alert_size = 4;
+inline void write_router_alert(std::span<std::byte> out) noexcept {
+  out[0] = std::byte{option::router_alert};
+  out[1] = std::byte{4};
+  out[2] = out[3] = std::byte{0};
 }
 
 // --- interface addressing ----------------------------------------------------------------
