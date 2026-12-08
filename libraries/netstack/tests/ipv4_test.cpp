@@ -1909,14 +1909,27 @@ TEST_CASE("netstack-ipv4: a defence is one broadcast ARP announcement (RFC 5227 
 
 TEST_CASE("netstack-ipv4: ARP replies are unicast to the requester (RFC 5227 2.6)") {
   sim_network n(35);
-  n.add_host(2);
+  auto& h = n.add_host(2);
   raw_peer peer(n.seg);
   advance(n, seconds(5));
   n.ex.spawn(capture(peer));
   peer.send(peer_arp(ethernet::arp_op::request, addr(99), addr(2)));
   advance(n, milliseconds(10));
   REQUIRE(peer.count(ethernet::type_arp) == 1u);
-  CHECK(std::memcmp(peer.captured.back().data(), peer_mac.bytes.data(), 6) == 0);
+  const auto& f = peer.captured.back();
+  CHECK(std::memcmp(f.data(), peer_mac.bytes.data(), 6) == 0);
+  // RFC 826: sender and target swapped, our hardware address filled in, op reply.
+  auto a = ethernet::parse_arp(std::span(f).subspan(14));
+  REQUIRE(a.has_value());
+  CHECK(a->op == ethernet::arp_op::reply);
+  CHECK(a->sender_mac == h.port.mac());
+  CHECK(a->sender_ip == addr(2));
+  CHECK(a->target_mac == peer_mac);
+  CHECK(a->target_ip == addr(99));
+  // A request for another address is not answered.
+  peer.send(peer_arp(ethernet::arp_op::request, addr(99), addr(3)));
+  advance(n, milliseconds(10));
+  CHECK_EQ(peer.count(ethernet::type_arp), 1u);
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
 }
@@ -2182,6 +2195,41 @@ TEST_CASE("netstack-ipv4: ICMP errors and echo replies follow RFC 1122 3.2.2") {
   const auto* r = first_icmp(peer, ip::icmp::echo_reply);
   REQUIRE(r != nullptr);
   CHECK_EQ(load_be32(r->data() + 26), addr(2).value);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+TEST_CASE("netstack-ipv4: an echo reply returns identifier, sequence and data; bad checksums get "
+          "none (RFC 792)") {
+  sim_network n(45);
+  auto& h = n.add_host(2);
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  std::vector<std::byte> body(8 + 37); // odd length: the checksum pads
+  body[0] = std::byte{ip::icmp::echo_request};
+  store_be16(body.data() + 4, 0xbeef); // identifier
+  store_be16(body.data() + 6, 0x0102); // sequence
+  for (std::size_t i = 8; i < body.size(); ++i)
+    body[i] = static_cast<std::byte>(i * 7);
+  store_be16(body.data() + 2, ip::checksum(body));
+  auto bad = body;
+  bad[20] ^= std::byte{0x40}; // corrupted after the checksum was computed
+  peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, bad));
+  advance(n, milliseconds(10));
+  CHECK(first_icmp(peer, ip::icmp::echo_reply) == nullptr);
+  CHECK_EQ(h.net.stats().icmp_echo, 0u);
+  peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, body));
+  advance(n, milliseconds(10));
+  const auto* r = first_icmp(peer, ip::icmp::echo_reply);
+  REQUIRE(r != nullptr);
+  const auto icmp = std::span(*r).subspan(34);
+  REQUIRE(icmp.size() >= body.size());
+  CHECK_EQ(load_be16(icmp.data() + 4), 0xbeef);
+  CHECK_EQ(load_be16(icmp.data() + 6), 0x0102);
+  CHECK(std::memcmp(icmp.data() + 8, body.data() + 8, body.size() - 8) == 0);
+  CHECK_EQ(ip::checksum(icmp.first(body.size())), 0); // a valid checksum of its own
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
 }

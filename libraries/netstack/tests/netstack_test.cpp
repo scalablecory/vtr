@@ -240,7 +240,7 @@ std::vector<std::byte> icmp_echo(io::mac_address dst_mac, io::ipv4_address src,
 }
 } // namespace
 
-TEST_CASE("netstack: answers ARP and ICMP echo; survives hostile frames") {
+TEST_CASE("netstack: answers ARP and ICMP echo") {
   sim_network n(3);
   auto& h = n.add_host(2);
   raw_peer peer(n.seg);
@@ -258,19 +258,28 @@ TEST_CASE("netstack: answers ARP and ICMP echo; survives hostile frames") {
   const auto tx_before = h.net.stats().tx_frames;
   peer.send(arp);
   REQUIRE(n.run_until([&] { return h.net.stats().tx_frames > tx_before; }, seconds(1)));
-  // An ARP request from a group (multicast) source address is dropped (IEEE 802.3 3.2.4).
-  {
-    std::vector<std::byte> req(60);
-    const io::mac_address group_src{{0x01, 0x00, 0x5e, 0x00, 0x00, 0x01}};
-    ethernet::write(req, {io::mac_address::broadcast(), group_src, ethernet::type_arp});
-    ethernet::write_arp(std::span(req).subspan(14),
-                        {ethernet::arp_op::request, group_src, addr(98), {}, addr(2)});
-    const auto dropped = h.net.stats().rx_dropped, tx = h.net.stats().tx_frames;
-    peer.send(req);
-    n.run_until([] { return false; }, milliseconds(10));
-    CHECK_EQ(h.net.stats().rx_dropped, dropped + 1);
-    CHECK_EQ(h.net.stats().tx_frames, tx);
-  }
+}
+
+TEST_CASE("netstack: an ARP request from a group source address is dropped (IEEE 802.3 3.2.4)") {
+  sim_network n(3);
+  auto& h = n.add_host(2);
+  raw_peer peer(n.seg);
+  std::vector<std::byte> req(60);
+  const io::mac_address group_src{{0x01, 0x00, 0x5e, 0x00, 0x00, 0x01}};
+  ethernet::write(req, {io::mac_address::broadcast(), group_src, ethernet::type_arp});
+  ethernet::write_arp(std::span(req).subspan(14),
+                      {ethernet::arp_op::request, group_src, addr(98), {}, addr(2)});
+  const auto dropped = h.net.stats().rx_dropped, tx = h.net.stats().tx_frames;
+  peer.send(req);
+  n.run_until([] { return false; }, milliseconds(10));
+  CHECK_EQ(h.net.stats().rx_dropped, dropped + 1);
+  CHECK_EQ(h.net.stats().tx_frames, tx); // no reply
+}
+
+TEST_CASE("netstack: survives hostile frames, and counts what it discards") {
+  sim_network n(3);
+  auto& h = n.add_host(2);
+  raw_peer peer(n.seg);
   // Garbage: random frames of random sizes, all addressed to the host.
   for (int i = 0; i < 2000; ++i) {
     std::vector<std::byte> junk(14 + n.w.random().below(200));
@@ -291,7 +300,10 @@ TEST_CASE("netstack: answers ARP and ICMP echo; survives hostile frames") {
       n.run_until([] { return false; }, milliseconds(1));
   }
   n.run_until([] { return false; }, seconds(1));
-  CHECK(h.net.stats().rx_frames >= 2000u);
+  const auto& s = h.net.stats();
+  CHECK(s.rx_frames >= 2000u);
+  CHECK(s.bad_ip > 0u);     // discarded datagrams are counted (RFC 1122 3.1) ...
+  CHECK(s.rx_dropped > 0u); // ... as are frames dropped before IP
   CHECK_EQ(h.net.connections_in_use(), 0u);
 }
 
@@ -429,13 +441,20 @@ task<void> unreachable(net::stack& a, io::result<net::tcp_stream>* out) {
 }
 } // namespace
 
-TEST_CASE("netstack: connecting to a closed port is refused; to a silent host times out") {
+TEST_CASE("netstack: connecting to a closed port is refused") {
   sim_network n(6);
   n.add_host(1);
   n.add_host(2);
   io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
   REQUIRE(n.run(refused(n.hosts[0]->net, &r), seconds(10)));
   CHECK(!r && r.error() == io::error::connection_refused);
+  CHECK_EQ(n.hosts[0]->net.connections_in_use(), 0u);
+}
+
+TEST_CASE("netstack: connecting to a silent host times out") {
+  sim_network n(6);
+  n.add_host(1);
+  n.add_host(2);
   io::result<net::tcp_stream> r2 = std::unexpected(io::error::io_failure);
   REQUIRE(n.run(unreachable(n.hosts[0]->net, &r2), seconds(600)));
   CHECK(!r2 && r2.error() == io::error::timed_out);
@@ -479,20 +498,22 @@ task<void> close_with_unread(sim_network& n, io::error* seen) {
 
 namespace {
 // Error returns of the socket API, and a listener closed with a connection it had not yet
-// handed out (the client sees a reset).
-task<void> api_errors(sim_network& n, bool* steps) {
+// handed out (the client sees a reset). Runs step `step` only; each is its own test case.
+enum api_step { port_in_use, slots_exhausted, bad_datagrams, no_address, closed_backlog };
+task<void> api_errors(sim_network& n, api_step step, bool* ok) {
   auto& a = n.hosts[0]->net; // 10.0.0.1, no gateway
   auto& b = n.hosts[1]->net; // 10.0.0.2
-  // Ports in use, then slots exhausted.
-  {
+  // Ports in use.
+  if (step == port_in_use) {
     auto l = b.tcp_listen(80);
     auto again = b.tcp_listen(80);
     auto u = b.udp_bind(53);
     auto u2 = b.udp_bind(53);
-    steps[0] = l && !again && again.error() == io::error::address_in_use && u && !u2 &&
-               u2.error() == io::error::address_in_use;
+    *ok = l && !again && again.error() == io::error::address_in_use && u && !u2 &&
+          u2.error() == io::error::address_in_use;
   }
-  {
+  // Listener and UDP slots exhausted.
+  if (step == slots_exhausted) {
     std::vector<net::tcp_listener> ls;
     io::error last{};
     for (std::uint16_t p = 1000;
@@ -515,10 +536,10 @@ task<void> api_errors(sim_network& n, bool* steps) {
       }
       us.push_back(std::move(*u));
     }
-    steps[1] = last == io::error::no_buffer_space && last_udp == io::error::no_buffer_space;
+    *ok = last == io::error::no_buffer_space && last_udp == io::error::no_buffer_space;
   }
   // Datagrams: too large for the MTU, no route off the subnet, a closed socket.
-  {
+  if (step == bad_datagrams) {
     fixed_buffer_pool<2048, 4> pool;
     auto u = a.udp_bind(0);
     auto big = pool.try_acquire();
@@ -530,40 +551,52 @@ task<void> api_errors(sim_network& n, bool* steps) {
         co_await u->send_to(std::move(small), {io::ipv4_address::from_octets(192, 168, 9, 9), 9});
     net::udp_socket closed;
     auto r3 = co_await closed.send_to(pool.try_acquire(), {addr(2), 9});
-    steps[2] = !r1.status && r1.status.error() == io::error::message_too_long && !r2.status &&
-               r2.status.error() == io::error::network_unreachable && !r3.status &&
-               r3.status.error() == io::error::closed;
+    *ok = !r1.status && r1.status.error() == io::error::message_too_long && !r2.status &&
+          r2.status.error() == io::error::network_unreachable && !r3.status &&
+          r3.status.error() == io::error::closed;
   }
   // Connecting without an address.
-  {
+  if (step == no_address) {
     auto& c = n.hosts[2]->net; // added unconfigured
     auto r = co_await c.tcp_connect({addr(2), 80});
-    steps[3] = !r && r.error() == io::error::network_unreachable;
+    *ok = !r && r.error() == io::error::network_unreachable;
   }
   // A listener closed with a completed connection still in its backlog resets it.
-  {
+  if (step == closed_backlog) {
     auto l = b.tcp_listen(95);
     auto client = co_await a.tcp_connect({addr(2), 95});
     co_await n.ex.sleep_for(milliseconds(10));
     l->close();
     fixed_buffer_pool<2048, 2> pool;
     auto r = client ? co_await client->read(pool.try_acquire()) : io::completion<std::size_t>{};
-    steps[4] = client && !r.status && r.status.error() == io::error::connection_reset;
+    *ok = client && !r.status && r.status.error() == io::error::connection_reset;
   }
 }
-} // namespace
 
-TEST_CASE("netstack: socket API errors; a closed listener resets its backlog") {
+bool api_case(api_step step) {
   sim_network n(14);
   n.add_host(1);
   n.add_host(2);
   n.add_host(3, false);
-  bool steps[5]{};
-  REQUIRE(n.run(api_errors(n, steps), seconds(10)));
-  for (int i = 0; i < 5; ++i)
-    if (!steps[i])
-      std::fprintf(stderr, "step %d failed\n", i);
-  CHECK(steps[0] && steps[1] && steps[2] && steps[3] && steps[4]);
+  bool ok = false;
+  return n.run(api_errors(n, step, &ok), seconds(10)) && ok;
+}
+} // namespace
+
+TEST_CASE("netstack: binding or listening on a port in use fails with address_in_use") {
+  CHECK(api_case(port_in_use));
+}
+TEST_CASE("netstack: listeners and UDP sockets past the stack limits fail with no_buffer_space") {
+  CHECK(api_case(slots_exhausted));
+}
+TEST_CASE("netstack: UDP sends too large, off-subnet without a route, or on a closed socket fail") {
+  CHECK(api_case(bad_datagrams));
+}
+TEST_CASE("netstack: connecting without an address fails with network_unreachable") {
+  CHECK(api_case(no_address));
+}
+TEST_CASE("netstack: a closed listener resets the connections in its backlog") {
+  CHECK(api_case(closed_backlog));
 }
 
 TEST_CASE("netstack: closing with unread data resets the connection") {

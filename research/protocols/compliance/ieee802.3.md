@@ -13,4 +13,4 @@ keywords; the rows are the frame rules a host stack must follow. 2026-12-07.
 | 4 | 3.2.7 | (format) | at most 1500 octets of payload (1514 with the header) | met: the MTU and `max_frame` | `stack`, `net_device` | `netstack_test` |
 | 5 | 3.2.3 | (format) | accept frames for our address, broadcast, and multicast groups we joined; drop others | met: multicast frames are filtered by group at the IP layer | `stack::input` | `netstack_test` |
 | 6 | 802.1Q | | VLAN-tagged frames | n/a: dropped (EtherType 0x8100 is not handled) | | |
-| 7 | 3.2.4 | (format) | group addresses never used as a source | met: our MAC is unicast; frames with a group source are dropped since 2026-12-07 (they were processed) | `stack::input` | `netstack_test` "answers ARP and ICMP echo; survives hostile frames" |
+| 7 | 3.2.4 | (format) | group addresses never used as a source | met: our MAC is unicast; frames with a group source are dropped since 2026-12-07 (they were processed) | `stack::input` | `netstack_test` "an ARP request from a group source address is dropped (IEEE 802.3 3.2.4)" |
