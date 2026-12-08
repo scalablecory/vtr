@@ -184,15 +184,13 @@ TEST_CASE("netstack-ipv4: an echo request larger than a frame gets a truncated r
   advance(n, milliseconds(1));
 }
 
-TEST_CASE("netstack-ipv4: overlapping fragments discard the datagram; timeouts send ICMP") {
+TEST_CASE("netstack-ipv4: overlapping fragments discard the datagram") {
   fixed_buffer_pool<4096, 2> reasm; // outlives the stack
   sim_network n(12);
   auto& h = n.add_host(2);
   h.net.enable_reassembly(reasm);
   auto sock = h.net.udp_bind(5000);
   raw_peer peer(n.seg);
-  n.ex.spawn(capture(peer));
-  peer.send(arp_reply_to(h.port.mac(), addr(2)));
   const auto dgram = udp_datagram(addr(2), 5000, 2000, 2);
   const std::span<const std::byte> d(dgram);
   // Overlap: the second fragment rewrites bytes of the first.
@@ -204,17 +202,55 @@ TEST_CASE("netstack-ipv4: overlapping fragments discard the datagram; timeouts s
   advance(n, milliseconds(10));
   CHECK_EQ(h.net.stats().reassembly_overlaps, 1u);
   CHECK_EQ(h.net.stats().reassembled, 0u);
-  CHECK_EQ(reasm.available(), 2u);
+  CHECK_EQ(reasm.available(), 2u); // its buffer is free at once, not at the timeout
+}
+
+TEST_CASE("netstack-ipv4: a reassembly timeout sends time exceeded only if fragment zero came") {
+  fixed_buffer_pool<4096, 2> reasm; // outlives the stack
+  sim_network n(12);
+  auto& h = n.add_host(2);
+  h.net.enable_reassembly(reasm);
+  auto sock = h.net.udp_bind(5000);
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  const auto dgram = udp_datagram(addr(2), 5000, 2000, 2);
+  const std::span<const std::byte> d(dgram);
   // Fragment zero only: after the timeout the datagram is dropped and the source told
   // (ICMP time exceeded, code 1).
   peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, d.first(1008), 9, 0, true));
-  advance(n, seconds(31));
+  advance(n, seconds(29));
+  CHECK_EQ(h.net.stats().reassembly_timeouts, 0u); // 30 s
+  advance(n, seconds(2));
   CHECK_EQ(h.net.stats().reassembly_timeouts, 1u);
   CHECK_EQ(peer.count(ethernet::type_ipv4, ip::proto::icmp, ip::icmp::time_exceeded), 1u);
   CHECK_EQ(reasm.available(), 2u);
   // Only a later fragment: timeout without ICMP.
   peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, d.subspan(1000), 10, 125, false));
   advance(n, seconds(31));
+  CHECK_EQ(h.net.stats().reassembly_timeouts, 2u);
+  CHECK_EQ(peer.count(ethernet::type_ipv4, ip::proto::icmp, ip::icmp::time_exceeded), 1u);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+TEST_CASE("netstack-ipv4: no ICMP error is sent about an ICMP error (RFC 1122 3.2.2)") {
+  // The one path where the stack could: a fragmented ICMP message whose reassembly times
+  // out. For an echo request it sends time exceeded; for an ICMP error, nothing.
+  fixed_buffer_pool<4096, 2> reasm; // outlives the stack
+  sim_network n(46);
+  auto& h = n.add_host(2);
+  h.net.enable_reassembly(reasm);
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  for (std::uint8_t type : {ip::icmp::echo_request, ip::icmp::dest_unreachable}) {
+    std::vector<std::byte> body(1008);
+    body[0] = std::byte{type};
+    peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, body,
+                         static_cast<std::uint16_t>(20 + type), 0, true));
+    advance(n, seconds(31));
+  }
   CHECK_EQ(h.net.stats().reassembly_timeouts, 2u);
   CHECK_EQ(peer.count(ethernet::type_ipv4, ip::proto::icmp, ip::icmp::time_exceeded), 1u);
   peer.stop.request_cancel();
@@ -302,28 +338,48 @@ TEST_CASE("netstack-ipv4: port unreachable reaches the sending UDP socket") {
   CHECK_EQ(b.net.stats().udp_no_port, 2u);
 }
 
-TEST_CASE("netstack-ipv4: ICMP errors are rate limited; unknown protocols get one") {
+TEST_CASE("netstack-ipv4: ICMP errors are rate limited: a burst of 10, then 10 per second") {
   sim_network n(17);
   auto& h = n.add_host(2);
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
   peer.send(arp_reply_to(h.port.mac(), addr(2)));
   const auto dgram = udp_datagram(addr(2), 9, 4, 6);
-  for (int i = 0; i < 40; ++i)
-    peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, dgram,
-                         static_cast<std::uint16_t>(i + 1)));
-  advance(n, milliseconds(5));
+  auto burst = [&](int count, std::uint16_t first_id) {
+    for (int i = 0; i < count; ++i)
+      peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, dgram,
+                           static_cast<std::uint16_t>(first_id + i)));
+    advance(n, milliseconds(5));
+  };
+  burst(40, 1);
   CHECK_EQ(h.net.stats().icmp_errors_sent, 10u); // the burst
   CHECK_EQ(h.net.stats().icmp_errors_rate_limited, 30u);
   advance(n, seconds(1)); // refills 10 per second
+  burst(40, 100);
+  CHECK_EQ(h.net.stats().icmp_errors_sent, 20u);
+  CHECK_EQ(h.net.stats().icmp_errors_rate_limited, 60u);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+  CHECK_EQ(peer.count(ethernet::type_ipv4, ip::proto::icmp, ip::icmp::dest_unreachable), 20u);
+}
+
+TEST_CASE("netstack-ipv4: a datagram for an unknown protocol gets protocol unreachable") {
+  sim_network n(17);
+  auto& h = n.add_host(2);
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
   const std::byte junk[8]{};
   peer.send(ipv4_frame(h.port.mac(), addr(2), 99, junk, 100));
   advance(n, milliseconds(5));
   CHECK_EQ(h.net.stats().unknown_protocol, 1u);
-  CHECK_EQ(h.net.stats().icmp_errors_sent, 11u);
+  CHECK_EQ(h.net.stats().icmp_errors_sent, 1u);
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
-  CHECK_EQ(peer.count(ethernet::type_ipv4, ip::proto::icmp, ip::icmp::dest_unreachable), 11u);
+  REQUIRE(peer.count(ethernet::type_ipv4, ip::proto::icmp, ip::icmp::dest_unreachable) == 1u);
+  for (const auto& f : peer.captured)
+    if (f.size() >= 36 && std::to_integer<int>(f[23]) == ip::proto::icmp)
+      CHECK_EQ(std::to_integer<int>(f[35]), 2); // code 2: protocol unreachable
 }
 
 namespace {
@@ -1224,40 +1280,56 @@ TEST_CASE("netstack-ipv4: frames waiting on evicted ARP resolutions are released
   CHECK_EQ(tx.available(), 64u);
 }
 
-TEST_CASE("netstack-ipv4: TTL and Diffserv are configurable; no TCP to broadcast or multicast") {
+namespace {
+// A stack driven directly (no simulated link), configured with TTL 17 and DSCP AF11.
+struct direct_stack {
   fixed_clock clock;
   fixed_buffer_pool<2048, 8> tx, rx;
-  std::vector<std::byte> mem(net::sized_stack<>::tcp_memory_needed());
-  net::stack_config cfg{.secret = random::key{3, 4}};
-  cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
-  cfg.ip = {addr(2), 24, {}};
-  cfg.ttl = 17;
-  cfg.tos = 0x28; // DSCP AF11
-  net::sized_stack<> st(cfg, time::clock_ref(clock), tx, mem);
+  std::vector<std::byte> mem = std::vector<std::byte>(net::sized_stack<>::tcp_memory_needed());
+  net::stack_config cfg = make_config();
+  net::sized_stack<> st{cfg, time::clock_ref(clock), tx, mem};
   capture_sink out;
-  st.attach(&capture_sink::transmit, &out, {});
-  auto feed = [&](const std::vector<std::byte>& f) {
+  direct_stack() { st.attach(&capture_sink::transmit, &out, {}); }
+  static net::stack_config make_config() {
+    net::stack_config c{.secret = random::key{3, 4}};
+    c.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
+    c.ip = {addr(2), 24, {}};
+    c.ttl = 17;
+    c.tos = 0x28; // DSCP AF11
+    return c;
+  }
+  void feed(const std::vector<std::byte>& f) {
     auto l = rx.try_acquire();
     std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
     st.input(std::move(l), false);
-  };
-  feed(arp_reply_to(cfg.mac, addr(2)));
-  feed(syn_frame(cfg.mac, addr(2), 4000, 1)); // to a closed port: answered with a RST
-  REQUIRE(!out.frames.empty());
-  const auto& rst = out.frames.back();
+  }
+};
+} // namespace
+
+TEST_CASE("netstack-ipv4: TTL and Diffserv are configurable") {
+  direct_stack d;
+  d.feed(arp_reply_to(d.cfg.mac, addr(2)));
+  d.feed(syn_frame(d.cfg.mac, addr(2), 4000, 1)); // to a closed port: answered with a RST
+  REQUIRE(!d.out.frames.empty());
+  const auto& rst = d.out.frames.back();
   REQUIRE(std::to_integer<int>(rst[23]) == ip::proto::tcp);
   CHECK_EQ(std::to_integer<int>(rst[14 + 1]), 0x28);
   CHECK_EQ(std::to_integer<int>(rst[14 + 8]), 17);
+}
+
+TEST_CASE("netstack-ipv4: no TCP to broadcast or multicast addresses (RFC 1122 4.2.3.10)") {
+  direct_stack d;
   for (io::ipv4_address bad : {io::ipv4_address::from_octets(224, 0, 0, 251),
                                io::ipv4_address::from_octets(255, 255, 255, 255),
                                io::ipv4_address::from_octets(10, 0, 0, 255)}) {
-    auto a = st.tcp_connect({bad, 80});
-    REQUIRE(a.await_ready());
+    auto a = d.st.tcp_connect({bad, 80});
+    REQUIRE(a.await_ready()); // refused at once
     auto r = a.await_resume();
     REQUIRE(!r.has_value());
     CHECK(r.error() == io::error::invalid_argument);
   }
-  CHECK_EQ(st.connections_in_use(), 0u);
+  CHECK_EQ(d.st.connections_in_use(), 0u);
+  CHECK(d.out.frames.empty()); // nothing was sent
 }
 
 TEST_CASE("netstack-ipv4: three TCP timeouts resolve the next hop again (RFC 9293 MUST-20)") {
