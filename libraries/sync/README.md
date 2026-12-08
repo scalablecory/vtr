@@ -24,7 +24,10 @@ canceled channel receive returns `nullopt`, a canceled send returns `error::canc
 ## Locality and concurrency
 Single core, no atomics. Wakeups are posted to the executor in FIFO order; signaling is
 safe from any callback on the owning core, never from interrupt context (use
-`exec::interrupt_source`).
+`exec::interrupt_source`). Semaphore units and channel values are handed to the woken
+waiter before it runs, so a later caller (`try_acquire`, `try_send`, `try_receive` or a
+new awaiter) cannot take them: a woken waiter always gets what it was woken for, and
+waiters are served in arrival order.
 
 ## Allocation
 None. Channel storage is inline (`N` slots).
@@ -41,7 +44,8 @@ Header-only; unused primitives cost nothing.
 ## Verification
 `tests/sync_test.cpp`: a multi-producer channel pipeline with timers run deterministically
 under simulation (identical trace hashes for a seed), mutex exclusion across suspensions,
-cancellation of event and semaphore waits.
+cancellation of event and semaphore waits, channel handoff against a barging sender and a
+barging receiver, and queued senders failing on cancel and close.
 
 ## Benchmarks
 

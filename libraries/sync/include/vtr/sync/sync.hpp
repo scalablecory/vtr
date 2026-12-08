@@ -51,15 +51,16 @@ public:
     t.register_callback(w, &on_cancel);
     return true;
   }
-  // Grants and wakes the oldest waiter; false if none.
-  bool wake_one() noexcept {
+  // Grants and wakes the oldest waiter, and returns it (null if none). The waiter only
+  // resumes from the executor, so the caller may still hand it something.
+  waiter* wake_one() noexcept {
     waiter* w = list_.pop_front();
     if (!w)
-      return false;
+      return nullptr;
     w->unregister();
     w->granted = true;
     ex_->post(w->node);
-    return true;
+    return w;
   }
   void wake_all() noexcept {
     while (wake_one()) {
@@ -212,9 +213,22 @@ private:
 // ---------------------------------------------------------------------------------------
 // Bounded FIFO channel. send() waits while full; receive() waits while empty and returns
 // nullopt once the channel is closed and drained.
+//
+// Waiters are served by handoff, in FIFO order: a receive that frees a slot moves the
+// oldest waiting sender's value into it, and a send to an empty channel with receivers
+// waiting gives its value to the oldest of them. So senders wait only while the channel is
+// full, receivers only while it is empty, and nothing arriving later (a `try_send`,
+// `try_receive` or new awaiter) can take what a woken waiter was given.
 template <class T, std::size_t N>
 class channel {
   static_assert(N > 0);
+  struct send_waiter : waiter {
+    T* value = nullptr;
+    bool sent = false;
+  };
+  struct receive_waiter : waiter {
+    std::optional<T>* out = nullptr;
+  };
 
 public:
   explicit channel(exec::executor& ex) noexcept : senders_(ex), receivers_(ex) {}
@@ -233,67 +247,91 @@ public:
     receivers_.wake_all();
   }
 
+  // False if closed or full (`v` is then dropped).
   bool try_send(T v) noexcept {
     if (closed_ || count_ == N)
       return false;
-    push(std::move(v));
-    receivers_.wake_one();
+    deliver(std::move(v));
     return true;
   }
   std::optional<T> try_receive() noexcept {
     if (count_ == 0)
       return std::nullopt;
     T v = pop();
-    senders_.wake_one();
+    if (waiter* w = senders_.wake_one()) { // refill the slot from the oldest sender
+      auto* s = static_cast<send_waiter*>(w);
+      push(std::move(*s->value));
+      s->sent = true;
+    }
     return v;
   }
 
-  struct send_awaiter : wait_awaiter_base {
+  // Result: success (the value is in the channel or with a receiver), error::closed or
+  // error::canceled (the value was not sent).
+  struct send_awaiter {
+    send_waiter w;
     channel* c;
     T value;
     io::cancel_token t;
-    bool done = false;
     send_awaiter(channel* ch, T v, io::cancel_token tok) noexcept
         : c(ch), value(std::move(v)), t(tok) {}
+    send_awaiter(const send_awaiter&) = delete;
+    ~send_awaiter() { wait_list::abandon(w); }
     bool await_ready() noexcept {
-      if (c->closed_ || c->count_ < N) {
-        done = c->try_send(std::move(value));
+      if (c->closed_)
+        return true;
+      if (c->count_ < N) { // no sender waits while there is room
+        c->deliver(std::move(value));
+        w.sent = true;
         return true;
       }
       return false;
     }
-    bool await_suspend(std::coroutine_handle<> h) noexcept { return c->senders_.enqueue(w, h, t); }
+    bool await_suspend(std::coroutine_handle<> h) noexcept {
+      w.value = &value;
+      return c->senders_.enqueue(w, h, t);
+    }
     io::result<void> await_resume() noexcept {
-      if (!done && !w.canceled) {
-        // Woken because space appeared (or close); try again.
-        if (!c->try_send(std::move(value)))
-          return std::unexpected(c->closed_ ? io::error::closed : io::error::no_buffer_space);
-        done = true;
-      }
-      if (!done)
-        return std::unexpected(io::error::canceled);
-      return {};
+      if (w.sent)
+        return {};
+      return std::unexpected(w.canceled ? io::error::canceled : io::error::closed);
     }
   };
-  // A woken sender races only with try_send callers on the same core; with FIFO wakeups and
-  // no other producers it always finds space. Callers mixing try_send and send may see
-  // no_buffer_space after a wakeup and should retry.
   send_awaiter send(T v, io::cancel_token t = {}) noexcept { return {this, std::move(v), t}; }
 
-  struct receive_awaiter : wait_awaiter_base {
+  struct receive_awaiter {
+    receive_waiter w;
     channel* c;
     io::cancel_token t;
+    std::optional<T> out;
     receive_awaiter(channel* ch, io::cancel_token tok) noexcept : c(ch), t(tok) {}
-    bool await_ready() noexcept { return c->count_ > 0 || c->closed_; }
+    receive_awaiter(const receive_awaiter&) = delete;
+    ~receive_awaiter() { wait_list::abandon(w); }
+    bool await_ready() noexcept {
+      if (c->count_ > 0) { // no receiver waits while there are values
+        out = c->try_receive();
+        return true;
+      }
+      return c->closed_;
+    }
     bool await_suspend(std::coroutine_handle<> h) noexcept {
+      w.out = &out;
       return c->receivers_.enqueue(w, h, t);
     }
     // nullopt: closed and empty, or canceled (check the token to tell them apart).
-    std::optional<T> await_resume() noexcept { return c->try_receive(); }
+    std::optional<T> await_resume() noexcept { return std::move(out); }
   };
   receive_awaiter receive(io::cancel_token t = {}) noexcept { return {this, t}; }
 
 private:
+  // With room in the channel: to the oldest waiting receiver (there are any only when the
+  // channel is empty), else into the ring.
+  void deliver(T&& v) noexcept {
+    if (waiter* w = receivers_.wake_one())
+      *static_cast<receive_waiter*>(w)->out = std::move(v);
+    else
+      push(std::move(v));
+  }
   void push(T v) noexcept {
     ::new (static_cast<void*>(slot(tail_))) T(std::move(v));
     tail_ = (tail_ + 1) % N;

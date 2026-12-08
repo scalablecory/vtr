@@ -56,10 +56,15 @@ Confirmed or reasoned from the code; each needs its failing test before the fix.
       Done 2026-12-07: the peer's sending MSS is estimated from the largest segment
       received (from 536, up to our advertised MSS). `tcp_test` "every second segment is
       acknowledged when the peer sends below our MSS" fails without it.
-- [ ] **sync: `channel::send` loses values.** `sync.hpp:258-281`: a new sender barges past
+- [x] **sync: `channel::send` loses values.** `sync.hpp:258-281`: a new sender barges past
       queued ones (`await_ready` does not check `senders_.empty()`), and the woken sender
       gets `no_buffer_space` with its value gone. Fix the fairness and the comment at
       `:278`; test with a full channel, two queued senders and a barging third.
+      Done 2026-12-07: handoff in FIFO order on both sides (receivers had the same race:
+      a woken receiver got `nullopt`). `sync_test` "a channel sender woken for a slot keeps
+      it against a barging sender", "a channel receiver woken for a value keeps it against a
+      barging receiver" fail without it; "queued channel senders fail with canceled or
+      closed and send nothing".
 - [ ] **netstack: closing a listener leaks half-open connections that complete later**
       (`stack.cpp:1529-1547`): unattached, never reclaimed.
 - [ ] **netstack: no ICMP echo reply for requests over 1480 bytes** (`stack.cpp:800`).

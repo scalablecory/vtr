@@ -72,6 +72,92 @@ TEST_CASE("sync: bounded channel pipeline is complete, ordered per producer, det
 }
 
 namespace {
+using ch2 = sync::channel<int, 2>;
+task<void> send_one(ch2& ch, int v, io::cancel_token t, io::result<void>* out) {
+  *out = co_await ch.send(v, t);
+}
+task<void> receive_one(ch2& ch, std::optional<int>* out) { *out = co_await ch.receive(); }
+
+task<void> barging_sender_main(exec::executor& ex, std::vector<int>& got, io::result<void>* ra,
+                               io::result<void>* rb, io::result<void>* rc, bool* barged) {
+  ch2 ch(ex);
+  VTR_ASSERT(ch.try_send(1) && ch.try_send(2)); // full
+  exec::task_scope s(ex);
+  s.spawn(send_one(ch, 10, {}, ra)); // queued first
+  s.spawn(send_one(ch, 20, {}, rb)); // queued second
+  co_await ex.sleep_for(milliseconds(1));
+  got.push_back(*ch.try_receive()); // frees a slot; the first sender is woken
+  // Before the woken sender runs, a third arrives: it must not take the slot.
+  *barged = ch.try_send(99);
+  s.spawn(send_one(ch, 30, {}, rc)); // and an awaiting third queues behind the others
+  while (got.size() < 5)
+    got.push_back(*co_await ch.receive());
+  co_await s.join();
+}
+
+task<void> barging_receiver_main(exec::executor& ex, std::optional<int>* r1, std::optional<int>* r2,
+                                 std::optional<int>* barged) {
+  ch2 ch(ex);
+  exec::task_scope s(ex);
+  s.spawn(receive_one(ch, r1));
+  s.spawn(receive_one(ch, r2));
+  co_await ex.sleep_for(milliseconds(1));
+  VTR_ASSERT(ch.try_send(1)); // handed to the first receiver
+  *barged = ch.try_receive(); // before it runs: nothing is left to take
+  VTR_ASSERT(ch.try_send(2));
+  co_await s.join();
+}
+
+task<void> close_and_cancel_main(exec::executor& ex, io::result<void>* ra, io::result<void>* rb,
+                                 std::size_t* left) {
+  ch2 ch(ex);
+  VTR_ASSERT(ch.try_send(1) && ch.try_send(2));
+  exec::task_scope s(ex);
+  io::cancel_source ca;
+  s.spawn(send_one(ch, 10, ca.token(), ra));
+  s.spawn(send_one(ch, 20, {}, rb));
+  co_await ex.sleep_for(milliseconds(1));
+  ca.request_cancel();
+  co_await ex.sleep_for(milliseconds(1));
+  ch.close();
+  co_await s.join();
+  *left = ch.size();
+}
+} // namespace
+
+TEST_CASE("sync: a channel sender woken for a slot keeps it against a barging sender") {
+  env e;
+  std::vector<int> got;
+  io::result<void> ra, rb, rc;
+  bool barged = true;
+  exec::run(e.ex, barging_sender_main(e.ex, got, &ra, &rb, &rc, &barged), e.w);
+  CHECK(!barged);
+  CHECK(ra.has_value());
+  CHECK(rb.has_value());
+  CHECK(rc.has_value());
+  CHECK(got == std::vector<int>{1, 2, 10, 20, 30});
+}
+
+TEST_CASE("sync: a channel receiver woken for a value keeps it against a barging receiver") {
+  env e;
+  std::optional<int> r1, r2, barged{-1};
+  exec::run(e.ex, barging_receiver_main(e.ex, &r1, &r2, &barged), e.w);
+  CHECK(!barged.has_value());
+  CHECK(r1 == std::optional<int>{1});
+  CHECK(r2 == std::optional<int>{2});
+}
+
+TEST_CASE("sync: queued channel senders fail with canceled or closed and send nothing") {
+  env e;
+  io::result<void> ra, rb;
+  std::size_t left = 0;
+  exec::run(e.ex, close_and_cancel_main(e.ex, &ra, &rb, &left), e.w);
+  CHECK(!ra && ra.error() == io::error::canceled);
+  CHECK(!rb && rb.error() == io::error::closed);
+  CHECK_EQ(left, 2u);
+}
+
+namespace {
 task<void> worker(exec::executor& ex, sync::mutex& m, int& inside, int& max_inside, int& done) {
   for (int i = 0; i < 5; ++i) {
     auto g = co_await m.lock();
