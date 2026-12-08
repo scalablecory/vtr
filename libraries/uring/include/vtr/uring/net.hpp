@@ -147,6 +147,9 @@ public:
     return {h_.owner(), std::move(l), {h_.fd(), to}, t};
   }
   [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept;
+  // IP TTL of unicast and multicast datagrams (IP_TTL, IP_MULTICAST_TTL); 0 restores the
+  // kernel's defaults.
+  io::result<void> set_ttl(std::uint8_t ttl) noexcept;
   void close() noexcept { h_.close(); }
 
 private:

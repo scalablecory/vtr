@@ -193,6 +193,8 @@ public:
   void set_nodelay(bool on) noexcept;
   void set_quickack(bool on) noexcept;
   void set_keepalive(bool on) noexcept;
+  // IP TTL of this connection's segments (1 to 255); 0 goes back to stack_config::ttl.
+  void set_ttl(std::uint8_t ttl) noexcept;
   // Marks everything written so far as urgent (RFC 9293 3.8.5; sent with URG).
   void mark_urgent() noexcept;
   // Readable bytes before the peer's urgent mark, if urgent data is pending.
@@ -353,6 +355,9 @@ public:
   [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept;
   // The last ICMP error reported for a datagram this socket sent, if any; clears it.
   std::optional<udp_error> take_error() noexcept;
+  // IP TTL of what this socket sends (1 to 255), unicast and multicast alike; 0 goes back
+  // to the defaults (stack_config::ttl for unicast and broadcast, 255 for multicast).
+  void set_ttl(std::uint8_t ttl) noexcept;
   void close() noexcept;
 
 private:
@@ -488,6 +493,7 @@ private:
     bool queued = false;         // in a listener's accept backlog
     bool connecting = false;     // a connect_awaiter still refers to it
     bool output_blocked = false; // has output waiting for a frame or device room
+    std::uint8_t ttl = 0;        // tcp_stream::set_ttl; 0: stack_config::ttl
     wait_node* reader = nullptr;
     wait_node* writer = nullptr;
     tcp_stream::write_awaiter* write_op = nullptr; // the waiting writer, valid while `writer`
@@ -512,6 +518,7 @@ private:
     std::uint16_t port = 0;
     std::uint16_t generation = 0;
     bool in_use = false;
+    std::uint8_t ttl = 0; // udp_socket::set_ttl; 0: the defaults (in padding: no cost)
     datagram queue[detail::udp_queue]{};
     std::uint8_t head = 0, count = 0;
     wait_node* reader = nullptr;

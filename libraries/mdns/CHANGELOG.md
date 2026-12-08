@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- Fix: unicast replies left with the stack's default IP TTL (64). The responder now sets TTL 255 on its socket when the socket supports `set_ttl` (RFC 6762 section 11).
+
 - `config::frames`: the responder's coroutine frames come from this resource (default: the profile's).
 - Fix: a receive error (not the deadline or stop) sent the responder straight back to the next receive, spinning the core on a broken socket. It now waits out the same time as a timeout and counts the error (`receive_errors`).
 - A deadline or wait that cannot be armed (timer heap full) is counted (`timer_failures`); the receive then waits for the next packet, and a failed wait yields (`io::pause_until`).

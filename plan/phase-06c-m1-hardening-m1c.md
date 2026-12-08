@@ -314,10 +314,16 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       fails with `closed` and now gets its lease back, and the `needs_reset` stat is in
       `/stats` (UEFI, sim). Test: `virtio: a device that needs a reset is stopped and
       its buffers released`. Compliance row virtio 3 is met.
-- [ ] **Per-socket IP TTL.** `udp_socket` (and `tcp` connections) take an optional TTL
+- [x] **Per-socket IP TTL.** `udp_socket` (and `tcp` connections) take an optional TTL
       that overrides `stack_config::ttl`, at no cost to sockets that do not set it. The
       mDNS responder sends everything with TTL 255 (RFC 6762 section 11); the matrix row
-      becomes implemented with a test on the wire TTL. (Owner, 2026-12-07.)
+      becomes implemented with a test on the wire TTL. (Owner, 2026-12-07.) Done
+      2026-12-08. `set_ttl` exists on netstack `udp_socket` and `tcp_stream` (one byte
+      in existing slot padding; 0 restores the defaults) and on uring `udp_socket`
+      (IP_TTL and IP_MULTICAST_TTL). The responder calls it with 255 when its socket has
+      it. Tests on the wire TTL: mdns_test "everything the responder sends has IP TTL
+      255", netstack_ipv4_test "sockets and connections can set their own IP TTL", and
+      uring_test "set_ttl sets the IP TTL". RFC 6762 row 35 is met.
 - [ ] **mDNS QU questions** are answered by multicast when the record was not multicast
       within a quarter of its TTL, by unicast otherwise (RFC 6762 5.4); the responder
       already keeps `last_multicast_`. Tests for both branches. (Owner, 2026-12-07.)

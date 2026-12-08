@@ -1073,6 +1073,7 @@ std::optional<std::uint16_t> stack::alloc_conn(bool for_syn) noexcept {
     c.queued = false;
     c.connecting = false;
     c.output_blocked = false;
+    c.ttl = 0;
     c.listener = -1;
     ++c.generation;
     const std::size_t per = std::size_t{cfg_.tcp_rx_buffer} + cfg_.tcp_tx_buffer;
@@ -1202,7 +1203,7 @@ void stack::flush_conn(conn_slot& c) noexcept {
     auto seg = f.append(static_cast<std::uint32_t>(hl + o->payload_length));
     c.c.copy_payload(*o, seg.subspan(hl));
     tcp::write(seg, o->seg, c.local.address, c.remote.address, caps_.tx_checksum_offload);
-    finish_ipv4(f, ip::proto::tcp, c.local.address, c.remote.address, cfg_.ttl);
+    finish_ipv4(f, ip::proto::tcp, c.local.address, c.remote.address, c.ttl ? c.ttl : cfg_.ttl);
     if (!send_ipv4(std::move(f), c.remote.address)) {
       ++stats_.tcp_segments_refused;
       c.c.not_sent(*o);
@@ -1498,6 +1499,7 @@ io::result<udp_socket> stack::udp_bind(std::uint16_t port) noexcept {
     u.port = port;
     u.head = u.count = 0;
     u.has_error = false;
+    u.ttl = 0;
     ++u.generation;
     return udp_socket(this, {static_cast<std::uint16_t>(i), u.generation});
   }
@@ -1556,6 +1558,10 @@ void tcp_stream::set_nodelay(bool on) noexcept {
     c->c.set_nodelay(on);
     s_->flush_conn(*c); // held data may go now
   }
+}
+void tcp_stream::set_ttl(std::uint8_t ttl) noexcept {
+  if (auto* c = s_ ? s_->conn(id_) : nullptr)
+    c->ttl = ttl;
 }
 void tcp_stream::set_quickack(bool on) noexcept {
   if (auto* c = s_ ? s_->conn(id_) : nullptr)
@@ -1874,6 +1880,11 @@ std::optional<udp_error> udp_socket::take_error() noexcept {
   return u->error;
 }
 
+void udp_socket::set_ttl(std::uint8_t ttl) noexcept {
+  if (auto* u = s_ ? s_->udp(id_) : nullptr)
+    u->ttl = ttl;
+}
+
 udp_socket::send_awaiter udp_socket::send_to(vtr::lease l, io::ipv4_endpoint to,
                                              io::cancel_token) noexcept {
   auto* u = s_ ? s_->udp(id_) : nullptr;
@@ -1897,8 +1908,8 @@ udp_socket::send_awaiter udp_socket::send_to(vtr::lease l, io::ipv4_endpoint to,
   std::memcpy(seg.data() + udp::header_size, l.bytes().data(), n);
   const io::ipv4_address src = s_->cfg_.ip.address;
   udp::finish(seg, u->port, to.port, src, to.address, s_->caps_.tx_checksum_offload);
-  s_->finish_ipv4(f, ip::proto::udp, src, to.address,
-                  to.address.is_multicast() ? 255 : s_->cfg_.ttl);
+  const std::uint8_t ttl = u->ttl ? u->ttl : to.address.is_multicast() ? 255 : s_->cfg_.ttl;
+  s_->finish_ipv4(f, ip::proto::udp, src, to.address, ttl);
   s_->send_ipv4(std::move(f), to.address);
   return {{n, std::move(l)}};
 }

@@ -164,6 +164,61 @@ TEST_CASE("uring: a wildcard-bound UDP socket reports INADDR_ANY, not loopback")
 }
 
 namespace {
+task<void> send_byte(uring::udp_socket& s, buffer_pool& pool, io::ipv4_endpoint to) {
+  auto b = pool.try_acquire();
+  b.append(1);
+  (void)co_await s.send_to(std::move(b), to);
+}
+// The TTL of the next datagram on a plain socket with IP_RECVTTL, or -1.
+int received_ttl(int fd) {
+  std::byte data[16];
+  alignas(::cmsghdr) std::byte control[64];
+  ::iovec iov{data, sizeof data};
+  ::msghdr m{};
+  m.msg_iov = &iov;
+  m.msg_iovlen = 1;
+  m.msg_control = control;
+  m.msg_controllen = sizeof control;
+  if (::recvmsg(fd, &m, MSG_DONTWAIT) < 0)
+    return -1;
+  for (auto* c = CMSG_FIRSTHDR(&m); c; c = CMSG_NXTHDR(&m, c))
+    if (c->cmsg_level == IPPROTO_IP && c->cmsg_type == IP_TTL) {
+      int ttl = 0;
+      std::memcpy(&ttl, CMSG_DATA(c), sizeof ttl);
+      return ttl;
+    }
+  return -1;
+}
+} // namespace
+
+TEST_CASE("uring: set_ttl sets the IP TTL of what a UDP socket sends") {
+  const int rx = ::socket(AF_INET, SOCK_DGRAM, 0);
+  REQUIRE(rx >= 0);
+  const int on = 1;
+  ::setsockopt(rx, IPPROTO_IP, IP_RECVTTL, &on, sizeof on);
+  ::sockaddr_in a{};
+  a.sin_family = AF_INET;
+  a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  ::socklen_t len = sizeof a;
+  REQUIRE(::bind(rx, reinterpret_cast<::sockaddr*>(&a), sizeof a) == 0);
+  ::getsockname(rx, reinterpret_cast<::sockaddr*>(&a), &len);
+  const io::ipv4_endpoint to{loopback, ntohs(a.sin_port)};
+
+  uring::sized_ring<> r;
+  REQUIRE(r.init().has_value());
+  auto s = uring::udp_socket::bind(r, {loopback, 0});
+  REQUIRE(s.has_value());
+  fixed_buffer_pool<64, 2> pool;
+  REQUIRE(s->set_ttl(255).has_value());
+  REQUIRE(drive(r, send_byte(*s, pool, to)));
+  CHECK_EQ(received_ttl(rx), 255);
+  REQUIRE(s->set_ttl(0).has_value()); // back to the route's default (64 on Linux)
+  REQUIRE(drive(r, send_byte(*s, pool, to)));
+  CHECK_EQ(received_ttl(rx), 64);
+  ::close(rx);
+}
+
+namespace {
 std::size_t open_fds() {
   std::size_t n = 0;
   for (int fd = 0; fd < 1024; ++fd)

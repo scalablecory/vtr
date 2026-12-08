@@ -12,7 +12,7 @@ Footprint gate: `uring_footprint`, `m1_footprint_linux`, `m1_footprint_tap`
   `sized_ring<max_ops>` (operations in flight, default 1024; a submission past it fails
   with `no_buffer_space`), `monotonic_clock`.
 - `vtr/uring/net.hpp`: `tcp_stream`, `tcp_listener`, `connect()`, `udp_socket` (with
-  multicast options), `interface_address()`.
+  multicast options and `set_ttl`), `interface_address()`.
 - `vtr/uring/tap.hpp`: `tap_device`, a `packet_device` over `/dev/net/tun`.
 - Examples: `examples/tcp_echo.cpp`, `examples/udp_echo.cpp` (no executor: the ring is the
   loop).

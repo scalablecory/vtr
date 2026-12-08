@@ -10,7 +10,8 @@ unreachable, reassembly time exceeded), received ICMP errors delivered to TCP (R
 window check, RFC 5461 soft errors) and UDP (`udp_socket::take_error`), IGMPv2 membership
 with delayed query responses, report suppression, IGMPv1 querier compatibility and Leave,
 UDP sockets and TCP listeners/streams that satisfy the async-io concepts
-(`vtr/net/stack.hpp`), and `attach_device`/`receive_loop` to drive it from any
+(`vtr/net/stack.hpp`; `set_ttl` gives a socket or connection its own IP TTL, held in
+existing padding), and `attach_device`/`receive_loop` to drive it from any
 `packet_device` (`vtr/net/device.hpp`). TCP ISNs (RFC 6528) and ephemeral ports (RFC 6056)
 are keyed by `stack_config::secret`. Checksum offload: a device reporting
 `tx_checksum_offload` gets TCP and UDP headers carrying only the pseudo-header sum, and

@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- `udp_socket::set_ttl`: IP TTL for unicast and multicast datagrams; 0 restores the kernel's defaults.
+
 - Breaking: construct a `sized_ring<max_ops>` (default 1024, at most 32768); `ring` is its base. Every ring used to have room for exactly 1024 operations. A ring with fewer operations than submission entries still sets up: the completion queue is at least the submission queue's size, which the kernel requires.
 - Fix: `flush()` retried a persistent `io_uring_enter` error forever, and reaped (resuming coroutines) from inside `sqe()`. It no longer reaps; `EAGAIN`/`EBUSY` leave the SQEs for the next poll, other errors panic.
 - Fix: a cancel was dropped when the submission queue was full, leaking an operation that never completes on its own; it is now retried by `poll()` and `wait()`.

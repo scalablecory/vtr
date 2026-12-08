@@ -1364,3 +1364,92 @@ TEST_CASE("netstack: table sizes are the composition's choice") {
   }
   CHECK_EQ(st.connections_in_use(), 200u);
 }
+
+namespace {
+struct seen_datagram {
+  std::uint8_t proto, ttl;
+  io::ipv4_address dst;
+  std::uint16_t dport;
+};
+// Records every IPv4 datagram host addr(1) sends (the segment is a hub).
+task<void> record_ttls(sim::packet_port& p, std::vector<seen_datagram>* out, io::cancel_token t) {
+  fixed_buffer_pool<2048, 4> pool;
+  for (;;) {
+    auto c = co_await p.receive(pool.try_acquire(), t);
+    if (!c.status)
+      co_return;
+    auto f = c.buffer.bytes();
+    if (f.size() < 38 || load_be16(f.data() + 12) != ethernet::type_ipv4 ||
+        load_be32(f.data() + 26) != addr(1).value)
+      continue;
+    out->push_back({std::to_integer<std::uint8_t>(f[23]), std::to_integer<std::uint8_t>(f[22]),
+                    io::ipv4_address{load_be32(f.data() + 30)}, load_be16(f.data() + 36)});
+  }
+}
+task<void> send_one(net::udp_socket& s, io::ipv4_endpoint to) {
+  fixed_buffer_pool<2048, 1> pool;
+  auto b = pool.try_acquire();
+  b.append(10);
+  (void)co_await s.send_to(std::move(b), to);
+}
+task<void> ttl_scenario(sim_network& n, sim::packet_port& sniffer, std::vector<seen_datagram>* seen,
+                        bool* ok) {
+  io::cancel_source stop;
+  n.ex.spawn(record_ttls(sniffer, seen, stop.token()));
+  auto& a = n.hosts[0]->net; // 10.0.0.1
+  auto& b = n.hosts[1]->net; // 10.0.0.2
+  {
+    auto u = a.udp_bind(0);
+    co_await send_one(*u, {addr(2), 1001}); // default: 64
+    u->set_ttl(7);
+    co_await send_one(*u, {addr(2), 1002});                                     // 7
+    co_await send_one(*u, {io::ipv4_address::from_octets(224, 0, 0, 9), 1003}); // 7 as well
+    u->set_ttl(0);
+    co_await send_one(*u, {io::ipv4_address::from_octets(224, 0, 0, 9), 1004}); // 255 again
+  }
+  {
+    auto u = a.udp_bind(0); // the slot's setting does not outlive its socket
+    co_await send_one(*u, {addr(2), 1005});
+  }
+  auto l = b.tcp_listen(80);
+  net::tcp_stream client, server;
+  co_await when_all(accept_into(*l, &server), connect_into(a, {addr(2), 80}, &client));
+  client.set_ttl(9);
+  std::size_t got = 0;
+  co_await when_all(write_bytes(client, 3000), read_bytes(server, 3000, &got));
+  *ok = got == 3000;
+  co_await n.ex.sleep_for(milliseconds(10));
+  stop.request_cancel();
+  co_await n.ex.sleep_for(milliseconds(1));
+}
+} // namespace
+
+TEST_CASE("netstack: sockets and connections can set their own IP TTL") {
+  // Every datagram had stack_config::ttl (255 for multicast): an mDNS unicast reply could
+  // not carry the 255 RFC 6762 11 asks for.
+  sim_network n(1);
+  n.add_host(1);
+  n.add_host(2);
+  sim::packet_port sniffer(n.seg, io::mac_address{{0x02, 0, 0, 0, 0, 0x99}});
+  std::vector<seen_datagram> seen;
+  bool ok = false;
+  REQUIRE(n.run(ttl_scenario(n, sniffer, &seen, &ok), seconds(30)));
+  CHECK(ok);
+  auto udp_ttl = [&](std::uint16_t port) {
+    for (const auto& d : seen)
+      if (d.proto == ip::proto::udp && d.dport == port)
+        return int{d.ttl};
+    return -1;
+  };
+  CHECK_EQ(udp_ttl(1001), 64);
+  CHECK_EQ(udp_ttl(1002), 7);
+  CHECK_EQ(udp_ttl(1003), 7);
+  CHECK_EQ(udp_ttl(1004), 255);
+  CHECK_EQ(udp_ttl(1005), 64);
+  unsigned tcp9 = 0, tcp_other = 0;
+  for (const auto& d : seen)
+    if (d.proto == ip::proto::tcp)
+      ++(d.ttl == 9 ? tcp9 : tcp_other);
+  CHECK(tcp9 >= 3u);      // the data segments after set_ttl
+  CHECK(tcp_other >= 1u); // the SYN went out before it, with 64
+}

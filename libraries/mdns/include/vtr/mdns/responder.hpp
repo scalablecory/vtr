@@ -68,6 +68,11 @@ public:
       : sock_(&s), timers_(&t), pool_(&pool), addr_fn_(addr), addr_ctx_(ctx), cfg_(c),
         rng_(c.seed) {
     set_label(0);
+    // Everything we send, unicast replies included, leaves with IP TTL 255 (RFC 6762 11),
+    // so a receiver can tell it came from the local link. A socket without per-socket TTL
+    // leaves it to its transport (multicast goes out with 255 on the native stack).
+    if constexpr (requires { s.set_ttl(std::uint8_t{255}); })
+      (void)s.set_ttl(std::uint8_t{255});
   }
 
   [[nodiscard]] const char* hostname() const noexcept { return label_; } // current, without .local

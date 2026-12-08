@@ -187,6 +187,65 @@ TEST_CASE("mdns: probes, announces and answers multicast, QU and legacy unicast 
 }
 
 namespace {
+// IP TTLs of the UDP datagrams from `from`:5353 seen on the segment (a hub: this port
+// sees every frame), split by unicast and multicast destination.
+struct ttl_log {
+  std::vector<std::uint8_t> unicast, multicast;
+};
+task<void> sniff(sim::packet_port& p, io::ipv4_address from, ttl_log* log, io::cancel_token t) {
+  fixed_buffer_pool<2048, 4> pool;
+  for (;;) {
+    auto c = co_await p.receive(pool.try_acquire(), t);
+    if (!c.status)
+      co_return;
+    auto f = c.buffer.bytes();
+    if (f.size() < 14 + 20 + 8 || load_be16(f.data() + 12) != ethernet::type_ipv4 ||
+        std::to_integer<int>(f[23]) != ip::proto::udp || load_be32(f.data() + 26) != from.value ||
+        load_be16(f.data() + 34) != mdns::port)
+      continue;
+    const auto ttl = std::to_integer<std::uint8_t>(f[22]);
+    const io::ipv4_address dst{load_be32(f.data() + 30)};
+    (dst.is_multicast() ? log->multicast : log->unicast).push_back(ttl);
+  }
+}
+
+task<void> wire_ttl(net3& t, sim::packet_port& sniffer, ttl_log* log, bool* ok) {
+  io::cancel_source sniff_stop;
+  t.n.ex.spawn(sniff(sniffer, addr(2), log, sniff_stop.token()));
+  responder_host a(t.n, t.n.hosts[0]->net, "vtr");
+  t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
+  co_await t.n.ex.sleep_for(seconds(4)); // probes and announcements: multicast
+  auto& qs = t.n.hosts[1]->net;
+  auto legacy = qs.udp_bind(0);
+  answer l, u;
+  co_await query(t.n, *legacy, "vtr.local", {mdns::group, mdns::port}, 1, dns::class_in, &l);
+  co_await query(t.n, *legacy, "vtr.local", {addr(2), mdns::port}, 2, dns::class_in, &u);
+  *ok = l.got && u.got;
+  t.stop.request_cancel();
+  co_await t.n.ex.sleep_for(milliseconds(1));
+  sniff_stop.request_cancel();
+  co_await t.n.ex.sleep_for(milliseconds(1));
+}
+} // namespace
+
+TEST_CASE("mdns: everything the responder sends has IP TTL 255 (RFC 6762 11)") {
+  // Unicast replies (legacy unicast, direct queries) left with the stack's default TTL 64,
+  // so a receiver checking for 255 would drop them as off-link.
+  net3 t;
+  sim::packet_port sniffer(t.n.seg, io::mac_address{{0x02, 0, 0, 0, 0, 0x99}});
+  ttl_log log;
+  bool ok = false;
+  REQUIRE(t.n.run(wire_ttl(t, sniffer, &log, &ok), seconds(30)));
+  CHECK(ok);
+  CHECK(log.multicast.size() >= 5u); // three probes, two announcements
+  CHECK(log.unicast.size() >= 2u);   // the two unicast replies
+  for (auto ttl : log.multicast)
+    CHECK_EQ(ttl, 255);
+  for (auto ttl : log.unicast)
+    CHECK_EQ(ttl, 255);
+}
+
+namespace {
 task<void> conflict(net3& t, bool* ok) {
   responder_host a(t.n, t.n.hosts[0]->net, "vtr"); // 10.0.0.2
   responder_host c(t.n, t.n.hosts[2]->net, "vtr"); // 10.0.0.4: wins the tie-break

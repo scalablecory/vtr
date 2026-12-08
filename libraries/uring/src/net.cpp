@@ -186,6 +186,15 @@ io::result<udp_socket> udp_socket::bind(ring& r, io::ipv4_endpoint ep,
 // The bound address, as getsockname reports it: INADDR_ANY for a wildcard bind.
 io::ipv4_endpoint udp_socket::local_endpoint() const noexcept { return local_of(h_.fd()); }
 
+io::result<void> udp_socket::set_ttl(std::uint8_t ttl) noexcept {
+  // 0: the kernel's defaults (IP_TTL -1 is the route's default; multicast TTL 1).
+  auto r = set_option(h_.fd(), IPPROTO_IP, IP_TTL, ttl ? int{ttl} : -1);
+  if (r)
+    r = set_option(h_.fd(), IPPROTO_IP, IP_MULTICAST_TTL,
+                   static_cast<unsigned char>(ttl ? ttl : 1));
+  return r;
+}
+
 io::result<bool> recvmsg_ops::submit(ring& r, table_type::slot& s, const int& fd) noexcept {
   auto e = prep(r, s, IORING_OP_RECVMSG, fd);
   if (!e)
