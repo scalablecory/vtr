@@ -448,6 +448,14 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
   }
 
   // Synchronized states (and SYN-RECEIVED).
+  // The peer's SYN again in SYN-RECEIVED: our SYN-ACK was lost, so send it again. This
+  // comes before the acceptability test, which a SYN at IRS (below RCV.NXT) always fails:
+  // a bare ACK in its place is dropped by a peer in SYN-SENT.
+  if (state_ == state::syn_received && s.has(flag::syn) && !s.has(flag::rst) && !s.has(flag::ack) &&
+      s.sequence + 1 == rcv_nxt_) {
+    snd_nxt_ = iss_;
+    return;
+  }
   bool ok = acceptable(s);
   const bool zero_window_ack_only = !ok && receive_window() == 0 && s.sequence == rcv_nxt_;
   if (!ok && !zero_window_ack_only) {
@@ -469,11 +477,7 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
     return;
   }
   if (s.has(flag::syn)) {
-    if (state_ == state::syn_received && s.sequence + 1 == rcv_nxt_) {
-      snd_nxt_ = iss_; // retransmitted SYN: resend SYN-ACK
-      return;
-    }
-    challenge(now); // RFC 5961 4.2
+    challenge(now); // RFC 5961 4.2 (a retransmitted SYN in SYN-RECEIVED is handled above)
     return;
   }
   if (!s.has(flag::ack))
@@ -908,7 +912,7 @@ outgoing connection::make(std::uint8_t flags, seq s) noexcept {
 std::optional<outgoing> connection::next_output(time::instant now) noexcept {
   if (rst_now_) {
     rst_now_ = false;
-    return make(flag::rst | flag::ack, snd_nxt_);
+    return make(flag::rst | flag::ack, snd_max_); // SND.NXT: see the pure ACK below
   }
   if (rst_bare_) {
     rst_bare_ = false;
@@ -1076,8 +1080,13 @@ std::optional<outgoing> connection::next_output(time::instant now) noexcept {
       return o;
     }
   }
+  // A pure ACK carries the highest sequence number sent (RFC 9293's SND.NXT, which never
+  // moves back), not snd_nxt_: after a timeout snd_nxt_ is rewound to resend from
+  // SND.UNA, and an ACK numbered below the peer's RCV.NXT is unacceptable to it, so its
+  // acknowledgment would be discarded. With both sides retransmitting, each dropped the
+  // other's ACKs until both timed out.
   if (ack_now_)
-    return make(flag::ack, snd_nxt_);
+    return make(flag::ack, snd_max_);
   return std::nullopt;
 }
 

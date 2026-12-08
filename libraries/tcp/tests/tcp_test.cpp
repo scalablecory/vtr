@@ -4,6 +4,7 @@
 #include <vtr/tcp/tcp.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -1924,4 +1925,423 @@ TEST_CASE("tcp: a keep-alive probe is SND.NXT - 1 with no data (RFC 9293 3.8.4)"
   CHECK(o->seg.sequence == snd_nxt - 1u);
   CHECK_EQ(o->payload_length, 0u);
   CHECK_EQ(h.c[0].stats().keepalive_probes, 1u);
+}
+
+// Peer behaviour: for every exchange the connection starts, a peer that accepts, refuses
+// (RST), answers late (after our retransmission), answers twice, or never answers. The
+// test plays the peer segment by segment. Our ISS is 1000, the peer's 5000.
+//
+//   exchange          accepts           refuses           late             twice            never
+//   active open       peer: active      peer: active      peer: active     peer: active     "an
+//   unanswered SYN ..." passive open      peer: passive     peer: passive     peer: passive peer:
+//   passive    peer: passive data              peer: data        peer: data        peer: data peer:
+//   data       "a peer that falls silent ..." our FIN first     peer: FIN-WAIT    peer: FIN-WAIT
+//   peer: FIN-WAIT   peer: TIME-WAIT  peer: FIN-WAIT, "an orphaned ..." our FIN second    peer:
+//   LAST-ACK    peer: LAST-ACK    peer: LAST-ACK   peer: CLOSE-WAIT peer: LAST-ACK window probe "a
+//   probe the peer accepts ...", "probes the peer refuses ...", "a lost probe ..." keep-alive peer:
+//   keep-alive  peer: keep-alive  peer: keep-alive peer: keep-alive "keep-alive probes ... aborts a
+//   dead one"
+namespace {
+const std::byte zeros[65536]{};
+
+struct scripted {
+  std::vector<std::byte> mem = std::vector<std::byte>(4 * 8192);
+  tcp::connection c;
+  instant now{};
+
+  explicit scripted(const tcp::config& cfg = test_config()) {
+    c.reset({mem.data(), 8192}, {mem.data() + 8192, 8192}, cfg);
+  }
+  // What the connection sends now; payloads stand in as zeros of the right length.
+  std::vector<tcp::segment> out() {
+    std::vector<tcp::segment> v;
+    while (auto o = c.next_output(now)) {
+      o->seg.payload = std::span(zeros, o->payload_length);
+      v.push_back(o->seg);
+    }
+    return v;
+  }
+  void in(std::uint8_t flags, std::uint32_t sequence, std::uint32_t ack, std::size_t payload = 0) {
+    tcp::segment s;
+    s.flags = flags;
+    s.sequence = tcp::seq{sequence};
+    s.acknowledgment = tcp::seq{ack};
+    s.window = 8192;
+    if (flags & tcp::flag::syn)
+      s.mss = 1000;
+    s.payload = std::span(zeros, payload);
+    c.on_segment(s, now);
+  }
+  // Lets `d` pass, firing timers; everything sent meanwhile.
+  std::vector<tcp::segment> wait(duration d) {
+    const instant end = now + d;
+    auto v = out();
+    while (c.next_deadline() <= end) {
+      now = c.next_deadline();
+      c.on_timer(now);
+      for (auto& s : out())
+        v.push_back(s);
+    }
+    now = end;
+    return v;
+  }
+  // Fires the next timer only (the retransmission timer, where nothing else is armed).
+  std::vector<tcp::segment> next_timer() {
+    now = c.next_deadline();
+    c.on_timer(now);
+    return out();
+  }
+  // Established by our active open: SND.NXT 1001, RCV.NXT 5001.
+  void active() {
+    c.open_active({1000}, now);
+    (void)out();
+    in(tcp::flag::syn | tcp::flag::ack, 5000, 1001);
+    (void)out();
+  }
+  // SYN-RECEIVED from the peer's SYN; our SYN-ACK sent.
+  void syn_received() {
+    tcp::segment syn;
+    syn.flags = tcp::flag::syn;
+    syn.sequence = tcp::seq{5000};
+    syn.window = 8192;
+    syn.mss = 1000;
+    c.open_passive(syn, {1000}, now);
+    (void)out();
+  }
+  // 100 bytes sent at 1001, not acknowledged.
+  void data_in_flight() {
+    active();
+    c.write(std::span(zeros, 100));
+    (void)out();
+  }
+  // FIN-WAIT-1: our FIN at 1001, not acknowledged.
+  void fin_wait_1() {
+    active();
+    c.shutdown_write();
+    (void)out();
+  }
+  // LAST-ACK: the peer's FIN taken (RCV.NXT 5002), our FIN at 1001 sent.
+  void last_ack() {
+    active();
+    in(tcp::flag::fin | tcp::flag::ack, 5001, 1001);
+    (void)out();
+    c.shutdown_write();
+    (void)out();
+  }
+};
+
+bool is(const tcp::segment& s, std::uint8_t flags) { return s.flags == flags; }
+std::size_t count(const std::vector<tcp::segment>& v, std::uint8_t flags) {
+  return static_cast<std::size_t>(
+      std::count_if(v.begin(), v.end(), [&](const tcp::segment& s) { return is(s, flags); }));
+}
+constexpr std::uint8_t SYN = tcp::flag::syn, ACK = tcp::flag::ack, RST = tcp::flag::rst,
+                       FIN = tcp::flag::fin;
+} // namespace
+
+// Active open.
+TEST_CASE("tcp: peer: active open the peer accepts is acknowledged and established") {
+  scripted p;
+  p.c.open_active({1000}, p.now);
+  auto syn = p.out();
+  REQUIRE(syn.size() == 1u);
+  CHECK(is(syn[0], SYN));
+  p.in(SYN | ACK, 5000, 1001);
+  auto ack = p.out();
+  REQUIRE(ack.size() == 1u);
+  CHECK(is(ack[0], ACK));
+  CHECK(ack[0].acknowledgment == tcp::seq{5001});
+  CHECK(p.c.current() == tcp::state::established);
+}
+TEST_CASE("tcp: peer: active open the peer refuses fails with connection refused") {
+  scripted p;
+  p.c.open_active({1000}, p.now);
+  (void)p.out();
+  p.in(RST | ACK, 0, 1001);
+  CHECK(p.c.finished());
+  CHECK(p.c.error() == io::error::connection_refused);
+  CHECK(p.out().empty()); // no answer to a RST
+}
+TEST_CASE("tcp: peer: a SYN-ACK after our SYN retransmission still establishes") {
+  scripted p;
+  p.c.open_active({1000}, p.now);
+  (void)p.out();
+  auto resent = p.wait(milliseconds(1500)); // the 1 s RTO fired once
+  REQUIRE(count(resent, SYN) == 1u);
+  p.in(SYN | ACK, 5000, 1001);
+  CHECK(p.c.current() == tcp::state::established);
+  CHECK(p.wait(seconds(10)).size() == 1u); // the ACK of the SYN-ACK, no more SYNs
+}
+TEST_CASE("tcp: peer: a duplicate SYN-ACK when established is acknowledged again, no more") {
+  scripted p;
+  p.active();
+  p.in(SYN | ACK, 5000, 1001);
+  auto v = p.out();
+  REQUIRE(v.size() == 1u);
+  CHECK(is(v[0], ACK));
+  CHECK(v[0].acknowledgment == tcp::seq{5001});
+  CHECK(p.c.current() == tcp::state::established);
+  CHECK(!p.c.error().has_value());
+}
+
+// Passive open.
+TEST_CASE("tcp: peer: passive open the peer accepts is established") {
+  scripted p;
+  p.syn_received();
+  p.in(ACK, 5001, 1001);
+  CHECK(p.c.current() == tcp::state::established);
+  CHECK(p.out().empty());
+}
+TEST_CASE("tcp: peer: passive open the peer resets is refused, not reset") {
+  scripted p;
+  p.syn_received();
+  p.in(RST, 5001, 0);
+  CHECK(p.c.finished());
+  CHECK(p.c.error() == io::error::connection_refused);
+  CHECK(p.out().empty());
+}
+TEST_CASE("tcp: peer: the ACK after our SYN-ACK retransmission still establishes") {
+  scripted p;
+  p.syn_received();
+  auto resent = p.wait(milliseconds(1500));
+  REQUIRE(count(resent, SYN | ACK) == 1u);
+  p.in(ACK, 5001, 1001);
+  CHECK(p.c.current() == tcp::state::established);
+  CHECK(p.wait(seconds(10)).empty());
+}
+TEST_CASE("tcp: peer: a retransmitted SYN in SYN-RECEIVED gets the SYN-ACK again") {
+  scripted p;
+  p.syn_received();
+  p.in(SYN, 5000, 0);
+  auto v = p.out();
+  REQUIRE(v.size() == 1u);
+  CHECK(is(v[0], SYN | ACK));
+  CHECK(v[0].sequence == tcp::seq{1000});
+  CHECK(p.c.current() == tcp::state::syn_received);
+}
+TEST_CASE("tcp: peer: an unanswered SYN-ACK is retried, then the connection times out") {
+  scripted p;
+  p.syn_received();
+  auto v = p.wait(seconds(600));
+  CHECK(p.c.finished());
+  CHECK(p.c.error() == io::error::timed_out);
+  CHECK_EQ(count(v, SYN | ACK), 7u); // max_syn_retransmissions
+}
+
+// Data.
+TEST_CASE("tcp: peer: acknowledged data leaves the send buffer and is not resent") {
+  scripted p;
+  p.data_in_flight();
+  p.in(ACK, 5001, 1101);
+  CHECK_EQ(p.c.unsent_or_unacked(), 0u);
+  CHECK(p.wait(seconds(10)).empty());
+}
+TEST_CASE("tcp: peer: a reset in answer to data fails the connection with reset") {
+  scripted p;
+  p.data_in_flight();
+  p.in(RST, 5001, 0);
+  CHECK(p.c.finished());
+  CHECK(p.c.error() == io::error::connection_reset);
+  CHECK(p.wait(seconds(10)).empty());
+}
+TEST_CASE("tcp: peer: an ACK after the retransmission ends retransmitting") {
+  scripted p;
+  p.data_in_flight();
+  auto resent = p.next_timer();
+  CHECK_EQ(p.c.stats().retransmissions, 1u);
+  REQUIRE(!resent.empty());
+  p.in(ACK, 5001, 1101);
+  CHECK_EQ(p.c.unsent_or_unacked(), 0u);
+  CHECK(p.wait(seconds(30)).empty());
+  CHECK_EQ(p.c.stats().retransmissions, 1u);
+}
+TEST_CASE("tcp: an ACK sent while retransmitting carries the highest sequence number sent") {
+  // After a timeout the connection resends from SND.UNA. Its ACKs must still be numbered
+  // at the highest byte sent: one numbered below the peer's RCV.NXT is unacceptable there
+  // and its acknowledgment discarded (two such peers dropped each other's ACKs until both
+  // timed out). The peer here received all 3000 bytes; their ACK was lost.
+  scripted p;
+  p.active();
+  p.c.write(std::span(zeros, 3000));
+  REQUIRE(p.out().size() == 3u); // 1001..4001
+  auto resent = p.next_timer();
+  REQUIRE(!resent.empty());
+  CHECK(resent[0].sequence == tcp::seq{1001});
+  p.in(ACK, 5101, 1001, 100); // out of order: acknowledged at once
+  auto v = p.out();
+  REQUIRE(!v.empty());
+  const auto& ack = v.back();
+  CHECK(ack.acknowledgment == tcp::seq{5001});
+  CHECK(ack.sequence == tcp::seq{4001});
+}
+
+TEST_CASE("tcp: an abort while retransmitting resets at the highest sequence number sent") {
+  scripted p;
+  p.active();
+  p.c.write(std::span(zeros, 3000));
+  (void)p.out();
+  (void)p.next_timer();
+  p.c.abort();
+  auto v = p.out();
+  REQUIRE(v.size() == 1u);
+  CHECK(is(v[0], RST | ACK));
+  CHECK(v[0].sequence == tcp::seq{4001}); // the peer's RCV.NXT: an exact reset (RFC 5961)
+}
+
+TEST_CASE("tcp: peer: a repeated ACK changes nothing and sends nothing") {
+  scripted p;
+  p.data_in_flight();
+  p.in(ACK, 5001, 1101);
+  p.in(ACK, 5001, 1101);
+  CHECK(p.out().empty());
+  CHECK(p.c.current() == tcp::state::established);
+  CHECK_EQ(p.c.stats().retransmissions, 0u);
+}
+
+// Our FIN, first (FIN-WAIT-1).
+TEST_CASE("tcp: peer: our FIN acknowledged moves to FIN-WAIT-2, the peer's FIN to TIME-WAIT") {
+  scripted p;
+  p.fin_wait_1();
+  p.in(ACK, 5001, 1002);
+  CHECK(p.c.current() == tcp::state::fin_wait_2);
+  p.in(FIN | ACK, 5001, 1002);
+  CHECK(p.c.current() == tcp::state::time_wait);
+  auto v = p.out();
+  REQUIRE(v.size() == 1u);
+  CHECK(v[0].acknowledgment == tcp::seq{5002});
+}
+TEST_CASE("tcp: peer: a reset in FIN-WAIT-1 closes the connection") {
+  scripted p;
+  p.fin_wait_1();
+  p.in(RST, 5001, 0);
+  CHECK(p.c.finished());
+  CHECK(p.wait(seconds(10)).empty());
+}
+TEST_CASE("tcp: peer: our FIN acknowledged after its retransmission moves to FIN-WAIT-2") {
+  scripted p;
+  p.fin_wait_1();
+  auto resent = p.next_timer();
+  REQUIRE(count(resent, FIN | ACK) == 1u);
+  p.in(ACK, 5001, 1002);
+  CHECK(p.c.current() == tcp::state::fin_wait_2);
+}
+TEST_CASE("tcp: peer: an unanswered FIN is retried, then the connection times out") {
+  scripted p;
+  p.fin_wait_1();
+  auto v = p.wait(seconds(1800));
+  CHECK(p.c.finished());
+  CHECK(p.c.error() == io::error::timed_out);
+  CHECK_EQ(count(v, FIN | ACK), 12u); // max_retransmissions
+}
+TEST_CASE("tcp: peer: a FIN repeated in TIME-WAIT is acknowledged and restarts 2 MSL") {
+  scripted p;
+  p.fin_wait_1();
+  p.in(FIN | ACK, 5001, 1002); // FIN-WAIT-1 straight to TIME-WAIT
+  (void)p.out();
+  REQUIRE(p.c.current() == tcp::state::time_wait);
+  (void)p.wait(seconds(50));
+  p.in(FIN | ACK, 5001, 1002); // our ACK was lost: the peer sends its FIN again
+  auto v = p.out();
+  REQUIRE(v.size() == 1u);
+  CHECK(is(v[0], ACK));
+  CHECK(v[0].acknowledgment == tcp::seq{5002});
+  (void)p.wait(seconds(50)); // 100 s after entering, 50 after the repeat
+  CHECK(p.c.current() == tcp::state::time_wait);
+  (void)p.wait(seconds(11));
+  CHECK(p.c.finished());
+  CHECK(!p.c.error().has_value());
+}
+
+// Our FIN, second (LAST-ACK).
+TEST_CASE("tcp: peer: our FIN acknowledged in LAST-ACK closes cleanly") {
+  scripted p;
+  p.last_ack();
+  REQUIRE(p.c.current() == tcp::state::last_ack);
+  p.in(ACK, 5002, 1002);
+  CHECK(p.c.finished());
+  CHECK(!p.c.error().has_value());
+}
+TEST_CASE("tcp: peer: a reset in LAST-ACK closes the connection") {
+  scripted p;
+  p.last_ack();
+  p.in(RST, 5002, 0);
+  CHECK(p.c.finished());
+  CHECK(p.wait(seconds(10)).empty());
+}
+TEST_CASE("tcp: peer: the ACK after our FIN's retransmission in LAST-ACK closes cleanly") {
+  scripted p;
+  p.last_ack();
+  auto resent = p.next_timer();
+  REQUIRE(count(resent, FIN | ACK) == 1u);
+  p.in(ACK, 5002, 1002);
+  CHECK(p.c.finished());
+  CHECK(!p.c.error().has_value());
+}
+TEST_CASE("tcp: peer: a FIN repeated in CLOSE-WAIT is acknowledged again") {
+  scripted p;
+  p.active();
+  p.in(FIN | ACK, 5001, 1001);
+  (void)p.out();
+  REQUIRE(p.c.current() == tcp::state::close_wait);
+  p.in(FIN | ACK, 5001, 1001);
+  auto v = p.out();
+  REQUIRE(v.size() == 1u);
+  CHECK(v[0].acknowledgment == tcp::seq{5002});
+  CHECK(p.c.current() == tcp::state::close_wait);
+}
+TEST_CASE("tcp: peer: an unanswered FIN in LAST-ACK is retried, then the connection times out") {
+  scripted p;
+  p.last_ack();
+  auto v = p.wait(seconds(1800));
+  CHECK(p.c.finished());
+  CHECK(p.c.error() == io::error::timed_out);
+  CHECK_EQ(count(v, FIN | ACK), 12u);
+}
+
+// Keep-alive.
+namespace {
+tcp::config keepalive_config() {
+  auto ka = test_config();
+  ka.keepalive = true;
+  ka.keepalive_idle = seconds(10);
+  ka.keepalive_interval = seconds(1);
+  ka.keepalive_probes = 3;
+  return ka;
+}
+} // namespace
+TEST_CASE("tcp: peer: an answered keep-alive probe keeps the connection, idle timer restarted") {
+  scripted p(keepalive_config());
+  p.active();
+  auto v = p.wait(seconds(10));
+  REQUIRE(v.size() == 1u); // the probe
+  p.in(ACK, 5001, 1001);
+  CHECK(p.wait(seconds(9)).empty()); // a full idle period again before the next
+  CHECK(p.c.current() == tcp::state::established);
+}
+TEST_CASE("tcp: peer: a reset in answer to a keep-alive probe fails the connection") {
+  scripted p(keepalive_config());
+  p.active();
+  (void)p.wait(seconds(10));
+  p.in(RST, 5001, 0);
+  CHECK(p.c.finished());
+  CHECK(p.c.error() == io::error::connection_reset);
+}
+TEST_CASE("tcp: peer: an answer to the second keep-alive probe keeps the connection") {
+  scripted p(keepalive_config());
+  p.active();
+  auto v = p.wait(seconds(11) + milliseconds(500)); // the probe and one repeat
+  REQUIRE(v.size() == 2u);
+  p.in(ACK, 5001, 1001);
+  (void)p.wait(seconds(5));
+  CHECK(p.c.current() == tcp::state::established);
+  CHECK(!p.c.error().has_value());
+}
+TEST_CASE("tcp: peer: two answers to one keep-alive probe change nothing") {
+  scripted p(keepalive_config());
+  p.active();
+  (void)p.wait(seconds(10));
+  p.in(ACK, 5001, 1001);
+  p.in(ACK, 5001, 1001);
+  CHECK(p.out().empty());
+  CHECK(p.c.current() == tcp::state::established);
 }
