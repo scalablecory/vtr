@@ -25,11 +25,27 @@ struct server_script {
   std::uint8_t next_host = 50;
   bool nak_reboot = false;      // NAK INIT-REBOOT requests (the client moved networks)
   unsigned nak_renewals = 0;    // NAK the first N renewal (or rebinding) requests
+  unsigned ignore_renewals = 0; // silence for the first N renewal (or rebinding) requests
   std::uint32_t t1 = 0, t2 = 0; // sent as options 58 and 59 if nonzero
   unsigned broadcast_flags = 0; // client messages with the BROADCAST bit set
   unsigned discovers = 0, requests = 0, declines = 0, renewals = 0, reboots = 0, releases = 0;
   io::ipv4_address released{};
   bool bound = false;
+  // Every client message the server received, parsed and raw, with its arrival time.
+  struct seen_message {
+    dhcp::message m;
+    std::vector<std::byte> raw;
+    instant at;
+    [[nodiscard]] std::uint16_t secs() const { return load_be16(raw.data() + 8); }
+  };
+  std::vector<seen_message> log;
+  [[nodiscard]] std::vector<const seen_message*> of(dhcp::message_type t) const {
+    std::vector<const seen_message*> r;
+    for (const auto& s : log)
+      if (s.m.type == t)
+        r.push_back(&s);
+    return r;
+  }
 };
 
 std::size_t reply(std::span<std::byte> out, const dhcp::message& req, dhcp::message_type type,
@@ -81,6 +97,8 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
     auto m = dhcp::parse(c.buffer.bytes());
     if (!m || m->op != 1 || !m->type)
       continue;
+    auto raw = c.buffer.bytes();
+    sc.log.push_back({*m, {raw.begin(), raw.end()}, st.now()});
     sc.broadcast_flags += (m->flags & 0x8000) != 0;
     if (sc.stop_after_bind && sc.bound)
       continue;
@@ -110,6 +128,10 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
       }
       if (!m->ciaddr.is_any()) {
         ++sc.renewals;
+        if (sc.ignore_renewals > 0) {
+          --sc.ignore_renewals;
+          continue;
+        }
         to = {m->ciaddr, dhcp::client_port};
         if (sc.nak_renewals > 0) {
           --sc.nak_renewals;
@@ -158,6 +180,7 @@ struct setup {
   unsigned max_conflicts = 10;
   frame_resource* frames = nullptr; // the client's coroutine frames
   duration initial_delay_max{};
+  random::key client_seed{0x6468, 0x6370}; // the client's entropy
   fixed_buffer_pool<2048, 8> pool;
   ip::interface_config seen{}; // the interface when the scenario's condition held
   instant started_at{}, done_at{};
@@ -190,7 +213,7 @@ scenario(setup& s, std::type_identity_t<std::function<bool(setup&, setup::client
   auto sock = client_stack.udp_bind(dhcp::client_port);
   VTR_ASSERT(sock.has_value());
   net::dhcp_host_adapter host(client_stack);
-  dhcp::config cfg{.seed = random::key{0x6468, 0x6370}};
+  dhcp::config cfg{.seed = s.client_seed};
   cfg.hostname = "vtr";
   cfg.release_on_stop = s.release_on_stop;
   cfg.max_conflicts = s.max_conflicts;
@@ -696,6 +719,293 @@ TEST_CASE("dhcp: the host name is sent without a NUL, and not at all when empty 
   n = dhcp::build(m, f);
   (void)option_in(std::span(m, n), 12, &found);
   CHECK(!found); // a zero-length option 12 is not valid
+}
+
+namespace {
+bool bound(setup&, setup::client_type& c) { return c.current() == dhcp::state::bound; }
+
+// Records every ARP packet on the segment, with its time.
+struct arp_sniffer {
+  explicit arp_sniffer(sim_network& net)
+      : n(net), port(net.seg, io::mac_address{{0x02, 0, 0, 0, 0, 0x98}}) {}
+  sim_network& n;
+  sim::packet_port port;
+  fixed_buffer_pool<2048, 16> pool;
+  io::cancel_source stop;
+  std::vector<std::pair<instant, ethernet::arp_packet>> seen;
+  void finish() {
+    stop.request_cancel();
+    n.run_until([] { return false; }, milliseconds(1));
+  }
+  // Probes (sender IP zero) and announcements (sender IP = target IP) for `a`.
+  std::vector<instant> probes(io::ipv4_address a) const {
+    std::vector<instant> r;
+    for (const auto& [t, p] : seen)
+      if (p.sender_ip.is_any() && p.target_ip == a)
+        r.push_back(t);
+    return r;
+  }
+  std::vector<instant> announcements(io::ipv4_address a) const {
+    std::vector<instant> r;
+    for (const auto& [t, p] : seen)
+      if (p.sender_ip == a && p.target_ip == a)
+        r.push_back(t);
+    return r;
+  }
+};
+
+task<void> sniff(arp_sniffer& s) {
+  while (!s.stop.requested()) {
+    auto r = co_await s.port.receive(s.pool.try_acquire(), s.stop.token());
+    if (!r.status)
+      co_return;
+    auto b = r.buffer.bytes();
+    if (b.size() < 42 || load_be16(b.data() + 12) != ethernet::type_arp)
+      continue;
+    if (auto a = ethernet::parse_arp(b.subspan(14)))
+      s.seen.emplace_back(s.n.ex.now(), *a);
+  }
+}
+} // namespace
+
+TEST_CASE(
+    "dhcp: an offered address gets three probes 1-2 s apart, then announcements (RFC 5227 2.1.1)") {
+  setup s;
+  arp_sniffer sn(s.n);
+  s.n.ex.spawn(sniff(sn));
+  bool ok = false;
+  REQUIRE(s.n.run(scenario(s, bound, seconds(60), &ok)));
+  sn.finish();
+  REQUIRE(ok);
+  const auto p = sn.probes(addr(50));
+  REQUIRE(p.size() == 3u); // PROBE_NUM
+  const auto r = s.script.of(dhcp::message_type::request);
+  REQUIRE(!r.empty());
+  CHECK(p[0] - r[0]->at <= milliseconds(1000 + 10)); // a random 0 to PROBE_WAIT after the ACK
+  for (int i = 1; i < 3; ++i) {
+    CHECK(p[i] - p[i - 1] >= seconds(1)); // PROBE_MIN
+    CHECK(p[i] - p[i - 1] <= seconds(2)); // PROBE_MAX
+  }
+  const auto a = sn.announcements(addr(50));
+  REQUIRE(!a.empty());
+  CHECK(a[0] - p[2] >= seconds(2)); // ANNOUNCE_WAIT
+}
+
+TEST_CASE("dhcp: a claim 1.5 s after the last probe is still a conflict (RFC 5227 2.1.1)") {
+  // The window runs from the first probe to ANNOUNCE_WAIT (2 s) after the last.
+  setup s;
+  arp_sniffer sn(s.n);
+  s.n.ex.spawn(sniff(sn));
+  bool ok = false, claimed = false;
+  REQUIRE(s.n.run(scenario(
+      s,
+      [&](setup& st, setup::client_type& c) {
+        const auto p = sn.probes(addr(50));
+        if (!claimed && p.size() == 3 && st.n.ex.now() >= p[2] + milliseconds(1500)) {
+          claimed = true;
+          std::vector<std::byte> arp(60);
+          ethernet::write(arp, {io::mac_address::broadcast(), sn.port.mac(), ethernet::type_arp});
+          ethernet::write_arp(std::span(arp).subspan(14),
+                              {ethernet::arp_op::request, sn.port.mac(), addr(50), {}, addr(50)});
+          auto l = sn.pool.try_acquire();
+          std::memcpy(l.append(60).data(), arp.data(), 60);
+          (void)sn.port.try_transmit(std::move(l));
+        }
+        return c.current() == dhcp::state::bound;
+      },
+      seconds(120), &ok)));
+  sn.finish();
+  REQUIRE(ok);
+  CHECK(claimed);
+  CHECK_EQ(s.script.declines, 1u);
+  CHECK(s.seen.address == addr(51));
+}
+
+TEST_CASE("dhcp: a bound client does not probe its address again (RFC 5227 2.1)") {
+  setup s;
+  arp_sniffer sn(s.n);
+  s.n.ex.spawn(sniff(sn));
+  s.script.lease_seconds = 60;
+  bool ok = false;
+  REQUIRE(s.n.run(scenario(
+      s, [](setup& st, setup::client_type&) { return st.script.renewals >= 4; }, seconds(300),
+      &ok)));
+  sn.finish();
+  REQUIRE(ok);
+  CHECK_EQ(sn.probes(addr(50)).size(), 3u); // only before the first bind; renewals probe not
+}
+
+TEST_CASE(
+    "dhcp: after max_conflicts conflicts, one attempt per rate-limit interval (RFC 5227 2.1.1)") {
+  setup s;
+  s.max_conflicts = 2;
+  for (std::uint8_t h = 50; h <= 52; ++h)
+    s.n.add_host(h); // the first three offers are all in use
+  bool ok = false;
+  REQUIRE(s.n.run(scenario(s, bound, seconds(300), &ok)));
+  REQUIRE(ok);
+  CHECK(s.seen.address == addr(53));
+  const auto dec = s.script.of(dhcp::message_type::decline);
+  const auto d = s.script.of(dhcp::message_type::discover);
+  REQUIRE(dec.size() == 3u);
+  REQUIRE(d.size() == 4u);
+  CHECK(d[1]->at - dec[0]->at >= seconds(10)); // one conflict: DECLINE's 10 s wait
+  CHECK(d[1]->at - dec[0]->at < seconds(60));
+  CHECK(d[2]->at - dec[1]->at >= seconds(60)); // MAX_CONFLICTS reached: RATE_LIMIT_INTERVAL
+  CHECK(d[3]->at - dec[2]->at >= seconds(60));
+}
+
+TEST_CASE("dhcp: every message carries our MAC in chaddr and no flag but BROADCAST (RFC 2131 2)") {
+  setup s;
+  s.script.t1 = 10; // renewals too
+  bool ok = false;
+  REQUIRE(s.n.run(scenario(
+      s, [](setup& st, setup::client_type&) { return st.script.renewals >= 1; }, seconds(60),
+      &ok)));
+  REQUIRE(ok);
+  REQUIRE(s.script.log.size() >= 3u); // DISCOVER, REQUEST, a renewal (and the RELEASE)
+  for (const auto& m : s.script.log) {
+    CHECK(m.m.chaddr == s.n.hosts[1]->net.mac());
+    CHECK_EQ(m.m.flags & 0x7fff, 0);
+  }
+}
+
+TEST_CASE("dhcp: the SELECTING REQUEST names server and offer, and keeps secs (RFC 2131 4.3.2)") {
+  setup s;
+  s.script.ignore_discovers = 2; // secs has grown by the third DISCOVER
+  bool ok = false;
+  REQUIRE(s.n.run(scenario(s, bound, seconds(60), &ok)));
+  REQUIRE(ok);
+  const auto d = s.script.of(dhcp::message_type::discover);
+  const auto r = s.script.of(dhcp::message_type::request);
+  REQUIRE(d.size() == 3u);
+  REQUIRE(!r.empty());
+  CHECK(d[2]->secs() > 0u);
+  CHECK_EQ(r[0]->secs(), d[2]->secs());
+  CHECK(r[0]->m.server_id == addr(1));
+  CHECK(r[0]->m.requested == addr(50));
+  CHECK(r[0]->m.ciaddr.is_any());
+  CHECK_EQ(r[0]->m.xid, d[2]->m.xid); // the same exchange
+}
+
+TEST_CASE("dhcp: every DISCOVER and REQUEST asks for the same parameters (RFC 2131 4.4.1)") {
+  setup s;
+  s.script.ignore_discovers = 1;
+  s.script.t1 = 10;
+  bool ok = false;
+  REQUIRE(s.n.run(scenario(
+      s, [](setup& st, setup::client_type&) { return st.script.renewals >= 1; }, seconds(60),
+      &ok)));
+  REQUIRE(ok);
+  unsigned n = 0;
+  for (const auto& m : s.script.log) {
+    if (m.m.type != dhcp::message_type::discover && m.m.type != dhcp::message_type::request)
+      continue;
+    bool found = false;
+    CHECK(option_in(m.raw, 55, &found) == (std::vector<std::uint8_t>{1, 3, 6, 51, 58, 59}));
+    CHECK(found);
+    ++n;
+  }
+  CHECK(n >= 4u); // two DISCOVERs, the SELECTING REQUEST, a renewal
+}
+
+TEST_CASE("dhcp: clients with different entropy choose different xids (RFC 2131 4.4.1)") {
+  std::uint32_t xid[2]{};
+  for (int i = 0; i < 2; ++i) {
+    setup s;
+    s.client_seed = random::key{0x6468 + static_cast<std::uint64_t>(i), 0x6370};
+    bool ok = false;
+    REQUIRE(s.n.run(scenario(s, bound, seconds(60), &ok)));
+    const auto d = s.script.of(dhcp::message_type::discover);
+    REQUIRE(!d.empty());
+    xid[i] = d[0]->m.xid;
+  }
+  CHECK(xid[0] != xid[1]);
+}
+
+TEST_CASE("dhcp: a DECLINE names address and server; DISCOVER waits 10 s (RFC 2131 3.1.5)") {
+  setup s;
+  s.n.add_host(50); // already using 10.0.0.50
+  bool ok = false;
+  std::uint64_t declines = 0;
+  REQUIRE(s.n.run(scenario(
+      s,
+      [&declines](setup&, setup::client_type& c) {
+        declines = c.stats().declines; // the user is told (3.1.5): the count
+        return c.current() == dhcp::state::bound;
+      },
+      seconds(120), &ok)));
+  REQUIRE(ok);
+  CHECK_EQ(declines, 1u);
+  const auto dec = s.script.of(dhcp::message_type::decline);
+  REQUIRE(dec.size() == 1u);
+  CHECK(dec[0]->m.requested == addr(50));
+  CHECK(dec[0]->m.server_id == addr(1));
+  CHECK(dec[0]->m.ciaddr.is_any());
+  const auto d = s.script.of(dhcp::message_type::discover);
+  REQUIRE(d.size() == 2u);
+  CHECK(d[1]->at - dec[0]->at >= seconds(10));
+}
+
+TEST_CASE("dhcp: RENEWING and REBINDING set ciaddr, omit server and address (RFC 2131 4.3.2)") {
+  setup s;
+  s.script.lease_seconds = 40;  // T1 20 s, T2 35 s
+  s.script.ignore_renewals = 3; // unanswered renewals carry the client into REBINDING
+  bool ok = false;
+  REQUIRE(s.n.run(scenario(
+      s, [](setup& st, setup::client_type&) { return st.script.renewals >= 5; }, seconds(120),
+      &ok)));
+  REQUIRE(ok);
+  unsigned n = 0;
+  for (const auto& m : s.script.log)
+    if (m.m.type == dhcp::message_type::request && !m.m.ciaddr.is_any()) {
+      CHECK(m.m.ciaddr == addr(50));
+      CHECK(!m.m.server_id.has_value());
+      CHECK(!m.m.requested.has_value());
+      ++n;
+    }
+  CHECK(n >= 5u);
+}
+
+TEST_CASE("dhcp: renewal times carry a random fuzz (RFC 2131 4.4.5)") {
+  duration wait[2]{};
+  for (int i = 0; i < 2; ++i) {
+    setup s;
+    s.client_seed = random::key{0x6468, 0x6370 + static_cast<std::uint64_t>(i)};
+    s.script.lease_seconds = 640; // T1 320 s, fuzz within 640/32 = 20 s either way
+    bool ok = false;
+    REQUIRE(s.n.run(scenario(
+        s, [](setup& st, setup::client_type&) { return st.script.renewals >= 1; }, seconds(400),
+        &ok)));
+    REQUIRE(ok);
+    const auto r = s.script.of(dhcp::message_type::request);
+    REQUIRE(r.size() >= 2u);
+    wait[i] = r[1]->at - r[0]->at; // SELECTING REQUEST to the first renewal
+    CHECK(wait[i] >= seconds(320 - 20));
+    CHECK(wait[i] <= seconds(320 + 20 + 10)); // the fuzz, and the address probe before binding
+  }
+  CHECK(wait[0] != wait[1]);
+}
+
+TEST_CASE("dhcp: at lease expiry the client unconfigures and returns to INIT (RFC 2131 4.4.5)") {
+  setup s;
+  s.script.stop_after_bind = true;
+  s.script.lease_seconds = 60;
+  bool ok = false;
+  instant expired = instant::max();
+  REQUIRE(s.n.run(scenario(
+      s,
+      [&expired](setup& st, setup::client_type& c) {
+        if (expired == instant::max() && c.stats().expirations == 1)
+          expired = st.n.ex.now();
+        return expired != instant::max() && st.n.ex.now() > expired + seconds(15);
+      },
+      seconds(200), &ok)));
+  REQUIRE(ok);
+  CHECK(!s.seen.configured());
+  const auto d = s.script.of(dhcp::message_type::discover);
+  REQUIRE(!d.empty());
+  CHECK(d.back()->at >= expired); // INIT: discovering again
 }
 
 // The generator seed has no default: forgetting it does not compile.

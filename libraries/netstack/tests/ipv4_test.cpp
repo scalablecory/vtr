@@ -1624,6 +1624,23 @@ TEST_CASE("netstack-ipv4: timestamp and information requests get no reply (RFC 7
   advance(n, milliseconds(1));
 }
 
+TEST_CASE("netstack-ipv4: an unconfigured stack takes unicast UDP to port 68 (RFC 2131 4.1)") {
+  // A server may unicast the OFFER to chaddr and yiaddr before the client has an address.
+  sim_network n(31);
+  auto& h = n.add_host(2, false);
+  REQUIRE(!h.net.interface().configured());
+  fixed_buffer_pool<2048, 4> rx;
+  auto sock = h.net.udp_bind(68);
+  REQUIRE(sock.has_value());
+  std::vector<std::byte> got;
+  n.ex.spawn(receive_one(*sock, rx, &got));
+  raw_peer peer(n.seg);
+  const auto offered = io::ipv4_address::from_octets(10, 0, 0, 50);
+  peer.send(ipv4_frame(h.port.mac(), offered, ip::proto::udp, udp_datagram(offered, 68, 12, 4)));
+  REQUIRE(n.run_until([&] { return !got.empty(); }, seconds(1)));
+  CHECK_EQ(got.size(), 12u);
+}
+
 TEST_CASE("netstack-ipv4: a datagram that arrives with TTL 1 is delivered (RFC 791 3.1)") {
   // A host neither decrements nor checks the TTL of what it receives; only a router does.
   sim_network n(23);
@@ -1813,6 +1830,111 @@ TEST_CASE("netstack-ipv4: a SYN from a broadcast source address is dropped (RFC 
   peer.send(syn_frame(h.port.mac(), addr(2), 4000, 1));
   advance(n, milliseconds(10));
   CHECK_EQ(peer.count(ethernet::type_ipv4, ip::proto::tcp), 1u);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+namespace {
+// An ARP packet from the raw peer, broadcast.
+std::vector<std::byte> peer_arp(ethernet::arp_op op, io::ipv4_address sender_ip,
+                                io::ipv4_address target_ip) {
+  std::vector<std::byte> arp(60);
+  ethernet::write(arp, {io::mac_address::broadcast(), peer_mac, ethernet::type_arp});
+  ethernet::write_arp(std::span(arp).subspan(14), {op, peer_mac, sender_ip, {}, target_ip});
+  return arp;
+}
+const io::ipv4_address probed = io::ipv4_address::from_octets(10, 0, 0, 50);
+} // namespace
+
+TEST_CASE(
+    "netstack-ipv4: another host's probe for the address we probe is a conflict (RFC 5227 2.1.1)") {
+  sim_network n(32);
+  auto& h = n.add_host(2, false);
+  raw_peer peer(n.seg);
+  h.net.probe_address(probed);
+  advance(n, milliseconds(1));
+  peer.send(peer_arp(ethernet::arp_op::request, {}, addr(51))); // a probe for another address
+  advance(n, milliseconds(1));
+  CHECK(!h.net.probe_conflict());
+  peer.send(peer_arp(ethernet::arp_op::request, {}, probed)); // sender IP zero: a probe
+  advance(n, milliseconds(1));
+  CHECK(h.net.probe_conflict());
+}
+
+TEST_CASE("netstack-ipv4: any ARP packet from the probed address is a conflict (RFC 5227 2.1.1)") {
+  for (auto op : {ethernet::arp_op::reply, ethernet::arp_op::request}) {
+    sim_network n(33);
+    auto& h = n.add_host(2, false);
+    raw_peer peer(n.seg);
+    h.net.probe_address(probed);
+    advance(n, milliseconds(1));
+    peer.send(peer_arp(op, probed, addr(99)));
+    advance(n, milliseconds(1));
+    CHECK(h.net.probe_conflict());
+  }
+}
+
+TEST_CASE("netstack-ipv4: a defence is one broadcast ARP announcement (RFC 5227 2.4)") {
+  sim_network n(34);
+  auto& h = n.add_host(2);
+  raw_peer peer(n.seg);
+  advance(n, seconds(5)); // the configuration's own announcements are done
+  n.ex.spawn(capture(peer));
+  peer.send(peer_arp(ethernet::arp_op::request, addr(2), addr(2))); // another host claims .2
+  advance(n, milliseconds(100));
+  REQUIRE(h.net.stats().address_defended == 1u);
+  unsigned announcements = 0;
+  for (const auto& f : peer.captured) {
+    if (load_be16(f.data() + 12) != ethernet::type_arp)
+      continue;
+    auto a = ethernet::parse_arp(std::span(f).subspan(14));
+    REQUIRE(a.has_value());
+    CHECK(std::memcmp(f.data(), io::mac_address::broadcast().bytes.data(), 6) == 0);
+    CHECK(a->sender_ip == addr(2));
+    CHECK(a->target_ip == addr(2));
+    ++announcements;
+  }
+  CHECK_EQ(announcements, 1u);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+TEST_CASE("netstack-ipv4: ARP replies are unicast to the requester (RFC 5227 2.6)") {
+  sim_network n(35);
+  n.add_host(2);
+  raw_peer peer(n.seg);
+  advance(n, seconds(5));
+  n.ex.spawn(capture(peer));
+  peer.send(peer_arp(ethernet::arp_op::request, addr(99), addr(2)));
+  advance(n, milliseconds(10));
+  REQUIRE(peer.count(ethernet::type_arp) == 1u);
+  CHECK(std::memcmp(peer.captured.back().data(), peer_mac.bytes.data(), 6) == 0);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+TEST_CASE("netstack-ipv4: giving up the address resets its TCP connections (RFC 5227 2.4)") {
+  sim_network n(36);
+  auto& h = n.add_host(2);
+  auto l = h.net.tcp_listen(80);
+  REQUIRE(l.has_value());
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, seconds(5));
+  REQUIRE(handshake(n, peer, h, 40000) != 0);
+  peer.captured.clear();
+  peer.send(peer_arp(ethernet::arp_op::request, addr(2), addr(2))); // defended
+  advance(n, milliseconds(10));
+  peer.send(peer_arp(ethernet::arp_op::request, addr(2), addr(2))); // given up
+  advance(n, milliseconds(10));
+  REQUIRE(h.net.address_lost());
+  bool rst = false;
+  for (const auto& f : peer.captured)
+    if (f.size() >= 54 && load_be16(f.data() + 12) == ethernet::type_ipv4 &&
+        std::to_integer<std::uint8_t>(f[23]) == ip::proto::tcp)
+      rst |= (std::to_integer<std::uint8_t>(f[14 + 20 + 13]) & tcp::flag::rst) != 0;
+  CHECK(rst); // the peer is told, before the address goes
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
 }

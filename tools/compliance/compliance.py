@@ -132,9 +132,10 @@ def tree_names():
     for f in files:
         idents.add(os.path.splitext(os.path.basename(f))[0])
         text = open(os.path.join(ROOT, f), errors='replace').read()
-        # clang-format may move a long name to the next line; a name split into two
-        # literals is not seen (keep names to one literal).
-        cases += re.findall(r'TEST_CASE\(\s*"((?:[^"\\]|\\.)*)"\)', text)
+        # clang-format moves a long name to the next line or splits it into adjacent
+        # literals; join them as the compiler does.
+        for m in re.finditer(r'TEST_CASE\(\s*((?:"(?:[^"\\]|\\.)*"\s*)+)\)', text):
+            cases.append(''.join(re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))))
         idents.update(re.findall(r'[A-Za-z_]\w*', text))
     tests = set()
     if os.path.exists(os.path.join(ROOT, 'build', 'linux-gcc', 'build.ninja')):
