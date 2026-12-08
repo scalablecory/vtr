@@ -1424,6 +1424,83 @@ task<void> ttl_scenario(sim_network& n, sim::packet_port& sniffer, std::vector<s
 }
 } // namespace
 
+namespace {
+// Destination and window-scale option of each SYN host addr(1) sends.
+struct seen_syn {
+  io::ipv4_address dst;
+  bool wscale;
+};
+task<void> record_syns(sim::packet_port& p, std::vector<seen_syn>* out, io::cancel_token t) {
+  fixed_buffer_pool<2048, 4> pool;
+  for (;;) {
+    auto c = co_await p.receive(pool.try_acquire(), t);
+    if (!c.status)
+      co_return;
+    auto f = c.buffer.bytes();
+    if (f.size() < 54 || load_be16(f.data() + 12) != ethernet::type_ipv4 ||
+        std::to_integer<int>(f[23]) != ip::proto::tcp ||
+        load_be32(f.data() + 26) != addr(1).value || (std::to_integer<int>(f[47]) & 0x02) == 0)
+      continue;
+    const std::size_t end = 34 + 4 * (std::to_integer<std::size_t>(f[46]) >> 4);
+    bool ws = false;
+    for (std::size_t i = 54; i < end && i < f.size();) {
+      const int kind = std::to_integer<int>(f[i]);
+      if (kind == 0)
+        break;
+      if (kind == 1) {
+        ++i;
+        continue;
+      }
+      ws |= kind == 3;
+      i += std::max<std::size_t>(2, std::to_integer<std::size_t>(f[i + 1]));
+    }
+    out->push_back({io::ipv4_address{load_be32(f.data() + 30)}, ws});
+  }
+}
+task<void> scale_scenario(sim_network& n, sim::packet_port& sniffer, std::vector<seen_syn>* seen,
+                          bool* ok) {
+  io::cancel_source stop;
+  n.ex.spawn(record_syns(sniffer, seen, stop.token()));
+  auto l_far = n.hosts[1]->net.tcp_listen(80);
+  auto l_near = n.hosts[2]->net.tcp_listen(80);
+  net::tcp_stream c1, s1, c2, s2;
+  co_await when_all(accept_into(*l_near, &s1), connect_into(n.hosts[0]->net, {addr(3), 80}, &c1));
+  co_await when_all(accept_into(*l_far, &s2), connect_into(n.hosts[0]->net, {far(2), 80}, &c2));
+  *ok = c1.valid() && s1.valid() && c2.valid() && s2.valid();
+  // The off-link passive side does not scale either (it would not see the option).
+  if (const auto* sc = n.hosts[1]->net.connection_for(s2))
+    *ok = *ok && sc->receive_shift() == 0;
+  stop.request_cancel();
+  co_await n.ex.sleep_for(milliseconds(1));
+}
+} // namespace
+
+TEST_CASE("netstack: window scaling is offered only to on-link peers (no PAWS yet)") {
+  // Without timestamps and PAWS, a scaled window lets the sequence space wrap within a
+  // segment lifetime at the measured rates; off the local link that admits old duplicates.
+  sim_network n(1);
+  add_routed_hosts(n);
+  n.add_host(3, ip::interface_config{addr(3), 24, addr(254)});
+  router r(n, 1500, true);
+  sim::packet_port sniffer(n.seg, io::mac_address{{0x02, 0, 0, 0, 0, 0x99}});
+  std::vector<seen_syn> seen;
+  bool ok = false;
+  REQUIRE(n.run(scale_scenario(n, sniffer, &seen, &ok), seconds(30)));
+  CHECK(ok);
+  bool near_ws = false, far_syn = false, far_ws = false;
+  for (const auto& s : seen) {
+    if (s.dst == addr(3))
+      near_ws |= s.wscale;
+    if (s.dst == far(2)) {
+      far_syn = true;
+      far_ws |= s.wscale;
+    }
+  }
+  CHECK(near_ws); // on-link: offered
+  CHECK(far_syn);
+  CHECK(!far_ws); // through the router: not offered
+}
+
 TEST_CASE("netstack: sockets and connections can set their own IP TTL") {
   // Every datagram had stack_config::ttl (255 for multicast): an mDNS unicast reply could
   // not carry the 255 RFC 6762 11 asks for.

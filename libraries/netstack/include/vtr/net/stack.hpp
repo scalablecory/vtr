@@ -640,7 +640,8 @@ private:
   // TCP
   // A slot for a new connection: a free one, a reclaimed closed one, or the oldest
   // half-open one evicted. `for_syn`: none while connections are draining (stack.cpp).
-  std::optional<std::uint16_t> alloc_conn(bool for_syn) noexcept;
+  // A connection slot set up for `peer`: window scaling is offered only to on-link peers.
+  std::optional<std::uint16_t> alloc_conn(bool for_syn, io::ipv4_address peer) noexcept;
   conn_slot* conn(detail::handle_id id) noexcept;
   void flush_conn(conn_slot& c) noexcept;
   void after_change(conn_slot& c) noexcept;

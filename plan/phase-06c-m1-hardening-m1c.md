@@ -331,14 +331,21 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       test "QU questions are multicast when the record was not multicast in TTL/4"
       checks unicast 4 s after the announcements, multicast after 35 s of silence, then
       unicast again. RFC 6762 row 3 is met.
-- [ ] **Window scaling without PAWS is a stated hazard, not a non-issue.** Decision 0022
+- [x] **Window scaling without PAWS is a stated hazard, not a non-issue.** Decision 0022
       accepted it "because sequence wrap at M1 speeds takes minutes"; at the measured 300
       to 400 MB/s the sequence space wraps in about 10 s. Timestamps and PAWS stay in
       phase 9 (owner, 2026-12-07), with these conditions enforced now: the rationale is
       corrected in the record, `tcp`'s and `netstack`'s READMEs list it under "Known
       hazards", and a composition cannot configure a receive buffer that needs a window
       shift above 0 for a non-local peer until timestamps exist (a config check with a
-      test).
+      test). Done 2026-12-08. Enforced per connection rather than as a config error,
+      because the peer is known only when the connection opens. The netstack turns
+      `window_scaling` off for a connection whose peer is off the interface's subnet,
+      so no buffer size gives it a shift above 0. Test: `netstack_ipv4_test` "window
+      scaling is offered only to on-link peers" (the SYN carries no option through the
+      router). The decision 0022 rationale is corrected, both READMEs have "Known
+      hazards", and the RFC 7323 matrix scope note is updated. **Owner check:** this is
+      a deviation in mechanism from "a config check".
 - [ ] **DHCP initial delay.** `dhcp::config::initial_delay_max` (default zero): a random
       wait of up to that long before the first DISCOVER (RFC 2131 4.4.1 asks for 1 to
       10 s); zero keeps the boot-to-ready target, and a deployment that boots many

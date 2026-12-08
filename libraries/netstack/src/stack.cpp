@@ -1040,7 +1040,7 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
         ++stats_.tcp_syn_dropped;
         return;
       }
-      auto idx = alloc_conn(true);
+      auto idx = alloc_conn(true, remote.address);
       if (!idx) {
         ++stats_.tcp_syn_dropped;
         return;
@@ -1063,7 +1063,7 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
 // --- TCP connections
 // ---------------------------------------------------------------------------------
 
-std::optional<std::uint16_t> stack::alloc_conn(bool for_syn) noexcept {
+std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, io::ipv4_address peer) noexcept {
   for (std::size_t i = 0; i < conns_.size(); ++i) {
     auto& c = conns_[i];
     if (c.in_use)
@@ -1078,8 +1078,13 @@ std::optional<std::uint16_t> stack::alloc_conn(bool for_syn) noexcept {
     ++c.generation;
     const std::size_t per = std::size_t{cfg_.tcp_rx_buffer} + cfg_.tcp_tx_buffer;
     auto mem = tcp_memory_.subspan(i * per, per);
-    c.c.reset(mem.first(cfg_.tcp_rx_buffer), mem.subspan(cfg_.tcp_rx_buffer), cfg_.tcp,
-              &challenge_);
+    // No window scaling with an off-link peer until timestamps and PAWS exist (phase 9):
+    // at hundreds of MB/s a scaled window lets the sequence space wrap within a segment's
+    // possible lifetime, and an old duplicate could be accepted. On the local link the
+    // wrap time is far above any delay a frame can see. 64 KiB is the window off-link.
+    tcp::config tc = cfg_.tcp;
+    tc.window_scaling = tc.window_scaling && cfg_.ip.on_link(peer);
+    c.c.reset(mem.first(cfg_.tcp_rx_buffer), mem.subspan(cfg_.tcp_rx_buffer), tc, &challenge_);
     c.opened = clock_.now();
     return static_cast<std::uint16_t>(i);
   }
@@ -1106,7 +1111,7 @@ std::optional<std::uint16_t> stack::alloc_conn(bool for_syn) noexcept {
     for (auto& c : conns_)
       if (reclaimable(c, time_wait_only)) {
         release_conn(c);
-        return alloc_conn(for_syn);
+        return alloc_conn(for_syn, peer);
       }
   // A SYN is dropped (its client retransmits it, as when a backlog is full) while
   // connections are draining: they free their slots within a round trip or a scheduling
@@ -1134,7 +1139,7 @@ std::optional<std::uint16_t> stack::alloc_conn(bool for_syn) noexcept {
     return std::nullopt;
   ++stats_.tcp_syn_evicted;
   release_conn(*oldest);
-  return alloc_conn(for_syn);
+  return alloc_conn(for_syn, peer);
 }
 
 stack::conn_slot* stack::conn(handle_id id) noexcept {
@@ -1804,7 +1809,7 @@ bool stack::connect_awaiter::await_ready() noexcept {
     early_ = io::error::invalid_argument;
     return true;
   }
-  auto idx = s_->alloc_conn(false);
+  auto idx = s_->alloc_conn(false, to_.address);
   const std::uint16_t port = s_->ephemeral_port(to_);
   if (!idx || port == 0) {
     if (idx)

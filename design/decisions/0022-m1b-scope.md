@@ -33,6 +33,10 @@ Changed:
   wrong: at the measured 300 to 400 MB/s the sequence space wraps in about 10 s, not
   minutes. It is a known hazard, and a window shift above 0 toward a non-local peer is
   refused until timestamps exist. Timestamps and PAWS are the first TCP item of phase 9.
+  Enforced (2026-12-08) per connection, not as a configuration error: the netstack sets
+  `window_scaling` off for a connection whose peer is not on the interface's subnet. Its
+  window is then at most 65535 whatever the receive buffer. A composition's buffer
+  size cannot produce a scaled window off-link, and on-link connections keep it.
 - **DHCP initial delay**: a config field, `initial_delay_max`, default zero (the boot
   target), so the RFC 2131 4.4.1 wait can be turned on where many machines start
   together.
@@ -113,8 +117,11 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   (RFC 5681 4.2), and for FIN. The HTTP server sets `nodelay` (it writes whole responses; Nagle would hold
   the tail of a response behind the ACK of its head).
 - **Window scaling**: RFC 7323 section 2 only (the option and shift); without timestamps
-  there is no PAWS, accepted because sequence wrap at M1 speeds takes minutes. Our shift is
-  the smallest that covers the receive buffer.
+  there is no PAWS. (Corrected 2026-12-08: this was accepted "because sequence wrap at M1
+  speeds takes minutes", which is wrong. At the measured 300 to 400 MB/s the 4 GiB
+  sequence space wraps in about 10 s, within a segment's possible lifetime off the local
+  link. See the amendment above: the netstack offers scaling only to on-link peers.) Our
+  shift is the smallest that covers the receive buffer.
 - **Challenge ACKs**: at most 10 per second per stack (RFC 5961 section 7; Linux uses a
   per-host limit too, with randomization added after CVE-2016-5696; the limit here is
   per stack, through a `tcp::challenge_limiter` shared by its connections, and each

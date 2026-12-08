@@ -52,6 +52,14 @@ abort or reset.
 SACK, timestamps and PAWS (phase 9), out-of-band urgent data, SYN cookies (the stack evicts
 the oldest half-open connection instead, decision 0022).
 
+## Known hazards
+- **Window scaling without PAWS.** With `window_scaling` on and a receive buffer above
+  64 KiB, the shift is above 0. At 300 to 400 MB/s the sequence space then wraps in about
+  10 s, and without timestamps an old duplicate segment from a previous wrap can be
+  accepted as new data. That takes a path where segments live that long, which the local
+  link is not. The netstack therefore negotiates scaling only with on-link peers; a user
+  of `tcp::connection` on another stack must do the same until phase 9 adds PAWS.
+
 ## Verification
 `tests/tcp_test.cpp`: two connections over a simulated wire with virtual time, loss,
 reordering, targeted drops, wraparound, zero windows, aborts and timeouts; window scale

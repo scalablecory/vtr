@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- TCP window scaling is negotiated only with on-link peers until timestamps and PAWS exist (decision 0022, known hazard). Off-link connections have a window of at most 65535 bytes.
+
 - `udp_socket::set_ttl` and `tcp_stream::set_ttl`: a per-socket IP TTL overriding `stack_config::ttl` (and 255 for multicast); 0 restores the defaults. Stored in existing padding.
 
 - Breaking: the table sizes are the composition's. Construct a `sized_stack<stack_limits{...}>`, which holds the tables; `stack` is its base, and code that uses a stack keeps taking `stack&`. Before, every stack had 32 connections, 8 listeners, 16 UDP sockets, 16 ARP-parked frames, 4 reassembly slots and 8 path MTU entries, as namespace constants with 8-bit slot numbers. Now there can be up to 16384 connections, and a zero leaves a table out. `tcp_memory_needed` moves to `sized_stack` (or `stack::tcp_memory_needed(connections, rx, tx)`); `stack::limits()` reports the sizes.

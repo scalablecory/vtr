@@ -98,8 +98,16 @@ out (30 s).
 IPv6; more than one interface; forwarding; SACK, timestamps, ECN, RACK/TLP, CUBIC and
 pacing (deferred, decision 0022); fragmentation on send (DF is set; path MTU discovery
 sizes what is sent instead); TCP urgent data beyond inline
-delivery; raw sockets; multicast routing beyond one host's IGMP membership; more than 32
-TCP connections or 16 UDP sockets per stack (compile-time limits).
+delivery; raw sockets; multicast routing beyond one host's IGMP membership; more
+connections, listeners or UDP sockets than the composition's `stack_limits`.
+
+## Known hazards
+
+- **Window scaling without PAWS** (tcp README). Until timestamps exist (phase 9), a
+  connection to a peer off the interface's subnet does not negotiate window scaling: its
+  window is at most 65535 bytes, whatever `tcp_rx_buffer` is, which limits off-link
+  throughput to about 64 KiB per round trip. On-link connections scale as before. Test:
+  `netstack_ipv4_test` "window scaling is offered only to on-link peers".
 
 ## Verification
 `tests/netstack_test.cpp` runs two or three simulated hosts on a shared segment
