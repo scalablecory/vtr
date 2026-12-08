@@ -2464,6 +2464,73 @@ struct zero_window_sender {
 };
 } // namespace
 
+namespace {
+// A passive connection with a 2000-byte receive ring that the peer has filled: our
+// window is zero. Returns the peer's next sequence number.
+struct full_receiver {
+  tcp::config cfg{};
+  std::vector<std::byte> rx = std::vector<std::byte>(2000), tx = std::vector<std::byte>(8192);
+  std::vector<std::byte> data = std::vector<std::byte>(1000, std::byte{1});
+  tcp::connection c;
+  instant now{};
+  full_receiver() {
+    cfg.mss = 1000;
+    c.reset(rx, tx, cfg);
+    tcp::segment syn;
+    syn.flags = tcp::flag::syn;
+    syn.sequence = {100};
+    syn.window = 65535;
+    syn.mss = 1000;
+    c.open_passive(syn, {5000}, now);
+    (void)c.next_output(now);
+    c.on_segment(peer(101), now);
+    for (std::uint32_t i = 0; i < 2; ++i) {
+      tcp::segment d = peer(101 + 1000 * i);
+      d.payload = data;
+      c.on_segment(d, now);
+      while (c.next_output(now)) {
+      }
+    }
+    now = now + seconds(1);
+  }
+  static tcp::segment peer(std::uint32_t seq) {
+    tcp::segment a;
+    a.flags = tcp::flag::ack;
+    a.sequence = {seq};
+    a.acknowledgment = {5001};
+    a.window = 65535;
+    return a;
+  }
+};
+} // namespace
+
+TEST_CASE("tcp: a window probe at a zero receive window is answered with the window") {
+  // RFC 9293 3.10.7.4, RFC 1122 4.2.2.17. Before, it was dropped without an ACK.
+  full_receiver f;
+  REQUIRE(f.c.readable_bytes() == 2000u); // the ring is full: the window is zero
+  tcp::segment p = full_receiver::peer(2101);
+  p.payload = std::span(f.data).first(1);
+  f.c.on_segment(p, f.now);
+  auto o = f.c.next_output(f.now);
+  REQUIRE(o.has_value());
+  CHECK_EQ(o->seg.acknowledgment.v, 2101u); // the probe byte is not taken
+  CHECK_EQ(o->seg.window, 0u);
+  CHECK_EQ(f.c.readable_bytes(), 2000u);
+}
+
+TEST_CASE("tcp: a FIN at a zero receive window is accepted and acknowledged") {
+  full_receiver f;
+  tcp::segment fin = full_receiver::peer(2101);
+  fin.flags = tcp::flag::fin | tcp::flag::ack;
+  f.c.on_segment(fin, f.now);
+  CHECK(f.c.current() == tcp::state::close_wait);
+  bool acked = false;
+  while (auto o = f.c.next_output(f.now))
+    acked |= o->seg.acknowledgment.v == 2102u;
+  CHECK(acked);
+  CHECK_EQ(f.c.readable_bytes(), 2000u); // the data before it is still there to read
+}
+
 TEST_CASE("tcp: a peer that stops answering zero-window probes is reset (R2), even orphaned") {
   // Before: probes were never counted, so a closed (orphaned) connection stayed in
   // FIN-WAIT-1 probing every 60 s forever, holding its slot.

@@ -488,8 +488,17 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
   if (state_ == state::closed || state_ == state::syn_received)
     return;
   if (zero_window_ack_only) {
-    note_urgent(s); // RFC 9293 MUST-66: URG is processed even with a zero window
-    return;
+    if (!(s.payload.empty() && s.has(flag::fin))) {
+      note_urgent(s); // RFC 9293 MUST-66: URG is processed even with a zero window
+      // Data we have no room for (a window probe) is answered at once with the current
+      // window (RFC 9293 3.10.7.4, RFC 1122 4.2.2.17), so the peer keeps probing rather
+      // than counting its probes unanswered.
+      if (!s.payload.empty())
+        ack_now_ = true;
+      return;
+    }
+    // A FIN without data needs no buffer space: accept it, as Linux does, rather than
+    // leave the peer retransmitting it until the window opens.
   }
   process_data(s, now);
   if (state_ == state::time_wait && s.has(flag::fin)) {

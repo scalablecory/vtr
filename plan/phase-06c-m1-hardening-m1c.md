@@ -707,9 +707,12 @@ lingering-close item in section 1.
         "a closed connection held by a zero window does not stop SYN eviction" fail
         without the changes; "a zero window the peer keeps answering stays open" guards
         the other side. RFC 9293 rows 15 and 20 say so.
-  - [ ] **Should fix: a window probe or FIN at a zero receive window gets no ACK**
+  - [x] **Should fix: a window probe or FIN at a zero receive window gets no ACK**
         (`zero_window_ack_only` sets no `ack_now_`, and drops the FIN; RFC 9293 3.10.7.4,
-        RFC 1122 4.2.2.17).
+        RFC 1122 4.2.2.17). Done 2026-12-08: a probe draws an immediate ACK with the
+        window; a FIN without data is accepted. `tcp_test` "a window probe at a zero
+        receive window is answered with the window" and "a FIN at a zero receive window
+        is accepted and acknowledged" fail without it; RFC 9293 matrix row 122.
   - [ ] Minor: the test image's discard and chargen services have no timeouts; the
         virtio MAC read loops on `config_generation` without a bound; the over-limit 503
         is followed by a reset when the request was already received (the comment says
