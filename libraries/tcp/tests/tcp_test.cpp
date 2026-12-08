@@ -476,25 +476,24 @@ TEST_CASE("tcp: a window closed under data in flight goes to the persist timer")
   CHECK(!h.c[0].error().has_value());
 }
 
-TEST_CASE("tcp: abort resets the peer; silence times out") {
-  {
-    harness h;
-    h.connect();
-    h.c[0].abort();
-    REQUIRE(h.run_until([&] { return h.c[1].finished(); }));
-    CHECK(h.c[1].error() == io::error::connection_reset);
-    CHECK(h.c[0].error() == io::error::connection_aborted);
-  }
-  {
-    harness h;
-    h.connect();
-    h.w.loss = 1.0;
-    auto d = pattern(100, 7);
-    h.c[0].write(d);
-    REQUIRE(h.run_until([&] { return h.c[0].finished(); }));
-    CHECK(h.c[0].error() == io::error::timed_out);
-    CHECK_EQ(h.c[0].stats().timeouts, 12u);
-  }
+TEST_CASE("tcp: abort resets the peer") {
+  harness h;
+  h.connect();
+  h.c[0].abort();
+  REQUIRE(h.run_until([&] { return h.c[1].finished(); }));
+  CHECK(h.c[1].error() == io::error::connection_reset);
+  CHECK(h.c[0].error() == io::error::connection_aborted);
+}
+
+TEST_CASE("tcp: a peer that falls silent times out after 12 retransmissions") {
+  harness h;
+  h.connect();
+  h.w.loss = 1.0;
+  auto d = pattern(100, 7);
+  h.c[0].write(d);
+  REQUIRE(h.run_until([&] { return h.c[0].finished(); }));
+  CHECK(h.c[0].error() == io::error::timed_out);
+  CHECK_EQ(h.c[0].stats().timeouts, 12u);
 }
 
 TEST_CASE("tcp: RST outside the exact sequence gets a challenge ACK") {
@@ -1427,43 +1426,45 @@ TEST_CASE("tcp: duplicate ACKs below recover after a timeout start no fast retra
   CHECK_EQ(h.c[0].stats().fast_retransmits, 0u);
 }
 
-TEST_CASE("tcp: URG is processed with a zero window; SYNs retried for 3 minutes (RFC 9293)") {
-  {
-    harness h(8192, 1000); // side 1 can hold 1000 bytes
-    h.connect();
-    const auto data = pattern(1000, 5);
-    h.c[0].write(data);
-    REQUIRE(
-        h.run_until([&] { return h.c[0].send_window() == 0 && h.c[0].unsent_or_unacked() == 0; }));
-    tcp::segment s; // the next bytes, with an urgent mark 5 bytes in, at RCV.NXT
-    s.source_port = 1000;
-    s.destination_port = 80;
-    s.flags = tcp::flag::ack | tcp::flag::urg;
-    s.sequence = tcp::seq{1000 + 1 + 1000};
-    s.acknowledgment = tcp::seq{5000 + 1};
-    s.urgent = 5;
-    s.window = 8192;
-    std::byte payload[10]{};
-    s.payload = payload;
-    h.c[1].on_segment(s, h.now);
-    CHECK_EQ(h.c[1].readable_bytes(), 1000u); // the data is not taken...
-    const auto mark = h.c[1].urgent_offset(); // ...but the mark is (MUST-66)
-    REQUIRE(mark.has_value());
-    CHECK_EQ(*mark, 1005u);
+TEST_CASE("tcp: URG is processed with a zero window (RFC 9293 MUST-66)") {
+  harness h(8192, 1000); // side 1 can hold 1000 bytes
+  h.connect();
+  const auto data = pattern(1000, 5);
+  h.c[0].write(data);
+  REQUIRE(
+      h.run_until([&] { return h.c[0].send_window() == 0 && h.c[0].unsent_or_unacked() == 0; }));
+  tcp::segment s; // the next bytes, with an urgent mark 5 bytes in, at RCV.NXT
+  s.source_port = 1000;
+  s.destination_port = 80;
+  s.flags = tcp::flag::ack | tcp::flag::urg;
+  s.sequence = tcp::seq{1000 + 1 + 1000};
+  s.acknowledgment = tcp::seq{5000 + 1};
+  s.urgent = 5;
+  s.window = 8192;
+  std::byte payload[10]{};
+  s.payload = payload;
+  h.c[1].on_segment(s, h.now);
+  CHECK_EQ(h.c[1].readable_bytes(), 1000u); // the data is not taken...
+  const auto mark = h.c[1].urgent_offset(); // ...but the mark is
+  REQUIRE(mark.has_value());
+  CHECK_EQ(*mark, 1005u);
+}
+
+TEST_CASE("tcp: an unanswered SYN is retried for at least 3 minutes (RFC 9293 MUST-22, MUST-23)") {
+  harness h;
+  h.c[0].open_active({1000}, h.now);
+  int syns = 0;
+  while (h.c[0].current() != tcp::state::closed) {
+    h.flush(0);
+    syns += static_cast<int>(h.w.q.size());
+    h.w.q.clear();
+    h.now = h.c[0].next_deadline();
+    h.c[0].on_timer(h.now);
   }
-  {
-    harness h; // a SYN nobody answers is retried for at least 3 minutes (MUST-23)
-    h.c[0].open_active({1000}, h.now);
-    while (h.c[0].current() != tcp::state::closed) {
-      h.flush(0);
-      h.w.q.clear();
-      h.now = h.c[0].next_deadline();
-      h.c[0].on_timer(h.now);
-    }
-    CHECK(h.now - instant{} >= seconds(180));
-    CHECK(h.now - instant{} < seconds(240));
-    CHECK(h.c[0].error() == io::error::timed_out);
-  }
+  CHECK(h.now - instant{} >= seconds(180));
+  CHECK(h.now - instant{} < seconds(240));
+  CHECK(h.c[0].error() == io::error::timed_out);
+  CHECK_EQ(syns, 8); // the first and 7 retransmissions, on the retransmission timer
 }
 
 TEST_CASE("tcp: every second segment is acknowledged when the peer sends below our MSS") {
