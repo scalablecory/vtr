@@ -265,6 +265,10 @@ struct config {
   // that forgets it does not compile.
   random::key seed;
   const char* hostname = nullptr;
+  // A random wait of up to this long before the first DISCOVER, so machines booted
+  // together do not all ask at once (RFC 2131 4.4.1 asks for 1 to 10 s). Zero by default
+  // for the boot-to-ready target; a deployment that boots many machines together sets it.
+  time::duration initial_delay_max = time::duration::zero();
   time::duration initial_retransmit = time::seconds(4); // RFC 2131 4.1
   time::duration max_retransmit = time::seconds(64);
   unsigned request_attempts = 4;
@@ -360,6 +364,9 @@ public:
         state_ = state::rebooting;
       }
     }
+    if (state_ == state::init && cfg_.initial_delay_max > time::duration::zero())
+      co_await wait_out(
+          timers_->now() + random_between(time::duration::zero(), cfg_.initial_delay_max), stop);
     while (!stop.requested()) {
       io::linked_cancel_source phase(stop);
       wake_ = &phase.source();

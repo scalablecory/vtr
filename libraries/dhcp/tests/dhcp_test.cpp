@@ -157,9 +157,10 @@ struct setup {
   bool release_on_stop = true;
   unsigned max_conflicts = 10;
   frame_resource* frames = nullptr; // the client's coroutine frames
+  duration initial_delay_max{};
   fixed_buffer_pool<2048, 8> pool;
   ip::interface_config seen{}; // the interface when the scenario's condition held
-  instant done_at{};
+  instant started_at{}, done_at{};
 
   template <class Store = dhcp::no_lease_store>
   using client_t = dhcp::client<net::udp_socket, exec::executor, net::dhcp_host_adapter, Store>;
@@ -194,13 +195,15 @@ scenario(setup& s, std::type_identity_t<std::function<bool(setup&, setup::client
   cfg.release_on_stop = s.release_on_stop;
   cfg.max_conflicts = s.max_conflicts;
   cfg.frames = s.frames;
+  cfg.initial_delay_max = s.initial_delay_max;
   setup::client_t<Store> c(*sock, s.n.ex, host, client_stack.mac(), s.pool, cfg, store);
   net::report_address_loss(client_stack, c);
   s.n.ex.spawn(server(s.n.hosts[0]->net, s.script, s.stop.token()));
   s.n.ex.spawn(s.run_client(c));
+  s.started_at = s.n.ex.now();
   const instant end = s.n.ex.now() + limit;
   while (s.n.ex.now() < end && !until(s, c))
-    co_await s.n.ex.sleep_for(milliseconds(100));
+    co_await s.n.ex.sleep_for(milliseconds(10));
   *ok = until(s, c);
   s.seen = client_stack.interface();
   s.done_at = s.n.ex.now();
@@ -232,6 +235,39 @@ TEST_CASE("dhcp: binds, configures the stack and renews at T1") {
   CHECK(frames.allocations() > 0);
   CHECK_EQ(frames.fallbacks(), 0u);
   CHECK_EQ(frames.in_use(), 0u);
+}
+
+TEST_CASE("dhcp: initial_delay_max delays the first DISCOVER by a random time (RFC 2131 4.4.1)") {
+  auto first_discover = [](duration max) {
+    setup s;
+    s.initial_delay_max = max;
+    bool ok = false;
+    VTR_ASSERT(s.n.run(scenario(
+        s, [](setup&, setup::client_type& c) { return c.stats().discovers >= 1; }, seconds(20),
+        &ok)));
+    VTR_ASSERT(ok);
+    return s.done_at - s.started_at;
+  };
+  // Default zero: the DISCOVER goes at once (the boot-to-ready target).
+  CHECK(first_discover(duration::zero()) <= milliseconds(10));
+  // With 10 s: a random wait, more than none and at most the maximum. (This seed draws
+  // more than 500 ms, which the next case relies on.)
+  const duration d = first_discover(seconds(10));
+  CHECK(d > milliseconds(500));
+  CHECK(d <= seconds(10) + milliseconds(10));
+}
+
+TEST_CASE("dhcp: a stop during the initial delay sends nothing") {
+  setup s;
+  s.initial_delay_max = seconds(10);
+  bool ok = false;
+  // The condition never holds before the 1 s limit: the scenario stops the client while
+  // it waits (the drawn delay is above 1 s for this seed, checked by the case above).
+  REQUIRE(s.n.run(scenario(
+      s, [](setup&, setup::client_type& c) { return c.stats().discovers >= 1; }, milliseconds(500),
+      &ok)));
+  CHECK(!ok);
+  CHECK_EQ(s.script.discovers, 0u);
 }
 
 TEST_CASE("dhcp: retries with backoff through server silence, and survives a NAK") {

@@ -346,11 +346,14 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       router). The decision 0022 rationale is corrected, both READMEs have "Known
       hazards", and the RFC 7323 matrix scope note is updated. **Owner check:** this is
       a deviation in mechanism from "a config check".
-- [ ] **DHCP initial delay.** `dhcp::config::initial_delay_max` (default zero): a random
+- [x] **DHCP initial delay.** `dhcp::config::initial_delay_max` (default zero): a random
       wait of up to that long before the first DISCOVER (RFC 2131 4.4.1 asks for 1 to
       10 s); zero keeps the boot-to-ready target, and a deployment that boots many
       machines together sets it. Matrix row: `partial: off by default`. (Owner,
-      2026-12-07.)
+      2026-12-07.) Done 2026-12-08. The wait is in `run()`, before the first INIT only
+      (not INIT-REBOOT, not later restarts), and a stop ends it. Tests: dhcp_test
+      "initial_delay_max delays the first DISCOVER by a random time" and "a stop during
+      the initial delay sends nothing". RFC 2131 row 21 is `partial: off by default`.
 - [ ] **Polling tasks.** `monitor()` wakes every 20 ms, `report_lease` every 50 ms,
       `watch_signals` every 100 ms; `recompute_deadline` scans about 24 entries per
       received frame (`stack.cpp:132,459`). Make them event driven; the idle image should
