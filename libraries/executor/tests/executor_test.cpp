@@ -353,3 +353,79 @@ TEST_CASE("executor: posting a node twice is refused") {
   REQUIRE(::waitpid(pid, &status, 0) == pid);
   CHECK(!(WIFEXITED(status) && WEXITSTATUS(status) == 0));
 }
+
+namespace {
+// Runs `f` in a child process; true if it ended other than by a clean exit (a panic).
+template <class F>
+bool dies(F f) {
+  const ::pid_t pid = ::fork();
+  if (pid == 0) {
+    f();
+    ::_exit(0);
+  }
+  int status = 0;
+  ::waitpid(pid, &status, 0);
+  return !(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+} // namespace
+
+TEST_CASE("executor: a deadline that could not be armed must be checked") {
+  // A deadline over a full timer heap was inactive without a word: an operation it was meant
+  // to bound could wait forever. Asking active() is the contract; not asking panics.
+  struct small {
+    sim::world w{1};
+    sim::virtual_clock clock{w};
+    exec::fixed_executor<1> ex{time::clock_ref(clock)};
+  };
+  CHECK(dies([] {
+    small s;
+    io::cancel_source a, b;
+    exec::executor::deadline first(s.ex, a, s.ex.now() + seconds(1));
+    {
+      exec::executor::deadline second(s.ex, b, s.ex.now() + seconds(1));
+    } // not asked: panics
+  }));
+  CHECK(!dies([] {
+    small s;
+    io::cancel_source a, b;
+    exec::executor::deadline first(s.ex, a, s.ex.now() + seconds(1));
+    exec::executor::deadline second(s.ex, b, s.ex.now() + seconds(1));
+    if (second.active()) // asked: the caller handles the failure
+      ::_exit(1);
+  }));
+  CHECK(!dies([] { // an armed deadline need not be asked
+    small s;
+    io::cancel_source a;
+    exec::executor::deadline first(s.ex, a, s.ex.now() + seconds(1));
+  }));
+}
+
+TEST_CASE("executor: raising an interrupt line past max_lines panics") {
+  // The shift by 64 or more was undefined behaviour: on x86 it raised line `line % 64`.
+  CHECK(dies([] {
+    env e;
+    exec::interrupt_source irq(e.ex);
+    irq.raise(exec::interrupt_source::max_lines);
+  }));
+  CHECK(!dies([] {
+    env e;
+    exec::interrupt_source irq(e.ex);
+    irq.raise(exec::interrupt_source::max_lines - 1);
+    if (!irq.pending())
+      ::_exit(1);
+  }));
+}
+
+TEST_CASE("executor: polling an interrupt source with nothing raised does not exchange") {
+  // poll() took the word with a locked exchange on every pass of the loop. The plain load
+  // cannot be observed from here, so this checks the behaviour around it: nothing raised,
+  // nothing claimed; a raise after that is still seen.
+  env e;
+  exec::interrupt_source irq(e.ex);
+  CHECK(!irq.poll());
+  CHECK_EQ(irq.polls(), 0u);
+  irq.raise(3);
+  CHECK(irq.poll());
+  CHECK(!irq.pending());
+  CHECK(!irq.poll());
+}

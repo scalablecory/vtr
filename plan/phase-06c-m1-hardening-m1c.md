@@ -370,9 +370,17 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       between dumps, against 1514 before), and mdns_test "with address_poll zero an
       idle responder takes no timer wakeups" (0 in 30 s, against 30 with the poll).
       The sim composition's 100 ms link poll stays: it stands in for the interrupt.
-- [ ] **Executor contracts:** no double-post assert (`executor.hpp:57`), deadline
+- [x] **Executor contracts:** no double-post assert (`executor.hpp:57`), deadline
       silently inactive when the heap is full (`:181`), `interrupt_source::raise` with
       line >= 64 unchecked, a locked exchange on every poll (`interrupt.hpp:46`).
+      Done 2026-12-08. The double post panics (commit a52f307, test "posting a node
+      twice is refused"). A deadline that failed to arm and was never asked `active()`
+      panics when destroyed; every library user already asked (http, dhcp, mdns). Test:
+      "a deadline that could not be armed must be checked". `raise` checks the line
+      ("raising an interrupt line past max_lines panics"). `poll()` loads before it
+      exchanges ("polling an interrupt source with nothing raised does not exchange",
+      behaviour only: the load cannot be observed from a test). The UEFI ISR bounds
+      its vectors itself (`isr.cpp`).
 - [ ] **Over-capacity connections** are closed without a 503 (`server.hpp:1047`); a
       response head over 512 bytes drops the connection silently (`:892`);
       `Content-Type` is sent with 204 and 304.

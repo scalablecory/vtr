@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 6c, milestone M1c)
 
+- A `deadline` that could not be armed and whose `active()` was never asked panics when destroyed (the io::timer_service contract); an armed one need not be asked.
+- `interrupt_source::raise` panics on a line past `max_lines` (the shift was undefined). `poll()` loads the pending word before exchanging it, so a pass with nothing raised takes no locked instruction.
+- Posting a node twice panics (`post`), and `unpost` takes back a node whose coroutine is destroyed before it runs.
+
 - Stats `timers_high_water` and `timer_arm_failures`; `timer_capacity()`. A full timer heap is now visible instead of silent.
 - `event_loop` and `run` take an optional `loop_config` as their second argument. Its `ready_budget` was a constant that no caller could change; a budget of 0 asserts.
 - Fix: a coroutine destroyed after it was woken (its node posted to the ready queue) left the node in the queue inside freed memory, and the executor later resumed it. `executor::unpost` takes a node back. The sleep, yield, interrupt and scope-join awaiters call it in their destructors. `schedule_node` asserts it is not queued when destroyed, `post` asserts a node is not posted twice, and nodes are no longer copyable.

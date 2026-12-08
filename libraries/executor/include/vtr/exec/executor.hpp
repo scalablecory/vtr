@@ -211,8 +211,17 @@ public:
       armed_ok_ = ex.arm(*this, at);
     }
     deadline(const deadline&) = delete;
-    ~deadline() { ex_->disarm(*this); }
-    [[nodiscard]] bool active() const noexcept { return armed_ok_; }
+    // A deadline that could not be armed (the timer heap was full) and whose user never
+    // asked active() is a contract violation (io::timer_service): the operation it was
+    // meant to bound may wait forever. It panics rather than staying silent.
+    ~deadline() {
+      VTR_ASSERT(armed_ok_ || checked_);
+      ex_->disarm(*this);
+    }
+    [[nodiscard]] bool active() const noexcept {
+      checked_ = true;
+      return armed_ok_;
+    }
     [[nodiscard]] bool expired() const noexcept { return expired_; }
 
   private:
@@ -225,6 +234,7 @@ public:
     io::cancel_source* src_;
     bool armed_ok_ = false;
     bool expired_ = false;
+    mutable bool checked_ = false; // active() was asked
   };
 
   // --- tasks -----------------------------------------------------------------------

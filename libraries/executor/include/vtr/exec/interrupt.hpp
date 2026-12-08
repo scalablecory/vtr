@@ -30,7 +30,10 @@ public:
   explicit interrupt_source(executor& ex) noexcept : ex_(&ex) {}
 
   // Interrupt context: async-signal-safe, lock-free, bounded.
+  // A line past max_lines is a composition error (the shift would be undefined): it
+  // panics rather than raising some other line.
   void raise(unsigned line) noexcept {
+    VTR_ASSERT(line < max_lines);
     pending_.fetch_or(std::uint64_t{1} << line, std::memory_order_release);
   }
   [[nodiscard]] bool pending() const noexcept {
@@ -43,6 +46,10 @@ public:
   // Thread context: claims raised lines and posts their waiters. Lines raised with no
   // waiter are remembered and satisfy the next wait immediately.
   bool poll() noexcept {
+    // A plain load first: the loop polls on every pass, and a locked exchange each time
+    // (a full barrier on x86) would be paid even when nothing was raised.
+    if (pending_.load(std::memory_order_relaxed) == 0)
+      return false;
     std::uint64_t bits = pending_.exchange(0, std::memory_order_acquire);
     if (!bits)
       return false;
