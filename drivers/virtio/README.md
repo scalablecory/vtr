@@ -19,8 +19,12 @@ Footprint gate: `virtio_footprint`, `m1_footprint_uefi`
 
 ## Ownership and lifetime
 Every lease posted to the device stays owned by the driver until the used ring returns it,
-or until `shutdown()` (also the destructor) resets the device and then releases it. Receive
-swaps the caller's empty lease into the ring for the filled one. Transmit takes ownership;
+or until `shutdown()` (also the destructor) resets the device and then releases it. The reset
+wait is bounded: a device that never finishes resetting fails `init` with `reset_timeout`,
+and at shutdown it is fatal (a panic), since its buffers may still be written. Receive
+swaps the caller's empty lease into the ring for the filled one; a caller buffer too small
+to post gets a copy, and a frame that does not fit it completes with `message_too_long`
+(counted in `rx_too_long`), never truncated. Transmit takes ownership;
 a full ring fails with `no_buffer_space`. Used entries naming slots that are not in flight
 are ignored and counted (`bad_used`).
 

@@ -9,6 +9,10 @@
 #include <vtr/testing/testing.hpp>
 #include <vtr/virtio/net.hpp>
 
+#include <csignal>
+#include <sys/wait.h>
+#include <unistd.h>
+
 using namespace vtr;
 using virtio::testing::host_dma;
 using virtio::testing::sim_net_device;
@@ -199,18 +203,70 @@ TEST_CASE("virtio: transmit backpressure, hostile used ids, small receive buffer
   CHECK_EQ(accepted, 4); // bogus completions never free a slot
   CHECK(h.drv.stats().bad_used >= 4u);
   CHECK_EQ(h.drv.stats().tx_full, 6u);
-  // A caller buffer smaller than a frame gets a copy.
+  // A caller buffer too small to post gets a copy of a frame that fits it.
+  std::byte small_storage[80];
+  io::completion<std::size_t> got{};
+  auto t = [](driver& d, lease l, io::completion<std::size_t>* out) -> task<void> {
+    *out = co_await d.receive(std::move(l));
+  };
   auto fr = frame(7);
   f.dev.deliver(fr);
-  std::byte small_storage[32];
-  bool done = false;
-  auto t = [](driver& d, lease l, bool* out) -> task<void> {
-    auto c = co_await d.receive(std::move(l));
-    *out = c.status && *c.status == 32;
-  };
-  REQUIRE(f.run(t(f.drv, lease::borrow(small_storage), &done)));
-  CHECK(done);
+  REQUIRE(f.run(t(f.drv, lease::borrow(small_storage), &got)));
+  REQUIRE(got.status.has_value());
+  CHECK_EQ(*got.status, fr.size());
   CHECK_EQ(f.drv.stats().rx_copied, 1u);
+}
+
+TEST_CASE("virtio: a frame larger than a small caller buffer is reported, not truncated") {
+  fixture f;
+  REQUIRE(f.ok);
+  auto fr = frame(9); // 64 bytes
+  f.dev.deliver(fr);
+  std::byte small_storage[32];
+  io::completion<std::size_t> got{};
+  auto t = [](driver& d, lease l, io::completion<std::size_t>* out) -> task<void> {
+    *out = co_await d.receive(std::move(l));
+  };
+  REQUIRE(f.run(t(f.drv, lease::borrow(small_storage), &got)));
+  REQUIRE(!got.status.has_value());
+  CHECK(got.status.error() == io::error::message_too_long);
+  CHECK_EQ(got.buffer.size(), 0u); // the caller's buffer comes back unfilled
+  CHECK_EQ(f.drv.stats().rx_too_long, 1u);
+  CHECK_EQ(f.drv.stats().rx_copied, 0u);
+  // The ring slot was reposted: the next frame arrives as usual.
+  f.dev.deliver(fr);
+  REQUIRE(f.run(t(f.drv, f.pool.try_acquire(), &got)));
+  REQUIRE(got.status.has_value());
+  CHECK_EQ(*got.status, fr.size());
+}
+
+TEST_CASE("virtio: a device that does not reset fails initialization and takes nothing") {
+  sim_net_device::options o;
+  o.never_resets = true;
+  fixture f(o);
+  CHECK(!f.ok);
+  CHECK_EQ(f.rx_pool.available(), 160u);
+  CHECK(!f.dev.driver_ok());
+}
+
+TEST_CASE("virtio: a device that does not reset at shutdown is fatal, not a use-after-free") {
+  // Its in-flight receive buffers may still be written by the device: releasing them
+  // would be a silent memory corruption.
+  const ::pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    ::alarm(5);
+    fixture f;
+    if (!f.ok)
+      ::_exit(2);
+    f.dev.stuck_reset = true;
+    f.drv.shutdown();
+    ::_exit(0);
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(WIFSIGNALED(status));
+  CHECK_EQ(WIFSIGNALED(status) ? WTERMSIG(status) : 0, SIGABRT);
 }
 
 TEST_CASE("virtio: shutdown resets the device before releasing in-flight buffers") {

@@ -108,9 +108,18 @@ Confirmed or reasoned from the code; each needs its failing test before the fix.
       Done 2026-12-07: tags come from the backend (`io_backend::next_tag`); no other
       mutable static is left in the simulator. `simulation_lifetime_test` "a stream's
       trace does not depend on what ran earlier in the process" fails without it.
-- [ ] **virtio: `pci_transport::reset()` waits forever** for the device to read back 0
+- [x] **virtio: `pci_transport::reset()` waits forever** for the device to read back 0
       (`pci_transport.hpp:89`); the receive copy path truncates and reports success
       (`net.hpp:434`); `DEVICE_NEEDS_RESET` is never looked at after init.
+      Done 2026-12-07: `reset()` is bounded and returns false (the transport concept now
+      requires a `bool`); `init` fails with `init_error::reset_timeout`, and shutdown or
+      an init failure with buffers posted panics rather than release memory the device
+      may still write. A frame larger than a too-small caller buffer completes with
+      `message_too_long` (counted in `rx_too_long`) and its slot is reposted. Tests in
+      `virtio_test`: "a frame larger than a small caller buffer is reported, not
+      truncated" (fails without the fix), "a device that does not reset fails
+      initialization and takes nothing", "a device that does not reset at shutdown is
+      fatal, not a use-after-free". `DEVICE_NEEDS_RESET` is the section 3 item below.
 - [ ] **tcp: dead code and a false comment in `connection::reset()`** (`tcp.cpp:240-252`).
 
 ## 2. Failures are not timeouts

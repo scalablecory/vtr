@@ -24,7 +24,9 @@ inline constexpr std::uint16_t no_vector = 0xffff;
 
 template <class T>
 concept transport = requires(T& t, std::uint16_t q, std::uint64_t a, std::uint8_t s) {
-  t.reset();
+  // Writes 0 to the status and waits, bounded, for it to read back 0 (VIRTIO 1.2 4.1.4.3.2);
+  // false if the device did not finish resetting (it may still access its rings).
+  { t.reset() } -> std::same_as<bool>;
   { t.status() } -> std::same_as<std::uint8_t>;
   t.set_status(s);
   { t.device_features() } -> std::same_as<std::uint64_t>;

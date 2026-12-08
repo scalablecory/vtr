@@ -30,6 +30,7 @@
 #include <span>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
@@ -56,7 +57,8 @@ struct net_config {
 struct net_stats {
   std::uint64_t rx_frames = 0, tx_frames = 0, tx_full = 0, rx_copied = 0, rx_short = 0,
                 bad_used = 0, notifications = 0, tx_csum_offloaded = 0, rx_csum_valid = 0,
-                rx_csum_partial = 0, link_changes = 0;
+                rx_csum_partial = 0, link_changes = 0,
+                rx_too_long = 0; // frames dropped: larger than a too-small caller buffer
 };
 
 // virtio_net_hdr fields (VIRTIO 1.2 5.1.6).
@@ -72,7 +74,8 @@ enum class init_error : std::uint8_t {
   queue_unavailable,
   no_memory,
   no_buffers,
-  vector_rejected // an MSI-X vector the device did not take
+  vector_rejected, // an MSI-X vector the device did not take
+  reset_timeout    // the device did not finish resetting before initialization
 };
 
 template <transport T, class Dma>
@@ -92,9 +95,10 @@ public:
   // receive buffers (capacity >= 1514).
   std::expected<void, init_error> init(T& t, Dma& dma, std::span<std::byte> mem,
                                        buffer_pool& rx_pool, const net_config& cfg) noexcept {
+    if (!t.reset())
+      return std::unexpected(init_error::reset_timeout); // nothing posted yet
     t_ = &t;
     dma_ = &dma;
-    t.reset();
     t.set_status(status::acknowledge);
     t.set_status(status::acknowledge | status::driver);
     const std::uint64_t offered = t.device_features();
@@ -189,7 +193,7 @@ public:
   void shutdown() noexcept {
     if (!t_)
       return;
-    t_->reset();
+    reset_or_panic();
     for (std::uint16_t s = 0; s < slots_; ++s) {
       rx_lease_[s].reset();
       tx_lease_[s].reset();
@@ -309,8 +313,14 @@ public:
   };
 
 private:
+  // A device that does not reset may still DMA into the buffers it holds, so they cannot be
+  // released: that is fatal rather than a quiet use-after-free.
+  void reset_or_panic() noexcept {
+    if (!t_->reset())
+      panic("virtio: the device did not reset; its buffers cannot be released");
+  }
   std::unexpected<init_error> fail(init_error e) noexcept {
-    t_->reset(); // stop any DMA before buffers are released
+    reset_or_panic(); // stop any DMA before buffers are released
     t_->set_status(status::failed);
     for (std::uint16_t s = 0; s < slots_; ++s)
       rx_lease_[s].reset();
@@ -429,13 +439,19 @@ private:
         kick(rx_, 0);
         return {len, std::move(filled)};
       }
-      // Too small to post: copy into the caller's buffer and repost ours.
+      // Too small to post: copy into the caller's buffer and repost ours. A frame that does
+      // not fit is dropped and reported, never cut short and passed on as whole.
+      if (len > fresh.tailroom()) {
+        ++stats_.rx_too_long;
+        post_rx(static_cast<std::uint16_t>(s), std::move(filled));
+        kick(rx_, 0);
+        return {std::unexpected(io::error::message_too_long), std::move(fresh)};
+      }
       ++stats_.rx_copied;
-      const std::uint32_t n = len < fresh.tailroom() ? len : fresh.tailroom();
-      std::memcpy(fresh.append(n).data(), filled.bytes().data(), n);
+      std::memcpy(fresh.append(len).data(), filled.bytes().data(), len);
       post_rx(static_cast<std::uint16_t>(s), std::move(filled));
       kick(rx_, 0);
-      return {n, std::move(fresh)};
+      return {len, std::move(fresh)};
     }
   }
 

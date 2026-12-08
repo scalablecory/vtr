@@ -84,10 +84,15 @@ public:
     return true;
   }
 
-  void reset() noexcept {
+  // Bounded: a device that never reads back 0 is reported, not waited on forever. Each
+  // read is an MMIO exit under a hypervisor (microseconds), so the bound is seconds.
+  static constexpr std::uint32_t reset_polls = 1'000'000;
+  bool reset() noexcept {
     w8(20, 0);
-    while (r8(20) != 0) {
-    }
+    for (std::uint32_t i = 0; i < reset_polls; ++i)
+      if (r8(20) == 0)
+        return true;
+    return false;
   }
   std::uint8_t status() noexcept { return r8(20); }
   void set_status(std::uint8_t s) noexcept { w8(20, s); }

@@ -38,17 +38,22 @@ public:
     bool record_tx = true;              // keep transmitted frames in `sent` (benchmarks: no)
     std::uint16_t msix_vectors = 4;     // vectors the device takes
     bool config_changes_once = false;   // the generation moves during the first config read
+    bool never_resets = false;          // a write of 0 to the status never takes effect
   };
   unsigned generation_reads = 0;
+  bool stuck_reset = false; // from now on, resets never complete (as options::never_resets)
   sim_net_device() : o_() {}
   explicit sim_net_device(options o) : o_(o) {}
 
   // --- transport ---------------------------------------------------------------------------
-  void reset() noexcept {
+  bool reset() noexcept {
+    ++resets;
+    if (o_.never_resets || stuck_reset)
+      return false; // status never reads back 0; the device keeps its rings
     status_ = 0;
     for (auto& q : q_)
       q = {};
-    ++resets;
+    return true;
   }
   std::uint8_t status() noexcept { return status_; }
   void set_status(std::uint8_t s) noexcept {
