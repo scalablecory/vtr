@@ -1226,3 +1226,19 @@ TEST_CASE("tcp: lent send buffers are sent in order, retransmitted, released on 
     ++released;
   CHECK_EQ(released, 8u);
 }
+
+TEST_CASE("tcp: reset forgets a previous connection's lent spans; the lender reclaims them") {
+  // connection::reset does not hand back tokens: the lender (netstack's release_conn)
+  // frees what it lent before reusing the connection, so a stale token never surfaces.
+  harness h;
+  h.connect();
+  auto e = pattern(10, 36);
+  for (std::uint16_t t = 0; t < 8; ++t)
+    CHECK(h.c[0].write_external(e, t));
+  CHECK(!h.c[0].external_room());
+  std::vector<std::byte> mem(16384);
+  h.c[0].reset({mem.data(), 8192}, {mem.data() + 8192, 8192}, test_config(), nullptr);
+  CHECK(!h.c[0].take_released());
+  CHECK_EQ(h.c[0].unsent_or_unacked(), 0u);
+  CHECK(h.c[0].write_external(e, 0) == false); // closed: a reset connection takes no data
+}

@@ -244,9 +244,6 @@ void connection::reset(std::span<std::byte> rx, std::span<std::byte> tx, const c
   cfg_ = cfg;
   limiter_ = limiter;
   rx_ = byte_ring(rx);
-  tx_.clear(); // releases what a previous connection lent
-  while (tx_.take_released()) {
-  }
   tx_ = send_buffer(tx);
   rto_ = cfg.rto_initial;
   rcv_mss_ = std::min<std::uint16_t>(cfg.mss, 536);

@@ -120,7 +120,12 @@ Confirmed or reasoned from the code; each needs its failing test before the fix.
       truncated" (fails without the fix), "a device that does not reset fails
       initialization and takes nothing", "a device that does not reset at shutdown is
       fatal, not a use-after-free". `DEVICE_NEEDS_RESET` is the section 3 item below.
-- [ ] **tcp: dead code and a false comment in `connection::reset()`** (`tcp.cpp:240-252`).
+- [x] **tcp: dead code and a false comment in `connection::reset()`** (`tcp.cpp:240-252`).
+      Done 2026-12-07: the `clear()`/`take_released()` loop ran on a freshly constructed
+      buffer and did nothing; removed. The header now states the real contract (reset
+      forgets lent tokens; the lender, netstack's `release_conn`, reclaims them), pinned
+      by `tcp_test` "reset forgets a previous connection's lent spans; the lender reclaims
+      them". No behaviour change, so no test fails without it.
 
 ## 2. Failures are not timeouts
 

@@ -335,7 +335,9 @@ public:
   connection& operator=(const connection&) = delete;
 
   // Buffers must outlive the connection; `rx` bounds the advertised window. `limiter`, if
-  // given, is shared by the stack's connections and must outlive them.
+  // given, is shared by the stack's connections and must outlive them. Everything of a
+  // previous connection is forgotten, including the tokens of memory it was lent (released
+  // or not): the lender reclaims those itself before reusing the connection.
   void reset(std::span<std::byte> rx, std::span<std::byte> tx, const config& cfg,
              challenge_limiter* limiter = nullptr) noexcept;
 
