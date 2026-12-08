@@ -120,15 +120,18 @@ Performance
       completion. Done 2026-12-07: `tcp_bench`, `netstack_bench`, `http_bench`,
       `mdns_bench`, `virtio_bench`, `uring_bench` and the rest, baselines and machine in
       each library's README (`tools/bench/collect.py`).
-- [ ] End-to-end measurements for all three compositions: requests per second and latency
+- [x] End-to-end measurements for all three compositions: requests per second and latency
       percentiles under concurrency, bulk TCP throughput, boot-to-ready time; the Linux
-      kernel stack on the same machine is the reference.
-- [ ] Decision record setting the M1b performance targets from those baselines (first
-      cut of the benchmark commitments decision).
+      kernel stack on the same machine is the reference. Done 2026-12-07:
+      `examples/web-app/tests/perf_test.py`, numbers in `examples/web-app/README.md`.
+- [x] Decision record setting the M1b performance targets from those baselines (first
+      cut of the benchmark commitments decision). Done 2026-12-07: decision 0023.
 - [ ] TCP send and receive without the ring copy where the consumer can take buffer
       slices (owned leases through the stream contract), measured.
-- [ ] Profile-guided fixes until the targets are met; each with before and after numbers
-      in its commit.
+- [x] Profile-guided fixes until the targets are met; each with before and after numbers
+      in its commit. Done 2026-12-07: receive without the ring copy (16b689d), four TAP
+      reads in flight (abaa945), TSC frequency from kvmclock (13cb0ea); every 0023 target
+      met at load 5.9.
 
 Observability
 - [x] Counters for every M1-path library (drops by reason, retransmissions, timeouts,

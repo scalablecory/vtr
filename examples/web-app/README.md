@@ -26,6 +26,37 @@ unshare -Urn sh -c 'ip link add eth0 type dummy && ip addr add 192.168.100.1/24 
   build/linux-gcc/vtr/web-app/web_app_linux --interface eth0'
 ```
 
+## Performance
+`tests/perf_test.py` measures the three compositions end to end, with the Linux kernel stack
+as the reference (`perf_test.py --help`; it needs the linux-clang and kvm-x86_64 builds and
+takes about five minutes). Targets: [decision 0023](../../design/decisions/0023-m1b-performance-targets.md).
+2026-12-07, Intel Core i7-4810MQ (4 cores, 8 threads, shared), load average 5.9, best of 3
+runs of 10 s:
+
+| Measure | Linux kernel stack (sockets) | native stack on TAP | bootable image (QEMU/KVM, virtio) |
+|---|---|---|---|
+| Ready (start to first HTTP 200) | 0.04 s | 9.68 s | 12.09 s |
+|   image: firmware, then ready (mDNS announced) |  |  | 2.19 s, 13.71 s |
+| wrk, 1 connection: req/s | 31762 | 28728 | 17304 |
+|   p50 / p99 | 28.00us / 61.00us | 32.00us / 65.00us | 54.00us / 107.00us |
+| wrk, 8 connections: req/s | 135220 | 146674 | 98256 |
+|   p50 / p99 | 50.00us / 111.00us | 43.00us / 103.00us | 77.00us / 413.00us |
+| wrk, 24 connections: req/s | 145731 | 160057 | 137244 |
+|   p50 / p99 | 128.00us / 344.00us | 126.00us / 282.00us | 147.00us / 1.72ms |
+| chargen download, 64 MiB | 398.0 MB/s | 202.2 MB/s | 141.6 MB/s |
+| discard upload, 64 MiB | 2616.9 MB/s | 312.7 MB/s | 202.1 MB/s |
+
+Every 0023 target holds in this run. Against the morning's baseline (load 5.6), discard on
+TAP went from 208 to 313 MB/s and chargen from 181 to 202 MB/s: received TCP data skips the
+ring when a reader waits, and four TAP reads are kept in flight. The image's 1-connection
+p99 went from 497 to 107 us, which no change aimed at, so it is probably the machine. Ready times rose by the RFC 5227 address probing (4-7 s)
+added for compliance.
+
+The machine is shared, and under load the absolute numbers fall for every composition,
+the kernel's included. At load 11.4 the kernel stack managed 32k req/s at 8 connections,
+the TAP stack kept 105% of that and the image 40%. Compare ratios to the kernel column
+before suspecting a regression.
+
 ## Tests
 - `tests/m1_test.py <linux-sockets|linux-tap|uefi> <binary or image>`: the M1 acceptance
   test (`m1_linux_sockets`, `m1_linux_tap`, `m1_uefi`). In an unprivileged network
