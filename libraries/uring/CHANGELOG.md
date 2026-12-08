@@ -2,6 +2,14 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased (phase 6c, milestone M1c)
+
+- Fix: `flush()` retried a persistent `io_uring_enter` error forever, and reaped (resuming coroutines) from inside `sqe()`. It no longer reaps; `EAGAIN`/`EBUSY` leave the SQEs for the next poll, other errors panic.
+- Fix: a cancel was dropped when the submission queue was full, leaking an operation that never completes on its own; it is now retried by `poll()` and `wait()`.
+- Fix: `wait()` returned at once with nothing in flight and no deadline, so a loop around it spun; it now blocks until a signal.
+- Fix: a failed ring mapping left `MAP_FAILED` for the destructor to unmap.
+- `ring::set_enter_hook` (test seam), `ring_stats::submits_deferred` and `cancels_deferred`.
+
 ## 0.2.0 (2026-12-07, milestone M1b)
 
 - Preview: meets the M1b release criteria ([milestones](../../plan/milestones.md#m1b-definition)): standalone build, tests on GCC, Clang and ASan, example, benchmark, README, footprint gate.

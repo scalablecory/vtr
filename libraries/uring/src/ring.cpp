@@ -1,13 +1,16 @@
 #include <vtr/uring/ring.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <csignal>
+#include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <sys/mman.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#include <vtr/core/panic.hpp>
 
 namespace vtr::uring {
 
@@ -76,6 +79,9 @@ void store_release(unsigned* p, unsigned v) {
 int ring::enter(unsigned to_submit, unsigned min_complete, unsigned flags, void* arg,
                 std::size_t argsz) noexcept {
   ++stats_.enters;
+  if (hook_)
+    if (const int h = hook_(hook_ctx_, to_submit, flags); h != enter_passthrough)
+      return h;
   int r = static_cast<int>(
       ::syscall(__NR_io_uring_enter, fd_, to_submit, min_complete, flags, arg, argsz));
   return r < 0 ? -errno : r;
@@ -106,10 +112,11 @@ io::result<void> ring::init(unsigned entries) noexcept {
   sq_map_size_ = p.sq_off.array + p.sq_entries * sizeof(unsigned);
   cq_map_size_ = p.cq_off.cqes + p.cq_entries * sizeof(::io_uring_cqe);
   std::size_t ring_size = sq_map_size_ > cq_map_size_ ? sq_map_size_ : cq_map_size_;
-  sq_map_ = ::mmap(nullptr, ring_size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_POPULATE, fd_,
-                   IORING_OFF_SQ_RING);
-  if (sq_map_ == MAP_FAILED)
+  void* map = ::mmap(nullptr, ring_size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_POPULATE, fd_,
+                     IORING_OFF_SQ_RING);
+  if (map == MAP_FAILED) // sq_map_ stays null: the destructor unmaps only what was mapped
     return std::unexpected(from_errno(errno));
+  sq_map_ = map;
   sq_map_size_ = ring_size;
   cq_map_ = sq_map_;
   sqes_size_ = p.sq_entries * sizeof(::io_uring_sqe);
@@ -157,16 +164,13 @@ ring::~ring() {
         cancel(s);
     });
     while (table_.in_use() > 0 || pending_internal_ > 0) {
-      flush();
-      enter(0, 1, IORING_ENTER_GETEVENTS, nullptr, 0);
-      if (!reap() && table_.in_use() > 0) {
-        // Completed-but-unclaimed slots belong to live awaiters; nothing more to wait for.
-        bool waiting = false;
-        table_.for_each_live(
-            [&](table_type::slot& s) { waiting |= s.state != io::slot_state::completed; });
-        if (!waiting && pending_internal_ == 0)
-          break;
-      }
+      // Completed-but-unclaimed slots belong to live awaiters; nothing more to wait for.
+      bool waiting = false;
+      table_.for_each_live(
+          [&](table_type::slot& s) { waiting |= s.state != io::slot_state::completed; });
+      if (!waiting && pending_internal_ == 0)
+        break;
+      wait(time::instant::max()); // sends deferred cancels and submissions too
     }
   }
   if (sqes_)
@@ -197,36 +201,82 @@ void ring::flush() noexcept {
   if (!unsubmitted_)
     return;
   store_release(sq_tail_, local_tail_);
-  unsigned n = unsubmitted_;
-  unsubmitted_ = 0;
-  while (n) {
-    int r = enter(n, 0, 0, nullptr, 0);
-    if (r < 0) {
-      if (r == -EINTR)
-        continue;
-      // EAGAIN/EBUSY: the CQ is backed up; reap and retry.
-      reap();
+  while (unsubmitted_) {
+    const int r = enter(unsubmitted_, 0, 0, nullptr, 0);
+    if (r > 0) {
+      unsubmitted_ -= std::min(unsubmitted_, static_cast<unsigned>(r));
       continue;
     }
-    n -= static_cast<unsigned>(r);
+    if (r == -EINTR)
+      continue;
+    if (r == 0 || r == -EAGAIN || r == -EBUSY) {
+      // Out of kernel resources, or the CQ overflowed (it drains when completions are
+      // reaped): the SQEs stay published and go with the next poll() or wait().
+      ++stats_.submits_deferred;
+      return;
+    }
+    // EBADF, EFAULT, EINVAL...: the ring itself is unusable, and operations already in the
+    // kernel may still write into their buffers, so they cannot be failed and reused.
+    static char message[64];
+    std::snprintf(message, sizeof message, "io_uring_enter failed: errno %d", -r);
+    panic(message);
   }
 }
 
-void ring::cancel(table_type::slot& s) noexcept {
+bool ring::submit_cancel(table_type::slot& s) noexcept {
   ::io_uring_sqe* e = sqe();
   if (!e)
-    return; // the operation will still complete on its own
+    return false;
   e->opcode = IORING_OP_ASYNC_CANCEL;
   e->addr = table_.id_of(s).pack();
   e->user_data = internal_tag;
   ++pending_internal_;
   ++stats_.cancels;
+  return true;
+}
+
+void ring::cancel(table_type::slot& s) noexcept {
+  if (submit_cancel(s))
+    return;
+  // An operation that would never complete on its own (a receive on an idle socket) must
+  // still be canceled, or its slot and buffer are never reclaimed.
+  s.payload.cancel_wanted = true;
+  cancels_deferred_ = true;
+  ++stats_.cancels_deferred;
+}
+
+void ring::retry_cancels() noexcept {
+  if (!cancels_deferred_)
+    return;
+  cancels_deferred_ = false;
+  table_.for_each_live([this](table_type::slot& s) {
+    if (!s.payload.cancel_wanted)
+      return;
+    if (s.state != io::slot_state::pending && s.state != io::slot_state::abandoned) {
+      s.payload.cancel_wanted = false; // completed meanwhile
+      return;
+    }
+    if (submit_cancel(s))
+      s.payload.cancel_wanted = false;
+    else
+      cancels_deferred_ = true;
+  });
 }
 
 void ring::cancel_fd(int fd) noexcept {
   ::io_uring_sqe* e = sqe();
-  if (!e)
+  if (!e) {
+    // Fall back to canceling each operation on `fd` when the SQ has room.
+    table_.for_each_live([&](table_type::slot& s) {
+      if (s.payload.fd == fd &&
+          (s.state == io::slot_state::pending || s.state == io::slot_state::abandoned)) {
+        s.payload.cancel_wanted = true;
+        cancels_deferred_ = true;
+        ++stats_.cancels_deferred;
+      }
+    });
     return;
+  }
   e->opcode = IORING_OP_ASYNC_CANCEL;
   e->fd = fd;
   e->cancel_flags = IORING_ASYNC_CANCEL_FD | IORING_ASYNC_CANCEL_ALL;
@@ -260,6 +310,7 @@ bool ring::reap() noexcept {
 }
 
 bool ring::poll() noexcept {
+  retry_cancels();
   flush();
   if ((setup_flags_ & IORING_SETUP_DEFER_TASKRUN) && (table_.in_use() || pending_internal_))
     enter(0, 0, IORING_ENTER_GETEVENTS, nullptr, 0); // run deferred task work
@@ -267,11 +318,16 @@ bool ring::poll() noexcept {
 }
 
 void ring::wait(time::instant deadline) noexcept {
+  retry_cancels();
   flush();
   if (reap())
     return;
-  if (table_.in_use() == 0 && pending_internal_ == 0 && deadline == time::instant::max())
-    return; // nothing can ever complete: let the caller detect the stall
+  // Deferred submissions or cancels are retried at a bounded rate, not in a spin.
+  if (unsubmitted_ || cancels_deferred_) {
+    const time::instant soon = monotonic_clock{}.now() + time::milliseconds(1);
+    if (soon < deadline)
+      deadline = soon;
+  }
   ::__kernel_timespec ts{};
   ::io_uring_getevents_arg arg{};
   arg.sigmask = 0;

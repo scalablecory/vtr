@@ -10,8 +10,12 @@
 #include <vtr/uring/net.hpp>
 
 #include <cerrno>
+#include <csignal>
 #include <cstdio>
 #include <ctime>
+#include <sys/time.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <utility>
 
 using namespace vtr;
@@ -177,4 +181,116 @@ TEST_CASE("uring: kernel errno values map to io::error") {
                    vtr::io::to_string(vtr::uring::from_errno(e)).data());
     CHECK(vtr::uring::from_errno(e) == want);
   }
+}
+
+namespace {
+// io_uring_enter fault injection: submissions fail with `err` (`times` times, or always if
+// negative); every other call is made for real.
+struct enter_faults {
+  int err = -EBUSY;
+  int times = -1;
+  unsigned submit_calls = 0;
+  static int hook(void* ctx, unsigned to_submit, unsigned) noexcept {
+    auto* f = static_cast<enter_faults*>(ctx);
+    if (to_submit == 0)
+      return uring::ring::enter_passthrough;
+    ++f->submit_calls;
+    if (f->times == 0)
+      return uring::ring::enter_passthrough;
+    if (f->times > 0)
+      --f->times;
+    return f->err;
+  }
+};
+// A NOP whose completion matches no operation (user_data 0 is never a live op id).
+bool queue_stale_nop(uring::ring& r) {
+  ::io_uring_sqe* e = r.sqe();
+  if (!e)
+    return false;
+  e->opcode = IORING_OP_NOP;
+  return true;
+}
+} // namespace
+
+TEST_CASE("uring: a deferred submission is neither reaped inside flush nor retried in a spin") {
+  uring::ring r;
+  REQUIRE(r.init(8).has_value());
+  REQUIRE(queue_stale_nop(r));
+  r.flush(); // completes at once: a CQE waits to be reaped
+  const auto cqes = r.stats().cqes;
+  REQUIRE(queue_stale_nop(r));
+  enter_faults f{-EBUSY, 3};
+  r.set_enter_hook(&enter_faults::hook, &f);
+  r.flush();
+  CHECK_EQ(f.submit_calls, 1u);   // one attempt, then left for the next poll
+  CHECK_EQ(r.stats().cqes, cqes); // nothing reaped (no coroutine resumed) inside flush
+  CHECK_EQ(r.stats().submits_deferred, 1u);
+  r.set_enter_hook(nullptr, nullptr);
+  for (int i = 0; i < 100 && r.stats().cqes < cqes + 2; ++i)
+    r.wait(uring::monotonic_clock{}.now() + time::milliseconds(10));
+  CHECK_EQ(r.stats().cqes, cqes + 2);
+}
+
+TEST_CASE("uring: a cancel that finds the submission queue full is sent later") {
+  uring::ring r;
+  REQUIRE(r.init(8).has_value());
+  fixed_buffer_pool<2048, 4> pool;
+  auto s = uring::udp_socket::bind(r, {loopback, 0});
+  REQUIRE(s.has_value());
+  enter_faults f; // every submission fails with EBUSY: the SQ fills
+  {
+    auto t = read_forever(*s, pool.try_acquire());
+    t.handle().resume(); // the receive is in the kernel and never completes on its own
+    r.poll();
+    REQUIRE(pool.available() == 3u);
+    r.set_enter_hook(&enter_faults::hook, &f);
+    while (queue_stale_nop(r)) {
+    }
+  } // the coroutine is destroyed: its receive must be canceled, with no SQE free
+  CHECK_EQ(r.stats().cancels_deferred, 1u);
+  r.set_enter_hook(nullptr, nullptr);
+  for (int i = 0; i < 100 && pool.available() != 4u; ++i)
+    r.wait(uring::monotonic_clock{}.now() + time::milliseconds(10));
+  CHECK_EQ(pool.available(), 4u);
+  CHECK_EQ(r.table().in_use(), 0u);
+}
+
+namespace {
+void on_alarm(int) {}
+} // namespace
+
+TEST_CASE("uring: wait with nothing in flight blocks until a signal instead of returning") {
+  uring::ring r;
+  REQUIRE(r.init().has_value());
+  struct ::sigaction sa{}, old{};
+  sa.sa_handler = &on_alarm; // no SA_RESTART: the wait returns on the signal
+  ::sigaction(SIGALRM, &sa, &old);
+  ::itimerval it{};
+  it.it_value.tv_usec = 100'000;
+  ::setitimer(ITIMER_REAL, &it, nullptr);
+  const auto start = uring::monotonic_clock{}.now();
+  r.wait(time::instant::max());
+  const auto waited = uring::monotonic_clock{}.now() - start;
+  ::sigaction(SIGALRM, &old, nullptr);
+  CHECK(waited >= time::milliseconds(80)); // it returned at once before: callers spun
+}
+
+TEST_CASE("uring: a persistent submission error panics instead of spinning") {
+  const ::pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    ::alarm(5); // a spin is killed by SIGALRM, not reported as the expected abort
+    uring::ring r;
+    if (!r.init(8))
+      ::_exit(2);
+    enter_faults f{-EBADF};
+    r.set_enter_hook(&enter_faults::hook, &f);
+    (void)queue_stale_nop(r);
+    r.flush();
+    ::_exit(0);
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(WIFSIGNALED(status));
+  CHECK_EQ(WIFSIGNALED(status) ? WTERMSIG(status) : 0, SIGABRT);
 }

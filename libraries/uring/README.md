@@ -22,7 +22,18 @@ sockets; destroying the ring waits for outstanding operations.
 
 ## Cancellation
 Token cancellation submits `ASYNC_CANCEL`; the operation completes with `error::canceled`
-(or with data, if it won the race).
+(or with data, if it won the race). A cancel that finds the submission queue full is kept
+on its slot and sent by the next `poll()` or `wait()`.
+
+## Failures
+`flush()` never reaps (it runs inside submissions, and reaping resumes coroutines). When
+`io_uring_enter` reports `EAGAIN` or `EBUSY` (kernel resources, CQ overflow), the SQEs stay
+published and are submitted by the next `poll()` or `wait()`, which then sleeps at most
+1 ms: a bounded retry, not a spin. Any other error from `io_uring_enter` panics with its
+errno: operations already in the kernel may still write into their buffers, so they
+cannot be failed and their buffers reused. `wait()` with nothing in flight and no deadline
+blocks until a signal (returning would make the caller's loop spin). `set_enter_hook` is a
+test seam that replaces `io_uring_enter` with injected results.
 
 ## Locality and concurrency
 Single issuer: one thread per ring.

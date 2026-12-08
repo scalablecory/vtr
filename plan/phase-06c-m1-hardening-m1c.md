@@ -81,10 +81,20 @@ Confirmed or reasoned from the code; each needs its failing test before the fix.
       room appears), so a write between the wakeup and the resumption cannot take the
       room; `canceled` is now reported only for cancellation. `netstack_ipv4_test` "a writer
       woken for room keeps it against a barging write" fails without it.
-- [ ] **uring: `flush()` spins forever on a persistent errno** and reaps (resuming
+- [x] **uring: `flush()` spins forever on a persistent errno** and reaps (resuming
       coroutines) re-entrantly from inside `sqe()` (`ring.cpp:196`); a cancel is dropped
       when the SQ is full (`:215`); `wait()` returns at once with nothing in flight, so
       the loop busy-spins (`:273`); `MAP_FAILED` is passed to `munmap` (`:109-119`).
+      Done 2026-12-07: `flush()` never reaps; `EAGAIN`/`EBUSY` defer to the next poll (and
+      `wait()` then sleeps at most 1 ms), other errnos panic (in-flight buffers cannot be
+      reclaimed); deferred cancels are kept on the slot and retried; `wait()` with nothing
+      in flight blocks until a signal. A test seam (`set_enter_hook`) injects enter
+      results. `uring_test` "a deferred submission is neither reaped inside flush nor
+      retried in a spin", "a cancel that finds the submission queue full is sent later",
+      "wait with nothing in flight blocks until a signal instead of returning", "a
+      persistent submission error panics instead of spinning", each failing (or hanging)
+      on the old code. The `MAP_FAILED` fix has no test: the old `munmap(MAP_FAILED)`
+      failed with `EINVAL` and had no other effect.
 - [ ] **uring net: `local_endpoint` rewrites INADDR_ANY to 127.0.0.1**
       (`net.cpp:175-180`); `setsockopt` results are ignored.
 - [ ] **simulation: trace hashes depend on process history** (`devices.cpp:75`, a static

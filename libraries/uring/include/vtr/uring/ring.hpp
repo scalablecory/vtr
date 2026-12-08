@@ -38,6 +38,7 @@ struct op_payload {
   // used for fire-and-forget transmits).
   void (*on_terminal)(void* ctx, std::int64_t res) noexcept = nullptr;
   void* ctx = nullptr;
+  bool cancel_wanted = false; // a cancel found the SQ full; retried by poll() and wait()
 };
 
 io::error from_errno(int e) noexcept;
@@ -47,6 +48,8 @@ struct ring_stats {
   std::uint64_t sqes = 0;
   std::uint64_t cqes = 0;
   std::uint64_t cancels = 0;
+  std::uint64_t submits_deferred = 0; // EAGAIN/EBUSY: SQEs left for the next poll
+  std::uint64_t cancels_deferred = 0; // SQ full: cancel requests left for the next poll
 };
 
 class ring {
@@ -62,18 +65,31 @@ public:
   // Sets up the ring, preferring SINGLE_ISSUER|DEFER_TASKRUN, then COOP_TASKRUN, then none.
   io::result<void> init(unsigned entries = 256) noexcept;
 
-  // blocking_event_source
+  // blocking_event_source. wait() with nothing in flight and no deadline blocks until a
+  // signal: nothing else can end it, and returning would make the caller's loop spin.
   bool poll() noexcept;
   void wait(time::instant deadline) noexcept;
 
   // A zeroed SQE, or nullptr if the submission queue is full even after flushing.
   ::io_uring_sqe* sqe() noexcept;
-  // Submits queued SQEs now.
+  // Submits queued SQEs now. Never reaps (it runs inside submissions, and reaping resumes
+  // coroutines). If the kernel is out of resources or its CQ overflowed (EAGAIN, EBUSY),
+  // the rest is submitted by the next poll() or wait(); any other error panics.
   void flush() noexcept;
-  // Asks the kernel to cancel the operation in `s` (its completion arrives later).
+  // Asks the kernel to cancel the operation in `s` (its completion arrives later). With
+  // the SQ full, the request is kept and sent by the next poll() or wait().
   void cancel(table_type::slot& s) noexcept;
   // Cancels every operation on `fd`.
   void cancel_fd(int fd) noexcept;
+
+  // Test seam: when set, `hook` runs in place of each io_uring_enter call and returns its
+  // result (a count or -errno), or `enter_passthrough` to make the real call.
+  static constexpr int enter_passthrough = -0x7fffffff;
+  using enter_hook = int (*)(void* ctx, unsigned to_submit, unsigned flags) noexcept;
+  void set_enter_hook(enter_hook hook, void* ctx) noexcept {
+    hook_ = hook;
+    hook_ctx_ = ctx;
+  }
 
   table_type& table() noexcept { return table_; }
   [[nodiscard]] std::uint32_t setup_flags() const noexcept { return setup_flags_; }
@@ -89,6 +105,8 @@ private:
   bool reap() noexcept;
   int enter(unsigned to_submit, unsigned min_complete, unsigned flags, void* arg,
             std::size_t argsz) noexcept;
+  void retry_cancels() noexcept;
+  bool submit_cancel(table_type::slot& s) noexcept;
 
   int fd_ = -1;
   void* sq_map_ = nullptr;
@@ -109,6 +127,9 @@ private:
   unsigned local_tail_ = 0; // SQEs prepared but not yet published
   unsigned unsubmitted_ = 0;
   unsigned pending_internal_ = 0; // in-flight cancel requests
+  bool cancels_deferred_ = false; // some slot has cancel_wanted
+  enter_hook hook_ = nullptr;
+  void* hook_ctx_ = nullptr;
   std::uint32_t setup_flags_ = 0;
   std::uint32_t features_ = 0;
   std::uint64_t ops_[4]{};
