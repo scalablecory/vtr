@@ -199,8 +199,8 @@ timer, in a loop that then never suspends. On one core that is a livelock.
       counts `timer_arm_failures` and `timers_high_water` (in `/stats`); `m1_sim_exhaustion`
       checks no arm failed under slowloris and floods. TCP has no executor deadlines
       (the stack's per-connection timer heap has a fixed slot per connection). Tests:
-      `http_test` "a read whose deadline cannot be armed fails; a slow sender is not
-      kept" and "a response whose write deadline cannot be armed is not sent unguarded"
+      `http_test` "a head read whose deadline cannot be armed fails, so a slow sender is
+      dropped" and "a response whose write deadline cannot be armed is not sent unguarded"
       (both fail without the fix), `dhcp_test` "with the timer heap full the client
       counts it and still binds", `mdns_test` "with the timer heap full the responder
       counts it and stays suspended". Gap found, not in this item: the bulk services'

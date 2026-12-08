@@ -780,7 +780,7 @@ TEST_CASE("http: streamed request bodies larger than the connection buffer") {
   CHECK(reply3.find("499") == std::string::npos);
 }
 
-TEST_CASE("http: streamed responses are chunked, with trailers, or length-delimited") {
+TEST_CASE("http: a streamed response of unknown length is chunked, with trailers") {
   sfixture f;
   std::string reply;
   REQUIRE(f.run(exchange(f, "GET /big HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
@@ -789,32 +789,43 @@ TEST_CASE("http: streamed responses are chunked, with trailers, or length-delimi
   std::string trailers;
   CHECK(dechunk(reply, &trailers) == pattern(100000));
   CHECK(trailers == "X-Sent: 100000\r\n\r\n");
-  // A declared length: no chunking, written across two flushes.
+}
+
+TEST_CASE("http: a streamed response with a declared length is not chunked") {
+  sfixture f; // written across two flushes
   std::string len;
   REQUIRE(f.run(exchange(f, "GET /len HTTP/1.1\r\nHost: a\r\n\r\n", &len)));
   CHECK(len.find("Content-Length: 6\r\n") != std::string::npos);
   CHECK(len.ends_with("\r\n\r\nabcdef"));
-  // Small enough to finish before a flush: a Content-Length, not chunks.
+}
+
+TEST_CASE("http: a streamed response that ends before a flush gets a Content-Length") {
+  sfixture f;
   std::string small;
   REQUIRE(f.run(exchange(f, "GET / HTTP/1.1\r\nHost: a\r\n\r\n", &small)));
   CHECK(small.find("Content-Length: 9\r\n") != std::string::npos);
   CHECK(small.ends_with("n=0 sum=0"));
-  // HTTP/1.0 cannot take chunks: the body ends at close.
+}
+
+TEST_CASE("http: a streamed response to HTTP/1.0 is not chunked; the body ends at close") {
+  sfixture f;
   std::string old;
   REQUIRE(f.run(exchange(f, "GET /big HTTP/1.0\r\n\r\n", &old)));
   CHECK(old.find("Transfer-Encoding") == std::string::npos);
   CHECK(old.find("Connection: close") != std::string::npos);
   CHECK(old.ends_with(pattern(100000)));
-  // HEAD: the head only.
+}
+
+TEST_CASE("http: a streamed response to HEAD sends the head only") {
+  sfixture f;
   std::string head;
   REQUIRE(f.run(exchange(f, "HEAD /big HTTP/1.1\r\nHost: a\r\n\r\n", &head)));
   CHECK(head.ends_with("Transfer-Encoding: chunked\r\n\r\n"));
 }
 
-TEST_CASE("http: a streaming handler that ignores the body; 100-continue is lazy") {
+TEST_CASE("http: a body the streaming handler ignores is drained; the next request is served") {
   sfixture f;
   f.cfg.limits.max_body = 1 << 20;
-  // The unread body is drained so the pipelined request after it is served.
   std::string reply;
   REQUIRE(f.run(exchange(f,
                          "POST /ignore HTTP/1.1\r\nHost: a\r\nContent-Length: 40000\r\n\r\n" +
@@ -823,8 +834,12 @@ TEST_CASE("http: a streaming handler that ignores the body; 100-continue is lazy
                          &reply, 4000)));
   CHECK(reply.find("ignored") != std::string::npos);
   CHECK(reply.find("n=0 sum=0") != std::string::npos);
-  // A client waiting for 100 Continue gets no 100 when the handler does not read: the
-  // response, then close, and the body is never requested.
+}
+
+TEST_CASE("http: with 100-continue and a handler that does not read, no 100 and a close") {
+  // The response, then close, and the body is never requested (RFC 9110 10.1.1).
+  sfixture f;
+  f.cfg.limits.max_body = 1 << 20;
   std::string waited;
   REQUIRE(f.run(exchange(
       f, "POST /ignore HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nContent-Length: 9\r\n\r\n",
@@ -832,7 +847,11 @@ TEST_CASE("http: a streaming handler that ignores the body; 100-continue is lazy
   CHECK(waited.find("100 Continue") == std::string::npos);
   CHECK(waited.find("ignored") != std::string::npos);
   CHECK(waited.find("Connection: close") != std::string::npos);
-  // One that reads gets the 100 first.
+}
+
+TEST_CASE("http: with 100-continue a handler that reads gets the 100 sent first") {
+  sfixture f;
+  f.cfg.limits.max_body = 1 << 20;
   std::string go;
   REQUIRE(f.run(exchange(
       f, "POST / HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nContent-Length: 2\r\n\r\n", &go)));
@@ -1220,7 +1239,7 @@ task<void> slow_client(sim::stream& client, lease l, std::size_t* got, bool* eof
 }
 } // namespace
 
-TEST_CASE("http: a read whose deadline cannot be armed fails; a slow sender is not kept") {
+TEST_CASE("http: a head read whose deadline cannot be armed fails, so a slow sender is dropped") {
   // With the timer heap full, the head deadline used to be skipped silently: a client that
   // sent half a head held its connection for ever. The read now fails and is counted.
   fixture f;
