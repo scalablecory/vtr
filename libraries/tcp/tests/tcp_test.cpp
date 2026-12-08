@@ -916,6 +916,51 @@ TEST_CASE("tcp: reno growth and recovery inflation stop at the cap and never wra
   CHECK_EQ(r.window(), 1u << 30);
 }
 
+TEST_CASE("tcp: a partial ACK deflates cwnd and retransmits the next hole (RFC 6582 3.2)") {
+  harness h(test_config(), test_config(), 8192, 32768, 32768);
+  h.connect();
+  const auto d = pattern(10000, 13);
+  REQUIRE(h.c[0].write(d) == d.size());
+  std::vector<tcp::outgoing> segs;
+  while (auto o = h.c[0].next_output(h.now))
+    segs.push_back(*o);
+  REQUIRE(segs.size() == 10u); // the initial window; segments 0 and 4 are lost
+  const std::uint16_t wnd = h.last[1].window;
+  const tcp::seq first = segs[0].seg.sequence;
+  for (int i = 0; i < 3; ++i)
+    peer_ack(h, first, wnd);
+  REQUIRE(h.c[0].stats().fast_retransmits == 1u);
+  auto rtx = h.c[0].next_output(h.now);
+  REQUIRE(rtx.has_value());
+  CHECK(rtx->seg.sequence == first);
+  for (int i = 0; i < 5; ++i) // segments 5 to 9 arrive after 1 to 3: dup ACKs inflate
+    peer_ack(h, first, wnd);
+  while (h.c[0].next_output(h.now)) {
+  }
+  const std::uint32_t before = h.c[0].cwnd();
+  CHECK_EQ(before, 5000u + 3000u + 5000u); // ssthresh + 3 SMSS + one SMSS per dup ACK
+  // The retransmission fills hole 0: the ACK covers segments 0 to 3 (4000 bytes) and
+  // stops at the second hole, below `recover`.
+  peer_ack(h, segs[4].seg.sequence, wnd);
+  CHECK_EQ(h.c[0].cwnd(), before - 4000u + 1000u);
+  auto next = h.c[0].next_output(h.now);
+  REQUIRE(next.has_value());
+  CHECK(next->seg.sequence == segs[4].seg.sequence);
+  CHECK(next->payload_length > 0u);
+}
+
+TEST_CASE("tcp: reno partial-ACK deflation adds back one SMSS and keeps at least one") {
+  tcp::reno r;
+  r.init(1000, 10);
+  r.on_triple_dup_ack(10000, 1000); // cwnd 8000
+  r.on_partial_ack(500, 1000);      // under one SMSS: no add-back
+  CHECK_EQ(r.window(), 7500u);
+  r.on_partial_ack(3000, 1000);
+  CHECK_EQ(r.window(), 5500u);
+  r.on_partial_ack(100000, 1000);
+  CHECK_EQ(r.window(), 1000u);
+}
+
 TEST_CASE("tcp: duplicate ACKs below recover after a timeout start no fast retransmit (RFC 6582)") {
   harness h;
   h.connect();

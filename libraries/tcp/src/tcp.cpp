@@ -573,7 +573,8 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
         in_recovery_ = false;
         cc_.on_recovery_exit();
       } else {
-        retransmit_one_ = true; // NewReno partial ACK (RFC 6582)
+        retransmit_one_ = true; // NewReno partial ACK (RFC 6582 3.2 step 5)
+        cc_.on_partial_ack(acked, mss_);
       }
     } else if (acked > 0 && cwnd_limited) {
       cc_.on_ack(acked, mss_, max_snd_wnd_);

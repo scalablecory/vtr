@@ -166,6 +166,7 @@ concept congestion_controller = requires(C& c, std::uint32_t n, std::uint32_t ms
   c.on_ack(n, mss, n);
   c.on_triple_dup_ack(n, mss);      // n = flight size; enters fast recovery
   c.on_dup_ack_in_recovery(mss, n); // inflate, up to `cap` bytes
+  c.on_partial_ack(n, mss);         // n new bytes acknowledged below `recover`, in recovery
   c.on_recovery_exit();             // new ACK ended recovery
   c.on_timeout(n, mss);             // n = flight size
   c.on_idle(n);                     // restart window n bytes after an idle period
@@ -187,6 +188,14 @@ public:
     cwnd_ = ssthresh_ + 3 * mss;
   }
   void on_dup_ack_in_recovery(std::uint32_t mss, std::uint32_t cap) noexcept { grow(mss, cap); }
+  // RFC 6582 3.2 step 5: deflate by the data acknowledged, then add back one SMSS if at
+  // least one SMSS was acknowledged; never below one SMSS.
+  void on_partial_ack(std::uint32_t n, std::uint32_t mss) noexcept {
+    cwnd_ = cwnd_ > n ? cwnd_ - n : 0;
+    if (n >= mss)
+      cwnd_ += mss;
+    cwnd_ = std::max(cwnd_, mss);
+  }
   void on_recovery_exit() noexcept { cwnd_ = ssthresh_; }
   void on_timeout(std::uint32_t flight, std::uint32_t mss) noexcept {
     ssthresh_ = std::max(flight / 2, 2 * mss);

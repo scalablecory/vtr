@@ -41,8 +41,10 @@ Confirmed or reasoned from the code; each needs its failing test before the fix.
       exceeds the peer's window anyway. `tcp_test` "cwnd stops growing at the peer's largest
       window", "an application-limited sender does not grow cwnd", "reno growth and recovery
       inflation stop at the cap and never wrap".
-- [ ] **tcp: NewReno partial ACK does not deflate cwnd** (`tcp.cpp:566-572`; RFC 6582 3.2
+- [x] **tcp: NewReno partial ACK does not deflate cwnd** (`tcp.cpp:566-572`; RFC 6582 3.2
       step 5). The matrix calls it "met more conservatively"; it leaves cwnd inflated.
+      Done 2026-12-07: `congestion_controller::on_partial_ack`; `tcp_test` "a partial ACK
+      deflates cwnd and retransmits the next hole (RFC 6582 3.2)" fails without it.
 - [ ] **tcp: bad ACK in SYN-RECEIVED is dropped without a reset** (`tcp.cpp:515-519`, a
       no-op `rst_now_ = false;`; RFC 9293 3.10.7.4).
 - [ ] **tcp: delayed-ACK "full-sized segment" is judged against the send MSS**, not the
