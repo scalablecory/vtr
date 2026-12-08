@@ -71,7 +71,11 @@ Separate library; nothing else depends on it except Linux composition roots.
   (about 4%), but provided buffers are the ring's, not the caller's lease, which the
   stream contract would have to allow; a registered descriptor 11284 to 12279 ns (no
   difference). Multishot accept: 14190 to 14715 ns per connection against 17559 to
-  18421 ns (about 20%: a single accept re-arms through the poll path each time).
+  18421 ns (about 20%: a single accept re-arms through the poll path each time). Not
+  adopted: at up to 1000 requests per connection (the HTTP server's default) that is
+  under 0.1% of request cost, and it needs a multi-completion slot kind and an accept
+  queue that takes connections faster than the backlog would hand them over. It pays for
+  a server without keep-alive.
   `write_owned` is an ordinary `MSG_WAITALL` send: the kernel still copies, the lease is
   just released after it.
 - IPv6 sockets, Unix sockets, files and block I/O.

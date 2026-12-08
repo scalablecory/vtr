@@ -476,7 +476,7 @@ lingering-close item in section 1.
       33 (executor stat `timers_armed`, new). The head copy stays: writing in place
       needs a counting pass, measured no faster. Sends keep one deadline each:
       `write_timeout` bounds each send. Numbers in the http README.
-- [ ] uring: `io_uring_enter` on every loop pass with an operation in flight
+- [x] uring: `io_uring_enter` on every loop pass with an operation in flight
       (`ring.cpp:262`); measure multishot accept and receive, provided buffers and
       registered descriptors, adopt what pays; accept always sets `TCP_NODELAY`, which
       skews the kernel-stack comparison (state it or make it the app's choice); TAP
@@ -488,7 +488,11 @@ lingering-close item in section 1.
       interface's MTU"); no vnet header, recorded with the arithmetic in the README.
       Measured (uring README): multishot receive about 4% (needs ring-owned buffers in
       the stream contract: not adopted), registered descriptors no difference, multishot
-      accept about 20% of server CPU per connection. Open: adopt multishot accept.
+      accept about 20% of server CPU per connection. Done 2026-12-08: multishot accept
+      not adopted either: at up to 1000 requests per connection (the M1 default) the
+      3.6 µs it saves per connection is under 0.1% of request cost, against a new
+      multi-completion slot kind and an eager accept queue that bypasses the kernel
+      backlog. It pays for a server without keep-alive; revisit for one.
 - [ ] allocators: `free_list_heap` free is O(n); off the hot path once frames are pooled,
       measured in case it is not.
 - [ ] virtio: one interrupt per received frame without event index, 128 frames per
