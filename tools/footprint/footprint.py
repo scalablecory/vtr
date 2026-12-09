@@ -92,7 +92,7 @@ NAMESPACES = {
     'estimation': r'vtr::estimation::', 'servo': r'vtr::servo::',
     'clocksim': r'vtr::clocksim::', 'gpsdo': r'vtr::gpsdo::', 'stability': r'vtr::stability::',
     'color': r'vtr::color::', 'ntp': r'vtr::ntp::', 'core-cache': r'vtr::core_cache::',
-    'machine': r'vtr::machine::', 'topology': r'vtr::topology::',
+    'machine': r'vtr::machine::', 'topology': r'vtr::topology::', 'regs': r'vtr::regs::',
     'uefi': r'vtr::uefi::', 'x86_64': r'vtr::x86_64::',
 }
 # Implementation components that share their contract's namespace.

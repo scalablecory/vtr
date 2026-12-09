@@ -14,7 +14,7 @@ Only the directories moved: target names (`vtr::<name>`) and include paths
 | `core/` | core, wide, fmath, linalg, buffer, pools, allocators, core-cache, coro, sync, time, telemetry, random |
 | `io/` | async-io, executor, simulation |
 | `net/` | ethernet, ip, udp, tcp, netstack, dhcp, mdns, http, ntp |
-| `platform/` | acpi, pci, topology, machine (firmware, bus and machine description; HAL concepts) |
+| `platform/` | acpi, pci, topology, machine, regs (firmware, bus and machine description; HAL concepts) |
 | `time/` | stability, timebase, robust, estimation, servo, clocksim, gpsdo (clock statistics, representation, estimation and control; NTP and PTP to come). Added by decision 0031, extended by 0032 |
 | `media/` | color (typed color spaces, conversion, differences, gamut mapping, pixel formats, Y'CbCr video signals, BT.2100 HDR; images to come). Added by decision 0033 |
 
@@ -73,6 +73,7 @@ first is the subset needed for M1.
 | `telemetry` | Metrics, tracing, diagnostics | 6 |
 | `topology`, `topology-linux` | CPU, cache, NUMA and device topology discovery | 7 |
 | `machine` | Machine-service concepts a HAL backend implements (DMA, MMIO, interrupts, console) | 7 |
+| `regs` | Typed device registers and fields with access policies; native, simulated and traced buses | 8 |
 | `collections` | Specialized queues, maps and rings | As needed |
 | `arch-x86`, `arch-arm`, `device-tree` | CPU, MMU and interrupt primitives; discovery | 8 |
 | `dns` | Codecs, client, caching resolver | 9 |

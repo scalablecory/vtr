@@ -1,0 +1,27 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-regs VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+
+vtr_library(NAME regs KIND portable HEADER_ONLY)
+vtr_test(NAME regs_test SOURCES tests/regs_test.cpp DEPS regs)
+vtr_benchmark(NAME regs_bench SOURCES benchmarks/regs_bench.cpp DEPS regs)
+vtr_example(NAME regs_example SOURCES examples/regs_example.cpp DEPS regs RUN FOOTPRINT regs)
+if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+  # An operation a register's access does not allow must not compile (case 0, every
+  # allowed operation, must). The diagnostic is the compiler's: a missing overload.
+  foreach(n 0 1 2 3 4 5 6 7 8)
+    add_test(NAME regs_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -DVTR_CASE=${n} -I${CMAKE_CURRENT_SOURCE_DIR}/include
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/regs_refused.cpp)
+    if(NOT n EQUAL 0)
+      set_tests_properties(regs_refused_${n} PROPERTIES WILL_FAIL TRUE)
+    endif()
+  endforeach()
+  # A statically selected write is the volatile store and nothing else (x86-64 code).
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    add_test(NAME regs_asm_check COMMAND Python3::Interpreter
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/asm_check.py ${CMAKE_CXX_COMPILER}
+      ${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/tests/asm_probe.cpp)
+  endif()
+endif()

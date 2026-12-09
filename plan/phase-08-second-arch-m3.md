@@ -141,7 +141,9 @@ Pi inventory (phase 13b) and serve every later driver:
       - errors per semantic layer, never raw controller bits;
       - optional capabilities (a timestamping MAC, checksum offload, multiqueue) as concept
         refinements, so a minimal device carries none of them.
-- [ ] Typed register library (portable): registers and fields with access policies
+- [x] (`libraries/platform/regs`, 0.1.0; `regs_asm_check` on GCC 14 and Clang 20;
+      partial: GIC and PL011 adoption lands with their drivers, benchmark numbers wait
+      for a quiet machine) Typed register library (portable): registers and fields with access policies
       (read-only, write-only, read-write, write-one-to-clear, write-one-to-set,
       read-to-clear, self-clearing; `modify()` on a write-one-to-clear register does not
       compile). Backends: native MMIO, simulated (side effects, FIFOs, interrupts, a fault
