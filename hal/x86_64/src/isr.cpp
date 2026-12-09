@@ -4,8 +4,8 @@
 // (they declare long double functions), so this file includes nothing beyond cpu.hpp and
 // vectors.hpp, and reaches the interrupt sink through its raw pending word.
 #include <cstdint>
-#include <vtr/platform/cpu.hpp>
-#include <vtr/platform/vectors.hpp>
+#include <vtr/x86_64/cpu.hpp>
+#include <vtr/x86_64/vectors.hpp>
 
 // 256 stubs, 16 bytes apart. Vectors with a CPU-pushed error code skip the dummy push.
 asm(R"(
@@ -63,7 +63,7 @@ vtr_isr_common:
   iretq
 )");
 
-namespace vtr::platform::detail {
+namespace vtr::x86_64::detail {
 
 // The interrupt_source's atomic pending word (set by set_interrupt_sink).
 std::uint64_t* irq_pending_word = nullptr;
@@ -99,4 +99,4 @@ extern "C" void vtr_isr_dispatch(interrupt_frame* f) noexcept {
   eoi();
 }
 
-} // namespace vtr::platform::detail
+} // namespace vtr::x86_64::detail

@@ -1,0 +1,95 @@
+# x86_64
+
+Status: experimental (0.1.0). Decisions 0018 (platform), 0021 (entropy), 0025 (HAL).
+
+The x86-64 machine backend: what the no-OS image needs from the CPU once the firmware has
+handed the machine over. Split out of `platforms/x86_64-uefi` (decision 0025); the
+platform is the composition root that calls it, and keeps its public names
+(`platform::tsc_clock` is `x86_64::tsc_clock`).
+
+- `include/vtr/x86_64/x86_64.hpp`: `setup_cpu` (GDT, TSS with three IST stacks, IDT,
+  identity paging with no-execute data and read-only rodata, x2APIC with the TSC-deadline
+  timer), `allow_execute`, the main stack and its guard; the TSC clock and calibration
+  (`reported_tsc_hz`: CPUID leaf 0x15, else KVM's pvclock parameters, MSR `0x4b564d01`,
+  read once and released; `calibrate_tsc(stall)` times a firmware delay otherwise); the
+  interrupt sink, MSI messages and self-IPIs (`apic_lines`), the idle source; `map_mmio`,
+  `identity_dma`, `uncached_mmio`; PCI configuration through ports; RDSEED/RDRAND
+  (`x86_rng`, `cpu_entropy`); the COM1 console (`print`, `format`, `serial_console`).
+  The machine services also satisfy the `machine` concepts (`dma_mapper`, `mmio_mapper`,
+  `interrupt_lines`, `console`).
+- `include/vtr/x86_64/cpu.hpp`: instruction wrappers (port I/O, MSRs, CPUID, `cli`/`sti`).
+- `include/vtr/x86_64/vectors.hpp`: interrupt vectors and the stub frame, shared with
+  `src/isr.cpp` (compiled with `-mgeneral-regs-only`, so it includes no libstdc++ header).
+- `include/vtr/x86_64/tsc_math.hpp`: tick and nanosecond conversions, and the tick a
+  timer deadline is armed for. The idle source checks, with interrupts off, whether the
+  one-shot timer already fired by comparing the TSC with the value it programmed. A soak
+  run found the earlier version idling 100 s past a 20 ms timer: the tick multiplier was
+  1e-6 short, so deadlines fired early by an amount growing with uptime, and an early fire
+  just before `cli` was mistaken for "not yet".
+
+The freestanding build compiles all of it. A hosted build on an x86-64 machine compiles
+only what runs unprivileged (CPUID, RDSEED, RDRAND) and the arithmetic, for the host tests
+and the example (`examples/entropy_example.cpp`: seeds a generator from the CPU, as the
+image does at boot).
+
+Untrusted input: none (CPU state; the firmware's memory map is validated by `uefi`)
+Footprint gate: `m1_footprint_uefi`
+
+## Ownership, interrupts, allocation
+
+After `setup_cpu` this owns the GDT, IDT and identity page tables, the x2APIC and its
+timer, and the serial port. Page tables come from a fixed pool of 32 in `.bss`; `map_mmio`
+maps a range uncached: a GiB page of its own where nothing is mapped, or uncached 4 KiB
+pages inside memory already mapped write-back (the low GiBs, where OVMF's 32-bit PCI window
+starts), so MMIO does not rely on the firmware's MTRRs. Exhausting the pool panics. DMA is
+identity mapped and assumed cache-coherent (`identity_dma::coherent`; true for x86-64 with
+virtio under QEMU; recorded for the hardware phases). Interrupt handlers do no work beyond
+acknowledging and marking an `interrupt_source`; the idle source wakes the executor, which
+runs the handoff in task context. Nothing allocates.
+
+The image runs on `main_stack_bytes` (256 KiB) in `.bss`, with an unmapped 4 KiB guard
+page below it. An overflow faults on the guard, and pushing that fault's frame faults
+again; the double fault runs on its own stack (IST 1), and the report says
+`vtr: stack overflow`. NMI and machine check also have their own 16 KiB stacks (IST 2 and
+3); those stacks have no guard pages. Page permissions: the identity map is 1 GiB pages,
+read-write and no-execute (EFER.NXE), except the image's text (read-execute) and rodata
+(read-only, CR0.WP set), mapped in 4 KiB pages from the `image_layout` the composition
+passes, and code `allow_execute` names. The null page and the stack guard are not mapped.
+An exception prints the vector, registers and, for a page fault, its kind (`null pointer
+dereference`, `write to a read-only page`, `execution of a no-execute page`, `stack
+overflow`), then panics through the composition's `vtr_panic_handler`.
+
+## Known hazards
+
+- The IST stacks have no guard pages: an NMI or machine-check handler that overflows
+  corrupts `.bss` silently. The handlers only print and panic.
+- `calibrate_tsc` without CPUID leaf 0x15 or KVM's clock relies on the firmware's `Stall`
+  accuracy.
+
+## Not supported
+
+More than one core (phase 7's multicore work adds application processors), xAPIC
+(x2APIC is required), a TSC that is not invariant (the platform warns; time may drift),
+an IOMMU, non-coherent DMA, legacy PIC or IO-APIC routing (the PICs are masked; devices
+use MSI), PCI configuration past 256 bytes (no ECAM), power management.
+
+## Verification
+
+- Host tests: `tsc_math_test` (tick and nanosecond conversions and deadline ticks over a
+  day of uptime at several frequencies), `x86_64_entropy_test` (this CPU's RDSEED/RDRAND
+  through the shared entropy contract).
+- Booted through `platforms/x86_64-uefi` (`kvm-x86_64` preset): `tick_demo_qemu` (timer,
+  self-IPI handoff), `entropy_contract_qemu`, `fault_demo_qemu`, `stack_overflow_qemu`,
+  `null_deref_qemu`, `write_text_qemu`, `exec_data_qemu`, `mmio_qemu`, `memory_qemu`, and
+  the M1 acceptance test `m1_uefi`.
+
+## Benchmarks
+
+2026-12-08, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads), clang 20 optimized
+(linux-clang), pinned to CPU 2, median of 5 runs, load average about 3.3
+(`tsc_math_bench`):
+
+| Benchmark | ns/op |
+|---|---|
+| TSC ticks to nanoseconds | 0.73 |
+| deadline to TSC tick | 3.72 |

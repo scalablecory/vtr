@@ -1,9 +1,9 @@
-// x86-64 instructions used by the platform and by drivers on it.
+// x86-64 instructions used by the machine setup, the platform and drivers on it.
 #pragma once
 
 #include <cstdint>
 
-namespace vtr::platform::cpu {
+namespace vtr::x86_64::cpu {
 
 inline void outb(std::uint16_t port, std::uint8_t v) noexcept {
   asm volatile("outb %0, %1" ::"a"(v), "Nd"(port));
@@ -56,4 +56,4 @@ inline std::uint64_t read_cr2() noexcept {
 }
 inline void pause() noexcept { asm volatile("pause"); }
 
-} // namespace vtr::platform::cpu
+} // namespace vtr::x86_64::cpu

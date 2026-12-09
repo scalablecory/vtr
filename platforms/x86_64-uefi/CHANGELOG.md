@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased (phase 7)
 
+- Split (decision 0025): the CPU code went to `hal/x86_64`, the firmware code to `hal/uefi`; this is the composition root (`efi_main`, memory provider and heap, runtime, `finish`). `platform.hpp` keeps every public name. A fatal exception now ends through the panic handler, so its report gains a `vtr panic: fatal CPU exception` line before the exit (status 35, as before).
 - Fix: `map_mmio` left a range inside a GiB already mapped write-back (the low GiBs, RAM) write-back, relying on the firmware's MTRRs; its pages are now mapped uncached at 4 KiB granularity. `detail::page_uncached` added for tests.
 - The machine concepts (decision 0025): `identity_dma` declares `coherent`; `uncached_mmio`, `apic_lines` and `serial_console` wrap `map_mmio`, `msi_for_line` with `set_interrupt_sink`, and `print`; `msi_message` is `machine::msi_message`.
 - Fix: after a failed ExitBootServices the retry could call FreePool and AllocatePool, which UEFI 2.10 7.4 does not allow. The map buffer now has 32 descriptors of room and is never replaced after a failure (`exit_boot.hpp`, host test `exit_boot_test`).

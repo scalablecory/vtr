@@ -4,11 +4,11 @@ build manifest that lacks one of the things a release needs.
 
     tools/check-release/check_release.py build/linux-gcc [--only NAME ...]
 
-For each component of kind portable, driver or hosted, and each directory under platforms/
+For each component of kind portable, driver, hosted or machine, and each directory under platforms/
 (a QEMU test counts as a test, a bootable image as the example), it checks:
   standalone   its CMakeLists.txt is a project of its own (tools/ci.sh standalone builds it)
   tests        a vtr_test
-  benchmark    a vtr_benchmark
+  benchmark    a vtr_benchmark (for a platform, also an image named *_bench timed in the guest)
   example      a vtr_example (a standalone use of the library)
   fuzz         a vtr_fuzz, when the README declares untrusted input
   readme       README.md with a "Status: <level> (<version>)" line (level experimental,
@@ -35,7 +35,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-KINDS = ('portable', 'driver', 'hosted', 'platform')
+KINDS = ('portable', 'driver', 'hosted', 'machine', 'platform')
 
 
 def registered_tests():
@@ -60,7 +60,10 @@ def check(comp, tests):
                       (('vtr_example', 'vtr_uefi_image') if platform else ('vtr_example',),
                        'example')):
         if not any(fn + '(' in cm for fn in fns):
-            missing.append(what)
+            # A platform's benchmark may be an image timed in the guest (runtime_bench).
+            if not (platform and what == 'benchmark' and
+                    re.search(r'vtr_uefi_image\(NAME \w+_bench\b', cm)):
+                missing.append(what)
     readme = d / 'README.md'
     if not readme.exists():
         return missing + ['README.md']

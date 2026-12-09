@@ -2,30 +2,29 @@
 
 Status: preview (0.3.0). Decision 0018.
 
-The no-OS platform for the M1 target: x86-64 under UEFI (QEMU/KVM q35 with OVMF). It takes
-the firmware handoff, exits boot services and runs one core with its own GDT, IDT, identity
-page tables, x2APIC and TSC-deadline timer, then calls `vtr::platform::app_main()`. The TSC
-frequency comes from CPUID leaf 0x15, else from KVM's pvclock parameters (MSR
-`0x4b564d01`, read once and released), else from timing firmware `Stall()`. The boot line
-gives each stage: on QEMU/KVM the platform takes about 11 ms.
+The no-OS platform for the M1 target: x86-64 under UEFI (QEMU/KVM q35 with OVMF). Since
+decision 0025 it is the composition root only: the CPU is `hal/x86_64` (GDT, IDT, identity
+page tables, x2APIC, TSC-deadline timer, COM1, RDSEED/RDRAND, MMIO), the firmware
+`hal/uefi` (ExitBootServices, the memory map, the RSDP, reset). It takes the firmware
+handoff, calibrates the TSC (through `x86_64::calibrate_tsc`, with firmware `Stall()` as
+the fallback), exits boot services, sets up the CPU and memory, then calls
+`vtr::platform::app_main()`. The boot line gives each stage: on QEMU/KVM the platform
+takes about 11 ms.
 
-- `include/vtr/platform/platform.hpp`: clock, idle source, interrupt sink and MSI messages,
-  MMIO mapping, identity DMA, PCI port config access, memory provider, serial console,
-  boot timing, `finish()`.
-- `include/vtr/platform/cpu.hpp`, `uefi.hpp`: instruction wrappers and UEFI definitions.
-- `include/vtr/platform/tsc_math.hpp`: tick and nanosecond conversions, and the tick a
-  timer deadline is armed for (host test `tsc_math_test`). The idle source checks, with
-  interrupts off, whether the one-shot timer already fired by comparing the TSC with the
-  value it programmed. A soak run found the earlier version idling 100 s past a 20 ms
-  timer: the tick multiplier was 1e-6 short, so deadlines fired early by an amount growing
-  with uptime, and an early fire just before `cli` was mistaken for "not yet".
+- `include/vtr/platform/platform.hpp`: the machine services under their platform names
+  (clock, idle source, interrupt sink and MSI messages, MMIO mapping, identity DMA, PCI
+  port config access, serial console, from `hal/x86_64`), the memory provider and heap
+  size, boot information and timing, `finish()`.
+- `src/entry.cpp`: `efi_main`, the boot order, the memory provider and heap, `finish()`.
+- `src/runtime.cpp`: `memcpy` and the other C functions, coroutine frame pools,
+  `vtr_panic_handler`, `std::terminate`.
 - `demo/tick_demo.cpp`: timer ticks plus a self-IPI interrupt handoff (`tick_demo_qemu`).
 - `demo/fault_demo.cpp`: exception reporting (`fault_demo_qemu`).
 - `smoke/boot_smoke.cpp`: the phase 0 do-nothing image.
 
 Images are built with `vtr_uefi_image()` and run with `vtr_qemu_test()`
 (`cmake/vtr-native.cmake`, `tools/test-runner/qemu_run.py`). Only the `kvm-x86_64` preset
-builds this directory; hosted presets build only its host tests.
+builds this directory; the host tests of its parts are in `hal/x86_64` and `hal/uefi`.
 
 Example: `demo/tick_demo.cpp` (timers and an interrupt handoff on the executor, booted by
 `tick_demo_qemu`); the M1 web app (`examples/web-app/uefi.cpp`) is the full composition.
@@ -35,15 +34,11 @@ Footprint gate: `m1_footprint_uefi`
 
 ## Ownership, interrupts, allocation
 
-The platform owns the machine after `ExitBootServices`: the GDT, IDT and identity page
-tables, the x2APIC and its timer, and the serial port. The firmware memory map is read
-into a pool buffer sized from the firmware's own answer plus 32 descriptors of room
-(`exit_boot.hpp`). It is replaced by a larger one only before ExitBootServices first
-fails: after a failure UEFI allows only GetMemoryMap and ExitBootServices (2.10 7.4), so a
-map that outgrows the room then is a panic. `map_mmio` maps a range uncached: a GiB page
-of its own where nothing is mapped, or uncached 4 KiB pages inside memory already mapped
-write-back (the low GiBs, where OVMF's 32-bit PCI window starts), so MMIO does not rely
-on the firmware's MTRRs. Every conventional region above 1 MiB, up to `memory_regions_max` (32,
+The platform owns the machine after `ExitBootServices`, through `hal/x86_64` (the CPU
+tables, the x2APIC and its timer, the serial port, `map_mmio`; its README has the details)
+and `hal/uefi` (the memory map, read into a pool buffer with 32 descriptors of room and
+never replaced after a failed ExitBootServices; a failure or a malformed map is a panic).
+Every conventional region above 1 MiB, up to `memory_regions_max` (32,
 the largest kept), goes to `platform::memory()`, a `region_provider` that compositions
 carve pools and DMA memory from, largest region first; nothing spans two regions. Its
 first allocation is the free-list heap, `heap_bytes` long: 16 MiB unless the composition
@@ -53,23 +48,14 @@ only a frame that fits no free block goes to the first-fit heap, counted
 (`default_frames()`, `platform_frames` in the web app's `/stats`). Exhaustion of both
 panics. DMA is identity
 mapped and assumed cache-coherent (true for x86-64 with virtio under QEMU; recorded for
-the hardware phases). Interrupt handlers do no work beyond acknowledging and marking an
-`interrupt_source`; the idle source wakes the executor, which runs the handoff in task
-context. Exceptions print the vector and registers and exit QEMU with a status.
+the hardware phases). Exceptions print the vector and registers, then panic: the runtime's
+`vtr_panic_handler` prints the message and `finish(1)` exits QEMU with status 35.
 
-Once the CPU tables are loaded the image leaves the firmware's stack for its own:
-`main_stack_bytes` (256 KiB) in `.bss`, with an unmapped 4 KiB guard page below it (the
-1 GiB page holding it is split down to 4 KiB pages). An overflow faults on the guard, and
-pushing that fault's frame faults again; the double fault runs on its own stack (IST 1, in
-a TSS), and the report says `vtr: stack overflow`. NMI and machine check also have their
-own 16 KiB stacks (IST 2 and 3); those stacks have no guard pages.
-
-Page permissions: the identity map is 1 GiB pages, read-write and no-execute (EFER.NXE),
-except the image's text (read-execute) and rodata (read-only, CR0.WP set so the kernel
-is held to it), which are mapped in 4 KiB pages, and the firmware's runtime-services code
-(executable, for ResetSystem). The null page and the stack guard are not mapped. A page
-fault is reported with its kind: `null pointer dereference`, `write to a read-only page`,
-`execution of a no-execute page` or `stack overflow`.
+Once the CPU tables are loaded the image leaves the firmware's stack for its own
+(`main_stack_bytes`, 256 KiB, with a guard page; `hal/x86_64`). The page permissions come
+from the image's sections (`linker.ld`: `__text_start`, `__rodata_start`, `__data_start`,
+passed to `x86_64::setup_cpu`), and the firmware's runtime-services code stays executable
+for ResetSystem.
 
 ## Not supported
 
@@ -88,24 +74,13 @@ console.
   forbidden access ends in a diagnosed #PF), `memory_qemu` (every region is used, the
   composition's heap size is honoured, the map came through a pool buffer), `mmio_qemu`
   (an MMIO range in a write-back GiB gets uncached pages, its neighbours stay cached).
-- Host test `exit_boot_test`: the ExitBootServices retry calls no pool service after a
-  failure, a map that outgrows its room then fails loudly, and the attempts are bounded.
-- Host test `tsc_math_test`: tick and nanosecond conversions and deadline ticks over a
-  day of uptime at several frequencies.
+- Host tests of its parts: `exit_boot_test`, `memory_map_test` and `memory_map_fuzz`
+  (`hal/uefi`), `tsc_math_test` and `x86_64_entropy_test` (`hal/x86_64`).
 - The M1 acceptance test (`m1_uefi`) and the 24-hour soak run the web app on it.
 
 ## Benchmarks
 
-2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
-optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
-machine is shared). Reproduce with `tools/bench/collect.py tsc_math_bench`.
-
-| Benchmark | ns/op |
-|---|---|
-| TSC ticks to nanoseconds | 0.7 |
-| deadline to TSC tick | 3.7 |
-
-The runtime's memory functions, timed in the guest (`runtime_bench` image, run by
+The clock arithmetic's numbers are in `hal/x86_64`'s README. The runtime's memory functions, timed in the guest (`runtime_bench` image, run by
 `runtime_bench_qemu`; the same machine under KVM, 2026-12-08, fastest of 5 rounds), against
 the versions they replaced: rep movsb at every size, `std; rep movsb` backward, and a
 bytewise memcmp. ns per call:

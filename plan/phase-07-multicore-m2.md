@@ -57,23 +57,31 @@ Organization (first, before the standalone releases fix package names and paths)
       item, as 0024 records). CMake, check.py, ci.sh, coverage and the skills find
       libraries by area; check-deps refuses a library outside an area or a hosted one
       outside `hosted/`. NTP has no directory yet; its area is set when it lands.
-- [ ] A compile-time hardware abstraction layer (`hal/`): every hardware-, hypervisor- or
+- [x] A compile-time hardware abstraction layer (`hal/`): every hardware-, hypervisor- or
       host-OS-specific implementation sits behind it, including `uring` and the Linux
       entropy source, the x86-64 UEFI platform, the drivers, and later the Raspberry Pi,
       RP2350, ESP32 and Hyper-V backends. Selection is static (concepts and composition,
       no virtual dispatch or runtime registry), so an unselected backend adds nothing.
       `uring` stays usable without the executor and HTTP without the native stack;
       `tools/check-deps` enforces that only `hal/` and the composition roots name
-      hardware APIs. Decision 0025 (accepted). Partial 2026-12-08: `hal/linux` (uring,
+      hardware APIs. Decision 0025 (accepted). Done 2026-12-08: `hal/linux` (uring,
       random-linux, allocators-hosted, topology-linux) and `hal/virtio` moved; the
       `machine` kind; check-deps refuses `hosted`/`driver`/`machine` components outside
       `hal/` and OS or hardware headers or inline assembly in libraries (checked with a
       temporary `<unistd.h>` and `asm` in a portable header). `libraries/platform/machine`
       (0.1.0): `dma_mapper` (with a `coherent` trait), `mmio_mapper`, `interrupt_lines`
-      (messages and sink registration), `console`, and the list of every HAL concept in its README; virtio's `net_device`
-      and `pci_transport::probe` are constrained by them (and refuse a non-coherent
-      mapper); the UEFI platform implements all four and the M1 image uses them. Open:
-      `platforms/x86_64-uefi` split into `hal/x86_64` and `hal/uefi`.
+      (messages and sink registration), `console`, and the list of every HAL concept in
+      its README; virtio's `net_device` and `pci_transport::probe` are constrained by them
+      (and refuse a non-coherent mapper); the UEFI platform implements all four and the M1
+      image uses them. `platforms/x86_64-uefi` split: `hal/x86_64` (CPU, paging, x2APIC,
+      ISR, TSC, RDSEED/RDRAND, COM1, MMIO; its entropy instructions also run in a host
+      test, which under ASan found a missing early-clobber in the RDRAND/RDSEED asm) and
+      `hal/uefi` (tables, ExitBootServices, the memory map as functions with a host test
+      and `memory_map_fuzz`, now refusing a range past 2^64, ConOut as a console); the
+      platform is the composition root and keeps its public names. Every `kvm-x86_64`
+      QEMU test and `m1_uefi` pass; the gates of `x86_64`, `uefi` and `x86_64-uefi` pass
+      (a platform's gate now runs its QEMU tests). Adversarial review pending with the
+      phase's other libraries.
 - [ ] Address-family-generic endpoints in the I/O concepts (`io/concepts.hpp` names
       `ipv4_endpoint` today, so IPv6 in phase 9 would change every backend): settled here,
       before the standalone releases fix the API.

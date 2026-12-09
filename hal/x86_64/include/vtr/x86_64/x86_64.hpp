@@ -1,0 +1,180 @@
+// The x86-64 machine backend (decision 0025): CPU setup (GDT, IDT, TSS, identity paging),
+// the x2APIC with the TSC-deadline timer and MSI delivery, the TSC clock, RDSEED/RDRAND
+// entropy, the COM1 serial console, MMIO mappings and PCI configuration through ports.
+// It runs on one core, after the firmware has handed the machine over; a composition root
+// (platforms/x86_64-uefi) calls setup_cpu and supplies what this needs from the boot.
+#pragma once
+
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/core/panic.hpp>
+#include <vtr/exec/interrupt.hpp>
+#include <vtr/io/concepts.hpp>
+#include <vtr/machine/machine.hpp>
+#include <vtr/pci/pci.hpp>
+#include <vtr/random/hardware.hpp>
+#include <vtr/time/time.hpp>
+#include <vtr/x86_64/cpu.hpp>
+#include <vtr/x86_64/vectors.hpp>
+
+namespace vtr::x86_64 {
+
+// --- serial console (COM1) -------------------------------------------------------------
+void console_init() noexcept;
+void write(const char* s, std::size_t n) noexcept;
+void write(const char* s) noexcept;
+// printf subset: %d %i %u %x %X %s %c %p %%, with flags '0' '-', width, and l/ll/z.
+void print(const char* fmt, ...) noexcept __attribute__((format(printf, 1, 2)));
+void vprint(const char* fmt, va_list ap) noexcept;
+std::size_t format(char* out, std::size_t n, const char* fmt, ...) noexcept
+    __attribute__((format(printf, 3, 4)));
+std::size_t vformat(char* out, std::size_t n, const char* fmt, va_list ap) noexcept;
+// The serial console as a machine::console.
+struct serial_console {
+  void write(std::string_view s) noexcept { x86_64::write(s.data(), s.size()); }
+};
+static_assert(machine::console<serial_console>);
+
+// --- time ----------------------------------------------------------------------------------
+// Invariant TSC. Instant 0 is TSC 0 (VM power-on). Reads before set_tsc_frequency are 0.
+struct tsc_clock {
+  [[nodiscard]] time::instant now() const noexcept;
+};
+static_assert(time::clock<tsc_clock>);
+std::uint64_t tsc_hz() noexcept;
+void set_tsc_frequency(std::uint64_t hz) noexcept;
+std::uint64_t tsc_to_ns(std::uint64_t ticks) noexcept;
+// The TSC frequency the CPU (CPUID leaf 0x15) or KVM's paravirtual clock reports; 0 if
+// neither does.
+std::uint64_t reported_tsc_hz() noexcept;
+// The TSC frequency: reported_tsc_hz(), or else timed against `stall_us(10'000)` (a
+// firmware delay of that many microseconds), the shortest of three runs.
+template <class Stall>
+std::uint64_t calibrate_tsc(Stall&& stall_us) noexcept {
+  if (const std::uint64_t hz = reported_tsc_hz())
+    return hz;
+  std::uint64_t best = ~0ull;
+  for (int i = 0; i < 3; ++i) {
+    const std::uint64_t t0 = cpu::rdtsc();
+    stall_us(std::uint64_t{10'000});
+    const std::uint64_t d = cpu::rdtsc() - t0;
+    best = d < best ? d : best;
+  }
+  return best * 100;
+}
+
+// --- entropy -------------------------------------------------------------------------------
+// The bare-metal entropy source: RDSEED (a conditioned entropy source, NIST SP 800-90B/C),
+// falling back to RDRAND (a DRBG reseeded from it) when RDSEED is absent or exhausted.
+// Health checks per 64-bit word: bounded retries (RDSEED 128, RDRAND 10, as Intel
+// recommends), a repetition-count test against the previous word, and rejection of the
+// all-zero and all-ones words some broken parts return with the carry flag set. fill()
+// returns false if no instruction exists or a check keeps failing; compositions treat that
+// as fatal at start-up. The policy is random::hardware_source (tested on the host with a
+// scripted fake); this supplies the instructions. Decision 0021. The instructions are
+// unprivileged, so this part also runs in a host process (x86_64_entropy_test).
+struct x86_rng {
+  static bool has_seed() noexcept; // CPUID.7.EBX[18]
+  static bool has_rand() noexcept; // CPUID.1.ECX[30]
+  static bool seed(std::uint64_t& v) noexcept;
+  static bool rand(std::uint64_t& v) noexcept;
+  static void pause() noexcept;
+};
+using cpu_entropy = random::hardware_source<x86_rng>;
+static_assert(random::entropy_source<cpu_entropy>);
+
+// --- machine setup -------------------------------------------------------------------------
+// The image's sections, from its linker script: text runs read-execute, rodata read-only,
+// everything from data on read-write and no-execute.
+struct image_layout {
+  std::uint64_t text_start = 0, rodata_start = 0, data_start = 0;
+};
+// After ExitBootServices, with interrupts off: loads the GDT, TSS and IDT, builds identity
+// page tables for the low 4 GiB and RAM up to `ram_end` (the top low GiB uncached), maps the
+// image's pages by `image`, unmaps the null page and the stack guard, and enables the
+// x2APIC. Panics if the CPU lacks 1 GiB pages, no-execute pages, the x2APIC or the
+// TSC-deadline timer.
+void setup_cpu(std::uint64_t ram_end, const image_layout& image) noexcept;
+// Lets [start, start + pages * 4 KiB) execute (firmware runtime-services code).
+void allow_execute(std::uint64_t start, std::uint64_t pages) noexcept;
+
+// --- stacks --------------------------------------------------------------------------------
+// After setup the image runs on a stack of its own in .bss, this size, with an unmapped
+// guard page below it: an overflow ends in "vtr: stack overflow" and a panic, not a triple
+// fault or silent corruption. Double faults, NMIs and machine checks run on separate
+// 16 KiB stacks.
+inline constexpr std::size_t main_stack_bytes = 256 * 1024;
+std::uint64_t main_stack_top() noexcept;
+
+// --- interrupts ----------------------------------------------------------------------------
+// timer_vector, msi_vector_base (line L of the interrupt sink is vector
+// msi_vector_base + L) and msi_lines are in vectors.hpp, shared with the interrupt entry.
+// Exceptions print a diagnosis and panic (vtr_panic_handler, the composition's).
+// Routes device interrupts to `sink` (lines 0..63). Call before enabling device interrupts.
+void set_interrupt_sink(exec::interrupt_source* sink) noexcept;
+using msi_message = machine::msi_message;
+// The MSI/MSI-X message that raises `line` on this core.
+msi_message msi_for_line(unsigned line) noexcept;
+// The same as a machine::interrupt_lines backend, for drivers generic over it.
+struct apic_lines {
+  [[nodiscard]] unsigned lines() const noexcept { return msi_lines; }
+  [[nodiscard]] msi_message message_for(unsigned line) const noexcept { return msi_for_line(line); }
+  void set_sink(exec::interrupt_source* s) noexcept { set_interrupt_sink(s); }
+};
+static_assert(machine::interrupt_lines<apic_lines, exec::interrupt_source>);
+// Raises `line` through the local APIC (a self-IPI): the same path a device MSI takes.
+void self_interrupt(unsigned line) noexcept;
+// Interrupts taken since boot.
+struct interrupt_counts {
+  std::uint64_t timer = 0, device = 0;
+};
+interrupt_counts interrupts_taken() noexcept;
+
+// The blocking event source for the run loop: arms the TSC deadline and halts until an
+// interrupt arrives. Returns at once if a device interrupt is already pending.
+class idle_source {
+public:
+  bool poll() noexcept { return false; }
+  void wait(time::instant deadline) noexcept;
+};
+static_assert(io::blocking_event_source<idle_source>);
+
+// --- memory and devices --------------------------------------------------------------------
+// Ensures [phys, phys+size) is mapped uncached and returns its (identity) address. A range
+// inside memory already mapped write-back (the low GiBs, RAM) gets its own uncached 4 KiB
+// pages; the rest of that memory stays write-back. Page tables come from a fixed pool of
+// 32 (a split takes one or two): exhausting it is a panic.
+volatile void* map_mmio(std::uint64_t phys, std::uint64_t size) noexcept;
+// Whether the page mapping `addr` is present and uncached (PCD): for tests.
+bool page_uncached(std::uint64_t addr) noexcept;
+// map_mmio as a machine::mmio_mapper.
+struct uncached_mmio {
+  volatile void* operator()(std::uint64_t phys, std::uint64_t size) const noexcept {
+    return map_mmio(phys, size);
+  }
+};
+static_assert(machine::mmio_mapper<uncached_mmio>);
+// Identity DMA: device address == virtual address. Assumes cache-coherent DMA (true for
+// x86-64 and virtio); recorded in decision 0018.
+struct identity_dma {
+  static constexpr bool coherent = true;
+  device_address map(const lease& l) noexcept {
+    return device_address{reinterpret_cast<std::uint64_t>(l.bytes().data())};
+  }
+  void unmap(const lease&) noexcept {}
+  static std::uint64_t address_of(const void* p) noexcept {
+    return reinterpret_cast<std::uint64_t>(p);
+  }
+};
+static_assert(machine::dma_mapper<identity_dma>);
+
+// PCI configuration through ports 0xcf8/0xcfc (enough for the first 256 bytes).
+struct port_config_access {
+  std::uint32_t read32(pci::address a, std::uint16_t off) noexcept;
+  void write32(pci::address a, std::uint16_t off, std::uint32_t v) noexcept;
+};
+
+} // namespace vtr::x86_64

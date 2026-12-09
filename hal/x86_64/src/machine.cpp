@@ -1,14 +1,13 @@
 // CPU and machine setup after ExitBootServices: GDT, IDT, identity paging, x2APIC with the
 // TSC-deadline timer, the TSC clock and the idle source.
 #include <algorithm>
-#include <vtr/platform/cpu.hpp>
-#include <vtr/platform/platform.hpp>
-#include <vtr/platform/tsc_math.hpp>
+#include <atomic>
+#include <vtr/x86_64/tsc_math.hpp>
+#include <vtr/x86_64/x86_64.hpp>
 
 extern "C" char vtr_isr_stubs[];
-extern "C" char __text_start[], __rodata_start[], __data_start[]; // linker.ld
 
-namespace vtr::platform::detail {
+namespace vtr::x86_64::detail {
 
 enum class page_fault_kind { null, stack_overflow, execute, write_read_only, other };
 
@@ -16,15 +15,57 @@ static_assert(msi_lines == exec::interrupt_source::max_lines,
               "isr.cpp sets one pending bit per MSI vector");
 exec::interrupt_source* irq_sink = nullptr;
 extern std::uint64_t* irq_pending_word;
+extern std::uint64_t timer_interrupts, device_interrupts;
 
 // --- clock ----------------------------------------------------------------------------------
 std::uint64_t tsc_frequency = 0;
 tsc_scale scale;
-void set_tsc_frequency(std::uint64_t hz) noexcept {
-  tsc_frequency = hz;
-  scale = tsc_scale::from_hz(hz);
+
+namespace {
+// KVM's paravirtual clock (pvclock, Linux Documentation/virt/kvm/x86/msr.rst): the
+// hypervisor publishes how it converts TSC ticks to nanoseconds, which gives the TSC
+// frequency without timing anything. 0 when not under KVM or without the feature.
+struct alignas(32) pvclock_time_info {
+  std::uint32_t version;
+  std::uint32_t pad0;
+  std::uint64_t tsc_timestamp;
+  std::uint64_t system_time;
+  std::uint32_t tsc_to_system_mul;
+  std::int8_t tsc_shift;
+  std::uint8_t flags;
+  std::uint8_t pad[2];
+};
+pvclock_time_info pvclock; // identity-mapped (the firmware's map or setup_cpu's)
+
+std::uint64_t kvmclock_tsc_hz() noexcept {
+  const auto sig = cpu::cpuid(0x40000000);
+  const bool kvm = sig.ebx == 0x4b4d564b && sig.ecx == 0x564b4d56 && sig.edx == 0x4d; // KVMKVMKVM
+  if (!kvm || sig.eax < 0x40000001 || !(cpu::cpuid(0x40000001).eax & (1u << 3)))
+    return 0; // no KVM_FEATURE_CLOCKSOURCE2
+  constexpr std::uint32_t msr_kvm_system_time_new = 0x4b564d01;
+  auto* p = static_cast<volatile pvclock_time_info*>(&pvclock);
+  p->version = 0;
+  cpu::wrmsr(msr_kvm_system_time_new, reinterpret_cast<std::uint64_t>(&pvclock) | 1);
+  std::uint32_t mul = 0;
+  std::int8_t shift = 0;
+  for (int tries = 0; tries < 1000; ++tries) { // updated before the guest runs again
+    const std::uint32_t v = p->version;
+    if (v == 0 || (v & 1))
+      continue;
+    mul = p->tsc_to_system_mul;
+    shift = p->tsc_shift;
+    if (p->version == v)
+      break;
+  }
+  cpu::wrmsr(msr_kvm_system_time_new, 0); // stop the updates: the page is not kept
+  if (mul == 0)
+    return 0;
+  // ns = ((ticks << shift) * mul) >> 32, so Hz = 1e9 * 2^32 / (mul << shift).
+  // 1e9 * 2^32 fits in 64 bits; no 128-bit division (none in this runtime).
+  const std::uint64_t base = (std::uint64_t{1'000'000'000} << 32) / mul;
+  return shift >= 0 ? base >> shift : base << -shift;
 }
-std::uint64_t tsc_to_ns(std::uint64_t t) noexcept { return scale.to_ns(t); }
+} // namespace
 
 // --- GDT and IDT ------------------------------------------------------------------------------
 namespace {
@@ -186,15 +227,12 @@ void unmap_page(std::uint64_t addr) noexcept {
 alignas(4096) std::byte main_stack[4096 + main_stack_bytes];
 } // namespace
 
-std::uint64_t main_stack_top() noexcept {
-  return reinterpret_cast<std::uint64_t>(main_stack + sizeof main_stack);
-}
 bool in_stack_guard(std::uint64_t addr) noexcept {
   const auto g = reinterpret_cast<std::uint64_t>(main_stack);
   return addr >= g && addr < g + 4096;
 }
 
-void setup_paging(std::uint64_t ram_end) noexcept {
+void setup_paging(std::uint64_t ram_end, const image_layout& image) noexcept {
   const auto ext = cpu::cpuid(0x80000001).edx;
   if (!(ext & (1u << 26)))
     panic("CPU lacks 1 GiB pages");
@@ -209,11 +247,9 @@ void setup_paging(std::uint64_t ram_end) noexcept {
     map_gib(g, false);
   // The image: text read-execute, rodata read-only; data and bss keep read-write,
   // no-execute. The null page and the stack guard are not mapped at all.
-  for (auto a = reinterpret_cast<std::uint64_t>(__text_start);
-       a < reinterpret_cast<std::uint64_t>(__rodata_start); a += 4096)
+  for (std::uint64_t a = image.text_start; a < image.rodata_start; a += 4096)
     entry_4k(a) = a | pte_present;
-  for (auto a = reinterpret_cast<std::uint64_t>(__rodata_start);
-       a < reinterpret_cast<std::uint64_t>(__data_start); a += 4096)
+  for (std::uint64_t a = image.rodata_start; a < image.data_start; a += 4096)
     entry_4k(a) = a | pte_present | pte_nx;
   unmap_page(0);
   unmap_page(reinterpret_cast<std::uint64_t>(main_stack));
@@ -222,16 +258,6 @@ void setup_paging(std::uint64_t ram_end) noexcept {
   std::uint64_t cr0 = 0;
   asm volatile("mov %%cr0, %0" : "=r"(cr0));
   asm volatile("mov %0, %%cr0" ::"r"(cr0 | (1u << 16)) : "memory");
-}
-
-// Firmware runtime services stay callable (ResetSystem on hardware without the QEMU exit
-// port): their code pages may execute. Read-write, as the firmware expects of them.
-void allow_execute(std::uint64_t start, std::uint64_t pages) noexcept {
-  for (std::uint64_t i = 0; i < pages; ++i) {
-    const std::uint64_t a = start + (i << 12);
-    entry_4k(a) &= ~pte_nx;
-    asm volatile("invlpg (%0)" ::"r"(a) : "memory");
-  }
 }
 
 page_fault_kind classify_page_fault(std::uint64_t error, std::uint64_t cr2) noexcept {
@@ -269,14 +295,6 @@ void setup_apic() noexcept {
   cpu::wrmsr(x2apic_lvt_timer, timer_vector | (2u << 17)); // TSC-deadline mode
 }
 
-void setup_cpu(std::uint64_t ram_end) noexcept {
-  load_gdt();
-  load_tss();
-  load_idt();
-  setup_paging(ram_end);
-  setup_apic();
-}
-
 [[noreturn]] void fatal_exception(const interrupt_frame& f, std::uint64_t cr2) noexcept {
   static const char* const names[32] = {"#DE", "#DB", "NMI", "#BP", "#OF", "#BR", "#UD", "#NM",
                                         "#DF", "?",   "#TS", "#NP", "#SS", "#GP", "#PF", "?",
@@ -310,17 +328,55 @@ void setup_cpu(std::uint64_t ram_end) noexcept {
         static_cast<unsigned long long>(f.vector), n, static_cast<unsigned long long>(f.error),
         static_cast<unsigned long long>(f.rip), static_cast<unsigned long long>(f.rsp),
         static_cast<unsigned long long>(cr2));
-  finish(1);
+  panic("fatal CPU exception");
 }
 
-} // namespace vtr::platform::detail
+} // namespace vtr::x86_64::detail
 
-namespace vtr::platform {
+namespace vtr::x86_64 {
+
+void setup_cpu(std::uint64_t ram_end, const image_layout& image) noexcept {
+  detail::load_gdt();
+  detail::load_tss();
+  detail::load_idt();
+  detail::setup_paging(ram_end, image);
+  detail::setup_apic();
+}
+
+// Firmware runtime services stay callable (ResetSystem on hardware without the QEMU exit
+// port): their code pages may execute. Read-write, as the firmware expects of them.
+void allow_execute(std::uint64_t start, std::uint64_t pages) noexcept {
+  for (std::uint64_t i = 0; i < pages; ++i) {
+    const std::uint64_t a = start + (i << 12);
+    detail::entry_4k(a) &= ~detail::pte_nx;
+    asm volatile("invlpg (%0)" ::"r"(a) : "memory");
+  }
+}
+
+std::uint64_t main_stack_top() noexcept {
+  return reinterpret_cast<std::uint64_t>(detail::main_stack + sizeof detail::main_stack);
+}
 
 time::instant tsc_clock::now() const noexcept {
-  return time::instant{static_cast<std::int64_t>(detail::tsc_to_ns(cpu::rdtsc()))};
+  return time::instant{static_cast<std::int64_t>(tsc_to_ns(cpu::rdtsc()))};
 }
 std::uint64_t tsc_hz() noexcept { return detail::tsc_frequency; }
+void set_tsc_frequency(std::uint64_t hz) noexcept {
+  detail::tsc_frequency = hz;
+  detail::scale = tsc_scale::from_hz(hz);
+}
+std::uint64_t tsc_to_ns(std::uint64_t ticks) noexcept { return detail::scale.to_ns(ticks); }
+
+std::uint64_t reported_tsc_hz() noexcept {
+  const auto l15 = cpu::cpuid(0, 0).eax >= 0x15 ? cpu::cpuid(0x15) : cpu::cpuid_result{};
+  if (l15.eax && l15.ebx && l15.ecx)
+    return static_cast<std::uint64_t>(l15.ecx) * l15.ebx / l15.eax;
+  return detail::kvmclock_tsc_hz();
+}
+
+interrupt_counts interrupts_taken() noexcept {
+  return {detail::timer_interrupts, detail::device_interrupts};
+}
 
 void set_interrupt_sink(exec::interrupt_source* sink) noexcept {
   static_assert(sizeof(std::atomic<std::uint64_t>) == sizeof(std::uint64_t));
@@ -390,7 +446,7 @@ volatile void* map_mmio(std::uint64_t phys, std::uint64_t size) noexcept {
   return reinterpret_cast<volatile void*>(phys);
 }
 
-bool detail::page_uncached(std::uint64_t addr) noexcept {
+bool page_uncached(std::uint64_t addr) noexcept {
   const std::uint64_t e4 = detail::pml4[(addr >> 39) & 511];
   if (!(e4 & detail::pte_present))
     return false;
@@ -422,4 +478,4 @@ void port_config_access::write32(pci::address a, std::uint16_t off, std::uint32_
   cpu::outl(0xcfc, v);
 }
 
-} // namespace vtr::platform
+} // namespace vtr::x86_64

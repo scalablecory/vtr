@@ -18,12 +18,16 @@ only here.
 |---|---|---|
 | `linux/` | `uring` (io_uring sockets, TAP), `random-linux` (getrandom), `allocators-hosted` (mmap), `topology-linux` (sysfs) | hosted |
 | `virtio/` | the virtio driver: PCI transport, feature negotiation, net | driver |
+| `x86_64/` | CPU setup, paging, x2APIC and MSI, interrupt entry, TSC clock, RDSEED/RDRAND, COM1, MMIO, PCI port access | machine |
+| `uefi/` | UEFI tables, ExitBootServices, the memory map, the RSDP, ConOut, reset | machine |
+
+`platforms/x86_64-uefi` composes `x86_64` and `uefi` into a bootable image.
 
 Planned (phase numbers refer to [PLAN.md](../PLAN.md)):
 
 | Backend | Scope | Phase |
 |---|---|---|
-| `x86_64/`, `uefi/` | CPU, paging, APIC, interrupt entry, TSC; UEFI boot (from `platforms/x86_64-uefi`) | 7 |
+| `aarch64/` | CPU, paging, GIC, generic timer (reusing `uefi/`) | 8 |
 | `virtio/` | later blk | 12 |
 | `nvme` | Controller, queues, namespaces (QEMU's emulated device first) | 12 |
 | `vmbus` | Hyper-V VMBus, NetVSC, StorVSC | 13 |

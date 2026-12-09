@@ -323,14 +323,19 @@ def component_dir(name):
 
 
 def component_tests(preset, name):
-    """ctest tests whose binary is built in the component's directory: (name, binary)."""
+    """ctest tests whose binary is built in the component's directory: (name, binary). A
+    QEMU test runs a script; its image (an argument) is the binary, without the extension."""
     p = subprocess.run(['ctest', '--preset', preset, '--show-only=json-v1'], cwd=ROOT,
                        capture_output=True, text=True)
     if p.returncode != 0:
         return []
     prefix = os.path.join(ROOT, 'build', preset, 'vtr', name) + os.sep
-    return [(t['name'], t['command'][0]) for t in json.loads(p.stdout).get('tests', [])
-            if t.get('command') and t['command'][0].startswith(prefix)]
+    out = []
+    for t in json.loads(p.stdout).get('tests', []):
+        built = [a for a in t.get('command') or [] if a.startswith(prefix)]
+        if built:
+            out.append((t['name'], os.path.splitext(built[0])[0]))
+    return out
 
 
 def hosted_components():
@@ -360,7 +365,11 @@ def cmd_gate(args):
               % name)
         return 1
     ok = True
-    for preset in args.presets.split(','):
+    presets = args.presets
+    if presets is None:
+        # A platform's tests boot images; its parts' host tests are in hal/ (decision 0025).
+        presets = 'kvm-x86_64' if cdir.startswith('platforms/') else 'linux-gcc,linux-clang,linux-asan'
+    for preset in presets.split(','):
         if not ensure_configured(preset):
             ok = False
             continue
@@ -455,7 +464,8 @@ def main():
     lint.add_argument('files', nargs='*')
     g = sub.add_parser('gate', help='every new-library gate for one component')
     g.add_argument('component', help='directory name: tcp, async-io, virtio')
-    g.add_argument('--presets', default='linux-gcc,linux-clang,linux-asan')
+    g.add_argument('--presets', default=None,
+                   help='default linux-gcc,linux-clang,linux-asan; kvm-x86_64 for a platform')
     g.add_argument('--base', help='lint files changed since this commit')
     ls = sub.add_parser('list', help='find test, test-case and header names')
     ls.add_argument('substr', nargs='?')

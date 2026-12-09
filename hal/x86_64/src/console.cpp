@@ -1,8 +1,7 @@
 // COM1 serial console and a small printf-style formatter.
-#include <vtr/platform/cpu.hpp>
-#include <vtr/platform/platform.hpp>
+#include <vtr/x86_64/x86_64.hpp>
 
-namespace vtr::platform {
+namespace vtr::x86_64 {
 namespace {
 constexpr std::uint16_t com1 = 0x3f8;
 bool serial_ready = false;
@@ -153,9 +152,7 @@ void run(sink& s, const char* f, va_list ap) noexcept {
 }
 } // namespace
 
-namespace detail {
 void console_init() noexcept { serial_init(); }
-} // namespace detail
 
 void write(const char* str, std::size_t n) noexcept {
   if (!serial_ready)
@@ -199,4 +196,4 @@ std::size_t format(char* out, std::size_t n, const char* fmt, ...) noexcept {
   return r;
 }
 
-} // namespace vtr::platform
+} // namespace vtr::x86_64

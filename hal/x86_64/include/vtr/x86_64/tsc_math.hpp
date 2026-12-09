@@ -5,7 +5,7 @@
 
 #include <cstdint>
 
-namespace vtr::platform::detail {
+namespace vtr::x86_64 {
 
 __extension__ using u128 = unsigned __int128; // GCC and Clang; -Wpedantic otherwise rejects it
 
@@ -39,4 +39,4 @@ struct tsc_scale {
   }
 };
 
-} // namespace vtr::platform::detail
+} // namespace vtr::x86_64

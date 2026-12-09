@@ -1,12 +1,12 @@
 // Interrupt vectors and the interrupt stub's frame layout: the one definition shared by
 // the interrupt entry (isr.cpp, compiled with -mgeneral-regs-only, which cannot include
-// libstdc++ headers beyond <cstdint>), the machine setup and platform.hpp. Include nothing
+// libstdc++ headers beyond <cstdint>), the machine setup and x86_64.hpp. Include nothing
 // else here.
 #pragma once
 
 #include <cstdint>
 
-namespace vtr::platform {
+namespace vtr::x86_64 {
 
 inline constexpr unsigned timer_vector = 32;
 // MSI vectors start here; line L of the interrupt sink is vector msi_vector_base + L.
@@ -30,4 +30,4 @@ static_assert(__builtin_offsetof(interrupt_frame, vector) == 15 * 8);
 static_assert(__builtin_offsetof(interrupt_frame, rip) == 17 * 8);
 } // namespace detail
 
-} // namespace vtr::platform
+} // namespace vtr::x86_64

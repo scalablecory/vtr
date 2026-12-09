@@ -1,10 +1,11 @@
-#include <vtr/platform/exit_boot.hpp>
 #include <vtr/testing/testing.hpp>
+#include <vtr/uefi/exit_boot.hpp>
 
 #include <cstring>
 #include <vector>
 
-using namespace vtr::platform;
+using namespace vtr;
+using namespace vtr::uefi;
 
 namespace {
 // A firmware whose memory map has `descriptors` entries of 48 bytes, gains one per pool

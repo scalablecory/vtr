@@ -4,7 +4,6 @@
 #include <new>
 #include <vtr/allocators/heap.hpp>
 #include <vtr/coro/frame.hpp>
-#include <vtr/platform/cpu.hpp>
 #include <vtr/platform/platform.hpp>
 
 namespace vtr::platform::detail {

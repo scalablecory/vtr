@@ -1,10 +1,10 @@
-// The few UEFI definitions the platform uses (UEFI 2.10). Function pointers use the
-// Microsoft x64 calling convention.
+// The few UEFI definitions vtr uses (UEFI 2.10). Function pointers use the Microsoft x64
+// calling convention.
 #pragma once
 
 #include <cstdint>
 
-namespace vtr::platform::uefi {
+namespace vtr::uefi {
 
 #define VTR_EFIAPI __attribute__((ms_abi))
 using status = std::uint64_t;
@@ -101,6 +101,12 @@ struct configuration_table {
   void* table;
 };
 
+// EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL (UEFI 2.10 12.4), the members used here.
+struct simple_text_output {
+  void* reset;
+  status(VTR_EFIAPI* output_string)(simple_text_output* self, const char16_t* text);
+};
+
 struct system_table {
   table_header hdr;
   char16_t* firmware_vendor;
@@ -108,7 +114,7 @@ struct system_table {
   void* console_in_handle;
   void* con_in;
   void* console_out_handle;
-  void* con_out;
+  simple_text_output* con_out;
   void* standard_error_handle;
   void* std_err;
   runtime_services* runtime;
@@ -117,4 +123,13 @@ struct system_table {
   configuration_table* configuration;
 };
 
-} // namespace vtr::platform::uefi
+// The ACPI 2.0+ RSDP from the configuration tables; 0 if the firmware publishes none.
+inline std::uint64_t find_rsdp(const system_table& st) noexcept {
+  std::uint64_t rsdp = 0;
+  for (std::uint64_t i = 0; i < st.table_entries; ++i)
+    if (st.configuration[i].vendor == acpi20_table)
+      rsdp = reinterpret_cast<std::uint64_t>(st.configuration[i].table);
+  return rsdp;
+}
+
+} // namespace vtr::uefi

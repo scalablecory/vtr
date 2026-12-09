@@ -1,0 +1,68 @@
+# uefi
+
+Status: experimental (0.1.0). Decisions 0018 (platform), 0025 (HAL).
+
+The firmware side of booting under UEFI (2.10), header only and architecture-neutral, so
+an aarch64 platform can reuse it. Split out of `platforms/x86_64-uefi` (decision 0025).
+
+- `include/vtr/uefi/uefi.hpp`: the tables and calls used (boot services: memory map, pool,
+  ExitBootServices, Stall; runtime services: ResetSystem; the system and configuration
+  tables), with `find_rsdp` for the ACPI 2.0 RSDP.
+- `include/vtr/uefi/exit_boot.hpp`: `exit_boot_services(fw)`, the retry rules, over a
+  `Firmware` the host test scripts; `boot_firmware` is the real one. The map buffer comes
+  from the pool with 32 descriptors of room and is replaced only before the first failed
+  ExitBootServices: after that UEFI allows only GetMemoryMap and ExitBootServices (7.4),
+  so a map that outgrows the room is an error. At most 8 attempts.
+- `include/vtr/uefi/memory_map.hpp`: `validate` (well-formed descriptors, the end of RAM,
+  conventional totals) and `select_conventional<N>` (the largest N conventional regions
+  above a floor, largest first, with a count of those left out).
+- `include/vtr/uefi/console.hpp`: `firmware_console`, ConOut as a `machine::console`,
+  until ExitBootServices.
+
+Example: `examples/memory_map_example.cpp` reads an OVMF-shaped map the way the platform
+does at boot.
+
+Untrusted input: the firmware's memory map (`memory_map_fuzz`)
+Footprint gate: `m1_footprint_uefi`
+
+## Ownership, allocation
+
+`exit_boot_services` allocates the map buffer from the firmware pool (EfiLoaderData, which
+the image keeps); the result points into it. Everything else reads caller memory and
+allocates nothing. `memory_map::each` copies each descriptor out, so the buffer needs no
+alignment.
+
+## Limits
+
+`exit_boot_attempts` (8) and `exit_boot_slack_descriptors` (32). A descriptor may cover at
+most 2^40 pages; one ending at or past 2^64 is malformed. `select_conventional` keeps N
+regions (the platform uses 32).
+
+## Known hazards
+
+None known. `firmware_console` must not be used after ExitBootServices (the protocol is
+gone); nothing checks that.
+
+## Not supported
+
+Other boot services (protocols, events, file access), runtime services beyond
+ResetSystem (variables, time), Secure Boot, the graphics console, memory attributes
+tables.
+
+## Verification
+
+- `exit_boot_test`: the retry calls no pool service after a failure, a map that outgrows
+  its room then fails loudly, and the attempts are bounded.
+- `memory_map_test`: the end of RAM ignores MMIO, reserved and runtime-services ranges;
+  each malformation is refused (descriptor size, partial descriptor, too many pages,
+  unaligned start, a range past 2^64); regions are cut at the floor and the largest kept;
+  the firmware console converts newlines and non-ASCII and loses nothing across chunks.
+- `memory_map_fuzz`: arbitrary maps and descriptor sizes; checks that selection is
+  ordered, above the floor and within the validated total.
+- Booted: every `kvm-x86_64` QEMU test and `m1_uefi` go through it.
+
+## Benchmarks
+
+2026-12-08, Intel Core i7-4810MQ, clang 20 optimized, pinned to CPU 2, median of 5 runs,
+load average about 3.3 (`memory_map_bench`): validating a 300-descriptor map and selecting
+32 regions takes 3.6 µs, once per boot.

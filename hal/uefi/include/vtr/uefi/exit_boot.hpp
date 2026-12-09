@@ -1,12 +1,12 @@
 // Leaving the UEFI boot services (UEFI 2.10 7.4), separated from the firmware calls so the
-// retry rules are tested on the host. Header only, no platform code.
+// retry rules are tested on the host. Header only.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
-#include <vtr/platform/uefi.hpp>
+#include <vtr/uefi/uefi.hpp>
 
-namespace vtr::platform {
+namespace vtr::uefi {
 
 // ExitBootServices attempts before giving up (the map key changes whenever the firmware
 // allocates, so a few are normal).
@@ -77,4 +77,23 @@ exit_boot_result exit_boot_services(Firmware& fw) noexcept {
   }
 }
 
-} // namespace vtr::platform
+// The real firmware as exit_boot_services' `Firmware`: pool buffers are EfiLoaderData,
+// which stays the image's after ExitBootServices.
+struct boot_firmware {
+  boot_services* bs;
+  void* image;
+  status get_memory_map(std::uint64_t* size, std::byte* buf, std::uint64_t* key,
+                        std::uint64_t* dsize) {
+    std::uint32_t dver = 0;
+    return bs->get_memory_map(size, reinterpret_cast<memory_descriptor*>(buf), key, dsize, &dver);
+  }
+  std::byte* allocate(std::uint64_t bytes) {
+    void* p = nullptr;
+    return bs->allocate_pool(loader_data, bytes, &p) == success ? static_cast<std::byte*>(p)
+                                                                : nullptr;
+  }
+  void free(std::byte* p) { (void)bs->free_pool(p); }
+  status exit(std::uint64_t key) { return bs->exit_boot_services(image, key); }
+};
+
+} // namespace vtr::uefi

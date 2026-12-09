@@ -1,0 +1,20 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-x86-64 VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
+
+set(x86_64_deps core random time executor async-io buffer pci machine)
+if(VTR_FREESTANDING)
+  vtr_library(NAME x86_64 KIND machine DEPS ${x86_64_deps}
+    SOURCES src/machine.cpp src/isr.cpp src/console.cpp src/entropy.cpp)
+  set_source_files_properties(src/isr.cpp PROPERTIES COMPILE_OPTIONS -mgeneral-regs-only)
+  # Booted tests need a composition root: platforms/x86_64-uefi has them (mmio_qemu,
+  # fault_demo_qemu, the page-fault demos, entropy_contract_qemu, tick_demo_qemu).
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+  # On an x86-64 host: the clock arithmetic and the unprivileged instructions (CPUID,
+  # RDSEED, RDRAND). Nothing here touches privileged state.
+  vtr_library(NAME x86_64 KIND machine DEPS ${x86_64_deps} SOURCES src/entropy.cpp)
+  vtr_test(NAME tsc_math_test SOURCES tests/tsc_math_test.cpp DEPS x86_64)
+  vtr_test(NAME x86_64_entropy_test SOURCES tests/entropy_test.cpp DEPS x86_64 random)
+  vtr_benchmark(NAME tsc_math_bench SOURCES benchmarks/tsc_math_bench.cpp DEPS x86_64)
+  vtr_example(NAME x86_64_example SOURCES examples/entropy_example.cpp DEPS x86_64 RUN)
+endif()

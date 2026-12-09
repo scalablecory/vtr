@@ -1,8 +1,8 @@
 // Host test of the TSC conversions behind the bare-metal clock and timer.
-#include <vtr/platform/tsc_math.hpp>
 #include <vtr/testing/testing.hpp>
+#include <vtr/x86_64/tsc_math.hpp>
 
-using vtr::platform::detail::tsc_scale;
+using vtr::x86_64::tsc_scale;
 
 TEST_CASE("tsc: a deadline tick never reads before its deadline") {
   for (std::uint64_t hz : {1'000'000'000ull, 2'793'000'000ull, 2'800'123'457ull, 3'999'999'999ull,
