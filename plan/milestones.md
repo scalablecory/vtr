@@ -55,6 +55,12 @@ all of these hold:
 6. **Declared by Claude** (the owner's direction of 2026-12-08: Claude declares
    milestones; open items go to the next wave), after `tools/ci.sh all`.
 
+Declared by Claude on 2026-12-09, after the phase 7 adversarial review's findings were
+fixed or carried and `tools/ci.sh all` passed (14 stages, packages and release included).
+Carried to phase 8, not part of M2: the published comparison runs and the benchmark
+timings, which need a quiet machine (the machine was shared all through phase 7); ntpd
+interop and the RFC 4330 matrix; the review findings listed in phase 8.
+
 ## M1c definition
 
 M1b was declared on 2026-12-07 with every gate passing. A review of the code the same day
