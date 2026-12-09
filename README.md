@@ -6,8 +6,8 @@ composed into a self-contained application image that boots directly on a VM or 
 hardware, with no guest operating system.
 
 > **Status: preview.** Milestones M1, M1b and M1c (M1, hardened) are declared; libraries on
-> the M1 path are preview 0.3.0. Phase 7 (M2: library areas, a compile-time HAL,
-> multicore, standalone releases) is in progress. No API is final, nothing is
+> the M1 path are preview 0.4.0, released standalone for M2. Phase 7 (M2: library areas, a
+> compile-time HAL, multicore, standalone releases) is in progress. No API is final, nothing is
 > released or licensed yet, and no platform support is claimed beyond the tested ones. See [PLAN.md](PLAN.md) for status.
 
 ## The idea

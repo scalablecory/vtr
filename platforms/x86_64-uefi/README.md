@@ -1,6 +1,6 @@
 # x86_64-uefi
 
-Status: preview (0.3.0). Decision 0018.
+Status: preview (0.4.0). Decision 0018.
 
 The no-OS platform for the M1 target: x86-64 under UEFI (QEMU/KVM q35 with OVMF). Since
 decision 0025 it is the composition root only: the CPU is `hal/x86_64` (GDT, IDT, identity

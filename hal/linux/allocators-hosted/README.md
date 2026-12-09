@@ -1,6 +1,6 @@
 # allocators-hosted
 
-Status: preview (0.3.0). Linux only.
+Status: preview (0.4.0). Linux only.
 
 `vtr::alloc::mmap_provider` (`vtr/allocators_hosted/mmap_provider.hpp`): the Linux memory
 provider, anonymous private mappings with any power-of-two alignment, passing the provider

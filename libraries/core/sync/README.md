@@ -1,6 +1,6 @@
 # sync
 
-Status: preview (0.3.0).
+Status: preview (0.4.0).
 
 Asynchronous synchronization for one core: `event`, `semaphore`, `mutex` (may be held across
 `co_await`) and bounded `channel<T, N>`, in `vtr/sync/sync.hpp`.

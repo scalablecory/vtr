@@ -2,7 +2,10 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased (phase 7)
+## 0.4.0 (2026-12-09, milestone M2)
+
+- Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds.
+- Known hazards (README): window scaling without PAWS; ARP is unauthenticated.
 
 - Pay-for-use per protocol: TCP, reassembly and IGMP are reached through `stack::protocol_hooks`, chosen by `sized_stack<L>` from its limits, so a composition without connection, reassembly or group slots links none of their code (footprint gate `netstack_udp_only`). `stack_limits::groups` (default 4, was a fixed 4). Without TCP, a segment draws ICMP protocol unreachable.
 - Write options on `tcp_stream` (decision 0027): `flush` pushes what Nagle holds; `flush_and_shutdown_write` sends the data and the FIN in one segment. A write after a shutdown fails with `invalid_argument` (was `closed`).

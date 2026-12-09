@@ -2,7 +2,10 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased (phase 7)
+## 0.4.0 (2026-12-09, milestone M2)
+
+- Preview: meets the [M2 definition](../../plan/milestones.md#m2-definition); the M1c definition still holds.
+- Known hazards (README): DMA coherency is assumed; little-endian CPUs only; a device that never resets is fatal at shutdown.
 
 - Moved to `hal/virtio` (decision 0025). `net_device` takes a `machine::dma_mapper` and refuses one whose `coherent` is false; `pci_transport::probe` takes a `machine::mmio_mapper`; `set_msix` also takes a `machine::msi_message`.
 

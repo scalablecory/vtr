@@ -1,6 +1,6 @@
 # random-linux
 
-Status: preview (0.3.0).
+Status: preview (0.4.0).
 
 The Linux implementation of the `random` entropy-source abstraction:
 `random::getrandom_source` in `vtr/random/getrandom.hpp`, a wrapper over `getrandom(2)`

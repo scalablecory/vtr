@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(vtr-executor VERSION 0.3.0 LANGUAGES CXX)
+project(vtr-executor VERSION 0.4.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME executor KIND portable HEADER_ONLY DEPS core coro time async-io)

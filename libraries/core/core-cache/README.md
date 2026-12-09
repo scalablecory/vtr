@@ -19,7 +19,7 @@ A separate library from `allocators` so single-core users do not depend on `sync
 Example: `examples/core_cache_example.cpp` (core 1 frees core 0's blocks; core 0 collects and reuses them).
 
 Untrusted input: none
-Footprint gate: `core_cache_footprint`
+Footprint gate: `core-cache_footprint`
 
 ## Ownership, cancellation, allocation
 Each `cache` belongs to its core: only that core calls it. Blocks may be freed on any

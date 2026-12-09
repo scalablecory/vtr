@@ -2,7 +2,10 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased (phase 7)
+## 0.4.0 (2026-12-09, milestone M2)
+
+- Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds.
+- Known hazards (README): slow senders are bounded by time, not per peer; borrowed response fields; accept backoff with a full timer heap; the over-capacity 503 can arrive as a reset, beyond `lingering_rejections`; trailers on an unflushed stream are dropped.
 
 - `http::client` (`vtr/http/client.hpp`): requests with buffered heads, copied, owned or borrowed bodies, prepared requests (`prepared_request`); responses parsed by the new `response_parser` (`parse_response_trailers`), bodies read in pieces by length, chunked with trailers, or until close; deadlines on every read and send. Fuzz target `http_response_fuzz`.
 - Fewer sends per response: a forwarded body goes with its head in one send when they fit together; a streamed response's first owned buffer carries the head in its headroom; the last send of a response that closes the connection carries `flush_and_shutdown_write`. `response_stream::write_borrowed(span)` sends from the handler's memory.

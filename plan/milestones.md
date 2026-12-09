@@ -33,6 +33,28 @@ Out of scope for M1: IPv6, TLS, DNS-SD service advertisement, multicore, a secon
 architecture, HTTP client, storage, advanced io_uring features beyond what the three
 compositions need.
 
+## M2 definition
+
+Scale and standalone releases ([phase 7](phase-07-multicore-m2.md)). M2 is reached when
+all of these hold:
+
+1. **Multicore.** Executors run one per core with bounded cross-core messaging and
+   targeted wakeups (hosted; native bring-up is phase 8), and the single-core and M1
+   profiles did not grow (their footprint gates forbid the multicore pieces).
+2. **The HTTP/1.1 client** exists, with prepared headers and buffered requests and
+   responses; **an SNTP client and server** exist.
+3. **Standalone releases.** The M1-path libraries are released standalone as preview
+   0.4.0: each installs as a package a consumer builds against (`tools/ci.sh packages`),
+   passes its gates and `compliance.py check`, keeps the M1c definition, and its release
+   notes name every hazard its README lists (`tools/ci.sh release`).
+4. **Benchmarks against tuned alternatives** are harnessed and their results published
+   in `research/benchmarks/m2.md`, including where vtr loses.
+5. **Implemented means [rules.md](rules.md#what-implemented-means)**, and the
+   `adversarial-review` skill has been run in fresh sessions over what the phase added;
+   its findings are fixed with failing-first tests or carried to the next wave.
+6. **Declared by Claude** (the owner's direction of 2026-12-08: Claude declares
+   milestones; open items go to the next wave), after `tools/ci.sh all`.
+
 ## M1c definition
 
 M1b was declared on 2026-12-07 with every gate passing. A review of the code the same day

@@ -1,6 +1,6 @@
 # tcp
 
-Status: preview (0.3.0). Decisions 0019, 0022.
+Status: preview (0.4.0). Decisions 0019, 0022.
 
 TCP as a sans-I/O state machine (`vtr/tcp/tcp.hpp`): wrapping sequence numbers, segment
 codec (MSS and window scale options; a peer MSS below `config::min_mss`, 64, is raised

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(vtr-x86-64-uefi VERSION 0.3.0 LANGUAGES CXX)
+project(vtr-x86-64-uefi VERSION 0.4.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 # The composition root (decision 0025): the machine is hal/x86_64, the firmware hal/uefi;

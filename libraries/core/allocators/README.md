@@ -1,6 +1,6 @@
 # allocators
 
-Status: preview (0.3.0). Freestanding, header-only. Decision 0014.
+Status: preview (0.4.0). Freestanding, header-only. Decision 0014.
 
 - `vtr/allocators/provider.hpp`: `memory_provider` concept, `alloc_error`,
   `span_provider` (regions from one fixed span), `region_provider<N>` (from up to N spans,

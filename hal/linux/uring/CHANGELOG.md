@@ -2,7 +2,10 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased (phase 7)
+## 0.4.0 (2026-12-09, milestone M2)
+
+- Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds.
+- Known hazards (README): kernel failures are not injected in tests; a full submission queue delays cancels; a failed `write_owned` may have sent part of its lease; a `flush_and_shutdown_write` that failed leaves the stream refusing writes; on the `COOP_TASKRUN` fallback completions wait for the next enter; a zero-copy send cannot be canceled while the peer does not read.
 
 - `tcp_stream::set_zero_copy`: owned writes as `IORING_OP_SEND_ZC` (completing with the kernel's notification), off by default; `ring_stats::zero_copy_sends`.
 - `uring::doorbell` (eventfd read on the owner's ring, rung from any thread) for cross-core wakeups, and `tcp_options::reuse_port` (SO_REUSEPORT), for multicore compositions (decision 0029).

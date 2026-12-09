@@ -1,6 +1,6 @@
 # uring
 
-Status: preview (0.3.0). Linux only (hosted). Decision 0017.
+Status: preview (0.4.0). Linux only (hosted). Decision 0017.
 
 From-scratch io_uring backend: raw syscalls, no liburing.
 
@@ -92,6 +92,10 @@ awaiters and take none; `uring::connect` is one coroutine frame.
 - **On the `COOP_TASKRUN` fallback** (kernels before 6.1 lack `DEFER_TASKRUN`) `poll()`
   never enters the kernel, so completions arrive only when the thread next enters or
   returns from it.
+- **A zero-copy send cannot be canceled while the peer does not read** (opt-in,
+  `set_zero_copy`): its slot waits for the kernel's notification, which comes when the
+  bytes leave the socket, so a cancel or timeout does not end it (details under "Not
+  supported"); do not enable it toward untrusted peers.
 
 ## Pay-for-use
 Separate library; nothing else depends on it except Linux composition roots.

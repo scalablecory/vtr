@@ -258,11 +258,17 @@ Time
       with more fields than it can forward is refused. `partial: a HEAD response's
       Content-Length is not forwarded; only Content-Type of the response fields is`
       (phase 8's carried list).
-- [ ] Release each M1-path library standalone (packages, versioned changelogs). They
+- [x] Release each M1-path library standalone (packages, versioned changelogs). They
       meet the M1c definition ([milestones.md](milestones.md#m1c-definition)) before
       release, and the reorganization and the multicore additions must keep it met:
       `tools/check.py gate` and `tools/compliance/compliance.py check` pass for each, and
-      no README lists a known hazard the release notes do not.
+      no README lists a known hazard the release notes do not. Done 2026-12-09: the 27
+      M1-path components (libraries, HAL and the UEFI platform) at preview 0.4.0, each
+      CHANGELOG entry naming every README hazard (`check_release.py` enforces it from
+      0.4.0; the zero-copy hazard made a titled hazard to be named); packages installed
+      and consumed by `tools/ci.sh packages`; the M2 definition written in
+      [milestones.md](milestones.md#m2-definition). Phase 7's new libraries (`ntp`,
+      `core-cache`, `topology`, `timebase` ...) stay experimental 0.1.0.
 - [x] Multicore stress tests; model checking of wakeup registration and the queues.
       Done 2026-12-09: `sync_rings_test` runs the real ring and wake-flag code under an
       in-tree interleaving checker (`libraries/core/sync/tests/model.hpp`; every schedule

@@ -2,7 +2,10 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased (phase 7)
+## 0.4.0 (2026-12-09, milestone M2)
+
+- Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds.
+- Known hazards (README): none listed.
 
 - `metric` with a `kind` (counter or gauge); `counter` is now an alias of `metric`, so `{name, value}` still makes a counter. `gauge(name, value)`.
 - Text format version 1, documented as stable: a gauge line ends in ` gauge`; names outside `[a-z0-9_.]` are written with `_`; a cut line keeps its value and kind. `format_line`, `max_line`, `format_version`.

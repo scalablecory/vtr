@@ -2,7 +2,10 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased (phase 7)
+## 0.4.0 (2026-12-09, milestone M2)
+
+- Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds.
+- Known hazards (README): a zero window lasts as long as the peer answers; window scaling without PAWS; four out-of-order ranges, no SACK.
 
 - A queued FIN rides on the last data segment when the peer's window has room (one segment fewer per closed response), also on a timeout's resend. `connection::push()` (a flush: sends what Nagle holds, once) and `write_shut()`.
 

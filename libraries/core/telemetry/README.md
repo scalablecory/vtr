@@ -1,6 +1,6 @@
 # telemetry
 
-Status: preview (0.3.0).
+Status: preview (0.4.0).
 
 `vtr/telemetry/counters.hpp`: counters and gauges (`metric` with a `kind`), dumped as
 text lines through a caller-supplied sink, so a composition can print stack, DHCP, mDNS

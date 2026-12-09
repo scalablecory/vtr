@@ -1,6 +1,6 @@
 # executor
 
-Status: preview (0.3.0). Single core; multicore is phase 7 (decision 0016).
+Status: preview (0.4.0). Single core per executor; multicore runs one per core (decisions 0016, 0029).
 
 Cooperative coroutine execution for one core.
 
