@@ -23,6 +23,19 @@ inline void do_not_optimize(T const& v) {
 }
 inline void clobber() { asm volatile("" : : : "memory"); }
 
+// True during a `--quick` smoke run (ctest's `<name>_smoke`). A benchmark whose problem
+// size makes the smoke run slow picks a smaller size for it with `size()`, so the
+// measured size is not shrunk to fit the smoke timeout (review 2026-12-09, C-G6).
+inline bool& smoke_flag() {
+  static bool quick = false;
+  return quick;
+}
+inline bool smoke() { return smoke_flag(); }
+template <class T>
+inline T size(T smoke_size, T measured_size) {
+  return smoke() ? smoke_size : measured_size;
+}
+
 struct entry {
   std::string_view name;
   void (*fn)(std::uint64_t iterations);
@@ -60,6 +73,18 @@ inline void print_header(int cpu, int repeat) {
   else
     std::printf("# affinity: not pinned\n");
   std::printf("# ns/op: median of %d runs\n", repeat);
+  // The load when the run started, so every result carries how shared the machine was
+  // (tools/perf/lock.py refuses to start a measurement above its threshold).
+  if (std::FILE* f = std::fopen("/proc/loadavg", "r")) {
+    double one = 0, five = 0;
+    if (std::fscanf(f, "%lf %lf", &one, &five) == 2)
+      std::printf("# load average: %.2f (1 min), %.2f (5 min)\n", one, five);
+    std::fclose(f);
+  }
+  if (const char* held = std::getenv("VTR_PERF_LOCK"))
+    std::printf("# machine lock: %s\n", held);
+  else
+    std::printf("# machine lock: not held (run through tools/perf/lock.py to measure)\n");
 }
 
 inline double time_ns(const entry& e, std::uint64_t n) {
@@ -69,8 +94,8 @@ inline double time_ns(const entry& e, std::uint64_t n) {
   return std::chrono::duration<double, std::nano>(t1 - t0).count();
 }
 
-// Options: --quick (a smoke run: 1000 iterations, once), --repeat N (runs per benchmark,
-// default 5; the median is printed), --cpu K (pin to CPU K), --filter TEXT (only
+// Options: --quick (a smoke run: 1000 iterations, once, and `smoke()` true), --repeat N (runs per
+// benchmark, default 5; the median is printed), --cpu K (pin to CPU K), --filter TEXT (only
 // benchmarks whose name contains TEXT).
 inline int main(int argc, char** argv) {
   bool quick = false;
@@ -91,6 +116,7 @@ inline int main(int argc, char** argv) {
       return 2;
     }
   }
+  smoke_flag() = quick;
   if (quick || repeat < 1)
     repeat = 1;
   if (cpu >= 0) {

@@ -90,7 +90,7 @@ From the 2026-12-09 review (`plan/reviews/2026-12-09-s4-s6.md`; ids are its find
       file, footprint namespaces derived from the headers; `check-release` reading
       structured fields instead of README prose; `tools/release/bump.py` for version,
       README status and CHANGELOG across components (C-G11).
-- [ ] A machine lock for measurements (C-G7): `tools/perf/lock.py`, taken by
+- [x] A machine lock for measurements (C-G7): `tools/perf/lock.py`, taken by
       `tools/perf/ab.py` and the benchmark runner, refusing to measure while another
       session builds or the load is above a threshold, and recording the load with every
       result. Benchmark `--quick` (smoke) work separate from the measured sizes (C-G6).

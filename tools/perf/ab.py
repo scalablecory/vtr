@@ -12,8 +12,9 @@ output of the run is in build/perf/NAME.log. Run it in the background: three
 compositions at the defaults take about ten minutes.
 
 `diff` prints every measure of two saved runs side by side with the change in percent,
-marking changes beyond the threshold. The machine is shared, so a change under about 5%
-between single runs is noise; repeat a run before believing it (NAME-2, NAME-3).
+marking changes beyond the threshold. `run` measures under tools/perf/lock.py (waits for
+load below --max-load and no builds; refuses with exit 75 after --wait seconds). A change
+under about 5% between single runs is still noise; repeat a run before believing it.
 
 Typical use: `ab.py run base`, make the change, `ab.py run change`, `ab.py diff base
 change`, and put the diff table in the commit message or README.
@@ -25,6 +26,9 @@ import re
 import subprocess
 import sys
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lock  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 OUT = os.path.join(ROOT, 'build', 'perf')
@@ -73,8 +77,14 @@ def cmd_run(a):
         cmd += ['--only', a.only]
     log = os.path.join(OUT, a.name + '.log')
     start = time.time()
-    with open(log, 'w') as f:
-        st = subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT).returncode
+    # Built above; measured under the machine lock, which waits for a quiet machine.
+    try:
+        with lock.measuring('ab.py run ' + a.name, a.max_load, a.wait) as held, \
+                open(log, 'w') as f:
+            st = subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT).returncode
+    except lock.Busy as e:
+        print('[FAIL] perf run %s refused: %s' % (a.name, e))
+        return lock.EX_TEMPFAIL
     text = open(log, errors='replace').read()
     m = re.search(r'```json\n(.*?)\n```', text, re.S)
     if st != 0 or not m:
@@ -88,7 +98,7 @@ def cmd_run(a):
         'commit': git('rev-parse', '--short', 'HEAD'),
         'dirty': bool(git('status', '--porcelain', '--untracked-files=no')),
         'date': time.strftime('%Y-%m-%d %H:%M'),
-        'load': os.getloadavg()[0],
+        'load': max(held['load_start'], held['load_end']),
         'seconds': a.seconds,
         'repeat': a.repeat,
         'results': json.loads(m.group(1)),
@@ -168,6 +178,8 @@ def main():
     r.add_argument('--seconds', type=int, default=10)
     r.add_argument('--repeat', type=int, default=3)
     r.add_argument('--no-build', dest='build', action='store_false')
+    r.add_argument('--max-load', type=float, default=1.0)
+    r.add_argument('--wait', type=float, default=600)
     d = sub.add_parser('diff')
     d.add_argument('before')
     d.add_argument('after')

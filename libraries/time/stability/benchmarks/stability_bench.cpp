@@ -85,14 +85,15 @@ BENCHMARK("stability: push + order-2 holdover at 8 horizons, per sample", n) {
 
 // The batch estimators are O(N m): small records keep the smoke run (1000 iterations)
 // short; the cost per term is the time divided by (N - 3m + 1) 6m and (N - m) m / 2.
+// A smoke run (ctest) uses shorter records: it checks that the code runs, not its speed.
 BENCHMARK("stability: MTOTVAR m = 2 over 96 samples (1092 terms)", n) {
-  static const auto x = record(96);
+  static const auto x = record(vtr::bench::size<std::size_t>(24, 96));
   for (std::uint64_t i = 0; i < n; ++i)
     vtr::bench::do_not_optimize(mtotvar(x, 2, 1));
 }
 
 BENCHMARK("stability: Theo1 m = 16 over 256 samples (1920 terms)", n) {
-  static const auto x = record(256);
+  static const auto x = record(vtr::bench::size<std::size_t>(48, 256));
   for (std::uint64_t i = 0; i < n; ++i)
     vtr::bench::do_not_optimize(theo1(x, 16, 1));
 }
