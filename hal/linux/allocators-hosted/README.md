@@ -2,6 +2,9 @@
 
 Status: preview (0.4.0). Linux only.
 
+Names: target `vtr::allocators-hosted`, include `<vtr/allocators_hosted/...>`, namespace
+`vtr::alloc`: a backend of `allocators` (decision 0035).
+
 `vtr::alloc::mmap_provider` (`vtr/allocators_hosted/mmap_provider.hpp`): the Linux memory
 provider, anonymous private mappings with any power-of-two alignment, passing the provider
 contract of `allocators`. It is the hosted counterpart of the span provider a bare-metal

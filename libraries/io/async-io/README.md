@@ -3,6 +3,8 @@
 Status: preview (0.4.0). Freestanding, header-only. Contracts only: no backend, no
 scheduler. Decision 0011.
 
+Names: target `vtr::async-io`, include `<vtr/io/...>`, namespace `vtr::io` (decision 0035).
+
 Untrusted input: none
 Footprint gate: `async-io_footprint`
 

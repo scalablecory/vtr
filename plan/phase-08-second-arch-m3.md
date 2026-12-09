@@ -101,10 +101,11 @@ From the 2026-12-09 review (`plan/reviews/2026-12-09-s4-s6.md`; ids are its find
       parts; `ntp.hpp` into packet, client and server headers; `tcp_test`, `ipv4_test`,
       `http_test`, `mdns_test`, `dhcp_test` and `examples/web-app/sim.cpp` per group;
       section banners under 100 columns; `tests/README.md` matching the tree (C-O5).
-- [ ] Component names (C-O1, C-O2): a decision record on the seven components whose
+- [x] Component names (C-O1, C-O2): a decision record on the seven components whose
       target, include directory and namespace differ (`async-io`, `executor`,
       `simulation`, `netstack`, the three `hal/linux` ones) and on `core/time` beside the
-      `time` area: rename, or keep with `tools/check.py list` as the index.
+      `time` area: rename, or keep with `tools/check.py list` as the index. Decision
+      0035: kept; each README names its three; new components match.
 - [x] Decision status in one place (C-O7): the decision record and its index; READMEs,
       CHANGELOGs and the plan cite the decision without repeating its status. The rule
       is in `plan/rules.md`; the one README repeating a (stale) status fixed; every
@@ -115,8 +116,9 @@ From the 2026-12-09 review (`plan/reviews/2026-12-09-s4-s6.md`; ids are its find
       reverse proxy over the native stack (smuggling and splitting regressions end to
       end); NTP client and server over the native stack with delay asymmetry and a server
       stepping backwards.
-- [ ] `m1_sim_exhausted` under ASan takes 695 s of its 900 s timeout (L5.16): split it per
-      resource or shorten its runs.
+- [x] `m1_sim_exhausted` under ASan takes 695 s of its 900 s timeout (L5.16): split it per
+      resource or shorten its runs. Split: `m1_sim_exhausted_<resource>`, eleven tests of
+      300 s timeout each.
 - [x] A reference-tool environment for tests' reference generators (L5.2): mpmath and
       allantools pinned in `tools/reference/requirements.txt` with a setup script, and a
       decision record for them as development tools. Decision 0034: mpmath pinned;

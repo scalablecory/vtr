@@ -51,5 +51,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0032](0032-gpsdo-clock-architecture.md) | GPSDO clock architecture: hardware profile, numerics and estimator forms | accepted |
 | [0033](0033-color-library.md) | The color library and the `media` area | accepted |
 | [0034](0034-reference-tools.md) | Reference generators' third-party tools (pinned mpmath) | accepted |
+| [0035](0035-component-names.md) | Component names that differ from their include path and namespace: kept | accepted |
 
 Records are added to this index as they land.

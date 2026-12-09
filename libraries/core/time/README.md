@@ -2,6 +2,9 @@
 
 Status: preview (0.4.0).
 
+Names: target `vtr::time`, include `<vtr/time/...>`, namespace `vtr::time`; in `core`,
+not the `time` area (`libraries/time/`, the timekeeping algorithms; decision 0035).
+
 Monotonic time for every profile (decision 0015): `vtr::time::duration` and `instant`
 (signed nanoseconds, no `<chrono>`, freestanding), the `clock` concept, `clock_ref` for
 untemplated code, and `timer_heap`, a bounded intrusive min-heap of timer nodes.

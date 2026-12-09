@@ -3,6 +3,8 @@
 Status: preview (0.4.0). Hosted-only: portable code, but uses the standard library
 heap and containers.
 
+Names: target `vtr::simulation`, include `<vtr/sim/...>`, namespace `vtr::sim` (decision 0035).
+
 Deterministic simulation for tests:
 - `vtr/sim/world.hpp`: `world` (virtual clock, seeded `rng`, events ordered by time then
   insertion, trace hash for replay checks, `run(task)`), `virtual_clock`. A world is an

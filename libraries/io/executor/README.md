@@ -2,6 +2,8 @@
 
 Status: preview (0.4.0). Single core per executor; multicore runs one per core (decisions 0016, 0029).
 
+Names: target `vtr::executor`, include `<vtr/exec/...>`, namespace `vtr::exec` (decision 0035).
+
 Cooperative coroutine execution for one core.
 
 Untrusted input: none

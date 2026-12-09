@@ -2,6 +2,9 @@
 
 Status: preview (0.4.0).
 
+Names: target `vtr::random-linux`, include `<vtr/random/getrandom.hpp>`, namespace
+`vtr::random`: a backend of `random` (decision 0035).
+
 The Linux implementation of the `random` entropy-source abstraction:
 `random::getrandom_source` in `vtr/random/getrandom.hpp`, a wrapper over `getrandom(2)`
 with no flags (it blocks only until the kernel's pool is initialized, then never). Kept

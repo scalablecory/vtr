@@ -2,6 +2,9 @@
 
 Status: experimental (0.1.0).
 
+Names: target `vtr::topology-linux`, include `<vtr/topology/linux.hpp>`, namespace
+`vtr::topology::linux_sysfs`: a backend of `topology` (decision 0035).
+
 `vtr/topology/linux.hpp`: `linux_sysfs::discover(machine&)` fills a `topology::machine`
 from sysfs (`/sys/devices/system`): the online CPUs, each one's core and package, its
 caches (level, type, size, line size, sharing CPUs; identical caches recorded once) and
