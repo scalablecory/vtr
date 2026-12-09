@@ -13,7 +13,7 @@ Only the directories moved: target names (`vtr::<name>`) and include paths
 |---|---|
 | `core/` | core, wide, fmath, linalg, buffer, pools, allocators, coro, sync, time, telemetry, random |
 | `io/` | async-io, executor, simulation |
-| `net/` | ethernet, ip, udp, tcp, netstack, dhcp, mdns, http |
+| `net/` | ethernet, ip, udp, tcp, netstack, dhcp, mdns, http, ntp |
 | `platform/` | acpi, pci, topology, machine (firmware, bus and machine description; HAL concepts) |
 | `time/` | stability, timebase, robust, estimation, servo, clocksim, gpsdo (clock statistics, representation, estimation and control; NTP and PTP to come). Added by decision 0031, extended by 0032 (both proposed) |
 
@@ -66,6 +66,7 @@ first is the subset needed for M1.
 | `dhcp` | DHCPv4 client, later DHCPv6 | 4, 9 |
 | `mdns` | mDNS responder, later DNS-SD | 4, 9 |
 | `http` | HTTP/1.1, then HTTP/2 and HTTP/3, client and server | 5, 11 |
+| `ntp` | SNTP client and server on timebase's TAI time; full NTP later | 7, 13 |
 | `platform` | Composition root for bootable applications (today `platforms/x86_64-uefi`) | 3, 6 |
 | `telemetry` | Metrics, tracing, diagnostics | 6 |
 | `topology`, `topology-linux` | CPU, cache, NUMA and device topology discovery | 7 |

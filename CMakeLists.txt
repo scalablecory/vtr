@@ -4,7 +4,7 @@ include(cmake/vtr.cmake)
 
 # Every component is added through vtr_require so dependency order does not matter and
 # standalone builds use the same code path.
-set(VTR_PORTABLE_COMPONENTS core wide fmath linalg random coro time buffer pools allocators async-io executor sync pci acpi ethernet ip udp tcp netstack dhcp mdns http telemetry topology machine stability timebase robust estimation servo clocksim gpsdo)
+set(VTR_PORTABLE_COMPONENTS core wide fmath linalg random coro time buffer pools allocators async-io executor sync pci acpi ethernet ip udp tcp netstack dhcp mdns http ntp telemetry topology machine stability timebase robust estimation servo clocksim gpsdo)
 set(VTR_DRIVER_COMPONENTS virtio)
 set(VTR_HOSTED_COMPONENTS allocators-hosted random-linux simulation topology-linux uring)
 set(VTR_NATIVE_COMPONENTS x86_64 uefi x86_64-uefi)
@@ -56,6 +56,7 @@ if(VTR_BUILD_EXAMPLES)
   add_subdirectory(examples/web-app "${CMAKE_BINARY_DIR}/vtr/web-app")
   add_subdirectory(examples/hosted-http-client "${CMAKE_BINARY_DIR}/vtr/hosted-http-client")
   add_subdirectory(examples/reverse-proxy "${CMAKE_BINARY_DIR}/vtr/reverse-proxy")
+  add_subdirectory(examples/sntp-tool "${CMAKE_BINARY_DIR}/vtr/sntp-tool")
 endif()
 
 # Cross-library tests (tests/README.md).

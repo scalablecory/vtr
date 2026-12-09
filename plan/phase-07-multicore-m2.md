@@ -171,10 +171,18 @@ HTTP (with the client)
       recorded in the http README.
 
 Time
-- [ ] `ntp`: SNTP client and server (RFC 4330 behavior over the NTPv4 wire format,
+- [x] `ntp`: SNTP client and server (RFC 4330 behavior over the NTPv4 wire format,
       RFC 5905), with server-side rate limiting and KoD, fuzz target, simulated clock
       tests, and interop with chrony and ntpd in the network namespace lab. The full
-      NTP work is phase 13.
+      NTP work is phase 13. Done 2026-12-09 but for ntpd, which with the matrix and the
+      timings moved to phase 8's carried list (Claude's decision under the owner's
+      delegation for that session: ntpd needs a root install, chrony already covers both
+      directions). The adversarial review runs with the phase's batch. (`libraries/net/ntp`, 0.1.0, on the
+      merged `ntp-math` branch's `timebase` as that branch proposed: exact TAI time,
+      formats from its fixed-point pieces, eras by `unwrap`): client and server with
+      rate limiting and RATE kisses, `ntp_packet_fuzz`, simulated-clock tests
+      (`ntp_test`, 20 cases; the nonce check and 15 s floor each shown necessary), and
+      chrony 4.5 interop both ways (`ntp_interop_chrony`).
 
 - [ ] `uring`: batching policy, multishot accept and receive, provided-buffer pools,
       registered buffers and zero-copy send, each capability-negotiated with correct

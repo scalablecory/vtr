@@ -2,6 +2,17 @@
 
 Goal: flush out architecture and hosted assumptions using emulation only.
 
+Carried from phase 7 (open items, resolved in this wave; moved 2026-12-09 by Claude under
+the owner's delegation of decisions for that session)
+- [ ] `ntp`: interoperability with ntpd (ntpsec) in the namespace lab, as with chrony
+      (`ntp_interop_chrony`). ntpd is not installed on the development machine and
+      installing it needs root; chrony covers both directions meanwhile.
+- [ ] `ntp`: an RFC 4330 requirement matrix (`research/protocols/compliance/rfc4330.md`),
+      written by hand from the code and its tests.
+- [ ] Benchmark timings deferred while the machine was shared (2026-12-08 and -09):
+      `http_bench` (prepared against dynamic fields, sends per response), `ntp_bench`,
+      the `ntp-math` libraries' benchmarks; recorded in their READMEs on a quiet machine.
+
 - [ ] AArch64 on the QEMU `virt` machine: boot, device tree, GIC, generic timer, VirtIO.
       Attention to weak memory ordering and page-size variation.
 - [ ] `arch-x86`, `arch-arm` and `device-tree` factored out of what phases 3 and 8 wrote.
