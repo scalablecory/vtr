@@ -76,6 +76,15 @@ awaiters and take none; `uring::connect` is one coroutine frame.
   review).
 - **A failed `write_owned` may have sent part of its lease** (`MSG_WAITALL` cut short):
   close the stream rather than retry the write.
+- **A `flush_and_shutdown_write` that failed leaves the stream refusing writes**
+  (`invalid_argument`): the stream marks the shutdown when the write is issued, since a
+  stream may move while its write is in flight and the completion cannot reach it. The
+  send may have gone in part and the shutdown did not happen: close the stream. The
+  write is a whole-region send (`MSG_WAITALL`) with `IORING_OP_SHUTDOWN` linked after it
+  (`IOSQE_IO_LINK`); both SQEs carry the slot's key and the slot completes with the
+  second CQE. It needs two free SQEs (else `no_buffer_space`, nothing submitted) and
+  `IORING_OP_SHUTDOWN` (Linux 5.11; else `unsupported`). `flush` is `none`: the kernel
+  holds no bytes of ours.
 - **On the `COOP_TASKRUN` fallback** (kernels before 6.1 lack `DEFER_TASKRUN`) `poll()`
   never enters the kernel, so completions arrive only when the thread next enters or
   returns from it.

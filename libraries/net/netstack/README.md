@@ -64,6 +64,10 @@ in the connection and builds frames from it, retransmissions included, until the
 acknowledged it; at most eight leases or copied-write ranges are outstanding per connection
 (the writer waits beyond that), and closing or resetting the connection releases them. On
 the image this took chargen from 62-142 to 283-410 MB/s (2026-12-07, same machine).
+Write options (decision 0027): `flush` sends what Nagle's algorithm holds at once
+(`tcp::connection::push`); `flush_and_shutdown_write` queues the FIN before the data goes
+out, so a response and its FIN leave in one segment when the peer's window has room
+(`netstack_test` counts the frames: one, against two for a write then `shutdown_write()`).
 
 ## Cancellation
 All waits take tokens; canceled operations complete with `error::canceled`. Cancellation

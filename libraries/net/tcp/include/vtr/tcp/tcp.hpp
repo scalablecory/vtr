@@ -436,6 +436,12 @@ public:
   // not read past (RFC 9293 MUST-31/32: the application learns of it and how much remains).
   [[nodiscard]] std::optional<std::size_t> urgent_offset() const noexcept;
   void shutdown_write() noexcept;
+  // A flush (decision 0027): data Nagle's algorithm would hold goes at once, as with
+  // nodelay, until everything written so far has been sent. Sender SWS avoidance still
+  // applies (a small window does not get a tiny segment).
+  void push() noexcept { push_now_ = snd_nxt_ < data_end(); }
+  // shutdown_write() was called: no more writes.
+  [[nodiscard]] bool write_shut() const noexcept { return fin_queued_; }
   // Per-connection options that may change after reset (RFC 1122: Nagle off, keep-alive).
   void set_nodelay(bool on) noexcept { cfg_.nodelay = on; }
   void set_quickack(bool on) noexcept { cfg_.quickack = on; }
@@ -509,6 +515,7 @@ private:
   bool snd_urgent_ = false;
   bool fin_queued_ = false;
   bool fin_sent_ = false; // FIN occupies data_end() in sequence space once sent
+  bool push_now_ = false; // push(): send held data until SND.NXT reaches the end
   // receive sequence space
   seq irs_{}, rcv_nxt_{};
   std::uint32_t rcv_wnd_advertised_ = 0; // bytes, as the peer sees it

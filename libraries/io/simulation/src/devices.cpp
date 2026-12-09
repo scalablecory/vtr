@@ -29,6 +29,9 @@ void remove_id(std::deque<io::op_id>& q, io::op_id id) {
 // Streams
 
 namespace detail {
+struct stream_end;
+void serve_readers(stream_end& e);
+
 struct stream_end {
   io_backend* b = nullptr;
   stream_end* peer = nullptr;
@@ -40,6 +43,17 @@ struct stream_end {
   bool write_shut = false; // shutdown_write called
   instant last_delivery{}; // keeps deliveries to the peer in order
   std::uint64_t tag = 0;
+  stream::option_counts options;
+
+  // Schedules the peer's EOF after everything already scheduled for it.
+  void shut_write() {
+    write_shut = true;
+    stream_end* p = peer;
+    b->w().at(delivery_time(), [p] {
+      p->eof = true;
+      serve_readers(*p);
+    });
+  }
 
   instant delivery_time() {
     instant t = std::max(b->w().now() + cfg.latency, last_delivery);
@@ -86,8 +100,13 @@ std::pair<stream, stream> make_stream_pair(io_backend& b, stream_config cfg) {
 io::slot_awaiter<stream::read_ops> stream::read(vtr::lease l, io::cancel_token t) {
   return {*b_, std::move(l), e_, t};
 }
-io::slot_awaiter<stream::write_ops> stream::write(vtr::lease l, io::cancel_token t) {
-  return {*b_, std::move(l), e_, t};
+io::slot_awaiter<stream::write_ops> stream::write(vtr::lease l, io::cancel_token t,
+                                                  io::write_option o) {
+  return {*b_, std::move(l), {e_, o}, t};
+}
+
+stream::option_counts stream::write_options() const noexcept {
+  return e_ ? e_->options : option_counts{};
 }
 
 io::result<bool> stream::read_ops::submit(io_backend& b, table_type::slot& s,
@@ -126,13 +145,14 @@ stream::read_ops::result_type stream::read_ops::finish(io_backend&, table_type::
   return {static_cast<std::size_t>(s.result), std::move(s.buffer)};
 }
 
-io::slot_awaiter<stream::owned_write_ops> stream::write_owned(vtr::lease l, io::cancel_token t) {
-  return {*b_, std::move(l), e_, t};
+io::slot_awaiter<stream::owned_write_ops> stream::write_owned(vtr::lease l, io::cancel_token t,
+                                                              io::write_option o) {
+  return {*b_, std::move(l), {e_, o}, t};
 }
 
 io::result<bool> stream::owned_write_ops::submit(io_backend& b, table_type::slot& s,
-                                                 detail::stream_end* const& e) {
-  return send(b, s, e, false);
+                                                 const params_type& p) {
+  return send(b, s, p, false);
 }
 
 stream::read_ops::result_type stream::owned_write_ops::finish(io_backend&, table_type::slot& s) {
@@ -143,16 +163,17 @@ stream::read_ops::result_type stream::owned_write_ops::finish(io_backend&, table
 }
 
 io::result<bool> stream::write_ops::submit(io_backend& b, table_type::slot& s,
-                                           detail::stream_end* const& e) {
-  return send(b, s, e, true);
+                                           const params_type& p) {
+  return send(b, s, p, true);
 }
 
-io::result<bool> stream::write_ops::send(io_backend& b, table_type::slot& s, detail::stream_end* e,
+io::result<bool> stream::write_ops::send(io_backend& b, table_type::slot& s, const params_type& p,
                                          bool allow_partial) {
+  detail::stream_end* e = p.e;
   if (!e || e->closed)
     return std::unexpected(io::error::closed);
   if (e->write_shut)
-    return std::unexpected(io::error::not_connected);
+    return std::unexpected(io::error::invalid_argument);
   if (e->peer->closed) {
     s.result = encode(io::error::connection_reset);
     return true;
@@ -180,6 +201,20 @@ io::result<bool> stream::write_ops::send(io_backend& b, table_type::slot& s, det
   }
   s.result = static_cast<std::int64_t>(n);
   b.w().trace("stream.write", e->tag, n);
+  if (n == data.size()) { // a partial write ignores the option
+    switch (p.o) {
+    case io::write_option::none:
+      ++e->options.none;
+      break;
+    case io::write_option::flush:
+      ++e->options.flush;
+      break;
+    case io::write_option::flush_and_shutdown_write:
+      ++e->options.flush_and_shutdown_write;
+      e->shut_write(); // after the data: deliveries to the peer stay in order
+      break;
+    }
+  }
   return true;
 }
 
@@ -188,12 +223,7 @@ io::result<void> stream::shutdown_write() {
     return std::unexpected(io::error::closed);
   if (e_->write_shut)
     return {};
-  e_->write_shut = true;
-  detail::stream_end* peer = e_->peer;
-  b_->w().at(e_->delivery_time(), [peer] {
-    peer->eof = true;
-    detail::serve_readers(*peer);
-  });
+  e_->shut_write();
   return {};
 }
 

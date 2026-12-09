@@ -102,14 +102,21 @@ Organization (first, before the standalone releases fix package names and paths)
       from names. `telemetry_test` (gauge marking fails without it) and `m1_sim` `/stats`.
 
 I/O writes, flushing and shutdown
-- [ ] Write options in the stream contract (`io/concepts.hpp`): none, `flush` and
+- [x] Write options in the stream contract (`io/concepts.hpp`): none, `flush` and
       `flush_and_shutdown_write`. A flush writes buffered bytes to the downstream at once
       and flushes it in turn, down the stack (HTTP to TLS to TCP); shutting down writes
       follows the flush (FIN for TCP). Layers that buffer take the option on the last
       write so the final data and the shutdown leave together (fewer packets: TCP FIN on
       the last segment; TLS and QUIC extend this in phases 10 and 11). Implemented by the
       native TCP stream, `uring` (shutdown linked after the send) and the simulator, and
-      covered by the stream contract suite.
+      covered by the stream contract suite. Done 2026-12-08 per decision 0027: three new
+      contract cases (`write_options`, `shutdown_alone`, `owned_shutdown`) pass on all
+      three backends, partial writes included; the TCP core puts a queued FIN on the last
+      data segment (`tcp_test`, also after a loss) and `push()` overrides Nagle once;
+      `netstack_test` counts one frame for data and FIN against two, and a flushed
+      tinygram sent before any ACK; `uring_test` covers the linked shutdown with one free
+      SQE, against a reset peer and abandoned in flight. Each was checked to fail with its
+      mechanism removed. HTTP's use of the option is the prepared-headers item below.
 
 HTTP (with the client)
 - [ ] Prepared header sets: one or more header fields validated and serialized once into

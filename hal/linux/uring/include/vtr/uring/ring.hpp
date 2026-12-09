@@ -41,6 +41,12 @@ struct op_payload {
   void (*on_terminal)(void* ctx, std::int64_t res) noexcept = nullptr;
   void* ctx = nullptr;
   bool cancel_wanted = false; // a cancel found the SQ full; retried by poll() and wait()
+  // A linked pair of SQEs (send, then shutdown) under the slot's one key: the first CQE is
+  // recorded in link_res and the slot completes with the second. A cancel by key finds
+  // whichever is still pending; canceling the send fails the shutdown too.
+  std::uint8_t link_cqes = 0; // CQEs still to be recorded before the terminal one
+  bool linked = false;        // set by every send submission: finish reads link_res
+  std::int64_t link_res = 0;
 };
 
 io::error from_errno(int e) noexcept;
@@ -78,6 +84,9 @@ public:
 
   // A zeroed SQE, or nullptr if the submission queue is full even after flushing.
   ::io_uring_sqe* sqe() noexcept;
+  // Whether `n` SQEs can be taken now (flushing if needed). After true, the next `n` calls
+  // to sqe() succeed without flushing, so a linked chain is published whole.
+  [[nodiscard]] bool reserve_sqes(unsigned n) noexcept;
   // Submits queued SQEs now. Never reaps (it runs inside submissions, and reaping resumes
   // coroutines). If the kernel is out of resources or its CQ overflowed (EAGAIN, EBUSY),
   // the rest is submitted by the next poll() or wait(); any other error panics.
@@ -155,7 +164,10 @@ struct ring_slots {
 } // namespace detail
 
 // A ring with room for `MaxOps` operations in flight (the completion queue is sized to
-// twice that, so it cannot overflow). A submission past it fails with no_buffer_space.
+// twice that: an operation and its cancel. A linked send and shutdown has two CQEs, so a
+// ring full of them, all canceled, can exceed it; the kernel then keeps the excess
+// (IORING_FEAT_NODROP, required) and the next enter posts it). A submission past MaxOps
+// fails with no_buffer_space.
 template <std::size_t MaxOps = 1024>
 class sized_ring : private detail::ring_slots<MaxOps>, public ring {
   static_assert(MaxOps > 0 && MaxOps <= 32768); // the kernel caps the CQ at 65536 entries
@@ -195,13 +207,25 @@ struct transfer_ops : ops_base {
 struct recv_ops : transfer_ops {
   static io::result<bool> submit(ring& r, table_type::slot& s, const int& fd) noexcept;
 };
+// Stream sends with a write option (decision 0027). Kernel sockets do not buffer on our
+// side, so flush is none. flush_and_shutdown_write sends the whole region (MSG_WAITALL)
+// with IORING_OP_SHUTDOWN linked after it (IOSQE_IO_LINK): a send that fails or comes up
+// short cancels the shutdown, and the completion reports the first failure.
+struct send_params {
+  int fd;
+  io::write_option o;
+  bool shut; // the stream's writes are shut down: fail with invalid_argument
+};
 struct send_ops : transfer_ops {
-  static io::result<bool> submit(ring& r, table_type::slot& s, const int& fd) noexcept;
+  using params_type = send_params;
+  static io::result<bool> submit(ring& r, table_type::slot& s, const send_params& p) noexcept;
+  static result_type finish(ring& r, table_type::slot& s) noexcept;
 };
 // The whole active region (MSG_WAITALL); on success the lease is released and the result
 // carries an empty one (io::owned_write_stream). A short send is an error, lease returned.
 struct send_all_ops : transfer_ops {
-  static io::result<bool> submit(ring& r, table_type::slot& s, const int& fd) noexcept;
+  using params_type = send_params;
+  static io::result<bool> submit(ring& r, table_type::slot& s, const send_params& p) noexcept;
   static result_type finish(ring& r, table_type::slot& s) noexcept;
 };
 struct read_ops : transfer_ops {

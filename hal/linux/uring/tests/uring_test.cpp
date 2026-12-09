@@ -144,6 +144,15 @@ TEST_CASE("uring: TCP stream contract: a read with a canceled token completes ca
 TEST_CASE("uring: TCP stream contract: the peer's close gives EOF or a reset") {
   CHECK(tcp_case("peer_close_gives_eof"));
 }
+TEST_CASE("uring: TCP stream contract: flush, and a write that shuts down after its data") {
+  CHECK(tcp_case("write_options"));
+}
+TEST_CASE("uring: TCP stream contract: a shutdown write with no data gives EOF") {
+  CHECK(tcp_case("shutdown_alone"));
+}
+TEST_CASE("uring: TCP stream contract: an owned write that shuts down gives up its lease") {
+  CHECK(tcp_case("owned_shutdown"));
+}
 
 // The datagram contract over UDP, one test case per contract case.
 TEST_CASE("uring: UDP datagram contract: a datagram and its reply to the reported source") {
@@ -550,6 +559,126 @@ TEST_CASE("uring: wait with nothing in flight blocks until a signal instead of r
   const auto waited = uring::monotonic_clock{}.now() - start;
   ::sigaction(SIGALRM, &old, nullptr);
   CHECK(waited >= time::milliseconds(80)); // it returned at once before: callers spun
+}
+
+namespace {
+// A connected pair on `r`, for tests that need a ring set up their own way.
+task<void> pair_on(uring::ring& r, uring::tcp_stream* a, uring::tcp_stream* b) {
+  auto l = uring::tcp_listener::listen(r, {loopback, 0});
+  VTR_ASSERT(l.has_value());
+  co_await when_all(stream_fixture::do_accept(*l, b),
+                    stream_fixture::do_connect(r, l->local_endpoint(), a));
+}
+struct write_result {
+  bool done = false;
+  io::result<std::size_t> status = std::unexpected(io::error::io_failure);
+  bool lease_back = false;
+};
+task<void> shutdown_write_status(uring::tcp_stream& s, lease l, write_result* out) {
+  auto c = co_await s.write(std::move(l), {}, io::write_option::flush_and_shutdown_write);
+  out->status = c.status;
+  out->lease_back = !c.buffer.empty();
+  out->done = true;
+}
+task<void> read_all(uring::tcp_stream& s, lease l, std::size_t* got, bool* eof) {
+  for (;;) {
+    auto c = co_await s.read(std::move(l));
+    l = std::move(c.buffer);
+    if (!c.status || *c.status == 0) {
+      *eof = c.status.has_value();
+      co_return;
+    }
+    *got += *c.status;
+    l.clear();
+  }
+}
+} // namespace
+
+TEST_CASE("uring: a shutdown write needs two SQEs: with one free it fails, nothing sent") {
+  uring::sized_ring<> r;
+  REQUIRE(r.init(8).has_value());
+  fixed_buffer_pool<2048, 4> pool;
+  uring::tcp_stream a, b;
+  REQUIRE(drive(r, pair_on(r, &a, &b)));
+  enter_faults f; // submissions fail: the queued NOPs stay in the SQ
+  r.set_enter_hook(&enter_faults::hook, &f);
+  for (int i = 0; i < 7; ++i)
+    REQUIRE(queue_stale_nop(r)); // one SQE left of eight
+  write_result w;
+  auto l = pool.try_acquire();
+  l.append(10);
+  auto t = shutdown_write_status(a, std::move(l), &w);
+  t.handle().resume();
+  CHECK(w.done); // failed at submission, without suspending
+  CHECK(!w.status && w.status.error() == io::error::no_buffer_space);
+  CHECK(w.lease_back);
+  CHECK_EQ(r.table().in_use(), 0u);
+  r.set_enter_hook(nullptr, nullptr);
+  r.flush();
+  // The stream refuses writes after a shutdown write was issued, even one that failed.
+  write_result again;
+  auto l2 = pool.try_acquire();
+  l2.append(1);
+  auto t2 = shutdown_write_status(a, std::move(l2), &again);
+  t2.handle().resume();
+  CHECK(again.done);
+  CHECK(!again.status && again.status.error() == io::error::invalid_argument);
+}
+
+TEST_CASE("uring: a shutdown write to a reset peer fails, and the shutdown is canceled") {
+  uring::sized_ring<> r;
+  REQUIRE(r.init().has_value());
+  fixed_buffer_pool<2048, 4> pool;
+  uring::tcp_stream a, b;
+  REQUIRE(drive(r, pair_on(r, &a, &b)));
+  const ::linger lg{1, 0}; // close with RST
+  REQUIRE(::setsockopt(b.fd(), SOL_SOCKET, SO_LINGER, &lg, sizeof lg) == 0);
+  b.close();
+  // The RST has arrived once a first send reports it (a send into a reset socket fails).
+  write_result w;
+  auto l = pool.try_acquire();
+  l.append(100);
+  REQUIRE(drive(r, shutdown_write_status(a, std::move(l), &w)));
+  CHECK(!w.status.has_value());
+  if (!w.status)
+    CHECK(w.status.error() == io::error::connection_reset);
+  CHECK(w.lease_back);
+  CHECK_EQ(r.table().in_use(), 0u); // both completions reaped, the slot released
+  CHECK_EQ(pool.available(), 4u);
+}
+
+TEST_CASE("uring: an abandoned shutdown write is reclaimed after both completions") {
+  uring::sized_ring<> r;
+  REQUIRE(r.init().has_value());
+  fixed_buffer_pool<2048, 4> pool;
+  uring::tcp_stream a, b;
+  REQUIRE(drive(r, pair_on(r, &a, &b)));
+  {
+    write_result w;
+    auto l = pool.try_acquire();
+    std::memset(l.append(64).data(), 'x', 64);
+    auto t = shutdown_write_status(a, std::move(l), &w);
+    t.handle().resume(); // submitted, not yet reaped
+    CHECK(!w.done);
+  } // the coroutine (and its awaiter) is destroyed with the pair in flight
+  for (int i = 0; i < 100 && r.table().in_use() != 0; ++i)
+    r.wait(uring::monotonic_clock{}.now() + time::milliseconds(10));
+  CHECK_EQ(r.table().in_use(), 0u);
+  CHECK_EQ(pool.available(), 4u);
+  // The peer reads whatever was sent, then EOF if the shutdown ran before the cancel, or
+  // nothing more: either way the reader finishes or is still waiting, never corrupted.
+  std::size_t got = 0;
+  bool eof = false;
+  auto rt = read_all(b, pool.try_acquire(), &got, &eof);
+  rt.handle().resume();
+  for (int i = 0; i < 20 && !rt.handle().done(); ++i)
+    r.wait(uring::monotonic_clock{}.now() + time::milliseconds(10));
+  CHECK(got == 0u || got == 64u);
+  if (rt.handle().done())
+    CHECK(eof == (got == 64u));
+  b.close();
+  for (int i = 0; i < 50 && !rt.handle().done(); ++i)
+    r.wait(uring::monotonic_clock{}.now() + time::milliseconds(10));
 }
 
 TEST_CASE("uring: a persistent submission error panics instead of spinning") {

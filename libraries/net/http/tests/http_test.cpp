@@ -815,7 +815,8 @@ struct unread_stream {
     ~stalled_write() { ex->unpost(node); }
   };
   auto read(vtr::lease l, io::cancel_token t = {}) { return s.read(std::move(l), t); }
-  stalled_write write(vtr::lease l, io::cancel_token t = {}) {
+  stalled_write write(vtr::lease l, io::cancel_token t = {},
+                      io::write_option = io::write_option::none) {
     return {{}, ex, t, std::move(l), blocked};
   }
   io::result<void> shutdown_write() { return s.shutdown_write(); }
@@ -1177,7 +1178,9 @@ struct watched_stream {
     }
   };
   counting_read read(vtr::lease l, io::cancel_token t = {}) { return {s.read(std::move(l), t), w}; }
-  auto write(vtr::lease l, io::cancel_token t = {}) { return s.write(std::move(l), t); }
+  auto write(vtr::lease l, io::cancel_token t = {}, io::write_option o = io::write_option::none) {
+    return s.write(std::move(l), t, o);
+  }
   io::result<void> shutdown_write() {
     w->shut = true;
     return s.shutdown_write();

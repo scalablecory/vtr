@@ -21,8 +21,15 @@ Footprint gate: `async-io_footprint`
 - `vtr/io/op_table.hpp`, `slot_awaiter.hpp`: backend-owned operation slots with
   generation IDs, and the awaiter implementing ownership, cancellation and abandonment for
   completion-based backends.
+- Write options (decision 0027): `write` and `write_owned` take an `io::write_option`
+  after the token: `none`, `flush` (what a layer holds goes downstream now, and the
+  downstream flushes in turn) or `flush_and_shutdown_write` (then no more writes; the
+  peer reads EOF after this data, and TCP puts the FIN on the last segment). The option
+  takes effect once the write accepted its whole region; later writes fail with
+  `invalid_argument`. The stream contract checks all three on every backend.
 - `vtr/io/stream_util.hpp`: `write_all`; `send_owned` (`write_owned` where the stream
-  has it, otherwise `write_all` and release).
+  has it, otherwise `write_all` and release). Both take the option and pass it with each
+  write, so it applies to the last bytes; with an empty region it is still written once.
 - Example: `examples/async_io_example.cpp`.
 - `vtr/io/testing/*.hpp`: contract suites (stream, datagram, packet, clock), used by every
   implementation's tests.

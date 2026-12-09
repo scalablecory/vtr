@@ -117,7 +117,8 @@ struct mem_stream {
     l.commit(static_cast<std::uint32_t>(n));
     return {{n, std::move(l)}};
   }
-  ready<io::completion<std::size_t>> write(lease l, io::cancel_token = {}) noexcept {
+  ready<io::completion<std::size_t>> write(lease l, io::cancel_token = {},
+                                           io::write_option = io::write_option::none) noexcept {
     const std::size_t n = l.size();
     *written += n;
     return {{n, std::move(l)}};

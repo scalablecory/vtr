@@ -188,11 +188,17 @@ public:
   class read_awaiter;
   class write_awaiter;
   read_awaiter read(vtr::lease l, io::cancel_token t = {}) noexcept;
-  write_awaiter write(vtr::lease l, io::cancel_token t = {}) noexcept;
+  // The option (decision 0027) applies when the write takes its whole region: flush sends
+  // what Nagle's algorithm would hold; flush_and_shutdown_write queues the FIN before the
+  // data goes out, so it rides on the last segment when the window has room. Writes after
+  // a shutdown (either form) fail with invalid_argument.
+  write_awaiter write(vtr::lease l, io::cancel_token t = {},
+                      io::write_option o = io::write_option::none) noexcept;
   // Sends the lease without copying it into the send ring; it is released once the peer
   // acknowledged its bytes (io::owned_write_stream). At most tcp::send_buffer::max_ranges
   // leases (and copied-write ranges) are outstanding per connection; beyond that it waits.
-  write_awaiter write_owned(vtr::lease l, io::cancel_token t = {}) noexcept;
+  write_awaiter write_owned(vtr::lease l, io::cancel_token t = {},
+                            io::write_option o = io::write_option::none) noexcept;
   io::result<void> shutdown_write() noexcept;
   // Orderly close if all received data was read, otherwise abortive (RST). The connection
   // finishes in the background.
@@ -241,9 +247,9 @@ private:
 
 class tcp_stream::write_awaiter {
 public:
-  write_awaiter(stack* s, detail::handle_id id, vtr::lease l, io::cancel_token t,
-                bool owned = false) noexcept
-      : s_(s), id_(id), l_(std::move(l)), t_(t), owned_(owned) {}
+  write_awaiter(stack* s, detail::handle_id id, vtr::lease l, io::cancel_token t, bool owned,
+                io::write_option o) noexcept
+      : s_(s), id_(id), l_(std::move(l)), t_(t), owned_(owned), opt_(o) {}
   write_awaiter(const write_awaiter&) = delete;
   ~write_awaiter();
   bool await_ready() noexcept;
@@ -258,6 +264,7 @@ private:
   io::cancel_token t_;
   wait_node w_{};
   bool owned_;
+  io::write_option opt_;
   // The stack wrote `written_` bytes for this waiter when room appeared (a handoff: a
   // write arriving between the wakeup and the resumption cannot take the room).
   bool done_ = false;
@@ -267,12 +274,13 @@ private:
 inline tcp_stream::read_awaiter tcp_stream::read(vtr::lease l, io::cancel_token t) noexcept {
   return {s_, id_, std::move(l), t};
 }
-inline tcp_stream::write_awaiter tcp_stream::write(vtr::lease l, io::cancel_token t) noexcept {
-  return {s_, id_, std::move(l), t};
+inline tcp_stream::write_awaiter tcp_stream::write(vtr::lease l, io::cancel_token t,
+                                                   io::write_option o) noexcept {
+  return {s_, id_, std::move(l), t, false, o};
 }
-inline tcp_stream::write_awaiter tcp_stream::write_owned(vtr::lease l,
-                                                         io::cancel_token t) noexcept {
-  return {s_, id_, std::move(l), t, true};
+inline tcp_stream::write_awaiter tcp_stream::write_owned(vtr::lease l, io::cancel_token t,
+                                                         io::write_option o) noexcept {
+  return {s_, id_, std::move(l), t, true, o};
 }
 static_assert(io::owned_write_stream<tcp_stream>);
 
@@ -682,7 +690,7 @@ private:
   void flush_conn(conn_slot& c) noexcept;
   void after_change(conn_slot& c) noexcept;
   // Writes `l` (copied, or lent if `owned`) with room for it; returns the bytes taken.
-  std::size_t write_now(conn_slot& c, vtr::lease& l, bool owned) noexcept;
+  std::size_t write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_option o) noexcept;
   void release_conn(conn_slot& c) noexcept;
   // Queues connections of listener `li` that completed their handshake while its backlog
   // was full (called when accept() makes room).

@@ -42,7 +42,8 @@ struct failing_stream {
   ready<completion<std::size_t>> read(vtr::lease l, cancel_token = {}) {
     return {{std::unexpected(err), std::move(l)}};
   }
-  ready<completion<std::size_t>> write(vtr::lease l, cancel_token = {}) {
+  ready<completion<std::size_t>> write(vtr::lease l, cancel_token = {},
+                                       write_option = write_option::none) {
     return {{std::unexpected(err), std::move(l)}};
   }
   result<void> shutdown_write() noexcept { return std::unexpected(err); }

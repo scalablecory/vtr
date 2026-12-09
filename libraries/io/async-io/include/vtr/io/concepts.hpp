@@ -34,20 +34,35 @@ concept awaiter_of = requires(A& a) {
   { a.await_resume() } -> std::same_as<R>;
 };
 
+// How a write ends (decision 0027). It takes effect once the write has accepted its whole
+// region; a write that accepts only part ignores it, and write_all passes it again with
+// the rest, so it applies to the last bytes.
+//  none: the stream may hold the bytes (a buffering layer, or TCP's Nagle when it is on).
+//  flush: everything written so far goes downstream now, and the downstream is flushed in
+//    turn. Completion still means "accepted", not "acknowledged". A stream that does not
+//    buffer treats it as none.
+//  flush_and_shutdown_write: flush, then no more writes; the peer reads EOF after this
+//    data (TCP: the FIN rides with the last segment when it fits). After it succeeds,
+//    later writes fail with error::invalid_argument; when it fails, the shutdown did not
+//    happen (some of the bytes may have been sent: close the stream).
+enum class write_option : std::uint8_t { none, flush, flush_and_shutdown_write };
+
 // Reliable, ordered, connected byte stream (TCP).
 //  read(lease): appends received bytes to the lease's spare region (commit()s them);
 //    status is the number of bytes read, 0 meaning the peer finished sending (EOF).
-//  write(lease): sends the lease's active region; status is bytes accepted, which may be
-//    less than the region (callers loop, see write_all).
+//  write(lease, token = {}, option = none): sends the lease's active region; status is
+//    bytes accepted, which may be less than the region (callers loop, see write_all).
 //  shutdown_write(): no more writes; the peer reads EOF after the data already written.
 //  close(): releases the stream; pending operations complete with an error.
 template <class S>
-concept byte_stream = std::movable<S> && requires(S& s, vtr::lease l, cancel_token t) {
-  { s.read(std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
-  { s.write(std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
-  { s.shutdown_write() } -> std::same_as<result<void>>;
-  { s.close() } -> std::same_as<void>;
-};
+concept byte_stream =
+    std::movable<S> && requires(S& s, vtr::lease l, cancel_token t, write_option o) {
+      { s.read(std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
+      { s.write(std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
+      { s.write(std::move(l), t, o) } -> awaiter_of<completion<std::size_t>>;
+      { s.shutdown_write() } -> std::same_as<result<void>>;
+      { s.close() } -> std::same_as<void>;
+    };
 
 // A byte stream that can take ownership of what it sends, avoiding a copy into its own
 // buffer (M1b: TCP send without the ring copy).
@@ -60,9 +75,11 @@ concept byte_stream = std::movable<S> && requires(S& s, vtr::lease l, cancel_tok
 //    stream's output is not resumable: close it.
 //    Waits while the stream cannot take another lease.
 template <class S>
-concept owned_write_stream = byte_stream<S> && requires(S& s, vtr::lease l, cancel_token t) {
-  { s.write_owned(std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
-};
+concept owned_write_stream =
+    byte_stream<S> && requires(S& s, vtr::lease l, cancel_token t, write_option o) {
+      { s.write_owned(std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
+      { s.write_owned(std::move(l), t, o) } -> awaiter_of<completion<std::size_t>>;
+    };
 
 // Accepts inbound streams. Its endpoints are `L::endpoint_type` (an io::endpoint: IPv4
 // today, IPv6 later; decision 0026).

@@ -1298,7 +1298,7 @@ void stack::after_change(conn_slot& c) noexcept {
       wake(c.writer);
     } else if (c.writer_owned ? k.external_room() : k.writable_bytes() > 0) {
       auto* op = c.write_op;
-      op->written_ = write_now(c, op->l_, op->owned_);
+      op->written_ = write_now(c, op->l_, op->owned_, op->opt_);
       op->done_ = true;
       wake(c.writer);
     }
@@ -1705,7 +1705,7 @@ bool tcp_stream::write_awaiter::await_ready() noexcept {
   if (!c)
     return true;
   const auto& k = c->c;
-  if (owned_ && l_.size() == 0)
+  if (l_.size() == 0) // needs no room (a flush or shutdown alone)
     return true;
   return (owned_ ? k.external_room() : k.writable_bytes() > 0) || k.error() || !k.can_write();
 }
@@ -1717,10 +1717,11 @@ bool tcp_stream::write_awaiter::await_suspend(std::coroutine_handle<> h) noexcep
   return s_->register_waiter(w_, c->writer, h, t_);
 }
 
-std::size_t stack::write_now(conn_slot& c, vtr::lease& l, bool owned) noexcept {
+std::size_t stack::write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_option o) noexcept {
   auto& k = c.c;
   std::size_t n = 0;
-  if (owned) {
+  bool whole = true; // the option applies only once the whole region is taken
+  if (owned && l.size() > 0) {
     n = l.size();
     std::uint16_t token = 0;
     while (!c.lent[token].empty()) // a free entry exists: the buffer has a free range
@@ -1729,7 +1730,12 @@ std::size_t stack::write_now(conn_slot& c, vtr::lease& l, bool owned) noexcept {
     (void)k.write_external(c.lent[token].bytes(), token);
   } else {
     n = k.write(l.bytes());
+    whole = n == l.size();
   }
+  if (whole && o == io::write_option::flush)
+    k.push();
+  else if (whole && o == io::write_option::flush_and_shutdown_write)
+    k.shutdown_write(); // before the output: the FIN can ride on the last segment
   flush_conn(c);
   return n;
 }
@@ -1746,11 +1752,16 @@ io::completion<std::size_t> tcp_stream::write_awaiter::await_resume() noexcept {
   if (auto e = k.error())
     return {std::unexpected(*e), std::move(l_)};
   if (!k.can_write())
-    return {std::unexpected(io::error::closed), std::move(l_)};
-  if (owned_ && l_.size() == 0)
-    return {std::size_t{0}, vtr::lease{}};
-  if (owned_ ? k.external_room() : k.writable_bytes() > 0)
-    return {s_->write_now(*c, l_, owned_), std::move(l_)};
+    return {std::unexpected(k.write_shut() ? io::error::invalid_argument : io::error::closed),
+            std::move(l_)};
+  if (l_.size() == 0 || (owned_ ? k.external_room() : k.writable_bytes() > 0)) {
+    const std::size_t n = s_->write_now(*c, l_, owned_, opt_);
+    if (opt_ == io::write_option::flush_and_shutdown_write)
+      s_->after_change(*c); // as shutdown_write() does
+    if (owned_)
+      l_.reset(); // sent whole (or empty): an owned write returns no lease
+    return {n, std::move(l_)};
+  }
   // Without room, the waiter was only ever woken by cancellation: the stack writes for a
   // waiter when room appears.
   return {std::unexpected(io::error::canceled), std::move(l_)};

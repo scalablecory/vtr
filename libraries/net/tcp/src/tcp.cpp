@@ -1021,7 +1021,7 @@ std::optional<outgoing> connection::next_output(time::instant now) noexcept {
       // the peer has offered. Retransmissions (snd_nxt < snd_max) are never held.
       if (n > 0 && n < mss_ && snd_nxt_ >= snd_max_) {
         const bool idle = snd_nxt_ == snd_una_;
-        const bool push = cfg_.nodelay || fin_queued_ || idle;
+        const bool push = cfg_.nodelay || fin_queued_ || push_now_ || idle;
         const bool enough = n == avail || (max_snd_wnd_ > 0 && n >= max_snd_wnd_ / 2);
         if (!(push && enough)) {
           ++stats_.nagle_holds;
@@ -1043,8 +1043,13 @@ std::optional<outgoing> connection::next_output(time::instant now) noexcept {
       }
       if (n > 0) {
         const bool retransmission = snd_nxt_ < snd_max_;
-        auto o =
-            make(static_cast<std::uint8_t>(flag::ack | (n == avail ? flag::psh : 0)), snd_nxt_);
+        // A queued FIN rides with the last byte when the peer's window has room for it too
+        // (it takes one sequence number); otherwise it follows on its own. The congestion
+        // window does not hold it back: a FIN on its own is not held either.
+        const bool fin = fin_queued_ && n == avail && in_flight + n < snd_wnd_;
+        auto o = make(static_cast<std::uint8_t>(flag::ack | (n == avail ? flag::psh : 0) |
+                                                (fin ? flag::fin : 0)),
+                      snd_nxt_);
         o.payload_offset = static_cast<std::size_t>(snd_nxt_ - data_seq_);
         o.payload_length = n;
         if (snd_urgent_ && snd_up_ > snd_nxt_) {
@@ -1060,6 +1065,12 @@ std::optional<outgoing> connection::next_output(time::instant now) noexcept {
           rtt_start_ = now;
         }
         snd_nxt_ += n;
+        if (snd_nxt_ == end)
+          push_now_ = false; // everything written before the push has gone
+        if (fin) {
+          fin_sent_ = true;
+          snd_nxt_ = end + 1;
+        }
         if (snd_max_ < snd_nxt_)
           snd_max_ = snd_nxt_;
         last_send_ = now;

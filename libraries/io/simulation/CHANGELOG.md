@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased (phase 7)
 
+- Write options on `stream` (decision 0027), counted by `write_options()`; a write after a shutdown fails with `invalid_argument` (was `not_connected`).
 - `datagram_socket::endpoint_type` (decision 0026). The contract tests also run the datagram contract over a second address family (IPv4-mapped IPv6 endpoints through an adapter).
 
 ## 0.3.0 (2026-12-08, milestone M1c)

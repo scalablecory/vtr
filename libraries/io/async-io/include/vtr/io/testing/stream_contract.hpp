@@ -173,6 +173,86 @@ vtr::task<void> eof_and_half_close(F& f, report& r) {
   b.close();
 }
 
+// Decision 0027: a flushed write arrives; flush_and_shutdown_write delivers its data, then
+// EOF, and later writes fail with invalid_argument (copied and owned writes alike). The
+// other direction stays open.
+template <class F>
+vtr::task<void> write_options(F& f, report& r) {
+  auto [a, b] = co_await f.connect();
+  auto out = f.buffer();
+  std::memcpy(out.append(5).data(), "flush", 5);
+  auto w = co_await write_all(a, std::move(out), {}, write_option::flush);
+  VTR_CONTRACT(r, w.status && *w.status == 5);
+  auto in = f.buffer();
+  co_await read_exact(b, in, 5, r);
+  if (!r.ok())
+    co_return;
+  auto last = f.buffer();
+  std::memcpy(last.append(4).data(), "last", 4);
+  auto s = co_await write_all(a, std::move(last), {}, write_option::flush_and_shutdown_write);
+  VTR_CONTRACT(r, s.status && *s.status == 4);
+  auto in2 = f.buffer();
+  co_await read_exact(b, in2, 4, r);
+  if (!r.ok())
+    co_return;
+  VTR_CONTRACT(r, std::memcmp(in2.bytes().data(), "last", 4) == 0);
+  auto eof = co_await b.read(f.buffer());
+  VTR_CONTRACT(r, eof.status.has_value() && *eof.status == 0);
+  auto more = f.buffer();
+  more.append(1);
+  auto refused = co_await a.write(std::move(more));
+  VTR_CONTRACT(r, !refused.status && refused.status.error() == error::invalid_argument);
+  VTR_CONTRACT(r, !refused.buffer.empty()); // the lease comes back
+  if constexpr (owned_write_stream<typename F::stream_type>) {
+    auto owned = f.buffer();
+    owned.append(1);
+    auto ro = co_await a.write_owned(std::move(owned));
+    VTR_CONTRACT(r, !ro.status && ro.status.error() == error::invalid_argument);
+  }
+  // Half-closed: b still sends to a.
+  auto back = f.buffer();
+  std::memcpy(back.append(2).data(), "ok", 2);
+  auto wb = co_await write_all(b, std::move(back));
+  VTR_CONTRACT(r, wb.status.has_value());
+  auto in3 = f.buffer();
+  co_await read_exact(a, in3, 2, r);
+  a.close();
+  b.close();
+}
+
+// flush_and_shutdown_write with no data: the peer reads EOF.
+template <class F>
+vtr::task<void> shutdown_alone(F& f, report& r) {
+  auto [a, b] = co_await f.connect();
+  auto w = co_await write_all(a, f.buffer(), {}, write_option::flush_and_shutdown_write);
+  VTR_CONTRACT(r, w.status && *w.status == 0);
+  auto eof = co_await b.read(f.buffer());
+  VTR_CONTRACT(r, eof.status.has_value() && *eof.status == 0);
+  a.close();
+  b.close();
+}
+
+// An owned write with flush_and_shutdown_write: the lease is given up and EOF follows.
+template <class F>
+vtr::task<void> owned_shutdown(F& f, report& r) {
+  if constexpr (owned_write_stream<typename F::stream_type>) {
+    auto [a, b] = co_await f.connect();
+    auto out = f.buffer();
+    std::memcpy(out.append(3).data(), "end", 3);
+    auto w = co_await a.write_owned(std::move(out), {}, write_option::flush_and_shutdown_write);
+    VTR_CONTRACT(r, w.status && *w.status == 3);
+    VTR_CONTRACT(r, w.buffer.empty());
+    auto in = f.buffer();
+    co_await read_exact(b, in, 3, r);
+    if (!r.ok())
+      co_return;
+    auto eof = co_await b.read(f.buffer());
+    VTR_CONTRACT(r, eof.status.has_value() && *eof.status == 0);
+    a.close();
+    b.close();
+  }
+}
+
 template <class F, class S>
 vtr::task<void> read_expect_canceled(F& f, S& s, cancel_token t, report& r) {
   auto c = co_await s.read(f.buffer(), t);
@@ -232,7 +312,9 @@ vtr::task<void> peer_close_gives_eof(F& f, report& r) {
 inline constexpr const char* stream_case_names[] = {"transfer",           "bulk",
                                                     "full_duplex",        "owned_sends",
                                                     "eof_and_half_close", "cancel_pending_read",
-                                                    "precanceled",        "peer_close_gives_eof"};
+                                                    "precanceled",        "peer_close_gives_eof",
+                                                    "write_options",      "shutdown_alone",
+                                                    "owned_shutdown"};
 
 template <class F>
 report run_stream_case(F& f, std::string_view name) {
@@ -250,6 +332,9 @@ report run_stream_case(F& f, std::string_view name) {
       {"cancel_pending_read", &cancel_pending_read<F>},
       {"precanceled", &precanceled<F>},
       {"peer_close_gives_eof", &peer_close_gives_eof<F>},
+      {"write_options", &write_options<F>},
+      {"shutdown_alone", &shutdown_alone<F>},
+      {"owned_shutdown", &owned_shutdown<F>},
   };
   static_assert(std::size(cases) == std::size(stream_case_names));
   report r;

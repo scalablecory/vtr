@@ -42,6 +42,7 @@ void fd_handle::close() noexcept {
 io::result<void> tcp_stream::shutdown_write() noexcept {
   if (::shutdown(h_.fd(), SHUT_WR) < 0)
     return std::unexpected(from_errno(errno));
+  write_shut_ = true;
   return {};
 }
 

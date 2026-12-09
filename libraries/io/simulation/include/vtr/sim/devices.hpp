@@ -92,11 +92,21 @@ public:
   struct write_ops;
   struct owned_write_ops;
   io::slot_awaiter<read_ops> read(vtr::lease l, io::cancel_token t = {});
-  io::slot_awaiter<write_ops> write(vtr::lease l, io::cancel_token t = {});
+  // The option (decision 0027) applies when the whole region is accepted: the stream does
+  // not buffer, so flush is none; flush_and_shutdown_write delivers EOF after the data.
+  // Writes after a shutdown (either form) fail with invalid_argument.
+  io::slot_awaiter<write_ops> write(vtr::lease l, io::cancel_token t = {},
+                                    io::write_option o = io::write_option::none);
   // io::owned_write_stream: the whole region is sent (never partly) and the lease released.
-  io::slot_awaiter<owned_write_ops> write_owned(vtr::lease l, io::cancel_token t = {});
+  io::slot_awaiter<owned_write_ops> write_owned(vtr::lease l, io::cancel_token t = {},
+                                                io::write_option o = io::write_option::none);
   io::result<void> shutdown_write();
   void close();
+  // The options of the writes accepted so far, for tests to assert on.
+  struct option_counts {
+    std::uint32_t none = 0, flush = 0, flush_and_shutdown_write = 0;
+  };
+  [[nodiscard]] option_counts write_options() const noexcept;
 
 private:
   io_backend* b_ = nullptr;
@@ -119,13 +129,17 @@ struct stream::read_ops {
   }
 };
 struct stream::write_ops : stream::read_ops {
-  static io::result<bool> submit(io_backend& b, table_type::slot& s, detail::stream_end* const& e);
+  struct params_type {
+    detail::stream_end* e;
+    io::write_option o;
+  };
+  static io::result<bool> submit(io_backend& b, table_type::slot& s, const params_type& p);
   static void cancel(io_backend&, table_type::slot&) {} // writes complete inline
-  static io::result<bool> send(io_backend& b, table_type::slot& s, detail::stream_end* e,
+  static io::result<bool> send(io_backend& b, table_type::slot& s, const params_type& p,
                                bool allow_partial);
 };
 struct stream::owned_write_ops : stream::write_ops {
-  static io::result<bool> submit(io_backend& b, table_type::slot& s, detail::stream_end* const& e);
+  static io::result<bool> submit(io_backend& b, table_type::slot& s, const params_type& p);
   static result_type finish(io_backend& b, table_type::slot& s);
 };
 

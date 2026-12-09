@@ -98,8 +98,9 @@ io::result<void> ring::init(unsigned entries) noexcept {
   for (std::uint32_t flags : attempts) {
     std::memset(&p, 0, sizeof p);
     p.flags = flags | IORING_SETUP_SUBMIT_ALL;
-    // Twice the operations that can be in flight (with cancels), and never fewer than the
-    // submission queue (the kernel refuses a smaller CQ).
+    // Twice the operations that can be in flight (with cancels; linked pairs can exceed it,
+    // see sized_ring), and never fewer than the submission queue (the kernel refuses a
+    // smaller CQ).
     p.cq_entries =
         std::max(static_cast<std::uint32_t>(table_.capacity()) * 2, std::bit_ceil(entries));
     p.flags |= IORING_SETUP_CQSIZE;
@@ -187,6 +188,12 @@ ring::~ring() {
     ::munmap(sq_map_, sq_map_size_);
   if (fd_ >= 0)
     ::close(fd_);
+}
+
+bool ring::reserve_sqes(unsigned n) noexcept {
+  if (local_tail_ - load_acquire(sq_head_) + n > sq_entries_)
+    flush();
+  return local_tail_ - load_acquire(sq_head_) + n <= sq_entries_;
 }
 
 ::io_uring_sqe* ring::sqe() noexcept {
@@ -304,7 +311,13 @@ bool ring::reap() noexcept {
       continue;
     }
     io::op_id id = io::op_id::unpack(c.user_data);
-    if (auto* s = table_.lookup(id); s && s->payload.on_terminal)
+    auto* s = table_.lookup(id);
+    if (s && s->payload.link_cqes > 0) { // the head of a linked pair: not terminal yet
+      --s->payload.link_cqes;
+      s->payload.link_res = c.res;
+      continue;
+    }
+    if (s && s->payload.on_terminal)
       s->payload.on_terminal(s->payload.ctx, c.res);
     if (auto h = table_.complete(id, c.res, c.flags))
       h.resume();
@@ -398,20 +411,66 @@ io::result<bool> read_ops::submit(ring& r, table_type::slot& s, const int& fd) n
   return false;
 }
 
-io::result<bool> send_all_ops::submit(ring& r, table_type::slot& s, const int& fd) noexcept {
-  auto e = prep(r, s, IORING_OP_SEND, fd);
+namespace {
+// One send, or (flush_and_shutdown_write) a whole-region send with a shutdown linked after
+// it. Both SQEs carry the slot's key; the reaper records the send's CQE and completes the
+// slot with the shutdown's.
+io::result<bool> submit_send(ring& r, ring::table_type::slot& s, const send_params& p,
+                             bool whole) noexcept {
+  if (p.shut)
+    return std::unexpected(io::error::invalid_argument);
+  const bool shutdown = p.o == io::write_option::flush_and_shutdown_write;
+  s.payload.linked = false;
+  s.payload.link_cqes = 0;
+  if (shutdown) {
+    if (!r.op_supported(IORING_OP_SHUTDOWN))
+      return std::unexpected(io::error::unsupported);
+    if (!r.reserve_sqes(2))
+      return std::unexpected(io::error::no_buffer_space);
+  }
+  auto e = ops_base::prep(r, s, IORING_OP_SEND, p.fd);
   if (!e)
     return std::unexpected(e.error());
   auto b = s.buffer.bytes();
   (*e)->addr = reinterpret_cast<std::uint64_t>(b.data());
   (*e)->len = static_cast<std::uint32_t>(b.size());
-  (*e)->msg_flags = MSG_NOSIGNAL | MSG_WAITALL;
+  (*e)->msg_flags = MSG_NOSIGNAL | (whole || shutdown ? MSG_WAITALL : 0);
+  if (shutdown) {
+    (*e)->flags = IOSQE_IO_LINK;
+    auto sh = ops_base::prep(r, s, IORING_OP_SHUTDOWN, p.fd); // reserved: cannot fail
+    (*sh)->len = SHUT_WR;
+    s.payload.linked = true;
+    s.payload.link_cqes = 1;
+  }
   return false;
 }
 
-send_all_ops::result_type send_all_ops::finish(ring& r, table_type::slot& s) noexcept {
+// The send's result, then for a linked pair the shutdown's: the first failure wins, and a
+// short send (the shutdown canceled after it) is io_failure, as for send_all_ops.
+transfer_ops::result_type finish_send(ring::table_type::slot& s) noexcept {
+  if (!s.payload.linked) {
+    if (s.result < 0)
+      return {std::unexpected(from_errno(static_cast<int>(-s.result))), std::move(s.buffer)};
+    return {static_cast<std::size_t>(s.result), std::move(s.buffer)};
+  }
+  const std::int64_t sent = s.payload.link_res;
+  if (sent < 0)
+    return {std::unexpected(from_errno(static_cast<int>(-sent))), std::move(s.buffer)};
+  if (static_cast<std::size_t>(sent) != s.buffer.size())
+    return {std::unexpected(io::error::io_failure), std::move(s.buffer)};
+  if (s.result < 0)
+    return {std::unexpected(from_errno(static_cast<int>(-s.result))), std::move(s.buffer)};
+  return {static_cast<std::size_t>(sent), std::move(s.buffer)};
+}
+} // namespace
+
+io::result<bool> send_all_ops::submit(ring& r, table_type::slot& s, const send_params& p) noexcept {
+  return submit_send(r, s, p, true);
+}
+
+send_all_ops::result_type send_all_ops::finish(ring&, table_type::slot& s) noexcept {
   const std::size_t want = s.buffer.size();
-  auto c = transfer_ops::finish(r, s);
+  auto c = finish_send(s);
   if (!c.status)
     return c;
   if (*c.status != want)
@@ -420,15 +479,12 @@ send_all_ops::result_type send_all_ops::finish(ring& r, table_type::slot& s) noe
   return c;
 }
 
-io::result<bool> send_ops::submit(ring& r, table_type::slot& s, const int& fd) noexcept {
-  auto e = prep(r, s, IORING_OP_SEND, fd);
-  if (!e)
-    return std::unexpected(e.error());
-  auto b = s.buffer.bytes();
-  (*e)->addr = reinterpret_cast<std::uint64_t>(b.data());
-  (*e)->len = static_cast<std::uint32_t>(b.size());
-  (*e)->msg_flags = MSG_NOSIGNAL;
-  return false;
+io::result<bool> send_ops::submit(ring& r, table_type::slot& s, const send_params& p) noexcept {
+  return submit_send(r, s, p, false);
+}
+
+send_ops::result_type send_ops::finish(ring&, table_type::slot& s) noexcept {
+  return finish_send(s);
 }
 
 } // namespace vtr::uring

@@ -51,7 +51,8 @@ struct harness {
   tcp::config cfg = test_config();
   // Segments each side has sent: pure ACKs (no data, no SYN/FIN/RST) and data segments.
   std::uint64_t pure_acks[2]{}, data_segments[2]{};
-  tcp::segment last[2]{}; // the last segment each side sent (payload not kept)
+  std::uint64_t data_fin_segments[2]{}; // data segments that also carried the FIN
+  tcp::segment last[2]{};               // the last segment each side sent (payload not kept)
 
   explicit harness(std::size_t rx0 = 8192, std::size_t rx1 = 8192)
       : harness(test_config(), test_config(), rx0, rx1) {}
@@ -65,6 +66,8 @@ struct harness {
     while (auto o = c[from].next_output(now)) {
       if (o->payload_length > 0)
         ++data_segments[from];
+      if (o->payload_length > 0 && (o->seg.flags & tcp::flag::fin))
+        ++data_fin_segments[from];
       else if (o->seg.flags == tcp::flag::ack)
         ++pure_acks[from];
       std::vector<std::byte> buf(tcp::header_length(o->seg) + o->payload_length);
@@ -710,6 +713,22 @@ TEST_CASE("tcp: Nagle holds small segments while data is unacknowledged; nodelay
     h.c[0].set_nodelay(true); // per connection, after the handshake
     CHECK_EQ(tinygrams(h, 5), 5u);
   }
+}
+
+TEST_CASE("tcp: a push sends data Nagle holds, once, then Nagle holds again") {
+  harness h;
+  h.connect();
+  CHECK_EQ(tinygrams(h, 3), 1u); // the first goes; two bytes are held
+  h.c[0].push();
+  h.flush(0);
+  CHECK_EQ(h.data_segments[0], 2u); // the held bytes went at once, before any ACK
+  CHECK_EQ(tinygrams(h, 3), 0u);    // the push is spent: new small writes wait again
+  h.c[0].push();
+  h.c[0].push(); // a second push with the same data held is the same push
+  h.flush(0);
+  CHECK_EQ(h.data_segments[0], 3u);
+  h.c[0].push(); // nothing held: the next small write is not pushed
+  CHECK_EQ(tinygrams(h, 1), 0u);
 }
 
 TEST_CASE("tcp: ACKs are delayed for one small segment, immediate for two full ones") {
@@ -1710,6 +1729,78 @@ TEST_CASE("tcp: refused data, FIN and ACK segments are taken back in order") {
   REQUIRE(fin2.has_value());
   CHECK((fin2->seg.flags & tcp::flag::fin) != 0);
   CHECK(fin2->seg.sequence == fin->seg.sequence);
+}
+
+TEST_CASE("tcp: a FIN queued with the last data rides on its segment") {
+  harness h;
+  h.connect();
+  REQUIRE(h.run_until([&] { return h.c[0].current() == tcp::state::established; }));
+  h.flush(0);
+  h.flush(1);
+  auto d = pattern(100, 43);
+  CHECK_EQ(h.c[0].write(d), 100u);
+  h.c[0].shutdown_write();
+  auto o = h.c[0].next_output(h.now);
+  REQUIRE(o.has_value());
+  CHECK_EQ(o->payload_length, 100u);
+  CHECK((o->seg.flags & tcp::flag::fin) != 0);
+  CHECK(!h.c[0].next_output(h.now).has_value()); // no separate FIN segment
+  // Refused by the device, the same segment (data and FIN) comes back.
+  h.c[0].not_sent(*o);
+  auto again = h.c[0].next_output(h.now);
+  REQUIRE(again.has_value());
+  CHECK_EQ(again->payload_length, 100u);
+  CHECK((again->seg.flags & tcp::flag::fin) != 0);
+  h.c[0].not_sent(*again);
+  // Delivered, the peer reads the data, then EOF.
+  REQUIRE(h.run_until([&] { return h.c[1].eof() && h.c[1].readable_bytes() == 100; }));
+  std::vector<std::byte> got(100);
+  CHECK_EQ(h.c[1].read(got), 100u);
+  CHECK(got == d);
+  CHECK_EQ(h.data_segments[0], 1u);
+  REQUIRE(h.run_until([&] { return h.c[0].current() == tcp::state::fin_wait_2; }));
+}
+
+TEST_CASE("tcp: a FIN that does not fit the window follows the last data on its own") {
+  harness h(8192, 500); // the peer offers a 500-byte window
+  h.connect();
+  REQUIRE(h.run_until([&] { return h.c[0].current() == tcp::state::established; }));
+  h.flush(0);
+  h.flush(1);
+  auto d = pattern(500, 44);
+  CHECK_EQ(h.c[0].write(d), 500u);
+  h.c[0].shutdown_write();
+  auto o = h.c[0].next_output(h.now);
+  REQUIRE(o.has_value());
+  CHECK_EQ(o->payload_length, 500u);
+  CHECK((o->seg.flags & tcp::flag::fin) == 0);
+  auto fin = h.c[0].next_output(h.now);
+  REQUIRE(fin.has_value());
+  CHECK_EQ(fin->payload_length, 0u);
+  CHECK((fin->seg.flags & tcp::flag::fin) != 0);
+}
+
+TEST_CASE("tcp: the last data and its FIN, lost together, are retransmitted together") {
+  harness h;
+  h.connect();
+  REQUIRE(h.run_until([&] { return h.c[0].current() == tcp::state::established; }));
+  h.flush(0);
+  h.flush(1);
+  h.w.drop_nth = 3; // the third data segment: the last, carrying the FIN
+  auto d = pattern(3000, 45);
+  CHECK_EQ(h.c[0].write(d), 3000u);
+  h.c[0].shutdown_write();
+  h.flush(0);
+  CHECK_EQ(h.data_segments[0], 3u);
+  CHECK_EQ(h.data_fin_segments[0], 1u);
+  REQUIRE(h.run_until([&] { return h.c[1].eof() && h.c[1].readable_bytes() == 3000; }));
+  CHECK_EQ(h.w.dropped, 1u);
+  CHECK_EQ(h.data_segments[0], 4u);     // one retransmission,
+  CHECK_EQ(h.data_fin_segments[0], 2u); // data and FIN in one segment again
+  CHECK(h.c[0].stats().retransmissions >= 1u);
+  std::vector<std::byte> got(3000);
+  CHECK_EQ(h.c[1].read(got), 3000u);
+  CHECK(got == d);
 }
 
 TEST_CASE("tcp: a refused pure ACK is owed again") {

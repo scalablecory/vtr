@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased (phase 7)
 
+- Breaking (decision 0027): `io::write_option` (`none`, `flush`, `flush_and_shutdown_write`); `byte_stream` requires `write(lease, token, option)` and `owned_write_stream` requires `write_owned(lease, token, option)` (the two-argument forms remain). `write_all` and `send_owned` take the option. The stream contract gains `write_options`, `shutdown_alone` and `owned_shutdown`: writes after a shutdown fail with `invalid_argument`.
 - Breaking (decision 0026): the `io::endpoint` concept; `ipv4_endpoint` is a class with `address()` and `port()` (was two public fields; same layout) and `format(endpoint, out)`; `datagram_info<E = ipv4_endpoint>` (spell `datagram_info<>` for IPv4); `stream_listener` and `datagram_socket` require `endpoint_type` and use it for `local_endpoint()`, `send_to` and `receive_from`. Every backend declares `using endpoint_type = io::ipv4_endpoint;`.
 
 ## 0.3.0 (2026-12-08, milestone M1c)

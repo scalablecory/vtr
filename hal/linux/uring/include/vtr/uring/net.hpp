@@ -49,12 +49,18 @@ public:
   io::slot_awaiter<recv_ops> read(vtr::lease l, io::cancel_token t = {}) noexcept {
     return {h_.owner(), std::move(l), h_.fd(), t};
   }
-  io::slot_awaiter<send_ops> write(vtr::lease l, io::cancel_token t = {}) noexcept {
-    return {h_.owner(), std::move(l), h_.fd(), t};
+  // The option (decision 0027): flush is none (the kernel does not hold our bytes);
+  // flush_and_shutdown_write links IORING_OP_SHUTDOWN after a whole-region send. Writes
+  // after a shutdown (either form, issued) fail with invalid_argument, including after a
+  // flush_and_shutdown_write that failed: its output is not resumable, close the stream.
+  io::slot_awaiter<send_ops> write(vtr::lease l, io::cancel_token t = {},
+                                   io::write_option o = io::write_option::none) noexcept {
+    return {h_.owner(), std::move(l), params(o), t};
   }
   // io::owned_write_stream: the kernel takes the whole region, then the lease is released.
-  io::slot_awaiter<send_all_ops> write_owned(vtr::lease l, io::cancel_token t = {}) noexcept {
-    return {h_.owner(), std::move(l), h_.fd(), t};
+  io::slot_awaiter<send_all_ops> write_owned(vtr::lease l, io::cancel_token t = {},
+                                             io::write_option o = io::write_option::none) noexcept {
+    return {h_.owner(), std::move(l), params(o), t};
   }
   io::result<void> shutdown_write() noexcept;
   void close() noexcept { h_.close(); }
@@ -62,7 +68,14 @@ public:
   [[nodiscard]] endpoint_type peer_endpoint() const noexcept;
 
 private:
+  send_params params(io::write_option o) noexcept {
+    const send_params p{h_.fd(), o, write_shut_};
+    if (o == io::write_option::flush_and_shutdown_write)
+      write_shut_ = true;
+    return p;
+  }
   fd_handle h_;
+  bool write_shut_ = false;
 };
 static_assert(io::owned_write_stream<tcp_stream>);
 

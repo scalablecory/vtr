@@ -33,8 +33,10 @@ struct stream_fixture {
     n.add_host(1);
     n.add_host(2);
   }
-  sim_network n;
+  // Declared first, destroyed last: a closed stream's connection can still hold an owned
+  // write's lease (until its bytes are acknowledged) when the test ends.
   fixed_buffer_pool<2048, 512> pool;
+  sim_network n;
   std::uint16_t port = 7000;
 
   static task<void> do_accept(net::tcp_listener& l, net::tcp_stream* out) {
@@ -165,6 +167,97 @@ TEST_CASE("netstack: TCP stream contract: a read with a canceled token completes
 }
 TEST_CASE("netstack: TCP stream contract: the peer's close gives EOF or a reset") {
   CHECK(tcp_case("peer_close_gives_eof"));
+}
+TEST_CASE("netstack: TCP stream contract: flush, and a write that shuts down after its data") {
+  CHECK(tcp_case("write_options"));
+}
+TEST_CASE("netstack: TCP stream contract: a shutdown write with no data gives EOF") {
+  CHECK(tcp_case("shutdown_alone"));
+}
+TEST_CASE("netstack: TCP stream contract: an owned write that shuts down gives up its lease") {
+  CHECK(tcp_case("owned_shutdown"));
+}
+
+namespace {
+// Host 1 sends 100 bytes then shuts down, either with the option on the write or with a
+// separate shutdown_write(); returns the frames host 1 sent until host 2 read EOF.
+task<void> last_write(stream_fixture& f, bool option, std::uint64_t* frames) {
+  auto [a, b] = co_await f.connect();
+  auto& st = f.n.hosts[0]->net;
+  const auto before = st.stats().tx_frames;
+  auto out = f.buffer();
+  out.append(100);
+  if (option) {
+    auto w =
+        co_await io::write_all(a, std::move(out), {}, io::write_option::flush_and_shutdown_write);
+    VTR_ASSERT(w.status.has_value());
+  } else {
+    auto w = co_await io::write_all(a, std::move(out));
+    VTR_ASSERT(w.status.has_value());
+    VTR_ASSERT(a.shutdown_write().has_value());
+  }
+  auto in = f.buffer();
+  std::size_t got = 0;
+  for (;;) {
+    auto c = co_await b.read(std::move(in));
+    in = std::move(c.buffer);
+    VTR_ASSERT(c.status.has_value());
+    if (*c.status == 0)
+      break;
+    got += *c.status;
+    in.clear();
+  }
+  VTR_ASSERT(got == 100);
+  *frames = st.stats().tx_frames - before;
+}
+} // namespace
+
+namespace {
+// Three one-byte writes with Nagle on; the third with `last`. frames[i]: host 1's frames
+// sent by the time write i returned (no ACK can have arrived: the network has not run).
+task<void> tinygram_writes(stream_fixture& f, io::write_option last, std::uint64_t* frames) {
+  auto [a, b] = co_await f.connect();
+  auto& st = f.n.hosts[0]->net;
+  const auto before = st.stats().tx_frames;
+  for (int i = 0; i < 3; ++i) {
+    auto out = f.buffer();
+    out.append(1);
+    auto w = co_await a.write(std::move(out), {}, i == 2 ? last : io::write_option::none);
+    VTR_ASSERT(w.status && *w.status == 1);
+    frames[i] = st.stats().tx_frames - before;
+  }
+}
+} // namespace
+
+TEST_CASE("netstack: a flushed write sends what Nagle holds without waiting for an ACK") {
+  std::uint64_t none[3]{}, flushed[3]{};
+  {
+    stream_fixture f;
+    REQUIRE(f.run(tinygram_writes(f, io::write_option::none, none)));
+  }
+  {
+    stream_fixture f;
+    REQUIRE(f.run(tinygram_writes(f, io::write_option::flush, flushed)));
+  }
+  CHECK_EQ(none[0], 1u); // the first byte goes (nothing outstanding)
+  CHECK_EQ(none[2], 1u); // the next two are held for its ACK
+  CHECK_EQ(flushed[0], 1u);
+  CHECK_EQ(flushed[1], 1u);
+  CHECK_EQ(flushed[2], 2u); // the flush sent both held bytes in one segment
+}
+
+TEST_CASE("netstack: a write that shuts down sends its data and FIN in one segment") {
+  std::uint64_t with_option = 0, separate = 0;
+  {
+    stream_fixture f;
+    REQUIRE(f.run(last_write(f, true, &with_option)));
+  }
+  {
+    stream_fixture f;
+    REQUIRE(f.run(last_write(f, false, &separate)));
+  }
+  CHECK_EQ(with_option, 1u); // data and FIN together
+  CHECK_EQ(separate, 2u);    // the data went at once; the FIN followed on its own
 }
 
 TEST_CASE("netstack: TCP counters add up over released and live connections") {
