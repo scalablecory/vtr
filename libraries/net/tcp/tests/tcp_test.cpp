@@ -1770,14 +1770,16 @@ TEST_CASE("tcp: a FIN that does not fit the window follows the last data on its 
   auto d = pattern(500, 44);
   CHECK_EQ(h.c[0].write(d), 500u);
   h.c[0].shutdown_write();
-  auto o = h.c[0].next_output(h.now);
-  REQUIRE(o.has_value());
-  CHECK_EQ(o->payload_length, 500u);
-  CHECK((o->seg.flags & tcp::flag::fin) == 0);
-  auto fin = h.c[0].next_output(h.now);
-  REQUIRE(fin.has_value());
-  CHECK_EQ(fin->payload_length, 0u);
-  CHECK((fin->seg.flags & tcp::flag::fin) != 0);
+  h.flush(0); // the data fills the window: the FIN does not ride, nor go outside it
+  CHECK_EQ(h.data_segments[0], 1u);
+  CHECK_EQ(h.data_fin_segments[0], 0u);
+  CHECK((h.last[0].flags & tcp::flag::fin) == 0);
+  // The peer does not read, so the data's ACK closes its window: the FIN follows on its
+  // own as the zero-window probe at the persist timer, which the peer accepts.
+  REQUIRE(h.run_until([&] { return (h.last[0].flags & tcp::flag::fin) != 0; }));
+  CHECK_EQ(h.data_segments[0], 1u);
+  CHECK_EQ(h.c[0].stats().window_probes, 1u);
+  REQUIRE(h.run_until([&] { return h.c[1].current() == tcp::state::close_wait; }));
 }
 
 TEST_CASE("tcp: the last data and its FIN, lost together, are retransmitted together") {
@@ -2554,6 +2556,91 @@ struct zero_window_sender {
   }
 };
 } // namespace
+
+// Phase 7 review: a push is spent when everything written before it has been sent, by
+// whatever path gets SND.NXT there; it used to be cleared only on the ordinary send path,
+// so a later small write went out unheld by Nagle.
+TEST_CASE("tcp: a push spent by a zero-window probe does not push later writes") {
+  zero_window_sender z(1000);
+  const std::vector<std::byte> one(1, std::byte{'p'});
+  REQUIRE(z.c.write(one) == 1u);
+  z.c.push();
+  REQUIRE(!z.c.next_output(z.now).has_value()); // the window is closed: held
+  const instant t = z.c.next_deadline();
+  REQUIRE(t != instant::max());
+  z.now = t;
+  z.c.on_timer(t);
+  const auto probe = z.c.next_output(z.now);
+  REQUIRE(probe.has_value());
+  REQUIRE(probe->payload_length == 1u); // the pushed byte, as the probe
+  z.acked += 1;
+  z.peer_ack(8000);
+  // 1500 bytes: a full segment goes; the 500-byte tail is held behind it (Nagle), unless
+  // the stale push sends it.
+  const std::vector<std::byte> more(1500, std::byte{'s'});
+  REQUIRE(z.c.write(more) == 1500u);
+  const auto first = z.c.next_output(z.now);
+  REQUIRE(first.has_value());
+  CHECK_EQ(first->payload_length, 1000u);
+  CHECK(!z.c.next_output(z.now).has_value()); // the push was spent
+}
+
+// Phase 7 review: a FIN with no data to ride on went out at once whatever the peer's
+// window, outside a closed one, and its RTO counted the peer's refusals as losses.
+TEST_CASE("tcp: a FIN with no room in a closed window waits for the persist timer") {
+  zero_window_sender z(1000); // everything acknowledged, window closed
+  z.c.shutdown_write();
+  CHECK(!z.c.next_output(z.now).has_value()); // not sent outside the window
+  const instant t = z.c.next_deadline();
+  REQUIRE(t != instant::max());
+  CHECK(t - z.now >= milliseconds(200)); // the persist timer, not at once
+  z.now = t;
+  z.c.on_timer(t);
+  const auto fin = z.c.next_output(z.now);
+  REQUIRE(fin.has_value());
+  CHECK((fin->seg.flags & tcp::flag::fin) != 0);
+  CHECK_EQ(fin->payload_length, 0u);
+  CHECK_EQ(z.c.stats().window_probes, 1u); // sent as the probe
+  CHECK_EQ(z.c.stats().retransmissions, 0u);
+  z.acked += 1; // the peer accepts the FIN at its closed window (as Linux and vtr do)
+  z.peer_ack(0);
+  CHECK(z.c.current() == tcp::state::fin_wait_2);
+}
+
+TEST_CASE("tcp: a FIN probe the peer never answers ends in a reset (R2), not a loop") {
+  zero_window_sender z(1000);
+  z.c.shutdown_write();
+  while (z.c.next_output(z.now)) {
+  }
+  z.run_until(z.now + seconds(24 * 3600), false);
+  REQUIRE(z.c.current() == tcp::state::closed);
+  CHECK(z.c.error() == io::error::timed_out);
+  CHECK(z.rst_sent);
+  CHECK(z.c.stats().window_probes >= 2u);  // the FIN went again at each expiry
+  CHECK(z.c.stats().window_probes <= 13u); // max_retransmissions probes, then reset
+}
+
+TEST_CASE("tcp: a FIN probe answered with the window still closed is resent at the next expiry") {
+  zero_window_sender z(1000);
+  z.c.shutdown_write();
+  REQUIRE(!z.c.next_output(z.now).has_value()); // arms the persist timer
+  for (int i = 1; i <= 3; ++i) {
+    const instant t = z.c.next_deadline();
+    REQUIRE(t != instant::max());
+    z.now = t;
+    z.c.on_timer(t);
+    const auto fin = z.c.next_output(z.now);
+    REQUIRE(fin.has_value());
+    CHECK((fin->seg.flags & tcp::flag::fin) != 0);
+    z.peer_ack(0); // the peer refuses it: acknowledges nothing new, window 0
+  }
+  CHECK_EQ(z.c.stats().window_probes, 3u);
+  CHECK(z.c.current() == tcp::state::fin_wait_1); // answered probes never time it out
+  z.peer_ack(4000); // the window opens: the FIN goes at once, under the RTO
+  const auto fin = z.c.next_output(z.now);
+  REQUIRE(fin.has_value());
+  CHECK((fin->seg.flags & tcp::flag::fin) != 0);
+}
 
 namespace {
 // A passive connection with a 2000-byte receive ring that the peer has filled: our

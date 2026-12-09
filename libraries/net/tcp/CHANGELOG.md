@@ -2,6 +2,15 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- A push is spent once SND.NXT passes the data written before it, by whatever path (a
+  zero-window probe, an ACK past a rewound SND.NXT); it used to stay set and send a later
+  small write unheld by Nagle. Phase 7 review finding.
+- A FIN with no room in the peer's window is not sent outside it: it waits for the persist
+  timer and goes as the window probe (unanswered probes end in a reset, as for data), and
+  the RTO no longer counts a closed window's refusals of it. Phase 7 review finding.
+
 ## 0.4.0 (2026-12-09, milestone M2)
 
 - Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds.

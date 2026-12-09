@@ -636,10 +636,11 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
       persist_backoff_ = 0;
     }
   }
-  // A closed window with data outstanding (a probe, or segments the peer shrank its window
-  // under) goes to the persist timer: data is resent from SND.UNA once the window opens,
-  // and the RTO, which would count the peer's refusals as losses, stops.
-  if (snd_wnd_ == 0 && snd_una_ < data_end() && snd_nxt_ > snd_una_) {
+  // A closed window with data or a FIN outstanding (a probe, or segments the peer shrank
+  // its window under) goes to the persist timer: they are resent from SND.UNA once the
+  // window opens, and the RTO, which would count the peer's refusals as losses, stops.
+  if (snd_wnd_ == 0 && snd_nxt_ > snd_una_ &&
+      (snd_una_ < data_end() || (fin_sent_ && snd_una_ == data_end()))) {
     snd_nxt_ = snd_una_;
     rto_deadline_ = time::instant::max();
     retries_ = 0;
@@ -897,6 +898,10 @@ void connection::on_timer(time::instant now) noexcept {
     }
     ++probes_unanswered_;
     probe_now_ = true;
+    // An unanswered FIN probe goes again from SND.UNA (a data probe re-sends from there
+    // by itself).
+    if (snd_wnd_ == 0 && fin_sent_ && snd_una_ == data_end() && snd_nxt_ > snd_una_)
+      snd_nxt_ = snd_una_;
     ++persist_backoff_;
     const unsigned shift = std::min(persist_backoff_, 7u);
     persist_deadline_ =
@@ -1002,6 +1007,10 @@ std::optional<outgoing> connection::next_output(time::instant now) noexcept {
         return make(flag::ack, snd_una_ - 1); // RFC 1122 4.2.3.6: SEG.SEQ = SND.NXT-1
       }
     }
+    // A push is spent once SND.NXT has passed what was written before it, whatever moved
+    // it there (checked on every send, so sequence wrap never revives a stale one).
+    if (push_now_ && !(snd_nxt_ < push_end_))
+      push_now_ = false;
     if (snd_nxt_ < end) {
       // Restart after idle (RFC 5681 4.1): no new data for longer than an RTO.
       if (flight() == 0 && last_send_ != time::instant::max() && now - last_send_ > rto_)
@@ -1065,8 +1074,6 @@ std::optional<outgoing> connection::next_output(time::instant now) noexcept {
           rtt_start_ = now;
         }
         snd_nxt_ += n;
-        if (snd_nxt_ == end)
-          push_now_ = false; // everything written before the push has gone
         if (fin) {
           fin_sent_ = true;
           snd_nxt_ = end + 1;
@@ -1101,15 +1108,31 @@ std::optional<outgoing> connection::next_output(time::instant now) noexcept {
         persist_deadline_ = now + std::max(rto_, cfg_.persist_min);
     }
     if (fin_queued_ && snd_nxt_ == end) {
-      if (fin_sent_)
-        ++stats_.retransmissions;
-      fin_sent_ = true;
-      auto o = make(flag::fin | flag::ack, end);
-      snd_nxt_ = end + 1;
-      if (snd_max_ < snd_nxt_)
-        snd_max_ = snd_nxt_;
-      arm_rto(now);
-      return o;
+      // The FIN takes one sequence number. With no room for it in the peer's window it
+      // would be outside the window (RFC 9293 3.10.7.4: unacceptable), and the RTO would
+      // count the peer's refusals as losses: it waits for the persist timer instead and
+      // goes as the window probe, which R2 bounds (probes_unanswered_).
+      const bool room = static_cast<std::uint32_t>(end - snd_una_) < snd_wnd_;
+      if (!room && !probe_now_) {
+        if (persist_deadline_ == time::instant::max())
+          persist_deadline_ = now + std::max(rto_, cfg_.persist_min);
+      } else {
+        if (!room) {
+          probe_now_ = false;
+          ++stats_.window_probes;
+        } else if (fin_sent_) {
+          ++stats_.retransmissions;
+        }
+        fin_sent_ = true;
+        auto o = make(flag::fin | flag::ack, end);
+        snd_nxt_ = end + 1;
+        if (snd_max_ < snd_nxt_)
+          snd_max_ = snd_nxt_;
+        if (room)
+          arm_rto(now);
+        last_send_ = now;
+        return o;
+      }
     }
   }
   // A pure ACK carries the highest sequence number sent (RFC 9293's SND.NXT, which never
@@ -1147,8 +1170,8 @@ void connection::not_sent(const outgoing& o) noexcept {
     snd_nxt_ = o.seg.sequence;
     if (rtt_active_ && rtt_seq_ == o.seg.sequence)
       rtt_active_ = false; // it was never timed on the wire
-    if (snd_wnd_ == 0 && o.payload_length == 1)
-      probe_now_ = true; // a zero-window probe goes again
+    if (snd_wnd_ == 0 && (o.payload_length == 1 || (o.payload_length == 0 && (f & flag::fin))))
+      probe_now_ = true; // a zero-window probe (a byte, or the FIN) goes again
   } else if (o.seg.sequence == snd_una_) {
     retransmit_one_ = true; // a retransmission from SND.UNA that did not move SND.NXT
   }

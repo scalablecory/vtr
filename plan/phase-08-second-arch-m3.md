@@ -53,7 +53,7 @@ not fixed in phase 7):
       timeout; replies to a broadcast or multicast source are refused; the fuzz target's
       static state is reset per input; `interop_test.py` reports a skip as skipped, not
       passed (ctest SKIP_RETURN_CODE).
-- [ ] `tcp`: `push_now_` cleared when the end of the data is reached by a probe or an ACK
+- [x] `tcp`: `push_now_` cleared when the end of the data is reached by a probe or an ACK
       past a rewound `snd_nxt_`; a FIN that cannot ride is not sent alone outside the
       window.
 

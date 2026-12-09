@@ -439,7 +439,10 @@ public:
   // A flush (decision 0027): data Nagle's algorithm would hold goes at once, as with
   // nodelay, until everything written so far has been sent. Sender SWS avoidance still
   // applies (a small window does not get a tiny segment).
-  void push() noexcept { push_now_ = snd_nxt_ < data_end(); }
+  void push() noexcept {
+    push_end_ = data_end();
+    push_now_ = snd_nxt_ < push_end_;
+  }
   // shutdown_write() was called: no more writes.
   [[nodiscard]] bool write_shut() const noexcept { return fin_queued_; }
   // Per-connection options that may change after reset (RFC 1122: Nagle off, keep-alive).
@@ -515,7 +518,11 @@ private:
   bool snd_urgent_ = false;
   bool fin_queued_ = false;
   bool fin_sent_ = false; // FIN occupies data_end() in sequence space once sent
-  bool push_now_ = false; // push(): send held data until SND.NXT reaches the end
+  // push(): data written before it (up to push_end_) goes unheld by Nagle. Spent once
+  // SND.NXT passes push_end_ by any path (a send, a window probe, an ACK past a rewound
+  // SND.NXT), so later writes are held again.
+  bool push_now_ = false;
+  seq push_end_{};
   // receive sequence space
   seq irs_{}, rcv_nxt_{};
   std::uint32_t rcv_wnd_advertised_ = 0; // bytes, as the peer sees it
