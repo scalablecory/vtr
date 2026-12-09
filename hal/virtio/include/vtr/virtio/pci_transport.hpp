@@ -4,6 +4,8 @@
 #pragma once
 
 #include <cstdint>
+#include <type_traits>
+#include <vtr/machine/machine.hpp>
 #include <vtr/pci/pci.hpp>
 #include <vtr/virtio/transport.hpp>
 
@@ -14,8 +16,9 @@ inline constexpr std::uint16_t pci_device_net_transitional = 0x1000, pci_device_
 
 class pci_transport {
 public:
-  // `map(phys, size)` maps MMIO uncached and returns its address.
+  // `map(phys, size)` maps MMIO uncached and returns its address (machine::mmio_mapper).
   template <pci::config_access C, class Map>
+    requires machine::mmio_mapper<std::remove_cvref_t<Map>>
   bool probe(pci::device<C>& dev, Map&& map) noexcept {
     dev.set_command(0x6); // memory space + bus master
     for (std::uint8_t c = dev.find_capability(pci::cap::vendor); c;
@@ -82,6 +85,10 @@ public:
       return false;
     pci::write_msix_entry(msix_table_, entry, address, data);
     return true;
+  }
+  // The same with a line's message from a machine::interrupt_lines backend.
+  bool set_msix(unsigned entry, machine::msi_message m) noexcept {
+    return set_msix(entry, m.address, m.data);
   }
 
   // Bounded: a device that never reads back 0 is reported, not waited on forever. Each

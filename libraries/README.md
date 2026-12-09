@@ -14,7 +14,7 @@ Only the directories moved: target names (`vtr::<name>`) and include paths
 | `core/` | core, buffer, pools, allocators, coro, sync, time, telemetry, random |
 | `io/` | async-io, executor, simulation |
 | `net/` | ethernet, ip, udp, tcp, netstack, dhcp, mdns, http |
-| `platform/` | acpi, pci, topology (firmware, bus and machine description) |
+| `platform/` | acpi, pci, topology, machine (firmware, bus and machine description; HAL concepts) |
 
 Host-OS, device and machine code is not here but in [`hal/`](../hal/README.md) (decision
 0025): `hal/linux/` holds uring, allocators-hosted, random-linux and topology-linux.
@@ -68,6 +68,7 @@ first is the subset needed for M1.
 | `platform` | Composition root for bootable applications (today `platforms/x86_64-uefi`) | 3, 6 |
 | `telemetry` | Metrics, tracing, diagnostics | 6 |
 | `topology`, `topology-linux` | CPU, cache, NUMA and device topology discovery | 7 |
+| `machine` | Machine-service concepts a HAL backend implements (DMA, MMIO, interrupts, console) | 7 |
 | `collections` | Specialized queues, maps and rings | As needed |
 | `arch-x86`, `arch-arm`, `device-tree` | CPU, MMU and interrupt primitives; discovery | 8 |
 | `dns` | Codecs, client, caching resolver | 9 |

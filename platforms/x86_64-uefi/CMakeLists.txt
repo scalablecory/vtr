@@ -4,7 +4,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 if(VTR_FREESTANDING)
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
-  vtr_library(NAME x86_64-uefi KIND platform DEPS core random time coro executor allocators buffer pci acpi
+  vtr_library(NAME x86_64-uefi KIND platform DEPS core random time coro executor allocators buffer pci acpi machine
     SOURCES src/entry.cpp src/machine.cpp src/isr.cpp src/console.cpp src/runtime.cpp src/entropy.cpp)
   set_source_files_properties(src/isr.cpp PROPERTIES COMPILE_OPTIONS -mgeneral-regs-only)
   # The C runtime functions must not be turned back into calls to themselves.

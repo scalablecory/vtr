@@ -183,7 +183,9 @@ int vtr::platform::app_main() noexcept {
   platform::tsc_clock clock;
   exec::fixed_executor<web_app::executor_timers> ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
-  platform::set_interrupt_sink(&irq);
+  // The machine services through their HAL concepts (decision 0025).
+  platform::apic_lines lines;
+  lines.set_sink(&irq);
 
   platform::port_config_access cfg;
   found_device nicdev;
@@ -200,14 +202,11 @@ int vtr::platform::app_main() noexcept {
   }
   pci::device<platform::port_config_access> pdev(cfg, nicdev.addr);
   virtio::pci_transport transport;
-  if (!transport.probe(pdev, [](std::uint64_t phys, std::uint64_t size) {
-        return platform::map_mmio(phys, size);
-      })) {
+  if (!transport.probe(pdev, platform::uncached_mmio{})) {
     platform::print("virtio-net: no modern interface\n");
     return 1;
   }
-  const auto msg = platform::msi_for_line(nic_line);
-  if (!transport.set_msix(0, msg.address, msg.data)) {
+  if (!transport.set_msix(0, lines.message_for(nic_line))) {
     platform::print("virtio-net: no MSI-X\n");
     return 1;
   }
@@ -218,8 +217,7 @@ int vtr::platform::app_main() noexcept {
   static nic_type nic;
   virtio::net_config nc;
   nc.rx_vector = 0;
-  const auto link_msg = platform::msi_for_line(link_line);
-  link_irq = transport.set_msix(1, link_msg.address, link_msg.data);
+  link_irq = transport.set_msix(1, lines.message_for(link_line));
   if (link_irq)
     nc.config_vector = 1;
   if (auto r = nic.init(transport, dma, *dma_mem, rx_pool, nc); !r) {

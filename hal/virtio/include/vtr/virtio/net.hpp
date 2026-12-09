@@ -35,6 +35,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/machine/machine.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/virtio/transport.hpp>
 #include <vtr/virtio/virtqueue.hpp>
@@ -81,8 +82,12 @@ enum class init_error : std::uint8_t {
   config_unstable  // the configuration generation kept changing while the MAC was read
 };
 
-template <transport T, class Dma>
+template <transport T, machine::dma_mapper Dma>
 class net_device {
+  // The driver does no cache maintenance around transfers (virtio devices are coherent
+  // with the CPU on every machine vtr runs on, decision 0018).
+  static_assert(Dma::coherent, "virtio::net_device needs a cache-coherent DMA mapper");
+
 public:
   net_device() noexcept = default;
   net_device(const net_device&) = delete;

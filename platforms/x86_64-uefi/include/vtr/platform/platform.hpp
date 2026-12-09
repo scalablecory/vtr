@@ -10,10 +10,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vtr/allocators/provider.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/exec/interrupt.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/machine/machine.hpp>
 #include <vtr/pci/pci.hpp>
 #include <vtr/platform/vectors.hpp>
 #include <vtr/random/hardware.hpp>
@@ -70,12 +72,16 @@ inline constexpr std::size_t main_stack_bytes = 256 * 1024;
 // msi_vector_base + L) and msi_lines are in vectors.hpp, shared with the interrupt entry.
 // Routes device interrupts to `sink` (lines 0..63). Call before enabling device interrupts.
 void set_interrupt_sink(exec::interrupt_source* sink) noexcept;
-struct msi_message {
-  std::uint64_t address;
-  std::uint32_t data;
-};
+using msi_message = machine::msi_message;
 // The MSI/MSI-X message that raises `line` on this core.
 msi_message msi_for_line(unsigned line) noexcept;
+// The same as a machine::interrupt_lines backend, for drivers generic over it.
+struct apic_lines {
+  [[nodiscard]] unsigned lines() const noexcept { return msi_lines; }
+  [[nodiscard]] msi_message message_for(unsigned line) const noexcept { return msi_for_line(line); }
+  void set_sink(exec::interrupt_source* s) noexcept { set_interrupt_sink(s); }
+};
+static_assert(machine::interrupt_lines<apic_lines, exec::interrupt_source>);
 // Raises `line` through the local APIC (a self-IPI): the same path a device MSI takes.
 void self_interrupt(unsigned line) noexcept;
 
@@ -117,6 +123,7 @@ bool page_uncached(std::uint64_t addr) noexcept;
 // Identity DMA: device address == virtual address. Assumes cache-coherent DMA (true for
 // x86-64 and virtio); recorded in decision 0018.
 struct identity_dma {
+  static constexpr bool coherent = true;
   device_address map(const lease& l) noexcept {
     return device_address{reinterpret_cast<std::uint64_t>(l.bytes().data())};
   }
@@ -125,7 +132,19 @@ struct identity_dma {
     return reinterpret_cast<std::uint64_t>(p);
   }
 };
-static_assert(dma_mapper<identity_dma>);
+static_assert(machine::dma_mapper<identity_dma>);
+// map_mmio as a machine::mmio_mapper.
+struct uncached_mmio {
+  volatile void* operator()(std::uint64_t phys, std::uint64_t size) const noexcept {
+    return map_mmio(phys, size);
+  }
+};
+static_assert(machine::mmio_mapper<uncached_mmio>);
+// The serial console as a machine::console.
+struct serial_console {
+  void write(std::string_view s) noexcept { print("%.*s", static_cast<int>(s.size()), s.data()); }
+};
+static_assert(machine::console<serial_console>);
 
 // PCI configuration through ports 0xcf8/0xcfc (enough for the first 256 bytes).
 struct port_config_access {

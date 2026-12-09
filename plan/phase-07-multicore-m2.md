@@ -68,8 +68,11 @@ Organization (first, before the standalone releases fix package names and paths)
       random-linux, allocators-hosted, topology-linux) and `hal/virtio` moved; the
       `machine` kind; check-deps refuses `hosted`/`driver`/`machine` components outside
       `hal/` and OS or hardware headers or inline assembly in libraries (checked with a
-      temporary `<unistd.h>` and `asm` in a portable header). Open: the
-      `libraries/platform/machine` concepts with virtio constrained by them, and
+      temporary `<unistd.h>` and `asm` in a portable header). `libraries/platform/machine`
+      (0.1.0): `dma_mapper` (with a `coherent` trait), `mmio_mapper`, `interrupt_lines`
+      (messages and sink registration), `console`, and the list of every HAL concept in its README; virtio's `net_device`
+      and `pci_transport::probe` are constrained by them (and refuse a non-coherent
+      mapper); the UEFI platform implements all four and the M1 image uses them. Open:
       `platforms/x86_64-uefi` split into `hal/x86_64` and `hal/uefi`.
 - [ ] Address-family-generic endpoints in the I/O concepts (`io/concepts.hpp` names
       `ipv4_endpoint` today, so IPv6 in phase 9 would change every backend): settled here,

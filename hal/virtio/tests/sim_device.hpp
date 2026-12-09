@@ -16,6 +16,7 @@
 namespace vtr::virtio::testing {
 
 struct host_dma {
+  static constexpr bool coherent = true;
   device_address map(const lease& l) noexcept {
     return {reinterpret_cast<std::uint64_t>(l.bytes().data())};
   }
