@@ -35,7 +35,12 @@ REDIRECT = re.compile(r'(?:>>?|\btee\s+(?:-a\s+)?)\s*["\']?([^\s"\'|;&<>()]+' + 
                       r')["\']?(?=$|[\s;|&)])')
 INLINE_PY = re.compile(r'\bpython3?\s+(?:-\s|-\s*<<|-c\b|<<)')
 PY_WRITE = re.compile(r'(?:\.write_text\(|\.write\(|open\([^)]*[\'"][wa]b?\+?[\'"])')
-CD = re.compile(r'(?:^|[;&|(]\s*|&&\s*)cd\s+(["\']?)([^\s"\';&|)]+)\1')
+CD = re.compile(r'(?:^|[;&|(\n]\s*|&&\s*)cd\s+(["\']?)([^\s"\';&|)]+)\1')
+# Variables that name scratch locations; any other variable may point into a checkout.
+SCRATCH_VAR = re.compile(r'^\$\{?(?:TMP|TMPDIR|SCRATCH)\}?(?:/|$)')
+ABS_PATH = re.compile(r'(?<![\w.])(?:~|/)[^\s"\'|;&<>(),]*')
+SOURCE_EXT_TUPLE = ('.cpp', '.hpp', '.h', '.c', '.cc', '.py', '.md', '.cmake', '.txt', '.json',
+                    '.sh', '.ld', '.yml', '.yaml', '.toml', '.S')
 TARGET = re.compile(r'[^\s"\'|;&<>()]+' + SOURCE_EXT + r'\b')
 
 
@@ -53,8 +58,13 @@ def checkout_of(path):
 
 def cwd_at(cmd, pos, cwd):
     """The working directory in effect at offset `pos` of `cmd`: `cwd`, changed by every
-    `cd DIR` before `pos`. A `cd` to a variable or `-` makes it unknown (None)."""
+    `cd DIR` before `pos`. A `cd` to a variable or `-` makes it unknown (None); a `cd`
+    inside a subshell `( ... )` that closes before `pos` does not count."""
     for m in CD.finditer(cmd[:pos]):
+        before = cmd[:m.start() + 1]
+        if before.count('(') > before.count(')') and \
+                cmd.count(')', m.end(), pos) > cmd.count('(', m.end(), pos):
+            continue  # the subshell ended before pos
         d = m.group(2)
         if d.startswith('$') or d == '-':
             return None
@@ -66,7 +76,9 @@ def cwd_at(cmd, pos, cwd):
 def protected(target, cwd):
     """True when writing `target` would change a file of a checkout outside its build/."""
     if target.startswith('$'):
-        return False  # a variable: a scratch location by convention ($TMP, $SCRATCH)
+        # $TMP, $TMPDIR and $SCRATCH are scratch by convention; any other variable
+        # ($CLAUDE_PROJECT_DIR, $ROOT) may name a checkout: refuse rather than guess.
+        return not SCRATCH_VAR.match(target)
     t = os.path.expanduser(target)
     if not os.path.isabs(t):
         if cwd is None:
@@ -95,6 +107,10 @@ def verdict(cmd: str, cwd: str | None) -> str | None:
         in_checkout = here is None or checkout_of(here) is not None
         if in_checkout and any(d in cmd for d in SOURCE_DIRS):
             return 'inline Python writing a repository file'
+        # From outside a checkout: an absolute path into one (not its build/).
+        for p in ABS_PATH.findall(cmd):
+            if p.endswith(SOURCE_EXT_TUPLE) and protected(p, here):
+                return 'inline Python writing a repository file'
     return None
 
 
@@ -123,6 +139,15 @@ SELF_TEST = [  # (command, cwd, blocked?)
     ("cd build/review && echo x > ../../PLAN.md", ROOT, True),
     ("echo x > ~/.claude/projects/p/memory/MEMORY.md", ROOT, False),
     ("cd $TMP && echo x > a.md", ROOT, True),  # unknown directory after cd $VAR
+    ('echo x > "$CLAUDE_PROJECT_DIR/PLAN.md"', SCRATCH_DIR, True),
+    ("echo x > $ROOT/tools/x.py", SCRATCH_DIR, True),
+    ("echo x > $TMPDIR/notes.md", ROOT, False),
+    ("echo x > ${SCRATCH}/notes.md", ROOT, False),
+    ("python3 -c \"open('" + ROOT + "/tools/x.py','w').write('')\"", SCRATCH_DIR, True),
+    ("python3 -c \"open('" + ROOT + "/build/x.txt','w').write('')\"", SCRATCH_DIR, False),
+    ("(cd /tmp && ls) && echo x > tools/x.py", ROOT, True),
+    ("(cd " + SCRATCH_DIR + " && echo x > a.md)", ROOT, False),
+    ("ls\ncd " + SCRATCH_DIR + "\ncat > x.md <<EOF\nx\nEOF", ROOT, False),
     ("echo hi | tee tools/x.py", ROOT, True),
     ("tools/check.py test tcp_test > build/logs/out.txt 2>&1", ROOT, False),
     ("tools/check.py test tcp_test > " + ROOT + "/build/logs/out.txt", SCRATCH_DIR, False),

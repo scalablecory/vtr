@@ -5,8 +5,8 @@ last change; when a phase or milestone changes status, add a line here in the sa
 commit. The finished phases' work items are in [done/](done/).
 
 Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line of
-7,269 characters). It was moved here unchanged, split at its semicolons and grouped by
-phase (review 2026-12-09, P-1).
+7,269 characters). It was moved here split at its semicolons, grouped by phase, each
+fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
 ## After M2 (2026-12-09)
 
@@ -119,11 +119,13 @@ phase (review 2026-12-09, P-1).
 
 ## 2026-12-07 and before
 
-- Coroutine frames from bounded size-class pools.
-- IPv4 path MTU discovery with black-hole detection.
-- Section 2 done: no retry loop spins on a failure, TCP output waits for frames and device
+The first four lines are phase 6c work, dated 2026-12-07 in the original line.
+
+- Coroutine frames from bounded size-class pools (phase 6c).
+- IPv4 path MTU discovery with black-hole detection (phase 6c).
+- Phase 6c section 2 done: no retry loop spins on a failure, TCP output waits for frames and device
   room, deadlines that fail to arm are handled.
-- Section 1 done: every listed bug fixed with a test, including the TCP zero-window probe
+- Phase 6c section 1 done: every listed bug fixed with a test, including the TCP zero-window probe
   stall, unbounded Reno cwnd, the unbounded virtio reset wait and receive truncation.
 - The code review after M1b found bugs and gaps in work marked done: phase 6c and
   milestone M1c added and next.

@@ -68,7 +68,7 @@ stage_standalone() {
     echo "== standalone: $name"
     # A cache another checkout configured (a copy-on-write worktree copies build/, or the
     # library moved): cmake refuses it, so configure afresh.
-    if [ -f "$b/CMakeCache.txt" ] && ! grep -qx "CMAKE_HOME_DIRECTORY:INTERNAL=$(cd "$d" && pwd -P)" "$b/CMakeCache.txt"; then
+    if [ -f "$b/CMakeCache.txt" ] && ! grep -qxF "CMAKE_HOME_DIRECTORY:INTERNAL=$(cd "$d" && pwd -P)" "$b/CMakeCache.txt"; then
       rm -f "$b/CMakeCache.txt"
     fi
     cmake -S "$d" -B "$b" -G Ninja -DCMAKE_CXX_COMPILER=/usr/bin/g++-14 -DVTR_WERROR=ON >/dev/null

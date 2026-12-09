@@ -213,7 +213,7 @@ def summary_line(out):
     for rx in (r'\d+ test\(s\), \d+ failed', r'replayed \d+|M1 \S+ ok', r'tests passed'):
         for line in reversed(lines):
             if re.search(rx, line):
-                return line.strip()
+                return re.sub(r'^\d+: ', '', line.strip())  # ctest -V's test-number prefix
     return ''
 
 
@@ -281,9 +281,10 @@ def run_one_test(args, preset, build_dir, name, command, props):
             return 1
         cmd = [exe, args.filter]
     else:
-        cmd = ['ctest', '--preset', preset, '-R', '^%s$' % re.escape(name), '--output-on-failure']
-        if args.timeout:
-            cmd += ['--timeout', str(int(args.timeout))]
+        # -V: the harness's own summary reaches the log even when the test passes, so
+        # cases skipped inside a passing binary are seen. (ctest's --timeout cannot raise a
+        # TIMEOUT property, which every vtr_test sets: --timeout here only shortens a run.)
+        cmd = ['ctest', '--preset', preset, '-R', '^%s$' % re.escape(name), '-V']
     env = None
     if is_binary and args.filter is not None and props.get('ENVIRONMENT'):
         env = dict(os.environ)
@@ -293,9 +294,11 @@ def run_one_test(args, preset, build_dir, name, command, props):
     st, out, secs = run(cmd, log, timeout=timeout, env=env)
     what = 'test %s %s%s' % (preset, name,
                              (' "%s"' % args.filter) if args.filter is not None else '')
-    if st == 0 and args.filter is None and re.search(r'\*\*\*Skipped|\btests? skipped', out):
-        # ctest's exit status counts a skipped test as passed: report it as not passed.
-        report(False, what + ': SKIPPED, not passed', secs, log,
+    if st == 0 and re.search(r'\*\*\*Skipped|\btests? skipped|, \d+ skipped$|^SKIPPED: ', out,
+                             re.M):
+        # ctest's exit status counts a skipped test, or a binary with some cases skipped,
+        # as passed: report it as not passed.
+        report(False, what + ': SKIPPED (whole or in part), not passed', secs, log,
                [l.strip() for l in out.splitlines() if 'skipped' in l.lower()][:5])
         return 1
     if st == 77 and args.filter is not None:
@@ -501,10 +504,11 @@ def cmd_gate(args):
             continue
         log = log_path('%s-gate-%s' % (preset, name))
         rx = '^(%s)$' % '|'.join(re.escape(t) for t, _ in tests)
-        st, out, secs = run(['ctest', '--preset', preset, '-R', rx, '--output-on-failure'], log,
-                            timeout=3600)
+        # -V so the harness's per-case SKIPPED lines reach the log of a passing test too.
+        st, out, secs = run(['ctest', '--preset', preset, '-R', rx, '-V'], log, timeout=3600)
         m = re.search(r'(\d+)% tests passed, (\d+) tests failed out of (\d+)', out)
-        skipped = re.findall(r'^\s*\d+/\d+ Test\s+#\d+: (\S+) \.+\*+Skipped', out, re.M)
+        skipped = re.findall(r'^\s*\d+/\d+ Test\s+#\d+: (\S+) \.+\*+Skipped', out, re.M) + \
+            re.findall(r'^(?:\d+: )?SKIPPED: (.*)$', out, re.M)
         what = 'tests %s %s (%s)' % (preset, name, ('%s of %s failed' % (m.group(2), m.group(3))
                                                     if m and st else '%d tests' % len(tests)))
         if skipped and st == 0:
@@ -628,7 +632,8 @@ def main():
     t = sub.add_parser('test')
     t.add_argument('-p', '--preset', default='linux-gcc')
     t.add_argument('--timeout', type=float, default=None,
-                   help='seconds (default: twice the test\'s ctest TIMEOUT)')
+                   help='stop after this many seconds (default: twice the test\'s ctest '
+                   'TIMEOUT); it shortens a run, it cannot raise the ctest TIMEOUT')
     t.add_argument('test', help='a ctest name, or several separated by commas')
     t.add_argument('filter', nargs='?')
     lint = sub.add_parser('lint')

@@ -23,7 +23,11 @@ the owner's statement of scope; an ad-hoc branch is a proposal to it.
 4. **No roadmap edits.** Don't tick, add or move items in `PLAN.md` or `plan/phase-*.md`.
    When the branch overlaps a roadmap item, the plan document says which item and how
    (for example "provides the estimators phase 13's statistics item needs"); the owner
-   decides at merge whether the roadmap changes.
+   decides at merge whether the roadmap changes. Two exceptions:
+   - At the close (step 6), the branch's open items are added to the next phase's
+     carried items.
+   - The owner may ask for plan changes in the branch's request, as the 2026-12-09
+     review did. The plan document quotes that request.
 5. **Shared rules may change.** A branch may change what every branch must follow
    (`CLAUDE.md`, skills, tools, check-deps, library areas) when its work needs it. The
    plan document lists those changes, so the owner sees them before the merge.

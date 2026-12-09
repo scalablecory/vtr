@@ -78,7 +78,7 @@ these in work that had passed its own tests (review 2026-12-09):
   function and every branch boundary of piecewise functions (transfer functions, hue
   wrap); state accuracy in ulp as measured, not as hoped. Check that `constexpr` and run
   time give the same answer, and run the accuracy tests with an FMA build too
-  (`tools/probe.py --flags "-march=x86-64-v3 -ffp-contract=fast"` shows what contraction
+  (`tools/probe.py --flags="-march=x86-64-v3 -ffp-contract=fast"` shows what contraction
   would change).
 
 ## 3. Tests (all in the same change as the code)

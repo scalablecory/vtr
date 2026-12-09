@@ -14,7 +14,9 @@ One line per mutation:
   [killed]   the test failed against the broken code: it tests the behaviour
   [SURVIVED] the test passed against the broken code: it does not (fix the test)
   [INVALID]  OLD was not found once, or the mutant did not build (choose another mutation)
-The exit status is 0 only if every mutation was killed.
+The exit status is 0 only if every mutation was killed. A failure that is not the test
+failing (no such test, a filter matching nothing, a skip, a timeout) is [INVALID], not
+[killed]. Text that starts with `-` is given as `--from=-x`.
 
 The original of a file being mutated is kept in build/mutate/ until it is restored;
 `--restore` puts back any left by a killed process. This replaces editing the source by
@@ -33,7 +35,8 @@ SAVE = os.path.join(ROOT, 'build', 'mutate')
 
 
 def saved_path(rel):
-    return os.path.join(SAVE, rel.replace('/', '__') + '.orig')
+    # '%' escapes itself and '/', so every path maps back exactly.
+    return os.path.join(SAVE, rel.replace('%', '%25').replace('/', '%2F') + '.orig')
 
 
 def restore_all():
@@ -41,7 +44,7 @@ def restore_all():
     if os.path.isdir(SAVE):
         for f in os.listdir(SAVE):
             if f.endswith('.orig'):
-                rel = f[:-5].replace('__', '/')
+                rel = f[:-5].replace('%2F', '/').replace('%25', '%')
                 with open(os.path.join(SAVE, f), 'rb') as src:
                     data = src.read()
                 with open(os.path.join(ROOT, rel), 'wb') as dst:
@@ -83,6 +86,16 @@ def mutate(m, preset):
     if '[FAIL] build' in out or '[FAIL] configure' in out:
         print('[INVALID] %s: the mutant did not build' % label)
         return 'invalid'
+    # A failure that is not the test failing proves nothing about the test.
+    for marker, why in (('no ctest test named', 'no such test'),
+                        ('FILTER only applies', 'FILTER on a script test'),
+                        ('FILTER applies to one', 'FILTER with several tests'),
+                        ('no test case ran', 'the filter matches no test case'),
+                        ('SKIPPED', 'the test skipped'),
+                        ('timed out after', 'the run timed out (a hang is not a failed check)')):
+        if marker in out:
+            print('[INVALID] %s: %s' % (label, why))
+            return 'invalid'
     if p.returncode == 0:
         print('[SURVIVED] %s: %s still passes' % (label, m['test']))
         return 'survived'

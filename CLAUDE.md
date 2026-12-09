@@ -21,8 +21,10 @@ to `plan/history.md` when a phase or milestone changes status; move a finished p
 file to `plan/done/`. Keep all of it consistent with `README.md` and the directory READMEs.
 
 Work the owner starts outside the roadmap runs on an **ad-hoc branch** with its own plan
-document, `plan/adhoc/<branch>.md`, and does not touch `PLAN.md` or the phase files; the
-process and the index of branches are in `plan/adhoc/README.md`. In such a branch, its
+document, `plan/adhoc/<branch>.md`, and does not touch `PLAN.md` or the phase files
+while it is open. Two exceptions: at its close it carries its open items into the next
+phase, and the owner may ask for plan changes in its request. The process and the index
+of branches are in `plan/adhoc/README.md`. In such a branch, its
 plan document takes the place of the phase file (update it in the same commit as the
 work); the rules in `plan/rules.md` apply unchanged.
 

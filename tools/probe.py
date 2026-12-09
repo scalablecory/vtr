@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compile and run a scratch C++ probe against the project's headers and libraries.
 
-    tools/probe.py FILE.cpp [--link tcp,netstack] [--cxx clang] [--flags "-march=x86-64-v3"]
+    tools/probe.py FILE.cpp [--link tcp,netstack] [--cxx clang] [--flags=-march=x86-64-v3]
                    [--no-run] [-- ARGS...]
 
 For experiments that are not tests yet: a numerical sweep, a reproduction, a quick
@@ -12,8 +12,9 @@ them first with `tools/check.py build`), and runs the result unless --no-run. Th
 goes to build/probe/. FILE may be anywhere, the session scratchpad included.
 
 --cxx gcc (default, /usr/bin/g++-14) or clang (/usr/bin/clang++-20); never the plain
-`clang` on PATH (llvm-mos on the development machine). --flags adds compiler flags, for
-example `-march=x86-64-v3 -ffp-contract=fast` to see what contraction changes.
+`clang` on PATH (llvm-mos on the development machine). --flags adds compiler flags, given
+with `=` because they start with `-`: `--flags="-march=x86-64-v3 -ffp-contract=fast"` shows
+what contraction changes.
 
 This replaces the hand-built `-I` loops of earlier sessions (review 2026-12-09, L5.13).
 """

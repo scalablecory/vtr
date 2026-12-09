@@ -60,7 +60,29 @@ branches.
       - Phase 13: the multi-source NTP client.
       - `PLAN.md` rows 8 and 13, a line in `plan/history.md`, notes in the two branch
         documents, and the contraction hazard in the `fmath` README.
-- [ ] Sub-agent review of the changes, findings addressed.
+- [x] Sub-agent review of the changes, findings addressed. It found nothing lost in the
+      plan moves: every fragment of the old index line, the status rows and the ordering
+      bullets is in `plan/history.md`, `plan/done/` matches except for its links, and
+      every relative link resolves. It found tool defects, now fixed:
+      - `no_conflict_markers.py` and `digest.py` were not executable, so the hook never
+        ran.
+      - `no_shell_edits.py` allowed `$VAR` targets other than `$TMP`/`$SCRATCH`, inline
+        Python writing an absolute checkout path from outside, and redirects after a
+        subshell `cd`. It refused a `cd` on its own line. Each now has a self-test.
+      - `check.py` passed binaries with some cases skipped; `-V` now brings the harness's
+        summary into the log, and `test` and `gate` fail on any skip. Its `--timeout`
+        could not raise a ctest TIMEOUT; it is now documented as shortening only.
+      - `mutate.py` counted a mistyped test, a skip or a timeout as `[killed]`; these are
+        now `[INVALID]`. Its saved-file names could collide; they are now escaped.
+      - `probe.py`'s documented `--flags "-march=..."` was rejected; it is now
+        `--flags=...`.
+      - The ad-hoc process forbade the plan edits its own close requires; it now has a
+        carve-out, in CLAUDE.md too.
+      - `history.md` claimed "unchanged" wording; that is now stated exactly, and the
+        phase 6c sections are labelled.
+      - `ci.sh` standalone uses `grep -F`.
+      Re-verified: both hook self-tests, `check.py gate wide`, `mutate.py` (killed, and
+      `[INVALID]` on a mistyped test), `probe.py --flags=`, `sh -n tools/ci.sh`.
 
 ## Decisions
 None numbered. `-ffp-contract=off` project-wide (review R-5) is a build flag, not a
@@ -98,3 +120,7 @@ None (the owner delegated decisions for this session).
 ## Log
 - 2026-12-09: worktree created; sessions reduced with `tools/sessions/digest.py` and read
   in full; code reviewed; review file written.
+- 2026-12-09: tools, rules and skills changed and verified (`ci.sh build-test linux-gcc`,
+  `gate wide`); plan cleaned up and the findings integrated; a sub-agent reviewed the
+  changes and its findings were fixed (work items above). Not pushed or merged: that is
+  the owner's to decide.
