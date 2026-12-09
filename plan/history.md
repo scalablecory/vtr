@@ -21,6 +21,10 @@ fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
   - Merged into main as 72b0ef8.
 - Decisions 0031 (exact stability estimators, wide integers, the `time` area) and 0032
   (GPSDO clock architecture) accepted by the owner.
+- The owner's HTTP pipelining note fitted to the code and added to phase 11, ahead of
+  HTTP/2: a decision record, gather writes in the stream contract, the pipelined client,
+  a flush reservation, `Expect: 100-continue`, optional per-request timing, tests, a
+  benchmark, and the server batching pipelined responses.
 
 ## Phase 7 and M2 (2026-12-08 to 2026-12-09)
 

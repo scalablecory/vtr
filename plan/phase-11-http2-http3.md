@@ -1,6 +1,9 @@
 # Phase 11: HTTP/2, QUIC, HTTP/3
 
-- [ ] HTTP/2 with HPACK, flow control, stream limits and prioritization.
+- [ ] HTTP/2 with HPACK, flow control, stream limits and prioritization. It reuses the
+      HTTP/1.1 client's request API, timing and send path (section below), but not its
+      exclusive whole-message serialization or its in-order receive cursor: streams are
+      multiplexed, and frame scheduling and flow control need their own scheduler.
 - [ ] Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept): with the dynamic table
       off, headers are pre-encoded (static-table indices, literals, Huffman) at compile
       time into HPACK and QPACK field-section images, ready to frame.
@@ -11,3 +14,153 @@
 - [ ] Protocol negotiation and pooled connections across versions, with per-core shards.
 - [ ] BBR-family congestion control, WebSockets; WebTransport as standards mature.
 - [ ] Verification that single-protocol builds carry none of the other protocols.
+
+## HTTP/1.1 pipelining and the shared send path
+
+Source: the owner's note `~/Documents/Research To Follow Up On/HTTP Pipelining.md`
+(a client pipelining design, written without knowledge of this code). This section is
+its ideas fitted to the code, evaluated 2026-12-09. It comes before HTTP/2 because
+HTTP/2's client reuses its request API, timing and send path.
+
+Where the code stands:
+- `http::client` (`libraries/net/http/include/vtr/http/client.hpp`) has one owner and one
+  request at a time, with no pipelining.
+- Already present, as the note asks: the request head is serialized into the request
+  buffer and leaves with the first content; body writes are copied, owned (the head in
+  the lease's headroom: one send) or borrowed; `flush()` passes `write_option::flush`
+  (decision 0027); framing is Content-Length or chunked with trailers; responses are
+  parsed strictly with 1xx skipped.
+- Missing:
+  - Serialization never overlaps I/O: a full buffer is sent and awaited before `write`
+    returns.
+  - Several coroutines cannot share a connection.
+  - `Expect: 100-continue` is not supported, and the client does not watch for an early
+    final response while uploading.
+  - There is no gather write: a borrowed chunk goes out as three sends (size line, data,
+    CR LF), in the server's streamed responses too.
+- The server reads pipelined requests (`http_test` "server answers pipelined keep-alive
+  requests"), but sends each response as soon as it is built, even when the next request
+  is already complete in its buffer.
+
+Adopted from the note, with what the code changes about it:
+
+- [ ] **Decision record first.** It settles:
+      - the shared-connection API: send ownership, receive ownership and the flush
+        reservation, as awaitables on `sync::wait_list` (intrusive, cancellation-safe
+        waiters; `libraries/core/sync`);
+      - the batching rule and the buffer strategy;
+      - whether today's `http::client` becomes the sequential scheduler of the same engine
+        or stays a separate, smaller type.
+
+      Constraints it must meet:
+      - Pay-for-use: a sequential-only composition carries no send queue, second buffer,
+        reservation or watermark state, checked with footprint `sizeof` and symbols.
+      - Connections are core-affine (decision 0029), so the note's cross-thread
+        marshalling is out of scope.
+      - Ownership held across `co_await` is a coroutine wait list, not the ordinary
+        mutex the architectural rules forbid. A bounded handoff budget keeps a chain of
+        writers from starving receive processing and completions.
+- [ ] **Gather writes in the stream contract** (`io::byte_stream` writes one lease at a
+      time). An ordered write of several leases, owned or borrowed, as one operation:
+      - `uring` uses `sendmsg`;
+      - the native TCP stream appends them to its send queue in one call;
+      - the simulator records the boundaries;
+      - TLS (phase 10) frames them into records without first joining them.
+
+      It needs three implementations and the contract suite (architectural rule), and a
+      decision record, since it changes 0027's contract. First users:
+      - the chunked borrowed writes of the server and the client (three sends become
+        one);
+      - the head with a borrowed body;
+      - a buffered prefix with large caller content (the note's "does not fit" case).
+- [ ] **Pipelined client.** Several requests in flight on one connection:
+      - A FIFO of writers waiting for send ownership. The owner holds it for its whole
+        message, including asynchronous body writes.
+      - Waiter-driven batching, with no timer. When a request finishes, its bytes are
+        sent at once unless another writer is already waiting and the buffer is below
+        its target. In that case ownership passes on and the next message is appended.
+        `flush()` always sends.
+      - Two send buffers: one is in flight while the next fills, with at most one send
+        outstanding.
+        - Both busy: the writer waits (backpressure). No unbounded buffer chain.
+        - An in-flight lease is not touched until the stream releases it. For owned TCP
+          writes that is on acknowledgement, later than the write's completion; the note's
+          separate completion and release.
+        - Header growth uses the writable buffer only, within `max_request_head`.
+      - Byte positions:
+        - serialized, submitted and completed positions over the plaintext stream;
+        - `flush()` waits for the position at its call;
+        - `wait_for_sent()` waits for the request's last byte;
+        - a partial write advances only the bytes it confirmed.
+      - A receive cursor in request order. It moves past a request only after its final
+        response is consumed or drained.
+      - Limits:
+        - a bound on requests outstanding;
+        - eligibility: no request is pipelined after a non-idempotent one until its
+          final status arrives, and only idempotent requests are retried automatically
+          (RFC 9112 9.3.1 and 9.3.2). The client's rows for these, and for RFC 9110
+          10.1.1, go in the compliance matrices;
+        - an unconsumed response is drained under a byte and time bound, or the
+          connection is retired.
+      - `Connection: close`, EOF, Upgrade or a failed write settles every waiter with an
+        error. None is left suspended. A failed write does not show that the server
+        did not process the request.
+- [ ] **Flush reservation.** An exclusive claim on the next send. It is granted once
+      earlier sends have completed and is held with send ownership, so a caller can
+      control or time exactly one submission; the batching never consumes it. It is
+      released by the submission, `finish()`, cancellation or destruction. It promises
+      a local send can start, not wire transmission.
+- [ ] **`Expect: 100-continue` and early final responses** in the client: the head is
+      sent alone, then the client waits for 100 (bounded, then sends anyway, RFC 9110
+      10.1.1). A final response during the upload stops it: the connection is closed,
+      or the body is finished when the response allows. Upload and response reading
+      overlap.
+- [ ] **Optional per-request timing**, chosen at compile time:
+      - A `time::clock` parameter that defaults to `void`. The `void` form reads no
+        clock and adds no fields (`[[no_unique_address]]` and `if constexpr`; the
+        footprint `sizeof` check proves it on gcc and clang).
+      - The note's twelve boundaries, from send requested to receive finished.
+      - One clock reading per send stamps every request that the send covers. A partial
+        completion stamps only the requests whose bytes it confirmed.
+      - The time the parser sees a response is not labelled as its arrival.
+      - Tests use the simulator's virtual clock.
+- [ ] **Tests.** A scripted test stream that holds, partly completes, fails and releases
+      each write independently. The simulator has random partial writes only. The cases
+      are the note's validation list:
+      - a lone request is sent at once;
+      - writers already queued fill one buffer, with no extra send or copy;
+      - the second buffer fills while the first is in flight, and completion sends it at
+        once;
+      - borrowed memory is used until it is released;
+      - backpressure stays within limits;
+      - the reservation races with completions and cancellation;
+      - watermarks;
+      - partial writes across request boundaries, with their timestamps;
+      - removing the last waiting writer leaves no bytes stranded;
+      - a 1xx response, an early response, a cancellation or a failure does not assign a
+        response to the wrong request.
+
+      Plus a fuzz target over pipelined response streams, and a simulated twin against
+      the vtr server.
+- [ ] **Benchmark.** Sequential, single-buffer pipelined and double-buffer pipelined
+      configurations, measured at low load, under contention, and with mixed streaming:
+      - requests per second;
+      - sends per request;
+      - bytes copied;
+      - suspensions and executor hops;
+      - latency percentiles.
+
+      Numbers go in the `http` README. The note's "up to 2×" overlap is a bound to test,
+      not a claim.
+- [ ] **Server: pipelined responses batched by the same rule.** When the next request is
+      already complete in the connection buffer, the response is held (`write_option::
+      none`, coalesced into the response buffer up to its size) and leaves with the
+      next one's. The last response of a run flushes. `http_bench` sends per response,
+      before and after.
+
+Not adopted, by the note's own conditions:
+- Ring and pooled buffer strategies, until measurements show double buffering falls
+  short.
+- A general request lifecycle observer.
+- Arrival timestamps taken from the NIC: they belong to a transport capability, with
+  phase 13's hardware timestamping.

@@ -21,7 +21,7 @@ status changed (one short sentence; the detail goes in a line of `plan/history.m
 update the date here, all in the same commit. When a phase is done, its file moves to
 `plan/done/`.
 
-Last updated: 2026-12-09 (decisions 0031 and 0032 accepted; see
+Last updated: 2026-12-09 (HTTP/1.1 pipelining from the owner's note added to phase 11; see
 `plan/history.md`).
 
 ## Status
