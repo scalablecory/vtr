@@ -1,0 +1,59 @@
+# core-cache
+
+Status: experimental (0.1.0). Decision 0029 (heap topology).
+
+Per-core allocation caches with batched remote return, in
+`vtr/core-cache/core_cache.hpp`. `core_heaps<Cores, Batch, Ring>` splits one region (from
+a NUMA node's memory provider) into equal per-core spans; `on(i)` is core i's `cache`:
+- `allocate(n, align)`: size classes of 16 B to 4 KiB (powers of two), 16-byte aligned,
+  from the core's own span or its free lists. No atomics, no locks.
+- `deallocate(p)`: the core's own block goes back to its free list; another core's goes
+  into a batch for that core (owner = the span holding `p`), sent through the owner's
+  `sync::mpsc_ring` when the batch fills.
+- `flush()` (send every partial batch) and `collect()` (free the blocks other cores
+  returned): call both at the loop's idle point.
+
+A separate library from `allocators` so single-core users do not depend on `sync`
+(decided 2026-12-09 under the owner's delegation for that session).
+
+Example: `examples/core_cache_example.cpp` (core 1 frees core 0's blocks; core 0 collects and reuses them).
+
+Untrusted input: none
+Footprint gate: `core_cache_footprint`
+
+## Ownership, cancellation, allocation
+Each `cache` belongs to its core: only that core calls it. Blocks may be freed on any
+core. Nothing is allocated beyond the region; the rings and batches are inline.
+
+## Limits and frames
+- Size classes 16 to 4096 bytes; larger or over-aligned requests fail (`refused`).
+- A core's span is `region / Cores` bytes, carved in class-sized steps and never given
+  to another core: a core that frees much memory to one class cannot reuse it for another.
+- `Batch` pointers per destination (default 32), `Ring` batches per owner's return ring
+  (default 16); a 16-byte header per block.
+- No coroutines, no frames.
+
+## Known hazards
+- **Teardown order**: stop every producer of frees, `flush()` every cache, `collect()` on
+  every core until nothing comes, then drop the heaps. A cache that has stopped must never
+  be the destination of a free.
+- **A full return ring delays reclamation**: the batch stays with its sender until a
+  later `flush()`; a core that never flushes keeps other cores' memory.
+- **Spans do not rebalance**: one core's span can run out while another's is idle.
+
+## Not supported
+Blocks over 4 KiB (the node heap at setup), alignment over 16, shrinking or growing spans,
+returning memory to the provider.
+
+## Verification
+`tests/core_cache_test.cpp` (`core_cache_test`, also under linux-tsan and linux-asan):
+classes, alignment and LIFO reuse; a span running out and recovering; a double free and a
+foreign pointer panicking; remote frees in batches collected and reused by their owner;
+a full ring deferring a batch, which goes at the next flush; four threads allocating and
+passing blocks to each other for 20,000 rounds with every byte back at the end (over a
+thousand remote frees). Treating every free as local was shown to fail the tests.
+
+## Benchmarks
+`benchmarks/core_cache_bench.cpp` (`core_cache_bench`): a local allocate and free, and a
+remote free with its batch, send and collect. Timings deferred: the development machine
+is shared (phase 8's carried list).

@@ -11,7 +11,7 @@ Only the directories moved: target names (`vtr::<name>`) and include paths
 
 | Area | Libraries |
 |---|---|
-| `core/` | core, wide, fmath, linalg, buffer, pools, allocators, coro, sync, time, telemetry, random |
+| `core/` | core, wide, fmath, linalg, buffer, pools, allocators, core-cache, coro, sync, time, telemetry, random |
 | `io/` | async-io, executor, simulation |
 | `net/` | ethernet, ip, udp, tcp, netstack, dhcp, mdns, http, ntp |
 | `platform/` | acpi, pci, topology, machine (firmware, bus and machine description; HAL concepts) |
@@ -51,7 +51,8 @@ first is the subset needed for M1.
 | Library | Responsibility | Phase |
 |---|---|---|
 | `buffer` | Owned and leased buffers, slices, chains, scatter/gather | 1 |
-| `allocators` | Memory providers, arenas, independent heaps, remote frees | 1, 7 |
+| `allocators` | Memory providers, arenas, independent heaps | 1 |
+| `core-cache` | Per-core allocation caches, remote frees batched back to their owner | 7 |
 | `pools` | Typed object pools and bounded buffer pools | 1 |
 | `async-io` | Completion-oriented I/O contracts, cancellation, capabilities | 1 |
 | `time` | Clocks, deadlines, timers | 1 |

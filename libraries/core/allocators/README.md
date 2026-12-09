@@ -21,7 +21,8 @@ Providers and heaps never track ownership beyond their own bookkeeping; freeing 
 heap did not allocate, or freeing twice, panics (block tags).
 
 ## Concurrency
-Single core. Heap topology (per-core, per-node) is phase 7.
+Single core. Per-core caches over a node's region, with cross-core frees batched back to
+their owner, are the `core-cache` library (decision 0029).
 
 ## Limits and frames
 - Fixed limits: a `region_provider<N>` holds up to N spans (an allocation never spans
@@ -34,7 +35,7 @@ Single core. Heap topology (per-core, per-node) is phase 7.
   leave a request failing with enough memory free in pieces. Request paths take no heap
   memory (phase 6c section 5 showed it); the heap is for setup and long-lived objects.
 - **Single core.** No locking: using a heap from an interrupt handler or a second core
-  corrupts it (per-core heaps are phase 7).
+  corrupts it (per-core caches: `core-cache`).
 
 ## Not supported
 

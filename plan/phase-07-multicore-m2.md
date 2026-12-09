@@ -203,7 +203,15 @@ Time
       sysfs parsers) and `topology-linux` (sysfs discovery, tested over fake trees and on
       this machine). Native discovery (ACPI MADT/SRAT) comes with the multicore
       bring-up item.
-- [ ] Core-local allocator caches and batched remote-return of cross-core frees.
+- [x] Core-local allocator caches and batched remote-return of cross-core frees. Done
+      2026-12-09: `core-cache` (`core_heaps`: per-core spans of one region, size classes
+      16 B to 4 KiB without atomics, remote frees batched to the owner's mpsc ring,
+      `flush`/`collect` at the idle point, a full ring deferring and never losing);
+      `core_cache_test` in the gcc, ASan and TSan presets (four threads exchanging blocks,
+      every byte back). Decided under the delegation: a library of its own (not in
+      `allocators`), so single-core users do not depend on `sync`; spans do not rebalance
+      (recorded hazard). Coroutine frames and pools on a multicore composition use it
+      when a composition needs them (none of today's does).
 - [x] HTTP: the client (x86-64 server-side fast paths, streaming bodies, trailers and
       retain/detach/forward landed in phase 6b; the AArch64 SIMD paths are in phase 8,
       with the architecture they need). Done 2026-12-09: `http::client` and
