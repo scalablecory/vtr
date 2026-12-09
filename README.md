@@ -65,7 +65,7 @@ Planned, in rough order of arrival. None are supported today.
 
 ```text
 cmake/        Shared CMake modules, toolchain files and presets support
-libraries/    Portable, independently shippable libraries by area (core, io, net, platform)
+libraries/    Portable, independently shippable libraries by area (core, io, net, platform, time, media)
 hal/          Hardware abstraction layer: OS, device and machine backends (linux, virtio, ...)
 platforms/    Composition roots for bootable targets (boot, CPU, memory, interrupts)
 examples/     Standalone hosted examples and bootable applications

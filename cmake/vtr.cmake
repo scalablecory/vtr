@@ -46,7 +46,7 @@ endif()
 # Directories searched for a dependency named NAME. Libraries sit in sub-areas
 # (decision 0024); hardware- and OS-specific components in hal/ (decision 0025), as
 # hal/<name> or hal/<backend>/<name>.
-set(VTR_LIBRARY_AREAS core io net platform time)
+set(VTR_LIBRARY_AREAS core io net platform time media)
 set(VTR_HAL_BACKENDS linux)
 function(_vtr_find_dir name out)
   set(bases)

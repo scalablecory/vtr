@@ -182,3 +182,253 @@ TEST_CASE("fmath: chi-squared quantiles invert the CDF and match closed forms") 
   CHECK(vtr::fmath::chi2_quantile(0.0, 3) == 0.0);
   CHECK(std::isnan(vtr::fmath::chi2_quantile(0.5, 0)));
 }
+
+namespace {
+// References: glibc's long double functions rounded to double. Its double cos and cbrt
+// are not always within 1 ulp (cos(0x1.6ac5b262ca1ffp+849) is 8 ulp off, mpmath at 8000
+// bits agrees with the long double result), so they would hide or invent errors.
+double lsin(double x) { return static_cast<double>(std::sin(static_cast<long double>(x))); }
+double lcos(double x) { return static_cast<double>(std::cos(static_cast<long double>(x))); }
+double latan(double x) { return static_cast<double>(std::atan(static_cast<long double>(x))); }
+double latan2(double y, double x) {
+  return static_cast<double>(std::atan2(static_cast<long double>(y), static_cast<long double>(x)));
+}
+double lpow(double x, double y) {
+  return static_cast<double>(std::pow(static_cast<long double>(x), static_cast<long double>(y)));
+}
+double lcbrt(double x) { return static_cast<double>(std::cbrt(static_cast<long double>(x))); }
+double lhypot(double x, double y) {
+  return static_cast<double>(std::hypot(static_cast<long double>(x), static_cast<long double>(y)));
+}
+
+// Largest ulp distance over a sample, reported so the documented bounds stay honest.
+struct worst_ulps {
+  const char* what;
+  std::uint64_t worst = 0;
+  double at = 0;
+  void add(double got, double want, double x) {
+    if (std::isnan(want)) {
+      if (!std::isnan(got)) {
+        std::printf("  %s(%a): got %a want NaN\n", what, x, got);
+        worst = ~0ull;
+      }
+      return;
+    }
+    const auto u = (got == want)                               ? 0
+                   : (std::signbit(got) != std::signbit(want)) ? ~0ull
+                                                               : ulps(got, want);
+    if (u > worst) {
+      worst = u;
+      at = x;
+    }
+  }
+  ~worst_ulps() {
+    std::printf("  %s: worst %llu ulp at %a\n", what, static_cast<unsigned long long>(worst), at);
+  }
+};
+} // namespace
+
+TEST_CASE("fmath: the 2/pi table equals 2/pi from Machin's formula") {
+  using big = vtr::wide::UInt<2752>;
+  constexpr std::size_t n = 1408; // fraction bits of the fixed-point pi
+  // atan(1/x) 2^n = sum (-1)^k 2^n / ((2k + 1) x^(2k + 1)), truncated per term.
+  const auto atan_inv = [](std::uint64_t x) {
+    big power = (big(1u) << n) / big(x);
+    big sum = power;
+    const big x2 = big(x * x);
+    for (std::uint64_t k = 1; !power.is_zero(); ++k) {
+      power = power / x2;
+      const big term = power / big(2 * k + 1);
+      sum = (k & 1) ? sum - term : sum + term;
+    }
+    return sum;
+  };
+  const big pi = big(16u) * atan_inv(5) - big(4u) * atan_inv(239); // error: a few units
+  const big two_over_pi = (big(2u) << (1280 + n)) / pi;            // 1280 fraction bits
+  for (int i = 0; i < 20; ++i) {
+    const std::uint64_t want = (two_over_pi >> static_cast<std::size_t>(64 * (19 - i))).low64();
+    const std::uint64_t got = vtr::fmath::detail::two_over_pi[i];
+    if (i < 19)
+      REQUIRE(got == want);
+    else // the last word carries the truncation of both computations
+      REQUIRE(got - want + 1 <= 2);
+  }
+}
+
+TEST_CASE("fmath: sin and cos are within 1 ulp of libm for every finite argument") {
+  rng r{8};
+  {
+    worst_ulps ws{"sin"}, wc{"cos"};
+    for (int i = 0; i < 200000; ++i) {
+      // Log-uniform magnitudes from 2^-30 to 2^1023: both reductions and the kernels.
+      const double x = std::ldexp(1.0 + r.uniform(), static_cast<int>(r.next() % 1054) - 30) *
+                       ((r.next() & 1) ? -1 : 1);
+      ws.add(vtr::fmath::sin(x), lsin(x), x);
+      wc.add(vtr::fmath::cos(x), lcos(x), x);
+    }
+    for (int i = 0; i < 100000; ++i) { // the color range: hue angles in radians
+      const double x = (r.uniform() * 2 - 1) * 7;
+      ws.add(vtr::fmath::sin(x), lsin(x), x);
+      wc.add(vtr::fmath::cos(x), lcos(x), x);
+    }
+    // Next to multiples of pi/2, where the reduction cancels: k pi/2 rounded, and its
+    // neighbours, for k up to 2^25 (both reductions).
+    for (std::int64_t k = 1; k < (std::int64_t{1} << 25); k = k * 3 / 2 + 1) {
+      double x = static_cast<double>(k) * 1.5707963267948966;
+      for (int j = 0; j < 4; ++j, x = std::nextafter(x, 1e300)) {
+        ws.add(vtr::fmath::sin(x), lsin(x), x);
+        wc.add(vtr::fmath::cos(x), lcos(x), x);
+      }
+    }
+    // The double nearest a multiple of pi/2 among all doubles (Kahan's 6381956970095103
+    // 2^797) and the largest finite argument.
+    // The doubles nearest k pi/2 in the Cody-Waite range (k < 667000, found with mpmath;
+    // 3 ulp off with a 119-bit pi/2, the review of 2026-12-09) and the closest one there,
+    // k = 29.
+    for (const double x :
+         {0x1.6ac5b262ca1ffp+849, 6381956970095103.0 * 0x1p797, 1.7976931348623157e308,
+          -1.7976931348623157e308, 1e22, 0x1p19 * 1.5707963267948966, 0x1.39c6fd67805a7p+19,
+          0x1.39c6fd67805a7p+18, -0x1.39c6fd67805a7p+19, 0x1.8d69562476091p+8,
+          0x1.23f8c5bcf003ep+11, 0x1.e0a9e6ab97de7p+7}) {
+      ws.add(vtr::fmath::sin(x), lsin(x), x);
+      wc.add(vtr::fmath::cos(x), lcos(x), x);
+    }
+    CHECK(ws.worst <= 1);
+    CHECK(wc.worst <= 1);
+  }
+  CHECK(std::signbit(vtr::fmath::sin(-0.0)));
+  CHECK(vtr::fmath::cos(-0.0) == 1.0);
+  CHECK(std::isnan(vtr::fmath::sin(vtr::fmath::inf)));
+  CHECK(std::isnan(vtr::fmath::cos(vtr::fmath::nan)));
+  static_assert(vtr::fmath::sin(0.0) == 0.0 && vtr::fmath::cos(0.0) == 1.0);
+  static_assert(vtr::fmath::sin(1e300) != 0.0); // Payne-Hanek in constant evaluation
+}
+
+TEST_CASE("fmath: atan and atan2 are within 1 ulp of libm, with Annex F special cases") {
+  rng r{9};
+  {
+    worst_ulps wa{"atan"}, w2{"atan2"};
+    for (int i = 0; i < 200000; ++i) {
+      const double x = std::ldexp(1.0 + r.uniform(), static_cast<int>(r.next() % 200) - 100) *
+                       ((r.next() & 1) ? -1 : 1);
+      wa.add(vtr::fmath::atan(x), latan(x), x);
+      const double y = (r.uniform() * 2 - 1) * 200, z = (r.uniform() * 2 - 1) * 200;
+      w2.add(vtr::fmath::atan2(y, z), latan2(y, z), y);
+    }
+    for (int i = 0; i < 100000; ++i) { // every reduction interval's edges, densely
+      const double x = r.uniform() * 3;
+      wa.add(vtr::fmath::atan(x), latan(x), x);
+    }
+    CHECK(wa.worst <= 1);
+    CHECK(w2.worst <= 1);
+  }
+  const double inf = vtr::fmath::inf;
+  const double specials[] = {0.0, -0.0, 1.0, -1.0, inf, -inf, 1e-310, -1e-310, 1e308, -1e308};
+  for (const double y : specials)
+    for (const double x : specials) {
+      const double got = vtr::fmath::atan2(y, x), want = std::atan2(y, x);
+      if (!(ulps(got, want) <= 1 && std::signbit(got) == std::signbit(want)))
+        std::printf("  atan2(%g, %g): got %a want %a\n", y, x, got, want);
+      REQUIRE(ulps(got, want) <= 1);
+      REQUIRE(std::signbit(got) == std::signbit(want));
+    }
+  CHECK(std::isnan(vtr::fmath::atan2(vtr::fmath::nan, 1.0)));
+  CHECK(vtr::fmath::atan(inf) == std::atan(inf));
+  static_assert(vtr::fmath::atan2(1.0, 1.0) > 0.785 && vtr::fmath::atan2(1.0, 1.0) < 0.786);
+}
+
+TEST_CASE("fmath: pow is accurate and follows Annex F") {
+  rng r{10};
+  {
+    // Color's use: bases in (0, 1], exponents of transfer curves. 2 + |y log x| / 16 ulp
+    // is the documented bound (exp's 1 ulp, the final product, log's small error scaled
+    // by |y log x|).
+    worst_ulps wc{"pow (color)"};
+    for (int i = 0; i < 200000; ++i) {
+      const double x = r.uniform();
+      for (const double y : {2.4, 1 / 2.4, 2.2, 1 / 2.2, 2.6, 563.0 / 256, 0.45, 1 / 0.45,
+                             0.1593017578125, 78.84375})
+        wc.add(vtr::fmath::pow(x, y), lpow(x, y), x);
+    }
+    CHECK(wc.worst <= 2);
+  }
+  std::uint64_t over = 0;
+  for (int i = 0; i < 200000; ++i) {
+    const double x = std::exp((r.uniform() * 2 - 1) * 700);
+    const double y = (r.uniform() * 2 - 1) * 4;
+    const double want = lpow(x, y);
+    if (want == 0 || std::isinf(want) || want < 0x1p-1022)
+      continue;
+    const double z = std::fabs(y * std::log(x));
+    const auto u = ulps(vtr::fmath::pow(x, y), want);
+    if (static_cast<double>(u) > 2 + z / 16) {
+      if (over++ < 5)
+        std::printf("  pow(%a, %a): %llu ulp\n", x, y, static_cast<unsigned long long>(u));
+    }
+  }
+  CHECK(over == 0);
+  const double inf = vtr::fmath::inf, nan = vtr::fmath::nan;
+  const double specials[] = {0.0, -0.0, 0.5, -0.5, 1.0, -1.0, 2.0, -2.0,
+                             3.0, -3.0, 2.5, -2.5, inf, -inf, nan};
+  for (const double x : specials)
+    for (const double y : specials) {
+      const double got = vtr::fmath::pow(x, y), want = std::pow(x, y);
+      const bool same = (std::isnan(got) && std::isnan(want)) ||
+                        (ulps(got, want) <= 1 && std::signbit(got) == std::signbit(want));
+      if (!same)
+        std::printf("  pow(%g, %g): got %a want %a\n", x, y, got, want);
+      REQUIRE(same);
+    }
+  CHECK(vtr::fmath::pow(-8.0, 1.0 / 3) != vtr::fmath::pow(-8.0, 1.0 / 3)); // NaN
+  CHECK(vtr::fmath::pow(2.0, 1e300) == inf);
+  CHECK(vtr::fmath::pow(0.5, 1e300) == 0.0);
+  CHECK(vtr::fmath::pow(-1.0, 1e300) == 1.0);
+  CHECK(vtr::fmath::pow(2.0, -1074.0) == 0x1p-1074);
+  // Just past overflow (log2 of the result in (1024, 1024.024)): +inf, never NaN; just
+  // below it, finite (the review of 2026-12-09 found NaN for half of these).
+  for (int i = 0; i < 400; ++i) {
+    const double y = 1023.9 + i * 0.0003;
+    const double got = vtr::fmath::pow(2.0, y), want = lpow(2.0, y);
+    if (std::isinf(want)) {
+      REQUIRE(got == inf);
+    } else {
+      REQUIRE(static_cast<double>(ulps(got, want)) <= 2 + y * 0.6931471805599453 / 16);
+    }
+  }
+  CHECK(vtr::fmath::pow(2.0, 0x1.0000ap+10) == inf);
+  CHECK(vtr::fmath::pow(-2.0, 1025.0) == -inf);
+  CHECK(vtr::fmath::pow(0x1.fffffffffffffp+1023, 1.0) == 0x1.fffffffffffffp+1023);
+  static_assert(vtr::fmath::pow(2.0, 10.0) == 1024.0);
+}
+
+TEST_CASE("fmath: cbrt and hypot are within 1 ulp of libm") {
+  rng r{11};
+  {
+    worst_ulps wc{"cbrt"}, wh{"hypot"};
+    for (int i = 0; i < 200000; ++i) {
+      const double x = std::bit_cast<double>(r.next() & 0xffefffffffffffffull); // any sign
+      if (!std::isfinite(x))
+        continue;
+      wc.add(vtr::fmath::cbrt(x), lcbrt(x), x);
+      const double a = std::ldexp(r.uniform(), static_cast<int>(r.next() % 2100) - 1074);
+      const double b = std::ldexp(r.uniform(), static_cast<int>(r.next() % 2100) - 1074);
+      wh.add(vtr::fmath::hypot(a, b), lhypot(a, b), a);
+      const double c = r.uniform() * 100, d = r.uniform() * 100; // chroma-like
+      wh.add(vtr::fmath::hypot(c, -d), lhypot(c, d), c);
+    }
+    for (int k = -40; k <= 40; ++k) { // exact cubes
+      const double c = k * 0.25;
+      wc.add(vtr::fmath::cbrt(c * c * c), c, c);
+    }
+    CHECK(wc.worst <= 1);
+    CHECK(wh.worst <= 1);
+  }
+  CHECK(vtr::fmath::cbrt(27.0) == 3.0);
+  CHECK(ulps(vtr::fmath::cbrt(-0x1p-1074), lcbrt(-0x1p-1074)) <= 1);
+  CHECK(std::signbit(vtr::fmath::cbrt(-0.0)));
+  CHECK(vtr::fmath::hypot(vtr::fmath::nan, vtr::fmath::inf) == vtr::fmath::inf);
+  CHECK(std::isnan(vtr::fmath::hypot(vtr::fmath::nan, 1.0)));
+  CHECK(vtr::fmath::hypot(3.0, 4.0) == 5.0);
+  CHECK(vtr::fmath::hypot(1e308, 1e308) == std::hypot(1e308, 1e308));
+  static_assert(vtr::fmath::cbrt(8.0) == 2.0 && vtr::fmath::hypot(5.0, 12.0) == 13.0);
+}

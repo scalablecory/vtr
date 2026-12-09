@@ -91,6 +91,7 @@ NAMESPACES = {
     'timebase': r'vtr::timebase::', 'robust': r'vtr::robust::',
     'estimation': r'vtr::estimation::', 'servo': r'vtr::servo::',
     'clocksim': r'vtr::clocksim::', 'gpsdo': r'vtr::gpsdo::', 'stability': r'vtr::stability::',
+    'color': r'vtr::color::',
 }
 # Implementation components that share their contract's namespace.
 SHARED = {'allocators-hosted': 'allocators', 'random-linux': 'random'}

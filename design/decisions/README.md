@@ -49,5 +49,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0030](0030-benchmark-commitments.md) | Benchmark commitments for M2 | accepted |
 | [0031](0031-exact-stability-estimators.md) | Exact integer stability estimators, wide integers and the `time` area | proposed |
 | [0032](0032-gpsdo-clock-architecture.md) | GPSDO clock architecture: hardware profile, numerics and estimator forms | proposed |
+| [0033](0033-color-library.md) | The color library and the `media` area | proposed (delegated to Claude) |
 
 Records are added to this index as they land.
