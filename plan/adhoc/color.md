@@ -49,7 +49,7 @@ framebuffer console or display driver would use the packed formats (BGRX8888 is 
 GOP's common format).
 
 ## Work items
-- [x] Decision 0033 (proposed): the `media` area and the color architecture.
+- [x] Decision 0033 (accepted by the owner, 2026-12-09): the `media` area and the color architecture.
 - [ ] `fmath`: `pow`, `cbrt`, `hypot`, `sin`, `cos`, `atan`, `atan2`. Partial:
       implemented, within 1 ulp (pow: 2 + |y ln x|/16) of glibc's long double functions
       (`fmath_test`), 2/pi table recomputed from Machin's formula, gates pass; benchmarks
@@ -134,7 +134,7 @@ Later (in this order):
 - ICC profile parsing (a parser of file input: would need a fuzz target).
 
 ## Decisions
-- 0033 (proposed): the `media` library area and the color library's architecture.
+- 0033 (accepted): the `media` library area and the color library's architecture.
 
 ## Changes to shared rules
 - New library area `media` (`cmake/vtr.cmake`, `tools/check-deps`, `tools/check.py`,
@@ -184,6 +184,6 @@ Decided:
   README names the hazard.
 - 2026-12-09: adversarial review by a fresh sub-agent; every finding fixed or documented
   (Review findings above). Merged into `main` as c088888 at the owner's request, after
-  `main` reached M2 (e2f5dbe); the merge was clean and both gates pass on it. Decision
-  0033 stays proposed until the owner accepts it. Open: benchmark numbers on an idle
-  machine.
+  `main` reached M2 (e2f5dbe); the merge was clean and both gates pass on it. Open:
+  benchmark numbers on an idle machine.
+- 2026-12-09: the owner accepted decision 0033.

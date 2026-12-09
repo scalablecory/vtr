@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- Experimental (decision 0033, proposed): `color<Space, T>` values; RGB spaces from
+- Experimental (decision 0033): `color<Space, T>` values; RGB spaces from
   primaries, white and transfer (sRGB, Rec. 709, Display P3, Rec. 2020, Adobe RGB,
   ACEScg, custom); XYZ, xyY, Lab, LCh, Luv per white; Oklab and Oklch; conversions
   planned at compile time with fused matrices; explicit chromatic adaptation (Bradford,

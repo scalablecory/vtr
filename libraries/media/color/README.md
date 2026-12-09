@@ -1,6 +1,6 @@
 # color
 
-Status: experimental (0.1.0). Decision 0033 (proposed).
+Status: experimental (0.1.0). Decision 0033.
 
 Typed color values, spaces as compile-time tags, conversions planned at compile time,
 and every lossy step (chromatic adaptation, gamut mapping, clipping, quantization) named
