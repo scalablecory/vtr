@@ -576,10 +576,13 @@ constexpr dd two_prod(double a, double b) noexcept {
   return {p, ((ah * bh - p) + ah * bl + al * bh) + al * bl};
 }
 
-// pi/2 in three parts; the first two have 33 bits, so k * part is exact for |k| < 2^20.
+// pi/2 in four parts (152 bits); the first three have at most 33 bits, so n * part is
+// exact for |n| < 2^20. Three parts (119 bits) were not enough: near a multiple of pi/2
+// the remainder can be 2^-54 at n = 4e5, and the omitted bits cost 3 ulp there.
 inline constexpr double pio2_1 = 0x1.921fb544p+0;
 inline constexpr double pio2_2 = 0x1.0b4611a6p-34;
-inline constexpr double pio2_3 = 0x1.3198a2e037073p-69;
+inline constexpr double pio2_3 = 0x1.3198a2ep-69;
+inline constexpr double pio2_4 = 0x1.b839a252049c1p-104;
 inline constexpr double pio2_hi = 0x1.921fb54442d18p+0;
 inline constexpr double pio2_lo = 0x1.1a62633145c07p-54;
 inline constexpr double pi_hi = 0x1.921fb54442d18p+1;
@@ -619,12 +622,12 @@ constexpr int reduce_pio2(double x, dd& r) noexcept {
   if (ax < 0x1.921fb54442d18p+19) {            // Cody-Waite: n < 2^19, each n * part exact
     const double t = x * 0x1.45f306dc9c883p-1; // 2/pi
     const double n = static_cast<double>(static_cast<std::int64_t>(t < 0 ? t - 0.5 : t + 0.5));
-    const double a = x - n * pio2_1; // exact: both are multiples of ulp(x) or 2^-32
-    dd s = two_sum(a, -n * pio2_2);
-    const dd p = two_prod(n, pio2_3);
-    const dd u = two_sum(s.hi, -p.hi);
-    s = fast_two_sum(u.hi, u.lo + s.lo - p.lo);
-    r = s;
+    const double a = x - n * pio2_1;      // exact: both are multiples of ulp(x) or 2^-32
+    const dd s = two_sum(a, -n * pio2_2); // n * pio2_2 and n * pio2_3 are exact
+    const dd u = two_sum(s.hi, -n * pio2_3);
+    const dd p = two_prod(n, pio2_4);
+    const dd v = two_sum(u.hi, -p.hi);
+    r = fast_two_sum(v.hi, v.lo + ((u.lo + s.lo) - p.lo));
     return static_cast<int>(static_cast<std::uint64_t>(static_cast<std::int64_t>(n)) & 3);
   }
   // Payne-Hanek: x = m 2^e; m 2^e (2/pi) mod 4 from the 192 bits of 2/pi that matter.
@@ -677,32 +680,59 @@ constexpr int reduce_pio2(double x, dd& r) noexcept {
 
 // sin and cos of r = hi + lo, |r| <= pi/4 + a little: Taylor series to r^23 and r^24
 // (truncation below 1e-24 relative), the leading terms kept apart from the rounded tail.
-constexpr double sin_kernel(dd r) noexcept {
-  double c[11]{}; // (-1)^n / (2n + 1)!, n = 1 .. 11
+// Series coefficients, computed once at compile time (a table in .rodata, no divisions at
+// run time).
+struct coefficients11 {
+  double c[11];
+};
+struct coefficients30 {
+  double c[30];
+};
+inline constexpr coefficients11 sin_coefficients = [] { // (-1)^n / (2n + 1)!, n = 1 .. 11
+  coefficients11 t{};
   double f = 1.0;
   for (int k = 2; k <= 23; ++k) {
     f /= k;
     if (k & 1)
-      c[(k - 3) / 2] = ((k - 1) / 2) & 1 ? -f : f;
+      t.c[(k - 3) / 2] = ((k - 1) / 2) & 1 ? -f : f;
   }
-  const double z = r.hi * r.hi;
-  double p = 0.0;
-  for (int i = 10; i >= 0; --i)
-    p = p * z + c[i];
-  return r.hi + (r.hi * z * p + r.lo * (1.0 - 0.5 * z));
-}
-constexpr double cos_kernel(dd r) noexcept {
-  double c[11]{}; // (-1)^n / (2n)!, n = 2 .. 12
+  return t;
+}();
+inline constexpr coefficients11 cos_coefficients = [] { // (-1)^n / (2n)!, n = 2 .. 12
+  coefficients11 t{};
   double f = 1.0;
   for (int k = 2; k <= 24; ++k) {
     f /= k;
     if ((k & 1) == 0 && k >= 4)
-      c[(k - 4) / 2] = (k / 2) & 1 ? -f : f;
+      t.c[(k - 4) / 2] = (k / 2) & 1 ? -f : f;
   }
+  return t;
+}();
+inline constexpr coefficients30 atan_coefficients = [] { // (-1)^n / (2n + 1), n = 1 .. 30
+  coefficients30 t{};
+  for (int n = 1; n <= 30; ++n)
+    t.c[n - 1] = ((n & 1) ? -1.0 : 1.0) / (2 * n + 1);
+  return t;
+}();
+inline constexpr coefficients11 atanh_coefficients = [] { // 2 / j, j = 3, 5, .., 25
+  coefficients11 t{};
+  for (int i = 0; i < 11; ++i)
+    t.c[i] = 2.0 / (2 * i + 3);
+  return t;
+}();
+
+constexpr double sin_kernel(dd r) noexcept {
+  const double z = r.hi * r.hi;
+  double p = 0.0;
+  for (int i = 10; i >= 0; --i)
+    p = p * z + sin_coefficients.c[i];
+  return r.hi + (r.hi * z * p + r.lo * (1.0 - 0.5 * z));
+}
+constexpr double cos_kernel(dd r) noexcept {
   const dd z = two_prod(r.hi, r.hi);
   double p = 0.0;
   for (int i = 10; i >= 0; --i)
-    p = p * z.hi + c[i];
+    p = p * z.hi + cos_coefficients.c[i];
   const double hz = 0.5 * z.hi;
   const double w = 1.0 - hz;
   return w + (((1.0 - w) - hz) + (z.hi * z.hi * p - 0.5 * z.lo - r.hi * r.lo));
@@ -713,7 +743,7 @@ constexpr double atan_series_tail(double u) noexcept { // u^3 A(u^2)
   const double z = u * u;
   double p = 0.0;
   for (int n = 30; n >= 1; --n)
-    p = p * z + ((n & 1) ? -1.0 : 1.0) / (2 * n + 1);
+    p = p * z + atan_coefficients.c[n - 1];
   return u * z * p;
 }
 
@@ -737,8 +767,8 @@ constexpr dd log_dd(double x) noexcept {
   const double s_lo = (((f - qd.hi) - qd.lo) - q * d.lo) / d.hi;
   const double z = q * q;
   double t = 0.0;
-  for (int j = 25; j >= 3; j -= 2)
-    t = z * (2.0 / j + t);
+  for (int i = 10; i >= 0; --i) // j = 2i + 3 from 25 down to 3
+    t = z * (atanh_coefficients.c[i] + t);
   const dd a = two_sum(k * ln2_hi, 2.0 * q);
   return fast_two_sum(a.hi, a.lo + (2.0 * s_lo + q * t + k * ln2_lo));
 }
@@ -896,6 +926,8 @@ constexpr double pow(double x, double y) noexcept {
     return 1.0;
   if (isnan(x) || isnan(y))
     return nan;
+  if (y == 1)
+    return x; // exact, even at the top of the range
   if (isinf(y)) {
     const double ax = fabs(x);
     if (ax == 1)
@@ -929,6 +961,15 @@ constexpr double pow(double x, double y) noexcept {
     return sign * inf;
   if (z.hi < -745.2)
     return sign * 0.0;
+  if (z.hi > 709) {
+    // Near overflow exp(z.hi) may be inf while z.hi + z.lo is not past it (and inf times a
+    // negative z.lo would make inf - inf): take exp(z - ln 2), then double it; the doubling
+    // is exact or overflows as the true result does.
+    const detail::dd w0 = detail::two_sum(z.hi, -detail::ln2_hi);
+    const detail::dd w = detail::fast_two_sum(w0.hi, w0.lo + (z.lo - detail::ln2_lo));
+    const double ew = exp(w.hi);
+    return sign * (2.0 * (ew + ew * w.lo));
+  }
   const double ez = exp(z.hi);
   return sign * (ez + ez * z.lo);
 }

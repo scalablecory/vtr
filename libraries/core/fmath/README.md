@@ -21,9 +21,9 @@ Accuracy (measured against the host glibc in `fmath_test`):
 | `gamma_p`, `gamma_q` | about 1e-15 relative in the smaller tail, for a from 0.005 to 5e4 |
 | `normal_quantile` | Phi(result) within (1 + z^2) 2e-15 relative of p, down to p = 1e-260 |
 | `chi2_quantile` | the CDF (or survival function, for p > 1/2) of the result within 1e-13 relative of p plus a few ulps of x, nu from 0.01 to 1e5; 0 when the quantile is below 2^-1073 |
-| `pow` | within 2 + \|y ln x\| / 16 ulp (2 ulp over transfer-curve exponents on (0, 1]); every C99 Annex F special case |
+| `pow` | within 2 + \|y ln x\| / 16 ulp (2 ulp over transfer-curve exponents on (0, 1]), up to the overflow threshold (+-inf beyond it, never NaN); every C99 Annex F special case; `pow(x, 1)` is x |
 | `cbrt`, `hypot` | within 1 ulp, subnormals and the whole range included |
-| `sin`, `cos` | within 1 ulp for every finite argument, the doubles nearest multiples of pi/2 included |
+| `sin`, `cos` | within 1 ulp for every finite argument (sampled log-uniformly, plus the doubles nearest k pi/2 for every k below 667000 checked against mpmath, worst 0.47 ulp, and Kahan's hardest case) |
 | `atan`, `atan2` | within 1 ulp; `atan2`'s signed zeros and infinities as Annex F |
 
 The references for the functions added for color are glibc's long double functions
@@ -38,13 +38,15 @@ gamma prefactor x^a e^-x / Gamma(a) in the Stirling-error form (no cancellation 
 large a); the series below x = a + 1 and Legendre's continued fraction (modified Lentz)
 above; quantiles by Acklam's approximation or Wilson-Hilferty, then safeguarded Halley
 iteration (rtsafe-style bisection fallback), in log x for chi-squared. `pow` as
-exp(y log x) with log x in double-double (atanh form with s carried in two parts);
+exp(y log x) with log x in double-double (atanh form with s carried in two parts),
+as 2 exp(z - ln 2) near overflow;
 `cbrt` by Newton from a linear start on [1, 8) and a last step on a double-double
 residual; `hypot` by scaling and a corrected square root of a double-double sum; `sin`
-and `cos` by Cody-Waite reduction with pi/2 in three parts below 2^19 pi/2 and
+and `cos` by Cody-Waite reduction with pi/2 in four parts (152 bits) below 2^19 pi/2 and
 Payne-Hanek above (a 192-bit window of a 1280-bit 2/pi table, recomputed in the test
 from Machin's formula), then Taylor kernels on the double-double remainder; `atan` by
-reduction about 1/2, 1, 3/2 and infinity and an odd series.
+reduction about 1/2, 1, 3/2 and infinity and an odd series. Series coefficients are
+constexpr tables, so no division runs per term.
 
 Example: `examples/confidence.cpp` (chi-squared confidence intervals of a measured
 deviation).

@@ -282,9 +282,14 @@ TEST_CASE("fmath: sin and cos are within 1 ulp of libm for every finite argument
     }
     // The double nearest a multiple of pi/2 among all doubles (Kahan's 6381956970095103
     // 2^797) and the largest finite argument.
+    // The doubles nearest k pi/2 in the Cody-Waite range (k < 667000, found with mpmath;
+    // 3 ulp off with a 119-bit pi/2, the review of 2026-12-09) and the closest one there,
+    // k = 29.
     for (const double x :
          {0x1.6ac5b262ca1ffp+849, 6381956970095103.0 * 0x1p797, 1.7976931348623157e308,
-          -1.7976931348623157e308, 1e22, 0x1p19 * 1.5707963267948966}) {
+          -1.7976931348623157e308, 1e22, 0x1p19 * 1.5707963267948966, 0x1.39c6fd67805a7p+19,
+          0x1.39c6fd67805a7p+18, -0x1.39c6fd67805a7p+19, 0x1.8d69562476091p+8,
+          0x1.23f8c5bcf003ep+11, 0x1.e0a9e6ab97de7p+7}) {
       ws.add(vtr::fmath::sin(x), lsin(x), x);
       wc.add(vtr::fmath::cos(x), lcos(x), x);
     }
@@ -379,6 +384,20 @@ TEST_CASE("fmath: pow is accurate and follows Annex F") {
   CHECK(vtr::fmath::pow(0.5, 1e300) == 0.0);
   CHECK(vtr::fmath::pow(-1.0, 1e300) == 1.0);
   CHECK(vtr::fmath::pow(2.0, -1074.0) == 0x1p-1074);
+  // Just past overflow (log2 of the result in (1024, 1024.024)): +inf, never NaN; just
+  // below it, finite (the review of 2026-12-09 found NaN for half of these).
+  for (int i = 0; i < 400; ++i) {
+    const double y = 1023.9 + i * 0.0003;
+    const double got = vtr::fmath::pow(2.0, y), want = lpow(2.0, y);
+    if (std::isinf(want)) {
+      REQUIRE(got == inf);
+    } else {
+      REQUIRE(static_cast<double>(ulps(got, want)) <= 2 + y * 0.6931471805599453 / 16);
+    }
+  }
+  CHECK(vtr::fmath::pow(2.0, 0x1.0000ap+10) == inf);
+  CHECK(vtr::fmath::pow(-2.0, 1025.0) == -inf);
+  CHECK(vtr::fmath::pow(0x1.fffffffffffffp+1023, 1.0) == 0x1.fffffffffffffp+1023);
   static_assert(vtr::fmath::pow(2.0, 10.0) == 1024.0);
 }
 

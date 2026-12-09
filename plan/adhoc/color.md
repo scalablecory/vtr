@@ -70,9 +70,10 @@ GOP's common format).
       items above are partial on these grounds as well.
 
 Review findings (2026-12-09), open:
-- [ ] R-C1 `fmath::pow` gives NaN, not +inf, just past overflow (pow(2, 1024.0098)):
+- [x] R-C1 (fixed: exp(z - ln 2) doubled above z = 709; `pow(x, 1)` is x) `fmath::pow` gives NaN, not +inf, just past overflow (pow(2, 1024.0098)):
       exp(z.hi) is inf and z.lo < 0 makes inf - inf. Test: pow overflow boundary.
-- [ ] R-C2 `fmath::sin`/`cos` up to 3.35 ulp in the Cody-Waite range (|x| < 2^19 pi/2):
+- [x] R-C2 (fixed: pi/2 in four parts, 152 bits; worst 0.47 ulp over all k < 667000,
+      the worst arguments in `fmath_test`) `fmath::sin`/`cos` up to 3.35 ulp in the Cody-Waite range (|x| < 2^19 pi/2):
       119 bits of pi/2 are not enough near multiples of pi/2 (e.g.
       sin(0x1.39c6fd67805a7p+19)). README and header claim 1 ulp. Test: the worst
       arguments for k < 667000.
@@ -95,7 +96,8 @@ Review findings (2026-12-09), open:
 - [ ] R-H3 a custom white equal to D65's xy still needs a named adaptation (nominal type
       identity): document.
 - [ ] R-H4 `gamut_map` needs source and destination under D65: document or lift.
-- [ ] R-PF1 fmath series coefficients are divided out at run time (atan tail, sin/cos
+- [x] R-PF1 (fixed: constexpr tables; g++-14 -O2 divisions 20 -> 10, none per term;
+      timing still to measure) fmath series coefficients are divided out at run time (atan tail, sin/cos
       kernels, log_dd): make them constexpr tables. Measure when benchmarks run.
 - [ ] R-D docs: fmath README accuracy claims (C1, C2); gamut.hpp comment (C3); decision
       0033 names `adapt<>` and `quantize` (not the API), lists video and HDR as not
