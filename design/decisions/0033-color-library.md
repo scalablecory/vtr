@@ -1,6 +1,7 @@
 # 0033: The color library and the `media` area
 
-- Status: proposed
+- Status: proposed (decided on the branch under the owner's delegation, 2026-12-09: "You
+  make the decisions this session")
 - Date: 2026-12-09
 - Phase: none; ad-hoc branch `color` (`plan/adhoc/color.md`). No roadmap item overlaps.
 

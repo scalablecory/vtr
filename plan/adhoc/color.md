@@ -65,13 +65,13 @@ GOP's common format).
 - [ ] Benchmarks (`fmath_bench`, `color_bench`) run on an idle machine, numbers into the
       READMEs.
 - [ ] Adversarial review (fresh session).
+- [ ] Signal layer: Y'CbCr / Y'PbPr matrices (BT.601, BT.709, BT.2020 NCL), full and
+      narrow range quantization.
+- [ ] HDR: PQ and HLG (BT.2100), absolute luminance context.
 
-Later (not started; for the owner to choose):
+Later (in this order):
 - Runtime RGB descriptors and a compiled processor (the dynamic path), the meeting point
   with static spaces.
-- Y'CbCr / Y'PbPr matrices (BT.601, BT.709, BT.2020 NCL), full and narrow range, chroma
-  siting: the "signal" layer.
-- HDR: PQ and HLG (BT.2100), absolute luminance context.
 - 8-bit decode tables and a float fast path for transfer curves (performance).
 - ICC profile parsing (a parser of file input: would need a fuzz target).
 
@@ -84,10 +84,14 @@ Later (not started; for the owner to choose):
 - `fmath` gains functions (it is `ntp-math`'s library; additive only).
 
 ## Open questions
-- Area name: `media` (color, pixel formats, later images and video signals) or
-  `graphics`?
-- Which later item next: runtime descriptors (ICC-like), video signals (Y'CbCr,
-  ranges), HDR (PQ, HLG), or a float fast path?
+None: the owner delegated them (2026-12-09: "You make the decisions this session").
+Decided:
+- Area name `media`, not `graphics`: it holds color, pixel formats and later image and
+  video signals; `graphics` suggests rendering, which no library here does.
+- Next item: the video signal layer (Y'CbCr for BT.601, BT.709 and BT.2020 NCL, full and
+  narrow range), then HDR (BT.2100 PQ and HLG). Both are fixed by published standards and
+  testable against them. The float fast path waits for benchmark numbers (the machine is
+  busy); runtime descriptors and ICC parsing come after.
 
 ## Log
 - 2026-12-09: branch created from `ntp-math` e2c047c. Read the research document; the
@@ -106,3 +110,5 @@ Later (not started; for the owner to choose):
   constants leave a step at beta; kept as printed and documented (README, hazards).
 - 2026-12-09: the owner asked that benchmarks be written but not run in this session
   (another agent session is using the machine).
+- 2026-12-09: the owner delegated the open questions ("You make the decisions this
+  session"): area `media`; next the signal layer, then HDR.
