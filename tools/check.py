@@ -205,6 +205,12 @@ def cmd_test(args):
         return 1
     info = ctest_info(preset, args.test)
     if info is None:
+        # A test added since the last configure: let CMake regenerate, then look again.
+        log = log_path(preset + '-configure')
+        st, out, secs = run(['cmake', '--preset', preset], log)
+        report(st == 0, 'configure ' + preset, secs, log, compiler_errors(out))
+        info = ctest_info(preset, args.test) if st == 0 else None
+    if info is None:
         names = test_names(preset)
         close = difflib.get_close_matches(args.test, names, n=5, cutoff=0.5) or \
             [n for n in names if args.test in n][:5]
@@ -360,7 +366,15 @@ def component_tests(preset, name, build_first=True):
                    if q.get('name') == 'WORKING_DIRECTORY'), '')
         if (wd + os.sep).startswith(prefix):
             unbuilt = True
-    if unbuilt and build_first and build(preset, ['vtr/%s/all' % name]):
+    if not build_first:
+        return found
+    if not found and not unbuilt:
+        # A component added since this tree was configured: configure, then look again.
+        log = log_path(preset + '-configure')
+        st, out, secs = run(['cmake', '--preset', preset], log)
+        report(st == 0, 'configure ' + preset, secs, log, compiler_errors(out))
+        unbuilt = st == 0
+    if unbuilt and build(preset, ['vtr/%s/all' % name]):
         return component_tests(preset, name, build_first=False)
     return found
 

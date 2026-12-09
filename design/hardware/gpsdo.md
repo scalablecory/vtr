@@ -18,7 +18,7 @@ Quality targets (what the algorithms are judged against in simulation, and what 
 
 | Quantity | Target |
 |---|---|
-| 1 PPS output vs UTC(GNSS), locked, 1 s to 1 day | < 10 ns rms (receiver-limited) |
+| 1 PPS output vs UTC(GNSS), locked, 1 s to 1 day | < 10 ns rms with a timing receiver; with the first-target navigation receivers, limited by their PPS noise and single-band ionosphere, averaged by the loop (tens of ns before averaging) |
 | 10 MHz ADEV, locked | OCXO-limited below the loop time constant (~1e-12 at 1 s to 100 s for a good OCXO), GNSS-limited above (~1e-13 at 1e4 s) |
 | Holdover, 24 h after 2 weeks of lock, OCXO | < 1 us time error (95%) |
 | Holdover, TCXO only | < 100 us over 1 h |
@@ -68,11 +68,35 @@ Quality targets (what the algorithms are judged against in simulation, and what 
   trimmed through its addend (fine-correction NCO) when the box runs in digital
   disciplining mode (free-running OCXO, see below).
 
+## First target parts (owner, 2026-12-08)
+
+| Function | Part | Notes |
+|---|---|---|
+| GNSS | u-blox NEO-M9N (M9N) | Multi-constellation L1 navigation receiver, not a timing-series part. To confirm from its interface description: UBX-TIM-TP with qErr per time pulse (u-blox generation 9 protocol), time-pulse accuracy (navigation parts are specified around tens of ns rms), and whether a fixed-position (timing) mode exists. Single band: ionospheric error is not removed by the receiver. |
+| GNSS | Quectel LC99T | Datasheet values to collect: PPS accuracy and jitter, whether a per-pulse quantization error is reported (and in which message), fixed-position mode, constellations and bands. |
+| OCXO | CTI OSC5A2B02 | 10 MHz OCXO. Datasheet values to collect: supply and warm-up current, warm-up time, EFC voltage range and tuning slope (Hz/V), aging per day and year, frequency-temperature stability, phase noise and short-term stability, output waveform and level. The algorithms estimate the EFC gain, drift and noise online, so none of these needs to be exact. |
+| Rest of the BOM | TBD | MCU, TCXO, DAC, temperature sensor, PHY: the reference parts below describe the class needed. |
+
+Consequences for the algorithms:
+- **qErr may be missing.** With TIM-TP qErr (u-blox) the sawtooth is removed per edge.
+  Without it (or for a receiver that does not report it), the PPS quantization is
+  treated as measurement noise (uniform, variance T^2/12 for the receiver's clock period
+  T) and the loop time constant is made long enough to average it; the sawtooth's slow
+  beat (the "hanging bridge", when the receiver's clock is near a multiple of 1 Hz) is
+  detected as a low-frequency error and widens the stated uncertainty instead of
+  biasing the phase. Both paths are implemented and tested.
+- **Navigation-grade PPS is noisier** than a timing receiver's (tens rather than a few
+  ns), which moves the optimal loop time constant longer (the crossover with the OCXO's
+  stability); the loop chooses it from measured stabilities, not a constant.
+- **Single-band ionospheric error** varies over the day by several ns to tens of ns; it
+  shows as a diurnal wander that the long loop time constant passes partly. It is not
+  modelled as a separate state; integrity monitoring treats it as part of the GNSS noise.
+
 ## Reference parts (illustrative, not a bill of materials)
 
 | Function | Reference | What matters to the algorithms |
 |---|---|---|
-| GNSS timing receiver | u-blox ZED-F9T class | PPS ~5 ns rms after qErr; qErr per edge; survey-in / fixed position; UTC parameters and leap-second announcement |
+| GNSS timing receiver (upgrade path) | u-blox ZED-F9T class | PPS ~5 ns rms after qErr; qErr per edge; survey-in / fixed position; UTC parameters and leap-second announcement |
 | OCXO | 10 MHz SC-cut, EFC 0 to 4 V, ~1e-7 pull range | ADEV ~1e-12 (1 to 100 s), aging ~1e-10/day, warm-up minutes; EFC gain Hz/V not exactly known and slightly nonlinear |
 | TCXO | 0.5 ppm, ADEV ~1e-10 to 1e-9 at 1 s | Free-running; temperature-driven wander |
 | DAC | 20-bit precision DAC (AD5791 class) or 16-bit with dither | Step size in fractional frequency: pull range / 2^bits (1e-7 / 2^20 ~ 1e-13); quantization handled by sigma-delta dither |

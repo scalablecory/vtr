@@ -47,7 +47,8 @@ Roadmap overlap (for the owner to decide at merge; nothing in `PLAN.md` changed)
 - [ ] Rerun both benchmarks on an idle machine and replace the README numbers.
 - [x] Hardware profile: `design/hardware/gpsdo.md`; decision 0032 (proposed).
 - [ ] `fmath` (core): freestanding double sqrt, exp, log, lgamma, incomplete gamma,
-      chi-squared quantiles.
+      chi-squared quantiles. Partial: implemented, accuracy measured against glibc
+      (`fmath_test`), gates pass; adversarial review not run.
 - [ ] `linalg` (core): fixed-size matrices, UD and Cholesky factorizations, solves.
 - [ ] `timebase`: Q64.64 TAI time, NTP and PTP formats, counter extension, affine clock
       maps, NCO, slewing, leap seconds.
@@ -74,7 +75,8 @@ Roadmap overlap (for the owner to decide at merge; nothing in `PLAN.md` changed)
   `libraries/README.md`), proposed in decision 0031.
 - `tools/check.py`: a build tree copied from another checkout (a git-cow worktree) is
   reconfigured; a gate in a freshly configured tree builds the component before
-  listing its tests.
+  listing its tests; `test` and `gate` reconfigure once when a test or component was
+  added since the last configure.
 - This process (`plan/adhoc/`) and its pointer in `CLAUDE.md`.
 
 ## Proposed next work
@@ -137,6 +139,16 @@ recorded in decision 0032 and the log.
   integrity); PTP default profile and 802.1AS as the later protocol targets; ensemble
   from the start; order: numerics, time representation, statistics, estimation,
   control, simulation, the GPSDO itself.
+- 2026-12-08: first target parts from the owner: GNSS u-blox NEO-M9N and Quectel LC99T,
+  OCXO CTI OSC5A2B02, rest TBD (added to the profile with the values still to confirm);
+  consequence: the algorithms must work with and without per-pulse qErr.
+- 2026-12-08: `fmath` built. Its first accuracy tests found lgamma off by 4e-15 near
+  small arguments (shifted Stirling cancels), the incomplete gamma prefactor losing
+  1e-10 relative for a ~ 1e3 (a log x - x - lgamma(a) cancels), and the chi-squared
+  quantile diverging for nu > 2500 (a converged point rejected by a strict bracket test)
+  and NaN for nu ~ 0.01 (quantiles below the double range); fixed with the zeta series
+  about 2, the Stirling-error prefactor, rtsafe-style iteration in log x, and an
+  explicit zero below 2^-1073.
 - 2026-12-08: the owner set this up as an ad-hoc branch outside the roadmap: the phase 7
   and phase 13 edits and the `PLAN.md` status changes were taken back out, and this
   document and the process in `plan/adhoc/README.md` were added.
