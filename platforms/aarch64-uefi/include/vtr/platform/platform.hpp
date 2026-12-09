@@ -51,6 +51,25 @@ struct frame_counters {
 };
 frame_counters default_frames() noexcept;
 
+// --- cores (decision 0037; src/smp.cpp, linked only into images that start cores) ----------
+// The boot core and the seven a GICv2 can route to.
+inline constexpr unsigned max_cores = 1 + aarch64::max_started_cores;
+// The device tree's cpu nodes, the boot core included, at most max_cores.
+unsigned cores() noexcept;
+// This core's index: 0 for the boot core, 1 to n - 1 for the cores start_cores started.
+using aarch64::this_core;
+// The firmware's id of this core (MPIDR_EL1's affinity fields).
+inline std::uint64_t this_core_id() noexcept { return aarch64::this_mpidr(); }
+using aarch64::interrupt_counts;
+using aarch64::interrupts_taken;
+using core_main = void (*)(unsigned core) noexcept;
+// As on x86_64-uefi: starts up to n - 1 more cores running main(core), memory from
+// memory(), once, from the boot core. The v2m interrupt lines are shared out among the n
+// cores (aarch64::start_cores): the boot core's drivers must use lines below
+// interrupt_lines{}.lines() as it is after the start. Returns the cores running, the boot
+// core included.
+unsigned start_cores(unsigned n, core_main main) noexcept;
+
 // --- boot information ----------------------------------------------------------------------
 struct boot_info {
   std::uint64_t dtb = 0; // the device tree the firmware published

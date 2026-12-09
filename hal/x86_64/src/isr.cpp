@@ -65,11 +65,6 @@ vtr_isr_common:
 
 namespace vtr::x86_64::detail {
 
-// The interrupt_source's atomic pending word (set by set_interrupt_sink).
-std::uint64_t* irq_pending_word = nullptr;
-std::uint64_t timer_interrupts = 0;
-std::uint64_t device_interrupts = 0;
-
 [[noreturn]] void fatal_exception(const interrupt_frame& f, std::uint64_t cr2) noexcept;
 
 namespace {
@@ -81,15 +76,17 @@ extern "C" void vtr_isr_dispatch(interrupt_frame* f) noexcept {
   const auto v = f->vector;
   if (v < 32)
     fatal_exception(*f, cpu::read_cr2());
+  // This core's counters and sink (an interrupt is taken on the core it targets).
+  core_block* const b = this_core_block();
   if (v == timer_vector) {
-    ++timer_interrupts; // the wakeup from hlt is the point; the loop fires timers
+    ++b->timer_interrupts; // the wakeup from hlt is the point; the loop fires timers
     eoi();
     return;
   }
   if (v >= msi_vector_base && v < msi_vector_base + msi_lines) {
-    ++device_interrupts;
-    if (irq_pending_word)
-      __atomic_fetch_or(irq_pending_word, std::uint64_t{1} << (v - msi_vector_base),
+    ++b->device_interrupts;
+    if (b->pending_word)
+      __atomic_fetch_or(b->pending_word, std::uint64_t{1} << (v - msi_vector_base),
                         __ATOMIC_RELEASE);
     eoi();
     return;

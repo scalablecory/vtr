@@ -49,12 +49,14 @@ statuses); without semihosting the trap is skipped and PSCI SYSTEM_OFF ends the 
 - Under TCG the machine is several times slower than KVM: timeouts of the QEMU tests are
   three times the x86 ones (`vtr_qemu_test`). Timing-sensitive checks (the tick demo's
   window of 500 to 1500 ms) can fail on a heavily loaded host.
-- The hardware assumptions of `hal/aarch64` (coherent identity DMA, EL1 entry, one core,
-  the firmware's UART baud rate and CNTFRQ_EL0) are unverified on hardware until phase 15.
+- The hardware assumptions of `hal/aarch64` (coherent identity DMA, EL1 entry, coherent
+  caches across cores, the firmware's UART baud rate and CNTFRQ_EL0) are unverified on
+  hardware until phase 15.
 
 ## Not supported
 
-ACPI boot (the tree is required), GICv3, more than one core, EL2 entry, UEFI runtime
+ACPI boot (the tree is required), GICv3, more than eight cores (`start_cores`, decision
+0037, starts the device tree's `cpu` nodes with the PSCI enable method), EL2 entry, UEFI runtime
 services after ExitBootServices, Secure Boot.
 
 ## Benchmarks

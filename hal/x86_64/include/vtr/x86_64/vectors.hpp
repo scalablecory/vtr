@@ -28,6 +28,30 @@ static_assert(sizeof(interrupt_frame) == 22 * 8);
 // vtr_isr_common pushes 15 registers and drops 16 bytes (vector, error) before iretq.
 static_assert(__builtin_offsetof(interrupt_frame, vector) == 15 * 8);
 static_assert(__builtin_offsetof(interrupt_frame, rip) == 17 * 8);
+
+// One per core, at the core's GS base (IA32_GS_BASE): what the interrupt entry and the
+// per-core services (the interrupt sink, MSI address, idle wait, counters, the stack-guard
+// diagnosis) use. The boot core's is in machine.cpp; a started core's is in the memory
+// start_cores was given (decision 0037). Only its own core writes it.
+struct core_block {
+  core_block* self = nullptr;            // %gs:0, so one load finds the block
+  std::uint64_t* pending_word = nullptr; // the interrupt sink's pending bits, or null
+  std::uint64_t timer_interrupts = 0;
+  std::uint64_t device_interrupts = 0;
+  void* sink = nullptr; // exec::interrupt_source*
+  std::uint64_t msi_address = 0xfee00000;
+  std::uint64_t stack_guard = 0; // the unmapped page below this core's stack
+  std::uint64_t stack_bytes = 0;
+  std::uint32_t apic_id = 0;
+  std::uint32_t index = 0; // 0 for the boot core
+};
+// This core's block. Valid once setup_cpu (boot core) or the core's start has set the GS
+// base; never changes after.
+inline core_block* this_core_block() noexcept {
+  core_block* b;
+  asm volatile("mov %%gs:0, %0" : "=r"(b));
+  return b;
+}
 } // namespace detail
 
 } // namespace vtr::x86_64

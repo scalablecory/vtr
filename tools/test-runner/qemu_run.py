@@ -28,13 +28,23 @@ def vars_template(arch):
     return AAVMF_VARS if arch == 'aarch64' else OVMF_VARS
 
 
-def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host', arch='x86_64'):
+def nic_device(mac, queues):
+    """The virtio-net device; with several queue pairs, multiqueue (the netdev must be
+    opened with as many queues) and an MSI-X vector per queue plus config and control."""
+    dev = 'virtio-net-pci,netdev=n0,disable-legacy=on,romfile=,mac=' + (mac or '52:54:00:12:34:56')
+    if queues > 1:
+        dev += ',mq=on,vectors=%d' % (2 * queues + 2)
+    return dev
+
+
+def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host', arch='x86_64',
+                 smp=1, queues=1):
     if arch == 'aarch64':
-        return qemu_command_aarch64(image, vars_copy, netdev, mac, memory)
+        return qemu_command_aarch64(image, vars_copy, netdev, mac, memory, smp, queues)
     # cpu 'host' runs under KVM; 'max' runs QEMU's TCG emulator with every feature it models
     # (RDSEED, for instance, which some hosts lack). TCG is much slower.
     accel = 'kvm' if cpu == 'host' else 'tcg'
-    cmd = ['qemu-system-x86_64', '-machine', 'q35,accel=' + accel, '-cpu', cpu, '-smp', '1',
+    cmd = ['qemu-system-x86_64', '-machine', 'q35,accel=' + accel, '-cpu', cpu, '-smp', str(smp),
            '-m', str(memory), '-display', 'none', '-serial', 'stdio', '-no-reboot',
            '-drive', 'if=pflash,format=raw,readonly=on,file=' + OVMF_CODE,
            '-drive', 'if=pflash,format=raw,file=' + vars_copy,
@@ -42,31 +52,30 @@ def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'
            '-device', 'virtio-blk-pci,drive=esp,bootindex=0',
            '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04']
     if netdev:
-        cmd += ['-netdev', netdev,
-                '-device', 'virtio-net-pci,netdev=n0,disable-legacy=on,romfile=,mac=' +
-                (mac or '52:54:00:12:34:56')]
+        cmd += ['-netdev', netdev, '-device', nic_device(mac, queues)]
     else:
         cmd += ['-nic', 'none']
     return cmd
 
 
-def qemu_command_aarch64(image, vars_copy, netdev, mac, memory):
+def qemu_command_aarch64(image, vars_copy, netdev, mac, memory, smp=1, queues=1):
     # QEMU's virt machine under TCG (the host is x86-64), AAVMF firmware. acpi=off: the
     # firmware then publishes the device tree the platform reads; gic-version=2: the
     # platform drives a GICv2 with v2m MSIs. -cpu max has FEAT_RNG (the entropy source).
     # Semihosting carries the exit status (the platform's finish), as isa-debug-exit does
     # on x86: status 33 for success, 35 for failure.
     cmd = ['qemu-system-aarch64', '-machine', 'virt,acpi=off,gic-version=2', '-cpu', 'max',
-           '-smp', '1', '-m', str(memory), '-display', 'none', '-serial', 'stdio', '-no-reboot',
-           '-semihosting-config', 'enable=on,target=native',
+           '-smp', str(smp), '-m', str(memory), '-display', 'none', '-serial', 'stdio',
+           '-no-reboot', '-semihosting-config', 'enable=on,target=native',
            '-drive', 'if=pflash,format=raw,readonly=on,file=' + AAVMF_CODE,
            '-drive', 'if=pflash,format=raw,file=' + vars_copy,
            '-drive', 'format=raw,file=' + image + ',if=none,id=esp',
            '-device', 'virtio-blk-pci,drive=esp,bootindex=0']
+    if smp > 1:
+        # One TCG thread per vCPU: the cores then really run in parallel (and race).
+        cmd[cmd.index('-machine'):cmd.index('-machine')] = ['-accel', 'tcg,thread=multi']
     if netdev:
-        cmd += ['-netdev', netdev,
-                '-device', 'virtio-net-pci,netdev=n0,disable-legacy=on,romfile=,mac=' +
-                (mac or '52:54:00:12:34:56')]
+        cmd += ['-netdev', netdev, '-device', nic_device(mac, queues)]
     else:
         cmd += ['-nic', 'none']
     return cmd
@@ -75,7 +84,8 @@ def qemu_command_aarch64(image, vars_copy, netdev, mac, memory):
 class Guest:
     """A running QEMU guest whose serial output is collected in the background."""
 
-    def __init__(self, image, netdev=None, mac=None, echo=True, cpu='host', arch='x86_64'):
+    def __init__(self, image, netdev=None, mac=None, echo=True, cpu='host', arch='x86_64',
+                 smp=1, queues=1):
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
         vars_copy = os.path.join(self.tmp, 'vars.fd')
         shutil.copy(vars_template(arch), vars_copy)
@@ -83,7 +93,7 @@ class Guest:
         shutil.copy(image, img_copy)
         self.start = time.monotonic()
         self.proc = subprocess.Popen(qemu_command(img_copy, vars_copy, netdev, mac, cpu=cpu,
-                                                  arch=arch),
+                                                  arch=arch, smp=smp, queues=queues),
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT)
         self.output = ''
@@ -139,8 +149,12 @@ def main():
     ap.add_argument('--expect-status', type=int, default=SUCCESS)
     ap.add_argument('--cpu', default='host', help="'host' (KVM) or a TCG model such as 'max'")
     ap.add_argument('--arch', default='x86_64', choices=['x86_64', 'aarch64'])
+    ap.add_argument('--smp', type=int, default=1, help='virtual CPUs')
+    ap.add_argument('--queues', type=int, default=1,
+                    help='virtio-net queue pairs (the --netdev needs queues=N too)')
     args = ap.parse_args()
-    g = Guest(args.image, args.netdev, cpu=args.cpu, arch=args.arch)
+    g = Guest(args.image, args.netdev, cpu=args.cpu, arch=args.arch, smp=args.smp,
+              queues=args.queues)
     try:
         status = g.wait_exit(args.timeout)
         g.reader.join(2)

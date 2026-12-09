@@ -120,6 +120,32 @@ void allow_execute(std::uint64_t start, std::uint64_t pages) noexcept;
 // what the page tables cover (128 TiB) or one whose tables the pool cannot hold.
 bool map_firmware(std::uint64_t start, std::uint64_t pages) noexcept;
 
+// --- cores (decision 0037) -----------------------------------------------------------------
+// This core's index (0 for the boot core; a started core's from start_cores) and APIC id.
+unsigned this_core() noexcept;
+std::uint32_t this_apic_id() noexcept;
+// Memory a started core needs from the caller: its stack with an unmapped guard page below
+// it (main_stack_bytes), three 16 KiB exception stacks, its GDT, TSS and per-core block.
+inline constexpr std::size_t core_memory_bytes = 4096 + (256 + 48 + 4) * 1024;
+struct core_spec {
+  std::uint32_t apic_id = 0;
+  std::byte* memory = nullptr; // core_memory_bytes, 4 KiB aligned, identity mapped RAM
+};
+using core_entry = void (*)(unsigned index, void* arg) noexcept;
+// Starts the cores in `cores` (smp.cpp: linked only into images that call it), on the boot
+// core, once, before any other core runs and after the composition's map_mmio calls: from
+// the first start on, changing a present page mapping panics (no TLB shootdown). Each core
+// is sent INIT, then SIPI to `trampoline` (a free, mapped 4 KiB page below 1 MiB, whose
+// first bytes it overwrites) and a second SIPI if it has not answered within 1 ms; a core
+// that has not reached its entry within 100 ms is sent INIT again (it waits, harmless) and
+// skipped. A started core takes the next index (1, 2, ...), sets up its GDT, TSS, IDT (the
+// boot core's), the boot core's control registers, PAT and x2APIC, and runs
+// `entry(index, arg)` with interrupts enabled on its own stack; if entry returns the core
+// halts with interrupts disabled. Returns the number started. Panics if the boot core's
+// page tables lie above 4 GiB (the trampoline loads CR3 in 32-bit mode).
+unsigned start_cores(std::uint64_t trampoline, const core_spec* cores, unsigned count,
+                     core_entry entry, void* arg) noexcept;
+
 // --- stacks --------------------------------------------------------------------------------
 // After setup the image runs on a stack of its own in .bss, this size, with an unmapped
 // guard page below it: an overflow ends in "vtr: stack overflow" and a panic, not a triple
@@ -157,7 +183,8 @@ struct apic_lines {
 static_assert(machine::interrupt_lines<apic_lines, exec::interrupt_source>);
 // Raises `line` through the local APIC (a self-IPI): the same path a device MSI takes.
 void self_interrupt(unsigned line) noexcept;
-// Interrupts taken since boot.
+// Interrupts this core has taken since it started. The sink, MSI messages, self
+// interrupts and idle wait above are this core's too: each core sets its own sink.
 struct interrupt_counts {
   std::uint64_t timer = 0, device = 0;
 };

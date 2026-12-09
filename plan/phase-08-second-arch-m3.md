@@ -80,7 +80,7 @@ direction that open items go into the next phase):
       on short records (documented); no bias corrections; no telemetry export.
 - [ ] `gpsdo`: temperature feed-forward and EFC gain learning (in `servo`) wired into the
       loop, with twin tests.
-- [ ] Benchmark numbers for the `ntp-math` libraries, `fmath` and `color` (programs exist
+- [x] (8404848, with the deferred timings above) Benchmark numbers for the `ntp-math` libraries, `fmath` and `color` (programs exist
       and run as smoke tests), taken under the measurement lock below.
 - [x] Decisions 0031 and 0032 are `proposed`: for the owner to accept or change (their
       status is repeated in ten READMEs; see the decision-status item below). Accepted
@@ -197,7 +197,13 @@ Pi inventory (phase 13b) and serve every later driver:
       of the NEON code and its numbers wait for the phase-14 Arm hosts)
       NEON versions of the HTTP head scans and the checksum (SSE2 or scalar today), under
       the same differential fuzz targets.
-- [ ] Multicore startup on both architectures, with one VirtIO queue pair per core.
+- [x] Multicore startup on both architectures, with one VirtIO queue pair per core.
+      Decision 0037: INIT-SIPI-SIPI (x86-64) and PSCI CPU_ON (AArch64), per-core state
+      blocks, stacks, interrupts and frame pools; `smp_qemu`, `a64_smp_qemu`, the overflow
+      tests and `mq_echo_uefi` (four cores, four pairs, both architectures). Partial:
+      adversarial review not run (the phase's final review covers it). Found on the way:
+      `m1_uefi_idle` on qemu-aarch64 took 67 s alone and timed out once under a parallel
+      build (TCG margin; carried to the phase's final checks).
 - [ ] A constrained profile on an emulated Cortex-M machine: startup, linker script, bounded
       coroutine frames, timers, no heap, no MMU, no networking. QEMU does not model the
       RP2350; the candidate is `mps2-an505`, which has the same Cortex-M33 core and TrustZone-M

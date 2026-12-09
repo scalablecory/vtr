@@ -59,10 +59,26 @@ syndrome and the registers, then panics.
   corrupts `.bss`. The handlers only print and panic.
 - Without FEAT_RNG `cpu_entropy` fails and a composition stops at start-up (no fallback
   to virtio-rng or EFI_RNG_PROTOCOL yet; decision 0036's open items).
+- Several cores (decision 0037): `map_mmio` and the memory provider are not
+  synchronized, so call them from the boot core. A core PSCI turned on that never
+  reports in cannot be stopped: `start_cores` panics after 2 s. Weak memory ordering is
+  untested: TCG on an x86 host is stronger than Arm hardware (phase 14's Arm hosts).
+
+## Several cores
+
+`start_cores(specs, count, entry, arg)` turns the cores named by MPIDR on with PSCI
+CPU_ON at a small entry routine (MMU off), which loads the boot core's MAIR, TCR, TTBR0,
+VBAR and SCTLR, then runs `entry(index, arg)` with interrupts enabled. Each core's
+stacks are mapped a second time in a window above the identity map
+(`aarch64::stack_window`, 1 MiB a core, an unmapped page below each stack), so no live
+block mapping is split (which would need break-before-make). Each core brings up its GIC
+CPU interface and timer, and routes its share of the v2m frame's SPIs to itself; GICv2
+reaches eight CPU interfaces, so at most seven cores are started. The core's own state is
+a block at TPIDR_EL1, set on the boot core too.
 
 ## Not supported
 
-More than one core, EL2 entry, GICv3 and the ITS, ACPI on Arm, non-coherent DMA, an IOMMU
+More than eight cores, a core stopping (PSCI CPU_OFF), the spin-table method, EL2 entry, GICv3 and the ITS, ACPI on Arm, non-coherent DMA, an IOMMU
 (SMMU), big-endian, a 16 or 64 KiB granule, power management beyond SYSTEM_OFF.
 
 ## Verification
@@ -76,6 +92,11 @@ More than one core, EL2 entry, GICv3 and the ITS, ACPI on Arm, non-coherent DMA,
   five fault images (`a64_null_deref_qemu`, `a64_write_text_qemu`, `a64_exec_data_qemu`,
   `a64_stack_overflow_qemu`, `a64_undefined_qemu`), and the M1 tests `m1_uefi`,
   `m1_uefi_shipped`, `m1_uefi_idle`, `interop_uefi` (virtio-net MSI-X through v2m).
+- Several cores (TCG, one host thread per vCPU): `a64_smp_qemu`, `a64_smp_overflow_qemu`
+  (core 1's guard page in the window), `mq_echo_uefi`; `aarch64_drivers_test` covers
+  `map_window` (guards, refused overlap, an unaligned window) and the GIC's per-CPU
+  interface and routing. Mutations killed: SPIs not routed to their core, no guard page
+  in the window, an unaligned window mapped by whole blocks.
 
 ## Benchmarks
 

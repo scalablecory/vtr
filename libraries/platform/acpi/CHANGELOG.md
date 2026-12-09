@@ -2,6 +2,11 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- `madt::for_each_processor` enumerates the enabled processors (local APIC and x2APIC
+  entries) with their APIC ids, for multicore start (decision 0037).
+
 ## 0.4.0 (2026-12-09, milestone M2)
 
 - Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds. Moved to `libraries/platform/` (decision 0024).

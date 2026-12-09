@@ -7,3 +7,6 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 - First version (decision 0036): AArch64 UEFI boot on QEMU `virt` with AAVMF; the machine
   described by the firmware's device tree; the platform names shared with
   `x86_64-uefi`, so the M1 application builds for both from one source.
+- Several cores (decision 0037): the same core names as `x86_64-uefi`, the cores from
+  the device tree's `cpu` nodes (PSCI enable method), at most eight;
+  `a64_smp_qemu` and `a64_smp_overflow_qemu`.

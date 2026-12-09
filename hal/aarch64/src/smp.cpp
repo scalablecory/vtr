@@ -1,0 +1,202 @@
+// Starting the other cores (decision 0037): PSCI CPU_ON into vtr_a64_secondary_entry,
+// which runs with the MMU and caches off, takes the boot core's translation, vectors and
+// SCTLR, then its own stacks, and calls vtr_a64_ap_main. In its own file so an image that
+// never calls start_cores links none of it.
+#include "core_setup.hpp"
+#include <atomic>
+#include <new>
+
+namespace vtr::aarch64::detail {
+namespace {
+// The core's state, in the last page of its memory. The first seven fields are read by
+// the entry with the MMU off (so as device memory: aligned 64-bit loads only); start_cores
+// cleans them to the point of coherency.
+struct ap_state {
+  std::uint64_t mair, tcr, ttbr0, vbar, sctlr, exception_top, main_top;
+  core_block block;
+  core_entry entry;
+  void* arg;
+};
+static_assert(sizeof(ap_state) <= 4096);
+static_assert(__builtin_offsetof(ap_state, main_top) == 48);
+
+// Each core's window (stack_window + index MiB): a guard page, the main stack, a guard
+// page, the exception stack.
+constexpr std::uint64_t window_stride = 1u << 20, main_offset = 4096,
+                        exception_offset = main_offset + main_stack_bytes + 4096;
+static_assert(exception_offset + exception_stack_bytes <= window_stride);
+
+std::atomic<unsigned> answered{0};
+} // namespace
+
+extern "C" void vtr_a64_secondary_entry() noexcept;
+extern "C" char vtr_a64_secondary_entry_end[];
+asm(R"(
+  .text
+  .balign 64
+  .globl vtr_a64_secondary_entry, vtr_a64_secondary_entry_end
+vtr_a64_secondary_entry:      // x0: the ap_state (PSCI's context id); EL1, MMU off
+  msr daifset, #0xf
+  ldr x1, [x0, #0]
+  msr mair_el1, x1
+  ldr x1, [x0, #8]
+  msr tcr_el1, x1
+  ldr x1, [x0, #16]
+  msr ttbr0_el1, x1
+  ldr x1, [x0, #24]
+  msr vbar_el1, x1
+  mov x1, #(3 << 20)          // CPACR_EL1.FPEN: FP and SIMD at EL1 (compiled code uses them)
+  msr cpacr_el1, x1
+  isb
+  tlbi vmalle1
+  dsb nsh
+  isb
+  ldr x1, [x0, #32]
+  msr sctlr_el1, x1           // the boot core's: MMU and caches on, alignment checks off
+  isb
+  ldr x1, [x0, #40]
+  msr spsel, #1
+  mov sp, x1                  // SP_EL1: the exception stack
+  ldr x1, [x0, #48]
+  msr spsel, #0
+  mov sp, x1                  // SP_EL0: the main stack
+  mov x29, #0
+  mov x30, #0
+  b vtr_a64_ap_main
+vtr_a64_secondary_entry_end:
+)");
+
+// The first C++ a started core runs, on its own stacks, interrupts masked.
+extern "C" [[noreturn]] void vtr_a64_ap_main(ap_state* s) noexcept {
+  enter_core_block(s->block);
+  auto& g = gic();
+  g.init_cpu();
+  const std::uint8_t mask = g.this_cpu_mask();
+  for (std::uint32_t i = 0; i < s->block.spi_count; ++i)
+    g.route(s->block.spi_first + i, mask);
+  cpu::timer_control(0);
+  g.enable(description().timer_ppi); // banked: this core's timer
+  answered.store(s->block.index, std::memory_order_release);
+  cpu::irq_enable();
+  s->entry(s->block.index, s->arg);
+  cpu::irq_disable();
+  for (;;)
+    cpu::wfi();
+}
+
+namespace {
+// PSCI CPU_ON (SMC64 0xc4000003): 0 on success, a negative PSCI error otherwise.
+std::int64_t psci_cpu_on(std::uint64_t mpidr, std::uint64_t entry, std::uint64_t context) noexcept {
+  register std::uint64_t x0 asm("x0") = 0xc4000003;
+  register std::uint64_t x1 asm("x1") = mpidr;
+  register std::uint64_t x2 asm("x2") = entry;
+  register std::uint64_t x3 asm("x3") = context;
+  if (description().psci_hvc)
+    asm volatile("hvc #0"
+                 : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3)
+                 :
+                 : "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15",
+                   "x16", "x17", "memory");
+  else
+    asm volatile("smc #0"
+                 : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3)
+                 :
+                 : "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15",
+                   "x16", "x17", "memory");
+  return static_cast<std::int64_t>(x0);
+}
+
+// Cleans [p, p + n) to the point of coherency, for a core reading it with its MMU off.
+void clean_to_poc(const void* p, std::size_t n) noexcept {
+  const std::uint64_t line = std::uint64_t{4} << ((VTR_AARCH64_MRS("ctr_el0") >> 16) & 0xf);
+  auto a = reinterpret_cast<std::uint64_t>(p) & ~(line - 1);
+  const auto end = reinterpret_cast<std::uint64_t>(p) + n;
+  for (; a < end; a += line)
+    asm volatile("dc cvac, %0" ::"r"(a) : "memory");
+  cpu::dsb_sy();
+}
+
+bool await_answer(unsigned index, std::uint64_t ms) noexcept {
+  const auto until = counter_clock{}.now().ns + static_cast<std::int64_t>(ms * 1'000'000);
+  do {
+    if (answered.load(std::memory_order_acquire) == index)
+      return true;
+    cpu::pause();
+  } while (counter_clock{}.now().ns < until);
+  return answered.load(std::memory_order_acquire) == index;
+}
+} // namespace
+} // namespace vtr::aarch64::detail
+
+namespace vtr::aarch64 {
+
+unsigned start_cores(const core_spec* cores, unsigned count, core_entry entry, void* arg) noexcept {
+  using namespace detail;
+  VTR_ASSERT(this_core() == 0 && !other_cores_started);
+  if (count == 0 || !description().psci)
+    return 0;
+  if (count > max_started_cores)
+    count = max_started_cores;
+  // The SPIs, shared out by index: the boot core keeps the first share.
+  const std::uint32_t total = boot_core().spi_count;
+  const std::uint32_t share = total / (count + 1);
+  boot_core().spi_count = share;
+
+  // Every mapping before any core runs: each core's stacks in its window.
+  const mapping rw{memory::normal, true, false};
+  for (unsigned i = 0; i < count; ++i) {
+    std::byte* mem = cores[i].memory;
+    VTR_ASSERT(mem && !(reinterpret_cast<std::uintptr_t>(mem) & 0xfff));
+    const std::uint64_t w = stack_window + (i + 1) * window_stride;
+    const auto phys = reinterpret_cast<std::uint64_t>(mem);
+    if (!map().map_window(w + main_offset, w + main_offset + main_stack_bytes, phys, rw) ||
+        !map().map_window(w + exception_offset, w + exception_offset + exception_stack_bytes,
+                          phys + main_stack_bytes, rw))
+      panic("page tables: no room for a started core's stacks");
+  }
+  cpu::dsb_ishst(); // new entries only: visible to walks after the barrier
+  cpu::isb();
+
+  ap_state boot_params{};
+  boot_params.mair = mair_value;
+  boot_params.tcr = tcr_value();
+  boot_params.ttbr0 = VTR_AARCH64_MRS("ttbr0_el1");
+  boot_params.vbar = VTR_AARCH64_MRS("vbar_el1");
+  boot_params.sctlr = VTR_AARCH64_MRS("sctlr_el1");
+  // The entry code is fetched with the MMU off too.
+  clean_to_poc(reinterpret_cast<const void*>(&vtr_a64_secondary_entry),
+               static_cast<std::size_t>(vtr_a64_secondary_entry_end -
+                                        reinterpret_cast<const char*>(&vtr_a64_secondary_entry)));
+
+  unsigned next = 1;
+  for (unsigned i = 0; i < count; ++i) {
+    // The window is the core's position in `cores`; the index, its order of answering.
+    const std::uint64_t w = stack_window + (i + 1) * window_stride;
+    auto* s = new (cores[i].memory + main_stack_bytes + exception_stack_bytes) ap_state{};
+    *s = boot_params;
+    s->exception_top = w + exception_offset + exception_stack_bytes;
+    s->main_top = w + main_offset + main_stack_bytes;
+    s->block.index = next;
+    s->block.mpidr = cores[i].mpidr;
+    s->block.stack_guard = w;
+    s->block.stack_bytes = main_stack_bytes;
+    s->block.spi_first = boot_core().spi_first + next * share;
+    s->block.spi_count = share;
+    s->entry = entry;
+    s->arg = arg;
+    clean_to_poc(s, sizeof(ap_state));
+    const std::int64_t r =
+        psci_cpu_on(cores[i].mpidr, reinterpret_cast<std::uint64_t>(&vtr_a64_secondary_entry),
+                    reinterpret_cast<std::uint64_t>(s));
+    if (r == 0 && await_answer(next, 2000)) {
+      other_cores_started = true;
+      ++next;
+    } else if (r == 0) {
+      // On, but silent: it may still run, so its share and window are not reused.
+      panic("a started core did not reach its entry");
+    }
+  }
+  return next - 1;
+}
+
+} // namespace vtr::aarch64

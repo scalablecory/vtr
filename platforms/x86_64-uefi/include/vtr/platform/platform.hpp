@@ -80,9 +80,31 @@ struct frame_counters {
 };
 frame_counters default_frames() noexcept;
 
+// --- cores (decision 0037; src/smp.cpp, linked only into images that start cores) ----------
+inline constexpr unsigned max_cores = 16;
+// The cores the firmware's MADT marks enabled, the boot core included, at most max_cores
+// (1 without an MADT).
+unsigned cores() noexcept;
+// This core's index: 0 for the boot core, 1 to n - 1 for the cores start_cores started.
+using x86_64::this_core;
+// The firmware's id of this core (the APIC id).
+inline std::uint32_t this_core_id() noexcept { return x86_64::this_apic_id(); }
+// Interrupts this core has taken.
+using x86_64::interrupt_counts;
+using x86_64::interrupts_taken;
+using core_main = void (*)(unsigned core) noexcept;
+// Starts up to n - 1 more cores (n at most cores()), each running main(core) with
+// interrupts enabled on its own main_stack_bytes stack; each sets its own interrupt sink
+// and runs its own executor. Their memory comes from memory(). Call once, from the boot
+// core, after the drivers' MMIO mappings (no page mapping may change afterwards). Returns
+// the number of cores running, the boot core included; a core that does not answer is
+// skipped (its index goes to the next).
+unsigned start_cores(unsigned n, core_main main) noexcept;
+
 // --- boot information ----------------------------------------------------------------------
 struct boot_info {
   std::uint64_t rsdp = 0;
+  std::uint64_t low_page = 0; // a free 4 KiB page below 1 MiB (start_cores), or 0
   std::uint64_t conventional_bytes = 0;
   unsigned memory_regions = 0;
   unsigned memory_map_allocations = 0; // pool buffers taken for the firmware memory map

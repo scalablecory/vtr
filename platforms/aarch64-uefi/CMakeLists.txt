@@ -10,7 +10,8 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
   set(runtime ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/runtime.cpp)
   vtr_library(NAME aarch64-uefi KIND platform
     DEPS core random time coro executor allocators buffer pci machine devicetree aarch64 uefi
-    SOURCES src/entry.cpp ${runtime})
+    SOURCES src/entry.cpp src/smp.cpp ${runtime}
+            ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/core_frames.cpp)
   set_source_files_properties(${runtime} PROPERTIES COMPILE_OPTIONS -fno-builtin)
 
   vtr_uefi_image(NAME a64_boot_smoke SOURCES smoke/boot_smoke.cpp DEPS aarch64-uefi)
@@ -21,6 +22,17 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
   vtr_qemu_test(NAME a64_tick_demo_qemu IMAGE a64_tick_demo TIMEOUT 60
     EXPECT "tick fast 5 at" "tick slow 2 at" "ticks done in" "boot: firmware"
            "interrupt handoff: 10 of 10 delivered" "entropy ok")
+  # Several cores (decision 0037), the same demo as x86_64-uefi's: TCG runs one thread per
+  # vCPU (qemu_run.py), so the cores race for real.
+  set(smp_demo ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/smp_demo.cpp)
+  vtr_uefi_image(NAME a64_smp_demo SOURCES ${smp_demo} DEPS aarch64-uefi)
+  vtr_qemu_test(NAME a64_smp_qemu IMAGE a64_smp_demo TIMEOUT 60 ARGS --smp 4
+    EXPECT "smp: 4 of 4 cores started" "core 3: id 3, 20 of 20 handoffs" "smp demo ok")
+  vtr_uefi_image(NAME a64_smp_overflow_demo SOURCES ${smp_demo} DEPS aarch64-uefi)
+  target_compile_definitions(a64_smp_overflow_demo PRIVATE VTR_SMP_OVERFLOW)
+  vtr_qemu_test(NAME a64_smp_overflow_qemu IMAGE a64_smp_overflow_demo TIMEOUT 60
+    ARGS --smp 2 --expect-status 35
+    EXPECT "vtr: stack overflow .core 1 stack, 256 KiB." "vtr exception sync data abort")
   # Each fault ends in a diagnosis and a panic, not a hang or a silent success.
   foreach(fault IN ITEMS "1;null_deref;null pointer dereference"
                          "2;write_text;write to a read-only page"

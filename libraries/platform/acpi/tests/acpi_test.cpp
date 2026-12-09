@@ -81,6 +81,68 @@ TEST_CASE("acpi: RSDP, XSDT, MADT parsing and validation") {
   CHECK(!t2.init(0x10, &translate));
 }
 
+TEST_CASE("acpi: enabled processors are enumerated with their APIC ids") {
+  put(0x10, "RSD PTR ", 8);
+  put<std::uint8_t>(0x10 + 15, 2);
+  put<std::uint32_t>(0x10 + 20, 36);
+  put<std::uint64_t>(0x10 + 24, 0x100);
+  fix_checksum(0x10, 20, 8);
+  fix_checksum(0x10, 36, 32);
+  header(0x100, "XSDT", 36 + 8);
+  put<std::uint64_t>(0x100 + 36, 0x300);
+  fix_checksum(0x100, 44, 9);
+  // LAPIC id 0 enabled, LAPIC id 5 online-capable only (not running), an I/O APIC,
+  // x2APIC id 300 enabled, x2APIC id 301 disabled, LAPIC id 7 enabled, then a truncated
+  // entry that ends the walk before LAPIC id 9.
+  std::uint32_t len = 44 + 8 + 8 + 12 + 16 + 16 + 8 + 2 + 8;
+  header(0x300, "APIC", len);
+  std::size_t e = 0x300 + 44;
+  auto lapic = [&](std::uint8_t id, std::uint32_t flags) {
+    put<std::uint8_t>(e, 0);
+    put<std::uint8_t>(e + 1, 8);
+    put<std::uint8_t>(e + 3, id);
+    put<std::uint32_t>(e + 4, flags);
+    e += 8;
+  };
+  auto x2apic = [&](std::uint32_t id, std::uint32_t flags) {
+    put<std::uint8_t>(e, 9);
+    put<std::uint8_t>(e + 1, 16);
+    put<std::uint32_t>(e + 4, id);
+    put<std::uint32_t>(e + 8, flags);
+    e += 16;
+  };
+  lapic(0, 1);
+  lapic(5, 2);
+  put<std::uint8_t>(e, 1);
+  put<std::uint8_t>(e + 1, 12);
+  e += 12;
+  x2apic(300, 1);
+  x2apic(301, 0);
+  lapic(7, 3);
+  put<std::uint8_t>(e, 0);
+  put<std::uint8_t>(e + 1, 0); // length 0: malformed
+  e += 2;
+  lapic(9, 1);
+  fix_checksum(0x300, len, 9);
+
+  acpi::tables t;
+  REQUIRE(t.init(0x10, &translate));
+  std::vector<std::uint32_t> ids;
+  CHECK_EQ(t.for_each_processor([&](std::uint32_t id) {
+    ids.push_back(id);
+    return true;
+  }),
+           3u);
+  CHECK(ids == (std::vector<std::uint32_t>{0, 300, 7}));
+  ids.clear();
+  CHECK_EQ(t.for_each_processor([&](std::uint32_t id) {
+    ids.push_back(id);
+    return ids.size() < 2;
+  }),
+           2u);
+  CHECK(ids == (std::vector<std::uint32_t>{0, 300}));
+}
+
 TEST_CASE("acpi: an RSDP length past mapped memory is rejected, not read") {
   std::fill(mem.begin(), mem.end(), std::byte{0});
   const std::size_t at = mem.size() - 40; // the 36-byte RSDP fits; its claimed length does not

@@ -104,6 +104,38 @@ inline constexpr std::uint64_t max_mapped_ram = std::uint64_t{512} << 30;
 inline constexpr std::size_t main_stack_bytes = 256 * 1024;
 inline constexpr std::size_t exception_stack_bytes = 16 * 1024;
 
+// --- cores (decision 0037) -----------------------------------------------------------------
+// This core's index (0 for the boot core; a started core's from start_cores) and its
+// MPIDR_EL1 affinity fields (Aff3 to Aff0, as the device tree's cpu nodes name them).
+unsigned this_core() noexcept;
+std::uint64_t this_mpidr() noexcept;
+// GICv2 routes an SPI to at most eight CPU interfaces.
+inline constexpr unsigned max_started_cores = 7;
+// Memory a started core needs from the caller: its main and exception stacks and its
+// state. The stacks are mapped again in a window of their own (stack_window), each with an
+// unmapped guard page below it: adding those mappings changes no live translation, where
+// unmapping a page of the identity map would split a live block without the
+// break-before-make the architecture requires.
+inline constexpr std::size_t core_memory_bytes = main_stack_bytes + exception_stack_bytes + 4096;
+inline constexpr std::uint64_t stack_window = std::uint64_t{0xff} << 40;
+struct core_spec {
+  std::uint64_t mpidr = 0;
+  std::byte* memory = nullptr; // core_memory_bytes, 4 KiB aligned, identity mapped RAM
+};
+using core_entry = void (*)(unsigned index, void* arg) noexcept;
+// Starts the cores in `cores` (at most max_started_cores) with PSCI CPU_ON (smp.cpp:
+// linked only into images that call it), on the boot core, once. The v2m SPIs are shared
+// out: with n = count + 1 cores, each index i owns lines() = total / n of them, from
+// base + i * lines() (the boot core keeps the first share, so its drivers must use lines
+// below it), each routed to its own core. A started core takes the next index (1, 2,
+// ...), enables its MMU on the boot core's tables, its FP/SIMD unit, exception vectors,
+// GIC CPU interface and timer, and runs `entry(index, arg)` with interrupts enabled on its
+// own stacks; if entry returns the core waits for interrupts with them masked. A core
+// PSCI refuses is skipped; one PSCI turned on that has not reached its entry within 2 s
+// panics (nothing can stop it, and it may yet run on the memory and interrupts it was
+// given). Returns the number started; 0 without PSCI.
+unsigned start_cores(const core_spec* cores, unsigned count, core_entry entry, void* arg) noexcept;
+
 // --- interrupts ----------------------------------------------------------------------------
 // Line L of the interrupt sink is v2m SPI base + L (edge-triggered, routed to this core).
 inline constexpr unsigned msi_lines = 64;
@@ -121,6 +153,8 @@ static_assert(machine::interrupt_lines<gic_lines, exec::interrupt_source>);
 // Raises `line` through the distributor (GICD_SGIR cannot target an SPI; this sets the
 // SPI pending, GICD_ISPENDR): the same path a device MSI takes after the frame.
 void self_interrupt(unsigned line) noexcept;
+// Interrupts this core has taken. The sink, lines, messages and idle wait here are this
+// core's too: each core sets its own sink.
 struct interrupt_counts {
   std::uint64_t timer = 0, device = 0, spurious = 0;
 };

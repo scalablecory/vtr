@@ -1,28 +1,23 @@
 // The AArch64 machine: page tables, stacks, exceptions, the GIC, the generic timer, power.
+#include "core_setup.hpp"
 #include <new>
-#include <vtr/aarch64/aarch64.hpp>
-#include <vtr/aarch64/gicv2.hpp>
-#include <vtr/aarch64/page_tables.hpp>
 #include <vtr/time/tick_scale.hpp>
-
-extern "C" char vtr_a64_vectors[];
 
 namespace vtr::aarch64 {
 namespace detail {
-namespace {
-using bus = regs::mmio_bus<>;
-using gic_type = gic::gicv2<bus, bus>;
+bool other_cores_started = false;
 
+namespace {
 // --- state (nothing here has a constructor that runs at load: all constant-initialized
 // or built in place by setup) ---
 machine_description desc{};
 time::tick_scale scale{};
 std::uint64_t counter_frequency = 0;
+std::uint64_t tcr = 0;
 alignas(gic_type) std::byte gic_storage[sizeof(gic_type)];
 gic_type* gicp = nullptr;
 gic::msi_frame v2m{};
-std::uint64_t* irq_pending_word = nullptr;
-interrupt_counts counts{};
+core_block boot{};
 bool semihost_probe = false;
 
 // Page tables: 64 tables (256 KiB). RAM takes one level-1 table per 512 GiB plus level-2
@@ -32,16 +27,25 @@ constexpr std::size_t table_pool_size = 64;
 alignas(4096) table table_pool[table_pool_size];
 alignas(identity_map) std::byte map_storage[sizeof(identity_map)];
 identity_map* tables = nullptr;
-identity_map& map() noexcept {
-  if (!tables)
-    tables = new (map_storage) identity_map(std::span<table>(table_pool, table_pool_size));
-  return *tables;
-}
 
 // Stacks: the main stack with its guard page below, and the exception stack.
 alignas(4096) std::byte main_stack[4096 + main_stack_bytes];
 alignas(16) std::byte exception_stack[exception_stack_bytes];
 std::uint64_t guard_page() noexcept { return reinterpret_cast<std::uint64_t>(main_stack); }
+} // namespace
+
+identity_map& map() noexcept {
+  if (!tables)
+    tables = new (map_storage) identity_map(std::span<table>(table_pool, table_pool_size));
+  return *tables;
+}
+gic_type& gic() noexcept { return *gicp; }
+const gic::msi_frame& msi_frame() noexcept { return v2m; }
+const machine_description& description() noexcept { return desc; }
+std::uint64_t tcr_value() noexcept { return tcr; }
+core_block& boot_core() noexcept { return boot; }
+
+namespace {
 
 constexpr std::uint64_t page_down(std::uint64_t a) noexcept { return a & ~std::uint64_t{4095}; }
 constexpr std::uint64_t page_up(std::uint64_t a) noexcept {
@@ -124,24 +128,25 @@ bool map_device(std::uint64_t start, std::uint64_t end) noexcept {
 [[noreturn]] void fatal(const exception_frame& f, std::uint64_t kind) noexcept;
 
 void handle_irq() noexcept {
+  core_block* const b = this_core_block(); // the core the interrupt was routed to
   for (int n = 0; n < 32; ++n) {
     const std::uint32_t iar = gicp->acknowledge();
     const std::uint32_t id = iar & 0x3ff;
     if (id >= 1020) {
       if (n == 0)
-        ++counts.spurious;
+        ++b->counts.spurious;
       return;
     }
     if (id == desc.timer_ppi) {
       // The wakeup is the point; the run loop fires the timers. Masking deasserts the
       // level-sensitive line until the next wait arms it again.
       cpu::timer_control(cpu::timer_enable | cpu::timer_imask);
-      ++counts.timer;
-    } else if (v2m.count && id >= v2m.base && id - v2m.base < msi_lines &&
-               id - v2m.base < v2m.count) {
-      ++counts.device;
-      if (irq_pending_word)
-        __atomic_fetch_or(irq_pending_word, std::uint64_t{1} << (id - v2m.base), __ATOMIC_RELEASE);
+      ++b->counts.timer;
+    } else if (id >= b->spi_first && id - b->spi_first < b->spi_count) {
+      ++b->counts.device;
+      if (b->pending_word)
+        __atomic_fetch_or(b->pending_word, std::uint64_t{1} << (id - b->spi_first),
+                          __ATOMIC_RELEASE);
     }
     gicp->end(iar);
   }
@@ -199,10 +204,16 @@ void fatal(const exception_frame& f, std::uint64_t kind) noexcept {
   const std::uint64_t ec = f.esr >> 26, iss = f.esr & 0x1ffffff, fsc = iss & 0x3f;
   const bool abort = ec == 0x20 || ec == 0x21 || ec == 0x24 || ec == 0x25;
   const bool translation = (fsc & 0x3c) == 0x04, permission = (fsc & 0x3c) == 0x0c;
-  const std::uint64_t guard = guard_page();
-  if (abort && f.far >= guard && f.far < guard + 4096)
-    print("vtr: stack overflow (main stack, %zu KiB)\n", main_stack_bytes / 1024);
-  else if (abort && translation && f.far < 0x10000)
+  const core_block* b = this_core_block();
+  const std::uint64_t guard = b->stack_guard;
+  if (abort && f.far >= guard && f.far < guard + 4096) {
+    if (b->index == 0)
+      print("vtr: stack overflow (main stack, %llu KiB)\n",
+            static_cast<unsigned long long>(b->stack_bytes / 1024));
+    else
+      print("vtr: stack overflow (core %u stack, %llu KiB)\n", b->index,
+            static_cast<unsigned long long>(b->stack_bytes / 1024));
+  } else if (abort && translation && f.far < 0x10000)
     print("vtr: null pointer dereference\n");
   else if ((ec == 0x24 || ec == 0x25) && permission && (iss & (1u << 6)))
     print("vtr: write to a read-only page\n");
@@ -254,6 +265,10 @@ volatile void* map_mmio(std::uint64_t phys, std::uint64_t size) noexcept {
 void setup(const machine_description& m, const image_layout& image) noexcept {
   using namespace detail;
   desc = m;
+  enter_core_block(boot);
+  boot.stack_guard = guard_page();
+  boot.stack_bytes = main_stack_bytes;
+  boot.mpidr = VTR_AARCH64_MRS("mpidr_el1") & 0xff00ffffffull;
   if (!m.gicd || !m.gicc)
     vtr::panic("no GICv2 in the device tree");
   const std::uint64_t mmfr0 = VTR_AARCH64_MRS("id_aa64mmfr0_el1");
@@ -278,8 +293,8 @@ void setup(const machine_description& m, const image_layout& image) noexcept {
   // shareable, 4 KiB granule, TTBR1 walks disabled (EPD1), IPS = the CPU's PARange
   // (at most 48 bits: the tables use no larger addresses).
   const std::uint64_t parange = (mmfr0 & 0xf) > 5 ? 5 : (mmfr0 & 0xf);
-  const std::uint64_t tcr = 16 | (1ull << 8) | (1ull << 10) | (3ull << 12) | (0ull << 14) |
-                            (1ull << 23) | (parange << 32);
+  tcr = 16 | (1ull << 8) | (1ull << 10) | (3ull << 12) | (0ull << 14) | (1ull << 23) |
+        (parange << 32);
   cpu::dsb_ish();
   vtr_a64_switch_translation(mair_value, tcr, t.root());
 
@@ -294,6 +309,8 @@ void setup(const machine_description& m, const image_layout& image) noexcept {
       gicp->set_edge(v2m.base + i, true);
       gicp->enable(v2m.base + i);
     }
+    boot.spi_first = v2m.base;
+    boot.spi_count = n; // until start_cores shares them out
   }
 }
 
@@ -308,23 +325,25 @@ void run_on_main_stack(void (*fn)(void*), void* arg) noexcept {
 // --- interrupts ----------------------------------------------------------------------------
 void set_interrupt_sink(exec::interrupt_source* sink) noexcept {
   static_assert(sizeof(std::atomic<std::uint64_t>) == sizeof(std::uint64_t));
-  detail::irq_pending_word =
+  detail::this_core_block()->pending_word =
       sink ? reinterpret_cast<std::uint64_t*>(&sink->pending_word()) : nullptr;
 }
 msi_message msi_for_line(unsigned line) noexcept {
-  if (!detail::v2m.count || line >= msi_lines || line >= detail::v2m.count)
+  const auto* b = detail::this_core_block();
+  if (line >= msi_lines || line >= b->spi_count)
     return {0, 0};
-  return {detail::desc.v2m + gic::v2m::setspi_ns, detail::v2m.base + line};
+  return {detail::desc.v2m + gic::v2m::setspi_ns, b->spi_first + line};
 }
-unsigned gic_lines::lines() const noexcept {
-  return detail::v2m.count < msi_lines ? detail::v2m.count : msi_lines;
-}
+unsigned gic_lines::lines() const noexcept { return detail::this_core_block()->spi_count; }
 void self_interrupt(unsigned line) noexcept {
   VTR_ASSERT(line < msi_lines);
-  if (detail::gicp && line < detail::v2m.count)
-    detail::gicp->set_pending(detail::v2m.base + line);
+  const auto* b = detail::this_core_block();
+  if (detail::gicp && line < b->spi_count)
+    detail::gicp->set_pending(b->spi_first + line);
 }
-interrupt_counts interrupts_taken() noexcept { return detail::counts; }
+interrupt_counts interrupts_taken() noexcept { return detail::this_core_block()->counts; }
+unsigned this_core() noexcept { return detail::this_core_block()->index; }
+std::uint64_t this_mpidr() noexcept { return detail::this_core_block()->mpidr; }
 
 void idle_source::wait(time::instant deadline) noexcept {
   std::uint64_t armed = ~std::uint64_t{0};
@@ -339,8 +358,8 @@ void idle_source::wait(time::instant deadline) noexcept {
     cpu::timer_control(0);
   }
   cpu::irq_disable();
-  const bool raised =
-      detail::irq_pending_word && __atomic_load_n(detail::irq_pending_word, __ATOMIC_ACQUIRE) != 0;
+  const std::uint64_t* pending = detail::this_core_block()->pending_word;
+  const bool raised = pending && __atomic_load_n(pending, __ATOMIC_ACQUIRE) != 0;
   if (raised || cpu::counter() >= armed) {
     cpu::irq_enable();
     return;

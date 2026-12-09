@@ -1,5 +1,6 @@
 // CPU and machine setup after ExitBootServices: GDT, IDT, identity paging, x2APIC with the
 // TSC-deadline timer, the TSC clock and the idle source.
+#include "core_setup.hpp"
 #include <algorithm>
 #include <atomic>
 #include <vtr/x86_64/tsc_math.hpp>
@@ -13,9 +14,7 @@ enum class page_fault_kind { null, stack_overflow, execute, write_read_only, oth
 
 static_assert(msi_lines == exec::interrupt_source::max_lines,
               "isr.cpp sets one pending bit per MSI vector");
-exec::interrupt_source* irq_sink = nullptr;
-extern std::uint64_t* irq_pending_word;
-extern std::uint64_t timer_interrupts, device_interrupts;
+bool other_cores_started = false;
 
 // --- clock ----------------------------------------------------------------------------------
 std::uint64_t tsc_frequency = 0;
@@ -73,48 +72,16 @@ struct [[gnu::packed]] descriptor_pointer {
   std::uint16_t limit;
   std::uint64_t base;
 };
+// The boot core's GDT, TSS and exception stacks (a started core's are in its own memory).
 // 0x18 and 0x20 hold the TSS descriptor (16 bytes in long mode), filled in by load_tss.
-alignas(16) std::uint64_t gdt[5] = {
-    0,
-    0x00af9a000000ffffull, // 0x08: 64-bit code, DPL 0
-    0x00cf92000000ffffull, // 0x10: data
-    0,
-    0,
-};
+alignas(16) gdt_table gdt = {0, gdt_code64, gdt_data, 0, 0};
 constexpr std::uint16_t tss_selector = 0x18;
-
-// The 64-bit TSS: only the interrupt stack table is used (no privilege changes, no I/O
-// bitmap).
-struct [[gnu::packed]] task_state {
-  std::uint32_t reserved0;
-  std::uint64_t rsp[3];
-  std::uint64_t reserved1;
-  std::uint64_t ist[7];
-  std::uint64_t reserved2;
-  std::uint16_t reserved3, iopb;
-};
-static_assert(sizeof(task_state) == 104);
 alignas(16) task_state tss{};
-
-// Exceptions that must not use the interrupted stack: a double fault (the stack overflowed
-// into its guard, so pushing the #PF frame faulted again), NMI and machine check (they
-// arrive at any instruction, including one that just moved rsp somewhere odd). Each has a
-// stack of its own, selected through the TSS (IST 1 to 3).
-constexpr std::size_t ist_bytes = 16 * 1024;
 enum : unsigned { ist_double_fault = 1, ist_nmi = 2, ist_machine_check = 3 };
-alignas(4096) std::byte ist_stacks[3][ist_bytes];
+alignas(4096) ist_stack ist_stacks[3];
+// The boot core's block (vectors.hpp).
+core_block boot_core;
 
-void load_tss() noexcept {
-  for (unsigned i = 0; i < 3; ++i)
-    tss.ist[i] = reinterpret_cast<std::uint64_t>(ist_stacks[i] + ist_bytes); // grows down
-  tss.iopb = sizeof(task_state); // no I/O permission bitmap
-  const auto base = reinterpret_cast<std::uint64_t>(&tss);
-  constexpr std::uint64_t limit = sizeof(task_state) - 1;
-  gdt[3] = (limit & 0xffff) | ((base & 0xffffff) << 16) | (0x89ull << 40) // present, 64-bit TSS
-           | (((limit >> 16) & 0xf) << 48) | (((base >> 24) & 0xff) << 56);
-  gdt[4] = base >> 32;
-  asm volatile("ltr %0" ::"r"(tss_selector) : "memory");
-}
 struct idt_gate {
   std::uint16_t offset0, selector;
   std::uint8_t ist, type;
@@ -123,9 +90,33 @@ struct idt_gate {
 };
 static_assert(sizeof(idt_gate) == 16);
 alignas(16) idt_gate idt[256];
+} // namespace
 
-void load_gdt() noexcept {
-  descriptor_pointer p{sizeof gdt - 1, reinterpret_cast<std::uint64_t>(gdt)};
+void load_tss(gdt_table& g, task_state& t, ist_stack* ist) noexcept {
+  for (unsigned i = 0; i < 3; ++i)
+    t.ist[i] = reinterpret_cast<std::uint64_t>(ist[i] + ist_bytes); // grows down
+  t.iopb = sizeof(task_state);                                      // no I/O permission bitmap
+  const auto base = reinterpret_cast<std::uint64_t>(&t);
+  constexpr std::uint64_t limit = sizeof(task_state) - 1;
+  g[3] = (limit & 0xffff) | ((base & 0xffffff) << 16) | (0x89ull << 40) // present, 64-bit TSS
+         | (((limit >> 16) & 0xf) << 48) | (((base >> 24) & 0xff) << 56);
+  g[4] = base >> 32;
+  asm volatile("ltr %0" ::"r"(tss_selector) : "memory");
+}
+
+void load_idt_shared() noexcept {
+  descriptor_pointer p{sizeof idt - 1, reinterpret_cast<std::uint64_t>(idt)};
+  asm volatile("lidt %0" ::"m"(p) : "memory");
+}
+
+void enter_core_block(core_block& b) noexcept {
+  b.self = &b;
+  constexpr std::uint32_t ia32_gs_base = 0xc0000101;
+  cpu::wrmsr(ia32_gs_base, reinterpret_cast<std::uint64_t>(&b));
+}
+
+void load_gdt(gdt_table& g) noexcept {
+  descriptor_pointer p{sizeof g - 1, reinterpret_cast<std::uint64_t>(&g)};
   asm volatile(R"(
     lgdt %0
     mov $0x10, %%ax
@@ -144,6 +135,7 @@ void load_gdt() noexcept {
                : "rax", "memory");
 }
 
+namespace {
 void load_idt() noexcept {
   for (unsigned v = 0; v < 256; ++v) {
     auto a = reinterpret_cast<std::uint64_t>(vtr_isr_stubs + 16 * v);
@@ -154,9 +146,9 @@ void load_idt() noexcept {
   idt[8].ist = ist_double_fault;
   idt[2].ist = ist_nmi;
   idt[18].ist = ist_machine_check;
-  descriptor_pointer p{sizeof idt - 1, reinterpret_cast<std::uint64_t>(idt)};
-  asm volatile("lidt %0" ::"m"(p) : "memory");
+  load_idt_shared();
 }
+} // namespace
 
 // --- paging ------------------------------------------------------------------------------------
 // Identity map with 1 GiB pages. Low 4 GiB at boot (the top GiB uncached: MMIO on q35),
@@ -201,6 +193,8 @@ std::uint64_t* split(std::uint64_t& e, std::uint64_t child) noexcept {
   VTR_ASSERT(tables_used < table_pool_size);
   std::uint64_t* t = table_pool[tables_used++];
   const std::uint64_t base = e & ~((child << 9) - 1) & ((1ull << 52) - 1);
+  // Another core may hold the huge translation in its TLB (no shootdown here).
+  VTR_ASSERT(!other_cores_started);
   const std::uint64_t flags = (e & (0xfff | pte_nx) & ~pte_huge) | (child == 4096 ? 0 : pte_huge);
   for (std::uint64_t i = 0; i < 512; ++i)
     t[i] = (base + i * child) | flags;
@@ -217,6 +211,7 @@ std::uint64_t& entry_4k(std::uint64_t addr) noexcept {
 }
 
 void unmap_page(std::uint64_t addr) noexcept {
+  VTR_ASSERT(!other_cores_started);
   entry_4k(addr) = 0;
   asm volatile("invlpg (%0)" ::"r"(addr) : "memory");
 }
@@ -224,11 +219,13 @@ void unmap_page(std::uint64_t addr) noexcept {
 // The stack the image runs on after ExitBootServices (the firmware's is boot-services
 // memory, of a size the image does not choose and with nothing below it). Its lowest page
 // is the guard: unmapped, so an overflow faults there instead of writing over .bss.
+namespace {
 alignas(4096) std::byte main_stack[4096 + main_stack_bytes];
 } // namespace
 
+// The guard page below the stack of the core that faulted.
 bool in_stack_guard(std::uint64_t addr) noexcept {
-  const auto g = reinterpret_cast<std::uint64_t>(main_stack);
+  const auto g = this_core_block()->stack_guard;
   return addr >= g && addr < g + 4096;
 }
 
@@ -280,27 +277,22 @@ page_fault_kind classify_page_fault(std::uint64_t error, std::uint64_t cr2) noex
 namespace {
 constexpr std::uint32_t ia32_apic_base = 0x1b, ia32_tsc_deadline = 0x6e0, x2apic_id = 0x802,
                         x2apic_tpr = 0x808, x2apic_svr = 0x80f, x2apic_lvt_timer = 0x832;
-std::uint32_t apic_id = 0;
-std::uint64_t msi_address_value = 0xfee00000; // this core's (setup_apic)
 } // namespace
 
-void setup_apic() noexcept {
+void setup_local_apic(core_block& b) noexcept {
   auto f1 = cpu::cpuid(1);
   if (!(f1.ecx & (1u << 21)))
     panic("CPU lacks x2APIC");
   if (!(f1.ecx & (1u << 24)))
     panic("CPU lacks the TSC-deadline timer");
-  // Mask the legacy PICs.
-  cpu::outb(0x21, 0xff);
-  cpu::outb(0xa1, 0xff);
   cpu::wrmsr(ia32_apic_base, cpu::rdmsr(ia32_apic_base) | (1u << 11) | (1u << 10));
-  apic_id = static_cast<std::uint32_t>(cpu::rdmsr(x2apic_id));
+  b.apic_id = static_cast<std::uint32_t>(cpu::rdmsr(x2apic_id));
   bool ext_dest = false; // KVM_FEATURE_MSI_EXT_DEST_ID
   if (const auto sig = cpu::cpuid(0x40000000);
       sig.ebx == 0x4b4d564b && sig.ecx == 0x564b4d56 && sig.edx == 0x4d && sig.eax >= 0x40000001)
     ext_dest = (cpu::cpuid(0x40000001).eax & (1u << 15)) != 0;
-  msi_address_value = msi_address(apic_id, ext_dest);
-  if (msi_address_value == 0)
+  b.msi_address = msi_address(b.apic_id, ext_dest);
+  if (b.msi_address == 0)
     panic("APIC id above 255 cannot be named in an MSI (no extended destination ids)");
   cpu::wrmsr(x2apic_tpr, 0);
   cpu::wrmsr(x2apic_svr, 0x100 | 0xff);
@@ -314,17 +306,24 @@ void setup_apic() noexcept {
   const char* n = names[f.vector & 31] ? names[f.vector & 31] : "?";
   // An overflow faults on the guard (#PF), and pushing that fault's frame faults again:
   // #DF, on its own stack. Either way CR2 or the interrupted rsp is in the guard.
+  const auto overflow = [] {
+    const core_block* b = this_core_block();
+    if (b->index == 0)
+      print("\nvtr: stack overflow (main stack, %llu KiB)",
+            static_cast<unsigned long long>(b->stack_bytes / 1024));
+    else
+      print("\nvtr: stack overflow (core %u stack, %llu KiB)", b->index,
+            static_cast<unsigned long long>(b->stack_bytes / 1024));
+  };
   if (f.vector == 8 && (in_stack_guard(cr2) || in_stack_guard(f.rsp)))
-    print("\nvtr: stack overflow (main stack, %llu KiB)",
-          static_cast<unsigned long long>(main_stack_bytes / 1024));
+    overflow();
   if (f.vector == 14) {
     switch (classify_page_fault(f.error, cr2)) {
     case page_fault_kind::null:
       print("\nvtr: null pointer dereference");
       break;
     case page_fault_kind::stack_overflow:
-      print("\nvtr: stack overflow (main stack, %llu KiB)",
-            static_cast<unsigned long long>(main_stack_bytes / 1024));
+      overflow();
       break;
     case page_fault_kind::execute:
       print("\nvtr: execution of a no-execute page (data, heap or stack)");
@@ -348,12 +347,22 @@ void setup_apic() noexcept {
 namespace vtr::x86_64 {
 
 void setup_cpu(std::uint64_t ram_end, const image_layout& image) noexcept {
-  detail::load_gdt();
-  detail::load_tss();
+  auto& b = detail::boot_core;
+  detail::load_gdt(detail::gdt);
+  detail::enter_core_block(b); // after the GDT load, which clears GS
+  b.stack_guard = reinterpret_cast<std::uint64_t>(detail::main_stack);
+  b.stack_bytes = main_stack_bytes;
+  detail::load_tss(detail::gdt, detail::tss, detail::ist_stacks);
   detail::load_idt();
   detail::setup_paging(ram_end, image);
-  detail::setup_apic();
+  // Mask the legacy PICs (once, for the machine).
+  cpu::outb(0x21, 0xff);
+  cpu::outb(0xa1, 0xff);
+  detail::setup_local_apic(b);
 }
+
+unsigned this_core() noexcept { return detail::this_core_block()->index; }
+std::uint32_t this_apic_id() noexcept { return detail::this_core_block()->apic_id; }
 
 // Firmware runtime services stay callable (ResetSystem on hardware without the QEMU exit
 // port): their code pages may execute. Read-write, as the firmware expects of them.
@@ -375,6 +384,7 @@ bool map_firmware(std::uint64_t start, std::uint64_t pages) noexcept {
 }
 
 void allow_execute(std::uint64_t start, std::uint64_t pages) noexcept {
+  VTR_ASSERT(!detail::other_cores_started);
   for (std::uint64_t i = 0; i < pages; ++i) {
     const std::uint64_t a = start + (i << 12);
     detail::entry_4k(a) &= ~detail::pte_nx;
@@ -404,19 +414,20 @@ std::uint64_t reported_tsc_hz() noexcept {
 }
 
 interrupt_counts interrupts_taken() noexcept {
-  return {detail::timer_interrupts, detail::device_interrupts};
+  const auto* b = detail::this_core_block();
+  return {b->timer_interrupts, b->device_interrupts};
 }
 
 void set_interrupt_sink(exec::interrupt_source* sink) noexcept {
   static_assert(sizeof(std::atomic<std::uint64_t>) == sizeof(std::uint64_t));
-  detail::irq_sink = sink;
-  detail::irq_pending_word =
-      sink ? reinterpret_cast<std::uint64_t*>(&sink->pending_word()) : nullptr;
+  auto* b = detail::this_core_block();
+  b->sink = sink;
+  b->pending_word = sink ? reinterpret_cast<std::uint64_t*>(&sink->pending_word()) : nullptr;
 }
 
 msi_message msi_for_line(unsigned line) noexcept {
   VTR_ASSERT(line < exec::interrupt_source::max_lines);
-  return {detail::msi_address_value, msi_vector_base + line};
+  return {detail::this_core_block()->msi_address, msi_vector_base + line};
 }
 
 void self_interrupt(unsigned line) noexcept {
@@ -443,7 +454,8 @@ void idle_source::wait(time::instant deadline) noexcept {
     cpu::sti();
     return;
   }
-  if (detail::irq_sink && detail::irq_sink->pending()) {
+  if (auto* sink = static_cast<exec::interrupt_source*>(detail::this_core_block()->sink);
+      sink && sink->pending()) {
     cpu::sti();
     return;
   }
@@ -488,6 +500,8 @@ volatile void* map_mmio(std::uint64_t phys, std::uint64_t size) noexcept {
     // Leaving them write-back relied on the firmware's MTRRs to make MMIO uncached.
     const std::uint64_t lo = std::max(phys, g << 30) & ~0xfffull;
     const std::uint64_t hi = std::min(end, (g + 1) << 30);
+    // Changes present pages: only while no other core runs (no TLB shootdown).
+    VTR_ASSERT(!detail::other_cores_started);
     for (std::uint64_t a = lo; a < hi; a += 4096) {
       std::uint64_t& p = detail::entry_4k(a);
       if (!(p & detail::pte_present))

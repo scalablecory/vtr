@@ -78,6 +78,24 @@ public:
       return false;
     return apply(start, end, m, true);
   }
+  // Maps [start, end) (page aligned) to the physical memory from `phys` (page aligned)
+  // instead of itself: a window the identity map leaves unused (decision 0037: started
+  // cores' stacks, with guard pages, without changing a live mapping). Blocks where both
+  // sides are block aligned, pages otherwise. False, changing nothing, if the range is bad,
+  // `phys` is unaligned or past 2^48, or any page of the range is mapped already; false
+  // if the pool runs out (the part mapped before stays mapped).
+  bool map_window(std::uint64_t start, std::uint64_t end, std::uint64_t phys, mapping m) noexcept {
+    if (!range_ok(start, end) || (phys & (page - 1)) || phys >= max_address ||
+        end - start > max_address - phys)
+      return false;
+    for (std::uint64_t a = start; a < end; a += page)
+      if (lookup(a))
+        return false;
+    offset_ = phys - start; // modulo 2^64: the leaves add it back
+    const bool ok = apply(start, end, m, true);
+    offset_ = 0;
+    return ok;
+  }
   // Removes [start, end) (page aligned), splitting blocks that are only partly removed.
   bool unmap(std::uint64_t start, std::uint64_t end) noexcept {
     if (!range_ok(start, end))
@@ -100,6 +118,26 @@ public:
       if (level == 0)
         return std::nullopt; // no blocks at level 0
       return translation{decode(d), level, block_size(level)};
+    }
+    return std::nullopt;
+  }
+  // The physical address `addr` translates to, or nullopt if unmapped.
+  [[nodiscard]] std::optional<std::uint64_t> translate(std::uint64_t addr) const noexcept {
+    if (pool_.empty() || addr >= max_address)
+      return std::nullopt;
+    const std::uint64_t* t = pool_[0];
+    for (unsigned level = 0; level < 4; ++level) {
+      const std::uint64_t d = t[index(addr, level)];
+      if (!(d & pte::valid))
+        return std::nullopt;
+      if (level < 3 && (d & pte::table_or_page)) {
+        t = reinterpret_cast<const std::uint64_t*>(d & pte::addr_mask);
+        continue;
+      }
+      if (level == 0)
+        return std::nullopt;
+      const std::uint64_t size = block_size(level);
+      return (d & pte::addr_mask & ~(size - 1)) | (addr & (size - 1));
     }
     return std::nullopt;
   }
@@ -168,9 +206,11 @@ private:
         break;
       const std::uint64_t s = start > lo ? start : lo, e = end < hi ? end : hi;
       std::uint64_t& d = t[i];
-      const bool whole = s == lo && e == hi;
+      // A whole entry becomes a block (or page) when its target is aligned to it: always
+      // for the identity map, not always for a window (map_window).
+      const bool whole = s == lo && e == hi && ((lo + offset_) & (size - 1)) == 0;
       if (whole && level >= 1) {
-        d = present ? encode(lo, m, level) : 0;
+        d = present ? encode(lo + offset_, m, level) : 0;
         continue;
       }
       // Part of this entry: descend, creating or splitting the next level.
@@ -201,6 +241,7 @@ private:
 
   std::span<table> pool_;
   std::size_t used_ = 0;
+  std::uint64_t offset_ = 0; // physical minus virtual, while map_window applies
 };
 
 } // namespace vtr::aarch64

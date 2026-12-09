@@ -8,3 +8,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   state saved, SP_EL0/SP_EL1 stacks with a guarded main stack, GICv2 and the v2m MSI
   frame, the generic timer clock, FEAT_RNG entropy, the PL011 console, PSCI and
   semihosting exit. Boots the M1 application on QEMU `virt`.
+- Several cores (decision 0037): `start_cores` turns cores on with PSCI CPU_ON, each with
+  its stacks in a window above the identity map with guard pages, its GIC CPU interface,
+  its timer and its share of the v2m SPIs; `this_core` and `this_mpidr`. Interrupt
+  counts, the sink and MSI messages are per core (a block at TPIDR_EL1).
+  `identity_map::map_window` and `translate`; `gicv2::init_cpu`, `this_cpu_mask` and
+  `route`.

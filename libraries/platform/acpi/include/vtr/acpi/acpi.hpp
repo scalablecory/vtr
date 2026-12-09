@@ -118,6 +118,36 @@ public:
     }
     return m;
   }
+  // Calls `f(apic_id)` for each processor the MADT marks enabled (flags bit 0; an
+  // online-capable one is not running and is skipped), local APIC (type 0) and x2APIC
+  // (type 9) entries alike, in table order; stops early when `f` returns false. A truncated
+  // or malformed entry ends the walk. Returns the number of calls.
+  template <class F>
+  unsigned for_each_processor(F&& f) const noexcept {
+    auto t = find("APIC");
+    unsigned n = 0;
+    if (t.size() < 44)
+      return n;
+    for (std::size_t off = 44; off + 2 <= t.size();) {
+      const auto type = load<std::uint8_t>(t.data() + off);
+      const auto len = load<std::uint8_t>(t.data() + off + 1);
+      if (len < 2 || off + len > t.size())
+        break;
+      const std::byte* e = t.data() + off;
+      off += len;
+      std::uint32_t id = 0;
+      if (type == 0 && len >= 8 && (load<std::uint32_t>(e + 4) & 1))
+        id = load<std::uint8_t>(e + 3);
+      else if (type == 9 && len >= 16 && (load<std::uint32_t>(e + 8) & 1))
+        id = load<std::uint32_t>(e + 4);
+      else
+        continue;
+      ++n;
+      if (!f(id))
+        break;
+    }
+    return n;
+  }
   [[nodiscard]] std::uint8_t revision() const noexcept { return revision_; }
 
 private:

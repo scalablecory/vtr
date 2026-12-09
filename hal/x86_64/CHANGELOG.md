@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Several cores (decision 0037): `start_cores` starts more cores with INIT-SIPI-SIPI
+  through a real-mode trampoline, each with its own GDT, TSS, exception stacks, guarded
+  main stack and local APIC; `this_core` and `this_apic_id`. Interrupt counts, the sink,
+  MSI messages and self interrupts are per core (a block at IA32_GS_BASE). Changing a
+  present page mapping once other cores run panics (no TLB shootdown).
 - The console's formatter is `vtr/core/printf.hpp` and `tsc_scale` is
   `time::tick_scale` (shared with hal/aarch64); behaviour unchanged.
 

@@ -68,6 +68,29 @@ public:
     c_.template write<c::ctlr>(1);
   }
 
+  // On a core started after init (decision 0037): its banked state (SGIs and PPIs
+  // disabled, not pending, at default_priority) and its CPU interface on, as init leaves
+  // the first core's. The distributor is not touched.
+  void init_cpu() noexcept {
+    w32(d::icenabler, 0xffffffffu);
+    w32(d::icpendr, 0xffffffffu);
+    for (std::uint32_t i = 0; i < 8; ++i)
+      w32(d::ipriorityr + 4 * i, default_priority * 0x01010101u);
+    c_.template write<c::pmr>(priority_mask);
+    c_.template write<c::bpr>(0);
+    c_.template write<c::ctlr>(1);
+  }
+  // This core's CPU interface bit: ITARGETSR0 to 7 are banked and read as it (IHI 0048B
+  // 4.3.12), in each byte.
+  [[nodiscard]] std::uint8_t this_cpu_mask() noexcept {
+    return static_cast<std::uint8_t>(d_.bus().template read<std::uint32_t>(d::itargetsr) & 0xff);
+  }
+  // Routes SPI `id` to the CPU interfaces in `mask`. A byte write (the register is byte
+  // accessible): cores routing their own SPIs at once do not undo each other's.
+  void route(std::uint32_t id, std::uint8_t mask) noexcept {
+    if (id >= 32 && id < lines_)
+      d_.bus().template write<std::uint8_t>(d::itargetsr + id, mask);
+  }
   [[nodiscard]] std::uint32_t lines() const noexcept { return lines_; }
 
   void enable(std::uint32_t id) noexcept {

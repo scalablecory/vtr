@@ -9,7 +9,8 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   set(runtime ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/runtime.cpp)
   vtr_library(NAME x86_64-uefi KIND platform
     DEPS core random time coro executor allocators buffer pci acpi machine x86_64 uefi
-    SOURCES src/entry.cpp ${runtime})
+    SOURCES src/entry.cpp src/smp.cpp ${runtime}
+            ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/core_frames.cpp)
   # The C runtime functions must not be turned back into calls to themselves.
   set_source_files_properties(${runtime} PROPERTIES COMPILE_OPTIONS -fno-builtin)
 
@@ -20,6 +21,15 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_qemu_test(NAME tick_demo_qemu IMAGE tick_demo TIMEOUT 60
     EXPECT "tick fast 5 at" "tick slow 2 at" "ticks done in" "boot: firmware"
            "interrupt handoff: 10 of 10 delivered" "device irqs 10")
+  # Several cores (decision 0037): each with its own executor, timer and interrupts.
+  set(smp_demo ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/smp_demo.cpp)
+  vtr_uefi_image(NAME smp_demo SOURCES ${smp_demo} DEPS x86_64-uefi)
+  vtr_qemu_test(NAME smp_qemu IMAGE smp_demo TIMEOUT 60 ARGS --smp 4
+    EXPECT "smp: 4 of 4 cores started" "core 3: id 3, 20 of 20 handoffs" "smp demo ok")
+  vtr_uefi_image(NAME smp_overflow_demo SOURCES ${smp_demo} DEPS x86_64-uefi)
+  target_compile_definitions(smp_overflow_demo PRIVATE VTR_SMP_OVERFLOW)
+  vtr_qemu_test(NAME smp_overflow_qemu IMAGE smp_overflow_demo TIMEOUT 60 ARGS --smp 2
+    --expect-status 35 EXPECT "vtr: stack overflow .core 1 stack, 256 KiB" "vtr exception 8 #DF")
   vtr_uefi_image(NAME entropy_test SOURCES tests/entropy_test.cpp DEPS x86_64-uefi random)
   # The guest sees the host's instructions; on a host without RDSEED the RDRAND fallback
   # runs. Both paths and the health checks are covered on the host by random_test with a

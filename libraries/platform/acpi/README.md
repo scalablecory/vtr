@@ -37,7 +37,8 @@ coroutines, no frames, no allocation.
 
 ## Verification
 
-- `tests/acpi_test.cpp`: synthetic RSDP/XSDT/MADT, corrupted checksums, an RSDP whose
+- `tests/acpi_test.cpp`: synthetic RSDP/XSDT/MADT, enabled processors and their APIC ids
+  (disabled and malformed entries skipped or ending the walk), corrupted checksums, an RSDP whose
   claimed length runs past mapped memory (it was read past the mapping until 2026-12-07).
 - `acpi_tables_fuzz`: a memory image whose pointers and lengths the fuzzer controls;
   corpus in `fuzz/corpus/`, replayed by `acpi_tables_fuzz_replay`.

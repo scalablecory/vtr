@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Several cores (decision 0037): `cores`, `this_core`, `this_core_id`,
+  `interrupts_taken` and `start_cores(n, main)` (APIC ids from the MADT, the trampoline
+  page found below 1 MiB at boot). An image that starts cores gets per-core coroutine
+  frame pools (`uefi-common/src/core_frames.cpp`); one that does not is unchanged.
+  `smp_qemu` and `smp_overflow_qemu` boot four and two cores.
 - The runtime moved to `platforms/uefi-common` (shared with `aarch64-uefi`) and the
   linker script to `tools/image-builder/uefi.ld`; the platform header adds the
   arch-neutral names of decision 0036. `runtime_bench` refills its buffers before each

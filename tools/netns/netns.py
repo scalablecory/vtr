@@ -28,9 +28,11 @@ def sh(*cmd):
     subprocess.run(cmd, check=True)
 
 
-def setup_tap(name='tap0', addr='192.168.100.1/24', multicast=True):
+def setup_tap(name='tap0', addr='192.168.100.1/24', multicast=True, multi_queue=False):
+    """multi_queue: a tap QEMU opens several times (-netdev tap,queues=N), one queue per
+    virtio-net queue pair."""
     sh('ip', 'link', 'set', 'lo', 'up')
-    sh('ip', 'tuntap', 'add', 'dev', name, 'mode', 'tap')
+    sh('ip', 'tuntap', 'add', 'dev', name, 'mode', 'tap', *(['multi_queue'] if multi_queue else []))
     sh('ip', 'addr', 'add', addr, 'dev', name)
     sh('ip', 'link', 'set', name, 'up')
     if multicast:

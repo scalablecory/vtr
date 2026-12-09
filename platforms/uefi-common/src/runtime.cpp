@@ -2,6 +2,7 @@
 // the UEFI platforms (x86_64-uefi, aarch64-uefi): the default coroutine frame allocator,
 // the C memory functions, and the panic handler. Each platform compiles it against its
 // own <vtr/platform/platform.hpp>.
+#include "frames.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <new>
@@ -21,17 +22,15 @@ void* heap_frame_allocate(frame_resource*, std::size_t n) noexcept {
 }
 void heap_frame_deallocate(frame_resource*, void* p, std::size_t) noexcept { heap->deallocate(p); }
 frame_resource heap_frames{&heap_frame_allocate, &heap_frame_deallocate};
-using default_frame_pools = frame_pool_set<fixed_frame_pool<256, 128>, fixed_frame_pool<1024, 64>,
-                                           fixed_frame_pool<4096, 32>, fixed_frame_pool<16384, 8>>;
 alignas(default_frame_pools) std::byte frames_storage[sizeof(default_frame_pools)];
 default_frame_pools* frames = nullptr;
+} // namespace
 
 default_frame_pools& frame_pools() noexcept {
   if (!frames)
     frames = new (frames_storage) default_frame_pools(&heap_frames);
   return *frames;
 }
-} // namespace
 } // namespace vtr::platform::detail
 
 namespace vtr::platform {
@@ -153,14 +152,16 @@ int __cxa_atexit(void (*)(void*), void*, void*) { return 0; }
   vtr::platform::finish(1);
 }
 
-void* vtr_frame_allocate(std::size_t size) noexcept {
+// Weak: a multicore image links core_frames.cpp (through start_cores), whose definitions
+// pick the running core's pools.
+[[gnu::weak]] void* vtr_frame_allocate(std::size_t size) noexcept {
   auto& f = vtr::platform::detail::frame_pools();
   void* p = f.allocate(&f, size);
   if (!p)
     vtr_panic_handler("coroutine frame allocation failed", __FILE__, __LINE__);
   return p;
 }
-void vtr_frame_deallocate(void* p, std::size_t size) noexcept {
+[[gnu::weak]] void vtr_frame_deallocate(void* p, std::size_t size) noexcept {
   auto& f = vtr::platform::detail::frame_pools();
   f.deallocate(&f, p, size);
 }

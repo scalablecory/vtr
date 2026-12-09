@@ -15,6 +15,8 @@ library's own `examples/` directory.
   sockets (phase 7).
 - [`multicore-http`](multicore-http/README.md): one pinned executor per core, SO_REUSEPORT
   listeners, cross-core messages through rings with doorbells (phase 7, decision 0029).
+- [`multiqueue-echo`](multiqueue-echo/README.md): a bootable UDP echo image (x86-64 and
+  AArch64) whose every core serves its own virtio-net queue pair (phase 8, decision 0037).
 - [`sntp-tool`](sntp-tool/README.md): SNTP query and serve on io_uring, and the chrony
   interoperability test (phase 7).
 - [`reverse-proxy`](reverse-proxy/README.md): an HTTP server whose handler forwards each

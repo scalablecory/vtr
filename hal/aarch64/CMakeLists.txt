@@ -5,7 +5,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 set(aarch64_deps core random time executor async-io buffer pci machine regs)
 if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
   vtr_library(NAME aarch64 KIND machine DEPS ${aarch64_deps}
-    SOURCES src/machine.cpp src/vectors.cpp src/console.cpp)
+    SOURCES src/machine.cpp src/vectors.cpp src/console.cpp src/smp.cpp)
   # Booted tests need a composition root: platforms/aarch64-uefi has them.
 elseif(NOT VTR_FREESTANDING)
   # On any host: the page tables and the GIC and PL011 drivers over simulated registers.

@@ -115,6 +115,51 @@ TEST_CASE("aarch64 page tables: high addresses (ECAM, 64-bit BARs) use further l
   CHECK(!m.lookup(0x8000004000ull).has_value());
 }
 
+TEST_CASE("aarch64 page tables: a window maps elsewhere, leaves guards, and refuses overlap") {
+  aligned_pool p(16);
+  identity_map m(p.span());
+  const mapping rw{memory::normal, true, false};
+  REQUIRE(m.map(GiB, 2 * GiB, rw)); // RAM, as a 1 GiB block
+  const std::uint64_t window = std::uint64_t{0xff} << 40;
+  // A stack of 256 KiB one page above the window's start, onto RAM at an address that is
+  // page aligned but not 2 MiB aligned: pages, with the guard below left unmapped.
+  const std::uint64_t phys = GiB + 3 * MiB + 4 * KiB;
+  REQUIRE(m.map_window(window + 4 * KiB, window + 260 * KiB, phys, rw));
+  CHECK(!m.lookup(window).has_value());
+  CHECK_EQ(m.translate(window + 4 * KiB).value_or(0), phys);
+  CHECK_EQ(m.translate(window + 100 * KiB + 12).value_or(0), phys + 96 * KiB + 12);
+  CHECK_EQ(m.translate(window + 260 * KiB - 1).value_or(0), phys + 256 * KiB - 1);
+  CHECK(!m.lookup(window + 260 * KiB).has_value());
+  CHECK(m.lookup(window + 8 * KiB)->attrs == rw);
+  CHECK_EQ(m.lookup(window + 8 * KiB)->level, 3u);
+  // The identity map is untouched: RAM is still the same block, mapped to itself.
+  CHECK_EQ(m.lookup(GiB + 3 * MiB)->level, 1u);
+  CHECK_EQ(m.translate(GiB + 5 * MiB).value_or(0), GiB + 5 * MiB);
+  // Both sides 2 MiB aligned: a block.
+  REQUIRE(m.map_window(window + 2 * MiB, window + 4 * MiB, GiB + 8 * MiB, rw));
+  CHECK_EQ(m.lookup(window + 2 * MiB)->level, 2u);
+  CHECK_EQ(m.translate(window + 3 * MiB).value_or(0), GiB + 9 * MiB);
+  // A whole 2 MiB of the window onto a target that is not 2 MiB aligned: pages, each to
+  // its own page of the target.
+  REQUIRE(m.map_window(window + 6 * MiB, window + 8 * MiB, GiB + 10 * MiB + 4 * KiB, rw));
+  CHECK_EQ(m.lookup(window + 6 * MiB)->level, 3u);
+  CHECK_EQ(m.translate(window + 6 * MiB).value_or(0), GiB + 10 * MiB + 4 * KiB);
+  CHECK_EQ(m.translate(window + 8 * MiB - 8).value_or(0), GiB + 12 * MiB + 4 * KiB - 8);
+  // Refused, changing nothing: a page already mapped (in the window or in RAM), an
+  // unaligned physical address, a target past 2^48.
+  const auto used = m.tables_used();
+  CHECK(!m.map_window(window + 256 * KiB, window + 264 * KiB, phys, rw));
+  CHECK(!m.lookup(window + 260 * KiB).has_value());
+  CHECK(!m.map_window(GiB, GiB + 4 * KiB, 0, rw));
+  CHECK(!m.map_window(window + 8 * MiB, window + 12 * MiB, phys + 1, rw));
+  CHECK(
+      !m.map_window(window + 8 * MiB, window + 12 * MiB, identity_map::max_address - 4 * KiB, rw));
+  CHECK_EQ(m.tables_used(), used);
+  // An ordinary map afterwards is identity again.
+  REQUIRE(m.map(4 * GiB, 4 * GiB + 2 * MiB, rw));
+  CHECK_EQ(m.translate(4 * GiB + 4096).value_or(0), 4 * GiB + 4096);
+}
+
 TEST_CASE("aarch64 page tables: bad ranges and an exhausted pool are refused") {
   aligned_pool p(2);
   identity_map m(p.span());
@@ -225,6 +270,62 @@ TEST_CASE("aarch64 gicv2: enable, edge configuration, pending, acknowledge and e
   CHECK_EQ(gic.acknowledge(), aarch64::gic::spurious);
   REQUIRE(g.eois.size() == 1);
   CHECK_EQ(g.eois[0], 40u);
+}
+
+TEST_CASE("aarch64 gicv2: a second core's interface, its CPU mask and per-SPI routing") {
+  namespace g = aarch64::gic;
+  // The SPI targets as the byte registers route() writes (the hardware takes both widths;
+  // the model, one per offset), so init's word writes there are refused and counted.
+  regs::sim_space<128> dist;
+  sim cpu;
+  dist.add<g::d::ctlr>(0);
+  dist.add<g::d::typer>(1);
+  for (std::uint32_t i = 0; i < 2; ++i) {
+    dist.add(g::d::isenabler + 4 * i, 4, regs::access::w1s, 0);
+    dist.add(g::d::icenabler + 4 * i, 4, regs::access::w1s, 0);
+    dist.add(g::d::ispendr + 4 * i, 4, regs::access::w1s, 0);
+    dist.add(g::d::icpendr + 4 * i, 4, regs::access::w1s, 0);
+  }
+  for (std::uint32_t i = 0; i < 16; ++i)
+    dist.add(g::d::ipriorityr + 4 * i, 4, regs::access::rw, 0);
+  for (std::uint32_t i = 0; i < 8; ++i) // banked: this CPU's bit in each byte (CPU 2)
+    dist.add(g::d::itargetsr + 4 * i, 4, regs::access::ro, 0x04040404u);
+  for (std::uint32_t id = 32; id < 64; ++id)
+    dist.add(g::d::itargetsr + id, 1, regs::access::rw, 0);
+  for (std::uint32_t i = 0; i < 4; ++i)
+    dist.add(g::d::icfgr + 4 * i, 4, regs::access::rw, 0);
+  cpu.add<g::c::ctlr>(0);
+  cpu.add<g::c::pmr>(0);
+  cpu.add<g::c::bpr>(3);
+  g::gicv2 gic(dist.bus(), cpu.bus());
+  gic.init();
+  const unsigned faults = dist.faults();
+  CHECK_EQ(gic.this_cpu_mask(), 4u);
+  gic.route(40, 4);
+  gic.route(41, 2);
+  gic.route(27, 4); // a PPI: its target is fixed, nothing written
+  gic.route(64, 4); // past the lines
+  CHECK_EQ(dist.faults(), faults);
+  CHECK_EQ(dist.peek(g::d::itargetsr + 40), 4u);
+  CHECK_EQ(dist.peek(g::d::itargetsr + 41), 2u);
+  CHECK_EQ(dist.peek(g::d::itargetsr + 42), 0u);
+  // init_cpu: this core's banked SGIs and PPIs off and not pending, their priorities, its
+  // interface on; the distributor and the SPIs left alone.
+  cpu.poke(g::c::ctlr::offset, 0);
+  cpu.poke(g::c::pmr::offset, 0);
+  dist.poke(g::d::icenabler + 4, 0);
+  dist.poke(g::d::ipriorityr, 0);
+  dist.poke(g::d::ipriorityr + 32, 0x11111111u);
+  gic.init_cpu();
+  CHECK_EQ(dist.peek(g::d::icenabler), 0xffffffffu);
+  CHECK_EQ(dist.peek(g::d::icpendr), 0xffffffffu);
+  CHECK_EQ(dist.peek(g::d::icenabler + 4), 0u);
+  CHECK_EQ(dist.peek(g::d::ipriorityr), 0xa0a0a0a0u);
+  CHECK_EQ(dist.peek(g::d::ipriorityr + 28), 0xa0a0a0a0u);
+  CHECK_EQ(dist.peek(g::d::ipriorityr + 32), 0x11111111u);
+  CHECK_EQ(cpu.peek(g::c::pmr::offset), 0xf0u);
+  CHECK_EQ(cpu.peek(g::c::ctlr::offset), 1u);
+  CHECK_EQ(dist.faults(), faults);
 }
 
 TEST_CASE("aarch64 gicv2m: the frame's SPI range, and frames outside the SPIs refused") {

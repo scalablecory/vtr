@@ -69,12 +69,29 @@ overflow`), then panics through the composition's `vtr_panic_handler`.
   accuracy, and ignores a failing `Stall`'s status (phase 8's carried list, with: a
   hypervisor-published kvmclock shift of 64 or more, `msi_for_line` truncating x2APIC ids
   above 255, `%h`/`%j` unsupported by the formatter, `map_mmio` panicking where the
-  `mmio_mapper` concept says nullptr, a zero-length MMIO map, and the ISR counters and
-  interrupt sink, which multicore bring-up must make per-core).
+  `mmio_mapper` concept says nullptr, a zero-length MMIO map).
+- Several cores (decision 0037): no TLB shootdown. Once `start_cores` has run, changing a
+  present mapping (splitting a huge page, unmapping, `allow_execute`, uncached MMIO pages
+  inside an existing mapping) panics; `map_mmio` of new ranges still works. PCI
+  configuration through ports 0xcf8/0xcfc and `map_mmio` are not synchronized: call them
+  from the boot core before starting the others. Assumed, untested before phase 14: the
+  TSC is synchronized across cores and the firmware left every core's MTRRs alike.
+
+## Several cores
+
+`start_cores(trampoline, specs, count, entry, arg)` starts the cores named by APIC id
+with INIT-SIPI-SIPI through a real-mode trampoline copied to `trampoline` (a free page
+below 1 MiB; the page tables must be below 4 GiB). Each runs `entry(index, arg)` with
+interrupts enabled on its own guarded main stack (in the `core_memory_bytes` the caller
+gives it), with its own GDT, TSS, IST stacks and local APIC; the IDT is shared. A core
+that does not answer within 100 ms is sent INIT again and skipped. The core's own state
+(interrupt counts, sink, MSI target) is a block at IA32_GS_BASE, set on the boot core by
+`setup` too, so single-core images use the same paths; the start code itself links only
+into images that call `start_cores`.
 
 ## Not supported
 
-More than one core (phase 7's multicore work adds application processors), xAPIC
+More than 16 cores (`platform::max_cores`), CPU hot-plug, a core stopping, xAPIC
 (x2APIC is required), a TSC that is not invariant (the platform warns; time may drift),
 an IOMMU, non-coherent DMA, legacy PIC or IO-APIC routing (the PICs are masked; devices
 use MSI), PCI configuration past 256 bytes (no ECAM), power management.
@@ -87,7 +104,10 @@ use MSI), PCI configuration past 256 bytes (no ECAM), power management.
 - Booted through `platforms/x86_64-uefi` (`kvm-x86_64` preset): `tick_demo_qemu` (timer,
   self-IPI handoff), `entropy_contract_qemu`, `fault_demo_qemu`, `stack_overflow_qemu`,
   `null_deref_qemu`, `write_text_qemu`, `exec_data_qemu`, `mmio_qemu`, `memory_qemu`, and
-  the M1 acceptance test `m1_uefi`.
+  the M1 acceptance test `m1_uefi`; several cores: `smp_qemu` (four cores, each 20 timer
+  sleeps and 20 interrupt handoffs on its own executor), `smp_overflow_qemu` (core 1's
+  guard page) and `mq_echo_uefi` (one virtio-net queue pair per core). Mutations killed:
+  every started core given index 1, every pair's MSI-X entry aimed at one core.
 
 ## Benchmarks
 

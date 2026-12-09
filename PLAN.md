@@ -21,7 +21,7 @@ status changed (one short sentence; the detail goes in a line of `plan/history.m
 update the date here, all in the same commit. When a phase is done, its file moves to
 `plan/done/`.
 
-Last updated: 2026-12-09 (phase 8: the AArch64 platform, decision 0036; see
+Last updated: 2026-12-09 (phase 8: multicore start on both architectures, decision 0037; see
 `plan/history.md`).
 
 ## Status
@@ -38,7 +38,7 @@ Last updated: 2026-12-09 (phase 8: the AArch64 platform, decision 0036; see
 | [6b](plan/done/phase-06b-m1-completion-m1b.md) | M1 completion: release criteria, review findings, performance (**M1b**) | Host, QEMU | Done as declared; the 24-hour soak deferred indefinitely by the owner |
 | [6c](plan/done/phase-06c-m1-hardening-m1c.md) | M1 hardening: bugs, failure paths, half-built mechanisms, platform robustness, evidence for every compliance claim (**M1c**) | Host, QEMU | Done; M1c declared 2026-12-08 |
 | [7](plan/done/phase-07-multicore-m2.md) | Library areas and compile-time HAL, multicore executor, write options, HTTP client with prepared headers and buffering, SNTP, standalone library releases (**M2**) | Host | Done; M2 declared 2026-12-09; open findings carried to phase 8 |
-| [8](plan/phase-08-second-arch-m3.md) | Second architecture and a constrained no-heap profile, on QEMU (**M3**) | QEMU | In progress: AArch64 on QEMU `virt` runs the M1 app (decision 0036); NEON, multicore, Cortex-M and carried items open |
+| [8](plan/phase-08-second-arch-m3.md) | Second architecture and a constrained no-heap profile, on QEMU (**M3**) | QEMU | In progress: AArch64 runs the M1 app (decision 0036), NEON scans, multicore with a queue pair per core on both architectures (decision 0037); Cortex-M and carried items open |
 | [9](plan/phase-09-protocol-completeness.md) | Protocol completeness: IPv6, full TCP feature set, DNS | Host, QEMU | Not started |
 | [10](plan/phase-10-tls-m4.md) | Crypto, X.509, TLS (**M4**) | Host, QEMU | Not started |
 | [11](plan/phase-11-http2-http3.md) | HTTP/2, QUIC, HTTP/3, connection pooling | Host, QEMU | Not started |

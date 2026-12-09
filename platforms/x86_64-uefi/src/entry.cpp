@@ -155,6 +155,16 @@ extern "C" __attribute__((ms_abi)) std::uint64_t efi_main(void* image,
   detail::boot.tsc_exit_boot = cpu::rdtsc();
 
   const std::uint64_t ram_end = detail::validate(m);
+  // A free page below 1 MiB for the core-start trampoline (SIPI starts a core there); the
+  // memory provider takes nothing below 1 MiB, so it stays free. Not page 0 (the null page).
+  m.each([](const uefi::memory_descriptor& d) {
+    if (d.type == uefi::conventional && !detail::boot.low_page && d.pages &&
+        d.physical_start < 0x100000) {
+      const std::uint64_t p = d.physical_start ? d.physical_start : 0x1000;
+      if (p + 4096 <= d.physical_start + (d.pages << 12) && p + 4096 <= 0x100000)
+        detail::boot.low_page = p;
+    }
+  });
   x86_64::setup_cpu(ram_end, {reinterpret_cast<std::uint64_t>(__text_start),
                               reinterpret_cast<std::uint64_t>(__rodata_start),
                               reinterpret_cast<std::uint64_t>(__data_start)});

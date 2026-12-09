@@ -21,6 +21,8 @@ inline void dsb_ish() noexcept { asm volatile("dsb ish" ::: "memory"); }
 inline void dsb_ishst() noexcept { asm volatile("dsb ishst" ::: "memory"); }
 inline void dmb_sy() noexcept { asm volatile("dmb sy" ::: "memory"); }
 inline void wfi() noexcept { asm volatile("wfi" ::: "memory"); }
+// A spin-wait hint.
+inline void pause() noexcept { asm volatile("yield"); }
 
 // Interrupt masks (PSTATE.DAIF): I is bit 1 of the DAIFSet/DAIFClr immediate.
 inline void irq_disable() noexcept { asm volatile("msr daifset, #2" ::: "memory"); }
