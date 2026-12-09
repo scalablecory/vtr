@@ -77,6 +77,16 @@ BENCHMARK("http: validate field values, SSE2, 4 KiB", n) {
     bench::do_not_optimize(http::detail::invalid_value_char_sse2(long_value));
 }
 #endif
+#if VTR_HTTP_HAVE_NEON
+BENCHMARK("http: find head end, NEON, 4 KiB", n) {
+  for (std::uint64_t i = 0; i < n; ++i)
+    bench::do_not_optimize(http::detail::find_head_end_neon(four_k, 0));
+}
+BENCHMARK("http: validate field values, NEON, 4 KiB", n) {
+  for (std::uint64_t i = 0; i < n; ++i)
+    bench::do_not_optimize(http::detail::invalid_value_char_neon(long_value));
+}
+#endif
 
 BENCHMARK("http: chunked decode, 64 KiB in 4 KiB chunks", n) {
   std::string body;

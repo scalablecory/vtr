@@ -44,7 +44,7 @@ multiple interfaces or a routing table (one interface with a gateway), IGMPv3.
 
 ## Verification
 
-- `tests/ip_test.cpp`: checksum (RFC 1071 example; the wide and SSE2 sums against the
+- `tests/ip_test.cpp`: checksum (RFC 1071 example; the wide, SSE2 and (on AArch64) NEON sums against the
   bytewise one at every length to 300, every offset, carry-heavy data and chaining),
   header round trip and validation, options, reassembly in every order and every rejection
   path, ICMP error parsing.
@@ -75,4 +75,7 @@ eight bytes at a time (`checksum_add` is the wide version):
 | 64 KiB | 15824 | 2956 | 3363 |
 
 SSE2 is no faster than the wide loop, which the compiler vectorizes itself; at 64 KiB both
-run near cache bandwidth. It is kept, unused, so the comparison stays reproducible.
+run near cache bandwidth. It is kept, unused, so the comparison stays reproducible. A NEON version (UADALP into
+four accumulators, 2026-12-09) is compiled on AArch64 and checked by the same test and
+fuzz target; it is not used until an Arm core shows it beats the wide loop (phase 14:
+qemu-user's emulation is no measure).

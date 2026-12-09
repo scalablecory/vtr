@@ -1,6 +1,6 @@
-// Byte scans of the head parser, each in a portable and (on x86-64) an SSE2 version. The
-// parser uses the SSE2 version when the target has SSE2 (all x86-64) unless
-// VTR_HTTP_NO_SIMD is defined; both are always compiled where possible so the
+// Byte scans of the head parser, each in a portable version and a SIMD one: SSE2 on
+// x86-64, NEON (Advanced SIMD) on AArch64. The parser uses the SIMD version the target
+// has unless VTR_HTTP_NO_SIMD is defined; both are always compiled where possible so the
 // differential fuzz target (fuzz/scan_fuzz.cpp) and the tests can compare them.
 #pragma once
 
@@ -11,6 +11,9 @@
 #if defined(__SSE2__)
 #include <emmintrin.h>
 #define VTR_HTTP_HAVE_SSE2 1
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#define VTR_HTTP_HAVE_NEON 1
 #endif
 
 namespace vtr::http::detail {
@@ -128,8 +131,94 @@ inline std::size_t invalid_target_char_sse2(std::string_view s) noexcept {
 }
 #endif
 
+// --- NEON -------------------------------------------------------------------------------
+#if VTR_HTTP_HAVE_NEON
+inline uint8x16_t load16n(const char* p) noexcept {
+  return vld1q_u8(reinterpret_cast<const std::uint8_t*>(p));
+}
+// NEON has no movemask: narrowing each 16-bit lane by 4 bits leaves 4 bits per byte in a
+// 64-bit value (all ones where the compare matched), so a byte's index is ctz / 4.
+inline std::uint64_t mask64(uint8x16_t m) noexcept {
+  return vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(m), 4)), 0);
+}
+inline std::size_t first(std::uint64_t m) noexcept {
+  return static_cast<std::size_t>(__builtin_ctzll(m)) / 4;
+}
+
+inline std::size_t find_head_end_neon(std::string_view d, std::size_t from) noexcept {
+  const uint8x16_t cr = vdupq_n_u8('\r');
+  std::size_t i = from;
+  for (; i + 16 <= d.size(); i += 16) {
+    std::uint64_t m = mask64(vceqq_u8(load16n(d.data() + i), cr));
+    while (m) {
+      const std::size_t p = i + first(m);
+      if (p + 3 >= d.size())
+        return not_found;
+      if (d[p + 1] == '\n' && d[p + 2] == '\r' && d[p + 3] == '\n')
+        return p;
+      m &= ~(std::uint64_t{0xf} << (4 * (p - i))); // this byte's 4 bits
+    }
+  }
+  return find_head_end_portable(d, i);
+}
+
+inline std::size_t find_crlf_neon(std::string_view d, std::size_t from) noexcept {
+  const uint8x16_t cr = vdupq_n_u8('\r');
+  std::size_t i = from;
+  for (; i + 16 <= d.size(); i += 16) {
+    std::uint64_t m = mask64(vceqq_u8(load16n(d.data() + i), cr));
+    while (m) {
+      const std::size_t p = i + first(m);
+      if (p + 1 >= d.size())
+        return not_found;
+      if (d[p + 1] == '\n')
+        return p;
+      m &= ~(std::uint64_t{0xf} << (4 * (p - i)));
+    }
+  }
+  return find_crlf_portable(d, i);
+}
+
+inline std::size_t invalid_value_char_neon(std::string_view s) noexcept {
+  const uint8x16_t sp = vdupq_n_u8(0x20), tab = vdupq_n_u8('\t'), del = vdupq_n_u8(0x7f);
+  std::size_t i = 0;
+  for (; i + 16 <= s.size(); i += 16) {
+    const uint8x16_t v = load16n(s.data() + i);
+    const uint8x16_t ctl = vbicq_u8(vcltq_u8(v, sp), vceqq_u8(v, tab)); // < 0x20, not HTAB
+    if (const std::uint64_t m = mask64(vorrq_u8(ctl, vceqq_u8(v, del))))
+      return i + first(m);
+  }
+  return i + invalid_value_char_portable(s.substr(i));
+}
+
+inline std::size_t invalid_target_char_neon(std::string_view s) noexcept {
+  const uint8x16_t lo = vdupq_n_u8(0x20), hi = vdupq_n_u8(0x7f);
+  std::size_t i = 0;
+  for (; i + 16 <= s.size(); i += 16) {
+    const uint8x16_t v = load16n(s.data() + i);
+    if (const std::uint64_t m = mask64(vorrq_u8(vcleq_u8(v, lo), vcgeq_u8(v, hi))))
+      return i + first(m);
+  }
+  return i + invalid_target_char_portable(s.substr(i));
+}
+#endif
+
 // --- what the parser uses -----------------------------------------------------------------
-#if VTR_HTTP_HAVE_SSE2 && !defined(VTR_HTTP_NO_SIMD)
+#if VTR_HTTP_HAVE_NEON && !defined(VTR_HTTP_NO_SIMD)
+inline constexpr bool simd = true;
+inline std::size_t find_head_end(std::string_view d, std::size_t from) noexcept {
+  return find_head_end_neon(d, from);
+}
+inline std::size_t find_crlf(std::string_view d, std::size_t from) noexcept {
+  return find_crlf_neon(d, from);
+}
+inline std::size_t invalid_value_char(std::string_view s) noexcept {
+  return invalid_value_char_neon(s);
+}
+inline std::size_t invalid_target_char(std::string_view s) noexcept {
+  return invalid_target_char_neon(s);
+}
+#elif VTR_HTTP_HAVE_SSE2 && !defined(VTR_HTTP_NO_SIMD)
 inline constexpr bool simd = true;
 inline std::size_t find_head_end(std::string_view d, std::size_t from) noexcept {
   return find_head_end_sse2(d, from);

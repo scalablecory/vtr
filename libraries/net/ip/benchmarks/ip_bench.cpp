@@ -82,5 +82,16 @@ BENCHMARK("ip: checksum sse2, 64 KiB", n) {
   sum_loop(n, std::span(data), ip::detail::checksum_add_sse2);
 }
 #endif
+#if VTR_IP_HAVE_NEON
+BENCHMARK("ip: checksum neon, 20 B", n) {
+  sum_loop(n, std::span(data, 20), ip::detail::checksum_add_neon);
+}
+BENCHMARK("ip: checksum neon, 1460 B", n) {
+  sum_loop(n, std::span(data, 1460), ip::detail::checksum_add_neon);
+}
+BENCHMARK("ip: checksum neon, 64 KiB", n) {
+  sum_loop(n, std::span(data), ip::detail::checksum_add_neon);
+}
+#endif
 
 VTR_BENCH_MAIN

@@ -190,7 +190,11 @@ Pi inventory (phase 13b) and serve every later driver:
       The phase 6c platform hardening (own stack with guard, fault stacks, page
       permissions, unmapped null page) is part of the factored contract, so the second
       architecture gets it from the start.
-- [ ] NEON versions of the HTTP head scans and the checksum (SSE2 or scalar today), under
+- [x] (the scans are selected on AArch64, the checksum compiled but not selected until an
+      Arm core measures it; the tests, the fuzz replays and mutations run under the
+      `linux-aarch64` preset; partial: no AArch64 libFuzzer runtime here, so live fuzzing
+      of the NEON code and its numbers wait for the phase-14 Arm hosts)
+      NEON versions of the HTTP head scans and the checksum (SSE2 or scalar today), under
       the same differential fuzz targets.
 - [ ] Multicore startup on both architectures, with one VirtIO queue pair per core.
 - [ ] A constrained profile on an emulated Cortex-M machine: startup, linker script, bounded

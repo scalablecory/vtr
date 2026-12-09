@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- NEON versions of the head scans, selected on AArch64 (`VTR_HTTP_NO_SIMD` still forces
+  portable); `http_scan_fuzz` compares whichever SIMD version the target selects.
 - The server refuses to send a status outside 100 to 599: a buffered or streamed handler
   that sets one gets a 500 and the connection closes (`server_stats::invalid_status`).
   The response parser reads a status above 599 as 500 (RFC 9110 15: a client treats it

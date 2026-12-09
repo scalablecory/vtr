@@ -1,8 +1,9 @@
 // The Internet checksum's sum (RFC 1071) three ways: two bytes at a time (the reference),
-// eight at a time, and (on x86-64) with SSE2. checksum_add uses the wide version: SSE2
-// measured no faster (ip_bench; at 64 KiB both run near cache bandwidth, and the compiler
-// vectorizes the wide loop itself). All are compiled so the differential fuzz target
-// (fuzz/checksum_fuzz.cpp), the tests and the benchmark compare them.
+// eight at a time, and with SIMD (SSE2 on x86-64, NEON on AArch64). checksum_add uses the
+// wide version: SSE2 measured no faster (ip_bench; at 64 KiB both run near cache
+// bandwidth, and the compiler vectorizes the wide loop itself); NEON waits for numbers
+// from an Arm core (phase 14), QEMU's emulation says nothing about its speed. All are compiled so
+// the differential fuzz target (fuzz/checksum_fuzz.cpp), the tests and the benchmark compare them.
 //
 // The wide versions add native-order words and swap the folded result: a one's-complement
 // sum is the same in either byte order up to that swap (RFC 1071 2(B)). They return a
@@ -20,6 +21,9 @@
 #if defined(__SSE2__)
 #include <emmintrin.h>
 #define VTR_IP_HAVE_SSE2 1
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#define VTR_IP_HAVE_NEON 1
 #endif
 
 namespace vtr::ip::detail {
@@ -117,6 +121,43 @@ inline std::uint32_t checksum_add_sse2(std::uint32_t sum, std::span<const std::b
     a1 += (w1 & 0xffffffff) + (w1 >> 32);
   }
   return sum + native_sum_to_be(native_tail(acc + a0 + a1, p, n));
+}
+#endif
+
+#if VTR_IP_HAVE_NEON
+// 64 bytes at a time with pairwise add-accumulate (UADALP: adjacent 16-bit lanes summed
+// into 32-bit ones), into four accumulators. A block is at most 32 KiB, so a 32-bit lane
+// gains at most 512 additions of 2 * 0xffff: no overflow.
+inline std::uint32_t checksum_add_neon(std::uint32_t sum, std::span<const std::byte> d) noexcept {
+  const auto* p = reinterpret_cast<const std::uint8_t*>(d.data());
+  std::size_t n = d.size();
+  std::uint64_t acc = 0;
+  while (n >= 64) {
+    const std::size_t block = std::min<std::size_t>(n & ~std::size_t{63}, 32768);
+    uint32x4_t a0 = vdupq_n_u32(0), a1 = a0, a2 = a0, a3 = a0;
+    for (std::size_t i = 0; i < block; i += 64) {
+      a0 = vpadalq_u16(a0, vreinterpretq_u16_u8(vld1q_u8(p + i)));
+      a1 = vpadalq_u16(a1, vreinterpretq_u16_u8(vld1q_u8(p + i + 16)));
+      a2 = vpadalq_u16(a2, vreinterpretq_u16_u8(vld1q_u8(p + i + 32)));
+      a3 = vpadalq_u16(a3, vreinterpretq_u16_u8(vld1q_u8(p + i + 48)));
+    }
+    // Widen to 64 bits before adding the four accumulators (each lane may be near 2^26).
+    const uint64x2_t w = vaddq_u64(vaddq_u64(vpaddlq_u32(a0), vpaddlq_u32(a1)),
+                                   vaddq_u64(vpaddlq_u32(a2), vpaddlq_u32(a3)));
+    acc += vgetq_lane_u64(w, 0) + vgetq_lane_u64(w, 1);
+    p += block;
+    n -= block;
+  }
+  std::uint64_t a0 = 0, a1 = 0;
+  for (; n >= 16; p += 16, n -= 16) {
+    std::uint64_t w0, w1;
+    std::memcpy(&w0, p, 8);
+    std::memcpy(&w1, p + 8, 8);
+    a0 += (w0 & 0xffffffff) + (w0 >> 32);
+    a1 += (w1 & 0xffffffff) + (w1 >> 32);
+  }
+  return sum +
+         native_sum_to_be(native_tail(acc + a0 + a1, reinterpret_cast<const std::byte*>(p), n));
 }
 #endif
 

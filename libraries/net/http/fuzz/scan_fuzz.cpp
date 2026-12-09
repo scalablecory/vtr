@@ -1,4 +1,4 @@
-// Differential fuzzing of the head parser's byte scans: the SSE2 and portable versions
+// Differential fuzzing of the head parser's byte scans: the SIMD and portable versions
 // must agree on every input and every starting offset, and the parser built on them must
 // agree with a parser fed one byte at a time (which exercises the resume logic).
 #include <cstdint>
@@ -12,19 +12,21 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   if (size > 1 << 14)
     return 0;
   const std::string_view s(reinterpret_cast<const char*>(data), size);
-#if VTR_HTTP_HAVE_SSE2
-  for (std::size_t from = 0; from <= size && from < 48; ++from)
-    if (detail::find_head_end_sse2(s, from) != detail::find_head_end_portable(s, from) ||
-        detail::find_crlf_sse2(s, from) != detail::find_crlf_portable(s, from))
-      __builtin_trap();
-  for (std::size_t off = 0; off < 16 && off <= size; ++off) {
-    const auto t = s.substr(off);
-    if (detail::invalid_value_char_sse2(t) != detail::invalid_value_char_portable(t))
-      __builtin_trap();
-    if (detail::invalid_target_char_sse2(t) != detail::invalid_target_char_portable(t))
-      __builtin_trap();
+  // The SIMD scans the parser selects (SSE2 on x86-64, NEON on AArch64) against the
+  // portable ones.
+  if constexpr (detail::simd) {
+    for (std::size_t from = 0; from <= size && from < 48; ++from)
+      if (detail::find_head_end(s, from) != detail::find_head_end_portable(s, from) ||
+          detail::find_crlf(s, from) != detail::find_crlf_portable(s, from))
+        __builtin_trap();
+    for (std::size_t off = 0; off < 16 && off <= size; ++off) {
+      const auto t = s.substr(off);
+      if (detail::invalid_value_char(t) != detail::invalid_value_char_portable(t))
+        __builtin_trap();
+      if (detail::invalid_target_char(t) != detail::invalid_target_char_portable(t))
+        __builtin_trap();
+    }
   }
-#endif
   // Whole input at once against byte at a time.
   limits lim;
   head_parser a, b;

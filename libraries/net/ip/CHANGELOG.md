@@ -2,6 +2,11 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- `detail::checksum_add_neon` on AArch64, compared with the reference by the tests and
+  `ip_checksum_fuzz`; `checksum_add` still uses the wide loop.
+
 ## 0.4.0 (2026-12-09, milestone M2)
 
 - Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds. Moved to `libraries/net/` (decision 0024).

@@ -1,7 +1,7 @@
-// Differential fuzzing of the Internet checksum: the wide and SSE2 sums must fold to the
-// same value as the two-bytes-at-a-time reference, for every starting offset (alignment),
-// and when the input is summed in pieces of even length chained through `sum`, with a
-// starting sum taken from the input.
+// Differential fuzzing of the Internet checksum: the wide and SIMD (SSE2 or NEON) sums must fold to
+// the same value as the two-bytes-at-a-time reference, for every starting offset (alignment), and
+// when the input is summed in pieces of even length chained through `sum`, with a starting sum
+// taken from the input.
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -18,6 +18,10 @@ void check(std::uint32_t start, std::span<const std::byte> d) {
     __builtin_trap();
 #if VTR_IP_HAVE_SSE2
   if (fold(ip::detail::checksum_add_sse2(start, d)) != ref)
+    __builtin_trap();
+#endif
+#if VTR_IP_HAVE_NEON
+  if (fold(ip::detail::checksum_add_neon(start, d)) != ref)
     __builtin_trap();
 #endif
   if (fold(ip::checksum_add(start, d)) != ref)

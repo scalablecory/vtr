@@ -128,7 +128,7 @@ TEST_CASE("uefi: a descriptor ending exactly at the floor is dropped") {
 namespace {
 std::u16string console_text;
 unsigned console_calls = 0;
-__attribute__((ms_abi)) status capture(simple_text_output*, const char16_t* s) {
+VTR_EFIAPI status capture(simple_text_output*, const char16_t* s) {
   ++console_calls;
   console_text += s;
   return success;

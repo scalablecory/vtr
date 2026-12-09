@@ -13,7 +13,7 @@ TEST_CASE("ip: Internet checksum matches RFC 1071 example") {
   CHECK_EQ(ip::checksum(std::as_bytes(std::span(odd))), static_cast<std::uint16_t>(~0x0100u));
 }
 
-TEST_CASE("ip: wide and SSE2 checksums fold like the bytewise one, at every length and offset") {
+TEST_CASE("ip: wide and SIMD checksums fold like the bytewise one, at every length and offset") {
   std::vector<std::byte> d(70000 + 16);
   std::uint32_t x = 12345;
   for (auto& b : d) { // includes runs of 0xff, the case where carries pile up
@@ -25,6 +25,9 @@ TEST_CASE("ip: wide and SSE2 checksums fold like the bytewise one, at every leng
     bool ok = ip::checksum_fold(ip::detail::checksum_add_wide(start, s)) == ref;
 #if VTR_IP_HAVE_SSE2
     ok &= ip::checksum_fold(ip::detail::checksum_add_sse2(start, s)) == ref;
+#endif
+#if VTR_IP_HAVE_NEON
+    ok &= ip::checksum_fold(ip::detail::checksum_add_neon(start, s)) == ref;
 #endif
     return ok && ip::checksum_fold(ip::checksum_add(start, s)) == ref;
   };

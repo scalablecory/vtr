@@ -11,8 +11,8 @@ concepts: no executor, TCP, `uring`, TLS or platform code.
   (reporting the trailer section), `parse_trailers`, `format_http_date`. Linear in input
   under any segmentation; strict framing against smuggling (see the header comment);
   limits on head size, field count, body size, chunk extensions and trailers. The byte
-  scans (head terminator, line ends, field values, request target) have SSE2 and portable
-  versions (`vtr/http/detail/scan.hpp`; `VTR_HTTP_NO_SIMD` forces portable), compared by a
+  scans (head terminator, line ends, field values, request target) have SIMD (SSE2 on
+  x86-64, NEON on AArch64) and portable versions (`vtr/http/detail/scan.hpp`; `VTR_HTTP_NO_SIMD` forces portable), compared by a
   differential fuzz target.
 - `vtr/http/prepared.hpp` (decision 0028): prepared header sets, fields validated and
   serialized once. `prepare(lambda)` and `prepare_response<status>(lambda)` run at compile
@@ -122,6 +122,9 @@ stream: parse, handler, response, flush):
 | parse a 480-byte browser head | | 763 ns (1424 ns before this phase) |
 | parse a 4 KiB head (57 fields) | | 4065 ns (5607 ns before) |
 | chunked decode, 64 KiB in 4 KiB chunks | 6868 ns | |
+
+The NEON scans (2026-12-09) have no numbers yet: qemu-user emulates them, which says
+nothing about an Arm core; the phase-14 Arm hosts measure them (`http_bench` on AArch64).
 | request round trip in memory, minimal GET, keep-alive | | 334 ns |
 | request round trip in memory, 480-byte browser GET, keep-alive | | 944 ns |
 
@@ -206,7 +209,8 @@ lifetime" above.
   HTTP/1.0, HEAD), unread bodies drained, lazy 100-continue, one buffer held under a slow
   handler, and zero-copy lease writes.
 - Fuzz targets (libFuzzer, `linux-fuzz` preset; corpora replay as tests elsewhere):
-  `http_parser_fuzz` (head and decoder), `http_scan_fuzz` (SSE2 against portable scans,
+  `http_parser_fuzz` (head and decoder), `http_scan_fuzz` (the selected SIMD scans against portable ones; NEON in the
+  `linux-aarch64` preset's replay,
   whole against byte-at-a-time parsing), `http_chunked_fuzz` (the decoder alone, the
   output independent of segmentation).
 - `tests/interop_test.py` (`http_interop`): `examples/hello.cpp` on io_uring sockets
