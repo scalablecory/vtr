@@ -68,7 +68,8 @@ Roadmap overlap (for the owner to decide at merge; nothing in `PLAN.md` changed)
       simulated AVAR, holdover variance against Monte Carlo), gates pass; adversarial
       review not run.
 - [ ] `servo`: PI with anti-windup, slew limit, bumpless transfer, gain schedule,
-      feed-forward, sigma-delta dither, EFC gain estimation.
+      feed-forward, sigma-delta dither, EFC gain estimation. Partial: implemented and
+      tested (`servo_test`), gates pass; adversarial review not run.
 - [ ] `clocksim`: power-law noise oscillators and GNSS PPS for the simulated twin.
 - [ ] `gpsdo`: qErr correction, PPS capture to phase, steering-corrected phase, mode
       state machine, temperature compensation, ensemble of OCXO and TCXO, holdover

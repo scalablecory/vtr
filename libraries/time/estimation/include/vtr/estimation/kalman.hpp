@@ -161,6 +161,9 @@ public:
 
   [[nodiscard]] constexpr const vec& state() const noexcept { return x_; }
   constexpr void set_state(const vec& x) noexcept { x_ = x; }
+  // Adds a known, noise-free change to the state (a control input B u applied between
+  // measurements: the steering of the oscillator); the covariance is unchanged.
+  constexpr void shift(const vec& delta) noexcept { x_ = x_ + delta; }
   [[nodiscard]] constexpr mat covariance() const noexcept {
     linalg::ud<N> f;
     f.u = u_;
