@@ -75,4 +75,67 @@ BENCHMARK("uring: UDP 64-byte datagram over loopback, send and receive", n) {
     __builtin_trap();
 }
 
+namespace {
+// The sender writes 64 KiB owned leases; the receiver reads them all. Zero-copy or not.
+task<void> pump_owned(uring::tcp_stream& tx, uring::tcp_stream& rx, buffer_pool& txp,
+                      buffer_pool& rxp, std::uint64_t n, bool& done) {
+  std::uint64_t got = 0;
+  const std::uint64_t want = n * 65536;
+  std::uint64_t sent = 0;
+  while (got < want) {
+    if (sent < n) {
+      lease l = txp.try_acquire();
+      if (!l.empty()) {
+        l.append(65536);
+        (void)co_await tx.write_owned(std::move(l));
+        ++sent;
+      }
+    }
+    auto c = co_await rx.read(rxp.try_acquire());
+    if (!c.status || *c.status == 0)
+      break;
+    got += *c.status;
+  }
+  done = true;
+}
+task<void> accept_one(uring::tcp_listener& l, uring::tcp_stream* out) {
+  auto s = co_await l.accept();
+  if (s)
+    *out = std::move(*s);
+}
+task<void> connect_one(uring::ring& r, io::ipv4_endpoint to, uring::tcp_stream* out) {
+  auto s = co_await uring::connect(r, to);
+  if (s)
+    *out = std::move(*s);
+}
+void owned_sends(std::uint64_t n, bool zero_copy) {
+  uring::sized_ring<> r;
+  if (!r.init(256))
+    __builtin_trap();
+  fixed_buffer_pool<65536, 8> txp, rxp;
+  auto l = uring::tcp_listener::listen(r, {loopback, 0});
+  if (!l)
+    __builtin_trap();
+  uring::tcp_stream a, b;
+  start_detached(accept_one(*l, &b));
+  start_detached(connect_one(r, l->local_endpoint(), &a));
+  while (a.fd() < 0 || b.fd() < 0)
+    r.wait(time::instant::max());
+  a.set_zero_copy(zero_copy);
+  bool done = false;
+  start_detached(pump_owned(a, b, txp, rxp, n, done));
+  for (;;) { // `done` is set by the coroutine, which the ring's completions resume
+    if (done)
+      break;
+    r.wait(time::instant::max());
+  }
+}
+} // namespace
+
+// Zero copy pays for large sends, if at all, and costs a second completion per send: the
+// numbers decide whether a composition turns it on (timings on a quiet machine: phase 8's
+// carried list).
+BENCHMARK("uring: 64 KiB owned send over loopback TCP, ordinary", n) { owned_sends(n, false); }
+BENCHMARK("uring: 64 KiB owned send over loopback TCP, zero copy", n) { owned_sends(n, true); }
+
 VTR_BENCH_MAIN

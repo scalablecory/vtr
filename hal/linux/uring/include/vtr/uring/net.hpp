@@ -57,6 +57,12 @@ public:
                                    io::write_option o = io::write_option::none) noexcept {
     return {h_.owner(), std::move(l), params(o), t};
   }
+  // Owned writes as zero-copy sends (IORING_OP_SEND_ZC, Linux 6.0) where the kernel has
+  // them: the pages are sent from the lease, which is released when the kernel's
+  // notification says it is done with them (later than an ordinary send's completion).
+  // Off by default: it pays for large sends, costs a second completion per send, and a
+  // send with a linked shutdown stays ordinary. Without the opcode, ordinary sends.
+  void set_zero_copy(bool on) noexcept { zero_copy_ = on; }
   // io::owned_write_stream: the kernel takes the whole region, then the lease is released.
   io::slot_awaiter<send_all_ops> write_owned(vtr::lease l, io::cancel_token t = {},
                                              io::write_option o = io::write_option::none) noexcept {
@@ -69,13 +75,14 @@ public:
 
 private:
   send_params params(io::write_option o) noexcept {
-    const send_params p{h_.fd(), o, write_shut_};
+    const send_params p{h_.fd(), o, write_shut_, zero_copy_};
     if (o == io::write_option::flush_and_shutdown_write)
       write_shut_ = true;
     return p;
   }
   fd_handle h_;
   bool write_shut_ = false;
+  bool zero_copy_ = false;
 };
 static_assert(io::owned_write_stream<tcp_stream>);
 

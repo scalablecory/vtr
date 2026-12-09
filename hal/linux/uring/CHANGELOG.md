@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased (phase 7)
 
+- `tcp_stream::set_zero_copy`: owned writes as `IORING_OP_SEND_ZC` (completing with the kernel's notification), off by default; `ring_stats::zero_copy_sends`.
 - `uring::doorbell` (eventfd read on the owner's ring, rung from any thread) for cross-core wakeups, and `tcp_options::reuse_port` (SO_REUSEPORT), for multicore compositions (decision 0029).
 - Write options on `tcp_stream` (decision 0027): `flush_and_shutdown_write` links `IORING_OP_SHUTDOWN` after a whole-region send; the reaper records a linked pair's first CQE and completes the slot with the second. `ring::reserve_sqes`. A write after a shutdown fails with `invalid_argument` (was the kernel's `EPIPE`).
 - `tcp_stream`, `tcp_listener` and `udp_socket` declare `endpoint_type` (decision 0026); `udp_socket::receive_from` completes with `datagram_info<>`.

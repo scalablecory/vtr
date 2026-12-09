@@ -184,10 +184,19 @@ Time
       (`ntp_test`, 20 cases; the nonce check and 15 s floor each shown necessary), and
       chrony 4.5 interop both ways (`ntp_interop_chrony`).
 
-- [ ] `uring`: batching policy, multishot accept and receive, provided-buffer pools,
+- [x] `uring`: batching policy, multishot accept and receive, provided-buffer pools,
       registered buffers and zero-copy send, each capability-negotiated with correct
       fallbacks. Phase 6c measures these for the M1 compositions and adopts what pays;
-      this item is whatever it left, plus what only multicore makes worthwhile.
+      this item is whatever it left, plus what only multicore makes worthwhile. Done
+      2026-12-09: zero-copy send built (`tcp_stream::set_zero_copy`, `IORING_OP_SEND_ZC`
+      where probed, else ordinary sends; the slot completes with the notification; the
+      stream contract passes with it, and with notifications ignored it fails on a stale
+      completion), off by default because on loopback it measured about 120 times slower
+      per 64 KiB owned send. Multicore's worthwhile part: the eventfd doorbell and
+      `reuse_port` (above). Decided under the delegation: batching stays one enter per
+      loop pass (documented); multishot and provided buffers stay out on 6c's numbers;
+      registered buffers, zero copy over a NIC and MSG_RING against the eventfd go to
+      phase 8's carried list as measurements for a quiet machine.
 - [x] One executor per core; bounded SPSC and MPSC cross-core queues; targeted wakeups.
       Done 2026-12-09 per decision 0029, hosted: `sync::spsc_ring`, `sync::mpsc_ring`,
       `sync::wake_flag` (`vtr/sync/rings.hpp`, included only by multicore compositions),

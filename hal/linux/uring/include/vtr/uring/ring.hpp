@@ -46,6 +46,10 @@ struct op_payload {
   // whichever is still pending; canceling the send fails the shutdown too.
   std::uint8_t link_cqes = 0; // CQEs still to be recorded before the terminal one
   bool linked = false;        // set by every send submission: finish reads link_res
+  // A zero-copy send (IORING_OP_SEND_ZC): its result comes in a first CQE flagged
+  // IORING_CQE_F_MORE (kept in link_res), and the slot completes with the notification
+  // (IORING_CQE_F_NOTIF), once the kernel no longer reads the buffer.
+  bool zero_copy = false;
   std::int64_t link_res = 0;
 };
 
@@ -58,6 +62,7 @@ struct ring_stats {
   std::uint64_t cancels = 0;
   std::uint64_t submits_deferred = 0; // EAGAIN/EBUSY: SQEs left for the next poll
   std::uint64_t cancels_deferred = 0; // SQ full: cancel requests left for the next poll
+  std::uint64_t zero_copy_sends = 0;  // sends submitted as IORING_OP_SEND_ZC
 };
 
 // Constructed as a sized_ring<max_ops>, which holds the operation slots; code that uses
@@ -114,6 +119,7 @@ public:
     return op < 256 && (ops_[op / 64] >> (op % 64)) & 1;
   }
   [[nodiscard]] const ring_stats& stats() const noexcept { return stats_; }
+  void count_zero_copy() noexcept { ++stats_.zero_copy_sends; }
 
   static constexpr std::uint64_t internal_tag = ~std::uint64_t{0};
 
@@ -214,7 +220,8 @@ struct recv_ops : transfer_ops {
 struct send_params {
   int fd;
   io::write_option o;
-  bool shut; // the stream's writes are shut down: fail with invalid_argument
+  bool shut;              // the stream's writes are shut down: fail with invalid_argument
+  bool zero_copy = false; // owned whole-region sends as IORING_OP_SEND_ZC where available
 };
 struct send_ops : transfer_ops {
   using params_type = send_params;

@@ -73,6 +73,8 @@ struct stream_fixture {
     VTR_ASSERT(l.has_value());
     uring::tcp_stream a, b;
     co_await when_all(do_accept(*l, &b), do_connect(r, l->local_endpoint(), &a));
+    a.set_zero_copy(zero_copy);
+    b.set_zero_copy(zero_copy);
     co_return std::pair{std::move(a), std::move(b)};
   }
   lease buffer() {
@@ -81,6 +83,7 @@ struct stream_fixture {
     return l;
   }
   bool run(task<void> t) { return drive(r, std::move(t)); }
+  bool zero_copy = false; // owned writes as IORING_OP_SEND_ZC
 };
 
 struct datagram_fixture {
@@ -720,6 +723,51 @@ TEST_CASE("uring: a doorbell rung from another thread wakes the ring's owner") {
   REQUIRE(drive(r, wait_bell(*d, src.token(), &got), time::seconds(5)));
   CHECK(!got && got.error() == io::error::canceled);
   CHECK_EQ(r.table().in_use(), 0u);
+}
+
+TEST_CASE("uring: the whole stream contract passes with zero-copy owned sends") {
+  stream_fixture f;
+  f.zero_copy = true;
+  auto r = io::testing::run_stream_contract(f);
+  print(r);
+  CHECK(r.ok());
+  CHECK_EQ(f.r.table().in_use(), 0u); // every send's notification came, every slot freed
+  CHECK_EQ(f.pool.available(), 512u);
+  // Each send completed with its notification, not its first CQE: no completion arrived
+  // for a slot already done (the lease was not released while the kernel still read it).
+  CHECK_EQ(f.r.table().stats().stale_completions, 0u);
+  if (f.r.op_supported(IORING_OP_SEND_ZC))
+    CHECK(f.r.stats().zero_copy_sends > 0u);
+  else
+    std::printf("  IORING_OP_SEND_ZC unsupported here: ordinary sends (the fallback)\n");
+}
+
+namespace {
+task<void> owned_send(uring::tcp_stream& s, lease l, bool* done) {
+  (void)co_await s.write_owned(std::move(l));
+  *done = true;
+}
+task<void> connect_pair(stream_fixture& f, std::pair<uring::tcp_stream, uring::tcp_stream>* out) {
+  *out = co_await f.connect();
+}
+} // namespace
+
+TEST_CASE("uring: an abandoned zero-copy send is reclaimed after its notification") {
+  stream_fixture f;
+  f.zero_copy = true;
+  std::pair<uring::tcp_stream, uring::tcp_stream> p;
+  REQUIRE(f.run(connect_pair(f, &p)));
+  {
+    bool done = false;
+    lease l = f.buffer();
+    std::memset(l.append(2000).data(), 'z', 2000);
+    auto t = owned_send(p.first, std::move(l), &done);
+    t.handle().resume(); // submitted, not reaped
+  } // destroyed in flight
+  for (int i = 0; i < 100 && f.r.table().in_use() != 0; ++i)
+    f.r.wait(uring::monotonic_clock{}.now() + time::milliseconds(10));
+  CHECK_EQ(f.r.table().in_use(), 0u);
+  CHECK_EQ(f.pool.available(), 512u); // the lease went back once the kernel let go of it
 }
 
 TEST_CASE("uring: listeners with reuse_port share a port; without it the second is refused") {

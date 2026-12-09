@@ -11,7 +11,11 @@ the owner's delegation of decisions for that session)
       written by hand from the code and its tests.
 - [ ] Benchmark timings deferred while the machine was shared (2026-12-08 and -09):
       `http_bench` (prepared against dynamic fields, sends per response), `ntp_bench`,
-      the `ntp-math` libraries' benchmarks; recorded in their READMEs on a quiet machine.
+      `sync_bench` (rings), `core_cache_bench`, the `ntp-math` libraries' benchmarks;
+      recorded in their READMEs on a quiet machine.
+- [ ] uring measurements on a quiet machine, adopting what pays: registered buffers,
+      zero-copy send over a real NIC (loopback measured 120 times slower), and
+      `IORING_OP_MSG_RING` against the eventfd doorbell for cross-core wakeups.
 
 - [ ] AArch64 on the QEMU `virt` machine: boot, device tree, GIC, generic timer, VirtIO.
       Attention to weak memory ordering and page-size variation.

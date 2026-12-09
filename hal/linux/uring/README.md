@@ -99,7 +99,7 @@ Separate library; nothing else depends on it except Linux composition roots.
 ## Not supported
 
 - liburing or any third-party code (from scratch, decision 0017).
-- Registered buffers and files, multishot receives, SQPOLL, `IORING_OP_SEND_ZC`. Measured
+- Registered buffers and files, multishot receives, SQPOLL. Measured
   2026-12-08 with a raw-io_uring probe (loopback, server thread CPU per message or
   connection, three runs each): multishot receive over provided buffers 10965 to 11490 ns
   per 64-byte ping-pong message against 11477 to 12160 ns for a receive per message
@@ -111,8 +111,20 @@ Separate library; nothing else depends on it except Linux composition roots.
   under 0.1% of request cost, and it needs a multi-completion slot kind and an accept
   queue that takes connections faster than the backlog would hand them over. It pays for
   a server without keep-alive.
-  `write_owned` is an ordinary `MSG_WAITALL` send: the kernel still copies, the lease is
-  just released after it.
+  `write_owned` is an ordinary `MSG_WAITALL` send by default: the kernel still copies,
+  the lease is just released after it. `tcp_stream::set_zero_copy(true)` makes it
+  `IORING_OP_SEND_ZC` where the kernel has it (the slot completes with the kernel's
+  notification, so the lease is never reused while the kernel reads it; tested by the
+  whole stream contract with no stale completion). Off by default: on loopback a
+  64 KiB zero-copy owned send took about 3.5 ms against 28 µs ordinary (2026-12-09,
+  `uring_bench`, debug build on a loaded machine, so only the ratio means anything): the
+  notification comes late there, and each owned write waits for it. Over a real NIC it
+  may pay for large sends; measured on a quiet machine with phase 8's carried list.
+- Batching: SQEs prepared during a loop pass go to the kernel in one `io_uring_enter`
+  (the ring flushes in `poll`/`wait`, or when the SQ is full); there is no other policy.
+- Cross-core wakeups use an eventfd `doorbell`, not `IORING_OP_MSG_RING`: any thread can
+  ring an eventfd, while MSG_RING needs a ring of the sender's own. Not measured against
+  each other (phase 8's carried list).
 - IPv6 sockets, Unix sockets, files and block I/O.
 - Kernels without single-mmap rings, extended enter arguments, no-drop completions or
   the probed opcodes: the ring refuses to start rather than degrade.

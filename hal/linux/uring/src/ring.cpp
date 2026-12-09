@@ -317,6 +317,15 @@ bool ring::reap() noexcept {
       s->payload.link_res = c.res;
       continue;
     }
+    if (s && s->payload.zero_copy) {
+      if (c.flags & IORING_CQE_F_MORE) { // the send's result; the buffer is still in use
+        s->payload.link_res = c.res;
+        continue;
+      }
+      if (c.flags & IORING_CQE_F_NOTIF) // released: terminal, with the send's result
+        c.res = static_cast<std::int32_t>(s->payload.link_res);
+      // (a first CQE without F_MORE: no notification follows; terminal as it is)
+    }
     if (s && s->payload.on_terminal)
       s->payload.on_terminal(s->payload.ctx, c.res);
     if (auto h = table_.complete(id, c.res, c.flags))
@@ -422,13 +431,19 @@ io::result<bool> submit_send(ring& r, ring::table_type::slot& s, const send_para
   const bool shutdown = p.o == io::write_option::flush_and_shutdown_write;
   s.payload.linked = false;
   s.payload.link_cqes = 0;
+  // Zero copy: whole-region owned sends only (the lease lives until the notification), not
+  // with a linked shutdown, and only where the kernel has it (else an ordinary send).
+  const bool zc = p.zero_copy && whole && !shutdown && r.op_supported(IORING_OP_SEND_ZC);
+  s.payload.zero_copy = zc;
   if (shutdown) {
     if (!r.op_supported(IORING_OP_SHUTDOWN))
       return std::unexpected(io::error::unsupported);
     if (!r.reserve_sqes(2))
       return std::unexpected(io::error::no_buffer_space);
   }
-  auto e = ops_base::prep(r, s, IORING_OP_SEND, p.fd);
+  auto e = ops_base::prep(r, s, zc ? IORING_OP_SEND_ZC : IORING_OP_SEND, p.fd);
+  if (e && zc)
+    r.count_zero_copy();
   if (!e)
     return std::unexpected(e.error());
   auto b = s.buffer.bytes();
