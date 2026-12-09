@@ -45,6 +45,23 @@ Roadmap overlap (for the owner to decide at merge; nothing in `PLAN.md` changed)
       phase record (no steering correction), no confidence intervals, no bias
       corrections, no telemetry export, adversarial review not run.
 - [ ] Rerun both benchmarks on an idle machine and replace the README numbers.
+- [x] Hardware profile: `design/hardware/gpsdo.md`; decision 0032 (proposed).
+- [ ] `fmath` (core): freestanding double sqrt, exp, log, lgamma, incomplete gamma,
+      chi-squared quantiles.
+- [ ] `linalg` (core): fixed-size matrices, UD and Cholesky factorizations, solves.
+- [ ] `timebase`: Q64.64 TAI time, NTP and PTP formats, counter extension, affine clock
+      maps, NCO, slewing, leap seconds.
+- [ ] `robust`: exact moments, rolling median and MAD, Hampel, P2 quantiles, CUSUM, NIS.
+- [ ] `estimation`: exact and irregular regression, RLS, UD Kalman, clock models and
+      q-parameter fit, alpha-beta-gamma.
+- [ ] `servo`: PI with anti-windup, slew limit, bumpless transfer, gain schedule,
+      feed-forward, sigma-delta dither, EFC gain estimation.
+- [ ] `clocksim`: power-law noise oscillators and GNSS PPS for the simulated twin.
+- [ ] `gpsdo`: qErr correction, PPS capture to phase, steering-corrected phase, mode
+      state machine, temperature compensation, ensemble of OCXO and TCXO, holdover
+      prediction; closed-loop twin tests.
+- [ ] `stability` additions: confidence intervals (EDF, chi-squared), three-cornered hat,
+      holdover simulation on steering-corrected phase.
 
 ## Decisions
 - 0031 Exact integer stability estimators, wide integers and the `time` area: proposed.
@@ -94,14 +111,9 @@ IMM, SVD, LQR/LQG, Wiener fusion, wavelets, Bayesian change points, spectral ana
 except Goertzel.
 
 ## Open questions
-1. Floating point: amend 0031 so Kalman state and its factorization are double
-   precision (exact integers stay for timestamps, phase, regression sums and the
-   deviation accumulators)?
-2. PTP profile and hardware: default profile, 802.1AS or a telecom profile (G.8275),
-   and which MCU or PHY with a timestamp unit (the RP2350 has no Ethernet MAC)?
-3. Ensemble: from the start, or after a single-oscillator GPSDO works?
-4. Which of the proposed next items first (the suggestion is 1, 2, then 3, with the
-   holdover steering correction)?
+None. The owner delegated the decisions for this session (2026-12-08, "make the best
+decisions ... i don't want you to pause to ask me questions in this session"); they are
+recorded in decision 0032 and the log.
 
 ## Log
 - 2026-12-08: worktree created with git-cow; its copied build tree pointed at the main
@@ -115,6 +127,16 @@ except Goertzel.
   0.80 of MVAR on white FM (the uncorrected estimator; recorded in 0031).
 - 2026-12-08: reviewed the outside GPSDO/NTP/PTP algorithm proposal; next work and open
   questions recorded above.
+- 2026-12-08: the owner's hardware profile: a standalone GPSDO with integrated GNSS,
+  OCXO, TCXO, Ethernet and a microcontroller, serving NTP and PTP with hardware
+  timestamps; this session documents the profile and builds its algorithms, not the NTP
+  or PTP protocols. Decisions taken under the owner's delegation (decision 0032):
+  double precision for estimation and control (exact integers for everything measured
+  or counted); a Bierman-Thornton UD Kalman filter; Q64.64 TAI device time; the OCXO as
+  system clock with the TCXO as second oscillator (three-cornered hat, warm-up,
+  integrity); PTP default profile and 802.1AS as the later protocol targets; ensemble
+  from the start; order: numerics, time representation, statistics, estimation,
+  control, simulation, the GPSDO itself.
 - 2026-12-08: the owner set this up as an ad-hoc branch outside the roadmap: the phase 7
   and phase 13 edits and the `PLAN.md` status changes were taken back out, and this
   document and the process in `plan/adhoc/README.md` were added.
