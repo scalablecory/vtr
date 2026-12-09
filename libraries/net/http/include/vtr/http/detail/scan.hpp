@@ -116,6 +116,28 @@ inline std::size_t invalid_value_char_sse2(std::string_view s) noexcept {
   const std::size_t r = invalid_value_char_portable(s.substr(i));
   return i + r;
 }
+// The same, where the bytes up to `readable_end` (at or past the end of `s`) may be read:
+// the last part block is one load with the bytes past `s` masked off, instead of a
+// byte-by-byte tail. Inside a head, a value is followed by the rest of the buffer, and most
+// values are shorter than 16 bytes, so the tail was most of the scan (callgrind,
+// 2026-12-09).
+inline std::size_t invalid_value_char_sse2(std::string_view s, const char* readable_end) noexcept {
+  const __m128i lim = _mm_set1_epi8(0x1f), tab = _mm_set1_epi8('\t'), del = _mm_set1_epi8(0x7f);
+  for (std::size_t i = 0; i < s.size(); i += 16) {
+    if (s.size() - i < 16 && readable_end - (s.data() + i) < 16)
+      return i + invalid_value_char_portable(s.substr(i));
+    const __m128i v = load16(s.data() + i);
+    const __m128i ctl = _mm_cmpeq_epi8(_mm_min_epu8(v, lim), v);
+    const __m128i bad =
+        _mm_or_si128(_mm_andnot_si128(_mm_cmpeq_epi8(v, tab), ctl), _mm_cmpeq_epi8(v, del));
+    unsigned m = mask16(bad);
+    if (s.size() - i < 16)
+      m &= (1u << (s.size() - i)) - 1;
+    if (m)
+      return i + static_cast<std::size_t>(__builtin_ctz(m));
+  }
+  return s.size();
+}
 
 inline std::size_t invalid_target_char_sse2(std::string_view s) noexcept {
   const __m128i lo = _mm_set1_epi8(0x20), hi = _mm_set1_epi8(0x7f);
@@ -190,6 +212,22 @@ inline std::size_t invalid_value_char_neon(std::string_view s) noexcept {
   }
   return i + invalid_value_char_portable(s.substr(i));
 }
+// As invalid_value_char_sse2's two-argument form: the last part block in one masked load.
+inline std::size_t invalid_value_char_neon(std::string_view s, const char* readable_end) noexcept {
+  const uint8x16_t sp = vdupq_n_u8(0x20), tab = vdupq_n_u8('\t'), del = vdupq_n_u8(0x7f);
+  for (std::size_t i = 0; i < s.size(); i += 16) {
+    if (s.size() - i < 16 && readable_end - (s.data() + i) < 16)
+      return i + invalid_value_char_portable(s.substr(i));
+    const uint8x16_t v = load16n(s.data() + i);
+    const uint8x16_t ctl = vbicq_u8(vcltq_u8(v, sp), vceqq_u8(v, tab));
+    std::uint64_t m = mask64(vorrq_u8(ctl, vceqq_u8(v, del)));
+    if (s.size() - i < 16)
+      m &= (std::uint64_t{1} << (4 * (s.size() - i))) - 1;
+    if (m)
+      return i + first(m);
+  }
+  return s.size();
+}
 
 inline std::size_t invalid_target_char_neon(std::string_view s) noexcept {
   const uint8x16_t lo = vdupq_n_u8(0x20), hi = vdupq_n_u8(0x7f);
@@ -215,6 +253,9 @@ inline std::size_t find_crlf(std::string_view d, std::size_t from) noexcept {
 inline std::size_t invalid_value_char(std::string_view s) noexcept {
   return invalid_value_char_neon(s);
 }
+inline std::size_t invalid_value_char(std::string_view s, const char* readable_end) noexcept {
+  return invalid_value_char_neon(s, readable_end);
+}
 inline std::size_t invalid_target_char(std::string_view s) noexcept {
   return invalid_target_char_neon(s);
 }
@@ -229,6 +270,9 @@ inline std::size_t find_crlf(std::string_view d, std::size_t from) noexcept {
 inline std::size_t invalid_value_char(std::string_view s) noexcept {
   return invalid_value_char_sse2(s);
 }
+inline std::size_t invalid_value_char(std::string_view s, const char* readable_end) noexcept {
+  return invalid_value_char_sse2(s, readable_end);
+}
 inline std::size_t invalid_target_char(std::string_view s) noexcept {
   return invalid_target_char_sse2(s);
 }
@@ -241,6 +285,9 @@ inline std::size_t find_crlf(std::string_view d, std::size_t from) noexcept {
   return find_crlf_portable(d, from);
 }
 inline std::size_t invalid_value_char(std::string_view s) noexcept {
+  return invalid_value_char_portable(s);
+}
+inline std::size_t invalid_value_char(std::string_view s, const char*) noexcept {
   return invalid_value_char_portable(s);
 }
 inline std::size_t invalid_target_char(std::string_view s) noexcept {

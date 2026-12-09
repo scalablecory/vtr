@@ -93,13 +93,22 @@ head_state head_parser::too_large(std::string_view head, const limits& lim) noex
 
 namespace {
 // RFC 9110 7.2: Host = uri-host [ ":" port ], uri-host a reg-name, IPv4 or IP literal.
-bool valid_host(std::string_view h) noexcept {
-  for (char c : h) {
-    const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                    std::string_view("-._~%!$&'()*+,;=:[]").find(c) != std::string_view::npos;
-    if (!ok)
-      return false;
+// A table, as for tchar: the search through the punctuation per character was a tenth of
+// the parse time (callgrind, 2026-12-09).
+struct host_table {
+  bool t[256];
+  constexpr host_table() noexcept : t{} {
+    for (int c = 0; c < 256; ++c)
+      t[c] = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+    for (char c : std::string_view("-._~%!$&'()*+,;=:[]"))
+      t[static_cast<unsigned char>(c)] = true;
   }
+};
+constexpr host_table host_chars{};
+bool valid_host(std::string_view h) noexcept {
+  for (char c : h)
+    if (!host_chars.t[static_cast<unsigned char>(c)])
+      return false;
   return true;
 }
 } // namespace
@@ -161,7 +170,8 @@ head_state head_parser::parse(std::string_view head, const limits& lim,
       return fail(400, "invalid field name");
     const std::string_view name = fl.substr(0, colon);
     const std::string_view raw = fl.substr(colon + 1);
-    if (detail::invalid_value_char(raw) != raw.size())
+    // The rest of the head follows the value, so the scan may read past it.
+    if (detail::invalid_value_char(raw, head.data() + head.size()) != raw.size())
       return fail(400, "invalid field value");
     const std::string_view value = trim_ows(raw);
     if (out.field_count >= lim.max_fields || out.field_count >= max_fields_storage)
@@ -522,7 +532,7 @@ head_state response_parser::parse(std::string_view head, const limits& lim, bool
       return fail("malformed field line");
     const std::string_view name = fl.substr(0, colon);
     const std::string_view raw = fl.substr(colon + 1);
-    if (detail::invalid_value_char(raw) != raw.size())
+    if (detail::invalid_value_char(raw, head.data() + head.size()) != raw.size())
       return fail("invalid field value");
     const std::string_view value = trim_ows(raw);
     if (out.field_count >= lim.max_fields || out.field_count >= max_fields_storage)

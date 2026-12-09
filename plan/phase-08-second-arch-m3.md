@@ -19,7 +19,9 @@ the owner's delegation of decisions for that session)
 - [ ] Decision 0030's comparisons on a quiet machine, published in
       `research/benchmarks/m2.md` (medians of 5, nginx installed: it needs root), and the
       HTTP head parser profiled against picohttpparser and llhttp (the smoke run had vtr
-      1.1 to 2.8 times slower).
+      1.1 to 2.8 times slower). Profiling done 2026-12-09 (http README: 4 to 19% faster,
+      ahead of llhttp on the minimal GET, 1.1 times its time on the others); the
+      comparison tables remain.
 - [ ] uring measurements on a quiet machine, adopting what pays: registered buffers,
       zero-copy send over a real NIC (loopback measured 120 times slower), and
       `IORING_OP_MSG_RING` against the eventfd doorbell for cross-core wakeups. With it,

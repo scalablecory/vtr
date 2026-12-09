@@ -123,6 +123,26 @@ stream: parse, handler, response, flush):
 | parse a 4 KiB head (57 fields) | | 4065 ns (5607 ns before) |
 | chunked decode, 64 KiB in 4 KiB chunks | 6868 ns | |
 
+Profiled 2026-12-09 against picohttpparser and llhttp (callgrind on
+`benchmarks/compare/http-parser`): a tenth of the parse was `valid_host` searching the
+punctuation for each character (now a table) and most of the field-value scan was its
+byte-by-byte tail, values being shorter than 16 bytes (now one masked load reading into
+the rest of the head). Instructions per parse fell 20%; under the machine lock at load
+1.0 (fastest of 3 runs, `collect.py`) the browser head went from 674.6 to 656.7 ns and the
+4 KiB head from 2862.4 to 2340.9 ns. In the comparison harness (median of 5, CPU 2):
+
+| Request | vtr before | vtr after | picohttpparser | llhttp |
+|---|---|---|---|---|
+| minimal GET, 37 B | 108.5 ns | 87.7 ns | 50.0 ns | 100.9 ns |
+| curl GET, 84 B | 221.1 ns | 185.6 ns | 83.9 ns | 168.0 ns |
+| browser GET, 521 B | 766.5 ns | 660.8 ns | 275.3 ns | 591.2 ns |
+| API POST, 261 B | 349.9 ns | 334.7 ns | 154.3 ns | 307.9 ns |
+
+What remains is validation the others skip or defer (picohttpparser checks no field
+syntax, Host or framing; llhttp no Host) and a second pass: the head's end is found first,
+then each line again; the remaining hot lines are per-byte table lookups (`valid_host`, the
+field-name scan).
+
 Prepared headers and sends per response (decision 0028), 2026-12-09, same machine, median
 of 5 per run, fastest of 3 runs, under the machine lock at a load average of 1.0 to 1.2;
 the scan and parse rows above were 6 to 15% faster at this load (301.7 and 376.1 ns for

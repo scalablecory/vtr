@@ -1309,6 +1309,10 @@ TEST_CASE("http: SIMD and portable scans agree, at every alignment and boundary"
       const std::string_view t = std::string_view(s).substr(from);
       CHECK_EQ(http::detail::invalid_value_char(t), http::detail::invalid_value_char_portable(t));
       CHECK_EQ(http::detail::invalid_target_char(t), http::detail::invalid_target_char_portable(t));
+      // A value followed by readable bytes (bad ones too, which must not count).
+      const std::string_view v = t.substr(0, next() % (t.size() + 1));
+      CHECK_EQ(http::detail::invalid_value_char(v, s.data() + s.size()),
+               http::detail::invalid_value_char_portable(v));
       ++compared;
     }
   }

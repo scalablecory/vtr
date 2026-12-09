@@ -25,6 +25,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         __builtin_trap();
       if (detail::invalid_target_char(t) != detail::invalid_target_char_portable(t))
         __builtin_trap();
+      // A value followed by readable bytes, which must not count.
+      for (std::size_t len = 0; len <= t.size() && len < 40; ++len)
+        if (detail::invalid_value_char(t.substr(0, len), s.data() + s.size()) !=
+            detail::invalid_value_char_portable(t.substr(0, len)))
+          __builtin_trap();
     }
   }
   // Whole input at once against byte at a time.

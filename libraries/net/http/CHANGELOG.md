@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Head parsing 4 to 19% faster (README, profiled against picohttpparser and llhttp): the
+  Host check is a table, and field values are scanned with one masked load for their last
+  part block instead of byte by byte (`detail::invalid_value_char(s, readable_end)`).
 - NEON versions of the head scans, selected on AArch64 (`VTR_HTTP_NO_SIMD` still forces
   portable); `http_scan_fuzz` compares whichever SIMD version the target selects.
 - The server refuses to send a status outside 100 to 599: a buffered or streamed handler
