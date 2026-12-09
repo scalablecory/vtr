@@ -12,5 +12,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   and CSS Color 4 gamut mapping; packed formats with round-to-even quantization;
   interpolation with CSS hue arcs; bulk transforms.
 - Video signals (`signal.hpp`): Y'CbCr for BT.601 (525 and 625), BT.709, BT.2020 NCL and
-  sYCC; 8- to 16-bit codes in narrow or full range.
+  sYCC; 8- to 16-bit codes in narrow or full range; display-referred (BT.1886)
+  `rec709_display`, `rec2020_display` and their Y'CbCr.
 - HDR (`hdr.hpp`): BT.2100 PQ and HLG, `rec2100_pq` and `rec2100_hlg`, the HLG OOTF.
+- Per-space nominal ranges (`rgb_max`, `unit_rgb_space`) for gamut tests, clipping,
+  gamut mapping and pixel formats.
