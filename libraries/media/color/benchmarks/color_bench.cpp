@@ -1,5 +1,6 @@
 // Per-pixel cost of the common conversions (decision 0033: arithmetic in double through
 // fmath). Written on the color branch; numbers to be taken on an idle machine.
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -95,6 +96,29 @@ BENCHMARK("color: encode b8g8r8x8 + store", n) {
     vtr::bench::do_not_optimize(px);
     x = next(x);
   }
+}
+
+BENCHMARK("color: ycbcr_bt709 10-bit narrow -> srgb (dequantize, matrix, decode, encode)", n) {
+  std::array<std::uint16_t, 3> d{500, 480, 560};
+  float s = 0;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    vtr::bench::do_not_optimize(d);
+    const auto y = c::dequantize_signal<10, c::signal_range::narrow, c::ycbcr_bt709>(d);
+    s += c::convert<c::srgb>(y)[1];
+    d[0] = static_cast<std::uint16_t>(d[0] < 900 ? d[0] + 3 : 100);
+  }
+  vtr::bench::do_not_optimize(s);
+}
+
+BENCHMARK("color: sycc 8-bit full <- srgb (matrix, quantize)", n) {
+  f x{0.2f, 0.4f, 0.6f};
+  std::uint32_t s = 0;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    vtr::bench::do_not_optimize(x);
+    s += c::quantize_signal<8, c::signal_range::full>(c::convert<c::sycc>(x))[2];
+    x = next(x);
+  }
+  vtr::bench::do_not_optimize(s);
 }
 
 VTR_BENCH_MAIN

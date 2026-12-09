@@ -123,3 +123,37 @@ for m in (SRGB, P3, R2020):
 print('// Bradford D65 -> D50')
 b = bradford(D65, D50)
 show('bradford', [b[i, j] for i in range(3) for j in range(3)])
+
+
+# Y'CbCr, by the standards' own equations (not a matrix inverse).
+def ycbcr_from_rgb(rgb, kr, kb):
+    r, g, b = (mpf(x) for x in rgb)
+    kr, kb = mpf(kr), mpf(kb)
+    y = kr * r + (1 - kr - kb) * g + kb * b
+    return [y, (b - y) / (2 * (1 - kb)), (r - y) / (2 * (1 - kr))]
+
+
+def rgb_from_ycbcr(v, kr, kb):
+    y, cb, cr = (mpf(x) for x in v)
+    kr, kb = mpf(kr), mpf(kb)
+    r = y + 2 * (1 - kr) * cr
+    b = y + 2 * (1 - kb) * cb
+    return [r, (y - kr * r - kb * b) / (1 - kr - kb), b]
+
+
+def bt709_decode(v):
+    v = mpf(v)
+    a = abs(v)
+    lin = a / mpf('4.5') if a < mpf('4.5') * mpf('0.018') else ((a + mpf('0.099')) / mpf('1.099')) ** (1 / mpf('0.45'))
+    return lin if v >= 0 else -lin
+
+
+print('// ycbcr_bt709 and ycbcr_bt2020 of the samples (as R\'G\'B\')')
+for name, s in samples:
+    print('// %s %s' % (name, s))
+    show('ycbcr709', ycbcr_from_rgb(s, '0.2126', '0.0722'))
+    show('ycbcr2020', ycbcr_from_rgb(s, '0.2627', '0.0593'))
+print('// ycbcr_bt709 (0.5, 0.1, -0.05) -> srgb (same primaries and white)')
+show('srgb', [srgb_encode(bt709_decode(x)) for x in rgb_from_ycbcr(['0.5', '0.1', '-0.05'], '0.2126', '0.0722')])
+print('// luma_from_primaries<srgb_definition> (Kr, Kb)')
+show('luma709', [SRGB[1, 0], SRGB[1, 2]])

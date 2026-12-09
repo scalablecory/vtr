@@ -257,6 +257,10 @@ TEST_CASE("color: every space round-trips through every other") {
     REQUIRE(ok(back(c::luv<c::d65>{})));
     REQUIRE(ok(back(c::oklab{})));
     REQUIRE(ok(back(c::oklch{})));
+    REQUIRE(ok(back(c::sycc{})));
+    REQUIRE(ok(back(c::ycbcr_bt709{})));
+    REQUIRE(ok(back(c::ycbcr_bt2020{})));
+    REQUIRE(ok(back(c::ycbcr_bt601_525{})));
     // Through another white and back, with the same adaptation both ways.
     REQUIRE(ok(c::convert<c::srgb>(c::convert<c::lch<c::d50>>(s, c::cat16{}), c::cat16{})));
   }
@@ -284,6 +288,191 @@ TEST_CASE("color: plans fuse consecutive matrices and stop at the common space")
   static_assert(!c::convertible<c::acescg, c::srgb>);
   static_assert(c::convertible<c::rec2020, c::oklch>);
   static_assert(c::convertible<c::lab<c::d50>, c::luv<c::d50>>);
+  // Y'CbCr: one matrix to its R'G'B'; between two coefficient sets on the same R'G'B',
+  // one fused matrix.
+  static_assert(c::plan_length<c::ycbcr_bt709, c::rec709> == 1);
+  static_assert(c::plan_length<c::ycbcr_bt709, c::ycbcr<c::rec709, c::bt601_luma>> == 1);
+  static_assert(c::plan_length<c::sycc, c::srgb> == 1);
+  static_assert(c::plan_length<c::ycbcr_bt709, c::srgb> == 4); // matrix, decode, matrix, encode
+}
+
+namespace {
+struct illuminant_c {
+  static constexpr c::chromaticity xy{0.310, 0.316};
+};
+struct ntsc_1953 {
+  static constexpr c::chromaticity red{0.67, 0.33}, green{0.21, 0.71}, blue{0.14, 0.08};
+  using white = illuminant_c;
+  using transfer = c::bt709_transfer;
+};
+} // namespace
+
+TEST_CASE("color: Y'CbCr matches the reference and the standards' equations") {
+  // tests/reference.py: R'G'B' samples as Y'CbCr, BT.709 and BT.2020 coefficients.
+  struct row {
+    std::array<double, 3> rgb, y709, y2020;
+  };
+  const row rows[] = {
+      {{1, 0, 0}, {0.2126, -0.11457210605733994, 0.5}, {0.2627, -0.13963006271925162, 0.5}},
+      {{0, 1, 0},
+       {0.7152, -0.38542789394266006, -0.45415290830581661},
+       {0.678, -0.36036993728074838, -0.45978570459785705}},
+      {{0, 0, 1}, {0.0722, 0.5, -0.045847091694183388}, {0.0593, 0.5, -0.040214295402142954}},
+      {{0.9, 0.6, 0.2},
+       {0.6349, -0.23437163181720198, 0.16833883667767336},
+       {0.65509, -0.24188901881577549, 0.16608571816085718}},
+      {{0.5, 0.5, 0.5}, {0.5, 0, 0}, {0.5, 0, 0}},
+      {{0.02, 0.01, 0.03},
+       {0.01357, 0.0088542789394266006, 0.0040830581661163322},
+       {0.013813, 0.0086036993728074838, 0.0041957140919571409}},
+      {{1.2, -0.1, 0.5},
+       {0.2197, 0.15105626212545807, 0.62249174498348997},
+       {0.27709, 0.11848091846497289, 0.62587142275871423}},
+  };
+  for (const row& w : rows) {
+    const c::color<c::rec709, double> r709{w.rgb[0], w.rgb[1], w.rgb[2]};
+    const c::color<c::rec2020, double> r2020{w.rgb[0], w.rgb[1], w.rgb[2]};
+    CHECK(near(c::convert<c::ycbcr_bt709>(r709), w.y709, 1e-15));
+    CHECK(near(c::convert<c::ycbcr_bt2020>(r2020), w.y2020, 1e-15));
+    CHECK(near(c::convert<c::rec709>(c::color<c::ycbcr_bt709, double>{w.y709}), w.rgb, 1e-15));
+  }
+  // Across systems: BT.709 Y'CbCr to sRGB is the BT.709 inverse OETF, then the sRGB OETF
+  // (same primaries and white).
+  CHECK(near(c::convert<c::srgb>(c::color<c::ycbcr_bt709, double>{0.5, 0.1, -0.05}),
+             {0.47287704673275067, 0.55080215839874921, 0.7171883854320645}, 1e-14));
+  // Coefficients derived from the primaries; the standard prints them to four digits.
+  CHECK(near(c::luma_from_primaries<c::srgb_definition>::kr, 0.21263900587151036, 1e-15));
+  CHECK(near(c::luma_from_primaries<c::srgb_definition>::kb, 0.072192315360733715, 1e-15));
+  CHECK(near(c::luma_from_primaries<c::rec2020_definition>::kr, 0.2627, 1e-4));
+  // BT.601's 0.299, 0.114 come from the 1953 NTSC primaries and illuminant C, not from
+  // the SMPTE C or EBU primaries its signals are actually made with (Kr 0.212 there).
+  CHECK(near(c::luma_from_primaries<ntsc_1953>::kr, 0.299, 2e-3));
+  CHECK(near(c::luma_from_primaries<ntsc_1953>::kb, 0.114, 2e-3));
+  CHECK(near(c::luma_from_primaries<c::bt601_525_definition>::kr, 0.2124, 1e-3));
+  // White and black are Y' = 1 and 0 with no chroma, for every coefficient set.
+  const auto gray = [](auto space, double v) {
+    using S = decltype(space);
+    const auto y = c::convert<S>(c::color<typename S::parent, double>{v, v, v});
+    return near(y, {v, 0, 0}, 1e-15);
+  };
+  CHECK(gray(c::sycc{}, 1));
+  CHECK(gray(c::ycbcr_bt709{}, 1));
+  CHECK(gray(c::ycbcr_bt2020{}, 1));
+  CHECK(gray(c::ycbcr_bt601_625{}, 0));
+}
+
+namespace {
+using codes = std::array<std::uint16_t, 3>;
+
+bool same_codes(const codes& got, const codes& want) {
+  const bool ok = got == want;
+  if (!ok)
+    std::printf("  got %u %u %u want %u %u %u\n", got[0], got[1], got[2], want[0], want[1],
+                want[2]);
+  return ok;
+}
+#define CHECK_CODES(...) CHECK(same_codes(__VA_ARGS__))
+#define REQUIRE_CODES(...) REQUIRE(same_codes(__VA_ARGS__))
+
+template <unsigned Bits, c::signal_range R, class S>
+codes bar(double r, double g, double b) {
+  const auto y = c::convert<S>(c::color<typename S::parent, double>{r, g, b});
+  return c::quantize_signal<Bits, R>(y);
+}
+} // namespace
+
+TEST_CASE("color: signal codes match the published colour bars") {
+  using enum c::signal_range;
+  // 100% bars, 8-bit narrow range, BT.601 (white, yellow, cyan, green, magenta, red, blue,
+  // black).
+  using y601 = c::ycbcr_bt601_525;
+  CHECK_CODES(bar<8, narrow, y601>(1, 1, 1), (codes{235, 128, 128}));
+  CHECK_CODES(bar<8, narrow, y601>(1, 1, 0), (codes{210, 16, 146}));
+  CHECK_CODES(bar<8, narrow, y601>(0, 1, 1), (codes{170, 166, 16}));
+  CHECK_CODES(bar<8, narrow, y601>(0, 1, 0), (codes{145, 54, 34}));
+  CHECK_CODES(bar<8, narrow, y601>(1, 0, 1), (codes{106, 202, 222}));
+  CHECK_CODES(bar<8, narrow, y601>(1, 0, 0), (codes{81, 90, 240}));
+  CHECK_CODES(bar<8, narrow, y601>(0, 0, 1), (codes{41, 240, 110}));
+  CHECK_CODES(bar<8, narrow, y601>(0, 0, 0), (codes{16, 128, 128}));
+  // SMPTE RP 219 (BT.709), 100% bars at 8 and 10 bits.
+  using y709 = c::ycbcr_bt709;
+  CHECK_CODES(bar<8, narrow, y709>(1, 1, 0), (codes{219, 16, 138}));
+  CHECK_CODES(bar<8, narrow, y709>(0, 1, 1), (codes{188, 154, 16}));
+  CHECK_CODES(bar<8, narrow, y709>(0, 1, 0), (codes{173, 42, 26}));
+  CHECK_CODES(bar<8, narrow, y709>(1, 0, 1), (codes{78, 214, 230}));
+  CHECK_CODES(bar<8, narrow, y709>(1, 0, 0), (codes{63, 102, 240}));
+  CHECK_CODES(bar<8, narrow, y709>(0, 0, 1), (codes{32, 240, 118}));
+  CHECK_CODES(bar<10, narrow, y709>(1, 1, 1), (codes{940, 512, 512}));
+  CHECK_CODES(bar<10, narrow, y709>(1, 1, 0), (codes{877, 64, 553}));
+  CHECK_CODES(bar<10, narrow, y709>(0, 1, 1), (codes{754, 615, 64}));
+  CHECK_CODES(bar<10, narrow, y709>(0, 1, 0), (codes{691, 167, 105}));
+  CHECK_CODES(bar<10, narrow, y709>(1, 0, 1), (codes{313, 857, 919}));
+  CHECK_CODES(bar<10, narrow, y709>(1, 0, 0), (codes{250, 409, 960}));
+  CHECK_CODES(bar<10, narrow, y709>(0, 0, 1), (codes{127, 960, 471}));
+  CHECK_CODES(bar<10, narrow, y709>(0, 0, 0), (codes{64, 512, 512}));
+  // JFIF / sYCC full range: red is Y 76, Cb 85, Cr 255 (255.5, clipped).
+  CHECK_CODES(bar<8, full, c::sycc>(1, 0, 0), (codes{76, 85, 255}));
+  CHECK_CODES(bar<8, full, c::sycc>(1, 1, 1), (codes{255, 128, 128}));
+  CHECK_CODES(bar<8, full, c::sycc>(0, 0, 0), (codes{0, 128, 128}));
+  // BT.2100 full range, 10 bits: chroma zero is 512.
+  CHECK_CODES(bar<10, full, c::ycbcr_bt2020>(0.5, 0.5, 0.5), (codes{512, 512, 512}));
+  // Narrow-range R'G'B'.
+  CHECK_CODES(c::quantize_signal<8, narrow>(c::color<c::rec709, double>{1, 0.5, 0}),
+              (codes{235, 126, 16}));
+  CHECK_CODES(c::quantize_signal<12, narrow>(c::color<c::rec709, double>{1, 0, 0}),
+              (codes{3760, 256, 256}));
+}
+
+TEST_CASE("color: signal codes round-trip, clip to the carried range and never round twice") {
+  using enum c::signal_range;
+  using Y = c::ycbcr_bt709;
+  // Every 8-bit code a narrow-range signal may carry (1 to 254, footroom and headroom
+  // included) and every full-range code survives dequantize then quantize.
+  for (std::uint16_t d = 0; d < 256; ++d) {
+    const codes in{d, d, d};
+    const codes narrow_want{std::uint16_t(d == 0     ? 1
+                                          : d == 255 ? 254
+                                                     : d),
+                            std::uint16_t(d == 0     ? 1
+                                          : d == 255 ? 254
+                                                     : d),
+                            std::uint16_t(d == 0     ? 1
+                                          : d == 255 ? 254
+                                                     : d)};
+    REQUIRE_CODES(c::quantize_signal<8, narrow>(c::dequantize_signal<8, narrow, Y, double>(in)),
+                  narrow_want);
+    REQUIRE_CODES(c::quantize_signal<8, full>(c::dequantize_signal<8, full, Y, double>(in)), in);
+    REQUIRE_CODES(c::quantize_signal<8, full>(c::dequantize_signal<8, full, Y, float>(in)), in);
+  }
+  for (std::uint16_t d = 4; d < 1020; ++d) {
+    const codes in{d, d, d};
+    REQUIRE_CODES(c::quantize_signal<10, narrow>(c::dequantize_signal<10, narrow, Y, float>(in)),
+                  in);
+  }
+  for (std::uint32_t d = 0; d < 65536; d += 7) {
+    const auto v = static_cast<std::uint16_t>(d);
+    const codes in{v, v, v};
+    REQUIRE_CODES(c::quantize_signal<16, full>(c::dequantize_signal<16, full, Y, double>(in)), in);
+  }
+  // Values outside the nominal range decode outside it: footroom and headroom are kept.
+  const auto super = c::dequantize_signal<8, narrow, Y, double>(codes{254, 1, 254});
+  CHECK(super[0] > 1);
+  CHECK(super[1] < -0.5);
+  CHECK(super[2] > 0.5);
+  // Clipping: far outside, NaN.
+  const double nan = std::nan("");
+  CHECK_CODES(c::quantize_signal<8, narrow>(c::color<Y, double>{5, -3, 3}), (codes{254, 1, 254}));
+  CHECK_CODES(c::quantize_signal<10, narrow>(c::color<Y, double>{-1, 1, -1}), (codes{4, 1019, 4}));
+  CHECK_CODES(c::quantize_signal<8, full>(c::color<Y, double>{2, -1, 1}), (codes{255, 0, 255}));
+  CHECK_CODES(c::quantize_signal<8, narrow>(c::color<Y, double>{nan, nan, nan}),
+              (codes{16, 128, 128}));
+  CHECK_CODES(c::quantize_signal<8, full>(c::color<c::srgb, double>{nan, 0, 1}),
+              (codes{0, 0, 255}));
+  // Round half up, at the exact half: E' = 0.5/219 is code 16.5 -> 17; just below, 16.
+  CHECK_EQ((c::quantize_signal<8, narrow>(c::color<Y, double>{0.5 / 219, 0, 0})[0]), 17);
+  CHECK_EQ((c::quantize_signal<8, narrow>(c::color<Y, double>{0.4999 / 219, 0, 0})[0]), 16);
+  // In constant evaluation too.
+  static_assert(c::quantize_signal<8, narrow>(c::color<Y, double>{1, 0, 0})[0] == 235);
 }
 
 TEST_CASE("color: chromatic adaptation maps white to white and matches the reference") {

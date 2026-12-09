@@ -36,6 +36,12 @@ auto px  = c::encode<c::b8g8r8x8>(c::gamut_map<c::srgb>(c::color<c::display_p3>{
   `r10g10b10a2`; `encode`, `decode`, `decode_alpha`, `store`, `load`, `encode_row`,
   `decode_row`; `quantize_unorm`, `dequantize_unorm`.
 - `interpolate.hpp`: `mix` (component-wise, or with a `hue_arc` in polar spaces).
+- `signal.hpp` (video): `ycbcr<Rgb, K>` over an encoded R'G'B' space, luma coefficients
+  `bt601_luma`, `bt709_luma`, `bt2020_luma`, `luma_from_primaries<D>`; R'G'B' spaces
+  `bt601_625`, `bt601_525`; aliases `ycbcr_bt601_625`, `ycbcr_bt601_525`, `ycbcr_bt709`,
+  `ycbcr_bt2020`, `sycc` (JPEG/JFIF); `quantize_signal<Bits, signal_range>` and
+  `dequantize_signal` (8 to 16 bits, narrow or full range); concepts `ycbcr_space`,
+  `signal_space`.
 
 How conversion works: every space names a parent and one step to it (a matrix, or a
 pair of functions); the roots are `xyz<W>`. `convert<Dst>` climbs from the source to the
@@ -56,9 +62,9 @@ Untrusted input: none (numbers, not bytes; `load` and `decode` accept every bit 
 Footprint gate: `color_footprint`
 
 ## Not supported
-Runtime descriptors and processors (ICC profiles, measured displays); Y'CbCr, Y'PbPr and
-narrow-range video signals, chroma siting; HDR transfers (PQ, HLG) and absolute
-luminance; color appearance models (CIECAM02, CAM16 beyond its adaptation matrix);
+Runtime descriptors and processors (ICC profiles, measured displays); constant-luminance
+Y'CbCr (BT.2020 CL) and ICtCp; chroma subsampling and siting (signals are 4:4:4); HDR
+transfers (PQ, HLG) and absolute luminance; color appearance models (CIECAM02, CAM16 beyond its adaptation matrix);
 spectral data; alpha as part of a color (formats take it separately) and premultiplied
 alpha; SIMD or float-only fast paths; floating-point pixel formats (half floats).
 
@@ -88,6 +94,14 @@ output is too short.
 - **Hue at zero chroma is 0, not missing.** Conversions to LCh and Oklch give hue 0
   for an achromatic color; `mix` treats only NaN as a missing hue, so set the hue of an
   achromatic endpoint to NaN to interpolate as CSS does.
+- **BT.601's luma coefficients do not match its own primaries.** 0.299 and 0.114 come
+  from the 1953 NTSC primaries and illuminant C; SMPTE C and EBU material has Kr near
+  0.212. Interoperable signals use the printed values (`bt601_luma`), so Y' is not the
+  luminance of those primaries; `luma_from_primaries<D>` gives the derived ones.
+- **Y'CbCr is a signal, not a perceptual space.** It is a matrix over gamma-encoded
+  values: averaging or subsampling its chroma is not the same as doing so in light.
+- **Narrow-range codes outside 16-235 (16-240 chroma) decode outside [0, 1].** That
+  keeps footroom and headroom; `clip` before treating them as display values.
 
 ## Verification
 `tests/color_test.cpp` (`color_test`):
@@ -106,7 +120,12 @@ output is too short.
   decodes and re-encodes to itself; byte order; short buffers refused;
 - gamut mapping: results in gamut, lightness within a JND, never further than clipping
   plus a JND, white and black ends, and termination on infinite and NaN chroma;
-- CSS hue arcs, wrapped hues and missing hues.
+- CSS hue arcs, wrapped hues and missing hues;
+- Y'CbCr: BT.709 and BT.2020 values against the reference (the standards' equations,
+  not a matrix inverse), the published colour bars (BT.601 8-bit, SMPTE RP 219 BT.709
+  8- and 10-bit, JFIF full range), BT.601's coefficients derived from the 1953 NTSC
+  primaries; every 8-bit code, every 10-bit narrow code and every seventh 16-bit code
+  round-trips; timing codes excluded; NaN; ties rounded up.
 
 ## Performance
 `benchmarks/color_bench.cpp` (`color_bench`): written, not yet run (the branch's

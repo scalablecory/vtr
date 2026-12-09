@@ -11,3 +11,5 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   CAT02, CAT16, von Kries, XYZ scaling); Delta E 76, 94, 2000 and OK; clip, in_gamut
   and CSS Color 4 gamut mapping; packed formats with round-to-even quantization;
   interpolation with CSS hue arcs; bulk transforms.
+- Video signals (`signal.hpp`): Y'CbCr for BT.601 (525 and 625), BT.709, BT.2020 NCL and
+  sYCC; 8- to 16-bit codes in narrow or full range.

@@ -6,4 +6,5 @@
 #include <vtr/color/format.hpp>
 #include <vtr/color/gamut.hpp>
 #include <vtr/color/interpolate.hpp>
+#include <vtr/color/signal.hpp>
 #include <vtr/color/space.hpp>

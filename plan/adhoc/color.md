@@ -66,7 +66,11 @@ GOP's common format).
       READMEs.
 - [ ] Adversarial review (fresh session).
 - [ ] Signal layer: Y'CbCr / Y'PbPr matrices (BT.601, BT.709, BT.2020 NCL), full and
-      narrow range quantization.
+      narrow range quantization. Partial: implemented (`signal.hpp`) and tested against
+      the reference and the published colour bars (BT.601, SMPTE RP 219 at 8 and 10
+      bits, JFIF), code round trips exhaustive at 8 and 10 bits, `tools/check.py gate
+      color` passes; benchmarks written, not run (the gate's smoke run only);
+      adversarial review not run. Chroma subsampling and siting out of scope (4:4:4).
 - [ ] HDR: PQ and HLG (BT.2100), absolute luminance context.
 
 Later (in this order):
@@ -112,3 +116,9 @@ Decided:
   (another agent session is using the machine).
 - 2026-12-09: the owner delegated the open questions ("You make the decisions this
   session"): area `media`; next the signal layer, then HDR.
+- 2026-12-09: signal layer. `ycbcr<Rgb, K>` is a space over the encoded R'G'B' with one
+  matrix, so the planner fuses it (two coefficient sets over one R'G'B' convert by one
+  matrix). Found: BT.601's 0.299/0.114 derive from the 1953 NTSC primaries and
+  illuminant C, not from the SMPTE C or EBU primaries its signals use (Kr 0.212 there);
+  documented as a hazard, the printed values kept. Every published colour bar matched on
+  the first run.

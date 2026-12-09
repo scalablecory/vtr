@@ -262,7 +262,7 @@ struct acescg_definition {
 // Space tags. Each has `parent` (void for a root) and either a linear step
 // `to_parent_matrix` or a pair `to_parent` / `from_parent`.
 
-enum class model { rgb, xyz, xyy, lab, lch, luv, oklab, oklch, internal };
+enum class model { rgb, xyz, xyy, lab, lch, luv, oklab, oklch, ycbcr, internal };
 
 template <white_point W>
 struct xyz {
