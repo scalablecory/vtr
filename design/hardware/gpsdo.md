@@ -164,7 +164,7 @@ scaling, plus the steering applied.
 |---|---|---|
 | Numbers | `wide` (core) | `Int`, `UInt`, exact rationals |
 | Numbers | `linalg` (core) | fixed-size matrices, UD and Cholesky factorizations, triangular solves (double) |
-| Time representation | `timebase` | Q64.64 TAI time, NTP64 with eras, PTP timestamps and correction field, counter extension, exact affine clock maps (inverse, compose, piecewise-continuous), NCO with error-free accumulation, monotonic slewing, TAI/UTC/GPS with leap seconds |
+| Time representation | `timebase` | Q64.64 TAI time; the generic pieces of protocol formats (binary fixed point, decimal units with a binary remainder, unwrapping truncated values; the NTP and PTP formats themselves go in the `ntp` and `ptp` libraries); counter extension, exact affine clock maps (inverse, compose, piecewise-continuous), NCO with error-free accumulation, monotonic slewing, TAI/UTC/GPS with leap seconds |
 | Robust statistics | `robust` | exact moments and covariance, rolling median, MAD, Hampel filter, P2 quantiles, CUSUM, normalized innovation test |
 | Characterization | `stability` | ADEV family, Total, Theo, MTIE, TIE, GCODEV, DAVAR, holdover simulation, confidence intervals (EDF, chi-squared), three-cornered hat, power-law noise fit |
 | Estimation | `estimation` | exact regression (regular and irregular, weighted, windowed), RLS, UD Kalman filter, clock models (2- and 3-state, q-parameters), alpha-beta-gamma |

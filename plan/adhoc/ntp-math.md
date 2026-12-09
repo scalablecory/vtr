@@ -53,8 +53,12 @@ Roadmap overlap (for the owner to decide at merge; nothing in `PLAN.md` changed)
       Partial: LDL^T, Cholesky, UD, Householder least squares and NNLS implemented and
       tested (`linalg_test`, NNLS against enumeration), gates pass; adversarial review
       not run.
-- [ ] `timebase`: Q64.64 TAI time, NTP and PTP formats, counter extension, affine clock
-      maps, NCO, slewing, leap seconds.
+- [ ] `timebase`: Q64.64 TAI time, generic fixed-point and wrap facilities, counter
+      extension, affine clock maps, NCO, slewing, leap seconds. Partial: implemented and
+      tested (`timebase_test`), gates pass; adversarial review not run. The NTP and PTP
+      formats themselves are not here (owner, 2026-12-08: they belong in the `ntp` and
+      `ptp` libraries); `fixed.hpp` has what they need (32.32 is `to_binary_fixed<32>`,
+      eras are `unwrap`, PTP's ns + 2^-16 ns is `split_decimal(.., 1e9, 16)`).
 - [ ] `robust`: exact moments, rolling median and MAD, Hampel, P2 quantiles, CUSUM, NIS.
 - [ ] `estimation`: exact and irregular regression, RLS, UD Kalman, clock models and
       q-parameter fit, alpha-beta-gamma.
@@ -81,6 +85,10 @@ Roadmap overlap (for the owner to decide at merge; nothing in `PLAN.md` changed)
   listing its tests; `test` and `gate` reconfigure once when a test or component was
   added since the last configure.
 - This process (`plan/adhoc/`) and its pointer in `CLAUDE.md`.
+- `tools/testing`: `CHECK_EQ` compares inside one function call instead of binding its
+  operands to `auto&&` locals, which left references into temporaries
+  (`CHECK_EQ(*f(), x)`) dangling; ASan caught it twice on this branch. All 161 linux-gcc
+  tests pass with the change.
 
 ## Proposed next work
 From the review of the GPSDO proposal, in order:
@@ -152,6 +160,10 @@ recorded in decision 0032 and the log.
   and NaN for nu ~ 0.01 (quantiles below the double range); fixed with the zeta series
   about 2, the Stirling-error prefactor, rtsafe-style iteration in log x, and an
   explicit zero below 2^-1073.
+- 2026-12-08: `timebase` built. The owner asked that NTP and PTP timestamp formats live
+  in the protocol libraries, with only the generic facilities here; the format code was
+  replaced by `fixed.hpp` (binary fixed point, decimal split, scaled counts, unwrap) and
+  the same cases are tested through it.
 - 2026-12-08: the owner set this up as an ad-hoc branch outside the roadmap: the phase 7
   and phase 13 edits and the `PLAN.md` status changes were taken back out, and this
   document and the process in `plan/adhoc/README.md` were added.

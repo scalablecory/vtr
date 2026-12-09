@@ -65,17 +65,23 @@ int run_all(std::string_view filter, bool list_only) noexcept;
     }                                                                                              \
   } while (0)
 
+// Both operands are arguments of one call, so temporaries they refer into (*expected,
+// .front() of a returned container) live until the comparison and the report are done.
+// (Binding them to auto&& locals first left such references dangling.)
 #define CHECK_EQ(a, b)                                                                             \
-  do {                                                                                             \
-    auto&& vtr_a_ = (a);                                                                           \
-    auto&& vtr_b_ = (b);                                                                           \
-    if (!(vtr_a_ == vtr_b_)) {                                                                     \
-      ::vtr::testing::report_failure(#a " == " #b, std::source_location::current());               \
-      ::vtr::testing::detail_print_pair(vtr_a_, vtr_b_);                                           \
-    }                                                                                              \
-  } while (0)
+  ::vtr::testing::detail_check_eq((a), (b), #a " == " #b, std::source_location::current())
 
 namespace vtr::testing {
+template <class A, class B>
+void detail_print_pair(const A& a, const B& b) noexcept;
+
+template <class A, class B>
+void detail_check_eq(const A& a, const B& b, const char* expr, std::source_location loc) noexcept {
+  if (!(a == b)) {
+    report_failure(expr, loc);
+    detail_print_pair(a, b);
+  }
+}
 template <class A, class B>
 void detail_print_pair(const A& a, const B& b) noexcept {
   if constexpr (requires {
