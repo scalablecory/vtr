@@ -1,0 +1,26 @@
+#!/bin/sh
+# Runs a reference generator with the pinned environment from setup.sh; without it, with
+# the system python3, after checking that it has the pinned versions (decision 0034).
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+venv=${VTR_REFERENCE_VENV:-$HOME/.cache/vtr/reference-venv}
+if [ -x "$venv/bin/python" ]; then
+  exec "$venv/bin/python" "$@"
+fi
+python3 - "$here/requirements.txt" <<'EOF' || { echo "run tools/reference/setup.sh first" >&2; exit 1; }
+import importlib, sys
+for line in open(sys.argv[1]):
+    line = line.split('#')[0].strip()
+    if not line:
+        continue
+    name, want = line.split('==')
+    # The module's own version: distribution packages may carry no metadata version
+    # (Ubuntu's python3-mpmath reports 0.0.0).
+    try:
+        have = getattr(importlib.import_module(name), '__version__', '?')
+    except ImportError:
+        sys.exit('%s not installed (want %s)' % (name, want))
+    if have != want:
+        sys.exit('%s %s installed, %s pinned' % (name, have, want))
+EOF
+exec python3 "$@"

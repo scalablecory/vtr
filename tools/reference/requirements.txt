@@ -1,0 +1,4 @@
+# Reference generators for tests (decision 0034): Python packages the `tests/reference.py`
+# scripts import, pinned. Installed by tools/reference/setup.sh into a virtual environment;
+# never imported by a build or a test at run time (the generated tables are committed).
+mpmath==1.2.1

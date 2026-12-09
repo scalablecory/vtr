@@ -115,9 +115,10 @@ From the 2026-12-09 review (`plan/reviews/2026-12-09-s4-s6.md`; ids are its find
       stepping backwards.
 - [ ] `m1_sim_exhausted` under ASan takes 695 s of its 900 s timeout (L5.16): split it per
       resource or shorten its runs.
-- [ ] A reference-tool environment for tests' reference generators (L5.2): mpmath and
+- [x] A reference-tool environment for tests' reference generators (L5.2): mpmath and
       allantools pinned in `tools/reference/requirements.txt` with a setup script, and a
-      decision record for them as development tools.
+      decision record for them as development tools. Decision 0034: mpmath pinned;
+      allantools not, as no generator imports it (0031's reference is exact).
 
 Driver foundations, before the AArch64 drivers are written. They come from the Raspberry
 Pi inventory (phase 13b) and serve every later driver:
