@@ -4,7 +4,7 @@
 - Started: 2026-12-09, from e2c047c (the `ntp-math` branch head: `main` was mid-merge of
   `ntp-math`, and this branch uses its `fmath` and the ad-hoc process); rebased onto
   `main` 4676e14 on 2026-12-09, after `ntp-math` landed
-- Worktree: ~/.worktrees/vtr/color
+- Worktree: ~/.worktrees/vtr/color (removed with its branch, 2026-12-09)
 
 ## Request
 2026-12-09: "Create an ad-hoc plan and worktree using git-cow. In this session, you will

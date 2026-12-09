@@ -1,8 +1,9 @@
 # ntp-math: exact clock arithmetic, stability estimators and clock estimation
 
-- Status: active
+- Status: merged (82268a9, 2026-12-09); 13 work items still open (partial or not
+  started, below)
 - Started: 2026-12-08, from c255261
-- Worktree: ~/.worktrees/vtr/ntp-math
+- Worktree: ~/.worktrees/vtr/ntp-math (removed with its branch, 2026-12-09)
 
 ## Request
 2026-12-08: "Create a new worktree using git-cow. In it and this session, we will build
@@ -215,3 +216,5 @@ recorded in decision 0032 and the log.
   `apply`'s rounding to 2^-64 s), against its documented contract; the test had
   tolerated it. Fixed, and the test now requires the round trip. Every other stage
   passed.
+- 2026-12-09: merged into `main` as 82268a9 (status recorded afterwards, from the color
+  session); the worktree and branch were removed. The open items above stay open.
