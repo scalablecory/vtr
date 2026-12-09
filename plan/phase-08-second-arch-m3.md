@@ -105,8 +105,10 @@ From the 2026-12-09 review (`plan/reviews/2026-12-09-s4-s6.md`; ids are its find
       target, include directory and namespace differ (`async-io`, `executor`,
       `simulation`, `netstack`, the three `hal/linux` ones) and on `core/time` beside the
       `time` area: rename, or keep with `tools/check.py list` as the index.
-- [ ] Decision status in one place (C-O7): the decision record and its index; READMEs,
-      CHANGELOGs and the plan cite the decision without repeating its status.
+- [x] Decision status in one place (C-O7): the decision record and its index; READMEs,
+      CHANGELOGs and the plan cite the decision without repeating its status. The rule
+      is in `plan/rules.md`; the one README repeating a (stale) status fixed; every
+      record's status agrees with the index (checked 2026-12-09).
 - [ ] Simulated twins (C-I1) for `sntp-tool`, `reverse-proxy`, `hosted-http-client` and
       `multicore-http`, and cross-component tests in the simulator (C-I2): the HTTP
       client against the server over the native stack with loss and reordering; the

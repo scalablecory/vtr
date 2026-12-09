@@ -49,7 +49,7 @@ None known. Counters are read without synchronization, which is exact on one cor
 
 - Tracing, histograms and rates (later; the architecture's observability section).
 - Atomic or shared counters: each core reports its own and `accumulate` sums the lists
-  (decision 0029, proposed, keeps per-core state unshared).
+  (decision 0029 keeps per-core state unshared).
 - A registry or discovery of counters at run time: compositions list what they report.
 
 ## Verification

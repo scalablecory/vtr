@@ -18,7 +18,11 @@ phase delivers:
   considered settled until it has a Linux implementation, a no-OS implementation and a
   simulated one, all passing the same contract test suite. An abstraction with one
   implementation is a guess.
-- Every decision it forced is recorded under `design/decisions/`.
+- Every decision it forced is recorded under `design/decisions/`. A decision's status
+  (proposed, accepted, superseded) lives in its record and the index
+  (`design/decisions/README.md`) only: READMEs and the plan cite the number without
+  repeating the status, so accepting a record changes two files (C-O7). CHANGELOG
+  entries keep what was true at their release.
 
 ## What "implemented" means
 
