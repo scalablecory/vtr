@@ -29,8 +29,19 @@ the owner's statement of scope; an ad-hoc branch is a proposal to it.
    plan document lists those changes, so the owner sees them before the merge.
 6. **End.** The owner decides: merge (the plan document stays as the record, its status
    `merged` with the commit, and any roadmap changes the owner wants made in the merge),
-   park (`parked`, branch kept) or abandon (`abandoned`, with the reason). The index row
-   is updated either way. Pushing and merging need the owner's go-ahead.
+   park (`parked`, branch kept) or abandon (`abandoned`, with the reason). Pushing and
+   merging need the owner's go-ahead. Closing is the branch session's own work, not
+   another session's:
+   - Merge from the branch's worktree (rebase onto main there, then fast-forward main),
+     not in a main checkout another session may be using.
+   - `tools/adhoc.py close <branch> --merged <commit>` (or `--parked`,
+     `--abandoned "why"`) sets the plan document's status and the index row together and
+     prints the open items.
+   - Every open item of a merged branch goes into the roadmap, in the next phase's
+     carried items, with its gap (the owner's standing direction: open items go into the
+     next phase). None is left only in the branch's document.
+   - `tools/adhoc.py list` shows each branch's state; check that the index and the
+     documents agree, then remove the worktree once the merge is in main.
 
 ## Index
 

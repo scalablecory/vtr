@@ -40,7 +40,12 @@ branches.
 ## Work items
 - [x] Review file: `plan/reviews/2026-12-09-s4-s6.md` (all findings, root causes,
       recommendations).
-- [ ] Skills, rules and scripts (S-1 to S-10, R-1 to R-5 of the review).
+- [x] Skills, rules and scripts (S-1 to S-10, R-1 to R-5 of the review). Verified:
+      both hooks' self-tests and a conflict-marker repro; `ci.sh build-test linux-gcc`
+      (227 tests; the first run failed 42 footprint gates on `uefi` and `x86_64`, two
+      more unclassified namespaces, now classified); `check.py gate wide` end to end;
+      `mutate.py` killing a `two_prod` mutation and restoring the file; `probe.py` on
+      the review's FMA probes; `adhoc.py list`; `check.py lint`.
 - [ ] Plan cleanup: finished phases to `plan/done/`, the history out of `PLAN.md`.
 - [ ] Plan integration: the findings in phase 8 and phase 13.
 - [ ] Sub-agent review of the changes, findings addressed.
@@ -51,7 +56,29 @@ policy with alternatives worth a record. The explicit-FMA work that would revisi
 in the plan.
 
 ## Changes to shared rules
-Listed in the review's "Recommendations"; each lands with its commit.
+- `CLAUDE.md`:
+  - Read before Edit in a worktree.
+  - Re-read after a tool rewrites files.
+  - `check.py` output unfiltered, with its new options.
+  - `tools/mutate.py` and `SKIP`.
+  - Dependent commands in sequence.
+  - Standing directions to memory.
+  - Measure on a quiet machine.
+  - Floating point evaluated as written.
+  - The gate's release step.
+- Skills:
+  - `new-library`: namespace registration, domain checklists, mutation, bench sizes,
+    skips, the gate.
+  - `adversarial-review`: domain checklists, mutation, `probe.py`, the report kept in
+    `plan/reviews/`, unfixed findings into the plan.
+- `plan/adhoc/README.md` step 6: merge from the branch's worktree, `tools/adhoc.py close`,
+  open items into the next phase.
+- Hooks: `no_shell_edits.py` resolves paths; a new `no_conflict_markers.py`.
+- `cmake/vtr.cmake`: `-ffp-contract=off` in `vtr_profile`; `SKIP_RETURN_CODE 77` on
+  `vtr_test`.
+- Harness: `SKIP`, zero cases fail, line-buffered stdout.
+- `check.py`, `footprint.py`, `ci.sh standalone`: as in review S-2, S-4 and C-G12.
+- New tools: `mutate.py`, `probe.py`, `adhoc.py`, `sessions/digest.py`.
 
 ## Open questions
 None (the owner delegated decisions for this session).

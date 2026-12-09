@@ -41,6 +41,12 @@ if(NOT TARGET vtr_warnings)
   # leave out, net::stack::protocol_hooks) is not in the binary.
   target_compile_options(vtr_profile INTERFACE -ffunction-sections -fdata-sections)
   target_link_options(vtr_profile INTERFACE LINKER:--gc-sections)
+  # Floating point is evaluated as written: no fused multiply-add the source does not ask
+  # for. GCC contracts across statements by default in C++ and clang within expressions,
+  # so wherever FMA exists (x86-64-v3, every AArch64) fmath's error-free transforms and
+  # accuracy claims change and constant evaluation (never contracted) disagrees with run
+  # time (review 2026-12-09, C-FMA1: three answers from one source, pow at 2 ulp).
+  target_compile_options(vtr_profile INTERFACE -ffp-contract=off)
 endif()
 
 # Directories searched for a dependency named NAME. Libraries sit in sub-areas
@@ -171,6 +177,8 @@ function(vtr_test)
   target_link_libraries(${A_NAME} PRIVATE ${deps} vtr_testing vtr_testing_main)
   _vtr_link_common(${A_NAME})
   add_test(NAME ${A_NAME} COMMAND ${A_NAME} ${A_ARGS})
+  # The harness exits 77 when every case it ran called SKIP: ctest reports a skip, not a pass.
+  set_tests_properties(${A_NAME} PROPERTIES SKIP_RETURN_CODE 77)
   if(A_TIMEOUT)
     set_tests_properties(${A_NAME} PROPERTIES TIMEOUT ${A_TIMEOUT})
   else()

@@ -45,6 +45,15 @@ hard-codes; test services, polling loops or debug routes in the shipped composit
 copies and timer operations per request or per packet; work done every loop pass or every
 N milliseconds regardless of load.
 
+**Domain checklists.** Walk the wire-protocol and numerical checklists in the
+`new-library` skill (section 2): framing and length limits, header injection and
+smuggling, unasked sources, clocks stepping backwards; worst-case arguments, special
+values and branch boundaries against a higher-precision reference.
+
+**Tests that pass anyway.** For the tests the claims rest on, break the behaviour with
+`tools/mutate.py` and see that they fail. A `[SURVIVED]` mutation is a finding; so is a
+test that returns early instead of `SKIP`, and a check that cannot fail (`CHECK(true)`).
+
 **Claims.** `tools/compliance/compliance.py check <spec>` lists claims with no test or a
 test that does not exist. For each remaining row marked implemented or met in the area
 (`compliance.py show <spec> --status met`): does the named test (`tools/check.py list`)
@@ -53,15 +62,22 @@ and README statement about behaviour: is it still true?
 
 ## 3. Prove it
 A finding is `confirmed` only with a repro: a failing test case, or a small program in
-the scratch directory built against the library (`/usr/bin/g++-14 -std=c++23 -I ...`).
-Otherwise it is `plausible`, with the reasoning. Don't report what you could not explain
-from the code.
+the scratch directory built against the library (`tools/probe.py repro.cpp`, which adds
+every include directory and the project's flags; `--link tcp,netstack` for compiled
+libraries). Otherwise it is `plausible`, with the reasoning. Don't report what you could
+not explain from the code. A search harness written for the review (a worst-case
+argument search, a fuzz driver) is kept: it goes into the library's tests or `tools/`.
 
 ## 4. Report, don't fix
+- The report is a file: `plan/reviews/<date>-<subject>.md`, committed before any fix
+  starts, so the repros and reasoning outlive the session (phase 7's four reports were
+  lost with their transcripts). Plan items, fixes and commit messages cite its finding ids.
 - Findings ranked: confirmed bugs, plausible bugs, incomplete mechanisms and hazards,
   performance, documentation that disagrees with the code. Each with `file:line`, the
   failing scenario and the repro path.
 - Say what was read in full and what was only sampled.
 - Rows and plan items that must change status (`partial: <gap>`, `untested`), listed for
   the owner. Changing a phase or milestone status is the owner's decision.
-- Fixes are separate work items: each lands with the test that failed first.
+- Fixes are separate work items: each lands with the test that failed first. Findings
+  not fixed now go into the plan (the next phase's carried items, or the branch's plan
+  document) with the report's path and finding id; none is left only in the report.

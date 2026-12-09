@@ -9,10 +9,8 @@
 using namespace vtr;
 
 TEST_CASE("x86_64: the CPU entropy source passes the entropy contract") {
-  if (!x86_64::x86_rng::has_seed() && !x86_64::x86_rng::has_rand()) {
-    std::printf("skipped: this CPU has neither RDSEED nor RDRAND\n");
-    return;
-  }
+  if (!x86_64::x86_rng::has_seed() && !x86_64::x86_rng::has_rand())
+    SKIP("this CPU has neither RDSEED nor RDRAND");
   x86_64::cpu_entropy e;
   const char* failure = random::testing::entropy_contract(e);
   CHECK(failure == nullptr);
@@ -25,7 +23,7 @@ TEST_CASE("x86_64: the CPU entropy source passes the entropy contract") {
 
 TEST_CASE("x86_64: RDRAND words differ from one another") {
   if (!x86_64::x86_rng::has_rand())
-    return;
+    SKIP("this CPU has no RDRAND");
   std::uint64_t a = 0, b = 0;
   REQUIRE(x86_64::x86_rng::rand(a));
   REQUIRE(x86_64::x86_rng::rand(b));

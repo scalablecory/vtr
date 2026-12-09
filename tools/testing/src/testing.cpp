@@ -14,6 +14,8 @@ test_case** tail = &head;
 std::size_t failure_count = 0;
 bool current_failed = false;
 std::jmp_buf abort_point;
+int ran_count = 0;
+int skipped_count = 0;
 } // namespace
 
 void register_test(test_case* t) noexcept {
@@ -34,6 +36,11 @@ void report_failure(std::string_view expr, std::source_location loc) noexcept {
 
 [[noreturn]] void abort_test() noexcept { std::longjmp(abort_point, 1); }
 
+[[noreturn]] void skip_test(std::string_view why) noexcept {
+  std::fprintf(stderr, "skipped: %.*s\n", static_cast<int>(why.size()), why.data());
+  std::longjmp(abort_point, 2);
+}
+
 std::size_t failures() noexcept { return failure_count; }
 
 [[noreturn]] void exit_child(int code) noexcept {
@@ -44,7 +51,8 @@ std::size_t failures() noexcept { return failure_count; }
 
 int run_all(std::string_view filter, bool list_only) noexcept {
   int failed = 0;
-  int ran = 0;
+  ran_count = 0;
+  skipped_count = 0;
   for (test_case* t = head; t; t = t->next) {
     if (!filter.empty() && t->name.find(filter) == std::string_view::npos)
       continue;
@@ -53,19 +61,42 @@ int run_all(std::string_view filter, bool list_only) noexcept {
       continue;
     }
     current_failed = false;
-    ++ran;
-    // REQUIRE failures longjmp here. Tests must not rely on destructors running after a
-    // failed REQUIRE (resources may leak in that case; the run is already failing).
-    if (setjmp(abort_point) == 0)
+    ++ran_count;
+    // REQUIRE failures (1) and SKIP (2) longjmp here. Tests must not rely on destructors
+    // running after a failed REQUIRE or a SKIP (resources may leak in that case).
+    const int jumped = setjmp(abort_point);
+    if (jumped == 0)
       t->fn();
     if (current_failed) {
       ++failed;
       std::fprintf(stderr, "FAILED: %.*s\n", static_cast<int>(t->name.size()), t->name.data());
+    } else if (jumped == 2) {
+      ++skipped_count;
+      std::fprintf(stderr, "SKIPPED: %.*s\n", static_cast<int>(t->name.size()), t->name.data());
     }
   }
-  if (!list_only)
-    std::fprintf(stderr, "%d test(s), %d failed\n", ran, failed);
+  if (!list_only) {
+    if (skipped_count)
+      std::fprintf(stderr, "%d test(s), %d failed, %d skipped\n", ran_count, failed, skipped_count);
+    else
+      std::fprintf(stderr, "%d test(s), %d failed\n", ran_count, failed);
+  }
   return failed;
+}
+
+int last_ran() noexcept { return ran_count; }
+int last_skipped() noexcept { return skipped_count; }
+
+int exit_status(int failed, bool list_only) noexcept {
+  if (list_only)
+    return 0;
+  if (failed)
+    return 1;
+  if (ran_count == 0) {
+    std::fprintf(stderr, "no test case ran (a filter that matches nothing?)\n");
+    return 1;
+  }
+  return skipped_count == ran_count ? skip_exit_code : 0;
 }
 
 } // namespace vtr::testing
