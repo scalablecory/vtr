@@ -32,10 +32,22 @@ inline constexpr double pq_c3 = 2392.0 / 4096 * 32;
 inline constexpr double pq_peak_nits = 10000;
 inline constexpr double hdr_reference_white_nits = 203; // ITU-R BT.2408
 
+namespace detail {
+// dL/dE' at E' = 1, in cd/m^2 per unit of signal: 10000 (1 + c3) / (m1 m2 (c2 - c3))
+// (there p = 1 and c2 - c3 = 1 - c1), about 95540.
+inline constexpr double pq_peak_slope =
+    pq_peak_nits * (1 + pq_c3) / (pq_m1 * pq_m2 * (pq_c2 - pq_c3));
+} // namespace detail
+
 // The PQ EOTF: signal E' in [0, 1] to displayed luminance in cd/m^2, [0, 10000]. Signals
-// up to c1^m2 (about 7.3e-7) give 0. Odd-extended to negative values.
+// up to c1^m2 (about 7.3e-7) give 0. Outside the standard's range: odd-extended to
+// negative values, and continued above 1 along its tangent at 1 (ST 2084's formula
+// itself diverges at E' = 1.99 and is NaN beyond), so every finite signal decodes to a
+// finite, increasing luminance and pq_inverse_eotf undoes it.
 constexpr double pq_eotf(double e) noexcept {
   const double a = fmath::fabs(e);
+  if (a > 1)
+    return fmath::copysign(pq_peak_nits + detail::pq_peak_slope * (a - 1), e);
   const double p = fmath::pow(a, 1 / detail::pq_m2);
   const double num = p - detail::pq_c1;
   const double y =
@@ -43,9 +55,13 @@ constexpr double pq_eotf(double e) noexcept {
   return fmath::copysign(pq_peak_nits * y, e);
 }
 
-// Its inverse: luminance in cd/m^2 to E'. 0 gives c1^m2, not 0 (as ST 2084 defines).
+// Its inverse: luminance in cd/m^2 to E'. 0 gives c1^m2, not 0 (as ST 2084 defines);
+// above 10000 cd/m^2, the tangent continued (see pq_eotf).
 constexpr double pq_inverse_eotf(double nits) noexcept {
-  const double y = fmath::pow(fmath::fabs(nits) / pq_peak_nits, detail::pq_m1);
+  const double a = fmath::fabs(nits);
+  if (a > pq_peak_nits)
+    return fmath::copysign(1 + (a - pq_peak_nits) / detail::pq_peak_slope, nits);
+  const double y = fmath::pow(a / pq_peak_nits, detail::pq_m1);
   const double e =
       fmath::pow((detail::pq_c1 + detail::pq_c2 * y) / (1 + detail::pq_c3 * y), detail::pq_m2);
   return fmath::copysign(e, nits);
@@ -113,8 +129,11 @@ using rec2100_hlg_scene = rgb_linear<rec2100_hlg_definition>; // scene light, 1 
 // A negative Y_S (out of gamut) is taken by magnitude.
 
 // gamma = 1.2 + 0.42 log10(Lw / 1000) (BT.2100 note 5f, for peaks of 400 to 2000 cd/m^2),
-// and BT.2390's extension 1.2 * 1.111^log2(Lw / 1000) outside that range.
+// and BT.2390's extension 1.2 * 1.111^log2(Lw / 1000) outside that range. A peak that is
+// not positive (or NaN) has no gamma: NaN, and the OOTFs below give NaN colors for it.
 constexpr double hlg_system_gamma(double peak_nits) noexcept {
+  if (!(peak_nits > 0) || fmath::isinf(peak_nits))
+    return fmath::nan;
   if (peak_nits >= 400 && peak_nits <= 2000)
     return 1.2 + 0.42 * fmath::log(peak_nits / 1000) / fmath::log(10.0);
   return 1.2 * fmath::exp(fmath::log(1.111) * fmath::log(peak_nits / 1000) / fmath::ln2);
@@ -132,7 +151,9 @@ template <class T>
   const vec3 e{c[0], c[1], c[2]};
   const double ys = detail::hlg_scene_luminance(e);
   const double g = hlg_system_gamma(peak_nits);
-  const double k = ys > 0 ? peak_nits * fmath::pow(ys, g - 1) / hdr_reference_white_nits : 0;
+  const double k = fmath::isnan(g) ? g
+                   : ys > 0        ? peak_nits * fmath::pow(ys, g - 1) / hdr_reference_white_nits
+                                   : 0;
   return {{static_cast<T>(k * e[0]), static_cast<T>(k * e[1]), static_cast<T>(k * e[2])}};
 }
 
@@ -145,7 +166,9 @@ hlg_inverse_ootf(const color<rec2100_linear, T>& c, double peak_nits = 1000) noe
                c[2] * hdr_reference_white_nits / peak_nits};
   const double yd = detail::hlg_scene_luminance(f); // Y_D / peak = Y_S^gamma
   const double g = hlg_system_gamma(peak_nits);
-  const double k = yd > 0 ? fmath::pow(yd, (1 - g) / g) : 0; // 1 / Y_S^(gamma - 1)
+  const double k = fmath::isnan(g) ? g
+                   : yd > 0        ? fmath::pow(yd, (1 - g) / g)
+                                   : 0; // 1 / Y_S^(g - 1)
   return {{static_cast<T>(k * f[0]), static_cast<T>(k * f[1]), static_cast<T>(k * f[2])}};
 }
 

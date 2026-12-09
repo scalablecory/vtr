@@ -251,12 +251,29 @@ struct adobe_rgb_definition {
   using white = d65;
   using transfer = gamma_transfer<563.0 / 256.0>;
 };
-// ACEScg (AP1 primaries, linear; Academy S-2014-004).
+// ACEScg (AP1 primaries, linear; Academy S-2014-004). Scene-linear: no upper bound.
 struct acescg_definition {
   static constexpr chromaticity red{0.713, 0.293}, green{0.165, 0.830}, blue{0.128, 0.044};
   using white = aces_white;
   using transfer = linear_transfer;
+  static constexpr double linear_max = fmath::inf;
 };
+
+// The upper end of an RGB definition's linear range: `D::linear_max` if it has one,
+// otherwise what the transfer decodes the signal 1 to (10000/203 for PQ), taken as exactly
+// 1 when it is within 1e-6 of it (curves with printed constants, BT.709's and HLG's,
+// decode 1 to 1 +- 1e-8).
+template <rgb_definition D>
+constexpr double linear_max() noexcept {
+  if constexpr (requires {
+                  { D::linear_max } -> std::convertible_to<double>;
+                }) {
+    return D::linear_max;
+  } else {
+    const double m = D::transfer::to_linear(1.0);
+    return fmath::fabs(m - 1) < 1e-6 ? 1.0 : m;
+  }
+}
 
 // ---------------------------------------------------------------------------------------
 // Space tags. Each has `parent` (void for a root) and either a linear step
@@ -304,11 +321,13 @@ struct xyy {
       return {0, 0, 0}; // y = 0 carries no light
     return {v[0] * v[2] / v[1], v[2], (1 - v[0] - v[1]) * v[2] / v[1]};
   }
-  // Black has no chromaticity; it takes the white's, as is customary.
+  // Black has no chromaticity; it takes the white's, as is customary. So does an
+  // imaginary color with X + Y + Z = 0 but Y != 0 (its chromaticity is infinite): Y is
+  // kept, X and Z are not representable in xyY and are lost.
   static constexpr vec3 from_parent(const vec3& v) noexcept {
     const double s = v[0] + v[1] + v[2];
     if (s == 0)
-      return {W::xy.x, W::xy.y, 0};
+      return {W::xy.x, W::xy.y, v[1]};
     return {v[0] / s, v[1] / s, v[1]};
   }
 };
@@ -411,6 +430,7 @@ struct luv {
 using srgb = rgb<srgb_definition>;
 using srgb_linear = rgb_linear<srgb_definition>;
 using rec709 = rgb<rec709_definition>;
+using rec709_linear = rgb_linear<rec709_definition>;
 using display_p3 = rgb<display_p3_definition>;
 using display_p3_linear = rgb_linear<display_p3_definition>;
 using rec2020 = rgb<rec2020_definition>;
@@ -478,6 +498,18 @@ concept rgb_space = color_space<S> && requires {
   typename S::definition;
   requires S::kind == model::rgb;
 };
+
+// The nominal range of an RGB space is [0, rgb_max<S>] per channel: 1 for encoded
+// values (the signal), linear_max<D>() for linear light (above 1 for HDR, infinite for
+// scene-linear ACEScg).
+template <rgb_space S>
+inline constexpr double rgb_max = 1.0;
+template <rgb_definition D>
+inline constexpr double rgb_max<rgb_linear<D>> = linear_max<D>();
+
+// An RGB space whose nominal range is the unit cube: what unorm pixel formats store.
+template <class S>
+concept unit_rgb_space = rgb_space<S> && rgb_max<S> == 1.0;
 
 // A space with a hue angle in its third coordinate.
 template <class S>

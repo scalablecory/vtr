@@ -10,6 +10,28 @@ namespace vtr::color {
 
 enum class hue_arc { shorter, longer, increasing, decreasing };
 
+namespace detail {
+// h mod 360 in [0, 360) for any finite h, exactly (each subtraction of 360 2^k from a
+// value in [360 2^k, 360 2^(k+1)) is exact); non-finite h is returned as it is. At most
+// about 1020 halvings for the largest doubles.
+constexpr double wrap_degrees(double h) noexcept {
+  if (!fmath::isfinite(h))
+    return h;
+  double r = fmath::fabs(h);
+  if (r >= 360) {
+    double m = 360;
+    while (m <= r / 2)
+      m *= 2;
+    for (; r >= 360; m /= 2)
+      if (r >= m)
+        r -= m;
+  }
+  if (h < 0 && r != 0)
+    r = 360 - r;
+  return r >= 360 ? 0 : r; // 360 - tiny rounds to 360
+}
+} // namespace detail
+
 template <color_space S, class T>
   requires(!polar_space<S>)
 [[nodiscard]] constexpr color<S, T> mix(const color<S, T>& a, const color<S, T>& b,
@@ -30,12 +52,7 @@ template <polar_space S, class T>
   if (fmath::isnan(h2))
     h2 = h1;
   // Bring both into [0, 360) first; the arc rules assume it.
-  const auto wrap = [](double h) {
-    if (!fmath::isfinite(h))
-      return h;
-    h -= 360 * static_cast<double>(static_cast<long long>(h / 360));
-    return h < 0 ? h + 360 : h;
-  };
+  const auto wrap = [](double h) { return detail::wrap_degrees(h); };
   h1 = wrap(h1);
   h2 = wrap(h2);
   const double d = h2 - h1;

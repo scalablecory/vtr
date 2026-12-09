@@ -54,7 +54,8 @@ GOP's common format).
       implemented, within 1 ulp (pow: 2 + |y ln x|/16) of glibc's long double functions
       (`fmath_test`), 2/pi table recomputed from Machin's formula, gates pass; benchmarks
       written, not run (owner, 2026-12-09: another session is using the machine);
-      adversarial review not run.
+      reviewed 2026-12-09, its findings (R-C1, R-C2, R-PF1) fixed. Remaining gap:
+      benchmark numbers.
 - [ ] `color` 0.1.0: values, spaces, planned conversion, adaptation, differences,
       lossy operations, formats, interpolation, bulk. Partial: implemented and tested
       (`color_test`: mpmath reference `tests/reference.py`, IEC 61966-2-1, BT.2020 luma,
@@ -62,14 +63,18 @@ GOP's common format).
       lengths, exhaustive 8-bit and r5g6b5 codes, gamut-mapping properties), example and
       footprint gate, `tools/check.py gate color` passes; benchmark written, not run
       (its `color_bench_smoke` ctest entry ran once inside the gate, a functional check,
-      no numbers taken); adversarial review not run.
+      no numbers taken); reviewed 2026-12-09, its findings fixed (below). Remaining gap:
+      benchmark numbers.
 - [ ] Benchmarks (`fmath_bench`, `color_bench`) run on an idle machine, numbers into the
       READMEs.
 - [x] Adversarial review (fresh sub-agent, 2026-12-09): findings below, each fix to land
-      with a test that fails first. Until fixed, the `fmath`, `color` 0.1.0 and HDR
-      items above are partial on these grounds as well.
+      with a test. The reviewer read every header in full and sampled `color_test.cpp`;
+      `tests/reference.py` and `color_bench.cpp` were not read.
 
-Review findings (2026-12-09), open:
+Review findings (2026-12-09), all fixed or documented. Regression tests: `fmath_test`
+(worst sin/cos arguments, pow overflow boundary) and one `color_test` case per finding
+("R-..." in its name). The reviewer's repros (scratch) rerun clean against the fixes;
+the new tests use names the fixes introduced, so they were not run against the old code.
 - [x] R-C1 (fixed: exp(z - ln 2) doubled above z = 709; `pow(x, 1)` is x) `fmath::pow` gives NaN, not +inf, just past overflow (pow(2, 1024.0098)):
       exp(z.hi) is inf and z.lo < 0 makes inf - inf. Test: pow overflow boundary.
 - [x] R-C2 (fixed: pi/2 in four parts, 152 bits; worst 0.47 ulp over all k < 667000,
@@ -77,29 +82,34 @@ Review findings (2026-12-09), open:
       119 bits of pi/2 are not enough near multiples of pi/2 (e.g.
       sin(0x1.39c6fd67805a7p+19)). README and header claim 1 ulp. Test: the worst
       arguments for k < 667000.
-- [ ] R-C3 `gamut_map` returns {1,1,1} for Oklch L >= 1 before checking the gamut: an
+- [x] R-C3 (fixed: in-gamut check first; lightness compared with the destination's own
+      white, `rgb_max<Dst>`) `gamut_map` returns {1,1,1} for Oklch L >= 1 before checking the gamut: an
       in-gamut 244 cd/m^2 grey maps to PQ peak (10000 cd/m^2); any HDR value in
       `rec2100_linear` collapses to 203 cd/m^2.
-- [ ] R-C4 `mix` hue wrapping casts h/360 to long long: UB and a hue outside [0, 360)
+- [x] R-C4 (fixed: exact `detail::wrap_degrees`) `mix` hue wrapping casts h/360 to long long: UB and a hue outside [0, 360)
       for |h| > 3.3e21.
-- [ ] R-C5 `pq_eotf` of signals >= ~1.99 is NaN (denominator c2 - c3 p crosses 0);
+- [x] R-C5 (fixed: continued along the tangent at the peak, both ways; documented as an
+      extension) `pq_eotf` of signals >= ~1.99 is NaN (denominator c2 - c3 p crosses 0);
       out-of-range values are documented as passing through.
-- [ ] R-C6 xyY of X+Y+Z = 0 with Y != 0 (imaginary colors) drops Y.
-- [ ] R-P1 `transform::apply`: partially overlapping spans give wrong results, and the
+- [x] R-C6 (fixed: Y kept, chromaticity the white's; X, Z not representable,
+      documented) xyY of X+Y+Z = 0 with Y != 0 (imaginary colors) drops Y.
+- [x] R-P1 (fixed: overlapping spans refused, `std::less` order) `transform::apply`: partially overlapping spans give wrong results, and the
       "same memory" claim is a strict-aliasing violation; make the contract no overlap.
-- [ ] R-P2 `hlg_system_gamma` / `hlg_ootf` with peak <= 0: no guard.
-- [ ] R-P3 public `quantize_unorm(v, bits)` with bits = 32 shifts by the width (UB).
-- [ ] R-H1 `in_gamut`/`clip`/`encode` assume every RGB space is the unit cube; wrong for
+- [x] R-P2 (fixed: NaN gamma and colors) `hlg_system_gamma` / `hlg_ootf` with peak <= 0: no guard.
+- [x] R-P3 (fixed: 0 to 32 bits defined, wider clamps) public `quantize_unorm(v, bits)` with bits = 32 shifts by the width (UB).
+- [x] R-H1 (fixed: `rgb_max<S>`, from the transfer or `linear_max`; unorm formats take
+      `unit_rgb_space` only) `in_gamut`/`clip`/`encode` assume every RGB space is the unit cube; wrong for
       `rec2100_linear` and scene-linear `acescg` (highlights cut at reference white).
-- [ ] R-H2 rec709/ycbcr_bt709 -> srgb is scene-referred with no OOTF (documented; the
+- [x] R-H2 (addressed: display-referred `rec709_display`, `rec2020_display` and their
+      Y'CbCr, BT.1886; the README directs video display there) rec709/ycbcr_bt709 -> srgb is scene-referred with no OOTF (documented; the
       default video-to-display path).
-- [ ] R-H3 a custom white equal to D65's xy still needs a named adaptation (nominal type
+- [x] R-H3 (documented in the README) a custom white equal to D65's xy still needs a named adaptation (nominal type
       identity): document.
-- [ ] R-H4 `gamut_map` needs source and destination under D65: document or lift.
+- [x] R-H4 (documented: README hazard and gamut.hpp) `gamut_map` needs source and destination under D65: document or lift.
 - [x] R-PF1 (fixed: constexpr tables; g++-14 -O2 divisions 20 -> 10, none per term;
       timing still to measure) fmath series coefficients are divided out at run time (atan tail, sin/cos
       kernels, log_dd): make them constexpr tables. Measure when benchmarks run.
-- [ ] R-D docs: fmath README accuracy claims (C1, C2); gamut.hpp comment (C3); decision
+- [x] R-D (fixed, each one) docs: fmath README accuracy claims (C1, C2); gamut.hpp comment (C3); decision
       0033 names `adapt<>` and `quantize` (not the API), lists video and HDR as not
       covered, omits `atan`; color README overstates round-trip and custom-space
       coverage; top-level README.md lists areas without `time` and `media`.
@@ -107,13 +117,15 @@ Review findings (2026-12-09), open:
       narrow range quantization. Partial: implemented (`signal.hpp`) and tested against
       the reference and the published colour bars (BT.601, SMPTE RP 219 at 8 and 10
       bits, JFIF), code round trips exhaustive at 8 and 10 bits, `tools/check.py gate
-      color` passes; benchmarks written, not run (the gate's smoke run only);
-      adversarial review not run. Chroma subsampling and siting out of scope (4:4:4).
+      color` passes; benchmarks written, not run (the gate's smoke run only); reviewed
+      2026-12-09 (no findings of its own; R-H2's display spaces added). Remaining gap:
+      benchmark numbers. Chroma subsampling and siting out of scope (4:4:4).
 - [ ] HDR: PQ and HLG (BT.2100), absolute luminance context. Partial: implemented
       (`hdr.hpp`: PQ in cd/m^2 and as a relative transfer with 203 cd/m^2 at 1, HLG
       OETF, the HLG OOTF and its inverse) and tested against the reference and BT.2408's
       anchors, `tools/check.py gate color` passes; benchmarks written, not run;
-      adversarial review not run. Tone mapping (BT.2390 EETF) not in scope.
+      reviewed 2026-12-09, its findings (R-C3, R-C5, R-P2, R-H1) fixed. Remaining gap:
+      benchmark numbers. Tone mapping (BT.2390 EETF) not in scope.
 
 Later (in this order):
 - Runtime RGB descriptors and a compiled processor (the dynamic path), the meeting point

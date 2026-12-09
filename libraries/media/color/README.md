@@ -21,25 +21,30 @@ auto px  = c::encode<c::b8g8r8x8>(c::gamut_map<c::srgb>(c::color<c::display_p3>{
 - `space.hpp`: `color<Space, T>` (`T` float or double), `color_cast`; whites `d65`, `d50`,
   `aces_white`; transfers `srgb_transfer`, `gamma_transfer<G>`, `bt709_transfer`,
   `bt2020_transfer`, `linear_transfer`; RGB definitions and `rgb<D>`, `rgb_linear<D>`
-  with aliases `srgb`, `srgb_linear`, `rec709`, `display_p3`(`_linear`),
+  with aliases `srgb`, `srgb_linear`, `rec709`(`_linear`), `display_p3`(`_linear`),
   `rec2020`(`_linear`), `adobe_rgb`(`_linear`), `acescg`; `xyz<W>`, `xyy<W>`, `lab<W>`,
-  `lch<W>`, `luv<W>`, `oklab`, `oklch`; `rgb_to_xyz_matrix<D>()`; concepts
-  `color_space`, `rgb_space`, `polar_space`, `white_point`, `rgb_definition`.
+  `lch<W>`, `luv<W>`, `oklab`, `oklch`; `rgb_to_xyz_matrix<D>()`; nominal ranges
+  `rgb_max<S>` and `linear_max<D>()` (a definition may set `linear_max`); concepts
+  `color_space`, `rgb_space`, `unit_rgb_space`, `polar_space`, `white_point`,
+  `rgb_definition`.
 - `convert.hpp`: `convert<Dst>(c)`, `convert<Dst>(c, method)`, `transform<Src, Dst, T, A>`
   (`apply` over spans), adaptation methods `bradford`, `cat02`, `cat16`, `von_kries`,
   `xyz_scaling` and `adaptation_matrix<A, From, To>()`; `convertible<Src, Dst>`,
   `plan_length`, `adapted_plan_length`.
 - `difference.hpp`: `delta_e_76`, `delta_e_94` (`graphic_arts`, `textiles`),
   `delta_e_2000`, `delta_e_ok`.
-- `gamut.hpp`: `in_gamut`, `clip`, `gamut_map<Dst>` (CSS Color 4).
+- `gamut.hpp`: `in_gamut`, `clip` (against `[0, rgb_max<S>]`), `gamut_map<Dst>` (CSS
+  Color 4, with the destination's own white for HDR).
 - `format.hpp`: `packed_format`, `r5g6b5`, `r8g8b8`, `r8g8b8a8`, `b8g8r8a8`, `b8g8r8x8`,
   `r10g10b10a2`; `encode`, `decode`, `decode_alpha`, `store`, `load`, `encode_row`,
-  `decode_row`; `quantize_unorm`, `dequantize_unorm`.
+  `decode_row` (unit-range spaces only); `quantize_unorm`, `dequantize_unorm` (0 to 32
+  bits).
 - `interpolate.hpp`: `mix` (component-wise, or with a `hue_arc` in polar spaces).
 - `signal.hpp` (video): `ycbcr<Rgb, K>` over an encoded R'G'B' space, luma coefficients
   `bt601_luma`, `bt709_luma`, `bt2020_luma`, `luma_from_primaries<D>`; R'G'B' spaces
-  `bt601_625`, `bt601_525`; aliases `ycbcr_bt601_625`, `ycbcr_bt601_525`, `ycbcr_bt709`,
-  `ycbcr_bt2020`, `sycc` (JPEG/JFIF); `quantize_signal<Bits, signal_range>` and
+  `bt601_625`, `bt601_525`, and display-referred (BT.1886) `rec709_display`,
+  `rec2020_display`; aliases `ycbcr_bt601_625`, `ycbcr_bt601_525`, `ycbcr_bt709`,
+  `ycbcr_bt2020`, `ycbcr_bt709_display`, `ycbcr_bt2020_display`, `sycc` (JPEG/JFIF); `quantize_signal<Bits, signal_range>` and
   `dequantize_signal` (8 to 16 bits, narrow or full range); concepts `ycbcr_space`,
   `signal_space`.
 - `hdr.hpp` (BT.2100): `pq_eotf`, `pq_inverse_eotf` (cd/m^2), `pq_transfer<WhiteNits>`,
@@ -57,7 +62,11 @@ goes through both roots with the adaptation matrix between them, fused with its
 neighbours.
 
 A custom RGB space is a struct with `red`, `green`, `blue` chromaticities, `white` and
-`transfer`; a custom white is a struct with `xy`.
+`transfer` (and optionally `linear_max`, the top of its linear range, infinity for
+scene-linear spaces); a custom white is a struct with `xy`. Whites are compared by type,
+not by value: a custom white with D65's chromaticity is still another white, and its
+spaces reach D65 spaces only through an adaptation (which is then the identity up to
+rounding). Use `d65` itself to share D65.
 
 Example: `examples/palette.cpp` (a color in several spaces, an Oklch gradient, CIEDE2000,
 gamut mapping against clipping, UEFI GOP bytes).
@@ -76,7 +85,8 @@ alpha; SIMD or float-only fast paths; floating-point pixel formats (half floats)
 ## Ownership, cancellation, allocation
 Values only; no allocation, no state. `transform::apply`, `encode_row` and `decode_row`
 write only into the caller's spans, and refuse (return false, writing nothing) when the
-output is too short.
+output is too short. `transform::apply` also refuses input and output spans that
+overlap (in-place conversion included): convert into a separate buffer.
 
 ## Limits and frames
 - `gamut_map` runs at most 64 halvings of chroma (`gamut_map_max_steps`); finite inputs
@@ -90,12 +100,19 @@ output is too short.
   and beta 0.018 as printed; the curve steps from 0.081 to 0.0812 at beta, so codes in
   [0.081, 0.0812) decode below beta and do not survive a round trip. `bt2020_transfer`
   uses BT.2020's exact constants and has no step.
-- **`rec709` and `rec2020` decode to scene light.** Their transfers are the camera
-  OETFs' inverses, not a display's EOTF; for what a BT.1886 display shows, define an
-  RGB space with `gamma_transfer<2.4>`.
+- **`rec709`, `rec2020` and their Y'CbCr decode to scene light.** Their transfers are
+  the camera OETFs' inverses. To show video, take the same numbers as `rec709_display` /
+  `ycbcr_bt709_display` (BT.1886, what a studio display shows); converting `rec709`
+  straight to `srgb` leaves out BT.709's end-to-end gamma and looks washed out.
 - **Out-of-range values pass through conversion.** That is deliberate (no silent
   gamut mapping), but code that stores to an integer format must `clip` or `gamut_map`
   first; `encode` saturates per channel, which shifts hue.
+- **Nominal ranges are per space.** `in_gamut` and `clip` use `[0, rgb_max<S>]`:
+  `rec2100_linear` goes to 49.3 (PQ's 10000 cd/m^2), `acescg` has no upper bound.
+  Unorm formats take only unit-range spaces (`unit_rgb_space`), so HDR linear light
+  must be encoded (to `rec2100_pq`) before it is stored.
+- **`gamut_map` works under D65.** Source and destination must share Oklch's white;
+  for a D50 or ACES-white source, convert with an adaptation first.
 - **Hue at zero chroma is 0, not missing.** Conversions to LCh and Oklch give hue 0
   for an achromatic color; `mix` treats only NaN as a missing hue, so set the hue of an
   achromatic endpoint to NaN to interpolate as CSS does.
@@ -114,6 +131,11 @@ output is too short.
   to BT.2390's extension (1.326 against 1.333 at 2000).
 - **PQ below c1^m2 (about 7.3e-7) is 0.** ST 2084 maps 0 cd/m^2 to that code, so tiny
   linear values round-trip to 0 at that scale.
+- **PQ above 1 is this library's extension.** ST 2084 stops at 1 (its formula diverges
+  at 1.99); signals above 1 and light above 10000 cd/m^2 continue along the tangent at
+  the peak, so they stay finite and invertible, but they are not standard PQ.
+- **xyY cannot hold imaginary colors with X + Y + Z = 0.** Y is kept and the
+  chromaticity becomes the white's; X and Z are lost.
 - **Narrow-range codes outside 16-235 (16-240 chroma) decode outside [0, 1].** That
   keeps footroom and headroom; `clip` before treating them as display values.
 
@@ -126,8 +148,10 @@ output is too short.
   precision, Ottosson's XYZ-to-Oklab table, CSS Color 4's lab() for sRGB red, the
   Bradford D65-to-D50 matrix, and Sharma, Wu and Dalal's 34 CIEDE2000 pairs (to their
   four decimals, both orders);
-- round trips through every space and through D50 with CAT16, inside and outside the
-  gamut, black and white included; white to white under every adaptation method;
+- round trips from sRGB through each space and back (one hop out, one back; not every
+  pair of spaces directly) and through D50 with CAT16, inside and outside the gamut,
+  black and white included; white to white under every adaptation method; custom RGB
+  definitions and whites only through the NTSC 1953 / illuminant C definition;
 - plan lengths (fusion and early meeting) and refused conversions, at compile time;
   conversions in constant evaluation; float results equal to the rounded double result;
 - quantization ties to even, saturation and NaN; every 8-bit code and every r5g6b5 word
@@ -142,7 +166,11 @@ output is too short.
   round-trips; timing codes excluded; NaN; ties rounded up;
 - HDR: PQ and HLG against the reference, BT.2408's anchors (PQ 58% for 203 cd/m^2, HLG
   75% shown at 203 cd/m^2 on a 1000 cd/m^2 display), HLG continuity at 1/12, system
-  gamma, OOTF and its inverse at four peaks, HLG to PQ transcoding.
+  gamma, OOTF and its inverse at four peaks, HLG to PQ transcoding;
+- the review of 2026-12-09 (one test case per finding): nominal ranges and HDR gamut
+  mapping, exact hue wrapping up to the largest double, PQ beyond 1, xyY of imaginary
+  colors, overlapping spans refused, non-positive display peaks, unorm at 0 and 32
+  bits, BT.1886 display decoding.
 
 ## Performance
 `benchmarks/color_bench.cpp` (`color_bench`): written, not yet run (the branch's

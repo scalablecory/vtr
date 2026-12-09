@@ -797,3 +797,132 @@ TEST_CASE("color: transform objects convert spans and refuse short output") {
   constexpr c::transform<c::srgb, c::lab<c::d50>, double, c::bradford> ta;
   CHECK(near(ta(in[0]), vectors[0].lab50, 1e-13));
 }
+
+// Regression tests for the adversarial review of 2026-12-09 (plan/adhoc/color.md, R-*).
+
+namespace {
+template <class S>
+concept unorm_encodable = requires(c::color<S, float> x) { c::encode<c::r8g8b8>(x); };
+template <class S>
+concept gamut_mappable = requires(c::color<c::srgb, float> x) { c::gamut_map<S>(x); };
+} // namespace
+
+TEST_CASE("color: nominal ranges follow the space (R-C3, R-H1)") {
+  static_assert(c::rgb_max<c::srgb> == 1.0 && c::rgb_max<c::srgb_linear> == 1.0);
+  static_assert(c::rgb_max<c::rec709_linear> == 1.0); // 1 - 2e-16 from the printed curve
+  static_assert(c::rgb_max<c::rec2100_hlg_scene> == 1.0);
+  static_assert(c::rgb_max<c::rec2100_pq> == 1.0);
+  static_assert(c::rgb_max<c::acescg> == vtr::fmath::inf);
+  CHECK(near(c::rgb_max<c::rec2100_linear>, 10000.0 / 203, 1e-13));
+  // Unorm formats only take unit-range spaces; gamut mapping needs a finite white.
+  static_assert(unorm_encodable<c::srgb> && unorm_encodable<c::rec2100_pq>);
+  static_assert(!unorm_encodable<c::rec2100_linear> && !unorm_encodable<c::acescg>);
+  static_assert(gamut_mappable<c::rec2100_pq> && !gamut_mappable<c::acescg>);
+
+  using hl = c::color<c::rec2100_linear, double>;
+  CHECK(c::in_gamut(hl{40, 0.5, 0}));
+  CHECK(!c::in_gamut(hl{50, 0.5, 0}));
+  CHECK(near(c::clip(hl{60, -1, 2}), {10000.0 / 203, 0, 2}, 1e-13));
+  CHECK(c::in_gamut(c::color<c::acescg, double>{1e6, 0, 3}));
+  CHECK(near(c::clip(c::color<c::acescg, double>{1e6, -1, 3}), {1e6, 0, 3}, 0));
+
+  // An in-gamut HDR grey (244 cd/m^2) is unchanged: it was mapped to PQ's peak.
+  const hl grey{244.0 / 203, 244.0 / 203, 244.0 / 203};
+  const auto pq = c::convert<c::rec2100_pq>(grey);
+  CHECK(near(c::gamut_map<c::rec2100_pq>(grey), {pq[0], pq[1], pq[2]}, 1e-13)); // via Oklch
+  CHECK(near(c::gamut_map<c::rec2100_linear>(hl{4, 4, 4}), {4, 4, 4}, 1e-13));
+  // Brighter than the destination's peak: its white, the peak.
+  CHECK(near(c::gamut_map<c::rec2100_pq>(hl{100, 100, 100}), {1, 1, 1}, 0));
+  // Out of an HDR gamut by chroma: the result is in it, lightness kept within a JND.
+  const auto bright_green =
+      c::convert<c::rec2100_linear>(c::color<c::xyz<c::d65>, double>{10, 30, 2});
+  const auto mapped = c::gamut_map<c::rec2100_linear>(bright_green);
+  CHECK(c::in_gamut(mapped));
+  CHECK(std::fabs(c::convert<c::oklch>(mapped)[0] - c::convert<c::oklch>(bright_green)[0]) < 0.02);
+  // SDR is unchanged: lightness at or above 1 is white.
+  CHECK(near(c::gamut_map<c::srgb>(c::color<c::oklch, double>{1.2, 0.3, 40}), {1, 1, 1}, 0));
+}
+
+TEST_CASE("color: hue wrapping is exact for every finite hue (R-C4)") {
+  using lch = c::color<c::oklch, double>;
+  // h mod 360 of the doubles, computed with exact rationals.
+  CHECK_EQ(c::detail::wrap_degrees(1e30), 16.0);
+  CHECK_EQ(c::detail::wrap_degrees(-1e300), 0.0);
+  CHECK_EQ(c::detail::wrap_degrees(1.7976931348623157e308), 128.0);
+  CHECK_EQ(c::detail::wrap_degrees(-1e22), 80.0);
+  CHECK_EQ(c::detail::wrap_degrees(-0x1p-1074), 0.0); // 360 - tiny rounds to 360
+  CHECK_EQ(c::detail::wrap_degrees(725.5), 5.5);
+  CHECK_EQ(c::detail::wrap_degrees(-30.0), 330.0);
+  const double h = c::mix(lch{0.5, 0.1, 1e30}, lch{0.5, 0.1, 10}, 0.5)[2];
+  CHECK(h >= 0 && h < 360);
+  CHECK(near(h, 13, 1e-12)); // between 16 and 10
+  static_assert(c::detail::wrap_degrees(1e300) >= 0);
+}
+
+TEST_CASE("color: PQ beyond its range stays finite and invertible (R-C5)") {
+  for (const double e : {1.0, 1.5, 1.99, 2.0, 2.5, 10.0, 1e6}) {
+    const double l = c::pq_eotf(e);
+    REQUIRE(std::isfinite(l));
+    REQUIRE(near(c::pq_inverse_eotf(l), e, 1e-14));
+    REQUIRE(near(c::pq_eotf(-e), -l, 0));
+  }
+  // Continuous and increasing through 1.
+  CHECK(c::pq_eotf(1.0) == 10000.0);
+  CHECK(c::pq_eotf(std::nextafter(1.0, 2.0)) > 10000.0);
+  CHECK(c::pq_eotf(std::nextafter(1.0, 0.0)) <= 10000.0);
+  CHECK(c::pq_eotf(0.999) < 10000.0);
+  CHECK(near(c::pq_eotf(1.001), 10000 + 95.5, 1e-3)); // the tangent's slope, ~95540 per unit
+  CHECK(near(c::pq_inverse_eotf(20000), 1 + 10000 / ((c::pq_eotf(1.001) - 10000) / 0.001), 1e-6));
+  const auto s = c::convert<c::srgb>(c::color<c::rec2100_pq, double>{2.1, 0.5, 0.5});
+  CHECK(std::isfinite(s[0]) && std::isfinite(s[1]) && std::isfinite(s[2]));
+}
+
+TEST_CASE("color: xyY keeps Y of an imaginary color with X + Y + Z = 0 (R-C6)") {
+  const auto v = c::convert<c::xyy<c::d65>>(c::color<c::xyz<c::d65>, double>{-1, 1, 0});
+  CHECK(near(v, {0.3127, 0.3290, 1}, 1e-15));
+}
+
+TEST_CASE("color: transform::apply refuses overlapping spans (R-P1)") {
+  constexpr c::transform<c::srgb, c::srgb_linear, double> t;
+  std::array<cd, 4> buf{{{0.1, 0.2, 0.3}, {0.4, 0.5, 0.6}, {0.7, 0.8, 0.9}, {1, 1, 1}}};
+  using lin = c::color<c::srgb_linear, double>;
+  // Pointers only: apply refuses before reading or writing through them.
+  auto* alias = reinterpret_cast<lin*>(buf.data()); // NOLINT(*-reinterpret-cast)
+  const std::span<const cd> in(buf.data(), 3);
+  CHECK(!t.apply(in, std::span<lin>(alias, 3)));     // the same memory
+  CHECK(!t.apply(in, std::span<lin>(alias + 1, 3))); // shifted by one
+  CHECK(!t.apply(std::span<const cd>(buf.data() + 1, 3), std::span<lin>(alias, 3)));
+  CHECK(buf[1] == (cd{0.4, 0.5, 0.6})); // untouched
+  std::array<lin, 3> out{};
+  CHECK(t.apply(in, out));
+  CHECK(near(out[1],
+             {c::srgb_transfer::to_linear(0.4), c::srgb_transfer::to_linear(0.5),
+              c::srgb_transfer::to_linear(0.6)},
+             1e-15));
+  CHECK(t.apply(std::span<const cd>{}, std::span<lin>(alias, 3))); // nothing to convert
+}
+
+TEST_CASE("color: HLG with a non-positive peak and unorm at 0 and 32 bits (R-P2, R-P3)") {
+  CHECK(std::isnan(c::hlg_system_gamma(0)));
+  CHECK(std::isnan(c::hlg_system_gamma(-100)));
+  CHECK(std::isnan(c::hlg_system_gamma(std::nan(""))));
+  const c::color<c::rec2100_hlg_scene, double> e{0.5, 0.2, 0.1};
+  CHECK(std::isnan(c::hlg_ootf(e, 0)[0]));
+  CHECK(std::isnan(c::hlg_inverse_ootf(c::color<c::rec2100_linear, double>{1, 1, 1}, -1)[1]));
+  CHECK_EQ(c::quantize_unorm(1.0, 32), 0xffffffffu);
+  CHECK_EQ(c::quantize_unorm(0.5, 32), 0x80000000u); // 2147483647.5: ties to even
+  CHECK_EQ(c::quantize_unorm(0.7, 0), 0u);
+  CHECK(c::dequantize_unorm(0xffffffffu, 32) == 1.0);
+  CHECK(c::dequantize_unorm(5, 0) == 0.0);
+  static_assert(c::quantize_unorm(1.0, 40) == 0xffffffffu);
+}
+
+TEST_CASE("color: display-referred video decodes with BT.1886 (R-H2)") {
+  const auto l = c::convert<c::srgb_linear>(c::color<c::rec709_display, double>{0.5, 0.5, 0.5});
+  CHECK(near(l, {0.18946457081379978, 0.18946457081379978, 0.18946457081379978}, 1e-15));
+  const auto y = c::convert<c::srgb_linear>(c::color<c::ycbcr_bt709_display, double>{0.5, 0, 0});
+  CHECK(near(y, {0.18946457081379978, 0.18946457081379978, 0.18946457081379978}, 1e-15));
+  // The camera interpretation of the same signal is brighter (no end-to-end gamma).
+  CHECK(c::convert<c::srgb_linear>(c::color<c::ycbcr_bt709, double>{0.5, 0, 0})[0] > 0.25);
+  static_assert(c::plan_length<c::ycbcr_bt2020_display, c::rec2020_display> == 1);
+}

@@ -75,6 +75,24 @@ struct bt601_525_definition {
 using bt601_625 = rgb<bt601_625_definition>;
 using bt601_525 = rgb<bt601_525_definition>;
 
+// Display-referred HD and UHD SDR: the same R'G'B' signal decoded by the reference
+// display EOTF of ITU-R BT.1886 (L = V^2.4, black at 0) instead of the camera OETF's
+// inverse. rec709 and rec2020 give the light the camera saw; these give the light a
+// studio display shows, which is what to convert from to show video on another display
+// (BT.709's end-to-end gamma of about 1.2 is in the difference).
+struct rec709_display_definition {
+  static constexpr chromaticity red{0.64, 0.33}, green{0.30, 0.60}, blue{0.15, 0.06};
+  using white = d65;
+  using transfer = gamma_transfer<2.4>;
+};
+struct rec2020_display_definition {
+  static constexpr chromaticity red{0.708, 0.292}, green{0.170, 0.797}, blue{0.131, 0.046};
+  using white = d65;
+  using transfer = gamma_transfer<2.4>;
+};
+using rec709_display = rgb<rec709_display_definition>;
+using rec2020_display = rgb<rec2020_display_definition>;
+
 // ---------------------------------------------------------------------------------------
 // The space.
 
@@ -106,6 +124,9 @@ using ycbcr_bt601_625 = ycbcr<bt601_625, bt601_luma>;
 using ycbcr_bt601_525 = ycbcr<bt601_525, bt601_luma>;
 using ycbcr_bt709 = ycbcr<rec709, bt709_luma>;
 using ycbcr_bt2020 = ycbcr<rec2020, bt2020_luma>;
+// The same signals, display-referred (BT.1886): the path for showing video.
+using ycbcr_bt709_display = ycbcr<rec709_display, bt709_luma>;
+using ycbcr_bt2020_display = ycbcr<rec2020_display, bt2020_luma>;
 // sYCC (IEC 61966-2-1 Amendment 1) and JPEG/JFIF: sRGB with BT.601's coefficients, full
 // range.
 using sycc = ycbcr<srgb, bt601_luma>;

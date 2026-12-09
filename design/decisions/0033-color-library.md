@@ -44,11 +44,13 @@ Math backend:
 - **`<cmath>`**: not freestanding (needs libm), not constexpr in C++23.
 - **Builtins** (`__builtin_pow`): call libm at run time.
 - **`fmath` (chosen)**: the project's freestanding, constexpr, double-precision functions,
-  extended with `pow`, `cbrt`, `sin`, `cos`, `atan2` and `hypot`. One implementation at
+  extended with `pow`, `cbrt`, `sin`, `cos`, `atan`, `atan2` and `hypot`. One
+  implementation at
   compile time and at run time, so a constant and a computed value agree.
 
 ## Decision
-- New area `libraries/media/` (color now; pixel formats, images and video signals later).
+- New area `libraries/media/` (color, with its pixel formats, video signals and HDR now;
+  images later).
 - `libraries/media/color` (`vtr::color`, `<vtr/color/...>`, namespace `vtr::color`),
   header-only, portable, depending only on `fmath`.
 - `color<Space, T>`: three coordinates of type `T` (`float` or `double`), nothing else;
@@ -62,10 +64,13 @@ Math backend:
   at compile time (as CSS Color 4 does), not taken from published rounded tables; tests
   compare against the published ones at their printed precision.
 - Conversion never changes the reference white. A path whose roots differ does not
-  compile; `adapt<Method, W2>(c)` (Bradford, CAT02, CAT16, von Kries, XYZ scaling) is
-  the explicit step, and a transform object can include it.
+  compile; `convert<Dst>(c, method)` (Bradford, CAT02, CAT16, von Kries, XYZ scaling)
+  names the adaptation, and a transform object can include it.
 - Conversion preserves out-of-range values. `clip`, `gamut_map` (CSS Color 4, Oklch
-  chroma reduction) and `quantize` are separate, named, lossy operations.
+  chroma reduction) and quantization (`quantize_unorm` and `encode` for pixel formats,
+  `quantize_signal` for video codes) are separate, named, lossy operations. Each RGB
+  space has a nominal range (`rgb_max`): the unit cube for signals, wider for HDR linear
+  light, unbounded for scene-linear spaces.
 - Computation is in double; a `float` color is rounded once at the end of a transform.
 
 ## Consequences
@@ -75,8 +80,11 @@ Math backend:
 - Harder: double arithmetic through `fmath` costs more per pixel than a float `powf`
   (measured in the benchmark); targets without a double FPU pay soft-float. A float path
   and 8-bit decode tables are later work.
-- Not covered: runtime descriptors (ICC profiles, measured displays), video signals,
-  HDR, appearance and spectral models. The static tags are designed to have runtime
+- Covered after the first cut, on the same branch: video signals (Y'CbCr, integer codes,
+  BT.1886 display decoding) and BT.2100 HDR (PQ, HLG and its OOTF), as spaces and
+  explicit functions within this design.
+- Not covered: runtime descriptors (ICC profiles, measured displays), tone mapping,
+  appearance and spectral models. The static tags are designed to have runtime
   equivalents later without changing their meaning.
 - Revisit if a consumer needs per-pixel throughput the double path cannot give, or a
   space whose connection is not a tree (a space with two parents).

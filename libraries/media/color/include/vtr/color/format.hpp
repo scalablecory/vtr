@@ -50,11 +50,18 @@ concept pixel_format = requires {
   { F::alpha } -> std::convertible_to<channel>;
 };
 
-// v in [0, 1] to an unsigned normalized integer of `bits` bits: round to nearest, ties to
-// even; below 0 and NaN give 0, above 1 the maximum.
+namespace detail {
+// The largest unorm code of `bits` bits, 1 to 32 (0 bits: 0; more than 32: 32).
+constexpr std::uint32_t unorm_max(unsigned bits) noexcept {
+  return bits >= 32 ? ~std::uint32_t{0} : (std::uint32_t{1} << bits) - 1;
+}
+} // namespace detail
+
+// v in [0, 1] to an unsigned normalized integer of `bits` bits (1 to 32): round to
+// nearest, ties to even; below 0 and NaN give 0, above 1 the maximum. 0 bits give 0.
 constexpr std::uint32_t quantize_unorm(double v, unsigned bits) noexcept {
-  const std::uint32_t max = (std::uint32_t{1} << bits) - 1;
-  if (!(v > 0))
+  const std::uint32_t max = detail::unorm_max(bits);
+  if (max == 0 || !(v > 0))
     return 0;
   if (v >= 1)
     return max;
@@ -66,13 +73,17 @@ constexpr std::uint32_t quantize_unorm(double v, unsigned bits) noexcept {
   return n;
 }
 
+// q / (2^bits - 1); 0 bits give 0.
 constexpr double dequantize_unorm(std::uint32_t q, unsigned bits) noexcept {
-  return static_cast<double>(q) / static_cast<double>((std::uint32_t{1} << bits) - 1);
+  const std::uint32_t max = detail::unorm_max(bits);
+  return max == 0 ? 0.0 : static_cast<double>(q) / static_cast<double>(max);
 }
 
 // Quantizes an RGB color (and an alpha, ignored by formats without one) into a word.
-// Bits outside every channel (the x of b8g8r8x8) are zero.
-template <pixel_format F, rgb_space S, class T>
+// Bits outside every channel (the x of b8g8r8x8) are zero. Only spaces whose nominal
+// range is the unit cube (unit_rgb_space): storing rec2100_linear or acescg as unorm
+// would cut every highlight; encode those to a signal (rec2100_pq) first.
+template <pixel_format F, unit_rgb_space S, class T>
 [[nodiscard]] constexpr typename F::word encode(const color<S, T>& c, T alpha = T{1}) noexcept {
   std::uint32_t w = (quantize_unorm(c[0], F::red.bits) << F::red.shift) |
                     (quantize_unorm(c[1], F::green.bits) << F::green.shift) |
@@ -82,7 +93,7 @@ template <pixel_format F, rgb_space S, class T>
   return static_cast<typename F::word>(w);
 }
 
-template <pixel_format F, rgb_space S, class T = float>
+template <pixel_format F, unit_rgb_space S, class T = float>
 [[nodiscard]] constexpr color<S, T> decode(typename F::word w) noexcept {
   const auto get = [w](channel ch) {
     return static_cast<T>(dequantize_unorm(
@@ -118,7 +129,7 @@ template <pixel_format F>
 
 // Encodes a row of colors into `out` (F::bytes per pixel, no padding). Returns false,
 // writing nothing, when out is too short.
-template <pixel_format F, rgb_space S, class T>
+template <pixel_format F, unit_rgb_space S, class T>
 constexpr bool encode_row(std::span<const color<S, T>> in, std::span<std::byte> out,
                           T alpha = T{1}) noexcept {
   if (out.size() / F::bytes < in.size())
@@ -130,7 +141,7 @@ constexpr bool encode_row(std::span<const color<S, T>> in, std::span<std::byte> 
 
 // Decodes a row of pixels into `out`. Returns false, writing nothing, when out has fewer
 // elements than `in` has whole pixels; a partial pixel at the end of `in` is ignored.
-template <pixel_format F, rgb_space S, class T>
+template <pixel_format F, unit_rgb_space S, class T>
 constexpr bool decode_row(std::span<const std::byte> in, std::span<color<S, T>> out) noexcept {
   const std::size_t n = in.size() / F::bytes;
   if (out.size() < n)

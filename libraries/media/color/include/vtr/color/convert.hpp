@@ -14,6 +14,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <span>
 #include <type_traits>
 
@@ -298,12 +299,23 @@ struct transform {
   }
 
   // Converts in[i] into out[i]. Returns false, converting nothing, when out is shorter
-  // than in. in and out may be the same memory only when Src and Dst are the same size,
-  // which they always are; element i is read before it is written.
+  // than in, or when the two spans overlap: color<Src> and color<Dst> are different
+  // types, so in-place conversion would read one through the other, and a shifted
+  // overlap would read elements already overwritten. Convert into a separate buffer.
   constexpr bool apply(std::span<const color<Src, T>> in,
                        std::span<color<Dst, T>> out) const noexcept {
     if (out.size() < in.size())
       return false;
+    if (!in.empty() && !std::is_constant_evaluated()) {
+      // std::less gives a total order over pointers into unrelated objects.
+      const std::less<const void*> before;
+      const void* ib = in.data();
+      const void* ie = in.data() + in.size();
+      const void* ob = out.data();
+      const void* oe = out.data() + out.size();
+      if (before(ib, oe) && before(ob, ie))
+        return false;
+    }
     for (std::size_t i = 0; i < in.size(); ++i)
       out[i] = (*this)(in[i]);
     return true;
