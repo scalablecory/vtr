@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-gpsdo VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+
+vtr_library(NAME gpsdo KIND portable HEADER_ONLY
+            DEPS core fmath linalg timebase robust estimation servo)
+vtr_test(NAME gpsdo_test SOURCES tests/gpsdo_test.cpp DEPS gpsdo clocksim TIMEOUT 600)
+vtr_benchmark(NAME gpsdo_bench SOURCES benchmarks/gpsdo_bench.cpp DEPS gpsdo)

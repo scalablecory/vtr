@@ -75,7 +75,11 @@ Roadmap overlap (for the owner to decide at merge; nothing in `PLAN.md` changed)
       flatness, sawtooth and qErr), gates pass; adversarial review not run.
 - [ ] `gpsdo`: qErr correction, PPS capture to phase, steering-corrected phase, mode
       state machine, temperature compensation, ensemble of OCXO and TCXO, holdover
-      prediction; closed-loop twin tests.
+      prediction; closed-loop twin tests. Partial: implemented and tested against the
+      simulated twin (`gpsdo_test`: cold start to lock, with and without qErr, two-hour
+      holdover and recovery, outliers, a GNSS step, ensemble fault attribution, steering
+      ledger), gates pass; gaps: temperature feed-forward and EFC gain learning are in
+      `servo` but not wired into the loop; adversarial review not run.
 - [ ] `stability` additions: confidence intervals (EDF, chi-squared), three-cornered hat,
       holdover simulation on steering-corrected phase.
 
@@ -177,6 +181,17 @@ recorded in decision 0032 and the log.
   test) and a test-side noise generator that silently produced no process noise for a
   singular Q; both fixed. The Zucca-Tavella AVAR formula and the holdover variance are
   confirmed against simulation.
+- 2026-12-08: `servo`, `clocksim` and `gpsdo` built. The closed-loop twin found, in
+  order: online EFC gain learning without excitation diverging (removed from the loop;
+  gain learning needs code steps); a filter diverged before lock never recovering
+  (re-initialize after a run of gross rejections); warm-up ending on a noisy drift
+  estimate (now on the frequency estimate's change over 600 s); the CUSUM calling the
+  warm-up tail and flicker FM a step (noise model, and reacquire now re-aligns the
+  frequency too); a locked oscillator's capture quantization not averaging (a hanging
+  bridge on the capture side, up to 2 ns at 240 MHz: a bias allowance in the monitor,
+  and the TDC in the profile becomes worth having); counter extension failing after a
+  two-hour outage (now extended from the elapsed GNSS seconds). With those, two hours
+  of holdover on the simulated OCXO end within about 2 ns.
 - 2026-12-08: the owner set this up as an ad-hoc branch outside the roadmap: the phase 7
   and phase 13 edits and the `PLAN.md` status changes were taken back out, and this
   document and the process in `plan/adhoc/README.md` were added.
