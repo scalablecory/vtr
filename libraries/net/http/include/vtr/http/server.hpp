@@ -559,7 +559,7 @@ public:
         const std::size_t n = std::min(room, data.size());
         std::memcpy(pending_.append(static_cast<std::uint32_t>(n)).data(), data.data(), n);
         data = data.subspan(n);
-        if (pending_.tailroom() == chunk_tail && !co_await flush())
+        if (pending_.tailroom() == chunk_tail && !co_await send_pending(io::write_option::none))
           co_return false;
       }
       co_return !failed_;
@@ -571,7 +571,23 @@ public:
         co_return false;
       if (l.size() == 0)
         co_return true;
-      if (!co_await flush())
+      // The first content with nothing buffered: the head goes in front of it, in the
+      // lease's own headroom when it fits, so head and content leave in one send.
+      if (!head_sent_ && pending_.empty() && !head_only_ && !empty_content()) {
+        if (!started_)
+          start(); // with content: only picks the framing
+        const bool chunked = kind_ == body_kind::chunked;
+        const std::size_t need =
+            c_->head_size(*this, kind_, content_length, keep()) + (chunked ? chunk_head : 0);
+        if (l.headroom() >= need && (!chunked || l.tailroom() >= chunk_tail)) {
+          if (!finish_head(l))
+            co_return fail();
+          if (!co_await c_->send(std::move(l)))
+            co_return fail();
+          co_return true;
+        }
+      }
+      if (!co_await send_pending(io::write_option::none))
         co_return false;
       if (!started_ || l.headroom() < chunk_head || l.tailroom() < chunk_tail)
         co_return co_await write(std::span<const std::byte>(l.bytes()));
@@ -584,14 +600,54 @@ public:
         co_return fail();
       co_return true;
     }
-    // Sends what is buffered (and the head, the first time).
-    vtr::task<bool> flush() {
+    // Sends borrowed bytes: the caller's memory must stay valid until this returns, and is
+    // not copied into a response buffer when the bytes do not fit one (what fits is
+    // copied, as write(span) does). What is buffered, and the head, go first. A chunked
+    // body frames them with two small sends around them.
+    vtr::task<bool> write_borrowed(std::span<const std::byte> data) {
       if (failed_)
         co_return false;
-      if (!started_) {
+      if (data.empty())
+        co_return true;
+      if (!ensure_buffer())
+        co_return fail();
+      if (data.size() <= pending_.tailroom() - chunk_tail)
+        co_return co_await write(data);
+      if (!co_await send_pending(io::write_option::none))
+        co_return false;
+      written_ += data.size();
+      if (head_only_)
+        co_return true;
+      if (kind_ == body_kind::chunked) {
+        vtr::lease h = resp_pool().try_acquire(chunk_head);
+        if (h.empty())
+          co_return fail();
+        frame_chunk_head(h, data.size());
+        if (!co_await c_->send(std::move(h)))
+          co_return fail();
+      }
+      if (!co_await c_->send_borrowed(data))
+        co_return fail();
+      if (kind_ == body_kind::chunked) {
+        static constexpr char crlf[2] = {'\r', '\n'};
+        if (!co_await c_->send_borrowed(std::as_bytes(std::span(crlf))))
+          co_return fail();
+      }
+      co_return true;
+    }
+    // Sends what is buffered (and the head, the first time).
+    // The send carries write_option::flush (decision 0027): the stream sends at once what it
+    // would hold (TCP: Nagle's algorithm).
+    vtr::task<bool> flush() { return send_pending(io::write_option::flush); }
+    // Sends what is buffered (and the head, the first time).
+    vtr::task<bool> send_pending(io::write_option o) {
+      if (failed_)
+        co_return false;
+      if (!head_sent_) { // (write(lease) may have started the response without sending)
         if (!ensure_buffer())
           co_return fail();
-        start();
+        if (!started_)
+          start();
       }
       if (pending_.empty())
         co_return true;
@@ -600,7 +656,7 @@ public:
         co_return fail();
       if (l.size() == 0)
         co_return true;
-      if (!co_await c_->send(std::move(l)))
+      if (!co_await c_->send(std::move(l), o))
         co_return fail();
       co_return true;
     }
@@ -634,7 +690,9 @@ public:
             co_return fail();
         }
       }
-      if (l.size() && !co_await c_->send(std::move(l)))
+      // The response's last send: when the connection closes after it, the close goes
+      // with it (decision 0027).
+      if (l.size() && !co_await c_->send(std::move(l), connection::last_write(keep())))
         co_return fail();
       if (content_length != unknown_length && written_ != content_length)
         failed_ = true; // the declared length was not met: the connection must close
@@ -659,7 +717,7 @@ public:
       if (!pending_.empty())
         return true;
       pending_ =
-          resp_pool().try_acquire(started_ ? chunk_head : response::header_room + chunk_head);
+          resp_pool().try_acquire(head_sent_ ? chunk_head : response::header_room + chunk_head);
       return !pending_.empty() && pending_.tailroom() > chunk_tail;
     }
     void start() noexcept {
@@ -689,6 +747,18 @@ public:
       head_sent_ = true;
       head_failed_ = !c_->write_head(l, *this, kind_, content_length, keep());
       return !head_failed_;
+    }
+    // A chunk's size line alone (for a chunk whose data is sent from elsewhere).
+    static void frame_chunk_head(vtr::lease& l, std::size_t size) noexcept {
+      char hex[16];
+      int n = 0;
+      for (std::uint64_t v = size; v || n == 0; v >>= 4)
+        hex[n++] = "0123456789abcdef"[v & 15];
+      auto p = l.append(static_cast<std::uint32_t>(n + 2));
+      for (int i = 0; i < n; ++i)
+        p[static_cast<std::size_t>(i)] = std::byte(hex[n - 1 - i]);
+      p[static_cast<std::size_t>(n)] = std::byte{'\r'};
+      p[static_cast<std::size_t>(n) + 1] = std::byte{'\n'};
     }
     static void frame_chunk(vtr::lease& l) noexcept {
       char hex[16];
@@ -934,14 +1004,28 @@ private:
       co_await send_error(500, "response head too large", &in);
       co_return false;
     }
-    if (!co_await send(std::move(out)))
-      co_return false;
     if (rs.forwarded_ && !no_body && rs.forwarded_.size()) {
+      // One send when the head fits in front of the forwarded body (its buffer's room
+      // before the body: the request head it came with), or the body behind the head.
       vtr::lease body = std::move(rs.forwarded_.l_);
-      const bool ok = co_await send(std::move(body));
+      bool ok = true;
+      if (body.headroom() >= out.size()) {
+        std::memcpy(body.prepend(out.size()).data(), out.bytes().data(), out.size());
+        out = {};
+        ok = co_await send(std::move(body), last_write(keep));
+      } else if (out.tailroom() >= body.size()) {
+        std::memcpy(out.append(body.size()).data(), body.bytes().data(), body.size());
+        body = {};
+        ok = co_await send(std::move(out), last_write(keep));
+      } else {
+        ok = co_await send(std::move(out)) && co_await send(std::move(body), last_write(keep));
+      }
       rs.forwarded_.release();
       if (!ok)
         co_return false;
+    } else if (!co_await send(std::move(out), last_write(keep))) {
+      rs.forwarded_.release();
+      co_return false;
     }
     rs.forwarded_.release();
 
@@ -1039,6 +1123,18 @@ private:
     return true;
   }
 
+  // The size write_head() will need (a Date's length is fixed, so its value is not needed).
+  std::size_t head_size(const response_fields& rs, body_kind kind, std::uint64_t length,
+                        bool keep) const noexcept {
+    constexpr bool dated = requires {
+      { h_->unix_time() } -> std::convertible_to<std::int64_t>;
+    };
+    std::size_t n = 0;
+    format_head([&](std::string_view s) { n += s.size(); }, rs, kind, length, keep,
+                dated ? std::string_view("Sun, 06 Nov 1994 08:49:37 GMT") : std::string_view{});
+    return n;
+  }
+
   // A prepared set's field lines; for a response without content, without Content-Type
   // (a set prepared for any status may hold one).
   template <class Put>
@@ -1122,7 +1218,9 @@ private:
     put("\r\n");
   }
 
-  vtr::task<bool> send(vtr::lease l) {
+  // `o`: flush_and_shutdown_write on a connection's last send, so the stream can send its
+  // close with the data (TCP: the FIN on the last segment; decision 0027).
+  vtr::task<bool> send(vtr::lease l, io::write_option o = io::write_option::none) {
     // Ended by the server's stop as well as by the write deadline: a send to a peer that
     // does not read would otherwise hold shutdown for write_timeout.
     io::linked_cancel_source src(stop_);
@@ -1133,8 +1231,27 @@ private:
     }
     // The response buffer is not needed afterwards: hand it over where the stream can
     // send it without copying (io::owned_write_stream).
-    auto c = co_await io::send_owned({cfg_->frames}, *s_, std::move(l), src.token());
+    auto c = co_await io::send_owned({cfg_->frames}, *s_, std::move(l), src.token(), o);
     co_return c.status.has_value();
+  }
+  // Borrowed bytes: sent from the caller's memory, which must stay valid until this
+  // returns (the stream copies them, or sends them before completing).
+  vtr::task<bool> send_borrowed(std::span<const std::byte> data,
+                                io::write_option o = io::write_option::none) {
+    io::linked_cancel_source src(stop_);
+    typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
+    if (!dl.active()) {
+      ++stats_->timer_failures;
+      co_return false;
+    }
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): only read from
+    auto l = vtr::lease::borrow({const_cast<std::byte*>(data.data()), data.size()});
+    l.commit(static_cast<std::uint32_t>(data.size()));
+    auto c = co_await io::write_all({cfg_->frames}, *s_, std::move(l), src.token(), o);
+    co_return c.status.has_value();
+  }
+  static constexpr io::write_option last_write(bool keep) noexcept {
+    return keep ? io::write_option::none : io::write_option::flush_and_shutdown_write;
   }
 
   vtr::task<bool> send_raw(std::string_view s) {
@@ -1161,7 +1278,7 @@ private:
     rs.write(why);
     rs.write("\n");
     if (write_head(out, rs, body_kind::length, out.size(), false))
-      (void)co_await send(std::move(out));
+      (void)co_await send(std::move(out), last_write(false)); // the connection closes next
   }
 
   // Graceful close: FIN, then discard input until EOF or the linger time, so unread input

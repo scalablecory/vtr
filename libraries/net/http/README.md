@@ -48,14 +48,22 @@ bootable web app's footprint gate forbids the streaming code):
   connection buffer, trailers in `request::trailers()`, the response built in one buffer.
   `request::detach(retention_budget&)` keeps the request buffer past the call without a
   copy, charged its capacity to a budget the composition owns; `response::forward()` sends
-  a detached buffer as the body without a copy.
+  a detached buffer as the body without a copy, in one send with its head when the head
+  fits in front of it (the room its request head left) or the body behind the head.
 - **Streaming**, `task<void> stream(const request_head&, auto& body, auto& out)`:
   `co_await body.read()` returns the next piece of the decoded body (borrowed until the
   next read; empty at the end, then `body.trailers()`), so bodies need not fit the buffer
   and reading is paced by the handler. `out` takes fields, an optional `content_length`
   and trailers, coalesces `write()`s into response buffers and sends each before returning
   (backpressure), chunked when no length is declared (close-delimited for HTTP/1.0), and
-  `write(lease)` sends an owned buffer without a copy when it has room for chunk framing.
+  `write(lease)` sends an owned buffer without a copy when it has room for chunk framing
+  (the first one carries the head in its headroom when that fits: one send);
+  `write_borrowed(span)` sends from the handler's memory, valid until it returns, what
+  does not fit a response buffer (chunked, with the size line and CR LF as small sends
+  around it). A response after which the connection closes goes out with the write
+  option `flush_and_shutdown_write` on its last send (decision 0027: over TCP the FIN
+  rides on the last segment); a handler's `flush()` passes `write_option::flush` (sends
+  of full buffers do not); `http_test` counts the sends per response.
   `100 Continue` goes out only when the handler first reads; an unread body is drained
   (or the connection closed if the client still waits for 100).
 

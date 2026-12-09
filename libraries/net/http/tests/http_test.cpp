@@ -781,6 +781,26 @@ struct stream_handler {
       (void)co_await out.write("ignored\n");
       co_return;
     }
+    if (path == "/headroom") { // one owned buffer with room for the head in front
+      vtr::lease l = resp->try_acquire(512);
+      std::memset(l.append(1000).data(), 'h', 1000);
+      (void)co_await out.write(std::move(l));
+      co_return;
+    }
+    if (path == "/borrowed") { // more than a response buffer, from the handler's memory
+      static const std::string big = [] {
+        std::string s(10000, 'b');
+        for (std::size_t i = 0; i < s.size(); i += 7)
+          s[i] = static_cast<char>('a' + i % 26);
+        return s;
+      }();
+      if (h.target.find("len") != std::string_view::npos)
+        out.content_length = big.size() + 2;
+      (void)co_await out.write("<");
+      (void)co_await out.write_borrowed(std::as_bytes(std::span(big)));
+      (void)co_await out.write(">");
+      co_return;
+    }
     if (path == "/nocontent") {
       out.status = 204;
       (void)co_await out.write("dropped");
@@ -1097,6 +1117,114 @@ TEST_CASE("http: streaming keeps one connection buffer; owned buffers are sent a
   REQUIRE(f.run(exchange(f, "GET /lease HTTP/1.1\r\nHost: a\r\n\r\n", &leased)));
   CHECK(dechunk(leased, &trailers) ==
         std::string(1000, '0') + std::string(10, 'n') + std::string(1000, '2'));
+  CHECK_EQ(f.resp_pool.available(), 8u);
+}
+
+// --- sends per response (decision 0027 options; the buffering item of phase 7) -------------
+
+namespace {
+// As exchange(), also reporting the writes the server made on its end, by option.
+template <class F>
+task<void> exchange_counting(F& f, std::string text, std::string* reply,
+                             sim::stream::option_counts* writes) {
+  auto [client, server] = sim::make_stream_pair(f.b);
+  f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
+                                    f.stats, f.stop.token()));
+  for (std::size_t at = 0; at < text.size(); at += 4000) // a client buffer holds 4096
+    co_await send_text(client, f.client_pool.try_acquire(),
+                       std::string_view(text).substr(at, 4000));
+  (void)client.shutdown_write();
+  co_await read_all(f, client, reply);
+  *writes = client.peer_write_options();
+}
+std::uint32_t total(const sim::stream::option_counts& w) {
+  return w.none + w.flush + w.flush_and_shutdown_write;
+}
+} // namespace
+
+TEST_CASE("http: a response that closes the connection is one send, shutting down with it") {
+  fixture f;
+  std::string close, keep;
+  sim::stream::option_counts wc{}, wk{};
+  REQUIRE(f.run(exchange_counting(f, "GET /close HTTP/1.1\r\nHost: a\r\n\r\n", &close, &wc)));
+  CHECK(close.find("Connection: close\r\n") != std::string::npos);
+  CHECK_EQ(wc.flush_and_shutdown_write, 1u); // the FIN can ride with the response
+  CHECK_EQ(total(wc), 1u);
+  // Kept alive, the response is a plain send; the close comes later with the client's EOF.
+  REQUIRE(f.run(exchange_counting(f, "GET / HTTP/1.1\r\nHost: a\r\n\r\n", &keep, &wk)));
+  CHECK_EQ(wk.none, 1u);
+  CHECK_EQ(total(wk), 1u);
+  // An error response closes too.
+  std::string bad;
+  sim::stream::option_counts wb{};
+  REQUIRE(f.run(exchange_counting(f, "GET / HTTP/9.9\r\nHost: a\r\n\r\n", &bad, &wb)));
+  CHECK(bad.starts_with("HTTP/1.1 505"));
+  CHECK_EQ(wb.flush_and_shutdown_write, 1u);
+  CHECK_EQ(total(wb), 1u);
+}
+
+TEST_CASE("http: a forwarded body leaves with its head in one send when they fit together") {
+  http::retention_budget budget(4 * 16384);
+  fixture_t<forwarding_handler> f;
+  f.h.budget = &budget;
+  const std::string big(5000, 'z'); // more than a response buffer holds after its head
+  const std::string pad(300, 'p');  // a request head long enough to hold the response's
+  struct run_case {
+    std::string request;
+    std::uint32_t sends;
+  };
+  for (const run_case& c : {
+           run_case{"POST /echo HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhello", 1},
+           run_case{"POST /echo HTTP/1.1\r\nHost: a\r\nX-Pad: " + pad +
+                        "\r\nContent-Length: 5000\r\n\r\n" + big,
+                    1},
+           run_case{"POST /echo HTTP/1.1\r\nHost: a\r\nContent-Length: 5000\r\n\r\n" + big, 2},
+       }) {
+    std::string reply;
+    sim::stream::option_counts w{};
+    REQUIRE(f.run(exchange_counting(f, c.request, &reply, &w)));
+    const std::string body = c.request.substr(c.request.find("\r\n\r\n") + 4);
+    CHECK(reply.ends_with("\r\n\r\n" + body)); // the head, then the body, intact
+    CHECK_EQ(total(w), c.sends);
+  }
+  CHECK_EQ(budget.used, 0u);
+  CHECK_EQ(f.conn_pool.available(), 8u);
+}
+
+TEST_CASE("http: a streamed owned buffer with headroom carries the head in its send") {
+  sfixture f;
+  f.h.resp = &f.resp_pool;
+  std::string reply, trailers;
+  sim::stream::option_counts w{};
+  REQUIRE(f.run(exchange_counting(
+      f, "GET /headroom HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", &reply, &w)));
+  CHECK_EQ(dechunk(reply, &trailers), std::string(1000, 'h'));
+  CHECK_EQ(total(w), 2u); // head and content, then the last chunk
+  CHECK_EQ(w.flush_and_shutdown_write, 1u);
+  CHECK_EQ(f.resp_pool.available(), 8u);
+}
+
+TEST_CASE("http: a handler's flush reaches the stream as a flush; full buffers do not") {
+  sfixture f;
+  std::string reply;
+  sim::stream::option_counts w{};
+  REQUIRE(f.run(exchange_counting(f, "GET /trailers HTTP/1.1\r\nHost: a\r\n\r\n", &reply, &w)));
+  CHECK_EQ(w.flush, 1u); // the handler's one flush(), after "s"
+  CHECK(w.none >= 1u);   // the rest
+}
+
+TEST_CASE("http: borrowed content is sent from the handler's memory, chunked or with a length") {
+  sfixture f;
+  std::string chunked, sized, trailers;
+  REQUIRE(f.run(exchange(f, "GET /borrowed HTTP/1.1\r\nHost: a\r\n\r\n", &chunked)));
+  const std::string body = dechunk(chunked, &trailers);
+  REQUIRE(body.size() == 10002u);
+  CHECK(body.front() == '<' && body.back() == '>');
+  CHECK(body[1] == 'a' && body[8] == 'h' && body[2] == 'b');
+  REQUIRE(f.run(exchange(f, "GET /borrowed?len HTTP/1.1\r\nHost: a\r\n\r\n", &sized)));
+  CHECK(sized.find("Content-Length: 10002\r\n") != std::string::npos);
+  CHECK(sized.ends_with(">"));
+  CHECK_EQ(sized.substr(sized.find("\r\n\r\n") + 4), body);
   CHECK_EQ(f.resp_pool.available(), 8u);
 }
 

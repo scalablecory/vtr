@@ -107,6 +107,8 @@ public:
     std::uint32_t none = 0, flush = 0, flush_and_shutdown_write = 0;
   };
   [[nodiscard]] option_counts write_options() const noexcept;
+  // The other end's, for a test that handed that end to the code under test.
+  [[nodiscard]] option_counts peer_write_options() const noexcept;
 
 private:
   io_backend* b_ = nullptr;

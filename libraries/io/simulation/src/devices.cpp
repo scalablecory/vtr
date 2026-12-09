@@ -108,6 +108,9 @@ io::slot_awaiter<stream::write_ops> stream::write(vtr::lease l, io::cancel_token
 stream::option_counts stream::write_options() const noexcept {
   return e_ ? e_->options : option_counts{};
 }
+stream::option_counts stream::peer_write_options() const noexcept {
+  return e_ ? e_->peer->options : option_counts{};
+}
 
 io::result<bool> stream::read_ops::submit(io_backend& b, table_type::slot& s,
                                           detail::stream_end* const& e) {

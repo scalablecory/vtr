@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased (phase 7)
 
+- Fewer sends per response: a forwarded body goes with its head in one send when they fit together; a streamed response's first owned buffer carries the head in its headroom; the last send of a response that closes the connection carries `flush_and_shutdown_write`. `response_stream::write_borrowed(span)` sends from the handler's memory.
 - Prepared header sets (decision 0028, `vtr/http/prepared.hpp`): `prepare`, `prepare_response<status>` and `prepare_request_fields` at compile time, `prepare_into` and `prepare_response_into` at run time; `response_fields::use(prepared_view)`. `reason_phrase` is `constexpr` (moved into the header). Head lines are now built with trailing CR LF; the bytes are unchanged.
 - `server_config::lingering_rejections` (default 0): that many connections over `max_connections` close gracefully at once in tasks of their own, the 503 then the request drained, so a request already received does not turn the close into a reset. Stat `rejecting` counts them.
 

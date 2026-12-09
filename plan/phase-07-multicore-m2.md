@@ -151,7 +151,13 @@ HTTP (with the client)
       owned (leases, sent without a copy) or borrowed (until the write completes). The
       first content write sends the buffered head with it in one I/O (one segment where
       it fits); an asynchronous `flush()` sends what is buffered at any time, even before
-      the head is complete. Uses the write options above.
+      the head is complete. Uses the write options above. Responses done 2026-12-08: a
+      forwarded body leaves with its head in one send when they fit together, a streamed
+      response's first owned buffer carries the head in its headroom, `write_borrowed`
+      sends from the handler's memory, `flush()` passes `write_option::flush` down and a
+      closing response's last send `flush_and_shutdown_write` (`http_test` counts sends
+      per response through the simulator; each mechanism fails its test when removed).
+      Requests come with the client.
 - [ ] Benchmarks: prepared versus dynamic headers, buffered head plus body against
       separate writes (segments on the wire and req/s).
 
