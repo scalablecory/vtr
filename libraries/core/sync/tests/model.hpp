@@ -1,8 +1,11 @@
 // A small exhaustive interleaving checker for the cross-core algorithms (rings.hpp).
 //
 // The code under test runs unchanged with `model::atomics` as its atomics policy: every
-// load, store, exchange, compare-exchange and fence first hands control to a scheduler,
-// so exactly one model thread runs between two such points. explore() runs a scenario
+// load, store, exchange, compare-exchange and fence hands control to a scheduler before
+// and after it, so exactly one model thread runs between two such points, and the plain
+// code after an atomic operation is a step of its own (another thread can run between a
+// publication and the plain writes that follow it: publishing before writing the value
+// is caught, not hidden inside one step). explore() runs a scenario
 // again and again, once per schedule, depth first over the choice of which runnable thread
 // takes the next step, until every schedule with at most `preemption_bound` preemptions
 // has run (or `max_runs`).
@@ -133,25 +136,32 @@ inline void step() {
     current->yield();
 }
 
+// A scheduling point before and after the operation (see the top).
+struct around {
+  around() { step(); }
+  ~around() { step(); }
+  around(const around&) = delete;
+};
+
 template <class T>
 struct atomic {
   T v;
   constexpr atomic(T init = T{}) noexcept : v(init) {} // NOLINT: like std::atomic
   T load(std::memory_order = std::memory_order_seq_cst) const {
-    step();
+    around a;
     return v;
   }
   void store(T x, std::memory_order = std::memory_order_seq_cst) {
-    step();
+    around a;
     v = x;
   }
   T exchange(T x, std::memory_order = std::memory_order_seq_cst) {
-    step();
+    around a;
     return std::exchange(v, x);
   }
   bool compare_exchange_weak(T& expected, T desired,
                              std::memory_order = std::memory_order_seq_cst) {
-    step();
+    around a;
     if (v == expected) {
       v = desired;
       return true;
@@ -164,7 +174,7 @@ struct atomic {
 struct atomics {
   template <class T>
   using atomic = model::atomic<T>;
-  static void fence() { step(); }
+  static void fence() { around a; }
 };
 
 } // namespace model

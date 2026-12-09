@@ -52,9 +52,13 @@ storage). No coroutines: waits are awaiters and take no frames.
   cores use the rings.
 - **An mpsc producer preempted mid-push delays the consumer** at that cell (lock-free,
   not wait-free; later values wait behind it, in order).
-- **The model checker is bounded**: up to 3 preemptions, sequentially consistent. The
-  orderings themselves are checked by the threaded tests under TSan (x86-64 only until
-  phase 8 runs AArch64).
+- **The model checker is bounded**: up to 3 preemptions, sequentially consistent, with a
+  scheduling point before and after each atomic operation (so a publication made before
+  the value is written is caught: the phase 7 review's mutant of both rings fails it). The
+  rings' acquire and release orderings are checked by the threaded tests under TSan
+  (x86-64 only until phase 8 runs AArch64). **`wake_flag`'s fences are untested**: the
+  model runs it sequentially consistent, TSan does not model fences, and no threaded test
+  of a lost wakeup exists yet (phase 8, with the AArch64 runs).
 - **No deadlock detection.** A `mutex` may be held across suspension, so two tasks that
   take two mutexes in opposite orders, or a holder that waits on a task waiting for its
   mutex, wait forever; nothing reports it. Take mutexes in one order.

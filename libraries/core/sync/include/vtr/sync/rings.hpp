@@ -8,7 +8,8 @@
 //
 // Bounded: try_push fails when full and the caller decides (drop, retry later, or
 // backpressure). drain(f, max) hands up to `max` values to `f` in FIFO order (per
-// producer, for mpsc_ring) and frees their cells in one publication. A message is a value
+// producer, for mpsc_ring); spsc_ring frees their cells in one publication, mpsc_ring
+// frees each cell as it is taken (a sequence number per cell). A message is a value
 // moved in and out (a lease included); never a reference into another core's state.
 //
 // Memory ordering (also the AArch64 argument):
