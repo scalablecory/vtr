@@ -218,3 +218,6 @@ recorded in decision 0032 and the log.
   passed.
 - 2026-12-09: merged into `main` as 82268a9 (status recorded afterwards, from the color
   session); the worktree and branch were removed. The open items above stay open.
+- 2026-12-09: the open items were carried into phase 8 ("Carried from the merged ad-hoc
+  branches") by the 2026-12-09 review (`plan/reviews/2026-12-09-s4-s6.md`, P-3); they
+  are tracked there, not here.

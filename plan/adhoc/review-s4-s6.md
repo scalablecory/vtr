@@ -51,7 +51,15 @@ branches.
       status rows to `plan/history.md`, split at their semicolons, wording kept; the
       ordering bullets about finished phases there too; `PLAN.md` indexes `done/`,
       `history.md`, `reviews/` and `adhoc/`. Every relative Markdown link checked.
-- [ ] Plan integration: the findings in phase 8 and phase 13.
+- [x] Plan integration:
+      - Phase 8: the merged branches' 18 open items, grouped, and the review's open
+        findings (FMA builds and explicit FMA, one registry, a measurement lock, the
+        `netns` stage, file splits, component names, decision status, simulated twins and
+        cross-component tests, `m1_sim_exhausted`, reference tools), plus M3's recorded
+        assumptions.
+      - Phase 13: the multi-source NTP client.
+      - `PLAN.md` rows 8 and 13, a line in `plan/history.md`, notes in the two branch
+        documents, and the contraction hazard in the `fmath` README.
 - [ ] Sub-agent review of the changes, findings addressed.
 
 ## Decisions

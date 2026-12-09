@@ -8,6 +8,17 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here unchanged, split at its semicolons and grouped by
 phase (review 2026-12-09, P-1).
 
+## After M2 (2026-12-09)
+
+- The review of the code and of sessions S4 to S6
+  ([reviews/2026-12-09-s4-s6.md](reviews/2026-12-09-s4-s6.md), ad-hoc branch
+  `review-s4-s6`):
+  - Tools, hooks, the harness, CLAUDE.md and the skills fixed as it recommends.
+  - Finished phases moved to `done/`, and this file split out of `PLAN.md`.
+  - Its open findings are in phase 8, with the open items of the merged `ntp-math` and
+    `color` branches.
+  - The multi-source NTP client is in phase 13.
+
 ## Phase 7 and M2 (2026-12-08 to 2026-12-09)
 
 - M2 declared by Claude after `tools/ci.sh all` passed: the 27 M1-path components released
