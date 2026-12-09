@@ -10,7 +10,9 @@
 #   format                clang-format check on all C++ sources
 #   tidy                  clang-tidy on the linux-clang compile database
 #   fuzz                  build fuzz targets and run each for a short time
-#   netns                 QEMU + TAP + dnsmasq probe (needs kvm-x86_64 built)
+#   boot-netns            one image booted on QEMU + TAP + dnsmasq in a namespace: the
+#                         probe that the runner allows it (needs kvm-x86_64 built; the
+#                         namespace tests themselves run in build-test, label netns)
 #   all                   everything above
 #
 # Each stage prints one line, `ci: [ok] <stage> (<seconds> s)` or `ci: [FAIL] ...` with an
@@ -103,7 +105,7 @@ stage_fuzz() {
   done
 }
 
-stage_netns() {
+stage_boot_netns() {
   python3 tests/integration/netns_probe.py build/kvm-x86_64/vtr/x86_64-uefi/boot_smoke.img
 }
 
@@ -150,7 +152,7 @@ case "${1:-all}" in
   format) run_stage format stage_format ;;
   tidy) run_stage tidy stage_tidy ;;
   fuzz) run_stage fuzz stage_fuzz ;;
-  netns) run_stage netns stage_netns ;;
+  boot-netns) run_stage boot-netns stage_boot_netns ;;
   all)
     for p in linux-gcc linux-clang linux-asan linux-tsan kvm-x86_64; do
       run_stage "build-test $p" stage_build_test $p
@@ -163,7 +165,7 @@ case "${1:-all}" in
     run_stage release stage_release
     run_stage packages stage_packages
     run_stage fuzz stage_fuzz
-    run_stage netns stage_netns
+    run_stage boot-netns stage_boot_netns
     echo "ci: all stages passed"
     ;;
   *) echo "unknown stage $1"; exit 2 ;;

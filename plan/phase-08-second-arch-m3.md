@@ -94,8 +94,8 @@ From the 2026-12-09 review (`plan/reviews/2026-12-09-s4-s6.md`; ids are its find
       `tools/perf/ab.py` and the benchmark runner, refusing to measure while another
       session builds or the load is above a threshold, and recording the load with every
       result. Benchmark `--quick` (smoke) work separate from the measured sizes (C-G6).
-- [ ] The `netns` CI stage either runs the namespace tests or is renamed `boot-netns`
-      (C-G5).
+- [x] The `netns` CI stage either runs the namespace tests or is renamed `boot-netns`
+      (C-G5). Renamed: the namespace tests already run in `build-test` (label `netns`).
 - [ ] Splits for navigability (C-O3, C-O4, C-NTP5): `netstack/src/stack.cpp` along its
       eleven sections; `http/server.hpp`'s `connection` into head, body and response
       parts; `ntp.hpp` into packet, client and server headers; `tcp_test`, `ipv4_test`,

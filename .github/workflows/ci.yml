@@ -29,7 +29,7 @@ jobs:
       - run: tools/ci.sh build-test kvm-x86_64
       - run: tools/ci.sh build-test linux-gcc
       - run: tools/ci.sh release
-      - run: tools/ci.sh netns
+      - run: tools/ci.sh boot-netns
   lint:
     # The developer's own gate (tools/check.py lint) on what this push or pull request
     # changed: format, and tidy on the changed units (and on every unit of a library whose
