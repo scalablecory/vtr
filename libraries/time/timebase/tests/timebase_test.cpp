@@ -209,9 +209,13 @@ TEST_CASE("timebase: a counter map equals exact rational time to 2^-64 s") {
     const W diff = got - exact;
     REQUIRE(diff <= W(1));
     REQUIRE(diff >= W(-1));
-    // inverse is the exact floor of the real count.
+    // inverse gives back the count apply() mapped (its fraction a sliver past it, or 0
+    // when the real count fell just short of it), and one 2^-64 s earlier the count before.
     const auto c = m.inverse(m.apply(n));
-    REQUIRE((c.count == n) || (c.count == n - 1 && c.fraction > (~0ull - (1ull << 40))));
+    REQUIRE(c.count == n);
+    REQUIRE(c.fraction < (1ull << 40));
+    const auto before = m.inverse(m.apply(n) - duration::from_q64(q64(1)));
+    REQUIRE(before.count == n - 1);
   }
 }
 

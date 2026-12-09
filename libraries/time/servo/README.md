@@ -19,6 +19,12 @@ The estimator (Kalman filter) decides what correction is wanted; these turn it i
 codes and keep the integrator honest when the actuator saturates. The GPSDO composes
 them (`gpsdo` library).
 
+Example: `examples/steer.cpp` (a PI loop removing a phase error, realized through a
+dithered EFC DAC and an NCO addend).
+
+Untrusted input: none (control values, not bytes)
+Footprint gate: `servo_footprint`
+
 ## Not supported
 PID derivative action (phase measurements are too noisy for it), LQR/LQG gain design,
 gain scheduling policy (the caller switches gains bumplessly with `set_gains`), sigma-delta

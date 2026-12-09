@@ -29,6 +29,12 @@ large a); the series below x = a + 1 and Legendre's continued fraction (modified
 above; quantiles by Acklam's approximation or Wilson-Hilferty, then safeguarded Halley
 iteration (rtsafe-style bisection fallback), in log x for chi-squared.
 
+Example: `examples/confidence.cpp` (chi-squared confidence intervals of a measured
+deviation).
+
+Untrusted input: none (numbers, not bytes)
+Footprint gate: `fmath_footprint`
+
 ## Not supported
 Single precision, trigonometric functions, `pow`, the gamma function of negative
 arguments, the beta and t distributions (not needed yet), rounding modes other than

@@ -109,6 +109,9 @@ Roadmap overlap (for the owner to decide at merge; nothing in `PLAN.md` changed)
   operands to `auto&&` locals, which left references into temporaries
   (`CHECK_EQ(*f(), x)`) dangling; ASan caught it twice on this branch. All 161 linux-gcc
   tests pass with the change.
+- `tools/footprint/footprint.py`: the namespaces of the ten new libraries are in its
+  table, so a consumer gate (`<name>_footprint`) catches one of them linked into a
+  binary that did not select it; without the entries those gates would check nothing.
 
 ## Proposed next work
 From the review of the GPSDO proposal, in order:
@@ -203,3 +206,12 @@ recorded in decision 0032 and the log.
 - 2026-12-08: the owner set this up as an ad-hoc branch outside the roadmap: the phase 7
   and phase 13 edits and the `PLAN.md` status changes were taken back out, and this
   document and the process in `plan/adhoc/README.md` were added.
+- 2026-12-09: `tools/ci.sh all`. Under ASan `m1_sim_exhausted` (web-app simulator, not
+  touched here) timed out at 900 s on a machine at load 12; alone it passed in 446 s
+  (main's last run: 695 s, close to the limit even then). The release check failed all
+  ten new libraries (no example, no "Untrusted input:" or "Footprint gate:" line): each
+  now has a runnable example and a footprint gate. The timebase example found
+  `counter_map::inverse` returning count n - 1 for `apply(n)` (its exact floor ignored
+  `apply`'s rounding to 2^-64 s), against its documented contract; the test had
+  tolerated it. Fixed, and the test now requires the round trip. Every other stage
+  passed.

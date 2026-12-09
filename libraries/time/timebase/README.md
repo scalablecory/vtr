@@ -29,6 +29,14 @@ timescales, protocol formats and the maps between clock domains.
 Conversions that cannot be exact round to nearest (ties away from zero) and say so in
 the header comments; the error bounds are tested.
 
+Example: `examples/gnss_to_utc.cpp` (a GPS week and time of week to TAI, a capture count
+to TAI and back, UTC and a civil date, and the pieces of the NTP and PTP formats).
+
+Untrusted input: none (values, not bytes; `leap_table::add` refuses an announced leap
+second that is malformed or out of order, and the GNSS message parsers that will supply
+one need their own fuzz targets)
+Footprint gate: `timebase_footprint`
+
 ## Not supported
 UTC before 1972 (non-integer TAI - UTC); time zones; GLONASS time; the PTP Announce
 `currentUtcOffset` logic and NTP packet handling (protocols are out of scope here);

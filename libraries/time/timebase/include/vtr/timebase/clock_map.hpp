@@ -100,14 +100,23 @@ public:
     return t0_ + duration::from_q64(q64(detail::div_nearest(prod, W(1) << 64)));
   }
 
-  // The count at which time t falls: the largest count with apply(count) <= t, as the
-  // exact real count's integer part and 2^-64 fraction (rounded down).
+  // The count at which time t falls: the largest count with apply(count) <= t (so
+  // inverse(apply(n)).count == n), and the fraction of a count past it in 2^-64, from the
+  // exact real count rounded down. apply() rounds to 2^-64 s, so the real count can sit
+  // just across an integer from that count (within half a 2^-64 s, plus the period's
+  // error): the fraction is then clamped to that count (0, or 2^64 - 1).
   [[nodiscard]] constexpr count_and_fraction inverse(instant t) const noexcept {
     using W = wide::Int<256>;
     const W num = W((t - t0_).v) << 128;                             // seconds * 2^192
     const W q = detail::div_floor(num, W(wide::UInt<256>(period_))); // counts * 2^64
     const W whole = detail::div_floor(q, W(1) << 64);
-    return {n0_ + whole.low64(), (q - (whole << 64)).u.low64()};
+    const std::int64_t n = n0_ + whole.low64();
+    // A count is far longer than 2^-64 s, so the floor is off by at most one.
+    if (apply(n + 1) <= t)
+      return {n + 1, 0};
+    if (apply(n) > t)
+      return {n - 1, ~std::uint64_t{0}};
+    return {n, (q - (whole << 64)).u.low64()};
   }
 
   // A new period from `count` on, the mapped time continuous at that count (to 2^-64 s):

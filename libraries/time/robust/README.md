@@ -18,6 +18,13 @@ Streaming statistics for measurement filtering and integrity monitoring of clock
   `nis_gate` (per-sample chi-squared gate), `nis_monitor<N>` (window mean against
   two-sided chi-squared bounds: consistent, too large, too small).
 
+Example: `examples/screen_samples.cpp` (Hampel outlier rejection, exact moments and a
+CUSUM that finds a small step).
+
+Untrusted input: none (measurement values, not bytes; rejecting bad values is the
+library's purpose, and its tests feed it outliers and steps)
+Footprint gate: `robust_footprint`
+
 ## Not supported
 Sketches for multiple quantiles (KLL), Page-Hinkley and GLR tests, Bayesian change
 points, Ljung-Box and runs tests (host-side analysis), rolling windows over doubles.

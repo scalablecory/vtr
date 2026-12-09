@@ -22,6 +22,12 @@ before any hardware exists.
 All parameters are illustrative; the target parts' datasheet values go into the
 parameter structs when known.
 
+Example: `examples/free_run.cpp` (an OCXO and a TCXO free-running for an hour, and a
+receiver's PPS sawtooth removed by its qErr).
+
+Untrusted input: none (a simulator; its inputs are the test's parameters)
+Footprint gate: `clocksim_footprint`
+
 ## Not supported
 Flicker PM, phase noise above the 1 Hz sample rate, multipath models, receiver time
 jumps and leap-second behaviour, PHY and network timestamp paths (NTP and PTP are out

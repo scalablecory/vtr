@@ -22,6 +22,12 @@ Factorizations return `false` for a matrix that is not positive definite (or a c
 that is rank deficient) rather than producing NaN, so a covariance that lost
 definiteness is visible to the estimator.
 
+Example: `examples/fit_line.cpp` (a phase, frequency and drift fit by QR and by LDL^T,
+and a non-negative fit by NNLS).
+
+Untrusted input: none (numbers, not bytes)
+Footprint gate: `linalg_footprint`
+
 ## Not supported
 Dynamic sizes, sparse matrices, pivoted LDL^T for indefinite matrices, SVD and
 eigendecomposition, single precision, SIMD paths.

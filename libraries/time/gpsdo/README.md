@@ -30,6 +30,13 @@ NTP and PTP are not here; they consume the disciplined clock.
 The caller owns the actuator: it turns `discipline_output::request` into an EFC code or
 NCO addend (`servo`) and reports what was realized with `applied()`.
 
+Example: `examples/disciplined_ocxo.cpp` (a cold start against the simulated hardware:
+warm-up, acquire and lock, with the output's true error).
+
+Untrusted input: none (capture counts and measurement values, not bytes; a faulty or
+spoofed source is the source monitor's job, tested with glitches, steps and outages)
+Footprint gate: `gpsdo_footprint`
+
 ## Not supported
 Temperature feed-forward inside the loop (available as `servo::learned_feedforward`, not
 yet wired), online EFC gain learning inside the loop (it needs deliberate code steps;

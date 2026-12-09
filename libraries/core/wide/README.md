@@ -24,7 +24,12 @@ Division is Knuth's algorithm D with each quotient limb from a Moller-Granlund 2
 division by a precomputed reciprocal, and the reciprocal from half-limb digits, so no
 compiler-rt helper (`__udivti3`) is needed on native targets.
 
-Example: none yet beyond the tests; `stability` is the first user.
+Example: `examples/exact_sums.cpp` (a day of squared phase differences summed exactly
+past 128 bits). `stability` is the first user.
+
+Untrusted input: none (`from_decimal` is for constants and configuration, not for network
+or file input)
+Footprint gate: `wide_footprint`
 
 ## Not supported
 Variable or run-time widths (no allocation), widths that are not a multiple of 64 bits,

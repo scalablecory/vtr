@@ -54,7 +54,11 @@ precision, after the exact estimate.
 The holdover simulation needs the free-running phase; in a steered oscillator that is
 the measured phase minus the integrated steering (`gpsdo::steering_ledger`).
 
-Example: the tests and benchmarks show complete use; `gpsdo` is the first consumer.
+Example: `examples/adev_report.cpp` (streaming ADEV at eight averaging times, with the
+noise type, degrees of freedom and confidence interval of each).
+
+Untrusted input: none (phase values, not bytes)
+Footprint gate: `stability_footprint`
 
 ## Not supported
 Bias corrections for MTOT, HTOT and TOT (the uncorrected estimators are returned);

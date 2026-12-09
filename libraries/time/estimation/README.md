@@ -21,6 +21,12 @@ Clock state estimation for the GPSDO's disciplining loop and integrity monitorin
 
 Units throughout: seconds for phase, dimensionless fractional frequency, 1/s for drift.
 
+Example: `examples/clock_filter.cpp` (noise levels fitted to Allan variances, the UD
+Kalman filter tracking a clock, and the predicted phase error after an hour of holdover).
+
+Untrusted input: none (measurement values, not bytes)
+Footprint gate: `estimation_footprint`
+
 ## Not supported
 Extended and unscented filters, square-root information filters, adaptive noise
 estimation inside the filter (the noise comes from `fit_noise` on measured stabilities),
