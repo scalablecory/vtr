@@ -983,7 +983,8 @@ workspace/
     fat/
     exfat/
     ...
-  drivers/
+  hal/            (decision 0025: every OS, device and machine backend)
+    linux/
     virtio/
     vmbus/
     nvme/

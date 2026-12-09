@@ -1,22 +1,27 @@
 ---
 name: new-library
-description: Checklist for adding a library or driver to vtr (libraries/<area>/<name> or drivers/<name>) or finishing one; layout, CMake registration, dependency rules, tests, fuzz target, benchmark, freestanding link, footprint and docs. Use when creating a component or before marking a library's PLAN item done.
+description: Checklist for adding a library or driver to vtr (libraries/<area>/<name> or hal/) or finishing one; layout, CMake registration, dependency rules, tests, fuzz target, benchmark, freestanding link, footprint and docs. Use when creating a component or before marking a library's PLAN item done.
 ---
 
 # Adding or finishing a vtr library
 
 Read `libraries/README.md`, decision 0010 (layout) and one finished neighbour first:
 `libraries/net/dhcp` (header-only, protocol), `libraries/net/http` (compiled sources, fuzz,
-interop test), `drivers/virtio` (driver with a simulated device).
+interop test), `hal/virtio` (driver with a simulated device).
 
 ## 1. Layout and registration
-- `libraries/<area>/<name>/` (or `drivers/<name>/`): `CMakeLists.txt`, `README.md`,
-  `include/vtr/<name>/`, `src/` (if compiled), `tests/`, `fuzz/`, `benchmarks/`. The area
-  (decision 0024) is `core`, `io`, `net`, `hosted` (host-OS code, kind `hosted`, and only
-  there) or `platform`; check-deps enforces it. The CMakeLists includes
-  `${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake` and the CHANGELOG links start `../../../`.
+- A portable library goes in `libraries/<area>/<name>/`, the area (decision 0024) being
+  `core`, `io`, `net` or `platform`. Anything that names an OS, device, hypervisor or
+  firmware API goes in `hal/` (decision 0025): `hal/<backend>/<name>/` (as
+  `hal/linux/uring`) or `hal/<name>/` for a one-component backend (`hal/virtio`), with kind
+  `hosted`, `driver` or `machine`; check-deps enforces both, and refuses OS and hardware
+  headers or inline assembly in non-test code outside `hal/` and `platforms/`. Each has
+  `CMakeLists.txt`, `README.md`, `include/vtr/<name>/`, `src/` (if compiled), `tests/`,
+  `fuzz/`, `benchmarks/`. At depth three the CMakeLists includes
+  `${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake` and the CHANGELOG links start
+  `../../../` (one level less in `hal/<name>/`).
 - `CMakeLists.txt` follows `libraries/net/http/CMakeLists.txt`:
-  `vtr_library(NAME <name> KIND portable|driver|hosted [HEADER_ONLY] DEPS ... SOURCES ...)`,
+  `vtr_library(NAME <name> KIND portable|driver|hosted|machine [HEADER_ONLY] DEPS ... SOURCES ...)`,
   `vtr_test`, `vtr_fuzz`, `vtr_benchmark`, `vtr_example`. Dependencies are component names
   (`async-io`), never target names.
 - Add the name to `VTR_PORTABLE_COMPONENTS`, `VTR_DRIVER_COMPONENTS` or

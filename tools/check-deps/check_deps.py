@@ -10,7 +10,12 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # Keep in step with VTR_LIBRARY_AREAS in cmake/vtr.cmake.
-LIBRARY_AREAS = ('core', 'io', 'net', 'hosted', 'platform')
+LIBRARY_AREAS = ('core', 'io', 'net', 'platform')
+# OS and hardware interfaces (decision 0025): only hal/ and composition roots use them.
+HW_INCLUDE = re.compile(r'#\s*include\s*<(?:sys/|linux/|asm/|netinet/|arpa/|net/if|'
+                        r'unistd\.h|fcntl\.h|poll\.h|pthread\.h|signal\.h|termios\.h|'
+                        r'dlfcn\.h|cpuid\.h|x86gprintrin\.h|ia32intrin\.h)[^>]*>')
+HW_ASM = re.compile(r'\b(?:asm|__asm__)\s*(?:volatile|__volatile__)?\s*\(')
 
 
 def main(build):
@@ -22,20 +27,30 @@ def main(build):
     for name, e in libs.items():
         rel = os.path.relpath(e['dir'], ROOT)
         top = rel.split(os.sep)[0]
-        expect = {'libraries': {'portable', 'hosted'}, 'drivers': {'driver'},
+        # Portable libraries in libraries/<area>/ (decision 0024); hosted, driver and machine
+        # components only in hal/ (decision 0025).
+        expect = {'libraries': {'portable'}, 'hal': {'hosted', 'driver', 'machine'},
                   'platforms': {'platform'}, 'tools': {'tool'}}.get(top)
-        if expect and e['kind'] not in expect:
+        if expect is None or e['kind'] not in expect:
             errors.append('%s: kind %s not allowed under %s/' % (name, e['kind'], top))
-        # Libraries sit in a sub-area (decision 0024); host-OS code only in hosted/.
         if top == 'libraries':
             parts = rel.split(os.sep)
             area = parts[1] if len(parts) == 3 else None
             if area not in LIBRARY_AREAS:
                 errors.append('%s: not in a library area (libraries/{%s}/%s)' %
                               (name, ','.join(LIBRARY_AREAS), name))
-            elif (area == 'hosted') != (e['kind'] == 'hosted'):
-                errors.append('%s: kind %s belongs %s libraries/hosted/' %
-                              (name, e['kind'], 'in' if e['kind'] == 'hosted' else 'outside'))
+        # Only hal/ and composition roots name hardware or OS APIs (decision 0025). Tests
+        # are exempt; SIMD intrinsics with a scalar fallback are allowed (ISA, not hardware).
+        if top not in ('hal', 'platforms', 'tools'):
+            for sub in ('include', 'src'):
+                for dirpath, _, files in os.walk(os.path.join(e['dir'], sub)):
+                    for f in files:
+                        path = os.path.join(dirpath, f)
+                        for i, line in enumerate(open(path, errors='replace'), 1):
+                            m = HW_INCLUDE.search(line) or HW_ASM.search(line)
+                            if m:
+                                errors.append('%s:%d: %s outside hal/ (decision 0025)' %
+                                              (os.path.relpath(path, ROOT), i, m.group(0).strip()))
 
     for name, e in libs.items():
         for d in e['deps']:

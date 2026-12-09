@@ -51,7 +51,8 @@ Organization (first, before the standalone releases fix package names and paths)
       allocators, coro, sync, time and telemetry; `io/` for async-io and the executor;
       `net/` for ethernet, ip, udp, tcp, netstack, dhcp, mdns and http; `time/` for NTP),
       with target names, include paths, the dependency rules and the docs moved with them.
-      Done 2026-12-08 per decision 0024: `core`, `io`, `net`, `hosted`, `platform`; only
+      Done 2026-12-08 per decision 0024: `core`, `io`, `net`, `hosted`, `platform` (`hosted`
+      then moved to `hal/linux` by decision 0025); only
       directories moved (target names and include paths are settled with the release
       item, as 0024 records). CMake, check.py, ci.sh, coverage and the skills find
       libraries by area; check-deps refuses a library outside an area or a hosted one
@@ -63,7 +64,13 @@ Organization (first, before the standalone releases fix package names and paths)
       no virtual dispatch or runtime registry), so an unselected backend adds nothing.
       `uring` stays usable without the executor and HTTP without the native stack;
       `tools/check-deps` enforces that only `hal/` and the composition roots name
-      hardware APIs.
+      hardware APIs. Decision 0025 (accepted). Partial 2026-12-08: `hal/linux` (uring,
+      random-linux, allocators-hosted, topology-linux) and `hal/virtio` moved; the
+      `machine` kind; check-deps refuses `hosted`/`driver`/`machine` components outside
+      `hal/` and OS or hardware headers or inline assembly in libraries (checked with a
+      temporary `<unistd.h>` and `asm` in a portable header). Open: the
+      `libraries/platform/machine` concepts with virtio constrained by them, and
+      `platforms/x86_64-uefi` split into `hal/x86_64` and `hal/uefi`.
 - [ ] Address-family-generic endpoints in the I/O concepts (`io/concepts.hpp` names
       `ipv4_endpoint` today, so IPv6 in phase 9 would change every backend): settled here,
       before the standalone releases fix the API.

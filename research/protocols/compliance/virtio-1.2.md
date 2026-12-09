@@ -1,6 +1,6 @@
 # VIRTIO 1.2: driver requirements (PCI transport, split virtqueues, network device)
 
-Scope: the driver in `drivers/virtio`: `pci_transport` (section 4.1, modern interface),
+Scope: the driver in `hal/virtio`: `pci_transport` (section 4.1, modern interface),
 `split_queue` (2.7) and `net_device` (5.1) with the features it negotiates (VERSION_1,
 MAC, STATUS, RING_EVENT_IDX, CSUM, GUEST_CSUM). The rows are the "Driver Requirements"
 sections for those parts; legacy and transitional interfaces, packed virtqueues (2.8),

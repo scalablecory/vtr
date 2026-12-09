@@ -8,7 +8,7 @@ caches (level, type, size, line size, sharing CPUs; identical caches recorded on
 the NUMA nodes. The root is a parameter, so tests run over fake trees. Host-OS specific:
 kind `hosted`.
 
-Untrusted input: sysfs files, parsed by `topology`'s fuzzed parsers
+Untrusted input: sysfs files, parsed by `topology`'s parsers (`topology_parse_fuzz`)
 Footprint gate: `topology-linux_footprint`
 
 ## Ownership, cancellation, allocation
@@ -42,3 +42,10 @@ core in package 0; a missing online list gives `single_node()` over the caller's
 node directory, no or a malformed online list (fallback), CPU ids with gaps, missing and
 malformed per-CPU files, an overlong file, more CPUs than the model, and this machine
 against `sysconf`.
+
+## Benchmarks
+
+2026-12-08, Intel Core i7-4810MQ (8 hardware threads, one node, 24 cache entries in
+sysfs), clang 20 optimized, median of 5 runs, load average about 4 to 5
+(`topology_linux_bench`): discovering this machine takes 1.28 ms (about 190 small file
+reads). It runs once at start-up.

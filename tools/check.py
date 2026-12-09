@@ -27,8 +27,8 @@ import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 LOGS = os.path.join(ROOT, 'build', 'logs')
-SOURCE_DIRS = ('libraries/', 'drivers/', 'platforms/', 'tools/', 'examples/', 'tests/')
-TIDY_DIRS = ('libraries/', 'drivers/')
+SOURCE_DIRS = ('libraries/', 'hal/', 'platforms/', 'tools/', 'examples/', 'tests/')
+TIDY_DIRS = ('libraries/', 'hal/')
 
 ERROR_RX = re.compile(r'(\berror:|undefined reference|undefined symbol|^CMake Error)')
 NOISE_RX = re.compile(r'(required from|In instantiation of|In file included from|'
@@ -308,12 +308,15 @@ def cmd_lint(args):
     return 0 if ok else 1
 
 
-LIBRARY_AREAS = ('core', 'io', 'net', 'hosted', 'platform')  # decision 0024
+LIBRARY_AREAS = ('core', 'io', 'net', 'platform')  # decision 0024
+HAL_BACKENDS = ('linux',)  # decision 0025: hal/<backend>/<name>, or hal/<name>
+# Directories whose components are libraries (gated, built standalone).
+COMPONENT_TOPS = tuple('libraries/' + a for a in LIBRARY_AREAS) + tuple(
+    'hal/' + b for b in HAL_BACKENDS) + ('hal',)
 
 
 def component_dir(name):
-    for top in tuple('libraries/' + a for a in LIBRARY_AREAS) + ('drivers', 'platforms',
-                                                                 'examples'):
+    for top in COMPONENT_TOPS + ('platforms', 'examples'):
         if os.path.isfile(os.path.join(ROOT, top, name, 'CMakeLists.txt')):
             return top + '/' + name
     return None
@@ -353,7 +356,7 @@ def cmd_gate(args):
     name = args.component
     cdir = component_dir(name)
     if not cdir:
-        print('[FAIL] no component %r under libraries/<area>/, drivers/, platforms/ or examples/'
+        print('[FAIL] no component %r under libraries/<area>/, hal/, platforms/ or examples/'
               % name)
         return 1
     ok = True
@@ -378,14 +381,14 @@ def cmd_gate(args):
                                                     if m and st else '%d tests' % len(tests)))
         report(st == 0, what, secs, log, test_excerpt(out))
         ok &= st == 0
-    if name in hosted_components() or not cdir.startswith(('libraries/', 'drivers/')):
+    if name in hosted_components() or not cdir.startswith(('libraries/', 'hal/')):
         print('[skip] freestanding link probe: %s is not a portable or driver component' % name)
     else:
         ok &= build('kvm-x86_64', ['freestanding_link_probe'])
     lint = argparse.Namespace(files=[], all=False, base=args.base, fix=False)
     ok &= cmd_lint(lint) == 0
     ok &= gate_script('deps', ['tools/ci.sh', 'deps'])
-    if cdir.startswith(('libraries/', 'drivers/')):
+    if cdir.startswith(('libraries/', 'hal/')):
         b = os.path.join('build', 'standalone', name)
         ok &= gate_script('standalone configure ' + name, [
             'cmake', '-S', cdir, '-B', b, '-G', 'Ninja', '-DCMAKE_CXX_COMPILER=/usr/bin/g++-14',

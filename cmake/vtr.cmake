@@ -39,14 +39,19 @@ if(NOT TARGET vtr_warnings)
 endif()
 
 # Directories searched for a dependency named NAME. Libraries sit in sub-areas
-# (decision 0024).
-set(VTR_LIBRARY_AREAS core io net hosted platform)
+# (decision 0024); hardware- and OS-specific components in hal/ (decision 0025), as
+# hal/<name> or hal/<backend>/<name>.
+set(VTR_LIBRARY_AREAS core io net platform)
+set(VTR_HAL_BACKENDS linux)
 function(_vtr_find_dir name out)
   set(bases)
   foreach(area IN LISTS VTR_LIBRARY_AREAS)
     list(APPEND bases libraries/${area})
   endforeach()
-  foreach(base ${bases} drivers platforms tools)
+  foreach(backend IN LISTS VTR_HAL_BACKENDS)
+    list(APPEND bases hal/${backend})
+  endforeach()
+  foreach(base ${bases} hal platforms tools)
     if(EXISTS "${VTR_ROOT}/${base}/${name}/CMakeLists.txt")
       set(${out} "${VTR_ROOT}/${base}/${name}" PARENT_SCOPE)
       return()
@@ -81,7 +86,7 @@ endfunction()
 
 function(vtr_library)
   cmake_parse_arguments(A "HEADER_ONLY;HOSTED_ONLY" "NAME;KIND" "DEPS;SOURCES" ${ARGN})
-  if(NOT A_KIND MATCHES "^(portable|hosted|driver|platform|tool)$")
+  if(NOT A_KIND MATCHES "^(portable|hosted|driver|machine|platform|tool)$")
     message(FATAL_ERROR "vtr_library(${A_NAME}): bad KIND '${A_KIND}'")
   endif()
   vtr_target_name(${A_NAME} t)

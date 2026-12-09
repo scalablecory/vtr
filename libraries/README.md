@@ -14,10 +14,12 @@ Only the directories moved: target names (`vtr::<name>`) and include paths
 | `core/` | core, buffer, pools, allocators, coro, sync, time, telemetry, random |
 | `io/` | async-io, executor, simulation |
 | `net/` | ethernet, ip, udp, tcp, netstack, dhcp, mdns, http |
-| `hosted/` | uring, allocators-hosted, random-linux, topology-linux (host-OS specific: kind `hosted`, only here) |
 | `platform/` | acpi, pci, topology (firmware, bus and machine description) |
 
-`tools/check-deps` refuses a library outside an area, or a hosted one outside `hosted/`.
+Host-OS, device and machine code is not here but in [`hal/`](../hal/README.md) (decision
+0025): `hal/linux/` holds uring, allocators-hosted, random-linux and topology-linux.
+`tools/check-deps` refuses a library outside an area, any `hosted`, `driver` or `machine`
+component outside `hal/`, and OS or hardware headers or inline assembly in a library.
 
 ## Layout of a library
 

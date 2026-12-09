@@ -17,7 +17,7 @@ import re
 import sys
 
 SOURCE_EXT = (r'\.(?:cpp|hpp|h|c|cc|py|md|cmake|txt|json|sh|ld|yml|yaml|toml|S)')
-SOURCE_DIRS = ('libraries/', 'drivers/', 'platforms/', 'examples/', 'tools/', 'tests/',
+SOURCE_DIRS = ('libraries/', 'hal/', 'platforms/', 'examples/', 'tools/', 'tests/',
                'plan/', 'design/', 'research/', 'cmake/', '.claude/', '.github/',
                'CLAUDE.md', 'PLAN.md', 'README.md', 'CMakeLists.txt', 'CMakePresets.json')
 SCRATCH = re.compile(r'^(?:/tmp/|/dev/|build/|\./build/|\$\{?TMP|\$\{?SCRATCH|/home/[^/]+/src/vtr/build/)')

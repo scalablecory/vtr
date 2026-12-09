@@ -46,3 +46,17 @@ choice.
 - `fuzz/parse_fuzz.cpp` (`topology_parse_fuzz`): accepted CPU lists are consistent and
   bounded; sizes and numbers stay in range.
 - `topology-linux` tests the providers' use of it over fake sysfs trees.
+
+## Benchmarks
+
+2026-12-08, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads), clang 20 optimized
+(linux-clang), pinned to CPU 2, median of 5 runs, load average about 4 to 5.
+Reproduce with `topology_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| parse a 64-CPU list with gaps | 169 |
+| one CPU per core over 128 CPUs (placement query) | 20669 |
+
+The placement queries scan the CPU list per CPU (quadratic): meant for start-up, not for
+a hot path.

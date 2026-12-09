@@ -15,7 +15,7 @@ makes hour-long timers instant.
   `add_host`, `run_until`). Link faults go through `sim::link_config` (`loss`,
   `duplicate`, `corrupt`, and `jitter` for reordering).
 - HTTP: the simulated streams in `libraries/net/http/tests/http_test.cpp`.
-- virtio: `drivers/virtio/tests/sim_device.hpp` (a device model with hostile modes).
+- virtio: `hal/virtio/tests/sim_device.hpp` (a device model with hostile modes).
 - Run one case: `tools/check.py test netstack_test "zero window"`. Failed checks print with
   their values; the full output is in `build/logs/`.
 - Sanitizers: `tools/check.py test -p linux-asan <test>`.

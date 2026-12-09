@@ -9,7 +9,8 @@
 - C++ namespace: `vtr`, with one nested namespace per library where names would collide
   (`vtr::io`, `vtr::exec`, `vtr::net`, `vtr::http`, `vtr::sim`, `vtr::uring`, ...).
 - Library directory `libraries/<name>/`, driver `drivers/<name>/`, platform
-  `platforms/<name>/`. Names are lowercase, hyphenated (`async-io`).
+  `platforms/<name>/` (directories since amended: `libraries/<area>/<name>/` by 0024,
+  drivers and host-OS code in `hal/` by 0025). Names are lowercase, hyphenated (`async-io`).
 - CMake target `vtr_<name_with_underscores>` with alias `vtr::<name>`; package name
   `vtr-<name>`; headers under `include/vtr/<name_with_underscores>/`.
 - Header files `.hpp`, sources `.cpp`, lowercase snake_case identifiers in the style of the

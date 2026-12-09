@@ -20,7 +20,7 @@ cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 
 sources() {
-  git ls-files '*.cpp' '*.hpp' | grep -E '^(libraries|drivers|platforms|tools|examples|tests)/'
+  git ls-files '*.cpp' '*.hpp' | grep -E '^(libraries|hal|platforms|tools|examples|tests)/'
 }
 
 stage_build_test() {
@@ -55,7 +55,7 @@ stage_compliance() {
 }
 
 stage_standalone() {
-  for d in libraries/*/*/ drivers/*/; do
+  for d in libraries/*/*/ hal/*/ hal/*/*/; do
     [ -f "$d/CMakeLists.txt" ] || continue
     name=$(basename "$d")
     b="build/standalone/$name"
@@ -72,7 +72,7 @@ stage_format() {
 
 stage_tidy() {
   [ -f build/linux-clang/compile_commands.json ] || cmake --preset linux-clang >/dev/null
-  sources | grep -E '\.cpp$' | grep -E '^(libraries|drivers)/' |
+  sources | grep -E '\.cpp$' | grep -E '^(libraries|hal)/' |
     xargs -P8 -n4 clang-tidy-20 -p build/linux-clang --quiet
 }
 
