@@ -1,0 +1,13 @@
+# Changelog: color
+
+Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## 0.1.0 (unreleased)
+
+- Experimental (decision 0033, proposed): `color<Space, T>` values; RGB spaces from
+  primaries, white and transfer (sRGB, Rec. 709, Display P3, Rec. 2020, Adobe RGB,
+  ACEScg, custom); XYZ, xyY, Lab, LCh, Luv per white; Oklab and Oklch; conversions
+  planned at compile time with fused matrices; explicit chromatic adaptation (Bradford,
+  CAT02, CAT16, von Kries, XYZ scaling); Delta E 76, 94, 2000 and OK; clip, in_gamut
+  and CSS Color 4 gamut mapping; packed formats with round-to-even quantization;
+  interpolation with CSS hue arcs; bulk transforms.

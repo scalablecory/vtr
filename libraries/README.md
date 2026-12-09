@@ -16,6 +16,7 @@ Only the directories moved: target names (`vtr::<name>`) and include paths
 | `net/` | ethernet, ip, udp, tcp, netstack, dhcp, mdns, http, ntp |
 | `platform/` | acpi, pci, topology, machine (firmware, bus and machine description; HAL concepts) |
 | `time/` | stability, timebase, robust, estimation, servo, clocksim, gpsdo (clock statistics, representation, estimation and control; NTP and PTP to come). Added by decision 0031, extended by 0032 (both proposed) |
+| `media/` | color (typed color spaces, conversion, differences, gamut mapping, pixel formats; images and video signals to come). Added by decision 0033 (proposed) |
 
 Host-OS, device and machine code is not here but in [`hal/`](../hal/README.md) (decision
 0025): `hal/linux/` holds uring, allocators-hosted, random-linux and topology-linux.

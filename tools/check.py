@@ -336,7 +336,7 @@ def cmd_lint(args):
     return 0 if ok else 1
 
 
-LIBRARY_AREAS = ('core', 'io', 'net', 'platform', 'time')  # decision 0024
+LIBRARY_AREAS = ('core', 'io', 'net', 'platform', 'time', 'media')  # decisions 0024, 0031, 0033
 HAL_BACKENDS = ('linux',)  # decision 0025: hal/<backend>/<name>, or hal/<name>
 # Directories whose components are libraries (gated, built standalone).
 COMPONENT_TOPS = tuple('libraries/' + a for a in LIBRARY_AREAS) + tuple(

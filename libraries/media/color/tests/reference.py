@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Independent reference values for color_test, computed with mpmath at 60 digits.
+
+Written separately from the C++ (plain formulas, no matrix fusion, no double-double
+math): it prints the vectors color_test.cpp compares against. Run it again after a
+change of definitions and paste the output into the test's table.
+
+    python3 -I libraries/media/color/tests/reference.py
+"""
+from mpmath import mp, mpf, matrix, cbrt, atan2, hypot, pi, cos, sin
+
+mp.dps = 60
+
+
+def xyz_of(x, y):
+    x, y = mpf(x), mpf(y)
+    return matrix([x / y, 1, (1 - x - y) / y])
+
+
+D65 = (mpf('0.3127'), mpf('0.3290'))
+D50 = (mpf('0.3457'), mpf('0.3585'))
+
+
+def npm(r, g, b, w):
+    p = matrix(3, 3)
+    for j, c in enumerate((r, g, b)):
+        v = xyz_of(*c)
+        for i in range(3):
+            p[i, j] = v[i]
+    s = p ** -1 * xyz_of(*w)
+    return p * matrix([[s[0], 0, 0], [0, s[1], 0], [0, 0, s[2]]])
+
+
+SRGB = npm(('0.64', '0.33'), ('0.30', '0.60'), ('0.15', '0.06'), D65)
+P3 = npm(('0.680', '0.320'), ('0.265', '0.690'), ('0.150', '0.060'), D65)
+R2020 = npm(('0.708', '0.292'), ('0.170', '0.797'), ('0.131', '0.046'), D65)
+
+
+def srgb_decode(v):
+    v = mpf(v)
+    a = abs(v)
+    lin = a / mpf('12.92') if a <= mpf('0.04045') else ((a + mpf('0.055')) / mpf('1.055')) ** mpf('2.4')
+    return lin if v >= 0 else -lin
+
+
+def srgb_encode(l):
+    a = abs(l)
+    v = a * mpf('12.92') if a <= mpf('0.0031308') else mpf('1.055') * a ** (1 / mpf('2.4')) - mpf('0.055')
+    return v if l >= 0 else -v
+
+
+EPS = mpf(216) / 24389
+KAPPA = mpf(24389) / 27
+
+
+def lab_from_xyz(v, w):
+    n = xyz_of(*w)
+
+    def f(t):
+        return cbrt(t) if t > EPS else (KAPPA * t + 16) / 116
+    fx, fy, fz = f(v[0] / n[0]), f(v[1] / n[1]), f(v[2] / n[2])
+    return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)]
+
+
+def bradford(src, dst):
+    m = matrix([[mpf('0.8951'), mpf('0.2664'), mpf('-0.1614')],
+                [mpf('-0.7502'), mpf('1.7135'), mpf('0.0367')],
+                [mpf('0.0389'), mpf('-0.0685'), mpf('1.0296')]])
+    s = m * xyz_of(*src)
+    d = m * xyz_of(*dst)
+    return m ** -1 * matrix([[d[0] / s[0], 0, 0], [0, d[1] / s[1], 0], [0, 0, d[2] / s[2]]]) * m
+
+
+M1 = matrix([[mpf('0.4122214708'), mpf('0.5363325363'), mpf('0.0514459929')],
+             [mpf('0.2119034982'), mpf('0.6806995451'), mpf('0.1073969566')],
+             [mpf('0.0883024619'), mpf('0.2817188376'), mpf('0.6299787005')]])
+M2 = matrix([[mpf('0.2104542553'), mpf('0.7936177850'), mpf('-0.0040720468')],
+             [mpf('1.9779984951'), mpf('-2.4285922050'), mpf('0.4505937099')],
+             [mpf('0.0259040371'), mpf('0.7827717662'), mpf('-0.8086757660')]])
+
+
+def oklab_from_linear_srgb(rgb):
+    lms = M1 * matrix(rgb)
+    return list(M2 * matrix([cbrt(x) if x >= 0 else -cbrt(-x) for x in lms]))
+
+
+def polar(v):
+    h = atan2(v[2], v[1]) * 180 / pi
+    if h < 0:
+        h += 360
+    return [v[0], hypot(v[1], v[2]), h]
+
+
+def show(name, v):
+    print('  {"%s", {%s}},' % (name, ', '.join(mp.nstr(x, 17, min_fixed=-30, max_fixed=30) for x in v)))
+
+
+samples = [('red', ['1', '0', '0']), ('green', ['0', '1', '0']), ('blue', ['0', '0', '1']),
+           ('orange', ['0.9', '0.6', '0.2']), ('gray', ['0.5', '0.5', '0.5']),
+           ('dark', ['0.02', '0.01', '0.03']), ('outside', ['1.2', '-0.1', '0.5'])]
+
+print('// srgb -> xyz<d65>, lab<d65>, lch<d65>, oklab, oklch, display_p3, lab<d50> (Bradford)')
+for name, s in samples:
+    lin = matrix([srgb_decode(x) for x in s])
+    xyz = SRGB * lin
+    lab65 = lab_from_xyz(xyz, D65)
+    ok = oklab_from_linear_srgb(lin)
+    p3lin = P3 ** -1 * xyz
+    p3 = [srgb_encode(x) for x in p3lin]
+    lab50 = lab_from_xyz(bradford(D65, D50) * xyz, D50)
+    print('// %s %s' % (name, s))
+    show('xyz', xyz)
+    show('lab65', lab65)
+    show('lch65', polar(lab65))
+    show('oklab', ok)
+    show('oklch', polar(ok))
+    show('p3', p3)
+    show('lab50', lab50)
+
+print('// NPM sRGB, P3, 2020')
+for m in (SRGB, P3, R2020):
+    show('npm', [m[i, j] for i in range(3) for j in range(3)])
+print('// Bradford D65 -> D50')
+b = bradford(D65, D50)
+show('bradford', [b[i, j] for i in range(3) for j in range(3)])

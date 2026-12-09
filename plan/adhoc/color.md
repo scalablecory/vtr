@@ -48,12 +48,22 @@ framebuffer console or display driver would use the packed formats (BGRX8888 is 
 GOP's common format).
 
 ## Work items
-- [ ] Decision 0033 (proposed): the `media` area and the color architecture.
-- [ ] `fmath`: `pow`, `cbrt`, `sin`, `cos`, `atan2`, `hypot`, tested against glibc.
+- [x] Decision 0033 (proposed): the `media` area and the color architecture.
+- [ ] `fmath`: `pow`, `cbrt`, `hypot`, `sin`, `cos`, `atan`, `atan2`. Partial:
+      implemented, within 1 ulp (pow: 2 + |y ln x|/16) of glibc's long double functions
+      (`fmath_test`), 2/pi table recomputed from Machin's formula, gates pass; benchmarks
+      written, not run (owner, 2026-12-09: another session is using the machine);
+      adversarial review not run.
 - [ ] `color` 0.1.0: values, spaces, planned conversion, adaptation, differences,
-      lossy operations, formats, interpolation, bulk; tests against published vectors
-      (Sharma's CIEDE2000 data, Ottosson's Oklab values, IEC 61966-2-1 matrix) and an
-      independent high-precision reference; gates; benchmark; example; footprint.
+      lossy operations, formats, interpolation, bulk. Partial: implemented and tested
+      (`color_test`: mpmath reference `tests/reference.py`, IEC 61966-2-1, BT.2020 luma,
+      Ottosson's table, CSS Color 4, Sharma's 34 CIEDE2000 pairs, round trips, plan
+      lengths, exhaustive 8-bit and r5g6b5 codes, gamut-mapping properties), example and
+      footprint gate, `tools/check.py gate color` passes; benchmark written, not run
+      (its `color_bench_smoke` ctest entry ran once inside the gate, a functional check,
+      no numbers taken); adversarial review not run.
+- [ ] Benchmarks (`fmath_bench`, `color_bench`) run on an idle machine, numbers into the
+      READMEs.
 - [ ] Adversarial review (fresh session).
 
 Later (not started; for the owner to choose):
@@ -76,8 +86,23 @@ Later (not started; for the owner to choose):
 ## Open questions
 - Area name: `media` (color, pixel formats, later images and video signals) or
   `graphics`?
+- Which later item next: runtime descriptors (ICC-like), video signals (Y'CbCr,
+  ranges), HDR (PQ, HLG), or a float fast path?
 
 ## Log
 - 2026-12-09: branch created from `ntp-math` e2c047c. Read the research document; the
   vtr fit: freestanding (no libm, so `fmath` is the math backend the document asks for),
   header-only, no allocation, pay-for-use (a space not named adds nothing).
+- 2026-12-09: `fmath` gained pow, cbrt, hypot, sin, cos, atan, atan2. Found on the way:
+  glibc's double `cos` is 8 ulp off at 0x1.6ac5b262ca1ffp+849 and its `cbrt` is not
+  always within 1 ulp (mpmath agrees with fmath), so the tests use glibc's long double
+  functions as the reference.
+- 2026-12-09: `color` 0.1.0 written (six headers). Departures from the research
+  document, for vtr: no runtime descriptor path yet (later item); the "transform
+  properties" are reduced to what the types already enforce (no implicit white change,
+  lossy operations separately named); computation in double through `fmath` rather than
+  a pluggable numeric backend. Oklab is defined from linear sRGB (Ottosson's M1), so its
+  white is exact and other spaces reach it by one fused matrix. BT.709's printed
+  constants leave a step at beta; kept as printed and documented (README, hazards).
+- 2026-12-09: the owner asked that benchmarks be written but not run in this session
+  (another agent session is using the machine).
