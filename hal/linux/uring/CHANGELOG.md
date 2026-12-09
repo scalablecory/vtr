@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased (phase 7)
 
+- `uring::doorbell` (eventfd read on the owner's ring, rung from any thread) for cross-core wakeups, and `tcp_options::reuse_port` (SO_REUSEPORT), for multicore compositions (decision 0029).
 - Write options on `tcp_stream` (decision 0027): `flush_and_shutdown_write` links `IORING_OP_SHUTDOWN` after a whole-region send; the reaper records a linked pair's first CQE and completes the slot with the second. `ring::reserve_sqes`. A write after a shutdown fails with `invalid_argument` (was the kernel's `EPIPE`).
 - `tcp_stream`, `tcp_listener` and `udp_socket` declare `endpoint_type` (decision 0026); `udp_socket::receive_from` completes with `datagram_info<>`.
 - Fix: closing a socket canceled its operations by descriptor number; if that cancel was not submitted at once (EBUSY or EAGAIN on enter), the kernel resolved the number later, possibly against a new socket, and the old operations stayed live. Each is now canceled by its own key. `udp_socket::fd()` added.

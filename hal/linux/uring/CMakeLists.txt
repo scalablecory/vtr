@@ -3,7 +3,7 @@ project(vtr-uring VERSION 0.3.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME uring KIND hosted DEPS async-io coro
-  SOURCES src/ring.cpp src/net.cpp src/tap.cpp)
+  SOURCES src/ring.cpp src/net.cpp src/tap.cpp src/doorbell.cpp)
 vtr_test(NAME uring_test SOURCES tests/uring_test.cpp DEPS uring pools)
 vtr_test(NAME uring_tap_test SOURCES tests/tap_test.cpp DEPS uring pools)
 if(TARGET uring_tap_test)

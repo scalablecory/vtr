@@ -1,7 +1,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <sched.h>
 #include <string>
+#include <thread>
 #include <unistd.h>
 #include <vtr/testing/testing.hpp>
 #include <vtr/topology/linux.hpp>
@@ -172,4 +174,24 @@ TEST_CASE("topology-linux: this machine agrees with sysconf") {
   CHECK_EQ(static_cast<long>(m.cpu_count + m.cpus_ignored), online);
   CHECK(m.node_count >= 1u);
   CHECK(m.one_per_core(m.cpus[0].node).count() >= 1u);
+}
+
+TEST_CASE("topology-linux: a thread pinned to a CPU runs there; a CPU that is not is refused") {
+  machine m;
+  (void)linux_sysfs::discover(m);
+  REQUIRE(m.cpu_count >= 1u);
+  // The last online CPU (not 0, where the test may already be running) when there are two.
+  const unsigned cpu = m.cpus[m.cpu_count - 1].id;
+  bool ran_there = false;
+  std::thread t([&] {
+    if (!linux_sysfs::pin_this_thread(cpu))
+      return;
+    for (int i = 0; i < 100 && !ran_there; ++i) {
+      std::this_thread::yield();
+      ran_there = static_cast<unsigned>(::sched_getcpu()) == cpu;
+    }
+  });
+  t.join();
+  CHECK(ran_there);
+  CHECK(!linux_sysfs::pin_this_thread(1u << 20));
 }

@@ -13,6 +13,8 @@ library's own `examples/` directory.
 
 - [`hosted-http-client`](hosted-http-client/README.md): `http::client` on io_uring kernel
   sockets (phase 7).
+- [`multicore-http`](multicore-http/README.md): one pinned executor per core, SO_REUSEPORT
+  listeners, cross-core messages through rings with doorbells (phase 7, decision 0029).
 - [`sntp-tool`](sntp-tool/README.md): SNTP query and serve on io_uring, and the chrony
   interoperability test (phase 7).
 - [`reverse-proxy`](reverse-proxy/README.md): an HTTP server whose handler forwards each

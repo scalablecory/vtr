@@ -6,7 +6,8 @@ Status: experimental (0.1.0).
 from sysfs (`/sys/devices/system`): the online CPUs, each one's core and package, its
 caches (level, type, size, line size, sharing CPUs; identical caches recorded once) and
 the NUMA nodes. The root is a parameter, so tests run over fake trees. Host-OS specific:
-kind `hosted`.
+kind `hosted`. `linux_sysfs::pin_this_thread(cpu)` binds the calling thread to a CPU
+(placement for a multicore composition, decision 0029); false when the CPU is not allowed.
 
 Untrusted input: sysfs files, parsed by `topology`'s parsers (`topology_parse_fuzz`)
 Footprint gate: `topology-linux_footprint`

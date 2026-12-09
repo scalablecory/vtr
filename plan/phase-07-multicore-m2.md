@@ -188,7 +188,16 @@ Time
       registered buffers and zero-copy send, each capability-negotiated with correct
       fallbacks. Phase 6c measures these for the M1 compositions and adopts what pays;
       this item is whatever it left, plus what only multicore makes worthwhile.
-- [ ] One executor per core; bounded SPSC and MPSC cross-core queues; targeted wakeups.
+- [x] One executor per core; bounded SPSC and MPSC cross-core queues; targeted wakeups.
+      Done 2026-12-09 per decision 0029, hosted: `sync::spsc_ring`, `sync::mpsc_ring`,
+      `sync::wake_flag` (`vtr/sync/rings.hpp`, included only by multicore compositions),
+      `uring::doorbell`, `uring::tcp_options::reuse_port`,
+      `topology::linux_sysfs::pin_this_thread`, and `examples/multicore-http` composing
+      them (pinned executor per core, SO_REUSEPORT listeners, stop and counts by message).
+      The M1 footprint gates forbid them in the single-core images; the executor itself is
+      unchanged. Decided by Claude under the owner's delegation for this session: the
+      native bring-up (APs, IPI doorbells) stays with phase 8's "Multicore startup on both
+      architectures", where the second architecture's is built too.
 - [x] `topology`: hosted discovery of CPUs, caches and NUMA nodes, with a single-node
       fallback. Done 2026-12-08: `topology` (portable model, placement queries, fuzzed
       sysfs parsers) and `topology-linux` (sysfs discovery, tested over fake trees and on
@@ -216,7 +225,18 @@ Time
       release, and the reorganization and the multicore additions must keep it met:
       `tools/check.py gate` and `tools/compliance/compliance.py check` pass for each, and
       no README lists a known hazard the release notes do not.
-- [ ] Multicore stress tests; model checking of wakeup registration and the queues.
+- [x] Multicore stress tests; model checking of wakeup registration and the queues.
+      Done 2026-12-09: `sync_rings_test` runs the real ring and wake-flag code under an
+      in-tree interleaving checker (`libraries/core/sync/tests/model.hpp`; every schedule
+      with up to 3 preemptions, sequentially consistent; it finds a missing full check, a
+      racy mpsc claim and a lost wakeup), then threads at volume (a million values spsc,
+      four producers mpsc) under TSan, which flags a relaxed publication. The
+      `multicore_http` self test (4 cores, 4 client threads, 400 requests) runs in the
+      gcc, ASan and TSan presets; TSan found a doorbell close racing a producer's ring at
+      teardown, fixed by counting producers out first (the doorbell header's rule).
+      Decided under the delegation: a preemption-bounded checker written here rather than a
+      third-party one (no decision record needed); weak-memory model checking is not done
+      (TSan on x86-64 now, AArch64 runs in phase 8).
 - [ ] Choose comparison systems and workloads, record baselines, and publish benchmarks
       against tuned alternatives with equivalent semantics.
 

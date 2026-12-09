@@ -32,4 +32,9 @@ discovery_stats discover(machine& m, unsigned fallback_cpus,
 // discover() with the online CPU count from sysconf as the fallback.
 discovery_stats discover(machine& m) noexcept;
 
+// Placement (decision 0029): binds the calling thread to logical CPU `cpu`
+// (sched_setaffinity). False when the CPU does not exist or is not allowed here (a
+// cgroup's cpuset): the thread then runs where the kernel puts it.
+bool pin_this_thread(unsigned cpu) noexcept;
+
 } // namespace vtr::topology::linux_sysfs

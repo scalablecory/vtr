@@ -7,7 +7,11 @@
 #include <vtr/io/testing/stream_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
+#include <vtr/uring/doorbell.hpp>
 #include <vtr/uring/net.hpp>
+
+#include <chrono>
+#include <thread>
 
 #include <cerrno>
 #include <csignal>
@@ -679,6 +683,56 @@ TEST_CASE("uring: an abandoned shutdown write is reclaimed after both completion
   b.close();
   for (int i = 0; i < 50 && !rt.handle().done(); ++i)
     r.wait(uring::monotonic_clock{}.now() + time::milliseconds(10));
+}
+
+namespace {
+task<void> wait_bell(uring::doorbell& d, io::cancel_token t, io::result<std::size_t>* out) {
+  auto c = co_await d.wait(t);
+  *out = c.status;
+}
+} // namespace
+
+TEST_CASE("uring: a doorbell rung from another thread wakes the ring's owner") {
+  uring::sized_ring<> r;
+  REQUIRE(r.init().has_value());
+  auto d = uring::doorbell::open(r);
+  REQUIRE(d.has_value());
+  // Rung while the owner sleeps in wait(): it wakes.
+  io::result<std::size_t> got = std::unexpected(io::error::io_failure);
+  std::thread other([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    d->ring();
+  });
+  const auto start = uring::monotonic_clock{}.now();
+  REQUIRE(drive(r, wait_bell(*d, {}, &got), time::seconds(5)));
+  other.join();
+  CHECK(got.has_value());
+  CHECK((uring::monotonic_clock{}.now() - start) >= time::milliseconds(40));
+  // Rung three times before the wait: not lost, and one wait takes them all.
+  d->ring();
+  d->ring();
+  d->ring();
+  REQUIRE(drive(r, wait_bell(*d, {}, &got), time::seconds(5)));
+  CHECK(got.has_value());
+  // Nothing pending now: a wait is canceled by its token, not completed.
+  io::cancel_source src;
+  src.request_cancel();
+  REQUIRE(drive(r, wait_bell(*d, src.token(), &got), time::seconds(5)));
+  CHECK(!got && got.error() == io::error::canceled);
+  CHECK_EQ(r.table().in_use(), 0u);
+}
+
+TEST_CASE("uring: listeners with reuse_port share a port; without it the second is refused") {
+  uring::sized_ring<> r;
+  REQUIRE(r.init().has_value());
+  uring::tcp_options o;
+  o.reuse_port = true;
+  auto a = uring::tcp_listener::listen(r, {loopback, 0}, 16, o);
+  REQUIRE(a.has_value());
+  auto b = uring::tcp_listener::listen(r, a->local_endpoint(), 16, o);
+  CHECK(b.has_value());
+  auto c = uring::tcp_listener::listen(r, a->local_endpoint(), 16);
+  CHECK(!c.has_value());
 }
 
 TEST_CASE("uring: a persistent submission error panics instead of spinning") {

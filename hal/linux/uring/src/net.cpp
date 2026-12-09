@@ -111,12 +111,18 @@ vtr::task<io::result<tcp_stream>> connect(ring& r, io::ipv4_endpoint to, io::can
 }
 
 namespace {
-io::result<int> make_socket(int type, io::ipv4_endpoint ep, bool reuse) noexcept {
+io::result<int> make_socket(int type, io::ipv4_endpoint ep, bool reuse,
+                            bool reuse_port = false) noexcept {
   int fd = ::socket(AF_INET, type | SOCK_CLOEXEC, 0);
   if (fd < 0)
     return std::unexpected(from_errno(errno));
   if (reuse)
     if (auto ok = set_option(fd, SOL_SOCKET, SO_REUSEADDR, 1); !ok) {
+      ::close(fd);
+      return std::unexpected(ok.error());
+    }
+  if (reuse_port) // before bind: every socket bound to the port must set it
+    if (auto ok = set_option(fd, SOL_SOCKET, SO_REUSEPORT, 1); !ok) {
       ::close(fd);
       return std::unexpected(ok.error());
     }
@@ -138,7 +144,7 @@ io::ipv4_endpoint local_of(int fd) noexcept {
 
 io::result<tcp_listener> tcp_listener::listen(ring& r, io::ipv4_endpoint ep, int backlog,
                                               const tcp_options& o) noexcept {
-  auto fd = make_socket(SOCK_STREAM, ep, true);
+  auto fd = make_socket(SOCK_STREAM, ep, true, o.reuse_port);
   if (!fd)
     return std::unexpected(fd.error());
   if (o.nodelay) {

@@ -13,8 +13,12 @@ Footprint gate: `uring_footprint`, `m1_footprint_linux`, `m1_footprint_tap`
   with `no_buffer_space`), `monotonic_clock`.
 - `vtr/uring/net.hpp`: `tcp_stream`, `tcp_listener`, `connect()` (both take
   `tcp_options`: Nagle is on unless `nodelay`, as in the kernel and the native stack;
-  accepted streams inherit the listener's setting), `udp_socket` (with multicast options
-  and `set_ttl`), `interface_address()`.
+  accepted streams inherit the listener's setting; `reuse_port` lets one listener per
+  core share a port), `udp_socket` (with multicast options and `set_ttl`),
+  `interface_address()`.
+- `vtr/uring/doorbell.hpp`: `doorbell`, an eventfd that any thread rings and the owning
+  core reads through its ring (decision 0029's targeted wakeup, with `sync::wake_flag`).
+  Close it only once no producer can ring it (the header; `examples/multicore-http`).
 - `vtr/uring/tap.hpp`: `tap_device`, a `packet_device` over `/dev/net/tun`. It reports the
   interface's MTU at open, at most 1500 (frame buffers are sized for that). It is opened
   without `IFF_VNET_HDR`, so there are no offloads: the stack computes and checks every

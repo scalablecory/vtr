@@ -100,6 +100,10 @@ struct connect_ops : ops_base {
 // always off for these sockets, which made the kernel-stack comparison unlike.
 struct tcp_options {
   bool nodelay = false;
+  // SO_REUSEPORT (listeners): several listeners on one port, the kernel spreading new
+  // connections over them by flow hash, so each core of a multicore composition accepts
+  // on its own (decision 0029).
+  bool reuse_port = false;
 };
 
 class tcp_listener {

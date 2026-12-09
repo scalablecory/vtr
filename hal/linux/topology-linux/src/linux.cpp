@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <fcntl.h>
+#include <sched.h>
 #include <unistd.h>
 
 namespace vtr::topology::linux_sysfs {
@@ -167,6 +168,15 @@ discovery_stats discover(machine& m, unsigned fallback_cpus, std::string_view ro
 discovery_stats discover(machine& m) noexcept {
   const long n = ::sysconf(_SC_NPROCESSORS_ONLN);
   return discover(m, n > 0 ? static_cast<unsigned>(n) : 1u, default_root);
+}
+
+bool pin_this_thread(unsigned cpu) noexcept {
+  if (cpu >= CPU_SETSIZE)
+    return false;
+  cpu_set_t set;
+  CPU_ZERO(&set);
+  CPU_SET(cpu, &set);
+  return ::sched_setaffinity(0, sizeof set, &set) == 0;
 }
 
 } // namespace vtr::topology::linux_sysfs
