@@ -1,0 +1,48 @@
+// Conversions between a hardware counter's ticks and nanoseconds (the x86 TSC, the Arm
+// generic timer) with 64x64->128-bit multiplies and no 128-bit division: freestanding
+// native code has no compiler-rt (__udivti3). Fixed point with 32 fractional bits.
+#pragma once
+
+#include <cstdint>
+
+namespace vtr::time {
+
+struct tick_scale {
+  __extension__ using u128 = unsigned __int128; // GCC and Clang; -Wpedantic rejects it
+
+  std::uint64_t ns_mult = 0;   // ns = ticks * ns_mult >> 32
+  std::uint64_t tick_mult = 0; // ticks = ns * tick_mult >> 32
+
+  // `hz` from 1 Hz to 100 GHz (the callers refuse others).
+  static constexpr tick_scale from_hz(std::uint64_t hz) noexcept {
+    tick_scale s;
+    s.ns_mult = (1'000'000'000ull << 32) / hz;
+    // (hz << 32) / 1e9 without overflowing: quotient and remainder separately. Truncating
+    // hz first (hz / 1000) made this 1e-6 too small, so timer deadlines fired early by an
+    // amount growing with uptime (about 1 ms per 1000 s).
+    s.tick_mult = ((hz / 1'000'000'000) << 32) + ((hz % 1'000'000'000) << 32) / 1'000'000'000;
+    return s;
+  }
+  // Both saturate at the largest tick or nanosecond: a deadline centuries ahead stays far
+  // ahead instead of wrapping into the past (an idle loop would then spin).
+  [[nodiscard]] constexpr std::uint64_t to_ns(std::uint64_t t) const noexcept {
+    return saturate((static_cast<u128>(t) * ns_mult) >> 32);
+  }
+  [[nodiscard]] constexpr std::uint64_t to_ticks(std::uint64_t ns) const noexcept {
+    return saturate((static_cast<u128>(ns) * tick_mult) >> 32);
+  }
+  static constexpr std::uint64_t saturate(u128 v) noexcept {
+    return v > ~std::uint64_t{0} ? ~std::uint64_t{0} : static_cast<std::uint64_t>(v);
+  }
+  // The first tick whose time (to_ns) is at or past `ns`, give or take a tick: a timer
+  // armed for it never fires before a clock reading of `ns`. Both conversions truncate, so
+  // to_ticks alone can name a tick that reads a little earlier.
+  [[nodiscard]] constexpr std::uint64_t deadline_tick(std::uint64_t ns) const noexcept {
+    std::uint64_t t = to_ticks(ns);
+    for (int i = 0; i < 8 && t != ~std::uint64_t{0} && to_ns(t) < ns; ++i)
+      t += to_ticks(ns - to_ns(t)) + 1;
+    return t;
+  }
+};
+
+} // namespace vtr::time

@@ -8,7 +8,9 @@ loads and stores. Header-only, freestanding, no allocation, no global state.
 
 Entry points: `vtr/core/assert.hpp`, `vtr/core/intrusive.hpp` (`list_hook`,
 `intrusive_list`, `intrusive_queue`), `vtr/core/endian.hpp` (`load_be16/32/64`,
-`store_be*`, little-endian forms). Example: `examples/core_example.cpp`.
+`store_be*`, little-endian forms), `vtr/core/printf.hpp` (`vprintf_to`, the machine
+consoles' printf subset over any char sink, and `buffer_sink`; its tests are
+`x86_64_console_test`). Example: `examples/core_example.cpp`.
 
 Untrusted input: none
 Footprint gate: `core_footprint`

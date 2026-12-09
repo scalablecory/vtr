@@ -2,6 +2,11 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- `vtr/core/printf.hpp`: the consoles' printf subset (`vprintf_to` over any char sink,
+  `buffer_sink`), moved from hal/x86_64 so every machine backend shares it.
+
 ## 0.4.0 (2026-12-09, milestone M2)
 
 - Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds. Moved to `libraries/core/` (decision 0024).

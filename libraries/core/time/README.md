@@ -8,6 +8,9 @@ not the `time` area (`libraries/time/`, the timekeeping algorithms; decision 003
 Monotonic time for every profile (decision 0015): `vtr::time::duration` and `instant`
 (signed nanoseconds, no `<chrono>`, freestanding), the `clock` concept, `clock_ref` for
 untemplated code, and `timer_heap`, a bounded intrusive min-heap of timer nodes.
+`tick_scale.hpp` converts hardware counter ticks (the TSC, the Arm generic timer) to and
+from nanoseconds with 128-bit multiplies and no division, saturating (tested by
+`tsc_math_test`).
 
 Clocks live with their environment: Linux `CLOCK_MONOTONIC` in `uring`, the TSC clock in
 the x86-64 platform, the virtual clock in `simulation`. All pass the clock contract in

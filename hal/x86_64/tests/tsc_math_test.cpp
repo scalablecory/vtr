@@ -37,7 +37,7 @@ TEST_CASE("tsc: tick multiplier is exact to 32 fractional bits") {
   const auto s = tsc_scale::from_hz(2'800'123'457ull);
   const std::uint64_t ns = 1'000'000'000'000ull; // 1000 s
   const std::uint64_t exact = 2'800'123'457'000ull;
-  const std::uint64_t got = s.to_tsc(ns);
+  const std::uint64_t got = s.to_ticks(ns);
   CHECK(got <= exact);
   CHECK(exact - got <= ns >> 32);
 }
@@ -46,7 +46,7 @@ TEST_CASE("tsc: a deadline beyond the tick range saturates, not wraps into the p
   // Phase 7 review: at 3 GHz ns = 0x5555555555555600 (195 years) gave tick 0x203.
   const auto s = tsc_scale::from_hz(3'000'000'000ull);
   const std::uint64_t far = 0x5555555555555600ull;
-  CHECK_EQ(s.to_tsc(far), ~std::uint64_t{0});
+  CHECK_EQ(s.to_ticks(far), ~std::uint64_t{0});
   CHECK_EQ(s.deadline_tick(far), ~std::uint64_t{0});
   CHECK_EQ(s.deadline_tick(~std::uint64_t{0}), ~std::uint64_t{0});
   const auto slow = tsc_scale::from_hz(24'000'000ull); // 24 MHz: ticks longer than ns

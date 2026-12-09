@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <vtr/pci/pci.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -47,6 +49,37 @@ struct fake_config {
   }
 };
 } // namespace
+
+TEST_CASE("pci: ECAM access addresses bus, device, function and offset; outside reads all ones") {
+  // Two buses of window (2 MiB), as 32-bit words.
+  static std::uint32_t window[(2u << 20) / 4];
+  pci::ecam_access e{window, 2};
+  e.write32({1, 3, 2}, 0x10, 0xabcd1234u);
+  CHECK_EQ(window[((1u << 20) | (3u << 15) | (2u << 12) | 0x10) / 4], 0xabcd1234u);
+  CHECK_EQ(e.read32({1, 3, 2}, 0x10), 0xabcd1234u);
+  window[((0u << 20) | (31u << 15) | (7u << 12) | 0xffc) / 4] = 7;
+  CHECK_EQ(e.read32({0, 31, 7}, 0xffc), 7u);
+  CHECK_EQ(e.read32({0, 31, 7}, 0xffe), 7u); // the dword holding the offset
+  // Past the window: no device, and writes go nowhere.
+  CHECK_EQ(e.read32({2, 0, 0}, 0), 0xffffffffu);
+  e.write32({2, 0, 0}, 0, 1);
+  CHECK_EQ(e.read32({0, 32, 0}, 0), 0xffffffffu);
+  CHECK_EQ(e.read32({0, 0, 8}, 0), 0xffffffffu);
+  CHECK_EQ(e.read32({0, 0, 0}, 4096), 0xffffffffu);
+  pci::ecam_access none{};
+  CHECK_EQ(none.read32({0, 0, 0}, 0), 0xffffffffu);
+  // Enumeration over ECAM: one function at 0:1.0.
+  std::fill(std::begin(window), std::end(window), 0xffffffffu);
+  window[(1u << 15) / 4] = 0x10001af4u; // virtio vendor, device 0x1000
+  window[((1u << 15) + 0xc) / 4] = 0;   // header type 0, single function
+  unsigned found = 0;
+  pci::enumerate(e, [&](pci::device<pci::ecam_access>& d) {
+    ++found;
+    CHECK(d.addr() == pci::address{0, 1, 0});
+    CHECK_EQ(d.vendor(), 0x1af4u);
+  });
+  CHECK_EQ(found, 1u);
+}
 
 TEST_CASE("pci: enumeration, BAR sizing and MSI-X capability") {
   static fake_config c{};

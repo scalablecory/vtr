@@ -2,6 +2,12 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- `vtr/time/tick_scale.hpp`: counter ticks to and from nanoseconds without 128-bit
+  division, saturating (hal/x86_64's `tsc_scale`, now shared with the Arm generic timer;
+  `to_tsc` is `to_ticks`).
+
 ## 0.4.0 (2026-12-09, milestone M2)
 
 - Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds. Moved to `libraries/core/` (decision 0024).

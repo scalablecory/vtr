@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- The console's formatter is `vtr/core/printf.hpp` and `tsc_scale` is
+  `time::tick_scale` (shared with hal/aarch64); behaviour unchanged.
+
 - `map_mmio` returns nullptr (as `machine::mmio_mapper` says) for an empty, wrapping or
   out-of-range request and when its page tables would not fit the pool, changing nothing.
 - `map_firmware` maps firmware ranges (runtime services, ACPI, reserved) above RAM and

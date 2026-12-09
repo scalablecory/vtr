@@ -3,6 +3,7 @@
 #pragma once
 
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 
 namespace vtr::pci {
@@ -219,5 +220,34 @@ void enumerate(C& c, F&& f) {
   seen.insert(0);
   detail::scan_bus(c, 0, f, 0, seen);
 }
+
+// Configuration access through ECAM (PCIe 6.0 7.2.2): a mapped window of `buses` buses
+// from bus 0, 4 KiB per function at (bus << 20) | (device << 15) | (function << 12). A
+// function outside the window reads all ones (no device) and ignores writes, as a missing
+// device does. The platform maps the window as device memory.
+struct ecam_access {
+  volatile std::uint32_t* base = nullptr;
+  unsigned buses = 0; // window size / 1 MiB, at most 256
+
+  [[nodiscard]] std::uint32_t read32(address a, std::uint16_t off) const noexcept {
+    const auto i = index(a, off);
+    return i == npos ? 0xffffffffu : base[i];
+  }
+  void write32(address a, std::uint16_t off, std::uint32_t v) const noexcept {
+    if (const auto i = index(a, off); i != npos)
+      base[i] = v;
+  }
+
+private:
+  static constexpr std::size_t npos = ~std::size_t{0};
+  [[nodiscard]] std::size_t index(address a, std::uint16_t off) const noexcept {
+    if (!base || a.bus >= buses || a.device >= 32 || a.function >= 8 || off >= 4096)
+      return npos;
+    return ((std::size_t{a.bus} << 20) | (std::size_t{a.device} << 15) |
+            (std::size_t{a.function} << 12) | (off & 0xffcu)) /
+           4;
+  }
+};
+static_assert(config_access<ecam_access>);
 
 } // namespace vtr::pci
