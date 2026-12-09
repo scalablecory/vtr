@@ -1,6 +1,6 @@
 # review-s4-s6: Code and session review
 
-- Status: active
+- Status: merged (72b0ef8)
 - Started: 2026-12-09, from b47ba9c
 - Worktree: ~/.worktrees/vtr/review-s4-s6
 
@@ -124,3 +124,5 @@ None (the owner delegated decisions for this session).
   `gate wide`); plan cleaned up and the findings integrated; a sub-agent reviewed the
   changes and its findings were fixed (work items above). Not pushed or merged: that is
   the owner's to decide.
+- 2026-12-09: merged into main as 72b0ef8 on the owner's direction (`tools/adhoc.py
+  close`); worktree removed, branch kept.
