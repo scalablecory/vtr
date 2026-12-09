@@ -11,10 +11,11 @@ Only the directories moved: target names (`vtr::<name>`) and include paths
 
 | Area | Libraries |
 |---|---|
-| `core/` | core, buffer, pools, allocators, coro, sync, time, telemetry, random |
+| `core/` | core, wide, buffer, pools, allocators, coro, sync, time, telemetry, random |
 | `io/` | async-io, executor, simulation |
 | `net/` | ethernet, ip, udp, tcp, netstack, dhcp, mdns, http |
 | `platform/` | acpi, pci, topology, machine (firmware, bus and machine description; HAL concepts) |
+| `time/` | stability (time-stability statistics; NTP to come). Added by decision 0031 (proposed) |
 
 Host-OS, device and machine code is not here but in [`hal/`](../hal/README.md) (decision
 0025): `hal/linux/` holds uring, allocators-hosted, random-linux and topology-linux.

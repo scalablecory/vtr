@@ -1,0 +1,77 @@
+# wide
+
+Status: experimental (0.1.0). Decision 0031 (proposed).
+
+Fixed-width multi-precision integers in `vtr/wide/wide.hpp`: `UInt<Bits>` and `Int<Bits>`
+(two's complement), Bits a multiple of 64, for exact arithmetic wider than a machine word
+(time-stability sums, fixed-point time, exact rational results).
+
+- Value types; everything is `constexpr`, freestanding and allocation-free.
+- `+ - * / % << >> & | ^ ~`, comparisons, wrapping modulo 2^Bits like the built-in
+  unsigned types; `add_overflow`, `sub_overflow` and `mul_overflow` report what does not
+  fit. `Int` division truncates toward zero; `>>` is arithmetic.
+- `mul_full(a, b)`: the full A + B bit product; `square(Int)`: the square as a twice-wide
+  magnitude; `isqrt`: floor square root; `divmod`.
+- Conversions: implicit from built-in integers, explicit between widths (zero- or
+  sign-extending, or truncating), `low64()`, `to_double()` (correctly rounded),
+  `to_chars` and `from_decimal` (decimal text).
+- Aliases `uint128`, `uint256`, `int128`, `int256`.
+
+Platform arithmetic: limbs are 64-bit where the compiler has `unsigned __int128` (x86-64,
+AArch64, RISC-V 64), used only for 64x64->128 products and carries, and 32-bit elsewhere
+(Cortex-M, Xtensa), with 32x32->64 products. `VTR_WIDE_LIMB_BITS=32` forces 32-bit limbs.
+Division is Knuth's algorithm D with each quotient limb from a Moller-Granlund 2-by-1
+division by a precomputed reciprocal, and the reciprocal from half-limb digits, so no
+compiler-rt helper (`__udivti3`) is needed on native targets.
+
+Example: none yet beyond the tests; `stability` is the first user.
+
+## Not supported
+Variable or run-time widths (no allocation), widths that are not a multiple of 64 bits,
+floating-point conversion other than `to_double`, parsing other than unsigned decimal
+digits (with a leading `-` for `Int`), assembly or SIMD paths.
+
+## Ownership, cancellation, allocation
+Values only. No allocation, no I/O.
+
+## Limits and frames
+- Width fixed at compile time; `to_chars` uses a stack buffer of about Bits / 3 bytes.
+- Division by zero panics (`vtr::panic`), including in constant evaluation (a compile
+  error there).
+- Multiplication and division are schoolbook: O(limbs^2). Fine to a few thousand bits;
+  there is no Karatsuba.
+
+## Known hazards
+- **Wrapping by default.** Like `unsigned`, `+ - *` wrap silently; code that must not
+  overflow uses the `*_overflow` forms (the `stability` accumulators do).
+- **`from_decimal` wraps** a value too long for the width and skips non-digit characters.
+  It is for constants and test data, not untrusted input (it is not a parser of
+  network or file data, so it has no fuzz target).
+
+## Verification
+`tests/wide_tests.hpp`, built twice (`wide_test` with the native limb, `wide32_test` with
+32-bit limbs): 20,000 random 128-bit add, sub, mul, div, mod, shifts and comparisons
+against `unsigned __int128` and `__int128` (overflow flags against `__builtin_*_overflow`),
+operands drawn from edge patterns (zero, all ones, top bit, runs) at random lengths;
+division of 192 to 1024 bits against bit-by-bit long division; Knuth D's add-back and
+double-correction patterns; multiplication identities; `isqrt` bounds; correctly rounded
+`to_double` including ties above 128 bits; decimal round trips; and `static_assert`s that
+the operations work in constant expressions.
+
+Benchmarks: `benchmarks/wide_bench.cpp` (`wide_bench`). First numbers, linux-clang -O2:
+see "Performance" below.
+
+## Performance
+Measured 2026-12-08, Intel Core i7-4810MQ (Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang),
+`wide_bench`, median of 5 runs, not pinned, on a loaded machine (load average about 11
+on 8 threads): rerun idle before quoting them.
+
+| Operation | ns/op |
+|---|---|
+| Square a 128-bit value and add it to a 256-bit sum | 5.5 |
+| 256 x 256 truncated multiply | 11.3 |
+| 256 / 128 divide | 95 |
+| 256 / 64 divide | 67 |
+
+Division is the slow operation (a reciprocal per call, then a limb loop); the stability
+estimators divide only when a result is read, never per sample.

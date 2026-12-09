@@ -118,6 +118,20 @@ Time
       RFC 5905), with server-side rate limiting and KoD, fuzz target, simulated clock
       tests, and interop with chrony and ntpd in the network namespace lab. The full
       NTP work is phase 13.
+- [ ] `wide`: `UInt<Bits>` and `Int<Bits>` multi-precision integers with the target's
+      best limb (64-bit with 128-bit products, else 32-bit) and division without
+      compiler-rt (owner's direction, 2026-12-08; decision 0031, proposed). Partial
+      2026-12-08: implemented, tested on both limb sizes and benchmarked; adversarial
+      review not yet run.
+- [ ] `stability`: exact integer time-stability statistics for NTP, PTP, GNSS and
+      oscillators (owner's direction, 2026-12-08; decision 0031, proposed): streaming
+      ADEV, MDEV, HDEV, TDEV, PDEV, MTIE, TIE rms, GCODEV and DAVAR; batch TOTDEV, MTOTDEV,
+      HTOTDEV, TTOTDEV, Theo1, TheoBR and TheoH; holdover simulation (error at T + h
+      after a reference loss at T). In the new `time/` library area. Partial 2026-12-08:
+      every estimator equals an independent exact reference (`tests/reference.py`);
+      gaps: no telemetry export, no composition uses it yet, no bias corrections or
+      confidence intervals, adversarial review not yet run. Phase 13's statistics item
+      builds on it.
 
 - [ ] `uring`: batching policy, multishot accept and receive, provided-buffer pools,
       registered buffers and zero-copy send, each capability-negotiated with correct

@@ -10,7 +10,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # Keep in step with VTR_LIBRARY_AREAS in cmake/vtr.cmake.
-LIBRARY_AREAS = ('core', 'io', 'net', 'platform')
+LIBRARY_AREAS = ('core', 'io', 'net', 'platform', 'time')
 # OS and hardware interfaces (decision 0025): only hal/ and composition roots use them.
 HW_INCLUDE = re.compile(r'#\s*include\s*<(?:sys/|linux/|asm/|netinet/|arpa/|net/if|'
                         r'unistd\.h|fcntl\.h|poll\.h|pthread\.h|signal\.h|termios\.h|'

@@ -1,0 +1,125 @@
+# stability
+
+Status: experimental (0.1.0). Decision 0031 (proposed).
+
+Time-stability statistics computed exactly with integer arithmetic (`vtr::wide`), for
+driving and observing NTP, PTP, GNSS and oscillators. Input is phase (time error) samples
+`x[j]`, `std::int64_t` in the caller's unit (ps, ns, 2^-32 s), uniformly spaced by `tau0`
+(given in the same unit). Every result is an exact unreduced fraction `ratio<W>`
+(`num / den`), with `to_double()`, `sqrt_to_double()` (the deviation) and
+`sqrt_scaled(scale)` (an exact fixed-point deviation, e.g. ADEV in units of 1e-15),
+needing neither libm nor an FPU. Errors are `result<T>` (`std::expected`):
+`too_few_samples`, `invalid_m`, `overflow`, `history_too_small`.
+
+Streaming (feed `history::push`, then `update(history)` on each estimator):
+
+| Header | Estimator | Result |
+|---|---|---|
+| `streaming.hpp` | `adev`, `hdev`, `mdev`, `pdev` (overlapping, K factors) | variance, dimensionless |
+| `streaming.hpp` | `tdev`, `tie_rms` | phase units squared |
+| `mtie.hpp` | `mtie` (exact sliding max - min, monotonic deques) | phase units |
+| `gcodev.hpp` | `gcodev` (Groslambert codeviance of two paired series) | signed variance |
+| `davar.hpp` | `davar` (Allan variance of the last Nw samples, slid exactly) | variance |
+| `holdover.hpp` | `holdover<K, Order>` (simulated loss at every sample) | mean, mean square, worst error at K horizons |
+
+Batch (a span of samples): `total.hpp` `avar`, `hvar`, `totvar`, `mtotvar`, `ttotvar`,
+`htotvar`; `theo.hpp` `theo1`, `theobr`, `theoh`; `holdover.hpp` `holdover_errors` (the
+whole error trajectory after one loss time T).
+
+`history<Moments, PW>` is a caller-owned ring (power-of-two entries) of samples plus
+running sums of `i^k x_i` for k < Moments, kept modulo 2^PW: ADEV, HDEV, TIE, MTIE,
+GCODEV and DAVAR need Moments 0; MDEV and TDEV 1; PDEV and order-1 holdover 2; order-2
+holdover 3. Each estimator's `span()` is the ring capacity it needs. Window sums are
+differences of running sums, so they cost O(1) at any averaging factor and are exact
+whenever the true window value fits PW bits, even though the running sums wrap.
+
+Holdover simulation answers "if GNSS had been lost at T, what would the error be at
+T + h?": it fits phase and frequency (Order 1) or also drift (Order 2) by least squares
+over the last W samples before T, extrapolates, and compares with what the phase record
+shows happened. Run over every T it gives an empirical error budget per horizon that
+includes the oscillator's real noise and drift; `predict(history, h)` gives the
+extrapolation a holdover starting now would use.
+
+Definitions follow NIST SP 1065; the choices where sources differ (PDEV window count,
+Theo1's 0.75, TheoBR's n, TheoH's k, uncorrected MTOT and HTOT bias, DAVAR's window
+convention) are listed in decision 0031.
+
+Example: the tests and benchmarks show complete use; a composition example lands with
+the first consumer (SNTP or the phase 13 disciplining loop).
+
+## Not supported
+Bias corrections for MTOT, HTOT and TOT (the uncorrected estimators are returned);
+confidence intervals and equivalent degrees of freedom; noise identification; gaps in the
+data (a missing sample must be filled by the caller or the record split); non-overlapping
+estimator variants; frequency-data input (convert with x[k+1] = x[k] + y[k] tau0);
+modified Hadamard variance; fast (decimated) TheoBR.
+
+## Ownership, cancellation, allocation
+No allocation. `history` and `mtie` use storage spans the caller owns and keeps alive.
+Estimator objects hold per-factor sums in fixed arrays (K factors, chosen at compile
+time). No I/O, no coroutines.
+
+## Limits and frames
+- Sample type `int64_t`. Streaming accumulators are 256 bits by default (`AccBits`),
+  results 320; batch sums 512 bits, results 640 (Theo 768). Anything that would outgrow
+  them returns `error::overflow` (per factor for the streaming estimators), never a wrapped
+  value. `stability_test` "accumulators that outgrow their width report overflow" checks
+  it.
+- Running-sum width PW (default 128): exact for windows up to 2^62 samples (sums), 2^31
+  (first moment, PDEV and holdover), 2^20 (second moment, order-2 holdover) with int64
+  samples.
+- Memory: the ring (8 + 16 x Moments bytes per entry at PW = 128) sized to the largest
+  `span()`; MTIE 16 (m + 1) bytes per factor; nothing else outside the objects.
+- Cost per sample: O(K) wide operations for the streaming estimators (see Performance).
+  Batch: AVAR, HVAR, TOTVAR O(N); MTOTVAR, TTOTVAR, HTOTVAR O(N m); Theo1 O(N m);
+  TheoBR O(N^3) (it averages about N/6 Theo1 evaluations).
+- Theo1 is exact while lcm(1..m/2) < 2^128 (m <= 176); beyond, rounded at 2^-64 per
+  weighted sum (`estimate::exact` false). TheoBR is always rounded (2^-64 relative).
+
+## Known hazards
+- **Samples that leave the ring before `update` are lost.** Calling `update` once after
+  several pushes is the same as after each push, but terms whose samples have left the
+  ring are skipped; MTIE and DAVAR restart their windows from the oldest held sample.
+  Size the ring to the largest `span()` plus the longest gap between `update` calls.
+- **MTOT and HTOT are biased** (measured MTOT/MVAR 0.77 to 0.80 on white FM); compare
+  them with each other or with published MTOT values, not directly with MVAR.
+- **TheoBR's bias factor is noisy on short records** (0.7 to 1.3 across white-FM
+  realizations of 1200 samples), because it averages out to AVAR(N/2), which has few
+  terms; this is the estimator as defined, not an arithmetic error.
+
+## Verification
+`tests/stability_test.cpp` (`stability_test`, 17 cases): every estimator equals the exact
+value from `tests/reference.py`, an independent `fractions.Fraction` implementation
+written from the published definitions (no prefix sums, scaling or orthogonal
+polynomials; holdover by normal equations), on a 256-sample series with drift, random
+walk and white noise (values in `tests/golden.inc`, regenerated by running the script).
+Exact rows compare by cross-multiplication; Theo1 beyond m = 176 and TheoBR within 1e-15.
+Also: exact invariances (a frequency offset leaves AVAR, TOTVAR, MTOTVAR unchanged; a
+frequency drift leaves HVAR, HTOTVAR and order-2 holdover unchanged); running sums that
+wrap 64 bits every 16 samples give the same results as 128-bit ones; `update` after
+several pushes equals `update` after each; samples lost from the ring; DAVAR following a
+16-fold noise step and returning to exactly a fresh window's value; overflow; error
+cases; ratio conversions; white-FM expectations (TOTVAR ~ AVAR, HTOTVAR ~ HVAR,
+Theo1(m) ~ AVAR(0.75 m)).
+
+## Performance
+Measured 2026-12-08, Intel Core i7-4810MQ (Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang),
+`stability_bench`, median of 5 runs, not pinned, on a loaded machine (load average 11 on
+8 threads; repeat runs varied up to 2x, the lowest is shown): rerun idle before quoting
+them. Streaming costs are per sample, for
+16 octave factors (m = 1 .. 32768) or 8 horizons:
+
+| Work | Time |
+|---|---|
+| push + ADEV, 16 factors | 207 ns / sample |
+| push + MDEV, 16 factors | 389 ns / sample |
+| push + PDEV, 16 factors | 460 ns / sample |
+| push + MTIE, 16 factors | 658 ns / sample |
+| push + order-2 holdover, W = 1000, 8 horizons | 2.5 us / sample |
+| MTOTVAR, m = 2, N = 96 (1092 terms) | 0.26 ms (242 ns / term; 224 at m = 4, N = 256) |
+| Theo1, m = 16, N = 256 (1920 terms) | 26 us (14 ns / term) |
+
+At one sample per second (NTP, PPS) all streaming estimators together cost well under
+0.1% of a core. MTOTVAR recomputes the detrended, reflected value of each sample it
+reads with 256-bit multiplies; caching the 9m extension per segment is the obvious
+speed-up if long records need it.
