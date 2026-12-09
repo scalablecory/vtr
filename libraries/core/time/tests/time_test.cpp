@@ -1,6 +1,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <vtr/testing/testing.hpp>
+#include <vtr/time/tick_scale.hpp>
 #include <vtr/time/timer_heap.hpp>
 
 #include <algorithm>
@@ -297,4 +298,41 @@ TEST_CASE("time: erasing an unarmed node or another heap's node panics") {
     h.erase(b); // b's index 0 is a's slot here: panics
     survived();
   }));
+}
+
+// tick_scale
+
+TEST_CASE("time: tick_scale's portable 32-bit product matches the 128-bit one, saturation too") {
+  using detail::mul_shift32_portable;
+  __extension__ using u128 = unsigned __int128;
+  const auto reference = [](std::uint64_t a, std::uint64_t b) {
+    const u128 v = (static_cast<u128>(a) * b) >> 32;
+    return v > ~std::uint64_t{0} ? ~std::uint64_t{0} : static_cast<std::uint64_t>(v);
+  };
+  constexpr std::uint64_t edges[] = {0,
+                                     1,
+                                     0xffffffffu,
+                                     0x100000000u,
+                                     0x100000001u,
+                                     0xffffffffffffffffu,
+                                     0x8000000000000000u,
+                                     0x00000001ffffffffu,
+                                     1'000'000'000ull << 32};
+  for (auto a : edges)
+    for (auto b : edges)
+      CHECK_EQ(mul_shift32_portable(a, b), reference(a, b));
+  std::mt19937_64 rng(7);
+  for (int i = 0; i < 200'000; ++i) {
+    // Mixed magnitudes, so products land on both sides of the saturation point.
+    const auto a = rng() >> (rng() % 64);
+    const auto b = rng() >> (rng() % 64);
+    REQUIRE(mul_shift32_portable(a, b) == reference(a, b));
+  }
+  // The conversions a 20 MHz microcontroller timer uses, in constant evaluation too.
+  constexpr auto s = tick_scale::from_hz(20'000'000);
+  static_assert(mul_shift32_portable(20'000'000, s.ns_mult) == s.to_ns(20'000'000));
+  CHECK_EQ(s.to_ns(20'000'000), 1'000'000'000u); // 50 ns a tick, exact in fixed point
+  constexpr auto odd = tick_scale::from_hz(25'000'000 + 7);
+  CHECK_EQ(mul_shift32_portable(25'000'007, odd.ns_mult), odd.to_ns(25'000'007));
+  CHECK(s.to_ns(s.deadline_tick(1'000'000'000)) >= 1'000'000'000u);
 }

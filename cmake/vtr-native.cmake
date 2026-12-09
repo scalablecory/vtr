@@ -1,9 +1,13 @@
-# Helpers for bootable UEFI images, x86-64 and AArch64 (freestanding profiles only).
+# Helpers for bootable images (freestanding profiles only): UEFI on x86-64 and AArch64,
+# a bare ELF on Cortex-M (the constrained profile).
 include_guard(GLOBAL)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 # A cache variable: the include guard runs this once, and every directory needs the value.
+# It is also qemu_run.py's --arch.
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
   set(VTR_UEFI_ARCH aarch64 CACHE INTERNAL "")
+elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
+  set(VTR_UEFI_ARCH cortex-m CACHE INTERNAL "")
 else()
   set(VTR_UEFI_ARCH x86_64 CACHE INTERNAL "")
 endif()
@@ -36,6 +40,35 @@ function(vtr_uefi_image)
     VERBATIM)
 endfunction()
 
+# vtr_mcu_image(NAME n SOURCES ... DEPS ...)
+# Produces <n>.elf for a microcontroller platform, linked with the script the platform
+# names in VTR_MCU_LINKER_SCRIPT (libgcc is the toolchain's, last on the line), and
+# <n>.map.
+function(vtr_mcu_image)
+  cmake_parse_arguments(A "" "NAME" "SOURCES;DEPS" ${ARGN})
+  set(deps "")
+  foreach(d IN LISTS A_DEPS)
+    vtr_require(${d})
+    vtr_target_name(${d} dt)
+    list(APPEND deps ${dt})
+  endforeach()
+  add_executable(${A_NAME} ${A_SOURCES})
+  set_target_properties(${A_NAME} PROPERTIES SUFFIX ".elf")
+  target_link_libraries(${A_NAME} PRIVATE ${deps} vtr_warnings vtr_profile)
+  target_link_options(${A_NAME} PRIVATE -T ${VTR_MCU_LINKER_SCRIPT} -Wl,--gc-sections
+    -Wl,-Map,$<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.map)
+  set_target_properties(${A_NAME} PROPERTIES LINK_DEPENDS ${VTR_MCU_LINKER_SCRIPT})
+endfunction()
+
+# vtr_image(...): the platform's image kind (vtr_mcu_image on Cortex-M, else UEFI).
+function(vtr_image)
+  if(VTR_UEFI_ARCH STREQUAL "cortex-m")
+    vtr_mcu_image(${ARGN})
+  else()
+    vtr_uefi_image(${ARGN})
+  endif()
+endfunction()
+
 # vtr_qemu_test(NAME t IMAGE target [EXPECT regex...] [ARGS runner args...])
 function(vtr_qemu_test)
   cmake_parse_arguments(A "" "NAME;IMAGE;TIMEOUT" "EXPECT;ARGS" ${ARGN})
@@ -53,9 +86,14 @@ function(vtr_qemu_test)
   endif()
   # The runner stops the guest a little before ctest would kill the runner.
   math(EXPR guest_timeout "${A_TIMEOUT} - 5")
+  # Cortex-M boots the ELF itself (no firmware, no ESP).
+  set(image $<TARGET_FILE_DIR:${A_IMAGE}>/${A_IMAGE}.img)
+  if(VTR_UEFI_ARCH STREQUAL "cortex-m")
+    set(image $<TARGET_FILE:${A_IMAGE}>)
+  endif()
   add_test(NAME ${A_NAME}
     COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/test-runner/qemu_run.py
             --arch ${VTR_UEFI_ARCH} --timeout ${guest_timeout}
-            --image $<TARGET_FILE_DIR:${A_IMAGE}>/${A_IMAGE}.img ${expect_args} ${A_ARGS})
+            --image ${image} ${expect_args} ${A_ARGS})
   set_tests_properties(${A_NAME} PROPERTIES TIMEOUT ${A_TIMEOUT} LABELS qemu)
 endfunction()

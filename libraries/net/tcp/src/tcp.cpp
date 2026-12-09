@@ -744,7 +744,7 @@ void connection::process_data(const segment& s, time::instant now) noexcept {
     const auto off = static_cast<std::uint32_t>(sq - rcv_nxt_);
     const std::size_t room = rx_.free();
     if (!p.empty() && off < room) {
-      p = p.first(std::min(p.size(), room - off));
+      p = p.first(std::min<std::size_t>(p.size(), room - off));
       if (off == 0) {
         if (rx_.size() == 0 && range_count_ == 0 && !sink_.empty()) {
           const std::size_t n = std::min(p.size(), sink_.size());

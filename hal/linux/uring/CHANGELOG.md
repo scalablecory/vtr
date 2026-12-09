@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Known hazard, new: **a zero-copy send's lease outlives its completion** (README "Known
+  hazards").
 - A zero-copy send completes its caller at the send's own completion; the ring keeps the
   lease until the kernel's notification (a send canceled while the peer does not read
   no longer waits for it). After such a send fails, the caller's lease comes back empty.

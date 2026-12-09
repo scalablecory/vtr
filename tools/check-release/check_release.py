@@ -59,12 +59,12 @@ def check(comp, tests):
     platform = comp['kind'] == 'platform'
     for fns, what in ((('vtr_test', 'vtr_qemu_test') if platform else ('vtr_test',), 'tests'),
                       (('vtr_benchmark',), 'benchmark'),
-                      (('vtr_example', 'vtr_uefi_image') if platform else ('vtr_example',),
-                       'example')):
+                      (('vtr_example', 'vtr_uefi_image', 'vtr_mcu_image') if platform
+                       else ('vtr_example',), 'example')):
         if not any(fn + '(' in cm for fn in fns):
             # A platform's benchmark may be an image timed in the guest (runtime_bench).
             if not (platform and what == 'benchmark' and
-                    re.search(r'vtr_uefi_image\(NAME \w+_bench\b', cm)):
+                    re.search(r'vtr_(uefi|mcu)_image\(NAME \w+_bench\b', cm)):
                 missing.append(what)
     readme = d / 'README.md'
     if not readme.exists():
@@ -85,7 +85,11 @@ def check(comp, tests):
     elif version and st and st.group(1) != 'experimental' and \
             tuple(int(x) for x in version.group(1).split('.')) >= (0, 4, 0):
         # Phase 7: a released version's notes name every hazard its README lists.
-        entry = changelog.read_text().split('## ' + version.group(1), 1)[1].split('\n## ', 1)[0]
+        log = changelog.read_text()
+        entry = log.split('## ' + version.group(1), 1)[1].split('\n## ', 1)[0]
+        # A hazard found after the release is named in the next release's notes.
+        if '## Unreleased' in log:
+            entry += log.split('## Unreleased', 1)[1].split('\n## ', 1)[0]
         hz = re.search(r'^## Known hazards\n(.*?)(?=^## |\Z)', text, re.M | re.S)
         for title in re.findall(r'^- \*\*(.+?)\*\*', hz.group(1) if hz else '', re.M):
             if title.rstrip('.:').lower() not in entry.lower():

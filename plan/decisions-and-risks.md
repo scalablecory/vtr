@@ -74,6 +74,16 @@ decision recorded. Those too small for a decision record are listed here, newest
   a fused Horner step rounds differently and results would then depend on the target and
   differ from constant evaluation, against the floating-point rule. The speedup forgone
   is measured with the other fmath benchmarks.
+- **Phase 8, decision 0030: no nginx rows.** Installing nginx needs root, which no session
+  on the development machine has, and building it from source would make it a project
+  dependency for one table. The minimal epoll server per thread (the harness's floor)
+  stands in as the kernel-socket reference. The harness keeps its nginx rows, which run
+  wherever nginx is installed (phase 14's cloud hosts).
+- **Phase 8, constrained profile: 32 interrupt lines on a 32-bit core.**
+  `exec::interrupt_source` sizes its pending word to the widest always-lock-free atomic.
+  The alternatives were a 64-bit word under an interrupt mask in `raise()` (no longer
+  lock-free, against decision 0016) or two words (cost on every profile). Decision 0038
+  records it with the rest of the profile.
 
 ## Known risks
 

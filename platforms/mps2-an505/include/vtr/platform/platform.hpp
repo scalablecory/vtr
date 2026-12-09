@@ -1,0 +1,53 @@
+// The MPS2 AN505 platform (phase 8's constrained profile): the composition root for images
+// on QEMU's `mps2-an505` (a Cortex-M33 in Secure state, no firmware). The image starts at
+// its own vector table: the reset handler copies .data, clears .bss, runs the static
+// constructors, sets up the machine (hal/cortex_m: the NVIC, two CMSDK timers, the CMSDK
+// UART console, the main stack's limit) and calls the application's
+// `vtr::platform::app_main`. No heap, no MMU, no networking: coroutine frames come from
+// fixed pools sized here, and running out of them panics.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <vtr/cortex_m/cortex_m.hpp>
+
+namespace vtr::platform {
+
+// --- the machine (hal/cortex_m) -------------------------------------------------------------
+namespace cpu = cortex_m::cpu;
+using cortex_m::format;
+using cortex_m::idle_source;
+using cortex_m::interrupt_counts;
+using cortex_m::interrupts_taken;
+using cortex_m::print;
+using cortex_m::self_interrupt;
+using cortex_m::serial_console;
+using cortex_m::set_interrupt_sink;
+using cortex_m::vformat;
+using cortex_m::vprint;
+using cortex_m::write;
+
+inline constexpr std::size_t main_stack_bytes = 16 * 1024;
+
+// --- coroutine frames -----------------------------------------------------------------------
+// Fixed pools (src/runtime.cpp), no fallback: a composition needing more frames than they
+// hold panics at the allocation that does not fit.
+struct frame_counters {
+  std::size_t allocations = 0, fallbacks = 0, in_use = 0, largest = 0;
+};
+frame_counters default_frames() noexcept;
+// Bytes of the pools, for footprint reports.
+std::size_t frame_pool_bytes() noexcept;
+
+// --- end of run -----------------------------------------------------------------------------
+// Exits QEMU through semihosting with status 33 for 0 and 35 otherwise (the statuses the
+// UEFI platforms give).
+[[noreturn]] void finish(int status) noexcept;
+int app_main() noexcept;
+
+// --- the arch-neutral names (decision 0036), those this profile has ------------------------
+using clock = cortex_m::timer_clock;
+using interrupt_lines = cortex_m::nvic_lines;
+inline void disable_interrupts() noexcept { cpu::irq_disable(); }
+
+} // namespace vtr::platform

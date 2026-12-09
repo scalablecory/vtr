@@ -2,6 +2,12 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- `interrupt_source` keeps its pending lines in `interrupt_word`, the widest word whose
+  atomics are always lock-free: 64 lines on 64-bit targets as before, 32 on a 32-bit core
+  such as Cortex-M (decision 0038).
+
 ## 0.4.0 (2026-12-09, milestone M2)
 
 - Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds. Moved to `libraries/io/` (decision 0024).

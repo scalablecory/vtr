@@ -37,8 +37,19 @@ def nic_device(mac, queues):
     return dev
 
 
+def qemu_command_cortex_m(image):
+    # The constrained profile (phase 8): QEMU's MPS2 board with the AN505 FPGA image, a
+    # Cortex-M33, under TCG. No firmware: QEMU loads the ELF and the core starts at the
+    # vector table it holds. No network. Semihosting carries the exit status, as on AArch64.
+    return ['qemu-system-arm', '-machine', 'mps2-an505', '-cpu', 'cortex-m33',
+            '-display', 'none', '-serial', 'stdio', '-no-reboot',
+            '-semihosting-config', 'enable=on,target=native', '-kernel', image]
+
+
 def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host', arch='x86_64',
                  smp=1, queues=1):
+    if arch == 'cortex-m':
+        return qemu_command_cortex_m(image)
     if arch == 'aarch64':
         return qemu_command_aarch64(image, vars_copy, netdev, mac, memory, smp, queues)
     # cpu 'host' runs under KVM; 'max' runs QEMU's TCG emulator with every feature it models
@@ -88,7 +99,8 @@ class Guest:
                  smp=1, queues=1):
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
         vars_copy = os.path.join(self.tmp, 'vars.fd')
-        shutil.copy(vars_template(arch), vars_copy)
+        if arch != 'cortex-m':  # no firmware there, so no variable store
+            shutil.copy(vars_template(arch), vars_copy)
         img_copy = os.path.join(self.tmp, 'esp.img')
         shutil.copy(image, img_copy)
         self.start = time.monotonic()
@@ -148,7 +160,7 @@ def main():
     ap.add_argument('--netdev')
     ap.add_argument('--expect-status', type=int, default=SUCCESS)
     ap.add_argument('--cpu', default='host', help="'host' (KVM) or a TCG model such as 'max'")
-    ap.add_argument('--arch', default='x86_64', choices=['x86_64', 'aarch64'])
+    ap.add_argument('--arch', default='x86_64', choices=['x86_64', 'aarch64', 'cortex-m'])
     ap.add_argument('--smp', type=int, default=1, help='virtual CPUs')
     ap.add_argument('--queues', type=int, default=1,
                     help='virtio-net queue pairs (the --netdev needs queues=N too)')

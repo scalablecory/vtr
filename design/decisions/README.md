@@ -54,5 +54,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0035](0035-component-names.md) | Component names that differ from their include path and namespace: kept | accepted |
 | [0036](0036-platform-abstraction-and-drivers.md) | Platform abstraction (final), driver structure and the AArch64 platform | accepted |
 | [0037](0037-multicore-start-and-queue-per-core.md) | Multicore start, per-core state and one VirtIO queue pair per core | accepted |
+| [0038](0038-freestanding-standard-library-and-constrained-profile.md) | Standard-library use in freestanding profiles, and the constrained profile | accepted |
 
 Records are added to this index as they land.

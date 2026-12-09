@@ -36,7 +36,7 @@ LOGS = os.path.join(ROOT, 'build', 'logs')
 SOURCE_DIRS = ('libraries/', 'hal/', 'platforms/', 'tools/', 'examples/', 'tests/')
 TIDY_DIRS = ('libraries/', 'hal/')
 # Source prefixes compiled only by another preset, and that preset (for clang-tidy).
-TIDY_CROSS = {'hal/aarch64/src/': 'qemu-aarch64'}
+TIDY_CROSS = {'hal/aarch64/src/': 'qemu-aarch64', 'hal/cortex_m/src/': 'qemu-cortex-m'}
 
 ERROR_RX = re.compile(r'(\berror:|undefined reference|undefined symbol|^CMake Error)')
 NOISE_RX = re.compile(r'(required from|In instantiation of|In file included from|'
@@ -144,6 +144,23 @@ def ensure_configured(preset):
     st, out, secs = run(['cmake', '--preset', preset], log)
     report(st == 0, 'configure ' + preset, secs, log, compiler_errors(out))
     return st == 0
+
+
+def gcc_cross_tidy_args(preset):
+    """clang-tidy arguments for a preset compiled by a cross GCC (qemu-cortex-m, decision
+    0038): clang does not find that GCC's own freestanding libstdc++ and newlib headers,
+    so they are passed as GCC reports its search list. Empty for any other preset."""
+    cache = os.path.join(ROOT, 'build', preset, 'CMakeCache.txt')
+    if not os.path.exists(cache):
+        return []
+    m = re.search(r'^VTR_ARM_NONE_EABI:\w+=(.*)$', open(cache).read(), re.M)
+    if not m:
+        return []
+    p = subprocess.run([os.path.join(m.group(1), 'bin', 'arm-none-eabi-g++'), '-mcpu=cortex-m33', '-mthumb', '-E', '-x', 'c++', '-v',
+                        os.devnull], capture_output=True, text=True)
+    dirs = p.stderr.split('#include <...> search starts here:', 1)[-1].split(
+        'End of search list.', 1)[0].split()
+    return ['--extra-arg=-nostdinc++'] + ['--extra-arg=-isystem' + d for d in dirs]
 
 
 def build(preset, targets, keep_going=False):
@@ -390,7 +407,8 @@ def cmd_lint(args):
         if not build(preset, []):
             return 1
         log = log_path('lint-tidy' if preset == 'linux-clang' else 'lint-tidy-' + preset)
-        st, out, secs = run(['clang-tidy-20', '-p', 'build/' + preset, '--quiet'] + units, log)
+        st, out, secs = run(['clang-tidy-20', '-p', 'build/' + preset, '--quiet'] +
+                            gcc_cross_tidy_args(preset) + units, log)
         warn = re.compile(r'^(\S+:\d+:\d+): (warning|error): (.*)$')
         hits, seen = [], set()
         for line in out.splitlines():
@@ -487,7 +505,8 @@ def cmd_gate(args):
     if presets is None:
         # A platform's tests boot images; its parts' host tests are in hal/ (decision 0025).
         if cdir.startswith('platforms/'):
-            presets = 'qemu-aarch64' if 'aarch64' in cdir else 'kvm-x86_64'
+            presets = ('qemu-aarch64' if 'aarch64' in cdir else
+                       'qemu-cortex-m' if 'mps2' in cdir else 'kvm-x86_64')
         else:
             presets = 'linux-gcc,linux-clang,linux-asan'
     # Format first: a gate that fails only on formatting is rerun whole (review 2026-12-09).
@@ -530,9 +549,10 @@ def cmd_gate(args):
     if name in hosted_components() or not cdir.startswith(('libraries/', 'hal/')):
         print('[skip] freestanding link probe: %s is not a portable or driver component' % name)
     else:
-        # Both freestanding architectures (decision 0036).
+        # Every freestanding profile (decisions 0036, 0038).
         ok &= build('kvm-x86_64', ['freestanding_link_probe'])
         ok &= build('qemu-aarch64', ['freestanding_link_probe'])
+        ok &= build('qemu-cortex-m', ['freestanding_link_probe'])
     ok &= lint_ok
     ok &= gate_script('deps', ['tools/ci.sh', 'deps'])
     # The release check CI runs (benchmark, example, fuzz target for untrusted input, README

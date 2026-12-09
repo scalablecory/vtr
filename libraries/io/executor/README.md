@@ -55,7 +55,8 @@ interrupts are separate headers.
 ## Limits and frames
 - Fixed limits: `fixed_executor<N>` holds N armed timers (sleeps and deadlines); the
   ready queue is intrusive (its nodes live in the awaiting frames), so it has no
-  capacity; 64 interrupt lines (`interrupt::max_lines`).
+  capacity; `interrupt_source::max_lines` interrupt lines, one per bit of the widest
+  always-lock-free word (64 on 64-bit targets, 32 on Cortex-M; decision 0038).
 - Frames: `spawn` takes over the task's frame (freed when it ends); `when_any` takes one
   frame plus one per entry; sleeping, yielding and deadlines take none.
 

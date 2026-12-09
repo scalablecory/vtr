@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Builds for 32-bit targets: one `std::min` mixed `size_t` with a `uint32_t` expression,
+  which differ on arm-none-eabi (decision 0038's link probe).
 - A push is spent once SND.NXT passes the data written before it, by whatever path (a
   zero-window probe, an ACK past a rewound SND.NXT); it used to stay set and send a later
   small write unheld by Nagle. Phase 7 review finding.

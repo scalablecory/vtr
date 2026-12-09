@@ -104,6 +104,13 @@
       "displayName": "Bootable AArch64 UEFI image for QEMU virt (freestanding, Clang 20, TCG)",
       "toolchainFile": "${sourceDir}/cmake/toolchains/aarch64-freestanding.cmake",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+    },
+    {
+      "name": "qemu-cortex-m",
+      "inherits": "base",
+      "displayName": "Constrained profile: Cortex-M33 image for QEMU mps2-an505 (GCC arm-none-eabi)",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/cortex-m33-freestanding.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "MinSizeRel" }
     }
   ],
   "buildPresets": [
@@ -116,7 +123,8 @@
     { "name": "linux-fma", "configurePreset": "linux-fma" },
     { "name": "linux-aarch64", "configurePreset": "linux-aarch64" },
     { "name": "kvm-x86_64", "configurePreset": "kvm-x86_64" },
-    { "name": "qemu-aarch64", "configurePreset": "qemu-aarch64" }
+    { "name": "qemu-aarch64", "configurePreset": "qemu-aarch64" },
+    { "name": "qemu-cortex-m", "configurePreset": "qemu-cortex-m" }
   ],
   "testPresets": [
     { "name": "base", "hidden": true, "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } },
@@ -129,6 +137,7 @@
     { "name": "linux-fma", "inherits": "base", "configurePreset": "linux-fma" },
     { "name": "linux-aarch64", "inherits": "base", "configurePreset": "linux-aarch64" },
     { "name": "kvm-x86_64", "inherits": "base", "configurePreset": "kvm-x86_64" },
-    { "name": "qemu-aarch64", "inherits": "base", "configurePreset": "qemu-aarch64" }
+    { "name": "qemu-aarch64", "inherits": "base", "configurePreset": "qemu-aarch64" },
+    { "name": "qemu-cortex-m", "inherits": "base", "configurePreset": "qemu-cortex-m" }
   ]
 }

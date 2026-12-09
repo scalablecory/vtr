@@ -1,0 +1,47 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-mps2-an505 VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
+
+# The constrained profile's composition root (phase 8): QEMU's mps2-an505, a Cortex-M33
+# with no firmware, no heap and no MMU. It owns the vector table, reset, the linker script
+# and the C/C++ runtime; the machine is hal/cortex_m.
+if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
+  include(${VTR_ROOT}/cmake/vtr-native.cmake)
+  set(VTR_MCU_LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/link.ld CACHE INTERNAL "")
+  vtr_library(NAME mps2-an505 KIND platform DEPS core time coro executor cortex_m
+    SOURCES src/startup.cpp src/runtime.cpp)
+  # The memory functions must not be recognized as themselves (a loop turned into a call).
+  set_source_files_properties(src/runtime.cpp PROPERTIES COMPILE_OPTIONS
+    "-fno-builtin;-fno-tree-loop-distribute-patterns")
+
+  vtr_mcu_image(NAME cm_constrained_demo SOURCES demo/constrained_demo.cpp DEPS mps2-an505)
+  vtr_qemu_test(NAME cm_constrained_qemu IMAGE cm_constrained_demo TIMEOUT 60
+    EXPECT "mps2-an505: Cortex-M33" "tick fast 5 at" "tick slow 2 at"
+           "interrupt handoff: 10 of 10 delivered" "frames: [0-9]+ allocated, 0 in use"
+           "constrained demo ok")
+  # Each failure ends in a diagnosis and an exit, not a hang or memory corruption.
+  vtr_mcu_image(NAME cm_overflow_demo SOURCES demo/constrained_demo.cpp DEPS mps2-an505)
+  target_compile_definitions(cm_overflow_demo PRIVATE VTR_DEMO_OVERFLOW)
+  vtr_qemu_test(NAME cm_overflow_qemu IMAGE cm_overflow_demo TIMEOUT 60
+    ARGS --expect-status 35 EXPECT "recursing" "stack overflow .main stack limit."
+                                   "vtr panic: cpu exception")
+  vtr_mcu_image(NAME cm_frames_demo SOURCES demo/constrained_demo.cpp DEPS mps2-an505)
+  target_compile_definitions(cm_frames_demo PRIVATE VTR_DEMO_FRAMES)
+  vtr_qemu_test(NAME cm_frames_qemu IMAGE cm_frames_demo TIMEOUT 60
+    ARGS --expect-status 35 EXPECT "vtr panic: coroutine frame allocation failed")
+  # Costs timed in the guest (TCG: comparable between runs, not a real M33's).
+  vtr_mcu_image(NAME cm_runtime_bench SOURCES benchmarks/runtime_bench.cpp DEPS mps2-an505)
+  vtr_qemu_test(NAME cm_runtime_bench_qemu IMAGE cm_runtime_bench TIMEOUT 120
+    EXPECT "clock read" "task switch" "runtime bench ok")
+  # Footprint gate: the constrained image carries the Cortex-M backend, no other machine,
+  # no firmware, no heap or allocator, and no static constructors.
+  if(VTR_BUILD_TESTS)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME cm_constrained_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:cm_constrained_demo>
+      --forbid "vtr::x86_64::" --forbid "vtr::aarch64::" --forbid "vtr::uefi::"
+      --forbid "vtr::allocators::" --forbid "malloc" --no-init-array
+      --require "vtr::cortex_m::" --require "vtr::platform::" --require "vtr::exec::")
+    set_tests_properties(cm_constrained_footprint PROPERTIES LABELS "footprint")
+  endif()
+endif()

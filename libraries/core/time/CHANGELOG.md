@@ -7,6 +7,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `vtr/time/tick_scale.hpp`: counter ticks to and from nanoseconds without 128-bit
   division, saturating (hal/x86_64's `tsc_scale`, now shared with the Arm generic timer;
   `to_tsc` is `to_ticks`).
+- `tick_scale` on 32-bit targets (no `__int128`): the product is formed from 32-bit
+  halves (`detail::mul_shift32_portable`), checked against the 128-bit one and in
+  constant evaluation (decision 0038).
 
 ## 0.4.0 (2026-12-09, milestone M2)
 

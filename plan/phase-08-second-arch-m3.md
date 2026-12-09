@@ -16,12 +16,19 @@ the owner's delegation of decisions for that session)
       `http_bench` (prepared against dynamic fields, sends per response), `ntp_bench`,
       `sync_bench` (rings), `core_cache_bench`, the `ntp-math` libraries' benchmarks;
       recorded in their READMEs on a quiet machine.
-- [ ] Decision 0030's comparisons on a quiet machine, published in
+- [x] (2026-12-09, under the machine lock: parser, server at 1/2/4/8 executors × 1/8/64/256
+      connections, TAP against kernel sockets; nginx rows skipped, as it needs root to
+      install: the epoll floor is the kernel reference, by decision in
+      `decisions-and-risks.md`) Decision 0030's comparisons on a quiet machine, published in
       `research/benchmarks/m2.md` (medians of 5, nginx installed: it needs root), and the
       HTTP head parser profiled against picohttpparser and llhttp (the smoke run had vtr
       1.1 to 2.8 times slower). Profiling done 2026-12-09 (http README: 4 to 19% faster,
-      ahead of llhttp on the minimal GET, 1.1 times its time on the others); the
-      comparison tables remain.
+      ahead of llhttp on the minimal GET, 1.1 times its time on the others).
+- [ ] From the M2 server tables (`research/benchmarks/m2.md`): `multicore-http` collapses
+      at 256 connections on 4 executors (47k req/s against epoll's 296k) and 8 (15k against
+      104k); on 1 executor the p99 at 256 connections is 215 ms against a p50 of 308 µs.
+      Find where the work scales with connections per core (acceptor distribution, timer
+      heaps, ready queues, completion batching), fix it, and rerun those rows.
 - [ ] uring measurements on a quiet machine, adopting what pays: registered buffers,
       zero-copy send over a real NIC (loopback measured 120 times slower), and
       `IORING_OP_MSG_RING` against the eventfd doorbell for cross-core wakeups. With it,
@@ -210,12 +217,17 @@ Pi inventory (phase 13b) and serve every later driver:
       adversarial review not run (the phase's final review covers it). Found on the way:
       `m1_uefi_idle` on qemu-aarch64 took 67 s alone and timed out once under a parallel
       build (TCG margin; carried to the phase's final checks).
-- [ ] A constrained profile on an emulated Cortex-M machine: startup, linker script, bounded
+- [x] (decision 0038: `platforms/mps2-an505` and `hal/cortex_m`, the `qemu-cortex-m` preset
+      on devkitARM's GCC 16; `cm_constrained_qemu`, `cm_overflow_qemu`, `cm_frames_qemu`,
+      `cm_constrained_footprint`, the link probe of every portable library on 32-bit Arm;
+      found on the way, a `size_t` and `uint32_t` mix in `tcp.cpp` and a null frame fallback
+      that recursed. Partial: adversarial review not run, as for the phase's other items
+      the final review covers it) A constrained profile on an emulated Cortex-M machine: startup, linker script, bounded
       coroutine frames, timers, no heap, no MMU, no networking. QEMU does not model the
       RP2350; the candidate is `mps2-an505`, which has the same Cortex-M33 core and TrustZone-M
       (available in QEMU 8.2, checked 2026-12-06).
 
-Decisions to close: platform abstraction (final); standard-library compatibility for
-freestanding profiles.
+Decisions to close: platform abstraction (final; decision 0036); standard-library
+compatibility for freestanding profiles (decision 0038).
 
 Exit criteria: M3 reached; the portable libraries are unmodified between architectures.

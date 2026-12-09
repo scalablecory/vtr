@@ -20,10 +20,12 @@ only here.
 | `virtio/` | the virtio driver: PCI transport, feature negotiation, net | driver |
 | `x86_64/` | CPU setup, paging, x2APIC and MSI, interrupt entry, TSC clock, RDSEED/RDRAND, COM1, MMIO, PCI port access | machine |
 | `aarch64/` | translation tables, vectors, GICv2 and v2m MSIs, generic timer, FEAT_RNG, PL011, PSCI and semihosting | machine |
+| `cortex_m/` | NVIC, CMSDK timers (clock and idle deadline), MSPLIM stack limit, fault reports, CMSDK UART, semihosting | machine |
 | `uefi/` | UEFI tables, ExitBootServices, the memory map, the RSDP and device tree, ConOut, reset | machine |
 
 `platforms/x86_64-uefi` composes `x86_64` and `uefi` into a bootable image, and
-`platforms/aarch64-uefi` composes `aarch64` and `uefi` (decision 0036).
+`platforms/aarch64-uefi` composes `aarch64` and `uefi` (decision 0036), and
+`platforms/mps2-an505` composes `cortex_m` alone (decision 0038).
 
 Planned (phase numbers refer to [PLAN.md](../PLAN.md)):
 
