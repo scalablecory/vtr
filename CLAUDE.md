@@ -9,7 +9,9 @@ and the 24-hour soak is deferred indefinitely). Phase 8 (M3: `plan/phase-08-seco
 is next; its first items are the findings and quiet-machine measurements carried from
 phase 7. Open review findings go back into the
 next phase's plan, and Claude declares milestones (the owner's direction, 2026-12-08).
-Physical hardware is the last phase (15). See the
+Physical hardware is the last phase (15), started only when everything else is complete.
+Until then, devices and boards are stood up on QEMU or against register models (phase
+13b, M5; the owner's direction, 2026-12-09). See the
 status table in `PLAN.md`, which is the roadmap and the source of truth for scope and
 ordering. `PLAN.md` is the index (status, ordering, milestones); work items of open
 phases live in `plan/phase-NN-*.md` (finished phases in `plan/done/`), what landed in
@@ -72,7 +74,7 @@ greeting and uptime) built three ways from the same source:
 - **Single core first:** M1 is single core. Multicore (Phase 7) must be additive; the
   single-core profile must stay free of cross-core queues and atomics beyond the
   interrupt handoff.
-- **No hardware dependency before Phase 14:** everything through M4 and phase 13 must be
+- **No hardware dependency before Phase 14:** everything through M5 and phase 13b must be
   testable on a dev machine with QEMU; phase 14 needs cloud hosts and phase 15, physical
   hardware, is last. Record hardware assumptions (DMA coherency, etc.) rather than blocking.
 - **From scratch:** no third-party code in the runtime, networking or protocol cores (no

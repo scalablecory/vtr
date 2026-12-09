@@ -21,8 +21,8 @@ status changed (one short sentence; the detail goes in a line of `plan/history.m
 update the date here, all in the same commit. When a phase is done, its file moves to
 `plan/done/`.
 
-Last updated: 2026-12-09 (Raspberry Pi components from the owner's inventory added to
-phase 15; see
+Last updated: 2026-12-09 (plan reorganized for emulation before hardware: new phase 13b
+and M5, phase 15 reduced to bring-up; see
 `plan/history.md`).
 
 ## Status
@@ -45,22 +45,28 @@ phase 15; see
 | [11](plan/phase-11-http2-http3.md) | HTTP/2, QUIC, HTTP/3, connection pooling | Host, QEMU | Not started |
 | [12](plan/phase-12-storage-operability.md) | Storage, filesystems, operability, hardening | Host, QEMU | Not started |
 | [13](plan/phase-13-precision-time.md) | Precision time: a multi-source NTP client that converges like chrony or better, NTP interleaved mode and NTPv5, PPS, GNSS, oscillator disciplining and statistics | Host, QEMU (hardware parts in 15) | Not started |
+| [13b](plan/phase-13b-emulated-devices.md) | Devices and boards on emulation: Raspberry Pi silicon on QEMU `raspi3b`, GEM and GIC-400 on `xlnx-zcu102`, PCIe, USB, SD, Intel NICs, register models for the rest (**M5**) | Host, QEMU | Not started |
 | [14](plan/phase-14-clouds.md) | Hyper-V, AWS, Azure | External hosts | Not started |
-| [15](plan/phase-15-hardware.md) | Physical hardware, the final bring-up: RP2350, Raspberry Pi, ESP32, x86-64 bare metal, NICs | Hardware | Not started |
+| [15](plan/phase-15-hardware.md) | Physical hardware, the final bring-up once everything else is complete: what emulation stood in for verified on boards, and the drivers with neither emulation nor public registers | Hardware | Not started |
 
 ## No blocking on hardware
 
-Phases 0 to 13 and milestones M1 to M4 need nothing but a development machine and QEMU
+Phases 0 to 13b and milestones M1 to M5 need nothing but a development machine and QEMU
 (phase 13's hardware verification is an item of phase 15).
 Every exit criterion in those phases is checked by a test that runs in CI on emulated or
 simulated devices.
 
-Phases 14 and 15 depend on things that may not be available (a Hyper-V host, cloud accounts,
-boards, NICs). Phase 15, physical hardware, is last: everything it brings up has already
-run on QEMU, in the simulator or on a cloud host, and nothing in an earlier phase may wait
-on it. Its items and phase 14's are independent and picked up as access allows. When a
-design question can only be settled on real hardware (non-coherent DMA, real interrupt
-timing), the earlier phase records the assumption and moves on; phase 15 verifies it.
+Final hardware bring-up waits until everything else is complete, and as much as possible
+is stood up on QEMU first (the owner's direction, 2026-12-09). Phase 13b therefore runs
+every driver that has a QEMU device model, and gives every other block with a public
+register specification a simulated register model. Phase 15 is left with two kinds of
+work: verifying on boards what emulation stood in for, and the few drivers that have
+neither emulation nor public registers.
+
+Phases 14 and 15 depend on things that may not be available (a Hyper-V host, cloud
+accounts, boards). Nothing in an earlier phase may wait on them. When a design question
+can only be settled on real hardware (non-coherent DMA, real interrupt timing), the
+earlier phase records the assumption and moves on; phase 15 verifies it.
 
 ## Ordering
 
@@ -70,9 +76,12 @@ Phases are not strictly sequential:
   a Linux implementation, a no-OS implementation and a simulated one (see
   [plan/rules.md](plan/rules.md)), and Linux is where most development and debugging
   happens.
-- Phases 8 to 13 can be reordered by interest. Each phase starts with the items carried
-  into it (open review findings, open items of merged ad-hoc branches).
-- Phase 15 (physical hardware) is last, after the cloud hosts of phase 14.
+- Phases 9 to 13b can be reordered by interest. The exceptions: 13b needs phase 8's
+  AArch64 and driver foundations, and phase 12's `block` and `nvme`. Each phase starts
+  with the items carried into it (open review findings, open items of merged ad-hoc
+  branches).
+- Phase 15 (physical hardware) is last, after everything else, including the cloud hosts
+  of phase 14.
 - From 6c on, a phase is declared done by the owner, after the `adversarial-review` skill
   has been run over it in a fresh session ([plan/rules.md](plan/rules.md)).
 
@@ -89,4 +98,5 @@ How the finished phases were ordered (phase 3 beside 4 and 5, 6b and 6c before 7
 | **M2: Scale and standalone releases** (declared 2026-12-09) | Executors run one per core with bounded cross-core messaging; the HTTP/1.1 client exists, with prepared headers and buffered requests and responses; an SNTP client and server exist; the M1-path libraries are released standalone with published benchmarks against tuned alternatives. See [M2 definition](plan/milestones.md#m2-definition). | 7 |
 | M3: Portable and constrained | The M1 application runs on a second architecture under QEMU, and a no-heap, no-OS coroutine application with bounded frame storage runs on an emulated microcontroller. | 8 |
 | M4: HTTPS | The M1 application serves TLS 1.3 with the project's own TLS stack, and a plaintext build contains no TLS code. | 10 |
-| M5: Real machines | Hyper-V, a cloud VM, x86-64 bare metal and the Raspberry Pi boards run the application with native networking and out-of-band diagnostics. Open-ended; reached item by item. | 14, 15 |
+| M5: Boards on emulation | The M1 application runs in CI on QEMU `raspi3b` (as the Pi 3B and Zero 2 W compositions), on `xlnx-zcu102` over GIC-400 and Cadence GEM, and on `q35` over `e1000e` and `igb`. Every Raspberry Pi driver that QEMU does not model passes its contract suite against a register model, and what is left for phase 15 needs a board. | 13b |
+| M6: Real machines | Hyper-V, a cloud VM, x86-64 bare metal and the Raspberry Pi boards run the application with native networking and out-of-band diagnostics. Open-ended; reached item by item. | 14, 15 |

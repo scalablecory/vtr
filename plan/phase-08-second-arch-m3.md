@@ -119,6 +119,38 @@ From the 2026-12-09 review (`plan/reviews/2026-12-09-s4-s6.md`; ids are its find
       allantools pinned in `tools/reference/requirements.txt` with a setup script, and a
       decision record for them as development tools.
 
+Driver foundations, before the AArch64 drivers are written. They come from the Raspberry
+Pi inventory (phase 13b) and serve every later driver:
+- [ ] Driver structure, part of this phase's platform-abstraction decision:
+      - concept libraries for semantic contracts beside `libraries/platform/machine`;
+        drivers named for the IP block in `hal/` (a PL011 does not know its board); SoC
+        wiring in `hal/`; boards as composition roots in `platforms/`; protocols above a
+        controller (SD, USB, NVMe) as portable libraries;
+      - controller and device as separate concepts for SPI, I²C, MDIO, SDIO, PCIe and USB:
+        a device binding owns its chip select and configuration, and the controller
+        serializes devices;
+      - resources (pins, clocks, resets, power, interrupt lines, DMA channels) as move-only
+        values handed out by the composition: a second claim fails to compile when the
+        resource is static, and returns an error when it is chosen at run time; a driver
+        holds leases on its clocks and resets rather than assuming them;
+      - errors per semantic layer, never raw controller bits;
+      - optional capabilities (a timestamping MAC, checksum offload, multiqueue) as concept
+        refinements, so a minimal device carries none of them.
+- [ ] Typed register library (portable): registers and fields with access policies
+      (read-only, write-only, read-write, write-one-to-clear, write-one-to-set,
+      read-to-clear, self-clearing; `modify()` on a write-one-to-clear register does not
+      compile). Backends: native MMIO, simulated (side effects, FIFOs, interrupts, a fault
+      on an invalid access) and traced. An assembly-level test shows that a statically
+      selected register write compiles to the direct volatile store, plus only the
+      barriers the device needs. The GIC and PL011 drivers below use it; the x86-64 and
+      virtio drivers may adopt it.
+- [ ] Typed addresses: physical, virtual, DMA (as the device sees it), PCIe bus and MMIO,
+      with no implicit conversion between them. `machine::dma_mapper` becomes a
+      per-device DMA domain:
+      - a mapping owns the translation (`dma-ranges`, PCIe windows);
+      - it owns the cache maintenance a non-coherent device needs;
+      - it owns how long the device address stays valid.
+
 - [ ] AArch64 on the QEMU `virt` machine: boot, device tree, GIC, generic timer, VirtIO.
       Attention to weak memory ordering and page-size variation. Recorded assumptions to
       check there (review 2026-12-09, C-PF2): double FMA always present (the floating-point

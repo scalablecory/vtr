@@ -31,8 +31,8 @@ closed; a first cut may be needed earlier.
 | Crypto provider contracts | 10 |
 | Storage model | 12 |
 | Deployment and operations | 12 |
-| First physical NICs | 14 |
-| Raspberry Pi HAL structure (layers, bus and device concepts, resource ownership) | 15 |
+| First physical NICs (`e1000e` and `igb` on QEMU, verified on a real NIC in 15) | 13b |
+| Driver structure (layers, bus and device concepts, resource ownership), part of the platform abstraction | 8 |
 | Device firmware the images load (Wi-Fi, Bluetooth, VL805, RP1) | 15 |
 | Repository areas and the compile-time HAL boundary | 7 |
 | Write options (flush, shutdown) in the I/O contract | 7 |
@@ -71,8 +71,11 @@ closed; a first cut may be needed earlier.
   device tree and downstream drivers are the practical reference). The BCM54213PE PHY
   and the DA9091 PMIC lack register manuals, and the multimedia blocks are the least
   documented of all. Zero 2 W's wireless chip changed between production revisions.
-  Mitigated by the per-board validation image, simulated register models written from
-  what is documented, and phase 15's ordering (3B, Zero 2 W, 4B, then 5).
+  Mitigated by the per-board validation image, QEMU's models where they exist and
+  register models only where a public specification does (phase 13b). The blocks
+  documented only by Linux source are left for the board (phase 15, ordered 3B, Zero
+  2 W, 4B, then 5). A register model written from the same reading as its driver shares
+  that reading's mistakes, so phase 15 runs the contract suites again on the board.
 - **Emulation is not hardware.** QEMU hides non-coherent DMA, real interrupt latency and
   device quirks. Assumptions are recorded when made and verified in phase 15.
 - **Gates passing is not the work being right.** M1b was declared with every gate green

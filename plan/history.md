@@ -29,6 +29,18 @@ fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
   layer and mapped onto `libraries/platform`, `hal/` and `platforms/`. The three board
   items became the section. Two new open decisions (HAL structure, device firmware) and
   a risk (undocumented silicon).
+- The plan reorganized for emulation before hardware (the owner's direction: final
+  bring-up after everything else, as much as possible on QEMU first):
+  - New phase 13b and milestone M5 ("boards on emulation"). It holds the BCM2837 silicon
+    on QEMU `raspi3b`, GIC-400 and Cadence GEM on `xlnx-zcu102`, PCIe, USB (DWC2, xHCI and
+    class drivers), SD, SDIO, SPI NOR, and `e1000e` and `igb` as the first physical NIC
+    drivers. RP1 and the other publicly specified blocks get register models.
+  - Real machines became M6.
+  - The driver structure decision, typed registers and DMA domains moved to phase 8.
+  - Phase 15 is reduced to verification on boards, plus the drivers with neither
+    emulation nor public registers (GENET, the STB PCIe root complex, VL805, BCM2712,
+    CYW43xx, multimedia).
+  - Phases 14 and 15 keep their numbers, so the decision records citing them stay right.
 
 ## Phase 7 and M2 (2026-12-08 to 2026-12-09)
 
