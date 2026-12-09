@@ -32,6 +32,8 @@ closed; a first cut may be needed earlier.
 | Storage model | 12 |
 | Deployment and operations | 12 |
 | First physical NICs | 14 |
+| Raspberry Pi HAL structure (layers, bus and device concepts, resource ownership) | 15 |
+| Device firmware the images load (Wi-Fi, Bluetooth, VL805, RP1) | 15 |
 | Repository areas and the compile-time HAL boundary | 7 |
 | Write options (flush, shutdown) in the I/O contract | 7 |
 | Prepared header representation (HTTP/1.1; HPACK and QPACK images) | 7, 11 |
@@ -65,6 +67,12 @@ closed; a first cut may be needed earlier.
 - **Single-core design leaking into the multicore one.** M1 is single core. Ownership and
   affinity contracts are still written in phases 1 and 2, and phase 7 must add multicore
   without changing the single-core profile.
+- **Undocumented Raspberry Pi silicon.** BCM2712 has no public reference manual (its
+  device tree and downstream drivers are the practical reference). The BCM54213PE PHY
+  and the DA9091 PMIC lack register manuals, and the multimedia blocks are the least
+  documented of all. Zero 2 W's wireless chip changed between production revisions.
+  Mitigated by the per-board validation image, simulated register models written from
+  what is documented, and phase 15's ordering (3B, Zero 2 W, 4B, then 5).
 - **Emulation is not hardware.** QEMU hides non-coherent DMA, real interrupt latency and
   device quirks. Assumptions are recorded when made and verified in phase 15.
 - **Gates passing is not the work being right.** M1b was declared with every gate green

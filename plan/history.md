@@ -25,6 +25,10 @@ fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
   HTTP/2: a decision record, gather writes in the stream contract, the pipelined client,
   a flush reservation, `Expect: 100-continue`, optional per-request timing, tests, a
   benchmark, and the server batching pipelined responses.
+- The owner's Raspberry Pi inventory added to phase 15, one item per component, grouped by
+  layer and mapped onto `libraries/platform`, `hal/` and `platforms/`. The three board
+  items became the section. Two new open decisions (HAL structure, device firmware) and
+  a risk (undocumented silicon).
 
 ## Phase 7 and M2 (2026-12-08 to 2026-12-09)
 
