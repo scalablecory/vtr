@@ -12,6 +12,8 @@
   here with IPv6.
 - [ ] `dns`: asynchronous client and caching resolver; mDNS over IPv6, AAAA records and
       DNS-SD (the M1 responder answers A only, so the HTTP service cannot be browsed).
+      With it, `ntp` servers given by name, re-resolved no faster than the TTL (RFC 4330
+      10.6 and 10.7, `rfc4330.md` row 21).
 - [ ] DHCP: interface MTU (option 26), classless static routes (option 121), long
       options (RFC 3396).
 - [ ] virtio-net: mergeable receive buffers, TSO/GSO, indirect descriptors (those not

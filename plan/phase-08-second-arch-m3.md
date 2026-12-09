@@ -7,7 +7,8 @@ the owner's delegation of decisions for that session)
 - [ ] `ntp`: interoperability with ntpd (ntpsec) in the namespace lab, as with chrony
       (`ntp_interop_chrony`). ntpd is not installed on the development machine and
       installing it needs root; chrony covers both directions meanwhile.
-- [ ] `ntp`: an RFC 4330 requirement matrix (`research/protocols/compliance/rfc4330.md`),
+- [x] (24 rows; it found `run()` not backing off on silence, fixed; DNS rows to phase 9's
+      `dns` item) `ntp`: an RFC 4330 requirement matrix (`research/protocols/compliance/rfc4330.md`),
       written by hand from the code and its tests.
 - [ ] Benchmark timings deferred while the machine was shared (2026-12-08 and -09):
       `http_bench` (prepared against dynamic fields, sends per response), `ntp_bench`,

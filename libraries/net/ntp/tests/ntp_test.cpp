@@ -632,6 +632,46 @@ TEST_CASE("ntp: run() polls no faster than every 15 s, and DENY ends it") {
 }
 
 namespace {
+// Silent for the first 50 s, then a good server.
+std::vector<ntp::packet> late_reply(const ntp::packet& rq, const skewed_clock& c) {
+  if (c.w->now().ns < 50'000'000'000)
+    return {};
+  return {good_reply(rq, c)};
+}
+} // namespace
+
+TEST_CASE("ntp: run() backs off while the server is silent or kisses, and recovers (RFC 4330 10)") {
+  // RFC 4330 5: by default no faster than a minute (the 15 s floor is the hard limit).
+  CHECK(ntp::client_config{.seed = key}.poll_interval >= time::seconds(60));
+  {
+    sim_fixture f;
+    f.ccfg.poll_interval = time::seconds(16); // queries of 3 attempts of 5 s when silent
+    auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
+    REQUIRE(ss.has_value());
+    f.ex.spawn(fake_serve(f, *ss, {&late_reply, {}}));
+    run_result r;
+    REQUIRE(f.run(run_client(f, &r, time::seconds(150))));
+    // Silent at 0 and 32 s (the interval doubles each time), answered at 96 s; then every
+    // 16 s again. Without the backoff: queries at 0, 16, 32 and 48 s, answered from 64 s.
+    REQUIRE(r.sent_at.size() == 4u);
+    CHECK(r.sent_at[0] >= time::instant{} + time::seconds(96));
+    for (std::size_t i = 1; i < r.sent_at.size(); ++i)
+      CHECK((r.sent_at[i] - r.sent_at[i - 1]) < time::seconds(17));
+    CHECK_EQ(f.cstats.sent, 3u + 3u + 4u);
+  }
+  {
+    sim_fixture f; // a kiss other than RATE, DENY or RSTR backs off too (RFC 4330 8)
+    f.ccfg.poll_interval = time::seconds(16);
+    auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
+    REQUIRE(ss.has_value());
+    f.ex.spawn(fake_serve(f, *ss, {&kiss_reply<ntp::code("INIT")>, {}}));
+    run_result r;
+    REQUIRE(f.run(run_client(f, &r, time::seconds(16 + 32 + 64 + 1))));
+    CHECK_EQ(f.cstats.sent, 3u); // at 0, 32 and 96 s
+  }
+}
+
+namespace {
 task<void> canceled_query(sim_fixture& f, std::expected<ntp::sample, ntp::query_error>* out) {
   auto cs = sim::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
   VTR_ASSERT(cs.has_value());

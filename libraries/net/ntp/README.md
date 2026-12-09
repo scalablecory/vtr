@@ -20,8 +20,10 @@ pieces (`to_binary_fixed<32>` and `<16>`), as the `ntp-math` branch arranged.
   dropped and asked again). Up to `attempts` tries of `timeout`, each deadline armed
   before its request is sent (when it cannot be, the query ends with `no_timer`).
   `run(server, on_sample, ctx, stop)` polls every `poll_interval`, never under 15 s (RFC
-  4330 10); RATE doubles the interval up to `max_poll_interval`; DENY and RSTR end it, and
-  so does a pause that cannot be timed (`no_timer`) rather than polling early. The
+  4330 10); RATE doubles the interval up to `max_poll_interval` for good; a query with no
+  reply, or another kiss, doubles it until the next reply (RFC 4330 10.2 and 8); DENY and
+  RSTR end it, and so does a pause that cannot be timed (`no_timer`) rather than polling
+  early. Requirement matrix: `research/protocols/compliance/rfc4330.md`. The
   client never sets a clock: it reports `sample`s (offset, delay, the server's time,
   stratum, leap indicator).
 - **Server** (`ntp::server` on a socket; its sans-I/O core `ntp::responder`): answers

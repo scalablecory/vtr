@@ -18,3 +18,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   multicast sources are dropped; the fuzz target builds its responder per input and
   replays each request up to 16 times (the burst limit and kiss reached); the chrony
   interop test reports a missing chronyd as skipped (ctest exit 77), not passed.
+- Phase 8 (the RFC 4330 matrix, `rfc4330.md`): `run()` backs off exponentially while the
+  server does not answer or sends a kiss other than RATE, DENY and RSTR, and returns to
+  its interval after a reply (RFC 4330 10.2, 8; it retried at the same interval).

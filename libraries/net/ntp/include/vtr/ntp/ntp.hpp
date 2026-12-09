@@ -360,25 +360,36 @@ public:
   }
 
   // Queries `server` every poll interval (at least 15 s) until stopped or refused: each
-  // sample goes to `on_sample`. RATE doubles the interval (up to max_poll_interval); DENY
-  // and RSTR end it (the server must not be asked again); other failures retry at the
-  // next interval. A pause between queries that cannot be timed (the timer heap full)
-  // ends it with no_timer: querying again at once would break the 15 s floor. Returns why
-  // it ended.
+  // sample goes to `on_sample`. DENY and RSTR end it (the server must not be asked again;
+  // the caller switches to an alternate, RFC 4330 10.8). The interval doubles, up to
+  // max_poll_interval, when the server does not answer or sends another kiss (RFC 4330
+  // 10.2 and 8: exponential backoff with no alternate), and returns to the configured
+  // one after a reply; a RATE kiss doubles it for good (the floor it returns to).
+  // Local failures (no buffer, a socket error) retry at the current interval. A pause
+  // between queries that cannot be timed (the timer heap full) ends it with no_timer:
+  // querying again at once would break the 15 s floor. Returns why it ended.
   vtr::task<query_error> run(endpoint server, void (*on_sample)(void* ctx, const sample&) noexcept,
                              void* ctx, io::cancel_token stop) {
-    time::duration interval =
+    time::duration floor =
         cfg_->poll_interval < min_poll_interval ? min_poll_interval : cfg_->poll_interval;
+    time::duration interval = floor;
+    const auto doubled = [&](time::duration d) {
+      return d * 2 > cfg_->max_poll_interval ? cfg_->max_poll_interval : d * 2;
+    };
     for (;;) {
       const time::instant started = timers_->now();
       auto r = co_await query(server, stop);
       if (r) {
         on_sample(ctx, *r);
+        interval = floor;
       } else if (r.error() == query_error::kiss_deny || r.error() == query_error::kiss_restrict ||
                  r.error() == query_error::canceled || r.error() == query_error::no_timer) {
         co_return r.error();
       } else if (r.error() == query_error::kiss_rate) {
-        interval = interval * 2 > cfg_->max_poll_interval ? cfg_->max_poll_interval : interval * 2;
+        floor = doubled(interval > floor ? interval : floor);
+        interval = floor;
+      } else if (r.error() == query_error::timeout || r.error() == query_error::kiss_other) {
+        interval = doubled(interval);
       }
       // From this query's start, with the interval as the reply left it: a RATE kiss
       // lengthens the pause that follows it, not the one after.
