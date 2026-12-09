@@ -41,6 +41,37 @@ TEST_CASE("uefi: the end of RAM ignores MMIO, reserved and runtime-services rang
   CHECK_EQ(s->conventional_bytes, 0x9f * 4096 + (gib - mib));
 }
 
+TEST_CASE("uefi: unusable, persistent and unaccepted memory are not RAM; ACPI memory is") {
+  // Phase 7 review: every type but reserved, runtime services and MMIO counted as RAM, so
+  // memory with errors (8), NVDIMMs (14) and unaccepted memory (15) were mapped as RAM.
+  map_builder b;
+  b.add(conventional, mib, 16)
+      .add(acpi_nvs, gib, 16)
+      .add(unusable, 2 * gib, 16)
+      .add(persistent, 3 * gib, 16)
+      .add(unaccepted, 5 * gib, 16)
+      .add(pal_code, 6 * gib, 16);
+  const auto s = validate(b.map());
+  REQUIRE(s.has_value());
+  CHECK_EQ(s->ram_end, gib + 16 * 4096);
+  for (std::uint32_t t : {unusable, persistent, unaccepted, memory_mapped_io, reserved,
+                          runtime_services_code, runtime_services_data, pal_code})
+    CHECK(!ram_type(t));
+  for (std::uint32_t t : {loader_code, loader_data, boot_services_code, boot_services_data,
+                          conventional, acpi_reclaim, acpi_nvs})
+    CHECK(ram_type(t));
+}
+
+TEST_CASE("uefi: the firmware's ranges are those the image maps wherever they are") {
+  for (std::uint32_t t :
+       {reserved, runtime_services_code, runtime_services_data, acpi_reclaim, acpi_nvs, pal_code})
+    CHECK(firmware_type(t));
+  for (std::uint32_t t :
+       std::initializer_list<std::uint32_t>{loader_code, conventional, unusable, memory_mapped_io,
+                                            persistent, unaccepted, 16u, 0x80000000u})
+    CHECK(!firmware_type(t));
+}
+
 TEST_CASE("uefi: a malformed map or descriptor is refused") {
   map_builder b;
   b.add(conventional, mib, 16);

@@ -9,6 +9,19 @@ namespace vtr::x86_64 {
 
 __extension__ using u128 = unsigned __int128; // GCC and Clang; -Wpedantic otherwise rejects it
 
+// The TSC frequency from KVM's paravirtual clock: base = 1e9 * 2^32 / tsc_to_system_mul,
+// scaled by 2^-shift. 0 (calibrate instead) for a shift that would shift by 64 or more or
+// lose the high bits, and for a result outside 1 MHz to 100 GHz: the page is the
+// hypervisor's to write, and a garbage frequency makes every timer wrong.
+constexpr std::uint64_t kvmclock_hz(std::uint64_t base, int shift) noexcept {
+  std::uint64_t hz = 0;
+  if (shift >= 0)
+    hz = shift >= 64 ? 0 : base >> shift;
+  else if (shift > -64 && base <= (~std::uint64_t{0} >> -shift))
+    hz = base << -shift;
+  return hz >= 1'000'000 && hz <= 100'000'000'000 ? hz : 0;
+}
+
 struct tsc_scale {
   std::uint64_t ns_mult = 0;  // ns = ticks * ns_mult >> 32
   std::uint64_t tsc_mult = 0; // ticks = ns * tsc_mult >> 32

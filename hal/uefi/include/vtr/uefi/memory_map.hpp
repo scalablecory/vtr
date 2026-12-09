@@ -54,9 +54,23 @@ inline const char* describe(map_error e) noexcept {
   return "malformed UEFI memory map";
 }
 
+// RAM the image runs on and maps as such: loader, boot-services, conventional and ACPI
+// memory. Not reserved, runtime-services, MMIO or PAL ranges (firmware's), nor unusable
+// (errors found in it), persistent (NVDIMM) or unaccepted (confidential VMs) memory.
+constexpr bool ram_type(std::uint32_t t) noexcept {
+  return t == loader_code || t == loader_data || t == boot_services_code ||
+         t == boot_services_data || t == conventional || t == acpi_reclaim || t == acpi_nvs;
+}
+// Ranges the firmware still uses after ExitBootServices, which the image must map wherever
+// they are, above RAM and 4 GiB included: runtime services (ResetSystem), ACPI tables and
+// the RSDP (in ACPI or reserved memory), PAL code.
+constexpr bool firmware_type(std::uint32_t t) noexcept {
+  return t == reserved || t == runtime_services_code || t == runtime_services_data ||
+         t == acpi_reclaim || t == acpi_nvs || t == pal_code;
+}
+
 struct map_summary {
-  std::uint64_t ram_end = 0;            // end of the highest RAM range (not MMIO, reserved
-                                        // or runtime services)
+  std::uint64_t ram_end = 0;            // end of the highest RAM range (ram_type)
   std::uint64_t conventional_bytes = 0; // free memory in all conventional descriptors
   unsigned conventional_regions = 0;
 };
@@ -93,10 +107,7 @@ inline std::expected<map_summary, map_error> validate(const memory_map& m) noexc
       ++r->conventional_regions;
     }
     const std::uint64_t end = d.physical_start + bytes;
-    const bool ram = d.type <= max_type && d.type != reserved && d.type != runtime_services_code &&
-                     d.type != runtime_services_data && d.type != memory_mapped_io &&
-                     d.type != memory_mapped_io_port_space;
-    if (ram && end > r->ram_end)
+    if (ram_type(d.type) && d.pages && end > r->ram_end)
       r->ram_end = end;
   });
   if (!r)

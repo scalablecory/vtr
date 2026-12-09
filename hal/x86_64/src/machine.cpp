@@ -63,7 +63,7 @@ std::uint64_t kvmclock_tsc_hz() noexcept {
   // ns = ((ticks << shift) * mul) >> 32, so Hz = 1e9 * 2^32 / (mul << shift).
   // 1e9 * 2^32 fits in 64 bits; no 128-bit division (none in this runtime).
   const std::uint64_t base = (std::uint64_t{1'000'000'000} << 32) / mul;
-  return shift >= 0 ? base >> shift : base << -shift;
+  return kvmclock_hz(base, shift);
 }
 } // namespace
 
@@ -281,6 +281,7 @@ namespace {
 constexpr std::uint32_t ia32_apic_base = 0x1b, ia32_tsc_deadline = 0x6e0, x2apic_id = 0x802,
                         x2apic_tpr = 0x808, x2apic_svr = 0x80f, x2apic_lvt_timer = 0x832;
 std::uint32_t apic_id = 0;
+std::uint64_t msi_address_value = 0xfee00000; // this core's (setup_apic)
 } // namespace
 
 void setup_apic() noexcept {
@@ -294,6 +295,13 @@ void setup_apic() noexcept {
   cpu::outb(0xa1, 0xff);
   cpu::wrmsr(ia32_apic_base, cpu::rdmsr(ia32_apic_base) | (1u << 11) | (1u << 10));
   apic_id = static_cast<std::uint32_t>(cpu::rdmsr(x2apic_id));
+  bool ext_dest = false; // KVM_FEATURE_MSI_EXT_DEST_ID
+  if (const auto sig = cpu::cpuid(0x40000000);
+      sig.ebx == 0x4b4d564b && sig.ecx == 0x564b4d56 && sig.edx == 0x4d && sig.eax >= 0x40000001)
+    ext_dest = (cpu::cpuid(0x40000001).eax & (1u << 15)) != 0;
+  msi_address_value = msi_address(apic_id, ext_dest);
+  if (msi_address_value == 0)
+    panic("APIC id above 255 cannot be named in an MSI (no extended destination ids)");
   cpu::wrmsr(x2apic_tpr, 0);
   cpu::wrmsr(x2apic_svr, 0x100 | 0xff);
   cpu::wrmsr(x2apic_lvt_timer, timer_vector | (2u << 17)); // TSC-deadline mode
@@ -349,6 +357,23 @@ void setup_cpu(std::uint64_t ram_end, const image_layout& image) noexcept {
 
 // Firmware runtime services stay callable (ResetSystem on hardware without the QEMU exit
 // port): their code pages may execute. Read-write, as the firmware expects of them.
+bool map_firmware(std::uint64_t start, std::uint64_t pages) noexcept {
+  constexpr std::uint64_t limit = 256ull << 39;
+  if (pages == 0)
+    return true;
+  if (pages > (limit >> 12) || start > limit - (pages << 12))
+    return false;
+  const std::uint64_t end = start + (pages << 12);
+  unsigned need = 0; // PDPTs for 512 GiB areas not mapped yet
+  for (std::uint64_t i4 = start >> 39; i4 <= (end - 1) >> 39; ++i4)
+    need += (detail::pml4[i4] & detail::pte_present) ? 0 : 1;
+  if (need > detail::table_pool_size - detail::tables_used)
+    return false;
+  for (std::uint64_t g = start >> 30; g <= (end - 1) >> 30; ++g)
+    detail::map_gib(g, false); // leaves a mapped GiB (RAM, an uncached MMIO one) as it is
+  return true;
+}
+
 void allow_execute(std::uint64_t start, std::uint64_t pages) noexcept {
   for (std::uint64_t i = 0; i < pages; ++i) {
     const std::uint64_t a = start + (i << 12);
@@ -391,7 +416,7 @@ void set_interrupt_sink(exec::interrupt_source* sink) noexcept {
 
 msi_message msi_for_line(unsigned line) noexcept {
   VTR_ASSERT(line < exec::interrupt_source::max_lines);
-  return {0xfee00000ull | (std::uint64_t{detail::apic_id & 0xff} << 12), msi_vector_base + line};
+  return {detail::msi_address_value, msi_vector_base + line};
 }
 
 void self_interrupt(unsigned line) noexcept {
@@ -426,7 +451,31 @@ void idle_source::wait(time::instant deadline) noexcept {
 }
 
 volatile void* map_mmio(std::uint64_t phys, std::uint64_t size) noexcept {
+  // nullptr (machine::mmio_mapper), with nothing changed, for an empty range, one that
+  // wraps, one past what the identity map covers (256 PML4 entries: 128 TiB), or one
+  // whose page tables the pool cannot hold.
+  constexpr std::uint64_t limit = 256ull << 39;
   const std::uint64_t end = phys + size;
+  if (size == 0 || end < phys || end > limit)
+    return nullptr;
+  // Tables this may take at most: a PDPT per 512 GiB not yet mapped, and for each GiB
+  // already mapped write-back, a page directory and a page table per 2 MiB the range
+  // touches (a GiB not mapped, or mapped uncached, takes none: it is one huge entry).
+  std::uint64_t worst = 0;
+  for (std::uint64_t i4 = phys >> 39; i4 <= (end - 1) >> 39; ++i4)
+    worst += (detail::pml4[i4] & detail::pte_present) ? 0 : 1;
+  for (std::uint64_t g = phys >> 30; g <= (end - 1) >> 30 && worst <= detail::table_pool_size;
+       ++g) {
+    if (!(detail::pml4[g >> 9] & detail::pte_present))
+      continue;
+    const std::uint64_t e = detail::pdpt_for(g)[g & 511];
+    if (!(e & detail::pte_present) || ((e & detail::pte_huge) && (e & detail::pte_pcd)))
+      continue;
+    const std::uint64_t lo = std::max(phys, g << 30), hi = std::min(end, (g + 1) << 30);
+    worst += 1 + ((hi - 1) >> 21) - (lo >> 21) + 1;
+  }
+  if (worst > detail::table_pool_size - detail::tables_used)
+    return nullptr;
   for (std::uint64_t g = phys >> 30; g <= (end - 1) >> 30; ++g) {
     std::uint64_t& e = detail::pdpt_for(g)[g & 511];
     if (!(e & detail::pte_present)) {

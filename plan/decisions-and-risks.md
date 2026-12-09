@@ -39,6 +39,42 @@ closed; a first cut may be needed earlier.
 | Prepared header representation (HTTP/1.1; HPACK and QPACK images) | 7, 11 |
 | NTP disciplining loop, oscillator selection, timestamp sources | 15 |
 
+## Decided by Claude under the 2026-12-09 delegation
+
+The owner directed execution through M5 without questions (2026-12-09), with each
+decision recorded. Those too small for a decision record are listed here, newest last.
+
+- **Phase 8, `http`: response statuses above 599.** The plan said the client refuses
+  them; RFC 9110 15 says a client SHOULD treat an unrecognized status as the x00 of its
+  class and a status above 599 as 5xx, so the parser maps it to 500 (the no-deviation
+  rule wins over the plan's wording). The server still refuses to send one.
+- **Phase 8, `http`: chunked `write_borrowed` in one send** needs a gather write on the
+  stream contract (a new optional capability with uring, netstack and simulated
+  implementations and a contract test). It moves into the phase-8 uring-measurements
+  item, which adds vectored sends anyway.
+- **Phase 8, `http`: the RFC 9112 matrix for the client and gateway** found three gaps,
+  moved to phase 9 with the protocol work: obs-fold in responses is refused where a user
+  agent MUST unfold it (row 36), and two gateway rows have no test (48, 51). A response
+  with a coding besides chunked is refused rather than read until close (row 41): the
+  client sends no TE, so the server broke RFC 9110 10.1.4, and the body could not be
+  decoded anyway.
+- **Phase 8, x86-64: per-core ISR counters and interrupt sink** are done with the
+  phase-8 multicore-startup item, which defines the per-core index they need; on one
+  core there is nothing to split, and the single-core profile must not pay for it.
+- **Phase 8, x86-64: firmware ranges above RAM** (runtime services, ACPI, reserved, PAL)
+  are mapped as whole 1 GiB write-back pages. Any MMIO sharing such a GiB stays uncached
+  through the firmware's MTRRs (an MTRR UC type wins over a PAT WB one); a runtime range
+  past 128 TiB, or one the table pool cannot reach, is a panic at boot.
+- **Phase 8, x86-64: APIC ids above 255.** An MSI names one only with the hypervisor's
+  extended destination ID (KVM, up to 32767); without it, or past it, setup panics
+  rather than send interrupts to the wrong core. Interrupt remapping needs an IOMMU
+  driver, not planned before phase 15.
+- **Phase 8, `fmath`: FMA only where it is exact.** `two_prod` uses the hardware FMA
+  (bit-identical to Dekker's split, tested); the polynomial kernels stay unfused, because
+  a fused Horner step rounds differently and results would then depend on the target and
+  differ from constant evaluation, against the floating-point rule. The speedup forgone
+  is measured with the other fmath benchmarks.
+
 ## Known risks
 
 - **Scope.** This is many products. M1 is a narrow vertical slice through all of them, so

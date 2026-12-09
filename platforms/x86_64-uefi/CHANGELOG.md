@@ -2,6 +2,13 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- Firmware ranges above RAM and 4 GiB are mapped before runtime code is made executable
+  (ResetSystem or the RSDP there faulted); a runtime range that cannot be mapped is a
+  panic at boot. A firmware Stall that fails, or a TSC frequency neither reported nor
+  measurable, is a panic instead of a garbage clock. `mmio_qemu` covers both.
+
 ## 0.4.0 (2026-12-09, milestone M2)
 
 - Preview: meets the [M2 definition](../../plan/milestones.md#m2-definition); the M1c definition still holds.

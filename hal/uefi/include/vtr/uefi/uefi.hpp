@@ -41,14 +41,23 @@ struct memory_descriptor {
   std::uint64_t pages;
   std::uint64_t attribute;
 };
-enum memory_type : std::uint32_t { // UEFI 2.10 7.2, EFI_MEMORY_TYPE (those used here)
+enum memory_type : std::uint32_t { // UEFI 2.10 7.2, EFI_MEMORY_TYPE
   reserved = 0,
+  loader_code = 1,
   loader_data = 2,
+  boot_services_code = 3,
+  boot_services_data = 4,
   runtime_services_code = 5,
   runtime_services_data = 6,
   conventional = 7,
+  unusable = 8, // errors detected in it
+  acpi_reclaim = 9,
+  acpi_nvs = 10,
   memory_mapped_io = 11,
   memory_mapped_io_port_space = 12,
+  pal_code = 13,
+  persistent = 14, // non-volatile (NVDIMM): not RAM to run on
+  unaccepted = 15, // must be accepted (confidential VMs) before use
   max_type = 15
 };
 

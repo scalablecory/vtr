@@ -17,7 +17,20 @@ int vtr::platform::app_main() noexcept {
   const bool far_ok = page_uncached(far) && page_uncached(far + (1ull << 29));
   print("mmio demo: before %d, range %d %d, neighbours %d %d, far %d\n", before, first, second,
         below, above, far_ok);
-  const bool ok = !before && first && second && !below && !above && far_ok;
+  // Refused, with nullptr (machine::mmio_mapper): an empty range, a wrapping one, one past
+  // the page tables (phase 7 review: these asserted or mapped garbage).
+  const bool refused = platform::map_mmio(window, 0) == nullptr &&
+                       platform::map_mmio(~0ull - 0xfff, 0x2000) == nullptr &&
+                       platform::map_mmio(1ull << 50, 0x1000) == nullptr;
+  // A firmware range above both RAM (256 MiB here) and 4 GiB is mapped write-back and can
+  // be read (phase 7 review: the RSDP or ResetSystem's code there faulted).
+  constexpr std::uint64_t firmware = 0x19'0000'0000; // 100 GiB
+  const bool fw_mapped = platform::detail::map_firmware(firmware + 0x3000, 2);
+  const std::uint32_t fw_word = *reinterpret_cast<volatile std::uint32_t*>(firmware + 0x3000);
+  const bool fw_ok = fw_mapped && !page_uncached(firmware + 0x3000) &&
+                     !platform::detail::map_firmware(1ull << 50, 1);
+  print("mmio demo: refused %d, firmware range %d (read %x)\n", refused, fw_ok, fw_word);
+  const bool ok = !before && first && second && !below && !above && far_ok && refused && fw_ok;
   print(ok ? "mmio demo ok\n" : "mmio demo FAILED\n");
   return ok ? 0 : 1;
 }

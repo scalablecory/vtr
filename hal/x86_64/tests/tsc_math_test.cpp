@@ -4,6 +4,18 @@
 
 using vtr::x86_64::tsc_scale;
 
+TEST_CASE("tsc: a kvmclock shift of 64 or more, or one losing bits, is refused") {
+  // Phase 7 review: the shift was used as is, undefined for 64 and more.
+  using vtr::x86_64::kvmclock_hz;
+  const std::uint64_t base = (1'000'000'000ull << 32) / 0x80000000u; // mul 2^31: 2 GHz
+  CHECK_EQ(kvmclock_hz(base, 0), 2'000'000'000u);
+  CHECK_EQ(kvmclock_hz(base * 2, 1), 2'000'000'000u);
+  CHECK_EQ(kvmclock_hz(base / 2, -1), 2'000'000'000u);
+  for (int s : {64, 100, 127, -64, -128, -40, 40})
+    CHECK_EQ(kvmclock_hz(base, s), 0u);
+  CHECK_EQ(kvmclock_hz(1, 0), 0u); // 1 Hz: not a TSC
+}
+
 TEST_CASE("tsc: a deadline tick never reads before its deadline") {
   for (std::uint64_t hz : {1'000'000'000ull, 2'793'000'000ull, 2'800'123'457ull, 3'999'999'999ull,
                            24'000'000ull, 5'200'000'001ull}) {

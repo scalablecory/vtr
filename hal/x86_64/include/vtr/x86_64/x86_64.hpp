@@ -26,7 +26,8 @@ namespace vtr::x86_64 {
 void console_init() noexcept;
 void write(const char* s, std::size_t n) noexcept;
 void write(const char* s) noexcept;
-// printf subset: %d %i %u %x %X %s %c %p %%, with flags '0' '-', width, and l/ll/z.
+// printf subset: %d %i %u %x %X %s %c %p %%, with flags '0' '-', width, and the lengths
+// hh h l ll z j t.
 void print(const char* fmt, ...) noexcept __attribute__((format(printf, 1, 2)));
 void vprint(const char* fmt, va_list ap) noexcept;
 std::size_t format(char* out, std::size_t n, const char* fmt, ...) noexcept
@@ -50,20 +51,28 @@ std::uint64_t tsc_to_ns(std::uint64_t ticks) noexcept;
 // The TSC frequency the CPU (CPUID leaf 0x15) or KVM's paravirtual clock reports; 0 if
 // neither does.
 std::uint64_t reported_tsc_hz() noexcept;
-// The TSC frequency: reported_tsc_hz(), or else timed against `stall_us(10'000)` (a
-// firmware delay of that many microseconds), the shortest of three runs.
+// The TSC frequency timed against `stall_us(10'000)` (a firmware delay of that many
+// microseconds, true if it waited), the shortest of three runs; a run whose stall failed
+// is not counted. 0 if none succeeded or the result is outside 1 MHz to 100 GHz (the
+// caller panics rather than run every timer on a garbage rate).
+template <class Stall>
+std::uint64_t time_tsc(Stall&& stall_us) noexcept {
+  std::uint64_t best = ~0ull;
+  for (int i = 0; i < 3; ++i) {
+    const std::uint64_t t0 = cpu::rdtsc();
+    const bool waited = stall_us(std::uint64_t{10'000});
+    const std::uint64_t d = cpu::rdtsc() - t0;
+    if (waited && d < best)
+      best = d;
+  }
+  return best >= 10'000 && best <= 1'000'000'000 ? best * 100 : 0;
+}
+// The TSC frequency: reported_tsc_hz(), or else time_tsc(stall_us).
 template <class Stall>
 std::uint64_t calibrate_tsc(Stall&& stall_us) noexcept {
   if (const std::uint64_t hz = reported_tsc_hz())
     return hz;
-  std::uint64_t best = ~0ull;
-  for (int i = 0; i < 3; ++i) {
-    const std::uint64_t t0 = cpu::rdtsc();
-    stall_us(std::uint64_t{10'000});
-    const std::uint64_t d = cpu::rdtsc() - t0;
-    best = d < best ? d : best;
-  }
-  return best * 100;
+  return time_tsc(stall_us);
 }
 
 // --- entropy -------------------------------------------------------------------------------
@@ -102,8 +111,14 @@ void setup_cpu(std::uint64_t ram_end, const image_layout& image) noexcept;
 // The RAM the page tables can map: 8 TiB (16 of the 32 page-directory-pointer tables in
 // the pool; the rest are for 4 KiB splits and MMIO).
 inline constexpr std::uint64_t max_mapped_ram = std::uint64_t{8} << 40;
-// Lets [start, start + pages * 4 KiB) execute (firmware runtime-services code).
+// Lets [start, start + pages * 4 KiB) execute (firmware runtime-services code). The range
+// must be mapped (map_firmware).
 void allow_execute(std::uint64_t start, std::uint64_t pages) noexcept;
+// Maps the GiBs holding [start, start + pages * 4 KiB) write-back, no-execute, where not
+// mapped already: firmware ranges the image uses after boot (runtime services, ACPI
+// tables) may lie above both RAM and 4 GiB. False, mapping nothing, for a range past
+// what the page tables cover (128 TiB) or one whose tables the pool cannot hold.
+bool map_firmware(std::uint64_t start, std::uint64_t pages) noexcept;
 
 // --- stacks --------------------------------------------------------------------------------
 // After setup the image runs on a stack of its own in .bss, this size, with an unmapped
@@ -120,7 +135,18 @@ std::uint64_t main_stack_top() noexcept;
 // Routes device interrupts to `sink` (lines 0..63). Call before enabling device interrupts.
 void set_interrupt_sink(exec::interrupt_source* sink) noexcept;
 using msi_message = machine::msi_message;
-// The MSI/MSI-X message that raises `line` on this core.
+// The MSI address that targets APIC id `id` (Intel SDM 3 11.11.1): bits 19:12 hold the
+// low eight bits of the destination. Ids above 255 fit only with the hypervisor's
+// extended destination ID (KVM_FEATURE_MSI_EXT_DEST_ID: bits 14:8 of the id in address
+// bits 11:5), up to 32767; else 0, as no MSI reaches the core without interrupt
+// remapping (an IOMMU, not supported).
+constexpr std::uint64_t msi_address(std::uint32_t id, bool ext_dest) noexcept {
+  if (id > 255 && (!ext_dest || id > 0x7fff))
+    return 0;
+  return 0xfee00000ull | (std::uint64_t{id & 0xff} << 12) | (std::uint64_t{(id >> 8) & 0x7f} << 5);
+}
+// The MSI/MSI-X message that raises `line` on this core. Setup panics on a core MSIs
+// cannot address (msi_address).
 msi_message msi_for_line(unsigned line) noexcept;
 // The same as a machine::interrupt_lines backend, for drivers generic over it.
 struct apic_lines {

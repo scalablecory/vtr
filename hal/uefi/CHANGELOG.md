@@ -2,6 +2,13 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- Every EFI_MEMORY_TYPE is named. RAM (`ram_type`) is loader, boot-services,
+  conventional and ACPI memory only: unusable (8), persistent (14) and unaccepted (15)
+  memory no longer raise `ram_end`. `firmware_type` names the ranges the image maps
+  wherever they are.
+
 ## 0.1.0 (2026-12-08, phase 7)
 
 - Experimental: split out of `platforms/x86_64-uefi` 0.3.0 (decision 0025), namespace `vtr::uefi`. The memory-map rules are functions returning errors (`validate`, `select_conventional`) instead of platform code that panicked, with a host test and a fuzz target; a range ending past 2^64 is now refused (the platform computed a wrapped end). New: `find_rsdp`, `boot_firmware`, `firmware_console` (ConOut as a `machine::console`).

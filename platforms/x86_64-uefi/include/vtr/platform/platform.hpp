@@ -48,6 +48,7 @@ using x86_64::map_mmio;
 using x86_64::port_config_access;
 using x86_64::uncached_mmio;
 namespace detail {
+using x86_64::map_firmware;
 using x86_64::page_uncached;
 } // namespace detail
 

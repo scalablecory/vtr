@@ -135,7 +135,11 @@ extern "C" __attribute__((ms_abi)) std::uint64_t efi_main(void* image,
   detail::runtime = st->runtime;
   if (!(cpu::cpuid(0x80000007).edx & (1u << 8)))
     print("vtr: warning: TSC not reported invariant\n");
-  x86_64::set_tsc_frequency(x86_64::calibrate_tsc([bs](std::uint64_t us) { (void)bs->stall(us); }));
+  const std::uint64_t tsc_hz =
+      x86_64::calibrate_tsc([bs](std::uint64_t us) { return bs->stall(us) == uefi::success; });
+  if (tsc_hz == 0)
+    vtr::panic("TSC frequency unknown: not reported, and the firmware's Stall failed");
+  x86_64::set_tsc_frequency(tsc_hz);
   detail::boot.tsc_calibrated = cpu::rdtsc();
   detail::boot.rsdp = uefi::find_rsdp(*st);
 
@@ -154,7 +158,15 @@ extern "C" __attribute__((ms_abi)) std::uint64_t efi_main(void* image,
   x86_64::setup_cpu(ram_end, {reinterpret_cast<std::uint64_t>(__text_start),
                               reinterpret_cast<std::uint64_t>(__rodata_start),
                               reinterpret_cast<std::uint64_t>(__data_start)});
+  // Firmware ranges used after boot are mapped wherever they are (above RAM and 4 GiB
+  // too: ResetSystem's code, the RSDP); a runtime-services range that cannot be is fatal,
+  // as calling into it would fault. Then runtime code may execute.
   m.each([](const uefi::memory_descriptor& d) {
+    if (!uefi::firmware_type(d.type))
+      return;
+    if (!x86_64::map_firmware(d.physical_start, d.pages) &&
+        (d.type == uefi::runtime_services_code || d.type == uefi::runtime_services_data))
+      vtr::panic("UEFI runtime services beyond the page tables");
     if (d.type == uefi::runtime_services_code)
       x86_64::allow_execute(d.physical_start, d.pages);
   });

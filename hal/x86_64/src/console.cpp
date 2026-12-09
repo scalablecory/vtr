@@ -86,15 +86,24 @@ void run(sink& s, const char* f, va_list ap) noexcept {
     int width = 0;
     while (*f >= '0' && *f <= '9')
       width = width * 10 + (*f++ - '0');
-    int lng = 0;
-    while (*f == 'l' || *f == 'z') {
-      lng = *f == 'z' ? 2 : lng + 1;
+    // Length: l, ll, z, j and t take 64 bits here (LP64); h and hh read an int (promoted)
+    // and narrow it, as printf does.
+    int lng = 0, narrow = 0;
+    while (*f == 'l' || *f == 'z' || *f == 'j' || *f == 't' || *f == 'h') {
+      if (*f == 'h')
+        ++narrow;
+      else
+        lng = *f == 'l' ? lng + 1 : 2;
       ++f;
     }
     auto uarg = [&]() -> unsigned long long {
-      return lng >= 2   ? va_arg(ap, unsigned long long)
-             : lng == 1 ? va_arg(ap, unsigned long)
-                        : va_arg(ap, unsigned);
+      const unsigned long long v = lng >= 2   ? va_arg(ap, unsigned long long)
+                                   : lng == 1 ? va_arg(ap, unsigned long)
+                                              : va_arg(ap, unsigned);
+      return lng           ? v
+             : narrow >= 2 ? static_cast<unsigned char>(v)
+             : narrow      ? static_cast<unsigned short>(v)
+                           : v;
     };
     switch (*f) {
     case 'd':
@@ -102,6 +111,8 @@ void run(sink& s, const char* f, va_list ap) noexcept {
       long long v = lng >= 2   ? va_arg(ap, long long)
                     : lng == 1 ? va_arg(ap, long)
                                : va_arg(ap, int);
+      if (!lng && narrow)
+        v = narrow >= 2 ? static_cast<signed char>(v) : static_cast<short>(v);
       unsigned long long m =
           v < 0 ? 0ull - static_cast<unsigned long long>(v) : static_cast<unsigned long long>(v);
       emit_number(s, m, 10, false, v < 0, width, zero, left);
