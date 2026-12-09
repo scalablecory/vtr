@@ -11,16 +11,20 @@ phase 7. Open review findings go back into the
 next phase's plan, and Claude declares milestones (the owner's direction, 2026-12-08).
 Physical hardware is the last phase (15). See the
 status table in `PLAN.md`, which is the roadmap and the source of truth for scope and
-ordering. `PLAN.md` is the index (status, ordering, milestones); work items live in
-`plan/phase-NN-*.md`, milestone definitions in `plan/milestones.md`, the every-phase rules
-in `plan/rules.md`, and open decisions and risks in `plan/decisions-and-risks.md`. When
-work lands, tick its checkbox in the phase file and update the status row and "Last
-updated" date in `PLAN.md`; keep all of it consistent with `README.md` and the directory
-READMEs.
+ordering. `PLAN.md` is the index (status, ordering, milestones); work items of open
+phases live in `plan/phase-NN-*.md` (finished phases in `plan/done/`), what landed in
+`plan/history.md`, milestone definitions in `plan/milestones.md`, the every-phase rules
+in `plan/rules.md`, open decisions and risks in `plan/decisions-and-risks.md`, and review
+reports in `plan/reviews/`. When work lands, tick its checkbox in the phase file, update
+the status row (one short sentence) and "Last updated" date in `PLAN.md`, and add a line
+to `plan/history.md` when a phase or milestone changes status; move a finished phase's
+file to `plan/done/`. Keep all of it consistent with `README.md` and the directory READMEs.
 
 Work the owner starts outside the roadmap runs on an **ad-hoc branch** with its own plan
-document, `plan/adhoc/<branch>.md`, and does not touch `PLAN.md` or the phase files; the
-process and the index of branches are in `plan/adhoc/README.md`. In such a branch, its
+document, `plan/adhoc/<branch>.md`, and does not touch `PLAN.md` or the phase files
+while it is open. Two exceptions: at its close it carries its open items into the next
+phase, and the owner may ask for plan changes in its request. The process and the index
+of branches are in `plan/adhoc/README.md`. In such a branch, its
 plan document takes the place of the phase file (update it in the same commit as the
 work); the rules in `plan/rules.md` apply unchanged.
 
@@ -86,6 +90,11 @@ greeting and uptime) built three ways from the same source:
 - **Performance claims need numbers:** a hot-path library (parsers, per-packet or
   per-request code, schedulers, allocators) lands with a `vtr_benchmark` and records its
   first numbers and machine in its README.
+- **Floating point is evaluated as written:** every target compiles with
+  `-ffp-contract=off` (`vtr_profile`), so results do not depend on whether the target
+  has FMA and constant evaluation agrees with run time. Use a fused multiply-add only
+  explicitly, where the result is the same with or without it, and test accuracy against
+  a higher-precision reference (`long double`, mpmath), not glibc's double functions.
 
 Library layout (decisions 0010, 0024, 0025): portable libraries in
 `libraries/<area>/<name>/`, the area being `core`, `io`, `net`, `platform`, `time` or `media`; anything
@@ -138,14 +147,38 @@ appear (check-deps enforces it). Each has its own
 - **Files through the file tools.** Change files with Edit or Write, never with shell
   heredocs, `sed -i`, `tee` or Python patch scripts: those show the owner no diff, leave no
   checkpoint and cost more context than the edit. A hook
-  (`tools/hooks/no_shell_edits.py`) refuses them. Edit needs no prior Read inside the
-  working directory, including after a context compaction: when you know the exact text
-  (from grep, or an earlier read), edit directly. Read part of a file with Read
-  `offset`/`limit`, not `sed -n` or `cat`.
-- **Build and test through `tools/check.py`**, not direct `cmake`, `ctest` or
-  `cmake | grep | tail` pipelines: it prints one line per step, a short excerpt on failure
-  and the log path. Read the log only when the excerpt is not enough. Don't guess names:
-  `tools/check.py list SUBSTR` finds tests, test cases and headers.
+  (`tools/hooks/no_shell_edits.py`) refuses them inside a checkout, outside its
+  `build/`; scratch files elsewhere are free. In the main checkout Edit needs no prior
+  Read, including after a context compaction: when you know the exact text (from grep,
+  or an earlier read), edit directly. In a worktree (`~/.worktrees/vtr/<branch>`) it
+  does: Read the file first (a few lines are enough), and Read before Write on an
+  existing file. Read part of a file with Read `offset`/`limit`, not `sed -n` or `cat`.
+- **Re-read after a tool rewrites files.** `lint --fix`, `gate` (it formats first), a
+  rebase, a merge or a stash pop change files under you: Read a file again before
+  editing it (`gate` and `lint --fix` name the files they reformatted).
+- **Build and test through `tools/check.py`**, not direct `cmake`, `ctest`, test binaries
+  or `cmake | grep | tail` pipelines: it prints one line per step, a short excerpt on
+  failure and the log path. Don't filter its output through `grep` or `tail` (it is
+  already short, and a filter once hid a failure). Read the log only when the excerpt is
+  not enough. It runs several tests (`test a_test,b_test`), takes `--timeout`, and lists
+  every compile error after a move (`build -k`). Don't guess names: `tools/check.py list
+  SUBSTR` finds components (with their directory, include path and namespace, which often
+  differ from the target name), tests, test cases and headers. A scratch experiment
+  compiles with `tools/probe.py`, not a hand-built `-I` list.
+- **A failing test proves itself with `tools/mutate.py`.** To show a test fails without
+  the behaviour, mutate the code with the tool (it restores the file whatever happens),
+  not by editing, running and editing back. A test that cannot run here calls `SKIP("why")`;
+  a skip is reported as not passed, never as a pass.
+- **Dependent commands run in sequence.** Don't issue a command in parallel with one it
+  depends on (an Edit and the `git rebase --continue` that needs it; a `git add` and the
+  commit). Check each git step's result before the next; a hook refuses commits with
+  conflict markers.
+- **Standing directions go to memory when given.** When the owner says how to work from
+  now on ("make the decisions", "open items go into the next phase"), save it to memory in
+  the same turn; the next session does not see this one.
+- **Measure on a quiet machine.** Other sessions may share it. Before a benchmark or
+  performance comparison, check the load (`uptime`, running builds) and record it with
+  the numbers; don't build while measuring.
 - **Keep output out of the context.** Don't print whole documents, RFC tables, captures
   or logs: grep for the rows you need or Read a range. A command expected to print more
   than a screen is filtered or written to `build/` and queried.
@@ -162,8 +195,9 @@ appear (check-deps enforces it). Each has its own
 - **Done means gated.** Before ticking a PLAN item for a library, run the gates in the
   `new-library` skill with `tools/check.py gate <name>`: the tests on linux-gcc,
   linux-clang (optimized) and linux-asan, the freestanding link probe for portable and
-  driver code, lint (format and tidy), the dependency rules and the standalone build.
-  Matrices it touches pass `tools/compliance/compliance.py check <spec>`. Run `tools/ci.sh all` before
+  driver code, lint (format, then tidy), the dependency rules, the standalone build and
+  the release check `ci.sh release` makes (benchmark, example, fuzz target, README and
+  CHANGELOG fields). Matrices it touches pass `tools/compliance/compliance.py check <spec>`. Run `tools/ci.sh all` before
   declaring a phase or milestone done.
 - **Implemented means complete and robust.** "Implemented", "met" and "done" are claims
   about every input and failure in scope, defined in `plan/rules.md` ("What implemented
@@ -205,10 +239,15 @@ Commit regularly during development, without waiting to be asked:
 tools/check.py build                            # configure if needed, build linux-gcc
 tools/check.py test core_test                   # build and run one ctest test
 tools/check.py test core_test "byte order"      # one test case (substring filter)
+tools/check.py test tcp_test,udp_test           # several tests, one build
+tools/check.py build -k                         # keep going; every distinct compile error
 tools/check.py test -p kvm-x86_64 m1_uefi       # any preset; QEMU and netns tests too
 tools/check.py lint                             # format + tidy on changed files (--fix)
 tools/check.py gate tcp                         # every new-library gate for one component
-tools/check.py list "zero window"               # find test, test-case and header names
+tools/check.py list "zero window"               # find component, test, test-case, header names
+tools/mutate.py F --from A --to B TEST [FILTER] # does TEST fail when A becomes B? (restores F)
+tools/probe.py scratch.cpp [--flags ...]        # compile and run an experiment on the headers
+tools/adhoc.py list; tools/adhoc.py close B --merged C  # ad-hoc branch state; close one
 tools/compliance/compliance.py show 9293 probe  # matrix rows by regex; `check` audits claims
 tools/perf/ab.py run base; ... diff base change # before/after performance, one table
 tools/soak/summary.py                           # newest soak run in a screenful
@@ -223,7 +262,7 @@ Presets: `linux-gcc` (debug), `linux-clang` (optimized), `linux-asan`, `linux-ts
 `linux-fuzz` (libFuzzer), `linux-coverage` (`tools/coverage/coverage.py`), `kvm-x86_64`
 (bootable UEFI images and QEMU tests). Build output
 lands in `build/<preset>/vtr/<component>/`. Tests use the in-tree harness in `tools/testing`
-(`TEST_CASE`, `CHECK`, `CHECK_EQ`, `REQUIRE`). Network tests re-exec themselves under
+(`TEST_CASE`, `CHECK`, `CHECK_EQ`, `REQUIRE`, `SKIP`; a binary that runs no case fails). Network tests re-exec themselves under
 `unshare -Urn` via `tools/netns/netns.py`; dnsmasq there needs the `nosetgroups` preload
 shim that helper builds. `tools/check-deps/check_deps.py build/linux-gcc` checks the
 dependency rules; `tools/footprint/footprint.py` reports and checks binary contents.

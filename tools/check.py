@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
 """Build, test and lint with short, predictable output (for people and agents).
 
-  tools/check.py build [-p PRESET] [TARGET ...]   build (configures the preset if needed)
-  tools/check.py test  [-p PRESET] TEST [FILTER]  build what TEST needs, run it
-  tools/check.py lint  [--fix] [--all] [FILE ...] clang-format + clang-tidy on changed files
-  tools/check.py gate  COMPONENT                  all new-library gates for one component
-  tools/check.py list  [SUBSTR]                   test, test-case and header names
+  tools/check.py build [-p PRESET] [-k] [TARGET ...]  build (configures the preset if needed)
+  tools/check.py test  [-p PRESET] [--timeout S] TEST[,TEST...] [FILTER]
+                                                     build what the tests need, run them
+  tools/check.py lint  [--fix] [--all] [FILE ...]    clang-format + clang-tidy on changed files
+  tools/check.py gate  [--no-fix] COMPONENT          all new-library gates for one component
+  tools/check.py list  [SUBSTR]                      components, tests, test cases, headers
 
 Every step prints one status line, `[ok]` or `[FAIL]`. A failure adds a short excerpt (the
 first distinct compiler errors, failed checks, or the tail of the output) and the path of
-the full log under build/logs/. The exit status is 0 only if every step passed.
+the full log under build/logs/. The exit status is 0 only if every step passed. The output
+is already short: don't filter it through grep or tail (a filter once hid a failure).
 
-TEST is a ctest name (`ctest --preset P -N` lists them). FILTER is a test-case substring for
-in-tree harness binaries (`netstack_test "zero window"`); it runs the binary directly.
-The default preset is linux-gcc.
+TEST is a ctest name (`check.py list` finds them); several are separated by commas. FILTER
+is a test-case substring for in-tree harness binaries (`netstack_test "zero window"`, one
+TEST only); it runs the binary directly. A harness run in which no test case ran fails,
+and so does a test that was skipped. `build -k` keeps going and lists every distinct
+compiler error (after a move or rename). `gate` formats the changed files first
+(`--no-fix` only checks them): re-read a file it reformatted before editing it. The
+default preset is linux-gcc.
 """
 import argparse
 import difflib
@@ -112,6 +118,20 @@ def configured_here(preset):
     return False
 
 
+def drop_foreign_cache(build_dir, source_dir):
+    """Removes build_dir's CMakeCache.txt when another checkout's source configured it (a
+    copy-on-write worktree copies build/ with absolute paths): cmake refuses to reuse it."""
+    cache = os.path.join(build_dir, 'CMakeCache.txt')
+    if not os.path.exists(cache):
+        return
+    with open(cache, errors='replace') as f:
+        for line in f:
+            if line.startswith('CMAKE_HOME_DIRECTORY:'):
+                if os.path.realpath(line.split('=', 1)[1].strip()) != os.path.realpath(source_dir):
+                    os.remove(cache)
+                return
+
+
 def ensure_configured(preset):
     if configured_here(preset):
         return True
@@ -124,16 +144,18 @@ def ensure_configured(preset):
     return st == 0
 
 
-def build(preset, targets):
+def build(preset, targets, keep_going=False):
     if not ensure_configured(preset):
         return False
     cmd = ['cmake', '--build', '--preset', preset]
     for t in targets:
         cmd += ['--target', t]
+    if keep_going:
+        cmd += ['--', '-k', '0']
     log = log_path(preset + '-build')
     st, out, secs = run(cmd, log)
     what = 'build %s%s' % (preset, (' ' + ' '.join(targets)) if targets else '')
-    report(st == 0, what, secs, log, compiler_errors(out))
+    report(st == 0, what, secs, log, compiler_errors(out, limit=40 if keep_going else 6))
     return st == 0
 
 
@@ -191,51 +213,78 @@ def summary_line(out):
     for rx in (r'\d+ test\(s\), \d+ failed', r'replayed \d+|M1 \S+ ok', r'tests passed'):
         for line in reversed(lines):
             if re.search(rx, line):
-                return line.strip()
+                return re.sub(r'^\d+: ', '', line.strip())  # ctest -V's test-number prefix
     return ''
 
 
 def cmd_build(args):
-    return 0 if build(args.preset, args.targets) else 1
+    return 0 if build(args.preset, args.targets, args.keep_going) else 1
+
+
+def find_test(preset, name):
+    """ctest_info of `name`, configuring again once if it is not known (a test added since
+    the last configure); prints similar names and returns None when it does not exist."""
+    info = ctest_info(preset, name)
+    if info is None:
+        log = log_path(preset + '-configure')
+        st, out, secs = run(['cmake', '--preset', preset], log)
+        report(st == 0, 'configure ' + preset, secs, log, compiler_errors(out))
+        info = ctest_info(preset, name) if st == 0 else None
+    if info is None:
+        names = test_names(preset)
+        close = difflib.get_close_matches(name, names, n=5, cutoff=0.5) or \
+            [n for n in names if name in n][:5]
+        print('[FAIL] no ctest test named %r in %s%s' % (
+            name, preset, ('; similar: ' + ', '.join(close)) if close else
+            ' (find names with: tools/check.py list SUBSTR)'))
+    return info
 
 
 def cmd_test(args):
     preset = args.preset
     if not ensure_configured(preset):
         return 1
-    info = ctest_info(preset, args.test)
-    if info is None:
-        # A test added since the last configure: let CMake regenerate, then look again.
-        log = log_path(preset + '-configure')
-        st, out, secs = run(['cmake', '--preset', preset], log)
-        report(st == 0, 'configure ' + preset, secs, log, compiler_errors(out))
-        info = ctest_info(preset, args.test) if st == 0 else None
-    if info is None:
-        names = test_names(preset)
-        close = difflib.get_close_matches(args.test, names, n=5, cutoff=0.5) or \
-            [n for n in names if args.test in n][:5]
-        print('[FAIL] no ctest test named %r in %s%s' % (
-            args.test, preset, ('; similar: ' + ', '.join(close)) if close else
-            ' (list them with: ctest --preset %s -N)' % preset))
+    names = [n for n in args.test.split(',') if n]
+    if args.filter is not None and len(names) != 1:
+        print('[FAIL] FILTER applies to one test binary; give one TEST with it')
         return 1
-    command, props = info
-    exe = command[0] if command else ''
+    infos = []
+    for n in names:
+        info = find_test(preset, n)
+        if info is None:
+            return 1
+        infos.append((n, info))
     build_dir = os.path.join(ROOT, 'build', preset)
-    is_binary = exe.startswith(build_dir) and not exe.endswith('.py')
-    # A test binary's target has its name; script tests (QEMU, netns) need the whole tree.
-    if not build(preset, [os.path.basename(exe)] if is_binary else []):
+    targets, whole_tree = set(), False
+    for _, (command, _) in infos:
+        exe = command[0] if command else ''
+        if exe.startswith(build_dir) and not exe.endswith('.py'):
+            targets.add(os.path.basename(exe))  # a test binary's target has its name
+        else:
+            whole_tree = True  # script tests (QEMU, netns) need the whole tree
+    if not build(preset, [] if whole_tree else sorted(targets)):
         return 1
-    timeout = float(props.get('TIMEOUT', 600)) * 2
-    log = log_path('%s-test-%s' % (preset, args.test))
+    status = 0
+    for name, (command, props) in infos:
+        status |= run_one_test(args, preset, build_dir, name, command, props)
+    return status
+
+
+def run_one_test(args, preset, build_dir, name, command, props):
+    exe = command[0] if command else ''
+    is_binary = exe.startswith(build_dir) and not exe.endswith('.py')
+    timeout = args.timeout or float(props.get('TIMEOUT', 600)) * 2
+    log = log_path('%s-test-%s' % (preset, name))
     if args.filter is not None:
         if not is_binary:
-            print('[FAIL] %s is not a test binary; FILTER only applies to harness tests'
-                  % args.test)
+            print('[FAIL] %s is not a test binary; FILTER only applies to harness tests' % name)
             return 1
         cmd = [exe, args.filter]
     else:
-        cmd = ['ctest', '--preset', preset, '-R', '^%s$' % re.escape(args.test),
-               '--output-on-failure']
+        # -V: the harness's own summary reaches the log even when the test passes, so
+        # cases skipped inside a passing binary are seen. (ctest's --timeout cannot raise a
+        # TIMEOUT property, which every vtr_test sets: --timeout here only shortens a run.)
+        cmd = ['ctest', '--preset', preset, '-R', '^%s$' % re.escape(name), '-V']
     env = None
     if is_binary and args.filter is not None and props.get('ENVIRONMENT'):
         env = dict(os.environ)
@@ -243,13 +292,20 @@ def cmd_test(args):
             k, _, v = kv.partition('=')
             env[k] = v
     st, out, secs = run(cmd, log, timeout=timeout, env=env)
-    what = 'test %s %s%s' % (preset, args.test,
+    what = 'test %s %s%s' % (preset, name,
                              (' "%s"' % args.filter) if args.filter is not None else '')
+    if st == 0 and re.search(r'\*\*\*Skipped|\btests? skipped|, \d+ skipped$|^SKIPPED: ', out,
+                             re.M):
+        # ctest's exit status counts a skipped test, or a binary with some cases skipped,
+        # as passed: report it as not passed.
+        report(False, what + ': SKIPPED (whole or in part), not passed', secs, log,
+               [l.strip() for l in out.splitlines() if 'skipped' in l.lower()][:5])
+        return 1
+    if st == 77 and args.filter is not None:
+        report(False, what + ': every matching case was SKIPPED', secs, log, test_excerpt(out))
+        return 1
     if st == 0:
         s = summary_line(out)
-        if args.filter is not None and re.search(r'\b0 test\(s\)', s):
-            report(False, what, secs, log, ['no test case matches the filter'])
-            return 1
         report(True, what + (': ' + s if s else ''), secs, log)
         return 0
     report(False, what, secs, log, test_excerpt(out))
@@ -300,8 +356,14 @@ def cmd_lint(args):
     ok = True
     log = log_path('lint-format')
     if args.fix:
+        before = {f: open(os.path.join(ROOT, f), 'rb').read() for f in files}
         st, out, secs = run(['clang-format-20', '-i'] + files, log)
-        report(st == 0, 'format --fix (%d files)' % len(files), secs, log, out.splitlines()[-10:])
+        changed = [f for f in files if open(os.path.join(ROOT, f), 'rb').read() != before[f]]
+        report(st == 0, 'format --fix (%d files, %d reformatted)' % (len(files), len(changed)),
+               secs, log, out.splitlines()[-10:])
+        if changed:
+            print('    reformatted (Read again before editing): ' + ', '.join(changed[:12]) +
+                  (' ...' if len(changed) > 12 else ''))
     else:
         st, out, secs = run(['clang-format-20', '--dry-run', '--Werror'] + files, log)
         bad = sorted({m.group(1) for m in re.finditer(r'^(\S+):\d+:\d+: error', out, re.M)})
@@ -416,8 +478,20 @@ def cmd_gate(args):
     if presets is None:
         # A platform's tests boot images; its parts' host tests are in hal/ (decision 0025).
         presets = 'kvm-x86_64' if cdir.startswith('platforms/') else 'linux-gcc,linux-clang,linux-asan'
+    # Format first: a gate that fails only on formatting is rerun whole (review 2026-12-09).
+    lint = argparse.Namespace(files=[], all=False, base=args.base, fix=not args.no_fix)
+    lint_ok = cmd_lint(lint) == 0
     for preset in presets.split(','):
         if not ensure_configured(preset):
+            ok = False
+            continue
+        # Regenerate first if a CMakeLists.txt changed: ctest lists only the tests of the
+        # last generation, so a test just added would be left out of this run.
+        regen = log_path(preset + '-regenerate')
+        st, out, secs = run(['cmake', '--build', '--preset', preset, '--target', 'build.ninja'],
+                            regen)
+        if st != 0:
+            report(False, 'regenerate ' + preset, secs, regen, compiler_errors(out))
             ok = False
             continue
         tests = component_tests(preset, name)
@@ -430,22 +504,32 @@ def cmd_gate(args):
             continue
         log = log_path('%s-gate-%s' % (preset, name))
         rx = '^(%s)$' % '|'.join(re.escape(t) for t, _ in tests)
-        st, out, secs = run(['ctest', '--preset', preset, '-R', rx, '--output-on-failure'], log,
-                            timeout=3600)
+        # -V so the harness's per-case SKIPPED lines reach the log of a passing test too.
+        st, out, secs = run(['ctest', '--preset', preset, '-R', rx, '-V'], log, timeout=3600)
         m = re.search(r'(\d+)% tests passed, (\d+) tests failed out of (\d+)', out)
+        skipped = re.findall(r'^\s*\d+/\d+ Test\s+#\d+: (\S+) \.+\*+Skipped', out, re.M) + \
+            re.findall(r'^(?:\d+: )?SKIPPED: (.*)$', out, re.M)
         what = 'tests %s %s (%s)' % (preset, name, ('%s of %s failed' % (m.group(2), m.group(3))
                                                     if m and st else '%d tests' % len(tests)))
-        report(st == 0, what, secs, log, test_excerpt(out))
-        ok &= st == 0
+        if skipped and st == 0:
+            what += ': %d SKIPPED, not passed: %s' % (len(skipped), ', '.join(skipped[:5]))
+        report(st == 0 and not skipped, what, secs, log, test_excerpt(out))
+        ok &= st == 0 and not skipped
     if name in hosted_components() or not cdir.startswith(('libraries/', 'hal/')):
         print('[skip] freestanding link probe: %s is not a portable or driver component' % name)
     else:
         ok &= build('kvm-x86_64', ['freestanding_link_probe'])
-    lint = argparse.Namespace(files=[], all=False, base=args.base, fix=False)
-    ok &= cmd_lint(lint) == 0
+    ok &= lint_ok
     ok &= gate_script('deps', ['tools/ci.sh', 'deps'])
+    # The release check CI runs (benchmark, example, fuzz target for untrusted input, README
+    # and CHANGELOG fields): a gate that skips it passes work `ci.sh all` then refuses.
+    if cdir.startswith(('libraries/', 'hal/', 'platforms/')) and ensure_configured('linux-gcc'):
+        ok &= gate_script('release ' + name, [sys.executable,
+                                              'tools/check-release/check_release.py',
+                                              'build/linux-gcc', '--only', name])
     if cdir.startswith(('libraries/', 'hal/')):
         b = os.path.join('build', 'standalone', name)
+        drop_foreign_cache(os.path.join(ROOT, b), os.path.join(ROOT, cdir))
         ok &= gate_script('standalone configure ' + name, [
             'cmake', '-S', cdir, '-B', b, '-G', 'Ninja', '-DCMAKE_CXX_COMPILER=/usr/bin/g++-14',
             '-DVTR_WERROR=ON']) and gate_script(
@@ -457,8 +541,48 @@ def cmd_gate(args):
     return 0 if ok else 1
 
 
+TEST_CASE_RX = re.compile(r'^\s*TEST_CASE\(\s*((?:"(?:[^"\\\n]|\\.)*"\s*)+)\)', re.M)
+LITERAL_RX = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+NAMESPACE_RX = re.compile(r'^namespace (vtr(?:::\w+)*)', re.M)
+
+
+def test_cases(path):
+    """(line, name) of every TEST_CASE in `path`; a name clang-format wrapped onto several
+    string literals is joined, as the compiler joins it."""
+    text = open(os.path.join(ROOT, path), errors='replace').read()
+    for m in TEST_CASE_RX.finditer(text):
+        yield text.count('\n', 0, m.start()) + 1, ''.join(LITERAL_RX.findall(m.group(1)))
+
+
+def components():
+    """(name, directory, include directories under include/vtr/, namespace) of every
+    component: the target is vtr::<name>; the include path and namespace often differ."""
+    out = []
+    for top in COMPONENT_TOPS + ('platforms', 'examples'):
+        base = os.path.join(ROOT, top)
+        if not os.path.isdir(base):
+            continue
+        for name in sorted(os.listdir(base)):
+            d = os.path.join(base, name)
+            if not os.path.isfile(os.path.join(d, 'CMakeLists.txt')):
+                continue
+            inc = os.path.join(d, 'include', 'vtr')
+            incs = sorted(os.listdir(inc)) if os.path.isdir(inc) else []
+            spaces = {}
+            for dirpath, _, files in os.walk(os.path.join(d, 'include')):
+                for f in files:
+                    if f.endswith('.hpp'):
+                        for ns in NAMESPACE_RX.findall(open(os.path.join(dirpath, f),
+                                                            errors='replace').read()):
+                            spaces[ns] = spaces.get(ns, 0) + 1
+            ns = max(spaces, key=spaces.get) if spaces else '-'
+            out.append((name, top + '/' + name, incs, ns))
+    return out
+
+
 def cmd_list(args):
-    """Names, so nobody guesses them: ctest tests, test cases and headers containing SUBSTR."""
+    """Names, so nobody guesses them: components (directory, include path, namespace),
+    ctest tests, test cases and headers containing SUBSTR."""
     sub = (args.substr or '').lower()
     shown = 0
 
@@ -468,6 +592,10 @@ def cmd_list(args):
             print('%-6s %s' % (kind, text))
         shown += 1
 
+    for name, cdir, incs, ns in components():
+        if sub in name.lower() or sub in cdir.lower():
+            out('comp', '%s  %s  target vtr::%s  include %s  namespace %s' % (
+                name, cdir, name, ', '.join('vtr/%s/' % i for i in incs) or '-', ns))
     if ensure_configured(args.preset):
         for n in test_names(args.preset):
             if sub in n.lower():
@@ -481,10 +609,9 @@ def cmd_list(args):
         for f in files:
             if '/tests/' not in f and not f.endswith('sim.cpp'):
                 continue
-            for i, line in enumerate(open(os.path.join(ROOT, f), errors='replace'), 1):
-                m = re.match(r'\s*TEST_CASE\("(.*)"\)', line)
-                if m and sub in m.group(1).lower():
-                    out('case', '%s:%d "%s"' % (f, i, m.group(1)))
+            for i, name in test_cases(f):
+                if sub in name.lower():
+                    out('case', '%s:%d "%s"' % (f, i, name))
     if shown > args.limit:
         print('(%d more; narrow SUBSTR or raise --limit)' % (shown - args.limit))
     if shown == 0:
@@ -499,10 +626,15 @@ def main():
     sub = ap.add_subparsers(dest='cmd', required=True)
     b = sub.add_parser('build')
     b.add_argument('-p', '--preset', default='linux-gcc')
+    b.add_argument('-k', '--keep-going', action='store_true',
+                   help='build everything that can be built; list every distinct error')
     b.add_argument('targets', nargs='*')
     t = sub.add_parser('test')
     t.add_argument('-p', '--preset', default='linux-gcc')
-    t.add_argument('test')
+    t.add_argument('--timeout', type=float, default=None,
+                   help='stop after this many seconds (default: twice the test\'s ctest '
+                   'TIMEOUT); it shortens a run, it cannot raise the ctest TIMEOUT')
+    t.add_argument('test', help='a ctest name, or several separated by commas')
     t.add_argument('filter', nargs='?')
     lint = sub.add_parser('lint')
     lint.add_argument('--fix', action='store_true', help='rewrite files with clang-format')
@@ -514,6 +646,8 @@ def main():
     g.add_argument('--presets', default=None,
                    help='default linux-gcc,linux-clang,linux-asan; kvm-x86_64 for a platform')
     g.add_argument('--base', help='lint files changed since this commit')
+    g.add_argument('--no-fix', action='store_true',
+                   help='check formatting without rewriting files (CI)')
     ls = sub.add_parser('list', help='find test, test-case and header names')
     ls.add_argument('substr', nargs='?')
     ls.add_argument('-p', '--preset', default='linux-gcc')

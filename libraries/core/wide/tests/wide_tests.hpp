@@ -262,5 +262,10 @@ TEST_CASE(WIDE_SUITE ": everything is usable in constant expressions") {
   static_assert(Int<128>(-7) % Int<128>(2) == Int<128>(-1));
   static_assert((Int<128>(-7) >> 1) == Int<128>(-4));
   static_assert(square(Int<128>(-3)) == UInt<256>(9u));
-  CHECK(true);
+  // The same at run time: constant evaluation and generated code agree.
+  volatile unsigned shift = 200, three = 3;
+  const auto rbig = UInt<256>(1u) << shift;
+  CHECK(rbig == big);
+  CHECK(rbig / UInt<256>(three) == q);
+  CHECK(Int<128>(-7) / Int<128>(static_cast<int>(three) - 1) == Int<128>(-3));
 }

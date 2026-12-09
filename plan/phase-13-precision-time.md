@@ -8,6 +8,25 @@ statistics). Everything portable runs against simulated oscillators, PPS sources
 receivers with fixed seeds; hardware drivers for PPS capture and timestamping sit behind the
 HAL (phase 7) and are verified on real boards in phase 15.
 
+- [ ] A full NTP client: several sources at once, converging as well as chrony or better
+      (review 2026-12-09, C-NTP1 to C-NTP4; today's `ntp::client` is SNTP with one server
+      and one request in flight):
+      - associations: many servers (and pools) polled concurrently, each with its own poll
+        interval and backoff, several requests outstanding on one socket, replies routed
+        by (source, origin timestamp);
+      - samples carrying root delay, root dispersion, precision, stratum and reference ID
+        (loop detection), with per-source dispersion and jitter;
+      - a per-source filter (minimum delay over the recent samples, or a regression over
+        the sample window as chrony does), using `robust` for outliers;
+      - selection (intersection of correctness intervals, falsetickers rejected),
+        clustering and combining weighted by root distance and jitter;
+      - discipline: offset and frequency estimated with `estimation` (a Kalman filter on
+        the clock model) and steered through `servo` and `timebase`'s NCO by slewing,
+        stepping only past a threshold;
+      - a simulated twin (`clocksim` oscillators, delay asymmetry, a lying server, a
+        stepping server, loss) asserting time error and convergence time against bounds a
+        decision record sets, and a comparison with chrony on the same inputs in the
+        namespace lab.
 - [ ] Interleaved mode ("xleave", draft-ietf-ntp-interleaved-modes): transmit timestamps
       taken after the packet left (driver or NIC timestamps) and sent in the next packet,
       client and server.

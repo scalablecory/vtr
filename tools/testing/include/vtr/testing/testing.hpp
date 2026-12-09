@@ -25,6 +25,8 @@ void write_int(long long v) noexcept;
 // Called by failing checks.
 void report_failure(std::string_view expr, std::source_location loc) noexcept;
 [[noreturn]] void abort_test() noexcept;
+// Ends the current test case as skipped (SKIP): it is counted and named apart from passes.
+[[noreturn]] void skip_test(std::string_view why) noexcept;
 std::size_t failures() noexcept;
 // Ends a forked test child with `code` (hosted only). Use it, not _exit: it writes the
 // child's coverage profile first in coverage builds (_exit skips the handler that would),
@@ -37,6 +39,15 @@ struct registrar {
 
 // Runs registered tests whose name contains `filter`; returns the number of failed tests.
 int run_all(std::string_view filter, bool list_only) noexcept;
+// Of the last run_all: test cases run (skipped ones included) and skipped.
+int last_ran() noexcept;
+int last_skipped() noexcept;
+
+// The process exit status for a run: 1 when a case failed or none ran (a filter that
+// matches nothing, an empty binary: a run that checked nothing must not pass), 77 when
+// every case that ran was skipped (ctest's SKIP_RETURN_CODE, set by vtr_test), else 0.
+inline constexpr int skip_exit_code = 77;
+int exit_status(int failed, bool list_only) noexcept;
 
 } // namespace vtr::testing
 
@@ -64,6 +75,10 @@ int run_all(std::string_view filter, bool list_only) noexcept;
       ::vtr::testing::abort_test();                                                                \
     }                                                                                              \
   } while (0)
+
+// Ends the test case as skipped, with the reason: for a test that cannot run here (a CPU
+// feature, a privilege). Never for a test that fails; a skip is reported, not passed.
+#define SKIP(why) ::vtr::testing::skip_test(why)
 
 // Both operands are arguments of one call, so temporaries they refer into (*expected,
 // .front() of a returned container) live until the comparison and the report are done.

@@ -91,19 +91,41 @@ NAMESPACES = {
     'timebase': r'vtr::timebase::', 'robust': r'vtr::robust::',
     'estimation': r'vtr::estimation::', 'servo': r'vtr::servo::',
     'clocksim': r'vtr::clocksim::', 'gpsdo': r'vtr::gpsdo::', 'stability': r'vtr::stability::',
-    'color': r'vtr::color::',
+    'color': r'vtr::color::', 'ntp': r'vtr::ntp::', 'core-cache': r'vtr::core_cache::',
+    'machine': r'vtr::machine::', 'topology': r'vtr::topology::',
+    'uefi': r'vtr::uefi::', 'x86_64': r'vtr::x86_64::',
 }
 # Implementation components that share their contract's namespace.
-SHARED = {'allocators-hosted': 'allocators', 'random-linux': 'random'}
+SHARED = {'allocators-hosted': 'allocators', 'random-linux': 'random',
+          'topology-linux': 'topology'}
+# Components a consumer gate cannot tell apart by symbol: the root namespace (core, buffer,
+# coro, pools) and the build's own tools.
+UNTRACKED = {'core', 'buffer', 'coro', 'pools', 'bench', 'testing'}
+
+
+def unclassified(comps):
+    """Manifest components in none of the tables above. Each must be classified: one left
+    out is never forbidden, so a consumer gate silently passes when it links it (ntp,
+    core-cache, machine and topology were, until the 2026-12-09 review)."""
+    return sorted(c for c in comps if c not in NAMESPACES and c not in SHARED
+                  and c not in UNTRACKED)
 
 
 def consumer(binary, component, manifest, extra):
     comps = {c['name']: c for c in json.load(open(manifest))}
+    missing = unclassified(comps)
+    if missing:
+        print('footprint: components with no namespace entry in tools/footprint/footprint.py '
+              '(NAMESPACES, SHARED or UNTRACKED): ' + ', '.join(missing))
+        return 1
     closure, todo = set(), [component] + list(extra)
     while todo:
         c = todo.pop()
-        if c in closure or c not in comps:
+        if c in closure:
             continue
+        if c not in comps:
+            print('footprint: %s is not in the build manifest %s' % (c, manifest))
+            return 1
         closure.add(c)
         todo.extend(comps[c]['deps'])
     closure |= {SHARED[c] for c in closure if c in SHARED}

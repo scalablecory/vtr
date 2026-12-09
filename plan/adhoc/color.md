@@ -187,3 +187,5 @@ Decided:
   `main` reached M2 (e2f5dbe); the merge was clean and both gates pass on it. Open:
   benchmark numbers on an idle machine.
 - 2026-12-09: the owner accepted decision 0033.
+- 2026-12-09: the open items (benchmark numbers) were carried into phase 8 by the
+  2026-12-09 review (`plan/reviews/2026-12-09-s4-s6.md`, P-3); they are tracked there.

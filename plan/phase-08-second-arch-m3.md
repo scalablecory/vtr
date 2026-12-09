@@ -57,8 +57,71 @@ not fixed in phase 7):
       past a rewound `snd_nxt_`; a FIN that cannot ride is not sent alone outside the
       window.
 
+Carried from the merged ad-hoc branches (`plan/adhoc/ntp-math.md`, `plan/adhoc/color.md`;
+their open items, moved here 2026-12-09 by the review under the owner's standing
+direction that open items go into the next phase):
+- [ ] Adversarial review (fresh session, report in `plan/reviews/`) of the `ntp-math`
+      libraries, none of which had one before the merge: `wide`, `stability`, `fmath`
+      (its first functions; the `color` additions were reviewed), `linalg`, `timebase`,
+      `robust`, `estimation`, `servo`, `clocksim`, `gpsdo`. Each stays `partial` until
+      then.
+- [ ] `stability`: EDF for the estimators other than overlapping AVAR; flicker FM misread
+      on short records (documented); no bias corrections; no telemetry export.
+- [ ] `gpsdo`: temperature feed-forward and EFC gain learning (in `servo`) wired into the
+      loop, with twin tests.
+- [ ] Benchmark numbers for the `ntp-math` libraries, `fmath` and `color` (programs exist
+      and run as smoke tests), taken under the measurement lock below.
+- [ ] Decisions 0031 and 0032 are `proposed`: for the owner to accept or change (their
+      status is repeated in ten READMEs; see the decision-status item below).
+
+From the 2026-12-09 review (`plan/reviews/2026-12-09-s4-s6.md`; ids are its findings):
+- [ ] Floating point on FMA targets (C-FMA1 to C-FMA3): a CI build at
+      `-march=x86-64-v3` running `fmath_test`, `linalg_test`, `color_test` and the `time`
+      area's tests (`-ffp-contract=off` is now project-wide, so results must equal the
+      baseline's); then `__builtin_fma` in `fmath::detail::two_prod` and the polynomial
+      kernels where the target has it, accuracy re-measured against `long double` and
+      mpmath, constant evaluation and run time agreeing; the remaining glibc-double
+      references in `fmath_test` replaced; the worst-argument search kept as a test tool.
+      AArch64 (below) runs the same tests.
+- [ ] One registry of areas and components (C-G4): areas and component kinds read by
+      `cmake/vtr.cmake`, `tools/check.py`, `check_deps.py` and `footprint.py` from one
+      file, footprint namespaces derived from the headers; `check-release` reading
+      structured fields instead of README prose; `tools/release/bump.py` for version,
+      README status and CHANGELOG across components (C-G11).
+- [ ] A machine lock for measurements (C-G7): `tools/perf/lock.py`, taken by
+      `tools/perf/ab.py` and the benchmark runner, refusing to measure while another
+      session builds or the load is above a threshold, and recording the load with every
+      result. Benchmark `--quick` (smoke) work separate from the measured sizes (C-G6).
+- [ ] The `netns` CI stage either runs the namespace tests or is renamed `boot-netns`
+      (C-G5).
+- [ ] Splits for navigability (C-O3, C-O4, C-NTP5): `netstack/src/stack.cpp` along its
+      eleven sections; `http/server.hpp`'s `connection` into head, body and response
+      parts; `ntp.hpp` into packet, client and server headers; `tcp_test`, `ipv4_test`,
+      `http_test`, `mdns_test`, `dhcp_test` and `examples/web-app/sim.cpp` per group;
+      section banners under 100 columns; `tests/README.md` matching the tree (C-O5).
+- [ ] Component names (C-O1, C-O2): a decision record on the seven components whose
+      target, include directory and namespace differ (`async-io`, `executor`,
+      `simulation`, `netstack`, the three `hal/linux` ones) and on `core/time` beside the
+      `time` area: rename, or keep with `tools/check.py list` as the index.
+- [ ] Decision status in one place (C-O7): the decision record and its index; READMEs,
+      CHANGELOGs and the plan cite the decision without repeating its status.
+- [ ] Simulated twins (C-I1) for `sntp-tool`, `reverse-proxy`, `hosted-http-client` and
+      `multicore-http`, and cross-component tests in the simulator (C-I2): the HTTP
+      client against the server over the native stack with loss and reordering; the
+      reverse proxy over the native stack (smuggling and splitting regressions end to
+      end); NTP client and server over the native stack with delay asymmetry and a server
+      stepping backwards.
+- [ ] `m1_sim_exhausted` under ASan takes 695 s of its 900 s timeout (L5.16): split it per
+      resource or shorten its runs.
+- [ ] A reference-tool environment for tests' reference generators (L5.2): mpmath and
+      allantools pinned in `tools/reference/requirements.txt` with a setup script, and a
+      decision record for them as development tools.
+
 - [ ] AArch64 on the QEMU `virt` machine: boot, device tree, GIC, generic timer, VirtIO.
-      Attention to weak memory ordering and page-size variation.
+      Attention to weak memory ordering and page-size variation. Recorded assumptions to
+      check there (review 2026-12-09, C-PF2): double FMA always present (the floating-point
+      tests above), cache-line size, page size, and strong ordering assumed by code outside
+      `sync`.
 - [ ] `arch-x86`, `arch-arm` and `device-tree` factored out of what phases 3 and 8 wrote.
       The phase 6c platform hardening (own stack with guard, fault stacks, page
       permissions, unmapped null page) is part of the factored contract, so the second

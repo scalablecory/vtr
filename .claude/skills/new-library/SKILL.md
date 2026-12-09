@@ -29,6 +29,14 @@ interop test), `hal/virtio` (driver with a simulated device).
   then linked into the freestanding link probe automatically.
 - If the library has a dependency rule from CLAUDE.md (like `http` not needing the
   executor), add it to `tools/check-deps/rules.json`.
+- Give its namespace to `NAMESPACES` in `tools/footprint/footprint.py` (or `SHARED` /
+  `UNTRACKED`): consumer gates refuse a manifest component in none of them. A new area
+  goes in `VTR_LIBRARY_AREAS` (`cmake/vtr.cmake`), `LIBRARY_AREAS` in `tools/check.py`
+  and in `tools/check-deps/check_deps.py`, and the area lists of `CLAUDE.md`, this skill
+  and `libraries/README.md`.
+- Create the files with Write, not `touch` (a placeholder made by the shell must be Read
+  before Write will replace it). Keep the include directory and namespace the component's
+  name unless a decision says otherwise; `tools/check.py list <name>` shows what they are.
 
 ## 2. Code rules that reviews keep catching
 - Read the headers of every API you call before calling it (signatures, parameter
@@ -53,6 +61,26 @@ interop test), `hal/virtio` (driver with a simulated device).
 - Comments state what the code does now. When behaviour changes, fix the header comment,
   the README and the matrix row in the same commit.
 
+Domain checklists: walk the one that applies before the review does. Fresh reviews found
+these in work that had passed its own tests (review 2026-12-09):
+- **Wire protocols and text framing** (HTTP, DNS, DHCP, NTP, anything with lengths): every
+  length and count field at 0, 1, its maximum and maximum + 1; duplicated and conflicting
+  framing fields (Content-Length with Transfer-Encoding, two Content-Lengths); CR, LF and
+  NUL in any value the code writes into a header or a name (response splitting, header
+  injection); a value that crosses a buffer boundary; replies from a source that was not
+  asked (spoofing, broadcast and multicast sources); a peer whose clock or counter steps
+  backwards.
+- **Numerical code** (`fmath`, `linalg`, `color`, the `time` area): test against a
+  higher-precision reference (`long double`, or mpmath tables in `tests/reference.py`), not
+  glibc's double functions; search for the worst arguments (near multiples of pi/2, the
+  overflow and underflow thresholds, subnormals, huge arguments, exact halfway cases),
+  not only random samples; check special values (NaN, infinities, signed zeros) of every
+  function and every branch boundary of piecewise functions (transfer functions, hue
+  wrap); state accuracy in ulp as measured, not as hoped. Check that `constexpr` and run
+  time give the same answer, and run the accuracy tests with an FMA build too
+  (`tools/probe.py --flags="-march=x86-64-v3 -ffp-contract=fast"` shows what contraction
+  would change).
+
 ## 3. Tests (all in the same change as the code)
 - Unit tests with the in-tree harness (`TEST_CASE`, `CHECK_EQ`, `REQUIRE`). One behaviour
   per `TEST_CASE`, named for it, so a matrix row can cite it and a failure says what broke.
@@ -71,7 +99,15 @@ interop test), `hal/virtio` (driver with a simulated device).
 - **Benchmark** for hot paths (parsers, per-packet or per-request code):
   `benchmarks/<name>_bench.cpp` with `BENCHMARK(...)` and `VTR_BENCH_MAIN`
   (see `libraries/core/core/benchmarks/core_bench.cpp`). Record the first numbers and the
-  machine in the README.
+  machine in the README. Size the work for measurement; the `<name>_bench_smoke` ctest
+  run (`--quick`) must finish well inside its 120 s, so make `--quick` run a fraction of
+  the work rather than shrinking the measured size. Take numbers only on a quiet machine
+  (check the load first, record it with the numbers).
+- **Mutation check** for each behaviour a test claims: `tools/mutate.py FILE --from OLD --to
+  NEW TEST [FILTER]` (or `--spec` for several). Each mutation must be `[killed]`; a
+  `[SURVIVED]` test does not test the behaviour. Write the mutations down (the commit
+  message or the README's "Verification") so the reviewer can rerun them.
+- A test that cannot run on this machine calls `SKIP("why")`; never `return` early.
 
 ## 4. Gates before the PLAN item is ticked
 The gates below are necessary, not sufficient. First walk `plan/rules.md` "What
@@ -82,20 +118,24 @@ implemented means" for the item, and write down for each mechanism:
   cancellation (no retry loop without a suspend, no unbounded device wait, no silent drop);
 - arithmetic that can wrap at the type's limit, and the test at that limit;
 - for each matrix row you mark `implemented`: the test name, confirmed to fail when the
-  behaviour is broken. Otherwise mark it `partial: <gap>` or `untested`.
+  behaviour is broken (`tools/mutate.py`). Otherwise mark it `partial: <gap>` or
+  `untested`.
 Deferrals and deviations are proposed to the owner, not accepted by you.
 
 Then run `tools/check.py gate <name>`, which does all of the following and reports each
 step, and `tools/compliance/compliance.py check <spec>` for each matrix the work touches
-(no claim without a test that exists). The individual steps, for rerunning one:
+(no claim without a test that exists). The gate formats changed files first and names
+those it reformatted: Read them again before the next Edit. A skipped test fails the
+gate. The individual steps, for rerunning one:
 ```sh
+tools/check.py lint --fix                         # clang-format, then clang-tidy, changed files
 tools/check.py test <name>_test                  # linux-gcc, debug
 tools/check.py test -p linux-clang <name>_test   # optimized: catches HALO and UB-dependent tests
 tools/check.py test -p linux-asan <name>_test
 tools/check.py build -p kvm-x86_64 freestanding_link_probe   # portable and driver kinds
-tools/check.py lint                               # clang-format + clang-tidy on changed files
 tools/ci.sh deps
 tools/ci.sh standalone                            # builds the library on its own
+tools/check-release/check_release.py build/linux-gcc --only <name>   # what ci.sh release checks
 ```
 If a composition selects the library, add or extend a footprint gate
 (`tools/footprint/footprint.py check --forbid/--require`, as in
@@ -115,7 +155,9 @@ If a composition selects the library, add or extend a footprint gate
   matrix with `tools/compliance/compliance.py show <spec> <regex>`, don't print it.
 - A performance change lands with `tools/perf/ab.py diff base change` in the commit
   message (two runs each when the machine is loaded).
-- Before the item is ticked: the `adversarial-review` skill, in a fresh session.
+- Before the item is ticked: the `adversarial-review` skill, in a fresh session. A
+  library merged or released without one stays `partial: adversarial review not run`, and
+  that item is carried into the plan, not left in a merged branch's document.
 - A decision record in `design/decisions/` for any policy or cost with alternatives,
   plus a row in its index.
 - The checkbox in `plan/phase-NN-*.md`, and the status row and "Last updated" in

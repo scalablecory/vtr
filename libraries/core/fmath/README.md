@@ -69,6 +69,12 @@ Pure functions. No allocation.
   for the chi-squared quantile, 4 refinement steps for the normal quantile.
 
 ## Known hazards
+- **Contraction changes the results.** The accuracy above holds when the compiler does
+  not fuse multiplies and adds on its own. vtr builds with `-ffp-contract=off`; a consumer
+  built with FMA enabled (`-march=x86-64-v3`, any AArch64) and the compiler's default
+  contraction gets different results: measured, `pow` reaches 2 ulp, `cbrt` 0.76 ulp, and
+  run time disagrees with constant evaluation. Compile code that includes `fmath` with
+  `-ffp-contract=off` (review 2026-12-09, C-FMA1; explicit FMA is planned in phase 8).
 - **Not a drop-in libm.** Names match the standard ones inside `vtr::fmath`; with `using`
   both in scope, calls are ambiguous (deliberately not resolved silently).
 

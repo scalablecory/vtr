@@ -23,20 +23,36 @@ the owner's statement of scope; an ad-hoc branch is a proposal to it.
 4. **No roadmap edits.** Don't tick, add or move items in `PLAN.md` or `plan/phase-*.md`.
    When the branch overlaps a roadmap item, the plan document says which item and how
    (for example "provides the estimators phase 13's statistics item needs"); the owner
-   decides at merge whether the roadmap changes.
+   decides at merge whether the roadmap changes. Two exceptions:
+   - At the close (step 6), the branch's open items are added to the next phase's
+     carried items.
+   - The owner may ask for plan changes in the branch's request, as the 2026-12-09
+     review did. The plan document quotes that request.
 5. **Shared rules may change.** A branch may change what every branch must follow
    (`CLAUDE.md`, skills, tools, check-deps, library areas) when its work needs it. The
    plan document lists those changes, so the owner sees them before the merge.
 6. **End.** The owner decides: merge (the plan document stays as the record, its status
    `merged` with the commit, and any roadmap changes the owner wants made in the merge),
-   park (`parked`, branch kept) or abandon (`abandoned`, with the reason). The index row
-   is updated either way. Pushing and merging need the owner's go-ahead.
+   park (`parked`, branch kept) or abandon (`abandoned`, with the reason). Pushing and
+   merging need the owner's go-ahead. Closing is the branch session's own work, not
+   another session's:
+   - Merge from the branch's worktree (rebase onto main there, then fast-forward main),
+     not in a main checkout another session may be using.
+   - `tools/adhoc.py close <branch> --merged <commit>` (or `--parked`,
+     `--abandoned "why"`) sets the plan document's status and the index row together and
+     prints the open items.
+   - Every open item of a merged branch goes into the roadmap, in the next phase's
+     carried items, with its gap (the owner's standing direction: open items go into the
+     next phase). None is left only in the branch's document.
+   - `tools/adhoc.py list` shows each branch's state; check that the index and the
+     documents agree, then remove the worktree once the merge is in main.
 
 ## Index
 
 | Branch | Started | Status | Summary |
 |---|---|---|---|
 | [ntp-math](ntp-math.md) | 2026-12-08 | merged (82268a9) | Multi-precision integers and exact time-stability estimators; next, clock estimation and control for a GPSDO, NTP and PTP |
+| [review-s4-s6](review-s4-s6.md) | 2026-12-09 | active | Code review and review of sessions S4 to S6: findings, tool and rule fixes, plan cleanup |
 | [color](color.md) | 2026-12-09 | merged (c088888) | A typed, freestanding color library (spaces as compile-time tags, planned conversions, explicit adaptation, gamut mapping and quantization) and the `media` area |
 
 ## Template
