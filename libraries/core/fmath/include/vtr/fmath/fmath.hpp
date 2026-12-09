@@ -9,6 +9,11 @@
 //                directly (no cancellation in the tail that is small)
 //   normal_cdf, normal_quantile
 //   chi2_cdf, chi2_quantile   the chi-squared distribution with nu > 0 degrees of freedom
+//   pow          C99 Annex F special cases; exp(y log x) with log x in double-double
+//   cbrt, hypot  within 1 ulp (a Newton step on a double-double residual)
+//   sin, cos     within 1 ulp for every finite argument (Payne-Hanek reduction above 2^19)
+//   atan, atan2  within 1 ulp; atan2 with Annex F signed zeros and infinities
+//   (added for color, decision 0033)
 //
 // No errno, no exceptions, no global state, no allocation. Every iteration has a bound.
 // Arguments outside a function's domain return NaN.
@@ -529,6 +534,403 @@ constexpr double chi2_quantile(double p, double nu) noexcept {
     u = next;
   }
   return exp(u);
+}
+
+// ---------------------------------------------------------------------------------------
+// Powers, roots and circular functions (decision 0033).
+
+constexpr bool signbit(double x) noexcept { return (std::bit_cast<std::uint64_t>(x) >> 63) != 0; }
+constexpr double copysign(double x, double sign) noexcept {
+  return std::bit_cast<double>((std::bit_cast<std::uint64_t>(x) & ~(std::uint64_t{1} << 63)) |
+                               (std::bit_cast<std::uint64_t>(sign) & (std::uint64_t{1} << 63)));
+}
+
+namespace detail {
+
+// Double-double arithmetic: a value hi + lo with |lo| <= ulp(hi) / 2. The products below
+// are exact whether or not the compiler contracts them into fused multiply-adds.
+struct dd {
+  double hi;
+  double lo;
+};
+constexpr dd two_sum(double a, double b) noexcept {
+  const double s = a + b;
+  const double bb = s - a;
+  return {s, (a - (s - bb)) + (b - bb)};
+}
+constexpr dd fast_two_sum(double a, double b) noexcept { // |a| >= |b| or a == 0
+  const double s = a + b;
+  return {s, b - (s - a)};
+}
+// Dekker: a = h + l with h of 26 bits; |a| below 2^995.
+constexpr void split(double a, double& h, double& l) noexcept {
+  const double c = 134217729.0 * a; // 2^27 + 1
+  h = c - (c - a);
+  l = a - h;
+}
+constexpr dd two_prod(double a, double b) noexcept {
+  const double p = a * b;
+  double ah = 0, al = 0, bh = 0, bl = 0;
+  split(a, ah, al);
+  split(b, bh, bl);
+  return {p, ((ah * bh - p) + ah * bl + al * bh) + al * bl};
+}
+
+// pi/2 in three parts; the first two have 33 bits, so k * part is exact for |k| < 2^20.
+inline constexpr double pio2_1 = 0x1.921fb544p+0;
+inline constexpr double pio2_2 = 0x1.0b4611a6p-34;
+inline constexpr double pio2_3 = 0x1.3198a2e037073p-69;
+inline constexpr double pio2_hi = 0x1.921fb54442d18p+0;
+inline constexpr double pio2_lo = 0x1.1a62633145c07p-54;
+inline constexpr double pi_hi = 0x1.921fb54442d18p+1;
+inline constexpr double pi_lo = 0x1.1a62633145c07p-53;
+
+// The bits of 2/pi after the binary point, most significant first (1280 bits: enough for
+// the largest double's reduction window). Generated with mpmath at 2000 bits; fmath_test
+// recomputes them from Machin's formula with vtr::wide.
+inline constexpr std::uint64_t two_over_pi[20] = {
+    0xa2f9836e4e441529ull, 0xfc2757d1f534ddc0ull, 0xdb6295993c439041ull, 0xfe5163abdebbc561ull,
+    0xb7246e3a424dd2e0ull, 0x06492eea09d1921cull, 0xfe1deb1cb129a73eull, 0xe88235f52ebb4484ull,
+    0xe99c7026b45f7e41ull, 0x3991d639835339f4ull, 0x9c845f8bbdf9283bull, 0x1ff897ffde05980full,
+    0xef2f118b5a0a6d1full, 0x6d367ecf27cb09b7ull, 0x4f463f669e5fea2dull, 0x7527bac7ebe5f17bull,
+    0x3d0739f78a5292eaull, 0x6bfb5fb11f8d5d08ull, 0x56033046fc7b6babull, 0xf0cfbc209af4361dull,
+};
+
+// Bits s .. s + 191 of 2/pi (bit 1 is the first after the point), as a 192-bit integer.
+constexpr wide::UInt<256> two_over_pi_window(int s) noexcept {
+  const int q = (s - 1) / 64;
+  const int off = (s - 1) % 64;
+  wide::UInt<320> u;
+  for (int j = 0; j < 5; ++j)
+    u = u | (wide::UInt<320>(two_over_pi[q + j]) << static_cast<std::size_t>(64 * (4 - j)));
+  const wide::UInt<320> w = u >> static_cast<std::size_t>(128 - off);
+  const wide::UInt<320> mask = (wide::UInt<320>(1u) << 192) - wide::UInt<320>(1u);
+  return wide::UInt<256>(w & mask);
+}
+
+// x - n pi/2 as a double-double with |r| <= pi/4 (slightly more after rounding of n);
+// returns n mod 4. Finite x only.
+constexpr int reduce_pio2(double x, dd& r) noexcept {
+  const double ax = fabs(x);
+  if (ax <= 0x1.921fb54442d18p-1) {
+    r = {x, 0.0};
+    return 0;
+  }
+  if (ax < 0x1.921fb54442d18p+19) {            // Cody-Waite: n < 2^19, each n * part exact
+    const double t = x * 0x1.45f306dc9c883p-1; // 2/pi
+    const double n = static_cast<double>(static_cast<std::int64_t>(t < 0 ? t - 0.5 : t + 0.5));
+    const double a = x - n * pio2_1; // exact: both are multiples of ulp(x) or 2^-32
+    dd s = two_sum(a, -n * pio2_2);
+    const dd p = two_prod(n, pio2_3);
+    const dd u = two_sum(s.hi, -p.hi);
+    s = fast_two_sum(u.hi, u.lo + s.lo - p.lo);
+    r = s;
+    return static_cast<int>(static_cast<std::uint64_t>(static_cast<std::int64_t>(n)) & 3);
+  }
+  // Payne-Hanek: x = m 2^e; m 2^e (2/pi) mod 4 from the 192 bits of 2/pi that matter.
+  std::uint64_t m = 0;
+  int e = 0;
+  decompose(ax, m, e);
+  const int s = e - 1 > 1 ? e - 1 : 1; // bits before s contribute multiples of 4
+  const int sh = s + 191 - e;          // fraction bits in the product
+  const wide::UInt<256> prod = wide::UInt<256>(m) * two_over_pi_window(s);
+  std::uint64_t n = (prod >> static_cast<std::size_t>(sh)).low64();
+  const wide::UInt<256> frac =
+      prod - ((prod >> static_cast<std::size_t>(sh)) << static_cast<std::size_t>(sh));
+  const wide::UInt<256> top = frac >> static_cast<std::size_t>(sh - 128); // 128 bits
+  std::uint64_t a1 = (top >> 64).low64();
+  std::uint64_t a0 = top.low64();
+  bool neg = false;
+  if (a1 >> 63) { // fraction >= 1/2: round n up, the remainder is negative
+    ++n;
+    neg = true;
+    a0 = ~a0 + 1;
+    a1 = ~a1 + (a0 == 0 ? 1 : 0);
+  }
+  if (a1 == 0 && a0 == 0) {
+    r = {0.0, 0.0};
+  } else {
+    const int lz = a1 ? std::countl_zero(a1) : 64 + std::countl_zero(a0);
+    std::uint64_t b1 = 0, b0 = 0;
+    if (lz >= 64) {
+      b1 = a0 << (lz - 64);
+    } else if (lz > 0) {
+      b1 = (a1 << lz) | (a0 >> (64 - lz));
+      b0 = a0 << lz;
+    } else {
+      b1 = a1;
+      b0 = a0;
+    }
+    const double fh = ldexp(static_cast<double>(b1 >> 11), -53 - lz);
+    const double fl = ldexp(static_cast<double>(((b1 & 0x7ff) << 42) | (b0 >> 22)), -106 - lz);
+    const dd p = two_prod(fh, pio2_hi);
+    r = fast_two_sum(p.hi, p.lo + (fh * pio2_lo + fl * pio2_hi));
+  }
+  if (neg)
+    r = {-r.hi, -r.lo};
+  if (x < 0) {
+    r = {-r.hi, -r.lo};
+    n = ~n + 1;
+  }
+  return static_cast<int>(n & 3);
+}
+
+// sin and cos of r = hi + lo, |r| <= pi/4 + a little: Taylor series to r^23 and r^24
+// (truncation below 1e-24 relative), the leading terms kept apart from the rounded tail.
+constexpr double sin_kernel(dd r) noexcept {
+  double c[11]{}; // (-1)^n / (2n + 1)!, n = 1 .. 11
+  double f = 1.0;
+  for (int k = 2; k <= 23; ++k) {
+    f /= k;
+    if (k & 1)
+      c[(k - 3) / 2] = ((k - 1) / 2) & 1 ? -f : f;
+  }
+  const double z = r.hi * r.hi;
+  double p = 0.0;
+  for (int i = 10; i >= 0; --i)
+    p = p * z + c[i];
+  return r.hi + (r.hi * z * p + r.lo * (1.0 - 0.5 * z));
+}
+constexpr double cos_kernel(dd r) noexcept {
+  double c[11]{}; // (-1)^n / (2n)!, n = 2 .. 12
+  double f = 1.0;
+  for (int k = 2; k <= 24; ++k) {
+    f /= k;
+    if ((k & 1) == 0 && k >= 4)
+      c[(k - 4) / 2] = (k / 2) & 1 ? -f : f;
+  }
+  const dd z = two_prod(r.hi, r.hi);
+  double p = 0.0;
+  for (int i = 10; i >= 0; --i)
+    p = p * z.hi + c[i];
+  const double hz = 0.5 * z.hi;
+  const double w = 1.0 - hz;
+  return w + (((1.0 - w) - hz) + (z.hi * z.hi * p - 0.5 * z.lo - r.hi * r.lo));
+}
+
+// atan(u) for |u| <= 7/16: u + u^3 A(u^2), 30 terms (u^2 <= 0.192: truncation below 1e-22).
+constexpr double atan_series_tail(double u) noexcept { // u^3 A(u^2)
+  const double z = u * u;
+  double p = 0.0;
+  for (int n = 30; n >= 1; --n)
+    p = p * z + ((n & 1) ? -1.0 : 1.0) / (2 * n + 1);
+  return u * z * p;
+}
+
+// log x as a double-double for finite x > 0, relative error about 2^-58: log x =
+// k ln 2 + 2 atanh(s), s = f / (2 + f) carried in double-double, so only the small
+// s^3 terms are rounded to double.
+constexpr dd log_dd(double x) noexcept {
+  std::uint64_t m = 0;
+  int e = 0;
+  decompose(x, m, e);
+  double mant = std::bit_cast<double>((std::uint64_t{1023} << 52) | (m & frac_mask));
+  int k = e + 52;
+  if (mant > 1.41421356237309504880) {
+    mant *= 0.5;
+    ++k;
+  }
+  const double f = mant - 1.0; // exact
+  const dd d = two_sum(2.0, f);
+  const double q = f / d.hi;
+  const dd qd = two_prod(q, d.hi);
+  const double s_lo = (((f - qd.hi) - qd.lo) - q * d.lo) / d.hi;
+  const double z = q * q;
+  double t = 0.0;
+  for (int j = 25; j >= 3; j -= 2)
+    t = z * (2.0 / j + t);
+  const dd a = two_sum(k * ln2_hi, 2.0 * q);
+  return fast_two_sum(a.hi, a.lo + (2.0 * s_lo + q * t + k * ln2_lo));
+}
+
+constexpr bool is_integer(double y) noexcept {
+  return fabs(y) >= 0x1p52 || static_cast<double>(static_cast<std::int64_t>(y)) == y;
+}
+constexpr bool is_odd_integer(double y) noexcept {
+  return fabs(y) < 0x1p53 && is_integer(y) && (static_cast<std::int64_t>(y) & 1) != 0;
+}
+
+} // namespace detail
+
+constexpr double sin(double x) noexcept {
+  if (!isfinite(x))
+    return nan;
+  if (fabs(x) < 0x1p-27)
+    return x; // x^3/6 is below half an ulp of x
+  detail::dd r{};
+  switch (detail::reduce_pio2(x, r)) {
+  case 0:
+    return detail::sin_kernel(r);
+  case 1:
+    return detail::cos_kernel(r);
+  case 2:
+    return -detail::sin_kernel(r);
+  default:
+    return -detail::cos_kernel(r);
+  }
+}
+
+constexpr double cos(double x) noexcept {
+  if (!isfinite(x))
+    return nan;
+  if (fabs(x) < 0x1p-27)
+    return 1.0;
+  detail::dd r{};
+  switch (detail::reduce_pio2(x, r)) {
+  case 0:
+    return detail::cos_kernel(r);
+  case 1:
+    return -detail::sin_kernel(r);
+  case 2:
+    return -detail::cos_kernel(r);
+  default:
+    return detail::sin_kernel(r);
+  }
+}
+
+constexpr double atan(double x) noexcept {
+  if (isnan(x))
+    return x;
+  const double t = fabs(x);
+  if (t < 0x1p-27)
+    return x;
+  double base_hi = 0, base_lo = 0, u = 0;
+  if (t < 0.4375) {
+    u = t;
+  } else if (t < 0.6875) { // atan(1/2) + atan((2t - 1) / (2 + t))
+    base_hi = 0x1.dac670561bb4fp-2;
+    base_lo = 0x1.a2b7f222f65e2p-56;
+    u = (2.0 * t - 1.0) / (2.0 + t);
+  } else if (t < 1.1875) { // pi/4 + atan((t - 1) / (t + 1))
+    base_hi = 0.5 * detail::pio2_hi;
+    base_lo = 0.5 * detail::pio2_lo;
+    u = (t - 1.0) / (t + 1.0);
+  } else if (t < 2.4375) { // atan(3/2) + atan((t - 3/2) / (1 + 3t/2))
+    base_hi = 0x1.f730bd281f69bp-1;
+    base_lo = 0x1.007887af0cbbdp-56;
+    u = (t - 1.5) / (1.0 + 1.5 * t);
+  } else { // pi/2 - atan(1/t)
+    base_hi = detail::pio2_hi;
+    base_lo = detail::pio2_lo;
+    u = t == inf ? -0.0 : -1.0 / t;
+  }
+  const double a = base_hi + (u + (detail::atan_series_tail(u) + base_lo));
+  return copysign(a, x);
+}
+
+constexpr double atan2(double y, double x) noexcept {
+  if (isnan(x) || isnan(y))
+    return nan;
+  const double qpi = 0.5 * detail::pio2_hi; // pi/4
+  if (isinf(x)) {
+    if (isinf(y))
+      return copysign(x > 0 ? qpi : 3.0 * qpi, y);
+    return copysign(x > 0 ? 0.0 : detail::pi_hi, y);
+  }
+  if (isinf(y) || (x == 0 && y != 0))
+    return copysign(detail::pio2_hi, y);
+  if (y == 0)
+    return signbit(x) ? copysign(detail::pi_hi, y) : y;
+  const double t = fabs(y) / fabs(x); // overflow gives pi/2, underflow the tiny quotient
+  double a = atan(t);
+  if (x < 0)
+    a = detail::pi_hi - (a - detail::pi_lo);
+  return copysign(a, y);
+}
+
+constexpr double hypot(double x, double y) noexcept {
+  if (isinf(x) || isinf(y))
+    return inf;
+  if (isnan(x) || isnan(y))
+    return nan;
+  double a = fabs(x), b = fabs(y);
+  if (a < b) {
+    const double t = a;
+    a = b;
+    b = t;
+  }
+  if (b == 0)
+    return a;
+  if (a > b * 0x1p60)
+    return a; // sqrt(1 + (b/a)^2) rounds to 1
+  // Scale a into [1, 2) so the squares neither overflow nor lose bits to underflow.
+  std::uint64_t m = 0;
+  int e = 0;
+  detail::decompose(a, m, e);
+  const int k = e + 52;
+  a = detail::ldexp(a, -k);
+  b = detail::ldexp(b, -k);
+  const detail::dd a2 = detail::two_prod(a, a);
+  const detail::dd b2 = detail::two_prod(b, b);
+  const detail::dd s0 = detail::two_sum(a2.hi, b2.hi);
+  const detail::dd s = detail::fast_two_sum(s0.hi, s0.lo + a2.lo + b2.lo);
+  double h = sqrt(s.hi);
+  const detail::dd h2 = detail::two_prod(h, h);
+  h += (((s.hi - h2.hi) - h2.lo) + s.lo) / (2.0 * h);
+  return detail::ldexp(h, k);
+}
+
+constexpr double cbrt(double x) noexcept {
+  if (isnan(x) || isinf(x) || x == 0)
+    return x;
+  std::uint64_t m = 0;
+  int e = 0;
+  detail::decompose(fabs(x), m, e);
+  // |x| = a 2^(3k), a in [1, 8).
+  const int big_e = e + 52;
+  const int k = big_e >= 0 ? big_e / 3 : -((-big_e + 2) / 3);
+  const double a = detail::ldexp(
+      std::bit_cast<double>((std::uint64_t{1023} << 52) | (m & detail::frac_mask)), big_e - 3 * k);
+  double y = 0.857142857142857 + 0.142857142857143 * a; // within 12% on [1, 8)
+  for (int i = 0; i < 6; ++i)                           // Newton: 0.12 -> 1e-17
+    y -= (y * y * y - a) / (3.0 * y * y);
+  // One more step on the residual y^3 - a computed in double-double.
+  const detail::dd y2 = detail::two_prod(y, y);
+  const detail::dd y3 = detail::two_prod(y2.hi, y);
+  y -= (((y3.hi - a) + y3.lo) + y2.lo * y) / (3.0 * y * y);
+  return copysign(detail::ldexp(y, k), x);
+}
+
+constexpr double pow(double x, double y) noexcept {
+  if (y == 0 || x == 1)
+    return 1.0;
+  if (isnan(x) || isnan(y))
+    return nan;
+  if (isinf(y)) {
+    const double ax = fabs(x);
+    if (ax == 1)
+      return 1.0;
+    return (ax < 1) == (y < 0) ? inf : 0.0;
+  }
+  const bool odd = detail::is_odd_integer(y);
+  if (x == 0 || isinf(x)) {
+    const bool small = x == 0; // 0^y or inf^y
+    const double mag = (small == (y < 0)) ? inf : 0.0;
+    return odd ? copysign(mag, x) : mag;
+  }
+  double sign = 1.0;
+  if (x < 0) {
+    if (!detail::is_integer(y))
+      return nan;
+    if (odd)
+      sign = -1.0;
+    x = -x;
+    if (x == 1)
+      return sign; // (-1)^y, y an integer of any size
+  }
+  const detail::dd l = detail::log_dd(x);
+  // |log x| >= 2^-53 for x != 1, so |y| >= 2^64 puts |y log x| past the exp range (and the
+  // product split below needs |y| < 2^995).
+  if (fabs(y) >= 0x1p64)
+    return sign * (((y > 0) == (l.hi > 0)) ? inf : 0.0);
+  const detail::dd p = detail::two_prod(y, l.hi);
+  const detail::dd z = detail::fast_two_sum(p.hi, p.lo + y * l.lo);
+  if (z.hi > 709.8)
+    return sign * inf;
+  if (z.hi < -745.2)
+    return sign * 0.0;
+  const double ez = exp(z.hi);
+  return sign * (ez + ez * z.lo);
 }
 
 } // namespace vtr::fmath

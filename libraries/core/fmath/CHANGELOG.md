@@ -7,3 +7,5 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Experimental: freestanding sqrt (correctly rounded), exp, expm1, log, log1p, lgamma,
   incomplete gamma, normal and chi-squared distributions and quantiles (decision 0032,
   proposed).
+- pow, cbrt, hypot, sin, cos (Payne-Hanek reduction for large arguments), atan, atan2,
+  signbit, copysign, for the color library (decision 0033, proposed).

@@ -5,7 +5,8 @@ Status: experimental (0.1.0). Decision 0032 (proposed).
 Freestanding double-precision math in `vtr/fmath/fmath.hpp`, for estimators and
 statistics on targets with no libm: `sqrt`, `exp`, `expm1`, `log`, `log1p`, `lgamma`,
 the regularized incomplete gamma functions `gamma_p` and `gamma_q`, `normal_cdf`,
-`normal_quantile`, `chi2_cdf`, `chi2_sf` and `chi2_quantile`. All `constexpr`; no errno,
+`normal_quantile`, `chi2_cdf`, `chi2_sf` and `chi2_quantile`; and for color (decision
+0033) `pow`, `cbrt`, `hypot`, `sin`, `cos`, `atan`, `atan2`, `signbit` and `copysign`. All `constexpr`; no errno,
 no global state, no allocation; every iteration bounded; NaN outside each domain.
 
 Accuracy (measured against the host glibc in `fmath_test`):
@@ -20,6 +21,15 @@ Accuracy (measured against the host glibc in `fmath_test`):
 | `gamma_p`, `gamma_q` | about 1e-15 relative in the smaller tail, for a from 0.005 to 5e4 |
 | `normal_quantile` | Phi(result) within (1 + z^2) 2e-15 relative of p, down to p = 1e-260 |
 | `chi2_quantile` | the CDF (or survival function, for p > 1/2) of the result within 1e-13 relative of p plus a few ulps of x, nu from 0.01 to 1e5; 0 when the quantile is below 2^-1073 |
+| `pow` | within 2 + \|y ln x\| / 16 ulp (2 ulp over transfer-curve exponents on (0, 1]); every C99 Annex F special case |
+| `cbrt`, `hypot` | within 1 ulp, subnormals and the whole range included |
+| `sin`, `cos` | within 1 ulp for every finite argument, the doubles nearest multiples of pi/2 included |
+| `atan`, `atan2` | within 1 ulp; `atan2`'s signed zeros and infinities as Annex F |
+
+The references for the functions added for color are glibc's long double functions
+rounded to double: glibc's double `cos` is 8 ulp off at 0x1.6ac5b262ca1ffp+849 (mpmath
+at 8000 bits agrees with the long double result) and its `cbrt` is not always within
+1 ulp.
 
 Methods: `exp` by reduction with a split ln 2 and an accurate expm1 series; `log` by
 reduction to [sqrt(1/2), sqrt(2)) and the atanh series; `lgamma` by Stirling's series
@@ -27,7 +37,14 @@ above 12 and the zeta series about 2 below, joined by exact recurrences; the inc
 gamma prefactor x^a e^-x / Gamma(a) in the Stirling-error form (no cancellation for
 large a); the series below x = a + 1 and Legendre's continued fraction (modified Lentz)
 above; quantiles by Acklam's approximation or Wilson-Hilferty, then safeguarded Halley
-iteration (rtsafe-style bisection fallback), in log x for chi-squared.
+iteration (rtsafe-style bisection fallback), in log x for chi-squared. `pow` as
+exp(y log x) with log x in double-double (atanh form with s carried in two parts);
+`cbrt` by Newton from a linear start on [1, 8) and a last step on a double-double
+residual; `hypot` by scaling and a corrected square root of a double-double sum; `sin`
+and `cos` by Cody-Waite reduction with pi/2 in three parts below 2^19 pi/2 and
+Payne-Hanek above (a 192-bit window of a 1280-bit 2/pi table, recomputed in the test
+from Machin's formula), then Taylor kernels on the double-double remainder; `atan` by
+reduction about 1/2, 1, 3/2 and infinity and an odd series.
 
 Example: `examples/confidence.cpp` (chi-squared confidence intervals of a measured
 deviation).
@@ -36,7 +53,7 @@ Untrusted input: none (numbers, not bytes)
 Footprint gate: `fmath_footprint`
 
 ## Not supported
-Single precision, trigonometric functions, `pow`, the gamma function of negative
+Single precision, `tan`, `asin`, `acos`, the gamma function of negative
 arguments, the beta and t distributions (not needed yet), rounding modes other than
 round to nearest.
 
