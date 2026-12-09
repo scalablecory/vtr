@@ -2,7 +2,8 @@
 
 - Status: proposed
 - Date: 2026-12-08
-- Phase: 7 (by the owner's direction, ahead of phase 13's statistics item)
+- Phase: none; ad-hoc branch `ntp-math` (`plan/adhoc/ntp-math.md`). Overlaps phase 13's
+  statistics item.
 
 ## Context
 NTP, PTP, GNSS and oscillator disciplining (phase 13) need time-stability statistics:
@@ -38,7 +39,7 @@ general-regs-only.
   has `unsigned __int128` (used only for products) and 32-bit elsewhere; division is
   Knuth D with Moller-Granlund 2-by-1 reciprocal steps, so no `__udivti3`.
 - A new library area `libraries/time/` (decision 0024 named `time/` for NTP as an
-  example; phase 7 said its area would be set when it landed). `stability` is its first
+  example; phase 7 says its area is set when it lands). `stability` is its first
   library; `ntp` would join it.
 - `libraries/time/stability` (`vtr::stability`), header-only:
   - Streaming estimators share one caller-owned ring (`history<Moments, PW>`) of samples

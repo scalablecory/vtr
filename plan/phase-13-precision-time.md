@@ -19,9 +19,7 @@ HAL (phase 7) and are verified on real boards in phase 15.
       measured lock time and jitter).
 - [ ] Statistics against PPS for each oscillator: ADEV, MDEV, TDEV and the time interval
       error over sliding windows, exported through `telemetry`, and selection of the best
-      oscillator for the current averaging time at any moment. The estimators exist in
-      `stability` (phase 7, decision 0031); this item is their use against PPS, the
-      telemetry export and the selection.
+      oscillator for the current averaging time at any moment.
 - [ ] NTPv5 (draft-ietf-ntp-ntpv5), alongside NTPv4, with version negotiation.
 - [ ] GNSS receiver protocols: NMEA 0183 sentences (RMC, GGA, ZDA, GSA) and u-blox UBX
       (NAV-PVT, TIM-TP, TIM-TM2, configuration), parsers fuzzed, as time and PPS-numbering
