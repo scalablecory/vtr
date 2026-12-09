@@ -1,6 +1,7 @@
 // Per-core caches: local allocation and reuse, the limits, remote frees in batches through
 // the owner's ring (a full ring deferring, never losing), and four threads exchanging blocks
 // (run under TSan in the linux-tsan preset).
+#include <algorithm>
 #include <atomic>
 #include <memory>
 #include <random>

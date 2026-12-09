@@ -75,6 +75,23 @@
       }
     },
     {
+      "name": "linux-fma",
+      "inherits": "base",
+      "displayName": "Linux, Clang 20, optimized for x86-64-v3 (FMA, AVX2): results must equal the baseline's",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_CXX_FLAGS": "-march=x86-64-v3"
+      }
+    },
+    {
+      "name": "linux-aarch64",
+      "inherits": "base",
+      "displayName": "Linux AArch64, Clang 20 cross, tests under qemu-aarch64",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/aarch64-linux.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+    },
+    {
       "name": "kvm-x86_64",
       "inherits": "base",
       "displayName": "Bootable x86-64 UEFI image (freestanding, Clang 20)",
@@ -89,6 +106,8 @@
     { "name": "linux-tsan", "configurePreset": "linux-tsan" },
     { "name": "linux-fuzz", "configurePreset": "linux-fuzz" },
     { "name": "linux-coverage", "configurePreset": "linux-coverage" },
+    { "name": "linux-fma", "configurePreset": "linux-fma" },
+    { "name": "linux-aarch64", "configurePreset": "linux-aarch64" },
     { "name": "kvm-x86_64", "configurePreset": "kvm-x86_64" }
   ],
   "testPresets": [
@@ -99,6 +118,8 @@
     { "name": "linux-tsan", "inherits": "base", "configurePreset": "linux-tsan" },
     { "name": "linux-fuzz", "inherits": "base", "configurePreset": "linux-fuzz" },
     { "name": "linux-coverage", "inherits": "base", "configurePreset": "linux-coverage" },
+    { "name": "linux-fma", "inherits": "base", "configurePreset": "linux-fma" },
+    { "name": "linux-aarch64", "inherits": "base", "configurePreset": "linux-aarch64" },
     { "name": "kvm-x86_64", "inherits": "base", "configurePreset": "kvm-x86_64" }
   ]
 }

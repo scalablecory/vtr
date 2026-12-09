@@ -33,10 +33,12 @@ not fixed in phase 7):
       a response status likewise; an RFC 9112 matrix scope for the client and the
       intermediary (6.3 recipient rows, 1xx); chunked `write_borrowed` in one send instead
       of three; the head formatted once instead of twice.
-- [ ] `virtio` unmaps each DMA mapping after its transfer (an IOMMU or bounce mapper leaks
+- [x] (unmapping and the transport's checks in 5faec83; `map_mmio`'s refusals with the
+      x86-64 item) `virtio` unmaps each DMA mapping after its transfer (an IOMMU or bounce mapper leaks
       one per transfer); `map_mmio` returns nullptr as the `mmio_mapper` concept says, and
       `pci_transport` checks it; a zero-length MMIO map is refused.
-- [ ] x86-64 and UEFI: runtime-services and reserved ranges above both RAM and 4 GiB are
+- [x] (`map_firmware`, shown by `mmio_qemu`; the per-core ISR counters and sink move to
+      the multicore-startup item, by decision in `decisions-and-risks.md`) x86-64 and UEFI: runtime-services and reserved ranges above both RAM and 4 GiB are
       mapped (ResetSystem, the RSDP); unusable (type 8) and persistent memory are not
       counted as RAM; `calibrate_tsc` checks `Stall`'s status; a kvmclock shift of 64 or
       more is refused; `msi_for_line` takes x2APIC ids above 255; the formatter's `%h`,
@@ -77,7 +79,9 @@ direction that open items go into the next phase):
       ten READMEs updated (the changelogs keep what was true at release).
 
 From the 2026-12-09 review (`plan/reviews/2026-12-09-s4-s6.md`; ids are its findings):
-- [ ] Floating point on FMA targets (C-FMA1 to C-FMA3): a CI build at
+- [x] (`linux-fma` preset and CI stage; `two_prod` fused, kernels not, by decision in
+      `decisions-and-risks.md`; long double references; `tests/worst_args.py`; the
+      AArch64 run is in its own item) Floating point on FMA targets (C-FMA1 to C-FMA3): a CI build at
       `-march=x86-64-v3` running `fmath_test`, `linalg_test`, `color_test` and the `time`
       area's tests (`-ffp-contract=off` is now project-wide, so results must equal the
       baseline's); then `__builtin_fma` in `fmath::detail::two_prod` and the polynomial

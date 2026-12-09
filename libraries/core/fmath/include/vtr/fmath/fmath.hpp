@@ -568,8 +568,19 @@ constexpr void split(double a, double& h, double& l) noexcept {
   h = c - (c - a);
   l = a - h;
 }
+// a * b = hi + lo exactly. With a hardware FMA the error term is fma(a, b, -p) (two
+// instructions instead of seventeen); without one, Dekker's split. Both are exact, so the
+// result is the same bit for bit on every target, at run time and in constant
+// evaluation, for operands whose split does not overflow (|a|, |b| < 2^996) and whose
+// product's error is not below the subnormal range: every use here (reduction constants
+// times n < 2^20 or a reduced argument) is far inside both.
 constexpr dd two_prod(double a, double b) noexcept {
   const double p = a * b;
+#if defined(__FMA__) || defined(__ARM_FEATURE_FMA)
+  if !consteval {
+    return {p, __builtin_fma(a, b, -p)};
+  }
+#endif
   double ah = 0, al = 0, bh = 0, bl = 0;
   split(a, ah, al);
   split(b, bh, bl);

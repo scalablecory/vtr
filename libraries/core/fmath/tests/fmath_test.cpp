@@ -1,5 +1,6 @@
-// fmath against the host libm (glibc's sqrt, exp and log are correctly rounded or
-// within 1 ulp) and against closed forms of the distributions.
+// fmath against higher-precision references (glibc's long double functions rounded to
+// double; sqrt against the correctly rounded hardware square root) and against closed
+// forms of the distributions.
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -33,6 +34,18 @@ bool close(double got, double want, double tol) {
     std::printf("  got %.17g want %.17g\n", got, want);
   return ok;
 }
+
+// References for exp, log, lgamma and the closed forms: glibc's long double functions
+// (64-bit significand on x86-64, binary128 on AArch64) rounded to double, not its double
+// functions, which are themselves up to an ulp or more off (CLAUDE.md, floating point).
+long double L(double x) { return static_cast<long double>(x); }
+double lexp(double x) { return static_cast<double>(std::exp(L(x))); }
+double lexpm1(double x) { return static_cast<double>(std::expm1(L(x))); }
+double llog(double x) { return static_cast<double>(std::log(L(x))); }
+double llog1p(double x) { return static_cast<double>(std::log1p(L(x))); }
+double llgamma(double x) { return static_cast<double>(std::lgamma(L(x))); }
+double lerf(double x) { return static_cast<double>(std::erf(L(x))); }
+double lerfc(double x) { return static_cast<double>(std::erfc(L(x))); }
 } // namespace
 
 TEST_CASE("fmath: sqrt is correctly rounded, subnormals included") {
@@ -57,12 +70,12 @@ TEST_CASE("fmath: sqrt is correctly rounded, subnormals included") {
   static_assert(vtr::fmath::sqrt(2.25) == 1.5);
 }
 
-TEST_CASE("fmath: exp and expm1 are within 1 ulp of libm") {
+TEST_CASE("fmath: exp and expm1 are within 1 ulp of a long double reference") {
   rng r{2};
   std::uint64_t worst = 0;
   for (int i = 0; i < 200000; ++i) {
     const double x = (r.uniform() * 2 - 1) * 745.0;
-    const double want = std::exp(x);
+    const double want = lexp(x);
     if (want == 0 || std::isinf(want) || want < 0x1p-1022)
       continue;
     const auto u = ulps(vtr::fmath::exp(x), want);
@@ -71,45 +84,45 @@ TEST_CASE("fmath: exp and expm1 are within 1 ulp of libm") {
   CHECK(worst <= 1);
   for (int i = 0; i < 100000; ++i) {
     const double x = (r.uniform() * 2 - 1) * 0.5;
-    REQUIRE(ulps(vtr::fmath::expm1(x), std::expm1(x)) <= 2);
+    REQUIRE(ulps(vtr::fmath::expm1(x), lexpm1(x)) <= 2);
   }
   CHECK(vtr::fmath::exp(0.0) == 1.0);
   CHECK(vtr::fmath::exp(710.0) == vtr::fmath::inf);
   CHECK(vtr::fmath::exp(-746.0) == 0.0);
   CHECK(vtr::fmath::exp(-740.0) > 0.0); // subnormal results
-  CHECK(close(vtr::fmath::exp(-740.0), std::exp(-740.0), 1e-300));
+  CHECK(close(vtr::fmath::exp(-740.0), lexp(-740.0), 1e-300));
   CHECK(vtr::fmath::expm1(1e-300) == 1e-300);
 }
 
-TEST_CASE("fmath: log and log1p are within 1 ulp of libm") {
+TEST_CASE("fmath: log and log1p are within 1 ulp of a long double reference") {
   rng r{3};
   std::uint64_t worst = 0;
   for (int i = 0; i < 200000; ++i) {
     const double x = std::bit_cast<double>(r.next() & 0x7fefffffffffffffull);
     if (x == 0)
       continue;
-    const auto u = ulps(vtr::fmath::log(x), std::log(x));
+    const auto u = ulps(vtr::fmath::log(x), llog(x));
     worst = u > worst ? u : worst;
   }
   CHECK(worst <= 1);
   for (int i = 0; i < 100000; ++i) { // near 1, where cancellation would show
     const double x = 1.0 + (r.uniform() * 2 - 1) * 1e-3;
-    REQUIRE(ulps(vtr::fmath::log(x), std::log(x)) <= 1);
+    REQUIRE(ulps(vtr::fmath::log(x), llog(x)) <= 1);
     const double y = (r.uniform() * 2 - 1) * 0.4;
-    REQUIRE(ulps(vtr::fmath::log1p(y), std::log1p(y)) <= 2);
+    REQUIRE(ulps(vtr::fmath::log1p(y), llog1p(y)) <= 2);
   }
   CHECK(vtr::fmath::log(1.0) == 0.0);
   CHECK(vtr::fmath::log(0.0) == -vtr::fmath::inf);
   CHECK(std::isnan(vtr::fmath::log(-1.0)));
-  CHECK(close(vtr::fmath::log1p(3.0), std::log1p(3.0), 1e-16));
+  CHECK(close(vtr::fmath::log1p(3.0), llog1p(3.0), 1e-16));
 }
 
-TEST_CASE("fmath: lgamma matches libm within 1e-14") {
+TEST_CASE("fmath: lgamma matches a long double reference within 1e-14") {
   rng r{4};
   for (int i = 0; i < 50000; ++i) {
     // Log-uniform over [1e-6, 1e6].
     const double x = std::exp((r.uniform() * 2 - 1) * 13.8);
-    REQUIRE(close(vtr::fmath::lgamma(x), std::lgamma(x), 1e-14));
+    REQUIRE(close(vtr::fmath::lgamma(x), llgamma(x), 1e-14));
   }
   CHECK(close(vtr::fmath::lgamma(1.0), 0.0, 1e-15));
   CHECK(close(vtr::fmath::lgamma(0.5), 0.5723649429247001, 1e-15)); // log sqrt(pi)
@@ -121,17 +134,19 @@ TEST_CASE("fmath: incomplete gamma matches closed forms in both tails") {
   for (int i = 0; i < 20000; ++i) {
     const double x = std::exp((r.uniform() * 2 - 1) * 6);
     // a = 1: P = 1 - e^-x; a = 1/2: P = erf(sqrt x).
-    REQUIRE(close(vtr::fmath::gamma_p(1.0, x), -std::expm1(-x), 2e-15));
-    REQUIRE(close(vtr::fmath::gamma_q(1.0, x), std::exp(-x), 2e-14));
-    REQUIRE(close(vtr::fmath::gamma_p(0.5, x), std::erf(std::sqrt(x)), 2e-15));
+    REQUIRE(close(vtr::fmath::gamma_p(1.0, x), -lexpm1(-x), 2e-15));
+    REQUIRE(close(vtr::fmath::gamma_q(1.0, x), lexp(-x), 2e-14));
+    const double s = static_cast<double>(std::sqrt(L(x)));
+    REQUIRE(close(vtr::fmath::gamma_p(0.5, x), lerf(s), 2e-15));
     // The small tail keeps its relative accuracy.
     const double q = vtr::fmath::gamma_q(0.5, x);
-    REQUIRE(std::fabs(q - std::erfc(std::sqrt(x))) <= 1e-13 * std::erfc(std::sqrt(x)));
+    REQUIRE(std::fabs(q - lerfc(s)) <= 1e-13 * lerfc(s));
   }
   // a = 3: Q = e^-x (1 + x + x^2/2).
-  for (const double x : {0.1, 1.0, 5.0, 40.0, 200.0})
-    CHECK(close(vtr::fmath::gamma_q(3.0, x), std::exp(-x) * (1 + x + x * x / 2),
-                1e-13 * std::exp(-x) * (1 + x + x * x / 2) + 1e-300));
+  for (const double x : {0.1, 1.0, 5.0, 40.0, 200.0}) {
+    const double want = static_cast<double>(std::exp(-L(x)) * (1 + L(x) + L(x) * L(x) / 2));
+    CHECK(close(vtr::fmath::gamma_q(3.0, x), want, 1e-13 * want + 1e-300));
+  }
 }
 
 TEST_CASE("fmath: normal quantile inverts the CDF to full precision") {
@@ -141,7 +156,7 @@ TEST_CASE("fmath: normal quantile inverts the CDF to full precision") {
   for (int i = 0; i < 20000; ++i) {
     const double p = std::exp(-r.uniform() * 600); // down to 1e-260
     const double z = vtr::fmath::normal_quantile(p);
-    const double back = 0.5 * std::erfc(-z / std::sqrt(2.0));
+    const double back = static_cast<double>(0.5L * std::erfc(-L(z) / std::sqrt(2.0L)));
     // The inverse's condition number grows as z^2 (one ulp of z moves Phi(z) by about
     // z^2 * 1.1e-16 relative); the refinement's own CDF is good to about 1e-15.
     if (std::fabs(back - p) > (1 + z * z) * 2e-15 * p)
@@ -161,7 +176,7 @@ TEST_CASE("fmath: chi-squared quantiles invert the CDF and match closed forms") 
   for (int i = 0; i < 20000; ++i) {
     const double p = r.uniform() * 0.999998 + 1e-6;
     // nu = 2: x = -2 log(1 - p); nu = 1: x = Phi^-1((1 + p) / 2)^2.
-    REQUIRE(close(vtr::fmath::chi2_quantile(p, 2), -2 * std::log1p(-p), 1e-12));
+    REQUIRE(close(vtr::fmath::chi2_quantile(p, 2), -2 * llog1p(-p), 1e-12));
     const double z = vtr::fmath::normal_quantile((1 + p) / 2);
     REQUIRE(close(vtr::fmath::chi2_quantile(p, 1), z * z, 1e-11));
     // Any nu, from 0.1 to 1e5 (fractional degrees of freedom occur in EDF).
@@ -228,6 +243,41 @@ struct worst_ulps {
 };
 } // namespace
 
+TEST_CASE("fmath: two_prod is the same with and without FMA, and in constant evaluation") {
+  // The run-time path uses the hardware FMA where the target has one (linux-fma,
+  // AArch64); Dekker's split is the reference, written out here independently.
+  const auto dekker = [](double a, double b) {
+    const auto split = [](double v, double& h, double& l) {
+      const double c = 134217729.0 * v;
+      h = c - (c - v);
+      l = v - h;
+    };
+    const double p = a * b;
+    double ah = 0, al = 0, bh = 0, bl = 0;
+    split(a, ah, al);
+    split(b, bh, bl);
+    return vtr::fmath::detail::dd{p, ((ah * bh - p) + ah * bl + al * bh) + al * bl};
+  };
+  rng r{12};
+  for (int i = 0; i < 200000; ++i) {
+    // Products from 2^-800 to 2^800: their error terms are normal numbers. (Below about
+    // 2^-968 the error term is subnormal and the two differ; above 2^996 the split
+    // overflows: two_prod's comment states both limits, and no caller comes near them.)
+    const double a = std::ldexp(1.0 + r.uniform(), static_cast<int>(r.next() % 800) - 400) *
+                     ((r.next() & 1) ? -1 : 1);
+    const double b = std::ldexp(1.0 + r.uniform(), static_cast<int>(r.next() % 800) - 400);
+    const auto got = vtr::fmath::detail::two_prod(a, b), want = dekker(a, b);
+    REQUIRE(std::bit_cast<std::uint64_t>(got.hi) == std::bit_cast<std::uint64_t>(want.hi));
+    REQUIRE(std::bit_cast<std::uint64_t>(got.lo) == std::bit_cast<std::uint64_t>(want.lo));
+  }
+  constexpr auto c = vtr::fmath::detail::two_prod(0x1.921fb54442d18p+0, 0x1.0000000000001p+19);
+  volatile double va = 0x1.921fb54442d18p+0, vb = 0x1.0000000000001p+19;
+  const auto rt = vtr::fmath::detail::two_prod(va, vb);
+  CHECK(c.hi == rt.hi);
+  CHECK(c.lo == rt.lo);
+  CHECK(c.lo != 0.0); // the product is inexact, so the comparison means something
+}
+
 TEST_CASE("fmath: the 2/pi table equals 2/pi from Machin's formula") {
   using big = vtr::wide::UInt<2752>;
   constexpr std::size_t n = 1408; // fraction bits of the fixed-point pi
@@ -289,7 +339,9 @@ TEST_CASE("fmath: sin and cos are within 1 ulp of libm for every finite argument
          {0x1.6ac5b262ca1ffp+849, 6381956970095103.0 * 0x1p797, 1.7976931348623157e308,
           -1.7976931348623157e308, 1e22, 0x1p19 * 1.5707963267948966, 0x1.39c6fd67805a7p+19,
           0x1.39c6fd67805a7p+18, -0x1.39c6fd67805a7p+19, 0x1.8d69562476091p+8,
-          0x1.23f8c5bcf003ep+11, 0x1.e0a9e6ab97de7p+7}) {
+          0x1.23f8c5bcf003ep+11, 0x1.e0a9e6ab97de7p+7,
+          // worst_args.py, relative distance, k < 2000 (k = 232 to 1856, one family)
+          0x1.6c6cbc45dc8dep+8, 0x1.6c6cbc45dc8dep+11}) {
       ws.add(vtr::fmath::sin(x), lsin(x), x);
       wc.add(vtr::fmath::cos(x), lcos(x), x);
     }
@@ -326,14 +378,14 @@ TEST_CASE("fmath: atan and atan2 are within 1 ulp of libm, with Annex F special 
   const double specials[] = {0.0, -0.0, 1.0, -1.0, inf, -inf, 1e-310, -1e-310, 1e308, -1e308};
   for (const double y : specials)
     for (const double x : specials) {
-      const double got = vtr::fmath::atan2(y, x), want = std::atan2(y, x);
+      const double got = vtr::fmath::atan2(y, x), want = latan2(y, x);
       if (!(ulps(got, want) <= 1 && std::signbit(got) == std::signbit(want)))
         std::printf("  atan2(%g, %g): got %a want %a\n", y, x, got, want);
       REQUIRE(ulps(got, want) <= 1);
       REQUIRE(std::signbit(got) == std::signbit(want));
     }
   CHECK(std::isnan(vtr::fmath::atan2(vtr::fmath::nan, 1.0)));
-  CHECK(vtr::fmath::atan(inf) == std::atan(inf));
+  CHECK(vtr::fmath::atan(inf) == latan(inf));
   static_assert(vtr::fmath::atan2(1.0, 1.0) > 0.785 && vtr::fmath::atan2(1.0, 1.0) < 0.786);
 }
 
@@ -372,7 +424,7 @@ TEST_CASE("fmath: pow is accurate and follows Annex F") {
                              3.0, -3.0, 2.5, -2.5, inf, -inf, nan};
   for (const double x : specials)
     for (const double y : specials) {
-      const double got = vtr::fmath::pow(x, y), want = std::pow(x, y);
+      const double got = vtr::fmath::pow(x, y), want = lpow(x, y);
       const bool same = (std::isnan(got) && std::isnan(want)) ||
                         (ulps(got, want) <= 1 && std::signbit(got) == std::signbit(want));
       if (!same)
@@ -429,6 +481,6 @@ TEST_CASE("fmath: cbrt and hypot are within 1 ulp of libm") {
   CHECK(vtr::fmath::hypot(vtr::fmath::nan, vtr::fmath::inf) == vtr::fmath::inf);
   CHECK(std::isnan(vtr::fmath::hypot(vtr::fmath::nan, 1.0)));
   CHECK(vtr::fmath::hypot(3.0, 4.0) == 5.0);
-  CHECK(vtr::fmath::hypot(1e308, 1e308) == std::hypot(1e308, 1e308));
+  CHECK(vtr::fmath::hypot(1e308, 1e308) == lhypot(1e308, 1e308));
   static_assert(vtr::fmath::cbrt(8.0) == 2.0 && vtr::fmath::hypot(5.0, 12.0) == 13.0);
 }

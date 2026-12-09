@@ -9,7 +9,9 @@ the regularized incomplete gamma functions `gamma_p` and `gamma_q`, `normal_cdf`
 0033) `pow`, `cbrt`, `hypot`, `sin`, `cos`, `atan`, `atan2`, `signbit` and `copysign`. All `constexpr`; no errno,
 no global state, no allocation; every iteration bounded; NaN outside each domain.
 
-Accuracy (measured against the host glibc in `fmath_test`):
+Accuracy (measured in `fmath_test` against glibc's long double functions rounded to
+double, and `sqrt` against the hardware's correctly rounded square root; the same on
+x86-64-v3 with FMA, `linux-fma`):
 
 | Function | Accuracy |
 |---|---|
@@ -26,10 +28,19 @@ Accuracy (measured against the host glibc in `fmath_test`):
 | `sin`, `cos` | within 1 ulp for every finite argument (sampled log-uniformly, plus the doubles nearest k pi/2 for every k below 667000 checked against mpmath, worst 0.47 ulp, and Kahan's hardest case) |
 | `atan`, `atan2` | within 1 ulp; `atan2`'s signed zeros and infinities as Annex F |
 
-The references for the functions added for color are glibc's long double functions
-rounded to double: glibc's double `cos` is 8 ulp off at 0x1.6ac5b262ca1ffp+849 (mpmath
-at 8000 bits agrees with the long double result) and its `cbrt` is not always within
-1 ulp.
+The references are glibc's long double functions rounded to double, not its double
+ones: glibc's double `cos` is 8 ulp off at 0x1.6ac5b262ca1ffp+849 (mpmath at 8000 bits
+agrees with the long double result) and its `cbrt` is not always within 1 ulp. The
+hardest reduction arguments come from `tests/worst_args.py` (mpmath; run with
+`tools/reference/python`).
+
+FMA: `detail::two_prod` (the exact product the reductions and `pow` use) takes the
+hardware FMA where the target has one (`__FMA__`, `__ARM_FEATURE_FMA`) and Dekker's split
+in constant evaluation and elsewhere; both are exact, so results are bit for bit the same
+(`fmath_test` compares them on 200,000 products). The polynomial kernels do not use FMA:
+a fused Horner step rounds differently, so results would depend on the target, which the
+project's floating-point rule forbids (decided by Claude under the 2026-12-09
+delegation; `plan/decisions-and-risks.md`).
 
 Methods: `exp` by reduction with a split ln 2 and an accurate expm1 series; `log` by
 reduction to [sqrt(1/2), sqrt(2)) and the atanh series; `lgamma` by Stirling's series
@@ -74,13 +85,14 @@ Pure functions. No allocation.
   built with FMA enabled (`-march=x86-64-v3`, any AArch64) and the compiler's default
   contraction gets different results: measured, `pow` reaches 2 ulp, `cbrt` 0.76 ulp, and
   run time disagrees with constant evaluation. Compile code that includes `fmath` with
-  `-ffp-contract=off` (review 2026-12-09, C-FMA1; explicit FMA is planned in phase 8).
+  `-ffp-contract=off` (review 2026-12-09, C-FMA1). The library's own explicit FMA
+  (`two_prod`) does not change results.
 - **Not a drop-in libm.** Names match the standard ones inside `vtr::fmath`; with `using`
   both in scope, calls are ambiguous (deliberately not resolved silently).
 
 ## Verification
-`tests/fmath_test.cpp` (`fmath_test`): the accuracy table above, each against glibc or a
-closed form (P(1, x) = 1 - e^-x, P(1/2, x) = erf(sqrt(x)), Q(3, x), chi-squared with 1
+`tests/fmath_test.cpp` (`fmath_test`, also in `linux-fma`): the accuracy table above,
+each against a long double reference or a closed form evaluated in long double (P(1, x) = 1 - e^-x, P(1/2, x) = erf(sqrt(x)), Q(3, x), chi-squared with 1
 and 2 degrees of freedom, the normal distribution through `erfc`), over random arguments
 spanning each function's range, plus edge cases (zeros, infinities, NaN, subnormals,
 overflow and underflow boundaries) and constant evaluation.

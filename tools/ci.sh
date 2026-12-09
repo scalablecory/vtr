@@ -26,12 +26,16 @@ sources() {
   git ls-files '*.cpp' '*.hpp' | grep -E '^(libraries|hal|platforms|tools|examples|tests)/'
 }
 
+NUMERIC_TESTS='^(fmath|linalg|color|wide|stability|timebase|robust|estimation|servo|clocksim|gpsdo)_test$'
+
 stage_build_test() {
   preset=$1
   cmake --preset "$preset"
   cmake --build --preset "$preset"
   case "$preset" in
     linux-tsan) ctest --preset "$preset" -L tsan ;;
+    # x86-64-v3 (FMA): the numeric libraries must give the baseline's results (C-FMA1).
+    linux-fma) ctest --preset "$preset" -R "$NUMERIC_TESTS" ;;
     # Tests labelled "long" (the simulated week) run optimized only.
     linux-clang) ctest --preset "$preset" ;;
     *) ctest --preset "$preset" -LE long ;;
@@ -154,7 +158,7 @@ case "${1:-all}" in
   fuzz) run_stage fuzz stage_fuzz ;;
   boot-netns) run_stage boot-netns stage_boot_netns ;;
   all)
-    for p in linux-gcc linux-clang linux-asan linux-tsan kvm-x86_64; do
+    for p in linux-gcc linux-clang linux-asan linux-tsan linux-fma kvm-x86_64; do
       run_stage "build-test $p" stage_build_test $p
     done
     run_stage deps stage_deps
