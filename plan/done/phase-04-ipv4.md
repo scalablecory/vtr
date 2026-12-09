@@ -31,7 +31,7 @@ Libraries: `ethernet`, `ip`, `udp`, `tcp`, `dhcp`, `mdns`.
       `avahi` or `systemd-resolved` resolving the mDNS name. (dnsmasq, curl, ping; the name is
       resolved by an independent querier and `dig`, since avahi cannot run unprivileged.)
 - [x] A dated standards register of the RFCs and errata implemented
-      ([research/protocols/standards.md](../research/protocols/standards.md)).
+      ([research/protocols/standards.md](../../research/protocols/standards.md)).
 
 Exit criteria: the stack survives the simulation fault matrix; a Linux process attached to
 TAP obtains a lease, is resolvable by name, and exchanges TCP data with the kernel's stack;

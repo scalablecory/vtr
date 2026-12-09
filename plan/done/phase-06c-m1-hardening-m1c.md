@@ -4,9 +4,9 @@ Goal: make "implemented" true for the M1 scope. The review of 2026-12-07 read th
 code after M1b was declared and found one confirmed data-path bug, several more bugs,
 failure paths that spin or silently drop, mechanisms shipped half-built, and a compliance
 record that claims more than was tested. M1b's gates all passed; they measured form. This
-phase fixes the findings to the definition in [rules.md](rules.md#what-implemented-means)
+phase fixes the findings to the definition in [rules.md](../rules.md#what-implemented-means)
 without widening the scope (IPv4, single core, HTTP/1.1 server, three compositions). Exit
-criteria are the M1c definition in [milestones.md](milestones.md#m1c-definition).
+criteria are the M1c definition in [milestones.md](../milestones.md#m1c-definition).
 
 Every item lands as: the test that fails first, the fix, the matrix row and comments
 corrected, `tools/check.py gate <component>`. An item that turns out

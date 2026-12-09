@@ -11,12 +11,14 @@ phase 7. Open review findings go back into the
 next phase's plan, and Claude declares milestones (the owner's direction, 2026-12-08).
 Physical hardware is the last phase (15). See the
 status table in `PLAN.md`, which is the roadmap and the source of truth for scope and
-ordering. `PLAN.md` is the index (status, ordering, milestones); work items live in
-`plan/phase-NN-*.md`, milestone definitions in `plan/milestones.md`, the every-phase rules
-in `plan/rules.md`, and open decisions and risks in `plan/decisions-and-risks.md`. When
-work lands, tick its checkbox in the phase file and update the status row and "Last
-updated" date in `PLAN.md`; keep all of it consistent with `README.md` and the directory
-READMEs.
+ordering. `PLAN.md` is the index (status, ordering, milestones); work items of open
+phases live in `plan/phase-NN-*.md` (finished phases in `plan/done/`), what landed in
+`plan/history.md`, milestone definitions in `plan/milestones.md`, the every-phase rules
+in `plan/rules.md`, open decisions and risks in `plan/decisions-and-risks.md`, and review
+reports in `plan/reviews/`. When work lands, tick its checkbox in the phase file, update
+the status row (one short sentence) and "Last updated" date in `PLAN.md`, and add a line
+to `plan/history.md` when a phase or milestone changes status; move a finished phase's
+file to `plan/done/`. Keep all of it consistent with `README.md` and the directory READMEs.
 
 Work the owner starts outside the roadmap runs on an **ad-hoc branch** with its own plan
 document, `plan/adhoc/<branch>.md`, and does not touch `PLAN.md` or the phase files; the

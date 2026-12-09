@@ -35,7 +35,7 @@ compositions need.
 
 ## M2 definition
 
-Scale and standalone releases ([phase 7](phase-07-multicore-m2.md)). M2 is reached when
+Scale and standalone releases ([phase 7](done/phase-07-multicore-m2.md)). M2 is reached when
 all of these hold:
 
 1. **Multicore.** Executors run one per core with bounded cross-core messaging and
@@ -68,7 +68,7 @@ M1b was declared on 2026-12-07 with every gate passing. A review of the code the
 or drop silently, mechanisms shipped half-built, and 339 compliance-matrix rows claiming a
 requirement with no test. M1c is the same application and scope as M1 and M1b, with
 "implemented" meaning what [rules.md](rules.md#what-implemented-means) says. The work is
-[phase 6c](phase-06c-m1-hardening-m1c.md).
+[phase 6c](done/phase-06c-m1-hardening-m1c.md).
 
 M1c is reached when all of these hold:
 

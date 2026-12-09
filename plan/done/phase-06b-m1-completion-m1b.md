@@ -3,7 +3,7 @@
 Goal: finish every library on the M1 path to the release criteria for the M1 scope, close
 the post-M1 review findings, and measure and improve performance, without widening the
 scope (no IPv6, TLS, multicore or HTTP client). Exit criteria are the M1b definition in
-[milestones.md](milestones.md#m1b-definition).
+[milestones.md](../milestones.md#m1b-definition).
 Work items are grouped by theme; the order inside a group is the suggested order.
 
 Gates and tooling

@@ -46,7 +46,11 @@ branches.
       more unclassified namespaces, now classified); `check.py gate wide` end to end;
       `mutate.py` killing a `two_prod` mutation and restoring the file; `probe.py` on
       the review's FMA probes; `adhoc.py list`; `check.py lint`.
-- [ ] Plan cleanup: finished phases to `plan/done/`, the history out of `PLAN.md`.
+- [x] Plan cleanup: finished phases (0 to 7, 1,536 lines) to `plan/done/` unchanged
+      except relative links; `PLAN.md`'s 7,269-character "Last updated" line and long
+      status rows to `plan/history.md`, split at their semicolons, wording kept; the
+      ordering bullets about finished phases there too; `PLAN.md` indexes `done/`,
+      `history.md`, `reviews/` and `adhoc/`. Every relative Markdown link checked.
 - [ ] Plan integration: the findings in phase 8 and phase 13.
 - [ ] Sub-agent review of the changes, findings addressed.
 

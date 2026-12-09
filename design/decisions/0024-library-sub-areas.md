@@ -7,7 +7,7 @@
 
 ## Context
 `libraries/` is one flat directory of 25 components. Phase 7 groups them into sub-areas
-before the standalone releases fix package names and paths (plan/phase-07, first item).
+before the standalone releases fix package names and paths (plan/done/phase-07, first item).
 The second item adds a compile-time hardware abstraction layer (`hal/`) that will take
 every hardware-, hypervisor- or host-OS-specific implementation, so the grouping should
 leave those where `hal/` can take them without a second move of everything else.
