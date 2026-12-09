@@ -49,11 +49,29 @@ if(NOT TARGET vtr_warnings)
   target_compile_options(vtr_profile INTERFACE -ffp-contract=off)
 endif()
 
+# The registry (cmake/registry.json, review C-G4): areas, hal backends and component lists,
+# read here and by tools/registry.py, so they are kept in one place.
+file(READ "${VTR_ROOT}/cmake/registry.json" VTR_REGISTRY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${VTR_ROOT}/cmake/registry.json")
+# vtr_registry_list(OUT key...): the JSON array at the key path, as a CMake list.
+function(vtr_registry_list out)
+  string(JSON n LENGTH "${VTR_REGISTRY}" ${ARGN})
+  set(items "")
+  if(n GREATER 0)
+    math(EXPR last "${n} - 1")
+    foreach(i RANGE ${last})
+      string(JSON item GET "${VTR_REGISTRY}" ${ARGN} ${i})
+      list(APPEND items "${item}")
+    endforeach()
+  endif()
+  set(${out} "${items}" PARENT_SCOPE)
+endfunction()
+
 # Directories searched for a dependency named NAME. Libraries sit in sub-areas
 # (decision 0024); hardware- and OS-specific components in hal/ (decision 0025), as
 # hal/<name> or hal/<backend>/<name>.
-set(VTR_LIBRARY_AREAS core io net platform time media)
-set(VTR_HAL_BACKENDS linux)
+vtr_registry_list(VTR_LIBRARY_AREAS areas)
+vtr_registry_list(VTR_HAL_BACKENDS hal_backends)
 function(_vtr_find_dir name out)
   set(bases)
   foreach(area IN LISTS VTR_LIBRARY_AREAS)

@@ -425,8 +425,11 @@ def cmd_lint(args):
     return 0 if ok else 1
 
 
-LIBRARY_AREAS = ('core', 'io', 'net', 'platform', 'time', 'media')  # decisions 0024, 0031, 0033
-HAL_BACKENDS = ('linux',)  # decision 0025: hal/<backend>/<name>, or hal/<name>
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import registry  # noqa: E402  cmake/registry.json
+
+LIBRARY_AREAS = registry.AREAS  # decisions 0024, 0031, 0033
+HAL_BACKENDS = registry.HAL_BACKENDS  # decision 0025: hal/<backend>/<name>, or hal/<name>
 # Directories whose components are libraries (gated, built standalone).
 COMPONENT_TOPS = tuple('libraries/' + a for a in LIBRARY_AREAS) + tuple(
     'hal/' + b for b in HAL_BACKENDS) + ('hal',)

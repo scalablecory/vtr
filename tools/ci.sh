@@ -55,7 +55,8 @@ stage_release() {
   for p in linux-gcc kvm-x86_64 qemu-aarch64 qemu-cortex-m; do
     [ -f "build/$p/CTestTestfile.cmake" ] || cmake --preset "$p" >/dev/null
   done
-  python3 tools/check-release/check_release.py build/linux-gcc
+  python3 tools/release/bump.py --self-test &&
+    python3 tools/check-release/check_release.py build/linux-gcc
 }
 
 stage_packages() {

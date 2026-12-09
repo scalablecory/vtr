@@ -12,6 +12,7 @@
 """
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -77,49 +78,33 @@ def check(binary, forbid, require, no_init_array):
     return 1 if bad else 0
 
 
-# The symbol namespace of each component whose namespace is its own. Components in the root
-# namespace (core, buffer, coro, pools) cannot be told apart by symbol and are left out.
-NAMESPACES = {
-    'acpi': r'vtr::acpi::', 'allocators': r'vtr::alloc::', 'async-io': r'vtr::io::',
-    'dhcp': r'vtr::dhcp::', 'ethernet': r'vtr::ethernet::', 'executor': r'vtr::exec::',
-    'http': r'vtr::http::', 'ip': r'vtr::ip::', 'mdns': r'vtr::(mdns|dns)::',
-    'netstack': r'vtr::net::', 'pci': r'vtr::pci::', 'random': r'vtr::random::',
-    'simulation': r'vtr::sim::', 'sync': r'vtr::sync::', 'tcp': r'vtr::tcp::',
-    'telemetry': r'vtr::telemetry::', 'time': r'vtr::time::', 'udp': r'vtr::udp::',
-    'uring': r'vtr::uring::', 'virtio': r'vtr::virtio::', 'x86_64-uefi': r'vtr::platform::',
-    'aarch64-uefi': r'vtr::platform::', 'mps2-an505': r'vtr::platform::',
-    'cortex_m': r'vtr::cortex_m::',
-    'wide': r'vtr::wide::', 'fmath': r'vtr::fmath::', 'linalg': r'vtr::linalg::',
-    'timebase': r'vtr::timebase::', 'robust': r'vtr::robust::',
-    'estimation': r'vtr::estimation::', 'servo': r'vtr::servo::',
-    'clocksim': r'vtr::clocksim::', 'gpsdo': r'vtr::gpsdo::', 'stability': r'vtr::stability::',
-    'color': r'vtr::color::', 'ntp': r'vtr::ntp::', 'core-cache': r'vtr::core_cache::',
-    'machine': r'vtr::machine::', 'topology': r'vtr::topology::', 'regs': r'vtr::regs::',
-    'devicetree': r'vtr::devicetree::',
-    'uefi': r'vtr::uefi::', 'x86_64': r'vtr::x86_64::', 'aarch64': r'vtr::aarch64::',
-}
-# Implementation components that share their contract's namespace.
-SHARED = {'allocators-hosted': 'allocators', 'random-linux': 'random',
-          'topology-linux': 'topology'}
-# Components a consumer gate cannot tell apart by symbol: the root namespace (core, buffer,
-# coro, pools) and the build's own tools.
-UNTRACKED = {'core', 'buffer', 'coro', 'pools', 'bench', 'testing'}
+# Each component's symbol namespace is derived from its headers (tools/registry.py); only
+# the exceptions are listed, in cmake/registry.json: implementations that share their
+# contract's namespace (SHARED) and components a gate cannot tell apart by symbol, in the
+# root namespace or the build's own tools (UNTRACKED).
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import registry  # noqa: E402
+
+SHARED = registry.SHARED
+UNTRACKED = registry.UNTRACKED
 
 
-def unclassified(comps):
-    """Manifest components in none of the tables above. Each must be classified: one left
-    out is never forbidden, so a consumer gate silently passes when it links it (ntp,
-    core-cache, machine and topology were, until the 2026-12-09 review)."""
-    return sorted(c for c in comps if c not in NAMESPACES and c not in SHARED
-                  and c not in UNTRACKED)
+def unclassified(entries, namespaces):
+    """Manifest components with no namespace of their own and in neither exception list.
+    One left out is never forbidden, so a consumer gate silently passes when it links it
+    (ntp, core-cache, machine and topology were, until the 2026-12-09 review)."""
+    return sorted(c['name'] for c in entries if c['name'] not in namespaces and
+                  c['name'] not in SHARED and c['name'] not in UNTRACKED)
 
 
 def consumer(binary, component, manifest, extra):
-    comps = {c['name']: c for c in json.load(open(manifest))}
-    missing = unclassified(comps)
+    entries = json.load(open(manifest))
+    comps = {c['name']: c for c in entries}
+    NAMESPACES = registry.namespaces(entries)
+    missing = unclassified(entries, NAMESPACES)
     if missing:
-        print('footprint: components with no namespace entry in tools/footprint/footprint.py '
-              '(NAMESPACES, SHARED or UNTRACKED): ' + ', '.join(missing))
+        print('footprint: components that open no vtr:: namespace and are not listed as '
+              'shared or untracked in cmake/registry.json: ' + ', '.join(missing))
         return 1
     closure, todo = set(), [component] + list(extra)
     while todo:

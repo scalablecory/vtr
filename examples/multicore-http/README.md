@@ -1,7 +1,8 @@
 # multicore-http
 
 Decision 0029's hosted multicore composition: one `exec::executor` per selected CPU (the
-`topology` default: one per physical core of node 0, SMT siblings unused), each on a
+`topology` default: one per physical core of the first allowed CPU's node, SMT siblings
+only when `--cores` asks for more, all within the process's affinity), each on a
 thread pinned with `topology::linux_sysfs::pin_this_thread`, with its own io_uring ring
 (created on that thread: the ring is single-issuer) and its own `SO_REUSEPORT` listener
 on the shared port (`uring::tcp_options::reuse_port`), so a connection stays on the core
@@ -21,6 +22,12 @@ the senders out before any core closes its doorbell. TSan found the race this cl
 multicore_http               # serve on an ephemeral port until killed
 multicore_http --self-test   # 4 cores; 4 client threads send 400 requests over 40 connections
 ```
+
+Each core serves 320 connections at once (256 clients and room for connections lingering
+after `max_requests_per_connection`), with a connection and a response buffer for each, 512
+ring operations and 512 timers. A connection past the limit gets a 503. The pools match the
+limit: when they were smaller (32 buffers against a limit of 64), the connections past 32
+got 503s, which wrk counted as answers (`research/benchmarks/m2.md`).
 
 The self test (ctest `multicore_http_runs`, also under linux-asan and linux-tsan) checks
 every answer, that the counts summed by message on core 0 are 400, that more than one

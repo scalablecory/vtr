@@ -33,8 +33,13 @@ struct discovery_stats {
 discovery_stats discover(machine& m, unsigned fallback_cpus,
                          std::string_view root = default_root) noexcept;
 
-// discover() with the online CPU count from sysconf as the fallback.
+// discover() with the online CPU count from sysconf as the fallback, and `allowed` set to
+// this process's affinity (taskset, a cgroup's cpuset), so placement stays inside it.
 discovery_stats discover(machine& m) noexcept;
+
+// The CPUs the calling thread may run on (sched_getaffinity), or an empty set if it cannot
+// be read (machine::allowed then means every CPU).
+cpu_set this_process_affinity() noexcept;
 
 // Placement (decision 0029): binds the calling thread to logical CPU `cpu`
 // (sched_setaffinity). False when the CPU does not exist or is not allowed here (a

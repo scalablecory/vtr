@@ -201,7 +201,21 @@ discovery_stats discover(machine& m, unsigned fallback_cpus, std::string_view ro
 
 discovery_stats discover(machine& m) noexcept {
   const long n = ::sysconf(_SC_NPROCESSORS_ONLN);
-  return discover(m, n > 0 ? static_cast<unsigned>(n) : 1u, default_root);
+  const auto st = discover(m, n > 0 ? static_cast<unsigned>(n) : 1u, default_root);
+  m.allowed = this_process_affinity();
+  return st;
+}
+
+cpu_set this_process_affinity() noexcept {
+  cpu_set allowed;
+  cpu_set_t set;
+  CPU_ZERO(&set);
+  if (::sched_getaffinity(0, sizeof set, &set) != 0)
+    return allowed; // unknown: empty, every CPU
+  for (unsigned id = 0; id < max_cpus && id < CPU_SETSIZE; ++id)
+    if (CPU_ISSET(id, &set))
+      allowed.add(id);
+  return allowed;
 }
 
 bool pin_this_thread(unsigned cpu) noexcept {

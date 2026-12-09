@@ -15,6 +15,7 @@
 // it. Each core then sends core 0 its final count and stops; core 0 stops once it has them
 // all. The single-core profile links none of this (sync/rings.hpp and the doorbell are
 // included here only; the M1 footprint gates forbid them).
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -141,10 +142,22 @@ task<void> pump(group& g, core& c, exec::executor& ex, io::cancel_source& local_
   }
 }
 
+// Connections a core serves at once; one more is answered 503 and closed. Each holds a
+// connection buffer and, while it answers, a response buffer, so the pools match it (a
+// pool smaller than the limit turned the connections past it into 503s that wrk counted
+// as answers: research/benchmarks/m2.md). Each holds one ring operation and one timer at
+// a time, inside the ring's and the executor's 512 (the rest: accept, doorbell, pump).
+// 256 clients and room for 64 more: a connection closing after max_requests_per_connection
+// lingers (counted active) until the client's FIN, and the client's replacement arrives
+// meanwhile. At a limit of exactly 256 that replacement got a 503.
+constexpr unsigned connections_per_core = 320;
+constexpr std::size_t ring_ops = 512, executor_timers = 512;
+static_assert(connections_per_core + 8 <= ring_ops && connections_per_core + 8 <= executor_timers);
+
 // The core's server state, in run_core's frame: it outlives the drain of its connections.
 struct core_server {
-  fixed_buffer_pool<16384, 32> conn_pool;
-  fixed_buffer_pool<4096, 32> resp_pool;
+  fixed_buffer_pool<16384, connections_per_core> conn_pool;
+  fixed_buffer_pool<4096, connections_per_core> resp_pool;
   hello h;
   http::server_config cfg;
   http::server_stats stats;
@@ -153,8 +166,8 @@ struct core_server {
 
 task<void> core_main(group& g, core& c, exec::executor& ex, uring::tcp_listener& l,
                      core_server& s) {
-  ex.spawn(
-      http::serve(l, ex, ex, s.conn_pool, s.resp_pool, s.h, s.cfg, s.stats, 64, s.stop.token()));
+  ex.spawn(http::serve(l, ex, ex, s.conn_pool, s.resp_pool, s.h, s.cfg, s.stats,
+                       connections_per_core, s.stop.token()));
   co_await pump(g, c, ex, s.stop);
   // Its final count to core 0 (core 0 has its own). Connections end on the stop and are
   // drained by run_core.
@@ -165,11 +178,11 @@ task<void> core_main(group& g, core& c, exec::executor& ex, uring::tcp_listener&
 
 void run_core(group& g, core& c) {
   c.pinned = topology::linux_sysfs::pin_this_thread(c.cpu);
-  uring::sized_ring<256> ring;
+  uring::sized_ring<ring_ops> ring;
   if (!ring.init())
     std::abort();
   uring::monotonic_clock clock;
-  exec::fixed_executor<256> ex{time::clock_ref(clock)};
+  exec::fixed_executor<executor_timers> ex{time::clock_ref(clock)};
   auto bell = uring::doorbell::open(ring);
   if (!bell)
     std::abort();
@@ -182,7 +195,7 @@ void run_core(group& g, core& c) {
   uring::tcp_options o;
   o.reuse_port = true;
   auto l = uring::tcp_listener::listen(
-      ring, {io::ipv4_address::from_octets(127, 0, 0, 1), g.port.load()}, 128, o);
+      ring, {io::ipv4_address::from_octets(127, 0, 0, 1), g.port.load()}, connections_per_core, o);
   if (!l)
     std::abort();
   if (c.index == 0)
@@ -248,13 +261,25 @@ int main(int argc, char** argv) {
   }
   topology::machine m;
   (void)topology::linux_sysfs::discover(m);
-  // The default placement: one executor per physical core of node 0 (SMT siblings unused),
-  // at most `want` (4 for the self test).
-  auto chosen = m.one_per_core(m.cpus[0].node);
+  // The default placement: one executor per physical core (SMT siblings unused) of the node
+  // of the first CPU this process may use, at most `want` (4 for the self test). Only CPUs
+  // in its affinity are taken (`taskset`, a cpuset): pinning outside them took the CPUs a
+  // benchmark had given its load generator (research/benchmarks/m2.md).
+  // When more executors are asked for than that node has allowed physical cores, the
+  // allowed SMT siblings follow (asked for 4 under `taskset -c 0-3` on a machine whose
+  // siblings are 0,1 and 2,3, it runs 4, not 2).
+  const topology::cpu_set usable = m.usable();
+  const topology::cpu* first = m.find(usable.first());
+  const unsigned node = first ? first->node : m.cpus[0].node;
+  const auto chosen = m.one_per_core(node);
+  const auto rest = m.node_cpus(node) & usable;
   std::vector<unsigned> cpus;
-  for (std::size_t i = 0; i < m.cpu_count && cpus.size() < want; ++i)
-    if (chosen.contains(m.cpus[i].id))
-      cpus.push_back(m.cpus[i].id);
+  for (const auto* pick : {&chosen, &rest})
+    for (std::size_t i = 0; i < m.cpu_count && cpus.size() < want; ++i) {
+      const unsigned id = m.cpus[i].id;
+      if (pick->contains(id) && std::find(cpus.begin(), cpus.end(), id) == cpus.end())
+        cpus.push_back(id);
+    }
   if (cpus.empty())
     cpus.push_back(0);
   group g(cpus.size());

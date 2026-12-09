@@ -5,7 +5,9 @@ Status: experimental (0.1.0).
 `vtr/topology/topology.hpp`: a description of the machine (logical CPUs with their
 physical core, package and NUMA node; the caches and which CPUs share them) and the
 placement queries a multicore composition asks: the CPUs of a node, a CPU's SMT siblings,
-one CPU per physical core, the cache of a level a CPU uses. Providers fill it:
+one CPU per physical core, the cache of a level a CPU uses. Placement stays within
+`allowed`, the CPUs the process may run on when the provider knows them (`usable()`;
+empty means every CPU). Providers fill it:
 `topology-linux` from sysfs, a native one from ACPI MADT and SRAT later, tests directly.
 `single_node()` is the fallback when nothing is known. It also holds the parsers of the
 Linux sysfs text formats (CPU lists, cache sizes and types), which are portable and fuzzed.

@@ -16,7 +16,7 @@ The board's composition root (`platforms/mps2-an505`) owns the vector table and 
 and calls `setup` with the SoC's addresses and interrupt numbers.
 
 Untrusted input: none (no network, device or file input is parsed; the UART is output only)
-Footprint gate: cm_constrained_footprint
+Footprint gate: `cm_constrained_footprint`
 
 API: `vtr/cortex_m/cortex_m.hpp` has `setup(board)`, `timer_clock`, `ticks`, `nvic_lines`,
 `self_interrupt`, `idle_source`, `print`, `semihosting_exit`, and the exception entries

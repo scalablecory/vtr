@@ -24,7 +24,8 @@ README declarations (one line each, anywhere in the file):
   Untrusted input: <what> | none
       Untrusted input needs a fuzz target: the library's own vtr_fuzz, or the targets the
       line names in backticks (`netstack_input_fuzz`), each a registered <name>_replay test.
-  Footprint gate: <ctest name> [, <ctest name> ...]
+  Footprint gate: `<ctest name>` [, `<ctest name>` ...]
+      Only the backticked names are read; other text on the line is ignored.
 A gate may be registered in another preset (the image gates are kvm-x86_64 tests); the check
 looks for the name in every configured preset under build/.
 Prints one line per library with what is missing; exit status 1 if anything is.
@@ -113,7 +114,12 @@ def check(comp, tests):
     if not g:
         missing.append('README "Footprint gate:" line')
     else:
-        for name in (n.strip(' `') for n in g.group(1).split(',')):
+        # The field's value is its backticked test names; any prose around them (a
+        # parenthetical) is ignored, so it cannot break the parse (review C-G11).
+        names = re.findall(r'`([\w-]+)`', g.group(1))
+        if not names:
+            missing.append('README "Footprint gate:" names no test in backticks')
+        for name in names:
             if name not in tests:
                 missing.append('footprint gate %s (not a registered test)' % name)
     return missing

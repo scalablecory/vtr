@@ -267,6 +267,7 @@ tools/adhoc.py list; tools/adhoc.py close B --merged C  # ad-hoc branch state; c
 tools/compliance/compliance.py show 9293 probe  # matrix rows by regex; `check` audits claims
 tools/perf/ab.py run base; ... diff base change # before/after performance, one table
 tools/soak/summary.py                           # newest soak run in a screenful
+tools/release/bump.py --version V --level L --milestone M --from OLD  # release bump (--dry-run)
 tools/wait.py --file LOG --until REGEX          # block on an external job's log line
 tools/ci.sh all                                 # every CI stage, one line each
 tools/netns/m1_lab.py --help                    # network debugging lab

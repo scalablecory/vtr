@@ -56,7 +56,13 @@ def wrk(connections, seconds, load_cpus):
                          capture_output=True, text=True).stdout
     rps = re.search(r'Requests/sec:\s+([0-9.]+)', out)
     pct = dict(re.findall(r'^\s+(50|99)%\s+([0-9.]+\w+)', out, re.M))
-    return (float(rps.group(1)) if rps else 0.0, pct.get('50', '?'), pct.get('99', '?'))
+    # wrk counts a 503 or a reset connection as a request done: a server refusing the load
+    # would look fast. Such responses and socket errors are reported with the row.
+    non2xx = re.search(r'Non-2xx or 3xx responses:\s+(\d+)', out)
+    sock = re.search(r'Socket errors: connect (\d+), read (\d+), write (\d+), timeout (\d+)', out)
+    errors = (int(non2xx.group(1)) if non2xx else 0) + \
+        (sum(int(x) for x in sock.groups()) if sock else 0)
+    return (float(rps.group(1)) if rps else 0.0, pct.get('50', '?'), pct.get('99', '?'), errors)
 
 
 def nginx_conf(tmp, executors, body):
@@ -87,11 +93,11 @@ def main():
     total = os.cpu_count() or 1
     rows = []
     for e in (int(x) for x in a.executors.split(',')):
-        body = 87 if e == 1 else 18  # the web app's greeting; the multicore example's
-        vtr_cmd = ([os.path.join(BUILD, 'web-app', 'web_app_linux'), '--interface', 'lo',
-                    '--port', str(PORT)] if e == 1 else
-                   [os.path.join(BUILD, 'multicore-http', 'multicore_http'), '--cores', str(e),
-                    '--port', str(PORT)])
+        # The multicore example at every count, 1 included: the web app serves 32 connections
+        # (an M1 limit) and refuses the rest with a 503, which is not the load measured here.
+        body = 18  # the multicore example's response body
+        vtr_cmd = [os.path.join(BUILD, 'multicore-http', 'multicore_http'), '--cores', str(e),
+                   '--port', str(PORT)]
         servers = [('vtr', vtr_cmd), ('epoll', [epoll, str(PORT), str(e), str(body)])]
         tmp = tempfile.mkdtemp()
         servers.append(('nginx', [nginx, '-c', nginx_conf(tmp, e, body)] if nginx else None))
@@ -107,11 +113,13 @@ def main():
             try:
                 for c in (int(x) for x in a.connections.split(',')):
                     for r in range(a.runs):
-                        rps, p50, p99 = wrk(c, a.seconds, load_cpus)
+                        rps, p50, p99, errors = wrk(c, a.seconds, load_cpus)
                         rows.append('%-6s executors %d connections %3d run %d: %10.0f req/s  '
-                                    'p50 %s  p99 %s%s' % (name, e, c, r + 1, rps, p50, p99,
-                                                         '  (load shares CPUs %s)' % overlap
-                                                         if overlap else ''))
+                                    'p50 %s  p99 %s%s%s' % (name, e, c, r + 1, rps, p50, p99,
+                                                           '  ERRORS %d (non-2xx or socket)' %
+                                                           errors if errors else '',
+                                                           '  (load shares CPUs %s)' % overlap
+                                                           if overlap else ''))
                         print(rows[-1], flush=True)
             finally:
                 p.terminate()

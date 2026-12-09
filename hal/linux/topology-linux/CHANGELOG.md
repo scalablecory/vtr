@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased (phase 8)
 
+- `discover(machine&)` sets `machine::allowed` from the process's affinity, and
+  `this_process_affinity()` reads it: placement under `taskset` or a cpuset no longer pins
+  outside it.
 - NUMA nodes are read from every `node/node<N>` directory: nodes 64 and up were skipped
   without a count. `max_nodes` is gone; `discovery_stats::nodes_ignored` counts ids too
   large for `cpu::node`.

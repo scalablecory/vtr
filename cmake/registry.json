@@ -1,0 +1,35 @@
+{
+  "_doc": [
+    "The one registry of library areas, hal backends and component lists (review C-G4).",
+    "Read by cmake/vtr.cmake and the root CMakeLists.txt (string(JSON)) and by tools/registry.py",
+    "(tools/check.py, check_deps.py, footprint.py, check_release.py). Footprint namespaces are",
+    "derived from each component's headers; only the exceptions are listed here.",
+    "components: portable and driver ones are linked into the freestanding link probe; hosted",
+    "ones build only on a hosted profile; native ones contribute host tests on a hosted profile",
+    "and are composed by the platform their freestanding profile names."
+  ],
+  "areas": ["core", "io", "net", "platform", "time", "media"],
+  "hal_backends": ["linux"],
+  "components": {
+    "portable": ["core", "wide", "fmath", "linalg", "random", "coro", "time", "buffer", "pools",
+                 "allocators", "async-io", "executor", "sync", "core-cache", "pci", "acpi",
+                 "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "mdns", "http", "ntp",
+                 "telemetry", "topology", "machine", "regs", "devicetree", "stability",
+                 "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "color"],
+    "driver": ["virtio"],
+    "hosted": ["allocators-hosted", "random-linux", "simulation", "topology-linux", "uring"],
+    "native": ["x86_64", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "cortex_m",
+               "mps2-an505"]
+  },
+  "freestanding": {
+    "x86_64": {"platform": "x86_64-uefi", "components": ["x86_64", "uefi", "x86_64-uefi"]},
+    "aarch64": {"platform": "aarch64-uefi", "components": ["aarch64", "uefi", "aarch64-uefi"]},
+    "arm": {"platform": "mps2-an505", "components": ["cortex_m", "mps2-an505"]}
+  },
+  "footprint": {
+    "_doc": "shared: implementations that use their contract's namespace (a gate counts them as that component). untracked: components a consumer gate cannot tell apart by symbol (the root namespace, the build's own tools).",
+    "shared": {"allocators-hosted": "allocators", "random-linux": "random",
+               "topology-linux": "topology"},
+    "untracked": ["core", "buffer", "coro", "pools", "bench", "testing"]
+  }
+}

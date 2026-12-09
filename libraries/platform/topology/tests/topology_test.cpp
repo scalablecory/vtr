@@ -99,6 +99,21 @@ TEST_CASE("topology: node cpus and one cpu per physical core") {
   CHECK(m.one_per_core(1) == ids({2, 3}));
 }
 
+TEST_CASE("topology: placement picks only allowed cpus, the lowest allowed sibling of a core") {
+  machine m = two_nodes();
+  CHECK(m.usable() == m.all()); // nothing known: every cpu
+  // As under `taskset -c 4,5,2`: core 0 of node 0 only through its second thread, core 1
+  // through 5, and node 1 only through cpu 2.
+  m.allowed = ids({4, 5, 2});
+  CHECK(m.usable() == ids({2, 4, 5}));
+  CHECK(m.one_per_core(0) == ids({4, 5}));
+  CHECK(m.one_per_core(1) == ids({2}));
+  // Allowed ids the machine does not have are not usable.
+  m.allowed = ids({0, 200});
+  CHECK(m.usable() == ids({0}));
+  CHECK(m.one_per_core(1).empty());
+}
+
 TEST_CASE("topology: identical caches are recorded once") {
   machine m = two_nodes();
   const cache l3{3, cache_type::unified, 64, 8u << 20, ids({0, 1, 4, 5})};

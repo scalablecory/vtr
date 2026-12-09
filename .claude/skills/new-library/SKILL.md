@@ -24,16 +24,17 @@ interop test), `hal/virtio` (driver with a simulated device).
   `vtr_library(NAME <name> KIND portable|driver|hosted|machine [HEADER_ONLY] DEPS ... SOURCES ...)`,
   `vtr_test`, `vtr_fuzz`, `vtr_benchmark`, `vtr_example`. Dependencies are component names
   (`async-io`), never target names.
-- Add the name to `VTR_PORTABLE_COMPONENTS`, `VTR_DRIVER_COMPONENTS` or
-  `VTR_HOSTED_COMPONENTS` in the root `CMakeLists.txt`. Portable and driver components are
-  then linked into the freestanding link probe automatically.
+- Add the name to the `portable`, `driver`, `hosted` or `native` list in
+  `cmake/registry.json`, the one registry CMake and the tools read (`tools/registry.py`).
+  Portable and driver components are then linked into the freestanding link probe
+  automatically.
 - If the library has a dependency rule from CLAUDE.md (like `http` not needing the
   executor), add it to `tools/check-deps/rules.json`.
-- Give its namespace to `NAMESPACES` in `tools/footprint/footprint.py` (or `SHARED` /
-  `UNTRACKED`): consumer gates refuse a manifest component in none of them. A new area
-  goes in `VTR_LIBRARY_AREAS` (`cmake/vtr.cmake`), `LIBRARY_AREAS` in `tools/check.py`
-  and in `tools/check-deps/check_deps.py`, and the area lists of `CLAUDE.md`, this skill
-  and `libraries/README.md`.
+- Its footprint namespace is derived from the `namespace vtr::x` its headers open. One
+  that opens none, or shares its contract's, goes in the registry's `footprint.untracked`
+  or `footprint.shared`: consumer gates refuse a manifest component that is none of these.
+  A new area goes in the registry's `areas`, and in the area lists of `CLAUDE.md`, this
+  skill and `libraries/README.md`.
 - Create the files with Write, not `touch` (a placeholder made by the shell must be Read
   before Write will replace it). Keep the include directory and namespace the component's
   name unless a decision says otherwise; `tools/check.py list <name>` shows what they are.

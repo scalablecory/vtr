@@ -45,6 +45,12 @@ public:
     return max_cpus;
   }
   constexpr bool operator==(const cpu_set&) const = default;
+  [[nodiscard]] constexpr cpu_set operator&(const cpu_set& o) const noexcept {
+    cpu_set s;
+    for (std::size_t i = 0; i < w_.size(); ++i)
+      s.w_[i] = w_[i] & o.w_[i];
+    return s;
+  }
 
 private:
   std::array<std::uint64_t, max_cpus / 64> w_{};
@@ -78,6 +84,16 @@ struct machine {
   std::uint16_t cpus_ignored = 0, caches_ignored = 0;
   // True when this is single_node()'s guess, not a discovered topology.
   bool fallback = false;
+  // The CPUs this process may run on (its affinity: taskset, a cgroup's cpuset, a
+  // container's limit), when the provider knows it; empty means every CPU. Placement picks
+  // from these: pinning outside them fails or, where it succeeds, takes CPUs the process
+  // was given no claim to (another workload's, a benchmark's load generator).
+  cpu_set allowed{};
+
+  // The CPUs placement may use: `allowed` within the machine, or every CPU.
+  [[nodiscard]] cpu_set usable() const noexcept {
+    return allowed.empty() ? all() : all() & allowed;
+  }
 
   [[nodiscard]] const cpu* find(unsigned id) const noexcept {
     for (std::size_t i = 0; i < cpu_count; ++i)
@@ -110,11 +126,12 @@ struct machine {
         s.add(cpus[i].id);
     return s;
   }
-  // One CPU (the lowest id) per physical core of `node`.
+  // One usable CPU (the lowest usable id) per physical core of `node` that has one.
   [[nodiscard]] cpu_set one_per_core(unsigned node) const noexcept {
+    const cpu_set ok = usable();
     cpu_set s;
     for (std::size_t i = 0; i < cpu_count; ++i)
-      if (cpus[i].node == node && smt_siblings(cpus[i].id).first() == cpus[i].id)
+      if (cpus[i].node == node && (smt_siblings(cpus[i].id) & ok).first() == cpus[i].id)
         s.add(cpus[i].id);
     return s;
   }

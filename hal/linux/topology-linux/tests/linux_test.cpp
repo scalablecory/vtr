@@ -3,6 +3,7 @@
 #include <fstream>
 #include <sched.h>
 #include <string>
+#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 #include <vtr/testing/testing.hpp>
@@ -214,6 +215,32 @@ TEST_CASE("topology-linux: this machine agrees with sysconf") {
   CHECK_EQ(static_cast<long>(m.cpu_count + m.cpus_ignored), online);
   CHECK(m.node_count >= 1u);
   CHECK(m.one_per_core(m.cpus[0].node).count() >= 1u);
+}
+
+TEST_CASE("topology-linux: discovery under a restricted affinity places only on allowed CPUs") {
+  machine all;
+  linux_sysfs::discover(all);
+  if (all.cpu_count < 2)
+    SKIP("needs two online CPUs to restrict to one");
+  // A child restricted to the last online CPU, as `taskset -c <last>` would start it.
+  const unsigned last = all.cpus[all.cpu_count - 1].id;
+  const ::pid_t pid = ::fork();
+  if (pid == 0) {
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    CPU_SET(last, &set);
+    if (::sched_setaffinity(0, sizeof set, &set) != 0)
+      ::_exit(2);
+    machine m;
+    linux_sysfs::discover(m);
+    const auto placed = m.one_per_core(m.find(last)->node);
+    const bool ok = m.allowed.count() == 1 && m.allowed.contains(last) && placed.count() == 1 &&
+                    placed.contains(last);
+    ::_exit(ok ? 0 : 1);
+  }
+  int status = 0;
+  ::waitpid(pid, &status, 0);
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 
 TEST_CASE("topology-linux: a thread pinned to a CPU runs there; a CPU that is not is refused") {

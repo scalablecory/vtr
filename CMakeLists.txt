@@ -4,21 +4,17 @@ include(cmake/vtr.cmake)
 
 # Every component is added through vtr_require so dependency order does not matter and
 # standalone builds use the same code path.
-set(VTR_PORTABLE_COMPONENTS core wide fmath linalg random coro time buffer pools allocators async-io executor sync core-cache pci acpi ethernet ip udp tcp netstack dhcp mdns http ntp telemetry topology machine regs devicetree stability timebase robust estimation servo clocksim gpsdo color)
-set(VTR_DRIVER_COMPONENTS virtio)
-set(VTR_HOSTED_COMPONENTS allocators-hosted random-linux simulation topology-linux uring)
-set(VTR_NATIVE_COMPONENTS x86_64 uefi x86_64-uefi aarch64 aarch64-uefi cortex_m mps2-an505)
-# The platform a freestanding build composes (one architecture per build tree).
-if(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
-  set(VTR_PLATFORM aarch64-uefi)
-  set(VTR_FREESTANDING_COMPONENTS aarch64 uefi aarch64-uefi)
-elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
-  # The constrained profile (Cortex-M, phase 8): no firmware, no heap, no networking.
-  set(VTR_PLATFORM mps2-an505)
-  set(VTR_FREESTANDING_COMPONENTS cortex_m mps2-an505)
-else()
-  set(VTR_PLATFORM x86_64-uefi)
-  set(VTR_FREESTANDING_COMPONENTS x86_64 uefi x86_64-uefi)
+# The lists are in cmake/registry.json (one place for CMake and the tools).
+vtr_registry_list(VTR_PORTABLE_COMPONENTS components portable)
+vtr_registry_list(VTR_DRIVER_COMPONENTS components driver)
+vtr_registry_list(VTR_HOSTED_COMPONENTS components hosted)
+vtr_registry_list(VTR_NATIVE_COMPONENTS components native)
+# The platform a freestanding build composes (one architecture per build tree): x86_64,
+# aarch64 or arm (the constrained Cortex-M profile: no firmware, no heap, no networking).
+if(VTR_FREESTANDING)
+  string(JSON VTR_PLATFORM GET "${VTR_REGISTRY}" freestanding ${CMAKE_SYSTEM_PROCESSOR} platform)
+  vtr_registry_list(VTR_FREESTANDING_COMPONENTS freestanding ${CMAKE_SYSTEM_PROCESSOR}
+    components)
 endif()
 
 foreach(c IN LISTS VTR_PORTABLE_COMPONENTS VTR_DRIVER_COMPONENTS)

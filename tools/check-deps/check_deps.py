@@ -10,8 +10,10 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# Keep in step with VTR_LIBRARY_AREAS in cmake/vtr.cmake.
-LIBRARY_AREAS = ('core', 'io', 'net', 'platform', 'time', 'media')
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import registry  # noqa: E402
+
+LIBRARY_AREAS = registry.AREAS  # cmake/registry.json
 # OS and hardware interfaces (decision 0025): only hal/ and composition roots use them.
 # Portable code includes by an allow-list, not a deny-list (the phase 7 review found
 # spellings a deny-list missed: quoted includes, <sched.h>, <x86intrin.h>): vtr headers,
