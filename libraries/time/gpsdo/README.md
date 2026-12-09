@@ -82,4 +82,14 @@ deliberately without a frequency jump; the ensemble naming GNSS, the OCXO or the
 the faulty member; the steering ledger within the actuator model's error.
 
 ## Performance
-`benchmarks/gpsdo_bench.cpp` (`gpsdo_bench`); numbers to be recorded on an idle machine.
+`benchmarks/gpsdo_bench.cpp` (`gpsdo_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,
+2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not
+pinned, under the machine lock at a load average of 1.0 to 1.2:
+
+| Operation | ns/op |
+|---|---|
+| discipline update (one PPS second) | 1361.4 |
+| ensemble update (two measurements) | 2516.2 |
+
+At one update per second, a few microseconds a second: negligible on any core vtr
+targets, including a Cortex-M at a few hundred MHz.

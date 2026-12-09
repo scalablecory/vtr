@@ -77,5 +77,13 @@ and scheduling by inverse; rate map composition and inversion; slew monotonicity
 and exact completion.
 
 ## Performance
-`benchmarks/timebase_bench.cpp` (`timebase_bench`); numbers to be recorded on an idle
-machine.
+`benchmarks/timebase_bench.cpp` (`timebase_bench`). 2026-12-09, Intel Core i7-4810MQ
+(Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs,
+not pinned, under the machine lock at a load average of 1.0 to 1.2:
+
+| Operation | ns/op |
+|---|---|
+| counter_map apply (count to TAI) | 88.4 |
+| counter_map inverse (TAI to count) | 249.5 |
+| split into ns and 2^-16 ns (a PTP-style timestamp) | 147.9 |
+| TAI to UTC to 32.32 binary fixed (an NTP-style timestamp) | 154.8 |

@@ -127,21 +127,20 @@ white-FM AVAR in 84 to 96% of 400 records at m = 4 and 32; the three-cornered ha
 recovers variances 1, 4 and 9 within 10 to 15%.
 
 ## Performance
-Measured 2026-12-08, Intel Core i7-4810MQ (Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang),
-`stability_bench`, median of 5 runs, not pinned, on a loaded machine (load average 11 on
-8 threads; repeat runs varied up to 2x, the lowest is shown): rerun idle before quoting
-them. Streaming costs are per sample, for
-16 octave factors (m = 1 .. 32768) or 8 horizons:
+Measured 2026-12-09, Intel Core i7-4810MQ (Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang),
+`stability_bench`, median of 5 per run, fastest of 3 runs, not pinned, under the machine
+lock at a load average of 1.0 to 1.2 (the 2026-12-08 run at load 11 was 2 to 25% slower).
+Streaming costs are per sample, for 16 octave factors (m = 1 .. 32768) or 8 horizons:
 
 | Work | Time |
 |---|---|
-| push + ADEV, 16 factors | 207 ns / sample |
-| push + MDEV, 16 factors | 389 ns / sample |
-| push + PDEV, 16 factors | 460 ns / sample |
-| push + MTIE, 16 factors | 658 ns / sample |
-| push + order-2 holdover, W = 1000, 8 horizons | 2.5 us / sample |
-| MTOTVAR, m = 2, N = 96 (1092 terms) | 0.26 ms (242 ns / term; 224 at m = 4, N = 256) |
-| Theo1, m = 16, N = 256 (1920 terms) | 26 us (14 ns / term) |
+| push + ADEV, 16 factors | 202.5 ns / sample |
+| push + MDEV, 16 factors | 363.5 ns / sample |
+| push + PDEV, 16 factors | 423.6 ns / sample |
+| push + MTIE, 16 factors | 642.6 ns / sample |
+| push + order-2 holdover, W = 1000, 8 horizons | 1.90 us / sample |
+| MTOTVAR, m = 2, N = 96 (1092 terms) | 0.216 ms (198 ns / term) |
+| Theo1, m = 16, N = 256 (1920 terms) | 25.5 us (13 ns / term) |
 
 At one sample per second (NTP, PPS) all streaming estimators together cost well under
 0.1% of a core. MTOTVAR recomputes the detrended, reflected value of each sample it

@@ -67,8 +67,17 @@ coroutines.
 
 ## Benchmarks
 
-Not yet measured on a quiet machine (`regs_bench`: a typed field set against the
-hand-written volatile read-mask-or-write). The code is checked instead: see Verification.
+2026-12-09, Intel Core i7-4810MQ (2.8 GHz, not pinned), clang 20 optimized (linux-clang),
+median of 5 per run, fastest of 3 runs, under the machine lock at a load average of 1.0
+to 1.2 (`regs_bench`, over ordinary memory):
+
+| Benchmark | ns/op |
+|---|---|
+| set a 3-bit field (typed, `mmio_bus`) | 2.7 |
+| set a 3-bit field (hand-written volatile) | 2.7 |
+
+The same, as the assembly check shows (Verification): the typed write is the volatile
+read-mask-or-write.
 
 ## Verification
 

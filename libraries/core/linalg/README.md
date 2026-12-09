@@ -56,5 +56,13 @@ the normal equations cannot; rank deficiency reported; NNLS equals the best feas
 solution found by enumerating every active set (3000 random problems).
 
 ## Performance
-`benchmarks/linalg_bench.cpp` (`linalg_bench`); numbers to be recorded on an idle machine
-(`plan/adhoc/ntp-math.md`).
+`benchmarks/linalg_bench.cpp` (`linalg_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,
+2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not
+pinned, under the machine lock at a load average of 1.0 to 1.2:
+
+| Operation | ns/op |
+|---|---|
+| 3x3 product | 25.9 |
+| 3x3 UD factor | 15.1 |
+| 6x6 LDL^T factor and solve | 139.1 |
+| 40x4 QR least squares | 5237.1 |

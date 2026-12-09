@@ -74,8 +74,8 @@ round to nearest.
 Pure functions. No allocation.
 
 ## Limits and frames
-- `sqrt` uses a 128-bit integer square root: about 50 to 100 ns, ten times a hardware
-  square root; the estimators do not call it per sample.
+- `sqrt` uses a 128-bit integer square root: 373 ns measured (Performance), tens of
+  times a hardware square root; the estimators do not call it per sample.
 - Iteration bounds: 10,000 for the incomplete gamma series and continued fraction, 400
   for the chi-squared quantile, 4 refinement steps for the normal quantile.
 
@@ -98,5 +98,24 @@ spanning each function's range, plus edge cases (zeros, infinities, NaN, subnorm
 overflow and underflow boundaries) and constant evaluation.
 
 ## Performance
-`benchmarks/fmath_bench.cpp` (`fmath_bench`); numbers in `plan/adhoc/ntp-math.md` are to
-be taken on an idle machine.
+`benchmarks/fmath_bench.cpp` (`fmath_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,
+2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not
+pinned, under the machine lock at a load average of 1.0 to 1.2:
+
+| Function | ns/call |
+|---|---|
+| sqrt (correctly rounded, integer root) | 373.3 |
+| exp | 32.5 |
+| log | 22.0 |
+| pow(x, 2.4), x in (0, 1) | 105.8 |
+| cbrt | 86.6 |
+| hypot | 353.7 |
+| sin, \|x\| < 2 pi | 43.9 |
+| sin, x near 1e300 (Payne-Hanek) | 97.9 |
+| atan2 | 58.6 |
+| chi2_quantile(0.975, nu) | 13532.8 |
+
+`sqrt` and `hypot` pay for correct rounding through an integer root (the hardware
+instruction is not used, so constant evaluation gives the same bits); a caller on a hot
+path that can accept the hardware's (also correctly rounded) result uses
+`std::sqrt` at run time.

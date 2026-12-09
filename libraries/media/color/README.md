@@ -173,5 +173,24 @@ overlap (in-place conversion included): convert into a separate buffer.
   bits, BT.1886 display decoding.
 
 ## Performance
-`benchmarks/color_bench.cpp` (`color_bench`): written, not yet run (the branch's
-machine was busy with another session); numbers to be recorded on an idle machine.
+`benchmarks/color_bench.cpp` (`color_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,
+2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not
+pinned, under the machine lock at a load average of 1.0 to 1.2. Per color:
+
+| Conversion | ns |
+|---|---|
+| srgb -> srgb_linear (float) | 323.0 |
+| srgb -> display_p3 (decode, matrix, encode) | 693.8 |
+| srgb -> oklch | 1185.7 |
+| srgb -> lab<d50> (Bradford) | 637.3 |
+| delta_e_2000 | 4029.7 |
+| gamut_map display_p3 -> srgb (out of gamut) | 17896.1 |
+| encode b8g8r8x8 + store | 24.2 |
+| ycbcr_bt709 10-bit narrow -> srgb (dequantize, matrix, decode, encode) | 744.6 |
+| sycc 8-bit full <- srgb (matrix, quantize) | 23.8 |
+| rec2100_pq -> srgb (PQ EOTF, matrix, sRGB OETF) | 1199.6 |
+| hlg -> pq transcode (OETF^-1, OOTF, PQ) | 1070.1 |
+
+The transfer functions dominate (fmath's correctly evaluated `pow`, `exp` and `log`): the
+paths without one (quantizing, packing) take tens of nanoseconds. Per-pixel work on
+images wants lookup tables for 8- and 10-bit inputs, which the library does not build yet.

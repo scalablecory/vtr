@@ -65,5 +65,13 @@ fit; the weighted line equals QR least squares; RLS identifies and tracks parame
 does not wind up; the alpha-beta-gamma filter tracks a quadratic phase.
 
 ## Performance
-`benchmarks/estimation_bench.cpp` (`estimation_bench`); numbers to be recorded on an
-idle machine.
+`benchmarks/estimation_bench.cpp` (`estimation_bench`). 2026-12-09, Intel Core i7-4810MQ
+(Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs,
+not pinned, under the machine lock at a load average of 1.0 to 1.2:
+
+| Operation | ns/op |
+|---|---|
+| 3-state UD Kalman predict + scalar update | 158.2 |
+| 6-state UD Kalman predict + two scalar updates | 630.3 |
+| exact sliding line fit (window 64), add + slope | 198.5 |
+| RLS with 3 parameters | 53.3 |

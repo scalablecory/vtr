@@ -67,16 +67,16 @@ Benchmarks: `benchmarks/wide_bench.cpp` (`wide_bench`). First numbers, linux-cla
 see "Performance" below.
 
 ## Performance
-Measured 2026-12-08, Intel Core i7-4810MQ (Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang),
-`wide_bench`, median of 5 runs, not pinned, on a loaded machine (load average about 11
-on 8 threads): rerun idle before quoting them.
+Measured 2026-12-09, Intel Core i7-4810MQ (Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang),
+`wide_bench`, median of 5 per run, fastest of 3 runs, not pinned, under the machine lock
+at a load average of 1.0 to 1.2 (the 2026-12-08 run at load 11 was within 10%).
 
 | Operation | ns/op |
 |---|---|
-| Square a 128-bit value and add it to a 256-bit sum | 5.5 |
-| 256 x 256 truncated multiply | 11.3 |
-| 256 / 128 divide | 95 |
-| 256 / 64 divide | 67 |
+| Square a 128-bit value and add it to a 256-bit sum | 5.2 |
+| 256 x 256 truncated multiply | 11.0 |
+| 256 / 128 divide | 86.3 |
+| 256 / 64 divide | 67.2 |
 
 Division is the slow operation (a reciprocal per call, then a limb loop); the stability
 estimators divide only when a result is read, never per sample.

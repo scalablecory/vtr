@@ -58,4 +58,14 @@ at a whole number of periods per second hangs the sawtooth; capture counters flo
 wrap.
 
 ## Performance
-`benchmarks/clocksim_bench.cpp` (`clocksim_bench`): simulated seconds per wall second.
+`benchmarks/clocksim_bench.cpp` (`clocksim_bench`). 2026-12-09, Intel Core i7-4810MQ
+(Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs,
+not pinned, under the machine lock at a load average of 1.0 to 1.2:
+
+| Step | ns |
+|---|---|
+| oscillator step (WFM, RWFM, RRFM and flicker noise) | 13128.5 |
+| receiver PPS | 577.0 |
+
+About 76,000 simulated seconds per wall second for one oscillator with every noise
+process: a simulated day takes about 1.1 s, so the twins' week-long runs stay in ctest.

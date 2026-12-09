@@ -58,4 +58,12 @@ realizes 1/38 of an addend step on average; feed-forward learns a temperature
 coefficient.
 
 ## Performance
-`benchmarks/servo_bench.cpp` (`servo_bench`); numbers to be recorded on an idle machine.
+`benchmarks/servo_bench.cpp` (`servo_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,
+2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not
+pinned, under the machine lock at a load average of 1.0 to 1.2:
+
+| Operation | ns/op |
+|---|---|
+| PI update | 36.6 |
+| second-order sigma-delta code | 3.3 |
+| EFC model learn + inverse | 127.2 |

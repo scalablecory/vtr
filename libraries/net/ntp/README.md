@@ -90,6 +90,11 @@ not used (it was a second off). Interoperability: `ntp_interop_chrony` (examples
 namespace, chronyd 4.5 as server to our client and as client (`chronyd -Q`) to our server.
 
 ## Benchmarks
-`benchmarks/ntp_bench.cpp` (`ntp_bench`): the server's work per request (1024 clients) and
-the client's judging of a reply. Numbers deferred: the development machine was shared with
-another workload on 2026-12-09.
+`benchmarks/ntp_bench.cpp` (`ntp_bench`). 2026-12-09, Intel Core i7-4810MQ (2.8 GHz, not
+pinned), clang 20 optimized (linux-clang), median of 5 per run, fastest of 3 runs, under
+the machine lock at a load average of 1.0 to 1.2:
+
+| Benchmark | ns/op |
+|---|---|
+| server answers a request (1024 clients, under their limits) | 516.5 |
+| client judges a reply (offset and delay) | 119.0 |

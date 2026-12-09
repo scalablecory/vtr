@@ -60,5 +60,13 @@ respecting the MAD floor; P-squared within 0.01 to 0.05 sigma of exact quantiles
 over-confident and pessimistic noise models, scalar and three-dimensional.
 
 ## Performance
-`benchmarks/robust_bench.cpp` (`robust_bench`); numbers to be recorded on an idle
-machine.
+`benchmarks/robust_bench.cpp` (`robust_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,
+2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not
+pinned, under the machine lock at a load average of 1.0 to 1.2:
+
+| Operation | ns/op |
+|---|---|
+| rolling window of 63: push + median + MAD + Hampel test | 592.2 |
+| exact moments add | 2.2 |
+| P-squared add | 20.6 |
+| CUSUM add | 3.8 |

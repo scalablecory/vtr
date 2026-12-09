@@ -91,14 +91,17 @@ an spsc ring and four producers through an mpsc ring, in order, none lost; under
 
 ## Benchmarks
 
-2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
-optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
-machine is shared). Reproduce with `tools/bench/collect.py sync_bench`.
+2026-12-09, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), median of 5 per run, fastest of 3 runs, under the machine lock
+at a 1-minute load average of 1.0 to 1.2. Reproduce with
+`tools/bench/collect.py sync_bench`.
 
 | Benchmark | ns/op |
 |---|---|
-| channel try_send and try_receive | 5.2 |
-| semaphore try_acquire and release | 2.7 |
+| channel try_send and try_receive | 4.5 |
+| semaphore try_acquire and release | 2.6 |
+| spsc push and drain, one thread, batches of 32 (per message) | 3.2 |
+| mpsc push and drain, one thread, batches of 32 (per message) | 16.2 |
+| spsc between two threads, per message | 6.9 |
 
-The ring cases (spsc and mpsc in batches of 32 on one thread, spsc between two threads)
-are written; their timings wait for a quiet machine (phase 8's carried list).
+The 2026-12-07 numbers (5.2 and 2.7, load 4.2 to 6.6) were within noise of these.

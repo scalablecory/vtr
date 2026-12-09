@@ -56,8 +56,14 @@ not a hot path. `each_node` recurses once per level, so its stack is bounded by
 
 ## Benchmarks
 
-Not yet measured on a quiet machine (`devicetree_bench`: validating a virt-like tree,
-and the platform's boot lookups).
+2026-12-09, Intel Core i7-4810MQ (2.8 GHz, not pinned), clang 20 optimized (linux-clang),
+median of 5 per run, fastest of 3 runs, under the machine lock at a load average of 1.0
+to 1.2 (`devicetree_bench`):
+
+| Benchmark | ns/op |
+|---|---|
+| parse (validate) a virt-like tree | 345.7 |
+| boot lookups (memory, stdout-path, GIC, timer) | 2613.4 |
 
 ## Verification
 

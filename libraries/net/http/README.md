@@ -123,6 +123,24 @@ stream: parse, handler, response, flush):
 | parse a 4 KiB head (57 fields) | | 4065 ns (5607 ns before) |
 | chunked decode, 64 KiB in 4 KiB chunks | 6868 ns | |
 
+Prepared headers and sends per response (decision 0028), 2026-12-09, same machine, median
+of 5 per run, fastest of 3 runs, under the machine lock at a load average of 1.0 to 1.2;
+the scan and parse rows above were 6 to 15% faster at this load (301.7 and 376.1 ns for
+the SSE2 scans, 674.6 ns for the browser head, 2862.4 ns for the 4 KiB head):
+
+| Case | ns/op |
+|---|---|
+| round trip, four fields added per response | 428.1 |
+| round trip, four fields from a prepared response | 384.7 |
+| round trip, owned body with the head in its headroom (1 send) | 534.7 |
+| round trip, owned body without room for the head (2 sends) | 698.6 |
+| static head image copied with the body (1 send) | 24.5 |
+| static head image borrowed as its own segment (2 sends) | 20.2 |
+
+A prepared set saves 10% of a small response's round trip; a head written into the
+body's headroom saves a send and 23%. Borrowing a static head costs a second segment but
+no copy, which wins only in memory (the in-memory stream's sends are free).
+
 The NEON scans (2026-12-09) have no numbers yet: qemu-user emulates them, which says
 nothing about an Arm core; the phase-14 Arm hosts measure them (`http_bench` on AArch64).
 | request round trip in memory, minimal GET, keep-alive | | 334 ns |

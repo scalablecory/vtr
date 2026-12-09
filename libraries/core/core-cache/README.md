@@ -57,6 +57,11 @@ passing blocks to each other for 20,000 rounds with every byte back at the end (
 thousand remote frees). Treating every free as local was shown to fail the tests.
 
 ## Benchmarks
-`benchmarks/core_cache_bench.cpp` (`core_cache_bench`): a local allocate and free, and a
-remote free with its batch, send and collect. Timings deferred: the development machine
-is shared (phase 8's carried list).
+`benchmarks/core_cache_bench.cpp` (`core_cache_bench`). 2026-12-09, Intel Core i7-4810MQ
+(2.8 GHz, not pinned), clang 20 optimized (linux-clang), median of 5 per run, fastest of
+3 runs, under the machine lock at a load average of 1.0 to 1.2:
+
+| Benchmark | ns/op |
+|---|---|
+| allocate and free 64 bytes on its own core | 11.5 |
+| free another core's block (batch of 32, sent and collected), per block | 14.6 |

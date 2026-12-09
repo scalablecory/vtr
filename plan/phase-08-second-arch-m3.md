@@ -11,7 +11,8 @@ the owner's delegation of decisions for that session)
 - [x] (24 rows; it found `run()` not backing off on silence, fixed; DNS rows to phase 9's
       `dns` item) `ntp`: an RFC 4330 requirement matrix (`research/protocols/compliance/rfc4330.md`),
       written by hand from the code and its tests.
-- [ ] Benchmark timings deferred while the machine was shared (2026-12-08 and -09):
+- [x] (2026-12-09, under the machine lock at load 1.0 to 1.2; also `regs`, `devicetree`,
+      `color`) Benchmark timings deferred while the machine was shared (2026-12-08 and -09):
       `http_bench` (prepared against dynamic fields, sends per response), `ntp_bench`,
       `sync_bench` (rings), `core_cache_bench`, the `ntp-math` libraries' benchmarks;
       recorded in their READMEs on a quiet machine.
@@ -156,8 +157,8 @@ Pi inventory (phase 13b) and serve every later driver:
       - optional capabilities (a timestamping MAC, checksum offload, multiqueue) as concept
         refinements, so a minimal device carries none of them.
 - [x] (`libraries/platform/regs`, 0.1.0; `regs_asm_check` on GCC 14 and Clang 20;
-      partial: GIC and PL011 adoption lands with their drivers, benchmark numbers wait
-      for a quiet machine) Typed register library (portable): registers and fields with access policies
+      partial: GIC and PL011 adoption lands with their drivers; benchmark numbers
+      recorded 2026-12-09) Typed register library (portable): registers and fields with access policies
       (read-only, write-only, read-write, write-one-to-clear, write-one-to-set,
       read-to-clear, self-clearing; `modify()` on a write-one-to-clear register does not
       compile). Backends: native MMIO, simulated (side effects, FIFOs, interrupts, a fault
