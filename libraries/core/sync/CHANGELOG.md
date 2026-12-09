@@ -2,6 +2,13 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- `mpsc_ring` takes a cell layout: `cell_layout::padded` gives each cell a cache line
+  (15% less per message with two contending producers; README); `packed`, the default,
+  is the layout as before. `wake_flag`'s fences are proved by the model's TSO mode, and
+  the threaded tests run on linux-aarch64.
+
 ## 0.4.0 (2026-12-09, milestone M2)
 
 - Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds.

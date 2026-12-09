@@ -74,7 +74,10 @@ class core_heaps {
                                  transit_tag = 0x7A4EB10C;
 
 public:
-  class cache {
+  // A line of its own (at most 63 bytes of padding a core): the caches sit in one array,
+  // and each is written by its core on every allocation. Unpadded, two threads each on its
+  // own cache took 43.6 ns a pair against 11.5 alone (core-cache README, 2026-12-09).
+  class alignas(sync::cache_line) cache {
   public:
     // A block of at least `n` bytes aligned to `align` (at most 16), or nullptr.
     void* allocate(std::size_t n, std::size_t align = 16) noexcept {

@@ -272,10 +272,11 @@ TEST_CASE("sync rings: the wake flag loses no wakeup between two threads") {
   CHECK(rings.load() <= prepared); // one doorbell per sleep at most
 }
 
-TEST_CASE("sync rings: four producers into one consumer, each in order, none lost") {
-  constexpr std::uint64_t per = 200'000;
+namespace {
+template <sync::cell_layout L>
+void four_producers(std::uint64_t per) {
   constexpr int producers = 4;
-  auto ring = std::make_unique<sync::mpsc_ring<std::uint64_t, 256>>();
+  auto ring = std::make_unique<sync::mpsc_ring<std::uint64_t, 256, sync::std_atomics, L>>();
   std::vector<std::thread> ps;
   for (int p = 0; p < producers; ++p)
     ps.emplace_back([&, p] {
@@ -302,6 +303,28 @@ TEST_CASE("sync rings: four producers into one consumer, each in order, none los
     t.join();
   CHECK(ordered);
   CHECK(ring->empty());
+}
+} // namespace
+
+TEST_CASE("sync rings: four producers into one consumer, each in order, none lost") {
+  four_producers<sync::cell_layout::packed>(200'000);
+}
+TEST_CASE("sync rings: padded cells, four producers, each in order, none lost") {
+  // Fewer: the layout changes no ordering, and qemu-user (linux-aarch64) is slow with threads.
+  four_producers<sync::cell_layout::padded>(50'000);
+}
+TEST_CASE("sync rings: padded cells take a line each; packed ones keep their size") {
+  using packed = sync::mpsc_ring<std::uint64_t, 256>;
+  using padded = sync::mpsc_ring<std::uint64_t, 256, sync::std_atomics, sync::cell_layout::padded>;
+  // 16-byte cells packed (sequence and value), 64 padded, plus the line-aligned tail and head.
+  CHECK(sizeof(packed) <= 256 * 16 + 2 * sync::cache_line);
+  CHECK(sizeof(padded) >= 256 * sync::cache_line);
+  // A value wider than a line still fits its cell.
+  struct wide {
+    std::byte b[100];
+  };
+  using wide_ring = sync::mpsc_ring<wide, 4, sync::std_atomics, sync::cell_layout::padded>;
+  CHECK(sizeof(wide_ring) >= 4 * 128);
 }
 
 TEST_CASE("sync rings: owned values move through and are destroyed with the ring") {

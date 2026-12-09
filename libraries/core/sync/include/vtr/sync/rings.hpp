@@ -36,6 +36,7 @@
 // that hand control to a scheduler between operations, to explore interleavings.
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <bit>
 #include <cstddef>
@@ -113,7 +114,14 @@ private:
   alignas(cache_line) alignas(T) std::byte cells_[N * sizeof(T)];
 };
 
-template <class T, std::size_t N, class A = std_atomics>
+// An mpsc_ring's cells: packed (adjacent cells share a cache line, so producers writing
+// neighbouring cells, and the consumer behind them, contend for the line) or padded to a
+// line each, which costs 64 bytes a cell. Measured 2026-12-09 (sync README): two
+// producers into one consumer, 81 ns a message packed, 68 to 70 ns padded; one thread,
+// no difference. Padded suits a busy inbox with several producers; packed is the default.
+enum class cell_layout { packed, padded };
+
+template <class T, std::size_t N, class A = std_atomics, cell_layout L = cell_layout::packed>
 class mpsc_ring {
   static_assert(N >= 2 && std::has_single_bit(N), "a power of two, at least 2");
   static_assert(std::is_nothrow_move_constructible_v<T>);
@@ -176,8 +184,13 @@ public:
   static constexpr std::size_t capacity() noexcept { return N; }
 
 private:
-  struct cell {
-    typename A::template atomic<std::size_t> seq{0};
+  using seq_type = typename A::template atomic<std::size_t>;
+  // Packed: the members' own alignment, so the layout is what it was without the option.
+  static constexpr std::size_t cell_align =
+      L == cell_layout::padded ? std::max({cache_line, alignof(seq_type), alignof(T)})
+                               : std::max(alignof(seq_type), alignof(T));
+  struct alignas(cell_align) cell {
+    seq_type seq{0};
     alignas(T) std::byte storage[sizeof(T)];
     T* value() noexcept { return std::launder(reinterpret_cast<T*>(storage)); }
   };

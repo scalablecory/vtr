@@ -61,7 +61,9 @@ struct core {
   sync::wake_flag<> flag;
   uring::doorbell bell; // opened on the core's thread; ring() from anywhere
   std::atomic<bool> bell_ready{false};
-  // Core-local.
+  // Core-local. Not padded away from the cross-core fields: other cores write those only
+  // when they send a message, and a line of its own for `served` and `rings_sent` measured
+  // no difference (282,000 against 283,000 req/s at 2 executors, 2026-12-09, README).
   std::uint64_t served = 0;
   std::uint64_t totals = 0;                 // core 0: the counts received, its own included
   unsigned finals = 0;                      // core 0: final counts received

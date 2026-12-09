@@ -65,3 +65,9 @@ thousand remote frees). Treating every free as local was shown to fail the tests
 |---|---|
 | allocate and free 64 bytes on its own core | 11.5 |
 | free another core's block (batch of 32, sent and collected), per block | 14.6 |
+| two threads allocate and free 64 bytes, each on its own core | 12.1 |
+
+The last row was 43.6 ns before each core's cache was given a cache line of its own
+(2026-12-09, same conditions; fastest of 5 runs): the caches sit in one array and each is
+written on every allocation, so neighbours shared a line. The padding costs at most 63
+bytes a core; one thread alone measured 11.5 and 10.8 ns before and after.

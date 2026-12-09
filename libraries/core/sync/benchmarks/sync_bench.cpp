@@ -68,5 +68,31 @@ BENCHMARK("sync: spsc between two threads, per message", n) {
     got += r.drain([](std::uint64_t&&) noexcept {});
   producer.join();
 }
+// Two producers into one consumer: the cells they write sit next to each other (and to
+// the cells the consumer reads), so this is where cell padding shows.
+namespace {
+template <sync::cell_layout L>
+void two_producers(std::uint64_t n) {
+  static sync::mpsc_ring<std::uint64_t, 1024, sync::std_atomics, L> r;
+  const std::uint64_t half = n / 2;
+  auto produce = [half] {
+    for (std::uint64_t i = 0; i < half;)
+      if (r.try_push(i))
+        ++i;
+  };
+  std::thread a(produce), b(produce);
+  std::uint64_t got = 0;
+  while (got < 2 * half)
+    got += r.drain([](std::uint64_t&&) noexcept {});
+  a.join();
+  b.join();
+}
+} // namespace
+BENCHMARK("sync: mpsc, two producer threads and one consumer, per message", n) {
+  two_producers<sync::cell_layout::packed>(n);
+}
+BENCHMARK("sync: mpsc, two producers, cells padded to a line, per message", n) {
+  two_producers<sync::cell_layout::padded>(n);
+}
 
 VTR_BENCH_MAIN

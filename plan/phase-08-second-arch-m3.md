@@ -58,7 +58,11 @@ not fixed in phase 7):
 - [x] `topology-linux`: NUMA node ids of 64 and up are counted when skipped (or read from
       `node/online`); a missing `core_id` no longer collides with another CPU's.
 - [x] `telemetry`: a high-water-mark kind, so `accumulate` does not sum marks.
-- [ ] `sync`: a threaded test of `wake_flag`'s lost-wakeup protocol (its fences are
+- [x] (19bfd83: the model's TSO mode proves the fences, and a threaded lost-wakeup test;
+      both run on linux-aarch64 under qemu-user, which keeps the host's x86 ordering, so
+      Arm hardware is phase 14's check; padding measured 2026-12-09: mpsc cells 15% under
+      two contending producers, opt-in `cell_layout::padded`; core-cache's caches 3.6
+      times, padded; the example's counters no difference, not padded) `sync`: a threaded test of `wake_flag`'s lost-wakeup protocol (its fences are
       untested), run on AArch64 too; cache-line padding of mpsc cells, core-cache's caches
       and the multicore example's per-core counters, measured.
 - [x] `ntp`: a server clock stepping backwards silences its known clients (the rate

@@ -22,6 +22,14 @@ struct region {
 };
 } // namespace
 
+TEST_CASE("core-cache: each core's cache has a cache line of its own") {
+  auto r = std::make_unique<region<1 << 16>>();
+  auto h = std::make_unique<core_cache::core_heaps<4>>(r->span());
+  for (std::size_t i = 0; i < 4; ++i)
+    CHECK_EQ(reinterpret_cast<std::uintptr_t>(&h->on(i)) % sync::cache_line, 0u);
+  CHECK(sizeof(core_cache::core_heaps<4>::cache) % sync::cache_line == 0);
+}
+
 TEST_CASE("core-cache: blocks come in size classes, aligned, and a freed one is reused") {
   auto r = std::make_unique<region<1 << 16>>();
   core_cache::core_heaps<1> h(r->span());

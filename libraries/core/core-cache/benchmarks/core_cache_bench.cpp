@@ -3,6 +3,8 @@
 #include <vtr/bench/bench.hpp>
 #include <vtr/core-cache/core_cache.hpp>
 
+#include <thread>
+
 using namespace vtr;
 
 namespace {
@@ -32,6 +34,23 @@ BENCHMARK("core-cache: free another core's block (batch of 32, sent and collecte
   }
   (void)other.flush();
   owner.collect();
+}
+
+// Two cores at once, each allocating and freeing on its own cache: the caches sit next to
+// each other in one array, so any line they share is written from both threads.
+BENCHMARK("core-cache: two threads allocate and free 64 bytes, each on its own core", n) {
+  static core_cache::core_heaps<2> h(region);
+  auto work = [n](std::size_t core) {
+    auto& c = h.on(core);
+    for (std::uint64_t i = 0; i < n; ++i) {
+      void* p = c.allocate(64);
+      bench::do_not_optimize(p);
+      c.deallocate(p);
+    }
+  };
+  std::thread other(work, 1);
+  work(0);
+  other.join();
 }
 
 VTR_BENCH_MAIN
