@@ -717,6 +717,7 @@ TEST_CASE("uring: a doorbell rung from another thread wakes the ring's owner") {
   d->ring();
   REQUIRE(drive(r, wait_bell(*d, {}, &got), time::seconds(5)));
   CHECK(got.has_value());
+  CHECK_EQ(d->rings(), 3u); // the status is the bytes read; the count is rings()
   // Nothing pending now: a wait is canceled by its token, not completed.
   io::cancel_source src;
   src.request_cancel();

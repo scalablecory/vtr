@@ -65,6 +65,7 @@ struct core {
   std::uint64_t served = 0;
   std::uint64_t totals = 0;                 // core 0: the counts received, its own included
   unsigned finals = 0;                      // core 0: final counts received
+  std::uint64_t bell_failures = 0;          // doorbell waits that failed (backed off)
   std::atomic<std::uint64_t> rings_sent{0}; // doorbell rings aimed at this core
 };
 
@@ -97,7 +98,7 @@ void send(group& g, std::size_t to, message m) {
 
 // The core's message loop: drain, or announce sleep, look again, and wait for the doorbell.
 // Returns when the core is to stop (and, on core 0, when every core's final count is in).
-task<void> pump(group& g, core& c, io::cancel_source& local_stop) {
+task<void> pump(group& g, core& c, exec::executor& ex, io::cancel_source& local_stop) {
   bool stopping = false;
   for (;;) {
     auto take = [&](message&& m) noexcept {
@@ -121,8 +122,19 @@ task<void> pump(group& g, core& c, io::cancel_source& local_stop) {
     if (n)
       continue;
     c.flag.prepare_sleep();
-    if (c.inbox.drain(take) == 0)
-      (void)co_await c.bell.wait();
+    if (c.inbox.drain(take) == 0) {
+      // A wait that fails at once (the ring's slot table full, say) must not turn this
+      // loop into a spin that starves the core: back off 1 ms (the flag stays "sleeping",
+      // so producers still ring, and the next wait takes those rings); a backoff that
+      // cannot be timed (the timer heap full) yields instead, so the core's connections
+      // run and can release what was exhausted. Both are counted.
+      auto w = co_await c.bell.wait();
+      if (!w.status && w.status.error() != io::error::canceled) {
+        ++c.bell_failures;
+        if (!co_await ex.sleep_for(time::milliseconds(1)))
+          co_await ex.yield();
+      }
+    }
     c.flag.awake();
   }
 }
@@ -141,7 +153,7 @@ task<void> core_main(group& g, core& c, exec::executor& ex, uring::tcp_listener&
                      core_server& s) {
   ex.spawn(
       http::serve(l, ex, ex, s.conn_pool, s.resp_pool, s.h, s.cfg, s.stats, 64, s.stop.token()));
-  co_await pump(g, c, s.stop);
+  co_await pump(g, c, ex, s.stop);
   // Its final count to core 0 (core 0 has its own). Connections end on the stop and are
   // drained by run_core.
   if (c.index != 0)

@@ -120,6 +120,13 @@ Separate library; nothing else depends on it except Linux composition roots.
   `uring_bench`, debug build on a loaded machine, so only the ratio means anything): the
   notification comes late there, and each owned write waits for it. Over a real NIC it
   may pay for large sends; measured on a quiet machine with phase 8's carried list.
+  **Hazard (phase 7 review): a zero-copy send cannot be canceled while the peer does not
+  read.** The kernel's notification comes only when the queued bytes leave the socket, so
+  a canceled or timed-out zero-copy `write_owned` (and `close()` of its socket) stays
+  pending until the peer reads or closes: a deadline does not bound it. Ordinary sends
+  complete 0 ms after the cancel. The fix (the ring keeps the lease until the
+  notification and completes the caller at the first completion) is on phase 8's
+  carried list; until then do not enable zero copy toward untrusted peers.
 - Batching: SQEs prepared during a loop pass go to the kernel in one `io_uring_enter`
   (the ring flushes in `poll`/`wait`, or when the SQ is full); there is no other policy.
 - Cross-core wakeups use an eventfd `doorbell`, not `IORING_OP_MSG_RING`: any thread can

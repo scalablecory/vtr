@@ -170,8 +170,9 @@ struct ring_slots {
 } // namespace detail
 
 // A ring with room for `MaxOps` operations in flight (the completion queue is sized to
-// twice that: an operation and its cancel. A linked send and shutdown has two CQEs, so a
-// ring full of them, all canceled, can exceed it; the kernel then keeps the excess
+// twice that: an operation and its cancel. A linked send and shutdown, and a zero-copy
+// send (its completion and its notification), have two CQEs, so a ring full of them, all
+// canceled, can exceed it; the kernel then keeps the excess
 // (IORING_FEAT_NODROP, required) and the next enter posts it). A submission past MaxOps
 // fails with no_buffer_space.
 template <std::size_t MaxOps = 1024>

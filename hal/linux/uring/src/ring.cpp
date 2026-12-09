@@ -98,7 +98,8 @@ io::result<void> ring::init(unsigned entries) noexcept {
   for (std::uint32_t flags : attempts) {
     std::memset(&p, 0, sizeof p);
     p.flags = flags | IORING_SETUP_SUBMIT_ALL;
-    // Twice the operations that can be in flight (with cancels; linked pairs can exceed it,
+    // Twice the operations that can be in flight (with cancels; linked pairs and zero-copy
+    // sends can exceed it,
     // see sized_ring), and never fewer than the submission queue (the kernel refuses a
     // smaller CQ).
     p.cq_entries =

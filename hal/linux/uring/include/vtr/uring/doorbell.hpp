@@ -16,6 +16,8 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <vtr/uring/net.hpp>
 
 namespace vtr::uring {
@@ -28,10 +30,17 @@ public:
   // Any thread, any time (one write(2)).
   void ring() noexcept;
   // The owning core: completes once the doorbell has rung since the last wait (status: the
-  // count of rings, consumed). The doorbell must not move while a wait is pending (the
-  // count is read into it); a canceled wait completes with error::canceled.
+  // bytes read, 8; the count of rings, consumed, is then rings()). The doorbell must not
+  // move while a wait is pending (the count is read into it); a canceled wait completes
+  // with error::canceled.
   io::slot_awaiter<read_ops> wait(io::cancel_token t = {}) noexcept {
     return {h_.owner(), vtr::lease::borrow(buf_), h_.fd(), t};
+  }
+  // The rings the last completed wait consumed.
+  [[nodiscard]] std::uint64_t rings() const noexcept {
+    std::uint64_t n = 0;
+    std::memcpy(&n, buf_.data(), sizeof n);
+    return n;
   }
   [[nodiscard]] bool valid() const noexcept { return h_.valid(); }
 
