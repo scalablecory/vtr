@@ -100,12 +100,14 @@ CMake presets, one per profile:
 ```sh
 cmake --preset linux-gcc  && cmake --build --preset linux-gcc  && ctest --preset linux-gcc
 cmake --preset kvm-x86_64 && cmake --build --preset kvm-x86_64 && ctest --preset kvm-x86_64
+cmake --preset qemu-aarch64 && cmake --build --preset qemu-aarch64 && ctest --preset qemu-aarch64
 ```
 
 A hosted preset (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`, `linux-fuzz`,
 `linux-coverage`)
 produces ordinary executables and tests; `kvm-x86_64` produces bootable UEFI images and runs
-them under QEMU/KVM. Toolchains: GCC 14 and Clang 20 on Linux; Clang 20 for native images
+them under QEMU/KVM, and `qemu-aarch64` does the same for AArch64 on QEMU's `virt` machine
+(TCG, AAVMF). Toolchains: GCC 14 and Clang 20 on Linux; Clang 20 for native images
 (see [design/decisions](design/decisions/README.md)). The language baseline is C++23;
 C++26 facilities and C++ modules are not assumed. `tools/ci.sh all` runs every CI stage.
 

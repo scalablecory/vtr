@@ -14,10 +14,12 @@ takes about 11 ms.
 - `include/vtr/platform/platform.hpp`: the machine services under their platform names
   (clock, idle source, interrupt sink and MSI messages, MMIO mapping, identity DMA, PCI
   port config access, serial console, from `hal/x86_64`), the memory provider and heap
-  size, boot information and timing, `finish()`.
+  size, boot information and timing, `finish()`. The arch-neutral names a portable
+  composition uses (`clock`, `entropy`, `interrupt_lines`, `mmio`, `config_access` and
+  `pci_config()`, `disable_interrupts()`; decision 0036) are aliases of the x86 ones.
 - `src/entry.cpp`: `efi_main`, the boot order, the memory provider and heap, `finish()`.
-- `src/runtime.cpp`: `memcpy` and the other C functions, coroutine frame pools,
-  `vtr_panic_handler`, `std::terminate`.
+- `../uefi-common/src/runtime.cpp` (shared with `aarch64-uefi`): `memcpy` and the other C
+  functions, coroutine frame pools, `vtr_panic_handler`, `std::terminate`.
 - `demo/tick_demo.cpp`: timer ticks plus a self-IPI interrupt handoff (`tick_demo_qemu`).
 - `demo/fault_demo.cpp`: exception reporting (`fault_demo_qemu`).
 - `smoke/boot_smoke.cpp`: the phase 0 do-nothing image.
@@ -53,7 +55,7 @@ the hardware phases). Exceptions print the vector and registers, then panic: the
 
 Once the CPU tables are loaded the image leaves the firmware's stack for its own
 (`main_stack_bytes`, 256 KiB, with a guard page; `hal/x86_64`). The page permissions come
-from the image's sections (`linker.ld`: `__text_start`, `__rodata_start`, `__data_start`,
+from the image's sections (`tools/image-builder/uefi.ld`: `__text_start`, `__rodata_start`, `__data_start`,
 passed to `x86_64::setup_cpu`), and the firmware's runtime-services code stays executable
 for ResetSystem.
 
@@ -87,11 +89,16 @@ bytewise memcmp. ns per call:
 
 | Size | memcpy | was | memmove backward | was | memcmp (equal) | was |
 |---|---|---|---|---|---|---|
-| 8 B | 3.5 | 12.8 | 4.6 | 63.2 | 2.8 | 5.7 |
-| 64 B | 5.3 | 12.8 | 6.4 | 83.3 | 3.9 | 7.3 |
-| 256 B | 9.6 | 16.8 | 11.8 | 150.8 | 7.1 | 35.7 |
-| 1500 B | 32.8 | 33.3 | 54.4 | 598.8 | 55.3 | 267.2 |
-| 64 KiB | 2937 | 2940 | 2555 | 24008 | 338 | 2111 |
+| 8 B | 3.5 | 12.8 | 4.6 | 63.2 | 3.2 | 7.8 |
+| 64 B | 5.3 | 12.8 | 6.4 | 83.3 | 7.5 | 47.7 |
+| 256 B | 9.6 | 16.8 | 11.8 | 150.8 | 32.2 | 144.5 |
+| 1500 B | 32.8 | 33.3 | 54.4 | 598.8 | 131.4 | 779.8 |
+| 64 KiB | 2937 | 2940 | 2555 | 24008 | 5435 | 33974 |
+
+The memcmp column was re-measured on 2026-12-09 (load average 2.3): the first run compared
+buffers the copies before it had changed, so past the first size both versions stopped
+at the first difference (64 KiB in 338 ns). The benchmark now refills them before each
+size.
 
 rep movsb has a fixed start-up cost (about 13 ns), so copies under 512 bytes go a word at a
 time; backward rep movsb is microcoded and an order of magnitude slower than a word loop.

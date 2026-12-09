@@ -35,6 +35,8 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 LOGS = os.path.join(ROOT, 'build', 'logs')
 SOURCE_DIRS = ('libraries/', 'hal/', 'platforms/', 'tools/', 'examples/', 'tests/')
 TIDY_DIRS = ('libraries/', 'hal/')
+# Source prefixes compiled only by another preset, and that preset (for clang-tidy).
+TIDY_CROSS = {'hal/aarch64/src/': 'qemu-aarch64'}
 
 ERROR_RX = re.compile(r'(\berror:|undefined reference|undefined symbol|^CMake Error)')
 NOISE_RX = re.compile(r'(required from|In instantiation of|In file included from|'
@@ -373,16 +375,22 @@ def cmd_lint(args):
         report(st == 0, 'format (%d files)' % len(files), secs, log, excerpt)
     ok &= st == 0
 
-    units = tidy_units(files)
-    if units:
-        if not ensure_configured('linux-clang'):
+    all_units = tidy_units(files)
+    # Sources that compile only for another architecture are checked against that
+    # architecture's compile database (they hold its inline assembly).
+    groups = {}
+    for u in all_units:
+        preset = next((p for pre, p in TIDY_CROSS.items() if u.startswith(pre)), 'linux-clang')
+        groups.setdefault(preset, []).append(u)
+    for preset, units in sorted(groups.items()):
+        if not ensure_configured(preset):
             return 1
         # The compile commands of a target never built name a module map (@...modmap) that
         # does not exist yet, and clang-tidy fails on them: build first (cheap when current).
-        if not build('linux-clang', []):
+        if not build(preset, []):
             return 1
-        log = log_path('lint-tidy')
-        st, out, secs = run(['clang-tidy-20', '-p', 'build/linux-clang', '--quiet'] + units, log)
+        log = log_path('lint-tidy' if preset == 'linux-clang' else 'lint-tidy-' + preset)
+        st, out, secs = run(['clang-tidy-20', '-p', 'build/' + preset, '--quiet'] + units, log)
         warn = re.compile(r'^(\S+:\d+:\d+): (warning|error): (.*)$')
         hits, seen = [], set()
         for line in out.splitlines():
@@ -392,7 +400,8 @@ def cmd_lint(args):
                 hits.append(os.path.relpath(m.group(1), ROOT) + ': ' + m.group(3))
         failed = st != 0 or bool(hits)
         excerpt = hits[:15] + (['(%d more)' % (len(hits) - 15)] if len(hits) > 15 else [])
-        report(not failed, 'tidy (%d translation units)' % len(units), secs, log,
+        report(not failed, 'tidy %s(%d translation units)' % (
+            '' if preset == 'linux-clang' else preset + ' ', len(units)), secs, log,
                excerpt or out.splitlines()[-10:])
         ok &= not failed
     return 0 if ok else 1
@@ -477,7 +486,10 @@ def cmd_gate(args):
     presets = args.presets
     if presets is None:
         # A platform's tests boot images; its parts' host tests are in hal/ (decision 0025).
-        presets = 'kvm-x86_64' if cdir.startswith('platforms/') else 'linux-gcc,linux-clang,linux-asan'
+        if cdir.startswith('platforms/'):
+            presets = 'qemu-aarch64' if 'aarch64' in cdir else 'kvm-x86_64'
+        else:
+            presets = 'linux-gcc,linux-clang,linux-asan'
     # Format first: a gate that fails only on formatting is rerun whole (review 2026-12-09).
     lint = argparse.Namespace(files=[], all=False, base=args.base, fix=not args.no_fix)
     lint_ok = cmd_lint(lint) == 0
@@ -518,7 +530,9 @@ def cmd_gate(args):
     if name in hosted_components() or not cdir.startswith(('libraries/', 'hal/')):
         print('[skip] freestanding link probe: %s is not a portable or driver component' % name)
     else:
+        # Both freestanding architectures (decision 0036).
         ok &= build('kvm-x86_64', ['freestanding_link_probe'])
+        ok &= build('qemu-aarch64', ['freestanding_link_probe'])
     ok &= lint_ok
     ok &= gate_script('deps', ['tools/ci.sh', 'deps'])
     # The release check CI runs (benchmark, example, fuzz target for untrusted input, README
@@ -644,7 +658,8 @@ def main():
     g = sub.add_parser('gate', help='every new-library gate for one component')
     g.add_argument('component', help='directory name: tcp, async-io, virtio')
     g.add_argument('--presets', default=None,
-                   help='default linux-gcc,linux-clang,linux-asan; kvm-x86_64 for a platform')
+                   help='default linux-gcc,linux-clang,linux-asan; kvm-x86_64 or qemu-aarch64 '
+                        'for a platform')
     g.add_argument('--base', help='lint files changed since this commit')
     g.add_argument('--no-fix', action='store_true',
                    help='check formatting without rewriting files (CI)')

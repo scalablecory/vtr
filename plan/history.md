@@ -8,6 +8,15 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phase 8 (from 2026-12-09)
+
+- Phase 8 started (the owner's 2026-12-09 delegation: execute through M5). The second
+  architecture: `devicetree`, `hal/aarch64`, `platforms/aarch64-uefi`, the shared UEFI
+  runtime and image tools, and the arch-neutral platform names (decision 0036, which also
+  settles the driver structure). The M1 application builds unchanged for AArch64 and
+  passes its QEMU and interop tests there (preset `qemu-aarch64`). GICv3, ACPI on Arm and
+  an entropy fallback moved to phase 13b.
+
 ## After M2 (2026-12-09)
 
 - The review of the code and of sessions S4 to S6

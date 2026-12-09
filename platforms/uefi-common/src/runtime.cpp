@@ -1,4 +1,7 @@
-// Freestanding C/C++ runtime support the compiler and the libraries require.
+// Freestanding C/C++ runtime support the compiler and the libraries require, shared by
+// the UEFI platforms (x86_64-uefi, aarch64-uefi): the default coroutine frame allocator,
+// the C memory functions, and the panic handler. Each platform compiles it against its
+// own <vtr/platform/platform.hpp>.
 #include <cstddef>
 #include <cstdint>
 #include <new>
@@ -40,13 +43,17 @@ frame_counters default_frames() noexcept {
 
 extern "C" {
 
-// Measured by runtime_bench (README "Benchmarks"): rep movsb costs about 13 ns to start, so
-// copies under 512 bytes go a word at a time; backward rep movsb (std) is microcoded and
-// ten times slower than a backward word loop at every size; a bytewise memcmp is two to
-// six times slower than comparing words.
+// Measured on x86-64 by runtime_bench (platforms/x86_64-uefi README "Benchmarks"): rep
+// movsb costs about 13 ns to start, so copies under 512 bytes go a word at a time;
+// backward rep movsb (std) is microcoded and ten times slower than a backward word loop
+// at every size; a bytewise memcmp is two to six times slower than comparing words. On
+// AArch64 every size goes a word at a time (unmeasured; SCTLR.A is off, so unaligned
+// words are allowed on normal memory).
 namespace {
 using u64a = std::uint64_t __attribute__((may_alias, aligned(1)));
+#if defined(__x86_64__)
 constexpr std::size_t rep_movsb_min = 512;
+#endif
 
 __attribute__((no_builtin)) void copy_forward_words(unsigned char* d, const unsigned char* s,
                                                     std::size_t n) {
@@ -59,11 +66,13 @@ __attribute__((no_builtin)) void copy_forward_words(unsigned char* d, const unsi
 
 __attribute__((no_builtin)) void* memcpy(void* d, const void* s, std::size_t n) {
   void* r = d;
-  if (n < rep_movsb_min) {
-    copy_forward_words(static_cast<unsigned char*>(d), static_cast<const unsigned char*>(s), n);
+#if defined(__x86_64__)
+  if (n >= rep_movsb_min) {
+    asm volatile("rep movsb" : "+D"(d), "+S"(s), "+c"(n) : : "memory");
     return r;
   }
-  asm volatile("rep movsb" : "+D"(d), "+S"(s), "+c"(n) : : "memory");
+#endif
+  copy_forward_words(static_cast<unsigned char*>(d), static_cast<const unsigned char*>(s), n);
   return r;
 }
 __attribute__((no_builtin)) void* memmove(void* d, const void* s, std::size_t n) {
@@ -86,7 +95,16 @@ __attribute__((no_builtin)) void* memmove(void* d, const void* s, std::size_t n)
 }
 __attribute__((no_builtin)) void* memset(void* d, int v, std::size_t n) {
   void* r = d;
+#if defined(__x86_64__)
   asm volatile("rep stosb" : "+D"(d), "+c"(n) : "a"(v) : "memory");
+#else
+  auto* p = static_cast<unsigned char*>(d);
+  const std::uint64_t w = 0x0101010101010101ull * static_cast<unsigned char>(v);
+  for (; n >= 8; p += 8, n -= 8)
+    *reinterpret_cast<u64a*>(p) = w;
+  for (; n; --n)
+    *p++ = static_cast<unsigned char>(v);
+#endif
   return r;
 }
 __attribute__((no_builtin)) int memcmp(const void* a, const void* b, std::size_t n) {
@@ -130,7 +148,7 @@ int __cxa_atexit(void (*)(void*), void*, void*) { return 0; }
 [[noreturn]] void __cxa_pure_virtual() { vtr_panic_handler("pure virtual call", "", 0); }
 
 [[noreturn]] void vtr_panic_handler(const char* message, const char* file, unsigned line) noexcept {
-  vtr::platform::cpu::cli();
+  vtr::platform::disable_interrupts();
   vtr::platform::print("\nvtr panic: %s (%s:%u)\n", message, file, line);
   vtr::platform::finish(1);
 }

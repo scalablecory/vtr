@@ -17,7 +17,7 @@ closed; a first cut may be needed earlier.
 | Coroutine ABI and frame policy | 1 (first cut), 2 (freestanding) |
 | Timer architecture | 1 (interface), 2 (implementation) |
 | Runtime scheduling | 2 (single core), 7 (multicore) |
-| Platform abstraction | 3 (first cut), 8 (final) |
+| Platform abstraction (closed by decision 0036, 2026-12-09) | 3 (first cut), 8 (final) |
 | Shared-state and reclamation policy | 7 |
 | Locality policy | 7, revisited in 15 |
 | IPv4 path MTU: discovery pulled forward into 6c (decided by the owner, 2026-12-07) | 6c |
@@ -32,7 +32,7 @@ closed; a first cut may be needed earlier.
 | Storage model | 12 |
 | Deployment and operations | 12 |
 | First physical NICs (`e1000e` and `igb` on QEMU, verified on a real NIC in 15) | 13b |
-| Driver structure (layers, bus and device concepts, resource ownership), part of the platform abstraction | 8 |
+| Driver structure (layers, bus and device concepts, resource ownership), part of the platform abstraction (closed by decision 0036, 2026-12-09) | 8 |
 | Device firmware the images load (Wi-Fi, Bluetooth, VL805, RP1) | 15 |
 | Repository areas and the compile-time HAL boundary | 7 |
 | Write options (flush, shutdown) in the I/O contract | 7 |

@@ -10,7 +10,8 @@ Everything up to phase 12 runs on QEMU; real machines come after and never block
 | Platform | Runs on | Phase |
 |---|---|---|
 | [`x86_64-uefi`](x86_64-uefi/README.md): M1 target, x86-64 UEFI | QEMU | 3, 6 |
-| `arm-qemu` (AArch64 `virt`) | QEMU | 8 |
+| [`aarch64-uefi`](aarch64-uefi/README.md): AArch64 UEFI, QEMU `virt` (the M1 app runs) | QEMU | 8 |
+| `uefi-common`: the runtime both UEFI platforms link (not a component) | | 8 |
 | Constrained Cortex-M profile | QEMU | 8 |
 | `hyperv`, `aws`, `azure` | External hosts | 13 |
 | `x86-uefi` on bare metal | Hardware | 14 |

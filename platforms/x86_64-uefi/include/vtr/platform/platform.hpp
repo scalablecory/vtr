@@ -52,6 +52,16 @@ using x86_64::map_firmware;
 using x86_64::page_uncached;
 } // namespace detail
 
+// --- the arch-neutral names (decision 0036): what a composition that runs on every
+// platform uses; aarch64-uefi gives the same names its own types --------------------------
+using clock = tsc_clock;
+using entropy = cpu_entropy;
+using interrupt_lines = apic_lines;
+using mmio = uncached_mmio;
+using config_access = port_config_access;
+inline config_access pci_config() noexcept { return {}; }
+inline void disable_interrupts() noexcept { cpu::cli(); }
+
 // --- memory --------------------------------------------------------------------------------
 // Physical memory left after the platform heap: for buffer pools and DMA rings. Every
 // conventional region above 1 MiB, the largest memory_regions_max of them, largest first;

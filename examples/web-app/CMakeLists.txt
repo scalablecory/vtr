@@ -3,27 +3,29 @@ if(VTR_FREESTANDING)
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
   # The shipped image serves the greeting only; web_app_uefi_test adds the test services
   # (TCP discard and chargen, /stats) that the composition tests and measurements use.
-  set(uefi_deps x86_64-uefi http mdns dhcp netstack virtio telemetry executor pools pci)
+  # The platform of the build tree's architecture (x86_64-uefi or aarch64-uefi): uefi.cpp
+  # uses only the arch-neutral platform names.
+  set(uefi_deps ${VTR_PLATFORM} http mdns dhcp netstack virtio telemetry executor pools pci)
   vtr_uefi_image(NAME web_app_uefi SOURCES uefi.cpp DEPS ${uefi_deps})
   vtr_uefi_image(NAME web_app_uefi_test SOURCES uefi.cpp DEPS ${uefi_deps})
   target_compile_definitions(web_app_uefi_test PRIVATE VTR_WEB_APP_TEST_SERVICES)
   if(VTR_BUILD_TESTS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME m1_uefi COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
-      uefi $<TARGET_FILE_DIR:web_app_uefi_test>/web_app_uefi_test.img)
+      uefi $<TARGET_FILE_DIR:web_app_uefi_test>/web_app_uefi_test.img --arch ${VTR_UEFI_ARCH})
     set_tests_properties(m1_uefi PROPERTIES LABELS "netns;m1;qemu" TIMEOUT 180)
     # The shipped image boots, takes a lease and answers HTTP and mDNS, and serves no test
     # service.
     add_test(NAME m1_uefi_shipped COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
-      uefi $<TARGET_FILE_DIR:web_app_uefi>/web_app_uefi.img --shipped)
+      uefi $<TARGET_FILE_DIR:web_app_uefi>/web_app_uefi.img --shipped --arch ${VTR_UEFI_ARCH})
     set_tests_properties(m1_uefi_shipped PROPERTIES LABELS "netns;m1;qemu" TIMEOUT 180)
     # An idle image takes no timer wakeups beyond protocol timers and its 30 s counter dump.
     add_test(NAME m1_uefi_idle COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
-      uefi $<TARGET_FILE_DIR:web_app_uefi>/web_app_uefi.img --idle)
+      uefi $<TARGET_FILE_DIR:web_app_uefi>/web_app_uefi.img --idle --arch ${VTR_UEFI_ARCH})
     set_tests_properties(m1_uefi_idle PROPERTIES LABELS "netns;m1;qemu" TIMEOUT 180)
     # Interoperability and impairment (udhcpd, Avahi, wrk, Linux TCP options, tc netem).
     add_test(NAME interop_uefi COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py
-      uefi $<TARGET_FILE_DIR:web_app_uefi_test>/web_app_uefi_test.img --netem)
+      uefi $<TARGET_FILE_DIR:web_app_uefi_test>/web_app_uefi_test.img --netem --arch ${VTR_UEFI_ARCH})
     set_tests_properties(interop_uefi PROPERTIES LABELS "netns;m1;qemu;interop" TIMEOUT 600)
     # M1 footprint gate: the bootable image carries no io_uring code and, as shipped, no
     # test service (the counters still go to the serial console every 30 s).

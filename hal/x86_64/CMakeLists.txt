@@ -3,7 +3,7 @@ project(vtr-x86-64 VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 set(x86_64_deps core random time executor async-io buffer pci machine)
-if(VTR_FREESTANDING)
+if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_library(NAME x86_64 KIND machine DEPS ${x86_64_deps}
     SOURCES src/machine.cpp src/isr.cpp src/console.cpp src/entropy.cpp)
   set_source_files_properties(src/isr.cpp PROPERTIES COMPILE_OPTIONS -mgeneral-regs-only)

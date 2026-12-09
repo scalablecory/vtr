@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Convert a static-PIE x86-64 ELF into a PE32+ EFI application (decision 0006).
+"""Convert a static-PIE x86-64 or AArch64 ELF into a PE32+ EFI application (decision 0006).
 
 Each PT_LOAD segment becomes one PE section at the same RVA (the linker script places the
-first segment at 0x1000 so RVA 0 is free for the PE headers). R_X86_64_RELATIVE relocations
-become IMAGE_REL_BASED_DIR64 base relocations; any other dynamic relocation is an error.
+first segment at 0x1000 so RVA 0 is free for the PE headers). R_X86_64_RELATIVE and
+R_AARCH64_RELATIVE relocations become IMAGE_REL_BASED_DIR64 base relocations; any other
+dynamic relocation is an error.
 """
 import struct
 import sys
@@ -15,6 +16,9 @@ FILE_ALIGN = 0x200
 PT_LOAD = 1
 SHT_RELA = 4
 R_X86_64_RELATIVE = 8
+R_AARCH64_RELATIVE = 1027
+# ELF machine -> (PE machine, the RELATIVE relocation type)
+MACHINES = {62: (0x8664, R_X86_64_RELATIVE), 183: (0xAA64, R_AARCH64_RELATIVE)}
 
 
 def align(v, a):
@@ -27,8 +31,9 @@ def main(src, dst, subsystem=10):
         sys.exit('elf2efi: not a little-endian ELF64 file')
     (e_type, e_machine, _, e_entry, e_phoff, e_shoff, _, _, e_phentsize, e_phnum,
      e_shentsize, e_shnum, e_shstrndx) = struct.unpack_from('<HHIQQQIHHHHHH', elf, 16)
-    if e_machine != 62:
-        sys.exit('elf2efi: not x86-64')
+    if e_machine not in MACHINES:
+        sys.exit('elf2efi: not x86-64 or AArch64')
+    pe_machine, relative = MACHINES[e_machine]
     if e_type != 3:
         sys.exit('elf2efi: expected a position-independent (ET_DYN) executable')
 
@@ -56,7 +61,7 @@ def main(src, dst, subsystem=10):
             continue
         for off in range(sh_offset, sh_offset + sh_size, 24):
             r_offset, r_info, r_addend = struct.unpack_from('<QQq', elf, off)
-            if (r_info & 0xffffffff) != R_X86_64_RELATIVE:
+            if (r_info & 0xffffffff) != relative:
                 sys.exit('elf2efi: unsupported relocation type %d at %#x' % (r_info & 0xffffffff, r_offset))
             struct.pack_into('<Q', image, r_offset, IMAGE_BASE + r_addend)
             relocs.append(r_offset)
@@ -120,7 +125,7 @@ def main(src, dst, subsystem=10):
     off = 0x40
     out[off:off + 4] = b'PE\0\0'
     off += 4
-    struct.pack_into('<HHIIIHH', out, off, 0x8664, nsec, 0, 0, 0, 240, 0x0022)
+    struct.pack_into('<HHIIIHH', out, off, pe_machine, nsec, 0, 0, 0, 240, 0x0022)
     off += 20
     data_dirs = [(0, 0)] * 16
     if reloc:

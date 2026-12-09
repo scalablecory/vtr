@@ -1,0 +1,179 @@
+// The AArch64 machine backend (decisions 0025, 0036): EL1 setup (exception vectors, the
+// MMU with identity page tables), the GICv2 interrupt controller with GICv2m MSI frames,
+// the generic timer's virtual counter and timer, FEAT_RNG entropy, the PL011 console,
+// PSCI power control, MMIO mappings and PCI configuration through ECAM. It runs on one
+// core at EL1, after the firmware has handed the machine over; a composition root
+// (platforms/aarch64-uefi) reads the device tree and calls setup with what it found.
+#pragma once
+
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+#include <vtr/aarch64/cpu.hpp>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/core/panic.hpp>
+#include <vtr/exec/interrupt.hpp>
+#include <vtr/io/concepts.hpp>
+#include <vtr/machine/machine.hpp>
+#include <vtr/pci/pci.hpp>
+#include <vtr/random/hardware.hpp>
+#include <vtr/time/time.hpp>
+
+namespace vtr::aarch64 {
+
+// --- what the firmware's description gives the machine ------------------------------------
+struct machine_description {
+  std::uint64_t uart = 0;           // PL011 registers
+  std::uint64_t gicd = 0, gicc = 0; // GICv2 distributor and CPU interface
+  std::uint64_t v2m = 0;            // GICv2m MSI frame (0: none, no MSIs)
+  unsigned timer_ppi = 27;          // the virtual timer's interrupt ID (PPI 11 + 16)
+  bool psci_hvc = true;             // PSCI conduit: HVC, else SMC
+  bool psci = false;                // PSCI present
+};
+
+// --- serial console (PL011) -----------------------------------------------------------------
+// Until console_init, output goes nowhere.
+void console_init(std::uint64_t pl011) noexcept;
+void write(const char* s, std::size_t n) noexcept;
+void write(const char* s) noexcept;
+// printf subset (vtr/core/printf.hpp).
+void print(const char* fmt, ...) noexcept __attribute__((format(printf, 1, 2)));
+void vprint(const char* fmt, va_list ap) noexcept;
+std::size_t format(char* out, std::size_t n, const char* fmt, ...) noexcept
+    __attribute__((format(printf, 3, 4)));
+std::size_t vformat(char* out, std::size_t n, const char* fmt, va_list ap) noexcept;
+struct serial_console {
+  void write(std::string_view s) noexcept { aarch64::write(s.data(), s.size()); }
+};
+static_assert(machine::console<serial_console>);
+
+// --- time ----------------------------------------------------------------------------------
+// The generic timer's virtual counter (CNTVCT_EL0, CNTFRQ_EL0 ticks a second). Instant 0 is
+// count 0 (power-on under QEMU and KVM).
+struct counter_clock {
+  [[nodiscard]] time::instant now() const noexcept;
+};
+static_assert(time::clock<counter_clock>);
+std::uint64_t counter_hz() noexcept;
+std::uint64_t counter_to_ns(std::uint64_t ticks) noexcept;
+// Reads CNTFRQ_EL0 (the firmware sets it); panics outside 1 kHz to 10 GHz.
+void init_counter() noexcept;
+
+// --- entropy -------------------------------------------------------------------------------
+// FEAT_RNG: RNDRRS as the seed instruction (reseeded before each read), RNDR as the
+// DRBG; the health checks are random::hardware_source's (decision 0021). Without
+// FEAT_RNG fill() fails and compositions stop (QEMU: `-cpu max` has it; cortex-a76 does
+// not).
+struct arm_rng {
+  static bool has_seed() noexcept { return cpu::has_rndr(); }
+  static bool has_rand() noexcept { return cpu::has_rndr(); }
+  static bool seed(std::uint64_t& v) noexcept { return cpu::rndrrs(v); }
+  static bool rand(std::uint64_t& v) noexcept { return cpu::rndr(v); }
+  static void pause() noexcept { asm volatile("yield"); }
+};
+using cpu_entropy = random::hardware_source<arm_rng>;
+static_assert(random::entropy_source<cpu_entropy>);
+
+// --- machine setup -------------------------------------------------------------------------
+struct image_layout {
+  std::uint64_t text_start = 0, rodata_start = 0, data_start = 0, end = 0;
+};
+// Before setup, for each RAM region of the firmware's memory map (every type that is
+// memory, the firmware's own included: the image still runs on its stack): maps it
+// normal write-back, read-write, no-execute. False past max_mapped_ram or when the page
+// table pool runs out (the caller panics).
+bool map_ram(std::uint64_t start, std::uint64_t pages) noexcept;
+// After ExitBootServices, with interrupts masked: installs the exception vectors, maps the
+// image's text read-execute and its rodata read-only (the rest stays read-write,
+// no-execute), unmaps the main stack's guard page, maps the description's device
+// registers, and switches to these identity tables (4 KiB granule, 48-bit addresses;
+// anything not mapped faults, address 0 included). Then initializes the GIC (every SPI
+// masked), the virtual timer (masked) and the v2m frame's lines. Panics if the
+// description lacks the GIC, the CPU lacks the 4 KiB granule, or the counter frequency is
+// out of range.
+void setup(const machine_description& m, const image_layout& image) noexcept;
+// Addresses the page tables can map: below 2^48, and RAM below 512 GiB.
+inline constexpr std::uint64_t max_mapped_ram = std::uint64_t{512} << 30;
+// Leaves the firmware's stack: from here the image runs at EL1 on SP_EL0 (the main stack,
+// main_stack_bytes, with an unmapped guard page below it) and takes exceptions on SP_EL1
+// (a 16 KiB stack of their own). Calls fn(arg), which must not return.
+[[noreturn]] void run_on_main_stack(void (*fn)(void*), void* arg) noexcept;
+
+// --- stacks --------------------------------------------------------------------------------
+inline constexpr std::size_t main_stack_bytes = 256 * 1024;
+inline constexpr std::size_t exception_stack_bytes = 16 * 1024;
+
+// --- interrupts ----------------------------------------------------------------------------
+// Line L of the interrupt sink is v2m SPI base + L (edge-triggered, routed to this core).
+inline constexpr unsigned msi_lines = 64;
+void set_interrupt_sink(exec::interrupt_source* sink) noexcept;
+using msi_message = machine::msi_message;
+// The message that raises `line`: a write of the SPI number to the v2m frame's
+// MSI_SETSPI_NS. {0, 0} without a v2m frame or for a line past what the frame offers.
+msi_message msi_for_line(unsigned line) noexcept;
+struct gic_lines {
+  [[nodiscard]] unsigned lines() const noexcept;
+  [[nodiscard]] msi_message message_for(unsigned line) const noexcept { return msi_for_line(line); }
+  void set_sink(exec::interrupt_source* s) noexcept { set_interrupt_sink(s); }
+};
+static_assert(machine::interrupt_lines<gic_lines, exec::interrupt_source>);
+// Raises `line` through the distributor (GICD_SGIR cannot target an SPI; this sets the
+// SPI pending, GICD_ISPENDR): the same path a device MSI takes after the frame.
+void self_interrupt(unsigned line) noexcept;
+struct interrupt_counts {
+  std::uint64_t timer = 0, device = 0, spurious = 0;
+};
+interrupt_counts interrupts_taken() noexcept;
+
+// The blocking event source for the run loop: arms the virtual timer at the deadline and
+// waits for an interrupt (WFI). Returns at once if a device line is already pending.
+class idle_source {
+public:
+  bool poll() noexcept { return false; }
+  void wait(time::instant deadline) noexcept;
+};
+static_assert(io::blocking_event_source<idle_source>);
+
+// --- memory and devices --------------------------------------------------------------------
+// Ensures [phys, phys+size) is mapped as device memory (nGnRE, no-execute) and returns its
+// identity address; nullptr for a range overlapping RAM (mapping it twice with different
+// attributes is not allowed) or past what the page tables cover.
+volatile void* map_mmio(std::uint64_t phys, std::uint64_t size) noexcept;
+struct device_mmio {
+  volatile void* operator()(std::uint64_t phys, std::uint64_t size) const noexcept {
+    return map_mmio(phys, size);
+  }
+};
+static_assert(machine::mmio_mapper<device_mmio>);
+// Identity DMA. Assumes cache-coherent DMA: true for QEMU's virtio devices; recorded in
+// decision 0036 as a hardware assumption (a non-coherent SoC needs cache maintenance).
+struct identity_dma {
+  static constexpr bool coherent = true;
+  device_address map(const lease& l) noexcept {
+    return device_address{reinterpret_cast<std::uint64_t>(l.bytes().data())};
+  }
+  void unmap(const lease&) noexcept {}
+  static std::uint64_t address_of(const void* p) noexcept {
+    return reinterpret_cast<std::uint64_t>(p);
+  }
+};
+static_assert(machine::dma_mapper<identity_dma>);
+
+// --- power ---------------------------------------------------------------------------------
+// PSCI SYSTEM_OFF (0x84000008) through the conduit the description named; returns only
+// if PSCI is absent or refused.
+void system_off() noexcept;
+// Arm semihosting SYS_EXIT_EXTENDED with `status` as the exit code (QEMU with
+// -semihosting exits with it). Without semihosting the HLT traps; the trap is caught and
+// this returns.
+void semihosting_exit(std::uint32_t status) noexcept;
+
+// --- diagnostics ---------------------------------------------------------------------------
+// The exception taken, for fatal_exception and the tests.
+struct exception_frame {
+  std::uint64_t x[31];
+  std::uint64_t sp, elr, spsr, esr, far;
+};
+
+} // namespace vtr::aarch64

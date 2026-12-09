@@ -12,7 +12,7 @@ extern "C" {
 using init_fn = void (*)();
 extern init_fn __init_array_start[];
 extern init_fn __init_array_end[];
-extern char __text_start[], __rodata_start[], __data_start[]; // linker.ld
+extern char __text_start[], __rodata_start[], __data_start[]; // tools/image-builder/uefi.ld
 }
 
 namespace vtr::platform::detail {

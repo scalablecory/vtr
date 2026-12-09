@@ -1,0 +1,86 @@
+// The AArch64 UEFI platform (decisions 0018, 0036): the composition root for no-OS images
+// on QEMU's virt machine (AAVMF firmware). It takes the firmware handoff, reads the device
+// tree the firmware publishes, exits boot services (hal/uefi), sets up the machine
+// (hal/aarch64: exception vectors, identity page tables, GICv2 with v2m MSIs, the generic
+// timer, the PL011 console) and the memory map, then calls the application's
+// `vtr::platform::app_main`. One core, interrupts handled by `exec::interrupt_source`.
+// Compositions that run on every platform use the arch-neutral names at the end.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <vtr/aarch64/aarch64.hpp>
+#include <vtr/allocators/provider.hpp>
+#include <vtr/pci/pci.hpp>
+
+namespace vtr::platform {
+
+// --- the machine (hal/aarch64) --------------------------------------------------------------
+namespace cpu = aarch64::cpu;
+using aarch64::counter_clock;
+using aarch64::counter_hz;
+using aarch64::cpu_entropy;
+using aarch64::device_mmio;
+using aarch64::format;
+using aarch64::gic_lines;
+using aarch64::identity_dma;
+using aarch64::idle_source;
+using aarch64::main_stack_bytes;
+using aarch64::map_mmio;
+using aarch64::msi_for_line;
+using aarch64::msi_lines;
+using aarch64::msi_message;
+using aarch64::print;
+using aarch64::self_interrupt;
+using aarch64::serial_console;
+using aarch64::set_interrupt_sink;
+using aarch64::vformat;
+using aarch64::vprint;
+using aarch64::write;
+
+// --- memory --------------------------------------------------------------------------------
+// Physical memory left after the platform heap, as on x86_64-uefi: every conventional
+// region, the largest memory_regions_max of them, largest first.
+inline constexpr std::size_t memory_regions_max = 32;
+using memory_provider = alloc::region_provider<memory_regions_max>;
+memory_provider& memory() noexcept;
+// Bytes of the platform heap; 16 MiB unless the composition defines its own.
+extern const std::size_t heap_bytes;
+struct frame_counters {
+  std::size_t allocations = 0, fallbacks = 0, in_use = 0, largest = 0;
+};
+frame_counters default_frames() noexcept;
+
+// --- boot information ----------------------------------------------------------------------
+struct boot_info {
+  std::uint64_t dtb = 0; // the device tree the firmware published
+  std::uint64_t conventional_bytes = 0;
+  unsigned memory_regions = 0;
+  unsigned memory_map_allocations = 0;
+  unsigned cpus = 0;                     // CPU nodes in the device tree
+  std::uint64_t ecam = 0, ecam_size = 0; // the PCIe host bridge's configuration window
+  // Counter values (CNTVCT_EL0) at each stage.
+  std::uint64_t counter_entry = 0, counter_exit_boot = 0, counter_ready = 0;
+};
+const boot_info& info() noexcept;
+void print_boot_timing() noexcept;
+
+// --- end of run ----------------------------------------------------------------------------
+// Signals the result to a QEMU test harness (semihosting exit status 33 for 0, 35
+// otherwise, the statuses x86_64-uefi's isa-debug-exit gives; skipped without
+// semihosting) and powers off through PSCI SYSTEM_OFF.
+[[noreturn]] void finish(int status) noexcept;
+int app_main() noexcept;
+
+// --- the arch-neutral names (decision 0036) ------------------------------------------------
+using clock = counter_clock;
+using entropy = cpu_entropy;
+using interrupt_lines = gic_lines;
+using mmio = device_mmio;
+using config_access = pci::ecam_access;
+// ECAM over the device tree's host bridge, mapped on first use; reads all ones (no
+// devices) if there is none or it cannot be mapped.
+config_access pci_config() noexcept;
+inline void disable_interrupts() noexcept { cpu::irq_disable(); }
+
+} // namespace vtr::platform

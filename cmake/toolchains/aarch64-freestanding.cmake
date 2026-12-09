@@ -1,0 +1,23 @@
+# Freestanding AArch64 profile (decisions 0006, 0036): ELF objects with the aarch64
+# libstdc++ 13 headers (Ubuntu's g++-aarch64-linux-gnu) in freestanding mode, linked as a
+# static PIE and converted to PE32+ for UEFI (AAVMF on QEMU's virt machine).
+# -mno-outline-atomics: Clang otherwise calls libgcc's __aarch64_* helpers, which a
+# freestanding image does not have. No -mgeneral-regs-only: the exception entry saves the
+# SIMD registers, so handlers are ordinary code.
+set(CMAKE_SYSTEM_NAME Generic)
+set(CMAKE_SYSTEM_PROCESSOR aarch64)
+set(CMAKE_CXX_COMPILER /usr/bin/clang++-20)
+set(CMAKE_C_COMPILER /usr/bin/clang-20)
+set(CMAKE_ASM_COMPILER /usr/bin/clang-20)
+set(CMAKE_CXX_COMPILER_TARGET aarch64-linux-gnu)
+set(CMAKE_C_COMPILER_TARGET aarch64-linux-gnu)
+set(CMAKE_ASM_COMPILER_TARGET aarch64-linux-gnu)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+set(CMAKE_AR /usr/bin/llvm-ar-20)
+set(CMAKE_RANLIB /usr/bin/llvm-ranlib-20)
+set(VTR_FREESTANDING ON CACHE BOOL "" FORCE)
+set(VTR_LINKER /usr/bin/ld.lld-20 CACHE FILEPATH "")
+set(_f "-ffreestanding -fno-exceptions -fno-rtti -fPIE -fno-stack-protector -fno-threadsafe-statics -fno-asynchronous-unwind-tables -mno-outline-atomics")
+set(CMAKE_CXX_FLAGS_INIT "${_f}")
+set(CMAKE_C_FLAGS_INIT "${_f}")
+set(CMAKE_EXE_LINKER_FLAGS_INIT "-nostdlib -static-pie -fuse-ld=lld")

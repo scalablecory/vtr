@@ -71,7 +71,7 @@ It prints one line per step and keeps artifacts in `build/lab/<time>/`:
 - QEMU option ROM: `romfile=` on the virtio-net device saves about 3 s of boot
   (`tools/test-runner/qemu_run.py` sets it).
 - A freestanding link error (`undefined symbol: memchr`) means the platform runtime lacks
-  a function the library needs: add it to `platforms/x86_64-uefi/src/runtime.cpp`.
+  a function the library needs: add it to `platforms/uefi-common/src/runtime.cpp`.
   `freestanding_link_probe` catches these per library.
 
 - Lab, soak and QEMU runs are long: start them in the background and act on the

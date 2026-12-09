@@ -1,0 +1,89 @@
+# aarch64
+
+Status: experimental (0.1.0). Decision 0036 (platform abstraction, AArch64).
+
+The AArch64 machine backend: what the no-OS image needs from the CPU once UEFI has handed
+the machine over, on QEMU's `virt` machine (GICv2 with the v2m MSI frame, PL011, the
+generic timer). `platforms/aarch64-uefi` is the composition root that calls it. The
+counterpart of `hal/x86_64`; arch-neutral pieces both use are in `core` (`printf.hpp`),
+`time` (`tick_scale`), `pci` (`ecam_access`) and `devicetree`.
+
+- `include/vtr/aarch64/aarch64.hpp`: `setup(machine_description, image_layout)` (own
+  identity page tables, vectors, GIC, timer), `map_ram`, `run_on_main_stack`; the
+  generic-timer clock (`counter_clock`, `init_counter`); the interrupt sink, v2m MSI
+  messages (`msi_for_line`), `gic_lines`, `self_interrupt`, the idle source; `map_mmio`,
+  `device_mmio`, `identity_dma`; FEAT_RNG entropy (`arm_rng`, `cpu_entropy`); the PL011
+  console (`print`, `format`, `serial_console`); `system_off` (PSCI) and
+  `semihosting_exit`.
+- `include/vtr/aarch64/cpu.hpp`: instruction wrappers (system registers, barriers, `wfi`,
+  interrupt masking, the virtual counter and timer, `RNDR`/`RNDRRS`).
+- Pure logic, compiled and tested on any host (no AArch64 instruction):
+  `page_tables.hpp` (identity map: 4 KiB granule, four levels, blocks split on demand,
+  MAIR layout compatible with EDK2's), `gicv2.hpp` (distributor, CPU interface, v2m frame
+  over a `regs` bus), `pl011.hpp` (UART over a `regs` bus; a transmit wait is bounded and
+  counted).
+
+The freestanding build (`qemu-aarch64` preset) compiles all of it with `src/`
+(vectors, exception dispatch, translation switch, console). A hosted build compiles only
+the headers, for `aarch64_drivers_test`, the benchmark and the example
+(`examples/page_tables_example.cpp`: builds an image's map and prints its translations).
+
+Untrusted input: none (CPU and device registers; the device tree is validated by `devicetree`)
+Footprint gate: `a64_footprint`
+
+## Ownership, interrupts, allocation
+
+After `setup` this owns the translation tables, the vectors, the GIC, the virtual timer
+and the UART. Translation tables come from a fixed pool of 64 in `.bss`; RAM regions are
+mapped write-back and no-execute up to `max_mapped_ram` (512 GiB), the image's text
+read-execute and rodata read-only, nothing at address 0. `map_mmio` maps device-nGnRE
+pages on demand and returns nullptr for an empty, wrapping or out-of-range request, a
+range overlapping RAM, or an exhausted pool. The switch from the firmware's tables happens
+with the MMU briefly off, so no instruction is fetched under a half-written
+configuration. DMA is identity mapped and assumed cache-coherent (true for QEMU's virtio;
+recorded for phase 15). Interrupt handlers acknowledge, mask the timer or mark an
+`interrupt_source` line, and return; the executor does the work in task context. Nothing
+allocates.
+
+Code runs on SP_EL0: `main_stack_bytes` (256 KiB) in `.bss` with an unmapped guard page
+below it. Exceptions run on SP_EL1 (16 KiB), so an overflow into the guard is reported as
+`vtr: stack overflow (main stack, 256 KiB)`. Exception entry saves the general, SIMD and
+floating-point registers, so handlers are ordinary code (no `-mgeneral-regs-only`). A
+synchronous exception prints its kind (null pointer dereference, write to a read-only
+page, execution of a no-execute page, stack overflow, undefined instruction), the
+syndrome and the registers, then panics.
+
+## Known hazards
+
+- The exception stack has no guard page: a fault inside the exception path that recurses
+  corrupts `.bss`. The handlers only print and panic.
+- Without FEAT_RNG `cpu_entropy` fails and a composition stops at start-up (no fallback
+  to virtio-rng or EFI_RNG_PROTOCOL yet; decision 0036's open items).
+
+## Not supported
+
+More than one core, EL2 entry, GICv3 and the ITS, ACPI on Arm, non-coherent DMA, an IOMMU
+(SMMU), big-endian, a 16 or 64 KiB granule, power management beyond SYSTEM_OFF.
+
+## Verification
+
+- Host tests: `aarch64_drivers_test` (page-table mapping, block splitting, permissions and
+  lookup; GICv2 initialization, enable, pending, acknowledge and end against a simulated
+  distributor and CPU interface; the v2m frame probe; PL011 transmit, a full FIFO bounded
+  and counted).
+- Booted through `platforms/aarch64-uefi` (`qemu-aarch64` preset, TCG): `a64_boot_smoke_qemu`,
+  `a64_tick_demo_qemu` (timer interrupts, GIC-raised lines handed to a task, entropy), the
+  five fault images (`a64_null_deref_qemu`, `a64_write_text_qemu`, `a64_exec_data_qemu`,
+  `a64_stack_overflow_qemu`, `a64_undefined_qemu`), and the M1 tests `m1_uefi`,
+  `m1_uefi_shipped`, `m1_uefi_idle`, `interop_uefi` (virtio-net MSI-X through v2m).
+
+## Benchmarks
+
+2026-12-09, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads), clang 20 optimized
+(linux-clang), pinned to CPU 2, median of 5 runs, load average about 1.3, three runs
+(`aarch64_bench`; host arithmetic, no AArch64 instruction):
+
+| Benchmark | ns/op |
+|---|---|
+| identity map of 4 GiB RAM with the image split into pages | 4302 to 4366 |
+| lookup through four levels | 2.05 to 2.21 |

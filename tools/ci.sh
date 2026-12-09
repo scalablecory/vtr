@@ -50,8 +50,9 @@ stage_build_test() {
 }
 
 stage_release() {
-  # Footprint gates are looked up in every configured preset (the image's in kvm-x86_64).
-  for p in linux-gcc kvm-x86_64; do
+  # Footprint gates are looked up in every configured preset (the images' in kvm-x86_64
+  # and qemu-aarch64).
+  for p in linux-gcc kvm-x86_64 qemu-aarch64; do
     [ -f "build/$p/CTestTestfile.cmake" ] || cmake --preset "$p" >/dev/null
   done
   python3 tools/check-release/check_release.py build/linux-gcc
@@ -96,8 +97,13 @@ stage_format() {
 
 stage_tidy() {
   [ -f build/linux-clang/compile_commands.json ] || cmake --preset linux-clang >/dev/null
-  sources | grep -E '\.cpp$' | grep -E '^(libraries|hal)/' |
+  sources | grep -E '\.cpp$' | grep -E '^(libraries|hal)/' | grep -v '^hal/aarch64/src/' |
     xargs -P8 -n4 clang-tidy-20 -p build/linux-clang --quiet
+  # AArch64-only sources against the AArch64 compile database (TIDY_CROSS in check.py).
+  [ -f build/qemu-aarch64/compile_commands.json ] || cmake --preset qemu-aarch64 >/dev/null
+  cmake --build --preset qemu-aarch64 >/dev/null
+  sources | grep -E '^hal/aarch64/src/.*\.cpp$' |
+    xargs -n4 clang-tidy-20 -p build/qemu-aarch64 --quiet
 }
 
 stage_fuzz() {
@@ -165,7 +171,7 @@ case "${1:-all}" in
   fuzz) run_stage fuzz stage_fuzz ;;
   boot-netns) run_stage boot-netns stage_boot_netns ;;
   all)
-    for p in linux-gcc linux-clang linux-asan linux-tsan linux-fma linux-aarch64 kvm-x86_64; do
+    for p in linux-gcc linux-clang linux-asan linux-tsan linux-fma linux-aarch64 kvm-x86_64 qemu-aarch64; do
       run_stage "build-test $p" stage_build_test $p
     done
     run_stage deps stage_deps

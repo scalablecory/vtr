@@ -67,9 +67,11 @@ void fill(std::size_t n) {
 } // namespace
 
 int vtr::platform::app_main() noexcept {
-  fill(sizeof a);
   static constexpr std::size_t sizes[] = {8, 32, 64, 256, 511, 512, 1500, 4096, 65536};
   for (std::size_t n : sizes) {
+    // The copies below change a and b; memcmp must see equal buffers (a full scan). Before
+    // 2026-12-09 only the first size did: later memcmp rows stopped at the first byte.
+    fill(sizeof a);
     row("memcmp", n, ps_per_call([n] { (void)cmp_runtime(a, b, n); }, n),
         ps_per_call([n] { (void)cmp_old(a, b, n); }, n));
     row("memmove backward", n, ps_per_call([n] { move_runtime(a + 8, a, n); }, n),

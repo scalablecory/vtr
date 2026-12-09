@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Boot a UEFI image under QEMU/KVM and assert on its serial output.
+"""Boot a UEFI image under QEMU (x86-64 under KVM, AArch64 virt under TCG) and assert on
+its serial output.
 
-Exit protocol: the guest writes a byte v to the isa-debug-exit port 0xf4 and QEMU exits
-with status (v << 1) | 1. vtr images write 0x10 for success (status 33) and 0x11 for failure
-(status 35). Any other status, a timeout, or a missing --expect pattern fails the run.
+Exit protocol: on x86-64 the guest writes a byte v to the isa-debug-exit port 0xf4 and
+QEMU exits with status (v << 1) | 1. vtr images write 0x10 for success (status 33) and
+0x11 for failure (status 35). On AArch64 the guest exits through semihosting with the same
+statuses. Any other status, a timeout, or a missing --expect pattern fails the run.
 """
 import argparse
 import os
@@ -17,10 +19,18 @@ import time
 
 OVMF_CODE = '/usr/share/OVMF/OVMF_CODE_4M.fd'
 OVMF_VARS = '/usr/share/OVMF/OVMF_VARS_4M.fd'
+AAVMF_CODE = '/usr/share/AAVMF/AAVMF_CODE.fd'
+AAVMF_VARS = '/usr/share/AAVMF/AAVMF_VARS.fd'
 SUCCESS = 33
 
 
-def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'):
+def vars_template(arch):
+    return AAVMF_VARS if arch == 'aarch64' else OVMF_VARS
+
+
+def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host', arch='x86_64'):
+    if arch == 'aarch64':
+        return qemu_command_aarch64(image, vars_copy, netdev, mac, memory)
     # cpu 'host' runs under KVM; 'max' runs QEMU's TCG emulator with every feature it models
     # (RDSEED, for instance, which some hosts lack). TCG is much slower.
     accel = 'kvm' if cpu == 'host' else 'tcg'
@@ -40,17 +50,40 @@ def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'
     return cmd
 
 
+def qemu_command_aarch64(image, vars_copy, netdev, mac, memory):
+    # QEMU's virt machine under TCG (the host is x86-64), AAVMF firmware. acpi=off: the
+    # firmware then publishes the device tree the platform reads; gic-version=2: the
+    # platform drives a GICv2 with v2m MSIs. -cpu max has FEAT_RNG (the entropy source).
+    # Semihosting carries the exit status (the platform's finish), as isa-debug-exit does
+    # on x86: status 33 for success, 35 for failure.
+    cmd = ['qemu-system-aarch64', '-machine', 'virt,acpi=off,gic-version=2', '-cpu', 'max',
+           '-smp', '1', '-m', str(memory), '-display', 'none', '-serial', 'stdio', '-no-reboot',
+           '-semihosting-config', 'enable=on,target=native',
+           '-drive', 'if=pflash,format=raw,readonly=on,file=' + AAVMF_CODE,
+           '-drive', 'if=pflash,format=raw,file=' + vars_copy,
+           '-drive', 'format=raw,file=' + image + ',if=none,id=esp',
+           '-device', 'virtio-blk-pci,drive=esp,bootindex=0']
+    if netdev:
+        cmd += ['-netdev', netdev,
+                '-device', 'virtio-net-pci,netdev=n0,disable-legacy=on,romfile=,mac=' +
+                (mac or '52:54:00:12:34:56')]
+    else:
+        cmd += ['-nic', 'none']
+    return cmd
+
+
 class Guest:
     """A running QEMU guest whose serial output is collected in the background."""
 
-    def __init__(self, image, netdev=None, mac=None, echo=True, cpu='host'):
+    def __init__(self, image, netdev=None, mac=None, echo=True, cpu='host', arch='x86_64'):
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
         vars_copy = os.path.join(self.tmp, 'vars.fd')
-        shutil.copy(OVMF_VARS, vars_copy)
+        shutil.copy(vars_template(arch), vars_copy)
         img_copy = os.path.join(self.tmp, 'esp.img')
         shutil.copy(image, img_copy)
         self.start = time.monotonic()
-        self.proc = subprocess.Popen(qemu_command(img_copy, vars_copy, netdev, mac, cpu=cpu),
+        self.proc = subprocess.Popen(qemu_command(img_copy, vars_copy, netdev, mac, cpu=cpu,
+                                                  arch=arch),
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT)
         self.output = ''
@@ -105,8 +138,9 @@ def main():
     ap.add_argument('--netdev')
     ap.add_argument('--expect-status', type=int, default=SUCCESS)
     ap.add_argument('--cpu', default='host', help="'host' (KVM) or a TCG model such as 'max'")
+    ap.add_argument('--arch', default='x86_64', choices=['x86_64', 'aarch64'])
     args = ap.parse_args()
-    g = Guest(args.image, args.netdev, cpu=args.cpu)
+    g = Guest(args.image, args.netdev, cpu=args.cpu, arch=args.arch)
     try:
         status = g.wait_exit(args.timeout)
         g.reader.join(2)

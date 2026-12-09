@@ -1,5 +1,6 @@
-// Composition root: bootable x86-64 UEFI image. The platform hands over the machine; this
-// file finds the virtio-net device on PCI, wires its MSI-X interrupt to the executor's
+// Composition root: bootable UEFI image, x86-64 (x86_64-uefi) or AArch64 (aarch64-uefi),
+// through the platforms' arch-neutral names (decision 0036). The platform hands over the machine;
+// this file finds the virtio-net device on PCI, wires its MSI-X interrupt to the executor's
 // interrupt source, and runs the native stack, DHCP client and the same app as the Linux
 // compositions. Diagnostics go to the serial console.
 #include "app.hpp"
@@ -175,21 +176,21 @@ struct found_device {
 
 int vtr::platform::app_main() noexcept {
   platform::print_boot_timing();
-  platform::cpu_entropy entropy;
+  platform::entropy entropy;
   if (!random::seed_from(entropy, root_rng)) {
-    platform::print("no working entropy source (RDSEED/RDRAND)\n");
+    platform::print("no working entropy source (RDSEED/RDRAND, RNDR)\n");
     return 1;
   }
-  platform::tsc_clock clock;
+  platform::clock clock;
   exec::fixed_executor<web_app::executor_timers> ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   // The machine services through their HAL concepts (decision 0025).
-  platform::apic_lines lines;
+  platform::interrupt_lines lines;
   lines.set_sink(&irq);
 
-  platform::port_config_access cfg;
+  platform::config_access cfg = platform::pci_config();
   found_device nicdev;
-  pci::enumerate(cfg, [&](pci::device<platform::port_config_access>& d) {
+  pci::enumerate(cfg, [&](pci::device<platform::config_access>& d) {
     if (!nicdev.found && d.vendor() == virtio::pci_vendor &&
         (d.device_id() == virtio::pci_device_net_modern ||
          d.device_id() == virtio::pci_device_net_transitional)) {
@@ -200,9 +201,9 @@ int vtr::platform::app_main() noexcept {
     platform::print("no virtio-net device\n");
     return 1;
   }
-  pci::device<platform::port_config_access> pdev(cfg, nicdev.addr);
+  pci::device<platform::config_access> pdev(cfg, nicdev.addr);
   virtio::pci_transport transport;
-  if (!transport.probe(pdev, platform::uncached_mmio{})) {
+  if (!transport.probe(pdev, platform::mmio{})) {
     platform::print("virtio-net: no modern interface\n");
     return 1;
   }

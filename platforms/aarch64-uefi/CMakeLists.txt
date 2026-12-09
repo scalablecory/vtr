@@ -1,0 +1,52 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-aarch64-uefi VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
+
+# The composition root (decisions 0025, 0036): the machine is hal/aarch64, the firmware
+# hal/uefi, the description devicetree; this links them, owns efi_main, the memory
+# provider and heap, and the C/C++ runtime (shared with x86_64-uefi).
+if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+  include(${VTR_ROOT}/cmake/vtr-native.cmake)
+  set(runtime ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/runtime.cpp)
+  vtr_library(NAME aarch64-uefi KIND platform
+    DEPS core random time coro executor allocators buffer pci machine devicetree aarch64 uefi
+    SOURCES src/entry.cpp ${runtime})
+  set_source_files_properties(${runtime} PROPERTIES COMPILE_OPTIONS -fno-builtin)
+
+  vtr_uefi_image(NAME a64_boot_smoke SOURCES smoke/boot_smoke.cpp DEPS aarch64-uefi)
+  # Timeouts are the x86 ones; vtr_qemu_test triples them for TCG.
+  vtr_qemu_test(NAME a64_boot_smoke_qemu IMAGE a64_boot_smoke TIMEOUT 60
+    EXPECT "vtr: AArch64 UEFI platform .EL1." "vtr: counter [0-9]+ kHz" "boot smoke ok")
+  vtr_uefi_image(NAME a64_tick_demo SOURCES demo/tick_demo.cpp DEPS aarch64-uefi)
+  vtr_qemu_test(NAME a64_tick_demo_qemu IMAGE a64_tick_demo TIMEOUT 60
+    EXPECT "tick fast 5 at" "tick slow 2 at" "ticks done in" "boot: firmware"
+           "interrupt handoff: 10 of 10 delivered" "entropy ok")
+  # Each fault ends in a diagnosis and a panic, not a hang or a silent success.
+  foreach(fault IN ITEMS "1;null_deref;null pointer dereference"
+                         "2;write_text;write to a read-only page"
+                         "3;exec_data;execution of a no-execute page"
+                         "4;stack_overflow;stack overflow .main stack, 256 KiB."
+                         "5;undefined;undefined instruction")
+    list(GET fault 0 n)
+    list(GET fault 1 name)
+    list(GET fault 2 says)
+    vtr_uefi_image(NAME a64_${name}_demo SOURCES demo/fault_demo.cpp DEPS aarch64-uefi)
+    target_compile_definitions(a64_${name}_demo PRIVATE VTR_FAULT=${n})
+    vtr_qemu_test(NAME a64_${name}_qemu IMAGE a64_${name}_demo TIMEOUT 60
+      EXPECT "vtr: ${says}|vtr exception sync ${says}" "vtr panic: unhandled exception"
+      ARGS --expect-status 35)
+  endforeach()
+  # The shared runtime's word loops, timed and checked at every size and alignment.
+  vtr_uefi_image(NAME a64_runtime_bench SOURCES benchmarks/runtime_bench.cpp DEPS aarch64-uefi)
+  vtr_qemu_test(NAME a64_runtime_bench_qemu IMAGE a64_runtime_bench TIMEOUT 120
+    EXPECT "runtime bench ok")
+  # Footprint gate: an AArch64 image carries the AArch64 backend and none of the x86 one.
+  if(VTR_BUILD_TESTS)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME a64_footprint COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
+      $<TARGET_FILE:a64_boot_smoke> --forbid "vtr::x86_64::" --forbid "vtr::acpi::"
+      --require "vtr::aarch64::" --require "vtr::devicetree::" --require "vtr::platform::")
+    set_tests_properties(a64_footprint PROPERTIES LABELS "footprint")
+  endif()
+endif()
+# Host tests of the machine code are in hal/aarch64, of the tree reader in devicetree.

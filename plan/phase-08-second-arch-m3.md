@@ -138,7 +138,9 @@ From the 2026-12-09 review (`plan/reviews/2026-12-09-s4-s6.md`; ids are its find
 
 Driver foundations, before the AArch64 drivers are written. They come from the Raspberry
 Pi inventory (phase 13b) and serve every later driver:
-- [ ] Driver structure, part of this phase's platform-abstraction decision:
+- [x] (decision 0036; `pl011` and `gicv2` follow it over `regs`; the bus concepts and
+      resource values land with their first drivers in phase 13b) Driver structure, part
+      of this phase's platform-abstraction decision:
       - concept libraries for semantic contracts beside `libraries/platform/machine`;
         drivers named for the IP block in `hal/` (a PL011 does not know its board); SoC
         wiring in `hal/`; boards as composition roots in `platforms/`; protocols above a
@@ -170,12 +172,21 @@ Pi inventory (phase 13b) and serve every later driver:
       - it owns the cache maintenance a non-coherent device needs;
       - it owns how long the device address stays valid.
 
-- [ ] AArch64 on the QEMU `virt` machine: boot, device tree, GIC, generic timer, VirtIO.
+- [x] (`hal/aarch64` and `platforms/aarch64-uefi` 0.1.0, `devicetree` 0.1.0, decision
+      0036; the M1 application and its interop tests pass on `virt` under TCG, preset
+      `qemu-aarch64`; the C-PF2 assumptions are checked in the decision; partial: weak
+      ordering cannot be exercised on an x86-64 host, so the Arm cloud hosts of phase 14
+      run it; GICv3, ACPI on Arm and an entropy fallback moved to phase 13b)
+      AArch64 on the QEMU `virt` machine: boot, device tree, GIC, generic timer, VirtIO.
       Attention to weak memory ordering and page-size variation. Recorded assumptions to
       check there (review 2026-12-09, C-PF2): double FMA always present (the floating-point
       tests above), cache-line size, page size, and strong ordering assumed by code outside
       `sync`.
-- [ ] `arch-x86`, `arch-arm` and `device-tree` factored out of what phases 3 and 8 wrote.
+- [x] (as `hal/x86_64`, `hal/aarch64`, `libraries/platform/devicetree` and
+      `platforms/uefi-common`, with the shared console formatter, tick scaling and image
+      tools; both platforms have the guarded stack, fault stacks, page permissions and the
+      unmapped null page, each proved by a fault image)
+      `arch-x86`, `arch-arm` and `device-tree` factored out of what phases 3 and 8 wrote.
       The phase 6c platform hardening (own stack with guard, fault stacks, page
       permissions, unmapped null page) is part of the factored contract, so the second
       architecture gets it from the start.

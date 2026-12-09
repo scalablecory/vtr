@@ -4,13 +4,14 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 # The composition root (decision 0025): the machine is hal/x86_64, the firmware hal/uefi;
 # this links them, owns efi_main, the memory provider and heap, and the C/C++ runtime.
-if(VTR_FREESTANDING)
+if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
+  set(runtime ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/runtime.cpp)
   vtr_library(NAME x86_64-uefi KIND platform
     DEPS core random time coro executor allocators buffer pci acpi machine x86_64 uefi
-    SOURCES src/entry.cpp src/runtime.cpp)
+    SOURCES src/entry.cpp ${runtime})
   # The C runtime functions must not be turned back into calls to themselves.
-  set_source_files_properties(src/runtime.cpp PROPERTIES COMPILE_OPTIONS -fno-builtin)
+  set_source_files_properties(${runtime} PROPERTIES COMPILE_OPTIONS -fno-builtin)
 
   vtr_uefi_image(NAME boot_smoke SOURCES smoke/boot_smoke.cpp)
   vtr_qemu_test(NAME boot_smoke_qemu IMAGE boot_smoke EXPECT "vtr boot smoke: hello" TIMEOUT 60)

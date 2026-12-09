@@ -69,7 +69,7 @@ first is the subset needed for M1.
 | `mdns` | mDNS responder, later DNS-SD | 4, 9 |
 | `http` | HTTP/1.1, then HTTP/2 and HTTP/3, client and server | 5, 11 |
 | `ntp` | SNTP client and server on timebase's TAI time; full NTP later | 7, 13 |
-| `platform` | Composition root for bootable applications (today `platforms/x86_64-uefi`) | 3, 6 |
+| `platform` | Composition root for bootable applications (today `platforms/x86_64-uefi` and `platforms/aarch64-uefi`) | 3, 6 |
 | `telemetry` | Metrics, tracing, diagnostics | 6 |
 | `topology`, `topology-linux` | CPU, cache, NUMA and device topology discovery | 7 |
 | `machine` | Machine-service concepts a HAL backend implements (DMA, MMIO, interrupts, console) | 7 |

@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- The runtime moved to `platforms/uefi-common` (shared with `aarch64-uefi`) and the
+  linker script to `tools/image-builder/uefi.ld`; the platform header adds the
+  arch-neutral names of decision 0036. `runtime_bench` refills its buffers before each
+  size: memcmp's published numbers past 8 bytes measured an early exit (corrected:
+  about 6 times faster than bytewise at every size, not 2 to 6).
+
 - Firmware ranges above RAM and 4 GiB are mapped before runtime code is made executable
   (ResetSystem or the RSDP there faulted); a runtime range that cannot be mapped is a
   panic at boot. A firmware Stall that fails, or a TSC frequency neither reported nor

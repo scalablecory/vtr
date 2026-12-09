@@ -29,7 +29,12 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
+sys.path.insert(0, os.path.join(ROOT, 'tools', 'test-runner'))
 import netns  # noqa: E402
+import qemu_run  # noqa: E402
+
+# --arch aarch64 (uefi): the AArch64 image on QEMU's virt machine (TCG, AAVMF).
+ARCH = sys.argv[sys.argv.index('--arch') + 1] if '--arch' in sys.argv[3:] else 'x86_64'
 
 HOST_ADDR = '192.168.100.1'
 NAME = 'vtr'
@@ -134,7 +139,15 @@ def start(kind, target, out):
     tmp = tempfile.mkdtemp(prefix='vtr-interop-')
     vars_ = os.path.join(tmp, 'vars.fd')
     mon = os.path.join(tmp, 'monitor')
-    shutil.copy('/usr/share/OVMF/OVMF_VARS_4M.fd', vars_)
+    shutil.copy(qemu_run.vars_template(ARCH), vars_)
+    if ARCH == 'aarch64':
+        img = os.path.join(tmp, 'esp.img')
+        shutil.copy(target, img)
+        cmd = qemu_run.qemu_command(img, vars_,
+                                    netdev='tap,id=n0,ifname=tap0,script=no,downscript=no',
+                                    mac='02:76:74:72:00:02', arch='aarch64')
+        cmd += ['-monitor', 'unix:%s,server,nowait' % mon]
+        return subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT), mon
     cmd = ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host', '-m', '256',
            '-display', 'none', '-serial', 'stdio', '-no-reboot',
            '-drive', 'if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd',

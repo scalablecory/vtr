@@ -1,12 +1,17 @@
-// The few UEFI definitions vtr uses (UEFI 2.10). Function pointers use the Microsoft x64
-// calling convention.
+// The few UEFI definitions vtr uses (UEFI 2.10). Function pointers use the firmware's
+// calling convention: Microsoft x64 on x86-64, the standard AAPCS64 on AArch64 (UEFI
+// 2.10 2.3.6).
 #pragma once
 
 #include <cstdint>
 
 namespace vtr::uefi {
 
+#if defined(__x86_64__)
 #define VTR_EFIAPI __attribute__((ms_abi))
+#else
+#define VTR_EFIAPI
+#endif
 using status = std::uint64_t;
 inline constexpr status success = 0;
 inline constexpr status error_bit = 1ull << 63;
@@ -139,6 +144,18 @@ inline std::uint64_t find_rsdp(const system_table& st) noexcept {
     if (st.configuration[i].vendor == acpi20_table)
       rsdp = reinterpret_cast<std::uint64_t>(st.configuration[i].table);
   return rsdp;
+}
+
+// EFI_DTB_TABLE_GUID (UEFI 2.10 4.6.1.2): the flattened device tree a firmware for Arm
+// publishes (AAVMF does when the machine has no ACPI tables).
+inline constexpr guid dtb_table = {
+    0xb1b621d5, 0xf19c, 0x41a5, {0x83, 0x0b, 0xd9, 0x15, 0x2c, 0x69, 0xaa, 0xe0}};
+// The device tree from the configuration tables; 0 if the firmware publishes none.
+inline std::uint64_t find_dtb(const system_table& st) noexcept {
+  for (std::uint64_t i = 0; i < st.table_entries; ++i)
+    if (st.configuration[i].vendor == dtb_table)
+      return reinterpret_cast<std::uint64_t>(st.configuration[i].table);
+  return 0;
 }
 
 } // namespace vtr::uefi

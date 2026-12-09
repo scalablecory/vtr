@@ -19,20 +19,23 @@ only here.
 | `linux/` | `uring` (io_uring sockets, TAP), `random-linux` (getrandom), `allocators-hosted` (mmap), `topology-linux` (sysfs) | hosted |
 | `virtio/` | the virtio driver: PCI transport, feature negotiation, net | driver |
 | `x86_64/` | CPU setup, paging, x2APIC and MSI, interrupt entry, TSC clock, RDSEED/RDRAND, COM1, MMIO, PCI port access | machine |
-| `uefi/` | UEFI tables, ExitBootServices, the memory map, the RSDP, ConOut, reset | machine |
+| `aarch64/` | translation tables, vectors, GICv2 and v2m MSIs, generic timer, FEAT_RNG, PL011, PSCI and semihosting | machine |
+| `uefi/` | UEFI tables, ExitBootServices, the memory map, the RSDP and device tree, ConOut, reset | machine |
 
-`platforms/x86_64-uefi` composes `x86_64` and `uefi` into a bootable image.
+`platforms/x86_64-uefi` composes `x86_64` and `uefi` into a bootable image, and
+`platforms/aarch64-uefi` composes `aarch64` and `uefi` (decision 0036).
 
 Planned (phase numbers refer to [PLAN.md](../PLAN.md)):
 
 | Backend | Scope | Phase |
 |---|---|---|
-| `aarch64/` | CPU, paging, GIC, generic timer (reusing `uefi/`) | 8 |
+| `aarch64/` | GICv3 and ITS, ACPI on Arm, an entropy fallback (decision 0036's open items) | 13b |
+| `arm/` | IP-block drivers shared by Arm boards (`pl011`, `gicv2` move here from `aarch64/`) | 13b |
 | `virtio/` | later blk | 12 |
 | `nvme` | Controller, queues, namespaces (QEMU's emulated device first) | 12 |
 | `vmbus` | Hyper-V VMBus, NetVSC, StorVSC | 13 |
 | `ena`, `mana` | AWS and Azure accelerated NICs | 13 |
-| `aarch64/`, `rpi/`, `rp2350/`, `esp32/`, `hyperv/` | Second architecture and boards | 8, 14 |
+| `rpi/`, `rp2350/`, `esp32/`, `hyperv/` | Second architecture and boards | 8, 14 |
 | `ethernet` | Physical NICs, including GENET and RP1 | 14 |
 | `usb` | Host controllers and device classes, including LAN9514 | 14 |
 | `sd`, `flash` | SD/eMMC and raw flash | 14 |

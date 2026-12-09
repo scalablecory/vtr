@@ -117,11 +117,14 @@ appear (check-deps enforces it). Each has its own
 - GCC TSan binaries must run under `setarch -R` (high ASLR entropy); clang-20 TSan works as is.
 - UEFI builds (decision 0006): compile for `x86_64-linux-gnu` with `-ffreestanding` and the
   host libstdc++ 14 headers, link a static PIE with `ld.lld-20` and
-  `platforms/x86_64-uefi/linker.ld`, convert with `tools/image-builder/elf2efi.py`, and
+  `tools/image-builder/uefi.ld`, convert with `tools/image-builder/elf2efi.py`, and
   build the ESP with `tools/image-builder/mkesp.sh`. The Windows triple cannot use
   libstdc++ headers. Firmware entry points and calls need `__attribute__((ms_abi))`.
   Native code has no compiler-rt: avoid 128-bit division (`__udivti3`). Clang rejects
   libstdc++ headers under `-mgeneral-regs-only`, so the ISR file includes none.
+  AArch64 images (`cmake/toolchains/aarch64-freestanding.cmake`) compile for
+  `aarch64-linux-gnu` with the same headers, `-mno-outline-atomics` (no libgcc
+  `__aarch64_*` helpers), and save the SIMD registers on exception entry instead.
 - Boot under QEMU:
   ```sh
   qemu-system-x86_64 -machine q35,accel=kvm -cpu host -m 256 -display none -serial stdio \
@@ -130,6 +133,12 @@ appear (check-deps enforces it). Each has its own
     -device isa-debug-exit,iobase=0xf4,iosize=0x04
   ```
   Writing value `v` to port 0xf4 exits QEMU with status `(v << 1) | 1`; tests use this.
+  AArch64 (decision 0036): `tools/test-runner/qemu_run.py --arch aarch64 --image X.img`
+  builds the command (`-machine virt,acpi=off,gic-version=2 -cpu max`, AAVMF pflash,
+  `-semihosting-config enable=on,target=native`: the image exits with semihosting, 33
+  success and 35 failure as on x86). `-cpu max` is needed for FEAT_RNG. The ESP holds
+  `EFI/BOOT/BOOTAA64.EFI` (`mkesp.sh ... aarch64`). AAVMF grows QEMU's device tree past
+  its header's original size: read the size from the header.
 - Network tests run without root in `unshare -Urn`: create `tap0`, add an address and
   `ip route add 224.0.0.0/4 dev tap0` (needed for mDNS), run dnsmasq with
   `--user=root --group=root --port=0 --conf-file=/dev/null` and `LD_PRELOAD` of the
@@ -262,7 +271,9 @@ logs from `check.py` are in `build/logs/`, from `ci.sh` in `build/ci-logs/`.
 
 Presets: `linux-gcc` (debug), `linux-clang` (optimized), `linux-asan`, `linux-tsan`,
 `linux-fuzz` (libFuzzer), `linux-coverage` (`tools/coverage/coverage.py`), `kvm-x86_64`
-(bootable UEFI images and QEMU tests). Build output
+(bootable UEFI images and QEMU tests), `linux-aarch64` (hosted AArch64 under qemu-user),
+`qemu-aarch64` (bootable AArch64 UEFI images on QEMU `virt` under TCG; tests take
+`--arch aarch64`, timeouts are three times the x86 ones). Build output
 lands in `build/<preset>/vtr/<component>/`. Tests use the in-tree harness in `tools/testing`
 (`TEST_CASE`, `CHECK`, `CHECK_EQ`, `REQUIRE`, `SKIP`; a binary that runs no case fails). Network tests re-exec themselves under
 `unshare -Urn` via `tools/netns/netns.py`; dnsmasq there needs the `nosetgroups` preload

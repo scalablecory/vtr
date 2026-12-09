@@ -87,6 +87,7 @@ NAMESPACES = {
     'simulation': r'vtr::sim::', 'sync': r'vtr::sync::', 'tcp': r'vtr::tcp::',
     'telemetry': r'vtr::telemetry::', 'time': r'vtr::time::', 'udp': r'vtr::udp::',
     'uring': r'vtr::uring::', 'virtio': r'vtr::virtio::', 'x86_64-uefi': r'vtr::platform::',
+    'aarch64-uefi': r'vtr::platform::',
     'wide': r'vtr::wide::', 'fmath': r'vtr::fmath::', 'linalg': r'vtr::linalg::',
     'timebase': r'vtr::timebase::', 'robust': r'vtr::robust::',
     'estimation': r'vtr::estimation::', 'servo': r'vtr::servo::',
@@ -94,7 +95,7 @@ NAMESPACES = {
     'color': r'vtr::color::', 'ntp': r'vtr::ntp::', 'core-cache': r'vtr::core_cache::',
     'machine': r'vtr::machine::', 'topology': r'vtr::topology::', 'regs': r'vtr::regs::',
     'devicetree': r'vtr::devicetree::',
-    'uefi': r'vtr::uefi::', 'x86_64': r'vtr::x86_64::',
+    'uefi': r'vtr::uefi::', 'x86_64': r'vtr::x86_64::', 'aarch64': r'vtr::aarch64::',
 }
 # Implementation components that share their contract's namespace.
 SHARED = {'allocators-hosted': 'allocators', 'random-linux': 'random',

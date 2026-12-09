@@ -48,7 +48,16 @@ copied.
       controller), with the version recorded and the machine checks repeated.
 - [ ] A QEMU test harness for the AArch64 machines, as `check.py -p kvm-x86_64` does for
       x86-64: boot an image on `raspi3b`, `xlnx-zcu102` and `virt`, read the serial
-      log, exit with a status.
+      log, exit with a status. (`virt` under UEFI is done in phase 8: preset
+      `qemu-aarch64`, `qemu_run.py --arch aarch64`, semihosting exit.)
+- [ ] Open items of decision 0036, carried from phase 8 (the Arm cloud hosts of phase 14
+      need the first two):
+      - GICv3 with the ITS on `virt` (`gic-version=3`), beside GICv2 and v2m;
+      - ACPI on Arm (`virt` with `acpi=on`: MADT, GTDT, MCFG, SPCR) through `acpi`;
+      - an entropy fallback for cores without FEAT_RNG (virtio-rng, or EFI_RNG_PROTOCOL
+        before ExitBootServices);
+      - `pl011` and `gicv2` moved to their own components (`hal/arm/<block>`) when the
+        `raspi3b` platform becomes their second consumer.
 - [ ] A board validation image that prints:
       - board and SoC revision;
       - `CurrentEL`, `MPIDR_EL1`, `MIDR_EL1`, the `ID_AA64*` registers and `CNTFRQ_EL0`;
