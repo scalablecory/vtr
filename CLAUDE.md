@@ -16,7 +16,15 @@ ordering. `PLAN.md` is the index (status, ordering, milestones); work items live
 in `plan/rules.md`, and open decisions and risks in `plan/decisions-and-risks.md`. When
 work lands, tick its checkbox in the phase file and update the status row and "Last
 updated" date in `PLAN.md`; keep all of it consistent with `README.md` and the directory
-READMEs. The
+READMEs.
+
+Work the owner starts outside the roadmap runs on an **ad-hoc branch** with its own plan
+document, `plan/adhoc/<branch>.md`, and does not touch `PLAN.md` or the phase files; the
+process and the index of branches are in `plan/adhoc/README.md`. In such a branch, its
+plan document takes the place of the phase file (update it in the same commit as the
+work); the rules in `plan/rules.md` apply unchanged.
+
+The
 architecture proposal is imported as `design/architecture.md`. It is a draft; decision records in
 `design/decisions/` override it.
 
@@ -80,7 +88,7 @@ greeting and uptime) built three ways from the same source:
   first numbers and machine in its README.
 
 Library layout (decisions 0010, 0024, 0025): portable libraries in
-`libraries/<area>/<name>/`, the area being `core`, `io`, `net` or `platform`; anything
+`libraries/<area>/<name>/`, the area being `core`, `io`, `net`, `platform` or `time`; anything
 naming an OS, device, hypervisor or firmware API in `hal/` (`hal/linux/uring`,
 `hal/virtio`), the only place besides `platforms/` such headers or inline assembly may
 appear (check-deps enforces it). Each has its own

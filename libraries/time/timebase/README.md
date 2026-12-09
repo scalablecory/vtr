@@ -1,0 +1,81 @@
+# timebase
+
+Status: experimental (0.1.0). Decision 0032 (proposed).
+
+Exact time representation for the GPSDO and its NTP and PTP servers: device time,
+timescales, protocol formats and the maps between clock domains.
+
+- `instant.hpp`: `instant` (TAI as signed Q64.64 seconds since 1970-01-01, the PTP
+  epoch; 2^-64 s resolution) and `duration`; civil dates (`days_from_civil`,
+  `civil_from_days`).
+- `timescale.hpp`: `leap_table` (built in through 2017-01-01, TAI - UTC = 37 s; later
+  changes from GNSS or the IERS list with `add`, validated), UTC as POSIX seconds with a
+  flag for 23:59:60, `to_utc` / `to_tai`, `pending_at` (a leap second at the end of the
+  current UTC day: NTP's leap indicator, PTP's leap61/leap59); GPS, Galileo and BeiDou
+  week/time-of-week and the resolution of truncated week numbers.
+- `fixed.hpp`: the generic pieces protocol formats are built from (the formats
+  themselves belong to the `ntp` and `ptp` libraries): binary fixed point of any width
+  (`to_binary_fixed<F>`: NTP's 32.32 and 16.16 are F = 32 and 16 of seconds since its
+  epoch), decimal units with a binary remainder (`split_decimal`, `join_decimal`: PTP's
+  nanoseconds plus 2^-16 ns correction), scaled counts (`to_scaled`: PTP's
+  TimeInterval), and `unwrap` for truncated values about a pivot (NTP eras, GNSS week
+  rollovers).
+- `clock_map.hpp`: `counter_extender<Bits>` for wrapping hardware counters;
+  `counter_map` (counts to TAI with a Q0.128 period, inverse for scheduling, period
+  changes that keep time continuous: the NCO model); `rate_map` (TAI to TAI with a
+  fractional frequency offset, composable and invertible); `slew` (removing an offset at
+  a bounded rate, never stepping or going backwards).
+
+Conversions that cannot be exact round to nearest (ties away from zero) and say so in
+the header comments; the error bounds are tested.
+
+Example: `examples/gnss_to_utc.cpp` (a GPS week and time of week to TAI, a capture count
+to TAI and back, UTC and a civil date, and the pieces of the NTP and PTP formats).
+
+Untrusted input: none (values, not bytes; `leap_table::add` refuses an announced leap
+second that is malformed or out of order, and the GNSS message parsers that will supply
+one need their own fuzz targets)
+Footprint gate: `timebase_footprint`
+
+## Not supported
+UTC before 1972 (non-integer TAI - UTC); time zones; GLONASS time; the PTP Announce
+`currentUtcOffset` logic and NTP packet handling (protocols are out of scope here);
+smeared leap seconds (a `slew` can implement one).
+
+## Ownership, cancellation, allocation
+Values only; no allocation. A `leap_table` is 1 KiB (64 entries).
+
+## Limits and frames
+- `instant` range +/- 2.9e11 years.
+- `split_decimal` needs units_per_second * 2^sub_bits below 2^63 (1e9 * 2^16 fits);
+  `unwrap` takes 1 to 62 bits.
+- `counter_extender` is correct while consecutive readings differ by less than half a
+  wrap (a 32-bit counter at 240 MHz: 8.9 s).
+- `counter_map` period below 1 s per count (counters of 1 Hz and faster); its rounding
+  error is 2^-128 s per count plus 2^-65 s per conversion.
+- `leap_table` holds 64 changes.
+
+## Known hazards
+- **A stale leap table** gives UTC off by a second after an unannounced change. The table
+  must be fed from GNSS UTC parameters (which announce changes months ahead); the GPSDO
+  marks UTC as unverified when its table has not been confirmed recently.
+- **`unwrap` needs a pivot within half a wrap** of the true value (68 years for 32-bit
+  NTP seconds, 512 weeks for 10-bit GPS weeks): use a recent time (GNSS time, the
+  build date), never a default of zero.
+
+## Verification
+`tests/timebase_test.cpp` (`timebase_test`): civil dates against glibc `timegm`; the
+2016-12-31 leap second as 23:59:60 and the offsets around it; UTC round trips within 3 s
+of every leap second; leap table validation including a negative leap second (23:59:59
+skipped); GPS, Galileo and BeiDou epochs and week rollover resolution; `unwrap` at
+every width from 1 to 40 bits (50,000 cases) and its tie rule, including a 32-bit era
+boundary; binary fixed point rounding and round trips; decimal splits (nanoseconds and
+2^-16 ns) within 2^-17 ns with their carries, and scaled counts saturating;
+counter extension through 100,000 random steps; the 240 MHz counter map against exact
+rational arithmetic (within 2^-64 s) and its inverse; continuity across a period change
+and scheduling by inverse; rate map composition and inversion; slew monotonicity, rate
+and exact completion.
+
+## Performance
+`benchmarks/timebase_bench.cpp` (`timebase_bench`); numbers to be recorded on an idle
+machine.

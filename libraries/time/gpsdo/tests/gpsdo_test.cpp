@@ -1,0 +1,345 @@
+// The GPSDO's algorithms against its simulated twin (clocksim): lock from a cold start,
+// holdover and recovery, receivers with and without qErr, outliers, a GNSS step, the
+// OCXO-TCXO ensemble's fault attribution, and the steering ledger.
+#include <cmath>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+#include <vtr/clocksim/clocksim.hpp>
+#include <vtr/gpsdo/discipline.hpp>
+#include <vtr/gpsdo/ensemble.hpp>
+#include <vtr/gpsdo/pps.hpp>
+#include <vtr/servo/actuator.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr;
+using namespace vtr::gpsdo;
+
+namespace {
+
+constexpr std::uint64_t capture_hz = 240'000'000;
+
+// An OCXO of the class the profile targets (illustrative values, not a datasheet):
+// 3e-8 initial offset, a warm-up transient, 1e-15/s aging, 1e-12 white FM at 1 s, flicker
+// at 5e-13, and an EFC with 1e-7 pull over a 20-bit DAC and a little curvature.
+clocksim::oscillator_params ocxo_params() {
+  clocksim::oscillator_params p;
+  p.y0 = 3e-8;
+  p.drift = 1e-15;
+  p.noise = {0.0, 1e-24, 1e-30, 0.0};
+  p.flicker_fm = 5e-13;
+  p.warmup_amplitude = 2e-7;
+  p.warmup_time = 300.0;
+  p.efc1 = 1e-7;
+  p.efc2 = 5e-9;
+  p.code_min = 0;
+  p.code_max = (1 << 20) - 1;
+  return p;
+}
+
+// A navigation-class receiver (the first-target parts): 3 ns PPS noise after qErr, 8 ns
+// quantization, 50 ns calibrated delay.
+clocksim::receiver_params receiver_params(bool qerr) {
+  clocksim::receiver_params r;
+  r.clock_period = 8e-9;
+  r.clock_y = 1.3e-7;
+  r.noise = 3e-9;
+  r.bias = 50e-9;
+  r.qerr_noise = 0.5e-9;
+  r.reports_qerr = qerr;
+  return r;
+}
+
+discipline_config config(bool qerr) {
+  discipline_config c;
+  // The filter's model of the OCXO. Its flicker FM (5e-13) is not a finite-state process;
+  // a random-walk term of 1e-27 covers it near the loop time constant (tested: with the
+  // simulator's 1e-30 the CUSUM sees the model error as a step).
+  c.ocxo = {0.0, 1e-24, 1e-27, 1e-36}; // q3: the aging rate itself wanders slowly
+  const double q = 1.0 / static_cast<double>(capture_hz);
+  // Measurement noise: receiver noise, qErr error (or the whole sawtooth), capture.
+  c.measurement_variance = 9e-18 + (qerr ? 0.25e-18 : 64e-18 / 12) + q * q / 12;
+  c.tc_lock = 1000.0;
+  c.max_steer = 1e-7;
+  // Biases that do not average once locked: half a capture count, and without qErr half
+  // the receiver's 8 ns clock period (its sawtooth can hang).
+  c.monitor.bias_allowance = q / 2 + (qerr ? 0.0 : 4e-9);
+  return c;
+}
+
+// The whole device: oscillator, receiver, capture, disciplining, EFC actuation.
+struct twin {
+  clocksim::oscillator osc;
+  clocksim::gnss_receiver rx;
+  pps_phase<32> pps;
+  discipline disc;
+  servo::efc_model efc;
+  servo::sigma_delta<2> sd;
+  steering_ledger ledger;
+  double code = (1 << 19);    // mid-scale
+  double free_integral = 0.0; // the true EFC contribution, integrated (for the ledger test)
+  std::int64_t k = 0;
+  double extra_rx_error = 0.0; // test hooks: added to the next edge
+  double spike_every = 0.0;
+  bool qerr;
+  // The output PPS schedule is anchored at the first captured edge (pps_phase measures
+  // against it), so the truth is too: the oscillator's phase and the edge's own error
+  // at that capture.
+  bool anchored = false;
+  double anchor = 0.0;
+
+  twin(std::uint64_t seed, bool with_qerr, const discipline_config& c)
+      : osc(ocxo_params(), seed), rx(receiver_params(with_qerr), seed + 100),
+        pps(pps_config{capture_hz, 50e-9, 1e-4}), disc(c),
+        efc(0, (1 << 20) - 1, 0.8e-7), // the prior pull is 20% low
+        sd(0, (1 << 20) - 1, 16), qerr(with_qerr) {}
+
+  discipline_output step() {
+    // The DAC code for this second (dithered), the oscillator runs one second on it.
+    const auto request = static_cast<std::int64_t>(std::llround(code * 65536.0));
+    const double dac = static_cast<double>(sd.next(request));
+    osc.step(1.0, 25.0, dac);
+    free_integral += osc.efc_frequency(dac);
+    auto e = rx.pps(k);
+    e.error += extra_rx_error;
+    if (spike_every > 0 && k % static_cast<std::int64_t>(spike_every) == 0 && k > 0)
+      e.error += 1e-6;
+    phase_sample s;
+    if (e.valid) {
+      const auto raw = clocksim::capture_count(static_cast<double>(k) + e.error, osc.phase(),
+                                               static_cast<double>(capture_hz), 32);
+      s = pps.add(raw, k, qerr ? std::optional<double>(e.qerr) : std::nullopt);
+      if (!anchored) {
+        anchored = true;
+        anchor = osc.phase() + e.error;
+      }
+    }
+    const auto out = disc.update(s);
+    // Apply the requested change through the EFC model (its prior; a gain error only
+    // changes the loop bandwidth, and the measurements correct the rest).
+    const double gain = efc.gain_per_code(code);
+    double new_code = code + (gain != 0 ? out.request / gain : 0.0);
+    new_code = new_code < 0 ? 0 : (new_code > (1 << 20) - 1 ? (1 << 20) - 1 : new_code);
+    const double realized = efc.frequency(new_code) - efc.frequency(code);
+    disc.applied(realized);
+    ledger.record(disc.steering(), 1.0); // the total steering held for the next second
+    code = new_code;
+    ++k;
+    return out;
+  }
+  // The output PPS's true error against GNSS time (s).
+  double true_error() const { return osc.phase() - anchor + disc.output_offset(); }
+};
+
+double rms(const std::vector<double>& v) {
+  double s = 0;
+  for (const double x : v)
+    s += x * x;
+  return std::sqrt(s / static_cast<double>(v.size()));
+}
+
+} // namespace
+
+TEST_CASE("gpsdo: PPS captures become exact phase samples and bad numbering is refused") {
+  pps_phase<32> p(pps_config{capture_hz, 0.0, 1e-4});
+  // A clock 1e-6 fast: each GNSS second the counter advances 240 extra counts.
+  std::uint64_t raw = 4'000'000'000u;
+  auto s0 = p.add(raw, 100, std::nullopt);
+  CHECK(s0.valid);
+  CHECK(s0.phase == 0.0);
+  raw += 240'000'240;
+  auto s1 = p.add(raw & 0xffffffffu, 101, -2e-9); // across the 32-bit wrap
+  CHECK(s1.valid);
+  CHECK(std::fabs(s1.phase - (1e-6 - 2e-9)) < 1e-18);
+  // The same edge labelled with the wrong second is a whole second off: refused.
+  raw += 240'000'240;
+  CHECK(!p.add(raw & 0xffffffffu, 103, std::nullopt).valid);
+  CHECK(p.add(raw & 0xffffffffu, 102, std::nullopt).valid);
+  // Two hours without edges (hundreds of counter wraps): resolved from the seconds.
+  raw += 7200ull * 240'000'240;
+  const auto late = p.add(raw & 0xffffffffu, 7302, std::nullopt);
+  CHECK(late.valid);
+  CHECK(std::fabs(late.phase - 7202e-6) < 1e-15);
+  CHECK(std::fabs(p.quantization_variance() - 1.0 / (240e6 * 240e6 * 12)) < 1e-30);
+}
+
+TEST_CASE("gpsdo: the loop time constant is the GNSS / OCXO stability crossover") {
+  // 3 ns white PM (AVAR 3r / tau^2) against 1e-12 white FM (q1 / tau): equal at
+  // tau = 3 r / q1 = 2.7e7 s, beyond the search range, which then returns its end.
+  const estimation::clock_noise gnss{9e-18, 0, 0, 0};
+  const estimation::clock_noise osc{0, 1e-24, 0, 0};
+  CHECK(crossover_time(gnss, osc) == 1e6);
+  // A noisier oscillator (q1 = 1e-20, 1e-10 at 1 s) crosses at 3 r / q1 = 2700 s.
+  const double t1 = crossover_time(gnss, estimation::clock_noise{0, 1e-20, 0, 0});
+  CHECK(std::fabs(t1 / 2700.0 - 1) < 1e-9);
+  const estimation::clock_noise osc2{0, 1e-24, 1e-30, 0}; // with random walk FM
+  const double t2 = crossover_time(gnss, osc2);
+  CHECK(t2 > 1e3);
+  CHECK(t2 < 1e5);
+  CHECK(std::fabs(estimation::model_avar(gnss, 0, t2) / estimation::model_avar(osc2, 0, t2) - 1) <
+        1e-9);
+}
+
+TEST_CASE("gpsdo: from a cold start the twin warms, acquires, locks and holds a few ns") {
+  twin d(1, true, config(true));
+  std::int64_t locked_at = -1;
+  std::vector<double> err;
+  for (int s = 0; s < 6 * 3600; ++s) {
+    const auto out = d.step();
+    if (out.m == mode::lock && locked_at < 0)
+      locked_at = s;
+    if (s >= 4 * 3600)
+      err.push_back(d.true_error());
+  }
+  REQUIRE(locked_at > 0);
+  CHECK(locked_at < 3600); // warm-up (~20 min here) plus acquisition and dwell
+  CHECK(d.disc.current_mode() == mode::lock);
+  CHECK(rms(err) < 5e-9);
+  CHECK(std::fabs(d.disc.filter().state()[1]) < 1e-11); // frequency error
+  // ... with the EFC gain 20% wrong (the model's prior; learning it from code steps is
+  // servo_test's).
+}
+
+TEST_CASE("gpsdo: without qErr the sawtooth is averaged and the error stays bounded") {
+  twin d(2, false, config(false));
+  std::vector<double> err;
+  for (int s = 0; s < 6 * 3600; ++s) {
+    d.step();
+    if (s >= 4 * 3600)
+      err.push_back(d.true_error());
+  }
+  CHECK(d.disc.current_mode() == mode::lock);
+  CHECK(rms(err) < 10e-9);
+}
+
+TEST_CASE("gpsdo: holdover stays within its predicted bound and recovers without a step") {
+  twin d(3, true, config(true));
+  for (int s = 0; s < 4 * 3600; ++s)
+    d.step();
+  REQUIRE(d.disc.current_mode() == mode::lock);
+  const double start_err = d.true_error();
+  const double bound = 3 * d.disc.holdover_sigma(7200.0);
+  d.rx.add_outage(d.k, d.k + 7200); // two hours without GNSS
+  bool entered = false;
+  for (int s = 0; s < 7200; ++s)
+    entered = (d.step().m == mode::holdover) || entered;
+  CHECK(entered);
+  const double drift_err = d.true_error() - start_err;
+  CHECK(std::fabs(drift_err) < bound);
+  CHECK(std::fabs(drift_err) < 1e-6); // the profile's holdover class
+  // Recovery: GNSS is back; the phase is slewed out at a bounded frequency, never stepped.
+  double max_freq = 0;
+  bool stepped = false;
+  for (int s = 0; s < 4 * 3600; ++s) {
+    const auto out = d.step();
+    stepped = stepped || out.phase_step != 0.0;
+    if (out.m == mode::recovery)
+      max_freq = std::fmax(max_freq, std::fabs(out.frequency));
+  }
+  CHECK(!stepped);
+  CHECK(max_freq < 5e-9 + 1e-9);
+  CHECK(d.disc.current_mode() == mode::lock);
+  CHECK(std::fabs(d.true_error()) < 20e-9);
+}
+
+TEST_CASE("gpsdo: isolated outliers are rejected and do not disturb the output") {
+  twin clean(4, true, config(true)), spiky(4, true, config(true));
+  spiky.spike_every = 500.0; // a 1 us glitch every 500 s
+  std::vector<double> e1, e2;
+  int rejected = 0;
+  for (int s = 0; s < 6 * 3600; ++s) {
+    clean.step();
+    const auto out = spiky.step();
+    rejected += out.last_fault == fault::outlier;
+    if (s >= 4 * 3600) {
+      e1.push_back(clean.true_error());
+      e2.push_back(spiky.true_error());
+    }
+  }
+  CHECK(rejected >= 6 * 3600 / 500 - 3);
+  CHECK(std::fabs(rms(e2) - rms(e1)) < 0.5e-9);
+}
+
+TEST_CASE("gpsdo: a GNSS step is quarantined, then accepted deliberately") {
+  twin d(5, true, config(true));
+  for (int s = 0; s < 4 * 3600; ++s)
+    d.step();
+  REQUIRE(d.disc.current_mode() == mode::lock);
+  d.extra_rx_error = 300e-9; // the receiver's time moves 300 ns (an antenna change)
+  bool saw_step = false;
+  double max_freq = 0;
+  for (int s = 0; s < 3 * 3600; ++s) {
+    const auto out = d.step();
+    saw_step = saw_step || out.last_fault == fault::step;
+    max_freq = std::fmax(max_freq, std::fabs(out.frequency));
+    CHECK(out.phase_step == 0.0);
+  }
+  CHECK(saw_step);
+  // Accepted: the output follows the new GNSS time (the receiver now reports 300 ns
+  // late, so the output is 300 ns behind the old truth) without a frequency jump.
+  CHECK(std::fabs(d.true_error() + 300e-9) < 20e-9);
+  CHECK(max_freq < 2e-9);
+}
+
+TEST_CASE("gpsdo: the ensemble attributes a fault to GNSS, the OCXO or the TCXO") {
+  auto run = [](int which) {
+    clocksim::oscillator_params po = ocxo_params();
+    po.warmup_amplitude = 0;
+    clocksim::oscillator_params pt;
+    pt.y0 = 2e-7;
+    pt.noise = {0.0, 1e-20, 1e-26, 0.0};
+    clocksim::oscillator ocxo(po, 10), tcxo(pt, 11);
+    clocksim::gnss_receiver rx(receiver_params(true), 12);
+    ensemble_config c;
+    c.ocxo = {0, 1e-24, 1e-30, 1e-44};
+    c.tcxo = {0, 1e-20, 1e-26, 1e-40};
+    c.gnss_variance = 9e-18 + 0.25e-18;
+    c.capture_variance = 2 * (1.0 / (240e6 * 240e6 * 12));
+    ensemble ens(c);
+    pps_phase<32> pg(pps_config{capture_hz, 50e-9, 1e-4});
+    suspect first = suspect::none;
+    for (std::int64_t k = 0; k < 4000; ++k) {
+      ocxo.step(1.0, 25.0, (1 << 19));
+      tcxo.step(1.0);
+      auto e = rx.pps(k);
+      double ocxo_jump = 0, tcxo_jump = 0;
+      if (k >= 3000) {
+        if (which == 0)
+          e.error += 200e-9; // GNSS moves
+        if (which == 1)
+          ocxo_jump = 200e-9; // the OCXO's phase jumps
+        if (which == 2)
+          tcxo_jump = 200e-9; // the TCXO's phase jumps
+      }
+      const double xo = ocxo.phase() + ocxo_jump, xt = tcxo.phase() + tcxo_jump;
+      const auto raw = clocksim::capture_count(static_cast<double>(k) + e.error, xo, 240e6, 32);
+      const phase_sample zg = pg.add(raw, k, e.qerr);
+      // The OCXO's PPS on the TCXO counter: TCXO minus OCXO phase, quantized by the
+      // capture at 240 MHz.
+      const double cross = std::floor((xt - xo) * 240e6) / 240e6;
+      const phase_sample zc{true, k, cross};
+      const auto out = ens.update(zg, zc);
+      if (k >= 3000 && out.fault != suspect::none && first == suspect::none)
+        first = out.fault;
+    }
+    return first;
+  };
+  CHECK(run(0) == suspect::gnss);
+  CHECK(run(1) == suspect::ocxo);
+  CHECK(run(2) == suspect::tcxo);
+}
+
+TEST_CASE("gpsdo: the steering ledger recovers the free-running phase") {
+  twin d(6, true, config(true));
+  for (int s = 0; s < 3 * 3600; ++s)
+    d.step();
+  // Free-running phase: the oscillator's phase minus what the EFC contributed. The ledger
+  // knows the steering only through the EFC model, whose gain is 20% low here, so it
+  // matches the truth to that error of the integrated steering, and no better: the
+  // holdover backtest is as good as the actuator model (servo's efc_model learns it).
+  const double truth_free = d.osc.phase() - d.free_integral;
+  const double ledger_free = d.ledger.free_phase(d.osc.phase());
+  CHECK(std::fabs(ledger_free - truth_free) < 0.3 * std::fabs(d.free_integral));
+  CHECK(std::fabs(ledger_free - truth_free) > 0.1 * std::fabs(d.free_integral));
+}

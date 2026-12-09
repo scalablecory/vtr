@@ -1,0 +1,65 @@
+# fmath
+
+Status: experimental (0.1.0). Decision 0032 (proposed).
+
+Freestanding double-precision math in `vtr/fmath/fmath.hpp`, for estimators and
+statistics on targets with no libm: `sqrt`, `exp`, `expm1`, `log`, `log1p`, `lgamma`,
+the regularized incomplete gamma functions `gamma_p` and `gamma_q`, `normal_cdf`,
+`normal_quantile`, `chi2_cdf`, `chi2_sf` and `chi2_quantile`. All `constexpr`; no errno,
+no global state, no allocation; every iteration bounded; NaN outside each domain.
+
+Accuracy (measured against the host glibc in `fmath_test`):
+
+| Function | Accuracy |
+|---|---|
+| `sqrt` | correctly rounded (equal to glibc on 200,000 random bit patterns, subnormals and exact squares' neighbours); an exact 128-bit integer root (`vtr::wide`) and round-to-nearest-even |
+| `exp` | within 1 ulp over the whole normal range |
+| `expm1`, `log1p` | within 2 ulp near zero |
+| `log` | within 1 ulp over all positive doubles |
+| `lgamma` (x > 0) | 1e-14 relative or absolute; near its zeros at 1 and 2 accurate relative (series about 2 in zeta(k) - 1) |
+| `gamma_p`, `gamma_q` | about 1e-15 relative in the smaller tail, for a from 0.005 to 5e4 |
+| `normal_quantile` | Phi(result) within (1 + z^2) 2e-15 relative of p, down to p = 1e-260 |
+| `chi2_quantile` | the CDF (or survival function, for p > 1/2) of the result within 1e-13 relative of p plus a few ulps of x, nu from 0.01 to 1e5; 0 when the quantile is below 2^-1073 |
+
+Methods: `exp` by reduction with a split ln 2 and an accurate expm1 series; `log` by
+reduction to [sqrt(1/2), sqrt(2)) and the atanh series; `lgamma` by Stirling's series
+above 12 and the zeta series about 2 below, joined by exact recurrences; the incomplete
+gamma prefactor x^a e^-x / Gamma(a) in the Stirling-error form (no cancellation for
+large a); the series below x = a + 1 and Legendre's continued fraction (modified Lentz)
+above; quantiles by Acklam's approximation or Wilson-Hilferty, then safeguarded Halley
+iteration (rtsafe-style bisection fallback), in log x for chi-squared.
+
+Example: `examples/confidence.cpp` (chi-squared confidence intervals of a measured
+deviation).
+
+Untrusted input: none (numbers, not bytes)
+Footprint gate: `fmath_footprint`
+
+## Not supported
+Single precision, trigonometric functions, `pow`, the gamma function of negative
+arguments, the beta and t distributions (not needed yet), rounding modes other than
+round to nearest.
+
+## Ownership, cancellation, allocation
+Pure functions. No allocation.
+
+## Limits and frames
+- `sqrt` uses a 128-bit integer square root: about 50 to 100 ns, ten times a hardware
+  square root; the estimators do not call it per sample.
+- Iteration bounds: 10,000 for the incomplete gamma series and continued fraction, 400
+  for the chi-squared quantile, 4 refinement steps for the normal quantile.
+
+## Known hazards
+- **Not a drop-in libm.** Names match the standard ones inside `vtr::fmath`; with `using`
+  both in scope, calls are ambiguous (deliberately not resolved silently).
+
+## Verification
+`tests/fmath_test.cpp` (`fmath_test`): the accuracy table above, each against glibc or a
+closed form (P(1, x) = 1 - e^-x, P(1/2, x) = erf(sqrt(x)), Q(3, x), chi-squared with 1
+and 2 degrees of freedom, the normal distribution through `erfc`), over random arguments
+spanning each function's range, plus edge cases (zeros, infinities, NaN, subnormals,
+overflow and underflow boundaries) and constant evaluation.
+
+## Performance
+`benchmarks/fmath_bench.cpp` (`fmath_bench`); numbers in `plan/adhoc/ntp-math.md` are to
+be taken on an idle machine.

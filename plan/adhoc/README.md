@@ -1,0 +1,70 @@
+# Ad-hoc branches
+
+Work the owner starts outside the roadmap: an idea to explore, a library wanted ahead of
+its phase, an experiment that may never merge. It runs on its own branch with its own
+plan document, and it does not touch `PLAN.md` or the phase files. The roadmap stays
+the owner's statement of scope; an ad-hoc branch is a proposal to it.
+
+## Process
+
+1. **Start.** The owner asks for the work. Create a worktree on a new branch
+   (`git cow add -b <branch>`; it goes to `~/.worktrees/vtr/<branch>`) and, in the first
+   commit, `plan/adhoc/<branch>.md` from the template below, plus a row in the index.
+2. **Plan document.** It records what the branch is for and what has happened in it:
+   the owner's request in their own words, scope, work items, decisions, open questions
+   and a dated log. Update it in the same commit as the work it describes, as the phase
+   files are for roadmap work. Questions for the owner go in it, and the session asks
+   them too.
+3. **Same bar as the roadmap.** `plan/rules.md` applies unchanged: "implemented" means
+   complete and robust, libraries pass the `new-library` gates, every parser is fuzzed,
+   decision records for policies with alternatives (numbered as usual, `proposed` until
+   the owner accepts them), the `adversarial-review` skill before an item is called
+   implemented. Items use the same status words (`partial: <gap>`, `untested`).
+4. **No roadmap edits.** Don't tick, add or move items in `PLAN.md` or `plan/phase-*.md`.
+   When the branch overlaps a roadmap item, the plan document says which item and how
+   (for example "provides the estimators phase 13's statistics item needs"); the owner
+   decides at merge whether the roadmap changes.
+5. **Shared rules may change.** A branch may change what every branch must follow
+   (`CLAUDE.md`, skills, tools, check-deps, library areas) when its work needs it. The
+   plan document lists those changes, so the owner sees them before the merge.
+6. **End.** The owner decides: merge (the plan document stays as the record, its status
+   `merged` with the commit, and any roadmap changes the owner wants made in the merge),
+   park (`parked`, branch kept) or abandon (`abandoned`, with the reason). The index row
+   is updated either way. Pushing and merging need the owner's go-ahead.
+
+## Index
+
+| Branch | Started | Status | Summary |
+|---|---|---|---|
+| [ntp-math](ntp-math.md) | 2026-12-08 | active | Multi-precision integers and exact time-stability estimators; next, clock estimation and control for a GPSDO, NTP and PTP |
+
+## Template
+
+```markdown
+# <branch>: <title>
+
+- Status: active | parked | abandoned | merged (<commit>)
+- Started: YYYY-MM-DD, from <base commit>
+- Worktree: ~/.worktrees/vtr/<branch>
+
+## Request
+The owner's words, quoted or closely paraphrased, with the date.
+
+## Scope
+What the branch will and will not do. Roadmap items it overlaps, and how.
+
+## Work items
+- [ ] Item. Status words per plan/rules.md; the test or gate behind each tick.
+
+## Decisions
+Decision records written or changed on the branch, with status.
+
+## Changes to shared rules
+CLAUDE.md, skills, tools, check-deps, areas: what changed and why.
+
+## Open questions
+For the owner. Remove when answered (the answer goes to the log).
+
+## Log
+- YYYY-MM-DD: what happened, what was found, what changed course.
+```
