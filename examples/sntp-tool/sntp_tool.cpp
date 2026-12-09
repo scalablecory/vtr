@@ -128,9 +128,12 @@ int main(int argc, char** argv) {
     exec::drain(ex, ring);
     return result;
   }
-  if (argc == 4 && std::strcmp(argv[1], "serve") == 0) {
+  if ((argc == 4 || argc == 5) && std::strcmp(argv[1], "serve") == 0) {
     const auto port = static_cast<std::uint16_t>(std::atoi(argv[2]));
-    auto s = uring::udp_socket::bind(ring, {io::ipv4_address::any(), port});
+    io::ipv4_address addr = io::ipv4_address::any(); // or one address (beside an ntpd)
+    if (argc == 5 && !parse_ipv4(argv[4], &addr))
+      return 2;
+    auto s = uring::udp_socket::bind(ring, {addr, port});
     if (!s)
       return 2;
     system_clock clock;
@@ -151,6 +154,6 @@ int main(int argc, char** argv) {
                 static_cast<unsigned long long>(stats.dropped));
     return 0;
   }
-  std::fprintf(stderr, "usage: %s query ADDRESS [PORT] | serve PORT SECONDS\n", argv[0]);
+  std::fprintf(stderr, "usage: %s query ADDRESS [PORT] | serve PORT SECONDS [ADDRESS]\n", argv[0]);
   return 2;
 }

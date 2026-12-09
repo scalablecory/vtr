@@ -6,13 +6,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        preset: [linux-gcc, linux-clang, linux-asan, linux-tsan]
+        preset: [linux-gcc, linux-clang, linux-asan, linux-tsan, linux-fma, linux-aarch64]
     steps:
       - uses: actions/checkout@v4
       - name: Toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++-14 clang-20 lld-20 llvm-20 ninja-build cmake
+          sudo apt-get install -y g++-14 clang-20 lld-20 llvm-20 ninja-build cmake \
+            g++-aarch64-linux-gnu qemu-user
       - run: tools/ci.sh build-test ${{ matrix.preset }}
   native-qemu:
     runs-on: ubuntu-24.04
@@ -22,7 +23,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang-20 lld-20 llvm-20 g++-14 ninja-build cmake \
-            qemu-system-x86 ovmf mtools dosfstools dnsmasq bind9-dnsutils curl wget
+            qemu-system-x86 ovmf mtools dosfstools dnsmasq bind9-dnsutils curl wget chrony
+          # ntpsec conflicts with chrony as a package: fetched into build/ instead.
+          tools/interop/fetch-ntpsec.sh
           sudo chmod 666 /dev/kvm
           # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0

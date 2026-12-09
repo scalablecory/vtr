@@ -36,6 +36,13 @@ stage_build_test() {
     linux-tsan) ctest --preset "$preset" -L tsan ;;
     # x86-64-v3 (FMA): the numeric libraries must give the baseline's results (C-FMA1).
     linux-fma) ctest --preset "$preset" -R "$NUMERIC_TESTS" ;;
+    # AArch64 under qemu-aarch64 (user mode): weak memory ordering, the double FMA, 64-bit
+    # long double. qemu-user has no io_uring and the namespace tests re-exec host tools, so
+    # those are left to x86-64 and to the phase-14 Arm cloud hosts. QEMU_LD_PREFIX lets
+    # scripts exec target binaries through binfmt.
+    linux-aarch64)
+      QEMU_LD_PREFIX=/usr/aarch64-linux-gnu ctest --preset "$preset" -LE "long|netns|example" \
+        -E '^(uring_test|uring_bench_smoke|uring_echo_examples|http_interop)$' ;;
     # Tests labelled "long" (the simulated week) run optimized only.
     linux-clang) ctest --preset "$preset" ;;
     *) ctest --preset "$preset" -LE long ;;
@@ -158,7 +165,7 @@ case "${1:-all}" in
   fuzz) run_stage fuzz stage_fuzz ;;
   boot-netns) run_stage boot-netns stage_boot_netns ;;
   all)
-    for p in linux-gcc linux-clang linux-asan linux-tsan linux-fma kvm-x86_64; do
+    for p in linux-gcc linux-clang linux-asan linux-tsan linux-fma linux-aarch64 kvm-x86_64; do
       run_stage "build-test $p" stage_build_test $p
     done
     run_stage deps stage_deps

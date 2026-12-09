@@ -4,7 +4,8 @@ Goal: flush out architecture and hosted assumptions using emulation only.
 
 Carried from phase 7 (open items, resolved in this wave; moved 2026-12-09 by Claude under
 the owner's delegation of decisions for that session)
-- [ ] `ntp`: interoperability with ntpd (ntpsec) in the namespace lab, as with chrony
+- [x] (`ntp_interop_ntpsec`: ntpsec fetched without root, `tools/interop/fetch-ntpsec.sh`;
+      ntpd selects our server, our client reads ntpd, ntpdig reads our server) `ntp`: interoperability with ntpd (ntpsec) in the namespace lab, as with chrony
       (`ntp_interop_chrony`). ntpd is not installed on the development machine and
       installing it needs root; chrony covers both directions meanwhile.
 - [x] (24 rows; it found `run()` not backing off on silence, fixed; DNS rows to phase 9's

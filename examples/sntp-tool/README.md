@@ -15,3 +15,12 @@ mount namespace: chronyd serves (local reference, stratum 8, `-x`) and `sntp_too
 measures it; `sntp_tool serve` answers and `chronyd -Q` measures it. chronyd's AppArmor
 profile lets it read no configuration file of ours and write only under `/run/chrony`, so
 the directives go on its command line and `/run/chrony` is a private tmpfs.
+
+`interop_ntpsec_test.py` (ctest `ntp_interop_ntpsec`, label `netns`) does the same with
+ntpsec, fetched without root by `tools/interop/fetch-ntpsec.sh` (its package conflicts
+with chrony's): `sntp_tool serve 123 100 10.9.0.2` is ntpd's only server, and ntpd must
+select it (about 8 s with `iburst` and poll 8 s; it cannot set the clock in the
+namespace, which does not keep it from synchronizing); `sntp_tool query` then asks ntpd
+and must get stratum 3, after INIT kisses while ntpd was unsynchronized; ntpdig measures
+our server too. ntpd refuses loopback server addresses other than its own, so both live
+on a dummy link. Mutation: the server not echoing the originate timestamp fails it.
