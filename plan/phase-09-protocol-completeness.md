@@ -27,3 +27,8 @@
       parser's views must be rewritable in place); tests through a raw-socket peer that
       the reverse proxy drops `Connection` and the fields it lists, in both directions,
       and answers a malformed upstream response with 502 and closes upstream.
+- [ ] `multicore-http` tails, from the phase 8 rerun (`research/benchmarks/m2.md`): at 8
+      connections on 4 executors vtr serves 184k req/s with a p99 of 804 µs against
+      epoll's 218k and 109 µs, and its p99 at 64 and 256 connections is 1.4 to 2.3 times
+      epoll's; oversubscribed (8 executors sharing the threads with wrk) it serves 18 to
+      20% less. Profile both, fix what is in vtr, and rerun.

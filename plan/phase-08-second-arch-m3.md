@@ -24,11 +24,15 @@ the owner's delegation of decisions for that session)
       HTTP head parser profiled against picohttpparser and llhttp (the smoke run had vtr
       1.1 to 2.8 times slower). Profiling done 2026-12-09 (http README: 4 to 19% faster,
       ahead of llhttp on the minimal GET, 1.1 times its time on the others).
-- [ ] From the M2 server tables (`research/benchmarks/m2.md`): `multicore-http` collapses
+- [x] From the M2 server tables (`research/benchmarks/m2.md`): `multicore-http` collapses
       at 256 connections on 4 executors (47k req/s against epoll's 296k) and 8 (15k against
       104k); on 1 executor the p99 at 256 connections is 215 ms against a p50 of 308 µs.
       Find where the work scales with connections per core (acceptor distribution, timer
       heaps, ready queues, completion batching), fix it, and rerun those rows.
+      (b9fcce7 and the rerun: the harness counted 503s, the pool was smaller than the
+      connections offered, and placement ignored affinity and SMT siblings; vtr now
+      matches epoll within 2% on 1 to 4 executors. The tail at 8 connections on 4
+      executors and the oversubscribed loss go to phase 9.)
 - [ ] uring measurements on a quiet machine, adopting what pays: registered buffers,
       zero-copy send over a real NIC (loopback measured 120 times slower), and
       `IORING_OP_MSG_RING` against the eventfd doorbell for cross-core wakeups. With it,
@@ -111,7 +115,9 @@ From the 2026-12-09 review (`plan/reviews/2026-12-09-s4-s6.md`; ids are its find
       mpmath, constant evaluation and run time agreeing; the remaining glibc-double
       references in `fmath_test` replaced; the worst-argument search kept as a test tool.
       AArch64 (below) runs the same tests.
-- [ ] One registry of areas and components (C-G4): areas and component kinds read by
+- [x] (b9fcce7: `cmake/registry.json`, `tools/registry.py`; check-release reads only the
+      backticked names of a Footprint gate line; `bump.py` with a self-test in `ci.sh
+      release`) One registry of areas and components (C-G4): areas and component kinds read by
       `cmake/vtr.cmake`, `tools/check.py`, `check_deps.py` and `footprint.py` from one
       file, footprint namespaces derived from the headers; `check-release` reading
       structured fields instead of README prose; `tools/release/bump.py` for version,
