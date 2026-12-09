@@ -97,9 +97,27 @@ def compiler_errors(out, limit=6):
     return picked or [rel(l)[:300] for l in lines[-15:]]
 
 
+def configured_here(preset):
+    """True when build/<preset> was configured from this checkout. A build tree copied
+    from another checkout (a copy-on-write worktree) names that checkout as its source and
+    must be configured again."""
+    cache = os.path.join(ROOT, 'build', preset, 'CMakeCache.txt')
+    if not os.path.exists(os.path.join(ROOT, 'build', preset, 'build.ninja')) or \
+            not os.path.exists(cache):
+        return False
+    with open(cache, errors='replace') as f:
+        for line in f:
+            if line.startswith('CMAKE_HOME_DIRECTORY:'):
+                return os.path.realpath(line.split('=', 1)[1].strip()) == os.path.realpath(ROOT)
+    return False
+
+
 def ensure_configured(preset):
-    if os.path.exists(os.path.join(ROOT, 'build', preset, 'build.ninja')):
+    if configured_here(preset):
         return True
+    cache = os.path.join(ROOT, 'build', preset, 'CMakeCache.txt')
+    if os.path.exists(cache):
+        os.remove(cache)  # another checkout's cache: cmake refuses to reuse it
     log = log_path(preset + '-configure')
     st, out, secs = run(['cmake', '--preset', preset], log)
     report(st == 0, 'configure ' + preset, secs, log, compiler_errors(out))
@@ -308,7 +326,7 @@ def cmd_lint(args):
     return 0 if ok else 1
 
 
-LIBRARY_AREAS = ('core', 'io', 'net', 'platform')  # decision 0024
+LIBRARY_AREAS = ('core', 'io', 'net', 'platform', 'time')  # decision 0024
 HAL_BACKENDS = ('linux',)  # decision 0025: hal/<backend>/<name>, or hal/<name>
 # Directories whose components are libraries (gated, built standalone).
 COMPONENT_TOPS = tuple('libraries/' + a for a in LIBRARY_AREAS) + tuple(
@@ -322,15 +340,29 @@ def component_dir(name):
     return None
 
 
-def component_tests(preset, name):
-    """ctest tests whose binary is built in the component's directory: (name, binary)."""
+def component_tests(preset, name, build_first=True):
+    """ctest tests whose binary is built in the component's directory: (name, binary).
+    ctest names a test's binary only once it exists, so in a freshly configured build
+    directory the component's directory is built first (the test then shows only its
+    working directory)."""
     p = subprocess.run(['ctest', '--preset', preset, '--show-only=json-v1'], cwd=ROOT,
                        capture_output=True, text=True)
     if p.returncode != 0:
         return []
     prefix = os.path.join(ROOT, 'build', preset, 'vtr', name) + os.sep
-    return [(t['name'], t['command'][0]) for t in json.loads(p.stdout).get('tests', [])
-            if t.get('command') and t['command'][0].startswith(prefix)]
+    found, unbuilt = [], False
+    for t in json.loads(p.stdout).get('tests', []):
+        if t.get('command'):
+            if t['command'][0].startswith(prefix):
+                found.append((t['name'], t['command'][0]))
+            continue
+        wd = next((q['value'] for q in t.get('properties', [])
+                   if q.get('name') == 'WORKING_DIRECTORY'), '')
+        if (wd + os.sep).startswith(prefix):
+            unbuilt = True
+    if unbuilt and build_first and build(preset, ['vtr/%s/all' % name]):
+        return component_tests(preset, name, build_first=False)
+    return found
 
 
 def hosted_components():
