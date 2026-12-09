@@ -71,6 +71,8 @@ Roadmap overlap (for the owner to decide at merge; nothing in `PLAN.md` changed)
       feed-forward, sigma-delta dither, EFC gain estimation. Partial: implemented and
       tested (`servo_test`), gates pass; adversarial review not run.
 - [ ] `clocksim`: power-law noise oscillators and GNSS PPS for the simulated twin.
+      Partial: implemented and tested (`clocksim_test`: AVAR against the model, flicker
+      flatness, sawtooth and qErr), gates pass; adversarial review not run.
 - [ ] `gpsdo`: qErr correction, PPS capture to phase, steering-corrected phase, mode
       state machine, temperature compensation, ensemble of OCXO and TCXO, holdover
       prediction; closed-loop twin tests.
