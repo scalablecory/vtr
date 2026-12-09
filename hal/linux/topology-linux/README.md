@@ -21,15 +21,17 @@ anything but the file reads).
 ## Limits and frames
 
 - A file longer than 4095 bytes counts as malformed (no sysfs file used here comes close).
-- Up to 16 cache indexes per CPU and NUMA nodes 0 to 63 are looked at.
+- Up to 16 cache indexes per CPU; every `node/node<N>` directory (a node id that does not
+  fit `cpu::node`, 0xffff and up, is counted in `nodes_ignored`).
 - Paths longer than 511 bytes (a very long root) count as missing.
 - No coroutines, no frames.
 
 ## Known hazards
 
 None known. What could not be read is reported (`discovery_stats`, `fallback`, the
-ignored counts), never guessed silently: a missing per-CPU file leaves that CPU its own
-core in package 0; a missing online list gives `single_node()` over the caller's count.
+ignored counts), never guessed silently: a CPU without a readable `core_id` gets a core
+id no other CPU of its package uses (counted in `cores_unknown`), so it is never taken
+for another CPU's SMT sibling; without `physical_package_id` it is in package 0; a missing online list gives `single_node()` over the caller's count.
 
 ## Not supported
 

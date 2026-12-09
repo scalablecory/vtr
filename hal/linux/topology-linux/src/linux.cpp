@@ -2,6 +2,7 @@
 
 #include <cerrno>
 #include <cstdio>
+#include <dirent.h>
 #include <fcntl.h>
 #include <sched.h>
 #include <unistd.h>
@@ -106,14 +107,17 @@ discovery_stats discover(machine& m, unsigned fallback_cpus, std::string_view ro
   m = machine{};
   m.cpus_ignored = static_cast<std::uint16_t>(ignored > 0xffff ? 0xffff : ignored);
 
+  cpu_set core_unknown;
   for (unsigned id = 0; id < max_cpus; ++id) {
     if (!online->contains(id))
       continue;
-    cpu c{static_cast<std::uint16_t>(id), static_cast<std::uint16_t>(id), 0, 0};
+    cpu c{static_cast<std::uint16_t>(id), 0, 0, 0};
     const auto core =
         read_parsed(path(root).put("/cpu/cpu").put(id).put("/topology/core_id"), f, st, parse_uint);
     if (core && *core <= 0xffff)
       c.core = static_cast<std::uint16_t>(*core);
+    else
+      core_unknown.add(id);
     const auto pkg = read_parsed(
         path(root).put("/cpu/cpu").put(id).put("/topology/physical_package_id"), f, st, parse_uint);
     if (pkg && *pkg <= 0xffff)
@@ -144,23 +148,53 @@ discovery_stats discover(machine& m, unsigned fallback_cpus, std::string_view ro
     }
   }
 
-  // NUMA nodes: without node/, one node (every cpu.node is 0 already).
+  // A CPU whose core is unknown gets a core id no CPU of its package uses (ids from
+  // sysfs may be sparse), so smt_siblings never pairs it with another CPU.
+  for (std::size_t i = 0; i < m.cpu_count; ++i) {
+    cpu& c = m.cpus[i];
+    if (!core_unknown.contains(c.id))
+      continue;
+    ++st.cores_unknown;
+    unsigned next = 0;
+    for (std::size_t j = 0; j < m.cpu_count; ++j)
+      if (j != i && m.cpus[j].package == c.package &&
+          (!core_unknown.contains(m.cpus[j].id) || j < i))
+        next = m.cpus[j].core + 1u > next ? m.cpus[j].core + 1u : next;
+    c.core = static_cast<std::uint16_t>(next > 0xffff ? 0xffff : next);
+  }
+
+  // NUMA nodes: every node<N> directory (without node/, one node: every cpu.node is 0).
   unsigned highest = 0;
   bool any = false;
-  for (unsigned n = 0; n < max_nodes; ++n) {
-    path p = path(root).put("/node/node").put(n).put("/cpulist");
-    const char* name = p.c_str();
-    if (!name || ::access(name, F_OK) != 0)
+  path dir = path(root).put("/node");
+  DIR* d = dir.c_str() ? ::opendir(dir.c_str()) : nullptr;
+  while (d) {
+    const dirent* e = ::readdir(d);
+    if (!e)
+      break;
+    const std::string_view name(e->d_name);
+    if (!name.starts_with("node") || name.size() == 4)
       continue;
-    const auto cpus = read_parsed(p, f, st, cpu_list);
+    const std::string_view num = name.substr(4);
+    if (num.find_first_not_of("0123456789") != std::string_view::npos)
+      continue; // not a node directory
+    const auto n = parse_uint(num);
+    if (!n || *n >= 0xffff) { // too large for cpu::node (or for 32 bits)
+      ++st.nodes_ignored;
+      continue;
+    }
+    const auto cpus =
+        read_parsed(path(dir.c_str()).put("/").put(name).put("/cpulist"), f, st, cpu_list);
     if (!cpus)
       continue;
     any = true;
-    highest = n;
+    highest = static_cast<unsigned>(*n) > highest ? static_cast<unsigned>(*n) : highest;
     for (std::size_t i = 0; i < m.cpu_count; ++i)
       if (cpus->contains(m.cpus[i].id))
-        m.cpus[i].node = static_cast<std::uint16_t>(n);
+        m.cpus[i].node = static_cast<std::uint16_t>(*n);
   }
+  if (d)
+    ::closedir(d);
   m.node_count = static_cast<std::uint16_t>(any ? highest + 1 : 1);
   return st;
 }

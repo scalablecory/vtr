@@ -2,6 +2,15 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased (phase 8)
+
+- NUMA nodes are read from every `node/node<N>` directory: nodes 64 and up were skipped
+  without a count. `max_nodes` is gone; `discovery_stats::nodes_ignored` counts ids too
+  large for `cpu::node`.
+- A CPU without a readable `core_id` gets a core id unused in its package (it used its
+  CPU id, which could equal another CPU's core id and pair the two as SMT siblings);
+  `discovery_stats::cores_unknown`.
+
 ## Unreleased (phase 7)
 
 - `linux_sysfs::pin_this_thread(cpu)`.

@@ -140,12 +140,52 @@ TEST_CASE("topology-linux: missing or malformed per-cpu files keep the defaults"
   machine m;
   const auto st = linux_sysfs::discover(m, 1, t.str());
   CHECK_EQ(m.cpu_count, 2u);
-  CHECK_EQ(m.find(0)->core, 0u); // the CPU id
+  CHECK_EQ(m.find(0)->core, 0u); // unknown: unused core ids of the package, in order
   CHECK_EQ(m.find(1)->core, 1u);
+  CHECK_EQ(st.cores_unknown, 2u);
   CHECK_EQ(m.cache_count, 1u);
   CHECK_EQ(m.caches[0].size, 0u);
   CHECK(st.files_malformed >= 3u);
   CHECK(st.files_missing >= 3u);
+}
+
+TEST_CASE("topology-linux: a cpu without core_id is not taken for another's sibling") {
+  // cpu1 has no core_id; cpu3's core_id is 1. Giving cpu1 its own id as the core (the
+  // old default) made the two SMT siblings.
+  fake_sysfs t;
+  t.file("cpu/online", "0-3\n");
+  t.cpu(0, 0, 0);
+  t.file("cpu/cpu1/topology/physical_package_id", "0\n");
+  t.cpu(2, 0, 0);
+  t.cpu(3, 1, 0);
+  machine m;
+  const auto st = linux_sysfs::discover(m, 1, t.str());
+  CHECK_EQ(st.cores_unknown, 1u);
+  CHECK(m.smt_siblings(1) == ids({1}));
+  CHECK(m.smt_siblings(3) == ids({3}));
+  CHECK(m.smt_siblings(0) == ids({0, 2}));
+  CHECK_EQ(m.find(1)->core, 2u);
+}
+
+TEST_CASE("topology-linux: node ids of 64 and above are read; ids past cpu::node counted") {
+  fake_sysfs t;
+  t.file("cpu/online", "0-3\n");
+  for (unsigned id = 0; id < 4; ++id)
+    t.cpu(id, id, 0);
+  t.file("node/node0/cpulist", "0\n");
+  t.file("node/node64/cpulist", "1\n");
+  t.file("node/node200/cpulist", "2\n");
+  t.file("node/node70000/cpulist", "3\n");
+  t.file("node/online", "0,64,200\n"); // a file, not a node directory
+  t.file("node/nodeX/cpulist", "3\n"); // not a node
+  machine m;
+  const auto st = linux_sysfs::discover(m, 1, t.str());
+  CHECK_EQ(m.find(1)->node, 64u);
+  CHECK_EQ(m.find(2)->node, 200u);
+  CHECK_EQ(m.find(3)->node, 0u);
+  CHECK_EQ(m.node_count, 201u);
+  CHECK_EQ(st.nodes_ignored, 1u);
+  CHECK_EQ(st.files_malformed, 0u);
 }
 
 TEST_CASE("topology-linux: a file too long for the reader is malformed, not truncated") {

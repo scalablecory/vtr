@@ -16,13 +16,17 @@ namespace vtr::topology::linux_sysfs {
 inline constexpr std::string_view default_root = "/sys/devices/system";
 // Cache index directories tried per CPU (index0, index1, ...): stops at the first missing.
 inline constexpr unsigned max_cache_indexes = 16;
-// NUMA node directories tried (node0 to node{max_nodes-1}; ids may have gaps).
-inline constexpr unsigned max_nodes = 64;
+// NUMA nodes are the node<N> directories under node/, every one of them (ids may have
+// gaps and may be large); a node id above 0xfffe does not fit `cpu::node` and is counted.
 
 struct discovery_stats {
   unsigned files_read = 0;
   unsigned files_missing = 0;   // expected files that could not be opened or read
   unsigned files_malformed = 0; // files whose content did not parse
+  unsigned nodes_ignored = 0;   // node directories whose id does not fit cpu::node
+  // CPUs without a readable core_id: each was given a core id unused in its package,
+  // so it is never taken for an SMT sibling of another CPU.
+  unsigned cores_unknown = 0;
 };
 
 // Fills `m`. `fallback_cpus` is used only when cpu/online cannot be read.

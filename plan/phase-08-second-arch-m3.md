@@ -42,7 +42,7 @@ not fixed in phase 7):
       more is refused; `msi_for_line` takes x2APIC ids above 255; the formatter's `%h`,
       `%hh` and `%j`; the ISR counters and interrupt sink made per-core for multicore
       bring-up; `cpu_entropy` caches its CPUID probe.
-- [ ] `topology-linux`: NUMA node ids of 64 and up are counted when skipped (or read from
+- [x] `topology-linux`: NUMA node ids of 64 and up are counted when skipped (or read from
       `node/online`); a missing `core_id` no longer collides with another CPU's.
 - [x] `telemetry`: a high-water-mark kind, so `accumulate` does not sum marks.
 - [ ] `sync`: a threaded test of `wake_flag`'s lost-wakeup protocol (its fences are
