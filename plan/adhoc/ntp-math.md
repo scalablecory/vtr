@@ -63,7 +63,10 @@ Roadmap overlap (for the owner to decide at merge; nothing in `PLAN.md` changed)
       Partial: implemented and tested (`robust_test`: brute-force medians and MADs,
       CUSUM run lengths, NIS coverage), gates pass; adversarial review not run.
 - [ ] `estimation`: exact and irregular regression, RLS, UD Kalman, clock models and
-      q-parameter fit, alpha-beta-gamma.
+      q-parameter fit, alpha-beta-gamma. Partial: implemented and tested
+      (`estimation_test`: UD against Joseph form, NIS consistency, noise fit from
+      simulated AVAR, holdover variance against Monte Carlo), gates pass; adversarial
+      review not run.
 - [ ] `servo`: PI with anti-windup, slew limit, bumpless transfer, gain schedule,
       feed-forward, sigma-delta dither, EFC gain estimation.
 - [ ] `clocksim`: power-law noise oscillators and GNSS PPS for the simulated twin.
@@ -166,6 +169,11 @@ recorded in decision 0032 and the log.
   in the protocol libraries, with only the generic facilities here; the format code was
   replaced by `fixed.hpp` (binary fixed point, decimal split, scaled counts, unwrap) and
   the same cases are tested through it.
+- 2026-12-08: `robust` and `estimation` built. The estimation tests caught an inverted
+  column scaling in `fit_noise` (harmless in exact arithmetic, fatal to NNLS's rank
+  test) and a test-side noise generator that silently produced no process noise for a
+  singular Q; both fixed. The Zucca-Tavella AVAR formula and the holdover variance are
+  confirmed against simulation.
 - 2026-12-08: the owner set this up as an ad-hoc branch outside the roadmap: the phase 7
   and phase 13 edits and the `PLAN.md` status changes were taken back out, and this
   document and the process in `plan/adhoc/README.md` were added.
