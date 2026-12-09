@@ -92,8 +92,17 @@ Organization (first, before the standalone releases fix package names and paths)
       address family (IPv4-mapped IPv6 endpoints adapted onto the simulator,
       `simulation_contracts_test`); with the concept's `send_to` hard-coded to IPv4 that
       socket no longer satisfies it (checked).
-- [ ] `net::stack` split so that pay-for-use holds per protocol: a UDP-only composition
+- [x] `net::stack` split so that pay-for-use holds per protocol: a UDP-only composition
       links no TCP, one without reassembly or IGMP links neither (footprint gates).
+      Done 2026-12-08: the core reaches TCP, reassembly and IGMP only through
+      `stack::protocol_hooks`, a constant table `sized_stack<L>` picks from its limits
+      (new `stack_limits::groups`); every build compiles with function sections and links
+      with section GC. `netstack_udp_only` forbids their symbols in the example (no
+      connection, reassembly or group slots), `netstack_all_protocols` requires them in
+      `netstack_test`; with the hooks chosen regardless of the limits the first fails
+      (checked). The example shows the behaviour left: ICMP protocol unreachable for
+      TCP, fragments dropped and counted. What stays is data: the hooks pointer, the
+      challenge-ACK limiter and TCP counters.
 - [x] `telemetry` beyond one dump function: a registry-free, compile-time-composed
       counter and gauge model with a stable text format (the soak and `/stats` readers
       depend on it). Done 2026-12-08: `metric` with a kind, text format 1 (gauges marked,

@@ -20,14 +20,25 @@ for (`receive_loop` passes the device's `rx_checksum_ok()` when it has one).
 
 Table sizes are the composition's: construct a `sized_stack<stack_limits{...}>` (TCP
 connections up to 16384, listeners, UDP sockets, frames parked for ARP, reassembly slots,
-path MTU estimates; defaults 32, 8, 16, 16, 4, 8) and pass it on as `stack&`. The tables
-are arrays inside the `sized_stack`, so a zero leaves one out (the example has no TCP).
+path MTU estimates, multicast groups; defaults 32, 8, 16, 16, 4, 8, 4) and pass it on as
+`stack&`. The tables are arrays inside the `sized_stack`, so a zero leaves one out.
 `sized_stack<L>::tcp_memory_needed(cfg)` sizes the TCP buffer memory.
 
-Example: `examples/netstack_example.cpp` (frames in, frames out: an ARP request and a ping answered with no device or executor).
+Pay-for-use per protocol: zero connections, reassembly slots or groups also leave out
+TCP, reassembly or IGMP code. The core reaches them only through `protocol_hooks`, a
+constant table `sized_stack<L>` picks at compile time; every vtr build compiles with
+function sections and links with section GC (`cmake/vtr.cmake`), so code no hook names
+is not in the program. Without TCP a segment draws ICMP protocol unreachable; without
+reassembly a fragment is dropped and counted (`fragments_dropped`); without groups IGMP
+is an unknown protocol and `join_group` fails. What stays: the hooks pointer, the
+challenge-ACK limiter and the TCP counters in `stack_stats` (data, a few dozen bytes).
+`netstack_udp_only` checks that the example links no TCP, reassembly or IGMP symbols;
+`netstack_all_protocols` shows the same patterns match in `netstack_test`.
+
+Example: `examples/netstack_example.cpp` (frames in, frames out, with no device or executor: an ARP request and a ping answered, a TCP segment refused, a fragment dropped; a stack with UDP and ICMP only).
 
 Untrusted input: frames from the network, fuzzed by its own target (`netstack_input_fuzz`)
-Footprint gate: `netstack_footprint`, `m1_footprint_tap`, `m1_footprint_uefi`
+Footprint gate: `netstack_footprint`, `netstack_udp_only`, `netstack_all_protocols`, `m1_footprint_tap`, `m1_footprint_uefi`
 
 ## Benchmarks
 
@@ -111,7 +122,7 @@ Frames: socket operations (accept, connect, read, write, send, receive) are awai
 take none; `receive_loop` is one frame per attached device, for the device's life.
 Fixed limits: the table sizes of `stack_limits` above (the composition's), and fixed in
 the stack an accept backlog of 8 per listener, 8 queued datagrams per UDP socket (more
-are dropped, `udp_queue_drops`) and 4 multicast groups.
+are dropped, `udp_queue_drops`).
 
 ## Not supported
 

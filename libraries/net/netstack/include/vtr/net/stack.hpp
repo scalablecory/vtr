@@ -129,20 +129,24 @@ struct wait_node : wake_hook, io::cancel_registration {
 
 // Table sizes of a stack, chosen by the composition (`sized_stack<limits>`): the tables
 // are arrays in the sized_stack, so a composition pays for the slots it asks for. A zero
-// leaves that table out (no listeners in a client, no reassembly).
+// leaves that table out (no listeners in a client, no reassembly). Zero connections,
+// reassembly slots or groups also leave out that protocol's code: the stack reaches TCP,
+// reassembly and IGMP only through hooks the sized_stack picks at compile time, so a
+// composition without them links none of their code (with section GC, as every vtr
+// build links: footprint-gated by `netstack_udp_only`).
 struct stack_limits {
-  std::size_t connections = 32; // TCP connection slots (at most 16384)
+  std::size_t connections = 32; // TCP connection slots (at most 16384); 0: no TCP
   std::size_t listeners = 8;    // TCP listening ports
   std::size_t udp_sockets = 16;
   std::size_t arp_pending = 16; // frames waiting for address resolution
-  std::size_t reassembly = 4;   // IPv4 datagrams being reassembled at once
+  std::size_t reassembly = 4;   // IPv4 datagrams being reassembled at once; 0: none
   std::size_t path_mtus = 8;    // destinations with a path MTU estimate (RFC 1191)
+  std::size_t groups = 4;       // multicast groups joined at once; 0: no IGMP
 };
 
 namespace detail {
 inline constexpr std::size_t udp_queue = 8;
 inline constexpr std::size_t accept_backlog = 8;
-inline constexpr std::size_t max_groups = 4;
 // How long a path MTU estimate lasts before the interface MTU is tried again (RFC 1191
 // 6.3: about 10 minutes).
 inline constexpr time::duration path_mtu_age = time::seconds(600);
@@ -602,13 +606,35 @@ private:
     std::span<pending_frame> pending;
     std::span<reasm_slot> reasm;
     std::span<path_mtu_entry> path_mtus;
+    std::span<group_slot> groups;
+  };
+  // The optional protocols. The core calls them only through this table; a null entry
+  // means the protocol is left out (TCP segments then draw ICMP protocol unreachable,
+  // fragments are dropped and counted, IGMP is ignored as an unknown protocol).
+  struct protocol_hooks {
+    void (*tcp_input)(stack&, const ip::parsed&) noexcept = nullptr;
+    void (*tcp_timers)(stack&, time::instant) noexcept = nullptr;
+    void (*tcp_retry_output)(stack&) noexcept = nullptr;
+    void (*tcp_abort_all)(stack&) noexcept = nullptr;
+    // True when the error concerned a connection (handled or counted as ignored).
+    bool (*tcp_icmp_error)(stack&, const ip::icmp::error_info&, io::error, bool hard,
+                           bool frag_needed, std::uint16_t reported) noexcept = nullptr;
+    void (*tcp_path_mtu)(stack&, io::ipv4_address) noexcept = nullptr;
+    void (*tcp_stats)(const stack&, stack_stats&) noexcept = nullptr; // live connections
+    void (*reasm_input)(stack&, const ip::parsed&) noexcept = nullptr;
+    void (*reasm_expire)(stack&, time::instant) noexcept = nullptr;
+    void (*igmp_input)(stack&, const ip::parsed&) noexcept = nullptr;
+    void (*igmp_service)(stack&, time::instant) noexcept = nullptr;
   };
 
 protected:
   // `tcp_memory` must hold tcp_memory_needed(connections, tcp_rx_buffer, tcp_tx_buffer)
   // bytes; `tx_pool` supplies transmit frames (at least 1514 bytes each).
   stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_pool,
-        std::span<std::byte> tcp_memory, const tables& t) noexcept;
+        std::span<std::byte> tcp_memory, const tables& t, const protocol_hooks& hooks) noexcept;
+  // The hooks for a stack sized by `L`: only the protocols it has slots for.
+  template <stack_limits L>
+  static const protocol_hooks& hooks_for() noexcept;
 
 public:
   class connect_awaiter {
@@ -701,7 +727,8 @@ private:
   // counter moves it on. `to` is any() for UDP binds without a peer.
   std::uint16_t ephemeral_port(io::ipv4_endpoint to) noexcept;
   void service_timers(time::instant now) noexcept;
-  void recompute_deadline() noexcept; // exact, by scanning every timer source
+  void service_connections(time::instant now) noexcept; // due TCP timers
+  void recompute_deadline() noexcept;                   // exact, by scanning every timer source
   // Lowers next_deadline_ to `t` (O(1)); a deadline that is canceled later only causes an
   // early service_timers(), which recomputes.
   void note_deadline(time::instant t) noexcept {
@@ -726,7 +753,22 @@ private:
   udp_slot* udp(detail::handle_id id) noexcept;
   bool accepts(io::ipv4_address dst, bool l2_multicast) const noexcept;
 
+  // The hook entries (stack.cpp), named only by hooks_for() for the protocols selected.
+  static void hook_tcp_input(stack& s, const ip::parsed& pk) noexcept;
+  static void hook_tcp_timers(stack& s, time::instant now) noexcept;
+  static void hook_tcp_retry_output(stack& s) noexcept;
+  static void hook_tcp_abort_all(stack& s) noexcept;
+  static bool hook_tcp_icmp_error(stack& s, const ip::icmp::error_info& e, io::error err, bool hard,
+                                  bool frag_needed, std::uint16_t reported) noexcept;
+  static void hook_tcp_path_mtu(stack& s, io::ipv4_address dst) noexcept;
+  static void hook_tcp_stats(const stack& s, stack_stats& out) noexcept;
+  static void hook_reasm_input(stack& s, const ip::parsed& pk) noexcept;
+  static void hook_reasm_expire(stack& s, time::instant now) noexcept;
+  static void hook_igmp_input(stack& s, const ip::parsed& pk) noexcept;
+  static void hook_igmp_service(stack& s, time::instant now) noexcept;
+
   stack_config cfg_;
+  const protocol_hooks* hooks_;
   random::key isn_key_, port_key_, index_key_;
   time::clock_ref clock_;
   buffer_pool* pool_;
@@ -744,7 +786,7 @@ private:
   std::uint16_t heap_size_ = 0;
   std::span<listener_slot> listeners_;
   std::span<udp_slot> udps_;
-  group_slot groups_[detail::max_groups]{};
+  std::span<group_slot> groups_;
   time::instant igmpv1_querier_until_{};
   random::generator rng_;
   tcp::challenge_limiter challenge_{};
@@ -795,10 +837,37 @@ struct stack::storage {
   std::array<pending_frame, L.arp_pending> pending{};
   std::array<reasm_slot, L.reassembly> reasm{};
   std::array<path_mtu_entry, L.path_mtus> path_mtus{};
+  std::array<group_slot, L.groups> groups{};
   tables view() noexcept {
-    return {conns, conn_index, timer_heap, due, listeners, udps, pending, reasm, path_mtus};
+    return {conns, conn_index, timer_heap, due, listeners, udps, pending, reasm, path_mtus, groups};
   }
 };
+
+template <stack_limits L>
+const stack::protocol_hooks& stack::hooks_for() noexcept {
+  static constexpr protocol_hooks h = [] {
+    protocol_hooks p{};
+    if constexpr (L.connections > 0) {
+      p.tcp_input = &hook_tcp_input;
+      p.tcp_timers = &hook_tcp_timers;
+      p.tcp_retry_output = &hook_tcp_retry_output;
+      p.tcp_abort_all = &hook_tcp_abort_all;
+      p.tcp_icmp_error = &hook_tcp_icmp_error;
+      p.tcp_path_mtu = &hook_tcp_path_mtu;
+      p.tcp_stats = &hook_tcp_stats;
+    }
+    if constexpr (L.reassembly > 0) {
+      p.reasm_input = &hook_reasm_input;
+      p.reasm_expire = &hook_reasm_expire;
+    }
+    if constexpr (L.groups > 0) {
+      p.igmp_input = &hook_igmp_input;
+      p.igmp_service = &hook_igmp_service;
+    }
+    return p;
+  }();
+  return h;
+}
 
 // A stack with its tables, sized by `L`. Construct this; pass it on as `stack&`.
 template <stack_limits L = stack_limits{}>
@@ -808,7 +877,8 @@ public:
   // `tcp_memory` must hold tcp_memory_needed(cfg) bytes.
   sized_stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_pool,
               std::span<std::byte> tcp_memory) noexcept
-      : stack::storage<L>{}, stack(cfg, clock, tx_pool, tcp_memory, this->view()) {}
+      : stack::storage<L>{},
+        stack(cfg, clock, tx_pool, tcp_memory, this->view(), stack::hooks_for<L>()) {}
   static constexpr std::size_t tcp_memory_needed(std::uint32_t rx = default_tcp_buffer,
                                                  std::uint32_t tx = default_tcp_buffer) noexcept {
     return stack::tcp_memory_needed(L.connections, rx, tx);

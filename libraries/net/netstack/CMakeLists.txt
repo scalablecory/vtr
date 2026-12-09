@@ -10,3 +10,24 @@ vtr_benchmark(NAME netstack_bench SOURCES benchmarks/netstack_bench.cpp DEPS net
 vtr_fuzz(NAME netstack_input_fuzz SOURCES fuzz/stack_input_fuzz.cpp DEPS netstack coro
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_example(NAME netstack_example SOURCES examples/netstack_example.cpp DEPS netstack RUN FOOTPRINT netstack)
+
+# Pay-for-use per protocol: the example's stack has no connection, reassembly or group
+# slots, so none of TCP, reassembly or IGMP is linked; netstack_test's stack has them all
+# (the patterns are shown to match).
+set(netstack_protocol_symbols "stack::on_tcp" "vtr::tcp::connection::" "vtr::tcp::send_buffer"
+  "stack::on_fragment" "fragment_tracker::" "stack::on_igmp" "stack::send_igmp")
+if(VTR_BUILD_TESTS AND VTR_BUILD_EXAMPLES AND NOT VTR_FREESTANDING)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  set(forbid "")
+  set(require "")
+  foreach(s IN LISTS netstack_protocol_symbols)
+    list(APPEND forbid --forbid ${s})
+    list(APPEND require --require ${s})
+  endforeach()
+  add_test(NAME netstack_udp_only COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:netstack_example> ${forbid})
+  add_test(NAME netstack_all_protocols COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:netstack_test> ${require})
+  set_tests_properties(netstack_udp_only netstack_all_protocols PROPERTIES LABELS footprint
+    TIMEOUT 60)
+endif()

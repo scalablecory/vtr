@@ -24,12 +24,12 @@ constexpr std::uint16_t ephemeral_min = 49152, ephemeral_count = 16384; // RFC 6
 } // namespace
 
 stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_pool,
-             std::span<std::byte> tcp_memory, const tables& t) noexcept
-    : cfg_(cfg), isn_key_(random::derive(cfg.secret, purpose_isn)),
+             std::span<std::byte> tcp_memory, const tables& t, const protocol_hooks& hooks) noexcept
+    : cfg_(cfg), hooks_(&hooks), isn_key_(random::derive(cfg.secret, purpose_isn)),
       port_key_(random::derive(cfg.secret, purpose_port)),
       index_key_(random::derive(cfg.secret, purpose_index)), clock_(clock), pool_(&tx_pool),
       pending_(t.pending), conns_(t.conns), conn_index_(t.conn_index), timer_heap_(t.timer_heap),
-      due_(t.due), listeners_(t.listeners), udps_(t.udps),
+      due_(t.due), listeners_(t.listeners), udps_(t.udps), groups_(t.groups),
       rng_(random::derive(cfg.secret, purpose_rng)), reasm_(t.reasm), tcp_memory_(tcp_memory),
       path_mtus_(t.path_mtus) {
   VTR_ASSERT(cfg.ttl != 0); // RFC 1122 3.2.1.7: MUST NOT send a datagram with TTL 0
@@ -187,6 +187,44 @@ void stack::service_timers(time::instant now) noexcept {
         send_arp(ethernet::arp_op::request, io::mac_address::broadcast(), cfg_.ip.address, {}, ip);
       },
       [&](io::ipv4_address ip) { flush_pending(ip, std::nullopt); });
+  if (hooks_->tcp_timers)
+    hooks_->tcp_timers(*this, now);
+  if (now >= tx_retry_at_ && hooks_->tcp_retry_output) // only TCP output is ever blocked
+    hooks_->tcp_retry_output(*this);
+  if (now >= rx_retry_at_) {
+    rx_retry_at_ = time::instant::max();
+    if (auto* w = std::exchange(rx_retry_waiter_, nullptr))
+      wake_list_.push_back(*w);
+  }
+  expire_path_mtus(now);
+  if (hooks_->reasm_expire)
+    hooks_->reasm_expire(*this, now);
+  if (hooks_->igmp_service)
+    hooks_->igmp_service(*this, now);
+  recompute_deadline();
+}
+
+// --- protocol hooks (stack_limits: only the protocols a composition has slots for) ---------
+
+void stack::hook_tcp_timers(stack& s, time::instant now) noexcept { s.service_connections(now); }
+void stack::hook_tcp_retry_output(stack& s) noexcept { s.retry_blocked_output(); }
+void stack::hook_tcp_input(stack& s, const ip::parsed& pk) noexcept { s.on_tcp(pk); }
+void stack::hook_reasm_input(stack& s, const ip::parsed& pk) noexcept { s.on_fragment(pk); }
+void stack::hook_reasm_expire(stack& s, time::instant now) noexcept { s.expire_reassembly(now); }
+void stack::hook_igmp_input(stack& s, const ip::parsed& pk) noexcept { s.on_igmp(pk); }
+void stack::hook_igmp_service(stack& s, time::instant now) noexcept { s.service_groups(now); }
+
+void stack::hook_tcp_abort_all(stack& s) noexcept {
+  for (auto& c : s.conns_) {
+    if (!c.in_use || c.c.finished())
+      continue;
+    c.c.abort();
+    s.flush_conn(c);
+    s.after_change(c);
+  }
+}
+
+void stack::service_connections(time::instant now) noexcept {
   // Take the due connections off the heap first, so each runs its timer once per pass.
   std::size_t n = 0;
   while (heap_size_ > 0 && conns_[timer_heap_[0]].timer_at <= now) {
@@ -212,17 +250,6 @@ void stack::service_timers(time::instant now) noexcept {
     flush_conn(c);
     after_change(c);
   }
-  if (now >= tx_retry_at_)
-    retry_blocked_output();
-  if (now >= rx_retry_at_) {
-    rx_retry_at_ = time::instant::max();
-    if (auto* w = std::exchange(rx_retry_waiter_, nullptr))
-      wake_list_.push_back(*w);
-  }
-  expire_path_mtus(now);
-  expire_reassembly(now);
-  service_groups(now);
-  recompute_deadline();
 }
 
 // --- frames
@@ -466,13 +493,8 @@ void stack::end_probe() noexcept {
 // RFC 5227 2.4 (b): a second conflict within DEFEND_INTERVAL. Connections are reset first
 // (SHOULD), then the address is no longer used (MUST) and the configuring agent told.
 void stack::lose_address() noexcept {
-  for (auto& c : conns_) {
-    if (!c.in_use || c.c.finished())
-      continue;
-    c.c.abort();
-    flush_conn(c);
-    after_change(c);
-  }
+  if (hooks_->tcp_abort_all)
+    hooks_->tcp_abort_all(*this);
   configure({});
   address_lost_ = true;
   if (lost_hook_)
@@ -598,27 +620,29 @@ void stack::on_ipv4(vtr::lease& frame, std::span<const std::byte> p, bool l2_mul
     return;
   }
   if (pk->h.is_fragment()) {
-    on_fragment(*pk);
+    if (hooks_->reasm_input) {
+      hooks_->reasm_input(*this, *pk);
+    } else { // no reassembly in this composition
+      ++stats_.fragments_received;
+      ++stats_.fragments_dropped;
+    }
     return;
   }
   deliver(frame, *pk);
 }
 
 void stack::deliver(vtr::lease& frame, const ip::parsed& pk) noexcept {
-  switch (pk.h.protocol) {
-  case ip::proto::icmp:
+  // A protocol this composition left out (no hook) is an unknown protocol.
+  const std::uint8_t p = pk.h.protocol;
+  if (p == ip::proto::icmp)
     on_icmp(pk);
-    break;
-  case ip::proto::igmp:
-    on_igmp(pk);
-    break;
-  case ip::proto::udp:
+  else if (p == ip::proto::udp)
     on_udp(frame, pk);
-    break;
-  case ip::proto::tcp:
-    on_tcp(pk);
-    break;
-  default:
+  else if (p == ip::proto::tcp && hooks_->tcp_input)
+    hooks_->tcp_input(*this, pk);
+  else if (p == ip::proto::igmp && hooks_->igmp_input)
+    hooks_->igmp_input(*this, pk);
+  else {
     ++stats_.unknown_protocol;
     send_icmp_error(ip::icmp::dest_unreachable, ip::icmp::protocol_unreachable, pk);
   }
@@ -827,13 +851,18 @@ void stack::lower_path_mtu(io::ipv4_address dst, std::uint16_t mtu, time::instan
 }
 
 void stack::apply_path_mtu(io::ipv4_address dst) noexcept {
-  const std::uint16_t mtu = path_mtu(dst);
-  for (auto& c : conns_) {
+  if (hooks_->tcp_path_mtu) // UDP reads the estimate when it sends
+    hooks_->tcp_path_mtu(*this, dst);
+}
+
+void stack::hook_tcp_path_mtu(stack& s, io::ipv4_address dst) noexcept {
+  const std::uint16_t mtu = s.path_mtu(dst);
+  for (auto& c : s.conns_) {
     if (!c.in_use || c.remote.address() != dst)
       continue;
     c.c.set_path_mtu(mtu);
-    flush_conn(c);
-    after_change(c);
+    s.flush_conn(c);
+    s.after_change(c);
   }
 }
 
@@ -884,24 +913,9 @@ void stack::on_icmp_error(const ip::icmp::error_info& e) noexcept {
                                      ? e.next_hop_mtu
                                      : ip::icmp::plateau_below(e.quoted_length);
   if (e.protocol == ip::proto::tcp) {
-    const io::ipv4_endpoint local{e.original_source, sport}, remote{e.original_destination, dport};
-    if (conn_slot* c = find_conn(local, remote, true)) {
-      if (frag_needed) {
-        if (!c->c.in_flight(tcp::seq{load_be32(e.transport.data() + 4)})) {
-          ++stats_.icmp_errors_ignored; // RFC 5927 4.1: forged, or about a stale segment
-          return;
-        }
-        lower_path_mtu(remote.address(), reported, clock_.now()); // flushes the connections
-        return;
-      }
-      if (!c->c.on_icmp_error(err, hard, tcp::seq{load_be32(e.transport.data() + 4)})) {
-        ++stats_.icmp_errors_ignored; // RFC 5927: not in the send window
-        return;
-      }
-      flush_conn(*c);
-      after_change(*c);
+    if (hooks_->tcp_icmp_error &&
+        hooks_->tcp_icmp_error(*this, e, err, hard, frag_needed, reported))
       return;
-    }
   } else if (e.protocol == ip::proto::udp) {
     for (auto& u : udps_) {
       if (!u.in_use || u.port != sport)
@@ -918,6 +932,32 @@ void stack::on_icmp_error(const ip::icmp::error_info& e) noexcept {
     }
   }
   ++stats_.icmp_errors_ignored;
+}
+
+bool stack::hook_tcp_icmp_error(stack& s, const ip::icmp::error_info& e, io::error err, bool hard,
+                                bool frag_needed, std::uint16_t reported) noexcept {
+  const std::uint16_t sport = load_be16(e.transport.data());
+  const std::uint16_t dport = load_be16(e.transport.data() + 2);
+  const io::ipv4_endpoint local{e.original_source, sport}, remote{e.original_destination, dport};
+  conn_slot* c = s.find_conn(local, remote, true);
+  if (!c)
+    return false;
+  const tcp::seq quoted{load_be32(e.transport.data() + 4)};
+  if (frag_needed) {
+    if (!c->c.in_flight(quoted)) {
+      ++s.stats_.icmp_errors_ignored; // RFC 5927 4.1: forged, or about a stale segment
+      return true;
+    }
+    s.lower_path_mtu(remote.address(), reported, s.clock_.now()); // flushes the connections
+    return true;
+  }
+  if (!c->c.on_icmp_error(err, hard, quoted)) {
+    ++s.stats_.icmp_errors_ignored; // RFC 5927: not in the send window
+    return true;
+  }
+  s.flush_conn(*c);
+  s.after_change(*c);
+  return true;
 }
 
 void stack::on_icmp(const ip::parsed& pk) noexcept {
@@ -1363,10 +1403,15 @@ const stack_stats& stack::stats() const noexcept {
   s.tcp_bad_segments = closed_tcp_.tcp_bad_segments;
   s.tcp_keepalive_probes = closed_tcp_.tcp_keepalive_probes;
   s.tcp_direct_bytes = closed_tcp_.tcp_direct_bytes;
-  for (const auto& c : conns_)
+  if (hooks_->tcp_stats)
+    hooks_->tcp_stats(*this, s);
+  return s;
+}
+
+void stack::hook_tcp_stats(const stack& st, stack_stats& s) noexcept {
+  for (const auto& c : st.conns_)
     if (c.in_use)
       add_tcp(s, c.c.stats());
-  return s;
 }
 
 void stack::release_conn(conn_slot& c) noexcept {
@@ -1522,8 +1567,8 @@ void stack::detach_conn(handle_id id) noexcept {
 }
 
 stack_limits stack::limits() const noexcept {
-  return {conns_.size(),   listeners_.size(), udps_.size(),
-          pending_.size(), reasm_.size(),     path_mtus_.size()};
+  return {conns_.size(), listeners_.size(), udps_.size(),  pending_.size(),
+          reasm_.size(), path_mtus_.size(), groups_.size()};
 }
 
 std::size_t stack::connections_in_use() const noexcept {

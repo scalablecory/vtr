@@ -36,6 +36,11 @@ if(NOT TARGET vtr_warnings)
   # Library code never throws or uses RTTI in any profile (decision 0004).
   add_library(vtr_profile INTERFACE)
   target_compile_options(vtr_profile INTERFACE -fno-exceptions -fno-rtti)
+  # Pay-for-use at link time: each function and object in its own section, and programs
+  # linked with section GC, so code no composition reaches (a protocol a stack's limits
+  # leave out, net::stack::protocol_hooks) is not in the binary.
+  target_compile_options(vtr_profile INTERFACE -ffunction-sections -fdata-sections)
+  target_link_options(vtr_profile INTERFACE LINKER:--gc-sections)
 endif()
 
 # Directories searched for a dependency named NAME. Libraries sit in sub-areas
