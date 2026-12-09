@@ -64,23 +64,31 @@ concept owned_write_stream = byte_stream<S> && requires(S& s, vtr::lease l, canc
   { s.write_owned(std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
 };
 
-// Accepts inbound streams.
+// Accepts inbound streams. Its endpoints are `L::endpoint_type` (an io::endpoint: IPv4
+// today, IPv6 later; decision 0026).
 template <class L>
 concept stream_listener = requires(L& l, cancel_token t) {
   typename L::stream_type;
   requires byte_stream<typename L::stream_type>;
+  typename L::endpoint_type;
+  requires endpoint<typename L::endpoint_type>;
   { l.accept(t) } -> awaiter_of<result<typename L::stream_type>>;
-  { l.local_endpoint() } -> std::same_as<ipv4_endpoint>;
+  { l.local_endpoint() } -> std::same_as<typename L::endpoint_type>;
 };
 
 // Unreliable message socket (UDP). Message boundaries are preserved; a datagram larger
-// than the lease's spare space is truncated and reported with info.truncated.
+// than the lease's spare space is truncated and reported with info.truncated. Its
+// endpoints are `D::endpoint_type` (decision 0026).
 template <class D>
-concept datagram_socket = requires(D& d, vtr::lease l, ipv4_endpoint ep, cancel_token t) {
-  { d.receive_from(std::move(l), t) } -> awaiter_of<completion<datagram_info>>;
-  { d.send_to(std::move(l), ep, t) } -> awaiter_of<completion<std::size_t>>;
-  { d.local_endpoint() } -> std::same_as<ipv4_endpoint>;
-};
+concept datagram_socket =
+    endpoint<typename D::endpoint_type> &&
+    requires(D& d, vtr::lease l, typename D::endpoint_type ep, cancel_token t) {
+      {
+        d.receive_from(std::move(l), t)
+      } -> awaiter_of<completion<datagram_info<typename D::endpoint_type>>>;
+      { d.send_to(std::move(l), ep, t) } -> awaiter_of<completion<std::size_t>>;
+      { d.local_endpoint() } -> std::same_as<typename D::endpoint_type>;
+    };
 
 struct packet_capabilities {
   std::uint16_t mtu = 1500;           // payload bytes, excluding the 14-byte Ethernet header

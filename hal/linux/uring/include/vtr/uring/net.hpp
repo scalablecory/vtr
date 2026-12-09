@@ -42,6 +42,7 @@ private:
 
 class tcp_stream {
 public:
+  using endpoint_type = io::ipv4_endpoint;
   tcp_stream() noexcept = default;
   tcp_stream(ring& r, int fd) noexcept : h_(r, fd) {}
 
@@ -58,7 +59,7 @@ public:
   io::result<void> shutdown_write() noexcept;
   void close() noexcept { h_.close(); }
   [[nodiscard]] int fd() const noexcept { return h_.fd(); }
-  [[nodiscard]] io::ipv4_endpoint peer_endpoint() const noexcept;
+  [[nodiscard]] endpoint_type peer_endpoint() const noexcept;
 
 private:
   fd_handle h_;
@@ -91,6 +92,7 @@ struct tcp_options {
 class tcp_listener {
 public:
   using stream_type = tcp_stream;
+  using endpoint_type = io::ipv4_endpoint;
   // Binds and listens (SO_REUSEADDR). Port 0 picks an ephemeral port. Accepted streams
   // inherit the options (Linux copies TCP_NODELAY from the listener).
   static io::result<tcp_listener> listen(ring& r, io::ipv4_endpoint ep, int backlog = 128,
@@ -113,7 +115,7 @@ vtr::task<io::result<tcp_stream>> connect(ring& r, io::ipv4_endpoint to, io::can
 
 struct recvmsg_ops : ops_base {
   using params_type = int;
-  using result_type = io::completion<io::datagram_info>;
+  using result_type = io::completion<io::datagram_info<>>;
   static io::result<bool> submit(ring& r, table_type::slot& s, const int& fd) noexcept;
   static result_type finish(ring& r, table_type::slot& s) noexcept;
   static result_type fail(io::error e, vtr::lease&& l) noexcept {
@@ -145,6 +147,7 @@ struct udp_options {
 
 class udp_socket {
 public:
+  using endpoint_type = io::ipv4_endpoint;
   udp_socket() noexcept = default;
   static io::result<udp_socket> bind(ring& r, io::ipv4_endpoint ep,
                                      const udp_options& o = {}) noexcept;

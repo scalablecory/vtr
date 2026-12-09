@@ -171,6 +171,7 @@ class udp_socket;
 // --- TCP stream -------------------------------------------------------------------------------
 class tcp_stream {
 public:
+  using endpoint_type = io::ipv4_endpoint;
   tcp_stream() noexcept = default;
   tcp_stream(tcp_stream&& o) noexcept
       : s_(std::exchange(o.s_, nullptr)), id_(std::exchange(o.id_, {})) {}
@@ -196,8 +197,8 @@ public:
   // Orderly close if all received data was read, otherwise abortive (RST). The connection
   // finishes in the background.
   void close() noexcept;
-  [[nodiscard]] io::ipv4_endpoint peer_endpoint() const noexcept;
-  [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept;
+  [[nodiscard]] endpoint_type peer_endpoint() const noexcept;
+  [[nodiscard]] endpoint_type local_endpoint() const noexcept;
   [[nodiscard]] bool valid() const noexcept { return s_ != nullptr; }
   // Per-connection options (RFC 1122 4.2.3.4, 4.2.3.2, 4.2.3.6): Nagle off, delayed ACK
   // off, keep-alive on. Defaults come from stack_config::tcp.
@@ -279,6 +280,7 @@ static_assert(io::owned_write_stream<tcp_stream>);
 class tcp_listener {
 public:
   using stream_type = tcp_stream;
+  using endpoint_type = io::ipv4_endpoint;
   tcp_listener() noexcept = default;
   tcp_listener(tcp_listener&& o) noexcept : s_(std::exchange(o.s_, nullptr)), index_(o.index_) {}
   tcp_listener& operator=(tcp_listener&& o) noexcept {
@@ -322,6 +324,7 @@ static_assert(io::stream_listener<tcp_listener>);
 // --- UDP ----------------------------------------------------------------------------------------
 class udp_socket {
 public:
+  using endpoint_type = io::ipv4_endpoint;
   udp_socket() noexcept = default;
   udp_socket(udp_socket&& o) noexcept : s_(std::exchange(o.s_, nullptr)), id_(o.id_) {}
   udp_socket& operator=(udp_socket&& o) noexcept {
@@ -342,7 +345,7 @@ public:
     ~receive_awaiter();
     bool await_ready() noexcept;
     bool await_suspend(std::coroutine_handle<> h) noexcept;
-    io::completion<io::datagram_info> await_resume() noexcept;
+    io::completion<io::datagram_info<>> await_resume() noexcept;
 
   private:
     stack* s_;

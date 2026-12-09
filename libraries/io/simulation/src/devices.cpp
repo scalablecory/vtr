@@ -266,9 +266,9 @@ datagram_network::datagram_network(io_backend& b, datagram_config cfg)
 
 io::result<datagram_socket> datagram_socket::bind(datagram_network& net, io::ipv4_endpoint ep) {
   auto* n = net.impl();
-  if (ep.port == 0) {
+  if (ep.port() == 0) {
     do
-      ep.port = n->next_port++;
+      ep = {ep.address(), n->next_port++};
     while (n->bound.count(ep));
   }
   if (n->bound.count(ep))
@@ -335,10 +335,10 @@ datagram_socket::recv_ops::result_type datagram_socket::recv_ops::finish(io_back
   if (s.result < 0)
     return {std::unexpected(decode(s.result)), std::move(s.buffer)};
   auto* e = static_cast<detail::datagram_end*>(s.payload.object);
-  io::datagram_info info;
+  io::datagram_info<> info;
   info.size = s.buffer.size();
   info.source = s.payload.peer;
-  info.destination = e ? e->local.address : io::ipv4_address{};
+  info.destination = e ? e->local.address() : io::ipv4_address{};
   info.truncated = s.flags & 1;
   return {info, std::move(s.buffer)};
 }
@@ -362,14 +362,14 @@ io::result<bool> datagram_socket::send_ops::submit(io_backend& b, table_type::sl
     w.after(delay, [n, to, d = std::move(d)]() mutable {
       auto it = n->bound.find(to);
       if (it == n->bound.end())
-        it = n->bound.find(io::ipv4_endpoint{{}, to.port});
+        it = n->bound.find(io::ipv4_endpoint{{}, to.port()});
       if (it == n->bound.end() || it->second->closed)
         return;
       it->second->q.push_back(std::move(d));
       detail::serve(*it->second);
     });
   }
-  w.trace("udp.send", e->local.port, data.size());
+  w.trace("udp.send", e->local.port(), data.size());
   s.result = static_cast<std::int64_t>(data.size());
   return true;
 }

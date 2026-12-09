@@ -203,6 +203,26 @@ TEST_CASE("async-io: addresses") {
   CHECK_EQ(std::string_view(buf, n), "192.168.100.5");
 }
 
+TEST_CASE("async-io: an IPv4 endpoint formats within its bound, at both port limits") {
+  char buf[ipv4_endpoint::text_max];
+  auto n = format(ipv4_endpoint{ipv4_address::broadcast(), 65535}, buf);
+  CHECK_EQ(std::string_view(buf, n), "255.255.255.255:65535");
+  CHECK_EQ(n, ipv4_endpoint::text_max);
+  n = format(ipv4_endpoint{ipv4_address::any(), 0}, buf);
+  CHECK_EQ(std::string_view(buf, n), "0.0.0.0:0");
+}
+
+TEST_CASE("async-io: endpoints compare by address, then port") {
+  const ipv4_endpoint a{ipv4_address::from_octets(10, 0, 0, 1), 80};
+  const ipv4_endpoint b{ipv4_address::from_octets(10, 0, 0, 1), 81};
+  const ipv4_endpoint c{ipv4_address::from_octets(10, 0, 0, 2), 1};
+  CHECK(a < b);
+  CHECK(b < c);
+  CHECK(a == ipv4_endpoint(a.address(), a.port()));
+  static_assert(endpoint<ipv4_endpoint>);
+  static_assert(sizeof(ipv4_endpoint) == 8); // the layout of the two-field struct it replaced
+}
+
 TEST_CASE("async-io: every error has its own name") {
   std::string_view seen[32];
   int n = 0;

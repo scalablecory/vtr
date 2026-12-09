@@ -10,7 +10,11 @@
 #include <vtr/sim/memory.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include <array>
+#include <coroutine>
 #include <cstdio>
+#include <cstring>
+#include <string_view>
 
 using namespace vtr;
 
@@ -52,6 +56,94 @@ struct datagram_fixture {
   }
   lease buffer() { return pool.try_acquire(); }
   bool run(task<void> t) { return w.run(std::move(t)); }
+};
+
+// A second address family (decision 0026): IPv4-mapped IPv6 endpoints (::ffff:a.b.c.d,
+// RFC 4291 2.5.5.2), carried over the simulator's IPv4 sockets by an adapter. The datagram
+// contract takes the endpoint type from the socket, so it runs unchanged over this, as it
+// will over phase 9's IPv6 sockets.
+struct mapped_address {
+  std::array<std::uint8_t, 16> bytes{};
+  auto operator<=>(const mapped_address&) const = default;
+};
+class mapped_endpoint {
+public:
+  using address_type = mapped_address;
+  static constexpr std::size_t text_max = 30; // "[::ffff:255.255.255.255]:65535"
+  mapped_endpoint() = default;
+  explicit mapped_endpoint(io::ipv4_endpoint v4) : port_(v4.port()) {
+    a_.bytes[10] = a_.bytes[11] = 0xff;
+    for (int i = 0; i < 4; ++i)
+      a_.bytes[12 + i] = v4.address().octet(i);
+  }
+  [[nodiscard]] mapped_address address() const { return a_; }
+  [[nodiscard]] std::uint16_t port() const { return port_; }
+  [[nodiscard]] io::ipv4_endpoint v4() const {
+    return {io::ipv4_address::from_octets(a_.bytes[12], a_.bytes[13], a_.bytes[14], a_.bytes[15]),
+            port_};
+  }
+  auto operator<=>(const mapped_endpoint&) const = default;
+
+private:
+  mapped_address a_;
+  std::uint16_t port_ = 0;
+};
+std::size_t format(const mapped_endpoint& e, char* out) {
+  char v4[io::ipv4_endpoint::text_max];
+  const std::size_t n = io::format(e.v4(), v4);
+  std::memcpy(out, "[::ffff:", 8);
+  const std::size_t colon = std::string_view(v4, n).find(':');
+  std::memcpy(out + 8, v4, colon);
+  out[8 + colon] = ']';
+  std::memcpy(out + 9 + colon, v4 + colon, n - colon);
+  return n + 9;
+}
+static_assert(io::endpoint<mapped_endpoint>);
+static_assert(!std::same_as<mapped_endpoint, io::ipv4_endpoint>);
+
+template <class Inner>
+struct mapped_receive {
+  Inner inner;
+  bool await_ready() { return inner.await_ready(); }
+  decltype(auto) await_suspend(std::coroutine_handle<> h) { return inner.await_suspend(h); }
+  io::completion<io::datagram_info<mapped_endpoint>> await_resume() {
+    auto c = inner.await_resume();
+    if (!c.status)
+      return {std::unexpected(c.status.error()), std::move(c.buffer)};
+    io::datagram_info<mapped_endpoint> info;
+    info.size = c.status->size;
+    info.source = mapped_endpoint(c.status->source);
+    info.destination = mapped_endpoint(io::ipv4_endpoint{c.status->destination, 0}).address();
+    info.truncated = c.status->truncated;
+    return {info, std::move(c.buffer)};
+  }
+};
+
+struct mapped_socket {
+  using endpoint_type = mapped_endpoint;
+  sim::datagram_socket s;
+  auto receive_from(lease l, io::cancel_token t = {}) {
+    return mapped_receive<decltype(s.receive_from(std::move(l), t))>{
+        s.receive_from(std::move(l), t)};
+  }
+  auto send_to(lease l, mapped_endpoint to, io::cancel_token t = {}) {
+    return s.send_to(std::move(l), to.v4(), t);
+  }
+  [[nodiscard]] mapped_endpoint local_endpoint() const {
+    return mapped_endpoint(s.local_endpoint());
+  }
+};
+static_assert(io::datagram_socket<mapped_socket>);
+
+struct mapped_datagram_fixture {
+  using socket_type = mapped_socket;
+  datagram_fixture inner;
+  task<std::pair<mapped_socket, mapped_socket>> open_pair() {
+    auto [a, b] = co_await inner.open_pair();
+    co_return std::pair{mapped_socket{std::move(a)}, mapped_socket{std::move(b)}};
+  }
+  lease buffer() { return inner.buffer(); }
+  bool run(task<void> t) { return inner.run(std::move(t)); }
 };
 
 struct packet_fixture {
@@ -99,6 +191,20 @@ bool datagram_case(const char* name) {
   return r.ok();
 }
 } // namespace
+
+TEST_CASE("sim: datagram contract over a second address family (mapped IPv6 endpoints)") {
+  mapped_datagram_fixture f;
+  const auto r = io::testing::run_datagram_contract(f);
+  print(r);
+  CHECK(r.ok());
+}
+
+TEST_CASE("sim: a mapped endpoint formats as [::ffff:a.b.c.d]:port") {
+  const mapped_endpoint e({io::ipv4_address::from_octets(10, 0, 0, 2), 5353});
+  char out[mapped_endpoint::text_max];
+  const std::size_t n = format(e, out);
+  CHECK(std::string_view(out, n) == "[::ffff:10.0.0.2]:5353");
+}
 
 // The stream contract over an ideal link, one test case per contract case.
 TEST_CASE("sim: stream contract: written bytes arrive intact") { CHECK(stream_case("transfer")); }

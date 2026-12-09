@@ -14,8 +14,8 @@ namespace vtr::uring {
 ::sockaddr_in to_sockaddr(io::ipv4_endpoint ep) noexcept {
   ::sockaddr_in a{};
   a.sin_family = AF_INET;
-  a.sin_port = htons(ep.port);
-  a.sin_addr.s_addr = htonl(ep.address.value);
+  a.sin_port = htons(ep.port());
+  a.sin_addr.s_addr = htonl(ep.address().value);
   return a;
 }
 io::ipv4_endpoint from_sockaddr(const ::sockaddr_in& a) noexcept {
@@ -226,7 +226,7 @@ recvmsg_ops::result_type recvmsg_ops::finish(ring&, table_type::slot& s) noexcep
   if (s.result < 0)
     return {std::unexpected(from_errno(static_cast<int>(-s.result))), std::move(s.buffer)};
   auto& p = s.payload;
-  io::datagram_info info;
+  io::datagram_info<> info;
   const std::size_t room = p.iov.iov_len;
   const std::size_t n = static_cast<std::size_t>(s.result);
   info.truncated = n > room;

@@ -31,7 +31,7 @@ vtr::task<void> roundtrip(F& f, report& r) {
   auto c = co_await b.receive_from(f.buffer());
   VTR_CONTRACT(r, c.status.has_value());
   VTR_CONTRACT(r, c.status->size == 4 && !c.status->truncated);
-  VTR_CONTRACT(r, c.status->source.port == a.local_endpoint().port);
+  VTR_CONTRACT(r, c.status->source.port() == a.local_endpoint().port());
   VTR_CONTRACT(r, std::memcmp(c.buffer.bytes().data(), "ping", 4) == 0);
   // Reply to the reported source.
   auto reply = std::move(c.buffer);

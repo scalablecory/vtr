@@ -88,7 +88,7 @@ int main(int argc, char** argv) {
   web_app::app<env> a(e);
   char text[16];
   text[io::format(*addr, text)] = 0;
-  lh::say("ready %s port %u\n", text, static_cast<unsigned>(listener->local_endpoint().port));
+  lh::say("ready %s port %u\n", text, static_cast<unsigned>(listener->local_endpoint().port()));
   io::cancel_source stop;
   exec::run(ex, main_task(ex, ring, a, stop), ring);
   // Spawned tasks (connections, the signal watcher) end on the stop; the ring must not

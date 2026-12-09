@@ -9,9 +9,14 @@ Footprint gate: `async-io_footprint`
 ## Public API
 - `vtr/io/concepts.hpp`: `byte_stream`, `owned_write_stream` (`write_owned(lease)`:
   the stream takes the lease and sends it without a copy), `stream_listener`, `datagram_socket`,
-  `packet_device`, `block_device`, `event_source`, `blocking_event_source`.
+  `packet_device`, `block_device`, `event_source`, `blocking_event_source`. Listeners and
+  datagram sockets name their endpoints as `endpoint_type` (decision 0026), so the
+  concepts, `datagram_info<E>` and the contract suites hold for any address family:
+  `simulation_contracts_test` runs the datagram contract over IPv4-mapped IPv6 endpoints.
 - `vtr/io/completion.hpp`, `error.hpp`, `address.hpp`: `completion<T>{status, buffer}`,
-  `io::error`, `result<T>`, IPv4/MAC addresses.
+  `datagram_info<E = ipv4_endpoint>`, `io::error`, `result<T>`, IPv4/MAC addresses, the
+  `endpoint` concept (`address_type`, `address()`, `port()`, ordering, bounded
+  `format(e, out)` of at most `E::text_max` characters) and `ipv4_endpoint`, which meets it.
 - `vtr/io/cancel.hpp`: `cancel_source`, `cancel_token`, `cancel_registration`.
 - `vtr/io/op_table.hpp`, `slot_awaiter.hpp`: backend-owned operation slots with
   generation IDs, and the awaiter implementing ownership, cancellation and abandonment for

@@ -749,13 +749,13 @@ auto frag_needed_quoting(Router& r, io::ipv4_endpoint from, io::ipv4_endpoint to
   store_be16(q.data() + 6, 0x4000);
   q[8] = std::byte{64};
   q[9] = std::byte{proto};
-  store_be32(q.data() + 12, from.address.value);
-  store_be32(q.data() + 16, to.address.value);
-  store_be16(q.data() + 20, from.port);
-  store_be16(q.data() + 22, to.port);
+  store_be32(q.data() + 12, from.address().value);
+  store_be32(q.data() + 16, to.address().value);
+  store_be16(q.data() + 20, from.port());
+  store_be16(q.data() + 22, to.port());
   store_be32(q.data() + 24, seq);
   store_be16(body.data() + 2, ip::checksum(body));
-  return r.icmp_frame(from.address, body);
+  return r.icmp_frame(from.address(), body);
 }
 } // namespace
 
@@ -1076,7 +1076,7 @@ TEST_CASE("netstack-ipv4: a connection reset in the accept backlog does not end 
   REQUIRE(handshake(n, peer, h, 40001) != 0);
   REQUIRE(n.run(accept_one(*l, &r), seconds(1)));
   REQUIRE(r.has_value());
-  CHECK_EQ(r->peer_endpoint().port, 40001u);
+  CHECK_EQ(r->peer_endpoint().port(), 40001u);
   r->close();
   peer.stop.request_cancel();
   advance(n, milliseconds(1));

@@ -27,7 +27,7 @@ int main(int argc, char** argv) {
       vtr::uring::udp_socket::bind(ring, {vtr::io::ipv4_address::from_octets(127, 0, 0, 1), port});
   if (!s)
     return 1;
-  std::printf("listening on %u\n", s->local_endpoint().port);
+  std::printf("listening on %u\n", s->local_endpoint().port());
   std::fflush(stdout);
   vtr::start_detached(serve(*s));
   for (;;)

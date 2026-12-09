@@ -2,6 +2,10 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased (phase 7)
+
+- Breaking (decision 0026): the `io::endpoint` concept; `ipv4_endpoint` is a class with `address()` and `port()` (was two public fields; same layout) and `format(endpoint, out)`; `datagram_info<E = ipv4_endpoint>` (spell `datagram_info<>` for IPv4); `stream_listener` and `datagram_socket` require `endpoint_type` and use it for `local_endpoint()`, `send_to` and `receive_from`. Every backend declares `using endpoint_type = io::ipv4_endpoint;`.
+
 ## 0.3.0 (2026-12-08, milestone M1c)
 
 - Preview: meets the [M1c definition](../../../plan/milestones.md#m1c-definition) (M1, hardened).

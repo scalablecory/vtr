@@ -1109,6 +1109,7 @@ namespace {
 // Hands out queued server ends, then reports the listener closed (which ends serve()).
 struct queue_listener {
   using stream_type = sim::stream;
+  using endpoint_type = io::ipv4_endpoint;
   std::vector<sim::stream> queued;
   io::testing::ready<io::result<sim::stream>> accept(io::cancel_token = {}) {
     if (queued.empty())
@@ -1193,6 +1194,7 @@ static_assert(io::byte_stream<watched_stream>);
 
 struct watched_listener {
   using stream_type = watched_stream;
+  using endpoint_type = io::ipv4_endpoint;
   std::vector<watched_stream> queued;
   io::testing::ready<io::result<watched_stream>> accept(io::cancel_token = {}) {
     if (queued.empty())

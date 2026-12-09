@@ -16,11 +16,13 @@ struct completion {
   vtr::lease buffer;
 };
 
+// What a received datagram carried, for a socket whose endpoints are `E` (decision 0026).
+template <endpoint E = ipv4_endpoint>
 struct datagram_info {
   std::size_t size = 0;
-  ipv4_endpoint source{};
-  ipv4_address destination{}; // any() if the backend cannot report it
-  bool truncated = false;     // the datagram was larger than the buffer's spare space
+  E source{};
+  typename E::address_type destination{}; // unspecified (any) if the backend cannot report it
+  bool truncated = false;                 // the datagram was larger than the buffer's spare space
 };
 
 } // namespace vtr::io

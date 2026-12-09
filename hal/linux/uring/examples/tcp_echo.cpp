@@ -47,7 +47,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "listen failed: %s\n", vtr::io::to_string(l.error()).data());
     return 1;
   }
-  std::printf("listening on %u\n", l->local_endpoint().port);
+  std::printf("listening on %u\n", l->local_endpoint().port());
   std::fflush(stdout);
   vtr::start_detached(serve(*l));
   for (;;)

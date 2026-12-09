@@ -82,9 +82,16 @@ Organization (first, before the standalone releases fix package names and paths)
       QEMU test and `m1_uefi` pass; the gates of `x86_64`, `uefi` and `x86_64-uefi` pass
       (a platform's gate now runs its QEMU tests). Adversarial review pending with the
       phase's other libraries.
-- [ ] Address-family-generic endpoints in the I/O concepts (`io/concepts.hpp` names
+- [x] Address-family-generic endpoints in the I/O concepts (`io/concepts.hpp` names
       `ipv4_endpoint` today, so IPv6 in phase 9 would change every backend): settled here,
-      before the standalone releases fix the API.
+      before the standalone releases fix the API. Done 2026-12-08 per decision 0026: the
+      `io::endpoint` concept (address type, `address()`, `port()`, ordering, bounded
+      `format`); `ipv4_endpoint` meets it with the same 8-byte layout; `datagram_info<E>`;
+      listeners and datagram sockets take `endpoint_type` from the backend, which every
+      backend and test double declares. The datagram contract runs unchanged over a second
+      address family (IPv4-mapped IPv6 endpoints adapted onto the simulator,
+      `simulation_contracts_test`); with the concept's `send_to` hard-coded to IPv4 that
+      socket no longer satisfies it (checked).
 - [ ] `net::stack` split so that pay-for-use holds per protocol: a UDP-only composition
       links no TCP, one without reassembly or IGMP links neither (footprint gates).
 - [x] `telemetry` beyond one dump function: a registry-free, compile-time-composed

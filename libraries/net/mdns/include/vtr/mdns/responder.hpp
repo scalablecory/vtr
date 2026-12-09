@@ -183,7 +183,7 @@ public:
         continue;
       }
       ++stats_.received;
-      if (c.status->source.address == address_ && c.status->source.port == port &&
+      if (c.status->source.address() == address_ && c.status->source.port() == port &&
           !address_.is_any())
         continue; // our own multicast looped back (a local querier uses another port)
       switch (co_await handle(c.buffer.bytes(), c.status->source, c.status->destination)) {
@@ -388,15 +388,15 @@ private:
     // Sent to us by unicast: only from the local subnet (5.5, 11). The backend may not
     // report the destination (any()); then the message is taken as multicast.
     const bool unicast = !to.is_any() && to != group;
-    if (unicast && cfg_.on_link && !cfg_.on_link(addr_ctx_, from.address)) {
+    if (unicast && cfg_.on_link && !cfg_.on_link(addr_ctx_, from.address())) {
       ++stats_.ignored;
       co_return verdict::none;
     }
     if (h->is_response()) {
       // Responses come from port 5353 (6); unicast ones only answer our QU probe of the
       // last two seconds (6). Conflicts before our first probe are stale (8.1).
-      if (from.port != port || (unicast && (last_qu_ == time::instant{} ||
-                                            timers_->now() - last_qu_ > time::seconds(2)))) {
+      if (from.port() != port || (unicast && (last_qu_ == time::instant{} ||
+                                              timers_->now() - last_qu_ > time::seconds(2)))) {
         ++stats_.ignored;
         co_return verdict::none;
       }
@@ -471,7 +471,7 @@ private:
     }
     // Known answers continuing a truncated query from the same host cancel our planned
     // answer (7.2); further truncated packets extend the wait (18.5).
-    if (deferred_.active && from.address == deferred_.querier) {
+    if (deferred_.active && from.address() == deferred_.querier) {
       if (known && deferred_.a) {
         deferred_.a = false;
         deferred_.nsec_only = false;
@@ -497,7 +497,7 @@ private:
     const bool a = want_a && !known;
     if (!a)
       ++stats_.nsec_answers;
-    const bool legacy = from.port != port;
+    const bool legacy = from.port() != port;
     if (legacy) {
       ++stats_.legacy_unicast;
       co_await emit(from, [&](dns::writer& w) {
@@ -520,7 +520,7 @@ private:
                     : random_between(time::milliseconds(20), time::milliseconds(120));
       ++stats_.deferred;
       defer(timers_->now() + d, qu ? from : io::ipv4_endpoint{group, port}, a, !a);
-      deferred_.querier = from.address;
+      deferred_.querier = from.address();
       co_return verdict::none;
     }
     if (qu) {
@@ -570,7 +570,7 @@ private:
       deferred_.a |= a;
       deferred_.nsec_only = deferred_.nsec_only && nsec_only;
       deferred_.at = std::min(deferred_.at, at);
-      if (to.address == group)
+      if (to.address() == group)
         deferred_.to = to;
       return;
     }
@@ -582,7 +582,7 @@ private:
     if (state_ != state::serving || (!d.a && !d.nsec_only))
       co_return;
     refresh_rdata();
-    if (d.to.address == group || !multicast_recently(d.a, now)) { // RFC 6762 5.4
+    if (d.to.address() == group || !multicast_recently(d.a, now)) { // RFC 6762 5.4
       co_await answer_multicast(now, d.a, false);
       co_return;
     }

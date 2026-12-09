@@ -36,7 +36,7 @@ int main(int argc, char** argv) {
       ring, {vtr::io::ipv4_address::from_octets(127, 0, 0, 1), port});
   if (!l)
     return 1;
-  std::printf("%u\n", l->local_endpoint().port);
+  std::printf("%u\n", l->local_endpoint().port());
   std::fflush(stdout);
   hello h;
   vtr::http::server_config cfg;

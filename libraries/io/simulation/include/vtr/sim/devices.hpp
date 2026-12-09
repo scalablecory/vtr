@@ -157,6 +157,7 @@ private:
 
 class datagram_socket {
 public:
+  using endpoint_type = io::ipv4_endpoint;
   datagram_socket() noexcept = default;
   datagram_socket(datagram_socket&& o) noexcept : b_(o.b_), e_(std::exchange(o.e_, nullptr)) {}
   datagram_socket& operator=(datagram_socket&& o) noexcept {
@@ -187,7 +188,7 @@ struct datagram_socket::recv_ops {
   using backend_type = io_backend;
   using table_type = io_backend::table_type;
   using params_type = detail::datagram_end*;
-  using result_type = io::completion<io::datagram_info>;
+  using result_type = io::completion<io::datagram_info<>>;
   static table_type& table(io_backend& b) noexcept { return b.table(); }
   static io::result<bool> submit(io_backend& b, table_type::slot& s,
                                  detail::datagram_end* const& e);

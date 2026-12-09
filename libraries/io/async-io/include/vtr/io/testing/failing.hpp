@@ -21,9 +21,10 @@ struct ready {
 
 // A datagram socket that is broken: every receive and send fails with `err`.
 struct failing_datagram_socket {
+  using endpoint_type = ipv4_endpoint;
   error err = error::io_failure;
   unsigned receives = 0, sends = 0;
-  ready<completion<datagram_info>> receive_from(vtr::lease l, cancel_token = {}) {
+  ready<completion<datagram_info<>>> receive_from(vtr::lease l, cancel_token = {}) {
     ++receives;
     return {{std::unexpected(err), std::move(l)}};
   }
@@ -52,6 +53,7 @@ static_assert(byte_stream<failing_stream>);
 // A listener whose every accept fails with `err` (exhausted descriptors, no free slot).
 struct failing_listener {
   using stream_type = failing_stream;
+  using endpoint_type = ipv4_endpoint;
   error err = error::no_buffer_space;
   unsigned accepts = 0;
   ready<result<failing_stream>> accept(cancel_token = {}) {

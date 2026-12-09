@@ -223,7 +223,7 @@ TEST_CASE("uring: poll enters the kernel only when completions wait for it") {
   ::sockaddr_in a{};
   a.sin_family = AF_INET;
   a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  a.sin_port = htons(s->local_endpoint().port);
+  a.sin_port = htons(s->local_endpoint().port());
   REQUIRE(::sendto(tx, "x", 1, 0, reinterpret_cast<::sockaddr*>(&a), sizeof a) == 1);
   for (int i = 0; i < 1000 && !done; ++i) {
     r.poll();
@@ -276,8 +276,8 @@ TEST_CASE("uring: a wildcard-bound UDP socket reports INADDR_ANY, not loopback")
   auto s = uring::udp_socket::bind(r, {io::ipv4_address::any(), 0});
   REQUIRE(s.has_value());
   const auto ep = s->local_endpoint();
-  CHECK(ep.address.is_any());
-  CHECK(ep.port != 0u);
+  CHECK(ep.address().is_any());
+  CHECK(ep.port() != 0u);
 }
 
 namespace {

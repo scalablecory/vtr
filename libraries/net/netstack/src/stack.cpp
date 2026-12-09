@@ -202,10 +202,10 @@ void stack::service_timers(time::instant now) noexcept {
     // R1 (RFC 9293 MUST-20, RFC 1122 4.2.3.5: at least 3 retransmissions): advise IP that
     // the path may be broken, so the next hop is resolved again.
     if (before < tcp_r1 && c.c.timeouts_in_a_row() >= tcp_r1)
-      arp_.suspect(cfg_.ip.next_hop(c.remote.address), now);
+      arp_.suspect(cfg_.ip.next_hop(c.remote.address()), now);
     if (c.c.take_mss_reduction()) { // a black hole: every connection to it shares the estimate
       ++stats_.path_mtu_black_holes;
-      lower_path_mtu(c.remote.address, 576, now); // runs after_change on each connection
+      lower_path_mtu(c.remote.address(), 576, now); // runs after_change on each connection
       if (!c.in_use)
         continue;
     }
@@ -829,7 +829,7 @@ void stack::lower_path_mtu(io::ipv4_address dst, std::uint16_t mtu, time::instan
 void stack::apply_path_mtu(io::ipv4_address dst) noexcept {
   const std::uint16_t mtu = path_mtu(dst);
   for (auto& c : conns_) {
-    if (!c.in_use || c.remote.address != dst)
+    if (!c.in_use || c.remote.address() != dst)
       continue;
     c.c.set_path_mtu(mtu);
     flush_conn(c);
@@ -891,7 +891,7 @@ void stack::on_icmp_error(const ip::icmp::error_info& e) noexcept {
           ++stats_.icmp_errors_ignored; // RFC 5927 4.1: forged, or about a stale segment
           return;
         }
-        lower_path_mtu(remote.address, reported, clock_.now()); // flushes the connections
+        lower_path_mtu(remote.address(), reported, clock_.now()); // flushes the connections
         return;
       }
       if (!c->c.on_icmp_error(err, hard, tcp::seq{load_be32(e.transport.data() + 4)})) {
@@ -1067,7 +1067,7 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
   if (s->has(tcp::flag::syn) && !s->has(tcp::flag::ack) && !s->has(tcp::flag::rst)) {
     for (std::size_t li = 0; li < listeners_.size(); ++li) {
       auto& l = listeners_[li];
-      if (!l.in_use || l.port != local.port)
+      if (!l.in_use || l.port != local.port())
         continue;
       // Accepted connections waiting in the backlog cap the listener. A half-open
       // connection may take any free slot; when none is left, alloc_conn reclaims a closed
@@ -1077,7 +1077,7 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
         ++stats_.tcp_syn_dropped;
         return;
       }
-      auto idx = alloc_conn(true, remote.address);
+      auto idx = alloc_conn(true, remote.address());
       if (!idx) {
         ++stats_.tcp_syn_dropped;
         return;
@@ -1087,7 +1087,7 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
       c.remote = remote;
       index_insert(c);
       c.listener = static_cast<std::int16_t>(li);
-      c.c.set_path_mtu(path_mtu(remote.address));
+      c.c.set_path_mtu(path_mtu(remote.address()));
       c.c.open_passive(*s, make_isn(local, remote), now);
       flush_conn(c);
       after_change(c);
@@ -1194,8 +1194,8 @@ stack::conn_slot* stack::conn(handle_id id) noexcept {
 tcp::seq stack::make_isn(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept {
   // RFC 6528: ISN = M + F(localip, localport, remoteip, remoteport, secretkey), with M a
   // 4-microsecond timer and F SipHash-2-4 under a key from the platform entropy source.
-  const std::uint64_t w[2] = {std::uint64_t{local.address.value} << 32 | remote.address.value,
-                              std::uint64_t{local.port} << 16 | remote.port};
+  const std::uint64_t w[2] = {std::uint64_t{local.address().value} << 32 | remote.address().value,
+                              std::uint64_t{local.port()} << 16 | remote.port()};
   const std::uint64_t h = random::siphash24_words(isn_key_, w);
   return {static_cast<std::uint32_t>(h) + static_cast<std::uint32_t>(clock_.now().ns / 4000)};
 }
@@ -1203,15 +1203,15 @@ tcp::seq stack::make_isn(io::ipv4_endpoint local, io::ipv4_endpoint remote) noex
 std::uint16_t stack::ephemeral_port(io::ipv4_endpoint to) noexcept {
   // RFC 6056 3.3.3 (algorithm 3): offset = F(local address, remote address, remote port,
   // secret); try min + (offset + counter) % count, counter advancing on every attempt.
-  const std::uint64_t w[2] = {std::uint64_t{cfg_.ip.address.value} << 32 | to.address.value,
-                              to.port};
+  const std::uint64_t w[2] = {std::uint64_t{cfg_.ip.address.value} << 32 | to.address().value,
+                              to.port()};
   const auto offset = static_cast<std::uint32_t>(random::siphash24_words(port_key_, w));
   for (unsigned tries = 0; tries < ephemeral_count; ++tries) {
     const auto p =
         static_cast<std::uint16_t>(ephemeral_min + (offset + port_counter_++) % ephemeral_count);
     bool used = false;
     for (auto& c : conns_)
-      used |= c.in_use && c.local.port == p;
+      used |= c.in_use && c.local.port() == p;
     for (auto& u : udps_)
       used |= u.in_use && u.port == p;
     for (auto& l : listeners_) // a listening port is a service's (RFC 6056 2.2)
@@ -1242,16 +1242,16 @@ void stack::flush_conn(conn_slot& c) noexcept {
     auto o = c.c.next_output(now);
     if (!o)
       break; // the frame goes back to the pool
-    o->seg.source_port = c.local.port;
-    o->seg.destination_port = c.remote.port;
+    o->seg.source_port = c.local.port();
+    o->seg.destination_port = c.remote.port();
     const std::size_t hl = tcp::header_length(o->seg);
     VTR_ASSERT(ethernet::header_size + ip::header_size + hl + o->payload_length <= max_frame);
     f.clear(static_cast<std::uint32_t>(ethernet::header_size + ip::header_size));
     auto seg = f.append(static_cast<std::uint32_t>(hl + o->payload_length));
     c.c.copy_payload(*o, seg.subspan(hl));
-    tcp::write(seg, o->seg, c.local.address, c.remote.address, caps_.tx_checksum_offload);
-    finish_ipv4(f, ip::proto::tcp, c.local.address, c.remote.address, c.ttl ? c.ttl : cfg_.ttl);
-    if (!send_ipv4(std::move(f), c.remote.address)) {
+    tcp::write(seg, o->seg, c.local.address(), c.remote.address(), caps_.tx_checksum_offload);
+    finish_ipv4(f, ip::proto::tcp, c.local.address(), c.remote.address(), c.ttl ? c.ttl : cfg_.ttl);
+    if (!send_ipv4(std::move(f), c.remote.address())) {
       ++stats_.tcp_segments_refused;
       c.c.not_sent(*o);
       block_output(c, now);
@@ -1389,8 +1389,8 @@ void stack::release_conn(conn_slot& c) noexcept {
 }
 
 std::size_t stack::index_hash(io::ipv4_endpoint local, io::ipv4_endpoint remote) const noexcept {
-  const std::uint64_t w[2] = {std::uint64_t{local.address.value} << 32 | remote.address.value,
-                              std::uint64_t{local.port} << 16 | remote.port};
+  const std::uint64_t w[2] = {std::uint64_t{local.address().value} << 32 | remote.address().value,
+                              std::uint64_t{local.port()} << 16 | remote.port()};
   return static_cast<std::size_t>(random::siphash24_words(index_key_, w)) &
          (conn_index_.size() - 1);
 }
@@ -1854,13 +1854,13 @@ bool stack::connect_awaiter::await_ready() noexcept {
     return true;
   }
   // RFC 9293 MUST-46: no connection to a broadcast or multicast address.
-  const io::ipv4_address a = to_.address;
+  const io::ipv4_address a = to_.address();
   if (a.is_any() || a.is_broadcast() || a.is_multicast() || a == s_->cfg_.ip.subnet_broadcast() ||
-      to_.port == 0) {
+      to_.port() == 0) {
     early_ = io::error::invalid_argument;
     return true;
   }
-  auto idx = s_->alloc_conn(false, to_.address);
+  auto idx = s_->alloc_conn(false, to_.address());
   const std::uint16_t port = s_->ephemeral_port(to_);
   if (!idx || port == 0) {
     if (idx)
@@ -1874,7 +1874,7 @@ bool stack::connect_awaiter::await_ready() noexcept {
   c.remote = to_;
   s_->index_insert(c);
   c.connecting = true;
-  c.c.set_path_mtu(s_->path_mtu(c.remote.address));
+  c.c.set_path_mtu(s_->path_mtu(c.remote.address()));
   c.c.open_active(s_->make_isn(c.local, c.remote), s_->now());
   started_ = true;
   s_->flush_conn(c);
@@ -1949,13 +1949,13 @@ udp_socket::send_awaiter udp_socket::send_to(vtr::lease l, io::ipv4_endpoint to,
   const std::size_t n = l.size();
   // DF is set on everything sent: a datagram larger than the path MTU (RFC 1191; the
   // interface MTU for broadcast and multicast) would only be dropped on the way.
-  const std::uint16_t mtu = to.address.is_broadcast() || to.address.is_multicast()
+  const std::uint16_t mtu = to.address().is_broadcast() || to.address().is_multicast()
                                 ? s_->caps_.mtu
-                                : s_->path_mtu(to.address);
+                                : s_->path_mtu(to.address());
   if (n + udp::header_size + ip::header_size > mtu)
     return {{std::unexpected(io::error::message_too_long), std::move(l)}};
-  if (!to.address.is_broadcast() && !to.address.is_multicast() &&
-      s_->cfg_.ip.next_hop(to.address).is_any())
+  if (!to.address().is_broadcast() && !to.address().is_multicast() &&
+      s_->cfg_.ip.next_hop(to.address()).is_any())
     return {{std::unexpected(io::error::network_unreachable), std::move(l)}};
   vtr::lease f = s_->begin_ipv4(udp::header_size + n);
   if (f.empty())
@@ -1963,10 +1963,10 @@ udp_socket::send_awaiter udp_socket::send_to(vtr::lease l, io::ipv4_endpoint to,
   auto seg = f.append(static_cast<std::uint32_t>(udp::header_size + n));
   std::memcpy(seg.data() + udp::header_size, l.bytes().data(), n);
   const io::ipv4_address src = s_->cfg_.ip.address;
-  udp::finish(seg, u->port, to.port, src, to.address, s_->caps_.tx_checksum_offload);
-  const std::uint8_t ttl = u->ttl ? u->ttl : to.address.is_multicast() ? 1 : s_->cfg_.ttl;
-  s_->finish_ipv4(f, ip::proto::udp, src, to.address, ttl);
-  s_->send_ipv4(std::move(f), to.address);
+  udp::finish(seg, u->port, to.port(), src, to.address(), s_->caps_.tx_checksum_offload);
+  const std::uint8_t ttl = u->ttl ? u->ttl : to.address().is_multicast() ? 1 : s_->cfg_.ttl;
+  s_->finish_ipv4(f, ip::proto::udp, src, to.address(), ttl);
+  s_->send_ipv4(std::move(f), to.address());
   return {{n, std::move(l)}};
 }
 
@@ -1981,7 +1981,7 @@ bool udp_socket::receive_awaiter::await_suspend(std::coroutine_handle<> h) noexc
   return s_->register_waiter(w_, s_->udp(id_)->reader, h, t_);
 }
 
-io::completion<io::datagram_info> udp_socket::receive_awaiter::await_resume() noexcept {
+io::completion<io::datagram_info<>> udp_socket::receive_awaiter::await_resume() noexcept {
   auto* u = s_ ? s_->udp(id_) : nullptr;
   if (!u)
     return {std::unexpected(io::error::closed), std::move(l_)};
@@ -1990,7 +1990,7 @@ io::completion<io::datagram_info> udp_socket::receive_awaiter::await_resume() no
   auto& d = u->queue[u->head];
   u->head = static_cast<std::uint8_t>((u->head + 1) % udp_queue);
   --u->count;
-  io::datagram_info info;
+  io::datagram_info<> info;
   const auto src = d.frame.bytes();
   const auto room = l_.tailroom();
   info.truncated = src.size() > room;

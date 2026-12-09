@@ -1,8 +1,11 @@
-// Link and IPv4 addresses shared by every datagram, stream and packet implementation.
+// Link and IPv4 addresses shared by every datagram, stream and packet implementation, and
+// the endpoint concept generic code uses.
 #pragma once
 
 #include <array>
 #include <compare>
+#include <concepts>
+#include <cstddef>
 #include <cstdint>
 
 namespace vtr::io {
@@ -27,10 +30,23 @@ struct ipv4_address {
   [[nodiscard]] constexpr bool is_loopback() const noexcept { return (value >> 24) == 127; }
 };
 
-struct ipv4_endpoint {
-  ipv4_address address;
-  std::uint16_t port = 0;
+// An IPv4 address and port: an io::endpoint (decision 0026). Same layout as the struct of
+// two fields it replaced.
+class ipv4_endpoint {
+public:
+  using address_type = ipv4_address;
+  static constexpr std::size_t text_max = 21; // "255.255.255.255:65535"
+
+  constexpr ipv4_endpoint() noexcept = default;
+  constexpr ipv4_endpoint(ipv4_address a, std::uint16_t p) noexcept : address_(a), port_(p) {}
+
+  [[nodiscard]] constexpr ipv4_address address() const noexcept { return address_; }
+  [[nodiscard]] constexpr std::uint16_t port() const noexcept { return port_; }
   constexpr auto operator<=>(const ipv4_endpoint&) const = default;
+
+private:
+  ipv4_address address_;
+  std::uint16_t port_ = 0;
 };
 
 struct mac_address {
@@ -63,5 +79,34 @@ constexpr std::size_t format(ipv4_address a, char* out) noexcept {
   }
   return n;
 }
+
+// Writes "a.b.c.d:port" (at most ipv4_endpoint::text_max characters) and returns the length.
+constexpr std::size_t format(ipv4_endpoint e, char* out) noexcept {
+  std::size_t n = format(e.address(), out);
+  out[n++] = ':';
+  char digits[5];
+  std::size_t d = 0;
+  unsigned p = e.port();
+  do {
+    digits[d++] = static_cast<char>('0' + p % 10);
+    p /= 10;
+  } while (p);
+  while (d)
+    out[n++] = digits[--d];
+  return n;
+}
+
+// A transport endpoint of some address family (decision 0026): IPv4 today, IPv6 in phase
+// 9. Backends name theirs as `endpoint_type`, and generic code takes it from there.
+template <class E>
+concept endpoint = std::regular<E> && std::totally_ordered<E> && requires(const E& e, char* out) {
+  typename E::address_type;
+  { e.address() } -> std::same_as<typename E::address_type>;
+  { e.port() } -> std::same_as<std::uint16_t>;
+  { E::text_max } -> std::convertible_to<std::size_t>;
+  { format(e, out) } -> std::same_as<std::size_t>;
+};
+static_assert(endpoint<ipv4_endpoint>);
+static_assert(sizeof(ipv4_endpoint) == 8);
 
 } // namespace vtr::io

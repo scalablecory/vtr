@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased (phase 7)
 
+- `tcp_stream`, `tcp_listener` and `udp_socket` declare `endpoint_type` (decision 0026); `udp_socket::receive_from` completes with `datagram_info<>`.
 - Fix: closing a socket canceled its operations by descriptor number; if that cancel was not submitted at once (EBUSY or EAGAIN on enter), the kernel resolved the number later, possibly against a new socket, and the old operations stayed live. Each is now canceled by its own key. `udp_socket::fd()` added.
 
 ## 0.3.0 (2026-12-08, milestone M1c)
