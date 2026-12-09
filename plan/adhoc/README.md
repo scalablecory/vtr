@@ -37,7 +37,7 @@ the owner's statement of scope; an ad-hoc branch is a proposal to it.
 | Branch | Started | Status | Summary |
 |---|---|---|---|
 | [ntp-math](ntp-math.md) | 2026-12-08 | active | Multi-precision integers and exact time-stability estimators; next, clock estimation and control for a GPSDO, NTP and PTP |
-| [color](color.md) | 2026-12-09 | active | A typed, freestanding color library (spaces as compile-time tags, planned conversions, explicit adaptation, gamut mapping and quantization) and the `media` area |
+| [color](color.md) | 2026-12-09 | merged (c088888) | A typed, freestanding color library (spaces as compile-time tags, planned conversions, explicit adaptation, gamut mapping and quantization) and the `media` area |
 
 ## Template
 

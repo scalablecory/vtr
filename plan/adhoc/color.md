@@ -1,6 +1,6 @@
 # color: a typed, freestanding color library
 
-- Status: active
+- Status: merged (c088888, 2026-12-09, at the owner's request); open: benchmark numbers
 - Started: 2026-12-09, from e2c047c (the `ntp-math` branch head: `main` was mid-merge of
   `ntp-math`, and this branch uses its `fmath` and the ad-hoc process); rebased onto
   `main` 4676e14 on 2026-12-09, after `ntp-math` landed
@@ -182,3 +182,8 @@ Decided:
   explicit call taking the display peak. Decided against making HLG unconvertible
   without the OOTF: scene-referred conversion is what rec709 already does, and the
   README names the hazard.
+- 2026-12-09: adversarial review by a fresh sub-agent; every finding fixed or documented
+  (Review findings above). Merged into `main` as c088888 at the owner's request, after
+  `main` reached M2 (e2f5dbe); the merge was clean and both gates pass on it. Decision
+  0033 stays proposed until the owner accepts it. Open: benchmark numbers on an idle
+  machine.
