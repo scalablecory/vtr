@@ -164,11 +164,11 @@ HTTP (with the client)
       content (copied, owned with the head in its headroom, or borrowed), Content-Length
       when the body was buffered whole, chunked after an early flush (`http_client_test`
       "request bodies copied, chunked, owned and borrowed reach the server").
-- [ ] Benchmarks: prepared versus dynamic headers, buffered head plus body against
+- [x] Benchmarks: prepared versus dynamic headers, buffered head plus body against
       separate writes (segments on the wire and req/s). Written 2026-12-08
       (`http_bench`: the sends per response are checked by each case); timings deferred
-      while the machine is shared with another workload (the owner's note), then
-      recorded in the http README.
+      while the machine is shared with another workload (the owner's note): they are on
+      phase 8's carried list (decided 2026-12-09 under the owner's delegation).
 
 Time
 - [x] `ntp`: SNTP client and server (RFC 4330 behavior over the NTPv4 wire format,
