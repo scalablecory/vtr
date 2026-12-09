@@ -93,6 +93,7 @@ NAMESPACES = {
     'clocksim': r'vtr::clocksim::', 'gpsdo': r'vtr::gpsdo::', 'stability': r'vtr::stability::',
     'color': r'vtr::color::', 'ntp': r'vtr::ntp::', 'core-cache': r'vtr::core_cache::',
     'machine': r'vtr::machine::', 'topology': r'vtr::topology::', 'regs': r'vtr::regs::',
+    'devicetree': r'vtr::devicetree::',
     'uefi': r'vtr::uefi::', 'x86_64': r'vtr::x86_64::',
 }
 # Implementation components that share their contract's namespace.
