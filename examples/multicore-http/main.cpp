@@ -4,7 +4,8 @@
 // an mpsc_ring inbox per core, a doorbell (eventfd read on the owner's ring) to wake it,
 // and a wake_flag so a producer rings only when the consumer is about to sleep.
 //
-//   multicore_http                          serve on an ephemeral port (printed) until killed
+//   multicore_http [--cores N] [--port P]   serve (on P, or an ephemeral port, printed) with
+//                                           at most N executors until killed
 //   multicore_http --self-test              4 cores on an ephemeral port; 400 requests over
 //                                           40 connections from 4 client threads; checks every
 //                                           answer, that the per-core counts (sent to core 0
@@ -223,18 +224,27 @@ task<void> load(std::uint16_t port, uring::ring& ring, exec::executor& ex, int c
 
 int main(int argc, char** argv) {
   const bool self_test = argc == 2 && std::strcmp(argv[1], "--self-test") == 0;
+  std::size_t want = self_test ? 4 : 64;
+  std::uint16_t fixed_port = 0;
+  for (int i = 1; i + 1 < argc; ++i) {
+    if (std::strcmp(argv[i], "--cores") == 0)
+      want = static_cast<std::size_t>(std::atoi(argv[i + 1]));
+    else if (std::strcmp(argv[i], "--port") == 0)
+      fixed_port = static_cast<std::uint16_t>(std::atoi(argv[i + 1]));
+  }
   topology::machine m;
   (void)topology::linux_sysfs::discover(m);
   // The default placement: one executor per physical core of node 0 (SMT siblings unused),
-  // at most 4 for the self test.
+  // at most `want` (4 for the self test).
   auto chosen = m.one_per_core(m.cpus[0].node);
   std::vector<unsigned> cpus;
-  for (std::size_t i = 0; i < m.cpu_count && cpus.size() < (self_test ? 4u : 64u); ++i)
+  for (std::size_t i = 0; i < m.cpu_count && cpus.size() < want; ++i)
     if (chosen.contains(m.cpus[i].id))
       cpus.push_back(m.cpus[i].id);
   if (cpus.empty())
     cpus.push_back(0);
   group g(cpus.size());
+  g.port.store(fixed_port); // 0: core 0 picks an ephemeral one
   for (std::size_t i = 0; i < cpus.size(); ++i) {
     g.cores.push_back(std::make_unique<core>());
     g.cores.back()->index = static_cast<std::uint16_t>(i);

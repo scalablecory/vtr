@@ -13,6 +13,10 @@ the owner's delegation of decisions for that session)
       `http_bench` (prepared against dynamic fields, sends per response), `ntp_bench`,
       `sync_bench` (rings), `core_cache_bench`, the `ntp-math` libraries' benchmarks;
       recorded in their READMEs on a quiet machine.
+- [ ] Decision 0030's comparisons on a quiet machine, published in
+      `research/benchmarks/m2.md` (medians of 5, nginx installed: it needs root), and the
+      HTTP head parser profiled against picohttpparser and llhttp (the smoke run had vtr
+      1.1 to 2.8 times slower).
 - [ ] uring measurements on a quiet machine, adopting what pays: registered buffers,
       zero-copy send over a real NIC (loopback measured 120 times slower), and
       `IORING_OP_MSG_RING` against the eventfd doorbell for cross-core wakeups.

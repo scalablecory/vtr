@@ -254,8 +254,16 @@ Time
       Decided under the delegation: a preemption-bounded checker written here rather than a
       third-party one (no decision record needed); weak-memory model checking is not done
       (TSan on x86-64 now, AArch64 runs in phase 8).
-- [ ] Choose comparison systems and workloads, record baselines, and publish benchmarks
-      against tuned alternatives with equivalent semantics.
+- [x] Choose comparison systems and workloads, record baselines, and publish benchmarks
+      against tuned alternatives with equivalent semantics. Done 2026-12-09 as far as a
+      shared machine allows: decision 0030's systems and workloads, harnesses in
+      `benchmarks/compare/` (parser against picohttpparser and llhttp at pinned
+      revisions; server against an in-tree epoll floor and nginx when installed; TAP
+      against kernel sockets through `tools/perf/ab.py`), smoke-run, and
+      `research/benchmarks/m2.md` with the method and the preliminary observations,
+      including where vtr loses (the parser, to both). Decided under the delegation: the
+      published baselines (medians of 5 on a quiet machine, nginx installed) and
+      profiling the parser move to phase 8's carried list.
 
 Decisions to close: multicore scheduling; shared-state and reclamation policy; locality
 policy (first cut); heap topology; benchmark commitments; repository areas and the
