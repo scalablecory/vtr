@@ -1,6 +1,6 @@
 # clocksim
 
-Status: experimental (0.1.0). Decision 0032 (proposed).
+Status: experimental (0.1.0). Decision 0032.
 
 The simulated twin of the GPSDO's physics (`design/hardware/gpsdo.md`): every
 disciplining, holdover and integrity algorithm is tested against it with fixed seeds

@@ -1,6 +1,6 @@
 # servo
 
-Status: experimental (0.1.0). Decision 0032 (proposed).
+Status: experimental (0.1.0). Decision 0032.
 
 Control for clock disciplining, independent of what is being steered.
 

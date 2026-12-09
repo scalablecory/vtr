@@ -1,6 +1,6 @@
 # Hardware profile: standalone GPSDO with NTP and PTP server
 
-Status: profile for ad-hoc branch `ntp-math` (decision 0032, proposed). No hardware is
+Status: profile for ad-hoc branch `ntp-math` (decision 0032). No hardware is
 built or tested in this project before phase 15; this profile fixes what the algorithms
 must model and what the hardware abstraction must offer, so they can be written and
 tested against simulation now.

@@ -1,6 +1,6 @@
 # timebase
 
-Status: experimental (0.1.0). Decision 0032 (proposed).
+Status: experimental (0.1.0). Decision 0032.
 
 Exact time representation for the GPSDO and its NTP and PTP servers: device time,
 timescales, protocol formats and the maps between clock domains.

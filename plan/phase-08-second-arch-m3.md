@@ -71,8 +71,10 @@ direction that open items go into the next phase):
       loop, with twin tests.
 - [ ] Benchmark numbers for the `ntp-math` libraries, `fmath` and `color` (programs exist
       and run as smoke tests), taken under the measurement lock below.
-- [ ] Decisions 0031 and 0032 are `proposed`: for the owner to accept or change (their
-      status is repeated in ten READMEs; see the decision-status item below).
+- [x] Decisions 0031 and 0032 are `proposed`: for the owner to accept or change (their
+      status is repeated in ten READMEs; see the decision-status item below). Accepted
+      by the owner, 2026-12-09; the records, their index, `libraries/README.md` and the
+      ten READMEs updated (the changelogs keep what was true at release).
 
 From the 2026-12-09 review (`plan/reviews/2026-12-09-s4-s6.md`; ids are its findings):
 - [ ] Floating point on FMA targets (C-FMA1 to C-FMA3): a CI build at

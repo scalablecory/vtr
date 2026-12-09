@@ -1,6 +1,7 @@
 # 0032: GPSDO clock architecture: hardware profile, numerics and estimator forms
 
-- Status: proposed (decided on the branch under the owner's delegation, 2026-12-08: "make
+- Status: accepted (by the owner, 2026-12-09; decided on the branch under the owner's
+  delegation, 2026-12-08: "make
   the best decisions ... represent my desire for quality")
 - Date: 2026-12-08
 - Phase: none; ad-hoc branch `ntp-math` (`plan/adhoc/ntp-math.md`). Overlaps phase 13

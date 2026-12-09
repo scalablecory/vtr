@@ -1,6 +1,6 @@
 # linalg
 
-Status: experimental (0.1.0). Decision 0032 (proposed).
+Status: experimental (0.1.0). Decision 0032.
 
 Fixed-size dense linear algebra in double precision for clock estimators
 (`vtr/linalg/linalg.hpp`). Every dimension is a template parameter; nothing allocates.

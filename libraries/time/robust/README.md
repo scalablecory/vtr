@@ -1,6 +1,6 @@
 # robust
 
-Status: experimental (0.1.0). Decision 0032 (proposed).
+Status: experimental (0.1.0). Decision 0032.
 
 Streaming statistics for measurement filtering and integrity monitoring of clock sources.
 

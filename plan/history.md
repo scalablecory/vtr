@@ -18,6 +18,9 @@ fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
   - Its open findings are in phase 8, with the open items of the merged `ntp-math` and
     `color` branches.
   - The multi-source NTP client is in phase 13.
+  - Merged into main as 72b0ef8.
+- Decisions 0031 (exact stability estimators, wide integers, the `time` area) and 0032
+  (GPSDO clock architecture) accepted by the owner.
 
 ## Phase 7 and M2 (2026-12-08 to 2026-12-09)
 

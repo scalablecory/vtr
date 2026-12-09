@@ -92,7 +92,8 @@ Roadmap overlap (for the owner to decide at merge; nothing in `PLAN.md` changed)
       tests; numbers are to be taken on an idle machine.
 
 ## Decisions
-- 0031 Exact integer stability estimators, wide integers and the `time` area: proposed.
+- 0031 Exact integer stability estimators, wide integers and the `time` area: proposed;
+  accepted by the owner after the merge (2026-12-09), with 0032.
   Lists the definitional choices (PDEV windows, Theo1's 0.75, TheoBR's n, TheoH's k,
   uncorrected MTOT and HTOT, DAVAR window convention).
 

@@ -47,8 +47,8 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0028](0028-prepared-headers.md) | Prepared header representation | accepted |
 | [0029](0029-multicore-execution.md) | Multicore execution, shared state, locality and heap topology | accepted |
 | [0030](0030-benchmark-commitments.md) | Benchmark commitments for M2 | accepted |
-| [0031](0031-exact-stability-estimators.md) | Exact integer stability estimators, wide integers and the `time` area | proposed |
-| [0032](0032-gpsdo-clock-architecture.md) | GPSDO clock architecture: hardware profile, numerics and estimator forms | proposed |
+| [0031](0031-exact-stability-estimators.md) | Exact integer stability estimators, wide integers and the `time` area | accepted |
+| [0032](0032-gpsdo-clock-architecture.md) | GPSDO clock architecture: hardware profile, numerics and estimator forms | accepted |
 | [0033](0033-color-library.md) | The color library and the `media` area | accepted |
 
 Records are added to this index as they land.

@@ -1,6 +1,6 @@
 # wide
 
-Status: experimental (0.1.0). Decision 0031 (proposed).
+Status: experimental (0.1.0). Decision 0031.
 
 Fixed-width multi-precision integers in `vtr/wide/wide.hpp`: `UInt<Bits>` and `Int<Bits>`
 (two's complement), Bits a multiple of 64, for exact arithmetic wider than a machine word

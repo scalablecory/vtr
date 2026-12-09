@@ -1,6 +1,6 @@
 # gpsdo
 
-Status: experimental (0.1.0). Decision 0032 (proposed); hardware profile
+Status: experimental (0.1.0). Decision 0032; hardware profile
 `design/hardware/gpsdo.md`.
 
 The algorithms of a GPS-disciplined oscillator, independent of its hardware: what turns

@@ -1,6 +1,6 @@
 # 0031: Exact integer stability estimators, wide integers and the `time` area
 
-- Status: proposed
+- Status: accepted (by the owner, 2026-12-09)
 - Date: 2026-12-08
 - Phase: none; ad-hoc branch `ntp-math` (`plan/adhoc/ntp-math.md`). Overlaps phase 13's
   statistics item.

@@ -1,6 +1,6 @@
 # fmath
 
-Status: experimental (0.1.0). Decision 0032 (proposed).
+Status: experimental (0.1.0). Decision 0032.
 
 Freestanding double-precision math in `vtr/fmath/fmath.hpp`, for estimators and
 statistics on targets with no libm: `sqrt`, `exp`, `expm1`, `log`, `log1p`, `lgamma`,

@@ -1,6 +1,6 @@
 # estimation
 
-Status: experimental (0.1.0). Decision 0032 (proposed).
+Status: experimental (0.1.0). Decision 0032.
 
 Clock state estimation for the GPSDO's disciplining loop and integrity monitoring.
 

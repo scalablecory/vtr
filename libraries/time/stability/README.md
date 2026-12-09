@@ -1,6 +1,6 @@
 # stability
 
-Status: experimental (0.1.0). Decision 0031 (proposed).
+Status: experimental (0.1.0). Decision 0031.
 
 Time-stability statistics computed exactly with integer arithmetic (`vtr::wide`), for
 driving and observing NTP, PTP, GNSS and oscillators. Input is phase (time error) samples

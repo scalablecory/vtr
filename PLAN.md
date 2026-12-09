@@ -21,7 +21,7 @@ status changed (one short sentence; the detail goes in a line of `plan/history.m
 update the date here, all in the same commit. When a phase is done, its file moves to
 `plan/done/`.
 
-Last updated: 2026-12-09 (the 2026-12-09 review's findings in phases 8 and 13; see
+Last updated: 2026-12-09 (decisions 0031 and 0032 accepted; see
 `plan/history.md`).
 
 ## Status
