@@ -9,8 +9,10 @@ Virtio 1.2 drivers, independent of any platform: they reach the device through t
 - `vtr/virtio/pci_transport.hpp`: modern virtio-pci (vendor capabilities, MMIO common,
   notify, ISR and device config; MSI-X table programming).
 - `vtr/virtio/virtqueue.hpp`: split virtqueue, driver side.
-- `vtr/virtio/net.hpp`: `virtio::net_device<Transport, Dma>`, one queue pair, an
-  `io::packet_device` and `io::event_source`.
+- `vtr/virtio/net.hpp`: `virtio::net_device<Transport, Dma, MaxPairs = 1>`. With one
+  pair it is itself an `io::packet_device` and `io::event_source`; with more
+  (VIRTIO_NET_F_MQ, decision 0037), `queue(i)` is pair i's `net_queue`, which is both,
+  for the core that owns it.
 
 Example: `examples/virtio_example.cpp` (the driver over the test device model).
 
@@ -61,7 +63,16 @@ take, fail `init` with `init_error::vector_rejected`; the queue size is rounded 
 power of two. Requirement-level status: `research/protocols/compliance/virtio-1.2.md`.
 
 ## Locality and concurrency
-Single core. Interrupts (MSI-X entry `rx_vector`, and `config_vector` for link changes)
+One core per queue pair. With `MaxPairs > 1`, `init` (core 0) negotiates CTRL_VQ and MQ,
+sets the pair count through the control queue (a bounded wait,
+`control_poll_attempts`; a refusal leaves one pair, counted in
+`stats().control_rejected`) and starts pair 0; each other core starts its own pair
+with `queue(i).start(pool)` from its own pool, and then alone uses that `net_queue`:
+nothing in it is shared, so it takes no atomics. Pair i's receive interrupts use
+MSI-X entry `rx_vector + i`. `link_changed` and `shutdown` are core 0's; `shutdown`
+releases every pair's buffers into their pools, so it runs after the other cores have
+stopped. With one pair there is no control queue (its state is an empty member,
+checked by `virtio_test`). Interrupts (MSI-X entry `rx_vector`, and `config_vector` for link changes)
 only need to wake the core; the run loop polls the driver. Transmit interrupts are
 suppressed.
 
@@ -69,7 +80,8 @@ suppressed.
 None. DMA memory for the rings (`memory_needed(queue_size)`) and the receive pool are
 supplied by the caller.
 
-Fixed limits: one receive and one transmit queue of up to 256 descriptors each
+Fixed limits: `MaxPairs` (at most 64) receive and transmit queue pairs, each queue of up
+to 256 descriptors
 (`max_queue`; a power of two, smaller if the device offers less); frames up to 1514
 bytes without the virtio header (`max_frame`; no jumbo frames, no segmentation offload);
 a bounded reset wait (`reset_polls`, one million reads); the MAC read at most 100 times
@@ -89,7 +101,9 @@ awaiters and take no frames.
 
 ## Not supported
 Legacy/transitional interface, packed virtqueues, mergeable receive buffers, indirect
-descriptors, segmentation offloads (TSO/GSO), multiqueue, virtio-blk (phase 12).
+descriptors, segmentation offloads (TSO/GSO), RSS and hash reports (steering is the
+host's: a multiqueue tap keeps each flow on the queue the guest sent it from),
+virtio-blk (phase 12).
 
 Measured 2026-12-08 (`tools/perf/ab.py`, uefi composition under KVM, QEMU's TAP backend,
 which caps the transmit queue at 256): a frame takes two descriptors, so a 256-entry
@@ -106,7 +120,10 @@ initialization and negotiation failures, the packet contract, ring wraparound wi
 out-of-order completion, hostile used ids, backpressure, small receive buffers, shutdown;
 event-index interrupt and notification counts against the flag scheme; transmit checksum
 completion (the model computes it as a device would) and the receive verdict per frame;
-link state with and without STATUS. `netstack_ipv4_test` covers the stack side of both
+link state with and without STATUS; several pairs: negotiation, the control command
+(taken, refused, never answered), per-pair vectors, per-pair receive and transmit,
+a pair started late (the model, like QEMU, waits for the notification), shutdown into
+every pair's pool, and the packet contract on one pair of four. `netstack_ipv4_test` covers the stack side of both
 checksum directions. On QEMU: the `m1_uefi` acceptance test, which also takes the link
 down and up through the QEMU monitor and requires the image to report both, confirm its
 lease with the DHCP server and serve again.

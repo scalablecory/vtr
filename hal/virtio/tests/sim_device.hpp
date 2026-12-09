@@ -45,11 +45,19 @@ public:
     bool config_changes_once = false;   // the generation moves during the first config read
     bool config_never_settles = false;  // the generation moves on every read
     bool never_resets = false;          // a write of 0 to the status never takes effect
+    // Queue pairs (VIRTIO_NET_F_MQ with CTRL_VQ offered when above 1; at most max_pairs).
+    std::uint16_t pairs = 1;
+    bool refuse_pairs = false;   // answer VQ_PAIRS_SET with VIRTIO_NET_ERR
+    bool ignore_control = false; // never answer a control command
   };
+  static constexpr std::uint16_t max_pairs = 8;
   unsigned generation_reads = 0;
   bool stuck_reset = false; // from now on, resets never complete (as options::never_resets)
   sim_net_device() : o_() {}
-  explicit sim_net_device(options o) : o_(o) {}
+  explicit sim_net_device(options o) : o_(o) {
+    if (o_.pairs > 1)
+      o_.features |= (1ull << 17) | (1ull << 22); // CTRL_VQ, MQ
+  }
 
   // --- transport ---------------------------------------------------------------------------
   bool reset() noexcept {
@@ -59,6 +67,7 @@ public:
     status_ = 0;
     for (auto& q : q_)
       q = {};
+    active_pairs = 1;
     return true;
   }
   std::uint8_t status() noexcept { return status_; }
@@ -90,11 +99,20 @@ public:
       violation("a feature the device did not offer was accepted (2.2.1)");
     driver_features = f;
   }
-  std::uint16_t queue_max(std::uint16_t q) noexcept { return q < 2 ? o_.queue_max : 0; }
+  // Pairs' queues 0 to 2 * pairs - 1, then the control queue (with MQ).
+  std::uint16_t queue_max(std::uint16_t q) noexcept {
+    if (q < 2 * o_.pairs)
+      return o_.queue_max;
+    return q == control_index() && o_.pairs > 1 ? 64 : 0;
+  }
   bool setup_queue(std::uint16_t q, std::uint16_t size, std::uint64_t d, std::uint64_t a,
                    std::uint64_t u, std::uint16_t vector) noexcept {
+    if (q >= queue_count || queue_max(q) == 0) {
+      violation("a queue the device does not have was set up (4.1.4.3)");
+      return false;
+    }
     auto& s = q_[q];
-    if (size == 0 || (size & (size - 1)) || size > o_.queue_max)
+    if (size == 0 || (size & (size - 1)) || size > queue_max(q))
       violation("queue size not a power of two, or over the maximum (4.1.4.3.2)");
     if (d % 16 || a % 2 || u % 4)
       violation("a ring part is misaligned (2.7)");
@@ -113,19 +131,28 @@ public:
     ++notifications;
     if (!(status_ & status::driver_ok))
       violation("a notification before DRIVER_OK (3.1.1)");
-    if (q == 1 && !hold_tx)
-      process_tx();
+    if (o_.pairs > 1 && q == control_index()) {
+      process_control();
+      return;
+    }
+    if (q < 2 * o_.pairs && !(q & 1))
+      q_[q].starved = false; // QEMU flushes the frames it held back
+    if (q < 2 * o_.pairs && (q & 1) && !hold_tx)
+      process_tx(q);
   }
   // A device that stops consuming its transmit queue (the ring fills), then catches up:
   // set hold_tx, then call release_tx().
   bool hold_tx = false;
   void release_tx() {
     hold_tx = false;
-    process_tx();
+    for (std::uint16_t p = 0; p < o_.pairs; ++p)
+      process_tx(static_cast<std::uint16_t>(2 * p + 1));
   }
   std::uint8_t config8(std::uint16_t off) noexcept {
     if (off < 6)
       return mac[off];
+    if (off == 8 || off == 9) // max_virtqueue_pairs (le16)
+      return static_cast<std::uint8_t>(off == 8 ? o_.pairs : o_.pairs >> 8);
     return off == 6 && link ? 1 : 0; // status: VIRTIO_NET_S_LINK_UP
   }
   std::uint16_t config16(std::uint16_t off) noexcept {
@@ -145,10 +172,19 @@ public:
   }
 
   // --- the wire ------------------------------------------------------------------------------
-  // Delivers a frame into the next available receive buffer; false if none.
-  bool deliver(std::span<const std::byte> frame) {
-    auto& q = q_[0];
-    if (!live(q) || q.next_avail == avail_idx(q)) {
+  // Delivers a frame into the next available receive buffer of `pair`'s receive queue;
+  // false if none (or the pair is not in use: the device uses pairs past the first only
+  // after VQ_PAIRS_SET, 5.1.6.5.5).
+  bool deliver(std::span<const std::byte> frame, std::uint16_t pair = 0) {
+    if (pair >= active_pairs) {
+      ++rx_dropped;
+      return false;
+    }
+    auto& q = q_[2 * pair];
+    // A queue found empty stays closed until the driver notifies it, as QEMU's does
+    // (virtio_net_has_buffers): buffers posted without a notification are not seen.
+    if (!live(q) || q.starved || q.next_avail == avail_idx(q)) {
+      q.starved = live(q);
       ++rx_dropped;
       if (event_idx()) // out of buffers: ask to be told when more are posted
         set_avail_event(q, q.next_avail);
@@ -189,12 +225,15 @@ public:
   }
 
   std::deque<std::vector<std::byte>> sent;
+  std::deque<std::uint16_t> sent_pair; // the pair each frame in `sent` went out on
+  std::uint16_t active_pairs = 1;      // set by VQ_PAIRS_SET
+  unsigned control_commands = 0;
 
   // --- a hostile device (fuzzing) ------------------------------------------------------------
   // Writes a used entry with any id and length into queue `qi` (0 receive, 1 transmit) and
   // publishes it, whether or not that buffer was ever posted.
   void inject_used(unsigned qi, std::uint16_t id, std::uint32_t len) noexcept {
-    queue& q = q_[qi & 1];
+    queue& q = q_[qi < 2 ? qi & 1 : qi % queue_count];
     if (!live(q))
       return;
     auto* ring = reinterpret_cast<std::uint32_t*>(q.used + 2);
@@ -207,7 +246,7 @@ public:
   // Moves the published used index by `delta` without writing entries (stale or garbage
   // entries become visible, or entries are taken back).
   void skew_used(unsigned qi, std::uint16_t delta) noexcept {
-    queue& q = q_[qi & 1];
+    queue& q = q_[qi < 2 ? qi & 1 : qi % queue_count];
     if (!live(q))
       return;
     q.used_idx = static_cast<std::uint16_t>(q.used_idx + delta);
@@ -221,6 +260,8 @@ public:
   bool link = true;
 
   [[nodiscard]] bool driver_ok() const noexcept { return status_ & status::driver_ok; }
+  // The MSI-X vector queue `q` was set up with.
+  [[nodiscard]] std::uint16_t vector_of(std::uint16_t q) const noexcept { return q_[q].vector; }
   // Driver-side rules of VIRTIO 1.2 broken so far (the device checks them on every
   // access; a conforming driver leaves this empty).
   std::vector<const char*> violations;
@@ -236,6 +277,7 @@ private:
     std::uint16_t* used = nullptr;
     std::uint16_t vector = no_vector;
     bool enabled = false;
+    bool starved = false; // receive: found empty, closed until notified
     std::uint16_t next_avail = 0;
     std::uint16_t used_idx = 0;
   };
@@ -323,8 +365,37 @@ private:
     frame[start + off + 1] = std::byte(static_cast<std::uint8_t>(c));
     ++csum_completed;
   }
-  void process_tx() {
-    auto& q = q_[1];
+  std::uint16_t control_index() const noexcept { return static_cast<std::uint16_t>(2 * o_.pairs); }
+  // One command per chain: class, command | data | ack (the driver's three descriptors).
+  void process_control() {
+    auto& q = q_[control_index()];
+    if (!live(q) || o_.ignore_control)
+      return;
+    while (q.next_avail != avail_idx(q)) {
+      const std::uint16_t head = q.avail[2 + (q.next_avail++ & (q.size - 1))];
+      if (!check_chain(q, head))
+        continue;
+      ++control_commands;
+      const virtio::desc& h = q.desc[head];
+      const virtio::desc& data = q.desc[h.next];
+      const virtio::desc& ack = q.desc[data.next];
+      const auto* c = reinterpret_cast<const std::uint8_t*>(h.addr);
+      std::uint16_t n = 0;
+      std::memcpy(&n, reinterpret_cast<const void*>(data.addr), 2);
+      std::uint8_t result = 1; // VIRTIO_NET_ERR
+      if (h.len == 2 && c[0] == 4 && c[1] == 0 && data.len == 2 && n >= 1 && n <= o_.pairs &&
+          !o_.refuse_pairs) {
+        active_pairs = n;
+        result = 0;
+      }
+      if (!(ack.flags & desc_write))
+        violation("a control command's ack is not device-writable (5.1.6.5)");
+      *reinterpret_cast<std::uint8_t*>(ack.addr) = result;
+      push_used(q, head, 1);
+    }
+  }
+  void process_tx(std::uint16_t qi) {
+    auto& q = q_[qi];
     if (!live(q))
       return;
     std::uint16_t heads[256];
@@ -356,6 +427,7 @@ private:
       }
       complete_checksum(hdr, frame);
       sent.push_back(std::move(frame));
+      sent_pair.push_back(static_cast<std::uint16_t>(qi / 2));
       heads[nheads++ & 255] = head;
     }
     if (event_idx())
@@ -368,10 +440,11 @@ private:
         push_used(q, heads[i], 0);
   }
 
+  static constexpr std::uint16_t queue_count = 2 * max_pairs + 1;
   options o_;
   std::uint8_t status_ = 0;
   std::uint8_t generation_ = 0;
-  queue q_[2]{};
+  queue q_[queue_count]{};
 };
 static_assert(transport<sim_net_device>);
 

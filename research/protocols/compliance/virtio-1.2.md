@@ -4,8 +4,10 @@ Scope: the driver in `hal/virtio`: `pci_transport` (section 4.1, modern interfac
 `split_queue` (2.7) and `net_device` (5.1) with the features it negotiates (VERSION_1,
 MAC, STATUS, RING_EVENT_IDX, CSUM, GUEST_CSUM). The rows are the "Driver Requirements"
 sections for those parts; legacy and transitional interfaces, packed virtqueues (2.8),
-virtqueue reset, indirect descriptors, notification data, shared memory, the control
-queue and every network feature not negotiated (MRG_RXBUF, MQ, TSO, MTU, ...) are n/a.
+virtqueue reset, indirect descriptors, notification data, shared memory, control
+commands other than VQ_PAIRS_SET (rows 37 to 41 cover MQ, negotiated with several pairs
+since 2026-12-09) and every network feature not negotiated (MRG_RXBUF, RSS, TSO, MTU,
+...) are n/a.
 Tests are `virtio_test` cases unless named otherwise; `virtio_used_ring_fuzz` drives the
 used ring with hostile input, and `m1_uefi` (`m1_test.py`) runs the driver on QEMU's
 device. The simulated device checks the driver-side rules of rows 1, 2, 4, 9-13, 18 and
@@ -51,3 +53,8 @@ device catches a driver that breaks the device rules" shows that each check fire
 | 34 | 5.1.6.2.1 | MUST | NEEDS_CSUM: csum_start and csum_offset set, the pseudo-header sum in place | met for unfragmented IPv4 TCP and UDP | `mark_checksum` | "checksum offload marks TCP and UDP frames; the device completes them" |
 | 35 | 5.1.6.3.1 | SHOULD | receive buffers of at least 1526 bytes without MRG_RXBUF | met: the 12-byte header plus 1514 or more | `post_rx` | "initializes, negotiates VERSION_1 and MAC, and fills the receive ring" |
 | 36 | 5.1.6.4.2 | MUST, MUST NOT | ignore unknown receive flags; csum fields only with NEEDS_CSUM; the checksum trusted only with NEEDS_CSUM or DATA_VALID | met | `take_rx` | "the device's checksum verdict on received frames is reported per frame" |
+| 37 | 5.1.3.1 | MUST | MQ only with CTRL_VQ | met: both or neither, with several pairs only (2026-12-09) | `init` | "several pairs are negotiated and set through the control queue"; "a device with fewer pairs, or without MQ, gets what it has" |
+| 38 | 5.1.6.5.5 | MUST | the virtqueues configured before VQ_PAIRS_SET enables them | met: every pair's queues are set up before DRIVER_OK, the command after | `init`, `set_pairs` | "several pairs are negotiated and set through the control queue" |
+| 39 | 5.1.6.5.5 | MUST NOT | virtqueue_pairs of 0 or above max_virtqueue_pairs | met: the smaller of MaxPairs and the device's (at least 1) | `init` | "a device with fewer pairs, or without MQ, gets what it has" |
+| 40 | 5.1.6.5.5 | MUST | only transmitq1 used before VQ_PAIRS_SET | met: the command is sent inside `init`, before anything can transmit | `init` | "several pairs are negotiated and set through the control queue" |
+| 41 | 5.1.6.5.5 | MUST NOT | no packets on transmit queues past virtqueue_pairs once the command is placed | met: a pair that was not started (past the count, or after a refusal) is closed | `net_queue::live`, `try_transmit` | "a refused pair count leaves one pair; an unanswered one fails init" |

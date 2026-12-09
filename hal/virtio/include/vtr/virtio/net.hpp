@@ -1,11 +1,18 @@
-// virtio-net driver, one queue pair (VIRTIO 1.2 section 5.1), generic over a transport and
-// a DMA mapper. Satisfies io::packet_device and is an io::event_source: poll() reclaims
-// transmitted buffers and completes the waiting receive. Interrupts only need to wake the
-// core; the run loop then polls.
+// virtio-net driver (VIRTIO 1.2 section 5.1), generic over a transport and a DMA mapper,
+// with one queue pair by default or up to MaxPairs (VIRTIO_NET_F_MQ, one pair per core,
+// decision 0037).
+//
+// Each queue pair is a net_queue: it satisfies io::packet_device and is an
+// io::event_source (poll() reclaims transmitted buffers and completes the waiting
+// receive). Interrupts only need to wake the core; the run loop then polls. With one pair
+// (the default), net_device itself offers the same interface, forwarding to its queue.
+// With more, each net_queue belongs to one core: queue(i) is used only there, its receive
+// buffers come from that core's pool (start()), and nothing in it is shared, so it needs
+// no atomics. The device-level calls (init, link_changed, shutdown) are core 0's.
 //
 // Buffers: every descriptor chain is two descriptors, a 12-byte virtio_net_hdr from the
-// driver's DMA area and the frame lease, so frames need no headroom. Receive buffers come
-// from the rx pool at init; receive(lease) completes with a filled buffer and posts the
+// driver's DMA area and the frame lease, so frames need no headroom. Receive buffers are
+// posted from a pool; receive(lease) completes with a filled buffer and posts the
 // caller's (empty) lease in its place, so receiving is zero-copy and the ring stays full
 // (a caller lease smaller than a full frame is filled by copying instead).
 //
@@ -19,7 +26,8 @@
 // only the pseudo-header sum, see capabilities()), VIRTIO_NET_F_GUEST_CSUM (received
 // frames marked DATA_VALID or NEEDS_CSUM skip the stack's L4 check, see rx_checksum_ok()),
 // VIRTIO_NET_F_STATUS (link state through link_changed(), with an optional config-change
-// interrupt vector).
+// interrupt vector). With MaxPairs > 1 only: VIRTIO_NET_F_CTRL_VQ and VIRTIO_NET_F_MQ (the
+// pair count is set once at init through the control queue; without MQ, one pair).
 #pragma once
 
 #include <bit>
@@ -28,6 +36,7 @@
 #include <expected>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/panic.hpp>
@@ -46,22 +55,30 @@ inline constexpr std::uint32_t net_hdr_size = 12;
 inline constexpr std::uint32_t max_frame = 1514;
 inline constexpr std::uint16_t max_queue = 256;
 inline constexpr unsigned config_read_attempts = 100; // reads of the MAC before giving up
+// Reads of the control queue's used index before a command is given up (QEMU answers
+// within microseconds; a device that never answers fails init instead of hanging it).
+inline constexpr unsigned control_poll_attempts = 10'000'000;
 
 struct net_config {
-  std::uint16_t queue_size = 256;          // per queue, power of two, <= max_queue
-  std::uint16_t rx_vector = 0;             // MSI-X entry for receive interrupts
-  std::uint16_t tx_vector = no_vector;     // transmit completions are reclaimed by polling
+  std::uint16_t queue_size = 256; // per queue, power of two, <= max_queue
+  // MSI-X entry for receive interrupts; with several pairs, pair i takes rx_vector + i.
+  std::uint16_t rx_vector = 0;
+  // Transmit completions are reclaimed by polling; with several pairs, tx_vector + i.
+  std::uint16_t tx_vector = no_vector;
   std::uint16_t config_vector = no_vector; // MSI-X entry for link-state changes
   bool event_idx = true;                   // negotiate VIRTIO_F_RING_EVENT_IDX if offered
   bool checksum_offload = true;            // negotiate CSUM and GUEST_CSUM if offered
 };
 
+// Per queue pair. The device-level counters (link_changes, needs_reset, control_rejected)
+// are kept in pair 0's, which core 0 owns.
 struct net_stats {
   std::uint64_t rx_frames = 0, tx_frames = 0, tx_full = 0, rx_copied = 0, rx_short = 0,
                 bad_used = 0, notifications = 0, tx_csum_offloaded = 0, rx_csum_valid = 0,
                 rx_csum_partial = 0, link_changes = 0,
                 rx_too_long = 0, // frames dropped: larger than a too-small caller buffer
-      needs_reset = 0;           // the device set DEVICE_NEEDS_RESET and was stopped
+      needs_reset = 0,           // the device set DEVICE_NEEDS_RESET and was stopped
+      control_rejected = 0;      // the device refused the pair count (one pair is used)
 };
 
 // virtio_net_hdr fields (VIRTIO 1.2 5.1.6).
@@ -70,6 +87,13 @@ inline constexpr std::uint8_t needs_csum = 1, data_valid = 2;
 inline constexpr std::size_t flags = 0, csum_start = 6, csum_offset = 8;
 } // namespace net_hdr
 inline constexpr std::uint16_t net_s_link_up = 1;
+// Feature bits and the control command used with several pairs (VIRTIO 1.2 5.1.3, 5.1.6.5).
+namespace net_feature {
+inline constexpr std::uint64_t ctrl_vq = std::uint64_t{1} << 17;
+inline constexpr std::uint64_t mq = std::uint64_t{1} << 22;
+} // namespace net_feature
+inline constexpr std::uint8_t net_ctrl_mq = 4, net_ctrl_mq_vq_pairs_set = 0, net_ok = 0;
+inline constexpr std::uint16_t net_config_max_pairs = 8; // le16 after mac[6] and status
 
 enum class init_error : std::uint8_t {
   no_version_1,
@@ -79,28 +103,45 @@ enum class init_error : std::uint8_t {
   no_buffers,
   vector_rejected, // an MSI-X vector the device did not take
   reset_timeout,   // the device did not finish resetting before initialization
-  config_unstable  // the configuration generation kept changing while the MAC was read
+  config_unstable, // the configuration generation kept changing while the MAC was read
+  control_timeout, // the device did not answer the pair-count command (several pairs)
+  bad_queue        // start() of a pair the device does not have, or started twice
 };
 
-template <transport T, machine::dma_mapper Dma>
+template <transport T, machine::dma_mapper Dma, unsigned MaxPairs = 1>
 class net_device {
   // The driver does no cache maintenance around transfers (virtio devices are coherent
   // with the CPU on every machine vtr runs on, decision 0018).
   static_assert(Dma::coherent, "virtio::net_device needs a cache-coherent DMA mapper");
+  static_assert(MaxPairs >= 1 && MaxPairs <= 64, "1 to 64 queue pairs");
+  static constexpr bool multi = MaxPairs > 1;
+  static constexpr std::uint16_t control_size = 4; // three descriptors per command
 
 public:
-  net_device() noexcept = default;
+  class net_queue;
+
+  net_device() noexcept {
+    for (unsigned i = 0; i < MaxPairs; ++i)
+      q_[i].d_ = this;
+  }
   net_device(const net_device&) = delete;
   net_device& operator=(const net_device&) = delete;
   ~net_device() { shutdown(); }
 
-  static constexpr std::size_t memory_needed(std::uint16_t qsize) noexcept {
+  // DMA bytes for one pair's two rings and headers; init needs pair_memory * MaxPairs plus,
+  // with several pairs, the control queue and its command (memory_needed).
+  static constexpr std::size_t pair_memory(std::uint16_t qsize) noexcept {
     return 2 * split_queue::bytes_needed(qsize) + 2 * (std::size_t{qsize} / 2) * 16;
+  }
+  static constexpr std::size_t memory_needed(std::uint16_t qsize) noexcept {
+    return pair_memory(qsize) * MaxPairs +
+           (multi ? split_queue::bytes_needed(control_size) + 64 : 0);
   }
 
   // Initializes the device (VIRTIO 1.2 section 3.1.1). `mem` is DMA memory of at least
-  // memory_needed(cfg.queue_size) bytes, 64-byte aligned; `rx_pool` supplies the initial
-  // receive buffers (capacity >= 1514).
+  // memory_needed(cfg.queue_size) bytes, 64-byte aligned; `rx_pool` supplies pair 0's
+  // receive buffers (capacity >= 1514). Other pairs are started by queue(i).start() on
+  // their own cores.
   std::expected<void, init_error> init(T& t, Dma& dma, std::span<std::byte> mem,
                                        buffer_pool& rx_pool, const net_config& cfg) noexcept {
     if (!t.reset())
@@ -117,15 +158,28 @@ public:
       wanted |= feature::ring_event_idx;
     if (cfg.checksum_offload)
       wanted |= feature::net_csum | feature::net_guest_csum;
+    if constexpr (multi)
+      if ((offered & net_feature::ctrl_vq) && (offered & net_feature::mq))
+        wanted |= net_feature::ctrl_vq | net_feature::mq;
     features_ = offered & wanted;
     t.set_driver_features(features_);
     t.set_status(status::acknowledge | status::driver | status::features_ok);
     if (!(t.status() & status::features_ok))
       return fail(init_error::features_rejected);
 
-    // A power of two (4.1.4.3.2), at most what both queues allow.
+    // The pairs used, and where the control queue is (after the device's last pair).
+    std::uint16_t device_pairs = 1;
+    if constexpr (multi)
+      if (features_ & net_feature::mq) {
+        device_pairs = t.config16(net_config_max_pairs);
+        if (device_pairs == 0)
+          device_pairs = 1;
+      }
+    pairs_ = device_pairs < MaxPairs ? device_pairs : static_cast<std::uint16_t>(MaxPairs);
+
+    // A power of two (4.1.4.3.2), at most what every queue allows.
     std::uint16_t n = std::bit_floor(cfg.queue_size > max_queue ? max_queue : cfg.queue_size);
-    for (std::uint16_t q = 0; q < 2; ++q) {
+    for (std::uint16_t q = 0; q < 2 * pairs_; ++q) {
       const std::uint16_t m = t.queue_max(q);
       if (m == 0)
         return fail(init_error::queue_unavailable);
@@ -136,16 +190,38 @@ public:
       return fail(init_error::no_memory);
     slots_ = static_cast<std::uint16_t>(n / 2);
     const std::size_t qbytes = split_queue::bytes_needed(n);
-    rx_.init(mem.subspan(0, qbytes), n);
-    tx_.init(mem.subspan(qbytes, qbytes), n);
-    rx_.use_event_idx(features_ & feature::ring_event_idx);
-    tx_.use_event_idx(features_ & feature::ring_event_idx);
-    rx_.set_interrupts(true);
-    hdrs_ = mem.data() + 2 * qbytes; // rx headers, then tx headers, 16 bytes apart
-    std::memset(hdrs_, 0, std::size_t{slots_} * 32);
-    tx_.set_interrupts(cfg.tx_vector != no_vector);
-    if (!setup(t, 0, rx_, cfg.rx_vector) || !setup(t, 1, tx_, cfg.tx_vector) ||
-        !t.set_config_vector((features_ & feature::net_status) ? cfg.config_vector : no_vector))
+    const std::size_t pbytes = pair_memory(n);
+    for (std::uint16_t i = 0; i < pairs_; ++i) {
+      net_queue& p = q_[i];
+      auto m = mem.subspan(i * pbytes, pbytes);
+      p.rx_.init(m.subspan(0, qbytes), n);
+      p.tx_.init(m.subspan(qbytes, qbytes), n);
+      p.rx_.use_event_idx(features_ & feature::ring_event_idx);
+      p.tx_.use_event_idx(features_ & feature::ring_event_idx);
+      p.rx_.set_interrupts(true);
+      p.hdrs_ = m.data() + 2 * qbytes; // rx headers, then tx headers, 16 bytes apart
+      std::memset(p.hdrs_, 0, std::size_t{slots_} * 32);
+      p.tx_.set_interrupts(cfg.tx_vector != no_vector);
+      const auto vec = [&](std::uint16_t base) {
+        return base == no_vector ? no_vector : static_cast<std::uint16_t>(base + i);
+      };
+      if (!setup(t, static_cast<std::uint16_t>(2 * i), p.rx_, vec(cfg.rx_vector)) ||
+          !setup(t, static_cast<std::uint16_t>(2 * i + 1), p.tx_, vec(cfg.tx_vector)))
+        return fail(init_error::vector_rejected);
+    }
+    if constexpr (multi)
+      if (features_ & net_feature::mq) {
+        ctl_.index = static_cast<std::uint16_t>(2 * device_pairs);
+        if (t.queue_max(ctl_.index) < control_size)
+          return fail(init_error::queue_unavailable);
+        const std::size_t cbytes = split_queue::bytes_needed(control_size);
+        ctl_.queue.init(mem.subspan(MaxPairs * pbytes, cbytes), control_size);
+        ctl_.queue.set_interrupts(false);
+        ctl_.command = mem.data() + MaxPairs * pbytes + cbytes;
+        if (!setup(t, ctl_.index, ctl_.queue, no_vector))
+          return fail(init_error::vector_rejected);
+      }
+    if (!t.set_config_vector((features_ & feature::net_status) ? cfg.config_vector : no_vector))
       return fail(init_error::vector_rejected);
 
     if (features_ & feature::net_mac) {
@@ -164,22 +240,40 @@ public:
     } else
       mac_ = {{0x02, 0x76, 0x74, 0x72, 0x00, 0x00}};
 
-    tx_free_count_ = 0;
-    for (std::uint16_t s = 0; s < slots_; ++s) {
-      tx_free_[tx_free_count_++] = s;
-      vtr::lease l = rx_pool.try_acquire();
-      if (l.empty() || l.capacity() < max_frame)
-        return fail(init_error::no_buffers);
-      post_rx(s, std::move(l));
+    for (std::uint16_t i = 0; i < pairs_; ++i) {
+      net_queue& p = q_[i];
+      p.tx_free_count_ = 0;
+      for (std::uint16_t s = 0; s < slots_; ++s)
+        p.tx_free_[p.tx_free_count_++] = s;
     }
+    if (!q_[0].post_all(rx_pool))
+      return fail(init_error::no_buffers);
     t.set_status(status::acknowledge | status::driver | status::features_ok | status::driver_ok);
-    kick(rx_, 0);
     ready_ = true;
+    q_[0].kick(q_[0].rx_, 0);
     link_up_ = read_link();
+    if constexpr (multi)
+      if (pairs_ > 1) {
+        const auto r = set_pairs(pairs_);
+        if (!r)
+          return fail(r.error());
+        if (!*r) { // refused: the device stays at one pair (5.1.6.5.5)
+          ++q_[0].stats_.control_rejected;
+          pairs_ = 1;
+        }
+      }
     return {};
   }
+
   [[nodiscard]] bool ready() const noexcept { return ready_; }
   [[nodiscard]] std::uint64_t features() const noexcept { return features_; }
+  // Queue pairs in use (1 without VIRTIO_NET_F_MQ, or with MaxPairs = 1).
+  [[nodiscard]] unsigned pairs() const noexcept { return pairs_; }
+  // Pair i (< pairs()), for the core that owns it.
+  net_queue& queue(unsigned i) noexcept {
+    VTR_ASSERT(i < MaxPairs);
+    return q_[i];
+  }
 
   // Link state (carrier). Without VIRTIO_NET_F_STATUS the link is always up.
   [[nodiscard]] bool link_up() const noexcept { return link_up_; }
@@ -195,70 +289,54 @@ public:
     if (!ready_)
       return std::nullopt;
     if (t_->status() & status::needs_reset) {
-      ++stats_.needs_reset;
+      ++q_[0].stats_.needs_reset;
       shutdown();
       if (!std::exchange(link_up_, false))
         return std::nullopt;
-      ++stats_.link_changes;
+      ++q_[0].stats_.link_changes;
       return false;
     }
     const bool up = read_link();
     if (up == link_up_)
       return std::nullopt;
     link_up_ = up;
-    ++stats_.link_changes;
+    ++q_[0].stats_.link_changes;
     return up;
   }
-  // Whether the device vouched for the TCP/UDP checksum of the frame the last receive
-  // completed with (GUEST_CSUM: DATA_VALID, or NEEDS_CSUM for a host-local frame whose
-  // checksum was never computed). net::receive_loop passes it to stack::input.
-  [[nodiscard]] bool rx_checksum_ok() const noexcept { return last_rx_csum_ok_; }
 
   // Resets the device, then releases every in-flight buffer; a waiting receive fails with
-  // error::closed at the next poll.
+  // error::closed at the next poll. With several pairs this releases the other cores'
+  // buffers into their pools: call it after those cores have stopped using their queues.
   void shutdown() noexcept {
     if (!t_)
       return;
     reset_or_panic();
-    for (std::uint16_t s = 0; s < slots_; ++s) {
-      release(rx_lease_[s]);
-      release(tx_lease_[s]);
-    }
+    release_all();
     ready_ = false;
     t_ = nullptr;
   }
 
-  // --- packet_device ---------------------------------------------------------------------
-  class receive_awaiter;
-  receive_awaiter receive(vtr::lease l, io::cancel_token tok = {}) noexcept {
-    return {this, std::move(l), tok};
+  // --- one pair: the device is its queue ------------------------------------------------
+  using receive_awaiter = typename net_queue::receive_awaiter;
+  receive_awaiter receive(vtr::lease l, io::cancel_token tok = {}) noexcept
+    requires(!multi)
+  {
+    return q_[0].receive(std::move(l), tok);
   }
-
-  io::result<void> try_transmit(vtr::lease l) noexcept {
-    if (!ready_)
-      return std::unexpected(io::error::closed);
-    reclaim_tx();
-    if (l.size() > max_frame || l.size() == 0)
-      return std::unexpected(io::error::message_too_long);
-    if (tx_free_count_ == 0) {
-      ++stats_.tx_full;
-      return std::unexpected(io::error::no_buffer_space);
-    }
-    const std::uint16_t s = tx_free_[--tx_free_count_];
-    std::byte* hdr = hdrs_ + (std::size_t{slots_} + s) * 16;
-    std::memset(hdr, 0, net_hdr_size);
-    if (features_ & feature::net_csum)
-      mark_checksum(hdr, l.bytes());
-    const auto head = static_cast<std::uint16_t>(2 * s);
-    desc& d0 = tx_.descriptor(head);
-    d0 = {Dma::address_of(hdr), net_hdr_size, desc_next, static_cast<std::uint16_t>(head + 1)};
-    desc& d1 = tx_.descriptor(static_cast<std::uint16_t>(head + 1));
-    d1 = {dma_->map(l).value, l.size(), 0, 0};
-    tx_lease_[s] = std::move(l);
-    tx_.publish(head);
-    kick(tx_, 1);
-    ++stats_.tx_frames;
-    return {};
+  io::result<void> try_transmit(vtr::lease l) noexcept
+    requires(!multi)
+  {
+    return q_[0].try_transmit(std::move(l));
+  }
+  bool poll() noexcept
+    requires(!multi)
+  {
+    return q_[0].poll();
+  }
+  [[nodiscard]] bool rx_checksum_ok() const noexcept
+    requires(!multi)
+  {
+    return q_[0].rx_checksum_ok();
   }
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
@@ -266,78 +344,298 @@ public:
     c.tx_checksum_offload = (features_ & feature::net_csum) != 0;
     return c;
   }
+  [[nodiscard]] const net_stats& stats() const noexcept { return q_[0].stats_; }
+  [[nodiscard]] std::uint16_t queue_size() const noexcept { return q_[0].rx_.size(); }
 
-  // --- event_source ----------------------------------------------------------------------
-  bool poll() noexcept {
-    bool progress = ready_ && reclaim_tx(); // after shutdown the rings are not ours to read
-    if (waiter_ && (waiter_->canceled_ || !ready_ || rx_.has_used())) {
-      receive_awaiter* w = std::exchange(waiter_, nullptr);
-      w->reg_.unregister();
-      if (!w->canceled_ && ready_)
-        w->result_ = take_rx(std::move(w->l_));
-      else if (!w->canceled_) // stopped: the caller gets its lease back with the error
-        w->result_ = {std::unexpected(io::error::closed), std::move(w->l_)};
-      w->done_ = true;
-      w->h_.resume();
-      progress = true;
-    }
-    return progress;
-  }
-
-  [[nodiscard]] const net_stats& stats() const noexcept { return stats_; }
-  [[nodiscard]] std::uint16_t queue_size() const noexcept { return rx_.size(); }
-
-  class receive_awaiter {
+  // --- a queue pair ---------------------------------------------------------------------
+  class net_queue {
   public:
-    receive_awaiter(net_device* d, vtr::lease l, io::cancel_token t) noexcept
-        : d_(d), l_(std::move(l)), t_(t) {}
-    receive_awaiter(const receive_awaiter&) = delete;
-    ~receive_awaiter() {
-      if (d_->waiter_ == this)
-        d_->waiter_ = nullptr;
+    net_queue() noexcept = default;
+    net_queue(const net_queue&) = delete;
+    net_queue& operator=(const net_queue&) = delete;
+
+    // Posts this pair's receive buffers from `pool` (this core's) and lets the device fill
+    // them. Pair 0 is started by init; every other pair once, on its own core.
+    std::expected<void, init_error> start(buffer_pool& pool) noexcept {
+      const auto i = index();
+      if (!d_->ready_ || i >= d_->pairs_ || started_)
+        return std::unexpected(init_error::bad_queue);
+      if (!post_all(pool))
+        return std::unexpected(init_error::no_buffers);
+      kick(rx_, static_cast<std::uint16_t>(2 * i));
+      return {};
     }
-    bool await_ready() noexcept {
-      if (t_.requested()) {
-        canceled_ = true;
-        return true;
+
+    // --- packet_device -------------------------------------------------------------------
+    class receive_awaiter;
+    receive_awaiter receive(vtr::lease l, io::cancel_token tok = {}) noexcept {
+      return {this, std::move(l), tok};
+    }
+
+    io::result<void> try_transmit(vtr::lease l) noexcept {
+      if (!live()) // stopped, or a pair not started (5.1.6.5.5: none past the pair count)
+        return std::unexpected(io::error::closed);
+      reclaim_tx();
+      if (l.size() > max_frame || l.size() == 0)
+        return std::unexpected(io::error::message_too_long);
+      if (tx_free_count_ == 0) {
+        ++stats_.tx_full;
+        return std::unexpected(io::error::no_buffer_space);
       }
-      if (!d_->ready_)
-        return true;
-      if (d_->waiter_ == nullptr && d_->rx_.has_used()) {
-        result_ = d_->take_rx(std::move(l_));
-        done_ = true;
-        return true;
+      const std::uint16_t s = tx_free_[--tx_free_count_];
+      std::byte* hdr = hdrs_ + (std::size_t{d_->slots_} + s) * 16;
+      std::memset(hdr, 0, net_hdr_size);
+      if (d_->features_ & feature::net_csum)
+        mark_checksum(hdr, l.bytes());
+      const auto head = static_cast<std::uint16_t>(2 * s);
+      desc& d0 = tx_.descriptor(head);
+      d0 = {Dma::address_of(hdr), net_hdr_size, desc_next, static_cast<std::uint16_t>(head + 1)};
+      desc& d1 = tx_.descriptor(static_cast<std::uint16_t>(head + 1));
+      d1 = {d_->dma_->map(l).value, l.size(), 0, 0};
+      tx_lease_[s] = std::move(l);
+      tx_.publish(head);
+      kick(tx_, static_cast<std::uint16_t>(2 * index() + 1));
+      ++stats_.tx_frames;
+      return {};
+    }
+    [[nodiscard]] io::mac_address mac() const noexcept { return d_->mac_; }
+    [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
+      return d_->capabilities();
+    }
+    // Whether the device vouched for the TCP/UDP checksum of the frame the last receive
+    // completed with (GUEST_CSUM: DATA_VALID, or NEEDS_CSUM for a host-local frame whose
+    // checksum was never computed). net::receive_loop passes it to stack::input.
+    [[nodiscard]] bool rx_checksum_ok() const noexcept { return last_rx_csum_ok_; }
+
+    // --- event_source --------------------------------------------------------------------
+    bool poll() noexcept {
+      const bool ready = live(); // after shutdown, or before start, the rings are not ours
+      bool progress = ready && reclaim_tx();
+      if (waiter_ && (waiter_->canceled_ || !ready || rx_.has_used())) {
+        receive_awaiter* w = std::exchange(waiter_, nullptr);
+        w->reg_.unregister();
+        if (!w->canceled_ && ready)
+          w->result_ = take_rx(std::move(w->l_));
+        else if (!w->canceled_) // stopped: the caller gets its lease back with the error
+          w->result_ = {std::unexpected(io::error::closed), std::move(w->l_)};
+        w->done_ = true;
+        w->h_.resume();
+        progress = true;
       }
-      return false;
+      return progress;
     }
-    void await_suspend(std::coroutine_handle<> h) noexcept {
-      h_ = h;
-      d_->waiter_ = this; // one receive at a time
-      reg_.self = this;
-      t_.register_callback(reg_, [](io::cancel_registration* r) noexcept {
-        // Completed at the next poll(); cancellation callbacks never resume.
-        static_cast<hook*>(r)->self->canceled_ = true;
-      });
-    }
-    io::completion<std::size_t> await_resume() noexcept {
-      if (done_ && !canceled_)
-        return std::move(result_);
-      return {std::unexpected(canceled_ ? io::error::canceled : io::error::closed), std::move(l_)};
-    }
+
+    [[nodiscard]] const net_stats& stats() const noexcept { return stats_; }
+    [[nodiscard]] std::uint16_t queue_size() const noexcept { return rx_.size(); }
+
+    class receive_awaiter {
+    public:
+      receive_awaiter(net_queue* q, vtr::lease l, io::cancel_token t) noexcept
+          : q_(q), l_(std::move(l)), t_(t) {}
+      receive_awaiter(const receive_awaiter&) = delete;
+      ~receive_awaiter() {
+        if (q_->waiter_ == this)
+          q_->waiter_ = nullptr;
+      }
+      bool await_ready() noexcept {
+        if (t_.requested()) {
+          canceled_ = true;
+          return true;
+        }
+        if (!q_->live())
+          return true;
+        if (q_->waiter_ == nullptr && q_->rx_.has_used()) {
+          result_ = q_->take_rx(std::move(l_));
+          done_ = true;
+          return true;
+        }
+        return false;
+      }
+      void await_suspend(std::coroutine_handle<> h) noexcept {
+        h_ = h;
+        q_->waiter_ = this; // one receive at a time
+        reg_.self = this;
+        t_.register_callback(reg_, [](io::cancel_registration* r) noexcept {
+          // Completed at the next poll(); cancellation callbacks never resume.
+          static_cast<hook*>(r)->self->canceled_ = true;
+        });
+      }
+      io::completion<std::size_t> await_resume() noexcept {
+        if (done_ && !canceled_)
+          return std::move(result_);
+        return {std::unexpected(canceled_ ? io::error::canceled : io::error::closed),
+                std::move(l_)};
+      }
+
+    private:
+      friend class net_queue;
+      struct hook : io::cancel_registration {
+        receive_awaiter* self = nullptr;
+      };
+      net_queue* q_;
+      vtr::lease l_;
+      io::cancel_token t_;
+      hook reg_;
+      std::coroutine_handle<> h_{};
+      io::completion<std::size_t> result_{std::unexpected(io::error::closed), {}};
+      bool done_ = false;
+      bool canceled_ = false;
+    };
 
   private:
     friend class net_device;
-    struct hook : io::cancel_registration {
-      receive_awaiter* self = nullptr;
-    };
-    net_device* d_;
-    vtr::lease l_;
-    io::cancel_token t_;
-    hook reg_;
-    std::coroutine_handle<> h_{};
-    io::completion<std::size_t> result_{std::unexpected(io::error::closed), {}};
-    bool done_ = false;
-    bool canceled_ = false;
+    [[nodiscard]] std::uint16_t index() const noexcept {
+      return static_cast<std::uint16_t>(this - d_->q_);
+    }
+    // The device runs and this pair was started (pair 0 by init): only then are its rings
+    // the driver's to use.
+    [[nodiscard]] bool live() const noexcept { return d_->ready_ && started_; }
+    bool post_all(buffer_pool& pool) noexcept {
+      for (std::uint16_t s = 0; s < d_->slots_; ++s) {
+        vtr::lease l = pool.try_acquire();
+        if (l.empty() || l.capacity() < max_frame)
+          return false;
+        post_rx(s, std::move(l));
+      }
+      started_ = true;
+      return true;
+    }
+    void kick(split_queue& vq, std::uint16_t q) noexcept {
+      if (vq.needs_notify()) {
+        d_->t_->notify(q);
+        ++stats_.notifications;
+      }
+    }
+    void post_rx(std::uint16_t s, vtr::lease l) noexcept {
+      l.clear();
+      std::byte* hdr = hdrs_ + std::size_t{s} * 16;
+      const auto head = static_cast<std::uint16_t>(2 * s);
+      rx_.descriptor(head) = {Dma::address_of(hdr), net_hdr_size,
+                              static_cast<std::uint16_t>(desc_next | desc_write),
+                              static_cast<std::uint16_t>(head + 1)};
+      rx_.descriptor(static_cast<std::uint16_t>(head + 1)) = {d_->dma_->map(l).value, l.tailroom(),
+                                                              desc_write, 0};
+      rx_lease_[s] = std::move(l);
+      rx_.publish(head);
+    }
+    // Valid used entry -> slot, or -1.
+    int slot_of(const used_elem& e, const vtr::lease* leases) noexcept {
+      if ((e.id & 1) || e.id >= 2u * d_->slots_ || leases[e.id / 2].empty()) {
+        ++stats_.bad_used;
+        return -1;
+      }
+      return static_cast<int>(e.id / 2);
+    }
+    void release_all() noexcept {
+      for (std::uint16_t s = 0; s < d_->slots_; ++s) {
+        d_->release(rx_lease_[s]);
+        d_->release(tx_lease_[s]);
+      }
+      started_ = false;
+    }
+    // Asks the device to complete the TCP or UDP checksum of an IPv4 frame (the stack
+    // wrote the pseudo-header sum when capabilities() said tx_checksum_offload). Other
+    // frames, fragments included, carry complete checksums and are left alone.
+    void mark_checksum(std::byte* hdr, std::span<const std::byte> f) noexcept {
+      if (f.size() < 34 || f[12] != std::byte{0x08} || f[13] != std::byte{0x00})
+        return;
+      const auto vihl = std::to_integer<std::uint8_t>(f[14]);
+      const std::size_t ihl = std::size_t{vihl & 0xfu} * 4;
+      if ((vihl >> 4) != 4 || ihl < 20 || f.size() < 14 + ihl + 8)
+        return;
+      if ((std::to_integer<std::uint8_t>(f[20]) & 0x3f) || f[21] != std::byte{0}) // MF/offset
+        return;
+      const auto proto = std::to_integer<std::uint8_t>(f[23]);
+      std::uint16_t off;
+      if (proto == 6)
+        off = 16;
+      else if (proto == 17)
+        off = 6;
+      else
+        return;
+      const auto start = static_cast<std::uint16_t>(14 + ihl);
+      hdr[net_hdr::flags] = std::byte{net_hdr::needs_csum};
+      std::memcpy(hdr + net_hdr::csum_start, &start, 2); // little-endian (checked in virtqueue)
+      std::memcpy(hdr + net_hdr::csum_offset, &off, 2);
+      ++stats_.tx_csum_offloaded;
+    }
+    bool reclaim_tx() noexcept {
+      bool any = false;
+      while (tx_.has_used()) {
+        const int s = slot_of(tx_.pop_used(), tx_lease_);
+        if (s < 0)
+          continue;
+        d_->release(tx_lease_[s]);
+        tx_free_[tx_free_count_++] = static_cast<std::uint16_t>(s);
+        any = true;
+      }
+      return any;
+    }
+    // Pops one used receive entry (the caller checked has_used()); `fresh` replaces it.
+    io::completion<std::size_t> take_rx(vtr::lease fresh) noexcept {
+      const auto rxq = static_cast<std::uint16_t>(2 * index());
+      for (;;) {
+        if (!rx_.has_used())
+          return {std::unexpected(io::error::io_failure), std::move(fresh)};
+        const used_elem e = rx_.pop_used();
+        const int s = slot_of(e, rx_lease_);
+        if (s < 0)
+          continue;
+        vtr::lease filled = std::move(rx_lease_[s]);
+        d_->dma_->unmap(filled); // the device is done with it (post_rx maps it again)
+        const std::uint32_t len = e.len >= net_hdr_size ? e.len - net_hdr_size : 0;
+        if (len == 0 || len > filled.tailroom()) {
+          ++stats_.rx_short;
+          post_rx(static_cast<std::uint16_t>(s), std::move(filled));
+          kick(rx_, rxq);
+          continue;
+        }
+        filled.commit(len);
+        ++stats_.rx_frames;
+        last_rx_csum_ok_ = false;
+        if (d_->features_ & feature::net_guest_csum) {
+          const auto fl =
+              std::to_integer<std::uint8_t>(hdrs_[std::size_t{static_cast<unsigned>(s)} * 16]);
+          if (fl & net_hdr::data_valid) {
+            last_rx_csum_ok_ = true;
+            ++stats_.rx_csum_valid;
+          } else if (fl & net_hdr::needs_csum) {
+            last_rx_csum_ok_ = true;
+            ++stats_.rx_csum_partial;
+          }
+        }
+        if (fresh.capacity() >= max_frame) {
+          post_rx(static_cast<std::uint16_t>(s), std::move(fresh));
+          kick(rx_, rxq);
+          return {len, std::move(filled)};
+        }
+        // Too small to post: copy into the caller's buffer and repost ours. A frame that
+        // does not fit is dropped and reported, never cut short and passed on as whole.
+        if (len > fresh.tailroom()) {
+          ++stats_.rx_too_long;
+          post_rx(static_cast<std::uint16_t>(s), std::move(filled));
+          kick(rx_, rxq);
+          return {std::unexpected(io::error::message_too_long), std::move(fresh)};
+        }
+        ++stats_.rx_copied;
+        std::memcpy(fresh.append(len).data(), filled.bytes().data(), len);
+        post_rx(static_cast<std::uint16_t>(s), std::move(filled));
+        kick(rx_, rxq);
+        return {len, std::move(fresh)};
+      }
+    }
+
+    net_device* d_ = nullptr;
+    split_queue rx_, tx_;
+    std::byte* hdrs_ = nullptr;
+    vtr::lease rx_lease_[max_queue / 2];
+    vtr::lease tx_lease_[max_queue / 2];
+    std::uint16_t tx_free_[max_queue / 2]{};
+    std::uint16_t tx_free_count_ = 0;
+    receive_awaiter* waiter_ = nullptr;
+    net_stats stats_{};
+    bool last_rx_csum_ok_ = false;
+    bool started_ = false;
   };
 
 private:
@@ -347,11 +645,15 @@ private:
     if (!t_->reset())
       panic("virtio: the device did not reset; its buffers cannot be released");
   }
+  void release_all() noexcept {
+    for (unsigned i = 0; i < MaxPairs; ++i)
+      q_[i].release_all();
+  }
   std::unexpected<init_error> fail(init_error e) noexcept {
     reset_or_panic(); // stop any DMA before buffers are released
     t_->set_status(status::failed);
-    for (std::uint16_t s = 0; s < slots_; ++s)
-      release(rx_lease_[s]);
+    release_all();
+    ready_ = false;
     t_ = nullptr;
     return std::unexpected(e);
   }
@@ -371,144 +673,53 @@ private:
     t.enable_queue(q);
     return ok;
   }
-  void kick(split_queue& vq, std::uint16_t q) noexcept {
-    if (vq.needs_notify()) {
-      t_->notify(q);
-      ++stats_.notifications;
-    }
-  }
-  void post_rx(std::uint16_t s, vtr::lease l) noexcept {
-    l.clear();
-    std::byte* hdr = hdrs_ + std::size_t{s} * 16;
-    const auto head = static_cast<std::uint16_t>(2 * s);
-    rx_.descriptor(head) = {Dma::address_of(hdr), net_hdr_size,
-                            static_cast<std::uint16_t>(desc_next | desc_write),
-                            static_cast<std::uint16_t>(head + 1)};
-    rx_.descriptor(static_cast<std::uint16_t>(head + 1)) = {dma_->map(l).value, l.tailroom(),
-                                                            desc_write, 0};
-    rx_lease_[s] = std::move(l);
-    rx_.publish(head);
-  }
-  // Valid used entry -> slot, or -1.
-  int slot_of(const used_elem& e, const vtr::lease* leases) noexcept {
-    if ((e.id & 1) || e.id >= 2u * slots_ || leases[e.id / 2].empty()) {
-      ++stats_.bad_used;
-      return -1;
-    }
-    return static_cast<int>(e.id / 2);
-  }
   bool read_link() const noexcept {
     if (!(features_ & feature::net_status))
       return true;
     return (t_->config16(6) & net_s_link_up) != 0; // le16 status after the MAC
   }
-  // Asks the device to complete the TCP or UDP checksum of an IPv4 frame (the stack wrote
-  // the pseudo-header sum when capabilities() said tx_checksum_offload). Other frames,
-  // fragments included, carry complete checksums and are left alone.
-  void mark_checksum(std::byte* hdr, std::span<const std::byte> f) noexcept {
-    if (f.size() < 34 || f[12] != std::byte{0x08} || f[13] != std::byte{0x00})
-      return;
-    const auto vihl = std::to_integer<std::uint8_t>(f[14]);
-    const std::size_t ihl = std::size_t{vihl & 0xfu} * 4;
-    if ((vihl >> 4) != 4 || ihl < 20 || f.size() < 14 + ihl + 8)
-      return;
-    if ((std::to_integer<std::uint8_t>(f[20]) & 0x3f) || f[21] != std::byte{0}) // MF or offset
-      return;
-    const auto proto = std::to_integer<std::uint8_t>(f[23]);
-    std::uint16_t off;
-    if (proto == 6)
-      off = 16;
-    else if (proto == 17)
-      off = 6;
-    else
-      return;
-    const auto start = static_cast<std::uint16_t>(14 + ihl);
-    hdr[net_hdr::flags] = std::byte{net_hdr::needs_csum};
-    std::memcpy(hdr + net_hdr::csum_start, &start, 2); // little-endian (checked in virtqueue)
-    std::memcpy(hdr + net_hdr::csum_offset, &off, 2);
-    ++stats_.tx_csum_offloaded;
+  // VIRTIO_NET_CTRL_MQ_VQ_PAIRS_SET (5.1.6.5.5): true if the device took it, false if it
+  // answered with an error, control_timeout if it never answered (bounded wait).
+  std::expected<bool, init_error> set_pairs(std::uint16_t n) noexcept
+    requires(multi)
+  {
+    std::byte* c = ctl_.command; // class, command | pairs (le16) | ack
+    c[0] = std::byte{net_ctrl_mq};
+    c[1] = std::byte{net_ctrl_mq_vq_pairs_set};
+    std::memcpy(c + 2, &n, 2); // little-endian (checked in virtqueue)
+    c[4] = std::byte{0xff};
+    split_queue& q = ctl_.queue;
+    q.descriptor(0) = {Dma::address_of(c), 2, desc_next, 1};
+    q.descriptor(1) = {Dma::address_of(c + 2), 2, desc_next, 2};
+    q.descriptor(2) = {Dma::address_of(c + 4), 1, desc_write, 0};
+    q.publish(0);
+    t_->notify(ctl_.index);
+    for (unsigned i = 0; i < control_poll_attempts; ++i)
+      if (q.has_used()) {
+        (void)q.pop_used();
+        return std::to_integer<std::uint8_t>(*static_cast<volatile std::byte*>(c + 4)) == net_ok;
+      }
+    return std::unexpected(init_error::control_timeout);
   }
-  bool reclaim_tx() noexcept {
-    bool any = false;
-    while (tx_.has_used()) {
-      const int s = slot_of(tx_.pop_used(), tx_lease_);
-      if (s < 0)
-        continue;
-      release(tx_lease_[s]);
-      tx_free_[tx_free_count_++] = static_cast<std::uint16_t>(s);
-      any = true;
-    }
-    return any;
-  }
-  // Pops one used receive entry (the caller checked has_used()); `fresh` replaces it.
-  io::completion<std::size_t> take_rx(vtr::lease fresh) noexcept {
-    for (;;) {
-      if (!rx_.has_used())
-        return {std::unexpected(io::error::io_failure), std::move(fresh)};
-      const used_elem e = rx_.pop_used();
-      const int s = slot_of(e, rx_lease_);
-      if (s < 0)
-        continue;
-      vtr::lease filled = std::move(rx_lease_[s]);
-      dma_->unmap(filled); // the device is done with it (post_rx maps it again if reposted)
-      const std::uint32_t len = e.len >= net_hdr_size ? e.len - net_hdr_size : 0;
-      if (len == 0 || len > filled.tailroom()) {
-        ++stats_.rx_short;
-        post_rx(static_cast<std::uint16_t>(s), std::move(filled));
-        kick(rx_, 0);
-        continue;
-      }
-      filled.commit(len);
-      ++stats_.rx_frames;
-      last_rx_csum_ok_ = false;
-      if (features_ & feature::net_guest_csum) {
-        const auto fl =
-            std::to_integer<std::uint8_t>(hdrs_[std::size_t{static_cast<unsigned>(s)} * 16]);
-        if (fl & net_hdr::data_valid) {
-          last_rx_csum_ok_ = true;
-          ++stats_.rx_csum_valid;
-        } else if (fl & net_hdr::needs_csum) {
-          last_rx_csum_ok_ = true;
-          ++stats_.rx_csum_partial;
-        }
-      }
-      if (fresh.capacity() >= max_frame) {
-        post_rx(static_cast<std::uint16_t>(s), std::move(fresh));
-        kick(rx_, 0);
-        return {len, std::move(filled)};
-      }
-      // Too small to post: copy into the caller's buffer and repost ours. A frame that does
-      // not fit is dropped and reported, never cut short and passed on as whole.
-      if (len > fresh.tailroom()) {
-        ++stats_.rx_too_long;
-        post_rx(static_cast<std::uint16_t>(s), std::move(filled));
-        kick(rx_, 0);
-        return {std::unexpected(io::error::message_too_long), std::move(fresh)};
-      }
-      ++stats_.rx_copied;
-      std::memcpy(fresh.append(len).data(), filled.bytes().data(), len);
-      post_rx(static_cast<std::uint16_t>(s), std::move(filled));
-      kick(rx_, 0);
-      return {len, std::move(fresh)};
-    }
-  }
+
+  struct no_control {};
+  struct control_state {
+    split_queue queue;
+    std::byte* command = nullptr;
+    std::uint16_t index = 0;
+  };
 
   T* t_ = nullptr;
   Dma* dma_ = nullptr;
-  split_queue rx_, tx_;
-  std::byte* hdrs_ = nullptr;
+  net_queue q_[MaxPairs];
   std::uint16_t slots_ = 0;
-  vtr::lease rx_lease_[max_queue / 2];
-  vtr::lease tx_lease_[max_queue / 2];
-  std::uint16_t tx_free_[max_queue / 2]{};
-  std::uint16_t tx_free_count_ = 0;
-  receive_awaiter* waiter_ = nullptr;
+  std::uint16_t pairs_ = 1;
   std::uint64_t features_ = 0;
   io::mac_address mac_{};
-  net_stats stats_{};
   bool ready_ = false;
   bool link_up_ = true;
-  bool last_rx_csum_ok_ = false;
+  // The control queue, with several pairs only.
+  [[no_unique_address]] std::conditional_t<multi, control_state, no_control> ctl_;
 };
 
 } // namespace vtr::virtio

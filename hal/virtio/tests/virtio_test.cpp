@@ -777,3 +777,212 @@ TEST_CASE("virtio: the PCI transport takes the first usable structures and maps 
   CHECK_EQ(mapped_size(0x1000), 0x100u);
   CHECK_EQ(mapped_size(0x2800), 64u);
 }
+
+// --- several queue pairs (VIRTIO_NET_F_MQ, decision 0037) ----------------------------------
+namespace {
+using driver4 = virtio::net_device<sim_net_device, host_dma, 4>;
+alignas(64) std::byte mq_memory[driver4::memory_needed(64)];
+
+struct mq_fixture {
+  explicit mq_fixture(sim_net_device::options o) : dev(o) {
+    virtio::net_config c;
+    c.queue_size = 64;
+    auto r = drv.init(dev, dma, mq_memory, pools[0], c);
+    ok = r.has_value();
+    error = r ? virtio::init_error{} : r.error();
+  }
+  ~mq_fixture() {
+    for (const char* v : dev.violations)
+      std::fprintf(stderr, "  driver broke a device rule: %s\n", v);
+    CHECK(dev.violations.empty());
+  }
+  mq_fixture(const mq_fixture&) = delete;
+  mq_fixture& operator=(const mq_fixture&) = delete;
+  sim_net_device dev;
+  host_dma dma;
+  fixed_buffer_pool<2048, 48> pools[4]; // one per core, as a composition has
+  driver4 drv;
+  bool ok = false;
+  virtio::init_error error{};
+  bool run(task<void> t) {
+    struct hook_t : detached_hook {
+      bool done = false;
+    } hook;
+    hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
+    start_detached(std::move(t), &hook);
+    for (int i = 0; i < 100000 && !hook.done; ++i)
+      for (unsigned p = 0; p < drv.pairs(); ++p)
+        drv.queue(p).poll();
+    return hook.done;
+  }
+};
+sim_net_device::options with_pairs(std::uint16_t n) {
+  sim_net_device::options o;
+  o.pairs = n;
+  return o;
+}
+
+// Each pair receives what was delivered to it and transmits on its own queue.
+task<void> echo_on(driver4::net_queue& q, fixed_buffer_pool<2048, 48>& pool, std::uint8_t k,
+                   bool* ok) {
+  auto c = co_await q.receive(pool.try_acquire());
+  *ok = c.status && *c.status == 64 && c.buffer.bytes()[0] == std::byte{k};
+  if (*ok)
+    *ok = q.try_transmit(std::move(c.buffer)).has_value();
+}
+} // namespace
+
+TEST_CASE("virtio: several pairs are negotiated and set through the control queue") {
+  mq_fixture f(with_pairs(4));
+  REQUIRE(f.ok);
+  CHECK_EQ(f.drv.pairs(), 4u);
+  CHECK_EQ(f.dev.active_pairs, 4u);
+  CHECK_EQ(f.dev.control_commands, 1u);
+  constexpr auto mq = virtio::net_feature::ctrl_vq | virtio::net_feature::mq;
+  CHECK((f.dev.driver_features & mq) == mq);
+  // Pair i's receive interrupts use rx_vector + i (each core its own); transmit and the
+  // control queue are polled.
+  for (std::uint16_t i = 0; i < 4; ++i) {
+    CHECK_EQ(f.dev.vector_of(static_cast<std::uint16_t>(2 * i)), i);
+    CHECK_EQ(f.dev.vector_of(static_cast<std::uint16_t>(2 * i + 1)), virtio::no_vector);
+  }
+  CHECK_EQ(f.dev.vector_of(8), virtio::no_vector);
+  // Pair 0 is started by init with pools[0]; the others take nothing until started.
+  CHECK_EQ(f.pools[0].available(), 48u - 32u);
+  for (unsigned i = 1; i < 4; ++i)
+    CHECK_EQ(f.pools[i].available(), 48u);
+  CHECK(!f.dev.deliver(frame(1), 1)); // no buffers posted on pair 1 yet
+  for (unsigned i = 1; i < 4; ++i)
+    REQUIRE(f.drv.queue(i).start(f.pools[i]).has_value());
+  for (unsigned i = 1; i < 4; ++i)
+    CHECK_EQ(f.pools[i].available(), 48u - 32u);
+  // A second start, or one of a pair past pairs(), is refused.
+  CHECK(f.drv.queue(1).start(f.pools[1]).error() == virtio::init_error::bad_queue);
+}
+
+TEST_CASE("virtio: each pair receives its own frames and transmits on its own queue") {
+  mq_fixture f(with_pairs(4));
+  REQUIRE(f.ok);
+  // Traffic that arrives before a pair is started finds its queue empty: the device then
+  // waits for start()'s notification before it fills the buffers.
+  for (std::uint16_t p = 1; p < 4; ++p)
+    CHECK(!f.dev.deliver(frame(1), p));
+  for (unsigned i = 1; i < 4; ++i)
+    REQUIRE(f.drv.queue(i).start(f.pools[i]).has_value());
+  for (std::uint16_t p = 0; p < 4; ++p) {
+    REQUIRE(f.dev.deliver(frame(static_cast<std::uint8_t>(10 + p)), p));
+    bool ok = false;
+    REQUIRE(f.run(echo_on(f.drv.queue(p), f.pools[p], static_cast<std::uint8_t>(10 + p), &ok)));
+    CHECK(ok);
+    // Only this pair saw a frame; it went out on this pair's transmit queue.
+    CHECK_EQ(f.drv.queue(p).stats().rx_frames, 1u);
+    REQUIRE(!f.dev.sent_pair.empty());
+    CHECK_EQ(f.dev.sent_pair.back(), p);
+    CHECK(f.dev.sent.back()[0] == std::byte{static_cast<std::uint8_t>(10 + p)});
+  }
+  for (unsigned p = 0; p < 4; ++p)
+    CHECK_EQ(f.drv.queue(p).stats().tx_frames, 1u);
+  // Shutdown releases every pair's buffers into its own pool.
+  f.drv.queue(0).poll();
+  f.drv.shutdown();
+  for (unsigned p = 0; p < 4; ++p)
+    CHECK_EQ(f.pools[p].available(), 48u);
+  CHECK_EQ(f.dma.live, 0);
+}
+
+TEST_CASE("virtio: a device with fewer pairs, or without MQ, gets what it has") {
+  mq_fixture two(with_pairs(2));
+  REQUIRE(two.ok);
+  CHECK_EQ(two.drv.pairs(), 2u);
+  CHECK_EQ(two.dev.active_pairs, 2u);
+  CHECK(two.drv.queue(2).start(two.pools[2]).error() == virtio::init_error::bad_queue);
+  mq_fixture one(with_pairs(1)); // MQ not offered: no control queue, one pair
+  REQUIRE(one.ok);
+  CHECK_EQ(one.drv.pairs(), 1u);
+  CHECK_EQ(one.dev.control_commands, 0u);
+  CHECK_EQ(one.dev.driver_features & virtio::net_feature::mq, 0u);
+}
+
+TEST_CASE("virtio: a refused pair count leaves one pair; an unanswered one fails init") {
+  auto refused = with_pairs(4);
+  refused.refuse_pairs = true;
+  mq_fixture r(refused);
+  REQUIRE(r.ok);
+  CHECK_EQ(r.drv.pairs(), 1u);
+  CHECK_EQ(r.drv.stats().control_rejected, 1u);
+  CHECK(r.drv.queue(1).start(r.pools[1]).error() == virtio::init_error::bad_queue);
+  // Nothing goes out on a pair past the count (5.1.6.5.5), and nothing is received there:
+  // its rings are never touched.
+  auto l = r.pools[1].try_acquire();
+  l.append(64);
+  CHECK(r.drv.queue(1).try_transmit(std::move(l)).error() == io::error::closed);
+  CHECK(r.dev.sent.empty());
+  CHECK_EQ(r.pools[1].available(), 48u);
+  CHECK(!r.drv.queue(1).poll());
+  // A device that never answers: init ends (bounded), resets it and releases pair 0.
+  auto silent = with_pairs(4);
+  silent.ignore_control = true;
+  mq_fixture s(silent);
+  CHECK(!s.ok);
+  CHECK(s.error == virtio::init_error::control_timeout);
+  CHECK_EQ(s.pools[0].available(), 48u);
+  CHECK_EQ(s.dma.live, 0);
+}
+
+namespace {
+// The shared packet contract on pair 2 of a four-pair device.
+struct pair_fixture {
+  using device_type = driver4::net_queue;
+  pair_fixture() : m(with_pairs(4)) { ok = m.ok && m.drv.queue(2).start(m.pools[2]).has_value(); }
+  // Before the device: receive posts these buffers, so they outlive its shutdown.
+  fixed_buffer_pool<2048, 64> pool;
+  mq_fixture m;
+  bool ok = false;
+  device_type& device() { return m.drv.queue(2); }
+  task<void> inject(std::span<const std::byte> f) {
+    m.dev.deliver(f, 2);
+    co_return;
+  }
+  task<std::size_t> capture(std::span<std::byte> out) {
+    if (m.dev.sent.empty())
+      co_return 0;
+    if (m.dev.sent_pair.front() != 2)
+      co_return 0; // went out on another pair's queue
+    auto f = std::move(m.dev.sent.front());
+    m.dev.sent.pop_front();
+    m.dev.sent_pair.pop_front();
+    std::memcpy(out.data(), f.data(), f.size());
+    co_return f.size();
+  }
+  lease buffer() { return pool.try_acquire(); }
+  bool run(task<void> t) { return m.run(std::move(t)); }
+};
+static_assert(io::packet_device<driver4::net_queue>);
+} // namespace
+
+TEST_CASE("virtio: contract: one pair of several is a packet device") {
+  for (const char* name : {"identity", "transmit", "receive", "cancel_receive"}) {
+    pair_fixture f;
+    REQUIRE(f.ok);
+    auto r = io::testing::run_packet_case(f, name);
+    if (!r.ok())
+      std::fprintf(stderr, "  case %s: %s (line %d)\n", r.suite_case, r.expr, r.line);
+    CHECK(r.ok());
+  }
+}
+
+TEST_CASE("virtio: one pair costs no control queue") {
+  // The single-pair driver has no control-queue state (the member is empty).
+  using one = virtio::net_device<sim_net_device, host_dma>;
+  struct control_free {
+    sim_net_device* t;
+    host_dma* d;
+    one::net_queue q[1];
+    std::uint16_t a, b;
+    std::uint64_t f;
+    io::mac_address m;
+    bool r, l;
+  };
+  CHECK_EQ(sizeof(one), sizeof(control_free));
+  CHECK_EQ(one::memory_needed(256), one::pair_memory(256));
+}

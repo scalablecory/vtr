@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Several queue pairs (decision 0037): `net_device<T, Dma, MaxPairs>` negotiates
+  CTRL_VQ and MQ, sets the pair count through the control queue, and gives each core a
+  `net_queue` (a packet device and event source) started from its own pool. The one-pair
+  driver keeps its interface and has no control-queue state. `init_error` gains
+  `control_timeout` and `bad_queue`; `net_stats` gains `control_rejected`.
+
 - Each DMA mapping is unmapped when the device gives its buffer back (received frames,
   reclaimed transmits, shutdown and failure); an IOMMU or bounce-buffer mapper leaked one
   per transfer.
