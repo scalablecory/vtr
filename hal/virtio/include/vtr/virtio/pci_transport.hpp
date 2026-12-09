@@ -40,7 +40,13 @@ public:
       if (len < (type == 4 ? 0 : need))
         continue; // too short for what we use
       const std::uint32_t mapped = len < need ? len : need;
+      if (mapped == 0)
+        continue; // nothing of it is used (a zero-length map is refused anyway)
       auto* p = static_cast<volatile std::uint8_t*>(map(b.base + off, mapped));
+      if (p == nullptr) { // could not be mapped: as if absent (a required one fails below)
+        ++map_failures_;
+        continue;
+      }
       len = mapped;
       switch (type) {
       case 1:
@@ -74,10 +80,16 @@ public:
       const pci::bar tb = dev.read_bar(msix_.table_bar);
       msix_table_ = static_cast<volatile std::uint32_t*>(
           map(tb.base + msix_.table_offset, std::uint64_t{msix_.table_size} * 16));
-      dev.enable_msix(msix_, true);
+      if (msix_table_) // unmapped: no MSI-X (the driver polls)
+        dev.enable_msix(msix_, true);
+      else
+        ++map_failures_;
     }
     return true;
   }
+  // Structures or the MSI-X table that the mapper could not map (probe treated them as
+  // absent).
+  [[nodiscard]] unsigned map_failures() const noexcept { return map_failures_; }
 
   // Programs MSI-X table entry `entry`; false without MSI-X.
   bool set_msix(unsigned entry, std::uint64_t address, std::uint32_t data) noexcept {
@@ -191,6 +203,7 @@ private:
   std::uint16_t queue_notify_off_[8]{};
   pci::msix_info msix_{};
   volatile std::uint32_t* msix_table_ = nullptr;
+  unsigned map_failures_ = 0;
 };
 static_assert(transport<pci_transport>);
 

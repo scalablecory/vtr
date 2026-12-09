@@ -231,6 +231,22 @@ TEST_CASE("virtio: rings wrap many times, with out-of-order transmit completion"
   CHECK_EQ(f.dev.isr_reads, 0u);
 }
 
+TEST_CASE("virtio: each DMA mapping ends when the device gives its buffer back") {
+  // Phase 7 review: mappings were made per transfer and never ended, so an IOMMU or
+  // bounce-buffer mapper leaked one per frame.
+  fixture f({}, 16);
+  REQUIRE(f.ok);
+  const long posted = f.dma.live; // the receive ring's buffers
+  CHECK(posted > 0);
+  bool ok = false;
+  REQUIRE(f.run(many(f, 200, &ok)));
+  CHECK(ok);
+  f.drv.poll();                 // transmit buffers come back
+  CHECK_EQ(f.dma.live, posted); // only what the device holds now: the reposted ring
+  f.drv.shutdown();
+  CHECK_EQ(f.dma.live, 0);
+}
+
 TEST_CASE("virtio: transmit backpressure, hostile used ids, small receive buffers") {
   sim_net_device::options o;
   fixture f(o, 8); // 4 slots per queue
@@ -624,6 +640,53 @@ std::uint64_t mapped_size(std::uint64_t off) {
 using pci_driver = virtio::net_device<virtio::pci_transport, host_dma>;
 alignas(64) std::byte pci_dma_memory[pci_driver::memory_needed(256)];
 } // namespace
+
+namespace {
+std::uint64_t refuse_offset = ~0ull; // the BAR 0 offset the mapper refuses
+void* map_refusing(std::uint64_t phys, std::uint64_t size) {
+  return phys == bar_base + refuse_offset ? nullptr : map_bar0(phys, size);
+}
+void minimal_function(one_function& fn) {
+  fn.cfg[0] = 0x10411af4;
+  fn.cfg[1] = (1u << 20) | 0x0002;
+  fn.cfg[4] = bar_base;
+  fn.cfg[0x34 / 4] = 0x40;
+  fn.virtio_cap(0x40, 0x54, 1, 0, 0x0000, 0x100);
+  fn.virtio_cap(0x54, 0x68, 2, 0, 0x1000, 0x100, 4);
+  fn.virtio_cap(0x68, 0x7c, 3, 0, 0x2000, 0x10);
+  fn.virtio_cap(0x7c, 0xcc, 4, 0, 0x2100, 0x100);
+  fn.cfg[0xcc / 4] = (3u << 16) | 0x11; // MSI-X: four entries, table at 0x2800
+  fn.cfg[0xd0 / 4] = 0x2800;
+  fn.cfg[0xd4 / 4] = 0x2c00;
+}
+} // namespace
+
+TEST_CASE("virtio: the PCI transport treats what the mapper cannot map as absent") {
+  // Phase 7 review: the mapper's nullptr was used as an address.
+  {
+    static one_function fn;
+    minimal_function(fn);
+    mappings.clear();
+    refuse_offset = 0x2800; // the MSI-X table: the device is used without MSI-X
+    pci::device<one_function> dev(fn, {0, 3, 0});
+    virtio::pci_transport t;
+    CHECK(t.probe(dev, &map_refusing));
+    CHECK_EQ(t.map_failures(), 1u);
+    CHECK(!t.set_msix(0, 0xfee00000, 0x30)); // no table to program
+    CHECK_EQ(fn.cfg[0xcc / 4] >> 31, 0u);    // MSI-X left disabled
+  }
+  {
+    static one_function fn;
+    minimal_function(fn);
+    mappings.clear();
+    refuse_offset = 0x2000; // the ISR structure, which the driver needs: no device
+    pci::device<one_function> dev(fn, {0, 3, 0});
+    virtio::pci_transport t;
+    CHECK(!t.probe(dev, &map_refusing));
+    CHECK_EQ(t.map_failures(), 1u);
+  }
+  refuse_offset = ~0ull;
+}
 
 TEST_CASE("virtio: the PCI transport takes the first usable structures and maps what it uses "
           "(VIRTIO 1.2 4.1.4)") {

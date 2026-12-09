@@ -17,10 +17,14 @@ namespace vtr::virtio::testing {
 
 struct host_dma {
   static constexpr bool coherent = true;
+  // Live mappings: an IOMMU or bounce-buffer mapper holds a resource per mapping, so a
+  // driver must unmap each one when the device is done with it.
+  long live = 0;
   device_address map(const lease& l) noexcept {
+    ++live;
     return {reinterpret_cast<std::uint64_t>(l.bytes().data())};
   }
-  void unmap(const lease&) noexcept {}
+  void unmap(const lease&) noexcept { --live; }
   static std::uint64_t address_of(const void* p) noexcept {
     return reinterpret_cast<std::uint64_t>(p);
   }

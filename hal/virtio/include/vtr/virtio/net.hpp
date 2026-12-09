@@ -221,8 +221,8 @@ public:
       return;
     reset_or_panic();
     for (std::uint16_t s = 0; s < slots_; ++s) {
-      rx_lease_[s].reset();
-      tx_lease_[s].reset();
+      release(rx_lease_[s]);
+      release(tx_lease_[s]);
     }
     ready_ = false;
     t_ = nullptr;
@@ -351,9 +351,18 @@ private:
     reset_or_panic(); // stop any DMA before buffers are released
     t_->set_status(status::failed);
     for (std::uint16_t s = 0; s < slots_; ++s)
-      rx_lease_[s].reset();
+      release(rx_lease_[s]);
     t_ = nullptr;
     return std::unexpected(e);
+  }
+  // A lease the device no longer holds: its mapping ends (an IOMMU entry or a bounce
+  // buffer, per transfer), then it goes back to its pool. Every mapped lease leaves the
+  // device through here or through unmap() before it is handed on.
+  void release(vtr::lease& l) noexcept {
+    if (l.empty())
+      return;
+    dma_->unmap(l);
+    l.reset();
   }
   bool setup(T& t, std::uint16_t q, split_queue& vq, std::uint16_t vector) noexcept {
     const bool ok =
@@ -425,7 +434,7 @@ private:
       const int s = slot_of(tx_.pop_used(), tx_lease_);
       if (s < 0)
         continue;
-      tx_lease_[s].reset();
+      release(tx_lease_[s]);
       tx_free_[tx_free_count_++] = static_cast<std::uint16_t>(s);
       any = true;
     }
@@ -441,6 +450,7 @@ private:
       if (s < 0)
         continue;
       vtr::lease filled = std::move(rx_lease_[s]);
+      dma_->unmap(filled); // the device is done with it (post_rx maps it again if reposted)
       const std::uint32_t len = e.len >= net_hdr_size ? e.len - net_hdr_size : 0;
       if (len == 0 || len > filled.tailroom()) {
         ++stats_.rx_short;

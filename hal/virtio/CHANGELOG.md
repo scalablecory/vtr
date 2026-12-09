@@ -2,6 +2,14 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- Each DMA mapping is unmapped when the device gives its buffer back (received frames,
+  reclaimed transmits, shutdown and failure); an IOMMU or bounce-buffer mapper leaked one
+  per transfer.
+- `pci_transport::probe` treats a structure the mapper cannot map (nullptr) as absent,
+  and leaves MSI-X disabled when its table cannot be mapped (`map_failures()`).
+
 ## 0.4.0 (2026-12-09, milestone M2)
 
 - Preview: meets the [M2 definition](../../plan/milestones.md#m2-definition); the M1c definition still holds.
