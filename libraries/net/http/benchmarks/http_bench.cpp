@@ -117,10 +117,13 @@ struct mem_stream {
     l.commit(static_cast<std::uint32_t>(n));
     return {{n, std::move(l)}};
   }
+  std::uint64_t* sends = nullptr; // writes made, when counted
   ready<io::completion<std::size_t>> write(lease l, io::cancel_token = {},
                                            io::write_option = io::write_option::none) noexcept {
     const std::size_t n = l.size();
     *written += n;
+    if (sends)
+      ++*sends;
     return {{n, std::move(l)}};
   }
   io::result<void> shutdown_write() noexcept { return {}; }
@@ -139,22 +142,127 @@ struct hello {
   void operator()(const http::request&, http::response& rs) { rs.write("Hello from vtr!\n"); }
 };
 
-void round_trips(std::uint64_t n, std::string_view request) {
+// Four extra fields per response, added per message or prepared once (decision 0028).
+struct dynamic_fields {
+  void operator()(const http::request&, http::response& rs) {
+    rs.add_field("Cache-Control", "no-store");
+    rs.add_field("X-Content-Type-Options", "nosniff");
+    rs.add_field("X-Frame-Options", "DENY");
+    rs.add_field("Referrer-Policy", "no-referrer");
+    rs.write("Hello from vtr!\n");
+  }
+};
+constexpr auto prepared_ok = http::prepare_response<200>([] {
+  return std::array{
+      http::field{"Cache-Control", "no-store"}, http::field{"X-Content-Type-Options", "nosniff"},
+      http::field{"X-Frame-Options", "DENY"}, http::field{"Referrer-Policy", "no-referrer"}};
+});
+struct prepared_fields_handler {
+  void operator()(const http::request&, http::response& rs) {
+    (void)rs.use(prepared_ok);
+    rs.write("Hello from vtr!\n");
+  }
+};
+// Streams one owned 1000-byte buffer, with room for the head in front of it or without.
+struct owned_body {
+  buffer_pool* resp;
+  std::uint32_t headroom;
+  template <class Body, class Out>
+  task<void> stream(const http::request_head&, Body&, Out& out) {
+    lease l = resp->try_acquire(headroom);
+    std::memset(l.append(1000).data(), 'b', 1000);
+    out.content_length = 1000;
+    (void)co_await out.write(std::move(l));
+  }
+};
+
+template <class Handler>
+std::uint64_t round_trips(std::uint64_t n, std::string_view request, Handler h = {},
+                          fixed_buffer_pool<4096, 2>* resp = nullptr) {
   fixed_buffer_pool<16384, 2> conn_pool;
-  fixed_buffer_pool<4096, 2> resp_pool;
+  fixed_buffer_pool<4096, 2> own_resp;
+  fixed_buffer_pool<4096, 2>& resp_pool = resp ? *resp : own_resp;
   still_timers t;
-  hello h;
   http::server_config cfg;
   cfg.max_requests_per_connection = ~std::uint32_t{0};
   http::server_stats stats;
-  std::uint64_t left = n, written = 0;
-  start_detached(http::serve_connection(mem_stream{request, &left, &written}, t, conn_pool,
-                                        resp_pool, h, cfg, stats, io::cancel_token{}));
+  std::uint64_t left = n, written = 0, sends = 0;
+  mem_stream s{request, &left, &written};
+  s.sends = &sends;
+  start_detached(
+      http::serve_connection(s, t, conn_pool, resp_pool, h, cfg, stats, io::cancel_token{}));
   bench::do_not_optimize(written);
   if (stats.requests != n)
     __builtin_trap();
+  return sends;
+}
+void round_trips(std::uint64_t n, std::string_view request) { round_trips<hello>(n, request); }
+
+// Sends per response, which the benchmarks check (they are not timings).
+void expect_sends(std::uint64_t sends, std::uint64_t n, std::uint64_t per) {
+  if (sends != n * per)
+    __builtin_trap();
+}
+
+// The decision 0028 alternative: a static head image sent as its own borrowed segment, then
+// the rest, against copying it into the response buffer with the body (one send).
+constexpr std::string_view static_head =
+    "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"
+    "X-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nServer: vtr\r\n";
+void head_sends(std::uint64_t n, bool borrowed) {
+  fixed_buffer_pool<4096, 2> pool;
+  std::uint64_t none = 0, written = 0, sends = 0;
+  mem_stream s{{}, &none, &written};
+  s.sends = &sends;
+  const char body[] = "Content-Length: 16\r\n\r\nHello from vtr!\n";
+  for (std::uint64_t i = 0; i < n; ++i) {
+    lease l = pool.try_acquire();
+    if (borrowed) {
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): only read from
+      lease img =
+          lease::borrow({reinterpret_cast<std::byte*>(const_cast<char*>(static_head.data())),
+                         static_head.size()});
+      img.commit(static_cast<std::uint32_t>(static_head.size()));
+      (void)s.write(std::move(img)).await_resume();
+    } else {
+      std::memcpy(l.append(static_cast<std::uint32_t>(static_head.size())).data(),
+                  static_head.data(), static_head.size());
+    }
+    std::memcpy(l.append(sizeof body - 1).data(), body, sizeof body - 1);
+    (void)s.write(std::move(l)).await_resume();
+  }
+  bench::do_not_optimize(written);
+  expect_sends(sends, n, borrowed ? 2 : 1);
 }
 } // namespace
+
+// Prepared against dynamic fields: the same four fields per response.
+BENCHMARK("http: round trip, four fields added per response", n) {
+  expect_sends(round_trips<dynamic_fields>(n, "GET / HTTP/1.1\r\nHost: vtr.local\r\n\r\n"), n, 1);
+}
+BENCHMARK("http: round trip, four fields from a prepared response", n) {
+  expect_sends(round_trips<prepared_fields_handler>(n, "GET / HTTP/1.1\r\nHost: vtr.local\r\n\r\n"),
+               n, 1);
+}
+// Buffered head plus body against separate sends: a streamed owned body with room for the
+// head goes in one send; without room, the head goes alone first.
+BENCHMARK("http: round trip, owned body with the head in its headroom (1 send)", n) {
+  fixed_buffer_pool<4096, 2> resp;
+  expect_sends(round_trips<owned_body>(n, "GET / HTTP/1.1\r\nHost: vtr.local\r\n\r\n",
+                                       owned_body{&resp, 512}, &resp),
+               n, 1);
+}
+// (32 bytes: room for chunk framing, not for the head; with none it would be copied.)
+BENCHMARK("http: round trip, owned body without room for the head (2 sends)", n) {
+  fixed_buffer_pool<4096, 2> resp;
+  expect_sends(round_trips<owned_body>(n, "GET / HTTP/1.1\r\nHost: vtr.local\r\n\r\n",
+                                       owned_body{&resp, 32}, &resp),
+               n, 2);
+}
+BENCHMARK("http: static head image copied with the body (1 send)", n) { head_sends(n, false); }
+BENCHMARK("http: static head image borrowed as its own segment (2 sends)", n) {
+  head_sends(n, true);
+}
 
 BENCHMARK("http: request round trip in memory, minimal GET, keep-alive", n) {
   round_trips(n, "GET / HTTP/1.1\r\nHost: vtr.local\r\n\r\n");

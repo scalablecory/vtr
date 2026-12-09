@@ -116,6 +116,14 @@ change, interleaved runs (phase 6c section 5):
 | chunked decode, 64 KiB in 4 KiB chunks (includes copying the 64 KiB input) | 6340 ns | 5750 ns |
 | request round trip in memory, minimal GET, keep-alive | 368 ns | 373 ns |
 
+Phase 7 cases (decision 0028 and the buffering item), timings pending: the development
+machine was shared with another workload on 2026-12-08, so no numbers are recorded yet.
+Each case checks its sends per response (a wrong count traps), which do not depend on load:
+four fields added per response or from a prepared response (one send each); a streamed
+owned body with room for the head in front of it (one send) or without (two); a static
+head image copied in with the body (one send) or borrowed as its own segment (two, the
+decision 0028 alternative, measured here at the stream and not made the default).
+
 Chunked data moves with `memmove` (it went a byte at a time). The response head is
 formatted by one function for counting and writing (`format_head`); writing it straight
 into the headroom in two passes measured no faster than one pass and a copy, so it is one

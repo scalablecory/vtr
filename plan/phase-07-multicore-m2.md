@@ -159,7 +159,10 @@ HTTP (with the client)
       per response through the simulator; each mechanism fails its test when removed).
       Requests come with the client.
 - [ ] Benchmarks: prepared versus dynamic headers, buffered head plus body against
-      separate writes (segments on the wire and req/s).
+      separate writes (segments on the wire and req/s). Written 2026-12-08
+      (`http_bench`: the sends per response are checked by each case); timings deferred
+      while the machine is shared with another workload (the owner's note), then
+      recorded in the http README.
 
 Time
 - [ ] `ntp`: SNTP client and server (RFC 4330 behavior over the NTPv4 wire format,
