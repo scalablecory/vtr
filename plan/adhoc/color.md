@@ -71,7 +71,11 @@ GOP's common format).
       bits, JFIF), code round trips exhaustive at 8 and 10 bits, `tools/check.py gate
       color` passes; benchmarks written, not run (the gate's smoke run only);
       adversarial review not run. Chroma subsampling and siting out of scope (4:4:4).
-- [ ] HDR: PQ and HLG (BT.2100), absolute luminance context.
+- [ ] HDR: PQ and HLG (BT.2100), absolute luminance context. Partial: implemented
+      (`hdr.hpp`: PQ in cd/m^2 and as a relative transfer with 203 cd/m^2 at 1, HLG
+      OETF, the HLG OOTF and its inverse) and tested against the reference and BT.2408's
+      anchors, `tools/check.py gate color` passes; benchmarks written, not run;
+      adversarial review not run. Tone mapping (BT.2390 EETF) not in scope.
 
 Later (in this order):
 - Runtime RGB descriptors and a compiled processor (the dynamic path), the meeting point
@@ -122,3 +126,9 @@ Decided:
   illuminant C, not from the SMPTE C or EBU primaries its signals use (Kr 0.212 there);
   documented as a hazard, the printed values kept. Every published colour bar matched on
   the first run.
+- 2026-12-09: HDR. The library's spaces are relative, so each HDR space states what 1
+  means: PQ's display light puts BT.2408's 203 cd/m^2 at 1 (CSS Color HDR's choice, so
+  sRGB white lands on HDR reference white); HLG is scene light, with the OOTF a separate
+  explicit call taking the display peak. Decided against making HLG unconvertible
+  without the OOTF: scene-referred conversion is what rec709 already does, and the
+  README names the hazard.

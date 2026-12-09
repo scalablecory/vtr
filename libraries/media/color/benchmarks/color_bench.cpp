@@ -121,4 +121,26 @@ BENCHMARK("color: sycc 8-bit full <- srgb (matrix, quantize)", n) {
   vtr::bench::do_not_optimize(s);
 }
 
+BENCHMARK("color: rec2100_pq -> srgb (PQ EOTF, matrix, sRGB OETF)", n) {
+  c::color<c::rec2100_pq, float> x{0.5f, 0.55f, 0.45f};
+  float s = 0;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    vtr::bench::do_not_optimize(x);
+    s += c::convert<c::srgb>(x)[1];
+    x[1] = x[1] < 0.75f ? x[1] + 1e-4f : 0.3f;
+  }
+  vtr::bench::do_not_optimize(s);
+}
+
+BENCHMARK("color: hlg -> pq transcode (OETF^-1, OOTF, PQ)", n) {
+  c::color<c::rec2100_hlg, float> x{0.5f, 0.75f, 0.6f};
+  float s = 0;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    vtr::bench::do_not_optimize(x);
+    s += c::convert<c::rec2100_pq>(c::hlg_ootf(c::convert<c::rec2100_hlg_scene>(x)))[1];
+    x[1] = x[1] < 0.95f ? x[1] + 1e-4f : 0.3f;
+  }
+  vtr::bench::do_not_optimize(s);
+}
+
 VTR_BENCH_MAIN

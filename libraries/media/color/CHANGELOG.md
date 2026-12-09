@@ -13,3 +13,4 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   interpolation with CSS hue arcs; bulk transforms.
 - Video signals (`signal.hpp`): Y'CbCr for BT.601 (525 and 625), BT.709, BT.2020 NCL and
   sYCC; 8- to 16-bit codes in narrow or full range.
+- HDR (`hdr.hpp`): BT.2100 PQ and HLG, `rec2100_pq` and `rec2100_hlg`, the HLG OOTF.

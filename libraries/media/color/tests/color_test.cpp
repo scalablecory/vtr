@@ -261,6 +261,9 @@ TEST_CASE("color: every space round-trips through every other") {
     REQUIRE(ok(back(c::ycbcr_bt709{})));
     REQUIRE(ok(back(c::ycbcr_bt2020{})));
     REQUIRE(ok(back(c::ycbcr_bt601_525{})));
+    REQUIRE(ok(back(c::rec2100_pq{})));
+    REQUIRE(ok(back(c::rec2100_hlg{})));
+    REQUIRE(ok(back(c::ycbcr<c::rec2100_pq, c::bt2020_luma>{})));
     // Through another white and back, with the same adaptation both ways.
     REQUIRE(ok(c::convert<c::srgb>(c::convert<c::lch<c::d50>>(s, c::cat16{}), c::cat16{})));
   }
@@ -421,6 +424,79 @@ TEST_CASE("color: signal codes match the published colour bars") {
               (codes{235, 126, 16}));
   CHECK_CODES(c::quantize_signal<12, narrow>(c::color<c::rec709, double>{1, 0, 0}),
               (codes{3760, 256, 256}));
+}
+
+TEST_CASE("color: PQ and HLG match the reference and BT.2408") {
+  // tests/reference.py (mpmath).
+  const double nits[] = {0.1, 100, 203, 1000, 10000};
+  const double pq[] = {0.06233686566269588, 0.50807842151739486, 0.58068888104160784,
+                       0.75182709624704177, 1.0};
+  for (int i = 0; i < 5; ++i) {
+    CHECK(near(c::pq_inverse_eotf(nits[i]), pq[i], 1e-14));
+    CHECK(near(c::pq_eotf(pq[i]), nits[i], 1e-12));
+  }
+  CHECK(near(c::pq_eotf(0.25), 5.1541760098330526, 1e-13));
+  CHECK(near(c::pq_eotf(0.5), 92.245708994064079, 1e-13));
+  CHECK(near(c::pq_eotf(0.75), 983.37785558709773, 1e-13));
+  // ST 2084's ends: 0 cd/m^2 is c1^m2, not 0; signals below it decode to 0.
+  CHECK(c::pq_inverse_eotf(0) > 7e-7);
+  CHECK(c::pq_inverse_eotf(0) < 8e-7);
+  CHECK_EQ(c::pq_eotf(5e-7), 0.0);
+  CHECK(near(c::pq_eotf(1), 10000, 1e-13));
+  // As a space: linear 1 is 203 cd/m^2 (BT.2408), so reference white is PQ 0.58.
+  const auto white = c::convert<c::rec2100_pq>(c::color<c::rec2100_linear, double>{1, 1, 1});
+  CHECK(near(white, {0.58068888104160784, 0.58068888104160784, 0.58068888104160784}, 1e-14));
+  CHECK(near(c::convert<c::rec2100_linear>(c::color<c::rec2100_pq, double>{1, 1, 1}),
+             {10000.0 / 203, 10000.0 / 203, 10000.0 / 203}, 1e-13));
+  // sRGB white is HDR reference white.
+  CHECK(near(c::convert<c::rec2100_pq>(cd{1, 1, 1}),
+             {0.58068888104160784, 0.58068888104160784, 0.58068888104160784}, 1e-13));
+  using pq1000 = c::pq_transfer<1000.0>;
+  CHECK(near(pq1000::from_linear(1), 0.75182709624704177, 1e-14));
+
+  // HLG OETF: continuous at 1/12 (0.5 on both sides), and the reference.
+  CHECK(near(c::hlg_transfer::from_linear(1.0 / 12), 0.5, 1e-15));
+  CHECK(near(c::hlg_transfer::to_linear(0.5), 1.0 / 12, 1e-15));
+  CHECK(near(c::hlg_transfer::from_linear(std::nextafter(1.0 / 12, 1.0)), 0.5, 1e-14));
+  const double scene[] = {0.01, 0.2, 0.5, 1};
+  const double hlg[] = {0.17320508075688773, 0.69389426864383282, 0.87164347087417718,
+                        0.99999999506613058};
+  for (int i = 0; i < 4; ++i) {
+    CHECK(near(c::hlg_transfer::from_linear(scene[i]), hlg[i], 1e-15));
+    CHECK(near(c::hlg_transfer::to_linear(hlg[i]), scene[i], 1e-14));
+  }
+  CHECK(near(c::hlg_transfer::to_linear(0.75), 0.26496256042100718, 1e-15));
+
+  // System gamma: 1.2 at 1000 cd/m^2, the BT.2100 formula from 400 to 2000, BT.2390's
+  // extension outside.
+  CHECK(near(c::hlg_system_gamma(1000), 1.2, 1e-15));
+  CHECK(near(c::hlg_system_gamma(400), 1.0328651963577442, 1e-15));
+  CHECK(near(c::hlg_system_gamma(2000), 1.3264325981788721, 1e-15));
+  CHECK(near(c::hlg_system_gamma(4000), 1.4811852, 1e-15));
+
+  // BT.2408: HLG 75% gray is 203 cd/m^2 on a 1000 cd/m^2 display.
+  const auto gray =
+      c::convert<c::rec2100_hlg_scene>(c::color<c::rec2100_hlg, double>{0.75, 0.75, 0.75});
+  const auto shown = c::hlg_ootf(gray, 1000);
+  CHECK(near(shown, {203.15214593754532 / 203, 203.15214593754532 / 203, 203.15214593754532 / 203},
+             1e-14));
+  // The OOTF of a colour, and its inverse at several peaks.
+  CHECK(near(c::hlg_ootf(c::color<c::rec2100_hlg_scene, double>{0.5, 0.2, 0.1}),
+             {1.8996268862039895, 0.75985075448159581, 0.3799253772407979}, 1e-14));
+  rng r{9};
+  for (int i = 0; i < 1000; ++i) {
+    const c::color<c::rec2100_hlg_scene, double> e{r.uniform(), r.uniform(), r.uniform()};
+    for (const double peak : {400.0, 1000.0, 2000.0, 4000.0})
+      REQUIRE(near(c::hlg_inverse_ootf(c::hlg_ootf(e, peak), peak), {e[0], e[1], e[2]}, 1e-13));
+  }
+  const c::color<c::rec2100_hlg_scene, double> black{0, 0, 0};
+  CHECK(near(c::hlg_ootf(black), {0, 0, 0}, 0));
+  CHECK(near(c::hlg_inverse_ootf(c::hlg_ootf(black)), {0, 0, 0}, 0));
+  // Transcoding HLG to PQ: reference white lands on PQ's reference white.
+  const auto pq_gray = c::convert<c::rec2100_pq>(shown);
+  CHECK(near(pq_gray[0], c::pq_inverse_eotf(203.15214593754532), 1e-14));
+  // Constant evaluation.
+  static_assert(c::pq_inverse_eotf(10000) > 0.999999 && c::pq_inverse_eotf(10000) < 1.000001);
 }
 
 TEST_CASE("color: signal codes round-trip, clip to the carried range and never round twice") {

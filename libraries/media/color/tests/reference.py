@@ -157,3 +157,50 @@ print('// ycbcr_bt709 (0.5, 0.1, -0.05) -> srgb (same primaries and white)')
 show('srgb', [srgb_encode(bt709_decode(x)) for x in rgb_from_ycbcr(['0.5', '0.1', '-0.05'], '0.2126', '0.0722')])
 print('// luma_from_primaries<srgb_definition> (Kr, Kb)')
 show('luma709', [SRGB[1, 0], SRGB[1, 2]])
+
+# BT.2100 PQ and HLG.
+PQ_M1, PQ_M2 = mpf(2610) / 16384, mpf(2523) / 4096 * 128
+PQ_C1, PQ_C2, PQ_C3 = mpf(3424) / 4096, mpf(2413) / 4096 * 32, mpf(2392) / 4096 * 32
+
+
+def pq_inverse_eotf(nits):
+    y = (mpf(nits) / 10000) ** PQ_M1
+    return ((PQ_C1 + PQ_C2 * y) / (1 + PQ_C3 * y)) ** PQ_M2
+
+
+def pq_eotf(e):
+    p = mpf(e) ** (1 / PQ_M2)
+    return 10000 * (max(p - PQ_C1, 0) / (PQ_C2 - PQ_C3 * p)) ** (1 / PQ_M1)
+
+
+HLG_A = mpf('0.17883277')
+HLG_B = 1 - 4 * HLG_A
+HLG_C = mpf('0.5') - HLG_A * mp.log(4 * HLG_A)
+
+
+def hlg_oetf(e):
+    e = mpf(e)
+    return mp.sqrt(3 * e) if e <= mpf(1) / 12 else HLG_A * mp.log(12 * e - HLG_B) + HLG_C
+
+
+def hlg_inverse_oetf(v):
+    v = mpf(v)
+    return v * v / 3 if v <= mpf('0.5') else (mp.exp((v - HLG_C) / HLG_A) + HLG_B) / 12
+
+
+print('// PQ: inverse EOTF of 0.1, 100, 203, 1000, 10000 cd/m^2; EOTF of 0.25, 0.5, 0.75')
+show('pq_from_nits', [pq_inverse_eotf(x) for x in ('0.1', '100', '203', '1000', '10000')])
+show('pq_to_nits', [pq_eotf(x) for x in ('0.25', '0.5', '0.75')])
+print('// HLG: OETF of 0.01, 0.2, 0.5, 1; inverse OETF of 0.75')
+show('hlg_oetf', [hlg_oetf(x) for x in ('0.01', '0.2', '0.5', '1')])
+show('hlg_inverse', [hlg_inverse_oetf('0.75')])
+print('// HLG 0.75 gray on a 1000 cd/m^2 display (gamma 1.2), in cd/m^2 (BT.2408: 203)')
+show('hlg75', [1000 * hlg_inverse_oetf('0.75') ** mpf('1.2')])
+print('// HLG OOTF, 1000 cd/m^2, of scene (0.5, 0.2, 0.1), in units of 203 cd/m^2')
+e = [mpf('0.5'), mpf('0.2'), mpf('0.1')]
+ys = mpf('0.2627') * e[0] + mpf('0.6780') * e[1] + mpf('0.0593') * e[2]
+show('ootf', [1000 * ys ** mpf('0.2') * x / 203 for x in e])
+print('// HLG system gamma at 400, 2000, 4000 cd/m^2')
+show('gamma', [mpf('1.2') + mpf('0.42') * mp.log10(mpf(400) / 1000),
+               mpf('1.2') + mpf('0.42') * mp.log10(mpf(2000) / 1000),
+               mpf('1.2') * mpf('1.111') ** mp.log(mpf(4000) / 1000, 2)])

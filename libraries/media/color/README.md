@@ -42,6 +42,10 @@ auto px  = c::encode<c::b8g8r8x8>(c::gamut_map<c::srgb>(c::color<c::display_p3>{
   `ycbcr_bt2020`, `sycc` (JPEG/JFIF); `quantize_signal<Bits, signal_range>` and
   `dequantize_signal` (8 to 16 bits, narrow or full range); concepts `ycbcr_space`,
   `signal_space`.
+- `hdr.hpp` (BT.2100): `pq_eotf`, `pq_inverse_eotf` (cd/m^2), `pq_transfer<WhiteNits>`,
+  `hlg_transfer`; spaces `rec2100_pq`, `rec2100_linear` (display light, 1 = 203 cd/m^2),
+  `rec2100_hlg`, `rec2100_hlg_scene` (scene light, 1 = peak); `hlg_ootf`,
+  `hlg_inverse_ootf`, `hlg_system_gamma`; `hdr_reference_white_nits`, `pq_peak_nits`.
 
 How conversion works: every space names a parent and one step to it (a matrix, or a
 pair of functions); the roots are `xyz<W>`. `convert<Dst>` climbs from the source to the
@@ -64,7 +68,8 @@ Footprint gate: `color_footprint`
 ## Not supported
 Runtime descriptors and processors (ICC profiles, measured displays); constant-luminance
 Y'CbCr (BT.2020 CL) and ICtCp; chroma subsampling and siting (signals are 4:4:4); HDR
-transfers (PQ, HLG) and absolute luminance; color appearance models (CIECAM02, CAM16 beyond its adaptation matrix);
+tone mapping (BT.2390 EETF) and the HLG OOTF's black lift (display black is taken as 0);
+color appearance models (CIECAM02, CAM16 beyond its adaptation matrix);
 spectral data; alpha as part of a color (formats take it separately) and premultiplied
 alpha; SIMD or float-only fast paths; floating-point pixel formats (half floats).
 
@@ -100,6 +105,15 @@ output is too short.
   luminance of those primaries; `luma_from_primaries<D>` gives the derived ones.
 - **Y'CbCr is a signal, not a perceptual space.** It is a matrix over gamma-encoded
   values: averaging or subsampling its chroma is not the same as doing so in light.
+- **HDR spaces are relative by convention.** `rec2100_pq` puts 203 cd/m^2 at 1, so sRGB
+  white converts to PQ reference white and PQ's peak is 49.3; HDR values above 1 pass
+  through to SDR spaces unclipped (no tone mapping). `rec2100_hlg` is scene light:
+  converting it straight to a display space skips the OOTF, as `rec709` does; use
+  `hlg_ootf` for display light.
+- **HLG system gamma steps at 400 and 2000 cd/m^2**, where BT.2100's formula hands over
+  to BT.2390's extension (1.326 against 1.333 at 2000).
+- **PQ below c1^m2 (about 7.3e-7) is 0.** ST 2084 maps 0 cd/m^2 to that code, so tiny
+  linear values round-trip to 0 at that scale.
 - **Narrow-range codes outside 16-235 (16-240 chroma) decode outside [0, 1].** That
   keeps footroom and headroom; `clip` before treating them as display values.
 
@@ -125,7 +139,10 @@ output is too short.
   not a matrix inverse), the published colour bars (BT.601 8-bit, SMPTE RP 219 BT.709
   8- and 10-bit, JFIF full range), BT.601's coefficients derived from the 1953 NTSC
   primaries; every 8-bit code, every 10-bit narrow code and every seventh 16-bit code
-  round-trips; timing codes excluded; NaN; ties rounded up.
+  round-trips; timing codes excluded; NaN; ties rounded up;
+- HDR: PQ and HLG against the reference, BT.2408's anchors (PQ 58% for 203 cd/m^2, HLG
+  75% shown at 203 cd/m^2 on a 1000 cd/m^2 display), HLG continuity at 1/12, system
+  gamma, OOTF and its inverse at four peaks, HLG to PQ transcoding.
 
 ## Performance
 `benchmarks/color_bench.cpp` (`color_bench`): written, not yet run (the branch's
