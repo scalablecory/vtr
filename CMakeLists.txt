@@ -54,6 +54,8 @@ endif()
 
 if(VTR_BUILD_EXAMPLES)
   add_subdirectory(examples/web-app "${CMAKE_BINARY_DIR}/vtr/web-app")
+  add_subdirectory(examples/hosted-http-client "${CMAKE_BINARY_DIR}/vtr/hosted-http-client")
+  add_subdirectory(examples/reverse-proxy "${CMAKE_BINARY_DIR}/vtr/reverse-proxy")
 endif()
 
 # Cross-library tests (tests/README.md).

@@ -197,8 +197,12 @@ Time
       buffer and a failing stream. An end of stream inside the head looped until this
       test found it. Fuzzed by `http_response_fuzz`. Not supported (README): pipelining,
       100-continue, redirects, pooling.
-- [ ] `examples/hosted-http-client`, and a reverse-proxy example that forwards body chunks
-      without copying.
+- [x] `examples/hosted-http-client`, and a reverse-proxy example that forwards body chunks
+      without copying. Done 2026-12-09: both on io_uring, each with a hermetic
+      `--self-test` run by ctest (`hosted_http_client_runs`: two requests on one
+      connection; `reverse_proxy_runs`: a GET, a 100 KB upload and a 200 KB download
+      through the proxy). The proxy forwards body pieces borrowed from the server's and
+      the client's buffers (`write_borrowed`); small pieces are coalesced (one copy).
 - [ ] Release each M1-path library standalone (packages, versioned changelogs). They
       meet the M1c definition ([milestones.md](milestones.md#m1c-definition)) before
       release, and the reorganization and the multicore additions must keep it met:
