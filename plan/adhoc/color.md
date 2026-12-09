@@ -65,7 +65,42 @@ GOP's common format).
       no numbers taken); adversarial review not run.
 - [ ] Benchmarks (`fmath_bench`, `color_bench`) run on an idle machine, numbers into the
       READMEs.
-- [ ] Adversarial review (fresh session).
+- [x] Adversarial review (fresh sub-agent, 2026-12-09): findings below, each fix to land
+      with a test that fails first. Until fixed, the `fmath`, `color` 0.1.0 and HDR
+      items above are partial on these grounds as well.
+
+Review findings (2026-12-09), open:
+- [ ] R-C1 `fmath::pow` gives NaN, not +inf, just past overflow (pow(2, 1024.0098)):
+      exp(z.hi) is inf and z.lo < 0 makes inf - inf. Test: pow overflow boundary.
+- [ ] R-C2 `fmath::sin`/`cos` up to 3.35 ulp in the Cody-Waite range (|x| < 2^19 pi/2):
+      119 bits of pi/2 are not enough near multiples of pi/2 (e.g.
+      sin(0x1.39c6fd67805a7p+19)). README and header claim 1 ulp. Test: the worst
+      arguments for k < 667000.
+- [ ] R-C3 `gamut_map` returns {1,1,1} for Oklch L >= 1 before checking the gamut: an
+      in-gamut 244 cd/m^2 grey maps to PQ peak (10000 cd/m^2); any HDR value in
+      `rec2100_linear` collapses to 203 cd/m^2.
+- [ ] R-C4 `mix` hue wrapping casts h/360 to long long: UB and a hue outside [0, 360)
+      for |h| > 3.3e21.
+- [ ] R-C5 `pq_eotf` of signals >= ~1.99 is NaN (denominator c2 - c3 p crosses 0);
+      out-of-range values are documented as passing through.
+- [ ] R-C6 xyY of X+Y+Z = 0 with Y != 0 (imaginary colors) drops Y.
+- [ ] R-P1 `transform::apply`: partially overlapping spans give wrong results, and the
+      "same memory" claim is a strict-aliasing violation; make the contract no overlap.
+- [ ] R-P2 `hlg_system_gamma` / `hlg_ootf` with peak <= 0: no guard.
+- [ ] R-P3 public `quantize_unorm(v, bits)` with bits = 32 shifts by the width (UB).
+- [ ] R-H1 `in_gamut`/`clip`/`encode` assume every RGB space is the unit cube; wrong for
+      `rec2100_linear` and scene-linear `acescg` (highlights cut at reference white).
+- [ ] R-H2 rec709/ycbcr_bt709 -> srgb is scene-referred with no OOTF (documented; the
+      default video-to-display path).
+- [ ] R-H3 a custom white equal to D65's xy still needs a named adaptation (nominal type
+      identity): document.
+- [ ] R-H4 `gamut_map` needs source and destination under D65: document or lift.
+- [ ] R-PF1 fmath series coefficients are divided out at run time (atan tail, sin/cos
+      kernels, log_dd): make them constexpr tables. Measure when benchmarks run.
+- [ ] R-D docs: fmath README accuracy claims (C1, C2); gamut.hpp comment (C3); decision
+      0033 names `adapt<>` and `quantize` (not the API), lists video and HDR as not
+      covered, omits `atan`; color README overstates round-trip and custom-space
+      coverage; top-level README.md lists areas without `time` and `media`.
 - [ ] Signal layer: Y'CbCr / Y'PbPr matrices (BT.601, BT.709, BT.2020 NCL), full and
       narrow range quantization. Partial: implemented (`signal.hpp`) and tested against
       the reference and the published colour bars (BT.601, SMPTE RP 219 at 8 and 10
