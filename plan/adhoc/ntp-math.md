@@ -50,6 +50,9 @@ Roadmap overlap (for the owner to decide at merge; nothing in `PLAN.md` changed)
       chi-squared quantiles. Partial: implemented, accuracy measured against glibc
       (`fmath_test`), gates pass; adversarial review not run.
 - [ ] `linalg` (core): fixed-size matrices, UD and Cholesky factorizations, solves.
+      Partial: LDL^T, Cholesky, UD, Householder least squares and NNLS implemented and
+      tested (`linalg_test`, NNLS against enumeration), gates pass; adversarial review
+      not run.
 - [ ] `timebase`: Q64.64 TAI time, NTP and PTP formats, counter extension, affine clock
       maps, NCO, slewing, leap seconds.
 - [ ] `robust`: exact moments, rolling median and MAD, Hampel, P2 quantiles, CUSUM, NIS.
