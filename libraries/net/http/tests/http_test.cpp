@@ -371,6 +371,82 @@ TEST_CASE(
   CHECK(old.ends_with("POST /x 3 abc"));
 }
 
+namespace {
+constexpr auto prepared_ok = http::prepare_response<200>([] {
+  return std::array{http::field{"Cache-Control", "no-store"},
+                    http::field{"Content-Type", "text/html"}};
+});
+constexpr auto prepared_common = http::prepare([] {
+  return std::array{http::field{"Server", "prepared"}, http::field{"Content-Type", "text/csv"},
+                    http::field{"X-Set", "1"}};
+});
+struct prepared_handler {
+  void operator()(const http::request& rq, http::response& rs) {
+    if (rq.path() == "/ok") {
+      CHECK(rs.use(prepared_ok));
+      rs.add_field("X-Dynamic", "2");
+      rs.write("hi");
+    } else if (rq.path() == "/changed") { // status set after the prepared response
+      CHECK(rs.use(prepared_ok));
+      rs.status = 404;
+      rs.write("no");
+    } else if (rq.path() == "/fields") {
+      CHECK(rs.use(prepared_common));
+      rs.write("a,b");
+    } else if (rq.path() == "/nocontent") { // a set with Content-Type on a 204
+      CHECK(rs.use(prepared_common));
+      rs.status = 204;
+    } else if (rq.path() == "/request-set") {
+      static constexpr auto req =
+          http::prepare_request_fields([] { return std::array{http::field{"Host", "a"}}; });
+      CHECK(!rs.use(req)); // a request's set is refused
+      rs.write("x");
+    }
+  }
+};
+using prepared_fixture = fixture_t<prepared_handler>;
+
+std::string head_of(const std::string& reply) {
+  return reply.substr(0, reply.find("\r\n\r\n") + 4);
+}
+} // namespace
+
+TEST_CASE("http: a prepared response is the head's start, its fields then the connection's") {
+  prepared_fixture f;
+  f.cfg.server_name = "vtr";
+  std::string r;
+  REQUIRE(f.run(exchange(f, "GET /ok HTTP/1.1\r\nHost: a\r\n\r\n", &r)));
+  CHECK_EQ(head_of(r), std::string("HTTP/1.1 200 OK\r\nCache-Control: no-store\r\n"
+                                   "Content-Type: text/html\r\nServer: vtr\r\n"
+                                   "Content-Length: 2\r\nX-Dynamic: 2\r\n\r\n"));
+}
+
+TEST_CASE("http: a status changed after a prepared response gets its own status line") {
+  prepared_fixture f;
+  f.cfg.server_name = "vtr";
+  std::string r;
+  REQUIRE(f.run(exchange(f, "GET /changed HTTP/1.1\r\nHost: a\r\n\r\n", &r)));
+  CHECK_EQ(head_of(r), std::string("HTTP/1.1 404 Not Found\r\nCache-Control: no-store\r\n"
+                                   "Content-Type: text/html\r\nServer: vtr\r\n"
+                                   "Content-Length: 2\r\n\r\n"));
+}
+
+TEST_CASE("http: a prepared set's Server and Content-Type replace the connection's") {
+  prepared_fixture f;
+  f.cfg.server_name = "vtr";
+  std::string r, nc;
+  REQUIRE(f.run(exchange(f, "GET /fields HTTP/1.1\r\nHost: a\r\n\r\n", &r)));
+  CHECK_EQ(head_of(r), std::string("HTTP/1.1 200 OK\r\nServer: prepared\r\nContent-Type: "
+                                   "text/csv\r\nX-Set: 1\r\nContent-Length: 3\r\n\r\n"));
+  // Without content, the set's Content-Type is left out (RFC 9110 15.4.5).
+  REQUIRE(f.run(exchange(f, "GET /nocontent HTTP/1.1\r\nHost: a\r\n\r\n", &nc)));
+  CHECK_EQ(head_of(nc), std::string("HTTP/1.1 204 No Content\r\nServer: prepared\r\n"
+                                    "X-Set: 1\r\n\r\n"));
+  std::string rq;
+  REQUIRE(f.run(exchange(f, "GET /request-set HTTP/1.1\r\nHost: a\r\n\r\n", &rq)));
+  CHECK(rq.starts_with("HTTP/1.1 200 OK\r\nServer: vtr\r\n"));
+}
+
 TEST_CASE("http: server answers pipelined keep-alive requests and closes on EOF") {
   fixture f;
   std::string reply;

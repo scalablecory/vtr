@@ -1,0 +1,233 @@
+// Prepared header sets (decision 0028): header fields validated and serialized once into a
+// byte image, which each message head then copies (or sends as it is). A set prepared at
+// compile time is a static byte array, its size computed from the fields:
+//
+//   constexpr auto common = http::prepare([] {
+//     return std::array{http::field{"Server", "vtr"}, http::field{"Cache-Control", "no-store"}};
+//   });
+//   constexpr auto ok = http::prepare_response<200>([] {
+//     return std::array{http::field{"Cache-Control", "no-store"}};
+//   });   // "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\n"
+//
+// The fields come from a lambda (a constant the size can be computed from; a function
+// parameter is not one). An invalid field, or one the connection writes itself, fails to
+// compile. prepare_into() and prepare_response_into() do the same at run time, into the
+// caller's storage, for values known only at start-up.
+//
+// Validation is add_field's (RFC 9110 5.1 token names; no CR, LF or NUL in values), and a
+// set may not hold the fields the connection owns: Content-Length, Transfer-Encoding and
+// Connection always; Date and Host in a response. A response image for a status without
+// content (1xx, 204, 304) may not hold Content-Type.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <span>
+#include <string_view>
+#include <vtr/http/parser.hpp>
+
+namespace vtr::http {
+
+// Fields a set holds that the connection would otherwise write itself.
+enum prepared_has : std::uint8_t { has_server = 1, has_content_type = 2, has_host = 4 };
+
+// What a set is for: the fields the connection owns differ.
+enum class prepared_for : std::uint8_t { response, request };
+
+enum class prepare_error : std::uint8_t {
+  invalid_field, // a name that is not a token, or CR, LF or NUL in a value
+  owned_field,   // a field the connection writes itself
+  bad_status,    // a status outside 100-999
+  too_many,      // more than 255 fields
+  no_room,       // the output storage is too small
+};
+
+// A prepared set as the connection uses it: its image (each line ending CR LF, a prepared
+// response's status line first) and what it holds. Borrowed: the image must outlive every
+// head written from it.
+struct prepared_view {
+  std::string_view image;
+  std::uint16_t status = 0; // a prepared response's status; 0 for a field set
+  std::uint8_t count = 0;   // fields in the set
+  std::uint8_t flags = 0;   // prepared_has bits
+  prepared_for use = prepared_for::response;
+  [[nodiscard]] constexpr bool has(prepared_has f) const noexcept { return (flags & f) != 0; }
+  [[nodiscard]] constexpr bool empty() const noexcept { return image.empty(); }
+};
+
+namespace detail {
+
+constexpr bool prepared_name_ok(std::string_view n) noexcept {
+  if (n.empty())
+    return false;
+  for (char c : n)
+    if (!is_tchar(c))
+      return false;
+  return true;
+}
+
+constexpr bool prepared_value_ok(std::string_view v) noexcept {
+  for (char c : v)
+    if (c == '\r' || c == '\n' || c == '\0')
+      return false;
+  return true;
+}
+
+constexpr bool without_content(std::uint16_t status) noexcept {
+  return status < 200 || status == 204 || status == 304;
+}
+
+constexpr bool owned_by_connection(std::string_view name, prepared_for use,
+                                   std::uint16_t status) noexcept {
+  if (iequal(name, "Content-Length") || iequal(name, "Transfer-Encoding") ||
+      iequal(name, "Connection"))
+    return true;
+  if (use == prepared_for::response && (iequal(name, "Date") || iequal(name, "Host")))
+    return true;
+  return status != 0 && without_content(status) && iequal(name, "Content-Type");
+}
+
+constexpr std::uint8_t prepared_flag(std::string_view name) noexcept {
+  if (iequal(name, "Server"))
+    return has_server;
+  if (iequal(name, "Content-Type"))
+    return has_content_type;
+  if (iequal(name, "Host"))
+    return has_host;
+  return 0;
+}
+
+// "HTTP/1.1 200 OK\r\n"
+constexpr std::size_t status_line_size(std::uint16_t status) noexcept {
+  return 9 + 3 + 1 + reason_phrase(status).size() + 2;
+}
+
+struct prepared_meta {
+  std::size_t size = 0;
+  std::uint8_t count = 0, flags = 0;
+};
+
+// Validates `fields` and, with `out` non-null, writes the image there (the caller has
+// measured it first: `out` holds at least the size a null `out` returned).
+constexpr std::expected<prepared_meta, prepare_error> build_prepared(std::span<const field> fields,
+                                                                     std::uint16_t status,
+                                                                     prepared_for use,
+                                                                     char* out) noexcept {
+  if (status != 0 && (status < 100 || status > 999))
+    return std::unexpected(prepare_error::bad_status);
+  if (fields.size() > 255)
+    return std::unexpected(prepare_error::too_many);
+  prepared_meta m;
+  auto put = [&](std::string_view s) {
+    if (out)
+      for (std::size_t i = 0; i < s.size(); ++i)
+        out[m.size + i] = s[i];
+    m.size += s.size();
+  };
+  if (status != 0) {
+    const char digits[3] = {static_cast<char>('0' + status / 100),
+                            static_cast<char>('0' + status / 10 % 10),
+                            static_cast<char>('0' + status % 10)};
+    put("HTTP/1.1 ");
+    put(std::string_view(digits, 3));
+    put(" ");
+    put(reason_phrase(status));
+    put("\r\n");
+  }
+  for (const field& f : fields) {
+    if (!prepared_name_ok(f.name) || !prepared_value_ok(f.value))
+      return std::unexpected(prepare_error::invalid_field);
+    if (owned_by_connection(f.name, use, status))
+      return std::unexpected(prepare_error::owned_field);
+    m.flags = static_cast<std::uint8_t>(m.flags | prepared_flag(f.name));
+    put(f.name);
+    put(": ");
+    put(f.value);
+    put("\r\n");
+  }
+  m.count = static_cast<std::uint8_t>(fields.size());
+  return m;
+}
+
+} // namespace detail
+
+// A set prepared at compile time: exactly its bytes, and what it holds.
+template <std::size_t N>
+struct prepared_fields {
+  std::array<char, N> bytes{};
+  std::uint16_t status = 0;
+  std::uint8_t count = 0, flags = 0;
+  prepared_for use = prepared_for::response;
+  [[nodiscard]] constexpr prepared_view view() const noexcept {
+    return {std::string_view(bytes.data(), N), status, count, flags, use};
+  }
+  constexpr operator prepared_view() const noexcept { return view(); } // NOLINT: by design
+};
+
+namespace detail {
+template <prepared_for Use, std::uint16_t Status, class F>
+consteval auto prepare_at_compile_time() {
+  constexpr auto fields = F{}();
+  constexpr auto meta = build_prepared(std::span<const field>(fields), Status, Use, nullptr);
+  static_assert(meta.has_value(), "a prepared set holds an invalid field, or one the "
+                                  "connection writes itself (see vtr/http/prepared.hpp)");
+  prepared_fields<meta->size> p{};
+  (void)build_prepared(std::span<const field>(fields), Status, Use, p.bytes.data());
+  p.status = Status;
+  p.count = meta->count;
+  p.flags = meta->flags;
+  p.use = Use;
+  return p;
+}
+} // namespace detail
+
+// Fields for any response (no status line). `F` is a captureless lambda returning a
+// std::array of http::field.
+template <class F>
+consteval auto prepare(F) {
+  return detail::prepare_at_compile_time<prepared_for::response, 0, F>();
+}
+// Fields for requests (Host allowed; the framing fields and Connection are not).
+template <class F>
+consteval auto prepare_request_fields(F) {
+  return detail::prepare_at_compile_time<prepared_for::request, 0, F>();
+}
+// A whole response head but for the fields the connection adds: the status line, then
+// the fields. Its status replaces the response's when it is used.
+template <std::uint16_t Status, class F>
+consteval auto prepare_response(F) {
+  static_assert(Status >= 100 && Status <= 999, "a status is three digits");
+  return detail::prepare_at_compile_time<prepared_for::response, Status, F>();
+}
+
+// The run-time forms: validate `fields` and write the image into `out`, which must
+// outlive the view (and every head written from it).
+constexpr std::expected<prepared_view, prepare_error>
+prepare_into(std::span<const field> fields, std::span<char> out,
+             prepared_for use = prepared_for::response) noexcept {
+  const auto m = detail::build_prepared(fields, 0, use, nullptr);
+  if (!m)
+    return std::unexpected(m.error());
+  if (m->size > out.size())
+    return std::unexpected(prepare_error::no_room);
+  (void)detail::build_prepared(fields, 0, use, out.data());
+  return prepared_view{std::string_view(out.data(), m->size), 0, m->count, m->flags, use};
+}
+constexpr std::expected<prepared_view, prepare_error>
+prepare_response_into(std::uint16_t status, std::span<const field> fields,
+                      std::span<char> out) noexcept {
+  if (status < 100 || status > 999)
+    return std::unexpected(prepare_error::bad_status);
+  const auto m = detail::build_prepared(fields, status, prepared_for::response, nullptr);
+  if (!m)
+    return std::unexpected(m.error());
+  if (m->size > out.size())
+    return std::unexpected(prepare_error::no_room);
+  (void)detail::build_prepared(fields, status, prepared_for::response, out.data());
+  return prepared_view{std::string_view(out.data(), m->size), status, m->count, m->flags,
+                       prepared_for::response};
+}
+
+} // namespace vtr::http

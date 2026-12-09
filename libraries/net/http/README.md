@@ -14,6 +14,16 @@ concepts: no executor, TCP, `uring`, TLS or platform code.
   scans (head terminator, line ends, field values, request target) have SSE2 and portable
   versions (`vtr/http/detail/scan.hpp`; `VTR_HTTP_NO_SIMD` forces portable), compared by a
   differential fuzz target.
+- `vtr/http/prepared.hpp` (decision 0028): prepared header sets, fields validated and
+  serialized once. `prepare(lambda)` and `prepare_response<status>(lambda)` run at compile
+  time (the result is exactly a static byte array; an invalid field, or one the connection
+  writes itself, fails to compile); `prepare_into` and `prepare_response_into` do the same
+  at run time into the caller's storage. A handler passes one to `response_fields::use()`:
+  the head copies the image whole, with the connection's fields and `add_field`'s after it,
+  and the set's Server or Content-Type replace the connection's. `prepare_request_fields`
+  builds a set for requests (Host allowed); requests use them with the client.
+  The fields come from a captureless lambda because the image's size must be a constant,
+  which a function argument (decision 0028's sketch, `prepare({{...}})`) is not.
 - `vtr/http/server.hpp`: `http::connection` and `serve_connection` generic over any
   `io::byte_stream` (the transport adapter concept: simulated streams, io_uring TCP, native
   TCP) and any `io::timer_service`; `http::serve` is the accept loop over any

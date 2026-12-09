@@ -128,13 +128,24 @@ I/O writes, flushing and shutdown
       mechanism removed. HTTP's use of the option is the prepared-headers item below.
 
 HTTP (with the client)
-- [ ] Prepared header sets: one or more header fields validated and serialized once into
+- [x] Prepared header sets: one or more header fields validated and serialized once into
       a byte image that is sent by copying it (or used as the send buffer itself).
       Fully `constexpr`: a prepared set built at compile time is a static byte array.
+      Done 2026-12-08 per decision 0028 (`vtr/http/prepared.hpp`): compile-time sets are
+      exactly their bytes (`static_assert`ed in `http_prepared_test`); invalid and owned
+      fields fail to compile (`http_prepared_refused_1` to `_4`, matched on prepare's
+      diagnostic, `_0` the valid control) and are refused at run time with an error
+      (each refusal tested; with the owned-field check removed the tests fail). The
+      fields come from a lambda: the size must be a constant, which the decision's
+      `prepare({{...}})` argument is not. The send-the-image-itself path is measured in
+      the benchmark item below.
 - [ ] Prepared requests and responses: a request or status line bundled with a prepared
       header set, extendable per message with dynamic fields (for example a prepared
       `GET` with the authorization header appended per request) without re-validating
-      the prepared part.
+      the prepared part. Responses done 2026-12-08: `prepare_response<status>` and
+      `response_fields::use()`, `add_field` after it, a status changed after it written
+      anew, Server and Content-Type taken from the set, Content-Type left out without
+      content (`http_test` "a prepared response ..."). Requests come with the client.
 - [ ] Request and response buffering: the start line and headers go to a send buffer with
       no I/O; content may be written through that buffer or as the caller's own buffers,
       owned (leases, sent without a copy) or borrowed (until the write completes). The

@@ -31,6 +31,7 @@
 #include <utility>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/parser.hpp>
+#include <vtr/http/prepared.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/timer.hpp>
@@ -211,6 +212,21 @@ public:
     return true;
   }
 
+  // Uses a prepared set (prepared.hpp, decision 0028): its lines go into the head as they
+  // are, without being checked again; add_field's fields follow them. A prepared response
+  // also sets `status` (changed afterwards, the status line is written anew and the
+  // set's fields kept). A set holding Server or Content-Type replaces the connection's.
+  // The image is borrowed until the head is written. False (and nothing changed) for a
+  // set prepared for requests.
+  bool use(prepared_view p) noexcept {
+    if (p.use != prepared_for::response)
+      return false;
+    prepared_ = p;
+    if (p.status != 0)
+      status = p.status;
+    return true;
+  }
+
 protected:
   static bool valid_field(std::string_view name, std::string_view value) noexcept {
     if (name.empty())
@@ -227,6 +243,7 @@ protected:
   friend class connection;
   field extra_[max_extra]{};
   unsigned extra_count_ = 0;
+  prepared_view prepared_{};
 };
 
 // A buffered response: a body written into the response buffer, or forwarded.
@@ -1011,7 +1028,7 @@ private:
     std::size_t n = 0;
     format_head(
         [&](std::string_view s) {
-          if (n + s.size() <= sizeof h)
+          if (!s.empty() && n + s.size() <= sizeof h) // an empty piece may have no data
             std::memcpy(h + n, s.data(), s.size());
           n += s.size();
         },
@@ -1020,6 +1037,23 @@ private:
       return false;
     std::memcpy(out.prepend(static_cast<std::uint32_t>(n)).data(), h, n);
     return true;
+  }
+
+  // A prepared set's field lines; for a response without content, without Content-Type
+  // (a set prepared for any status may hold one).
+  template <class Put>
+  static void put_prepared_fields(Put& put, std::string_view lines, bool no_content) noexcept {
+    if (!no_content) {
+      put(lines);
+      return;
+    }
+    while (!lines.empty()) {
+      const std::size_t end = lines.find("\r\n");
+      const std::string_view l = lines.substr(0, end + 2);
+      if (!(l.size() > 13 && iequal(l.substr(0, 13), "Content-Type:")))
+        put(l);
+      lines.remove_prefix(l.size());
+    }
   }
 
   // The status line and fields of a response head, as pieces handed to `put`. `date` is
@@ -1035,33 +1069,48 @@ private:
       while (v /= 10);
       put(std::string_view(d + k, static_cast<std::size_t>(20 - k)));
     };
-    put("HTTP/1.1 ");
-    put_num(rs.status);
-    put(" ");
-    put(reason_phrase(rs.status));
-    put("\r\nServer: ");
-    put(cfg_->server_name);
+    const prepared_view& p = rs.prepared_;
+    // A prepared response's image starts with its status line: used as it is while the
+    // status is still the one it was prepared with.
+    const std::size_t line = p.status != 0 ? detail::status_line_size(p.status) : 0;
+    if (p.status != 0 && p.status == rs.status) {
+      put(p.image);
+    } else {
+      put("HTTP/1.1 ");
+      put_num(rs.status);
+      put(" ");
+      put(reason_phrase(rs.status));
+      put("\r\n");
+      put_prepared_fields(put, p.image.substr(line), rs.without_content());
+    }
+    if (!p.has(has_server)) {
+      put("Server: ");
+      put(cfg_->server_name);
+      put("\r\n");
+    }
     if (!date.empty()) {
-      put("\r\nDate: ");
+      put("Date: ");
       put(date);
+      put("\r\n");
     }
     // 1xx, 204 and 304 have no content to describe (RFC 9110 15.4.5: a 304 carries only the
     // listed metadata), so no Content-Type either.
-    if (!rs.without_content()) {
-      put("\r\nContent-Type: ");
+    if (!rs.without_content() && !p.has(has_content_type)) {
+      put("Content-Type: ");
       put(rs.content_type);
+      put("\r\n");
     }
     if (rs.without_content()) {
       // no framing fields
     } else if (rs.status == 205) {
-      put("\r\nContent-Length: 0");
+      put("Content-Length: 0\r\n");
     } else if (kind == body_kind::length) {
-      put("\r\nContent-Length: ");
+      put("Content-Length: ");
       put_num(length);
+      put("\r\n");
     } else if (kind == body_kind::chunked) {
-      put("\r\nTransfer-Encoding: chunked");
+      put("Transfer-Encoding: chunked\r\n");
     }
-    put("\r\n");
     for (unsigned i = 0; i < rs.extra_count_; ++i) {
       put(rs.extra_[i].name);
       put(": ");
