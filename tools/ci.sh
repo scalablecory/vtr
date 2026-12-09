@@ -6,6 +6,7 @@
 #   compliance            every compliance-matrix claim cites a test that exists
 #   standalone           configure+build+test every library on its own
 #   release               release-criteria check of every library and platform
+#   packages              install every released library and build a consumer of it
 #   format                clang-format check on all C++ sources
 #   tidy                  clang-tidy on the linux-clang compile database
 #   fuzz                  build fuzz targets and run each for a short time
@@ -41,6 +42,10 @@ stage_release() {
     [ -f "build/$p/CTestTestfile.cmake" ] || cmake --preset "$p" >/dev/null
   done
   python3 tools/check-release/check_release.py build/linux-gcc
+}
+
+stage_packages() {
+  python3 tools/release/package_test.py
 }
 
 stage_deps() {
@@ -135,6 +140,7 @@ case "${1:-all}" in
   compliance) run_stage compliance stage_compliance ;;
   standalone) run_stage standalone stage_standalone ;;
   release) run_stage release stage_release ;;
+  packages) run_stage packages stage_packages ;;
   format) run_stage format stage_format ;;
   tidy) run_stage tidy stage_tidy ;;
   fuzz) run_stage fuzz stage_fuzz ;;
@@ -149,6 +155,7 @@ case "${1:-all}" in
     run_stage tidy stage_tidy
     run_stage standalone stage_standalone
     run_stage release stage_release
+    run_stage packages stage_packages
     run_stage fuzz stage_fuzz
     run_stage netns stage_netns
     echo "ci: all stages passed"

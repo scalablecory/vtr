@@ -15,7 +15,9 @@ For each component of kind portable, driver, hosted or machine, and each directo
                preview or stable, decision 0003; version as in project()), sections for
                ownership, "Not supported" and "Verification", and the two declaration
                lines below
-  changelog    CHANGELOG.md with a "## <version>" entry
+  changelog    CHANGELOG.md with a "## <version>" entry; for a preview or stable version
+               from 0.4.0 on, the entry names every "Known hazards" title of the README
+               (plan phase 7: no README lists a hazard the release notes do not)
   footprint    the footprint gate the README names is a registered test
 
 README declarations (one line each, anywhere in the file):
@@ -80,6 +82,15 @@ def check(comp, tests):
     if version and (not changelog.exists() or not re.search(
             r'^## ' + re.escape(version.group(1)) + r'\b', changelog.read_text(), re.M)):
         missing.append('CHANGELOG.md entry for ' + version.group(1))
+    elif version and st and st.group(1) != 'experimental' and \
+            tuple(int(x) for x in version.group(1).split('.')) >= (0, 4, 0):
+        # Phase 7: a released version's notes name every hazard its README lists.
+        entry = changelog.read_text().split('## ' + version.group(1), 1)[1].split('\n## ', 1)[0]
+        hz = re.search(r'^## Known hazards\n(.*?)(?=^## |\Z)', text, re.M | re.S)
+        for title in re.findall(r'^- \*\*(.+?)\*\*', hz.group(1) if hz else '', re.M):
+            if title.rstrip('.:').lower() not in entry.lower():
+                missing.append('release notes for %s do not name the hazard "%s"' %
+                               (version.group(1), title.rstrip('.:')))
     for title, pat in (('ownership', r'^## .*[Oo]wnership'), ('Not supported', r'^## Not supported'),
                        ('Verification', r'^## Verification')):
         if not re.search(pat, text, re.M):

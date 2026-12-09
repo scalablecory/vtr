@@ -139,7 +139,13 @@ function(vtr_library)
     endforeach()
     string(APPEND body "include(\"\${CMAKE_CURRENT_LIST_DIR}/vtr-${A_NAME}-targets.cmake\")\n")
     file(WRITE "${cfg}" "${body}")
-    install(FILES "${cfg}" DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/vtr-${A_NAME})
+    # find_package(vtr-<name> <version>): while 0.x, a minor version is a breaking one
+    # (decision 0003), so only the same minor is compatible.
+    include(CMakePackageConfigHelpers)
+    set(ver "${CMAKE_BINARY_DIR}/vtr-pkg/vtr-${A_NAME}-config-version.cmake")
+    write_basic_package_version_file("${ver}" VERSION ${PROJECT_VERSION}
+      COMPATIBILITY SameMinorVersion)
+    install(FILES "${cfg}" "${ver}" DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/vtr-${A_NAME})
   endif()
 endfunction()
 
