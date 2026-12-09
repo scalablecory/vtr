@@ -7,6 +7,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `http::client` (`vtr/http/client.hpp`): requests with buffered heads, copied, owned or borrowed bodies, prepared requests (`prepared_request`); responses parsed by the new `response_parser` (`parse_response_trailers`), bodies read in pieces by length, chunked with trailers, or until close; deadlines on every read and send. Fuzz target `http_response_fuzz`.
 - Fewer sends per response: a forwarded body goes with its head in one send when they fit together; a streamed response's first owned buffer carries the head in its headroom; the last send of a response that closes the connection carries `flush_and_shutdown_write`. `response_stream::write_borrowed(span)` sends from the handler's memory.
 - Prepared header sets (decision 0028, `vtr/http/prepared.hpp`): `prepare`, `prepare_response<status>` and `prepare_request_fields` at compile time, `prepare_into` and `prepare_response_into` at run time; `response_fields::use(prepared_view)`. `reason_phrase` is `constexpr` (moved into the header). Head lines are now built with trailing CR LF; the bytes are unchanged.
+- Phase 7 review fixes (2026-12-09):
+  - Response `add_field` and `add_trailer` refuse Content-Length, Transfer-Encoding, Connection and Date (the connection writes them); a second framing field was response splitting.
+  - A streamed response refuses body bytes beyond its declared length before sending any, and so does the client's request (the excess was read as the next message: smuggling).
+  - `response_stream::abort()`: a response given up midway is seen cut short, not completed.
+  - The client's chunked `finish()` no longer fails when the last buffer has no room for the last chunk.
+  - A request head over `client_config::max_request_head` (1024; was a fixed 512 found only at sending) is refused by `begin()` or `add_field()`.
+  - `client_config::head_timeout` and `body_timeout` bound the whole response head and body.
+  - `response_parser` read one byte past a status line ending right after the code; such a line is now accepted.
 - `server_config::lingering_rejections` (default 0): that many connections over `max_connections` close gracefully at once in tasks of their own, the 503 then the request drained, so a request already received does not turn the close into a reset. Stat `rejecting` counts them.
 
 ## 0.3.0 (2026-12-08, milestone M1c)

@@ -480,8 +480,10 @@ head_state response_parser::parse(std::string_view head, const limits& lim, bool
   const auto line_end = detail::find_crlf(head, 0);
   const std::string_view line = head.substr(0, line_end);
   // status-line = HTTP-version SP status-code SP [ reason-phrase ]
+  // (A line ending right after the code, without the SP, is accepted: the reason phrase
+  // is ignorable and some servers leave out the space with it.)
   if (line.size() < 12 || !line.starts_with("HTTP/1.") || line[7] < '0' || line[7] > '9' ||
-      line[8] != ' ' || line[12] != ' ')
+      line[8] != ' ' || (line.size() > 12 && line[12] != ' '))
     return fail("malformed status line");
   out.version_minor = static_cast<std::uint8_t>(line[7] - '0');
   std::uint16_t status = 0;
@@ -493,7 +495,7 @@ head_state response_parser::parse(std::string_view head, const limits& lim, bool
   if (status < 100)
     return fail("malformed status code");
   out.status = status;
-  out.reason = line.substr(13);
+  out.reason = line.size() > 12 ? line.substr(13) : std::string_view{};
   if (detail::invalid_value_char(out.reason) != out.reason.size())
     return fail("invalid reason phrase");
   out.keep_alive = out.version_minor >= 1;

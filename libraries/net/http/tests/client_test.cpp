@@ -1,6 +1,7 @@
 // http::client: against the server over simulated streams, and against scripted responses
 // for each framing and each way a server can misbehave.
 #include <string>
+#include <vector>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/client.hpp>
@@ -32,8 +33,9 @@ struct echo {
   }
 };
 
-struct fixture {
-  fixture() : b(w), clock(w), ex(clock_ref(clock)) {}
+template <class H>
+struct basic_fixture {
+  basic_fixture() : b(w), clock(w), ex(clock_ref(clock)) {}
   sim::world w;
   sim::io_backend b;
   sim::virtual_clock clock;
@@ -45,10 +47,10 @@ struct fixture {
   http::server_stats sstats;
   http::client_config ccfg;
   http::client_stats cstats;
-  echo h;
+  H h;
   io::cancel_source stop;
 
-  ~fixture() {
+  ~basic_fixture() {
     stop.request_cancel();
     run_until([this] { return ex.stats().live_tasks == 0; }, seconds(60));
   }
@@ -84,6 +86,7 @@ struct fixture {
     return std::move(client);
   }
 };
+using fixture = basic_fixture<echo>;
 
 // The whole body, or "<error>".
 task<std::string> body_of(client_t& c) {
@@ -433,4 +436,273 @@ TEST_CASE("http client: a response head over the limit or the buffer is refused"
                 seconds(60)));
   CHECK(s.receive_failed);
   CHECK_EQ(f.cstats.bad_responses, 1u);
+}
+
+// Phase 7 review findings (2026-12-09), each case failing before its fix.
+namespace {
+
+// Answers "METHOD target length" (no body echo: bodies here are larger than a response).
+struct sizer {
+  void operator()(const http::request& rq, http::response& rs) {
+    rs.write(rq.method());
+    rs.write(" ");
+    rs.write(rq.target());
+    rs.write(" ");
+    rs.write_number(rq.body.size());
+  }
+};
+
+// /over declares 3 and writes more; /cut writes, flushes and gives up (aborts); others "fine".
+struct streamer {
+  template <class Body, class Out>
+  task<void> stream(const http::request_head& h, Body& body, Out& out) {
+    for (;;) {
+      auto p = co_await body.read();
+      if (!p || p->empty())
+        break;
+    }
+    if (h.target == "/over") {
+      out.content_length = 3;
+      over_refused = !co_await out.write("abcHTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nevil");
+      co_return;
+    }
+    if (h.target == "/cut") {
+      (void)co_await out.write("partial");
+      (void)co_await out.flush();
+      out.abort(); // the source failed midway
+      co_return;
+    }
+    (void)co_await out.write("fine");
+  }
+  bool over_refused = false;
+};
+
+// Takes the framing fields the connection writes itself.
+struct adder {
+  void operator()(const http::request&, http::response& rs) {
+    te = rs.add_field("Transfer-Encoding", "chunked");
+    cl = rs.add_field("Content-Length", "1");
+    conn = rs.add_field("Connection", "keep-alive");
+    other = rs.add_field("X-Other", "1");
+    rs.write("ok");
+  }
+  bool te = true, cl = true, conn = true, other = false;
+};
+
+task<void> tail_short(basic_fixture<sizer>& f, bool* finish_ok, std::string* got) {
+  auto s = f.serve();
+  http::client<sim::stream, exec::executor> c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  REQUIRE(c.begin("POST", "/t", "h"));
+  REQUIRE(co_await c.flush()); // the head goes alone: the body is chunked
+  // The next buffer has 18 bytes of headroom, 4078 of room with 2 kept for the chunk's
+  // CR LF: 4074 bytes leave 4 of tailroom, short of the 5 the last chunk needs.
+  static const std::string body(4074, 'b');
+  REQUIRE(co_await c.write(body));
+  *finish_ok = co_await c.finish();
+  if (*finish_ok) {
+    auto h = co_await c.receive();
+    if (h)
+      *got = co_await body_of(c);
+  }
+  s.close();
+}
+
+// Bytes beyond a declared Content-Length would reach the server as a second request.
+task<void> over_declared(basic_fixture<sizer>& f, bool* write_ok, bool* broken) {
+  auto s = f.serve();
+  http::client<sim::stream, exec::executor> c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  REQUIRE(c.begin("POST", "/a", "h"));
+  REQUIRE(c.set_content_length(3));
+  *write_ok = co_await c.write("abcGET /smuggled HTTP/1.1\r\nHost: h\r\n\r\n");
+  *broken = c.broken();
+  (void)co_await c.finish();
+  (void)co_await io::pause_until(f.ex, f.ex.now() + seconds(5), io::cancel_token{});
+  s.close();
+}
+
+task<void> long_head(basic_fixture<sizer>& f, bool* short_ok, bool* long_ok, bool* field_ok,
+                     bool* sent) {
+  auto s = f.serve();
+  http::client<sim::stream, exec::executor> c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  static const std::string fits = "/" + std::string(600, 'q');
+  static const std::string too_long = "/" + std::string(1100, 'q');
+  *long_ok = c.begin("GET", too_long, "h"); // refused: nothing started
+  *short_ok = c.begin("GET", fits, "h");    // a 600-byte target fits the default 1024
+  *field_ok = c.add_field("X-Big", std::string_view(too_long).substr(0, 500));
+  *sent = co_await c.finish();
+  auto h = co_await c.receive();
+  if (h)
+    (void)co_await body_of(c);
+  s.close();
+}
+
+task<void> over_response(basic_fixture<streamer>& f, std::string* first, bool* reusable) {
+  auto s = f.serve();
+  http::client<sim::stream, exec::executor> c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  REQUIRE(c.begin("GET", "/over", "h"));
+  REQUIRE(co_await c.finish());
+  auto h = co_await c.receive();
+  if (h)
+    *first = co_await body_of(c);
+  *reusable = c.reusable();
+  s.close();
+}
+
+task<void> cut(basic_fixture<streamer>& f, std::string* body) {
+  auto s = f.serve();
+  http::client<sim::stream, exec::executor> c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  REQUIRE(c.begin("GET", "/cut", "h"));
+  REQUIRE(co_await c.finish());
+  auto h = co_await c.receive();
+  REQUIRE(h.has_value());
+  *body = co_await body_of(c);
+  s.close();
+}
+
+struct dripper {
+  // Owns the server end: it outlives the client's task.
+  static task<void> run(fixture& f, sim::stream ss, std::string_view reply) {
+    for (char ch : reply) {
+      if (!co_await io::pause_until(f.ex, f.ex.now() + seconds(20), f.stop.token()))
+        co_return;
+      lease l = f.conn_pool.try_acquire();
+      l.append(1)[0] = std::byte(ch);
+      if (!(co_await io::write_all(ss, std::move(l))).status)
+        co_return;
+    }
+  }
+};
+
+// A server sending a byte every 20 s keeps within a 30 s read_timeout.
+task<void> drip(fixture& f, bool head, bool* failed, instant* at) {
+  auto [cs, ss] = sim::make_stream_pair(f.b);
+  client_t c(cs, f.ex, f.client_pool, f.ccfg, f.cstats);
+  REQUIRE(c.begin("GET", "/", "h"));
+  REQUIRE(co_await c.finish());
+  (void)co_await ss.read(f.conn_pool.try_acquire());
+  static const std::string slow = "HTTP/1.1 200 OK\r\nX-Slow: " + std::string(100, 'a');
+  static const std::string fast = "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n";
+  if (!head) {
+    lease l = f.conn_pool.try_acquire();
+    std::memcpy(l.append(static_cast<std::uint32_t>(fast.size())).data(), fast.data(), fast.size());
+    (void)co_await io::write_all(ss, std::move(l));
+  }
+  f.ex.spawn(
+      dripper::run(f, std::move(ss), head ? std::string_view(slow) : std::string_view(fast)));
+  auto h = co_await c.receive();
+  if (h && !head)
+    *failed = co_await body_of(c) == "<error>";
+  else
+    *failed = !h;
+  *at = f.ex.now();
+  cs.close();
+}
+
+task<void> raw_get(basic_fixture<adder>& f, std::string* seen) {
+  auto s = f.serve();
+  lease l = f.conn_pool.try_acquire();
+  const std::string_view rq = "GET / HTTP/1.1\r\nHost: h\r\n\r\n";
+  std::memcpy(l.append(static_cast<std::uint32_t>(rq.size())).data(), rq.data(), rq.size());
+  (void)co_await io::write_all(s, std::move(l));
+  io::cancel_source src;
+  exec::executor::deadline dl(f.ex, src, f.ex.now() + seconds(2));
+  auto r = co_await s.read(f.conn_pool.try_acquire(), src.token());
+  if (r.status)
+    seen->assign(reinterpret_cast<const char*>(r.buffer.bytes().data()), r.buffer.size());
+  s.close();
+}
+
+} // namespace
+
+TEST_CASE("http client: a chunked body leaving no room for the last chunk still finishes") {
+  basic_fixture<sizer> f;
+  f.scfg.limits.max_body = 1 << 20;
+  bool ok = false;
+  std::string got;
+  REQUIRE(f.run(tail_short(f, &ok, &got)));
+  CHECK(ok);
+  CHECK_EQ(got, std::string("POST /t 4074"));
+}
+
+TEST_CASE("http client: bytes beyond a declared length are refused before any is sent") {
+  basic_fixture<sizer> f;
+  bool write_ok = true, broken = false;
+  REQUIRE(f.run(over_declared(f, &write_ok, &broken)));
+  CHECK(!write_ok);
+  CHECK(broken);
+  CHECK_EQ(f.sstats.requests, 0u); // not even the head went out: no request, no smuggling
+}
+
+TEST_CASE("http client: a head over max_request_head is refused when built, not sent") {
+  basic_fixture<sizer> f;
+  bool short_ok = false, long_ok = true, field_ok = true, sent = false;
+  REQUIRE(f.run(long_head(f, &short_ok, &long_ok, &field_ok, &sent)));
+  CHECK(!long_ok);
+  CHECK(short_ok);
+  CHECK(!field_ok); // 600 + 500 would exceed 1024
+  CHECK(sent);
+  CHECK_EQ(f.sstats.requests, 1u);
+}
+
+TEST_CASE("http client: head_timeout and body_timeout bound a dripping server") {
+  for (bool head : {true, false}) {
+    fixture f;
+    f.ccfg.read_timeout = seconds(30);
+    f.ccfg.head_timeout = seconds(60);
+    f.ccfg.body_timeout = seconds(90);
+    bool failed = false;
+    instant at{};
+    const instant t0 = f.ex.now();
+    REQUIRE(f.run(drip(f, head, &failed, &at), seconds(3600)));
+    CHECK(failed);
+    CHECK(at - t0 <= seconds(head ? 61 : 91));
+    CHECK(at - t0 >= seconds(head ? 59 : 89));
+  }
+}
+
+TEST_CASE("http server: a streamed body over its declared length is refused, not sent") {
+  basic_fixture<streamer> f;
+  std::string first;
+  bool reusable = true;
+  REQUIRE(f.run(over_response(f, &first, &reusable)));
+  CHECK(f.h.over_refused);
+  // The write was refused whole, so nothing went out: the connection closed unanswered.
+  CHECK(first.empty());
+  CHECK(!reusable);
+  CHECK_EQ(f.cstats.responses, 0u);
+}
+
+TEST_CASE("http server: an aborted chunked response is seen cut short") {
+  basic_fixture<streamer> f;
+  std::string body;
+  REQUIRE(f.run(cut(f, &body)));
+  CHECK_EQ(body, std::string("<error>"));
+}
+
+TEST_CASE("http response parser: a status line ending right after the code") {
+  http::limits lim;
+  for (std::string_view line : {"HTTP/1.1 204\r\n\r\n", "HTTP/1.1 204 \r\n\r\n"}) {
+    http::response_parser p;
+    http::response_head h;
+    // Exactly the line's bytes, so a read past it is outside the buffer (ASan).
+    std::vector<char> exact(line.begin(), line.end());
+    REQUIRE(p.feed({exact.data(), exact.size()}, lim, false, h) == http::head_state::complete);
+    CHECK_EQ(h.status, 204);
+    CHECK(h.reason.empty());
+  }
+  http::response_parser p;
+  http::response_head h;
+  CHECK(p.feed("HTTP/1.1 204x\r\n\r\n", lim, false, h) == http::head_state::failed);
+}
+
+TEST_CASE("http server: add_field refuses the fields the connection writes (no splitting)") {
+  basic_fixture<adder> f;
+  std::string seen;
+  REQUIRE(f.run(raw_get(f, &seen)));
+  CHECK(!f.h.te);
+  CHECK(!f.h.cl);
+  CHECK(!f.h.conn);
+  CHECK(f.h.other);
+  CHECK(seen.find("Transfer-Encoding") == std::string::npos);
+  CHECK(seen.find("X-Other: 1") != std::string::npos);
 }

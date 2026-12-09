@@ -204,9 +204,13 @@ public:
   bool close = false; // ask to close the connection after this response
 
   // Adds a field; name and value must stay valid until the response head is written and
-  // must not contain CR, LF or NUL (fields failing that are refused).
+  // must not contain CR, LF or NUL (fields failing that are refused). The fields the
+  // connection writes itself (Content-Length, Transfer-Encoding, Connection, Date) are
+  // refused, as prepared sets refuse them: a second framing field would let a downstream
+  // recipient read the body differently (response splitting).
   bool add_field(std::string_view name, std::string_view value) noexcept {
-    if (extra_count_ == max_extra || !valid_field(name, value))
+    if (extra_count_ == max_extra || !valid_field(name, value) ||
+        detail::owned_by_connection(name, prepared_for::response, 0))
       return false;
     extra_[extra_count_++] = {name, value};
     return true;
@@ -541,7 +545,8 @@ public:
     // body turns out not to be chunked. Name and value are borrowed until finish() returns:
     // a handler that does not call finish() must pass storage that outlives it (literals).
     bool add_trailer(std::string_view name, std::string_view value) noexcept {
-      if (trailer_count_ == max_trailers || !valid_field(name, value))
+      if (trailer_count_ == max_trailers || !valid_field(name, value) ||
+          detail::owned_by_connection(name, prepared_for::response, 0))
         return false;
       trailers_[trailer_count_++] = {name, value};
       return true;
@@ -550,6 +555,50 @@ public:
       co_return co_await write(std::span(reinterpret_cast<const std::byte*>(s.data()), s.size()));
     }
     vtr::task<bool> write(std::span<const std::byte> data) {
+      if (!admit(data.size()))
+        co_return false;
+      co_return co_await copy_in(data);
+    }
+    // Sends an owned buffer as the next piece of the body, without copying it when it has
+    // room for chunk framing (18 bytes of headroom, 2 of tailroom).
+    vtr::task<bool> write(vtr::lease l) {
+      if (!admit(l.size()))
+        co_return false;
+      co_return co_await write_lease(std::move(l));
+    }
+    // Sends borrowed bytes: the caller's memory must stay valid until this returns, and is
+    // not copied into a response buffer when the bytes do not fit one (what fits is
+    // copied, as write(span) does). What is buffered, and the head, go first. A chunked
+    // body frames them with two small sends around them.
+    vtr::task<bool> write_borrowed(std::span<const std::byte> data) {
+      if (!admit(data.size()))
+        co_return false;
+      co_return co_await send_from(data);
+    }
+    // Gives up on the response: nothing more is sent (a chunked body gets no last chunk,
+    // a declared length stays unmet) and the connection closes, so the client sees the
+    // body cut short rather than complete. For a handler whose source failed midway.
+    void abort() noexcept {
+      finished_ = true;
+      failed_ = true;
+      keep_ = false;
+      pending_ = {};
+    }
+
+  private:
+    // Every write passes here first: bytes beyond a declared length are refused before
+    // any of them is sent, failing the response (the connection closes), since sending
+    // them would put them where the client reads the next response.
+    bool admit(std::size_t n) noexcept {
+      if (failed_)
+        return false;
+      if (content_length != unknown_length &&
+          (accepted_ > content_length || n > content_length - accepted_))
+        return fail();
+      accepted_ += n;
+      return true;
+    }
+    vtr::task<bool> copy_in(std::span<const std::byte> data) {
       while (!data.empty()) {
         if (failed_)
           co_return false;
@@ -564,9 +613,7 @@ public:
       }
       co_return !failed_;
     }
-    // Sends an owned buffer as the next piece of the body, without copying it when it has
-    // room for chunk framing (18 bytes of headroom, 2 of tailroom).
-    vtr::task<bool> write(vtr::lease l) {
+    vtr::task<bool> write_lease(vtr::lease l) {
       if (failed_)
         co_return false;
       if (l.size() == 0)
@@ -590,7 +637,7 @@ public:
       if (!co_await send_pending(io::write_option::none))
         co_return false;
       if (!started_ || l.headroom() < chunk_head || l.tailroom() < chunk_tail)
-        co_return co_await write(std::span<const std::byte>(l.bytes()));
+        co_return co_await copy_in(std::span<const std::byte>(l.bytes()));
       written_ += l.size();
       if (head_only_)
         co_return true;
@@ -600,11 +647,7 @@ public:
         co_return fail();
       co_return true;
     }
-    // Sends borrowed bytes: the caller's memory must stay valid until this returns, and is
-    // not copied into a response buffer when the bytes do not fit one (what fits is
-    // copied, as write(span) does). What is buffered, and the head, go first. A chunked
-    // body frames them with two small sends around them.
-    vtr::task<bool> write_borrowed(std::span<const std::byte> data) {
+    vtr::task<bool> send_from(std::span<const std::byte> data) {
       if (failed_)
         co_return false;
       if (data.empty())
@@ -612,7 +655,7 @@ public:
       if (!ensure_buffer())
         co_return fail();
       if (data.size() <= pending_.tailroom() - chunk_tail)
-        co_return co_await write(data);
+        co_return co_await copy_in(data);
       if (!co_await send_pending(io::write_option::none))
         co_return false;
       written_ += data.size();
@@ -635,6 +678,8 @@ public:
       }
       co_return true;
     }
+
+  public:
     // Sends what is buffered (and the head, the first time).
     // The send carries write_option::flush (decision 0027): the stream sends at once what it
     // would hold (TCP: Nagle's algorithm).
@@ -806,6 +851,7 @@ public:
     field trailers_[max_trailers]{};
     unsigned trailer_count_ = 0;
     std::uint64_t written_ = 0;
+    std::uint64_t accepted_ = 0; // body bytes the handler has written (admit)
     body_kind kind_ = body_kind::length;
     bool keep_ = true, head_only_, http10_, started_ = false, head_sent_ = false, finished_ = false,
          failed_ = false;

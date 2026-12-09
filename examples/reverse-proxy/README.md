@@ -10,9 +10,15 @@ response body piece is borrowed from the client's buffer and sent from there
 coalesced into a send buffer instead (one copy, fewer sends). The kernel still copies on
 send: io_uring sends from user memory without a registered-buffer zero-copy path here.
 
-Connection-specific fields (RFC 9110 7.6.1) are not forwarded; end-to-end fields are, up
-to the client's limit of 8 per request (more are dropped). Upstream failures answer 502
-and close.
+Connection-specific fields (RFC 9110 7.6.1), and those the request's Connection field
+names, are not forwarded; end-to-end fields are, up to the client's limit of 8 per
+request and its head size: a request with more is answered 502 rather than forwarded
+without some. Upstream failures before the response starts answer 502 and close; an
+upstream body cut short is cut short downstream too (`response_stream::abort()`: no last
+chunk, the declared length unmet). An upstream body may take 5 minutes.
+
+Not done (phase 8): a HEAD response's Content-Length is not forwarded (0 is sent); of
+the response fields only Content-Type is forwarded; one upstream connection per request.
 
 ```sh
 reverse_proxy 8080 127.0.0.1 9090

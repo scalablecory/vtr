@@ -34,8 +34,13 @@ concepts: no executor, TCP, `uring`, TLS or platform code.
   request fields. Responses are parsed strictly by `response_parser` (`parser.hpp`:
   framing by RFC 9112 6.3, a response that could be read two ways refused, 1xx skipped)
   and bodies read in pieces borrowed from the connection buffer, with trailers. Every
-  read and send has a deadline; any failure breaks the client (close the stream). Fuzzed
-  by `http_response_fuzz`.
+  read and send has a deadline, and the response head and body each have a whole
+  deadline (`head_timeout`, 30 s; `body_timeout`, unbounded unless set), so a server
+  sending a byte now and then is cut off. A request head over `max_request_head` (1024)
+  is refused by `begin()` or `add_field()`; body bytes beyond a declared Content-Length
+  are refused before any is sent (they would be a second request to the server). A
+  failure of the connection breaks the client (close the stream). Fuzzed by
+  `http_response_fuzz`.
 - `vtr/http/server.hpp`: `http::connection` and `serve_connection` generic over any
   `io::byte_stream` (the transport adapter concept: simulated streams, io_uring TCP, native
   TCP) and any `io::timer_service`; `http::serve` is the accept loop over any

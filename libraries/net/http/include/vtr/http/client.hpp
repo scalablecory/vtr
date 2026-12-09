@@ -56,7 +56,17 @@ struct client_config {
     return l;
   }();
   time::duration write_timeout = time::seconds(30);
-  time::duration read_timeout = time::seconds(30);
+  time::duration read_timeout = time::seconds(30); // each read
+  // The whole response head (interim responses included) and the whole body, each from
+  // when it starts: a server sending a byte now and then stays within read_timeout but
+  // not within these. The body's is unbounded by default (bodies are streamed; set it
+  // when the use has a bound, as a proxy does).
+  time::duration head_timeout = time::seconds(30);
+  time::duration body_timeout = time::duration::max();
+  // The request head's largest size (request line, Host, the prepared set, the fields
+  // and the framing field): a request that would exceed it is refused by begin() or
+  // add_field(), not sent.
+  std::uint32_t max_request_head = 1024;
   vtr::frame_resource* frames = nullptr; // member coroutine frames; null: the default
 };
 
@@ -73,7 +83,6 @@ class client {
 public:
   static constexpr std::uint64_t unknown_length = ~std::uint64_t{0};
   static constexpr unsigned max_fields = 8;
-  static constexpr std::uint32_t header_room = 512; // the request head's largest size
 
   // `pool` supplies the request buffer and the response buffer (one of each while a
   // request is in flight); the response head and a body piece must fit the latter.
@@ -99,12 +108,17 @@ public:
     return start(p.method, p.target, host, p.fields);
   }
   // A per-request field (validated); name and value are borrowed until the head is sent.
+  // False (nothing added) when the head would no longer fit max_request_head.
   bool add_field(std::string_view name, std::string_view value) noexcept {
     if (phase_ != phase::request || head_sent_ || field_count_ == max_fields ||
         !detail::prepared_name_ok(name) || !detail::prepared_value_ok(value) ||
         detail::owned_by_connection(name, prepared_for::request, 0) || iequal(name, "Host"))
       return false;
     fields_[field_count_++] = {name, value};
+    if (!head_fits()) {
+      --field_count_;
+      return false;
+    }
     return true;
   }
   // Declares the body's length (before anything is sent): the body is then not chunked.
@@ -119,6 +133,39 @@ public:
     co_return co_await write(std::as_bytes(std::span(s.data(), s.size())));
   }
   vtr::task<bool> write(std::span<const std::byte> data) {
+    if (!admit(data.size()))
+      co_return false;
+    co_return co_await copy_in(data);
+  }
+  // An owned buffer, sent without a copy when it has room for chunk framing; the first
+  // carries the head in its headroom when that fits.
+  vtr::task<bool> write(vtr::lease l) {
+    if (!admit(l.size()))
+      co_return false;
+    co_return co_await write_lease(std::move(l));
+  }
+  // Bytes from the caller's memory, valid until this returns (what fits a request buffer
+  // is copied; more is sent from where it is, chunk framing around it).
+  vtr::task<bool> write_borrowed(std::span<const std::byte> data) {
+    if (!admit(data.size()))
+      co_return false;
+    co_return co_await send_from(data);
+  }
+
+private:
+  // Every write passes here first: bytes beyond a declared Content-Length are refused
+  // before any is sent, and the client is broken (close the stream), since sending them
+  // would put them where the server reads the next request (request smuggling).
+  bool admit(std::size_t n) noexcept {
+    if (phase_ != phase::request)
+      return false;
+    if (content_length_ != unknown_length &&
+        (accepted_ > content_length_ || n > content_length_ - accepted_))
+      return fail();
+    accepted_ += n;
+    return true;
+  }
+  vtr::task<bool> copy_in(std::span<const std::byte> data) {
     while (!data.empty()) {
       if (phase_ != phase::request)
         co_return false;
@@ -133,9 +180,7 @@ public:
     }
     co_return phase_ == phase::request;
   }
-  // An owned buffer, sent without a copy when it has room for chunk framing; the first
-  // carries the head in its headroom when that fits.
-  vtr::task<bool> write(vtr::lease l) {
+  vtr::task<bool> write_lease(vtr::lease l) {
     if (phase_ != phase::request)
       co_return false;
     if (l.size() == 0)
@@ -157,7 +202,7 @@ public:
     if (!co_await send_pending(io::write_option::none))
       co_return false;
     if (l.headroom() < chunk_head || l.tailroom() < chunk_tail)
-      co_return co_await write(std::span<const std::byte>(l.bytes()));
+      co_return co_await copy_in(std::span<const std::byte>(l.bytes()));
     written_ += l.size();
     if (kind_ == body_kind::chunked)
       frame_chunk(l);
@@ -165,9 +210,7 @@ public:
       co_return fail();
     co_return true;
   }
-  // Bytes from the caller's memory, valid until this returns (what fits a request buffer
-  // is copied; more is sent from where it is, chunk framing around it).
-  vtr::task<bool> write_borrowed(std::span<const std::byte> data) {
+  vtr::task<bool> send_from(std::span<const std::byte> data) {
     if (phase_ != phase::request)
       co_return false;
     if (data.empty())
@@ -175,7 +218,7 @@ public:
     if (!ensure_buffer())
       co_return fail();
     if (data.size() <= pending_.tailroom() - chunk_tail)
-      co_return co_await write(data);
+      co_return co_await copy_in(data);
     if (!co_await send_pending(io::write_option::none))
       co_return false;
     written_ += data.size();
@@ -196,14 +239,21 @@ public:
     }
     co_return true;
   }
+
+public:
   // Sends the head (complete with the fields so far) and what is buffered, with
   // write_option::flush.
   vtr::task<bool> flush() { return send_pending(io::write_option::flush); }
   // Ends the request: the rest of the body (the last chunk when chunked) goes out, with
-  // the head when nothing was sent before.
+  // the head when nothing was sent before. A declared length not met fails before the
+  // last send (the server would wait for the rest).
   vtr::task<bool> finish() {
     if (phase_ != phase::request)
       co_return false;
+    if (kind_ == body_kind::length || content_length_ != unknown_length) {
+      if (accepted_ != content_length_)
+        co_return fail(); // the declared length was not met
+    }
     if (!head_sent_)
       choose_framing(true);
     if (!ensure_buffer())
@@ -213,20 +263,24 @@ public:
     if (kind_ == body_kind::chunked) {
       if (l.size())
         frame_chunk(l);
-      if (l.tailroom() < 5)
-        co_return fail();
+      if (l.tailroom() < 5) {
+        // No room for the last chunk behind the data: the data goes first.
+        if (!head_sent_)
+          put_head(l);
+        if (!co_await send(std::move(l), io::write_option::none))
+          co_return fail();
+        l = pool_->try_acquire(0);
+        if (l.empty() || l.tailroom() < 5)
+          co_return fail();
+      }
       std::memcpy(l.append(5).data(), "0\r\n\r\n", 5);
     }
-    if (!head_sent_) {
-      if (head_size() > l.headroom())
-        co_return fail(); // the head does not fit its room
+    if (!head_sent_)
       put_head(l);
-    }
     if (l.size() && !co_await send(std::move(l), io::write_option::flush))
       co_return fail();
-    if (kind_ == body_kind::length && written_ != content_length_)
-      co_return fail(); // the declared length was not met
     phase_ = phase::response;
+    response_started_ = t_->now();
     co_return true;
   }
 
@@ -277,6 +331,7 @@ public:
     dec_ = {};
     returned_ = 0;
     phase_ = head_.body == response_framing::none ? phase::done : phase::body;
+    body_started_ = t_->now();
     co_return &head_;
   }
 
@@ -401,14 +456,30 @@ private:
     prepared_ = prepared;
     field_count_ = 0;
     content_length_ = unknown_length;
-    written_ = 0;
+    written_ = accepted_ = 0;
     head_sent_ = false;
     kind_ = body_kind::none;
     head_request_ = method == "HEAD";
     head_.clear();
+    if (!head_fits())
+      return false; // nothing started: the client stays as it was
     phase_ = phase::request;
     ++stats_->requests;
     return true;
+  }
+  // The head as it stands, with the larger framing field it could get (a 20-digit
+  // Content-Length), within max_request_head.
+  [[nodiscard]] bool head_fits() const noexcept {
+    std::size_t n = 0;
+    format_head([&](std::string_view s) { n += s.size(); });
+    return n + 38 <= cfg_->max_request_head; // "Content-Length: " 20 digits CR LF
+  }
+  // The deadline of the next read: read_timeout, within the head's or the body's.
+  [[nodiscard]] time::instant read_deadline() const noexcept {
+    const time::instant each = t_->now() + cfg_->read_timeout;
+    const time::instant whole = phase_ == phase::body ? body_started_ + cfg_->body_timeout
+                                                      : response_started_ + cfg_->head_timeout;
+    return whole < each ? whole : each;
   }
   bool fail() noexcept {
     phase_ = phase::broken;
@@ -418,7 +489,7 @@ private:
   bool ensure_buffer() noexcept {
     if (!pending_.empty())
       return true;
-    pending_ = pool_->try_acquire(head_sent_ ? chunk_head : header_room + chunk_head);
+    pending_ = pool_->try_acquire(head_sent_ ? chunk_head : cfg_->max_request_head + chunk_head);
     return !pending_.empty() && pending_.tailroom() > chunk_tail;
   }
   // `ending`: finish() before anything was sent, so the buffered size is the length.
@@ -471,8 +542,8 @@ private:
     format_head([&](std::string_view s) { n += s.size(); });
     return n;
   }
-  // Puts the head in front of `l` (which has the room: head_size() <= header_room is
-  // checked by the callers through the headroom they acquired).
+  // Puts the head in front of `l` (which has the room: head_fits() held when the head
+  // was built, and the request buffer has max_request_head of headroom).
   void put_head(vtr::lease& l) noexcept {
     const std::size_t n = head_size();
     auto p = l.prepend(static_cast<std::uint32_t>(n));
@@ -564,7 +635,7 @@ private:
       co_return std::unexpected(io::error::message_too_long);
     }
     io::cancel_source src;
-    typename Timers::deadline dl(*t_, src, t_->now() + cfg_->read_timeout);
+    typename Timers::deadline dl(*t_, src, read_deadline());
     if (!dl.active()) {
       ++stats_->timer_failures;
       co_return std::unexpected(io::error::no_buffer_space);
@@ -620,6 +691,8 @@ private:
   unsigned field_count_ = 0;
   std::uint64_t content_length_ = unknown_length;
   std::uint64_t written_ = 0;
+  std::uint64_t accepted_ = 0; // body bytes the caller has written (admit)
+  time::instant response_started_{}, body_started_{};
   body_kind kind_ = body_kind::none;
   bool head_sent_ = false;
   bool head_request_ = false;

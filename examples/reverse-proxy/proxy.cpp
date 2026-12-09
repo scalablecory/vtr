@@ -36,6 +36,27 @@ bool hop_by_hop(std::string_view name) {
   return false;
 }
 
+// Named in the request's Connection field: also hop-by-hop (RFC 9110 7.6.1).
+bool listed_in_connection(const http::request_head& h, std::string_view name) {
+  for (const http::field& f : h.all_fields()) {
+    if (!http::iequal(f.name, "Connection"))
+      continue;
+    std::string_view v = f.value;
+    while (!v.empty()) {
+      const auto comma = v.find(',');
+      std::string_view token = v.substr(0, comma);
+      while (!token.empty() && (token.front() == ' ' || token.front() == '\t'))
+        token.remove_prefix(1);
+      while (!token.empty() && (token.back() == ' ' || token.back() == '\t'))
+        token.remove_suffix(1);
+      if (http::iequal(token, name))
+        return true;
+      v = comma == std::string_view::npos ? std::string_view{} : v.substr(comma + 1);
+    }
+  }
+  return false;
+}
+
 struct proxy_handler {
   uring::ring* ring;
   exec::executor* ex;
@@ -63,9 +84,16 @@ struct proxy_handler {
       co_await bad_gateway(out, "request not forwardable\n");
       co_return;
     }
-    for (const http::field& f : h.all_fields())
-      if (!hop_by_hop(f.name))
-        (void)c.add_field(f.name, f.value); // past the client's limit, fields are dropped
+    for (const http::field& f : h.all_fields()) {
+      if (hop_by_hop(f.name) || listed_in_connection(h, f.name))
+        continue;
+      // Past the client's field limit or head size, the request is refused rather than
+      // forwarded without some of its fields (Authorization, say).
+      if (!c.add_field(f.name, f.value)) {
+        co_await bad_gateway(out, "request fields not forwardable\n");
+        co_return;
+      }
+    }
     if (h.body == http::framing::length)
       (void)c.set_content_length(h.content_length);
     for (;;) { // the request body, piece by piece from the connection buffer
@@ -96,8 +124,9 @@ struct proxy_handler {
       out.content_length = (*head)->content_length;
     for (;;) { // the response body, piece by piece from the client's buffer
       auto piece = co_await c.read();
-      if (!piece) { // cut short: the declared length is not met, so the connection closes
-        out.close = true;
+      if (!piece) { // cut short: so is the response, length declared or chunked
+        out.abort();
+        s->close();
         co_return;
       }
       if (piece->empty())
@@ -106,6 +135,9 @@ struct proxy_handler {
       if (!co_await out.write_borrowed(*piece))
         co_return;
     }
+    // Finished here, while the borrowed Content-Type is still in the client's buffer (a
+    // response with no body has its head written by finish()).
+    (void)co_await out.finish();
     s->close();
   }
 };
@@ -227,6 +259,7 @@ int main(int argc, char** argv) {
   }
   // The proxy.
   proxy_handler proxy{&ring, &ex, upstream, {}, {}};
+  proxy.cfg.body_timeout = time::seconds(300); // an upstream body holds a connection this long
   server_state proxy_state;
   proxy_state.cfg.limits.max_body = 1 << 20;
   const auto port = test ? std::uint16_t{0} : static_cast<std::uint16_t>(std::atoi(argv[1]));
