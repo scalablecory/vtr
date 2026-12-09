@@ -3,7 +3,7 @@
 //
 //   normal_source     seeded standard normal deviates (splitmix64, Marsaglia polar)
 //   flicker           approximately 1/f noise from a sum of first-order relaxation
-//                     processes, one pole per decade between two corner times (within
+//                     processes, two poles per decade between two corner times (within
 //                     about +/- 1 dB of 1/f between them; bounded memory, streaming)
 //   oscillator        phase and fractional frequency of a crystal oscillator: white,
 //                     random-walk and random-run FM discretized exactly (the
@@ -66,10 +66,13 @@ private:
   bool has_spare_ = false;
 };
 
-// Approximately 1/f: K first-order processes with time constants 10^k tau_min, k <
-// K, each with variance scaled so the sum has equal power per decade. step(dt) returns
-// the next value; its Allan deviation (as a frequency) is flat at about `level`.
-template <std::size_t K = 8>
+// Approximately 1/f: K first-order processes with time constants spaced a half decade
+// apart from tau_min (K = 16 spans 7.5 decades), each with the same stationary variance,
+// so the sum has equal power per decade. step(dt) returns the next value; its Allan
+// deviation (as a frequency) is flat at about `level`. (One pole per decade ripples
+// enough to read as a steeper slope: the lag-1 noise identifier then called it random
+// walk; half-decade spacing reads as flicker.)
+template <std::size_t K = 16>
 class flicker {
 public:
   constexpr flicker(double level, double tau_min) noexcept : level_(level), tau_min_(tau_min) {}
@@ -78,12 +81,12 @@ public:
     double tau = tau_min_;
     for (std::size_t k = 0; k < K; ++k) {
       const double a = fmath::exp(-dt / tau);
-      // Stationary variance s^2 per pole; equal weights give a 1/f spectrum between the
-      // corners. The constant makes the flicker FM Allan deviation about `level`.
-      const double s = level_ * 0.5;
+      // Stationary variance s^2 per pole. The constant makes the flicker FM Allan
+      // deviation about `level` (two poles per decade share what one had).
+      const double s = level_ * 0.35355339059327376;
       state_[k] = a * state_[k] + s * fmath::sqrt(1 - a * a) * rng.normal();
       sum += state_[k];
-      tau *= 10.0;
+      tau *= 3.1622776601683795;
     }
     return sum;
   }
@@ -161,7 +164,7 @@ public:
 private:
   oscillator_params p_;
   normal_source rng_;
-  flicker<8> flicker_;
+  flicker<16> flicker_;
   linalg::vector<3> state_{};
   double last_extra_ = 0.0;
   double t_ = 0.0;

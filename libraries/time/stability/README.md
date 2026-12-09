@@ -44,12 +44,21 @@ Definitions follow NIST SP 1065; the choices where sources differ (PDEV window c
 Theo1's 0.75, TheoBR's n, TheoH's k, uncorrected MTOT and HTOT bias, DAVAR's window
 convention) are listed in decision 0031.
 
-Example: the tests and benchmarks show complete use; a composition example lands with
-the first consumer (SNTP or the phase 13 disciplining loop).
+`confidence.hpp` says how far to trust an estimate: `identify_noise` (lag-1
+autocorrelation, Riley and Greenhall 2004), `edf_avar` (SP 1065's equivalent degrees of
+freedom of the overlapping AVAR per noise type), `chi2_interval` (from `fmath`'s
+chi-squared quantiles) and `three_cornered_hat` (individual variances of three clocks
+from their pairwise differences: GNSS, OCXO and TCXO in the GPSDO). These are double
+precision, after the exact estimate.
+
+The holdover simulation needs the free-running phase; in a steered oscillator that is
+the measured phase minus the integrated steering (`gpsdo::steering_ledger`).
+
+Example: the tests and benchmarks show complete use; `gpsdo` is the first consumer.
 
 ## Not supported
 Bias corrections for MTOT, HTOT and TOT (the uncorrected estimators are returned);
-confidence intervals and equivalent degrees of freedom; noise identification; gaps in the
+EDF for estimators other than the overlapping AVAR (MDEV, HDEV, TOT, Theo); gaps in the
 data (a missing sample must be filled by the caller or the record split); non-overlapping
 estimator variants; frequency-data input (convert with x[k+1] = x[k] + y[k] tau0);
 modified Hadamard variance; fast (decimated) TheoBR.
@@ -86,6 +95,11 @@ time). No I/O, no coroutines.
 - **TheoBR's bias factor is noisy on short records** (0.7 to 1.3 across white-FM
   realizations of 1200 samples), because it averages out to AVAR(N/2), which has few
   terms; this is the estimator as defined, not an arithmetic error.
+- **Flicker FM is misread as random walk on short records.** The lag-1 identifier names
+  exact white PM, white FM and random-walk FM reliably, and flicker FM on long records
+  (8192 points at m = 1); with a few hundred decimated points its estimate drifts toward
+  -1.5 and may round to -2. The EDF then chosen is the smaller one, so the interval is
+  wider, not narrower. `identify_noise` uses at most `scratch.size()` points.
 
 ## Verification
 `tests/stability_test.cpp` (`stability_test`, 17 cases): every estimator equals the exact
@@ -101,6 +115,12 @@ several pushes equals `update` after each; samples lost from the ring; DAVAR fol
 16-fold noise step and returning to exactly a fresh window's value; overflow; error
 cases; ratio conversions; white-FM expectations (TOTVAR ~ AVAR, HTOTVAR ~ HVAR,
 Theo1(m) ~ AVAR(0.75 m)).
+
+`tests/confidence_test.cpp` (`confidence_test`): noise identification on white PM,
+white FM and random-walk FM at m = 1, 4, 16 over five seeds, and on exact (Kasdin)
+flicker FM; EDF limits; the 90% chi-squared interval with SP 1065's EDF covers the true
+white-FM AVAR in 84 to 96% of 400 records at m = 4 and 32; the three-cornered hat
+recovers variances 1, 4 and 9 within 10 to 15%.
 
 ## Performance
 Measured 2026-12-08, Intel Core i7-4810MQ (Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang),

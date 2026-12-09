@@ -31,7 +31,8 @@ of scope).
 Values only; no allocation. Header-only; nothing is linked unless a test uses it.
 
 ## Limits and frames
-- Flicker covers about K decades from its lower corner (default 8, from 1 s).
+- Flicker covers about K/2 decades from its lower corner (default K = 16 poles, two per
+  decade, from 1 s; one per decade rippled enough to read as random walk).
 - The receiver keeps at most 8 outage intervals.
 - Capture counts use double time: exact to well under one count for runs up to about
   10^7 s at 240 MHz.

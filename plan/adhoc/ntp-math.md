@@ -81,7 +81,14 @@ Roadmap overlap (for the owner to decide at merge; nothing in `PLAN.md` changed)
       ledger), gates pass; gaps: temperature feed-forward and EFC gain learning are in
       `servo` but not wired into the loop; adversarial review not run.
 - [ ] `stability` additions: confidence intervals (EDF, chi-squared), three-cornered hat,
-      holdover simulation on steering-corrected phase.
+      holdover simulation on steering-corrected phase. Partial: lag-1 noise
+      identification, SP 1065 EDF for the overlapping AVAR, chi-squared intervals (coverage
+      tested), three-cornered hat; the steering-corrected phase comes from
+      `gpsdo::steering_ledger`; gaps: EDF for the other estimators, flicker FM misread on
+      short records (documented); adversarial review not run.
+- [ ] Benchmarks for every library of this branch: deferred (owner, 2026-12-08: another
+      session competes for the machine). The benchmark programs exist and run as smoke
+      tests; numbers are to be taken on an idle machine.
 
 ## Decisions
 - 0031 Exact integer stability estimators, wide integers and the `time` area: proposed.

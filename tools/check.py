@@ -315,6 +315,10 @@ def cmd_lint(args):
     if units:
         if not ensure_configured('linux-clang'):
             return 1
+        # The compile commands of a target never built name a module map (@...modmap) that
+        # does not exist yet, and clang-tidy fails on them: build first (cheap when current).
+        if not build('linux-clang', []):
+            return 1
         log = log_path('lint-tidy')
         st, out, secs = run(['clang-tidy-20', '-p', 'build/linux-clang', '--quiet'] + units, log)
         warn = re.compile(r'^(\S+:\d+:\d+): (warning|error): (.*)$')
