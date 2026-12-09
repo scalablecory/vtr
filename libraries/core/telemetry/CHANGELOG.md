@@ -2,6 +2,12 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- Text format version 2: a `peak` kind (`peak(name, value)`, a line ending in ` peak`) for
+  high-water marks; `accumulate` takes the larger of two peaks instead of their sum (the
+  sum of per-core peaks was never observed). Phase 7 review finding.
+
 ## 0.4.0 (2026-12-09, milestone M2)
 
 - Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds.

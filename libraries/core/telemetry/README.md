@@ -16,7 +16,11 @@ are the real user.
 ```text
 <group>.<name> <value>          a counter: only grows while the program runs
 <group>.<name> <value> gauge    a gauge: a level that rises and falls
+<group>.<name> <value> peak     a high-water mark: the largest level seen (format 2)
 ```
+
+Per-core lists combine with `accumulate`: counters and gauges add (saturating), peaks
+take the larger value.
 
 Group and name use `[a-z0-9_.]` (other bytes are written as `_`), the value is an unsigned
 decimal, and a line is at most `max_line` (128) bytes: a longer name is cut, never the

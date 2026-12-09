@@ -20,29 +20,30 @@ using vtr::telemetry::counter;
 // "pool.<name>": buffers free now, the most ever leased at once, failed acquisitions.
 template <class Emit>
 void pool(Emit&& emit, std::string_view group, const vtr::buffer_pool& p) {
-  const counter c[] = {vtr::telemetry::gauge("available", p.available()),
-                       vtr::telemetry::gauge("count", p.count()),
-                       {"high_water", p.stats().high_water_live / p.buffer_size()},
-                       {"acquire_failures", p.stats().acquire_failures}};
+  const counter c[] = {
+      vtr::telemetry::gauge("available", p.available()),
+      vtr::telemetry::gauge("count", p.count()),
+      vtr::telemetry::peak("high_water", p.stats().high_water_live / p.buffer_size()),
+      {"acquire_failures", p.stats().acquire_failures}};
   emit(group, std::span<const counter>(c));
 }
 
 template <class Emit>
 void executor(Emit&& emit, const vtr::exec::executor& ex) {
   const auto& s = ex.stats();
-  const counter c[] = {
-      vtr::telemetry::gauge("live_tasks", s.live_tasks),
-      vtr::telemetry::gauge("armed_timers", ex.armed_timers()),
-      vtr::telemetry::gauge("timer_capacity", ex.timer_capacity()),
-      {"timers_high_water", s.timers_high_water},
-      {"timer_arm_failures", s.timer_arm_failures},
-      {"timers_armed", s.timers_armed},
-      {"resumed", s.resumed},
-      {"timers_fired", s.timers_fired},
-      {"idle_waits", s.idle_waits},
-      {"ready_high_water", s.ready_high_water},
-      {"stalls", s.stalls},
-      {"longest_resume_us", static_cast<std::uint64_t>(s.longest_resume.ns / 1000)}};
+  const counter c[] = {vtr::telemetry::gauge("live_tasks", s.live_tasks),
+                       vtr::telemetry::gauge("armed_timers", ex.armed_timers()),
+                       vtr::telemetry::gauge("timer_capacity", ex.timer_capacity()),
+                       vtr::telemetry::peak("timers_high_water", s.timers_high_water),
+                       {"timer_arm_failures", s.timer_arm_failures},
+                       {"timers_armed", s.timers_armed},
+                       {"resumed", s.resumed},
+                       {"timers_fired", s.timers_fired},
+                       {"idle_waits", s.idle_waits},
+                       vtr::telemetry::peak("ready_high_water", s.ready_high_water),
+                       {"stalls", s.stalls},
+                       vtr::telemetry::peak("longest_resume_us", static_cast<std::uint64_t>(
+                                                                     s.longest_resume.ns / 1000))};
   emit("exec", std::span<const counter>(c));
 }
 
@@ -75,7 +76,7 @@ void mdns(Emit&& emit, const vtr::mdns::responder_stats& s) {
   emit("mdns", std::span<const counter>(c));
 }
 
-// Writes telemetry text lines (format version 1) through a sink (stderr, serial).
+// Writes telemetry text lines (format version 2) through a sink (stderr, serial).
 struct to_sink {
   vtr::telemetry::sink_fn sink;
   void* ctx = nullptr;

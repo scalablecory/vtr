@@ -44,7 +44,7 @@ not fixed in phase 7):
       bring-up; `cpu_entropy` caches its CPUID probe.
 - [ ] `topology-linux`: NUMA node ids of 64 and up are counted when skipped (or read from
       `node/online`); a missing `core_id` no longer collides with another CPU's.
-- [ ] `telemetry`: a high-water-mark kind, so `accumulate` does not sum marks.
+- [x] `telemetry`: a high-water-mark kind, so `accumulate` does not sum marks.
 - [ ] `sync`: a threaded test of `wake_flag`'s lost-wakeup protocol (its fences are
       untested), run on AArch64 too; cache-line padding of mpsc cells, core-cache's caches
       and the multicore example's per-core counters, measured.

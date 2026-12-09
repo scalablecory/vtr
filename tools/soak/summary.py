@@ -31,7 +31,7 @@ TROUBLE = re.compile(r'fail|drop|error|bad|full|timeout|reject|stall|reset|malfo
 # Logs from before telemetry format 1 do not mark gauges: these names are guessed then.
 GAUGE = re.compile(r'\.available$|^tcp\.connections$|^http\.active$|^exec\.live_tasks$|'
                    r'^exec\.armed_timers$')
-# Names a dump marked as gauges (telemetry format 1: "<name> <value> gauge").
+# Names a dump marked as gauges (telemetry format 1 and 2: "<name> <value> gauge").
 GAUGES = set()
 
 
@@ -46,10 +46,11 @@ def dumps(text):
         vals = {}
         # Telemetry text format 1: names of [a-z0-9_.] (an uppercase letter is written as
         # `_`), so a name may start with a digit or `_`.
-        for k, v, g in re.findall(r'^([a-z0-9_][a-z0-9_.]*) (\d+)( gauge)?$', block.group(1),
-                                  re.M):
+        # Format 2 adds " peak" (a high-water mark: shown with the counters, it only grows).
+        for k, v, g in re.findall(r'^([a-z0-9_][a-z0-9_.]*) (\d+)( gauge| peak)?$',
+                                  block.group(1), re.M):
             vals[k] = int(v)
-            if g:
+            if g == ' gauge':
                 GAUGES.add(k)
         vals['uptime_ms'] = int(block.group(2))
         out.append(vals)

@@ -237,14 +237,15 @@ struct app {
   void counters(Emit&& emit) {
     report::http(emit, http_stats);
     report::mdns(emit, responder.stats());
-    const report::counter f[] = {{"allocated", frame_storage.allocations()},
-                                 {"fallbacks", frame_storage.fallbacks()},
-                                 {"in_use", frame_storage.in_use()},
-                                 {"largest", frame_storage.largest()},
-                                 {"high_water_512", frame_storage.pool<0>().high_water()},
-                                 {"high_water_1k", frame_storage.pool<1>().high_water()},
-                                 {"high_water_4k", frame_storage.pool<2>().high_water()},
-                                 {"high_water_16k", frame_storage.pool<3>().high_water()}};
+    const report::counter f[] = {
+        {"allocated", frame_storage.allocations()},
+        {"fallbacks", frame_storage.fallbacks()},
+        vtr::telemetry::gauge("in_use", frame_storage.in_use()),
+        vtr::telemetry::peak("largest", frame_storage.largest()),
+        vtr::telemetry::peak("high_water_512", frame_storage.pool<0>().high_water()),
+        vtr::telemetry::peak("high_water_1k", frame_storage.pool<1>().high_water()),
+        vtr::telemetry::peak("high_water_4k", frame_storage.pool<2>().high_water()),
+        vtr::telemetry::peak("high_water_16k", frame_storage.pool<3>().high_water())};
     emit("frames", std::span<const report::counter>(f));
     if constexpr (has_bulk) {
       const report::counter b[] = {

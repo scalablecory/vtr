@@ -68,6 +68,23 @@ TEST_CASE("telemetry: accumulate adds per-core metrics and saturates") {
   CHECK_EQ(total[1].value, ~std::uint64_t{0});
 }
 
+TEST_CASE("telemetry: a peak is marked and accumulates as the largest, not the sum") {
+  std::string out;
+  const vtr::telemetry::metric one[] = {vtr::telemetry::peak("ready_high_water", 7)};
+  vtr::telemetry::dump("exec", one, append, &out);
+  CHECK_EQ(out, std::string("exec.ready_high_water 7 peak\n"));
+  vtr::telemetry::metric total[] = {{"n", 2}, vtr::telemetry::peak("hw", 9)};
+  const vtr::telemetry::metric core1[] = {{"n", 3}, vtr::telemetry::peak("hw", 4)};
+  const vtr::telemetry::metric core2[] = {{"n", 1}, vtr::telemetry::peak("hw", 12)};
+  REQUIRE(vtr::telemetry::accumulate(total, core1));
+  CHECK_EQ(total[1].value, 9u);
+  REQUIRE(vtr::telemetry::accumulate(total, core2));
+  CHECK_EQ(total[0].value, 6u);
+  CHECK_EQ(total[1].value, 12u);
+  const vtr::telemetry::metric as_counter[] = {{"n", 1}, {"hw", 1}};
+  CHECK(!vtr::telemetry::accumulate(total, as_counter));
+}
+
 TEST_CASE("telemetry: accumulate refuses lists that do not match") {
   vtr::telemetry::metric total[] = {{"x", 1}};
   const vtr::telemetry::metric other_name[] = {{"z", 4}};

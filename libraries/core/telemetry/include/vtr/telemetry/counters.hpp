@@ -2,9 +2,12 @@
 // caller-supplied sink (stderr on Linux, the serial console on bare metal). Nothing is
 // registered globally and nothing runs unless the composition asks for a dump.
 //
-// Text format, version 1 (stable: the soak tools and /stats readers parse it):
+// Text format, version 2 (stable: the soak tools and /stats readers parse it; version 2
+// added the peak kind, so a version 1 reader sees a peak line as unknown, never as a
+// counter):
 //   <group>.<name> <value>\n          a counter: only grows while the program runs
 //   <group>.<name> <value> gauge\n    a gauge: a level that rises and falls
+//   <group>.<name> <value> peak\n     a high-water mark: the largest level seen
 // Group and name use [a-z0-9_.] (a group may have parts: `pool.conn`); any other byte is
 // written as '_' so a line always parses. A value is an unsigned decimal of at most 20 digits. A
 // line is at most `max_line` bytes: a longer name is cut, never the value or the kind.
@@ -17,10 +20,10 @@
 
 namespace vtr::telemetry {
 
-inline constexpr unsigned format_version = 1;
+inline constexpr unsigned format_version = 2;
 inline constexpr std::size_t max_line = 128;
 
-enum class kind : std::uint8_t { counter, gauge };
+enum class kind : std::uint8_t { counter, gauge, peak };
 
 struct metric {
   std::string_view name;
@@ -31,6 +34,9 @@ struct metric {
 using counter = metric;
 constexpr metric gauge(std::string_view name, std::uint64_t value) noexcept {
   return {name, value, kind::gauge};
+}
+constexpr metric peak(std::string_view name, std::uint64_t value) noexcept {
+  return {name, value, kind::peak};
 }
 
 using sink_fn = void (*)(void* ctx, std::string_view text) noexcept;
@@ -64,9 +70,11 @@ inline std::size_t format_line(std::string_view group, const metric& m, char* ou
   while (v /= 10);
   while (k)
     out[n++] = d[--k];
-  if (m.kind == kind::gauge)
-    for (char ch : std::string_view(" gauge"))
-      out[n++] = ch;
+  const std::string_view suffix = m.kind == kind::gauge  ? std::string_view(" gauge")
+                                  : m.kind == kind::peak ? std::string_view(" peak")
+                                                         : std::string_view();
+  for (char ch : suffix)
+    out[n++] = ch;
   out[n++] = '\n';
   return n;
 }
@@ -98,8 +106,10 @@ void report(Emit&& emit, Sources&&... sources) {
 }
 
 // Per-core aggregation: adds `from` into `into`, metric by metric (same names in the same
-// order, as the same reporter produces on every core). Counters and gauges both add;
-// a sum saturates instead of wrapping. Returns false, changing nothing, if the lists differ.
+// order, as the same reporter produces on every core). Counters and gauges add (a sum
+// saturates instead of wrapping); a peak takes the larger value, since per-core peaks
+// need not have happened at the same time and their sum was never observed. Returns
+// false, changing nothing, if the lists differ.
 inline bool accumulate(std::span<metric> into, std::span<const metric> from) noexcept {
   if (into.size() != from.size())
     return false;
@@ -107,6 +117,10 @@ inline bool accumulate(std::span<metric> into, std::span<const metric> from) noe
     if (into[i].name != from[i].name || into[i].kind != from[i].kind)
       return false;
   for (std::size_t i = 0; i < into.size(); ++i) {
+    if (into[i].kind == kind::peak) {
+      into[i].value = into[i].value < from[i].value ? from[i].value : into[i].value;
+      continue;
+    }
     std::uint64_t s = 0;
     into[i].value =
         __builtin_add_overflow(into[i].value, from[i].value, &s) ? ~std::uint64_t{0} : s;
