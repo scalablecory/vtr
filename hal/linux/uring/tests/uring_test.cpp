@@ -601,7 +601,8 @@ task<void> read_all(uring::tcp_stream& s, lease l, std::size_t* got, bool* eof) 
 }
 } // namespace
 
-TEST_CASE("uring: a shutdown write needs two SQEs: with one free it fails, nothing sent") {
+TEST_CASE("uring: a shutdown write needs two SQEs: with one free it fails, nothing sent, "
+          "and the stream stays writable") {
   uring::sized_ring<> r;
   REQUIRE(r.init(8).has_value());
   fixed_buffer_pool<2048, 4> pool;
@@ -622,14 +623,21 @@ TEST_CASE("uring: a shutdown write needs two SQEs: with one free it fails, nothi
   CHECK_EQ(r.table().in_use(), 0u);
   r.set_enter_hook(nullptr, nullptr);
   r.flush();
-  // The stream refuses writes after a shutdown write was issued, even one that failed.
+  // Nothing was submitted, so the stream is still writable (as the native stack's): the
+  // shutdown write goes through now, and after it writes are refused.
   write_result again;
   auto l2 = pool.try_acquire();
   l2.append(1);
-  auto t2 = shutdown_write_status(a, std::move(l2), &again);
-  t2.handle().resume();
+  REQUIRE(drive(r, shutdown_write_status(a, std::move(l2), &again)));
   CHECK(again.done);
-  CHECK(!again.status && again.status.error() == io::error::invalid_argument);
+  CHECK(again.status.has_value() && *again.status == 1u);
+  write_result third;
+  auto l3 = pool.try_acquire();
+  l3.append(1);
+  auto t3 = shutdown_write_status(a, std::move(l3), &third);
+  t3.handle().resume();
+  CHECK(third.done);
+  CHECK(!third.status && third.status.error() == io::error::invalid_argument);
 }
 
 TEST_CASE("uring: a shutdown write to a reset peer fails, and the shutdown is canceled") {
@@ -769,6 +777,77 @@ TEST_CASE("uring: an abandoned zero-copy send is reclaimed after its notificatio
     f.r.wait(uring::monotonic_clock{}.now() + time::milliseconds(10));
   CHECK_EQ(f.r.table().in_use(), 0u);
   CHECK_EQ(f.pool.available(), 512u); // the lease went back once the kernel let go of it
+}
+
+namespace {
+struct zc_send_state {
+  bool done = false;
+  io::result<std::size_t> status = std::unexpected(io::error::io_failure);
+  bool lease_back = false;
+};
+task<void> owned_send_until(uring::tcp_stream& s, lease l, io::cancel_token t, zc_send_state* st) {
+  auto c = co_await s.write_owned(std::move(l), t);
+  st->status = c.status;
+  st->lease_back = !c.buffer.empty();
+  st->done = true;
+}
+task<void> read_into(uring::tcp_stream& s, stream_fixture& f, bool* eof) {
+  auto c = co_await s.read(f.buffer());
+  *eof = !c.status || *c.status == 0;
+}
+} // namespace
+
+TEST_CASE("uring: a zero-copy send canceled while the peer does not read completes at once") {
+  // The peer's window is closed, so the kernel cannot transmit, and the send's
+  // notification (the kernel letting go of the buffer) waits for the peer. The caller must
+  // not: it gets its result at the send's own completion, and the ring keeps the lease
+  // until the notification (phase 7 review).
+  stream_fixture f;
+  f.zero_copy = true;
+  std::pair<uring::tcp_stream, uring::tcp_stream> p;
+  REQUIRE(f.run(connect_pair(f, &p)));
+  if (!f.r.op_supported(IORING_OP_SEND_ZC))
+    SKIP("IORING_OP_SEND_ZC unsupported by this kernel");
+  const int small = 4096;
+  REQUIRE(::setsockopt(p.first.fd(), SOL_SOCKET, SO_SNDBUF, &small, sizeof small) == 0);
+  REQUIRE(::setsockopt(p.second.fd(), SOL_SOCKET, SO_RCVBUF, &small, sizeof small) == 0);
+  // Owned sends one after another until one stalls (the windows full).
+  zc_send_state st;
+  std::optional<io::cancel_source> stop;
+  std::optional<task<void>> stalled;
+  for (int i = 0; i < 400 && !stalled; ++i) {
+    lease l = f.buffer();
+    std::memset(l.append(2000).data(), 'z', 2000);
+    st = {};
+    stop.emplace();
+    auto t = owned_send_until(p.first, std::move(l), stop->token(), &st);
+    t.handle().resume();
+    const auto until = uring::monotonic_clock{}.now() + time::milliseconds(300);
+    while (!st.done && uring::monotonic_clock{}.now() < until)
+      f.r.wait(until);
+    if (!st.done)
+      stalled.emplace(std::move(t));
+  }
+  REQUIRE(stalled.has_value());
+  stop->request_cancel();
+  const auto until = uring::monotonic_clock{}.now() + time::seconds(2);
+  while (!st.done && uring::monotonic_clock{}.now() < until)
+    f.r.wait(until);
+  CHECK(st.done);                // resumed without the peer reading
+  CHECK(!st.status.has_value()); // canceled (or cut short): an error
+  CHECK(!st.lease_back);         // the kernel may still read it: the ring keeps it
+  CHECK(f.r.table().in_use() > 0u);
+  CHECK(f.pool.available() < 512u);
+  // The peer reads; the data is acknowledged; every notification comes and every lease
+  // goes back.
+  p.first.close();
+  bool eof = false;
+  for (int i = 0; i < 2000 && !eof; ++i)
+    REQUIRE(f.run(read_into(p.second, f, &eof)));
+  for (int i = 0; i < 100 && f.r.table().in_use() != 0; ++i)
+    f.r.wait(uring::monotonic_clock{}.now() + time::milliseconds(10));
+  CHECK_EQ(f.r.table().in_use(), 0u);
+  CHECK_EQ(f.pool.available(), 512u);
 }
 
 TEST_CASE("uring: listeners with reuse_port share a port; without it the second is refused") {

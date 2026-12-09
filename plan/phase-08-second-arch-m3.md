@@ -28,7 +28,8 @@ the owner's delegation of decisions for that session)
 
 From the phase 7 adversarial review (2026-12-09; repros in the review reports, findings
 not fixed in phase 7):
-- [ ] `uring`: a zero-copy send cannot be canceled while the peer does not read (the slot
+- [x] (`op_table::complete_retained`; the shutdown flag set at submission; mutations of
+      both killed) `uring`: a zero-copy send cannot be canceled while the peer does not read (the slot
       waits for the notification): complete the caller at the first completion and keep
       the lease in the ring until the notification. A failed `flush_and_shutdown_write`
       shuts the stream even when nothing was submitted (netstack's leaves it writable).

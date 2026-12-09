@@ -2,6 +2,13 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- `op_table::complete_retained` and `finish_slot`: an operation's result can reach its
+  waiter before the backend lets go of the buffer (zero-copy sends); `slot_awaiter`
+  finishes slots through `finish_slot`. `owned_write_stream` allows an empty lease back
+  on error when the stream still holds the bytes.
+
 ## 0.4.0 (2026-12-09, milestone M2)
 
 - Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds.

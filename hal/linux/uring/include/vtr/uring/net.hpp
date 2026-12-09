@@ -52,7 +52,9 @@ public:
   // The option (decision 0027): flush is none (the kernel does not hold our bytes);
   // flush_and_shutdown_write links IORING_OP_SHUTDOWN after a whole-region send. Writes
   // after a shutdown (either form, issued) fail with invalid_argument, including after a
-  // flush_and_shutdown_write that failed: its output is not resumable, close the stream.
+  // flush_and_shutdown_write that failed once submitted: its output is not resumable,
+  // close the stream. One that was never submitted (canceled before, no slot or SQE)
+  // leaves the stream writable, as the native stack's does.
   io::slot_awaiter<send_ops> write(vtr::lease l, io::cancel_token t = {},
                                    io::write_option o = io::write_option::none) noexcept {
     return {h_.owner(), std::move(l), params(o), t};
@@ -75,10 +77,7 @@ public:
 
 private:
   send_params params(io::write_option o) noexcept {
-    const send_params p{h_.fd(), o, write_shut_, zero_copy_};
-    if (o == io::write_option::flush_and_shutdown_write)
-      write_shut_ = true;
-    return p;
+    return {h_.fd(), o, write_shut_, zero_copy_, &write_shut_};
   }
   fd_handle h_;
   bool write_shut_ = false;

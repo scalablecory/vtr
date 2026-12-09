@@ -80,10 +80,13 @@ awaiters and take none; `uring::connect` is one coroutine frame.
   review).
 - **A failed `write_owned` may have sent part of its lease** (`MSG_WAITALL` cut short):
   close the stream rather than retry the write.
-- **A `flush_and_shutdown_write` that failed leaves the stream refusing writes**
-  (`invalid_argument`): the stream marks the shutdown when the write is issued, since a
-  stream may move while its write is in flight and the completion cannot reach it. The
-  send may have gone in part and the shutdown did not happen: close the stream. The
+- **A `flush_and_shutdown_write` that failed once submitted leaves the stream refusing
+  writes** (`invalid_argument`): the stream marks the shutdown when the write is
+  submitted, since a stream may move while its write is in flight and the completion
+  cannot reach it. The send may have gone in part and the shutdown did not happen: close
+  the stream. One that failed before submission (canceled first, no slot or SQE) sent
+  nothing and leaves the stream writable (`uring_test` "a shutdown write needs two
+  SQEs"). The
   write is a whole-region send (`MSG_WAITALL`) with `IORING_OP_SHUTDOWN` linked after it
   (`IOSQE_IO_LINK`); both SQEs carry the slot's key and the slot completes with the
   second CQE. It needs two free SQEs (else `no_buffer_space`, nothing submitted) and
@@ -92,10 +95,12 @@ awaiters and take none; `uring::connect` is one coroutine frame.
 - **On the `COOP_TASKRUN` fallback** (kernels before 6.1 lack `DEFER_TASKRUN`) `poll()`
   never enters the kernel, so completions arrive only when the thread next enters or
   returns from it.
-- **A zero-copy send cannot be canceled while the peer does not read** (opt-in,
-  `set_zero_copy`): its slot waits for the kernel's notification, which comes when the
-  bytes leave the socket, so a cancel or timeout does not end it (details under "Not
-  supported"); do not enable it toward untrusted peers.
+- **A zero-copy send's lease outlives its completion** (opt-in, `set_zero_copy`): the
+  caller resumes at the send's own completion (a cancel or timeout ends it at once, the
+  peer reading or not), and the ring keeps the lease until the kernel's notification,
+  which comes only when the bytes leave the socket: toward a peer that never reads, the
+  lease and its slot stay taken until the stream is closed and the peer goes. After a
+  failed zero-copy send the lease comes back empty (details under "Not supported").
 
 ## Pay-for-use
 Separate library; nothing else depends on it except Linux composition roots.
@@ -124,13 +129,12 @@ Separate library; nothing else depends on it except Linux composition roots.
   `uring_bench`, debug build on a loaded machine, so only the ratio means anything): the
   notification comes late there, and each owned write waits for it. Over a real NIC it
   may pay for large sends; measured on a quiet machine with phase 8's carried list.
-  **Hazard (phase 7 review): a zero-copy send cannot be canceled while the peer does not
-  read.** The kernel's notification comes only when the queued bytes leave the socket, so
-  a canceled or timed-out zero-copy `write_owned` (and `close()` of its socket) stays
-  pending until the peer reads or closes: a deadline does not bound it. Ordinary sends
-  complete 0 ms after the cancel. The fix (the ring keeps the lease until the
-  notification and completes the caller at the first completion) is on phase 8's
-  carried list; until then do not enable zero copy toward untrusted peers.
+  Cancellation (phase 7 review, fixed in phase 8): the kernel's notification comes only
+  when the queued bytes leave the socket, so the caller is completed at the send's first
+  completion (`op_table::complete_retained`) and the slot, holding the lease, is parked
+  until the notification (`uring_test` "a zero-copy send canceled while the peer does not
+  read completes at once": completes within the cancel, lease kept, all back once the
+  peer reads).
 - Batching: SQEs prepared during a loop pass go to the kernel in one `io_uring_enter`
   (the ring flushes in `poll`/`wait`, or when the SQ is full); there is no other policy.
 - Cross-core wakeups use an eventfd `doorbell`, not `IORING_OP_MSG_RING`: any thread can

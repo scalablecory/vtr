@@ -9,7 +9,11 @@
 //
 // Life of a slot: free -> pending (submitted) -> completed (result stored, waiter resumed)
 // -> free (awaiter took the result). Or: pending -> abandoned (awaiter destroyed) -> free
-// (terminal completion arrived; buffer released then).
+// (terminal completion arrived; buffer released then). Or, for an operation whose result
+// comes before the backend is done with the buffer (a zero-copy send: its completion,
+// then the notification): pending -> completed and retained (complete_retained: the
+// waiter resumes with the result, the buffer stays) -> abandoned when the awaiter is done
+// (finish_slot) -> free at the terminal completion.
 #pragma once
 
 #include <array>
@@ -43,6 +47,7 @@ struct op_slot {
   std::coroutine_handle<> waiter{};
   std::int64_t result = 0; // backend-defined raw result
   std::uint32_t flags = 0; // backend-defined completion flags
+  bool retained = false;   // completed, but the backend still uses the buffer (see top)
   vtr::lease buffer;
   Payload payload{};
   std::uint32_t next_free = 0;
@@ -93,6 +98,7 @@ public:
     s.state = slot_state::pending;
     s.result = 0;
     s.flags = 0;
+    s.retained = false;
     s.waiter = {};
     ++in_use_;
     ++stats_.submitted;
@@ -118,6 +124,11 @@ public:
   std::coroutine_handle<> complete(op_id id, std::int64_t result,
                                    std::uint32_t flags = 0) noexcept {
     slot* s = lookup(id);
+    if (s && s->state == slot_state::completed && s->retained) {
+      s->retained = false; // the awaiter has not run yet: finish_slot frees it all
+      ++stats_.completed;
+      return {};
+    }
     if (!s || s->state == slot_state::completed) {
       ++stats_.stale_completions;
       return {};
@@ -134,6 +145,35 @@ public:
     return s->waiter;
   }
 
+  // The operation's result, before its terminal completion: the waiter to resume (null if
+  // abandoned, or stale). The buffer stays in the slot, which the terminal completion
+  // (complete()) frees after the awaiter is done.
+  std::coroutine_handle<> complete_retained(op_id id, std::int64_t result,
+                                            std::uint32_t flags = 0) noexcept {
+    slot* s = lookup(id);
+    if (!s || s->state != slot_state::pending)
+      return {}; // abandoned: the terminal completion frees it; or stale
+    s->state = slot_state::completed;
+    s->retained = true;
+    s->result = result;
+    s->flags = flags;
+    return s->waiter;
+  }
+
+  // The awaiter is done with a completed slot (it took the result, or was destroyed): free
+  // it with its buffer, or, while the backend retains the buffer, keep both until the
+  // terminal completion.
+  void finish_slot(slot& s) noexcept {
+    VTR_ASSERT(s.state == slot_state::completed);
+    s.waiter = {};
+    if (s.retained) {
+      s.state = slot_state::abandoned;
+      return;
+    }
+    s.buffer.reset();
+    release(s);
+  }
+
   // The awaiter is gone; keep the slot (and its buffer) until the terminal completion.
   void abandon(slot& s) noexcept {
     VTR_ASSERT(s.state == slot_state::pending);
@@ -147,6 +187,7 @@ public:
     VTR_ASSERT(s.state != slot_state::free);
     VTR_ASSERT(s.buffer.empty());
     s.state = slot_state::free;
+    s.retained = false;
     s.payload = Payload{};
     if (++s.generation == 0)
       s.generation = 1;

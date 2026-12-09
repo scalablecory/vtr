@@ -72,7 +72,9 @@ concept byte_stream =
 //    the returned lease is empty. On error the lease comes back; part of it may have
 //    been sent (a stream that failed partway, such as io_uring's MSG_WAITALL send cut
 //    short by a reset or a cancel, cannot take bytes back), so after an error the
-//    stream's output is not resumable: close it.
+//    stream's output is not resumable: close it. A stream that still cannot reuse the
+//    bytes when it reports the error (a zero-copy send the kernel has not let go of)
+//    returns an empty lease and releases the bytes itself later.
 //    Waits while the stream cannot take another lease.
 template <class S>
 concept owned_write_stream =

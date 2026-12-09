@@ -15,6 +15,7 @@
 //   static io::result<bool> submit(backend_type&, slot&, const params_type&);
 //   static void cancel(backend_type&, slot&);         // must not resume coroutines
 //   static result_type finish(backend_type&, slot&);   // build result; move slot.buffer out
+//                                                      // (unless slot.retained: leave it)
 //   static result_type fail(io::error, vtr::lease&&); // result for an operation never started
 #pragma once
 
@@ -49,9 +50,9 @@ public:
       Ops::table(*backend_).abandon(*slot_);
     } else if (slot_->state == slot_state::completed) {
       // Completed, but the coroutine was destroyed before it resumed (a backend that
-      // defers the resumption): the result is dropped and the slot and buffer freed.
-      slot_->buffer.reset();
-      Ops::table(*backend_).release(*slot_);
+      // defers the resumption): the result is dropped and the slot and buffer freed (or
+      // kept until the terminal completion, while the backend retains the buffer).
+      Ops::table(*backend_).finish_slot(*slot_);
     }
   }
 
@@ -94,8 +95,7 @@ public:
       return Ops::fail(early_, std::move(buf_));
     VTR_ASSERT(slot_->state == slot_state::completed);
     result_type r = Ops::finish(*backend_, *slot_);
-    slot_->buffer.reset();
-    Ops::table(*backend_).release(*slot_);
+    Ops::table(*backend_).finish_slot(*slot_);
     slot_ = nullptr;
     return r;
   }

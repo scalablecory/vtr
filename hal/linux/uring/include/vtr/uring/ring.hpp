@@ -223,6 +223,9 @@ struct send_params {
   io::write_option o;
   bool shut;              // the stream's writes are shut down: fail with invalid_argument
   bool zero_copy = false; // owned whole-region sends as IORING_OP_SEND_ZC where available
+  // flush_and_shutdown_write: set to true once the send and shutdown are submitted (a
+  // failure before that leaves the stream writable). The stream outlives the submission.
+  bool* shut_on_submit = nullptr;
 };
 struct send_ops : transfer_ops {
   using params_type = send_params;

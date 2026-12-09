@@ -2,6 +2,14 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- A zero-copy send completes its caller at the send's own completion; the ring keeps the
+  lease until the kernel's notification (a send canceled while the peer does not read
+  no longer waits for it). After such a send fails, the caller's lease comes back empty.
+- A `flush_and_shutdown_write` that failed before it was submitted leaves the stream
+  writable (it refused writes from then on).
+
 ## 0.4.0 (2026-12-09, milestone M2)
 
 - Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds.

@@ -319,8 +319,13 @@ bool ring::reap() noexcept {
       continue;
     }
     if (s && s->payload.zero_copy) {
-      if (c.flags & IORING_CQE_F_MORE) { // the send's result; the buffer is still in use
+      if (c.flags & IORING_CQE_F_MORE) {
+        // The send's result: the caller resumes with it now (a send canceled while the
+        // peer does not read must not wait for an acknowledgement that never comes), and
+        // the slot keeps the buffer until the notification says the kernel is done.
         s->payload.link_res = c.res;
+        if (auto h = table_.complete_retained(id, c.res, c.flags))
+          h.resume();
         continue;
       }
       if (c.flags & IORING_CQE_F_NOTIF) // released: terminal, with the send's result
@@ -457,17 +462,24 @@ io::result<bool> submit_send(ring& r, ring::table_type::slot& s, const send_para
     (*sh)->len = SHUT_WR;
     s.payload.linked = true;
     s.payload.link_cqes = 1;
+    if (p.shut_on_submit)
+      *p.shut_on_submit = true;
   }
   return false;
 }
 
 // The send's result, then for a linked pair the shutdown's: the first failure wins, and a
 // short send (the shutdown canceled after it) is io_failure, as for send_all_ops.
+// A zero-copy send completed before its notification keeps its buffer in the slot (the
+// kernel may still read it): the caller gets an empty lease, on error too, and the slot
+// releases the buffer at the notification (the stream is not resumable after an error
+// anyway; io::owned_write_stream).
 transfer_ops::result_type finish_send(ring::table_type::slot& s) noexcept {
   if (!s.payload.linked) {
+    vtr::lease back = s.retained ? vtr::lease{} : std::move(s.buffer);
     if (s.result < 0)
-      return {std::unexpected(from_errno(static_cast<int>(-s.result))), std::move(s.buffer)};
-    return {static_cast<std::size_t>(s.result), std::move(s.buffer)};
+      return {std::unexpected(from_errno(static_cast<int>(-s.result))), std::move(back)};
+    return {static_cast<std::size_t>(s.result), std::move(back)};
   }
   const std::int64_t sent = s.payload.link_res;
   if (sent < 0)

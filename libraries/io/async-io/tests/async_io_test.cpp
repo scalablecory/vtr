@@ -71,6 +71,54 @@ TEST_CASE("async-io: abandoned slot keeps its buffer until terminal completion")
   CHECK_EQ(t.in_use(), 0u);
 }
 
+TEST_CASE("async-io: a retained completion resumes the waiter and keeps the buffer until the "
+          "terminal one") {
+  vtr::fixed_buffer_pool<64, 1> pool;
+  op_table<int, 1> t;
+  {
+    // The awaiter finishes first: the slot is parked, then freed by the terminal completion.
+    auto* s = t.allocate();
+    s->buffer = pool.try_acquire();
+    s->waiter = std::noop_coroutine();
+    const auto id = t.id_of(*s);
+    CHECK(t.complete_retained(id, 7) == s->waiter);
+    CHECK(s->state == slot_state::completed);
+    CHECK_EQ(s->result, 7);
+    t.finish_slot(*s); // the awaiter took its result
+    CHECK(s->state == slot_state::abandoned);
+    CHECK_EQ(pool.available(), 0u); // still the backend's
+    CHECK(!t.complete(id, 0));
+    CHECK_EQ(pool.available(), 1u);
+    CHECK_EQ(t.in_use(), 0u);
+  }
+  {
+    // The terminal completion first: the awaiter's finish_slot frees it all.
+    auto* s = t.allocate();
+    s->buffer = pool.try_acquire();
+    s->waiter = std::noop_coroutine();
+    const auto id = t.id_of(*s);
+    (void)t.complete_retained(id, 7);
+    CHECK(!t.complete(id, 0));
+    CHECK_EQ(pool.available(), 0u);
+    t.finish_slot(*s);
+    CHECK_EQ(pool.available(), 1u);
+    CHECK_EQ(t.in_use(), 0u);
+    CHECK_EQ(t.stats().stale_completions, 0u);
+  }
+  {
+    // Abandoned before its result: the retained completion resumes nothing.
+    auto* s = t.allocate();
+    s->buffer = pool.try_acquire();
+    const auto id = t.id_of(*s);
+    t.abandon(*s);
+    CHECK(!t.complete_retained(id, 7));
+    CHECK_EQ(pool.available(), 0u);
+    CHECK(!t.complete(id, 0));
+    CHECK_EQ(pool.available(), 1u);
+    CHECK_EQ(t.in_use(), 0u);
+  }
+}
+
 // A toy backend: operations complete when the test calls finish_all().
 namespace {
 struct toy_backend;
