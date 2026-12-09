@@ -12,18 +12,25 @@
 //
 // What it covers: every interleaving of the atomic operations with up to that many
 // preemptions (switching away from a thread that could go on), under sequential
-// consistency, for bounded scenarios. What it does not: schedules with more preemptions,
-// weaker orderings (a missing
-// acquire or fence is invisible here; the stress tests under TSan and the AArch64 runs of
-// phase 8 cover those), and unbounded loops (scenarios bound their retries).
+// consistency with `atomics`, and with `tso_atomics` under x86's total store order with
+// every store delayed as long as TSO lets it be: a store waits in its thread's buffer
+// until that thread's next fence, read-modify-write, seq_cst store or end, and the
+// thread's own loads see it meanwhile (so a missing store-load fence, as in a Dekker
+// handshake, is caught). What it does not: schedules with more preemptions, stores
+// drained part way (TSO allows any drain point; the latest is the one that breaks a
+// missing fence), the reorderings weaker models add (a missing acquire is invisible
+// here; the stress tests under TSan and the AArch64 runs cover those), and unbounded
+// loops (scenarios bound their retries).
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <semaphore>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -32,6 +39,20 @@ namespace model {
 class scheduler;
 inline scheduler* current = nullptr;
 inline thread_local int self = -1; // the model thread running here, -1 outside
+
+// The running thread's store buffer (tso_atomics): each entry is a store not yet in
+// memory, oldest first.
+struct pending_store {
+  void* where;
+  std::uint64_t bits;
+  void (*apply)(void* where, std::uint64_t bits);
+};
+inline thread_local std::vector<pending_store> store_buffer;
+inline void drain_stores() {
+  for (const auto& p : store_buffer)
+    p.apply(p.where, p.bits);
+  store_buffer.clear();
+}
 
 class scheduler {
 public:
@@ -68,6 +89,7 @@ public:
           self = static_cast<int>(i);
           threads_[i]->go.acquire();
           fns_[i]();
+          drain_stores(); // a thread's stores reach memory by its end
           threads_[i]->finished = true;
           back_.release();
         });
@@ -175,6 +197,64 @@ struct atomics {
   template <class T>
   using atomic = model::atomic<T>;
   static void fence() { around a; }
+};
+
+// Total store order (see the top): stores other than seq_cst wait in the thread's buffer;
+// loads see the thread's own newest buffered store of the variable, else memory;
+// exchange, compare-exchange, a seq_cst store and a fence drain the buffer first (x86's
+// locked instructions and MFENCE).
+template <class T>
+struct tso_atomic {
+  static_assert(sizeof(T) <= sizeof(std::uint64_t) && std::is_trivially_copyable_v<T>);
+  T v;
+  constexpr tso_atomic(T init = T{}) noexcept : v(init) {} // NOLINT: like std::atomic
+  T load(std::memory_order = std::memory_order_seq_cst) const {
+    around a;
+    for (auto it = store_buffer.rbegin(); it != store_buffer.rend(); ++it)
+      if (it->where == &v) {
+        T x;
+        std::memcpy(&x, &it->bits, sizeof(T));
+        return x;
+      }
+    return v;
+  }
+  void store(T x, std::memory_order mo = std::memory_order_seq_cst) {
+    around a;
+    if (mo == std::memory_order_seq_cst) {
+      drain_stores();
+      v = x;
+      return;
+    }
+    std::uint64_t bits = 0;
+    std::memcpy(&bits, &x, sizeof(T));
+    store_buffer.push_back(
+        {&v, bits, [](void* w, std::uint64_t b) { std::memcpy(w, &b, sizeof(T)); }});
+  }
+  T exchange(T x, std::memory_order = std::memory_order_seq_cst) {
+    around a;
+    drain_stores();
+    return std::exchange(v, x);
+  }
+  bool compare_exchange_weak(T& expected, T desired,
+                             std::memory_order = std::memory_order_seq_cst) {
+    around a;
+    drain_stores();
+    if (v == expected) {
+      v = desired;
+      return true;
+    }
+    expected = v;
+    return false;
+  }
+};
+
+struct tso_atomics {
+  template <class T>
+  using atomic = model::tso_atomic<T>;
+  static void fence() {
+    around a;
+    drain_stores();
+  }
 };
 
 } // namespace model

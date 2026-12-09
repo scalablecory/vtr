@@ -4,7 +4,10 @@
 #include "model.hpp"
 
 #include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <memory>
+#include <semaphore>
 #include <thread>
 #include <vector>
 #include <vtr/sync/rings.hpp>
@@ -138,6 +141,50 @@ TEST_CASE("sync rings (model): the wake flag loses no wakeup and rings once per 
   CHECK(runs < max_runs);
 }
 
+TEST_CASE("sync rings (model, TSO): the wake flag's fences keep a wakeup from being lost") {
+  // Under sequential consistency (above) the fences change nothing. Under x86's store
+  // order the consumer's "sleeping" store can wait in its store buffer while it looks at
+  // the ring and finds it empty, and the producer then reads "awake" after publishing: both
+  // fences forbid that, and removing either fails this test.
+  model::scheduler s;
+  bool violation = false;
+  const auto runs = s.explore(
+      [](model::scheduler& sch) {
+        struct state {
+          sync::spsc_ring<int, 4, model::tso_atomics> ring;
+          sync::wake_flag<model::tso_atomics> flag;
+          int rings = 0, got = 0;
+          bool slept = false;
+        };
+        auto st = std::make_shared<state>();
+        sch.spawn([st] {
+          int v = 1;
+          (void)st->ring.try_push(v);
+          if (st->flag.should_ring())
+            ++st->rings;
+        });
+        sch.spawn([st] {
+          auto take = [&](int&&) noexcept { ++st->got; };
+          if (st->ring.drain(take) == 0) {
+            st->flag.prepare_sleep();
+            if (st->ring.drain(take) == 0)
+              st->slept = true;
+            else
+              st->flag.awake();
+          }
+        });
+        return [st] {
+          if (st->slept && st->got == 0 && st->rings != 1)
+            return false; // asleep with a value waiting and no doorbell
+          return st->rings <= 1;
+        };
+      },
+      max_runs, &violation);
+  std::printf("wake flag (TSO): %llu interleavings\n", static_cast<unsigned long long>(runs));
+  CHECK(!violation);
+  CHECK(runs < max_runs);
+}
+
 // --- real threads --------------------------------------------------------------------------
 
 TEST_CASE("sync rings: a million values from one thread to another, in order") {
@@ -163,6 +210,66 @@ TEST_CASE("sync rings: a million values from one thread to another, in order") {
   producer.join();
   CHECK(ordered);
   CHECK(ring->empty());
+}
+
+TEST_CASE("sync rings: the wake flag loses no wakeup between two threads") {
+  // The protocol with real threads and a real doorbell, on the host and (linux-aarch64)
+  // under AArch64's weaker ordering. It does not prove the fences: on this x86 machine a
+  // fence-less flag lost no wakeup in 2 million aligned rounds (the store-load window is
+  // a few nanoseconds); the TSO model test above does, deterministically. The consumer
+  // really sleeps on a doorbell, and the producer pauses at random so it sleeps often. A
+  // lost wakeup is a sleep that ends by timeout with values waiting and no doorbell
+  // coming (a second, longer wait rules out a producer merely descheduled after its push).
+  constexpr std::uint32_t total = 50'000;
+  auto ring = std::make_unique<sync::spsc_ring<std::uint32_t, 64>>();
+  sync::wake_flag<> flag;
+  std::counting_semaphore<1 << 30> bell(0);
+  std::atomic<std::uint32_t> rings{0};
+  std::thread producer([&] {
+    std::uint64_t x = 0x9e3779b97f4a7c15ull;
+    for (std::uint32_t v = 0; v < total;) {
+      if (!ring->try_push(v)) {
+        std::this_thread::yield();
+        continue;
+      }
+      ++v;
+      if (flag.should_ring()) {
+        rings.fetch_add(1, std::memory_order_relaxed);
+        bell.release();
+      }
+      x ^= x << 13, x ^= x >> 7, x ^= x << 17;
+      for (std::uint64_t spin = x % 4096; spin; --spin) // lets the consumer fall asleep
+        std::atomic_signal_fence(std::memory_order_seq_cst);
+    }
+  });
+  std::uint32_t expect = 0, sleeps = 0, prepared = 0, lost = 0;
+  bool ordered = true;
+  auto take = [&] {
+    return ring->drain([&](std::uint32_t&& v) noexcept {
+      ordered &= v == expect;
+      ++expect;
+    });
+  };
+  while (expect < total) {
+    if (take())
+      continue;
+    flag.prepare_sleep();
+    ++prepared;
+    if (take()) { // the Dekker re-check: a value published before the flag was seen
+      flag.awake();
+      continue;
+    }
+    ++sleeps;
+    if (!bell.try_acquire_for(std::chrono::milliseconds(100)) && !ring->empty() &&
+        !bell.try_acquire_for(std::chrono::seconds(2)))
+      ++lost; // values waiting, the flag up, and no doorbell
+    flag.awake();
+  }
+  producer.join();
+  CHECK(ordered);
+  CHECK_EQ(lost, 0u);
+  CHECK(sleeps > 100);             // the test did put the consumer to sleep
+  CHECK(rings.load() <= prepared); // one doorbell per sleep at most
 }
 
 TEST_CASE("sync rings: four producers into one consumer, each in order, none lost") {
