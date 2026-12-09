@@ -5,6 +5,14 @@ Status: preview (0.3.0).
 Asynchronous synchronization for one core: `event`, `semaphore`, `mutex` (may be held across
 `co_await`) and bounded `channel<T, N>`, in `vtr/sync/sync.hpp`.
 
+Across cores (decision 0029), in `vtr/sync/rings.hpp`, which only multicore compositions
+include: `spsc_ring<T, N>` and `mpsc_ring<T, N>` (bounded, `try_push` failing when full,
+batched `drain`; values moved through, a lease included) and `wake_flag` (the consumer
+says it is about to sleep, a producer that sees it rings the consumer's doorbell: no lost
+wakeup, one doorbell per sleep). The header states each linearization point, memory
+ordering and progress guarantee; the atomics are a policy so the model checker can run
+the real code.
+
 Example: `examples/sync_example.cpp` (a producer and a consumer over a bounded channel).
 
 Untrusted input: none
@@ -39,9 +47,14 @@ Fixed limits: a `channel<T, N>` holds N values; waiters are intrusive (no limit,
 storage). No coroutines: waits are awaiters and take no frames.
 
 ## Known hazards
-- **Single core only.** No primitive here is safe across cores or from an interrupt
-  handler; they rely on the executor running one task at a time (phase 7 adds the
-  cross-core forms).
+- **Single core only (sync.hpp).** No primitive in sync.hpp is safe across cores or from
+  an interrupt handler; they rely on the executor running one task at a time. Across
+  cores use the rings.
+- **An mpsc producer preempted mid-push delays the consumer** at that cell (lock-free,
+  not wait-free; later values wait behind it, in order).
+- **The model checker is bounded**: up to 3 preemptions, sequentially consistent. The
+  orderings themselves are checked by the threaded tests under TSan (x86-64 only until
+  phase 8 runs AArch64).
 - **No deadlock detection.** A `mutex` may be held across suspension, so two tasks that
   take two mutexes in opposite orders, or a holder that waits on a task waiting for its
   mutex, wait forever; nothing reports it. Take mutexes in one order.
@@ -51,8 +64,9 @@ Header-only; unused primitives cost nothing.
 
 ## Not supported
 
-- Synchronization across cores or with interrupt handlers (single core; interrupts hand
-  off through `exec::interrupt_source`).
+- Awaiting across cores (the rings are polled and drained by their consumer; an awaitable
+  cross-core channel is not provided), and synchronization with interrupt handlers
+  (interrupts hand off through `exec::interrupt_source`).
 - Reader-writer locks, condition variables, unbounded channels.
 
 ## Verification
@@ -60,6 +74,16 @@ Header-only; unused primitives cost nothing.
 under simulation (identical trace hashes for a seed), mutex exclusion across suspensions,
 cancellation of event and semaphore waits, channel handoff against a barging sender and a
 barging receiver, and queued senders failing on cancel and close.
+
+`tests/rings_test.cpp` (`sync_rings_test`): the real ring and wake-flag code under the
+model checker in `tests/model.hpp` (every schedule with up to 3 preemptions: spsc three
+values into two cells, 199 schedules; mpsc two producers racing for two cells, 3836; the
+wake flag with two producers and a consumer going to sleep, 10754; each checks order,
+conservation and no lost wakeup). Each was shown able to fail: without the spsc full
+check, with the mpsc claim as a load and a store instead of a CAS (a value lost), and with
+a wake flag that never rings (a lost wakeup). Then real threads: a million values through
+an spsc ring and four producers through an mpsc ring, in order, none lost; under TSan
+(linux-tsan), where a relaxed instead of release publication is reported as a race.
 
 ## Benchmarks
 
@@ -71,3 +95,6 @@ machine is shared). Reproduce with `tools/bench/collect.py sync_bench`.
 |---|---|
 | channel try_send and try_receive | 5.2 |
 | semaphore try_acquire and release | 2.7 |
+
+The ring cases (spsc and mpsc in batches of 32 on one thread, spsc between two threads)
+are written; their timings wait for a quiet machine (phase 8's carried list).

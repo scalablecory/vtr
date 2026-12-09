@@ -2,6 +2,10 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased (phase 7)
+
+- `vtr/sync/rings.hpp` (decision 0029): `spsc_ring`, `mpsc_ring` and `wake_flag` for cross-core messages and targeted wakeups, with an atomics policy; `tests/model.hpp`, a preemption-bounded interleaving checker run over the real code.
+
 ## 0.3.0 (2026-12-08, milestone M1c)
 
 - Preview: meets the [M1c definition](../../../plan/milestones.md#m1c-definition) (M1, hardened).

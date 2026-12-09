@@ -1,0 +1,228 @@
+// The cross-core rings and the wake flag: every interleaving of small scenarios under the
+// model checker (tests/model.hpp, sequential consistency), then real threads at volume
+// (run under TSan in the linux-tsan preset, which checks the memory orderings).
+#include "model.hpp"
+
+#include <atomic>
+#include <memory>
+#include <thread>
+#include <vector>
+#include <vtr/sync/rings.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr;
+
+namespace {
+constexpr std::uint64_t max_runs = 2'000'000;
+} // namespace
+
+TEST_CASE("sync rings (model): spsc keeps order and loses nothing, in every interleaving") {
+  model::scheduler s;
+  bool violation = false;
+  const auto runs = s.explore(
+      [](model::scheduler& sch) {
+        struct state {
+          sync::spsc_ring<int, 2, model::atomics> ring;
+          std::vector<int> got;
+          int pushed = 0;
+        };
+        auto st = std::make_shared<state>();
+        sch.spawn([st] { // three values into two cells, each tried once
+          for (int v = 1; v <= 3; ++v)
+            if (st->ring.try_push(v))
+              ++st->pushed;
+        });
+        sch.spawn([st] { // two drains of at most one
+          for (int i = 0; i < 2; ++i)
+            st->ring.drain([&](int&& v) noexcept { st->got.push_back(v); }, 1);
+        });
+        return [st] {
+          st->ring.drain([&](int&& v) noexcept { st->got.push_back(v); });
+          if (static_cast<int>(st->got.size()) != st->pushed)
+            return false; // lost or duplicated
+          for (std::size_t i = 1; i < st->got.size(); ++i)
+            if (st->got[i] <= st->got[i - 1])
+              return false; // out of order
+          return true;
+        };
+      },
+      max_runs, &violation);
+  std::printf("spsc: %llu interleavings\n", static_cast<unsigned long long>(runs));
+  CHECK(!violation);
+  CHECK(runs < max_runs); // explored to the end
+}
+
+TEST_CASE("sync rings (model): mpsc keeps each producer's order and loses nothing") {
+  model::scheduler s;
+  bool violation = false;
+  const auto runs = s.explore(
+      [](model::scheduler& sch) {
+        struct state {
+          sync::mpsc_ring<int, 2, model::atomics> ring;
+          std::vector<int> got;
+          int pushed = 0;
+        };
+        auto st = std::make_shared<state>();
+        // Two producers race for two cells, three values: one finds it full unless the
+        // consumer has freed a cell. Producer 0 sends two, so its order is checked.
+        for (int p = 0; p < 2; ++p)
+          sch.spawn([st, p] {
+            for (int v = 1; v <= (p == 0 ? 2 : 1); ++v)
+              if (st->ring.try_push(10 * p + v))
+                ++st->pushed; // (model threads run one at a time)
+          });
+        sch.spawn([st] { st->ring.drain([&](int&& v) noexcept { st->got.push_back(v); }, 1); });
+        return [st] {
+          st->ring.drain([&](int&& v) noexcept { st->got.push_back(v); });
+          bool ok = static_cast<int>(st->got.size()) == st->pushed;
+          int last[3] = {0, 0, 0};
+          for (int v : st->got) {
+            ok &= v % 10 > last[v / 10]; // each producer's values in order
+            last[v / 10] = v % 10;
+          }
+          if (!ok) {
+            std::printf("  violation: pushed %d, got", st->pushed);
+            for (int v : st->got)
+              std::printf(" %d", v);
+            std::printf("\n");
+            std::fflush(stdout);
+          }
+          return ok;
+        };
+      },
+      max_runs, &violation);
+  std::printf("mpsc: %llu interleavings\n", static_cast<unsigned long long>(runs));
+  CHECK(!violation);
+  CHECK(runs < max_runs);
+}
+
+TEST_CASE("sync rings (model): the wake flag loses no wakeup and rings once per sleep") {
+  model::scheduler s;
+  bool violation = false;
+  const auto runs = s.explore(
+      [](model::scheduler& sch) {
+        struct state {
+          sync::mpsc_ring<int, 4, model::atomics> ring;
+          sync::wake_flag<model::atomics> flag;
+          int rings = 0, got = 0;
+          bool slept = false;
+        };
+        auto st = std::make_shared<state>();
+        for (int p = 0; p < 2; ++p)
+          sch.spawn([st, p] {
+            int v = p;
+            (void)st->ring.try_push(v);
+            if (st->flag.should_ring())
+              ++st->rings;
+          });
+        sch.spawn([st] { // the consumer's loop, once: drain, or get ready to sleep and look again
+          auto take = [&](int&&) noexcept { ++st->got; };
+          if (st->ring.drain(take) == 0) {
+            st->flag.prepare_sleep();
+            if (st->ring.drain(take) == 0)
+              st->slept = true; // it would block until its doorbell rings
+            else
+              st->flag.awake();
+          }
+        });
+        return [st] {
+          // Asleep with values waiting must mean a doorbell rang (exactly once for the sleep).
+          if (st->slept && st->got == 0 && st->rings != 1)
+            return false;
+          return st->rings <= 1;
+        };
+      },
+      max_runs, &violation);
+  std::printf("wake flag: %llu interleavings\n", static_cast<unsigned long long>(runs));
+  CHECK(!violation);
+  CHECK(runs < max_runs);
+}
+
+// --- real threads --------------------------------------------------------------------------
+
+TEST_CASE("sync rings: a million values from one thread to another, in order") {
+  constexpr std::uint64_t total = 1'000'000;
+  auto ring = std::make_unique<sync::spsc_ring<std::uint64_t, 1024>>();
+  std::thread producer([&] {
+    for (std::uint64_t v = 1; v <= total;) {
+      if (ring->try_push(v))
+        ++v;
+      else
+        std::this_thread::yield();
+    }
+  });
+  std::uint64_t expect = 1;
+  bool ordered = true;
+  while (expect <= total) {
+    if (ring->drain([&](std::uint64_t&& v) noexcept {
+          ordered &= v == expect;
+          ++expect;
+        }) == 0)
+      std::this_thread::yield();
+  }
+  producer.join();
+  CHECK(ordered);
+  CHECK(ring->empty());
+}
+
+TEST_CASE("sync rings: four producers into one consumer, each in order, none lost") {
+  constexpr std::uint64_t per = 200'000;
+  constexpr int producers = 4;
+  auto ring = std::make_unique<sync::mpsc_ring<std::uint64_t, 256>>();
+  std::vector<std::thread> ps;
+  for (int p = 0; p < producers; ++p)
+    ps.emplace_back([&, p] {
+      for (std::uint64_t i = 1; i <= per;) {
+        if (ring->try_push((static_cast<std::uint64_t>(p) << 32) | i))
+          ++i;
+        else
+          std::this_thread::yield();
+      }
+    });
+  std::uint64_t last[producers] = {};
+  std::uint64_t got = 0;
+  bool ordered = true;
+  while (got < per * producers) {
+    if (ring->drain([&](std::uint64_t&& v) noexcept {
+          const auto p = v >> 32, i = v & 0xffffffffu;
+          ordered &= i == last[p] + 1;
+          last[p] = i;
+          ++got;
+        }) == 0)
+      std::this_thread::yield();
+  }
+  for (auto& t : ps)
+    t.join();
+  CHECK(ordered);
+  CHECK(ring->empty());
+}
+
+TEST_CASE("sync rings: owned values move through and are destroyed with the ring") {
+  static int live = 0;
+  struct counted {
+    int v = 0;
+    explicit counted(int x) : v(x) { ++live; }
+    counted(counted&& o) noexcept : v(o.v) { ++live; }
+    ~counted() { --live; }
+  };
+  {
+    sync::spsc_ring<counted, 4> s;
+    sync::mpsc_ring<counted, 4> m;
+    for (int i = 0; i < 3; ++i) {
+      CHECK(s.try_push(counted(i)));
+      CHECK(m.try_push(counted(i)));
+    }
+    CHECK_EQ(live, 6);
+    s.drain([](counted&&) noexcept {}, 1);
+    CHECK_EQ(live, 5);
+  }
+  CHECK_EQ(live, 0); // what was left went with the rings
+  // Full rings refuse, and leave the value with the caller.
+  sync::spsc_ring<int, 2> full;
+  int v = 7;
+  CHECK(full.try_push(v));
+  CHECK(full.try_push(v));
+  CHECK(!full.try_push(v));
+  sync::mpsc_ring<int, 2> mfull;
+  CHECK(mfull.try_push(1) && mfull.try_push(2) && !mfull.try_push(3));
+}
