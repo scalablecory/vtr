@@ -34,14 +34,20 @@ alignment.
 
 ## Limits
 
-`exit_boot_attempts` (8) and `exit_boot_slack_descriptors` (32). A descriptor may cover at
-most 2^40 pages; one ending at or past 2^64 is malformed. `select_conventional` keeps N
-regions (the platform uses 32).
+`exit_boot_attempts` (8), `exit_boot_allocations` (8: map buffers before a map that keeps
+outgrowing them is a failure) and `exit_boot_slack_descriptors` (32). A descriptor may
+cover at most 2^40 pages; one ending at or past 2^64 is malformed, and two that share a
+page are refused (`overlaps`: the same memory would be given out twice; every pair is
+compared, once, at boot). `select_conventional` keeps N regions (the platform uses 32)
+between a floor and a ceiling (the platform's mappable RAM).
 
 ## Known hazards
 
-None known. `firmware_console` must not be used after ExitBootServices (the protocol is
-gone); nothing checks that.
+- `firmware_console` must not be used after ExitBootServices (the protocol is gone);
+  nothing checks that.
+- Unusable (type 8) and persistent memory count as RAM for `ram_end`, and runtime-services
+  or reserved ranges above both RAM and 4 GiB are not mapped by the x86-64 platform
+  (phase 7 review; phase 8's carried list: OVMF puts them below 4 GiB).
 
 ## Not supported
 
@@ -52,10 +58,12 @@ tables.
 ## Verification
 
 - `exit_boot_test`: the retry calls no pool service after a failure, a map that outgrows
-  its room then fails loudly, and the attempts are bounded.
+  its room then fails loudly, the attempts are bounded, and so are the buffers before the
+  first exit (a map outgrowing every one looped forever: phase 7 review).
 - `memory_map_test`: the end of RAM ignores MMIO, reserved and runtime-services ranges;
   each malformation is refused (descriptor size, partial descriptor, too many pages,
-  unaligned start, a range past 2^64); regions are cut at the floor and the largest kept;
+  unaligned start, a range past 2^64, overlapping descriptors); regions are cut at the
+  floor and the ceiling (RAM ending at 2^64 - 4 KiB is valid) and the largest kept;
   the firmware console converts newlines and non-ASCII and loses nothing across chunks.
 - `memory_map_fuzz`: arbitrary maps and descriptor sizes; checks that selection is
   ordered, above the floor and within the validated total.

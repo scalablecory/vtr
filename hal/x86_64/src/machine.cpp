@@ -243,7 +243,11 @@ void setup_paging(std::uint64_t ram_end, const image_layout& image) noexcept {
   cpu::wrmsr(ia32_efer, cpu::rdmsr(ia32_efer) | (1u << 11));
   for (std::uint64_t g = 0; g < 4; ++g)
     map_gib(g, g == 3);
-  for (std::uint64_t g = 4; g < (ram_end + (1ull << 30) - 1) >> 30; ++g)
+  // Whole GiBs up to the end of RAM, at most max_mapped_ram (no wrap: a map may describe
+  // RAM ending at 2^64).
+  const std::uint64_t mapped_end = ram_end < max_mapped_ram ? ram_end : max_mapped_ram;
+  const std::uint64_t gibs = (mapped_end >> 30) + ((mapped_end & ((1ull << 30) - 1)) != 0);
+  for (std::uint64_t g = 4; g < gibs; ++g)
     map_gib(g, false);
   // The image: text read-execute, rodata read-only; data and bss keep read-write,
   // no-execute. The null page and the stack guard are not mapped at all.

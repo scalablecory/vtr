@@ -22,18 +22,23 @@ struct tsc_scale {
     s.tsc_mult = ((hz / 1'000'000'000) << 32) + ((hz % 1'000'000'000) << 32) / 1'000'000'000;
     return s;
   }
+  // Both saturate at the largest tick or nanosecond: a deadline centuries ahead stays far
+  // ahead instead of wrapping into the past (an idle loop would then spin).
   [[nodiscard]] constexpr std::uint64_t to_ns(std::uint64_t t) const noexcept {
-    return static_cast<std::uint64_t>((static_cast<u128>(t) * ns_mult) >> 32);
+    return saturate((static_cast<u128>(t) * ns_mult) >> 32);
   }
   [[nodiscard]] constexpr std::uint64_t to_tsc(std::uint64_t ns) const noexcept {
-    return static_cast<std::uint64_t>((static_cast<u128>(ns) * tsc_mult) >> 32);
+    return saturate((static_cast<u128>(ns) * tsc_mult) >> 32);
+  }
+  static constexpr std::uint64_t saturate(u128 v) noexcept {
+    return v > ~std::uint64_t{0} ? ~std::uint64_t{0} : static_cast<std::uint64_t>(v);
   }
   // The first tick whose time (to_ns) is at or past `ns`, give or take a tick: a timer
   // armed for it never fires before a clock reading of `ns`. Both conversions truncate, so
   // to_tsc alone can name a tick that reads a little earlier.
   [[nodiscard]] constexpr std::uint64_t deadline_tick(std::uint64_t ns) const noexcept {
     std::uint64_t t = to_tsc(ns);
-    for (int i = 0; i < 8 && to_ns(t) < ns; ++i)
+    for (int i = 0; i < 8 && t != ~std::uint64_t{0} && to_ns(t) < ns; ++i)
       t += to_tsc(ns - to_ns(t)) + 1;
     return t;
   }

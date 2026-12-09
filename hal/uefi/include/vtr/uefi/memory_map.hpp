@@ -36,7 +36,8 @@ enum class map_error {
   partial_descriptor,   // size not a multiple of desc_size
   too_many_pages,       // a descriptor of more than 2^40 pages (4 EiB)
   unaligned,            // a physical start not on a 4 KiB boundary
-  wraps                 // a range past the end of the 64-bit address space
+  wraps,                // a range past the end of the 64-bit address space
+  overlaps              // two descriptors share pages (the same memory given out twice)
 };
 inline const char* describe(map_error e) noexcept {
   switch (e) {
@@ -47,6 +48,8 @@ inline const char* describe(map_error e) noexcept {
   case map_error::unaligned:
   case map_error::wraps:
     return "malformed UEFI memory descriptor";
+  case map_error::overlaps:
+    return "overlapping UEFI memory descriptors";
   }
   return "malformed UEFI memory map";
 }
@@ -96,14 +99,36 @@ inline std::expected<map_summary, map_error> validate(const memory_map& m) noexc
     if (ram && end > r->ram_end)
       r->ram_end = end;
   });
+  if (!r)
+    return r;
+  // No two descriptors may share a page: overlapping conventional ones would give the
+  // same memory out twice. Every pair (maps hold hundreds of descriptors at most; this
+  // runs once, at boot).
+  bool overlap = false;
+  std::uint64_t i = 0;
+  m.each([&](const memory_descriptor& a) {
+    const std::uint64_t a_end = a.physical_start + (a.pages << 12);
+    std::uint64_t j = 0;
+    m.each([&](const memory_descriptor& b) {
+      if (j++ <= i || overlap || a.pages == 0 || b.pages == 0)
+        return;
+      const std::uint64_t b_end = b.physical_start + (b.pages << 12);
+      if (a.physical_start < b_end && b.physical_start < a_end)
+        overlap = true;
+    });
+    ++i;
+  });
+  if (overlap)
+    return std::unexpected(map_error::overlaps);
   return r;
 }
 
 struct region {
   std::uint64_t start = 0, pages = 0;
 };
-// The largest N conventional regions at or above `floor` (the part of a region below it is
-// cut off), largest first; `unused` counts the regions that did not fit.
+// The largest N conventional regions at or above `floor` and below `ceiling` (the parts
+// outside are cut off: the ceiling is the memory the platform can map), largest first;
+// `unused` counts the regions that did not fit.
 template <std::size_t N>
 struct region_selection {
   region regions[N]{};
@@ -113,7 +138,8 @@ struct region_selection {
 // Call on a validated map (validate() returned a summary).
 template <std::size_t N>
 region_selection<N> select_conventional(const memory_map& m,
-                                        std::uint64_t floor = std::uint64_t{1} << 20) noexcept {
+                                        std::uint64_t floor = std::uint64_t{1} << 20,
+                                        std::uint64_t ceiling = ~std::uint64_t{0}) noexcept {
   static_assert(N > 0);
   region_selection<N> out;
   auto& r = out.regions;
@@ -121,8 +147,9 @@ region_selection<N> select_conventional(const memory_map& m,
     if (d.type != conventional || d.pages == 0)
       return;
     std::uint64_t start = d.physical_start;
-    const std::uint64_t end = d.physical_start + (d.pages << 12);
-    if (end <= floor)
+    std::uint64_t end = d.physical_start + (d.pages << 12);
+    end = end > (ceiling & ~std::uint64_t{0xfff}) ? (ceiling & ~std::uint64_t{0xfff}) : end;
+    if (end <= floor || end <= start)
       return;
     start = start < floor ? floor : start;
     const region x{start, (end - start) >> 12};

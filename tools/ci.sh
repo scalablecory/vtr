@@ -50,7 +50,8 @@ stage_packages() {
 
 stage_deps() {
   [ -f build/linux-gcc/vtr-manifest.json ] || cmake --preset linux-gcc >/dev/null
-  python3 tools/check-deps/check_deps.py build/linux-gcc
+  python3 tools/check-deps/check_deps.py --self-test &&
+    python3 tools/check-deps/check_deps.py build/linux-gcc
 }
 
 stage_compliance() {

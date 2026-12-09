@@ -16,6 +16,7 @@ struct fake_firmware {
   static constexpr std::uint64_t dsize = 48;
   std::uint64_t descriptors = 20, key = 1;
   unsigned exit_failures = 0, growth_after_failure = 0;
+  unsigned growth_per_allocation = 1; // descriptors each pool allocation adds
   bool exit_failed = false;
   unsigned pool_calls_after_failure = 0, allocations = 0, frees = 0;
   std::vector<std::vector<std::byte>> pool;
@@ -37,7 +38,7 @@ struct fake_firmware {
     if (exit_failed)
       ++pool_calls_after_failure;
     ++allocations;
-    ++descriptors; // the allocation itself splits a region
+    descriptors += growth_per_allocation; // the allocation itself splits a region
     ++key;
     pool.emplace_back(bytes);
     return pool.back().data();
@@ -99,4 +100,16 @@ TEST_CASE("exit-boot: ExitBootServices that never succeeds gives up after the bo
   const auto r = exit_boot_services(fw);
   CHECK(r.failure != nullptr);
   CHECK_EQ(fw.exit_failures, 1000u - exit_boot_attempts);
+}
+
+TEST_CASE("exit-boot: a map that outgrows every buffer before the exit gives up") {
+  // Phase 7 review: only the exits were bounded; a firmware adding more descriptors per
+  // allocation than the slack looped forever.
+  fake_firmware fw;
+  fw.growth_per_allocation = 100; // more than exit_boot_slack_descriptors
+  const auto r = exit_boot_services(fw);
+  CHECK(r.failure != nullptr);
+  CHECK(r.map == nullptr);
+  CHECK_EQ(fw.allocations, exit_boot_allocations);
+  CHECK_EQ(fw.frees, exit_boot_allocations); // every buffer given back
 }

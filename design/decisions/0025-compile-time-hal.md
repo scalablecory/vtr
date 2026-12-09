@@ -64,7 +64,11 @@ B.
   `<unistd.h>`, `<cpuid.h>`, ...) or use inline assembly. CPU instruction-set intrinsics
   (SIMD) are allowed in portable code when guarded by `#if` with a scalar fallback that
   the tests also run: they are ISA, not hardware APIs. Tests are exempt (fork-based death
-  tests use `<sys/wait.h>`).
+  tests use `<sys/wait.h>`). Amended 2026-12-09 (phase 7 review: a deny-list of headers
+  missed quoted includes, `<sched.h>`, `<x86intrin.h>` and every spelling of `asm` but
+  two): portable code includes by an allow-list (`vtr/` headers, the C++ standard
+  library, the SIMD headers), and `asm`, `__asm`, `__asm__` and `__builtin_ia32_`/`_arm_`
+  builtins are refused in any form; `check_deps.py --self-test` holds the spellings.
 - Unchanged: `uring` stays usable without the executor, `http` without the native stack
   (the named rules in `rules.json` keep their component names).
 

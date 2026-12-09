@@ -2,6 +2,7 @@
 """Check the library dependency rules (design/dependency-rules.md).
 
 usage: check_deps.py <build-dir>   (reads <build-dir>/vtr-manifest.json)
+       check_deps.py --self-test   (the OS and hardware spellings it must catch)
 """
 import json
 import os
@@ -12,10 +13,41 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 # Keep in step with VTR_LIBRARY_AREAS in cmake/vtr.cmake.
 LIBRARY_AREAS = ('core', 'io', 'net', 'platform', 'time')
 # OS and hardware interfaces (decision 0025): only hal/ and composition roots use them.
-HW_INCLUDE = re.compile(r'#\s*include\s*<(?:sys/|linux/|asm/|netinet/|arpa/|net/if|'
-                        r'unistd\.h|fcntl\.h|poll\.h|pthread\.h|signal\.h|termios\.h|'
-                        r'dlfcn\.h|cpuid\.h|x86gprintrin\.h|ia32intrin\.h)[^>]*>')
-HW_ASM = re.compile(r'\b(?:asm|__asm__)\s*(?:volatile|__volatile__)?\s*\(')
+# Portable code includes by an allow-list, not a deny-list (the phase 7 review found
+# spellings a deny-list missed: quoted includes, <sched.h>, <x86intrin.h>): vtr headers,
+# the C++ standard library (and the C library's <c...> forms), and the SIMD headers that
+# decision 0025 allows with a scalar fallback. Anything else is reported.
+STD_HEADERS = frozenset('''
+algorithm any array atomic barrier bit bitset charconv chrono compare complex concepts
+condition_variable coroutine deque exception execution expected filesystem flat_map
+flat_set format forward_list fstream functional future generator initializer_list iomanip
+ios iosfwd iostream istream iterator latch limits list locale map mdspan memory
+memory_resource mutex new numbers numeric optional ostream print queue random ranges ratio
+regex scoped_allocator semaphore set shared_mutex source_location span spanstream sstream
+stack stacktrace stdexcept stdfloat stop_token streambuf string string_view syncstream
+system_error thread tuple type_traits typeindex typeinfo unordered_map unordered_set utility
+valarray variant vector version
+cassert cctype cerrno cfenv cfloat cinttypes climits clocale cmath csetjmp csignal cstdarg
+cstddef cstdint cstdio cstdlib cstring ctime cuchar cwchar cwctype
+'''.split())
+SIMD_HEADERS = frozenset(('emmintrin.h', 'immintrin.h', 'arm_neon.h'))
+INCLUDE = re.compile(r'#\s*include\s*([<"])([^>"]+)[>"]')
+# Inline assembly in every spelling (asm, __asm, __asm__; with volatile, inline or goto;
+# split across lines), and the target builtins that are instructions in disguise.
+HW_ASM = re.compile(r'\b(?:asm|__asm|__asm__)\b|\b__builtin_ia32_\w+|\b__builtin_arm_\w+')
+
+
+def hw_use(line):
+    """The OS or hardware interface a line of portable code names, or None."""
+    code = line.split('//', 1)[0]
+    m = INCLUDE.search(code)
+    if m:
+        path = m.group(2)
+        if path.startswith('vtr/') or path in STD_HEADERS or path in SIMD_HEADERS:
+            return None
+        return m.group(0)
+    m = HW_ASM.search(code)
+    return m.group(0) if m else None
 
 
 def main(build):
@@ -47,10 +79,10 @@ def main(build):
                     for f in files:
                         path = os.path.join(dirpath, f)
                         for i, line in enumerate(open(path, errors='replace'), 1):
-                            m = HW_INCLUDE.search(line) or HW_ASM.search(line)
+                            m = hw_use(line)
                             if m:
                                 errors.append('%s:%d: %s outside hal/ (decision 0025)' %
-                                              (os.path.relpath(path, ROOT), i, m.group(0).strip()))
+                                              (os.path.relpath(path, ROOT), i, m.strip()))
 
     for name, e in libs.items():
         for d in e['deps']:
@@ -123,5 +155,27 @@ def main(build):
     return 1 if errors else 0
 
 
+def self_test():
+    """The spellings the phase 7 review found the old deny-list missing, and the controls
+    that must stay allowed. Run by `tools/ci.sh deps`."""
+    flagged = ['asm goto("jmp %l0" :::: out);', 'asm inline("nop");', '__asm volatile("rdtsc");',
+               '__asm__ __volatile__ goto("x" :::: l);', 'asm volatile',
+               '#include "sys/mman.h"', '#include <sched.h>', '#include <dirent.h>',
+               '#include <x86intrin.h>', 'v = __builtin_ia32_rdtsc();', '#include <sys/mman.h>',
+               '#  include <unistd.h>', '#include <linux/if_tun.h>']
+    allowed = ['#include <vtr/core/panic.hpp>', '#include <cstdint>', '#include <emmintrin.h>',
+               '#include <coroutine>', 'int x = 0; // asm in a comment', 'bool asmodeus = true;',
+               'const char* s = "__asm";']
+    bad = [s for s in flagged if not hw_use(s)] + [s for s in allowed if hw_use(s)]
+    # (A string literal holding `__asm` is flagged: rare, and a false alarm is safe.)
+    bad = [s for s in bad if s != 'const char* s = "__asm";']
+    for s in bad:
+        print('check-deps self-test: wrong verdict for %r' % s)
+    print('check-deps self-test: %s' % ('ok' if not bad else 'FAILED'))
+    return 1 if bad else 0
+
+
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--self-test']:
+        sys.exit(self_test())
     sys.exit(main(sys.argv[1]))

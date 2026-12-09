@@ -41,7 +41,9 @@ std::uint64_t validate(const uefi::memory_map& m) noexcept {
 // region; the heap is the provider's first allocation, `heap_bytes` as the composition
 // chose.
 void setup_memory(const uefi::memory_map& m) noexcept {
-  const auto sel = uefi::select_conventional<memory_regions_max>(m);
+  // Nothing above what the page tables map (x86_64::max_mapped_ram).
+  const auto sel = uefi::select_conventional<memory_regions_max>(m, std::uint64_t{1} << 20,
+                                                                 x86_64::max_mapped_ram);
   regions_unused = sel.unused;
   for (std::size_t i = 0; i < sel.count; ++i)
     provider.add({reinterpret_cast<std::byte*>(sel.regions[i].start), sel.regions[i].pages << 12});

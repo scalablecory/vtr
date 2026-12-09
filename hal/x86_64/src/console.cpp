@@ -22,13 +22,16 @@ void put(char c) noexcept {
   cpu::outb(com1, static_cast<std::uint8_t>(c));
 }
 
+// Formats into `out` (cap bytes; none with format(nullptr, 0), the size query), or to the
+// serial port when `serial`.
 struct sink {
   char* out;
   std::size_t cap;
+  bool serial = false;
   std::size_t len = 0;
   void operator()(char c) noexcept {
-    if (out) {
-      if (len + 1 < cap)
+    if (!serial) {
+      if (out && len + 1 < cap)
         out[len] = c;
     } else {
       if (c == '\n')
@@ -172,7 +175,7 @@ void write(const char* str) noexcept {
 void vprint(const char* fmt, va_list ap) noexcept {
   if (!serial_ready)
     serial_init();
-  sink s{nullptr, 0};
+  sink s{nullptr, 0, true};
   run(s, fmt, ap);
 }
 void print(const char* fmt, ...) noexcept {
@@ -184,7 +187,7 @@ void print(const char* fmt, ...) noexcept {
 std::size_t vformat(char* out, std::size_t n, const char* fmt, va_list ap) noexcept {
   sink s{out, n};
   run(s, fmt, ap);
-  if (n)
+  if (out && n)
     out[s.len < n ? s.len : n - 1] = '\0';
   return s.len < n ? s.len : (n ? n - 1 : 0);
 }

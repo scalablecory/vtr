@@ -96,8 +96,12 @@ struct image_layout {
 // page tables for the low 4 GiB and RAM up to `ram_end` (the top low GiB uncached), maps the
 // image's pages by `image`, unmaps the null page and the stack guard, and enables the
 // x2APIC. Panics if the CPU lacks 1 GiB pages, no-execute pages, the x2APIC or the
-// TSC-deadline timer.
+// TSC-deadline timer. RAM above max_mapped_ram is not mapped: the caller gives no memory
+// above it out (select_conventional's ceiling).
 void setup_cpu(std::uint64_t ram_end, const image_layout& image) noexcept;
+// The RAM the page tables can map: 8 TiB (16 of the 32 page-directory-pointer tables in
+// the pool; the rest are for 4 KiB splits and MMIO).
+inline constexpr std::uint64_t max_mapped_ram = std::uint64_t{8} << 40;
 // Lets [start, start + pages * 4 KiB) execute (firmware runtime-services code).
 void allow_execute(std::uint64_t start, std::uint64_t pages) noexcept;
 

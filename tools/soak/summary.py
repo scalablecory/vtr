@@ -44,7 +44,10 @@ def dumps(text):
     out = []
     for block in re.finditer(r'^vtr\.dump\n(.*?)^vtr\.uptime_ms (\d+)', text, re.S | re.M):
         vals = {}
-        for k, v, g in re.findall(r'^([a-z][\w.]*) (\d+)( gauge)?$', block.group(1), re.M):
+        # Telemetry text format 1: names of [a-z0-9_.] (an uppercase letter is written as
+        # `_`), so a name may start with a digit or `_`.
+        for k, v, g in re.findall(r'^([a-z0-9_][a-z0-9_.]*) (\d+)( gauge)?$', block.group(1),
+                                  re.M):
             vals[k] = int(v)
             if g:
                 GAUGES.add(k)

@@ -104,6 +104,37 @@ __attribute__((ms_abi)) status capture(simple_text_output*, const char16_t* s) {
 }
 } // namespace
 
+TEST_CASE("uefi: overlapping descriptors are refused (the same memory twice)") {
+  // Phase 7 review: both regions were selected and given to the provider.
+  map_builder b;
+  b.add(conventional, 16 * mib, 256).add(conventional, 16 * mib + 4096, 16);
+  const auto s = validate(b.map());
+  REQUIRE(!s.has_value());
+  CHECK(s.error() == map_error::overlaps);
+  map_builder c; // any types, and in either order
+  c.add(reserved, 32 * mib, 16).add(conventional, 32 * mib - 4096, 2);
+  CHECK(!validate(c.map()).has_value());
+  map_builder d; // adjacent is fine
+  d.add(conventional, 16 * mib, 256).add(loader_data, 16 * mib + 256 * 4096, 16);
+  CHECK(validate(d.map()).has_value());
+}
+
+TEST_CASE("uefi: regions are cut at the ceiling the platform can map") {
+  // Phase 7 review: RAM ending near 2^64 wrapped setup_paging's GiB count; regions above
+  // what is mapped must not be given out.
+  map_builder b;
+  b.add(conventional, 2 * gib, (4 * gib) >> 12)         // 2..6 GiB: cut at 5 GiB
+      .add(conventional, 8 * gib, 16)                   // above: dropped
+      .add(loader_data, ~std::uint64_t{0} - 0x1fff, 1); // RAM ending at 2^64 - 4 KiB
+  const auto s = validate(b.map());
+  REQUIRE(s.has_value());
+  CHECK_EQ(s->ram_end, ~std::uint64_t{0} - 0xfff);
+  const auto sel = select_conventional<4>(b.map(), mib, 5 * gib);
+  REQUIRE(sel.count == 1u);
+  CHECK_EQ(sel.regions[0].start, 2 * gib);
+  CHECK_EQ(sel.regions[0].pages, (3 * gib) >> 12);
+}
+
 TEST_CASE("uefi: the firmware console converts newlines and non-ASCII bytes") {
   simple_text_output out{nullptr, &capture};
   firmware_console c(&out);

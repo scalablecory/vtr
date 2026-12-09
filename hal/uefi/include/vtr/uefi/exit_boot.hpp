@@ -16,6 +16,9 @@ inline constexpr unsigned exit_boot_attempts = 8;
 // EFI_BOOT_SERVICES.ExitBootServices()), so the buffer cannot be replaced then: the slack
 // covers the descriptors the firmware adds meanwhile.
 inline constexpr unsigned exit_boot_slack_descriptors = 32;
+// Buffers allocated for the map before giving up: each is the reported size plus the slack,
+// so a firmware that still answers BUFFER_TOO_SMALL after this many is not converging.
+inline constexpr unsigned exit_boot_allocations = 8;
 
 struct exit_boot_result {
   const std::byte* map = nullptr; // the final memory map (nullptr on failure)
@@ -50,6 +53,11 @@ exit_boot_result exit_boot_services(Firmware& fw) noexcept {
       }
       if (buf)
         fw.free(buf);
+      buf = nullptr;
+      if (r.allocations >= exit_boot_allocations) {
+        r.failure = "the memory map kept outgrowing its buffer";
+        return r;
+      }
       cap = size + exit_boot_slack_descriptors * (dsize ? dsize : sizeof(uefi::memory_descriptor));
       buf = fw.allocate(cap);
       if (!buf) {

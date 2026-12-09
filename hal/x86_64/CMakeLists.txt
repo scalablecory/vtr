@@ -15,6 +15,9 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   vtr_library(NAME x86_64 KIND machine DEPS ${x86_64_deps} SOURCES src/entropy.cpp)
   vtr_test(NAME tsc_math_test SOURCES tests/tsc_math_test.cpp DEPS x86_64)
   vtr_test(NAME x86_64_entropy_test SOURCES tests/entropy_test.cpp DEPS x86_64 random)
+  # The formatter only: console.cpp's port I/O would fault in user mode, so a test that
+  # passes shows formatting never reached the port.
+  vtr_test(NAME x86_64_console_test SOURCES tests/console_test.cpp src/console.cpp DEPS x86_64)
   vtr_benchmark(NAME tsc_math_bench SOURCES benchmarks/tsc_math_bench.cpp DEPS x86_64)
   vtr_example(NAME x86_64_example SOURCES examples/entropy_example.cpp DEPS x86_64 RUN)
 endif()

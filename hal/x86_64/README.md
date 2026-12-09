@@ -41,7 +41,9 @@ After `setup_cpu` this owns the GDT, IDT and identity page tables, the x2APIC an
 timer, and the serial port. Page tables come from a fixed pool of 32 in `.bss`; `map_mmio`
 maps a range uncached: a GiB page of its own where nothing is mapped, or uncached 4 KiB
 pages inside memory already mapped write-back (the low GiBs, where OVMF's 32-bit PCI window
-starts), so MMIO does not rely on the firmware's MTRRs. Exhausting the pool panics. DMA is
+starts), so MMIO does not rely on the firmware's MTRRs. Exhausting the pool panics. RAM is
+mapped up to `max_mapped_ram` (8 TiB) and no further (the composition gives out no memory
+above it); a map describing RAM up to 2^64 no longer wraps the count of GiBs to map. DMA is
 identity mapped and assumed cache-coherent (`identity_dma::coherent`; true for x86-64 with
 virtio under QEMU; recorded for the hardware phases). Interrupt handlers do no work beyond
 acknowledging and marking an `interrupt_source`; the idle source wakes the executor, which
@@ -64,7 +66,11 @@ overflow`), then panics through the composition's `vtr_panic_handler`.
 - The IST stacks have no guard pages: an NMI or machine-check handler that overflows
   corrupts `.bss` silently. The handlers only print and panic.
 - `calibrate_tsc` without CPUID leaf 0x15 or KVM's clock relies on the firmware's `Stall`
-  accuracy.
+  accuracy, and ignores a failing `Stall`'s status (phase 8's carried list, with: a
+  hypervisor-published kvmclock shift of 64 or more, `msi_for_line` truncating x2APIC ids
+  above 255, `%h`/`%j` unsupported by the formatter, `map_mmio` panicking where the
+  `mmio_mapper` concept says nullptr, a zero-length MMIO map, and the ISR counters and
+  interrupt sink, which multicore bring-up must make per-core).
 
 ## Not supported
 
