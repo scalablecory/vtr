@@ -80,8 +80,11 @@ Organization (first, before the standalone releases fix package names and paths)
       and `memory_map_fuzz`, now refusing a range past 2^64, ConOut as a console); the
       platform is the composition root and keeps its public names. Every `kvm-x86_64`
       QEMU test and `m1_uefi` pass; the gates of `x86_64`, `uefi` and `x86_64-uefi` pass
-      (a platform's gate now runs its QEMU tests). Adversarial review pending with the
-      phase's other libraries.
+      (a platform's gate now runs its QEMU tests). Adversarial review 2026-12-09 (see the
+      review section below): overlapping map descriptors, the unbounded pre-exit resize,
+      paging's GiB count wrapping, TSC truncation, `format(nullptr, 0)` and the check-deps
+      bypasses fixed with tests; `partial: virtio never unmaps DMA; mmio_mapper's nullptr
+      contract unhonoured` (phase 8's carried list).
 - [x] Address-family-generic endpoints in the I/O concepts (`io/concepts.hpp` names
       `ipv4_endpoint` today, so IPv6 in phase 9 would change every backend): settled here,
       before the standalone releases fix the API. Done 2026-12-08 per decision 0026: the
@@ -177,7 +180,8 @@ Time
       NTP work is phase 13. Done 2026-12-09 but for ntpd, which with the matrix and the
       timings moved to phase 8's carried list (Claude's decision under the owner's
       delegation for that session: ntpd needs a root install, chrony already covers both
-      directions). The adversarial review runs with the phase's batch. (`libraries/net/ntp`, 0.1.0, on the
+      directions). Reviewed 2026-12-09: timer exhaustion (run() polled early, a query
+      waited unbounded) and leap-second replies fixed with tests (`no_timer`). (`libraries/net/ntp`, 0.1.0, on the
       merged `ntp-math` branch's `timebase` as that branch proposed: exact TAI time,
       formats from its fixed-point pieces, eras by `unwrap`): client and server with
       rate limiting and RATE kisses, `ntp_packet_fuzz`, simulated-clock tests
@@ -196,7 +200,9 @@ Time
       `reuse_port` (above). Decided under the delegation: batching stays one enter per
       loop pass (documented); multishot and provided buffers stay out on 6c's numbers;
       registered buffers, zero copy over a NIC and MSG_RING against the eventfd go to
-      phase 8's carried list as measurements for a quiet machine.
+      phase 8's carried list as measurements for a quiet machine. Zero copy is `partial: a
+      zero-copy send cannot be canceled while the peer does not read` (review 2026-12-09;
+      README hazard; off by default; the fix is on phase 8's carried list).
 - [x] One executor per core; bounded SPSC and MPSC cross-core queues; targeted wakeups.
       Done 2026-12-09 per decision 0029, hosted: `sync::spsc_ring`, `sync::mpsc_ring`,
       `sync::wake_flag` (`vtr/sync/rings.hpp`, included only by multicore compositions),
@@ -206,7 +212,10 @@ Time
       The M1 footprint gates forbid them in the single-core images; the executor itself is
       unchanged. Decided by Claude under the owner's delegation for this session: the
       native bring-up (APs, IPI doorbells) stays with phase 8's "Multicore startup on both
-      architectures", where the second architecture's is built too.
+      architectures", where the second architecture's is built too. Review 2026-12-09: the
+      doorbell's count is `rings()` (its comment had said the status); the example's pump
+      backs off when a wait fails (`untested`: no failure injection for the doorbell);
+      `untested: wake_flag's fences on real threads` (phase 8, with the AArch64 runs).
 - [x] `topology`: hosted discovery of CPUs, caches and NUMA nodes, with a single-node
       fallback. Done 2026-12-08: `topology` (portable model, placement queries, fuzzed
       sysfs parsers) and `topology-linux` (sysfs discovery, tested over fake trees and on
@@ -220,7 +229,10 @@ Time
       every byte back). Decided under the delegation: a library of its own (not in
       `allocators`), so single-core users do not depend on `sync`; spans do not rebalance
       (recorded hazard). Coroutine frames and pools on a multicore composition use it
-      when a composition needs them (none of today's does).
+      when a composition needs them (none of today's does). Review 2026-12-09: a remote
+      free past a deferred full batch wrote out of bounds, and the documented teardown
+      leaked a batch; batches are now lists through the freed blocks, teardown is rounds
+      of flush and collect, both with failing-first tests.
 - [x] HTTP: the client (x86-64 server-side fast paths, streaming bodies, trailers and
       retain/detach/forward landed in phase 6b; the AArch64 SIMD paths are in phase 8,
       with the architecture they need). Done 2026-12-09: `http::client` and
@@ -230,13 +242,22 @@ Time
       cut short, extra bytes ending reuse, a server that never answers (deadline), no
       buffer and a failing stream. An end of stream inside the head looped until this
       test found it. Fuzzed by `http_response_fuzz`. Not supported (README): pipelining,
-      100-continue, redirects, pooling.
+      100-continue, redirects, pooling. Review 2026-12-09, fixed with failing-first
+      tests: body bytes beyond a declared length were sent (request smuggling; the
+      server's streamed responses likewise), response `add_field` took framing fields
+      (splitting), chunked `finish()` failed on some sizes, long heads failed only at
+      sending, no whole-response deadline, a status-line read past its end.
 - [x] `examples/hosted-http-client`, and a reverse-proxy example that forwards body chunks
       without copying. Done 2026-12-09: both on io_uring, each with a hermetic
       `--self-test` run by ctest (`hosted_http_client_runs`: two requests on one
       connection; `reverse_proxy_runs`: a GET, a 100 KB upload and a 200 KB download
       through the proxy). The proxy forwards body pieces borrowed from the server's and
       the client's buffers (`write_borrowed`); small pieces are coalesced (one copy).
+      Review 2026-12-09: a body cut short upstream is now cut short downstream
+      (`response_stream::abort()`), fields named in Connection are dropped, a request
+      with more fields than it can forward is refused. `partial: a HEAD response's
+      Content-Length is not forwarded; only Content-Type of the response fields is`
+      (phase 8's carried list).
 - [ ] Release each M1-path library standalone (packages, versioned changelogs). They
       meet the M1c definition ([milestones.md](milestones.md#m1c-definition)) before
       release, and the reorganization and the multicore additions must keep it met:
@@ -253,7 +274,10 @@ Time
       teardown, fixed by counting producers out first (the doorbell header's rule).
       Decided under the delegation: a preemption-bounded checker written here rather than a
       third-party one (no decision record needed); weak-memory model checking is not done
-      (TSan on x86-64 now, AArch64 runs in phase 8).
+      (TSan on x86-64 now, AArch64 runs in phase 8). Review 2026-12-09: the checker ran
+      the plain code after an atomic in the same step, so publishing before writing the
+      value passed; it now schedules after each atomic too, and the review's mutant of
+      both rings fails it.
 - [x] Choose comparison systems and workloads, record baselines, and publish benchmarks
       against tuned alternatives with equivalent semantics. Done 2026-12-09 as far as a
       shared machine allows: decision 0030's systems and workloads, harnesses in
@@ -264,6 +288,19 @@ Time
       including where vtr loses (the parser, to both). Decided under the delegation: the
       published baselines (medians of 5 on a quiet machine, nginx installed) and
       profiling the parser move to phase 8's carried list.
+
+Adversarial review (2026-12-09): four fresh-context reviews of what the phase added (I/O
+and TCP and uring; HTTP; multicore, core-cache and NTP; telemetry, topology and the HAL),
+each reading the code in full and proving findings with repros. Confirmed and fixed, each
+with a test that fails without the fix: HTTP request smuggling and response splitting,
+three more HTTP framing bugs and two client limits, a core-cache out-of-bounds write and
+teardown leak, ntp's timer-exhaustion and leap-second faults, the model checker's blind
+spot, overlapping memory-map descriptors, an unbounded firmware loop, paging and TSC
+arithmetic at the limits, the console's null buffer, and 11 of 11 check-deps bypasses.
+The I/O review found the FIN, write-option and protocol-hook work sound. Not fixed here
+and carried to phase 8 (decided by Claude under the owner's delegation: open items go to
+the next wave): the zero-copy cancellation hazard (opt-in), the reverse proxy's HEAD
+length and response fields, and the hazards and plausible findings listed there.
 
 Decisions to close: multicore scheduling; shared-state and reclamation policy; locality
 policy (first cut); heap topology; benchmark commitments; repository areas and the

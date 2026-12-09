@@ -21,6 +21,42 @@ the owner's delegation of decisions for that session)
       zero-copy send over a real NIC (loopback measured 120 times slower), and
       `IORING_OP_MSG_RING` against the eventfd doorbell for cross-core wakeups.
 
+From the phase 7 adversarial review (2026-12-09; repros in the review reports, findings
+not fixed in phase 7):
+- [ ] `uring`: a zero-copy send cannot be canceled while the peer does not read (the slot
+      waits for the notification): complete the caller at the first completion and keep
+      the lease in the ring until the notification. A failed `flush_and_shutdown_write`
+      shuts the stream even when nothing was submitted (netstack's leaves it writable).
+- [ ] `http`: the reverse proxy forwards a HEAD response's Content-Length and the end-to-end
+      response fields (only Content-Type today), with the server's declared-length
+      accounting for HEAD; the server refuses a status outside 100 to 599 and the client
+      a response status likewise; an RFC 9112 matrix scope for the client and the
+      intermediary (6.3 recipient rows, 1xx); chunked `write_borrowed` in one send instead
+      of three; the head formatted once instead of twice.
+- [ ] `virtio` unmaps each DMA mapping after its transfer (an IOMMU or bounce mapper leaks
+      one per transfer); `map_mmio` returns nullptr as the `mmio_mapper` concept says, and
+      `pci_transport` checks it; a zero-length MMIO map is refused.
+- [ ] x86-64 and UEFI: runtime-services and reserved ranges above both RAM and 4 GiB are
+      mapped (ResetSystem, the RSDP); unusable (type 8) and persistent memory are not
+      counted as RAM; `calibrate_tsc` checks `Stall`'s status; a kvmclock shift of 64 or
+      more is refused; `msi_for_line` takes x2APIC ids above 255; the formatter's `%h`,
+      `%hh` and `%j`; the ISR counters and interrupt sink made per-core for multicore
+      bring-up; `cpu_entropy` caches its CPUID probe.
+- [ ] `topology-linux`: NUMA node ids of 64 and up are counted when skipped (or read from
+      `node/online`); a missing `core_id` no longer collides with another CPU's.
+- [ ] `telemetry`: a high-water-mark kind, so `accumulate` does not sum marks.
+- [ ] `sync`: a threaded test of `wake_flag`'s lost-wakeup protocol (its fences are
+      untested), run on AArch64 too; cache-line padding of mpsc cells, core-cache's caches
+      and the multicore example's per-core counters, measured.
+- [ ] `ntp`: a server clock stepping backwards silences its known clients (the rate
+      table's times); RATE backoff applies one round late; a canceled receive counts as a
+      timeout; replies to a broadcast or multicast source are refused; the fuzz target's
+      static state is reset per input; `interop_test.py` reports a skip as skipped, not
+      passed (ctest SKIP_RETURN_CODE).
+- [ ] `tcp`: `push_now_` cleared when the end of the data is reached by a probe or an ACK
+      past a rewound `snd_nxt_`; a FIN that cannot ride is not sent alone outside the
+      window.
+
 - [ ] AArch64 on the QEMU `virt` machine: boot, device tree, GIC, generic timer, VirtIO.
       Attention to weak memory ordering and page-size variation.
 - [ ] `arch-x86`, `arch-arm` and `device-tree` factored out of what phases 3 and 8 wrote.
