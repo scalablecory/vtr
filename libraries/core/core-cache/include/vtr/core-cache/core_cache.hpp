@@ -5,15 +5,19 @@
 // 4 KiB (powers of two) from its own span: allocation and a free of its own memory touch
 // only its free lists (no atomics, no locks). A block's owner is the span it lies in.
 //
-// A free of memory another core owns goes into a per-destination batch of `Batch`
-// pointers; a full batch (or flush(), at the loop's idle point) goes to the owner through
-// its remote-return mpsc_ring, and the owner frees the pointers locally in collect() (also
-// at its idle point). A batch the owner's ring has no room for stays with the sender and
-// goes at the next flush: delayed, never lost or freed in place.
+// A free of memory another core owns goes into a per-destination batch, a list threaded
+// through the freed blocks' own payloads (so a batch needs no storage and cannot
+// overflow); at `Batch` blocks (or flush(), at the loop's idle point) it goes to the owner
+// through its remote-return mpsc_ring, and the owner frees the blocks locally in collect()
+// (also at its idle point). A batch the owner's ring has no room for stays with the sender,
+// growing with later frees, and goes at the next send: delayed, never lost or freed in
+// place.
 //
-// Teardown order: stop every producer of frees, flush every cache, collect on every core
-// until nothing comes, then drop the heaps (an executor that has stopped must never be
-// the destination of a free).
+// Teardown order: stop every producer of frees, then on every core flush and collect,
+// round after round, until every flush returns true and a round collects nothing (one
+// flush then one collect is not enough: a flush refused by a full ring has to be repeated
+// after the owner collects); then drop the heaps (an executor that has stopped must never
+// be the destination of a free).
 //
 // Each block has a 16-byte header (its class, and a tag that catches a double free or a
 // foreign pointer, which panic). Requests over 4 KiB, or past the span, fail (nullptr,
@@ -53,8 +57,10 @@ template <std::size_t Cores, std::size_t Batch = 32, std::size_t Ring = 16,
 class core_heaps {
   static_assert(Cores >= 1 && Batch >= 1);
 
+  // The blocks linked through the first word of their payloads (written by the sender
+  // before the ring's release, read by the owner after its acquire).
   struct batch {
-    std::array<void*, Batch> ptrs{};
+    std::byte* head = nullptr;
     std::size_t n = 0;
   };
   struct block_header {
@@ -64,7 +70,8 @@ class core_heaps {
     std::uint64_t pad;
   };
   static_assert(sizeof(block_header) == header);
-  static constexpr std::uint32_t live_tag = 0xC0DEB10C, free_tag = 0xF4EEB10C;
+  static constexpr std::uint32_t live_tag = 0xC0DEB10C, free_tag = 0xF4EEB10C,
+                                 transit_tag = 0x7A4EB10C;
 
 public:
   class cache {
@@ -109,10 +116,16 @@ public:
         return;
       }
       ++stats_.remote_frees;
+      // In transit from here: a second free of it panics now, not as a cycle in the list.
+      auto* h = reinterpret_cast<block_header*>(static_cast<std::byte*>(p) - header);
+      VTR_ASSERT(h->tag == live_tag && h->owner == owner); // double free, or not a block
+      h->tag = transit_tag;
       batch& b = outgoing_[owner];
-      b.ptrs[b.n++] = p;
-      if (b.n == Batch)
-        (void)send(owner);
+      auto* block = static_cast<std::byte*>(p);
+      *reinterpret_cast<std::byte**>(block) = b.head;
+      b.head = block;
+      if (++b.n >= Batch)
+        (void)send(owner); // refused (the ring full): the batch keeps growing until sent
     }
 
     // Sends every non-empty batch to its owner: at the loop's idle point and at teardown.
@@ -130,8 +143,11 @@ public:
     std::size_t collect() noexcept {
       std::size_t freed = 0;
       set_->returns_[index_].drain([&](batch&& b) noexcept {
-        for (std::size_t i = 0; i < b.n; ++i)
-          free_local(b.ptrs[i]);
+        for (std::byte* p = b.head; p;) {
+          std::byte* next = *reinterpret_cast<std::byte**>(p);
+          free_local(p);
+          p = next;
+        }
         freed += b.n;
       });
       stats_.collected += freed;
@@ -143,10 +159,11 @@ public:
 
   private:
     friend class core_heaps;
+    // A block freed here (tag live) or returned by another core (tag in transit).
     void free_local(void* p) noexcept {
       auto* b = static_cast<std::byte*>(p) - header;
       auto* h = reinterpret_cast<block_header*>(b);
-      VTR_ASSERT(h->tag == live_tag && h->owner == index_ &&
+      VTR_ASSERT((h->tag == live_tag || h->tag == transit_tag) && h->owner == index_ &&
                  h->cls < classes); // double free, or not ours
       h->tag = free_tag;
       stats_.live_bytes -= class_bytes(h->cls);
@@ -160,7 +177,7 @@ public:
         return false;
       }
       ++stats_.batches_sent;
-      b.n = 0;
+      b = {};
       return true;
     }
 

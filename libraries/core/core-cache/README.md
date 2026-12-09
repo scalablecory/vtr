@@ -29,16 +29,19 @@ core. Nothing is allocated beyond the region; the rings and batches are inline.
 - Size classes 16 to 4096 bytes; larger or over-aligned requests fail (`refused`).
 - A core's span is `region / Cores` bytes, carved in class-sized steps and never given
   to another core: a core that frees much memory to one class cannot reuse it for another.
-- `Batch` pointers per destination (default 32), `Ring` batches per owner's return ring
-  (default 16); a 16-byte header per block.
+- A batch is sent at `Batch` blocks per destination (default 32), linked through the
+  blocks' payloads; `Ring` batches per owner's return ring (default 16); a 16-byte
+  header per block. A block freed twice panics, by its own core or by another.
 - No coroutines, no frames.
 
 ## Known hazards
-- **Teardown order**: stop every producer of frees, `flush()` every cache, `collect()` on
-  every core until nothing comes, then drop the heaps. A cache that has stopped must never
-  be the destination of a free.
-- **A full return ring delays reclamation**: the batch stays with its sender until a
-  later `flush()`; a core that never flushes keeps other cores' memory.
+- **Teardown order**: stop every producer of frees, then on every core `flush()` and
+  `collect()`, round after round, until every flush returns true and a round collects
+  nothing (a flush refused by a full ring must be repeated after its owner collects);
+  then drop the heaps. A cache that has stopped must never be the destination of a free.
+- **A full return ring delays reclamation**: the batch stays with its sender, growing
+  with later frees (it is a list through the freed blocks, so it cannot overflow), until
+  a later send; a core that never flushes keeps other cores' memory.
 - **Spans do not rebalance**: one core's span can run out while another's is idle.
 
 ## Not supported

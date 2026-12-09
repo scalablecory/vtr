@@ -56,16 +56,19 @@ TEST_CASE("core-cache: a core's span runs out; its frees make room again") {
 }
 
 TEST_CASE("core-cache: a double free, or a pointer from outside, panics") {
-  for (int which = 0; which < 2; ++which) {
+  for (int which = 0; which < 3; ++which) {
     const pid_t pid = ::fork();
     REQUIRE(pid >= 0);
     if (pid == 0) {
       auto r = std::make_unique<region<1 << 12>>();
-      core_cache::core_heaps<1> h(r->span());
+      core_cache::core_heaps<2> h(r->span());
       void* p = h.on(0).allocate(32);
       if (which == 0) {
         h.on(0).deallocate(p);
         h.on(0).deallocate(p); // twice
+      } else if (which == 2) {
+        h.on(1).deallocate(p);
+        h.on(1).deallocate(p); // twice by another core: caught before it is batched again
       } else {
         static std::byte outside[64];
         h.on(0).deallocate(outside + 16);
@@ -116,6 +119,37 @@ TEST_CASE("core-cache: with the owner's ring full a batch waits with its sender,
   CHECK(b.flush());
   CHECK_EQ(a.collect(), 1u);
   CHECK_EQ(a.stats().live_bytes, 0u);
+}
+
+TEST_CASE("core-cache: frees past a deferred full batch grow it; teardown rounds return all") {
+  // Phase 7 review: the batch was an array of Batch pointers, and a free past a full
+  // deferred one wrote beyond it (into its count).
+  auto r = std::make_unique<region<1 << 16>>();
+  core_cache::core_heaps<2, 2, 2> h(r->span()); // batches of two, rings of two
+  auto& a = h.on(0);
+  auto& b = h.on(1);
+  std::vector<void*> blocks;
+  for (int i = 0; i < 12; ++i)
+    blocks.push_back(a.allocate(16));
+  for (void* p : blocks)
+    b.deallocate(p); // two batches fill the ring; the other 8 wait in one growing batch
+  CHECK_EQ(b.stats().batches_sent, 2u);
+  // One flush and one collect, as the old teardown text had it, leave blocks behind.
+  (void)b.flush();
+  CHECK_EQ(a.collect(), 4u);
+  CHECK(a.stats().live_bytes != 0u);
+  // The documented teardown: rounds of flush and collect until all flushes succeed and a
+  // round collects nothing.
+  for (int round = 0; round < 8; ++round) {
+    const bool fa = a.flush();
+    const bool fb = b.flush();
+    const bool flushed = fa && fb;
+    const std::size_t got = a.collect() + b.collect();
+    if (flushed && got == 0)
+      break;
+  }
+  CHECK_EQ(a.stats().live_bytes, 0u);
+  CHECK_EQ(a.stats().collected, 12u);
 }
 
 TEST_CASE("core-cache: four threads allocate, pass blocks around and free them; all come back") {
