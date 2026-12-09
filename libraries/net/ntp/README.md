@@ -15,9 +15,13 @@ pieces (`to_binary_fixed<32>` and `<16>`), as the `ntp-math` branch arranged.
   random nonce (`client_config::seed`, no default) and accepts only a mode-4 reply from
   that server echoing it; replies are judged sans I/O by `judge_reply` (RFC 4330 5: kiss-
   o'-death codes, leap 3 or stratum 16 as unsynchronized, zero or backwards timestamps,
-  root delay or dispersion of 16 s or more refused). Up to `attempts` tries of `timeout`.
+  root delay or dispersion of 16 s or more refused; a timestamp in the last second of a
+  day that announces an inserted second, which may be 23:59:60 sent as 23:59:59, is
+  dropped and asked again). Up to `attempts` tries of `timeout`, each deadline armed
+  before its request is sent (when it cannot be, the query ends with `no_timer`).
   `run(server, on_sample, ctx, stop)` polls every `poll_interval`, never under 15 s (RFC
-  4330 10); RATE doubles the interval up to `max_poll_interval`; DENY and RSTR end it. The
+  4330 10); RATE doubles the interval up to `max_poll_interval`; DENY and RSTR end it, and
+  so does a pause that cannot be timed (`no_timer`) rather than polling early. The
   client never sets a clock: it reports `sample`s (offset, delay, the server's time,
   stratum, leap indicator).
 - **Server** (`ntp::server` on a socket; its sans-I/O core `ntp::responder`): answers
@@ -74,7 +78,10 @@ a symmetric path exactly; with jitter, within half the delay over five seeds), n
 address and with a wrong nonce ignored, a RATE kiss ending a query, `run()` held to 15 s,
 ended by DENY, backing off on RATE (sends at 0, 16, 48, 112 s), and an unsynchronized
 server refused. The nonce check and the 15 s floor were each removed and their tests
-failed. Interoperability: `ntp_interop_chrony` (examples/sntp-tool) in a network
+failed. From the phase 7 review (2026-12-09), each failing before its fix: with the timer
+heap full, `run()` ends with `no_timer` (it had polled back to back, then hung) and a query
+sends nothing (it had waited unbounded); a reply stamped in an announced leap second is
+not used (it was a second off). Interoperability: `ntp_interop_chrony` (examples/sntp-tool) in a network
 namespace, chronyd 4.5 as server to our client and as client (`chronyd -Q`) to our server.
 
 ## Benchmarks

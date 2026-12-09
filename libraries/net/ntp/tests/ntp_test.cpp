@@ -605,3 +605,54 @@ TEST_CASE("ntp: an unsynchronized server's time is not used") {
   REQUIRE(f.run(one_query(f, &r)));
   CHECK(!r && r.error() == ntp::query_error::unsynchronized);
 }
+
+// Phase 7 review findings (2026-12-09), each failing before its fix.
+namespace {
+// Holds one of the executor's 16 timers (another subsystem's).
+task<void> hog(sim_fixture& f) {
+  (void)co_await f.ex.sleep_for(time::seconds(100000), f.stop.token());
+}
+} // namespace
+
+TEST_CASE("ntp: with the timer heap full, run() ends (no_timer) instead of polling early") {
+  sim_fixture f;
+  auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
+  REQUIRE(ss.has_value());
+  f.ex.spawn(serve(f, *ss));
+  for (int i = 0; i < 15; ++i) // run_client's cancel_after takes the 16th
+    f.ex.spawn(hog(f));
+  run_result r;
+  REQUIRE(f.run(run_client(f, &r, time::seconds(100))));
+  CHECK(r.end == ntp::query_error::no_timer);
+  CHECK(r.sent_at.size() <= 1u); // was 8 samples within 2 ms, then a hang
+  CHECK(f.cstats.timer_failures >= 1u);
+}
+
+TEST_CASE("ntp: a query whose deadline cannot be armed sends nothing and ends") {
+  sim_fixture f;
+  for (int i = 0; i < 16; ++i)
+    f.ex.spawn(hog(f));
+  std::expected<ntp::sample, ntp::query_error> r;
+  REQUIRE(f.run(one_query(f, &r), time::seconds(60))); // was unbounded
+  CHECK(!r && r.error() == ntp::query_error::no_timer);
+  CHECK_EQ(f.cstats.sent, 0u);
+}
+
+TEST_CASE("ntp: a reply stamped in an announced leap second is not used") {
+  // Client and server agree exactly; the exchange is during 2016-12-31 23:59:60 UTC, which
+  // the server stamps 23:59:59: decoded, it is a second early.
+  const instant leap = tai(2016, 12, 31, 86399) + duration::seconds(1);
+  const instant t1 = leap + duration::ratio(1, 10);
+  const instant t2 = t1 + duration::ratio(1, 100), t4 = t2 + duration::ratio(1, 100);
+  const ntp::timestamp nonce{1, 2};
+  ntp::packet r = reply_to(nonce, t2, t2);
+  r.leap = 1;
+  CHECK(ntp::judge_reply(r, nonce, t1, t4, leaps).what == ntp::verdict::ignore);
+  // The same second without the announcement, and the second before it, are used.
+  r.leap = 0;
+  CHECK(ntp::judge_reply(r, nonce, t1, t4, leaps).what == ntp::verdict::accepted);
+  const instant earlier = tai(2016, 12, 31, 86398);
+  ntp::packet e = reply_to(nonce, earlier, earlier);
+  e.leap = 1;
+  CHECK(ntp::judge_reply(e, nonce, earlier, earlier, leaps).what == ntp::verdict::accepted);
+}

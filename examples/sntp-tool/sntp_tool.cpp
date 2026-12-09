@@ -66,6 +66,8 @@ const char* why(ntp::query_error e) {
     return "socket error";
   case ntp::query_error::canceled:
     return "canceled";
+  case ntp::query_error::no_timer:
+    return "no timer";
   }
   return "?";
 }

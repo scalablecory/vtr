@@ -221,6 +221,7 @@ enum class query_error : std::uint8_t {
   no_buffer,      // the pool was empty for every attempt
   io,             // the socket failed for every attempt
   canceled,
+  no_timer, // a deadline or pause could not be armed (the timer heap full): nothing sent
 };
 
 struct client_stats {
@@ -255,6 +256,11 @@ constexpr verdict judge_reply(const packet& r, timestamp nonce, instant t1, inst
     return v;
   }
   if (r.transmit.zero() || r.receive.zero())
+    return v;
+  // During an inserted leap second (announced by leap 1) the server sends 23:59:59 twice
+  // (RFC 5905 has no 23:59:60): a timestamp in that second is one of two instants a second
+  // apart, so the reply is dropped and the next attempt asks again.
+  if (r.leap == 1 && (r.receive.seconds % 86400 == 86399 || r.transmit.seconds % 86400 == 86399))
     return v;
   // RFC 5905 MAXDISP: a root delay or dispersion of 16 s or more is no time to use.
   if (r.root_delay >= (16u << 16) || r.root_dispersion >= (16u << 16))
@@ -297,11 +303,19 @@ public:
       const time::instant until = timers_->now() + cfg_->timeout;
       if (!leaps_->to_utc(clock_->tai_now()))
         co_return std::unexpected(query_error::no_time);
+      // The attempt's deadline first: without it nothing would bound the receive, so
+      // nothing is sent (attempts x timeout bounds a query, or it ends here).
+      io::linked_cancel_source src(stop);
+      typename Timers::deadline dl(*timers_, src.source(), until);
+      if (!dl.active()) {
+        ++stats_->timer_failures;
+        co_return std::unexpected(query_error::no_timer);
+      }
       vtr::lease out = pool_->try_acquire();
       if (out.empty()) { // not a timeout: the attempt's time is waited out, not spun on
         ++stats_->no_buffer;
         last = query_error::no_buffer;
-        co_await wait_out(until, stop);
+        co_await wait_out(until, src.token());
         continue;
       }
       packet rq;
@@ -315,11 +329,11 @@ public:
       if (!sent.status) {
         ++stats_->socket_errors;
         last = query_error::io;
-        co_await wait_out(until, stop);
+        co_await wait_out(until, src.token());
         continue;
       }
       ++stats_->sent;
-      auto r = co_await receive(server, nonce, t1, until, stop);
+      auto r = co_await receive(server, nonce, t1, until, src.token());
       if (r.what == verdict::accepted) {
         ++stats_->accepted;
         co_return r.s;
@@ -346,7 +360,9 @@ public:
   // Queries `server` every poll interval (at least 15 s) until stopped or refused: each
   // sample goes to `on_sample`. RATE doubles the interval (up to max_poll_interval); DENY
   // and RSTR end it (the server must not be asked again); other failures retry at the
-  // next interval. Returns why it ended.
+  // next interval. A pause between queries that cannot be timed (the timer heap full)
+  // ends it with no_timer: querying again at once would break the 15 s floor. Returns why
+  // it ended.
   vtr::task<query_error> run(endpoint server, void (*on_sample)(void* ctx, const sample&) noexcept,
                              void* ctx, io::cancel_token stop) {
     time::duration interval =
@@ -357,7 +373,7 @@ public:
       if (r) {
         on_sample(ctx, *r);
       } else if (r.error() == query_error::kiss_deny || r.error() == query_error::kiss_restrict ||
-                 r.error() == query_error::canceled) {
+                 r.error() == query_error::canceled || r.error() == query_error::no_timer) {
         co_return r.error();
       } else if (r.error() == query_error::kiss_rate) {
         interval = interval * 2 > cfg_->max_poll_interval ? cfg_->max_poll_interval : interval * 2;
@@ -365,37 +381,33 @@ public:
       if (!co_await io::pause_until(*timers_, next, stop)) {
         if (stop.requested())
           co_return query_error::canceled;
-        // Could not be timed: a receive with no deadline paces the loop instead of a spin.
         ++stats_->timer_failures;
-        co_await wait_out(timers_->now() + interval, stop);
+        co_return query_error::no_timer;
       }
     }
   }
 
 private:
-  // Receives until a reply for `nonce` (or `until`). A failed receive (no buffer, a socket
-  // error) waits out the attempt instead of retrying at once.
+  // Receives until a reply for `nonce`, or until `attempt` is canceled (at `until` by the
+  // query's deadline, or by its stop). A failed receive (no buffer, a socket error) waits
+  // out the attempt instead of retrying at once.
   vtr::task<verdict> receive(endpoint server, timestamp nonce, instant t1, time::instant until,
-                             io::cancel_token stop) {
+                             io::cancel_token attempt) {
     receive_failed_ = 0;
-    while (!stop.requested() && timers_->now() < until) {
-      io::linked_cancel_source src(stop);
-      typename Timers::deadline dl(*timers_, src.source(), until);
-      if (!dl.active())
-        ++stats_->timer_failures; // degraded: waits for the next datagram or stop
+    while (!attempt.requested() && timers_->now() < until) {
       vtr::lease in = pool_->try_acquire();
       if (in.empty()) {
         ++stats_->no_buffer;
         receive_failed_ = 1;
-        co_await wait_out(until, stop);
+        co_await wait_out(until, attempt);
         co_return verdict{};
       }
-      auto c = co_await sock_->receive_from(std::move(in), src.token());
+      auto c = co_await sock_->receive_from(std::move(in), attempt);
       if (!c.status) {
         if (c.status.error() != io::error::canceled) {
           ++stats_->socket_errors;
           receive_failed_ = 2;
-          co_await wait_out(until, stop);
+          co_await wait_out(until, attempt);
         }
         co_return verdict{};
       }
