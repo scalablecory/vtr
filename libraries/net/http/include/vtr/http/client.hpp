@@ -503,6 +503,10 @@ private:
     } else {
       kind_ = body_kind::chunked;
     }
+    // The head is fixed from here: counted once, written once (put_head).
+    std::size_t n = 0;
+    format_head([&](std::string_view s) { n += s.size(); });
+    head_bytes_ = static_cast<std::uint32_t>(n);
   }
   template <class Put>
   void format_head(Put&& put) const noexcept {
@@ -537,11 +541,8 @@ private:
     }
     put("\r\n");
   }
-  [[nodiscard]] std::size_t head_size() const noexcept {
-    std::size_t n = 0;
-    format_head([&](std::string_view s) { n += s.size(); });
-    return n;
-  }
+  // Valid once choose_framing() ran.
+  [[nodiscard]] std::size_t head_size() const noexcept { return head_bytes_; }
   // Puts the head in front of `l` (which has the room: head_fits() held when the head
   // was built, and the request buffer has max_request_head of headroom).
   void put_head(vtr::lease& l) noexcept {
@@ -694,6 +695,7 @@ private:
   std::uint64_t accepted_ = 0; // body bytes the caller has written (admit)
   time::instant response_started_{}, body_started_{};
   body_kind kind_ = body_kind::none;
+  std::uint32_t head_bytes_ = 0; // the head's size, counted once when the framing is chosen
   bool head_sent_ = false;
   bool head_request_ = false;
   vtr::lease pending_;

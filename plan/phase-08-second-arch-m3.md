@@ -19,7 +19,10 @@ the owner's delegation of decisions for that session)
       1.1 to 2.8 times slower).
 - [ ] uring measurements on a quiet machine, adopting what pays: registered buffers,
       zero-copy send over a real NIC (loopback measured 120 times slower), and
-      `IORING_OP_MSG_RING` against the eventfd doorbell for cross-core wakeups.
+      `IORING_OP_MSG_RING` against the eventfd doorbell for cross-core wakeups. With it,
+      a gather write on the stream contract (an optional capability with uring, netstack
+      and simulated implementations and a contract test), so `http`'s chunked
+      `write_borrowed` goes in one send instead of three (moved from the http item).
 
 From the phase 7 adversarial review (2026-12-09; repros in the review reports, findings
 not fixed in phase 7):
@@ -27,7 +30,9 @@ not fixed in phase 7):
       waits for the notification): complete the caller at the first completion and keep
       the lease in the ring until the notification. A failed `flush_and_shutdown_write`
       shuts the stream even when nothing was submitted (netstack's leaves it writable).
-- [ ] `http`: the reverse proxy forwards a HEAD response's Content-Length and the end-to-end
+- [x] (statuses above 599 read as 500 per RFC 9110 15; the proxy adds Via; matrix rows
+      34 to 52, its three gaps moved to phase 9 and the chunked one-send to the uring
+      item, both by decision in `decisions-and-risks.md`) `http`: the reverse proxy forwards a HEAD response's Content-Length and the end-to-end
       response fields (only Content-Type today), with the server's declared-length
       accounting for HEAD; the server refuses a status outside 100 to 599 and the client
       a response status likewise; an RFC 9112 matrix scope for the client and the

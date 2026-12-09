@@ -36,9 +36,18 @@ bool hop_by_hop(std::string_view name) {
   return false;
 }
 
-// Named in the request's Connection field: also hop-by-hop (RFC 9110 7.6.1).
-bool listed_in_connection(const http::request_head& h, std::string_view name) {
-  for (const http::field& f : h.all_fields()) {
+// What the proxy's own server writes in a response head: not copied from upstream (a
+// second Date or Server, a second Content-Type).
+bool written_by_server(std::string_view name) {
+  for (std::string_view h : {"Date", "Server", "Content-Type"})
+    if (http::iequal(name, h))
+      return true;
+  return false;
+}
+
+// Named in a message's Connection field: also hop-by-hop (RFC 9110 7.6.1).
+bool listed_in_connection(std::span<const http::field> fields, std::string_view name) {
+  for (const http::field& f : fields) {
     if (!http::iequal(f.name, "Connection"))
       continue;
     std::string_view v = f.value;
@@ -85,7 +94,7 @@ struct proxy_handler {
       co_return;
     }
     for (const http::field& f : h.all_fields()) {
-      if (hop_by_hop(f.name) || listed_in_connection(h, f.name))
+      if (hop_by_hop(f.name) || listed_in_connection(h.all_fields(), f.name))
         continue;
       // Past the client's field limit or head size, the request is refused rather than
       // forwarded without some of its fields (Authorization, say).
@@ -93,6 +102,12 @@ struct proxy_handler {
         co_await bad_gateway(out, "request fields not forwardable\n");
         co_return;
       }
+    }
+    // A gateway MUST add itself to Via on each inbound request (RFC 9110 7.6.3), after
+    // any Via the request carried, with the protocol it was received with.
+    if (!c.add_field("Via", h.version_minor == 0 ? "1.0 vtr-proxy" : "1.1 vtr-proxy")) {
+      co_await bad_gateway(out, "request fields not forwardable\n");
+      co_return;
     }
     if (h.body == http::framing::length)
       (void)c.set_content_length(h.content_length);
@@ -120,7 +135,25 @@ struct proxy_handler {
     out.status = (*head)->status;
     if (const auto ct = (*head)->find("Content-Type"); !ct.empty())
       out.content_type = ct; // borrowed from the client's buffer, alive until we return
+    // The end-to-end fields go on (RFC 9110 7.6.1: only hop-by-hop ones are dropped),
+    // borrowed from the client's buffer like the Content-Type. Past the response's field
+    // room, the response is refused rather than forwarded without some (Set-Cookie, say).
+    for (const http::field& f : (*head)->all_fields()) {
+      if (hop_by_hop(f.name) || written_by_server(f.name) ||
+          listed_in_connection((*head)->all_fields(), f.name))
+        continue;
+      if (!out.add_field(f.name, f.value)) {
+        out.clear_fields();
+        out.content_type = "text/plain; charset=utf-8";
+        co_await bad_gateway(out, "response fields not forwardable\n");
+        co_return;
+      }
+    }
     if ((*head)->body == http::response_framing::length)
+      out.content_length = (*head)->content_length;
+    // A response to HEAD has no body, but its Content-Length says what GET would send
+    // (RFC 9110 9.3.2): forwarded as it is (the server does not hold HEAD to it).
+    if (h.method == "HEAD" && !(*head)->find("Content-Length").empty())
       out.content_length = (*head)->content_length;
     for (;;) { // the response body, piece by piece from the client's buffer
       auto piece = co_await c.read();
@@ -135,11 +168,13 @@ struct proxy_handler {
       if (!co_await out.write_borrowed(*piece))
         co_return;
     }
-    // Finished here, while the borrowed Content-Type is still in the client's buffer (a
+    // Finished here, while the borrowed fields are still in the client's buffer (a
     // response with no body has its head written by finish()).
-    (void)co_await out.finish();
+    if (!co_await out.finish())
+      ++finish_failures;
     s->close();
   }
+  std::uint64_t finish_failures = 0; // responses whose end failed (the connection closed)
 };
 
 // The origin of the self test: echoes uploads' sizes, and serves a 200 KB download.
@@ -153,8 +188,14 @@ struct origin_handler {
         break;
       received += piece->size();
     }
+    if (h.target == "/fields") { // end-to-end fields the proxy must pass on
+      (void)out.add_field("Cache-Control", "no-store");
+      (void)out.add_field("X-Origin", "yes");
+      (void)out.add_field("X-Via", h.find("Via")); // what the proxy said it was
+    }
     if (h.target == "/big") {
       out.content_type = "application/octet-stream";
+      out.content_length = 200000; // a HEAD gets it too, with no body (RFC 9110 9.3.2)
       static const std::string chunk(1000, 'd');
       for (int i = 0; i < 200; ++i)
         if (!co_await out.write(chunk))
@@ -171,7 +212,7 @@ struct origin_handler {
 
 task<bool> request(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint to,
                    std::string_view method, std::string_view target, std::size_t upload,
-                   std::string* out, int* status) {
+                   std::string* out, int* status, std::string* fields = nullptr) {
   auto s = co_await uring::connect(ring, to);
   if (!s)
     co_return false;
@@ -189,6 +230,9 @@ task<bool> request(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint to,
   if (!head)
     co_return false;
   *status = (*head)->status;
+  if (fields)
+    for (const http::field& f : (*head)->all_fields())
+      *fields += std::string(f.name) + ": " + std::string(f.value) + "\n";
   for (;;) {
     auto piece = co_await c.read();
     if (!piece)
@@ -203,16 +247,35 @@ task<bool> request(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint to,
 
 task<void> self_test(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint proxy,
                      const proxy_handler& p, int* result) {
-  std::string a, b, c;
-  int sa = 0, sb = 0, sc = 0;
+  std::string a, b, c, d, e, df, ef;
+  int sa = 0, sb = 0, sc = 0, sd = 0, se = 0;
   const bool ok = co_await request(ring, ex, proxy, "GET", "/hello", 0, &a, &sa) &&
                   co_await request(ring, ex, proxy, "POST", "/upload", 100000, &b, &sb) &&
-                  co_await request(ring, ex, proxy, "GET", "/big", 0, &c, &sc);
+                  co_await request(ring, ex, proxy, "GET", "/big", 0, &c, &sc) &&
+                  co_await request(ring, ex, proxy, "GET", "/fields", 0, &d, &sd, &df) &&
+                  co_await request(ring, ex, proxy, "HEAD", "/big", 0, &e, &se, &ef);
   std::printf("%d %s\n%d %s\n%d %zu bytes; %llu pieces forwarded\n", sa, a.c_str(), sb, b.c_str(),
               sc, c.size(), static_cast<unsigned long long>(p.forwarded_pieces));
+  std::printf("GET /fields %d:\n%sHEAD /big %d (%zu body bytes):\n%sfinish failures %llu\n", sd,
+              df.c_str(), se, e.size(), ef.c_str(),
+              static_cast<unsigned long long>(p.finish_failures));
+  // End-to-end fields arrive once, with one Server and one Date (the proxy's); a HEAD
+  // response says what GET would send, and ends without failing the proxy's connection.
+  auto count = [](const std::string& s, const char* line) {
+    std::size_t n = 0;
+    for (auto at = s.find(line); at != std::string::npos; at = s.find(line, at + 1))
+      n += at == 0 || s[at - 1] == '\n';
+    return n;
+  };
+  const bool fields_ok = count(df, "X-Origin: yes\n") == 1 &&
+                         count(df, "Cache-Control: no-store\n") == 1 &&
+                         count(df, "X-Via: 1.1 vtr-proxy\n") == 1 && count(df, "Server: ") == 1 &&
+                         count(df, "Date: ") <= 1 && count(df, "Content-Type: ") == 1;
+  const bool head_ok = se == 200 && e.empty() && count(ef, "Content-Length: 200000\n") == 1 &&
+                       p.finish_failures == 0;
   *result = ok && sa == 200 && a == "origin /hello received 0" && sb == 200 &&
                     b == "origin /upload received 100000" && sc == 200 &&
-                    c == std::string(200000, 'd')
+                    c == std::string(200000, 'd') && sd == 200 && fields_ok && head_ok
                 ? 0
                 : 1;
 }

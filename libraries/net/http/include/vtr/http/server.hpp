@@ -200,6 +200,9 @@ public:
   }
   // 205 has no content either, but RFC 9112 6.3 frames it as usual: Content-Length: 0.
   [[nodiscard]] bool empty_content() const noexcept { return without_content() || status == 205; }
+  // RFC 9110 15: a status code is 100 to 599. Any other is never sent: the connection
+  // answers 500 instead (if nothing went out yet) and closes.
+  [[nodiscard]] bool valid_status() const noexcept { return status >= 100 && status <= 599; }
   std::string_view content_type = "text/plain; charset=utf-8";
   bool close = false; // ask to close the connection after this response
 
@@ -215,6 +218,9 @@ public:
     extra_[extra_count_++] = {name, value};
     return true;
   }
+  // Drops the fields add_field added (for a handler that gives up on a response before
+  // its head went out, and answers with an error instead).
+  void clear_fields() noexcept { extra_count_ = 0; }
 
   // Uses a prepared set (prepared.hpp, decision 0028): its lines go into the head as they
   // are, without being checked again; add_field's fields follow them. A prepared response
@@ -303,9 +309,10 @@ struct server_stats {
                 oversized_heads = 0, // responses whose head did not fit: answered with 500
       no_buffer = 0,                 // connections with no connection buffer: answered with 503
       accept_errors = 0,             // accepts that failed (not by stop or a peer's abort)
-      timer_failures = 0;            // reads and sends failed: their deadline could not be armed
-  std::uint64_t active = 0;          // connections being served now
-  std::uint64_t rejecting = 0;       // rejected connections closing gracefully now
+      timer_failures = 0,            // reads and sends failed: their deadline could not be armed
+      invalid_status = 0;      // handler statuses outside 100 to 599: answered with 500, closed
+  std::uint64_t active = 0;    // connections being served now
+  std::uint64_t rejecting = 0; // rejected connections closing gracefully now
 };
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler>
@@ -623,12 +630,7 @@ public:
       if (!head_sent_ && pending_.empty() && !head_only_ && !empty_content()) {
         if (!started_)
           start(); // with content: only picks the framing
-        const bool chunked = kind_ == body_kind::chunked;
-        const std::size_t need =
-            c_->head_size(*this, kind_, content_length, keep()) + (chunked ? chunk_head : 0);
-        if (l.headroom() >= need && (!chunked || l.tailroom() >= chunk_tail)) {
-          if (!finish_head(l))
-            co_return fail();
+        if (head_in_front(l)) {
           if (!co_await c_->send(std::move(l)))
             co_return fail();
           co_return true;
@@ -739,8 +741,10 @@ public:
       // with it (decision 0027).
       if (l.size() && !co_await c_->send(std::move(l), connection::last_write(keep())))
         co_return fail();
-      if (content_length != unknown_length && written_ != content_length)
-        failed_ = true; // the declared length was not met: the connection must close
+      // The declared length was not met: the connection must close. Not for HEAD: its
+      // Content-Length is what GET would send (RFC 9110 9.3.2, 8.6), with no body to meet it.
+      if (content_length != unknown_length && written_ != content_length && !head_only_)
+        failed_ = true;
       co_return !failed_;
     }
     [[nodiscard]] bool started() const noexcept { return started_; }
@@ -782,6 +786,10 @@ public:
     }
     // Frames the body in `l` as a chunk and, the first time, puts the head in front.
     bool finish_head(vtr::lease& l) noexcept {
+      if (!head_sent_ && !valid_status()) {
+        invalid_status_ = true;
+        return false;
+      }
       written_ += l.size();
       if (head_only_)
         l.clear(l.headroom());
@@ -792,6 +800,26 @@ public:
       head_sent_ = true;
       head_failed_ = !c_->write_head(l, *this, kind_, content_length, keep());
       return !head_failed_;
+    }
+    // The first content, nothing buffered: frames `l` and puts the head in front of it, in
+    // its own headroom, formatting the head once (on this function's stack, not in the
+    // coroutine frame). False, with `l` unchanged, when they do not fit there or the
+    // status is invalid (the ordinary path then reports it).
+    bool head_in_front(vtr::lease& l) noexcept {
+      const bool chunked = kind_ == body_kind::chunked;
+      const std::size_t frame = chunked ? chunk_head : 0;
+      if (!valid_status() || l.headroom() < frame || (chunked && l.tailroom() < chunk_tail))
+        return false;
+      char h[response::header_room];
+      const std::size_t n = c_->format_head_into(h, *this, kind_, content_length, keep());
+      if (n > sizeof h || l.headroom() < n + frame)
+        return false;
+      written_ += l.size();
+      if (chunked)
+        frame_chunk(l);
+      std::memcpy(l.prepend(static_cast<std::uint32_t>(n)).data(), h, n);
+      head_sent_ = true;
+      return true;
     }
     // A chunk's size line alone (for a chunk whose data is sent from elsewhere).
     static void frame_chunk_head(vtr::lease& l, std::size_t size) noexcept {
@@ -855,7 +883,8 @@ public:
     body_kind kind_ = body_kind::length;
     bool keep_ = true, head_only_, http10_, started_ = false, head_sent_ = false, finished_ = false,
          failed_ = false;
-    bool head_failed_ = false; // the head did not fit: nothing went out, a 500 can still go
+    bool head_failed_ = false;    // the head did not fit: nothing went out, a 500 can still go
+    bool invalid_status_ = false; // status outside 100 to 599: nothing went out, likewise
   };
 
 private:
@@ -1041,13 +1070,17 @@ private:
     const bool no_body = is_head || rs.empty_content();
     if (rs.forwarded_ || no_body)
       out.clear(out.headroom()); // fields describe the body that GET would send
-    if (!write_head(out, rs, body_kind::length, length, keep)) {
-      // The handler's fields do not fit the head's room: say so rather than drop the
-      // connection without a word. The response buffer goes back first, for the error.
-      ++stats_->oversized_heads;
+    const bool bad_status = !rs.valid_status();
+    if (bad_status || !write_head(out, rs, body_kind::length, length, keep)) {
+      // A status outside 100 to 599, or fields that do not fit the head's room: say so
+      // rather than drop the connection without a word. The response buffer goes back
+      // first, for the error. One await for both: Clang places an elided callee frame
+      // in the caller's frame per call site, and frames have size classes.
+      ++(bad_status ? stats_->invalid_status : stats_->oversized_heads);
       rs.forwarded_.release();
       out = {};
-      co_await send_error(500, "response head too large", &in);
+      co_await send_error(500, bad_status ? "invalid response status" : "response head too large",
+                          &in);
       co_return false;
     }
     if (rs.forwarded_ && !no_body && rs.forwarded_.size()) {
@@ -1093,9 +1126,10 @@ private:
     response_stream out(this, head.method == "HEAD", head.version_minor == 0);
     out.keep_ = head.keep_alive && !last_;
     co_await h_->stream(head, body, out);
-    if (out.head_failed_) {
-      ++stats_->oversized_heads;
-      co_await send_error(500, "response head too large");
+    if (out.invalid_status_ || out.head_failed_) { // one await site (see buffered requests)
+      ++(out.invalid_status_ ? stats_->invalid_status : stats_->oversized_heads);
+      co_await send_error(500, out.invalid_status_ ? "invalid response status"
+                                                   : "response head too large");
       co_return false;
     }
     // The handler may stop reading early: the rest of the body is read and discarded so the
@@ -1148,13 +1182,24 @@ private:
     // Built on the stack and copied in front of the body: writing straight into the
     // headroom needs the length first, and a counting pass measured no faster than the
     // copy (http README, Benchmarks).
+    char h[response::header_room];
+    const std::size_t n = format_head_into(h, rs, kind, length, keep);
+    if (n > sizeof h || n > out.headroom())
+      return false;
+    std::memcpy(out.prepend(static_cast<std::uint32_t>(n)).data(), h, n);
+    return true;
+  }
+
+  // Formats the head into `h`; returns its size, larger than the buffer when it did not
+  // fit (then `h` holds only a prefix).
+  std::size_t format_head_into(char (&h)[response::header_room], const response_fields& rs,
+                               body_kind kind, std::uint64_t length, bool keep) const noexcept {
     constexpr bool dated = requires {
       { h_->unix_time() } -> std::convertible_to<std::int64_t>;
     };
     char date[29];
     if constexpr (dated)
       format_http_date(h_->unix_time(), date);
-    char h[response::header_room];
     std::size_t n = 0;
     format_head(
         [&](std::string_view s) {
@@ -1163,21 +1208,6 @@ private:
           n += s.size();
         },
         rs, kind, length, keep, dated ? std::string_view(date, sizeof date) : std::string_view{});
-    if (n > sizeof h || n > out.headroom())
-      return false;
-    std::memcpy(out.prepend(static_cast<std::uint32_t>(n)).data(), h, n);
-    return true;
-  }
-
-  // The size write_head() will need (a Date's length is fixed, so its value is not needed).
-  std::size_t head_size(const response_fields& rs, body_kind kind, std::uint64_t length,
-                        bool keep) const noexcept {
-    constexpr bool dated = requires {
-      { h_->unix_time() } -> std::convertible_to<std::int64_t>;
-    };
-    std::size_t n = 0;
-    format_head([&](std::string_view s) { n += s.size(); }, rs, kind, length, keep,
-                dated ? std::string_view("Sun, 06 Nov 1994 08:49:37 GMT") : std::string_view{});
     return n;
   }
 

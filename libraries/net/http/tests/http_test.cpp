@@ -227,6 +227,10 @@ struct echo_handler {
       rs.status = 304;
     if (rq.path() == "/reset")
       rs.status = 205;
+    if (rq.path() == "/status600")
+      rs.status = 600; // not a status code (RFC 9110 15)
+    if (rq.path() == "/status99")
+      rs.status = 99;
     if (rq.path() == "/bighead") { // more fields than the head's 512 bytes hold
       static const std::string big(600, 'v');
       rs.add_field("X-Big", big);
@@ -707,6 +711,18 @@ struct stream_handler {
   template <class Body, class Out>
   task<void> stream(const http::request_head& h, Body& body, Out& out) {
     const std::string_view path = h.target.substr(0, h.target.find('?'));
+    if (path == "/status600") {
+      out.status = 600;
+      (void)co_await out.write("never sent");
+      (void)co_await out.finish();
+      co_return;
+    }
+    if (path == "/headlen") {
+      // A HEAD response declaring what GET would send, with nothing written.
+      out.content_length = 1234;
+      finish_ok = co_await out.finish() ? 1 : 0;
+      co_return;
+    }
     if (path == "/short") {
       // Declares 10 bytes and sends 3: finish reports it, and the connection must close.
       out.content_length = 10;
@@ -1061,6 +1077,46 @@ TEST_CASE("http: a streamed response to HEAD sends the head only") {
   std::string head;
   REQUIRE(f.run(exchange(f, "HEAD /big HTTP/1.1\r\nHost: a\r\n\r\n", &head)));
   CHECK(head.ends_with("Transfer-Encoding: chunked\r\n\r\n"));
+}
+
+TEST_CASE("http: a streamed HEAD response declares GET's length and keeps the connection") {
+  sfixture f;
+  std::string reply;
+  REQUIRE(f.run(exchange(f,
+                         "HEAD /headlen HTTP/1.1\r\nHost: a\r\n\r\n"
+                         "GET /len HTTP/1.1\r\nHost: a\r\n\r\n",
+                         &reply)));
+  CHECK_EQ(f.h.finish_ok, 1); // no body to meet the length: not a failure
+  CHECK(reply.find("Content-Length: 1234\r\n") != std::string::npos);
+  CHECK(reply.ends_with("\r\n\r\nabcdef")); // the pipelined GET was served after it
+}
+
+TEST_CASE("http: a streamed status outside 100 to 599 is answered 500 and closes") {
+  sfixture f;
+  std::string reply;
+  REQUIRE(f.run(exchange(f,
+                         "GET /status600 HTTP/1.1\r\nHost: a\r\n\r\n"
+                         "GET /len HTTP/1.1\r\nHost: a\r\n\r\n",
+                         &reply)));
+  CHECK(reply.starts_with("HTTP/1.1 500 "));
+  CHECK(reply.find("600") == std::string::npos);
+  CHECK(reply.find("never sent") == std::string::npos);
+  CHECK(reply.find("abcdef") == std::string::npos); // closed: the GET was not served
+  CHECK_EQ(f.stats.invalid_status, 1u);
+}
+
+TEST_CASE("http: a buffered status outside 100 to 599 is answered 500 and closes") {
+  for (const char* path : {"/status600", "/status99"}) {
+    fixture f;
+    std::string reply;
+    REQUIRE(f.run(exchange(f,
+                           std::string("GET ") + path + " HTTP/1.1\r\nHost: a\r\n\r\n" +
+                               "GET /x HTTP/1.1\r\nHost: a\r\n\r\n",
+                           &reply)));
+    CHECK(reply.starts_with("HTTP/1.1 500 "));
+    CHECK(reply.find("GET /x") == std::string::npos);
+    CHECK_EQ(f.stats.invalid_status, 1u);
+  }
 }
 
 TEST_CASE("http: a body the streaming handler ignores is drained; the next request is served") {

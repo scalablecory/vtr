@@ -325,6 +325,11 @@ TEST_CASE("http client: response framings (RFC 9112 6.3)") {
   CHECK(!closing.reusable);
   auto old = run_script("GET", "HTTP/1.0 200 OK\r\nContent-Length: 1\r\n\r\nx");
   CHECK(!old.reusable);
+  // 101 is final here: the connection stops being HTTP/1.1 (RFC 9110 15.2.2).
+  auto switched = run_script(
+      "GET", "HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: upgrade\r\n\r\n");
+  CHECK_EQ(switched.status, 101);
+  CHECK(!switched.reusable);
 }
 
 TEST_CASE("http client: responses that could be read two ways, or are malformed, are refused") {
@@ -693,6 +698,22 @@ TEST_CASE("http response parser: a status line ending right after the code") {
   http::response_parser p;
   http::response_head h;
   CHECK(p.feed("HTTP/1.1 204x\r\n\r\n", lim, false, h) == http::head_state::failed);
+}
+
+TEST_CASE("http response parser: a status above 599 is read as a 5xx (RFC 9110 15)") {
+  // Phase 7 review: 600 to 999 were taken as is, so a caller testing "< 600" or a class
+  // switch saw a code no class covers.
+  http::limits lim;
+  for (std::string_view line : {"HTTP/1.1 600 X\r\n\r\n", "HTTP/1.1 999 X\r\n\r\n"}) {
+    http::response_parser p;
+    http::response_head h;
+    REQUIRE(p.feed(line, lim, false, h) == http::head_state::complete);
+    CHECK_EQ(h.status, 500);
+  }
+  http::response_parser p;
+  http::response_head h;
+  REQUIRE(p.feed("HTTP/1.1 599 X\r\n\r\n", lim, false, h) == http::head_state::complete);
+  CHECK_EQ(h.status, 599);
 }
 
 TEST_CASE("http server: add_field refuses the fields the connection writes (no splitting)") {

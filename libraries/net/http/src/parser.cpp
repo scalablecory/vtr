@@ -494,7 +494,9 @@ head_state response_parser::parse(std::string_view head, const limits& lim, bool
   }
   if (status < 100)
     return fail("malformed status code");
-  out.status = status;
+  // RFC 9110 15: codes are 100 to 599; a client SHOULD process another as a 5xx. It is
+  // reported as 500, so no caller takes an invalid code for success or for a 1xx.
+  out.status = status > 599 ? 500 : status;
   out.reason = line.size() > 12 ? line.substr(13) : std::string_view{};
   if (detail::invalid_value_char(out.reason) != out.reason.size())
     return fail("invalid reason phrase");

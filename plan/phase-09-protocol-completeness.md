@@ -19,3 +19,9 @@
 - [ ] Per-core connection lookup and flow steering with multiqueue VirtIO.
 - [ ] Differential testing against Linux across the extended feature set (the M1 feature
       set is covered in phase 6c).
+- [ ] `http` client and gateway, from the phase 8 matrix (`rfc9112.md`, rows 36, 48, 51;
+      moved here by Claude under the 2026-12-09 delegation): a user agent replaces an
+      obs-fold in a response with SP instead of refusing it (RFC 9112 5.2, MUST; the
+      parser's views must be rewritable in place); tests through a raw-socket peer that
+      the reverse proxy drops `Connection` and the fields it lists, in both directions,
+      and answers a malformed upstream response with 502 and closes upstream.

@@ -2,6 +2,20 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- The server refuses to send a status outside 100 to 599: a buffered or streamed handler
+  that sets one gets a 500 and the connection closes (`server_stats::invalid_status`).
+  The response parser reads a status above 599 as 500 (RFC 9110 15: a client treats it
+  as 5xx).
+- A streamed HEAD response may declare GET's Content-Length without sending it; the
+  connection is kept instead of closed for an unmet length.
+- The head is formatted once per response (`head_size` removed; the client counts its
+  head once). `response_fields::clear_fields`.
+- Each pair of 500 paths awaits `send_error` at one site: Clang elides a callee's frame
+  into the caller's per call site, and a second site pushed the connection's frame past
+  the M1 image's 16 KiB class.
+
 ## 0.4.0 (2026-12-09, milestone M2)
 
 - Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds.
