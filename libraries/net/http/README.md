@@ -24,6 +24,18 @@ concepts: no executor, TCP, `uring`, TLS or platform code.
   builds a set for requests (Host allowed); requests use them with the client.
   The fields come from a captureless lambda because the image's size must be a constant,
   which a function argument (decision 0028's sketch, `prepare({{...}})`) is not.
+- `vtr/http/client.hpp`: `http::client` over any `io::byte_stream` and
+  `io::timer_service`, one request at a time per connection (no pipelining), kept alive
+  when the server allows. The request head is buffered (no I/O) and sent with the first
+  content: copied writes, owned leases (the head in the first one's headroom: one send),
+  borrowed spans; Content-Length when declared or when the whole body was buffered,
+  chunked otherwise; `flush()` passes `write_option::flush`. `begin(prepared_request)`
+  takes a request line and a prepared field set (decision 0028), `add_field` adds per
+  request fields. Responses are parsed strictly by `response_parser` (`parser.hpp`:
+  framing by RFC 9112 6.3, a response that could be read two ways refused, 1xx skipped)
+  and bodies read in pieces borrowed from the connection buffer, with trailers. Every
+  read and send has a deadline; any failure breaks the client (close the stream). Fuzzed
+  by `http_response_fuzz`.
 - `vtr/http/server.hpp`: `http::connection` and `serve_connection` generic over any
   `io::byte_stream` (the transport adapter concept: simulated streams, io_uring TCP, native
   TCP) and any `io::timer_service`; `http::serve` is the accept loop over any
@@ -71,7 +83,7 @@ A handler with `std::int64_t unix_time()` (a wall clock) gets a `Date` field on 
 response; without one, `Date` is omitted (RFC 9110 6.6.1). The Linux web apps have one,
 the bootable image does not.
 
-Untrusted input: request heads and bodies from clients, fuzzed by its own targets (`http_parser_fuzz`, `http_chunked_fuzz`, `http_scan_fuzz`)
+Untrusted input: request heads and bodies from clients, and response heads, bodies and trailers from servers, fuzzed by its own targets (`http_parser_fuzz`, `http_chunked_fuzz`, `http_scan_fuzz`, `http_response_fuzz`)
 Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_footprint_uefi`
 
 ## Ownership and lifetime
@@ -141,7 +153,10 @@ field names only when the length matches a framing field. A scratch probe with 1
 fields measured 1351 ns before and 541 ns after (1105 ns with `VTR_HTTP_NO_SIMD`).
 
 ## Not supported
-The client (phase 7), HTTP/2 and HTTP/3 (phase 11), conditional and range requests.
+HTTP/2 and HTTP/3 (phase 11), conditional and range requests. In the client: pipelining,
+`Expect: 100-continue` (interim responses are skipped, not awaited), redirects, cookies,
+transfer codings other than chunked, a tunnel after `CONNECT` or `101`, and connection
+pooling or name resolution (the composition connects the stream).
 
 ## Fixed limits
 `http::limits` (per server, defaults): a request head of 8192 bytes and 64 fields, a

@@ -139,14 +139,17 @@ HTTP (with the client)
       fields come from a lambda: the size must be a constant, which the decision's
       `prepare({{...}})` argument is not. The send-the-image-itself path is measured in
       the benchmark item below.
-- [ ] Prepared requests and responses: a request or status line bundled with a prepared
+- [x] Prepared requests and responses: a request or status line bundled with a prepared
       header set, extendable per message with dynamic fields (for example a prepared
       `GET` with the authorization header appended per request) without re-validating
       the prepared part. Responses done 2026-12-08: `prepare_response<status>` and
       `response_fields::use()`, `add_field` after it, a status changed after it written
       anew, Server and Content-Type taken from the set, Content-Type left out without
-      content (`http_test` "a prepared response ..."). Requests come with the client.
-- [ ] Request and response buffering: the start line and headers go to a send buffer with
+      content (`http_test` "a prepared response ..."). Requests done 2026-12-09:
+      `http::prepared_request` (line and request field set, Host from the set or given),
+      per-request `add_field` after it, owned fields refused (`http_client_test` "a
+      prepared request with per-request fields").
+- [x] Request and response buffering: the start line and headers go to a send buffer with
       no I/O; content may be written through that buffer or as the caller's own buffers,
       owned (leases, sent without a copy) or borrowed (until the write completes). The
       first content write sends the buffered head with it in one I/O (one segment where
@@ -157,7 +160,10 @@ HTTP (with the client)
       sends from the handler's memory, `flush()` passes `write_option::flush` down and a
       closing response's last send `flush_and_shutdown_write` (`http_test` counts sends
       per response through the simulator; each mechanism fails its test when removed).
-      Requests come with the client.
+      Requests done 2026-12-09: the client buffers the head and sends it with the first
+      content (copied, owned with the head in its headroom, or borrowed), Content-Length
+      when the body was buffered whole, chunked after an early flush (`http_client_test`
+      "request bodies copied, chunked, owned and borrowed reach the server").
 - [ ] Benchmarks: prepared versus dynamic headers, buffered head plus body against
       separate writes (segments on the wire and req/s). Written 2026-12-08
       (`http_bench`: the sends per response are checked by each case); timings deferred
@@ -181,9 +187,16 @@ Time
       this machine). Native discovery (ACPI MADT/SRAT) comes with the multicore
       bring-up item.
 - [ ] Core-local allocator caches and batched remote-return of cross-core frees.
-- [ ] HTTP: the client (x86-64 server-side fast paths, streaming bodies, trailers and
+- [x] HTTP: the client (x86-64 server-side fast paths, streaming bodies, trailers and
       retain/detach/forward landed in phase 6b; the AArch64 SIMD paths are in phase 8,
-      with the architecture they need).
+      with the architecture they need). Done 2026-12-09: `http::client` and
+      `response_parser`; `http_client_test` runs it against the server (keep-alive reuse,
+      every body kind) and against scripted servers: each framing of RFC 9112 6.3, 1xx
+      skipped, responses that could be read two ways and malformed ones refused, bodies
+      cut short, extra bytes ending reuse, a server that never answers (deadline), no
+      buffer and a failing stream. An end of stream inside the head looped until this
+      test found it. Fuzzed by `http_response_fuzz`. Not supported (README): pipelining,
+      100-continue, redirects, pooling.
 - [ ] `examples/hosted-http-client`, and a reverse-proxy example that forwards body chunks
       without copying.
 - [ ] Release each M1-path library standalone (packages, versioned changelogs). They

@@ -1,0 +1,436 @@
+// http::client: against the server over simulated streams, and against scripted responses
+// for each framing and each way a server can misbehave.
+#include <string>
+#include <vtr/coro/detached.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/http/client.hpp>
+#include <vtr/http/server.hpp>
+#include <vtr/io/testing/failing.hpp>
+#include <vtr/sim/devices.hpp>
+#include <vtr/sim/world.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr;
+using namespace vtr::time;
+using client_t = http::client<sim::stream, exec::executor>;
+
+namespace {
+
+// Answers "METHOD target length body" and, for /close, closes.
+struct echo {
+  void operator()(const http::request& rq, http::response& rs) {
+    if (rq.path() == "/close")
+      rs.close = true;
+    rs.add_field("X-Seen-Host", rq.head.host);
+    rs.write(rq.method());
+    rs.write(" ");
+    rs.write(rq.target());
+    rs.write(" ");
+    rs.write_number(rq.body.size());
+    rs.write(" ");
+    rs.write({reinterpret_cast<const char*>(rq.body.data()), rq.body.size()});
+  }
+};
+
+struct fixture {
+  fixture() : b(w), clock(w), ex(clock_ref(clock)) {}
+  sim::world w;
+  sim::io_backend b;
+  sim::virtual_clock clock;
+  exec::fixed_executor<64> ex;
+  fixed_buffer_pool<16384, 8> conn_pool;
+  fixed_buffer_pool<4096, 8> resp_pool;
+  fixed_buffer_pool<4096, 8> client_pool;
+  http::server_config scfg;
+  http::server_stats sstats;
+  http::client_config ccfg;
+  http::client_stats cstats;
+  echo h;
+  io::cancel_source stop;
+
+  ~fixture() {
+    stop.request_cancel();
+    run_until([this] { return ex.stats().live_tasks == 0; }, seconds(60));
+  }
+  bool run(task<void> t, duration limit = seconds(600)) {
+    struct hook_t : detached_hook {
+      bool done = false;
+    } hook;
+    hook.on_done = [](detached_hook* hk) noexcept { static_cast<hook_t*>(hk)->done = true; };
+    start_detached(std::move(t), &hook);
+    return run_until([&] { return hook.done; }, limit);
+  }
+  template <class Done>
+  bool run_until(Done&& done, duration limit) {
+    const instant end = w.now() + limit;
+    while (!done()) {
+      bool progress = ex.fire_timers() > 0;
+      progress |= ex.run_ready(64) > 0;
+      progress |= w.poll();
+      if (progress)
+        continue;
+      const instant d = std::min(ex.next_timer(), w.next_event());
+      if (d == instant::max() || d > end)
+        return false;
+      w.wait(d);
+    }
+    return true;
+  }
+  // A client end connected to the server.
+  sim::stream serve() {
+    auto [client, server] = sim::make_stream_pair(b);
+    ex.spawn(http::serve_connection(std::move(server), ex, conn_pool, resp_pool, h, scfg, sstats,
+                                    stop.token()));
+    return std::move(client);
+  }
+};
+
+// The whole body, or "<error>".
+task<std::string> body_of(client_t& c) {
+  std::string out;
+  for (;;) {
+    auto p = co_await c.read();
+    if (!p)
+      co_return "<error>";
+    if (p->empty())
+      co_return out;
+    out.append(reinterpret_cast<const char*>(p->data()), p->size());
+  }
+}
+
+struct outcome {
+  int status = 0;
+  std::string body;
+  bool reusable = false;
+};
+
+task<void> get(fixture& f, client_t& c, std::string_view target, outcome* out) {
+  REQUIRE(c.begin("GET", target, "example.com"));
+  REQUIRE(co_await c.finish());
+  auto h = co_await c.receive();
+  REQUIRE(h.has_value());
+  out->status = (*h)->status;
+  out->body = co_await body_of(c);
+  out->reusable = c.reusable();
+  (void)f;
+}
+
+task<void> two_gets(fixture& f, outcome* a, outcome* b) {
+  auto s = f.serve();
+  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  co_await get(f, c, "/one", a);
+  co_await get(f, c, "/two", b); // on the same connection
+  s.close();
+}
+} // namespace
+
+TEST_CASE("http client: requests on one kept-alive connection to the server") {
+  fixture f;
+  outcome a, b;
+  REQUIRE(f.run(two_gets(f, &a, &b)));
+  CHECK_EQ(a.status, 200);
+  CHECK_EQ(a.body, std::string("GET /one 0 "));
+  CHECK(a.reusable);
+  CHECK_EQ(b.body, std::string("GET /two 0 "));
+  CHECK_EQ(f.sstats.connections, 1u);
+  CHECK_EQ(f.cstats.requests, 2u);
+  CHECK_EQ(f.cstats.responses, 2u);
+}
+
+namespace {
+task<void> posts(fixture& f, std::vector<std::string>* bodies) {
+  auto s = f.serve();
+  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  // Copied, buffered whole: a Content-Length.
+  REQUIRE(c.begin("POST", "/a", "h"));
+  REQUIRE(co_await c.write("hello"));
+  REQUIRE(co_await c.finish());
+  REQUIRE((co_await c.receive()).has_value());
+  bodies->push_back(co_await body_of(c));
+  // Flushed early: chunked.
+  REQUIRE(c.begin("POST", "/b", "h"));
+  REQUIRE(co_await c.write("abc"));
+  REQUIRE(co_await c.flush());
+  REQUIRE(co_await c.write("def"));
+  REQUIRE(co_await c.finish());
+  REQUIRE((co_await c.receive()).has_value());
+  bodies->push_back(co_await body_of(c));
+  // Owned buffers, with a declared length; the first carries the head.
+  REQUIRE(c.begin("POST", "/c", "h"));
+  REQUIRE(c.set_content_length(2000));
+  for (char ch : {'x', 'y'}) {
+    lease l = f.client_pool.try_acquire(600);
+    std::memset(l.append(1000).data(), ch, 1000);
+    REQUIRE(co_await c.write(std::move(l)));
+  }
+  REQUIRE(co_await c.finish());
+  REQUIRE((co_await c.receive()).has_value());
+  bodies->push_back(co_await body_of(c));
+  // Borrowed, more than a buffer holds, chunked.
+  static const std::string big(9000, 'z');
+  REQUIRE(c.begin("PUT", "/d", "h"));
+  REQUIRE(co_await c.write_borrowed(std::as_bytes(std::span(big))));
+  REQUIRE(co_await c.finish());
+  REQUIRE((co_await c.receive()).has_value());
+  bodies->push_back(co_await body_of(c));
+  CHECK(c.reusable());
+  s.close();
+}
+} // namespace
+
+TEST_CASE("http client: request bodies copied, chunked, owned and borrowed reach the server") {
+  fixture f;
+  f.scfg.limits.max_body = 1 << 20;
+  std::vector<std::string> b;
+  REQUIRE(f.run(posts(f, &b)));
+  REQUIRE(b.size() == 4u);
+  CHECK_EQ(b[0], std::string("POST /a 5 hello"));
+  CHECK_EQ(b[1], std::string("POST /b 6 abcdef"));
+  CHECK_EQ(b[2], "POST /c 2000 " + std::string(1000, 'x') + std::string(1000, 'y'));
+  // The server got all 9000 bytes (the echo itself is cut at its 4 KiB response buffer).
+  CHECK(b[3].starts_with("PUT /d 9000 "));
+  CHECK_EQ(f.client_pool.available(), 8u);
+}
+
+namespace {
+constexpr auto api_fields = http::prepare_request_fields([] {
+  return std::array{http::field{"Host", "api.example"}, http::field{"Accept", "text/plain"}};
+});
+task<void> prepared(fixture& f, std::string* body, std::string* seen_host) {
+  auto s = f.serve();
+  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  const http::prepared_request rq{"GET", "/p", api_fields};
+  REQUIRE(c.begin(rq));                              // Host comes from the set
+  REQUIRE(c.add_field("Authorization", "Bearer t")); // per request, after it
+  REQUIRE(!c.add_field("Content-Length", "1"));      // owned by the client
+  REQUIRE(!c.add_field("Host", "other"));            // already in the head
+  REQUIRE(co_await c.finish());
+  auto h = co_await c.receive();
+  REQUIRE(h.has_value());
+  *seen_host = std::string((*h)->find("X-Seen-Host"));
+  *body = co_await body_of(c);
+  s.close();
+}
+} // namespace
+
+TEST_CASE("http client: a prepared request with per-request fields") {
+  fixture f;
+  std::string body, host;
+  REQUIRE(f.run(prepared(f, &body, &host)));
+  CHECK_EQ(body, std::string("GET /p 0 "));
+  CHECK_EQ(host, std::string("api.example"));
+  // A set prepared for responses, or one without Host and no host given, is refused.
+  fixed_buffer_pool<4096, 2> pool;
+  sim::world w;
+  sim::io_backend be(w);
+  auto [x, y] = sim::make_stream_pair(be);
+  http::client_stats st;
+  client_t c(x, f.ex, pool, f.ccfg, st);
+  constexpr auto resp_set = http::prepare([] { return std::array{http::field{"A", "1"}}; });
+  CHECK(!c.begin(http::prepared_request{"GET", "/", resp_set}, "h"));
+  constexpr auto no_host =
+      http::prepare_request_fields([] { return std::array{http::field{"Accept", "*/*"}}; });
+  CHECK(!c.begin(http::prepared_request{"GET", "/", no_host}));
+  CHECK(c.begin(http::prepared_request{"GET", "/", no_host}, "h"));
+  // Invalid lines are refused before anything is sent.
+  client_t d(y, f.ex, pool, f.ccfg, st);
+  CHECK(!d.begin("G T", "/", "h"));
+  CHECK(!d.begin("GET", "/a b", "h"));
+  CHECK(!d.begin("GET", "", "h"));
+  CHECK(!d.begin("GET", "/", "h\r\nX: y"));
+}
+
+// --- scripted servers -----------------------------------------------------------------
+
+namespace {
+struct scripted {
+  int status = 0;
+  std::string body, trailer, request;
+  bool ok = false, reusable = false, receive_failed = false, read_failed = false;
+};
+// Sends a request for `method`, then has the "server" end answer `reply` (and close when
+// `close` is set) and records what the client made of it.
+task<void> script(fixture& f, std::string method, std::string reply, bool close, scripted* out) {
+  auto [cs, ss] = sim::make_stream_pair(f.b);
+  client_t c(cs, f.ex, f.client_pool, f.ccfg, f.cstats);
+  REQUIRE(c.begin(method, "/", "h"));
+  REQUIRE(co_await c.finish());
+  auto rq = co_await ss.read(f.conn_pool.try_acquire());
+  REQUIRE(rq.status.has_value());
+  out->request.assign(reinterpret_cast<const char*>(rq.buffer.bytes().data()), rq.buffer.size());
+  for (std::size_t at = 0; at < reply.size(); at += 7) { // in small pieces
+    lease l = f.conn_pool.try_acquire();
+    const auto piece = std::string_view(reply).substr(at, 7);
+    std::memcpy(l.append(static_cast<std::uint32_t>(piece.size())).data(), piece.data(),
+                piece.size());
+    (void)co_await io::write_all(ss, std::move(l));
+  }
+  if (close)
+    (void)ss.shutdown_write();
+  auto h = co_await c.receive();
+  if (!h) {
+    out->receive_failed = true;
+    co_return;
+  }
+  out->status = (*h)->status;
+  out->body = co_await body_of(c);
+  out->read_failed = out->body == "<error>";
+  out->trailer = std::string((*h)->find_trailer("X-Sum"));
+  out->reusable = c.reusable();
+  out->ok = true;
+}
+scripted run_script(std::string method, std::string reply, bool close = false) {
+  fixture f;
+  f.ccfg.read_timeout = seconds(5);
+  scripted s;
+  VTR_ASSERT(f.run(script(f, std::move(method), std::move(reply), close, &s), seconds(60)));
+  return s;
+}
+} // namespace
+
+TEST_CASE("http client: a GET goes out as one head with Host and no framing fields") {
+  auto s = run_script("GET", "HTTP/1.1 204 No Content\r\n\r\n");
+  CHECK_EQ(s.request, std::string("GET / HTTP/1.1\r\nHost: h\r\n\r\n"));
+  CHECK_EQ(s.status, 204);
+  CHECK(s.reusable);
+}
+
+TEST_CASE("http client: response framings (RFC 9112 6.3)") {
+  auto len = run_script("GET", "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello");
+  CHECK_EQ(len.body, std::string("hello"));
+  CHECK(len.reusable);
+  auto chunked = run_script("GET", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+                                   "3\r\nabc\r\n4;ext=1\r\ndefg\r\n0\r\nX-Sum: 7\r\n\r\n");
+  CHECK_EQ(chunked.body, std::string("abcdefg"));
+  CHECK_EQ(chunked.trailer, std::string("7"));
+  CHECK(chunked.reusable);
+  auto until_close = run_script("GET", "HTTP/1.1 200 OK\r\n\r\nall of it", true);
+  CHECK_EQ(until_close.body, std::string("all of it"));
+  CHECK(!until_close.reusable);
+  auto head = run_script("HEAD", "HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n");
+  CHECK_EQ(head.body, std::string());
+  CHECK(head.reusable);
+  auto nm = run_script("GET", "HTTP/1.1 304 Not Modified\r\nContent-Length: 50\r\n\r\n");
+  CHECK_EQ(nm.body, std::string());
+  auto interim = run_script(
+      "GET", "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: </s>\r\n\r\n"
+             "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+  CHECK_EQ(interim.status, 200);
+  CHECK_EQ(interim.body, std::string("ok"));
+  auto closing =
+      run_script("GET", "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 1\r\n\r\nx");
+  CHECK(!closing.reusable);
+  auto old = run_script("GET", "HTTP/1.0 200 OK\r\nContent-Length: 1\r\n\r\nx");
+  CHECK(!old.reusable);
+}
+
+TEST_CASE("http client: responses that could be read two ways, or are malformed, are refused") {
+  for (const char* bad : {
+           "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nTransfer-Encoding: chunked\r\n\r\n",
+           "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nContent-Length: 4\r\n\r\n",
+           "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n",
+           "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked, gzip\r\n\r\n",
+           "HTTP/1.1 200 OK\r\nContent-Length: -1\r\n\r\n",
+           "HTTP/1.1 2000 OK\r\n\r\n",
+           "HTTP/2.0 200 OK\r\n\r\n",
+           "HTTP/1.1 200 OK\r\n folded: x\r\n\r\n",
+           "HTTP/1.1 200 OK\r\nBad Name: x\r\n\r\n",
+           "HTTP/1.1 200 OK\r\nX: a\x01b\r\n\r\n",
+           "HTTP/1.1 099 Low\r\n\r\n",
+       }) {
+    auto s = run_script("GET", bad, true);
+    CHECK(s.receive_failed);
+  }
+  auto bad_chunk =
+      run_script("GET", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n", true);
+  CHECK(bad_chunk.read_failed);
+}
+
+TEST_CASE("http client: a body cut short is an error; extra bytes end reuse") {
+  auto cut = run_script("GET", "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nshort", true);
+  CHECK(cut.read_failed);
+  auto cut_chunked =
+      run_script("GET", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nab", true);
+  CHECK(cut_chunked.read_failed);
+  auto extra = run_script("GET", "HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nxjunk");
+  CHECK_EQ(extra.body, std::string("x"));
+  CHECK(!extra.reusable);
+  auto eof_head = run_script("GET", "HTTP/1.1 200 OK\r\nContent-Le", true);
+  CHECK(eof_head.receive_failed);
+}
+
+namespace {
+task<void> unanswered(fixture& fx, bool* out) {
+  auto [cs, ss] = sim::make_stream_pair(fx.b);
+  client_t c(cs, fx.ex, fx.client_pool, fx.ccfg, fx.cstats);
+  REQUIRE(c.begin("GET", "/", "h"));
+  REQUIRE(co_await c.finish());
+  *out = !(co_await c.receive()).has_value();
+  CHECK(c.broken());
+  CHECK(!c.reusable());
+  (void)ss;
+}
+} // namespace
+
+TEST_CASE("http client: a server that never answers times out") {
+  fixture f;
+  f.ccfg.read_timeout = seconds(2);
+  bool failed = false;
+  REQUIRE(f.run(unanswered(f, &failed), seconds(30)));
+  CHECK(failed);
+  CHECK_EQ(f.cstats.timeouts, 1u);
+}
+
+namespace {
+task<void> starved(fixture& fx, bool* finish_ok, bool* broken) {
+  auto [cs, ss] = sim::make_stream_pair(fx.b);
+  client_t c(cs, fx.ex, fx.client_pool, fx.ccfg, fx.cstats);
+  std::vector<lease> held;
+  for (lease l = fx.client_pool.try_acquire(); !l.empty(); l = fx.client_pool.try_acquire())
+    held.push_back(std::move(l));
+  REQUIRE(c.begin("GET", "/", "h")); // begin takes no buffer
+  *finish_ok = co_await c.finish();
+  *broken = c.broken();
+  (void)ss;
+}
+// A stream whose every operation fails.
+using failing_client = http::client<io::testing::failing_stream, exec::executor>;
+task<void> failing(fixture& fx, bool* finish_ok, bool* broken) {
+  io::testing::failing_stream s;
+  failing_client c(s, fx.ex, fx.client_pool, fx.ccfg, fx.cstats);
+  REQUIRE(c.begin("POST", "/", "h"));
+  REQUIRE(co_await c.write("x")); // buffered: no I/O yet
+  *finish_ok = co_await c.finish();
+  *broken = c.broken();
+  CHECK(!c.begin("GET", "/", "h")); // a broken client takes no new request
+}
+} // namespace
+
+TEST_CASE("http client: no buffer, or a failing stream, fails the request and breaks it") {
+  {
+    fixture f;
+    bool ok = true, broken = false;
+    REQUIRE(f.run(starved(f, &ok, &broken)));
+    CHECK(!ok);
+    CHECK(broken);
+  }
+  {
+    fixture f;
+    bool ok = true, broken = false;
+    REQUIRE(f.run(failing(f, &ok, &broken)));
+    CHECK(!ok);
+    CHECK(broken);
+    CHECK_EQ(f.client_pool.available(), 8u); // the request buffer came back
+  }
+}
+
+TEST_CASE("http client: a response head over the limit or the buffer is refused") {
+  fixture f;
+  f.ccfg.lim.max_head = 64;
+  scripted s;
+  REQUIRE(f.run(script(f, "GET", "HTTP/1.1 200 OK\r\nX-Long: " + std::string(100, 'a') + "\r\n\r\n",
+                       true, &s),
+                seconds(60)));
+  CHECK(s.receive_failed);
+  CHECK_EQ(f.cstats.bad_responses, 1u);
+}

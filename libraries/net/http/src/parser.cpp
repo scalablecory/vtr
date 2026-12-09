@@ -442,4 +442,178 @@ std::string_view request_head::find_trailer(std::string_view name) const noexcep
   return {};
 }
 
+// --- responses ----------------------------------------------------------------------------
+
+std::string_view response_head::find(std::string_view name) const noexcept {
+  for (std::uint16_t i = 0; i < field_count; ++i)
+    if (iequal(fields[i].name, name))
+      return fields[i].value;
+  return {};
+}
+
+std::string_view response_head::find_trailer(std::string_view name) const noexcept {
+  for (const field& f : trailers())
+    if (iequal(f.name, name))
+      return f.value;
+  return {};
+}
+
+head_state response_parser::feed(std::span<const char> data, const limits& lim, bool head_request,
+                                 response_head& out) noexcept {
+  const std::size_t from = scanned_ > 3 ? scanned_ - 3 : 0;
+  if (const std::size_t i = detail::find_head_end({data.data(), data.size()}, from);
+      i != detail::not_found) {
+    end_ = i + 4;
+    if (end_ > lim.max_head)
+      return fail("response head too large");
+    return parse({data.data(), end_}, lim, head_request, out);
+  }
+  scanned_ = data.size();
+  if (scanned_ > lim.max_head)
+    return fail("response head too large");
+  return head_state::incomplete;
+}
+
+head_state response_parser::parse(std::string_view head, const limits& lim, bool head_request,
+                                  response_head& out) noexcept {
+  out.clear();
+  const auto line_end = detail::find_crlf(head, 0);
+  const std::string_view line = head.substr(0, line_end);
+  // status-line = HTTP-version SP status-code SP [ reason-phrase ]
+  if (line.size() < 12 || !line.starts_with("HTTP/1.") || line[7] < '0' || line[7] > '9' ||
+      line[8] != ' ' || line[12] != ' ')
+    return fail("malformed status line");
+  out.version_minor = static_cast<std::uint8_t>(line[7] - '0');
+  std::uint16_t status = 0;
+  for (std::size_t i = 9; i < 12; ++i) {
+    if (line[i] < '0' || line[i] > '9')
+      return fail("malformed status code");
+    status = static_cast<std::uint16_t>(status * 10 + (line[i] - '0'));
+  }
+  if (status < 100)
+    return fail("malformed status code");
+  out.status = status;
+  out.reason = line.substr(13);
+  if (detail::invalid_value_char(out.reason) != out.reason.size())
+    return fail("invalid reason phrase");
+  out.keep_alive = out.version_minor >= 1;
+
+  bool have_length = false, have_te = false, chunked = false, after_chunked = false,
+       te_other = false;
+  std::size_t pos = line_end + 2;
+  for (;;) {
+    const auto e = detail::find_crlf(head, pos);
+    if (e == detail::not_found)
+      return fail("malformed field line");
+    if (e == pos)
+      break;
+    const std::string_view fl = head.substr(pos, e - pos);
+    pos = e + 2;
+    if (fl[0] == ' ' || fl[0] == '\t')
+      return fail("obsolete line folding");
+    std::size_t colon = 0;
+    while (colon < fl.size() && is_tchar(fl[colon]))
+      ++colon;
+    if (colon == fl.size() || colon == 0 || fl[colon] != ':')
+      return fail("malformed field line");
+    const std::string_view name = fl.substr(0, colon);
+    const std::string_view raw = fl.substr(colon + 1);
+    if (detail::invalid_value_char(raw) != raw.size())
+      return fail("invalid field value");
+    const std::string_view value = trim_ows(raw);
+    if (out.field_count >= lim.max_fields || out.field_count >= max_fields_storage)
+      return fail("too many fields");
+    out.fields[out.field_count++] = {name, value};
+    if (iequal(name, "content-length")) {
+      std::uint64_t n = 0;
+      if (!parse_decimal(value, n))
+        return fail("invalid content-length");
+      if (have_length && n != out.content_length)
+        return fail("conflicting content-length");
+      have_length = true;
+      out.content_length = n;
+    } else if (iequal(name, "transfer-encoding")) {
+      have_te = true;
+      each_list_item(value, [&](std::string_view coding) {
+        if (chunked)
+          after_chunked = true;
+        else if (iequal(coding, "chunked"))
+          chunked = true;
+        else if (!coding.empty())
+          te_other = true;
+      });
+    } else if (iequal(name, "connection")) {
+      each_list_item(value, [&](std::string_view opt) {
+        if (iequal(opt, "close"))
+          out.keep_alive = false;
+        else if (iequal(opt, "keep-alive") && out.version_minor == 0)
+          out.keep_alive = true;
+      });
+    }
+  }
+  // RFC 9112 6.3, in order. Interim responses and those to HEAD, 204 and 304 have no
+  // content whatever their fields say (the fields still had to be well formed).
+  if (head_request || out.interim() || status == 204 || status == 304) {
+    out.body = response_framing::none;
+    return head_state::complete;
+  }
+  if (have_te) {
+    if (have_length) // could be read two ways: refused, not guessed (RFC 9112 6.3 item 3)
+      return fail("both transfer-encoding and content-length");
+    if (!chunked || after_chunked || te_other || out.version_minor == 0)
+      return fail("unsupported transfer coding");
+    out.body = response_framing::chunked;
+  } else if (have_length) {
+    if (out.content_length > lim.max_body)
+      return fail("content too large");
+    out.body = out.content_length ? response_framing::length : response_framing::none;
+  } else {
+    out.body = response_framing::until_close;
+    out.keep_alive = false;
+  }
+  return head_state::complete;
+}
+
+bool parse_response_trailers(std::string_view text, const limits& lim, response_head& head,
+                             parse_error& err) noexcept {
+  head.trailer_count = 0;
+  std::size_t pos = 0;
+  while (pos < text.size()) {
+    const auto e = text.find("\r\n", pos);
+    if (e == std::string_view::npos) {
+      err = {502, "malformed trailer"};
+      return false;
+    }
+    if (e == pos)
+      break;
+    const std::string_view fl = text.substr(pos, e - pos);
+    pos = e + 2;
+    const auto colon = fl.find(':');
+    if (colon == std::string_view::npos || colon == 0 || fl[0] == ' ' || fl[0] == '\t') {
+      err = {502, "malformed trailer"};
+      return false;
+    }
+    const std::string_view name = fl.substr(0, colon);
+    for (char c : name)
+      if (!is_tchar(c)) {
+        err = {502, "invalid trailer name"};
+        return false;
+      }
+    const std::string_view raw = fl.substr(colon + 1);
+    for (char c : raw)
+      if (!is_field_value_char(static_cast<unsigned char>(c))) {
+        err = {502, "invalid trailer value"};
+        return false;
+      }
+    const std::size_t n = std::size_t{head.field_count} + head.trailer_count;
+    if (n >= lim.max_fields || n >= max_fields_storage) {
+      err = {502, "too many trailer fields"};
+      return false;
+    }
+    head.fields[n] = {name, trim_ows(raw)};
+    ++head.trailer_count;
+  }
+  return true;
+}
+
 } // namespace vtr::http

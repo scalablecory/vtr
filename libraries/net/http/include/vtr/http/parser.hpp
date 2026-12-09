@@ -143,6 +143,73 @@ private:
   parse_error err_{};
 };
 
+// --- responses (the client side) --------------------------------------------------------
+//
+// response_parser parses a response head as head_parser does a request head, with the
+// same strictness (CR LF only, no obs-fold, one agreeing Content-Length, Transfer-Encoding
+// only as exactly "chunked" and never with Content-Length: a response that could be read
+// two ways is refused). Its framing follows RFC 9112 6.3: none after HEAD and for 1xx, 204
+// and 304; chunked; a length; otherwise until the connection closes. Errors carry 502.
+
+enum class response_framing : std::uint8_t { none, length, chunked, until_close };
+
+struct response_head {
+  response_head() noexcept {} // field storage left uninitialized, as in request_head
+  std::uint8_t version_minor = 1;
+  std::uint16_t status = 0;
+  std::string_view reason;
+  union {
+    field fields[max_fields_storage];
+  };
+  std::uint16_t field_count = 0;
+  std::uint16_t trailer_count = 0; // after the fields (parse_response_trailers)
+  response_framing body = response_framing::none;
+  std::uint64_t content_length = 0;
+  bool keep_alive = true; // the connection may carry another request after this response
+  void clear() noexcept {
+    version_minor = 1;
+    status = 0;
+    reason = {};
+    field_count = trailer_count = 0;
+    body = response_framing::none;
+    content_length = 0;
+    keep_alive = true;
+  }
+  [[nodiscard]] bool interim() const noexcept { return status >= 100 && status < 200; }
+  [[nodiscard]] std::string_view find(std::string_view name) const noexcept;
+  [[nodiscard]] std::span<const field> all_fields() const noexcept { return {fields, field_count}; }
+  [[nodiscard]] std::span<const field> trailers() const noexcept {
+    return {fields + field_count, trailer_count};
+  }
+  [[nodiscard]] std::string_view find_trailer(std::string_view name) const noexcept;
+};
+
+class response_parser {
+public:
+  // As head_parser::feed. `head_request`: the request was HEAD (no body, whatever the
+  // fields say). `lim.max_body` bounds a declared length.
+  head_state feed(std::span<const char> data, const limits& lim, bool head_request,
+                  response_head& out) noexcept;
+  [[nodiscard]] std::size_t head_size() const noexcept { return end_; }
+  [[nodiscard]] const parse_error& error() const noexcept { return err_; }
+  void reset() noexcept { *this = {}; }
+
+private:
+  head_state fail(const char* why) noexcept {
+    err_ = {502, why};
+    return head_state::failed;
+  }
+  head_state parse(std::string_view head, const limits& lim, bool head_request,
+                   response_head& out) noexcept;
+  std::size_t scanned_ = 0;
+  std::size_t end_ = 0;
+  parse_error err_{};
+};
+
+// A response's trailer section, as parse_trailers.
+bool parse_response_trailers(std::string_view text, const limits& lim, response_head& head,
+                             parse_error& err) noexcept;
+
 // Parses a trailer section (field lines each ending in CR LF, optionally the final empty
 // line) into `head`'s field storage after its header fields, setting trailer_count. The
 // strings borrow from `text`. Fails with 431 when the fields do not fit (max_fields counts
