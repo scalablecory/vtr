@@ -5,5 +5,6 @@ if(TARGET sntp_tool AND VTR_BUILD_TESTS)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   add_test(NAME ntp_interop_chrony COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/interop_test.py $<TARGET_FILE:sntp_tool>)
-  set_tests_properties(ntp_interop_chrony PROPERTIES LABELS "netns;interop" TIMEOUT 120)
+  set_tests_properties(ntp_interop_chrony PROPERTIES LABELS "netns;interop" TIMEOUT 120
+    SKIP_RETURN_CODE 77)
 endif()

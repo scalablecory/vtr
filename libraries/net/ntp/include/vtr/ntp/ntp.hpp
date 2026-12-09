@@ -349,6 +349,8 @@ public:
         ++stats_->unsynchronized;
         co_return std::unexpected(query_error::unsynchronized);
       }
+      if (stop.requested()) // canceled by the caller, not timed out
+        co_return std::unexpected(query_error::canceled);
       if (receive_failed_ != 0)
         last = receive_failed_ == 1 ? query_error::no_buffer : query_error::io;
       else
@@ -368,7 +370,7 @@ public:
     time::duration interval =
         cfg_->poll_interval < min_poll_interval ? min_poll_interval : cfg_->poll_interval;
     for (;;) {
-      const time::instant next = timers_->now() + interval;
+      const time::instant started = timers_->now();
       auto r = co_await query(server, stop);
       if (r) {
         on_sample(ctx, *r);
@@ -378,7 +380,9 @@ public:
       } else if (r.error() == query_error::kiss_rate) {
         interval = interval * 2 > cfg_->max_poll_interval ? cfg_->max_poll_interval : interval * 2;
       }
-      if (!co_await io::pause_until(*timers_, next, stop)) {
+      // From this query's start, with the interval as the reply left it: a RATE kiss
+      // lengthens the pause that follows it, not the one after.
+      if (!co_await io::pause_until(*timers_, started + interval, stop)) {
         if (stop.requested())
           co_return query_error::canceled;
         ++stats_->timer_failures;
@@ -501,7 +505,7 @@ public:
     // Only client requests (mode 3), versions 1 to 4, from a real port. Never a reply to a
     // reply: two servers must not answer each other forever.
     if (!rq || rq->mode != static_cast<std::uint8_t>(mode::client) || rq->version < 1 ||
-        rq->version > 4 || from.port() == 0) {
+        rq->version > 4 || from.port() == 0 || group_source(from.address())) {
       ++stats_->dropped;
       return 0;
     }
@@ -563,6 +567,18 @@ private:
     bool kissed = false;
   };
 
+  // A source no request can come from: a broadcast or multicast address (spoofed, to make
+  // the reply reach many hosts). Address types without these predicates have neither.
+  static bool group_source(const typename endpoint::address_type& a) noexcept {
+    if constexpr (requires { a.is_multicast(); })
+      if (a.is_multicast())
+        return true;
+    if constexpr (requires { a.is_broadcast(); })
+      if (a.is_broadcast())
+        return true;
+    return false;
+  }
+
   // GCRA: a request conforms when it comes no earlier than `burst - 1` intervals before
   // the theoretical arrival time; each conforming one moves that on by an interval.
   admission admit(const typename endpoint::address_type& a, instant now) noexcept {
@@ -575,6 +591,13 @@ private:
     const duration interval = duration::nanoseconds(cfg_->min_interval.ns);
     const auto burst = static_cast<std::int64_t>(cfg_->burst > 0 ? cfg_->burst - 1 : 0);
     const duration tolerance = duration::nanoseconds(cfg_->min_interval.ns * burst);
+    // The clock stepped backwards: the slot's times are in a future no request can reach
+    // (a conforming request never leaves `tat` more than tolerance + interval ahead), and
+    // would silence the client until the clock caught up. The slot starts afresh.
+    if (s.tat - now > tolerance + interval || (s.kissed && s.last_kiss > now)) {
+      s.tat = now;
+      s.kissed = false;
+    }
     if (s.tat < now)
       s.tat = now;
     if (s.tat - now <= tolerance) {

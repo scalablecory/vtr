@@ -76,8 +76,11 @@ another kiss after 10 s); then client against server in the simulator (a 1.5 s o
 a symmetric path exactly; with jitter, within half the delay over five seeds), no server
 (three timeouts), no buffer (attempts waited out, not spun), forged replies from another
 address and with a wrong nonce ignored, a RATE kiss ending a query, `run()` held to 15 s,
-ended by DENY, backing off on RATE (sends at 0, 16, 48, 112 s), and an unsynchronized
-server refused. The nonce check and the 15 s floor were each removed and their tests
+ended by DENY, backing off on RATE (sends at 0, 32, 96 s: each kiss lengthens the next
+pause), and an unsynchronized server refused; a query canceled mid-attempt is `canceled`
+with no timeout counted; the rate table survives the server's clock stepping back an hour
+(the client is answered at once, then limited afresh); requests from broadcast and
+multicast sources go unanswered. The nonce check and the 15 s floor were each removed and their tests
 failed. From the phase 7 review (2026-12-09), each failing before its fix: with the timer
 heap full, `run()` ends with `no_timer` (it had polled back to back, then hung) and a query
 sends nothing (it had waited unbounded); a reply stamped in an announced leap second is

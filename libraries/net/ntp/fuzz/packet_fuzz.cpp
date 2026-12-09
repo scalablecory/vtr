@@ -35,21 +35,28 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (v.what == vtr::ntp::verdict::accepted && v.s.delay < vtr::ntp::duration{})
       __builtin_trap();
   }
-  static fuzz_clock clock{now};
-  clock.now = now;
-  static const vtr::ntp::server_config cfg{.seed = vtr::random::key{1, 2}};
-  static vtr::ntp::server_stats stats;
-  static vtr::ntp::responder<vtr::io::ipv4_endpoint, fuzz_clock, 4> r(clock, leaps, cfg, stats);
+  // Fresh per input (the rate table included), so a crash reproduces from its one input.
+  fuzz_clock clock{now};
+  const vtr::ntp::server_config cfg{.seed = vtr::random::key{1, 2}};
+  vtr::ntp::server_stats stats;
+  vtr::ntp::responder<vtr::io::ipv4_endpoint, fuzz_clock, 4> r(clock, leaps, cfg, stats);
   const vtr::io::ipv4_endpoint from{vtr::io::ipv4_address::from_octets(10, 0, 0, data[8] & 7),
                                     static_cast<std::uint16_t>(data[8] >> 3)};
-  std::array<std::byte, vtr::ntp::packet_size> reply{};
-  const std::size_t n = r.respond(dgram, from, now, now, reply);
-  if (n != 0 && n != vtr::ntp::packet_size)
-    __builtin_trap();
-  if (n) {
-    const auto rp = vtr::ntp::decode(reply);
-    if (!rp || rp->mode != 4)
-      __builtin_trap(); // only replies go out: never an answer to an answer
+  // The request comes 1 to 16 times (the top bits of the time), so the burst limit and its
+  // kiss are reached from one input.
+  const unsigned repeat = 1 + static_cast<unsigned>(raw >> 60);
+  for (unsigned i = 0; i < repeat; ++i) {
+    std::array<std::byte, vtr::ntp::packet_size> reply{};
+    const std::size_t n = r.respond(dgram, from, now, now, reply);
+    if (n != 0 && n != vtr::ntp::packet_size)
+      __builtin_trap();
+    if (n) {
+      const auto rp = vtr::ntp::decode(reply);
+      if (!rp || rp->mode != 4)
+        __builtin_trap(); // only replies go out: never an answer to an answer
+    }
   }
+  if (stats.replies + stats.kisses + stats.dropped + stats.no_time != repeat)
+    __builtin_trap(); // every request is accounted for exactly once
   return 0;
 }

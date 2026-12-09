@@ -11,3 +11,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   before sending and `run()` ends when its pause cannot be timed (the timer heap full had
   broken the 15 s floor and the query bound); replies stamped in an announced leap second
   are dropped.
+- Phase 8 (from the phase 7 review): a server clock stepped backwards no longer silences
+  its known clients (a rate slot whose schedule or last kiss lies beyond reach starts
+  afresh); a RATE kiss lengthens the pause right after it, not the one after that; a query
+  canceled by its caller is `canceled`, not a counted timeout; requests from broadcast or
+  multicast sources are dropped; the fuzz target builds its responder per input and
+  replays each request up to 16 times (the burst limit and kiss reached); the chrony
+  interop test reports a missing chronyd as skipped (ctest exit 77), not passed.

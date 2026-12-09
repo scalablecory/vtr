@@ -312,6 +312,40 @@ TEST_CASE("ntp server: a client over its rate gets one kiss, then silence, then 
   CHECK_EQ(sb.stats.kisses, 2u);
 }
 
+TEST_CASE("ntp server: a clock stepped backwards does not silence a known client") {
+  server_bench sb;
+  sb.clock.now = tai(2026, 12, 9);
+  std::array<std::byte, 48> out{};
+  for (int i = 0; i < 20; ++i) // over its limit, kissed
+    (void)sb.s.respond(request(), client_a, sb.clock.now, sb.clock.now, out);
+  // The clock is stepped back an hour (a correction): the slot's schedule and last kiss
+  // are in a future the client cannot reach, which silenced it for the hour.
+  sb.clock.now = sb.clock.now - duration::seconds(3600);
+  REQUIRE(sb.s.respond(request(), client_a, sb.clock.now, sb.clock.now, out) == 48u);
+  CHECK_EQ(ntp::decode(out)->stratum, 1);
+  // And the slot limits again from there: the burst, then one kiss.
+  int replies = 1, kisses = 0;
+  for (int i = 0; i < 10; ++i)
+    if (sb.s.respond(request(), client_a, sb.clock.now, sb.clock.now, out))
+      ++(ntp::decode(out)->stratum == 0 ? kisses : replies);
+  CHECK_EQ(replies, 8);
+  CHECK_EQ(kisses, 1);
+}
+
+TEST_CASE("ntp server: a request from a broadcast or multicast source is not answered") {
+  server_bench sb;
+  sb.clock.now = tai(2026, 12, 9);
+  std::array<std::byte, 48> out{};
+  CHECK_EQ(sb.s.respond(request(), {io::ipv4_address::from_octets(224, 0, 1, 1), 123}, sb.clock.now,
+                        sb.clock.now, out),
+           0u);
+  CHECK_EQ(sb.s.respond(request(), {io::ipv4_address::from_octets(255, 255, 255, 255), 123},
+                        sb.clock.now, sb.clock.now, out),
+           0u);
+  CHECK_EQ(sb.stats.dropped, 2u);
+  CHECK_EQ(sb.stats.replies, 0u);
+}
+
 // --- client and server in the simulator ------------------------------------------------------
 
 namespace {
@@ -591,8 +625,32 @@ TEST_CASE("ntp: run() polls no faster than every 15 s, and DENY ends it") {
     f.ex.spawn(fake_serve(f, *ss, {&kiss_reply<ntp::rate_code>, {}}));
     run_result r;
     REQUIRE(f.run(run_client(f, &r, time::seconds(16 + 32 + 64 + 1))));
-    CHECK_EQ(f.cstats.sent, 4u); // at 0, 16, 48 and 112 s: the interval doubles each time
+    // At 0, 32 and 96 s: each kiss doubles the pause that follows it (applying it one
+    // round late polled at 16, 48 and 112 s: four queries in this window).
+    CHECK_EQ(f.cstats.sent, 3u);
   }
+}
+
+namespace {
+task<void> canceled_query(sim_fixture& f, std::expected<ntp::sample, ntp::query_error>* out) {
+  auto cs = sim::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
+  VTR_ASSERT(cs.has_value());
+  client_t c(*cs, f.ex, f.client_clock, leaps, f.pool, f.ccfg, f.cstats);
+  io::cancel_source local;
+  f.ex.spawn(cancel_after(f, local, time::seconds(1))); // mid-attempt
+  *out = co_await c.query(f.server_ep, local.token());
+  f.stop.request_cancel();
+}
+} // namespace
+
+TEST_CASE("ntp: a query canceled while it waits is canceled, not timed out") {
+  sim_fixture f; // no server
+  std::expected<ntp::sample, ntp::query_error> r;
+  REQUIRE(f.run(canceled_query(f, &r)));
+  REQUIRE(!r.has_value());
+  CHECK(r.error() == ntp::query_error::canceled);
+  CHECK_EQ(f.cstats.sent, 1u);
+  CHECK_EQ(f.cstats.timeouts, 0u);
 }
 
 TEST_CASE("ntp: an unsynchronized server's time is not used") {

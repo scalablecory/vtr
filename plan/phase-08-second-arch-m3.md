@@ -48,7 +48,7 @@ not fixed in phase 7):
 - [ ] `sync`: a threaded test of `wake_flag`'s lost-wakeup protocol (its fences are
       untested), run on AArch64 too; cache-line padding of mpsc cells, core-cache's caches
       and the multicore example's per-core counters, measured.
-- [ ] `ntp`: a server clock stepping backwards silences its known clients (the rate
+- [x] `ntp`: a server clock stepping backwards silences its known clients (the rate
       table's times); RATE backoff applies one round late; a canceled receive counts as a
       timeout; replies to a broadcast or multicast source are refused; the fuzz target's
       static state is reset per input; `interop_test.py` reports a skip as skipped, not

@@ -84,7 +84,7 @@ def main():
         fail(__doc__)
     if not os.path.exists(CHRONYD):
         print('SKIP: chronyd not installed')
-        return 0
+        return 77  # ctest SKIP_RETURN_CODE: reported as skipped, never as passed
     # A mount namespace too: /run/chrony (owned by the real _chrony user, and the only place
     # the AppArmor profile lets chronyd write its pid file) is replaced by a private tmpfs.
     netns.reexec_in_netns(mount=True)
