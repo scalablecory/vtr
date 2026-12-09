@@ -102,7 +102,8 @@ Roadmap overlap (for the owner to decide at merge; nothing in `PLAN.md` changed)
 - `tools/check.py`: a build tree copied from another checkout (a git-cow worktree) is
   reconfigured; a gate in a freshly configured tree builds the component before
   listing its tests; `test` and `gate` reconfigure once when a test or component was
-  added since the last configure.
+  added since the last configure; `lint` builds the linux-clang tree before clang-tidy
+  (a never-built target's compile command names a module map that does not exist yet).
 - This process (`plan/adhoc/`) and its pointer in `CLAUDE.md`.
 - `tools/testing`: `CHECK_EQ` compares inside one function call instead of binding its
   operands to `auto&&` locals, which left references into temporaries
