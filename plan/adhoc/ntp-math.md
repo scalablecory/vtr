@@ -60,6 +60,8 @@ Roadmap overlap (for the owner to decide at merge; nothing in `PLAN.md` changed)
       `ptp` libraries); `fixed.hpp` has what they need (32.32 is `to_binary_fixed<32>`,
       eras are `unwrap`, PTP's ns + 2^-16 ns is `split_decimal(.., 1e9, 16)`).
 - [ ] `robust`: exact moments, rolling median and MAD, Hampel, P2 quantiles, CUSUM, NIS.
+      Partial: implemented and tested (`robust_test`: brute-force medians and MADs,
+      CUSUM run lengths, NIS coverage), gates pass; adversarial review not run.
 - [ ] `estimation`: exact and irregular regression, RLS, UD Kalman, clock models and
       q-parameter fit, alpha-beta-gamma.
 - [ ] `servo`: PI with anti-windup, slew limit, bumpless transfer, gain schedule,
