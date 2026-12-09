@@ -125,8 +125,9 @@ devices, firmware or KVM.
   each, sessions succeed again within five minutes and nothing spins. In the simulated
   twin the app has its own executor, sized as on the images (`executor_timers`), so its
   heap fills without starving the simulated hosts.
-- `m1_sim_exhausted` (every preset): one resource at a time, kept exhausted for two
-  virtual minutes under the clients' load, one test case each: the connection,
+- `m1_sim_exhausted_<resource>` (every preset): one resource at a time, kept exhausted
+  for two virtual minutes under the clients' load, one test case and one ctest test
+  each: the connection,
   response, mDNS, DHCP, transmit, device receive, receive swap and reassembly pools
   empty, the coroutine frame classes empty (frames go to the counted fallback), the
   device's transmit ring full (the device model stops consuming it), the timer heap full.

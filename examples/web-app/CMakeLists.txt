@@ -57,8 +57,16 @@ else()
       ${VTR_ROOT}/hal/virtio/tests)
     add_test(NAME m1_sim_exhaustion COMMAND m1_sim "resource exhaustion")
     set_tests_properties(m1_sim_exhaustion PROPERTIES LABELS "m1;sim" TIMEOUT 900)
-    add_test(NAME m1_sim_exhausted COMMAND m1_sim "m1-sim exhausted:")
-    set_tests_properties(m1_sim_exhausted PROPERTIES LABELS "m1;sim" TIMEOUT 900)
+    # One test per resource (L5.16): together they took 695 s of a 900 s timeout under
+    # ASan. Each filter names one TEST_CASE in sim.cpp ("m1-sim exhausted: <what> ...").
+    foreach(r IN ITEMS "connection buffer" "response buffer" "mDNS buffer" "DHCP buffer"
+                       "transmit buffer" "device receive" "receive swap" "reassembly pool"
+                       "coroutine frame" "device transmit ring" "timer heap")
+      string(REPLACE " " "_" n "${r}")
+      string(TOLOWER "${n}" n)
+      add_test(NAME m1_sim_exhausted_${n} COMMAND m1_sim "m1-sim exhausted: ${r}")
+      set_tests_properties(m1_sim_exhausted_${n} PROPERTIES LABELS "m1;sim" TIMEOUT 300)
+    endforeach()
     add_test(NAME m1_sim_accept COMMAND m1_sim "failing bulk accept")
     set_tests_properties(m1_sim_accept PROPERTIES LABELS "m1;sim" TIMEOUT 60)
     add_test(NAME m1_sim_bulk_idle COMMAND m1_sim "after the idle timeout")
