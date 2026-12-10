@@ -2,6 +2,16 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased (ad-hoc branch coro-alloc)
+
+- The allocator family (decision 0040, proposed): the `allocator` concept with sized and
+  aligned deallocation (`natural` alignment by default: a power of two from 16 to 64)
+  and compile-time `allocate<Size, Align>()`, `create`/`destroy`; `page_heap`, `pages`
+  and `untracked_pages`; the lock-free `arena`; the bucketed `bucket_pool` and
+  `default_pool` (per CPU, or per thread hosted, with a lock-free inbox for remote
+  frees); `single_instance_pool`; the standard and pmr adapters.
+- The span bump arena is renamed `span_arena` (breaking).
+
 ## 0.4.0 (2026-12-09, milestone M2)
 
 - Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds. Moved to `libraries/core/` (decision 0024).

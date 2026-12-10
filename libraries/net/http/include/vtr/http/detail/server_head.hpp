@@ -30,9 +30,10 @@ auto connection<Stream, Timers, Handler>::read_more(vtr::lease& in, read_phase& 
 }
 
 // Serves one request from `in` (which may already hold pipelined bytes). Returns whether
-// the connection stays open.
+// the connection stays open. Its frame comes from run()'s single-instance pool.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler>
-vtr::task<bool> connection<Stream, Timers, Handler>::one_request(vtr::lease& in,
+vtr::task<bool> connection<Stream, Timers, Handler>::one_request(std::allocator_arg_t,
+                                                                 request_frames&, vtr::lease& in,
                                                                  io::cancel_token stop) {
   head_parser parser;
   request_head head;

@@ -1,8 +1,8 @@
 // UEFI entry on AArch64: the device tree, ExitBootServices, the machine, then the
 // application. The firmware rules are hal/uefi's, the CPU's hal/aarch64's, the tree
 // reading devicetree's; this file puts them in order and owns the memory provider and the
-// heap.
-#include <vtr/allocators/heap.hpp>
+// system pages.
+#include <vtr/allocators/pages.hpp>
 #include <vtr/devicetree/devicetree.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/uefi/exit_boot.hpp>
@@ -17,12 +17,9 @@ extern char __text_start[], __rodata_start[], __data_start[], __image_end[]; // 
 }
 
 namespace vtr::platform::detail {
-extern alloc::free_list_heap* heap;
-
 namespace {
 boot_info boot{};
 constinit memory_provider provider;
-alignas(alloc::free_list_heap) std::byte heap_storage[sizeof(alloc::free_list_heap)];
 std::uint64_t regions_unused = 0;
 bool ecam_mapped = false;
 
@@ -153,7 +150,7 @@ void setup_memory(const uefi::memory_map& m) noexcept {
   auto h = provider.allocate(heap_bytes, 4096);
   if (!h)
     panic("not enough conventional memory for the heap (heap_bytes)");
-  heap = new (heap_storage) alloc::free_list_heap(*h);
+  alloc::install_system_pages(*h); // decision 0040: frames and the allocator family
 }
 
 std::uint64_t ms_x1000(std::uint64_t ticks) noexcept {

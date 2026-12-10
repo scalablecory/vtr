@@ -2,14 +2,16 @@
 // allocator models, both ways.
 //
 //   std_allocator<T, A>        an allocator of the family as a standard Allocator (for
-//                              std::vector<T, std_allocator<T, A>> and the like)
+//                              std::vector<T, std_allocator<T, A>> and the like); asks
+//                              for alignof(T)
 //   memory_resource_adapter<A> an allocator of the family as a std::pmr::memory_resource
-//                              (hosted: <memory_resource> is not freestanding)
+//                              (hosted: <memory_resource> is not freestanding); passes
+//                              pmr's alignment through
 //   from_std<Alloc>            a standard Allocator as an allocator of the family
 //   from_pmr                   a std::pmr::memory_resource as an allocator of the family
 //
-// The family aligns to 16 bytes. Larger alignments (an over-aligned T, a pmr request) are
-// served by over-allocating by the alignment and storing the original pointer in the word
+// A standard Allocator aligns only to its value type, so from_std serves alignments above
+// 16 by over-allocating by the alignment and storing the original pointer in the word
 // before the aligned one; the size given back on deallocation is the same arithmetic.
 // Allocation failure in a standard Allocator, which has no error return, panics (the
 // project builds without exceptions).
@@ -29,36 +31,6 @@
 #endif
 
 namespace vtr::alloc {
-
-namespace detail {
-// n bytes aligned to `align` (a power of two) from a.
-template <class A>
-void* allocate_aligned(A& a, std::size_t n, std::size_t align) noexcept {
-  if (align <= alignment)
-    return a.allocate(n);
-  if (n > SIZE_MAX - align)
-    return nullptr;
-  auto* raw = static_cast<std::byte*>(a.allocate(n + align));
-  if (!raw)
-    return nullptr;
-  // raw is 16-byte aligned and align is at least 32, so there are at least 16 bytes
-  // before the aligned address: room for the original pointer.
-  auto* p = reinterpret_cast<std::byte*>(
-      align_up(reinterpret_cast<std::uintptr_t>(raw) + 1, align));
-  std::memcpy(p - sizeof raw, &raw, sizeof raw);
-  return p;
-}
-template <class A>
-void deallocate_aligned(A& a, void* p, std::size_t n, std::size_t align) noexcept {
-  if (!p)
-    return;
-  if (align <= alignment)
-    return a.deallocate(p, n);
-  std::byte* raw;
-  std::memcpy(&raw, static_cast<std::byte*>(p) - sizeof raw, sizeof raw);
-  a.deallocate(raw, n + align);
-}
-} // namespace detail
 
 // A stateless A is default constructed; a stateful one is held by reference
 // (allocator_ref<A>), and the referenced allocator must outlive every container using it.
@@ -84,16 +56,14 @@ public:
       : a_(o.underlying()) {}
 
   T* allocate(std::size_t n) {
-    if (n > SIZE_MAX / sizeof(T))
+    if (n > SIZE_MAX / 4 / sizeof(T))
       vtr::panic("std_allocator: size overflow");
-    void* p = detail::allocate_aligned(a_, n * sizeof(T), alignof(T));
+    void* p = a_.allocate(n * sizeof(T), alignof(T));
     if (!p)
       vtr::panic("std_allocator: out of memory");
     return static_cast<T*>(p);
   }
-  void deallocate(T* p, std::size_t n) noexcept {
-    detail::deallocate_aligned(a_, p, n * sizeof(T), alignof(T));
-  }
+  void deallocate(T* p, std::size_t n) noexcept { a_.deallocate(p, n * sizeof(T), alignof(T)); }
 
   [[nodiscard]] const A& underlying() const noexcept { return a_; }
   template <class U>
@@ -121,12 +91,30 @@ class from_std {
 
 public:
   explicit from_std(const Alloc& a = Alloc()) noexcept : a_(a) {}
-  void* allocate(std::size_t n) noexcept {
-    return traits::allocate(a_, count(n)); // NOLINT: no exceptions in this project
+  void* allocate(std::size_t n, std::size_t align = natural) noexcept {
+    if (!valid_alignment(align) || n > SIZE_MAX / 4 || align > SIZE_MAX / 4)
+      return nullptr;
+    const std::size_t a = resolve_alignment(n, align);
+    if (a <= alignment)
+      return traits::allocate(a_, count(n)); // NOLINT: no exceptions in this project
+    auto* raw = reinterpret_cast<std::byte*>(traits::allocate(a_, count(n + a))); // NOLINT
+    if (!raw)
+      return nullptr;
+    // raw is 16-byte aligned and a is at least 32, so there are at least 16 bytes before
+    // the aligned address: room for the original pointer.
+    auto* p = reinterpret_cast<std::byte*>(align_up(reinterpret_cast<std::uintptr_t>(raw) + 1, a));
+    std::memcpy(p - sizeof raw, &raw, sizeof raw);
+    return p;
   }
-  void deallocate(void* p, std::size_t n) noexcept {
-    if (p)
-      traits::deallocate(a_, static_cast<unit*>(p), count(n));
+  void deallocate(void* p, std::size_t n, std::size_t align = natural) noexcept {
+    if (!p)
+      return;
+    const std::size_t a = resolve_alignment(n, align);
+    if (a <= alignment)
+      return traits::deallocate(a_, static_cast<unit*>(p), count(n));
+    std::byte* raw;
+    std::memcpy(&raw, static_cast<std::byte*>(p) - sizeof raw, sizeof raw);
+    traits::deallocate(a_, reinterpret_cast<unit*>(raw), count(n + a));
   }
 
 private:
@@ -147,13 +135,13 @@ public:
 
 private:
   void* do_allocate(std::size_t bytes, std::size_t align) override {
-    void* p = detail::allocate_aligned(a_, bytes, align);
+    void* p = a_.allocate(bytes, align);
     if (!p)
       vtr::panic("memory_resource_adapter: out of memory");
     return p;
   }
   void do_deallocate(void* p, std::size_t bytes, std::size_t align) override {
-    detail::deallocate_aligned(a_, p, bytes, align);
+    a_.deallocate(p, bytes, align);
   }
   // Equal only to itself: telling another adapter of the same stateless allocator apart
   // from any other resource needs RTTI, which freestanding profiles do not have. pmr
@@ -170,12 +158,14 @@ class from_pmr {
 public:
   explicit from_pmr(std::pmr::memory_resource* r = std::pmr::get_default_resource()) noexcept
       : r_(r) {}
-  void* allocate(std::size_t n) noexcept {
-    return r_->allocate(n == 0 ? 1 : n, alignment); // NOLINT: no exceptions in this project
+  void* allocate(std::size_t n, std::size_t align = natural) noexcept {
+    if (!valid_alignment(align))
+      return nullptr;
+    return r_->allocate(n == 0 ? 1 : n, resolve_alignment(n, align)); // NOLINT: no exceptions
   }
-  void deallocate(void* p, std::size_t n) noexcept {
+  void deallocate(void* p, std::size_t n, std::size_t align = natural) noexcept {
     if (p)
-      r_->deallocate(p, n == 0 ? 1 : n, alignment);
+      r_->deallocate(p, n == 0 ? 1 : n, resolve_alignment(n, align));
   }
   [[nodiscard]] std::pmr::memory_resource* resource() const noexcept { return r_; }
   friend bool operator==(const from_pmr&, const from_pmr&) noexcept = default;

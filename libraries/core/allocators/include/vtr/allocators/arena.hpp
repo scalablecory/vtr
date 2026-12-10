@@ -18,6 +18,10 @@
 // tail unused: counted in retired()). Every chunk is pushed on the list the destructor
 // walks (push-only, so no ABA). Requests over half a chunk's payload get a chunk of their
 // own, never made current.
+//
+// Alignment: every offset is a multiple of 16. A concurrent allocation aligned beyond 16
+// reserves its worst-case padding (align - 16) in the same fetch_add and aligns inside
+// it; a local one pads exactly. allocate<Size, Align>() rounds at compile time.
 #pragma once
 
 #include <cstddef>
@@ -70,8 +74,8 @@ private:
 struct arena_options {
   std::size_t chunk_bytes = 64 * 1024;
   // Chunks aligned to chunk_bytes (a power of two), so chunk_owner(p) finds the chunk of
-  // any pointer the arena gave out from a regular chunk. The source must then offer
-  // allocate(n, align).
+  // any pointer the arena gave out from a regular chunk (the source is asked for that
+  // alignment).
   bool aligned_chunks = false;
   // Recorded in every chunk's header, for chunk_owner (the per-CPU state, for the pool).
   const void* owner = nullptr;
@@ -81,7 +85,8 @@ template <allocation_source Source = pages, sync_policy Sync = concurrent>
 class arena {
   struct chunk {
     chunk* next;
-    std::size_t size; // bytes, header included (what the source was asked for)
+    std::size_t size;  // bytes, header included (what the source was asked for)
+    std::size_t align; // the alignment the source was asked for
     const void* owner;
     typename Sync::template atomic<std::size_t> used; // payload bytes handed out (may overrun)
   };
@@ -99,34 +104,53 @@ public:
   arena& operator=(const arena&) = delete;
   ~arena() { release(); }
 
-  // `n` bytes (rounded up to 16) aligned to 16, or nullptr when the source is out of
-  // memory.
-  void* allocate(std::size_t n) noexcept {
-    if (n > SIZE_MAX - alignment)
+  // `n` bytes (rounded up to 16) aligned to `align` (a power of two, at least 16, or
+  // `natural`: allocator.hpp), or nullptr when the source is out of memory.
+  void* allocate(std::size_t n, std::size_t align = natural) noexcept {
+    if (!valid_alignment(align) || n > SIZE_MAX / 4 || align > SIZE_MAX / 4)
       return nullptr;
-    n = n == 0 ? alignment : align_up(n, alignment);
-    if (n > payload() / 2)
-      return allocate_alone(n);
+    return allocate_rounded(n == 0 ? alignment : align_up(n, alignment),
+                            resolve_alignment(n, align));
+  }
+  // The same with the rounding done at compile time.
+  template <std::size_t Size, std::size_t Align = natural>
+  void* allocate() noexcept {
+    static_assert(valid_alignment(Align) && Size <= SIZE_MAX / 4 && Align <= SIZE_MAX / 4);
+    constexpr std::size_t n = Size == 0 ? alignment : align_up(Size, alignment);
+    return allocate_rounded(n, resolve_alignment(Size, Align));
+  }
+
+  void deallocate(void*, std::size_t, std::size_t = natural) noexcept {}
+  template <std::size_t Size, std::size_t Align = natural>
+  void deallocate(void*) noexcept {}
+
+private:
+  // n a multiple of 16, align a power of two of at least 16.
+  void* allocate_rounded(std::size_t n, std::size_t align) noexcept {
+    // A concurrent take reserves the padding the worst case needs; the threshold uses it
+    // for both policies, so a fresh chunk always holds the request.
+    if (n + (align - alignment) > payload() / 2)
+      return allocate_alone(n, align);
     chunk* c = current_.load(std::memory_order_acquire);
     for (;;) {
       if (c)
-        if (void* p = take(c, n))
+        if (void* p = take(c, n, align))
           return p;
       // Full, or no chunk yet: install the spare, or a new chunk.
       void* p = nullptr;
       chunk* fresh = spare_.exchange(nullptr, std::memory_order_acquire);
       if (fresh) {
-        p = take(fresh, n);
+        p = take(fresh, n, align);
         if (!p) {
           retired_.fetch_add(1, std::memory_order_relaxed);
           fresh = nullptr;
         }
       }
       if (!fresh) {
-        fresh = new_chunk(chunk_bytes_);
+        fresh = new_chunk(chunk_bytes_, aligned_ ? chunk_bytes_ : alignment);
         if (!fresh)
           return nullptr;
-        p = take(fresh, n); // fits: n is at most half the payload
+        p = take(fresh, n, align); // fits: with its padding, at most half the payload
       }
       if (current_.compare_exchange_strong(c, fresh, std::memory_order_acq_rel,
                                            std::memory_order_acquire))
@@ -139,8 +163,8 @@ public:
       return p;
     }
   }
-  void deallocate(void*, std::size_t) noexcept {}
 
+public:
   // Chunks taken from the source so far (all held until the destructor), the bytes they
   // hold, and how many were retired with their tails unused.
   [[nodiscard]] std::size_t chunks() const noexcept {
@@ -167,22 +191,39 @@ private:
   [[nodiscard]] std::size_t payload() const noexcept { return chunk_bytes_ - header; }
   static std::byte* data(chunk* c) noexcept { return reinterpret_cast<std::byte*>(c) + header; }
 
-  void* take(chunk* c, std::size_t n) noexcept {
-    const std::size_t off = c->used.fetch_add(n, std::memory_order_relaxed);
-    return off <= payload() && n <= payload() - off ? data(c) + off : nullptr;
+  // n bytes aligned to `align` from chunk c, or nullptr when it is full. Concurrent: one
+  // fetch_add reserves n plus the padding the worst case needs (every offset is a
+  // multiple of 16, so at most align - 16), and the block is aligned inside it. Local: the
+  // exact padding.
+  void* take(chunk* c, std::size_t n, std::size_t align) noexcept {
+    if constexpr (Sync::is_concurrent) {
+      const std::size_t need = n + (align - alignment);
+      const std::size_t off = c->used.fetch_add(need, std::memory_order_relaxed);
+      if (off > payload() || need > payload() - off)
+        return nullptr;
+      return align_block(data(c) + off, align);
+    } else {
+      const std::size_t off = c->used.load(std::memory_order_relaxed);
+      const auto at = reinterpret_cast<std::uintptr_t>(data(c));
+      const std::size_t start = align_up(at + off, align) - at;
+      if (start > payload() || n > payload() - start)
+        return nullptr;
+      c->used.store(start + n, std::memory_order_relaxed);
+      return data(c) + start;
+    }
+  }
+  static void* align_block(std::byte* p, std::size_t align) noexcept {
+    const auto a = reinterpret_cast<std::uintptr_t>(p);
+    return p + (align_up(a, align) - a);
   }
 
-  chunk* new_chunk(std::size_t bytes) noexcept {
-    void* m = nullptr;
-    if constexpr (requires { source_.allocate(bytes, bytes); }) {
-      m = aligned_ ? source_.allocate(bytes, bytes) : source_.allocate(bytes);
-    } else {
-      VTR_ASSERT(!aligned_); // the source cannot align chunks
-      m = source_.allocate(bytes);
-    }
+  // A chunk of `bytes` aligned to `align` (the chunk size for shared chunks of an aligned
+  // arena; 16 otherwise, lone chunks included: their block's padding is in `bytes`).
+  chunk* new_chunk(std::size_t bytes, std::size_t align) noexcept {
+    void* m = source_.allocate(bytes, align);
     if (!m)
       return nullptr;
-    auto* c = ::new (m) chunk{nullptr, bytes, owner_, {}};
+    auto* c = ::new (m) chunk{nullptr, bytes, align, owner_, {}};
     c->used.store(0, std::memory_order_relaxed);
     c->next = list_.load(std::memory_order_relaxed);
     while (!list_.compare_exchange_weak(c->next, c, std::memory_order_release,
@@ -193,14 +234,13 @@ private:
     return c;
   }
 
-  void* allocate_alone(std::size_t n) noexcept {
-    if (n > SIZE_MAX - header)
-      return nullptr;
-    chunk* c = new_chunk(header + n);
+  void* allocate_alone(std::size_t n, std::size_t align) noexcept {
+    const std::size_t need = n + (align - alignment); // n and align are under SIZE_MAX / 4
+    chunk* c = new_chunk(header + need, alignment);
     if (!c)
       return nullptr;
-    c->used.store(n, std::memory_order_relaxed);
-    return data(c);
+    c->used.store(need, std::memory_order_relaxed);
+    return align_block(data(c), align);
   }
 
   void release() noexcept {
@@ -208,9 +248,9 @@ private:
       chunk* c = list_.exchange(nullptr, std::memory_order_acquire);
       while (c) {
         chunk* next = c->next;
-        const std::size_t size = c->size;
+        const std::size_t size = c->size, align = c->align;
         c->~chunk();
-        source_.deallocate(c, size);
+        source_.deallocate(c, size, align);
         c = next;
       }
     }

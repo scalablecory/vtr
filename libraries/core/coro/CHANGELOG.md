@@ -2,6 +2,17 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased (ad-hoc branch coro-alloc)
+
+- Frames from any allocator of the family (decision 0040): `vtr::frame_allocator` (alias
+  `use_frames`) as a parameter, `std::allocator_arg` with any allocator, and
+  `coroutine_frame_resource()` returning either. A frame with no allocator comes from
+  `alloc::default_pool`, not from the platform's `vtr_frame_allocate` hooks, which are
+  removed (breaking).
+- Frames are aligned naturally (their size rounded up to a power of two, 16 to 64
+  bytes); `fixed_frame_pool` blocks are 64-byte aligned and their size must be a
+  multiple of 64 (breaking for other sizes).
+
 ## 0.4.0 (2026-12-09, milestone M2)
 
 - Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds. Moved to `libraries/core/` (decision 0024).

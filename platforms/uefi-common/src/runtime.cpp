@@ -1,42 +1,25 @@
 // Freestanding C/C++ runtime support the compiler and the libraries require, shared by
-// the UEFI platforms (x86_64-uefi, aarch64-uefi): the default coroutine frame allocator,
-// the C memory functions, and the panic handler. Each platform compiles it against its
-// own <vtr/platform/platform.hpp>.
-#include "frames.hpp"
+// the UEFI platforms (x86_64-uefi, aarch64-uefi): the running core's index for the
+// default allocator's per-CPU state, its counters, the C memory functions, and the panic
+// handler. Each platform compiles it against its own <vtr/platform/platform.hpp>.
 #include <cstddef>
 #include <cstdint>
 #include <new>
-#include <vtr/allocators/heap.hpp>
-#include <vtr/coro/frame.hpp>
+#include <vtr/allocators/pool.hpp>
 #include <vtr/platform/platform.hpp>
 
-namespace vtr::platform::detail {
-alloc::free_list_heap* heap = nullptr;
+// Coroutine frames come from the default pool (decision 0040): a state per core, over the
+// system pages entry.cpp installs from memory() at boot.
+static_assert(vtr::platform::max_cores <= VTR_ALLOC_MAX_CPUS,
+              "the toolchain's VTR_ALLOC_MAX_CPUS must cover every core the platform starts");
 
-namespace {
-// Coroutine frames: size classes first (O(1)), the first-fit heap (O(n) free) only for
-// what fits none. Built on first use, not by a static constructor: the entry runs
-// `.init_array`, but the footprint gates keep it empty, and nothing may rely on one.
-void* heap_frame_allocate(frame_resource*, std::size_t n) noexcept {
-  return heap ? heap->allocate(n, 16) : nullptr;
-}
-void heap_frame_deallocate(frame_resource*, void* p, std::size_t) noexcept { heap->deallocate(p); }
-frame_resource heap_frames{&heap_frame_allocate, &heap_frame_deallocate};
-alignas(default_frame_pools) std::byte frames_storage[sizeof(default_frame_pools)];
-default_frame_pools* frames = nullptr;
-} // namespace
-
-default_frame_pools& frame_pools() noexcept {
-  if (!frames)
-    frames = new (frames_storage) default_frame_pools(&heap_frames);
-  return *frames;
-}
-} // namespace vtr::platform::detail
+extern "C" unsigned vtr_cpu_index() noexcept { return vtr::platform::this_core(); }
 
 namespace vtr::platform {
 frame_counters default_frames() noexcept {
-  auto& f = detail::frame_pools();
-  return {f.allocations(), f.fallbacks(), f.in_use(), f.largest()};
+  const auto s = alloc::default_pool::stats();
+  const std::size_t allocated = s.allocations + s.large, freed = s.frees + s.large_frees;
+  return {allocated, s.large, allocated > freed ? allocated - freed : 0, s.largest};
 }
 } // namespace vtr::platform
 
@@ -150,20 +133,6 @@ int __cxa_atexit(void (*)(void*), void*, void*) { return 0; }
   vtr::platform::disable_interrupts();
   vtr::platform::print("\nvtr panic: %s (%s:%u)\n", message, file, line);
   vtr::platform::finish(1);
-}
-
-// Weak: a multicore image links core_frames.cpp (through start_cores), whose definitions
-// pick the running core's pools.
-[[gnu::weak]] void* vtr_frame_allocate(std::size_t size) noexcept {
-  auto& f = vtr::platform::detail::frame_pools();
-  void* p = f.allocate(&f, size);
-  if (!p)
-    vtr_panic_handler("coroutine frame allocation failed", __FILE__, __LINE__);
-  return p;
-}
-[[gnu::weak]] void vtr_frame_deallocate(void* p, std::size_t size) noexcept {
-  auto& f = vtr::platform::detail::frame_pools();
-  f.deallocate(&f, p, size);
 }
 }
 

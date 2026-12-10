@@ -1,4 +1,6 @@
+#include <cstdint>
 #include <cstring>
+#include <vector>
 #include <vtr/allocators/single_instance.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
@@ -216,16 +218,20 @@ struct counting_alloc {
   int live = 0;
   int allocations = 0;
   std::size_t bytes = 0; // back to 0 only if every deallocate gives the allocated size
-  void* allocate(std::size_t n) noexcept {
+  int unnatural = 0;     // requests for other than the natural alignment, either way
+  void* allocate(std::size_t n, std::size_t align = vtr::alloc::natural) noexcept {
     ++live;
     ++allocations;
     bytes += n;
-    return ::operator new(n, std::nothrow);
+    unnatural += align != vtr::alloc::natural;
+    return ::operator new(n, std::align_val_t{vtr::alloc::resolve_alignment(n, align)},
+                          std::nothrow);
   }
-  void deallocate(void* p, std::size_t n) noexcept {
+  void deallocate(void* p, std::size_t n, std::size_t align = vtr::alloc::natural) noexcept {
     --live;
     bytes -= n;
-    ::operator delete(p, n);
+    unnatural += align != vtr::alloc::natural;
+    ::operator delete(p, n, std::align_val_t{vtr::alloc::resolve_alignment(n, align)});
   }
 };
 
@@ -266,6 +272,7 @@ TEST_CASE("coro: a frame from any allocator of the family is freed to it") {
   CHECK_EQ(c.allocations, 1);
   CHECK_EQ(c.live, 0); // freed through the trailer's object pointer
   CHECK_EQ(c.bytes, 0u);
+  CHECK_EQ(c.unnatural, 0); // frames ask for the natural alignment, both ways
   CHECK_EQ(ar.chunks(), 1u);
 }
 
@@ -301,6 +308,43 @@ TEST_CASE("coro: use_frames carries any allocator through nested calls") {
   vtr::start_detached(loop(&pool, 3, &sum, &acquisitions));
   CHECK_EQ(pool.high_water(), 2u);
   CHECK_EQ(pool.in_use(), 0u);
+}
+
+namespace {
+// A frame over 64 bytes: its natural alignment is 64. The buffer lives across a suspension
+// point, so it is in the frame.
+[[gnu::noinline]] vtr::task<int> wide(int x) {
+  volatile char buf[200];
+  buf[x] = static_cast<char>(x);
+  co_await std::suspend_never{};
+  co_return buf[x];
+}
+[[gnu::noinline]] vtr::task<int> wide_from(vtr::use_frames, int x) {
+  volatile char buf[200];
+  buf[x] = static_cast<char>(x);
+  co_await std::suspend_never{};
+  co_return buf[x];
+}
+bool frame_aligned_64(const auto& t) {
+  return reinterpret_cast<std::uintptr_t>(t.handle().address()) % 64 == 0;
+}
+} // namespace
+
+TEST_CASE("coro: frames are aligned naturally, from every source") {
+  bool ok = true;
+  std::vector<vtr::task<int>> held; // live at once, so each is a separate block
+  for (int i = 0; i < 8; ++i)
+    held.push_back(wide(i));
+  vtr::alloc::arena<vtr::alloc::pages, vtr::alloc::local> ar;
+  vtr::fixed_frame_pool<512, 4> pool;
+  for (int i = 0; i < 4; ++i) {
+    held.push_back(wide_from(ar, i));
+    held.push_back(wide_from(&pool, i));
+    held.push_back(wide_from(vtr::alloc::cpu_arena{}, i));
+  }
+  for (auto& t : held)
+    ok &= frame_aligned_64(t);
+  CHECK(ok);
 }
 
 TEST_CASE("coro: frame_allocator names the default only when it is the default pool") {

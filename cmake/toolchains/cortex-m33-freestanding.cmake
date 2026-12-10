@@ -23,6 +23,9 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_CXX_MODULE_STD OFF)
 set(VTR_FREESTANDING ON CACHE BOOL "" FORCE)
 set(_f "-mcpu=cortex-m33 -mthumb -mfloat-abi=soft -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector -fno-threadsafe-statics -fno-asynchronous-unwind-tables -fno-unwind-tables")
+# The constrained profile (decision 0040): one CPU (the default), and 16 KiB per-CPU arena
+# chunks, so the default pool's buckets end at 7 KiB and larger frames take pages.
+string(APPEND _f " -DVTR_ALLOC_CPU_CHUNK_BYTES=16384")
 set(CMAKE_CXX_FLAGS_INIT "${_f}")
 set(CMAKE_C_FLAGS_INIT "${_f}")
 execute_process(

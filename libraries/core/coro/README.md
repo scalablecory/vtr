@@ -8,15 +8,24 @@ scheduler (decision 0013).
 - `vtr::task<T>`: lazy, move-only, one pointer in size. Awaiting it transfers control
   symmetrically; completion resumes the awaiter. Destroying an unstarted or completed task
   frees its frame.
-- `vtr::frame_resource`, `vtr::fixed_frame_pool<Size, Count>`: frame allocation policy.
-  Pass `std::allocator_arg, resource` as the first coroutine parameters to allocate the
-  frame from a resource; otherwise frames use `::operator new` (hosted) or the platform's
-  `vtr_frame_allocate` (freestanding). Each frame carries an 8-byte trailer naming its
-  resource. Allocation failure panics.
-- `vtr::frame_resource_owner`: a class with `coroutine_frame_resource()` gets its member
-  coroutines' frames from that resource with no allocator argument on each (the object is
-  the first argument of the promise's `operator new`); a free coroutine does the same with
-  `vtr::use_frames{resource}` as its first parameter. nullptr means the default.
+- Frame allocation (decisions 0013, 0040; `vtr/coro/frame.hpp`). A frame comes from:
+  `std::allocator_arg, a` as the first coroutine parameters, `a` any allocator of the
+  `allocators` family (an arena, the default pool, a single-instance pool, pages, an
+  adapter), a `frame_resource` or a `frame_allocator`; else the first argument's
+  `coroutine_frame_resource()` (below); else `alloc::default_pool`, the per-CPU bucketed
+  pool. Each frame carries a one-word trailer naming its allocator (two words for an
+  allocator whose deallocate needs its object). Frames are aligned naturally: their size
+  rounded up to a power of two, 16 to 64 bytes. Allocation failure panics.
+- `vtr::frame_allocator` (alias `vtr::use_frames`): a two-word type-erased reference to
+  any of those; default constructed, the default pool. A free coroutine takes it as its
+  first parameter to name its frame's allocator, and passes it on to its children;
+  `single_instance_pool<frame_allocator>` reuses one block for a child called in a loop.
+- `vtr::frame_resource`, `vtr::fixed_frame_pool<Size, Count>`: fixed frame storage
+  (blocks aligned to 64; Size a multiple of 64).
+- `vtr::frame_resource_owner`: a class with `coroutine_frame_resource()` (returning
+  anything convertible to `frame_allocator`) gets its member coroutines' frames from it
+  with no allocator argument on each (the object is the first argument of the promise's
+  `operator new`).
 - `vtr::frame_pool_set<Pools...>`: fixed_frame_pools in increasing block size; a frame
   takes a block from the first class it fits that has one free (O(classes)), and what
   fits none goes to a fallback resource, counted (`fallbacks()`, `allocations()`,
@@ -39,7 +48,8 @@ Not built into the task: cancellation is passed explicitly as a `vtr::io::cancel
 the operations that support it.
 
 ## Pay-for-use
-Header-only. No global state, no atomics. Example: `examples/coro_example.cpp`.
+Header-only. Its own code has no global state and no atomics; the default pool it takes
+frames from has per-CPU state (`allocators`). Example: `examples/coro_example.cpp`.
 
 ## Not supported
 
@@ -51,10 +61,10 @@ Header-only. No global state, no atomics. Example: `examples/coro_example.cpp`.
 ## Limits and frames
 - Fixed limits: a `fixed_frame_pool<Size, Count>` holds Count blocks of Size bytes; a
   `frame_pool_set` tries its classes in order and sends a frame that fits none, or finds
-  them all full, to its fallback, counted in `fallbacks()`. Each frame carries an 8-byte
-  trailer naming its resource.
-- Allocation: frames only, from the resource given, else `::operator new` (hosted) or the
-  platform's `vtr_frame_allocate` (freestanding).
+  them all full, to its fallback, counted in `fallbacks()`. Each frame carries a trailer
+  of one word (two for a stateful allocator that frees).
+- Allocation: frames only, from the allocator given, else the default pool (hosted and
+  freestanding alike; freestanding, its pages are the region the platform installs).
 - Frames: a task is one frame; `when_all` adds one wrapper frame per child.
 
 ## Known hazards
@@ -62,16 +72,21 @@ Header-only. No global state, no atomics. Example: `examples/coro_example.cpp`.
   caller (HALO), giving fewer and larger frames than GCC: a size class measured with one
   compiler can be too small with the other. Size classes from `largest()` under the
   compiler that ships, and check `fallbacks()` is 0 (the M1 twin does).
-- **Fallback hides exhaustion.** A set's fallback is the profile default unless one is
-  given: the hosted heap, or on the UEFI platform its own frame pools, which panic when
-  they too are empty. Watch `fallbacks()`: a composition sized right sees none.
+- **Fallback hides exhaustion.** A set's fallback is the default pool unless one is
+  given, which panics only when the pages run out. Watch `fallbacks()`: a composition
+  sized right sees none.
+- **A stateful allocator must outlive its frames**: `frame_allocator` references it, and
+  the frame's trailer holds its address.
 
 ## Verification
 
 - `tests/coro_test.cpp`: nested tasks with symmetric transfer, lazy start and external
   resumption, destroying an unstarted task, the fixed frame pool bounding frame storage,
   member coroutines of a frame_resource_owner, a pool set's class choice and fallback,
-  `when_all`.
+  `when_all`; frames from a stateful allocator (freed through the two-word trailer, with
+  the allocated size and the natural alignment), an arena, the per-CPU arena and the
+  default pool; `use_frames` through nested calls and a single-instance pool serving ten
+  calls with one block; frames 64-byte aligned from every source.
 - The executor, sync and every coroutine API's tests run on it; asan and tsan presets.
 
 ## Benchmarks

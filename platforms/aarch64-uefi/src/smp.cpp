@@ -1,7 +1,6 @@
 // The platform's core start (decision 0037): the cpu nodes from the device tree (each
 // one's reg is its MPIDR affinity; only those started through PSCI), each core's memory
 // from the memory provider; hal/aarch64 starts them.
-#include "../../uefi-common/src/frames.hpp"
 #include <string_view>
 #include <vtr/devicetree/devicetree.hpp>
 #include <vtr/platform/platform.hpp>
@@ -55,11 +54,9 @@ unsigned start_cores(unsigned n, core_main main) noexcept {
     return 1;
   }
   aarch64::core_spec spec[max_cores - 1];
+  // Each core's coroutine frames come from its own default-pool state, made on its first
+  // allocation (decision 0040; vtr_cpu_index is this_core()).
   for (unsigned i = 1; i < n; ++i) {
-    if (!detail::setup_core_frames(i)) {
-      print("vtr: no memory for core %u's coroutine frames\n", i);
-      return 1;
-    }
     spec[i - 1] = {ids[i], mem->data() + (i - 1) * aarch64::core_memory_bytes};
   }
   return 1 + aarch64::start_cores(spec, n - 1, &enter, reinterpret_cast<void*>(main));

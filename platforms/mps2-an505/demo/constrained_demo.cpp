@@ -1,9 +1,9 @@
 // The constrained profile's exit test (phase 8): on a Cortex-M33 with no heap and no MMU,
 // coroutine tasks sleep on the timer, a task waits on interrupt line 3 which another raises
-// through the NVIC's software trigger, and every frame comes from the platform's fixed
-// pools and goes back to them. With VTR_DEMO_OVERFLOW a runaway recursion must end in the
-// stack-limit fault, and with VTR_DEMO_FRAMES a composition needing more frames than the
-// pools hold must end in a panic, not in memory corruption.
+// through the NVIC's software trigger, and every frame comes from the default pool over the
+// platform's page region and goes back to it. With VTR_DEMO_OVERFLOW a runaway recursion
+// must end in the stack-limit fault, and with VTR_DEMO_FRAMES a composition needing more
+// frames than the region holds must end in a panic, not in memory corruption.
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/platform/platform.hpp>
@@ -36,8 +36,9 @@ task<void> irq_raiser(exec::executor& ex, int n) {
 }
 
 #ifdef VTR_DEMO_FRAMES
-// A chain of awaits deeper than the pools have frames, all alive at once (one timer at the
-// bottom): the allocation that does not fit panics.
+// A chain of awaits deeper than the page region has room for, all alive at once (one timer
+// at the bottom): the allocation that does not fit panics. Each frame takes at least 64
+// bytes, so 4096 need more than the region's 64 KiB.
 task<void> chain(exec::executor& ex, int depth) {
   if (depth == 0) {
     co_await ex.sleep_for(time::milliseconds(10));
@@ -54,8 +55,8 @@ task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
   s.spawn(ticker(ex, "fast", time::milliseconds(100), 5));
   s.spawn(ticker(ex, "slow", time::milliseconds(250), 2));
 #ifdef VTR_DEMO_FRAMES
-  platform::print("awaiting a chain of 64 frames\n");
-  co_await chain(ex, 64);
+  platform::print("awaiting a chain of 4096 frames\n");
+  co_await chain(ex, 4096);
   platform::print("the chain completed: the pools were not exhausted\n");
 #endif
   co_await s.join();

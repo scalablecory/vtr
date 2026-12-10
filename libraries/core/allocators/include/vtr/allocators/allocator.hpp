@@ -1,35 +1,79 @@
 // The allocator concept shared by the allocator family (decision 0040), and the
 // synchronization policies the family's data structures take.
 //
-//   void* allocate(std::size_t size) noexcept;           nullptr when out of memory
-//   void deallocate(void* p, std::size_t size) noexcept; size: the size given to allocate
+//   void* allocate(std::size_t size, std::size_t align) noexcept;       nullptr: out of memory
+//   void deallocate(void* p, std::size_t size, std::size_t align) noexcept;
 //
-// Every allocator of the family returns memory aligned to `alignment` (16 bytes, the
-// default `new` alignment, which coroutine frames need). A type whose deallocate never
-// frees anything says so with `static constexpr bool deallocate_is_noop = true` (arenas):
-// callers may then skip the call. A stateless allocator (an empty class, default
-// constructible) names shared state, so any object of it frees what another allocated.
+// `align` is a power of two, or `natural` (0, the default). The memory is aligned to
+// `align`, and never to less than `alignment` (16 bytes, the default `new` alignment).
+// `natural` aligns to the size rounded up to a power of two, from 16 up to 64 bytes
+// (natural_alignment(n)): a block under 64 bytes never crosses a cache line and a larger
+// one starts on one. That is what a caller that knows no type gets (coroutine frames,
+// whose operator new is given only the size); a caller that knows its type passes its
+// alignment and gets no more padding than that needs. deallocate takes the size and the
+// alignment given to allocate (both defaulted alike, so allocate(n) pairs with
+// deallocate(p, n)).
+//
+// Where the size and alignment are constants, the family's types also offer
+//   template <std::size_t Size, std::size_t Align = natural> void* allocate() noexcept;
+//   template <std::size_t Size, std::size_t Align = natural> void deallocate(void* p) noexcept;
+// which do the rounding, the bucket choice and the alignment arithmetic at compile time.
+// alloc::allocate<Size, Align>(a) calls that form when `a` has it and the run-time form
+// otherwise, and create<T>(a, ...) / destroy(a, p) build an object with T's size and
+// alignment that way.
+//
+// A type whose deallocate never frees anything says so with
+// `static constexpr bool deallocate_is_noop = true` (arenas): callers may then skip the
+// call. A stateless allocator (an empty class, default constructible) names shared state,
+// so any object of it frees what another allocated.
 #pragma once
 
 #include <atomic>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <new>
 #include <type_traits>
+#include <utility>
+#include <vtr/allocators/provider.hpp>
 
 namespace vtr::alloc {
 
-inline constexpr std::size_t alignment = 16;
+inline constexpr std::size_t alignment = 16; // the least any allocation is aligned to
+inline constexpr std::size_t max_natural_alignment = 64;
+inline constexpr std::size_t natural = 0; // the default `align`: natural_alignment(size)
+
+constexpr std::size_t natural_alignment(std::size_t n) noexcept {
+  if (n <= alignment)
+    return alignment;
+  if (n >= max_natural_alignment)
+    return max_natural_alignment;
+  std::size_t a = alignment;
+  while (a < n)
+    a *= 2;
+  return a;
+}
+constexpr bool valid_alignment(std::size_t align) noexcept {
+  return align == natural || is_pow2(align);
+}
+// The alignment a request of n bytes gets.
+constexpr std::size_t resolve_alignment(std::size_t n, std::size_t align) noexcept {
+  if (align == natural)
+    return natural_alignment(n);
+  return align < alignment ? alignment : align;
+}
+static_assert(natural_alignment(1) == 16 && natural_alignment(17) == 32 &&
+              natural_alignment(33) == 64 && natural_alignment(1000) == 64);
 
 // Allocation only (the untracked page allocator, which cannot give memory back).
 template <class A>
 concept allocation_source = requires(A& a, std::size_t n) {
-  { a.allocate(n) } noexcept -> std::same_as<void*>;
+  { a.allocate(n, n) } noexcept -> std::same_as<void*>;
 };
 
 template <class A>
 concept allocator = allocation_source<A> && requires(A& a, void* p, std::size_t n) {
-  { a.deallocate(p, n) } noexcept -> std::same_as<void>;
+  { a.deallocate(p, n, n) } noexcept -> std::same_as<void>;
 };
 
 template <class A>
@@ -40,6 +84,51 @@ inline constexpr bool deallocate_is_noop = requires {
 template <class A>
 inline constexpr bool is_stateless = std::is_empty_v<A> && std::is_default_constructible_v<A>;
 
+// ---- constant size and alignment
+
+template <class A, std::size_t Size, std::size_t Align>
+concept has_static_allocate = requires(A& a) {
+  { a.template allocate<Size, Align>() } noexcept -> std::same_as<void*>;
+};
+template <class A, std::size_t Size, std::size_t Align>
+concept has_static_deallocate = requires(A& a, void* p) {
+  { a.template deallocate<Size, Align>(p) } noexcept -> std::same_as<void>;
+};
+
+// Size bytes aligned to Align from `a`, with the arithmetic done at compile time where `a`
+// offers it.
+template <std::size_t Size, std::size_t Align = natural, allocation_source A>
+[[nodiscard]] void* allocate(A& a) noexcept {
+  static_assert(valid_alignment(Align), "the alignment must be a power of two");
+  if constexpr (has_static_allocate<A, Size, Align>)
+    return a.template allocate<Size, Align>();
+  else
+    return a.allocate(Size, Align);
+}
+template <std::size_t Size, std::size_t Align = natural, allocator A>
+void deallocate(A& a, void* p) noexcept {
+  static_assert(valid_alignment(Align), "the alignment must be a power of two");
+  if constexpr (has_static_deallocate<A, Size, Align>)
+    a.template deallocate<Size, Align>(p);
+  else
+    a.deallocate(p, Size, Align);
+}
+
+// A T built in memory from `a` (sizeof and alignof T, at compile time), or nullptr.
+template <class T, allocation_source A, class... Args>
+[[nodiscard]] T* create(A& a, Args&&... args) noexcept {
+  void* p = allocate<sizeof(T), alignof(T)>(a);
+  return p ? ::new (p) T(std::forward<Args>(args)...) : nullptr;
+}
+// Destroys a T made by create<T>(a) and gives its memory back.
+template <class T, allocator A>
+void destroy(A& a, T* p) noexcept {
+  if (!p)
+    return;
+  p->~T();
+  deallocate<sizeof(T), alignof(T)>(a, p);
+}
+
 // A stateful allocator held by reference, so it can be the source of another allocator
 // (arena<allocator_ref<bucket_pool<...>>>). The referenced allocator must outlive it.
 template <allocation_source A>
@@ -47,11 +136,23 @@ class allocator_ref {
 public:
   static constexpr bool deallocate_is_noop = vtr::alloc::deallocate_is_noop<A>;
   constexpr allocator_ref(A& a) noexcept : a_(&a) {} // NOLINT(google-explicit-constructor)
-  void* allocate(std::size_t n) noexcept { return a_->allocate(n); }
-  void deallocate(void* p, std::size_t n) noexcept
+  void* allocate(std::size_t n, std::size_t align = natural) noexcept {
+    return a_->allocate(n, align);
+  }
+  void deallocate(void* p, std::size_t n, std::size_t align = natural) noexcept
     requires allocator<A>
   {
-    a_->deallocate(p, n);
+    a_->deallocate(p, n, align);
+  }
+  template <std::size_t Size, std::size_t Align = natural>
+  void* allocate() noexcept {
+    return vtr::alloc::allocate<Size, Align>(*a_);
+  }
+  template <std::size_t Size, std::size_t Align = natural>
+  void deallocate(void* p) noexcept
+    requires allocator<A>
+  {
+    vtr::alloc::deallocate<Size, Align>(*a_, p);
   }
   [[nodiscard]] A& get() const noexcept { return *a_; }
   friend bool operator==(allocator_ref, allocator_ref) noexcept = default;
@@ -62,9 +163,9 @@ private:
 
 // Frees `p` to `a` unless a's deallocate does nothing (or a cannot deallocate).
 template <class A>
-void release_to(A& a, void* p, std::size_t n) noexcept {
+void release_to(A& a, void* p, std::size_t n, std::size_t align = natural) noexcept {
   if constexpr (allocator<A> && !deallocate_is_noop<A>)
-    a.deallocate(p, n);
+    a.deallocate(p, n, align);
 }
 
 // Synchronization policies. `concurrent` is std::atomic; `local` has the same interface

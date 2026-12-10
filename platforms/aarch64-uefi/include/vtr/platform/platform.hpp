@@ -44,8 +44,10 @@ using aarch64::write;
 inline constexpr std::size_t memory_regions_max = 32;
 using memory_provider = alloc::region_provider<memory_regions_max>;
 memory_provider& memory() noexcept;
-// Bytes of the platform heap; 16 MiB unless the composition defines its own.
+// Bytes of the system pages (the default coroutine frame allocator's and the allocator
+// family's, decision 0040); 16 MiB unless the composition defines its own.
 extern const std::size_t heap_bytes;
+// The running core's default-pool counters, as on x86_64-uefi.
 struct frame_counters {
   std::size_t allocations = 0, fallbacks = 0, in_use = 0, largest = 0;
 };

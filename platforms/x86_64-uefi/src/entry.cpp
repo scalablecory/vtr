@@ -1,8 +1,8 @@
 // UEFI entry: firmware handoff, TSC calibration, memory map, ExitBootServices, then machine
 // setup and the application. The firmware rules are hal/uefi's, the CPU's hal/x86_64's;
-// this file puts them in order and owns the memory provider and the heap.
+// this file puts them in order and owns the memory provider and the system pages.
 #include <vtr/acpi/acpi.hpp>
-#include <vtr/allocators/heap.hpp>
+#include <vtr/allocators/pages.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/uefi/exit_boot.hpp>
 #include <vtr/uefi/memory_map.hpp>
@@ -16,14 +16,11 @@ extern char __text_start[], __rodata_start[], __data_start[]; // tools/image-bui
 }
 
 namespace vtr::platform::detail {
-extern alloc::free_list_heap* heap;
-
 namespace {
 boot_info boot{};
 uefi::runtime_services* runtime = nullptr;
 // constinit: filled before the static constructors run, which must not reset it.
 constinit memory_provider provider;
-alignas(alloc::free_list_heap) std::byte heap_storage[sizeof(alloc::free_list_heap)];
 std::uint64_t regions_unused = 0; // conventional regions past memory_provider's capacity
 
 // Validates the map (a malformed one is fatal) and returns the end of RAM.
@@ -38,8 +35,8 @@ std::uint64_t validate(const uefi::memory_map& m) noexcept {
 
 // Every conventional region above 1 MiB (the first MiB holds the null page and legacy
 // areas) goes to the provider, largest first, so a large allocation finds the largest
-// region; the heap is the provider's first allocation, `heap_bytes` as the composition
-// chose.
+// region; the system pages (decision 0040: coroutine frames and the allocator family) are
+// the provider's first allocation, `heap_bytes` as the composition chose.
 void setup_memory(const uefi::memory_map& m) noexcept {
   // Nothing above what the page tables map (x86_64::max_mapped_ram).
   const auto sel = uefi::select_conventional<memory_regions_max>(m, std::uint64_t{1} << 20,
@@ -50,7 +47,7 @@ void setup_memory(const uefi::memory_map& m) noexcept {
   auto h = provider.allocate(heap_bytes, 4096);
   if (!h)
     panic("not enough conventional memory for the heap (heap_bytes)");
-  heap = new (heap_storage) alloc::free_list_heap(*h);
+  alloc::install_system_pages(*h);
 }
 } // namespace
 } // namespace vtr::platform::detail

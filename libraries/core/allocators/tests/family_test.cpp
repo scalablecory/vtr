@@ -26,26 +26,40 @@ using namespace vtr::alloc;
 
 namespace {
 
-// Counts what it hands out and gets back; aligned allocation for arenas with aligned
-// chunks.
+// Counts what it hands out and gets back, and checks every deallocate names the size and
+// alignment its block was allocated with (`mismatches`).
 struct counting {
   std::atomic<long> live{0};
   std::atomic<long> allocations{0};
   std::atomic<std::size_t> bytes{0};
+  std::atomic<long> mismatches{0};
   bool fail = false;
-  void* allocate(std::size_t n) noexcept { return allocate(n, alignment); }
-  void* allocate(std::size_t n, std::size_t align) noexcept {
+  std::mutex m;
+  std::map<void*, std::pair<std::size_t, std::size_t>> held;
+  void* allocate(std::size_t n, std::size_t align = natural) noexcept {
     if (fail)
       return nullptr;
+    const std::size_t a = resolve_alignment(n, align);
+    // free() needs no alignment back, so blocks of any alignment share deallocate.
+    void* p = std::aligned_alloc(a, (n + a - 1) / a * a + (n == 0 ? a : 0));
     ++live;
     ++allocations;
     bytes += n;
-    // free() needs no alignment back, so chunks of any alignment share deallocate.
-    return std::aligned_alloc(align, (n + align - 1) / align * align);
+    std::lock_guard g(m);
+    held[p] = {n, a};
+    return p;
   }
-  void deallocate(void* p, std::size_t n) noexcept {
+  void deallocate(void* p, std::size_t n, std::size_t align = natural) noexcept {
     --live;
     bytes -= n;
+    {
+      std::lock_guard g(m);
+      auto it = held.find(p);
+      if (it == held.end() || it->second != std::pair{n, resolve_alignment(n, align)})
+        ++mismatches;
+      else
+        held.erase(it);
+    }
     std::free(p);
   }
 };
@@ -53,13 +67,17 @@ struct counting {
 // A source whose objects are references to a `counting`.
 struct counting_ref {
   counting* c;
-  void* allocate(std::size_t n) noexcept { return c->allocate(n); }
-  void* allocate(std::size_t n, std::size_t a) noexcept { return c->allocate(n, a); }
-  void deallocate(void* p, std::size_t n) noexcept { c->deallocate(p, n); }
+  void* allocate(std::size_t n, std::size_t a = natural) noexcept { return c->allocate(n, a); }
+  void deallocate(void* p, std::size_t n, std::size_t a = natural) noexcept {
+    c->deallocate(p, n, a);
+  }
   bool operator==(const counting_ref&) const = default; // std_allocator compares them
 };
 
 bool aligned16(const void* p) { return reinterpret_cast<std::uintptr_t>(p) % 16 == 0; }
+bool aligned_to(const void* p, std::size_t a) {
+  return reinterpret_cast<std::uintptr_t>(p) % a == 0;
+}
 
 // Writes `stamp` over [p, p + n) and checks it is still there later: two live
 // allocations sharing a byte would overwrite each other.
@@ -72,9 +90,11 @@ bool intact(const void* p, std::size_t n, unsigned char stamp) {
   return true;
 }
 
+// Aligned to 1 MiB, so where runs aligned to their sizes fall is the same on every run.
 struct region {
-  explicit region(std::size_t n) : bytes(n), mem(static_cast<std::byte*>(::operator new(n))) {}
-  ~region() { ::operator delete(mem); }
+  static constexpr std::align_val_t at{1 << 20};
+  explicit region(std::size_t n) : bytes(n), mem(static_cast<std::byte*>(::operator new(n, at))) {}
+  ~region() { ::operator delete(mem, at); }
   region(const region&) = delete;
   std::size_t bytes;
   std::byte* mem;
@@ -110,14 +130,21 @@ TEST_CASE("family: page heap runs are powers of two, reused at their order") {
   region r(4 << 20);
   page_heap<> h(r.span());
   REQUIRE(h.capacity_pages() > 900);
+  // The region is 1 MiB aligned and its side table takes one page, so the first page's
+  // number is 1 modulo 256.
   void* a = h.allocate(1);
-  void* b = h.allocate(3 * page_bytes); // order 2: four pages
+  void* b = h.allocate(3 * page_bytes); // order 2: four pages, aligned to 16 KiB
   void* c = h.allocate(page_bytes);
   REQUIRE(a && b && c);
-  CHECK_EQ(reinterpret_cast<std::uintptr_t>(a) % page_bytes, 0u);
+  CHECK(aligned_to(a, page_bytes) && aligned_to(b, 4 * page_bytes));
+  // Pages 1 and 2 were skipped to align b, and went to order 1's stack: c is fresh.
+  CHECK_EQ(static_cast<std::byte*>(b) - static_cast<std::byte*>(a),
+           static_cast<std::ptrdiff_t>(3 * page_bytes));
   CHECK_EQ(static_cast<std::byte*>(c) - static_cast<std::byte*>(b),
            static_cast<std::ptrdiff_t>(4 * page_bytes));
-  CHECK_EQ(h.fresh_pages(), 6u);
+  CHECK_EQ(h.fresh_pages(), 8u);
+  CHECK(h.allocate(2 * page_bytes) == static_cast<std::byte*>(a) + page_bytes); // the gap
+  CHECK_EQ(h.fresh_pages(), 8u);
   fill(b, 4 * page_bytes, 0xb0);
   h.deallocate(b, 3 * page_bytes);
   CHECK(h.allocate(2 * page_bytes + 1) == b); // the same order: the freed run
@@ -126,7 +153,33 @@ TEST_CASE("family: page heap runs are powers of two, reused at their order") {
   h.deallocate(c, page_bytes);
   CHECK(h.allocate(1) == c); // last in, first out
   CHECK(h.allocate(1) == a);
-  CHECK_EQ(h.fresh_pages(), 7u);
+  CHECK_EQ(h.fresh_pages(), 9u);
+}
+
+TEST_CASE("family: page heap aligns runs to any power of two and recycles what it skips") {
+  region r(4 << 20);
+  page_heap<> h(r.span());
+  // Sixteen pages aligned to 64 KiB: the first page is 1 modulo 256, so pages 0 to 14
+  // are skipped, and go to the stacks as runs of 1, 2, 4 and 8 pages.
+  void* big = h.allocate(page_bytes, 64 * 1024);
+  REQUIRE(big);
+  CHECK(aligned_to(big, 64 * 1024));
+  const std::size_t fresh = h.fresh_pages();
+  CHECK_EQ(fresh, 15u + 16u);
+  std::set<void*> gap;
+  for (std::size_t pages : {1u, 2u, 4u, 8u}) {
+    void* p = h.allocate(pages * page_bytes);
+    REQUIRE(p);
+    CHECK(p < big);
+    CHECK(aligned_to(p, pages * page_bytes));
+    gap.insert(p);
+  }
+  CHECK_EQ(gap.size(), 4u);
+  CHECK_EQ(h.fresh_pages(), fresh); // all four from the skipped pages
+  h.deallocate(big, page_bytes, 64 * 1024);
+  CHECK(h.allocate(16 * page_bytes) == big); // the same order: 16 pages
+  CHECK(h.allocate(page_bytes, 3) == nullptr); // not a power of two
+  static_assert(page_heap<>::order_of(1, 64 * 1024) == 4 && page_heap<>::order_of(1, 64) == 0);
 }
 
 TEST_CASE("family: page heap untracked pages are aligned, and exhaustion fails cleanly") {
@@ -202,7 +255,7 @@ TEST_CASE("family: arena bumps within chunks, gives large requests their own, fr
   {
     arena<counting_ref, local> a(counting_ref{&c}, {.chunk_bytes = 4096});
     void* x = a.allocate(1);
-    void* y = a.allocate(17);
+    void* y = a.allocate(17, 16); // alignment 16 asked for: no padding after x
     REQUIRE(x && y);
     CHECK(aligned16(x) && aligned16(y));
     CHECK_EQ(static_cast<std::byte*>(y) - static_cast<std::byte*>(x), 16);
@@ -223,6 +276,7 @@ TEST_CASE("family: arena bumps within chunks, gives large requests their own, fr
   }
   CHECK_EQ(c.live.load(), 0); // the destructor returned every chunk
   CHECK_EQ(c.bytes.load(), 0u);
+  CHECK_EQ(c.mismatches.load(), 0); // each with the size and alignment it was taken with
 }
 
 TEST_CASE("family: arena reports out of memory from its source") {
@@ -287,15 +341,21 @@ TEST_CASE("family: bucket pool reuses freed blocks by bucket, and sends large on
   counting c;
   arena<counting_ref, local> a(counting_ref{&c});
   bucket_pool<allocator_ref<decltype(a)>> p(a);
-  void* x = p.allocate(100); // the 112-byte bucket
-  void* y = p.allocate<112>();
+  void* x = p.allocate(100); // natural alignment, 64: the 128-byte bucket
+  void* y = p.allocate<128>();
   REQUIRE(x && y);
+  CHECK(aligned_to(x, 64) && aligned_to(y, 64));
   p.deallocate(x, 100);
   CHECK(p.allocate<100>() == x); // the same bucket, at compile time
-  p.deallocate<112>(y);
+  p.deallocate<128>(y);
   CHECK(p.allocate(97) == y);
   CHECK(p.allocate(200) != y); // another bucket: carved
   CHECK_EQ(p.stats().carved, 3u);
+  void* t = p.allocate(100, 8); // alignof 8 asked for: the 112-byte bucket, carved
+  REQUIRE(t);
+  CHECK_EQ(p.stats().carved, 4u);
+  p.deallocate(t, 100, 8);
+  CHECK(p.allocate<100, 8>() == t);
   void* big = p.allocate(40000);
   REQUIRE(big);
   fill(big, 40000, 7);
@@ -325,8 +385,8 @@ TEST_CASE("family: default pool reuses a freed block on its own thread, at eithe
   default_pool::deallocate(x, 200);
   CHECK(default_pool::allocate<200>() == x);
   default_pool::deallocate<200>(x);
-  CHECK(default_pool::allocate(193) == x); // 193 to 224 share a bucket
-  default_pool::deallocate(x, 224);
+  CHECK(default_pool::allocate(193) == x); // 193 to 256 share a bucket at 64-byte alignment
+  default_pool::deallocate(x, 256);
   const auto s = default_pool::stats();
   CHECK(s.allocations >= 3u);
   CHECK_EQ(s.remote_frees, 0u);
@@ -513,6 +573,26 @@ TEST_CASE("family: single-instance pool returns its one block again and again") 
     CHECK(!s.in_use());
   }
   CHECK_EQ(c.live.load(), 0); // the destructor returned the block
+  CHECK_EQ(c.mismatches.load(), 0);
+}
+
+TEST_CASE("family: single-instance pool replaces a block not aligned enough") {
+  counting c;
+  {
+    single_instance_pool<counting_ref> s(counting_ref{&c});
+    void* p = s.allocate(64, 16);
+    s.deallocate(p, 64, 16);
+    CHECK_EQ(s.block_alignment(), 16u);
+    void* q = s.allocate(64, 256); // same size, more alignment: a new block
+    REQUIRE(q);
+    CHECK(aligned_to(q, 256));
+    CHECK_EQ(s.acquisitions(), 2u);
+    s.deallocate(q, 64, 256);
+    CHECK(s.allocate(64, 16) == q); // less alignment: the block serves
+    s.deallocate(q, 64, 16);
+  }
+  CHECK_EQ(c.live.load(), 0);
+  CHECK_EQ(c.mismatches.load(), 0);
 }
 
 TEST_CASE("family: single-instance pool over an arena, the default pool or a failing source") {
@@ -587,4 +667,140 @@ TEST_CASE("family: standard and pmr allocators as allocators of the family") {
   m.deallocate(q, 100);
   arena<from_pmr, local> a(from_pmr{std::pmr::new_delete_resource()});
   CHECK(a.allocate(10) != nullptr);
+  for (std::size_t align : {32u, 64u, 256u, 8192u}) {
+    void* w = s.allocate(100, align); // over-allocated, the original pointer kept
+    REQUIRE(w);
+    CHECK(aligned_to(w, align));
+    fill(w, 100, 9);
+    s.deallocate(w, 100, align);
+  }
+}
+
+// ---------------------------------------------------------------- alignment
+
+namespace {
+// Allocates every size in `sizes` at every alignment, checks each block's alignment and
+// that no two overlap, then frees them all with the same size and alignment.
+template <class A>
+bool aligned_sweep(A& a, std::initializer_list<std::size_t> sizes,
+                   std::initializer_list<std::size_t> aligns) {
+  struct block {
+    void* p;
+    std::size_t n, align;
+    unsigned char stamp;
+  };
+  std::vector<block> blocks;
+  bool ok = true;
+  unsigned char stamp = 1;
+  for (std::size_t n : sizes)
+    for (std::size_t al : aligns) {
+      void* p = a.allocate(n, al);
+      if (!p || !aligned_to(p, resolve_alignment(n, al)))
+        ok = false;
+      if (p) {
+        fill(p, n, stamp);
+        blocks.push_back({p, n, al, stamp++});
+      }
+    }
+  for (auto& b : blocks)
+    ok &= intact(b.p, b.n, b.stamp);
+  for (auto& b : blocks)
+    a.deallocate(b.p, b.n, b.align);
+  return ok;
+}
+constexpr std::initializer_list<std::size_t> sweep_sizes = {1,   8,   16,  17,   24,   33,  48,
+                                                            63,  64,  65,  100,  130,  200, 257,
+                                                            700, 1500, 4000, 9000, 40000};
+constexpr std::initializer_list<std::size_t> sweep_aligns = {natural, 1,   8,    16,  32,
+                                                             64,      128, 4096, 65536};
+} // namespace
+
+TEST_CASE("family: every allocator aligns to what is asked, and naturally by default") {
+  CHECK(aligned_sweep(*std::make_unique<default_pool>(), sweep_sizes, sweep_aligns));
+  counting c;
+  {
+    arena<counting_ref, local> local_arena(counting_ref{&c}, {.chunk_bytes = 16384});
+    arena<counting_ref> shared_arena(counting_ref{&c}, {.chunk_bytes = 16384});
+    bucket_pool<counting_ref> pool(counting_ref{&c});
+    single_instance_pool<counting_ref> single(counting_ref{&c});
+    CHECK(aligned_sweep(local_arena, sweep_sizes, sweep_aligns));
+    CHECK(aligned_sweep(shared_arena, sweep_sizes, sweep_aligns));
+    CHECK(aligned_sweep(pool, sweep_sizes, sweep_aligns));
+    CHECK(aligned_sweep(single, sweep_sizes, sweep_aligns));
+    pages pg;
+    CHECK(aligned_sweep(pg, sweep_sizes, sweep_aligns));
+    cpu_arena ca;
+    CHECK(aligned_sweep(ca, sweep_sizes, sweep_aligns));
+    region r(8 << 20);
+    page_heap<> h(r.span());
+    CHECK(aligned_sweep(h, sweep_sizes, sweep_aligns));
+  }
+  CHECK_EQ(c.live.load(), 0);
+  CHECK_EQ(c.mismatches.load(), 0);
+  // An alignment that is not a power of two fails rather than being rounded.
+  CHECK(default_pool::allocate(16, 24) == nullptr);
+  // The natural alignment: a block under 64 bytes never crosses a cache line.
+  for (std::size_t n = 1; n <= 64; ++n) {
+    void* p = default_pool::allocate(n);
+    const auto a = reinterpret_cast<std::uintptr_t>(p);
+    CHECK_EQ(a / 64, (a + n - 1) / 64);
+    default_pool::deallocate(p, n);
+  }
+}
+
+TEST_CASE("family: constant size and alignment pick what the run-time call picks") {
+  // Freed by the other form and taken again: the same bucket both ways.
+  void* p = default_pool::allocate<100, 64>();
+  REQUIRE(p);
+  CHECK(aligned_to(p, 64));
+  default_pool::deallocate(p, 100, 64);
+  CHECK(default_pool::allocate(100, 64) == p);
+  default_pool::deallocate<100, 64>(p);
+  CHECK(vtr::alloc::allocate<100, 64>(*std::make_unique<default_pool>()) == p);
+  default_pool::deallocate(p, 100, 64);
+  // Large, aligned beyond 64 at compile time: pages.
+  void* q = default_pool::allocate<64, 8192>();
+  REQUIRE(q);
+  CHECK(aligned_to(q, 8192));
+  default_pool::deallocate<64, 8192>(q);
+  arena<pages, local> a;
+  void* r = a.allocate<24, 128>();
+  CHECK(aligned_to(r, 128));
+  // An allocator without the template form is called with the constants.
+  counting c;
+  counting_ref ref{&c};
+  void* s = vtr::alloc::allocate<40, 32>(ref);
+  CHECK(aligned_to(s, 32));
+  vtr::alloc::deallocate<40, 32>(ref, s);
+  CHECK_EQ(c.mismatches.load(), 0);
+  CHECK_EQ(c.live.load(), 0);
+}
+
+TEST_CASE("family: create and destroy build objects with their type's size and alignment") {
+  struct alignas(128) line_pair {
+    int a, b;
+    line_pair(int x, int y) : a(x), b(y) {}
+  };
+  struct small {
+    char c[24];
+  };
+  default_pool dp;
+  auto* lp = create<line_pair>(dp, 3, 4);
+  REQUIRE(lp);
+  CHECK(aligned_to(lp, 128));
+  CHECK_EQ(lp->a + lp->b, 7);
+  destroy(dp, lp);
+  counting c;
+  counting_ref ref{&c};
+  auto* s = create<small>(ref);
+  REQUIRE(s);
+  destroy(ref, s);
+  CHECK_EQ(c.mismatches.load(), 0); // freed with sizeof and alignof, as allocated
+  bucket_pool<counting_ref> pool(counting_ref{&c});
+  auto* t = create<small>(pool); // alignof 1: the 32-byte bucket, at 16-byte alignment
+  REQUIRE(t);
+  destroy(pool, t);
+  auto* u = create<small>(pool);
+  CHECK(u == t);
+  destroy(pool, u);
 }

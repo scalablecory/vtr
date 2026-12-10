@@ -34,6 +34,7 @@
 #include <optional>
 #include <string_view>
 #include <utility>
+#include <vtr/allocators/single_instance.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/http/prepared.hpp>
@@ -69,9 +70,10 @@ struct server_config {
   // timer heap for max_connections + this.
   unsigned lingering_rejections = 0;
   // Where each connection's coroutine frames come from (the server's own, not a streaming
-  // handler's): nullptr is the profile default. A frame_pool_set sized for the connections
-  // makes them bounded and O(1) (see the README for frames per request).
-  vtr::frame_resource* frames = nullptr;
+  // handler's): any allocator of the family (decision 0040); the default pool by default. A
+  // frame_pool_set sized for the connections makes them bounded and O(1) (see the README
+  // for frames per request).
+  vtr::frame_allocator frames{};
 };
 
 // Bytes of connection buffers that handlers may keep past the handler call, shared by all
@@ -337,7 +339,7 @@ public:
         stats_(&stats) {}
 
   // Member coroutines take their frames from `server_config::frames`.
-  [[nodiscard]] vtr::frame_resource* coroutine_frame_resource() const noexcept {
+  [[nodiscard]] vtr::frame_allocator coroutine_frame_resource() const noexcept {
     return cfg_->frames;
   }
 
@@ -354,12 +356,16 @@ public:
       co_await finish(in, stop);
       co_return;
     }
+    // Every request's frame is the same block (decision 0040): taken from the configured
+    // allocator at the first request and kept until the connection ends, so a kept-alive
+    // connection allocates no frame per request at this level.
+    request_frames frames(cfg_->frames);
     for (std::uint32_t served = 0; served < cfg_->max_requests_per_connection && !stop.requested();
          ++served) {
       // The last request this connection may carry is answered with Connection: close
       // (RFC 9112 9.6), so the client does not send another one into the closing connection.
       last_ = served + 1 == cfg_->max_requests_per_connection;
-      const bool keep = co_await one_request(in, stop);
+      const bool keep = co_await one_request(std::allocator_arg, frames, in, stop);
       if (!keep)
         break;
     }
@@ -388,7 +394,9 @@ private:
 
   // The request (detail/server_head.hpp).
   auto read_more(vtr::lease& in, read_phase& ph, io::cancel_token stop) -> vtr::task<read_result>;
-  vtr::task<bool> one_request(vtr::lease& in, io::cancel_token stop);
+  using request_frames = vtr::alloc::single_instance_pool<vtr::frame_allocator>;
+  vtr::task<bool> one_request(std::allocator_arg_t, request_frames&, vtr::lease& in,
+                              io::cancel_token stop);
   vtr::task<bool> buffered_request(vtr::lease& in, std::size_t head_size, request_head& head,
                                    io::cancel_token stop);
   vtr::task<bool> stream_request(vtr::lease& in, std::size_t head_size, request_head& head,

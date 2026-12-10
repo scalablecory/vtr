@@ -18,6 +18,10 @@ set(CMAKE_RANLIB /usr/bin/llvm-ranlib-20)
 set(VTR_FREESTANDING ON CACHE BOOL "" FORCE)
 set(VTR_LINKER /usr/bin/ld.lld-20 CACHE FILEPATH "")
 set(_f "-ffreestanding -fno-exceptions -fno-rtti -fPIE -fno-stack-protector -fno-threadsafe-statics -fno-asynchronous-unwind-tables -mno-outline-atomics")
+# The default pool's per-CPU states (decision 0040): one per core the platform can start
+# (aarch64-uefi max_cores, 1 + aarch64::max_started_cores); the same in every translation
+# unit of an image.
+string(APPEND _f " -DVTR_ALLOC_MAX_CPUS=8")
 set(CMAKE_CXX_FLAGS_INIT "${_f}")
 set(CMAKE_C_FLAGS_INIT "${_f}")
 set(CMAKE_EXE_LINKER_FLAGS_INIT "-nostdlib -static-pie -fuse-ld=lld")

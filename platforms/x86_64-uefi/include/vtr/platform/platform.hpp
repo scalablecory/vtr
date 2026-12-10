@@ -74,12 +74,14 @@ inline void disable_interrupts() noexcept { cpu::cli(); }
 inline constexpr std::size_t memory_regions_max = 32;
 using memory_provider = alloc::region_provider<memory_regions_max>;
 memory_provider& memory() noexcept;
-// Bytes of the platform heap (the fallback for coroutine frames that fit no fixed block),
-// taken from memory() at boot. The platform's default is 16 MiB; a composition sets its
-// own by defining `const std::size_t vtr::platform::heap_bytes = ...;`.
+// Bytes of the system pages (decision 0040: the page heap behind the default coroutine
+// frame allocator and every allocator of the family), taken from memory() at boot. The
+// platform's default is 16 MiB; a composition sets its own by defining
+// `const std::size_t vtr::platform::heap_bytes = ...;`.
 extern const std::size_t heap_bytes;
-// The default coroutine frame allocator (vtr_frame_allocate): fixed blocks in size classes,
-// O(1), with the platform heap behind them for frames that fit no free block (counted).
+// The running core's default-pool counters (alloc::default_pool::stats()): frames and
+// other blocks allocated, those too large for a bucket (sent to pages: "fallbacks"), in
+// use (allocated less freed on this core), and the largest block taken, in bytes.
 struct frame_counters {
   std::size_t allocations = 0, fallbacks = 0, in_use = 0, largest = 0;
 };

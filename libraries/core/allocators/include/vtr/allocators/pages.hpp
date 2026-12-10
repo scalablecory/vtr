@@ -1,17 +1,20 @@
 // Page-granularity allocation, the first level of the allocator family (decision 0040).
 //
 // page_heap<Sync>: lock-free pages over one region, for platforms with no operating system.
-//   - Tracked: allocate(n) rounds n up to a power-of-two number of pages (an "order") and
-//     takes a run from that order's free stack, or fresh pages; deallocate(p, n) pushes
-//     the run back on its order's stack. Runs are never split or merged: a run freed at
-//     one order serves only that order.
+//   - Tracked: allocate(n, align) takes a run of 2^o pages, o the "order" of the larger of
+//     n and align, from that order's free stack, or fresh pages; deallocate(p, n, align)
+//     pushes the run back on its order's stack. Every run is aligned to its own size (by
+//     address), so a run of order o serves any alignment up to 2^o pages. Runs are never
+//     split or merged: a run freed at one order serves only that order.
 //   - Untracked: allocate_untracked(n, align) takes fresh pages only, with no record kept;
 //     the memory is never given back.
-//   Fresh pages come from a bump index advanced by compare-and-swap. Each free stack is a
-//   Treiber stack whose head packs a page index with a version tag, so a pop that read a
-//   stale `next` fails its compare-and-swap instead of corrupting the stack (ABA). The
-//   links live in a side table at the start of the region, one 32-bit word per page, not
-//   in the pages: nothing here reads or writes memory a caller owns.
+//   Fresh pages come from a bump index advanced by compare-and-swap. The pages skipped to
+//   reach an alignment are not lost: they are cut into runs aligned to their sizes and
+//   pushed on the free stacks of those orders.
+//   Each free stack is a Treiber stack whose head packs a page index with a version tag,
+//   so a pop that read a stale `next` fails its compare-and-swap instead of corrupting the
+//   stack (ABA). The links live in a side table at the start of the region, one 32-bit
+//   word per page, not in the pages: nothing here reads or writes memory a caller owns.
 //   Memory ordering: a push stores the run's link, then publishes the head with release;
 //   a pop loads the head with acquire before it reads the link. A pop whose link was
 //   stale has a stale tag too (every push and pop increments it) and retries.
@@ -21,12 +24,12 @@
 //
 // The singletons:
 //   pages            tracked; deallocate returns the memory to the system
-//   untracked_pages  allocation only (allocate(n), allocate(n, align)); for the per-CPU
-//                    allocators, whose memory lives as long as the program
+//   untracked_pages  allocation only; for the per-CPU allocators, whose memory lives as
+//                    long as the program
 // Hosted, "the system" is the C++ runtime: aligned ::operator new and delete (the hosted
 // profile names no operating system API, and the sanitizers see every page). Freestanding,
 // it is `system_page_heap()`, a page_heap the platform gives its memory to at start
-// (install_system_pages) before anything allocates.
+// (install_system_pages) before anything allocates. Pages are always at least page aligned.
 #pragma once
 
 #include <bit>
@@ -81,44 +84,52 @@ public:
     pages_ = total - table_pages;
   }
 
-  // Tracked: a run of 2^order(n) pages, page aligned, or nullptr.
-  void* allocate(std::size_t n) noexcept {
-    const unsigned o = order_of(n);
+  // Tracked: a run of 2^order_of(n, align) pages aligned to its size, or nullptr.
+  void* allocate(std::size_t n, std::size_t align = natural) noexcept {
+    if (!valid_alignment(align))
+      return nullptr;
+    return allocate_order(order_of(n, align));
+  }
+  void deallocate(void* p, std::size_t n, std::size_t align = natural) noexcept {
+    deallocate_order(p, order_of(n, align));
+  }
+
+  // The same, with the order computed by the caller (at compile time: pages::allocate<>).
+  void* allocate_order(unsigned o) noexcept {
     if (o >= orders)
       return nullptr;
     const word i = pop(o);
     if (i != no_page)
-      return base_ + i * page_bytes;
-    const word f = fresh(std::size_t{1} << o, 1);
-    return f == no_page ? nullptr : base_ + f * page_bytes;
+      return page(i);
+    const std::size_t run = std::size_t{1} << o;
+    const word f = fresh(run, run);
+    return f == no_page ? nullptr : page(f);
   }
-
-  void deallocate(void* p, std::size_t n) noexcept {
+  void deallocate_order(void* p, unsigned o) noexcept {
     if (!p)
       return;
-    const unsigned o = order_of(n);
     const auto off = static_cast<std::size_t>(static_cast<std::byte*>(p) - base_);
     VTR_ASSERT(p >= base_ && off / page_bytes < pages_ && off % page_bytes == 0 && o < orders);
     push(o, off / page_bytes);
   }
 
   // Untracked: ceil(n / page) fresh pages aligned to `align` (a power of two; at least a
-  // page), or nullptr. The pages skipped to reach the alignment are lost.
+  // page), or nullptr.
   void* allocate_untracked(std::size_t n, std::size_t align = page_bytes) noexcept {
     if (n == 0)
       n = 1;
-    if (!is_pow2(align))
+    if (!valid_alignment(align) || n > max_pages * page_bytes)
       return nullptr;
     const std::size_t count = (n + page_bytes - 1) / page_bytes;
-    // The alignment is of addresses: base_ is page aligned, not `align` aligned.
     const std::size_t align_pages = align <= page_bytes ? 1 : align / page_bytes;
     const word f = fresh(count, align_pages);
-    return f == no_page ? nullptr : base_ + f * page_bytes;
+    return f == no_page ? nullptr : page(f);
   }
 
   [[nodiscard]] static constexpr std::size_t page_size() noexcept { return page_bytes; }
   [[nodiscard]] std::size_t capacity_pages() const noexcept { return pages_; }
-  // Pages taken from the region so far (tracked runs and untracked memory, both).
+  // Pages taken from the region so far (tracked runs, untracked memory, and the pages
+  // skipped for alignment, which went to the free stacks).
   [[nodiscard]] std::size_t fresh_pages() const noexcept {
     return next_.load(std::memory_order_relaxed);
   }
@@ -126,15 +137,25 @@ public:
     return p >= base_ && p < base_ + pages_ * page_bytes;
   }
 
-  static constexpr unsigned order_of(std::size_t n) noexcept {
+  // The order of a tracked request: the smallest o with 2^o pages holding n bytes and
+  // aligned to `align`.
+  static constexpr unsigned order_of(std::size_t n, std::size_t align = natural) noexcept {
     const std::size_t count = n == 0 ? 1 : (n - 1) / page_bytes + 1;
-    return static_cast<unsigned>(std::bit_width(count - 1));
+    const auto o = static_cast<unsigned>(std::bit_width(count - 1));
+    const unsigned oa =
+        align <= page_bytes ? 0 : static_cast<unsigned>(std::countr_zero(align / page_bytes));
+    return o > oa ? o : oa;
   }
 
 private:
   using link = typename Sync::template atomic<std::uint32_t>;
 
   static constexpr word tag_one = word{1} << index_bits;
+
+  [[nodiscard]] std::byte* page(word i) const noexcept { return base_ + i * page_bytes; }
+  [[nodiscard]] std::uintptr_t page_number(std::size_t i) const noexcept {
+    return reinterpret_cast<std::uintptr_t>(base_) / page_bytes + i;
+  }
 
   word pop(unsigned o) noexcept {
     word h = heads_[o].load(std::memory_order_acquire);
@@ -164,20 +185,37 @@ private:
   }
 
   // `count` fresh pages whose first address is a multiple of `align_pages` pages (base_
-  // itself is only page aligned, so the alignment is computed on addresses).
+  // itself is only page aligned, so the alignment is computed on addresses). The pages
+  // skipped to get there go to the free stacks.
   word fresh(std::size_t count, std::size_t align_pages) noexcept {
     std::size_t cur = next_.load(std::memory_order_relaxed);
     for (;;) {
-      std::size_t start = cur;
-      if (align_pages > 1) {
-        const auto a = reinterpret_cast<std::uintptr_t>(base_) + cur * page_bytes;
-        start = cur + (align_up(a, align_pages * page_bytes) - a) / page_bytes;
-      }
+      const std::size_t start =
+          align_pages > 1 ? cur + ((align_pages - page_number(cur) % align_pages) % align_pages)
+                          : cur;
       if (start > pages_ || count > pages_ - start)
         return no_page;
       if (next_.compare_exchange_weak(cur, start + count, std::memory_order_relaxed,
-                                      std::memory_order_relaxed))
+                                      std::memory_order_relaxed)) {
+        recycle(cur, start);
         return static_cast<word>(start);
+      }
+    }
+  }
+
+  // Pages [i, end), which no one holds, cut into runs aligned to their sizes and pushed
+  // on their orders' stacks.
+  void recycle(std::size_t i, std::size_t end) noexcept {
+    while (i < end) {
+      const std::uintptr_t number = page_number(i);
+      unsigned k = number == 0 ? orders - 1 : static_cast<unsigned>(std::countr_zero(number));
+      const auto fit = static_cast<unsigned>(std::bit_width(end - i) - 1); // 2^fit <= end - i
+      if (k > fit)
+        k = fit;
+      if (k > orders - 1)
+        k = orders - 1;
+      push(k, i);
+      i += std::size_t{1} << k;
     }
   }
 
@@ -202,23 +240,48 @@ inline void install_system_pages(std::span<std::byte> region) noexcept {
 #endif
 
 // Tracked pages: a thread-safe singleton. Sizes round up to pages (and, freestanding, to
-// a power-of-two number of pages); deallocate takes the size given to allocate.
+// a power-of-two number of pages); deallocate takes the size and alignment given to
+// allocate.
 struct pages {
   [[nodiscard]] static constexpr std::size_t page_size() noexcept { return page_bytes; }
-  static void* allocate(std::size_t n) noexcept {
+  static void* allocate(std::size_t n, std::size_t align = natural) noexcept {
+    if (!valid_alignment(align))
+      return nullptr;
 #if __STDC_HOSTED__
-    return ::operator new(round(n), std::align_val_t{page_bytes}, std::nothrow);
+    return ::operator new(round(n), std::align_val_t{page_align(align)}, std::nothrow);
 #else
-    return system_page_heap().allocate(n);
+    return system_page_heap().allocate(n, align);
 #endif
   }
-  static void deallocate(void* p, std::size_t n) noexcept {
+  static void deallocate(void* p, std::size_t n, std::size_t align = natural) noexcept {
     if (!p)
       return;
 #if __STDC_HOSTED__
-    ::operator delete(p, round(n), std::align_val_t{page_bytes});
+    ::operator delete(p, round(n), std::align_val_t{page_align(align)});
 #else
-    system_page_heap().deallocate(p, n);
+    system_page_heap().deallocate(p, n, align);
+#endif
+  }
+  template <std::size_t Size, std::size_t Align = natural>
+  static void* allocate() noexcept {
+    static_assert(valid_alignment(Align));
+#if __STDC_HOSTED__
+    return ::operator new(round(Size), std::align_val_t{page_align(Align)}, std::nothrow);
+#else
+    constexpr unsigned o = page_heap<>::order_of(Size, Align);
+    return system_page_heap().allocate_order(o);
+#endif
+  }
+  template <std::size_t Size, std::size_t Align = natural>
+  static void deallocate(void* p) noexcept {
+    static_assert(valid_alignment(Align));
+    if (!p)
+      return;
+#if __STDC_HOSTED__
+    ::operator delete(p, round(Size), std::align_val_t{page_align(Align)});
+#else
+    constexpr unsigned o = page_heap<>::order_of(Size, Align);
+    system_page_heap().deallocate_order(p, o);
 #endif
   }
   friend constexpr bool operator==(pages, pages) noexcept { return true; }
@@ -227,15 +290,17 @@ private:
   static constexpr std::size_t round(std::size_t n) noexcept {
     return n == 0 ? page_bytes : align_up(n, page_bytes);
   }
+  static constexpr std::size_t page_align(std::size_t a) noexcept {
+    return a < page_bytes ? page_bytes : a;
+  }
 };
 
 // Untracked pages: a thread-safe singleton that cannot deallocate. `align` is a power of
 // two; pages are always at least page aligned.
 struct untracked_pages {
   [[nodiscard]] static constexpr std::size_t page_size() noexcept { return page_bytes; }
-  static void* allocate(std::size_t n) noexcept { return allocate(n, page_bytes); }
-  static void* allocate(std::size_t n, std::size_t align) noexcept {
-    if (!is_pow2(align))
+  static void* allocate(std::size_t n, std::size_t align = page_bytes) noexcept {
+    if (!valid_alignment(align))
       return nullptr;
     if (align < page_bytes)
       align = page_bytes;

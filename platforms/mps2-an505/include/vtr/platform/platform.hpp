@@ -30,13 +30,16 @@ using cortex_m::write;
 inline constexpr std::size_t main_stack_bytes = 16 * 1024;
 
 // --- coroutine frames -----------------------------------------------------------------------
-// Fixed pools (src/runtime.cpp), no fallback: a composition needing more frames than they
-// hold panics at the allocation that does not fit.
+// The default pool (decision 0040) over a fixed region of system pages (src/runtime.cpp,
+// installed at reset): a composition needing more than the region holds panics at the
+// frame allocation that does not fit. The counters are the default pool's: blocks
+// allocated, those too large for a bucket (sent to pages: "fallbacks"), in use, and the
+// largest block taken, in bytes.
 struct frame_counters {
   std::size_t allocations = 0, fallbacks = 0, in_use = 0, largest = 0;
 };
 frame_counters default_frames() noexcept;
-// Bytes of the pools, for footprint reports.
+// Bytes of the system pages' region, for footprint reports.
 std::size_t frame_pool_bytes() noexcept;
 
 // --- end of run -----------------------------------------------------------------------------

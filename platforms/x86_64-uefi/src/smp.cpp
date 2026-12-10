@@ -1,6 +1,5 @@
 // The platform's core start (decision 0037): the APIC ids from the MADT, each core's memory
 // from the memory provider, the trampoline page found at boot; hal/x86_64 starts them.
-#include "../../uefi-common/src/frames.hpp"
 #include <vtr/acpi/acpi.hpp>
 #include <vtr/platform/platform.hpp>
 
@@ -47,12 +46,9 @@ unsigned start_cores(unsigned n, core_main main) noexcept {
     return 1;
   }
   x86_64::core_spec spec[max_cores - 1];
+  // Each core's coroutine frames come from its own default-pool state, made on its first
+  // allocation (decision 0040; vtr_cpu_index is this_core()).
   for (unsigned i = 1; i < n; ++i) {
-    // Index i goes to the ith core that answers, so every index up to n - 1 gets frames.
-    if (!detail::setup_core_frames(i)) {
-      print("vtr: no memory for core %u's coroutine frames\n", i);
-      return 1;
-    }
     spec[i - 1] = {ids[i], mem->data() + (i - 1) * x86_64::core_memory_bytes};
   }
   return 1 +

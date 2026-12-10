@@ -46,7 +46,7 @@ struct server_config {
   // Over its limit, a client gets one RATE kiss per `kiss_interval`; other requests are
   // dropped (so the server cannot be used to amplify).
   time::duration kiss_interval = time::seconds(10);
-  vtr::frame_resource* frames = nullptr;
+  vtr::frame_allocator frames{}; // any allocator of the family (decision 0040)
 };
 
 struct server_stats {
@@ -214,7 +214,7 @@ public:
       : sock_(&s), timers_(&t), pool_(&pool), cfg_(&cfg), stats_(&stats),
         core_(c, leaps, cfg, stats) {}
 
-  [[nodiscard]] vtr::frame_resource* coroutine_frame_resource() const noexcept {
+  [[nodiscard]] vtr::frame_allocator coroutine_frame_resource() const noexcept {
     return cfg_->frames;
   }
   responder<endpoint, Clock, Clients>& core() noexcept { return core_; }

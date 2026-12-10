@@ -10,8 +10,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
   set(runtime ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/runtime.cpp)
   vtr_library(NAME aarch64-uefi KIND platform
     DEPS core random time coro executor allocators buffer pci machine devicetree aarch64 uefi
-    SOURCES src/entry.cpp src/smp.cpp ${runtime}
-            ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/core_frames.cpp)
+    SOURCES src/entry.cpp src/smp.cpp ${runtime})
   set_source_files_properties(${runtime} PROPERTIES COMPILE_OPTIONS -fno-builtin)
 
   vtr_uefi_image(NAME a64_boot_smoke SOURCES smoke/boot_smoke.cpp DEPS aarch64-uefi)

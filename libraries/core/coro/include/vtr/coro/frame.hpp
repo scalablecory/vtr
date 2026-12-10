@@ -19,6 +19,11 @@
 //   frame_ops* | 3       an allocator whose deallocate needs the      two words: the
 //                        object (a single-instance pool, a local      object follows
 //                        pool, an adapter)
+// A frame is aligned naturally (alloc::natural: its size with the trailer rounded up to a
+// power of two, from 16 to 64 bytes), since a promise's operator new learns only the
+// size: a frame under 64 bytes shares no cache line with another, a larger one starts on
+// a line. A frame_resource must give blocks aligned at least that well (the fixed pools
+// align every block to 64).
 // Allocation failure is fatal (panic): frame storage is sized by the composition.
 #pragma once
 
@@ -46,8 +51,8 @@ struct frame_resource {
 
 // The operations of one allocator type, for frame_allocator.
 struct frame_ops {
-  void* (*allocate)(void* self, std::size_t size) noexcept;
-  void (*deallocate)(void* self, void* p, std::size_t size) noexcept;
+  void* (*allocate)(void* self, std::size_t size, std::size_t align) noexcept;
+  void (*deallocate)(void* self, void* p, std::size_t size, std::size_t align) noexcept;
   bool needs_self; // deallocation needs the allocator object
 };
 
@@ -64,28 +69,30 @@ concept frame_allocator_source =
 namespace detail {
 template <class A>
 inline constexpr frame_ops ops_for = {
-    [](void* self, std::size_t n) noexcept -> void* {
+    [](void* self, std::size_t n, std::size_t align) noexcept -> void* {
       if constexpr (alloc::is_stateless<A>)
-        return A{}.allocate(n);
+        return A{}.allocate(n, align);
       else
-        return static_cast<A*>(self)->allocate(n);
+        return static_cast<A*>(self)->allocate(n, align);
     },
-    [](void* self, void* p, std::size_t n) noexcept {
+    [](void* self, void* p, std::size_t n, std::size_t align) noexcept {
       if constexpr (alloc::deallocate_is_noop<A>)
-        (void)self, (void)p, (void)n;
+        (void)self, (void)p, (void)n, (void)align;
       else if constexpr (alloc::is_stateless<A>)
-        A{}.deallocate(p, n);
+        A{}.deallocate(p, n, align);
       else
-        static_cast<A*>(self)->deallocate(p, n);
+        static_cast<A*>(self)->deallocate(p, n, align);
     },
     !alloc::deallocate_is_noop<A> && !alloc::is_stateless<A>,
 };
+// A frame_resource aligns its blocks naturally for any size it serves (see the top).
 inline constexpr frame_ops resource_ops = {
-    [](void* self, std::size_t n) noexcept -> void* {
+    [](void* self, std::size_t n, std::size_t align) noexcept -> void* {
       auto* r = static_cast<frame_resource*>(self);
-      return r->allocate(r, n);
+      return alloc::resolve_alignment(n, align) <= alloc::max_natural_alignment ? r->allocate(r, n)
+                                                                                : nullptr;
     },
-    [](void* self, void* p, std::size_t n) noexcept {
+    [](void* self, void* p, std::size_t n, std::size_t) noexcept {
       auto* r = static_cast<frame_resource*>(self);
       r->deallocate(r, p, n);
     },
@@ -124,14 +131,14 @@ public:
     }
   }
 
-  void* allocate(std::size_t n) noexcept {
-    return ops_ ? ops_->allocate(self_, n) : alloc::default_pool::allocate(n);
+  void* allocate(std::size_t n, std::size_t align = alloc::natural) noexcept {
+    return ops_ ? ops_->allocate(self_, n, align) : alloc::default_pool::allocate(n, align);
   }
-  void deallocate(void* p, std::size_t n) noexcept {
+  void deallocate(void* p, std::size_t n, std::size_t align = alloc::natural) noexcept {
     if (ops_)
-      ops_->deallocate(self_, p, n);
+      ops_->deallocate(self_, p, n, align);
     else
-      alloc::default_pool::deallocate(p, n);
+      alloc::default_pool::deallocate(p, n, align);
   }
 
   [[nodiscard]] bool is_default() const noexcept { return !ops_; }
@@ -178,10 +185,10 @@ inline void* frame_allocate(std::size_t n, frame_allocator a) noexcept {
     p = r->allocate(r, off + frame_word);
     tag = reinterpret_cast<std::uintptr_t>(r);
   } else if (!a.ops_->needs_self) {
-    p = a.ops_->allocate(a.self_, off + frame_word);
+    p = a.ops_->allocate(a.self_, off + frame_word, alloc::natural);
     tag = reinterpret_cast<std::uintptr_t>(a.ops_) | 1;
   } else {
-    p = a.ops_->allocate(a.self_, off + 2 * frame_word);
+    p = a.ops_->allocate(a.self_, off + 2 * frame_word, alloc::natural);
     tag = reinterpret_cast<std::uintptr_t>(a.ops_) | 3;
     self = a.self_;
   }
@@ -209,9 +216,9 @@ inline void frame_deallocate(void* p, std::size_t n) noexcept {
     if (tag & 2) {
       void* self;
       std::memcpy(&self, t + frame_word, sizeof self);
-      ops->deallocate(self, p, off + 2 * frame_word);
+      ops->deallocate(self, p, off + 2 * frame_word, alloc::natural);
     } else {
-      ops->deallocate(nullptr, p, off + frame_word);
+      ops->deallocate(nullptr, p, off + frame_word, alloc::natural);
     }
   }
 }
@@ -303,8 +310,10 @@ private:
     pool->push(p);
   }
 
-  static_assert(Size % alignof(std::max_align_t) == 0, "block size must keep frame alignment");
-  alignas(std::max_align_t) std::byte storage_[Size * Count];
+  // Every block aligned to 64, so any frame it holds is aligned naturally.
+  static_assert(Size % alloc::max_natural_alignment == 0,
+                "block size must be a multiple of 64 (frames are aligned naturally)");
+  alignas(alloc::max_natural_alignment) std::byte storage_[Size * Count];
   node* free_ = nullptr;
   std::size_t in_use_ = 0;
   std::size_t high_water_ = 0;

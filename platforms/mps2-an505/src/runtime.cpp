@@ -1,42 +1,36 @@
 // The runtime a freestanding Cortex-M image needs from its platform: the C memory
 // functions (and the ARM EABI's __aeabi_ names GCC calls for them), panic and terminate,
-// coroutine frames from fixed pools, and the end of run.
+// the system pages behind coroutine frames and the allocator family, and the end of run.
 #include <cstddef>
 #include <cstdint>
 #include <new>
-#include <vtr/coro/frame.hpp>
+#include <vtr/allocators/pool.hpp>
 #include <vtr/platform/platform.hpp>
 
 namespace {
-// Sized for the constrained profile's compositions (the demo's frames are under 256 bytes;
-// largest() is reported so a composition can size its own). No fallback: the pools are the
-// whole of frame memory.
-using frame_pools_type =
-    vtr::frame_pool_set<vtr::fixed_frame_pool<128, 32>, vtr::fixed_frame_pool<512, 16>,
-                        vtr::fixed_frame_pool<2048, 4>>;
-// The set's fallback when every class it fits is empty: nothing. A null fallback would mean
-// the profile default, which is vtr_frame_allocate below, so exhaustion would recurse
-// instead of failing.
-vtr::frame_resource no_more_frames{
-    [](vtr::frame_resource*, std::size_t) noexcept -> void* { return nullptr; },
-    [](vtr::frame_resource*, void*, std::size_t) noexcept {
-      vtr_panic_handler("frame freed to no pool", __FILE__, __LINE__);
-    }};
-alignas(frame_pools_type) std::byte pools_storage[sizeof(frame_pools_type)];
-frame_pools_type* pools = nullptr;
-frame_pools_type& frame_pools() noexcept {
-  if (!pools)
-    pools = new (pools_storage) frame_pools_type(&no_more_frames);
-  return *pools;
-}
+// The system pages (decision 0040): the side table's page, the default pool's state, then
+// 16 KiB arena chunks (aligned to their size, as the region is) and runs for frames over
+// the largest bucket. 64 KiB holds the constrained profile's compositions (the demo's
+// frames are under 256 bytes; the largest block is reported so a composition can size
+// its own); there is nothing behind it.
+constexpr std::size_t page_region_bytes = 64 * 1024;
+alignas(VTR_ALLOC_CPU_CHUNK_BYTES) std::byte page_region[page_region_bytes];
 } // namespace
 
 namespace vtr::platform {
+namespace detail {
+// At reset, before any allocation (startup.cpp).
+void setup_pages() noexcept { alloc::install_system_pages(page_region); }
+} // namespace detail
+
 frame_counters default_frames() noexcept {
-  auto& f = frame_pools();
-  return {f.allocations(), f.fallbacks(), f.in_use(), f.largest()};
+  const auto s = alloc::default_pool::stats();
+  const auto allocated = static_cast<std::size_t>(s.allocations + s.large);
+  const auto freed = static_cast<std::size_t>(s.frees + s.large_frees);
+  return {allocated, static_cast<std::size_t>(s.large), allocated > freed ? allocated - freed : 0,
+          static_cast<std::size_t>(s.largest)};
 }
-std::size_t frame_pool_bytes() noexcept { return sizeof(frame_pools_type); }
+std::size_t frame_pool_bytes() noexcept { return page_region_bytes; }
 
 [[noreturn]] void finish(int status) noexcept { cortex_m::semihosting_exit(status == 0 ? 33 : 35); }
 } // namespace vtr::platform
@@ -104,18 +98,6 @@ void __aeabi_memclr8(void* d, std::size_t n) noexcept { memset(d, 0, n); }
   vtr::platform::disable_interrupts();
   vtr::platform::print("\nvtr panic: %s (%s:%u)\n", message, file, line);
   vtr::platform::finish(1);
-}
-
-void* vtr_frame_allocate(std::size_t size) noexcept {
-  auto& f = frame_pools();
-  void* p = f.allocate(&f, size);
-  if (!p)
-    vtr_panic_handler("coroutine frame allocation failed", __FILE__, __LINE__);
-  return p;
-}
-void vtr_frame_deallocate(void* p, std::size_t size) noexcept {
-  auto& f = frame_pools();
-  f.deallocate(&f, p, size);
 }
 }
 

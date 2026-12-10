@@ -28,7 +28,7 @@ struct client_config {
   time::duration poll_interval = time::seconds(64);
   // run(): the longest interval after RATE kisses double it.
   time::duration max_poll_interval = time::seconds(131072); // RFC 5905 MAXPOLL, 36 h
-  vtr::frame_resource* frames = nullptr;
+  vtr::frame_allocator frames{}; // any allocator of the family (decision 0040)
 };
 inline constexpr time::duration min_poll_interval = time::seconds(15);
 
@@ -119,7 +119,7 @@ public:
       : sock_(&s), timers_(&t), clock_(&c), leaps_(&leaps), pool_(&pool), cfg_(&cfg),
         stats_(&stats), rng_(cfg.seed) {}
 
-  [[nodiscard]] vtr::frame_resource* coroutine_frame_resource() const noexcept {
+  [[nodiscard]] vtr::frame_allocator coroutine_frame_resource() const noexcept {
     return cfg_->frames;
   }
 

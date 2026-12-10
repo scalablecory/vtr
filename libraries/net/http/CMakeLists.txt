@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-http VERSION 0.4.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME http KIND portable DEPS core coro time async-io pools buffer SOURCES src/parser.cpp)
+vtr_library(NAME http KIND portable DEPS core allocators coro time async-io pools buffer SOURCES src/parser.cpp)
 vtr_test(NAME http_test SOURCES tests/http_test.cpp DEPS http executor simulation)
 vtr_test(NAME http_prepared_test SOURCES tests/prepared_test.cpp DEPS http)
 vtr_test(NAME http_client_test SOURCES tests/client_test.cpp DEPS http executor simulation)

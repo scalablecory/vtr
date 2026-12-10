@@ -14,6 +14,10 @@ extern void (*__init_array_start[])();
 extern void (*__init_array_end[])();
 }
 
+namespace vtr::platform::detail {
+void setup_pages() noexcept; // runtime.cpp: the system pages, before any allocation
+}
+
 namespace {
 namespace cm = vtr::cortex_m;
 
@@ -71,6 +75,7 @@ namespace {
     *d++ = *s++;
   for (std::uint32_t* d = __bss_start; d < __bss_end;)
     *d++ = 0;
+  vtr::platform::detail::setup_pages();
   cm::board b;
   b.uart = uart0;
   b.uart_divider = sysclk_hz / baud;

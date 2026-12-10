@@ -56,5 +56,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0037](0037-multicore-start-and-queue-per-core.md) | Multicore start, per-core state and one VirtIO queue pair per core | accepted |
 | [0038](0038-freestanding-standard-library-and-constrained-profile.md) | Standard-library use in freestanding profiles, and the constrained profile | accepted |
 | [0039](0039-typed-addresses-and-dma-domains.md) | Typed addresses and per-device DMA domains | accepted |
+| [0040](0040-allocator-family-and-frame-allocation.md) | The allocator family and coroutine frame allocation | proposed |
 
 Records are added to this index as they land.

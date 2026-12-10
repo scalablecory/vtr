@@ -67,7 +67,7 @@ struct client_config {
   // and the framing field): a request that would exceed it is refused by begin() or
   // add_field(), not sent.
   std::uint32_t max_request_head = 1024;
-  vtr::frame_resource* frames = nullptr; // member coroutine frames; null: the default
+  vtr::frame_allocator frames{}; // member coroutine frames (decision 0040); the default pool
 };
 
 struct client_stats {
@@ -91,7 +91,7 @@ public:
       : s_(&s), t_(&t), pool_(&pool), cfg_(&cfg), stats_(&stats) {}
   client(const client&) = delete;
 
-  [[nodiscard]] vtr::frame_resource* coroutine_frame_resource() const noexcept {
+  [[nodiscard]] vtr::frame_allocator coroutine_frame_resource() const noexcept {
     return cfg_->frames;
   }
 

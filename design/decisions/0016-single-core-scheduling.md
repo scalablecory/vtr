@@ -1,6 +1,8 @@
 # 0016: Single-core scheduling policy and frame policy for freestanding builds
 
-- Status: accepted (single core)
+- Status: accepted (single core). The frame policy is replaced by 0040 (proposed,
+  `coro-alloc` branch): the platform installs a page region and frames come from the
+  default pool.
 - Date: 2026-12-06
 - Phase: 2
 

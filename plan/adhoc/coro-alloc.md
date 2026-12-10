@@ -34,6 +34,14 @@ a git-cow worktree with regular commits, for:
 - every coroutine in the libraries updated to support this, allocators plumbed through
   nested coroutine calls, and single-instance pools used where appropriate.
 
+Added by the owner during the session (2026-12-09):
+- "the allocator should take an alignment value. the coroutines won't be able to call
+  it, but everything that is type-aware will. there should be overloads for when the
+  alignment and size is a constexpr value which automatically does any arithmetic for
+  alignment at compile-time."
+- "for coroutines, they should align to a power of 2 up to a max of 64 bytes. maybe this
+  can be the default alignment of the allocator when alignment is not specified."
+
 ## Scope
 In: the allocator family in `allocators` (portable, header-only, freestanding), the frame
 allocation of `coro`, the freestanding platforms' page and CPU-index hooks, and the
@@ -47,16 +55,23 @@ Roadmap overlap:
 - Decision 0013 (frame policy) and 0014 (allocation API): extended by decision 0040.
 
 ## Work items
-- [ ] Decision 0040: the allocator family, the frame trailer encoding, the default pool,
-      the platform hooks.
+- [x] Decision 0040: the allocator family, the frame trailer encoding, the default pool,
+      the platform hooks, alignment.
 - [ ] `allocators`: `allocator` concept, page allocators (tracked, untracked) and the
       portable lock-free `page_heap`, `arena`, size classes and `bucket_pool`,
       `default_pool` (per-CPU, remote-free inbox), `single_instance_pool`, standard and
       `pmr` adapters; tests (threads, TSan, ASan), benchmark, example, README.
-- [ ] `coro`: frames from any allocator (`std::allocator_arg, A&`, or the type-erased
+      partial: code, tests and README done; benchmark numbers, example, TSan/ASan runs
+      open.
+- [x] Alignment (the owner's addition): `allocate(size, align)`/`deallocate(p, size,
+      align)` throughout, `natural` by default (power of two, 16 to 64), compile-time
+      `allocate<Size, Align>()`, `create<T>`/`destroy`; aligned buckets; page runs
+      aligned to their size with skipped pages recycled; frames aligned naturally.
+- [x] `coro`: frames from any allocator (`std::allocator_arg, A&`, or the type-erased
       `vtr::use_frames`), the default pool as the default, trailer encoding; tests.
-- [ ] Freestanding platforms (uefi-common, mps2-an505) and the freestanding probes: page
-      region and CPU index for the default pool, replacing `vtr_frame_allocate`.
+- [x] Freestanding platforms (uefi-common, mps2-an505): page region and CPU index for
+      the default pool, replacing `vtr_frame_allocate`; QEMU tests on x86-64, AArch64
+      and Cortex-M (the frames demo now exhausts the 64 KiB page region).
 - [ ] Every coroutine in the libraries: allocators plumbed through nested calls,
       single-instance pools for calls repeated in loops.
 - [ ] Gates (`tools/check.py gate`) for `allocators` and `coro`, `tools/ci.sh all`,
@@ -75,3 +90,17 @@ None.
 ## Log
 - 2026-12-09: branch started; surveyed `coro` (frame trailer, `frame_resource`,
   `use_frames`, owners), `allocators`, `core-cache`, the platforms' frame hooks.
+- 2026-12-09: the family and frames from it (e4cf773).
+- 2026-12-09: platforms on the default pool: x86-64 and AArch64 UEFI give their memory
+  map to the system page heap, mps2-an505 a 64 KiB region; `vtr_cpu_index()` from
+  `this_core()`. `build-test` passed for kvm-x86_64 and qemu-aarch64.
+- 2026-12-09: alignment, as the owner asked. Mutants killed: the page heap's recycling,
+  the concurrent arena's padding, the single-instance pool's alignment check, the fixed
+  frame pool's 64-byte blocks; the natural alignment and the bucket alignment are
+  guarded at compile time (their mutants fail `static_assert`s). Library config fields
+  `frames` are `vtr::frame_allocator` (http, dhcp, mdns, ntp). HTTP `connection::run`
+  takes every request's `one_request` frame from one single-instance pool per connection
+  (http_test, m1_sim and m1_sim_exhaustion pass; untested: no test fails without the
+  reuse itself). `build-test` passed on linux-gcc, kvm-x86_64, qemu-aarch64 and
+  qemu-cortex-m; the Cortex-M footprint gate now forbids `free_list_heap` and requires
+  the pool (its `vtr::allocators::` pattern matched nothing).

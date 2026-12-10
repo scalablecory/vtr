@@ -44,8 +44,9 @@ struct config {
   // Messages sent to us by unicast are processed only from on-link sources (RFC 6762 5.5,
   // 11). Null where the composition cannot tell (kernel sockets): all are taken.
   bool (*on_link)(void* ctx, io::ipv4_address a) noexcept = nullptr;
-  // Where the responder's coroutine frames come from (nullptr: the profile default).
-  vtr::frame_resource* frames = nullptr;
+  // Where the responder's coroutine frames come from: any allocator of the family
+  // (decision 0040); the default pool by default.
+  vtr::frame_allocator frames{};
   // How often the address function is read while nothing else happens. Zero: never; the
   // composition then calls address_changed() whenever the address may have changed, and an
   // idle responder takes no timer wakeups.
@@ -89,7 +90,7 @@ public:
 
   [[nodiscard]] const char* hostname() const noexcept { return label_; } // current, without .local
   [[nodiscard]] state current() const noexcept { return state_; }
-  [[nodiscard]] vtr::frame_resource* coroutine_frame_resource() const noexcept {
+  [[nodiscard]] vtr::frame_allocator coroutine_frame_resource() const noexcept {
     return cfg_.frames;
   }
   [[nodiscard]] const responder_stats& stats() const noexcept { return stats_; }

@@ -7,7 +7,8 @@
 
 ## Context
 The owner's research note "Task Pools" (quoted in the branch plan) asks for a family of
-allocators sharing one concept, `allocate(size)` and `deallocate(p, size)`: page
+allocators sharing one concept, `allocate(size)` and `deallocate(p, size)` (the owner
+added an alignment to both during the session: alternative 9): page
 allocators (tracked and untracked singletons), thread-safe arenas with a per-CPU
 instance, a bucketed pool singleton with a per-CPU instance over the per-CPU arena and a
 compile-time bucket for constant sizes, a single-instance pool for coroutines called in a
@@ -52,12 +53,35 @@ batched remote frees over fixed spans.
 8. **Single-instance pool misuse** (a second allocation while its block is live): (a)
    panic; (b) serve it from the source and count it. (b) keeps recursion and two
    concurrent children working, at the cost of one flag in deallocate.
+9. **Alignment** (the owner, 2026-12-09: "the allocator should take an alignment value
+   ... overloads for when the alignment and size is a constexpr value ... coroutines
+   should align to a power of 2 up to a max of 64 bytes ... the default alignment of the
+   allocator when alignment is not specified"). (a) A fixed 16 bytes, larger alignments
+   by over-allocation in adapters; (b) `allocate(size, align)` and
+   `deallocate(p, size, align)` in the concept, `align` defaulting to `natural`: the size
+   rounded up to a power of two, clamped to 16..64, so a block under a cache line never
+   crosses one and a larger one starts on one. Type-aware callers pass `alignof(T)` and
+   get only the padding it needs. Compile-time `allocate<Size, Align>()` where both are
+   constants. Coroutine frames, whose operator new is given only the size, use the
+   natural alignment.
+10. **Alignment in the pool**: (a) a separate set of buckets per alignment; (b) one set,
+   each bucket's blocks aligned to the largest power of two dividing its size (capped at
+   64), a request taking the first bucket large and aligned enough. (b) keeps 40 free
+   lists and one inbox; above 256 bytes every class is 64-aligned, below it a 64-aligned
+   request skips a class or two (65 to 128 bytes take the 128 bucket). Alignments above
+   64 go to pages.
+11. **Alignment in the page heap**: (a) align fresh runs and lose the skipped pages; (b)
+   every tracked run aligned to its own size, the skipped pages cut into aligned runs
+   and pushed on the smaller orders' stacks. (b) loses nothing and makes a run of order
+   o serve any alignment up to 2^o pages.
 
 ## Decision
-1a, 2b, 3b, 4b and the hook, 5b, 6b, 7b, 8b. In `allocators`:
-- `allocator`/`allocation_source` concepts, 16-byte alignment throughout,
-  `deallocate_is_noop`, `allocator_ref`, sync policies `concurrent` and `local` (one
-  algorithm, no atomic instructions when local).
+1a, 2b, 3b, 4b and the hook, 5b, 6b, 7b, 8b, 9b, 10b, 11b. In `allocators`:
+- `allocator`/`allocation_source` concepts with size and alignment (`natural` by
+  default; at least 16 bytes always), compile-time `allocate<Size, Align>()` members and
+  the free `allocate<Size, Align>(a)`, `create<T>`/`destroy`, `deallocate_is_noop`,
+  `allocator_ref`, sync policies `concurrent` and `local` (one algorithm, no atomic
+  instructions when local).
 - `page_heap<Sync>`: lock-free tracked runs (power-of-two page counts, a Treiber stack
   per order with a version tag in the head and links in a side table) and untracked
   aligned pages (bump by compare-and-swap). `pages` (tracked) and `untracked_pages`
@@ -84,6 +108,9 @@ set per profile, the same in every translation unit of an image.
 ## Consequences
 - Frames from the default pool cost one free-list pop and push on the owning CPU, no
   atomic instruction; frames freed on another CPU cost one compare-and-swap.
+- Natural alignment costs memory between 64 and 128 bytes and in a few classes below 256
+  (a 65-byte frame takes 128); a `frame_resource` must align its blocks naturally (the
+  fixed pools align every block to 64 and need block sizes that are multiples of 64).
 - Memory a CPU's pool took is kept by that pool for reuse (never returned to pages);
   a hosted thread's state outlives the thread and is reused by the next one.
 - Tracked page runs are never split or merged: a workload that frees many runs of one

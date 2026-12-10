@@ -1,17 +1,22 @@
 // Bucketed pools (decision 0040).
 //
 // buckets: 40 size classes from 16 bytes to 32 KiB: 16-byte steps to 128, then four
-//   classes per doubling (160, 192, 224, 256, 320, ...). Every class is a multiple of 16,
-//   so blocks keep the 16-byte alignment; a request wastes under 25% (under 16 bytes up to
-//   128). index(n) is constexpr, so a constant size picks its bucket at compile time:
-//   allocate<N>() always, allocate(n) once inlined where n is a constant (a coroutine
-//   frame's size, which the language never makes a constant expression, is one in the
-//   generated code).
+//   classes per doubling (160, 192, 224, 256, 320, ...); a request wastes under 25% (under
+//   16 bytes up to 128) before alignment. A bucket's blocks are aligned to the largest
+//   power of two that divides its size, up to 64 bytes (max_align): 16 for 48 or 80, 32
+//   for 96 or 160, 64 for 64, 192 and every class from 256 up. A request takes the first
+//   bucket that holds it and is aligned enough: with the natural alignment (allocator.hpp)
+//   20 bytes take 32 and 100 take 128; with alignof(T) = 8, 100 bytes take 112. Alignments
+//   above 64 go to pages. index(n, align) is constexpr, so a constant size and alignment
+//   pick the bucket at compile time: allocate<N, A>() always, allocate(n, a) once inlined
+//   where both are constants (a coroutine frame's size, which the language never makes a
+//   constant expression, is one in the generated code).
 //
 // bucket_pool<Source>: one owner, no synchronization. A free list per bucket; an empty
-//   list takes a block from Source (an arena, usually); requests over 32 KiB go to `Large`
-//   (tracked pages). The destructor returns free-listed blocks to Source when Source can
-//   deallocate (an arena source gets its memory back when it is destroyed).
+//   list takes a block from Source (an arena, usually) at the bucket's alignment; requests
+//   over 32 KiB or aligned beyond 64 go to `Large` (tracked pages). The destructor returns
+//   free-listed blocks to Source when Source can deallocate (an arena source gets its
+//   memory back when it is destroyed).
 //
 // default_pool: the thread-safe singleton, and the default allocator of coroutine frames.
 //   Each CPU (each thread, hosted) has its own state: a bucket_pool's free lists over its
@@ -35,6 +40,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <new>
+#include <type_traits>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/arena.hpp>
 #include <vtr/allocators/pages.hpp>
@@ -57,6 +63,8 @@ namespace vtr::alloc {
 namespace buckets {
 inline constexpr std::size_t count = 40;
 inline constexpr std::size_t max_bytes = 32768;
+inline constexpr std::size_t max_align = 64;
+static_assert(max_align >= max_natural_alignment);
 
 // The smallest bucket holding n bytes (n at most max_bytes; 0 counts as 1).
 constexpr std::size_t index(std::size_t n) noexcept {
@@ -73,6 +81,33 @@ constexpr std::size_t size(std::size_t i) noexcept {
   return (std::size_t{1} << (b - 1)) + (j % 4 + 1) * (std::size_t{1} << (b - 3));
 }
 static_assert(index(max_bytes) == count - 1 && size(count - 1) == max_bytes);
+
+// The alignment of bucket i's blocks.
+constexpr std::size_t block_align(std::size_t i) noexcept {
+  const std::size_t s = size(i), low = s & (~s + 1);
+  return low < max_align ? low : max_align;
+}
+// Whether a request goes to a bucket at all (else to pages).
+constexpr bool bucketed(std::size_t n, std::size_t align, std::size_t limit = max_bytes) noexcept {
+  return n <= limit && resolve_alignment(n, align) <= max_align;
+}
+// The smallest bucket holding n bytes aligned to `align` (natural, or a power of two up
+// to max_align; n at most max_bytes). Below 256 bytes it may step past a class or two
+// not aligned enough; from 256 up every class is.
+constexpr std::size_t index(std::size_t n, std::size_t align) noexcept {
+  const std::size_t a = resolve_alignment(n, align);
+  if (a <= alignment)
+    return index(n);
+  std::size_t i = index(n < a ? a : n);
+  while (block_align(i) < a)
+    ++i;
+  return i;
+}
+static_assert(block_align(index(max_bytes)) == max_align);
+static_assert(index(100, 64) == index(128) && index(130, 64) == index(192) &&
+              index(20, 32) == index(32) && index(48, 16) == index(48));
+static_assert(index(20, natural) == index(32) && index(100, natural) == index(128) &&
+              index(100, 8) == index(112) && index(16, natural) == 0);
 } // namespace buckets
 
 struct pool_stats {
@@ -81,7 +116,7 @@ struct pool_stats {
   std::uint64_t remote_frees = 0; // of those, blocks another CPU owns (sent to its inbox)
   std::uint64_t collected = 0;    // blocks other CPUs returned, merged into the free lists
   std::uint64_t carved = 0;       // blocks taken from the source (the free lists were empty)
-  std::uint64_t large = 0;        // requests over the largest bucket, sent to pages
+  std::uint64_t large = 0;        // requests sent to pages (too large, or aligned beyond 64)
   std::uint64_t large_frees = 0;  // of those, freed (on this pool, CPU)
   std::uint64_t failures = 0;     // allocations that returned nullptr
   std::uint64_t largest = 0;      // the largest block carved or large request, in bytes
@@ -98,32 +133,45 @@ public:
     if constexpr (allocator<Source> && !vtr::alloc::deallocate_is_noop<Source>)
       for (std::size_t b = 0; b < buckets::count; ++b)
         while (void* p = pop(b))
-          source_.deallocate(p, buckets::size(b));
+          source_.deallocate(p, buckets::size(b), buckets::block_align(b));
   }
 
-  void* allocate(std::size_t n) noexcept {
-    if (n > buckets::max_bytes)
-      return allocate_large(n);
-    return allocate_bucket(buckets::index(n));
+  void* allocate(std::size_t n, std::size_t align = natural) noexcept {
+    if (!valid_alignment(align)) [[unlikely]] {
+      count(nullptr);
+      return nullptr;
+    }
+    if (!buckets::bucketed(n, align))
+      return allocate_large(n, align);
+    return allocate_bucket(buckets::index(n, align));
   }
-  void deallocate(void* p, std::size_t n) noexcept {
+  void deallocate(void* p, std::size_t n, std::size_t align = natural) noexcept {
     if (!p)
       return;
-    if (n > buckets::max_bytes)
-      return deallocate_large(p, n);
+    if (!buckets::bucketed(n, align))
+      return deallocate_large(p, n, align);
     ++stats_.frees;
-    push(buckets::index(n), p);
+    push(buckets::index(n, align), p);
   }
-  template <std::size_t N>
+  template <std::size_t N, std::size_t A = natural>
   void* allocate() noexcept {
-    if constexpr (N > buckets::max_bytes)
-      return allocate_large(N);
+    static_assert(valid_alignment(A));
+    if constexpr (!buckets::bucketed(N, A))
+      return allocate_large(N, A);
     else
-      return allocate_bucket(std::integral_constant<std::size_t, buckets::index(N)>::value);
+      return allocate_bucket(std::integral_constant<std::size_t, buckets::index(N, A)>::value);
   }
-  template <std::size_t N>
+  template <std::size_t N, std::size_t A = natural>
   void deallocate(void* p) noexcept {
-    deallocate(p, N);
+    static_assert(valid_alignment(A));
+    if (!p)
+      return;
+    if constexpr (!buckets::bucketed(N, A)) {
+      deallocate_large(p, N, A);
+    } else {
+      ++stats_.frees;
+      push(std::integral_constant<std::size_t, buckets::index(N, A)>::value, p);
+    }
   }
 
   [[nodiscard]] const pool_stats& stats() const noexcept { return stats_; }
@@ -140,7 +188,7 @@ public:
     free_[b] = p;
   }
   void* carve(std::size_t b) noexcept {
-    void* p = source_.allocate(buckets::size(b));
+    void* p = source_.allocate(buckets::size(b), buckets::block_align(b));
     if (p) {
       ++stats_.carved;
       note_size(buckets::size(b));
@@ -164,8 +212,8 @@ public:
     else
       ++stats_.failures;
   }
-  void* allocate_large(std::size_t n) noexcept {
-    void* p = large_.allocate(n);
+  void* allocate_large(std::size_t n, std::size_t align) noexcept {
+    void* p = large_.allocate(n, align);
     if (p) {
       ++stats_.large;
       note_size(n);
@@ -174,9 +222,9 @@ public:
     }
     return p;
   }
-  void deallocate_large(void* p, std::size_t n) noexcept {
+  void deallocate_large(void* p, std::size_t n, std::size_t align) noexcept {
     ++stats_.large_frees;
-    large_.deallocate(p, n);
+    large_.deallocate(p, n, align);
   }
   pool_stats& mutable_stats() noexcept { return stats_; }
 
@@ -212,17 +260,20 @@ struct cpu_state {
   cpu_state* next_abandoned = nullptr;
 };
 // The default pool's largest bucket: blocks must come from the per-CPU arena's shared
-// chunks (the owner is found from the chunk), which serve at most half a chunk's payload.
-// Larger requests go to pages. 32 KiB with the default 256 KiB chunks.
+// chunks (the owner is found from the chunk), which serve at most half a chunk's payload
+// with the padding of the alignment included. Larger requests go to pages. 32 KiB with
+// the default 256 KiB chunks.
 constexpr std::size_t largest_bucket_within(std::size_t limit) noexcept {
   std::size_t best = 0;
   for (std::size_t i = 0; i < buckets::count && buckets::size(i) <= limit; ++i)
     best = buckets::size(i);
   return best;
 }
-inline constexpr std::size_t pool_max_bytes =
-    largest_bucket_within((cpu_chunk_bytes - cpu_arena_type::header_bytes) / 2);
+inline constexpr std::size_t pool_max_bytes = largest_bucket_within(
+    (cpu_chunk_bytes - cpu_arena_type::header_bytes) / 2 - (buckets::max_align - alignment));
 static_assert(pool_max_bytes >= 256, "VTR_ALLOC_CPU_CHUNK_BYTES is too small");
+static_assert(buckets::block_align(buckets::index(pool_max_bytes)) == buckets::max_align,
+              "every request up to pool_max_bytes must find a bucket at or below it");
 
 inline cpu_state* new_cpu_state() noexcept {
   void* m = untracked_pages::allocate(sizeof(cpu_state));
@@ -313,13 +364,13 @@ inline cpu_state* current_state() noexcept { return tls_state; }
 #else
 inline cpu_state*& state_slot() noexcept {
   constinit static cpu_state* states[max_cpus] = {};
-  if constexpr (max_cpus == 1)
-    return states[0];
-  else {
-    const unsigned i = vtr_cpu_index();
-    VTR_ASSERT(i < max_cpus);
-    return states[i];
-  }
+#if VTR_ALLOC_MAX_CPUS == 1
+  return states[0];
+#else
+  const unsigned i = vtr_cpu_index();
+  VTR_ASSERT(i < max_cpus);
+  return states[i];
+#endif
 }
 inline cpu_state* this_state() noexcept {
   cpu_state*& slot = state_slot();
@@ -391,37 +442,42 @@ inline void pool_deallocate(void* p, std::size_t b) noexcept {
 
 // The thread-safe bucketed pool singleton (see the top of this header).
 struct default_pool {
-  // Requests up to this size come from buckets; larger ones from tracked pages.
+  // Requests up to this size (and aligned to at most 64) come from buckets; others from
+  // tracked pages.
   static constexpr std::size_t max_bucketed = detail::pool_max_bytes;
 
-  static void* allocate(std::size_t n) noexcept {
-    if (n > max_bucketed) [[unlikely]]
-      return allocate_large(n);
-    return detail::pool_allocate(buckets::index(n));
+  static void* allocate(std::size_t n, std::size_t align = natural) noexcept {
+    if (!valid_alignment(align)) [[unlikely]]
+      return nullptr;
+    if (!buckets::bucketed(n, align, max_bucketed)) [[unlikely]]
+      return allocate_large(n, align);
+    return detail::pool_allocate(buckets::index(n, align));
   }
-  static void deallocate(void* p, std::size_t n) noexcept {
+  static void deallocate(void* p, std::size_t n, std::size_t align = natural) noexcept {
     if (!p)
       return;
-    if (n > max_bucketed) [[unlikely]]
-      return deallocate_large(p, n);
-    detail::pool_deallocate(p, buckets::index(n));
+    if (!buckets::bucketed(n, align, max_bucketed)) [[unlikely]]
+      return deallocate_large(p, n, align);
+    detail::pool_deallocate(p, buckets::index(n, align));
   }
   // The bucket picked at compile time.
-  template <std::size_t N>
+  template <std::size_t N, std::size_t A = natural>
   static void* allocate() noexcept {
-    if constexpr (N > max_bucketed)
-      return allocate_large(N);
+    static_assert(valid_alignment(A));
+    if constexpr (!buckets::bucketed(N, A, max_bucketed))
+      return allocate_large(N, A);
     else
-      return detail::pool_allocate(std::integral_constant<std::size_t, buckets::index(N)>::value);
+      return detail::pool_allocate(std::integral_constant<std::size_t, buckets::index(N, A)>::value);
   }
-  template <std::size_t N>
+  template <std::size_t N, std::size_t A = natural>
   static void deallocate(void* p) noexcept {
+    static_assert(valid_alignment(A));
     if (!p)
       return;
-    if constexpr (N > max_bucketed)
-      deallocate_large(p, N);
+    if constexpr (!buckets::bucketed(N, A, max_bucketed))
+      deallocate_large(p, N, A);
     else
-      detail::pool_deallocate(p, std::integral_constant<std::size_t, buckets::index(N)>::value);
+      detail::pool_deallocate(p, std::integral_constant<std::size_t, buckets::index(N, A)>::value);
   }
 
   // Merges the blocks other CPUs freed into this CPU's free lists now (allocation does it
@@ -441,8 +497,8 @@ struct default_pool {
   friend constexpr bool operator==(default_pool, default_pool) noexcept { return true; }
 
 private:
-  static void* allocate_large(std::size_t n) noexcept {
-    void* p = pages::allocate(n);
+  static void* allocate_large(std::size_t n, std::size_t align) noexcept {
+    void* p = pages::allocate(n, align);
     if (detail::cpu_state* s = detail::current_state()) {
       if (p) {
         ++s->pool.mutable_stats().large;
@@ -453,10 +509,10 @@ private:
     }
     return p;
   }
-  static void deallocate_large(void* p, std::size_t n) noexcept {
+  static void deallocate_large(void* p, std::size_t n, std::size_t align) noexcept {
     if (detail::cpu_state* s = detail::current_state())
       ++s->pool.mutable_stats().large_frees;
-    pages::deallocate(p, n);
+    pages::deallocate(p, n, align);
   }
 };
 
@@ -465,15 +521,26 @@ private:
 // allocations that live as long as the program, or bounded by the caller.
 struct cpu_arena {
   static constexpr bool deallocate_is_noop = true;
-  static void* allocate(std::size_t n) noexcept {
-    return detail::with_state(
-        [n](detail::cpu_state* s) noexcept -> void* { return s ? s->arena_.allocate(n) : nullptr; });
+  static void* allocate(std::size_t n, std::size_t align = natural) noexcept {
+    return detail::with_state([n, align](detail::cpu_state* s) noexcept -> void* {
+      return s ? s->arena_.allocate(n, align) : nullptr;
+    });
   }
-  static void deallocate(void*, std::size_t) noexcept {}
+  template <std::size_t N, std::size_t A = natural>
+  static void* allocate() noexcept {
+    return detail::with_state([](detail::cpu_state* s) noexcept -> void* {
+      return s ? s->arena_.template allocate<N, A>() : nullptr;
+    });
+  }
+  static void deallocate(void*, std::size_t, std::size_t = natural) noexcept {}
+  template <std::size_t N, std::size_t A = natural>
+  static void deallocate(void*) noexcept {}
   friend constexpr bool operator==(cpu_arena, cpu_arena) noexcept { return true; }
 };
 
 static_assert(allocator<default_pool> && is_stateless<default_pool>);
 static_assert(allocator<cpu_arena> && deallocate_is_noop<cpu_arena>);
+static_assert(has_static_allocate<default_pool, 64, 64> &&
+              has_static_deallocate<default_pool, 64, 64>);
 
 } // namespace vtr::alloc

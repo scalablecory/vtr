@@ -369,7 +369,7 @@ private:
   }
 
 public:
-  [[nodiscard]] vtr::frame_resource* coroutine_frame_resource() const noexcept {
+  [[nodiscard]] vtr::frame_allocator coroutine_frame_resource() const noexcept {
     return c_->cfg_->frames;
   }
 

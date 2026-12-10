@@ -34,14 +34,16 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
   vtr_qemu_test(NAME cm_runtime_bench_qemu IMAGE cm_runtime_bench TIMEOUT 120
     EXPECT "clock read" "task switch" "runtime bench ok")
   # Footprint gate: the constrained image carries the Cortex-M backend, no other machine,
-  # no firmware, no heap or allocator, and no static constructors.
+  # no firmware, no general-purpose heap (frames come from the default pool over the page
+  # region: decision 0040), and no static constructors.
   if(VTR_BUILD_TESTS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME cm_constrained_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:cm_constrained_demo>
       --forbid "vtr::x86_64::" --forbid "vtr::aarch64::" --forbid "vtr::uefi::"
-      --forbid "vtr::allocators::" --forbid "malloc" --no-init-array
-      --require "vtr::cortex_m::" --require "vtr::platform::" --require "vtr::exec::")
+      --forbid "free_list_heap" --forbid "malloc" --no-init-array
+      --require "vtr::cortex_m::" --require "vtr::platform::" --require "vtr::exec::"
+      --require "vtr::alloc::")
     set_tests_properties(cm_constrained_footprint PROPERTIES LABELS "footprint")
   endif()
 endif()
