@@ -83,7 +83,11 @@ undefined (the page heap asserts its range).
   default, the pool's states have no inbox and the system page heap is unsynchronized:
   no atomic instruction) and defines `vtr_cpu_index()` when it is above 1. The value is
   per build, not per image: compiled libraries include the pool, so a UEFI image that
-  starts no core still carries the multi-CPU path (review CA-4). Hosted, a thread's state is abandoned at its exit and adopted by
+  starts no core still carries the multi-CPU path (review CA-4). `VTR_ALLOC_MAX_CPUS`
+  and `VTR_ALLOC_CPU_CHUNK_BYTES` are integer literals, the same in every translation
+  unit: the per-CPU state is in an inline namespace named after them, and the platform
+  runtime defines the configuration's symbol with `VTR_ALLOC_DEFINE_CONFIG`, so a
+  translation unit built with other values fails to link (review CA-3). Hosted, a thread's state is abandoned at its exit and adopted by
   the next thread, with whatever was freed to it meanwhile.
 - `bucket_pool`, `single_instance_pool`, `span_arena`, `arena<S, local>` and the heaps
   have one owner. Per-core caches with batched remote frees and a fixed span per core are

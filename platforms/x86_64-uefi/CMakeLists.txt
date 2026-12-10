@@ -13,6 +13,18 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   # The C runtime functions must not be turned back into calls to themselves.
   set_source_files_properties(${runtime} PROPERTIES COMPILE_OPTIONS -fno-builtin)
 
+  # An image whose code disagrees with the runtime on the allocators' configuration does
+  # not link (review CA-3): built on its own, the link error must name the symbol.
+  vtr_uefi_image(NAME alloc_config_mismatch SOURCES tests/alloc_config_mismatch.cpp
+    DEPS x86_64-uefi)
+  set_target_properties(alloc_config_mismatch PROPERTIES EXCLUDE_FROM_ALL TRUE)
+  target_compile_options(alloc_config_mismatch PRIVATE
+    -UVTR_ALLOC_CPU_CHUNK_BYTES -DVTR_ALLOC_CPU_CHUNK_BYTES=65536)
+  add_test(NAME alloc_config_mismatch_link
+    COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target alloc_config_mismatch)
+  set_tests_properties(alloc_config_mismatch_link PROPERTIES
+    PASS_REGULAR_EXPRESSION "undefined symbol: vtr_alloc_config_cpus16_chunk65536")
+
   vtr_uefi_image(NAME boot_smoke SOURCES smoke/boot_smoke.cpp)
   vtr_qemu_test(NAME boot_smoke_qemu IMAGE boot_smoke EXPECT "vtr boot smoke: hello" TIMEOUT 60)
 

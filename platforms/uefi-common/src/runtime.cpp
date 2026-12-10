@@ -15,6 +15,10 @@ static_assert(vtr::platform::max_cores <= VTR_ALLOC_MAX_CPUS,
 
 extern "C" unsigned vtr_cpu_index() noexcept { return vtr::platform::this_core(); }
 
+// The allocators' configuration (review CA-3): a translation unit built with other values
+// refers to a symbol nothing defines, and the image does not link.
+VTR_ALLOC_DEFINE_CONFIG;
+
 namespace vtr::platform {
 frame_counters default_frames() noexcept {
   const auto s = alloc::default_pool::stats();

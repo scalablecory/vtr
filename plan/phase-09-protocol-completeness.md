@@ -68,8 +68,11 @@
       2026-12-09; the allocator family and frames by type, decision 0040 proposed), each
       with the test that fails first. From its review
       (`plan/reviews/2026-12-09-coro-alloc.md`): CA-1 (done 2026-12-10: `max_request`,
-      "family: a size near SIZE_MAX fails at every allocator"); CA-3 mismatched `VTR_ALLOC_*` macros between
-      translation units link silently; CA-4 partial: single-CPU builds
+      "family: a size near SIZE_MAX fails at every allocator"); CA-3 (done 2026-12-10: the pool's
+      per-CPU state is in an inline namespace named after `VTR_ALLOC_MAX_CPUS` and
+      `VTR_ALLOC_CPU_CHUNK_BYTES`, and freestanding code refers to a configuration symbol
+      only the platform runtime defines, so a mismatched translation unit fails to link;
+      test `alloc_config_mismatch_link`); CA-4 partial: single-CPU builds
       (Cortex-M) now have no allocator atomics (an unsynchronized system page heap, no
       inbox; `runtime.cpp` asserts it); gap: `VTR_ALLOC_MAX_CPUS` is per build, so a UEFI
       image that starts no core still carries the multi-CPU path and its atomics. A

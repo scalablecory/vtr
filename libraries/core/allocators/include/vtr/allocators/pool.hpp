@@ -47,7 +47,28 @@
 #include <vtr/core/panic.hpp>
 
 #ifndef VTR_ALLOC_CPU_CHUNK_BYTES
-#define VTR_ALLOC_CPU_CHUNK_BYTES (256 * 1024)
+#define VTR_ALLOC_CPU_CHUNK_BYTES 262144
+#endif
+
+// VTR_ALLOC_MAX_CPUS and VTR_ALLOC_CPU_CHUNK_BYTES must be the same in every translation
+// unit of a program (review CA-3), and are integer literals: they name the configuration.
+// The per-CPU state lives in an inline namespace named after both, so two configurations
+// never share (and silently replace) each other's definitions, and a type of one passed
+// to code of the other is a link error. Freestanding, the pool also refers to a symbol
+// named after them that only the platform runtime defines (VTR_ALLOC_DEFINE_CONFIG), so a
+// translation unit built with other values fails to link, naming the symbol it lacks.
+#define VTR_ALLOC_CONFIG_NAME_(m, c) config_cpus##m##_chunk##c
+#define VTR_ALLOC_CONFIG_NAME(m, c) VTR_ALLOC_CONFIG_NAME_(m, c)
+#define VTR_ALLOC_CONFIG VTR_ALLOC_CONFIG_NAME(VTR_ALLOC_MAX_CPUS, VTR_ALLOC_CPU_CHUNK_BYTES)
+#define VTR_ALLOC_CONFIG_SYMBOL_(m, c) vtr_alloc_config_cpus##m##_chunk##c
+#define VTR_ALLOC_CONFIG_SYMBOL_X(m, c) VTR_ALLOC_CONFIG_SYMBOL_(m, c)
+#define VTR_ALLOC_CONFIG_SYMBOL                                                                    \
+  VTR_ALLOC_CONFIG_SYMBOL_X(VTR_ALLOC_MAX_CPUS, VTR_ALLOC_CPU_CHUNK_BYTES)
+// In the platform runtime, once: defines the configuration symbol.
+#define VTR_ALLOC_DEFINE_CONFIG extern "C" const char VTR_ALLOC_CONFIG_SYMBOL = 0
+
+#if !__STDC_HOSTED__
+extern "C" const char VTR_ALLOC_CONFIG_SYMBOL;
 #endif
 
 #if !__STDC_HOSTED__ && VTR_ALLOC_MAX_CPUS > 1
@@ -234,6 +255,8 @@ private:
   pool_stats stats_{};
 };
 
+// Everything that depends on the configuration macros (see the top of this header).
+inline namespace VTR_ALLOC_CONFIG {
 namespace detail {
 inline constexpr std::size_t max_cpus = VTR_ALLOC_MAX_CPUS;
 inline constexpr std::size_t cpu_chunk_bytes = VTR_ALLOC_CPU_CHUNK_BYTES;
@@ -290,6 +313,11 @@ static_assert(buckets::block_align(buckets::index(pool_max_bytes)) == buckets::m
               "every request up to pool_max_bytes must find a bucket at or below it");
 
 inline cpu_state* new_cpu_state() noexcept {
+#if !__STDC_HOSTED__
+  // Once per CPU: refers to the platform's configuration symbol, so an image whose
+  // translation units disagree on the configuration does not link (CA-3).
+  (void)*static_cast<const volatile char*>(&VTR_ALLOC_CONFIG_SYMBOL);
+#endif
   void* m = untracked_pages::allocate(sizeof(cpu_state));
   return m ? ::new (m) cpu_state() : nullptr;
 }
@@ -585,4 +613,5 @@ static_assert(allocator<cpu_arena> && deallocate_is_noop<cpu_arena>);
 static_assert(has_static_allocate<default_pool, 64, 64> &&
               has_static_deallocate<default_pool, 64, 64>);
 
+} // namespace VTR_ALLOC_CONFIG
 } // namespace vtr::alloc

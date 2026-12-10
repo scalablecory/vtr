@@ -24,6 +24,10 @@ static_assert(
     std::is_same_v<decltype(vtr::alloc::detail::cpu_state::inbox), vtr::alloc::detail::no_inbox>);
 } // namespace
 
+// The allocators' configuration (review CA-3): a translation unit built with other values
+// refers to a symbol nothing defines, and the image does not link.
+VTR_ALLOC_DEFINE_CONFIG;
+
 namespace vtr::platform {
 namespace detail {
 // At reset, before any allocation (startup.cpp).
