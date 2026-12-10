@@ -13,7 +13,7 @@ Deterministic simulation for tests:
   write options, counted per stream by `write_options()` for tests to assert on),
   `datagram_network`/`datagram_socket` (latency, jitter, loss, duplication),
   `ethernet_segment`/`packet_port` (latency, jitter, loss, duplication, corruption,
-  bounded queues). All operations go through one `io_backend` op table, exactly like the
+  bounded queues, a per-port egress delay for asymmetric paths). All operations go through one `io_backend` op table, exactly like the
   io_uring backend.
 - `vtr/sim/memory.hpp`: `faulty_provider` (allocation failure injection).
 

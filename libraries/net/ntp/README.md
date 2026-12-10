@@ -58,6 +58,12 @@ answers in the request's buffer. `query` and `run` end on their token.
   `client_config::frames` / `server_config::frames` when set.
 
 ## Known hazards
+- **A reused client seed makes stale replies acceptable.** The transmit timestamps a
+  client sends (the nonce a reply must echo) are its key's sequence, so two clients made
+  with one `client_config::seed` send the same first nonce, and a late or duplicated
+  reply to the first is taken by the second (sntp-tool's simulated twin, 2026-12-09:
+  offset off by the 16 s between queries, delay 0). Give every client its own seed from
+  the entropy source.
 - **A clock 68 years off** reads every timestamp in the wrong era (`unwrap` needs a pivot
   within half a wrap).
 - **A stale leap table** gives UTC a second off after an unannounced leap second, and the

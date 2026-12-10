@@ -6,6 +6,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - `stream::write_gather` (`io::gather_write_stream`): a gather table's ranges as one
   write, with the stream's chunking and partial writes.
+- `packet_port::set_egress_delay`: extra latency on every frame a port sends, for paths
+  whose two directions differ.
 
 ## 0.4.0 (2026-12-09, milestone M2)
 

@@ -443,6 +443,7 @@ struct port_impl {
   std::deque<io::op_id> readers;
   std::uint32_t in_flight = 0;
   std::size_t rx_limit = 512;
+  duration egress{}; // added to every frame this port sends (an asymmetric path)
   packet_port::stats_t stats;
 };
 
@@ -483,6 +484,8 @@ packet_port::packet_port(ethernet_segment& seg, io::mac_address mac)
 
 const packet_port::stats_t& packet_port::stats() const noexcept { return p_->stats; }
 
+void packet_port::set_egress_delay(duration d) noexcept { p_->egress = d; }
+
 io::slot_awaiter<packet_port::recv_ops> packet_port::receive(vtr::lease l, io::cancel_token t) {
   return {*b_, std::move(l), p_, t};
 }
@@ -516,7 +519,7 @@ io::result<void> packet_port::try_transmit(vtr::lease l) {
             std::byte{static_cast<unsigned char>(1 + w.random().below(255))};
         w.trace("eth.corrupt", dst->mac.bytes[5], f.size());
       }
-      duration delay = seg->cfg.latency;
+      duration delay = seg->cfg.latency + p_->egress;
       if (seg->cfg.jitter.ns > 0)
         delay += duration{static_cast<std::int64_t>(
             w.random().below(static_cast<std::uint64_t>(seg->cfg.jitter.ns)))};

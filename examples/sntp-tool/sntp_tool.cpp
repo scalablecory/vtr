@@ -7,7 +7,10 @@
 //
 // The local clock is the system's UTC clock (timespec_get), taken to TAI with the built-in
 // leap table. The server says stratum 2 and synchronized: it is a test tool, not a time
-// source (it does not know whether the system clock is synchronized).
+// source (it does not know whether the system clock is synchronized). The query and the
+// server are sntp_app.hpp's, which the simulated twin (sim.cpp) runs on the native stack.
+#include "sntp_app.hpp"
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -44,34 +47,6 @@ random::key fresh_key() {
   return {k[0], k[1]};
 }
 
-const char* why(ntp::query_error e) {
-  switch (e) {
-  case ntp::query_error::timeout:
-    return "timeout";
-  case ntp::query_error::kiss_rate:
-    return "kiss RATE";
-  case ntp::query_error::kiss_deny:
-    return "kiss DENY";
-  case ntp::query_error::kiss_restrict:
-    return "kiss RSTR";
-  case ntp::query_error::kiss_other:
-    return "kiss (other)";
-  case ntp::query_error::unsynchronized:
-    return "server unsynchronized";
-  case ntp::query_error::no_time:
-    return "local clock before 1972";
-  case ntp::query_error::no_buffer:
-    return "no buffer";
-  case ntp::query_error::io:
-    return "socket error";
-  case ntp::query_error::canceled:
-    return "canceled";
-  case ntp::query_error::no_timer:
-    return "no timer";
-  }
-  return "?";
-}
-
 task<void> query(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint server, int* result) {
   auto s = uring::udp_socket::bind(ring, {io::ipv4_address::any(), 0});
   if (!s) {
@@ -79,13 +54,10 @@ task<void> query(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint server
     co_return;
   }
   system_clock clock;
-  const ntp::client_config cfg{.seed = fresh_key(), .timeout = time::seconds(2)};
-  ntp::client_stats stats;
-  ntp::client<uring::udp_socket, exec::executor, system_clock> c(*s, ex, clock, leaps, pool, cfg,
-                                                                 stats);
-  auto r = co_await c.query(server);
+  sntp_app::query_result r = std::unexpected(ntp::query_error::io);
+  co_await sntp_app::query(*s, ex, clock, leaps, pool, fresh_key(), server, &r);
   if (!r) {
-    std::printf("failed: %s\n", why(r.error()));
+    std::printf("failed: %s\n", sntp_app::why(r.error()));
     *result = 1;
     co_return;
   }
@@ -137,15 +109,13 @@ int main(int argc, char** argv) {
     if (!s)
       return 2;
     system_clock clock;
-    const ntp::server_config cfg{.seed = fresh_key()};
     ntp::server_stats stats;
-    ntp::server<uring::udp_socket, exec::executor, system_clock> srv(*s, ex, clock, leaps, pool,
-                                                                     cfg, stats);
     io::cancel_source stop;
     ex.spawn(stop_after(ex, stop, time::seconds(std::atoi(argv[3]))));
     std::printf("ready\n");
     std::fflush(stdout);
-    exec::run(ex, srv.run(stop.token()), ring);
+    exec::run(ex, sntp_app::serve(*s, ex, clock, leaps, pool, fresh_key(), stop.token(), &stats),
+              ring);
     exec::drain(ex, ring);
     std::printf("requests %llu replies %llu kisses %llu dropped %llu\n",
                 static_cast<unsigned long long>(stats.requests),

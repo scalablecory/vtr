@@ -290,6 +290,9 @@ public:
     std::uint64_t tx_frames = 0, rx_frames = 0, tx_dropped = 0, rx_queue_drops = 0;
   };
   [[nodiscard]] const stats_t& stats() const noexcept;
+  // Extra latency for every frame this port sends, on top of the segment's: paths whose
+  // two directions differ (NTP's delay asymmetry).
+  void set_egress_delay(vtr::time::duration d) noexcept;
 
 private:
   io_backend* b_;

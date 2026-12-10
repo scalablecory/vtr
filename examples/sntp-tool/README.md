@@ -10,6 +10,16 @@ sntp_tool serve 12301 60          # answer on 0.0.0.0:12301 for 60 s, then print
 The local clock is the system's UTC clock taken to TAI with the built-in leap table; the
 server says stratum 2 and synchronized (a test tool, not a time source).
 
+The query and the server are `sntp_app.hpp`'s, generic over socket, timers and clock.
+`sim.cpp` (ctest `sntp_sim`, label `sim`) is the simulated twin: the same code on two
+native-stack hosts in the simulator, fixed seeds. It checks a server 1.5 s ahead measured
+exactly once ARP is resolved (the first query's outbound path includes the ARP exchange:
++20 us), a path 10 ms slower from the server shifting the offset by 5 ms (`packet_port`
+egress delay), a server stepped back 2 s still answering with its new time, and five
+seeds of 20% loss, 5% duplication and 500 us jitter where every answer is within half
+its delay of the truth and at least 12 of 20 queries are answered. It found that a reused
+client seed accepts a stale reply (the ntp README's hazard): each query takes a fresh key.
+
 `interop_test.py` (ctest `ntp_interop_chrony`, label `netns`) runs in a user, network and
 mount namespace: chronyd serves (local reference, stratum 8, `-x`) and `sntp_tool query`
 measures it; `sntp_tool serve` answers and `chronyd -Q` measures it. chronyd's AppArmor
