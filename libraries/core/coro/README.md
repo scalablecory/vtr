@@ -110,15 +110,18 @@ machine is shared). Reproduce with `tools/bench/collect.py coro_bench`.
 | create+await+destroy child task (heap frame, before decision 0040) | 23.9 |
 | create+await+destroy child task (fixed pool) | 9.5 |
 
-2026-12-09, same machine and method, load 1.5 to 2.2, with the allocator family:
+2026-12-09, same machine and method, load 1.1, with the allocator family and allocators
+passed by type:
 
 | Benchmark | ns/op |
 |---|---|
-| create+await+destroy child task (default pool frame) | 9.2 |
-| create+await+destroy child task (fixed pool) | 9.5 |
-| create+await+destroy child task (single-instance pool, through `use_frames`) | 11.4 |
+| create+await+destroy child task (default pool frame) | 9.3 |
+| create+await+destroy child task (fixed pool) | 9.8 |
+| create+await+destroy child task (single-instance pool) | 11.0 |
 
-The default pool is as fast as a fixed pool. A single-instance pool reached through the
-type-erased handle pays two indirect calls and a two-word trailer, so it is not faster
-than the default pool on one thread; it keeps the frame in one place, off the shared
-free lists.
+The default pool is as fast as a fixed pool. A single-instance pool's allocation is
+inlined (its type is known), but its free is not: `operator delete` learns only the
+size, so it calls the allocator type's deallocate through the trailer (a two-word one,
+the pool's address following), where a default-pool frame (tag 0) is freed directly. On
+one thread it is no faster than the default pool; it keeps the frame in one place, off
+the shared free lists. (Earlier the same day, through the type-erased handle: 11.4.)
