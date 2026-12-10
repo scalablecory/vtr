@@ -1,6 +1,6 @@
 # allocators
 
-Status: preview (0.4.0; the allocator family is unreleased, on the `coro-alloc` branch).
+Status: preview (0.4.0). The allocator family is unreleased (the `coro-alloc` branch).
 Freestanding, header-only. Decisions 0014 and 0040 (the allocator family, proposed).
 
 Providers, heaps and arenas over caller-given memory (decision 0014):

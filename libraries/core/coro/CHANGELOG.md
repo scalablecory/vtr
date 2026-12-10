@@ -12,6 +12,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Frames are aligned naturally (their size rounded up to a power of two, 16 to 64
   bytes); `fixed_frame_pool` blocks are 64-byte aligned and their size must be a
   multiple of 64 (breaking for other sizes).
+- Known hazards (README): a stateful allocator must outlive its frames; fallback hides
+  exhaustion (now into the default pool).
 
 ## 0.4.0 (2026-12-09, milestone M2)
 

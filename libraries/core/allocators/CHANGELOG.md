@@ -11,6 +11,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `default_pool` (per CPU, or per thread hosted, with a lock-free inbox for remote
   frees); `single_instance_pool`; the standard and pmr adapters.
 - The span bump arena is renamed `span_arena` (breaking).
+- Known hazards (README):
+  - Single-owner types are not thread-safe.
+  - Pool memory is never returned to pages.
+  - Page runs are never split or merged.
+  - A concurrent arena's install race can retire a chunk.
+  - A single-instance pool held while its block is live.
+  - `cpu_arena` never frees.
+  - Natural alignment pads.
 
 ## 0.4.0 (2026-12-09, milestone M2)
 
