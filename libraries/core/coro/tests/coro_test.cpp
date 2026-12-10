@@ -1,4 +1,5 @@
 #include <cstring>
+#include <vtr/allocators/single_instance.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/testing/testing.hpp>
@@ -205,4 +206,113 @@ TEST_CASE("coro: a when_all never awaited frees its children") {
   }
   CHECK_EQ(pool.in_use(), 0u);
   CHECK_EQ(out, 0); // never ran
+}
+
+// ---------------------------------------------------------------- the allocator family
+
+namespace {
+// A stateful allocator with a real deallocate: its frames carry a two-word trailer.
+struct counting_alloc {
+  int live = 0;
+  int allocations = 0;
+  std::size_t bytes = 0; // back to 0 only if every deallocate gives the allocated size
+  void* allocate(std::size_t n) noexcept {
+    ++live;
+    ++allocations;
+    bytes += n;
+    return ::operator new(n, std::nothrow);
+  }
+  void deallocate(void* p, std::size_t n) noexcept {
+    --live;
+    bytes -= n;
+    ::operator delete(p, n);
+  }
+};
+
+// noinline throughout: clang -O2 would otherwise elide the child frames (HALO), and the
+// tests need the allocations to happen.
+[[gnu::noinline]] vtr::task<int> child(vtr::use_frames, int x) { co_return x + 1; }
+template <class A>
+[[gnu::noinline]] vtr::task<int> typed_child(std::allocator_arg_t, A&, int x) {
+  co_return x * 3;
+}
+[[gnu::noinline]] vtr::task<int> default_child(int x) { co_return x - 1; }
+
+vtr::task<void> run_typed(counting_alloc& c, vtr::alloc::arena<vtr::alloc::pages,
+                          vtr::alloc::local>& ar, int* out) {
+  vtr::alloc::cpu_arena per_cpu;
+  vtr::alloc::default_pool pool;
+  *out = co_await typed_child(std::allocator_arg, c, 1);   // 3: two-word trailer
+  *out += co_await typed_child(std::allocator_arg, ar, 2); // 6: deallocate is a no-op
+  *out += co_await typed_child(std::allocator_arg, per_cpu, 3); // 9: stateless, noop
+  *out += co_await typed_child(std::allocator_arg, pool, 4);    // 12: the default
+}
+
+// A loop calling a child again and again, its frame from one single-instance pool.
+vtr::task<void> loop(vtr::use_frames f, int n, int* sum, std::size_t* acquisitions) {
+  vtr::alloc::single_instance_pool<vtr::frame_allocator> cache(f);
+  for (int i = 0; i < n; ++i)
+    *sum += co_await child(cache, i);
+  *acquisitions = cache.acquisitions();
+}
+} // namespace
+
+TEST_CASE("coro: a frame from any allocator of the family is freed to it") {
+  counting_alloc c;
+  vtr::alloc::arena<vtr::alloc::pages, vtr::alloc::local> ar;
+  int out = 0;
+  vtr::start_detached(run_typed(c, ar, &out));
+  CHECK_EQ(out, 3 + 6 + 9 + 12);
+  CHECK_EQ(c.allocations, 1);
+  CHECK_EQ(c.live, 0); // freed through the trailer's object pointer
+  CHECK_EQ(c.bytes, 0u);
+  CHECK_EQ(ar.chunks(), 1u);
+}
+
+TEST_CASE("coro: frames default to the bucketed pool") {
+  const auto before = vtr::alloc::default_pool::stats();
+  int out = 0;
+  vtr::start_detached(outer(&out));
+  CHECK_EQ(out, 2 * 3 + 2 * 6 + 7);
+  const auto after = vtr::alloc::default_pool::stats();
+  CHECK(after.allocations > before.allocations);
+  CHECK_EQ(after.allocations - before.allocations, after.frees - before.frees);
+  // Freed frames are reused: the same coroutine again carves nothing new.
+  vtr::start_detached(outer(&out));
+  CHECK_EQ(vtr::alloc::default_pool::stats().carved, after.carved);
+  auto t = default_child(5);
+  CHECK(t.valid());
+}
+
+TEST_CASE("coro: use_frames carries any allocator through nested calls") {
+  counting_alloc c;
+  int sum = 0;
+  std::size_t acquisitions = 0;
+  vtr::start_detached(loop(c, 10, &sum, &acquisitions)); // loop's frame and the cache's block
+  CHECK_EQ(sum, 55);
+  CHECK_EQ(acquisitions, 1u); // one block for ten calls
+  CHECK_EQ(c.allocations, 2);
+  CHECK_EQ(c.live, 0);
+  CHECK_EQ(c.bytes, 0u);
+  vtr::start_detached(loop({}, 5, &sum, &acquisitions)); // the default pool
+  CHECK_EQ(sum, 55 + 15);
+  CHECK_EQ(acquisitions, 1u);
+  vtr::fixed_frame_pool<2048, 4> pool; // a frame_resource still works, one-word trailer
+  vtr::start_detached(loop(&pool, 3, &sum, &acquisitions));
+  CHECK_EQ(pool.high_water(), 2u);
+  CHECK_EQ(pool.in_use(), 0u);
+}
+
+TEST_CASE("coro: frame_allocator names the default only when it is the default pool") {
+  CHECK(vtr::frame_allocator{}.is_default());
+  CHECK(vtr::frame_allocator{nullptr}.is_default());
+  CHECK(vtr::frame_allocator{static_cast<vtr::frame_resource*>(nullptr)}.is_default());
+  CHECK(vtr::frame_allocator{vtr::alloc::default_pool{}}.is_default());
+  CHECK(!vtr::frame_allocator{vtr::alloc::cpu_arena{}}.is_default());
+  counting_alloc c;
+  vtr::frame_allocator a(c);
+  void* p = a.allocate(40);
+  CHECK_EQ(c.live, 1);
+  a.deallocate(p, 40);
+  CHECK_EQ(c.live, 0);
 }

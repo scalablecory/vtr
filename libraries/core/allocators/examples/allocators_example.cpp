@@ -14,7 +14,7 @@ int main() {
   if (!arena_mem || !heap_mem)
     return 1;
 
-  vtr::alloc::arena arena(*arena_mem);
+  vtr::alloc::span_arena arena(*arena_mem);
   void* config = arena.allocate(256, 16);
   const auto mark = arena.mark();
   (void)arena.allocate(4096, 64); // scratch

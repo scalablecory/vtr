@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-coro VERSION 0.4.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME coro KIND portable HEADER_ONLY DEPS core)
+vtr_library(NAME coro KIND portable HEADER_ONLY DEPS core allocators)
 vtr_test(NAME coro_test SOURCES tests/coro_test.cpp DEPS coro)
 vtr_benchmark(NAME coro_bench SOURCES benchmarks/coro_bench.cpp DEPS coro)
 vtr_example(NAME coro_example SOURCES examples/coro_example.cpp DEPS coro RUN FOOTPRINT coro)

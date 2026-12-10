@@ -1,0 +1,100 @@
+# 0040: The allocator family and coroutine frame allocation
+
+- Status: proposed (decided on the `coro-alloc` branch under the owner's delegation for
+  ad-hoc sessions, 2026-12-09: "make the decisions this session")
+- Date: 2026-12-09
+- Phase: ad-hoc (`plan/adhoc/coro-alloc.md`); extends 0013 and 0014
+
+## Context
+The owner's research note "Task Pools" (quoted in the branch plan) asks for a family of
+allocators sharing one concept, `allocate(size)` and `deallocate(p, size)`: page
+allocators (tracked and untracked singletons), thread-safe arenas with a per-CPU
+instance, a bucketed pool singleton with a per-CPU instance over the per-CPU arena and a
+compile-time bucket for constant sizes, a single-instance pool for coroutines called in a
+loop, adapters to the standard allocator models, lock-free algorithms (on bare metal, a
+CPU-local unsynchronized structure plus a lock-free buffer other CPUs post to, emptied in
+one operation), and coroutine frames from any of them, the bucketed pool by default.
+
+Before this record, frames came from `frame_resource` objects (fixed pools, pool sets) or
+the profile default (`::operator new` hosted, the platform's `vtr_frame_allocate`
+freestanding), with an 8-byte trailer naming the resource; the only thread-safe
+allocation was the hosted heap's; `core-cache` (decision 0029) has per-core caches with
+batched remote frees over fixed spans.
+
+## Alternatives
+1. **Where the family lives.** (a) In `allocators` (portable, header-only); (b) a new
+   library. `coro` must default to the pool, so either way `coro` depends on it. (a):
+   `allocators` already holds the provider concept and arenas; atomics come from
+   `<atomic>`, freestanding, with no `sync` dependency.
+2. **Frame trailer.** (a) Always two words (allocator object and operations): 8 more
+   bytes on every frame, and existing pool sizes measured with one word would overflow;
+   (b) a tagged word: 0 for the default pool, a `frame_resource*` as before, or an
+   operations table with low bits saying whether the allocator object follows. Two
+   words only for allocators whose deallocate needs their object.
+3. **Allocator passing.** (a) Template every library coroutine on its allocator type:
+   code bloat, and every API changes type; (b) one type-erased handle
+   (`frame_allocator`, two words), with typed `std::allocator_arg, A&` for callers who
+   want it.
+4. **Per-CPU identity.** Hosted: (a) `thread_local` state destroyed at thread exit (a
+   block freed later would reach freed state); (b) state that outlives its thread,
+   abandoned at exit and adopted by the next new thread. Freestanding: a platform hook
+   `vtr_cpu_index()` (the HAL's `this_core()`), only when more than one CPU is built for.
+5. **Remote frees.** (a) `core-cache`'s bounded rings with batches and explicit
+   flush/collect; (b) the research note's design: an unbounded lock-free stack per owner
+   (push by compare-and-swap, the owner takes everything with one exchange), merged when
+   a free list runs dry. (b) needs no bound, no flush and has no ABA (push-only plus
+   take-all).
+6. **Owner lookup.** (a) A header per block (16 bytes, as `core-cache`); (b) the
+   per-CPU arena's chunks aligned to their size, the owner in the chunk header, found by
+   masking. (b) costs nothing per block.
+7. **Freestanding pages.** (a) Each platform implements page hooks; (b) a portable
+   lock-free `page_heap` in the library, given its memory by the platform at start.
+8. **Single-instance pool misuse** (a second allocation while its block is live): (a)
+   panic; (b) serve it from the source and count it. (b) keeps recursion and two
+   concurrent children working, at the cost of one flag in deallocate.
+
+## Decision
+1a, 2b, 3b, 4b and the hook, 5b, 6b, 7b, 8b. In `allocators`:
+- `allocator`/`allocation_source` concepts, 16-byte alignment throughout,
+  `deallocate_is_noop`, `allocator_ref`, sync policies `concurrent` and `local` (one
+  algorithm, no atomic instructions when local).
+- `page_heap<Sync>`: lock-free tracked runs (power-of-two page counts, a Treiber stack
+  per order with a version tag in the head and links in a side table) and untracked
+  aligned pages (bump by compare-and-swap). `pages` (tracked) and `untracked_pages`
+  singletons: hosted, aligned `::operator new` and delete (the hosted profile names no
+  OS API, and the sanitizers see every page); freestanding, `system_page_heap()`, which
+  the platform fills with `install_system_pages(region)` at start.
+- `arena<Source, Sync>`: chunks from a source, fetch-add bump, compare-and-swap chunk
+  installation with a spare slot, push-only chunk list freed by the destructor; options
+  for chunk size, alignment and an owner tag. `span_arena` is the former `arena`.
+- `buckets` (40 classes, 16 B to 32 KiB, constexpr `index`), `bucket_pool<Source>`
+  (single owner), `default_pool` (the thread-safe singleton: per-CPU state, inbox,
+  adoption), `cpu_arena` (the per-CPU arena as an allocator), compile-time
+  `allocate<N>()`.
+- `single_instance_pool<Source>`, `std_allocator`, `memory_resource_adapter`,
+  `from_std`, `from_pmr`.
+In `coro`: `frame_allocator` (alias `use_frames`), the tagged trailer, `operator new`
+overloads for `std::allocator_arg, A&` with any frame allocator source, owners whose
+`coroutine_frame_resource()` returns anything convertible to `frame_allocator`, and the
+default pool as the default. `vtr_frame_allocate` and `vtr_frame_deallocate` are retired:
+platforms provide the page region and, for more than one CPU, `vtr_cpu_index()`.
+`VTR_ALLOC_MAX_CPUS` (default 1) and `VTR_ALLOC_CPU_CHUNK_BYTES` (default 256 KiB) are
+set per profile, the same in every translation unit of an image.
+
+## Consequences
+- Frames from the default pool cost one free-list pop and push on the owning CPU, no
+  atomic instruction; frames freed on another CPU cost one compare-and-swap.
+- Memory a CPU's pool took is kept by that pool for reuse (never returned to pages);
+  a hosted thread's state outlives the thread and is reused by the next one.
+- Tracked page runs are never split or merged: a workload that frees many runs of one
+  order and then asks for another order grows the heap. Untracked pages are never freed.
+- The arena's install race can retire a chunk with its tail unused (counted).
+- `core-cache` overlaps the default pool's remote-free path; whether one replaces the
+  other is for the owner at merge.
+- Revisit if a measured workload needs page coalescing, pool memory returned to pages, or
+  bounded per-CPU memory.
+
+## Evidence
+- `libraries/core/allocators/tests/family_test.cpp` and `libraries/core/coro/tests/
+  coro_test.cpp` (linux-gcc, linux-clang, linux-asan, linux-tsan); benchmarks and the
+  freestanding images in the branch log.

@@ -45,9 +45,9 @@ TEST_CASE("allocators: region provider passes the provider contract and uses eve
   CHECK_EQ(p.used(), sizeof big + sizeof small);
 }
 
-TEST_CASE("allocators: arena mark and rewind") {
+TEST_CASE("allocators: span arena mark and rewind") {
   alignas(64) static std::byte mem[1024];
-  arena a(mem);
+  span_arena a(mem);
   void* x = a.allocate(100, 8);
   auto m = a.mark();
   void* y = a.allocate(200, 64);

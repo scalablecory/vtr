@@ -1,0 +1,189 @@
+// Adapters between the allocator family (decision 0040) and the standard library's
+// allocator models, both ways.
+//
+//   std_allocator<T, A>        an allocator of the family as a standard Allocator (for
+//                              std::vector<T, std_allocator<T, A>> and the like)
+//   memory_resource_adapter<A> an allocator of the family as a std::pmr::memory_resource
+//                              (hosted: <memory_resource> is not freestanding)
+//   from_std<Alloc>            a standard Allocator as an allocator of the family
+//   from_pmr                   a std::pmr::memory_resource as an allocator of the family
+//
+// The family aligns to 16 bytes. Larger alignments (an over-aligned T, a pmr request) are
+// served by over-allocating by the alignment and storing the original pointer in the word
+// before the aligned one; the size given back on deallocation is the same arithmetic.
+// Allocation failure in a standard Allocator, which has no error return, panics (the
+// project builds without exceptions).
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <type_traits>
+#include <vtr/allocators/allocator.hpp>
+#include <vtr/allocators/pool.hpp>
+#include <vtr/allocators/provider.hpp>
+#include <vtr/core/panic.hpp>
+#if __STDC_HOSTED__
+#include <memory_resource>
+#endif
+
+namespace vtr::alloc {
+
+namespace detail {
+// n bytes aligned to `align` (a power of two) from a.
+template <class A>
+void* allocate_aligned(A& a, std::size_t n, std::size_t align) noexcept {
+  if (align <= alignment)
+    return a.allocate(n);
+  if (n > SIZE_MAX - align)
+    return nullptr;
+  auto* raw = static_cast<std::byte*>(a.allocate(n + align));
+  if (!raw)
+    return nullptr;
+  // raw is 16-byte aligned and align is at least 32, so there are at least 16 bytes
+  // before the aligned address: room for the original pointer.
+  auto* p = reinterpret_cast<std::byte*>(
+      align_up(reinterpret_cast<std::uintptr_t>(raw) + 1, align));
+  std::memcpy(p - sizeof raw, &raw, sizeof raw);
+  return p;
+}
+template <class A>
+void deallocate_aligned(A& a, void* p, std::size_t n, std::size_t align) noexcept {
+  if (!p)
+    return;
+  if (align <= alignment)
+    return a.deallocate(p, n);
+  std::byte* raw;
+  std::memcpy(&raw, static_cast<std::byte*>(p) - sizeof raw, sizeof raw);
+  a.deallocate(raw, n + align);
+}
+} // namespace detail
+
+// A stateless A is default constructed; a stateful one is held by reference
+// (allocator_ref<A>), and the referenced allocator must outlive every container using it.
+template <class T, allocator A = default_pool>
+class std_allocator {
+public:
+  using value_type = T;
+  using is_always_equal = std::bool_constant<is_stateless<A>>;
+  using propagate_on_container_copy_assignment = std::true_type;
+  using propagate_on_container_move_assignment = std::true_type;
+  using propagate_on_container_swap = std::true_type;
+  template <class U>
+  struct rebind {
+    using other = std_allocator<U, A>;
+  };
+
+  constexpr std_allocator() noexcept
+    requires std::is_default_constructible_v<A>
+  = default;
+  constexpr explicit std_allocator(A a) noexcept : a_(a) {}
+  template <class U>
+  constexpr std_allocator(const std_allocator<U, A>& o) noexcept // NOLINT(google-explicit-constructor)
+      : a_(o.underlying()) {}
+
+  T* allocate(std::size_t n) {
+    if (n > SIZE_MAX / sizeof(T))
+      vtr::panic("std_allocator: size overflow");
+    void* p = detail::allocate_aligned(a_, n * sizeof(T), alignof(T));
+    if (!p)
+      vtr::panic("std_allocator: out of memory");
+    return static_cast<T*>(p);
+  }
+  void deallocate(T* p, std::size_t n) noexcept {
+    detail::deallocate_aligned(a_, p, n * sizeof(T), alignof(T));
+  }
+
+  [[nodiscard]] const A& underlying() const noexcept { return a_; }
+  template <class U>
+  friend bool operator==(const std_allocator& x, const std_allocator<U, A>& y) noexcept {
+    if constexpr (is_stateless<A>)
+      return true;
+    else
+      return x.underlying() == y.underlying();
+  }
+
+private:
+  [[no_unique_address]] A a_{};
+};
+
+// A standard Allocator (of any value type; rebound to 16-byte units) as an allocator of
+// the family. Its allocate may throw where exceptions are enabled; the project builds
+// without them, where it terminates instead.
+template <class Alloc>
+class from_std {
+  struct alignas(alignment) unit {
+    std::byte b[alignment];
+  };
+  using units = typename std::allocator_traits<Alloc>::template rebind_alloc<unit>;
+  using traits = std::allocator_traits<units>;
+
+public:
+  explicit from_std(const Alloc& a = Alloc()) noexcept : a_(a) {}
+  void* allocate(std::size_t n) noexcept {
+    return traits::allocate(a_, count(n)); // NOLINT: no exceptions in this project
+  }
+  void deallocate(void* p, std::size_t n) noexcept {
+    if (p)
+      traits::deallocate(a_, static_cast<unit*>(p), count(n));
+  }
+
+private:
+  static std::size_t count(std::size_t n) noexcept { return n == 0 ? 1 : (n - 1) / alignment + 1; }
+  [[no_unique_address]] units a_;
+};
+
+#if __STDC_HOSTED__
+// An allocator of the family as a pmr memory resource. A stateless A needs no argument;
+// a stateful one is held by reference.
+template <allocator A = default_pool>
+class memory_resource_adapter final : public std::pmr::memory_resource {
+public:
+  memory_resource_adapter() noexcept
+    requires std::is_default_constructible_v<A>
+  = default;
+  explicit memory_resource_adapter(A a) noexcept : a_(a) {}
+
+private:
+  void* do_allocate(std::size_t bytes, std::size_t align) override {
+    void* p = detail::allocate_aligned(a_, bytes, align);
+    if (!p)
+      vtr::panic("memory_resource_adapter: out of memory");
+    return p;
+  }
+  void do_deallocate(void* p, std::size_t bytes, std::size_t align) override {
+    detail::deallocate_aligned(a_, p, bytes, align);
+  }
+  // Equal only to itself: telling another adapter of the same stateless allocator apart
+  // from any other resource needs RTTI, which freestanding profiles do not have. pmr
+  // asks only to decide whether a container's move must copy, so this is safe.
+  [[nodiscard]] bool do_is_equal(const std::pmr::memory_resource& o) const noexcept override {
+    return this == &o;
+  }
+
+  [[no_unique_address]] A a_{};
+};
+
+// A pmr memory resource as an allocator of the family.
+class from_pmr {
+public:
+  explicit from_pmr(std::pmr::memory_resource* r = std::pmr::get_default_resource()) noexcept
+      : r_(r) {}
+  void* allocate(std::size_t n) noexcept {
+    return r_->allocate(n == 0 ? 1 : n, alignment); // NOLINT: no exceptions in this project
+  }
+  void deallocate(void* p, std::size_t n) noexcept {
+    if (p)
+      r_->deallocate(p, n == 0 ? 1 : n, alignment);
+  }
+  [[nodiscard]] std::pmr::memory_resource* resource() const noexcept { return r_; }
+  friend bool operator==(const from_pmr&, const from_pmr&) noexcept = default;
+
+private:
+  std::pmr::memory_resource* r_;
+};
+static_assert(allocator<from_pmr>);
+#endif
+
+} // namespace vtr::alloc
