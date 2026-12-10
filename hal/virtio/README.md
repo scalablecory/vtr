@@ -78,7 +78,10 @@ with `queue(i).start(pool)` from its own pool, and then alone uses that `net_que
 nothing in it is shared, so it takes no atomics. Pair i's receive interrupts use
 MSI-X entry `rx_vector + i`. `link_changed` and `shutdown` are core 0's; `shutdown`
 releases every pair's buffers into their pools, so it runs after the other cores have
-stopped. With one pair there is no control queue (its state is an empty member,
+stopped. A `DEVICE_NEEDS_RESET` seen by `link_changed` while they run resets the device,
+releases pair 0 and sets an atomic stop flag (the one atomic, several pairs only); each
+other pair releases its own buffers at its core's next `poll` ("each releasing its
+own"). With one pair there is no control queue (its state is an empty member,
 checked by `virtio_test`). Interrupts (MSI-X entry `rx_vector`, and `config_vector` for link changes)
 only need to wake the core; the run loop polls the driver. Transmit interrupts are
 suppressed.

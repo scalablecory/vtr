@@ -89,7 +89,10 @@
         address ("splits it and keeps the rest" checks `translate`, and a window block
         split keeps its target: M3A-9's second half); the Cortex-M time base now first
         passes zero 0.25 s in, so every `cm_constrained_qemu` run takes a wrap; the
-        devicetree name terminator ("malformed blobs are refused").
+        devicetree name terminator ("malformed blobs are refused"). M3A-3 done
+        2026-12-10: with several pairs `link_changed` resets the device, releases pair 0
+        and sets a stop flag; each pair releases its own buffers at its next poll
+        (`virtio_test` "each releasing its own", clean under TSan; one pair unchanged).
       - Time and numerics (`plan/reviews/2026-12-09-m3-time.md`): M3T-4 a receiver that
         labels every edge a second late gets one accepted after ~1.1e4 s; M3T-5 the
         flicker-PM EDF untested and up to 2x from SP 1065 at large m; M3T-6 to M3T-9 the

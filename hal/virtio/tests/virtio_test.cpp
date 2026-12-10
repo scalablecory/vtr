@@ -1044,6 +1044,48 @@ TEST_CASE("virtio: each pair receives its own frames and transmits on its own qu
   CHECK_EQ(f.dma.live, 0);
 }
 
+namespace {
+task<void> receive_on(driver4::net_queue& q, lease l, io::completion<std::size_t>* out) {
+  *out = co_await q.receive(std::move(l));
+}
+} // namespace
+
+// M3 review M3A-3: core 0 must not release the other cores' buffers into their pools
+// while those cores use their queues; each pair's own poll does, on its own core.
+TEST_CASE("virtio: a device that needs a reset stops every pair, each releasing its own") {
+  mq_fixture f(with_pairs(4));
+  REQUIRE(f.ok);
+  for (unsigned i = 1; i < 4; ++i)
+    REQUIRE(f.drv.queue(i).start(f.pools[i]).has_value());
+  const std::size_t posted_left = f.pools[1].available();
+  REQUIRE(posted_left < 48u);
+  io::completion<std::size_t> got{std::unexpected(io::error::io_failure), {}};
+  auto t = receive_on(f.drv.queue(1), f.pools[1].try_acquire(), &got);
+  t.handle().resume(); // pair 1's core waits for a frame
+  const auto resets = f.dev.resets;
+
+  f.dev.enter_needs_reset();
+  CHECK(f.drv.link_changed() == std::optional<bool>(false)); // core 0
+  CHECK(f.dev.resets > resets); // DMA stopped before anything is released
+  CHECK(!f.drv.ready());
+  CHECK_EQ(f.pools[0].available(), 48u);              // pair 0 is core 0's own
+  CHECK_EQ(f.pools[1].available(), posted_left - 1u); // untouched by core 0
+  CHECK_EQ(f.pools[2].available(), posted_left);
+  // Pair 1's core: its next poll releases its buffers and fails the waiting receive.
+  f.drv.queue(1).poll();
+  CHECK(!got.status && got.status.error() == io::error::closed);
+  got.buffer.reset();
+  CHECK_EQ(f.pools[1].available(), 48u);
+  CHECK(!f.drv.queue(2).try_transmit(f.pools[2].try_acquire()).has_value());
+  f.drv.queue(2).poll();
+  CHECK_EQ(f.pools[2].available(), 48u);
+  CHECK(!f.drv.link_changed().has_value()); // stopped: nothing more to report
+  // Once every core is done, shutdown releases the rest (pair 3) and the ring memory.
+  f.drv.shutdown();
+  CHECK_EQ(f.pools[3].available(), 48u);
+  CHECK_EQ(f.dma.live, 0);
+}
+
 TEST_CASE("virtio: a device with fewer pairs, or without MQ, gets what it has") {
   mq_fixture two(with_pairs(2));
   REQUIRE(two.ok);

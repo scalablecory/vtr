@@ -30,6 +30,7 @@
 // pair count is set once at init through the control queue; without MQ, one pair).
 #pragma once
 
+#include <atomic>
 #include <bit>
 #include <coroutine>
 #include <cstring>
@@ -278,7 +279,7 @@ public:
     return {};
   }
 
-  [[nodiscard]] bool ready() const noexcept { return ready_; }
+  [[nodiscard]] bool ready() const noexcept { return ready_ && !stopped(); }
   [[nodiscard]] std::uint64_t features() const noexcept { return features_; }
   // Queue pairs in use (1 without VIRTIO_NET_F_MQ, or with MaxPairs = 1).
   [[nodiscard]] unsigned pairs() const noexcept { return pairs_; }
@@ -298,12 +299,23 @@ public:
   // reads down from then on (reported here if it was up), a waiting receive fails with
   // error::closed at the next poll, and stats().needs_reset counts it. ready() is then
   // false; initializing it again is the composition's choice.
+  //
+  // With several pairs the other cores are using their queues: this resets the device
+  // (no more DMA), releases pair 0's buffers and marks the device stopped; each other pair
+  // releases its own buffers into its own pool at its core's next poll, and fails its
+  // waiting receive. Call shutdown() once those cores are done with their queues.
   std::optional<bool> link_changed() noexcept {
-    if (!ready_)
+    if (!ready())
       return std::nullopt;
     if (t_->status() & status::needs_reset) {
       ++q_[0].stats_.needs_reset;
-      shutdown();
+      if constexpr (multi) {
+        reset_or_panic();
+        stopped_.store(true, std::memory_order_release);
+        q_[0].release_all();
+      } else {
+        shutdown();
+      }
       if (!std::exchange(link_up_, false))
         return std::nullopt;
       ++q_[0].stats_.link_changes;
@@ -373,7 +385,7 @@ public:
     // them. Pair 0 is started by init; every other pair once, on its own core.
     std::expected<void, init_error> start(buffer_pool& pool) noexcept {
       const auto i = index();
-      if (!d_->ready_ || i >= d_->pairs_ || started_)
+      if (!d_->ready() || i >= d_->pairs_ || started_)
         return std::unexpected(init_error::bad_queue);
       if (!post_all(pool))
         return std::unexpected(init_error::no_buffers);
@@ -430,6 +442,9 @@ public:
 
     // --- event_source --------------------------------------------------------------------
     bool poll() noexcept {
+      if constexpr (multi)
+        if (started_ && d_->stopped()) // reset by core 0: this core releases its buffers
+          release_all();
       const bool ready = live(); // after shutdown, or before start, the rings are not ours
       bool progress = ready && reclaim_tx();
       if (ready && parked_count_ > 0 && repost_parked())
@@ -512,7 +527,7 @@ public:
     }
     // The device runs and this pair was started (pair 0 by init): only then are its rings
     // the driver's to use.
-    [[nodiscard]] bool live() const noexcept { return d_->ready_ && started_; }
+    [[nodiscard]] bool live() const noexcept { return d_->ready() && started_; }
     bool post_all(buffer_pool& pool) noexcept {
       for (std::uint16_t s = 0; s < d_->slots_; ++s) {
         vtr::lease l = pool.try_acquire();
@@ -784,6 +799,16 @@ private:
   bool link_up_ = true;
   // The control queue, with several pairs only.
   [[no_unique_address]] std::conditional_t<multi, control_state, no_control> ctl_;
+  // With several pairs: set by core 0 once the device was reset after DEVICE_NEEDS_RESET;
+  // each pair's core then releases its own buffers at its next poll (M3 review M3A-3).
+  struct no_stop_flag {};
+  [[no_unique_address]] std::conditional_t<multi, std::atomic<bool>, no_stop_flag> stopped_{};
+  [[nodiscard]] bool stopped() const noexcept {
+    if constexpr (multi)
+      return stopped_.load(std::memory_order_acquire);
+    else
+      return false;
+  }
 };
 
 } // namespace vtr::virtio
