@@ -27,7 +27,8 @@ scheduler (decision 0013).
   of the family). `vtr::default_frames`: the default pool as an lvalue, for an overload
   that passes "the default" to a function taking `A&`.
 - `vtr::fixed_frame_pool<Size, Count>`: fixed frame storage, an allocator of the family
-  (blocks aligned to 64; Size a multiple of 64); a request that does not fit gets nullptr.
+  (blocks aligned naturally for Size, spaced Size rounded up to that); a request that
+  does not fit, or is aligned beyond its blocks, gets nullptr.
 - `vtr::frame_allocator_owner`: a class with `coroutine_frame_allocator()` gets its member
   coroutines' frames from it with no allocator argument on each (the object is the first
   argument of the promise's `operator new`). It returns a stateful allocator by

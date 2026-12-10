@@ -168,3 +168,9 @@ None.
   not 64. The `VTR_DEBUG_CHECKS` tracking and `single_instance_checks_test` are removed;
   the block is aligned naturally for its size (raised only by an explicit request), which
   keeps the fast path a size compare.
+- 2026-12-09: the owner: a bump pointer prepads an unaligned base; nothing is aligned to
+  64 to avoid it. The concurrent arena claims its offset by compare-and-swap with the
+  exact padding (it reserved the worst case before); `fixed_frame_pool` blocks are
+  aligned naturally for their size (no multiple-of-64 rule). Asked whether the
+  single-instance pool could keep only its pointer: its destructor needs the size and
+  alignment to return the block, and the owner agreed it keeps them.

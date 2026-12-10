@@ -14,8 +14,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   is always the default pool. Added `frame_allocator_source`, `frame_allocator_owner`,
   `default_frames`.
 - Frames are aligned naturally (their size rounded up to a power of two, 16 to 64
-  bytes); `fixed_frame_pool` blocks are 64-byte aligned and their size must be a
-  multiple of 64 (breaking for other sizes).
+  bytes); `fixed_frame_pool` blocks are aligned naturally for their size (any size
+  holding a pointer).
 - Known hazards (README): a stateful allocator must outlive its frames; fallback hides
   exhaustion (now into the default pool).
 
