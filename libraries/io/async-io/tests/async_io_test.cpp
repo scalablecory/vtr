@@ -4,11 +4,15 @@
 #include <vtr/io/completion.hpp>
 #include <vtr/io/op_table.hpp>
 #include <vtr/io/slot_awaiter.hpp>
+#include <vtr/io/stream_util.hpp>
+#include <vtr/io/testing/failing.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include <algorithm>
 #include <coroutine>
 #include <deque>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -282,4 +286,62 @@ TEST_CASE("async-io: every error has its own name") {
     seen[n++] = s;
   }
   CHECK(to_string(static_cast<error>(200)) == "unknown");
+}
+
+namespace {
+// Takes at most three bytes a write and fails once `budget` bytes are taken; records what
+// it took. Has no write_gather, so write_all_gather sends range by range.
+struct trickle_stream {
+  std::size_t budget = 7;
+  std::string taken;
+  testing::ready<completion<std::size_t>> read(vtr::lease l, cancel_token = {}) {
+    return {{std::unexpected(error::io_failure), std::move(l)}};
+  }
+  testing::ready<completion<std::size_t>> write(vtr::lease l, cancel_token = {},
+                                                write_option = write_option::none) {
+    if (budget == 0)
+      return {{std::unexpected(error::connection_reset), std::move(l)}};
+    const std::size_t n = std::min({std::size_t{l.size()}, budget, std::size_t{3}});
+    for (std::size_t i = 0; i < n; ++i)
+      taken.push_back(static_cast<char>(l.bytes()[i]));
+    budget -= n;
+    return {{n, std::move(l)}};
+  }
+  result<void> shutdown_write() noexcept { return {}; }
+  void close() noexcept {}
+};
+static_assert(byte_stream<trickle_stream> && !gather_write_stream<trickle_stream>);
+
+vtr::task<void> gather_into(trickle_stream& s, vtr::lease l, completion<std::size_t>* out) {
+  *out = co_await write_all_gather(s, std::move(l));
+}
+} // namespace
+
+// M3 review M3N-7: the range-by-range path sends every byte in order, and on an error the
+// table stands exactly past the bytes taken (partial writes within a range included).
+TEST_CASE("async-io: write_all_gather without write_gather: partial writes and an error") {
+  vtr::fixed_buffer_pool<1024, 2> pool;
+  static const char body[] = "efghij";
+  const auto range = [](std::string_view s) {
+    return std::as_bytes(std::span<const char>(s.data(), s.size()));
+  };
+  for (const std::size_t budget : {std::size_t{100}, std::size_t{7}, std::size_t{4}}) {
+    trickle_stream s{budget, {}};
+    auto g = pool.try_acquire();
+    REQUIRE(gather::begin(g));
+    REQUIRE(gather::add_copy(g, range("abcd")));
+    REQUIRE(gather::add_borrowed(g, range(std::string_view(body, 6))));
+    REQUIRE(gather::add_copy(g, range("k")));
+    completion<std::size_t> out{std::unexpected(error::io_failure), {}};
+    vtr::start_detached(gather_into(s, std::move(g), &out));
+    const std::size_t sent = std::min<std::size_t>(budget, 11);
+    CHECK_EQ(s.taken, std::string("abcdefghijk").substr(0, sent));
+    if (budget >= 11) {
+      CHECK(out.status && *out.status == 11);
+    } else {
+      CHECK(!out.status && out.status.error() == error::connection_reset);
+    }
+    CHECK_EQ(gather::remaining(out.buffer), 11 - sent);
+    out.buffer.reset();
+  }
 }

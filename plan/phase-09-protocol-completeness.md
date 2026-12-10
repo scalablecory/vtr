@@ -21,12 +21,15 @@
 - [ ] Per-core connection lookup and flow steering with multiqueue VirtIO.
 - [ ] Differential testing against Linux across the extended feature set (the M1 feature
       set is covered in phase 6c).
-- [ ] `http` client and gateway, from the phase 8 matrix (`rfc9112.md`, rows 36, 48, 51;
+- [x] `http` client and gateway, from the phase 8 matrix (`rfc9112.md`, rows 36, 48, 51;
       moved here by Claude under the 2026-12-09 delegation): a user agent replaces an
       obs-fold in a response with SP instead of refusing it (RFC 9112 5.2, MUST; the
       parser's views must be rewritable in place); tests through a raw-socket peer that
       the reverse proxy drops `Connection` and the fields it lists, in both directions,
-      and answers a malformed upstream response with 502 and closes upstream.
+      and answers a malformed upstream response with 502 and closes upstream. (Done
+      2026-12-10: `response_parser::feed_unfolding`, which the client uses; the
+      `reverse_proxy_sim` cases for the response-side filter, the malformed response and
+      an upstream body cut short; rows 36, 48 and 51 met, every mutation killed.)
 - [ ] `multicore-http` tails, from the phase 8 rerun (`research/benchmarks/m2.md`): at 8
       connections on 4 executors vtr serves 184k req/s with a p99 of 804 µs against
       epoll's 218k and 109 µs, and its p99 at 64 and 256 connections is 1.4 to 2.3 times
@@ -35,14 +38,20 @@
 - [ ] Findings of the M3 reviews not fixed in phase 8 (carried by Claude under the
       2026-12-09 delegation), each with the test that fails first:
       - Networking (`plan/reviews/2026-12-09-m3-net.md`): M3N-7 `write_all_gather`'s
-        range-by-range fallback untested; M3N-9 the rest: the twins' failure paths
+        range-by-range fallback untested (done 2026-12-10: the fallback writes each range
+        in place and advances the table by every partial write, so on an error it stands
+        exactly past what was sent; contract cases `gather_sends_plain` and
+        `gather_shutdown_plain` on all three backends, and "write_all_gather without
+        write_gather: partial writes and an error"); M3N-9 the rest: the twins' failure paths
         (hosted client, `sntp-tool`'s step-back reset); M3N-10 the multicore twin's
         failing-doorbell case cannot tell a backoff from a spin; M3N-11 a chunked
         `write_borrowed` holds a whole response buffer; M3N-12 the NEON scans have run
         only under qemu-user (to phase 15 if no Arm host is found before); the uring
         gather's `MSG_WAITALL` mutation survives (loopback takes 256 KiB in one send:
-        a test needs a small socket buffer); the reverse proxy's response-side
-        Connection filter is untested.
+        a test needs a small socket buffer; done 2026-12-10: `uring_test` "with 4 KiB
+        socket buffers" cases, which kill the gather's and the owned send's
+        `MSG_WAITALL` mutations); the reverse proxy's response-side Connection filter
+        is untested (done 2026-12-10, with the `http` item above).
       - Architecture (`plan/reviews/2026-12-09-m3-arch.md`): M3A-3 `link_changed` shuts
         pairs down from core 0 while other cores use them; M3A-4 a late core-start answer
         is taken by the next core; M3A-5 duplicate MADT entries start a core twice; M3A-6

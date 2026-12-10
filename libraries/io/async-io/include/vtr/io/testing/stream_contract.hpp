@@ -244,6 +244,44 @@ vtr::task<void> gather_shutdown_empty(F& f, report& r) {
   b.close();
 }
 
+// The stream with only the byte_stream operations: no write_gather or write_owned, so
+// io::write_all_gather takes its range-by-range path (M3 review M3N-7).
+template <class S>
+struct plain_stream {
+  S* s;
+  auto read(vtr::lease l, cancel_token t = {}) { return s->read(std::move(l), t); }
+  auto write(vtr::lease l, cancel_token t = {}, write_option o = write_option::none) {
+    return s->write(std::move(l), t, o);
+  }
+  result<void> shutdown_write() noexcept { return s->shutdown_write(); }
+  void close() noexcept { s->close(); }
+};
+
+// gather_sends through the fallback.
+template <class F>
+vtr::task<void> gather_sends_plain(F& f, report& r) {
+  auto [a, b] = co_await f.connect();
+  plain_stream<std::remove_reference_t<decltype(a)>> pa{&a};
+  static_assert(byte_stream<decltype(pa)> && !gather_write_stream<decltype(pa)>);
+  constexpr std::size_t total = 512 * 1024;
+  co_await vtr::when_all(gather_writer(f, pa, total, 17, r), bulk_reader(f, b, total, 17, r));
+  a.close();
+  b.close();
+}
+
+// gather_shutdown through the fallback: the shutdown goes with the last range only.
+template <class F>
+vtr::task<void> gather_shutdown_plain(F& f, report& r) {
+  auto [a, b] = co_await f.connect();
+  plain_stream<std::remove_reference_t<decltype(a)>> pa{&a};
+  constexpr std::size_t big = 256 * 1024;
+  static std::byte store[big];
+  co_await vtr::when_all(big_gather_writer<F>(pa, big, 19, r, store, f.buffer()),
+                         bulk_reader_eof(f, b, big + 5, 19, r));
+  a.close();
+  b.close();
+}
+
 template <class F>
 vtr::task<void> full_duplex(F& f, report& r) {
   auto [a, b] = co_await f.connect();
@@ -424,7 +462,8 @@ inline constexpr const char* stream_case_names[] = {"transfer",           "bulk"
                                                     "precanceled",        "peer_close_gives_eof",
                                                     "write_options",      "shutdown_alone",
                                                     "owned_shutdown",     "gather_sends",
-                                                    "gather_shutdown",    "gather_shutdown_empty"};
+                                                    "gather_shutdown",    "gather_shutdown_empty",
+                                                    "gather_sends_plain", "gather_shutdown_plain"};
 
 template <class F>
 report run_stream_case(F& f, std::string_view name) {
@@ -448,6 +487,8 @@ report run_stream_case(F& f, std::string_view name) {
       {"gather_sends", &gather_sends<F>},
       {"gather_shutdown", &gather_shutdown<F>},
       {"gather_shutdown_empty", &gather_shutdown_empty<F>},
+      {"gather_sends_plain", &gather_sends_plain<F>},
+      {"gather_shutdown_plain", &gather_shutdown_plain<F>},
   };
   static_assert(std::size(cases) == std::size(stream_case_names));
   report r;

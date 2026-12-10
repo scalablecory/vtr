@@ -56,8 +56,10 @@ public:
     co_return co_await send_from(data);
   }
   // Gives up on the response: nothing more is sent (a chunked body gets no last chunk,
-  // a declared length stays unmet) and the connection closes, so the client sees the
-  // body cut short rather than complete. For a handler whose source failed midway.
+  // a declared length stays unmet; what is still buffered, the head among it if it has
+  // not gone yet, is dropped) and the connection closes, so the client sees the body cut
+  // short, or no response at all, never a complete one. For a handler whose source failed
+  // midway.
   void abort() noexcept {
     finished_ = true;
     failed_ = true;

@@ -298,8 +298,9 @@ public:
       parser_.reset();
       for (;;) {
         const auto st =
-            parser_.feed({reinterpret_cast<const char*>(in_.bytes().data()), in_.size()}, cfg_->lim,
-                         head_request_, head_);
+            // The buffer is ours: obs-folds are unfolded in place (RFC 9112 5.2).
+            parser_.feed_unfolding({reinterpret_cast<char*>(in_.bytes().data()), in_.size()},
+                                   cfg_->lim, head_request_, head_);
         if (st == head_state::complete)
           break;
         if (st == head_state::failed) {

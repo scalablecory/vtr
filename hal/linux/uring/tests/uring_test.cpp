@@ -75,6 +75,15 @@ struct stream_fixture {
     co_await when_all(do_accept(*l, &b), do_connect(r, l->local_endpoint(), &a));
     a.set_zero_copy(zero_copy);
     b.set_zero_copy(zero_copy);
+    if (small_buffers) {
+      // Loopback otherwise takes a 256 KiB send whole, so a send that must loop
+      // (MSG_WAITALL) would pass without looping (M3 review: the gather's MSG_WAITALL).
+      const int small = 4096;
+      for (const int fd : {a.fd(), b.fd()}) {
+        VTR_ASSERT(::setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &small, sizeof small) == 0);
+        VTR_ASSERT(::setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &small, sizeof small) == 0);
+      }
+    }
     co_return std::pair{std::move(a), std::move(b)};
   }
   lease buffer() {
@@ -83,7 +92,8 @@ struct stream_fixture {
     return l;
   }
   bool run(task<void> t) { return drive(r, std::move(t)); }
-  bool zero_copy = false; // owned writes as IORING_OP_SEND_ZC
+  bool zero_copy = false;     // owned writes as IORING_OP_SEND_ZC
+  bool small_buffers = false; // 4 KiB socket buffers: large sends are taken in parts
 };
 
 struct datagram_fixture {
@@ -170,6 +180,54 @@ TEST_CASE("uring: TCP stream contract: gathers ending in a shutdown deliver ever
 }
 TEST_CASE("uring: TCP stream contract: an empty gather with a shutdown still shuts down") {
   CHECK(tcp_case("gather_shutdown_empty"));
+}
+TEST_CASE("uring: with 4 KiB socket buffers, sends that shut down deliver every byte, then EOF") {
+  // A send linked to its shutdown must take all of its bytes (MSG_WAITALL): a short send
+  // would fail the write, or shut down with data unsent.
+  for (const char* name : {"gather_shutdown", "write_options", "owned_shutdown", "bulk"}) {
+    stream_fixture f;
+    f.small_buffers = true;
+    auto r = io::testing::run_stream_case(f, name);
+    print(r);
+    CHECK(r.ok());
+  }
+}
+namespace {
+task<void> big_owned_write(uring::tcp_stream& s, std::span<std::byte> store, io::write_option o,
+                           io::testing::report& r) {
+  for (std::size_t j = 0; j < store.size(); ++j)
+    store[j] = static_cast<std::byte>((23 + j) * 2654435761u >> 24);
+  auto l = lease::borrow(store);
+  l.commit(static_cast<std::uint32_t>(store.size()));
+  auto c = co_await s.write_owned(std::move(l), {}, o);
+  VTR_CONTRACT(r, c.status && *c.status == store.size());
+}
+task<void> big_owned_case(stream_fixture& f, io::write_option o, io::testing::report& r) {
+  auto [a, b] = co_await f.connect();
+  static std::byte store[256 * 1024];
+  if (o == io::write_option::flush_and_shutdown_write)
+    co_await when_all(big_owned_write(a, store, o, r),
+                      io::testing::stream_cases::bulk_reader_eof(f, b, sizeof store, 23, r));
+  else
+    co_await when_all(big_owned_write(a, store, o, r),
+                      io::testing::stream_cases::bulk_reader(f, b, sizeof store, 23, r));
+}
+} // namespace
+
+TEST_CASE("uring: with 4 KiB socket buffers, a 256 KiB owned send is taken whole") {
+  // write_owned sends the whole region (MSG_WAITALL), with and without a linked shutdown.
+  for (const auto o : {io::write_option::none, io::write_option::flush_and_shutdown_write}) {
+    stream_fixture f;
+    f.small_buffers = true;
+    io::testing::report r;
+    REQUIRE(f.run(big_owned_case(f, o, r)));
+    print(r);
+    CHECK(r.ok());
+  }
+}
+TEST_CASE("uring: TCP stream contract: gathers through a stream without write_gather") {
+  CHECK(tcp_case("gather_sends_plain"));
+  CHECK(tcp_case("gather_shutdown_plain"));
 }
 
 // The datagram contract over UDP, one test case per contract case.

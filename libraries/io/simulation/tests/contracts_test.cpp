@@ -245,6 +245,10 @@ TEST_CASE("sim: stream contract: gathers ending in a shutdown deliver every byte
 TEST_CASE("sim: stream contract: an empty gather with a shutdown still shuts down") {
   CHECK(stream_case("gather_shutdown_empty"));
 }
+TEST_CASE("sim: stream contract: gathers through a stream without write_gather") {
+  CHECK(stream_case("gather_sends_plain"));
+  CHECK(stream_case("gather_shutdown_plain"));
+}
 namespace {
 task<void> three_options(stream_fixture& f, sim::stream& s, bool& done) {
   auto l = f.buffer();

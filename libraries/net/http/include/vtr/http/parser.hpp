@@ -146,7 +146,8 @@ private:
 // --- responses (the client side) --------------------------------------------------------
 //
 // response_parser parses a response head as head_parser does a request head, with the
-// same strictness (CR LF only, no obs-fold, one agreeing Content-Length, Transfer-Encoding
+// same strictness (CR LF only, no obs-fold unless the caller lets it rewrite the bytes, one
+// agreeing Content-Length, Transfer-Encoding
 // only as exactly "chunked" and never with Content-Length: a response that could be read
 // two ways is refused). Its framing follows RFC 9112 6.3: none after HEAD and for 1xx, 204
 // and 304; chunked; a length; otherwise until the connection closes. Errors carry 502.
@@ -190,6 +191,13 @@ public:
   // fields say). `lim.max_body` bounds a declared length.
   head_state feed(std::span<const char> data, const limits& lim, bool head_request,
                   response_head& out) noexcept;
+  // The same for a user agent that owns the bytes: each obs-fold in a field value (CR LF
+  // followed by SP or HTAB) is replaced in place with SP before the value is interpreted
+  // (RFC 9112 5.2, MUST), rather than refused as the overload above does (which a gateway
+  // may do instead: it answers 502). A fold right after the status line is still refused
+  // (RFC 9112 2.2: whitespace before the first field).
+  head_state feed_unfolding(std::span<char> data, const limits& lim, bool head_request,
+                            response_head& out) noexcept;
   [[nodiscard]] std::size_t head_size() const noexcept { return end_; }
   [[nodiscard]] const parse_error& error() const noexcept { return err_; }
   void reset() noexcept { *this = {}; }
@@ -199,6 +207,8 @@ private:
     err_ = {502, why};
     return head_state::failed;
   }
+  // Finds the end of the head (complete, end_ set), or reports incomplete or too large.
+  head_state locate(std::span<const char> data, const limits& lim) noexcept;
   head_state parse(std::string_view head, const limits& lim, bool head_request,
                    response_head& out) noexcept;
   std::size_t scanned_ = 0;

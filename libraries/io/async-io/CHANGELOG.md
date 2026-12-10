@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `write_all_gather` on a stream without `write_gather` writes each range in place and
+  advances the table by every partial write, so after an error it stands exactly past the
+  bytes the stream took (M3 review M3N-7). Stream contract cases `gather_sends_plain` and
+  `gather_shutdown_plain` run the gather cases through that path (`plain_stream`).
 - `write_all_gather` with nothing left to send still writes once, empty, when its option
   is not none, so a flush or shutdown happens (as `write_all` does; M3 review M3N-4).
   Stream contract cases `gather_shutdown` (a gather larger than a send buffer ending in a

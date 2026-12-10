@@ -8,6 +8,12 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phase 9 (from 2026-12-10)
+
+- Phase 9 started on the owner's goal of 2026-12-10 ("Execute the plan thoroughly through
+  M5"), with the delegation of 2026-12-09 in force again: Claude decides and records
+  scope moves and deferrals until M5 is declared. The carried review findings come first.
+
 ## Phase 8 and M3 (2026-12-09)
 
 - M3 declared by Claude after `tools/ci.sh all` passed: the M3 definition written in

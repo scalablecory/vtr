@@ -21,8 +21,8 @@ status changed (one short sentence; the detail goes in a line of `plan/history.m
 update the date here, all in the same commit. When a phase is done, its file moves to
 `plan/done/`.
 
-Last updated: 2026-12-09 (M3 declared: phase 8 done after its three-part final review,
-findings fixed or carried to phase 9, which is next; see `plan/history.md`).
+Last updated: 2026-12-10 (phase 9 started on the owner's goal "execute the plan through
+M5"; see `plan/history.md`).
 
 ## Status
 
@@ -39,7 +39,7 @@ findings fixed or carried to phase 9, which is next; see `plan/history.md`).
 | [6c](plan/done/phase-06c-m1-hardening-m1c.md) | M1 hardening: bugs, failure paths, half-built mechanisms, platform robustness, evidence for every compliance claim (**M1c**) | Host, QEMU | Done; M1c declared 2026-12-08 |
 | [7](plan/done/phase-07-multicore-m2.md) | Library areas and compile-time HAL, multicore executor, write options, HTTP client with prepared headers and buffering, SNTP, standalone library releases (**M2**) | Host | Done; M2 declared 2026-12-09; open findings carried to phase 8 |
 | [8](plan/done/phase-08-second-arch-m3.md) | Second architecture and a constrained no-heap profile, on QEMU (**M3**) | QEMU | Done; M3 declared 2026-12-09; open review findings carried to phase 9 |
-| [9](plan/phase-09-protocol-completeness.md) | Protocol completeness: IPv6, full TCP feature set, DNS | Host, QEMU | Not started |
+| [9](plan/phase-09-protocol-completeness.md) | Protocol completeness: IPv6, full TCP feature set, DNS | Host, QEMU | In progress (started 2026-12-10, owner's goal: through M5) |
 | [10](plan/phase-10-tls-m4.md) | Crypto, X.509, TLS (**M4**) | Host, QEMU | Not started |
 | [11](plan/phase-11-http2-http3.md) | HTTP/2, QUIC, HTTP/3, connection pooling | Host, QEMU | Not started |
 | [12](plan/phase-12-storage-operability.md) | Storage, filesystems, operability, hardening | Host, QEMU | Not started |

@@ -110,16 +110,24 @@ vtr::task<completion<std::size_t>> write_all_gather(std::allocator_arg_t, A& a, 
     std::uint32_t last = tb.count;
     while (last > tb.first && tb.r[last - 1].size == 0)
       --last;
+    (void)a;
+    // Each range is written in place, partial writes advancing the table, so on an error
+    // the table stands exactly past the bytes the stream took.
     for (std::uint32_t i = tb.first; i < last; ++i) {
       // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): only read from
       auto b = vtr::lease::borrow({const_cast<std::byte*>(tb.r[i].data), tb.r[i].size});
       b.commit(static_cast<std::uint32_t>(tb.r[i].size));
-      auto c = co_await write_all(std::allocator_arg, a, s, std::move(b), t,
-                                  i + 1 == last ? o : write_option::none);
-      if (!c.status)
-        co_return completion<std::size_t>{std::unexpected(c.status.error()), std::move(l)};
-      done += *c.status;
-      gather::advance(l, *c.status);
+      while (b.size() > 0) {
+        auto c = co_await s.write(std::move(b), t, i + 1 == last ? o : write_option::none);
+        b = std::move(c.buffer);
+        if (!c.status)
+          co_return completion<std::size_t>{std::unexpected(c.status.error()), std::move(l)};
+        if (*c.status == 0)
+          co_return completion<std::size_t>{std::unexpected(error::io_failure), std::move(l)};
+        done += *c.status;
+        gather::advance(l, *c.status);
+        b.trim_front(static_cast<std::uint32_t>(*c.status));
+      }
     }
   }
   co_return completion<std::size_t>{done, std::move(l)};

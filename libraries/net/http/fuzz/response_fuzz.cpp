@@ -3,7 +3,8 @@
 // them: trailer bytes collected over the calls, then parsed.
 //
 // Input: byte 0 picks the split, byte 1 holds flags (bit 0: the request was HEAD; bit 1:
-// LF becomes CR LF, so seeds can be written as plain text), the message follows.
+// LF becomes CR LF, so seeds can be written as plain text; bit 2: feed_unfolding, as the
+// client calls it, which rewrites obs-folds in place), the message follows.
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -27,14 +28,23 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t in_s
   lim.max_head = 4096;
   vtr::http::response_parser p;
   vtr::http::response_head h;
+  const bool unfolding = (data[1] & 4) != 0;
+  const auto feed = [&](std::size_t n) {
+    return unfolding ? p.feed_unfolding({buf, n}, lim, head_request, h)
+                     : p.feed(std::span<const char>{buf, n}, lim, head_request, h);
+  };
   const std::size_t split = data[0] % size;
-  auto st = p.feed({buf, split}, lim, head_request, h);
+  auto st = feed(split);
   if (st == vtr::http::head_state::incomplete)
-    st = p.feed({buf, size}, lim, head_request, h);
+    st = feed(size);
   if (st != vtr::http::head_state::complete)
     return 0;
   if (p.head_size() > size || h.status < 100 || h.status > 999)
     __builtin_trap();
+  for (std::uint16_t i = 0; i < h.field_count; ++i) // unfolded or refused: no CR or LF left
+    for (const char c : h.fields[i].value)
+      if (c == '\r' || c == '\n')
+        __builtin_trap();
   if (head_request && h.body != vtr::http::response_framing::none)
     __builtin_trap();
   if (h.body == vtr::http::response_framing::length &&

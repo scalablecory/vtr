@@ -700,6 +700,37 @@ TEST_CASE("http response parser: a status line ending right after the code") {
   CHECK(p.feed("HTTP/1.1 204x\r\n\r\n", lim, false, h) == http::head_state::failed);
 }
 
+// RFC 9112 5.2 (rfc9112.md row 36): a user agent replaces each obs-fold with SP before it
+// interprets the value; the const feed (for a caller that cannot rewrite) still refuses.
+TEST_CASE("http response parser: a user agent unfolds obs-fold before interpreting a value") {
+  http::limits lim;
+  const std::string_view text = "HTTP/1.1 200 OK\r\nX-Long: a\r\n  b\r\n\tc\r\nContent-Length:\r\n"
+                                " 2\r\nX-After: z\r\n\r\n";
+  std::vector<char> buf(text.begin(), text.end());
+  http::response_parser p;
+  http::response_head h;
+  REQUIRE(p.feed_unfolding({buf.data(), buf.size()}, lim, false, h) == http::head_state::complete);
+  CHECK_EQ(h.field_count, 3u);
+  CHECK_EQ(h.find("X-Long"), std::string_view("a    b  \tc"));
+  CHECK_EQ(h.content_length, 2u);
+  CHECK(h.body == http::response_framing::length);
+  CHECK_EQ(h.find("X-After"), std::string_view("z"));
+  CHECK_EQ(p.head_size(), text.size());
+  // Whitespace before the first field is not a fold (RFC 9112 2.2): refused.
+  std::string_view first = "HTTP/1.1 200 OK\r\n X: a\r\n\r\n";
+  std::vector<char> buf2(first.begin(), first.end());
+  http::response_parser p2;
+  CHECK(p2.feed_unfolding({buf2.data(), buf2.size()}, lim, false, h) == http::head_state::failed);
+  http::response_parser p3;
+  CHECK(p3.feed(text, lim, false, h) == http::head_state::failed);
+}
+
+TEST_CASE("http client: a folded field in a response is unfolded, not refused") {
+  auto s = run_script("GET", "HTTP/1.1 200 OK\r\nContent-Length:\r\n 2\r\n\r\nok");
+  CHECK(!s.receive_failed);
+  CHECK_EQ(s.body, std::string("ok"));
+}
+
 TEST_CASE("http response parser: a status above 599 is read as a 5xx (RFC 9110 15)") {
   // Phase 7 review: 600 to 999 were taken as is, so a caller testing "< 600" or a class
   // switch saw a code no class covers.

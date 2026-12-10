@@ -188,6 +188,10 @@ TEST_CASE("netstack: TCP stream contract: gathers ending in a shutdown deliver e
 TEST_CASE("netstack: TCP stream contract: an empty gather with a shutdown still shuts down") {
   CHECK(tcp_case("gather_shutdown_empty"));
 }
+TEST_CASE("netstack: TCP stream contract: gathers through a stream without write_gather") {
+  CHECK(tcp_case("gather_sends_plain"));
+  CHECK(tcp_case("gather_shutdown_plain"));
+}
 
 namespace {
 // Host 1 sends 100 bytes then shuts down, either with the option on the write or with a

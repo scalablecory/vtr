@@ -468,20 +468,62 @@ std::string_view response_head::find_trailer(std::string_view name) const noexce
   return {};
 }
 
-head_state response_parser::feed(std::span<const char> data, const limits& lim, bool head_request,
-                                 response_head& out) noexcept {
+head_state response_parser::locate(std::span<const char> data, const limits& lim) noexcept {
   const std::size_t from = scanned_ > 3 ? scanned_ - 3 : 0;
   if (const std::size_t i = detail::find_head_end({data.data(), data.size()}, from);
       i != detail::not_found) {
     end_ = i + 4;
     if (end_ > lim.max_head)
       return fail("response head too large");
-    return parse({data.data(), end_}, lim, head_request, out);
+    return head_state::complete;
   }
   scanned_ = data.size();
   if (scanned_ > lim.max_head)
     return fail("response head too large");
   return head_state::incomplete;
+}
+
+head_state response_parser::feed(std::span<const char> data, const limits& lim, bool head_request,
+                                 response_head& out) noexcept {
+  if (const head_state s = locate(data, lim); s != head_state::complete)
+    return s;
+  return parse({data.data(), end_}, lim, head_request, out);
+}
+
+namespace {
+// Replaces each obs-fold after a field line (CR LF, then SP or HTAB) with two SP, so the
+// continuation joins the field's value (RFC 9112 5.2). A fold right after the status line
+// is left for parse() to refuse.
+void unfold(std::span<char> head) noexcept {
+  const std::string_view h(head.data(), head.size());
+  std::size_t pos = detail::find_crlf(h, 0);
+  if (pos == detail::not_found)
+    return;
+  pos += 2;
+  bool after_field = false;
+  for (;;) {
+    const auto e = detail::find_crlf(h, pos);
+    if (e == detail::not_found || e == pos)
+      return;
+    if (head[pos] == ' ' || head[pos] == '\t') {
+      if (after_field) {
+        head[pos - 2] = ' ';
+        head[pos - 1] = ' ';
+      }
+    } else {
+      after_field = true;
+    }
+    pos = e + 2;
+  }
+}
+} // namespace
+
+head_state response_parser::feed_unfolding(std::span<char> data, const limits& lim,
+                                           bool head_request, response_head& out) noexcept {
+  if (const head_state s = locate(data, lim); s != head_state::complete)
+    return s;
+  unfold(data.first(end_));
+  return parse({data.data(), end_}, lim, head_request, out);
 }
 
 head_state response_parser::parse(std::string_view head, const limits& lim, bool head_request,

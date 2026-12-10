@@ -59,6 +59,27 @@ task<void> raw_origin(net::tcp_listener& l, buffer_pool& pool, std::string reply
   s->close();
 }
 
+// An origin that answers one request with `reply` and keeps its side open until the
+// proxy closes the connection; *closed then says it did.
+task<void> raw_origin_until_closed(net::tcp_listener& l, buffer_pool& pool, std::string reply,
+                                   bool* closed) {
+  auto s = co_await l.accept();
+  if (!s)
+    co_return;
+  (void)co_await s->read(pool.try_acquire());
+  auto out = pool.try_acquire();
+  std::memcpy(out.spare().data(), reply.data(), reply.size());
+  out.commit(static_cast<std::uint32_t>(reply.size()));
+  (void)co_await io::write_all(*s, std::move(out));
+  for (;;) {
+    auto r = co_await s->read(pool.try_acquire());
+    if (!r.status || *r.status == 0)
+      break;
+  }
+  *closed = true;
+  s->close();
+}
+
 // Three hosts: the origin (10.0.0.1), the proxy (.2) and a client (.3).
 struct twin {
   explicit twin(std::uint64_t seed, sim::link_config link = {}) : n(seed, link) {
@@ -216,4 +237,70 @@ TEST_CASE("proxy-sim: a field named in Connection is not forwarded") {
   CHECK(reply.starts_with("HTTP/1.1 200 "));
   CHECK_EQ(t.origin.requests, 2u);
   CHECK_EQ(t.origin.hop_fields_seen, 1u);
+}
+
+// M3N-8, the response side: fields the upstream's Connection names (Content-Type among
+// them) are dropped; the other end-to-end fields go on.
+TEST_CASE("proxy-sim: a field named in the upstream's Connection is not forwarded") {
+  twin t(8);
+  auto l = t.origin_host->net.tcp_listen(8081);
+  REQUIRE(l.has_value());
+  t.n.ex.spawn(raw_origin(*l, t.client_pool,
+                          "HTTP/1.1 200 OK\r\nConnection: X-Secret, content-type\r\n"
+                          "X-Secret: s\r\nContent-Type: text/x-secret\r\nX-Keep: k\r\n"
+                          "Content-Length: 2\r\n\r\nok"));
+  t.proxy.upstream = {net::testing::addr(1), 8081};
+  const std::string reply =
+      t.send_raw("GET /hello HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n");
+  CHECK(reply.starts_with("HTTP/1.1 200 "));
+  CHECK(reply.find("\r\nX-Keep: k\r\n") != std::string::npos);
+  CHECK(reply.find("X-Secret") == std::string::npos);
+  CHECK(reply.find("text/x-secret") == std::string::npos);
+  CHECK(reply.ends_with("\r\n\r\nok"));
+}
+
+// A malformed upstream response: 502 to the client, and the upstream connection closed
+// (not kept, not read as the next response).
+TEST_CASE("proxy-sim: a malformed upstream response gets 502 and the upstream is closed") {
+  twin t(9);
+  auto l = t.origin_host->net.tcp_listen(8081);
+  REQUIRE(l.has_value());
+  bool closed = false;
+  t.n.ex.spawn(raw_origin_until_closed(*l, t.client_pool,
+                                       "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n"
+                                       "Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+                                       &closed));
+  t.proxy.upstream = {net::testing::addr(1), 8081};
+  const std::string reply = t.send_raw("GET /hello HTTP/1.1\r\nHost: a\r\n\r\n");
+  CHECK(reply.starts_with("HTTP/1.1 502 "));
+  CHECK(reply.find("bad upstream response") != std::string::npos);
+  REQUIRE(t.n.run_until([&] { return closed; }, time::seconds(60)));
+  CHECK(closed);
+}
+
+// An upstream body cut short: the proxy's response to the client is cut short too, never
+// complete-looking. Ten bytes stay in the response buffer with the head, so the client
+// sees the connection close with no response; past a buffer's worth, it sees the head
+// and a body shorter than the declared length.
+TEST_CASE("proxy-sim: an upstream body cut short cuts the client's response short") {
+  for (const std::size_t sent : {std::size_t{10}, std::size_t{12000}}) {
+    twin t(10);
+    auto l = t.origin_host->net.tcp_listen(8081);
+    REQUIRE(l.has_value());
+    t.n.ex.spawn(
+        raw_origin(*l, t.conn_pool,
+                   "HTTP/1.1 200 OK\r\nContent-Length: 30000\r\n\r\n" + std::string(sent, 'b')));
+    t.proxy.upstream = {net::testing::addr(1), 8081};
+    const std::string reply = t.send_raw("GET /hello HTTP/1.1\r\nHost: a\r\n\r\n");
+    if (sent == 10) {
+      CHECK(reply.empty());
+    } else {
+      CHECK(reply.starts_with("HTTP/1.1 200 "));
+      CHECK(reply.find("Content-Length: 30000\r\n") != std::string::npos);
+      const auto body = reply.find("\r\n\r\n");
+      REQUIRE(body != std::string::npos);
+      CHECK(reply.size() - (body + 4) < 30000);
+      CHECK(reply.size() - (body + 4) > 0);
+    }
+  }
 }
