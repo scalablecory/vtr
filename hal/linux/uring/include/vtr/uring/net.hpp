@@ -70,6 +70,12 @@ public:
                                              io::write_option o = io::write_option::none) noexcept {
     return {h_.owner(), std::move(l), params(o), t};
   }
+  // io::gather_write_stream: the gather table's ranges in one sendmsg.
+  io::slot_awaiter<gather_send_ops>
+  write_gather(vtr::lease l, io::cancel_token t = {},
+               io::write_option o = io::write_option::none) noexcept {
+    return {h_.owner(), std::move(l), params(o), t};
+  }
   io::result<void> shutdown_write() noexcept;
   void close() noexcept { h_.close(); }
   [[nodiscard]] int fd() const noexcept { return h_.fd(); }
@@ -84,6 +90,7 @@ private:
   bool zero_copy_ = false;
 };
 static_assert(io::owned_write_stream<tcp_stream>);
+static_assert(io::gather_write_stream<tcp_stream>);
 
 struct accept_ops : ops_base {
   using params_type = int;

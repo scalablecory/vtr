@@ -664,6 +664,27 @@ public:
       if (head_only_)
         co_return true;
       if (kind_ == body_kind::chunked) {
+        // One send where the buffer can hold the gather table: the chunk's size line, the
+        // borrowed bytes and their CRLF (io::write_all_gather: one write_gather on a
+        // stream that has it, three writes on one that does not).
+        vtr::lease g = resp_pool().try_acquire();
+        if (g.empty())
+          co_return fail();
+        if (io::gather::begin(g)) {
+          char line[chunk_head];
+          const std::size_t n = chunk_size_line(data.size(), line);
+          static constexpr char crlf[2] = {'\r', '\n'};
+          const bool built = io::gather::add_copy(g, std::as_bytes(std::span(line, n))) &&
+                             io::gather::add_borrowed(g, data) &&
+                             io::gather::add_copy(g, std::as_bytes(std::span(crlf)));
+          if (built) {
+            if (!co_await c_->send_gather(std::move(g)))
+              co_return fail();
+            co_return true;
+          }
+        }
+      }
+      if (kind_ == body_kind::chunked) {
         vtr::lease h = resp_pool().try_acquire(chunk_head);
         if (h.empty())
           co_return fail();
@@ -822,16 +843,22 @@ public:
       return true;
     }
     // A chunk's size line alone (for a chunk whose data is sent from elsewhere).
-    static void frame_chunk_head(vtr::lease& l, std::size_t size) noexcept {
+    // The chunk-size line for `size` (hex digits, CR LF) into `out`; returns its length.
+    static std::size_t chunk_size_line(std::size_t size, char (&out)[chunk_head]) noexcept {
       char hex[16];
-      int n = 0;
+      std::size_t n = 0;
       for (std::uint64_t v = size; v || n == 0; v >>= 4)
         hex[n++] = "0123456789abcdef"[v & 15];
-      auto p = l.append(static_cast<std::uint32_t>(n + 2));
-      for (int i = 0; i < n; ++i)
-        p[static_cast<std::size_t>(i)] = std::byte(hex[n - 1 - i]);
-      p[static_cast<std::size_t>(n)] = std::byte{'\r'};
-      p[static_cast<std::size_t>(n) + 1] = std::byte{'\n'};
+      for (std::size_t i = 0; i < n; ++i)
+        out[i] = hex[n - 1 - i];
+      out[n] = '\r';
+      out[n + 1] = '\n';
+      return n + 2;
+    }
+    static void frame_chunk_head(vtr::lease& l, std::size_t size) noexcept {
+      char line[chunk_head];
+      const std::size_t n = chunk_size_line(size, line);
+      std::memcpy(l.append(static_cast<std::uint32_t>(n)).data(), line, n);
     }
     static void frame_chunk(vtr::lease& l) noexcept {
       char hex[16];
@@ -1324,6 +1351,18 @@ private:
     auto l = vtr::lease::borrow({const_cast<std::byte*>(data.data()), data.size()});
     l.commit(static_cast<std::uint32_t>(data.size()));
     auto c = co_await io::write_all({cfg_->frames}, *s_, std::move(l), src.token(), o);
+    co_return c.status.has_value();
+  }
+  // A gather table (io::gather) in `g`, whose borrowed ranges stay valid until this
+  // returns: one write where the stream has write_gather.
+  vtr::task<bool> send_gather(vtr::lease g, io::write_option o = io::write_option::none) {
+    io::linked_cancel_source src(stop_);
+    typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
+    if (!dl.active()) {
+      ++stats_->timer_failures;
+      co_return false;
+    }
+    auto c = co_await io::write_all_gather({cfg_->frames}, *s_, std::move(g), src.token(), o);
     co_return c.status.has_value();
   }
   static constexpr io::write_option last_write(bool keep) noexcept {

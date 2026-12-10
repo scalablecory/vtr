@@ -236,6 +236,9 @@ TEST_CASE("sim: stream contract: a shutdown write with no data gives EOF") {
 TEST_CASE("sim: stream contract: an owned write that shuts down gives up its lease") {
   CHECK(stream_case("owned_shutdown"));
 }
+TEST_CASE("sim: stream contract: gather writes of copied and borrowed ranges arrive in order") {
+  CHECK(stream_case("gather_sends"));
+}
 namespace {
 task<void> three_options(stream_fixture& f, sim::stream& s, bool& done) {
   auto l = f.buffer();

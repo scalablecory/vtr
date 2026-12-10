@@ -83,6 +83,19 @@ concept owned_write_stream =
       { s.write_owned(std::move(l), t, o) } -> awaiter_of<completion<std::size_t>>;
     };
 
+// A byte stream that sends several ranges in one write (gather.hpp), so framing around a
+// borrowed body leaves in one send instead of three.
+//  write_gather(lease): the lease holds an io::gather table; the stream sends a prefix of
+//    its unsent ranges, in order, at least one byte unless it fails (a partial write, as
+//    write() may make). Status is the bytes taken; the lease comes back with the table
+//    unchanged (the caller advances it). The option applies when all of it is taken.
+//    Borrowed ranges must stay valid until the write completes.
+template <class S>
+concept gather_write_stream =
+    byte_stream<S> && requires(S& s, vtr::lease l, cancel_token t, write_option o) {
+      { s.write_gather(std::move(l), t, o) } -> awaiter_of<completion<std::size_t>>;
+    };
+
 // Accepts inbound streams. Its endpoints are `L::endpoint_type` (an io::endpoint: IPv4
 // today, IPv6 later; decision 0026).
 template <class L>

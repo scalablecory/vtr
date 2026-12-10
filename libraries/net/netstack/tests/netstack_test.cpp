@@ -177,6 +177,10 @@ TEST_CASE("netstack: TCP stream contract: a shutdown write with no data gives EO
 TEST_CASE("netstack: TCP stream contract: an owned write that shuts down gives up its lease") {
   CHECK(tcp_case("owned_shutdown"));
 }
+TEST_CASE("netstack: TCP stream contract: gather writes of copied and borrowed ranges arrive in "
+          "order") {
+  CHECK(tcp_case("gather_sends"));
+}
 
 namespace {
 // Host 1 sends 100 bytes then shuts down, either with the option on the write or with a

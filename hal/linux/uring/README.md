@@ -14,7 +14,9 @@ Footprint gate: `uring_footprint`, `m1_footprint_linux`, `m1_footprint_tap`
 - `vtr/uring/net.hpp`: `tcp_stream`, `tcp_listener`, `connect()` (both take
   `tcp_options`: Nagle is on unless `nodelay`, as in the kernel and the native stack;
   accepted streams inherit the listener's setting; `reuse_port` lets one listener per
-  core share a port), `udp_socket` (with multicast options and `set_ttl`),
+  core share a port; `tcp_stream::write_gather` sends a gather table as one
+  `IORING_OP_SENDMSG`, its iovecs in the table's scratch so they live as long as the
+  operation), `udp_socket` (with multicast options and `set_ttl`),
   `interface_address()`.
 - `vtr/uring/doorbell.hpp`: `doorbell`, an eventfd that any thread rings and the owning
   core reads through its ring (decision 0029's targeted wakeup, with `sync::wake_flag`).

@@ -8,6 +8,8 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <memory>
+#include <new>
 #include <sys/mman.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -513,6 +515,73 @@ io::result<bool> send_ops::submit(ring& r, table_type::slot& s, const send_param
 
 send_ops::result_type send_ops::finish(ring&, table_type::slot& s) noexcept {
   return finish_send(s);
+}
+
+io::result<bool> gather_send_ops::submit(ring& r, table_type::slot& s,
+                                         const send_params& p) noexcept {
+  if (p.shut)
+    return std::unexpected(io::error::invalid_argument);
+  const bool shutdown = p.o == io::write_option::flush_and_shutdown_write;
+  s.payload.linked = false;
+  s.payload.link_cqes = 0;
+  s.payload.zero_copy = false;
+  if (shutdown) {
+    if (!r.op_supported(IORING_OP_SHUTDOWN))
+      return std::unexpected(io::error::unsupported);
+    if (!r.reserve_sqes(2))
+      return std::unexpected(io::error::no_buffer_space);
+  }
+  // The iovecs go in the table's scratch: the lease is the slot's until the end.
+  const io::gather::table t = io::gather::read(s.buffer);
+  const auto scratch = io::gather::scratch(s.buffer);
+  void* at = scratch.data();
+  std::size_t space = scratch.size();
+  void* base = std::align(alignof(::iovec), sizeof(::iovec) * io::gather::max_ranges, at, space);
+  if (!base)
+    return std::unexpected(io::error::invalid_argument);
+  auto* iov = static_cast<::iovec*>(base);
+  std::size_t n = 0;
+  for (std::uint32_t i = t.first; i < t.count; ++i)
+    if (t.r[i].size > 0)
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): the kernel only reads it
+      ::new (static_cast<void*>(iov + n++))::iovec{const_cast<std::byte*>(t.r[i].data),
+                                                   t.r[i].size};
+  auto e = ops_base::prep(r, s, IORING_OP_SENDMSG, p.fd);
+  if (!e)
+    return std::unexpected(e.error());
+  auto& m = s.payload.msg;
+  m = {};
+  m.msg_iov = iov;
+  m.msg_iovlen = n;
+  (*e)->addr = reinterpret_cast<std::uint64_t>(&m);
+  (*e)->len = 1;
+  (*e)->msg_flags = MSG_NOSIGNAL | (shutdown ? MSG_WAITALL : 0);
+  if (shutdown) {
+    (*e)->flags = IOSQE_IO_LINK;
+    auto sh = ops_base::prep(r, s, IORING_OP_SHUTDOWN, p.fd); // reserved: cannot fail
+    (*sh)->len = SHUT_WR;
+    s.payload.linked = true;
+    s.payload.link_cqes = 1;
+    if (p.shut_on_submit)
+      *p.shut_on_submit = true;
+  }
+  return false;
+}
+
+gather_send_ops::result_type gather_send_ops::finish(ring&, table_type::slot& s) noexcept {
+  if (!s.payload.linked) {
+    if (s.result < 0)
+      return {std::unexpected(from_errno(static_cast<int>(-s.result))), std::move(s.buffer)};
+    return {static_cast<std::size_t>(s.result), std::move(s.buffer)};
+  }
+  const std::int64_t sent = s.payload.link_res;
+  if (sent < 0)
+    return {std::unexpected(from_errno(static_cast<int>(-sent))), std::move(s.buffer)};
+  if (static_cast<std::size_t>(sent) != io::gather::remaining(s.buffer))
+    return {std::unexpected(io::error::io_failure), std::move(s.buffer)};
+  if (s.result < 0)
+    return {std::unexpected(from_errno(static_cast<int>(-s.result))), std::move(s.buffer)};
+  return {static_cast<std::size_t>(sent), std::move(s.buffer)};
 }
 
 } // namespace vtr::uring

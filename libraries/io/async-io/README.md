@@ -10,7 +10,11 @@ Footprint gate: `async-io_footprint`
 
 ## Public API
 - `vtr/io/concepts.hpp`: `byte_stream`, `owned_write_stream` (`write_owned(lease)`:
-  the stream takes the lease and sends it without a copy), `stream_listener`, `datagram_socket`,
+  the stream takes the lease and sends it without a copy), `gather_write_stream`
+  (`write_gather(lease)`: the ranges of an `io::gather` table, `vtr/io/gather.hpp`, kept
+  in the lease the write owns, copied or borrowed, in one write; `write_all_gather` in
+  `stream_util.hpp` sends a table on any stream, range by range where the stream has no
+  `write_gather`), `stream_listener`, `datagram_socket`,
   `packet_device`, `block_device`, `event_source`, `blocking_event_source`. Listeners and
   datagram sockets name their endpoints as `endpoint_type` (decision 0026), so the
   concepts, `datagram_info<E>` and the contract suites hold for any address family:

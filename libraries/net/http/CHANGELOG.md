@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A chunked `write_borrowed` sends the size line, the borrowed bytes and the CRLF as one
+  gather write (one send on a stream with `write_gather`, three on one without).
 - Head parsing 4 to 19% faster (README, profiled against picohttpparser and llhttp): the
   Host check is a table, and field values are scanned with one masked load for their last
   part block instead of byte by byte (`detail::invalid_value_char(s, readable_end)`).

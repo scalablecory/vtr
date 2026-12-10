@@ -70,9 +70,9 @@ Untrusted input: none (phase values, not bytes)
 Footprint gate: `stability_footprint`
 
 ## Not supported
-A bias factor for HTOT, and EDF for the Total and Theo estimators (`edf_greenhall` covers
-AVAR, MVAR and TVAR, and HVAR; `totvar_bias` and `mtotvar_bias` give TOT's and MTOT's
-factors, which the estimators do not apply themselves); gaps in the
+Bias factors for MTOT and HTOT, and EDF for the Total and Theo estimators
+(`edf_greenhall` covers AVAR, MVAR and TVAR, and HVAR; `totvar_bias` gives TOT's factor,
+which the estimator does not apply itself); gaps in the
 data (a missing sample must be filled by the caller or the record split); non-overlapping
 estimator variants; frequency-data input (convert with x[k+1] = x[k] + y[k] tau0);
 modified Hadamard variance; fast (decimated) TheoBR.
@@ -104,9 +104,11 @@ time). No I/O, no coroutines.
   several pushes is the same as after each push, but terms whose samples have left the
   ring are skipped; MTIE and DAVAR restart their windows from the oldest held sample.
   Size the ring to the largest `span()` plus the longest gap between `update` calls.
-- **The Total estimators are returned biased.** Divide by `totvar_bias(N, m, alpha)` or
-  `mtotvar_bias(alpha)` (SP 1065's factors, which simulation reproduces within 5%) to
-  compare TOT with AVAR or MTOT with MVAR; HTOT has no factor here.
+- **The Total estimators are returned biased.** Divide TOT by `totvar_bias(N, m, alpha)`
+  (SP 1065's factor; simulation reproduces it within 0.05, which resolves the flicker-FM
+  term only at large m / N) to compare it with AVAR. MTOT and HTOT have no factor here:
+  measured MTOT/MVAR is 1.00 (white PM), 0.72 (flicker FM) and 0.68 (random-walk FM) at
+  N = 256, m = 8, and the recalled published constants disagree by up to 12%.
 - **TheoBR's bias factor is noisy on short records** (0.7 to 1.3 across white-FM
   realizations of 1200 samples), because it averages out to AVAR(N/2), which has few
   terms; this is the estimator as defined, not an arithmetic error.

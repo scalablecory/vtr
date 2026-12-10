@@ -160,6 +160,10 @@ TEST_CASE("uring: TCP stream contract: a shutdown write with no data gives EOF")
 TEST_CASE("uring: TCP stream contract: an owned write that shuts down gives up its lease") {
   CHECK(tcp_case("owned_shutdown"));
 }
+TEST_CASE("uring: TCP stream contract: gather writes of copied and borrowed ranges arrive in "
+          "order") {
+  CHECK(tcp_case("gather_sends"));
+}
 
 // The datagram contract over UDP, one test case per contract case.
 TEST_CASE("uring: UDP datagram contract: a datagram and its reply to the reported source") {

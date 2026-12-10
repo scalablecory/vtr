@@ -88,11 +88,27 @@ not fixed in phase 7):
 Carried from the merged ad-hoc branches (`plan/adhoc/ntp-math.md`, `plan/adhoc/color.md`;
 their open items, moved here 2026-12-09 by the review under the owner's standing
 direction that open items go into the next phase):
-- [ ] Adversarial review (fresh session, report in `plan/reviews/`) of the `ntp-math`
+- [x] (`plan/reviews/2026-12-09-ntp-math.md`: 16 findings, NM-1 to NM-16, below; no
+      defects in `wide`, `linalg`, `timebase`, `estimation`, `clocksim`) Adversarial
+      review (fresh session, report in `plan/reviews/`) of the `ntp-math`
       libraries, none of which had one before the merge: `wide`, `stability`, `fmath`
       (its first functions; the `color` additions were reviewed), `linalg`, `timebase`,
       `robust`, `estimation`, `servo`, `clocksim`, `gpsdo`. Each stays `partial` until
       then.
+- [ ] Fix the `ntp-math` review's findings, each with the test that failed first (the
+      report's repros):
+      - NM-1 (high) `gpsdo::temperature_feedforward` learns a temperature coefficient
+        from a constant temperature and steers holdover off by hundreds of µs.
+      - NM-2 `robust::hampel::outlier` overflows on an extreme candidate.
+      - NM-3 the PPS misnumbered-edge check expires after about 1e4 s.
+      - NM-4 `fmath` incomplete gamma silently wrong for large a (`chi2_*` for large nu).
+      - NM-5 incomplete gamma below its accuracy claim; NM-6 `log` 1.21 ulp; NM-7
+        `log1p(inf)`.
+      - NM-8 servo on NaN and out-of-range requests; NM-9 `history_too_small` never
+        reported; NM-10 the TOTVAR flicker factor not resolved by its test; NM-11
+        calibration's spurious c2; NM-12 the ensemble's reacquire; NM-13 white-PM EDF
+        refused with terms.
+      - NM-14 to NM-16: README claims that disagree with the code.
 - [x] (`edf_greenhall` for AVAR, MVAR/TVAR and HVAR, every power-law noise, exact for
       point-sampled phase and checked against simulation and closed forms;
       `totvar_bias`, checked against simulation; `deviation_report`, the telemetry

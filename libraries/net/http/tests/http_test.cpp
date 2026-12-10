@@ -1282,6 +1282,14 @@ TEST_CASE("http: borrowed content is sent from the handler's memory, chunked or 
   CHECK(sized.ends_with(">"));
   CHECK_EQ(sized.substr(sized.find("\r\n\r\n") + 4), body);
   CHECK_EQ(f.resp_pool.available(), 8u);
+  // The chunk around the borrowed bytes is one gather write: the head with "<", the
+  // size line, bytes and CRLF together, then ">" with the last chunk.
+  std::string again;
+  sim::stream::option_counts w{};
+  REQUIRE(f.run(exchange_counting(f, "GET /borrowed HTTP/1.1\r\nHost: a\r\n\r\n", &again, &w)));
+  CHECK_EQ(again, chunked);
+  CHECK_EQ(w.none + w.flush + w.flush_and_shutdown_write, 3u);
+  CHECK_EQ(f.resp_pool.available(), 8u);
 }
 
 #include <vtr/http/detail/scan.hpp>

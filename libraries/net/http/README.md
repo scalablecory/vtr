@@ -76,8 +76,9 @@ bootable web app's footprint gate forbids the streaming code):
   `write(lease)` sends an owned buffer without a copy when it has room for chunk framing
   (the first one carries the head in its headroom when that fits: one send);
   `write_borrowed(span)` sends from the handler's memory, valid until it returns, what
-  does not fit a response buffer (chunked, with the size line and CR LF as small sends
-  around it). A response after which the connection closes goes out with the write
+  does not fit a response buffer (chunked: the size line, the bytes and the CR LF as one
+  gather write, `io::write_all_gather`, which is one send on a stream with
+  `write_gather` and three on one without). A response after which the connection closes goes out with the write
   option `flush_and_shutdown_write` on its last send (decision 0027: over TCP the FIN
   rides on the last segment); a handler's `flush()` passes `write_option::flush` (sends
   of full buffers do not); `http_test` counts the sends per response.

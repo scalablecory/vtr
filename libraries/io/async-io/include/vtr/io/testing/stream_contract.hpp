@@ -135,6 +135,54 @@ vtr::task<void> owned_sends(F& f, report& r) {
   b.close();
 }
 
+// Gather writes (io::write_all_gather: write_gather where the stream has it, range by
+// range otherwise): copied and borrowed ranges, empty ones among them, arrive in order,
+// and the table comes back advanced to its end.
+template <class F, class S>
+vtr::task<void> gather_writer(F& f, S& s, std::size_t total, std::uint32_t seed, report& r) {
+  auto backing = f.buffer(); // borrowed ranges point into it; it outlives each write
+  auto store = backing.spare();
+  std::size_t sent = 0;
+  const auto pattern = [&](std::size_t at) {
+    return static_cast<std::byte>((seed + at) * 2654435761u >> 24);
+  };
+  for (unsigned i = 0; sent < total; ++i) {
+    auto g = f.buffer();
+    VTR_CONTRACT(r, gather::begin(g));
+    // Ranges: a short copy, an empty borrow, a long borrow, a copy (as chunk framing).
+    const std::size_t sizes[] = {1 + i % 7, 0,
+                                 std::min<std::size_t>(store.size(), 300 + i * 37 % 900), 2};
+    for (unsigned k = 0; k < 4; ++k) {
+      const std::size_t n = std::min(sizes[k], total - sent);
+      if (k == 1 || k == 2) {
+        for (std::size_t j = 0; j < n; ++j)
+          store[j] = pattern(sent + j);
+        VTR_CONTRACT(r, gather::add_borrowed(g, store.first(n)));
+      } else {
+        std::byte tmp[8];
+        for (std::size_t j = 0; j < n; ++j)
+          tmp[j] = pattern(sent + j);
+        VTR_CONTRACT(r, gather::add_copy(g, std::span<const std::byte>(tmp, n)));
+      }
+      sent += n;
+    }
+    const std::size_t want = gather::remaining(g);
+    auto c = co_await write_all_gather(s, std::move(g));
+    VTR_CONTRACT(r, c.status && *c.status == want);
+    VTR_CONTRACT(r, gather::remaining(c.buffer) == 0);
+  }
+}
+
+template <class F>
+vtr::task<void> gather_sends(F& f, report& r) {
+  auto [a, b] = co_await f.connect();
+  // More than a send buffer holds, so some gathers are taken only in part.
+  constexpr std::size_t total = 512 * 1024;
+  co_await vtr::when_all(gather_writer(f, a, total, 11, r), bulk_reader(f, b, total, 11, r));
+  a.close();
+  b.close();
+}
+
 template <class F>
 vtr::task<void> full_duplex(F& f, report& r) {
   auto [a, b] = co_await f.connect();
@@ -314,7 +362,7 @@ inline constexpr const char* stream_case_names[] = {"transfer",           "bulk"
                                                     "eof_and_half_close", "cancel_pending_read",
                                                     "precanceled",        "peer_close_gives_eof",
                                                     "write_options",      "shutdown_alone",
-                                                    "owned_shutdown"};
+                                                    "owned_shutdown",     "gather_sends"};
 
 template <class F>
 report run_stream_case(F& f, std::string_view name) {
@@ -335,6 +383,7 @@ report run_stream_case(F& f, std::string_view name) {
       {"write_options", &write_options<F>},
       {"shutdown_alone", &shutdown_alone<F>},
       {"owned_shutdown", &owned_shutdown<F>},
+      {"gather_sends", &gather_sends<F>},
   };
   static_assert(std::size(cases) == std::size(stream_case_names));
   report r;

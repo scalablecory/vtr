@@ -9,9 +9,11 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 #include <vtr/io/concepts.hpp>
+#include <vtr/io/gather.hpp>
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/sim/world.hpp>
 
@@ -100,6 +102,11 @@ public:
   // io::owned_write_stream: the whole region is sent (never partly) and the lease released.
   io::slot_awaiter<owned_write_ops> write_owned(vtr::lease l, io::cancel_token t = {},
                                                 io::write_option o = io::write_option::none);
+  // io::gather_write_stream: the table's unsent ranges, flattened and sent as one write
+  // (partial writes as for write()).
+  struct gather_write_ops;
+  io::slot_awaiter<gather_write_ops> write_gather(vtr::lease l, io::cancel_token t = {},
+                                                  io::write_option o = io::write_option::none);
   io::result<void> shutdown_write();
   void close();
   // The options of the writes accepted so far, for tests to assert on.
@@ -139,6 +146,11 @@ struct stream::write_ops : stream::read_ops {
   static void cancel(io_backend&, table_type::slot&) {} // writes complete inline
   static io::result<bool> send(io_backend& b, table_type::slot& s, const params_type& p,
                                bool allow_partial);
+  static io::result<bool> send(io_backend& b, table_type::slot& s, const params_type& p,
+                               bool allow_partial, std::span<const std::byte> data);
+};
+struct stream::gather_write_ops : stream::write_ops {
+  static io::result<bool> submit(io_backend& b, table_type::slot& s, const params_type& p);
 };
 struct stream::owned_write_ops : stream::write_ops {
   static io::result<bool> submit(io_backend& b, table_type::slot& s, const params_type& p);
@@ -300,6 +312,7 @@ struct packet_port::recv_ops {
 };
 
 static_assert(io::owned_write_stream<stream>);
+static_assert(io::gather_write_stream<stream>);
 static_assert(io::datagram_socket<datagram_socket>);
 static_assert(io::packet_device<packet_port>);
 static_assert(io::blocking_event_source<world>);

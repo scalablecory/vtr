@@ -170,8 +170,28 @@ io::result<bool> stream::write_ops::submit(io_backend& b, table_type::slot& s,
   return send(b, s, p, true);
 }
 
+io::slot_awaiter<stream::gather_write_ops> stream::write_gather(vtr::lease l, io::cancel_token t,
+                                                                io::write_option o) {
+  return {*b_, std::move(l), {e_, o}, t};
+}
+
+io::result<bool> stream::gather_write_ops::submit(io_backend& b, table_type::slot& s,
+                                                  const params_type& p) {
+  // The ranges, flattened: the simulated stream copies what it delivers anyway.
+  const io::gather::table t = io::gather::read(s.buffer);
+  std::vector<std::byte> flat;
+  for (std::uint32_t i = t.first; i < t.count; ++i)
+    flat.insert(flat.end(), t.r[i].data, t.r[i].data + t.r[i].size);
+  return send(b, s, p, true, flat);
+}
+
 io::result<bool> stream::write_ops::send(io_backend& b, table_type::slot& s, const params_type& p,
                                          bool allow_partial) {
+  return send(b, s, p, allow_partial, s.buffer.bytes());
+}
+
+io::result<bool> stream::write_ops::send(io_backend& b, table_type::slot& s, const params_type& p,
+                                         bool allow_partial, std::span<const std::byte> data) {
   detail::stream_end* e = p.e;
   if (!e || e->closed)
     return std::unexpected(io::error::closed);
@@ -181,7 +201,6 @@ io::result<bool> stream::write_ops::send(io_backend& b, table_type::slot& s, con
     s.result = encode(io::error::connection_reset);
     return true;
   }
-  auto data = s.buffer.bytes();
   std::size_t n = data.size();
   if (allow_partial && n > 1 && b.w().random().chance(e->cfg.partial_write))
     n = 1 + b.w().random().below(n - 1);

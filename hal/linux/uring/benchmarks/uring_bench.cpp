@@ -1,8 +1,14 @@
 // io_uring backend costs: a NOP through the ring (slot, SQE, io_uring_enter, CQE, slot
 // completion) alone and 32 per enter, and a UDP datagram over loopback through the
 // datagram socket (send_to and receive_from awaiters, both completions).
+#include <array>
+#include <cstring>
+#include <span>
+
 #include <vtr/bench/bench.hpp>
 #include <vtr/coro/detached.hpp>
+#include <vtr/io/gather.hpp>
+#include <vtr/io/stream_util.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/uring/net.hpp>
 
@@ -108,6 +114,75 @@ task<void> connect_one(uring::ring& r, io::ipv4_endpoint to, uring::tcp_stream* 
   if (s)
     *out = std::move(*s);
 }
+// An HTTP chunk around a borrowed 16 KiB body: the size line, the body and its CRLF as
+// three writes, or as one gather write (one sendmsg); the peer reads each chunk whole.
+task<void> pump_chunks(uring::tcp_stream& tx, uring::tcp_stream& rx, buffer_pool& txp,
+                       buffer_pool& rxp, std::span<std::byte> body, std::uint64_t n, bool gather,
+                       bool& done) {
+  static constexpr char head[] = "4000\r\n";
+  static constexpr char crlf[] = "\r\n";
+  const auto head_b = std::as_bytes(std::span(head, 6));
+  const auto crlf_b = std::as_bytes(std::span(crlf, 2));
+  const std::uint64_t per = 6 + body.size() + 2;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    if (gather) {
+      lease g = txp.try_acquire();
+      if (!io::gather::begin(g) || !io::gather::add_copy(g, head_b) ||
+          !io::gather::add_borrowed(g, body) || !io::gather::add_copy(g, crlf_b))
+        __builtin_trap();
+      if (!(co_await io::write_all_gather(tx, std::move(g))).status)
+        break;
+    } else {
+      lease h = txp.try_acquire();
+      std::memcpy(h.append(6).data(), head, 6);
+      if (!(co_await io::write_all(tx, std::move(h))).status)
+        break;
+      lease b = lease::borrow(body);
+      b.commit(static_cast<std::uint32_t>(body.size()));
+      if (!(co_await io::write_all(tx, std::move(b))).status)
+        break;
+      lease c = txp.try_acquire();
+      std::memcpy(c.append(2).data(), crlf, 2);
+      if (!(co_await io::write_all(tx, std::move(c))).status)
+        break;
+    }
+    std::uint64_t got = 0;
+    while (got < per) {
+      auto c = co_await rx.read(rxp.try_acquire());
+      if (!c.status || *c.status == 0) {
+        done = true;
+        co_return;
+      }
+      got += *c.status;
+    }
+  }
+  done = true;
+}
+void chunk_sends(std::uint64_t n, bool gather) {
+  uring::sized_ring<> r;
+  if (!r.init(256))
+    __builtin_trap();
+  fixed_buffer_pool<1024, 8> txp;
+  fixed_buffer_pool<65536, 4> rxp;
+  static std::array<std::byte, 16384> body{};
+  auto l = uring::tcp_listener::listen(r, {loopback, 0}, 128, {.nodelay = true});
+  if (!l)
+    __builtin_trap();
+  uring::tcp_stream a, b;
+  start_detached(accept_one(*l, &b));
+  start_detached(connect_one(r, l->local_endpoint(), &a));
+  while (a.fd() < 0 || b.fd() < 0)
+    r.wait(time::instant::max());
+  bool done = false;
+  // The accepted end writes: it inherits the listener's nodelay, so Nagle's algorithm
+  // does not hold the three-write variant's small trailing write.
+  start_detached(pump_chunks(b, a, txp, rxp, body, n, gather, done));
+  for (;;) { // `done` is set by the coroutine, which the ring's completions resume
+    if (done)
+      break;
+    r.wait(time::instant::max());
+  }
+}
 void owned_sends(std::uint64_t n, bool zero_copy) {
   uring::sized_ring<> r;
   if (!r.init(256))
@@ -137,5 +212,12 @@ void owned_sends(std::uint64_t n, bool zero_copy) {
 // carried list).
 BENCHMARK("uring: 64 KiB owned send over loopback TCP, ordinary", n) { owned_sends(n, false); }
 BENCHMARK("uring: 64 KiB owned send over loopback TCP, zero copy", n) { owned_sends(n, true); }
+// Phase 8: whether the gather write pays for http's chunked write_borrowed.
+BENCHMARK("uring: 16 KiB borrowed HTTP chunk over loopback TCP, three writes", n) {
+  chunk_sends(n, false);
+}
+BENCHMARK("uring: 16 KiB borrowed HTTP chunk over loopback TCP, one gather write", n) {
+  chunk_sends(n, true);
+}
 
 VTR_BENCH_MAIN

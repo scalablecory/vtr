@@ -9,7 +9,7 @@ Deterministic simulation for tests:
 - `vtr/sim/world.hpp`: `world` (virtual clock, seeded `rng`, events ordered by time then
   insertion, trace hash for replay checks, `run(task)`), `virtual_clock`. A world is an
   `io::blocking_event_source`, so an executor can be driven by it.
-- `vtr/sim/devices.hpp`: simulated `stream` pairs (latency, chunking, partial writes; `write_owned`;
+- `vtr/sim/devices.hpp`: simulated `stream` pairs (latency, chunking, partial writes; `write_owned`; `write_gather`;
   write options, counted per stream by `write_options()` for tests to assert on),
   `datagram_network`/`datagram_socket` (latency, jitter, loss, duplication),
   `ethernet_segment`/`packet_port` (latency, jitter, loss, duplication, corruption,

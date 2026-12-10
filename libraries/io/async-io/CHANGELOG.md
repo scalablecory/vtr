@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `gather_write_stream` and `vtr/io/gather.hpp`: several ranges, copied or borrowed, in
+  one write, the table kept in the lease the write owns; `write_all_gather` sends one on
+  any stream (range by range without `write_gather`). The stream contract gains the
+  `gather_sends` case.
 - `op_table::complete_retained` and `finish_slot`: an operation's result can reach its
   waiter before the backend lets go of the buffer (zero-copy sends); `slot_awaiter`
   finishes slots through `finish_slot`. `owned_write_stream` allows an empty lease back

@@ -1338,7 +1338,7 @@ void stack::after_change(conn_slot& c) noexcept {
       wake(c.writer);
     } else if (c.writer_owned ? k.external_room() : k.writable_bytes() > 0) {
       auto* op = c.write_op;
-      op->written_ = write_now(c, op->l_, op->owned_, op->opt_);
+      op->written_ = write_now(c, op->l_, op->owned_, op->opt_, op->gather_);
       op->done_ = true;
       wake(c.writer);
     }
@@ -1762,11 +1762,19 @@ bool tcp_stream::write_awaiter::await_suspend(std::coroutine_handle<> h) noexcep
   return s_->register_waiter(w_, c->writer, h, t_);
 }
 
-std::size_t stack::write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_option o) noexcept {
+std::size_t stack::write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_option o,
+                             bool gather) noexcept {
   auto& k = c.c;
   std::size_t n = 0;
   bool whole = true; // the option applies only once the whole region is taken
-  if (owned && l.size() > 0) {
+  if (gather) {
+    const io::gather::table t = io::gather::read(l);
+    for (std::uint32_t i = t.first; i < t.count && whole; ++i) {
+      const std::size_t m = k.write({t.r[i].data, t.r[i].size});
+      n += m;
+      whole = m == t.r[i].size;
+    }
+  } else if (owned && l.size() > 0) {
     n = l.size();
     std::uint16_t token = 0;
     while (!c.lent[token].empty()) // a free entry exists: the buffer has a free range
@@ -1800,7 +1808,7 @@ io::completion<std::size_t> tcp_stream::write_awaiter::await_resume() noexcept {
     return {std::unexpected(k.write_shut() ? io::error::invalid_argument : io::error::closed),
             std::move(l_)};
   if (l_.size() == 0 || (owned_ ? k.external_room() : k.writable_bytes() > 0)) {
-    const std::size_t n = s_->write_now(*c, l_, owned_, opt_);
+    const std::size_t n = s_->write_now(*c, l_, owned_, opt_, gather_);
     if (opt_ == io::write_option::flush_and_shutdown_write)
       s_->after_change(*c); // as shutdown_write() does
     if (owned_)

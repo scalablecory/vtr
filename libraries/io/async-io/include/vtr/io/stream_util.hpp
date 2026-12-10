@@ -6,6 +6,7 @@
 
 #include <vtr/coro/task.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/io/gather.hpp>
 
 namespace vtr::io {
 
@@ -69,6 +70,51 @@ template <byte_stream S>
 vtr::task<completion<std::size_t>> send_owned(S& s, vtr::lease l, cancel_token t = {},
                                               write_option o = write_option::none) {
   return send_owned(vtr::use_frames{}, s, std::move(l), t, o);
+}
+
+// Sends every unsent range of a gather table (gather.hpp): through write_gather when the
+// stream has it, looping over partial writes, otherwise range by range through write_all
+// (the option with the last). Status is the bytes sent; the lease comes back with the
+// table advanced past them (on an error, past what was sent before it).
+template <byte_stream S>
+vtr::task<completion<std::size_t>> write_all_gather(vtr::use_frames f, S& s, vtr::lease l,
+                                                    cancel_token t = {},
+                                                    write_option o = write_option::none) {
+  std::size_t done = 0;
+  if constexpr (gather_write_stream<S>) {
+    (void)f;
+    while (gather::remaining(l) > 0) {
+      auto c = co_await s.write_gather(std::move(l), t, o);
+      l = std::move(c.buffer);
+      if (!c.status)
+        co_return completion<std::size_t>{std::unexpected(c.status.error()), std::move(l)};
+      if (*c.status == 0)
+        co_return completion<std::size_t>{std::unexpected(error::io_failure), std::move(l)};
+      done += *c.status;
+      gather::advance(l, *c.status);
+    }
+  } else {
+    gather::table tb = gather::read(l);
+    std::uint32_t last = tb.count;
+    while (last > tb.first && tb.r[last - 1].size == 0)
+      --last;
+    for (std::uint32_t i = tb.first; i < last; ++i) {
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): only read from
+      auto b = vtr::lease::borrow({const_cast<std::byte*>(tb.r[i].data), tb.r[i].size});
+      b.commit(static_cast<std::uint32_t>(tb.r[i].size));
+      auto c = co_await write_all(f, s, std::move(b), t, i + 1 == last ? o : write_option::none);
+      if (!c.status)
+        co_return completion<std::size_t>{std::unexpected(c.status.error()), std::move(l)};
+      done += *c.status;
+      gather::advance(l, *c.status);
+    }
+  }
+  co_return completion<std::size_t>{done, std::move(l)};
+}
+template <byte_stream S>
+vtr::task<completion<std::size_t>> write_all_gather(S& s, vtr::lease l, cancel_token t = {},
+                                                    write_option o = write_option::none) {
+  return write_all_gather(vtr::use_frames{}, s, std::move(l), t, o);
 }
 
 } // namespace vtr::io

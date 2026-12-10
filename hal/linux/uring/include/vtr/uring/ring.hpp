@@ -16,6 +16,7 @@
 #include <sys/socket.h>
 #include <sys/uio.h>
 #include <vtr/io/concepts.hpp>
+#include <vtr/io/gather.hpp>
 #include <vtr/io/op_table.hpp>
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/time/time.hpp>
@@ -241,6 +242,15 @@ struct send_all_ops : transfer_ops {
 };
 struct read_ops : transfer_ops {
   static io::result<bool> submit(ring& r, table_type::slot& s, const int& fd) noexcept;
+};
+// io::gather_write_stream: one IORING_OP_SENDMSG over the lease's gather table (its iovecs
+// in the table's scratch, the msghdr in the slot, both alive until the terminal
+// completion). A partial send is a partial write; flush_and_shutdown_write sends it all
+// (MSG_WAITALL) and links the shutdown, as send_ops does.
+struct gather_send_ops : transfer_ops {
+  using params_type = send_params;
+  static io::result<bool> submit(ring& r, table_type::slot& s, const send_params& p) noexcept;
+  static result_type finish(ring& r, table_type::slot& s) noexcept;
 };
 
 } // namespace vtr::uring
