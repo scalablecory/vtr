@@ -1,5 +1,7 @@
 #include <sys/wait.h>
+#include <type_traits>
 #include <unistd.h>
+#include <vtr/core/address.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/testing/testing.hpp>
@@ -10,6 +12,45 @@ struct item : vtr::list_hook, vtr::queue_hook {
   explicit item(int x) : v(x) {}
 };
 } // namespace
+
+// The address spaces do not mix (decision 0039).
+static_assert(!std::is_convertible_v<vtr::bus_addr, vtr::phys_addr>);
+static_assert(!std::is_convertible_v<vtr::phys_addr, vtr::dma_addr>);
+static_assert(!std::is_convertible_v<std::uint64_t, vtr::phys_addr>);
+static_assert(!std::is_constructible_v<vtr::phys_addr, vtr::bus_addr>);
+static_assert(sizeof(vtr::dma_addr) == sizeof(std::uint64_t));
+
+TEST_CASE("core: an address range's end is refused when it wraps") {
+  using vtr::phys_addr;
+  constexpr std::uint64_t top = ~std::uint64_t{0};
+  CHECK(phys_addr{0x1000}.checked_end(0x1000) == phys_addr{0x2000});
+  CHECK(phys_addr{top - 1}.checked_end(1) == phys_addr{top});
+  CHECK(!phys_addr{top - 1}.checked_end(2).has_value()); // would end at 2^64
+  CHECK(!phys_addr{top}.checked_end(top).has_value());
+  CHECK(phys_addr{top}.checked_end(0) == phys_addr{top});
+}
+
+TEST_CASE("core: a window translates only ranges wholly inside it") {
+  using win = vtr::address_window<vtr::bus_addr, vtr::phys_addr>;
+  // Bus 0x1000_0000.. is CPU physical 0x40_0000_0000.., 256 MiB.
+  constexpr win w{vtr::bus_addr{0x1000'0000}, vtr::phys_addr{0x40'0000'0000}, 0x1000'0000};
+  CHECK(w.translate(vtr::bus_addr{0x1000'0000}, 0x1000) == vtr::phys_addr{0x40'0000'0000});
+  CHECK(w.translate(vtr::bus_addr{0x1fff'f000}, 0x1000) == vtr::phys_addr{0x40'0fff'f000});
+  CHECK(!w.translate(vtr::bus_addr{0x1fff'f000}, 0x1001).has_value()); // runs past the end
+  CHECK(!w.translate(vtr::bus_addr{0x0fff'ffff}, 2).has_value());      // starts before it
+  CHECK(!w.translate(vtr::bus_addr{0x2000'0000}, 0).has_value());      // one past it
+  CHECK(w.translate(vtr::bus_addr{0x1fff'ffff}, 0) == vtr::phys_addr{0x40'0fff'ffff});
+  CHECK(!w.translate(vtr::bus_addr{~std::uint64_t{0}}, ~std::uint64_t{0}).has_value());
+  constexpr win empty{};
+  CHECK(!empty.translate(vtr::bus_addr{0}, 0).has_value());
+  // A window whose target would run past 2^64 refuses the part that does.
+  constexpr win high{vtr::bus_addr{0}, vtr::phys_addr{~std::uint64_t{0} - 0xff}, 0x1000};
+  CHECK(high.translate(vtr::bus_addr{0}, 0x80) == vtr::phys_addr{~std::uint64_t{0} - 0xff});
+  CHECK(!high.translate(vtr::bus_addr{0}, 0x100).has_value());
+  // The identity, as on a PC.
+  CHECK(win::identity().translate(vtr::bus_addr{0xfebf'0000}, 0x1000) ==
+        vtr::phys_addr{0xfebf'0000});
+}
 
 TEST_CASE("core: intrusive list order and erase") {
   item a{1}, b{2}, c{3};

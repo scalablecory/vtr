@@ -16,10 +16,18 @@ inline constexpr std::uint16_t pci_device_net_transitional = 0x1000, pci_device_
 
 class pci_transport {
 public:
-  // `map(phys, size)` maps MMIO uncached and returns its address (machine::mmio_mapper).
+  // `bridge` takes each BAR range from bus to physical addresses (decision 0039); `map(phys,
+  // size)` maps MMIO uncached and returns its address (machine::mmio_mapper). A structure
+  // outside every bridge window, or one the mapper refuses, counts as a map failure and is
+  // treated as absent.
   template <pci::config_access C, class Map>
     requires machine::mmio_mapper<std::remove_cvref_t<Map>>
-  bool probe(pci::device<C>& dev, Map&& map) noexcept {
+  bool probe(pci::device<C>& dev, const pci::host_bridge& bridge, Map&& map) noexcept {
+    const auto map_bar = [&](const pci::bar& b, std::uint64_t off,
+                             std::uint64_t size) -> volatile void* {
+      const auto phys = bridge.to_phys(b.base + off, size);
+      return phys ? map(*phys, size) : nullptr;
+    };
     dev.set_command(0x6); // memory space + bus master
     for (std::uint8_t c = dev.find_capability(pci::cap::vendor); c;
          c = dev.find_capability(pci::cap::vendor, c)) {
@@ -42,8 +50,8 @@ public:
       const std::uint32_t mapped = len < need ? len : need;
       if (mapped == 0)
         continue; // nothing of it is used (a zero-length map is refused anyway)
-      auto* p = static_cast<volatile std::uint8_t*>(map(b.base + off, mapped));
-      if (p == nullptr) { // could not be mapped: as if absent (a required one fails below)
+      auto* p = static_cast<volatile std::uint8_t*>(map_bar(b, off, mapped));
+      if (p == nullptr) { // unreachable or not mapped: as if absent (a required one fails below)
         ++map_failures_;
         continue;
       }
@@ -79,7 +87,7 @@ public:
     if (dev.read_msix(msix_)) {
       const pci::bar tb = dev.read_bar(msix_.table_bar);
       msix_table_ = static_cast<volatile std::uint32_t*>(
-          map(tb.base + msix_.table_offset, std::uint64_t{msix_.table_size} * 16));
+          map_bar(tb, msix_.table_offset, std::uint64_t{msix_.table_size} * 16));
       if (msix_table_) // unmapped: no MSI-X (the driver polls)
         dev.enable_msix(msix_, true);
       else
@@ -92,10 +100,11 @@ public:
   [[nodiscard]] unsigned map_failures() const noexcept { return map_failures_; }
 
   // Programs MSI-X table entry `entry`; false without MSI-X.
-  bool set_msix(unsigned entry, std::uint64_t address, std::uint32_t data) noexcept {
+  // `address` is where the device writes, in its own view of memory.
+  bool set_msix(unsigned entry, dma_addr address, std::uint32_t data) noexcept {
     if (!msix_table_ || entry >= msix_.table_size)
       return false;
-    pci::write_msix_entry(msix_table_, entry, address, data);
+    pci::write_msix_entry(msix_table_, entry, address.value, data);
     return true;
   }
   // The same with a line's message from a machine::interrupt_lines backend.
@@ -133,15 +142,15 @@ public:
   }
   // A vector outside the MSI-X table is not written; one the device refuses reads back as
   // NO_VECTOR (4.1.5.1.2.2). Either way the result is false.
-  bool setup_queue(std::uint16_t q, std::uint16_t size, std::uint64_t desc, std::uint64_t driver,
-                   std::uint64_t device, std::uint16_t vector) noexcept {
+  bool setup_queue(std::uint16_t q, std::uint16_t size, dma_addr desc, dma_addr driver,
+                   dma_addr device, std::uint16_t vector) noexcept {
     w16(22, q);
     w16(24, size);
     const std::uint16_t v = vector_in_table(vector) ? vector : no_vector;
     w16(26, v);
-    w64(32, desc);
-    w64(40, driver);
-    w64(48, device);
+    w64(32, desc.value);
+    w64(40, driver.value);
+    w64(48, device.value);
     queue_notify_off_[q & 7] = r16(30);
     return v == vector && r16(26) == vector;
   }

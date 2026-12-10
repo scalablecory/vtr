@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- Decision 0039: `map_mmio` and `device_mmio` take a `phys_addr`; `identity_dma` is
+  `machine::linear_dma_domain<identity_memory>`, and `noncoherent_dma` the same over
+  `noncoherent_memory`, whose maintenance is `clean_dcache` (DC CVAC) and
+  `clean_invalidate_dcache` (DC CIVAC) by line, then DSB SY (`src/cache.cpp`;
+  `start_cores` uses the clean too). `msi_for_line` gives a `dma_addr`.
 - First version (decision 0036): identity page tables, exception vectors with SIMD
   state saved, SP_EL0/SP_EL1 stacks with a guarded main stack, GICv2 and the v2m MSI
   frame, the generic timer clock, FEAT_RNG entropy, the PL011 console, PSCI and

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `pci_bridge()` (decision 0039): the PCIe host's 32- and 64-bit memory windows from the
+  device tree's `ranges`, counted in `boot_info::pci_windows_ignored` past four; BARs are
+  translated through them before they are mapped.
 - First version (decision 0036): AArch64 UEFI boot on QEMU `virt` with AAVMF; the machine
   described by the firmware's device tree; the platform names shared with
   `x86_64-uefi`, so the M1 application builds for both from one source.

@@ -10,7 +10,10 @@ Entry points: `vtr/core/assert.hpp`, `vtr/core/intrusive.hpp` (`list_hook`,
 `intrusive_list`, `intrusive_queue`), `vtr/core/endian.hpp` (`load_be16/32/64`,
 `store_be*`, little-endian forms), `vtr/core/printf.hpp` (`vprintf_to`, the machine
 consoles' printf subset over any char sink, and `buffer_sink`; its tests are
-`x86_64_console_test`). Example: `examples/core_example.cpp`.
+`x86_64_console_test`), `vtr/core/address.hpp` (`phys_addr`, `bus_addr`, `dma_addr`: one
+type per address space with no conversion between them, `checked_end`, and
+`address_window<From, To>`, the one way across; decision 0039). Example:
+`examples/core_example.cpp`.
 
 Untrusted input: none
 Footprint gate: `core_footprint`
@@ -42,7 +45,10 @@ None: no containers with capacity, no coroutines, no allocation.
 
 ## Verification
 
-- `tests/core_test.cpp`: list order and erase, queue FIFO order, byte order round trips.
+- `tests/core_test.cpp`: list order and erase, queue FIFO order, byte order round trips;
+  the address types do not convert into one another (compile-time checks), a range end
+  that would reach 2^64 is refused, a window translates only ranges wholly inside it,
+  including at its edges and at the top of the address space.
 - Every other library's tests exercise the hooks and loads.
 - The freestanding link probe links it with no hosted runtime.
 

@@ -427,7 +427,7 @@ void set_interrupt_sink(exec::interrupt_source* sink) noexcept {
 
 msi_message msi_for_line(unsigned line) noexcept {
   VTR_ASSERT(line < exec::interrupt_source::max_lines);
-  return {detail::this_core_block()->msi_address, msi_vector_base + line};
+  return {dma_addr{detail::this_core_block()->msi_address}, msi_vector_base + line};
 }
 
 void self_interrupt(unsigned line) noexcept {
@@ -462,7 +462,8 @@ void idle_source::wait(time::instant deadline) noexcept {
   cpu::sti_hlt();
 }
 
-volatile void* map_mmio(std::uint64_t phys, std::uint64_t size) noexcept {
+volatile void* map_mmio(phys_addr at, std::uint64_t size) noexcept {
+  const std::uint64_t phys = at.value;
   // nullptr (machine::mmio_mapper), with nothing changed, for an empty range, one that
   // wraps, one past what the identity map covers (256 PML4 entries: 128 TiB), or one
   // whose page tables the pool cannot hold.

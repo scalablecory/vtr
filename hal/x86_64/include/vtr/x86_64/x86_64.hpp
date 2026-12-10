@@ -204,29 +204,30 @@ static_assert(io::blocking_event_source<idle_source>);
 // inside memory already mapped write-back (the low GiBs, RAM) gets its own uncached 4 KiB
 // pages; the rest of that memory stays write-back. Page tables come from a fixed pool of
 // 32 (a split takes one or two): exhausting it is a panic.
-volatile void* map_mmio(std::uint64_t phys, std::uint64_t size) noexcept;
+volatile void* map_mmio(phys_addr phys, std::uint64_t size) noexcept;
 // Whether the page mapping `addr` is present and uncached (PCD): for tests.
 bool page_uncached(std::uint64_t addr) noexcept;
 // map_mmio as a machine::mmio_mapper.
 struct uncached_mmio {
-  volatile void* operator()(std::uint64_t phys, std::uint64_t size) const noexcept {
+  volatile void* operator()(phys_addr phys, std::uint64_t size) const noexcept {
     return map_mmio(phys, size);
   }
 };
 static_assert(machine::mmio_mapper<uncached_mmio>);
-// Identity DMA: device address == virtual address. Assumes cache-coherent DMA (true for
-// x86-64 and virtio); recorded in decision 0018.
-struct identity_dma {
+// Memory as devices see it here (decision 0039): virtual is physical (the identity map),
+// and DMA is cache-coherent (x86-64 snoops; decision 0018), so no maintenance.
+struct identity_memory {
   static constexpr bool coherent = true;
-  device_address map(const lease& l) noexcept {
-    return device_address{reinterpret_cast<std::uint64_t>(l.bytes().data())};
+  static phys_addr phys_of(const void* p) noexcept {
+    return phys_addr{reinterpret_cast<std::uintptr_t>(p)};
   }
-  void unmap(const lease&) noexcept {}
-  static std::uint64_t address_of(const void* p) noexcept {
-    return reinterpret_cast<std::uint64_t>(p);
-  }
+  static void clean(std::span<const std::byte>) noexcept {}
+  static void invalidate(std::span<const std::byte>) noexcept {}
 };
-static_assert(machine::dma_mapper<identity_dma>);
+// A device that reaches all of memory at its physical address (QEMU's virtio devices; a
+// device with a DMA mask takes a linear_dma_domain with a window instead).
+using identity_dma = machine::linear_dma_domain<identity_memory>;
+static_assert(machine::dma_domain<identity_dma>);
 
 // PCI configuration through ports 0xcf8/0xcfc (enough for the first 256 bytes).
 struct port_config_access {

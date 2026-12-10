@@ -23,8 +23,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         __builtin_trap();
       return true;
     });
-    for (std::size_t i = 0; i < 4; ++i)
+    for (std::size_t i = 0; i < 4; ++i) {
       (void)n.reg(i);
+      (void)n.range(i);
+    }
     (void)n.phandle();
     n.each_child([](const dt::node&) { return true; });
     return nodes < 4096;

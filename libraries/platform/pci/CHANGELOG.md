@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Breaking (decision 0039): `bar::base` is a `bus_addr`. `host_bridge` holds up to four
+  bus-to-physical memory windows and translates a BAR range through them, or refuses it;
+  `host_bridge::identity()` is a PC's. Depends on `core`.
 - `ecam_access`: configuration through a mapped ECAM window (the Arm platforms'),
   bounded to the window's buses; outside it reads all ones.
 

@@ -240,10 +240,65 @@ TEST_CASE("devicetree: QEMU's virt machine tree (dumpdtb, QEMU 8.2, 256 MiB, cor
   b->each_compatible("pci-host-ecam-generic", [&](const dt::node& n) {
     ++pcie;
     CHECK(n.reg(0).has_value()); // ECAM window
-    CHECK(n.find("ranges").has_value());
+    // QEMU's windows: I/O space at 0x3eff0000, 32-bit memory one to one at 0x10000000,
+    // 64-bit memory one to one at 0x80_0000_0000 (hw/arm/virt.c, create_pcie).
+    const auto io = n.range(0), mem32 = n.range(1), mem64 = n.range(2);
+    REQUIRE(io && mem32 && mem64);
+    CHECK_EQ((io->child_hi >> 24) & 3, 1u);
+    CHECK_EQ(io->parent, 0x3eff0000u);
+    CHECK_EQ((mem32->child_hi >> 24) & 3, 2u);
+    CHECK_EQ(mem32->child, 0x10000000u);
+    CHECK_EQ(mem32->parent, 0x10000000u);
+    CHECK_EQ(mem32->size, 0x2eff0000u);
+    CHECK_EQ((mem64->child_hi >> 24) & 3, 3u);
+    CHECK_EQ(mem64->child, mem64->parent);
+    CHECK(!n.range(3).has_value());
     return true;
   });
   CHECK_EQ(pcie, 1u);
+}
+
+TEST_CASE("devicetree: ranges entries with their own and their parent's cell counts") {
+  builder t;
+  t.begin("")
+      .prop_cells("#address-cells", {1})
+      .prop_cells("#size-cells", {1})
+      .begin("bus")
+      .prop_cells("#address-cells", {3})
+      .prop_cells("#size-cells", {2})
+      // phys.hi (32-bit memory), mid, lo | parent (1 cell) | size (2 cells), twice; then a
+      // partial entry, which is not one.
+      .prop_cells("ranges", {0x02000000, 0, 0x4000'0000, 0xc000'0000, 0, 0x1000'0000, //
+                             0x03000000, 1, 0, 0xd000'0000, 1, 0,                     //
+                             0x02000000, 0, 0})
+      .end()
+      .begin("flat")
+      .prop_cells("ranges", {}) // empty: an identity, nothing to read
+      .end()
+      .begin("odd")
+      .prop_cells("#address-cells", {4}) // more than a range can hold: refused
+      .prop_cells("ranges", {0, 0, 0, 0, 0, 1})
+      .end()
+      .end();
+  const auto bytes = t.finish();
+  const auto b = parse(bytes);
+  REQUIRE(b.has_value());
+  const auto bus = b->find_path("/bus");
+  REQUIRE(bus.has_value());
+  const auto r0 = bus->range(0), r1 = bus->range(1);
+  REQUIRE(r0 && r1);
+  CHECK_EQ(r0->child_hi, 0x02000000u);
+  CHECK_EQ(r0->child, 0x4000'0000u);
+  CHECK_EQ(r0->parent, 0xc000'0000u);
+  CHECK_EQ(r0->size, 0x1000'0000u);
+  CHECK_EQ(r1->child, 0x1'0000'0000u);
+  CHECK_EQ(r1->parent, 0xd000'0000u);
+  CHECK_EQ(r1->size, 0x1'0000'0000u);
+  CHECK(!bus->range(2).has_value()); // the partial third
+  CHECK(!bus->range(~std::size_t{0}).has_value());
+  CHECK(!b->find_path("/flat")->range(0).has_value());
+  CHECK(!b->find_path("/odd")->range(0).has_value());
+  CHECK(!b->root().range(0).has_value()); // no ranges at all
 }
 
 TEST_CASE("devicetree: string properties must be terminated; lists are searched whole") {

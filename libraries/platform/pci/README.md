@@ -9,7 +9,9 @@ and vectors for MSI-X come from the platform.
 
 Entry points: `pci::enumerate(access, f)` calls `f(device<C>&)` for every function
 reachable from bus 0; `device::read_bar`, `find_capability`, `read_msix`, `enable_msix`,
-`set_command`. Example: `examples/pci_example.cpp`.
+`set_command`. A BAR's base is a `bus_addr`; `host_bridge` (up to four windows,
+`identity()` for a PC) gives the physical address the CPU maps it at, or nothing outside
+its windows (decision 0039). Example: `examples/pci_example.cpp`.
 
 Untrusted input: configuration space (what a device or device model answers), fuzzed by `pci_config_fuzz`
 Footprint gate: `pci_footprint`

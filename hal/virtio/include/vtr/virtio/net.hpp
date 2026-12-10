@@ -78,7 +78,8 @@ struct net_stats {
                 rx_csum_partial = 0, link_changes = 0,
                 rx_too_long = 0, // frames dropped: larger than a too-small caller buffer
       needs_reset = 0,           // the device set DEVICE_NEEDS_RESET and was stopped
-      control_rejected = 0;      // the device refused the pair count (one pair is used)
+      control_rejected = 0,      // the device refused the pair count (one pair is used)
+      dma_map_failures = 0;      // sends refused and receive buffers parked: no mapping
 };
 
 // virtio_net_hdr fields (VIRTIO 1.2 5.1.6).
@@ -108,11 +109,18 @@ enum class init_error : std::uint8_t {
   bad_queue        // start() of a pair the device does not have, or started twice
 };
 
-template <transport T, machine::dma_mapper Dma, unsigned MaxPairs = 1>
+// `Dma` is the device's DMA domain (decision 0039): leases are mapped per transfer
+// (to_device to send, from_device to receive) and unmapped when the device is done with
+// them; the rings and headers in `mem` are mapped once by init and unmapped after the
+// device is reset. A map the domain refuses is a resource failure: a send is refused
+// with no_buffer_space, a receive buffer waits unposted until a later poll() maps it,
+// and stats().dma_map_failures counts both; init fails with no_memory when `mem` cannot
+// be mapped.
+template <transport T, machine::dma_domain Dma, unsigned MaxPairs = 1>
 class net_device {
-  // The driver does no cache maintenance around transfers (virtio devices are coherent
-  // with the CPU on every machine vtr runs on, decision 0018).
-  static_assert(Dma::coherent, "virtio::net_device needs a cache-coherent DMA mapper");
+  // The rings are shared with the device for as long as it runs, so they need coherent
+  // DMA (virtio devices are coherent on every machine vtr runs on, decision 0018).
+  static_assert(Dma::coherent, "virtio::net_device needs a cache-coherent DMA domain");
   static_assert(MaxPairs >= 1 && MaxPairs <= 64, "1 to 64 queue pairs");
   static constexpr bool multi = MaxPairs > 1;
   static constexpr std::uint16_t control_size = 4; // three descriptors per command
@@ -188,6 +196,11 @@ public:
     }
     if (n < 2 || mem.size() < memory_needed(n))
       return fail(init_error::no_memory);
+    if (const auto a = dma.map_static(mem)) {
+      mem_ = mem;
+      mem_dma_ = *a;
+    } else
+      return fail(init_error::no_memory); // the device cannot reach it
     slots_ = static_cast<std::uint16_t>(n / 2);
     const std::size_t qbytes = split_queue::bytes_needed(n);
     const std::size_t pbytes = pair_memory(n);
@@ -315,6 +328,8 @@ public:
     ready_ = false;
     t_ = nullptr;
   }
+  // Whether init's ring memory is mapped for the device (from init until shutdown).
+  [[nodiscard]] bool memory_mapped() const noexcept { return !mem_.empty(); }
 
   // --- one pair: the device is its queue ------------------------------------------------
   using receive_awaiter = typename net_queue::receive_awaiter;
@@ -382,6 +397,11 @@ public:
         ++stats_.tx_full;
         return std::unexpected(io::error::no_buffer_space);
       }
+      const auto mapped = d_->dma_->map(l, machine::dma_direction::to_device);
+      if (!mapped) { // the domain has no mapping for it now: as a full ring
+        ++stats_.dma_map_failures;
+        return std::unexpected(io::error::no_buffer_space);
+      }
       const std::uint16_t s = tx_free_[--tx_free_count_];
       std::byte* hdr = hdrs_ + (std::size_t{d_->slots_} + s) * 16;
       std::memset(hdr, 0, net_hdr_size);
@@ -389,9 +409,10 @@ public:
         mark_checksum(hdr, l.bytes());
       const auto head = static_cast<std::uint16_t>(2 * s);
       desc& d0 = tx_.descriptor(head);
-      d0 = {Dma::address_of(hdr), net_hdr_size, desc_next, static_cast<std::uint16_t>(head + 1)};
+      d0 = {d_->static_dma(hdr).value, net_hdr_size, desc_next,
+            static_cast<std::uint16_t>(head + 1)};
       desc& d1 = tx_.descriptor(static_cast<std::uint16_t>(head + 1));
-      d1 = {d_->dma_->map(l).value, l.size(), 0, 0};
+      d1 = {mapped->value, l.size(), 0, 0};
       tx_lease_[s] = std::move(l);
       tx_.publish(head);
       kick(tx_, static_cast<std::uint16_t>(2 * index() + 1));
@@ -411,6 +432,8 @@ public:
     bool poll() noexcept {
       const bool ready = live(); // after shutdown, or before start, the rings are not ours
       bool progress = ready && reclaim_tx();
+      if (ready && parked_count_ > 0 && repost_parked())
+        progress = true;
       if (waiter_ && (waiter_->canceled_ || !ready || rx_.has_used())) {
         receive_awaiter* w = std::exchange(waiter_, nullptr);
         w->reg_.unregister();
@@ -506,17 +529,44 @@ public:
         ++stats_.notifications;
       }
     }
-    void post_rx(std::uint16_t s, vtr::lease l) noexcept {
+    // Gives slot `s` to the device with `l`; when the domain cannot map `l` now, the lease
+    // waits in parked_ (unmapped, invisible to the device) for repost_parked. False then.
+    bool post_rx(std::uint16_t s, vtr::lease l) noexcept {
       l.clear();
+      const auto mapped = d_->dma_->map(l, machine::dma_direction::from_device);
+      if (!mapped) {
+        ++stats_.dma_map_failures;
+        parked_[s] = std::move(l);
+        ++parked_count_;
+        return false;
+      }
       std::byte* hdr = hdrs_ + std::size_t{s} * 16;
       const auto head = static_cast<std::uint16_t>(2 * s);
-      rx_.descriptor(head) = {Dma::address_of(hdr), net_hdr_size,
+      rx_.descriptor(head) = {d_->static_dma(hdr).value, net_hdr_size,
                               static_cast<std::uint16_t>(desc_next | desc_write),
                               static_cast<std::uint16_t>(head + 1)};
-      rx_.descriptor(static_cast<std::uint16_t>(head + 1)) = {d_->dma_->map(l).value, l.tailroom(),
+      rx_.descriptor(static_cast<std::uint16_t>(head + 1)) = {mapped->value, l.tailroom(),
                                                               desc_write, 0};
       rx_lease_[s] = std::move(l);
       rx_.publish(head);
+      return true;
+    }
+    // Tries each parked receive buffer again (once per poll: a domain that stays
+    // exhausted costs one map attempt per parked slot, never a loop); true if any posted.
+    bool repost_parked() noexcept {
+      bool posted = false;
+      for (std::uint16_t s = 0; s < d_->slots_ && parked_count_ > 0; ++s) {
+        if (parked_[s].empty())
+          continue;
+        --parked_count_;
+        if (post_rx(s, std::move(parked_[s])))
+          posted = true;
+        else
+          break; // still refused: the rest wait for the next poll
+      }
+      if (posted)
+        kick(rx_, static_cast<std::uint16_t>(2 * index()));
+      return posted;
     }
     // Valid used entry -> slot, or -1.
     int slot_of(const used_elem& e, const vtr::lease* leases) noexcept {
@@ -528,9 +578,11 @@ public:
     }
     void release_all() noexcept {
       for (std::uint16_t s = 0; s < d_->slots_; ++s) {
-        d_->release(rx_lease_[s]);
-        d_->release(tx_lease_[s]);
+        d_->release(rx_lease_[s], machine::dma_direction::from_device);
+        d_->release(tx_lease_[s], machine::dma_direction::to_device);
+        parked_[s].reset(); // never mapped
       }
+      parked_count_ = 0;
       started_ = false;
     }
     // Asks the device to complete the TCP or UDP checksum of an IPv4 frame (the stack
@@ -565,7 +617,7 @@ public:
         const int s = slot_of(tx_.pop_used(), tx_lease_);
         if (s < 0)
           continue;
-        d_->release(tx_lease_[s]);
+        d_->release(tx_lease_[s], machine::dma_direction::to_device);
         tx_free_[tx_free_count_++] = static_cast<std::uint16_t>(s);
         any = true;
       }
@@ -582,7 +634,8 @@ public:
         if (s < 0)
           continue;
         vtr::lease filled = std::move(rx_lease_[s]);
-        d_->dma_->unmap(filled); // the device is done with it (post_rx maps it again)
+        // The device is done with it (post_rx maps it again).
+        d_->dma_->unmap(filled, machine::dma_direction::from_device);
         const std::uint32_t len = e.len >= net_hdr_size ? e.len - net_hdr_size : 0;
         if (len == 0 || len > filled.tailroom()) {
           ++stats_.rx_short;
@@ -630,6 +683,8 @@ public:
     std::byte* hdrs_ = nullptr;
     vtr::lease rx_lease_[max_queue / 2];
     vtr::lease tx_lease_[max_queue / 2];
+    vtr::lease parked_[max_queue / 2]; // receive buffers the domain could not map yet
+    std::uint16_t parked_count_ = 0;
     std::uint16_t tx_free_[max_queue / 2]{};
     std::uint16_t tx_free_count_ = 0;
     receive_awaiter* waiter_ = nullptr;
@@ -645,10 +700,6 @@ private:
     if (!t_->reset())
       panic("virtio: the device did not reset; its buffers cannot be released");
   }
-  void release_all() noexcept {
-    for (unsigned i = 0; i < MaxPairs; ++i)
-      q_[i].release_all();
-  }
   std::unexpected<init_error> fail(init_error e) noexcept {
     reset_or_panic(); // stop any DMA before buffers are released
     t_->set_status(status::failed);
@@ -660,16 +711,27 @@ private:
   // A lease the device no longer holds: its mapping ends (an IOMMU entry or a bounce
   // buffer, per transfer), then it goes back to its pool. Every mapped lease leaves the
   // device through here or through unmap() before it is handed on.
-  void release(vtr::lease& l) noexcept {
+  void release(vtr::lease& l, machine::dma_direction dir) noexcept {
     if (l.empty())
       return;
-    dma_->unmap(l);
+    dma_->unmap(l, dir);
     l.reset();
   }
+  // Every buffer, then the ring memory (after the reset: the device no longer reads it).
+  void release_all() noexcept {
+    for (unsigned i = 0; i < MaxPairs; ++i)
+      q_[i].release_all();
+    if (!mem_.empty())
+      dma_->unmap_static(mem_);
+    mem_ = {};
+  }
+  // The device's address of `p`, which lies in init's memory (mapped once, whole).
+  [[nodiscard]] dma_addr static_dma(const void* p) const noexcept {
+    return mem_dma_ + static_cast<std::uint64_t>(static_cast<const std::byte*>(p) - mem_.data());
+  }
   bool setup(T& t, std::uint16_t q, split_queue& vq, std::uint16_t vector) noexcept {
-    const bool ok =
-        t.setup_queue(q, vq.size(), Dma::address_of(vq.desc_area()),
-                      Dma::address_of(vq.avail_area()), Dma::address_of(vq.used_area()), vector);
+    const bool ok = t.setup_queue(q, vq.size(), static_dma(vq.desc_area()),
+                                  static_dma(vq.avail_area()), static_dma(vq.used_area()), vector);
     t.enable_queue(q);
     return ok;
   }
@@ -689,9 +751,9 @@ private:
     std::memcpy(c + 2, &n, 2); // little-endian (checked in virtqueue)
     c[4] = std::byte{0xff};
     split_queue& q = ctl_.queue;
-    q.descriptor(0) = {Dma::address_of(c), 2, desc_next, 1};
-    q.descriptor(1) = {Dma::address_of(c + 2), 2, desc_next, 2};
-    q.descriptor(2) = {Dma::address_of(c + 4), 1, desc_write, 0};
+    q.descriptor(0) = {static_dma(c).value, 2, desc_next, 1};
+    q.descriptor(1) = {static_dma(c + 2).value, 2, desc_next, 2};
+    q.descriptor(2) = {static_dma(c + 4).value, 1, desc_write, 0};
     q.publish(0);
     t_->notify(ctl_.index);
     for (unsigned i = 0; i < control_poll_attempts; ++i)
@@ -711,6 +773,8 @@ private:
 
   T* t_ = nullptr;
   Dma* dma_ = nullptr;
+  std::span<std::byte> mem_{}; // init's memory while mapped for the device
+  dma_addr mem_dma_{};
   net_queue q_[MaxPairs];
   std::uint16_t slots_ = 0;
   std::uint16_t pairs_ = 1;

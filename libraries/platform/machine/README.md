@@ -3,9 +3,13 @@
 Status: experimental (0.1.0).
 
 `vtr/machine/machine.hpp`: the machine-service concepts a HAL backend implements
-([decision 0025](../../../design/decisions/0025-compile-time-hal.md)): `dma_mapper`
-(device addresses for leases and driver-owned memory, with a `coherent` trait),
-`mmio_mapper` (uncached mappings), `interrupt_lines` (MSI messages per line and the
+([decision 0025](../../../design/decisions/0025-compile-time-hal.md)): `dma_domain`
+(one device's view of memory, [decision 0039](../../../design/decisions/0039-typed-addresses-and-dma-domains.md):
+typed `dma_addr`s for leases and driver-owned memory, mappings that carry a direction
+and can fail, a `coherent` trait), `linear_dma_domain<Memory>` (the portable domain:
+one `phys_addr` to `dma_addr` window over a platform's `dma_memory` policy, with the
+cache maintenance a non-coherent policy asks for), `mmio_mapper` (uncached mappings of
+a `phys_addr`), `interrupt_lines` (MSI messages per line and the
 registration of the sink they are delivered to) and
 `console`. Concepts only: a backend is a type the composition names, so selection is
 static and an unselected backend adds nothing.
@@ -27,25 +31,29 @@ A new backend (`hal/<backend>/`) implements what its compositions use from this 
 | `alloc::memory_provider` | `allocators` | `allocators-hosted` (mmap), the UEFI platform's regions |
 | `pci::config_access` | `pci` | the UEFI platform's port access |
 | `virtio::transport` | `virtio` | `virtio::pci_transport`, the test device |
-| `machine::dma_mapper`, `mmio_mapper`, `interrupt_lines`, `console` | `machine` | the UEFI platform, test doubles |
+| `machine::dma_domain`, `mmio_mapper`, `interrupt_lines`, `console` | `machine` | the UEFI platforms (`identity_dma`, AArch64's `noncoherent_dma`), virtio's `host_dma`, test doubles |
 
 ## Ownership, cancellation, allocation
 
-Nothing: concepts and one plain struct (`msi_message`).
+Concepts, one plain struct (`msi_message`) and `linear_dma_domain`, which holds its
+window (24 bytes) and no mappings: map and unmap allocate nothing and cannot exhaust.
 
 ## Limits and frames
 
-None. No code, no frames.
+One window per `linear_dma_domain`. No frames.
 
 ## Known hazards
 
-None known. A `dma_mapper` whose `coherent` is false compiles against any driver that
-does not check the trait; drivers that assume coherence `static_assert` it (`virtio` does).
+- A `dma_domain` whose `coherent` is false compiles against any driver that does not
+  check the trait; drivers whose shared rings assume coherence `static_assert` it
+  (`virtio` does).
+- `linear_dma_domain`'s window is one range: a device behind several `dma-ranges`
+  entries needs a domain with more.
 
 ## Not supported
 
-- IOMMU mappings with per-device address spaces (the mapper interface allows them; no
-  backend implements one).
+- IOMMU domains (the concept allows them, with `dma_error::exhausted`; no backend
+  implements one).
 - Level-triggered or legacy INTx interrupts.
 
 ## Benchmarks
@@ -58,5 +66,10 @@ folds both loops to the same constant, so the concept adds no indirection.
 ## Verification
 
 `tests/machine_test.cpp`: test doubles satisfy each concept and near misses do not
-(a mapper without `address_of` or without the coherence trait, a mapper that is not
-callable); a generic user drives lines and a console through the concepts only.
+(a domain without `map_static`, one that returns an untyped address, an MMIO mapper
+taking an integer, a mapper that is not callable); a generic user drives lines and a
+console through the concepts only. `linear_dma_domain`: a lease's mapping covers its
+data and tailroom; translation through a window; a range the window cuts is
+unaddressable, not truncated; a coherent domain does no maintenance; a non-coherent one
+cleans for `to_device`, invalidates in map and unmap for `from_device`, both for `both`,
+and nothing when it refuses. AArch64's maintenance runs on QEMU (`a64_dma_qemu`).

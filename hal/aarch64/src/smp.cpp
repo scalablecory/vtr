@@ -107,14 +107,7 @@ std::int64_t psci_cpu_on(std::uint64_t mpidr, std::uint64_t entry, std::uint64_t
 }
 
 // Cleans [p, p + n) to the point of coherency, for a core reading it with its MMU off.
-void clean_to_poc(const void* p, std::size_t n) noexcept {
-  const std::uint64_t line = std::uint64_t{4} << ((VTR_AARCH64_MRS("ctr_el0") >> 16) & 0xf);
-  auto a = reinterpret_cast<std::uint64_t>(p) & ~(line - 1);
-  const auto end = reinterpret_cast<std::uint64_t>(p) + n;
-  for (; a < end; a += line)
-    asm volatile("dc cvac, %0" ::"r"(a) : "memory");
-  cpu::dsb_sy();
-}
+void clean_to_poc(const void* p, std::size_t n) noexcept { clean_dcache(p, n); }
 
 bool await_answer(unsigned index, std::uint64_t ms) noexcept {
   const auto until = counter_clock{}.now().ns + static_cast<std::int64_t>(ms * 1'000'000);

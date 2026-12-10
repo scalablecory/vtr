@@ -8,7 +8,7 @@ struct bench_sink {};
 struct bench_lines {
   [[nodiscard]] unsigned lines() const noexcept { return 2; }
   [[nodiscard]] vtr::machine::msi_message message_for(unsigned line) const noexcept {
-    return {0xfee00000, 48 + line};
+    return {vtr::dma_addr{0xfee00000}, 48 + line};
   }
   void set_sink(bench_sink*) noexcept {}
 };

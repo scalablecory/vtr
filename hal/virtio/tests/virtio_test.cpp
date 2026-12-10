@@ -243,8 +243,93 @@ TEST_CASE("virtio: each DMA mapping ends when the device gives its buffer back")
   CHECK(ok);
   f.drv.poll();                 // transmit buffers come back
   CHECK_EQ(f.dma.live, posted); // only what the device holds now: the reposted ring
+  CHECK_EQ(f.dma.live_static, 1);
   f.drv.shutdown();
   CHECK_EQ(f.dma.live, 0);
+  CHECK_EQ(f.dma.live_static, 0); // the rings' mapping ends after the reset
+  CHECK_EQ(f.dma.mismatched, 0);  // every unmap matched its map's direction
+}
+
+TEST_CASE("virtio: a send the DMA domain cannot map is refused and counted; the slot stays "
+          "free") {
+  fixture f({}, 16);
+  REQUIRE(f.ok);
+  f.dma.capacity = f.dma.live; // every mapping in use: the domain is exhausted
+  const auto fr = frame(7);
+  lease l = f.buffer();
+  std::memcpy(l.append(fr.size()).data(), fr.data(), fr.size());
+  CHECK(f.drv.try_transmit(std::move(l)).error() == io::error::no_buffer_space);
+  CHECK_EQ(f.drv.stats().dma_map_failures, 1u);
+  CHECK_EQ(f.drv.stats().tx_frames, 0u);
+  CHECK(f.dev.sent.empty());
+  CHECK_EQ(f.pool.available(), 64u); // the refused lease went back to its pool
+  // Mappings again: the next send uses the same, still free, slot and gets out.
+  f.dma.capacity = -1;
+  for (int i = 0; i < 8; ++i) { // 8 slots: all of them still free
+    lease m = f.buffer();
+    std::memcpy(m.append(fr.size()).data(), fr.data(), fr.size());
+    CHECK(f.drv.try_transmit(std::move(m)).has_value());
+  }
+  CHECK_EQ(f.dev.sent.size(), 8u);
+  f.drv.shutdown();
+  CHECK_EQ(f.dma.live, 0);
+  CHECK_EQ(f.dma.mismatched, 0);
+}
+
+namespace {
+task<void> receive_into(driver& d, lease l, io::completion<std::size_t>* out) {
+  *out = co_await d.receive(std::move(l));
+}
+} // namespace
+
+TEST_CASE("virtio: a receive buffer the domain cannot map waits unposted until a later poll") {
+  fixture f({}, 4); // two receive slots
+  REQUIRE(f.ok);
+  REQUIRE(f.dma.live == 2);
+  f.dma.capacity = 1; // after the next unmap, one mapping is held and none is left
+  const auto fr = frame(3);
+  REQUIRE(f.dev.deliver(fr));
+  io::completion<std::size_t> got{std::unexpected(io::error::closed), {}};
+  REQUIRE(f.run(receive_into(f.drv, f.pool.try_acquire(), &got)));
+  CHECK(got.status.has_value()); // the frame arrived; its replacement could not be posted
+  CHECK_EQ(f.drv.stats().dma_map_failures, 1u);
+  CHECK_EQ(f.dma.live, 1);
+  // The device has one buffer left: the second frame lands, and with no mapping at all
+  // its replacement is parked too, so the third frame finds none.
+  f.dma.capacity = 0;
+  REQUIRE(f.dev.deliver(fr));
+  REQUIRE(f.run(receive_into(f.drv, f.pool.try_acquire(), &got)));
+  CHECK(got.status.has_value());
+  CHECK_EQ(f.drv.stats().dma_map_failures, 2u);
+  CHECK_EQ(f.dma.live, 0);
+  CHECK(!f.dev.deliver(fr));
+  // Each poll tries the parked buffers; while the domain refuses, they stay parked and the
+  // poll stops at the first refusal (bounded work, no loop).
+  f.drv.poll();
+  CHECK_EQ(f.drv.stats().dma_map_failures, 3u);
+  // Mappings again: the next poll posts both and tells the device, and frames land.
+  f.dma.capacity = -1;
+  CHECK(f.drv.poll());
+  CHECK_EQ(f.dma.live, 2);
+  CHECK(f.dev.deliver(fr));
+  f.drv.shutdown();
+  CHECK_EQ(f.dma.live, 0);
+  CHECK_EQ(f.dma.mismatched, 0);
+  // Only the frame `got` still holds is out of its pool.
+  CHECK_EQ(f.rx_pool.available() + f.pool.available(), 160u + 64u - 1u);
+}
+
+TEST_CASE("virtio: init fails with no_memory when the device cannot reach the ring memory") {
+  sim_net_device dev;
+  host_dma dma;
+  dma.refuse_static = true;
+  fixed_buffer_pool<2048, 160> rx;
+  driver d;
+  CHECK(d.init(dev, dma, dma_memory, rx, {}).error() == virtio::init_error::no_memory);
+  CHECK(!d.memory_mapped());
+  CHECK_EQ(dma.live, 0);
+  CHECK_EQ(rx.available(), 160u); // nothing posted
+  CHECK(dev.violations.empty());
 }
 
 TEST_CASE("virtio: transmit backpressure, hostile used ids, small receive buffers") {
@@ -471,12 +556,6 @@ TEST_CASE("virtio: event indexes suppress notifications and interrupts") {
   CHECK(ok);
 }
 
-namespace {
-task<void> receive_into(driver& d, lease l, io::completion<std::size_t>* out) {
-  *out = co_await d.receive(std::move(l));
-}
-} // namespace
-
 TEST_CASE("virtio: a device that needs a reset is stopped and its buffers released") {
   // DEVICE_NEEDS_RESET was never read: the driver kept using a device that had given up,
   // the link stayed up and the posted receive buffers were never returned.
@@ -571,18 +650,18 @@ TEST_CASE("virtio: the simulated device catches a driver that breaks the device 
   CHECK(flagged(e, "after FEATURES_OK"));
   e.set_status(status::acknowledge | status::driver | status::features_ok | status::driver_ok);
   const std::byte frame64[64]{};
-  table[0] = {host_dma::address_of(buf), 64, desc_write | desc_next, 1};
-  table[1] = {host_dma::address_of(buf + 64), 64, 0, 0};
+  table[0] = {host_dma::address_of(buf).value, 64, desc_write | desc_next, 1};
+  table[1] = {host_dma::address_of(buf + 64).value, 64, 0, 0};
   avail[2] = 0;
   avail[1] = 1;
   (void)e.deliver(frame64);
   CHECK(flagged(e, "readable descriptor after a writable"));
-  table[2] = {host_dma::address_of(buf), 128, desc_write | 4, 0};
+  table[2] = {host_dma::address_of(buf).value, 128, desc_write | 4, 0};
   avail[3] = 2;
   avail[1] = 2;
   (void)e.deliver(frame64);
   CHECK(flagged(e, "INDIRECT"));
-  table[3] = {host_dma::address_of(buf), 128, desc_write | desc_next, 3}; // loops on itself
+  table[3] = {host_dma::address_of(buf).value, 128, desc_write | desc_next, 3}; // loops
   avail[4] = 3;
   avail[1] = 3;
   (void)e.deliver(frame64);
@@ -621,10 +700,13 @@ struct mapping {
 };
 alignas(4096) std::byte bar0[0x4000];
 std::vector<mapping> mappings;
-void* map_bar0(std::uint64_t phys, std::uint64_t size) {
-  mappings.push_back({phys, size});
-  return bar0 + (phys - bar_base);
+// Where the CPU sees BAR 0: at its bus address, unless a test's bridge moves it.
+std::uint64_t bar_phys = bar_base;
+void* map_bar0(vtr::phys_addr phys, std::uint64_t size) {
+  mappings.push_back({phys.value - bar_phys + bar_base, size});
+  return bar0 + (phys.value - bar_phys);
 }
+const pci::host_bridge pc_bridge = pci::host_bridge::identity();
 bool mapped_at(std::uint64_t off) {
   for (const auto& m : mappings)
     if (m.phys == bar_base + off)
@@ -643,8 +725,8 @@ alignas(64) std::byte pci_dma_memory[pci_driver::memory_needed(256)];
 
 namespace {
 std::uint64_t refuse_offset = ~0ull; // the BAR 0 offset the mapper refuses
-void* map_refusing(std::uint64_t phys, std::uint64_t size) {
-  return phys == bar_base + refuse_offset ? nullptr : map_bar0(phys, size);
+void* map_refusing(vtr::phys_addr phys, std::uint64_t size) {
+  return phys.value == bar_phys + refuse_offset ? nullptr : map_bar0(phys, size);
 }
 void minimal_function(one_function& fn) {
   fn.cfg[0] = 0x10411af4;
@@ -670,10 +752,10 @@ TEST_CASE("virtio: the PCI transport treats what the mapper cannot map as absent
     refuse_offset = 0x2800; // the MSI-X table: the device is used without MSI-X
     pci::device<one_function> dev(fn, {0, 3, 0});
     virtio::pci_transport t;
-    CHECK(t.probe(dev, &map_refusing));
+    CHECK(t.probe(dev, pc_bridge, &map_refusing));
     CHECK_EQ(t.map_failures(), 1u);
-    CHECK(!t.set_msix(0, 0xfee00000, 0x30)); // no table to program
-    CHECK_EQ(fn.cfg[0xcc / 4] >> 31, 0u);    // MSI-X left disabled
+    CHECK(!t.set_msix(0, vtr::dma_addr{0xfee00000}, 0x30)); // no table to program
+    CHECK_EQ(fn.cfg[0xcc / 4] >> 31, 0u);                   // MSI-X left disabled
   }
   {
     static one_function fn;
@@ -682,10 +764,42 @@ TEST_CASE("virtio: the PCI transport treats what the mapper cannot map as absent
     refuse_offset = 0x2000; // the ISR structure, which the driver needs: no device
     pci::device<one_function> dev(fn, {0, 3, 0});
     virtio::pci_transport t;
-    CHECK(!t.probe(dev, &map_refusing));
+    CHECK(!t.probe(dev, pc_bridge, &map_refusing));
     CHECK_EQ(t.map_failures(), 1u);
   }
   refuse_offset = ~0ull;
+}
+
+TEST_CASE("virtio: the PCI transport maps BARs where the host bridge puts them (decision 0039)") {
+  // BAR 0 is at bus 0x10000; the bridge shows bus 0x10000..0x12fff to the CPU at
+  // 0x5_0001_0000 and nothing past it, so the MSI-X table at 0x2800 is reachable and the
+  // rest of the BAR (0x3000 on) is not.
+  static one_function fn;
+  minimal_function(fn);
+  fn.cfg[0xd0 / 4] = 0x3800; // MSI-X table moved out of the window
+  mappings.clear();
+  bar_phys = 0x5'0001'0000;
+  pci::host_bridge bridge;
+  REQUIRE(bridge.add({vtr::bus_addr{bar_base}, vtr::phys_addr{bar_phys}, 0x3000}));
+  pci::device<one_function> dev(fn, {0, 3, 0});
+  virtio::pci_transport t;
+  CHECK(t.probe(dev, bridge, &map_bar0));
+  // Every structure was mapped at its translated address (map_bar0 records it back in bus
+  // terms), and the table outside the window counts as a map failure: no MSI-X.
+  CHECK(mapped_at(0x0000) && mapped_at(0x1000) && mapped_at(0x2000) && mapped_at(0x2100));
+  CHECK(!mapped_at(0x3800));
+  CHECK_EQ(t.map_failures(), 1u);
+  CHECK(!t.set_msix(0, vtr::dma_addr{0xfee00000}, 0x30));
+  // Without a window for BAR 0 at all, the device is unusable.
+  {
+    static one_function fn2;
+    minimal_function(fn2);
+    pci::device<one_function> dev2(fn2, {0, 3, 0});
+    virtio::pci_transport t2;
+    CHECK(!t2.probe(dev2, pci::host_bridge{}, &map_bar0));
+    CHECK_EQ(t2.map_failures(), 4u); // the four structures; probe stops before MSI-X
+  }
+  bar_phys = bar_base;
 }
 
 TEST_CASE("virtio: the PCI transport takes the first usable structures and maps what it uses "
@@ -729,12 +843,12 @@ TEST_CASE("virtio: the PCI transport takes the first usable structures and maps 
   mappings.clear();
   pci::device<one_function> dev(fn, {0, 3, 0});
   virtio::pci_transport t;
-  const bool probed = t.probe(dev, &map_bar0);
+  const bool probed = t.probe(dev, pc_bridge, &map_bar0);
   if (!probed) {
     const pci::bar b = dev.read_bar(0);
-    std::fprintf(stderr,
-                 "bar0 base %llx size %llx mem %d; cap %x; mapped:", (unsigned long long)b.base,
-                 (unsigned long long)b.size, b.memory, dev.find_capability(pci::cap::vendor));
+    std::fprintf(stderr, "bar0 base %llx size %llx mem %d; cap %x; mapped:",
+                 (unsigned long long)b.base.value, (unsigned long long)b.size, b.memory,
+                 dev.find_capability(pci::cap::vendor));
     for (auto& m : mappings)
       std::fprintf(stderr, " %llx/%llx", (unsigned long long)m.phys, (unsigned long long)m.size);
     std::fprintf(stderr, "\n");
@@ -977,6 +1091,8 @@ TEST_CASE("virtio: one pair costs no control queue") {
   struct control_free {
     sim_net_device* t;
     host_dma* d;
+    std::span<std::byte> mem; // the ring memory's mapping (decision 0039)
+    vtr::dma_addr mem_dma;
     one::net_queue q[1];
     std::uint16_t a, b;
     std::uint64_t f;

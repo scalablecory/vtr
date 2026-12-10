@@ -5,32 +5,116 @@
 #pragma once
 
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <span>
 #include <string_view>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/core/address.hpp>
 
 namespace vtr::machine {
 
-// DMA: device addresses for leases (buffer's dma_mapper: map/unmap around each transfer)
-// and for driver-owned memory such as descriptor rings (`address_of`). `coherent` states
-// whether the device sees CPU caches without maintenance (true for x86-64 and virtio);
-// a driver for a non-coherent machine must flush and invalidate around transfers, and a
-// driver that has no code for that refuses a mapper whose `coherent` is false.
-template <class M>
-concept dma_mapper = vtr::dma_mapper<M> && requires(const void* p) {
-  { M::address_of(p) } -> std::same_as<std::uint64_t>;
-  { M::coherent } -> std::convertible_to<bool>;
+// --- DMA domains (decision 0039) -----------------------------------------------------------
+// Which way a transfer goes: what cache maintenance a non-coherent domain does.
+enum class dma_direction : std::uint8_t { to_device, from_device, both };
+enum class dma_error : std::uint8_t {
+  unaddressable, // the memory lies outside what the device can reach (its window or mask)
+  exhausted,     // the domain has no mapping left (an IOMMU's or bounce pool's)
 };
 
-// MMIO: maps [phys, phys+size) uncached and returns its address (nullptr if it cannot).
+// The bytes a lease's mapping covers: its data and its tailroom, what a device reads
+// when sending it and may write when receiving into it. The lease's offset and size must
+// not change between map and unmap.
+[[nodiscard]] inline std::span<std::byte> dma_range(const lease& l) noexcept {
+  return {l.bytes().data(), std::size_t{l.size()} + l.tailroom()};
+}
+
+// One device's view of memory. `map(l, dir)` gives the device an address for
+// dma_range(l), valid until `unmap(l, dir)`, which the driver calls when the device is
+// done with it and before the lease is handed on. `map_static(s)` maps memory the driver
+// keeps while the device runs (rings, headers), once; addresses inside it are its result
+// plus the offset; `unmap_static(s)` ends it. Either map can fail (dma_error): a driver
+// treats that as a resource failure, counted, never as an address. `coherent`: the
+// device sees CPU caches without maintenance; a non-coherent domain cleans and
+// invalidates in map and unmap by direction, and a driver whose shared rings need
+// coherence refuses one whose `coherent` is false.
+template <class D>
+concept dma_domain =
+    requires(D& d, const lease& l, dma_direction dir, std::span<const std::byte> s) {
+      { d.map(l, dir) } -> std::same_as<std::expected<dma_addr, dma_error>>;
+      d.unmap(l, dir);
+      { d.map_static(s) } -> std::same_as<std::expected<dma_addr, dma_error>>;
+      d.unmap_static(s);
+      { D::coherent } -> std::convertible_to<bool>;
+    };
+
+// How a platform's memory looks to its devices, for linear_dma_domain: the physical
+// address of a pointer, whether DMA is coherent, and the cache maintenance otherwise
+// (`clean`: write dirty lines back before a device reads; `invalidate`: drop stale lines
+// before the CPU reads what a device wrote).
+template <class M>
+concept dma_memory = requires(const void* p, std::span<const std::byte> s) {
+  { M::phys_of(p) } -> std::same_as<phys_addr>;
+  { M::coherent } -> std::convertible_to<bool>;
+  M::clean(s);
+  M::invalidate(s);
+};
+
+// A domain whose device sees physical memory through one window (`dma-ranges`, a DMA
+// mask: physical [from, from + size) is device [to, to + size)). Mappings hold no
+// resource; a range outside the window is unaddressable.
+template <dma_memory Memory>
+class linear_dma_domain {
+public:
+  static constexpr bool coherent = Memory::coherent;
+  using window = address_window<phys_addr, dma_addr>;
+
+  constexpr linear_dma_domain() noexcept = default;
+  constexpr explicit linear_dma_domain(window w) noexcept : w_(w) {}
+
+  std::expected<dma_addr, dma_error> map(const lease& l, dma_direction dir) noexcept {
+    const auto r = dma_range(l);
+    const auto a = translate(r);
+    if (a && !coherent) {
+      if (dir != dma_direction::from_device)
+        Memory::clean(r);
+      if (dir != dma_direction::to_device)
+        Memory::invalidate(r); // no dirty line may be written over what the device writes
+    }
+    return a;
+  }
+  void unmap(const lease& l, dma_direction dir) noexcept {
+    if (!coherent && dir != dma_direction::to_device)
+      Memory::invalidate(dma_range(l)); // lines the CPU fetched while the device wrote
+  }
+  std::expected<dma_addr, dma_error> map_static(std::span<const std::byte> s) noexcept {
+    return translate(s);
+  }
+  void unmap_static(std::span<const std::byte>) noexcept {}
+
+  [[nodiscard]] constexpr window bounds() const noexcept { return w_; }
+
+private:
+  std::expected<dma_addr, dma_error> translate(std::span<const std::byte> s) const noexcept {
+    if (const auto a = w_.translate(Memory::phys_of(s.data()), s.size()))
+      return *a;
+    return std::unexpected(dma_error::unaddressable);
+  }
+  window w_ = window::identity();
+};
+
+// MMIO: maps physical [phys, phys + size) uncached and returns its address (nullptr if it
+// cannot). A PCI BAR is a bus address: translate it with pci::host_bridge first.
 template <class F>
-concept mmio_mapper = requires(F& f, std::uint64_t phys, std::uint64_t size) {
+concept mmio_mapper = requires(F& f, phys_addr phys, std::uint64_t size) {
   { f(phys, size) } -> std::convertible_to<volatile void*>;
 };
 
-// A message-signalled interrupt: what a device writes, and where, to raise a line.
+// A message-signalled interrupt: what a device writes, and where (an address in the
+// device's view of memory), to raise a line.
 struct msi_message {
-  std::uint64_t address = 0;
+  dma_addr address{};
   std::uint32_t data = 0;
 };
 

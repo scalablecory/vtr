@@ -32,7 +32,7 @@ int main() {
     const auto b = d.read_bar(0);
     std::printf("%02x:%02x.%x %04x:%04x class %02x, BAR0 %s at %llx, %llu bytes\n", d.addr().bus,
                 d.addr().device, d.addr().function, d.vendor(), d.device_id(), d.class_code(),
-                b.memory ? "memory" : "I/O", static_cast<unsigned long long>(b.base),
+                b.memory ? "memory" : "I/O", static_cast<unsigned long long>(b.base.value),
                 static_cast<unsigned long long>(b.size));
     ++found;
   });

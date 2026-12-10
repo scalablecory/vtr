@@ -60,6 +60,11 @@ using interrupt_lines = apic_lines;
 using mmio = uncached_mmio;
 using config_access = port_config_access;
 inline config_access pci_config() noexcept { return {}; }
+// Where BARs are seen by the CPU: at their bus addresses on a PC (decision 0039).
+inline const pci::host_bridge& pci_bridge() noexcept {
+  static constexpr pci::host_bridge identity = pci::host_bridge::identity();
+  return identity;
+}
 inline void disable_interrupts() noexcept { cpu::cli(); }
 
 // --- memory --------------------------------------------------------------------------------

@@ -123,11 +123,11 @@ TEST_CASE("pci: enumeration, BAR sizing and MSI-X capability") {
   CHECK_EQ(d.class_code(), 2);
   auto b0 = d.read_bar(0);
   CHECK(b0.memory && !b0.is64);
-  CHECK_EQ(b0.base, 0xfebd1000u);
+  CHECK_EQ(b0.base.value, 0xfebd1000u);
   CHECK_EQ(b0.size, 0x1000u);
   auto b4 = d.read_bar(4);
   CHECK(b4.is64 && b4.prefetchable);
-  CHECK_EQ(b4.base, 0x8000000000ull);
+  CHECK_EQ(b4.base.value, 0x8000000000ull);
   CHECK_EQ(b4.size, 0x4000u);
   CHECK_EQ(nic.cfg[1] & 0xffff, 0x0002u); // command restored after sizing
   CHECK_EQ(d.find_capability(pci::cap::vendor), 0x40);
@@ -168,4 +168,30 @@ TEST_CASE("pci: a bus that two bridges name is scanned once") {
   });
   CHECK_EQ(leaf_visits, 1);
   CHECK_EQ(total, 3);
+}
+
+TEST_CASE("pci: a host bridge reaches a BAR range only through one of its windows") {
+  using vtr::bus_addr, vtr::phys_addr;
+  pci::host_bridge b;
+  CHECK(!b.to_phys(bus_addr{0x1000'0000}, 0x1000).has_value()); // no windows: nothing
+  // A 32-bit window at bus 0x1000_0000 seen by the CPU at 0x3_1000_0000, and a 64-bit
+  // window mapped one to one.
+  CHECK(b.add({bus_addr{0x1000'0000}, phys_addr{0x3'1000'0000}, 0x2eff'0000}));
+  CHECK(b.add({bus_addr{0x80'0000'0000}, phys_addr{0x80'0000'0000}, 0x80'0000'0000}));
+  CHECK(!b.add({})); // empty: refused
+  CHECK_EQ(b.windows(), 2u);
+  CHECK(b.to_phys(bus_addr{0x1000'4000}, 0x1000) == phys_addr{0x3'1000'4000});
+  CHECK(b.to_phys(bus_addr{0x80'0000'4000}, 0x4000) == phys_addr{0x80'0000'4000});
+  CHECK(!b.to_phys(bus_addr{0x0fff'f000}, 0x1000).has_value());                // below the first
+  CHECK(b.to_phys(bus_addr{0x3efe'f000}, 0x1000) == phys_addr{0x3'3efe'f000}); // its last page
+  CHECK(!b.to_phys(bus_addr{0x3efe'f000}, 0x2000).has_value());                // runs out of it
+  // Full: the fifth window is refused and changes nothing.
+  CHECK(b.add({bus_addr{0}, phys_addr{0}, 1}));
+  CHECK(b.add({bus_addr{2}, phys_addr{2}, 1}));
+  CHECK(!b.add({bus_addr{4}, phys_addr{4}, 1}));
+  CHECK_EQ(b.windows(), pci::host_bridge::max_windows);
+  CHECK(!b.to_phys(bus_addr{4}, 1).has_value());
+  // The identity bridge of a PC.
+  CHECK(pci::host_bridge::identity().to_phys(bus_addr{0xfebd'1000}, 0x1000) ==
+        phys_addr{0xfebd'1000});
 }

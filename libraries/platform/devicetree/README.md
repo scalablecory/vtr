@@ -16,7 +16,9 @@ configuration table; the same reader serves a direct (`-kernel`) boot.
   first sibling with one), `each_node`, `each_compatible(s, f)`, `by_phandle(ph)`.
 - `node::name`, `find(prop)`, `each_property`, `each_child`, `compatible(s)`,
   `reg(i)` (decoded with the parent's `#address-cells` and `#size-cells`, 2 and 1 when
-  absent), `address_cells`, `size_cells`, `phandle`.
+  absent), `range(i)` (an entry of `ranges`: child address in the node's own cells, one
+  to three, a PCI phys.hi kept apart; parent address in the parent's; size in the
+  node's), `address_cells`, `size_cells`, `phandle`.
 - `property::cell(i)`, `number(i, n)` (one or two cells), `string()` (the first string,
   absent unless NUL-terminated), `has_string(s)` (a string list).
 

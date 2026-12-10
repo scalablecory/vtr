@@ -10,7 +10,7 @@ struct no_sink {};
 struct lines64 {
   [[nodiscard]] unsigned lines() const noexcept { return 64; }
   [[nodiscard]] machine::msi_message message_for(unsigned line) const noexcept {
-    return {0xfee00000, 48 + line};
+    return {vtr::dma_addr{0xfee00000}, 48 + line};
   }
   void set_sink(no_sink*) noexcept {}
 };

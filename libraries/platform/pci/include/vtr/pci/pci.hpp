@@ -5,6 +5,8 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <vtr/core/address.hpp>
 
 namespace vtr::pci {
 
@@ -32,13 +34,54 @@ namespace cap {
 inline constexpr std::uint8_t msi = 0x05, vendor = 0x09, msix = 0x11;
 }
 
+// A BAR's base is a PCI bus address (in I/O space for an I/O BAR): the CPU reaches it
+// through the host bridge's window (host_bridge::to_phys), not at the same number.
 struct bar {
-  std::uint64_t base = 0;
+  bus_addr base{};
   std::uint64_t size = 0;
   bool memory = false;
   bool is64 = false;
   bool prefetchable = false;
   [[nodiscard]] bool present() const noexcept { return size != 0; }
+};
+
+// The memory windows through which a host bridge forwards CPU physical addresses to PCI
+// bus addresses (devicetree `ranges`, ACPI _CRS), up to `max_windows`. A BAR range is
+// reachable only inside one window.
+class host_bridge {
+public:
+  using window = address_window<bus_addr, phys_addr>;
+  static constexpr std::size_t max_windows = 4;
+
+  // Bus address == physical address everywhere: a PC, QEMU's q35 and virt.
+  [[nodiscard]] static constexpr host_bridge identity() noexcept {
+    host_bridge b;
+    b.windows_[0] = window::identity();
+    b.count_ = 1;
+    return b;
+  }
+
+  // False (and nothing added) when the table is full or the window is empty.
+  constexpr bool add(window w) noexcept {
+    if (count_ == max_windows || w.size == 0)
+      return false;
+    windows_[count_++] = w;
+    return true;
+  }
+  [[nodiscard]] constexpr std::size_t windows() const noexcept { return count_; }
+
+  // Where the CPU reaches bus range [a, a + size); nothing if no one window holds it.
+  [[nodiscard]] constexpr std::optional<phys_addr> to_phys(bus_addr a,
+                                                           std::uint64_t size) const noexcept {
+    for (std::size_t i = 0; i < count_; ++i)
+      if (const auto p = windows_[i].translate(a, size))
+        return p;
+    return std::nullopt;
+  }
+
+private:
+  window windows_[max_windows]{};
+  std::size_t count_ = 0;
 };
 
 struct msix_info {
@@ -113,13 +156,13 @@ public:
         mask = (std::uint64_t{mask_hi} << 32) | mask_lo;
         base |= std::uint64_t{hi} << 32;
       }
-      b.base = base;
+      b.base = bus_addr{base};
       b.size = mask_lo == 0 && !b.is64 ? 0 : (~mask + 1);
     } else {
       write32(off, ~0u);
       std::uint32_t m = read32(off) & ~0x3u;
       write32(off, lo);
-      b.base = lo & ~0x3u;
+      b.base = bus_addr{lo & ~0x3u};
       b.size = m ? ((~m & 0xffffu) + 1) : 0;
     }
     write16(reg::command, saved_cmd);

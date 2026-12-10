@@ -15,7 +15,7 @@ platform is the composition root that calls it, and keeps its public names
   interrupt sink, MSI messages and self-IPIs (`apic_lines`), the idle source; `map_mmio`,
   `identity_dma`, `uncached_mmio`; PCI configuration through ports; RDSEED/RDRAND
   (`x86_rng`, `cpu_entropy`); the COM1 console (`print`, `format`, `serial_console`).
-  The machine services also satisfy the `machine` concepts (`dma_mapper`, `mmio_mapper`,
+  The machine services also satisfy the `machine` concepts (`dma_domain`, `mmio_mapper`,
   `interrupt_lines`, `console`).
 - `include/vtr/x86_64/cpu.hpp`: instruction wrappers (port I/O, MSRs, CPUID, `cli`/`sti`).
 - `include/vtr/x86_64/vectors.hpp`: interrupt vectors and the stub frame, shared with
@@ -44,8 +44,9 @@ pages inside memory already mapped write-back (the low GiBs, where OVMF's 32-bit
 starts), so MMIO does not rely on the firmware's MTRRs. Exhausting the pool panics. RAM is
 mapped up to `max_mapped_ram` (8 TiB) and no further (the composition gives out no memory
 above it); a map describing RAM up to 2^64 no longer wraps the count of GiBs to map. DMA is
-identity mapped and assumed cache-coherent (`identity_dma::coherent`; true for x86-64 with
-virtio under QEMU; recorded for the hardware phases). Interrupt handlers do no work beyond
+identity mapped and assumed cache-coherent (`identity_dma`, a `machine::linear_dma_domain`
+over `identity_memory`, decision 0039; true for x86-64 with virtio under QEMU; recorded for
+the hardware phases). MMIO is mapped by `phys_addr`. Interrupt handlers do no work beyond
 acknowledging and marking an `interrupt_source`; the idle source wakes the executor, which
 runs the handoff in task context. Nothing allocates.
 

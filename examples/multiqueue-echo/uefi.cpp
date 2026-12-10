@@ -190,7 +190,7 @@ int vtr::platform::app_main() noexcept {
     return 1;
   }
   pci::device<platform::config_access> pdev(cfg, dev.addr);
-  if (!transport.probe(pdev, platform::mmio{})) {
+  if (!transport.probe(pdev, platform::pci_bridge(), platform::mmio{})) {
     platform::print("virtio-net: no modern interface\n");
     return 1;
   }

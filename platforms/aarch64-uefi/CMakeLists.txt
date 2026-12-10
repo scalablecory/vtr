@@ -18,6 +18,11 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
   # Timeouts are the x86 ones; vtr_qemu_test triples them for TCG.
   vtr_qemu_test(NAME a64_boot_smoke_qemu IMAGE a64_boot_smoke TIMEOUT 60
     EXPECT "vtr: AArch64 UEFI platform .EL1." "vtr: counter [0-9]+ kHz" "boot smoke ok")
+  # Decision 0039: non-coherent DMA maintenance runs, windows refuse, PCI windows read.
+  vtr_uefi_image(NAME a64_dma_demo SOURCES demo/dma_demo.cpp DEPS aarch64-uefi)
+  vtr_qemu_test(NAME a64_dma_qemu IMAGE a64_dma_demo TIMEOUT 60
+    EXPECT "dma: maintenance over 4143 bytes, data intact" "dma: window refused 1; pci windows 2"
+           "dma demo ok")
   vtr_uefi_image(NAME a64_tick_demo SOURCES demo/tick_demo.cpp DEPS aarch64-uefi)
   vtr_qemu_test(NAME a64_tick_demo_qemu IMAGE a64_tick_demo TIMEOUT 60
     EXPECT "tick fast 5 at" "tick slow 2 at" "ticks done in" "boot: firmware"

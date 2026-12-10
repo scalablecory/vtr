@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `pci_bridge()`: the identity host bridge, for `virtio::pci_transport::probe` (decision
+  0039); `map_mmio` takes a `phys_addr`.
 - Several cores (decision 0037): `cores`, `this_core`, `this_core_id`,
   `interrupts_taken` and `start_cores(n, main)` (APIC ids from the MADT, the trampoline
   page found below 1 MiB at boot). An image that starts cores gets per-core coroutine

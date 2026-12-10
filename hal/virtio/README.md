@@ -3,7 +3,14 @@
 Status: preview (0.4.0). Decision 0020.
 
 Virtio 1.2 drivers, independent of any platform: they reach the device through the
-`virtio::transport` concept and map buffers through a `dma_mapper`.
+`virtio::transport` concept and map buffers through the device's `machine::dma_domain`
+([decision 0039](../../design/decisions/0039-typed-addresses-and-dma-domains.md)):
+each lease with the direction of its transfer, mapped when posted and unmapped when the
+device gives it back; the ring memory once at init, unmapped after the reset. A mapping
+the domain refuses is a counted resource failure (`net_stats::dma_map_failures`): a send
+fails with `no_buffer_space`, a receive buffer waits unposted until a later `poll()`,
+and init fails with `no_memory` if the rings are unreachable. `pci_transport::probe`
+translates BARs through a `pci::host_bridge` before mapping them.
 
 - `vtr/virtio/transport.hpp`: the transport concept, status and feature bits.
 - `vtr/virtio/pci_transport.hpp`: modern virtio-pci (vendor capabilities, MMIO common,
@@ -90,10 +97,13 @@ while the configuration generation changes (`config_read_attempts`, then
 awaiters and take no frames.
 
 ## Known hazards
-- **DMA coherency is assumed** (decision 0018). Rings and buffers are shared with the
-  device by ordinary stores and fences, which on x86-64 are compiler-only except one
-  full fence. A platform with non-coherent DMA needs cache maintenance the driver does
-  not do.
+- **DMA coherency is required** (decision 0018; `static_assert` on the domain's
+  `coherent`). Rings are shared with the device for as long as it runs, by ordinary
+  stores and fences; a non-coherent domain would clean and invalidate the buffers, but
+  the rings would need uncached memory, which nothing provides yet.
+- **Parked receive buffers wait for the next poll.** When every receive buffer is parked
+  (the domain refused them all), nothing interrupts: reception resumes at the next
+  `poll()`, which another event (a timer, a send) must bring.
 - **Little-endian CPUs only.** Ring fields are stored in native order (checked at compile
   time).
 - **A device that never resets is fatal at shutdown.** `init` fails cleanly, but at

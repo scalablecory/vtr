@@ -7,7 +7,8 @@ Footprint gate: `buffer_footprint`
 
 ## Public API
 - `vtr/buffer/lease.hpp`: `vtr::lease` (exclusive owned storage with active region,
-  headroom and tailroom; 40 bytes), `static_storage<N>`, `dma_mapper` hook.
+  headroom and tailroom; 40 bytes), `static_storage<N>`. Device addresses for a lease
+  are `machine::dma_domain`'s (decision 0039), not this library's.
 - `vtr/buffer/shared.hpp`: `share<Counter>(lease&&)`, `local_slice` / `shared_slice`
   (16 bytes), `local_count`, `atomic_count`.
 - `vtr/buffer/chain.hpp`: `chain<Slice, N>` (bounded segment list with find/copy/consume),

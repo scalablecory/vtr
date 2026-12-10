@@ -173,26 +173,44 @@ static_assert(io::blocking_event_source<idle_source>);
 // Ensures [phys, phys+size) is mapped as device memory (nGnRE, no-execute) and returns its
 // identity address; nullptr for a range overlapping RAM (mapping it twice with different
 // attributes is not allowed) or past what the page tables cover.
-volatile void* map_mmio(std::uint64_t phys, std::uint64_t size) noexcept;
+volatile void* map_mmio(phys_addr phys, std::uint64_t size) noexcept;
 struct device_mmio {
-  volatile void* operator()(std::uint64_t phys, std::uint64_t size) const noexcept {
+  volatile void* operator()(phys_addr phys, std::uint64_t size) const noexcept {
     return map_mmio(phys, size);
   }
 };
 static_assert(machine::mmio_mapper<device_mmio>);
-// Identity DMA. Assumes cache-coherent DMA: true for QEMU's virtio devices; recorded in
-// decision 0036 as a hardware assumption (a non-coherent SoC needs cache maintenance).
-struct identity_dma {
+
+// Data cache maintenance by virtual address over [p, p + n), to the point of coherency,
+// line by line (the line size from CTR_EL0), then DSB SY: `clean_dcache` writes dirty
+// lines back (DC CVAC), `clean_invalidate_dcache` writes back and drops them (DC CIVAC:
+// a plain invalidate could discard a dirty line's other bytes, outside the range).
+void clean_dcache(const void* p, std::size_t n) noexcept;
+void clean_invalidate_dcache(const void* p, std::size_t n) noexcept;
+
+// Memory as devices see it here (decision 0039): virtual is physical (the identity map).
+// `identity_memory` is coherent DMA, true for QEMU's virtio devices (decision 0036);
+// `noncoherent_memory` does the cache maintenance a non-coherent device needs.
+struct identity_memory {
   static constexpr bool coherent = true;
-  device_address map(const lease& l) noexcept {
-    return device_address{reinterpret_cast<std::uint64_t>(l.bytes().data())};
+  static phys_addr phys_of(const void* p) noexcept {
+    return phys_addr{reinterpret_cast<std::uintptr_t>(p)};
   }
-  void unmap(const lease&) noexcept {}
-  static std::uint64_t address_of(const void* p) noexcept {
-    return reinterpret_cast<std::uint64_t>(p);
+  static void clean(std::span<const std::byte>) noexcept {}
+  static void invalidate(std::span<const std::byte>) noexcept {}
+};
+struct noncoherent_memory {
+  static constexpr bool coherent = false;
+  static phys_addr phys_of(const void* p) noexcept { return identity_memory::phys_of(p); }
+  static void clean(std::span<const std::byte> s) noexcept { clean_dcache(s.data(), s.size()); }
+  static void invalidate(std::span<const std::byte> s) noexcept {
+    clean_invalidate_dcache(s.data(), s.size());
   }
 };
-static_assert(machine::dma_mapper<identity_dma>);
+using identity_dma = machine::linear_dma_domain<identity_memory>;
+using noncoherent_dma = machine::linear_dma_domain<noncoherent_memory>;
+static_assert(machine::dma_domain<identity_dma>);
+static_assert(machine::dma_domain<noncoherent_dma>);
 
 // --- power ---------------------------------------------------------------------------------
 // PSCI SYSTEM_OFF (0x84000008) through the conduit the description named; returns only

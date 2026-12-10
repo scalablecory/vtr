@@ -78,6 +78,10 @@ struct boot_info {
   unsigned memory_map_allocations = 0;
   unsigned cpus = 0;                     // CPU nodes in the device tree
   std::uint64_t ecam = 0, ecam_size = 0; // the PCIe host bridge's configuration window
+  // Its memory windows (`ranges`, 32- and 64-bit memory; I/O space is not used), and
+  // those past pci::host_bridge::max_windows, which are left out.
+  pci::host_bridge pci_bridge{};
+  unsigned pci_windows_ignored = 0;
   // Counter values (CNTVCT_EL0) at each stage.
   std::uint64_t counter_entry = 0, counter_exit_boot = 0, counter_ready = 0;
 };
@@ -100,6 +104,8 @@ using config_access = pci::ecam_access;
 // ECAM over the device tree's host bridge, mapped on first use; reads all ones (no
 // devices) if there is none or it cannot be mapped.
 config_access pci_config() noexcept;
+// Where BARs are seen by the CPU: the device tree's host bridge windows (decision 0039).
+inline const pci::host_bridge& pci_bridge() noexcept { return info().pci_bridge; }
 inline void disable_interrupts() noexcept { cpu::irq_disable(); }
 
 } // namespace vtr::platform

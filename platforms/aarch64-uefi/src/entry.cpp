@@ -43,6 +43,8 @@ struct description {
   aarch64::machine_description m;
   unsigned cpus = 0;
   std::uint64_t ecam = 0, ecam_size = 0;
+  pci::host_bridge bridge{};
+  unsigned windows_ignored = 0;
   const char* problem = nullptr;
 };
 description describe(const devicetree::blob& t) noexcept {
@@ -109,6 +111,19 @@ description describe(const devicetree::blob& t) noexcept {
       d.ecam = r->address;
       d.ecam_size = r->size;
     }
+    // Its memory windows (space code 2: 32-bit, 3: 64-bit; 1 is I/O, not used): BARs
+    // are translated through them (decision 0039). An entry that is empty or does not fit
+    // the table is left out and counted.
+    for (std::size_t i = 0;; ++i) {
+      const auto w = n.range(i);
+      if (!w)
+        break;
+      const unsigned space = (w->child_hi >> 24) & 3;
+      if (space < 2)
+        continue;
+      if (!d.bridge.add({bus_addr{w->child}, phys_addr{w->parent}, w->size}))
+        ++d.windows_ignored;
+    }
     return false;
   });
   if (const auto cpus = t.find_path("/cpus"))
@@ -159,7 +174,7 @@ config_access pci_config() noexcept {
     return {};
   const std::uint64_t size = b.ecam_size > (256ull << 20) ? (256ull << 20) : b.ecam_size;
   if (!detail::ecam_mapped) {
-    if (!map_mmio(b.ecam, size))
+    if (!map_mmio(phys_addr{b.ecam}, size))
       return {};
     detail::ecam_mapped = true;
   }
@@ -250,6 +265,8 @@ extern "C" std::uint64_t efi_main(void* image, vtr::uefi::system_table* st) {
   detail::boot.cpus = d.cpus;
   detail::boot.ecam = d.ecam;
   detail::boot.ecam_size = d.ecam_size;
+  detail::boot.pci_bridge = d.bridge;
+  detail::boot.pci_windows_ignored = d.windows_ignored;
   a64::init_counter();
 
   uefi::boot_firmware fw{st->boot, image};

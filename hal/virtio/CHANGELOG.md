@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Breaking (decision 0039): `net_device<T, Dma>` takes a `machine::dma_domain`. Leases
+  are mapped with a direction (to_device to send, from_device to receive) and the ring
+  memory once with `map_static`, unmapped after the reset. A map the domain refuses is
+  counted (`net_stats::dma_map_failures`): a send fails with `no_buffer_space` and keeps
+  its slot free, a receive buffer waits unposted until a later `poll()`, and init fails
+  with `no_memory` when the rings cannot be mapped. `pci_transport::probe(dev, bridge,
+  map)` translates each BAR range through the host bridge; one outside every window
+  counts as a map failure. `transport::setup_queue` and `set_msix` take `dma_addr`s.
+  Known hazards (README): DMA coherency is required (the rings need it, though leases
+  could now be cleaned and invalidated); parked receive buffers wait for the next poll.
 - Several queue pairs (decision 0037): `net_device<T, Dma, MaxPairs>` negotiates
   CTRL_VQ and MQ, sets the pair count through the control queue, and gives each core a
   `net_queue` (a packet device and event source) started from its own pool. The one-pair

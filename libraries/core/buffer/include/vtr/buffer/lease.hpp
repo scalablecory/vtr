@@ -140,18 +140,6 @@ private:
   std::uint32_t size_ = 0;
 };
 
-// Hook for device memory (implemented by drivers and platforms, not here): a mapper
-// translates a lease's storage to a device-visible address for the lifetime of a DMA
-// operation. Generic buffer ownership is independent of pinning and coherency.
-struct device_address {
-  std::uint64_t value;
-};
-template <class M>
-concept dma_mapper = requires(M& m, const lease& l) {
-  { m.map(l) } -> std::same_as<device_address>;
-  m.unmap(l);
-};
-
 // Fixed inline storage usable as a borrowed lease.
 template <std::size_t N, std::size_t Align = alignof(std::max_align_t)>
 struct static_storage {

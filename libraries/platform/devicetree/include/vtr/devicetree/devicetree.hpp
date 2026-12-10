@@ -148,6 +148,14 @@ struct reg_entry {
   std::uint64_t address = 0, size = 0;
 };
 
+// One entry of `ranges`: child [child, child + size) is parent [parent, parent + size).
+// A three-cell child address (PCI: phys.hi, phys.mid, phys.lo) puts its first cell in
+// `child_hi` (the PCI space code is bits 24-25) and the other two in `child`.
+struct range_entry {
+  std::uint32_t child_hi = 0;
+  std::uint64_t child = 0, parent = 0, size = 0;
+};
+
 // A node, with the address and size cell counts its parent gives it (for `reg`).
 class node {
 public:
@@ -215,6 +223,30 @@ public:
         return std::nullopt;
       e.size = *s;
     }
+    return e;
+  }
+  // The i-th entry of `ranges`: the child address in this node's #address-cells (1 to 3),
+  // the parent address in the parent's (1 or 2), the size in this node's #size-cells (1
+  // or 2). Nothing past the last entry, for cell counts outside those, or for an empty
+  // `ranges` (identity: no translation to read).
+  [[nodiscard]] std::optional<range_entry> range(std::size_t i) const noexcept {
+    const auto p = find("ranges");
+    if (!p)
+      return std::nullopt;
+    const unsigned cac = address_cells(), pac = parent_address_cells_, sc = size_cells();
+    if (cac == 0 || cac > 3 || pac == 0 || pac > 2 || sc == 0 || sc > 2)
+      return std::nullopt;
+    const std::size_t per = std::size_t{cac} + pac + sc;
+    if (i >= p->cells() / per)
+      return std::nullopt;
+    const std::size_t at = i * per;
+    range_entry e;
+    const unsigned low = cac == 3 ? 2 : cac;
+    if (cac == 3)
+      e.child_hi = *p->cell(at);
+    e.child = *p->number(at + cac - low, low);
+    e.parent = *p->number(at + cac, pac);
+    e.size = *p->number(at + cac + pac, sc);
     return e;
   }
   [[nodiscard]] bool compatible(std::string_view s) const noexcept {

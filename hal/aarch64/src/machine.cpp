@@ -254,7 +254,8 @@ bool map_ram(std::uint64_t start, std::uint64_t pages) noexcept {
   return detail::map().map(start, start + pages * 4096, {memory::normal, true, false});
 }
 
-volatile void* map_mmio(std::uint64_t phys, std::uint64_t size) noexcept {
+volatile void* map_mmio(phys_addr at, std::uint64_t size) noexcept {
+  const std::uint64_t phys = at.value;
   if (size == 0 || phys + size < phys || phys + size > identity_map::max_address)
     return nullptr;
   if (!detail::map_device(detail::page_down(phys), detail::page_up(phys + size)))
@@ -331,8 +332,9 @@ void set_interrupt_sink(exec::interrupt_source* sink) noexcept {
 msi_message msi_for_line(unsigned line) noexcept {
   const auto* b = detail::this_core_block();
   if (line >= msi_lines || line >= b->spi_count)
-    return {0, 0};
-  return {detail::desc.v2m + gic::v2m::setspi_ns, b->spi_first + line};
+    return {dma_addr{0}, 0};
+  // The GICv2m frame's doorbell, at the same address for devices (coherent identity).
+  return {dma_addr{detail::desc.v2m + gic::v2m::setspi_ns}, b->spi_first + line};
 }
 unsigned gic_lines::lines() const noexcept { return detail::this_core_block()->spi_count; }
 void self_interrupt(unsigned line) noexcept {

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `vtr/core/address.hpp` (decision 0039): `phys_addr`, `bus_addr` and `dma_addr`, one type
+  per address space with no conversion between them, `checked_end` for ranges that would
+  wrap, and `address_window<From, To>`, the one way across.
 - `vtr/core/printf.hpp`: the consoles' printf subset (`vprintf_to` over any char sink,
   `buffer_sink`), moved from hal/x86_64 so every machine backend shares it.
 

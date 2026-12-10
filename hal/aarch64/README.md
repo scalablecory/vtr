@@ -40,8 +40,11 @@ read-execute and rodata read-only, nothing at address 0. `map_mmio` maps device-
 pages on demand and returns nullptr for an empty, wrapping or out-of-range request, a
 range overlapping RAM, or an exhausted pool. The switch from the firmware's tables happens
 with the MMU briefly off, so no instruction is fetched under a half-written
-configuration. DMA is identity mapped and assumed cache-coherent (true for QEMU's virtio;
-recorded for phase 15). Interrupt handlers acknowledge, mask the timer or mark an
+configuration. DMA is identity mapped; `identity_dma` assumes cache-coherent devices (true
+for QEMU's virtio; recorded for phase 15), and `noncoherent_dma` does the cache
+maintenance a non-coherent device needs (decision 0039: DC CVAC before a device reads,
+DC CIVAC around its writes, DSB SY; `a64_dma_qemu` runs it, but TCG models no caches, so
+it is `partial: unverified on non-coherent hardware`). Interrupt handlers acknowledge, mask the timer or mark an
 `interrupt_source` line, and return; the executor does the work in task context. Nothing
 allocates.
 
@@ -78,7 +81,7 @@ a block at TPIDR_EL1, set on the boot core too.
 
 ## Not supported
 
-More than eight cores, a core stopping (PSCI CPU_OFF), the spin-table method, EL2 entry, GICv3 and the ITS, ACPI on Arm, non-coherent DMA, an IOMMU
+More than eight cores, a core stopping (PSCI CPU_OFF), the spin-table method, EL2 entry, GICv3 and the ITS, ACPI on Arm, non-coherent DMA for virtio's rings (uncached memory), an IOMMU
 (SMMU), big-endian, a 16 or 64 KiB granule, power management beyond SYSTEM_OFF.
 
 ## Verification

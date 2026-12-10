@@ -8,27 +8,61 @@
 
 #include <cstring>
 #include <deque>
+#include <map>
 #include <vector>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/machine/machine.hpp>
 #include <vtr/virtio/transport.hpp>
 #include <vtr/virtio/virtqueue.hpp>
 
 namespace vtr::virtio::testing {
 
+// A machine::dma_domain over host memory (device addresses are host pointers) that keeps
+// the books an IOMMU or bounce-buffer domain would: each mapping is a resource the driver
+// must give back with the direction it took it with.
 struct host_dma {
   static constexpr bool coherent = true;
-  // Live mappings: an IOMMU or bounce-buffer mapper holds a resource per mapping, so a
-  // driver must unmap each one when the device is done with it.
-  long live = 0;
-  device_address map(const lease& l) noexcept {
+  using direction = machine::dma_direction;
+
+  long live = 0;        // lease mappings held now
+  long live_static = 0; // map_static regions held now
+  long capacity = -1;   // lease mappings available (-1: unlimited); past it: exhausted
+  long refused = 0;     // maps refused (exhausted)
+  long mismatched = 0;  // unmaps of an unmapped lease, or with another direction
+  std::map<const std::byte*, direction> held;
+
+  static dma_addr address_of(const void* p) noexcept {
+    return dma_addr{reinterpret_cast<std::uintptr_t>(p)};
+  }
+  std::expected<dma_addr, machine::dma_error> map(const lease& l, direction d) noexcept {
+    if (capacity >= 0 && live >= capacity) {
+      ++refused;
+      return std::unexpected(machine::dma_error::exhausted);
+    }
+    const auto r = machine::dma_range(l);
+    if (!held.emplace(r.data(), d).second)
+      ++mismatched; // mapped twice without an unmap
     ++live;
-    return {reinterpret_cast<std::uint64_t>(l.bytes().data())};
+    return address_of(r.data());
   }
-  void unmap(const lease&) noexcept { --live; }
-  static std::uint64_t address_of(const void* p) noexcept {
-    return reinterpret_cast<std::uint64_t>(p);
+  void unmap(const lease& l, direction d) noexcept {
+    const auto it = held.find(machine::dma_range(l).data());
+    if (it == held.end() || it->second != d)
+      ++mismatched;
+    if (it != held.end())
+      held.erase(it);
+    --live;
   }
+  bool refuse_static = false; // memory outside the device's reach
+  std::expected<dma_addr, machine::dma_error> map_static(std::span<const std::byte> s) noexcept {
+    if (refuse_static)
+      return std::unexpected(machine::dma_error::unaddressable);
+    ++live_static;
+    return address_of(s.data());
+  }
+  void unmap_static(std::span<const std::byte>) noexcept { --live_static; }
 };
+static_assert(machine::dma_domain<host_dma>);
 
 class sim_net_device {
 public:
@@ -105,8 +139,9 @@ public:
       return o_.queue_max;
     return q == control_index() && o_.pairs > 1 ? 64 : 0;
   }
-  bool setup_queue(std::uint16_t q, std::uint16_t size, std::uint64_t d, std::uint64_t a,
-                   std::uint64_t u, std::uint16_t vector) noexcept {
+  bool setup_queue(std::uint16_t q, std::uint16_t size, dma_addr da, dma_addr aa, dma_addr ua,
+                   std::uint16_t vector) noexcept {
+    const std::uint64_t d = da.value, a = aa.value, u = ua.value;
     if (q >= queue_count || queue_max(q) == 0) {
       violation("a queue the device does not have was set up (4.1.4.3)");
       return false;
