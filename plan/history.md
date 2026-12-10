@@ -221,3 +221,8 @@ Moved from `PLAN.md`'s status table on 2026-12-09:
   0036; NEON scans; multicore with a queue pair per core on both architectures, decision
   0037; the Cortex-M33 constrained profile, decision 0038; typed addresses and DMA
   domains, decision 0039; the final review's open findings carried to phase 9).
+- 2026-12-10: the ad-hoc branch `rp2350-riscv` merged into main as 0258e7f at the
+  owner's request. It adds the RV32 constrained profile for the RP2350's Hazard3 cores:
+  `qemu-riscv32`, `hal/riscv`, `platforms/riscv32-virt`, and decision 0041 (proposed).
+  Its open items (review, external interrupts) are in phase 9. Phase 15's RP2350 item
+  now covers both kinds of core.

@@ -1,6 +1,6 @@
 # rp2350-riscv: the RP2350's RISC-V cores
 
-- Status: active
+- Status: merged (0258e7f)
 - Started: 2026-12-10, from e1a04a9
 - Worktree: ~/.worktrees/vtr/rp2350-riscv
 
@@ -79,3 +79,4 @@ None.
   idle waits. The Cortex-M demo it was copied from has the same gap (carried below).
 - Carried for the owner at merge: `platforms/mps2-an505`'s demo does not check that the
   idle wait sleeps (the check `rv_constrained_qemu` added).
+- 2026-12-10: merged as 0258e7f (tools/adhoc.py close).

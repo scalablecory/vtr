@@ -55,7 +55,7 @@ the owner's statement of scope; an ad-hoc branch is a proposal to it.
 | [review-s4-s6](review-s4-s6.md) | 2026-12-09 | merged (72b0ef8) | Code review and review of sessions S4 to S6: findings, tool and rule fixes, plan cleanup |
 | [color](color.md) | 2026-12-09 | merged (c088888) | A typed, freestanding color library (spaces as compile-time tags, planned conversions, explicit adaptation, gamut mapping and quantization) and the `media` area |
 | [coro-alloc](coro-alloc.md) | 2026-12-09 | merged (dad1be4) | Allocator family (pages, arenas, bucketed and single-instance pools, std/pmr adapters) and coroutine frames from any of them |
-| [rp2350-riscv](rp2350-riscv.md) | 2026-12-10 | active | The RP2350's Hazard3 RISC-V cores as a supported target: an RV32 constrained profile on QEMU first, the chip in phase 15 |
+| [rp2350-riscv](rp2350-riscv.md) | 2026-12-10 | merged (0258e7f) | The RP2350's Hazard3 RISC-V cores as a supported target: an RV32 constrained profile on QEMU first, the chip in phase 15 |
 
 ## Template
 

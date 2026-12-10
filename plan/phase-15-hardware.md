@@ -45,7 +45,11 @@ Decisions to close: device firmware.
       - IST stacks and page permissions;
       - every memory region of a real firmware map.
 - [ ] NUMA tuning on a large server.
-- [ ] RP2350: the phase 8 constrained profile on the real chip, plus GPIO.
+- [ ] RP2350: the phase 8 constrained profile on the real chip, plus GPIO. Both halves:
+      the Cortex-M33 cores (`qemu-cortex-m`, decision 0038) and the Hazard3 RISC-V cores
+      (`qemu-riscv32`, decision 0041, from the `rp2350-riscv` branch merged 2026-12-10).
+      For the RISC-V half, the assumptions QEMU cannot model are listed in
+      `hal/riscv/README.md` (Xh3irq, the SIO's `mtime`).
 - [ ] ESP32 family bring-up. Espressif's QEMU fork models some ESP32 parts. Evaluating it
       as a development tool (a decision record) comes before this item, so the portable
       part can run in emulation first.
