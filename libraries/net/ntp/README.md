@@ -2,7 +2,9 @@
 
 Status: experimental (0.1.0).
 
-SNTP (RFC 4330 behaviour over the NTPv4 wire format of RFC 5905) in `vtr/ntp/ntp.hpp`:
+SNTP (RFC 4330 behaviour over the NTPv4 wire format of RFC 5905) in `vtr/ntp/ntp.hpp`,
+which includes `packet.hpp` (timestamps, the header codec), `client.hpp` and
+`server.hpp` (a composition may include only the one it needs):
 the 48-byte header codec, a client and a server, generic over any `io::datagram_socket`,
 any `io::timer_service` and a TAI clock the composition provides (`tai_now()`). Time is
 `timebase`'s (decision 0032): TAI as an exact Q64.64 `timebase::instant`, converted to NTP's
