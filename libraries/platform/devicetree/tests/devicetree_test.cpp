@@ -301,6 +301,20 @@ TEST_CASE("devicetree: ranges entries with their own and their parent's cell cou
   CHECK(!b->root().range(0).has_value()); // no ranges at all
 }
 
+// M3 review M3A-2: in a 32-bit size_t a property length from 0xfffffffd up padded to 0, so
+// parse accepted it and its value span ran ~4 GiB past the blob. The check is generic over
+// the size type, so the 32-bit case runs here.
+TEST_CASE("devicetree: a property length near 2^32 does not fit, whatever size_t is") {
+  using vtr::devicetree::detail::value_fits;
+  for (std::uint32_t len : {0xfffffffcu, 0xfffffffdu, 0xfffffffeu, 0xffffffffu}) {
+    CHECK(!value_fits(len, std::uint32_t{64}));
+    CHECK(!value_fits(len, std::size_t{64}));
+  }
+  CHECK(value_fits(5, std::uint32_t{8})); // padded to 8
+  CHECK(!value_fits(5, std::uint32_t{7}));
+  CHECK(value_fits(0, std::uint32_t{0}));
+}
+
 TEST_CASE("devicetree: string properties must be terminated; lists are searched whole") {
   builder t;
   t.begin("").prop("bad", "abc", 3).prop_strings("list", std::string_view("a\0bb\0ccc", 8)).end();

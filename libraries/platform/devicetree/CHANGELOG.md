@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A property length from 0xfffffffd up is refused where `size_t` is 32 bits: its padded
+  length wrapped to 0, so parse accepted it and the accessors read ~4 GiB past the blob
+  (M3 review M3A-2). The check (`detail::value_fits`) is computed in 64 bits and tested
+  with a 32-bit size type on the host.
 - `node::range(i)`: the entries of `ranges` (child addresses of one to three cells, a PCI
   phys.hi kept apart), fuzzed with the rest; the AArch64 platform reads the PCI host's
   windows with it (decision 0039).

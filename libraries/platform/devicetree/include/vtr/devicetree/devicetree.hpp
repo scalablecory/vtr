@@ -66,6 +66,15 @@ constexpr std::uint32_t be32(const std::byte* p) noexcept {
 }
 constexpr std::size_t pad4(std::size_t n) noexcept { return (n + 3) & ~std::size_t{3}; }
 
+// Whether a property value of `len` bytes, padded to 4, fits in `room` bytes. Computed in
+// 64 bits whatever `Size` is: in a 32-bit size_t, pad4 of a length from 0xfffffffd up wraps
+// to 0 and the check passed, leaving a ~4 GiB value span (M3 review M3A-2). Generic over
+// the size type so the 32-bit case is tested on a 64-bit host.
+template <class Size>
+constexpr bool value_fits(std::uint32_t len, Size room) noexcept {
+  return ((std::uint64_t{len} + 3) & ~std::uint64_t{3}) <= std::uint64_t{room};
+}
+
 struct token {
   std::uint32_t kind = 0;
   std::size_t next = 0;             // offset of the following token
@@ -421,7 +430,7 @@ private:
         if (depth == 0 || off + 12 > n)
           return std::unexpected(error::bad_token);
         const std::uint32_t len = be32(st.data() + off + 4), nameoff = be32(st.data() + off + 8);
-        if (pad4(len) > n - off - 12)
+        if (!detail::value_fits(len, n - off - 12))
           return std::unexpected(error::bad_token);
         if (nameoff >= strs.size() || strs.substr(nameoff).find('\0') == std::string_view::npos)
           return std::unexpected(error::bad_name);
