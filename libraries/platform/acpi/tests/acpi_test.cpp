@@ -143,6 +143,52 @@ TEST_CASE("acpi: enabled processors are enumerated with their APIC ids") {
   CHECK(ids == (std::vector<std::uint32_t>{0, 300}));
 }
 
+// M3 review M3A-5: an id listed twice (LAPIC and x2APIC entries, or a repeated entry) is
+// one core; the boot core's id leads and is not repeated either.
+TEST_CASE("acpi: processor_ids lists each enabled id once, the boot core's first") {
+  put(0x10, "RSD PTR ", 8);
+  put<std::uint8_t>(0x10 + 15, 2);
+  put<std::uint32_t>(0x10 + 20, 36);
+  put<std::uint64_t>(0x10 + 24, 0x100);
+  fix_checksum(0x10, 20, 8);
+  fix_checksum(0x10, 36, 32);
+  header(0x100, "XSDT", 36 + 8);
+  put<std::uint64_t>(0x100 + 36, 0x300);
+  fix_checksum(0x100, 44, 9);
+  const std::uint32_t len = 44 + 8 * 4 + 16 * 2;
+  header(0x300, "APIC", len);
+  std::size_t e = 0x300 + 44;
+  auto lapic = [&](std::uint8_t id) {
+    put<std::uint8_t>(e, 0);
+    put<std::uint8_t>(e + 1, 8);
+    put<std::uint8_t>(e + 3, id);
+    put<std::uint32_t>(e + 4, 1);
+    e += 8;
+  };
+  auto x2apic = [&](std::uint32_t id) {
+    put<std::uint8_t>(e, 9);
+    put<std::uint8_t>(e + 1, 16);
+    put<std::uint32_t>(e + 4, id);
+    put<std::uint32_t>(e + 8, 1);
+    e += 16;
+  };
+  lapic(1);
+  lapic(2);
+  x2apic(2); // core 2 again
+  lapic(0);  // the boot core, not first in the table
+  lapic(2);  // and again
+  x2apic(3);
+  fix_checksum(0x300, len, 9);
+  acpi::tables t;
+  REQUIRE(t.init(0x10, &translate));
+  std::uint32_t out[8] = {};
+  REQUIRE(t.processor_ids(out, 0) == 4u);
+  CHECK(std::vector<std::uint32_t>(out, out + 4) == (std::vector<std::uint32_t>{0, 1, 2, 3}));
+  std::uint32_t two[2] = {};
+  CHECK_EQ(t.processor_ids(two, 0), 2u); // stops when full
+  CHECK_EQ(two[1], 1u);
+}
+
 TEST_CASE("acpi: an RSDP length past mapped memory is rejected, not read") {
   std::fill(mem.begin(), mem.end(), std::byte{0});
   const std::size_t at = mem.size() - 40; // the 36-byte RSDP fits; its claimed length does not

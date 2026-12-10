@@ -70,7 +70,17 @@
         M3A-7 the tests the report lists that pass without their behaviour; M3A-8 an
         AArch64 secondary's exception-stack overflow loops; M3A-9 started cores' stacks
         not identity mapped while DMA assumes they are; M3A-10 dropped interrupts not
-        counted; M3A-11 register types that misstate the hardware.
+        counted; M3A-11 register types that misstate the hardware. Done 2026-12-10:
+        M3A-4 (each started x86 core has its own start word, waiting → answered → go or
+        waiting → abandoned, so a late answer halts; checked by `smp_qemu` and
+        `smp_short_qemu`; untested: a late answer cannot be produced under KVM), M3A-5
+        (`acpi::tables::processor_ids`, "processor_ids lists each enabled id once"), M3A-8
+        (the first SP_EL1 exception restarts the exception stack: `a64_handler_stack_qemu`),
+        M3A-9 (`identity_dma` and `noncoherent_dma` stop at `stack_window`: `a64_dma_qemu`;
+        the walk-split half is with M3A-7), M3A-10 (`gic::take_pending` counts foreign
+        SPIs: "take_pending sorts timer, own lines and foreign SPIs"), M3A-11 (`get` refused
+        on a read-clear register, `regs_refused_9`; GICC_IAR is `rc`, the CMSDK timer's
+        INTSTATUS `w1c`).
       - Time and numerics (`plan/reviews/2026-12-09-m3-time.md`): M3T-4 a receiver that
         labels every edge a second late gets one accepted after ~1.1e4 s; M3T-5 the
         flicker-PM EDF untested and up to 2x from SP 1065 at large m; M3T-6 to M3T-9 the

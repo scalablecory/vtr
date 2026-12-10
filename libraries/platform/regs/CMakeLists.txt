@@ -9,7 +9,7 @@ vtr_example(NAME regs_example SOURCES examples/regs_example.cpp DEPS regs RUN FO
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   # An operation a register's access does not allow must not compile (case 0, every
   # allowed operation, must). The diagnostic is the compiler's: a missing overload.
-  foreach(n 0 1 2 3 4 5 6 7 8)
+  foreach(n 0 1 2 3 4 5 6 7 8 9)
     add_test(NAME regs_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} -I${CMAKE_CURRENT_SOURCE_DIR}/include
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/regs_refused.cpp)

@@ -266,12 +266,14 @@ public:
     bus_.template write<typename R::type>(R::offset, v.raw());
   }
 
-  // One field. get needs a readable field in a register whose read has no side effect;
-  // set needs a read-write field (it modifies the register, or writes it whole when the
-  // field fills it).
+  // One field. get needs a readable field in a register whose read has no side effect
+  // (neither the register nor any field it lists is read-to-clear: the read would consume
+  // the other field's event, M3 review M3A-11); set needs a read-write field (it modifies
+  // the register, or writes it whole when the field fills it).
   template <class Fd>
     requires(readable(Fd::reg_type::mode) && Fd::reg_type::mode != access::rc &&
-             readable(Fd::mode) && Fd::mode != access::rc)
+             !detail::has_read_clear<typename Fd::reg_type>() && readable(Fd::mode) &&
+             Fd::mode != access::rc)
   typename Fd::value_type get() noexcept {
     return Fd::decode(bus_.template read<typename Fd::raw>(Fd::reg_type::offset));
   }

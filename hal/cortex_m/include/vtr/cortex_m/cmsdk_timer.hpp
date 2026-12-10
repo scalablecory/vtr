@@ -14,7 +14,7 @@ using interrupt_enable = regs::field<ctrl, 3, 1>;
 struct current : regs::reg<0x004, std::uint32_t, regs::access::rw> {}; // VALUE
 struct reload : regs::reg<0x008, std::uint32_t, regs::access::rw> {};
 // Read: the interrupt is pending; write 1: clear it.
-struct intstatus : regs::reg<0x00c, std::uint32_t, regs::access::rw> {};
+struct intstatus : regs::reg<0x00c, std::uint32_t, regs::access::w1c> {};
 using pending = regs::field<intstatus, 0, 1>;
 
 template <regs::bus B>
@@ -38,7 +38,7 @@ public:
   }
   [[nodiscard]] std::uint32_t count() noexcept { return r_.template read<current>().raw(); }
   [[nodiscard]] bool passed_zero() noexcept { return r_.template get<pending>() != 0; }
-  void clear() noexcept { r_.template write<intstatus>(1); }
+  void clear() noexcept { r_.template clear<pending>(); }
 
 private:
   regs::block<B> r_;

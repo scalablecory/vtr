@@ -129,27 +129,17 @@ bool map_device(std::uint64_t start, std::uint64_t end) noexcept {
 
 void handle_irq() noexcept {
   core_block* const b = this_core_block(); // the core the interrupt was routed to
-  for (int n = 0; n < 32; ++n) {
-    const std::uint32_t iar = gicp->acknowledge();
-    const std::uint32_t id = iar & 0x3ff;
-    if (id >= 1020) {
-      if (n == 0)
-        ++b->counts.spurious;
-      return;
-    }
-    if (id == desc.timer_ppi) {
-      // The wakeup is the point; the run loop fires the timers. Masking deasserts the
-      // level-sensitive line until the next wait arms it again.
-      cpu::timer_control(cpu::timer_enable | cpu::timer_imask);
-      ++b->counts.timer;
-    } else if (id >= b->spi_first && id - b->spi_first < b->spi_count) {
-      ++b->counts.device;
-      if (b->pending_word)
-        __atomic_fetch_or(b->pending_word, std::uint64_t{1} << (id - b->spi_first),
-                          __ATOMIC_RELEASE);
-    }
-    gicp->end(iar);
-  }
+  gic::take_pending(
+      *gicp, desc.timer_ppi, b->spi_first, b->spi_count, b->counts,
+      [] {
+        // The wakeup is the point; the run loop fires the timers. Masking deasserts the
+        // level-sensitive line until the next wait arms it again.
+        cpu::timer_control(cpu::timer_enable | cpu::timer_imask);
+      },
+      [b](std::uint32_t line) {
+        if (b->pending_word)
+          __atomic_fetch_or(b->pending_word, std::uint64_t{1} << line, __ATOMIC_RELEASE);
+      });
 }
 } // namespace
 
@@ -320,6 +310,9 @@ void run_on_main_stack(void (*fn)(void*), void* arg) noexcept {
       reinterpret_cast<std::uint64_t>(detail::main_stack + sizeof detail::main_stack);
   const auto exc_top =
       reinterpret_cast<std::uint64_t>(detail::exception_stack + sizeof detail::exception_stack);
+  // Before this, SP_EL1 is the firmware's stack and exceptions on it (the semihosting
+  // probe) return: only from here is one taken on SP_EL1 fatal.
+  detail::boot.fatal_top = exc_top;
   detail::vtr_a64_switch_stacks(fn, arg, main_top, exc_top);
 }
 

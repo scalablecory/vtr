@@ -41,6 +41,8 @@ void f(block<mmio_bus<>>& b) {
   b.modify<mixed>([](value<mixed>&) {});
 #elif VTR_CASE == 8 // clear of a field that is not W1C
   b.clear<ctrl::enable>();
+#elif VTR_CASE == 9 // get of a plain field beside a read-to-clear one: the read consumes it
+  (void)b.get<mixed::go>();
 #else               // the control: every allowed operation compiles
   b.modify<ctrl>([](value<ctrl>& v) { v.set<ctrl::enable>(1u); });
   b.set<ctrl::enable>(1u);

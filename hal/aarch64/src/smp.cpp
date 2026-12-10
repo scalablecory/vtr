@@ -173,6 +173,7 @@ unsigned start_cores(const core_spec* cores, unsigned count, core_entry entry, v
     s->block.mpidr = cores[i].mpidr;
     s->block.stack_guard = w;
     s->block.stack_bytes = main_stack_bytes;
+    s->block.fatal_top = s->exception_top;
     s->block.spi_first = boot_core().spi_first + next * share;
     s->block.spi_count = share;
     s->entry = entry;

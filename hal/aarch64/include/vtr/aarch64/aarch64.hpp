@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <string_view>
 #include <vtr/aarch64/cpu.hpp>
+#include <vtr/aarch64/gicv2.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/exec/interrupt.hpp>
@@ -155,9 +156,8 @@ static_assert(machine::interrupt_lines<gic_lines, exec::interrupt_source>);
 void self_interrupt(unsigned line) noexcept;
 // Interrupts this core has taken. The sink, lines, messages and idle wait here are this
 // core's too: each core sets its own sink.
-struct interrupt_counts {
-  std::uint64_t timer = 0, device = 0, spurious = 0;
-};
+// `foreign`: SPIs outside this core's share, ended with no effect (gic::taken).
+using interrupt_counts = gic::taken;
 interrupt_counts interrupts_taken() noexcept;
 
 // The blocking event source for the run loop: arms the virtual timer at the deadline and
@@ -207,8 +207,17 @@ struct noncoherent_memory {
     clean_invalidate_dcache(s.data(), s.size());
   }
 };
-using identity_dma = machine::linear_dma_domain<identity_memory>;
-using noncoherent_dma = machine::linear_dma_domain<noncoherent_memory>;
+// Only addresses below stack_window are identity mapped: a started core's stacks are
+// mapped again above it, where a pointer is not a physical address, so a buffer there is
+// refused as unaddressable rather than given to a device (M3 review M3A-9).
+inline constexpr machine::linear_dma_domain<identity_memory>::window identity_window{
+    phys_addr{0}, dma_addr{0}, stack_window};
+struct identity_dma : machine::linear_dma_domain<identity_memory> {
+  constexpr identity_dma() noexcept : linear_dma_domain(identity_window) {}
+};
+struct noncoherent_dma : machine::linear_dma_domain<noncoherent_memory> {
+  constexpr noncoherent_dma() noexcept : linear_dma_domain(identity_window) {}
+};
 static_assert(machine::dma_domain<identity_dma>);
 static_assert(machine::dma_domain<noncoherent_dma>);
 

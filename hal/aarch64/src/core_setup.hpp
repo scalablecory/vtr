@@ -23,7 +23,14 @@ struct core_block {
   std::uint32_t index = 0;     // 0 for the boot core
   std::uint32_t spi_first = 0; // this core's v2m SPIs: its interrupt lines
   std::uint32_t spi_count = 0;
+  // The top of this core's exception stack, until the first exception taken on SP_EL1
+  // (always fatal: handlers run with exceptions masked): that entry restarts SP_EL1 here
+  // and clears it. An exhausted exception stack would otherwise fault again on the entry
+  // frame, forever (M3 review M3A-8); the handler's frames below are abandoned, since
+  // fatal() never returns. Read by the vectors (vectors.cpp) at a fixed offset.
+  std::uint64_t fatal_top = 0;
 };
+inline constexpr std::size_t core_block_fatal_top = 80; // vectors.cpp asserts it
 inline core_block* this_core_block() noexcept {
   return reinterpret_cast<core_block*>(VTR_AARCH64_MRS("tpidr_el1"));
 }

@@ -2,7 +2,7 @@
 // bad instruction, which must end in a diagnosis, a panic and a failure exit. VTR_FAULT
 // selects it: 1 reads through a null pointer, 2 writes to the image's text, 3 executes
 // .data, 4 overflows the main stack into its guard page, 5 executes an undefined
-// instruction.
+// instruction, 6 faults on SP_EL1 with the exception stack exhausted.
 #include <cstdint>
 #include <vtr/platform/platform.hpp>
 
@@ -41,7 +41,18 @@ int vtr::platform::app_main() noexcept {
   platform::print("about to execute an undefined instruction\n");
   asm volatile(".inst 0x00000000"); // UDF #0
   return 0;
+#elif VTR_FAULT == 6
+  // An exception handler that exhausted its stack (M3 review M3A-8): on SP_EL1 at the
+  // top of page 0 (unmapped), so the entry frame itself faults. Without the vectors'
+  // restart at the exception stack's top this faults again forever: a hang, not a report.
+  platform::print("about to fault on an exhausted exception stack\n");
+  asm volatile("msr spsel, #1\n"
+               "mov x9, #4096\n"
+               "mov sp, x9\n"
+               ".inst 0x00000000" ::
+                   : "x9", "memory");
+  return 0;
 #else
-#error "VTR_FAULT must be 1 to 5"
+#error "VTR_FAULT must be 1 to 6"
 #endif
 }

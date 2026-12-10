@@ -36,7 +36,14 @@ int vtr::platform::app_main() noexcept {
   // A 32-bit device below this RAM (QEMU virt's starts at 1 GiB): a window of 1 GiB.
   machine::linear_dma_domain<aarch64::identity_memory> low{
       {phys_addr{0}, dma_addr{0}, std::uint64_t{1} << 30}};
-  const bool refused = !low.map(l, dir::to_device).has_value();
+  // A buffer in the started cores' stack window is not identity mapped (M3A-9): refused.
+  lease win = lease::borrow(
+      {reinterpret_cast<std::byte*>(aarch64::stack_window + 2 * 4096 + 64), std::size_t{128}});
+  win.commit(128);
+  aarch64::identity_dma id;
+  const bool refused =
+      !low.map(l, dir::to_device).has_value() && !id.map(win, dir::to_device).has_value() &&
+      !d.map(win, dir::to_device).has_value() && id.map(l, dir::to_device).has_value();
   const auto& bridge = platform::pci_bridge();
   print("dma: window refused %d; pci windows %u (ignored %u)\n", refused,
         static_cast<unsigned>(bridge.windows()), platform::info().pci_windows_ignored);

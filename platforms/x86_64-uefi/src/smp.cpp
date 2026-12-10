@@ -6,20 +6,14 @@
 
 namespace vtr::platform {
 namespace {
-// The enabled processors' APIC ids, the boot core's first, at most max_cores.
+// The enabled processors' distinct APIC ids, the boot core's first, at most max_cores.
 unsigned processor_ids(std::uint32_t (&ids)[max_cores]) noexcept {
   ids[0] = x86_64::this_apic_id();
-  unsigned n = 1;
   acpi::tables t;
   // A single-core build (VTR_MAX_CORES 1) reads no MADT: there is room for no other id.
   if (max_cores == 1 || !info().rsdp || !t.init(info().rsdp))
-    return n;
-  t.for_each_processor([&](std::uint32_t id) {
-    if (id != ids[0])
-      ids[n++] = id;
-    return n < max_cores;
-  });
-  return n;
+    return 1;
+  return t.processor_ids(ids, ids[0]);
 }
 
 void enter(unsigned index, void* arg) noexcept { reinterpret_cast<core_main>(arg)(index); }

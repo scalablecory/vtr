@@ -116,13 +116,16 @@ struct ap_state {
   void* arg;
   std::uint64_t pat;
   std::uint64_t trampoline;
+  // The start handshake, this core's own (M3 review M3A-4: one shared "last answered"
+  // index let a core that answered late be taken for the next one). The core moves it
+  // from waiting to answered and waits for go; the boot core moves waiting to abandoned
+  // when it gives up, or answered to go. Exactly one of the two moves from waiting wins.
+  std::atomic<std::uint32_t> start{0};
 };
+enum : std::uint32_t { start_waiting = 0, start_answered = 1, start_go = 2, start_abandoned = 3 };
 constexpr std::size_t stack_offset = 4096, ist_offset = stack_offset + main_stack_bytes,
                       state_offset = ist_offset + 3 * ist_bytes;
 static_assert(sizeof(ap_state) <= 4096 && state_offset + 4096 == core_memory_bytes);
-
-// The index of the last core that reached vtr_ap_main.
-std::atomic<unsigned> answered{0};
 
 constexpr std::uint32_t ia32_pat = 0x277, x2apic_icr = 0x830;
 
@@ -139,15 +142,25 @@ void delay_us(std::uint64_t us) noexcept {
     cpu::pause();
 }
 
-// Waits up to `us` microseconds for core `index` to answer.
-bool await_answer(unsigned index, std::uint64_t us) noexcept {
+// Waits up to `us` microseconds for the core of `s` to answer.
+bool await_answer(const ap_state& s, std::uint64_t us) noexcept {
   const auto until = tsc_clock{}.now().ns + static_cast<std::int64_t>(us * 1000);
   do {
-    if (answered.load(std::memory_order_acquire) == index)
+    if (s.start.load(std::memory_order_acquire) == start_answered)
       return true;
     cpu::pause();
   } while (tsc_clock{}.now().ns < until);
-  return answered.load(std::memory_order_acquire) == index;
+  return s.start.load(std::memory_order_acquire) == start_answered;
+}
+
+// After the waits: the core runs (go) if it answered, else it is abandoned before it can,
+// so a late answer finds it abandoned and halts. True if the core runs.
+bool decide(ap_state& s) noexcept {
+  std::uint32_t expected = start_waiting;
+  if (s.start.compare_exchange_strong(expected, start_abandoned, std::memory_order_acq_rel))
+    return false;
+  s.start.store(start_go, std::memory_order_release); // it answered (now or before)
+  return true;
 }
 
 std::uint64_t read_cr(int n) noexcept {
@@ -174,7 +187,13 @@ extern "C" [[noreturn]] void vtr_ap_main(ap_state* s) noexcept {
   // The boot core makes the trampoline page no-execute again after the last start: drop
   // this core's translation of it, so that change needs no shootdown.
   asm volatile("invlpg (%0)" ::"r"(s->trampoline) : "memory");
-  answered.store(s->block.index, std::memory_order_release);
+  std::uint32_t expected = start_waiting;
+  if (!s->start.compare_exchange_strong(expected, start_answered, std::memory_order_acq_rel)) {
+    for (;;) // abandoned: the boot core gave up on this core and is sending INIT
+      asm volatile("cli; hlt");
+  }
+  while (s->start.load(std::memory_order_acquire) != start_go)
+    cpu::pause();
   cpu::sti();
   s->entry(s->block.index, s->arg);
   cpu::cli();
@@ -258,12 +277,11 @@ unsigned start_cores(std::uint64_t trampoline, const core_spec* cores, unsigned 
     send_ipi(id, 0x4500); // INIT, assert
     delay_us(10'000);
     send_ipi(id, sipi);
-    bool ok = await_answer(next, 1000);
-    if (!ok) {
+    if (!await_answer(*s, 1000)) {
       send_ipi(id, sipi);
-      ok = await_answer(next, 100'000);
+      (void)await_answer(*s, 100'000);
     }
-    if (ok) {
+    if (decide(*s)) {
       other_cores_started = true;
       ++next;
     } else {

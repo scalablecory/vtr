@@ -58,8 +58,14 @@ syndrome and the registers, then panics.
 
 ## Known hazards
 
-- The exception stack has no guard page: a fault inside the exception path that recurses
-  corrupts `.bss`. The handlers only print and panic.
+- The boot core's exception stack has no guard page: a handler that overflows it
+  corrupts `.bss` before it faults. The first exception taken on SP_EL1 (always fatal)
+  restarts that stack at its top, so a handler that exhausted its stack (a started core's
+  stack has a guard below it) still reaches the report (`a64_handler_stack_qemu`) instead
+  of faulting again forever.
+- `identity_dma` and `noncoherent_dma` translate only addresses below `stack_window`: a
+  buffer on a started core's stack is refused as unaddressable (`a64_dma_qemu`).
+- An SPI outside the core's share is ended and counted (`interrupt_counts::foreign`).
 - Without FEAT_RNG `cpu_entropy` fails and a composition stops at start-up (no fallback
   to virtio-rng or EFI_RNG_PROTOCOL yet; decision 0036's open items).
 - Several cores (decision 0037): `map_mmio` and the memory provider are not

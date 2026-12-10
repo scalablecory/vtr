@@ -272,6 +272,32 @@ TEST_CASE("aarch64 gicv2: enable, edge configuration, pending, acknowledge and e
   CHECK_EQ(g.eois[0], 40u);
 }
 
+// M3 review M3A-10: an SPI outside the core's share is ended and counted, not dropped
+// silently; the timer and the core's own lines go to their handlers.
+TEST_CASE("aarch64 gicv2: take_pending sorts timer, own lines and foreign SPIs, and ends each") {
+  gic_model g;
+  aarch64::gic::gicv2 gic(g.dist.bus(), g.cpu.bus());
+  gic.init();
+  for (std::uint32_t id : {27u, 41u, 50u})
+    g.queue[g.tail++ % 4] = id;
+  aarch64::gic::taken counts;
+  int timers = 0;
+  std::vector<std::uint32_t> lines;
+  aarch64::gic::take_pending(
+      gic, 27, 40, 4, counts, [&] { ++timers; }, [&](std::uint32_t l) { lines.push_back(l); });
+  CHECK_EQ(timers, 1);
+  REQUIRE(lines.size() == 1);
+  CHECK_EQ(lines[0], 1u);
+  CHECK_EQ(counts.timer, 1u);
+  CHECK_EQ(counts.device, 1u);
+  CHECK_EQ(counts.foreign, 1u);
+  CHECK_EQ(counts.spurious, 0u);
+  CHECK(g.eois == std::vector<std::uint32_t>({27u, 41u, 50u}));
+  // An entry with nothing pending is spurious.
+  aarch64::gic::take_pending(gic, 27, 40, 4, counts, [] {}, [](std::uint32_t) {});
+  CHECK_EQ(counts.spurious, 1u);
+}
+
 TEST_CASE("aarch64 gicv2: a second core's interface, its CPU mask and per-SPI routing") {
   namespace g = aarch64::gic;
   // The SPI targets as the byte registers route() writes (the hardware takes both widths;

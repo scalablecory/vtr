@@ -47,7 +47,8 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
                          "2;write_text;write to a read-only page"
                          "3;exec_data;execution of a no-execute page"
                          "4;stack_overflow;stack overflow .main stack, 256 KiB."
-                         "5;undefined;undefined instruction")
+                         "5;undefined;undefined instruction"
+                         "6;handler_stack;undefined instruction in a handler")
     list(GET fault 0 n)
     list(GET fault 1 name)
     list(GET fault 2 says)

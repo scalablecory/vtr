@@ -6,6 +6,8 @@
 //
 // Every entry saves x0-x30, SP_EL0, ELR, SPSR, ESR and FAR, and q0-q31 with FPCR and
 // FPSR: the handlers are ordinary C++ the compiler may vectorize. 816 bytes a frame.
+#include "core_setup.hpp"
+#include <cstddef>
 #include <cstdint>
 #include <vtr/aarch64/aarch64.hpp>
 
@@ -22,6 +24,21 @@ asm(R"(
 vtr_a64_vectors:
   .irp kind, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
   .balign 128
+  .if \kind >= 4 && \kind < 8
+  // On SP_EL1 (inside a handler: fatal): the first such entry restarts SP_EL1 at the
+  // exception stack's top (core_block::fatal_top, then cleared), so an exhausted stack
+  // does not fault again on this frame forever. TPIDRRO_EL0 (no EL0 here) holds x0.
+  msr tpidrro_el0, x0
+  mrs x0, tpidr_el1
+  cbz x0, 1f
+  ldr x0, [x0, #80]
+  cbz x0, 1f
+  mov sp, x0
+  mrs x0, tpidr_el1
+  str xzr, [x0, #80]
+1:
+  mrs x0, tpidrro_el0
+  .endif
   sub sp, sp, #816
   stp x0, x1, [sp, #0]
   mov x1, #\kind
@@ -118,3 +135,5 @@ vtr_a64_entry:
 )");
 
 static_assert(sizeof(vtr::aarch64::exception_frame) == 288);
+static_assert(offsetof(vtr::aarch64::detail::core_block, fatal_top) ==
+              vtr::aarch64::detail::core_block_fatal_top); // the vectors' #80

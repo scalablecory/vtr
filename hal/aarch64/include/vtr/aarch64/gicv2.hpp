@@ -23,7 +23,7 @@ struct ctlr : regs::reg<0x000, std::uint32_t, regs::access::rw> {};
 struct pmr : regs::reg<0x004, std::uint32_t, regs::access::rw> {};
 struct bpr : regs::reg<0x008, std::uint32_t, regs::access::rw> {};
 // Reading IAR acknowledges the interrupt (a side effect the read must not repeat).
-struct iar : regs::reg<0x00c, std::uint32_t, regs::access::ro> {};
+struct iar : regs::reg<0x00c, std::uint32_t, regs::access::rc> {};
 struct eoir : regs::reg<0x010, std::uint32_t, regs::access::wo> {};
 } // namespace c
 namespace v2m {
@@ -126,6 +126,41 @@ private:
   regs::block<Cpu> c_;
   std::uint32_t lines_ = 0;
 };
+
+// What one interrupt entry took, by kind. `foreign`: an SPI outside the core's share (a
+// line whose owner never started, a misrouted one), acknowledged and ended with no other
+// effect, and counted, as every drop is (M3 review M3A-10).
+struct taken {
+  std::uint64_t timer = 0, device = 0, spurious = 0, foreign = 0;
+};
+
+// Takes the pending interrupts, at most `max` in one entry: the timer PPI calls
+// `on_timer()`, an SPI in [spi_first, spi_first + spi_count) calls `on_line(line)`, any
+// other ID is ended and counted as foreign; a first acknowledge that finds none (1020 to
+// 1023) counts as spurious.
+template <class Gic, class OnTimer, class OnLine>
+void take_pending(Gic& g, std::uint32_t timer_ppi, std::uint32_t spi_first, std::uint32_t spi_count,
+                  taken& counts, OnTimer&& on_timer, OnLine&& on_line, int max = 32) noexcept {
+  for (int n = 0; n < max; ++n) {
+    const std::uint32_t iar = g.acknowledge();
+    const std::uint32_t id = iar & 0x3ff;
+    if (id >= 1020) {
+      if (n == 0)
+        ++counts.spurious;
+      return;
+    }
+    if (id == timer_ppi) {
+      on_timer();
+      ++counts.timer;
+    } else if (id >= spi_first && id - spi_first < spi_count) {
+      ++counts.device;
+      on_line(id - spi_first);
+    } else {
+      ++counts.foreign;
+    }
+    g.end(iar);
+  }
+}
 
 // A GICv2m frame: the SPIs it turns MSIs into, and the doorbell address.
 struct msi_frame {

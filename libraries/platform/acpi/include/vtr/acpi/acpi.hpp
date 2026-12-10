@@ -148,6 +148,24 @@ public:
     }
     return n;
   }
+  // The distinct enabled processor ids, `first` (the boot core's) at out[0]: an id listed
+  // twice (a LAPIC and an x2APIC entry for one core: firmware is untrusted input) is
+  // reported once, so a caller starting each core starts none twice (M3 review M3A-5).
+  // Returns how many ids were stored, at most out.size().
+  unsigned processor_ids(std::span<std::uint32_t> out, std::uint32_t first) const noexcept {
+    if (out.empty())
+      return 0;
+    out[0] = first;
+    unsigned n = 1;
+    for_each_processor([&](std::uint32_t id) {
+      for (unsigned i = 0; i < n; ++i)
+        if (out[i] == id)
+          return true;
+      out[n++] = id;
+      return n < out.size();
+    });
+    return n;
+  }
   [[nodiscard]] std::uint8_t revision() const noexcept { return revision_; }
 
 private:
