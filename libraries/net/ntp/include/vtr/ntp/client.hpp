@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <vtr/allocators/single_instance.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/timer.hpp>
@@ -124,8 +125,16 @@ public:
   }
 
   // One exchange with `server`, up to `attempts` tries of `timeout` each: the sample, or
-  // why there is none. Replies that do not match the request in flight are ignored.
+  // why there is none. Replies that do not match the request in flight are ignored. The
+  // frame comes from client_config::frames.
   vtr::task<std::expected<sample, query_error>> query(endpoint server, io::cancel_token stop = {}) {
+    vtr::frame_allocator f = cfg_->frames;
+    return query(std::allocator_arg, f, server, stop);
+  }
+  // The same with the frame from `a` (run() reuses one block for every poll).
+  template <vtr::frame_allocator_source A>
+  vtr::task<std::expected<sample, query_error>> query(std::allocator_arg_t, A&, endpoint server,
+                                                      io::cancel_token stop = {}) {
     ++stats_->queries;
     query_error last = query_error::timeout;
     for (unsigned attempt = 0; attempt < cfg_->attempts; ++attempt) {
@@ -207,9 +216,11 @@ public:
     const auto doubled = [&](time::duration d) {
       return d * 2 > cfg_->max_poll_interval ? cfg_->max_poll_interval : d * 2;
     };
+    // One block for every poll's query frame (decision 0040).
+    vtr::alloc::single_instance_pool<vtr::frame_allocator> frames(cfg_->frames);
     for (;;) {
       const time::instant started = timers_->now();
-      auto r = co_await query(server, stop);
+      auto r = co_await query(std::allocator_arg, frames, server, stop);
       if (r) {
         on_sample(ctx, *r);
         interval = floor;

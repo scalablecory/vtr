@@ -72,8 +72,14 @@ Roadmap overlap:
 - [x] Freestanding platforms (uefi-common, mps2-an505): page region and CPU index for
       the default pool, replacing `vtr_frame_allocate`; QEMU tests on x86-64, AArch64
       and Cortex-M (the frames demo now exhausts the 64 KiB page region).
-- [ ] Every coroutine in the libraries: allocators plumbed through nested calls,
-      single-instance pools for calls repeated in loops.
+- [x] Every coroutine in the libraries: allocators plumbed through nested calls,
+      single-instance pools for calls repeated in loops. Config `frames` fields take any
+      allocator (http server and client, dhcp, mdns, ntp client and server); member
+      coroutines inherit it through `coroutine_frame_resource()`. Loops given one block:
+      http `connection::run` (each request), dhcp `run` (each state), mdns `run` (each
+      received message), ntp `client::run` (each poll; `query` gains an allocator
+      overload). untested: no test fails without the reuse itself (the behaviour is
+      `single_instance_pool`'s, tested in `coro`).
 - [ ] Gates (`tools/check.py gate`) for `allocators` and `coro`, `tools/ci.sh all`,
       adversarial review.
 

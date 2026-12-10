@@ -11,6 +11,7 @@
 #include <span>
 #include <type_traits>
 #include <utility>
+#include <vtr/allocators/single_instance.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/address.hpp>
@@ -369,22 +370,25 @@ public:
     if (state_ == state::init && cfg_.initial_delay_max > time::duration::zero())
       co_await wait_out(
           timers_->now() + random_between(time::duration::zero(), cfg_.initial_delay_max), stop);
+    // One block for every state's frame (decision 0040): it grows to the largest state's
+    // frame once, then serves each state the client enters for as long as it runs.
+    state_frames frames(cfg_.frames);
     while (!stop.requested()) {
       io::linked_cancel_source phase(stop);
       wake_ = &phase.source();
       const io::cancel_token t = phase.token();
       switch (state_) {
       case state::init:
-        co_await do_init(t);
+        co_await do_init(std::allocator_arg, frames, t);
         break;
       case state::probing:
-        co_await do_probe(t);
+        co_await do_probe(std::allocator_arg, frames, t);
         break;
       case state::bound:
-        co_await do_bound(t);
+        co_await do_bound(std::allocator_arg, frames, t);
         break;
       case state::rebooting:
-        co_await do_reboot(t);
+        co_await do_reboot(std::allocator_arg, frames, t);
         break;
       default:
         state_ = state::init;
@@ -542,7 +546,9 @@ private:
   }
 
   // INIT -> SELECTING -> REQUESTING; ends in PROBING (ACK) or back in INIT.
-  vtr::task<void> do_init(io::cancel_token stop) {
+  using state_frames = vtr::alloc::single_instance_pool<vtr::frame_allocator>;
+
+  vtr::task<void> do_init(std::allocator_arg_t, state_frames&, io::cancel_token stop) {
     state_ = state::selecting;
     const std::uint32_t xid = next_xid();
     const time::instant started = timers_->now();
@@ -601,7 +607,7 @@ private:
   }
 
   // Probes the acknowledged address (RFC 5227 2.1.1); declines it on conflict.
-  vtr::task<void> do_probe(io::cancel_token stop) {
+  vtr::task<void> do_probe(std::allocator_arg_t, state_frames&, io::cancel_token stop) {
     bool conflict = false;
     time::duration wait = random_between(time::duration{}, cfg_.probe_wait);
     for (unsigned i = 0; i < cfg_.probe_num && !conflict; ++i) {
@@ -653,7 +659,7 @@ private:
   // server identifier and no ciaddr. ACK confirms it, NAK sends us to INIT. With no answer,
   // a lease that is still running (link return) is kept (3.2 allows it); one loaded from
   // storage, whose times are unknown, is dropped.
-  vtr::task<void> do_reboot(io::cancel_token stop) {
+  vtr::task<void> do_reboot(std::allocator_arg_t, state_frames&, io::cancel_token stop) {
     ++stats_.reboots;
     const std::uint32_t xid = next_xid();
     const time::instant started = timers_->now();
@@ -698,7 +704,7 @@ private:
   }
 
   // BOUND -> RENEWING -> REBINDING; returns in BOUND (renewed) or INIT (lost).
-  vtr::task<void> do_bound(io::cancel_token stop) {
+  vtr::task<void> do_bound(std::allocator_arg_t, state_frames&, io::cancel_token stop) {
     const time::instant t1 = lease_.obtained + lease_.t1, t2 = lease_.obtained + lease_.t2,
                         expiry = lease_.obtained + lease_.lease_time;
     co_await wait_out(t1, stop);

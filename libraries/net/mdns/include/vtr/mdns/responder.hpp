@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <vtr/allocators/single_instance.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/concepts.hpp>
@@ -112,6 +113,8 @@ public:
 
   vtr::task<void> run(io::cancel_token stop) {
     time::instant next = timers_->now();
+    // One block for every received message's handle() frame (decision 0040).
+    handle_frames frames(cfg_.frames);
     while (!stop.requested()) {
       const io::ipv4_address a = addr_fn_(addr_ctx_);
       if (relink_ && a == address_ && !a.is_any()) {
@@ -187,7 +190,8 @@ public:
       if (c.status->source.address() == address_ && c.status->source.port() == port &&
           !address_.is_any())
         continue; // our own multicast looped back (a local querier uses another port)
-      switch (co_await handle(c.buffer.bytes(), c.status->source, c.status->destination)) {
+      switch (co_await handle(std::allocator_arg, frames, c.buffer.bytes(), c.status->source,
+                              c.status->destination)) {
       case verdict::none:
         break;
       case verdict::rename: // a response defends the name while we probe it
@@ -372,9 +376,12 @@ private:
     }
   }
 
-  // Processes one message and says what it means for our name.
-  vtr::task<verdict> handle(std::span<const std::byte> msg, io::ipv4_endpoint from,
-                            io::ipv4_address to) {
+  using handle_frames = vtr::alloc::single_instance_pool<vtr::frame_allocator>;
+
+  // Processes one message and says what it means for our name. Its frame is run()'s
+  // reused block.
+  vtr::task<verdict> handle(std::allocator_arg_t, handle_frames&, std::span<const std::byte> msg,
+                            io::ipv4_endpoint from, io::ipv4_address to) {
     dns::reader r(msg);
     auto h = r.read_header();
     if (!h) {
