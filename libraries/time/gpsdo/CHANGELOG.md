@@ -9,6 +9,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   temperature coefficients, review NM-1) and
   `efc_calibration` (the EFC gain from two code holds); `discipline::compensated()` and
   `free_frequency()`.
+- M3 review: `temperature_feedforward` learns only while the temperature's spread over
+  its memory is at least `min_spread`, instead of latching once excited: at a constant
+  temperature after a swing, aging walked the coefficients without bound (M3T-1). Its
+  counters are 64-bit (M3T-12). The "zero prior" is documented as a covariance cap
+  (M3T-16).
 - Phase 8: `pps_phase` bounds the residual's jump since the last accepted edge, so a
   misnumbered edge is refused however long the record (review NM-3); `ensemble`
   reacquires a GNSS step by re-aligning both clocks with the rate and re-opening their

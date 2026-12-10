@@ -29,10 +29,14 @@ NTP and PTP are not here; they consume the disciplined clock.
   temperature (a quadratic, learned by RLS in lock from `discipline::free_frequency()`),
   whose predicted change since the mean temperature it learned at is steered out in
   every mode and reported with `discipline::compensated()`, so a temperature swing in
-  holdover is cancelled without GNSS. It steers only once the temperature has moved
-  while it learned (a standard deviation of `min_spread`, 0.5 K), and the temperature
-  coefficients have a zero prior (1e-9/K, 1e-10/K^2): a constant temperature teaches
-  nothing about them; `efc_calibration`, the EFC gain from two code holds (mid-scale -+ a span, the
+  holdover is cancelled without GNSS. It learns only while the temperature moves (a
+  standard deviation over its memory of `min_spread`, 0.5 K): at a constant
+  temperature an update would move the coefficients with the oscillator's aging, and
+  nothing pulls them back (review M3T-1). The temperature coefficients' covariance is
+  capped (1e-9/K, 1e-10/K^2), which bounds each step; it is not a zero-mean prior.
+  Known hazard: aging during a swing is still learned as tempco (no aging term; with
+  3e-15/s, 1.85e-10/K and a 1.3 us error over a 2-hour, 5 K holdover ramp in
+  `gpsdo_test`; carried to phase 13); `efc_calibration`, the EFC gain from two code holds (mid-scale -+ a span, the
   frequency at each the slope fitted to the phase samples) learned into
   `servo::efc_model`.
 - `ensemble.hpp`: `ensemble`, a 6-state filter of the OCXO and TCXO against GNSS with a

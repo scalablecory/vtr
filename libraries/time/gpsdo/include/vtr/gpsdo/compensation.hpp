@@ -6,10 +6,14 @@
 //                            learned in lock from discipline::free_frequency(); its
 //                            prediction is cancelled by steering in every mode, reported
 //                            with discipline::compensated(), so a temperature swing in
-//                            holdover is corrected without GNSS. The temperature terms
-//                            have an informative zero prior, and predictions steer only
-//                            once the temperature has moved while learning: a constant
-//                            temperature teaches nothing about the coefficients.
+//                            holdover is corrected without GNSS. It learns only while the
+//                            temperature moves (its spread over the regression's memory
+//                            at least min_spread): at a constant temperature the features
+//                            are constant, so an update teaches nothing about the
+//                            coefficients and would move them along with the oscillator's
+//                            aging (review M3T-1). The temperature terms' covariance is
+//                            capped (a bound on how fast they move, not a zero-mean
+//                            prior).
 //   efc_calibration          the EFC gain, from deliberate code steps in acquire (where the
 //                            phase is stepped out afterwards anyway): the code is held at
 //                            mid-scale minus and plus a span for `hold` seconds each, the
@@ -30,15 +34,14 @@ struct feedforward_config {
   double t_ref = 25.0;        // temperature the quadratic is taken about, degrees C
   double forgetting = 0.9999; // RLS forgetting per sample (a memory of ~10^4 s)
   int learn_after = 600;      // seconds in lock before learning starts (the loop settles)
-  int use_after = 3600;       // seconds of learning before predictions steer
-  // Prior standard deviations of the temperature coefficients (an OCXO's tempco is below
-  // these): at a constant temperature the features (1, dT, dT^2) are collinear, and
-  // without an informative prior the regression would split the oscillator's offset onto
-  // the temperature terms (review NM-1). The constant term's prior is uninformative.
+  int use_after = 3600;       // seconds of learning (while the temperature moves) to steer
+  // Caps on the temperature coefficients' covariance, per-parameter standard deviations
+  // (an OCXO's tempco is below these): they bound how far one update moves them. They
+  // are not a zero-mean prior: nothing pulls the coefficients back (review M3T-16).
   double tempco_prior = 1e-9;   // per K
   double tempco2_prior = 1e-10; // per K^2
-  // Predictions steer only once the temperature has moved: its standard deviation over
-  // the learning memory has reached this at least once.
+  // Learning happens only while the temperature's standard deviation over the learning
+  // memory is at least this (review NM-1, M3T-1).
   double min_spread = 0.5;        // K
   double max_compensation = 2e-8; // the compensation is clamped to +- this
 };
@@ -59,15 +62,16 @@ public:
     const linalg::vector<3> features{{1.0, dt, dt * dt}};
     if (d.current_mode() == mode::lock) {
       if (++locked_ > c_.learn_after) {
-        // In units of 1e-9, so RLS works on numbers near 1.
-        model_.learn(features, d.free_frequency() * 1e9);
-        ++learned_;
         // The temperature's spread over the same memory as the regression's.
-        const double w = learned_ == 1 ? 1.0 : 1.0 - c_.forgetting;
+        const double w = ++seen_ == 1 ? 1.0 : 1.0 - c_.forgetting;
         const double delta = temperature - mean_t_;
         mean_t_ += w * delta;
         var_t_ = (1 - w) * (var_t_ + w * delta * delta);
-        excited_ = excited_ || var_t_ >= c_.min_spread * c_.min_spread;
+        if (var_t_ >= c_.min_spread * c_.min_spread) {
+          // In units of 1e-9, so RLS works on numbers near 1.
+          model_.learn(features, d.free_frequency() * 1e9);
+          ++learned_;
+        }
       }
     } else {
       locked_ = 0; // learning resumes only once the loop has settled again
@@ -90,24 +94,24 @@ public:
   }
 
   // The learned coefficients of y_free = c0 + c1 dT + c2 dT^2 (fractional frequency).
+  // Aging during a swing still leaks onto c1 and c2 (with 1e-14/s, 6.7e-10/K after a
+  // 12-hour swing; review M3T-1, carried to phase 13): the regression has no aging term.
   [[nodiscard]] constexpr linalg::vector<3> coefficients() const noexcept {
     return 1e-9 * model_.coefficients();
   }
   [[nodiscard]] constexpr double compensation() const noexcept { return applied_; }
-  // Predictions steer: enough learning, with the temperature having moved.
-  [[nodiscard]] constexpr bool active() const noexcept {
-    return learned_ >= c_.use_after && excited_;
-  }
+  // Predictions steer: enough learning, all of it with the temperature moving.
+  [[nodiscard]] constexpr bool active() const noexcept { return learned_ >= c_.use_after; }
 
 private:
   static constexpr double sq(double x) noexcept { return x * x; }
   feedforward_config c_;
   servo::learned_feedforward<3> model_;
-  int locked_ = 0;
-  int learned_ = 0;
+  std::int64_t locked_ = 0;  // 64 bits: an int wraps after 68 years (review M3T-12)
+  std::int64_t seen_ = 0;    // locked seconds past learn_after
+  std::int64_t learned_ = 0; // of those, the ones learned from
   double applied_ = 0.0;
   double mean_t_ = 0.0, var_t_ = 0.0;
-  bool excited_ = false;
 };
 
 struct calibration_config {

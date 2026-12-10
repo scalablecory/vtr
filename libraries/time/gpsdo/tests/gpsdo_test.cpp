@@ -12,6 +12,7 @@
 #include <vtr/gpsdo/discipline.hpp>
 #include <vtr/gpsdo/ensemble.hpp>
 #include <vtr/gpsdo/pps.hpp>
+#include <vtr/linalg/linalg.hpp>
 #include <vtr/servo/actuator.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -433,6 +434,61 @@ double holdover_in_warm_room(temperature_feedforward* ff) {
   return holdover_in(ff, warm_room_ocxo(), room);
 }
 } // namespace
+
+// Review M3T-1: once the temperature had moved, the feed-forward kept learning at a
+// constant temperature, where the features are constant, and the oscillator's aging
+// walked the temperature coefficients away (to 11 times their cap after 6 days; a
+// holdover then ran -82.5 us off against 4.3 ns plain). The OCXO has no tempco: any
+// compensation is error.
+TEST_CASE("gpsdo: temperature feed-forward learns nothing at a constant temperature after a "
+          "swing") {
+  // Aging of 3e-15/s (real OCXOs: 1e-15 to 1e-14) walked them past their cap within a day.
+  constexpr std::int64_t excite_end = 12 * 3600, lock_end = excite_end + 86400;
+  auto aging = ocxo_params();
+  aging.drift = 3e-15;
+  const auto room_at = [](std::int64_t s) {
+    if (s < excite_end)
+      return 30.0 + 2.0 * std::sin(2.0 * 3.14159265358979323846 * static_cast<double>(s) / 21600.0);
+    if (s < lock_end)
+      return 30.0;
+    return 30.0 - 5.0 * static_cast<double>(s - lock_end) / 7200.0;
+  };
+  double error[2] = {};
+  temperature_feedforward ff;
+  linalg::vector<3> frozen{};
+  for (int with_ff = 0; with_ff < 2; ++with_ff) {
+    twin d(7, true, config(true), aging);
+    d.ff = with_ff ? &ff : nullptr;
+    while (d.k < lock_end) {
+      d.temperature = room_at(d.k);
+      d.step();
+      // The spread over the memory (1e4 s) falls below min_spread about 6 hours into the
+      // constant room; from then on nothing is learned.
+      if (d.k == excite_end + 12 * 3600)
+        frozen = ff.coefficients();
+    }
+    REQUIRE(d.disc.current_mode() == mode::lock);
+    const double start = d.true_error();
+    d.rx.add_outage(d.k, d.k + 7200);
+    for (int s = 0; s < 7200; ++s) {
+      d.temperature = room_at(d.k);
+      d.step();
+    }
+    error[with_ff] = d.true_error() - start;
+  }
+  std::printf("swing, then a day at 30 C, no tempco: %.3g s plain, %.3g s with feed-forward; "
+              "learned %.3g/K %.3g/K^2\n",
+              error[0], error[1], ff.coefficients()[1], ff.coefficients()[2]);
+  CHECK(ff.active());                       // it learned during the swing
+  CHECK(ff.coefficients()[1] == frozen[1]); // and nothing in the constant room
+  CHECK(ff.coefficients()[2] == frozen[2]);
+  CHECK(std::fabs(ff.coefficients()[1]) < 1e-9); // within its cap
+  // Measured (seed 7): 1.1 ns plain, 1.28 us with feed-forward. What remains is aging
+  // learned as tempco during the swing itself (1.85e-10/K; the regression has no aging
+  // term: carried to phase 13). Before the fix the coefficients kept walking in the
+  // constant room, and the holdover ran tens of microseconds off.
+  CHECK(std::fabs(error[1] - error[0]) < 3e-6);
+}
 
 // Review NM-1: at a constant temperature (1, dT, dT^2) are collinear, and the regression
 // used to put the oscillator's offset on the temperature terms, steering a later holdover
