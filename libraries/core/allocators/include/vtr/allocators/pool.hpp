@@ -46,9 +46,6 @@
 #include <vtr/allocators/pages.hpp>
 #include <vtr/core/panic.hpp>
 
-#ifndef VTR_ALLOC_MAX_CPUS
-#define VTR_ALLOC_MAX_CPUS 1
-#endif
 #ifndef VTR_ALLOC_CPU_CHUNK_BYTES
 #define VTR_ALLOC_CPU_CHUNK_BYTES (256 * 1024)
 #endif
@@ -252,14 +249,29 @@ struct inbox_node {
 
 using cpu_arena_type = arena<untracked_pages, local>;
 
+// The inbox of a build with one CPU: no block is ever freed on another, so it is empty,
+// takes no space and has no atomic instruction (review CA-4). The paths that would use it
+// are discarded by `if constexpr (cross_cpu)`.
+struct no_inbox {
+  static inbox_node* load(std::memory_order) noexcept { return nullptr; }
+  static inbox_node* exchange(inbox_node*, std::memory_order) noexcept { return nullptr; }
+  static bool compare_exchange_weak(inbox_node*&, inbox_node*, std::memory_order,
+                                    std::memory_order) noexcept {
+    return true;
+  }
+};
+
 struct cpu_state {
   cpu_state() noexcept
       : arena_({}, {.chunk_bytes = cpu_chunk_bytes, .aligned_chunks = true, .owner = this}),
         pool(arena_) {}
   cpu_arena_type arena_;
   bucket_pool<allocator_ref<cpu_arena_type>> pool;
-  concurrent::atomic<inbox_node*> inbox{nullptr};
-  cpu_state* next_abandoned = nullptr;
+  [[no_unique_address]] std::conditional_t<cross_cpu, concurrent::atomic<inbox_node*>, no_inbox>
+      inbox{};
+#if __STDC_HOSTED__
+  cpu_state* next_abandoned = nullptr; // on the abandoned list (an exited thread's state)
+#endif
 };
 // The default pool's largest bucket: blocks must come from the per-CPU arena's shared
 // chunks (the owner is found from the chunk), which serve at most half a chunk's payload

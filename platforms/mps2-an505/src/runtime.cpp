@@ -15,6 +15,13 @@ namespace {
 // its own); there is nothing behind it.
 constexpr std::size_t page_region_bytes = 64 * 1024;
 alignas(VTR_ALLOC_CPU_CHUNK_BYTES) std::byte page_region[page_region_bytes];
+
+// One CPU (the single-core profile, review CA-4): the system pages and the default pool
+// have no synchronization, so no atomic instruction, and a CPU's state no inbox.
+static_assert(VTR_ALLOC_MAX_CPUS == 1);
+static_assert(std::is_same_v<vtr::alloc::system_page_sync, vtr::alloc::local>);
+static_assert(
+    std::is_same_v<decltype(vtr::alloc::detail::cpu_state::inbox), vtr::alloc::detail::no_inbox>);
 } // namespace
 
 namespace vtr::platform {

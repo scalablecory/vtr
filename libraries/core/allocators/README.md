@@ -79,10 +79,11 @@ undefined (the page heap asserts its range).
   published); the stacks are push by compare-and-swap with take-all by exchange (no
   ABA), or tagged heads (the page heap).
 - `default_pool`: each CPU's state is touched only by that CPU except its inbox. A
-  freestanding image builds with `VTR_ALLOC_MAX_CPUS` (the toolchain sets it; 1, the
-  default, compiles no atomic instruction into the pool's own code, though the image
-  still has the concurrent system page heap's) and defines `vtr_cpu_index()`
-  when it is above 1. Hosted, a thread's state is abandoned at its exit and adopted by
+  freestanding image builds with `VTR_ALLOC_MAX_CPUS` (the toolchain sets it; with 1, the
+  default, the pool's states have no inbox and the system page heap is unsynchronized:
+  no atomic instruction) and defines `vtr_cpu_index()` when it is above 1. The value is
+  per build, not per image: compiled libraries include the pool, so a UEFI image that
+  starts no core still carries the multi-CPU path (review CA-4). Hosted, a thread's state is abandoned at its exit and adopted by
   the next thread, with whatever was freed to it meanwhile.
 - `bucket_pool`, `single_instance_pool`, `span_arena`, `arena<S, local>` and the heaps
   have one owner. Per-core caches with batched remote frees and a fixed span per core are

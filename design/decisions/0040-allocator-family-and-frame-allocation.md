@@ -141,8 +141,11 @@ set per profile, the same in every translation unit of an image.
 ## Consequences
 - Frames from the default pool cost one free-list pop and push on the owning CPU, no
   atomic instruction on that path; frames freed on another CPU cost one compare-and-swap.
-  The concurrent system page heap under the pool, and on multi-CPU builds the remote-free
-  check, still put atomic instructions into the image (review CA-4, CA-11).
+  With `VTR_ALLOC_MAX_CPUS` 1 the system page heap is unsynchronized and a CPU's state
+  has no inbox, so the image has no atomic instruction from the allocators. A build with
+  more (the UEFI toolchains: 16 and 8) carries the remote-free path and the concurrent
+  page heap in every image, those that start no core included (review CA-4: the count is
+  per build, since compiled libraries include the pool).
 - Natural alignment costs memory between 64 and 128 bytes and in a few classes below 256
   (a 65-byte frame takes 128); a frame allocator must align its blocks naturally (the
   fixed pools align each block naturally for their block size).

@@ -69,8 +69,12 @@
       with the test that fails first. From its review
       (`plan/reviews/2026-12-09-coro-alloc.md`): CA-1 (done 2026-12-10: `max_request`,
       "family: a size near SIZE_MAX fails at every allocator"); CA-3 mismatched `VTR_ALLOC_*` macros between
-      translation units link silently; CA-4 single-core UEFI and Cortex-M images carry
-      the multi-core path and its atomics (pay-for-use); CA-5 (done 2026-12-10:
+      translation units link silently; CA-4 partial: single-CPU builds
+      (Cortex-M) now have no allocator atomics (an unsynchronized system page heap, no
+      inbox; `runtime.cpp` asserts it); gap: `VTR_ALLOC_MAX_CPUS` is per build, so a UEFI
+      image that starts no core still carries the multi-CPU path and its atomics. A
+      per-image count needs each image's compiled libraries built with it (a single-core
+      preset, or per-image builds): the owner's decision; CA-5 (done 2026-12-10:
       `default_pool::prepare_cpu` before each core starts, `smp_short_qemu` and
       `a64_smp_short_qemu`); CA-6 and CA-7 (done
       2026-12-10: the interrupt-safety and abandoned-inbox hazards in the README); CA-8 (done 2026-12-10: the page

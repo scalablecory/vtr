@@ -36,8 +36,8 @@ Footprint gate: `cm_constrained_footprint`
 ## Ownership, interrupts, allocation
 
 - Nothing allocates after reset except coroutine frames, which come from the default
-  pool (one CPU: no atomic instruction in the pool itself; the system page heap under it
-  is the concurrent one) over the page region, in 16 KiB arena chunks
+  pool (one CPU: neither the pool nor the system page heap under it has an atomic
+  instruction; `runtime.cpp` asserts it) over the page region, in 16 KiB arena chunks
   (`VTR_ALLOC_CPU_CHUNK_BYTES`). When the region is used up the next frame panics with
   "coroutine frame allocation failed". `default_frames()` reports the default pool's
   counters: blocks allocated, those too large for a bucket ("fallbacks"), blocks in use,

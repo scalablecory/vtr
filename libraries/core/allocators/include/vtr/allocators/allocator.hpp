@@ -37,6 +37,13 @@
 #include <utility>
 #include <vtr/allocators/provider.hpp>
 
+// The CPUs a freestanding build's allocators serve (decision 0040): the default pool's
+// per-CPU states, and whether the system page heap is synchronized. 1 (the default):
+// neither has an atomic instruction. The same in every translation unit of an image.
+#ifndef VTR_ALLOC_MAX_CPUS
+#define VTR_ALLOC_MAX_CPUS 1
+#endif
+
 namespace vtr::alloc {
 
 inline constexpr std::size_t alignment = 16; // the least any allocation is aligned to

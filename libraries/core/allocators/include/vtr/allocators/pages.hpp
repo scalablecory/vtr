@@ -229,9 +229,12 @@ private:
 #if !__STDC_HOSTED__
 // The freestanding system pages. The platform gives them memory once, at start, before any
 // allocation (and before other cores start); constant-initialized, so no static
-// constructor runs.
-inline page_heap<concurrent>& system_page_heap() noexcept {
-  constinit static page_heap<concurrent> heap;
+// constructor runs. Unsynchronized with one CPU (VTR_ALLOC_MAX_CPUS 1): no atomic
+// instruction in a single-CPU image (review CA-4); not safe from an interrupt handler, as
+// the default pool is not.
+using system_page_sync = std::conditional_t<(VTR_ALLOC_MAX_CPUS > 1), concurrent, local>;
+inline page_heap<system_page_sync>& system_page_heap() noexcept {
+  constinit static page_heap<system_page_sync> heap;
   return heap;
 }
 inline void install_system_pages(std::span<std::byte> region) noexcept {
