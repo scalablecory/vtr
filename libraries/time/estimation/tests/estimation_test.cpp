@@ -286,6 +286,33 @@ TEST_CASE("estimation: RLS identifies parameters and tracks a change") {
   CHECK(est.covariance()(0, 0) <= 3e6 * 1.0000001);
 }
 
+// Collinear features (1, c, c^2) at a constant c: the data fix only the sum, and with a
+// flat prior the forgetting lets the unexcited directions wind up until the constant
+// spills onto the others (review NM-1). A prior variance per parameter keeps each within
+// its prior while the fit still matches the data.
+TEST_CASE("estimation: RLS with per-parameter priors keeps unexcited parameters near zero") {
+  rng r{10};
+  rls<3> flat(vector<3>{}, 1e6, 0.9999);
+  rls<3> prior(vector<3>{}, vector<3>{{1e6, 1.0, 0.01}}, 0.9999);
+  const vector<3> h{{1.0, 5.0, 25.0}};
+  for (int k = 0; k < 50000; ++k) {
+    const double z = 30.0 + 0.1 * r.normal();
+    flat.update(h, z);
+    prior.update(h, z);
+  }
+  std::printf("collinear: flat prior theta1 %.3g theta2 %.3g, per-parameter prior theta1 "
+              "%.3g theta2 %.3g\n",
+              flat.theta()[1], flat.theta()[2], prior.theta()[1], prior.theta()[2]);
+  CHECK(std::fabs(dot(h, prior.theta()) - 30.0) < 0.05);
+  CHECK(prior.covariance()(1, 1) <= 1.0 * 1.0000001);
+  CHECK(prior.covariance()(2, 2) <= 0.01 * 1.0000001);
+  // Measured: the flat prior put 29 of the 30 on theta2 (1.15); with the priors theta1
+  // is 0.0045 and theta2 0.010, a tenth of their prior standard deviations or less.
+  CHECK(flat.theta()[2] > 0.5);
+  CHECK(std::fabs(prior.theta()[1]) < 0.1);
+  CHECK(std::fabs(prior.theta()[2]) < 0.03);
+}
+
 TEST_CASE("estimation: the alpha-beta-gamma filter follows a drifting clock") {
   // x(t) = 1e-6 + 2e-9 t + 1e-12 t^2 / 2 (s), measured with 1 ns noise each second.
   // theta = 0.99: a memory of about 100 samples, so 1 ns of noise leaves about 1e-12 in

@@ -9,6 +9,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   factors, checked against simulation; no MTOT factor, since the recalled constants
   failed that check); `deviation_report`,
   the telemetry export of a streaming estimator (depends on `telemetry`).
+- Phase 8, from review NM-9, NM-10 and NM-13: the streaming estimators, `davar`, `gcodev`
+  and `mtie` report `history_too_small` for a factor wider than the ring (they said
+  `too_few_samples` forever); `edf_greenhall` gives white PM's exact EDF on records of
+  at most d m terms instead of 0; the TOTVAR flicker-FM factor is tested where it is
+  resolved (m / N = 0.375: measured 0.790, SP 1065 0.820).
 - Experimental: exact integer time-stability estimators (decision 0031, proposed).
   Streaming ADEV, HDEV, MDEV, TDEV, PDEV, TIE rms, MTIE, GCODEV and DAVAR over a shared
   ring of samples and running sums; batch AVAR, HVAR, TOTVAR, MTOTVAR, TTOTVAR, HTOTVAR,

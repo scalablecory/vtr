@@ -10,7 +10,9 @@ NTP and PTP are not here; they consume the disciplined clock.
 - `pps.hpp`: `pps_phase<Bits>` turns raw capture-counter values of the GNSS PPS into
   exact phase samples (local minus GNSS, s), with the receiver's qErr and the calibrated
   cable/receiver delay applied; counts are extended from the elapsed GNSS seconds, so
-  gaps of any length are resolved; a misnumbered edge is refused.
+  gaps of any length are resolved; a misnumbered edge is refused (its residual jumps by
+  a second against the last accepted edge, which the oscillator can move by at most
+  `max_offset` per second: so not after a gap longer than 1 / `max_offset`, 1e4 s).
 - `monitor.hpp`: `source_monitor` judges a source by the Kalman innovations: outliers
   (NIS gate), steps (a run of same-sign outliers, or a CUSUM alarm on innovations shrunk
   by a known bias allowance), excess noise (NIS window mean); a quarantined source is
@@ -25,9 +27,12 @@ NTP and PTP are not here; they consume the disciplined clock.
   steering applied, for holdover backtesting (`stability::holdover`).
 - `compensation.hpp`: `temperature_feedforward`, the free-running frequency against
   temperature (a quadratic, learned by RLS in lock from `discipline::free_frequency()`),
-  whose prediction is steered out in every mode and reported with
-  `discipline::compensated()`, so a temperature swing in holdover is cancelled without
-  GNSS; `efc_calibration`, the EFC gain from two code holds (mid-scale -+ a span, the
+  whose predicted change since the mean temperature it learned at is steered out in
+  every mode and reported with `discipline::compensated()`, so a temperature swing in
+  holdover is cancelled without GNSS. It steers only once the temperature has moved
+  while it learned (a standard deviation of `min_spread`, 0.5 K), and the temperature
+  coefficients have a zero prior (1e-9/K, 1e-10/K^2): a constant temperature teaches
+  nothing about them; `efc_calibration`, the EFC gain from two code holds (mid-scale -+ a span, the
   frequency at each the slope fitted to the phase samples) learned into
   `servo::efc_model`.
 - `ensemble.hpp`: `ensemble`, a 6-state filter of the OCXO and TCXO against GNSS with a
@@ -79,7 +84,8 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
 
 ## Verification
 `tests/gpsdo_test.cpp` (`gpsdo_test`), against the simulated twin (`clocksim`, fixed
-seeds): PPS captures across a counter wrap, a misnumbered edge refused, a two-hour gap
+seeds): PPS captures across a counter wrap, a misnumbered edge refused (also after 1e5 s of
+edges, review NM-3), a two-hour gap
 resolved; the crossover time; from a cold start (2e-7 warm-up transient, 3e-8 offset,
 EFC gain 20% wrong) warm-up, acquisition and lock within an hour and under 5 ns rms
 afterwards with a navigation-grade receiver and qErr; under 10 ns rms without qErr;
@@ -89,8 +95,11 @@ rejected without degrading the output; a 300 ns GNSS step quarantined and then a
 deliberately without a frequency jump; the ensemble naming GNSS, the OCXO or the TCXO as
 the faulty member; the steering ledger within the actuator model's error; in a room
 swinging +-2 K over six hours (5e-10/K), the temperature feed-forward learned in 14 hours
-of lock cutting the two-hour holdover error from 5.35 us to 31 ns (the check: under a
-twentieth);
+of lock cutting the two-hour holdover error from 5.35 us to 78 ns (the check: under a
+twentieth); with an oscillator that has no tempco, a constant room in lock leaving the
+feed-forward inactive and the holdover unchanged (1.43 ns), and a +-1 K room learning
+6e-11/K and keeping lock (review NM-1: the feed-forward used to learn 1.8e-5/K from a
+constant room and miss by hundreds of microseconds);
 EFC calibration recovering the true gain within 1% from a prior 20% low, and learning
 nothing when no sample comes.
 

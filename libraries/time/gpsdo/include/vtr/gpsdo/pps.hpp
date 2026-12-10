@@ -50,8 +50,10 @@ public:
     constexpr std::uint64_t mask =
         CounterBits >= 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << CounterBits) - 1;
     std::int64_t n;
+    const bool started_now = !started_;
     if (!started_) {
       started_ = true;
+      resid_last_ = 0;
       n = static_cast<std::int64_t>(raw & mask);
       n0_ = n;
       k0_ = second;
@@ -64,15 +66,22 @@ public:
     const std::int64_t dk = second - k0_;
     const std::int64_t residual =
         (n - n0_) - dk * static_cast<std::int64_t>(c_.capture_hz); // counts
-    // A wrong second number shows as a residual of about a whole second of counts.
-    const double max_resid =
+    // A wrong second number shows as a jump of about a whole second of counts in the
+    // residual since the last accepted edge, which the oscillator can move by at most
+    // max_offset per second between them (measured from the last edge, not the anchor:
+    // a bound growing with the record would pass a whole second after 1e4 s, review
+    // NM-3). A gap longer than 1 / max_offset (1e4 s) cannot tell a misnumbered edge.
+    const std::int64_t gap = started_now ? 0 : second - k_last_;
+    const std::int64_t jump = residual - resid_last_;
+    const double max_jump =
         c_.max_offset * static_cast<double>(c_.capture_hz) *
-            static_cast<double>(dk < 0 ? -dk : dk) +
+            static_cast<double>(gap < 0 ? -gap : gap) +
         static_cast<double>(c_.capture_hz) * 1e-3; // plus 1 ms of slack for phase
-    if (static_cast<double>(residual < 0 ? -residual : residual) > max_resid)
+    if (static_cast<double>(jump < 0 ? -jump : jump) > max_jump)
       return {false, second, 0.0};
     n_last_ = n;
     k_last_ = second;
+    resid_last_ = residual;
     const double x = static_cast<double>(residual) / static_cast<double>(c_.capture_hz) +
                      qerr.value_or(0.0) - c_.delay;
     return {true, second, x};
@@ -91,6 +100,7 @@ private:
   bool started_ = false;
   std::int64_t n0_ = 0, k0_ = 0;
   std::int64_t n_last_ = 0, k_last_ = 0; // the last accepted edge
+  std::int64_t resid_last_ = 0;          // and its residual, counts
 };
 
 } // namespace vtr::gpsdo

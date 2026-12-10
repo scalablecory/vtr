@@ -41,6 +41,8 @@ public:
       const std::uint64_t n = next_;
       for (std::size_t i = 0; i < K; ++i) {
         const std::uint64_t m = m_[i];
+        if (2 * m + 1 > a.capacity() || 2 * m + 1 > b.capacity())
+          short_[i] = true; // reported by covariance() (review NM-9)
         if (m == 0 || n < 2 * m || overflow_[i] || !a.holds(n - 2 * m) || !b.holds(n - 2 * m))
           continue;
         const wide::Int<256> p =
@@ -68,7 +70,7 @@ public:
     if (overflow_[i])
       return std::unexpected(error::overflow);
     if (count_[i] == 0)
-      return std::unexpected(error::too_few_samples);
+      return std::unexpected(short_[i] ? error::history_too_small : error::too_few_samples);
     const std::uint64_t m = m_[i];
     return detail::make_ratio(wide::Int<AccBits + 64>(sum_[i]), 1,
                               {2, m, m, tau0_, tau0_, count_[i]});
@@ -90,6 +92,7 @@ private:
   std::array<wide::Int<AccBits>, K> sum_{};
   std::array<std::uint64_t, K> count_{};
   std::array<bool, K> overflow_{};
+  std::array<bool, K> short_{}; // the factor's span exceeds a history's capacity
   std::uint64_t next_ = 0;
 };
 

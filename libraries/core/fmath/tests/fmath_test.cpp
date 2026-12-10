@@ -171,6 +171,28 @@ TEST_CASE("fmath: normal quantile inverts the CDF to full precision") {
   }
 }
 
+// Review NM-4: the series stopped at 1e4 terms without a sign (P(1e8, 1e8) = 0.34).
+// P(a, a) = 1/2 + 1 / (3 sqrt(2 pi a)) + O(a^-3/2), well under 1e-9 here.
+TEST_CASE("fmath: incomplete gamma for large a, and NaN past its range") {
+  for (const double a : {1e7, 1e8, 1e9}) {
+    const double want = 0.5 + 1.0 / (3.0 * std::sqrt(2.0 * 3.14159265358979323846 * a));
+    const double p = vtr::fmath::gamma_p(a, a);
+    std::printf("P(%g, %g) = %.12f, asymptotic %.12f\n", a, a, p, want);
+    CHECK(std::fabs(p - want) < 1e-9);
+    CHECK(std::fabs(vtr::fmath::gamma_q(a, a) - (1 - want)) < 1e-9);
+  }
+  // SciPy: chi2.ppf(0.025, 1e8) = 99972283.8.
+  CHECK(std::fabs(vtr::fmath::chi2_quantile(0.025, 1e8) / 99972283.8 - 1) < 2e-9);
+  // Beyond the series' iteration bound (x < a + 1): NaN, not a truncated sum.
+  CHECK(vtr::fmath::isnan(vtr::fmath::gamma_p(1e13, 1e13)));
+  CHECK(vtr::fmath::isnan(vtr::fmath::gamma_q(1e13, 1e13)));
+  // The continued fraction (x >= a + 1) still converges there: Q(a, a + 2 sqrt a) tends
+  // to the normal tail at 2, 0.0227501319, plus a skew term of about 2e-8.
+  const double qa = vtr::fmath::gamma_q(1e13, 1e13 + 2 * std::sqrt(1e13));
+  CHECK(std::fabs(qa - 0.0227501319) < 1e-7);
+  CHECK(vtr::fmath::log1p(vtr::fmath::inf) == vtr::fmath::inf); // review NM-7
+}
+
 TEST_CASE("fmath: chi-squared quantiles invert the CDF and match closed forms") {
   rng r{7};
   for (int i = 0; i < 20000; ++i) {

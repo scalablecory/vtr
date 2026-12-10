@@ -35,8 +35,10 @@ public:
 
   template <class H>
   void update(const H& h) noexcept {
-    if (span() > h.capacity())
+    if (span() > h.capacity()) {
+      short_ = true; // reported by variance() (review NM-9)
       return;
+    }
     // The next step reads back to sample next_ - window (or the first sample). If that has
     // left the ring (update was not called for a while), start over from the oldest
     // sample still held.
@@ -59,6 +61,8 @@ public:
     const std::uint64_t m = m_[i];
     if (m == 0 || 2 * m >= window_)
       return std::unexpected(error::invalid_m);
+    if (short_)
+      return std::unexpected(error::history_too_small);
     if (next_ < first_ + window_)
       return std::unexpected(error::too_few_samples);
     if (overflow_[i])
@@ -98,6 +102,7 @@ private:
   std::uint64_t tau0_;
   std::array<wide::UInt<AccBits>, K> sum_{};
   std::array<bool, K> overflow_{};
+  bool short_ = false; // the window's span exceeds the history's capacity
   std::uint64_t next_ = 0;
   std::uint64_t first_ = 0;
 };

@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include <vtr/robust/change.hpp>
@@ -209,6 +210,24 @@ TEST_CASE("robust: Hampel flags spikes and rarely flags clean Gaussian noise") {
     flat.push(100);
   CHECK(!hampel(44478, 10000, 4).outlier(flat, 101));
   CHECK(hampel(44478, 10000, 4).outlier(flat, 110));
+}
+
+// Review NM-2: the candidate is not bounded like the window's samples; 2 x - 2 median
+// used to overflow int64 (UB; wrapping, INT64_MIN + 1002 against 1000..1004 gave 0).
+TEST_CASE("robust: Hampel flags candidates at the limits of int64") {
+  std::vector<std::int64_t> r(8), s(8);
+  std::vector<std::uint64_t> sc(8);
+  rolling_window w(r, s, sc);
+  for (std::int64_t v = 1000; v <= 1004; ++v)
+    w.push(v);
+  const hampel h;
+  constexpr auto lo = std::numeric_limits<std::int64_t>::min();
+  constexpr auto hi = std::numeric_limits<std::int64_t>::max();
+  CHECK(h.outlier(w, lo + 1002));
+  CHECK(h.outlier(w, lo));
+  CHECK(h.outlier(w, hi));
+  CHECK(h.outlier(w, hi - 1000));
+  CHECK(!h.outlier(w, 1002));
 }
 
 TEST_CASE("robust: P-squared quantiles approach the exact ones") {

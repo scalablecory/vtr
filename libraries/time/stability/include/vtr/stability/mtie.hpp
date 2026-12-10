@@ -94,7 +94,7 @@ public:
   // MTIE at factor i, in phase units.
   [[nodiscard]] constexpr result<std::uint64_t> value(std::size_t i) const noexcept {
     if (count_[i] == 0)
-      return std::unexpected(error::too_few_samples);
+      return std::unexpected(short_[i] ? error::history_too_small : error::too_few_samples);
     return best_[i];
   }
 
@@ -104,8 +104,10 @@ private:
     const std::int64_t x = h.x(n);
     for (std::size_t i = 0; i < K; ++i) {
       const std::uint64_t m = m_[i];
-      if (m + 1 > h.capacity())
+      if (m + 1 > h.capacity()) {
+        short_[i] = true; // reported by value() (review NM-9)
         continue;
+      }
       deque& hi = max_[i];
       deque& lo = min_[i];
       // Drop indices before the window [n - m, n] first, so a deque never holds more
@@ -136,6 +138,7 @@ private:
   std::array<deque, K> min_{};
   std::array<std::uint64_t, K> best_{};
   std::array<std::uint64_t, K> count_{};
+  std::array<bool, K> short_{}; // the factor's window exceeds the history's capacity
   std::uint64_t next_ = 0;
   std::uint64_t first_ = 0;
 };

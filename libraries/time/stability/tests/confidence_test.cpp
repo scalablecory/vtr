@@ -1,9 +1,11 @@
 // Noise identification, EDF and confidence intervals, and the three-cornered hat, on
 // simulated power-law noise (white PM, white FM, random-walk FM from sums of normal
 // deviates; flicker FM from the clock simulator).
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <initializer_list>
 #include <vector>
 
 #include <vtr/stability/confidence.hpp>
@@ -215,6 +217,23 @@ TEST_CASE("stability: Greenhall EDF agrees with SP 1065's AVAR formulas and refu
   CHECK(std::fabs(edf_greenhall(variance_kind::mvar, 1024, 1, -2) /
                       edf_greenhall(variance_kind::avar, 1024, 1, -2) -
                   1) < 1e-9);
+  // White PM, unmodified, records of at most d m terms (review NM-13: refused with 0).
+  // Exact EDF (tr S)^2 / tr(S^2) from the terms' covariance: point-sample differences with
+  // binomial coefficients, so lag k m has covariance c_k (AVAR 6, -4, 1; HVAR 20, -15, 6,
+  // -1) and other lags none.
+  const auto exact = [](double terms, double m, std::initializer_list<double> c) {
+    double den = 0, k = 0, c0 = *c.begin();
+    for (const double ck : c) {
+      const double pairs = k == 0 ? terms : 2 * std::max(0.0, terms - k * m);
+      den += pairs * ck * ck;
+      ++k;
+    }
+    return terms * c0 * terms * c0 / den;
+  };
+  const double wpm_a = edf_greenhall(variance_kind::avar, 64, 16, 2);  // 32 terms
+  const double wpm_h = edf_greenhall(variance_kind::hvar, 300, 64, 2); // 108 terms
+  CHECK(std::fabs(wpm_a / exact(32, 16, {6, -4, 1}) - 1) < 1e-9);
+  CHECK(std::fabs(wpm_h / exact(108, 64, {20, -15, 6, -1}) - 1) < 1e-9);
   CHECK(edf_greenhall(variance_kind::avar, ~std::size_t{0}, ~std::size_t{0} / 2, 0) == 0.0);
   // Long records and large m stay finite (the F -> infinity limit past m (d + 1) = 100).
   const double big = edf_greenhall(variance_kind::avar, 1 << 20, 4096, -2);
@@ -231,7 +250,10 @@ TEST_CASE("stability: Total estimators' bias against simulation") {
     int alpha;
     std::size_t m;
   };
-  for (const row w : {row{0, 32}, row{-1, 32}, row{-2, 64}}) {
+  // Flicker FM at m = 96 resolves its coefficient (review NM-10: at m = 32 the factor is
+  // 0.94 and a coefficient of 0.3 instead of 1 / (3 ln 2) moves it by only 0.022).
+  // Measured: 1.017, 0.942, 0.790 and 0.813 against 1.000, 0.940, 0.820 and 0.812.
+  for (const row w : {row{0, 32}, row{-1, 32}, row{-1, 96}, row{-2, 64}}) {
     double tot = 0, av = 0;
     for (int r = 0; r < runs; ++r) {
       const auto x = noise(w.alpha, n, 9000 + static_cast<std::uint64_t>(r));

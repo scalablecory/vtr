@@ -198,7 +198,7 @@ public:
     if (overflow_[i])
       return std::unexpected(error::overflow);
     if (count_[i] == 0)
-      return std::unexpected(error::too_few_samples);
+      return std::unexpected(short_[i] ? error::history_too_small : error::too_few_samples);
     return Kernel::normalize(wide::Int<W>(wide::UInt<W>(sum_[i])), m_[i], tau0_, count_[i]);
   }
   // The deviation (square root of the variance), rounded to double.
@@ -221,6 +221,8 @@ private:
     for (std::size_t i = 0; i < K; ++i) {
       const std::uint64_t m = m_[i];
       const std::uint64_t span = Kernel::span(m);
+      if (span > h.capacity())
+        short_[i] = true; // reported by variance() (review NM-9)
       if (m < Kernel::min_m || span > h.capacity() || overflow_[i])
         continue;
       if (n + 1 >= span && !h.holds(n + 1 - span))
@@ -248,6 +250,7 @@ private:
   std::array<wide::UInt<AccBits>, K> sum_{};
   std::array<std::uint64_t, K> count_{};
   std::array<bool, K> overflow_{};
+  std::array<bool, K> short_{}; // the factor's span exceeds the history's capacity
   std::uint64_t next_ = 0;
 };
 

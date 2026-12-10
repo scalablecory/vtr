@@ -7,3 +7,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Experimental: PI controller with anti-windup, slew limit and bumpless transfer;
   sigma-delta quantizers; learned EFC model; NCO actuator; learned feed-forward
   (decision 0032, proposed).
+- Phase 8: `learned_feedforward` with a prior variance per coefficient; `efc_model`'s
+  curvature has an informative prior, so two codes do not invent one (review NM-11);
+  `nco_actuator` saturates out-of-range requests and holds through non-finite ones, and
+  `pi_controller` refuses non-finite input (review NM-8).

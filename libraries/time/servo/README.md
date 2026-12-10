@@ -45,6 +45,10 @@ Values only; no allocation.
   start steering until the model has seen frequency at two codes.
 - **Sigma-delta dither adds high-frequency phase noise** of about one code; choose the
   update rate and the DAC filter so it lies above the loop bandwidth.
+- **Non-finite input is held, not reported.** `pi_controller::update` returns its last
+  output for a NaN or infinite error or interval, and `nco_actuator::addend` its last
+  addend; out-of-range requests saturate at the addend range. The caller sees no error,
+  so count NaN at its source.
 
 ## Verification
 `tests/servo_test.cpp` (`servo_test`): the PI loop removes a frequency offset from a

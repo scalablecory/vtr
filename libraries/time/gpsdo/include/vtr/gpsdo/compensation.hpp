@@ -6,7 +6,10 @@
 //                            learned in lock from discipline::free_frequency(); its
 //                            prediction is cancelled by steering in every mode, reported
 //                            with discipline::compensated(), so a temperature swing in
-//                            holdover is corrected without GNSS.
+//                            holdover is corrected without GNSS. The temperature terms
+//                            have an informative zero prior, and predictions steer only
+//                            once the temperature has moved while learning: a constant
+//                            temperature teaches nothing about the coefficients.
 //   efc_calibration          the EFC gain, from deliberate code steps in acquire (where the
 //                            phase is stepped out afterwards anyway): the code is held at
 //                            mid-scale minus and plus a span for `hold` seconds each, the
@@ -24,17 +27,28 @@
 namespace vtr::gpsdo {
 
 struct feedforward_config {
-  double t_ref = 25.0;            // temperature the quadratic is taken about, degrees C
-  double forgetting = 0.9999;     // RLS forgetting per sample (a memory of ~10^4 s)
-  int learn_after = 600;          // seconds in lock before learning starts (the loop settles)
-  int use_after = 3600;           // seconds of learning before predictions steer
-  double max_compensation = 1e-7; // the compensation is clamped to +- this
+  double t_ref = 25.0;        // temperature the quadratic is taken about, degrees C
+  double forgetting = 0.9999; // RLS forgetting per sample (a memory of ~10^4 s)
+  int learn_after = 600;      // seconds in lock before learning starts (the loop settles)
+  int use_after = 3600;       // seconds of learning before predictions steer
+  // Prior standard deviations of the temperature coefficients (an OCXO's tempco is below
+  // these): at a constant temperature the features (1, dT, dT^2) are collinear, and
+  // without an informative prior the regression would split the oscillator's offset onto
+  // the temperature terms (review NM-1). The constant term's prior is uninformative.
+  double tempco_prior = 1e-9;   // per K
+  double tempco2_prior = 1e-10; // per K^2
+  // Predictions steer only once the temperature has moved: its standard deviation over
+  // the learning memory has reached this at least once.
+  double min_spread = 0.5;        // K
+  double max_compensation = 2e-8; // the compensation is clamped to +- this
 };
 
 class temperature_feedforward {
 public:
   constexpr explicit temperature_feedforward(const feedforward_config& c = {}) noexcept
-      : c_(c), model_(c.forgetting) {}
+      : c_(c),
+        model_(c.forgetting,
+               linalg::vector<3>{{1e6, sq(c.tempco_prior * 1e9), sq(c.tempco2_prior * 1e9)}}) {}
 
   // Once per second, after discipline::update and the loop's own request: learns from the
   // free-running frequency while locked, and returns the compensation change to apply now
@@ -48,15 +62,25 @@ public:
         // In units of 1e-9, so RLS works on numbers near 1.
         model_.learn(features, d.free_frequency() * 1e9);
         ++learned_;
+        // The temperature's spread over the same memory as the regression's.
+        const double w = learned_ == 1 ? 1.0 : 1.0 - c_.forgetting;
+        const double delta = temperature - mean_t_;
+        mean_t_ += w * delta;
+        var_t_ = (1 - w) * (var_t_ + w * delta * delta);
+        excited_ = excited_ || var_t_ >= c_.min_spread * c_.min_spread;
       }
     } else {
       locked_ = 0; // learning resumes only once the loop has settled again
     }
-    if (learned_ < c_.use_after)
+    if (!active())
       return 0.0;
-    // Only the temperature terms: the constant and the aging are the loop's.
+    // Only the change since the temperature it learned at (its running mean): the
+    // frequency at that temperature, the constant and the aging are the loop's. A
+    // temperature that stays at the mean needs no compensation whatever the coefficients,
+    // and an error in them does not become a frequency level.
     const auto& k = model_.coefficients();
-    double target = -(k[1] * dt + k[2] * dt * dt) * 1e-9;
+    const double dm = mean_t_ - c_.t_ref;
+    double target = -(k[1] * (dt - dm) + k[2] * (dt * dt - dm * dm)) * 1e-9;
     target = target > c_.max_compensation    ? c_.max_compensation
              : target < -c_.max_compensation ? -c_.max_compensation
                                              : target;
@@ -70,14 +94,20 @@ public:
     return 1e-9 * model_.coefficients();
   }
   [[nodiscard]] constexpr double compensation() const noexcept { return applied_; }
-  [[nodiscard]] constexpr bool active() const noexcept { return learned_ >= c_.use_after; }
+  // Predictions steer: enough learning, with the temperature having moved.
+  [[nodiscard]] constexpr bool active() const noexcept {
+    return learned_ >= c_.use_after && excited_;
+  }
 
 private:
+  static constexpr double sq(double x) noexcept { return x * x; }
   feedforward_config c_;
   servo::learned_feedforward<3> model_;
   int locked_ = 0;
   int learned_ = 0;
   double applied_ = 0.0;
+  double mean_t_ = 0.0, var_t_ = 0.0;
+  bool excited_ = false;
 };
 
 struct calibration_config {

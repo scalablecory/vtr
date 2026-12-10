@@ -35,8 +35,12 @@ public:
       : g_(g), lo_(u_min), hi_(u_max), max_step_(max_step) {}
 
   // One update with error e (setpoint - measurement) after tau seconds. Returns the
-  // output to apply.
+  // output to apply. A non-finite error or interval (an upstream 0/0) is refused: the
+  // last output is held and the state is unchanged, so one bad input does not latch the
+  // loop at NaN (review NM-8).
   constexpr double update(double e, double tau) noexcept {
+    if (!fmath::isfinite(e) || !fmath::isfinite(tau) || tau < 0)
+      return out_;
     integral_ += g_.ki * e * tau;
     double u = g_.kp * e + integral_;
     // Slew limit relative to the last output, then the absolute limits.

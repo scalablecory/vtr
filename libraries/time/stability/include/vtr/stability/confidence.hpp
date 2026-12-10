@@ -233,9 +233,11 @@ constexpr double edf_greenhall(variance_kind k, std::size_t n_points, std::size_
     inv = detail::gr_inverse_edf(j, big_m, s, 0.0, alpha, d);
   } else if (alpha == 1) {
     inv = detail::gr_inverse_edf(j, big_m, s, mm, alpha, d);
-  } else { // white PM, unmodified: closed form, needs ceil(M / S) > d
-    if (terms <= ud * m)
-      return 0.0;
+  } else if (terms <= ud * m) {
+    // White PM, unmodified, on a short record: the closed form needs ceil(M / S) > d, the
+    // general sum (exact for white PM with F = m) does not (review NM-13).
+    inv = detail::gr_inverse_edf(j, big_m, s, mm, alpha, d);
+  } else { // white PM, unmodified: closed form
     // a0 = C(4d, 2d) / C(2d, d)^2, a1 = d / 2.
     const double a0 = d == 2 ? 70.0 / 36.0 : 924.0 / 400.0;
     inv = (a0 - (d / 2.0) / (big_m / s)) / big_m;

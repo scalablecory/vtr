@@ -9,7 +9,8 @@ driving and observing NTP, PTP, GNSS and oscillators. Input is phase (time error
 (`num / den`), with `to_double()`, `sqrt_to_double()` (the deviation) and
 `sqrt_scaled(scale)` (an exact fixed-point deviation, e.g. ADEV in units of 1e-15),
 needing neither libm nor an FPU. Errors are `result<T>` (`std::expected`):
-`too_few_samples`, `invalid_m`, `overflow`, `history_too_small`.
+`too_few_samples`, `invalid_m`, `overflow`, `history_too_small` (a factor whose span
+the history's ring cannot hold: it never gets a term).
 
 Streaming (feed `history::push`, then `update(history)` on each estimator):
 

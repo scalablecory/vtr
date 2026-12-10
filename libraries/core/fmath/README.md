@@ -18,9 +18,9 @@ x86-64-v3 with FMA, `linux-fma`):
 | `sqrt` | correctly rounded (equal to glibc on 200,000 random bit patterns, subnormals and exact squares' neighbours); an exact 128-bit integer root (`vtr::wide`) and round-to-nearest-even |
 | `exp` | within 1 ulp over the whole normal range |
 | `expm1`, `log1p` | within 2 ulp near zero |
-| `log` | within 1 ulp over all positive doubles |
+| `log` | within 1.25 ulp over all positive doubles (measured against mpmath: 1.21 ulp at 0x1.67652635b6f23p-1; 0.18% of x in [0.5, 1/sqrt 2) exceed 1 ulp, where k = -1 and the reduced log carries its rounding into the result; review NM-6) |
 | `lgamma` (x > 0) | 1e-14 relative or absolute; near its zeros at 1 and 2 accurate relative (series about 2 in zeta(k) - 1) |
-| `gamma_p`, `gamma_q` | about 1e-15 relative in the smaller tail, for a from 0.005 to 5e4 |
+| `gamma_p`, `gamma_q` | measured against mpmath (review NM-5): about 1e-15 relative near the transition; up to 5.4e-13 relative in Q for small a (a < 0.01, x near 1: Q is formed as 1 - P there) and up to 5.2e-13 where \|x / a - 1\| > 0.5 (the prefix exponent a log(x/a) - (x - a) cancels); a up to about 1e10 (P(a, a) within 1e-12 of its asymptotic at 1e7 to 1e9), NaN beyond the series' bound |
 | `normal_quantile` | Phi(result) within (1 + z^2) 2e-15 relative of p, down to p = 1e-260 |
 | `chi2_quantile` | the CDF (or survival function, for p > 1/2) of the result within 1e-13 relative of p plus a few ulps of x, nu from 0.01 to 1e5; 0 when the quantile is below 2^-1073 |
 | `pow` | within 2 + \|y ln x\| / 16 ulp (2 ulp over transfer-curve exponents on (0, 1]), up to the overflow threshold (+-inf beyond it, never NaN); every C99 Annex F special case; `pow(x, 1)` is x |
@@ -76,7 +76,9 @@ Pure functions. No allocation.
 ## Limits and frames
 - `sqrt` uses a 128-bit integer square root: 373 ns measured (Performance), tens of
   times a hardware square root; the estimators do not call it per sample.
-- Iteration bounds: 10,000 for the incomplete gamma series and continued fraction, 400
+- Iteration bounds: 1,000,000 for the incomplete gamma series and continued fraction
+  (about 9 sqrt(a) are needed near x = a; a series or fraction that does not converge
+  returns NaN, so `chi2_*` return NaN for nu past about 2e10), 400
   for the chi-squared quantile, 4 refinement steps for the normal quantile.
 
 ## Known hazards
@@ -87,6 +89,10 @@ Pure functions. No allocation.
   run time disagrees with constant evaluation. Compile code that includes `fmath` with
   `-ffp-contract=off` (review 2026-12-09, C-FMA1). The library's own explicit FMA
   (`two_prod`) does not change results.
+- **The incomplete gamma is slow for huge a.** Near x = a it sums about 9 sqrt(a) terms:
+  about 3e5 at a = 1e9 (not timed), and NaN past a of about 1e10 (it used to stop at
+  1e4 terms and return a wrong value silently, review NM-4). A uniform asymptotic
+  expansion (Temme) would remove both; not implemented.
 - **Not a drop-in libm.** Names match the standard ones inside `vtr::fmath`; with `using`
   both in scope, calls are ambiguous (deliberately not resolved silently).
 

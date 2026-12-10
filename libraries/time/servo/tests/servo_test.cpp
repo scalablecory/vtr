@@ -1,5 +1,6 @@
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include <vtr/servo/actuator.hpp>
@@ -192,6 +193,23 @@ TEST_CASE("servo: the EFC model learns a nonlinear tuning curve and inverts it")
   CHECK(m.inverse(1.0) == static_cast<double>(hi)); // out of range: clamped
 }
 
+// Review NM-11: two codes cannot separate c0 from c2; with a flat prior the level spilled
+// onto the curvature (c2 = 1.9e-9 learned from a linear EFC, 3.7% gain error at full
+// scale).
+TEST_CASE("servo: the EFC model learns no curvature from two codes") {
+  const std::int64_t lo = 0, hi = (1 << 20) - 1;
+  efc_model m(lo, hi, 8e-8); // the prior pull is 20% low
+  const double mid = 0.5 * hi, half = 0.5 * hi;
+  for (int k = 0; k < 2; ++k) // two holds, as efc_calibration makes them
+    for (const double u : {-0.25, 0.25})
+      m.learn(mid + u * half, 3e-8 + 1e-7 * u);
+  std::printf("two codes: c2 %.3g, gain at full scale %.4g of the truth\n", m.coefficients()[2],
+              m.gain_per_code(hi) * half / 1e-7);
+  CHECK(std::fabs(m.coefficients()[2]) < 1e-11);
+  CHECK(std::fabs(m.gain_per_code(hi) * half / 1e-7 - 1) < 1e-3);
+  CHECK(std::fabs(m.frequency(hi) - 1.3e-7) < 1e-10);
+}
+
 TEST_CASE("servo: the NCO actuator realizes a frequency far finer than one addend step") {
   nco_actuator nco(0x80000000u); // resolution 2^-31 = 4.7e-10
   const double y = 1.234567e-11; // 1/38 of a step
@@ -202,6 +220,31 @@ TEST_CASE("servo: the NCO actuator realizes a frequency far finer than one adden
     sum += nco.realized();
   }
   CHECK(std::fabs(sum / n - y) < 2 * nco.resolution() / n + 1e-16);
+}
+
+// Review NM-8: the conversion to int64 was unchecked (UB; on x86 addend 0, a stopped
+// clock, for NaN and for large positive requests), and one NaN latched the PI loop.
+TEST_CASE("servo: the NCO saturates out-of-range requests and holds through NaN") {
+  nco_actuator nco(0x80000000u);
+  CHECK(nco.addend(std::nan("")) == 0x80000000u); // nothing before it: the nominal addend
+  CHECK(nco.addend(1000.0) == 0xffffffffu);
+  CHECK(nco.addend(1e12) == 0xffffffffu);
+  CHECK(nco.addend(std::nan("")) == 0xffffffffu); // held
+  CHECK(nco.addend(-1e12) == 0u);
+  CHECK(nco.addend(-std::numeric_limits<double>::infinity()) == 0u); // held
+  const std::uint32_t a = nco.addend(1e-6);
+  CHECK(a > 0x80000000u && a < 0x80000000u + 4000u);
+}
+
+TEST_CASE("servo: the PI controller holds its output through a non-finite error") {
+  pi_controller pi(pi_gains::from_time_constant(10.0), -1e-6, 1e-6, 1e-7);
+  const double u1 = pi.update(1e-9, 1.0);
+  const double i1 = pi.integral();
+  CHECK(pi.update(std::nan(""), 1.0) == u1);
+  CHECK(pi.update(std::numeric_limits<double>::infinity(), 1.0) == u1);
+  CHECK(pi.update(1e-9, std::nan("")) == u1);
+  CHECK(pi.integral() == i1);
+  CHECK(std::isfinite(pi.update(1e-9, 1.0)));
 }
 
 TEST_CASE("servo: learned feed-forward finds a temperature coefficient") {

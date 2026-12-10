@@ -113,6 +113,20 @@ decision recorded. Those too small for a decision record are listed here, newest
   learning reads the free-running frequency (estimate less steering), which a
   compensation then leaves unchanged. Learning and steering go through the same EFC
   model, so a gain error in it cancels.
+- **Phase 8, `gpsdo`: the feed-forward compensates only the change since the mean
+  temperature it learned at, and steers only after the temperature has moved** (review
+  NM-1). Since `compensated()` trusts the prediction, any error in it shifts the true
+  frequency unseen by the filter. Compensating the full quadratic turned coefficient
+  noise into a frequency level that threw the loop out of lock; compensating relative to
+  the running mean keeps the level the loop's. The temperature coefficients also get
+  zero priors (1e-9/K, 1e-10/K^2) through a per-parameter `rls` prior, which caps each
+  covariance diagonal instead of the trace. The same prior mechanism fixes `efc_model`'s
+  spurious curvature (NM-11).
+- **Phase 8, `fmath`: NM-5 and NM-6 resolved by stating measured accuracy, not by new
+  algorithms.** Both are below 1e-12 relative and 1.25 ulp, nothing in the tree needs
+  better, and the fixes (Temme's expansion, a double-double `log` ahead of the
+  helpers it needs) are numerical projects of their own: carried to phase 13. NM-4's
+  silent failure is fixed now (NaN past the bound, which rose to 1e6 terms).
 
 ## Known risks
 

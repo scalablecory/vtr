@@ -177,6 +177,16 @@ public:
   // p0: initial covariance scale (large: little trust in theta0); lambda in (0, 1].
   constexpr rls(const vec& theta0, double p0, double lambda) noexcept
       : theta_(theta0), p_(p0 * mat::identity()), lambda_(lambda), p0_(p0) {}
+  // A prior variance per parameter. Each diagonal entry of P is also capped at its prior
+  // (P scaled by a diagonal, which keeps it positive semidefinite), so a direction the
+  // data do not excite does not wind up past what the prior allows: a parameter the
+  // data are silent about stays near its prior instead of taking a large gain from noise.
+  constexpr rls(const vec& theta0, const vec& prior_variance, double lambda) noexcept
+      : theta_(theta0), p_(mat{}), lambda_(lambda), p0_(0.0), cap_(prior_variance),
+        per_parameter_(true) {
+    for (std::size_t i = 0; i < N; ++i)
+      p_(i, i) = prior_variance[i];
+  }
 
   // One measurement z = h^T theta + v. Returns the a-priori residual.
   constexpr double update(const vec& h, double z) noexcept {
@@ -186,6 +196,15 @@ public:
     const double e = z - linalg::dot(h, theta_);
     theta_ = theta_ + e * k;
     p_ = linalg::symmetrize((1.0 / lambda_) * (p_ - linalg::outer(k, ph)));
+    if (per_parameter_) {
+      vec scale{};
+      for (std::size_t i = 0; i < N; ++i)
+        scale[i] = p_(i, i) > cap_[i] ? fmath::sqrt(cap_[i] / p_(i, i)) : 1.0;
+      for (std::size_t i = 0; i < N; ++i)
+        for (std::size_t j = 0; j < N; ++j)
+          p_(i, j) *= scale[i] * scale[j];
+      return e;
+    }
     // Covariance windup: without excitation P grows as lambda^-n; cap its trace.
     double tr = 0.0;
     for (std::size_t i = 0; i < N; ++i)
@@ -202,6 +221,8 @@ private:
   mat p_;
   double lambda_;
   double p0_;
+  vec cap_{};
+  bool per_parameter_ = false;
 };
 
 // Alpha-beta-gamma tracker for phase x, frequency y and drift d at a fixed interval tau.

@@ -17,7 +17,9 @@ Clock state estimation for the GPSDO's disciplining loop and integrity monitorin
   pairs, irregular x: exact slope, prediction and residual sum of squares as fractions);
   `weighted_line` (double, inverse-variance weights, slope and prediction variances);
   `rls<N>` (exponentially weighted recursive least squares with a covariance cap
-  against windup); `abg_filter` (alpha-beta-gamma tracker, fading-memory gains).
+  against windup: on the trace, or with a prior variance per parameter, on each
+  diagonal entry, which keeps a parameter the data do not excite near its prior);
+  `abg_filter` (alpha-beta-gamma tracker, fading-memory gains).
 
 Units throughout: seconds for phase, dimensionless fractional frequency, 1/s for drift.
 
@@ -41,7 +43,10 @@ their state, U and D (a 3-state filter is about 120 bytes).
 - `ud_kalman<N>`: O(N^3) per prediction, O(N^2) per scalar update; for N up to about 10.
 - `exact_line`: |x - first x| and |y| below 2^62; windows up to about 2^20 pairs keep the
   384-bit sums exact.
-- `rls<N>`: the covariance trace is capped at N p0.
+- `rls<N>`: the covariance trace is capped at N p0, or, given priors, each diagonal
+  entry at its prior variance. With the trace cap, collinear features (a feature that
+  does not move) let the constant spill onto the other parameters (review NM-1: 29 of
+  30 in the test); use priors where a feature may stay constant.
 - `fit_noise`: needs at least five averaging times; non-negativity is enforced, so a
   noise type absent from the data fits as zero rather than negative.
 

@@ -326,6 +326,35 @@ TEST_CASE("stability: update after several pushes equals update after each push"
   }
 }
 
+// Review NM-9: a factor wider than the ring was skipped silently, and the value then said
+// too_few_samples forever.
+TEST_CASE("stability: a factor wider than the history reports history_too_small") {
+  const auto x = golden_x();
+  std::vector<history<>::entry> s(16), s2(16);
+  history<> h(s), h2(s2);
+  const std::array<std::uint64_t, 2> m{1, 8}; // ADEV at m = 8 spans 17 samples
+  adev<2> a(m, tau0);
+  std::vector<std::uint64_t> idx(mtie<2>::storage_for(std::array<std::uint64_t, 2>{1, 16}));
+  mtie<2> mt(std::array<std::uint64_t, 2>{1, 16}, idx); // a window of 17 samples
+  gcodev<2> gc(m, tau0);
+  davar<2> dv(std::array<std::uint64_t, 2>{1, 2}, 32, tau0);
+  for (std::size_t k = 0; k < x.size(); ++k) {
+    h.push(x[k]);
+    h2.push(x[k]);
+    a.update(h);
+    mt.update(h);
+    gc.update(h, h2);
+    dv.update(h);
+  }
+  CHECK(a.variance(0).has_value());
+  CHECK(a.variance(1).error() == error::history_too_small);
+  CHECK(mt.value(0).has_value());
+  CHECK(mt.value(1).error() == error::history_too_small);
+  CHECK(gc.covariance(0).has_value());
+  CHECK(gc.covariance(1).error() == error::history_too_small);
+  CHECK(dv.variance(0).error() == error::history_too_small);
+}
+
 TEST_CASE("stability: samples that leave the ring before update are lost, not misread") {
   const auto x = golden_x();
   std::vector<history<>::entry> s(64);
@@ -406,7 +435,7 @@ TEST_CASE("stability: errors for empty input, bad factors and short histories") 
     h.push(k);
     wide_m.update(h);
   }
-  CHECK(wide_m.variance(0).error() == error::too_few_samples);
+  CHECK(wide_m.variance(0).error() == error::history_too_small); // review NM-9
   const std::vector<std::int64_t> few{1, 2, 3};
   CHECK(avar(few, 2, 1).error() == error::too_few_samples);
   CHECK(mtotvar(few, 2, 1).error() == error::too_few_samples);

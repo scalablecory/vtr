@@ -76,13 +76,17 @@ public:
   // A DAC of code_min..code_max; prior: frequency c0 at mid-scale and a nominal pull of
   // `pull` (fractional frequency from mid-scale to full-scale), both refined by data.
   // Internally frequencies are in units of the nominal pull, so the estimator works on
-  // numbers near 1 (RLS assumes unit-scale measurement noise in its gain); the prior is
-  // uninformative (p0 = 1e6 in those units).
+  // numbers near 1 (RLS assumes unit-scale measurement noise in its gain). The prior is
+  // uninformative (variance 1e6 in those units) for c0 and c1, and 1e2 for the curvature
+  // c2: data at few codes, such as efc_calibration's two holds, cannot separate c0 from
+  // c2, and they split the level in proportion to the prior variances (with a flat prior
+  // the level spilled onto c2, review NM-11: 3.7% gain error at full scale), while data
+  // spread over the range still identify c2 within a few hundred samples.
   constexpr efc_model(std::int64_t code_min, std::int64_t code_max, double pull,
                       double forgetting = 0.9999) noexcept
       : lo_(code_min), hi_(code_max), scale_(pull != 0.0 ? fmath::fabs(pull) : 1.0),
-        est_(linalg::vector<3>{{0.0, pull / (pull != 0.0 ? fmath::fabs(pull) : 1.0), 0.0}}, 1e6,
-             forgetting) {}
+        est_(linalg::vector<3>{{0.0, pull / (pull != 0.0 ? fmath::fabs(pull) : 1.0), 0.0}},
+             linalg::vector<3>{{1e6, 1e6, 1e2}}, forgetting) {}
 
   [[nodiscard]] constexpr double normalized(double code) const noexcept {
     const double mid = 0.5 * (static_cast<double>(lo_) + static_cast<double>(hi_));
@@ -141,14 +145,20 @@ class nco_actuator {
 public:
   // addend0: the addend for the nominal rate; addend values must stay within 32 bits.
   constexpr explicit nco_actuator(std::uint32_t addend0, unsigned frac_bits = 24) noexcept
-      : addend0_(addend0), f_(frac_bits), sd_(0, 0xffffffff, frac_bits) {}
+      : addend0_(addend0), f_(frac_bits), sd_(0, 0xffffffff, frac_bits), last_(addend0) {}
 
-  // The addend to program for fractional frequency y this interval.
+  // The addend to program for fractional frequency y this interval. A request outside
+  // the 32-bit addend range saturates at its end; a non-finite one holds the last addend
+  // (the nominal one before any), so an upstream NaN does not stop the clock (review
+  // NM-8: the unchecked conversion gave addend 0 for NaN and for large positive y).
   constexpr std::uint32_t addend(double y) noexcept {
-    const double target = static_cast<double>(addend0_) * (1.0 + y);
-    const auto request =
-        static_cast<std::int64_t>(target * static_cast<double>(std::int64_t{1} << f_));
-    last_ = static_cast<std::uint32_t>(sd_.next(request));
+    if (!fmath::isfinite(y))
+      return last_;
+    const double scale = static_cast<double>(std::int64_t{1} << f_);
+    double request = static_cast<double>(addend0_) * (1.0 + y) * scale;
+    const double top = 4294967295.0 * scale;
+    request = request < 0.0 ? 0.0 : (request > top ? top : request);
+    last_ = static_cast<std::uint32_t>(sd_.next(static_cast<std::int64_t>(request)));
     return last_;
   }
   // The fractional frequency the last addend realizes (exact: a ratio of integers).
@@ -166,7 +176,7 @@ private:
   std::uint32_t addend0_;
   unsigned f_;
   sigma_delta<1> sd_;
-  std::uint32_t last_ = 0;
+  std::uint32_t last_; // the nominal addend before the first request
 };
 
 template <std::size_t N>
@@ -174,6 +184,11 @@ class learned_feedforward {
 public:
   constexpr explicit learned_feedforward(double forgetting = 0.999, double p0 = 1e6) noexcept
       : est_(linalg::vector<N>{}, p0, forgetting) {}
+  // A prior variance per coefficient (each also caps that coefficient's covariance; see
+  // estimation::rls): coefficients the features may leave unexcited, such as those of a
+  // temperature that does not move, stay near zero instead of absorbing the constant.
+  constexpr learned_feedforward(double forgetting, const linalg::vector<N>& prior_variance) noexcept
+      : est_(linalg::vector<N>{}, prior_variance, forgetting) {}
   [[nodiscard]] constexpr double predict(const linalg::vector<N>& features) const noexcept {
     return linalg::dot(features, est_.theta());
   }

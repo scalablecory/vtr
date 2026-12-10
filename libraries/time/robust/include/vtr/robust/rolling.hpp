@@ -165,13 +165,16 @@ public:
   [[nodiscard]] bool outlier(const rolling_window& w, std::int64_t x) const noexcept {
     if (w.size() < 3)
       return false;
-    const std::int64_t d = 2 * x - w.median_x2(); // 2 (x - median)
-    const std::uint64_t ad = static_cast<std::uint64_t>(d < 0 ? -d : d);
+    // 2 (x - median), exactly: x is not bounded like the window's samples, so the
+    // difference can exceed int64 (review NM-2: it used to wrap and call INT64_MIN + 1002
+    // an inlier).
+    using S = wide::Int<192>;
+    using U = wide::UInt<192>;
+    const U ad = (S(x) * S(2) - S(w.median_x2())).magnitude();
     std::uint64_t mad4 = w.mad_x4();
     mad4 = mad4 < min_mad_x4_ ? min_mad_x4_ : mad4;
     // |x - med| > t MAD  <=>  2 |2(x - med)| den > num mad_x4
-    using U = wide::UInt<192>;
-    return U(ad) * U(2u) * U(den_) > U(num_) * U(mad4);
+    return ad * U(2u) * U(den_) > U(num_) * U(mad4);
   }
 
 private:

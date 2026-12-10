@@ -52,6 +52,16 @@ HAL (phase 7) and are verified on real boards in phase 15.
       TOT, MTOT, HTOT and Theo, and bias factors for MTOT and HTOT, each checked against
       simulation (the recalled SP 1065 MTOT constants failed that check by up to 12%);
       `gpsdo` EFC calibration interleaved with a running loop instead of pausing it.
+- [ ] Carried from phase 8's `ntp-math` review (Claude, under the 2026-12-09
+      delegation; `plan/reviews/2026-12-09-ntp-math.md`):
+      - NM-17: the discipline's monitor leaves lock about every 2000 s in a room
+        swinging +-2 K (5e-10/K OCXO); temperature-driven frequency wander must be in
+        the filter's model (or the feed-forward's prediction in its prediction), not a
+        fault.
+      - `fmath`: a uniform asymptotic expansion (Temme) for the incomplete gamma at
+        large a (now NaN past about 1e10, slow near it), Q computed directly for small a
+        (5.4e-13 relative), a cancellation-free prefix for |x/a - 1| > 0.5 (5.2e-13),
+        and `log` within 1 ulp (now 1.21; NM-4 to NM-6).
 
 Decisions to close: disciplining loop; oscillator selection policy; timestamp sources
 (software, driver, NIC hardware) and their HAL interface.

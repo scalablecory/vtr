@@ -15,7 +15,9 @@
 // holdover on the OCXO), or to distrust the OCXO (hold on GNSS alone, raise an alarm).
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 
 #include <vtr/estimation/clock_model.hpp>
 #include <vtr/estimation/kalman.hpp>
@@ -61,7 +63,12 @@ public:
       const verdict v = gnss_mon_.assess(inn);
       fg = v.kind;
       if (v.reacquire) {
-        kf_.shift(linalg::vector<6>{{v.offset, 0, 0, 0, 0, 0}});
+        // GNSS settled at a new offset: both clocks are measured against it, so both
+        // re-align (shifting the OCXO alone made the cross measurement look like a TCXO
+        // step, review NM-12), with the rate, and their uncertainty re-opens, as in
+        // discipline.
+        const double dy = v.rate / c_.tau;
+        reacquire(linalg::vector<6>{{v.offset, dy, 0, v.offset, dy, 0}}, {0, 1, 3, 4});
         gnss_mon_.accept();
       } else if (v.use) {
         kf_.update(h, zg.phase, c_.gnss_variance);
@@ -75,7 +82,7 @@ public:
       const verdict v = cross_mon_.assess(inn);
       fc = v.kind;
       if (v.reacquire) {
-        kf_.shift(linalg::vector<6>{{0, 0, 0, v.offset, 0, 0}});
+        reacquire(linalg::vector<6>{{0, 0, 0, v.offset, v.rate / c_.tau, 0}}, {3, 4});
         cross_mon_.accept();
       } else if (v.use) {
         kf_.update(h, zc.phase, c_.capture_variance);
@@ -108,6 +115,17 @@ private:
         q(i + 3, j + 3) = qt(i, j);
       }
     kf_.predict(f, q);
+  }
+  // Re-aligns the state by delta and re-opens the uncertainty of the phase and frequency
+  // states named (adding to the diagonal keeps the covariance positive definite): the
+  // phase by four measurement variances, the frequency by 1e-18 (1e-9 rms), as
+  // discipline does on a reacquire.
+  void reacquire(const linalg::vector<6>& delta,
+                 std::initializer_list<std::size_t> states) noexcept {
+    auto p = kf_.covariance();
+    for (const std::size_t i : states)
+      p(i, i) += i % 3 == 0 ? 4 * c_.gnss_variance : 1e-18;
+    kf_.init(kf_.state() + delta, p);
   }
   void init_once(int which, double phase) noexcept {
     if (started_[which])

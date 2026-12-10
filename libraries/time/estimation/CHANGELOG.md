@@ -7,3 +7,5 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Experimental: UD Kalman filter, Zucca-Tavella clock model with noise fitting and
   holdover variance, exact and weighted regression, RLS, alpha-beta-gamma filter
   (decision 0032, proposed).
+- Phase 8: `rls` with a prior variance per parameter, capping each diagonal of the
+  covariance (review NM-1).

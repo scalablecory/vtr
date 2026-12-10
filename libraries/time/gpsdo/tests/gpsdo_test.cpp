@@ -173,6 +173,21 @@ TEST_CASE("gpsdo: PPS captures become exact phase samples and bad numbering is r
   CHECK(std::fabs(p.quantization_variance() - 1.0 / (240e6 * 240e6 * 12)) < 1e-30);
 }
 
+// Review NM-3: the bound used to grow with the seconds since the first edge, so after
+// about 1e4 s an edge a second off passed with phase -1 s.
+TEST_CASE("gpsdo: a misnumbered PPS edge is refused late in the record") {
+  pps_phase<32> p(pps_config{capture_hz, 0.0, 1e-4});
+  std::uint64_t raw = 0;
+  for (std::int64_t k = 0; k <= 100000; ++k, raw += 240'000'000)
+    REQUIRE(p.add(raw & 0xffffffffu, k, std::nullopt).valid);
+  // The edge of second 100001 labelled 100002, then 100000 (backwards), then correctly.
+  CHECK(!p.add(raw & 0xffffffffu, 100002, std::nullopt).valid);
+  CHECK(!p.add(raw & 0xffffffffu, 100000, std::nullopt).valid);
+  const auto ok = p.add(raw & 0xffffffffu, 100001, std::nullopt);
+  CHECK(ok.valid);
+  CHECK(ok.phase == 0.0);
+}
+
 TEST_CASE("gpsdo: the loop time constant is the GNSS / OCXO stability crossover") {
   // 3 ns white PM (AVAR 3r / tau^2) against 1e-12 white FM (q1 / tau): equal at
   // tau = 3 r / q1 = 2.7e7 s, beyond the search range, which then returns its end.
@@ -339,6 +354,47 @@ TEST_CASE("gpsdo: the ensemble attributes a fault to GNSS, the OCXO or the TCXO"
   CHECK(run(2) == suspect::tcxo);
 }
 
+// Review NM-12: a GNSS step is reacquired as a re-alignment of both clocks' states (each
+// is measured against GNSS), with the rate and a re-opened covariance as discipline does;
+// shifting the OCXO's phase alone made the next cross measurement look like a TCXO step.
+TEST_CASE("gpsdo: the ensemble reacquires a GNSS step without blaming the TCXO") {
+  clocksim::oscillator_params po = ocxo_params();
+  po.warmup_amplitude = 0;
+  clocksim::oscillator_params pt;
+  pt.y0 = 2e-7;
+  pt.noise = {0.0, 1e-20, 1e-26, 0.0};
+  clocksim::oscillator ocxo(po, 10), tcxo(pt, 11);
+  clocksim::gnss_receiver rx(receiver_params(true), 12);
+  ensemble_config c;
+  c.ocxo = {0, 1e-24, 1e-30, 1e-44};
+  c.tcxo = {0, 1e-20, 1e-26, 1e-40};
+  c.gnss_variance = 9e-18 + 0.25e-18;
+  c.capture_variance = 2 * (1.0 / (240e6 * 240e6 * 12));
+  ensemble ens(c);
+  pps_phase<32> pg(pps_config{capture_hz, 50e-9, 1e-4});
+  int tcxo_blamed = 0, gnss_used_late = 0, cross_used_late = 0;
+  for (std::int64_t k = 0; k < 8000; ++k) {
+    ocxo.step(1.0, 25.0, (1 << 19));
+    tcxo.step(1.0);
+    auto e = rx.pps(k);
+    if (k >= 3000)
+      e.error += 200e-9; // GNSS moves for good
+    const double xo = ocxo.phase(), xt = tcxo.phase();
+    const auto raw = clocksim::capture_count(static_cast<double>(k) + e.error, xo, 240e6, 32);
+    const phase_sample zg = pg.add(raw, k, e.qerr);
+    const phase_sample zc{true, k, std::floor((xt - xo) * 240e6) / 240e6};
+    const auto out = ens.update(zg, zc);
+    tcxo_blamed += k >= 3000 && out.fault == suspect::tcxo ? 1 : 0;
+    gnss_used_late += k >= 7000 && out.used_gnss ? 1 : 0;
+    cross_used_late += k >= 7000 && out.used_cross ? 1 : 0;
+  }
+  std::printf("GNSS step: TCXO blamed %d times; last 1000 s used GNSS %d, cross %d\n", tcxo_blamed,
+              gnss_used_late, cross_used_late);
+  CHECK(tcxo_blamed == 0);
+  CHECK(gnss_used_late > 990);
+  CHECK(cross_used_late > 990);
+}
+
 namespace {
 // An OCXO with a temperature coefficient (5e-10/K and 2e-11/K^2) in a room that swings
 // +-2 K over six hours: +-1e-9 of frequency, which the filter's drift state follows in
@@ -352,25 +408,73 @@ clocksim::oscillator_params warm_room_ocxo() {
 double room(std::int64_t s) {
   return 25.0 + 2.0 * std::sin(2.0 * 3.14159265358979323846 * static_cast<double>(s) / 21600.0);
 }
-// Locks for 14 hours in the swinging room (learning, if ff is set), then 2 hours of
-// holdover starting where the temperature curves the most; returns the phase drift.
-double holdover_in_warm_room(temperature_feedforward* ff) {
-  twin d(7, true, config(true), warm_room_ocxo());
+// Locks for 14 hours in the room (learning, if ff is set), then 2 hours of holdover;
+// returns the phase drift over the holdover.
+template <class Room>
+double holdover_in(temperature_feedforward* ff, const clocksim::oscillator_params& p,
+                   Room room_at) {
+  twin d(7, true, config(true), p);
   d.ff = ff;
-  for (int s = 0; s < 14 * 3600 + 5400; ++s) { // ends at a temperature peak
-    d.temperature = room(d.k);
+  for (int s = 0; s < 14 * 3600 + 5400; ++s) { // with room(), ends at a temperature peak
+    d.temperature = room_at(d.k);
     d.step();
   }
   REQUIRE(d.disc.current_mode() == mode::lock);
   const double start = d.true_error();
   d.rx.add_outage(d.k, d.k + 7200);
   for (int s = 0; s < 7200; ++s) {
-    d.temperature = room(d.k);
+    d.temperature = room_at(d.k);
     d.step();
   }
   return d.true_error() - start;
 }
+// In the swinging room, the holdover starting where the temperature curves the most.
+double holdover_in_warm_room(temperature_feedforward* ff) {
+  return holdover_in(ff, warm_room_ocxo(), room);
+}
 } // namespace
+
+// Review NM-1: at a constant temperature (1, dT, dT^2) are collinear, and the regression
+// used to put the oscillator's offset on the temperature terms, steering a later holdover
+// off by hundreds of microseconds.
+TEST_CASE("gpsdo: temperature feed-forward learns nothing from a constant temperature") {
+  constexpr std::int64_t lock_end = 14 * 3600 + 5400;
+  const auto ramp = [](std::int64_t s) { // 30 C in lock, then down to 25 C in holdover
+    return s < lock_end ? 30.0 : 30.0 - 5.0 * static_cast<double>(s - lock_end) / 7200.0;
+  };
+  const double plain = holdover_in(nullptr, ocxo_params(), ramp);
+  temperature_feedforward ff;
+  const double compensated = holdover_in(&ff, ocxo_params(), ramp);
+  std::printf("constant 30 C, no tempco: %.3g s plain, %.3g s with feed-forward; "
+              "learned %.3g/K %.3g/K^2, active %d\n",
+              plain, compensated, ff.coefficients()[1], ff.coefficients()[2], ff.active() ? 1 : 0);
+  // The temperature never moved while it learned: the coefficients are unconstrained
+  // (they wander within their prior), so they must not steer.
+  CHECK(!ff.active());
+  CHECK(ff.compensation() == 0.0);
+  // Measured: 1.43 ns either way (seed 7); before the fix, hundreds of microseconds.
+  CHECK(std::fabs(compensated - plain) < 1e-8);
+}
+
+// A room that moves just past the spread threshold, an OCXO with no tempco, far from
+// t_ref: the learned tempco stays near 0 and, since only the change from the learning
+// mean is compensated, the coefficients' noise does not become a frequency level (which
+// used to throw the loop out of lock).
+TEST_CASE("gpsdo: temperature feed-forward with no tempco learns a near-zero coefficient") {
+  const auto small_room = [](std::int64_t s) {
+    return 30.0 + std::sin(2.0 * 3.14159265358979323846 * static_cast<double>(s) / 21600.0);
+  };
+  const double plain = holdover_in(nullptr, ocxo_params(), small_room);
+  temperature_feedforward ff;
+  const double compensated = holdover_in(&ff, ocxo_params(), small_room);
+  std::printf("+-1 K room at 30 C, no tempco: %.3g s plain, %.3g s with feed-forward; "
+              "learned %.3g/K %.3g/K^2\n",
+              plain, compensated, ff.coefficients()[1], ff.coefficients()[2]);
+  REQUIRE(ff.active());
+  // Measured: 6e-11/K learned, 35 ns against 1.4 ns plain (seed 7).
+  CHECK(std::fabs(ff.coefficients()[1]) < 2e-10);
+  CHECK(std::fabs(compensated) < std::fabs(plain) + 1e-7);
+}
 
 TEST_CASE("gpsdo: temperature feed-forward learned in lock cuts the holdover error") {
   const double plain = holdover_in_warm_room(nullptr);
@@ -383,7 +487,7 @@ TEST_CASE("gpsdo: temperature feed-forward learned in lock cuts the holdover err
   // The learned coefficients are those of the steering model's units; the EFC prior is
   // 20% low, which the same model undoes when the compensation is applied.
   CHECK(std::fabs(ff.coefficients()[1] - 0.8 * 5e-10) < 0.2 * 0.8 * 5e-10);
-  // Measured: 5.35 us plain, 31 ns compensated (seed 7).
+  // Measured: 5.35 us plain, 78 ns compensated (seed 7).
   CHECK(std::fabs(plain) > 1e-6);
   CHECK(std::fabs(compensated) < 0.05 * std::fabs(plain));
 }

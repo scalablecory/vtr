@@ -99,7 +99,10 @@ direction that open items go into the next phase):
       (its first functions; the `color` additions were reviewed), `linalg`, `timebase`,
       `robust`, `estimation`, `servo`, `clocksim`, `gpsdo`. Each stays `partial` until
       then.
-- [ ] Fix the `ntp-math` review's findings, each with the test that failed first (the
+- [x] (Fixed with tests proven by mutation: NM-1 to NM-4, NM-7 to NM-14, NM-16. NM-5
+      and NM-6 by stating the measured accuracy, Claude under the 2026-12-09
+      delegation; a Temme expansion and a double-double `log` go to phase 13 with
+      NM-17) Fix the `ntp-math` review's findings, each with the test that failed first (the
       report's repros):
       - NM-1 (high) `gpsdo::temperature_feedforward` learns a temperature coefficient
         from a constant temperature and steers holdover off by hundreds of µs.
@@ -113,6 +116,9 @@ direction that open items go into the next phase):
         calibration's spurious c2; NM-12 the ensemble's reacquire; NM-13 white-PM EDF
         refused with terms.
       - NM-14 to NM-16: README claims that disagree with the code.
+      - NM-17 (found fixing NM-1): in a room swinging +-2 K over six hours (an OCXO
+        of 5e-10/K) the plain discipline leaves lock for holdover about every 2000 s:
+        the monitor reads the temperature-driven frequency swing as a fault.
 - [x] (`edf_greenhall` for AVAR, MVAR/TVAR and HVAR, every power-law noise, exact for
       point-sampled phase and checked against simulation and closed forms;
       `totvar_bias`, checked against simulation; `deviation_report`, the telemetry

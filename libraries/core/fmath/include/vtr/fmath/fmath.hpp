@@ -217,6 +217,8 @@ constexpr double log1p(double x) noexcept {
     return nan;
   if (x == -1)
     return -inf;
+  if (x == inf) // (u - 1 - x) / u would be NaN (review NM-7)
+    return inf;
   if (x > -0.29 && x < 0.41)
     return detail::log1p_reduced(x);
   // 1 + x rounded, with the rounding error added back to first order.
@@ -309,7 +311,10 @@ constexpr double lgamma(double x) noexcept {
 }
 
 namespace detail {
-inline constexpr int max_iterations = 10000;
+// Near x = a both the series and the fraction need about 9 sqrt(a) terms: this covers a up
+// to about 1e10; past it they return NaN rather than a truncated sum (review NM-4: the old
+// cap of 1e4 gave P(1e8, 1e8) = 0.34 without a sign).
+inline constexpr int max_iterations = 1'000'000;
 inline constexpr double eps = 2.220446049250313e-16;
 
 // lgamma(a) - Stirling's approximation, for any a > 0: the series above 12, below by
@@ -354,13 +359,13 @@ constexpr double gamma_prefix(double a, double x) noexcept {
 constexpr double gamma_p_series(double a, double x) noexcept {
   double term = 1.0 / a;
   double sum = term;
-  for (int n = 1; n < max_iterations; ++n) {
+  bool converged = false;
+  for (int n = 1; n < max_iterations && !converged; ++n) {
     term *= x / (a + n);
     sum += term;
-    if (fabs(term) < fabs(sum) * eps * 0.5)
-      break;
+    converged = fabs(term) < fabs(sum) * eps * 0.5;
   }
-  return sum * gamma_prefix(a, x);
+  return converged ? sum * gamma_prefix(a, x) : nan;
 }
 // Q(a, x) by Legendre's continued fraction (modified Lentz); for x >= a + 1.
 constexpr double gamma_q_fraction(double a, double x) noexcept {
@@ -369,7 +374,8 @@ constexpr double gamma_q_fraction(double a, double x) noexcept {
   double c = 1.0 / tiny;
   double d = 1.0 / b;
   double h = d;
-  for (int n = 1; n < max_iterations; ++n) {
+  bool converged = false;
+  for (int n = 1; n < max_iterations && !converged; ++n) {
     const double an = -n * (n - a);
     b += 2.0;
     d = an * d + b;
@@ -381,10 +387,9 @@ constexpr double gamma_q_fraction(double a, double x) noexcept {
     d = 1.0 / d;
     const double delta = d * c;
     h *= delta;
-    if (fabs(delta - 1.0) < eps)
-      break;
+    converged = fabs(delta - 1.0) < eps;
   }
-  return gamma_prefix(a, x) * h;
+  return converged ? gamma_prefix(a, x) * h : nan;
 }
 } // namespace detail
 
