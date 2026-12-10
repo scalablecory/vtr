@@ -10,8 +10,8 @@ namespace vtr::http {
 // One deadline for every read of a phase (the idle wait, a request head, a body, the
 // lingering close): armed at the first read that needs it, so a head that arrives whole
 // arms none, and one that arrives in many pieces arms one, not one per read.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler>
-class connection<Stream, Timers, Handler>::read_phase {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+class connection<Stream, Timers, Handler, Frames>::read_phase {
 public:
   read_phase(Timers& t, time::instant at, io::cancel_token stop) noexcept
       : t_(&t), at_(at), stop_(stop) {}
@@ -50,8 +50,8 @@ private:
 // trailers() holds a chunked body's trailer fields). An error ends the body for good:
 // timed_out (408 is answered if the response has not started), invalid_argument
 // (malformed framing, 400/413/431), connection_reset (the peer went away).
-template <io::byte_stream Stream, io::timer_service Timers, class Handler>
-class connection<Stream, Timers, Handler>::body_reader {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+class connection<Stream, Timers, Handler, Frames>::body_reader {
 public:
   vtr::task<io::result<std::span<const std::byte>>> read() {
     if (error_)
@@ -160,8 +160,8 @@ private:
   }
 
 public:
-  [[nodiscard]] vtr::frame_allocator coroutine_frame_resource() const noexcept {
-    return c_->cfg_->frames;
+  [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept {
+    return c_->coroutine_frame_allocator();
   }
 
 private:

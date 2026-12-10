@@ -4,11 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased (ad-hoc branch coro-alloc)
 
-- Frames from any allocator of the family (decision 0040): `vtr::frame_allocator` (alias
-  `use_frames`) as a parameter, `std::allocator_arg` with any allocator, and
-  `coroutine_frame_resource()` returning either. A frame with no allocator comes from
-  `alloc::default_pool`, not from the platform's `vtr_frame_allocate` hooks, which are
-  removed (breaking).
+- Frames from any allocator of the family (decision 0040), its type a template argument:
+  `std::allocator_arg, A&` first, or a member coroutine's `coroutine_frame_allocator()`
+  (`frame_allocator_owner`). A frame with no allocator comes from `alloc::default_pool`,
+  not from the platform's `vtr_frame_allocate` hooks, which are removed (breaking).
+- Type-erased frame storage is removed (breaking): `frame_resource`,
+  `frame_resource_owner`, `coroutine_frame_resource()` and `use_frames`.
+  `fixed_frame_pool` and `frame_pool_set` are allocators of the family; a set's fallback
+  is always the default pool. Added `frame_allocator_source`, `frame_allocator_owner`,
+  `default_frames`.
 - Frames are aligned naturally (their size rounded up to a power of two, 16 to 64
   bytes); `fixed_frame_pool` blocks are 64-byte aligned and their size must be a
   multiple of 64 (breaking for other sizes).

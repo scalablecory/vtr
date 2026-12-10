@@ -19,6 +19,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/pool.hpp>
 
@@ -27,7 +28,10 @@ namespace vtr::alloc {
 template <allocation_source Source = default_pool>
 class single_instance_pool {
 public:
-  explicit single_instance_pool(Source source = {}) noexcept : source_(source) {}
+  single_instance_pool() noexcept
+    requires std::is_default_constructible_v<Source>
+      : source_{} {}
+  explicit single_instance_pool(Source source) noexcept : source_(source) {}
   single_instance_pool(const single_instance_pool&) = delete;
   single_instance_pool& operator=(const single_instance_pool&) = delete;
   ~single_instance_pool() {
@@ -94,5 +98,11 @@ private:
 };
 
 static_assert(allocator<single_instance_pool<>>);
+
+// A single-instance pool over `A`: a stateless A held as itself, a stateful one by
+// reference (it must outlive the pool). Construct it from the allocator: `pool p(a);`.
+template <allocation_source A>
+using single_instance_over =
+    single_instance_pool<std::conditional_t<is_stateless<A>, A, allocator_ref<A>>>;
 
 } // namespace vtr::alloc

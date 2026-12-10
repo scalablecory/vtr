@@ -1,9 +1,11 @@
 // Helpers over the byte_stream concept.
 //
-// Each helper is a coroutine. The overloads taking vtr::use_frames first allocate its frame
-// (and those of the helpers it calls) from that resource instead of the profile default.
+// Each helper is a coroutine. The overloads taking `std::allocator_arg, a` first allocate
+// its frame (and those of the helpers it calls) from `a`, any allocator of the family
+// (decision 0040), instead of the default pool.
 #pragma once
 
+#include <memory>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/gather.hpp>
@@ -14,8 +16,8 @@ namespace vtr::io {
 // returned with its region restored on success. The option goes with every write, so it
 // takes effect with the last bytes (a partial write ignores it). An empty region is still
 // written once when the option is not none, so a flush or shutdown with no data happens.
-template <byte_stream S>
-vtr::task<completion<std::size_t>> write_all(vtr::use_frames, S& s, vtr::lease l,
+template <byte_stream S, vtr::frame_allocator_source A>
+vtr::task<completion<std::size_t>> write_all(std::allocator_arg_t, A&, S& s, vtr::lease l,
                                              cancel_token t = {},
                                              write_option o = write_option::none) {
   const std::uint32_t off = l.offset(), size = l.size();
@@ -46,21 +48,22 @@ vtr::task<completion<std::size_t>> write_all(vtr::use_frames, S& s, vtr::lease l
 template <byte_stream S>
 vtr::task<completion<std::size_t>> write_all(S& s, vtr::lease l, cancel_token t = {},
                                              write_option o = write_option::none) {
-  return write_all(vtr::use_frames{}, s, std::move(l), t, o);
+  return write_all(std::allocator_arg, vtr::default_frames, s, std::move(l), t, o);
 }
 
 // Sends the lease and gives it up: through write_owned when the stream can take ownership
 // (no copy into the stream's buffer), otherwise through write_all, after which the lease
 // is released here. Either way the returned lease is empty on success. The option applies
 // as for write_all.
-template <byte_stream S>
-vtr::task<completion<std::size_t>> send_owned(vtr::use_frames f, S& s, vtr::lease l,
+template <byte_stream S, vtr::frame_allocator_source A>
+vtr::task<completion<std::size_t>> send_owned(std::allocator_arg_t, A& a, S& s, vtr::lease l,
                                               cancel_token t = {},
                                               write_option o = write_option::none) {
   if constexpr (owned_write_stream<S>) {
+    (void)a;
     co_return co_await s.write_owned(std::move(l), t, o);
   } else {
-    auto c = co_await write_all(f, s, std::move(l), t, o);
+    auto c = co_await write_all(std::allocator_arg, a, s, std::move(l), t, o);
     if (c.status)
       c.buffer.reset();
     co_return c;
@@ -69,7 +72,7 @@ vtr::task<completion<std::size_t>> send_owned(vtr::use_frames f, S& s, vtr::leas
 template <byte_stream S>
 vtr::task<completion<std::size_t>> send_owned(S& s, vtr::lease l, cancel_token t = {},
                                               write_option o = write_option::none) {
-  return send_owned(vtr::use_frames{}, s, std::move(l), t, o);
+  return send_owned(std::allocator_arg, vtr::default_frames, s, std::move(l), t, o);
 }
 
 // Sends every unsent range of a gather table (gather.hpp): through write_gather when the
@@ -78,20 +81,20 @@ vtr::task<completion<std::size_t>> send_owned(S& s, vtr::lease l, cancel_token t
 // table advanced past them (on an error, past what was sent before it). A table with
 // nothing to send is still written once, empty, when the option is not none, so a flush
 // or shutdown with no data happens (as write_all does; M3 review M3N-4).
-template <byte_stream S>
-vtr::task<completion<std::size_t>> write_all_gather(vtr::use_frames f, S& s, vtr::lease l,
+template <byte_stream S, vtr::frame_allocator_source A>
+vtr::task<completion<std::size_t>> write_all_gather(std::allocator_arg_t, A& a, S& s, vtr::lease l,
                                                     cancel_token t = {},
                                                     write_option o = write_option::none) {
   if (gather::remaining(l) == 0 && o != write_option::none) {
     std::byte spare{}; // an empty region to carry the option
-    auto c = co_await write_all(f, s, vtr::lease::borrow({&spare, 1}), t, o);
+    auto c = co_await write_all(std::allocator_arg, a, s, vtr::lease::borrow({&spare, 1}), t, o);
     if (!c.status)
       co_return completion<std::size_t>{std::unexpected(c.status.error()), std::move(l)};
     co_return completion<std::size_t>{std::size_t{0}, std::move(l)};
   }
   std::size_t done = 0;
   if constexpr (gather_write_stream<S>) {
-    (void)f;
+    (void)a;
     while (gather::remaining(l) > 0) {
       auto c = co_await s.write_gather(std::move(l), t, o);
       l = std::move(c.buffer);
@@ -111,7 +114,8 @@ vtr::task<completion<std::size_t>> write_all_gather(vtr::use_frames f, S& s, vtr
       // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): only read from
       auto b = vtr::lease::borrow({const_cast<std::byte*>(tb.r[i].data), tb.r[i].size});
       b.commit(static_cast<std::uint32_t>(tb.r[i].size));
-      auto c = co_await write_all(f, s, std::move(b), t, i + 1 == last ? o : write_option::none);
+      auto c = co_await write_all(std::allocator_arg, a, s, std::move(b), t,
+                                  i + 1 == last ? o : write_option::none);
       if (!c.status)
         co_return completion<std::size_t>{std::unexpected(c.status.error()), std::move(l)};
       done += *c.status;
@@ -123,7 +127,7 @@ vtr::task<completion<std::size_t>> write_all_gather(vtr::use_frames f, S& s, vtr
 template <byte_stream S>
 vtr::task<completion<std::size_t>> write_all_gather(S& s, vtr::lease l, cancel_token t = {},
                                                     write_option o = write_option::none) {
-  return write_all_gather(vtr::use_frames{}, s, std::move(l), t, o);
+  return write_all_gather(std::allocator_arg, vtr::default_frames, s, std::move(l), t, o);
 }
 
 } // namespace vtr::io

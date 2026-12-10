@@ -10,26 +10,34 @@ scheduler (decision 0013).
   frees its frame.
 - Frame allocation (decisions 0013, 0040; `vtr/coro/frame.hpp`). A frame comes from:
   `std::allocator_arg, a` as the first coroutine parameters, `a` any allocator of the
-  `allocators` family (an arena, the default pool, a single-instance pool, pages, an
-  adapter), a `frame_resource` or a `frame_allocator`; else the first argument's
-  `coroutine_frame_resource()` (below); else `alloc::default_pool`, the per-CPU bucketed
-  pool. Each frame carries a one-word trailer naming its allocator (two words for an
-  allocator whose deallocate needs its object). Frames are aligned naturally: their size
-  rounded up to a power of two, 16 to 64 bytes. Allocation failure panics.
-- `vtr::frame_allocator` (alias `vtr::use_frames`): a two-word type-erased reference to
-  any of those; default constructed, the default pool. A free coroutine takes it as its
-  first parameter to name its frame's allocator, and passes it on to its children;
-  `single_instance_pool<frame_allocator>` reuses one block for a child called in a loop.
-- `vtr::frame_resource`, `vtr::fixed_frame_pool<Size, Count>`: fixed frame storage
-  (blocks aligned to 64; Size a multiple of 64).
-- `vtr::frame_resource_owner`: a class with `coroutine_frame_resource()` (returning
-  anything convertible to `frame_allocator`) gets its member coroutines' frames from it
-  with no allocator argument on each (the object is the first argument of the promise's
-  `operator new`).
-- `vtr::frame_pool_set<Pools...>`: fixed_frame_pools in increasing block size; a frame
-  takes a block from the first class it fits that has one free (O(classes)), and what
-  fits none goes to a fallback resource, counted (`fallbacks()`, `allocations()`,
-  `largest()`). Frame sizes are the compiler's: Clang at -O2 elides callee frames into the
+  `allocators` family (an arena, the default pool, a single-instance pool, pages, a fixed
+  frame pool, an adapter), its type a template argument
+  (`template <class A> task<int> f(std::allocator_arg_t, A& a, ...)`); else the object's
+  `coroutine_frame_allocator()`, for a member coroutine (below); else
+  `alloc::default_pool`, the per-CPU bucketed pool. Allocators are passed by type, never
+  erased: a coroutine passes its own `a` on to its children, or a single-instance pool
+  over it (`alloc::single_instance_over<A>`) to a child called in a loop. The family's
+  only type erasure is the pmr adapter. Each frame carries a one-word trailer, a pointer
+  to a per-type constant holding the deallocate function (two words for an allocator
+  whose deallocate needs its object). Frames are aligned naturally: their size rounded up
+  to a power of two, 16 to 64 bytes. Allocation failure panics.
+- `vtr::frame_allocator_source<A>`: the concept a frame's allocator meets (an allocator
+  of the family). `vtr::default_frames`: the default pool as an lvalue, for an overload
+  that passes "the default" to a function taking `A&`.
+- `vtr::fixed_frame_pool<Size, Count>`: fixed frame storage, an allocator of the family
+  (blocks aligned to 64; Size a multiple of 64); a request that does not fit gets nullptr.
+- `vtr::frame_allocator_owner`: a class with `coroutine_frame_allocator()` gets its member
+  coroutines' frames from it with no allocator argument on each (the object is the first
+  argument of the promise's `operator new`). It returns a stateful allocator by
+  reference, a stateless one by value; a class keeps its allocator in a
+  `[[no_unique_address]] alloc::held_allocator<A>`, a pointer or nothing. The libraries
+  with coroutines (http server and client, dhcp, mdns, ntp) take the allocator type as a
+  template parameter, the default pool by default, and the object as a constructor (or
+  `serve`) argument.
+- `vtr::frame_pool_set<Pools...>`: fixed_frame_pools in increasing block size, an
+  allocator of the family; a frame takes a block from the first class it fits that has
+  one free (O(classes)), and what fits none goes to the default pool, counted
+  (`fallbacks()`, `allocations()`, `largest()`). Frame sizes are the compiler's: Clang at -O2 elides callee frames into the
   caller's (HALO), so a chain of awaited coroutines can be one large frame where GCC makes
   several small ones; size classes and counts for both.
 - `vtr::start_detached`, `vtr::make_detached`: start a task with no parent (used by
@@ -61,7 +69,7 @@ frames from has per-CPU state (`allocators`). Example: `examples/coro_example.cp
 ## Limits and frames
 - Fixed limits: a `fixed_frame_pool<Size, Count>` holds Count blocks of Size bytes; a
   `frame_pool_set` tries its classes in order and sends a frame that fits none, or finds
-  them all full, to its fallback, counted in `fallbacks()`. Each frame carries a trailer
+  them all full, to the default pool, counted in `fallbacks()`. Each frame carries a trailer
   of one word (two for a stateful allocator that frees).
 - Allocation: frames only, from the allocator given, else the default pool (hosted and
   freestanding alike; freestanding, its pages are the region the platform installs).
@@ -72,21 +80,23 @@ frames from has per-CPU state (`allocators`). Example: `examples/coro_example.cp
   caller (HALO), giving fewer and larger frames than GCC: a size class measured with one
   compiler can be too small with the other. Size classes from `largest()` under the
   compiler that ships, and check `fallbacks()` is 0 (the M1 twin does).
-- **Fallback hides exhaustion.** A set's fallback is the default pool unless one is
-  given, which panics only when the pages run out. Watch `fallbacks()`: a composition
+- **Fallback hides exhaustion.** A set's fallback is the default pool, which panics only
+  when the pages run out. Watch `fallbacks()`: a composition
   sized right sees none.
-- **A stateful allocator must outlive its frames**: `frame_allocator` references it, and
-  the frame's trailer holds its address.
+- **A stateful allocator must outlive its frames**: the frame's trailer holds its
+  address, as does a class that keeps it (`held_allocator`).
 
 ## Verification
 
 - `tests/coro_test.cpp`: nested tasks with symmetric transfer, lazy start and external
   resumption, destroying an unstarted task, the fixed frame pool bounding frame storage,
-  member coroutines of a frame_resource_owner, a pool set's class choice and fallback,
+  member coroutines of a frame_allocator_owner (and, at compile time, which owners are
+  refused: a stateful allocator by value), a pool set's class choice and fallback,
   `when_all`; frames from a stateful allocator (freed through the two-word trailer, with
   the allocated size and the natural alignment), an arena, the per-CPU arena and the
-  default pool; `use_frames` through nested calls and a single-instance pool serving ten
-  calls with one block; frames 64-byte aligned from every source.
+  default pool; an allocator passed by type through nested calls and a single-instance
+  pool serving ten calls with one block; frames 64-byte aligned from every source; a
+  kept stateless allocator costs no space.
 - The executor, sync and every coroutine API's tests run on it; asan and tsan presets.
 
 ## Benchmarks

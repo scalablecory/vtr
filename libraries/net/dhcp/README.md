@@ -56,10 +56,11 @@ value. No allocation.
   from 4 s doubling to 64 s; at most `max_conflicts` (10) declines before the 60 s rate
   limit (RFC 5227 2.1.1).
 - Allocation: none. One buffer lease per send or receive in flight.
-- Frames: with `config::frames` set, every frame of the client comes from it. At most 5
-  are live at once with GCC 14 (the largest 752 bytes) and 2 with Clang 20 -O2 (the
-  largest 944 bytes); `dhcp_test` "the client's coroutine frames all come from
-  config::frames" checks the bound of 5.
+- Frames: from the client's `Frames` allocator (a template parameter, the default pool by
+  default; the object a constructor argument), every frame of the client. At most 5 are
+  live at once with GCC 14 (the largest 752 bytes) and 2 with Clang 20 -O2 (the largest
+  944 bytes); `dhcp_test` "the client's coroutine frames all come from its Frames
+  allocator" checks the bound of 5.
 
 ## Known hazards
 - **A failure with the timer heap full.** As in mDNS: a retry after a failed receive (no

@@ -77,9 +77,7 @@ concept allocator = allocation_source<A> && requires(A& a, void* p, std::size_t 
 };
 
 template <class A>
-inline constexpr bool deallocate_is_noop = requires {
-  requires A::deallocate_is_noop;
-};
+inline constexpr bool deallocate_is_noop = requires { requires A::deallocate_is_noop; };
 
 template <class A>
 inline constexpr bool is_stateless = std::is_empty_v<A> && std::is_default_constructible_v<A>;
@@ -159,6 +157,27 @@ public:
 
 private:
   A* a_;
+};
+
+// An allocator a class keeps for later use: a pointer to a stateful one, nothing at all
+// for a stateless one (declare the member [[no_unique_address]]). get() returns a
+// reference to the stateful allocator, or a fresh stateless one by value.
+template <allocation_source A>
+class held_allocator {
+public:
+  constexpr explicit held_allocator(A& a) noexcept : a_(&a) {}
+  [[nodiscard]] A& get() const noexcept { return *a_; }
+
+private:
+  A* a_;
+};
+template <allocation_source A>
+  requires is_stateless<A>
+class held_allocator<A> {
+public:
+  constexpr held_allocator() noexcept = default;
+  constexpr explicit held_allocator(const A&) noexcept {}
+  [[nodiscard]] A get() const noexcept { return A{}; }
 };
 
 // Frees `p` to `a` unless a's deallocate does nothing (or a cannot deallocate).

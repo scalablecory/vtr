@@ -45,9 +45,6 @@ struct config {
   // Messages sent to us by unicast are processed only from on-link sources (RFC 6762 5.5,
   // 11). Null where the composition cannot tell (kernel sockets): all are taken.
   bool (*on_link)(void* ctx, io::ipv4_address a) noexcept = nullptr;
-  // Where the responder's coroutine frames come from: any allocator of the family
-  // (decision 0040); the default pool by default.
-  vtr::frame_allocator frames{};
   // How often the address function is read while nothing else happens. Zero: never; the
   // composition then calls address_changed() whenever the address may have changed, and an
   // idle responder takes no timer wakeups.
@@ -74,13 +71,18 @@ struct responder_stats {
   std::uint64_t send_failures = 0;  // messages not sent: no free buffer, or the socket failed
 };
 
-template <io::datagram_socket Socket, io::timer_service Timers, class Observer = no_observer>
+// `Frames`: where the responder's coroutine frames come from, any allocator of the family
+// (decision 0040), the default pool by default; a stateful one must outlive the responder.
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer = no_observer,
+          class Frames = vtr::alloc::default_pool>
 class responder {
+  static_assert(vtr::frame_allocator_source<Frames>);
+
 public:
   responder(Socket& s, Timers& t, buffer_pool& pool, address_fn addr, void* ctx, const config& c,
-            Observer obs = {}) noexcept
+            Observer obs = {}, Frames& frames = vtr::default_frames) noexcept
       : sock_(&s), timers_(&t), pool_(&pool), addr_fn_(addr), addr_ctx_(ctx), cfg_(c), rng_(c.seed),
-        observer_(obs) {
+        observer_(obs), frames_(frames) {
     set_label(0);
     // Everything we send, unicast replies included, leaves with IP TTL 255 (RFC 6762 11),
     // so a receiver can tell it came from the local link. A socket without per-socket TTL
@@ -91,9 +93,7 @@ public:
 
   [[nodiscard]] const char* hostname() const noexcept { return label_; } // current, without .local
   [[nodiscard]] state current() const noexcept { return state_; }
-  [[nodiscard]] vtr::frame_allocator coroutine_frame_resource() const noexcept {
-    return cfg_.frames;
-  }
+  [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept { return frames_.get(); }
   [[nodiscard]] const responder_stats& stats() const noexcept { return stats_; }
 
   // The composition reports link state. On link return the name is probed and announced
@@ -114,7 +114,7 @@ public:
   vtr::task<void> run(io::cancel_token stop) {
     time::instant next = timers_->now();
     // One block for every received message's handle() frame (decision 0040).
-    handle_frames frames(cfg_.frames);
+    handle_frames frames(frames_.get());
     while (!stop.requested()) {
       const io::ipv4_address a = addr_fn_(addr_ctx_);
       if (relink_ && a == address_ && !a.is_any()) {
@@ -376,7 +376,7 @@ private:
     }
   }
 
-  using handle_frames = vtr::alloc::single_instance_pool<vtr::frame_allocator>;
+  using handle_frames = vtr::alloc::single_instance_over<Frames>;
 
   // Processes one message and says what it means for our name. Its frame is run()'s
   // reused block.
@@ -620,6 +620,7 @@ private:
   std::byte addr_bytes_[4]{};
   state state_ = state::waiting_address;
   [[no_unique_address]] Observer observer_;
+  [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
   io::cancel_source* wake_ = nullptr; // the current wait's source, for address_changed()
   unsigned step_ = 0;
   pending pending_ = pending::none;

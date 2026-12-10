@@ -736,7 +736,7 @@ struct sim_world {
     starving_frames = false;
     auto& fs = app->a->frame_storage;
     for (void* p : frame_blocks)
-      fs.deallocate(&fs, p, 512);
+      fs.deallocate(p, 512);
     frame_blocks.clear();
   }
   void hold_resources() {
@@ -744,9 +744,9 @@ struct sim_world {
       auto& fs = app->a->frame_storage;
       for (;;) {
         const auto before = fs.fallbacks();
-        void* p = fs.allocate(&fs, 512);
+        void* p = fs.allocate(512);
         if (fs.fallbacks() != before) { // every class empty: give the fallback block back
-          fs.deallocate(&fs, p, 512);
+          fs.deallocate(p, 512);
           ++harness_fallbacks;
           break;
         }

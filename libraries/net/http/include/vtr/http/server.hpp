@@ -62,18 +62,13 @@ struct server_config {
   // a new connection's send buffer is empty).
   time::duration reject_timeout = time::milliseconds(100);
   // Rejected connections that may close gracefully at once, each in a task of its own
-  // (one frame from `frames` and one timer): it writes the 503, shuts down writing and
-  // discards input for up to `reject_timeout` + `linger`, so a request already received
+  // (one frame from serve's `frames` and one timer): it writes the 503, shuts down writing
+  // and discards input for up to `reject_timeout` + `linger`, so a request already received
   // does not turn the close into a reset (RFC 9293 3.10.4) that the client may see
   // instead of the 503. With 0, or while that many linger, the accept loop writes the
   // 503 itself and closes at once (the hazard in the README). Size `frames` and the
   // timer heap for max_connections + this.
   unsigned lingering_rejections = 0;
-  // Where each connection's coroutine frames come from (the server's own, not a streaming
-  // handler's): any allocator of the family (decision 0040); the default pool by default. A
-  // frame_pool_set sized for the connections makes them bounded and O(1) (see the README
-  // for frames per request).
-  vtr::frame_allocator frames{};
 };
 
 // Bytes of connection buffers that handlers may keep past the handler call, shared by all
@@ -116,7 +111,7 @@ public:
   }
 
 private:
-  template <io::byte_stream, io::timer_service, class>
+  template <io::byte_stream, io::timer_service, class, class>
   friend class connection;
   friend class request;
   vtr::lease l_;
@@ -259,7 +254,7 @@ protected:
         return false;
     return true;
   }
-  template <io::byte_stream, io::timer_service, class>
+  template <io::byte_stream, io::timer_service, class, class>
   friend class connection;
   field extra_[max_extra]{};
   unsigned extra_count_ = 0;
@@ -304,7 +299,7 @@ public:
   }
 
 private:
-  template <io::byte_stream, io::timer_service, class>
+  template <io::byte_stream, io::timer_service, class, class>
   friend class connection;
   vtr::lease* buf_;
   retained forwarded_;
@@ -325,8 +320,14 @@ struct server_stats {
   std::uint64_t rejecting = 0; // rejected connections closing gracefully now
 };
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+// `Frames` is where the connection's coroutine frames come from (its own, not a streaming
+// handler's): any allocator of the family (decision 0040), the default pool by default. A
+// stateful one is referenced and must outlive the connection; a frame_pool_set sized for
+// the connections makes them bounded and O(1) (see the README for frames per request).
+template <io::byte_stream Stream, io::timer_service Timers, class Handler,
+          class Frames = vtr::alloc::default_pool>
 class connection {
+  static_assert(vtr::frame_allocator_source<Frames>);
   // How a response body is delimited.
   enum class body_kind : std::uint8_t { length, chunked, until_close };
 
@@ -334,14 +335,12 @@ public:
   // `conn_pool` buffers hold one request head plus (buffered) body; `resp_pool` buffers
   // hold one response (buffered) or one piece of it (streaming).
   connection(Stream& s, Timers& t, buffer_pool& conn_pool, buffer_pool& resp_pool, Handler& h,
-             const server_config& cfg, server_stats& stats) noexcept
+             const server_config& cfg, server_stats& stats, Frames& frames) noexcept
       : s_(&s), t_(&t), conn_pool_(&conn_pool), resp_pool_(&resp_pool), h_(&h), cfg_(&cfg),
-        stats_(&stats) {}
+        stats_(&stats), frames_(frames) {}
 
-  // Member coroutines take their frames from `server_config::frames`.
-  [[nodiscard]] vtr::frame_allocator coroutine_frame_resource() const noexcept {
-    return cfg_->frames;
-  }
+  // Member coroutines take their frames from `Frames`.
+  [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept { return frames_.get(); }
 
   vtr::task<void> run(io::cancel_token stop) {
     stop_ = stop;
@@ -359,7 +358,7 @@ public:
     // Every request's frame is the same block (decision 0040): taken from the configured
     // allocator at the first request and kept until the connection ends, so a kept-alive
     // connection allocates no frame per request at this level.
-    request_frames frames(cfg_->frames);
+    request_frames frames(frames_.get());
     for (std::uint32_t served = 0; served < cfg_->max_requests_per_connection && !stop.requested();
          ++served) {
       // The last request this connection may carry is answered with Connection: close
@@ -394,7 +393,7 @@ private:
 
   // The request (detail/server_head.hpp).
   auto read_more(vtr::lease& in, read_phase& ph, io::cancel_token stop) -> vtr::task<read_result>;
-  using request_frames = vtr::alloc::single_instance_pool<vtr::frame_allocator>;
+  using request_frames = vtr::alloc::single_instance_over<Frames>;
   vtr::task<bool> one_request(std::allocator_arg_t, request_frames&, vtr::lease& in,
                               io::cancel_token stop);
   vtr::task<bool> buffered_request(vtr::lease& in, std::size_t head_size, request_head& head,
@@ -430,6 +429,7 @@ private:
   Handler* h_;
   const server_config* cfg_;
   server_stats* stats_;
+  [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
   bool last_ = false;       // the request being served is the connection's last
   io::cancel_token stop_{}; // run()'s, for the sends
 };
@@ -442,13 +442,22 @@ private:
 
 namespace vtr::http {
 
-// Serves one accepted stream to completion.
+// Serves one accepted stream to completion, the connection's frames from `frames` (any
+// allocator of the family, the default pool if not given; a stateful one must outlive it).
+template <io::byte_stream Stream, io::timer_service Timers, class Handler,
+          vtr::frame_allocator_source Frames>
+vtr::task<void> serve_connection(Stream s, Timers& t, buffer_pool& conn_pool,
+                                 buffer_pool& resp_pool, Handler& h, const server_config& cfg,
+                                 server_stats& stats, io::cancel_token stop, Frames& frames) {
+  connection<Stream, Timers, Handler, Frames> c(s, t, conn_pool, resp_pool, h, cfg, stats, frames);
+  co_await c.run(stop);
+}
 template <io::byte_stream Stream, io::timer_service Timers, class Handler>
 vtr::task<void> serve_connection(Stream s, Timers& t, buffer_pool& conn_pool,
                                  buffer_pool& resp_pool, Handler& h, const server_config& cfg,
                                  server_stats& stats, io::cancel_token stop) {
-  connection<Stream, Timers, Handler> c(s, t, conn_pool, resp_pool, h, cfg, stats);
-  co_await c.run(stop);
+  return serve_connection(std::move(s), t, conn_pool, resp_pool, h, cfg, stats, stop,
+                          vtr::default_frames);
 }
 
 // Accept loop. `Spawner` starts a task without awaiting it (exec::task_scope, the executor).
@@ -458,17 +467,22 @@ vtr::task<void> serve_connection(Stream s, Timers& t, buffer_pool& conn_pool,
 template <class Spawner>
 concept spawner = requires(Spawner& s, vtr::task<void> t) { s.spawn(std::move(t)); };
 
-template <io::stream_listener Listener, io::timer_service Timers, class Handler, spawner Spawner>
+// Every connection's frames (and the frame holding it) come from `frames`: any allocator of
+// the family, the default pool if not given. A stateful one must outlive every connection.
+template <io::stream_listener Listener, io::timer_service Timers, class Handler, spawner Spawner,
+          vtr::frame_allocator_source Frames>
 vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_pool,
                       buffer_pool& resp_pool, Handler& h, const server_config& cfg,
-                      server_stats& stats, unsigned max_connections, io::cancel_token stop) {
+                      server_stats& stats, unsigned max_connections, io::cancel_token stop,
+                      Frames& frames) {
   struct counted {
-    // The connection lives in this frame, which comes from `cfg.frames` like the rest.
-    static vtr::task<void> run(vtr::use_frames, typename Listener::stream_type s, Timers& t,
-                               buffer_pool& cp, buffer_pool& rp, Handler& h,
+    // The connection lives in this frame, which comes from `frames` like the rest.
+    static vtr::task<void> run(std::allocator_arg_t, Frames& f, typename Listener::stream_type s,
+                               Timers& t, buffer_pool& cp, buffer_pool& rp, Handler& h,
                                const server_config& cfg, server_stats& st, io::cancel_token stop) {
       {
-        connection<typename Listener::stream_type, Timers, Handler> c(s, t, cp, rp, h, cfg, st);
+        connection<typename Listener::stream_type, Timers, Handler, Frames> c(s, t, cp, rp, h, cfg,
+                                                                              st, f);
         co_await c.run(stop);
       }
       --st.active;
@@ -476,9 +490,9 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
     // A rejected connection's graceful close (server_config::lingering_rejections): the
     // 503, FIN, then input discarded into the reply's own buffer until the client's FIN,
     // an error or the deadline.
-    static vtr::task<void> reject(vtr::use_frames, typename Listener::stream_type s, Timers& t,
-                                  vtr::lease reply, const server_config& cfg, server_stats& st,
-                                  io::cancel_token stop) {
+    static vtr::task<void> reject(std::allocator_arg_t, Frames&, typename Listener::stream_type s,
+                                  Timers& t, vtr::lease reply, const server_config& cfg,
+                                  server_stats& st, io::cancel_token stop) {
       {
         io::linked_cancel_source src(stop);
         typename Timers::deadline dl(t, src.source(), t.now() + cfg.reject_timeout + cfg.linger);
@@ -528,8 +542,8 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
                     busy.size());
         if (stats.rejecting < cfg.lingering_rejections) {
           ++stats.rejecting;
-          sp.spawn(
-              counted::reject({cfg.frames}, std::move(*s), t, std::move(reply), cfg, stats, stop));
+          sp.spawn(counted::reject(std::allocator_arg, frames, std::move(*s), t, std::move(reply),
+                                   cfg, stats, stop));
           continue;
         }
         io::cancel_source src;
@@ -552,9 +566,16 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
     if constexpr (requires { s->set_nodelay(true); })
       s->set_nodelay(true);
     ++stats.active;
-    sp.spawn(
-        counted::run({cfg.frames}, std::move(*s), t, conn_pool, resp_pool, h, cfg, stats, stop));
+    sp.spawn(counted::run(std::allocator_arg, frames, std::move(*s), t, conn_pool, resp_pool, h,
+                          cfg, stats, stop));
   }
+}
+template <io::stream_listener Listener, io::timer_service Timers, class Handler, spawner Spawner>
+vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_pool,
+                      buffer_pool& resp_pool, Handler& h, const server_config& cfg,
+                      server_stats& stats, unsigned max_connections, io::cancel_token stop) {
+  return serve(l, t, sp, conn_pool, resp_pool, h, cfg, stats, max_connections, stop,
+               vtr::default_frames);
 }
 
 } // namespace vtr::http

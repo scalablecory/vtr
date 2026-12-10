@@ -67,7 +67,6 @@ struct client_config {
   // and the framing field): a request that would exceed it is refused by begin() or
   // add_field(), not sent.
   std::uint32_t max_request_head = 1024;
-  vtr::frame_allocator frames{}; // member coroutine frames (decision 0040); the default pool
 };
 
 struct client_stats {
@@ -75,8 +74,11 @@ struct client_stats {
                 timer_failures = 0;
 };
 
-template <io::byte_stream Stream, io::timer_service Timers>
+// `Frames`: where the member coroutines' frames come from, any allocator of the family
+// (decision 0040), the default pool by default; a stateful one must outlive the client.
+template <io::byte_stream Stream, io::timer_service Timers, class Frames = vtr::alloc::default_pool>
 class client {
+  static_assert(vtr::frame_allocator_source<Frames>);
   enum class body_kind : std::uint8_t { none, length, chunked };
   enum class phase : std::uint8_t { idle, request, response, body, done, broken };
 
@@ -86,14 +88,12 @@ public:
 
   // `pool` supplies the request buffer and the response buffer (one of each while a
   // request is in flight); the response head and a body piece must fit the latter.
-  client(Stream& s, Timers& t, buffer_pool& pool, const client_config& cfg,
-         client_stats& stats) noexcept
-      : s_(&s), t_(&t), pool_(&pool), cfg_(&cfg), stats_(&stats) {}
+  client(Stream& s, Timers& t, buffer_pool& pool, const client_config& cfg, client_stats& stats,
+         Frames& frames = vtr::default_frames) noexcept
+      : s_(&s), t_(&t), pool_(&pool), cfg_(&cfg), stats_(&stats), frames_(frames) {}
   client(const client&) = delete;
 
-  [[nodiscard]] vtr::frame_allocator coroutine_frame_resource() const noexcept {
-    return cfg_->frames;
-  }
+  [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept { return frames_.get(); }
 
   // Starts a request (the previous response must have been read to its end). Nothing is
   // sent yet. False, with nothing started, for an invalid method, target or host, a busy
@@ -611,7 +611,8 @@ private:
       ++stats_->timer_failures;
       co_return false;
     }
-    auto c = co_await io::send_owned({cfg_->frames}, *s_, std::move(l), src.token(), o);
+    auto&& f = coroutine_frame_allocator();
+    auto c = co_await io::send_owned(std::allocator_arg, f, *s_, std::move(l), src.token(), o);
     if (!c.status && c.status.error() == io::error::canceled)
       ++stats_->timeouts;
     co_return c.status.has_value();
@@ -626,7 +627,8 @@ private:
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): only read from
     auto l = vtr::lease::borrow({const_cast<std::byte*>(data.data()), data.size()});
     l.commit(static_cast<std::uint32_t>(data.size()));
-    auto c = co_await io::write_all({cfg_->frames}, *s_, std::move(l), src.token());
+    auto&& f = coroutine_frame_allocator();
+    auto c = co_await io::write_all(std::allocator_arg, f, *s_, std::move(l), src.token());
     co_return c.status.has_value();
   }
   // Reads more into the response buffer: the byte count, 0 at the end of the stream.
@@ -684,6 +686,7 @@ private:
   buffer_pool* pool_;
   const client_config* cfg_;
   client_stats* stats_;
+  [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
   phase phase_ = phase::idle;
   // the request
   std::string_view method_, target_, host_;

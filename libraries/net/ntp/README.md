@@ -56,8 +56,9 @@ answers in the request's buffer. `query` and `run` end on their token.
 - One query in flight per client object; `attempts` x `timeout` bounds a query.
 - The server's rate table holds `Clients` slots (default 64, a power of two); a client whose
   slot another takes starts afresh (`server_stats::evictions`).
-- Frames: `query` (with its receive), `run`, and the server's `run`, from
-  `client_config::frames` / `server_config::frames` when set.
+- Frames: `query` (with its receive), `run`, and the server's `run`, from the client's or
+  server's `Frames` allocator (a template parameter, the default pool by default; the
+  object a constructor argument).
 
 ## Known hazards
 - **A reused client seed makes stale replies acceptable.** The transmit timestamps a

@@ -47,8 +47,11 @@ bucket choice and alignment arithmetic done at compile time; `alloc::allocate<S,
   (the family as standard and pmr allocators), `from_std<Alloc>` and `from_pmr` (the
   other way).
 
-Coroutine frames take any of these (`coro`, `vtr::frame_allocator`), the default pool by
-default.
+Coroutine frames take any of these (`coro`), the allocator's type a template argument,
+the default pool by default. Allocators are passed by type, never erased: the family's
+only type erasure is the pmr adapter. `held_allocator<A>` keeps one in a class (a pointer,
+or nothing for a stateless A), and `single_instance_over<A>` is a single-instance pool
+over a stateless A held as itself or a stateful one by reference.
 
 Examples: `examples/allocators_example.cpp`. Hosted provider: `allocators-hosted`
 (`mmap_provider`). Native provider: the UEFI platforms. Simulated provider with fault

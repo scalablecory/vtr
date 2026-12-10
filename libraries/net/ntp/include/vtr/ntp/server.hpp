@@ -46,7 +46,6 @@ struct server_config {
   // Over its limit, a client gets one RATE kiss per `kiss_interval`; other requests are
   // dropped (so the server cannot be used to amplify).
   time::duration kiss_interval = time::seconds(10);
-  vtr::frame_allocator frames{}; // any allocator of the family (decision 0040)
 };
 
 struct server_stats {
@@ -202,21 +201,24 @@ private:
   std::array<slot, Clients> slots_{};
 };
 
-// The server: a responder on a datagram socket.
+// The server: a responder on a datagram socket. `Frames`: where its coroutine frames come
+// from, any allocator of the family (decision 0040), the default pool by default; a
+// stateful one must outlive the server.
 template <io::datagram_socket Socket, io::timer_service Timers, server_clock Clock,
-          std::size_t Clients = 64>
+          std::size_t Clients = 64, class Frames = vtr::alloc::default_pool>
 class server {
+  static_assert(vtr::frame_allocator_source<Frames>);
+
 public:
   using endpoint = typename Socket::endpoint_type;
 
   server(Socket& s, Timers& t, Clock& c, const leap_table& leaps, buffer_pool& pool,
-         const server_config& cfg, server_stats& stats) noexcept
+         const server_config& cfg, server_stats& stats,
+         Frames& frames = vtr::default_frames) noexcept
       : sock_(&s), timers_(&t), pool_(&pool), cfg_(&cfg), stats_(&stats),
-        core_(c, leaps, cfg, stats) {}
+        core_(c, leaps, cfg, stats), frames_(frames) {}
 
-  [[nodiscard]] vtr::frame_allocator coroutine_frame_resource() const noexcept {
-    return cfg_->frames;
-  }
+  [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept { return frames_.get(); }
   responder<endpoint, Clock, Clients>& core() noexcept { return core_; }
 
   // Answers requests until stopped. A failed receive or send waits (1 ms, doubling to 1 s)
@@ -274,6 +276,7 @@ private:
   const server_config* cfg_;
   server_stats* stats_;
   responder<endpoint, Clock, Clients> core_;
+  [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
 };
 
 } // namespace vtr::ntp

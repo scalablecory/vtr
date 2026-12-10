@@ -29,7 +29,6 @@ struct client_config {
   time::duration poll_interval = time::seconds(64);
   // run(): the longest interval after RATE kisses double it.
   time::duration max_poll_interval = time::seconds(131072); // RFC 5905 MAXPOLL, 36 h
-  vtr::frame_allocator frames{}; // any allocator of the family (decision 0040)
 };
 inline constexpr time::duration min_poll_interval = time::seconds(15);
 
@@ -110,25 +109,29 @@ constexpr verdict judge_reply(const packet& r, timestamp nonce, instant t1, inst
   return v;
 }
 
-template <io::datagram_socket Socket, io::timer_service Timers, tai_clock Clock>
+// `Frames`: where the client's coroutine frames come from, any allocator of the family
+// (decision 0040), the default pool by default; a stateful one must outlive the client.
+template <io::datagram_socket Socket, io::timer_service Timers, tai_clock Clock,
+          class Frames = vtr::alloc::default_pool>
 class client {
+  static_assert(vtr::frame_allocator_source<Frames>);
+
 public:
   using endpoint = typename Socket::endpoint_type;
 
   client(Socket& s, Timers& t, Clock& c, const leap_table& leaps, buffer_pool& pool,
-         const client_config& cfg, client_stats& stats) noexcept
+         const client_config& cfg, client_stats& stats,
+         Frames& frames = vtr::default_frames) noexcept
       : sock_(&s), timers_(&t), clock_(&c), leaps_(&leaps), pool_(&pool), cfg_(&cfg),
-        stats_(&stats), rng_(cfg.seed) {}
+        stats_(&stats), rng_(cfg.seed), frames_(frames) {}
 
-  [[nodiscard]] vtr::frame_allocator coroutine_frame_resource() const noexcept {
-    return cfg_->frames;
-  }
+  [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept { return frames_.get(); }
 
   // One exchange with `server`, up to `attempts` tries of `timeout` each: the sample, or
   // why there is none. Replies that do not match the request in flight are ignored. The
-  // frame comes from client_config::frames.
+  // frame comes from `Frames`.
   vtr::task<std::expected<sample, query_error>> query(endpoint server, io::cancel_token stop = {}) {
-    vtr::frame_allocator f = cfg_->frames;
+    auto&& f = frames_.get(); // a stateless allocator's address is not kept
     return query(std::allocator_arg, f, server, stop);
   }
   // The same with the frame from `a` (run() reuses one block for every poll).
@@ -217,7 +220,7 @@ public:
       return d * 2 > cfg_->max_poll_interval ? cfg_->max_poll_interval : d * 2;
     };
     // One block for every poll's query frame (decision 0040).
-    vtr::alloc::single_instance_pool<vtr::frame_allocator> frames(cfg_->frames);
+    vtr::alloc::single_instance_over<Frames> frames(frames_.get());
     for (;;) {
       const time::instant started = timers_->now();
       auto r = co_await query(std::allocator_arg, frames, server, stop);
@@ -293,6 +296,7 @@ private:
   client_stats* stats_;
   random::generator rng_;
   std::uint8_t receive_failed_ = 0; // 1: no buffer, 2: a socket error
+  [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
 };
 
 } // namespace vtr::ntp

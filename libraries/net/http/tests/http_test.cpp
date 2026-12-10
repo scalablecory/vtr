@@ -257,9 +257,16 @@ struct echo_handler {
   }
 };
 
+// Frame storage in the four classes the M1 composition uses. GCC keeps each coroutine
+// separate; Clang at -O2 merges a connection's coroutines into larger frames (HALO): the
+// 16 KiB class.
+using frame_set = frame_pool_set<fixed_frame_pool<512, 16>, fixed_frame_pool<1024, 16>,
+                                 fixed_frame_pool<4096, 8>, fixed_frame_pool<16384, 4>>;
+
 template <class Handler>
 struct fixture_t {
   fixture_t() : b(w), clock(w), ex(clock_ref(clock)) {}
+  frame_set* frames = nullptr; // the connections' frames when set, else the default pool
   sim::world w;
   sim::io_backend b;
   sim::virtual_clock clock;
@@ -330,8 +337,12 @@ template <class F>
 task<void> exchange(F& f, std::string text, std::string* reply, std::size_t chunk = 0,
                     duration gap = {}, bool half_close = true) {
   auto [client, server] = sim::make_stream_pair(f.b);
-  f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
-                                    f.stats, f.stop.token()));
+  if (f.frames)
+    f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
+                                      f.stats, f.stop.token(), *f.frames));
+  else
+    f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
+                                      f.stats, f.stop.token()));
   if (chunk == 0)
     chunk = text.size();
   for (std::size_t at = 0; at < text.size(); at += chunk) {
@@ -1627,10 +1638,6 @@ TEST_CASE("http: a response head that does not fit is answered with 500, not dro
 }
 
 namespace {
-// Clang at -O2 merges a connection's coroutines into larger frames (HALO): the 16 KiB class.
-using frame_set = frame_pool_set<fixed_frame_pool<512, 16>, fixed_frame_pool<1024, 16>,
-                                 fixed_frame_pool<4096, 8>, fixed_frame_pool<16384, 4>>;
-
 template <class F>
 std::size_t frames_for(F& f, frame_set& set, int requests, const char* req) {
   std::string text, reply;
@@ -1643,14 +1650,14 @@ std::size_t frames_for(F& f, frame_set& set, int requests, const char* req) {
 }
 } // namespace
 
-TEST_CASE("http: a connection's coroutine frames come from server_config::frames") {
+TEST_CASE("http: a connection's coroutine frames come from the allocator it is given") {
   // Each request used to take its frames from the general allocator (a first-fit list with
-  // O(n) free on UEFI). With `frames` set, every frame of the server's own coroutines comes
-  // from the resource, and the number per request is fixed.
+  // O(n) free on UEFI). Given an allocator, every frame of the server's own coroutines
+  // comes from it, and the number per request is fixed.
   {
     fixture f;
     frame_set set;
-    f.cfg.frames = &set;
+    f.frames = &set;
     const auto one =
         frames_for(f, set, 1, "POST /p HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\nhi");
     const auto five =
@@ -1666,7 +1673,7 @@ TEST_CASE("http: a connection's coroutine frames come from server_config::frames
   {
     sfixture f;
     frame_set set;
-    f.cfg.frames = &set;
+    f.frames = &set;
     const auto one = frames_for(f, set, 1, "GET /s HTTP/1.1\r\nHost: a\r\n\r\n");
     const auto five = frames_for(f, set, 5, "GET /s HTTP/1.1\r\nHost: a\r\n\r\n");
     std::printf("streaming: %zu frames for 1 request, %zu per further request, largest %zu B\n",

@@ -41,6 +41,8 @@ Added by the owner during the session (2026-12-09):
   alignment at compile-time."
 - "for coroutines, they should align to a power of 2 up to a max of 64 bytes. maybe this
   can be the default alignment of the allocator when alignment is not specified."
+- "i would not expect a type-erased allocator to be used except through a PMR adapter.
+  coroutines need to take their allocator as a template argument."
 
 ## Scope
 In: the allocator family in `allocators` (portable, header-only, freestanding), the frame
@@ -61,27 +63,54 @@ Roadmap overlap:
       portable lock-free `page_heap`, `arena`, size classes and `bucket_pool`,
       `default_pool` (per-CPU, remote-free inbox), `single_instance_pool`, standard and
       `pmr` adapters; tests (threads, TSan, ASan), benchmark, example, README.
-      partial: code, tests and README done; benchmark numbers, example, TSan/ASan runs
-      open.
+      partial: code, tests (linux-gcc, linux-clang, linux-asan, linux-tsan), benchmark
+      numbers, example and README done; the review's findings below are open.
 - [x] Alignment (the owner's addition): `allocate(size, align)`/`deallocate(p, size,
       align)` throughout, `natural` by default (power of two, 16 to 64), compile-time
       `allocate<Size, Align>()`, `create<T>`/`destroy`; aligned buckets; page runs
       aligned to their size with skipped pages recycled; frames aligned naturally.
-- [x] `coro`: frames from any allocator (`std::allocator_arg, A&`, or the type-erased
-      `vtr::use_frames`), the default pool as the default, trailer encoding; tests.
+- [x] `coro`: frames from any allocator (`std::allocator_arg, A&`), the default pool as
+      the default, trailer encoding; tests.
+- [x] Allocators by type, never erased (the owner's correction): `frame_resource`,
+      `use_frames`/`frame_allocator` and `coroutine_frame_resource()` removed; coroutines
+      take `std::allocator_arg, A&` with A a template argument; classes with member
+      coroutines take `Frames` as a template parameter (default pool by default) and keep
+      it in `alloc::held_allocator` (empty when stateless); `single_instance_over<A>`;
+      `fixed_frame_pool` and `frame_pool_set` are family allocators. Converted: http
+      server (`connection`, `serve`, `serve_connection`) and client, dhcp, mdns, ntp
+      client and server, async-io's stream helpers, the web app (its frame pools passed
+      to `serve`, `serve_bulk` and the responder's type), tests, benchmark and example.
 - [x] Freestanding platforms (uefi-common, mps2-an505): page region and CPU index for
       the default pool, replacing `vtr_frame_allocate`; QEMU tests on x86-64, AArch64
       and Cortex-M (the frames demo now exhausts the 64 KiB page region).
 - [x] Every coroutine in the libraries: allocators plumbed through nested calls,
-      single-instance pools for calls repeated in loops. Config `frames` fields take any
-      allocator (http server and client, dhcp, mdns, ntp client and server); member
-      coroutines inherit it through `coroutine_frame_resource()`. Loops given one block:
+      single-instance pools for calls repeated in loops. Each library's `Frames`
+      allocator (above) reaches its member coroutines through
+      `coroutine_frame_allocator()`. Loops given one block:
       http `connection::run` (each request), dhcp `run` (each state), mdns `run` (each
       received message), ntp `client::run` (each poll; `query` gains an allocator
       overload). untested: no test fails without the reuse itself (the behaviour is
       `single_instance_pool`'s, tested in `coro`).
 - [ ] Gates (`tools/check.py gate`) for `allocators` and `coro`, `tools/ci.sh all`,
-      adversarial review.
+      adversarial review. partial: the review is done
+      (`plan/reviews/2026-12-09-coro-alloc.md`); the gates passed before the by-type
+      change and are to be run again; `ci.sh all` open.
+- Review findings (`plan/reviews/2026-12-09-coro-alloc.md`), open unless marked:
+  - [ ] CA-1: a size near SIZE_MAX wraps in `pages::round` and `untracked_pages`.
+  - [x] CA-2: a const stateful allocator mutated through `const_cast`: the erased
+        `frame_allocator` it was in is removed; a const stateful allocator passed to a
+        coroutine no longer compiles (its `allocate` is not const).
+  - [ ] CA-3: mismatched `VTR_ALLOC_*` macros between translation units link silently.
+  - [ ] CA-4: single-core UEFI and Cortex-M images carry the multi-core path and atomics.
+  - [ ] CA-5: a secondary core out of pages panics instead of not being started.
+  - [ ] CA-6: the default pool is not interrupt-safe; not in the hazards.
+  - [ ] CA-7: an abandoned hosted state keeps what is freed to it until adopted.
+  - [ ] CA-8: tests that pass anyway (page-heap ABA tag; default-pool frame alignment
+        under 256 bytes; HTTP per-request reuse).
+  - [ ] CA-9: `from_std` over-allocates natural-alignment requests over 16 bytes.
+  - [ ] CA-10: frames on UEFI compute the bucket at run time.
+  - [ ] CA-11 to CA-14: documentation (no-atomics claims, platform frame counters,
+        adapters "by reference", decision 0018's retired hooks).
 
 ## Decisions
 - 0040 (proposed, decided on the branch under the owner's delegation for ad-hoc
@@ -110,3 +139,14 @@ None.
   reuse itself). `build-test` passed on linux-gcc, kvm-x86_64, qemu-aarch64 and
   qemu-cortex-m; the Cortex-M footprint gate now forbids `free_list_heap` and requires
   the pool (its `vtr::allocators::` pattern matched nothing).
+- 2026-12-09: DHCP, mDNS and NTP loops on single-instance pools; release notes name the
+  new hazards; first benchmark numbers (default pool 5.0 ns alloc+free, frames 9.2 ns
+  from the default pool). Adversarial review in a fresh session: 14 findings, report
+  committed (855ea5b).
+- 2026-12-09: the owner: allocators by type, never erased except behind pmr. The erased
+  handle and `frame_resource` are removed; every library with coroutines takes its
+  frame allocator as a template parameter (decision 0040 alternative 3 now (a)).
+  `build-test` passed on linux-gcc, linux-clang, kvm-x86_64 and qemu-cortex-m. On
+  qemu-aarch64 `a64_dma_qemu` (no coroutines, no allocation; the platform entry fills
+  the page heap) timed out once at 175 s with three presets building; not reproduced in
+  25 runs after it (6 s each, 20 of them four at a time). Open: watch for it again.

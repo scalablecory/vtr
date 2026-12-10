@@ -71,10 +71,11 @@ record cache, multiple host names or interfaces.
   one second apart.
 - Allocation: none. Buffers are leases from the caller's pool (one per receive or send
   in flight, so the responder needs at most two at once).
-- Frames: with `config::frames` set, every frame of the responder comes from it. At most
+- Frames: from the responder's `Frames` allocator (a template parameter, the default pool
+  by default; the object a constructor argument), every frame of the responder. At most
   5 are live at once with GCC 14 (the largest 2016 bytes) and 2 with Clang 20 -O2, which
   merges callee frames (the largest 2424 bytes); `mdns_test` "the responder's coroutine
-  frames all come from config::frames" checks the bound of 5.
+  frames all come from its Frames allocator" checks the bound of 5.
 
 ## Known hazards
 - **Pool empty and timer heap full at once.** Each alone is handled: an empty pool waits

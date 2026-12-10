@@ -184,6 +184,23 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
   }
 }
 
+// The client's frames: from `set` when a test gives one, else from the default pool. One
+// allocator type for every scenario, so the client's type does not depend on it.
+using frame_set =
+    frame_pool_set<fixed_frame_pool<512, 8>, fixed_frame_pool<2048, 8>, fixed_frame_pool<16384, 2>>;
+struct test_frames {
+  frame_set* set = nullptr;
+  void* allocate(std::size_t n, std::size_t a = alloc::natural) noexcept {
+    return set ? set->allocate(n, a) : alloc::default_pool::allocate(n, a);
+  }
+  void deallocate(void* p, std::size_t n, std::size_t a = alloc::natural) noexcept {
+    if (set)
+      set->deallocate(p, n, a);
+    else
+      alloc::default_pool::deallocate(p, n, a);
+  }
+};
+
 struct setup {
   explicit setup(std::uint64_t seed = 1) : n(seed) {
     n.add_host(1);        // server, 10.0.0.1
@@ -195,7 +212,7 @@ struct setup {
   io::cancel_source client_stop; // the client, stopped first so its RELEASE is seen
   bool release_on_stop = true;
   unsigned max_conflicts = 10;
-  frame_resource* frames = nullptr; // the client's coroutine frames
+  test_frames frames; // the client's coroutine frames
   duration initial_delay_max{};
   random::key client_seed{0x6468, 0x6370}; // the client's entropy
   fixed_buffer_pool<2048, 8> pool;
@@ -203,7 +220,8 @@ struct setup {
   instant started_at{}, done_at{};
 
   template <class Store = dhcp::no_lease_store>
-  using client_t = dhcp::client<net::udp_socket, exec::executor, net::dhcp_host_adapter, Store>;
+  using client_t =
+      dhcp::client<net::udp_socket, exec::executor, net::dhcp_host_adapter, Store, test_frames>;
   using client_type = client_t<>;
 
   template <class C>
@@ -234,9 +252,8 @@ scenario(setup& s, std::type_identity_t<std::function<bool(setup&, setup::client
   cfg.hostname = "vtr";
   cfg.release_on_stop = s.release_on_stop;
   cfg.max_conflicts = s.max_conflicts;
-  cfg.frames = s.frames;
   cfg.initial_delay_max = s.initial_delay_max;
-  setup::client_t<Store> c(*sock, s.n.ex, host, client_stack.mac(), s.pool, cfg, store);
+  setup::client_t<Store> c(*sock, s.n.ex, host, client_stack.mac(), s.pool, cfg, store, s.frames);
   net::report_address_loss(client_stack, c);
   s.n.ex.spawn(server(s.n.hosts[0]->net, s.script, s.stop.token()));
   s.n.ex.spawn(s.run_client(c));
@@ -279,12 +296,11 @@ TEST_CASE("dhcp: binds, configures the stack and renews at T1") {
   CHECK(ifc.gateway == addr(1));
 }
 
-TEST_CASE("dhcp: the client's coroutine frames all come from config::frames") {
+TEST_CASE("dhcp: the client's coroutine frames all come from its Frames allocator") {
   // All of them, none left behind.
-  frame_pool_set<fixed_frame_pool<512, 8>, fixed_frame_pool<2048, 8>, fixed_frame_pool<16384, 2>>
-      frames; // the large class for Clang -O2, which merges callee frames (HALO)
+  frame_set frames; // the large class for Clang -O2, which merges callee frames (HALO)
   setup s;
-  s.frames = &frames;
+  s.frames.set = &frames;
   REQUIRE(binds_and_renews(s));
   // The README's figure: at most 5 frames live at once (the sum of each class's peak; 5
   // with GCC 14, 2 with Clang 20 -O2).
@@ -586,7 +602,7 @@ TEST_CASE("dhcp: with the timer heap full the client counts it and still binds")
   REQUIRE(sock.has_value());
   net::dhcp_host_adapter host(client_stack);
   dhcp::config cfg{.seed = random::key{3, 4}};
-  setup::client_type c(*sock, s.n.ex, host, client_stack.mac(), s.pool, cfg);
+  setup::client_type c(*sock, s.n.ex, host, client_stack.mac(), s.pool, cfg, {}, s.frames);
   // Full before the client starts: it never holds a slot of its own to reuse.
   io::cancel_source fill_src;
   std::vector<std::unique_ptr<exec::executor::deadline>> fill;

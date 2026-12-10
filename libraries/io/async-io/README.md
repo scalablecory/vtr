@@ -75,7 +75,8 @@ Single core; no atomics.
   completion latency comes near.
 - Allocation: none; operations own the caller's leases.
 - Frames: operations are awaiters and take none. `pause_until`, `write_all` and
-  `send_owned` are coroutines of one frame each (from `vtr::use_frames` when passed).
+  `send_owned` are coroutines of one frame each (from the allocator passed as
+  `std::allocator_arg, a`, its type a template argument, else the default pool).
 
 ## Known hazards
 - **`pause_until` with a full timer heap yields instead of sleeping.** The retry loops

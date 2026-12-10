@@ -8,9 +8,9 @@
 namespace vtr::http {
 
 // Reads more input into `in` (appending) until the phase's deadline.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler>
-auto connection<Stream, Timers, Handler>::read_more(vtr::lease& in, read_phase& ph,
-                                                    io::cancel_token stop)
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+auto connection<Stream, Timers, Handler, Frames>::read_more(vtr::lease& in, read_phase& ph,
+                                                            io::cancel_token stop)
     -> vtr::task<read_result> {
   if (in.tailroom() == 0)
     co_return read_result::failed;
@@ -31,10 +31,10 @@ auto connection<Stream, Timers, Handler>::read_more(vtr::lease& in, read_phase& 
 
 // Serves one request from `in` (which may already hold pipelined bytes). Returns whether
 // the connection stays open. Its frame comes from run()'s single-instance pool.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler>
-vtr::task<bool> connection<Stream, Timers, Handler>::one_request(std::allocator_arg_t,
-                                                                 request_frames&, vtr::lease& in,
-                                                                 io::cancel_token stop) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+vtr::task<bool>
+connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, request_frames&,
+                                                         vtr::lease& in, io::cancel_token stop) {
   head_parser parser;
   request_head head;
   const limits& lim = cfg_->limits;
@@ -76,10 +76,9 @@ vtr::task<bool> connection<Stream, Timers, Handler>::one_request(std::allocator_
     co_return co_await buffered_request(in, parser.head_size(), head, stop);
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler>
-vtr::task<bool>
-connection<Stream, Timers, Handler>::buffered_request(vtr::lease& in, std::size_t head_size,
-                                                      request_head& head, io::cancel_token stop) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+vtr::task<bool> connection<Stream, Timers, Handler, Frames>::buffered_request(
+    vtr::lease& in, std::size_t head_size, request_head& head, io::cancel_token stop) {
   const limits& lim = cfg_->limits;
   // Body. The head and decoded body (then trailers) stay contiguous in `in`.
   const time::instant body_deadline = t_->now() + cfg_->body_timeout;
@@ -232,10 +231,11 @@ connection<Stream, Timers, Handler>::buffered_request(vtr::lease& in, std::size_
   co_return keep;
 }
 
-template <io::byte_stream Stream, io::timer_service Timers, class Handler>
-vtr::task<bool>
-connection<Stream, Timers, Handler>::stream_request(vtr::lease& in, std::size_t head_size,
-                                                    request_head& head, io::cancel_token stop) {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr::lease& in,
+                                                                            std::size_t head_size,
+                                                                            request_head& head,
+                                                                            io::cancel_token stop) {
   ++stats_->requests;
   ++stats_->streamed;
   body_reader body(this, &in, head_size, &head, t_->now() + cfg_->body_timeout, stop);

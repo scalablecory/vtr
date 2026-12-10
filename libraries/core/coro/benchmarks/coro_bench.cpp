@@ -11,22 +11,22 @@ vtr::task<void> loop(std::uint64_t n, int* out) {
     v = co_await leaf(v);
   *out = v;
 }
-vtr::task<int> pooled_leaf(std::allocator_arg_t, vtr::frame_resource&, int x) { co_return x + 1; }
-vtr::task<void> pooled_loop(vtr::frame_resource& r, std::uint64_t n, int* out) {
+template <class A>
+vtr::task<int> pooled_leaf(std::allocator_arg_t, A&, int x) {
+  co_return x + 1;
+}
+template <class A>
+vtr::task<void> pooled_loop(A& r, std::uint64_t n, int* out) {
   int v = 0;
   for (std::uint64_t i = 0; i < n; ++i)
     v = co_await pooled_leaf(std::allocator_arg, r, v);
   *out = v;
 }
 // A child called in a loop with its frame from a single-instance pool (the pattern
-// decision 0040 adds), through the type-erased handle.
-vtr::task<int> any_leaf(vtr::use_frames, int x) { co_return x + 1; }
+// decision 0040 adds).
 vtr::task<void> cached_loop(std::uint64_t n, int* out) {
   vtr::alloc::single_instance_pool<> cache;
-  int v = 0;
-  for (std::uint64_t i = 0; i < n; ++i)
-    v = co_await any_leaf(cache, v);
-  *out = v;
+  co_await pooled_loop(cache, n, out);
 }
 } // namespace
 

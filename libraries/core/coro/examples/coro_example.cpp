@@ -9,12 +9,15 @@
 namespace {
 vtr::task<int> square(int x) { co_return x* x; }
 
-// The leading allocator_arg_t and frame_resource& select the frame's storage.
-vtr::task<int> pooled_sum(std::allocator_arg_t, vtr::frame_resource&, int a, int b) {
+// The leading allocator_arg_t and allocator select the frame's storage. The allocator's
+// type is a template argument: any allocator of the family (decision 0040).
+template <class A>
+vtr::task<int> pooled_sum(std::allocator_arg_t, A&, int a, int b) {
   co_return co_await square(a) + co_await square(b);
 }
 
-vtr::task<void> run(vtr::frame_resource& pool, int* out) {
+template <class A>
+vtr::task<void> run(A& pool, int* out) {
   *out = co_await pooled_sum(std::allocator_arg, pool, 3, 4);
 }
 } // namespace

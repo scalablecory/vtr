@@ -22,20 +22,32 @@ freestanding), with an 8-byte trailer naming the resource; the only thread-safe
 allocation was the hosted heap's; `core-cache` (decision 0029) has per-core caches with
 batched remote frees over fixed spans.
 
+The owner, during the session (2026-12-09): "i would not expect a type-erased allocator
+to be used except through a PMR adapter. coroutines need to take their allocator as a
+template argument." Alternative 3 records the change.
+
 ## Alternatives
 1. **Where the family lives.** (a) In `allocators` (portable, header-only); (b) a new
    library. `coro` must default to the pool, so either way `coro` depends on it. (a):
    `allocators` already holds the provider concept and arenas; atomics come from
    `<atomic>`, freestanding, with no `sync` dependency.
-2. **Frame trailer.** (a) Always two words (allocator object and operations): 8 more
-   bytes on every frame, and existing pool sizes measured with one word would overflow;
-   (b) a tagged word: 0 for the default pool, a `frame_resource*` as before, or an
-   operations table with low bits saying whether the allocator object follows. Two
-   words only for allocators whose deallocate needs their object.
-3. **Allocator passing.** (a) Template every library coroutine on its allocator type:
-   code bloat, and every API changes type; (b) one type-erased handle
-   (`frame_allocator`, two words), with typed `std::allocator_arg, A&` for callers who
-   want it.
+2. **Frame trailer.** The promise's `operator delete` is given only the address and size,
+   so the frame must say how to free it, whatever the caller passed. (a) Always two words
+   (allocator object and operations): 8 more bytes on every frame, and existing pool
+   sizes measured with one word would overflow; (b) a tagged word: 0 for the default
+   pool, else a pointer to a per-type constant holding the allocator type's deallocate
+   function, with a low bit saying whether the allocator object follows. Two words only
+   for allocators whose deallocate needs their object.
+3. **Allocator passing.** (a) Every coroutine takes its allocator as a template argument
+   (`std::allocator_arg, A&`), and every class with member coroutines takes the
+   allocator type as a template parameter (the default pool by default), keeping the
+   object in an `alloc::held_allocator<A>` (a pointer, or nothing when stateless); (b)
+   one type-erased handle (`frame_allocator`, two words) in library configs and
+   parameters, with typed `std::allocator_arg, A&` for callers who want it. (b) was
+   built first (fewer template parameters, no API change for callers who pass none); the
+   owner rejected it: a type-erased allocator belongs only behind the pmr adapter. (a)
+   costs an instantiation per allocator type, which a composition chooses once, and
+   gains inlined allocation (no indirect call) and no erased state in configs.
 4. **Per-CPU identity.** Hosted: (a) `thread_local` state destroyed at thread exit (a
    block freed later would reach freed state); (b) state that outlives its thread,
    abandoned at exit and adopted by the next new thread. Freestanding: a platform hook
@@ -76,7 +88,7 @@ batched remote frees over fixed spans.
    o serve any alignment up to 2^o pages.
 
 ## Decision
-1a, 2b, 3b, 4b and the hook, 5b, 6b, 7b, 8b, 9b, 10b, 11b. In `allocators`:
+1a, 2b, 3a, 4b and the hook, 5b, 6b, 7b, 8b, 9b, 10b, 11b. In `allocators`:
 - `allocator`/`allocation_source` concepts with size and alignment (`natural` by
   default; at least 16 bytes always), compile-time `allocate<Size, Align>()` members and
   the free `allocate<Size, Align>(a)`, `create<T>`/`destroy`, `deallocate_is_noop`,
@@ -95,12 +107,16 @@ batched remote frees over fixed spans.
   (single owner), `default_pool` (the thread-safe singleton: per-CPU state, inbox,
   adoption), `cpu_arena` (the per-CPU arena as an allocator), compile-time
   `allocate<N>()`.
-- `single_instance_pool<Source>`, `std_allocator`, `memory_resource_adapter`,
-  `from_std`, `from_pmr`.
-In `coro`: `frame_allocator` (alias `use_frames`), the tagged trailer, `operator new`
-overloads for `std::allocator_arg, A&` with any frame allocator source, owners whose
-`coroutine_frame_resource()` returns anything convertible to `frame_allocator`, and the
-default pool as the default. `vtr_frame_allocate` and `vtr_frame_deallocate` are retired:
+- `single_instance_pool<Source>` (and `single_instance_over<A>`, holding a stateful A by
+  reference), `held_allocator<A>`, `std_allocator`, `memory_resource_adapter` (the only
+  type erasure), `from_std`, `from_pmr`.
+In `coro`: the tagged trailer, `operator new` overloads for `std::allocator_arg, A&` with
+any allocator of the family, `frame_allocator_owner` classes whose
+`coroutine_frame_allocator()` returns a stateful allocator by reference or a stateless
+one by value, and the default pool as the default. `frame_resource`, `use_frames` and
+`coroutine_frame_resource()` are removed; `fixed_frame_pool` and `frame_pool_set` are
+allocators of the family. The libraries' coroutines (http server and client, dhcp, mdns,
+ntp, async-io's stream helpers) take the allocator type as a template parameter. `vtr_frame_allocate` and `vtr_frame_deallocate` are retired:
 platforms provide the page region and, for more than one CPU, `vtr_cpu_index()`.
 `VTR_ALLOC_MAX_CPUS` (default 1) and `VTR_ALLOC_CPU_CHUNK_BYTES` (default 256 KiB) are
 set per profile, the same in every translation unit of an image.
@@ -109,8 +125,10 @@ set per profile, the same in every translation unit of an image.
 - Frames from the default pool cost one free-list pop and push on the owning CPU, no
   atomic instruction; frames freed on another CPU cost one compare-and-swap.
 - Natural alignment costs memory between 64 and 128 bytes and in a few classes below 256
-  (a 65-byte frame takes 128); a `frame_resource` must align its blocks naturally (the
+  (a 65-byte frame takes 128); a frame allocator must align its blocks naturally (the
   fixed pools align every block to 64 and need block sizes that are multiples of 64).
+- A composition that gives a library a non-default frame allocator names its type in the
+  library's template arguments (the web app's mDNS responder takes `frame_pools`).
 - Memory a CPU's pool took is kept by that pool for reuse (never returned to pages);
   a hosted thread's state outlives the thread and is reused by the next one.
 - Tracked page runs are never split or merged: a workload that frees many runs of one

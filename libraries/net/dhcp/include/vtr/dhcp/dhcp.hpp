@@ -291,9 +291,6 @@ struct config {
   // How long the address stays configured after the RELEASE is sent, so resolving the
   // server's link address (which needs our address) can finish.
   time::duration release_linger = time::milliseconds(100);
-  // Where the client's coroutine frames come from: any allocator of the family (decision
-  // 0040); the default pool by default.
-  vtr::frame_allocator frames{};
 };
 
 enum class state : std::uint8_t {
@@ -317,19 +314,21 @@ struct client_stats {
   std::uint64_t sends_suppressed = 0;  // not sent: the wait before could not be timed
 };
 
+// `Frames`: where the client's coroutine frames come from, any allocator of the family
+// (decision 0040), the default pool by default; a stateful one must outlive the client.
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host,
-          lease_store Store = no_lease_store>
+          lease_store Store = no_lease_store, class Frames = vtr::alloc::default_pool>
 class client {
+  static_assert(vtr::frame_allocator_source<Frames>);
+
 public:
   client(Socket& s, Timers& t, Host& h, io::mac_address mac, buffer_pool& pool, const config& c,
-         Store store = {}) noexcept
+         Store store = {}, Frames& frames = vtr::default_frames) noexcept
       : sock_(&s), timers_(&t), host_(&h), mac_(mac), pool_(&pool), cfg_(c), rng_(c.seed),
-        store_(std::move(store)) {}
+        store_(std::move(store)), frames_(frames) {}
 
   [[nodiscard]] state current() const noexcept { return state_; }
-  [[nodiscard]] vtr::frame_allocator coroutine_frame_resource() const noexcept {
-    return cfg_.frames;
-  }
+  [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept { return frames_.get(); }
   [[nodiscard]] const lease_info& lease() const noexcept { return lease_; }
   [[nodiscard]] const client_stats& stats() const noexcept { return stats_; }
 
@@ -372,7 +371,7 @@ public:
           timers_->now() + random_between(time::duration::zero(), cfg_.initial_delay_max), stop);
     // One block for every state's frame (decision 0040): it grows to the largest state's
     // frame once, then serves each state the client enters for as long as it runs.
-    state_frames frames(cfg_.frames);
+    state_frames frames(frames_.get());
     while (!stop.requested()) {
       io::linked_cancel_source phase(stop);
       wake_ = &phase.source();
@@ -546,7 +545,7 @@ private:
   }
 
   // INIT -> SELECTING -> REQUESTING; ends in PROBING (ACK) or back in INIT.
-  using state_frames = vtr::alloc::single_instance_pool<vtr::frame_allocator>;
+  using state_frames = vtr::alloc::single_instance_over<Frames>;
 
   vtr::task<void> do_init(std::allocator_arg_t, state_frames&, io::cancel_token stop) {
     state_ = state::selecting;
@@ -776,6 +775,7 @@ private:
   config cfg_;
   random::generator rng_;
   [[no_unique_address]] Store store_;
+  [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
   io::cancel_source* wake_ = nullptr; // the running phase's source, canceled on link return
   bool address_lost_ = false;
   unsigned conflicts_ = 0; // address conflicts so far (RFC 5227 MAX_CONFLICTS)

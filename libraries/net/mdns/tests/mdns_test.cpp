@@ -23,11 +23,29 @@ using net::testing::addr;
 using net::testing::sim_network;
 
 namespace {
-using responder_type = mdns::responder<net::udp_socket, exec::executor>;
+// The responder's frames: from `set` when a test gives one, else from the default pool. One
+// allocator type for every test, so the responder's type does not depend on it.
+using frame_set =
+    frame_pool_set<fixed_frame_pool<512, 8>, fixed_frame_pool<2048, 8>, fixed_frame_pool<16384, 2>>;
+struct test_frames {
+  frame_set* set = nullptr;
+  void* allocate(std::size_t n, std::size_t a = alloc::natural) noexcept {
+    return set ? set->allocate(n, a) : alloc::default_pool::allocate(n, a);
+  }
+  void deallocate(void* p, std::size_t n, std::size_t a = alloc::natural) noexcept {
+    if (set)
+      set->deallocate(p, n, a);
+    else
+      alloc::default_pool::deallocate(p, n, a);
+  }
+};
+
+using responder_type =
+    mdns::responder<net::udp_socket, exec::executor, mdns::no_observer, test_frames>;
 
 struct responder_host {
-  responder_host(sim_network& n, net::stack& st, const char* name, frame_resource* frames = nullptr)
-      : stack(&st) {
+  responder_host(sim_network& n, net::stack& st, const char* name, frame_set* set = nullptr)
+      : stack(&st), frames{set} {
     auto s = st.udp_bind(mdns::port);
     VTR_ASSERT(s.has_value());
     sock = std::move(*s);
@@ -35,10 +53,10 @@ struct responder_host {
     mdns::config c{.seed = random::key{0x6d64, reinterpret_cast<std::uintptr_t>(&st)}};
     c.hostname = name;
     c.on_link = &net::interface_on_link;
-    c.frames = frames;
-    r.emplace(sock, n.ex, pool, &net::interface_address, &st, c);
+    r.emplace(sock, n.ex, pool, &net::interface_address, &st, c, mdns::no_observer{}, frames);
   }
   net::stack* stack;
+  test_frames frames; // before the responder, which takes its frames from it
   net::udp_socket sock;
   fixed_buffer_pool<2048, 16> pool;
   std::optional<responder_type> r;
@@ -146,7 +164,7 @@ enum basic_rule {
   rule_known_answer,
   rule_qu
 };
-task<void> basic(net3& t, basic_rule rule, bool* ok, frame_resource* frames) {
+task<void> basic(net3& t, basic_rule rule, bool* ok, frame_set* frames) {
   responder_host a(t.n, t.n.hosts[0]->net, "vtr", frames);
   t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
   auto& qs = t.n.hosts[1]->net;
@@ -206,7 +224,7 @@ task<void> basic(net3& t, basic_rule rule, bool* ok, frame_resource* frames) {
   co_await t.n.ex.sleep_for(milliseconds(1));
 }
 
-bool basic_rule_holds(basic_rule rule, frame_resource* frames = nullptr) {
+bool basic_rule_holds(basic_rule rule, frame_set* frames = nullptr) {
   net3 t;
   bool ok = false;
   return t.n.run(basic(t, rule, &ok, frames), seconds(60)) && ok;
@@ -238,10 +256,9 @@ TEST_CASE("mdns: a QU question gets a unicast answer to the querier (RFC 6762 5.
   CHECK(basic_rule_holds(rule_qu));
 }
 
-TEST_CASE("mdns: the responder's coroutine frames all come from config::frames") {
+TEST_CASE("mdns: the responder's coroutine frames all come from its Frames allocator") {
   // All of them, none left behind.
-  frame_pool_set<fixed_frame_pool<512, 8>, fixed_frame_pool<2048, 8>, fixed_frame_pool<16384, 2>>
-      frames; // the large class for Clang -O2, which merges callee frames (HALO)
+  frame_set frames; // the large class for Clang -O2, which merges callee frames (HALO)
   CHECK(basic_rule_holds(rule_qu, &frames));
   // The README's figure: at most 5 frames live at once (the sum of each class's peak; 5
   // with GCC 14, 2 with Clang 20 -O2).
@@ -1456,7 +1473,8 @@ task<void> stale_and_unicast(net3& t, bool* steps) {
   mdns::config c{.seed = random::key{0x5354, 0x414c}};
   c.hostname = "vtr";
   c.on_link = &net::interface_on_link;
-  responder_type r(*s, t.n.ex, pool, &net::interface_address, &st, c);
+  test_frames frames;
+  responder_type r(*s, t.n.ex, pool, &net::interface_address, &st, c, {}, frames);
   t.n.ex.spawn(run_responder(r, t.stop.token()));
   auto rogue = t.n.hosts[1]->net.udp_bind(mdns::port);
   const io::ipv4_endpoint g{mdns::group, mdns::port};

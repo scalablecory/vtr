@@ -45,10 +45,11 @@ struct chargen_pattern {
   }
 };
 
-// Sessions take their frames from the resource named first (the app's frame pools).
-template <vtr::io::byte_stream Stream, vtr::io::timer_service Timers>
-vtr::task<void> discard_session(vtr::use_frames, Stream s, Timers& t, vtr::buffer_pool& pool,
-                                bulk_stats& st, vtr::io::cancel_token stop) {
+// Sessions take their frames from the allocator named first (the app's frame pools).
+template <vtr::io::byte_stream Stream, vtr::io::timer_service Timers, class Frames>
+vtr::task<void> discard_session(std::allocator_arg_t, Frames&, Stream s, Timers& t,
+                                vtr::buffer_pool& pool, bulk_stats& st,
+                                vtr::io::cancel_token stop) {
   for (;;) {
     vtr::lease l = pool.try_acquire();
     if (l.empty())
@@ -74,9 +75,10 @@ vtr::task<void> discard_session(vtr::use_frames, Stream s, Timers& t, vtr::buffe
 // that it writes by copy and reuses the buffer at once.
 inline constexpr std::uint32_t chargen_owned_reserve = 16;
 
-template <vtr::io::byte_stream Stream, vtr::io::timer_service Timers>
-vtr::task<void> chargen_session(vtr::use_frames f, Stream s, Timers& t, vtr::buffer_pool& pool,
-                                bulk_stats& st, vtr::io::cancel_token stop) {
+template <vtr::io::byte_stream Stream, vtr::io::timer_service Timers, class Frames>
+vtr::task<void> chargen_session(std::allocator_arg_t, Frames& f, Stream s, Timers& t,
+                                vtr::buffer_pool& pool, bulk_stats& st,
+                                vtr::io::cancel_token stop) {
   chargen_pattern p;
   for (;;) {
     vtr::lease l = pool.try_acquire();
@@ -88,8 +90,8 @@ vtr::task<void> chargen_session(vtr::use_frames f, Stream s, Timers& t, vtr::buf
     if (!dl.active())
       break;
     auto r = pool.available() >= chargen_owned_reserve
-                 ? co_await vtr::io::send_owned(f, s, std::move(l), src.token())
-                 : co_await vtr::io::write_all(f, s, std::move(l), src.token());
+                 ? co_await vtr::io::send_owned(std::allocator_arg, f, s, std::move(l), src.token())
+                 : co_await vtr::io::write_all(std::allocator_arg, f, s, std::move(l), src.token());
     if (!r.status) {
       // The peer closed (or reset) the connection, stopped reading, or we are stopping.
       if (src.token().requested() && !stop.requested())
@@ -106,10 +108,11 @@ vtr::task<void> chargen_session(vtr::use_frames f, Stream s, Timers& t, vtr::buf
 // aborted) or is waited out for `accept_backoff` (a resource failure): never spun on.
 inline constexpr vtr::time::duration accept_backoff = vtr::time::milliseconds(100);
 
-template <vtr::io::stream_listener Listener, vtr::io::timer_service Timers, class Spawner>
+template <vtr::io::stream_listener Listener, vtr::io::timer_service Timers, class Spawner,
+          class Frames = vtr::alloc::default_pool>
 vtr::task<void> serve_bulk(Listener& l, Timers& t, Spawner& sp, vtr::buffer_pool& pool,
                            bulk_stats& st, bool generate, unsigned max_sessions,
-                           vtr::io::cancel_token stop, vtr::frame_resource* frames = nullptr) {
+                           vtr::io::cancel_token stop, Frames& frames = vtr::default_frames) {
   while (!stop.requested()) {
     auto s = co_await l.accept(stop);
     if (!s) {
@@ -129,9 +132,9 @@ vtr::task<void> serve_bulk(Listener& l, Timers& t, Spawner& sp, vtr::buffer_pool
     ++st.active;
     ++st.sessions;
     if (generate)
-      sp.spawn(chargen_session({frames}, std::move(*s), t, pool, st, stop));
+      sp.spawn(chargen_session(std::allocator_arg, frames, std::move(*s), t, pool, st, stop));
     else
-      sp.spawn(discard_session({frames}, std::move(*s), t, pool, st, stop));
+      sp.spawn(discard_session(std::allocator_arg, frames, std::move(*s), t, pool, st, stop));
   }
 }
 

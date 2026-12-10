@@ -172,17 +172,15 @@ struct app {
 
   explicit app(Env& e) noexcept
       : env(&e), responder(e.mdns_socket(), e.timers(), e.mdns_pool(), &address_of<Env>, &e,
-                           mdns_config(e, &frame_storage), make_observer(e)),
+                           mdns_config(e), make_observer(e), frame_storage),
         handler{&e.timers(), e.timers().now(), e.name(), &label, 0, &e, this} {
     label = responder.hostname();
-    http_cfg.frames = &frame_storage;
     http_cfg.lingering_rejections = lingering_rejections;
   }
 
-  static mdns::config mdns_config(Env& e, frame_resource* frames) noexcept {
+  static mdns::config mdns_config(Env& e) noexcept {
     random::generator& g = e.rng();
     mdns::config c{.seed = random::key{g.next(), g.next()}};
-    c.frames = frames;
     c.hostname = e.hostname();
     if constexpr (requires { e.on_link(io::ipv4_address{}); })
       c.on_link = &on_link_of<Env>; // the native stack knows its subnet
@@ -226,10 +224,10 @@ struct app {
   {
     if (generate)
       co_await serve_bulk(env->chargen_listener(), env->timers(), env->spawner(), env->conn_pool(),
-                          chargen_stats, true, max_bulk_sessions, stop, &frame_storage);
+                          chargen_stats, true, max_bulk_sessions, stop, frame_storage);
     else
       co_await serve_bulk(env->discard_listener(), env->timers(), env->spawner(), env->conn_pool(),
-                          discard_stats, false, max_bulk_sessions, stop, &frame_storage);
+                          discard_stats, false, max_bulk_sessions, stop, frame_storage);
   }
 
   // The app's counters, then the composition's (report.hpp).
@@ -266,12 +264,12 @@ struct app {
   task<void> run_http(io::cancel_token stop) {
     co_await http::serve(env->http_listener(), env->timers(), env->spawner(), env->conn_pool(),
                          env->resp_pool(), handler, http_cfg, http_stats, max_http_connections,
-                         stop);
+                         stop, frame_storage);
   }
 
   Env* env;
   frame_pools frame_storage; // before the users below
-  mdns::responder<socket_type, timers_type, mdns_observer<Env>> responder;
+  mdns::responder<socket_type, timers_type, mdns_observer<Env>, frame_pools> responder;
   const char* label = nullptr;
   greeting<timers_type, Env> handler;
   http::server_config http_cfg{};
