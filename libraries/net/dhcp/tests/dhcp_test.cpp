@@ -1,5 +1,10 @@
 // DHCP client against a scripted server, both on the native stack over a simulated
 // segment.
+//
+// Sections, in order (each opens with a "// --- " banner): binding and the first DISCOVER;
+// retries, NAKs, declines and conflicts; resource failures; lease life; link return and
+// options; parameter requests and the host name; address probing; RFC 2131 rows.
+// `tools/check.py list "dhcp: <words>"` finds a case by name.
 #include "sim_network.hpp"
 
 #include <vtr/dhcp/dhcp.hpp>
@@ -249,6 +254,8 @@ scenario(setup& s, std::type_identity_t<std::function<bool(setup&, setup::client
 }
 } // namespace
 
+// --- binding and the first DISCOVER ------------------------------------------------------
+
 namespace {
 // Binds and renews twice; true if it did. `s.seen` holds the configured interface.
 bool binds_and_renews(setup& s) {
@@ -326,6 +333,8 @@ TEST_CASE("dhcp: a stop during the initial delay sends nothing") {
   CHECK(!ok);
   CHECK_EQ(s.script.discovers, 0u);
 }
+
+// --- retries, NAKs, declines and conflicts -----------------------------------------------
 
 TEST_CASE("dhcp: retries with exponential backoff through server silence (RFC 2131 4.1)") {
   setup s;
@@ -450,6 +459,8 @@ TEST_CASE("dhcp: the conflict count restarts after a successful bind") {
   CHECK(s.seen.address == addr(52));
   CHECK(rebound_at - lost_at < seconds(40)); // decline_wait, not rate_limit_interval
 }
+
+// --- resource failures -------------------------------------------------------------------
 
 TEST_CASE("dhcp: an empty buffer pool paces retries instead of spinning") {
   // Every buffer is held for a minute: sends and receives fail. A receive failure used to
@@ -595,6 +606,8 @@ TEST_CASE("dhcp: with the timer heap full the client counts it and still binds")
   (void)s.n.run_until([&] { return s.n.ex.stats().live_tasks == 0; }, seconds(5));
 }
 
+// --- lease life: renewal, expiry, release and stored leases ------------------------------
+
 TEST_CASE("dhcp: T1 and T2 out of order fall back to the defaults (RFC 2131 4.4.5)") {
   setup s;
   s.script.t1 = 200; // past the 120 s lease, and after T2
@@ -706,6 +719,8 @@ TEST_CASE("dhcp: a NAK to INIT-REBOOT replaces the stored lease through DISCOVER
   CHECK_EQ(s.script.discovers, 1u);
 }
 
+// --- link return and options -------------------------------------------------------------
+
 namespace {
 // Binds, then the link goes down and up; the server ACKs or NAKs the INIT-REBOOT.
 bool link_return(setup& s, bool nak) {
@@ -810,6 +825,8 @@ TEST_CASE("dhcp: options continue in file and sname under option overload") {
   CHECK(!dhcp::parse(d).has_value());
 }
 
+// --- parameter requests and the host name ------------------------------------------------
+
 namespace {
 // The value of option `code` in a message `build` wrote, or an empty vector if absent.
 std::vector<std::uint8_t> option_in(std::span<const std::byte> m, std::uint8_t code, bool* found) {
@@ -867,6 +884,8 @@ TEST_CASE("dhcp: the host name is sent without a NUL, and not at all when empty 
   (void)option_in(std::span(m, n), 12, &found);
   CHECK(!found); // a zero-length option 12 is not valid
 }
+
+// --- address probing (RFC 5227) ----------------------------------------------------------
 
 namespace {
 bool bound(setup&, setup::client_type& c) { return c.current() == dhcp::state::bound; }
@@ -1001,6 +1020,8 @@ TEST_CASE(
   CHECK(d[2]->at - dec[1]->at >= seconds(60)); // MAX_CONFLICTS reached: RATE_LIMIT_INTERVAL
   CHECK(d[3]->at - dec[2]->at >= seconds(60));
 }
+
+// --- RFC 2131 rows: message fields, xids, renewal fuzz, expiry ---------------------------
 
 TEST_CASE("dhcp: every message carries our MAC in chaddr and no flag but BROADCAST (RFC 2131 2)") {
   setup s;

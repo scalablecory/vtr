@@ -1,5 +1,13 @@
 // The TCP state machine in isolation: two connections joined by a simulated wire with
 // virtual time, loss and reordering (the full stack is tested in netstack).
+//
+// Sections, in order (each opens with a "// --- " banner): connection basics, path MTU and
+// loss recovery; zero window and the persist timer; resets, silent peers and malformed
+// segments; window scaling and timestamps; Nagle, delayed and out-of-order ACKs; urgent
+// data, keep-alive and the MSS floor; the retransmission timer; blind injection;
+// congestion control and recovery; RFC 9293 MUSTs; zero-copy receive and send; RFC 9293
+// Appendix B rows; peer behaviour, exchange by exchange; the deviations of decision 0022;
+// the phase 7 review. `tools/check.py list "tcp: <words>"` finds a case by name.
 #include <vtr/core/panic.hpp>
 #include <vtr/tcp/tcp.hpp>
 #include <vtr/testing/testing.hpp>
@@ -170,6 +178,8 @@ bool transfer(harness& h, int from, const std::vector<std::byte>& data,
 }
 } // namespace
 
+// --- connection basics, path MTU and loss recovery ---------------------------------------
+
 TEST_CASE("tcp: sequence comparison wraps") {
   tcp::seq a{0xfffffff0u}, b{0x10};
   CHECK(a < b);
@@ -332,6 +342,8 @@ TEST_CASE("tcp: random loss and reordering still deliver every byte in order") {
   }
 }
 
+// --- zero window and the persist timer ---------------------------------------------------
+
 TEST_CASE("tcp: zero window is probed and reopens when the reader drains") {
   harness h(8192, 2000);
   h.connect();
@@ -480,6 +492,8 @@ TEST_CASE("tcp: a window closed under data in flight goes to the persist timer")
   CHECK(!h.c[0].error().has_value());
 }
 
+// --- resets, silent peers and malformed segments -----------------------------------------
+
 TEST_CASE("tcp: abort resets the peer") {
   harness h;
   h.connect();
@@ -551,6 +565,8 @@ TEST_CASE("tcp: parser rejects malformed headers and bad checksums") {
   CHECK(!tcp::parse(seg, A, B, false).has_value());
   CHECK(!tcp::parse(std::span(seg, 10), A, B, false).has_value());
 }
+
+// --- window scaling and timestamps (RFC 7323) --------------------------------------------
 
 TEST_CASE("tcp: SYN windows are not scaled; later windows are, both ways (RFC 7323 2.2, 2.3)") {
   harness h(test_config(), test_config(), 262144, 262144, 262144);
@@ -677,6 +693,8 @@ TEST_CASE("tcp: window scaling is used only when both sides offer it") {
     CHECK(h.c[0].send_window() <= 65535u);
   }
 }
+
+// --- Nagle, delayed and out-of-order ACKs ------------------------------------------------
 
 namespace {
 // Writes `n` one-byte messages back to back, flushing after each, before anything arrives.
@@ -880,6 +898,8 @@ TEST_CASE("tcp: challenge ACKs share a per-second budget") {
   CHECK_EQ(h.c[1].stats().challenge_acks, 4u);
 }
 
+// --- urgent data, keep-alive and the MSS floor -------------------------------------------
+
 TEST_CASE("tcp: urgent data is delivered inline and its mark reported") {
   harness h;
   h.connect();
@@ -945,6 +965,8 @@ TEST_CASE("tcp: a tiny peer MSS is raised to min_mss (no one-byte segments)") {
   REQUIRE(g.run_until([&] { return g.c[1].readable_bytes() == 3000; }));
   CHECK(g.data_segments[0] >= 3u); // still at most 1460 per segment
 }
+
+// --- the retransmission timer (RFC 6298) -------------------------------------------------
 
 TEST_CASE("tcp: after a SYN or SYN-ACK timeout the RTO starts data at 3 s (RFC 6298 5.7)") {
   {
@@ -1056,6 +1078,8 @@ TEST_CASE("tcp: RTO backoff stops at rto_max (RFC 6298 2.5, 5.5)") {
   CHECK(h.c[0].stats().rto == milliseconds(500)); // 200 ms doubled would be 12.8 s
 }
 
+// --- blind injection (RFC 5961) ----------------------------------------------------------
+
 TEST_CASE("tcp: blind RST, SYN and ACK injection (RFC 5961)") {
   harness h;
   h.connect();
@@ -1128,6 +1152,8 @@ TEST_CASE("tcp: the challenge ACK budget and window are tunable (RFC 5961 7)") {
   CHECK(lim.allow(t + milliseconds(100)));
   CHECK_EQ(lim.suppressed, 1u);
 }
+
+// --- congestion control and recovery (RFC 5681, RFC 6582) --------------------------------
 
 TEST_CASE("tcp: congestion window rules of RFC 5681") {
   {
@@ -1446,6 +1472,8 @@ TEST_CASE("tcp: duplicate ACKs below recover after a timeout start no fast retra
   CHECK_EQ(h.c[0].stats().fast_retransmits, 0u);
 }
 
+// --- RFC 9293 MUSTs: urgent, SYN retries, ACK rules, simultaneous open -------------------
+
 TEST_CASE("tcp: URG is processed with a zero window (RFC 9293 MUST-66)") {
   harness h(8192, 1000); // side 1 can hold 1000 bytes
   h.connect();
@@ -1593,6 +1621,8 @@ TEST_CASE("tcp: simultaneous open (RFC 9293 3.5, MUST-10)") {
   }));
   CHECK(got == data);
 }
+
+// --- zero-copy receive and send; segments the host refused -------------------------------
 
 TEST_CASE("tcp: in-order data goes straight into an offered sink while the ring is empty") {
   auto nd = test_config();
@@ -2020,20 +2050,22 @@ TEST_CASE("tcp: a keep-alive probe is SND.NXT - 1 with no data (RFC 9293 3.8.4)"
   CHECK_EQ(h.c[0].stats().keepalive_probes, 1u);
 }
 
+// --- peer behaviour, exchange by exchange ------------------------------------------------
+
 // Peer behaviour: for every exchange the connection starts, a peer that accepts, refuses
 // (RST), answers late (after our retransmission), answers twice, or never answers. The
 // test plays the peer segment by segment. Our ISS is 1000, the peer's 5000.
+// A cell names the test "tcp: peer: <cell> ..."; quoted cells are whole test names.
 //
-//   exchange          accepts           refuses           late             twice            never
-//   active open       peer: active      peer: active      peer: active     peer: active     "an
-//   unanswered SYN ..." passive open      peer: passive     peer: passive     peer: passive peer:
-//   passive    peer: passive data              peer: data        peer: data        peer: data peer:
-//   data       "a peer that falls silent ..." our FIN first     peer: FIN-WAIT    peer: FIN-WAIT
-//   peer: FIN-WAIT   peer: TIME-WAIT  peer: FIN-WAIT, "an orphaned ..." our FIN second    peer:
-//   LAST-ACK    peer: LAST-ACK    peer: LAST-ACK   peer: CLOSE-WAIT peer: LAST-ACK window probe "a
-//   probe the peer accepts ...", "probes the peer refuses ...", "a lost probe ..." keep-alive peer:
-//   keep-alive  peer: keep-alive  peer: keep-alive peer: keep-alive "keep-alive probes ... aborts a
-//   dead one"
+//   exchange        accepts     refuses     late        twice       never
+//   active open     active      active      active      active      "an unanswered SYN ..."
+//   passive open    passive     passive     passive     passive     passive
+//   data            data        data        data        data        "a peer that falls silent"
+//   our FIN first   FIN-WAIT    FIN-WAIT    FIN-WAIT    TIME-WAIT   FIN-WAIT, "an orphaned ..."
+//   our FIN second  LAST-ACK    LAST-ACK    LAST-ACK    CLOSE-WAIT  LAST-ACK
+//   keep-alive      keep-alive  keep-alive  keep-alive  keep-alive  "keep-alive probes ..."
+//   window probe    "a probe the peer accepts ...", "probes the peer refuses ...",
+//                   "a lost probe ..."
 namespace {
 const std::byte zeros[65536]{};
 
@@ -2498,6 +2530,8 @@ TEST_CASE("tcp: deviation: ICMP unreachable is a soft error once synchronized") 
   REQUIRE(p.c.current() == tcp::state::closed);
   CHECK(p.c.error() == io::error::connection_refused); // not timed_out
 }
+
+// --- phase 7 review: pushes, FINs and probes at a closed window --------------------------
 
 namespace {
 // A passive connection that sent `n` bytes, all acknowledged by a peer that then closed

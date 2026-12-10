@@ -1,6 +1,12 @@
 // Stack-level tests for the IPv4 layer added in phase 6b: option handling, fragment
 // reassembly, ICMP error generation and delivery, IGMPv2 timers and leave, and ongoing ARP
 // address defense. A raw peer on the simulated segment crafts frames and captures replies.
+//
+// Sections, in order (each opens with a "// --- " banner): fragments and reassembly; ICMP
+// errors to sockets and connections; path MTU; IGMP and address defence; SYN eviction,
+// offload, accept backlogs and connection slots; configuration; RFC 791, 792 and 1122
+// rows; RFC 9293 3.9 rows; ARP and address conflicts; IGMP; ICMP replies, broadcast forms
+// and redirects. `tools/check.py list "netstack-ipv4: <words>"` finds a case by name.
 #include "sim_network.hpp"
 
 #include <cstring>
@@ -119,6 +125,8 @@ task<void> receive_one(net::udp_socket& s, buffer_pool& pool, std::vector<std::b
   }
 }
 } // namespace
+
+// --- fragments and reassembly ------------------------------------------------------------
 
 TEST_CASE("netstack-ipv4: fragmented UDP is reassembled in any order") {
   fixed_buffer_pool<4096, 4> reasm; // outlives the stack
@@ -378,6 +386,8 @@ TEST_CASE("netstack-ipv4: source-routed and malformed options are dropped; other
   CHECK_EQ(h.net.stats().source_routed_dropped, 1u);
   CHECK_EQ(h.net.stats().bad_options, 1u);
 }
+
+// --- ICMP errors to sockets and connections ----------------------------------------------
 
 namespace {
 task<void> send_to_closed(net::udp_socket& s, buffer_pool& pool, io::ipv4_endpoint to) {
@@ -829,6 +839,8 @@ TEST_CASE("netstack-ipv4: a lowered path MTU ages out and grows back (RFC 1191 6
   CHECK_EQ(r.largest_forwarded, 1500);
 }
 
+// --- IGMP and address defence ------------------------------------------------------------
+
 TEST_CASE("netstack-ipv4: IGMP reports, delayed query responses, suppression and leave") {
   sim_network n(19);
   auto& h = n.add_host(2);
@@ -913,6 +925,8 @@ TEST_CASE("netstack-ipv4: the configured address is defended once, then given up
   CHECK(!h.net.address_lost());
   CHECK_EQ(h.net.stats().address_defended, 2u);
 }
+
+// --- SYN eviction, offload, accept backlogs and connection slots -------------------------
 
 namespace {
 std::vector<std::byte> syn_frame(io::mac_address to_mac, io::ipv4_address to, std::uint16_t sport,
@@ -1412,6 +1426,8 @@ TEST_CASE("netstack-ipv4: frames waiting on evicted ARP resolutions are released
   CHECK_EQ(tx.available(), 64u);
 }
 
+// --- configuration: TTL, Diffserv, table sizes, window scaling ---------------------------
+
 namespace {
 // A stack driven directly (no simulated link), configured with TTL 17 and DSCP AF11.
 struct direct_stack {
@@ -1773,6 +1789,8 @@ TEST_CASE("netstack-ipv4: an ARP request the stack sends is padded to 60 octets 
   advance(n, milliseconds(1));
 }
 
+// --- RFC 791, 792 and 1122 rows: ICMP received, TTL, identification ----------------------
+
 namespace {
 // The host's socket on port 4000 sends one datagram to 10.0.0.99:9 (resolved); the peer
 // answers with an ICMP message of `type` and `code` quoting it. Returns the socket's error.
@@ -1917,6 +1935,8 @@ TEST_CASE("netstack-ipv4: each datagram sent has its own identification (RFC 791
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
 }
+
+// --- RFC 9293 3.9 rows: source quench, broadcast SYNs, listeners -------------------------
 
 namespace {
 // An ICMP message of `type`/`code` from 10.0.0.99 quoting the first 28 bytes of the IP
@@ -2067,6 +2087,8 @@ TEST_CASE("netstack-ipv4: a SYN from a broadcast source address is dropped (RFC 
   advance(n, milliseconds(1));
 }
 
+// --- ARP and address conflicts (RFC 5227) ------------------------------------------------
+
 namespace {
 // An ARP packet from the raw peer, broadcast.
 std::vector<std::byte> peer_arp(ethernet::arp_op op, io::ipv4_address sender_ip,
@@ -2184,6 +2206,8 @@ TEST_CASE("netstack-ipv4: giving up the address resets its TCP connections (RFC 
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
 }
+
+// --- IGMP (RFC 2236, RFC 1112) -----------------------------------------------------------
 
 namespace {
 // A host that joined 224.0.0.251 and finished its unsolicited reports; the peer captures.
@@ -2334,6 +2358,8 @@ TEST_CASE("netstack-ipv4: a new address reports the joined groups again (RFC 223
       from_new |= load_be32(f.data() + 26) == io::ipv4_address::from_octets(10, 0, 0, 7).value;
   CHECK(from_new);
 }
+
+// --- ICMP replies, broadcast forms and redirects (RFC 1122) ------------------------------
 
 namespace {
 // `f` with another IP source (and no UDP checksum, which covered the old one).

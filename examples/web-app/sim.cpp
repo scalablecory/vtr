@@ -16,6 +16,10 @@
 //     light loss, a link flap every 12 hours and a burst where all clients start at once;
 //     pool, slot, timer and task counts sampled at quiet points on day 1 and day 7 must be
 //     equal.
+//
+// Sections, in order (each opens with a "// --- " banner): the application host; the DHCP
+// server; the mDNS resolver; HTTP clients; attackers; the world; scenarios; one resource
+// exhausted at a time; long runs and idle timeouts.
 #include "app.hpp"
 #include "native.hpp"
 #include "report_net.hpp"
@@ -903,6 +907,8 @@ struct sim_world {
 };
 } // namespace
 
+// --- scenarios ---------------------------------------------------------------------------
+
 TEST_CASE("m1-sim: the link fault matrix, one virtual hour each, with a link flap") {
   struct row {
     const char* name;
@@ -1257,6 +1263,8 @@ TEST_CASE("m1-sim exhausted: reassembly pool empty") { exhaust(resource::reasm_p
 TEST_CASE("m1-sim exhausted: coroutine frame classes empty") { exhaust(resource::frame_pools); }
 TEST_CASE("m1-sim exhausted: device transmit ring full") { exhaust(resource::tx_ring); }
 TEST_CASE("m1-sim exhausted: timer heap full") { exhaust(resource::timer_heap); }
+
+// --- long runs and idle timeouts ---------------------------------------------------------
 
 TEST_CASE("m1-sim: seven virtual days, 1,000 clients, renewals and flaps, no growth") {
   world_cfg c;

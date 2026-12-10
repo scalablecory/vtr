@@ -1,5 +1,10 @@
 // HTTP parser and server tests. The server runs over simulated byte streams with a virtual
 // clock, so timeouts are exact and runs are deterministic.
+//
+// Sections, in order (each opens with a "// --- " banner): the parser; the server over
+// simulated streams; trailers, Date and retention; streaming; sends per response; the head
+// scans; responses without content; admission; resource failures.
+// `tools/check.py list "http: <words>"` finds a case by name.
 #include <cstdio>
 #include <string>
 #include <sys/wait.h>
@@ -27,6 +32,8 @@ std::uint16_t reject_status(std::string_view s, const http::limits& lim = {}) {
   return parse_all(s, h, p, lim) == head_state::failed ? p.error().status : 0;
 }
 } // namespace
+
+// --- the parser --------------------------------------------------------------------------
 
 TEST_CASE("http: parses a request head across every segmentation") {
   const std::string_view req =
@@ -1292,6 +1299,8 @@ TEST_CASE("http: borrowed content is sent from the handler's memory, chunked or 
   CHECK_EQ(f.resp_pool.available(), 8u);
 }
 
+// --- the head scans: SIMD against portable -----------------------------------------------
+
 #include <vtr/http/detail/scan.hpp>
 
 TEST_CASE("http: SIMD and portable scans agree, at every alignment and boundary") {
@@ -1335,6 +1344,8 @@ TEST_CASE("http: SIMD and portable scans agree, at every alignment and boundary"
   }
 }
 
+// --- responses without content -----------------------------------------------------------
+
 TEST_CASE("http: 204 and 304 responses carry no content or framing fields") {
   // RFC 9110 6.4.1, 8.6 and RFC 9112 6.1. The connection stays usable afterwards.
   fixture f;
@@ -1377,6 +1388,8 @@ TEST_CASE("http: 204 and 304 responses carry no content or framing fields") {
   CHECK(streamed.substr(0, next).find("Transfer-Encoding") == std::string::npos);
   CHECK(streamed.substr(0, next).ends_with("\r\n\r\n"));
 }
+
+// --- admission: the connection limit and rejections --------------------------------------
 
 namespace {
 // Hands out queued server ends, then reports the listener closed (which ends serve()).
@@ -1552,6 +1565,8 @@ TEST_CASE("http: a lingering connection drains into its own buffer, not a second
   CHECK(reply.starts_with("HTTP/1.1 200 OK\r\n"));
   CHECK_EQ(in_use, 1u);
 }
+
+// --- resource failures: timers, buffers, frames and accepts ------------------------------
 
 namespace {
 // The server's timer arms for one request, sent whole or in `pieces` pieces 1 ms apart

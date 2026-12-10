@@ -165,11 +165,14 @@ From the 2026-12-09 review (`plan/reviews/2026-12-09-s4-s6.md`; ids are its find
       result. Benchmark `--quick` (smoke) work separate from the measured sizes (C-G6).
 - [x] The `netns` CI stage either runs the namespace tests or is renamed `boot-netns`
       (C-G5). Renamed: the namespace tests already run in `build-test` (label `netns`).
-- [ ] Splits for navigability (C-O3, C-O4, C-NTP5): `netstack/src/stack.cpp` along its
+- [x] Splits for navigability (C-O3, C-O4, C-NTP5): `netstack/src/stack.cpp` along its
       eleven sections; `http/server.hpp`'s `connection` into head, body and response
       parts; `ntp.hpp` into packet, client and server headers; `tcp_test`, `ipv4_test`,
       `http_test`, `mdns_test`, `dhcp_test` and `examples/web-app/sim.cpp` per group;
       section banners under 100 columns; `tests/README.md` matching the tree (C-O5).
+      Sources split into seven files, three detail headers and three headers; the test
+      files indexed and bannered by group instead of split (decided, decisions-and-risks:
+      matrices cite the binaries); `tests/README.md` rewritten to the tree.
 - [x] Component names (C-O1, C-O2): a decision record on the seven components whose
       target, include directory and namespace differ (`async-io`, `executor`,
       `simulation`, `netstack`, the three `hal/linux` ones) and on `core/time` beside the

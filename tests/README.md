@@ -1,17 +1,28 @@
 # tests
 
-Tests that span libraries. Unit, property and fuzz tests for a single library live with that
-library.
+Tests that span libraries. Unit, property, simulation and fuzz tests for a single library
+live with that library (`libraries/<area>/<name>/tests/`, `fuzz/`); the simulated twins of
+compositions live with the composition (`examples/<name>/sim.cpp`); standards conformance
+is tracked in the compliance matrices (`research/protocols/compliance/`), each row naming
+the test that proves it.
 
-- `conformance/`: standards conformance and published test vectors.
-- `interoperability/`: differential tests against independent implementations.
-  `tcp_differential.cpp` compares the native TCP with Linux's through a TAP device (ctest
-  `tcp_differential_netns`, in a network namespace).
-- `simulation/`: deterministic multi-endpoint scenarios with fault injection.
-- `integration/`: QEMU, Hyper-V and real-hardware runs.
 - `freestanding/`: kvm-x86_64 only. `probe.cpp` compiles the freestanding-capable libraries
   without a hosted runtime; `link_probe.cpp` links every compiled portable library and
   driver in whole against the UEFI runtime (no section garbage collection), so a missing
   runtime symbol fails in the library's own phase (`freestanding_link_probe_qemu`).
+- `interoperability/`: differential tests against independent implementations.
+  `tcp_differential.cpp` compares the native TCP with Linux's through a TAP device (ctest
+  `tcp_differential_netns`, in a network namespace).
+- `integration/`: `netns_probe.py`, the phase 0 check that a machine can build the M1 test
+  network without root (user and network namespace, TAP, dnsmasq, QEMU on the smoke
+  image); `tools/ci.sh` runs it. The QEMU and namespace tests of the compositions are
+  registered with the compositions themselves.
 
-Subdirectories are created as the first tests of each kind are written.
+A new kind of cross-library test gets its directory here when its first test is written.
+
+## Large test files
+
+The largest test files (`tcp_test`, `netstack_ipv4_test`, `http_test`, `mdns_test`,
+`dhcp_test`, `examples/web-app/sim.cpp`) are not split: compliance matrices cite their test
+binaries, and a case is found by name (`tools/check.py list "<prefix>: <words>"`). Each
+opens with an index of its sections, and each section with a `// --- ` banner.

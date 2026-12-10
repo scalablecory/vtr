@@ -127,6 +127,13 @@ decision recorded. Those too small for a decision record are listed here, newest
   better, and the fixes (Temme's expansion, a double-double `log` ahead of the
   helpers it needs) are numerical projects of their own: carried to phase 13. NM-4's
   silent failure is fixed now (NaN past the bound, which rose to 1e6 terms).
+- **Phase 8, navigability (C-O3): the six largest test files get section indexes and
+  banners instead of being split.** The source splits were done (`stack.cpp`, the http
+  `connection`, `ntp.hpp`). The test files stay whole: matrices cite their binaries, a
+  case is found by name with `tools/check.py list`, and moving 11,000 lines by hand costs
+  more than it gains for files read one case at a time. Each opens with an index of its
+  sections, each section with a `// --- ` banner (`tests/README.md`). The garbled
+  peer-behaviour table in `tcp_test` was rebuilt.
 
 ## Known risks
 

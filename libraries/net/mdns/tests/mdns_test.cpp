@@ -1,4 +1,9 @@
 // The mDNS responder over the native stack on a simulated segment, with querier hosts.
+//
+// Sections, in order (each opens with a "// --- " banner): probing, announcing and
+// answering; conflicts, goodbyes and truncated queries; resource failures and link return;
+// the DNS codec; RFC 6762 rows; claims around probing. `tools/check.py list "mdns: <words>"`
+// finds a case by name.
 #include "sim_network.hpp"
 
 #include <cstring>
@@ -207,6 +212,8 @@ bool basic_rule_holds(basic_rule rule, frame_resource* frames = nullptr) {
   return t.n.run(basic(t, rule, &ok, frames), seconds(60)) && ok;
 }
 } // namespace
+
+// --- probing, announcing and answering ---------------------------------------------------
 
 TEST_CASE("mdns: probes three times, announces twice, then serves (RFC 6762 8.1, 8.3)") {
   CHECK(basic_rule_holds(rule_probe_announce));
@@ -462,6 +469,8 @@ TEST_CASE("mdns: waits for an address, then probes and answers with it") {
   REQUIRE(t.n.run(late_address(t, &ok), seconds(60)));
   CHECK(ok);
 }
+
+// --- conflicts, goodbyes and truncated queries (RFC 6762) --------------------------------
 
 namespace {
 struct seen_record {
@@ -820,6 +829,8 @@ TEST_CASE("mdns: three hosts starting together with one name end with distinct n
   }
 }
 
+// --- resource failures and link return ---------------------------------------------------
+
 namespace {
 task<void> relink(net3& t, bool* ok) {
   responder_host a(t.n, t.n.hosts[0]->net, "vtr");
@@ -951,6 +962,8 @@ TEST_CASE("mdns: link return probes and announces the name again") {
   REQUIRE(t.n.run(relink(t, &ok), seconds(60)));
   CHECK(ok);
 }
+
+// --- the DNS codec (RFC 1035) ------------------------------------------------------------
 
 TEST_CASE("mdns: DNS codec handles compression and rejects pointer loops") {
   // "a.local" at 12, then a name "x" + pointer to 12.
@@ -1109,6 +1122,8 @@ TEST_CASE(
 
 // The generator seed has no default: forgetting it does not compile.
 static_assert(!std::is_default_constructible_v<vtr::mdns::config>);
+
+// --- RFC 6762 rows: header bits, timing and what is answered -----------------------------
 
 namespace {
 // The DNS payload of every UDP datagram from `from`:5353 seen on the segment.
@@ -1427,6 +1442,8 @@ TEST_CASE("mdns: a QU answer goes by unicast to the querier's port 5353 (RFC 676
   CHECK(w.step[8][0]->to == addr(3));
   CHECK_EQ(w.step[8][0]->to_port, mdns::port);
 }
+
+// --- claims around probing (RFC 6762 6, 8.1) ---------------------------------------------
 
 namespace {
 // RFC 6762 8.1 (a conflict before the first probe is stale) and 6 (unicast responses only
