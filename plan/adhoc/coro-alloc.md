@@ -1,0 +1,77 @@
+# coro-alloc: allocator family and coroutine frame allocation
+
+- Status: active
+- Started: 2026-12-09, from 54e0380
+- Worktree: ~/.worktrees/vtr/coro-alloc
+
+## Request
+2026-12-09, by `/goal`: "Execute `~/Documents/Research To Follow Up On/Coroutine
+Allocator.md` to completion." The document ("Task Pools") asks, as an ad-hoc session in
+a git-cow worktree with regular commits, for:
+- an allocator concept, `void* allocate(size_t)` and `void deallocate(void*, size_t)`,
+  the size given to deallocate being the size given to allocate;
+- a page-granularity allocator ("`VirtualAlloc` equivalent"), a thread-safe singleton
+  and the system's first-level allocator, in two versions: one tracks allocations, so
+  deallocate returns memory to the system; one does not track them and cannot
+  deallocate, used only by the per-thread allocators;
+- an arena: large chunks handed out by a bump pointer, deallocate a no-op, the
+  destructor returning every chunk; thread-safe; not a singleton (a request-level arena
+  for locality), but with a per-CPU static instance;
+- a bucketed pool: buckets of several sizes, a free list each, an overload computing the
+  bucket at compile time when the size is a constant (for coroutine frames); a
+  thread-safe singleton with a per-CPU static instance that takes its memory from the
+  per-CPU arena;
+- a single-instance pool: the first allocation takes memory from a source allocator
+  (an arena, singleton or not, or a bucketed pool), every later one returns the same
+  pointer; deallocate is a no-op; the destructor returns the memory. One per coroutine
+  called repeatedly in a loop;
+- the task library supporting arenas (singleton or not), the bucketed pool (the default
+  when a coroutine is called with no allocator) and single-instance pools;
+- adapters for the old standard allocators and for `pmr`;
+- lock-free algorithms; on bare metal with one thread per CPU, a CPU-local unsynchronized
+  structure plus a lock-free buffer other CPUs post to, emptied in one operation by its
+  owner and merged into the local structure;
+- every coroutine in the libraries updated to support this, allocators plumbed through
+  nested coroutine calls, and single-instance pools used where appropriate.
+
+## Scope
+In: the allocator family in `allocators` (portable, header-only, freestanding), the frame
+allocation of `coro`, the freestanding platforms' page and CPU-index hooks, and the
+coroutines of the libraries, examples and platforms.
+
+Roadmap overlap:
+- Phase 7's heap topology (decision 0029) and the `core-cache` library: the default pool's
+  per-CPU state with a remote-free inbox is a second answer to "per-core caches with
+  remote frees". `core-cache` is left as it is; the owner decides at merge whether one
+  replaces the other (noted, not changed).
+- Decision 0013 (frame policy) and 0014 (allocation API): extended by decision 0040.
+
+## Work items
+- [ ] Decision 0040: the allocator family, the frame trailer encoding, the default pool,
+      the platform hooks.
+- [ ] `allocators`: `allocator` concept, page allocators (tracked, untracked) and the
+      portable lock-free `page_heap`, `arena`, size classes and `bucket_pool`,
+      `default_pool` (per-CPU, remote-free inbox), `single_instance_pool`, standard and
+      `pmr` adapters; tests (threads, TSan, ASan), benchmark, example, README.
+- [ ] `coro`: frames from any allocator (`std::allocator_arg, A&`, or the type-erased
+      `vtr::use_frames`), the default pool as the default, trailer encoding; tests.
+- [ ] Freestanding platforms (uefi-common, mps2-an505) and the freestanding probes: page
+      region and CPU index for the default pool, replacing `vtr_frame_allocate`.
+- [ ] Every coroutine in the libraries: allocators plumbed through nested calls,
+      single-instance pools for calls repeated in loops.
+- [ ] Gates (`tools/check.py gate`) for `allocators` and `coro`, `tools/ci.sh all`,
+      adversarial review.
+
+## Decisions
+- 0040 (proposed, decided on the branch under the owner's delegation for ad-hoc
+  sessions).
+
+## Changes to shared rules
+None yet.
+
+## Open questions
+None.
+
+## Log
+- 2026-12-09: branch started; surveyed `coro` (frame trailer, `frame_resource`,
+  `use_frames`, owners), `allocators`, `core-cache`, the platforms' frame hooks.
