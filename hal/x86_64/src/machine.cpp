@@ -434,6 +434,14 @@ void self_interrupt(unsigned line) noexcept {
   VTR_ASSERT(line < exec::interrupt_source::max_lines);
   cpu::wrmsr(0x83f, msi_vector_base + line); // x2APIC SELF IPI register
 }
+void interrupt_apic(std::uint32_t apic_id, unsigned line) noexcept {
+  VTR_ASSERT(line < exec::interrupt_source::max_lines);
+  // A write to the x2APIC ICR is not serializing: what the receiver is to find (a message
+  // in a ring) must be visible before the interrupt can arrive.
+  asm volatile("mfence; lfence" ::: "memory");
+  // Fixed delivery, physical destination, edge: the line's vector on that core.
+  cpu::wrmsr(0x830, (std::uint64_t{apic_id} << 32) | (msi_vector_base + line));
+}
 
 // The TSC-deadline timer is one-shot. If it fires between the wrmsr and the cli, the
 // check after the cli must see that, or the hlt below sleeps until some other interrupt

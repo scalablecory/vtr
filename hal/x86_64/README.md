@@ -88,7 +88,10 @@ gives it), with its own GDT, TSS, IST stacks and local APIC; the IDT is shared. 
 that does not answer within 100 ms is sent INIT again and skipped. The core's own state
 (interrupt counts, sink, MSI target) is a block at IA32_GS_BASE, set on the boot core by
 `setup` too, so single-core images use the same paths; the start code itself links only
-into images that call `start_cores`.
+into images that call `start_cores`. `interrupt_apic(apic_id, line)` raises a line on
+another core (a fixed IPI to the line's vector, after a fence): the cross-core doorbell,
+which `platform::interrupt_core` addresses by index (`smp_doorbell_qemu`: 2000 round
+trips between two cores with no timer armed).
 
 ## Not supported
 

@@ -130,6 +130,7 @@ inline constexpr std::size_t core_memory_bytes = 4096 + (256 + 48 + 4) * 1024;
 struct core_spec {
   std::uint32_t apic_id = 0;
   std::byte* memory = nullptr; // core_memory_bytes, 4 KiB aligned, identity mapped RAM
+  unsigned index = 0;          // set by start_cores: the index it took, 0 if not started
 };
 using core_entry = void (*)(unsigned index, void* arg) noexcept;
 // Starts the cores in `cores` (smp.cpp: linked only into images that call it), on the boot
@@ -143,8 +144,8 @@ using core_entry = void (*)(unsigned index, void* arg) noexcept;
 // `entry(index, arg)` with interrupts enabled on its own stack; if entry returns the core
 // halts with interrupts disabled. Returns the number started. Panics if the boot core's
 // page tables lie above 4 GiB (the trampoline loads CR3 in 32-bit mode).
-unsigned start_cores(std::uint64_t trampoline, const core_spec* cores, unsigned count,
-                     core_entry entry, void* arg) noexcept;
+unsigned start_cores(std::uint64_t trampoline, core_spec* cores, unsigned count, core_entry entry,
+                     void* arg) noexcept;
 
 // --- stacks --------------------------------------------------------------------------------
 // After setup the image runs on a stack of its own in .bss, this size, with an unmapped
@@ -183,6 +184,10 @@ struct apic_lines {
 static_assert(machine::interrupt_lines<apic_lines, exec::interrupt_source>);
 // Raises `line` through the local APIC (a self-IPI): the same path a device MSI takes.
 void self_interrupt(unsigned line) noexcept;
+// Raises `line` on the core with this APIC id (a fixed IPI to the line's vector), from any
+// core: the cross-core doorbell (M3 review M3A-6). Every store before it is visible to
+// that core when it takes the interrupt. A core with no sink drops the line.
+void interrupt_apic(std::uint32_t apic_id, unsigned line) noexcept;
 // Interrupts this core has taken since it started. The sink, MSI messages, self
 // interrupts and idle wait above are this core's too: each core sets its own sink.
 struct interrupt_counts {

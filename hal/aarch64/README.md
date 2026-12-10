@@ -84,7 +84,10 @@ stacks are mapped a second time in a window above the identity map
 block mapping is split (which would need break-before-make). Each core brings up its GIC
 CPU interface and timer, and routes its share of the v2m frame's SPIs to itself; GICv2
 reaches eight CPU interfaces, so at most seven cores are started. The core's own state is
-a block at TPIDR_EL1, set on the boot core too.
+a block at TPIDR_EL1, set on the boot core too. `interrupt_core(core, line)` raises a
+line on another core by setting that core's SPI pending (after `dsb ishst`): the
+cross-core doorbell (`a64_smp_doorbell_qemu`). It uses the v2m SPIs, not SGIs, so a
+line means the same on every core and a device MSI and a doorbell share one path.
 
 ## Not supported
 

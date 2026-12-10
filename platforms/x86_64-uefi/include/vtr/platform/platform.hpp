@@ -115,6 +115,11 @@ using core_main = void (*)(unsigned core) noexcept;
 // the number of cores running, the boot core included; a core that does not answer is
 // skipped (its index goes to the next).
 unsigned start_cores(unsigned n, core_main main) noexcept;
+// Raises interrupt line `line` on core `core` (an IPI to its APIC id), from any core:
+// the cross-core doorbell. A running core takes it in its own sink, and wakes from its
+// idle wait; stores before the call are visible to it then. Reaches the started cores
+// once start_cores has returned. False for a core not running or a line past msi_lines.
+bool interrupt_core(unsigned core, unsigned line) noexcept;
 
 // --- boot information ----------------------------------------------------------------------
 struct boot_info {

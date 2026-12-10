@@ -93,6 +93,14 @@
         2026-12-10: with several pairs `link_changed` resets the device, releases pair 0
         and sets a stop flag; each pair releases its own buffers at its next poll
         (`virtio_test` "each releasing its own", clean under TSan; one pair unchanged).
+        M3A-6 done 2026-12-10: `platform::interrupt_core(core, line)` on both no-OS
+        platforms (x86: a fixed IPI by APIC id; AArch64: the target core's v2m SPI set
+        pending, chosen over SGIs so a line means one thing everywhere); with
+        `sync::wake_flag` and an interrupt line's latch it is the native doorbell, the
+        third beside `uring::doorbell` and the simulator's; `smp_doorbell_qemu` and
+        `a64_smp_doorbell_qemu` pass 2000 round trips with no timer (removing the IPI or
+        the SPI write hangs them); `mq_echo_uefi` stops by doorbell instead of a 20 ms
+        poll.
       - Time and numerics (`plan/reviews/2026-12-09-m3-time.md`): M3T-4 a receiver that
         labels every edge a second late gets one accepted after ~1.1e4 s; M3T-5 the
         flicker-PM EDF untested and up to 2x from SP 1065 at large m; M3T-6 to M3T-9 the

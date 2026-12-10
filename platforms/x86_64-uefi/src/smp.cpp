@@ -1,11 +1,17 @@
 // The platform's core start (decision 0037): the APIC ids from the MADT, each core's memory
 // from the memory provider, the trampoline page found at boot; hal/x86_64 starts them.
+#include <atomic>
 #include <vtr/acpi/acpi.hpp>
 #include <vtr/allocators/pool.hpp>
 #include <vtr/platform/platform.hpp>
 
 namespace vtr::platform {
 namespace {
+// Each running core's APIC id by index, for interrupt_core; `running` is published after
+// the table is filled (start_cores, on the boot core).
+std::uint32_t apic_of[max_cores];
+std::atomic<unsigned> running{1};
+
 // The enabled processors' distinct APIC ids, the boot core's first, at most max_cores.
 unsigned processor_ids(std::uint32_t (&ids)[max_cores]) noexcept {
   ids[0] = x86_64::this_apic_id();
@@ -56,8 +62,25 @@ unsigned start_cores(unsigned n, core_main main) noexcept {
   }
   if (n <= 1)
     return 1;
-  return 1 +
-         x86_64::start_cores(info().low_page, spec, n - 1, &enter, reinterpret_cast<void*>(main));
+  const unsigned started =
+      x86_64::start_cores(info().low_page, spec, n - 1, &enter, reinterpret_cast<void*>(main));
+  apic_of[0] = ids[0];
+  for (unsigned i = 0; i + 1 < n; ++i)
+    if (spec[i].index)
+      apic_of[spec[i].index] = spec[i].apic_id;
+  running.store(1 + started, std::memory_order_release);
+  return 1 + started;
+}
+
+bool interrupt_core(unsigned core, unsigned line) noexcept {
+  const unsigned r = running.load(std::memory_order_acquire);
+  if (line >= msi_lines || core >= r)
+    return false;
+  if (r == 1) // only the boot core runs, and it is the caller
+    x86_64::self_interrupt(line);
+  else
+    x86_64::interrupt_apic(apic_of[core], line);
+  return true;
 }
 
 } // namespace vtr::platform

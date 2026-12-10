@@ -136,6 +136,11 @@ using core_entry = void (*)(unsigned index, void* arg) noexcept;
 // panics (nothing can stop it, and it may yet run on the memory and interrupts it was
 // given). Returns the number started; 0 without PSCI.
 unsigned start_cores(const core_spec* cores, unsigned count, core_entry entry, void* arg) noexcept;
+// Raises interrupt line `line` on core `core` (sets that core's SPI pending; it is routed
+// there), from any core: the cross-core doorbell (M3 review M3A-6). Stores before the
+// call are visible to that core when it takes the interrupt. Reaches the started cores
+// once start_cores has returned; false for a core not running or a line past its share.
+bool interrupt_core(unsigned core, unsigned line) noexcept;
 
 // --- interrupts ----------------------------------------------------------------------------
 // Line L of the interrupt sink is v2m SPI base + L (edge-triggered, routed to this core).

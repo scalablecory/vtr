@@ -27,6 +27,7 @@ constexpr std::uint64_t window_stride = 1u << 20, main_offset = 4096,
 static_assert(exception_offset + exception_stack_bytes <= window_stride);
 
 std::atomic<unsigned> answered{0};
+std::atomic<unsigned> running{1}; // cores with an index, published after start_cores
 } // namespace
 
 extern "C" void vtr_a64_secondary_entry() noexcept;
@@ -190,7 +191,21 @@ unsigned start_cores(const core_spec* cores, unsigned count, core_entry entry, v
       panic("a started core did not reach its entry");
     }
   }
+  running.store(next, std::memory_order_release);
   return next - 1;
+}
+
+bool interrupt_core(unsigned core, unsigned line) noexcept {
+  using namespace detail;
+  // Core i's lines are the SPIs boot.spi_first + i * share (share: the boot core's count
+  // once start_cores has run), each routed to core i.
+  const core_block& boot = boot_core();
+  if (core >= running.load(std::memory_order_acquire) || line >= boot.spi_count ||
+      line >= msi_lines)
+    return false;
+  cpu::dsb_ishst(); // the stores before this reach the other core before its interrupt
+  detail::gic().set_pending(boot.spi_first + core * boot.spi_count + line);
+  return true;
 }
 
 } // namespace vtr::aarch64

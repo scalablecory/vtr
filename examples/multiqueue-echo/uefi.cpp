@@ -30,7 +30,8 @@ using transport_type = virtio::basic_pci_transport<2 * max_pairs + 1>;
 using nic_type = virtio::net_device<transport_type, platform::identity_dma, max_pairs>;
 constexpr std::uint8_t our_ip[4] = {192, 168, 100, 2};
 constexpr std::uint16_t echo_port = 7, stop_port = 9;
-constexpr unsigned rx_line = 0; // each core's own line 0
+constexpr unsigned rx_line = 0;   // each core's own line 0
+constexpr unsigned stop_line = 1; // the stop doorbell, rung by interrupt_core
 
 // Per core: its receive pool (half posted to the device, half to swap in), its counts.
 struct per_core {
@@ -122,7 +123,10 @@ task<void> echo(exec::executor& ex, nic_type::net_queue& q, per_core& c, io::can
         ++c.tx_full; // the frame is dropped (the sender retries); its lease returns
       break;
     case verdict::stop:
-      stopping.store(true, std::memory_order_release);
+      // Every core's doorbell, this one's included (its watch_stop sleeps on it too).
+      if (!stopping.exchange(true, std::memory_order_acq_rel))
+        for (unsigned i = 0; i < expected; ++i)
+          (void)platform::interrupt_core(i, stop_line);
       break;
     case verdict::drop:
       ++c.other;
@@ -132,18 +136,20 @@ task<void> echo(exec::executor& ex, nic_type::net_queue& q, per_core& c, io::can
 }
 
 // Ends this core's run when any core has seen the stop datagram: a core's cancel source
-// is its own, so each watches the shared flag.
-task<void> watch_stop(exec::executor& ex, io::cancel_source& stop) {
+// is its own, so the core that saw it rings each core's stop doorbell (M3 review M3A-6:
+// no polling). A ring before the wait is latched, so none is lost.
+task<void> watch_stop(exec::interrupt_source& irq, io::cancel_source& stop) {
   while (!stopping.load(std::memory_order_acquire))
-    co_await ex.sleep_for(time::milliseconds(20));
+    (void)co_await irq.wait(stop_line);
   stop.request_cancel();
 }
 
-task<void> serve(exec::executor& ex, nic_type::net_queue& q, per_core& c) {
+task<void> serve(exec::executor& ex, exec::interrupt_source& irq, nic_type::net_queue& q,
+                 per_core& c) {
   io::cancel_source stop;
   exec::task_scope s(ex);
   s.spawn(echo(ex, q, c, stop.token()));
-  s.spawn(watch_stop(ex, stop));
+  s.spawn(watch_stop(irq, stop));
   co_await s.join();
 }
 
@@ -166,7 +172,7 @@ void run_core(unsigned core) noexcept {
   if (ready.fetch_add(1, std::memory_order_acq_rel) + 1 == expected)
     platform::print("mq echo ready on %u cores\n", expected);
   platform::idle_source idle;
-  exec::run(ex, serve(ex, q, c), idle, irq, q);
+  exec::run(ex, serve(ex, irq, q, c), idle, irq, q);
   c.device_irqs = platform::interrupts_taken().device; // this core's
   lines.set_sink(nullptr);
   finished.fetch_add(1, std::memory_order_acq_rel);

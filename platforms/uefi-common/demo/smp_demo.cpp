@@ -51,6 +51,72 @@ task<void> app(exec::executor& ex, exec::interrupt_source& irq, int* got) {
 }
 #endif
 
+#ifdef VTR_SMP_DOORBELL
+// The cross-core doorbell (M3 review M3A-6): cores 0 and 1 pass a counter back and forth
+// `rounds` times through two rings, each sleeping in its idle wait between messages with no
+// timer armed, so only the other core's interrupt_core wakes it. The sleeper's wake_flag
+// says when to ring; a lost wakeup leaves both asleep for ever (the test's timeout).
+} // namespace
+#include <vtr/sync/rings.hpp>
+namespace {
+constexpr int rounds = 2000;
+constexpr unsigned bell_line = 6;
+sync::spsc_ring<std::uint32_t, 16> inbox[2];
+sync::wake_flag<> sleeping[2];
+std::atomic<unsigned> rings_sent{0};
+int bad_values = 0, received[2] = {};
+
+task<void> take(exec::interrupt_source& irq, unsigned me, std::uint32_t* v) {
+  for (;;) {
+    if (inbox[me].drain([&](std::uint32_t x) noexcept { *v = x; }, 1) == 1)
+      co_return;
+    sleeping[me].prepare_sleep();
+    if (inbox[me].empty())
+      (void)co_await irq.wait(bell_line);
+    sleeping[me].awake();
+  }
+}
+void give(unsigned to, std::uint32_t v) {
+  while (!inbox[to].try_push(v))
+    platform::cpu::pause(); // at most one message in flight each way: never full
+  if (sleeping[to].should_ring()) {
+    rings_sent.fetch_add(1, std::memory_order_relaxed);
+    if (!platform::interrupt_core(to, bell_line))
+      ++bad_values;
+  }
+}
+task<void> pingpong(exec::interrupt_source& irq, unsigned me) {
+  const unsigned peer = 1 - me;
+  if (me == 0)
+    give(peer, 0);
+  for (int i = 0; i < rounds; ++i) {
+    std::uint32_t v = 0;
+    co_await take(irq, me, &v);
+    if (v != static_cast<std::uint32_t>(2 * i + (me == 0 ? 1 : 0)))
+      ++bad_values;
+    ++received[me];
+    if (me == 1 || i + 1 < rounds)
+      give(peer, v + 1);
+  }
+}
+void doorbell_work(unsigned core) noexcept {
+  platform::clock clock;
+  exec::fixed_executor<8> ex{time::clock_ref(clock)};
+  exec::interrupt_source irq(ex);
+  platform::set_interrupt_sink(&irq);
+  platform::idle_source idle;
+  ready.fetch_add(1, std::memory_order_acq_rel);
+  while (ready.load(std::memory_order_acquire) < 2)
+    platform::cpu::pause();
+  exec::run(ex, pingpong(irq, core), idle, irq);
+  results[core].elapsed_ms = 0;
+  results[core].device_irqs = platform::interrupts_taken().device;
+  results[core].timer_irqs = ex.stats().idle_waits;
+  platform::set_interrupt_sink(nullptr);
+  finished.fetch_add(1, std::memory_order_acq_rel);
+}
+#endif
+
 #ifdef VTR_SMP_SHORT
 // Too few system pages for every core's frames (CA-5): start_cores starts the cores it
 // could prepare and reports the first it could not, instead of a core panicking at its
@@ -113,6 +179,33 @@ int vtr::platform::app_main() noexcept {
   const bool short_ok = started < want && done == started;
   platform::print(short_ok ? "smp short ok\n" : "smp short FAILED\n");
   return short_ok ? 0 : 1;
+#endif
+#ifdef VTR_SMP_DOORBELL
+  // Core 1 waits for core 0's ready, which follows start_cores' return: interrupt_core
+  // reaches core 0 from then on.
+  const unsigned two = platform::start_cores(2, &doorbell_work);
+  platform::print("smp doorbell: %u cores\n", two);
+  if (two != 2)
+    return 1;
+  const auto t0 = platform::clock{}.now();
+  doorbell_work(0);
+  const auto until = platform::clock{}.now() + time::seconds(10);
+  while (finished.load(std::memory_order_acquire) < 2 && platform::clock{}.now() < until)
+    platform::cpu::pause();
+  const auto ms = (platform::clock{}.now() - t0).ns / 1'000'000;
+  const unsigned rang = rings_sent.load(std::memory_order_relaxed);
+  platform::print("smp doorbell: %d and %d of %d messages, %u doorbells, %llu and %llu idle "
+                  "waits, %lld ms, %d bad\n",
+                  received[0], received[1], rounds, rang,
+                  static_cast<unsigned long long>(results[0].timer_irqs),
+                  static_cast<unsigned long long>(results[1].timer_irqs),
+                  static_cast<long long>(ms), bad_values);
+  // Each side slept at least sometimes (a doorbell woke it), and never more than once
+  // per message.
+  const bool bell_ok = finished.load(std::memory_order_acquire) == 2 && received[0] == rounds &&
+                       received[1] == rounds && bad_values == 0 && rang > 0 && rang <= 2u * rounds;
+  platform::print(bell_ok ? "smp doorbell ok\n" : "smp doorbell FAILED\n");
+  return bell_ok ? 0 : 1;
 #endif
   // Stored before any core starts: the started cores read it.
   expected_cores = want;

@@ -205,8 +205,8 @@ extern "C" [[noreturn]] void vtr_ap_main(ap_state* s) noexcept {
 
 namespace vtr::x86_64 {
 
-unsigned start_cores(std::uint64_t trampoline, const core_spec* cores, unsigned count,
-                     core_entry entry, void* arg) noexcept {
+unsigned start_cores(std::uint64_t trampoline, core_spec* cores, unsigned count, core_entry entry,
+                     void* arg) noexcept {
   using namespace detail;
   VTR_ASSERT(this_core() == 0 && !other_cores_started);
   const auto bytes = static_cast<std::size_t>(vtr_ap_trampoline_end - vtr_ap_trampoline);
@@ -281,8 +281,10 @@ unsigned start_cores(std::uint64_t trampoline, const core_spec* cores, unsigned 
       send_ipi(id, sipi);
       (void)await_answer(*s, 100'000);
     }
+    cores[i].index = 0;
     if (decide(*s)) {
       other_cores_started = true;
+      cores[i].index = next;
       ++next;
     } else {
       send_ipi(id, 0x4500); // back to waiting for SIPI, before the parameters change

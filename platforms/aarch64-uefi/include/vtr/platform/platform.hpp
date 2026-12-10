@@ -71,6 +71,8 @@ using core_main = void (*)(unsigned core) noexcept;
 // interrupt_lines{}.lines() as it is after the start. Returns the cores running, the boot
 // core included.
 unsigned start_cores(unsigned n, core_main main) noexcept;
+// As on x86_64-uefi: raises `line` on core `core` from any core (the cross-core doorbell).
+using aarch64::interrupt_core;
 
 // --- boot information ----------------------------------------------------------------------
 struct boot_info {
