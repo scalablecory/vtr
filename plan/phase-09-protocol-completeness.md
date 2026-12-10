@@ -73,9 +73,9 @@
       the multi-core path and its atomics (pay-for-use); CA-5 a secondary core out of
       pages panics instead of not being started; CA-6 the default pool is not
       interrupt-safe and the hazards do not say so; CA-7 an abandoned hosted per-thread
-      state keeps what is freed to it until adopted; CA-8 tests that pass anyway (the
-      page heap's ABA tag, default-pool frame alignment under 256 bytes, HTTP
-      per-request reuse); CA-9 `from_std` over-allocates natural-alignment requests over
+      state keeps what is freed to it until adopted; CA-8 (done 2026-12-10: the page
+      heap's A-B-A, small default-pool frames, and each loop's frame reuse in http, dhcp,
+      mdns and ntp, every mutant killed); CA-9 `from_std` over-allocates natural-alignment requests over
       16 bytes; CA-10 UEFI frames compute the bucket at run time; CA-11 to CA-14
       documentation (no-atomics claims, platform frame counters, adapters "by
       reference", decision 0018's retired hooks). Also: `core-cache` and the
