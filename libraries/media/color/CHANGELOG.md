@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- M3 review: `pq_eotf(NaN)` and the HLG OOTFs propagate NaN to every component
+  (M3T-18); the README's HLG gamma hazard names the downward step at 400 (M3T-17).
 - Experimental (decision 0033): `color<Space, T>` values; RGB spaces from
   primaries, white and transfer (sRGB, Rec. 709, Display P3, Rec. 2020, Adobe RGB,
   ACEScg, custom); XYZ, xyY, Lab, LCh, Luv per white; Oklab and Oklch; conversions

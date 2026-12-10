@@ -128,7 +128,9 @@ overlap (in-place conversion included): convert into a separate buffer.
   converting it straight to a display space skips the OOTF, as `rec709` does; use
   `hlg_ootf` for display light.
 - **HLG system gamma steps at 400 and 2000 cd/m^2**, where BT.2100's formula hands over
-  to BT.2390's extension (1.326 against 1.333 at 2000).
+  to BT.2390's extension: downward at 400 (1.0441 just below, 1.0329 at 400, so a
+  slightly brighter display gets a lower gamma) and upward at 2000 (1.326 against 1.333).
+  NaN in any component of an OOTF's input makes every component of its output NaN.
 - **PQ below c1^m2 (about 7.3e-7) is 0.** ST 2084 maps 0 cd/m^2 to that code, so tiny
   linear values round-trip to 0 at that scale.
 - **PQ above 1 is this library's extension.** ST 2084 stops at 1 (its formula diverges

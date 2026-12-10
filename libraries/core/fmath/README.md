@@ -11,16 +11,20 @@ no global state, no allocation; every iteration bounded; NaN outside each domain
 
 Accuracy (measured in `fmath_test` against glibc's long double functions rounded to
 double, and `sqrt` against the hardware's correctly rounded square root; the same on
-x86-64-v3 with FMA, `linux-fma`):
+x86-64-v3 with FMA, `linux-fma`). One metric for every ulp bound below: the distance in
+ulps from the correctly rounded result (the reference rounded to double), which is what
+the tests check. Against the exact value the error can be up to half an ulp more;
+measured that way (review M3T-14): `log` 1.21 ulp, `atan2` 1.39 (the quotient's rounding;
+y = 0x1.e65f29767ddb4p+16, x = 0x1.e553fd6250444p+18), `expm1` 1.47, `log1p` 1.50.
 
 | Function | Accuracy |
 |---|---|
 | `sqrt` | correctly rounded (equal to glibc on 200,000 random bit patterns, subnormals and exact squares' neighbours); an exact 128-bit integer root (`vtr::wide`) and round-to-nearest-even |
 | `exp` | within 1 ulp over the whole normal range |
 | `expm1`, `log1p` | within 2 ulp near zero |
-| `log` | within 1.25 ulp over all positive doubles (measured against mpmath: 1.21 ulp at 0x1.67652635b6f23p-1; 0.18% of x in [0.5, 1/sqrt 2) exceed 1 ulp, where k = -1 and the reduced log carries its rounding into the result; review NM-6) |
+| `log` | within 1 ulp over all positive doubles (against the exact value, mpmath: 1.21 ulp at 0x1.67652635b6f23p-1; 0.18% of x in [0.5, 1/sqrt 2) exceed 1 ulp of it, where k = -1 and the reduced log carries its rounding into the result; review NM-6) |
 | `lgamma` (x > 0) | 1e-14 relative or absolute; near its zeros at 1 and 2 accurate relative (series about 2 in zeta(k) - 1) |
-| `gamma_p`, `gamma_q` | measured against mpmath (review NM-5): about 1e-15 relative near the transition; up to 5.4e-13 relative in Q for small a (a < 0.01, x near 1: Q is formed as 1 - P there) and up to 5.2e-13 where \|x / a - 1\| > 0.5 (the prefix exponent a log(x/a) - (x - a) cancels); a up to about 1e10 (P(a, a) within 1e-12 of its asymptotic at 1e7 to 1e9), NaN beyond the series' bound |
+| `gamma_p`, `gamma_q` | each relative to itself, against mpmath at 400 digits for a from 0.005 to 5e4 (`gamma_reference.inc`, reviews NM-5 and M3T-10): within 6e-13 for a < 0.01 (Q near x = 1 is formed as 1 - P; measured 5.4e-13), 2.5e-13 where \|x / a - 1\| > 0.5 (measured 2.1e-13), 1e-13 where it is 0.11 to 0.5 (6.2e-14) and 4e-14 within 0.11 of the transition (2.9e-14 at a = 5e4: the error grows with the prefix exponent's size, about \|a log1pmx\| eps). Below a = 0.005, Q for x < 1 + a is accurate only absolutely (about 1e-14), and for a subnormal a it is 0 (P is 1 to within 1e-305). a up to about 1e10 (P(a, a) within 1e-12 of its asymptotic at 1e7 to 1e9); NaN beyond the series' or the continued fraction's iteration bound (the series at a = x = 1e13, the fraction at a = 1e16, x = a + 2; both checked) |
 | `normal_quantile` | Phi(result) within (1 + z^2) 2e-15 relative of p, down to p = 1e-260 |
 | `chi2_quantile` | the CDF (or survival function, for p > 1/2) of the result within 1e-13 relative of p plus a few ulps of x, nu from 0.01 to 1e5; 0 when the quantile is below 2^-1073 |
 | `pow` | within 2 + \|y ln x\| / 16 ulp (2 ulp over transfer-curve exponents on (0, 1]), up to the overflow threshold (+-inf beyond it, never NaN); every C99 Annex F special case; `pow(x, 1)` is x |

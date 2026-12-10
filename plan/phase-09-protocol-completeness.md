@@ -113,7 +113,11 @@
         subnormal a gives NaN in the gamma series; M3T-1's remainder, aging learned as
         tempco during a swing (the regression has no aging term; with phase 13's GPSDO
         work). The report's search harnesses were scratch files: rebuild them from its
-        repros into the libraries' tests.
+        repros into the libraries' tests. Done 2026-12-10: M3T-2's remainder (a
+        subnormal a: P 1, Q 0), M3T-8 (`gamma_q(1e16, 1e16 + 2)`), M3T-9 (`to_ticks` at
+        25,000,007 Hz and others), M3T-10 (`gamma_reference.inc`, 167 mpmath rows; the
+        near-transition row restated from 1e-15 to its measured 2.9e-14), M3T-14 (one
+        metric, stated), M3T-15, M3T-17, M3T-18; each mutation killed.
 - [ ] Open items of the `coro-alloc` ad-hoc branch (`plan/adhoc/coro-alloc.md`, merged
       2026-12-09; the allocator family and frames by type, decision 0040, accepted 2026-12-10), each
       with the test that fails first. From its review

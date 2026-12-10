@@ -93,6 +93,9 @@ TEST_CASE("fmath: exp and expm1 are within 1 ulp of a long double reference") {
   CHECK(vtr::fmath::exp(-740.0) > 0.0); // subnormal results
   CHECK(close(vtr::fmath::exp(-740.0), lexp(-740.0), 1e-300));
   CHECK(vtr::fmath::expm1(1e-300) == 1e-300);
+  // Zeros keep their sign (M3 review M3T-15).
+  CHECK(std::signbit(vtr::fmath::expm1(-0.0)));
+  CHECK(!std::signbit(vtr::fmath::expm1(0.0)));
 }
 
 TEST_CASE("fmath: log and log1p are within 1 ulp of a long double reference") {
@@ -174,6 +177,39 @@ TEST_CASE("fmath: normal quantile inverts the CDF to full precision") {
 
 // Review NM-4: the series stopped at 1e4 terms without a sign (P(1e8, 1e8) = 0.34).
 // P(a, a) = 1/2 + 1 / (3 sqrt(2 pi a)) + O(a^-3/2), well under 1e-9 here.
+// The README's accuracy rows for P and Q, checked against mpmath (gamma_reference.py,
+// 400 digits; review M3T-10): a from 0.005 to 5e4, x from 0.05 a to 3 a and, for a < 0.01,
+// near 1. Every row whose P and Q are both normal doubles; the error of each relative to
+// itself (not to 1 - the other).
+namespace {
+struct gamma_row {
+  double a, x, p, q;
+};
+constexpr gamma_row gamma_rows[] = {
+#include "gamma_reference.inc"
+};
+} // namespace
+
+TEST_CASE("fmath: incomplete gamma within the README's bounds of mpmath, a from 0.005 to 5e4") {
+  // a < 0.01; |x/a - 1| > 0.5; 0.11 < |x/a - 1| <= 0.5; |x/a - 1| <= 0.11.
+  const double bound[4] = {6e-13, 2.5e-13, 1e-13, 4e-14};
+  double worst[4] = {};
+  for (const auto& r : gamma_rows) {
+    const double ep = std::fabs(vtr::fmath::gamma_p(r.a, r.x) - r.p) / r.p;
+    const double eq = std::fabs(vtr::fmath::gamma_q(r.a, r.x) - r.q) / r.q;
+    const double e = ep > eq ? ep : eq;
+    const double d = std::fabs(r.x / r.a - 1);
+    const int k = r.a < 0.01 ? 0 : d > 0.5 ? 1 : d > 0.11 ? 2 : 3;
+    worst[k] = e > worst[k] ? e : worst[k];
+    if (e > bound[k])
+      std::printf("  a %a x %a: relative error %.3g, bound %.3g\n", r.a, r.x, e, bound[k]);
+    CHECK(e <= bound[k]);
+  }
+  std::printf("incomplete gamma, worst relative error by class: %.3g %.3g %.3g %.3g\n", worst[0],
+              worst[1], worst[2], worst[3]);
+  CHECK(sizeof gamma_rows / sizeof gamma_rows[0] > 150u);
+}
+
 TEST_CASE("fmath: incomplete gamma for large a, and NaN past its range") {
   for (const double a : {1e7, 1e8, 1e9}) {
     const double want = 0.5 + 1.0 / (3.0 * std::sqrt(2.0 * 3.14159265358979323846 * a));
@@ -187,6 +223,19 @@ TEST_CASE("fmath: incomplete gamma for large a, and NaN past its range") {
   // Beyond the series' iteration bound (x < a + 1): NaN, not a truncated sum.
   CHECK(vtr::fmath::isnan(vtr::fmath::gamma_p(1e13, 1e13)));
   CHECK(vtr::fmath::isnan(vtr::fmath::gamma_q(1e13, 1e13)));
+  // A subnormal a: P is 1 and Q 0 to within 1e-305 below x = 1 (M3T-2: NaN before); the
+  // fraction's Q above it stays a small positive number.
+  for (const double a : {1e-310, 1e-320, 5e-324})
+    for (const double x : {1e-300, 0.5, 0.999}) {
+      CHECK(vtr::fmath::gamma_p(a, x) == 1.0);
+      CHECK(vtr::fmath::gamma_q(a, x) == 0.0);
+    }
+  CHECK(vtr::fmath::gamma_q(1e-310, 2.0) > 0.0);
+  CHECK(vtr::fmath::gamma_q(1e-310, 2.0) < 1e-300);
+  // And the continued fraction's (M3T-8): at a = 1e16, x = a + 2 it has not converged
+  // after a million terms while its product is still finite (about 1.25e-8).
+  CHECK(vtr::fmath::isnan(vtr::fmath::gamma_q(1e16, 1e16 + 2)));
+  CHECK(vtr::fmath::isnan(vtr::fmath::gamma_p(1e16, 1e16 + 2)));
   // The continued fraction (x >= a + 1) still converges there: Q(a, a + 2 sqrt a) tends
   // to the normal tail at 2, 0.0227501319, plus a skew term of about 2e-8.
   const double qa = vtr::fmath::gamma_q(1e13, 1e13 + 2 * std::sqrt(1e13));

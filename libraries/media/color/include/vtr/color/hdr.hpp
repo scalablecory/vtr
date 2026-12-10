@@ -45,6 +45,8 @@ inline constexpr double pq_peak_slope =
 // itself diverges at E' = 1.99 and is NaN beyond), so every finite signal decodes to a
 // finite, increasing luminance and pq_inverse_eotf undoes it.
 constexpr double pq_eotf(double e) noexcept {
+  if (fmath::isnan(e)) // NaN propagates, as through every transfer (review M3T-18)
+    return e;
   const double a = fmath::fabs(e);
   if (a > 1)
     return fmath::copysign(pq_peak_nits + detail::pq_peak_slope * (a - 1), e);
@@ -151,9 +153,11 @@ template <class T>
   const vec3 e{c[0], c[1], c[2]};
   const double ys = detail::hlg_scene_luminance(e);
   const double g = hlg_system_gamma(peak_nits);
-  const double k = fmath::isnan(g) ? g
-                   : ys > 0        ? peak_nits * fmath::pow(ys, g - 1) / hdr_reference_white_nits
-                                   : 0;
+  // A NaN component makes Y_S NaN, and with it every component (review M3T-18).
+  const double k = fmath::isnan(g)    ? g
+                   : fmath::isnan(ys) ? ys
+                   : ys > 0           ? peak_nits * fmath::pow(ys, g - 1) / hdr_reference_white_nits
+                                      : 0;
   return {{static_cast<T>(k * e[0]), static_cast<T>(k * e[1]), static_cast<T>(k * e[2])}};
 }
 
@@ -166,9 +170,10 @@ hlg_inverse_ootf(const color<rec2100_linear, T>& c, double peak_nits = 1000) noe
                c[2] * hdr_reference_white_nits / peak_nits};
   const double yd = detail::hlg_scene_luminance(f); // Y_D / peak = Y_S^gamma
   const double g = hlg_system_gamma(peak_nits);
-  const double k = fmath::isnan(g) ? g
-                   : yd > 0        ? fmath::pow(yd, (1 - g) / g)
-                                   : 0; // 1 / Y_S^(g - 1)
+  const double k = fmath::isnan(g)    ? g
+                   : fmath::isnan(yd) ? yd
+                   : yd > 0           ? fmath::pow(yd, (1 - g) / g)
+                                      : 0; // 1 / Y_S^(g - 1)
   return {{static_cast<T>(k * f[0]), static_cast<T>(k * f[1]), static_cast<T>(k * f[2])}};
 }
 

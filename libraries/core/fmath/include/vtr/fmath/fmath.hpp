@@ -15,6 +15,8 @@
 //   atan, atan2  within 1 ulp; atan2 with Annex F signed zeros and infinities
 //   (added for color, decision 0033)
 //
+// "Within n ulp": of the correctly rounded result (the reference rounded to double); the
+// error against the exact value can be half an ulp more (README; review M3T-14).
 // No errno, no exceptions, no global state, no allocation. Every iteration has a bound.
 // Arguments outside a function's domain return NaN.
 #pragma once
@@ -167,7 +169,7 @@ constexpr double exp(double x) noexcept {
 }
 
 constexpr double expm1(double x) noexcept {
-  if (isnan(x))
+  if (isnan(x) || x == 0.0) // a zero keeps its sign (C99 F.10.3.3; M3 review M3T-15)
     return x;
   if (fabs(x) <= 1.0)
     return detail::expm1_small(x);
@@ -360,6 +362,10 @@ constexpr double gamma_prefix(double a, double x) noexcept {
 }
 // P(a, x) by its power series; converges fast for x < a + 1.
 constexpr double gamma_p_series(double a, double x) noexcept {
+  // A subnormal a: 1/a overflows, and P = 1 - a E1(x) + ... is 1 to within 1e-305 at
+  // every representable x < a + 1 (review M3T-2: NaN before).
+  if (a < 0x1p-1022)
+    return 1.0;
   double term = 1.0 / a;
   double sum = term;
   bool converged = false;

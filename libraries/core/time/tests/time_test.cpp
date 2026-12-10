@@ -335,4 +335,12 @@ TEST_CASE("time: tick_scale's portable 32-bit product matches the 128-bit one, s
   constexpr auto odd = tick_scale::from_hz(25'000'000 + 7);
   CHECK_EQ(mul_shift32_portable(25'000'007, odd.ns_mult), odd.to_ns(25'000'007));
   CHECK(s.to_ns(s.deadline_tick(1'000'000'000)) >= 1'000'000'000u);
+  // to_ticks of one second is within a tick of hz for rates that are not multiples of
+  // 1000 (M3 review M3T-9: the old (hz / 1000 << 32) / 1e6 lost up to 999 Hz of it).
+  for (const std::uint64_t hz : {25'000'007ull, 19'200'999ull, 1'000'999ull, 3'000'000'001ull}) {
+    const auto sc = tick_scale::from_hz(hz);
+    const std::uint64_t t = sc.to_ticks(1'000'000'000);
+    CHECK(t <= hz && hz - t <= 1);
+    CHECK(sc.to_ticks(10'000'000'000ull) + 10 >= 10 * hz);
+  }
 }

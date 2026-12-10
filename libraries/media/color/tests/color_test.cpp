@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <span>
 #include <type_traits>
 
@@ -443,6 +444,13 @@ TEST_CASE("color: PQ and HLG match the reference and BT.2408") {
   CHECK(c::pq_inverse_eotf(0) < 8e-7);
   CHECK_EQ(c::pq_eotf(5e-7), 0.0);
   CHECK(near(c::pq_eotf(1), 10000, 1e-13));
+  // NaN propagates (review M3T-18: pq_eotf gave 0, the OOTFs a mix of NaN and zeros).
+  const double qnan = std::numeric_limits<double>::quiet_NaN();
+  CHECK(std::isnan(c::pq_eotf(qnan)));
+  const auto o = c::hlg_ootf(c::color<c::rec2100_hlg_scene, double>{qnan, 0.2, 0.1});
+  CHECK(std::isnan(o[0]) && std::isnan(o[1]) && std::isnan(o[2]));
+  const auto inv = c::hlg_inverse_ootf(c::color<c::rec2100_linear, double>{0.5, qnan, 0.1});
+  CHECK(std::isnan(inv[0]) && std::isnan(inv[1]) && std::isnan(inv[2]));
   // As a space: linear 1 is 203 cd/m^2 (BT.2408), so reference white is PQ 0.58.
   const auto white = c::convert<c::rec2100_pq>(c::color<c::rec2100_linear, double>{1, 1, 1});
   CHECK(near(white, {0.58068888104160784, 0.58068888104160784, 0.58068888104160784}, 1e-14));
@@ -471,6 +479,9 @@ TEST_CASE("color: PQ and HLG match the reference and BT.2408") {
   // extension outside.
   CHECK(near(c::hlg_system_gamma(1000), 1.2, 1e-15));
   CHECK(near(c::hlg_system_gamma(400), 1.0328651963577442, 1e-15));
+  // The step at 400 is downward (review M3T-17): just below, BT.2100's formula is higher.
+  CHECK(c::hlg_system_gamma(399.999) > 1.044);
+  CHECK(c::hlg_system_gamma(399.999) > c::hlg_system_gamma(400));
   CHECK(near(c::hlg_system_gamma(2000), 1.3264325981788721, 1e-15));
   CHECK(near(c::hlg_system_gamma(4000), 1.4811852, 1e-15));
 

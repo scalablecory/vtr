@@ -5,7 +5,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## 0.1.0 (unreleased)
 
 - M3 review: the incomplete gamma prefix takes log x - log a when x / a overflows, so
-  `gamma_p` and `gamma_q` stay in [0, 1] (M3T-2; a subnormal a still gives NaN, carried).
+  `gamma_p` and `gamma_q` stay in [0, 1] (M3T-2); a subnormal a gives P = 1, Q = 0 below
+  x = 1 instead of NaN. `expm1(-0)` is -0 (M3T-15). The accuracy rows of the incomplete
+  gamma are checked against an mpmath table (`gamma_reference.inc`, M3T-10) and restated
+  from it (near the transition the error grows with a: 2.9e-14 at 5e4, not 1e-15); the
+  continued fraction's NaN past its bound is tested (M3T-8); one ulp metric, stated, for
+  the whole table (M3T-14).
 - Experimental: freestanding sqrt (correctly rounded), exp, expm1, log, log1p, lgamma,
   incomplete gamma, normal and chi-squared distributions and quantiles (decision 0032,
   proposed).
