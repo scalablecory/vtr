@@ -17,8 +17,7 @@ without some. Upstream failures before the response starts answer 502 and close;
 upstream body cut short is cut short downstream too (`response_stream::abort()`: no last
 chunk, the declared length unmet). An upstream body may take 5 minutes.
 
-Not done (phase 8): a HEAD response's Content-Length is not forwarded (0 is sent); of
-the response fields only Content-Type is forwarded; one upstream connection per request.
+Not done: one upstream connection per request (no upstream pool).
 
 ```sh
 reverse_proxy 8080 127.0.0.1 9090
@@ -27,3 +26,12 @@ reverse_proxy --self-test
 
 `--self-test` runs an origin, the proxy and a client in one process on loopback: a GET, a
 100 KB upload and a 200 KB download through the proxy (ctest `reverse_proxy_runs`).
+
+The handler, the origin and the self test are `proxy_app.hpp`'s, generic over the
+upstream connector and the timers. `sim.cpp` (ctest `reverse_proxy_sim`, label `sim`) is
+the simulated twin: the origin, the proxy and a client as three native-stack hosts in the
+simulator. The self test passes on a clean link and over four seeds of 2% loss, 2%
+duplication and 300 us of jitter. The smuggling regression (Content-Length with
+Transfer-Encoding) and a field value with a bare CR are each answered 400 at the proxy,
+and nothing reaches the origin. Mutations: removing the parser's CL+TE refusal and its
+field-value check each fail a test.
