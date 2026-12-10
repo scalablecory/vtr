@@ -1,7 +1,7 @@
 # rp2350-riscv: the RP2350's RISC-V cores
 
 - Status: active
-- Started: 2026-12-10, from f8ee796
+- Started: 2026-12-10, from e1a04a9
 - Worktree: ~/.worktrees/vtr/rp2350-riscv
 
 ## Request
