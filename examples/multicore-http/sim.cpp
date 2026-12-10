@@ -108,6 +108,8 @@ task<void> client(net::stack& st, exec::executor& ex, std::size_t cores, std::si
 struct outcome {
   int answered = 0;
   std::uint64_t total = 0, rings = 0, bell_failures = 0, failures_left = 0;
+  std::uint64_t most_failures = 0; // bell failures of the core that took the most
+  time::duration elapsed{};        // virtual time of the whole run
   unsigned serving = 0, cores_failed = 0;
   bool loaded = false, stopped = false, drained = false;
 };
@@ -164,6 +166,7 @@ outcome run(std::uint64_t seed, sim::link_config link, std::size_t cores, int cl
   };
 
   outcome out;
+  const time::instant start = n.w.now();
   int done = 0;
   for (int k = 0; k < clients; ++k)
     n.ex.spawn(client(client_host.net, n.ex, cores, static_cast<std::size_t>(k), connections, per,
@@ -182,7 +185,9 @@ outcome run(std::uint64_t seed, sim::link_config link, std::size_t cores, int cl
       },
       time::seconds(120));
   out.total = g.total.load();
+  out.elapsed = n.w.now() - start;
   for (auto& c : g.cores) {
+    out.most_failures = std::max(out.most_failures, c->bell_failures);
     out.serving += c->served > 0 ? 1 : 0;
     out.rings += c->rings_sent.load();
     out.bell_failures += c->bell_failures;
@@ -235,9 +240,7 @@ TEST_CASE("multicore-sim: the protocol holds under loss, duplication and reorder
 
 // Doorbell waits that fail at once: each failure is counted and the cores still stop and
 // count right, without losing a message. The load ends within a few virtual
-// milliseconds, so a core may take its stop with failures left. With three failures per
-// core this case cannot tell the 1 ms backoff from a spin (M3 review M3N-10): removing
-// the backoff passes too.
+// milliseconds, so a core may take its stop with failures left.
 TEST_CASE("multicore-sim: failing doorbell waits are counted and survived") {
   const auto o = run(2, {}, 2, 2, 2, 3, 3);
   report("failing bells", o);
@@ -248,6 +251,20 @@ TEST_CASE("multicore-sim: failing doorbell waits are counted and survived") {
   CHECK_EQ(o.total, 12u);
   CHECK_EQ(o.cores_failed, 2u);
   CHECK_EQ(o.bell_failures + o.failures_left, 6u); // every failure taken was counted
+}
+
+// M3 review M3N-10: a bell that keeps failing is waited on at most once per millisecond
+// of virtual time (the backoff), not as fast as the loop can go. A spin would take all
+// 5000 failures at once, in no virtual time.
+TEST_CASE("multicore-sim: a bell that keeps failing is backed off, not spun on") {
+  const auto o = run(4, {}, 2, 2, 2, 3, 5000);
+  report("bells failing for good", o);
+  CHECK(o.loaded);
+  CHECK(o.stopped);
+  CHECK(o.drained);
+  CHECK_EQ(o.total, 12u);
+  CHECK(o.most_failures > 0);
+  CHECK(o.most_failures <= static_cast<std::uint64_t>(o.elapsed.ns / 1'000'000) + 1);
 }
 
 // One core: no messages but its own stop; total is its own count.

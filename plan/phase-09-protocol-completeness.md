@@ -43,10 +43,21 @@
         exactly past what was sent; contract cases `gather_sends_plain` and
         `gather_shutdown_plain` on all three backends, and "write_all_gather without
         write_gather: partial writes and an error"); M3N-9 the rest: the twins' failure paths
-        (hosted client, `sntp-tool`'s step-back reset); M3N-10 the multicore twin's
-        failing-doorbell case cannot tell a backoff from a spin; M3N-11 a chunked
-        `write_borrowed` holds a whole response buffer; M3N-12 the NEON scans have run
-        only under qemu-user (to phase 15 if no Arm host is found before); the uring
+        (hosted client, `sntp-tool`'s step-back reset) (done 2026-12-10:
+        `hosted_http_client_sim` "a server that never answers fails the exchange at its
+        timeout", and `sntp_sim`'s step back made 60 s so the reset is needed; both
+        mutations killed); M3N-10 the multicore twin's failing-doorbell case cannot tell
+        a backoff from a spin (done 2026-12-10: "a bell that keeps failing is backed off,
+        not spun on" bounds failures by elapsed virtual milliseconds; the spin mutant
+        dies); M3N-11 a chunked
+        `write_borrowed` holds a whole response buffer (done 2026-12-10: one buffer per
+        borrowed chunk, as the size line took before the gather; the unreachable fallback
+        that took a second while holding the first is gone, every response buffer having
+        the head room for the table (`static_assert`); "a borrowed chunk needs one
+        response buffer"); M3N-12 the NEON scans have run
+        only under qemu-user (to phase 15 if no Arm host is found before; moved there by
+        Claude under the delegation, 2026-12-10: no Arm host is available, and the
+        agreement tests are the most emulation can give); the uring
         gather's `MSG_WAITALL` mutation survives (loopback takes 256 KiB in one send:
         a test needs a small socket buffer; done 2026-12-10: `uring_test` "with 4 KiB
         socket buffers" cases, which kill the gather's and the owned send's

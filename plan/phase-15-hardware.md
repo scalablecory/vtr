@@ -20,6 +20,10 @@ Decisions to close: device firmware.
 - [ ] The phase 13b compositions and contract suites on the board: the third backend,
       after the model and QEMU.
 - [ ] Real-hardware DMA, cache-coherency, interrupt and reset tests.
+- [ ] The NEON head scans (`http`) and checksum (`ip`) on an Arm host: their agreement
+      tests and benchmarks, which so far ran only under qemu-user with the x86 host's
+      memory model (M3 review M3N-12; moved from phase 9 by Claude under the 2026-12-09
+      delegation, 2026-12-10).
 - [ ] Image size and cost per release and per board:
       - section sizes;
       - coroutine frame sizes;

@@ -274,7 +274,7 @@ struct frame_set : frame_classes {
   }
 };
 
-template <class Handler>
+template <class Handler, std::size_t RespSize = 4096>
 struct fixture_t {
   fixture_t() : b(w), clock(w), ex(clock_ref(clock)) {}
   frame_set* frames = nullptr; // the connections' frames when set, else the default pool
@@ -283,7 +283,7 @@ struct fixture_t {
   sim::virtual_clock clock;
   exec::fixed_executor<64> ex;
   fixed_buffer_pool<16384, 8> conn_pool;
-  fixed_buffer_pool<4096, 8> resp_pool;
+  fixed_buffer_pool<RespSize, 8> resp_pool;
   fixed_buffer_pool<4096, 32> client_pool;
   http::server_config cfg;
   http::server_stats stats;
@@ -741,6 +741,7 @@ struct stream_handler {
   buffer_pool *conn = nullptr, *resp = nullptr;
   std::uint32_t min_conn = ~0u, min_resp = ~0u;
   int finish_ok = -1, fifth_trailer = -1, write_after_fail = -1;
+  bool borrowed_ok = false; // the last /borrowed write_borrowed succeeded
   template <class Body, class Out>
   task<void> stream(const http::request_head& h, Body& body, Out& out) {
     const std::string_view path = h.target.substr(0, h.target.find('?'));
@@ -846,7 +847,14 @@ struct stream_handler {
       if (h.target.find("len") != std::string_view::npos)
         out.content_length = big.size() + 2;
       (void)co_await out.write("<");
-      (void)co_await out.write_borrowed(std::as_bytes(std::span(big)));
+      // "?one": every free response buffer is held, so the borrowed write has only the
+      // one its own flush of the head returns (M3N-11).
+      std::vector<vtr::lease> held;
+      if (h.target.find("one") != std::string_view::npos)
+        while (resp->available() > 0)
+          held.push_back(resp->try_acquire());
+      borrowed_ok = co_await out.write_borrowed(std::as_bytes(std::span(big)));
+      held.clear();
       (void)co_await out.write(">");
       co_return;
     }
@@ -1327,6 +1335,23 @@ TEST_CASE("http: borrowed content is sent from the handler's memory, chunked or 
   REQUIRE(f.run(exchange_counting(f, "GET /borrowed HTTP/1.1\r\nHost: a\r\n\r\n", &again, &w)));
   CHECK_EQ(again, chunked);
   CHECK_EQ(w.none + w.flush + w.flush_and_shutdown_write, 3u);
+  CHECK_EQ(f.resp_pool.available(), 8u);
+}
+
+// M3 review M3N-11: a borrowed chunk takes one response buffer (the gather table, which
+// every response buffer has room for), never a second while holding it: with small
+// buffers and a single one free, it still goes.
+TEST_CASE("http: a borrowed chunk needs one response buffer") {
+  fixture_t<stream_handler, 1024> f;
+  f.h.ex = &f.ex;
+  f.h.conn = &f.conn_pool;
+  f.h.resp = &f.resp_pool;
+  std::string chunked, trailers;
+  REQUIRE(f.run(exchange(f, "GET /borrowed?one HTTP/1.1\r\nHost: a\r\n\r\n", &chunked)));
+  CHECK(f.h.borrowed_ok);
+  const std::string body = dechunk(chunked, &trailers);
+  CHECK_EQ(body.size(), 10002u);
+  CHECK(body.front() == '<' && body.back() == '>');
   CHECK_EQ(f.resp_pool.available(), 8u);
 }
 

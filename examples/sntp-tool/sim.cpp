@@ -121,19 +121,21 @@ TEST_CASE("sntp-sim: a path 10 ms slower from the server shifts the offset by 5 
   CHECK(std::fabs(seconds(r[1]->delay) - (40e-6 + 0.010)) < 1e-6);
 }
 
-// The server's clock steps back 2 s between two queries: the second still gets an answer
-// with the new offset. With 16 s between queries the rate table admits it with or without
-// its step-back reset (M3 review M3N-9); ntp_test covers the reset.
+// The server's clock steps back 60 s between two queries 16 s apart: the second still
+// gets an answer with the new offset. The rate table's times are then 44 s in the
+// server's future; without its step-back reset the client would be taken for a flood
+// and kissed (M3 review M3N-9).
 TEST_CASE("sntp-sim: a server stepping backwards keeps answering with its new time") {
   twin t(3);
-  const auto r = run(t, 3, 0, ntp::duration::seconds(-2));
+  const auto r = run(t, 3, 0, ntp::duration::seconds(-60));
   REQUIRE(r.size() == 3u);
   for (const auto& q : r)
     REQUIRE(q.has_value());
   CHECK(std::fabs(seconds(r[0]->offset) - 1.50002) < 1e-6); // the first waited for ARP
-  CHECK(std::fabs(seconds(r[1]->offset) + 0.5) < 1e-6);
-  CHECK(std::fabs(seconds(r[2]->offset) + 0.5) < 1e-6);
+  CHECK(std::fabs(seconds(r[1]->offset) + 58.5) < 1e-6);
+  CHECK(std::fabs(seconds(r[2]->offset) + 58.5) < 1e-6);
   CHECK_EQ(t.sstats.replies, 3u);
+  CHECK_EQ(t.sstats.limited, 0u);
 }
 
 // Loss, duplication and jitter, fixed seeds: the queries that succeed are within half

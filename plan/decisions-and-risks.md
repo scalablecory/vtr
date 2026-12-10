@@ -134,6 +134,14 @@ decision recorded. Those too small for a decision record are listed here, newest
   more than it gains for files read one case at a time. Each opens with an index of its
   sections, each section with a `// --- ` banner (`tests/README.md`). The garbled
   peer-behaviour table in `tcp_test` was rebuilt.
+- **Phase 9 (the delegation renewed by the owner's goal of 2026-12-10): M3N-12 to phase
+  15.** The NEON scans and checksum need an Arm host to run on real memory ordering and
+  give numbers; none is available, so the item moves to phase 15 with the boards, as its
+  carried text allowed.
+- **Phase 9, `http`: M3N-11 by removing a dead path.** The fallback after a failed
+  `gather::begin` was unreachable (every response buffer has 512 bytes of head room, the
+  table 272), and it was the only place a second buffer was taken while one was held.
+  It is gone, with a `static_assert` that the table fits.
 
 ## Known risks
 

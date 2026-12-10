@@ -7,6 +7,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `response_parser::feed_unfolding`: the same parse in a buffer the caller owns, with each
   obs-fold replaced in place by SP before the value is interpreted (RFC 9112 5.2); the
   client uses it, so a folded response field is unfolded instead of refused.
+- A chunked `write_borrowed` takes one response buffer (its gather table), never a second
+  while holding the first (M3 review M3N-11).
 - A chunked `write_borrowed` sends the size line, the borrowed bytes and the CRLF as one
   gather write (one send on a stream with `write_gather`, three on one without).
 - Head parsing 4 to 19% faster (README, profiled against picohttpparser and llhttp): the

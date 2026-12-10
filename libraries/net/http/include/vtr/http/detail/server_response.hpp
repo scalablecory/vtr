@@ -139,41 +139,29 @@ private:
     if (head_only_)
       co_return true;
     if (kind_ == body_kind::chunked) {
-      // One send where the buffer can hold the gather table: the chunk's size line, the
-      // borrowed bytes and their CRLF (io::write_all_gather: one write_gather on a
-      // stream that has it, three writes on one that does not).
+      // One send of the chunk's size line, the borrowed bytes and their CRLF
+      // (io::write_all_gather: one write_gather on a stream that has it, three writes on
+      // one that does not), in one response buffer, as the size line alone took before.
+      // Every response buffer holds the head room, so the table always fits: there is no
+      // second path that would take another buffer while holding this one (M3 review
+      // M3N-11).
+      static_assert(response::header_room >= io::gather::header_size + chunk_head + 2);
       vtr::lease g = resp_pool().try_acquire();
-      if (g.empty())
+      if (g.empty() || !io::gather::begin(g))
         co_return fail();
-      if (io::gather::begin(g)) {
-        char line[chunk_head];
-        const std::size_t n = chunk_size_line(data.size(), line);
-        static constexpr char crlf[2] = {'\r', '\n'};
-        const bool built = io::gather::add_copy(g, std::as_bytes(std::span(line, n))) &&
-                           io::gather::add_borrowed(g, data) &&
-                           io::gather::add_copy(g, std::as_bytes(std::span(crlf)));
-        if (built) {
-          if (!co_await c_->send_gather(std::move(g)))
-            co_return fail();
-          co_return true;
-        }
-      }
-    }
-    if (kind_ == body_kind::chunked) {
-      vtr::lease h = resp_pool().try_acquire(chunk_head);
-      if (h.empty())
+      char line[chunk_head];
+      const std::size_t n = chunk_size_line(data.size(), line);
+      static constexpr char crlf[2] = {'\r', '\n'};
+      if (!io::gather::add_copy(g, std::as_bytes(std::span(line, n))) ||
+          !io::gather::add_borrowed(g, data) ||
+          !io::gather::add_copy(g, std::as_bytes(std::span(crlf))))
         co_return fail();
-      frame_chunk_head(h, data.size());
-      if (!co_await c_->send(std::move(h)))
+      if (!co_await c_->send_gather(std::move(g)))
         co_return fail();
+      co_return true;
     }
     if (!co_await c_->send_borrowed(data))
       co_return fail();
-    if (kind_ == body_kind::chunked) {
-      static constexpr char crlf[2] = {'\r', '\n'};
-      if (!co_await c_->send_borrowed(std::as_bytes(std::span(crlf))))
-        co_return fail();
-    }
     co_return true;
   }
 
@@ -329,11 +317,6 @@ private:
     out[n] = '\r';
     out[n + 1] = '\n';
     return n + 2;
-  }
-  static void frame_chunk_head(vtr::lease& l, std::size_t size) noexcept {
-    char line[chunk_head];
-    const std::size_t n = chunk_size_line(size, line);
-    std::memcpy(l.append(static_cast<std::uint32_t>(n)).data(), line, n);
   }
   static void frame_chunk(vtr::lease& l) noexcept {
     char hex[16];
