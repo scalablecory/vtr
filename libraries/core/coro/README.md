@@ -97,5 +97,18 @@ machine is shared). Reproduce with `tools/bench/collect.py coro_bench`.
 
 | Benchmark | ns/op |
 |---|---|
-| create+await+destroy child task (heap frame) | 23.9 |
+| create+await+destroy child task (heap frame, before decision 0040) | 23.9 |
 | create+await+destroy child task (fixed pool) | 9.5 |
+
+2026-12-09, same machine and method, load 1.5 to 2.2, with the allocator family:
+
+| Benchmark | ns/op |
+|---|---|
+| create+await+destroy child task (default pool frame) | 9.2 |
+| create+await+destroy child task (fixed pool) | 9.5 |
+| create+await+destroy child task (single-instance pool, through `use_frames`) | 11.4 |
+
+The default pool is as fast as a fixed pool. A single-instance pool reached through the
+type-erased handle pays two indirect calls and a two-word trailer, so it is not faster
+than the default pool on one thread; it keeps the frame in one place, off the shared
+free lists.

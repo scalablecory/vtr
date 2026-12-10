@@ -149,4 +149,18 @@ machine is shared). Reproduce with `tools/bench/collect.py allocators_bench`.
 First fit and address-ordered free both walk the free list: about 10 ns per free block
 passed. The heap is kept off request paths rather than made O(1).
 
-The allocator family: BENCH_FAMILY
+The allocator family, 2026-12-09, same machine and method, load 1.5 to 2.2:
+
+| Benchmark | ns/op |
+|---|---|
+| default_pool allocate+free 256 B (own thread) | 5.0 |
+| default_pool allocate<256>+free (bucket at compile time) | 5.0 |
+| default_pool free on another thread, merged and reused, per block | 34.5 |
+| arena (local) allocate 64 B | 6.4 |
+| arena (concurrent, one thread) allocate 64 B | 13.4 |
+| single_instance_pool allocate+free | 1.0 |
+| page_heap allocate+free one page | 26.5 |
+
+The compile-time bucket costs the same as the run-time one here: the size is a constant
+either way once inlined. The cross-thread figure includes a thread's start and exit
+amortized over 4096 blocks, so it bounds the inbox's cost from above.
