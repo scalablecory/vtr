@@ -812,7 +812,7 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
         cc_.on_partial_ack(acked, mss_);
       }
     } else if (acked > 0 && cwnd_limited && !echo) {
-      cc_.on_ack(acked, mss_, max_snd_wnd_);
+      cc_.on_ack(acked, mss_, max_snd_wnd_, now, srtt_);
     }
     dup_acks_ = 0;
   } else if (a == snd_una_ && s.payload.empty() && !s.has(flag::syn) && !s.has(flag::fin) &&

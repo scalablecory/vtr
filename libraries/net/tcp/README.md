@@ -7,8 +7,7 @@ codec (MSS and window scale options; a peer MSS below `config::min_mss`, 64, is 
 to it, decision 0022), byte rings over caller storage, and
 `tcp::connection`: handshake, RFC 6298 retransmission with Karn's rule, timestamps and
 PAWS, SACK, ECN and RACK-TLP (each per build, decision 0042), Reno with NewReno
-partial ACKs (the only congestion control; `connection::cc_type` is fixed, not a
-selection), window scaling (RFC 7323 section
+partial ACKs or, per build, CUBIC (`connection::cc_type`), window scaling (RFC 7323 section
 2), Nagle and sender/receiver SWS avoidance, delayed ACKs, zero-window probing,
 out-of-order reassembly, RFC 5961 challenge ACKs through a shared `challenge_limiter`,
 urgent data inline with the mark reported (`urgent_offset`, `mark_urgent`), keep-alive,
@@ -125,8 +124,16 @@ connections with `config::rack` (on by default):
 `tcp_test_no_rack` those with SACK alone. The inline namespace names the four choices
 (`ts1_sack1_ecn1_rack1`, ..., `ts0_sack0_ecn0_rack0`).
 
+## Congestion control
+Reno with NewReno recovery by default; built with `VTR_TCP_CUBIC=1`, CUBIC (RFC 9438:
+beta 0.7, C 0.4, fast convergence, the Reno-friendly region), in integer arithmetic (no
+FPU on the constrained targets) within 0.01% of a `long double` W_cubic. Slow start, the
+recovery mechanics and the idle and MSS rules stay Reno's. `connection::cc_type` names
+the choice and `congestion()` shows its state. `tcp_test_cubic` runs the cases in that
+build; the cases of Reno's own arithmetic drop out of it.
+
 ## Not supported
-CUBIC and pacing (phase 9), RACK's adaptive reordering window (RFC 8985 6.2 step 4's
+Pacing (phase 9), HyStart++ and CUBIC's spurious-loss undo, RACK's adaptive reordering window (RFC 8985 6.2 step 4's
 multiplier, grown by D-SACKs) and its TSecr test of a retransmission's ACK, RFC 3168
 6.1.2's rule for a congestion window of
 one segment (the retransmission timer then paces it), RFC 6675's pipe estimate and its rescue
@@ -179,11 +186,22 @@ acknowledges the FIN at once (both allowed, RFC 1122 4.2.3.2).
 
 ## Benchmarks
 
-2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
-optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
-machine is shared). Reproduce with `tools/bench/collect.py tcp_bench`.
+2026-12-10, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
+optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 0.9 to 1.1.
+Reproduce with `tools/bench/collect.py tcp_bench`. The default build carries timestamps,
+SACK and RACK; the variants turn them off at runtime.
 
 | Benchmark | ns/op |
 |---|---|
-| one 1460-byte segment end to end, ACKed | 346 |
-| 64 KiB transfer, delayed ACKs (per 64 KiB) | 12843 |
+| one 1460-byte segment end to end, ACKed | 605 |
+| the same, RACK off | 520 |
+| the same, timestamps, SACK and RACK off | 402 |
+| 64 KiB transfer, delayed ACKs (per 64 KiB) | 16068 |
+| Reno, one congestion-avoidance ACK | 10.4 |
+| CUBIC, one congestion-avoidance ACK | 17.5 |
+
+On 2026-12-07, before timestamps, SACK and RACK, the segment took 346 ns and the 64 KiB
+transfer 12843 ns, at a load of 4.2 to 6.6. Timestamps and SACK cost about 120 ns a
+segment and its ACK, and RACK 85 ns more (its log and timers on every segment). Even off,
+the segment costs about 50 ns more than before: the larger `segment` (four SACK blocks)
+and the checks. A profile-guided pass on these paths is open in phase 9.

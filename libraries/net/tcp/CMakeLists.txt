@@ -19,6 +19,13 @@ if(TARGET tcp_test_no_rack)
   target_include_directories(tcp_test_no_rack PRIVATE include)
   target_compile_definitions(tcp_test_no_rack PRIVATE VTR_TCP_RACK=0)
 endif()
+# With CUBIC in place of Reno.
+vtr_test(NAME tcp_test_cubic SOURCES tests/tcp_test.cpp src/tcp.cpp
+  DEPS core time async-io ip)
+if(TARGET tcp_test_cubic)
+  target_include_directories(tcp_test_cubic PRIVATE include)
+  target_compile_definitions(tcp_test_cubic PRIVATE VTR_TCP_CUBIC=1)
+endif()
 # And without timestamps, SACK, ECN or RACK: the smallest build.
 vtr_test(NAME tcp_test_minimal SOURCES tests/tcp_test.cpp src/tcp.cpp
   DEPS core time async-io ip)

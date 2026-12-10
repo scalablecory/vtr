@@ -1,4 +1,4 @@
-# 0042: TCP timestamps and PAWS, SACK, ECN and RACK-TLP, chosen per build
+# 0042: TCP timestamps and PAWS, SACK, ECN, RACK-TLP and CUBIC, chosen per build
 
 - Status: proposed (decided by Claude under the owner's delegation, 2026-12-10)
 - Date: 2026-12-10
@@ -75,18 +75,29 @@ It sends new data past cwnd if the peer's window allows, else the last segment a
 retransmitted probe that repaired a loss (no D-SACK) cuts the window as a fast recovery
 would. `config::rack` turns it off per connection.
 
+CUBIC (RFC 9438) is the fifth, `VTR_TCP_CUBIC`, off by default: Reno stays the default
+until CUBIC has run under the netstack's soak and interop tests. It replaces
+`connection::cc_type`, the `congestion_controller` the connection calls, whose `on_ack`
+now takes the time and SRTT. The class `tcp::cubic` exists in every build and costs
+nothing unused (its unit cases run in all of them). Its arithmetic is integer only,
+because the constrained targets have no FPU: K by an integer cube root in milliseconds,
+and W_cubic scaled so that every intermediate fits 64 bits for any window and an MSS of
+at least 536. Against a `long double` reference it is within 0.01% over 100 s. A
+congestion-avoidance ACK costs 17.5 ns against Reno's 10.4. HyStart++ and the
+spurious-loss undo are not done.
+
 Each switch must be 0 or 1, and the namespace name is pasted from their values
-(`ts1_sack1_ecn1_rack1` to `ts0_sack0_ecn0_rack0`), so another switch adds one token, not
-twice the names.
+(`ts1_sack1_ecn1_rack1_cubic0` to `ts0_sack0_ecn0_rack0_cubic1`), so another switch adds
+one token, not twice the names.
 
 ## Consequences
 - **Testing the builds.** `tcp_test` runs the default build. `tcp_test_no_timestamps`
-  (SACK, ECN and RACK), `tcp_test_no_rack` (RFC 6675 alone) and `tcp_test_minimal`
-  (none) compile the library's source with switches at 0 and run the same cases; the
-  cases of a feature drop out with it. The cases that pin RFC 6298, 6582 and 6675
+  (SACK, ECN and RACK), `tcp_test_no_rack` (RFC 6675 alone), `tcp_test_minimal` (none)
+  and `tcp_test_cubic` compile the library's source with other switch values and run the
+  same cases; the cases of a feature drop out with it. The cases that pin RFC 6298, 6582 and 6675
   timelines turn RACK off at runtime (`test_config`); the lossy transfers keep it.
-- **Further features.** CUBIC and pacing are behaviours of the sender more than state:
-  each takes a switch only if its state is more than a few words. If the
+- **Further features.** Pacing is a behaviour of the sender more than state: it takes a
+  switch only if its state is more than a few words. If the
   switches multiply past what one test build each can cover, a feature-set template
   (alternative 2) should replace them.
 - **Payload per segment.** A peer that negotiates timestamps gets 12 bytes less payload
@@ -110,3 +121,9 @@ twice the names.
 - The RACK and TLP cases of `tcp_test` and `research/protocols/compliance/rfc8985.md`.
   Each behaviour above has a case whose mutation is killed. A lost retransmission and a
   lost tail are repaired without the RTO that RFC 6675 alone waits for.
+- The CUBIC cases of `tcp_test` (W_cubic against a `long double` reference, fast
+  convergence, the Reno-friendly region, the target cap, idle) and of `tcp_test_cubic`
+  (a connection's window after a loss at 100 ms RTT), and
+  `research/protocols/compliance/rfc9438.md`.
+- `tcp_bench` (README): timestamps and SACK add about 120 ns to a segment and its ACK,
+  RACK 85 ns more.

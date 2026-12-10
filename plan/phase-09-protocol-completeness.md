@@ -9,7 +9,12 @@
       by default and requested by configuration; RFC 3168 matrix; partial: 6.1.2's
       one-segment-window rule). RACK-TLP done 2026-12-10 (`VTR_TCP_RACK`, following
       SACK; RFC 8985 matrix; partial: no adaptive reordering window, no TSecr test of a
-      retransmission's ACK, a 16-record log).
+      retransmission's ACK, a 16-record log). CUBIC done 2026-12-10 (`VTR_TCP_CUBIC`,
+      off by default: Reno stays the default until CUBIC has run under the soak and
+      interop tests; RFC 9438 matrix; partial: no HyStart++, no spurious-cut undo).
+      Open: a profile-guided pass on the per-segment cost (`tcp_bench`: timestamps and
+      SACK add about 120 ns to a segment and its ACK, RACK 85 ns more; `perf` is not
+      permitted on the dev machine, so with callgrind).
 - [x] TCP timestamps and PAWS come first in this phase: until they exist, window shifts
       above 0 toward non-local peers are refused (phase 6c), so larger buffers and any
       use beyond a LAN wait on them. (Done 2026-12-10, decision 0042, proposed: RFC 7323

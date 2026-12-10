@@ -84,6 +84,7 @@ with the test case where useful. Dated 2026-12-07 unless a row says otherwise.
 | RFC 7323 window scaling, timestamps and PAWS | [rfc7323.md](rfc7323.md) |
 | RFC 8985 RACK-TLP loss detection | [rfc8985.md](rfc8985.md) |
 | RFC 9110 HTTP semantics (origin server) | [rfc9110.md](rfc9110.md) |
+| RFC 9438 CUBIC congestion control | [rfc9438.md](rfc9438.md) |
 | RFC 9112 HTTP/1.1 (server) | [rfc9112.md](rfc9112.md) |
 | RFC 9293 TCP | [rfc9293.md](rfc9293.md) |
 | VIRTIO 1.2 driver (PCI, split virtqueues, network device) | [virtio-1.2.md](virtio-1.2.md) |

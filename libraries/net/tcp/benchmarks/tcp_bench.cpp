@@ -17,10 +17,23 @@ struct pair {
   std::vector<std::byte> sink = std::vector<std::byte>(65536);
   bool opened1 = false;
 
-  explicit pair(bool quickack) {
+  // `features`: 2, timestamps, SACK and RACK as configured by default; 1, RACK off; 0, all
+  // three off (the cost of carrying them unused).
+  explicit pair(bool quickack, int features = 2) {
     tcp::config cfg;
     cfg.quickack = quickack;
     cfg.nodelay = true;
+#if VTR_TCP_RACK
+    cfg.rack = features >= 2;
+#endif
+    if (features == 0) {
+#if VTR_TCP_TIMESTAMPS
+      cfg.timestamps = false;
+#endif
+#if VTR_TCP_SACK
+      cfg.sack = false;
+#endif
+    }
     c[0].reset({mem.data(), 65536}, {mem.data() + 65536, 65536}, cfg);
     c[1].reset({mem.data() + 131072, 65536}, {mem.data() + 196608, 65536}, cfg);
     c[0].open_active(tcp::seq{1000}, now);
@@ -59,6 +72,28 @@ BENCHMARK("tcp: one 1460-byte segment end to end, ACKed", n) {
   }
 }
 
+BENCHMARK("tcp: one 1460-byte segment end to end, ACKed, no RACK", n) {
+  pair p(true, 1);
+  std::byte data[1460]{};
+  for (std::uint64_t i = 0; i < n; ++i) {
+    p.c[0].write(data);
+    p.exchange();
+    bench::do_not_optimize(p.c[1].read(p.sink));
+    p.exchange();
+  }
+}
+
+BENCHMARK("tcp: one 1460-byte segment end to end, ACKed, no timestamps, SACK or RACK", n) {
+  pair p(true, 0);
+  std::byte data[1460]{};
+  for (std::uint64_t i = 0; i < n; ++i) {
+    p.c[0].write(data);
+    p.exchange();
+    bench::do_not_optimize(p.c[1].read(p.sink));
+    p.exchange();
+  }
+}
+
 BENCHMARK("tcp: 64 KiB transfer, delayed ACKs (per 64 KiB)", n) {
   pair p(false);
   for (std::uint64_t i = 0; i < n; ++i) {
@@ -76,5 +111,32 @@ BENCHMARK("tcp: 64 KiB transfer, delayed ACKs (per 64 KiB)", n) {
     p.exchange();
   }
 }
+
+namespace {
+// One congestion-avoidance ACK of one segment, the window kept near 100 segments (cut
+// back whenever it passes 200) so that every call takes the same path.
+template <class C>
+void ca_acks(std::uint64_t n) {
+  C c;
+  c.init(1460, 10);
+  time::instant now{0};
+  while (c.window() < 100 * 1460)
+    c.on_ack(1460, 1460, 1u << 30, now, time::milliseconds(10));
+  c.on_triple_dup_ack(100 * 1460, 1460);
+  c.on_recovery_exit();
+  for (std::uint64_t i = 0; i < n; ++i) {
+    now.ns += 100'000;
+    c.on_ack(1460, 1460, 1u << 30, now, time::milliseconds(10));
+    if (c.window() > 200 * 1460) {
+      c.on_triple_dup_ack(c.window(), 1460);
+      c.on_recovery_exit();
+    }
+  }
+  bench::do_not_optimize(c.window());
+}
+} // namespace
+
+BENCHMARK("tcp: Reno, one congestion-avoidance ACK", n) { ca_acks<tcp::reno>(n); }
+BENCHMARK("tcp: CUBIC, one congestion-avoidance ACK", n) { ca_acks<tcp::cubic>(n); }
 
 VTR_BENCH_MAIN

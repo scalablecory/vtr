@@ -13,6 +13,7 @@
 #include <vtr/testing/testing.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -1748,6 +1749,7 @@ TEST_CASE("tcp: a CE mark is echoed until CWR, and the sender halves its window 
   }
 }
 
+#if !VTR_TCP_CUBIC // Reno's halving; CUBIC's cut by beta is a case of its own
 TEST_CASE("tcp: an ECE on the first ACK after the mark halves the congestion window") {
   // ISNs low and in the upper half of the sequence space (modular comparisons).
   for (const std::uint32_t iss : {1000u, 0x90000000u}) {
@@ -1808,6 +1810,7 @@ TEST_CASE("tcp: an ECE on the first ACK after the mark halves the congestion win
   h.c[0].on_segment(ack, h.now);
   CHECK_EQ(h.c[0].stats().ecn_reductions, 0u);
 }
+#endif
 
 TEST_CASE("tcp: a SYN with ECE but not CWR is no ECN-setup SYN (RFC 3168 6.1.1)") {
   harness h(ecn_config(ecn_request), ecn_config(ecn_accept));
@@ -2403,6 +2406,7 @@ TEST_CASE("tcp: reno growth and recovery inflation stop at the cap and never wra
   CHECK_EQ(r.window(), 1u << 30);
 }
 
+#if !VTR_TCP_CUBIC // Reno's window arithmetic (RFC 5681, 6582); CUBIC has its own cases
 TEST_CASE("tcp: a partial ACK deflates cwnd and retransmits the next hole (RFC 6582 3.2)") {
   harness h(test_config(), test_config(), 8192, 32768, 32768);
   h.connect();
@@ -2485,6 +2489,8 @@ TEST_CASE("tcp: a loss in the next window reduces cwnd again (RFC 5681 4.3)") {
   CHECK_EQ(h.c[0].cwnd(), 2000u + 3000u); // max(3000 / 2, 2 SMSS) + 3 SMSS
 }
 
+#endif
+
 TEST_CASE("tcp: the RTO timer starts with data, restarts on new ACKs, stops (RFC 6298 5.1-5.3)") {
   harness h(test_config(), test_config(), 8192, 32768, 32768);
   h.connect();
@@ -2507,6 +2513,7 @@ TEST_CASE("tcp: the RTO timer starts with data, restarts on new ACKs, stops (RFC
   CHECK_EQ(h.c[0].stats().timeouts, 0u);
 }
 
+#if !VTR_TCP_CUBIC // Reno's window arithmetic again
 TEST_CASE("tcp: an RTO sets cwnd to one segment, in fast recovery too (RFC 5681 3.1, 3.2)") {
   harness h(test_config(), test_config(), 8192, 32768, 32768);
   h.connect();
@@ -2573,6 +2580,203 @@ TEST_CASE("tcp: fast recovery sends new data once inflation opens the window (RF
   CHECK_EQ(fresh, 3u);
   CHECK_EQ(h.c[0].stats().timeouts, 0u);
 }
+
+#endif
+
+namespace {
+// An ACK clock for a congestion controller in congestion avoidance: each RTT, a window's
+// worth of one-segment ACKs, spread evenly over it, until `until`.
+void ack_clock(tcp::cubic& c, instant& now, duration rtt, instant until, std::uint32_t mss) {
+  while (now < until) {
+    const std::uint32_t acks = std::max(1u, c.window() / mss);
+    for (std::uint32_t i = 0; i < acks; ++i) {
+      now = now + rtt / acks;
+      c.on_ack(mss, mss, 1u << 30, now, rtt);
+    }
+  }
+}
+// Slow start from ten segments to `segments`.
+void slow_start_to(tcp::cubic& c, std::uint32_t segments, std::uint32_t mss) {
+  c.init(mss, 10);
+  while (c.window() < segments * mss)
+    c.on_ack(mss, mss, 1u << 30, instant{}, milliseconds(100));
+}
+// RFC 9438's W_cubic(t) in segments, t seconds after the epoch began.
+long double w_cubic_ref(long double t, long double w_max, long double cwnd_epoch) {
+  const long double k = std::cbrt((w_max - cwnd_epoch) / 0.4L);
+  return 0.4L * (t - k) * (t - k) * (t - k) + w_max;
+}
+} // namespace
+
+TEST_CASE("tcp: CUBIC: after a loss the window follows W_cubic, back at W_max after K, then "
+          "beyond (RFC 9438 4.2)") {
+  constexpr std::uint32_t mss = 1000;
+  tcp::cubic c;
+  slow_start_to(c, 100, mss);
+  CHECK_EQ(c.window(), 100 * mss);
+  c.on_triple_dup_ack(100 * mss, mss);
+  CHECK_EQ(c.w_max(), 100 * mss);
+  CHECK_EQ(c.ssthresh(), 70 * mss); // beta 0.7
+  c.on_recovery_exit();
+  CHECK_EQ(c.window(), 70 * mss);
+  instant now{};
+  const instant epoch = now;
+  const duration rtt = milliseconds(100);
+  // K = cbrt(30 / 0.4) = 4.217 s: concave up to it, convex after.
+  for (const int ms : {1000, 2000, 4217, 6000, 8000, 10000}) {
+    ack_clock(c, now, rtt, epoch + milliseconds(ms), mss);
+    const long double ref = w_cubic_ref((now - epoch).ns / 1e9L, 100, 70) * mss;
+    CHECK(std::fabs(static_cast<long double>(c.window()) - ref) <= ref * 0.03L);
+  }
+}
+
+TEST_CASE("tcp: CUBIC: an ACK grows the window by (target - cwnd) / cwnd an SMSS, the "
+          "target at most 1.5 cwnd, the remainder carried (RFC 9438 4.4, 4.5)") {
+  constexpr std::uint32_t mss = 1000;
+  tcp::cubic c;
+  slow_start_to(c, 100, mss);
+  c.on_triple_dup_ack(100 * mss, mss);
+  c.on_recovery_exit(); // 70 segments
+  // An RTT of 10 s puts W_cubic(t + RTT) at 178 segments: the target stops at 105.
+  c.on_ack(mss, mss, 1u << 30, instant{}, seconds(10));
+  CHECK_EQ(c.window(), 70000u + 35000u * 1000u / 70000u); // + 500
+  // One byte acknowledged is 35250 / 70500 of a byte: the second makes one.
+  c.on_ack(1, mss, 1u << 30, instant{}, seconds(10));
+  CHECK_EQ(c.window(), 70500u);
+  c.on_ack(1, mss, 1u << 30, instant{}, seconds(10));
+  CHECK_EQ(c.window(), 70501u);
+}
+
+TEST_CASE("tcp: CUBIC: a cut with the window above W_max starts a convex epoch from it "
+          "(RFC 9438 4.2)") {
+  // Idle took the window to 10 segments with 100 in flight; an ECN echo then sets W_max
+  // to 10 and ssthresh to 70: the epoch grows from 70, not from W_max.
+  constexpr std::uint32_t mss = 1000;
+  tcp::cubic c;
+  slow_start_to(c, 100, mss);
+  c.on_idle(10 * mss);
+  c.on_congestion_echo(100 * mss, mss);
+  CHECK_EQ(c.w_max(), 10 * mss);
+  CHECK_EQ(c.window(), 70 * mss);
+  instant now{};
+  const instant epoch = now;
+  ack_clock(c, now, milliseconds(100), now + seconds(8), mss);
+  const long double t = (now - epoch).ns / 1e9L;
+  const long double ref = (0.4L * t * t * t + 70) * mss; // K = 0: 275 segments
+  CHECK(std::fabs(static_cast<long double>(c.window()) - ref) <= ref * 0.05L);
+}
+
+TEST_CASE("tcp: CUBIC: a loss below the last W_max lowers it further (fast convergence, RFC "
+          "9438 4.7); a timeout and an ECN echo cut by beta too (4.6, 4.8)") {
+  constexpr std::uint32_t mss = 1000;
+  tcp::cubic c;
+  slow_start_to(c, 100, mss);
+  c.on_triple_dup_ack(100 * mss, mss);
+  c.on_recovery_exit();
+  instant now{};
+  ack_clock(c, now, milliseconds(100), now + milliseconds(1500), mss);
+  const std::uint32_t w = c.window();
+  CHECK(w < 100 * mss);
+  c.on_triple_dup_ack(w, mss);
+  CHECK_EQ(c.w_max(), static_cast<std::uint32_t>(std::uint64_t{w} * 17 / 20)); // (1 + beta) / 2
+  CHECK_EQ(c.ssthresh(), static_cast<std::uint32_t>(std::uint64_t{w} * 7 / 10));
+  // A new epoch, from the new W_max and window (at 2 s W_cubic still leads W_est).
+  c.on_recovery_exit();
+  const long double w_max = c.w_max() / 1000.0L, cwnd0 = c.window() / 1000.0L;
+  const instant epoch = now;
+  ack_clock(c, now, milliseconds(100), now + milliseconds(2000), mss);
+  const long double ref = w_cubic_ref((now - epoch).ns / 1e9L, w_max, cwnd0) * mss;
+  CHECK(std::fabs(static_cast<long double>(c.window()) - ref) <= ref * 0.03L);
+
+  tcp::cubic t;
+  slow_start_to(t, 100, mss);
+  t.on_timeout(100 * mss, mss);
+  CHECK_EQ(t.window(), mss);
+  CHECK_EQ(t.ssthresh(), 70 * mss);
+  CHECK_EQ(t.w_max(), 100 * mss);
+  tcp::cubic e;
+  slow_start_to(e, 100, mss);
+  e.on_congestion_echo(100 * mss, mss);
+  CHECK_EQ(e.window(), 70 * mss);
+  CHECK_EQ(e.w_max(), 100 * mss);
+}
+
+TEST_CASE("tcp: CUBIC: on a short RTT it grows as fast as Reno would (RFC 9438 4.3)") {
+  // W_max 20 segments, RTT 1 ms: K is 2.5 s, a thousand RTTs, so the Reno-friendly
+  // estimate leads: 0.53 segments an RTT up to W_max, one an RTT after it.
+  constexpr std::uint32_t mss = 1000;
+  tcp::cubic c;
+  slow_start_to(c, 20, mss);
+  c.on_triple_dup_ack(20 * mss, mss);
+  c.on_recovery_exit();
+  instant now{};
+  ack_clock(c, now, milliseconds(1), now + milliseconds(1000), mss);
+  CHECK(c.window() >= 900 * mss);
+  CHECK(c.window() <= 1100 * mss);
+}
+
+TEST_CASE("tcp: CUBIC: a smaller MSS scales its windows; idle restarts the epoch") {
+  constexpr std::uint32_t mss = 1000;
+  tcp::cubic c;
+  slow_start_to(c, 100, mss);
+  c.on_triple_dup_ack(100 * mss, mss);
+  c.on_recovery_exit();
+  c.on_mss_decrease(mss, mss / 2);
+  CHECK_EQ(c.window(), 35000u);
+  CHECK_EQ(c.ssthresh(), 35000u);
+  CHECK_EQ(c.w_max(), 50000u);
+  // After idle the window restarts at ten segments and slow start runs to ssthresh; the
+  // next epoch begins there, not where the old one would be by now.
+  tcp::cubic d;
+  slow_start_to(d, 100, mss);
+  d.on_triple_dup_ack(100 * mss, mss);
+  d.on_recovery_exit();
+  instant now{};
+  ack_clock(d, now, milliseconds(100), now + milliseconds(1000), mss);
+  d.on_idle(10 * mss);
+  CHECK_EQ(d.window(), 10 * mss);
+  now = now + seconds(60);
+  ack_clock(d, now, milliseconds(100), now + milliseconds(1000), mss);
+  // Slow start (10 to 70 segments) takes three RTTs, then 0.7 s of a new epoch still
+  // below W_max (100). The old epoch, 61 s on, would grow it by half an RTT.
+  CHECK(d.window() > 75 * mss);
+  CHECK(d.window() < 100 * mss);
+}
+
+#if VTR_TCP_CUBIC
+TEST_CASE("tcp: CUBIC: a connection's window follows W_cubic in real time after a loss "
+          "(RFC 9438 4.2)") {
+  static_assert(std::is_same_v<tcp::connection::cc_type, tcp::cubic>);
+  const tcp::config cfg = test_config();
+  harness h(cfg, cfg, 8192, 1u << 20, 1u << 20);
+  h.w.latency = milliseconds(50); // RTT 100 ms
+  h.connect();
+  h.w.drop_nth = 400; // in slow start, at a window of a few hundred segments
+  const auto d = pattern(1 << 20, 3);
+  std::size_t off = 0;
+  std::byte buf[4096];
+  auto step = [&] { // the sender always has data; the receiver reads everything
+    off += h.c[0].write(std::span(d).subspan(off % d.size()));
+    while (h.c[1].read(buf) > 0) {
+    }
+    return h.step();
+  };
+  // Until recovery ends: cwnd is then ssthresh.
+  for (int i = 0;
+       !(h.c[0].stats().fast_retransmits == 1 && h.c[0].cwnd() == h.c[0].congestion().ssthresh());
+       ++i)
+    REQUIRE(i < 1000000 && step());
+  const instant epoch = h.now;
+  const long double w_max = h.c[0].congestion().w_max() / 1000.0L;
+  const long double cwnd0 = h.c[0].cwnd() / 1000.0L;
+  REQUIRE(w_max > 100); // large enough that CUBIC and Reno part
+  while (h.now < epoch + seconds(3))
+    REQUIRE(step());
+  const long double ref = w_cubic_ref((h.now - epoch).ns / 1e9L, w_max, cwnd0) * 1000;
+  CHECK(std::fabs(static_cast<long double>(h.c[0].cwnd()) - ref) <= ref * 0.1L);
+  CHECK_EQ(h.c[0].stats().timeouts, 0u);
+}
+#endif
 
 TEST_CASE("tcp: reno partial-ACK deflation adds back one SMSS and keeps at least one") {
   tcp::reno r;

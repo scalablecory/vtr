@@ -7,8 +7,8 @@
 // with RFC 6675's loss rules when built with VTR_TCP_SACK; ECN (RFC 3168) when built
 // with VTR_TCP_ECN; RACK-TLP (RFC 8985) on SACK connections when built with
 // VTR_TCP_RACK; RFC 6298 retransmission timer with Karn's rule; Reno congestion control
-// (RFC 5681) with NewReno recovery (RFC 6582), the only algorithm (no selection: see
-// `connection::cc_type`);
+// (RFC 5681) with NewReno recovery (RFC 6582), or CUBIC (RFC 9438) when built with
+// VTR_TCP_CUBIC (`connection::cc_type`);
 // Nagle (RFC 1122 4.2.3.4) and sender/receiver SWS avoidance; delayed ACKs (RFC 1122
 // 4.2.3.2, RFC 5681 4.2); zero-window probing; RFC 5961 challenge ACKs with a shared
 // rate limiter; urgent data delivered inline with the urgent mark reported (RFC 9293
@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vtr/core/endian.hpp>
 #include <vtr/io/address.hpp>
@@ -48,18 +49,25 @@
 #ifndef VTR_TCP_RACK
 #define VTR_TCP_RACK VTR_TCP_SACK
 #endif
+// The congestion controller, per build: 0, the default, for Reno with NewReno recovery;
+// 1 for CUBIC (RFC 9438).
+#ifndef VTR_TCP_CUBIC
+#define VTR_TCP_CUBIC 0
+#endif
 #if (VTR_TCP_TIMESTAMPS != 0 && VTR_TCP_TIMESTAMPS != 1) ||                                        \
     (VTR_TCP_SACK != 0 && VTR_TCP_SACK != 1) || (VTR_TCP_ECN != 0 && VTR_TCP_ECN != 1) ||          \
-    (VTR_TCP_RACK != 0 && VTR_TCP_RACK != 1)
-#error "VTR_TCP_TIMESTAMPS, VTR_TCP_SACK, VTR_TCP_ECN and VTR_TCP_RACK are each 0 or 1"
+    (VTR_TCP_RACK != 0 && VTR_TCP_RACK != 1) || (VTR_TCP_CUBIC != 0 && VTR_TCP_CUBIC != 1)
+#error                                                                                             \
+    "VTR_TCP_TIMESTAMPS, VTR_TCP_SACK, VTR_TCP_ECN, VTR_TCP_RACK and VTR_TCP_CUBIC are each 0 or 1"
 #endif
 #if VTR_TCP_RACK && !VTR_TCP_SACK
 #error "VTR_TCP_RACK needs VTR_TCP_SACK"
 #endif
-// The inline namespace names the build: ts1_sack1_ecn1_rack1 and so on.
-#define VTR_TCP_ABI_NAME_(t, s, e, r) ts##t##_sack##s##_ecn##e##_rack##r
-#define VTR_TCP_ABI_NAME(t, s, e, r) VTR_TCP_ABI_NAME_(t, s, e, r)
-#define VTR_TCP_ABI VTR_TCP_ABI_NAME(VTR_TCP_TIMESTAMPS, VTR_TCP_SACK, VTR_TCP_ECN, VTR_TCP_RACK)
+// The inline namespace names the build: ts1_sack1_ecn1_rack1_cubic0 and so on.
+#define VTR_TCP_ABI_NAME_(t, s, e, r, c) ts##t##_sack##s##_ecn##e##_rack##r##_cubic##c
+#define VTR_TCP_ABI_NAME(t, s, e, r, c) VTR_TCP_ABI_NAME_(t, s, e, r, c)
+#define VTR_TCP_ABI                                                                                \
+  VTR_TCP_ABI_NAME(VTR_TCP_TIMESTAMPS, VTR_TCP_SACK, VTR_TCP_ECN, VTR_TCP_RACK, VTR_TCP_CUBIC)
 
 namespace vtr::tcp {
 inline namespace VTR_TCP_ABI {
@@ -68,6 +76,7 @@ inline constexpr bool has_timestamps = VTR_TCP_TIMESTAMPS != 0;
 inline constexpr bool has_sack = VTR_TCP_SACK != 0;
 inline constexpr bool has_ecn = VTR_TCP_ECN != 0;
 inline constexpr bool has_rack = VTR_TCP_RACK != 0;
+inline constexpr bool has_cubic = VTR_TCP_CUBIC != 0;
 
 // 32-bit sequence number with wrapping comparison (RFC 1982 style).
 struct seq {
@@ -238,20 +247,22 @@ private:
 // Congestion control interface: Reno is the default; replacements are selected at
 // compile time (no runtime dispatch).
 template <class C>
-concept congestion_controller = requires(C& c, std::uint32_t n, std::uint32_t mss) {
-  c.init(mss, n); // initial window of n segments
-  // `n` new bytes acknowledged, not in recovery, while the sender was cwnd-limited; growth
-  // stops at `cap` bytes (the largest window the peer has offered: more is never usable).
-  c.on_ack(n, mss, n);
-  c.on_triple_dup_ack(n, mss);      // n = flight size; enters fast recovery
-  c.on_dup_ack_in_recovery(mss, n); // inflate, up to `cap` bytes
-  c.on_partial_ack(n, mss);         // n new bytes acknowledged below `recover`, in recovery
-  c.on_recovery_exit();             // new ACK ended recovery
-  c.on_timeout(n, mss);             // n = flight size
-  c.on_congestion_echo(n, mss);     // n = flight size; an ECN echo, once a window
-  c.on_idle(n);                     // restart window n bytes after an idle period
-  { c.window() } -> std::same_as<std::uint32_t>;
-};
+concept congestion_controller =
+    requires(C& c, std::uint32_t n, std::uint32_t mss, time::instant now, time::duration rtt) {
+      c.init(mss, n); // initial window of n segments
+      // `n` new bytes acknowledged, not in recovery, while the sender was cwnd-limited; growth
+      // stops at `cap` bytes (the largest window the peer has offered: more is never usable).
+      // `now` and the smoothed RTT (zero before a sample) are for time-based growth.
+      c.on_ack(n, mss, n, now, rtt);
+      c.on_triple_dup_ack(n, mss);      // n = flight size; enters fast recovery
+      c.on_dup_ack_in_recovery(mss, n); // inflate, up to `cap` bytes
+      c.on_partial_ack(n, mss);         // n new bytes acknowledged below `recover`, in recovery
+      c.on_recovery_exit();             // new ACK ended recovery
+      c.on_timeout(n, mss);             // n = flight size
+      c.on_congestion_echo(n, mss);     // n = flight size; an ECN echo, once a window
+      c.on_idle(n);                     // restart window n bytes after an idle period
+      { c.window() } -> std::same_as<std::uint32_t>;
+    };
 
 class reno {
 public:
@@ -259,7 +270,8 @@ public:
     cwnd_ = segments * mss;
     ssthresh_ = 0xffffffffu;
   }
-  void on_ack(std::uint32_t n, std::uint32_t mss, std::uint32_t cap) noexcept {
+  void on_ack(std::uint32_t n, std::uint32_t mss, std::uint32_t cap, time::instant = {},
+              time::duration = {}) noexcept {
     // Slow start (RFC 5681 3.1, appropriate byte counting L=1), else congestion avoidance.
     grow(cwnd_ < ssthresh_ ? std::min(n, mss) : std::max<std::uint32_t>(1, mss * mss / cwnd_), cap);
   }
@@ -312,6 +324,134 @@ private:
   std::uint32_t ssthresh_ = 0xffffffffu;
 };
 static_assert(congestion_controller<reno>);
+
+namespace detail {
+// floor(cbrt(x)), bit by bit: integer only (the constrained targets have no FPU).
+constexpr std::uint64_t icbrt(std::uint64_t x) noexcept {
+  std::uint64_t r = 0;
+  for (int s = 63; s >= 0; s -= 3) {
+    r <<= 1;
+    const std::uint64_t b = 3 * r * (r + 1) + 1;
+    if ((x >> s) >= b) {
+      x -= b << s;
+      ++r;
+    }
+  }
+  return r;
+}
+} // namespace detail
+
+// CUBIC (RFC 9438): beta 0.7, C 0.4, with fast convergence and the Reno-friendly region.
+// Slow start, NewReno recovery and the MSS and idle rules are Reno's. Integer arithmetic
+// in milliseconds: W_cubic is within 0.01% of a long double reference over 100 s.
+class cubic {
+public:
+  void init(std::uint32_t mss, std::uint32_t segments) noexcept {
+    cwnd_ = segments * mss;
+    ssthresh_ = 0xffffffffu;
+    w_max_ = 0;
+    epoch_ = no_epoch;
+  }
+  void on_ack(std::uint32_t n, std::uint32_t mss, std::uint32_t cap, time::instant now,
+              time::duration rtt) noexcept {
+    if (cwnd_ < ssthresh_) {
+      grow(std::min(n, mss), cap); // slow start, as Reno
+      return;
+    }
+    if (epoch_ == no_epoch) { // 4.2: the first ACK of congestion avoidance after a cut
+      epoch_ = now;
+      w_est_ = cwnd_;
+      est_acc_ = ca_acc_ = 0;
+      // K = cbrt((W_max - cwnd) / C) seconds, in ms: (W_max - cwnd) / mss * 2.5e9.
+      k_ms_ = w_max_ > cwnd_ ? static_cast<std::int64_t>(detail::icbrt(
+                                   std::uint64_t{w_max_ - cwnd_} * 2'500'000'000u / mss))
+                             : 0;
+      origin_ = std::max(w_max_, cwnd_);
+    }
+    // 4.3: the Reno-friendly estimate, alpha = 3 (1 - beta) / (1 + beta) = 9/17 segments
+    // an RTT below W_max, one above it.
+    const std::uint64_t den = std::uint64_t{17} * cwnd_;
+    est_acc_ += std::uint64_t{n} * mss * (w_est_ < w_max_ ? 9u : 17u);
+    w_est_ += est_acc_ / den; // 64 bits: a byte count it never reaches
+    est_acc_ %= den;
+    // 4.2: the target is W_cubic(t + RTT), within [cwnd, 1.5 cwnd]: C (t - K)^3 + W_max,
+    // with C 0.4 segments/s^3 = 4e-10 segments/ms^3 (d clamped to 100 s, so that the
+    // micro-segment count below fits 64 bits).
+    std::int64_t d = (now - epoch_ + rtt).count_ms() - k_ms_;
+    d = std::clamp<std::int64_t>(d, -100'000, 100'000);
+    const std::int64_t w =
+        static_cast<std::int64_t>(origin_) + d * d * d * 4 / 10'000 * mss / 1'000'000;
+    if (static_cast<std::uint64_t>(std::max<std::int64_t>(w, 0)) < w_est_) {
+      if (cwnd_ < w_est_) // the Reno-friendly region: Reno would be faster
+        grow(static_cast<std::uint32_t>(std::min<std::uint64_t>(w_est_ - cwnd_, cap)), cap);
+      return;
+    }
+    const std::int64_t target = std::clamp<std::int64_t>(w, cwnd_, cwnd_ + cwnd_ / 2);
+    // (target - cwnd) / cwnd an SMSS acknowledged, in bytes, the remainder carried.
+    ca_acc_ += static_cast<std::uint64_t>(target - cwnd_) * n;
+    const std::uint64_t inc = ca_acc_ / cwnd_;
+    ca_acc_ %= cwnd_;
+    grow(static_cast<std::uint32_t>(std::min<std::uint64_t>(inc, 0xffffffffu)), cap);
+  }
+  void on_triple_dup_ack(std::uint32_t flight, std::uint32_t mss) noexcept {
+    cut(flight, mss);
+    cwnd_ = ssthresh_ + 3 * mss;
+  }
+  void on_dup_ack_in_recovery(std::uint32_t mss, std::uint32_t cap) noexcept { grow(mss, cap); }
+  void on_partial_ack(std::uint32_t n, std::uint32_t mss) noexcept { // as Reno
+    cwnd_ = cwnd_ > n ? cwnd_ - n : 0;
+    if (n >= mss)
+      cwnd_ += mss;
+    cwnd_ = std::max(cwnd_, mss);
+  }
+  void on_recovery_exit() noexcept { cwnd_ = ssthresh_; }
+  void on_congestion_echo(std::uint32_t flight, std::uint32_t mss) noexcept { // 4.6
+    cut(flight, mss);
+    cwnd_ = ssthresh_;
+  }
+  void on_timeout(std::uint32_t flight, std::uint32_t mss) noexcept { // 4.8
+    cut(flight, mss);
+    cwnd_ = mss;
+  }
+  void on_mss_decrease(std::uint32_t from, std::uint32_t to) noexcept {
+    auto scale = [&](std::uint32_t w) {
+      return static_cast<std::uint32_t>(std::uint64_t{w} * to / from);
+    };
+    cwnd_ = std::max(scale(cwnd_), to);
+    if (ssthresh_ != 0xffffffffu)
+      ssthresh_ = std::max(scale(ssthresh_), 2 * to);
+    w_max_ = scale(w_max_);
+    epoch_ = no_epoch;
+  }
+  void on_idle(std::uint32_t restart_window) noexcept {
+    cwnd_ = std::min(cwnd_, restart_window); // RFC 5681 4.1
+    epoch_ = no_epoch;                       // 5.8: idle time is no growth time
+  }
+  [[nodiscard]] std::uint32_t window() const noexcept { return cwnd_; }
+  [[nodiscard]] std::uint32_t ssthresh() const noexcept { return ssthresh_; }
+  [[nodiscard]] std::uint32_t w_max() const noexcept { return w_max_; }
+
+private:
+  static constexpr time::instant no_epoch = time::instant::min();
+  // 4.6, 4.7: W_max is the window at the cut, or (fast convergence) (1 + beta) / 2 of it
+  // when below the last W_max; ssthresh is beta times the flight.
+  void cut(std::uint32_t flight, std::uint32_t mss) noexcept {
+    w_max_ = cwnd_ < w_max_ ? static_cast<std::uint32_t>(std::uint64_t{cwnd_} * 17 / 20) : cwnd_;
+    ssthresh_ = std::max(static_cast<std::uint32_t>(std::uint64_t{flight} * 7 / 10), 2 * mss);
+    epoch_ = no_epoch;
+  }
+  void grow(std::uint32_t inc, std::uint32_t cap) noexcept {
+    if (cwnd_ < cap)
+      cwnd_ = cap - cwnd_ < inc ? cap : cwnd_ + inc;
+  }
+  std::uint32_t cwnd_ = 0;
+  std::uint32_t ssthresh_ = 0xffffffffu;
+  std::uint32_t w_max_ = 0, origin_ = 0;
+  std::int64_t k_ms_ = 0;
+  std::uint64_t w_est_ = 0, est_acc_ = 0, ca_acc_ = 0;
+  time::instant epoch_ = no_epoch;
+};
+static_assert(congestion_controller<cubic>);
 
 // Limits challenge ACKs across all connections of a stack (RFC 5961 section 7). Each
 // `window` (one second by default) holds `per_window` challenge ACKs; both are tunable, as
@@ -464,10 +604,9 @@ struct connection_stats {
 
 class connection {
 public:
-  // Not a selection: Reno is the only algorithm, fixed here. `congestion_controller` names
-  // what the connection calls, so an alternative is a source change to this alias (and a
-  // template parameter if more than one is ever offered).
-  using cc_type = reno;
+  // Chosen per build (VTR_TCP_CUBIC, decision 0042): Reno by default, or CUBIC.
+  // `congestion_controller` names what the connection calls.
+  using cc_type = std::conditional_t<VTR_TCP_CUBIC != 0, cubic, reno>;
   static_assert(congestion_controller<cc_type>);
 
   connection() noexcept = default;
@@ -613,6 +752,7 @@ public:
   [[nodiscard]] std::uint8_t send_shift() const noexcept { return snd_shift_; }
   [[nodiscard]] std::uint8_t receive_shift() const noexcept { return rcv_shift_; }
   [[nodiscard]] std::uint32_t cwnd() const noexcept { return cc_.window(); }
+  [[nodiscard]] const cc_type& congestion() const noexcept { return cc_; } // for diagnostics
   [[nodiscard]] std::uint16_t peer_mss() const noexcept { return mss_; }
   // Consecutive timeouts of the current segment (0 once something new is acknowledged).
   [[nodiscard]] unsigned timeouts_in_a_row() const noexcept { return retries_; }

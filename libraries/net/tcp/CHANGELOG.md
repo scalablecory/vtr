@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- CUBIC (RFC 9438; decision 0042, with `VTR_TCP_CUBIC=1`; Reno stays the default):
+  `tcp::cubic`, integer-only, with fast convergence and the Reno-friendly region;
+  `congestion_controller::on_ack` now takes the time and SRTT; `connection::congestion()`.
+  The inline namespace gains `_cubic0`/`_cubic1`. Benchmarks for a congestion-avoidance
+  ACK of each, and the segment with timestamps, SACK and RACK off.
 - RACK-TLP (RFC 8985; decision 0042, with `VTR_TCP_RACK`, which follows `VTR_TCP_SACK`):
   on SACK connections (`config::rack`), a bounded transmission log; a byte is lost once
   a later transmission is delivered and its RTT plus a reordering window has passed, so
