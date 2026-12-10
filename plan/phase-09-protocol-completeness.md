@@ -64,3 +64,22 @@
         tempco during a swing (the regression has no aging term; with phase 13's GPSDO
         work). The report's search harnesses were scratch files: rebuild them from its
         repros into the libraries' tests.
+- [ ] Open items of the `coro-alloc` ad-hoc branch (`plan/adhoc/coro-alloc.md`, merged
+      2026-12-09; the allocator family and frames by type, decision 0040 proposed), each
+      with the test that fails first. From its review
+      (`plan/reviews/2026-12-09-coro-alloc.md`): CA-1 a size near SIZE_MAX wraps in
+      `pages::round` and `untracked_pages`; CA-3 mismatched `VTR_ALLOC_*` macros between
+      translation units link silently; CA-4 single-core UEFI and Cortex-M images carry
+      the multi-core path and its atomics (pay-for-use); CA-5 a secondary core out of
+      pages panics instead of not being started; CA-6 the default pool is not
+      interrupt-safe and the hazards do not say so; CA-7 an abandoned hosted per-thread
+      state keeps what is freed to it until adopted; CA-8 tests that pass anyway (the
+      page heap's ABA tag, default-pool frame alignment under 256 bytes, HTTP
+      per-request reuse); CA-9 `from_std` over-allocates natural-alignment requests over
+      16 bytes; CA-10 UEFI frames compute the bucket at run time; CA-11 to CA-14
+      documentation (no-atomics claims, platform frame counters, adapters "by
+      reference", decision 0018's retired hooks). Also: the protocol loops'
+      single-instance reuse is untested (no test fails without it); `core-cache` and the
+      default pool's per-CPU state are two answers to per-core caches with remote frees
+      (the owner decides whether one replaces the other); `a64_dma_qemu` timed out once
+      at 175 s under load (not reproduced in 25 runs).

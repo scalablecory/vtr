@@ -52,7 +52,8 @@ public:
   = default;
   constexpr explicit std_allocator(A a) noexcept : a_(a) {}
   template <class U>
-  constexpr std_allocator(const std_allocator<U, A>& o) noexcept // NOLINT(google-explicit-constructor)
+  constexpr std_allocator(
+      const std_allocator<U, A>& o) noexcept // NOLINT(google-explicit-constructor)
       : a_(o.underlying()) {}
 
   T* allocate(std::size_t n) {

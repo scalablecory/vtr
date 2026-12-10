@@ -217,9 +217,9 @@ public:
   }
   static constexpr std::size_t block_size = Size;
   static constexpr std::size_t block_count = Count;
-  static constexpr std::size_t block_align =
-      alloc::natural_alignment(Size) > alignof(void*) ? alloc::natural_alignment(Size)
-                                                      : alignof(void*);
+  static constexpr std::size_t block_align = alloc::natural_alignment(Size) > alignof(void*)
+                                                 ? alloc::natural_alignment(Size)
+                                                 : alignof(void*);
 
 private:
   struct node {

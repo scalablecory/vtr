@@ -111,8 +111,8 @@ static_assert(index(20, natural) == index(32) && index(100, natural) == index(12
 } // namespace buckets
 
 struct pool_stats {
-  std::uint64_t allocations = 0; // bucketed, from this pool (CPU)
-  std::uint64_t frees = 0;       // bucketed, on this pool (CPU): its own or another's block
+  std::uint64_t allocations = 0;  // bucketed, from this pool (CPU)
+  std::uint64_t frees = 0;        // bucketed, on this pool (CPU): its own or another's block
   std::uint64_t remote_frees = 0; // of those, blocks another CPU owns (sent to its inbox)
   std::uint64_t collected = 0;    // blocks other CPUs returned, merged into the free lists
   std::uint64_t carved = 0;       // blocks taken from the source (the free lists were empty)
@@ -346,7 +346,7 @@ inline thread_local thread_exit tls_exit;
 
 [[gnu::noinline]] inline cpu_state* attach() noexcept {
   if (tls_exited)
-    return nullptr; // the thread is exiting: callers borrow a state instead
+    return nullptr;      // the thread is exiting: callers borrow a state instead
   tls_exit.armed = true; // registers the exit hook
   cpu_state* s = adopt();
   if (!s)
@@ -424,8 +424,8 @@ inline void* pool_allocate(std::size_t b) noexcept {
 inline void pool_deallocate(void* p, std::size_t b) noexcept {
   cpu_state* me = current_state();
   if constexpr (cross_cpu) {
-    auto* owner = static_cast<cpu_state*>(
-        const_cast<void*>(cpu_arena_type::chunk_owner(p, cpu_chunk_bytes)));
+    auto* owner =
+        static_cast<cpu_state*>(const_cast<void*>(cpu_arena_type::chunk_owner(p, cpu_chunk_bytes)));
     if (owner != me) [[unlikely]] {
       if (me) {
         ++me->pool.mutable_stats().frees;
@@ -467,7 +467,8 @@ struct default_pool {
     if constexpr (!buckets::bucketed(N, A, max_bucketed))
       return allocate_large(N, A);
     else
-      return detail::pool_allocate(std::integral_constant<std::size_t, buckets::index(N, A)>::value);
+      return detail::pool_allocate(
+          std::integral_constant<std::size_t, buckets::index(N, A)>::value);
   }
   template <std::size_t N, std::size_t A = natural>
   static void deallocate(void* p) noexcept {
