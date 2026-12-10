@@ -4,6 +4,7 @@
 // each did. With VTR_SMP_OVERFLOW, core 1 overflows its stack instead, which must end in
 // the diagnosis, not a reset.
 #include <atomic>
+#include <vtr/allocators/pool.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/platform/platform.hpp>
@@ -50,6 +51,23 @@ task<void> app(exec::executor& ex, exec::interrupt_source& irq, int* got) {
 }
 #endif
 
+#ifdef VTR_SMP_SHORT
+// Too few system pages for every core's frames (CA-5): start_cores starts the cores it
+// could prepare and reports the first it could not, instead of a core panicking at its
+// first frame. Each started core takes and frees a frame-sized block.
+} // namespace
+const std::size_t vtr::platform::heap_bytes = 1024 * 1024;
+namespace {
+std::atomic<unsigned> short_done{0};
+void short_work(unsigned) noexcept {
+  void* p = alloc::default_pool::allocate(200);
+  if (p) {
+    alloc::default_pool::deallocate(p, 200);
+    short_done.fetch_add(1, std::memory_order_acq_rel);
+  }
+}
+#endif
+
 // The same work on every core.
 void work(unsigned core) noexcept {
 #ifdef VTR_SMP_OVERFLOW
@@ -84,6 +102,18 @@ void work(unsigned core) noexcept {
 
 int vtr::platform::app_main() noexcept {
   const unsigned want = platform::cores();
+#ifdef VTR_SMP_SHORT
+  short_work(0);
+  const unsigned started = platform::start_cores(want, &short_work);
+  const auto until = platform::clock{}.now() + time::seconds(10);
+  while (short_done.load(std::memory_order_acquire) < started && platform::clock{}.now() < until)
+    platform::cpu::pause();
+  const unsigned done = short_done.load(std::memory_order_acquire);
+  platform::print("smp short: %u of %u cores started, %u ran a frame\n", started, want, done);
+  const bool short_ok = started < want && done == started;
+  platform::print(short_ok ? "smp short ok\n" : "smp short FAILED\n");
+  return short_ok ? 0 : 1;
+#endif
   // Stored before any core starts: the started cores read it.
   expected_cores = want;
   const unsigned n = platform::start_cores(want, &work);

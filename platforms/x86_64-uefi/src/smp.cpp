@@ -1,6 +1,7 @@
 // The platform's core start (decision 0037): the APIC ids from the MADT, each core's memory
 // from the memory provider, the trampoline page found at boot; hal/x86_64 starts them.
 #include <vtr/acpi/acpi.hpp>
+#include <vtr/allocators/pool.hpp>
 #include <vtr/platform/platform.hpp>
 
 namespace vtr::platform {
@@ -46,11 +47,20 @@ unsigned start_cores(unsigned n, core_main main) noexcept {
     return 1;
   }
   x86_64::core_spec spec[max_cores - 1];
-  // Each core's coroutine frames come from its own default-pool state, made on its first
-  // allocation (decision 0040; vtr_cpu_index is this_core()).
+  // Each core's coroutine frames come from its own default-pool state (decision 0040;
+  // vtr_cpu_index is this_core(), and cores are numbered 1, 2, ... as they answer). The
+  // states are made here, before the cores run: a core whose memory is short is not
+  // started, rather than panicking at its first frame.
   for (unsigned i = 1; i < n; ++i) {
+    if (!alloc::default_pool::prepare_cpu(i)) {
+      print("vtr: no memory for core %u's coroutine frames: %u cores started\n", i, i);
+      n = i;
+      break;
+    }
     spec[i - 1] = {ids[i], mem->data() + (i - 1) * x86_64::core_memory_bytes};
   }
+  if (n <= 1)
+    return 1;
   return 1 +
          x86_64::start_cores(info().low_page, spec, n - 1, &enter, reinterpret_cast<void*>(main));
 }

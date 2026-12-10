@@ -25,6 +25,11 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_uefi_image(NAME smp_demo SOURCES ${smp_demo} DEPS x86_64-uefi)
   vtr_qemu_test(NAME smp_qemu IMAGE smp_demo TIMEOUT 60 ARGS --smp 4
     EXPECT "smp: 4 of 4 cores started" "core 3: id 3, 20 of 20 handoffs" "smp demo ok")
+  # Too few pages for every core's frames: the cores without are not started (CA-5).
+  vtr_uefi_image(NAME smp_short_demo SOURCES ${smp_demo} DEPS x86_64-uefi)
+  target_compile_definitions(smp_short_demo PRIVATE VTR_SMP_SHORT)
+  vtr_qemu_test(NAME smp_short_qemu IMAGE smp_short_demo TIMEOUT 60 ARGS --smp 4
+    EXPECT "coroutine frames: " "smp short ok")
   vtr_uefi_image(NAME smp_overflow_demo SOURCES ${smp_demo} DEPS x86_64-uefi)
   target_compile_definitions(smp_overflow_demo PRIVATE VTR_SMP_OVERFLOW)
   vtr_qemu_test(NAME smp_overflow_qemu IMAGE smp_overflow_demo TIMEOUT 60 ARGS --smp 2

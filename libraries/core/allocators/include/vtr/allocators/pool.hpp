@@ -362,14 +362,17 @@ inline cpu_state* this_state() noexcept {
 }
 inline cpu_state* current_state() noexcept { return tls_state; }
 #else
-inline cpu_state*& state_slot() noexcept {
+inline cpu_state*& state_at(std::size_t i) noexcept {
   constinit static cpu_state* states[max_cpus] = {};
+  return states[i];
+}
+inline cpu_state*& state_slot() noexcept {
 #if VTR_ALLOC_MAX_CPUS == 1
-  return states[0];
+  return state_at(0);
 #else
   const unsigned i = vtr_cpu_index();
   VTR_ASSERT(i < max_cpus);
-  return states[i];
+  return state_at(i);
 #endif
 }
 inline cpu_state* this_state() noexcept {
@@ -495,7 +498,26 @@ struct default_pool {
     detail::cpu_state* s = detail::current_state();
     return s ? s->pool.stats() : pool_stats{};
   }
-  friend constexpr bool operator==(default_pool, default_pool) noexcept { return true; }
+#if !__STDC_HOSTED__
+  // Makes CPU `cpu`'s state and takes its first arena chunk now, before the CPU runs, so
+  // a CPU that could not have its memory is not started instead of panicking at its first
+  // frame. False when the pages are short (or `cpu` is not below VTR_ALLOC_MAX_CPUS). Only
+  // while the CPU is not running: its state is unsynchronized.
+  static bool prepare_cpu(std::size_t cpu) noexcept {
+    if (cpu >= detail::max_cpus)
+      return false;
+    detail::cpu_state*& slot = detail::state_at(cpu);
+    if (!slot)
+      slot = detail::new_cpu_state();
+    if (!slot)
+      return false;
+    void* p = slot->pool.allocate(alignment);
+    if (!p)
+      return false;
+    slot->pool.deallocate(p, alignment);
+    return true;
+  }
+#endif
 
 private:
   static void* allocate_large(std::size_t n, std::size_t align) noexcept {

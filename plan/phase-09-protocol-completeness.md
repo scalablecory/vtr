@@ -70,8 +70,9 @@
       (`plan/reviews/2026-12-09-coro-alloc.md`): CA-1 (done 2026-12-10: `max_request`,
       "family: a size near SIZE_MAX fails at every allocator"); CA-3 mismatched `VTR_ALLOC_*` macros between
       translation units link silently; CA-4 single-core UEFI and Cortex-M images carry
-      the multi-core path and its atomics (pay-for-use); CA-5 a secondary core out of
-      pages panics instead of not being started; CA-6 and CA-7 (done
+      the multi-core path and its atomics (pay-for-use); CA-5 (done 2026-12-10:
+      `default_pool::prepare_cpu` before each core starts, `smp_short_qemu` and
+      `a64_smp_short_qemu`); CA-6 and CA-7 (done
       2026-12-10: the interrupt-safety and abandoned-inbox hazards in the README); CA-8 (done 2026-12-10: the page
       heap's A-B-A, small default-pool frames, and each loop's frame reuse in http, dhcp,
       mdns and ntp, every mutant killed); CA-9 (done 2026-12-10:
