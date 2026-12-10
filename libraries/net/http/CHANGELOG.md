@@ -22,6 +22,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Each pair of 500 paths awaits `send_error` at one site: Clang elides a callee's frame
   into the caller's per call site, and a second site pushed the connection's frame past
   the M1 image's 16 KiB class.
+- `server.hpp`'s `connection` is split for navigation (C-O4): the request head and the
+  buffered and streamed requests in `detail/server_head.hpp`, the streaming request body
+  in `detail/server_body.hpp`, the response, its sends and the graceful close in
+  `detail/server_response.hpp`, defined out of the class and included by `server.hpp`.
+  No behaviour changed.
 
 ## 0.4.0 (2026-12-09, milestone M2)
 

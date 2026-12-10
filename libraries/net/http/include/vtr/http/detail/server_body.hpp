@@ -1,0 +1,184 @@
+// The request side of a streaming connection (http::connection's read_phase and
+// body_reader). Part of server.hpp, which includes it after the class: not included on
+// its own.
+#pragma once
+
+namespace vtr::http {
+
+// One deadline for every read of a phase (the idle wait, a request head, a body, the
+// lingering close): armed at the first read that needs it, so a head that arrives whole
+// arms none, and one that arrives in many pieces arms one, not one per read.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+class connection<Stream, Timers, Handler>::read_phase {
+public:
+  read_phase(Timers& t, time::instant at, io::cancel_token stop) noexcept
+      : t_(&t), at_(at), stop_(stop) {}
+  read_phase(const read_phase&) = delete;
+  // False if the timer heap is full: the read would have no bound. Nothing is armed or
+  // registered with `stop` until the first call.
+  bool arm() noexcept {
+    if (!armed_)
+      armed_.emplace(*t_, at_, stop_);
+    return armed_->dl.active();
+  }
+  // The token for a read; arm() first.
+  io::cancel_token token() noexcept { return armed_->src.token(); }
+  // Starts the next phase (one object serves the idle wait and then the head, which
+  // keeps the coroutine frame small).
+  void restart(time::instant at) noexcept {
+    armed_.reset();
+    at_ = at;
+  }
+
+private:
+  struct armed {
+    armed(Timers& t, time::instant at, io::cancel_token stop) noexcept
+        : src(stop), dl(t, src.source(), at) {}
+    io::linked_cancel_source src;
+    typename Timers::deadline dl;
+  };
+  Timers* t_;
+  time::instant at_;
+  io::cancel_token stop_;
+  std::optional<armed> armed_;
+};
+
+// The request body, pulled by a streaming handler. Each piece is borrowed from the
+// connection buffer until the next read(); an empty piece means the body ended (then
+// trailers() holds a chunked body's trailer fields). An error ends the body for good:
+// timed_out (408 is answered if the response has not started), invalid_argument
+// (malformed framing, 400/413/431), connection_reset (the peer went away).
+template <io::byte_stream Stream, io::timer_service Timers, class Handler>
+class connection<Stream, Timers, Handler>::body_reader {
+public:
+  vtr::task<io::result<std::span<const std::byte>>> read() {
+    if (error_)
+      co_return std::unexpected(*error_);
+    compact();
+    if (finished_)
+      co_return std::span<const std::byte>{};
+    if (!continued_) {
+      continued_ = true;
+      // 100-continue only once the handler wants the body, and only if the client is
+      // still waiting for it (nothing beyond the head has arrived).
+      if (head_->expect_continue && in_->size() == h_) {
+        if (!co_await c_->send_raw("HTTP/1.1 100 Continue\r\n\r\n"))
+          co_return fail(io::error::connection_reset, 0, "");
+      }
+    }
+    auto* base = in_->bytes().data();
+    for (;;) {
+      const std::size_t s = h_ + kept_;
+      if (head_->body == framing::length) {
+        if (remaining_ == 0) {
+          finished_ = true;
+          co_return std::span<const std::byte>{};
+        }
+        if (in_->size() > s) {
+          const std::size_t n =
+              static_cast<std::size_t>(std::min<std::uint64_t>(in_->size() - s, remaining_));
+          remaining_ -= n;
+          received_ += n;
+          raw_ = s + n;
+          co_return std::span<const std::byte>(base + s, n);
+        }
+      } else if (ended_) {
+        // The last chunk and the trailer section are in (compacted behind the head).
+        parse_error e;
+        if (!parse_trailers({reinterpret_cast<const char*>(base) + h_, kept_}, c_->cfg_->limits,
+                            *head_, e))
+          co_return fail(io::error::invalid_argument, e.status, e.reason);
+        finished_ = true;
+        co_return std::span<const std::byte>{};
+      } else if (in_->size() > s) {
+        auto res =
+            dec_.feed({reinterpret_cast<char*>(base) + s, in_->size() - s}, c_->cfg_->limits);
+        if (res.failed)
+          co_return fail(io::error::invalid_argument, dec_.error().status, dec_.error().reason);
+        raw_ = s + res.consumed;
+        if (res.trailer_size) {
+          pend_from_ = s + res.trailer_from;
+          pend_len_ = res.trailer_size;
+        }
+        ended_ = res.done;
+        if (res.produced) {
+          received_ += res.produced;
+          co_return std::span<const std::byte>(base + s, res.produced);
+        }
+        compact();
+        continue; // ended, or the input was a partial line: decide again
+      }
+      if (in_->tailroom() == 0)
+        co_return fail(io::error::invalid_argument, 431, "chunk line or trailers too large");
+      const auto r = co_await c_->read_more(*in_, phase_, stop_);
+      base = in_->bytes().data();
+      if (r == read_result::timeout) {
+        ++c_->stats_->timeouts;
+        co_return fail(io::error::timed_out, 408, "request body timeout");
+      }
+      if (r != read_result::data)
+        co_return fail(io::error::connection_reset, 0, "");
+    }
+  }
+  [[nodiscard]] bool done() const noexcept { return finished_; }
+  [[nodiscard]] std::uint64_t received() const noexcept { return received_; }
+  [[nodiscard]] std::span<const field> trailers() const noexcept { return head_->trailers(); }
+
+private:
+  friend class connection;
+  body_reader(connection* c, vtr::lease* in, std::size_t head_size, request_head* head,
+              time::instant deadline, io::cancel_token stop) noexcept
+      : c_(c), in_(in), head_(head), h_(head_size), raw_(head_size), phase_(*c->t_, deadline, stop),
+        stop_(stop), remaining_(head->body == framing::length ? head->content_length : 0),
+        finished_(head->body == framing::none) {}
+
+  io::result<std::span<const std::byte>> fail(io::error e, std::uint16_t status,
+                                              const char* why) noexcept {
+    error_ = e;
+    status_ = status;
+    why_ = why;
+    return std::unexpected(e);
+  }
+  // Drops the piece handed out last: kept trailer bytes move down behind the head, the
+  // unprocessed rest behind them.
+  void compact() noexcept {
+    auto* base = in_->bytes().data();
+    std::size_t dst = h_ + kept_;
+    if (pend_len_) {
+      std::memmove(base + dst, base + pend_from_, pend_len_);
+      kept_ += pend_len_;
+      dst += pend_len_;
+      pend_len_ = 0;
+    }
+    const std::size_t rest = in_->size() - raw_;
+    if (dst != raw_)
+      std::memmove(base + dst, base + raw_, rest);
+    in_->trim_back(static_cast<std::uint32_t>(in_->size() - (dst + rest)));
+    raw_ = dst;
+  }
+
+public:
+  [[nodiscard]] vtr::frame_resource* coroutine_frame_resource() const noexcept {
+    return c_->cfg_->frames;
+  }
+
+private:
+  connection* c_;
+  vtr::lease* in_;
+  request_head* head_;
+  std::size_t h_;                            // head size: the head stays at the front
+  std::size_t kept_ = 0;                     // trailer bytes kept behind the head
+  std::size_t raw_;                          // first byte not yet processed
+  std::size_t pend_from_ = 0, pend_len_ = 0; // trailer bytes from the last feed
+  read_phase phase_;                         // the body timeout, for every read of the body
+  io::cancel_token stop_;
+  std::uint64_t remaining_; // Content-Length bytes still to come
+  std::uint64_t received_ = 0;
+  chunked_decoder dec_;
+  std::optional<io::error> error_;
+  std::uint16_t status_ = 0;
+  const char* why_ = "";
+  bool finished_, ended_ = false, continued_ = false;
+};
+
+} // namespace vtr::http
