@@ -241,7 +241,7 @@ struct echo_handler {
     if (rq.path() == "/status100")
       rs.status = 100; // interim: a client would take the next response as this one's
     if (rq.path() == "/status101")
-      rs.status = 101; // no upgrade is implemented
+      rs.status = 101;             // no upgrade is implemented
     if (rq.path() == "/bighead") { // more fields than the head's 512 bytes hold
       static const std::string big(600, 'v');
       rs.add_field("X-Big", big);

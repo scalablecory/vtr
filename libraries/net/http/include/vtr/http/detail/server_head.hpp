@@ -1,7 +1,9 @@
 // The request side of a connection (http::connection's reads, the request head, and the
-// buffered and streamed requests). Part of server.hpp, which includes it after the class:
-// not included on its own.
+// buffered and streamed requests). Part of server.hpp, which includes it after the class;
+// included first, it includes server.hpp.
 #pragma once
+
+#include <vtr/http/server.hpp> // IWYU pragma: keep
 
 namespace vtr::http {
 

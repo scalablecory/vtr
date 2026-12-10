@@ -1,7 +1,9 @@
 // The response side of a connection (http::connection's response_stream, head formatting,
-// sends and graceful close). Part of server.hpp, which includes it after the class: not
-// included on its own.
+// sends and graceful close). Part of server.hpp, which includes it after the class;
+// included first, it includes server.hpp.
 #pragma once
+
+#include <vtr/http/server.hpp> // IWYU pragma: keep
 
 namespace vtr::http {
 

@@ -211,8 +211,8 @@ TEST_CASE("proxy-sim: a field named in Connection is not forwarded") {
   twin t(7);
   (void)t.send_raw("GET /hello HTTP/1.1\r\nHost: a\r\nConnection: close\r\nX-Hop: 1\r\n\r\n");
   CHECK_EQ(t.origin.hop_fields_seen, 1u);
-  const std::string reply = t.send_raw(
-      "GET /hello HTTP/1.1\r\nHost: a\r\nConnection: close, X-Hop\r\nX-Hop: 1\r\n\r\n");
+  const std::string reply =
+      t.send_raw("GET /hello HTTP/1.1\r\nHost: a\r\nConnection: close, X-Hop\r\nX-Hop: 1\r\n\r\n");
   CHECK(reply.starts_with("HTTP/1.1 200 "));
   CHECK_EQ(t.origin.requests, 2u);
   CHECK_EQ(t.origin.hop_fields_seen, 1u);

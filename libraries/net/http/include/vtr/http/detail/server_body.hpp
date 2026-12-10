@@ -1,7 +1,9 @@
 // The request side of a streaming connection (http::connection's read_phase and
-// body_reader). Part of server.hpp, which includes it after the class: not included on
-// its own.
+// body_reader). Part of server.hpp, which includes it after the class; included first, it
+// includes server.hpp, which then finishes this file's definitions.
 #pragma once
+
+#include <vtr/http/server.hpp> // IWYU pragma: keep
 
 namespace vtr::http {
 
