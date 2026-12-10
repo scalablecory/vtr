@@ -75,11 +75,20 @@ vtr::task<completion<std::size_t>> send_owned(S& s, vtr::lease l, cancel_token t
 // Sends every unsent range of a gather table (gather.hpp): through write_gather when the
 // stream has it, looping over partial writes, otherwise range by range through write_all
 // (the option with the last). Status is the bytes sent; the lease comes back with the
-// table advanced past them (on an error, past what was sent before it).
+// table advanced past them (on an error, past what was sent before it). A table with
+// nothing to send is still written once, empty, when the option is not none, so a flush
+// or shutdown with no data happens (as write_all does; M3 review M3N-4).
 template <byte_stream S>
 vtr::task<completion<std::size_t>> write_all_gather(vtr::use_frames f, S& s, vtr::lease l,
                                                     cancel_token t = {},
                                                     write_option o = write_option::none) {
+  if (gather::remaining(l) == 0 && o != write_option::none) {
+    std::byte spare{}; // an empty region to carry the option
+    auto c = co_await write_all(f, s, vtr::lease::borrow({&spare, 1}), t, o);
+    if (!c.status)
+      co_return completion<std::size_t>{std::unexpected(c.status.error()), std::move(l)};
+    co_return completion<std::size_t>{std::size_t{0}, std::move(l)};
+  }
   std::size_t done = 0;
   if constexpr (gather_write_stream<S>) {
     (void)f;

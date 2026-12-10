@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `write_all_gather` with nothing left to send still writes once, empty, when its option
+  is not none, so a flush or shutdown happens (as `write_all` does; M3 review M3N-4).
+  Stream contract cases `gather_shutdown` (a gather larger than a send buffer ending in a
+  shutdown: every byte, then EOF; M3N-6) and `gather_shutdown_empty`.
 - `gather_write_stream` and `vtr/io/gather.hpp`: several ranges, copied or borrowed, in
   one write, the table kept in the lease the write owns; `write_all_gather` sends one on
   any stream (range by range without `write_gather`). The stream contract gains the

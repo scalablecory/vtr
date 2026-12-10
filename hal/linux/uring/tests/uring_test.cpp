@@ -164,6 +164,13 @@ TEST_CASE("uring: TCP stream contract: gather writes of copied and borrowed rang
           "order") {
   CHECK(tcp_case("gather_sends"));
 }
+TEST_CASE("uring: TCP stream contract: gathers ending in a shutdown deliver every byte, then "
+          "EOF") {
+  CHECK(tcp_case("gather_shutdown"));
+}
+TEST_CASE("uring: TCP stream contract: an empty gather with a shutdown still shuts down") {
+  CHECK(tcp_case("gather_shutdown_empty"));
+}
 
 // The datagram contract over UDP, one test case per contract case.
 TEST_CASE("uring: UDP datagram contract: a datagram and its reply to the reported source") {

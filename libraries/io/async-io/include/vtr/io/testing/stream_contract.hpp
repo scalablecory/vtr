@@ -183,6 +183,67 @@ vtr::task<void> gather_sends(F& f, report& r) {
   b.close();
 }
 
+// Reads `total` bytes of the pattern, then EOF.
+template <class F, class S>
+vtr::task<void> bulk_reader_eof(F& f, S& s, std::size_t total, std::uint32_t seed, report& r) {
+  co_await bulk_reader(f, s, total, seed, r);
+  if (!r.ok())
+    co_return;
+  auto eof = co_await s.read(f.buffer());
+  VTR_CONTRACT(r, eof.status.has_value() && *eof.status == 0);
+}
+
+// One gather with flush_and_shutdown_write whose borrowed range is larger than a send
+// buffer, so it is taken in parts: every byte arrives, then EOF (the shutdown goes with
+// the last part, not the first; M3 review M3N-6).
+template <class F, class S>
+vtr::task<void> big_gather_writer(S& s, std::size_t big, std::uint32_t seed, report& r,
+                                  std::span<std::byte> store, vtr::lease g) {
+  const auto pattern = [&](std::size_t at) {
+    return static_cast<std::byte>((seed + at) * 2654435761u >> 24);
+  };
+  std::byte head[3], tail[2];
+  for (std::size_t j = 0; j < 3; ++j)
+    head[j] = pattern(j);
+  for (std::size_t j = 0; j < big; ++j)
+    store[j] = pattern(3 + j);
+  for (std::size_t j = 0; j < 2; ++j)
+    tail[j] = pattern(3 + big + j);
+  VTR_CONTRACT(r, gather::begin(g));
+  VTR_CONTRACT(r, gather::add_copy(g, head));
+  VTR_CONTRACT(r, gather::add_borrowed(g, store.first(big)));
+  VTR_CONTRACT(r, gather::add_copy(g, tail));
+  auto c = co_await write_all_gather(s, std::move(g), {}, write_option::flush_and_shutdown_write);
+  VTR_CONTRACT(r, c.status && *c.status == big + 5);
+}
+
+template <class F>
+vtr::task<void> gather_shutdown(F& f, report& r) {
+  auto [a, b] = co_await f.connect();
+  constexpr std::size_t big = 256 * 1024;
+  static std::byte store[big]; // borrowed until the write completes
+  co_await vtr::when_all(big_gather_writer<F>(a, big, 13, r, store, f.buffer()),
+                         bulk_reader_eof(f, b, big + 5, 13, r));
+  a.close();
+  b.close();
+}
+
+// A gather with nothing to send still carries its option: the shutdown happens (M3 review
+// M3N-4, as write_all does with an empty region).
+template <class F>
+vtr::task<void> gather_shutdown_empty(F& f, report& r) {
+  auto [a, b] = co_await f.connect();
+  auto g = f.buffer();
+  VTR_CONTRACT(r, gather::begin(g));
+  VTR_CONTRACT(r, gather::add_copy(g, {}));
+  auto w = co_await write_all_gather(a, std::move(g), {}, write_option::flush_and_shutdown_write);
+  VTR_CONTRACT(r, w.status && *w.status == 0);
+  auto eof = co_await b.read(f.buffer());
+  VTR_CONTRACT(r, eof.status.has_value() && *eof.status == 0);
+  a.close();
+  b.close();
+}
+
 template <class F>
 vtr::task<void> full_duplex(F& f, report& r) {
   auto [a, b] = co_await f.connect();
@@ -362,7 +423,8 @@ inline constexpr const char* stream_case_names[] = {"transfer",           "bulk"
                                                     "eof_and_half_close", "cancel_pending_read",
                                                     "precanceled",        "peer_close_gives_eof",
                                                     "write_options",      "shutdown_alone",
-                                                    "owned_shutdown",     "gather_sends"};
+                                                    "owned_shutdown",     "gather_sends",
+                                                    "gather_shutdown",    "gather_shutdown_empty"};
 
 template <class F>
 report run_stream_case(F& f, std::string_view name) {
@@ -384,6 +446,8 @@ report run_stream_case(F& f, std::string_view name) {
       {"shutdown_alone", &shutdown_alone<F>},
       {"owned_shutdown", &owned_shutdown<F>},
       {"gather_sends", &gather_sends<F>},
+      {"gather_shutdown", &gather_shutdown<F>},
+      {"gather_shutdown_empty", &gather_shutdown_empty<F>},
   };
   static_assert(std::size(cases) == std::size(stream_case_names));
   report r;

@@ -89,7 +89,9 @@ concept owned_write_stream =
 //    its unsent ranges, in order, at least one byte unless it fails (a partial write, as
 //    write() may make). Status is the bytes taken; the lease comes back with the table
 //    unchanged (the caller advances it). The option applies when all of it is taken.
-//    Borrowed ranges must stay valid until the write completes.
+//    Borrowed ranges must stay valid until the write completes. A table with nothing
+//    left to send is not passed here: io::write_all_gather carries its option with an
+//    empty write() instead.
 template <class S>
 concept gather_write_stream =
     byte_stream<S> && requires(S& s, vtr::lease l, cancel_token t, write_option o) {
