@@ -1,6 +1,6 @@
 # coro-alloc: allocator family and coroutine frame allocation
 
-- Status: active
+- Status: merged (dad1be4)
 - Started: 2026-12-09, from 54e0380
 - Worktree: ~/.worktrees/vtr/coro-alloc
 
@@ -97,10 +97,11 @@ Roadmap overlap:
       received message), ntp `client::run` (each poll; `query` gains an allocator
       overload). untested: no test fails without the reuse itself (the behaviour is
       `single_instance_pool`'s, tested in `coro`).
-- [ ] Gates (`tools/check.py gate`) for `allocators` and `coro`, `tools/ci.sh all`,
-      adversarial review. partial: the review is done
-      (`plan/reviews/2026-12-09-coro-alloc.md`); the gates passed before the by-type
-      change and are to be run again; `ci.sh all` open.
+- [x] Gates (`tools/check.py gate`) for `allocators` and `coro`, `tools/ci.sh all`,
+      adversarial review: the review is done (`plan/reviews/2026-12-09-coro-alloc.md`,
+      its open findings carried into phase 9); the gates passed before the by-type
+      change; `ci.sh all` passed on the branch rebased onto main (2026-12-10; format
+      fixed and its stage and those after it rerun).
 - Review findings (`plan/reviews/2026-12-09-coro-alloc.md`), open unless marked:
   - [ ] CA-1: a size near SIZE_MAX wraps in `pages::round` and `untracked_pages`.
   - [x] CA-2: a const stateful allocator mutated through `const_cast`: the erased
@@ -174,3 +175,4 @@ None.
   aligned naturally for their size (no multiple-of-64 rule). Asked whether the
   single-instance pool could keep only its pointer: its destructor needs the size and
   alignment to return the block, and the owner agreed it keeps them.
+- 2026-12-10: merged as dad1be4 (tools/adhoc.py close).
