@@ -8,7 +8,15 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
-## Phase 8 (from 2026-12-09)
+## Phase 8 and M3 (2026-12-09)
+
+- M3 declared by Claude after `tools/ci.sh all` passed: the M3 definition written in
+  plan/milestones.md; the final review run as three fresh sessions (networking,
+  architecture, time and numerics, `plan/reviews/2026-12-09-m3-*.md`), its confirmed
+  bugs fixed with failing-first tests and mutations (among them a FIN probe never resent,
+  1xx final statuses, the proxy's connect deadline, virtio notify offsets past queue 7,
+  the GPSDO feed-forward learning at a constant temperature), the rest carried to phase
+  9; phase 8 done and phase 9 next.
 
 - Phase 8 started (the owner's 2026-12-09 delegation: execute through M5). The second
   architecture: `devicetree`, `hal/aarch64`, `platforms/aarch64-uefi`, the shared UEFI
@@ -203,3 +211,7 @@ Moved from `PLAN.md`'s status table on 2026-12-09:
   decisions 0025 to 0030 accepted; client examples, SNTP, multicore, core caches,
   comparisons harnessed, the adversarial review run and its findings fixed or carried to
   phase 8; M1-path libraries released at preview 0.4.0).
+- Phase 8: done; M3 declared 2026-12-09 by Claude (AArch64 runs the M1 app, decision
+  0036; NEON scans; multicore with a queue pair per core on both architectures, decision
+  0037; the Cortex-M33 constrained profile, decision 0038; typed addresses and DMA
+  domains, decision 0039; the final review's open findings carried to phase 9).

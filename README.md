@@ -5,9 +5,10 @@ A from-scratch C++23 ecosystem of independently shippable, coroutine-native syst
 composed into a self-contained application image that boots directly on a VM or on physical
 hardware, with no guest operating system.
 
-> **Status: preview.** Milestones M1, M1b, M1c (M1, hardened) and M2 (multicore, the HTTP
-> client, SNTP, standalone releases) are declared; libraries on the M1 path are preview
-> 0.4.0. Phase 8 (M3: a second architecture and a constrained profile) is next. No API is final, nothing is
+> **Status: preview.** Milestones M1, M1b, M1c (M1, hardened), M2 (multicore, the HTTP
+> client, SNTP, standalone releases) and M3 (AArch64, native multicore, a Cortex-M33
+> constrained profile) are declared; libraries on the M1 path are preview 0.4.0. Phase 9
+> (protocol completeness) is next. No API is final, nothing is
 > released or licensed yet, and no platform support is claimed beyond the tested ones. See [PLAN.md](PLAN.md) for status.
 
 ## The idea

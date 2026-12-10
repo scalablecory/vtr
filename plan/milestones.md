@@ -33,7 +33,30 @@ Out of scope for M1: IPv6, TLS, DNS-SD service advertisement, multicore, a secon
 architecture, HTTP client, storage, advanced io_uring features beyond what the three
 compositions need.
 
-## M2 definition
+## M3 definition
+
+Portable and constrained ([phase 8](done/phase-08-second-arch-m3.md)). M3 is reached
+when all of these hold:
+
+1. **A second architecture.** The M1 application builds from the same source for
+   AArch64 UEFI and passes its QEMU test there (`m1_uefi` under `qemu-aarch64`), with
+   the portable libraries unmodified between architectures (decision 0036).
+2. **Native multicore.** A queue pair per core runs on both no-OS architectures
+   (`mq_echo_uefi`, decision 0037), additive to the single-core profile.
+3. **A constrained profile.** A no-heap, no-OS coroutine application with bounded frame
+   storage runs on an emulated Cortex-M33 (`mps2-an505`; decision 0038), and every
+   portable library links for 32-bit Arm.
+4. **Implemented means [rules.md](rules.md#what-implemented-means)**, and the
+   `adversarial-review` skill has been run in fresh sessions over what the phase added
+   (networking, architecture, time and numerics); its findings are fixed with
+   failing-first tests or carried to the next phase.
+5. **Declared by Claude** (the owner's direction of 2026-12-08), after `tools/ci.sh all`.
+
+Declared by Claude on 2026-12-09, after the three M3 reviews' findings were fixed or
+carried and `tools/ci.sh all` passed. Carried to phase 9, not part of M3: the review
+findings listed there (among them no cross-core wakeup on the no-OS platforms, M3A-6,
+and the NEON scans not yet run on Arm hardware, M3N-12). No release accompanies M3: the
+libraries stay at preview 0.4.0 until the next release milestone.
 
 Scale and standalone releases ([phase 7](done/phase-07-multicore-m2.md)). M2 is reached when
 all of these hold:

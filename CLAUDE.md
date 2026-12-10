@@ -4,10 +4,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current state
 
-M2 is declared (2026-12-09; phases 0 to 7 done; the M1-path libraries are preview 0.4.0,
-and the 24-hour soak is deferred indefinitely). Phase 8 (M3: `plan/phase-08-second-arch-m3.md`)
-is next; its first items are the findings and quiet-machine measurements carried from
-phase 7. Open review findings go back into the
+M3 is declared (2026-12-09; phases 0 to 8 done; the M1-path libraries are preview 0.4.0,
+and the 24-hour soak is deferred indefinitely). Phase 9 (protocol completeness:
+`plan/phase-09-protocol-completeness.md`) is next; it carries the M3 reviews' open
+findings. Open review findings go back into the
 next phase's plan, and Claude declares milestones (the owner's direction, 2026-12-08).
 Physical hardware is the last phase (15), started only when everything else is complete.
 Until then, devices and boards are stood up on QEMU or against register models (phase
