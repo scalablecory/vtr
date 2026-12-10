@@ -140,10 +140,12 @@ set per profile, the same in every translation unit of an image.
 
 ## Consequences
 - Frames from the default pool cost one free-list pop and push on the owning CPU, no
-  atomic instruction; frames freed on another CPU cost one compare-and-swap.
+  atomic instruction on that path; frames freed on another CPU cost one compare-and-swap.
+  The concurrent system page heap under the pool, and on multi-CPU builds the remote-free
+  check, still put atomic instructions into the image (review CA-4, CA-11).
 - Natural alignment costs memory between 64 and 128 bytes and in a few classes below 256
   (a 65-byte frame takes 128); a frame allocator must align its blocks naturally (the
-  fixed pools align every block to 64 and need block sizes that are multiples of 64).
+  fixed pools align each block naturally for their block size).
 - A composition that gives a library a non-default frame allocator names its type in the
   library's template arguments (the web app's mDNS responder takes `frame_pools`).
 - Memory a CPU's pool took is kept by that pool for reuse (never returned to pages);

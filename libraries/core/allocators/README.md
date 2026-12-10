@@ -55,7 +55,9 @@ Coroutine frames take any of these (`coro`), the allocator's type a template arg
 the default pool by default. Allocators are passed by type, never erased: the family's
 only type erasure is the pmr adapter. `held_allocator<A>` keeps one in a class (a pointer,
 or nothing for a stateless A), and `single_instance_over<A>` is a single-instance pool
-over a stateless A held as itself or a stateful one by reference.
+over a stateless A held as itself or a stateful one by reference (`allocator_ref`). The
+standard and pmr adapters store their A by value: pass a stateful allocator to them as
+`allocator_ref<A>`.
 
 Examples: `examples/allocators_example.cpp`. Hosted provider: `allocators-hosted`
 (`mmap_provider`). Native provider: the UEFI platforms. Simulated provider with fault
@@ -78,7 +80,8 @@ undefined (the page heap asserts its range).
   ABA), or tagged heads (the page heap).
 - `default_pool`: each CPU's state is touched only by that CPU except its inbox. A
   freestanding image builds with `VTR_ALLOC_MAX_CPUS` (the toolchain sets it; 1, the
-  default, compiles no atomic instruction into the pool) and defines `vtr_cpu_index()`
+  default, compiles no atomic instruction into the pool's own code, though the image
+  still has the concurrent system page heap's) and defines `vtr_cpu_index()`
   when it is above 1. Hosted, a thread's state is abandoned at its exit and adopted by
   the next thread, with whatever was freed to it meanwhile.
 - `bucket_pool`, `single_instance_pool`, `span_arena`, `arena<S, local>` and the heaps
@@ -103,9 +106,16 @@ undefined (the page heap asserts its range).
 - **Single-owner types are not thread-safe**: a heap, a `bucket_pool`, a
   `single_instance_pool` or a local arena used from two threads, or from an interrupt
   handler, corrupts it.
+- **The default pool is not interrupt-safe.** It is thread-safe across CPUs, but each
+  CPU's state is unsynchronized: an interrupt handler that allocates or frees from it
+  (a coroutine frame included) while the code it interrupted is inside the pool on the
+  same CPU corrupts the free lists. Nothing allocates in an interrupt handler today.
 - **Pool memory is never returned to pages.** A CPU's free lists keep what they held at
   their peak, and a hosted thread's state outlives the thread (it is adopted by the
-  next). Bound the peak, or use an arena whose destructor returns everything.
+  next). Blocks freed to an exited thread's state after it exited wait in its inbox until
+  another thread adopts it: in a process whose thread count shrinks and never grows
+  again, they are held to the end. Bound the peak, or use an arena whose destructor
+  returns everything.
 - **Page runs are never split or merged**, and untracked pages are never freed: a
   workload that frees many runs of one size and then asks for another grows the heap.
 - **A concurrent arena's install race can retire a chunk** with its tail unused

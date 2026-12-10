@@ -36,10 +36,12 @@ Footprint gate: `cm_constrained_footprint`
 ## Ownership, interrupts, allocation
 
 - Nothing allocates after reset except coroutine frames, which come from the default
-  pool (one CPU: no atomic instruction) over the page region, in 16 KiB arena chunks
+  pool (one CPU: no atomic instruction in the pool itself; the system page heap under it
+  is the concurrent one) over the page region, in 16 KiB arena chunks
   (`VTR_ALLOC_CPU_CHUNK_BYTES`). When the region is used up the next frame panics with
-  "coroutine frame allocation failed". `default_frames()` reports allocations, the
-  frames in use and the largest frame asked for, so a composition can size the region.
+  "coroutine frame allocation failed". `default_frames()` reports the default pool's
+  counters: blocks allocated, those too large for a bucket ("fallbacks"), blocks in use,
+  and the largest bucket carved or large request, so a composition can size the region.
 - Interrupts run on the main stack, which has a hardware limit (MSPLIM). An overflow is
   a UsageFault reported from a fault stack of its own.
 - `finish` exits QEMU through semihosting: status 33 for success, 35 for failure, as on

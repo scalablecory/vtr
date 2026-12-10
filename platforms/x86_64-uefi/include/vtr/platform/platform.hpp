@@ -81,7 +81,9 @@ memory_provider& memory() noexcept;
 extern const std::size_t heap_bytes;
 // The running core's default-pool counters (alloc::default_pool::stats()): frames and
 // other blocks allocated, those too large for a bucket (sent to pages: "fallbacks"), in
-// use (allocated less freed on this core), and the largest block taken, in bytes.
+// use (allocated less freed on this core: a block freed on another core counts as freed
+// there), and the largest block taken, in bytes. Every default-pool block counts, not
+// only frames.
 struct frame_counters {
   std::size_t allocations = 0, fallbacks = 0, in_use = 0, largest = 0;
 };

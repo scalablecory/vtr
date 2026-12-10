@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
+#include <malloc.h>
 #include <map>
 #include <memory>
 #include <memory_resource>
@@ -773,6 +774,20 @@ TEST_CASE("family: pmr adapter serves pmr containers and any alignment") {
   CHECK(!r.is_equal(other));
 }
 
+namespace {
+// A standard Allocator that is not std::allocator (from_std's generic path).
+template <class T>
+struct plain_allocator {
+  using value_type = T;
+  plain_allocator() = default;
+  template <class U>
+  plain_allocator(const plain_allocator<U>&) noexcept {} // NOLINT(google-explicit-constructor)
+  T* allocate(std::size_t n) { return std::allocator<T>{}.allocate(n); }
+  void deallocate(T* p, std::size_t n) noexcept { std::allocator<T>{}.deallocate(p, n); }
+  friend bool operator==(plain_allocator, plain_allocator) noexcept { return true; }
+};
+} // namespace
+
 TEST_CASE("family: standard and pmr allocators as allocators of the family") {
   from_std<std::allocator<int>> s;
   void* p = s.allocate(33);
@@ -787,11 +802,33 @@ TEST_CASE("family: standard and pmr allocators as allocators of the family") {
   arena<from_pmr, local> a(from_pmr{std::pmr::new_delete_resource()});
   CHECK(a.allocate(10) != nullptr);
   for (std::size_t align : {32u, 64u, 256u, 8192u}) {
-    void* w = s.allocate(100, align); // over-allocated, the original pointer kept
+    void* w = s.allocate(100, align); // std::allocator: asked for the alignment
     REQUIRE(w);
     CHECK(aligned_to(w, align));
     fill(w, 100, 9);
     s.deallocate(w, 100, align);
+  }
+  from_std<plain_allocator<int>> g; // any other: over-allocated, the original pointer kept
+  for (std::size_t align : {std::size_t{natural}, std::size_t{32}, std::size_t{64},
+                            std::size_t{256}, std::size_t{8192}}) {
+    void* w = g.allocate(100, align);
+    REQUIRE(w);
+    CHECK(aligned_to(w, align == natural ? 64 : align));
+    fill(w, 100, 9);
+    g.deallocate(w, 100, align);
+  }
+}
+
+// CA-9: from_std<std::allocator> asks for the size and alignment, nothing over: a 100-byte
+// natural (64-aligned) block held 176 bytes when it was over-allocated by the alignment.
+TEST_CASE("family: from_std over std::allocator does not over-allocate") {
+  from_std<std::allocator<int>> s;
+  for (std::size_t n : {17u, 100u, 1000u}) {
+    void* p = s.allocate(n);
+    REQUIRE(p);
+    CHECK(aligned_to(p, natural_alignment(n)));
+    CHECK(malloc_usable_size(p) < n + 48);
+    s.deallocate(p, n);
   }
 }
 

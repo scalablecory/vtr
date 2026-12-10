@@ -44,11 +44,11 @@ Every conventional region above 1 MiB, up to `memory_regions_max` (32,
 the largest kept), goes to `platform::memory()`, a `region_provider` that compositions
 carve pools and DMA memory from, largest region first; nothing spans two regions. Its
 first allocation is the free-list heap, `heap_bytes` long: 16 MiB unless the composition
-defines `vtr::platform::heap_bytes` itself (the web app takes 2 MiB). Coroutine frames that no library resource takes (`vtr_frame_allocate`) come
-from fixed blocks in four size classes (256 B to 16 KiB, 232 blocks, in `.bss`), O(1);
-only a frame that fits no free block goes to the first-fit heap, counted
-(`default_frames()`, `platform_frames` in the web app's `/stats`). Exhaustion of both
-panics. DMA is identity
+defines `vtr::platform::heap_bytes` itself (the web app takes 2 MiB). Coroutine frames given
+no allocator come from the default pool (decision 0040) over the system pages, which the
+runtime installs from the memory map; `default_frames()` reports that pool's counters on
+the running core (`platform_frames` in the web app's `/stats`: every default-pool block,
+"fallbacks" being those too large for a bucket). Exhaustion panics. DMA is identity
 mapped and assumed cache-coherent (true for x86-64 with virtio under QEMU; recorded for
 the hardware phases). Exceptions print the vector and registers, then panic: the runtime's
 `vtr_panic_handler` prints the message and `finish(1)` exits QEMU with status 35.

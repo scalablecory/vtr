@@ -13,6 +13,8 @@
 // A standard Allocator aligns only to its value type, so from_std serves alignments above
 // 16 by over-allocating by the alignment and storing the original pointer in the word
 // before the aligned one; the size given back on deallocation is the same arithmetic.
+// std::allocator itself is asked for the exact size and alignment (aligned operator new,
+// hosted), with no over-allocation.
 // Allocation failure in a standard Allocator, which has no error return, panics (the
 // project builds without exceptions).
 #pragma once
@@ -32,8 +34,9 @@
 
 namespace vtr::alloc {
 
-// A stateless A is default constructed; a stateful one is held by reference
-// (allocator_ref<A>), and the referenced allocator must outlive every container using it.
+// A is stored by value: a stateless A is default constructed; a stateful allocator is
+// passed as allocator_ref<A> (a non-copyable one does not compile as A itself, a copyable
+// one would be copied), and the referenced allocator must outlive every container using it.
 template <class T, allocator A = default_pool>
 class std_allocator {
 public:
@@ -93,9 +96,15 @@ class from_std {
 public:
   explicit from_std(const Alloc& a = Alloc()) noexcept : a_(a) {}
   void* allocate(std::size_t n, std::size_t align = natural) noexcept {
-    if (!valid_alignment(align) || n > SIZE_MAX / 4 || align > SIZE_MAX / 4)
+    if (!valid_alignment(align) || n > max_request || align > max_request)
       return nullptr;
     const std::size_t a = resolve_alignment(n, align);
+#if __STDC_HOSTED__
+    // std::allocator serves any alignment (aligned operator new, which is what it calls
+    // for an over-aligned type): ask for exactly n bytes at a, nothing over (CA-9).
+    if constexpr (is_std_allocator)
+      return ::operator new(n == 0 ? 1 : n, std::align_val_t{a}, std::nothrow);
+#endif
     if (a <= alignment)
       return traits::allocate(a_, count(n)); // NOLINT: no exceptions in this project
     auto* raw = reinterpret_cast<std::byte*>(traits::allocate(a_, count(n + a))); // NOLINT
@@ -111,6 +120,10 @@ public:
     if (!p)
       return;
     const std::size_t a = resolve_alignment(n, align);
+#if __STDC_HOSTED__
+    if constexpr (is_std_allocator)
+      return ::operator delete(p, n == 0 ? 1 : n, std::align_val_t{a});
+#endif
     if (a <= alignment)
       return traits::deallocate(a_, static_cast<unit*>(p), count(n));
     std::byte* raw;
@@ -119,13 +132,19 @@ public:
   }
 
 private:
+  template <class>
+  static constexpr bool std_allocator_v = false;
+  template <class T>
+  static constexpr bool std_allocator_v<std::allocator<T>> = true;
+  static constexpr bool is_std_allocator = std_allocator_v<Alloc>;
+
   static std::size_t count(std::size_t n) noexcept { return n == 0 ? 1 : (n - 1) / alignment + 1; }
   [[no_unique_address]] units a_;
 };
 
 #if __STDC_HOSTED__
-// An allocator of the family as a pmr memory resource. A stateless A needs no argument;
-// a stateful one is held by reference.
+// An allocator of the family as a pmr memory resource. A is stored by value: a stateless
+// A needs no argument; a stateful allocator is passed as allocator_ref<A>.
 template <allocator A = default_pool>
 class memory_resource_adapter final : public std::pmr::memory_resource {
 public:

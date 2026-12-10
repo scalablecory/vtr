@@ -71,14 +71,15 @@
       "family: a size near SIZE_MAX fails at every allocator"); CA-3 mismatched `VTR_ALLOC_*` macros between
       translation units link silently; CA-4 single-core UEFI and Cortex-M images carry
       the multi-core path and its atomics (pay-for-use); CA-5 a secondary core out of
-      pages panics instead of not being started; CA-6 the default pool is not
-      interrupt-safe and the hazards do not say so; CA-7 an abandoned hosted per-thread
-      state keeps what is freed to it until adopted; CA-8 (done 2026-12-10: the page
+      pages panics instead of not being started; CA-6 and CA-7 (done
+      2026-12-10: the interrupt-safety and abandoned-inbox hazards in the README); CA-8 (done 2026-12-10: the page
       heap's A-B-A, small default-pool frames, and each loop's frame reuse in http, dhcp,
-      mdns and ntp, every mutant killed); CA-9 `from_std` over-allocates natural-alignment requests over
-      16 bytes; CA-10 UEFI frames compute the bucket at run time; CA-11 to CA-14
-      documentation (no-atomics claims, platform frame counters, adapters "by
-      reference", decision 0018's retired hooks). Also: `core-cache` and the
+      mdns and ntp, every mutant killed); CA-9 (done 2026-12-10:
+      `from_std<std::allocator>` asks for the exact size and alignment, "family: from_std
+      over std::allocator does not over-allocate"); CA-10 UEFI frames compute the bucket
+      at run time; CA-11 to CA-14 (done 2026-12-10: the no-atomics claims, the platform
+      frame counters and the x86-64 README's retired hooks, the adapters' by-value A,
+      decision 0018's status note). Also: `core-cache` and the
       default pool's per-CPU state are two answers to per-core caches with remote frees
       (the owner decides whether one replaces the other); `a64_dma_qemu` timed out once
       at 175 s under load (not reproduced in 25 runs).

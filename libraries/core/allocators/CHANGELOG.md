@@ -14,8 +14,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   allocation at a time); the standard
   and pmr adapters; `held_allocator`, `single_instance_over`.
 - The span bump arena is renamed `span_arena` (breaking).
+- Sizes and alignments above `max_request` (SIZE_MAX / 4) fail at every allocator; a
+  size near SIZE_MAX no longer rounds to a zero-byte block in `pages` (review CA-1).
+- `from_std<std::allocator<T>>` asks for the exact size and alignment (CA-9).
 - Known hazards (README):
   - Single-owner types are not thread-safe.
+  - The default pool is not interrupt-safe.
   - Pool memory is never returned to pages.
   - Page runs are never split or merged.
   - A concurrent arena's install race can retire a chunk.
