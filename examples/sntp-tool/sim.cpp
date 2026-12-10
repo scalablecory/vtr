@@ -122,7 +122,8 @@ TEST_CASE("sntp-sim: a path 10 ms slower from the server shifts the offset by 5 
 }
 
 // The server's clock steps back 2 s between two queries: the second still gets an answer
-// (the rate table must not take the client for a flood) with the new offset.
+// with the new offset. With 16 s between queries the rate table admits it with or without
+// its step-back reset (M3 review M3N-9); ntp_test covers the reset.
 TEST_CASE("sntp-sim: a server stepping backwards keeps answering with its new time") {
   twin t(3);
   const auto r = run(t, 3, 0, ntp::duration::seconds(-2));

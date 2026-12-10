@@ -233,9 +233,11 @@ TEST_CASE("multicore-sim: the protocol holds under loss, duplication and reorder
   }
 }
 
-// Doorbell waits that fail at once: each pump backs off 1 ms per failure (counted) and the
-// cores still stop and count right, rather than spinning or losing a message. The load
-// ends within a few virtual milliseconds, so a core may take its stop with failures left.
+// Doorbell waits that fail at once: each failure is counted and the cores still stop and
+// count right, without losing a message. The load ends within a few virtual
+// milliseconds, so a core may take its stop with failures left. With three failures per
+// core this case cannot tell the 1 ms backoff from a spin (M3 review M3N-10): removing
+// the backoff passes too.
 TEST_CASE("multicore-sim: failing doorbell waits are counted and survived") {
   const auto o = run(2, {}, 2, 2, 2, 3, 3);
   report("failing bells", o);

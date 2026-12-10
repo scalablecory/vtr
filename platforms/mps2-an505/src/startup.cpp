@@ -64,9 +64,9 @@ extern "C" [[gnu::section(".vectors"), gnu::used]] constinit const vtr_vector_ta
 namespace {
 [[noreturn]] void reset() noexcept {
   vtr::platform::cpu::irq_disable();
-  // .data from its load address in the code memory, .bss cleared: plain loops, as memcpy
-  // and memset may not run before this (they are ordinary code in .text, but this keeps
-  // reset independent of them).
+  // .data from its load address in the code memory, .bss cleared. The compiler may turn
+  // these loops into memcpy and memset calls; that is safe because both are ordinary code
+  // in .text that use no data, not because the loops avoid them.
   for (std::uint32_t *s = __data_load, *d = __data_start; d < __data_end;)
     *d++ = *s++;
   for (std::uint32_t* d = __bss_start; d < __bss_end;)

@@ -87,7 +87,10 @@ before phase 14, so QEMU (KVM on x86-64, TCG on AArch64) is the test bed.
 
 ## Consequences
 - A multicore composition is a set of single-core ones, one per core, plus whatever
-  cross-core channels it chooses; nothing in the libraries changes.
+  cross-core channels it chooses; nothing in the libraries changes. On the no-OS
+  platforms a channel has no doorbell yet: they raise no interrupt on another core (no
+  IPI or SGI), so a cross-core wait polls (`mq_echo` checks a shared flag every 20 ms;
+  M3 review M3A-6, carried).
 - Hardware assumptions recorded, not tested before phase 14/15: the TSC is synchronized
   across cores (KVM keeps it so; the clock reads it on every core); MTRRs and the PAT are
   as the firmware left them on each core (the PAT is copied from the boot core; MTRRs
