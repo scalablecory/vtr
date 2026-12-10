@@ -624,8 +624,11 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
   probes_unanswered_ = 0;
   // Window update (RFC 9293 3.10.7.4).
   if (snd_wl1_ < s.sequence || (snd_wl1_ == s.sequence && snd_wl2_ <= a)) {
-    // Reopened with a probe unacknowledged: the probe byte goes again with what follows it.
-    if (snd_wnd_ == 0 && seg_wnd > 0 && snd_una_ < data_end())
+    // Reopened with a probe unacknowledged: the probe byte goes again with what follows it,
+    // and a FIN sent as the probe goes again under the RTO (no timer guards it otherwise:
+    // a lost one left the connection in FIN-WAIT-1 for good; M3 review M3N-1).
+    if (snd_wnd_ == 0 && seg_wnd > 0 && snd_nxt_ > snd_una_ &&
+        (snd_una_ < data_end() || (fin_sent_ && snd_una_ == data_end())))
       snd_nxt_ = snd_una_;
     snd_wnd_ = seg_wnd;
     max_snd_wnd_ = std::max(max_snd_wnd_, snd_wnd_);

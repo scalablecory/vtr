@@ -2676,6 +2676,53 @@ TEST_CASE("tcp: a FIN probe answered with the window still closed is resent at t
   CHECK((fin->seg.flags & tcp::flag::fin) != 0);
 }
 
+// M3 review M3N-1: a FIN probe lost on the way, then a window update opening the window,
+// left the FIN outstanding with no RTO and no persist timer: FIN-WAIT-1 for good.
+TEST_CASE("tcp: a lost FIN probe is resent when the window opens") {
+  zero_window_sender z(1000);
+  z.c.shutdown_write();
+  REQUIRE(!z.c.next_output(z.now).has_value());
+  const instant t = z.c.next_deadline();
+  REQUIRE(t != instant::max());
+  z.now = t;
+  z.c.on_timer(t);
+  const auto lost = z.c.next_output(z.now); // the FIN probe, dropped on the wire
+  REQUIRE(lost.has_value());
+  REQUIRE((lost->seg.flags & tcp::flag::fin) != 0);
+  z.peer_ack(4000); // a window update: ACK = SND.UNA, the window open
+  auto fin = z.c.next_output(z.now);
+  if (!fin) { // at the latest when a timer expires
+    const instant d = z.c.next_deadline();
+    REQUIRE(d != instant::max());
+    z.now = d;
+    z.c.on_timer(d);
+    fin = z.c.next_output(z.now);
+  }
+  REQUIRE(fin.has_value());
+  CHECK((fin->seg.flags & tcp::flag::fin) != 0);
+  z.acked += 1;
+  z.peer_ack(4000);
+  CHECK(z.c.current() == tcp::state::fin_wait_2);
+}
+
+// M3 review M3N-13: a FIN probe the host could not send (no transmit buffer) goes again.
+TEST_CASE("tcp: a FIN probe the host could not send goes again") {
+  zero_window_sender z(1000);
+  z.c.shutdown_write();
+  REQUIRE(!z.c.next_output(z.now).has_value());
+  const instant t = z.c.next_deadline();
+  REQUIRE(t != instant::max());
+  z.now = t;
+  z.c.on_timer(t);
+  const auto refused = z.c.next_output(z.now);
+  REQUIRE(refused.has_value());
+  REQUIRE((refused->seg.flags & tcp::flag::fin) != 0);
+  z.c.not_sent(*refused);
+  const auto again = z.c.next_output(z.now); // at once, not at the next persist expiry
+  REQUIRE(again.has_value());
+  CHECK((again->seg.flags & tcp::flag::fin) != 0);
+}
+
 namespace {
 // A passive connection with a 2000-byte receive ring that the peer has filled: our
 // window is zero. Returns the peer's next sequence number.

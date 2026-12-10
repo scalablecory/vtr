@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A FIN sent as the zero-window probe and lost goes again when a window update opens the
+  window; it was left outstanding with no timer, in FIN-WAIT-1 for good (M3 review
+  M3N-1). A FIN probe the host could not send is now tested to go again (M3N-13).
 - Builds for 32-bit targets: one `std::min` mixed `size_t` with a `uint32_t` expression,
   which differ on arm-none-eabi (decision 0038's link probe).
 - A push is spent once SND.NXT passes the data written before it, by whatever path (a
