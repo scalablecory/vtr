@@ -77,8 +77,10 @@
       heap's A-B-A, small default-pool frames, and each loop's frame reuse in http, dhcp,
       mdns and ntp, every mutant killed); CA-9 (done 2026-12-10:
       `from_std<std::allocator>` asks for the exact size and alignment, "family: from_std
-      over std::allocator does not over-allocate"); CA-10 UEFI frames compute the bucket
-      at run time; CA-11 to CA-14 (done 2026-12-10: the no-atomics claims, the platform
+      over std::allocator does not over-allocate"); CA-10 (done 2026-12-10: the frame
+      operators, the default pool's allocate and deallocate and the bucket index always
+      inlined, so the bucket is a constant in each coroutine; `m1_footprint_uefi` forbids
+      the out-of-line symbols; the image's text 4 KiB smaller); CA-11 to CA-14 (done 2026-12-10: the no-atomics claims, the platform
       frame counters and the x86-64 README's retired hooks, the adapters' by-value A,
       decision 0018's status note). Also: `core-cache` and the
       default pool's per-CPU state are two answers to per-core caches with remote frees

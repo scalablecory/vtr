@@ -66,8 +66,10 @@ inline constexpr std::size_t max_bytes = 32768;
 inline constexpr std::size_t max_align = 64;
 static_assert(max_align >= max_natural_alignment);
 
-// The smallest bucket holding n bytes (n at most max_bytes; 0 counts as 1).
-constexpr std::size_t index(std::size_t n) noexcept {
+// The smallest bucket holding n bytes (n at most max_bytes; 0 counts as 1). Always
+// inlined, like index(n, align): a coroutine's frame size becomes a constant only after
+// the coroutine is split, later than inlining, so an outlined call would stay a call.
+[[gnu::always_inline]] constexpr std::size_t index(std::size_t n) noexcept {
   if (n <= 128)
     return n == 0 ? 0 : (n + 15) / 16 - 1;
   const auto b = static_cast<std::size_t>(std::bit_width(n - 1)); // 2^(b-1) < n <= 2^b
@@ -94,7 +96,7 @@ constexpr bool bucketed(std::size_t n, std::size_t align, std::size_t limit = ma
 // The smallest bucket holding n bytes aligned to `align` (natural, or a power of two up
 // to max_align; n at most max_bytes). Below 256 bytes it may step past a class or two
 // not aligned enough; from 256 up every class is.
-constexpr std::size_t index(std::size_t n, std::size_t align) noexcept {
+[[gnu::always_inline]] constexpr std::size_t index(std::size_t n, std::size_t align) noexcept {
   const std::size_t a = resolve_alignment(n, align);
   if (a <= alignment)
     return index(n);
@@ -449,14 +451,19 @@ struct default_pool {
   // tracked pages.
   static constexpr std::size_t max_bucketed = detail::pool_max_bytes;
 
-  static void* allocate(std::size_t n, std::size_t align = natural) noexcept {
+  // Always inlined, so that where the size is a constant in the generated code (a
+  // coroutine frame's, in its operator new and delete) the bucket is chosen at compile
+  // time (review CA-10: out of line, every frame free computed it).
+  [[gnu::always_inline]] static void* allocate(std::size_t n,
+                                               std::size_t align = natural) noexcept {
     if (!valid_alignment(align)) [[unlikely]]
       return nullptr;
     if (!buckets::bucketed(n, align, max_bucketed)) [[unlikely]]
       return allocate_large(n, align);
     return detail::pool_allocate(buckets::index(n, align));
   }
-  static void deallocate(void* p, std::size_t n, std::size_t align = natural) noexcept {
+  [[gnu::always_inline]] static void deallocate(void* p, std::size_t n,
+                                                std::size_t align = natural) noexcept {
     if (!p)
       return;
     if (!buckets::bucketed(n, align, max_bucketed)) [[unlikely]]

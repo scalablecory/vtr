@@ -28,9 +28,13 @@ if(VTR_FREESTANDING)
       uefi $<TARGET_FILE_DIR:web_app_uefi_test>/web_app_uefi_test.img --netem --arch ${VTR_UEFI_ARCH})
     set_tests_properties(interop_uefi PROPERTIES LABELS "netns;m1;qemu;interop" TIMEOUT 600)
     # M1 footprint gate: the bootable image carries no io_uring code and, as shipped, no
-    # test service (the counters still go to the serial console every 30 s).
+    # test service (the counters still go to the serial console every 30 s). Coroutine
+    # frames choose their default-pool bucket at compile time: no out-of-line
+    # buckets::index or frame operators, shared by every coroutine (review CA-10).
     add_test(NAME m1_footprint_uefi COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:web_app_uefi> --forbid "vtr::uring::" --forbid "io_uring"
+      --forbid "buckets::index" --forbid "frame_allocation::operator"
+      --forbid "frame_deallocate" --forbid "default_pool::deallocate[(]void"
       --forbid "format_http_date" --forbid "response_stream" --forbid "body_reader"
       --forbid "serve_bulk" --forbid "bulk_session"
       --forbid "spsc_ring" --forbid "mpsc_ring" --forbid "wake_flag"
