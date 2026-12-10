@@ -1,0 +1,453 @@
+// The stack's TCP connection slots: allocation and reclaim, ISNs and ephemeral ports,
+// output, wakeups, the connection index and the timer heap (split from stack.cpp).
+#include <vtr/net/detail/stack_internal.hpp>
+
+namespace vtr::net {
+
+using namespace detail;
+using namespace internal;
+
+std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, io::ipv4_address peer) noexcept {
+  for (std::size_t i = 0; i < conns_.size(); ++i) {
+    auto& c = conns_[i];
+    if (c.in_use)
+      continue;
+    c.in_use = true;
+    c.attached = false;
+    c.queued = false;
+    c.connecting = false;
+    c.output_blocked = false;
+    c.ttl = 0;
+    c.listener = -1;
+    ++c.generation;
+    const std::size_t per = std::size_t{cfg_.tcp_rx_buffer} + cfg_.tcp_tx_buffer;
+    auto mem = tcp_memory_.subspan(i * per, per);
+    // No window scaling with an off-link peer until timestamps and PAWS exist (phase 9):
+    // at hundreds of MB/s a scaled window lets the sequence space wrap within a segment's
+    // possible lifetime, and an old duplicate could be accepted. On the local link the
+    // wrap time is far above any delay a frame can see. 64 KiB is the window off-link.
+    tcp::config tc = cfg_.tcp;
+    tc.window_scaling = tc.window_scaling && cfg_.ip.on_link(peer);
+    c.c.reset(mem.first(cfg_.tcp_rx_buffer), mem.subspan(cfg_.tcp_rx_buffer), tc, &challenge_);
+    c.opened = clock_.now();
+    return static_cast<std::uint16_t>(i);
+  }
+  // Every slot is taken. First reclaim a closed-by-the-application connection that has
+  // nothing left to deliver: TIME-WAIT, then one whose data the peer has all acknowledged
+  // and that waits only on FINs (FIN-WAIT-2, or LAST-ACK and CLOSING after the peer's FIN).
+  // Clients that close and reconnect at once (an HTTP server closing keep-alive connections
+  // after N requests) find their old connections in these states.
+  auto reclaimable = [](const conn_slot& c, bool time_wait_only) noexcept {
+    if (!c.in_use || c.attached)
+      return false;
+    switch (c.c.current()) {
+    case tcp::state::time_wait:
+      return true;
+    case tcp::state::fin_wait_2:
+    case tcp::state::last_ack:
+    case tcp::state::closing:
+      return !time_wait_only && c.c.unsent_or_unacked() == 0;
+    default:
+      return false;
+    }
+  };
+  for (const bool time_wait_only : {true, false})
+    for (auto& c : conns_)
+      if (reclaimable(c, time_wait_only)) {
+        release_conn(c);
+        return alloc_conn(for_syn, peer);
+      }
+  // A SYN is dropped (its client retransmits it, as when a backlog is full) while
+  // connections are draining: they free their slots within a round trip or a scheduling
+  // pass (an application that has yet to see EOF and close), and evicting a handshake
+  // instead would reset a client that did nothing wrong. A wave of clients that close and
+  // reconnect together meets this; a SYN flood does not, and meets eviction. A connection
+  // whose peer has closed its window with our data or FIN outstanding is not draining: it
+  // waits on the persist timer for as long as the peer allows (until it stops answering,
+  // then about six minutes), and must not switch eviction off meanwhile.
+  if (for_syn)
+    for (auto& c : conns_)
+      if (c.in_use) {
+        const auto st = c.c.current();
+        const bool held_open = c.c.send_window() == 0 && c.c.unsent_or_unacked() > 0;
+        if (!held_open && (st == tcp::state::fin_wait_1 || st == tcp::state::fin_wait_2 ||
+                           st == tcp::state::closing || st == tcp::state::last_ack ||
+                           st == tcp::state::time_wait))
+          return std::nullopt;
+      }
+  // Else evict the oldest half-open (SYN-RECEIVED, not yet accepted) connection, silently:
+  // its peer gets a reset if it ever completes. Under a SYN flood the flood's own entries
+  // are the oldest, so a legitimate client (or an outgoing connect) still gets a slot, and
+  // has as many new SYNs' time to complete its handshake as there are slots.
+  conn_slot* oldest = nullptr;
+  for (auto& c : conns_)
+    if (c.in_use && !c.attached && !c.queued && c.c.current() == tcp::state::syn_received &&
+        (!oldest || c.opened < oldest->opened))
+      oldest = &c;
+  if (!oldest)
+    return std::nullopt;
+  ++stats_.tcp_syn_evicted;
+  release_conn(*oldest);
+  return alloc_conn(for_syn, peer);
+}
+
+stack::conn_slot* stack::conn(handle_id id) noexcept {
+  if (!id.valid() || id.index >= conns_.size())
+    return nullptr;
+  auto& c = conns_[id.index];
+  return c.in_use && c.generation == id.generation ? &c : nullptr;
+}
+
+tcp::seq stack::make_isn(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept {
+  // RFC 6528: ISN = M + F(localip, localport, remoteip, remoteport, secretkey), with M a
+  // 4-microsecond timer and F SipHash-2-4 under a key from the platform entropy source.
+  const std::uint64_t w[2] = {std::uint64_t{local.address().value} << 32 | remote.address().value,
+                              std::uint64_t{local.port()} << 16 | remote.port()};
+  const std::uint64_t h = random::siphash24_words(isn_key_, w);
+  return {static_cast<std::uint32_t>(h) + static_cast<std::uint32_t>(clock_.now().ns / 4000)};
+}
+
+std::uint16_t stack::ephemeral_port(io::ipv4_endpoint to) noexcept {
+  // RFC 6056 3.3.3 (algorithm 3): offset = F(local address, remote address, remote port,
+  // secret); try min + (offset + counter) % count, counter advancing on every attempt.
+  const std::uint64_t w[2] = {std::uint64_t{cfg_.ip.address.value} << 32 | to.address().value,
+                              to.port()};
+  const auto offset = static_cast<std::uint32_t>(random::siphash24_words(port_key_, w));
+  for (unsigned tries = 0; tries < ephemeral_count; ++tries) {
+    const auto p =
+        static_cast<std::uint16_t>(ephemeral_min + (offset + port_counter_++) % ephemeral_count);
+    bool used = false;
+    for (auto& c : conns_)
+      used |= c.in_use && c.local.port() == p;
+    for (auto& u : udps_)
+      used |= u.in_use && u.port == p;
+    for (auto& l : listeners_) // a listening port is a service's (RFC 6056 2.2)
+      used |= l.in_use && l.port == p;
+    if (!used)
+      return p;
+  }
+  return 0;
+}
+
+// The frame is taken before the segment: a segment taken from the connection without a
+// frame to carry it would be lost until the retransmission timer, with congestion
+// control collapsing for what was only a local shortage. Without a frame, or when the
+// device refuses one (the segment goes back to the connection), output stops here and
+// for every connection until the retry: local backpressure, not loss.
+void stack::flush_conn(conn_slot& c) noexcept {
+  const time::instant now = clock_.now();
+  for (;;) {
+    if (tx_retry_at_ != time::instant::max()) {
+      c.output_blocked = true; // anything it has waits for the retry
+      break;
+    }
+    vtr::lease f = new_frame();
+    if (f.empty()) {
+      block_output(c, now);
+      break;
+    }
+    auto o = c.c.next_output(now);
+    if (!o)
+      break; // the frame goes back to the pool
+    o->seg.source_port = c.local.port();
+    o->seg.destination_port = c.remote.port();
+    const std::size_t hl = tcp::header_length(o->seg);
+    VTR_ASSERT(ethernet::header_size + ip::header_size + hl + o->payload_length <= max_frame);
+    f.clear(static_cast<std::uint32_t>(ethernet::header_size + ip::header_size));
+    auto seg = f.append(static_cast<std::uint32_t>(hl + o->payload_length));
+    c.c.copy_payload(*o, seg.subspan(hl));
+    tcp::write(seg, o->seg, c.local.address(), c.remote.address(), caps_.tx_checksum_offload);
+    finish_ipv4(f, ip::proto::tcp, c.local.address(), c.remote.address(), c.ttl ? c.ttl : cfg_.ttl);
+    if (!send_ipv4(std::move(f), c.remote.address())) {
+      ++stats_.tcp_segments_refused;
+      c.c.not_sent(*o);
+      block_output(c, now);
+      break;
+    }
+  }
+  schedule(c);
+  next_deadline_ = std::min({next_deadline_, c.timer_at, tx_retry_at_});
+}
+
+void stack::block_output(conn_slot& c, time::instant now) noexcept {
+  ++stats_.tcp_output_blocked;
+  c.output_blocked = true;
+  if (tx_retry_at_ == time::instant::max())
+    tx_retry_at_ = now + tx_retry_backoff_;
+  note_deadline(tx_retry_at_);
+}
+
+// A retry that is blocked again waits twice as long next time (up to
+// tx_retry_max_delay); one that flushes everything resets the delay.
+void stack::retry_blocked_output() noexcept {
+  tx_retry_at_ = time::instant::max();
+  tx_retry_backoff_ = std::min(tx_retry_backoff_ * 2, detail::tx_retry_max_delay);
+  for (auto& c : conns_) {
+    if (!c.in_use || !c.output_blocked)
+      continue;
+    c.output_blocked = false;
+    flush_conn(c);
+    after_change(c);
+  }
+  if (tx_retry_at_ == time::instant::max())
+    tx_retry_backoff_ = detail::tx_retry_delay;
+}
+
+void stack::after_change(conn_slot& c) noexcept {
+  while (const auto t = c.c.take_released()) // acknowledged (or abandoned) lent leases
+    c.lent[*t].reset();
+  const auto& k = c.c;
+  const bool dead = k.finished();
+  if (c.reader && (k.sunk() > 0 || k.readable_bytes() > 0 || k.eof() || k.error() || dead))
+    wake(c.reader);
+  if (c.writer) {
+    if (k.error() || !k.can_write()) {
+      wake(c.writer);
+    } else if (c.writer_owned ? k.external_room() : k.writable_bytes() > 0) {
+      auto* op = c.write_op;
+      op->written_ = write_now(c, op->l_, op->owned_, op->opt_, op->gather_);
+      op->done_ = true;
+      wake(c.writer);
+    }
+  }
+  if (c.connector && (k.established_once() || dead))
+    wake(c.connector);
+  // Completed passive opens go to the listener's backlog.
+  if (c.listener >= 0 && !c.queued && !c.attached && k.established_once() && !dead) {
+    auto& l = listeners_[c.listener];
+    if (l.in_use && l.count < accept_backlog) {
+      l.backlog[(l.head + l.count) % accept_backlog] =
+          static_cast<std::uint16_t>(&c - conns_.data());
+      ++l.count;
+      c.queued = true;
+      wake(l.acceptor);
+    }
+  }
+  if (dead && !c.attached && !c.queued && !c.connecting)
+    release_conn(c);
+}
+
+void stack::refill_backlog(std::size_t li) noexcept {
+  auto& l = listeners_[li];
+  for (auto& c : conns_) {
+    if (l.count >= accept_backlog)
+      return;
+    if (c.in_use && c.listener == static_cast<std::int16_t>(li) && !c.queued && !c.attached &&
+        c.c.established_once() && !c.c.finished()) {
+      l.backlog[(l.head + l.count) % accept_backlog] =
+          static_cast<std::uint16_t>(&c - conns_.data());
+      ++l.count;
+      c.queued = true;
+    }
+  }
+}
+
+namespace {
+void add_tcp(stack_stats& to, const tcp::connection_stats& s) noexcept {
+  to.tcp_segments_in += s.segments_in;
+  to.tcp_segments_out += s.segments_out;
+  to.tcp_retransmissions += s.retransmissions;
+  to.tcp_rto_expiries += s.timeouts;
+  to.tcp_fast_retransmits += s.fast_retransmits;
+  to.tcp_out_of_order += s.out_of_order;
+  to.tcp_ranges_dropped += s.ranges_dropped;
+  to.tcp_bad_segments += s.bad_segments;
+  to.tcp_keepalive_probes += s.keepalive_probes;
+  to.tcp_direct_bytes += s.direct_bytes;
+}
+} // namespace
+
+const stack_stats& stack::stats() const noexcept {
+  stack_stats& s = stats_;
+  s.challenge_acks_suppressed = challenge_.suppressed;
+  s.tcp_segments_in = closed_tcp_.tcp_segments_in;
+  s.tcp_segments_out = closed_tcp_.tcp_segments_out;
+  s.tcp_retransmissions = closed_tcp_.tcp_retransmissions;
+  s.tcp_rto_expiries = closed_tcp_.tcp_rto_expiries;
+  s.tcp_fast_retransmits = closed_tcp_.tcp_fast_retransmits;
+  s.tcp_out_of_order = closed_tcp_.tcp_out_of_order;
+  s.tcp_ranges_dropped = closed_tcp_.tcp_ranges_dropped;
+  s.tcp_bad_segments = closed_tcp_.tcp_bad_segments;
+  s.tcp_keepalive_probes = closed_tcp_.tcp_keepalive_probes;
+  s.tcp_direct_bytes = closed_tcp_.tcp_direct_bytes;
+  if (hooks_->tcp_stats)
+    hooks_->tcp_stats(*this, s);
+  return s;
+}
+
+void stack::hook_tcp_stats(const stack& st, stack_stats& s) noexcept {
+  for (const auto& c : st.conns_)
+    if (c.in_use)
+      add_tcp(s, c.c.stats());
+}
+
+void stack::release_conn(conn_slot& c) noexcept {
+  for (auto& l : c.lent)
+    l.reset();
+  add_tcp(closed_tcp_, c.c.stats());
+  ++stats_.tcp_closed;
+  if (const auto e = c.c.error()) {
+    if (*e == io::error::timed_out)
+      ++stats_.tcp_timed_out;
+    else if (*e == io::error::connection_reset || *e == io::error::connection_refused)
+      ++stats_.tcp_reset_by_peer;
+    else if (*e == io::error::connection_aborted)
+      ++stats_.tcp_aborted;
+  }
+  index_erase(c);
+  set_timer(c, time::instant::max());
+  c.in_use = false;
+  c.listener = -1;
+}
+
+std::size_t stack::index_hash(io::ipv4_endpoint local, io::ipv4_endpoint remote) const noexcept {
+  const std::uint64_t w[2] = {std::uint64_t{local.address().value} << 32 | remote.address().value,
+                              std::uint64_t{local.port()} << 16 | remote.port()};
+  return static_cast<std::size_t>(random::siphash24_words(index_key_, w)) &
+         (conn_index_.size() - 1);
+}
+
+void stack::index_insert(conn_slot& c) noexcept {
+  if (c.indexed)
+    return;
+  std::size_t i = index_hash(c.local, c.remote);
+  while (conn_index_[i] >= 0)
+    i = (i + 1) & (conn_index_.size() - 1); // never full: twice as many buckets as slots
+  conn_index_[i] = static_cast<std::int16_t>(&c - conns_.data());
+  c.indexed = true;
+}
+
+void stack::index_erase(conn_slot& c) noexcept {
+  if (!c.indexed)
+    return;
+  c.indexed = false;
+  const auto me = static_cast<std::int16_t>(&c - conns_.data());
+  std::size_t i = index_hash(c.local, c.remote);
+  while (conn_index_[i] != me)
+    i = (i + 1) & (conn_index_.size() - 1);
+  // Backward-shift deletion: move later entries of the run into the hole when their home
+  // bucket allows it, so lookups never need tombstones.
+  for (std::size_t j = (i + 1) & (conn_index_.size() - 1);;
+       j = (j + 1) & (conn_index_.size() - 1)) {
+    if (conn_index_[j] < 0)
+      break;
+    const auto& o = conns_[conn_index_[j]];
+    const std::size_t home = index_hash(o.local, o.remote);
+    // Movable if home is not in the cyclic range (i, j].
+    const bool in_range = i <= j ? (home > i && home <= j) : (home > i || home <= j);
+    if (!in_range) {
+      conn_index_[i] = conn_index_[j];
+      i = j;
+    }
+  }
+  conn_index_[i] = -1;
+}
+
+stack::conn_slot* stack::find_conn(io::ipv4_endpoint local, io::ipv4_endpoint remote,
+                                   bool finished_too) noexcept {
+  if (conn_index_.empty())
+    return nullptr; // a stack without TCP connection slots
+  for (std::size_t i = index_hash(local, remote); conn_index_[i] >= 0;
+       i = (i + 1) & (conn_index_.size() - 1)) {
+    auto& c = conns_[conn_index_[i]];
+    if (c.in_use && c.local == local && c.remote == remote && (finished_too || !c.c.finished()))
+      return &c;
+  }
+  return nullptr;
+}
+
+void stack::schedule(conn_slot& c) noexcept {
+  set_timer(c, c.in_use ? c.c.next_deadline() : time::instant::max());
+}
+
+void stack::set_timer(conn_slot& c, time::instant t) noexcept {
+  c.timer_at = t;
+  note_deadline(t);
+  if (c.heap_pos < 0) {
+    if (t == time::instant::max())
+      return;
+    c.heap_pos = static_cast<std::int16_t>(heap_size_);
+    timer_heap_[heap_size_++] = static_cast<std::uint16_t>(&c - conns_.data());
+    heap_up(static_cast<std::size_t>(c.heap_pos));
+    return;
+  }
+  const auto pos = static_cast<std::size_t>(c.heap_pos);
+  if (t == time::instant::max()) { // remove: move the last entry here and restore order
+    const std::size_t last = --heap_size_;
+    c.heap_pos = -1;
+    if (pos != last) {
+      timer_heap_[pos] = timer_heap_[last];
+      conns_[timer_heap_[pos]].heap_pos = static_cast<std::int16_t>(pos);
+      heap_up(pos);
+      heap_down(static_cast<std::size_t>(conns_[timer_heap_[pos]].heap_pos));
+    }
+    return;
+  }
+  heap_up(pos);
+  heap_down(static_cast<std::size_t>(c.heap_pos));
+}
+
+void stack::heap_swap(std::size_t a, std::size_t b) noexcept {
+  std::swap(timer_heap_[a], timer_heap_[b]);
+  conns_[timer_heap_[a]].heap_pos = static_cast<std::int16_t>(a);
+  conns_[timer_heap_[b]].heap_pos = static_cast<std::int16_t>(b);
+}
+
+void stack::heap_up(std::size_t i) noexcept {
+  while (i > 0) {
+    const std::size_t parent = (i - 1) / 2;
+    if (conns_[timer_heap_[parent]].timer_at <= conns_[timer_heap_[i]].timer_at)
+      break;
+    heap_swap(i, parent);
+    i = parent;
+  }
+}
+
+void stack::heap_down(std::size_t i) noexcept {
+  for (;;) {
+    const std::size_t l = 2 * i + 1, r = l + 1;
+    std::size_t m = i;
+    if (l < heap_size_ && conns_[timer_heap_[l]].timer_at < conns_[timer_heap_[m]].timer_at)
+      m = l;
+    if (r < heap_size_ && conns_[timer_heap_[r]].timer_at < conns_[timer_heap_[m]].timer_at)
+      m = r;
+    if (m == i)
+      return;
+    heap_swap(i, m);
+    i = m;
+  }
+}
+
+void stack::detach_conn(handle_id id) noexcept {
+  conn_slot* c = conn(id);
+  if (!c)
+    return;
+  c->attached = false;
+  if (c->c.readable_bytes() > 0 && !c->c.finished())
+    c->c.abort(); // unread data: RFC 9293 3.10.4 / RFC 2525 2.17
+  else {
+    c->c.shutdown_write();
+    c->c.orphan(clock_.now()); // a peer that never sends its FIN cannot hold the slot
+  }
+  flush_conn(*c);
+  after_change(*c);
+}
+
+stack_limits stack::limits() const noexcept {
+  return {conns_.size(), listeners_.size(), udps_.size(),  pending_.size(),
+          reasm_.size(), path_mtus_.size(), groups_.size()};
+}
+
+std::size_t stack::connections_in_use() const noexcept {
+  std::size_t n = 0;
+  for (auto& c : conns_)
+    n += c.in_use ? 1 : 0;
+  return n;
+}
+
+const tcp::connection* stack::connection_for(const tcp_stream& s) const noexcept {
+  return const_cast<stack*>(this)->conn(s.id_) ? &const_cast<stack*>(this)->conn(s.id_)->c
+                                               : nullptr;
+}
+
+} // namespace vtr::net

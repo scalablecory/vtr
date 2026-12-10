@@ -3,7 +3,8 @@ project(vtr-netstack VERSION 0.4.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME netstack KIND portable DEPS core random coro time buffer pools async-io ethernet ip udp tcp
-  SOURCES src/stack.cpp)
+  SOURCES src/stack.cpp src/stack_frames.cpp src/stack_input.cpp src/stack_protocols.cpp
+  src/stack_tcp.cpp src/stack_streams.cpp src/stack_udp.cpp)
 vtr_test(NAME netstack_test SOURCES tests/netstack_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_ipv4_test SOURCES tests/ipv4_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_benchmark(NAME netstack_bench SOURCES benchmarks/netstack_bench.cpp DEPS netstack coro)

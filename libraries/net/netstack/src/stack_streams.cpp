@@ -1,0 +1,395 @@
+// The stack's sockets: binding and listening, tcp_stream, tcp_listener and connect (split
+// from stack.cpp).
+#include <vtr/net/detail/stack_internal.hpp>
+
+namespace vtr::net {
+
+using namespace detail;
+
+// --- sockets
+// -------------------------------------------------------------------------------------------
+
+io::result<udp_socket> stack::udp_bind(std::uint16_t port) noexcept {
+  if (port == 0)
+    port = ephemeral_port({});
+  for (auto& u : udps_)
+    if (u.in_use && u.port == port)
+      return std::unexpected(io::error::address_in_use);
+  for (std::size_t i = 0; i < udps_.size(); ++i) {
+    auto& u = udps_[i];
+    if (u.in_use)
+      continue;
+    u.in_use = true;
+    u.port = port;
+    u.head = u.count = 0;
+    u.has_error = false;
+    u.ttl = 0;
+    ++u.generation;
+    return udp_socket(this, {static_cast<std::uint16_t>(i), u.generation});
+  }
+  return std::unexpected(io::error::no_buffer_space);
+}
+
+stack::udp_slot* stack::udp(handle_id id) noexcept {
+  if (!id.valid() || id.index >= udps_.size())
+    return nullptr;
+  auto& u = udps_[id.index];
+  return u.in_use && u.generation == id.generation ? &u : nullptr;
+}
+
+io::result<tcp_listener> stack::tcp_listen(std::uint16_t port) noexcept {
+  for (auto& l : listeners_)
+    if (l.in_use && l.port == port)
+      return std::unexpected(io::error::address_in_use);
+  for (std::size_t i = 0; i < listeners_.size(); ++i) {
+    auto& l = listeners_[i];
+    if (l.in_use)
+      continue;
+    l.in_use = true;
+    l.port = port;
+    l.head = l.count = 0;
+    return tcp_listener(this, static_cast<std::uint16_t>(i));
+  }
+  return std::unexpected(io::error::no_buffer_space);
+}
+
+stack::connect_awaiter stack::tcp_connect(io::ipv4_endpoint to, io::cancel_token t) noexcept {
+  return {this, to, t};
+}
+
+// --- tcp_stream
+// ------------------------------------------------------------------------------------------
+
+void tcp_stream::close() noexcept {
+  if (s_) {
+    s_->detach_conn(id_);
+    s_ = nullptr;
+  }
+}
+
+io::result<void> tcp_stream::shutdown_write() noexcept {
+  auto* c = s_ ? s_->conn(id_) : nullptr;
+  if (!c)
+    return std::unexpected(io::error::closed);
+  c->c.shutdown_write();
+  s_->flush_conn(*c);
+  s_->after_change(*c);
+  return {};
+}
+
+void tcp_stream::set_nodelay(bool on) noexcept {
+  if (auto* c = s_ ? s_->conn(id_) : nullptr) {
+    c->c.set_nodelay(on);
+    s_->flush_conn(*c); // held data may go now
+  }
+}
+void tcp_stream::set_ttl(std::uint8_t ttl) noexcept {
+  if (auto* c = s_ ? s_->conn(id_) : nullptr)
+    c->ttl = ttl;
+}
+void tcp_stream::set_quickack(bool on) noexcept {
+  if (auto* c = s_ ? s_->conn(id_) : nullptr)
+    c->c.set_quickack(on);
+}
+void tcp_stream::set_keepalive(bool on) noexcept {
+  if (auto* c = s_ ? s_->conn(id_) : nullptr) {
+    c->c.set_keepalive(on, s_->now());
+    s_->schedule(*c);
+    s_->recompute_deadline();
+  }
+}
+void tcp_stream::mark_urgent() noexcept {
+  if (auto* c = s_ ? s_->conn(id_) : nullptr)
+    c->c.mark_urgent();
+}
+std::optional<std::size_t> tcp_stream::urgent_offset() const noexcept {
+  auto* c = s_ ? s_->conn(id_) : nullptr;
+  return c ? c->c.urgent_offset() : std::nullopt;
+}
+
+io::ipv4_endpoint tcp_stream::peer_endpoint() const noexcept {
+  auto* c = s_ ? s_->conn(id_) : nullptr;
+  return c ? c->remote : io::ipv4_endpoint{};
+}
+io::ipv4_endpoint tcp_stream::local_endpoint() const noexcept {
+  auto* c = s_ ? s_->conn(id_) : nullptr;
+  return c ? c->local : io::ipv4_endpoint{};
+}
+
+tcp_stream::read_awaiter::~read_awaiter() {
+  // Destroyed while suspended or before resuming: withdraw the sink (bytes already in it
+  // go with the lease, as with any read abandoned after it took data).
+  if (sink_offered_)
+    if (auto* c = s_ ? s_->conn(id_) : nullptr)
+      c->c.take_sunk();
+  stack::unregister_waiter(w_);
+}
+
+bool tcp_stream::read_awaiter::await_ready() noexcept {
+  auto* c = s_ ? s_->conn(id_) : nullptr;
+  if (!c)
+    return true;
+  const auto& k = c->c;
+  return k.readable_bytes() > 0 || k.eof() || k.error() || k.finished();
+}
+
+bool tcp_stream::read_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
+  auto* c = s_->conn(id_);
+  if (!s_->register_waiter(w_, c->reader, h, t_))
+    return false;
+  c->c.offer_sink(l_.spare()); // in-order data skips the receive ring
+  sink_offered_ = true;
+  return true;
+}
+
+io::completion<std::size_t> tcp_stream::read_awaiter::await_resume() noexcept {
+  auto* c = s_ ? s_->conn(id_) : nullptr;
+  if (!c)
+    return {std::unexpected(io::error::closed), std::move(l_)};
+  auto& k = c->c;
+  // Bytes delivered straight into the lease come first: the ring was empty then.
+  const std::size_t direct = sink_offered_ ? k.take_sunk() : 0;
+  sink_offered_ = false;
+  l_.commit(static_cast<std::uint32_t>(direct));
+  if (direct > 0 || k.readable_bytes() > 0) {
+    const std::size_t n = direct + k.read(l_.spare());
+    l_.commit(static_cast<std::uint32_t>(n - direct));
+    s_->flush_conn(*c); // window update
+    return {n, std::move(l_)};
+  }
+  if (w_.canceled)
+    return {std::unexpected(io::error::canceled), std::move(l_)};
+  if (k.eof())
+    return {std::size_t{0}, std::move(l_)};
+  if (auto e = k.error())
+    return {std::unexpected(*e), std::move(l_)};
+  return {std::unexpected(io::error::closed), std::move(l_)};
+}
+
+tcp_stream::write_awaiter::~write_awaiter() { stack::unregister_waiter(w_); }
+
+bool tcp_stream::write_awaiter::await_ready() noexcept {
+  auto* c = s_ ? s_->conn(id_) : nullptr;
+  if (!c)
+    return true;
+  const auto& k = c->c;
+  if (l_.size() == 0) // needs no room (a flush or shutdown alone)
+    return true;
+  return (owned_ ? k.external_room() : k.writable_bytes() > 0) || k.error() || !k.can_write();
+}
+
+bool tcp_stream::write_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
+  auto* c = s_->conn(id_);
+  c->writer_owned = owned_;
+  c->write_op = this;
+  return s_->register_waiter(w_, c->writer, h, t_);
+}
+
+std::size_t stack::write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_option o,
+                             bool gather) noexcept {
+  auto& k = c.c;
+  std::size_t n = 0;
+  bool whole = true; // the option applies only once the whole region is taken
+  if (gather) {
+    const io::gather::table t = io::gather::read(l);
+    for (std::uint32_t i = t.first; i < t.count && whole; ++i) {
+      const std::size_t m = k.write({t.r[i].data, t.r[i].size});
+      n += m;
+      whole = m == t.r[i].size;
+    }
+  } else if (owned && l.size() > 0) {
+    n = l.size();
+    std::uint16_t token = 0;
+    while (!c.lent[token].empty()) // a free entry exists: the buffer has a free range
+      ++token;
+    c.lent[token] = std::move(l);
+    (void)k.write_external(c.lent[token].bytes(), token);
+  } else {
+    n = k.write(l.bytes());
+    whole = n == l.size();
+  }
+  if (whole && o == io::write_option::flush)
+    k.push();
+  else if (whole && o == io::write_option::flush_and_shutdown_write)
+    k.shutdown_write(); // before the output: the FIN can ride on the last segment
+  flush_conn(c);
+  return n;
+}
+
+io::completion<std::size_t> tcp_stream::write_awaiter::await_resume() noexcept {
+  // Written by the stack when room appeared; the connection may have failed since, but
+  // the bytes are in its send buffer, as with any write that completed before a failure.
+  if (done_)
+    return {written_, std::move(l_)};
+  auto* c = s_ ? s_->conn(id_) : nullptr;
+  if (!c)
+    return {std::unexpected(io::error::closed), std::move(l_)};
+  auto& k = c->c;
+  if (auto e = k.error())
+    return {std::unexpected(*e), std::move(l_)};
+  if (!k.can_write())
+    return {std::unexpected(k.write_shut() ? io::error::invalid_argument : io::error::closed),
+            std::move(l_)};
+  if (l_.size() == 0 || (owned_ ? k.external_room() : k.writable_bytes() > 0)) {
+    const std::size_t n = s_->write_now(*c, l_, owned_, opt_, gather_);
+    if (opt_ == io::write_option::flush_and_shutdown_write)
+      s_->after_change(*c); // as shutdown_write() does
+    if (owned_)
+      l_.reset(); // sent whole (or empty): an owned write returns no lease
+    return {n, std::move(l_)};
+  }
+  // Without room, the waiter was only ever woken by cancellation: the stack writes for a
+  // waiter when room appears.
+  return {std::unexpected(io::error::canceled), std::move(l_)};
+}
+
+// --- tcp_listener
+// -----------------------------------------------------------------------------------------
+
+io::ipv4_endpoint tcp_listener::local_endpoint() const noexcept {
+  return s_ ? io::ipv4_endpoint{s_->cfg_.ip.address, s_->listeners_[index_].port}
+            : io::ipv4_endpoint{};
+}
+
+void tcp_listener::close() noexcept {
+  if (!s_)
+    return;
+  auto& l = s_->listeners_[index_];
+  s_->wake(l.acceptor);
+  // Connections not yet accepted are reset.
+  while (l.count) {
+    auto& c = s_->conns_[l.backlog[l.head]];
+    l.head = static_cast<std::uint8_t>((l.head + 1) % accept_backlog);
+    --l.count;
+    c.queued = false;
+    c.c.abort();
+    s_->flush_conn(c);
+    s_->after_change(c);
+  }
+  // So are half-open ones: completing later, they would belong to no one and never be
+  // reclaimed.
+  for (auto& c : s_->conns_) {
+    if (c.in_use && c.listener == static_cast<std::int16_t>(index_)) {
+      c.listener = -1;
+      c.c.abort();
+      s_->flush_conn(c);
+      s_->after_change(c);
+    }
+  }
+  l.in_use = false;
+  s_ = nullptr;
+}
+
+tcp_listener::accept_awaiter::~accept_awaiter() { stack::unregister_waiter(w_); }
+
+bool tcp_listener::accept_awaiter::await_ready() noexcept {
+  return !s_ || !s_->listeners_[index_].in_use || s_->listeners_[index_].count > 0;
+}
+
+bool tcp_listener::accept_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
+  return s_->register_waiter(w_, s_->listeners_[index_].acceptor, h, t_);
+}
+
+io::result<tcp_stream> tcp_listener::accept_awaiter::await_resume() noexcept {
+  if (!s_ || !s_->listeners_[index_].in_use)
+    return std::unexpected(io::error::closed);
+  auto& l = s_->listeners_[index_];
+  while (l.count) {
+    const auto i = l.backlog[l.head];
+    l.head = static_cast<std::uint8_t>((l.head + 1) % accept_backlog);
+    --l.count;
+    auto& c = s_->conns_[i];
+    c.queued = false;
+    if (c.c.finished()) { // reset while waiting in the backlog
+      s_->after_change(c);
+      continue;
+    }
+    c.attached = true;
+    c.listener = -1; // owned by the application from now on
+    // Room in the backlog: connections that completed while it was full take it, so a
+    // client waiting for the server to speak first is not left unaccepted.
+    s_->refill_backlog(index_);
+    return tcp_stream(s_, {i, c.generation});
+  }
+  // Woken, but every queued connection was reset before it could be accepted: that is
+  // ECONNABORTED (try again), not a cancellation. Reporting canceled here made accept loops
+  // that stop on cancellation (http::serve) stop for good.
+  if (w_.canceled || t_.requested())
+    return std::unexpected(io::error::canceled);
+  return std::unexpected(io::error::connection_aborted);
+}
+
+// --- connect
+// -----------------------------------------------------------------------------------------------
+
+stack::connect_awaiter::~connect_awaiter() {
+  stack::unregister_waiter(w_);
+  // Abandoned or failed before completion: drop the half-open connection.
+  if (auto* c = s_->conn(id_); c && c->connecting) {
+    c->connecting = false;
+    if (!c->attached) {
+      c->c.abort();
+      s_->flush_conn(*c);
+      s_->after_change(*c);
+    }
+  }
+}
+
+bool stack::connect_awaiter::await_ready() noexcept {
+  if (!s_->cfg_.ip.configured()) {
+    early_ = io::error::network_unreachable;
+    return true;
+  }
+  // RFC 9293 MUST-46: no connection to a broadcast or multicast address.
+  const io::ipv4_address a = to_.address();
+  if (a.is_any() || a.is_broadcast() || a.is_multicast() || a == s_->cfg_.ip.subnet_broadcast() ||
+      to_.port() == 0) {
+    early_ = io::error::invalid_argument;
+    return true;
+  }
+  auto idx = s_->alloc_conn(false, to_.address());
+  const std::uint16_t port = s_->ephemeral_port(to_);
+  if (!idx || port == 0) {
+    if (idx)
+      s_->release_conn(s_->conns_[*idx]);
+    early_ = io::error::no_buffer_space;
+    return true;
+  }
+  auto& c = s_->conns_[*idx];
+  id_ = {*idx, c.generation};
+  c.local = {s_->cfg_.ip.address, port};
+  c.remote = to_;
+  s_->index_insert(c);
+  c.connecting = true;
+  c.c.set_path_mtu(s_->path_mtu(c.remote.address()));
+  c.c.open_active(s_->make_isn(c.local, c.remote), s_->now());
+  started_ = true;
+  s_->flush_conn(c);
+  return c.c.established_once() || c.c.finished();
+}
+
+bool stack::connect_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
+  return s_->register_waiter(w_, s_->conn(id_)->connector, h, t_);
+}
+
+io::result<tcp_stream> stack::connect_awaiter::await_resume() noexcept {
+  if (!started_)
+    return std::unexpected(early_);
+  auto* c = s_->conn(id_);
+  if (!c)
+    return std::unexpected(io::error::connection_aborted);
+  c->connecting = false;
+  if (c->c.established_once() && !c->c.error()) {
+    c->attached = true;
+    return tcp_stream(s_, id_);
+  }
+  if (!c->c.finished())
+    c->c.abort();
+  s_->flush_conn(*c);
+  s_->after_change(*c);
+  if (w_.canceled)
+    return std::unexpected(io::error::canceled);
+  return std::unexpected(c->c.error().value_or(io::error::connection_refused));
+}
+
+} // namespace vtr::net

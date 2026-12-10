@@ -1,0 +1,25 @@
+// Constants shared by the stack's source files (stack.cpp and its sections in src/): an
+// implementation detail, not part of the stack's interface.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <vtr/net/stack.hpp>
+
+namespace vtr::net::internal {
+
+inline constexpr std::uint32_t frame_headroom = 0;
+inline constexpr std::size_t max_frame = 1514;
+
+// Domain-separation constants for the subkeys derived from stack_config::secret.
+inline constexpr std::uint64_t purpose_isn = 0x69736e, purpose_port = 0x706f7274,
+                               purpose_rng = 0x726e67, purpose_index = 0x696478;
+inline constexpr time::duration defend_interval = time::seconds(10);  // RFC 5227 DEFEND_INTERVAL
+inline constexpr time::duration announce_interval = time::seconds(2); // RFC 5227 ANNOUNCE_INTERVAL
+inline constexpr time::duration igmp_unsolicited = time::seconds(10); // RFC 2236 8.10
+inline constexpr time::duration igmpv1_router_timeout = time::seconds(400); // RFC 2236 8.12
+inline constexpr io::ipv4_address all_routers = io::ipv4_address::from_octets(224, 0, 0, 2);
+inline constexpr io::ipv4_address all_systems = io::ipv4_address::from_octets(224, 0, 0, 1);
+inline constexpr std::uint16_t ephemeral_min = 49152, ephemeral_count = 16384; // RFC 6335
+
+} // namespace vtr::net::internal
