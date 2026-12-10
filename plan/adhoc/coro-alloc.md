@@ -43,6 +43,9 @@ Added by the owner during the session (2026-12-09):
   can be the default alignment of the allocator when alignment is not specified."
 - "i would not expect a type-erased allocator to be used except through a PMR adapter.
   coroutines need to take their allocator as a template argument."
+- "a frame from the single-instance pool should cost reading a pointer to allocate -- it
+  should cost basically nothing, and the free literally does nothing. there's no way a
+  thread-safe default allocator is faster than it."
 
 ## Scope
 In: the allocator family in `allocators` (portable, header-only, freestanding), the frame
@@ -150,3 +153,10 @@ None.
   qemu-aarch64 `a64_dma_qemu` (no coroutines, no allocation; the platform entry fills
   the page heap) timed out once at 175 s with three presets building; not reproduced in
   25 runs after it (6 s each, 20 of them four at a time). Open: watch for it again.
+- 2026-12-09: the owner: a single-instance frame must cost a pointer read, its free
+  nothing. The pool's free is now a no-op (`deallocate_is_noop`), allocate one compare
+  and a load, the block taken 64-aligned; the in-use fallback is gone (decision 0040 8c:
+  one live allocation at a time, checked only under `VTR_DEBUG_CHECKS`,
+  `single_instance_checks_test`). Frames from an allocator whose free does nothing get
+  trailer tag 1 and no call. coro_bench: single-instance frame 11.0 -> 6.1 ns (default
+  pool 9.3); the pool alone 1.0 -> 0.5 ns.

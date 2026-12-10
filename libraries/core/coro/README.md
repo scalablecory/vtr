@@ -16,10 +16,12 @@ scheduler (decision 0013).
   `coroutine_frame_allocator()`, for a member coroutine (below); else
   `alloc::default_pool`, the per-CPU bucketed pool. Allocators are passed by type, never
   erased: a coroutine passes its own `a` on to its children, or a single-instance pool
-  over it (`alloc::single_instance_over<A>`) to a child called in a loop. The family's
-  only type erasure is the pmr adapter. Each frame carries a one-word trailer, a pointer
-  to a per-type constant holding the deallocate function (two words for an allocator
-  whose deallocate needs its object). Frames are aligned naturally: their size rounded up
+  over it (`alloc::single_instance_over<A>`) to a child called in a loop (one live
+  frame at a time: the child is awaited before the next call). The family's
+  only type erasure is the pmr adapter. Each frame carries a one-word trailer: 0 for the
+  default pool, 1 for an allocator whose free does nothing (arenas, a single-instance
+  pool: no call at all), else a pointer to a per-type constant holding the deallocate
+  function (two words for an allocator whose deallocate needs its object). Frames are aligned naturally: their size rounded up
   to a power of two, 16 to 64 bytes. Allocation failure panics.
 - `vtr::frame_allocator_source<A>`: the concept a frame's allocator meets (an allocator
   of the family). `vtr::default_frames`: the default pool as an lvalue, for an overload
@@ -110,18 +112,18 @@ machine is shared). Reproduce with `tools/bench/collect.py coro_bench`.
 | create+await+destroy child task (heap frame, before decision 0040) | 23.9 |
 | create+await+destroy child task (fixed pool) | 9.5 |
 
-2026-12-09, same machine and method, load 1.1, with the allocator family and allocators
-passed by type:
+2026-12-09, same machine and method, load 1.7 to 2.0, with the allocator family,
+allocators passed by type, and the single-instance pool's free a no-op:
 
 | Benchmark | ns/op |
 |---|---|
 | create+await+destroy child task (default pool frame) | 9.3 |
-| create+await+destroy child task (fixed pool) | 9.8 |
-| create+await+destroy child task (single-instance pool) | 11.0 |
+| create+await+destroy child task (fixed pool) | 10.1 |
+| create+await+destroy child task (single-instance pool) | 6.1 |
 
-The default pool is as fast as a fixed pool. A single-instance pool's allocation is
-inlined (its type is known), but its free is not: `operator delete` learns only the
-size, so it calls the allocator type's deallocate through the trailer (a two-word one,
-the pool's address following), where a default-pool frame (tag 0) is freed directly. On
-one thread it is no faster than the default pool; it keeps the frame in one place, off
-the shared free lists. (Earlier the same day, through the type-erased handle: 11.4.)
+A single-instance frame costs one compare and a load to allocate and, freed, one load
+of the trailer's tag (1: nothing to free) and no call; what remains of the 6.1 ns is the
+coroutine itself (creating, resuming and destroying the child). The default pool is as
+fast as a fixed pool. Before the free became a no-op the single-instance case was 11.0
+(a two-word trailer and an indirect call to a deallocate that cleared an in-use flag),
+and 11.4 through the type-erased handle before that.

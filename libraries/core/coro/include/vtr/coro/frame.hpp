@@ -17,10 +17,12 @@
 // which knows the type, ends every frame in a trailer saying how to free it. Its first
 // word, at the frame's size rounded up to a pointer:
 //   0                    the default pool                            one word
-//   &ops<A> | 1          A stateless, or its deallocate does nothing   one word
-//                        (arenas)
+//   1                    nothing to free: A's deallocate does nothing  one word
+//                        (arenas, a single-instance pool): no call
+//   &ops<A> | 1          A stateless                                 one word
 //   &ops<A> | 3          A stateful: the object's address follows      two words
-// ops<A> is a constant per allocator type holding its deallocate function.
+// ops<A> is a constant per allocator type holding its deallocate function (aligned to a
+// pointer, so &ops<A> | 1 is never 1).
 // A frame is aligned naturally (alloc::natural: its size with the trailer rounded up to a
 // power of two, from 16 to 64 bytes), since the size is all operator new is given: a frame
 // under 64 bytes shares no cache line with another, a larger one starts on a line.
@@ -73,14 +75,14 @@ inline constexpr bool frame_needs_self = !alloc::deallocate_is_noop<A> && !alloc
 template <class A>
 inline constexpr frame_ops ops_for = {
     [](void* self, void* p, std::size_t n) noexcept {
-      if constexpr (alloc::deallocate_is_noop<A>)
-        (void)self, (void)p, (void)n;
-      else if constexpr (alloc::is_stateless<A>)
+      if constexpr (alloc::is_stateless<A>)
         A{}.deallocate(p, n, alloc::natural);
       else
         static_cast<A*>(self)->deallocate(p, n, alloc::natural);
     },
 };
+inline constexpr std::uintptr_t frame_tag_default = 0;
+inline constexpr std::uintptr_t frame_tag_nothing = 1;
 } // namespace detail
 
 inline constexpr std::size_t frame_word = sizeof(void*);
@@ -98,7 +100,10 @@ void* frame_allocate(std::size_t n, A&& a) noexcept {
   std::uintptr_t tag;
   if constexpr (std::same_as<T, alloc::default_pool>) {
     p = alloc::default_pool::allocate(off + frame_word);
-    tag = 0;
+    tag = detail::frame_tag_default;
+  } else if constexpr (alloc::deallocate_is_noop<T>) {
+    p = a.allocate(off + frame_word, alloc::natural);
+    tag = detail::frame_tag_nothing;
   } else if constexpr (!detail::frame_needs_self<T>) {
     p = a.allocate(off + frame_word, alloc::natural);
     tag = reinterpret_cast<std::uintptr_t>(&detail::ops_for<T>) | 1;
@@ -124,10 +129,12 @@ inline void frame_deallocate(void* p, std::size_t n) noexcept {
   auto* t = static_cast<std::byte*>(p) + off;
   std::uintptr_t tag;
   std::memcpy(&tag, t, sizeof tag);
-  if (tag == 0) {
+  if (tag == detail::frame_tag_default) {
     alloc::default_pool::deallocate(p, off + frame_word);
     return;
   }
+  if (tag == detail::frame_tag_nothing)
+    return;
   const auto* ops = reinterpret_cast<const detail::frame_ops*>(tag & ~std::uintptr_t{3});
   if (tag & 2) {
     void* self;

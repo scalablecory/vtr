@@ -64,13 +64,13 @@ int main() {
                 request.reserved_bytes());
   }
 
-  // A single-instance pool: one block for a call repeated in a loop.
+  // A single-instance pool: one block for a call repeated in a loop. Its deallocate does
+  // nothing; one allocation may be live at a time.
   vtr::alloc::single_instance_pool<> once;
   for (int i = 0; i < 10; ++i) {
     void* p = once.allocate(300);
     once.deallocate(p, 300);
   }
-  std::printf("single instance: %zu allocations served by %zu block(s)\n", once.allocations(),
-              once.acquisitions());
+  std::printf("single instance: 10 allocations served by %zu block(s)\n", once.acquisitions());
   return config && a && b && once.acquisitions() == 1 ? 0 : 1;
 }

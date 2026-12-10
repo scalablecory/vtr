@@ -42,7 +42,10 @@ bucket choice and alignment arithmetic done at compile time; `alloc::allocate<S,
   blocks freed on other CPUs; `allocate<N>()` picks the bucket at compile time), and
   `cpu_arena` (the per-CPU arena as an allocator).
 - `vtr/allocators/single_instance.hpp`: `single_instance_pool<Source>`, one block reused
-  by every allocation (for a coroutine called in a loop).
+  by every allocation (for a coroutine called in a loop): allocate is one compare and the
+  block's address, deallocate does nothing (`deallocate_is_noop`), the destructor returns
+  the block. The block is taken aligned to at least 64; a larger or more aligned request
+  replaces it.
 - `vtr/allocators/std_adapter.hpp`: `std_allocator<T, A>` and `memory_resource_adapter<A>`
   (the family as standard and pmr allocators), `from_std<Alloc>` and `from_pmr` (the
   other way).
@@ -106,8 +109,12 @@ undefined (the page heap asserts its range).
   workload that frees many runs of one size and then asks for another grows the heap.
 - **A concurrent arena's install race can retire a chunk** with its tail unused
   (counted in `retired()`).
-- **A single-instance pool held while its block is live** serves the next allocation
-  from its source (counted in `fallbacks()`), not from its block.
+- **A single-instance pool held while its block is live** hands the same block out
+  again: one live allocation at a time (a child awaited in a loop, its frame gone before
+  the next call). Recursion, `when_all` children sharing one pool, or a task kept past
+  its iteration overlap their frames. Its free does nothing, so release builds cannot
+  tell; with `VTR_DEBUG_CHECKS` defined the pool panics on a second live allocation, on
+  a foreign pointer and on destruction with its block live.
 - **`cpu_arena` never frees**: memory taken from it in a loop grows without bound.
 - **Natural alignment pads**: with no alignment given, 65 to 128 bytes take the 128-byte
   class (and below 256 a request skips the classes not 64-aligned). Pass `alignof(T)`
@@ -130,8 +137,10 @@ undefined (the page heap asserts its range).
   pools; the default pool's reuse at both bucket paths, a block freed on another thread
   merged by allocation and by `collect()`, a thread's state adopted with its inbox by
   the next thread, allocation in a thread-local destructor after the pool's exit hook,
-  and four threads trading blocks; the single-instance pool's reuse, growth, fallback,
-  failure and realignment; the standard and pmr adapters, over-aligned types included;
+  and four threads trading blocks; the single-instance pool's reuse (run-time and
+  compile-time sizes), growth, failure and recovery, and realignment, one block at a
+  time through the alignment sweep; `single_instance_checks_test` (built with
+  `VTR_DEBUG_CHECKS`) its misuse checks, each a panic in a child process; the standard and pmr adapters, over-aligned types included;
   every allocator against sizes 1 to 40000 at alignments natural, 1 to 64 KiB (each block
   aligned, none overlapping, each freed with its size and alignment, which a recording
   source checks); natural alignment keeping small blocks inside one cache line; the
@@ -163,6 +172,10 @@ The allocator family, 2026-12-09, same machine and method, load 1.5 to 2.2:
 | arena (concurrent, one thread) allocate 64 B | 13.4 |
 | single_instance_pool allocate+free | 1.0 |
 | page_heap allocate+free one page | 26.5 |
+
+With the single-instance pool's free a no-op (the same day, load 1.7 to 2.0): 0.5 ns
+for its allocate and free (the loop's own cost included); the other rows unchanged within
+0.3 ns.
 
 The compile-time bucket costs the same as the run-time one here: the size is a constant
 either way once inlined. The cross-thread figure includes a thread's start and exit

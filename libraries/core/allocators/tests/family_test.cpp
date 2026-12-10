@@ -177,7 +177,7 @@ TEST_CASE("family: page heap aligns runs to any power of two and recycles what i
   CHECK_EQ(gap.size(), 4u);
   CHECK_EQ(h.fresh_pages(), fresh); // all four from the skipped pages
   h.deallocate(big, page_bytes, 64 * 1024);
-  CHECK(h.allocate(16 * page_bytes) == big); // the same order: 16 pages
+  CHECK(h.allocate(16 * page_bytes) == big);   // the same order: 16 pages
   CHECK(h.allocate(page_bytes, 3) == nullptr); // not a power of two
   static_assert(page_heap<>::order_of(1, 64 * 1024) == 4 && page_heap<>::order_of(1, 64) == 0);
 }
@@ -408,7 +408,7 @@ TEST_CASE("family: a block freed on another thread goes to its owner's inbox and
   const auto before = default_pool::stats();
   std::thread([p] { default_pool::deallocate(p, n); }).join();
   CHECK_EQ(default_pool::stats().collected, before.collected); // not yet merged
-  CHECK(default_pool::allocate(n) == p);                     // the inbox was merged
+  CHECK(default_pool::allocate(n) == p);                       // the inbox was merged
   CHECK_EQ(default_pool::stats().collected, before.collected + 1);
   default_pool::deallocate(p, n);
   // collect() merges without allocating.
@@ -541,6 +541,11 @@ TEST_CASE("family: the per-CPU arena hands out aligned, distinct memory") {
 
 // ---------------------------------------------------------------- single-instance pool
 
+// Its free does nothing, so coroutine frames from it carry the one-word "nothing to free"
+// trailer and make no call when freed.
+static_assert(deallocate_is_noop<single_instance_pool<>>);
+static_assert(deallocate_is_noop<allocator_ref<single_instance_pool<>>>);
+
 TEST_CASE("family: single-instance pool returns its one block again and again") {
   counting c;
   {
@@ -553,24 +558,22 @@ TEST_CASE("family: single-instance pool returns its one block again and again") 
       CHECK(p == first);
       s.deallocate(p, 300);
     }
+    CHECK(s.allocate<300>() == first); // the compile-time form, the same block
+    s.deallocate<300>(first);
     CHECK_EQ(c.allocations.load(), 1);
-    CHECK_EQ(s.allocations(), 11u);
+    CHECK_EQ(c.live.load(), 1); // deallocate gave nothing back
+    CHECK_EQ(s.acquisitions(), 1u);
     CHECK(s.allocate(200) == first); // smaller fits
     s.deallocate(first, 200);
     void* bigger = s.allocate(400); // replaces the block
     REQUIRE(bigger);
     CHECK_EQ(s.acquisitions(), 2u);
+    CHECK_EQ(s.block_size(), 400u);
     CHECK_EQ(c.live.load(), 1); // the old block went back
-    // In use: the source serves a second live allocation, and takes it back.
-    void* second = s.allocate(400);
-    REQUIRE(second);
-    CHECK(second != bigger);
-    CHECK_EQ(s.fallbacks(), 1u);
-    CHECK_EQ(c.live.load(), 2);
-    s.deallocate(second, 400);
-    CHECK_EQ(c.live.load(), 1);
     s.deallocate(bigger, 400);
-    CHECK(!s.in_use());
+    CHECK(s.allocate(0) == nullptr); // a size of 0 is refused, the block kept
+    CHECK(s.allocate(300) == bigger);
+    s.deallocate(bigger, 300);
   }
   CHECK_EQ(c.live.load(), 0); // the destructor returned the block
   CHECK_EQ(c.mismatches.load(), 0);
@@ -582,7 +585,9 @@ TEST_CASE("family: single-instance pool replaces a block not aligned enough") {
     single_instance_pool<counting_ref> s(counting_ref{&c});
     void* p = s.allocate(64, 16);
     s.deallocate(p, 64, 16);
-    CHECK_EQ(s.block_alignment(), 16u);
+    CHECK_EQ(s.block_alignment(), 64u); // every block is taken aligned to 64 at least
+    CHECK(s.allocate(48) == p);         // so a natural request of the size reuses it
+    s.deallocate(p, 48);
     void* q = s.allocate(64, 256); // same size, more alignment: a new block
     REQUIRE(q);
     CHECK(aligned_to(q, 256));
@@ -590,6 +595,7 @@ TEST_CASE("family: single-instance pool replaces a block not aligned enough") {
     s.deallocate(q, 64, 256);
     CHECK(s.allocate(64, 16) == q); // less alignment: the block serves
     s.deallocate(q, 64, 16);
+    CHECK(s.allocate(64, 24) == nullptr); // not a power of two: refused, as elsewhere
   }
   CHECK_EQ(c.live.load(), 0);
   CHECK_EQ(c.mismatches.load(), 0);
@@ -611,7 +617,11 @@ TEST_CASE("family: single-instance pool over an arena, the default pool or a fai
   c.fail = true;
   single_instance_pool<counting_ref> failing(counting_ref{&c});
   CHECK(failing.allocate(10) == nullptr);
-  CHECK(!failing.in_use());
+  CHECK_EQ(failing.acquisitions(), 0u);
+  c.fail = false;
+  void* r = failing.allocate(10); // the source recovered: the pool works
+  CHECK(r != nullptr);
+  failing.deallocate(r, 10);
 }
 
 // ---------------------------------------------------------------- standard adapters
@@ -708,10 +718,9 @@ bool aligned_sweep(A& a, std::initializer_list<std::size_t> sizes,
     a.deallocate(b.p, b.n, b.align);
   return ok;
 }
-constexpr std::initializer_list<std::size_t> sweep_sizes = {1,   8,   16,  17,   24,   33,  48,
-                                                            63,  64,  65,  100,  130,  200, 257,
-                                                            700, 1500, 4000, 9000, 40000};
-constexpr std::initializer_list<std::size_t> sweep_aligns = {natural, 1,   8,    16,  32,
+constexpr std::initializer_list<std::size_t> sweep_sizes = {
+    1, 8, 16, 17, 24, 33, 48, 63, 64, 65, 100, 130, 200, 257, 700, 1500, 4000, 9000, 40000};
+constexpr std::initializer_list<std::size_t> sweep_aligns = {natural, 1,   8,    16,   32,
                                                              64,      128, 4096, 65536};
 } // namespace
 
@@ -726,7 +735,19 @@ TEST_CASE("family: every allocator aligns to what is asked, and naturally by def
     CHECK(aligned_sweep(local_arena, sweep_sizes, sweep_aligns));
     CHECK(aligned_sweep(shared_arena, sweep_sizes, sweep_aligns));
     CHECK(aligned_sweep(pool, sweep_sizes, sweep_aligns));
-    CHECK(aligned_sweep(single, sweep_sizes, sweep_aligns));
+    // One live block at a time: each request on its own.
+    bool single_ok = true;
+    for (std::size_t n : sweep_sizes)
+      for (std::size_t al : sweep_aligns) {
+        void* p = single.allocate(n, al);
+        single_ok &= p && aligned_to(p, resolve_alignment(n, al));
+        if (p) {
+          fill(p, n, 7);
+          single_ok &= intact(p, n, 7);
+        }
+        single.deallocate(p, n, al);
+      }
+    CHECK(single_ok);
     pages pg;
     CHECK(aligned_sweep(pg, sweep_sizes, sweep_aligns));
     cpu_arena ca;
