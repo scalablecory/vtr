@@ -93,7 +93,7 @@ inline std::size_t frame_offset(std::size_t n) noexcept {
 
 // A frame of n bytes plus its trailer, from `a`. Panics when out of memory.
 template <frame_allocator_source A>
-[[gnu::always_inline]] inline void* frame_allocate(std::size_t n, A&& a) noexcept {
+VTR_ALLOC_FORCE_INLINE inline void* frame_allocate(std::size_t n, A&& a) noexcept {
   using T = std::remove_cvref_t<A>;
   const std::size_t off = frame_offset(n);
   void* p;
@@ -126,7 +126,7 @@ template <frame_allocator_source A>
 
 // Always inlined (with frame_allocate): the frame's size is a constant in each
 // coroutine's generated code, so the default pool's bucket is chosen at compile time.
-[[gnu::always_inline]] inline void frame_deallocate(void* p, std::size_t n) noexcept {
+VTR_ALLOC_FORCE_INLINE inline void frame_deallocate(void* p, std::size_t n) noexcept {
   const std::size_t off = frame_offset(n);
   auto* t = static_cast<std::byte*>(p) + off;
   std::uintptr_t tag;
@@ -158,27 +158,27 @@ inline constexpr bool leads_with_allocator_arg<First, Rest...> =
 // Mixin for promise types: the allocation order at the top of this header. The operators
 // are always inlined into each coroutine, where the frame size is a constant.
 struct frame_allocation {
-  [[gnu::always_inline]] static void* operator new(std::size_t n) {
+  VTR_ALLOC_FORCE_INLINE static void* operator new(std::size_t n) {
     return frame_allocate(n, alloc::default_pool{});
   }
   template <class Self, class... Args>
     requires frame_allocator_owner<Self> && (!leads_with_allocator_arg<Args...>)
-  [[gnu::always_inline]] static void* operator new(std::size_t n, Self& self, Args&...) {
+  VTR_ALLOC_FORCE_INLINE static void* operator new(std::size_t n, Self& self, Args&...) {
     return frame_allocate(n, self.coroutine_frame_allocator());
   }
   template <class A, class... Args>
     requires frame_allocator_source<A>
-  [[gnu::always_inline]] static void* operator new(std::size_t n, std::allocator_arg_t, A& a,
+  VTR_ALLOC_FORCE_INLINE static void* operator new(std::size_t n, std::allocator_arg_t, A& a,
                                                    Args&...) {
     return frame_allocate(n, a);
   }
   template <class Self, class A, class... Args>
     requires frame_allocator_source<A>
-  [[gnu::always_inline]] static void* operator new(std::size_t n, Self&, std::allocator_arg_t, A& a,
+  VTR_ALLOC_FORCE_INLINE static void* operator new(std::size_t n, Self&, std::allocator_arg_t, A& a,
                                                    Args&...) {
     return frame_allocate(n, a);
   }
-  [[gnu::always_inline]] static void operator delete(void* p, std::size_t n) noexcept {
+  VTR_ALLOC_FORCE_INLINE static void operator delete(void* p, std::size_t n) noexcept {
     frame_deallocate(p, n);
   }
 };

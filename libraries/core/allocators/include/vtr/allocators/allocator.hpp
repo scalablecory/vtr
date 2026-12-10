@@ -44,6 +44,22 @@
 #define VTR_ALLOC_MAX_CPUS 1
 #endif
 
+// Forces the frame path inline, so a coroutine's constant frame size picks the default
+// pool's bucket at compile time (review CA-10). Not under AddressSanitizer: clang-20
+// inlines these into a coroutine before splitting it, and ASan then reports
+// stack-use-after-scope and heap-use-after-free on the inlined code's stack slots in
+// coroutines that are correct (coro_test, with only default_pool::deallocate forced).
+#if defined(__SANITIZE_ADDRESS__)
+#define VTR_ALLOC_FORCE_INLINE
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define VTR_ALLOC_FORCE_INLINE
+#endif
+#endif
+#ifndef VTR_ALLOC_FORCE_INLINE
+#define VTR_ALLOC_FORCE_INLINE [[gnu::always_inline]]
+#endif
+
 namespace vtr::alloc {
 
 inline constexpr std::size_t alignment = 16; // the least any allocation is aligned to
