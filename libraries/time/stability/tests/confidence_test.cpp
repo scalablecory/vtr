@@ -2,6 +2,7 @@
 // simulated power-law noise (white PM, white FM, random-walk FM from sums of normal
 // deviates; flicker FM from the clock simulator).
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -200,6 +201,21 @@ TEST_CASE("stability: Greenhall EDF agrees with SP 1065's AVAR formulas and refu
                      e);
       CHECK(std::fabs(g / e - 1) < 0.1);
     }
+  // Flicker PM (review M3T-5): the F = m model (phase averaged over one sample, the
+  // paper's convention) is within 10% of SP 1065's fit for small m and parts from it as m
+  // grows, since point samples of flicker PM depend on the measurement bandwidth: 20.7
+  // against 22.3 at m = 16 (N = 8m + 1), 80 against 99 at 1000, 273 against 568 at 1e6.
+  for (const std::size_t m : {1u, 4u, 16u}) {
+    const double g = edf_greenhall(variance_kind::avar, 8 * m + 1, m, 1);
+    const double e = edf_avar(8 * m + 1, m, 1);
+    std::printf("flicker PM m %zu: greenhall %.2f, sp1065 %.2f\n", m, g, e);
+    CHECK(std::fabs(g / e - 1) < 0.1);
+  }
+  {
+    const double g = edf_greenhall(variance_kind::avar, 8001, 1000, 1);
+    CHECK(g / edf_avar(8001, 1000, 1) < 0.9); // the documented divergence
+    CHECK(g > 70);
+  }
   CHECK(edf_greenhall(variance_kind::avar, 10, 5, 0) == 0.0);     // N < 2m + 1
   CHECK(edf_greenhall(variance_kind::mvar, 11, 4, 0) == 0.0);     // N < 3m
   CHECK(edf_greenhall(variance_kind::hvar, 12, 4, 0) == 0.0);     // N < 3m + 1
@@ -239,6 +255,44 @@ TEST_CASE("stability: Greenhall EDF agrees with SP 1065's AVAR formulas and refu
   const double big = edf_greenhall(variance_kind::avar, 1 << 20, 4096, -2);
   CHECK(big > 1);
   CHECK(big < 1e6);
+}
+
+// Review M3T-13: past 4096 correlated lags the sum is a trapezoid rule on a coarser grid
+// (cost bounded, not O(m)); it stays within 0.05% of the full sum, for every noise each
+// variance converges at, long and short records, and m not a multiple of the step.
+TEST_CASE("stability: Greenhall EDF's large-m sum matches the full sum") {
+  using vtr::stability::detail::gr_inverse_edf;
+  double worst = 0;
+  for (const int d : {2, 3})
+    for (const bool modified : {false, true})
+      for (const int alpha : {2, 1, 0, -1, -2, -3, -4}) {
+        if (alpha + 2 * d <= 1)
+          continue;
+        for (const double m : {1500.0, 4099.0, 20000.0})
+          for (const double r : {1.5, 8.0}) { // N / L
+            const double l = (modified ? m : 1) + d * m;
+            const double terms = std::floor(r * l) - l + 1;
+            const double j = std::min(terms, (d + 1) * m);
+            const double f = modified ? 1.0 : alpha <= 0 ? 0.0 : m;
+            const double fast = gr_inverse_edf(j, terms, m, f, alpha, d);
+            const double full = gr_inverse_edf(j, terms, m, f, alpha, d, 0, 1e18);
+            const double e = std::fabs(fast / full - 1);
+            worst = std::max(worst, e);
+            if (e >= 5e-4)
+              std::printf("  d %d %s alpha %d m %g r %g: %.3g\n", d, modified ? "mod" : "unmod",
+                          alpha, m, r, e);
+            CHECK(e < 5e-4);
+          }
+      }
+  std::printf("EDF large-m sum: worst relative difference %.3g\n", worst);
+  // And the cost no longer grows with m: at m = 1e8 the full sum is 3e8 lags (minutes;
+  // 9 s at 1e6 before), the blocks a few thousand.
+  const auto t0 = std::chrono::steady_clock::now();
+  CHECK(edf_greenhall(variance_kind::avar, 800'000'001, 100'000'000, 1) > 1);
+  CHECK(edf_greenhall(variance_kind::hvar, 800'000'001, 100'000'000, -4) > 1);
+  const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  std::printf("EDF at m = 1e8: %.3g s\n", secs);
+  CHECK(secs < 1.0);
 }
 
 TEST_CASE("stability: Total estimators' bias against simulation") {

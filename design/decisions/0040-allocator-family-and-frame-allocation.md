@@ -157,8 +157,15 @@ set per profile, the same in every translation unit of an image.
 - Tracked page runs are never split or merged: a workload that frees many runs of one
   order and then asks for another order grows the heap. Untracked pages are never freed.
 - The arena's install race can retire a chunk with its tail unused (counted).
-- `core-cache` overlaps the default pool's remote-free path; whether one replaces the
-  other is for the owner at merge.
+- `core-cache` overlaps the default pool's remote-free path. Neither replaces the other
+  (decided by Claude under the owner's delegation, 2026-12-10). The default pool is the
+  default: unbounded, no flush, a CPU identity from the platform hook. `core-cache` is
+  for a composition that must bound each core's memory or place it on a NUMA node's
+  memory (decision 0029). It carves a caller-given region into per-core spans, takes
+  the core as an explicit handle, and pays for that with bounded rings and an explicit
+  `flush`/`collect` at the idle point. It stays a separate library with no users in the
+  tree until a composition needs a bounded or per-node heap; its README says when to
+  choose it.
 - Revisit if a measured workload needs page coalescing, pool memory returned to pages, or
   bounded per-CPU memory.
 

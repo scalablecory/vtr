@@ -55,8 +55,14 @@ it pays for it.
 autocorrelation, Riley and Greenhall 2004), `edf_avar` (SP 1065's equivalent degrees of
 freedom of the overlapping AVAR per noise type), `edf_greenhall` (the general algorithm of
 Greenhall and Riley 2003 for overlapping AVAR, MVAR/TVAR and HVAR and every power-law
-noise, summed over all correlated lags rather than through the paper's large-J tables;
-checked against the spread of simulated estimates), `chi2_interval` (from `fmath`'s
+noise, summed over every correlated lag up to 4096 of them and past that in blocks
+graded by the distance from the kinks at multiples of m, within 0.05% of the full sum
+and a few thousand evaluations at any m (5 ms at m = 1e8; review M3T-13), rather than
+through the paper's large-J tables; checked against the spread of simulated estimates;
+flicker PM, unmodified, follows the paper's convention of phase averaged over one sample,
+within 10% of SP 1065's fit up to m = 16 and below it past that, 80 against 99 at
+m = 1000, since point samples of flicker PM depend on the measurement bandwidth: review
+M3T-5), `chi2_interval` (from `fmath`'s
 chi-squared quantiles) and `three_cornered_hat` (individual variances of three clocks
 from their pairwise differences: GNSS, OCXO and TCXO in the GPSDO). These are double
 precision, after the exact estimate.

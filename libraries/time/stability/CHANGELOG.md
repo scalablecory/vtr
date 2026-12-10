@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- M3 review: `edf_greenhall` past 4096 correlated lags sums in graded blocks (O(log m),
+  within 0.05% of the full sum; M3T-13); its flicker-PM convention is stated and checked
+  against SP 1065 (M3T-5); the telemetry header says its gauges are not for
+  `telemetry::accumulate` (M3T-11).
 - M3 review: `avar`, `hvar`, `mtotvar`, `ttotvar` and `htotvar` refuse an m larger than
   the record before forming 2m or 3m, which wrapped for huge m (M3T-3).
 - Phase 8: `edf_greenhall` (Greenhall and Riley 2003) for overlapping AVAR, MVAR/TVAR

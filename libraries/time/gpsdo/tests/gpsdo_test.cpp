@@ -189,6 +189,42 @@ TEST_CASE("gpsdo: a misnumbered PPS edge is refused late in the record") {
   CHECK(ok.phase == 0.0);
 }
 
+// Review M3T-4: a receiver that keeps labelling every edge a second late was refused only
+// until the gap since the last accepted edge reached 1e4 s; then its edges passed, a whole
+// second off. A streak of 12000 relabelled edges is refused to the end, and the first
+// correctly labelled edge after it is accepted.
+TEST_CASE("gpsdo: a PPS relabel streak longer than 1 / max_offset stays refused") {
+  pps_phase<32> p(pps_config{capture_hz, 0.0, 1e-4});
+  std::uint64_t raw = 0;
+  std::int64_t k = 0;
+  for (; k < 100; ++k, raw += 240'000'000)
+    REQUIRE(p.add(raw & 0xffffffffu, k, std::nullopt).valid);
+  int accepted = 0;
+  for (int i = 0; i < 12000; ++i, ++k, raw += 240'000'000)
+    accepted += p.add(raw & 0xffffffffu, k + 1, std::nullopt).valid ? 1 : 0;
+  CHECK_EQ(accepted, 0);
+  CHECK_EQ(p.refused(), 12000u);
+  const auto ok = p.add(raw & 0xffffffffu, k, std::nullopt);
+  CHECK(ok.valid);
+  CHECK(ok.phase == 0.0);
+}
+
+// Review M3T-7: a clock 1e-5 fast drifts 2400 counts a second, 2.4e8 counts (a whole
+// second) over 1e5 s; each edge is within reach of the last, so all are accepted.
+TEST_CASE("gpsdo: a free-running clock 1e-5 off is accepted for 1e5 edges") {
+  pps_phase<32> p(pps_config{capture_hz, 0.0, 1e-4});
+  std::uint64_t raw = 0;
+  int refused = 0;
+  double last = 0;
+  for (std::int64_t k = 0; k <= 100000; ++k, raw += 240'002'400) {
+    const auto s = p.add(raw & 0xffffffffu, k, std::nullopt);
+    refused += s.valid ? 0 : 1;
+    last = s.phase;
+  }
+  CHECK_EQ(refused, 0);
+  CHECK(std::fabs(last - 1.0) < 1e-12);
+}
+
 TEST_CASE("gpsdo: the loop time constant is the GNSS / OCXO stability crossover") {
   // 3 ns white PM (AVAR 3r / tau^2) against 1e-12 white FM (q1 / tau): equal at
   // tau = 3 r / q1 = 2.7e7 s, beyond the search range, which then returns its end.
@@ -394,6 +430,74 @@ TEST_CASE("gpsdo: the ensemble reacquires a GNSS step without blaming the TCXO")
   CHECK(tcxo_blamed == 0);
   CHECK(gnss_used_late > 990);
   CHECK(cross_used_late > 990);
+}
+
+// Review M3T-6: the case above passes with the offset shift alone. Here GNSS steps by
+// 200 ns and from then on runs 2e-10 fast against the clocks, then steps again 400 s
+// later: the reacquire carries the rate into both frequency states (without it, the
+// filter learns the rate slowly and its GNSS innovations fault again), and re-opens the
+// covariance so the second step is reacquired as quickly as the first.
+TEST_CASE("gpsdo: the ensemble reacquires a GNSS step with a rate change, and a second step") {
+  clocksim::oscillator_params po = ocxo_params();
+  po.warmup_amplitude = 0;
+  clocksim::oscillator_params pt;
+  pt.y0 = 2e-7;
+  pt.noise = {0.0, 1e-20, 1e-26, 0.0};
+  clocksim::oscillator ocxo(po, 10), tcxo(pt, 11);
+  clocksim::gnss_receiver rx(receiver_params(true), 12);
+  ensemble_config c;
+  c.ocxo = {0, 1e-24, 1e-30, 1e-44};
+  c.tcxo = {0, 1e-20, 1e-26, 1e-40};
+  c.gnss_variance = 9e-18 + 0.25e-18;
+  c.capture_variance = 2 * (1.0 / (240e6 * 240e6 * 12));
+  ensemble ens(c);
+  pps_phase<32> pg(pps_config{capture_hz, 50e-9, 1e-4});
+  constexpr double rate = 2e-10;
+  int tcxo_blamed = 0, faults[2] = {}, used_after[2] = {};
+  double y_before = 0, y_after = 0, x0_last = 0;
+  for (std::int64_t k = 0; k < 6000; ++k) {
+    ocxo.step(1.0, 25.0, (1 << 19));
+    tcxo.step(1.0);
+    auto e = rx.pps(k);
+    if (k >= 3000)
+      e.error += 200e-9 + rate * static_cast<double>(k - 3000);
+    if (k >= 3400)
+      e.error += 300e-9;
+    const double xo = ocxo.phase(), xt = tcxo.phase();
+    const auto raw = clocksim::capture_count(static_cast<double>(k) + e.error, xo, 240e6, 32);
+    const phase_sample zg = pg.add(raw, k, e.qerr);
+    const phase_sample zc{true, k, std::floor((xt - xo) * 240e6) / 240e6};
+    const auto out = ens.update(zg, zc);
+    // The frequency at the reacquire itself (the phase state jumps by the step), before
+    // the filter could learn the rate from the measurements that follow.
+    const double x0 = ens.filter().state()[0];
+    if (k == 2999)
+      y_before = ens.filter().state()[1];
+    if (k >= 3000 && y_after == 0 && std::fabs(x0 - x0_last) > 100e-9)
+      y_after = ens.filter().state()[1];
+    x0_last = x0;
+    tcxo_blamed += k >= 3000 && out.fault == suspect::tcxo ? 1 : 0;
+    // Faults and use in the 300 s that follow each step's quarantine (about 70 s).
+    for (int s = 0; s < 2; ++s) {
+      const std::int64_t from = (s == 0 ? 3000 : 3400) + 100, to = from + 300;
+      if (k >= from && k < to) {
+        faults[s] += out.fault != suspect::none ? 1 : 0;
+        used_after[s] += out.used_gnss ? 1 : 0;
+      }
+    }
+  }
+  std::printf("rate step: frequency moved %.3g (GNSS rate %g); faults %d, %d; GNSS used %d, %d of "
+              "300\n",
+              y_after - y_before, rate, faults[0], faults[1], used_after[0], used_after[1]);
+  CHECK(tcxo_blamed == 0);
+  // The quarantine's 60-sample line estimates the rate to some 3e-11 (measured 1.35e-10
+  // with this seed); without the rate the move is near 0.
+  CHECK(std::fabs(std::fabs(y_after - y_before) - rate) < 0.5 * rate);
+  // At most an isolated outlier (this seed has one, 77 s after the reacquire).
+  CHECK(faults[0] <= 1);
+  CHECK(faults[1] <= 1);
+  CHECK(used_after[0] >= 295);
+  CHECK(used_after[1] >= 295);
 }
 
 namespace {

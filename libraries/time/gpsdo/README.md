@@ -13,6 +13,9 @@ NTP and PTP are not here; they consume the disciplined clock.
   gaps of any length are resolved; a misnumbered edge is refused (its residual jumps by
   a second against the last accepted edge, which the oscillator can move by at most
   `max_offset` per second: so not after a gap longer than 1 / `max_offset`, 1e4 s).
+  A streak of misnumbered edges stays refused however long it lasts: while each edge
+  keeps to the track of the last refused one it continues the relabel, and the first
+  edge back on the accepted track ends it (review M3T-4); `refused()` counts them.
 - `monitor.hpp`: `source_monitor` judges a source by the Kalman innovations: outliers
   (NIS gate), steps (a run of same-sign outliers, or a CUSUM alarm on innovations shrunk
   by a known bias allowance), excess noise (NIS window mean); a quarantined source is
@@ -89,7 +92,10 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
 ## Verification
 `tests/gpsdo_test.cpp` (`gpsdo_test`), against the simulated twin (`clocksim`, fixed
 seeds): PPS captures across a counter wrap, a misnumbered edge refused (also after 1e5 s of
-edges, review NM-3), a two-hour gap
+edges, review NM-3), a relabel streak of 12000 edges refused to its end (M3T-4), a
+clock 1e-5 off accepted for 1e5 edges (M3T-7), an ensemble reacquire carrying a 2e-10
+rate change and re-opening the covariance for a second step 400 s later (M3T-6), a
+two-hour gap
 resolved; the crossover time; from a cold start (2e-7 warm-up transient, 3e-8 offset,
 EFC gain 20% wrong) warm-up, acquisition and lock within an hour and under 5 ns rms
 afterwards with a navigation-grade receiver and qErr; under 10 ns rms without qErr;

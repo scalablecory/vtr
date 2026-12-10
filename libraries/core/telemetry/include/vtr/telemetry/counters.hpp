@@ -108,8 +108,10 @@ void report(Emit&& emit, Sources&&... sources) {
 // Per-core aggregation: adds `from` into `into`, metric by metric (same names in the same
 // order, as the same reporter produces on every core). Counters and gauges add (a sum
 // saturates instead of wrapping); a peak takes the larger value, since per-core peaks
-// need not have happened at the same time and their sum was never observed. Returns
-// false, changing nothing, if the lists differ.
+// need not have happened at the same time and their sum was never observed. A gauge is
+// summed only when the sum means something (bytes in use, queued items); a statistic such
+// as stability's deviations is a gauge that must not be accumulated (review M3T-11).
+// Returns false, changing nothing, if the lists differ.
 inline bool accumulate(std::span<metric> into, std::span<const metric> from) noexcept {
   if (into.size() != from.size())
     return false;

@@ -52,6 +52,11 @@ HAL (phase 7) and are verified on real boards in phase 15.
       TOT, MTOT, HTOT and Theo, and bias factors for MTOT and HTOT, each checked against
       simulation (the recalled SP 1065 MTOT constants failed that check by up to 12%);
       `gpsdo` EFC calibration interleaved with a running loop instead of pausing it.
+- [ ] Carried from phase 9 (Claude, under the delegation, 2026-12-10): M3T-1's
+      remainder (`plan/reviews/2026-12-09-m3-time.md`). During a temperature swing,
+      aging is learned as tempco, because `temperature_feedforward`'s regression has
+      no aging term. Add the term, or learn tempco only from swings long enough to
+      separate the two. Test it with a twin that has both aging and a swing.
 - [ ] Carried from phase 8's `ntp-math` review (Claude, under the 2026-12-09
       delegation; `plan/reviews/2026-12-09-ntp-math.md`):
       - NM-17: the discipline's monitor leaves lock about every 2000 s in a room

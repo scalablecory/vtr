@@ -73,12 +73,30 @@ public:
     // NM-3). A gap longer than 1 / max_offset (1e4 s) cannot tell a misnumbered edge.
     const std::int64_t gap = started_now ? 0 : second - k_last_;
     const std::int64_t jump = residual - resid_last_;
-    const double max_jump =
-        c_.max_offset * static_cast<double>(c_.capture_hz) *
-            static_cast<double>(gap < 0 ? -gap : gap) +
-        static_cast<double>(c_.capture_hz) * 1e-3; // plus 1 ms of slack for phase
-    if (static_cast<double>(jump < 0 ? -jump : jump) > max_jump)
+    // A wrong second number shows as a jump of about a whole second of counts in the
+    // residual since the last accepted edge, which the oscillator can move by at most
+    // max_offset per second between them (measured from the last edge, not the anchor:
+    // a bound growing with the record would pass a whole second after 1e4 s, review
+    // NM-3). A gap longer than 1 / max_offset (1e4 s) cannot tell a misnumbered edge.
+    const double max_jump = allowed(gap);
+    // A refused edge leaves the bound above growing with the gap since the last accepted
+    // one, so a receiver that keeps labelling its edges a second off would be accepted
+    // once that gap passed 1e4 s (review M3T-4). While the edges keep to the track of the
+    // last refused one (each within the oscillator's reach of it), they are that relabel
+    // continuing, and refused however long it lasts; an edge back on the accepted track
+    // ends it.
+    const bool continues_refused =
+        refusing_ && !started_now &&
+        static_cast<double>(abs64(residual - resid_seen_)) <= allowed(second - k_seen_) &&
+        static_cast<double>(abs64(jump)) > allowed(second - k_seen_);
+    k_seen_ = second;
+    resid_seen_ = residual;
+    if (continues_refused || static_cast<double>(abs64(jump)) > max_jump) {
+      ++refused_;
+      refusing_ = true;
       return {false, second, 0.0};
+    }
+    refusing_ = false;
     n_last_ = n;
     k_last_ = second;
     resid_last_ = residual;
@@ -88,7 +106,12 @@ public:
   }
 
   // Forgets the counter history (a new anchor: the next edge has phase qErr - delay).
-  constexpr void restart() noexcept { started_ = false; }
+  constexpr void restart() noexcept {
+    started_ = false;
+    refusing_ = false;
+  }
+  // Edges refused as misnumbered since construction.
+  [[nodiscard]] constexpr std::uint64_t refused() const noexcept { return refused_; }
   // The variance of one capture's quantization (uniform over a count).
   [[nodiscard]] constexpr double quantization_variance() const noexcept {
     const double t = 1.0 / static_cast<double>(c_.capture_hz);
@@ -96,11 +119,22 @@ public:
   }
 
 private:
+  static constexpr std::int64_t abs64(std::int64_t v) noexcept { return v < 0 ? -v : v; }
+  // The largest residual change the oscillator can make over `gap` seconds, plus 1 ms of
+  // slack for phase, in counts.
+  [[nodiscard]] constexpr double allowed(std::int64_t gap) const noexcept {
+    return c_.max_offset * static_cast<double>(c_.capture_hz) * static_cast<double>(abs64(gap)) +
+           static_cast<double>(c_.capture_hz) * 1e-3;
+  }
+
   pps_config c_;
   bool started_ = false;
+  bool refusing_ = false; // the last edge seen was refused
   std::int64_t n0_ = 0, k0_ = 0;
-  std::int64_t n_last_ = 0, k_last_ = 0; // the last accepted edge
-  std::int64_t resid_last_ = 0;          // and its residual, counts
+  std::int64_t n_last_ = 0, k_last_ = 0;     // the last accepted edge
+  std::int64_t resid_last_ = 0;              // and its residual, counts
+  std::int64_t k_seen_ = 0, resid_seen_ = 0; // the last edge seen, accepted or not
+  std::uint64_t refused_ = 0;
 };
 
 } // namespace vtr::gpsdo

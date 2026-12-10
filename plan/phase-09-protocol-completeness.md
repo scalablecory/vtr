@@ -35,7 +35,7 @@
       epoll's 218k and 109 µs, and its p99 at 64 and 256 connections is 1.4 to 2.3 times
       epoll's; oversubscribed (8 executors sharing the threads with wrk) it serves 18 to
       20% less. Profile both, fix what is in vtr, and rerun.
-- [ ] Findings of the M3 reviews not fixed in phase 8 (carried by Claude under the
+- [x] Findings of the M3 reviews not fixed in phase 8 (carried by Claude under the
       2026-12-09 delegation), each with the test that fails first:
       - Networking (`plan/reviews/2026-12-09-m3-net.md`): M3N-7 `write_all_gather`'s
         range-by-range fallback untested (done 2026-12-10: the fallback writes each range
@@ -117,8 +117,15 @@
         subnormal a: P 1, Q 0), M3T-8 (`gamma_q(1e16, 1e16 + 2)`), M3T-9 (`to_ticks` at
         25,000,007 Hz and others), M3T-10 (`gamma_reference.inc`, 167 mpmath rows; the
         near-transition row restated from 1e-15 to its measured 2.9e-14), M3T-14 (one
-        metric, stated), M3T-15, M3T-17, M3T-18; each mutation killed.
-- [ ] Open items of the `coro-alloc` ad-hoc branch (`plan/adhoc/coro-alloc.md`, merged
+        metric, stated), M3T-15, M3T-17, M3T-18; each mutation killed. Then M3T-4
+        (a relabel streak stays refused, `refused()`), M3T-5 (flicker PM's convention
+        stated and checked against SP 1065 to m = 16), M3T-6 (a reacquire with a 2e-10
+        rate change and a second step: both NM-12 mutations killed), M3T-7 (a clock
+        1e-5 off for 1e5 edges), M3T-11 (documented in both headers), M3T-12 (already
+        64-bit), M3T-13 (graded blocks past 4096 lags: within 0.05%, 5 ms at m = 1e8).
+        M3T-1's remainder moved to phase 13 with the GPSDO work (Claude, under the
+        delegation, 2026-12-10).
+- [x] Open items of the `coro-alloc` ad-hoc branch (`plan/adhoc/coro-alloc.md`, merged
       2026-12-09; the allocator family and frames by type, decision 0040, accepted 2026-12-10), each
       with the test that fails first. From its review
       (`plan/reviews/2026-12-09-coro-alloc.md`): CA-1 (done 2026-12-10: `max_request`,
@@ -145,5 +152,10 @@
       frame counters and the x86-64 README's retired hooks, the adapters' by-value A,
       decision 0018's status note). Also: `core-cache` and the
       default pool's per-CPU state are two answers to per-core caches with remote frees
-      (the owner decides whether one replaces the other); `a64_dma_qemu` timed out once
-      at 175 s under load (not reproduced in 25 runs).
+      (done 2026-12-10, decided by Claude under the delegation: neither replaces the
+      other; the default pool is the default, and `core-cache` is the bounded, per-region
+      heap; decision 0040's Consequences and its README say when to choose it);
+      `a64_dma_qemu` timed out once at 175 s under load (not reproduced in 25 runs; in
+      this phase `a64_stack_overflow_qemu` once hung in firmware before the image ran
+      and passed alone. Both are TCG under load, not the image; the hal/aarch64 README
+      lists them as known flakes).

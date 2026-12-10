@@ -110,6 +110,10 @@ More than eight cores, a core stopping (PSCI CPU_OFF), the spin-table method, EL
   `map_window` (guards, refused overlap, an unaligned window) and the GIC's per-CPU
   interface and routing. Mutations killed: SPIs not routed to their core, no guard page
   in the window, an unaligned window mapped by whole blocks.
+- Known flakes, under TCG on a loaded host (not the image): `a64_dma_qemu` timed out
+  once at 175 s (passed in 25 reruns), and `a64_stack_overflow_qemu` hung once in the
+  firmware before the image printed anything (passed alone). A rerun that passes is
+  the expected outcome. If a hang shows image output first, it is a bug.
 
 ## Benchmarks
 

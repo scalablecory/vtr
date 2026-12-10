@@ -16,6 +16,12 @@ a NUMA node's memory provider) into equal per-core spans; `on(i)` is core i's `c
 A separate library from `allocators` so single-core users do not depend on `sync`
 (decided 2026-12-09 under the owner's delegation for that session).
 
+When to choose it over `allocators::default_pool` (decision 0040, Consequences): the
+default pool is the default (coroutine frames included). It is unbounded, needs no
+flush, and finds the CPU from the platform hook. Use `core-cache` when each core's
+memory must be bounded, or must come from a given region such as a NUMA node's memory.
+The price is bounded rings and calling `flush`/`collect` at the idle point.
+
 Example: `examples/core_cache_example.cpp` (core 1 frees core 0's blocks; core 0 collects and reuses them).
 
 Untrusted input: none

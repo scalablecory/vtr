@@ -171,19 +171,49 @@ constexpr double gr_sz(double t, double f, int alpha, int d, std::size_t discret
     return 0.0;
   }
 }
-// 1 / EDF: the sum over the J lags where the terms are correlated, all of them (the paper's
-// table shortcuts for J > 100 are approximations of this sum, not needed for its cost).
+// Lags summed term by term; past it the sum is taken in graded blocks.
+inline constexpr double gr_exact_lags = 4096;
+
+// 1 / EDF: the sum over the J lags where the terms are correlated. Up to gr_exact_lags
+// lags, every lag. Past it (m above about 1000) the summand, smooth in k / S away from
+// whole multiples of S, is summed in blocks that grow with the distance from them: within
+// 0.05% of the full sum (tested at m = 1500 to 20000), in O(log m) evaluations instead of
+// O(m) (review M3T-13: 9 s at m = 1e6). Greenhall and Riley's own shortcut for large J
+// is a table-driven approximation of the same sum.
 constexpr double gr_inverse_edf(double j, double big_m, double s, double f, int alpha, int d,
-                                std::size_t discrete = 0) noexcept {
+                                std::size_t discrete = 0,
+                                double exact_lags = gr_exact_lags) noexcept {
   const double z0 = gr_sz(0, f, alpha, d, discrete);
   if (!(z0 != 0))
     return 0.0;
+  auto term = [&](double k) {
+    const double z = gr_sz(k / s, f, alpha, d, discrete);
+    return 2 * (1 - k / big_m) * z * z;
+  };
   double sum = z0 * z0;
   const double zj = gr_sz(j / s, f, alpha, d, discrete);
   sum += (1 - j / big_m) * zj * zj;
-  for (double k = 1; k < j; ++k) {
-    const double z = gr_sz(k / s, f, alpha, d, discrete);
-    sum += 2 * (1 - k / big_m) * z * z;
+  if (j <= exact_lags) {
+    for (double k = 1; k < j; ++k)
+      sum += term(k);
+  } else {
+    // Blocks of lags, each summed as its length times the summand at its midpoint. A
+    // block is at most 1/32 of its distance from the nearest multiple of S (where the
+    // summand has its kinks, and for white and flicker PM its spikes a lag wide), so
+    // lags near one are summed one by one and the block error, (len / dist)^2 / 24
+    // relative, stays below 4e-5; about 32 ln S blocks on each side of each multiple.
+    const auto lags = static_cast<std::uint64_t>(j), per = static_cast<std::uint64_t>(s);
+    std::uint64_t k = 1;
+    while (k < lags) {
+      const std::uint64_t r = k % per, dist = r < per - r ? r : per - r;
+      std::uint64_t len = dist / 32 > 1 ? dist / 32 : 1;
+      if (len > lags - k)
+        len = lags - k;
+      sum += len == 1 ? term(static_cast<double>(k))
+                      : static_cast<double>(len) *
+                            term(static_cast<double>(k) + static_cast<double>(len - 1) / 2);
+      k += len;
+    }
   }
   return sum / (z0 * z0 * big_m);
 }

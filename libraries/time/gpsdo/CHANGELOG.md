@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- M3 review: `pps_phase` keeps refusing a streak of misnumbered edges past 1e4 s and
+  counts them (`refused()`, M3T-4); tests that fail without NM-3's last-edge bound
+  (M3T-7) and NM-12's reacquire rate and covariance (M3T-6).
 - Phase 8: `temperature_feedforward` (learned in lock, steered in every mode once the
   temperature has moved, as the change since the learning mean; zero priors on the
   temperature coefficients, review NM-1) and

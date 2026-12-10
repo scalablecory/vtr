@@ -8,6 +8,11 @@
 //   <group>.<prefix>_m<m>_terms <count>    the terms behind it; 0 means no estimate yet (the
 //                                          value is then 0 too), so the list of lines is the
 //                                          same on every dump and every core
+//
+// Not for telemetry::accumulate: it adds gauges, and a sum of deviations from several
+// cores is not the deviation of anything (review M3T-11). The lines are the same on every
+// core so each core's list can be dumped under its own group; a composition that wants one
+// figure runs one estimator over the clock it measures.
 #pragma once
 
 #include <array>
