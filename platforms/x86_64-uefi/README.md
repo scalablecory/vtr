@@ -61,8 +61,10 @@ for ResetSystem.
 
 ## Not supported
 
-More than 16 cores (`max_cores`; several cores are decision 0037's `start_cores`, which
-starts the MADT's enabled processors), real hardware (phases 14 and 15; QEMU/KVM q35 with OVMF
+More than 16 cores (`max_cores`, the toolchain's `VTR_MAX_CORES`; several cores are
+decision 0037's `start_cores`, which starts the MADT's enabled processors; the
+`kvm-x86_64-1core` preset builds with 1, a single-core profile with no allocator atomics
+and no SMP tests), real hardware (phases 14 and 15; QEMU/KVM q35 with OVMF
 only), legacy BIOS boot, Secure Boot, an IOMMU, xAPIC (x2APIC is required), a TSC that is
 not invariant (a warning is printed and time may drift), power management, a framebuffer
 console.

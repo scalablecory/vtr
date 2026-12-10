@@ -3,7 +3,9 @@
 
   footprint.py report BINARY...                  section sizes per binary
   footprint.py check BINARY [--forbid REGEX]... [--require REGEX]... [--no-init-array]
-                                                 symbol checks; exits 1 on violation
+                     [--atomics-only-in REGEX]...
+                                                 symbol checks, and atomic instructions only
+                                                 in the named functions; exits 1 on violation
   footprint.py diff A B                          symbols present in one binary only
   footprint.py consumer BINARY --component C --manifest M
                                                  a library's minimal consumer (its example)
@@ -53,9 +55,46 @@ def report(binaries):
         print('%-60s text %8d  rodata %8d  data %8d  bss %8d' % (b, text, ro, data, bss))
 
 
-def check(binary, forbid, require, no_init_array):
+OBJDUMP = 'llvm-objdump-20'
+# Atomic read-modify-write instructions: x86 (a lock prefix, xchg with memory, cmpxchg),
+# Arm exclusives and LSE atomics.
+ATOMIC_INSN = re.compile(r'^(lock\b|xchg|cmpxchg|ldrex|strex|ldaex|stlex|ldx|stx|ldax|stlx|'
+                         r'cas|ldadd|ldclr|ldset|swp)')
+
+
+def atomic_functions(binary):
+    """The functions holding an atomic instruction, with how many each has."""
+    out = subprocess.run([OBJDUMP, '-d', '-C', '--no-show-raw-insn', binary],
+                         capture_output=True, text=True, check=True).stdout
+    found = {}
+    fn = None
+    for line in out.splitlines():
+        m = re.match(r'^[0-9a-f]+ <(.*)>:$', line)
+        if m:
+            fn = m.group(1)
+            continue
+        parts = line.split('\t')
+        if fn and len(parts) >= 2 and ATOMIC_INSN.match(parts[1].strip()):
+            found[fn] = found.get(fn, 0) + 1
+    return found
+
+
+def check(binary, forbid, require, no_init_array, atomics_only_in=()):
     syms = symbols(binary)
     bad = 0
+    if atomics_only_in:
+        allowed = [re.compile(p) for p in atomics_only_in]
+        found = atomic_functions(binary)
+        if not found:
+            bad += 1
+            print('footprint: %s has no atomic instruction at all (check is vacuous)' % binary)
+        stray = sorted(f for f in found if not any(rx.search(f) for rx in allowed))
+        if stray:
+            bad += 1
+            print('footprint: %s has atomic instructions outside %r, in:' %
+                  (binary, list(atomics_only_in)))
+            for f in stray[:8]:
+                print('    %d in %s' % (found[f], f[:160]))
     for pat in forbid:
         rx = re.compile(pat)
         hits = [n for _, n in syms if rx.search(n)]
@@ -142,6 +181,8 @@ def main():
     c.add_argument('--forbid', action='append', default=[])
     c.add_argument('--require', action='append', default=[])
     c.add_argument('--no-init-array', action='store_true')
+    c.add_argument('--atomics-only-in', action='append', default=[], metavar='REGEX',
+                   help='every function with an atomic instruction matches one of these')
     d = sub.add_parser('diff')
     d.add_argument('a')
     d.add_argument('b')
@@ -158,7 +199,8 @@ def main():
         report(args.binaries)
         return 0
     if args.cmd == 'check':
-        return check(args.binary, args.forbid, args.require, args.no_init_array)
+        return check(args.binary, args.forbid, args.require, args.no_init_array,
+                     args.atomics_only_in)
     diff(args.a, args.b)
     return 0
 

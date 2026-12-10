@@ -99,6 +99,12 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
     },
     {
+      "name": "kvm-x86_64-1core",
+      "inherits": "kvm-x86_64",
+      "displayName": "Bootable x86-64 UEFI image, single-core profile (no allocator atomics)",
+      "cacheVariables": { "VTR_MAX_CORES": "1" }
+    },
+    {
       "name": "qemu-aarch64",
       "inherits": "base",
       "displayName": "Bootable AArch64 UEFI image for QEMU virt (freestanding, Clang 20, TCG)",
@@ -123,6 +129,7 @@
     { "name": "linux-fma", "configurePreset": "linux-fma" },
     { "name": "linux-aarch64", "configurePreset": "linux-aarch64" },
     { "name": "kvm-x86_64", "configurePreset": "kvm-x86_64" },
+    { "name": "kvm-x86_64-1core", "configurePreset": "kvm-x86_64-1core" },
     { "name": "qemu-aarch64", "configurePreset": "qemu-aarch64" },
     { "name": "qemu-cortex-m", "configurePreset": "qemu-cortex-m" }
   ],
@@ -137,6 +144,7 @@
     { "name": "linux-fma", "inherits": "base", "configurePreset": "linux-fma" },
     { "name": "linux-aarch64", "inherits": "base", "configurePreset": "linux-aarch64" },
     { "name": "kvm-x86_64", "inherits": "base", "configurePreset": "kvm-x86_64" },
+    { "name": "kvm-x86_64-1core", "inherits": "base", "configurePreset": "kvm-x86_64-1core" },
     { "name": "qemu-aarch64", "inherits": "base", "configurePreset": "qemu-aarch64" },
     { "name": "qemu-cortex-m", "inherits": "base", "configurePreset": "qemu-cortex-m" }
   ]

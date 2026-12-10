@@ -11,7 +11,8 @@ unsigned processor_ids(std::uint32_t (&ids)[max_cores]) noexcept {
   ids[0] = x86_64::this_apic_id();
   unsigned n = 1;
   acpi::tables t;
-  if (!info().rsdp || !t.init(info().rsdp))
+  // A single-core build (VTR_MAX_CORES 1) reads no MADT: there is room for no other id.
+  if (max_cores == 1 || !info().rsdp || !t.init(info().rsdp))
     return n;
   t.for_each_processor([&](std::uint32_t id) {
     if (id != ids[0])
@@ -34,7 +35,7 @@ unsigned start_cores(unsigned n, core_main main) noexcept {
   const unsigned have = processor_ids(ids);
   if (n > have)
     n = have;
-  if (n <= 1)
+  if (max_cores == 1 || n <= 1)
     return 1;
   if (!info().low_page) {
     print("vtr: no free page below 1 MiB: other cores not started\n");
@@ -46,7 +47,7 @@ unsigned start_cores(unsigned n, core_main main) noexcept {
     print("vtr: no memory for %u more cores\n", n - 1);
     return 1;
   }
-  x86_64::core_spec spec[max_cores - 1];
+  x86_64::core_spec spec[max_cores > 1 ? max_cores - 1 : 1];
   // Each core's coroutine frames come from its own default-pool state (decision 0040;
   // vtr_cpu_index is this_core(), and cores are numbered 1, 2, ... as they answer). The
   // states are made here, before the cores run: a core whose memory is short is not

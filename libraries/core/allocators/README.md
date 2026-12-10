@@ -83,7 +83,8 @@ undefined (the page heap asserts its range).
   default, the pool's states have no inbox and the system page heap is unsynchronized:
   no atomic instruction) and defines `vtr_cpu_index()` when it is above 1. The value is
   per build, not per image: compiled libraries include the pool, so a UEFI image that
-  starts no core still carries the multi-CPU path (review CA-4). `VTR_ALLOC_MAX_CPUS`
+  starts no core still carries the multi-CPU path; the single-core x86 profile is a
+  build of its own, the `kvm-x86_64-1core` preset (review CA-4). `VTR_ALLOC_MAX_CPUS`
   and `VTR_ALLOC_CPU_CHUNK_BYTES` are integer literals, the same in every translation
   unit: the per-CPU state is in an inline namespace named after them, and the platform
   runtime defines the configuration's symbol with `VTR_ALLOC_DEFINE_CONFIG`, so a

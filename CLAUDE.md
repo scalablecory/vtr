@@ -277,7 +277,8 @@ logs from `check.py` are in `build/logs/`, from `ci.sh` in `build/ci-logs/`.
 
 Presets: `linux-gcc` (debug), `linux-clang` (optimized), `linux-asan`, `linux-tsan`,
 `linux-fuzz` (libFuzzer), `linux-coverage` (`tools/coverage/coverage.py`), `kvm-x86_64`
-(bootable UEFI images and QEMU tests), `linux-aarch64` (hosted AArch64 under qemu-user),
+(bootable UEFI images and QEMU tests), `kvm-x86_64-1core` (the same, single core:
+`VTR_MAX_CORES=1`, no allocator atomics, no SMP tests), `linux-aarch64` (hosted AArch64 under qemu-user),
 `qemu-aarch64` (bootable AArch64 UEFI images on QEMU `virt` under TCG; tests take
 `--arch aarch64`, timeouts are three times the x86 ones), `qemu-cortex-m` (the
 constrained profile: ELF images on QEMU `mps2-an505`, `--arch cortex-m`). Build output

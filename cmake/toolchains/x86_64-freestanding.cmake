@@ -14,9 +14,15 @@ set(CMAKE_RANLIB /usr/bin/llvm-ranlib-20)
 set(VTR_FREESTANDING ON CACHE BOOL "" FORCE)
 set(VTR_LINKER /usr/bin/ld.lld-20 CACHE FILEPATH "")
 set(_f "-ffreestanding -fno-exceptions -fno-rtti -mno-red-zone -fPIE -fno-stack-protector -fno-threadsafe-statics -fno-asynchronous-unwind-tables -mcmodel=small")
-# The default pool's per-CPU states (decision 0040): one per core the platform can start
-# (x86_64-uefi max_cores); the same in every translation unit of an image.
-string(APPEND _f " -DVTR_ALLOC_MAX_CPUS=16")
+# The cores the platform can start (x86_64-uefi max_cores) and the default pool's per-CPU
+# states (decision 0040), one per core; the same in every translation unit of a build.
+# -DVTR_MAX_CORES=1 (the kvm-x86_64-1core preset) builds a single-core profile whose
+# allocators have no multi-core path or atomics (review CA-4).
+if(NOT DEFINED VTR_MAX_CORES)
+  set(VTR_MAX_CORES 16)
+endif()
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES VTR_MAX_CORES)
+string(APPEND _f " -DVTR_MAX_CORES=${VTR_MAX_CORES} -DVTR_ALLOC_MAX_CPUS=${VTR_MAX_CORES}")
 set(CMAKE_CXX_FLAGS_INIT "${_f}")
 set(CMAKE_C_FLAGS_INIT "${_f}")
 set(CMAKE_EXE_LINKER_FLAGS_INIT "-nostdlib -static-pie -fuse-ld=lld")

@@ -72,12 +72,12 @@
       per-CPU state is in an inline namespace named after `VTR_ALLOC_MAX_CPUS` and
       `VTR_ALLOC_CPU_CHUNK_BYTES`, and freestanding code refers to a configuration symbol
       only the platform runtime defines, so a mismatched translation unit fails to link;
-      test `alloc_config_mismatch_link`); CA-4 partial: single-CPU builds
-      (Cortex-M) now have no allocator atomics (an unsynchronized system page heap, no
-      inbox; `runtime.cpp` asserts it); gap: `VTR_ALLOC_MAX_CPUS` is per build, so a UEFI
-      image that starts no core still carries the multi-CPU path and its atomics. A
-      per-image count needs each image's compiled libraries built with it (a single-core
-      preset, or per-image builds): the owner's decision; CA-5 (done 2026-12-10:
+      test `alloc_config_mismatch_link`); CA-4 (done 2026-12-10: single-CPU
+      builds have no allocator atomics, an unsynchronized system page heap and no inbox,
+      which both runtimes assert; the count is per build, so the single-core x86 profile is
+      the `kvm-x86_64-1core` preset (the owner's choice, `VTR_MAX_CORES=1`, in CI), whose
+      web app `m1_footprint_uefi_1core` checks has atomic instructions only in the
+      interrupt handoff); CA-5 (done 2026-12-10:
       `default_pool::prepare_cpu` before each core starts, `smp_short_qemu` and
       `a64_smp_short_qemu`); CA-6 and CA-7 (done
       2026-12-10: the interrupt-safety and abandoned-inbox hazards in the README); CA-8 (done 2026-12-10: the page

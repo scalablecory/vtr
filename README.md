@@ -108,7 +108,8 @@ cmake --preset qemu-cortex-m && cmake --build --preset qemu-cortex-m && ctest --
 A hosted preset (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`, `linux-fuzz`,
 `linux-coverage`)
 produces ordinary executables and tests; `kvm-x86_64` produces bootable UEFI images and runs
-them under QEMU/KVM, and `qemu-aarch64` does the same for AArch64 on QEMU's `virt` machine
+them under QEMU/KVM (`kvm-x86_64-1core` the single-core profile, whose allocators have no
+atomics), and `qemu-aarch64` does the same for AArch64 on QEMU's `virt` machine
 (TCG, AAVMF). `qemu-cortex-m` builds the constrained profile, ELF images for a Cortex-M33
 on QEMU's `mps2-an505` with no heap and no network. Toolchains: GCC 14 and Clang 20 on
 Linux; Clang 20 for the UEFI images; an `arm-none-eabi` GCC (devkitARM's 16.1 here) for

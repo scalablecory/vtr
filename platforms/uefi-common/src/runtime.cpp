@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <new>
+#include <type_traits>
 #include <vtr/allocators/pool.hpp>
 #include <vtr/platform/platform.hpp>
 
@@ -13,7 +14,15 @@
 static_assert(vtr::platform::max_cores <= VTR_ALLOC_MAX_CPUS,
               "the toolchain's VTR_ALLOC_MAX_CPUS must cover every core the platform starts");
 
+#if VTR_ALLOC_MAX_CPUS > 1
 extern "C" unsigned vtr_cpu_index() noexcept { return vtr::platform::this_core(); }
+#else
+// A single-core build (review CA-4): the system pages and the default pool have no
+// synchronization, so no atomic instruction, and a CPU's state no inbox.
+static_assert(std::is_same_v<vtr::alloc::system_page_sync, vtr::alloc::local>);
+static_assert(
+    std::is_same_v<decltype(vtr::alloc::detail::cpu_state::inbox), vtr::alloc::detail::no_inbox>);
+#endif
 
 // The allocators' configuration (review CA-3): a translation unit built with other values
 // refers to a symbol nothing defines, and the image does not link.

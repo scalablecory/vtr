@@ -144,8 +144,9 @@ set per profile, the same in every translation unit of an image.
   With `VTR_ALLOC_MAX_CPUS` 1 the system page heap is unsynchronized and a CPU's state
   has no inbox, so the image has no atomic instruction from the allocators. A build with
   more (the UEFI toolchains: 16 and 8) carries the remote-free path and the concurrent
-  page heap in every image, those that start no core included (review CA-4: the count is
-  per build, since compiled libraries include the pool).
+  page heap in every image, those that start no core included: the count is per build,
+  since compiled libraries include the pool. A single-core x86 image comes from the
+  `kvm-x86_64-1core` preset (`VTR_MAX_CORES=1`; review CA-4, the owner's choice).
 - Natural alignment costs memory between 64 and 128 bytes and in a few classes below 256
   (a 65-byte frame takes 128); a frame allocator must align its blocks naturally (the
   fixed pools align each block naturally for their block size).

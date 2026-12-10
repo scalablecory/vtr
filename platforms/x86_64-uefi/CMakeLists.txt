@@ -23,7 +23,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   add_test(NAME alloc_config_mismatch_link
     COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target alloc_config_mismatch)
   set_tests_properties(alloc_config_mismatch_link PROPERTIES
-    PASS_REGULAR_EXPRESSION "undefined symbol: vtr_alloc_config_cpus16_chunk65536")
+    PASS_REGULAR_EXPRESSION "undefined symbol: vtr_alloc_config_cpus${VTR_MAX_CORES}_chunk65536")
 
   vtr_uefi_image(NAME boot_smoke SOURCES smoke/boot_smoke.cpp)
   vtr_qemu_test(NAME boot_smoke_qemu IMAGE boot_smoke EXPECT "vtr boot smoke: hello" TIMEOUT 60)
@@ -32,7 +32,9 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_qemu_test(NAME tick_demo_qemu IMAGE tick_demo TIMEOUT 60
     EXPECT "tick fast 5 at" "tick slow 2 at" "ticks done in" "boot: firmware"
            "interrupt handoff: 10 of 10 delivered" "device irqs 10")
-  # Several cores (decision 0037): each with its own executor, timer and interrupts.
+  # Several cores (decision 0037): each with its own executor, timer and interrupts. Not in
+  # a single-core build (kvm-x86_64-1core, VTR_MAX_CORES 1).
+  if(VTR_MAX_CORES GREATER 1)
   set(smp_demo ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/smp_demo.cpp)
   vtr_uefi_image(NAME smp_demo SOURCES ${smp_demo} DEPS x86_64-uefi)
   vtr_qemu_test(NAME smp_qemu IMAGE smp_demo TIMEOUT 60 ARGS --smp 4
@@ -46,6 +48,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   target_compile_definitions(smp_overflow_demo PRIVATE VTR_SMP_OVERFLOW)
   vtr_qemu_test(NAME smp_overflow_qemu IMAGE smp_overflow_demo TIMEOUT 60 ARGS --smp 2
     --expect-status 35 EXPECT "vtr: stack overflow .core 1 stack, 256 KiB" "vtr exception 8 #DF")
+  endif()
   vtr_uefi_image(NAME entropy_test SOURCES tests/entropy_test.cpp DEPS x86_64-uefi random)
   # The guest sees the host's instructions; on a host without RDSEED the RDRAND fallback
   # runs. Both paths and the health checks are covered on the host by random_test with a

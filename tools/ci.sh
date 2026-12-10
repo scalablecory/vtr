@@ -180,7 +180,7 @@ case "${1:-all}" in
   fuzz) run_stage fuzz stage_fuzz ;;
   boot-netns) run_stage boot-netns stage_boot_netns ;;
   all)
-    for p in linux-gcc linux-clang linux-asan linux-tsan linux-fma linux-aarch64 kvm-x86_64 qemu-aarch64 qemu-cortex-m; do
+    for p in linux-gcc linux-clang linux-asan linux-tsan linux-fma linux-aarch64 kvm-x86_64 kvm-x86_64-1core qemu-aarch64 qemu-cortex-m; do
       run_stage "build-test $p" stage_build_test $p
     done
     run_stage deps stage_deps

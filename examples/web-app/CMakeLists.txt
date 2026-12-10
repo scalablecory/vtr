@@ -42,6 +42,15 @@ if(VTR_FREESTANDING)
     add_test(NAME m1_footprint_uefi_test COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:web_app_uefi_test> --require "serve_bulk")
     set_tests_properties(m1_footprint_uefi m1_footprint_uefi_test PROPERTIES LABELS "m1;footprint")
+    # A single-core build (kvm-x86_64-1core, review CA-4): atomics only in the interrupt
+    # handoff, none in the allocators or the frame path.
+    if(VTR_MAX_CORES EQUAL 1)
+      add_test(NAME m1_footprint_uefi_1core COMMAND ${Python3_EXECUTABLE}
+        ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_app_uefi>
+        --forbid "vtr_cpu_index" --forbid "alloc::concurrent"
+        --atomics-only-in "^vtr_isr_dispatch$" --atomics-only-in "interrupt_source::poll")
+      set_tests_properties(m1_footprint_uefi_1core PROPERTIES LABELS "m1;footprint")
+    endif()
   endif()
 else()
   vtr_example(NAME web_app_linux SOURCES linux_sockets.cpp DEPS http mdns uring executor telemetry pools random-linux)

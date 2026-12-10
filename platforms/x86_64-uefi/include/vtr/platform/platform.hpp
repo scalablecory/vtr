@@ -90,7 +90,13 @@ struct frame_counters {
 frame_counters default_frames() noexcept;
 
 // --- cores (decision 0037; src/smp.cpp, linked only into images that start cores) ----------
-inline constexpr unsigned max_cores = 16;
+// The toolchain's VTR_MAX_CORES (cmake -DVTR_MAX_CORES=n, 16 by default; the
+// kvm-x86_64-1core preset builds with 1, so the allocators have no multi-core path).
+#ifndef VTR_MAX_CORES
+#define VTR_MAX_CORES 16
+#endif
+inline constexpr unsigned max_cores = VTR_MAX_CORES;
+static_assert(max_cores >= 1);
 // The cores the firmware's MADT marks enabled, the boot core included, at most max_cores
 // (1 without an MADT).
 unsigned cores() noexcept;
