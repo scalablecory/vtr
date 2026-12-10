@@ -55,9 +55,27 @@ Fixed limits: the two rings' sizes (the composition's), 4 out-of-order ranges, 8
 ranges, a window shift of at most 14. No coroutines, no frames: a connection is a state
 machine the stack drives.
 
+## Timestamps and PAWS
+RFC 7323 3 to 5, with `VTR_TCP_TIMESTAMPS` (the default; decision 0042), in four parts:
+- **Negotiation and cost.** Timestamps are offered on the SYN and used when both SYNs
+  carry them (`config::timestamps`, `timestamps_on()`). Every segment then carries
+  them, and the MSS loses 12 bytes.
+- **PAWS.** It drops a segment older than TS.Recent with an ACK (`paws_rejected`).
+  TS.Recent is forgotten after 24 days. A segment without the option is dropped
+  silently (`ts_missing`).
+- **RTT samples.** TSecr gives one where Karn's rule stopped the timer.
+- **Clock and window.** The clock ticks in milliseconds from the offset given to
+  `open_active`/`open_passive`. `scaled_window_needs_timestamps` keeps the window at
+  65535 bytes unless timestamps are on.
+
+Built with `VTR_TCP_TIMESTAMPS=0`, none of their fields or code exists. The inline
+namespace (`ts1`/`ts0`) makes a mismatch between the library and its users a link error.
+`tcp_test_no_timestamps` runs the cases in that build.
+
 ## Not supported
-SACK, timestamps and PAWS (phase 9), out-of-band urgent data, SYN cookies (the stack evicts
-the oldest half-open connection instead, decision 0022).
+SACK, ECN, RACK/TLP, CUBIC and pacing (phase 9, after timestamps), out-of-band urgent
+data, SYN cookies (the stack evicts the oldest half-open connection instead, decision
+0022).
 
 ## Known hazards
 - **A zero window lasts as long as the peer answers.** Persist probes keep a closed window
@@ -69,8 +87,10 @@ the oldest half-open connection instead, decision 0022).
   64 KiB, the shift is above 0. At 300 to 400 MB/s the sequence space then wraps in about
   10 s, and without timestamps an old duplicate segment from a previous wrap can be
   accepted as new data. That takes a path where segments live that long, which the local
-  link is not. The netstack therefore negotiates scaling only with on-link peers; a user
-  of `tcp::connection` on another stack must do the same until phase 9 adds PAWS.
+  link is not. A user of `tcp::connection` sets `scaled_window_needs_timestamps` for
+  peers off the local link, as the netstack does. Then a window above 64 KiB is used
+  only with PAWS. In a build without timestamps, it must not negotiate scaling with
+  those peers at all.
 - **Four out-of-order ranges, no SACK.** The receiver tracks at most four ranges of
   out-of-order data, keeping those nearest RCV.NXT; data beyond them is forgotten
   (`ranges_dropped`) and must be sent again. It does not offer SACK, so a peer learns of

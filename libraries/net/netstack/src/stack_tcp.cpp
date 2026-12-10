@@ -22,12 +22,18 @@ std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, io::ipv4_address pe
     ++c.generation;
     const std::size_t per = std::size_t{cfg_.tcp_rx_buffer} + cfg_.tcp_tx_buffer;
     auto mem = tcp_memory_.subspan(i * per, per);
-    // No window scaling with an off-link peer until timestamps and PAWS exist (phase 9):
-    // at hundreds of MB/s a scaled window lets the sequence space wrap within a segment's
-    // possible lifetime, and an old duplicate could be accepted. On the local link the
-    // wrap time is far above any delay a frame can see. 64 KiB is the window off-link.
+    // A window above 64 KiB off the local link only with PAWS: at hundreds of MB/s a scaled
+    // window lets the sequence space wrap within a segment's possible lifetime, and an old
+    // duplicate could be accepted. On the local link the wrap time is far above any delay
+    // a frame can see. With timestamps built in, scaling is offered to every peer and the
+    // window stays at 64 KiB off-link unless timestamps are negotiated; without them, no
+    // scaling off-link (decision 0042).
     tcp::config tc = cfg_.tcp;
+#if VTR_TCP_TIMESTAMPS
+    tc.scaled_window_needs_timestamps = !cfg_.ip.on_link(peer);
+#else
     tc.window_scaling = tc.window_scaling && cfg_.ip.on_link(peer);
+#endif
     c.c.reset(mem.first(cfg_.tcp_rx_buffer), mem.subspan(cfg_.tcp_rx_buffer), tc, &challenge_);
     c.opened = clock_.now();
     return static_cast<std::uint16_t>(i);
@@ -105,6 +111,15 @@ tcp::seq stack::make_isn(io::ipv4_endpoint local, io::ipv4_endpoint remote) noex
                               std::uint64_t{local.port()} << 16 | remote.port()};
   const std::uint64_t h = random::siphash24_words(isn_key_, w);
   return {static_cast<std::uint32_t>(h) + static_cast<std::uint32_t>(clock_.now().ns / 4000)};
+}
+
+std::uint32_t stack::make_ts_offset(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept {
+  // RFC 7323 7.1: the timestamp clock's offset from the same keyed hash of the four-tuple
+  // as the ISN (its other half), so timestamps reveal neither the uptime nor anything
+  // shared between connections.
+  const std::uint64_t w[2] = {std::uint64_t{local.address().value} << 32 | remote.address().value,
+                              std::uint64_t{local.port()} << 16 | remote.port()};
+  return static_cast<std::uint32_t>(random::siphash24_words(isn_key_, w) >> 32);
 }
 
 std::uint16_t stack::ephemeral_port(io::ipv4_endpoint to) noexcept {

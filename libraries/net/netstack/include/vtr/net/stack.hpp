@@ -736,6 +736,7 @@ private:
   void refill_backlog(std::size_t li) noexcept;
   void detach_conn(detail::handle_id id) noexcept;
   tcp::seq make_isn(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept;
+  std::uint32_t make_ts_offset(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept;
   // RFC 6056 algorithm 3: a keyed hash of the destination picks where the search starts, a
   // counter moves it on. `to` is any() for UDP binds without a peer.
   std::uint16_t ephemeral_port(io::ipv4_endpoint to) noexcept;

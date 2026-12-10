@@ -1,8 +1,10 @@
 // TCP (RFC 9293) as a sans-I/O state machine: the caller feeds parsed segments and time in,
 // and pulls segments to transmit out. No allocation; buffers are caller-provided spans.
 //
-// Scope (decisions 0019, 0022): MSS and window scale (RFC 7323 section 2) options, no SACK
-// or timestamps; RFC 6298 retransmission timer with Karn's rule; Reno congestion control
+// Scope (decisions 0019, 0022, 0042): MSS and window scale (RFC 7323 section 2) options;
+// timestamps with PAWS and RTT measurement (RFC 7323 3 to 5) when built with
+// VTR_TCP_TIMESTAMPS (the default; 0 removes their fields and code); no SACK yet; RFC
+// 6298 retransmission timer with Karn's rule; Reno congestion control
 // (RFC 5681) with NewReno recovery (RFC 6582), the only algorithm (no selection: see
 // `connection::cc_type`);
 // Nagle (RFC 1122 4.2.3.4) and sender/receiver SWS avoidance; delayed ACKs (RFC 1122
@@ -24,7 +26,23 @@
 #include <vtr/io/error.hpp>
 #include <vtr/time/time.hpp>
 
+// TCP timestamps (RFC 7323), a per-build choice (decision 0042): 1, the default, or 0 for
+// a build without their option code and connection fields. The same in every translation
+// unit of an image; the inline namespace below makes a mismatch with the compiled
+// library a link error rather than two layouts of one type.
+#ifndef VTR_TCP_TIMESTAMPS
+#define VTR_TCP_TIMESTAMPS 1
+#endif
+#if VTR_TCP_TIMESTAMPS
+#define VTR_TCP_ABI ts1
+#else
+#define VTR_TCP_ABI ts0
+#endif
+
 namespace vtr::tcp {
+inline namespace VTR_TCP_ABI {
+
+inline constexpr bool has_timestamps = VTR_TCP_TIMESTAMPS != 0;
 
 // 32-bit sequence number with wrapping comparison (RFC 1982 style).
 struct seq {
@@ -63,6 +81,10 @@ struct segment {
   std::uint16_t urgent = 0; // urgent pointer (offset from sequence), meaningful with URG
   std::uint16_t mss = 0;    // MSS option, 0 when absent
   std::int8_t wscale = -1;  // window scale option (shift), -1 when absent
+#if VTR_TCP_TIMESTAMPS
+  bool has_ts = false; // a timestamps option (RFC 7323 3.2)
+  std::uint32_t tsval = 0, tsecr = 0;
+#endif
   std::span<const std::byte> payload{};
   [[nodiscard]] bool has(std::uint8_t f) const noexcept { return flags & f; }
   // Sequence space consumed: payload plus SYN and FIN.
@@ -75,10 +97,16 @@ struct segment {
 // Parses the IP payload `d` (checksum verified against the pseudo-header if requested).
 std::optional<segment> parse(std::span<const std::byte> d, io::ipv4_address src,
                              io::ipv4_address dst, bool verify_checksum) noexcept;
+// Bytes of a timestamps option with its two NOPs of padding.
+inline constexpr std::size_t timestamps_option_size = 12;
 // Header bytes for a segment with its options: 20, plus 4 with MSS, plus 4 with a window
-// scale option (NOP-padded).
+// scale option (NOP-padded), plus 12 with timestamps (NOP-padded).
 constexpr std::size_t header_length(const segment& s) noexcept {
-  return 20 + (s.mss ? 4 : 0) + (s.wscale >= 0 ? 4 : 0);
+  std::size_t n = 20 + (s.mss ? 4 : 0) + (s.wscale >= 0 ? 4 : 0);
+#if VTR_TCP_TIMESTAMPS
+  n += s.has_ts ? timestamps_option_size : 0;
+#endif
+  return n;
 }
 // Writes header (and options) at the start of `out`, whose payload follows, then the
 // checksum over the whole of `out`; with `offload`, only the pseudo-header sum, for a
@@ -298,6 +326,13 @@ struct config {
   time::duration delayed_ack = time::milliseconds(40);
   // Window scaling is offered on SYNs and used if the peer offers it too (RFC 7323).
   bool window_scaling = true;
+#if VTR_TCP_TIMESTAMPS
+  bool timestamps = true; // offer and accept the timestamps option (RFC 7323)
+  // A window above 64 KiB only with timestamps (PAWS): set for peers off the local link,
+  // where a scaled window lets the sequence space wrap within a segment's lifetime. The
+  // shift is still negotiated; without timestamps the window stays at 65535 bytes.
+  bool scaled_window_needs_timestamps = false;
+#endif
   // Keep-alive (RFC 1122 4.2.3.6): off by default; when on, probes after `keepalive_idle`
   // without receiving anything, every `keepalive_interval`, and aborts after
   // `keepalive_probes` unanswered probes.
@@ -344,6 +379,8 @@ struct connection_stats {
   std::uint64_t ranges_dropped = 0; // out-of-order data forgotten: the range set was full
   std::uint64_t mss_decreases = 0;  // the path MTU lowered the MSS (ICMP or black hole)
   std::uint64_t black_holes = 0;    // of those, by black-hole detection
+  std::uint64_t paws_rejected = 0;  // segments older than TS.Recent (RFC 7323 5.3)
+  std::uint64_t ts_missing = 0;     // segments without timestamps once negotiated, dropped
   time::duration srtt{}, rto{};
 };
 
@@ -366,9 +403,21 @@ public:
   void reset(std::span<std::byte> rx, std::span<std::byte> tx, const config& cfg,
              challenge_limiter* limiter = nullptr) noexcept;
 
-  void open_active(seq iss, time::instant now) noexcept;
+  // `ts_offset` is added to the timestamp clock (RFC 7323 7.1: a per-connection value
+  // from a keyed hash, so timestamps reveal neither uptime nor other connections');
+  // unused in a build without timestamps.
+  void open_active(seq iss, time::instant now, std::uint32_t ts_offset = 0) noexcept;
   // From a listener: `syn` is the peer's SYN.
-  void open_passive(const segment& syn, seq iss, time::instant now) noexcept;
+  void open_passive(const segment& syn, seq iss, time::instant now,
+                    std::uint32_t ts_offset = 0) noexcept;
+  // Timestamps negotiated (both SYNs carried the option).
+  [[nodiscard]] bool timestamps_on() const noexcept {
+#if VTR_TCP_TIMESTAMPS
+    return ts_on_;
+#else
+    return false;
+#endif
+  }
 
   // Processes one inbound segment for this connection.
   void on_segment(const segment& s, time::instant now) noexcept;
@@ -493,6 +542,17 @@ private:
   outgoing make(std::uint8_t flags, seq s) noexcept;
   void challenge(time::instant now) noexcept;
   std::uint8_t wanted_shift() const noexcept;
+  // mss_ from the negotiated and path values, less the per-segment options (RFC 6691).
+  void update_mss() noexcept;
+  void rtt_sample(time::duration r) noexcept;
+#if VTR_TCP_TIMESTAMPS
+  // RFC 7323 5.3 R1 to R3 for a segment of a synchronized connection: false to drop it
+  // (an ACK is then owed, unless it is a RST).
+  bool timestamps_check(const segment& s, time::instant now) noexcept;
+  [[nodiscard]] std::uint32_t ts_clock(time::instant now) const noexcept {
+    return static_cast<std::uint32_t>(now.ns / 1'000'000) + ts_offset_; // 1 ms a tick
+  }
+#endif
 
   config cfg_{};
   state state_ = state::closed;
@@ -514,7 +574,17 @@ private:
   std::uint32_t max_snd_wnd_ = 0;      // largest window the peer offered (sender SWS avoidance)
   std::uint8_t snd_shift_ = 0, rcv_shift_ = 0;
   bool ws_offered_ = false; // we put a window scale option on our SYN
-  seq snd_up_{};            // send urgent pointer (end of urgent data)
+#if VTR_TCP_TIMESTAMPS
+  // RFC 7323: whether both SYNs carried timestamps, whether ours did, the clock offset,
+  // TS.Recent and when it was set (it goes stale after 24 days, 5.5), Last.ACK.sent,
+  // the highest sequence an RTT sample from TSecr covered (one sample a window), and the
+  // time of the next_output call that make() stamps segments with.
+  bool ts_on_ = false, ts_offered_ = false;
+  std::uint32_t ts_offset_ = 0, ts_recent_ = 0;
+  time::instant ts_recent_at_{}, ts_now_{};
+  seq last_ack_sent_{}, ts_rtt_seq_{};
+#endif
+  seq snd_up_{}; // send urgent pointer (end of urgent data)
   bool snd_urgent_ = false;
   bool fin_queued_ = false;
   bool fin_sent_ = false; // FIN occupies data_end() in sequence space once sent
@@ -581,4 +651,5 @@ private:
   connection_stats stats_{};
 };
 
+} // namespace VTR_TCP_ABI
 } // namespace vtr::tcp

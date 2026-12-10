@@ -1668,7 +1668,7 @@ namespace {
 // Destination and window-scale option of each SYN host addr(1) sends.
 struct seen_syn {
   io::ipv4_address dst;
-  bool wscale;
+  bool wscale, ts;
 };
 task<void> record_syns(sim::packet_port& p, std::vector<seen_syn>* out, io::cancel_token t) {
   fixed_buffer_pool<2048, 4> pool;
@@ -1682,7 +1682,7 @@ task<void> record_syns(sim::packet_port& p, std::vector<seen_syn>* out, io::canc
         load_be32(f.data() + 26) != addr(1).value || (std::to_integer<int>(f[47]) & 0x02) == 0)
       continue;
     const std::size_t end = 34 + 4 * (std::to_integer<std::size_t>(f[46]) >> 4);
-    bool ws = false;
+    bool ws = false, ts = false;
     for (std::size_t i = 54; i < end && i < f.size();) {
       const int kind = std::to_integer<int>(f[i]);
       if (kind == 0)
@@ -1692,9 +1692,10 @@ task<void> record_syns(sim::packet_port& p, std::vector<seen_syn>* out, io::canc
         continue;
       }
       ws |= kind == 3;
+      ts |= kind == 8;
       i += std::max<std::size_t>(2, std::to_integer<std::size_t>(f[i + 1]));
     }
-    out->push_back({io::ipv4_address{load_be32(f.data() + 30)}, ws});
+    out->push_back({io::ipv4_address{load_be32(f.data() + 30)}, ws, ts});
   }
 }
 task<void> scale_scenario(sim_network& n, sim::packet_port& sniffer, std::vector<seen_syn>* seen,
@@ -1707,17 +1708,29 @@ task<void> scale_scenario(sim_network& n, sim::packet_port& sniffer, std::vector
   co_await when_all(accept_into(*l_near, &s1), connect_into(n.hosts[0]->net, {addr(3), 80}, &c1));
   co_await when_all(accept_into(*l_far, &s2), connect_into(n.hosts[0]->net, {far(2), 80}, &c2));
   *ok = c1.valid() && s1.valid() && c2.valid() && s2.valid();
+#if VTR_TCP_TIMESTAMPS
+  // Both ends negotiate timestamps, so the off-link pair may use a scaled window.
+  if (const auto* sc = n.hosts[1]->net.connection_for(s2))
+    *ok = *ok && sc->timestamps_on();
+  if (const auto* cc = n.hosts[0]->net.connection_for(c2))
+    *ok = *ok && cc->timestamps_on();
+#else
   // The off-link passive side does not scale either (it would not see the option).
   if (const auto* sc = n.hosts[1]->net.connection_for(s2))
     *ok = *ok && sc->receive_shift() == 0;
+#endif
   stop.request_cancel();
   co_await n.ex.sleep_for(milliseconds(1));
 }
 } // namespace
 
-TEST_CASE("netstack: window scaling is offered only to on-link peers (no PAWS yet)") {
+TEST_CASE("netstack: off the local link, window scaling comes with timestamps (PAWS)") {
   // Without timestamps and PAWS, a scaled window lets the sequence space wrap within a
   // segment lifetime at the measured rates; off the local link that admits old duplicates.
+  // With timestamps built in (decision 0042), scaling and timestamps are offered to every
+  // peer, and a window above 64 KiB is used off-link only once timestamps are on (the cap
+  // itself: tcp_test "a window above 64 KiB off-link needs timestamps"); without them,
+  // scaling is offered on-link only.
   sim_network n(1);
   add_routed_hosts(n);
   n.add_host(3, ip::interface_config{addr(3), 24, addr(254)});
@@ -1727,18 +1740,20 @@ TEST_CASE("netstack: window scaling is offered only to on-link peers (no PAWS ye
   bool ok = false;
   REQUIRE(n.run(scale_scenario(n, sniffer, &seen, &ok), seconds(30)));
   CHECK(ok);
-  bool near_ws = false, far_syn = false, far_ws = false;
+  bool near_ws = false, far_syn = false, far_ws = false, far_ts = false;
   for (const auto& s : seen) {
     if (s.dst == addr(3))
       near_ws |= s.wscale;
     if (s.dst == far(2)) {
       far_syn = true;
       far_ws |= s.wscale;
+      far_ts |= s.ts;
     }
   }
   CHECK(near_ws); // on-link: offered
   CHECK(far_syn);
-  CHECK(!far_ws); // through the router: not offered
+  CHECK(far_ws == tcp::has_timestamps); // through the router: only with timestamps
+  CHECK(far_ts == tcp::has_timestamps);
 }
 
 TEST_CASE("netstack: sockets and connections can set their own IP TTL") {

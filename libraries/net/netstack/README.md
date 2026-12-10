@@ -129,19 +129,21 @@ are dropped, `udp_queue_drops`).
 
 ## Not supported
 
-IPv6; more than one interface; forwarding; SACK, timestamps, ECN, RACK/TLP, CUBIC and
-pacing (deferred, decision 0022); fragmentation on send (DF is set; path MTU discovery
+IPv6; more than one interface; forwarding; SACK, ECN, RACK/TLP, CUBIC and pacing
+(phase 9; timestamps and PAWS are in, decision 0042); fragmentation on send (DF is set; path MTU discovery
 sizes what is sent instead); TCP urgent data beyond inline
 delivery; raw sockets; multicast routing beyond one host's IGMP membership; more
 connections, listeners or UDP sockets than the composition's `stack_limits`.
 
 ## Known hazards
 
-- **Window scaling without PAWS** (tcp README). Until timestamps exist (phase 9), a
-  connection to a peer off the interface's subnet does not negotiate window scaling: its
-  window is at most 65535 bytes, whatever `tcp_rx_buffer` is, which limits off-link
-  throughput to about 64 KiB per round trip. On-link connections scale as before. Test:
-  `netstack_ipv4_test` "window scaling is offered only to on-link peers".
+- **Window scaling without PAWS** (tcp README). Off the interface's subnet, a window
+  above 65535 bytes needs timestamps. Scaling and timestamps are offered to every peer.
+  A peer that declines timestamps gets at most 65535 bytes of window, whatever
+  `tcp_rx_buffer` is, which limits its throughput to about 64 KiB per round trip. In a
+  build without timestamps (`VTR_TCP_TIMESTAMPS=0`, decision 0042), off-link peers are
+  not offered scaling at all. On-link connections scale either way. Test:
+  `netstack_ipv4_test` "off the local link, window scaling comes with timestamps".
 - **ARP is unauthenticated.** Any host on the link can answer for an address and take
   its traffic, as with every IPv4 stack; the stack defends its own address (RFC 5227
   2.4) but cannot tell a forged reply for a neighbour from a real one.

@@ -2,10 +2,15 @@
 
 - [ ] IPv6, ICMPv6, neighbor discovery, SLAAC, DHCPv6, PMTU discovery.
 - [ ] TCP: SACK, timestamps, ECN, RACK/TLP, CUBIC, pacing (window scaling, Nagle, delayed
-      ACK and the SYN backlog policy land in phase 6b).
-- [ ] TCP timestamps and PAWS come first in this phase: until they exist, window shifts
+      ACK and the SYN backlog policy land in phase 6b). Timestamps done 2026-12-10 (the
+      item below).
+- [x] TCP timestamps and PAWS come first in this phase: until they exist, window shifts
       above 0 toward non-local peers are refused (phase 6c), so larger buffers and any
-      use beyond a LAN wait on them.
+      use beyond a LAN wait on them. (Done 2026-12-10, decision 0042, proposed: RFC 7323
+      3 to 5 with `VTR_TCP_TIMESTAMPS`, the default. Scaling is offered to every peer,
+      and off-link a window above 64 KiB needs timestamps. `tcp_test` has the timestamps
+      cases, each mutation killed; `tcp_test_no_timestamps` runs the build without them;
+      the RFC 7323 matrix covers rows 16 to 27.)
 - [ ] TCP: SYN cookies (possible once timestamps carry the window scale); UDP sockets matched by address as well as
       port; IPv4 output fragmentation for datagrams over the MTU.
 - IPv4 PMTU discovery moved to phase 6c (owner, 2026-12-07); IPv6 PMTU discovery stays

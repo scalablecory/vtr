@@ -4,6 +4,7 @@
 #include <cstring>
 
 namespace vtr::tcp {
+inline namespace VTR_TCP_ABI {
 
 const char* to_string(state s) noexcept {
   switch (s) {
@@ -73,6 +74,13 @@ std::optional<segment> parse(std::span<const std::byte> d, io::ipv4_address src,
     else if (kind == 3 && len == 3)
       s.wscale = static_cast<std::int8_t>(
           std::min<std::uint8_t>(std::to_integer<std::uint8_t>(d[i + 2]), max_window_shift));
+#if VTR_TCP_TIMESTAMPS
+    else if (kind == 8 && len == 10) {
+      s.has_ts = true;
+      s.tsval = load_be32(d.data() + i + 2);
+      s.tsecr = load_be32(d.data() + i + 6);
+    }
+#endif
     i += len;
   }
   s.payload = d.subspan(off);
@@ -103,7 +111,17 @@ void write(std::span<std::byte> out, const segment& s, io::ipv4_address src, io:
     out[o + 1] = std::byte{3};
     out[o + 2] = std::byte{3};
     out[o + 3] = std::byte{static_cast<std::uint8_t>(s.wscale)};
+    o += 4;
   }
+#if VTR_TCP_TIMESTAMPS
+  if (s.has_ts) { // NOP, NOP, kind 8, length 10 (RFC 7323 appendix A's layout)
+    out[o] = out[o + 1] = std::byte{1};
+    out[o + 2] = std::byte{8};
+    out[o + 3] = std::byte{10};
+    store_be32(out.data() + o + 4, s.tsval);
+    store_be32(out.data() + o + 8, s.tsecr);
+  }
+#endif
   const auto len = static_cast<std::uint16_t>(out.size());
   if (offload) { // the device completes it (CHECKSUM_PARTIAL convention)
     store_be16(out.data() + 16, ip::partial_checksum(src, dst, ip::proto::tcp, len));
@@ -249,26 +267,45 @@ void connection::reset(std::span<std::byte> rx, std::span<std::byte> tx, const c
   rcv_mss_ = std::min<std::uint16_t>(cfg.mss, 536);
 }
 
-void connection::open_active(seq iss, time::instant now) noexcept {
+void connection::open_active(seq iss, time::instant now, std::uint32_t ts_offset) noexcept {
   (void)now;
   iss_ = iss;
   snd_una_ = snd_nxt_ = snd_max_ = recover_ = iss;
   data_seq_ = iss + 1;
   ws_offered_ = cfg_.window_scaling;
+#if VTR_TCP_TIMESTAMPS
+  ts_offered_ = cfg_.timestamps;
+  ts_offset_ = ts_offset;
+#else
+  (void)ts_offset;
+#endif
   cc_.init(mss_, cfg_.initial_window);
   state_ = state::syn_sent;
 }
 
-void connection::open_passive(const segment& syn, seq iss, time::instant now) noexcept {
+void connection::open_passive(const segment& syn, seq iss, time::instant now,
+                              std::uint32_t ts_offset) noexcept {
   iss_ = iss;
   snd_una_ = snd_nxt_ = snd_max_ = recover_ = iss;
   data_seq_ = iss + 1;
   irs_ = syn.sequence;
   rcv_nxt_ = syn.sequence + 1;
   rcv_read_ = rcv_nxt_;
+#if VTR_TCP_TIMESTAMPS
+  // Timestamps on if the SYN carried them and we allow them (RFC 7323 3.2); TS.Recent
+  // starts at the SYN's TSval, which our SYN-ACK echoes.
+  ts_offset_ = ts_offset;
+  if (cfg_.timestamps && syn.has_ts) {
+    ts_on_ = ts_offered_ = true;
+    ts_recent_ = syn.tsval;
+    ts_recent_at_ = now;
+  }
+#else
+  (void)ts_offset;
+#endif
   if (syn.mss)
     mss_negotiated_ = std::clamp(syn.mss, std::min(cfg_.min_mss, cfg_.mss), cfg_.mss);
-  mss_ = std::min(mss_negotiated_, mss_path_);
+  update_mss();
   // Window scaling only if the peer offered it and we allow it (RFC 7323 2.2).
   if (cfg_.window_scaling && syn.wscale >= 0) {
     ws_offered_ = true;
@@ -284,6 +321,52 @@ void connection::open_passive(const segment& syn, seq iss, time::instant now) no
   state_ = state::syn_received;
 }
 
+void connection::update_mss() noexcept {
+  std::uint16_t m = std::min(mss_negotiated_, mss_path_);
+#if VTR_TCP_TIMESTAMPS
+  // Every segment carries the 12 option bytes, out of the MSS (RFC 6691, RFC 7323 3.2).
+  constexpr auto opt = static_cast<std::uint16_t>(timestamps_option_size);
+  if (ts_on_)
+    m = m > opt + 64 ? static_cast<std::uint16_t>(m - opt) : 64;
+#endif
+  mss_ = m;
+}
+
+void connection::rtt_sample(time::duration r) noexcept {
+  if (!have_rtt_) {
+    srtt_ = r;
+    rttvar_ = time::duration{r.ns / 2};
+    have_rtt_ = true;
+  } else {
+    const std::int64_t diff = srtt_.ns > r.ns ? srtt_.ns - r.ns : r.ns - srtt_.ns;
+    rttvar_ = time::duration{(3 * rttvar_.ns + diff) / 4};
+    srtt_ = time::duration{(7 * srtt_.ns + r.ns) / 8};
+  }
+  rto_ = std::clamp(srtt_ + std::max(time::milliseconds(1), time::duration{4 * rttvar_.ns}),
+                    cfg_.rto_min, cfg_.rto_max);
+  stats_.srtt = srtt_;
+  stats_.rto = rto_;
+}
+
+#if VTR_TCP_TIMESTAMPS
+bool connection::timestamps_check(const segment& s, time::instant now) noexcept {
+  if (!ts_on_ || s.has(flag::rst)) // a RST is processed without them (3.2, 5.3)
+    return true;
+  if (!s.has_ts) { // once negotiated, every other segment carries them (3.2: SHOULD drop)
+    ++stats_.ts_missing;
+    return false;
+  }
+  // R1, PAWS: a TSval older than TS.Recent is an old duplicate, unless TS.Recent is
+  // more than 24 days old (5.5: the peer's clock may have wrapped its sign bit since).
+  if (static_cast<std::int32_t>(s.tsval - ts_recent_) < 0 &&
+      now - ts_recent_at_ <= time::seconds(24LL * 24 * 3600)) {
+    ++stats_.paws_rejected;
+    return false;
+  }
+  return true;
+}
+#endif
+
 std::uint8_t connection::wanted_shift() const noexcept {
   std::uint8_t sh = 0;
   while (sh < max_window_shift && (rx_.capacity() >> sh) > 65535)
@@ -292,8 +375,12 @@ std::uint8_t connection::wanted_shift() const noexcept {
 }
 
 std::uint32_t connection::receive_window() const noexcept {
-  return static_cast<std::uint32_t>(
-      std::min<std::size_t>(rx_.free(), std::size_t{65535} << rcv_shift_));
+  std::size_t cap = std::size_t{65535} << rcv_shift_;
+#if VTR_TCP_TIMESTAMPS
+  if (cfg_.scaled_window_needs_timestamps && !ts_on_)
+    cap = 65535; // no PAWS: no window that could wrap the sequence space in time
+#endif
+  return static_cast<std::uint32_t>(std::min<std::size_t>(rx_.free(), cap));
 }
 
 std::uint16_t connection::window_field() const noexcept {
@@ -402,9 +489,18 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
     irs_ = s.sequence;
     rcv_nxt_ = s.sequence + 1;
     rcv_read_ = rcv_nxt_;
+#if VTR_TCP_TIMESTAMPS
+    // Both SYNs carried timestamps: on (RFC 7323 3.2); TS.Recent from the peer's SYN.
+    ts_on_ = ts_offered_ && s.has_ts;
+    ts_offered_ = ts_on_; // a SYN-ACK of a simultaneous open carries them only if on
+    if (ts_on_) {
+      ts_recent_ = s.tsval;
+      ts_recent_at_ = now;
+    }
+#endif
     if (s.mss)
       mss_negotiated_ = std::clamp(s.mss, std::min(cfg_.min_mss, cfg_.mss), cfg_.mss);
-    mss_ = std::min(mss_negotiated_, mss_path_);
+    update_mss();
     if (ws_offered_ && s.wscale >= 0) { // both sides offered: scaling is on (RFC 7323 2.2)
       snd_shift_ = static_cast<std::uint8_t>(s.wscale);
       rcv_shift_ = wanted_shift();
@@ -426,13 +522,8 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
       retries_ = 0;
       if (rtt_active_) {
         rtt_active_ = false;
-        srtt_ = now - rtt_start_;
-        rttvar_ = time::duration{srtt_.ns / 2};
-        have_rtt_ = true;
-        rto_ = std::clamp(srtt_ + std::max(time::milliseconds(1), time::duration{4 * rttvar_.ns}),
-                          cfg_.rto_min, cfg_.rto_max);
-        stats_.srtt = srtt_;
-        stats_.rto = rto_;
+        have_rtt_ = false; // the first sample sets SRTT (RFC 6298 2.2)
+        rtt_sample(now - rtt_start_);
       }
       after_handshake_timeout();
       state_ = state::established;
@@ -456,6 +547,16 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
     snd_nxt_ = iss_;
     return;
   }
+#if VTR_TCP_TIMESTAMPS
+  // RFC 7323 5.3 R1, before the acceptability test: an old duplicate is answered with an
+  // ACK and dropped; a segment without timestamps on a connection that has them is
+  // dropped silently (3.2).
+  if (!timestamps_check(s, now)) {
+    if (s.has_ts)
+      ack_now_ = true;
+    return;
+  }
+#endif
   bool ok = acceptable(s);
   const bool zero_window_ack_only = !ok && receive_window() == 0 && s.sequence == rcv_nxt_;
   if (!ok && !zero_window_ack_only) {
@@ -466,6 +567,16 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
     }
     return;
   }
+#if VTR_TCP_TIMESTAMPS
+  // RFC 7323 4.3: TS.Recent follows the segment that the ACK we last sent covers, so the
+  // echo measures the RTT including any delay of our ACK and a delayed ACK echoes the
+  // earliest segment it acknowledges.
+  if (ts_on_ && !s.has(flag::rst) && static_cast<std::int32_t>(s.tsval - ts_recent_) >= 0 &&
+      s.sequence <= last_ack_sent_) {
+    ts_recent_ = s.tsval;
+    ts_recent_at_ = now;
+  }
+#endif
   if (s.has(flag::rst)) {
     if (s.sequence == rcv_nxt_) {
       enter_closed(state_ == state::syn_received && !established_once_
@@ -571,20 +682,19 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
       snd_nxt_ = snd_una_;
     if (rtt_active_ && a > rtt_seq_) {
       rtt_active_ = false;
-      const time::duration r = now - rtt_start_;
-      if (!have_rtt_) {
-        srtt_ = r;
-        rttvar_ = time::duration{r.ns / 2};
-        have_rtt_ = true;
-      } else {
-        const std::int64_t diff = srtt_.ns > r.ns ? srtt_.ns - r.ns : r.ns - srtt_.ns;
-        rttvar_ = time::duration{(3 * rttvar_.ns + diff) / 4};
-        srtt_ = time::duration{(7 * srtt_.ns + r.ns) / 8};
+      rtt_sample(now - rtt_start_);
+#if VTR_TCP_TIMESTAMPS
+      ts_rtt_seq_ = snd_max_;
+    } else if (ts_on_ && s.tsecr != 0 && a > ts_rtt_seq_) {
+      // No timed segment (Karn's rule stopped the timer on a retransmission, or none was
+      // timed): the echoed timestamp names the transmission it answers, so it gives a
+      // sample anyway (RFC 7323 4.1), once a window, at the clock's 1 ms resolution.
+      const auto ms = static_cast<std::int32_t>(ts_clock(now) - s.tsecr);
+      if (ms >= 0) {
+        rtt_sample(time::milliseconds(ms));
+        ts_rtt_seq_ = snd_max_;
       }
-      rto_ = std::clamp(srtt_ + std::max(time::milliseconds(1), time::duration{4 * rttvar_.ns}),
-                        cfg_.rto_min, cfg_.rto_max);
-      stats_.srtt = srtt_;
-      stats_.rto = rto_;
+#endif
     }
     after_handshake_timeout();
     retries_ = 0;
@@ -819,7 +929,7 @@ void connection::set_path_mtu(std::uint16_t mtu) noexcept {
   const std::uint16_t was = mss_;
   if (state_ == state::closed || state_ == state::syn_sent || state_ == state::syn_received)
     return; // applied when the MSS is negotiated
-  mss_ = std::min(mss_negotiated_, mss_path_);
+  update_mss();
   if (mss_ < was) {
     ++stats_.mss_decreases;
     cc_.on_mss_decrease(was, mss_);
@@ -872,8 +982,9 @@ void connection::on_timer(time::instant now) noexcept {
       if (!syn_state && cfg_.black_hole_timeouts > 0 && retries_ >= cfg_.black_hole_timeouts &&
           mss_ > min_mss && flight() > min_mss) {
         mss_path_ = min_mss;
-        cc_.on_mss_decrease(mss_, min_mss);
-        mss_ = min_mss;
+        const std::uint16_t was = mss_;
+        update_mss();
+        cc_.on_mss_decrease(was, mss_);
         mss_reduced_ = true;
         ++stats_.mss_decreases;
         ++stats_.black_holes;
@@ -926,6 +1037,17 @@ outgoing connection::make(std::uint8_t flags, seq s) noexcept {
     delack_deadline_ = time::instant::max();
     unacked_segments_ = 0;
   }
+#if VTR_TCP_TIMESTAMPS
+  // Every segment once negotiated, and our SYN when offered (RFC 7323 3.2); a SYN
+  // without ACK echoes 0, every other segment TS.Recent.
+  if (ts_on_ || ((flags & flag::syn) && ts_offered_)) {
+    o.seg.has_ts = true;
+    o.seg.tsval = ts_clock(ts_now_);
+    o.seg.tsecr = (flags & flag::ack) ? ts_recent_ : 0;
+  }
+  if (flags & flag::ack)
+    last_ack_sent_ = rcv_nxt_;
+#endif
   if (flags & flag::syn) { // the window in a SYN is never scaled (RFC 7323 2.2)
     o.seg.window = static_cast<std::uint16_t>(std::min<std::size_t>(rx_.free(), 65535));
     rcv_wnd_advertised_ = o.seg.window;
@@ -939,6 +1061,9 @@ outgoing connection::make(std::uint8_t flags, seq s) noexcept {
 }
 
 std::optional<outgoing> connection::next_output(time::instant now) noexcept {
+#if VTR_TCP_TIMESTAMPS
+  ts_now_ = now;
+#endif
   if (rst_now_) {
     rst_now_ = false;
     return make(flag::rst | flag::ack, snd_max_); // SND.NXT: see the pure ACK below
@@ -1247,4 +1372,5 @@ void connection::abort() noexcept {
   sunk_ = 0;
 }
 
+} // namespace VTR_TCP_ABI
 } // namespace vtr::tcp

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- TCP timestamps (decision 0042): offered to every peer with window scaling; off-link, a
+  window above 64 KiB only once they are negotiated. The clock offset is the other half
+  of the keyed ISN hash.
 - `tcp_stream::write_gather` (`io::gather_write_stream`): a gather table's ranges copied
   into the send ring in order, as far as it has room.
 

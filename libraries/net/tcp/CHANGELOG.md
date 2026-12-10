@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Timestamps and PAWS (RFC 7323 3 to 5; decision 0042, with `VTR_TCP_TIMESTAMPS`, the
+  default): negotiated on the SYNs, on every segment, the MSS 12 bytes less; PAWS with
+  the 24-day expiry; TS.Recent by 4.3; RTT samples from TSecr where Karn's rule stops the
+  timer; `scaled_window_needs_timestamps`. `open_active` and `open_passive` take the
+  clock offset. In the inline namespace `ts1` (`ts0` without them).
 - A FIN sent as the zero-window probe and lost goes again when a window update opens the
   window; it was left outstanding with no timer, in FIN-WAIT-1 for good (M3 review
   M3N-1). A FIN probe the host could not send is now tested to go again (M3N-13).

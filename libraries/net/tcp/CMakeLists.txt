@@ -4,6 +4,14 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME tcp KIND portable DEPS core time async-io ip SOURCES src/tcp.cpp)
 vtr_test(NAME tcp_test SOURCES tests/tcp_test.cpp DEPS tcp)
+# The same cases against a build without timestamps (decision 0042): the library's source
+# compiled into the test with VTR_TCP_TIMESTAMPS=0, so neither links vtr::tcp.
+vtr_test(NAME tcp_test_no_timestamps SOURCES tests/tcp_test.cpp src/tcp.cpp
+  DEPS core time async-io ip)
+if(TARGET tcp_test_no_timestamps)
+  target_include_directories(tcp_test_no_timestamps PRIVATE include)
+  target_compile_definitions(tcp_test_no_timestamps PRIVATE VTR_TCP_TIMESTAMPS=0)
+endif()
 vtr_fuzz(NAME tcp_connection_fuzz SOURCES fuzz/connection_fuzz.cpp DEPS tcp
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME tcp_bench SOURCES benchmarks/tcp_bench.cpp DEPS tcp)

@@ -362,7 +362,8 @@ bool stack::connect_awaiter::await_ready() noexcept {
   s_->index_insert(c);
   c.connecting = true;
   c.c.set_path_mtu(s_->path_mtu(c.remote.address()));
-  c.c.open_active(s_->make_isn(c.local, c.remote), s_->now());
+  c.c.open_active(s_->make_isn(c.local, c.remote), s_->now(),
+                  s_->make_ts_offset(c.local, c.remote));
   started_ = true;
   s_->flush_conn(c);
   return c.c.established_once() || c.c.finished();

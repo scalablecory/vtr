@@ -374,7 +374,7 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
       index_insert(c);
       c.listener = static_cast<std::int16_t>(li);
       c.c.set_path_mtu(path_mtu(remote.address()));
-      c.c.open_passive(*s, make_isn(local, remote), now);
+      c.c.open_passive(*s, make_isn(local, remote), now, make_ts_offset(local, remote));
       flush_conn(c);
       after_change(c);
       return;
