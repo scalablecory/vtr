@@ -53,10 +53,12 @@ concepts: no executor, TCP, `uring`, TLS or platform code.
   connection-buffer pool empty gets 503 and is counted in `no_buffer`), and a
   connection cap (a connection over it gets 503 with `Retry-After: 1`, written by the accept
   loop under `server_config::reject_timeout`). A response whose fields overflow the head's
-  512 bytes is answered with 500 and counted in `oversized_heads`; 1xx, 204 and 304 carry
+  512 bytes is answered with 500 and counted in `oversized_heads`; 204 and 304 carry
   no `Content-Type`. An overlong request target gets 414, an invalid Host 400, and an
-  absolute-form target's authority replaces Host. 1xx, 204 and 304 responses go without
-  content or framing fields, 205 with `Content-Length: 0`. Requirement-level status:
+  absolute-form target's authority replaces Host. 204 and 304 responses go without
+  content or framing fields, 205 with `Content-Length: 0`. A handler's final status
+  outside 200 to 599 (a 1xx is interim, and no upgrade is implemented for 101) is answered
+  with 500, counted in `invalid_status`, and the connection closes. Requirement-level status:
   `research/protocols/compliance/rfc9110.md` and `rfc9112.md`.
 
 Two handler kinds, chosen at compile time (only the chosen one is instantiated; the

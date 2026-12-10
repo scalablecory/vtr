@@ -205,9 +205,12 @@ public:
   }
   // 205 has no content either, but RFC 9112 6.3 frames it as usual: Content-Length: 0.
   [[nodiscard]] bool empty_content() const noexcept { return without_content() || status == 205; }
-  // RFC 9110 15: a status code is 100 to 599. Any other is never sent: the connection
-  // answers 500 instead (if nothing went out yet) and closes.
-  [[nodiscard]] bool valid_status() const noexcept { return status >= 100 && status <= 599; }
+  // A final status is 200 to 599: RFC 9110 15 has no code outside 100 to 599, a 1xx is
+  // interim (15.2: a client sent one as the only response takes the next response on the
+  // connection as this request's), and 101 needs an upgrade the server does not
+  // implement. Any other is never sent: the connection answers 500 instead (if nothing
+  // went out yet) and closes.
+  [[nodiscard]] bool valid_status() const noexcept { return status >= 200 && status <= 599; }
   std::string_view content_type = "text/plain; charset=utf-8";
   bool close = false; // ask to close the connection after this response
 
@@ -315,7 +318,7 @@ struct server_stats {
       no_buffer = 0,                 // connections with no connection buffer: answered with 503
       accept_errors = 0,             // accepts that failed (not by stop or a peer's abort)
       timer_failures = 0,            // reads and sends failed: their deadline could not be armed
-      invalid_status = 0;      // handler statuses outside 100 to 599: answered with 500, closed
+      invalid_status = 0;      // handler statuses outside 200 to 599: answered with 500, closed
   std::uint64_t active = 0;    // connections being served now
   std::uint64_t rejecting = 0; // rejected connections closing gracefully now
 };

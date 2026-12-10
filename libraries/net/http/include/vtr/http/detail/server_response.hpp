@@ -382,7 +382,7 @@ private:
   bool keep_ = true, head_only_, http10_, started_ = false, head_sent_ = false, finished_ = false,
        failed_ = false;
   bool head_failed_ = false;    // the head did not fit: nothing went out, a 500 can still go
-  bool invalid_status_ = false; // status outside 100 to 599: nothing went out, likewise
+  bool invalid_status_ = false; // status outside 200 to 599: nothing went out, likewise
 };
 
 // Prepends the status line and fields to the body in `out`.

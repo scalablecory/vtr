@@ -70,6 +70,10 @@ struct proxy_handler {
   vtr::http::client_stats stats{};
   std::uint64_t forwarded_pieces = 0;
   std::uint64_t finish_failures = 0; // responses whose end failed (the connection closed)
+  // How long a connection to the upstream may take: one toward an upstream that drops
+  // SYNs would otherwise hold a server connection for every SYN retry (M3 review M3N-5).
+  vtr::time::duration connect_timeout = vtr::time::seconds(10);
+  std::uint64_t connect_timeouts = 0; // connects ended by connect_timeout (or no timer)
 
   template <class Out>
   static vtr::task<void> bad_gateway(Out& out, const char* why) {
@@ -78,9 +82,23 @@ struct proxy_handler {
     (void)co_await out.write(why);
   }
 
+  // A connection to the upstream within connect_timeout.
+  vtr::task<vtr::io::result<typename Connector::stream_type>> connect_upstream() {
+    vtr::io::cancel_source src;
+    typename Timers::deadline dl(*ex, src, ex->now() + connect_timeout);
+    if (!dl.active()) { // no timer: a connect without its bound is not started
+      ++connect_timeouts;
+      co_return std::unexpected(vtr::io::error::no_buffer_space);
+    }
+    auto s = co_await connect(upstream, src.token());
+    if (!s && src.token().requested())
+      ++connect_timeouts;
+    co_return s;
+  }
+
   template <class Body, class Out>
   vtr::task<void> stream(const vtr::http::request_head& h, Body& body, Out& out) {
-    auto s = co_await connect(upstream);
+    auto s = co_await connect_upstream();
     if (!s) {
       co_await bad_gateway(out, "upstream unreachable\n");
       co_return;
@@ -129,9 +147,19 @@ struct proxy_handler {
       co_await bad_gateway(out, "bad upstream response\n");
       co_return;
     }
+    // receive() skips interim responses but returns 101: the proxy forwards no upgraded
+    // bytes and drops Upgrade, so a 101 would leave the client's connection read as HTTP
+    // after a final-looking interim status (M3 review M3N-3).
+    if ((*head)->status < 200) {
+      co_await bad_gateway(out, "upstream switched protocols\n");
+      co_return;
+    }
     out.status = (*head)->status;
-    if (const auto ct = (*head)->find("Content-Type"); !ct.empty())
-      out.content_type = ct; // borrowed from the client's buffer, alive until we return
+    // Borrowed from the client's buffer, alive until we return; dropped like any field
+    // the upstream's Connection names (M3N-8).
+    if (const auto ct = (*head)->find("Content-Type");
+        !ct.empty() && !listed_in_connection((*head)->all_fields(), "Content-Type"))
+      out.content_type = ct;
     // The end-to-end fields go on (RFC 9110 7.6.1: only hop-by-hop ones are dropped),
     // borrowed from the client's buffer like the Content-Type. Past the response's field
     // room, the response is refused rather than forwarded without some (Set-Cookie, say).
@@ -176,9 +204,12 @@ struct proxy_handler {
 // The origin of the self test: echoes uploads' sizes, and serves a 200 KB download.
 struct origin_handler {
   std::uint64_t requests = 0;
+  std::uint64_t hop_fields_seen = 0; // requests that arrived with an X-Hop field
   template <class Body, class Out>
   vtr::task<void> stream(const vtr::http::request_head& h, Body& body, Out& out) {
     ++requests;
+    if (!h.find("X-Hop").empty())
+      ++hop_fields_seen;
     std::uint64_t received = 0;
     for (;;) {
       auto piece = co_await body.read();

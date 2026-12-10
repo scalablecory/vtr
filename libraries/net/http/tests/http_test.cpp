@@ -238,6 +238,10 @@ struct echo_handler {
       rs.status = 600; // not a status code (RFC 9110 15)
     if (rq.path() == "/status99")
       rs.status = 99;
+    if (rq.path() == "/status100")
+      rs.status = 100; // interim: a client would take the next response as this one's
+    if (rq.path() == "/status101")
+      rs.status = 101; // no upgrade is implemented
     if (rq.path() == "/bighead") { // more fields than the head's 512 bytes hold
       static const std::string big(600, 'v');
       rs.add_field("X-Big", big);
@@ -718,8 +722,8 @@ struct stream_handler {
   template <class Body, class Out>
   task<void> stream(const http::request_head& h, Body& body, Out& out) {
     const std::string_view path = h.target.substr(0, h.target.find('?'));
-    if (path == "/status600") {
-      out.status = 600;
+    if (path == "/status600" || path == "/status100") {
+      out.status = path == "/status600" ? 600 : 100;
       (void)co_await out.write("never sent");
       (void)co_await out.finish();
       co_return;
@@ -1098,22 +1102,27 @@ TEST_CASE("http: a streamed HEAD response declares GET's length and keeps the co
   CHECK(reply.ends_with("\r\n\r\nabcdef")); // the pipelined GET was served after it
 }
 
-TEST_CASE("http: a streamed status outside 100 to 599 is answered 500 and closes") {
-  sfixture f;
-  std::string reply;
-  REQUIRE(f.run(exchange(f,
-                         "GET /status600 HTTP/1.1\r\nHost: a\r\n\r\n"
-                         "GET /len HTTP/1.1\r\nHost: a\r\n\r\n",
-                         &reply)));
-  CHECK(reply.starts_with("HTTP/1.1 500 "));
-  CHECK(reply.find("600") == std::string::npos);
-  CHECK(reply.find("never sent") == std::string::npos);
-  CHECK(reply.find("abcdef") == std::string::npos); // closed: the GET was not served
-  CHECK_EQ(f.stats.invalid_status, 1u);
+// A final status is 200 to 599: a 1xx is interim (RFC 9110 15.2), so a client sent one
+// as the only response takes the next response on the connection as this request's
+// (M3 review M3N-2); 101 needs an upgrade the server does not implement.
+TEST_CASE("http: a streamed final status outside 200 to 599 is answered 500 and closes") {
+  for (const char* path : {"/status600", "/status100"}) {
+    sfixture f;
+    std::string reply;
+    REQUIRE(f.run(exchange(f,
+                           std::string("GET ") + path + " HTTP/1.1\r\nHost: a\r\n\r\n" +
+                               "GET /len HTTP/1.1\r\nHost: a\r\n\r\n",
+                           &reply)));
+    CHECK(reply.starts_with("HTTP/1.1 500 "));
+    CHECK(reply.find(path + 7) == std::string::npos);
+    CHECK(reply.find("never sent") == std::string::npos);
+    CHECK(reply.find("abcdef") == std::string::npos); // closed: the GET was not served
+    CHECK_EQ(f.stats.invalid_status, 1u);
+  }
 }
 
-TEST_CASE("http: a buffered status outside 100 to 599 is answered 500 and closes") {
-  for (const char* path : {"/status600", "/status99"}) {
+TEST_CASE("http: a buffered final status outside 200 to 599 is answered 500 and closes") {
+  for (const char* path : {"/status600", "/status99", "/status100", "/status101"}) {
     fixture f;
     std::string reply;
     REQUIRE(f.run(exchange(f,

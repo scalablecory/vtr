@@ -27,6 +27,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   in `detail/server_body.hpp`, the response, its sends and the graceful close in
   `detail/server_response.hpp`, defined out of the class and included by `server.hpp`.
   No behaviour changed.
+- A handler's final status must be 200 to 599: a 1xx, sent as the only response, was
+  read by clients as interim, so they took the next response on the connection as this
+  one's (M3 review M3N-2). 1xx and 101 are answered with 500 like other invalid
+  statuses.
 
 ## 0.4.0 (2026-12-09, milestone M2)
 

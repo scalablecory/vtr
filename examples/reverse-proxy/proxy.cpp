@@ -25,7 +25,9 @@ fixed_buffer_pool<16384, 32> client_pool; // the proxy's (and test's) client buf
 struct uring_connector {
   using stream_type = uring::tcp_stream;
   uring::ring* ring;
-  auto operator()(io::ipv4_endpoint to) const { return uring::connect(*ring, to); }
+  auto operator()(io::ipv4_endpoint to, io::cancel_token t = {}) const {
+    return uring::connect(*ring, to, t);
+  }
 };
 using proxy_t = proxy_app::proxy_handler<uring_connector, exec::executor>;
 } // namespace

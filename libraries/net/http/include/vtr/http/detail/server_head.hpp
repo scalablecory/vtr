@@ -183,7 +183,7 @@ connection<Stream, Timers, Handler>::buffered_request(vtr::lease& in, std::size_
     out.clear(out.headroom()); // fields describe the body that GET would send
   const bool bad_status = !rs.valid_status();
   if (bad_status || !write_head(out, rs, body_kind::length, length, keep)) {
-    // A status outside 100 to 599, or fields that do not fit the head's room: say so
+    // A status outside 200 to 599, or fields that do not fit the head's room: say so
     // rather than drop the connection without a word. The response buffer goes back
     // first, for the error. One await for both: Clang places an elided callee frame
     // in the caller's frame per call site, and frames have size classes.

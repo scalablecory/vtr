@@ -20,7 +20,9 @@ constexpr std::uint16_t origin_port = 8080, proxy_port = 80;
 struct net_connector {
   using stream_type = net::tcp_stream;
   net::stack* st;
-  auto operator()(io::ipv4_endpoint to) const { return st->tcp_connect(to); }
+  auto operator()(io::ipv4_endpoint to, io::cancel_token t = {}) const {
+    return st->tcp_connect(to, t);
+  }
 };
 using proxy_t = proxy_app::proxy_handler<net_connector, exec::executor>;
 
@@ -42,6 +44,19 @@ task<void> raw(net::stack& st, buffer_pool& pool, io::ipv4_endpoint to, std::str
     s->close();
   }
   *done = true;
+}
+
+// An origin that answers one request with `reply`, whatever it was, then closes.
+task<void> raw_origin(net::tcp_listener& l, buffer_pool& pool, std::string reply) {
+  auto s = co_await l.accept();
+  if (!s)
+    co_return;
+  (void)co_await s->read(pool.try_acquire());
+  auto out = pool.try_acquire();
+  std::memcpy(out.spare().data(), reply.data(), reply.size());
+  out.commit(static_cast<std::uint32_t>(reply.size()));
+  (void)co_await io::write_all(*s, std::move(out));
+  s->close();
 }
 
 // Three hosts: the origin (10.0.0.1), the proxy (.2) and a client (.3).
@@ -151,4 +166,54 @@ TEST_CASE("proxy-sim: a field value with a bare CR is refused at the proxy, end 
       t.send_raw("GET /fields HTTP/1.1\r\nHost: a\r\nX-A: one\rInjected: yes\r\n\r\n");
   CHECK(reply.starts_with("HTTP/1.1 400 Bad Request\r\n"));
   CHECK_EQ(t.origin.requests, 0u);
+}
+
+// The failure paths (M3 review M3N-9), each answered 502 and closed.
+TEST_CASE("proxy-sim: an upstream that refuses the connection gets 502") {
+  twin t(4);
+  t.proxy.upstream = {net::testing::addr(1), 9}; // nothing listens: a reset
+  const std::string reply = t.send_raw("GET /hello HTTP/1.1\r\nHost: a\r\n\r\n");
+  CHECK(reply.starts_with("HTTP/1.1 502 "));
+  CHECK(reply.find("upstream unreachable") != std::string::npos);
+  CHECK_EQ(t.proxy.connect_timeouts, 0u);
+}
+
+// M3N-5: an upstream that never answers is given up at connect_timeout, not after every
+// SYN retry.
+TEST_CASE("proxy-sim: an upstream that never answers is given up at connect_timeout") {
+  twin t(5);
+  t.proxy.upstream = {net::testing::addr(9), origin_port}; // no such host
+  t.proxy.connect_timeout = time::milliseconds(500);
+  const time::instant before = t.n.ex.now();
+  const std::string reply = t.send_raw("GET /hello HTTP/1.1\r\nHost: a\r\n\r\n");
+  CHECK(reply.starts_with("HTTP/1.1 502 "));
+  CHECK_EQ(t.proxy.connect_timeouts, 1u);
+  CHECK(t.n.ex.now() - before < time::seconds(5));
+}
+
+// M3N-3: an upstream 101 is not forwarded as the final response.
+TEST_CASE("proxy-sim: an upstream that switches protocols gets 502") {
+  twin t(6);
+  auto l = t.origin_host->net.tcp_listen(8081);
+  REQUIRE(l.has_value());
+  t.n.ex.spawn(raw_origin(*l, t.client_pool,
+                          "HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\n"
+                          "Connection: Upgrade\r\n\r\n"));
+  t.proxy.upstream = {net::testing::addr(1), 8081};
+  const std::string reply = t.send_raw("GET /hello HTTP/1.1\r\nHost: a\r\n\r\n");
+  CHECK(reply.starts_with("HTTP/1.1 502 "));
+  CHECK(reply.find("switched protocols") != std::string::npos);
+}
+
+// M3N-8: a field the request's Connection names is hop-by-hop (RFC 9110 7.6.1): not
+// forwarded. The control request shows the origin would have seen it.
+TEST_CASE("proxy-sim: a field named in Connection is not forwarded") {
+  twin t(7);
+  (void)t.send_raw("GET /hello HTTP/1.1\r\nHost: a\r\nConnection: close\r\nX-Hop: 1\r\n\r\n");
+  CHECK_EQ(t.origin.hop_fields_seen, 1u);
+  const std::string reply = t.send_raw(
+      "GET /hello HTTP/1.1\r\nHost: a\r\nConnection: close, X-Hop\r\nX-Hop: 1\r\n\r\n");
+  CHECK(reply.starts_with("HTTP/1.1 200 "));
+  CHECK_EQ(t.origin.requests, 2u);
+  CHECK_EQ(t.origin.hop_fields_seen, 1u);
 }
