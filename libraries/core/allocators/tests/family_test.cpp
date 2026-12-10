@@ -583,22 +583,38 @@ TEST_CASE("family: single-instance pool replaces a block not aligned enough") {
   counting c;
   {
     single_instance_pool<counting_ref> s(counting_ref{&c});
-    void* p = s.allocate(64, 16);
-    s.deallocate(p, 64, 16);
-    CHECK_EQ(s.block_alignment(), 64u); // every block is taken aligned to 64 at least
-    CHECK(s.allocate(48) == p);         // so a natural request of the size reuses it
-    s.deallocate(p, 48);
-    void* q = s.allocate(64, 256); // same size, more alignment: a new block
+    void* p = s.allocate(24);
+    s.deallocate(p, 24);
+    CHECK_EQ(s.block_alignment(), 32u); // natural for 24 bytes, not more
+    CHECK(aligned_to(p, 32));
+    CHECK(s.allocate(20) == p); // a smaller natural request fits its alignment too
+    s.deallocate(p, 20);
+    CHECK(s.allocate(24, 16) == p); // so does a smaller explicit one
+    s.deallocate(p, 24, 16);
+    void* q = s.allocate(24, 256); // same size, more alignment: a new block
     REQUIRE(q);
     CHECK(aligned_to(q, 256));
     CHECK_EQ(s.acquisitions(), 2u);
-    s.deallocate(q, 64, 256);
-    CHECK(s.allocate(64, 16) == q); // less alignment: the block serves
-    s.deallocate(q, 64, 16);
-    CHECK(s.allocate(64, 24) == nullptr); // not a power of two: refused, as elsewhere
+    s.deallocate(q, 24, 256);
+    CHECK(s.allocate(24) == q); // less alignment: the block serves
+    s.deallocate(q, 24);
+    CHECK(s.allocate(24, 24) == nullptr); // not a power of two: refused, as elsewhere
+  }
+  {
+    // A block taken for a small explicit alignment is still natural for its size, so a
+    // later natural request of that size (64-aligned at 1000 bytes) reuses it correctly.
+    single_instance_pool<counting_ref> s(counting_ref{&c});
+    void* p = s.allocate(1000, 16);
+    REQUIRE(p);
+    s.deallocate(p, 1000, 16);
+    CHECK_EQ(s.block_alignment(), 64u);
+    void* q = s.allocate(1000);
+    CHECK(q == p);
+    CHECK(aligned_to(q, 64));
+    s.deallocate(q, 1000);
   }
   CHECK_EQ(c.live.load(), 0);
-  CHECK_EQ(c.mismatches.load(), 0);
+  CHECK_EQ(c.mismatches.load(), 0); // the destructor freed each block as it was taken
 }
 
 TEST_CASE("family: single-instance pool over an arena, the default pool or a failing source") {

@@ -46,6 +46,9 @@ Added by the owner during the session (2026-12-09):
 - "a frame from the single-instance pool should cost reading a pointer to allocate -- it
   should cost basically nothing, and the free literally does nothing. there's no way a
   thread-safe default allocator is faster than it."
+- "the single-instance frame is intended to have free() never do anything, but the
+  destructor return it if it was allocated. additionally, it should use the default
+  alignment rather than making it 64-byte aligned."
 
 ## Scope
 In: the allocator family in `allocators` (portable, header-only, freestanding), the frame
@@ -160,3 +163,8 @@ None.
   `single_instance_checks_test`). Frames from an allocator whose free does nothing get
   trailer tag 1 and no call. coro_bench: single-instance frame 11.0 -> 6.1 ns (default
   pool 9.3); the pool alone 1.0 -> 0.5 ns.
+- 2026-12-09: the owner: the free never does anything (no debug-build tracking either),
+  the destructor returns the block, and the block takes the default (natural) alignment,
+  not 64. The `VTR_DEBUG_CHECKS` tracking and `single_instance_checks_test` are removed;
+  the block is aligned naturally for its size (raised only by an explicit request), which
+  keeps the fast path a size compare.

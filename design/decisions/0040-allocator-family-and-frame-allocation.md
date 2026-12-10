@@ -63,17 +63,20 @@ template argument." Alternative 3 records the change.
 7. **Freestanding pages.** (a) Each platform implements page hooks; (b) a portable
    lock-free `page_heap` in the library, given its memory by the platform at start.
 8. **Single-instance pool misuse** (a second allocation while its block is live): (a)
-   panic; (b) serve it from the source and count it; (c) nothing in release builds
-   (deallocate does nothing, so nothing knows the block is live), a check under
-   `VTR_DEBUG_CHECKS`. (b) was built first: it needs an in-use flag set by allocate and
-   cleared by deallocate, which makes the free a call (a frame's trailer then names the
-   pool and `operator delete` calls through it): 11.0 ns per frame against 9.3 from the
-   default pool. The owner (2026-12-09): "a frame from the single-instance pool should
-   cost reading a pointer to allocate ... the free literally does nothing. there's no way
-   a thread-safe default allocator is faster than it." (c): allocate is one compare and
-   a load, the frame's trailer is the constant "nothing to free", 6.1 ns per frame (the
-   rest is the coroutine itself); misuse is a documented hazard, caught only with
-   debug checks.
+   panic; (b) serve it from the source and count it; (c) nothing: deallocate never does
+   anything, so nothing knows the block is live. (b) was built first: it needs an in-use
+   flag set by allocate and cleared by deallocate, which makes the free a call (a frame's
+   trailer then names the pool and `operator delete` calls through it): 11.0 ns per frame
+   against 9.3 from the default pool. The owner (2026-12-09): "a frame from the
+   single-instance pool should cost reading a pointer to allocate ... the free literally
+   does nothing. there's no way a thread-safe default allocator is faster than it", and
+   "the single-instance frame is intended to have free() never do anything, but the
+   destructor return it if it was allocated. additionally, it should use the default
+   alignment rather than making it 64-byte aligned." (c): allocate is one compare and a
+   load, the frame's trailer is the constant "nothing to free", 6.1 ns per frame (the
+   rest is the coroutine itself); misuse is a documented hazard. The block is aligned
+   naturally for its size, raised only by an explicit request: natural alignment grows
+   with size, so the fast path compares sizes only.
 9. **Alignment** (the owner, 2026-12-09: "the allocator should take an alignment value
    ... overloads for when the alignment and size is a constexpr value ... coroutines
    should align to a power of 2 up to a max of 64 bytes ... the default alignment of the

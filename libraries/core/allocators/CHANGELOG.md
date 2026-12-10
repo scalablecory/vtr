@@ -10,7 +10,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   and `untracked_pages`; the lock-free `arena`; the bucketed `bucket_pool` and
   `default_pool` (per CPU, or per thread hosted, with a lock-free inbox for remote
   frees); `single_instance_pool` (allocate one compare and a load, deallocate a no-op,
-  one live allocation at a time, misuse checked under `VTR_DEBUG_CHECKS`); the standard
+  the block aligned naturally for its size, returned by the destructor; one live
+  allocation at a time); the standard
   and pmr adapters; `held_allocator`, `single_instance_over`.
 - The span bump arena is renamed `span_arena` (breaking).
 - Known hazards (README):

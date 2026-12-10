@@ -44,8 +44,9 @@ bucket choice and alignment arithmetic done at compile time; `alloc::allocate<S,
 - `vtr/allocators/single_instance.hpp`: `single_instance_pool<Source>`, one block reused
   by every allocation (for a coroutine called in a loop): allocate is one compare and the
   block's address, deallocate does nothing (`deallocate_is_noop`), the destructor returns
-  the block. The block is taken aligned to at least 64; a larger or more aligned request
-  replaces it.
+  the block if one was taken. The block is aligned naturally for its size (more only if a
+  request asked for more), so every smaller natural request fits it; a larger or more
+  aligned request replaces it.
 - `vtr/allocators/std_adapter.hpp`: `std_allocator<T, A>` and `memory_resource_adapter<A>`
   (the family as standard and pmr allocators), `from_std<Alloc>` and `from_pmr` (the
   other way).
@@ -112,9 +113,8 @@ undefined (the page heap asserts its range).
 - **A single-instance pool held while its block is live** hands the same block out
   again: one live allocation at a time (a child awaited in a loop, its frame gone before
   the next call). Recursion, `when_all` children sharing one pool, or a task kept past
-  its iteration overlap their frames. Its free does nothing, so release builds cannot
-  tell; with `VTR_DEBUG_CHECKS` defined the pool panics on a second live allocation, on
-  a foreign pointer and on destruction with its block live.
+  its iteration overlap their frames. Its free does nothing, by design, so nothing can
+  tell.
 - **`cpu_arena` never frees**: memory taken from it in a loop grows without bound.
 - **Natural alignment pads**: with no alignment given, 65 to 128 bytes take the 128-byte
   class (and below 256 a request skips the classes not 64-aligned). Pass `alignof(T)`
@@ -138,9 +138,10 @@ undefined (the page heap asserts its range).
   merged by allocation and by `collect()`, a thread's state adopted with its inbox by
   the next thread, allocation in a thread-local destructor after the pool's exit hook,
   and four threads trading blocks; the single-instance pool's reuse (run-time and
-  compile-time sizes), growth, failure and recovery, and realignment, one block at a
-  time through the alignment sweep; `single_instance_checks_test` (built with
-  `VTR_DEBUG_CHECKS`) its misuse checks, each a panic in a child process; the standard and pmr adapters, over-aligned types included;
+  compile-time sizes), growth, failure and recovery, natural block alignment (a block
+  taken for a small explicit alignment still natural for its size) and realignment,
+  one block at a time through the alignment sweep; the standard and pmr adapters,
+  over-aligned types included;
   every allocator against sizes 1 to 40000 at alignments natural, 1 to 64 KiB (each block
   aligned, none overlapping, each freed with its size and alignment, which a recording
   source checks); natural alignment keeping small blocks inside one cache line; the
