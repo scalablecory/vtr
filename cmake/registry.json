@@ -19,12 +19,13 @@
     "driver": ["virtio"],
     "hosted": ["allocators-hosted", "random-linux", "simulation", "topology-linux", "uring"],
     "native": ["x86_64", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "cortex_m",
-               "mps2-an505"]
+               "mps2-an505", "riscv", "riscv32-virt"]
   },
   "freestanding": {
     "x86_64": {"platform": "x86_64-uefi", "components": ["x86_64", "uefi", "x86_64-uefi"]},
     "aarch64": {"platform": "aarch64-uefi", "components": ["aarch64", "uefi", "aarch64-uefi"]},
-    "arm": {"platform": "mps2-an505", "components": ["cortex_m", "mps2-an505"]}
+    "arm": {"platform": "mps2-an505", "components": ["cortex_m", "mps2-an505"]},
+    "riscv32": {"platform": "riscv32-virt", "components": ["riscv", "riscv32-virt"]}
   },
   "footprint": {
     "_doc": "shared: implementations that use their contract's namespace (a gate counts them as that component). untracked: components a consumer gate cannot tell apart by symbol (the root namespace, the build's own tools).",

@@ -1,0 +1,99 @@
+// The runtime a freestanding RV32 image needs from its platform: the C memory functions,
+// panic and terminate, the system pages behind coroutine frames and the allocator family,
+// and the end of run.
+#include <cstddef>
+#include <cstdint>
+#include <new>
+#include <vtr/allocators/pool.hpp>
+#include <vtr/platform/platform.hpp>
+
+namespace {
+// The system pages (decision 0040), as on the Cortex-M profile: 64 KiB holds the
+// constrained compositions; there is nothing behind it.
+constexpr std::size_t page_region_bytes = 64 * 1024;
+alignas(VTR_ALLOC_CPU_CHUNK_BYTES) std::byte page_region[page_region_bytes];
+
+// One CPU (the single-core profile, review CA-4): no synchronization in the system pages
+// or the default pool, so no atomic instruction there, and a CPU's state has no inbox.
+static_assert(VTR_ALLOC_MAX_CPUS == 1);
+static_assert(std::is_same_v<vtr::alloc::system_page_sync, vtr::alloc::local>);
+static_assert(
+    std::is_same_v<decltype(vtr::alloc::detail::cpu_state::inbox), vtr::alloc::detail::no_inbox>);
+} // namespace
+
+// The allocators' configuration (review CA-3): a translation unit built with other values
+// refers to a symbol nothing defines, and the image does not link.
+VTR_ALLOC_DEFINE_CONFIG;
+
+namespace vtr::platform {
+namespace detail {
+void setup_pages() noexcept { alloc::install_system_pages(page_region); }
+} // namespace detail
+
+frame_counters default_frames() noexcept {
+  const auto s = alloc::default_pool::stats();
+  const auto allocated = static_cast<std::size_t>(s.allocations + s.large);
+  const auto freed = static_cast<std::size_t>(s.frees + s.large_frees);
+  return {allocated, static_cast<std::size_t>(s.large), allocated > freed ? allocated - freed : 0,
+          static_cast<std::size_t>(s.largest)};
+}
+std::size_t frame_pool_bytes() noexcept { return page_region_bytes; }
+
+[[noreturn]] void finish(int status) noexcept { riscv::semihosting_exit(status == 0 ? 33 : 35); }
+} // namespace vtr::platform
+
+extern "C" {
+
+void* memcpy(void* dst, const void* src, std::size_t n) noexcept {
+  auto* d = static_cast<unsigned char*>(dst);
+  const auto* s = static_cast<const unsigned char*>(src);
+  while (n--)
+    *d++ = *s++;
+  return dst;
+}
+void* memmove(void* dst, const void* src, std::size_t n) noexcept {
+  auto* d = static_cast<unsigned char*>(dst);
+  const auto* s = static_cast<const unsigned char*>(src);
+  if (d < s || d >= s + n) {
+    while (n--)
+      *d++ = *s++;
+  } else {
+    while (n--)
+      d[n] = s[n];
+  }
+  return dst;
+}
+void* memset(void* dst, int c, std::size_t n) noexcept {
+  auto* d = static_cast<unsigned char*>(dst);
+  while (n--)
+    *d++ = static_cast<unsigned char>(c);
+  return dst;
+}
+int memcmp(const void* a, const void* b, std::size_t n) noexcept {
+  const auto* x = static_cast<const unsigned char*>(a);
+  const auto* y = static_cast<const unsigned char*>(b);
+  for (std::size_t i = 0; i < n; ++i)
+    if (x[i] != y[i])
+      return x[i] < y[i] ? -1 : 1;
+  return 0;
+}
+std::size_t strlen(const char* s) noexcept {
+  std::size_t n = 0;
+  while (s[n])
+    ++n;
+  return n;
+}
+
+[[noreturn]] void __cxa_pure_virtual() { vtr_panic_handler("pure virtual call", "", 0); }
+
+[[noreturn]] void vtr_panic_handler(const char* message, const char* file, unsigned line) noexcept {
+  vtr::platform::disable_interrupts();
+  vtr::platform::print("\nvtr panic: %s (%s:%u)\n", message, file, line);
+  vtr::platform::finish(1);
+}
+}
+
+// libstdc++ calls this when a noexcept boundary or a hardened precondition fails.
+namespace std {
+void terminate() noexcept { vtr_panic_handler("std::terminate", "", 0); }
+} // namespace std

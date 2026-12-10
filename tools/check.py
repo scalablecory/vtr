@@ -36,7 +36,8 @@ LOGS = os.path.join(ROOT, 'build', 'logs')
 SOURCE_DIRS = ('libraries/', 'hal/', 'platforms/', 'tools/', 'examples/', 'tests/')
 TIDY_DIRS = ('libraries/', 'hal/')
 # Source prefixes compiled only by another preset, and that preset (for clang-tidy).
-TIDY_CROSS = {'hal/aarch64/src/': 'qemu-aarch64', 'hal/cortex_m/src/': 'qemu-cortex-m'}
+TIDY_CROSS = {'hal/aarch64/src/': 'qemu-aarch64', 'hal/cortex_m/src/': 'qemu-cortex-m',
+              'hal/riscv/src/': 'qemu-riscv32'}
 
 ERROR_RX = re.compile(r'(\berror:|undefined reference|undefined symbol|^CMake Error)')
 NOISE_RX = re.compile(r'(required from|In instantiation of|In file included from|'
@@ -158,19 +159,28 @@ def ensure_configured(preset):
 
 def gcc_cross_tidy_args(preset):
     """clang-tidy arguments for a preset compiled by a cross GCC (qemu-cortex-m, decision
-    0038): clang does not find that GCC's own freestanding libstdc++ and newlib headers,
-    so they are passed as GCC reports its search list. Empty for any other preset."""
+    0038; qemu-riscv32, decision 0041): clang does not find that GCC's own freestanding
+    libstdc++ and newlib headers, so they are passed as GCC reports its search list.
+    Empty for any other preset."""
     cache = os.path.join(ROOT, 'build', preset, 'CMakeCache.txt')
     if not os.path.exists(cache):
         return []
-    m = re.search(r'^VTR_ARM_NONE_EABI:\w+=(.*)$', open(cache).read(), re.M)
-    if not m:
-        return []
-    p = subprocess.run([os.path.join(m.group(1), 'bin', 'arm-none-eabi-g++'), '-mcpu=cortex-m33', '-mthumb', '-E', '-x', 'c++', '-v',
-                        os.devnull], capture_output=True, text=True)
+    text = open(cache).read()
+    m = re.search(r'^VTR_ARM_NONE_EABI:\w+=(.*)$', text, re.M)
+    if m:
+        gxx = [os.path.join(m.group(1), 'bin', 'arm-none-eabi-g++'), '-mcpu=cortex-m33', '-mthumb']
+    else:
+        m = re.search(r'^VTR_RISCV_NONE_ELF:\w+=(.*)$', text, re.M)
+        if not m:
+            return []
+        gxx = [os.path.join(m.group(1), 'bin', 'riscv-none-elf-g++'), '-march=rv32imac',
+               '-mabi=ilp32']
+    p = subprocess.run(gxx + ['-E', '-x', 'c++', '-v', os.devnull], capture_output=True, text=True)
     dirs = p.stderr.split('#include <...> search starts here:', 1)[-1].split(
         'End of search list.', 1)[0].split()
-    return ['--extra-arg=-nostdinc++'] + ['--extra-arg=-isystem' + d for d in dirs]
+    # Clang takes its target from an arm-none-eabi driver's name, not riscv-none-elf's.
+    target = [] if 'arm-none-eabi' in gxx[0] else ['--extra-arg-before=--target=riscv32-unknown-elf']
+    return target + ['--extra-arg=-nostdinc++'] + ['--extra-arg=-isystem' + d for d in dirs]
 
 
 def build(preset, targets, keep_going=False):
@@ -519,7 +529,8 @@ def cmd_gate(args):
         # A platform's tests boot images; its parts' host tests are in hal/ (decision 0025).
         if cdir.startswith('platforms/'):
             presets = ('qemu-aarch64' if 'aarch64' in cdir else
-                       'qemu-cortex-m' if 'mps2' in cdir else 'kvm-x86_64')
+                       'qemu-cortex-m' if 'mps2' in cdir else
+                       'qemu-riscv32' if 'riscv32' in cdir else 'kvm-x86_64')
         else:
             presets = 'linux-gcc,linux-clang,linux-asan'
     # Format first: a gate that fails only on formatting is rerun whole (review 2026-12-09).
@@ -562,10 +573,11 @@ def cmd_gate(args):
     if name in hosted_components() or not cdir.startswith(('libraries/', 'hal/')):
         print('[skip] freestanding link probe: %s is not a portable or driver component' % name)
     else:
-        # Every freestanding profile (decisions 0036, 0038).
+        # Every freestanding profile (decisions 0036, 0038, 0041).
         ok &= build('kvm-x86_64', ['freestanding_link_probe'])
         ok &= build('qemu-aarch64', ['freestanding_link_probe'])
         ok &= build('qemu-cortex-m', ['freestanding_link_probe'])
+        ok &= build('qemu-riscv32', ['freestanding_link_probe'])
     ok &= lint_ok
     ok &= gate_script('deps', ['tools/ci.sh', 'deps'])
     # The release check CI runs (benchmark, example, fuzz target for untrusted input, README

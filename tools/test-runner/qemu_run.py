@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Boot a UEFI image under QEMU (x86-64 under KVM, AArch64 virt under TCG) and assert on
-its serial output.
+"""Boot an image under QEMU and assert on its serial output: a UEFI image (x86-64 under
+KVM, AArch64 virt under TCG) or a microcontroller ELF (Cortex-M on mps2-an505, RV32 on
+riscv32 virt, both under TCG with no firmware).
 
 Exit protocol: on x86-64 the guest writes a byte v to the isa-debug-exit port 0xf4 and
 QEMU exits with status (v << 1) | 1. vtr images write 0x10 for success (status 33) and
-0x11 for failure (status 35). On AArch64 the guest exits through semihosting with the same
-statuses. Any other status, a timeout, or a missing --expect pattern fails the run.
+0x11 for failure (status 35). Everywhere else the guest exits through semihosting with
+the same statuses. Any other status, a timeout, or a missing --expect pattern fails the run.
 """
 import argparse
 import os
@@ -46,10 +47,33 @@ def qemu_command_cortex_m(image):
             '-semihosting-config', 'enable=on,target=native', '-kernel', image]
 
 
+# The RP2350's Hazard3 cores as configured there (datasheet 3.8.1): RV32IMAC, Zicsr,
+# Zifencei, Zba, Zbb, Zbs, Zbkb, Zcb, Zcmp, PMP; no floating point. QEMU's rv32 model has
+# more (it cannot drop every extension); the image's -march uses only these.
+HAZARD3_CPU = ('rv32,i=true,m=true,a=true,c=true,f=false,d=false,zfa=false,zicsr=true,'
+               'zifencei=true,zba=true,zbb=true,zbs=true,zbkb=true,zca=true,zcb=true,'
+               'zcmp=true,pmp=true')
+
+
+def qemu_command_riscv32(image):
+    # The RV32 constrained profile (decision 0041): QEMU's virt board under TCG, one hart
+    # with the Hazard3 ISA, no firmware (-bios none: the hart starts at the ELF in DRAM in
+    # machine mode). No network. Semihosting carries the exit status, as on Cortex-M.
+    return ['qemu-system-riscv32', '-machine', 'virt', '-cpu', HAZARD3_CPU, '-smp', '1',
+            '-m', '128', '-bios', 'none', '-display', 'none', '-serial', 'stdio',
+            '-no-reboot', '-semihosting-config', 'enable=on,target=native', '-kernel', image]
+
+
+# Profiles that boot a bare ELF: no firmware, so no variable store.
+MCU_ARCHES = ('cortex-m', 'riscv32')
+
+
 def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host', arch='x86_64',
                  smp=1, queues=1):
     if arch == 'cortex-m':
         return qemu_command_cortex_m(image)
+    if arch == 'riscv32':
+        return qemu_command_riscv32(image)
     if arch == 'aarch64':
         return qemu_command_aarch64(image, vars_copy, netdev, mac, memory, smp, queues)
     # cpu 'host' runs under KVM; 'max' runs QEMU's TCG emulator with every feature it models
@@ -99,7 +123,7 @@ class Guest:
                  smp=1, queues=1):
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
         vars_copy = os.path.join(self.tmp, 'vars.fd')
-        if arch != 'cortex-m':  # no firmware there, so no variable store
+        if arch not in MCU_ARCHES:
             shutil.copy(vars_template(arch), vars_copy)
         img_copy = os.path.join(self.tmp, 'esp.img')
         shutil.copy(image, img_copy)
@@ -160,7 +184,7 @@ def main():
     ap.add_argument('--netdev')
     ap.add_argument('--expect-status', type=int, default=SUCCESS)
     ap.add_argument('--cpu', default='host', help="'host' (KVM) or a TCG model such as 'max'")
-    ap.add_argument('--arch', default='x86_64', choices=['x86_64', 'aarch64', 'cortex-m'])
+    ap.add_argument('--arch', default='x86_64', choices=['x86_64', 'aarch64', 'cortex-m', 'riscv32'])
     ap.add_argument('--smp', type=int, default=1, help='virtual CPUs')
     ap.add_argument('--queues', type=int, default=1,
                     help='virtio-net queue pairs (the --netdev needs queues=N too)')

@@ -1,5 +1,5 @@
 # Helpers for bootable images (freestanding profiles only): UEFI on x86-64 and AArch64,
-# a bare ELF on Cortex-M (the constrained profile).
+# a bare ELF on the constrained profiles (Cortex-M, RV32).
 include_guard(GLOBAL)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 # A cache variable: the include guard runs this once, and every directory needs the value.
@@ -8,8 +8,16 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
   set(VTR_UEFI_ARCH aarch64 CACHE INTERNAL "")
 elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
   set(VTR_UEFI_ARCH cortex-m CACHE INTERNAL "")
+elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
+  set(VTR_UEFI_ARCH riscv32 CACHE INTERNAL "")
 else()
   set(VTR_UEFI_ARCH x86_64 CACHE INTERNAL "")
+endif()
+# Microcontroller profiles: a bare ELF that QEMU loads, no firmware and no ESP.
+if(VTR_UEFI_ARCH MATCHES "^(cortex-m|riscv32)$")
+  set(VTR_MCU_IMAGES ON CACHE INTERNAL "")
+else()
+  set(VTR_MCU_IMAGES OFF CACHE INTERNAL "")
 endif()
 
 # vtr_uefi_image(NAME n SOURCES ... DEPS ...)
@@ -60,9 +68,9 @@ function(vtr_mcu_image)
   set_target_properties(${A_NAME} PROPERTIES LINK_DEPENDS ${VTR_MCU_LINKER_SCRIPT})
 endfunction()
 
-# vtr_image(...): the platform's image kind (vtr_mcu_image on Cortex-M, else UEFI).
+# vtr_image(...): the platform's image kind (vtr_mcu_image on a microcontroller, else UEFI).
 function(vtr_image)
-  if(VTR_UEFI_ARCH STREQUAL "cortex-m")
+  if(VTR_MCU_IMAGES)
     vtr_mcu_image(${ARGN})
   else()
     vtr_uefi_image(${ARGN})
@@ -86,9 +94,9 @@ function(vtr_qemu_test)
   endif()
   # The runner stops the guest a little before ctest would kill the runner.
   math(EXPR guest_timeout "${A_TIMEOUT} - 5")
-  # Cortex-M boots the ELF itself (no firmware, no ESP).
+  # A microcontroller boots the ELF itself (no firmware, no ESP).
   set(image $<TARGET_FILE_DIR:${A_IMAGE}>/${A_IMAGE}.img)
-  if(VTR_UEFI_ARCH STREQUAL "cortex-m")
+  if(VTR_MCU_IMAGES)
     set(image $<TARGET_FILE:${A_IMAGE}>)
   endif()
   add_test(NAME ${A_NAME}

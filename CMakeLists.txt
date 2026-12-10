@@ -10,7 +10,8 @@ vtr_registry_list(VTR_DRIVER_COMPONENTS components driver)
 vtr_registry_list(VTR_HOSTED_COMPONENTS components hosted)
 vtr_registry_list(VTR_NATIVE_COMPONENTS components native)
 # The platform a freestanding build composes (one architecture per build tree): x86_64,
-# aarch64 or arm (the constrained Cortex-M profile: no firmware, no heap, no networking).
+# aarch64, or the constrained profiles (no firmware, no heap, no networking): arm (Cortex-M)
+# and riscv32 (the RP2350's Hazard3 cores, on QEMU virt).
 if(VTR_FREESTANDING)
   string(JSON VTR_PLATFORM GET "${VTR_REGISTRY}" freestanding ${CMAKE_SYSTEM_PROCESSOR} platform)
   vtr_registry_list(VTR_FREESTANDING_COMPONENTS freestanding ${CMAKE_SYSTEM_PROCESSOR}
@@ -60,8 +61,8 @@ if(VTR_FREESTANDING)
     EXPECT "freestanding link probe ok")
 endif()
 
-# The examples are networked compositions; the constrained profile has no network.
-if(VTR_BUILD_EXAMPLES AND NOT VTR_PLATFORM STREQUAL "mps2-an505")
+# The examples are networked compositions; the constrained profiles have no network.
+if(VTR_BUILD_EXAMPLES AND NOT VTR_PLATFORM MATCHES "^(mps2-an505|riscv32-virt)$")
   add_subdirectory(examples/web-app "${CMAKE_BINARY_DIR}/vtr/web-app")
   add_subdirectory(examples/hosted-http-client "${CMAKE_BINARY_DIR}/vtr/hosted-http-client")
   add_subdirectory(examples/reverse-proxy "${CMAKE_BINARY_DIR}/vtr/reverse-proxy")

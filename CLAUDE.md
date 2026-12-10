@@ -130,6 +130,11 @@ appear (check-deps enforces it). Each has its own
   freestanding libstdc++ headers, libgcc from the `thumb/v6-m/nofp` multilib. There,
   `uint32_t` is `unsigned long` (so `std::min(size_t, uint32_t)` does not compile), there
   is no `__int128`, and 64-bit atomics are not lock-free (they fail to link).
+  RV32, the RP2350's Hazard3 cores (decision 0041, `cmake/toolchains/riscv32-freestanding.cmake`):
+  xPack's `riscv-none-elf-g++` 15.2 in `~/.local/opt/xpack/xpack-riscv-none-elf-gcc-15.2.0-1/bin`
+  (not on PATH; Ubuntu's `riscv64-unknown-elf-gcc` has no libstdc++), libgcc from the
+  `rv32imc` multilib. The same 32-bit rules as Cortex-M. clang-tidy needs
+  `--target=riscv32-unknown-elf` (`check.py` adds it).
 - Boot under QEMU:
   ```sh
   qemu-system-x86_64 -machine q35,accel=kvm -cpu host -m 256 -display none -serial stdio \
@@ -281,7 +286,9 @@ Presets: `linux-gcc` (debug), `linux-clang` (optimized), `linux-asan`, `linux-ts
 `VTR_MAX_CORES=1`, no allocator atomics, no SMP tests), `linux-aarch64` (hosted AArch64 under qemu-user),
 `qemu-aarch64` (bootable AArch64 UEFI images on QEMU `virt` under TCG; tests take
 `--arch aarch64`, timeouts are three times the x86 ones), `qemu-cortex-m` (the
-constrained profile: ELF images on QEMU `mps2-an505`, `--arch cortex-m`). Build output
+constrained profile: ELF images on QEMU `mps2-an505`, `--arch cortex-m`), `qemu-riscv32`
+(the same profile on QEMU riscv32 `virt` with the Hazard3 ISA, `-bios none`,
+`--arch riscv32`). Build output
 lands in `build/<preset>/vtr/<component>/`. Tests use the in-tree harness in `tools/testing`
 (`TEST_CASE`, `CHECK`, `CHECK_EQ`, `REQUIRE`, `SKIP`; a binary that runs no case fails). Network tests re-exec themselves under
 `unshare -Urn` via `tools/netns/netns.py`; dnsmasq there needs the `nosetgroups` preload

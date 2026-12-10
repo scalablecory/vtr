@@ -57,5 +57,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0038](0038-freestanding-standard-library-and-constrained-profile.md) | Standard-library use in freestanding profiles, and the constrained profile | accepted |
 | [0039](0039-typed-addresses-and-dma-domains.md) | Typed addresses and per-device DMA domains | accepted |
 | [0040](0040-allocator-family-and-frame-allocation.md) | The allocator family and coroutine frame allocation | accepted |
+| [0041](0041-riscv32-constrained-profile.md) | The RV32 constrained profile (the RP2350's Hazard3 cores) | proposed |
 
 Records are added to this index as they land.

@@ -13,8 +13,9 @@ Everything up to phase 12 runs on QEMU; real machines come after and never block
 | [`aarch64-uefi`](aarch64-uefi/README.md): AArch64 UEFI, QEMU `virt` (the M1 app runs) | QEMU | 8 |
 | `uefi-common`: the runtime both UEFI platforms link (not a component) | | 8 |
 | [`mps2-an505`](mps2-an505/README.md): the constrained profile, Cortex-M33 on QEMU `mps2-an505`, no heap or network (decision 0038) | QEMU | 8 |
+| [`riscv32-virt`](riscv32-virt/README.md): the constrained profile on RV32, the RP2350 Hazard3 cores' ISA on QEMU riscv32 `virt` (decision 0041, proposed) | QEMU | ad hoc |
 | `hyperv`, `aws`, `azure` | External hosts | 13 |
 | `x86-uefi` on bare metal | Hardware | 14 |
-| `rp2350` | Hardware | 14 |
+| `rp2350`: Cortex-M33 and Hazard3 RISC-V cores | Hardware | 14 |
 | `rpi-zero2w`, `rpi3b`, `rpi4b`, `rpi5` | Hardware | 14 |
 | `esp32` | Hardware | 14 |

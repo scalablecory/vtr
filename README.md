@@ -59,7 +59,7 @@ Planned, in rough order of arrival. None are supported today.
 | Hosted | Linux (io_uring), also part of the first milestone; Windows (IOCP) later |
 | Other hypervisors and clouds | Hyper-V; AWS EC2 Nitro; Azure |
 | Bare metal | x86-64 UEFI; AArch64; Raspberry Pi Zero 2 W, 3B, 4B, 5 |
-| Microcontrollers | RP2350; ESP32 families |
+| Microcontrollers | RP2350 (Cortex-M33 and Hazard3 RISC-V cores); ESP32 families |
 | Simulation | Hosted deterministic simulation with virtual network and block devices |
 
 ## Repository layout
@@ -111,9 +111,12 @@ produces ordinary executables and tests; `kvm-x86_64` produces bootable UEFI ima
 them under QEMU/KVM (`kvm-x86_64-1core` the single-core profile, whose allocators have no
 atomics), and `qemu-aarch64` does the same for AArch64 on QEMU's `virt` machine
 (TCG, AAVMF). `qemu-cortex-m` builds the constrained profile, ELF images for a Cortex-M33
-on QEMU's `mps2-an505` with no heap and no network. Toolchains: GCC 14 and Clang 20 on
-Linux; Clang 20 for the UEFI images; an `arm-none-eabi` GCC (devkitARM's 16.1 here) for
-Cortex-M (see [design/decisions](design/decisions/README.md), 0038). The language baseline is C++23;
+on QEMU's `mps2-an505` with no heap and no network, and `qemu-riscv32` the same profile
+for the RP2350's Hazard3 RISC-V cores, on QEMU's riscv32 `virt` with their ISA.
+Toolchains: GCC 14 and Clang 20 on Linux; Clang 20 for the UEFI images; an
+`arm-none-eabi` GCC (devkitARM's 16.1 here) for Cortex-M and a `riscv-none-elf` GCC
+(xPack's 15.2) for RV32 (see [design/decisions](design/decisions/README.md), 0038 and
+0041). The language baseline is C++23;
 C++26 facilities and C++ modules are not assumed. `tools/ci.sh all` runs every CI stage.
 
 ## Documentation

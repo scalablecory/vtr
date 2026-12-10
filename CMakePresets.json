@@ -117,6 +117,13 @@
       "displayName": "Constrained profile: Cortex-M33 image for QEMU mps2-an505 (GCC arm-none-eabi)",
       "toolchainFile": "${sourceDir}/cmake/toolchains/cortex-m33-freestanding.cmake",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "MinSizeRel" }
+    },
+    {
+      "name": "qemu-riscv32",
+      "inherits": "base",
+      "displayName": "Constrained profile: RV32 (RP2350 Hazard3 ISA) image for QEMU riscv32 virt (GCC riscv-none-elf)",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/riscv32-freestanding.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "MinSizeRel" }
     }
   ],
   "buildPresets": [
@@ -131,7 +138,8 @@
     { "name": "kvm-x86_64", "configurePreset": "kvm-x86_64" },
     { "name": "kvm-x86_64-1core", "configurePreset": "kvm-x86_64-1core" },
     { "name": "qemu-aarch64", "configurePreset": "qemu-aarch64" },
-    { "name": "qemu-cortex-m", "configurePreset": "qemu-cortex-m" }
+    { "name": "qemu-cortex-m", "configurePreset": "qemu-cortex-m" },
+    { "name": "qemu-riscv32", "configurePreset": "qemu-riscv32" }
   ],
   "testPresets": [
     { "name": "base", "hidden": true, "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } },
@@ -146,6 +154,7 @@
     { "name": "kvm-x86_64", "inherits": "base", "configurePreset": "kvm-x86_64" },
     { "name": "kvm-x86_64-1core", "inherits": "base", "configurePreset": "kvm-x86_64-1core" },
     { "name": "qemu-aarch64", "inherits": "base", "configurePreset": "qemu-aarch64" },
-    { "name": "qemu-cortex-m", "inherits": "base", "configurePreset": "qemu-cortex-m" }
+    { "name": "qemu-cortex-m", "inherits": "base", "configurePreset": "qemu-cortex-m" },
+    { "name": "qemu-riscv32", "inherits": "base", "configurePreset": "qemu-riscv32" }
   ]
 }

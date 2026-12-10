@@ -1,0 +1,104 @@
+# riscv32-virt
+
+Status: experimental (0.1.0). Decision 0041.
+
+The RV32 constrained profile's platform: QEMU's riscv32 `virt` board with no firmware
+(`-bios none`). Its one hart has the ISA of the RP2350's Hazard3 cores (RV32IMAC, Zicsr,
+Zifencei, Zba, Zbb, Zbs, Zbkb, Zcb, Zcmp, PMP; no floating point). The images are
+compiled for that ISA, so they use its instructions (`cm.push`, `sh2add` and so on).
+There is no heap, no MMU and no networking. QEMU loads the ELF, and the hart starts at
+0x80000000 in machine mode. This directory is the composition root; the machine is
+`hal/riscv`. It stands in for the chip until phase 15: the board differences are listed
+in `hal/riscv/README.md`.
+
+- `src/startup.cpp`:
+  - `_start`: masks interrupts, installs the trap stack (`mscratch`) and the trap
+    vector (`mtvec`), sets the main stack and jumps to C++;
+  - reset: copies .data, clears .bss, installs the page region, then calls
+    `riscv::setup` with the board. The board is the NS16550 UART at 0x10000000 and the
+    CLINT at 0x02000000 (`mtime`, hart 0's `mtimecmp` and `msip`, 10 MHz), with eight
+    software interrupt lines and the stack guard. It then runs the static constructors,
+    calls `app_main`, then `finish`.
+- `src/runtime.cpp`: the C memory functions, panic, `std::terminate`, and the 64 KiB page
+  region the default pool takes coroutine frames from (decision 0040).
+- `link.ld`: code and read-only data at 0x80000000 (in place of the RP2350's flash).
+  Data, .bss, a 512-byte guard and a 16 KiB main stack are at 0x80400000; .data loads
+  with the code. RAM is limited to 512 KiB so that an image that links here fits the
+  RP2350's 520 KiB of SRAM.
+- `include/vtr/platform/platform.hpp`: the arch-neutral names this profile has (`clock`,
+  `interrupt_lines`, `idle_source`, `print`, `finish`, `default_frames`). It has no
+  `entropy`, `memory()`, `mmio` or PCI.
+
+Only the `qemu-riscv32` preset builds this directory (`tools/check.py test -p
+qemu-riscv32 ...`). It needs a `riscv-none-elf` GCC with libstdc++ headers: the xPack
+build (GCC 15.2) under `~/.local/opt/xpack` by default, or the one at
+`VTR_RISCV_NONE_ELF` (decision 0041).
+
+Example: `demo/constrained_demo.cpp` (`rv_constrained_qemu`).
+
+Untrusted input: none (no network, device or file input is parsed)
+Footprint gate: `rv_constrained_footprint`
+
+## Ownership, interrupts, allocation
+
+- Nothing allocates after reset except coroutine frames, which come from the default
+  pool over the 64 KiB page region in 16 KiB arena chunks, as on `mps2-an505` (one CPU:
+  no atomic instruction in the pool or the page heap; `runtime.cpp` asserts it). When the
+  region is used up the next frame panics with "coroutine frame allocation failed";
+  `default_frames()` reports the pool's counters so a composition can size the region.
+- Traps run on the 2 KiB trap stack (`hal/riscv`), not the main stack. A main-stack
+  overflow faults in the PMP guard and is reported from the trap stack.
+- `finish` exits QEMU through semihosting: status 33 for success, 35 for failure, as on
+  the other platforms.
+
+## Known hazards
+
+- **Addresses are QEMU's model.** The UART at 0x10000000 with a 3.6864 MHz clock, the
+  CLINT at 0x02000000 and its 10 MHz timebase come from QEMU's `hw/riscv/virt.c` and
+  are checked only under QEMU. The image does not read the device tree QEMU passes in
+  `a1`. The RP2350's addresses differ (`hal/riscv/README.md`, "RP2350 differences").
+- **QEMU's CPU is a superset of Hazard3.** It has extensions Hazard3 lacks. The images
+  are compiled for Hazard3's ISA, but QEMU would run a hand-written instruction that the
+  chip would trap.
+- **The page region is sized for the demo**, as on `mps2-an505`.
+
+## Not supported
+
+Device interrupts (the PLIC is not driven), the FPU (Hazard3 has none: soft float),
+user mode, networking (virt's virtio-mmio devices are not driven), entropy (Hazard3 has
+no Zkr; the RP2350's TRNG is not modelled), the second hart, a heap, and booting on the
+RP2350 itself (phase 15).
+
+## Verification
+
+- `rv_constrained_qemu`: two tickers sleep on the timer, a task receives ten lines
+  raised through the software interrupt, and an idle wait with a line already pending
+  returns at once. The loop must sleep on the timer: at least 7 timer interrupts, and
+  7 to 64 idle waits (17 on QEMU). Every frame goes back to the pool.
+- `rv_overflow_qemu`: unbounded recursion faults in the guard, which the report names
+  as a stack overflow; exit status 35.
+- `rv_frames_qemu`: a chain of 4096 awaits exhausts the page region and panics; exit
+  status 35.
+- `rv_constrained_footprint`: the image holds `vtr::riscv`, the platform, the executor
+  and the allocators. It holds no other machine, no firmware, no heap allocator and no
+  static constructors.
+- `freestanding_link_probe_qemu`: every portable library and driver linked against this
+  runtime.
+
+## Benchmarks
+
+`rv_runtime_bench` (in the guest, by the platform clock). It runs under TCG on the
+development host, so these are emulator costs, comparable only between runs on one host.
+2026-12-10, Intel Core i7-4810MQ host, QEMU 8.2 TCG, load average 2.4, three runs:
+
+| Operation | ns per operation (emulated) |
+|---|---|
+| clock read (`mtime`, two words checked) | 2778 to 2900 |
+| task switch (yield) | 321 to 343 |
+| frame allocate and free | 918 to 953 |
+| memcpy 256 B | 1243 to 1296 |
+
+A clock read costs more than on `mps2-an505` because QEMU computes `mtime` from its
+virtual clock on every read. Image size (`rv_constrained_demo`, MinSizeRel): 17,368
+bytes of text, 300 of data and 100,984 of .bss (the 64 KiB page region, the stacks).
+The Cortex-M demo has 14,802 bytes of text.

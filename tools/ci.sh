@@ -51,8 +51,8 @@ stage_build_test() {
 
 stage_release() {
   # Footprint gates are looked up in every configured preset (the images' in kvm-x86_64
-  # qemu-aarch64 and qemu-cortex-m).
-  for p in linux-gcc kvm-x86_64 qemu-aarch64 qemu-cortex-m; do
+  # qemu-aarch64, qemu-cortex-m and qemu-riscv32).
+  for p in linux-gcc kvm-x86_64 qemu-aarch64 qemu-cortex-m qemu-riscv32; do
     [ -f "build/$p/CTestTestfile.cmake" ] || cmake --preset "$p" >/dev/null
   done
   python3 tools/release/bump.py --self-test &&
@@ -99,15 +99,18 @@ stage_format() {
 stage_tidy() {
   [ -f build/linux-clang/compile_commands.json ] || cmake --preset linux-clang >/dev/null
   sources | grep -E '\.cpp$' | grep -E '^(libraries|hal)/' |
-    grep -v -E '^hal/(aarch64|cortex_m)/src/' |
+    grep -v -E '^hal/(aarch64|cortex_m|riscv)/src/' |
     xargs -P8 -n4 clang-tidy-20 -p build/linux-clang --quiet
-  # Cortex-M sources against the cross GCC's compile database, with its header search list
-  # (check.py gcc_cross_tidy_args, decision 0038).
-  [ -f build/qemu-cortex-m/compile_commands.json ] || cmake --preset qemu-cortex-m >/dev/null
-  cmake --build --preset qemu-cortex-m >/dev/null
-  sources | grep -E '^hal/cortex_m/src/.*\.cpp$' |
-    xargs -r clang-tidy-20 -p build/qemu-cortex-m --quiet \
-      $(python3 -c 'import sys; sys.path.insert(0, "tools"); import check; print(" ".join(check.gcc_cross_tidy_args("qemu-cortex-m")))')
+  # Cortex-M and RV32 sources against their cross GCC's compile database, with its header
+  # search list (check.py gcc_cross_tidy_args, decisions 0038 and 0041).
+  for x in cortex_m:qemu-cortex-m riscv:qemu-riscv32; do
+    dir=${x%%:*} p=${x#*:}
+    [ -f "build/$p/compile_commands.json" ] || cmake --preset "$p" >/dev/null
+    cmake --build --preset "$p" >/dev/null
+    sources | grep -E "^hal/$dir/src/.*\.cpp$" |
+      xargs -r clang-tidy-20 -p "build/$p" --quiet \
+        $(python3 -c 'import sys; sys.path.insert(0, "tools"); import check; print(" ".join(check.gcc_cross_tidy_args(sys.argv[1])))' "$p")
+  done
   # AArch64-only sources against the AArch64 compile database (TIDY_CROSS in check.py).
   [ -f build/qemu-aarch64/compile_commands.json ] || cmake --preset qemu-aarch64 >/dev/null
   cmake --build --preset qemu-aarch64 >/dev/null
@@ -180,7 +183,7 @@ case "${1:-all}" in
   fuzz) run_stage fuzz stage_fuzz ;;
   boot-netns) run_stage boot-netns stage_boot_netns ;;
   all)
-    for p in linux-gcc linux-clang linux-asan linux-tsan linux-fma linux-aarch64 kvm-x86_64 kvm-x86_64-1core qemu-aarch64 qemu-cortex-m; do
+    for p in linux-gcc linux-clang linux-asan linux-tsan linux-fma linux-aarch64 kvm-x86_64 kvm-x86_64-1core qemu-aarch64 qemu-cortex-m qemu-riscv32; do
       run_stage "build-test $p" stage_build_test $p
     done
     run_stage deps stage_deps
