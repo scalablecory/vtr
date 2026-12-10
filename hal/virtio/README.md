@@ -87,8 +87,11 @@ suppressed.
 None. DMA memory for the rings (`memory_needed(queue_size)`) and the receive pool are
 supplied by the caller.
 
-Fixed limits: `MaxPairs` (at most 64) receive and transmit queue pairs, each queue of up
-to 256 descriptors
+Fixed limits: `MaxPairs` (at most 64) receive and transmit queue pairs; over PCI, the
+transport's `Queues` (`basic_pci_transport<Queues>`; `pci_transport` is 3, one pair and the
+control queue) bounds the queues set up, so a multiqueue composition names
+`basic_pci_transport<2 * MaxPairs + 1>` (a queue past it fails `setup_queue`); each queue
+of up to 256 descriptors
 (`max_queue`; a power of two, smaller if the device offers less); frames up to 1514
 bytes without the virtio header (`max_frame`; no jumbo frames, no segmentation offload);
 a bounded reset wait (`reset_polls`, one million reads); the MAC read at most 100 times

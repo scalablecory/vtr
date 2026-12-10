@@ -25,7 +25,9 @@ using namespace vtr;
 
 namespace {
 constexpr unsigned max_pairs = 4;
-using nic_type = virtio::net_device<virtio::pci_transport, platform::identity_dma, max_pairs>;
+// Every pair's two queues and the control queue (M3 review M3A-1).
+using transport_type = virtio::basic_pci_transport<2 * max_pairs + 1>;
+using nic_type = virtio::net_device<transport_type, platform::identity_dma, max_pairs>;
 constexpr std::uint8_t our_ip[4] = {192, 168, 100, 2};
 constexpr std::uint16_t echo_port = 7, stop_port = 9;
 constexpr unsigned rx_line = 0; // each core's own line 0
@@ -39,7 +41,7 @@ struct per_core {
 };
 per_core cores_state[max_pairs];
 nic_type nic;
-virtio::pci_transport transport;
+transport_type transport;
 unsigned pairs = 1, expected = 1;
 std::atomic<bool> stopping{false};
 std::atomic<unsigned> ready{0}, finished{0};

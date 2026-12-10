@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Breaking: `pci_transport` is `basic_pci_transport<3>`; `basic_pci_transport<Queues>`
+  keeps each queue's index and notify offset. It kept eight offsets indexed by `q & 7`, so
+  a four-pair device's control queue (index 8) took queue 0's, and pair 0's receive kicks
+  rang the control queue (M3 review M3A-1). A queue past `Queues` fails `setup_queue`.
+  Tests: each queue's own doorbell past index 7; a device with more pairs than the driver
+  uses, driven through its control queue at 2 * its pairs.
 - Breaking (decision 0039): `net_device<T, Dma>` takes a `machine::dma_domain`. Leases
   are mapped with a direction (to_device to send, from_device to receive) and the ring
   memory once with `map_static`, unmapped after the reset. A map the domain refuses is

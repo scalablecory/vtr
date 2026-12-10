@@ -743,6 +743,46 @@ void minimal_function(one_function& fn) {
 }
 } // namespace
 
+// M3 review M3A-1: notify offsets were kept in eight slots indexed by `q & 7`, so a
+// four-pair device's control queue (index 8) took queue 0's, and every kick of pair 0's
+// receive queue rang the control queue. As QEMU does, queue_notify_off reads as the
+// selected queue's index here.
+TEST_CASE("virtio: the PCI transport kicks each queue at its own doorbell, past index 7") {
+  static one_function fn;
+  minimal_function(fn);
+  std::memset(bar0, 0, sizeof bar0);
+  mappings.clear();
+  pci::device<one_function> dev(fn, {0, 3, 0});
+  virtio::basic_pci_transport<3> t;
+  REQUIRE(t.probe(dev, pc_bridge, &map_bar0));
+  for (std::uint16_t q : {std::uint16_t{0}, std::uint16_t{1}, std::uint16_t{8}}) {
+    std::memcpy(bar0 + 30, &q, 2);
+    (void)t.setup_queue(q, 4, vtr::dma_addr{0}, vtr::dma_addr{0}, vtr::dma_addr{0},
+                        virtio::no_vector);
+  }
+  const auto doorbell = [](std::uint16_t q) {
+    std::uint16_t v = 0;
+    std::memcpy(&v, bar0 + 0x1000 + q * 4u, 2); // multiplier 4
+    return v;
+  };
+  for (std::uint16_t q : {std::uint16_t{0}, std::uint16_t{1}, std::uint16_t{8}}) {
+    std::memset(bar0 + 0x1000, 0xff, 0x100);
+    t.notify(q);
+    CHECK_EQ(doorbell(q), q); // the queue's own doorbell, holding its index
+    for (std::uint16_t other : {std::uint16_t{0}, std::uint16_t{1}, std::uint16_t{8}})
+      if (other != q)
+        CHECK_EQ(doorbell(other), 0xffffu); // no other rung
+  }
+  // A fourth queue is past the capacity: refused, and never kicked.
+  const std::uint16_t q2 = 2;
+  std::memcpy(bar0 + 30, &q2, 2);
+  CHECK(!t.setup_queue(q2, 4, vtr::dma_addr{0}, vtr::dma_addr{0}, vtr::dma_addr{0},
+                       virtio::no_vector));
+  std::memset(bar0 + 0x1000, 0xff, 0x100);
+  t.notify(q2);
+  CHECK_EQ(doorbell(q2), 0xffffu);
+}
+
 TEST_CASE("virtio: the PCI transport treats what the mapper cannot map as absent") {
   // Phase 7 review: the mapper's nullptr was used as an address.
   {
@@ -1015,6 +1055,16 @@ TEST_CASE("virtio: a device with fewer pairs, or without MQ, gets what it has") 
   CHECK_EQ(one.drv.pairs(), 1u);
   CHECK_EQ(one.dev.control_commands, 0u);
   CHECK_EQ(one.dev.driver_features & virtio::net_feature::mq, 0u);
+}
+
+// The control queue is at 2 * the device's max_virtqueue_pairs (VIRTIO 1.2 5.1.2), not
+// after the pairs the driver uses (M3 review M3A-1, test gap).
+TEST_CASE("virtio: a device with more pairs than the driver uses is driven by its control queue") {
+  mq_fixture f(with_pairs(8)); // control queue 16; the driver uses 4 pairs
+  REQUIRE(f.ok);
+  CHECK_EQ(f.drv.pairs(), 4u);
+  CHECK_EQ(f.dev.active_pairs, 4u);
+  CHECK_EQ(f.dev.control_commands, 1u);
 }
 
 TEST_CASE("virtio: a refused pair count leaves one pair; an unanswered one fails init") {

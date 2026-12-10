@@ -14,7 +14,15 @@ namespace vtr::virtio {
 inline constexpr std::uint16_t pci_vendor = 0x1af4;
 inline constexpr std::uint16_t pci_device_net_transitional = 0x1000, pci_device_net_modern = 0x1041;
 
-class pci_transport {
+// `Queues`: how many virtqueues the transport can set up and kick (each keeps its index
+// and notify offset; 4 bytes apiece). A device with N queue pairs puts its control queue
+// at index 2N whatever the driver uses, so the entries are looked up by index, not
+// indexed by it; a queue past the capacity fails setup_queue rather than alias another's
+// doorbell (M3 review M3A-1). pci_transport is one pair and its control queue.
+template <std::uint16_t Queues>
+class basic_pci_transport {
+  static_assert(Queues >= 1);
+
 public:
   // `bridge` takes each BAR range from bus to physical addresses (decision 0039); `map(phys,
   // size)` maps MMIO uncached and returns its address (machine::mmio_mapper). A structure
@@ -141,9 +149,17 @@ public:
     return r16(24);
   }
   // A vector outside the MSI-X table is not written; one the device refuses reads back as
-  // NO_VECTOR (4.1.5.1.2.2). Either way the result is false.
+  // NO_VECTOR (4.1.5.1.2.2). Either way the result is false. False, with nothing written,
+  // for a queue past the transport's capacity (`Queues`).
   bool setup_queue(std::uint16_t q, std::uint16_t size, dma_addr desc, dma_addr driver,
                    dma_addr device, std::uint16_t vector) noexcept {
+    queue_entry* e = entry(q);
+    if (e == nullptr) {
+      if (used_ == Queues)
+        return false;
+      e = &queues_[used_++];
+      e->index = q;
+    }
     w16(22, q);
     w16(24, size);
     const std::uint16_t v = vector_in_table(vector) ? vector : no_vector;
@@ -151,7 +167,7 @@ public:
     w64(32, desc.value);
     w64(40, driver.value);
     w64(48, device.value);
-    queue_notify_off_[q & 7] = r16(30);
+    e->notify_off = r16(30);
     return v == vector && r16(26) == vector;
   }
   void enable_queue(std::uint16_t q) noexcept {
@@ -163,8 +179,12 @@ public:
     w16(16, v);
     return v == vector && r16(16) == vector;
   }
+  // A queue that was not set up is not kicked.
   void notify(std::uint16_t q) noexcept {
-    const std::uint64_t off = std::uint64_t{queue_notify_off_[q & 7]} * notify_mult_;
+    const queue_entry* e = entry(q);
+    if (e == nullptr)
+      return;
+    const std::uint64_t off = std::uint64_t{e->notify_off} * notify_mult_;
     if (off + 2 <= notify_len_)
       *reinterpret_cast<volatile std::uint16_t*>(notify_ + off) = q;
   }
@@ -182,6 +202,15 @@ public:
 private:
   static constexpr std::uint32_t common_size = 56; // through queue_device (4.1.4.3)
   static constexpr std::uint32_t device_max = 64;
+  struct queue_entry {
+    std::uint16_t index = 0, notify_off = 0;
+  };
+  queue_entry* entry(std::uint16_t q) noexcept {
+    for (std::uint16_t i = 0; i < used_; ++i)
+      if (queues_[i].index == q)
+        return &queues_[i];
+    return nullptr;
+  }
   bool vector_in_table(std::uint16_t v) const noexcept {
     return v == no_vector || (msix_table_ && v < msix_.table_size);
   }
@@ -209,11 +238,15 @@ private:
   volatile std::uint8_t* isr_ = nullptr;
   volatile std::uint8_t* device_ = nullptr;
   std::uint32_t notify_mult_ = 0, notify_len_ = 0, device_len_ = 0;
-  std::uint16_t queue_notify_off_[8]{};
+  queue_entry queues_[Queues]{};
+  std::uint16_t used_ = 0;
   pci::msix_info msix_{};
   volatile std::uint32_t* msix_table_ = nullptr;
   unsigned map_failures_ = 0;
 };
+
+// One queue pair and the control queue.
+using pci_transport = basic_pci_transport<3>;
 static_assert(transport<pci_transport>);
 
 } // namespace vtr::virtio
