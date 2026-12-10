@@ -3,10 +3,12 @@
 // OCXO-TCXO ensemble's fault attribution, and the steering ledger.
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <optional>
 #include <vector>
 
 #include <vtr/clocksim/clocksim.hpp>
+#include <vtr/gpsdo/compensation.hpp>
 #include <vtr/gpsdo/discipline.hpp>
 #include <vtr/gpsdo/ensemble.hpp>
 #include <vtr/gpsdo/pps.hpp>
@@ -88,9 +90,12 @@ struct twin {
   // at that capture.
   bool anchored = false;
   double anchor = 0.0;
+  double temperature = 25.0;             // the oscillator's, this second
+  temperature_feedforward* ff = nullptr; // when set, its compensation is steered
 
-  twin(std::uint64_t seed, bool with_qerr, const discipline_config& c)
-      : osc(ocxo_params(), seed), rx(receiver_params(with_qerr), seed + 100),
+  twin(std::uint64_t seed, bool with_qerr, const discipline_config& c,
+       const clocksim::oscillator_params& p = ocxo_params())
+      : osc(p, seed), rx(receiver_params(with_qerr), seed + 100),
         pps(pps_config{capture_hz, 50e-9, 1e-4}), disc(c),
         efc(0, (1 << 20) - 1, 0.8e-7), // the prior pull is 20% low
         sd(0, (1 << 20) - 1, 16), qerr(with_qerr) {}
@@ -99,7 +104,7 @@ struct twin {
     // The DAC code for this second (dithered), the oscillator runs one second on it.
     const auto request = static_cast<std::int64_t>(std::llround(code * 65536.0));
     const double dac = static_cast<double>(sd.next(request));
-    osc.step(1.0, 25.0, dac);
+    osc.step(1.0, temperature, dac);
     free_integral += osc.efc_frequency(dac);
     auto e = rx.pps(k);
     e.error += extra_rx_error;
@@ -118,11 +123,15 @@ struct twin {
     const auto out = disc.update(s);
     // Apply the requested change through the EFC model (its prior; a gain error only
     // changes the loop bandwidth, and the measurements correct the rest).
+    // The feed-forward's change (if any) rides on the same actuator request; the loop is
+    // told only of its own part, the compensation through compensated().
+    const double comp = ff != nullptr ? ff->step(disc, temperature) : 0.0;
     const double gain = efc.gain_per_code(code);
-    double new_code = code + (gain != 0 ? out.request / gain : 0.0);
+    double new_code = code + (gain != 0 ? (out.request + comp) / gain : 0.0);
     new_code = new_code < 0 ? 0 : (new_code > (1 << 20) - 1 ? (1 << 20) - 1 : new_code);
     const double realized = efc.frequency(new_code) - efc.frequency(code);
-    disc.applied(realized);
+    disc.applied(realized - comp);
+    disc.compensated(comp);
     ledger.record(disc.steering(), 1.0); // the total steering held for the next second
     code = new_code;
     ++k;
@@ -328,6 +337,100 @@ TEST_CASE("gpsdo: the ensemble attributes a fault to GNSS, the OCXO or the TCXO"
   CHECK(run(0) == suspect::gnss);
   CHECK(run(1) == suspect::ocxo);
   CHECK(run(2) == suspect::tcxo);
+}
+
+namespace {
+// An OCXO with a temperature coefficient (5e-10/K and 2e-11/K^2) in a room that swings
+// +-2 K over six hours: +-1e-9 of frequency, which the filter's drift state follows in
+// lock but cannot predict through a two-hour holdover.
+clocksim::oscillator_params warm_room_ocxo() {
+  auto p = ocxo_params();
+  p.temp_coeff = 5e-10;
+  p.temp_coeff2 = 2e-11;
+  return p;
+}
+double room(std::int64_t s) {
+  return 25.0 + 2.0 * std::sin(2.0 * 3.14159265358979323846 * static_cast<double>(s) / 21600.0);
+}
+// Locks for 14 hours in the swinging room (learning, if ff is set), then 2 hours of
+// holdover starting where the temperature curves the most; returns the phase drift.
+double holdover_in_warm_room(temperature_feedforward* ff) {
+  twin d(7, true, config(true), warm_room_ocxo());
+  d.ff = ff;
+  for (int s = 0; s < 14 * 3600 + 5400; ++s) { // ends at a temperature peak
+    d.temperature = room(d.k);
+    d.step();
+  }
+  REQUIRE(d.disc.current_mode() == mode::lock);
+  const double start = d.true_error();
+  d.rx.add_outage(d.k, d.k + 7200);
+  for (int s = 0; s < 7200; ++s) {
+    d.temperature = room(d.k);
+    d.step();
+  }
+  return d.true_error() - start;
+}
+} // namespace
+
+TEST_CASE("gpsdo: temperature feed-forward learned in lock cuts the holdover error") {
+  const double plain = holdover_in_warm_room(nullptr);
+  temperature_feedforward ff;
+  const double compensated = holdover_in_warm_room(&ff);
+  std::printf("holdover in a +-2 K room: %.3g s plain, %.3g s with feed-forward; "
+              "learned %.3g/K %.3g/K^2\n",
+              plain, compensated, ff.coefficients()[1], ff.coefficients()[2]);
+  REQUIRE(ff.active());
+  // The learned coefficients are those of the steering model's units; the EFC prior is
+  // 20% low, which the same model undoes when the compensation is applied.
+  CHECK(std::fabs(ff.coefficients()[1] - 0.8 * 5e-10) < 0.2 * 0.8 * 5e-10);
+  // Measured: 5.35 us plain, 31 ns compensated (seed 7).
+  CHECK(std::fabs(plain) > 1e-6);
+  CHECK(std::fabs(compensated) < 0.05 * std::fabs(plain));
+}
+
+TEST_CASE("gpsdo: EFC calibration by two code holds learns the true gain") {
+  auto p = ocxo_params();
+  p.warmup_amplitude = 0; // a warm oscillator
+  clocksim::oscillator osc(p, 11);
+  clocksim::gnss_receiver rx(receiver_params(true), 111);
+  servo::efc_model model(0, (1 << 20) - 1, 0.8e-7); // the prior pull is 20% low
+  efc_calibration cal({.code_min = 0, .code_max = (1 << 20) - 1});
+  cal.start();
+  bool done = false;
+  int seconds = 0;
+  for (std::int64_t k = 0; !done && seconds < 1000; ++k, ++seconds) {
+    osc.step(1.0, 25.0, cal.code());
+    const auto e = rx.pps(k);
+    // The phase against GNSS, with the receiver's noise (as a capture would see it). The
+    // simulated EFC responds at once; a real one settles, lagging the step down to the low
+    // code and then the step up, so the first 10 s of each hold here carry a transient of
+    // opposite sign that the procedure must not fit.
+    const double lag = seconds < 130 ? 1e-7 : -1e-7;
+    const double settling = seconds % 130 < 10 ? lag * (10 - seconds % 130) : 0.0;
+    done = cal.step(
+        e.valid ? std::optional<double>(osc.phase() - e.error + settling) : std::nullopt, model);
+  }
+  REQUIRE(done);
+  CHECK(seconds == 2 * (10 + 120));
+  CHECK_EQ(cal.learned(), 2);
+  const double mid = 0.5 * ((1 << 20) - 1);
+  const double half = mid;
+  const double truth = p.efc1 / half; // d y / d code at mid-scale
+  CHECK(std::fabs(model.gain_per_code(mid) - truth) < 0.01 * truth);
+  CHECK(cal.state() == efc_calibration::phase::done);
+}
+
+TEST_CASE("gpsdo: EFC calibration without samples learns nothing") {
+  servo::efc_model model(0, (1 << 20) - 1, 0.8e-7);
+  const double before = model.gain_per_code(1 << 19);
+  efc_calibration cal({.code_min = 0, .code_max = (1 << 20) - 1, .settle = 2, .hold = 4});
+  CHECK(!cal.step(0.0, model)); // idle: nothing happens
+  cal.start();
+  int n = 0;
+  while (!cal.step(std::nullopt, model))
+    REQUIRE(++n < 100);
+  CHECK_EQ(cal.learned(), 0);
+  CHECK_EQ(model.gain_per_code(1 << 19), before);
 }
 
 TEST_CASE("gpsdo: the steering ledger recovers the free-running phase") {

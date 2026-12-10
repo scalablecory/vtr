@@ -44,9 +44,18 @@ Definitions follow NIST SP 1065; the choices where sources differ (PDEV window c
 Theo1's 0.75, TheoBR's n, TheoH's k, uncorrected MTOT and HTOT bias, DAVAR's window
 convention) are listed in decision 0031.
 
+`telemetry.hpp`: `deviation_report<Estimator>`, a source for `telemetry::report` that
+emits a streaming estimator's deviations as gauges, one per averaging factor, exact fixed
+point (`floor(deviation * scale)`, saturating) with a `_terms` counter beside each (0: no
+estimate yet), so the lines are the same on every dump. Only a composition that includes
+it pays for it.
+
 `confidence.hpp` says how far to trust an estimate: `identify_noise` (lag-1
 autocorrelation, Riley and Greenhall 2004), `edf_avar` (SP 1065's equivalent degrees of
-freedom of the overlapping AVAR per noise type), `chi2_interval` (from `fmath`'s
+freedom of the overlapping AVAR per noise type), `edf_greenhall` (the general algorithm of
+Greenhall and Riley 2003 for overlapping AVAR, MVAR/TVAR and HVAR and every power-law
+noise, summed over all correlated lags rather than through the paper's large-J tables;
+checked against the spread of simulated estimates), `chi2_interval` (from `fmath`'s
 chi-squared quantiles) and `three_cornered_hat` (individual variances of three clocks
 from their pairwise differences: GNSS, OCXO and TCXO in the GPSDO). These are double
 precision, after the exact estimate.
@@ -61,8 +70,9 @@ Untrusted input: none (phase values, not bytes)
 Footprint gate: `stability_footprint`
 
 ## Not supported
-Bias corrections for MTOT, HTOT and TOT (the uncorrected estimators are returned);
-EDF for estimators other than the overlapping AVAR (MDEV, HDEV, TOT, Theo); gaps in the
+A bias factor for HTOT, and EDF for the Total and Theo estimators (`edf_greenhall` covers
+AVAR, MVAR and TVAR, and HVAR; `totvar_bias` and `mtotvar_bias` give TOT's and MTOT's
+factors, which the estimators do not apply themselves); gaps in the
 data (a missing sample must be filled by the caller or the record split); non-overlapping
 estimator variants; frequency-data input (convert with x[k+1] = x[k] + y[k] tau0);
 modified Hadamard variance; fast (decimated) TheoBR.
@@ -94,8 +104,9 @@ time). No I/O, no coroutines.
   several pushes is the same as after each push, but terms whose samples have left the
   ring are skipped; MTIE and DAVAR restart their windows from the oldest held sample.
   Size the ring to the largest `span()` plus the longest gap between `update` calls.
-- **MTOT and HTOT are biased** (measured MTOT/MVAR 0.77 to 0.80 on white FM); compare
-  them with each other or with published MTOT values, not directly with MVAR.
+- **The Total estimators are returned biased.** Divide by `totvar_bias(N, m, alpha)` or
+  `mtotvar_bias(alpha)` (SP 1065's factors, which simulation reproduces within 5%) to
+  compare TOT with AVAR or MTOT with MVAR; HTOT has no factor here.
 - **TheoBR's bias factor is noisy on short records** (0.7 to 1.3 across white-FM
   realizations of 1200 samples), because it averages out to AVAR(N/2), which has few
   terms; this is the estimator as defined, not an arithmetic error.
@@ -124,7 +135,11 @@ Theo1(m) ~ AVAR(0.75 m)).
 white FM and random-walk FM at m = 1, 4, 16 over five seeds, and on exact (Kasdin)
 flicker FM; EDF limits; the 90% chi-squared interval with SP 1065's EDF covers the true
 white-FM AVAR in 84 to 96% of 400 records at m = 4 and 32; the three-cornered hat
-recovers variances 1, 4 and 9 within 10 to 15%.
+recovers variances 1, 4 and 9 within 10 to 15%. `edf_greenhall` against the EDF of 400
+simulated records (2 mean^2 / variance) for AVAR, MVAR and HVAR on white PM, white FM,
+flicker FM and random-walk FM at several m, within 20%; against SP 1065's AVAR formulas
+within 10%; its refusals. The Total bias factors against the ratio of means over 300
+simulated records.
 
 ## Performance
 Measured 2026-12-09, Intel Core i7-4810MQ (Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang),

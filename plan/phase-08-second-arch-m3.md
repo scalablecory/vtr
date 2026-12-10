@@ -93,9 +93,20 @@ direction that open items go into the next phase):
       (its first functions; the `color` additions were reviewed), `linalg`, `timebase`,
       `robust`, `estimation`, `servo`, `clocksim`, `gpsdo`. Each stays `partial` until
       then.
-- [ ] `stability`: EDF for the estimators other than overlapping AVAR; flicker FM misread
-      on short records (documented); no bias corrections; no telemetry export.
-- [ ] `gpsdo`: temperature feed-forward and EFC gain learning (in `servo`) wired into the
+- [x] (`edf_greenhall` for AVAR, MVAR/TVAR and HVAR, every power-law noise, exact for
+      point-sampled phase and checked against simulation and closed forms;
+      `totvar_bias`, checked against simulation; `deviation_report`, the telemetry
+      export. partial, carried to phase 13: EDF for TOT, MTOT, HTOT and Theo; bias
+      factors for MTOT and HTOT (SP 1065's MTOT constants as recalled disagree with
+      simulation by up to 12%, so none is shipped); flicker FM misread on short records
+      stays documented) `stability`: EDF for the estimators other than overlapping AVAR;
+      flicker FM misread on short records (documented); no bias corrections; no
+      telemetry export.
+- [x] (`temperature_feedforward`, learned in lock and steered in every mode: in the twin
+      a +-2 K room's two-hour holdover error falls from 5.35 us to 31 ns;
+      `efc_calibration` learns the gain within 1% from two code holds. partial, carried
+      to phase 13: the calibration runs with the loop paused, not interleaved with it)
+      `gpsdo`: temperature feed-forward and EFC gain learning (in `servo`) wired into the
       loop, with twin tests.
 - [x] (8404848, with the deferred timings above) Benchmark numbers for the `ntp-math` libraries, `fmath` and `color` (programs exist
       and run as smoke tests), taken under the measurement lock below.
@@ -185,7 +196,15 @@ Pi inventory (phase 13b) and serve every later driver:
       selected register write compiles to the direct volatile store, plus only the
       barriers the device needs. The GIC and PL011 drivers below use it; the x86-64 and
       virtio drivers may adopt it.
-- [ ] Typed addresses: physical, virtual, DMA (as the device sees it), PCIe bus and MMIO,
+- [x] (decision 0039: `phys_addr`, `bus_addr`, `dma_addr` and `address_window` in
+      `core`; `machine::dma_domain` and `linear_dma_domain`; `pci::host_bridge` from the
+      devicetree's `ranges`; virtio maps with a direction, parks refused receive buffers
+      and unmaps its rings; AArch64 cache maintenance, `a64_dma_qemu`. Virtual addresses
+      and MMIO stay pointers, as the decision gives. partial: unverified on non-coherent
+      hardware (TCG models no caches; phase 15); `dma-ranges` is not read from the
+      devicetree (QEMU `virt` has none; the window type is ready); virtio still needs a
+      coherent domain for its rings; no IOMMU domain yet) Typed addresses: physical,
+      virtual, DMA (as the device sees it), PCIe bus and MMIO,
       with no implicit conversion between them. `machine::dma_mapper` becomes a
       per-device DMA domain:
       - a mapping owns the translation (`dma-ranges`, PCIe windows);

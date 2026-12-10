@@ -48,6 +48,10 @@ HAL (phase 7) and are verified on real boards in phase 15.
       assert lock, holdover and source selection with fixed seeds.
 - [ ] Benchmarks: packet processing and timestamp path latency; footprint gates so a
       composition with SNTP only carries none of the disciplining or statistics code.
+- [ ] Carried from phase 8 (Claude, under the 2026-12-09 delegation): `stability` EDF for
+      TOT, MTOT, HTOT and Theo, and bias factors for MTOT and HTOT, each checked against
+      simulation (the recalled SP 1065 MTOT constants failed that check by up to 12%);
+      `gpsdo` EFC calibration interleaved with a running loop instead of pausing it.
 
 Decisions to close: disciplining loop; oscillator selection policy; timestamp sources
 (software, driver, NIC hardware) and their HAL interface.

@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include <vtr/stability/davar.hpp>
@@ -11,6 +13,7 @@
 #include <vtr/stability/holdover.hpp>
 #include <vtr/stability/mtie.hpp>
 #include <vtr/stability/streaming.hpp>
+#include <vtr/stability/telemetry.hpp>
 #include <vtr/stability/theo.hpp>
 #include <vtr/stability/total.hpp>
 #include <vtr/testing/testing.hpp>
@@ -457,4 +460,33 @@ TEST_CASE("stability: Total and Theo estimators have their known expectations on
   // TheoBR is not checked this way: its bias factor averages AVAR / Theo1 out to
   // AVAR(N/2), which has a handful of terms, so one record's factor ranges 0.7 to 1.3
   // (measured over seeds at N = 1200). The reference comparison pins its definition.
+}
+
+TEST_CASE("stability: deviations exported as telemetry gauges, exact and with their terms") {
+  // Phase 0, 2, 0, 2, ...: every m = 1 second difference is +-4, so AVAR = 16 / 2 = 8 and
+  // ADEV = sqrt(8) = 2.828427...; at m = 2 every difference is 0; m = 1000 has no terms.
+  std::vector<hist2::entry> storage(4096);
+  hist2 h(storage);
+  adev<3> a({1, 2, 1000}, 1);
+  for (int i = 0; i < 100; ++i) {
+    h.push(i % 2 ? 2 : 0);
+    a.update(h);
+  }
+  const deviation_report<adev<3>> report("clock", "adev", a, 1000);
+  std::string text;
+  const vtr::telemetry::text_emitter emit{
+      [](void* ctx, std::string_view s) noexcept { static_cast<std::string*>(ctx)->append(s); },
+      &text};
+  vtr::telemetry::report(emit, report);
+  CHECK_EQ(text, std::string("clock.adev_m1 2828 gauge\n"
+                             "clock.adev_m1_terms 98\n"
+                             "clock.adev_m2 0 gauge\n"
+                             "clock.adev_m2_terms 96\n"
+                             "clock.adev_m1000 0 gauge\n"
+                             "clock.adev_m1000_terms 0\n"));
+  // A scale that pushes the value past 64 bits saturates rather than wraps.
+  const deviation_report<adev<3>> huge("clock", "adev", a, ~std::uint64_t{0});
+  text.clear();
+  vtr::telemetry::report(emit, huge);
+  CHECK(text.starts_with("clock.adev_m1 18446744073709551615 gauge\n"));
 }

@@ -213,4 +213,31 @@ constexpr result<ratio<Acc + 128>> htotvar(std::span<const std::int64_t> x, std:
   return detail::finish(s, 1, {36, m, m, m, h1, h1, h2, h2, tau0, tau0, x.size() - 1 - 3 * m + 1});
 }
 
+// Bias of the Total estimators against the variance they extend, for power-law noise of
+// frequency exponent alpha (NIST SP 1065 5.2.11 and 5.2.12): an estimate divided by the
+// factor is unbiased. 0 where SP 1065 gives no factor. Checked against simulation
+// (`confidence_test`, "Total estimators' bias"), not only transcribed.
+//
+// E[TOTVAR] = AVAR (1 - a tau / T), T = N tau0 the record length: a = 0 for white FM,
+// 1 / (3 ln 2) for flicker FM, 3/4 for random-walk FM; TOTVAR is not defined for PM noise.
+constexpr double totvar_bias(std::size_t n_points, std::size_t m, int alpha) noexcept {
+  if (n_points == 0 || m == 0 || m >= n_points)
+    return 0.0;
+  const double t = static_cast<double>(m) / static_cast<double>(n_points);
+  switch (alpha) {
+  case 0:
+    return 1.0;
+  case -1:
+    return 1.0 - 0.48089834696298783 * t; // 1 / (3 ln 2)
+  case -2:
+    return 1.0 - 0.75 * t;
+  default:
+    return 0.0;
+  }
+}
+// MTOT has no factor here: the published constants as recalled (1/B, B = 1.06 to 1.31 by
+// noise type) disagree with simulation by up to 12% (confidence_test measures
+// MTOT/MVAR = 1.00 for white PM, 0.72 flicker FM, 0.68 random-walk FM at N = 256, m = 8),
+// and the source was not at hand to check them.
+
 } // namespace vtr::stability

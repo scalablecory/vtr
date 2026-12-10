@@ -23,6 +23,13 @@ NTP and PTP are not here; they consume the disciplined clock.
   (`holdover_sigma`). `crossover_time` picks the loop time constant from the GNSS and
   oscillator noise models. `steering_ledger` recovers the free-running phase from the
   steering applied, for holdover backtesting (`stability::holdover`).
+- `compensation.hpp`: `temperature_feedforward`, the free-running frequency against
+  temperature (a quadratic, learned by RLS in lock from `discipline::free_frequency()`),
+  whose prediction is steered out in every mode and reported with
+  `discipline::compensated()`, so a temperature swing in holdover is cancelled without
+  GNSS; `efc_calibration`, the EFC gain from two code holds (mid-scale -+ a span, the
+  frequency at each the slope fitted to the phase samples) learned into
+  `servo::efc_model`.
 - `ensemble.hpp`: `ensemble`, a 6-state filter of the OCXO and TCXO against GNSS with a
   monitor per measurement; the pattern of disturbed measurements names the faulty
   member (GNSS, OCXO or TCXO).
@@ -38,9 +45,10 @@ spoofed source is the source monitor's job, tested with glitches, steps and outa
 Footprint gate: `gpsdo_footprint`
 
 ## Not supported
-Temperature feed-forward inside the loop (available as `servo::learned_feedforward`, not
-yet wired), online EFC gain learning inside the loop (it needs deliberate code steps;
-the measurements correct a gain error meanwhile), receiver time-jump detection from
+EFC calibration while the loop runs (`efc_calibration` holds the code itself, so the
+caller runs it with the loop paused, for example after warm-up and before acquiring; the
+measurements correct a gain error meanwhile), feed-forward from features other than the
+oscillator's temperature (supply voltage), receiver time-jump detection from
 receiver messages (only the phase evidence is used), UTC/leap-second handling (in
 `timebase`), the multi-oscillator output selection.
 
@@ -79,7 +87,12 @@ two hours of holdover within its predicted 3-sigma bound and under 1 us, then re
 without a phase step and at a bounded frequency back to lock; 1 us outliers every 500 s
 rejected without degrading the output; a 300 ns GNSS step quarantined and then accepted
 deliberately without a frequency jump; the ensemble naming GNSS, the OCXO or the TCXO as
-the faulty member; the steering ledger within the actuator model's error.
+the faulty member; the steering ledger within the actuator model's error; in a room
+swinging +-2 K over six hours (5e-10/K), the temperature feed-forward learned in 14 hours
+of lock cutting the two-hour holdover error from 5.35 us to 31 ns (the check: under a
+twentieth);
+EFC calibration recovering the true gain within 1% from a prior 20% low, and learning
+nothing when no sample comes.
 
 ## Performance
 `benchmarks/gpsdo_bench.cpp` (`gpsdo_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,

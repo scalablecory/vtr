@@ -84,6 +84,35 @@ decision recorded. Those too small for a decision record are listed here, newest
   The alternatives were a 64-bit word under an interrupt mask in `raise()` (no longer
   lock-free, against decision 0016) or two words (cost on every profile). Decision 0038
   records it with the rest of the profile.
+- **Phase 8, `topology`: placement stays inside the process's affinity.** The default
+  placement pinned executors to CPUs the process was not given (`taskset`, a cpuset),
+  including a benchmark's load generator's. `machine::allowed` (from `sched_getaffinity`)
+  bounds `one_per_core`. When `--cores` asks for more executors than there are allowed
+  physical cores, `multicore-http` fills with allowed SMT siblings rather than run fewer.
+- **Phase 8, `multicore-http`: 320 connections per core.** 256 clients and room for
+  connections lingering after `max_requests_per_connection`, with pools, ring operations
+  and timers to match. The limit had been 64 with pools of 32, which answered the
+  connections between them with 503s.
+- **Phase 8, decision 0039: a receive buffer the DMA domain refuses waits, unposted.**
+  The alternatives were to drop the frame's replacement (the ring shrinks for good) or to
+  retry in a loop (a spin on the single core). Parked buffers are retried once per
+  `poll()`, stopping at the first refusal, and counted.
+- **Phase 8, `stability`: EDF for point-sampled phase, not the paper's filter.**
+  Greenhall and Riley model the unmodified variances' phase as averaged over one sample
+  (F = m) and the modified average as continuous; for point samples that is 17% off at
+  m = 1 for white FM (exact: 2 (N - 2) / 3). `edf_greenhall` takes the unfiltered limit
+  for alpha <= 0 and the discrete m-sample mean for MVAR at small m. It follows the
+  continuous-time noise model, so for random-walk FM at m = 1 it gives (N - 2) / 1.125
+  where SP 1065's fit to a discrete double sum gives N - 1.
+- **Phase 8, `stability`: no MTOT bias factor.** The constants as recalled (B = 1.06 to
+  1.31) disagreed with simulation by up to 12%, and the source was not at hand; shipping
+  them would have been a transcription claim the tests refute. TOT's factors matched.
+- **Phase 8, `gpsdo`: feed-forward steering bypasses the filter's frequency shift.**
+  `discipline::compensated()` adds to the steering but does not shift the estimated
+  frequency, since the disturbance it cancels moves the true frequency the other way; the
+  learning reads the free-running frequency (estimate less steering), which a
+  compensation then leaves unchanged. Learning and steering go through the same EFC
+  model, so a gain error in it cancels.
 
 ## Known risks
 
@@ -134,3 +163,8 @@ decision recorded. Those too small for a decision record are listed here, newest
   reviewed.
 - **Unverified inputs.** Hardware details, standards lists and research leads in the proposal
   are starting points and must be verified before they become requirements.
+- **AAVMF occasionally hangs before loading the image** (seen once, 2026-12-09:
+  `a64_boot_smoke_qemu` printed the firmware banner and nothing else for 175 s at a load
+  of about 2; the rerun passed in 6 s). The test runner does not retry, so a hang fails
+  the run instead of being hidden; if it recurs, capture QEMU's monitor state
+  (`info registers`) at the timeout before deciding between a retry and a firmware pin.

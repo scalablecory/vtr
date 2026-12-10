@@ -173,6 +173,13 @@ public:
     steer_ += change;
     kf_.shift(linalg::vector<3>{{0, change, 0}});
   }
+  // A steering change that cancels a predicted change of the free-running frequency (a
+  // feed-forward, such as temperature_feedforward's): it counts in steering(), but the
+  // estimated frequency does not move, since the disturbance it cancels moves the true
+  // frequency the other way. What the prediction misses the measurements correct.
+  void compensated(double change) noexcept { steer_ += change; }
+  // The free-running frequency: the estimated total less the steering held.
+  [[nodiscard]] double free_frequency() const noexcept { return kf_.state()[1] - steer_; }
 
   [[nodiscard]] mode current_mode() const noexcept { return m_; }
   [[nodiscard]] double steering() const noexcept { return steer_; }

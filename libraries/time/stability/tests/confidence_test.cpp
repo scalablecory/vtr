@@ -3,6 +3,7 @@
 // deviates; flicker FM from the clock simulator).
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <vector>
 
 #include <vtr/stability/confidence.hpp>
@@ -76,6 +77,25 @@ std::vector<std::int64_t> flicker_fm(std::size_t n, std::uint64_t seed) {
 double avar_d(const std::vector<std::int64_t>& x, std::uint64_t m) {
   return avar(x, m, 1)->to_double();
 }
+// The modified Allan variance by its definition, in doubles (the reference for the EDF
+// test; the library's exact one is streaming and tested elsewhere).
+double mvar_d(const std::vector<std::int64_t>& x, std::size_t m) {
+  const std::size_t n = x.size();
+  double sum = 0;
+  std::size_t count = 0;
+  for (std::size_t j = 0; j + 3 * m <= n; ++j) {
+    double s = 0;
+    for (std::size_t i = j; i < j + m; ++i)
+      s += static_cast<double>(x[i + 2 * m] - 2 * x[i + m] + x[i]);
+    sum += s * s;
+    ++count;
+  }
+  const double mm = static_cast<double>(m);
+  return sum / (2 * mm * mm * mm * mm * static_cast<double>(count));
+}
+std::vector<std::int64_t> noise(int alpha, std::size_t n, std::uint64_t seed) {
+  return alpha == -1 ? flicker_fm(n, seed) : series(alpha, n, seed);
+}
 } // namespace
 
 TEST_CASE("stability: lag-1 noise identification names white PM, white FM, RW FM, flicker FM") {
@@ -116,6 +136,116 @@ TEST_CASE("stability: EDF formulas reduce to the textbook limits") {
   const auto ci = chi2_interval(1.0, 10.0, 0.05);
   CHECK(std::fabs(ci.low - 10 / 20.483177350807395) < 1e-12);
   CHECK(std::fabs(ci.high - 10 / 3.2469727802368552) < 1e-12);
+}
+
+TEST_CASE("stability: Greenhall EDF matches the spread of simulated estimates") {
+  // The reference is the definition of EDF: an estimate s2 with nu degrees of freedom has
+  // Var(s2) = 2 E[s2]^2 / nu, so nu = 2 mean^2 / variance over many independent records.
+  // 400 records give that ratio to about 7% (one sigma); the bound is 20%.
+  constexpr std::size_t n = 256;
+  constexpr int runs = 400;
+  struct row {
+    variance_kind k;
+    int alpha;
+    std::size_t m;
+  };
+  const row rows[] = {
+      {variance_kind::avar, 2, 1},   {variance_kind::avar, 2, 8},   {variance_kind::avar, 0, 1},
+      {variance_kind::avar, 0, 16},  {variance_kind::avar, -1, 4},  {variance_kind::avar, -2, 4},
+      {variance_kind::avar, -2, 32}, {variance_kind::mvar, 2, 4},   {variance_kind::mvar, 0, 8},
+      {variance_kind::mvar, -1, 4},  {variance_kind::mvar, -2, 16}, {variance_kind::hvar, 2, 4},
+      {variance_kind::hvar, 0, 8},   {variance_kind::hvar, -2, 8},  {variance_kind::hvar, -1, 16},
+  };
+  for (const row& w : rows) {
+    double sum = 0, sum2 = 0;
+    for (int r = 0; r < runs; ++r) {
+      const auto x =
+          noise(w.alpha, n,
+                5000 + static_cast<std::uint64_t>(r) * 7 + static_cast<std::uint64_t>(w.alpha + 3));
+      const double v = w.k == variance_kind::avar   ? avar_d(x, w.m)
+                       : w.k == variance_kind::mvar ? mvar_d(x, w.m)
+                                                    : hvar(x, w.m, 1)->to_double();
+      sum += v;
+      sum2 += v * v;
+    }
+    const double mean = sum / runs, var = sum2 / runs - mean * mean;
+    const double simulated = 2 * mean * mean / var;
+    const double edf = edf_greenhall(w.k, n, w.m, w.alpha);
+    const double ratio = edf / simulated;
+    if (!(ratio > 0.8 && ratio < 1.25))
+      std::fprintf(stderr, "  kind %d alpha %d m %zu: edf %.2f, simulated %.2f\n",
+                   static_cast<int>(w.k), w.alpha, w.m, edf, simulated);
+    CHECK(ratio > 0.8);
+    CHECK(ratio < 1.25);
+  }
+}
+
+TEST_CASE("stability: Greenhall EDF agrees with SP 1065's AVAR formulas and refuses what it "
+          "cannot cover") {
+  // The empirical formulas approximate the exact algorithm: within 10% where both apply.
+  for (const int alpha : {2, 0, -1, -2})
+    for (const std::size_t m : {1u, 4u, 16u, 64u}) {
+      const double g = edf_greenhall(variance_kind::avar, 1024, m, alpha);
+      const double e = edf_avar(1024, m, alpha);
+      CHECK(g > 0);
+      // Random-walk FM at m = 1 is where the models part: in continuous time adjacent
+      // second differences of phase correlate by 1/4 (exact EDF (N - 2) / 1.125, below);
+      // SP 1065's fit follows the discrete double sum, whose differences are independent.
+      if (alpha == -2 && m == 1)
+        continue;
+      if (std::fabs(g / e - 1) >= 0.1)
+        std::fprintf(stderr, "  avar alpha %d m %zu: greenhall %.2f, sp1065 %.2f\n", alpha, m, g,
+                     e);
+      CHECK(std::fabs(g / e - 1) < 0.1);
+    }
+  CHECK(edf_greenhall(variance_kind::avar, 10, 5, 0) == 0.0);     // N < 2m + 1
+  CHECK(edf_greenhall(variance_kind::mvar, 11, 4, 0) == 0.0);     // N < 3m
+  CHECK(edf_greenhall(variance_kind::hvar, 12, 4, 0) == 0.0);     // N < 3m + 1
+  CHECK(edf_greenhall(variance_kind::avar, 1000, 10, 3) == 0.0);  // no such noise
+  CHECK(edf_greenhall(variance_kind::avar, 1000, 10, -3) == 0.0); // AVAR diverges
+  CHECK(edf_greenhall(variance_kind::hvar, 1000, 10, -4) > 0);    // HVAR does not
+  CHECK(edf_greenhall(variance_kind::avar, 1000, 0, 0) == 0.0);
+  // White FM at m = 1: the second differences are an MA(1) with correlation -1/2, so the
+  // exact EDF of their mean square over N - 2 terms is 2 (N - 2) / 3; MVAR equals AVAR there.
+  CHECK(std::fabs(edf_greenhall(variance_kind::avar, 1024, 1, 0) / (2.0 * 1022 / 3) - 1) < 0.005);
+  CHECK(std::fabs(edf_greenhall(variance_kind::avar, 1024, 1, -2) / (1022 / 1.125) - 1) < 0.005);
+  CHECK(std::fabs(edf_greenhall(variance_kind::mvar, 1024, 1, 0) /
+                      edf_greenhall(variance_kind::avar, 1024, 1, 0) -
+                  1) < 1e-9);
+  CHECK(std::fabs(edf_greenhall(variance_kind::mvar, 1024, 1, -2) /
+                      edf_greenhall(variance_kind::avar, 1024, 1, -2) -
+                  1) < 1e-9);
+  CHECK(edf_greenhall(variance_kind::avar, ~std::size_t{0}, ~std::size_t{0} / 2, 0) == 0.0);
+  // Long records and large m stay finite (the F -> infinity limit past m (d + 1) = 100).
+  const double big = edf_greenhall(variance_kind::avar, 1 << 20, 4096, -2);
+  CHECK(big > 1);
+  CHECK(big < 1e6);
+}
+
+TEST_CASE("stability: Total estimators' bias against simulation") {
+  // The mean of each estimator over many records, against the mean of the variance it
+  // extends (unbiased), compared with the SP 1065 factor.
+  constexpr std::size_t n = 256;
+  constexpr int runs = 300;
+  struct row {
+    int alpha;
+    std::size_t m;
+  };
+  for (const row w : {row{0, 32}, row{-1, 32}, row{-2, 64}}) {
+    double tot = 0, av = 0;
+    for (int r = 0; r < runs; ++r) {
+      const auto x = noise(w.alpha, n, 9000 + static_cast<std::uint64_t>(r));
+      tot += totvar(x, w.m, 1)->to_double();
+      av += avar_d(x, w.m);
+    }
+    const double measured = tot / av, predicted = totvar_bias(n, w.m, w.alpha);
+    if (std::fabs(measured - predicted) >= 0.05)
+      std::fprintf(stderr, "  totvar alpha %d m %zu: measured %.3f, SP 1065 %.3f\n", w.alpha, w.m,
+                   measured, predicted);
+    CHECK(std::fabs(measured - predicted) < 0.05);
+  }
+  CHECK(totvar_bias(256, 32, 2) == 0.0); // not defined for PM noise
+  CHECK(totvar_bias(256, 0, 0) == 0.0);
 }
 
 TEST_CASE("stability: chi-squared intervals with SP 1065 EDF cover the true AVAR") {

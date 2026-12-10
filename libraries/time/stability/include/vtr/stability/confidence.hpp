@@ -104,6 +104,145 @@ constexpr double edf_avar(std::size_t n_points, std::size_t m, int alpha) noexce
   }
 }
 
+// The variances edf_greenhall covers: all fully overlapping, from phase data.
+enum class variance_kind : std::uint8_t {
+  avar, // Allan: second differences of phase (d = 2), unmodified
+  mvar, // modified Allan (and TVAR, a multiple of it): d = 2, phase averaged over m
+  hvar, // Hadamard: third differences (d = 3), unmodified
+};
+
+namespace detail {
+// The generalized autocovariance of power-law phase noise (Greenhall and Riley 2003,
+// "Uncertainty of stability variances based on finite differences", 35th PTTI, sw),
+// up to a factor that cancels in the EDF.
+constexpr double gr_sw(double t, int alpha) noexcept {
+  const double a = t < 0 ? -t : t;
+  switch (alpha) {
+  case 2:
+    return -a;
+  case 1:
+    return a == 0 ? 0.0 : t * t * fmath::log(a);
+  case 0:
+    return a * a * a;
+  case -1:
+    return a == 0 ? 0.0 : t * t * t * t * fmath::log(a);
+  case -2:
+    return a * a * a * a * a;
+  case -3:
+    return a == 0 ? 0.0 : t * t * t * t * t * t * fmath::log(a);
+  case -4:
+    return a * a * a * a * a * a * a;
+  default:
+    return 0.0;
+  }
+}
+// The same after the averaging filter (t in units of tau = m tau0): the paper's continuous
+// average over 1/F (F = m: one sample, F = 1: the modified variances' tau average), or,
+// with f = 0, no filter at all (point-sampled phase, the F -> infinity limit, defined for
+// alpha <= 0). With `discrete` = m > 0, the mean of m point samples instead (the modified
+// variances' average as the estimator computes it; alpha <= 0).
+constexpr double gr_sx(double t, double f, int alpha, std::size_t discrete = 0) noexcept {
+  if (discrete != 0) {
+    // GACV of the mean of m samples: triangle weights over the m - 1 lags each side.
+    const auto m = static_cast<double>(discrete);
+    double s = m * gr_sw(t, alpha + 2);
+    for (std::size_t u = 1; u < discrete; ++u) {
+      const double w = static_cast<double>(discrete - u), du = static_cast<double>(u) / m;
+      s += w * (gr_sw(t - du, alpha + 2) + gr_sw(t + du, alpha + 2));
+    }
+    return s / (m * m);
+  }
+  if (f == 0)
+    return gr_sw(t, alpha + 2);
+  return f * f * (2 * gr_sw(t, alpha) - gr_sw(t - 1 / f, alpha) - gr_sw(t + 1 / f, alpha));
+}
+// And after the d-th difference (binomial weights of the difference's autocorrelation).
+constexpr double gr_sz(double t, double f, int alpha, int d, std::size_t discrete = 0) noexcept {
+  const auto sx = [&](double u) { return gr_sx(u, f, alpha, discrete); };
+  switch (d) {
+  case 1:
+    return 2 * sx(t) - sx(t - 1) - sx(t + 1);
+  case 2:
+    return 6 * sx(t) - 4 * (sx(t - 1) + sx(t + 1)) + sx(t - 2) + sx(t + 2);
+  case 3:
+    return 20 * sx(t) - 15 * (sx(t - 1) + sx(t + 1)) + 6 * (sx(t - 2) + sx(t + 2)) -
+           (sx(t - 3) + sx(t + 3));
+  default:
+    return 0.0;
+  }
+}
+// 1 / EDF: the sum over the J lags where the terms are correlated, all of them (the paper's
+// table shortcuts for J > 100 are approximations of this sum, not needed for its cost).
+constexpr double gr_inverse_edf(double j, double big_m, double s, double f, int alpha, int d,
+                                std::size_t discrete = 0) noexcept {
+  const double z0 = gr_sz(0, f, alpha, d, discrete);
+  if (!(z0 != 0))
+    return 0.0;
+  double sum = z0 * z0;
+  const double zj = gr_sz(j / s, f, alpha, d, discrete);
+  sum += (1 - j / big_m) * zj * zj;
+  for (double k = 1; k < j; ++k) {
+    const double z = gr_sz(k / s, f, alpha, d, discrete);
+    sum += 2 * (1 - k / big_m) * z * z;
+  }
+  return sum / (z0 * z0 * big_m);
+}
+} // namespace detail
+
+// Equivalent degrees of freedom of a fully overlapping AVAR, MVAR (TVAR) or HVAR from
+// N phase points at averaging factor m, for power-law noise of frequency exponent alpha
+// (2 to -4), by the general algorithm of Greenhall and Riley 2003 (NIST SP 1065 5.3 cites
+// it as the exact method). 0 when the record is too short (fewer than L = m/F + d m
+// points), for an alpha the variance does not converge at (alpha + 2d <= 1), or for
+// white PM with fewer terms than the closed form needs.
+constexpr double edf_greenhall(variance_kind k, std::size_t n_points, std::size_t m,
+                               int alpha) noexcept {
+  if (m == 0 || alpha > 2 || alpha < -4)
+    return 0.0;
+  const int d = k == variance_kind::hvar ? 3 : 2;
+  if (alpha + 2 * d <= 1)
+    return 0.0;
+  const bool modified = k == variance_kind::mvar;
+  const auto ud = static_cast<std::size_t>(d);
+  // Points one term spans, L = m / F + d m (F = m unmodified, 1 modified); with every
+  // sample starting a term (stride 1, S = m) there are M = N - L + 1 terms, and terms
+  // within J = (d + 1) S samples of each other are correlated.
+  if (m > (~std::size_t{0} - 1) / (ud + 1))
+    return 0.0;
+  const std::size_t l = (modified ? m : 1) + ud * m;
+  if (n_points < l)
+    return 0.0;
+  const std::size_t terms = n_points - l + 1;
+  const std::size_t lags = terms < (ud + 1) * m ? terms : (ud + 1) * m;
+  const double mm = static_cast<double>(m), s = mm;
+  const double big_m = static_cast<double>(terms), j = static_cast<double>(lags);
+  double inv = 0.0;
+  // The data are point samples of phase. The paper models the unmodified variances' phase
+  // as averaged over one sample (F = m) and the modified variances' average as continuous
+  // (F = 1); both differ from point samples at small m, by 17% for white FM at m = 1
+  // (exact: 2 (N - 2) / 3). So for alpha <= 0 the unmodified case takes the unfiltered
+  // phase (F -> infinity, exact), and the modified case the discrete m-sample mean while
+  // m (d + 1) <= 100 (the paper's own switch; past it the continuous average is within a
+  // percent and the discrete sum costs m^2). For alpha >= 1 the continuous models are
+  // exact for white PM (its m-sample mean has the same triangle covariance) and the
+  // convention for flicker PM, whose point samples need a bandwidth.
+  if (modified) {
+    const std::size_t disc = alpha <= 0 && mm * (d + 1) <= 100 ? m : 0;
+    inv = detail::gr_inverse_edf(j, big_m, s, 1.0, alpha, d, disc);
+  } else if (alpha <= 0) {
+    inv = detail::gr_inverse_edf(j, big_m, s, 0.0, alpha, d);
+  } else if (alpha == 1) {
+    inv = detail::gr_inverse_edf(j, big_m, s, mm, alpha, d);
+  } else { // white PM, unmodified: closed form, needs ceil(M / S) > d
+    if (terms <= ud * m)
+      return 0.0;
+    // a0 = C(4d, 2d) / C(2d, d)^2, a1 = d / 2.
+    const double a0 = d == 2 ? 70.0 / 36.0 : 924.0 / 400.0;
+    inv = (a0 - (d / 2.0) / (big_m / s)) / big_m;
+  }
+  return inv > 0 ? 1 / inv : 0.0;
+}
+
 struct interval {
   double low = 0.0, high = 0.0;
 };
