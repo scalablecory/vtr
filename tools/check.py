@@ -113,11 +113,21 @@ def configured_here(preset):
     if not os.path.exists(os.path.join(ROOT, 'build', preset, 'build.ninja')) or \
             not os.path.exists(cache):
         return False
+    home = toolchain = None
     with open(cache, errors='replace') as f:
         for line in f:
             if line.startswith('CMAKE_HOME_DIRECTORY:'):
-                return os.path.realpath(line.split('=', 1)[1].strip()) == os.path.realpath(ROOT)
-    return False
+                home = line.split('=', 1)[1].strip()
+            elif line.startswith('CMAKE_TOOLCHAIN_FILE:'):
+                toolchain = line.split('=', 1)[1].strip()
+    if home is None or os.path.realpath(home) != os.path.realpath(ROOT):
+        return False
+    # CMake reads a toolchain file's flags once, into the cache: a toolchain file changed
+    # since (a pull or merge that adds a -D) is never seen until the cache is rebuilt.
+    if toolchain and os.path.exists(toolchain) and \
+            os.path.getmtime(toolchain) > os.path.getmtime(cache):
+        return False
+    return True
 
 
 def drop_foreign_cache(build_dir, source_dir):
