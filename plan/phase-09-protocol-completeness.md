@@ -32,3 +32,35 @@
       epoll's 218k and 109 µs, and its p99 at 64 and 256 connections is 1.4 to 2.3 times
       epoll's; oversubscribed (8 executors sharing the threads with wrk) it serves 18 to
       20% less. Profile both, fix what is in vtr, and rerun.
+- [ ] Findings of the M3 reviews not fixed in phase 8 (carried by Claude under the
+      2026-12-09 delegation), each with the test that fails first:
+      - Networking (`plan/reviews/2026-12-09-m3-net.md`): M3N-7 `write_all_gather`'s
+        range-by-range fallback untested; M3N-9 the rest: the twins' failure paths
+        (hosted client, `sntp-tool`'s step-back reset); M3N-10 the multicore twin's
+        failing-doorbell case cannot tell a backoff from a spin; M3N-11 a chunked
+        `write_borrowed` holds a whole response buffer; M3N-12 the NEON scans have run
+        only under qemu-user (to phase 15 if no Arm host is found before); the uring
+        gather's `MSG_WAITALL` mutation survives (loopback takes 256 KiB in one send:
+        a test needs a small socket buffer); the reverse proxy's response-side
+        Connection filter is untested.
+      - Architecture (`plan/reviews/2026-12-09-m3-arch.md`): M3A-3 `link_changed` shuts
+        pairs down from core 0 while other cores use them; M3A-4 a late core-start answer
+        is taken by the next core; M3A-5 duplicate MADT entries start a core twice; M3A-6
+        no cross-core wakeup (IPI or SGI) on the no-OS platforms, cross-core waits poll;
+        M3A-7 the tests the report lists that pass without their behaviour; M3A-8 an
+        AArch64 secondary's exception-stack overflow loops; M3A-9 started cores' stacks
+        not identity mapped while DMA assumes they are; M3A-10 dropped interrupts not
+        counted; M3A-11 register types that misstate the hardware.
+      - Time and numerics (`plan/reviews/2026-12-09-m3-time.md`): M3T-4 a receiver that
+        labels every edge a second late gets one accepted after ~1.1e4 s; M3T-5 the
+        flicker-PM EDF untested and up to 2x from SP 1065 at large m; M3T-6 to M3T-9 the
+        phase-8 fixes whose mutations survive (NM-12 both halves, NM-3's anchor, NM-4's
+        NaN, `tick_scale`'s `tick_mult`); M3T-10 the incomplete-gamma accuracy rows
+        untested; M3T-11 `telemetry::accumulate` sums ADEV gauges across cores; M3T-13
+        `edf_greenhall` linear in m; M3T-14, M3T-15, M3T-17, M3T-18 `atan2` at 1.39 ulp
+        against the claimed 1 and the README's mixed ulp counts, `expm1(-0)`, the HLG
+        400 cd/m^2 step, NaN through `pq_eotf` and `hlg_ootf`; M3T-2's remainder, a
+        subnormal a gives NaN in the gamma series; M3T-1's remainder, aging learned as
+        tempco during a swing (the regression has no aging term; with phase 13's GPSDO
+        work). The report's search harnesses were scratch files: rebuild them from its
+        repros into the libraries' tests.

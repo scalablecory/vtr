@@ -286,6 +286,14 @@ Pi inventory (phase 13b) and serve every later driver:
       RP2350; the candidate is `mps2-an505`, which has the same Cortex-M33 core and TrustZone-M
       (available in QEMU 8.2, checked 2026-12-06).
 
+Final review (2026-12-09, three fresh sessions: `plan/reviews/2026-12-09-m3-net.md`,
+`-m3-arch.md`, `-m3-time.md`). Fixed with a test proven by mutation: M3N-1 to M3N-6,
+M3N-8, M3N-13, part of M3N-9; M3A-1, M3A-2; M3T-1 (the latch; the aging remainder
+carried), M3T-2, M3T-3, M3T-12; documentation: M3N-9, M3N-10, M3A-6, M3T-16. The time
+review corrected the NM item above: NM-12's fix is `untested` (both mutations survive)
+and NM-3 and NM-4 are `partial` (M3T-6 to M3T-8). Everything else is carried to phase 9
+with the report ids.
+
 Decisions to close: platform abstraction (final; decision 0036); standard-library
 compatibility for freestanding profiles (decision 0038).
 
