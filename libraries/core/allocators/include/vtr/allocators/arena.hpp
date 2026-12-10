@@ -9,8 +9,8 @@
 // `concurrent` (the default), lock-free; `local` gives the same arena for one owner with
 // no atomic instructions (the per-CPU arena).
 //
-// Concurrent allocation: the current chunk's `used` offset is advanced with fetch_add; an
-// allocation that overruns the chunk installs another with a compare-and-swap on
+// Concurrent allocation: the current chunk's `used` offset is advanced by compare-and-swap;
+// an allocation that does not fit installs another chunk with a compare-and-swap on
 // `current`, taking its own allocation from that chunk first (no one else sees it yet). A
 // thread that loses the race keeps its allocation in the chunk it made and offers the
 // chunk as the spare for the next installation; when a spare is already offered, or a
@@ -19,9 +19,11 @@
 // walks (push-only, so no ABA). Requests over half a chunk's payload get a chunk of their
 // own, never made current.
 //
-// Alignment: every offset is a multiple of 16. A concurrent allocation aligned beyond 16
-// reserves its worst-case padding (align - 16) in the same fetch_add and aligns inside
-// it; a local one pads exactly. allocate<Size, Align>() rounds at compile time.
+// Alignment: the bump pointer is only 16-aligned; a request aligned beyond it starts after
+// exactly the padding its address needs (prepadding), under both policies, so nothing is
+// aligned further than asked. A fresh chunk is sure to hold a request with its worst-case
+// padding (align - 16), which is what the shared-chunk threshold counts.
+// allocate<Size, Align>() rounds at compile time.
 #pragma once
 
 #include <cstddef>
@@ -88,7 +90,7 @@ class arena {
     std::size_t size;  // bytes, header included (what the source was asked for)
     std::size_t align; // the alignment the source was asked for
     const void* owner;
-    typename Sync::template atomic<std::size_t> used; // payload bytes handed out (may overrun)
+    typename Sync::template atomic<std::size_t> used; // payload bytes handed out, padding included
   };
   static constexpr std::size_t header = align_up(sizeof(chunk), alignment);
 
@@ -127,8 +129,8 @@ public:
 private:
   // n a multiple of 16, align a power of two of at least 16.
   void* allocate_rounded(std::size_t n, std::size_t align) noexcept {
-    // A concurrent take reserves the padding the worst case needs; the threshold uses it
-    // for both policies, so a fresh chunk always holds the request.
+    // The threshold counts the worst-case prepadding, so a fresh chunk always holds the
+    // request.
     if (n + (align - alignment) > payload() / 2)
       return allocate_alone(n, align);
     chunk* c = current_.load(std::memory_order_acquire);
@@ -191,25 +193,26 @@ private:
   [[nodiscard]] std::size_t payload() const noexcept { return chunk_bytes_ - header; }
   static std::byte* data(chunk* c) noexcept { return reinterpret_cast<std::byte*>(c) + header; }
 
-  // n bytes aligned to `align` from chunk c, or nullptr when it is full. Concurrent: one
-  // fetch_add reserves n plus the padding the worst case needs (every offset is a
-  // multiple of 16, so at most align - 16), and the block is aligned inside it. Local: the
-  // exact padding.
+  // n bytes aligned to `align` from chunk c, or nullptr when it is full. The bump pointer
+  // need not be aligned: the block starts after exactly the padding its address needs
+  // (prepadding), so nothing is aligned beyond what the request asks. Concurrent, the new
+  // offset is claimed by compare-and-swap (a thread that lost recomputes the padding from
+  // the offset it now sees); local, by a plain store.
   void* take(chunk* c, std::size_t n, std::size_t align) noexcept {
-    if constexpr (Sync::is_concurrent) {
-      const std::size_t need = n + (align - alignment);
-      const std::size_t off = c->used.fetch_add(need, std::memory_order_relaxed);
-      if (off > payload() || need > payload() - off)
-        return nullptr;
-      return align_block(data(c) + off, align);
-    } else {
-      const std::size_t off = c->used.load(std::memory_order_relaxed);
-      const auto at = reinterpret_cast<std::uintptr_t>(data(c));
+    const auto at = reinterpret_cast<std::uintptr_t>(data(c));
+    std::size_t off = c->used.load(std::memory_order_relaxed);
+    for (;;) {
       const std::size_t start = align_up(at + off, align) - at;
       if (start > payload() || n > payload() - start)
         return nullptr;
-      c->used.store(start + n, std::memory_order_relaxed);
-      return data(c) + start;
+      if constexpr (Sync::is_concurrent) {
+        if (c->used.compare_exchange_weak(off, start + n, std::memory_order_relaxed,
+                                          std::memory_order_relaxed))
+          return data(c) + start;
+      } else {
+        c->used.store(start + n, std::memory_order_relaxed);
+        return data(c) + start;
+      }
     }
   }
   static void* align_block(std::byte* p, std::size_t align) noexcept {

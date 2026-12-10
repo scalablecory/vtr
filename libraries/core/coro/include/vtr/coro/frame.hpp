@@ -177,9 +177,11 @@ struct frame_allocation {
 } // namespace detail
 
 // Fixed-capacity frame storage, an allocator of the family: Count blocks of up to Size
-// bytes each, no heap, every block aligned to 64 (so any frame it holds is aligned
-// naturally). A request that does not fit, or finds no block free, gets nullptr: as a
-// coroutine's allocator that is the frame-allocation panic, so size it for the worst case.
+// bytes each, no heap, every block aligned naturally for Size (natural alignment grows
+// with size, so every frame that fits is aligned naturally too; blocks are spaced Size
+// rounded up to that). A request that does not fit, or finds no block free, gets nullptr:
+// as a coroutine's allocator that is the frame-allocation panic, so size it for the worst
+// case.
 template <std::size_t Size, std::size_t Count>
 class fixed_frame_pool {
 public:
@@ -192,7 +194,7 @@ public:
 
   void* allocate(std::size_t n, std::size_t align = alloc::natural) noexcept {
     if (n > Size || !alloc::valid_alignment(align) ||
-        alloc::resolve_alignment(n, align) > alloc::max_natural_alignment || !free_)
+        alloc::resolve_alignment(n, align) > block_align || !free_)
       return nullptr;
     node* b = free_;
     free_ = b->next;
@@ -215,21 +217,24 @@ public:
   }
   static constexpr std::size_t block_size = Size;
   static constexpr std::size_t block_count = Count;
+  static constexpr std::size_t block_align =
+      alloc::natural_alignment(Size) > alignof(void*) ? alloc::natural_alignment(Size)
+                                                      : alignof(void*);
 
 private:
   struct node {
     node* next;
   };
-  void* block(std::size_t i) noexcept { return storage_ + i * Size; }
+  static constexpr std::size_t stride = (Size + block_align - 1) / block_align * block_align;
+  void* block(std::size_t i) noexcept { return storage_ + i * stride; }
   void push(void* p) noexcept {
     auto* n = static_cast<node*>(p);
     n->next = free_;
     free_ = n;
   }
 
-  static_assert(Size % alloc::max_natural_alignment == 0,
-                "block size must be a multiple of 64 (frames are aligned naturally)");
-  alignas(alloc::max_natural_alignment) std::byte storage_[Size * Count];
+  static_assert(Size >= sizeof(node), "a block holds the free-list link");
+  alignas(block_align) std::byte storage_[stride * Count];
   node* free_ = nullptr;
   std::size_t in_use_ = 0;
   std::size_t high_water_ = 0;

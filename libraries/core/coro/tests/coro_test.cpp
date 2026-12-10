@@ -148,7 +148,24 @@ struct keeps_default {
 };
 static_assert(sizeof(keeps_default) == sizeof(void*));
 static_assert(sizeof(vtr::alloc::held_allocator<vtr::fixed_frame_pool<64, 1>>) == sizeof(void*));
+// Blocks aligned naturally for their size, not to 64: no size has to be a multiple of 64.
+static_assert(vtr::fixed_frame_pool<24, 1>::block_align == 32);
+static_assert(vtr::fixed_frame_pool<200, 1>::block_align == 64);
+static_assert(sizeof(vtr::fixed_frame_pool<24, 4>) <= 4 * 32 + 32); // not 4 * 64
 } // namespace
+
+TEST_CASE("coro: fixed frame pool blocks of a size not a multiple of 64") {
+  vtr::fixed_frame_pool<48, 3> pool;
+  void* a = pool.allocate(48);
+  void* b = pool.allocate(40);
+  REQUIRE(a);
+  REQUIRE(b);
+  CHECK(reinterpret_cast<std::uintptr_t>(a) % 64 == 0);
+  CHECK(reinterpret_cast<std::uintptr_t>(b) % 64 == 0);
+  CHECK(pool.allocate(16, 128) == nullptr); // aligned beyond its blocks
+  pool.deallocate(a, 48);
+  pool.deallocate(b, 40);
+}
 
 TEST_CASE("coro: member coroutines of a frame_allocator_owner use its frames") {
   vtr::fixed_frame_pool<2048, 2> pool;

@@ -279,6 +279,30 @@ TEST_CASE("family: arena bumps within chunks, gives large requests their own, fr
   CHECK_EQ(c.mismatches.load(), 0); // each with the size and alignment it was taken with
 }
 
+// An aligned request takes exactly the padding its address needs from an unaligned bump
+// pointer, and the next allocation follows the block directly (no worst-case reserve).
+template <class Arena>
+void check_prepadding() {
+  Arena a;
+  auto* p = static_cast<std::byte*>(a.allocate(16, 16));
+  REQUIRE(p);
+  // Move the bump pointer off 256 alignment, whatever the chunk's.
+  const auto at = reinterpret_cast<std::uintptr_t>(p) + 16;
+  if (at % 256 == 0)
+    REQUIRE(a.allocate(16, 16));
+  auto* q = static_cast<std::byte*>(a.allocate(32, 256));
+  REQUIRE(q);
+  CHECK(aligned_to(q, 256));
+  CHECK(q - p < 16 + 16 + 256); // at most the 16-byte block(s) and align - 16 of padding
+  auto* r = static_cast<std::byte*>(a.allocate(16, 16));
+  CHECK(r == q + 32);
+}
+
+TEST_CASE("family: arena prepads an unaligned bump pointer exactly") {
+  check_prepadding<arena<pages, concurrent>>();
+  check_prepadding<arena<pages, local>>();
+}
+
 TEST_CASE("family: arena reports out of memory from its source") {
   counting c;
   arena<counting_ref, local> a(counting_ref{&c}, {.chunk_bytes = 4096});
