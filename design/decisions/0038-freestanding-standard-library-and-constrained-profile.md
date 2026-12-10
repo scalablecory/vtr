@@ -1,8 +1,8 @@
 # 0038: Standard-library use in freestanding profiles, and the constrained profile
 
 - Status: accepted (decided by Claude under the owner's 2026-12-09 delegation). The
-  constrained profile's fixed frame pools are replaced by 0040 (proposed, `coro-alloc`
-  branch): a 64 KiB page region under the default pool.
+  constrained profile's fixed frame pools are replaced by 0040 (accepted
+  2026-12-10): a 64 KiB page region under the default pool.
 - Date: 2026-12-09
 - Phase: 8
 

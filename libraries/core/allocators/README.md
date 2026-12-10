@@ -1,7 +1,7 @@
 # allocators
 
 Status: preview (0.4.0). The allocator family is unreleased (the `coro-alloc` branch).
-Freestanding, header-only. Decisions 0014 and 0040 (the allocator family, proposed).
+Freestanding, header-only. Decisions 0014 and 0040 (the allocator family).
 
 Providers, heaps and arenas over caller-given memory (decision 0014):
 - `vtr/allocators/provider.hpp`: `memory_provider` concept, `alloc_error`,

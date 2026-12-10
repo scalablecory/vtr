@@ -65,7 +65,7 @@
         work). The report's search harnesses were scratch files: rebuild them from its
         repros into the libraries' tests.
 - [ ] Open items of the `coro-alloc` ad-hoc branch (`plan/adhoc/coro-alloc.md`, merged
-      2026-12-09; the allocator family and frames by type, decision 0040 proposed), each
+      2026-12-09; the allocator family and frames by type, decision 0040, accepted 2026-12-10), each
       with the test that fails first. From its review
       (`plan/reviews/2026-12-09-coro-alloc.md`): CA-1 (done 2026-12-10: `max_request`,
       "family: a size near SIZE_MAX fails at every allocator"); CA-3 (done 2026-12-10: the pool's

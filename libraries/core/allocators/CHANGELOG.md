@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased (ad-hoc branch coro-alloc)
 
-- The allocator family (decision 0040, proposed): the `allocator` concept with sized and
+- The allocator family (decision 0040): the `allocator` concept with sized and
   aligned deallocation (`natural` alignment by default: a power of two from 16 to 64)
   and compile-time `allocate<Size, Align>()`, `create`/`destroy`; `page_heap`, `pages`
   and `untracked_pages`; the lock-free `arena`; the bucketed `bucket_pool` and

@@ -1,7 +1,7 @@
 # 0018: Platform abstraction (first cut, x86-64 UEFI)
 
 - Status: accepted (first cut, one architecture). The coroutine frame hooks below are
-  retired by 0040 (proposed): frames come from the default pool over the system pages,
+  retired by 0040: frames come from the default pool over the system pages,
   which the runtime installs; there is no `vtr_frame_allocate`.
 - Date: 2026-12-06
 - Phase: 3

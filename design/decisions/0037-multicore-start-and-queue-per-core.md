@@ -1,8 +1,8 @@
 # 0037: Multicore start, per-core state and one VirtIO queue pair per core
 
 - Status: accepted (decided by Claude under the owner's 2026-12-09 delegation). The
-  per-core frame pools (`core_frames.cpp`) are replaced by 0040 (proposed, `coro-alloc`
-  branch): the default pool's per-CPU state, indexed by `vtr_cpu_index()`.
+  per-core frame pools (`core_frames.cpp`) are replaced by 0040 (accepted
+  2026-12-10): the default pool's per-CPU state, indexed by `vtr_cpu_index()`.
 - Date: 2026-12-09
 - Phase: 8
 

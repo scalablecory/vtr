@@ -1,7 +1,7 @@
 # 0013: Coroutine ABI and frame policy (first cut)
 
 - Status: accepted (first cut; freestanding policy confirmed in phase 2). The default
-  frame source and the trailer are extended by 0040 (proposed, `coro-alloc` branch):
+  frame source and the trailer are extended by 0040 (accepted 2026-12-10):
   frames default to the per-CPU bucketed pool, not `vtr_frame_allocate`.
 - Date: 2026-12-06
 - Phase: 1

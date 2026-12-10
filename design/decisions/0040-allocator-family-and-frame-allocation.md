@@ -1,7 +1,7 @@
 # 0040: The allocator family and coroutine frame allocation
 
-- Status: proposed (decided on the `coro-alloc` branch under the owner's delegation for
-  ad-hoc sessions, 2026-12-09: "make the decisions this session")
+- Status: accepted (2026-12-10, by the owner; proposed on the `coro-alloc` branch under
+  the owner's delegation for ad-hoc sessions, 2026-12-09)
 - Date: 2026-12-09
 - Phase: ad-hoc (`plan/adhoc/coro-alloc.md`); extends 0013 and 0014
 
