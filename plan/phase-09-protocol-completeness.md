@@ -3,7 +3,13 @@
 - [ ] IPv6, ICMPv6, neighbor discovery, SLAAC, DHCPv6, PMTU discovery.
 - [ ] TCP: SACK, timestamps, ECN, RACK/TLP, CUBIC, pacing (window scaling, Nagle, delayed
       ACK and the SYN backlog policy land in phase 6b). Timestamps done 2026-12-10 (the
-      item below).
+      item below). SACK done 2026-12-10 (decision 0042, `VTR_TCP_SACK`; RFC 2018 matrix;
+      partial: RFC 6675's pipe estimate and rescue retransmission are not done, recovery
+      keeps NewReno's window accounting). ECN done 2026-12-10 (`VTR_TCP_ECN`, accepted
+      by default and requested by configuration; RFC 3168 matrix; partial: 6.1.2's
+      one-segment-window rule). RACK-TLP done 2026-12-10 (`VTR_TCP_RACK`, following
+      SACK; RFC 8985 matrix; partial: no adaptive reordering window, no TSecr test of a
+      retransmission's ACK, a 16-record log).
 - [x] TCP timestamps and PAWS come first in this phase: until they exist, window shifts
       above 0 toward non-local peers are refused (phase 6c), so larger buffers and any
       use beyond a LAN wait on them. (Done 2026-12-10, decision 0042, proposed: RFC 7323

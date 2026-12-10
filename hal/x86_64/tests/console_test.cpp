@@ -1,6 +1,7 @@
 // Host test of the console's formatter (console.cpp built for the host): formatting into a
 // buffer touches no port, and format(nullptr, 0, ...) only counts (the size query). A port
 // access here would be a privileged instruction in user mode and kill the test.
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -44,13 +45,17 @@ TEST_CASE("tsc: a calibration whose stalls fail gives 0, not a garbage frequency
              return false;
            }),
            0u);
-  // A stall that succeeds: a busy wait of about 10 ms of TSC.
-  const std::uint64_t hz = x86_64::time_tsc([](std::uint64_t) {
-    const std::uint64_t t0 = x86_64::cpu::rdtsc();
-    while (x86_64::cpu::rdtsc() - t0 < 20'000'000) {
-    }
-    return true;
-  });
+  // A stall that succeeds: a busy wait of about 10 ms of TSC. A preemption around it
+  // stretches what is timed (it failed so on a loaded machine, 2026-12-10), so the least
+  // of five tries counts.
+  std::uint64_t hz = UINT64_MAX;
+  for (int i = 0; i < 5; ++i)
+    hz = std::min(hz, x86_64::time_tsc([](std::uint64_t) {
+                    const std::uint64_t t0 = x86_64::cpu::rdtsc();
+                    while (x86_64::cpu::rdtsc() - t0 < 20'000'000) {
+                    }
+                    return true;
+                  }));
   CHECK(hz >= 2'000'000'000u && hz < 2'100'000'000u);
 }
 

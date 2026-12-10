@@ -530,6 +530,9 @@ struct router {
   bool icmp;
   std::uint64_t forwarded = 0, dropped = 0, icmp_sent = 0;
   std::uint16_t largest_forwarded = 0; // since reset_largest()
+  // An AQM that marks every `mark_every`th ECN-capable packet CE (RFC 3168 5); 0: never.
+  std::uint32_t mark_every = 0;
+  std::uint64_t ect_seen = 0, not_ect_tcp = 0, marked = 0;
   io::cancel_source stop;
   sim_network* n;
   router(sim_network& net, std::uint16_t m, bool i)
@@ -600,6 +603,15 @@ struct router {
     ethernet::write(out, {mac_of(dst), router_mac, ethernet::type_ipv4});
     auto h = std::span(out).subspan(ethernet::header_size, ihl);
     h[8] = std::byte(std::to_integer<std::uint8_t>(h[8]) - 1); // TTL
+    const auto tos = std::to_integer<std::uint8_t>(h[1]);
+    if ((tos & 3) == 1 || (tos & 3) == 2) {
+      if (mark_every && ++ect_seen % mark_every == 0) {
+        h[1] = std::byte(static_cast<std::uint8_t>(tos | 3)); // CE
+        ++marked;
+      }
+    } else if (std::to_integer<std::uint8_t>(h[9]) == ip::proto::tcp) {
+      ++not_ect_tcp;
+    }
     store_be16(h.data() + 10, 0);
     store_be16(h.data() + 10, ip::checksum(h));
     send(out);
@@ -1755,6 +1767,45 @@ TEST_CASE("netstack: off the local link, window scaling comes with timestamps (P
   CHECK(far_ws == tcp::has_timestamps); // through the router: only with timestamps
   CHECK(far_ts == tcp::has_timestamps);
 }
+
+#if VTR_TCP_ECN
+TEST_CASE("netstack-ipv4: TCP data is ECN-capable, and a router's CE marks slow the sender "
+          "without loss (RFC 3168)") {
+  for (int requested = 0; requested < 2; ++requested) {
+    sim_network n(5);
+    n.tcp_config.ecn = requested ? tcp::config::ecn_use::request : tcp::config::ecn_use::accept;
+    add_routed_hosts(n);
+    router r(n, 1500, true);
+    r.mark_every = 10;
+    auto& a = n.hosts[0]->net;
+    net::tcp_stream client, server;
+    REQUIRE(n.run(open_pair(n, &client, &server), seconds(5)));
+    std::size_t got = 0;
+    REQUIRE(n.run(push(client, server, 200000, &got), seconds(30)));
+    CHECK_EQ(got, 200000u);
+    const tcp::connection* k = a.connection_for(client);
+    REQUIRE(k != nullptr);
+    if (requested) {
+      // Data segments carry ECT(0) in the IP header; the CE the router set reaches the
+      // receiver, comes back as ECE, and the sender cuts its window, nothing lost.
+      CHECK(k->ecn_on());
+      CHECK(r.ect_seen >= 100u);
+      CHECK(r.marked >= 10u);
+      CHECK(k->stats().ecn_reductions >= 1u);
+      CHECK_EQ(k->stats().fast_retransmits, 0u);
+      CHECK_EQ(k->stats().timeouts, 0u);
+      const tcp::connection* srv = n.hosts[1]->net.connection_for(server);
+      REQUIRE(srv != nullptr);
+      CHECK_EQ(srv->stats().ecn_ce_received, r.marked);
+    } else {
+      // Neither side asks (the default): nothing is ECN-capable.
+      CHECK(!k->ecn_on());
+      CHECK_EQ(r.ect_seen, 0u);
+      CHECK(r.not_ect_tcp > 100u);
+    }
+  }
+}
+#endif
 
 TEST_CASE("netstack: sockets and connections can set their own IP TTL") {
   // Every datagram had stack_config::ttl (multicast a fixed default): an mDNS unicast

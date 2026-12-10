@@ -172,7 +172,13 @@ void stack::flush_conn(conn_slot& c) noexcept {
     auto seg = f.append(static_cast<std::uint32_t>(hl + o->payload_length));
     c.c.copy_payload(*o, seg.subspan(hl));
     tcp::write(seg, o->seg, c.local.address(), c.remote.address(), caps_.tx_checksum_offload);
-    finish_ipv4(f, ip::proto::tcp, c.local.address(), c.remote.address(), c.ttl ? c.ttl : cfg_.ttl);
+#if VTR_TCP_ECN
+    const std::uint8_t ecn = o->seg.ecn;
+#else
+    const std::uint8_t ecn = 0;
+#endif
+    finish_ipv4(f, ip::proto::tcp, c.local.address(), c.remote.address(), c.ttl ? c.ttl : cfg_.ttl,
+                ecn);
     if (!send_ipv4(std::move(f), c.remote.address())) {
       ++stats_.tcp_segments_refused;
       c.c.not_sent(*o);

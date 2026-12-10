@@ -15,9 +15,11 @@ vtr_example(NAME netstack_example SOURCES examples/netstack_example.cpp DEPS net
 # Pay-for-use per protocol: the example's stack has no connection, reassembly or group
 # slots, so none of TCP, reassembly or IGMP is linked; netstack_test's stack has them all
 # (the patterns are shown to match).
-# TCP's types are in an inline namespace naming its build (ts1, ts0: decision 0042).
-set(netstack_protocol_symbols "stack::on_tcp" "vtr::tcp::(ts[01]::)?connection::"
-  "vtr::tcp::(ts[01]::)?send_buffer"
+# TCP's types are in an inline namespace naming its build (ts1_sack1_ecn1_rack1 and so
+# on: decision 0042).
+set(netstack_protocol_symbols "stack::on_tcp"
+  "vtr::tcp::(ts[01]_sack[01]_ecn[01]_rack[01]::)?connection::"
+  "vtr::tcp::(ts[01]_sack[01]_ecn[01]_rack[01]::)?send_buffer"
   "stack::on_fragment" "fragment_tracker::" "stack::on_igmp" "stack::send_igmp")
 if(VTR_BUILD_TESTS AND VTR_BUILD_EXAMPLES AND NOT VTR_FREESTANDING)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)

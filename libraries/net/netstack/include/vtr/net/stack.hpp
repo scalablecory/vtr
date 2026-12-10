@@ -688,8 +688,9 @@ private:
   void retry_blocked_output() noexcept;
   vtr::lease begin_ipv4(std::size_t payload) noexcept; // lease positioned at the IP payload
   void lose_address() noexcept;
+  // `ecn`, for TCP (RFC 3168): the ECN field, in place of the configured TOS's.
   void finish_ipv4(vtr::lease& f, std::uint8_t proto, io::ipv4_address src, io::ipv4_address dst,
-                   std::uint8_t ttl) noexcept;
+                   std::uint8_t ttl, std::uint8_t ecn = 0) noexcept;
   void send_arp(ethernet::arp_op op, io::mac_address dst_mac, io::ipv4_address sender_ip,
                 io::mac_address target_mac, io::ipv4_address target_ip) noexcept;
   void flush_pending(io::ipv4_address ip, std::optional<io::mac_address> mac) noexcept;

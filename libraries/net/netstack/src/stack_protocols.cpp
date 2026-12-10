@@ -340,6 +340,9 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
     ++stats_.bad_tcp;
     return;
   }
+#if VTR_TCP_ECN
+  s->ecn = pk.h.tos & 3; // a router's congestion mark (RFC 3168 5)
+#endif
   const io::ipv4_endpoint local{pk.h.destination, s->destination_port},
       remote{pk.h.source, s->source_port};
   const time::instant now = clock_.now();

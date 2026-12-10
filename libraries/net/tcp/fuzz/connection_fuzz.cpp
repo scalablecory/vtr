@@ -33,9 +33,14 @@ std::byte pattern(int s, std::uint64_t i) noexcept {
   return static_cast<std::byte>((i * 31 + (i >> 8) + static_cast<std::uint64_t>(s) * 101) & 0xff);
 }
 
+struct packet {
+  std::vector<std::byte> bytes;
+  std::uint8_t ecn = 0; // the IP header's ECN field
+};
+
 struct side {
   tcp::connection c;
-  std::deque<std::vector<std::byte>> out; // segments on the wire towards the other side
+  std::deque<packet> out; // segments on the wire towards the other side
   std::uint64_t written = 0, read = 0;
   bool opened = false;
 };
@@ -57,6 +62,20 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     cfg[i].nodelay = (setup >> (i * 3)) & 1;
     cfg[i].quickack = (setup >> (i * 3 + 1)) & 1;
     cfg[i].window_scaling = (setup >> (i * 3 + 2)) & 1;
+  }
+  // Bit 6: side 0 asks for ECN (side 1 accepts, the default). Bit 7: side 1 without SACK
+  // or timestamps, so their negotiation fails both ways.
+#if VTR_TCP_ECN
+  if (setup & 0x40)
+    cfg[0].ecn = tcp::config::ecn_use::request;
+#endif
+  if (setup & 0x80) {
+#if VTR_TCP_SACK
+    cfg[1].sack = false;
+#endif
+#if VTR_TCP_TIMESTAMPS
+    cfg[1].timestamps = false;
+#endif
   }
   tcp::challenge_limiter limiter;
   s[0].c.reset({mem.data(), rx0}, {mem.data() + rx0, tx0}, cfg[0], &limiter);
@@ -83,20 +102,30 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       auto& q = s[from].out;
       if (q.size() >= 64)
         q.pop_front();
-      q.push_back(std::move(buf));
+      std::uint8_t ecn = 0;
+#if VTR_TCP_ECN
+      ecn = o->seg.ecn;
+#endif
+      q.push_back({std::move(buf), ecn});
     }
   };
-  auto deliver = [&](int from, std::size_t idx, bool verify) {
+  // `ce`: a router marks it CE if it is ECN-capable.
+  auto deliver = [&](int from, std::size_t idx, bool verify, bool ce = false) {
     auto& q = s[from].out;
     if (q.empty())
       return;
     idx %= q.size();
-    std::vector<std::byte> b = std::move(q[idx]);
+    packet p = std::move(q[idx]);
     q.erase(q.begin() + static_cast<std::ptrdiff_t>(idx));
     const int to = 1 - from;
-    auto seg = tcp::parse(b, from == 0 ? A : B, from == 0 ? B : A, verify);
+    auto seg = tcp::parse(p.bytes, from == 0 ? A : B, from == 0 ? B : A, verify);
     if (!seg)
       return;
+#if VTR_TCP_ECN
+    seg->ecn = ce && p.ecn != 0 ? std::uint8_t{3} : p.ecn;
+#else
+    (void)ce;
+#endif
     if (!verify)
       corrupted = true;
     if (!s[to].opened) {
@@ -119,8 +148,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     case 2: // deliver the oldest (the common case)
       deliver(k, 0, true);
       break;
-    case 3: // deliver out of order
-      deliver(k, in.u8(), true);
+    case 3: // deliver out of order, CE-marked if ECN-capable
+      deliver(k, in.u8(), true, true);
       break;
     case 4: // drop
       if (!s[k].out.empty())
@@ -139,7 +168,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       }
       if (s[k].out.empty())
         break;
-      auto& b = s[k].out[in.u8() % s[k].out.size()];
+      auto& b = s[k].out[in.u8() % s[k].out.size()].bytes;
       b[in.u16() % b.size()] ^= std::byte{static_cast<std::uint8_t>(in.u8() | 1)};
       deliver(k, s[k].out.size() - 1, false);
       break;

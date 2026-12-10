@@ -45,14 +45,16 @@ vtr::lease stack::begin_ipv4(std::size_t payload) noexcept {
 }
 
 void stack::finish_ipv4(vtr::lease& f, std::uint8_t proto, io::ipv4_address src,
-                        io::ipv4_address dst, std::uint8_t ttl) noexcept {
+                        io::ipv4_address dst, std::uint8_t ttl, std::uint8_t ecn) noexcept {
   ip::header h;
   h.total_length = static_cast<std::uint16_t>(ip::header_size + f.size());
   h.id = ip_id_++;
   h.dont_fragment = true;
   h.ttl = ttl;
-  if (proto == ip::proto::tcp || proto == ip::proto::udp)
+  if (proto == ip::proto::udp)
     h.tos = cfg_.tos;
+  else if (proto == ip::proto::tcp) // TCP owns the ECN field (RFC 3168 6.1)
+    h.tos = static_cast<std::uint8_t>((cfg_.tos & 0xfc) | (ecn & 3));
   h.protocol = proto;
   h.source = src;
   h.destination = dst;

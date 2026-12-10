@@ -5,7 +5,8 @@ Status: preview (0.4.0). Decisions 0019, 0022.
 TCP as a sans-I/O state machine (`vtr/tcp/tcp.hpp`): wrapping sequence numbers, segment
 codec (MSS and window scale options; a peer MSS below `config::min_mss`, 64, is raised
 to it, decision 0022), byte rings over caller storage, and
-`tcp::connection`: handshake, RFC 6298 retransmission with Karn's rule, Reno with NewReno
+`tcp::connection`: handshake, RFC 6298 retransmission with Karn's rule, timestamps and
+PAWS, SACK, ECN and RACK-TLP (each per build, decision 0042), Reno with NewReno
 partial ACKs (the only congestion control; `connection::cc_type` is fixed, not a
 selection), window scaling (RFC 7323 section
 2), Nagle and sender/receiver SWS avoidance, delayed ACKs, zero-window probing,
@@ -69,13 +70,68 @@ RFC 7323 3 to 5, with `VTR_TCP_TIMESTAMPS` (the default; decision 0042), in four
   65535 bytes unless timestamps are on.
 
 Built with `VTR_TCP_TIMESTAMPS=0`, none of their fields or code exists. The inline
-namespace (`ts1`/`ts0`) makes a mismatch between the library and its users a link error.
+namespace (`ts1_...`/`ts0_...`) makes a mismatch between the library and its users a
+link error.
 `tcp_test_no_timestamps` runs the cases in that build.
 
+## Selective acknowledgment
+RFC 2018, with `VTR_TCP_SACK` (the default; decision 0042), and RFC 6675's loss rules:
+- **Negotiation.** SACK-permitted is offered on the SYN and SACK is used when both SYNs
+  carry it (`config::sack`, `sack_on()`).
+- **Receiver.** Every ACK sent while out-of-order data is held carries its ranges, the
+  one holding the latest segment first, then the others most recently updated first.
+  Four blocks fit, or three beside timestamps. A data segment carrying blocks gives up
+  that much payload.
+- **Sender.** A scoreboard holds up to four SACKed ranges above SND.UNA, the lowest kept.
+  Recovery starts on the third duplicate ACK, or once more than two segments' worth is
+  SACKed (IsLost). In recovery, each duplicate ACK sends the next lost hole if there is
+  one (`sack_retransmissions`), instead of letting a new segment out by window inflation.
+  The window accounting stays NewReno's (RFC 6582), not RFC 6675's pipe. After a
+  timeout the scoreboard is cleared (`sack_cleared`) and everything from SND.UNA goes
+  again.
+
+## Explicit congestion notification
+RFC 3168, with `VTR_TCP_ECN` (the default; decision 0042):
+- **Negotiation.** `config::ecn` is `accept` by default: ECN is used when the peer's SYN
+  asks for it, as Linux does. With `request`, our SYN asks too (ECE and CWR). An
+  ECN-setup SYN that timed out goes again without them.
+- **Marking.** New data goes out ECT(0) in `segment::ecn`, which the stack copies into
+  the IP header. Retransmissions, ACKs, probes and SYNs do not.
+- **Receiver.** A CE mark (the stack fills `segment::ecn` from the IP header) makes every
+  ACK carry ECE until a segment with CWR arrives; the first goes at once
+  (`ecn_ce_received`).
+- **Sender.** An ECE halves the congestion window as a loss would, at most once a window
+  and not during loss recovery (`ecn_reductions`). An ACK with ECE grows nothing, and the
+  next new data carries CWR.
+
+## RACK-TLP
+RFC 8985, with `VTR_TCP_RACK` (it follows `VTR_TCP_SACK`; decision 0042), on SACK
+connections with `config::rack` (on by default):
+- **Loss by time.** Each transmission is logged (16 records; when full, the two sent
+  closest together merge at the later time). A byte is lost once a transmission sent
+  after its own was delivered and its RTT plus a reordering window has passed. The
+  window is a quarter of the least RTT, none in recovery until reordering has been seen.
+  A timer covers the first transmission not yet due. RACK starts recovery like a third
+  duplicate ACK (`rack_recoveries`), and in recovery it finds lost retransmissions
+  (`rack_lost_retransmissions`) and holes above the highest SACK, which IsLost cannot.
+- **Tail loss probes.** With data out and no recovery, a probe goes two SRTTs after the
+  last send or ACK (plus 200 ms with one segment out), at most when the RTO would fire.
+  It is new data past the congestion window if the peer's window takes it, else the last
+  segment again (`tlp_probes`); its ACK's SACK blocks let RACK find the rest. A
+  retransmitted probe that repaired a loss (no D-SACK for it) cuts the window
+  (`tlp_recoveries`).
+
+`tcp_test_minimal` runs the cases built without SACK, timestamps, ECN or RACK, and
+`tcp_test_no_rack` those with SACK alone. The inline namespace names the four choices
+(`ts1_sack1_ecn1_rack1`, ..., `ts0_sack0_ecn0_rack0`).
+
 ## Not supported
-SACK, ECN, RACK/TLP, CUBIC and pacing (phase 9, after timestamps), out-of-band urgent
-data, SYN cookies (the stack evicts the oldest half-open connection instead, decision
-0022).
+CUBIC and pacing (phase 9), RACK's adaptive reordering window (RFC 8985 6.2 step 4's
+multiplier, grown by D-SACKs) and its TSecr test of a retransmission's ACK, RFC 3168
+6.1.2's rule for a congestion window of
+one segment (the retransmission timer then paces it), RFC 6675's pipe estimate and its rescue
+retransmission, D-SACK (RFC 2883; received ones are ignored), out-of-band urgent data,
+SYN cookies (the stack evicts the oldest half-open connection instead, decision 0022).
 
 ## Known hazards
 - **A zero window lasts as long as the peer answers.** Persist probes keep a closed window
@@ -91,11 +147,13 @@ data, SYN cookies (the stack evicts the oldest half-open connection instead, dec
   peers off the local link, as the netstack does. Then a window above 64 KiB is used
   only with PAWS. In a build without timestamps, it must not negotiate scaling with
   those peers at all.
-- **Four out-of-order ranges, no SACK.** The receiver tracks at most four ranges of
-  out-of-order data, keeping those nearest RCV.NXT; data beyond them is forgotten
-  (`ranges_dropped`) and must be sent again. It does not offer SACK, so a peer learns of
-  each hole only through duplicate ACKs or its retransmission timer. On a heavily
-  reordering path a large window therefore recovers slowly (seconds, not minutes).
+- **Four out-of-order ranges.** The receiver tracks at most four ranges of out-of-order
+  data, keeping those nearest RCV.NXT; data beyond them is forgotten (`ranges_dropped`)
+  and must be sent again, and SACK reports only these. A peer without SACK (or a build
+  without it) learns of each hole only through duplicate ACKs or its retransmission
+  timer. On a heavily reordering path a large window then recovers slowly (seconds, not
+  minutes). The sender's scoreboard likewise keeps four ranges: holes above the fourth
+  wait for the scoreboard to move up.
 
 ## Verification
 `tests/tcp_test.cpp`: two connections over a simulated wire with virtual time, loss,

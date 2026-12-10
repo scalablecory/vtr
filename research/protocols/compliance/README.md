@@ -69,8 +69,10 @@ with the test case where useful. Dated 2026-12-07 unless a row says otherwise.
 | RFC 1112, RFC 2236 host multicast and IGMPv2 | [rfc2236.md](rfc2236.md) |
 | RFC 1035 DNS message format | [rfc1035.md](rfc1035.md) |
 | RFC 1122 host requirements (link, IP, UDP) | [rfc1122.md](rfc1122.md) |
+| RFC 2018 TCP selective acknowledgment, with RFC 6675's loss recovery | [rfc2018.md](rfc2018.md) |
 | RFC 2131 DHCP (client) | [rfc2131.md](rfc2131.md) |
 | RFC 2132 DHCP options | [rfc2132.md](rfc2132.md) |
+| RFC 3168 explicit congestion notification (TCP) | [rfc3168.md](rfc3168.md) |
 | RFC 5227 IPv4 address conflict detection | [rfc5227.md](rfc5227.md) |
 | RFC 5681 TCP congestion control | [rfc5681.md](rfc5681.md) |
 | RFC 5961 blind in-window attacks | [rfc5961.md](rfc5961.md) |
@@ -79,7 +81,8 @@ with the test case where useful. Dated 2026-12-07 unless a row says otherwise.
 | RFC 6528 initial sequence numbers | [rfc6528.md](rfc6528.md) |
 | RFC 6582 NewReno | [rfc6582.md](rfc6582.md) |
 | RFC 6762 Multicast DNS (responder) | [rfc6762.md](rfc6762.md) |
-| RFC 7323 window scaling | [rfc7323.md](rfc7323.md) |
+| RFC 7323 window scaling, timestamps and PAWS | [rfc7323.md](rfc7323.md) |
+| RFC 8985 RACK-TLP loss detection | [rfc8985.md](rfc8985.md) |
 | RFC 9110 HTTP semantics (origin server) | [rfc9110.md](rfc9110.md) |
 | RFC 9112 HTTP/1.1 (server) | [rfc9112.md](rfc9112.md) |
 | RFC 9293 TCP | [rfc9293.md](rfc9293.md) |

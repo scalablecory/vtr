@@ -3,8 +3,10 @@
 //
 // Scope (decisions 0019, 0022, 0042): MSS and window scale (RFC 7323 section 2) options;
 // timestamps with PAWS and RTT measurement (RFC 7323 3 to 5) when built with
-// VTR_TCP_TIMESTAMPS (the default; 0 removes their fields and code); no SACK yet; RFC
-// 6298 retransmission timer with Karn's rule; Reno congestion control
+// VTR_TCP_TIMESTAMPS (the default; 0 removes their fields and code); SACK (RFC 2018)
+// with RFC 6675's loss rules when built with VTR_TCP_SACK; ECN (RFC 3168) when built
+// with VTR_TCP_ECN; RACK-TLP (RFC 8985) on SACK connections when built with
+// VTR_TCP_RACK; RFC 6298 retransmission timer with Karn's rule; Reno congestion control
 // (RFC 5681) with NewReno recovery (RFC 6582), the only algorithm (no selection: see
 // `connection::cc_type`);
 // Nagle (RFC 1122 4.2.3.4) and sender/receiver SWS avoidance; delayed ACKs (RFC 1122
@@ -33,16 +35,39 @@
 #ifndef VTR_TCP_TIMESTAMPS
 #define VTR_TCP_TIMESTAMPS 1
 #endif
-#if VTR_TCP_TIMESTAMPS
-#define VTR_TCP_ABI ts1
-#else
-#define VTR_TCP_ABI ts0
+// Selective acknowledgment (RFC 2018), likewise per build: 1, the default, or 0.
+#ifndef VTR_TCP_SACK
+#define VTR_TCP_SACK 1
 #endif
+// Explicit congestion notification (RFC 3168), likewise per build: 1, the default, or 0.
+#ifndef VTR_TCP_ECN
+#define VTR_TCP_ECN 1
+#endif
+// RACK-TLP loss detection (RFC 8985), likewise per build; it needs SACK, so it follows
+// VTR_TCP_SACK unless set.
+#ifndef VTR_TCP_RACK
+#define VTR_TCP_RACK VTR_TCP_SACK
+#endif
+#if (VTR_TCP_TIMESTAMPS != 0 && VTR_TCP_TIMESTAMPS != 1) ||                                        \
+    (VTR_TCP_SACK != 0 && VTR_TCP_SACK != 1) || (VTR_TCP_ECN != 0 && VTR_TCP_ECN != 1) ||          \
+    (VTR_TCP_RACK != 0 && VTR_TCP_RACK != 1)
+#error "VTR_TCP_TIMESTAMPS, VTR_TCP_SACK, VTR_TCP_ECN and VTR_TCP_RACK are each 0 or 1"
+#endif
+#if VTR_TCP_RACK && !VTR_TCP_SACK
+#error "VTR_TCP_RACK needs VTR_TCP_SACK"
+#endif
+// The inline namespace names the build: ts1_sack1_ecn1_rack1 and so on.
+#define VTR_TCP_ABI_NAME_(t, s, e, r) ts##t##_sack##s##_ecn##e##_rack##r
+#define VTR_TCP_ABI_NAME(t, s, e, r) VTR_TCP_ABI_NAME_(t, s, e, r)
+#define VTR_TCP_ABI VTR_TCP_ABI_NAME(VTR_TCP_TIMESTAMPS, VTR_TCP_SACK, VTR_TCP_ECN, VTR_TCP_RACK)
 
 namespace vtr::tcp {
 inline namespace VTR_TCP_ABI {
 
 inline constexpr bool has_timestamps = VTR_TCP_TIMESTAMPS != 0;
+inline constexpr bool has_sack = VTR_TCP_SACK != 0;
+inline constexpr bool has_ecn = VTR_TCP_ECN != 0;
+inline constexpr bool has_rack = VTR_TCP_RACK != 0;
 
 // 32-bit sequence number with wrapping comparison (RFC 1982 style).
 struct seq {
@@ -67,7 +92,11 @@ constexpr bool in_range(seq x, seq a, seq b) noexcept { return a <= x && x < b; 
 
 namespace flag {
 inline constexpr std::uint8_t fin = 0x01, syn = 0x02, rst = 0x04, psh = 0x08, ack = 0x10,
-                              urg = 0x20;
+                              urg = 0x20, ece = 0x40, cwr = 0x80; // ECE and CWR: RFC 3168
+}
+// The ECN field of the IP header (RFC 3168 5).
+namespace ecn {
+inline constexpr std::uint8_t not_ect = 0, ect1 = 1, ect0 = 2, ce = 3;
 }
 
 inline constexpr std::size_t header_size = 20;
@@ -85,6 +114,18 @@ struct segment {
   bool has_ts = false; // a timestamps option (RFC 7323 3.2)
   std::uint32_t tsval = 0, tsecr = 0;
 #endif
+#if VTR_TCP_ECN
+  // The IP header's ECN field (`ecn::`), not part of the TCP header: the stack fills it
+  // in for a received segment and puts it in the IP header of one to send.
+  std::uint8_t ecn = 0;
+#endif
+#if VTR_TCP_SACK
+  bool sack_permitted = false; // the SACK-permitted option (RFC 2018 2), on a SYN
+  std::uint8_t sack_count = 0; // SACK blocks (RFC 2018 3), at most max_sack_blocks
+  struct sack_block {
+    seq begin, end; // [begin, end) received
+  } sack[4]{};
+#endif
   std::span<const std::byte> payload{};
   [[nodiscard]] bool has(std::uint8_t f) const noexcept { return flags & f; }
   // Sequence space consumed: payload plus SYN and FIN.
@@ -99,12 +140,20 @@ std::optional<segment> parse(std::span<const std::byte> d, io::ipv4_address src,
                              io::ipv4_address dst, bool verify_checksum) noexcept;
 // Bytes of a timestamps option with its two NOPs of padding.
 inline constexpr std::size_t timestamps_option_size = 12;
+// The most SACK blocks a segment carries: four fill the 40 option bytes alone, three with
+// timestamps (RFC 2018 3).
+inline constexpr unsigned max_sack_blocks = 4;
 // Header bytes for a segment with its options: 20, plus 4 with MSS, plus 4 with a window
-// scale option (NOP-padded), plus 12 with timestamps (NOP-padded).
+// scale option (NOP-padded), plus 12 with timestamps (NOP-padded), plus 4 with
+// SACK-permitted (NOP-padded), plus 4 + 8 a block with SACK blocks (NOP-padded).
 constexpr std::size_t header_length(const segment& s) noexcept {
   std::size_t n = 20 + (s.mss ? 4 : 0) + (s.wscale >= 0 ? 4 : 0);
 #if VTR_TCP_TIMESTAMPS
   n += s.has_ts ? timestamps_option_size : 0;
+#endif
+#if VTR_TCP_SACK
+  n += s.sack_permitted ? 4 : 0;
+  n += s.sack_count ? 4 + 8 * std::size_t{s.sack_count} : 0;
 #endif
   return n;
 }
@@ -199,6 +248,7 @@ concept congestion_controller = requires(C& c, std::uint32_t n, std::uint32_t ms
   c.on_partial_ack(n, mss);         // n new bytes acknowledged below `recover`, in recovery
   c.on_recovery_exit();             // new ACK ended recovery
   c.on_timeout(n, mss);             // n = flight size
+  c.on_congestion_echo(n, mss);     // n = flight size; an ECN echo, once a window
   c.on_idle(n);                     // restart window n bytes after an idle period
   { c.window() } -> std::same_as<std::uint32_t>;
 };
@@ -227,6 +277,11 @@ public:
     cwnd_ = std::max(cwnd_, mss);
   }
   void on_recovery_exit() noexcept { cwnd_ = ssthresh_; }
+  // An ECN echo (RFC 3168 6.1.2): halved as for a loss, with nothing to retransmit.
+  void on_congestion_echo(std::uint32_t flight, std::uint32_t mss) noexcept {
+    ssthresh_ = std::max(flight / 2, 2 * mss);
+    cwnd_ = ssthresh_;
+  }
   void on_timeout(std::uint32_t flight, std::uint32_t mss) noexcept {
     ssthresh_ = std::max(flight / 2, 2 * mss);
     cwnd_ = mss;
@@ -333,6 +388,20 @@ struct config {
   // shift is still negotiated; without timestamps the window stays at 65535 bytes.
   bool scaled_window_needs_timestamps = false;
 #endif
+#if VTR_TCP_SACK
+  bool sack = true; // offer and accept selective acknowledgment (RFC 2018)
+#endif
+#if VTR_TCP_RACK
+  // RACK-TLP (RFC 8985) on SACK connections: time-based loss detection and tail loss
+  // probes, beside RFC 6675's IsLost.
+  bool rack = true;
+#endif
+#if VTR_TCP_ECN
+  // ECN (RFC 3168): `accept` uses it when a peer's SYN asks (Linux's default), `request`
+  // also asks on our SYN, `off` neither.
+  enum class ecn_use : std::uint8_t { off, accept, request };
+  ecn_use ecn = ecn_use::accept;
+#endif
   // Keep-alive (RFC 1122 4.2.3.6): off by default; when on, probes after `keepalive_idle`
   // without receiving anything, every `keepalive_interval`, and aborts after
   // `keepalive_probes` unanswered probes.
@@ -381,6 +450,15 @@ struct connection_stats {
   std::uint64_t black_holes = 0;    // of those, by black-hole detection
   std::uint64_t paws_rejected = 0;  // segments older than TS.Recent (RFC 7323 5.3)
   std::uint64_t ts_missing = 0;     // segments without timestamps once negotiated, dropped
+  std::uint64_t sack_retransmissions = 0;      // holes past the first retransmitted from SACK
+  std::uint64_t sack_cleared = 0;              // scoreboards cleared by a timeout (RFC 2018 8)
+  std::uint64_t ecn_ce_received = 0;           // segments that arrived marked CE (RFC 3168)
+  std::uint64_t ecn_reductions = 0;            // congestion windows cut for an ECE
+  std::uint64_t rack_recoveries = 0;           // recoveries RACK started (not 3 duplicate ACKs)
+  std::uint64_t rack_lost_retransmissions = 0; // holes resent again: RACK found the
+                                               // retransmission lost
+  std::uint64_t tlp_probes = 0;                // tail loss probes sent (RFC 8985 7)
+  std::uint64_t tlp_recoveries = 0;            // losses a probe repaired (RFC 8985 7.4)
   time::duration srtt{}, rto{};
 };
 
@@ -414,6 +492,22 @@ public:
   [[nodiscard]] bool timestamps_on() const noexcept {
 #if VTR_TCP_TIMESTAMPS
     return ts_on_;
+#else
+    return false;
+#endif
+  }
+  // ECN negotiated (RFC 3168 6.1.1: an ECN-setup SYN answered by an ECN-setup SYN-ACK).
+  [[nodiscard]] bool ecn_on() const noexcept {
+#if VTR_TCP_ECN
+    return ecn_on_;
+#else
+    return false;
+#endif
+  }
+  // Selective acknowledgment negotiated (both SYNs carried SACK-permitted).
+  [[nodiscard]] bool sack_on() const noexcept {
+#if VTR_TCP_SACK
+    return sack_on_;
 #else
     return false;
 #endif
@@ -545,6 +639,8 @@ private:
   // mss_ from the negotiated and path values, less the per-segment options (RFC 6691).
   void update_mss() noexcept;
   void rtt_sample(time::duration r) noexcept;
+  // Starts fast recovery at SND.UNA (RFC 6582 3.2 step 1, RFC 6675 5 step 4).
+  void enter_recovery() noexcept;
 #if VTR_TCP_TIMESTAMPS
   // RFC 7323 5.3 R1 to R3 for a segment of a synchronized connection: false to drop it
   // (an ACK is then owed, unless it is a RST).
@@ -552,6 +648,37 @@ private:
   [[nodiscard]] std::uint32_t ts_clock(time::instant now) const noexcept {
     return static_cast<std::uint32_t>(now.ns / 1'000'000) + ts_offset_; // 1 ms a tick
   }
+#endif
+#if VTR_TCP_SACK
+  // Sender: merges an ACK's SACK blocks into the scoreboard (dropping what SND.UNA passed).
+  void sack_update(const segment& s) noexcept;
+  // Bytes SACKed above `x`, and whether `x` is lost by RFC 6675's IsLost (more than
+  // DupThresh - 1 segments' worth SACKed above it).
+  [[nodiscard]] std::uint32_t sacked_above(seq x) const noexcept;
+  [[nodiscard]] bool sack_lost(seq x) const noexcept { return sacked_above(x) > 2u * mss_; }
+  // The lowest lost hole from SND.UNA, below the highest SACKed byte (with RACK, below
+  // SND.MAX): its start and length (at most one segment); length 0 if none. Below
+  // `rxt_mark` (what this recovery already resent) only RACK can call a byte lost (its
+  // retransmission was lost); from it, IsLost or RACK.
+  [[nodiscard]] std::pair<seq, std::uint32_t> next_hole(seq rxt_mark,
+                                                        time::instant now) const noexcept;
+  // Receiver: SACK blocks for an outgoing ACK, the latest out-of-order range first.
+  void fill_sack(segment& s) const noexcept;
+#endif
+#if VTR_TCP_RACK
+  [[nodiscard]] bool rack_on() const noexcept { return sack_on_ && cfg_.rack; }
+  // The transmission log: [begin, end) sent at `at`, a retransmission or not.
+  void xmit_note(seq begin, seq end, time::instant at, bool retx) noexcept;
+  // RFC 8985 6.2 steps 1 to 3 for what this ACK delivered: [old_una, ACK) and its blocks.
+  void rack_on_ack(const segment& s, seq old_una, time::instant now) noexcept;
+  // Whether `x`'s latest transmission is lost by RACK (6.2 step 5), and the reordering
+  // window (step 4).
+  [[nodiscard]] bool rack_lost(seq x, time::instant now) const noexcept;
+  [[nodiscard]] time::duration rack_reo_wnd() const noexcept;
+  // The reordering timer: when the next outstanding transmission would be lost.
+  void rack_arm(time::instant now) noexcept;
+  // The tail loss probe timer (RFC 8985 7.2).
+  void tlp_arm(time::instant now) noexcept;
 #endif
 
   config cfg_{};
@@ -584,6 +711,51 @@ private:
   time::instant ts_recent_at_{}, ts_now_{};
   seq last_ack_sent_{}, ts_rtt_seq_{};
 #endif
+#if VTR_TCP_SACK
+  // RFC 2018: negotiated, offered on our SYN; the sender's scoreboard of SACKed ranges
+  // above SND.UNA, sorted and disjoint (bounded; the lowest are kept, as they name the
+  // holes to fill first); and where the next hole retransmission of this recovery starts.
+  bool sack_on_ = false, sack_offered_ = false;
+  struct sacked_range {
+    seq begin, end;
+  };
+  static constexpr unsigned max_sacked = 4;
+  sacked_range sacked_[max_sacked]{};
+  unsigned sacked_count_ = 0;
+  seq rxt_next_{};
+#endif
+#if VTR_TCP_RACK
+  // RFC 8985. The transmission log, oldest first, bounded: when full the oldest goes (its
+  // bytes are then left to IsLost and the RTO). RACK's most recently sent delivered
+  // transmission (time, end, RTT), the highest delivered byte, the least RTT seen,
+  // whether reordering was seen, and the reordering timer. TLP: the probe timer, a probe
+  // outstanding up to `tlp_end_` (a retransmission or new data), one owed now.
+  struct xmit_record {
+    seq begin, end;
+    time::instant at;
+    bool retx;
+  };
+  static constexpr unsigned max_xmit = 16;
+  xmit_record xmit_[max_xmit]{};
+  unsigned xmit_count_ = 0;
+  time::instant rack_xmit_ts_ = time::instant::min();
+  seq rack_end_seq_{}, rack_fack_{};
+  time::duration rack_rtt_{}, rack_min_rtt_ = time::duration::max();
+  bool rack_reordering_ = false;
+  time::instant rack_deadline_ = time::instant::max();
+  time::instant tlp_deadline_ = time::instant::max();
+  seq tlp_end_{};
+  bool tlp_out_ = false, tlp_retx_ = false, tlp_now_ = false;
+#endif
+#if VTR_TCP_ECN
+  // RFC 3168: negotiated, asked for on our SYN; ECE owed on our ACKs (a CE arrived, no
+  // CWR since); CWR owed on our next new data (the window was cut); the window cut
+  // answers congestion up to `ecn_recover_` (once a window, 6.1.2).
+  bool ecn_on_ = false, ecn_offered_ = false, ece_pending_ = false, cwr_pending_ = false;
+  seq ecn_recover_{};
+  // A congestion signal: no further cut until SND.UNA passes what is now outstanding.
+  void ecn_note_cut() noexcept { ecn_recover_ = snd_max_; }
+#endif
   seq snd_up_{}; // send urgent pointer (end of urgent data)
   bool snd_urgent_ = false;
   bool fin_queued_ = false;
@@ -606,10 +778,15 @@ private:
   struct range {
     seq begin, end;
   };
+  // Out-of-order ranges, least recently updated first (the last holds the latest
+  // out-of-order segment: the first SACK block, RFC 2018 4).
   static constexpr unsigned max_ranges = 4;
   range ranges_[max_ranges]{};
   unsigned range_count_ = 0;
   void track_range(range r) noexcept;
+  void erase_range(unsigned i) noexcept;
+  // The most payload a data segment carries: the MSS, less the SACK option it carries.
+  [[nodiscard]] std::uint32_t payload_max() const noexcept;
 
   // timers
   time::instant rto_deadline_ = time::instant::max();

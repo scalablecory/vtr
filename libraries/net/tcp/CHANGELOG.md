@@ -4,6 +4,21 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- RACK-TLP (RFC 8985; decision 0042, with `VTR_TCP_RACK`, which follows `VTR_TCP_SACK`):
+  on SACK connections (`config::rack`), a bounded transmission log; a byte is lost once
+  a later transmission is delivered and its RTT plus a reordering window has passed, so
+  lost retransmissions and holes above the highest SACK are resent without a timeout;
+  tail loss probes two SRTTs after the last send or ACK. Stats `rack_recoveries`,
+  `rack_lost_retransmissions`, `tlp_probes`, `tlp_recoveries`. The inline namespace is
+  now `ts1_sack1_ecn1_rack1` (and so on).
+- SACK (RFC 2018; decision 0042, with `VTR_TCP_SACK`, the default): blocks on every
+  ACK while out-of-order data is held, latest first; a four-range scoreboard; recovery
+  on RFC 6675's IsLost as well as the third duplicate ACK; each duplicate ACK in
+  recovery resends the next lost hole.
+- ECN (RFC 3168; decision 0042, with `VTR_TCP_ECN`, the default): `config::ecn` (`accept`
+  by default, `request`, `off`); ECT(0) on new data in `segment::ecn`; ECE echoed until
+  CWR; the window halved once a window. The parser keeps ECE and CWR in that build. The
+  inline namespace is now `ts1_sack1_ecn1` (and so on).
 - Timestamps and PAWS (RFC 7323 3 to 5; decision 0042, with `VTR_TCP_TIMESTAMPS`, the
   default): negotiated on the SYNs, on every segment, the MSS 12 bytes less; PAWS with
   the 24-day expiry; TS.Recent by 4.3; RTT samples from TSecr where Karn's rule stops the

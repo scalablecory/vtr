@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- TCP ECN (RFC 3168): a received segment's IP ECN field goes to the connection, and a
+  sent one's comes from it (the configured DSCP kept). SACK needs nothing of the stack.
 - TCP timestamps (decision 0042): offered to every peer with window scaling; off-link, a
   window above 64 KiB only once they are negotiated. The clock offset is the other half
   of the keyed ISN hash.

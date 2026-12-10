@@ -129,8 +129,8 @@ are dropped, `udp_queue_drops`).
 
 ## Not supported
 
-IPv6; more than one interface; forwarding; SACK, ECN, RACK/TLP, CUBIC and pacing
-(phase 9; timestamps and PAWS are in, decision 0042); fragmentation on send (DF is set; path MTU discovery
+IPv6; more than one interface; forwarding; RACK/TLP, CUBIC and pacing (phase 9;
+timestamps, PAWS, SACK and ECN are in, decision 0042); fragmentation on send (DF is set; path MTU discovery
 sizes what is sent instead); TCP urgent data beyond inline
 delivery; raw sockets; multicast routing beyond one host's IGMP membership; more
 connections, listeners or UDP sockets than the composition's `stack_limits`.
