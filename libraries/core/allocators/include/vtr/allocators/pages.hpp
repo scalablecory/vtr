@@ -245,7 +245,7 @@ inline void install_system_pages(std::span<std::byte> region) noexcept {
 struct pages {
   [[nodiscard]] static constexpr std::size_t page_size() noexcept { return page_bytes; }
   static void* allocate(std::size_t n, std::size_t align = natural) noexcept {
-    if (!valid_alignment(align))
+    if (!valid_alignment(align) || n > max_request || align > max_request)
       return nullptr;
 #if __STDC_HOSTED__
     return ::operator new(round(n), std::align_val_t{page_align(align)}, std::nothrow);
@@ -265,12 +265,16 @@ struct pages {
   template <std::size_t Size, std::size_t Align = natural>
   static void* allocate() noexcept {
     static_assert(valid_alignment(Align));
+    if constexpr (Size > max_request || Align > max_request) {
+      return nullptr;
+    } else {
 #if __STDC_HOSTED__
-    return ::operator new(round(Size), std::align_val_t{page_align(Align)}, std::nothrow);
+      return ::operator new(round(Size), std::align_val_t{page_align(Align)}, std::nothrow);
 #else
-    constexpr unsigned o = page_heap<>::order_of(Size, Align);
-    return system_page_heap().allocate_order(o);
+      constexpr unsigned o = page_heap<>::order_of(Size, Align);
+      return system_page_heap().allocate_order(o);
 #endif
+    }
   }
   template <std::size_t Size, std::size_t Align = natural>
   static void deallocate(void* p) noexcept {
@@ -300,7 +304,7 @@ private:
 struct untracked_pages {
   [[nodiscard]] static constexpr std::size_t page_size() noexcept { return page_bytes; }
   static void* allocate(std::size_t n, std::size_t align = page_bytes) noexcept {
-    if (!valid_alignment(align))
+    if (!valid_alignment(align) || n > max_request || align > max_request)
       return nullptr;
     if (align < page_bytes)
       align = page_bytes;

@@ -260,8 +260,19 @@ struct echo_handler {
 // Frame storage in the four classes the M1 composition uses. GCC keeps each coroutine
 // separate; Clang at -O2 merges a connection's coroutines into larger frames (HALO): the
 // 16 KiB class.
-using frame_set = frame_pool_set<fixed_frame_pool<512, 16>, fixed_frame_pool<1024, 16>,
-                                 fixed_frame_pool<4096, 8>, fixed_frame_pool<16384, 4>>;
+using frame_classes = frame_pool_set<fixed_frame_pool<512, 16>, fixed_frame_pool<1024, 16>,
+                                     fixed_frame_pool<4096, 8>, fixed_frame_pool<16384, 4>>;
+// Counts the requests made with an explicit alignment: a coroutine frame asks for
+// `natural`, a single-instance pool for its block's alignment, so these are the blocks the
+// connection's per-request pool took.
+struct frame_set : frame_classes {
+  std::size_t aligned_requests = 0;
+  void* allocate(std::size_t n, std::size_t align = vtr::alloc::natural) noexcept {
+    if (align != vtr::alloc::natural)
+      ++aligned_requests;
+    return frame_classes::allocate(n, align);
+  }
+};
 
 template <class Handler>
 struct fixture_t {
@@ -1669,6 +1680,9 @@ TEST_CASE("http: a connection's coroutine frames come from the allocator it is g
     CHECK(five - one <= 4 * 8);
     CHECK_EQ(set.fallbacks(), 0u);
     CHECK_EQ(set.in_use(), 0u);
+    // Each connection's requests share one block (CA-8): two connections, two blocks,
+    // whether they served one request or five.
+    CHECK_EQ(set.aligned_requests, 2u);
   }
   {
     sfixture f;

@@ -42,6 +42,10 @@ namespace vtr::alloc {
 inline constexpr std::size_t alignment = 16; // the least any allocation is aligned to
 inline constexpr std::size_t max_natural_alignment = 64;
 inline constexpr std::size_t natural = 0; // the default `align`: natural_alignment(size)
+// The largest size or alignment any member of the family accepts; above it allocate
+// returns nullptr. A size near SIZE_MAX (an overflowed multiplication) must fail, not wrap
+// to a small block when rounded up.
+inline constexpr std::size_t max_request = SIZE_MAX / 4;
 
 constexpr std::size_t natural_alignment(std::size_t n) noexcept {
   if (n <= alignment)

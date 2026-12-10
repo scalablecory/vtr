@@ -190,7 +190,12 @@ using frame_set =
     frame_pool_set<fixed_frame_pool<512, 8>, fixed_frame_pool<2048, 8>, fixed_frame_pool<16384, 2>>;
 struct test_frames {
   frame_set* set = nullptr;
+  // Requests with an explicit alignment: a coroutine frame asks for `natural`, the run
+  // loop's single-instance pool for its block's alignment.
+  std::size_t aligned_requests = 0;
   void* allocate(std::size_t n, std::size_t a = alloc::natural) noexcept {
+    if (a != alloc::natural)
+      ++aligned_requests;
     return set ? set->allocate(n, a) : alloc::default_pool::allocate(n, a);
   }
   void deallocate(void* p, std::size_t n, std::size_t a = alloc::natural) noexcept {
@@ -310,6 +315,24 @@ TEST_CASE("dhcp: the client's coroutine frames all come from its Frames allocato
   CHECK(frames.allocations() > 0);
   CHECK_EQ(frames.fallbacks(), 0u);
   CHECK_EQ(frames.in_use(), 0u);
+}
+
+TEST_CASE("dhcp: the run loop's states share one frame block") {
+  // CA-8: each state's coroutine takes its frame from one single-instance block, replaced
+  // only when a state's frame is larger than any before. Eight renewals are sixteen state
+  // changes; without the reuse each would take a block.
+  setup s;
+  bool ok = false;
+  REQUIRE(s.n.run(scenario(
+      s,
+      [](setup& st, setup::client_type& c) {
+        return c.current() == dhcp::state::bound && st.script.renewals >= 8;
+      },
+      seconds(2000), &ok)));
+  REQUIRE(ok);
+  // One per growth, at most one per kind of state; none where Clang -O2 folds the state's
+  // frame into the loop's (HALO).
+  CHECK(s.frames.aligned_requests <= 4);
 }
 
 namespace {

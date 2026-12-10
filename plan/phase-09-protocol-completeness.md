@@ -67,8 +67,8 @@
 - [ ] Open items of the `coro-alloc` ad-hoc branch (`plan/adhoc/coro-alloc.md`, merged
       2026-12-09; the allocator family and frames by type, decision 0040 proposed), each
       with the test that fails first. From its review
-      (`plan/reviews/2026-12-09-coro-alloc.md`): CA-1 a size near SIZE_MAX wraps in
-      `pages::round` and `untracked_pages`; CA-3 mismatched `VTR_ALLOC_*` macros between
+      (`plan/reviews/2026-12-09-coro-alloc.md`): CA-1 (done 2026-12-10: `max_request`,
+      "family: a size near SIZE_MAX fails at every allocator"); CA-3 mismatched `VTR_ALLOC_*` macros between
       translation units link silently; CA-4 single-core UEFI and Cortex-M images carry
       the multi-core path and its atomics (pay-for-use); CA-5 a secondary core out of
       pages panics instead of not being started; CA-6 the default pool is not
@@ -78,8 +78,7 @@
       per-request reuse); CA-9 `from_std` over-allocates natural-alignment requests over
       16 bytes; CA-10 UEFI frames compute the bucket at run time; CA-11 to CA-14
       documentation (no-atomics claims, platform frame counters, adapters "by
-      reference", decision 0018's retired hooks). Also: the protocol loops'
-      single-instance reuse is untested (no test fails without it); `core-cache` and the
+      reference", decision 0018's retired hooks). Also: `core-cache` and the
       default pool's per-CPU state are two answers to per-core caches with remote frees
       (the owner decides whether one replaces the other); `a64_dma_qemu` timed out once
       at 175 s under load (not reproduced in 25 runs).

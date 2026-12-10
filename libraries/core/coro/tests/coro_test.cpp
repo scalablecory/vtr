@@ -401,3 +401,17 @@ TEST_CASE("coro: frames are aligned naturally, from every source") {
     ok &= frame_aligned_64(t);
   CHECK(ok);
 }
+
+// CA-8: below 256 bytes the default pool's buckets are not all 64-aligned, so a frame of
+// 65 to 192 bytes is aligned naturally only if it asks for natural alignment, and is
+// reused from its bucket only if the free names the same one.
+TEST_CASE("coro: small default-pool frames are 64-aligned and reused from their bucket") {
+  for (std::size_t n : {72u, 100u, 140u, 180u}) {
+    void* p = vtr::frame_allocate(n, vtr::alloc::default_pool{});
+    CHECK(reinterpret_cast<std::uintptr_t>(p) % 64 == 0);
+    vtr::frame_deallocate(p, n);
+    void* q = vtr::frame_allocate(n, vtr::alloc::default_pool{});
+    CHECK(q == p);
+    vtr::frame_deallocate(q, n);
+  }
+}

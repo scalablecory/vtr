@@ -27,9 +27,14 @@ namespace {
 // allocator type for every test, so the responder's type does not depend on it.
 using frame_set =
     frame_pool_set<fixed_frame_pool<512, 8>, fixed_frame_pool<2048, 8>, fixed_frame_pool<16384, 2>>;
+// Requests with an explicit alignment, every responder's: a coroutine frame asks for
+// `natural`, the run loop's single-instance pool for its block's alignment.
+std::size_t aligned_requests = 0;
 struct test_frames {
   frame_set* set = nullptr;
   void* allocate(std::size_t n, std::size_t a = alloc::natural) noexcept {
+    if (a != alloc::natural)
+      ++aligned_requests;
     return set ? set->allocate(n, a) : alloc::default_pool::allocate(n, a);
   }
   void deallocate(void* p, std::size_t n, std::size_t a = alloc::natural) noexcept {
@@ -162,7 +167,8 @@ enum basic_rule {
   rule_multicast,
   rule_rate_limit,
   rule_known_answer,
-  rule_qu
+  rule_qu,
+  rule_many_queries
 };
 task<void> basic(net3& t, basic_rule rule, bool* ok, frame_set* frames) {
   responder_host a(t.n, t.n.hosts[0]->net, "vtr", frames);
@@ -219,6 +225,15 @@ task<void> basic(net3& t, basic_rule rule, bool* ok, frame_set* frames) {
     *ok = qu.got && !qu.to.is_multicast();
     break;
   }
+  case rule_many_queries: { // six legacy queries, each answered
+    *ok = true;
+    for (std::uint16_t id = 1; id <= 6; ++id) {
+      answer l;
+      co_await query(t.n, *legacy, "vtr.local", g, id, dns::class_in, &l);
+      *ok = *ok && l.got && l.id == id;
+    }
+    break;
+  }
   }
   t.stop.request_cancel();
   co_await t.n.ex.sleep_for(milliseconds(1));
@@ -268,6 +283,15 @@ TEST_CASE("mdns: the responder's coroutine frames all come from its Frames alloc
   CHECK(frames.allocations() > 0);
   CHECK_EQ(frames.fallbacks(), 0u);
   CHECK_EQ(frames.in_use(), 0u);
+}
+
+TEST_CASE("mdns: the messages the responder handles share one frame block") {
+  // CA-8: each received message is handled in a frame from the run loop's single-instance
+  // pool, its block replaced only by a larger frame. Six queries (and the responder's own
+  // probes and announcements, looped back); without the reuse each would take a block.
+  aligned_requests = 0;
+  CHECK(basic_rule_holds(rule_many_queries));
+  CHECK(aligned_requests <= 2); // none where Clang -O2 folds the frame into the loop's (HALO)
 }
 
 namespace {

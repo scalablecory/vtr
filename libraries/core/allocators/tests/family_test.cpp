@@ -203,6 +203,54 @@ TEST_CASE("family: page heap untracked pages are aligned, and exhaustion fails c
   CHECK_EQ(too_small.capacity_pages(), 0u);
 }
 
+// A concurrent policy whose compare-and-swap first runs a hook, once: it stands for another
+// thread running between a pop's read of the head and its compare-and-swap.
+struct interleaved {
+  static constexpr bool is_concurrent = true;
+  static inline void (*hook)() = nullptr;
+  template <class T>
+  class atomic : public std::atomic<T> {
+  public:
+    using std::atomic<T>::atomic;
+    bool compare_exchange_weak(T& expected, T desired, std::memory_order s,
+                               std::memory_order f) noexcept {
+      if (auto* h = hook) {
+        hook = nullptr;
+        h();
+      }
+      return std::atomic<T>::compare_exchange_weak(expected, desired, s, f);
+    }
+  };
+};
+
+// CA-8: the head's tag. A pop reads A and A's link B; another thread pops A, pops B and
+// pushes A back; the head is A again, but B is now in use. Without the tag the first
+// pop's compare-and-swap succeeds and makes B the head, so B is handed out twice.
+TEST_CASE("family: page heap pop survives an A-B-A between its read and its compare-and-swap") {
+  region r(1 << 20);
+  static page_heap<interleaved>* heap;
+  page_heap<interleaved> h(r.span());
+  heap = &h;
+  void* a = h.allocate(page_bytes);
+  void* b = h.allocate(page_bytes);
+  REQUIRE(a && b);
+  h.deallocate(b, page_bytes);
+  h.deallocate(a, page_bytes); // the stack: a, then b
+  static void* held_b;
+  interleaved::hook = [] {
+    void* x = heap->allocate(page_bytes); // a
+    held_b = heap->allocate(page_bytes);  // b, kept
+    heap->deallocate(x, page_bytes);      // a again on top
+  };
+  void* first = h.allocate(page_bytes); // the interrupted pop
+  CHECK(interleaved::hook == nullptr);  // the hook ran
+  CHECK(held_b == b);
+  CHECK(first == a);
+  void* next = h.allocate(page_bytes);
+  CHECK(next != b); // b is still held by the "other thread"
+  CHECK(next != first);
+}
+
 TEST_CASE("family: page heap under four threads hands out no page twice") {
   region r(64 << 20);
   page_heap<> h(r.span());
@@ -662,6 +710,27 @@ TEST_CASE("family: single-instance pool over an arena, the default pool or a fai
   void* r = failing.allocate(10); // the source recovered: the pool works
   CHECK(r != nullptr);
   failing.deallocate(r, 10);
+}
+
+// CA-1: a size near SIZE_MAX (an overflowed multiplication) must fail, not round up to a
+// zero-byte block.
+TEST_CASE("family: a size near SIZE_MAX fails at every allocator") {
+  constexpr std::size_t huge = SIZE_MAX - 100;
+  CHECK(pages::allocate(huge) == nullptr);
+  CHECK(pages::allocate(huge, 64) == nullptr);
+  CHECK(pages::allocate<SIZE_MAX - 1>() == nullptr);
+  CHECK(untracked_pages::allocate(huge) == nullptr);
+  CHECK(default_pool::allocate(huge) == nullptr);
+  CHECK(default_pool::allocate<SIZE_MAX - 1>() == nullptr);
+  bucket_pool<pages> bp;
+  CHECK(bp.allocate(huge) == nullptr);
+  single_instance_pool<> once;
+  CHECK(once.allocate(huge) == nullptr);
+  arena<pages, local> a;
+  CHECK(a.allocate(huge) == nullptr);
+  CHECK(from_std<std::allocator<int>>{}.allocate(huge) == nullptr);
+  // memory_resource_adapter<> panics on the default pool's nullptr (no longer a live
+  // zero-byte block).
 }
 
 // ---------------------------------------------------------------- standard adapters

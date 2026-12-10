@@ -632,6 +632,50 @@ TEST_CASE("ntp: run() polls no faster than every 15 s, and DENY ends it") {
 }
 
 namespace {
+// The default pool, counting requests with an explicit alignment: a coroutine frame asks
+// for `natural`, the poll loop's single-instance pool for its block's alignment.
+struct counting_frames {
+  std::size_t aligned_requests = 0;
+  void* allocate(std::size_t n, std::size_t a = vtr::alloc::natural) noexcept {
+    if (a != vtr::alloc::natural)
+      ++aligned_requests;
+    return vtr::alloc::default_pool::allocate(n, a);
+  }
+  void deallocate(void* p, std::size_t n, std::size_t a = vtr::alloc::natural) noexcept {
+    vtr::alloc::default_pool::deallocate(p, n, a);
+  }
+};
+using counted_client_t =
+    ntp::client<sim::datagram_socket, exec::executor, skewed_clock, counting_frames>;
+
+task<void> run_counted(sim_fixture& f, counting_frames& frames, std::size_t* samples) {
+  auto cs = sim::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
+  VTR_ASSERT(cs.has_value());
+  counted_client_t c(*cs, f.ex, f.client_clock, leaps, f.pool, f.ccfg, f.cstats, frames);
+  io::cancel_source local;
+  auto on_sample = [](void* p, const ntp::sample&) noexcept { ++*static_cast<std::size_t*>(p); };
+  f.ex.spawn(cancel_after(f, local, time::seconds(100)));
+  (void)co_await c.run(f.server_ep, on_sample, samples, local.token());
+  f.stop.request_cancel();
+}
+} // namespace
+
+TEST_CASE("ntp: run()'s polls share one frame block") {
+  // CA-8: each poll's query takes its frame from the loop's single-instance pool; without
+  // the reuse each of the six polls would take a block.
+  sim_fixture f;
+  f.ccfg.poll_interval = time::seconds(15);
+  auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
+  REQUIRE(ss.has_value());
+  f.ex.spawn(serve(f, *ss));
+  counting_frames frames;
+  std::size_t samples = 0;
+  REQUIRE(f.run(run_counted(f, frames, &samples)));
+  REQUIRE(samples >= 6u);
+  CHECK_EQ(frames.aligned_requests, 1u);
+}
+
+namespace {
 // Silent for the first 50 s, then a good server.
 std::vector<ntp::packet> late_reply(const ntp::packet& rq, const skewed_clock& c) {
   if (c.w->now().ns < 50'000'000'000)
