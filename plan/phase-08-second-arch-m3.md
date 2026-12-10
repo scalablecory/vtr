@@ -33,7 +33,11 @@ the owner's delegation of decisions for that session)
       connections offered, and placement ignored affinity and SMT siblings; vtr now
       matches epoll within 2% on 1 to 4 executors. The tail at 8 connections on 4
       executors and the oversubscribed loss go to phase 9.)
-- [ ] uring measurements on a quiet machine, adopting what pays: registered buffers,
+- [x] (55b22f2 and the measurements in `hal/linux/uring/README.md`: the gather write is
+      adopted, 11.3 against 20.1 µs per 16 KiB borrowed chunk; MSG_RING measured at about
+      0.5 µs per wakeup better than the eventfd doorbell and not adopted. Moved to phase
+      14 by Claude under the 2026-12-09 delegation: zero copy over a real NIC and
+      registered buffers, which need a NIC this machine lacks) uring measurements on a quiet machine, adopting what pays: registered buffers,
       zero-copy send over a real NIC (loopback measured 120 times slower), and
       `IORING_OP_MSG_RING` against the eventfd doorbell for cross-core wakeups. With it,
       a gather write on the stream contract (an optional capability with uring, netstack

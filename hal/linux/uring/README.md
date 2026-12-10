@@ -140,8 +140,15 @@ Separate library; nothing else depends on it except Linux composition roots.
 - Batching: SQEs prepared during a loop pass go to the kernel in one `io_uring_enter`
   (the ring flushes in `poll`/`wait`, or when the SQ is full); there is no other policy.
 - Cross-core wakeups use an eventfd `doorbell`, not `IORING_OP_MSG_RING`: any thread can
-  ring an eventfd, while MSG_RING needs a ring of the sender's own. Not measured against
-  each other (phase 8's carried list).
+  ring an eventfd, while MSG_RING needs a ring of the sender's own. Measured 2026-12-09
+  (raw-io_uring probe, two threads ping-ponging, 200,000 round trips, three runs, under
+  the machine lock at a load of 1.1 to 1.3): MSG_RING 7556 to 7831 ns per round trip
+  against eventfd 8009 to 8910 ns, about 0.5 µs per wakeup. Not adopted: cross-core
+  wakeups are rare in `multicore-http` (SO_REUSEPORT spreads the connections; a wakeup
+  is a handoff to a sleeping core), and it would give up the doorbell's any-thread ring.
+- Zero copy over a real NIC and registered buffers (which mainly serve zero-copy sends)
+  are measured on phase 14's cloud hosts: this machine has no NIC to measure them on
+  (loopback says nothing about either).
 - IPv6 sockets, Unix sockets, files and block I/O.
 - Kernels without single-mmap rings, extended enter arguments, no-drop completions or
   the probed opcodes: the ring refuses to start rather than degrade.
@@ -161,3 +168,12 @@ machine is shared). Reproduce with `tools/bench/collect.py uring_bench`.
 | NOP submit and complete, one per enter | 680 |
 | NOP submit and complete, 32 per enter (per 32 NOPs) | 3769 |
 | UDP 64-byte datagram over loopback, send and receive | 5190 |
+
+2026-12-09, same machine, median of 5 runs, three runs, under the machine lock at a load
+of 1.06 to 1.32: the gather write (phase 8) against the three writes `http`'s chunked
+`write_borrowed` made before it.
+
+| Benchmark | ns/op |
+|---|---|
+| 16 KiB borrowed HTTP chunk over loopback TCP, three writes | 20117 to 21069 |
+| 16 KiB borrowed HTTP chunk over loopback TCP, one gather write | 11311 to 11463 |
