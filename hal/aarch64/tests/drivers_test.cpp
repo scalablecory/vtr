@@ -97,6 +97,10 @@ TEST_CASE("aarch64 page tables: changing part of a block splits it and keeps the
   CHECK_EQ(m.lookup(GiB)->level, 2u);
   CHECK_EQ(m.lookup(GiB + 100 * MiB)->level, 2u);
   CHECK(m.lookup(2 * GiB - 4096)->attrs == (mapping{memory::normal, true, false}));
+  // The split keeps each address mapped to itself (M3 review M3A-7).
+  for (const std::uint64_t a : {GiB, GiB + 2 * MiB + 8, text - 4096 + 12, text + 4096 + 5,
+                                text_end + 4096, GiB + 100 * MiB + 77, 2 * GiB - 1})
+    CHECK_EQ(m.translate(a).value_or(0), a);
   // absent_or: device registers may go where nothing is mapped, never over RAM.
   CHECK(m.absent_or(0x09000000, 0x09001000, {memory::device, true, false}));
   CHECK(!m.absent_or(GiB, GiB + 4096, {memory::device, true, false}));
@@ -139,6 +143,13 @@ TEST_CASE("aarch64 page tables: a window maps elsewhere, leaves guards, and refu
   REQUIRE(m.map_window(window + 2 * MiB, window + 4 * MiB, GiB + 8 * MiB, rw));
   CHECK_EQ(m.lookup(window + 2 * MiB)->level, 2u);
   CHECK_EQ(m.translate(window + 3 * MiB).value_or(0), GiB + 9 * MiB);
+  // Unmapping a page inside that window block splits it onto the block's own target, not
+  // onto the identity (M3 review M3A-9).
+  REQUIRE(m.unmap(window + 3 * MiB, window + 3 * MiB + 4 * KiB));
+  CHECK(!m.lookup(window + 3 * MiB).has_value());
+  CHECK_EQ(m.translate(window + 2 * MiB + 12).value_or(0), GiB + 8 * MiB + 12);
+  CHECK_EQ(m.translate(window + 3 * MiB + 4 * KiB).value_or(0), GiB + 9 * MiB + 4 * KiB);
+  CHECK_EQ(m.translate(window + 4 * MiB - 1).value_or(0), GiB + 10 * MiB - 1);
   // A whole 2 MiB of the window onto a target that is not 2 MiB aligned: pages, each to
   // its own page of the target.
   REQUIRE(m.map_window(window + 6 * MiB, window + 8 * MiB, GiB + 10 * MiB + 4 * KiB, rw));

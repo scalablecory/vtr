@@ -51,6 +51,10 @@ struct board {
   unsigned line_irq_base = 0;     // interrupt line L is external interrupt base + L
   unsigned line_count = 0;        // at most exec::interrupt_source::max_lines
   std::uintptr_t stack_limit = 0; // the main stack's lowest address (MSPLIM)
+  // The time base's first count: it passes zero after this many ticks, then every 2^32.
+  // Below the maximum the clock starts late (at 2^32 - 1 - first ticks), so a board can
+  // put the first pass through zero, and its interrupt, inside every run.
+  std::uint32_t time_base_first = 0xffffffffu;
 };
 
 // With interrupts masked, once: the console, the timers and their interrupts, the

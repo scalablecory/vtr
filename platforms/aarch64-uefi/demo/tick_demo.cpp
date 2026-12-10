@@ -57,6 +57,15 @@ int vtr::platform::app_main() noexcept {
   platform::interrupt_lines lines;
   lines.set_sink(&irq);
   platform::idle_source idle;
+  // A line raised just before the loop sleeps (its interrupt already taken): the wait
+  // must return at once, not at its deadline 2 s away (M3 review M3A-7, the lost wakeup).
+  irq.raise(5);
+  const auto before = clock.now();
+  idle.wait(before + time::seconds(2));
+  const auto idle_took = clock.now() - before;
+  (void)irq.poll(); // latches line 5, which nothing waits on
+  platform::print("idle wait with a line pending: %lld ms\n",
+                  static_cast<long long>(idle_took.ns / 1'000'000));
   const auto start = clock.now();
   exec::run(ex, app(ex, irq), idle, irq);
   const auto elapsed = clock.now() - start;
@@ -65,8 +74,8 @@ int vtr::platform::app_main() noexcept {
                   static_cast<unsigned long long>(ex.stats().idle_waits));
   // The emulator (TCG) runs the guest slower than real time between timer interrupts, so
   // the upper bound is looser than x86_64-uefi's.
-  return entropy_ok && irq_got == 10 && elapsed >= time::milliseconds(500) &&
-                 elapsed < time::milliseconds(1500)
+  return entropy_ok && irq_got == 10 && idle_took < time::milliseconds(100) &&
+                 elapsed >= time::milliseconds(500) && elapsed < time::milliseconds(1500)
              ? 0
              : 1;
 }

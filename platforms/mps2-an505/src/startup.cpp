@@ -87,6 +87,9 @@ namespace {
   b.line_irq_base = line_base;
   b.line_count = line_count;
   b.stack_limit = reinterpret_cast<std::uintptr_t>(__stack_bottom);
+  // The first pass through zero a quarter second in, inside every run: a run then crosses
+  // a wrap of the 32-bit counter, which otherwise comes every 214 s (M3 review M3A-7).
+  b.time_base_first = sysclk_hz / 4;
   cm::setup(b);
   // Static constructors run after setup, so one that panics is reported.
   for (auto* f = __init_array_start; f < __init_array_end; ++f)

@@ -22,6 +22,10 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
   vtr_qemu_test(NAME a64_dma_qemu IMAGE a64_dma_demo TIMEOUT 60
     EXPECT "dma: maintenance over 4143 bytes, data intact" "dma: window refused 1; pci windows 2"
            "dma demo ok")
+  # M3 review M3A-7: interrupts keep the interrupted code's vector and FP state.
+  vtr_uefi_image(NAME a64_simd_demo SOURCES demo/simd_demo.cpp DEPS aarch64-uefi)
+  vtr_qemu_test(NAME a64_simd_qemu IMAGE a64_simd_demo TIMEOUT 60
+    EXPECT "simd: 3 interrupts taken, vector registers kept" "simd demo ok")
   vtr_uefi_image(NAME a64_tick_demo SOURCES demo/tick_demo.cpp DEPS aarch64-uefi)
   vtr_qemu_test(NAME a64_tick_demo_qemu IMAGE a64_tick_demo TIMEOUT 60
     EXPECT "tick fast 5 at" "tick slow 2 at" "ticks done in" "boot: firmware"

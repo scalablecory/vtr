@@ -80,7 +80,16 @@
         the walk-split half is with M3A-7), M3A-10 (`gic::take_pending` counts foreign
         SPIs: "take_pending sorts timer, own lines and foreign SPIs"), M3A-11 (`get` refused
         on a read-clear register, `regs_refused_9`; GICC_IAR is `rc`, the CMSDK timer's
-        INTSTATUS `w1c`).
+        INTSTATUS `w1c`). M3A-7 done 2026-12-10: the idle wait with a line pending
+        returns at once (`tick_demo_qemu`, `a64_tick_demo_qemu`, `cm_constrained_qemu`;
+        each platform's mutation killed); `a64_simd_qemu` keeps v0-v31, FPCR and FPSR
+        across three interrupts (entry now resets FPCR and FPSR for handlers, so their
+        restore is required; deleting a vector register's restore stays undetectable
+        while no handler uses one); the page-table split keeps each block's output
+        address ("splits it and keeps the rest" checks `translate`, and a window block
+        split keeps its target: M3A-9's second half); the Cortex-M time base now first
+        passes zero 0.25 s in, so every `cm_constrained_qemu` run takes a wrap; the
+        devicetree name terminator ("malformed blobs are refused").
       - Time and numerics (`plan/reviews/2026-12-09-m3-time.md`): M3T-4 a receiver that
         labels every edge a second late gets one accepted after ~1.1e4 s; M3T-5 the
         flicker-PM EDF untested and up to 2x from SP 1065 at large m; M3T-6 to M3T-9 the

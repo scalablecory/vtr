@@ -222,14 +222,15 @@ private:
           return false;
         d = reinterpret_cast<std::uint64_t>(n) | pte::valid | pte::table_or_page;
       } else if (!(d & pte::table_or_page)) {
-        // A block: split it into the next level with the same attributes.
+        // A block: split it into the next level with the same attributes and output
+        // addresses (the block's own, which a window's block does not share with `lo`).
         std::uint64_t* n = new_table();
         if (!n)
           return false;
         const mapping old = decode(d);
-        const std::uint64_t sub = block_size(level + 1);
+        const std::uint64_t sub = block_size(level + 1), out = d & pte::addr_mask;
         for (unsigned k = 0; k < 512; ++k)
-          n[k] = encode(lo + std::uint64_t{k} * sub, old, level + 1);
+          n[k] = encode(out + std::uint64_t{k} * sub, old, level + 1);
         d = reinterpret_cast<std::uint64_t>(n) | pte::valid | pte::table_or_page;
       }
       if (!walk(reinterpret_cast<std::uint64_t*>(d & pte::addr_mask), level + 1, lo, s, e, m,

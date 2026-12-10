@@ -51,7 +51,8 @@ allocates.
 Code runs on SP_EL0: `main_stack_bytes` (256 KiB) in `.bss` with an unmapped guard page
 below it. Exceptions run on SP_EL1 (16 KiB), so an overflow into the guard is reported as
 `vtr: stack overflow (main stack, 256 KiB)`. Exception entry saves the general, SIMD and
-floating-point registers, so handlers are ordinary code (no `-mgeneral-regs-only`). A
+floating-point registers and gives the handler the default FPCR, so handlers are ordinary
+code (no `-mgeneral-regs-only`; `a64_simd_qemu`). A
 synchronous exception prints its kind (null pointer dereference, write to a read-only
 page, execution of a no-execute page, stack overflow, undefined instruction), the
 syndrome and the registers, then panics.

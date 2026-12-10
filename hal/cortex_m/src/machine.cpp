@@ -65,7 +65,7 @@ void setup(const board& b) noexcept {
   time_base = new (base_storage) timer_type(regs::mmio_bus<>(b.time_base));
   deadline = new (deadline_storage) timer_type(regs::mmio_bus<>(b.deadline));
   deadline->stop();
-  time_base->start(0xffffffffu, 0xffffffffu, true);
+  time_base->start(b.time_base_first, 0xffffffffu, true);
   enable_irq(b.time_base_irq);
   enable_irq(b.deadline_irq);
   for (unsigned l = 0; l < b.line_count; ++l)

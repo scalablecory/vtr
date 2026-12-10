@@ -71,6 +71,8 @@ vtr_a64_entry:
   mrs x2, fpcr
   mrs x3, fpsr
   stp x2, x3, [sp, #288]
+  msr fpcr, xzr               // handlers run in the default mode (round to nearest, no
+  msr fpsr, xzr               // flush to zero) whatever the interrupted code had set
   add x2, sp, #304
   stp q0, q1, [x2, #0]
   stp q2, q3, [x2, #32]

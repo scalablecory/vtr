@@ -91,6 +91,15 @@ int vtr::platform::app_main() noexcept {
   platform::interrupt_lines lines;
   lines.set_sink(&irq);
   platform::idle_source idle;
+  // A line raised just before the loop sleeps (its interrupt already taken): the wait
+  // must return at once, not at its deadline 2 s away (M3 review M3A-7, the lost wakeup).
+  irq.raise(5);
+  const auto before = clock.now();
+  idle.wait(before + time::seconds(2));
+  const auto idle_took = clock.now() - before;
+  (void)irq.poll(); // latches line 5, which nothing waits on
+  platform::print("idle wait with a line pending: %lld ms\n",
+                  static_cast<long long>(idle_took.ns / 1'000'000));
   const auto start = clock.now();
   exec::run(ex, app(ex, irq), idle, irq);
   const auto elapsed = clock.now() - start;
@@ -105,8 +114,9 @@ int vtr::platform::app_main() noexcept {
                   static_cast<unsigned>(f.allocations), static_cast<unsigned>(f.in_use),
                   static_cast<unsigned>(f.largest), static_cast<unsigned>(f.fallbacks));
   // TCG runs the guest slower than real time between timer interrupts: a loose upper bound.
-  const bool ok = irq_got == 10 && ticks_seen == 7 && f.in_use == 0 && irqs.device == 10 &&
-                  elapsed >= time::milliseconds(500) && elapsed < time::milliseconds(3000);
+  const bool ok = idle_took < time::milliseconds(100) && irq_got == 10 && ticks_seen == 7 &&
+                  f.in_use == 0 && irqs.device == 10 && elapsed >= time::milliseconds(500) &&
+                  elapsed < time::milliseconds(3000);
   platform::print("constrained demo %s\n", ok ? "ok" : "FAILED");
   return ok ? 0 : 1;
 }

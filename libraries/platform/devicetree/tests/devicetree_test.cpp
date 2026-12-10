@@ -182,6 +182,17 @@ TEST_CASE("devicetree: malformed blobs are refused with their reason") {
     CHECK(parse(t.finish()).error() == dt::error::bad_name);
   }
   {
+    // A property name inside the strings block with no terminator before its end (M3
+    // review M3A-7): the strings block is the blob's tail, so its last NUL is the last byte.
+    builder t;
+    t.begin("").prop_cells("ab", {1}).end();
+    auto v = t.finish();
+    REQUIRE(parse(v).has_value());
+    REQUIRE(v.back() == std::byte{0});
+    v.back() = std::byte{'c'};
+    CHECK(parse(v).error() == dt::error::bad_name);
+  }
+  {
     // A node name with no terminator before the end of the block.
     std::vector<std::byte> v = good;
     builder t;
