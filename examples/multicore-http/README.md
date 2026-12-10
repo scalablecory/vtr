@@ -18,6 +18,20 @@ Teardown order: a doorbell is closed only once no one can ring it. A producer ri
 its push, so its consumer can drain the message and stop before the ring; a latch counts
 the senders out before any core closes its doorbell. TSan found the race this closes.
 
+The per-core protocol (messages, `send`, the pump, `core_main`, the server state) and the
+self test's load are `multicore_app.hpp`'s, generic over the doorbell, listener,
+connector and group. `sim.cpp` (ctest `multicore_http_sim`, label `sim`) is the simulated
+twin: one executor per core, all driven in one thread with the simulator, each core
+serving on its own native-stack host (standing in for `SO_REUSEPORT`). A doorbell there
+posts the waiting pump to its own core's executor. It checks that every core serves,
+that the stops and final counts travel by message and add up, and that the doorbells
+ring. It runs on a clean link and over four seeds of loss, duplication and reordering,
+with doorbell waits that fail (backed off and counted), and with a single core.
+Mutations: a sender that never rings, and core 0 stopping before every count is in,
+each fail a test. What the twin cannot cover is a push landing between `prepare_sleep`
+and the second drain (one thread runs nothing between them): that lost-wakeup race is
+covered by the hosted self test and the TSan build.
+
 ```sh
 multicore_http               # serve on an ephemeral port until killed
 multicore_http --self-test   # 4 cores; 4 client threads send 400 requests over 40 connections

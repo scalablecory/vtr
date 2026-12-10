@@ -179,12 +179,17 @@ From the 2026-12-09 review (`plan/reviews/2026-12-09-s4-s6.md`; ids are its find
       CHANGELOGs and the plan cite the decision without repeating its status. The rule
       is in `plan/rules.md`; the one README repeating a (stale) status fixed; every
       record's status agrees with the index (checked 2026-12-09).
-- [ ] Simulated twins (C-I1) for `sntp-tool`, `reverse-proxy`, `hosted-http-client` and
+- [x] Simulated twins (C-I1) for `sntp-tool`, `reverse-proxy`, `hosted-http-client` and
       `multicore-http`, and cross-component tests in the simulator (C-I2): the HTTP
       client against the server over the native stack with loss and reordering; the
       reverse proxy over the native stack (smuggling and splitting regressions end to
       end); NTP client and server over the native stack with delay asymmetry and a server
-      stepping backwards.
+      stepping backwards. Done: `sntp_sim`, `hosted_http_client_sim`, `reverse_proxy_sim`,
+      `multicore_http_sim` (label `sim`), each running the tool's own composition from a
+      shared header. The NTP twin found a hazard: clients sharing a seed share nonces, so
+      each query now takes its own key, and the ntp README records it. The multicore twin
+      cannot reach the lost-wakeup race between `prepare_sleep` and the second drain (one
+      thread); the hosted self test and TSan cover it.
 - [x] `m1_sim_exhausted` under ASan takes 695 s of its 900 s timeout (L5.16): split it per
       resource or shorten its runs. Split: `m1_sim_exhausted_<resource>`, eleven tests of
       300 s timeout each.

@@ -22,7 +22,8 @@ update the date here, all in the same commit. When a phase is done, its file mov
 `plan/done/`.
 
 Last updated: 2026-12-09 (phase 8: typed addresses and DMA domains, decision 0039; the
-M2 server rerun; stability EDF and telemetry; GPSDO feed-forward; see `plan/history.md`).
+M2 server rerun; stability EDF and telemetry; GPSDO feed-forward; simulated twins of
+the four phase-7 tools; see `plan/history.md`).
 
 ## Status
 

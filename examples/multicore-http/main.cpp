@@ -14,7 +14,10 @@
 // Stop is a message too: a cancel_source belongs to one core, so no other thread may touch
 // it. Each core then sends core 0 its final count and stops; core 0 stops once it has them
 // all. The single-core profile links none of this (sync/rings.hpp and the doorbell are
-// included here only; the M1 footprint gates forbid them).
+// included here only; the M1 footprint gates forbid them). The per-core protocol and the
+// load are multicore_app.hpp's, which the simulated twin (sim.cpp) runs too.
+#include "multicore_app.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -22,54 +25,24 @@
 #include <cstring>
 #include <latch>
 #include <memory>
-#include <string>
 #include <thread>
 #include <vector>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
-#include <vtr/http/client.hpp>
-#include <vtr/http/server.hpp>
-#include <vtr/sync/rings.hpp>
 #include <vtr/topology/linux.hpp>
 #include <vtr/uring/doorbell.hpp>
 #include <vtr/uring/net.hpp>
 
 using namespace vtr;
+using multicore_app::message;
 
 namespace {
 
-struct message {
-  enum kind : std::uint8_t { stop, count } what = stop;
-  std::uint16_t from = 0;
-  std::uint64_t requests = 0;
-};
-
-struct hello {
-  std::uint64_t* served;
-  void operator()(const http::request&, http::response& rs) {
-    ++*served;
-    rs.write("hello from a core\n");
-  }
-};
-
 // One core's state. Created on its own thread (the ring is single-issuer).
-struct core {
-  std::uint16_t index = 0;
+struct core : multicore_app::core<uring::doorbell> {
   unsigned cpu = 0;
   bool pinned = false;
-  // Cross-core: written by other cores.
-  sync::mpsc_ring<message, 64> inbox;
-  sync::wake_flag<> flag;
-  uring::doorbell bell; // opened on the core's thread; ring() from anywhere
-  std::atomic<bool> bell_ready{false};
-  // Core-local. Not padded away from the cross-core fields: other cores write those only
-  // when they send a message, and a line of its own for `served` and `rings_sent` measured
-  // no difference (282,000 against 283,000 req/s at 2 executors, 2026-12-09, README).
-  std::uint64_t served = 0;
-  std::uint64_t totals = 0;                 // core 0: the counts received, its own included
-  unsigned finals = 0;                      // core 0: final counts received
-  std::uint64_t bell_failures = 0;          // doorbell waits that failed (backed off)
-  std::atomic<std::uint64_t> rings_sent{0}; // doorbell rings aimed at this core
+  std::atomic<bool> bell_ready{false}; // the doorbell is open: ring() may be called
 };
 
 struct group {
@@ -85,62 +58,9 @@ struct group {
   std::atomic<std::uint64_t> total{0}; // set by core 0 when it has every final count
   explicit group(std::size_t n)
       : ready(static_cast<std::ptrdiff_t>(n)), done_sending(static_cast<std::ptrdiff_t>(n + 1)) {}
+  static void inbox_full() noexcept { std::this_thread::yield(); }
+  void sent_last() noexcept { done_sending.count_down(); }
 };
-
-// Sends `m` to core `to` from any thread: into its inbox, ringing it if it sleeps. The inbox
-// is bounded; a full one is retried after a yield (these messages are few: stop and counts).
-void send(group& g, std::size_t to, message m) {
-  core& c = *g.cores[to];
-  while (!c.inbox.try_push(m))
-    std::this_thread::yield();
-  if (c.flag.should_ring()) {
-    c.rings_sent.fetch_add(1, std::memory_order_relaxed);
-    c.bell.ring();
-  }
-}
-
-// The core's message loop: drain, or announce sleep, look again, and wait for the doorbell.
-// Returns when the core is to stop (and, on core 0, when every core's final count is in).
-task<void> pump(group& g, core& c, exec::executor& ex, io::cancel_source& local_stop) {
-  bool stopping = false;
-  for (;;) {
-    auto take = [&](message&& m) noexcept {
-      if (m.what == message::stop) {
-        stopping = true;
-      } else {
-        c.totals += m.requests;
-        ++c.finals;
-      }
-    };
-    std::size_t n = c.inbox.drain(take);
-    if (stopping && c.index != 0) {
-      local_stop.request_cancel();
-      co_return;
-    }
-    if (stopping && c.index == 0 && c.finals == g.cores.size() - 1) {
-      g.total.store(c.totals + c.served, std::memory_order_release);
-      local_stop.request_cancel();
-      co_return;
-    }
-    if (n)
-      continue;
-    c.flag.prepare_sleep();
-    if (c.inbox.drain(take) == 0) {
-      // A wait that fails at once (the ring's slot table full, say) must not turn this
-      // loop into a spin that starves the core: back off 1 ms (the flag stays "sleeping",
-      // so producers still ring, and the next wait takes those rings); a backoff that
-      // cannot be timed (the timer heap full) yields instead, so the core's connections
-      // run and can release what was exhausted. Both are counted.
-      auto w = co_await c.bell.wait();
-      if (!w.status && w.status.error() != io::error::canceled) {
-        ++c.bell_failures;
-        if (!co_await ex.sleep_for(time::milliseconds(1)))
-          co_await ex.yield();
-      }
-    }
-    c.flag.awake();
-  }
-}
 
 // Connections a core serves at once; one more is answered 503 and closed. Each holds a
 // connection buffer and, while it answers, a response buffer, so the pools match it (a
@@ -153,28 +73,7 @@ task<void> pump(group& g, core& c, exec::executor& ex, io::cancel_source& local_
 constexpr unsigned connections_per_core = 320;
 constexpr std::size_t ring_ops = 512, executor_timers = 512;
 static_assert(connections_per_core + 8 <= ring_ops && connections_per_core + 8 <= executor_timers);
-
-// The core's server state, in run_core's frame: it outlives the drain of its connections.
-struct core_server {
-  fixed_buffer_pool<16384, connections_per_core> conn_pool;
-  fixed_buffer_pool<4096, connections_per_core> resp_pool;
-  hello h;
-  http::server_config cfg;
-  http::server_stats stats;
-  io::cancel_source stop;
-};
-
-task<void> core_main(group& g, core& c, exec::executor& ex, uring::tcp_listener& l,
-                     core_server& s) {
-  ex.spawn(http::serve(l, ex, ex, s.conn_pool, s.resp_pool, s.h, s.cfg, s.stats,
-                       connections_per_core, s.stop.token()));
-  co_await pump(g, c, ex, s.stop);
-  // Its final count to core 0 (core 0 has its own). Connections end on the stop and are
-  // drained by run_core.
-  if (c.index != 0)
-    send(g, 0, {message::count, c.index, c.served});
-  g.done_sending.count_down();
-}
+using core_server = multicore_app::core_server<connections_per_core>;
 
 void run_core(group& g, core& c) {
   c.pinned = topology::linux_sysfs::pin_this_thread(c.cpu);
@@ -203,7 +102,7 @@ void run_core(group& g, core& c) {
   g.ready.count_down();
   auto s = std::make_unique<core_server>();
   s->h.served = &c.served;
-  exec::run(ex, core_main(g, c, ex, *l, *s), ring);
+  exec::run(ex, multicore_app::core_main(g, c, ex, *l, *s), ring);
   exec::drain(ex, ring);
   // No one can ring this core once every sender is done; then its doorbell closes here, on
   // its own thread, before its ring goes.
@@ -211,41 +110,12 @@ void run_core(group& g, core& c) {
   c.bell = {};
 }
 
-// --- the self test's client, on the main thread ---------------------------------------------
-
-using client_t = http::client<uring::tcp_stream, exec::executor>;
-
-task<void> load(std::uint16_t port, uring::ring& ring, exec::executor& ex, int connections,
-                int per_connection, int* ok) {
-  fixed_buffer_pool<16384, 4> pool; // this client thread's (the frame outlives every use)
-  http::client_config cfg;
-  http::client_stats stats;
-  for (int i = 0; i < connections; ++i) {
-    auto s = co_await uring::connect(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), port});
-    if (!s)
-      co_return;
-    client_t c(*s, ex, pool, cfg, stats);
-    for (int k = 0; k < per_connection; ++k) {
-      if (!c.begin("GET", "/", "localhost") || !co_await c.finish())
-        co_return;
-      auto h = co_await c.receive();
-      if (!h || (*h)->status != 200)
-        co_return;
-      std::string body;
-      for (;;) {
-        auto p = co_await c.read();
-        if (!p)
-          co_return;
-        if (p->empty())
-          break;
-        body.append(reinterpret_cast<const char*>(p->data()), p->size());
-      }
-      if (body == "hello from a core\n")
-        ++*ok;
-    }
-    s->close();
-  }
-}
+// The self test's client connects on its own thread's ring.
+struct uring_connector {
+  using stream_type = uring::tcp_stream;
+  uring::ring* ring;
+  auto operator()(io::ipv4_endpoint to) const { return uring::connect(*ring, to); }
+};
 
 } // namespace
 
@@ -313,7 +183,11 @@ int main(int argc, char** argv) {
         uring::monotonic_clock clock;
         exec::fixed_executor<16> ex{time::clock_ref(clock)};
         int mine = 0;
-        exec::run(ex, load(port, ring, ex, 10, 10, &mine), ring);
+        exec::run(ex,
+                  multicore_app::load(uring_connector{&ring}, ex,
+                                      {io::ipv4_address::from_octets(127, 0, 0, 1), port}, 10, 10,
+                                      &mine),
+                  ring);
         exec::drain(ex, ring);
         answered += mine;
       });
@@ -322,7 +196,7 @@ int main(int argc, char** argv) {
     const int ok = answered.load();
     // Stop every core by message; core 0 last, so the others' final counts reach it.
     for (std::size_t i = g.cores.size(); i-- > 0;)
-      send(g, i, {message::stop, 0, 0});
+      multicore_app::send(g, i, {message::stop, 0, 0});
     g.done_sending.count_down();
     for (auto& t : threads)
       t.join();
