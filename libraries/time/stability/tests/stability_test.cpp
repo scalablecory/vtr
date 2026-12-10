@@ -441,6 +441,19 @@ TEST_CASE("stability: errors for empty input, bad factors and short histories") 
   CHECK(mtotvar(few, 2, 1).error() == error::too_few_samples);
   CHECK(theo1(few, 3, 1).error() == error::invalid_m);
   CHECK(totvar(few, 0, 1).error() == error::invalid_m);
+  // Review M3T-3: 2m and 3m wrapped for huge m, so the size check passed and the sums
+  // read far outside the record.
+  const std::vector<std::int64_t> eight(8, 1);
+  constexpr std::uint64_t wraps3 = 0x5555555555555556;     // 3m = 2 (mod 2^64)
+  constexpr std::uint64_t wraps2 = std::uint64_t{1} << 63; // 2m = 0
+  const auto refused = [](const auto& r) {
+    return !r.has_value() && r.error() == error::too_few_samples;
+  };
+  CHECK(refused(avar(eight, wraps2, 1)));
+  CHECK(refused(hvar(eight, wraps3, 1)));
+  CHECK(refused(mtotvar(eight, wraps3, 1)));
+  CHECK(refused(ttotvar(eight, wraps3)));
+  CHECK(refused(htotvar(eight, wraps3, 1)));
 }
 
 TEST_CASE("stability: ratio conversions to double and to fixed point") {

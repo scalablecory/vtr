@@ -352,7 +352,10 @@ constexpr double log1pmx_small(double t) noexcept {
 // which loses about |a log x| ulps when a is large.
 constexpr double gamma_prefix(double a, double x) noexcept {
   const double t = (x - a) / a;
-  const double e = fabs(t) <= 0.5 ? a * log1pmx_small(t) : a * log(x / a) - (x - a);
+  // When x / a overflows (a tiny, x huge), log x - log a is still finite (review M3T-2).
+  const double q = x / a;
+  const double lq = q == inf ? log(x) - log(a) : log(q);
+  const double e = fabs(t) <= 0.5 ? a * log1pmx_small(t) : a * lq - (x - a);
   return exp(e) * sqrt(a / (2.0 * pi)) * exp(-stirling_error(a));
 }
 // P(a, x) by its power series; converges fast for x < a + 1.

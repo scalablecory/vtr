@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- M3 review: the incomplete gamma prefix takes log x - log a when x / a overflows, so
+  `gamma_p` and `gamma_q` stay in [0, 1] (M3T-2; a subnormal a still gives NaN, carried).
 - Experimental: freestanding sqrt (correctly rounded), exp, expm1, log, log1p, lgamma,
   incomplete gamma, normal and chi-squared distributions and quantiles (decision 0032,
   proposed).

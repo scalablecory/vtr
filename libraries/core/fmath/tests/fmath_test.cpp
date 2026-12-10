@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <utility>
 #include <vtr/fmath/fmath.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -191,6 +192,16 @@ TEST_CASE("fmath: incomplete gamma for large a, and NaN past its range") {
   const double qa = vtr::fmath::gamma_q(1e13, 1e13 + 2 * std::sqrt(1e13));
   CHECK(std::fabs(qa - 0.0227501319) < 1e-7);
   CHECK(vtr::fmath::log1p(vtr::fmath::inf) == vtr::fmath::inf); // review NM-7
+}
+
+// Review M3T-2: with a tiny and x huge, x / a overflowed and the prefix x^a e^-x / Gamma(a)
+// came out inf, so Q was inf and P -inf. The prefix is about a e^-x there: 0.
+TEST_CASE("fmath: incomplete gamma stays a probability when x / a overflows") {
+  for (const auto& [a, x] : {std::pair{1e-10, 1e300}, std::pair{1e-300, 1e10}}) {
+    CHECK_EQ(vtr::fmath::gamma_q(a, x), 0.0);
+    CHECK_EQ(vtr::fmath::gamma_p(a, x), 1.0);
+  }
+  CHECK_EQ(vtr::fmath::chi2_sf(1e300, 2e-10), 0.0);
 }
 
 TEST_CASE("fmath: chi-squared quantiles invert the CDF and match closed forms") {

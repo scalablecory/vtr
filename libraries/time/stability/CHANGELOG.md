@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- M3 review: `avar`, `hvar`, `mtotvar`, `ttotvar` and `htotvar` refuse an m larger than
+  the record before forming 2m or 3m, which wrapped for huge m (M3T-3).
 - Phase 8: `edf_greenhall` (Greenhall and Riley 2003) for overlapping AVAR, MVAR/TVAR
   and HVAR, all power-law noises, exact for point-sampled phase; `totvar_bias` (SP 1065's
   factors, checked against simulation; no MTOT factor, since the recalled constants

@@ -116,7 +116,8 @@ constexpr result<ratio<Acc + 128>> avar(std::span<const std::int64_t> x, std::ui
                                         std::uint64_t tau0) noexcept {
   if (m == 0)
     return std::unexpected(error::invalid_m);
-  if (x.size() < 2 * m + 1)
+  // m > size first: 2m and 3m then cannot wrap (review M3T-3).
+  if (m > x.size() || x.size() < 2 * m + 1)
     return std::unexpected(error::too_few_samples);
   detail::sum_of_squares<Acc> s;
   using T = wide::Int<128>;
@@ -130,7 +131,7 @@ constexpr result<ratio<Acc + 128>> hvar(std::span<const std::int64_t> x, std::ui
                                         std::uint64_t tau0) noexcept {
   if (m == 0)
     return std::unexpected(error::invalid_m);
-  if (x.size() < 3 * m + 1)
+  if (m > x.size() || x.size() < 3 * m + 1)
     return std::unexpected(error::too_few_samples);
   detail::sum_of_squares<Acc> s;
   using T = wide::Int<128>;
@@ -169,7 +170,7 @@ constexpr result<ratio<Acc + 128>> mtotvar(std::span<const std::int64_t> x, std:
                                            std::uint64_t tau0) noexcept {
   if (m == 0)
     return std::unexpected(error::invalid_m);
-  if (x.size() < 3 * m)
+  if (m > x.size() || x.size() < 3 * m)
     return std::unexpected(error::too_few_samples);
   detail::sum_of_squares<Acc> s;
   detail::modified_total_sum([&](std::uint64_t k) { return wide::Int<256>(x[k]); }, x.size(), m, s);
@@ -185,7 +186,7 @@ constexpr result<ratio<Acc + 128>> ttotvar(std::span<const std::int64_t> x,
                                            std::uint64_t m) noexcept {
   if (m == 0)
     return std::unexpected(error::invalid_m);
-  if (x.size() < 3 * m)
+  if (m > x.size() || x.size() < 3 * m)
     return std::unexpected(error::too_few_samples);
   detail::sum_of_squares<Acc> s;
   detail::modified_total_sum([&](std::uint64_t k) { return wide::Int<256>(x[k]); }, x.size(), m, s);
@@ -201,7 +202,7 @@ constexpr result<ratio<Acc + 128>> htotvar(std::span<const std::int64_t> x, std:
     return std::unexpected(error::invalid_m);
   if (m == 1)
     return hvar<Acc>(x, 1, tau0);
-  if (x.size() < 3 * m + 1)
+  if (m > x.size() || x.size() < 3 * m + 1)
     return std::unexpected(error::too_few_samples);
   detail::sum_of_squares<Acc> s;
   // y[k] tau0 = x[k+1] - x[k]; the tau0 goes into the denominator.
