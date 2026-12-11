@@ -1,0 +1,7 @@
+b~HTTP/1.1 200 OK
+Content-Length: 5
+
+dropsHTTP/1.1 200 OK
+Connection: close
+
+until the end

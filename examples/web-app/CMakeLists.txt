@@ -44,7 +44,7 @@ if(VTR_FREESTANDING)
       --forbid "frame_deallocate" --forbid "default_pool::deallocate[(]void"
       --forbid "format_http_date" --forbid "response_stream" --forbid "body_reader"
       --forbid "serve_bulk" --forbid "bulk_session"
-      --forbid "spsc_ring" --forbid "mpsc_ring" --forbid "wake_flag"
+      --forbid "spsc_ring" --forbid "mpsc_ring" --forbid "wake_flag" --forbid "pipelined_client"
       --require "vtr::virtio::" --require "vtr::net::stack" --require "vtr::platform::"
       --require "stack::on_tcp" ${m1_forbid_ipv6})
     add_test(NAME m1_footprint_uefi_test COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
@@ -121,6 +121,7 @@ else()
       $<TARGET_FILE:web_app_linux> --forbid "vtr::net::" --forbid "vtr::tcp::" --forbid "vtr::ip::"
       --forbid "vtr::ethernet::" --forbid "vtr::dhcp::" --forbid "vtr::virtio::" --forbid "vtr::platform::"
       --forbid "spsc_ring" --forbid "mpsc_ring" --forbid "wake_flag" --forbid "uring::doorbell"
+      --forbid "pipelined_client" --forbid "scripted_stream"
       --require "vtr::uring::" --require "vtr::mdns::" --require "vtr::http::")
     add_test(NAME m1_footprint_tap COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:web_app_tap> --forbid "vtr::virtio::" --forbid "vtr::platform::"

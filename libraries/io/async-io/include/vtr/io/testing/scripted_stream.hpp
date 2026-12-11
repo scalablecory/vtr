@@ -242,7 +242,7 @@ private:
         ops_[i].used = true;
         return static_cast<int>(i);
       }
-    VTR_ASSERT(!"scripted_stream: too many operations in flight");
+    vtr::panic("scripted_stream: too many operations in flight");
     return -1;
   }
   op* oldest_write() noexcept {

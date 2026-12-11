@@ -1,0 +1,10 @@
+B!HTTP/1.1 200 OK
+Content-Length: 2
+
+hiHTTP/1.1 200 OK
+Content-Length: 0
+
+HTTP/1.1 404 Not Found
+Content-Length: 3
+
+no!

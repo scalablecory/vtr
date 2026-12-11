@@ -46,7 +46,7 @@ struct env {
       if (!p)
         return;
     }
-    VTR_ASSERT(!"settle: no quiescence (a spin?)");
+    vtr::panic("settle: no quiescence (a spin?)");
   }
   // Runs until `done`, advancing virtual time to the next timer when idle, within `limit`.
   template <class S, class Done>
