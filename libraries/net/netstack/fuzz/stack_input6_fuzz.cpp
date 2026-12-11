@@ -177,11 +177,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   static std::vector<std::byte> mem(net::sized_stack<limits>::tcp_memory_needed(4096, 4096));
   wire w;
   {
-    net::sized_stack<limits> st(cfg, time::clock_ref(clock), tx, mem);
+    net::sized_stack<limits> st(
+        cfg, net::ipv6_config{.stable_secret = random::key{3, 4}, .reassembly = reasm},
+        time::clock_ref(clock), tx, mem);
     io::packet_capabilities caps;
     caps.tx_checksum_offload = (in.u8() & 1) != 0;
     st.attach(&wire::transmit, &w, caps);
-    st.enable_reassembly(reasm);
     // DAD passes for the link-local address (nobody answers).
     for (int i = 0; i < 4; ++i) {
       clock.t = clock.t + time::seconds(1);

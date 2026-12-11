@@ -6,6 +6,7 @@
 #include <vtr/core/endian.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/io/testing/packet_contract.hpp>
+#include <vtr/io/testing/segmentation_contract.hpp>
 #include <vtr/ip/ipv6.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/virtio/net.hpp>
@@ -47,10 +48,12 @@ struct fixture {
   host_dma dma;
   fixed_buffer_pool<2048, rx_count> rx_pool;
   fixed_buffer_pool<2048, 64> pool;
+  fixed_buffer_pool<4096, 4> large; // the segmentation contract's frames
   driver drv;
   bool ok = false;
 
   driver& device() { return drv; }
+  lease large_buffer() { return large.try_acquire(); }
   task<void> inject(std::span<const std::byte> f) {
     dev.deliver(f);
     co_return;
@@ -194,6 +197,32 @@ TEST_CASE("virtio: contract: frames from the device are received unchanged") {
 }
 TEST_CASE("virtio: contract: a canceled receive returns its buffer; receiving goes on") {
   CHECK(contract_case("cancel_receive"));
+}
+
+// The shared segmentation contract (review P9R-3): the device model cuts what the driver
+// describes (HOST_TSO4/6), as the Linux TAP's kernel and the simulator's offload port do.
+namespace {
+bool segmentation_case(const char* name) {
+  fixture f;
+  if (!f.ok)
+    return false;
+  auto r = io::testing::run_segmentation_case(f, name);
+  if (!r.ok())
+    std::fprintf(stderr, "  case %s: %s (line %d)\n", r.suite_case, r.expr, r.line);
+  // Each sending case went through the device's segmentation; CWR the driver refuses.
+  const std::string_view n = name;
+  const unsigned want = n == "tso_capabilities" || n == "segmented_cwr" ? 0 : 1;
+  return r.ok() && f.dev.gso_frames == want;
+}
+} // namespace
+
+TEST_CASE("virtio: segmentation contract: every case") {
+  for (const char* name : io::testing::segmentation_case_names) {
+    const bool ok = segmentation_case(name);
+    if (!ok)
+      std::fprintf(stderr, "  segmentation case %s failed\n", name);
+    CHECK(ok);
+  }
 }
 
 namespace {
@@ -910,6 +939,40 @@ TEST_CASE("virtio: a mergeable part longer than its buffer drops the packet, nev
   receive_dropped(f, 0, 3);
 }
 
+// Review P9D-6: a mergeable packet whose first entry is refused leaves its other parts
+// in the used ring; read as packets, their frame bytes would be taken as headers.
+TEST_CASE("virtio: a mergeable packet whose first entry is refused drops its parts too") {
+  fixture f({}, 16);
+  REQUIRE(f.ok);
+  // 1514 bytes over three buffers of 600 (header included). Parts two and three each read,
+  // as a header, num_buffers 1 and flags DATA_VALID: as packets of their own they would
+  // be delivered, checksum vouched for.
+  f.dev.rx_buffer_limit = 600;
+  auto fr = patterned(1514, 9);
+  for (const std::size_t part : {std::size_t{600}, std::size_t{1200}}) {
+    const std::size_t at = part - virtio::net_hdr_size; // the part's first byte, in the frame
+    fr[at + virtio::net_hdr::flags] = std::byte{virtio::net_hdr::data_valid};
+    fr[at + virtio::net_hdr::num_buffers] = std::byte{1};
+    fr[at + virtio::net_hdr::num_buffers + 1] = std::byte{0};
+  }
+  f.dev.overlong_first_len = true; // the first entry's length is past its buffer
+  REQUIRE(f.dev.deliver(fr));
+  receive_dropped(f, 0, 1);
+  CHECK_EQ(f.drv.stats().rx_discarded, 2u);
+  // The same with a first entry whose id names no buffer (that buffer stays the device's).
+  f.dev.bad_first_id = true;
+  REQUIRE(f.dev.deliver(fr));
+  receive_dropped(f, 1, 1);
+  CHECK_EQ(f.drv.stats().rx_discarded, 4u);
+  // The next packet is read from its own first buffer.
+  REQUIRE(f.dev.deliver(fr));
+  io::completion<std::size_t> got{};
+  REQUIRE(f.run(receive_into(f.drv, f.pool.try_acquire(), &got)));
+  REQUIRE(got.status.has_value());
+  CHECK_EQ(*got.status, 1514u);
+  CHECK(std::memcmp(got.buffer.bytes().data(), fr.data(), fr.size()) == 0);
+}
+
 namespace {
 bool flagged(const sim_net_device& d, const char* what) {
   for (const char* v : d.violations)
@@ -1285,9 +1348,10 @@ using driver4 = virtio::net_device<sim_net_device, host_dma, 4>;
 alignas(64) std::byte mq_memory[driver4::memory_needed(32)];
 
 struct mq_fixture {
-  explicit mq_fixture(sim_net_device::options o) : dev(o) {
+  explicit mq_fixture(sim_net_device::options o, std::uint16_t max_pairs = 0) : dev(o) {
     virtio::net_config c;
     c.queue_size = 32; // 32 receive buffers per pair (MRG_RXBUF)
+    c.max_pairs = max_pairs;
     auto r = drv.init(dev, dma, mq_memory, pools[0], c);
     ok = r.has_value();
     error = r ? virtio::init_error{} : r.error();
@@ -1454,6 +1518,53 @@ TEST_CASE("virtio: a device with more pairs than the driver uses is driven by it
   CHECK_EQ(f.drv.pairs(), 4u);
   CHECK_EQ(f.dev.active_pairs, 4u);
   CHECK_EQ(f.dev.control_commands, 1u);
+}
+
+// Review P9D-1: with fewer cores than pairs, the pairs no core starts must not be enabled
+// at the device, or the host spreads flows onto queues that never get a buffer.
+TEST_CASE("virtio: max_pairs caps the pairs the device enables at the cores that start them") {
+  mq_fixture f(with_pairs(4), 2);
+  REQUIRE(f.ok);
+  CHECK_EQ(f.drv.pairs(), 2u);
+  CHECK_EQ(f.dev.active_pairs, 2u); // VQ_PAIRS_SET(2): the device spreads over two
+  CHECK_EQ(f.dev.control_commands, 1u);
+  for (std::uint16_t q = 0; q < 4; ++q)
+    CHECK(f.dev.enabled(q));
+  for (std::uint16_t q = 4; q < 8; ++q)
+    CHECK(!f.dev.enabled(q)); // pairs 2 and 3: never set up
+  CHECK(f.drv.queue(2).start(f.pools[2]).error() == virtio::init_error::bad_queue);
+  REQUIRE(f.drv.queue(1).start(f.pools[1]).has_value());
+  CHECK(!f.dev.deliver(frame(1), 2)); // the device does not use pair 2
+  // One pair asked for: MQ is not negotiated, no control queue, no command.
+  mq_fixture one(with_pairs(4), 1);
+  REQUIRE(one.ok);
+  CHECK_EQ(one.drv.pairs(), 1u);
+  CHECK_EQ(one.dev.control_commands, 0u);
+  CHECK_EQ(one.dev.driver_features & virtio::net_feature::mq, 0u);
+  // More than the device has: the device's count.
+  mq_fixture more(with_pairs(2), 3);
+  REQUIRE(more.ok);
+  CHECK_EQ(more.drv.pairs(), 2u);
+  CHECK_EQ(more.dev.active_pairs, 2u);
+}
+
+// Review P9D-2: the control queue is at 2 * max_virtqueue_pairs; from 0x8000 that has no
+// 16-bit index (it wrapped onto queue 0). Such a count, or one outside 1..0x8000, is not
+// taken: the device is driven without MQ.
+TEST_CASE("virtio: a max_virtqueue_pairs past 0x7fff, or 0, is driven as one pair without MQ") {
+  for (const std::uint16_t reported :
+       {std::uint16_t{0x8000}, std::uint16_t{0x8001}, std::uint16_t{0xffff}, std::uint16_t{0}}) {
+    auto o = with_pairs(4);
+    o.reported_pairs = reported;
+    mq_fixture f(o);
+    REQUIRE(f.ok);
+    CHECK_EQ(f.drv.pairs(), 1u);
+    CHECK_EQ(f.dev.driver_features & virtio::net_feature::mq, 0u);
+    CHECK_EQ(f.dev.control_commands, 0u);
+    for (std::uint16_t q = 2; q < 9; ++q)
+      CHECK(!f.dev.enabled(q));
+    CHECK(f.dev.deliver(frame(1), 0)); // pair 0 works
+  }
 }
 
 TEST_CASE("virtio: a refused pair count leaves one pair; an unanswered one fails init") {

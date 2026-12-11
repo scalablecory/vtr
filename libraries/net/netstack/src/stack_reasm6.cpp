@@ -41,23 +41,47 @@ void stack::v6_on_fragment(const ip::v6::parsed& pk, const ip::v6::chain& c) noe
     return;
   }
   // RFC 7112 5: the first fragment holds the whole header chain, the upper-layer header
-  // included.
+  // included. A chain cut short is reported as incomplete (code 3); any other fault of the
+  // chain as RFC 8200 4 says for it (its own code and pointer, or silence for an option of
+  // action 01), as it would be in the whole packet.
   if (f.offset == 0) {
+    // The fragmentable part's offset from the IPv6 header, and its first header's Next
+    // Header field (the fragment header's).
+    const auto base = static_cast<std::uint32_t>(f.at + ip::v6::fragment_header_size);
+    const auto field = static_cast<std::uint32_t>(ip::v6::header_size + f.at);
+    auto refuse = [&](std::uint8_t code, std::uint32_t pointer, bool report) {
+      drop();
+      ++st.parameter_problems;
+      if (report)
+        send_icmp6_error(icmp6::type::parameter_problem, code, pointer, pk,
+                         code == ip::v6::param::unrecognized_option);
+    };
+    if (f.next_header == ip::v6::next::hop_by_hop) { // only right after the IPv6 header (4.1)
+      refuse(ip::v6::param::unrecognized_next_header, field, true);
+      return;
+    }
     ip::v6::parsed inner;
     inner.h = pk.h;
     inner.h.next_header = f.next_header;
     inner.payload = data;
-    const auto ic = ip::v6::walk(inner, nullptr);
+    ip::v6::chain_error err;
+    const auto ic = ip::v6::walk(inner, &err);
+    if (!ic) {
+      if (err.truncated)
+        refuse(ip::v6::param::incomplete_chain, 0, true);
+      else // the inner walk's pointers are from a header just before `data`
+        refuse(err.code, err.pointer == 6 ? field : err.pointer + base, err.icmp);
+      return;
+    }
     std::size_t need = 0;
-    if (ic && ic->protocol == ip::v6::next::tcp)
+    if (ic->protocol == ip::v6::next::tcp)
       need = tcp::header_size;
-    else if (ic && ic->protocol == ip::v6::next::udp)
+    else if (ic->protocol == ip::v6::next::udp)
       need = udp::header_size;
-    else if (ic && ic->protocol == ip::v6::next::icmp6)
+    else if (ic->protocol == ip::v6::next::icmp6)
       need = 4;
-    if (!ic || ic->upper.size() < need) {
-      drop();
-      send_icmp6_error(icmp6::type::parameter_problem, ip::v6::param::incomplete_chain, 0, pk);
+    if (ic->upper.size() < need) {
+      refuse(ip::v6::param::incomplete_chain, 0, true);
       return;
     }
   }

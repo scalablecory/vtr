@@ -1,0 +1,442 @@
+// The BCM2835-family drivers against their register models (tests/models.hpp). Each
+// test also checks the model recorded no fault: the driver touched only registers the
+// block has, at their width, with the access they allow.
+#include "models.hpp"
+#include <array>
+#include <cstring>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr;
+using namespace vtr::bcm2835;
+namespace m = vtr::bcm2835::model;
+
+// --- interrupt controllers -----------------------------------------------------------------
+
+TEST_CASE("bcm2835 armctrl: init disables every line; enabled raised lines are pending") {
+  m::armctrl_model hw;
+  hw.enabled[0] = 0xff;
+  hw.enabled[1] = hw.enabled[2] = 0xffffffffu;
+  armctrl<m::bus> ic(hw.s.bus());
+  ic.init();
+  CHECK_EQ(hw.enabled[0], 0u);
+  CHECK_EQ(hw.enabled[1], 0u);
+  CHECK_EQ(hw.enabled[2], 0u);
+  hw.raw[1] = 1u << 1;  // system timer channel 1, GPU 1
+  hw.raw[2] = 1u << 25; // PL011, GPU 57
+  CHECK(!ic.next_pending());
+  REQUIRE(ic.enable(line(2, 25)));
+  CHECK(ic.next_pending() == line(2, 25));
+  REQUIRE(ic.enable(line(1, 1)));
+  CHECK(ic.next_pending() == line(1, 1)); // bank 1 before bank 2
+  hw.raw[0] = 1u << 1;                    // the mailbox, ARM basic 1
+  REQUIRE(ic.enable(line(0, 1)));
+  CHECK(ic.next_pending() == line(0, 1));
+  REQUIRE(ic.disable(line(0, 1)));
+  REQUIRE(ic.disable(line(1, 1)));
+  CHECK(ic.next_pending() == line(2, 25));
+  CHECK_EQ(hw.enabled[2], 1u << 25); // enabling one line left the others alone
+  // Bank 1 alone: found through basic bit 8, not bit 9.
+  REQUIRE(ic.disable(line(2, 25)));
+  REQUIRE(ic.enable(line(1, 1)));
+  CHECK(ic.next_pending() == line(1, 1));
+  CHECK_EQ(hw.s.faults(), 0u);
+}
+
+TEST_CASE("bcm2835 armctrl: lines outside the controller are refused") {
+  m::armctrl_model hw;
+  armctrl<m::bus> ic(hw.s.bus());
+  CHECK(!ic.enable(8)); // basic bank has eight lines
+  CHECK(!ic.enable(31));
+  CHECK(!ic.enable(96));
+  CHECK(!ic.disable(1000));
+  CHECK_EQ(hw.s.writes(), 0u);
+}
+
+TEST_CASE("bcm2836 local intc: the virtual timer and the GPU line reach their cores") {
+  m::local_model hw;
+  local_intc<m::bus> lc(hw.s.bus());
+  lc.init(1);
+  CHECK_EQ(hw.gpu_core, 1u);
+  hw.timers_raised[0] = 1u << local_line::timer_virtual;
+  CHECK_EQ(lc.source(0), 0u); // not enabled
+  REQUIRE(lc.timer_irq(0, local_line::timer_virtual, true));
+  CHECK_EQ(lc.source(0), 1u << local_line::timer_virtual);
+  REQUIRE(lc.timer_irq(0, local_line::timer_physical, true));
+  CHECK_EQ(hw.timer_ctl[0], (1u << 3) | (1u << 1)); // read-modify-write kept the first
+  REQUIRE(lc.timer_irq(0, local_line::timer_virtual, false));
+  CHECK_EQ(lc.source(0), 0u);
+  hw.gpu_raised = true;
+  CHECK_EQ(lc.source(1), 1u << local_line::gpu);
+  CHECK_EQ(lc.source(0), 0u);
+  CHECK(!lc.timer_irq(4, 0, true));
+  CHECK(!lc.timer_irq(0, 4, true));
+  CHECK_EQ(lc.source(7), 0u);
+  CHECK_EQ(hw.s.faults(), 0u);
+}
+
+TEST_CASE("bcm2836 local intc: mailboxes set, raise, read and clear") {
+  m::local_model hw;
+  local_intc<m::bus> lc(hw.s.bus());
+  lc.init(0);
+  REQUIRE(lc.mailbox_irq(2, 3, true));
+  lc.send(2, 3, 0x5);
+  lc.send(2, 3, 0x2);
+  CHECK_EQ(lc.mailbox(2, 3), 0x7u);
+  CHECK_EQ(lc.source(2), 1u << (local_line::mailbox0 + 3));
+  lc.clear(2, 3, 0x5);
+  CHECK_EQ(lc.mailbox(2, 3), 0x2u);
+  lc.clear(2, 3, 0x2);
+  CHECK_EQ(lc.source(2), 0u);
+  lc.send(4, 0, 1); // no such core: nothing written
+  CHECK_EQ(lc.mailbox(4, 0), 0u);
+  CHECK_EQ(hw.s.faults(), 0u);
+}
+
+// --- system timer ----------------------------------------------------------------------------
+
+TEST_CASE("bcm2835 system timer: the 64-bit count survives a carry between its halves") {
+  m::timer_model hw;
+  system_timer<m::bus> t(hw.s.bus());
+  hw.counter = 0x00000001fffffffeull;
+  CHECK_EQ(t.count(), 0x00000001fffffffeull);
+  // The low word wraps between the reads of CHI and CLO: the first pair would be
+  // 0x1'00000002 read as 0x1'xxxxxxxx with the old high word.
+  hw.counter = 0x00000001ffffffffull;
+  hw.advance_per_read = 3;
+  // CHI 1, CLO 0xffffffff, CHI 2 (changed): read again, CLO 2, CHI 2.
+  CHECK_EQ(t.count(), 0x0000000200000002ull);
+  hw.advance_per_read = 0;
+  hw.counter = 5'000'000;
+  CHECK_EQ(t.now().ns, 5'000'000'000ll);
+  CHECK_EQ(hw.s.faults(), 0u);
+}
+
+TEST_CASE("bcm2835 system timer: an armed ARM channel matches and is acknowledged") {
+  m::timer_model hw;
+  system_timer<m::bus> t(hw.s.bus());
+  hw.counter = 1000;
+  REQUIRE(t.arm_after(1, 250));
+  CHECK_EQ(hw.compare[1], 1250u);
+  hw.tick(249);
+  CHECK(!t.matched(1));
+  hw.tick(1);
+  CHECK(t.matched(1));
+  t.clear(1);
+  CHECK(!t.matched(1));
+  // Re-arming clears a stale match first.
+  hw.matched |= 1u << 3;
+  REQUIRE(t.arm(3, 5000));
+  CHECK(!t.matched(3));
+  // The VideoCore's channels are refused.
+  CHECK(!t.arm(0, 1));
+  CHECK(!t.arm(2, 1));
+  CHECK_EQ(hw.compare[0], 0u);
+  CHECK_EQ(hw.s.faults(), 0u);
+}
+
+TEST_CASE("bcm2835 system timer: the clock wrapper is a time::clock") {
+  m::timer_model hw;
+  static_assert(time::clock<system_clock<m::bus>>);
+  system_clock<m::bus> c{hw.s.bus()};
+  hw.counter = 42;
+  CHECK_EQ(c.now().ns, 42'000ll);
+}
+
+// --- mini UART -------------------------------------------------------------------------------
+
+TEST_CASE("bcm2835 aux uart: divisor from the core clock, rounded, in range") {
+  CHECK(mini_uart_divisor(250'000'000, 115200) == 270u); // 250 MHz / (8 * 271) = 115313
+  CHECK(mini_uart_divisor(500'000'000, 115200) == 542u);
+  CHECK(!mini_uart_divisor(250'000'000, 0));
+  CHECK(!mini_uart_divisor(250'000'000, 50'000'000)); // above clock / 8
+  CHECK(!mini_uart_divisor(250'000'000, 100));        // divisor past 16 bits
+  CHECK(mini_uart_divisor(8 * 115200, 115200) == 0u); // the fastest rate: divisor 0
+}
+
+TEST_CASE("bcm2835 aux uart: init enables it in AUX, keeps the SPIs, and sends") {
+  m::aux_model hw;
+  hw.aux.poke(aux_regs::enables::offset, 0x6); // both SPIs on
+  aux_uart<m::bus, m::bus> u(hw.aux.bus(), hw.mu.bus());
+  REQUIRE(u.init(250'000'000, 115200));
+  CHECK_EQ(hw.aux.peek(aux_regs::enables::offset), 0x7u);
+  CHECK_EQ(hw.mu.peek(mu_regs::baud::offset), 270u);
+  CHECK_EQ(hw.mu.peek(mu_regs::lcr::offset), 3u);
+  CHECK_EQ(hw.mu.peek(mu_regs::cntl::offset), 3u);
+  for (char c : std::string_view("hi\n"))
+    CHECK(u.put(c));
+  CHECK_EQ(hw.sent, std::string("hi\n"));
+  hw.received = {'o', 'k'};
+  CHECK_EQ(u.get(), 'o');
+  CHECK_EQ(u.get(), 'k');
+  CHECK_EQ(u.get(), -1);
+  CHECK_EQ(hw.aux.faults() + hw.mu.faults(), 0u);
+}
+
+TEST_CASE("bcm2835 aux uart: a bad rate leaves it disabled") {
+  m::aux_model hw;
+  aux_uart<m::bus, m::bus> u(hw.aux.bus(), hw.mu.bus());
+  CHECK(!u.init(250'000'000, 0));
+  CHECK(!hw.enabled());
+  CHECK_EQ(hw.mu.writes(), 0u);
+}
+
+TEST_CASE("bcm2835 aux uart: a FIFO that never drains drops and counts, bounded") {
+  m::aux_model hw;
+  hw.drains = false;
+  aux_uart<m::bus, m::bus> u(hw.aux.bus(), hw.mu.bus());
+  REQUIRE(u.init(250'000'000, 115200));
+  for (int i = 0; i < 8; ++i)
+    CHECK(u.put('x'));
+  const auto reads = hw.mu.reads();
+  CHECK(!u.put('y'));
+  CHECK_EQ(u.dropped(), 1u);
+  CHECK(hw.mu.reads() - reads <= aux_uart_max_polls + 1);
+  CHECK_EQ(hw.sent.size(), 8u);
+}
+
+// --- mailbox and property channel -----------------------------------------------------------
+
+namespace {
+struct fw_rig {
+  alignas(16) std::array<std::uint8_t, 1024> ram{};
+  m::mailbox_model hw;
+  std::span<std::uint32_t> buffer;
+  fw_rig() {
+    hw.ram = ram.data();
+    hw.ram_bus = 0xc0001000; // phys 0x1000 through the 0xc0000000 alias
+    hw.ram_size = ram.size();
+    m::test_memory::base = ram.data();
+    m::test_memory::phys_base = 0x1000;
+    m::test_memory::cleans = m::test_memory::invalidates = 0;
+    buffer = {reinterpret_cast<std::uint32_t*>(ram.data()), 64};
+  }
+  firmware<m::bus, m::test_memory> fw() { return {hw.s.bus(), buffer, 0xc0000000}; }
+};
+} // namespace
+
+TEST_CASE("bcm2835 firmware: board revision, memory, MAC and clock through the mailbox") {
+  fw_rig r;
+  auto fw = r.fw();
+  const auto rev = fw.board_revision();
+  REQUIRE(rev.has_value());
+  CHECK_EQ(*rev, 0xa02082u);
+  const auto mem = fw.arm_memory();
+  REQUIRE(mem.has_value());
+  CHECK_EQ(mem->base, 0u);
+  CHECK_EQ(mem->size, 0x3c000000u);
+  const auto mac = fw.mac_address();
+  REQUIRE(mac.has_value());
+  const std::array<std::uint8_t, 6> want{0xb8, 0x27, 0xeb, 0x12, 0x34, 0x56};
+  CHECK(*mac == want);
+  const auto uart = fw.clock_rate(clock_id::uart);
+  REQUIRE(uart.has_value());
+  CHECK_EQ(*uart, 48'000'000u);
+  const auto power = fw.set_power(3, true);
+  REQUIRE(power.has_value());
+  CHECK_EQ(*power, 1u);
+  // Each call cleaned the buffer before and invalidated it after.
+  CHECK_EQ(m::test_memory::cleans, 5u);
+  CHECK_EQ(m::test_memory::invalidates, 5u);
+  CHECK_EQ(r.hw.calls, 5u);
+  CHECK_EQ(r.hw.s.faults(), 0u);
+}
+
+TEST_CASE("bcm2835 firmware: the message is the buffer's bus address with the channel") {
+  fw_rig r;
+  auto fw = r.fw();
+  REQUIRE(fw.board_revision().has_value());
+  CHECK_EQ(r.hw.last, 0xc0001000u | property_channel); // phys 0x1000 + dma offset
+  CHECK(r.hw.to_arm.empty());                          // the answer was consumed
+  CHECK_EQ(r.buffer[1], 0x80000000u);
+}
+
+TEST_CASE("bcm2835 mailbox: a full mailbox, silence and other channels' messages") {
+  fw_rig r;
+  mailbox<m::bus> mb(r.hw.s.bus());
+  r.hw.busy_reads = 3;
+  CHECK(mb.call(property_channel, 0xc0001000).has_value());
+  r.hw.busy_reads = mailbox_max_polls + 5;
+  CHECK(mb.call(property_channel, 0xc0001000).error() == mailbox_error::busy);
+  r.hw.busy_reads = 0;
+  r.hw.answer = false;
+  const auto reads = r.hw.s.reads();
+  CHECK(mb.call(property_channel, 0xc0001000).error() == mailbox_error::no_answer);
+  CHECK(r.hw.s.reads() - reads <= mailbox_max_polls + 2); // bounded
+  r.hw.answer = true;
+  r.hw.foreign_before = {0x00000001, 0xc0002009};
+  CHECK(mb.call(property_channel, 0xc0001000).has_value());
+  CHECK_EQ(mb.foreign(), 2u); // channels 1 and 9 dropped, then the answer on 8
+  r.hw.foreign_before = {0xc0002008};
+  CHECK(mb.call(property_channel, 0xc0001000).error() == mailbox_error::bad_answer);
+  CHECK(mb.call(property_channel, 0xc0001004).error() == mailbox_error::misaligned);
+  CHECK(mb.call(property_channel, 0x1'00000000ull).error() == mailbox_error::misaligned);
+  CHECK(mb.call(16, 0xc0001000).error() == mailbox_error::misaligned);
+}
+
+TEST_CASE("bcm2835 firmware: an unknown tag and an unprocessed buffer are errors") {
+  fw_rig r;
+  auto fw = r.fw();
+  r.hw.answer_tags = false;
+  const auto rev = fw.board_revision();
+  REQUIRE(!rev.has_value());
+  CHECK(rev.error() == firmware_error::of(property_error::tag_unanswered));
+  r.hw.answer = false;
+  const auto silent = fw.board_revision();
+  REQUIRE(!silent.has_value());
+  CHECK(silent.error() == firmware_error::of(mailbox_error::no_answer));
+}
+
+TEST_CASE("bcm2835 property buffer: building, and a request that does not fit") {
+  std::array<std::uint32_t, 8> w{};
+  property_buffer b(w);
+  const std::uint32_t one[] = {7};
+  REQUIRE(b.add(tag::clock_rate, one, 2));
+  CHECK_EQ(w[0], 32u); // size, code, tag (3), value (2), end
+  CHECK_EQ(w[2], tag::clock_rate);
+  CHECK_EQ(w[3], 8u);
+  CHECK_EQ(w[4], 4u);
+  CHECK_EQ(w[5], 7u);
+  CHECK_EQ(w[7], 0u);
+  CHECK(!b.add(tag::board_revision, {}, 1)); // 8 words used of 8
+  b.clear();
+  CHECK(!b.add(tag::board_revision, {}, 3)); // 2 + 3 + 3 + 1 = 9 words
+  CHECK(b.add(tag::board_revision, {}, 2));
+  std::array<std::uint32_t, 2> tiny{};
+  property_buffer t(tiny);
+  CHECK(!t.add(tag::board_revision, {}, 1));
+}
+
+TEST_CASE("bcm2835 property buffer: a response's sizes are checked against the buffer") {
+  using pb = property_buffer;
+  // size, code, [tag, bytes, code, value...], end
+  std::array<std::uint32_t, 8> ok{
+      32, pb::answered, tag::board_revision, 8, 0x80000004u, 0xa02082, 0, 0};
+  auto v = pb::find_in(ok, tag::board_revision, 1);
+  REQUIRE(v.has_value());
+  CHECK_EQ(v->size(), 1u); // the response length, not the buffer's
+  CHECK_EQ((*v)[0], 0xa02082u);
+  CHECK(pb::find_in(ok, tag::board_revision, 2).error() == property_error::short_value);
+  CHECK(pb::find_in(ok, tag::arm_memory, 1).error() == property_error::no_tag);
+  auto bad = ok;
+  bad[1] = 0x80000001u;
+  CHECK(pb::find_in(bad, tag::board_revision, 1).error() == property_error::not_answered);
+  bad = ok;
+  bad[0] = 36; // past the words given
+  CHECK(pb::find_in(bad, tag::board_revision, 1).error() == property_error::bad_layout);
+  bad = ok;
+  bad[3] = 0xfffffffcu; // the tag's buffer past the end
+  CHECK(pb::find_in(bad, tag::board_revision, 1).error() == property_error::bad_layout);
+  bad = ok;
+  bad[3] = 7; // not a whole number of words
+  CHECK(pb::find_in(bad, tag::board_revision, 1).error() == property_error::bad_layout);
+  bad = ok;
+  bad[4] = 0x7fffffffu; // a response length past the buffer is cut to it
+  CHECK(pb::find_in(bad, tag::board_revision, 1).error() == property_error::tag_unanswered);
+  bad[4] = 0xffffffffu;
+  auto cut = pb::find_in(bad, tag::board_revision, 1);
+  REQUIRE(cut.has_value());
+  CHECK_EQ(cut->size(), 2u);
+  bad = ok;
+  bad[7] = tag::arm_memory; // no end tag inside the size (a tag header cut by it)
+  CHECK(pb::find_in(bad, tag::arm_memory, 1).error() == property_error::bad_layout);
+  CHECK(pb::find_in(std::span<const std::uint32_t>(ok).first(2), tag::board_revision, 1).error() ==
+        property_error::bad_layout);
+  bad = ok;
+  bad[0] = 8; // smaller than a header and an end tag
+  CHECK(pb::find_in(bad, tag::board_revision, 1).error() == property_error::bad_layout);
+}
+
+// --- RNG -------------------------------------------------------------------------------------
+
+TEST_CASE("bcm2835 rng: init masks, warms up and enables; words feed hardware_source") {
+  m::rng_model hw;
+  rng<m::bus> dev(hw.s.bus());
+  dev.init();
+  CHECK_EQ(hw.s.peek(rng_regs::ctrl::offset) & 1, 1u);
+  CHECK_EQ(hw.s.peek(rng_regs::int_mask::offset), 1u);
+  CHECK_EQ(hw.s.peek(rng_regs::status::offset) & 0xfffff, rng_warmup);
+  random::hardware_source<rng_hw<m::bus>> src(rng_hw<m::bus>{&dev});
+  static_assert(random::entropy_source<random::hardware_source<rng_hw<m::bus>>>);
+  std::array<std::byte, 32> out{};
+  REQUIRE(src.fill(out));
+  CHECK_EQ(src.stats().seed_words, 4u);
+  CHECK_EQ(hw.s.faults(), 0u);
+}
+
+TEST_CASE("bcm2835 rng: a disabled or drained generator fails, bounded") {
+  m::rng_model hw;
+  rng<m::bus> dev(hw.s.bus()); // never initialized: no words
+  std::uint32_t v = 0;
+  const auto reads = hw.s.reads();
+  CHECK(!dev.read(v));
+  CHECK_EQ(dev.timeouts(), 1u);
+  CHECK(hw.s.reads() - reads <= rng_max_polls + 1);
+  dev.init();
+  hw.refill = false;
+  hw.fifo = {0x11111111u, 0x22222222u, 0x33333333u};
+  CHECK(dev.read(v));
+  CHECK_EQ(v, 0x11111111u);
+  random::hardware_source<rng_hw<m::bus>> src(rng_hw<m::bus>{&dev});
+  std::array<std::byte, 16> out{};
+  CHECK(!src.fill(out)); // two words left: the second 64-bit word never comes
+}
+
+TEST_CASE("bcm2835 rng: a stuck generator fails the health checks") {
+  m::rng_model hw;
+  rng<m::bus> dev(hw.s.bus());
+  dev.init();
+  hw.refill = false;
+  for (int i = 0; i < 40; ++i)
+    hw.fifo.push_back(0xabcdabcdu);
+  random::hardware_source<rng_hw<m::bus>> src(rng_hw<m::bus>{&dev});
+  std::array<std::byte, 16> out{};
+  CHECK(!src.fill(out));
+  CHECK(src.stats().health_failures > 0);
+}
+
+TEST_CASE("bcm2835 rng: without a device the source reports nothing") {
+  random::hardware_source<rng_hw<m::bus>> src(rng_hw<m::bus>{nullptr});
+  std::array<std::byte, 8> out{};
+  CHECK(!src.fill(out));
+}
+
+// --- PM ------------------------------------------------------------------------------------
+
+TEST_CASE("bcm2835 pm: the watchdog resets after its timeout unless restarted") {
+  m::pm_model hw;
+  pm<m::bus> p(hw.s.bus());
+  p.watchdog_start(1000); // 62500 ticks of 16 us
+  CHECK_EQ(hw.wdog, 62500u);
+  CHECK_EQ(hw.rstc & pm_regs::wrcfg_mask, pm_regs::wrcfg_full_reset);
+  CHECK_EQ(p.watchdog_left_ms(), 1000u);
+  hw.run(60000);
+  CHECK_EQ(hw.resets, 0u);
+  p.watchdog_start(1000); // the keep-alive
+  hw.run(60000);
+  CHECK_EQ(hw.resets, 0u);
+  hw.run(2500);
+  CHECK_EQ(hw.resets, 1u);
+  CHECK_EQ(hw.bad_passwords, 0u);
+  CHECK_EQ(hw.s.faults(), 0u);
+}
+
+TEST_CASE("bcm2835 pm: stop, clamping, reset and power-off") {
+  m::pm_model hw;
+  pm<m::bus> p(hw.s.bus());
+  p.watchdog_start(1000);
+  p.watchdog_stop();
+  hw.run(1'000'000);
+  CHECK_EQ(hw.resets, 0u);
+  p.watchdog_start(60'000); // past the 20-bit count
+  CHECK_EQ(hw.wdog, watchdog_max_ticks);
+  p.reset();
+  hw.run(10);
+  CHECK_EQ(hw.resets, 1u);
+  CHECK_EQ(hw.power_offs, 0u);
+  CHECK_EQ(hw.rsts & 0x1000, 0x1000u); // RSTS bits outside the partition kept
+  p.power_off();
+  hw.run(10);
+  CHECK_EQ(hw.power_offs, 1u);
+  CHECK_EQ(hw.resets, 1u);
+  CHECK_EQ(hw.bad_passwords, 0u);
+}

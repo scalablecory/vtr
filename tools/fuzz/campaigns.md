@@ -31,6 +31,7 @@ the same commit that adds the reproducer to the corpus, and the row says so.
 | `netstack_input6_fuzz` | a program of IPv6 frames (ND, MLD, echo, errors, fragments, UDP, TCP to a listener), sends and time steps into an IPv6 stack; every buffer back in its pool at the end | `netstack` |
 | `dhcp6_message_fuzz` | a DHCPv6 server message (options, IA_NA, statuses), and a client message built from the input | `dhcp6` |
 | `tcp_connection_fuzz` | segment sequences between two connections, with a stream-integrity oracle | `tcp` |
+| `tcp_connection_minimal_fuzz`, `_cubic_fuzz`, `_pacing_fuzz` | the same, in other builds (decision 0042) | `tcp` |
 | `virtio_used_ring_fuzz` | used-ring entries a hostile device writes (ids, lengths, index skew) | `virtio` |
 
 ## Results
@@ -59,6 +60,13 @@ the same commit that adds the reproducer to the corpus, and the row says so.
 | `netstack_input6_fuzz` | 2026-12-10 | 1200 | 3,959,023 | 2261 / 12120 | 1879 | clean (new target; 4 in parallel) |
 | `dhcp6_message_fuzz` | 2026-12-10 | 600 | 117,237,278 | 119 / 410 | 237 | clean (new target; 4 in parallel) |
 | `virtio_used_ring_fuzz` | 2026-12-11 | 600 | 15,742 | 546 / 2944 | 345 | clean (with mergeable receive buffers, indirect descriptors and every feature combination; 2 in parallel on a loaded machine) |
+| `tcp_connection_fuzz` | 2026-12-11 | 300 | 7,855 | 1524 / 9643 | - | crash in the harness: its SYN-cookie side opened on a later segment of the client's, which a host's cookie check refuses; fixed, kept as a seed (`cookie-late-ack`) |
+| `tcp_connection_fuzz` | 2026-12-11 | 300 | 55,662 | 1550 / 10127 | 2061 | clean (bursts, refused outputs, lent writes, path MTU, cookies; 4 in parallel) |
+| `tcp_connection_minimal_fuzz` | 2026-12-11 | 300 | 143,378 | 985 / 6400 | - | clean (new; shares the corpus, `--no-merge`) |
+| `tcp_connection_cubic_fuzz` | 2026-12-11 | 300 | 82,599 | 1594 / 10644 | - | clean (new; `--no-merge`) |
+| `tcp_connection_pacing_fuzz` | 2026-12-11 | 300 | 92,653 | 1579 / 10523 | - | clean (new; `--no-merge`) |
+| `http2_connection_fuzz` | 2026-12-11 | 300 | 1,707,317 | 968 / 3473 | 767 | clean (new target; 2 in parallel on a loaded machine) |
+| `http2_hpack_fuzz` | 2026-12-11 | 300 | 834,897 | 226 / 1570 | 450 | clean (new target; 2 in parallel on a loaded machine) |
 
 The ACPI and PCI targets ran later the same day, two at a time; their hand-written seeds
 were replaced by the merged corpus. Writing those targets found two bugs before any

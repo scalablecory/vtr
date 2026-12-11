@@ -4,6 +4,9 @@
 // frames reach a core that does not own them and steered_receive_loop must hand them on.
 #include "sim_network.hpp"
 
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <optional>
@@ -12,6 +15,9 @@
 #include <vtr/io/stream_util.hpp>
 #include <vtr/net/steering.hpp>
 #include <vtr/testing/testing.hpp>
+
+#include <sys/wait.h>
+#include <unistd.h>
 
 using namespace vtr;
 using namespace vtr::time;
@@ -214,6 +220,31 @@ TEST_CASE("steering: IPv6 TCP and UDP, through extension headers, and ICMPv6 err
   CHECK_EQ(e.core, direct.core);
 }
 
+// Review P9D-3: the stack walks any number of extension headers, so the classifier must
+// too, or a segment behind many of them reaches a core that answers it with a reset.
+TEST_CASE("steering: IPv6 TCP behind more extension headers than eight goes to its owner") {
+  const auto them = v6(1), us = v6(2);
+  const auto direct = steer4(eth_frame(0x86dd, ipv6(6, them, us, ports(4000, 49153))));
+  REQUIRE(direct.to == steer_to::owner);
+  CHECK_EQ(direct.core, 1);
+  for (const unsigned n : {8u, 9u, 40u, 150u}) {
+    bytes chain = ports(4000, 49153);
+    for (unsigned i = 0; i < n; ++i)
+      chain = extension(i == 0 ? 6 : 60, chain);
+    const bytes ip = ipv6(60, them, us, chain);
+    // The stack takes it as TCP...
+    const auto pk = ip::v6::parse(ip);
+    REQUIRE(pk.has_value());
+    const auto c = ip::v6::walk(*pk, nullptr);
+    REQUIRE(c.has_value());
+    CHECK_EQ(c->protocol, 6);
+    // ...and so does the classifier.
+    const auto r = steer4(eth_frame(0x86dd, ip));
+    CHECK(r.to == steer_to::owner);
+    CHECK_EQ(r.core, direct.core);
+  }
+}
+
 TEST_CASE("steering: address resolution reaches every core that may need it") {
   CHECK(steer4(eth_frame(0x0806, arp(1, them4, us4))).to == steer_to::this_core);    // request
   CHECK(steer4(eth_frame(0x0806, arp(2, them4, us4))).to == steer_to::every_core);   // reply
@@ -295,6 +326,111 @@ TEST_CASE("steering: a stack given a share takes only ephemeral ports of its sha
     REQUIRE(p >= 49152);
     CHECK_EQ(p % 4, 3);
   }
+}
+
+namespace {
+task<void> send_one(net::udp_socket& s, buffer_pool& pool, io::ipv4_endpoint to) {
+  auto l = pool.try_acquire();
+  l.append(4);
+  (void)co_await s.send_to(std::move(l), to);
+}
+} // namespace
+
+// Review P9D-4: a datagram for an ephemeral port of another core's share (a fragmented
+// reply steered by its addresses, say) may be for a socket that core holds: the core it
+// reached must not tell the peer the port is unreachable.
+TEST_CASE("steering: a datagram for another share's ephemeral port draws no port unreachable") {
+  net::testing::sim_network n(6);
+  n.configure = [](net::stack_config& c) {
+    c.flow_share = 3;
+    c.flow_shares = 4;
+  };
+  auto& core3 = n.add_host(2);
+  n.configure = nullptr;
+  auto& peer = n.add_host(1);
+  fixed_buffer_pool<2048, 8> pool;
+  auto s = peer.net.udp_bind(53);
+  REQUIRE(s.has_value());
+  // Another share's port (49152 % 4 == 0): counted, no error.
+  n.ex.spawn(send_one(*s, pool, {addr(2), 49152}));
+  REQUIRE(n.run_until([&] { return core3.net.stats().udp_no_port == 1; }, seconds(2)));
+  CHECK(!n.run_until([&] { return core3.net.stats().icmp_errors_sent != 0; }, seconds(1)));
+  // Its own share's port (49155), and a port outside the ephemeral range: unreachable.
+  n.ex.spawn(send_one(*s, pool, {addr(2), 49155}));
+  REQUIRE(n.run_until([&] { return core3.net.stats().icmp_errors_sent == 1; }, seconds(2)));
+  n.ex.spawn(send_one(*s, pool, {addr(2), 9997})); // 9997 % 4 == 1: no share applies
+  REQUIRE(n.run_until([&] { return core3.net.stats().icmp_errors_sent == 2; }, seconds(2)));
+  CHECK_EQ(core3.net.stats().udp_no_port, 3u);
+}
+
+// Review P9D-7: a share past the count (every ephemeral port then refused: each connect
+// fails as if exhausted), and steering split differently from the stacks' shares, are
+// refused at once rather than failing later.
+TEST_CASE("steering: a share past the count, or steering that disagrees with it, is refused") {
+  const auto dies = [](auto body) -> bool {
+    const ::pid_t pid = ::fork();
+    if (pid < 0)
+      return false;
+    if (pid == 0) {
+      std::freopen("/dev/null", "w", stderr);
+      body();
+      std::_Exit(0);
+    }
+    int status = 0;
+    ::waitpid(pid, &status, 0);
+    return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
+  };
+  CHECK(dies([] {
+    net::testing::sim_network n(7);
+    n.configure = [](net::stack_config& c) {
+      c.flow_share = 4;
+      c.flow_shares = 4;
+    };
+    (void)n.add_host(2);
+  }));
+  CHECK(dies([] {
+    net::testing::sim_network n(7);
+    n.configure = [](net::stack_config& c) { c.flow_shares = 0; };
+    (void)n.add_host(2);
+  }));
+  // A stack of share 1 of 4, run by a loop that steers over two cores, or as core 2.
+  for (const auto& [cores, self] : {std::pair<std::uint16_t, std::uint16_t>{2, 1}, {4, 2}}) {
+    CHECK(dies([cores, self] {
+      net::testing::sim_network n(7);
+      n.configure = [](net::stack_config& c) {
+        c.flow_share = 1;
+        c.flow_shares = 4;
+      };
+      auto& h = n.add_host(2);
+      fixed_buffer_pool<2048, 4> rx;
+      net::steering_stats st;
+      const net::flow_steering fs{.key = random::key{1, 2}, .cores = cores};
+      io::cancel_source stop; // canceled: the loop would end at once, receiving nothing
+      stop.request_cancel();
+      auto loop = net::steered_receive_loop(
+          h.net, h.port, rx, fs, self, [](std::uint16_t, std::span<const std::byte>, bool) {}, st,
+          stop.token());
+      loop.handle().resume();
+    }));
+  }
+  // The same, agreeing, runs.
+  CHECK(!dies([] {
+    net::testing::sim_network n(7);
+    n.configure = [](net::stack_config& c) {
+      c.flow_share = 1;
+      c.flow_shares = 4;
+    };
+    auto& h = n.add_host(2);
+    fixed_buffer_pool<2048, 4> rx;
+    net::steering_stats st;
+    const net::flow_steering fs{.key = random::key{1, 2}, .cores = 4};
+    io::cancel_source stop;
+    stop.request_cancel();
+    auto loop = net::steered_receive_loop(
+        h.net, h.port, rx, fs, 1, [](std::uint16_t, std::span<const std::byte>, bool) {}, st,
+        stop.token());
+    loop.handle().resume();
+  }));
 }
 
 namespace {

@@ -60,12 +60,12 @@ def check(comp, tests):
     platform = comp['kind'] == 'platform'
     for fns, what in ((('vtr_test', 'vtr_qemu_test') if platform else ('vtr_test',), 'tests'),
                       (('vtr_benchmark',), 'benchmark'),
-                      (('vtr_example', 'vtr_uefi_image', 'vtr_mcu_image') if platform
-                       else ('vtr_example',), 'example')):
+                      (('vtr_example', 'vtr_uefi_image', 'vtr_mcu_image', 'vtr_kernel_image')
+                       if platform else ('vtr_example',), 'example')):
         if not any(fn + '(' in cm for fn in fns):
             # A platform's benchmark may be an image timed in the guest (runtime_bench).
             if not (platform and what == 'benchmark' and
-                    re.search(r'vtr_(uefi|mcu)_image\(NAME \w+_bench\b', cm)):
+                    re.search(r'vtr_(uefi|mcu|kernel)_image\(NAME \w+_bench\b', cm)):
                 missing.append(what)
     readme = d / 'README.md'
     if not readme.exists():

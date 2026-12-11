@@ -2,7 +2,9 @@
 // application. The firmware rules are hal/uefi's, the CPU's hal/aarch64's, the tree
 // reading devicetree's; this file puts them in order and owns the memory provider and the
 // system pages.
+#include <atomic>
 #include <vtr/allocators/pages.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/devicetree/devicetree.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/uefi/exit_boot.hpp>
@@ -21,7 +23,7 @@ namespace {
 boot_info boot{};
 constinit memory_provider provider;
 std::uint64_t regions_unused = 0;
-bool ecam_mapped = false;
+std::atomic<bool> ecam_mapped{false};
 
 // Before the console: the firmware's text output (UTF-16), for a failure to report.
 void firmware_say(uefi::system_table* st, const char* s) noexcept {
@@ -170,10 +172,14 @@ config_access pci_config() noexcept {
   if (!b.ecam || b.ecam_size < (1u << 20))
     return {};
   const std::uint64_t size = b.ecam_size > (256ull << 20) ? (256ull << 20) : b.ecam_size;
-  if (!detail::ecam_mapped) {
+  // Mapped once, by the boot core before other cores start (mapping changes pages): a
+  // first call from another core is refused (review P9D-12).
+  if (!detail::ecam_mapped.load(std::memory_order_acquire)) {
+    if (this_core() != 0)
+      panic("pci_config: the first call is the boot core's, before start_cores");
     if (!map_mmio(phys_addr{b.ecam}, size))
       return {};
-    detail::ecam_mapped = true;
+    detail::ecam_mapped.store(true, std::memory_order_release);
   }
   return {reinterpret_cast<volatile std::uint32_t*>(b.ecam), static_cast<unsigned>(size >> 20)};
 }

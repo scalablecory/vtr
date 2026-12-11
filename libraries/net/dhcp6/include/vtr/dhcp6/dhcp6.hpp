@@ -347,6 +347,7 @@ concept dhcp6_host =
       { h.other() } -> std::same_as<bool>;   // and its O flag
       h.bind(l);                             // adds the address (again on renewal: new lifetimes)
       h.unbind(l);                           // removes it
+      { h.tentative(a) } -> std::same_as<bool>; // DAD has not finished with `a` yet
       { h.duplicate(a) } -> std::same_as<bool>; // DAD found `a` in use
       h.configure(o);                           // DNS servers, from either mode
     };
@@ -357,9 +358,16 @@ struct config {
   // compile.
   random::key seed;
   std::uint32_t iaid = 1; // the same across restarts (RFC 8415 12.1)
-  // How long after binding the address DAD's verdict is read (RFC 8415 18.2.10.1 needs
-  // DAD before use: one solicitation and RetransTimer, 1 s, by default).
+  // How long after binding the address DAD's verdict is first read (RFC 8415 18.2.10.1
+  // needs DAD before use: one solicitation and RetransTimer, 1 s, by default); while the
+  // host still has it tentative (a longer RetransTimer, more transmissions), it is read
+  // again every `dad_poll`.
   time::duration dad_wait = time::seconds(2);
+  time::duration dad_poll = time::milliseconds(250);
+  // Transmissions at most `rate_limit` per `rate_window` (RFC 8415 14.1, a token bucket,
+  // its suggested 20 in 20 s); more are not sent (counted in rate_limited).
+  unsigned rate_limit = 20;
+  time::duration rate_window = time::seconds(20);
   // After a Decline (DAD found the address in use) or a failed Request, the wait before
   // soliciting again (as DHCPv4's 10 s, RFC 2131 3.1.5).
   time::duration failure_wait = time::seconds(10);
@@ -384,6 +392,7 @@ struct client_stats {
                 confirms = 0, releases = 0, declines = 0, information_requests = 0, expirations = 0,
                 ignored = 0, no_binding = 0, withdrawn = 0, link_changes = 0;
   std::uint64_t receive_no_buffer = 0, receive_errors = 0, timer_failures = 0, sends_suppressed = 0;
+  std::uint64_t rate_limited = 0; // transmissions over config::rate_limit, not sent
 };
 
 // `Frames`: where the client's coroutine frames come from (decision 0040), the default
@@ -404,6 +413,9 @@ public:
   [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept { return frames_.get(); }
   [[nodiscard]] const lease& current_lease() const noexcept { return lease_; }
   [[nodiscard]] bool bound() const noexcept { return bound_; }
+  // The timer service could not time a wait and cannot yield either: run() returned
+  // rather than spin (a failure must suspend, and nothing could).
+  [[nodiscard]] bool stalled() const noexcept { return stalled_; }
   [[nodiscard]] const other_config& configuration() const noexcept { return other_; }
   [[nodiscard]] const client_stats& stats() const noexcept { return stats_; }
   [[nodiscard]] const duid& client_duid() const noexcept { return duid_; }
@@ -431,7 +443,7 @@ public:
   vtr::task<void> run(io::cancel_token stop) {
     running_ = true;
     state_frames frames(frames_.get());
-    while (!stop.requested()) {
+    while (!stop.requested() && !stalled_) {
       io::linked_cancel_source phase(stop);
       wake_ = &phase.source();
       const io::cancel_token t = phase.token();
@@ -501,9 +513,34 @@ private:
     return f;
   }
 
+  // RFC 8415 14.1's token bucket: `rate_limit` tokens, refilled over `rate_window`; a
+  // transmission takes one. It starts full.
+  bool take_token() noexcept {
+    if (cfg_.rate_limit == 0)
+      return true;
+    const time::instant now = timers_->now();
+    const std::int64_t cost = cfg_.rate_window.ns / cfg_.rate_limit;
+    const std::int64_t full = cost * cfg_.rate_limit;
+    if (!bucket_started_) {
+      bucket_started_ = true;
+      bucket_ns_ = full;
+    } else {
+      bucket_ns_ = std::min(full, bucket_ns_ + (now - bucket_at_).ns);
+    }
+    bucket_at_ = now;
+    if (bucket_ns_ < cost)
+      return false;
+    bucket_ns_ -= cost;
+    return true;
+  }
+
   vtr::task<bool> send(const request_fields& f) {
     if (untimed_) { // as dhcp::client: the last wait was not timed, so do not flood
       ++stats_.sends_suppressed;
+      co_return false;
+    }
+    if (!take_token()) {
+      ++stats_.rate_limited;
       co_return false;
     }
     vtr::lease l = pool_->try_acquire();
@@ -519,11 +556,16 @@ private:
   // stop or failure (a failure waits out the attempt, as dhcp::client does).
   vtr::task<std::optional<message>> receive(std::uint32_t xid, message_type want,
                                             time::instant until, io::cancel_token stop) {
-    while (!stop.requested() && timers_->now() < until) {
+    while (!stop.requested() && !stalled_ && timers_->now() < until) {
       io::linked_cancel_source src(stop);
       typename Timers::deadline dl(*timers_, src.source(), until);
-      if (!dl.active())
+      if (!dl.active()) {
+        // A deadline that could not be armed is a failure of the attempt (not a receive
+        // without a time limit): waited out like the others.
         ++stats_.timer_failures;
+        co_await wait_out(until, stop, true);
+        co_return std::nullopt;
+      }
       vtr::lease l = pool_->try_acquire();
       if (l.empty()) {
         ++stats_.receive_no_buffer;
@@ -550,8 +592,14 @@ private:
 
   vtr::task<void> wait_out(time::instant until, io::cancel_token stop, bool after_failure = false) {
     const bool timed = co_await io::pause_until(*timers_, until, stop);
-    if (!timed)
+    if (!timed) {
       ++stats_.timer_failures;
+      // pause_until yielded if the service can: other work runs and may free a timer. One
+      // that cannot yield gave no suspension at all, and every loop here would spin on the
+      // core: the client stops instead (stalled()).
+      if constexpr (!requires(Timers& t) { t.yield(); })
+        stalled_ = true;
+    }
     untimed_ = after_failure && !timed;
   }
 
@@ -563,7 +611,7 @@ private:
     const time::instant started = timers_->now();
     std::optional<message> best;
     time::duration rt = jitter(r.irt, r.collect);
-    for (unsigned sent = 0; !stop.requested(); ++sent) {
+    for (unsigned sent = 0; !stop.requested() && !stalled_; ++sent) {
       const time::instant now = timers_->now();
       if ((r.mrc != 0 && sent >= r.mrc) || now >= r.end)
         co_return std::nullopt;
@@ -571,7 +619,7 @@ private:
       f.elapsed_cs = static_cast<std::uint16_t>(std::min<std::int64_t>(cs, 0xffff));
       co_await send(f);
       const time::instant until = std::min(r.end, now + rt);
-      while (!stop.requested()) {
+      while (!stop.requested() && !stalled_) {
         auto m = co_await receive(f.xid, want, until, stop);
         if (!m)
           break;
@@ -625,10 +673,15 @@ private:
     l.valid = m.valid;
     l.obtained = sent;
     l.server = m.server_id;
+    // T1 or T2 of 0 leaves the time to us (RFC 8415 14.2), but not to transmit at once:
+    // a second at least, so a preferred lifetime of 0 or 1 s renews once a second, not in
+    // a loop (14.1's rate limit bounds the rest; decided by Claude under the delegation:
+    // 21.4's fractions with a one-second floor).
     const auto part = [&](std::uint32_t num, std::uint32_t den) {
       return m.preferred == infinity
                  ? infinity
-                 : static_cast<std::uint32_t>(std::uint64_t{m.preferred} * num / den);
+                 : std::max<std::uint32_t>(
+                       1, static_cast<std::uint32_t>(std::uint64_t{m.preferred} * num / den));
     };
     l.t1 = m.t1 != 0 ? m.t1 : part(1, 2);
     l.t2 = m.t2 != 0 ? m.t2 : part(4, 5);
@@ -670,10 +723,13 @@ private:
       co_await wait_out(timers_->now() + cfg_.failure_wait, stop);
       co_return;
     }
-    // DAD before use (RFC 8415 18.2.10.1): the host has the address tentative.
+    // DAD before use (RFC 8415 18.2.10.1): the host has the address tentative until DAD
+    // ends; its verdict is read only then.
     state_ = state::checking;
     co_await wait_out(timers_->now() + cfg_.dad_wait, stop);
-    if (stop.requested())
+    while (!stop.requested() && !stalled_ && host_->tentative(lease_.address))
+      co_await wait_out(timers_->now() + cfg_.dad_poll, stop);
+    if (stop.requested() || stalled_)
       co_return; // run() releases it
     if (host_->duplicate(lease_.address)) {
       ++stats_.declines;
@@ -836,6 +892,9 @@ private:
   io::cancel_source* wake_ = nullptr;
   time::duration sol_max_rt_ = time::seconds(3600), inf_max_rt_ = time::seconds(3600);
   bool running_ = false, bound_ = false, link_returned_ = false, untimed_ = false;
+  bool stalled_ = false, bucket_started_ = false;
+  std::int64_t bucket_ns_ = 0; // the token bucket's content (take_token)
+  time::instant bucket_at_{};
   state state_ = state::idle;
   lease lease_{};
   other_config other_{};

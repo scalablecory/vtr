@@ -13,6 +13,7 @@
 // must outlive them.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -168,6 +169,8 @@ struct range_entry {
 // A node, with the address and size cell counts its parent gives it (for `reg`).
 class node {
 public:
+  // An empty node (no properties, no children), to fill arrays of them.
+  node() = default;
   [[nodiscard]] std::string_view name() const noexcept { return name_; }
   [[nodiscard]] std::optional<property> find(std::string_view prop_name) const noexcept {
     std::optional<property> r;
@@ -181,6 +184,8 @@ public:
   // Every property, in order; f(property) returns false to stop.
   template <class F>
   void each_property(F&& f) const noexcept {
+    if (b_.structure.empty())
+      return; // an empty node
     std::size_t off = props_;
     for (;;) {
       const auto t = b_.at(off);
@@ -196,6 +201,8 @@ public:
   // Direct children, in order; f(node) returns false to stop.
   template <class F>
   void each_child(F&& f) const noexcept {
+    if (b_.structure.empty())
+      return;
     std::size_t off = props_;
     const unsigned ac = address_cells(), sc = size_cells();
     for (;;) {
@@ -239,7 +246,16 @@ public:
   // or 2). Nothing past the last entry, for cell counts outside those, or for an empty
   // `ranges` (identity: no translation to read).
   [[nodiscard]] std::optional<range_entry> range(std::size_t i) const noexcept {
-    const auto p = find("ranges");
+    return range_of("ranges", i);
+  }
+  // The i-th entry of `dma-ranges`, decoded as `ranges` is: the child address is what the
+  // bus's DMA masters put on the bus, the parent address the memory it reaches.
+  [[nodiscard]] std::optional<range_entry> dma_range(std::size_t i) const noexcept {
+    return range_of("dma-ranges", i);
+  }
+  [[nodiscard]] std::optional<range_entry> range_of(std::string_view prop_name,
+                                                    std::size_t i) const noexcept {
+    const auto p = find(prop_name);
     if (!p)
       return std::nullopt;
     const unsigned cac = address_cells(), pac = parent_address_cells_, sc = size_cells();
@@ -271,10 +287,13 @@ public:
   }
   [[nodiscard]] unsigned parent_address_cells() const noexcept { return parent_address_cells_; }
   [[nodiscard]] unsigned parent_size_cells() const noexcept { return parent_size_cells_; }
+  // The same node of the same blob.
+  friend bool operator==(const node& a, const node& b) noexcept {
+    return a.props_ == b.props_ && a.b_.structure.data() == b.b_.structure.data();
+  }
 
 private:
   friend class blob;
-  node() = default;
   node(detail::blocks b, std::size_t props, std::string_view name, unsigned ac,
        unsigned sc) noexcept
       : b_(b), props_(props), name_(name), parent_address_cells_(ac), parent_size_cells_(sc) {}
@@ -385,7 +404,190 @@ public:
     return found;
   }
 
+  // --- what a driver needs from its node: where, which interrupt, which clock -------------
+
+  // The nodes from the root down to `n`, `n` last, in `out` (at most max_depth); their
+  // number, or 0 if `n` is not in this blob.
+  std::size_t lineage(const node& n, std::span<node, max_depth> out) const noexcept {
+    std::size_t depth = 0, found = 0;
+    (void)trace(root_, n, out, depth, found);
+    return found;
+  }
+  [[nodiscard]] std::optional<node> parent(const node& n) const noexcept {
+    std::array<node, max_depth> l;
+    const std::size_t k = lineage(n, l);
+    if (k < 2)
+      return std::nullopt;
+    return l[k - 2];
+  }
+
+  // The CPU's view of the i-th `reg` entry of `n`: its address translated through the
+  // `ranges` of every bus above it (Devicetree Specification 2.3.8). A bus with no
+  // `ranges` does not map its children into its parent (nothing); an empty one is
+  // identity. The whole entry must fall inside one range.
+  [[nodiscard]] std::optional<reg_entry> cpu_reg(const node& n, std::size_t i) const noexcept {
+    auto r = n.reg(i);
+    if (!r)
+      return std::nullopt;
+    std::array<node, max_depth> l;
+    const std::size_t k = lineage(n, l);
+    if (k == 0)
+      return std::nullopt;
+    for (std::size_t b = k - 1; b-- > 1;) { // each bus between n and the root
+      const auto ranges = l[b].find("ranges");
+      if (!ranges)
+        return std::nullopt;
+      if (ranges->value.empty())
+        continue;
+      bool hit = false;
+      for (std::size_t e = 0;; ++e) {
+        const auto w = l[b].range(e);
+        if (!w)
+          break;
+        if (r->address >= w->child && r->address - w->child < w->size &&
+            r->size <= w->size - (r->address - w->child)) {
+          r->address = w->parent + (r->address - w->child);
+          hit = true;
+          break;
+        }
+      }
+      if (!hit)
+        return std::nullopt;
+    }
+    return r;
+  }
+
+  // The address a DMA master at `n` puts on its bus to reach CPU physical address `phys`:
+  // through the `dma-ranges` of the nearest bus above `n` that has one; `phys` itself if
+  // none has (a 1:1 bus), nothing if `phys` lies outside every entry.
+  [[nodiscard]] std::optional<std::uint64_t> dma_address(const node& n,
+                                                         std::uint64_t phys) const noexcept {
+    std::array<node, max_depth> l;
+    const std::size_t k = lineage(n, l);
+    for (std::size_t b = k - 1; k && b-- > 0;) {
+      const auto p = l[b].find("dma-ranges");
+      if (!p)
+        continue;
+      if (p->value.empty())
+        return phys;
+      for (std::size_t e = 0;; ++e) {
+        const auto w = l[b].dma_range(e);
+        if (!w)
+          return std::nullopt;
+        if (phys >= w->parent && phys - w->parent < w->size)
+          return w->child + (phys - w->parent);
+      }
+    }
+    return phys;
+  }
+
+  // The interrupt controller `n`'s interrupts go to: its `interrupt-parent`, or the
+  // nearest ancestor's.
+  [[nodiscard]] std::optional<node> interrupt_parent(const node& n) const noexcept {
+    std::array<node, max_depth> l;
+    const std::size_t k = lineage(n, l);
+    for (std::size_t b = k; b-- > 0;)
+      if (const auto p = l[b].find("interrupt-parent"))
+        if (const auto ph = p->cell(0))
+          return by_phandle(*ph);
+    return std::nullopt;
+  }
+  // A specifier: the provider (an interrupt controller, a clock) and its cells.
+  struct specifier {
+    node provider;
+    std::array<std::uint32_t, 4> cells{};
+    unsigned count = 0;
+  };
+  // The i-th entry of `interrupts`, in its controller's #interrupt-cells (1 to 4).
+  [[nodiscard]] std::optional<specifier> interrupt(const node& n, std::size_t i) const noexcept {
+    const auto p = n.find("interrupts");
+    const auto ctl = interrupt_parent(n);
+    if (!p || !ctl)
+      return std::nullopt;
+    const auto cells = ctl->find("#interrupt-cells");
+    const auto c = cells ? cells->cell(0) : std::nullopt;
+    if (!c || *c == 0 || *c > 4 || (i + 1) * *c > p->cells())
+      return std::nullopt;
+    specifier s{*ctl, {}, *c};
+    for (unsigned k = 0; k < *c; ++k)
+      s.cells[k] = *p->cell(i * *c + k);
+    return s;
+  }
+  // The i-th entry of `clocks`: the provider (its phandle) and its #clock-cells (0 to 4).
+  [[nodiscard]] std::optional<specifier> clock(const node& n, std::size_t i) const noexcept {
+    const auto p = n.find("clocks");
+    if (!p)
+      return std::nullopt;
+    std::size_t at = 0;
+    for (std::size_t k = 0;; ++k) {
+      const auto ph = p->cell(at);
+      if (!ph)
+        return std::nullopt;
+      const auto prov = by_phandle(*ph);
+      if (!prov)
+        return std::nullopt;
+      const auto cc = prov->find("#clock-cells");
+      const auto c = cc ? cc->cell(0) : std::optional<std::uint32_t>(0);
+      if (!c || *c > 4 || at + 1 + *c > p->cells())
+        return std::nullopt;
+      if (k == i) {
+        specifier s{*prov, {}, *c};
+        for (unsigned j = 0; j < *c; ++j)
+          s.cells[j] = *p->cell(at + 1 + j);
+        return s;
+      }
+      at += 1 + *c;
+    }
+  }
+  // The rate of `n`'s i-th clock: a provider's `clock-frequency`, or, for a provider
+  // without one (a gate, as the BCM2835 AUX block), its own first clock's, at most
+  // max_depth providers up.
+  [[nodiscard]] std::optional<std::uint64_t> clock_rate(const node& n,
+                                                        std::size_t i) const noexcept {
+    auto s = clock(n, i);
+    for (unsigned hop = 0; s && hop < max_depth; ++hop) {
+      if (const auto f = s->provider.find("clock-frequency")) {
+        if (f->cells() == 2)
+          return f->number(0, 2);
+        if (const auto v = f->cell(0))
+          return *v;
+        return std::nullopt;
+      }
+      s = clock(s->provider, 0);
+    }
+    return std::nullopt;
+  }
+
+  // A path, or an alias (`serial0`), up to an options ':' (as /chosen stdout-path has).
+  [[nodiscard]] std::optional<node> resolve(std::string_view path) const noexcept {
+    path = path.substr(0, path.find(':'));
+    if (!path.empty() && path[0] != '/') {
+      const auto aliases = find_path("/aliases");
+      const auto a = aliases ? aliases->find(path) : std::nullopt;
+      const auto s = a ? a->string() : std::nullopt;
+      if (!s || s->empty() || (*s)[0] != '/')
+        return std::nullopt;
+      path = *s;
+    }
+    return find_path(path);
+  }
+
 private:
+  bool trace(const node& at, const node& want, std::span<node, max_depth> out, std::size_t& depth,
+             std::size_t& found) const noexcept {
+    if (depth >= max_depth)
+      return false;
+    out[depth++] = at;
+    if (at == want) {
+      found = depth;
+      return true;
+    }
+    bool hit = false;
+    at.each_child([&](const node& c) { return !(hit = trace(c, want, out, depth, found)); });
+    if (!hit)
+      --depth;
+    return hit;
+  }
   blob() = default;
 
   // One pass over the structure block (see the top).

@@ -18,7 +18,9 @@ Footprint gate: `async-io_footprint`
   `packet_device` (with `segmenting_packet_device`, one that cuts a TCP frame of several
   segments, its checksum field holding the pseudo-header sum over the whole length, into
   segments of a given size: `try_transmit_segmented`, up to
-  `packet_capabilities::tso_max_frame` bytes), `block_device`, `event_source`,
+  `packet_capabilities::tso_max_frame` bytes; its contract suite,
+  `vtr/io/testing/segmentation_contract.hpp`, is passed by virtio-net, the Linux
+  `uring::segmenting_tap_device` and the simulator's offload port), `block_device`, `event_source`,
   `blocking_event_source`. Listeners and
   datagram sockets name their endpoints as `endpoint_type` (decision 0026), so the
   concepts, `datagram_info<E>` and the contract suites hold for any address family:

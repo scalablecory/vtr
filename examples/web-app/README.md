@@ -23,7 +23,8 @@ two sessions (found by the phase 6c review, fixed in phase 7).
 - `uefi.cpp` (`web_app_uefi`, `kvm-x86_64` preset): bootable image with virtio-net.
 - `sim.cpp` (`m1_sim`, `m1_sim_week`): the simulated twin. The same app, native stack,
   DHCP client and mDNS responder on the virtio-net driver over the simulated device model
-  (event indexes and checksum offload negotiated), bridged onto a simulated Ethernet
+  (event indexes, checksum offload and segmentation offload negotiated; the stack gets
+  the image's pool of large frames, review P9R-5), bridged onto a simulated Ethernet
   segment with a DHCP server, an mDNS resolver and 1,000 HTTP clients on ten hosts, all in
   virtual time with fixed seeds.
 - `native.hpp`: what the three native-stack compositions share: the stack's table sizes
@@ -120,7 +121,9 @@ devices, firmware or KVM.
   headers with valid checksums, as a hostile peer sends them), 3 ms jitter (reordering),
   and all of them together, each with a 30 s link flap. Every row: the lease renewed and
   kept across the flap (INIT-REBOOT), mDNS answers always the leased address, all 1,000
-  clients served, no client gives up after five tries. Two more columns in every row:
+  clients served, no client gives up after five tries, and a /stats response (several
+  segments) arrives whole through the faults, sent as a large frame the device model
+  cuts. Two more columns in every row:
   every pool of the app emptied for 10 s, then its timer heap filled for 10 s; after
   each, sessions succeed again within five minutes and nothing spins. In the simulated
   twin the app has its own executor, sized as on the images (`executor_timers`), so its
@@ -128,8 +131,9 @@ devices, firmware or KVM.
 - `m1_sim_exhausted_<resource>` (every preset): one resource at a time, kept exhausted
   for two virtual minutes under the clients' load, one test case and one ctest test
   each: the connection,
-  response, mDNS, DHCP, transmit, device receive, receive swap and reassembly pools
-  empty, the coroutine frame classes empty (frames go to the counted fallback), the
+  response, mDNS, DHCP, transmit, device receive, receive swap, reassembly and
+  segmentation (large frame) pools empty (without large frames /stats still arrives
+  whole, in ordinary frames), the coroutine frame classes empty (frames go to the counted fallback), the
   device's transmit ring full (the device model stops consuming it), the timer heap full.
   The app's work while exhausted must follow its traffic (a loop that retries without
   waiting fails it; one that never lets virtual time advance is stopped and counted),
