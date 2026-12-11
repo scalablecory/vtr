@@ -32,25 +32,28 @@ std::uintptr_t claim_register() noexcept {
 // it once the driver serviced the device. One not routed is completed and then masked:
 // a completion must name an enabled source, or the PLIC ignores it (specification 1.0.0,
 // "Interrupt Completion"; review RV-2). Enable bits of routed sources never change.
+// Bounded (detail::claim_all): a claim register that never reads 0 is fatal, not a core
+// held in the trap for good (review P9R-15).
 unsigned on_external(exec::interrupt_source* sink) noexcept {
   unsigned raised = 0;
-  for (;;) {
-    const std::uint32_t id = reg(claim_register());
-    if (id == 0)
-      break;
-    unsigned i = 0;
-    while (i < source_count && sources[i] != id)
-      ++i;
-    if (i == source_count) {
-      reg(claim_register()) = id;
-      set_enabled(id, false);
-      ++empties;
-      continue;
-    }
-    ++raised;
-    if (sink) // (setup requires one; cleared later, the source stays held)
-      sink->raise(first_line + i);
-  }
+  const bool drained = detail::claim_all(
+      [] { return static_cast<std::uint32_t>(reg(claim_register())); },
+      [&](std::uint32_t id) {
+        unsigned i = 0;
+        while (i < source_count && sources[i] != id)
+          ++i;
+        if (i == source_count) {
+          reg(claim_register()) = id;
+          set_enabled(id, false);
+          ++empties;
+          return;
+        }
+        ++raised;
+        if (sink) // (setup requires one; cleared later, the source stays held)
+          sink->raise(first_line + i);
+      });
+  if (!drained)
+    panic("plic: the claim register never reads 0 (more claims than sources)");
   return raised;
 }
 } // namespace
