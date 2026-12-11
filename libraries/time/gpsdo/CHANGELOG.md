@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Phase 13 (decision 0055): `temperature_feedforward` regresses on differences of
+  minute means 30 minutes apart, with a constant, so aging is a parameter of its own
+  (`coefficients()[0]`, per second) instead of tempco learned during a swing (M3T-1's
+  remainder); its reference temperature is the one at which it became active, held.
+  `discipline::update(sample, celsius)` and `discipline_config::tempco_bound` put
+  temperature-driven frequency wander in the filter's model (NM-17). `efc_dither`
+  measures the EFC gain in lock, with `discipline::perturbed()` and
+  `relabel_perturbation()`.
 - M3 review: `pps_phase` keeps refusing a streak of misnumbered edges past 1e4 s and
   counts them (`refused()`, M3T-4); tests that fail without NM-3's last-edge bound
   (M3T-7) and NM-12's reacquire rate and covariance (M3T-6).

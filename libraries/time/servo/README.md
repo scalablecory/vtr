@@ -10,7 +10,9 @@ Control for clock disciplining, independent of what is being steered.
 - `actuator.hpp`: `sigma_delta<1|2>` (an exact integer noise-shaping quantizer: running
   averages of the codes equal the fixed-point request; saturation carries no error);
   `efc_model` (fractional frequency against DAC code, quadratic, learned online by RLS,
-  inverted with Newton steps; the tuning gain is estimated, never assumed);
+  inverted with Newton steps; the tuning gain is estimated, never assumed: from
+  frequencies at codes with `learn`, or set from a gain measured at a code with
+  `set_gain`);
   `nco_actuator` (a PTP hardware clock's addend for a fractional frequency, dithered to
   resolve far below one addend step); `learned_feedforward<N>` (a linear correction from
   N features, for temperature and similar compensation).
@@ -57,7 +59,8 @@ bounded through a long saturation and the loop recovers at the new limit at once
 limits, bumpless gain changes and hand-over; sigma-delta averages within two codes of
 the request at every step, exact recovery after saturation, and second-order shaping
 (CIC^2-filtered error less than half of first order's); the EFC model learns a quadratic
-tuning curve from noisy data with a 20%-wrong prior and inverts it within 3e-12; the NCO
+tuning curve from noisy data with a 20%-wrong prior and inverts it within 3e-12, and
+takes a measured gain at a code (`set_gain`) keeping its curvature and level; the NCO
 realizes 1/38 of an addend step on average; feed-forward learns a temperature
 coefficient.
 
