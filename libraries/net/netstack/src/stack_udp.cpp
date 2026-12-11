@@ -27,6 +27,11 @@ io::ipv4_endpoint udp_socket::local_endpoint() const noexcept {
   return u ? io::ipv4_endpoint{s_->cfg_.ip.address, u->port} : io::ipv4_endpoint{};
 }
 
+void udp_socket::set_dont_fragment(bool on) noexcept {
+  if (auto* u = s_ ? s_->udp(id_) : nullptr)
+    u->dont_fragment = on;
+}
+
 io::ipv4_endpoint udp_socket::remote_endpoint() const noexcept {
   auto* u = s_ ? s_->udp(id_) : nullptr;
   return u ? u->peer : io::ipv4_endpoint{};
@@ -51,24 +56,33 @@ udp_socket::send_awaiter udp_socket::send_to(vtr::lease l, io::ipv4_endpoint to,
   if (!u)
     return {{std::unexpected(io::error::closed), std::move(l)}};
   const std::size_t n = l.size();
-  // DF is set on everything sent: a datagram larger than the path MTU (RFC 1191; the
-  // interface MTU for broadcast and multicast) would only be dropped on the way.
+  // DF is set on a datagram that fits the path MTU (RFC 1191; the interface MTU for
+  // broadcast and multicast); a larger one goes in fragments, or is refused.
   const std::uint16_t mtu = to.address().is_broadcast() || to.address().is_multicast()
                                 ? s_->caps_.mtu
                                 : s_->path_mtu(to.address());
-  if (n + udp::header_size + ip::header_size > mtu)
+  const bool fits = n + udp::header_size + ip::header_size <= mtu;
+  if ((!fits && u->dont_fragment) || n + udp::header_size + ip::header_size > 65535)
     return {{std::unexpected(io::error::message_too_long), std::move(l)}};
   if (!to.address().is_broadcast() && !to.address().is_multicast() &&
       s_->cfg_.ip.next_hop(to.address()).is_any())
     return {{std::unexpected(io::error::network_unreachable), std::move(l)}};
+  const io::ipv4_address src = s_->cfg_.ip.address;
+  const std::uint8_t ttl = u->ttl ? u->ttl : to.address().is_multicast() ? 1 : s_->cfg_.ttl;
+  if (!fits) {
+    std::byte h[udp::header_size];
+    udp::write_header(h, u->port, to.port(), src, to.address(), l.bytes());
+    if (!s_->send_ipv4_fragments(ip::proto::udp, to.address(), ttl, s_->cfg_.tos, h, l.bytes(),
+                                 mtu))
+      return {{std::unexpected(io::error::no_buffer_space), std::move(l)}};
+    return {{n, std::move(l)}};
+  }
   vtr::lease f = s_->begin_ipv4(udp::header_size + n);
   if (f.empty())
     return {{std::unexpected(io::error::no_buffer_space), std::move(l)}};
   auto seg = f.append(static_cast<std::uint32_t>(udp::header_size + n));
   std::memcpy(seg.data() + udp::header_size, l.bytes().data(), n);
-  const io::ipv4_address src = s_->cfg_.ip.address;
   udp::finish(seg, u->port, to.port(), src, to.address(), s_->caps_.tx_checksum_offload);
-  const std::uint8_t ttl = u->ttl ? u->ttl : to.address().is_multicast() ? 1 : s_->cfg_.ttl;
   s_->finish_ipv4(f, ip::proto::udp, src, to.address(), ttl);
   s_->send_ipv4(std::move(f), to.address());
   return {{n, std::move(l)}};

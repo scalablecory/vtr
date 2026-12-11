@@ -61,6 +61,51 @@ void stack::finish_ipv4(vtr::lease& f, std::uint8_t proto, io::ipv4_address src,
   ip::write(f.prepend(ip::header_size), h);
 }
 
+bool stack::send_ipv4_fragments(std::uint8_t proto, io::ipv4_address dst, std::uint8_t ttl,
+                                std::uint8_t tos, std::span<const std::byte> head,
+                                std::span<const std::byte> body, std::uint16_t mtu) noexcept {
+  const std::size_t total = head.size() + body.size();
+  // Each fragment's data a multiple of 8 bytes but the last (the MTU is at most a frame's,
+  // attach()).
+  const std::size_t per = (std::size_t{mtu} - ip::header_size) & ~std::size_t{7};
+  const std::uint16_t id = ip_id_++;
+  ++stats_.datagrams_fragmented;
+  for (std::size_t off = 0; off < total;) {
+    const std::size_t n = std::min(per, total - off);
+    vtr::lease f = begin_ipv4(n);
+    if (f.empty()) {
+      ++stats_.fragmentation_failures;
+      return false;
+    }
+    auto out = f.append(static_cast<std::uint32_t>(n));
+    for (std::size_t i = 0; i < n;) { // [off, off + n) of head then body
+      const std::size_t at = off + i;
+      const auto src = at < head.size() ? head.subspan(at) : body.subspan(at - head.size());
+      const std::size_t k = std::min(src.size(), n - i);
+      std::memcpy(out.data() + i, src.data(), k);
+      i += k;
+    }
+    ip::header h;
+    h.total_length = static_cast<std::uint16_t>(ip::header_size + n);
+    h.id = id;
+    h.more_fragments = off + n < total;
+    h.fragment_offset = static_cast<std::uint16_t>(off / 8);
+    h.ttl = ttl;
+    h.tos = tos;
+    h.protocol = proto;
+    h.source = cfg_.ip.address;
+    h.destination = dst;
+    ip::write(f.prepend(ip::header_size), h);
+    ++stats_.fragments_sent;
+    if (!send_ipv4(std::move(f), dst)) {
+      ++stats_.fragmentation_failures;
+      return false;
+    }
+    off += n;
+  }
+  return true;
+}
+
 bool stack::send_ipv4(vtr::lease f, io::ipv4_address dst) noexcept {
   auto eth = f.prepend(ethernet::header_size);
   ethernet::header h{{}, cfg_.mac, ethernet::type_ipv4};

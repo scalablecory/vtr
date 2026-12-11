@@ -51,6 +51,9 @@ void stack::attach(transmit_fn fn, void* ctx, io::packet_capabilities caps) noex
   caps_ = caps;
   if (caps_.mtu < 576)
     caps_.mtu = 576;
+  // A frame holds 1514 bytes: a larger device MTU (jumbo frames) is not used.
+  if (caps_.mtu > max_frame - ethernet::header_size)
+    caps_.mtu = static_cast<std::uint16_t>(max_frame - ethernet::header_size);
   const auto mss = static_cast<std::uint16_t>(caps_.mtu - 40);
   if (cfg_.tcp.mss > mss)
     cfg_.tcp.mss = mss;

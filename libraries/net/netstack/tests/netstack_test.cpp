@@ -704,10 +704,12 @@ task<void> api_errors(sim_network& n, api_step step, bool* ok) {
     }
     *ok = last == io::error::no_buffer_space && last_udp == io::error::no_buffer_space;
   }
-  // Datagrams: too large for the MTU, no route off the subnet, a closed socket.
+  // Datagrams: too large for the MTU (with dont_fragment), no route off the subnet, a
+  // closed socket.
   if (step == bad_datagrams) {
     fixed_buffer_pool<2048, 4> pool;
     auto u = a.udp_bind(0);
+    u->set_dont_fragment(true);
     auto big = pool.try_acquire();
     big.append(1500);
     auto r1 = co_await u->send_to(std::move(big), {addr(2), 9});

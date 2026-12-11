@@ -57,4 +57,20 @@ inline void finish(std::span<std::byte> segment, std::uint16_t src_port, std::ui
   store_be16(segment.data() + 6, c == 0 ? 0xffff : c);
 }
 
+// Writes the 8-byte header for a `payload` kept apart from it (a datagram sent in
+// fragments), its checksum over both.
+inline void write_header(std::span<std::byte> header, std::uint16_t src_port,
+                         std::uint16_t dst_port, io::ipv4_address src, io::ipv4_address dst,
+                         std::span<const std::byte> payload) noexcept {
+  const auto len = static_cast<std::uint16_t>(header_size + payload.size());
+  store_be16(header.data(), src_port);
+  store_be16(header.data() + 2, dst_port);
+  store_be16(header.data() + 4, len);
+  store_be16(header.data() + 6, 0);
+  const std::uint32_t sum = ip::checksum_add(ip::pseudo_header_sum(src, dst, ip::proto::udp, len),
+                                             header.first(header_size));
+  const auto c = ip::checksum_fold(ip::checksum_add(sum, payload));
+  store_be16(header.data() + 6, c == 0 ? 0xffff : c);
+}
+
 } // namespace vtr::udp

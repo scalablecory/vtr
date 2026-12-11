@@ -101,13 +101,18 @@ timers, `next_deadline()` bounds the run loop's sleep. Protocol processing never
 a coroutine.
 
 ## Path MTU
-Everything is sent with DF, so the stack does path MTU discovery (RFC 1191). A "fragmentation
+Everything that fits the path is sent with DF, so the stack does path MTU discovery (RFC
+1191). A larger UDP datagram (up to 65507 bytes) or echo reply goes in fragments with DF
+clear (`send_ipv4_fragments`, RFC 791 3.2; `datagrams_fragmented`, `fragments_sent`,
+`fragmentation_failures` when a frame is missing or refused, and the send then fails with
+`no_buffer_space`); `udp_socket::set_dont_fragment(true)` refuses it instead. A device
+MTU above what a frame holds (1500) is clamped. A "fragmentation
 needed" lowers the estimate for its destination: to the next-hop MTU it carries, or to the
 plateau (RFC 1191 section 7) below the quoted datagram's length when it carries none, and
 never below 576 (`path_mtu_clamped` counts attempts to go lower; RFC 8900). For TCP the
 error must quote a sequence number in flight (RFC 5927), and every connection to the
-destination takes the new MSS and resends at once; UDP sockets see `message_too_long`
-for larger sends and the new MTU in `take_error()`. A TCP connection whose full-sized
+destination takes the new MSS and resends at once; UDP sockets fragment larger sends (or,
+with `set_dont_fragment`, see `message_too_long`) and the new MTU in `take_error()`. A TCP connection whose full-sized
 segments time out twice in a row on a path that sends no ICMP drops to 536-byte segments,
 and the destination's estimate with it (black hole, RFC 4821 / RFC 2923 2.1). Eight
 destinations are remembered (`detail::max_path_mtus`, the soonest to expire is replaced),
@@ -137,9 +142,7 @@ are dropped, `udp_queue_drops`).
 
 ## Not supported
 
-IPv6; more than one interface; forwarding; RACK/TLP, CUBIC and pacing (phase 9;
-timestamps, PAWS, SACK and ECN are in, decision 0042); fragmentation on send (DF is set; path MTU discovery
-sizes what is sent instead); TCP urgent data beyond inline
+IPv6; more than one interface; forwarding; jumbo frames; TCP urgent data beyond inline
 delivery; raw sockets; multicast routing beyond one host's IGMP membership; more
 connections, listeners or UDP sockets than the composition's `stack_limits`.
 

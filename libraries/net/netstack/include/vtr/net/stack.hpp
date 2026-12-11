@@ -93,6 +93,8 @@ struct stack_stats {
   // IPv4 options and reassembly.
   std::uint64_t bad_options = 0, source_routed_dropped = 0, fragments_received = 0, reassembled = 0,
                 reassembly_timeouts = 0, reassembly_overlaps = 0, reassembly_evictions = 0;
+  // Datagrams sent in fragments, their fragments, and those lost for want of a frame.
+  std::uint64_t datagrams_fragmented = 0, fragments_sent = 0, fragmentation_failures = 0;
   // ICMP.
   std::uint64_t icmp_errors_sent = 0, icmp_errors_rate_limited = 0, icmp_errors_received = 0,
                 icmp_errors_ignored = 0, udp_no_port = 0, unknown_protocol = 0;
@@ -398,6 +400,12 @@ public:
   }
   send_awaiter send_to(vtr::lease l, io::ipv4_endpoint to, io::cancel_token t = {}) noexcept;
   [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept;
+  // A datagram larger than the path MTU (the interface MTU for broadcast and multicast)
+  // goes in fragments with DF clear, up to the IPv4 limit (65507 bytes of data); one that
+  // fits goes whole with DF set (path MTU discovery, RFC 1191). With `on`, a larger one is
+  // refused with message_too_long instead (the application sizes its datagrams by
+  // `take_error()`'s MTU).
+  void set_dont_fragment(bool on) noexcept;
   // The peer of a socket from `stack::udp_connect`; any() for one from `udp_bind`.
   [[nodiscard]] io::ipv4_endpoint remote_endpoint() const noexcept;
   // The last ICMP error reported for a datagram this socket sent, if any; clears it.
@@ -594,7 +602,8 @@ private:
     std::uint16_t port = 0;
     std::uint16_t generation = 0;
     bool in_use = false;
-    std::uint8_t ttl = 0; // udp_socket::set_ttl; 0: the defaults (in padding: no cost)
+    std::uint8_t ttl = 0;       // udp_socket::set_ttl; 0: the defaults (in padding: no cost)
+    bool dont_fragment = false; // udp_socket::set_dont_fragment (in padding too)
     datagram queue[detail::udp_queue]{};
     std::uint8_t head = 0, count = 0;
     wait_node* reader = nullptr;
@@ -707,6 +716,12 @@ private:
   // `ecn`, for TCP (RFC 3168): the ECN field, in place of the configured TOS's.
   void finish_ipv4(vtr::lease& f, std::uint8_t proto, io::ipv4_address src, io::ipv4_address dst,
                    std::uint8_t ttl, std::uint8_t ecn = 0) noexcept;
+  // A datagram whose payload is `head` then `body`, larger than `mtu`, in fragments (RFC
+  // 791 3.2; DF clear, one ID, offsets in 8-byte units). False if a frame was missing or
+  // refused: the datagram is then lost (the receiver's reassembly times out).
+  bool send_ipv4_fragments(std::uint8_t proto, io::ipv4_address dst, std::uint8_t ttl,
+                           std::uint8_t tos, std::span<const std::byte> head,
+                           std::span<const std::byte> body, std::uint16_t mtu) noexcept;
   void send_arp(ethernet::arp_op op, io::mac_address dst_mac, io::ipv4_address sender_ip,
                 io::mac_address target_mac, io::ipv4_address target_ip) noexcept;
   void flush_pending(io::ipv4_address ip, std::optional<io::mac_address> mac) noexcept;

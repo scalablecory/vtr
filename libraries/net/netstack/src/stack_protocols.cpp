@@ -223,9 +223,20 @@ void stack::on_icmp(const ip::parsed& pk) noexcept {
   if (type != ip::icmp::echo_request)
     return; // other informational messages: silently discarded (RFC 1122 3.2.2)
   ++stats_.icmp_echo;
-  // A request reassembled from fragments may not fit one frame. Fragmentation on send is
-  // not implemented, so the reply is truncated to the largest one (RFC 1122 3.2.2.6, MUST).
-  const std::size_t n = std::min(d.size(), max_frame - ethernet::header_size - ip::header_size);
+  // A request reassembled from fragments may not fit the path: the reply, all its data
+  // (RFC 1122 3.2.2.6), goes in fragments.
+  const std::uint16_t mtu = path_mtu(pk.h.source);
+  if (d.size() + ip::header_size > mtu) {
+    std::byte head[ip::icmp::header_size];
+    std::memcpy(head, d.data(), sizeof head);
+    head[0] = std::byte{ip::icmp::echo_reply};
+    store_be16(head + 2, 0);
+    const auto body = d.subspan(sizeof head);
+    store_be16(head + 2, ip::checksum_fold(ip::checksum_add(ip::checksum_add(0, head), body)));
+    send_ipv4_fragments(ip::proto::icmp, pk.h.source, cfg_.ttl, 0, head, body, mtu);
+    return;
+  }
+  const std::size_t n = d.size();
   vtr::lease f = begin_ipv4(n);
   if (f.empty())
     return;

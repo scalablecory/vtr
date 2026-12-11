@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- IPv4 output fragmentation: a UDP datagram larger than the path MTU (up to 65507 bytes)
+  and an echo reply that does not fit go in fragments with DF clear (the echo reply was
+  truncated); `udp_socket::set_dont_fragment(true)` keeps the old refusal. New counters
+  `datagrams_fragmented`, `fragments_sent`, `fragmentation_failures`. A device MTU above
+  1500 is clamped to what a frame holds.
 - `stack::udp_connect(peer, port)` and `udp_socket::remote_endpoint()`: UDP datagrams and
   ICMP errors go to the socket connected to their peer, else to the port's unconnected
   one. `udp_bind(0)` with no ephemeral port free fails with `address_in_use` instead of

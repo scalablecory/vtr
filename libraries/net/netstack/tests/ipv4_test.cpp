@@ -325,9 +325,69 @@ TEST_CASE("netstack-ipv4: a full UDP receive queue drops and counts; it takes da
   CHECK_EQ(h.net.stats().udp_queue_drops, 3u);
 }
 
-TEST_CASE("netstack-ipv4: an echo request larger than a frame gets a truncated reply") {
-  // RFC 1122 3.2.2.6: without fragmentation on send, the reply MUST be truncated to the
-  // maximum transmission size and sent.
+namespace {
+// The IP datagram of `proto` the host sent to the peer in fragments, put back together
+// from the captured frames (empty if a piece is missing); checks each fragment's header.
+std::vector<std::byte> reassemble_sent(const raw_peer& p, std::uint8_t proto,
+                                       std::size_t* fragments = nullptr) {
+  std::vector<std::byte> out;
+  std::vector<bool> have;
+  std::size_t total = 0, n = 0;
+  int id = -1;
+  for (auto& f : p.captured) {
+    if (f.size() < 34 || load_be16(f.data() + 12) != ethernet::type_ipv4 ||
+        std::to_integer<std::uint8_t>(f[23]) != proto)
+      continue;
+    const std::uint16_t flags = load_be16(f.data() + 20);
+    CHECK((flags & 0x4000) == 0); // DF clear on a fragment
+    if (id < 0)
+      id = load_be16(f.data() + 18);
+    CHECK_EQ(load_be16(f.data() + 18), static_cast<std::uint16_t>(id));
+    const std::size_t off = std::size_t{flags & 0x1fffu} * 8;
+    const std::size_t len = load_be16(f.data() + 16) - 20u;
+    CHECK(len % 8 == 0 || !(flags & 0x2000)); // only the last is not a multiple of 8
+    if (out.size() < off + len) {
+      out.resize(off + len);
+      have.resize(off + len);
+    }
+    std::memcpy(out.data() + off, f.data() + 34, len);
+    for (std::size_t i = off; i < off + len; ++i)
+      have[i] = true;
+    if (!(flags & 0x2000))
+      total = off + len;
+    ++n;
+  }
+  if (fragments)
+    *fragments = n;
+  if (total == 0 || out.size() != total || std::find(have.begin(), have.end(), false) != have.end())
+    return {};
+  return out;
+}
+// Lowers the host's path MTU to the peer to 576 by an ICMP "fragmentation needed" about a
+// UDP datagram from its port 5353 (which must be bound: UDP errors need no window check).
+void lower_path_to_peer(sim_network& n, raw_peer& peer, net::testing::sim_host& h) {
+  std::vector<std::byte> body(8 + 28);
+  body[0] = std::byte{ip::icmp::dest_unreachable};
+  body[1] = std::byte{ip::icmp::fragmentation_needed};
+  store_be16(body.data() + 6, 300);
+  auto q = std::span(body).subspan(8);
+  q[0] = std::byte{0x45};
+  store_be16(q.data() + 2, 1500);
+  store_be16(q.data() + 6, 0x4000);
+  q[8] = std::byte{64};
+  q[9] = std::byte{ip::proto::udp};
+  store_be32(q.data() + 12, addr(2).value);
+  store_be32(q.data() + 16, addr(99).value);
+  store_be16(q.data() + 20, 5353);
+  store_be16(q.data() + 22, 9);
+  store_be16(body.data() + 2, ip::checksum(body));
+  peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, body));
+  advance(n, milliseconds(1));
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: an echo request larger than the path gets its whole reply, in "
+          "fragments (RFC 1122 3.2.2.6)") {
   fixed_buffer_pool<4096, 4> reasm;
   sim_network n(12);
   auto& h = n.add_host(2);
@@ -350,18 +410,55 @@ TEST_CASE("netstack-ipv4: an echo request larger than a frame gets a truncated r
       ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, d.subspan(1480, 1480), 9, 185, true));
   peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, d.subspan(2960), 9, 370, false));
   advance(n, milliseconds(5));
-  REQUIRE(peer.count(ethernet::type_ipv4, ip::proto::icmp, ip::icmp::echo_reply) == 1u);
-  for (auto& f : peer.captured) {
-    if (f.size() < 34 || std::to_integer<std::uint8_t>(f[23]) != ip::proto::icmp)
-      continue;
-    const auto reply = std::span<const std::byte>(f).subspan(34);
-    CHECK_EQ(load_be16(f.data() + 16), 1500u); // IP total length: one full frame
-    CHECK_EQ(reply.size(), 1480u);
-    CHECK_EQ(ip::checksum(reply), 0u);
-    CHECK_EQ(load_be16(reply.data() + 4), 0x1234u);
-    CHECK_EQ(load_be16(reply.data() + 6), 7u);
-    CHECK(std::memcmp(reply.data() + 8, echo.data() + 8, 1472) == 0);
+  std::size_t frags = 0;
+  auto reply = reassemble_sent(peer, ip::proto::icmp, &frags);
+  CHECK_EQ(frags, 3u); // 1480 + 1480 + 48
+  CHECK(reply == [&] {
+    auto r = echo;
+    r[0] = std::byte{ip::icmp::echo_reply};
+    store_be16(r.data() + 2, 0);
+    store_be16(r.data() + 2, ip::checksum(r));
+    return r;
+  }());
+  // Over a path learned at 576: 552-byte pieces.
+  auto u = h.net.udp_bind(5353);
+  REQUIRE(u.has_value());
+  lower_path_to_peer(n, peer, h);
+  REQUIRE(h.net.path_mtu(addr(99)) == 576);
+  peer.captured.clear();
+  peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, d.first(1480), 10, 0, true));
+  peer.send(
+      ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, d.subspan(1480, 1480), 10, 185, true));
+  peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, d.subspan(2960), 10, 370, false));
+  advance(n, milliseconds(5));
+  // A request that came whole (1000 bytes) but does not fit the path back: in pieces too.
+  {
+    std::vector<std::byte> small(echo.begin(), echo.begin() + 1000);
+    store_be16(small.data() + 2, 0);
+    store_be16(small.data() + 2, ip::checksum(small));
+    peer.captured.clear();
+    peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, small, 11));
+    advance(n, milliseconds(5));
+    std::size_t k = 0;
+    CHECK_EQ(reassemble_sent(peer, ip::proto::icmp, &k).size(), 1000u);
+    CHECK_EQ(k, 2u);
   }
+  peer.captured.clear();
+  peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, d.first(1480), 12, 0, true));
+  peer.send(
+      ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, d.subspan(1480, 1480), 12, 185, true));
+  peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, d.subspan(2960), 12, 370, false));
+  advance(n, milliseconds(5));
+  reply = reassemble_sent(peer, ip::proto::icmp, &frags);
+  CHECK_EQ(frags, 6u); // 5 x 552 + 248
+  REQUIRE(reply.size() == echo.size());
+  CHECK(reply[0] == std::byte{ip::icmp::echo_reply});
+  CHECK_EQ(ip::checksum(reply), 0u);
+  CHECK_EQ(load_be16(reply.data() + 4), 0x1234u);
+  CHECK_EQ(load_be16(reply.data() + 6), 7u);
+  CHECK(std::memcmp(reply.data() + 8, echo.data() + 8, echo.size() - 8) == 0);
+  CHECK_EQ(h.net.stats().datagrams_fragmented, 4u); // 3008 at 1500; 3008, 1000, 3008 at 576
+  CHECK_EQ(h.net.stats().fragments_sent, 17u);
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
 }
@@ -903,7 +1000,8 @@ TEST_CASE("netstack-ipv4: fragmentation needed quoting no TCP data in flight is 
   CHECK_EQ(a.stats().path_mtu_lowered, 0u);
 }
 
-TEST_CASE("netstack-ipv4: UDP learns the path MTU, floored at 576, and refuses larger sends") {
+TEST_CASE("netstack-ipv4: UDP learns the path MTU, floored at 576; with dont_fragment it "
+          "refuses larger sends") {
   sim_network n(34);
   add_routed_hosts(n);
   router r(n, 1500, true);
@@ -919,13 +1017,49 @@ TEST_CASE("netstack-ipv4: UDP learns the path MTU, floored at 576, and refuses l
   REQUIRE(e.has_value());
   CHECK_EQ(e->code, ip::icmp::fragmentation_needed);
   CHECK_EQ(e->mtu, 576);
-  // A datagram over the path MTU is refused (DF is set; it would be dropped on the way).
+  // With dont_fragment, a datagram over the path MTU is refused (DF is set; it would be
+  // dropped on the way); without, it goes in fragments.
   fixed_buffer_pool<2048, 4> pool;
-  io::result<std::size_t> big{0}, small{0};
+  io::result<std::size_t> big{0}, small{0}, fragmented{0};
+  s->set_dont_fragment(true);
   REQUIRE(n.run(send_sized(*s, pool, 1000, {far(2), 9}, &big), seconds(1)));
   REQUIRE(n.run(send_sized(*s, pool, 500, {far(2), 9}, &small), seconds(1)));
   CHECK(!big.has_value() && big.error() == io::error::message_too_long);
   CHECK(small.has_value());
+  CHECK_EQ(a.stats().datagrams_fragmented, 0u);
+  s->set_dont_fragment(false);
+  REQUIRE(n.run(send_sized(*s, pool, 1000, {far(2), 9}, &fragmented), seconds(1)));
+  CHECK(fragmented.has_value());
+  CHECK_EQ(a.stats().datagrams_fragmented, 1u);
+  CHECK_EQ(a.stats().fragments_sent, 2u); // 552 + 456 (the 8-byte header first)
+}
+
+TEST_CASE("netstack-ipv4: a UDP datagram larger than the path goes in fragments the other "
+          "stack reassembles") {
+  fixed_buffer_pool<4096, 4> reasm;
+  sim_network n(17);
+  auto& a = n.add_host(1);
+  auto& b = n.add_host(2);
+  b.net.enable_reassembly(reasm);
+  auto tx = a.net.udp_bind(7000);
+  auto rx = b.net.udp_bind(7001);
+  REQUIRE(tx.has_value());
+  REQUIRE(rx.has_value());
+  fixed_buffer_pool<4096, 4> pool;
+  std::vector<std::byte> got;
+  n.ex.spawn(receive_one(*rx, pool, &got));
+  vtr::lease l = pool.try_acquire();
+  auto w = l.append(3000);
+  for (std::size_t i = 0; i < w.size(); ++i)
+    w[i] = static_cast<std::byte>(i * 31 + 7);
+  const std::vector<std::byte> sent(w.begin(), w.end());
+  auto r = tx->send_to(std::move(l), {addr(2), 7001}); // completes at once
+  CHECK(r.result.status.has_value() && *r.result.status == 3000u);
+  REQUIRE(n.run_until([&] { return !got.empty(); }, seconds(2)));
+  CHECK(got == sent);
+  CHECK_EQ(a.net.stats().datagrams_fragmented, 1u);
+  CHECK_EQ(a.net.stats().fragments_sent, 3u); // 1480 + 1480 + 48 of 3008
+  CHECK_EQ(b.net.stats().reassembled, 1u);
 }
 
 TEST_CASE("netstack-ipv4: a lowered path MTU ages out and grows back (RFC 1191 6.3)") {
@@ -1145,6 +1279,91 @@ TEST_CASE("netstack-ipv4: checksum offload in both directions") {
     sum = (sum & 0xffff) + (sum >> 16);
   store_be16(done.data() + 34 + 16, static_cast<std::uint16_t>(~sum));
   CHECK(tcp::parse(std::span(done).subspan(34), addr(2), addr(99), true).has_value());
+}
+
+namespace {
+struct holding_sink { // keeps the frames, so the transmit pool runs dry
+  std::vector<vtr::lease> frames;
+  int refuse_after = -1; // the device refuses frames past this many (-1: never)
+  static io::result<void> transmit(void* ctx, vtr::lease f) noexcept {
+    auto* s = static_cast<holding_sink*>(ctx);
+    if (s->refuse_after >= 0 && static_cast<int>(s->frames.size()) >= s->refuse_after)
+      return std::unexpected(io::error::no_buffer_space);
+    s->frames.push_back(std::move(f));
+    return {};
+  }
+};
+} // namespace
+
+TEST_CASE("netstack-ipv4: a fragmented datagram short of frames fails whole; fragments carry "
+          "the full UDP checksum even with offload") {
+  fixed_clock clock;
+  fixed_buffer_pool<2048, 3> tx;
+  fixed_buffer_pool<4096, 2> app;
+  std::vector<std::byte> mem(net::sized_stack<>::tcp_memory_needed());
+  net::stack_config cfg{.secret = random::key{3, 4}};
+  cfg.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x02}};
+  cfg.ip = {addr(2), 24, {}};
+  cfg.tos = 0x20;
+  net::sized_stack<> st(cfg, time::clock_ref(clock), tx, mem);
+  holding_sink out;
+  io::packet_capabilities caps;
+  caps.tx_checksum_offload = true; // a device cannot complete a fragmented datagram's sum
+  caps.mtu = 9000;                 // jumbo: more than a frame holds, so 1500 is used
+  st.attach(&holding_sink::transmit, &out, caps);
+  CHECK_EQ(st.path_mtu(addr(99)), 1500);
+  {
+    fixed_buffer_pool<2048, 1> rx;
+    auto l = rx.try_acquire();
+    const auto arp = arp_reply_to(cfg.mac, addr(2));
+    std::memcpy(l.append(static_cast<std::uint32_t>(arp.size())).data(), arp.data(), arp.size());
+    st.input(std::move(l), false);
+  }
+  auto s = st.udp_bind(7000);
+  REQUIRE(s.has_value());
+  s->set_ttl(9);
+  auto send = [&](std::uint32_t n) {
+    auto l = app.try_acquire();
+    auto w = l.append(n);
+    for (std::size_t i = 0; i < n; ++i)
+      w[i] = static_cast<std::byte>(i * 5 + 1);
+    return s->send_to(std::move(l), {addr(99), 9}).result.status;
+  };
+  // 2000 bytes: two fragments, three frames free.
+  REQUIRE(send(2000).has_value());
+  REQUIRE(out.frames.size() == 2u);
+  {
+    std::vector<std::byte> d(2008);
+    for (auto& f : out.frames) {
+      const auto b = f.bytes();
+      CHECK_EQ(std::to_integer<int>(b[14 + 1]), 0x20); // the configured TOS
+      CHECK_EQ(std::to_integer<int>(b[14 + 8]), 9);    // the socket's TTL
+      const std::size_t off = std::size_t{load_be16(b.data() + 20) & 0x1fffu} * 8;
+      const std::size_t len = load_be16(b.data() + 16) - 20u;
+      std::memcpy(d.data() + off, b.data() + 34, len);
+    }
+    CHECK(udp::parse(d, addr(2), addr(99), true).has_value()); // the whole sum, verified
+  }
+  // 3000 bytes: three fragments, one frame left: refused, counted.
+  auto r = send(3000);
+  CHECK(!r.has_value() && r.error() == io::error::no_buffer_space);
+  CHECK_EQ(st.stats().fragmentation_failures, 1u);
+  CHECK_EQ(st.stats().datagrams_fragmented, 2u);
+  // Frames free, but the device refuses the second fragment: refused too.
+  out.frames.clear();
+  out.refuse_after = 1;
+  r = send(2000);
+  CHECK(!r.has_value() && r.error() == io::error::no_buffer_space);
+  CHECK_EQ(st.stats().fragmentation_failures, 2u);
+  out.refuse_after = -1;
+  out.frames.clear();
+  // Past the IPv4 limit (65507 bytes of data): refused before any frame is taken.
+  auto big_pool = std::make_unique<fixed_buffer_pool<65536, 1>>();
+  auto big = big_pool->try_acquire();
+  big.append(65508);
+  r = s->send_to(std::move(big), {addr(99), 9}).result.status;
+  CHECK(!r.has_value() && r.error() == io::error::message_too_long);
+  CHECK_EQ(st.stats().datagrams_fragmented, 3u);
 }
 
 namespace {
@@ -1700,25 +1919,7 @@ TEST_CASE("netstack-ipv4: a connection from a SYN cookie starts from the path MT
   // The path to the peer learned at 576 (from an error about a UDP datagram).
   auto u = h.net.udp_bind(5353);
   REQUIRE(u.has_value());
-  {
-    std::vector<std::byte> body(8 + 28);
-    body[0] = std::byte{ip::icmp::dest_unreachable};
-    body[1] = std::byte{ip::icmp::fragmentation_needed};
-    store_be16(body.data() + 6, 300);
-    auto q = std::span(body).subspan(8);
-    q[0] = std::byte{0x45};
-    store_be16(q.data() + 2, 1500);
-    store_be16(q.data() + 6, 0x4000);
-    q[8] = std::byte{64};
-    q[9] = std::byte{ip::proto::udp};
-    store_be32(q.data() + 12, addr(2).value);
-    store_be32(q.data() + 16, addr(99).value);
-    store_be16(q.data() + 20, 5353);
-    store_be16(q.data() + 22, 9);
-    store_be16(body.data() + 2, ip::checksum(body));
-    peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, body));
-    advance(n, milliseconds(1));
-  }
+  lower_path_to_peer(n, peer, h);
   REQUIRE(h.net.path_mtu(addr(99)) == 576);
   syn_flood(n, peer, h, 0);
   // Eight cookie connections fill the accept backlog; a ninth waits for room.
