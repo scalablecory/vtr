@@ -1,0 +1,135 @@
+# 0050: Block devices and the storage model
+
+- Status: proposed
+- Date: 2026-12-11
+- Phase: 12
+
+## Context
+Phase 12 adds `block`, virtio-blk, `nvme`, `partition`, `fat` and `exfat`, with power-loss
+and corruption fault injection. `async-io` reserved a `block_device` concept in phase 1
+(decision 0011) with only `read_blocks`, `write_blocks` and `block_size`; it said nothing
+about durability, ordering, transfer limits, alignment or queue depth, which are what a
+filesystem's crash behaviour rests on. CLAUDE.md requires every I/O abstraction to have a
+Linux, a no-OS and a simulated implementation passing one contract suite, and strict
+pay-for-use (architecture: "direct hardware without storage" carries no filesystem, driver,
+queue or cache). The architecture (storage section) asks for separate `block` and `flash`
+capabilities, explicit flush and ordering semantics, caller-owned buffers, bounded
+caching, and power-loss tests, and warns not to claim transactional durability for a
+non-journaled format.
+
+What the three backends actually promise:
+- **io_uring on a file or block device** (Linux): `IORING_OP_READ`/`WRITE` at an offset,
+  `RWF_DSYNC` per write (Linux's FUA), `IORING_OP_FSYNC` with `IORING_FSYNC_DATASYNC`.
+  Without `O_DIRECT` the page cache absorbs writes; with it, buffers, offsets and lengths
+  must be aligned (`STATX_DIOALIGN`). A short transfer is possible and means an error.
+  The kernel can cancel a request, after which a write's range is unspecified.
+- **virtio-blk** (VIRTIO 1.2 5.2): requests of a header, data and a status byte; sectors
+  are always 512 bytes in the header and in `capacity`, whatever `blk_size` says;
+  `VIRTIO_BLK_F_FLUSH` means a volatile write cache and a flush command, its absence a
+  write-through device; there is no FUA bit and no abort of a submitted request;
+  completions may come in any order.
+- **NVMe**: FUA per command, Flush, AWUPF atomicity, Abort that may fail; completions in
+  any order.
+- None orders two writes in flight, and none guarantees an unflushed write survives power
+  loss, whole or at all, before or after another unflushed write.
+
+## Alternatives
+1. **Byte-addressed stream** (`pread`/`pwrite` style, any offset and length). Hides
+   alignment by copying through bounce buffers in every backend; read-modify-write of a
+   partial block is a hidden torn-write hazard. Rejected.
+2. **Block concept with count and lease, explicit flush and FUA, explicit limits in a
+   geometry, and no ordering** (what the hardware offers). The filesystem orders by
+   awaiting completions and issuing flushes. Chosen.
+3. **Ordered writes or barriers in the contract** (Linux's old barrier model). Every
+   backend would have to drain its queue around each barrier; the cost falls on every
+   user, including ones that need no order. Rejected: a caller that needs order awaits.
+4. **Scatter/gather requests** (several leases per request). virtio and NVMe can take
+   them; the lease model makes a request own one buffer. Deferred: one lease per request,
+   `max_transfer_blocks` bounds it; a later `read_blocks_gather` can be added as a
+   refinement concept as `gather_write_stream` was.
+
+Where the pieces live:
+- A. Concept and contract suite in `async-io` (`vtr/io/concepts.hpp`,
+  `vtr/io/testing/block_contract.hpp`), beside the stream, datagram and packet ones, so
+  backends depend only on `async-io`; the simulated device, the partition view and the
+  helpers in a new portable `block` library. Chosen.
+- B. Everything in `block`. uring and virtio would depend on a storage library to
+  implement a contract; the reserved concept would move out of `async-io`. Rejected.
+
+Area: the storage libraries (`block`, `partition`, `fat`, later `exfat`) form a new area
+`libraries/storage/` (decision 0024's pattern), rather than going into `io/` (the generic
+I/O contracts and executor) or a filesystem-specific area. Drivers stay in `hal/`:
+virtio-blk in `hal/virtio` beside virtio-net (one virtio component, its transport shared;
+a separate header that a composition not using it never includes, so it costs nothing),
+NVMe in `hal/nvme`, the Linux file backend in `hal/linux/uring` (it is ring operations).
+
+## Decision
+**The concept** (`io::block_device`, async-io):
+- `geometry()` returns `block_geometry`: `block_size` (a power of two, at least 512),
+  `block_count`, `max_transfer_blocks` (at least 1), `buffer_alignment` (a power of two:
+  the address the data must start at), `queue_depth` (operations that can be in flight
+  at once), `read_only`, `volatile_cache` (whether completed writes can be lost before a
+  flush), `native_fua` (whether FUA costs a flush or not).
+- `read_blocks(lba, count, lease, token)`: appends `count * block_size` bytes to the
+  lease's active region. `write_blocks(lba, lease, token, option)`: writes the active
+  region, a whole number of blocks. Status is the byte count, all or nothing: a short
+  transfer is `io_failure`. Range, size, count, alignment and transfer-limit violations
+  fail with `invalid_argument` before anything reaches the device, the lease returned
+  unchanged; a write to a read-only device fails with `unsupported`; a full queue with
+  `no_buffer_space` (at once, as `op_table` does: callers that issue one request at a
+  time never see it); a device or media error with `io_failure`.
+- `flush(token)`: every write that completed before the flush was issued is durable when
+  it completes. `block_write::fua`: this write is durable when it completes (a backend
+  without native FUA issues the write and then a flush, which is stronger).
+- Ordering: none between operations in flight. A read issued after a write completed
+  returns that write's data, flushed or not. Overlapping operations in flight at once
+  have an unspecified outcome.
+- Durability: after power loss, a completed write that was neither flushed nor FUA may be
+  absent, present, or present in part (whole blocks of it, in any subset), and a block
+  being written may be torn (part old, part new); unflushed writes may land in any
+  order. Flushed and FUA writes are present. Atomicity below a block is not promised.
+- Cancellation: best effort. A cancelled operation completes with `canceled` or with its
+  real result; a cancelled write leaves its range unspecified, as a failed one does. A
+  backend that cannot abort (virtio-blk) completes the operation when the device does.
+  The operation owns the lease until terminal completion (decision 0011), so abandoning
+  an awaiter never frees memory the device still writes.
+- Ownership of buffers by the in-flight operation (op_table slots), completions from
+  `poll()` of the backend or its event source, never inline from the starting call.
+
+**Contract suite** `vtr/io/testing/block_contract.hpp`, run on the simulated device
+(`block::memory_device`), the Linux file backend (`uring::block_file`, buffered and
+`O_DIRECT`), virtio-blk against its simulated device and on QEMU, and NVMe when it lands.
+
+**Simulated device and fault injection** (`block::memory_device`): RAM over caller
+storage, completions from `poll()`, a modelled volatile cache of bounded unflushed writes
+(each with its data), and injection of: power loss with a seeded choice per unflushed
+write of kept, lost or torn (a prefix of whole blocks, and optionally one block cut
+mid-way), landing in a shuffled order; a power cut at the n-th write; bit flips in the
+media; read and write errors on chosen ranges; a device that stops completing. The
+outcome model is the durability rule above, so a filesystem tested against it is tested
+against what the contract allows, not against a friendlier device.
+
+**Storage libraries are generic over the concept, sans-heap and bounded**: partition
+tables parse from byte spans with an async reader over the concept; FAT keeps a fixed
+sector cache in caller memory and orders its writes with completions and flushes (its
+README states what survives power loss; FAT has no journal and no transactional claim is
+made).
+
+## Consequences
+- Filesystems carry their own ordering (awaits and flushes); the contract never pays for
+  barriers.
+- A torn block is a legal outcome on every backend; FAT and exFAT must tolerate one in
+  any unflushed write. NVMe's AWUPF could narrow this later for NVMe-only consumers.
+- One lease per request: large transfers are split by the caller at
+  `max_transfer_blocks`. Revisit with scatter/gather when NVMe's PRP lists land.
+- The reserved two-argument `read_blocks` changed shape; it had no implementation.
+- The decision number skips 0046 to 0049, which other branches open at the time of
+  writing use; renumber at merge if needed.
+
+## Evidence
+- VIRTIO 1.2 (2022-07-01) section 5.2: request layout, `capacity` in 512-byte sectors,
+  `VIRTIO_BLK_F_FLUSH` and the cache mode (5.2.5: "the cache will be in writeback mode
+  after reset if and only if VIRTIO_BLK_F_FLUSH is negotiated"), no FUA.
+- NVM Express Base 2.0: FUA, Flush, AWUN/AWUPF.
+- io_uring_enter(2) and statx(2) (`STATX_DIOALIGN`, Linux 6.1), RWF_DSYNC (pwritev2(2)).
+- Microsoft FAT specification (2005-08-30): no journal; the volume dirty flag in FAT[1].
