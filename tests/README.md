@@ -12,7 +12,8 @@ the test that proves it.
   runtime symbol fails in the library's own phase (`freestanding_link_probe_qemu`).
 - `interoperability/`: differential tests against independent implementations.
   `tcp_differential.cpp` compares the native TCP with Linux's through a TAP device (ctest
-  `tcp_differential_netns`, in a network namespace).
+  `tcp_differential_netns`, in a network namespace): the M1 feature set (phase 6c), and
+  timestamps and PAWS, SACK and D-SACK, ECN (phase 9).
 - `integration/`: `netns_probe.py`, the phase 0 check that a machine can build the M1 test
   network without root (user and network namespace, TAP, dnsmasq, QEMU on the smoke
   image); `tools/ci.sh` runs it. The QEMU and namespace tests of the compositions are

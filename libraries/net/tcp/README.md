@@ -80,7 +80,11 @@ RFC 2018, with `VTR_TCP_SACK` (the default; decision 0042), and RFC 6675's loss 
 - **Receiver.** Every ACK sent while out-of-order data is held carries its ranges, the
   one holding the latest segment first, then the others most recently updated first.
   Four blocks fit, or three beside timestamps. A data segment carrying blocks gives up
-  that much payload.
+  that much payload. Data received twice draws a D-SACK (RFC 2883 4) on the next ACK,
+  once: the first duplicate since the last ACK (below RCV.NXT, dropped by the
+  acceptability test or PAWS, or inside a held range) as the first block, then the range
+  holding it if one does, then the others. Tests: `tcp_test` "D-SACK:", and the
+  differential against Linux (`tcp_differential_netns`).
 - **Sender.** A scoreboard holds up to four SACKed ranges above SND.UNA, the lowest kept.
   Recovery starts on the third duplicate ACK, or once more than two segments' worth is
   SACKed (IsLost). In recovery, each duplicate ACK sends the next lost hole if there is
@@ -156,7 +160,9 @@ Pacing of fast and RACK retransmissions, HyStart++ and CUBIC's spurious-loss und
 multiplier, grown by D-SACKs) and its TSecr test of a retransmission's ACK, RFC 3168
 6.1.2's rule for a congestion window of
 one segment (the retransmission timer then paces it), RFC 6675's pipe estimate and its rescue
-retransmission, D-SACK (RFC 2883; received ones are ignored), out-of-band urgent data.
+retransmission, the sender's use of D-SACK beyond TLP (RFC 8985 7.4: a received D-SACK
+tells whether a probe repaired a loss; otherwise received D-SACKs are ignored, so a
+spurious recovery is not undone), out-of-band urgent data.
 
 ## SYN cookies
 The host keys and checks a cookie (`netstack` does, RFC 4987 3.6); this library builds

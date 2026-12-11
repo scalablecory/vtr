@@ -714,8 +714,12 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
   // ACK and dropped; a segment without timestamps on a connection that has them is
   // dropped silently (3.2).
   if (!timestamps_check(s, now)) {
-    if (s.has_ts)
+    if (s.has_ts) {
       ack_now_ = true;
+#if VTR_TCP_SACK
+      note_old_duplicate(s);
+#endif
+    }
     return;
   }
 #endif
@@ -724,6 +728,9 @@ void connection::on_segment(const segment& s, time::instant now) noexcept {
   if (!ok && !zero_window_ack_only) {
     if (!s.has(flag::rst)) {
       ack_now_ = true;
+#if VTR_TCP_SACK
+      note_old_duplicate(s);
+#endif
       if (state_ == state::time_wait && s.has(flag::fin))
         time_wait_deadline_ = now + cfg_.time_wait;
     }
@@ -1094,24 +1101,54 @@ void connection::track_range(range r) noexcept {
 
 std::uint32_t connection::payload_max() const noexcept {
 #if VTR_TCP_SACK
-  if (sack_on_ && range_count_ > 0) {
-    const unsigned blocks = std::min(range_count_, max_sack_blocks - (timestamps_on() ? 1u : 0u));
+  if (const unsigned blocks = sack_blocks(); blocks > 0)
     return mss_ > 4 + 8 * blocks + 64 ? mss_ - (4 + 8 * blocks) : 64;
-  }
 #endif
   return mss_;
 }
 
 #if VTR_TCP_SACK
-void connection::fill_sack(segment& s) const noexcept {
+unsigned connection::sack_blocks() const noexcept {
+  if (!sack_on_)
+    return 0;
+  const unsigned want = range_count_ + (dsack_.begin != dsack_.end ? 1u : 0u);
+  return std::min(want, max_sack_blocks - (timestamps_on() ? 1u : 0u));
+}
+
+// RFC 2883 4: the first duplicate since the last ACK is the one reported.
+void connection::note_duplicate(seq begin, seq end) noexcept {
+  if (sack_on_ && begin < end && dsack_.begin == dsack_.end)
+    dsack_ = {begin, end};
+}
+
+// A dropped segment whose data all lies below RCV.NXT: received before (4.1.1).
+void connection::note_old_duplicate(const segment& s) noexcept {
+  const seq end = s.sequence + static_cast<std::uint32_t>(s.payload.size());
+  if (!s.payload.empty() && end <= rcv_nxt_)
+    note_duplicate(s.sequence, end);
+}
+
+void connection::fill_sack(segment& s) noexcept {
   // RFC 2018 4: the first block holds the latest out-of-order segment, the others the
-  // ranges updated most recently before it; four fit, three beside timestamps.
-  const unsigned blocks = std::min(range_count_, max_sack_blocks - (timestamps_on() ? 1u : 0u));
-  for (unsigned b = 0; b < blocks; ++b) {
-    const range& r = ranges_[range_count_ - 1 - b];
-    s.sack[b] = {r.begin, r.end};
+  // ranges updated most recently before it; four fit, three beside timestamps. A D-SACK
+  // (RFC 2883 4) goes ahead of them, followed by the range that holds it if one does
+  // (4.1.2), which then is not repeated.
+  const unsigned blocks = sack_blocks();
+  unsigned b = 0;
+  unsigned holder = range_count_; // none
+  if (dsack_.begin != dsack_.end && b < blocks) {
+    s.sack[b++] = {dsack_.begin, dsack_.end};
+    for (unsigned i = 0; i < range_count_; ++i)
+      if (ranges_[i].begin <= dsack_.begin && dsack_.end <= ranges_[i].end)
+        holder = i;
+    if (holder < range_count_ && b < blocks)
+      s.sack[b++] = {ranges_[holder].begin, ranges_[holder].end};
   }
-  s.sack_count = static_cast<std::uint8_t>(blocks);
+  dsack_ = {};
+  for (unsigned i = range_count_; i-- > 0 && b < blocks;)
+    if (i != holder)
+      s.sack[b++] = {ranges_[i].begin, ranges_[i].end};
+  s.sack_count = static_cast<std::uint8_t>(b);
 }
 
 void connection::sack_update(const segment& s) noexcept {
@@ -1410,6 +1447,16 @@ void connection::process_data(const segment& s, time::instant now) noexcept {
     rcv_mss_ =
         std::max(rcv_mss_, static_cast<std::uint16_t>(std::min<std::size_t>(p.size(), cfg_.mss)));
     on_data_received(p.size() >= rcv_mss_, !in_order, now);
+#if VTR_TCP_SACK
+    // D-SACK (RFC 2883 4.1): the part received before, below RCV.NXT or in a range held.
+    {
+      const seq end = sq + static_cast<std::uint32_t>(p.size());
+      if (sq < rcv_nxt_)
+        note_duplicate(sq, std::min(end, rcv_nxt_));
+      for (unsigned i = 0; i < range_count_; ++i)
+        note_duplicate(std::max(sq, ranges_[i].begin), std::min(end, ranges_[i].end));
+    }
+#endif
     if (sq < rcv_nxt_) {
       const auto skip = static_cast<std::uint32_t>(rcv_nxt_ - sq);
       p = skip >= p.size() ? std::span<const std::byte>{} : p.subspan(skip);

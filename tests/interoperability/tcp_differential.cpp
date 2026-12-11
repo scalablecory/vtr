@@ -273,6 +273,14 @@ struct session {
   std::uint32_t irs = 0;   // the target's initial sequence number, once seen
   bool have_irs = false;
   std::string text;
+  // The extended feature set: what this peer offers on its SYN and puts on its segments.
+  bool ts = false;      // timestamps (RFC 7323) on every segment, TSval `tsval`
+  bool sack_ok = false; // SACK-permitted on the SYN (RFC 2018)
+  bool ecn = false;     // an ECN-setup SYN, ECE and CWR (RFC 3168 6.1.1)
+  static constexpr std::uint32_t ts_base = 5000;
+  std::uint32_t tsval = ts_base;
+  std::uint32_t their_ts = 0; // the target's latest TSval, echoed
+  std::uint8_t ip_ecn = 0;    // the IP ECN field of what this peer sends
 
   void send(std::uint8_t flags, std::uint32_t sequence, std::uint32_t ack, std::size_t len = 0) {
     tcp::segment s;
@@ -285,6 +293,14 @@ struct session {
     if (flags & tcp::flag::syn) {
       s.mss = 1460;
       s.wscale = 7;
+      s.sack_permitted = sack_ok;
+      if (ecn && !(flags & tcp::flag::ack))
+        s.flags |= tcp::flag::ece | tcp::flag::cwr;
+    }
+    if (ts) {
+      s.has_ts = true;
+      s.tsval = tsval;
+      s.tsecr = (flags & tcp::flag::ack) ? their_ts : 0;
     }
     const std::size_t th = tcp::header_length(s);
     frame f(ethernet::header_size + 20 + th + len, std::byte{'x'});
@@ -293,6 +309,7 @@ struct session {
     h.total_length = static_cast<std::uint16_t>(20 + th + len);
     h.protocol = ip::proto::tcp;
     h.dont_fragment = true;
+    h.tos = ip_ecn;
     h.source = peer_ip;
     h.destination = target_ip;
     ip::write(std::span(f).subspan(ethernet::header_size), h);
@@ -315,7 +332,9 @@ struct session {
         irs = s->sequence.v;
         have_irs = true;
       }
-      const std::string line = describe(*s);
+      if (s->has_ts)
+        their_ts = s->tsval;
+      const std::string line = describe(*s, p->h.tos & 3u);
       // Known difference: Linux delays its ACK of a FIN, so the application's close carries
       // it on the FIN-ACK; the native stack acknowledges the FIN at once. Both are allowed
       // (RFC 1122 4.2.3.2): a pure ACK followed by a FIN-ACK with the same numbers counts
@@ -331,12 +350,14 @@ struct session {
       text += " nothing";
     text += "\n";
   }
-  std::string describe(const tcp::segment& s) const {
+  std::string describe(const tcp::segment& s, unsigned ip_ecn_field) const {
     std::string r;
     for (auto [f, c] : {std::pair{tcp::flag::syn, 'S'},
                         {tcp::flag::fin, 'F'},
                         {tcp::flag::rst, 'R'},
-                        {tcp::flag::ack, 'A'}})
+                        {tcp::flag::ack, 'A'},
+                        {tcp::flag::ece, 'E'},
+                        {tcp::flag::cwr, 'C'}})
       if (s.has(f))
         r += c;
     char b[96];
@@ -355,6 +376,19 @@ struct session {
       r += " mss";
     if (s.wscale >= 0)
       r += " ws";
+    if (s.sack_permitted)
+      r += " sackok";
+    if (s.has_ts) { // the TSval is the target's own; which of ours it echoes is compared
+      std::snprintf(b, sizeof b, " ts ecr+%d", static_cast<int>(s.tsecr - ts_base));
+      r += s.tsecr == 0 ? std::string(" ts ecr=0") : std::string(b);
+    }
+    for (unsigned i = 0; i < s.sack_count; ++i) {
+      std::snprintf(b, sizeof b, " sack[%d,%d)", static_cast<int>(s.sack[i].begin.v - iss),
+                    static_cast<int>(s.sack[i].end.v - iss));
+      r += b;
+    }
+    if (ip_ecn_field != 0)
+      r += ip_ecn_field == 3 ? " ce" : ip_ecn_field == 2 ? " ect0" : " ect1";
     return r;
   }
   std::uint32_t rcv() const { return irs + 1; }
@@ -369,6 +403,8 @@ struct session {
       if (s && s->destination_port == sport && s->has(tcp::flag::syn)) {
         irs = s->sequence.v;
         have_irs = true;
+        if (s->has_ts)
+          their_ts = s->tsval;
       }
     }
     VTR_ASSERT(have_irs);
@@ -542,6 +578,132 @@ TEST_CASE("tcp-diff: the application's data is sent, and sent again until acknow
     s.observe("next 1 s: one retransmission (RTO from the 200 ms handshake RTT)", seconds(1));
     s.send(ACK, s.snd, s.rcv() + 5);
     s.observe("ACK");
+  }));
+}
+
+// The extended feature set (phase 9): timestamps, PAWS, SACK, ECN.
+
+TEST_CASE("tcp-diff: a SYN offering timestamps and SACK gets them back on the SYN-ACK") {
+  CHECK(same("SYN with timestamps and SACK", [](session& s) {
+    s.ts = s.sack_ok = true;
+    s.send(SYN, s.iss, 0);
+    s.observe("SYN");
+  }));
+}
+
+TEST_CASE("tcp-diff: timestamps are echoed, and a segment failing PAWS is acknowledged, not "
+          "taken (RFC 7323 5.3)") {
+  CHECK(same("timestamps and PAWS", [](session& s) {
+    s.ts = true;
+    s.establish();
+    s.tsval = session::ts_base + 10;
+    s.send(ACK | PSH, s.snd, s.rcv(), 10);
+    s.snd += 10;
+    s.observe("data, TSval +10");
+    s.tsval = session::ts_base + 20;
+    s.send(ACK | PSH, s.snd, s.rcv(), 10);
+    s.snd += 10;
+    s.observe("data, TSval +20");
+    s.tsval = session::ts_base + 15; // older than the last: PAWS drops it
+    s.send(ACK | PSH, s.snd, s.rcv(), 10);
+    s.observe("data, TSval +15");
+    s.tsval = session::ts_base + 30;
+    s.send(ACK | PSH, s.snd, s.rcv(), 10);
+    s.snd += 10;
+    s.observe("the same data, TSval +30");
+  }));
+}
+
+TEST_CASE("tcp-diff: an old duplicate failing PAWS draws a D-SACK of it, with SACK "
+          "(RFC 2883 4.1.1)") {
+  CHECK(same("PAWS and D-SACK", [](session& s) {
+    s.ts = s.sack_ok = true;
+    s.establish();
+    s.tsval = session::ts_base + 20;
+    s.send(ACK | PSH, s.snd, s.rcv(), 10);
+    s.snd += 10;
+    s.observe("data, TSval +20");
+    s.tsval = session::ts_base + 10; // the same data as if from an earlier transmission
+    s.send(ACK | PSH, s.snd - 10, s.rcv(), 10);
+    s.observe("it again, TSval +10");
+  }));
+}
+
+TEST_CASE("tcp-diff: out-of-order data with SACK draws duplicate ACKs naming the blocks, "
+          "newest first") {
+  CHECK(same("SACK blocks", [](session& s) {
+    s.ts = s.sack_ok = true;
+    s.establish();
+    s.send(ACK | PSH, s.snd + 100, s.rcv(), 50);
+    s.observe("data at +100");
+    s.send(ACK | PSH, s.snd + 300, s.rcv(), 50);
+    s.observe("data at +300");
+    s.send(ACK | PSH, s.snd + 100, s.rcv(), 50);
+    s.observe("data at +100 again (D-SACK territory)");
+    s.send(ACK | PSH, s.snd, s.rcv(), 100);
+    s.observe("the first hole filled");
+  }));
+}
+
+TEST_CASE("tcp-diff: SACK blocks are not sent when the SYN did not offer SACK") {
+  CHECK(same("no SACK", [](session& s) {
+    s.ts = true;
+    s.establish();
+    s.send(ACK | PSH, s.snd + 100, s.rcv(), 50);
+    s.observe("data at +100");
+  }));
+}
+
+TEST_CASE("tcp-diff: an ECN-setup SYN gets an ECN-setup SYN-ACK (RFC 3168 6.1.1)") {
+  CHECK(same("ECN setup", [](session& s) {
+    s.ecn = true;
+    s.send(SYN, s.iss, 0);
+    s.observe("SYN with ECE and CWR");
+  }));
+}
+
+TEST_CASE("tcp-diff: CE-marked data draws ECE on every ACK until CWR (RFC 3168 6.1.3)") {
+  CHECK(same("CE", [](session& s) {
+    s.ecn = true;
+    s.establish();
+    s.ip_ecn = 2; // ECT(0)
+    s.send(ACK | PSH, s.snd, s.rcv(), 10);
+    s.snd += 10;
+    s.observe("ECT data");
+    s.ip_ecn = 3; // CE
+    s.send(ACK | PSH, s.snd, s.rcv(), 10);
+    s.snd += 10;
+    s.observe("CE data");
+    s.ip_ecn = 2;
+    s.send(ACK | PSH, s.snd, s.rcv(), 10);
+    s.snd += 10;
+    s.observe("ECT data after");
+    s.send(ACK | PSH | tcp::flag::cwr, s.snd, s.rcv(), 10);
+    s.snd += 10;
+    s.observe("data with CWR");
+  }));
+}
+
+TEST_CASE("tcp-diff: CE on a connection without ECN draws no ECE") {
+  CHECK(same("CE without ECN", [](session& s) {
+    s.establish();
+    s.ip_ecn = 3;
+    s.send(ACK | PSH, s.snd, s.rcv(), 10);
+    s.observe("CE data");
+  }));
+}
+
+TEST_CASE("tcp-diff: on an ECN connection data goes out ECT, its retransmission not "
+          "(RFC 3168 6.1.5)") {
+  CHECK(same("ECT data", [](session& s) {
+    s.ecn = true;
+    s.dport = greeting_port;
+    s.send(SYN, s.iss, 0);
+    s.observe("SYN", milliseconds(200));
+    s.snd = s.iss + 1;
+    s.send(ACK, s.snd, s.rcv());
+    s.observe("ACK: the greeting", milliseconds(100));
+    s.observe("next 1 s: its retransmission", seconds(1));
   }));
 }
 

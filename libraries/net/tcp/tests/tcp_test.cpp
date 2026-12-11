@@ -3983,9 +3983,14 @@ struct scripted {
     s.window = 8192;
     if (flags & tcp::flag::syn)
       s.mss = 1000;
+#if VTR_TCP_SACK
+    if (flags & tcp::flag::syn)
+      s.sack_permitted = sack;
+#endif
     s.payload = std::span(zeros, payload);
     c.on_segment(s, now);
   }
+  bool sack = false; // the peer's SYN permits SACK
   // Lets `d` pass, firing timers; everything sent meanwhile.
   std::vector<tcp::segment> wait(duration d) {
     const instant end = now + d;
@@ -4707,3 +4712,110 @@ TEST_CASE("tcp: a zero window the peer keeps answering stays open (RFC 1122 4.2.
     sent |= o->payload_length > 0;
   CHECK(sent);
 }
+
+#if VTR_TCP_SACK
+namespace {
+// The ACKs `s` sends in the next 300 ms (delayed ones included).
+std::vector<tcp::segment> acks(scripted& s) { return s.wait(milliseconds(300)); }
+using blist = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
+blist blocks(const tcp::segment& g) {
+  blist v;
+  for (unsigned i = 0; i < g.sack_count; ++i)
+    v.emplace_back(g.sack[i].begin.v, g.sack[i].end.v);
+  return v;
+}
+} // namespace
+
+TEST_CASE("tcp: D-SACK: data received twice below RCV.NXT is reported once, first "
+          "(RFC 2883 4.1.1)") {
+  scripted s;
+  s.sack = true;
+  s.active();
+  s.in(ACK, 5001, 1001, 100);
+  REQUIRE(!acks(s).empty());
+  s.in(ACK, 5001, 1001, 100); // all of it again: the acceptability test drops it
+  auto v = acks(s);
+  REQUIRE(v.size() == 1u);
+  CHECK_EQ(v[0].acknowledgment, tcp::seq{5101});
+  CHECK(blocks(v[0]) == (blist{{5001, 5101}}));
+  s.in(ACK, 5101, 1001, 100); // new data: no D-SACK again
+  v = acks(s);
+  REQUIRE(!v.empty());
+  CHECK_EQ(v.back().sack_count, 0u);
+}
+
+TEST_CASE("tcp: D-SACK: a duplicate inside what was taken is reported, not all of it") {
+  scripted s;
+  s.sack = true;
+  s.active();
+  s.in(ACK, 5001, 1001, 300);
+  (void)acks(s);
+  s.in(ACK, 5101, 1001, 100);
+  auto v = acks(s);
+  REQUIRE(v.size() == 1u);
+  CHECK(blocks(v[0]) == (blist{{5101, 5201}}));
+}
+
+TEST_CASE("tcp: D-SACK: the old part of a segment partly received before is reported") {
+  scripted s;
+  s.sack = true;
+  s.active();
+  s.in(ACK, 5001, 1001, 100);
+  (void)acks(s);
+  s.in(ACK, 5051, 1001, 100); // 5051..5101 again, 5101..5151 new
+  auto v = acks(s);
+  REQUIRE(!v.empty());
+  CHECK_EQ(v[0].acknowledgment, tcp::seq{5151});
+  CHECK(blocks(v[0]) == (blist{{5051, 5101}}));
+  // A segment repeating data in two places reports the first (RFC 2883 4).
+  s.in(ACK, 5251, 1001, 50); // held: [5251, 5301)
+  (void)acks(s);
+  s.in(ACK, 5101, 1001, 180); // 5101..5151 again, 5151..5251 new, 5251..5281 again
+  v = acks(s);
+  REQUIRE(!v.empty());
+  CHECK_EQ(v[0].acknowledgment, tcp::seq{5301});
+  CHECK(blocks(v[0]) == (blist{{5101, 5151}}));
+}
+
+TEST_CASE("tcp: D-SACK: a duplicate in a held range comes first, then that range, then the "
+          "others (RFC 2883 4.1.2)") {
+  scripted s;
+  s.sack = true;
+  s.active();
+  s.in(ACK, 5201, 1001, 100);
+  auto v = acks(s);
+  REQUIRE(!v.empty());
+  CHECK(blocks(v.back()) == (blist{{5201, 5301}}));
+  s.in(ACK, 5401, 1001, 100);
+  v = acks(s);
+  REQUIRE(!v.empty());
+  CHECK(blocks(v.back()) == (blist{{5401, 5501}, {5201, 5301}}));
+  s.in(ACK, 5221, 1001, 50); // inside the first range
+  v = acks(s);
+  REQUIRE(v.size() == 1u);
+  CHECK(blocks(v[0]) == (blist{{5221, 5271}, {5201, 5301}, {5401, 5501}}));
+  s.in(ACK, 5001, 1001, 200); // the hole filled
+  v = acks(s);
+  REQUIRE(!v.empty());
+  CHECK_EQ(v.back().acknowledgment, tcp::seq{5301});
+  CHECK(blocks(v.back()) == (blist{{5401, 5501}}));
+}
+
+TEST_CASE("tcp: D-SACK: no blocks without SACK, and none for a pure ACK received twice") {
+  scripted s;
+  s.active(); // the peer did not permit SACK
+  s.in(ACK, 5001, 1001, 100);
+  (void)acks(s);
+  s.in(ACK, 5001, 1001, 100);
+  auto v = acks(s);
+  REQUIRE(!v.empty());
+  CHECK_EQ(v[0].sack_count, 0u);
+  scripted t;
+  t.sack = true;
+  t.active();
+  t.in(ACK, 5001, 1001, 0);
+  t.in(ACK, 5001, 1001, 0);
+  for (const auto& g : acks(t))
+    CHECK_EQ(g.sack_count, 0u);
+}
+#endif

@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- D-SACK (RFC 2883): data received twice is reported in the first SACK block of the next
+  ACK, followed by the range holding it. Found by the differential test against Linux.
 - Bursts for segmentation offload: `next_output(now, burst)` and `outgoing::segment_size`
   (new data only, whole segments, never urgent data or the segment carrying CWR).
 - Per-segment cost down about 6% (8% on a 64 KiB transfer): the byte rings wrap without

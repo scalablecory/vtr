@@ -828,8 +828,9 @@ private:
   // retransmission was lost); from it, IsLost or RACK.
   [[nodiscard]] std::pair<seq, std::uint32_t> next_hole(seq rxt_mark,
                                                         time::instant now) const noexcept;
-  // Receiver: SACK blocks for an outgoing ACK, the latest out-of-order range first.
-  void fill_sack(segment& s) const noexcept;
+  // Receiver: SACK blocks for an outgoing ACK: a pending D-SACK first (and the range
+  // holding it), then the latest out-of-order range first. Clears the D-SACK.
+  void fill_sack(segment& s) noexcept;
 #endif
 #if VTR_TCP_RACK
   [[nodiscard]] bool rack_on() const noexcept { return sack_on_ && cfg_.rack; }
@@ -952,6 +953,14 @@ private:
   static constexpr unsigned max_ranges = 4;
   range ranges_[max_ranges]{};
   unsigned range_count_ = 0;
+#if VTR_TCP_SACK
+  // A duplicate received (RFC 2883 D-SACK): the first block of the next ACK, once; empty
+  // when there is none.
+  range dsack_{};
+  void note_duplicate(seq begin, seq end) noexcept;
+  void note_old_duplicate(const segment& s) noexcept;
+  [[nodiscard]] unsigned sack_blocks() const noexcept;
+#endif
   void track_range(range r) noexcept;
   void erase_range(unsigned i) noexcept;
   // The most payload a data segment carries: the MSS, less the SACK option it carries.
