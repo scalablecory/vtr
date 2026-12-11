@@ -6,21 +6,31 @@
 //                            learned in lock from discipline::free_frequency(); its
 //                            prediction is cancelled by steering in every mode, reported
 //                            with discipline::compensated(), so a temperature swing in
-//                            holdover is corrected without GNSS. It learns only while the
+//                            holdover is corrected without GNSS. The regression is on
+//                            differences (decision 0047): the means of the frequency, dT
+//                            and dT^2 over blocks of `block` seconds, each minus the block
+//                            `lag_blocks` earlier, with a constant term. The oscillator's
+//                            level drops out, and its aging (a frequency that changes by
+//                            the same amount every second) becomes the constant, aging
+//                            times the lag, instead of leaking onto the temperature
+//                            terms during a swing (review M3T-1). It learns only while the
 //                            temperature moves (its spread over the regression's memory
-//                            at least min_spread): at a constant temperature the features
-//                            are constant, so an update teaches nothing about the
-//                            coefficients and would move them along with the oscillator's
-//                            aging (review M3T-1). The temperature terms' covariance is
-//                            capped (a bound on how fast they move, not a zero-mean
-//                            prior).
+//                            at least min_spread); at a constant temperature the
+//                            differences of the features are zero and only the aging term
+//                            moves. The temperature terms' covariance is capped (a bound
+//                            on how fast they move, not a zero-mean prior).
 //   efc_calibration          the EFC gain, from deliberate code steps in acquire (where the
 //                            phase is stepped out afterwards anyway): the code is held at
 //                            mid-scale minus and plus a span for `hold` seconds each, the
 //                            frequency at each is the slope of a line fitted to the phase
 //                            samples, and both points go to servo::efc_model::learn.
+//   efc_dither               the EFC gain measured in lock instead (decision 0047): a small
+//                            square wave on the code, reported to the loop as a
+//                            perturbation, and the phase regressed on the code's integral.
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 
@@ -44,22 +54,33 @@ struct feedforward_config {
   // memory is at least this (review NM-1, M3T-1).
   double min_spread = 0.5;        // K
   double max_compensation = 2e-8; // the compensation is clamped to +- this
+  // The differenced regression (decision 0047): block means of `block` seconds, each
+  // differenced with the one `lag_blocks` blocks earlier (30 minutes by default; long
+  // enough for a room's swing to move the temperature, short enough that the block ring
+  // stays small).
+  int block = 60;     // s, 1 or more
+  int lag_blocks = 30; // 1 to max_lag_blocks
+  static constexpr int max_lag_blocks = 64;
 };
 
 class temperature_feedforward {
 public:
   constexpr explicit temperature_feedforward(const feedforward_config& c = {}) noexcept
-      : c_(c),
-        model_(c.forgetting,
+      : c_(sanitized(c)),
+        model_(block_forgetting(c_),
                linalg::vector<3>{{1e6, sq(c.tempco_prior * 1e9), sq(c.tempco2_prior * 1e9)}}) {}
 
   // Once per second, after discipline::update and the loop's own request: learns from the
   // free-running frequency while locked, and returns the compensation change to apply now
   // (the caller adds it to the actuator request and reports it with
-  // discipline::compensated()).
+  // discipline::compensated()). A non-finite temperature teaches nothing, restarts the
+  // block ring and leaves the compensation as it is.
   constexpr double step(const discipline& d, double temperature) noexcept {
+    if (!fmath::isfinite(temperature)) {
+      restart_blocks();
+      return 0.0;
+    }
     const double dt = temperature - c_.t_ref;
-    const linalg::vector<3> features{{1.0, dt, dt * dt}};
     if (d.current_mode() == mode::lock) {
       if (++locked_ > c_.learn_after) {
         // The temperature's spread over the same memory as the regression's.
@@ -67,23 +88,30 @@ public:
         const double delta = temperature - mean_t_;
         mean_t_ += w * delta;
         var_t_ = (1 - w) * (var_t_ + w * delta * delta);
-        if (var_t_ >= c_.min_spread * c_.min_spread) {
-          // In units of 1e-9, so RLS works on numbers near 1.
-          model_.learn(features, d.free_frequency() * 1e9);
-          ++learned_;
-        }
+        // In units of 1e-9, so RLS works on numbers near 1.
+        accumulate(d.free_frequency() * 1e9, dt, var_t_ >= c_.min_spread * c_.min_spread);
       }
     } else {
       locked_ = 0; // learning resumes only once the loop has settled again
+      restart_blocks();
     }
     if (!active())
       return 0.0;
-    // Only the change since the temperature it learned at (its running mean): the
-    // frequency at that temperature, the constant and the aging are the loop's. A
-    // temperature that stays at the mean needs no compensation whatever the coefficients,
-    // and an error in them does not become a frequency level.
+    if (!referenced_) {
+      ref_t_ = temperature;
+      referenced_ = true;
+    }
+    // Only the change since a reference temperature, the one at which it became active:
+    // the frequency there, the constant and the aging are the loop's, and the
+    // compensation starts at 0 instead of stepping the frequency the loop has locked to.
+    // A temperature that stays at the reference needs no compensation whatever the
+    // coefficients, and an error in them does not become a frequency level. The
+    // reference is held: it used to be the running mean, but over a memory of 1e4 s the
+    // mean of a six-hour swing itself swings by +-0.65 K, and the moving reference put a
+    // quarter of the swing back into the frequency (a holdover 0.75 us off in the +-2 K
+    // room, against 6 ns held).
     const auto& k = model_.coefficients();
-    const double dm = mean_t_ - c_.t_ref;
+    const double dm = ref_t_ - c_.t_ref;
     double target = -(k[1] * (dt - dm) + k[2] * (dt * dt - dm * dm)) * 1e-9;
     target = target > c_.max_compensation    ? c_.max_compensation
              : target < -c_.max_compensation ? -c_.max_compensation
@@ -93,25 +121,82 @@ public:
     return change;
   }
 
-  // The learned coefficients of y_free = c0 + c1 dT + c2 dT^2 (fractional frequency).
-  // Aging during a swing still leaks onto c1 and c2 (with 1e-14/s, 6.7e-10/K after a
-  // 12-hour swing; review M3T-1, carried to phase 13): the regression has no aging term.
+  // The learned model of the free-running frequency, y_free = y0 + a t + c1 dT + c2 dT^2:
+  // (a, c1, c2), the aging per second and the temperature coefficients (fractional
+  // frequency per K and per K^2). The level y0 is the loop's, not learned.
   [[nodiscard]] constexpr linalg::vector<3> coefficients() const noexcept {
-    return 1e-9 * model_.coefficients();
+    auto k = 1e-9 * model_.coefficients();
+    k[0] /= static_cast<double>(c_.block) * static_cast<double>(c_.lag_blocks);
+    return k;
   }
   [[nodiscard]] constexpr double compensation() const noexcept { return applied_; }
-  // Predictions steer: enough learning, all of it with the temperature moving.
-  [[nodiscard]] constexpr bool active() const noexcept { return learned_ >= c_.use_after; }
+  // Predictions steer: enough learning (in seconds), all of it with the temperature moving.
+  [[nodiscard]] constexpr bool active() const noexcept {
+    return learned_ * c_.block >= c_.use_after;
+  }
 
 private:
   static constexpr double sq(double x) noexcept { return x * x; }
+  static constexpr feedforward_config sanitized(feedforward_config c) noexcept {
+    c.block = c.block < 1 ? 1 : c.block;
+    c.lag_blocks = c.lag_blocks < 1 ? 1
+                   : c.lag_blocks > feedforward_config::max_lag_blocks
+                       ? feedforward_config::max_lag_blocks
+                       : c.lag_blocks;
+    return c;
+  }
+  // The per-second forgetting compounded over a block: the same memory in seconds.
+  static constexpr double block_forgetting(const feedforward_config& c) noexcept {
+    double l = 1.0;
+    for (int i = 0; i < c.block; ++i)
+      l *= c.forgetting;
+    return l;
+  }
+  constexpr void restart_blocks() noexcept {
+    in_block_ = 0;
+    blocks_ = 0;
+    excited_block_ = true;
+    sum_ = {};
+  }
+  // One locked second into the current block; a full block is differenced with the one
+  // lag_blocks earlier and learned from if the temperature moved throughout.
+  constexpr void accumulate(double y, double dt, bool excited) noexcept {
+    sum_[0] += y;
+    sum_[1] += dt;
+    sum_[2] += dt * dt;
+    excited_block_ = excited_block_ && excited;
+    if (++in_block_ < c_.block)
+      return;
+    const double n = static_cast<double>(c_.block);
+    const linalg::vector<3> mean{{sum_[0] / n, sum_[1] / n, sum_[2] / n}};
+    auto& slot = ring_[static_cast<std::size_t>(blocks_ % c_.lag_blocks)];
+    if (blocks_ >= c_.lag_blocks && excited_block_) {
+      const linalg::vector<3> h{{1.0, mean[1] - slot[1], mean[2] - slot[2]}};
+      model_.learn(h, mean[0] - slot[0]);
+      ++learned_;
+    }
+    slot = mean;
+    ++blocks_;
+    in_block_ = 0;
+    excited_block_ = true;
+    sum_ = {};
+  }
+
   feedforward_config c_;
   servo::learned_feedforward<3> model_;
   std::int64_t locked_ = 0;  // 64 bits: an int wraps after 68 years (review M3T-12)
   std::int64_t seen_ = 0;    // locked seconds past learn_after
-  std::int64_t learned_ = 0; // of those, the ones learned from
+  std::int64_t learned_ = 0; // blocks learned from
   double applied_ = 0.0;
   double mean_t_ = 0.0, var_t_ = 0.0;
+  double ref_t_ = 0.0; // the compensation's reference temperature, held once active
+  bool referenced_ = false;
+  // The block ring: (frequency, dT, dT^2) means, 1e-9 units for the frequency.
+  std::array<linalg::vector<3>, feedforward_config::max_lag_blocks> ring_{};
+  linalg::vector<3> sum_{};
+  std::int64_t blocks_ = 0; // full blocks since the ring restarted
+  int in_block_ = 0;
+  bool excited_block_ = true;
 };
 
 struct calibration_config {
@@ -190,6 +275,205 @@ private:
   int at_ = 0;
   int learned_ = 0;
   double n_ = 0, sx_ = 0, sy_ = 0, sxx_ = 0, sxy_ = 0;
+};
+
+struct dither_config {
+  // The dither's size as a fractional frequency (codes from the model's gain at start,
+  // rounded, at least one). The output phase carries a triangle of +- amplitude *
+  // half_period / 2 (+-3 ns by default): the price of measuring the gain in lock.
+  double amplitude = 1e-10;
+  int half_period = 60; // s at each sign; well below the loop time constant
+  int windows = 32;     // complete periods per gain estimate
+  double max_gain_step = 0.05; // the most one estimate moves the model's gain (fraction)
+};
+
+// The EFC gain measured while the loop runs (decision 0047): a square wave of +- A codes
+// (period 2 half_period) is added to the loop's code and reported to the loop as a
+// perturbation (discipline::perturbed), which the filter predicts and the steering leaves
+// alone; the measured phase then carries g times the integral D of the code (the loop's
+// own plus the dither, code-seconds, from the period's first code), g the true gain. The
+// regressor is the whole code, not the square wave alone: the filter absorbs the part of
+// the dither the model's gain gets wrong and the loop steers some of it back, in step with
+// the dither (with the square wave alone the estimate recovered only 60% of a 17% gain
+// error per round). In each period the phase is regressed on D with an offset and a
+// frequency of its own (what the oscillator does on its own), so only the part of D a
+// line does not explain (D') counts: g = sum(D' . z) / sum(D' . D') over the periods. The
+// square wave makes D' large; the loop's slow steering adds little to it. A period with a
+// missing or unused sample is discarded whole. Every `windows` periods the model's gain at
+// the mean code is moved toward the estimate over all periods since start() (by at most
+// max_gain_step, with servo::efc_model::set_gain), and the dither is resized from it.
+class efc_dither {
+public:
+  constexpr explicit efc_dither(const dither_config& c) noexcept : c_(sanitized(c)) {}
+
+  // Starts at the loop's code, the amplitude from the model's gain there. Returns the code
+  // change to apply now (and to report through the model); 0 if the model has no usable
+  // gain, and then it does not run.
+  constexpr double start(double code, const servo::efc_model& model) noexcept {
+    if (running_)
+      return 0.0;
+    if (!resize(code, model))
+      return 0.0;
+    running_ = true;
+    i_ = 0;
+    reset_window();
+    reset_estimate();
+    num_all_ = den_all_ = 0;
+    const double change = -a_ - offset_;
+    offset_ = -a_;
+    return change;
+  }
+  // Stops; the dither offset returns to 0. Returns the code change to apply.
+  constexpr double stop() noexcept {
+    running_ = false;
+    const double change = -offset_;
+    offset_ = 0.0;
+    return change;
+  }
+  [[nodiscard]] constexpr bool running() const noexcept { return running_; }
+  // The code offset the dither adds this second.
+  [[nodiscard]] constexpr double offset() const noexcept { return offset_; }
+
+  // One second, after the DAC held the loop's code `code` plus offset() through it:
+  // `phase_s` the phase measured at its end (s), only if the loop used the sample. Returns
+  // the code change to apply for the next second. When `windows` periods have been
+  // collected, the model's gain at their mean code moves toward the estimate.
+  constexpr double step(std::optional<double> phase_s, double code, servo::efc_model& model) noexcept {
+    if (!running_)
+      return 0.0;
+    if (!phase_s || !fmath::isfinite(*phase_s) || !fmath::isfinite(code)) {
+      window_ok_ = false;
+    } else if (window_ok_) {
+      if (i_ == 0) {
+        z0_ = *phase_s;
+        c0_ = code + offset_;
+      }
+      // The code integral through this second, relative to the period's first code.
+      d_ += code + offset_ - c0_;
+      const double i = i_, z = *phase_s - z0_;
+      s_[0] += i;
+      s_[1] += i * i;
+      s_[2] += d_;
+      s_[3] += i * d_;
+      s_[4] += d_ * d_;
+      s_[5] += z;
+      s_[6] += i * z;
+      s_[7] += d_ * z;
+    }
+    code_sum_ += code;
+    ++code_n_;
+    const int p = 2 * c_.half_period;
+    if (++i_ < p)
+      return next_offset();
+    // A period ends: D' . z and D' . D', D' the part of D the line (1, i) does not explain.
+    if (window_ok_) {
+      const double n = p;
+      const double det = n * s_[1] - s_[0] * s_[0];
+      // a . b less its projection on (1, i): a.b - [a.1 a.i] (X^T X)^-1 [b.1 b.i]^T.
+      const auto project = [&](double a1, double ai, double b1, double bi) {
+        return (s_[1] * a1 * b1 - s_[0] * (a1 * bi + ai * b1) + n * ai * bi) / det;
+      };
+      num_ += s_[7] - project(s_[2], s_[3], s_[5], s_[6]);
+      den_ += s_[4] - project(s_[2], s_[3], s_[2], s_[3]);
+      ++used_;
+      ++in_estimate_;
+    } else {
+      ++discarded_;
+    }
+    i_ = 0;
+    reset_window();
+    if (in_estimate_ >= c_.windows) {
+      // Every period since start() counts (the estimate does not depend on the model, so
+      // the model's changes in between do not matter).
+      num_all_ += num_;
+      den_all_ += den_;
+      gain_ = num_all_ / den_all_;
+      const double at = code_sum_ / static_cast<double>(code_n_);
+      if (fmath::isfinite(gain_)) {
+        // At most max_gain_step of the model's gain per estimate. The loop runs on the
+        // model: the filter has not yet learned the part of the last dither step the old
+        // model got wrong, and once the dither's steps are right that error no longer
+        // alternates, so the filter must learn it as a frequency error of one sign. A
+        // 17% change at once left 1.1e-11 of it and threw the twin's loop out of lock.
+        const double now = model.gain_per_code(at);
+        const double step = fmath::fabs(now) * c_.max_gain_step;
+        const double g = gain_ > now + step ? now + step : (gain_ < now - step ? now - step : gain_);
+        model.set_gain(at, g);
+        ++learned_;
+      }
+      reset_estimate();
+      // The next estimate with the dither resized from the updated model (kept if the
+      // model has no usable gain now).
+      resize(at, model);
+    }
+    return next_offset();
+  }
+
+  // Model updates made, the estimate (frequency per code, over all periods since start),
+  // and
+  // the periods used and discarded.
+  [[nodiscard]] constexpr int learned() const noexcept { return learned_; }
+  [[nodiscard]] constexpr double last_gain() const noexcept { return gain_; }
+  [[nodiscard]] constexpr std::int64_t periods_used() const noexcept { return used_; }
+  [[nodiscard]] constexpr std::int64_t periods_discarded() const noexcept { return discarded_; }
+  // The dither's amplitude in codes.
+  [[nodiscard]] constexpr double amplitude_codes() const noexcept { return a_; }
+
+private:
+  static constexpr dither_config sanitized(dither_config c) noexcept {
+    c.half_period = c.half_period < 2 ? 2 : c.half_period; // a line fits 2 points exactly
+    c.windows = c.windows < 1 ? 1 : c.windows;
+    c.amplitude = fmath::isfinite(c.amplitude) ? fmath::fabs(c.amplitude) : 0.0;
+    c.max_gain_step = c.max_gain_step > 0.0 && fmath::isfinite(c.max_gain_step) ? c.max_gain_step : 0.05;
+    return c;
+  }
+  // The amplitude in whole codes for the configured frequency; false if the model's gain
+  // is not usable.
+  constexpr bool resize(double code, const servo::efc_model& model) noexcept {
+    const double g = fmath::fabs(model.gain_per_code(code));
+    if (!(g > 0.0) || !fmath::isfinite(g))
+      return false;
+    double a = c_.amplitude / g;
+    a = a > 1e9 ? 1e9 : a; // finite and in range before the conversion
+    a = static_cast<double>(static_cast<std::int64_t>(a + 0.5));
+    a_ = a < 1.0 ? 1.0 : a;
+    return true;
+  }
+  constexpr double next_offset() noexcept {
+    const double next = i_ < c_.half_period ? -a_ : a_;
+    const double change = next - offset_;
+    offset_ = next;
+    return change;
+  }
+  constexpr void reset_window() noexcept {
+    window_ok_ = true;
+    d_ = 0;
+    z0_ = 0;
+    c0_ = 0;
+    s_ = {};
+  }
+  constexpr void reset_estimate() noexcept {
+    num_ = den_ = 0;
+    code_sum_ = 0;
+    code_n_ = 0;
+    in_estimate_ = 0;
+  }
+
+  dither_config c_;
+  bool running_ = false;
+  double a_ = 0, offset_ = 0;
+  int i_ = 0; // second within the period
+  bool window_ok_ = true;
+  double d_ = 0, z0_ = 0, c0_ = 0;
+  // The period's sums: i, i^2, D, iD, D^2, z, iz, Dz.
+  std::array<double, 8> s_{};
+  double num_ = 0, den_ = 0, code_sum_ = 0;
+  double num_all_ = 0, den_all_ = 0; // every period since start()
+  std::int64_t code_n_ = 0;
+  int in_estimate_ = 0;
+  int learned_ = 0;
+  double gain_ = 0;
+  std::int64_t used_ = 0, discarded_ = 0;
 };
 
 } // namespace vtr::gpsdo

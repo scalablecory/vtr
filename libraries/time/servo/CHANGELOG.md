@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Phase 13: `efc_model::set_gain`, a gain measured at a code (the slope there), for
+  `gpsdo::efc_dither` (decision 0047).
 - Experimental: PI controller with anti-windup, slew limit and bumpless transfer;
   sigma-delta quantizers; learned EFC model; NCO actuator; learned feed-forward
   (decision 0032, proposed).
