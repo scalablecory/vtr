@@ -382,6 +382,9 @@ public:
   [[nodiscard]] result<std::optional<handshake_message>> next() noexcept;
   // Nothing buffered or unread.
   [[nodiscard]] bool empty() const noexcept { return pending_.empty() && buffered_ == 0; }
+  // Unread content of the last record pushed: next() has more to return from it (or to
+  // buffer) before the record's bytes may be released.
+  [[nodiscard]] bool record_pending() const noexcept { return !pending_.empty(); }
   [[nodiscard]] result<void> check_boundary() const noexcept {
     if (!empty())
       return std::unexpected(alert::unexpected_message);

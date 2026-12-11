@@ -13,6 +13,7 @@
 //                 implementation from them; ChaCha20-Poly1305 ignores them)
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -77,6 +78,10 @@ struct suite_list {
   static_assert(sizeof...(S) > 0, "a suite list names at least one suite");
   static constexpr std::size_t size = sizeof...(S);
   static constexpr std::uint16_t codes[sizeof...(S)] = {S::code...};
+  // The largest digest of the suites' hashes (the size of a traffic secret).
+  static constexpr std::size_t max_digest = std::max({S::hash::digest_size...});
+  template <template <class...> class F>
+  using apply = F<S...>;
 
   [[nodiscard]] static constexpr bool contains(std::uint16_t code) noexcept {
     return ((S::code == code) || ...);
