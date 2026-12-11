@@ -45,6 +45,15 @@ On storage:
 > it should not perform any of its allocation. it should get its buffer from its
 > caller, but it should tell its caller how much buffer it needs.
 
+On the repository architecture and this research:
+
+> this project is setup as an "everything all at once library" with
+> claude-compatible agent infra. you must adapt to using it in this session.
+> the way this project is built, any math or audio primitives you build would
+> be separate shippable bits of the library -- smartvektor would depend on them.
+> do some research on what components you'd build. start from the smartvektor
+> algo, and work down recursively to list the components you'd build.
+
 ## Scope
 
 Develop the design incrementally in this document, starting from the patent
@@ -52,15 +61,32 @@ research and the owner's listening experience. The sound target is the original
 ZO's visceral texture with reduced unwanted noise. Cleaner measurements alone
 do not establish success against that target.
 
-The immediate deliverable is a plan, not a DSP implementation or a new library.
-Potential implementation work is listed below without claiming it is authorized
-or complete. Keep owner requirements separate from assistant proposals and
-unverified explanations of the sound.
+The current deliverables are the living plan and researched recursive component
+breakdown, not a DSP implementation or a new library. Potential implementation
+work is listed below without claiming it is authorized or complete. Keep owner
+requirements separate from assistant proposals and unverified explanations of
+the sound.
 
 Roadmap overlap: the existing `media` area is a possible home for portable audio
 processing. No corresponding audio processing item was found in the roadmap.
 Phase 15's optional multimedia hardware work is separate from this portable
 processing design. This branch makes no roadmap or phase-file changes.
+
+### Session working rules
+
+Owner direction, 2026-12-10, retained here for subsequent session work: use this
+repository's Claude-compatible infrastructure as the engineering workflow.
+`CLAUDE.md`, `plan/rules.md`, `.claude/skills/new-library/SKILL.md` and the accepted
+architecture decisions apply alongside the host agent's tool/instruction rules.
+Use the available equivalent file-edit tools and `tools/check.py` entry points;
+do not assume Claude-specific tool names exist in this host.
+
+Math/audio primitives are independently shippable library components that
+SmartVektor depends on. Reuse/extend existing primitives where appropriate; do
+not hide new generic DSP/math under the enhancement algorithm. Each component
+must build/test/package on its own and obey pay-for-use, freestanding, ownership
+and allocation constraints. Component proposals are not accepted architecture
+decisions; implementation gates apply when implementation begins.
 
 ## Agreed requirements and observations
 
@@ -110,6 +136,18 @@ The patent circuit has not been simulated or measured here. Its unspecified
 component values prevent treating an arbitrary reconstruction as an exact ZO clone.
 
 ## Design candidates, not yet accepted
+
+The [recursive component study](../../research/projects/smartvektor-components.md)
+traces the algorithm to existing math and proposed reusable libraries. Its initial
+proposal is eight new components: `smartvektor`, `parametric-eq`, `filter-design`,
+`signal-filter`, `audio-control`, `audio`, `audio-process` and `workspace`. Reuse
+`fmath`/`wide`; use `linalg` if a circuit/state-space reference needs it. Conditional
+branches cover nonlinear processing, dynamics, resampling/FIR, delay and additional
+linear-system/polynomial math. No component API or topology is selected yet.
+
+The patent circuit reference and an independently tunable parametric EQ are not
+assumed equivalent. Derive the interacting closed-loop circuit before discretizing
+it; an arbitrary delay between patent blocks would change its behavior.
 
 - Compose an arbitrary collection of parametric processing stages. EQ bands are
   one stage type; allow additional controls without forcing every effect into EQ.
@@ -186,6 +224,10 @@ or several explicit regions remain to be designed:
 
 ## Work items
 
+- [x] Research the algorithm's recursive component dependencies and existing repo
+      primitives. Evidence: `research/projects/smartvektor-components.md` records
+      the proposed tree, boundaries, inspected APIs, primary sources and build order.
+      This completes a documentation study only; no DSP behavior is implemented.
 - [ ] Resolve the control model: global versus per-stage strength, extensible
       parameters versus bands, and strength endpoints. Evidence: concrete example
       configurations reviewed with the owner; no implementation yet.
@@ -272,3 +314,8 @@ Design topics to resolve incrementally; none blocks creation of this plan:
   the processor reporting how much storage it needs. Recorded an allocation-free
   lifecycle, sizing/alignment query, caller-owned backing memory, capacity-aware
   reconfiguration and future validation work.
+- 2026-12-10: Owner directed use of the repository's Claude-compatible workflow and
+  independently shippable math/audio primitives. Read `CLAUDE.md`, the new-library
+  skill, layout/composition/naming decisions and existing component APIs. Recorded
+  this standing direction above and researched a recursive component tree, reusable
+  foundations, optional mechanisms and the evidence needed for each layer.

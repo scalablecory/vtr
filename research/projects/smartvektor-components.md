@@ -1,0 +1,285 @@
+# SmartVektor: recursive component research
+
+Observed: 2026-12-10, repository baseline 1d40f19, on branch
+`research/smartvektor-patents`. This is a researched implementation proposal, not
+an accepted architecture decision or an implementation claim. Component names
+are provisional. See the [living plan](../../plan/adhoc/smartvektor-patents.md).
+
+## Start with the algorithm
+
+The [patent reading](digizoid-smartvektor.md) identifies frequency-selective input
+attenuation, an inverting gain stage, interacting feedback networks and optional
+treble contouring. The digital implementation must account for the whole feedback
+system; translating each drawn box into a processor with an inserted sample delay
+would change that system. Derive the closed-loop transfer function or an equivalent
+state-space model before selecting its discrete realization. Component values and
+measurements of the original product are still missing.
+
+There are two distinct deliverables to compare:
+
+1. A patent-inspired linear reference, with stated component/model assumptions.
+2. A general parametric contour engine, with freely configured band counts and
+   continuous strength. Its mapping from strength to frequency, gain and Q is a
+   policy of SmartVektor, not a property of a generic filter kernel.
+
+The second is useful without claiming it reproduces the first. Compare their
+frequency response, phase and transient behavior before assuming equivalence.
+Additional saturation or dynamics is a separate, evidence-dependent experiment.
+
+Proposed runtime flow:
+
+```text
+caller float32 windows
+  -> configured contour stages (retained state; no whole-track analysis)
+  -> optional explicitly selected texture/protection stages
+  -> caller float32 output
+
+parameter descriptors + strength + sample rate
+  -> validated physical parameters
+  -> smoothed control timeline / prepared filter transitions
+  -> coefficients and state in caller-provided storage
+```
+
+This does not require an FFT, a device driver, a file decoder or external-rate
+conversion. At 10 kHz the Nyquist frequency is 5 kHz: a requested 10 kHz treble
+band cannot be implemented there. Define an explicit reject/adapt policy for
+out-of-band preset controls; supporting the sample rate cannot restore absent
+bandwidth. Do not silently move all requested frequencies.
+
+## Existing foundations to reuse
+
+Verified in this checkout, rather than inferred from library names:
+
+| Existing component | What is present | Use and boundary |
+| --- | --- | --- |
+| `fmath` | Freestanding constexpr double `sin`, `cos`, `exp`, `expm1`, `log`, `log1p`, `pow`, `sqrt`, `atan2`; depends on `wide` | Coefficient preparation, frequency/gain scaling and time constants. No duplicate math hidden in SmartVektor. Float audio does not require float transcendental implementations. |
+| `linalg` | Small fixed-size double matrices, QR, SPD factorizations; no pivoted general LU | Useful for reference fitting and an eventual state-space route. Do not use an SPD solver for a general circuit matrix. |
+| `buffer` | Byte leases, slices, bounded chains and release callbacks | Optional integration adapter. The synchronous DSP core can borrow typed spans without forcing leases, reference counts or allocator ownership. |
+| `allocators` | Memory providers/arenas; `align_up` in `provider.hpp` | The caller may use these to obtain memory. DSP must not call their allocation APIs. Their unchecked alignment expression is not a complete checked storage-layout query. |
+| `core`, standard freestanding headers | Core assertions/containers; `span`, `expected`, fixed arrays available by repository policy | Reuse existing essentials. No replacement standard library or new allocation framework. |
+
+Sources: the components' READMEs and CMake files, `allocators/provider.hpp`,
+decisions 0006, 0009, 0010, 0033 and 0035. These findings do not change their
+existing experimental/preview statuses.
+
+## Proposed dependency tree, from SmartVektor downward
+
+An edge means the parent uses the child's API. Repeated names refer to the same
+independently shipped component, not duplicate implementations.
+
+```text
+smartvektor                              NEW, media: contour policy and presets
+|-- parametric-eq                        NEW, media: arbitrary configured bands
+|   |-- filter-design                    NEW, media: coefficients from parameters
+|   |   |-- signal-filter                NEW, media: coefficient/state contracts
+|   |   `-- fmath                        EXISTING, core
+|   |       `-- wide                     EXISTING, core
+|   |-- signal-filter                    NEW, media: sample/block execution
+|   |-- audio-control                    NEW, media: gain/ramp/transition controls
+|   |   `-- fmath                        EXISTING
+|   |-- audio                            NEW, media: nonowning sample/frame views
+|   `-- workspace                        NEW, core: checked layout and binding
+|-- audio-process                        NEW, media: serial composition contract
+|   |-- audio                            SAME component
+|   `-- workspace                        SAME component
+`-- audio-control                        SAME component
+```
+
+These are eight proposed new shippable components, counting SmartVektor itself.
+Each has a real independent consumer/use case below. Related operations belong
+inside their component: do not create a package for every multiply, ramp shape,
+filter type or descriptor field. Generic math additions belong in `fmath` (or
+another justified math component), never in the SmartVektor preset code.
+
+### 1. `smartvektor`: enhancement policy, not DSP primitives
+
+Owns the ZO-inspired contour family, preset definitions, normalized strength
+mapping, named macro controls and the composition of selected processing stages.
+The freely configurable parameter set need not be restricted to EQ bands. No
+hard-coded 32-step quantization. It exposes aggregate memory/window requirements
+through lower-level contracts. A plain EQ consumer never depends on SmartVektor.
+
+The reference circuit derivation belongs in research first. Any reusable runtime
+linear-system mathematics it requires must be extracted as described below; only
+the particular circuit topology and its component-to-parameter mapping belong here.
+
+### 2. `parametric-eq`: independently useful equalizer
+
+Owns an arbitrary configured sequence of bands, band parameter validation,
+coefficient preparation, channel state and changes between configurations.
+Candidate band types are bell, shelves, high/low pass, notch and allpass, selected
+independently. It reports capacity-dependent storage and supports float32 I/O.
+No presets, musical genre assumptions, automatic loudness or device drivers.
+
+Parameters remain in physical units where meaningful (Hz, dB, Q or shelf slope).
+Q, bandwidth and shelf slope have different definitions; do not conflate them.
+The [W3C Audio EQ Cookbook](https://www.w3.org/TR/audio-eq-cookbook/) gives the
+biquad families and parameter conventions, including frequency-warping adjustments.
+Use its equations as research references and implement from scratch.
+
+### 3. `filter-design`: pure coefficient preparation and analysis
+
+Owns first/second-order designs, normalization/sign conventions, frequency-response
+evaluation and stable-domain validation. Keep design work separate from execution:
+an embedded consumer can precompute coefficients and use only `signal-filter`.
+Initial scope should be analytic first/second-order designs, with optional bilinear
+mapping of first/second-order analog prototypes. No mandatory general polynomial
+root finder or runtime circuit solver.
+
+Recursion ends at arithmetic and existing `fmath`: trig for normalized frequency,
+`exp`/`pow` for dB gain and `sqrt` for shelf formulas. Prefer Q/slope formulations
+initially; octave-bandwidth formulas may justify `sinh` in `fmath`. A TPT branch may
+justify `tan`; neither missing function must be built merely to accept float32
+samples. Any substitute formula needs its own endpoint error analysis.
+
+The [bilinear transform](https://www.dsprelated.com/freebooks/pasp/Digitization_Lumped_Models.html)
+preserves analog stability but warps frequency. Prewarping can preserve a selected
+frequency; it does not preserve every feature of a multi-resonance analog response.
+This matters when evaluating a circuit-derived SmartVektor reference.
+
+### 4. `signal-filter`: generic stateful filtering kernels
+
+Owns first-order and second-order section execution, cascades, explicit coefficient
+convention and state reset/continuation. Kernels accept samples or spans and know
+nothing about Hz, knob labels, EQ presets or audio devices. An allpass uses the
+same section machinery, not a separate mandatory phase-effect package.
+
+Evaluate transposed direct form II as a compact reference realization, with
+coefficient/state precision policies. Two state values per section/channel suffice
+for that realization; coefficient storage can be shared across channels when the
+configuration is shared. [CMSIS-DSP's documented layout](https://arm-software.github.io/CMSIS-DSP/main/group__BiquadCascadeDF2T.html)
+is evidence for the state model, not code to copy. Low normalized frequencies,
+high Q and many sections require numerical tests before selecting float state.
+
+Compare a TPT state-variable realization for moving controls where justified;
+[Andrew Simper's derivation](https://www.cytomic.com/files/dsp/SvfLinearTrapOptimised2.pdf)
+is a reference. TPT is a candidate realization, not proof that arbitrary rapid
+modulation is stable or inaudible. Avoid committing to both realizations before
+the comparison establishes a need.
+
+### 5. `audio-control`: control trajectories and level arithmetic
+
+Owns linear/logarithmic parameter ramps, explicit time-constant conventions,
+amplitude/dB conversion and crossfade trajectories. Useful independently for
+volume, panning, automation and smooth bypass. It does not choose the user's
+preferred EQ curve or silently add compression.
+
+Leaf operations: interpolation and counters, `exp`, `expm1`, `log` and `log1p` in
+`fmath`. A one-pole time constant can use `exp(-1/(tau * sample_rate))`; use a
+cancellation-aware form for very small changes. Specify whether a duration means
+a time constant or arrival at a target. Parameter smoothing alone is not a safe
+filter-state transition strategy. Compare parameter-domain designs with a
+preprovisioned two-instance crossfade; the latter costs extra state and may have
+phase cancellation, so it is not a universal solution.
+
+### 6. `audio`: sample/frame representation
+
+Owns nonowning float32 input/output views, frame/channel counts, sample-rate
+description and explicit planar/interleaved/stride semantics for whichever layouts
+are selected. No codec, resampler, sound server or implicit normalization/clipping.
+Float32 representation does not guarantee values lie within [-1, 1]; the processing
+contract must state accepted magnitudes and behavior for NaN/infinity.
+
+This is independently usable by future audio sources, sinks, mixers and processors.
+Use `std::span` and checked dimensions rather than duplicating `buffer` ownership.
+
+### 7. `audio-process`: processing and serial-composition contract
+
+Owns the common query/bind/process/advance/reset/drain protocol, consumption and
+production counts, window requirements and composition of storage/latency needs.
+Useful for processors outside EQ. Begin with typed serial chains; runtime stage
+counts can be caller-backed spans of selected stage types. Do not require a heap
+graph, universal variant of every effect or dynamic dispatch per sample.
+
+Arbitrary control counts and strict pay-for-use are compatible: the composition
+selects stage capabilities; configuration supplies the number of those stages.
+Any later heterogeneous erased adapter is a separate explicit cost.
+
+For causal IIR-only configurations, propose one new frame as the minimum, zero
+future lookahead, zero extra caller history and state retained in supplied memory.
+This is zero buffering latency, not zero phase/group delay. Preferred batch size
+is an optimization, not a correctness requirement. IIR response can have an
+infinite mathematical tail; define an explicit finite drain bound or stopping
+tolerance rather than claiming exact completion after a fixed number of frames.
+Never allow the stream protocol to duplicate/drop input when a window advances.
+
+### 8. `workspace`: generic checked storage layout, without allocation
+
+Owns size/alignment requirements, overflow-checked composition of layouts, and
+binding validated subregions of a caller-owned byte span. Useful for all algorithms
+with caller-provided scratch/state, not only audio. The same layout description
+should drive both size calculation and binding, including object lifetime rules.
+
+Leaf dependencies are `size_t`, `alignof`, spans, `expected`, checked multiplication
+and addition. No provider, allocator callback, lease or free operation. The
+processor uses deterministic offsets; the caller alone obtains backing memory.
+Decide in an architecture record whether these facilities extend `core` or ship
+as `workspace`; the proposal is the separate component to keep the dependency clear.
+
+## Conditional branches below the same algorithm
+
+These are not accepted features or implementation deferrals. They describe the
+additional reusable components if a sound/model experiment demonstrates a need.
+
+| Trigger | Independently shippable component | Recursive dependencies |
+| --- | --- | --- |
+| Exact linear circuit realization cannot be expressed by analytic sections | `linear-system` (core): discretization and state-space execution with caller-backed state | Existing `linalg`; add a pivoted general solve there if required. A TPT/trapezoidal algebraic loop must be solved, not given an arbitrary delay. |
+| General transfer-function algebra/factorization is actually required | `polynomial` (core): bounded polynomial/rational operations; root solving is separate scope within it | Existing `fmath`; complex arithmetic only if the selected solver needs it. A standard complex type may suffice after freestanding verification. No generic root finder on the audio thread. |
+| Measured/preferred harmonic texture | `waveshaper` (media): transfer curves, drive/bias/mix, optional antialiasing adapter | `audio-control`, `audio`, `workspace`; reusable curve math in `fmath` or `polynomial`, not SmartVektor. |
+| Nonlinear processing needs oversampling | `resample` and `signal-fir` (media): fixed-ratio polyphase interpolation/decimation and FIR kernels | `audio`, `workspace`; coefficients from a separately scoped design path using `fmath`. No general asynchronous resampler required for initial fixed-ratio oversampling. |
+| Genuine amplitude-dependent behavior or protection | `audio-dynamics` (media): peak/RMS detectors, attack/release, gain curves, channel linking | `audio-control`, `signal-filter`, `audio`; optional lookahead via a caller-backed delay-line facility. Detectors and gain computers remain independently usable modules of this component. |
+| Explicit delay/lookahead or dry/wet alignment | `signal-delay` (media): caller-backed circular delay and optional fractional interpolation | `workspace`, arithmetic; interpolation scope driven by the actual use. Existing concurrent `sync` queues are not a DSP delay line. |
+
+The [compressor tutorial by Giannoulis, Massberg and Reiss](https://aes.org/publications/elibrary/elibrary-page/?id=16354)
+separates level detection, gain computation and smoothing. These are additional
+mechanisms, not implied by frequency-dependent gain in the patent.
+
+Nonlinear waveshaping introduces frequencies that can alias. The
+[DAFx 2023 piecewise-polynomial waveshaper paper](https://dafx.de/paper-archive/2023/DAFx23_paper_61.pdf)
+supports antiderivative antialiasing (ADAA) and its combination with oversampling.
+ADAA needs near-equal-input handling, modifies the effective response and does
+not automatically solve arbitrary nonlinear feedback. Select a method by measured
+alias rejection, latency, CPU and sound; do not assume a plain `tanh` is sufficient.
+
+## Build order and evidence
+
+First establish an executable offline reference and a candidate contour mapping,
+then build bottom-up. Proposed order:
+
+1. `workspace` and `audio`, specifying their contracts with small independent examples.
+2. `signal-filter` and `audio-control`; reuse existing `fmath` first.
+3. `filter-design`, including high-precision coefficient/response references.
+4. `audio-process` and `parametric-eq`, with moving-window and reconfiguration tests.
+5. `smartvektor`, comparing its presets with the reference and listening target.
+6. Only after an experiment justifies them, the relevant conditional components.
+
+Per-component tests must prove its own behavior, not only a SmartVektor demo.
+Core evidence includes impulse/DC/sine response, stability and decay, zero/full
+strength, many bands/channels, small cutoff-to-rate ratios, frequencies approaching
+Nyquist, 10/192 kHz endpoints and nonstandard rates. Test filter transitions as
+time-varying systems. Test invalid controls/sample values and long silence, with
+an explicit subnormal policy that does not change the host's floating-point mode.
+
+Require partition invariance for a fixed sample-indexed control timeline, no
+allocations across the lifecycle, exact/short/misaligned storage, sizing overflow,
+output/state canaries, short and final windows, reset/rebind and failed
+reconfiguration. Float32 I/O may use double internal state if measurement warrants
+the cost; quantify this instead of silently narrowing coefficients or intermediates.
+
+Storage is bounded by configuration. For a shared-coefficient TDF-II cascade of N
+sections and C channels, the kernel needs 5N coefficient scalars and 2NC state
+scalars, before descriptors, alignment, transitions and optional scratch. This is
+an illustrative kernel accounting, not the final public memory-size formula.
+
+No FFT is required for the initial kernels or their frequency-response evaluator.
+FFT/convolution, audio file formats, hardware capture/playback, automatic loudness,
+speaker models and a general GUI are separate future uses, not hidden dependencies.
+An offline Python/high-precision analysis tool can verify equations without adding
+its dependencies to the shipped runtime.
+
+Every new component follows the repository's `new-library` workflow: its own
+CMake project, package/export, version, public API, README, CHANGELOG, standalone
+example, tests and benchmark; registry/dependency/footprint gates; hosted sanitizers
+and freestanding checks; mutation evidence and independent adversarial review
+before an implementation claim. Sources inform a from-scratch implementation.
+No source code, registry entry or architecture decision was created by this study.
