@@ -275,6 +275,97 @@ TEST_CASE("async-io: endpoints compare by address, then port") {
   static_assert(sizeof(ipv4_endpoint) == 8); // the layout of the two-field struct it replaced
 }
 
+namespace {
+std::string text(const ipv6_address& a) {
+  char buf[46];
+  return {buf, format(a, buf)};
+}
+} // namespace
+
+TEST_CASE("async-io: IPv6 addresses format as RFC 5952 says") {
+  // 4.1 no leading zeros; 4.2.1 the longest run; 4.2.2 not one group; 4.2.3 the first of
+  // equal runs; 4.3 lower case; 5 mapped IPv4.
+  CHECK_EQ(text(ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 2, 1)), "2001:db8::2:1");
+  CHECK_EQ(text(ipv6_address::from_groups(0x2001, 0xdb8, 0, 1, 1, 1, 1, 1)),
+           "2001:db8:0:1:1:1:1:1");
+  CHECK_EQ(text(ipv6_address::from_groups(0x2001, 0, 0, 1, 0, 0, 0, 1)), "2001:0:0:1::1");
+  CHECK_EQ(text(ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 1, 0, 0, 1)), "2001:db8::1:0:0:1");
+  CHECK_EQ(text(ipv6_address::from_groups(0x2001, 0xDB8, 0xABCD, 0x12, 0, 0, 0, 0)),
+           "2001:db8:abcd:12::");
+  CHECK_EQ(text(ipv6_address::any()), "::");
+  CHECK_EQ(text(ipv6_address::loopback()), "::1");
+  CHECK_EQ(text(ipv6_address::mapped(ipv4_address::from_octets(192, 0, 2, 1))), "::ffff:192.0.2.1");
+  CHECK_EQ(text(ipv6_address::from_groups(0xfe80, 0, 0, 0, 0x0200, 0x5eff, 0xfe00, 0x5301)),
+           "fe80::200:5eff:fe00:5301");
+  // The longest text, and the endpoint bound.
+  const auto big =
+      ipv6_address::from_groups(0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff);
+  CHECK_EQ(text(big).size(), 39u);
+  char buf[ipv6_endpoint::text_max];
+  auto n = format(ipv6_endpoint{ipv6_address::mapped(ipv4_address::broadcast()), 65535}, buf);
+  CHECK_EQ(std::string_view(buf, n), "[::ffff:255.255.255.255]:65535");
+  n = format(ipv6_endpoint{big, 65535}, buf);
+  CHECK(n <= ipv6_endpoint::text_max);
+}
+
+TEST_CASE("async-io: IPv6 and IPv4 text parses, and malformed text does not") {
+  CHECK(parse_ipv6("2001:db8::2:1") == ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 2, 1));
+  CHECK(parse_ipv6("::") == ipv6_address::any());
+  CHECK(parse_ipv6("::1") == ipv6_address::loopback());
+  CHECK(parse_ipv6("1::") == ipv6_address::from_groups(1, 0, 0, 0, 0, 0, 0, 0));
+  CHECK(parse_ipv6("2001:DB8:0:0:8:800:200C:417A") ==
+        ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 8, 0x800, 0x200c, 0x417a));
+  CHECK(parse_ipv6("::ffff:192.0.2.1") ==
+        ipv6_address::mapped(ipv4_address::from_octets(192, 0, 2, 1)));
+  CHECK(parse_ipv6("1:2:3:4:5:6:1.2.3.4") ==
+        ipv6_address::from_groups(1, 2, 3, 4, 5, 6, 0x0102, 0x0304));
+  CHECK(parse_ipv6("1:2:3:4:5:6:7::") == ipv6_address::from_groups(1, 2, 3, 4, 5, 6, 7, 0));
+  for (std::string_view bad :
+       {"", ":", ":::", "1", "1:2:3:4:5:6:7", "1:2:3:4:5:6:7:8:9", "1::2::3",
+        ":1::", "1:", "::1:", "12345::", "g::", "1:2:3:4:5:6:7:1.2.3.4", "::1.2.3", "::1.2.3.4:5",
+        "1:2:3:4:5:6:7:8::", "[::1]", "fe80::1%eth0"})
+    CHECK(!parse_ipv6(bad).has_value());
+  // Every address prints and parses back.
+  for (const auto& a :
+       {ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 1, 0, 0, 1), ipv6_address::all_nodes(),
+        ipv6_address::loopback(), ipv6_address::mapped(ipv4_address::from_octets(10, 1, 2, 3))})
+    CHECK(parse_ipv6(text(a)) == a);
+  CHECK(parse_ipv4("192.168.100.5") == ipv4_address::from_octets(192, 168, 100, 5));
+  CHECK(parse_ipv4("0.0.0.0") == ipv4_address::any());
+  for (std::string_view bad : {"", "1.2.3", "1.2.3.4.5", "256.1.1.1", "01.2.3.4", "1.2.3.4 ",
+                               "1..2.3", "a.b.c.d", "1.2.3.-4", "1234.1.1.1"})
+    CHECK(!parse_ipv4(bad).has_value());
+}
+
+TEST_CASE("async-io: IPv6 address classes, groups, mapping and prefixes") {
+  const auto ll = *parse_ipv6("fe80::200:5eff:fe00:5301");
+  CHECK(ll.is_link_local());
+  CHECK(!parse_ipv6("fec0::1")->is_link_local());
+  CHECK(ipv6_address::all_nodes().is_multicast());
+  CHECK_EQ(ipv6_address::all_nodes().multicast_scope(), 2u);
+  CHECK(ipv6_address::solicited_node(ll) == *parse_ipv6("ff02::1:ff00:5301"));
+  CHECK(mac_address::for_ipv6_multicast(ipv6_address::solicited_node(ll)) ==
+        mac_address{{0x33, 0x33, 0xff, 0x00, 0x53, 0x01}});
+  const auto m = ipv6_address::mapped(ipv4_address::from_octets(10, 0, 0, 1));
+  CHECK(m.is_v4_mapped());
+  CHECK(!ll.is_v4_mapped());
+  CHECK(m.v4() == ipv4_address::from_octets(10, 0, 0, 1));
+  const ipv6_endpoint e(ipv4_endpoint{ipv4_address::from_octets(10, 0, 0, 1), 80});
+  CHECK(e.is_v4());
+  CHECK(e.v4() == ipv4_endpoint(ipv4_address::from_octets(10, 0, 0, 1), 80));
+  const auto p = *parse_ipv6("2001:db8:abcd:12::1");
+  CHECK(p.matches(*parse_ipv6("2001:db8:abcd:12::"), 64));
+  CHECK(p.matches(*parse_ipv6("2001:db8:abcd::"), 48));
+  CHECK(!p.matches(*parse_ipv6("2001:db8:abcd:13::"), 64));
+  CHECK(p.matches(*parse_ipv6("2001:db8:abcd:13::"), 63)); // 0x12 and 0x13 differ in bit 64
+  CHECK(!p.matches(*parse_ipv6("2001:db8:abcd:13::"), 64));
+  CHECK(p.matches(ipv6_address::any(), 0));
+  CHECK(p.matches(p, 128));
+  CHECK(!p.matches(*parse_ipv6("2001:db8:abcd:12::0"), 128));
+  CHECK(p.matches(*parse_ipv6("2001:db8:abcd:12::0"), 127));
+  CHECK(!p.matches(*parse_ipv6("2001:db8:abcd:12::"), 128));
+}
+
 TEST_CASE("async-io: every error has its own name") {
   std::string_view seen[32];
   int n = 0;

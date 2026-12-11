@@ -22,7 +22,10 @@ Footprint gate: `async-io_footprint`
 - `vtr/io/completion.hpp`, `error.hpp`, `address.hpp`: `completion<T>{status, buffer}`,
   `datagram_info<E = ipv4_endpoint>`, `io::error`, `result<T>`, IPv4/MAC addresses, the
   `endpoint` concept (`address_type`, `address()`, `port()`, ordering, bounded
-  `format(e, out)` of at most `E::text_max` characters) and `ipv4_endpoint`, which meets it.
+  `format(e, out)` of at most `E::text_max` characters) and `ipv4_endpoint`, which meets it;
+  `ipv6_address` (classes, groups, prefixes, solicited-node and IPv4-mapped forms) and
+  `ipv6_endpoint`, also an endpoint; RFC 5952 text and strict `parse_ipv4`/`parse_ipv6`
+  (fuzzed: `address_text_fuzz`).
 - `vtr/io/cancel.hpp`: `cancel_source`, `cancel_token`, `cancel_registration`.
 - `vtr/io/op_table.hpp`, `slot_awaiter.hpp`: backend-owned operation slots with
   generation IDs, and the awaiter implementing ownership, cancellation and abandonment for
@@ -65,7 +68,7 @@ Single core; no atomics.
 ## Not supported
 
 - Block devices beyond the concept (no implementation until the storage phases).
-- IPv6 addresses (no IPv6 in M1).
+- IPv6 zones (`fe80::1%eth0`): one interface, so a link-local address needs none.
 - Cross-core cancellation or completion (phase 7).
 
 ## Limits and frames

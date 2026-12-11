@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `ipv6_address` and `ipv6_endpoint` (an `io::endpoint`, decision 0026; IPv4 held mapped
+  for dual-stack use), RFC 5952 `format`, strict `parse_ipv4` and `parse_ipv6`, and
+  `mac_address::for_ipv6_multicast` (RFC 2464 7). Fuzz target `address_text_fuzz`.
 - `write_all_gather` on a stream without `write_gather` writes each range in place and
   advances the table by every partial write, so after an error it stands exactly past the
   bytes the stream took (M3 review M3N-7). Stream contract cases `gather_sends_plain` and
