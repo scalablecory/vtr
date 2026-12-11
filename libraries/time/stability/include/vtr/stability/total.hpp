@@ -236,9 +236,55 @@ constexpr double totvar_bias(std::size_t n_points, std::size_t m, int alpha) noe
     return 0.0;
   }
 }
-// MTOT has no factor here: the published constants as recalled (1/B, B = 1.06 to 1.31 by
-// noise type) disagree with simulation by up to 12% (confidence_test measures
-// MTOT/MVAR = 1.00 for white PM, 0.72 flicker FM, 0.68 random-walk FM at N = 256, m = 8),
-// and the source was not at hand to check them.
+
+// Bias of MTOTVAR (and TTOTVAR) against MVAR (TVAR) at the same m, E[MTOT] / E[MVAR], for
+// power-law noise of frequency exponent alpha (2 to -2): divide an estimate by it to
+// compare it with MVAR. Each segment of 3m samples is detrended and extended on its own,
+// so the factor does not depend on N. It is computed exactly from the estimators'
+// quadratic forms (tests/edf_reference.py --bias, decision 0048): the values for
+// m <= 16, past that a fit by the parity of m within 3e-5 (to m = 257). The limits at
+// large m are 0.9953 (white PM), 0.8510 (flicker PM), 0.7705 (white FM), 0.7176
+// (flicker FM) and 0.6787 (random-walk FM); at m = 1 the factor is exactly 1/2. (NIST SP
+// 1065's recalled constants, 1/1.06 to 1/1.31, are up to 12% from these.) 0 outside.
+constexpr double mtotvar_bias(std::size_t m, int alpha) noexcept {
+  if (m == 0 || alpha > 2 || alpha < -2)
+    return 0.0;
+  // [2 - alpha][m - 1]
+  constexpr double exact[5][16] = {
+      {0.500000, 0.997942, 0.937531, 0.996013, 0.972639, 0.995605, 0.982751, 0.995459, 0.987104,
+       0.995390, 0.989405, 0.995353, 0.990785, 0.995330, 0.991687, 0.995316},
+      {0.500000, 0.898683, 0.852607, 0.870612, 0.857604, 0.861825, 0.856148, 0.857912, 0.854841,
+       0.855839, 0.853941, 0.854595, 0.853316, 0.853786, 0.852870, 0.853228},
+      {0.500000, 0.814403, 0.781111, 0.783671, 0.776538, 0.776584, 0.773929, 0.773977, 0.772670,
+       0.772748, 0.771991, 0.772074, 0.771586, 0.771665, 0.771328, 0.771399},
+      {0.500000, 0.744642, 0.725257, 0.724444, 0.720926, 0.720619, 0.719355, 0.719296, 0.718669,
+       0.718680, 0.718315, 0.718347, 0.718111, 0.718147, 0.717983, 0.718017},
+      {0.500000, 0.686626, 0.681418, 0.681195, 0.679975, 0.679873, 0.679400, 0.679387, 0.679147,
+       0.679158, 0.679016, 0.679032, 0.678940, 0.678956, 0.678891, 0.678907},
+  };
+  // [2 - alpha]: b, then c1, c2 for even m, then c1, c2 for odd m: b + c1 / m + c2 / m^2.
+  constexpr double tail[5][5] = {
+      {0.9952674, 6.5527816e-06, 0.012231733, -0.024127679, -0.4436889},
+      {0.85094415, 0.009509723, 0.44310261, 0.0097111916, 0.30273707},
+      {0.77052352, 0.00010027849, 0.22256605, 0.00017033369, 0.17937535},
+      {0.71758318, 0.00039003618, 0.10468713, 0.00039472538, 0.083925746},
+      {0.67874446, 9.1893633e-06, 0.041466036, 1.0909711e-05, 0.032937849},
+  };
+  const auto a = static_cast<std::size_t>(2 - alpha);
+  if (m <= 16)
+    return exact[a][m - 1];
+  const double mm = static_cast<double>(m);
+  const double* c = tail[a];
+  return m % 2 == 0 ? c[0] + (c[1] + c[2] / mm) / mm : c[0] + (c[3] + c[4] / mm) / mm;
+}
+
+// Bias of HTOTVAR against HVAR at the same m, for alpha 0 to -4. HTOT is MTOT's
+// construction on the frequency record, whose noise is the phase's with alpha + 2, so the
+// factor is mtotvar_bias(m, alpha + 2); at m = 1 HTOTVAR is HVAR (1).
+constexpr double htotvar_bias(std::size_t m, int alpha) noexcept {
+  if (m == 0 || alpha > 0 || alpha < -4)
+    return 0.0;
+  return m == 1 ? 1.0 : mtotvar_bias(m, alpha + 2);
+}
 
 } // namespace vtr::stability

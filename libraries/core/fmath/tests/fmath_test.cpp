@@ -121,6 +121,41 @@ TEST_CASE("fmath: log and log1p are within 1 ulp of a long double reference") {
   CHECK(close(vtr::fmath::log1p(3.0), llog1p(3.0), 1e-16));
 }
 
+// Review NM-6: against the exact value (mpmath, log_reference.py), log was 1.21 ulp off at
+// 0x1.67652635b6f23p-1 and beyond 1 ulp for 0.18% of x in [0.5, 1/sqrt 2).
+namespace {
+struct log_row {
+  double x, hi, lo;
+};
+constexpr log_row log_rows[] = {
+#include "log_reference.inc"
+};
+// |got - (hi + lo)| in ulps of hi.
+double ulp_error(double got, double hi, double lo) {
+  const double ulp = std::nextafter(std::fabs(hi), vtr::fmath::inf) - std::fabs(hi);
+  return std::fabs((got - hi) - lo) / ulp;
+}
+} // namespace
+
+TEST_CASE("fmath: log is within 0.52 ulp of the exact value (mpmath)") {
+  double worst = 0;
+  double worst_x = 0;
+  for (const auto& r : log_rows) {
+    const double e = ulp_error(vtr::fmath::log(r.x), r.hi, r.lo);
+    if (e > worst) {
+      worst = e;
+      worst_x = r.x;
+    }
+  }
+  std::printf("log: worst %.4f ulp of the exact value at %a (%zu arguments)\n", worst, worst_x,
+              sizeof log_rows / sizeof log_rows[0]);
+  CHECK(worst <= 0.52);
+  CHECK(ulp_error(vtr::fmath::log(0x1.67652635b6f23p-1), log_rows[0].hi, log_rows[0].lo) <= 0.52);
+  // Constant evaluation gives the same bits.
+  constexpr double c = vtr::fmath::log(0x1.67652635b6f23p-1);
+  CHECK(c == vtr::fmath::log(log_rows[0].x));
+}
+
 TEST_CASE("fmath: lgamma matches a long double reference within 1e-14") {
   rng r{4};
   for (int i = 0; i < 50000; ++i) {
@@ -190,56 +225,115 @@ constexpr gamma_row gamma_rows[] = {
 };
 } // namespace
 
-TEST_CASE("fmath: incomplete gamma within the README's bounds of mpmath, a from 0.005 to 5e4") {
-  // a < 0.01; |x/a - 1| > 0.5; 0.11 < |x/a - 1| <= 0.5; |x/a - 1| <= 0.11.
-  const double bound[4] = {6e-13, 2.5e-13, 1e-13, 4e-14};
+// The README's classes: a < 1 (Q formed directly below x = a + 1); |x/a - 1| > 1/2 (the
+// prefix's exponent in double-double); a >= 100 within 1/2 (Temme); 1 <= a < 100 within
+// 1/2 (the series and fraction near the transition). Except in the double-double class,
+// the error grows with the size of the prefix's exponent |e| = a |log(x/a) - (x/a - 1)|
+// (the result's own condition number in x), so those bounds are c (1 + |e|) eps; the
+// double-double class is bounded by c eps, whatever |e| (the double form was up to 2323
+// eps off there, at Q(5000, 8100)).
+TEST_CASE("fmath: incomplete gamma within the README's bounds of mpmath, a from 1e-300 to 1e15") {
+  constexpr double eps = 2.220446049250313e-16;
+  // Measured 6.1, 5.88 (plain eps), 4.0 and 3.53 (2026-12-11).
+  const double bound[4] = {8, 8, 6, 5};
   double worst[4] = {};
+  int count[4] = {};
   for (const auto& r : gamma_rows) {
     const double ep = std::fabs(vtr::fmath::gamma_p(r.a, r.x) - r.p) / r.p;
     const double eq = std::fabs(vtr::fmath::gamma_q(r.a, r.x) - r.q) / r.q;
-    const double e = ep > eq ? ep : eq;
     const double d = std::fabs(r.x / r.a - 1);
-    const int k = r.a < 0.01 ? 0 : d > 0.5 ? 1 : d > 0.11 ? 2 : 3;
+    const long double t = static_cast<long double>(r.x) / r.a;
+    const double size = 1 + static_cast<double>(std::fabs(r.a * (std::log(t) - (t - 1))));
+    const int k = r.a < 1 ? 0 : d > 0.5 ? 1 : r.a >= 100 ? 2 : 3;
+    const double e = (ep > eq ? ep : eq) / ((k == 1 ? 1 : size) * eps);
+    ++count[k];
     worst[k] = e > worst[k] ? e : worst[k];
     if (e > bound[k])
       std::printf("  a %a x %a: relative error %.3g, bound %.3g\n", r.a, r.x, e, bound[k]);
     CHECK(e <= bound[k]);
   }
-  std::printf("incomplete gamma, worst relative error by class: %.3g %.3g %.3g %.3g\n", worst[0],
-              worst[1], worst[2], worst[3]);
-  CHECK(sizeof gamma_rows / sizeof gamma_rows[0] > 150u);
+  std::printf("incomplete gamma, worst error by class (rows), in (1 + |e|) eps but far in eps: "
+              "small a %.3g (%d), far %.3g (%d), Temme %.3g (%d), near %.3g (%d)\n",
+              worst[0], count[0], worst[1], count[1], worst[2], count[2], worst[3], count[3]);
+  CHECK(sizeof gamma_rows / sizeof gamma_rows[0] > 250u);
 }
 
-TEST_CASE("fmath: incomplete gamma for large a, and NaN past its range") {
-  for (const double a : {1e7, 1e8, 1e9}) {
+// The review's worst arguments, relative to themselves (NM-5: Q(0.005, 1) 5.4e-13,
+// Q(5000, 8100) 5.2e-13, P(3000, 1450) 8.2e-14).
+TEST_CASE("fmath: incomplete gamma at the review's worst arguments") {
+  int found = 0;
+  for (const auto& r : gamma_rows) {
+    const bool listed = (r.a == 0.005 && (r.x == 1.0 || r.x == 0.9)) ||
+                        (r.a == 0.01 && r.x == 1.0) || (r.a == 5000 && r.x == 8100) ||
+                        (r.a == 3000 && r.x == 1450) || (r.a == 1431 && r.x == 1057);
+    if (!listed)
+      continue;
+    const double ep = std::fabs(vtr::fmath::gamma_p(r.a, r.x) - r.p) / r.p;
+    const double eq = std::fabs(vtr::fmath::gamma_q(r.a, r.x) - r.q) / r.q;
+    std::printf("  P(%g, %g) %.3g, Q %.3g relative\n", r.a, r.x, ep, eq);
+    CHECK(ep <= 1e-14); // measured 6.7e-15 at most (P(1431, 1057))
+    CHECK(eq <= 1e-14);
+    ++found;
+  }
+  CHECK(found >= 6); // each listed pair at least once (some are also grid rows)
+}
+
+// Review NM-4: past a = 1e10 the series and the fraction ran out of terms near x = a and
+// returned NaN. Temme's expansion covers a >= 100 within |x / a - 1| <= 1/2 for any a.
+TEST_CASE("fmath: incomplete gamma for large a by Temme's expansion, up to 1e300") {
+  // P(a, a) = 1/2 + 1 / (3 sqrt(2 pi a)) + O(a^-3/2).
+  for (const double a : {1e7, 1e8, 1e9, 1e13, 1e16, 1e100, 1e300}) {
     const double want = 0.5 + 1.0 / (3.0 * std::sqrt(2.0 * 3.14159265358979323846 * a));
     const double p = vtr::fmath::gamma_p(a, a);
-    std::printf("P(%g, %g) = %.12f, asymptotic %.12f\n", a, a, p, want);
-    CHECK(std::fabs(p - want) < 1e-9);
-    CHECK(std::fabs(vtr::fmath::gamma_q(a, a) - (1 - want)) < 1e-9);
+    const double q = vtr::fmath::gamma_q(a, a);
+    std::printf("P(%g, %g) = %.15f, asymptotic %.15f\n", a, a, p, want);
+    CHECK(std::fabs(p - want) < 1e-9 * (1e7 / a) + 1e-15);
+    CHECK(std::fabs(q - (1 - want)) < 1e-9 * (1e7 / a) + 1e-15);
   }
-  // SciPy: chi2.ppf(0.025, 1e8) = 99972283.8.
+  // SciPy (review NM-4): chi2.ppf(0.025, nu) = 99972283.8 (1e8), 999912350 (1e9).
   CHECK(std::fabs(vtr::fmath::chi2_quantile(0.025, 1e8) / 99972283.8 - 1) < 2e-9);
-  // Beyond the series' iteration bound (x < a + 1): NaN, not a truncated sum.
-  CHECK(vtr::fmath::isnan(vtr::fmath::gamma_p(1e13, 1e13)));
-  CHECK(vtr::fmath::isnan(vtr::fmath::gamma_q(1e13, 1e13)));
-  // A subnormal a: P is 1 and Q 0 to within 1e-305 below x = 1 (M3T-2: NaN before); the
-  // fraction's Q above it stays a small positive number.
+  CHECK(std::fabs(vtr::fmath::chi2_quantile(0.025, 1e9) / 999912350.0 - 1) < 2e-9);
+  // Q(a, a + 2 sqrt a) tends to the normal tail at 2, 0.0227501319, plus a skew term of
+  // about 2e-8 at 1e13; the fraction's former NaN point a = 1e16, x = a + 2 (M3T-8).
+  CHECK(std::fabs(vtr::fmath::gamma_q(1e13, 1e13 + 2 * std::sqrt(1e13)) - 0.0227501319) < 1e-7);
+  const double q16 = vtr::fmath::gamma_q(1e16, 1e16 + 2);
+  CHECK(std::fabs(q16 - (0.5 - 2.0 / std::sqrt(2 * 3.14159265358979323846 * 1e16) -
+                         1.0 / (3.0 * std::sqrt(2 * 3.14159265358979323846 * 1e16)))) < 1e-15);
+  // Constant evaluation agrees bit for bit with run time on each path: Temme, the
+  // double-double exponent, the small-a Q.
+  constexpr double ct = vtr::fmath::gamma_q(1e9, 1.0001e9);
+  constexpr double cf = vtr::fmath::gamma_q(5000, 8100);
+  constexpr double cs = vtr::fmath::gamma_q(0.005, 1.0);
+  volatile double a1 = 1e9, a2 = 5000, a3 = 0.005;
+  CHECK(ct == vtr::fmath::gamma_q(a1, 1.0001e9));
+  CHECK(cf == vtr::fmath::gamma_q(a2, 8100));
+  CHECK(cs == vtr::fmath::gamma_q(a3, 1.0));
+  // The guards behind it: the series and the fraction still refuse to truncate (NaN past
+  // their bound) where nothing calls them any more.
+  CHECK(vtr::fmath::isnan(vtr::fmath::detail::gamma_p_series(1e13, 1e13)));
+  CHECK(vtr::fmath::isnan(vtr::fmath::detail::gamma_q_fraction(1e16, 1e16 + 2)));
+  // Probabilities over the whole range of a, on both sides and at the boundary of the
+  // expansion's region (|x / a - 1| = 1/2).
+  for (const double a : {100.0, 1e5, 1e10, 1e20, 1e300})
+    for (const double f : {0.4, 0.49999, 0.5, 0.50001, 0.9, 1.0, 1.1, 1.49999, 1.5, 1.50001, 3.0}) {
+      const double p = vtr::fmath::gamma_p(a, a * f), q = vtr::fmath::gamma_q(a, a * f);
+      CHECK(p >= 0 && p <= 1 && q >= 0 && q <= 1);
+      CHECK(std::fabs(p + q - 1) < 1e-15);
+    }
+}
+
+TEST_CASE("fmath: incomplete gamma with a subnormal a") {
+  // P is 1 to within 1e-305 below x = 1 (M3T-2: NaN before); Q, formed directly, is the
+  // small positive a E1(x) + ..., below a (|log x| + 1).
   for (const double a : {1e-310, 1e-320, 5e-324})
     for (const double x : {1e-300, 0.5, 0.999}) {
       CHECK(vtr::fmath::gamma_p(a, x) == 1.0);
-      CHECK(vtr::fmath::gamma_q(a, x) == 0.0);
+      const double q = vtr::fmath::gamma_q(a, x);
+      CHECK(q >= 0.0);
+      CHECK(q <= a * (std::fabs(std::log(x)) + 1));
     }
   CHECK(vtr::fmath::gamma_q(1e-310, 2.0) > 0.0);
   CHECK(vtr::fmath::gamma_q(1e-310, 2.0) < 1e-300);
-  // And the continued fraction's (M3T-8): at a = 1e16, x = a + 2 it has not converged
-  // after a million terms while its product is still finite (about 1.25e-8).
-  CHECK(vtr::fmath::isnan(vtr::fmath::gamma_q(1e16, 1e16 + 2)));
-  CHECK(vtr::fmath::isnan(vtr::fmath::gamma_p(1e16, 1e16 + 2)));
-  // The continued fraction (x >= a + 1) still converges there: Q(a, a + 2 sqrt a) tends
-  // to the normal tail at 2, 0.0227501319, plus a skew term of about 2e-8.
-  const double qa = vtr::fmath::gamma_q(1e13, 1e13 + 2 * std::sqrt(1e13));
-  CHECK(std::fabs(qa - 0.0227501319) < 1e-7);
   CHECK(vtr::fmath::log1p(vtr::fmath::inf) == vtr::fmath::inf); // review NM-7
 }
 

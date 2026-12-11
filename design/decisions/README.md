@@ -63,6 +63,7 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0044](0044-mdns-ipv6-and-dns-sd.md) | mDNS over IPv6, AAAA records and DNS-SD | proposed |
 | [0045](0045-crypto-provider-contracts.md) | Crypto provider contracts, algorithm set and the security area | proposed |
 | [0046](0046-full-ntp-client.md) | The full NTP client: filter, selection, Kalman discipline, convergence bounds | proposed |
+| [0048](0048-total-and-theo-edf.md) | EDF of the Total and Theo estimators, MTOT and HTOT bias factors | proposed |
 | [0049](0049-oscillator-loop-and-selection.md) | Oscillator support: the PPS loop, the oscillator model and the selection policy | proposed |
 
 Records are added to this index as they land.
