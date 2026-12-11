@@ -52,4 +52,12 @@ concept transport = requires(T& t, std::uint16_t q, std::uint64_t a, dma_addr r,
   { t.isr() } -> std::same_as<std::uint8_t>;
 };
 
+// A transport that also reads 32-bit configuration fields (an aligned 32-bit access each;
+// 64-bit fields are two of them under the generation check, VIRTIO 1.2 4.1.3.1, 2.5.1).
+// virtio-blk needs it (capacity, blk_size, size_max).
+template <class T>
+concept wide_config_transport = transport<T> && requires(T& t, std::uint16_t off) {
+  { t.config32(off) } -> std::same_as<std::uint32_t>;
+};
+
 } // namespace vtr::virtio
