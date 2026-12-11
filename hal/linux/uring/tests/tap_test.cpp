@@ -3,10 +3,12 @@
 // captured with an AF_PACKET socket bound to the kernel side of the TAP.
 #include <vtr/coro/detached.hpp>
 #include <vtr/io/testing/packet_contract.hpp>
+#include <vtr/io/testing/segmentation_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/uring/tap.hpp>
 
+#include <algorithm>
 #include <arpa/inet.h>
 #include <cstdio>
 #include <cstring>
@@ -32,17 +34,18 @@ bool drive(uring::ring& r, task<void> t) {
   return hook.done;
 }
 
-struct tap_fixture {
-  using device_type = uring::tap_device;
+template <class Dev>
+struct basic_tap_fixture {
+  using device_type = Dev;
   uring::sized_ring<> r;
   fixed_buffer_pool<2048, 64> pool;
-  uring::tap_device dev;
+  Dev dev;
   int raw = -1;
   int ifindex = 0;
 
-  tap_fixture() {
+  basic_tap_fixture() {
     VTR_ASSERT(r.init().has_value());
-    auto d = uring::tap_device::open(r, "vtrtap0", {{0x02, 0x00, 0x00, 0x00, 0x00, 0x42}});
+    auto d = Dev::open(r, "vtrtap0", {{0x02, 0x00, 0x00, 0x00, 0x00, 0x42}});
     VTR_ASSERT(d.has_value());
     dev = std::move(*d);
     ifindex = static_cast<int>(::if_nametoindex("vtrtap0"));
@@ -54,9 +57,9 @@ struct tap_fixture {
     sll.sll_ifindex = ifindex;
     VTR_ASSERT(::bind(raw, reinterpret_cast<::sockaddr*>(&sll), sizeof sll) == 0);
   }
-  ~tap_fixture() { ::close(raw); }
+  ~basic_tap_fixture() { ::close(raw); }
 
-  uring::tap_device& device() { return dev; }
+  Dev& device() { return dev; }
   task<void> inject(std::span<const std::byte> frame) {
     ::sockaddr_ll sll{};
     sll.sll_family = AF_PACKET;
@@ -86,20 +89,179 @@ struct tap_fixture {
   lease buffer() { return pool.try_acquire(); }
   bool run(task<void> t) { return drive(r, std::move(t)); }
 };
+using tap_fixture = basic_tap_fixture<uring::tap_device>;
+
+// The segmenting TAP against the segmentation contract. The kernel side of a TAP takes a
+// GSO frame whole (it segments only when it forwards it), so the capture socket asks for
+// the kernel's own description of each frame (PACKET_VNET_HDR: what it took from the
+// device's virtio_net_hdr) and cuts it as the kernel's TCP GSO would: gso_size payload
+// bytes a piece, the checksum completed at csum_start + csum_offset. A header the kernel
+// refused, or read differently from what the frame is, makes the pieces wrong.
+struct segmenting_fixture : basic_tap_fixture<uring::segmenting_tap_device> {
+  // struct virtio_net_hdr (linux/virtio_net.h does not compile as C++ here), in the
+  // host's byte order as PACKET_VNET_HDR gives it.
+  struct virtio_net_hdr {
+    std::uint8_t flags, gso_type;
+    std::uint16_t hdr_len, gso_size, csum_start, csum_offset;
+  };
+  static constexpr unsigned VIRTIO_NET_HDR_F_NEEDS_CSUM = 1, VIRTIO_NET_HDR_GSO_NONE = 0,
+                            VIRTIO_NET_HDR_GSO_TCPV4 = 1, VIRTIO_NET_HDR_GSO_TCPV6 = 4,
+                            VIRTIO_NET_HDR_GSO_ECN = 0x80;
+  fixed_buffer_pool<4096, 4> large;
+  int vraw = -1;
+  std::array<std::array<std::byte, 2048>, 8> pieces{};
+  std::array<std::size_t, 8> piece_len{};
+  std::size_t next = 0, count = 0;
+
+  segmenting_fixture() {
+    vraw = ::socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL));
+    VTR_ASSERT(vraw >= 0);
+    int one = 1;
+    VTR_ASSERT(::setsockopt(vraw, SOL_PACKET, PACKET_VNET_HDR, &one, sizeof one) == 0);
+    ::sockaddr_ll sll{};
+    sll.sll_family = AF_PACKET;
+    sll.sll_protocol = htons(ETH_P_ALL);
+    sll.sll_ifindex = ifindex;
+    VTR_ASSERT(::bind(vraw, reinterpret_cast<::sockaddr*>(&sll), sizeof sll) == 0);
+  }
+  ~segmenting_fixture() { ::close(vraw); }
+  lease large_buffer() { return large.try_acquire(); }
+
+  static std::uint16_t be16(const std::byte* p) {
+    return static_cast<std::uint16_t>(std::to_integer<unsigned>(p[0]) << 8 |
+                                      std::to_integer<unsigned>(p[1]));
+  }
+  static void put16(std::byte* p, std::uint32_t v) {
+    p[0] = std::byte(static_cast<unsigned char>(v >> 8));
+    p[1] = std::byte(static_cast<unsigned char>(v));
+  }
+  static std::uint32_t sum(std::uint32_t s, const std::byte* p, std::size_t n) {
+    for (std::size_t i = 0; i + 1 < n; i += 2)
+      s += be16(p + i);
+    if (n & 1)
+      s += std::to_integer<std::uint32_t>(p[n - 1]) << 8;
+    return s;
+  }
+  static std::uint16_t fold(std::uint32_t s) {
+    while (s >> 16)
+      s = (s & 0xffff) + (s >> 16);
+    return static_cast<std::uint16_t>(s);
+  }
+
+  // Cuts the frame `f` (`n` bytes, kernel header `h`) into pieces; false if the kernel's
+  // description does not fit the frame.
+  bool cut(const virtio_net_hdr& h, const std::byte* f, std::size_t n) {
+    const bool v6 = be16(f + 12) == 0x86dd;
+    const std::size_t ip_len = v6 ? 40 : std::size_t{std::to_integer<unsigned>(f[14]) & 0xf} * 4;
+    const std::size_t tcp = 14 + ip_len;
+    const std::size_t hl = tcp + (std::to_integer<unsigned>(f[tcp + 12]) >> 4) * 4;
+    if (!(h.flags & VIRTIO_NET_HDR_F_NEEDS_CSUM) || h.csum_start != tcp || h.csum_offset != 16)
+      return false;
+    const unsigned type = h.gso_type & ~VIRTIO_NET_HDR_GSO_ECN;
+    std::size_t g = n - hl;
+    if (type != VIRTIO_NET_HDR_GSO_NONE) {
+      if (type != (v6 ? VIRTIO_NET_HDR_GSO_TCPV6 : VIRTIO_NET_HDR_GSO_TCPV4) || h.gso_size == 0)
+        return false;
+      g = h.gso_size;
+    }
+    const std::uint32_t seq0 = std::uint32_t{be16(f + tcp + 4)} << 16 | be16(f + tcp + 6);
+    count = next = 0;
+    for (std::size_t off = 0, k = 0; off < n - hl; off += g, ++k) {
+      if (k == pieces.size())
+        return false;
+      const std::size_t len = std::min(g, n - hl - off);
+      const bool last = off + len == n - hl;
+      std::byte* p = pieces[k].data();
+      std::memcpy(p, f, hl);
+      std::memcpy(p + hl, f + hl + off, len);
+      const std::size_t tl = hl - tcp + len;
+      if (v6) {
+        put16(p + 18, static_cast<std::uint32_t>(tl));
+      } else {
+        put16(p + 16, static_cast<std::uint32_t>(ip_len + tl));
+        put16(p + 18, be16(f + 18) + static_cast<std::uint32_t>(k));
+        put16(p + 24, 0);
+        put16(p + 24, static_cast<std::uint16_t>(~fold(sum(0, p + 14, ip_len))));
+      }
+      const std::uint32_t seq = seq0 + static_cast<std::uint32_t>(off);
+      put16(p + tcp + 4, seq >> 16);
+      put16(p + tcp + 6, seq);
+      if (!last)
+        p[tcp + 13] &= std::byte{static_cast<unsigned char>(~0x09u)};
+      if (k > 0) // tcp_gso_segment clears CWR after the first segment
+        p[tcp + 13] &= std::byte{static_cast<unsigned char>(~0x80u)};
+      std::uint32_t s = v6 ? sum(0, p + 22, 32) : sum(0, p + 26, 8);
+      s += 6 + static_cast<std::uint32_t>(tl);
+      put16(p + tcp + 16, 0);
+      put16(p + tcp + 16, static_cast<std::uint16_t>(~fold(sum(s, p + tcp, tl))));
+      piece_len[k] = hl + len;
+      count = k + 1;
+    }
+    return true;
+  }
+
+  task<std::size_t> capture(std::span<std::byte> out) {
+    if (next < count) {
+      std::memcpy(out.data(), pieces[next].data(), piece_len[next]);
+      co_return piece_len[next++];
+    }
+    for (int i = 0; i < 200; ++i) {
+      r.poll();
+      ::pollfd p{vraw, POLLIN, 0};
+      if (::poll(&p, 1, 10) <= 0)
+        continue;
+      std::array<std::byte, sizeof(virtio_net_hdr) + 65600> buf;
+      ::sockaddr_ll from{};
+      ::socklen_t fl = sizeof from;
+      const ssize_t m =
+          ::recvfrom(vraw, buf.data(), buf.size(), 0, reinterpret_cast<::sockaddr*>(&from), &fl);
+      const std::size_t hs = sizeof(virtio_net_hdr);
+      if (m < static_cast<ssize_t>(hs + 54) || from.sll_pkttype == PACKET_OUTGOING ||
+          std::memcmp(buf.data() + hs + 6, dev.mac().bytes.data(), 6) != 0)
+        continue; // not one of ours (the kernel's own IPv6 traffic, say)
+      virtio_net_hdr h;
+      std::memcpy(&h, buf.data(), hs);
+      const std::size_t n = static_cast<std::size_t>(m) - hs;
+      if (h.flags == 0 && h.gso_type == VIRTIO_NET_HDR_GSO_NONE) { // a complete frame
+        std::memcpy(out.data(), buf.data() + hs, std::min(n, out.size()));
+        co_return n;
+      }
+      if (!cut(h, buf.data() + hs, n))
+        co_return 0;
+      std::memcpy(out.data(), pieces[0].data(), piece_len[0]);
+      next = 1;
+      co_return piece_len[0];
+    }
+    co_return 0;
+  }
+};
 } // namespace
 
 namespace {
+template <class Fixture = tap_fixture>
 bool contract_case(const char* name) {
-  tap_fixture f;
+  Fixture f;
   auto rep = io::testing::run_packet_case(f, name);
   if (!rep.ok())
     std::fprintf(stderr, "  contract case '%s' failed: %s (line %d)\n", rep.suite_case, rep.expr,
                  rep.line);
   return rep.ok();
 }
+bool segmentation_case(const char* name) {
+  segmenting_fixture f;
+  auto rep = io::testing::run_segmentation_case(f, name);
+  if (!rep.ok())
+    std::fprintf(stderr, "  segmentation case '%s' failed: %s (line %d)\n", rep.suite_case,
+                 rep.expr, rep.line);
+  if (f.dev.stats().tx_errors != 0)
+    std::fprintf(stderr, "  the kernel refused %llu frames\n",
+                 static_cast<unsigned long long>(f.dev.stats().tx_errors));
+  return rep.ok() && f.dev.stats().tx_errors == 0;
+}
 
 // A valid frame of `payload` octets from `dev`, in a buffer from `pool`.
-lease frame(fixed_buffer_pool<2048, 64>& pool, const uring::tap_device& dev, std::size_t payload) {
+template <class Dev>
+lease frame(fixed_buffer_pool<2048, 64>& pool, const Dev& dev, std::size_t payload) {
   auto l = pool.try_acquire();
   VTR_ASSERT(l);
   const std::size_t n = io::testing::packet_cases::make_frame(l.spare(), dev.mac(), payload, 1);
@@ -131,6 +293,121 @@ TEST_CASE("uring: TAP contract: frames from the link are received unchanged") {
 }
 TEST_CASE("uring: TAP contract: a canceled receive returns its buffer; receiving goes on") {
   CHECK(contract_case("cancel_receive"));
+}
+
+// The segmenting TAP (IFF_VNET_HDR, review P9R-3): the packet contract (the header is
+// added and stripped), then the segmentation contract.
+TEST_CASE("uring: segmenting TAP contract: packets pass unchanged under the vnet header") {
+  using F = segmenting_fixture;
+  CHECK(contract_case<F>("identity"));
+  CHECK(contract_case<F>("transmit"));
+  CHECK(contract_case<F>("receive"));
+  CHECK(contract_case<F>("cancel_receive"));
+}
+TEST_CASE("uring: segmenting TAP contract: TSO and checksum offload are offered") {
+  CHECK(segmentation_case("tso_capabilities"));
+}
+TEST_CASE("uring: segmenting TAP contract: an IPv4 TCP frame is cut into its segments") {
+  CHECK(segmentation_case("segmented_ipv4"));
+}
+TEST_CASE("uring: segmenting TAP contract: an IPv6 TCP frame is cut into its segments") {
+  CHECK(segmentation_case("segmented_ipv6"));
+}
+TEST_CASE("uring: segmenting TAP contract: TCP options are copied to every segment") {
+  CHECK(segmentation_case("segmented_options"));
+}
+TEST_CASE("uring: segmenting TAP contract: a frame of one segment goes as one") {
+  CHECK(segmentation_case("segmented_one_piece"));
+}
+TEST_CASE("uring: segmenting TAP contract: a frame carrying CWR is refused, as virtio's") {
+  CHECK(segmentation_case("segmented_cwr"));
+}
+
+TEST_CASE("uring: segmenting TAP refuses what it cannot describe to the kernel") {
+  uring::sized_ring<> r;
+  REQUIRE(r.init().has_value());
+  fixed_buffer_pool<2048, 64> pool;
+  auto d = uring::segmenting_tap_device::open(r, "vtrtap0", test_mac);
+  REQUIRE(d.has_value());
+  // Not TCP: a frame of the contract's experimental EtherType.
+  CHECK(d->try_transmit_segmented(frame(pool, *d, 600), 500).error() ==
+        io::error::invalid_argument);
+  auto l = pool.try_acquire();
+  io::testing::segmentation_cases::shape s{.payload = 600, .segment = 500};
+  l.commit(static_cast<std::uint32_t>(
+      io::testing::segmentation_cases::make_tcp_frame(l.spare(), test_mac, s)));
+  CHECK(d->try_transmit_segmented(std::move(l), 0).error() == io::error::invalid_argument);
+  // An IPv4 fragment cannot be segmented.
+  l = pool.try_acquire();
+  l.commit(static_cast<std::uint32_t>(
+      io::testing::segmentation_cases::make_tcp_frame(l.spare(), test_mac, s)));
+  l.bytes()[20] = std::byte{0x20}; // more fragments
+  CHECK(d->try_transmit_segmented(std::move(l), 500).error() == io::error::invalid_argument);
+  // CWR, as virtio-net's driver refuses it.
+  l = pool.try_acquire();
+  s.flags = 0x98;
+  l.commit(static_cast<std::uint32_t>(
+      io::testing::segmentation_cases::make_tcp_frame(l.spare(), test_mac, s)));
+  CHECK(d->try_transmit_segmented(std::move(l), 500).error() == io::error::invalid_argument);
+  CHECK(settle(r, pool));
+  CHECK_EQ(d->stats().tx_frames, 0u);
+}
+
+// try_transmit with transmit checksum offload: an IPv4 UDP frame whose checksum field holds
+// the pseudo-header sum reaches the kernel marked NEEDS_CSUM at the UDP checksum (the
+// kernel's own description of it, PACKET_VNET_HDR); a frame of another EtherType does not.
+TEST_CASE("uring: segmenting TAP has the kernel complete an IPv4 UDP checksum") {
+  segmenting_fixture f;
+  auto l = f.pool.try_acquire();
+  auto b = l.append(14 + 20 + 8 + 20);
+  std::memset(b.data(), 0, b.size());
+  std::memcpy(b.data() + 6, f.dev.mac().bytes.data(), 6);
+  b[0] = std::byte{0x02};
+  b[12] = std::byte{0x08};
+  b[14] = std::byte{0x45};
+  b[17] = std::byte{48}; // total length
+  b[22] = std::byte{64};
+  b[23] = std::byte{17};
+  b[26] = b[30] = std::byte{10};
+  b[29] = std::byte{1};
+  b[33] = std::byte{2};
+  b[39] = std::byte{28}; // UDP length
+  segmenting_fixture::put16(
+      b.data() + 24, static_cast<std::uint16_t>(~segmenting_fixture::fold(
+                         segmenting_fixture::sum(0, b.data() + 14, 20))));
+  segmenting_fixture::put16(
+      b.data() + 40,
+      segmenting_fixture::fold(segmenting_fixture::sum(17u + 28u, b.data() + 26, 8)));
+  REQUIRE(f.dev.try_transmit(std::move(l)).has_value());
+  REQUIRE(f.dev.try_transmit(frame(f.pool, f.dev, 60)).has_value());
+  bool udp = false, other = false;
+  for (int i = 0; i < 200 && !(udp && other); ++i) {
+    f.r.poll();
+    ::pollfd p{f.vraw, POLLIN, 0};
+    if (::poll(&p, 1, 10) <= 0)
+      continue;
+    std::array<std::byte, 2048> buf{};
+    ::sockaddr_ll from{};
+    ::socklen_t fl = sizeof from;
+    const ssize_t m =
+        ::recvfrom(f.vraw, buf.data(), buf.size(), 0, reinterpret_cast<::sockaddr*>(&from), &fl);
+    const std::size_t hs = sizeof(segmenting_fixture::virtio_net_hdr);
+    if (m < static_cast<ssize_t>(hs + 14) || from.sll_pkttype == PACKET_OUTGOING)
+      continue;
+    segmenting_fixture::virtio_net_hdr h;
+    std::memcpy(&h, buf.data(), hs);
+    if (buf[hs + 12] == std::byte{0x08}) {
+      udp = true;
+      CHECK(h.flags & segmenting_fixture::VIRTIO_NET_HDR_F_NEEDS_CSUM);
+      CHECK_EQ(h.csum_start, 34u);
+      CHECK_EQ(h.csum_offset, 6u);
+    } else {
+      other = true;
+      CHECK_EQ(h.flags, 0u);
+    }
+  }
+  CHECK(udp && other);
+  CHECK_EQ(f.dev.stats().tx_csum_offloaded, 1u);
 }
 
 TEST_CASE("uring: opening a TAP with an invalid interface name fails") {

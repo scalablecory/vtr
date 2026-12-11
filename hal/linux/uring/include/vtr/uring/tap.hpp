@@ -50,4 +50,83 @@ public:
 };
 static_assert(io::packet_device<tap_device>);
 
+// A TAP opened with IFF_VNET_HDR: every frame, both ways, follows a 12-byte virtio_net_hdr
+// (TUNSETVNETHDRSZ), so frames go to the kernel with checksum and segmentation offload,
+// the Linux implementation of io::segmenting_packet_device (review P9R-3). TUNSETOFFLOAD
+// is set to none: the kernel hands this device complete frames with their checksums
+// computed, never a coalesced one, and the header on received frames is stripped. Frames
+// sent:
+//  - try_transmit: an unfragmented IPv4 TCP or UDP frame is marked NEEDS_CSUM (the
+//    stack wrote the pseudo-header sum, capabilities().tx_checksum_offload); the kernel
+//    completes it. Others go as they are.
+//  - try_transmit_segmented: an IPv4 or IPv6 TCP frame (no IPv6 extension headers, no
+//    IPv4 fragment, no CWR: as virtio-net's driver) goes with NEEDS_CSUM, gso_type TCPV4
+//    or TCPV6, hdr_len and gso_size; the kernel cuts it where it needs to (its software
+//    GSO when the frame is forwarded, or takes it whole into its own stack). Anything
+//    else is refused with invalid_argument.
+// Plain tap_device is unchanged: a composition that does not select this one carries none
+// of it.
+class segmenting_tap_device {
+public:
+  static constexpr std::uint32_t vnet_header = 12;
+  // The largest frame try_transmit_segmented takes: an Ethernet header and an IP packet of
+  // 65,535 bytes.
+  static constexpr std::uint32_t max_segmented_frame = 14 + 65535;
+
+  segmenting_tap_device() noexcept = default;
+  // As tap_device::open, with IFF_VNET_HDR. Receive buffers need 12 bytes more than the
+  // largest frame (the header is read into them, then trimmed off).
+  static io::result<segmenting_tap_device> open(ring& r, const char* name, io::mac_address mac,
+                                                std::uint32_t tx_queue = 128) noexcept;
+
+  struct stats_t {
+    std::uint64_t tx_frames = 0, tx_dropped = 0, tx_errors = 0, tx_segmented = 0,
+                  tx_csum_offloaded = 0, rx_short = 0;
+  };
+
+  // A receive: the read (header and frame), then the header trimmed off the lease's front.
+  // The lease is read into after its active region, so pass it empty.
+  class receive_awaiter {
+  public:
+    receive_awaiter(ring& r, vtr::lease l, int fd, io::cancel_token t, stats_t* s) noexcept
+        : inner_(r, std::move(l), fd, t), stats_(s) {}
+    bool await_ready() noexcept { return inner_.await_ready(); }
+    bool await_suspend(std::coroutine_handle<> h) noexcept { return inner_.await_suspend(h); }
+    io::completion<std::size_t> await_resume() noexcept;
+
+  private:
+    io::slot_awaiter<read_ops> inner_;
+    stats_t* stats_;
+  };
+  receive_awaiter receive(vtr::lease l, io::cancel_token t = {}) noexcept {
+    return {h_.owner(), std::move(l), h_.fd(), t, stats_};
+  }
+  io::result<void> try_transmit(vtr::lease l) noexcept { return send(std::move(l), 0); }
+  io::result<void> try_transmit_segmented(vtr::lease l, std::uint32_t segment_size) noexcept {
+    if (segment_size == 0 || segment_size > 0xffff)
+      return std::unexpected(io::error::invalid_argument);
+    return send(std::move(l), segment_size);
+  }
+  [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
+  [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
+    return {.mtu = mtu_, .tx_checksum_offload = true, .tso_max_frame = max_segmented_frame};
+  }
+  [[nodiscard]] const stats_t& stats() const noexcept { return *stats_; }
+
+private:
+  struct state; // tap.cpp: the counters and a header and iovec pair per frame in flight
+  io::result<void> send(vtr::lease l, std::uint32_t segment_size) noexcept;
+  fd_handle h_;
+  io::mac_address mac_{};
+  std::uint16_t mtu_ = 1500;
+  state* state_ = nullptr; // heap: in-flight completions keep a stable pointer across moves
+  stats_t* stats_ = nullptr;
+
+public:
+  segmenting_tap_device(segmenting_tap_device&& o) noexcept;
+  segmenting_tap_device& operator=(segmenting_tap_device&& o) noexcept;
+  ~segmenting_tap_device();
+};
+static_assert(io::segmenting_packet_device<segmenting_tap_device>);
+
 } // namespace vtr::uring

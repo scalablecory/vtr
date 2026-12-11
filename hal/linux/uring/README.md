@@ -26,7 +26,26 @@ Footprint gate: `uring_footprint`, `m1_footprint_linux`, `m1_footprint_tap`
   without `IFF_VNET_HDR`, so there are no offloads: the stack computes and checks every
   checksum. That costs about 74 ns per full segment each way (ip README) against about
   5 µs per segment of linux-tap chargen, so checksum offload would gain about 3%; the gain
-  worth the header handling is segmentation offload, which needs TSO in the stack first.
+  worth the header handling is segmentation offload.
+- `segmenting_tap_device` (same header; review P9R-3): the Linux
+  `io::segmenting_packet_device`. The TAP is opened with `IFF_VNET_HDR` and a 12-byte
+  `virtio_net_hdr` (`TUNSETVNETHDRSZ`) on every frame both ways. `try_transmit_segmented`
+  describes an IPv4 or IPv6 TCP frame (no IPv6 extension headers, no IPv4 fragment, no
+  CWR, as virtio-net refuses it; anything else is `invalid_argument`) as TCPV4 or TCPV6
+  GSO with NEEDS_CSUM, up to 14 + 65,535 bytes; the kernel cuts it where it needs to.
+  `try_transmit` marks an unfragmented IPv4 TCP or UDP frame NEEDS_CSUM (the stack leaves
+  the pseudo-header sum: `tx_checksum_offload`). `TUNSETOFFLOAD` is 0, so the kernel
+  sends this device only whole frames with their checksums computed, and receiving strips
+  the header (a read shorter than it is `io_failure`, counted in `rx_short`). Decided by
+  Claude under the delegation (2026-12-11): offloads toward the kernel only, so receiving
+  stays the plain device's; receive buffers need 12 bytes more than the largest frame.
+  Each frame in flight is one `IORING_OP_WRITEV` of the header and the frame, the header
+  and iovecs in a record allocated with the device (`tx_queue` of them). It passes the
+  packet contract and the shared segmentation contract
+  (`vtr/io/testing/segmentation_contract.hpp`), which virtio-net and the simulator's
+  offload port also pass; the TAP's test reads the kernel's own description of each frame
+  (`PACKET_VNET_HDR`) and cuts it as the kernel's TCP GSO would. Not measured yet: no
+  composition selects it (the M1 TAP image keeps `tap_device`).
 - Examples: `examples/tcp_echo.cpp`, `examples/udp_echo.cpp` (no executor: the ring is the
   loop).
 
@@ -155,7 +174,8 @@ Separate library; nothing else depends on it except Linux composition roots.
 
 ## Verification
 `uring_test` (stream/datagram/clock contracts over loopback, abandonment), `uring_tap_netns`
-(packet contract on a TAP in a network namespace), `uring_echo_examples`.
+(packet contract on a TAP in a network namespace, and the packet and segmentation
+contracts on the segmenting TAP), `uring_echo_examples`.
 
 ## Benchmarks
 
