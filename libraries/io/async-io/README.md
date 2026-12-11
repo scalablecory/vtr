@@ -48,6 +48,9 @@ Footprint gate: `async-io_footprint`
   implementation's tests; `socket_source_contract.hpp` for sources of fresh datagram
   sockets (`dns::socket_source`: each on its own port, ports with no stride between them;
   `dns_test` on the native stack, `uring_test` on kernel sockets).
+  `scripted_stream.hpp`: a byte-stream test double with no peer, for protocol tests that
+  must decide each write's fate (complete, cut short, fail, hold an owned lease) and feed
+  reads by hand; fixed capacity, no allocation. Not an implementation of the contract.
 
 ## Ownership and lifetime
 An operation owns the lease passed to it until terminal completion and returns it in the

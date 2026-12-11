@@ -22,6 +22,10 @@
         and a whole-request deadline (README "Known hazards").
   - [ ] The client on the HTTP/1.1 client's request API and send path, once the
         pipelining section below lands (today `http2::client::exchange` has its own).
+        The pipelining section has landed (decision 0051); the move is not small (a
+        request handle over streams instead of byte positions, timing per stream), so it
+        stays a separate item: `pipelined_client::request`'s API and `request_timing`
+        are the shape to follow.
   - [ ] Adversarial review (fresh session); until then `partial: adversarial review not
         run`.
 - [ ] Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept): with the dynamic table
@@ -88,8 +92,22 @@ Adopted from the note, with what the code changes about it:
       - Ownership held across `co_await` is a coroutine wait list, not the ordinary
         mutex the architectural rules forbid. A bounded handoff budget keeps a chain of
         writers from starving receive processing and completions.
-- [ ] **Gather writes in the stream contract** (`io::byte_stream` writes one lease at a
-      time). An ordered write of several leases, owned or borrowed, as one operation:
+- [x] **Gather writes in the stream contract** (`io::byte_stream` writes one lease at a
+      time). An ordered write of several leases, owned or borrowed, as one operation.
+      Done: `io::write_gather` landed in phase 9 on uring (`sendmsg`), the native stack
+      and the simulator, each passing the stream contract's `gather_sends`; decision 0051
+      records it as an extension of 0027. First users: the server's and the client's
+      chunked borrowed writes (one send), and the client's buffered prefix (the head too)
+      with large borrowed content (one gather, `http_client_test` "a borrowed body leaves
+      with the buffered head and its framing in one write"). Open:
+      - [ ] TLS (phase 10) frames a gather into records without joining it first: its
+            stream adapter does not exist yet.
+      - [ ] The server's head (and buffered prefix) with a borrowed body still goes as its
+            own send before the body's gather: putting it in the gather needs the gather
+            table without a second response buffer while the prefix is held (M3 review
+            M3N-11).
+
+      The original item:
       - `uring` uses `sendmsg`;
       - the native TCP stream appends them to its send queue in one call;
       - the simulator records the boundaries;
@@ -101,7 +119,10 @@ Adopted from the note, with what the code changes about it:
         one);
       - the head with a borrowed body;
       - a buffered prefix with large caller content (the note's "does not fit" case).
-- [ ] **Pipelined client.** Several requests in flight on one connection:
+- [x] **Pipelined client** (`http::pipelined_client`, `pipeline.hpp`; `http_pipeline_test`,
+      `http_pipeline_interop` against Python's http.server and the vtr server; rows 53 to
+      60 of `rfc9112.md`). Automatic retry is not offered (the caller retries with
+      `retry_safe()`, rows 57 and 58). Several requests in flight on one connection:
       - A FIFO of writers waiting for send ownership. The owner holds it for its whole
         message, including asynchronous body writes.
       - Waiter-driven batching, with no timer. When a request finishes, its bytes are
@@ -133,17 +154,22 @@ Adopted from the note, with what the code changes about it:
       - `Connection: close`, EOF, Upgrade or a failed write settles every waiter with an
         error. None is left suspended. A failed write does not show that the server
         did not process the request.
-- [ ] **Flush reservation.** An exclusive claim on the next send. It is granted once
+- [x] **Flush reservation** (`request::wait_for_flush_ready`; "the flush reservation waits
+      for the send in flight...", "a canceled reservation wait reserves nothing"). An exclusive claim on the next send. It is granted once
       earlier sends have completed and is held with send ownership, so a caller can
       control or time exactly one submission; the batching never consumes it. It is
       released by the submission, `finish()`, cancellation or destruction. It promises
       a local send can start, not wire transmission.
-- [ ] **`Expect: 100-continue` and early final responses** in the client: the head is
+- [x] **`Expect: 100-continue` and early final responses** in the pipelined client
+      (`wait_continue`, `upload_stopped`; accepted, twice, refused, never, late, early 413;
+      rows 37 to 42 of `rfc9110.md`). The sequential `client` still skips 1xx without
+      offering Expect. In the client: the head is
       sent alone, then the client waits for 100 (bounded, then sends anyway, RFC 9110
       10.1.1). A final response during the upload stops it: the connection is closed,
       or the body is finished when the response allows. Upload and response reading
       overlap.
-- [ ] **Optional per-request timing**, chosen at compile time:
+- [x] **Optional per-request timing** (`Clock` parameter, `request_timing`; sizes
+      `static_assert`ed in `http_pipeline_test`, which builds with gcc and clang), chosen at compile time:
       - A `time::clock` parameter that defaults to `void`. The `void` form reads no
         clock and adds no fields (`[[no_unique_address]]` and `if constexpr`; the
         footprint `sizeof` check proves it on gcc and clang).
@@ -152,7 +178,9 @@ Adopted from the note, with what the code changes about it:
         completion stamps only the requests whose bytes it confirmed.
       - The time the parser sees a response is not labelled as its arrival.
       - Tests use the simulator's virtual clock.
-- [ ] **Tests.** A scripted test stream that holds, partly completes, fails and releases
+- [x] **Tests** (`io::testing::scripted_stream`; `http_pipeline_test`, 26 cases;
+      `http_pipeline_fuzz`; the simulated twin; mutations in
+      `libraries/net/http/tests/pipeline_mutations.json`). A scripted test stream that holds, partly completes, fails and releases
       each write independently. The simulator has random partial writes only. The cases
       are the note's validation list:
       - a lone request is sent at once;
@@ -170,7 +198,15 @@ Adopted from the note, with what the code changes about it:
 
       Plus a fuzz target over pipelined response streams, and a simulated twin against
       the vtr server.
-- [ ] **Benchmark.** Sequential, single-buffer pipelined and double-buffer pipelined
+- [ ] **Benchmark.** `http_pipeline_bench` (sequential; pipelined with one and with
+      eight coroutines; sends per request checked) and `http_bench` (server sends per
+      eight pipelined responses) landed; open:
+      - [ ] numbers: not yet measured (the machine was shared with other builds);
+      - [ ] contention, mixed streaming, bytes copied, executor hops and latency
+            percentiles are not yet benchmarked; a single-buffer configuration needs a
+            build option the client does not have (it always has two).
+
+      Sequential, single-buffer pipelined and double-buffer pipelined
       configurations, measured at low load, under contention, and with mixed streaming:
       - requests per second;
       - sends per request;
@@ -180,7 +216,10 @@ Adopted from the note, with what the code changes about it:
 
       Numbers go in the `http` README. The note's "up to 2×" overlap is a bound to test,
       not a claim.
-- [ ] **Server: pipelined responses batched by the same rule.** When the next request is
+- [x] **Server: pipelined responses batched by the same rule** (`server_stats::batched`;
+      `http_test` "pipelined responses leave together when the next request is already
+      here": three responses, one send, where there were three; `http_bench` checks one
+      send per eight). When the next request is
       already complete in the connection buffer, the response is held (`write_option::
       none`, coalesced into the response buffer up to its size) and leaves with the
       next one's. The last response of a run flushes. `http_bench` sends per response,

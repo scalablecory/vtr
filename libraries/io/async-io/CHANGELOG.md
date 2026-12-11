@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `vtr/io/testing/scripted_stream.hpp`: a scripted byte-stream double (writes completed,
+  cut short or failed by the test; owned leases held until released; reads fed by hand),
+  used by `http_pipeline_test` and `http_pipeline_fuzz`.
+
 - `vtr/io/testing/socket_source_contract.hpp`: the contract of a source of fresh datagram
   sockets (review P9R-8): two at once on distinct ports, each reachable; successive ports
   with no stride.

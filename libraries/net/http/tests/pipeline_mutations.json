@@ -1,0 +1,122 @@
+[
+ {
+  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
+  "from": "handoffs_ >= cfg_->handoff_budget || writers_.empty() || !can_start();",
+  "to": "handoffs_ >= cfg_->handoff_budget || true || !can_start();",
+  "test": "http_pipeline_test",
+  "filter": "writers already queued",
+  "why": "batching rule: a writer that finishes with writers queued hands off"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
+  "from": "handoffs_ >= cfg_->handoff_budget || writers_.empty() || !can_start();",
+  "to": "writers_.empty() || !can_start();",
+  "test": "http_pipeline_test",
+  "filter": "batch_target and handoff_budget",
+  "why": "handoff budget bounds batching delay"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
+  "from": "want_ > submitted_ && !cur_.empty() && cur_.size() > 0;",
+  "to": "false;",
+  "test": "http_pipeline_test",
+  "filter": "the second buffer fills",
+  "why": "the sender sends the buffer filled while its send was in flight"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
+  "from": "      if (!inflight_ && !reserved_) {\n        reserved_ = true;",
+  "to": "      if (!inflight_ && !reserved_) {\n        reserved_ = false;",
+  "test": "http_pipeline_test",
+  "filter": "reserved finish",
+  "why": "flush reservation holds the next send for its owner"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
+  "from": "      if (!owned_)\n        co_return co_await push(p, false);",
+  "to": "      if (true)\n        co_return co_await push(p, false);",
+  "test": "http_pipeline_test",
+  "filter": "writers already queued",
+  "why": "a receiver does not send while the batch's owner will"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
+  "from": "    if (!s.idempotent)\n      ++unsafe_;",
+  "to": "    if (false)\n      ++unsafe_;",
+  "test": "http_pipeline_test",
+  "filter": "non-idempotent",
+  "why": "nothing pipelined after a non-idempotent request until its status"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
+  "from": "      return s.idempotent || c_->submitted_ <= s.begin_pos;",
+  "to": "      return s.idempotent || true;",
+  "test": "http_pipeline_test",
+  "filter": "1xx, abandoned",
+  "why": "retry_safe false for a submitted non-idempotent request"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
+  "from": "    if (s.stage == writing) {\n      s.early = true;",
+  "to": "    if (false) {\n      s.early = true;",
+  "test": "http_pipeline_test",
+  "filter": "early final response",
+  "why": "an early final response stops the upload"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
+  "from": "      if (n > cfg_->max_drain) {",
+  "to": "      if (false) {",
+  "test": "http_pipeline_test",
+  "filter": "within max_drain",
+  "why": "an abandoned response is drained only within max_drain"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
+  "from": "  [[nodiscard]] bool can_start() const noexcept { return count_ < MaxOutstanding && unsafe_ == 0; }",
+  "to": "  [[nodiscard]] bool can_start() const noexcept { return unsafe_ == 0; }",
+  "test": "http_pipeline_test",
+  "filter": "MaxOutstanding",
+  "why": "at most MaxOutstanding requests in flight"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
+  "from": "    case head_result::timed_out:\n      ++stats_->continue_timeouts;\n      co_return continue_result::timed_out;",
+  "to": "    case head_result::timed_out:\n      ++stats_->continue_timeouts;\n      co_return continue_result::proceed;",
+  "test": "http_pipeline_test",
+  "filter": "never answered, or late",
+  "why": "a 100-continue wait that expires says timed_out"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
+  "from": "        (body_ == detail::request_body::length && content_length_ == 0))\n      expect_ = false;",
+  "to": "        (body_ == detail::request_body::length && content_length_ == 0))\n      (void)0;",
+  "test": "http_pipeline_test",
+  "filter": "not sent on a request without content",
+  "why": "no 100-continue expectation without content"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/client.hpp",
+  "from": "    bool ok = prefix.size() == 0 || io::gather::add_borrowed(g, prefix.bytes());",
+  "to": "    bool ok = true;\n    if (prefix.size())\n      (void)co_await send(std::move(prefix), io::write_option::none);",
+  "test": "http_client_test",
+  "filter": "borrowed body leaves with the buffered head",
+  "why": "the sequential client's buffered head leaves with the borrowed body"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "                                    in.size() - consumed}) &&\n             try_hold(out)) {",
+  "to": "                                    in.size() - consumed}) &&\n             false) {",
+  "test": "http_test",
+  "filter": "pipelined responses leave together",
+  "why": "the server holds a response whose next request is already here"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_response.hpp",
+  "from": "         rest.size() - p.head_size() >= h.content_length;",
+  "to": "         true;",
+  "test": "http_test",
+  "filter": "pipelined responses leave together",
+  "why": "a next request whose body is not all here does not hold the response"
+ }
+]

@@ -246,10 +246,13 @@ TEST_CASE("http pipeline: the second buffer fills while the first is in flight a
   CHECK(s.pending_bytes() == "GET /a HTTP/1.1\r\nHost: h\r\n\r\n");
   CHECK(e.st.send_waits >= 1u);
   s.complete_write();
-  e.settle(s);
-  // The completing send sent the second buffer itself: B and C together.
+  s.poll(); // resumes only the coroutine whose send completed, not the executor's queue
+  // The completing send sent the second buffer itself, before C (waiting for the send in
+  // flight) ran again: B and C together.
   REQUIRE(s.pending_writes() == 1u);
   CHECK(s.pending_bytes() == "GET /b HTTP/1.1\r\nHost: h\r\n\r\nGET /c HTTP/1.1\r\nHost: h\r\n\r\n");
+  e.settle(s);
+  CHECK_EQ(s.pending_writes(), 1u);
   CHECK_EQ(e.st.sends, 2u);
   s.complete_write();
   s.feed(ok("a") + ok("b") + ok("c"));
@@ -381,7 +384,43 @@ task<void> finisher(C& c, sync::event* gate, bool* sent) {
   outcome o;
   co_await collect(*r, &o);
 }
+// Reserves, waits for `gate`, then finishes a GET.
+template <class C>
+task<void> reserve_then_finish(C& c, sync::event* gate, reserve_state* st, outcome* o) {
+  auto r = co_await c.begin("GET", "/rf", "h");
+  REQUIRE(r.has_value());
+  st->reserved = co_await r->wait_for_flush_ready({});
+  (void)co_await gate->wait();
+  st->finished = co_await r->finish();
+  co_await collect(*r, o);
+}
 } // namespace
+
+TEST_CASE("http pipeline: a reserved finish sends at once, though writers wait") {
+  env e;
+  sstream s;
+  pclient<> c(s, e.ex, e.ex, e.pool, e.cfg, e.st);
+  sync::event gate(e.ex);
+  reserve_state rs;
+  outcome r, w;
+  e.ex.spawn(reserve_then_finish(c, &gate, &rs, &r));
+  e.settle(s);
+  CHECK(rs.reserved);
+  e.ex.spawn(get(c, "/w", &w)); // waits for send ownership
+  e.settle(s);
+  gate.set();
+  e.settle(s);
+  // Without the reservation the finish would hand off to W and both would go together.
+  REQUIRE(s.pending_writes() == 1u);
+  CHECK(s.pending_bytes() == "GET /rf HTTP/1.1\r\nHost: h\r\n\r\n");
+  CHECK_EQ(e.st.handoffs, 0u);
+  s.auto_writes = true;
+  s.feed(ok("rf") + ok("w"));
+  REQUIRE(e.run(s, [&] { return r.done && w.done; }));
+  CHECK(r.body == "rf");
+  CHECK(w.body == "w");
+  CHECK_EQ(e.st.sends, 2u);
+}
 
 TEST_CASE("http pipeline: the flush reservation waits for the send in flight, and the next "
           "submission is its holder's") {
@@ -919,6 +958,45 @@ TEST_CASE("http pipeline: Expect: 100-continue accepted (once or twice), the hea
     CHECK(s.wire() == expect_head + "abc");
     CHECK(x.o.body == "put");
     CHECK_EQ(e.st.interim, static_cast<std::uint64_t>(times));
+  }
+}
+
+namespace {
+// An expectation asked for on a request that turns out to have no content: ended at once,
+// or with a declared length of 0 and a wait_continue (which then has nothing to wait for).
+template <class C>
+task<void> expect_empty(C& c, bool zero_length, expect_run* x) {
+  auto r = co_await c.begin("PUT", "/n", "h", http::begin_options{.expect_continue = true});
+  REQUIRE(r.has_value());
+  if (zero_length) {
+    REQUIRE(r->set_content_length(0));
+    auto w = co_await r->wait_continue();
+    x->cr_ok = w.has_value();
+    if (w)
+      x->cr = *w;
+  }
+  x->finished = co_await r->finish();
+  co_await collect(*r, &x->o);
+}
+} // namespace
+
+TEST_CASE("http pipeline: Expect: 100-continue is not sent on a request without content") {
+  for (bool zero_length : {false, true}) {
+    env e;
+    sstream s;
+    s.auto_writes = true;
+    pclient<> c(s, e.ex, e.ex, e.pool, e.cfg, e.st);
+    expect_run x;
+    e.ex.spawn(expect_empty(c, zero_length, &x));
+    e.settle(s);
+    s.feed(ok("n"));
+    REQUIRE(e.run(s, [&] { return x.o.done; }));
+    CHECK(x.finished);
+    CHECK(s.wire().find("Expect") == std::string_view::npos);
+    CHECK(x.o.body == "n");
+    if (zero_length)
+      CHECK(x.cr_ok && x.cr == http::continue_result::proceed);
+    CHECK_EQ(e.st.continue_timeouts, 0u);
   }
 }
 

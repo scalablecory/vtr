@@ -654,6 +654,10 @@ private:
       body_ = detail::request_body::length;
     else
       body_ = ending ? detail::request_body::none : detail::request_body::chunked;
+    // No 100-continue expectation on a request without content (RFC 9110 10.1.1).
+    if (body_ == detail::request_body::none ||
+        (body_ == detail::request_body::length && content_length_ == 0))
+      expect_ = false;
     const auto p = parts();
     const std::size_t n = detail::request_head_size(p);
     if (!co_await ensure_room(n))
@@ -1311,6 +1315,8 @@ private:
       co_return std::unexpected(io::error::invalid_argument);
     if (!co_await emit_head(false))
       co_return std::unexpected(err_);
+    if (!expect_) // a declared length of 0: no expectation was sent, nothing to wait for
+      co_return continue_result::proceed;
     if (!co_await push(serialized_, reserved_)) // the head goes alone
       co_return std::unexpected(err_);
     const time::instant until = t_->now() + cfg_->continue_timeout;
