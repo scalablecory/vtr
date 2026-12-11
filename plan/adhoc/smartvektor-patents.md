@@ -458,6 +458,12 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
 
 ## Work items
 
+- [ ] Apply the code self-review at the owner's direction: extract the reusable
+      section kernel from frame/stream mechanics, use named coefficient/state
+      types, implement explicit coefficient transitions, evaluate section order/
+      gain distribution against peaks/error/stability, and return specific errors
+      with an explicit lifecycle. Preserve regression oracles and caller-owned
+      storage; complete new-component gates and independent review. Goal active.
 - [x] Complete the documented software-only time-domain/reference and native
       contract-model experiment suite requested by the owner. Evidence:
       `research/projects/smartvektor/software-verification.md`; 23 Python tests,
@@ -722,3 +728,14 @@ current research/design scope; they are not claimed complete by documentation.
   self-review, a new repository document type. Preserved both responses and their
   questions in `smartvektor-patents-self-review.md`, linked it here and documented
   the companion-file convention in the ad-hoc README and `CLAUDE.md`.
+- 2026-12-11: Owner set a new goal: "change the things you want to change in the
+  code." This authorizes all five code-design changes in the self-review. Work
+  starts with the standalone `signal-filter` primitive and layered verification
+  adapters; transition and section-order/scaling changes require executable
+  comparisons and excited-signal regression tests, not just API renaming.
+- 2026-12-11: Extracted the normalized section kernel and separated verification
+  frame/stream policies with named types, error details and optional cold-bank
+  crossfades. GCC five kernel/24 model cases pass. Independent review found no
+  confirmed arithmetic/memory defect; RF-01/RF-02 identify borrowed-table
+  ownership/EOF policy gaps and RF-03 stale transition wording. Recorded the report
+  before changes; all new-component gates and remaining goal work stay open.
