@@ -63,5 +63,7 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0044](0044-mdns-ipv6-and-dns-sd.md) | mDNS over IPv6, AAAA records and DNS-SD | proposed |
 | [0045](0045-crypto-provider-contracts.md) | Crypto provider contracts, algorithm set and the security area | proposed |
 | [0046](0046-x509-validation-profile.md) | The X.509 certificate and path-validation profile | proposed |
+| [0047](0047-board-emulation-environment.md) | QEMU from source, the board test harness and the device-tree compiler | proposed |
+| [0048](0048-kernel-image-boot-platform.md) | The AArch64 kernel-image platform | proposed |
 
 Records are added to this index as they land.

@@ -11,7 +11,8 @@ Everything up to phase 12 runs on QEMU; real machines come after and never block
 |---|---|---|
 | [`x86_64-uefi`](x86_64-uefi/README.md): M1 target, x86-64 UEFI | QEMU | 3, 6 |
 | [`aarch64-uefi`](aarch64-uefi/README.md): AArch64 UEFI, QEMU `virt` (the M1 app runs) | QEMU | 8 |
-| `uefi-common`: the runtime both UEFI platforms link (not a component) | | 8 |
+| [`aarch64-kernel`](aarch64-kernel/README.md): AArch64 arm64 Image (the Pi's `kernel8.img`), QEMU `raspi3b`, `raspi4b`, `virt`, `xlnx-zcu102` (decision 0048, proposed) | QEMU 11 | 13b |
+| `uefi-common`: the runtime the UEFI and kernel-image platforms link (not a component) | | 8 |
 | [`mps2-an505`](mps2-an505/README.md): the constrained profile, Cortex-M33 on QEMU `mps2-an505`, no heap or network (decision 0038) | QEMU | 8 |
 | [`riscv32-virt`](riscv32-virt/README.md): the constrained profile on RV32, the RP2350 Hazard3 cores' ISA on QEMU riscv32 `virt` (decision 0041, proposed) | QEMU | ad hoc |
 | `hyperv`, `aws`, `azure` | External hosts | 13 |

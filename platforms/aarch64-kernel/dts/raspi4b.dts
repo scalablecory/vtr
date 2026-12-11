@@ -1,0 +1,167 @@
+// QEMU raspi4b (BCM2711, the Pi 4B), described as the Pi firmware's tree describes the
+// board: 64-bit addresses at the root, the VideoCore bus at 0x7e000000 seen at
+// 0xfe000000, the ARM local block (GIC-400) at 0xff800000, four Cortex-A72s released by
+// spin table. Written from the device tree bindings and QEMU's model (hw/arm/bcm2838.c,
+// bcm2838_peripherals.c). QEMU adds the RAM above 1 GiB as a second memory node.
+/dts-v1/;
+
+/ {
+	compatible = "raspberrypi,4-model-b", "brcm,bcm2711";
+	model = "Raspberry Pi 4 Model B (QEMU raspi4b)";
+	#address-cells = <2>;
+	#size-cells = <1>;
+	interrupt-parent = <&gicv2>;
+
+	aliases {
+		serial0 = "/soc/serial@7e201000";
+		serial1 = "/soc/serial@7e215040";
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0x0 0x00000000 0x3c000000>;
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a72";
+			reg = <0>;
+			enable-method = "spin-table";
+			cpu-release-addr = <0x0 0x000000d8>;
+		};
+		cpu@1 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a72";
+			reg = <1>;
+			enable-method = "spin-table";
+			cpu-release-addr = <0x0 0x000000e0>;
+		};
+		cpu@2 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a72";
+			reg = <2>;
+			enable-method = "spin-table";
+			cpu-release-addr = <0x0 0x000000e8>;
+		};
+		cpu@3 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a72";
+			reg = <3>;
+			enable-method = "spin-table";
+			cpu-release-addr = <0x0 0x000000f0>;
+		};
+	};
+
+	timer {
+		compatible = "arm,armv8-timer";
+		// secure physical, non-secure physical, virtual, hypervisor (GIC_PPI, level high)
+		interrupts = <1 13 0xf08>, <1 14 0xf08>, <1 11 0xf08>, <1 10 0xf08>;
+	};
+
+	clocks {
+		clk_osc: clk-osc {
+			compatible = "fixed-clock";
+			#clock-cells = <0>;
+			clock-frequency = <54000000>;
+		};
+		clk_uart: clk-uart {
+			compatible = "fixed-clock";
+			#clock-cells = <0>;
+			clock-frequency = <48000000>;
+		};
+		clk_core: clk-core {
+			compatible = "fixed-clock";
+			#clock-cells = <0>;
+			clock-frequency = <500000000>;
+		};
+	};
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges = <0x7e000000 0x0 0xfe000000 0x01800000>,
+		         <0x7c000000 0x0 0xfc000000 0x02000000>,
+		         <0x40000000 0x0 0xff800000 0x00800000>;
+		dma-ranges = <0xc0000000 0x0 0x00000000 0x40000000>;
+
+		timer@7e003000 {
+			compatible = "brcm,bcm2835-system-timer";
+			reg = <0x7e003000 0x1000>;
+			interrupts = <0 64 4>, <0 65 4>, <0 66 4>, <0 67 4>;
+			clock-frequency = <1000000>;
+		};
+
+		mailbox@7e00b880 {
+			compatible = "brcm,bcm2835-mbox";
+			reg = <0x7e00b880 0x40>;
+			interrupts = <0 33 4>;
+			#mbox-cells = <0>;
+		};
+
+		watchdog@7e100000 {
+			compatible = "brcm,bcm2835-pm", "brcm,bcm2835-pm-wdt";
+			reg = <0x7e100000 0x114>;
+		};
+
+		gpio@7e200000 {
+			compatible = "brcm,bcm2711-gpio";
+			reg = <0x7e200000 0xf4>;
+			interrupts = <0 113 4>, <0 114 4>;
+			gpio-controller;
+			#gpio-cells = <2>;
+		};
+
+		uart0: serial@7e201000 {
+			compatible = "arm,pl011", "arm,primecell";
+			reg = <0x7e201000 0x200>;
+			interrupts = <0 121 4>;
+			clocks = <&clk_uart>, <&clk_core>;
+			clock-names = "uartclk", "apb_pclk";
+		};
+
+		aux: aux@7e215000 {
+			compatible = "brcm,bcm2835-aux";
+			#clock-cells = <1>;
+			reg = <0x7e215000 0x8>;
+			clocks = <&clk_core>;
+		};
+
+		uart1: serial@7e215040 {
+			compatible = "brcm,bcm2835-aux-uart";
+			reg = <0x7e215040 0x40>;
+			interrupts = <0 93 4>;
+			clocks = <&aux 0>;
+		};
+
+		mmc@7e340000 {
+			compatible = "brcm,bcm2711-emmc2";
+			reg = <0x7e340000 0x100>;
+			interrupts = <0 126 4>;
+			clocks = <&clk_core>;
+		};
+
+		usb@7e980000 {
+			compatible = "brcm,bcm2835-usb";
+			reg = <0x7e980000 0x10000>;
+			interrupts = <0 73 4>;
+		};
+
+		gicv2: interrupt-controller@40041000 {
+			compatible = "arm,gic-400";
+			reg = <0x40041000 0x1000>, <0x40042000 0x2000>,
+			      <0x40044000 0x2000>, <0x40046000 0x2000>;
+			interrupt-controller;
+			#interrupt-cells = <3>;
+			interrupts = <1 9 0xf04>;
+		};
+	};
+};

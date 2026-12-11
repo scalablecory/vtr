@@ -1,0 +1,94 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-aarch64-kernel VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
+
+# The kernel-image composition root (decision 0048): entered by a board's firmware as a
+# Linux kernel is (the arm64 Image header, the tree in x0); the machine is hal/aarch64,
+# the description devicetree (board.hpp), the BCM2835-family and Cadence blocks the
+# drivers in hal/bcm2835 and hal/cadence. QEMU's raspi3b, raspi4b, virt and xlnx-zcu102.
+set(kernel_deps core random time coro executor allocators buffer pci machine devicetree regs
+  aarch64 bcm2835 cadence)
+if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
+  include(${VTR_ROOT}/cmake/vtr-native.cmake)
+  set(VTR_KERNEL_LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/kernel.ld CACHE INTERNAL "")
+  set(runtime ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/runtime.cpp)
+  vtr_library(NAME aarch64-kernel KIND platform DEPS ${kernel_deps}
+    SOURCES src/entry.cpp src/board.cpp ${runtime})
+  set_source_files_properties(${runtime} PROPERTIES COMPILE_OPTIONS -fno-builtin)
+
+  # The QEMU machines' trees (QEMU makes none for raspi3b, raspi4b or xlnx-zcu102).
+  foreach(b IN ITEMS raspi3b raspi4b zcu102)
+    vtr_dtb(NAME ${b} SOURCE ${CMAKE_CURRENT_LIST_DIR}/dts/${b}.dts)
+  endforeach()
+  set(raspi3b --machine raspi3b --dtb ${VTR_DTB_raspi3b})
+  set(raspi4b --machine raspi4b --dtb ${VTR_DTB_raspi4b})
+  set(zcu102 --machine xlnx-zcu102 --dtb ${VTR_DTB_zcu102})
+  set(virt --machine virt)
+  set(VTR_KERNEL_DEFAULT_ARGS ${raspi3b} CACHE INTERNAL "")
+
+  # The board validation image (phase 13b): what each machine is, read from the CPU, the
+  # tree and the firmware. The same image on every machine.
+  vtr_kernel_image(NAME kernel_validate SOURCES demo/validate.cpp DEPS aarch64-kernel)
+  set(validated "vtr: AArch64 kernel-image platform" "MIDR_EL1 0x" "ID_AA64PFR0_EL1 0x"
+    "CNTFRQ_EL0 [0-9]+ Hz" "memory: 0x" "validation ok")
+  vtr_qemu_test(NAME kernel_validate_raspi3b_qemu IMAGE kernel_validate TIMEOUT 60
+    ARGS ${raspi3b} EXPECT ${validated} "entered at EL2, running at EL1"
+    "compatible: raspberrypi,3-model-b" "interrupts: BCM2836 local .0x40000000. and BCM2835 .0x3f00b200."
+    "board revision 0xa02082" "firmware: ARM memory 0x0.0x3c000000" "firmware: MAC [0-9a-f]{2}(:[0-9a-f]{2}){5}"
+    "SD: SDHCI 0x3f300000 version 0x" "USB: DWC2 0x3f980000 id 0x4f54")
+  vtr_qemu_test(NAME kernel_validate_raspi4b_qemu IMAGE kernel_validate TIMEOUT 60
+    ARGS ${raspi4b} EXPECT ${validated} "entered at EL2, running at EL1"
+    "compatible: raspberrypi,4-model-b" "interrupts: GICv2 .0xff841000" "board revision 0xb03115")
+  vtr_qemu_test(NAME kernel_validate_virt_qemu IMAGE kernel_validate TIMEOUT 60
+    ARGS ${virt} EXPECT ${validated} "compatible: linux,dummy-virt" "interrupts: GICv2 .0x8000000")
+  vtr_qemu_test(NAME kernel_validate_zcu102_qemu IMAGE kernel_validate TIMEOUT 60
+    ARGS ${zcu102} EXPECT ${validated} "compatible: xlnx,zynqmp-zcu102" "console: Cadence"
+    "interrupts: GICv2 .0xf9010000")
+
+  # The BCM2835 drivers on raspi3b: interrupts through both controllers, the system timer,
+  # the firmware's property channel, the RNG as the entropy source, the PM block.
+  vtr_kernel_image(NAME kernel_bcm_demo SOURCES demo/bcm_demo.cpp DEPS aarch64-kernel)
+  vtr_qemu_test(NAME kernel_bcm_raspi3b_qemu IMAGE kernel_bcm_demo TIMEOUT 60
+    ARGS ${raspi3b} EXPECT "system timer: 5 of 5 matches by interrupt"
+    "generic timer: woke [0-9]+ times" "entropy: bcm2835-rng, 64 bytes" "bcm demo ok")
+  # The mini UART as the console, as on a Pi 3 whose PL011 serves Bluetooth: the tree's
+  # stdout-path names serial1, QEMU's second serial port (--serial 1).
+  vtr_dtb(NAME raspi3b_mini_uart SOURCE ${CMAKE_CURRENT_LIST_DIR}/dts/raspi3b.dts
+    SET /chosen:stdout-path=serial1:115200n8)
+  vtr_kernel_image(NAME kernel_mini_uart_demo SOURCES demo/bcm_demo.cpp DEPS aarch64-kernel)
+  target_compile_definitions(kernel_mini_uart_demo PRIVATE VTR_DEMO_MINI_UART)
+  vtr_qemu_test(NAME kernel_mini_uart_raspi3b_qemu IMAGE kernel_mini_uart_demo TIMEOUT 60
+    ARGS --machine raspi3b --dtb ${VTR_DTB_raspi3b_mini_uart} --serial 1
+    EXPECT "entered at EL2" "mini uart: hello from the AUX UART" "bcm demo ok")
+  # Reset and power-off through the PM block: QEMU resets (and with -no-reboot exits 0)
+  # or shuts down; no semihosting exit is reached.
+  vtr_kernel_image(NAME kernel_reset_demo SOURCES demo/bcm_demo.cpp DEPS aarch64-kernel)
+  target_compile_definitions(kernel_reset_demo PRIVATE VTR_DEMO_RESET)
+  vtr_qemu_test(NAME kernel_reset_raspi3b_qemu IMAGE kernel_reset_demo TIMEOUT 60
+    ARGS ${raspi3b} --expect-status 0 EXPECT "resetting through the PM watchdog")
+  vtr_kernel_image(NAME kernel_poweroff_demo SOURCES demo/bcm_demo.cpp DEPS aarch64-kernel)
+  target_compile_definitions(kernel_poweroff_demo PRIVATE VTR_DEMO_POWEROFF)
+  vtr_qemu_test(NAME kernel_poweroff_raspi3b_qemu IMAGE kernel_poweroff_demo TIMEOUT 60
+    ARGS ${raspi3b} --no-semihosting --expect-status 0 EXPECT "powering off through the PM block")
+  # Costs timed in the guest (TCG: comparable between runs, not a real core's).
+  vtr_kernel_image(NAME kernel_runtime_bench SOURCES benchmarks/runtime_bench.cpp
+    DEPS aarch64-kernel)
+  vtr_qemu_test(NAME kernel_runtime_bench_qemu IMAGE kernel_runtime_bench TIMEOUT 120
+    EXPECT "mailbox round trip" "runtime bench ok")
+  # Footprint gate: a kernel image carries the AArch64 backend and the board drivers, and
+  # none of UEFI, x86 or ACPI.
+  if(VTR_BUILD_TESTS)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME kernel_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:kernel_validate>
+      --forbid "vtr::x86_64::" --forbid "vtr::uefi::" --forbid "vtr::acpi::"
+      --require "vtr::aarch64::" --require "vtr::devicetree::" --require "vtr::platform::"
+      --require "vtr::bcm2835::")
+    set_tests_properties(kernel_footprint PROPERTIES LABELS "footprint")
+  endif()
+elseif(NOT VTR_FREESTANDING)
+  # On any host: the board description read from the QEMU machines' trees. board.hpp
+  # needs only devicetree; the platform itself is not a host component.
+  vtr_test(NAME aarch64_kernel_board_test SOURCES tests/board_test.cpp DEPS devicetree)
+  target_include_directories(aarch64_kernel_board_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/include)
+endif()

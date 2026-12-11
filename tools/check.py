@@ -528,7 +528,8 @@ def cmd_gate(args):
     if presets is None:
         # A platform's tests boot images; its parts' host tests are in hal/ (decision 0025).
         if cdir.startswith('platforms/'):
-            presets = ('qemu-aarch64' if 'aarch64' in cdir else
+            presets = ('qemu-aarch64-kernel' if 'aarch64-kernel' in cdir else
+                       'qemu-aarch64' if 'aarch64' in cdir else
                        'qemu-cortex-m' if 'mps2' in cdir else
                        'qemu-riscv32' if 'riscv32' in cdir else 'kvm-x86_64')
         else:
@@ -576,6 +577,7 @@ def cmd_gate(args):
         # Every freestanding profile (decisions 0036, 0038, 0041).
         ok &= build('kvm-x86_64', ['freestanding_link_probe'])
         ok &= build('qemu-aarch64', ['freestanding_link_probe'])
+        ok &= build('qemu-aarch64-kernel', ['freestanding_link_probe'])
         ok &= build('qemu-cortex-m', ['freestanding_link_probe'])
         ok &= build('qemu-riscv32', ['freestanding_link_probe'])
     ok &= lint_ok

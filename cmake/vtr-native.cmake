@@ -4,7 +4,9 @@ include_guard(GLOBAL)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 # A cache variable: the include guard runs this once, and every directory needs the value.
 # It is also qemu_run.py's --arch.
-if(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+if(VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
+  set(VTR_UEFI_ARCH aarch64-kernel CACHE INTERNAL "")
+elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
   set(VTR_UEFI_ARCH aarch64 CACHE INTERNAL "")
 elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
   set(VTR_UEFI_ARCH cortex-m CACHE INTERNAL "")
@@ -68,10 +70,55 @@ function(vtr_mcu_image)
   set_target_properties(${A_NAME} PROPERTIES LINK_DEPENDS ${VTR_MCU_LINKER_SCRIPT})
 endfunction()
 
-# vtr_image(...): the platform's image kind (vtr_mcu_image on a microcontroller, else UEFI).
+# vtr_kernel_image(NAME n SOURCES ... DEPS ...)
+# Produces <n>.elf (a static PIE linked at 0 with the platform's VTR_KERNEL_LINKER_SCRIPT)
+# and <n>.img, the raw arm64 Image a firmware or QEMU's -kernel loads (decision 0048).
+function(vtr_kernel_image)
+  cmake_parse_arguments(A "" "NAME" "SOURCES;DEPS" ${ARGN})
+  set(deps "")
+  foreach(d IN LISTS A_DEPS)
+    vtr_require(${d})
+    vtr_target_name(${d} dt)
+    list(APPEND deps ${dt})
+  endforeach()
+  add_executable(${A_NAME} ${A_SOURCES})
+  set_target_properties(${A_NAME} PROPERTIES SUFFIX ".elf" LINK_DEPENDS ${VTR_KERNEL_LINKER_SCRIPT})
+  target_link_libraries(${A_NAME} PRIVATE ${deps} vtr_warnings vtr_profile)
+  target_link_options(${A_NAME} PRIVATE
+    -Wl,-T,${VTR_KERNEL_LINKER_SCRIPT} -Wl,--no-dynamic-linker
+    -Wl,-z,notext -Wl,--gc-sections -Wl,-Map,$<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.map
+    -Wl,--pack-dyn-relocs=none)
+  target_compile_options(${A_NAME} PRIVATE -ffunction-sections -fdata-sections)
+  add_custom_command(TARGET ${A_NAME} POST_BUILD
+    COMMAND /usr/bin/llvm-objcopy-20 -O binary $<TARGET_FILE:${A_NAME}>
+            $<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.img
+    VERBATIM)
+endfunction()
+
+# vtr_dtb(NAME n SOURCE file.dts [SET /path:prop=value ...]): <n>.dtb in the build tree,
+# compiled by dts2dtb.py (the development machine has no dtc), as target <n>_dtb; its
+# path in VTR_DTB_<n>. SET makes a variant (string properties replaced).
+function(vtr_dtb)
+  cmake_parse_arguments(A "" "NAME;SOURCE" "SET" ${ARGN})
+  set(out ${CMAKE_CURRENT_BINARY_DIR}/${A_NAME}.dtb)
+  set(sets "")
+  foreach(s IN LISTS A_SET)
+    list(APPEND sets --set ${s})
+  endforeach()
+  add_custom_command(OUTPUT ${out}
+    COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/image-builder/dts2dtb.py ${sets} ${A_SOURCE} ${out}
+    DEPENDS ${A_SOURCE} ${VTR_ROOT}/tools/image-builder/dts2dtb.py VERBATIM)
+  add_custom_target(${A_NAME}_dtb ALL DEPENDS ${out})
+  set(VTR_DTB_${A_NAME} ${out} CACHE INTERNAL "")
+endfunction()
+
+# vtr_image(...): the platform's image kind (vtr_mcu_image on a microcontroller, a kernel
+# image on the aarch64-kernel profile, else UEFI).
 function(vtr_image)
   if(VTR_MCU_IMAGES)
     vtr_mcu_image(${ARGN})
+  elseif(VTR_UEFI_ARCH STREQUAL "aarch64-kernel")
+    vtr_kernel_image(${ARGN})
   else()
     vtr_uefi_image(${ARGN})
   endif()
@@ -89,8 +136,13 @@ function(vtr_qemu_test)
   endif()
   # AArch64 runs under TCG: the firmware alone takes about 6 s on a quiet machine and
   # several times that when other guests share it, so its timeouts are three times longer.
-  if(VTR_UEFI_ARCH STREQUAL "aarch64")
+  if(VTR_UEFI_ARCH MATCHES "^aarch64")
     math(EXPR A_TIMEOUT "${A_TIMEOUT} * 3")
+  endif()
+  # A kernel image boots on the board the test names (ARGS --machine M --dtb D); without
+  # one, on the platform's default board (VTR_KERNEL_DEFAULT_ARGS).
+  if(VTR_UEFI_ARCH STREQUAL "aarch64-kernel" AND NOT "--machine" IN_LIST A_ARGS)
+    list(PREPEND A_ARGS ${VTR_KERNEL_DEFAULT_ARGS})
   endif()
   # The runner stops the guest a little before ctest would kill the runner.
   math(EXPR guest_timeout "${A_TIMEOUT} - 5")
