@@ -318,7 +318,8 @@ struct server_stats {
       no_buffer = 0,                 // connections with no connection buffer: answered with 503
       accept_errors = 0,             // accepts that failed (not by stop or a peer's abort)
       timer_failures = 0,            // reads and sends failed: their deadline could not be armed
-      invalid_status = 0;      // handler statuses outside 200 to 599: answered with 500, closed
+      invalid_status = 0,      // handler statuses outside 200 to 599: answered with 500, closed
+      batched = 0;             // responses held to leave with the next one (decision 0051)
   std::uint64_t active = 0;    // connections being served now
   std::uint64_t rejecting = 0; // rejected connections closing gracefully now
 };
@@ -424,6 +425,12 @@ private:
   vtr::task<bool> send_raw(std::string_view s);
   vtr::task<void> send_error(std::uint16_t status, const char* why, vtr::lease* fallback = nullptr);
   vtr::task<void> finish(vtr::lease& scratch, io::cancel_token stop);
+  // Pipelined responses (decision 0051): a buffered response whose next request is
+  // already complete in the connection buffer is held and leaves with the next one's
+  // (coalesced into the held response buffer while it has room). Every send passes what
+  // is held first.
+  bool next_request_complete(std::span<const char> rest) const noexcept;
+  bool try_hold(vtr::lease& out) noexcept;
 
   Stream* s_;
   Timers* t_;
@@ -435,6 +442,7 @@ private:
   [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
   bool last_ = false;       // the request being served is the connection's last
   io::cancel_token stop_{}; // run()'s, for the sends
+  vtr::lease held_;         // responses waiting to leave with the next one
 };
 
 } // namespace vtr::http

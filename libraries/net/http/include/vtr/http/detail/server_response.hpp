@@ -505,6 +505,16 @@ void connection<Stream, Timers, Handler, Frames>::format_head(
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send(vtr::lease l,
                                                                   io::write_option o) {
+  // A held response goes first: in front of these bytes when they fit behind it.
+  if (!held_.empty()) {
+    if (held_.tailroom() >= l.size()) {
+      if (l.size())
+        std::memcpy(held_.append(l.size()).data(), l.bytes().data(), l.size());
+      l = std::move(held_);
+    } else if (!co_await send(std::move(held_))) {
+      co_return false;
+    }
+  }
   // Ended by the server's stop as well as by the write deadline: a send to a peer that
   // does not read would otherwise hold shutdown for write_timeout.
   io::linked_cancel_source src(stop_);
@@ -526,6 +536,8 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 vtr::task<bool>
 connection<Stream, Timers, Handler, Frames>::send_borrowed(std::span<const std::byte> data,
                                                            io::write_option o) {
+  if (!held_.empty() && !co_await send(std::move(held_)))
+    co_return false;
   io::linked_cancel_source src(stop_);
   typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
   if (!dl.active()) {
@@ -545,6 +557,8 @@ connection<Stream, Timers, Handler, Frames>::send_borrowed(std::span<const std::
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_gather(vtr::lease g,
                                                                          io::write_option o) {
+  if (!held_.empty() && !co_await send(std::move(held_)))
+    co_return false;
   io::linked_cancel_source src(stop_);
   typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
   if (!dl.active()) {
@@ -554,6 +568,36 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_gather(vtr::le
   auto&& f = coroutine_frame_allocator();
   auto c = co_await io::write_all_gather(std::allocator_arg, f, *s_, std::move(g), src.token(), o);
   co_return c.status.has_value();
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+bool connection<Stream, Timers, Handler, Frames>::next_request_complete(
+    std::span<const char> rest) const noexcept {
+  if (rest.empty())
+    return false;
+  head_parser p;
+  request_head h;
+  if (p.feed(rest, cfg_->limits, h) != head_state::complete)
+    return false;
+  if (h.body == framing::none)
+    return true;
+  // A body already here in full (a client waiting for 100 Continue sent none).
+  return h.body == framing::length && !h.expect_continue &&
+         rest.size() - p.head_size() >= h.content_length;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+bool connection<Stream, Timers, Handler, Frames>::try_hold(vtr::lease& out) noexcept {
+  if (held_.empty()) {
+    held_ = std::move(out);
+  } else if (held_.tailroom() >= out.size()) {
+    std::memcpy(held_.append(out.size()).data(), out.bytes().data(), out.size());
+    out = {};
+  } else {
+    return false; // no room behind what is held: both go now (send() puts the held first)
+  }
+  ++stats_->batched;
+  return true;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
@@ -594,6 +638,9 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::send_error(std::uin
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::task<void> connection<Stream, Timers, Handler, Frames>::finish(vtr::lease& scratch,
                                                                     io::cancel_token stop) {
+  // A response held for the next one, whose request then failed or was stopped.
+  if (!held_.empty())
+    (void)co_await send(std::move(held_), io::write_option::flush);
   (void)s_->shutdown_write();
   const time::instant until = t_->now() + cfg_->linger;
   if (scratch.empty())

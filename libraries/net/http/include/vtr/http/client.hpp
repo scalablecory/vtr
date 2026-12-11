@@ -247,7 +247,9 @@ private:
     ok = ok && io::gather::add_borrowed(g, data);
     if (kind_ == body_kind::chunked)
       ok = ok && io::gather::add_copy(g, detail::crlf_bytes);
-    if (!ok || !co_await send_gather(std::move(g)))
+    if (!ok)
+      co_return fail();
+    if (!co_await send_gather(std::move(g)))
       co_return fail();
     co_return true;
   }

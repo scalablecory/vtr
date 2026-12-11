@@ -309,7 +309,10 @@ task<void> put_copied(C& c, std::string target, std::size_t n, outcome* o) {
   REQUIRE(r.has_value());
   REQUIRE(r->set_content_length(n));
   const std::string body(n, 'q');
-  if (!co_await r->write(body) || !co_await r->finish()) {
+  bool ok = co_await r->write(body);
+  if (ok)
+    ok = co_await r->finish();
+  if (!ok) {
     o->err = c.error();
     o->done = true;
     co_return;
@@ -970,7 +973,8 @@ task<void> uploader(C& c, sync::event* more, bool* stopped, bool* finished,
   *out = std::move(*r);
   (void)co_await more->wait();
   auto& q = **out;
-  *stopped = !co_await q.write("def") && q.upload_stopped();
+  const bool wrote = co_await q.write("def");
+  *stopped = !wrote && q.upload_stopped();
   *finished = co_await q.finish();
 }
 } // namespace

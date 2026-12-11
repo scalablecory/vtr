@@ -186,9 +186,10 @@ struct owned_body {
   }
 };
 
+// `n` reads of `request`, which holds `per_read` requests.
 template <class Handler>
 std::uint64_t round_trips(std::uint64_t n, std::string_view request, Handler h = {},
-                          fixed_buffer_pool<4096, 2>* resp = nullptr) {
+                          fixed_buffer_pool<4096, 2>* resp = nullptr, std::uint64_t per_read = 1) {
   fixed_buffer_pool<16384, 2> conn_pool;
   fixed_buffer_pool<4096, 2> own_resp;
   fixed_buffer_pool<4096, 2>& resp_pool = resp ? *resp : own_resp;
@@ -202,7 +203,7 @@ std::uint64_t round_trips(std::uint64_t n, std::string_view request, Handler h =
   start_detached(
       http::serve_connection(s, t, conn_pool, resp_pool, h, cfg, stats, io::cancel_token{}));
   bench::do_not_optimize(written);
-  if (stats.requests != n)
+  if (stats.requests != n * per_read)
     __builtin_trap();
   return sends;
 }
@@ -268,6 +269,19 @@ BENCHMARK("http: round trip, owned body without room for the head (2 sends)", n)
   expect_sends(round_trips<owned_body>(n, "GET / HTTP/1.1\r\nHost: vtr.local\r\n\r\n",
                                        owned_body{&resp, 32}, &resp),
                n, 2);
+}
+// Pipelined requests (decision 0051): a response whose next request is already in the
+// buffer is held and leaves with the next one's, so eight GETs in one read get one send
+// (it was eight, one per response).
+BENCHMARK("http: round trip, eight pipelined GETs per read (1 send per 8 responses)", n) {
+  static const std::string eight = [] {
+    std::string s;
+    for (int i = 0; i < 8; ++i)
+      s += "GET / HTTP/1.1\r\nHost: vtr.local\r\n\r\n";
+    return s;
+  }();
+  const std::uint64_t reads = n / 8 ? n / 8 : 1; // n requests, about
+  expect_sends(round_trips<hello>(reads, eight, {}, nullptr, 8), reads, 1);
 }
 BENCHMARK("http: static head image copied with the body (1 send)", n) { head_sends(n, false); }
 BENCHMARK("http: static head image borrowed as its own segment (2 sends)", n) {

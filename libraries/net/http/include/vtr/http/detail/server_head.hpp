@@ -215,6 +215,11 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::buffered_request(
     rs.forwarded_.release();
     if (!ok)
       co_return false;
+  } else if (keep && !ds.detached &&
+             next_request_complete({reinterpret_cast<const char*>(in.bytes().data()) + consumed,
+                                    in.size() - consumed}) &&
+             try_hold(out)) {
+    // held: it leaves with the next response
   } else if (!co_await send(std::move(out), last_write(keep))) {
     rs.forwarded_.release();
     co_return false;

@@ -721,7 +721,8 @@ private:
     // The send role: no send in flight (and the reservation, if any, is the owner's).
     while (inflight_) {
       ++stats_->send_waits;
-      if (!co_await changed() || broken_)
+      const auto w = co_await changed();
+      if (!w || broken_)
         co_return false;
     }
     if (broken_)
@@ -878,7 +879,10 @@ private:
     if (!co_await push(p, mine))
       co_return false;
     while (completed_ < p) {
-      if (broken_ || !co_await changed())
+      if (broken_)
+        co_return false;
+      const auto w = co_await changed();
+      if (!w)
         co_return false;
     }
     co_return true;
@@ -1305,7 +1309,9 @@ private:
   vtr::task<io::result<continue_result>> wait_continue(request& r) {
     if (!owner(r) || !expect_)
       co_return std::unexpected(io::error::invalid_argument);
-    if (!co_await emit_head(false) || !co_await push(serialized_, reserved_))
+    if (!co_await emit_head(false))
+      co_return std::unexpected(err_);
+    if (!co_await push(serialized_, reserved_)) // the head goes alone
       co_return std::unexpected(err_);
     const time::instant until = t_->now() + cfg_->continue_timeout;
     io::cancel_source src;

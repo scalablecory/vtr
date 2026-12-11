@@ -1265,6 +1265,37 @@ TEST_CASE("http: a response that closes the connection is one send, shutting dow
   CHECK_EQ(total(wb), 1u);
 }
 
+TEST_CASE("http: pipelined responses leave together when the next request is already here") {
+  { // three requests in one read: three responses in one send
+    fixture f;
+    std::string reply;
+    sim::stream::option_counts w{};
+    REQUIRE(f.run(exchange_counting(f,
+                                    "GET /a HTTP/1.1\r\nHost: a\r\n\r\n"
+                                    "POST /b HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\nhi"
+                                    "GET /c HTTP/1.1\r\nHost: a\r\n\r\n",
+                                    &reply, &w)));
+    CHECK_EQ(count(reply, "HTTP/1.1 200 OK\r\n"), 3u);
+    CHECK(reply.find("GET /a 0 ") < reply.find("POST /b 2 hi"));
+    CHECK(reply.find("POST /b 2 hi") < reply.find("GET /c 0 "));
+    CHECK_EQ(total(w), 1u); // it was three before
+    CHECK_EQ(f.stats.batched, 2u);
+  }
+  // Not held: the next request's head is cut short, or its body is not all here (the
+  // client may be waiting for this response before it sends more).
+  for (const char* rest : {"GET /b HTTP/1.1\r\nHo",
+                           "POST /b HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhe",
+                           "POST /b HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n"}) {
+    fixture f;
+    std::string reply;
+    sim::stream::option_counts w{};
+    REQUIRE(f.run(exchange_counting(f, std::string("GET /a HTTP/1.1\r\nHost: a\r\n\r\n") + rest,
+                                    &reply, &w)));
+    CHECK(reply.find("GET /a 0 ") != std::string::npos);
+    CHECK_EQ(f.stats.batched, 0u);
+  }
+}
+
 TEST_CASE("http: a forwarded body leaves with its head in one send when they fit together") {
   http::retention_budget budget(4 * 16384);
   fixture_t<forwarding_handler> f;
