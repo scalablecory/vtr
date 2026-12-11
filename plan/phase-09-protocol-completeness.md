@@ -220,7 +220,7 @@
         64-bit), M3T-13 (graded blocks past 4096 lags: within 0.05%, 5 ms at m = 1e8).
         M3T-1's remainder moved to phase 13 with the GPSDO work (Claude, under the
         delegation, 2026-12-10).
-- [ ] Open items of the `rp2350-riscv` ad-hoc branch (`plan/adhoc/rp2350-riscv.md`,
+- [x] Open items of the `rp2350-riscv` ad-hoc branch (`plan/adhoc/rp2350-riscv.md`,
       merged 2026-12-10 as 0258e7f at the owner's request; decision 0041 proposed):
       - `adversarial-review` of `hal/riscv` and `platforms/riscv32-virt` (untested by
         review). Done 2026-12-10: `plan/reviews/2026-12-10-riscv.md`, findings RV-1 to
