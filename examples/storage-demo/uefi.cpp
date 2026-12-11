@@ -1,0 +1,295 @@
+// Storage on QEMU (decision 0050): a bootable image, x86-64 or AArch64, that drives every
+// virtio-blk device it finds with the virtio-blk driver, polled, on one core.
+//
+//   - The boot ESP (a FAT superfloppy, no partition table): mounted read-only, and the
+//     image's own boot file found and read.
+//   - The test disk (the runner makes it: GPT, partition 1 FAT made by mkfs.fat holding
+//     HELLO.TXT, partition 2 empty): the partition table read; the block contract run on
+//     partition 2 through a slice; partition 1 mounted, HELLO.TXT read, a directory and a
+//     file with a long name written, and the volume checked and unmounted. The runner then
+//     checks the disk with fsck.fat and reads the guest's file with mtools.
+//
+// "storage demo: ok" on the serial console and exit status 0 mean every step passed.
+#include <cstring>
+#include <vtr/block/slice.hpp>
+#include <vtr/coro/detached.hpp>
+#include <vtr/fat/check.hpp>
+#include <vtr/fat/fat.hpp>
+#include <vtr/io/testing/block_contract.hpp>
+#include <vtr/partition/partition.hpp>
+#include <vtr/pci/pci.hpp>
+#include <vtr/platform/platform.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/virtio/blk.hpp>
+#include <vtr/virtio/pci_transport.hpp>
+
+using namespace vtr;
+
+namespace {
+
+using transport_type = virtio::pci_transport;
+using blk_type = virtio::blk_device<transport_type, platform::identity_dma, 16>;
+using part_type = block::slice<blk_type>;
+using volume_type = fat::volume<part_type, 16>;
+using esp_volume = fat::volume<blk_type, 16>;
+
+constexpr unsigned max_disks = 2;
+constexpr std::uint16_t queue_size = 128;
+constexpr std::uint32_t buf_size = 32768, buf_count = 8;
+
+struct disk {
+  transport_type transport;
+  blk_type dev;
+};
+disk disks[max_disks];
+unsigned disk_count = 0;
+platform::identity_dma dma;
+buffer_pool* pool = nullptr;
+
+// Drives every device until `done`, polled (no interrupts), with a bound.
+void drive(const bool& done) noexcept {
+  for (std::uint64_t spins = 0; !done && spins < (std::uint64_t{1} << 34); ++spins)
+    for (unsigned i = 0; i < disk_count; ++i)
+      disks[i].dev.poll();
+}
+
+// The contract on a partition, as the suite's fixture.
+struct contract_fixture {
+  using device_type = part_type;
+  part_type& part;
+  device_type& device() { return part; }
+  lease buffer() { return pool->try_acquire(); }
+  bool run(task<void> t) {
+    bool done = false;
+    struct hook_t : detached_hook {
+      bool* done;
+    } hook;
+    hook.done = &done;
+    hook.on_done = [](detached_hook* h) noexcept { *static_cast<hook_t*>(h)->done = true; };
+    start_detached(std::move(t), &hook);
+    drive(done);
+    return done;
+  }
+};
+
+const char* boot_file() {
+#if defined(__aarch64__)
+  return "/EFI/BOOT/BOOTAA64.EFI";
+#else
+  return "/EFI/BOOT/BOOTX64.EFI";
+#endif
+}
+
+task<bool> read_esp(blk_type& dev, std::span<std::byte> cache) {
+  esp_volume v;
+  if (auto m = co_await v.mount(dev, cache, {.read_only = true}); !m) {
+    platform::print("esp: mount failed (%d)\n", static_cast<int>(m.error()));
+    co_return false;
+  }
+  auto f = co_await v.open(boot_file(), {.write = false});
+  if (!f) {
+    platform::print("esp: %s not found (%d)\n", boot_file(), static_cast<int>(f.error()));
+    co_return false;
+  }
+  // Read the whole file; it is a PE image: "MZ" first.
+  std::uint64_t total = 0;
+  bool mz = false;
+  for (std::uint64_t at = 0; at < f->size;) {
+    lease l = pool->try_acquire();
+    auto [n, back] = co_await v.read(*f, at, std::move(l));
+    if (!n || *n == 0)
+      co_return false;
+    if (at == 0)
+      mz = back.bytes()[0] == std::byte{'M'} && back.bytes()[1] == std::byte{'Z'};
+    at += *n;
+    total += *n;
+  }
+  platform::print("esp: FAT%s, %s is %llu bytes, %s\n",
+                  v.geometry().type == fat::fat_type::fat12   ? "12"
+                  : v.geometry().type == fat::fat_type::fat16 ? "16"
+                                                              : "32",
+                  boot_file(), static_cast<unsigned long long>(total),
+                  mz ? "a PE image" : "not a PE image");
+  co_return total == f->size&& mz&& static_cast<bool>(co_await v.unmount());
+}
+
+task<bool> use_fat(part_type& part, std::span<std::byte> cache, std::span<std::uint64_t> bitmap) {
+  volume_type v;
+  if (auto m = co_await v.mount(part, cache); !m) {
+    platform::print("fat: mount failed (%d)\n", static_cast<int>(m.error()));
+    co_return false;
+  }
+  auto hello = co_await v.open("/hello.txt", {.write = false});
+  if (!hello) {
+    platform::print("fat: HELLO.TXT not found\n");
+    co_return false;
+  }
+  auto [n, text] = co_await v.read(*hello, 0, pool->try_acquire());
+  if (!n)
+    co_return false;
+  // The text without its newline (the platform's print has no precision).
+  char line[64]{};
+  const std::size_t len = *n > 0 ? (*n - 1 < sizeof line - 1 ? *n - 1 : sizeof line - 1) : 0;
+  std::memcpy(line, text.bytes().data(), len);
+  platform::print("fat: HELLO.TXT says \"%s\"\n", line);
+  if (!co_await v.mkdir("/Written by the guest"))
+    co_return false;
+  auto f = co_await v.open("/Written by the guest/A file with a long name.txt",
+                           {.create = true, .truncate = true});
+  if (!f)
+    co_return false;
+  // 40,000 bytes: several clusters and partial sectors.
+  std::uint64_t at = 0;
+  while (at < 40000) {
+    lease w = pool->try_acquire();
+    const std::uint32_t chunk =
+        at + 10000 <= 40000 ? 10000 : static_cast<std::uint32_t>(40000 - at);
+    std::byte* p = w.append(chunk).data();
+    for (std::uint32_t i = 0; i < chunk; ++i)
+      p[i] = static_cast<std::byte>('a' + (at + i) % 26);
+    auto [wn, back] = co_await v.write(*f, at, std::move(w));
+    if (!wn || *wn != chunk)
+      co_return false;
+    at += chunk;
+  }
+  auto report = co_await fat::check(v, bitmap);
+  if (!report || !report->clean()) {
+    platform::print("fat: the check found damage\n");
+    co_return false;
+  }
+  platform::print("fat: %u files, %u directories, %u clusters used; clean\n", report->files,
+                  report->directories, report->used_clusters);
+  co_return static_cast<bool>(co_await v.unmount());
+}
+
+// The test disk and its two partitions, found by prepare().
+struct layout_found {
+  blk_type* test = nullptr;
+  std::uint64_t first[2]{}, count[2]{};
+};
+
+// The ESP read, the test disk's partition table read.
+task<void> prepare(std::span<std::byte> cache, layout_found& out, bool& ok) {
+  ok = false;
+  // The ESP is the smaller disk (8 MiB); the test disk is 64 MiB.
+  blk_type* esp = nullptr;
+  blk_type* test = nullptr;
+  for (unsigned i = 0; i < disk_count; ++i) {
+    blk_type& d = disks[i].dev;
+    platform::print("virtio-blk %u: %llu blocks of %u bytes, %s cache\n", i,
+                    static_cast<unsigned long long>(d.geometry().block_count),
+                    d.geometry().block_size, d.geometry().volatile_cache ? "volatile" : "no");
+    (d.geometry().block_count * d.geometry().block_size < (32u << 20) ? esp : test) = &d;
+  }
+  if (esp == nullptr || test == nullptr) {
+    platform::print("need the ESP and the test disk\n");
+    co_return;
+  }
+  if (!co_await read_esp(*esp, cache))
+    co_return;
+  lease scratch = pool->try_acquire();
+  auto table = co_await partition::read_table(*test, scratch);
+  if (!table || table->count != 2) {
+    platform::print("partition: no table of two partitions\n");
+    co_return;
+  }
+  const auto& p1 = table->parts[0];
+  const auto& p2 = table->parts[1];
+  platform::print(
+      "partition: GPT, primary %s, backup %s; 1 at %llu (%llu blocks), 2 at %llu "
+      "(%llu blocks)\n",
+      table->primary_ok ? "valid" : "damaged", table->backup_ok ? "valid" : "damaged",
+      static_cast<unsigned long long>(p1.first), static_cast<unsigned long long>(p1.count),
+      static_cast<unsigned long long>(p2.first), static_cast<unsigned long long>(p2.count));
+  if (!table->primary_ok || !table->backup_ok)
+    co_return;
+  out = {test, {p1.first, p2.first}, {p1.count, p2.count}};
+  ok = true;
+}
+
+task<void> write_fat(part_type& part, std::span<std::byte> cache, std::span<std::uint64_t> bitmap,
+                     bool& ok) {
+  ok = co_await use_fat(part, cache, bitmap);
+}
+
+struct done_hook : detached_hook {
+  bool* done;
+};
+
+// Runs one stage to its end.
+bool stage(task<void> t) noexcept {
+  bool done = false;
+  done_hook hook;
+  hook.done = &done;
+  hook.on_done = [](detached_hook* h) noexcept { *static_cast<done_hook*>(h)->done = true; };
+  start_detached(std::move(t), &hook);
+  drive(done);
+  return done;
+}
+
+struct found {
+  pci::address addr[max_disks];
+  unsigned count = 0;
+};
+
+} // namespace
+
+int vtr::platform::app_main() noexcept {
+  platform::config_access cfg = platform::pci_config();
+  found f;
+  pci::enumerate(cfg, [&](pci::device<platform::config_access>& d) {
+    if (f.count < max_disks && d.vendor() == virtio::pci_vendor &&
+        (d.device_id() == virtio::pci_device_blk_modern ||
+         d.device_id() == virtio::pci_device_blk_transitional))
+      f.addr[f.count++] = d.addr();
+  });
+  for (unsigned i = 0; i < f.count; ++i) {
+    pci::device<platform::config_access> pdev(cfg, f.addr[i]);
+    disk& d = disks[disk_count];
+    if (!d.transport.probe(pdev, platform::pci_bridge(), platform::mmio{})) {
+      platform::print("virtio-blk: no modern interface\n");
+      return 1;
+    }
+    auto mem = platform::memory().allocate(blk_type::memory_needed(queue_size), 4096);
+    if (!mem)
+      return 1;
+    if (auto r = d.dev.init(d.transport, dma, *mem, {.queue_size = queue_size}); !r) {
+      platform::print("virtio-blk: init failed (%d)\n", static_cast<int>(r.error()));
+      return 1;
+    }
+    ++disk_count;
+  }
+  auto pool_mem =
+      platform::memory().allocate(buffer_pool::memory_required(buf_size, buf_count), 4096);
+  auto cache_mem = platform::memory().allocate(16 * 4096, 4096);
+  auto bitmap_mem = platform::memory().allocate((std::size_t{1} << 20) / 8 + 64, 64);
+  if (!pool_mem || !cache_mem || !bitmap_mem)
+    return 1;
+  buffer_pool buffers(*pool_mem, buf_size, buf_count);
+  pool = &buffers;
+  std::span<std::uint64_t> bitmap(reinterpret_cast<std::uint64_t*>(bitmap_mem->data()),
+                                  bitmap_mem->size() / 8);
+  // Each stage is driven to its end before the next starts: the contract's fixture drives
+  // the devices itself, so it runs here, not inside a coroutine the drive loop resumes.
+  bool ok = false;
+  layout_found found_layout;
+  if (stage(prepare(*cache_mem, found_layout, ok)) && ok) {
+    part_type scratch_part(*found_layout.test, found_layout.first[1], found_layout.count[1]);
+    contract_fixture fixture{scratch_part};
+    const auto r = io::testing::run_block_contract(fixture);
+    if (r.ok()) {
+      platform::print("contract: every block case passed on partition 2\n");
+      part_type fat_part(*found_layout.test, found_layout.first[0], found_layout.count[0]);
+      ok = stage(write_fat(fat_part, *cache_mem, bitmap, ok)) && ok;
+    } else {
+      platform::print("contract: case %s failed at line %d: %s\n", r.suite_case, r.line, r.expr);
+      ok = false;
+    }
+  } else {
+    ok = false;
+  }
+  for (unsigned i = 0; i < disk_count; ++i)
+    disks[i].dev.shutdown();
+  platform::print("storage demo: %s\n", ok ? "ok" : "FAILED");
+  return ok ? 0 : 1;
+}

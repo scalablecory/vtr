@@ -38,6 +38,9 @@ if(VTR_FREESTANDING)
       --forbid "format_http_date" --forbid "response_stream" --forbid "body_reader"
       --forbid "serve_bulk" --forbid "bulk_session"
       --forbid "spsc_ring" --forbid "mpsc_ring" --forbid "wake_flag"
+      # Storage is not selected (decision 0050): no block, partition, FAT or virtio-blk code.
+      --forbid "vtr::block::" --forbid "vtr::partition::" --forbid "vtr::fat::"
+      --forbid "blk_device"
       --require "vtr::virtio::" --require "vtr::net::stack" --require "vtr::platform::")
     add_test(NAME m1_footprint_uefi_test COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:web_app_uefi_test> --require "serve_bulk")

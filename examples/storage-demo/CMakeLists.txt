@@ -1,0 +1,19 @@
+# Storage on QEMU (decision 0050): virtio-blk, partition tables and FAT in a bootable
+# image. Bootable only; the platform is the build tree's (x86_64-uefi or aarch64-uefi).
+if(VTR_FREESTANDING)
+  include(${VTR_ROOT}/cmake/vtr-native.cmake)
+  vtr_uefi_image(NAME storage_demo_uefi SOURCES uefi.cpp
+    DEPS ${VTR_PLATFORM} virtio block partition fat pools pci)
+  if(VTR_BUILD_TESTS)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME storage_demo_uefi COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/storage_test.py
+      $<TARGET_FILE_DIR:storage_demo_uefi>/storage_demo_uefi.img --arch ${VTR_UEFI_ARCH})
+    set(timeout 120)
+    if(VTR_UEFI_ARCH STREQUAL "aarch64")
+      set(timeout 360)
+    endif()
+    set_tests_properties(storage_demo_uefi PROPERTIES LABELS "qemu;storage" TIMEOUT ${timeout}
+      SKIP_RETURN_CODE 77)
+  endif()
+endif()

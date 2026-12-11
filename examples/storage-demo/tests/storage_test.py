@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Storage demo on QEMU (decision 0050).
+
+usage: storage_test.py <image> [--arch x86_64|aarch64] [--timeout S]
+
+Makes a 64 MiB test disk (GPT by sgdisk: partition 1 FAT16 made by mkfs.fat holding
+HELLO.TXT written by mtools, partition 2 empty), boots the image with the disk as a
+second virtio-blk device, and checks that the image passed every stage. Then it checks
+the disk on the host: the GPT with sgdisk -v, partition 1 with fsck.fat -n, and the file
+the guest wrote read back with mtools. Exits 77 (a skip) without the host tools.
+"""
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
+sys.path.insert(0, os.path.join(ROOT, 'tools', 'test-runner'))
+import qemu_run  # noqa: E402
+
+SKIP = 77
+DISK_MIB = 64
+P1_FIRST, P1_LAST = 2048, 2048 + 32 * 2048 - 1  # 32 MiB from 1 MiB
+GUEST_FILE = '::/Written by the guest/A file with a long name.txt'
+
+
+def tool(name):
+    for d in ('/usr/sbin', '/sbin', '/usr/bin', '/bin'):
+        p = os.path.join(d, name)
+        if os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def run(*cmd, **kw):
+    return subprocess.run(list(cmd), check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True, **kw).stdout
+
+
+def make_disk(path, tools):
+    with open(path, 'wb') as f:
+        f.truncate(DISK_MIB << 20)
+    run(tools['sgdisk'], '-o', '-n', '1:%d:%d' % (P1_FIRST, P1_LAST), '-t', '1:0700',
+        '-n', '2:0:0', '-t', '2:8300', path)
+    p1_kib = (P1_LAST - P1_FIRST + 1) // 2
+    run(tools['mkfs.fat'], '-F', '16', '--offset', str(P1_FIRST), path, str(p1_kib))
+    hello = os.path.join(os.path.dirname(path), 'hello.txt')
+    with open(hello, 'w') as f:
+        f.write('hello from the host\n')
+    env = dict(os.environ, MTOOLS_SKIP_CHECK='1')
+    run(tools['mcopy'], '-i', '%s@@%d' % (path, P1_FIRST * 512), hello, '::/HELLO.TXT', env=env)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('image')
+    ap.add_argument('--arch', default='x86_64')
+    ap.add_argument('--timeout', type=float, default=100)
+    args = ap.parse_args()
+    tools = {n: tool(n) for n in ('sgdisk', 'mkfs.fat', 'fsck.fat', 'mcopy', 'mtype')}
+    if not all(tools.values()):
+        print('storage_test: skipped: sgdisk, mkfs.fat, fsck.fat or mtools missing')
+        return SKIP
+    tmp = tempfile.mkdtemp(prefix='vtr-storage-')
+    try:
+        disk = os.path.join(tmp, 'disk.img')
+        make_disk(disk, tools)
+        g = qemu_run.Guest(args.image, arch=args.arch, cpu='host' if args.arch == 'x86_64' else 'max',
+                           drives=[disk])
+        try:
+            status = g.wait_exit(args.timeout)
+            g.reader.join(2)
+        finally:
+            g.kill()
+        ok = True
+        if status != qemu_run.SUCCESS:
+            print('storage_test: guest exit status %s (expected %d)' % (status, qemu_run.SUCCESS))
+            ok = False
+        for want in ('esp: FAT.*a PE image', 'partition: GPT, primary valid, backup valid',
+                     'contract: every block case passed', 'fat: HELLO.TXT says "hello from the host"',
+                     'clean', 'storage demo: ok'):
+            if not re.search(want, g.output):
+                print('storage_test: missing %r' % want)
+                ok = False
+        if not ok:
+            return 1
+        # The host's view of what the guest wrote.
+        out = subprocess.run([tools['sgdisk'], '-v', disk], stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True).stdout
+        if 'No problems found' not in out:
+            print('storage_test: sgdisk -v:\n' + out)
+            ok = False
+        p1 = os.path.join(tmp, 'p1.img')
+        with open(disk, 'rb') as src, open(p1, 'wb') as dst:
+            src.seek(P1_FIRST * 512)
+            dst.write(src.read((P1_LAST - P1_FIRST + 1) * 512))
+        fsck = subprocess.run([tools['fsck.fat'], '-n', p1], stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True)
+        if fsck.returncode != 0:
+            print('storage_test: fsck.fat -n found problems:\n' + fsck.stdout)
+            ok = False
+        env = dict(os.environ, MTOOLS_SKIP_CHECK='1')
+        text = subprocess.run([tools['mtype'], '-i', p1, GUEST_FILE], stdout=subprocess.PIPE,
+                              env=env).stdout
+        want = bytes(ord('a') + i % 26 for i in range(40000))
+        if text != want:
+            print('storage_test: the guest\'s file reads back as %d bytes, not the 40000 written'
+                  % len(text))
+            ok = False
+        print('storage_test: %s' % ('ok' if ok else 'FAILED'))
+        return 0 if ok else 1
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

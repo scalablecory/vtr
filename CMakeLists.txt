@@ -70,6 +70,7 @@ if(VTR_BUILD_EXAMPLES AND NOT VTR_PLATFORM MATCHES "^(mps2-an505|riscv32-virt)$"
   add_subdirectory(examples/multicore-http "${CMAKE_BINARY_DIR}/vtr/multicore-http")
   add_subdirectory(examples/multiqueue-echo "${CMAKE_BINARY_DIR}/vtr/multiqueue-echo")
   add_subdirectory(examples/multiqueue-http "${CMAKE_BINARY_DIR}/vtr/multiqueue-http")
+  add_subdirectory(examples/storage-demo "${CMAKE_BINARY_DIR}/vtr/storage-demo")
 endif()
 
 # Cross-library tests (tests/README.md).
