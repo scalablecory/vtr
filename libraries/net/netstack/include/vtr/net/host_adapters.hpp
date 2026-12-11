@@ -48,6 +48,49 @@ void report_address_loss(stack& s, Client& client) noexcept {
                           &client);
 }
 
+// The DHCPv6 host (dhcp6::dhcp6_host) on the native stack: the router advertisements'
+// flags, the leased address added with its lifetimes (DAD checks it) and removed, and the
+// DNS servers kept here for the composition to read (`dns()`).
+class dhcp6_host_adapter {
+public:
+  explicit dhcp6_host_adapter(stack& s) noexcept : s_(&s) {}
+  [[nodiscard]] bool managed() noexcept { return s_->ipv6_router_flags().managed; }
+  [[nodiscard]] bool other() noexcept { return s_->ipv6_router_flags().other; }
+  template <class Lease>
+  void bind(const Lease& l) noexcept {
+    (void)s_->set_ipv6_address(l.address, 128, l.preferred_until(), l.valid_until());
+  }
+  template <class Lease>
+  void unbind(const Lease& l) noexcept {
+    (void)s_->remove_ipv6_address(l.address);
+  }
+  [[nodiscard]] bool duplicate(const io::ipv6_address& a) noexcept {
+    const auto* slot = s_->find_ipv6_address(a);
+    return slot == nullptr || slot->state == v6::address_state::duplicate;
+  }
+  template <class Other>
+  void configure(const Other& o) noexcept {
+    dns_count_ = static_cast<std::uint8_t>(std::min<std::size_t>(o.dns_count, dns_.size()));
+    std::copy_n(o.dns.begin(), dns_count_, dns_.begin());
+  }
+  [[nodiscard]] std::span<const io::ipv6_address> dns() const noexcept {
+    return {dns_.data(), dns_count_};
+  }
+
+private:
+  stack* s_;
+  std::array<io::ipv6_address, 3> dns_{};
+  std::uint8_t dns_count_ = 0;
+};
+
+// Tells `client` (a dhcp6::client) when the router advertisements' Managed or Other flag
+// changes, so an idle client starts.
+template <class Client>
+void report_router_flags(stack& s, Client& client) noexcept {
+  s.set_router_flags_hook([](void* ctx) noexcept { static_cast<Client*>(ctx)->mode_changed(); },
+                          &client);
+}
+
 // For mdns::address_fn: the interface's current address (any() while unconfigured).
 // The context must point at the `stack` itself: pass a `stack*`, not a `sized_stack<L>*`,
 // whose stack base is not at offset 0 (its storage comes first).

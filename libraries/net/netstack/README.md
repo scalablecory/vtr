@@ -103,7 +103,7 @@ yet: `udp6_connect`, DHCPv6.
 
 Example: `examples/netstack_example.cpp` (frames in, frames out, with no device or executor: an ARP request and a ping answered, a TCP segment refused, a fragment dropped; a stack with UDP and ICMP only).
 
-Untrusted input: frames from the network, fuzzed by its own target (`netstack_input_fuzz`)
+Untrusted input: frames from the network, fuzzed by its own target (`netstack_input_fuzz`; IPv6 by `netstack_input6_fuzz`)
 Footprint gate: `netstack_footprint`, `netstack_udp_only`, `netstack_all_protocols`, `m1_footprint_tap`, `m1_footprint_uefi`
 
 ## Benchmarks

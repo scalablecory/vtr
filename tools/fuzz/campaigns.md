@@ -28,6 +28,8 @@ the same commit that adds the reproducer to the corpus, and the row says so.
 | `http_scan_fuzz` | the SIMD and portable scans, checked against each other | `http` |
 | `pci_config_fuzz` | configuration space and BAR sizing answers, bridges included | `pci` |
 | `netstack_input_fuzz` | frames into `net::stack::input`: Ethernet, ARP, IPv4 (options, fragments), ICMP, IGMP, UDP, TCP | `netstack` |
+| `netstack_input6_fuzz` | a program of IPv6 frames (ND, MLD, echo, errors, fragments, UDP, TCP to a listener), sends and time steps into an IPv6 stack; every buffer back in its pool at the end | `netstack` |
+| `dhcp6_message_fuzz` | a DHCPv6 server message (options, IA_NA, statuses), and a client message built from the input | `dhcp6` |
 | `tcp_connection_fuzz` | segment sequences between two connections, with a stream-integrity oracle | `tcp` |
 | `virtio_used_ring_fuzz` | used-ring entries a hostile device writes (ids, lengths, index skew) | `virtio` |
 
@@ -53,6 +55,7 @@ the same commit that adds the reproducer to the corpus, and the row says so.
 | `address_text_fuzz` | 2026-12-10 | 300 | 110,465,284 | 147 / 390 | 130 | clean (new target) |
 | `ipv6_packet_fuzz` | 2026-12-10 | 300 | 141,521 | 181 / 274 | - | crash: a header named but wholly missing put the parameter-problem pointer past the packet; fixed, kept as a seed |
 | `ipv6_packet_fuzz` | 2026-12-10 | 300 | 94,397,906 | 211 / 365 | - | clean after the fix (the stale crash file failed the summary; `campaign.py` now moves old artifacts aside) |
+| `netstack_input6_fuzz` | 2026-12-10 | 1200 | 3,959,023 | 2261 / 12120 | 1879 | clean (new target; 4 in parallel) |
 
 The ACPI and PCI targets ran later the same day, two at a time; their hand-written seeds
 were replaced by the merged corpus. Writing those targets found two bugs before any

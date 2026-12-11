@@ -75,6 +75,54 @@ bool stack::add_ipv6_address(const io::ipv6_address& a, std::uint8_t prefix_leng
   return v6_add_address(a, prefix_length, false, time::instant::max(), time::instant::max(), false);
 }
 
+bool stack::set_ipv6_address(const io::ipv6_address& a, std::uint8_t prefix_length,
+                             time::instant preferred_until, time::instant valid_until) noexcept {
+  if (!hooks_->v6_tables || a.is_multicast() || a.is_any() || a.is_link_local() ||
+      prefix_length > 128 || preferred_until > valid_until)
+    return false;
+  if (auto* s = v6_find_address(a)) {
+    if (s->autoconfigured || s->state == v6::address_state::duplicate)
+      return false; // SLAAC's, or refused by DAD
+    s->preferred_until = preferred_until;
+    s->valid_until = valid_until;
+    if (s->usable())
+      s->state = clock_.now() < preferred_until ? v6::address_state::preferred
+                                                : v6::address_state::deprecated;
+    recompute_deadline();
+    return true;
+  }
+  return v6_add_address(a, prefix_length, false, preferred_until, valid_until, false);
+}
+
+bool stack::remove_ipv6_address(const io::ipv6_address& a) noexcept {
+  if (!hooks_->v6_tables || a.is_link_local())
+    return false;
+  auto* s = v6_find_address(a);
+  if (!s)
+    return false;
+  v6_remove_address(*s);
+  return true;
+}
+
+const v6::address_slot* stack::find_ipv6_address(const io::ipv6_address& a) noexcept {
+  return hooks_->v6_tables ? v6_find_address(a) : nullptr;
+}
+
+router_flags6 stack::ipv6_router_flags() noexcept {
+  if (!hooks_->v6_tables)
+    return {};
+  const auto& s = *v6v().s;
+  return {s.ra_seen, s.ra_managed, s.ra_other};
+}
+
+void stack::set_router_flags_hook(void (*fn)(void* ctx) noexcept, void* ctx) noexcept {
+  if (!hooks_->v6_tables)
+    return;
+  auto& s = *v6v().s;
+  s.flags_hook = fn;
+  s.flags_ctx = ctx;
+}
+
 io::ipv6_address stack::ipv6_link_local() noexcept {
   if (!hooks_->v6_tables)
     return {};
@@ -812,6 +860,12 @@ void stack::on_ra(const ip::v6::header& h, std::span<const std::byte> msg) noexc
   auto& s = *v.s;
   s.rs_at = time::instant::max(); // solicitation answered (RFC 4861 6.3.7)
   s.rs_left = 0;
+  const bool flags_changed = !s.ra_seen || s.ra_managed != ra->managed || s.ra_other != ra->other;
+  s.ra_seen = true;
+  s.ra_managed = ra->managed;
+  s.ra_other = ra->other;
+  if (flags_changed && s.flags_hook)
+    s.flags_hook(s.flags_ctx);
   if (ra->hop_limit != 0)
     s.hop_limit = ra->hop_limit;
   if (ra->reachable_time != 0 && ra->reachable_time != s.base_reachable_ms &&

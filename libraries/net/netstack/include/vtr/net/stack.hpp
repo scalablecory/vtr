@@ -140,6 +140,11 @@ struct udp6_error {
   std::uint16_t mtu = 0;
 };
 
+// The Managed and Other flags of the last router advertisement (`seen`: one came).
+struct router_flags6 {
+  bool seen = false, managed = false, other = false;
+};
+
 struct wake_hook : list_hook {};
 
 // A suspended socket operation.
@@ -693,6 +698,21 @@ public:
   [[nodiscard]] std::uint16_t ipv6_link_mtu() noexcept;
   // The path MTU estimate to `dst` (RFC 8201); 0 without IPv6.
   [[nodiscard]] std::uint16_t ipv6_path_mtu(const io::ipv6_address& dst) noexcept;
+  // An address with lifetimes (a DHCPv6 lease, RFC 8415 18.2.10.1): added tentative, DAD
+  // checking it, or, if it is already ours, its lifetimes updated. False without IPv6, for a
+  // link-local, multicast or unspecified address, an address SLAAC made or DAD refused, or
+  // a full table.
+  bool set_ipv6_address(const io::ipv6_address& a, std::uint8_t prefix_length,
+                        time::instant preferred_until, time::instant valid_until) noexcept;
+  // Removes an address added by add_ipv6_address or set_ipv6_address (not the link-local).
+  bool remove_ipv6_address(const io::ipv6_address& a) noexcept;
+  // The slot of address `a` (its state: tentative, duplicate, ...), or null.
+  [[nodiscard]] const v6::address_slot* find_ipv6_address(const io::ipv6_address& a) noexcept;
+  // What the last router advertisement said about DHCPv6 (RFC 4861 4.2): zero without one.
+  [[nodiscard]] router_flags6 ipv6_router_flags() noexcept;
+  // Called (from the stack's input) when the first router advertisement comes and whenever
+  // its Managed or Other flag changes; for the DHCPv6 client (net::report_router_flags).
+  void set_router_flags_hook(void (*fn)(void* ctx) noexcept, void* ctx) noexcept;
 
   // Enables IPv4 reassembly into leases from `pool`; each lease bounds the largest datagram
   // (capacity minus 20 header bytes). Without it, fragments are dropped and counted.

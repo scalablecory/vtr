@@ -139,6 +139,11 @@ struct state {
   std::uint32_t retrans_ms = retrans_timer_ms;
   std::uint16_t link_mtu = 0; // from an RA's MTU option; 0: the interface MTU
   bool started = false;
+  // The last router advertisement's Managed and Other flags (RFC 4861 4.2): DHCPv6 for
+  // addresses, or for other configuration only (RFC 8415 18.2).
+  bool ra_seen = false, ra_managed = false, ra_other = false;
+  void (*flags_hook)(void* ctx) noexcept = nullptr; // called when they change
+  void* flags_ctx = nullptr;
   std::uint8_t rs_left = 0;
   time::instant rs_at = time::instant::max();
   time::instant general_report_at = time::instant::max(); // answer to a general query

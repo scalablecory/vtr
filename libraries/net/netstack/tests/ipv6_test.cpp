@@ -1966,3 +1966,75 @@ TEST_CASE("netstack-ipv6: an incomplete packet times out after 60 s with time ex
   CHECK_EQ(t.h.net.ipv6_stats()->reassembly_evictions, 2u);
   CHECK_EQ(t.h.net.ipv6_stats()->echo_replies, 1u);
 }
+
+// --- for DHCPv6: the router's flags, addresses with lifetimes ----------------------------------
+
+TEST_CASE("netstack-ipv6: the last router advertisement's Managed and Other flags are kept") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  CHECK(!t.h.net.ipv6_router_flags().seen);
+  auto ra = ra_msg({}, 0);
+  ra[5] = std::byte{0xc0}; // M and O
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), ra));
+  advance(t.n, milliseconds(1));
+  auto f = t.h.net.ipv6_router_flags();
+  CHECK(f.seen);
+  CHECK(f.managed);
+  CHECK(f.other);
+  ra[5] = std::byte{0x40}; // O only
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), ra));
+  advance(t.n, milliseconds(1));
+  f = t.h.net.ipv6_router_flags();
+  CHECK(!f.managed);
+  CHECK(f.other);
+}
+
+TEST_CASE("netstack-ipv6: an address with lifetimes passes DAD, has its lifetimes renewed, "
+          "deprecates, expires, and can be removed") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  const auto a = io::ipv6_address::from_groups(0x2001, 0xdb8, 1, 0, 0, 0, 0, 0x100);
+  const instant now = t.n.w.now();
+  CHECK(!t.h.net.set_ipv6_address(t.ll(), 128, now, now)); // not the link-local
+  CHECK(!t.h.net.set_ipv6_address(a, 128, now + seconds(20), now + seconds(10))); // P > V
+  REQUIRE(t.h.net.set_ipv6_address(a, 128, now + seconds(30), now + seconds(60)));
+  REQUIRE(t.h.net.find_ipv6_address(a) != nullptr);
+  CHECK(t.h.net.find_ipv6_address(a)->state == net::v6::address_state::tentative);
+  advance(t.n, seconds(2));
+  CHECK(t.h.net.find_ipv6_address(a)->state == net::v6::address_state::preferred);
+  // A renewal moves the lifetimes on; no new DAD.
+  const auto ns_before = t.peer.count(icmp6::type::neighbor_solicitation);
+  REQUIRE(t.h.net.set_ipv6_address(a, 128, now + seconds(40), now + seconds(80)));
+  advance(t.n, seconds(33));
+  CHECK(t.h.net.find_ipv6_address(a)->state == net::v6::address_state::preferred);
+  CHECK_EQ(t.peer.count(icmp6::type::neighbor_solicitation), ns_before);
+  advance(t.n, seconds(10)); // 45 s: past the preferred lifetime
+  CHECK(t.h.net.find_ipv6_address(a)->state == net::v6::address_state::deprecated);
+  // Renewed while deprecated: preferred again.
+  REQUIRE(t.h.net.set_ipv6_address(a, 128, t.n.w.now() + seconds(10), now + seconds(80)));
+  CHECK(t.h.net.find_ipv6_address(a)->state == net::v6::address_state::preferred);
+  advance(t.n, seconds(40)); // 85 s: past the valid lifetime
+  CHECK(t.h.net.find_ipv6_address(a) == nullptr);
+  // Removed by hand.
+  REQUIRE(t.h.net.set_ipv6_address(a, 128, t.n.w.now() + seconds(30), t.n.w.now() + seconds(60)));
+  CHECK(t.h.net.remove_ipv6_address(a));
+  CHECK(t.h.net.find_ipv6_address(a) == nullptr);
+  CHECK(!t.h.net.remove_ipv6_address(a));
+  CHECK(!t.h.net.remove_ipv6_address(t.ll()));
+}
+
+TEST_CASE("netstack-ipv6: an address with lifetimes another node holds is a duplicate and "
+          "cannot be set again") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  const auto a = io::ipv6_address::from_groups(0x2001, 0xdb8, 1, 0, 0, 0, 0, 0x101);
+  const instant now = t.n.w.now();
+  REQUIRE(t.h.net.set_ipv6_address(a, 128, now + seconds(30), now + seconds(60)));
+  t.peer.send(icmp6_frame(mcast_mac(io::ipv6_address::all_nodes()), peer_ll,
+                          io::ipv6_address::all_nodes(), na_msg(a, false, true)));
+  advance(t.n, seconds(2));
+  REQUIRE(t.h.net.find_ipv6_address(a) != nullptr);
+  CHECK(t.h.net.find_ipv6_address(a)->state == net::v6::address_state::duplicate);
+  CHECK(!t.h.net.set_ipv6_address(a, 128, now + seconds(30), now + seconds(60)));
+  CHECK(t.h.net.remove_ipv6_address(a));
+}
