@@ -19,8 +19,9 @@ There are two distinct deliverables to compare:
 
 1. A patent-inspired linear reference, with stated component/model assumptions.
 2. A general parametric contour engine, with freely configured band counts and
-   continuous strength. Its mapping from strength to frequency, gain and Q is a
-   policy of SmartVektor, not a property of a generic filter kernel.
+   continuous strength, shipping with a built-in ZO-style bass/treble default.
+   The default's mapping from strength to frequency, gain and Q is configuration
+   policy, not a property of a generic filter kernel.
 
 The second is useful without claiming it reproduces the first. Compare their
 frequency response, phase and transient behavior before assuming equivalence.
@@ -97,7 +98,8 @@ Owns the ZO-inspired contour family, preset definitions, normalized strength
 mapping, named macro controls and the composition of selected processing stages.
 The freely configurable parameter set need not be restricted to EQ bands. No
 hard-coded 32-step quantization. It exposes aggregate memory/window requirements
-through lower-level contracts. A plain EQ consumer never depends on SmartVektor.
+through lower-level contracts. Generic EQ filtering never depends on SmartVektor;
+the EQ's built-in bass/treble configuration is described below.
 
 The reference circuit derivation belongs in research first. Any reusable runtime
 linear-system mathematics it requires must be extracted as described below; only
@@ -109,7 +111,16 @@ Owns an arbitrary configured sequence of bands, band parameter validation,
 coefficient preparation, channel state and changes between configurations.
 Candidate band types are bell, shelves, high/low pass, notch and allpass, selected
 independently. It reports capacity-dependent storage and supports float32 I/O.
-No presets, musical genre assumptions, automatic loudness or device drivers.
+
+Owner clarification, 2026-12-10: the EQ includes a built-in default configuration
+with two ZO-style controls, bass and treble. Users can use this configuration
+directly or supply one with other controls and any configured number of stages.
+Two controls do not prescribe two sections. Exact curves, initial values and
+mapping are still open; this requirement does not establish exact ZO emulation.
+Keep default configuration data and mapping separate from the generic kernels,
+without a reverse dependency on the SmartVektor composition. Do not duplicate
+the default in multiple components; settle shared configuration ownership in the
+architecture record. No automatic loudness or device drivers are implied.
 
 Parameters remain in physical units where meaningful (Hz, dB, Q or shelf slope).
 Q, bandwidth and shelf slope have different definitions; do not conflate them.

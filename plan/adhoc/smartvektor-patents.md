@@ -54,6 +54,11 @@ On the repository architecture and this research:
 > do some research on what components you'd build. start from the smartvektor
 > algo, and work down recursively to list the components you'd build.
 
+On the default EQ configuration:
+
+> the project's eq would have a built-in default configuration that matches the
+> Zo's two control knobs.
+
 ## Scope
 
 Develop the design incrementally in this document, starting from the patent
@@ -94,6 +99,11 @@ decisions; implementation gates apply when implementation begins.
   quantization. Precision and validation behavior remain to be specified.
 - Processing is parametric and supports an extensible number of controls; the
   interface must not hard-code only bass and treble.
+- The EQ ships with a built-in default configuration exposing the ZO-style two
+  controls: bass and treble. This is the default use of the configurable engine,
+  not a restriction on custom configurations. The exact contour curves, initial
+  strengths and internal stage count remain to be specified; two knobs do not
+  necessarily mean two filter sections or establish exact hardware emulation.
 - "Any number of knobs" does not yet prescribe a number of EQ bands, a filter
   topology or an unbounded real-time resource requirement. Storage is supplied
   by the caller as specified below.
@@ -233,6 +243,10 @@ or several explicit regions remain to be designed:
       configurations reviewed with the owner; no implementation yet.
 - [ ] Define parameter contracts: physical versus normalized values, numeric types,
       finite/range validation, sample-rate limits, units and control scaling.
+- [ ] Specify the built-in bass/treble default configuration: contour curves,
+      initial values, continuous-strength mapping and sample-rate adaptation.
+      Future evidence: default construction exposes the two controls and custom
+      configurations can replace/extend them without changing the kernels. Untested.
 - [ ] Specify support throughout 10,000-192,000 sample frames per second,
       coefficient generation and behavior near Nyquist. Float32
       samples are selected; internal precision and invalid-sample handling remain
@@ -271,7 +285,8 @@ extensible parametric controls, float32 audio samples and incremental processing
 with explicit moving-window requirements are owner requirements. No dynamic
 allocation and queried storage requirements with caller-provided backing memory
 are also owner requirements. Implementation mechanisms above remain proposals
-until resolved in the session.
+until resolved in the session. A built-in ZO-style bass/treble default EQ
+configuration is an owner requirement, alongside support for custom controls.
 
 ## Changes to shared rules
 
@@ -282,7 +297,8 @@ None. Only the ad-hoc plan index is extended.
 Design topics to resolve incrementally; none blocks creation of this plan:
 
 - Does strength apply to the whole preset, each stage, or both?
-- Which controls and stage types should the first concrete example expose?
+- The default exposes bass and treble. Which contour curves, initial values and
+  stage types should implement those controls?
 - Is the first target an original-ZO-inspired preset, a general audio-processing
   engine, or both? How closely must a preset reproduce the original device?
 - Which channel layouts, internal arithmetic/coefficient precision and execution
@@ -319,3 +335,7 @@ Design topics to resolve incrementally; none blocks creation of this plan:
   skill, layout/composition/naming decisions and existing component APIs. Recorded
   this standing direction above and researched a recursive component tree, reusable
   foundations, optional mechanisms and the evidence needed for each layer.
+- 2026-12-10: Owner required a built-in EQ configuration matching the ZO-style
+  bass/treble controls. Updated the component study: the EQ includes this default
+  while retaining configurable controls and stage counts. Exact contours and
+  default values remain open; no new hardware-equivalence claim is made.
