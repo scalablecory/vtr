@@ -34,6 +34,7 @@
 #include <vtr/crypto/rsa.hpp>
 #include <vtr/crypto/sha2.hpp>
 #include <vtr/crypto/x25519.hpp>
+#include <vtr/tls/key_schedule.hpp>
 #include <vtr/tls/suites.hpp>
 #include <vtr/x509/certificate.hpp>
 
@@ -51,10 +52,24 @@ template <std::uint16_t Code, crypto::key_exchange K>
 struct group {
   static constexpr std::uint16_t code = Code;
   using share = K;
-  // A fresh ephemeral share; fails only when the generator cannot reseed.
+  // A fresh ephemeral share; fails only when the generator fails. crypto's DRBG goes to
+  // the key type's own generate; another generator's bytes become the private key, drawn
+  // again (a bounded number of times) when they are not a valid scalar.
   template <class Rng>
   [[nodiscard]] static std::expected<K, crypto::error> generate(Rng& rng) noexcept {
-    return K::generate(rng);
+    if constexpr (requires { K::generate(rng); }) {
+      return K::generate(rng);
+    } else {
+      for (int attempt = 0; attempt < 16; ++attempt) {
+        secret_bytes<K::private_key_size> raw;
+        if (!rng.generate(raw.data()))
+          return std::unexpected(crypto::error::entropy_failure);
+        std::expected<K, crypto::error> k = K::from_private(raw.view());
+        if (k)
+          return k;
+      }
+      return std::unexpected(crypto::error::retries_exhausted);
+    }
   }
 };
 

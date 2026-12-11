@@ -12,6 +12,7 @@
 #include <vector>
 #include <vtr/crypto/hmac_drbg.hpp>
 #include <vtr/random/entropy.hpp>
+#include <vtr/testing/testing.hpp>
 #include <vtr/tls/client.hpp>
 #include <vtr/tls/server.hpp>
 #include <vtr/x509/certificate.hpp>
@@ -124,6 +125,17 @@ void feed(E& e, side& s, bytes& peer, F&& on_event) {
 template <class E>
 void feed(E& e, side& s, bytes& peer) {
   feed(e, s, peer, [](const tls::step&) {});
+}
+
+// Feeds `records` to an endpoint and returns what it wrote. All of it is consumed unless
+// the endpoint failed.
+template <class E>
+bytes deliver(E& e, side& s, const bytes& records) {
+  s.inbox = records;
+  bytes out;
+  feed(e, s, out);
+  CHECK(s.inbox.empty() || s.failed);
+  return out;
 }
 
 // Runs a client and a server until both are quiet. `tamper` may change the bytes in

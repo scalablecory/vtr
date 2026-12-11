@@ -266,16 +266,6 @@ bytes client_random(const std::string& section) {
   return bytes(ch.begin() + 6, ch.begin() + 38);
 }
 
-// Feeds records to an endpoint and returns what it wrote.
-template <class E>
-bytes deliver(E& e, side& s, const bytes& records) {
-  s.inbox = records;
-  bytes out;
-  feed(e, s, out);
-  CHECK(s.inbox.empty() || s.failed);
-  return out;
-}
-
 // The ClientHello fields vtr writes agree with the trace's: the version, random, session
 // ID, suites, compression, and the extensions named.
 void check_hello_fields(const bytes& ours_msg, const bytes& theirs_msg,

@@ -15,7 +15,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     find_library(VTR_TLS_LIBCRYPTO NAMES libcrypto.so.3 crypto)
   endif()
 endif()
-foreach(t key_schedule record handshake connection trace)
+foreach(t key_schedule record handshake connection trace peer)
   # The state machines' tests run handshakes with every combination of suite, group and
   # scheme in a debug build: generous on a loaded machine.
   vtr_test(NAME tls_${t}_test SOURCES tests/${t}_test.cpp DEPS tls random TIMEOUT 600)

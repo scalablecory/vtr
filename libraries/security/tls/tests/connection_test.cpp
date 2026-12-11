@@ -71,6 +71,8 @@ struct duo {
     scfg.certificates = chain;
     scfg.alpn = server_alpn;
     scfg.server_names = names;
+    if (!scfg.tickets)
+      scfg.tickets = ticket_ref(tickets);
     ccfg.alpn = client_alpn;
     c.emplace(ccfg, cstore);
     s.emplace(scfg, sstore);
@@ -247,4 +249,506 @@ TEST_CASE("connection: a chain signed with RSA verifies through the provider's R
   d.chain = {cert("leaf_rsa_signed")};
   d.run();
   CHECK(d.connected());
+}
+
+// --- SNI and ALPN ---------------------------------------------------------------------------
+
+TEST_CASE("connection: ALPN agrees on the server's preference; none in common fails both") {
+  {
+    duo<> d;
+    d.client_alpn = {"h2", "http/1.1"};
+    d.server_alpn = {"http/1.1", "h2"};
+    d.run();
+    REQUIRE(d.connected());
+    CHECK_EQ(std::string(d.c->alpn()), "http/1.1");
+    CHECK_EQ(std::string(d.s->alpn()), "http/1.1");
+  }
+  { // the client offers none: the server selects none
+    duo<> d;
+    d.server_alpn = {"h2"};
+    d.run();
+    REQUIRE(d.connected());
+    CHECK(d.c->alpn().empty());
+    CHECK(d.s->alpn().empty());
+  }
+  {
+    duo<> d;
+    d.client_alpn = {"h2"};
+    d.server_alpn = {"http/1.1"};
+    d.run();
+    CHECK(d.ss.failed);
+    CHECK(d.ss.error == alert::no_application_protocol);
+    CHECK(d.cs.failed);
+    CHECK(d.cs.from_peer);
+    CHECK(d.cs.error == alert::no_application_protocol);
+  }
+}
+
+TEST_CASE("connection: SNI: the server's names, a wildcard certificate, an IP literal") {
+  {
+    duo<> d;
+    d.names = {"server.test"};
+    d.run();
+    REQUIRE(d.connected());
+    CHECK_EQ(std::string(d.s->server_name()), "server.test");
+  }
+  {
+    duo<> d;
+    d.names = {"elsewhere.test"};
+    d.run();
+    CHECK(d.cs.failed);
+    CHECK(d.cs.from_peer);
+    CHECK(d.cs.error == alert::unrecognized_name);
+  }
+  {
+    duo<> d;
+    d.ccfg.server_name = "a.wild.test";
+    d.run();
+    CHECK(d.connected());
+  }
+  { // an IP literal is not sent (RFC 6066 3) and matches the certificate's IP address
+    duo<> d;
+    d.ccfg.server_name = "127.0.0.1";
+    d.run();
+    REQUIRE(d.connected());
+    CHECK(d.s->server_name().empty());
+  }
+  { // the certificate does not name the host
+    duo<> d;
+    d.ccfg.server_name = "other.test";
+    d.run();
+    CHECK(d.cs.failed);
+    CHECK(!d.cs.from_peer);
+    CHECK(d.cs.error == alert::bad_certificate);
+  }
+}
+
+// --- Tickets and resumption ----------------------------------------------------------------
+
+namespace {
+
+// A session kept from a client's last ticket, with its own copy of the ticket's bytes.
+struct kept {
+  session s;
+  bytes ticket;
+  void keep(const session& from) {
+    s = from.clone();
+    ticket.assign(from.ticket.begin(), from.ticket.end());
+    s.ticket = ticket;
+  }
+};
+
+// A full handshake that leaves a ticket in `k`.
+template <class D>
+void first_connection(D& d, kept& k) {
+  d.run();
+  REQUIRE(d.connected());
+  REQUIRE(d.cs.saw(event::ticket));
+  k.keep(d.c->ticket());
+}
+
+} // namespace
+
+TEST_CASE("connection: a ticket resumes the session (psk_dhe_ke), skipping the certificate") {
+  duo<> d;
+  kept k;
+  first_connection(d, k);
+  CHECK_EQ(d.s->server_counters().tickets_sent, 1u);
+  CHECK_EQ(k.s.lifetime, 7200u);
+  CHECK_EQ(k.s.psk_size, 32u);
+  d.clock.ms += 5000;
+  d.ccfg.resume = &k.s;
+  d.chain = {}; // a resumed handshake sends no certificate: none is needed
+  d.run();
+  REQUIRE(d.connected());
+  CHECK(d.c->resumed());
+  CHECK(d.s->resumed());
+  CHECK_EQ(d.s->server_counters().psk_accepted, 1u);
+  CHECK_EQ(d.c->signature_scheme(), 0u);
+  CHECK(d.exchange(1000));
+  // The resumed connection issues a fresh ticket, which resumes too.
+  REQUIRE(d.cs.saw(event::ticket));
+  kept k2;
+  k2.keep(d.c->ticket());
+  CHECK(to_hex(k2.ticket) != to_hex(k.ticket));
+  d.ccfg.resume = &k2.s;
+  d.run();
+  REQUIRE(d.connected());
+  CHECK(d.c->resumed());
+}
+
+TEST_CASE("connection: several tickets per handshake, each different") {
+  duo<> d;
+  d.scfg.tickets_per_handshake = 3;
+  d.run();
+  REQUIRE(d.connected());
+  std::size_t n = 0;
+  for (const auto& e : d.cs.events)
+    n += e.what == event::ticket;
+  CHECK_EQ(n, 3u);
+  CHECK_EQ(d.s->server_counters().tickets_sent, 3u);
+  CHECK_EQ(d.tickets.stats().sealed, 3u);
+}
+
+TEST_CASE("connection: a tampered ticket falls back to a full handshake") {
+  duo<> d;
+  kept k;
+  first_connection(d, k);
+  k.ticket[k.ticket.size() / 2] ^= std::byte{1};
+  d.ccfg.resume = &k.s;
+  d.run();
+  REQUIRE(d.connected());
+  CHECK(!d.c->resumed());
+  CHECK_EQ(d.s->server_counters().psk_refused, 1u);
+  CHECK_EQ(d.tickets.stats().refused, 1u);
+}
+
+TEST_CASE("connection: a ticket with the PSK changed fails the binder: decrypt_error") {
+  duo<> d;
+  kept k;
+  first_connection(d, k);
+  bytes psk(k.s.psk.view().begin(), k.s.psk.view().end());
+  psk[0] ^= std::byte{1};
+  std::memcpy(k.s.psk.data().data(), psk.data(), psk.size());
+  d.ccfg.resume = &k.s;
+  d.run();
+  CHECK(d.ss.failed);
+  CHECK(d.ss.error == alert::decrypt_error);
+  CHECK(d.cs.failed);
+  CHECK(d.cs.from_peer);
+}
+
+TEST_CASE("connection: a replayed resumption ClientHello gets an answer no one can finish") {
+  duo<> d;
+  kept k;
+  first_connection(d, k);
+  d.ccfg.resume = &k.s;
+  d.make();
+  REQUIRE(d.start());
+  const bytes hello = d.ss.inbox;
+  pump(*d.c, d.cs, *d.s, d.ss);
+  REQUIRE(d.connected());
+  // The attacker replays the hello to a fresh server: it is accepted (1-RTT PSK has no
+  // anti-replay, RFC 8446 8 is about 0-RTT), but its keys come from a new server random
+  // and key share, so the original client's Finished does not open.
+  server<default_provider, p256_signer> replayed(d.scfg, d.sstore);
+  side rs;
+  bytes answer = deliver(replayed, rs, hello);
+  CHECK(!rs.failed);
+  CHECK(replayed.resumed());
+  // The client's Finished from the real exchange: the last record the client sent.
+  duo<> e;
+  kept k2;
+  first_connection(e, k2);
+  e.ccfg.resume = &k2.s;
+  e.make();
+  REQUIRE(e.start());
+  const bytes hello2 = e.ss.inbox;
+  bytes flight;
+  feed(*e.s, e.ss, flight);
+  e.cs.inbox = flight;
+  bytes client_finished;
+  feed(*e.c, e.cs, client_finished);
+  REQUIRE(e.c->connected());
+  server<default_provider, p256_signer> replayed2(e.scfg, e.sstore);
+  side r2;
+  (void)deliver(replayed2, r2, hello2);
+  REQUIRE(!r2.failed);
+  (void)deliver(replayed2, r2, client_finished);
+  CHECK(r2.failed);
+  CHECK(r2.error == alert::bad_record_mac);
+  (void)answer;
+}
+
+TEST_CASE("connection: an expired ticket: the client does not offer it, the server refuses "
+          "it") {
+  duo<> d;
+  d.scfg.ticket_lifetime = 10;
+  kept k;
+  first_connection(d, k);
+  CHECK_EQ(k.s.lifetime, 10u);
+  d.clock.ms += 11000;
+  CHECK(!k.s.usable(d.clock.ms));
+  d.ccfg.resume = &k.s;
+  d.run();
+  REQUIRE(d.connected());
+  CHECK(!d.c->resumed());
+  CHECK_EQ(d.s->server_counters().psk_refused, 0u); // not offered
+  // A client that believes it is fresh: the server checks the age itself.
+  k.s.lifetime = 100;
+  d.run();
+  REQUIRE(d.connected());
+  CHECK(!d.c->resumed());
+  CHECK_EQ(d.s->server_counters().psk_refused, 1u);
+}
+
+TEST_CASE("connection: key rotation keeps one previous key") {
+  duo<> d;
+  kept k;
+  first_connection(d, k);
+  REQUIRE(d.tickets.rotate(d.srng));
+  d.ccfg.resume = &k.s;
+  d.run();
+  REQUIRE(d.connected());
+  CHECK(d.c->resumed()); // the previous key still opens it
+  REQUIRE(d.tickets.rotate(d.srng));
+  d.run();
+  REQUIRE(d.connected());
+  CHECK(!d.c->resumed()); // two rotations: gone
+  CHECK_EQ(d.tickets.stats().rotations, 3u);
+}
+
+TEST_CASE("connection: a session from another hash's suite is not resumed") {
+  using sp = provider<suite_list<aes_256_gcm_sha384>, default_groups, default_schemes>;
+  duo<default_provider, sp> d;
+  kept k;
+  first_connection(d, k);
+  CHECK_EQ(k.s.suite, aes_256_gcm_sha384::code);
+  using sp2 = provider<suite_list<aes_128_gcm_sha256>, default_groups, default_schemes>;
+  duo<default_provider, sp2> e;
+  e.ccfg.resume = &k.s;
+  // Give e the same ticket key as d, so the identity opens: the suite's hash then refuses.
+  e.scfg.tickets = ticket_ref(d.tickets);
+  e.run();
+  REQUIRE(e.connected());
+  CHECK(!e.c->resumed());
+}
+
+TEST_CASE("connection: without a ticket key, or with tickets not requested, no ticket is sent") {
+  {
+    duo<> d;
+    d.tickets = ticket_keys<>(); // never rotated: no key
+    d.run();
+    REQUIRE(d.connected());
+    CHECK(!d.cs.saw(event::ticket));
+    CHECK_EQ(d.s->server_counters().tickets_not_sealed, 1u);
+    CHECK_EQ(d.tickets.stats().exhausted, 1u);
+  }
+  {
+    duo<> d;
+    d.ccfg.request_tickets = false;
+    d.run();
+    REQUIRE(d.connected());
+    CHECK(!d.cs.saw(event::ticket));
+    CHECK_EQ(d.s->server_counters().tickets_sent, 0u);
+  }
+}
+
+// --- KeyUpdate -------------------------------------------------------------------------------
+
+TEST_CASE("connection: KeyUpdate each way; update_requested is answered") {
+  duo<> d;
+  d.run();
+  REQUIRE(d.connected());
+  bytes out(out_size);
+  auto n = d.c->update_key(true, out);
+  REQUIRE(n.has_value());
+  d.ss.inbox.assign(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(*n));
+  pump(*d.c, d.cs, *d.s, d.ss);
+  CHECK_EQ(d.c->stats().key_updates_sent, 1u);
+  CHECK_EQ(d.s->stats().key_updates_received, 1u);
+  CHECK_EQ(d.s->stats().key_updates_sent, 1u); // the answer
+  CHECK_EQ(d.c->stats().key_updates_received, 1u);
+  CHECK(d.exchange(5000));
+  n = d.s->update_key(false, out);
+  REQUIRE(n.has_value());
+  d.cs.inbox.assign(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(*n));
+  pump(*d.c, d.cs, *d.s, d.ss);
+  CHECK_EQ(d.c->stats().key_updates_received, 2u);
+  CHECK_EQ(d.c->stats().key_updates_sent, 1u); // not requested: no answer
+  CHECK(d.exchange(5000));
+}
+
+namespace {
+// AES-128-GCM whose key is due for an update after 8 records.
+struct short_lived_aes : aes_128_gcm_sha256 {
+  static constexpr std::uint64_t max_records = 16;
+};
+} // namespace
+
+TEST_CASE("connection: a KeyUpdate is sent by itself when key_update_due()") {
+  using p = provider<suite_list<short_lived_aes>, default_groups, default_schemes>;
+  duo<p, p> d;
+  d.run();
+  REQUIRE(d.connected());
+  // Forty records each way, one write each: every 8 the sending key is due.
+  for (int i = 0; i < 40; ++i)
+    REQUIRE(d.exchange(10));
+  CHECK(d.c->stats().key_updates_sent >= 4u);
+  CHECK(d.s->stats().key_updates_sent >= 4u);
+  CHECK_EQ(d.s->stats().key_updates_received, d.c->stats().key_updates_sent);
+  CHECK(!d.cs.failed);
+  CHECK(!d.ss.failed);
+}
+
+// --- Delivery and tampering ------------------------------------------------------------------
+
+TEST_CASE("connection: records delivered a byte at a time") {
+  duo<> d;
+  d.make();
+  REQUIRE(d.start());
+  bytes to_server = d.ss.inbox, to_client;
+  d.ss.inbox.clear();
+  for (int round = 0; round < 8 && !d.connected(); ++round) {
+    for (const std::byte b : to_server) {
+      d.ss.inbox.push_back(b);
+      feed(*d.s, d.ss, to_client);
+    }
+    to_server.clear();
+    for (const std::byte b : to_client) {
+      d.cs.inbox.push_back(b);
+      feed(*d.c, d.cs, to_server);
+    }
+    to_client.clear();
+  }
+  CHECK(d.connected());
+  CHECK(!d.cs.failed);
+  CHECK(!d.ss.failed);
+}
+
+TEST_CASE("connection: a bit flipped in a protected record is bad_record_mac") {
+  for (const bool to_client : {true, false}) {
+    duo<> d;
+    int seen = 0;
+    d.run([&](bool dir, bytes& b) {
+      // The second delivery each way is protected (the first holds the hellos).
+      if (dir == to_client && ++seen == 2 && b.size() > 20)
+        b[b.size() - 5] ^= std::byte{0x10};
+    });
+    side& victim = to_client ? d.cs : d.ss;
+    side& other = to_client ? d.ss : d.cs;
+    CHECK(victim.failed);
+    CHECK(!victim.from_peer);
+    CHECK(victim.error == alert::bad_record_mac);
+    CHECK(other.failed);
+    CHECK(other.from_peer);
+  }
+}
+
+// --- Resource exhaustion ----------------------------------------------------------------------
+
+TEST_CASE("connection: an output buffer too small for the hello is internal_error") {
+  duo<> d;
+  d.make();
+  bytes small(100);
+  auto n = d.c->start(small);
+  CHECK(!n.has_value());
+  CHECK(n.error() == alert::internal_error);
+}
+
+TEST_CASE("connection: storage too small for a Certificate split across records") {
+  // A message inside one record is read in place; storage holds only a message that
+  // spans records. Forty certificates make a Certificate longer than a record.
+  duo<> d;
+  d.chain.assign(40, cert("leaf_p256"));
+  d.cstore.resize(16384);
+  d.run();
+  CHECK(d.cs.failed);
+  CHECK(!d.cs.from_peer);
+  CHECK(d.cs.error == alert::illegal_parameter);
+  CHECK(d.ss.failed);
+  CHECK(d.ss.from_peer);
+  CHECK(!d.connected());
+  // With room for it, the message is reassembled; the chain is then too long for the
+  // authenticator (eight certificates).
+  duo<> e;
+  e.chain.assign(40, cert("leaf_p256"));
+  e.cstore.resize(32768);
+  e.run();
+  CHECK(e.cs.failed);
+  CHECK(e.cs.error == alert::certificate_unknown);
+}
+
+TEST_CASE("connection: an output buffer too small for the server's flight fails cleanly") {
+  duo<> d;
+  d.make();
+  REQUIRE(d.start());
+  bytes small(400);
+  auto st = d.s->receive(d.ss.inbox, small);
+  CHECK(st.what == event::failed);
+  CHECK(st.error == alert::internal_error);
+  CHECK(d.s->failed());
+}
+
+TEST_CASE("connection: a write into a small buffer seals what fits, and resumes") {
+  duo<> d;
+  d.run();
+  REQUIRE(d.connected());
+  bytes msg(1000, std::byte{7}), out(300);
+  std::size_t sent = 0;
+  for (int i = 0; i < 10 && sent < msg.size(); ++i) {
+    auto w = d.c->write(std::span(msg).subspan(sent), out);
+    REQUIRE(w.has_value());
+    CHECK(w->consumed > 0);
+    sent += w->consumed;
+    d.ss.inbox.insert(d.ss.inbox.end(), out.begin(), out.begin() + static_cast<std::ptrdiff_t>(w->written));
+  }
+  CHECK_EQ(sent, msg.size());
+  pump(*d.c, d.cs, *d.s, d.ss);
+  CHECK_EQ(d.ss.app.size(), msg.size());
+  bytes tiny(10);
+  auto w = d.c->write(msg, tiny);
+  REQUIRE(w.has_value());
+  CHECK_EQ(w->consumed, 0u); // nothing fits: the caller must drain first
+}
+
+namespace {
+struct failing_random {
+  int allow = 0; // generate calls to grant before failing
+  bool generate(std::span<std::byte> out) {
+    if (allow-- <= 0)
+      return false;
+    for (auto& b : out)
+      b = std::byte{0x42};
+    return true;
+  }
+};
+// A signer whose generator has failed.
+struct refusing_signer {
+  static constexpr std::uint16_t tls_scheme = scheme_code::ecdsa_secp256r1_sha256;
+  std::expected<bytes, crypto::error> sign(failing_random& r, std::span<const std::byte>) const {
+    std::byte b[1];
+    if (!r.generate(b))
+      return std::unexpected(crypto::error::entropy_failure);
+    return std::unexpected(crypto::error::entropy_failure);
+  }
+};
+} // namespace
+
+TEST_CASE("connection: a generator that fails is internal_error on either side") {
+  using fp = provider<default_suites, default_groups, default_schemes, failing_random>;
+  fixed_clock clock;
+  anchors trust{"root_p256"};
+  x509_authenticator<default_schemes> auth{trust.list};
+  for (int allow = 0; allow < 3; ++allow) {
+    failing_random r{allow};
+    client_config<fp, x509_authenticator<default_schemes>> cfg{
+        .random = r, .clock = clock_ref(clock), .authenticator = auth,
+        .server_name = "server.test"};
+    bytes store(16384), out(out_size);
+    client<fp> c(cfg, store);
+    auto n = c.start(out);
+    CHECK(!n.has_value());
+  }
+  // The server: its random, its key share, its signature.
+  for (int allow = 0; allow < 3; ++allow) {
+    duo<> d;
+    failing_random r{allow};
+    const refusing_signer key;
+    server_config<fp, refusing_signer> scfg{.random = r, .clock = clock_ref(d.clock),
+                                            .certificates = d.chain, .key = key};
+    server<fp, refusing_signer> s(scfg, d.sstore);
+    d.make();
+    REQUIRE(d.start());
+    side ss;
+    const bytes out = deliver(s, ss, d.ss.inbox);
+    CHECK(ss.failed);
+    CHECK(ss.error == alert::internal_error);
+    d.cs.inbox = out;
+    bytes ignore;
+    feed(*d.c, d.cs, ignore);
+    CHECK(d.cs.failed);
+    CHECK(d.cs.from_peer);
+    CHECK(d.cs.error == alert::internal_error);
+  }
 }
