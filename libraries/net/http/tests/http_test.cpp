@@ -1287,8 +1287,8 @@ TEST_CASE("http: pipelined responses leave together when the next request is alr
     const std::string get = "GET /e?" + query + " HTTP/1.1\r\nHost: a\r\n\r\n";
     std::string reply;
     sim::stream::option_counts w{};
-    REQUIRE(f.run(exchange_counting(f, get + get + "GET /z HTTP/1.1\r\nHost: a\r\n\r\n", &reply,
-                                    &w)));
+    REQUIRE(
+        f.run(exchange_counting(f, get + get + "GET /z HTTP/1.1\r\nHost: a\r\n\r\n", &reply, &w)));
     CHECK_EQ(count(reply, "HTTP/1.1 200 OK\r\n"), 3u);
     CHECK_EQ(count(reply, query), 2u);
     CHECK(reply.find("GET /z 0 ") > reply.rfind(query)); // in request order
@@ -1299,9 +1299,9 @@ TEST_CASE("http: pipelined responses leave together when the next request is alr
   }
   // Not held: the next request's head is cut short, or its body is not all here (the
   // client may be waiting for this response before it sends more).
-  for (const char* rest : {"GET /b HTTP/1.1\r\nHo",
-                           "POST /b HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhe",
-                           "POST /b HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n"}) {
+  for (const char* rest :
+       {"GET /b HTTP/1.1\r\nHo", "POST /b HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhe",
+        "POST /b HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n"}) {
     fixture f;
     std::string reply;
     sim::stream::option_counts w{};

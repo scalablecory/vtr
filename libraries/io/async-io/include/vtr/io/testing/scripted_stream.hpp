@@ -46,8 +46,7 @@ public:
   // The bytes of the oldest pending write (what is left of it) and its option.
   [[nodiscard]] std::string_view pending_bytes() const noexcept {
     const op* o = oldest_write();
-    return o ? std::string_view(reinterpret_cast<const char*>(o->buf.bytes().data()),
-                                o->buf.size())
+    return o ? std::string_view(reinterpret_cast<const char*>(o->buf.bytes().data()), o->buf.size())
              : std::string_view{};
   }
   [[nodiscard]] write_option pending_option() const noexcept {

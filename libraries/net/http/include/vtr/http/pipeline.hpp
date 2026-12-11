@@ -92,16 +92,16 @@ namespace vtr::http {
 // inside wake_one(): sync::wait_list. Waiters are intrusive (`waiter_type` in the
 // awaiting frame); a canceled waiter is unlinked at once and resumed with `canceled`.
 template <class W>
-concept wait_queue = requires(W& q, typename W::waiter_type& w, std::coroutine_handle<> h,
-                              io::cancel_token t) {
-  { q.enqueue(w, h, t) } -> std::same_as<bool>;
-  { q.wake_one() } -> std::same_as<typename W::waiter_type*>;
-  { q.empty() } -> std::convertible_to<bool>;
-  W::abandon(w);
-  { W::woken_not_run(w) } -> std::convertible_to<bool>;
-  { w.granted } -> std::convertible_to<bool>;
-  { w.canceled } -> std::convertible_to<bool>;
-};
+concept wait_queue =
+    requires(W& q, typename W::waiter_type& w, std::coroutine_handle<> h, io::cancel_token t) {
+      { q.enqueue(w, h, t) } -> std::same_as<bool>;
+      { q.wake_one() } -> std::same_as<typename W::waiter_type*>;
+      { q.empty() } -> std::convertible_to<bool>;
+      W::abandon(w);
+      { W::woken_not_run(w) } -> std::convertible_to<bool>;
+      { w.granted } -> std::convertible_to<bool>;
+      { w.canceled } -> std::convertible_to<bool>;
+    };
 
 struct pipeline_config : client_config {
   // finish() sends rather than hand off once this many bytes are buffered.
@@ -134,8 +134,7 @@ struct request_timing {
   time::instant send_requested = time::instant::min(), send_acquired = time::instant::min(),
                 first_byte_serialized = time::instant::min(),
                 last_byte_serialized = time::instant::min(),
-                first_send_started = time::instant::min(),
-                last_send_started = time::instant::min(),
+                first_send_started = time::instant::min(), last_send_started = time::instant::min(),
                 first_send_completed = time::instant::min(),
                 last_send_completed = time::instant::min(),
                 first_response_byte = time::instant::min(), receive_acquired = time::instant::min(),
@@ -220,8 +219,8 @@ public:
     requires(!std::is_void_v<C>)
   pipelined_client(Stream& s, Timers& t, Ctx& ctx, buffer_pool& pool, const pipeline_config& cfg,
                    pipeline_stats& stats, C& clock, Frames& frames = vtr::default_frames) noexcept
-      : s_(&s), t_(&t), pool_(&pool), cfg_(&cfg), stats_(&stats), frames_(frames),
-        clock_{&clock}, writers_(ctx), progress_(ctx) {}
+      : s_(&s), t_(&t), pool_(&pool), cfg_(&cfg), stats_(&stats), frames_(frames), clock_{&clock},
+        writers_(ctx), progress_(ctx) {}
   pipelined_client(const pipelined_client&) = delete;
 
   [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept { return frames_.get(); }
@@ -334,7 +333,9 @@ public:
   struct positions {
     std::uint64_t serialized, submitted, completed;
   };
-  [[nodiscard]] positions progress() const noexcept { return {serialized_, submitted_, completed_}; }
+  [[nodiscard]] positions progress() const noexcept {
+    return {serialized_, submitted_, completed_};
+  }
   [[nodiscard]] const parse_error& parse_failure() const noexcept { return parser_.error(); }
 
 private:
@@ -382,9 +383,7 @@ private:
     progress_awaiter(const progress_awaiter&) = delete;
     ~progress_awaiter() { Waits::abandon(w); }
     bool await_ready() const noexcept { return false; }
-    bool await_suspend(std::coroutine_handle<> h) noexcept {
-      return c->progress_.enqueue(w, h, t);
-    }
+    bool await_suspend(std::coroutine_handle<> h) noexcept { return c->progress_.enqueue(w, h, t); }
     io::result<void> await_resume() const noexcept {
       if (w.canceled)
         return std::unexpected(io::error::canceled);
@@ -593,8 +592,7 @@ private:
     return p;
   }
   [[nodiscard]] bool head_fits() const noexcept {
-    return detail::request_head_size(parts()) + detail::max_framing_field <=
-           cfg_->max_request_head;
+    return detail::request_head_size(parts()) + detail::max_framing_field <= cfg_->max_request_head;
   }
   bool add_field(request& r, std::string_view name, std::string_view value) noexcept {
     if (!owner(r) || head_emitted_ || field_count_ == max_fields ||
@@ -960,7 +958,7 @@ private:
     s.stage = finished;
     stamp_one(s, &request_timing::last_byte_serialized);
     reserved_ = false;
-    if (s.response_done && first_ ==static_cast<std::uint32_t>(&s - slots_)) {
+    if (s.response_done && first_ == static_cast<std::uint32_t>(&s - slots_)) {
       free_head_slot(); // its (early) response was read while it was being written
       if (closing_ && count_ == 0)
         retire(io::error::closed);
@@ -999,11 +997,11 @@ private:
     }
     s.owner_gone = true;
     if (s.response_done) { // read to its end already (it is the head)
-      if (first_ ==idx) {
+      if (first_ == idx) {
         free_head_slot();
         grant_next();
       }
-    } else if (receiving_ && first_ ==idx) {
+    } else if (receiving_ && first_ == idx) {
       receiving_ = false; // the next receiver drains the rest
     }
     notify();
@@ -1031,7 +1029,7 @@ private:
       if (broken_)
         co_return std::unexpected(err_);
       if (!receiving_) {
-        if (first_ ==r.idx_)
+        if (first_ == r.idx_)
           break;
         if (slots_[first_].owner_gone) {
           co_await drain_head();
@@ -1096,9 +1094,9 @@ private:
       for (;;) {
         if (in_.size() > 0)
           stamp_one(s, &request_timing::first_response_byte);
-        const auto st = parser_.feed_unfolding(
-            {reinterpret_cast<char*>(in_.bytes().data()), in_.size()}, cfg_->lim, s.head_request,
-            head_);
+        const auto st =
+            parser_.feed_unfolding({reinterpret_cast<char*>(in_.bytes().data()), in_.size()},
+                                   cfg_->lim, s.head_request, head_);
         if (st == head_state::complete)
           break;
         if (st == head_state::failed) {
@@ -1331,7 +1329,7 @@ private:
       if (broken_)
         co_return std::unexpected(err_);
       if (!receiving_) {
-        if (first_ ==r.idx_)
+        if (first_ == r.idx_)
           break;
         if (slots_[first_].owner_gone) {
           co_await drain_head();
@@ -1425,8 +1423,8 @@ private:
   Waits progress_; // waiting for any change
   slot slots_[MaxOutstanding]{};
   std::uint32_t first_ = 0, count_ = 0; // the ring of requests in flight: the receive order
-  std::uint32_t unsafe_ = 0;           // non-idempotent requests without a final status
-  std::uint32_t handoffs_ = 0;         // since the last send
+  std::uint32_t unsafe_ = 0;            // non-idempotent requests without a final status
+  std::uint32_t handoffs_ = 0;          // since the last send
   std::uint64_t serialized_ = 0, submitted_ = 0, completed_ = 0, want_ = 0;
   bool owned_ = false, reserved_ = false, inflight_ = false, receiving_ = false, broken_ = false,
        closing_ = false, head_ready_ = false;

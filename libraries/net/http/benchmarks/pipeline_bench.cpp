@@ -20,7 +20,8 @@ using namespace vtr;
 namespace {
 
 constexpr std::string_view request = "GET / HTTP/1.1\r\nHost: vtr.local\r\n\r\n";
-constexpr std::string_view response = "HTTP/1.1 200 OK\r\nContent-Length: 16\r\n\r\nHello from vtr!\n";
+constexpr std::string_view response =
+    "HTTP/1.1 200 OK\r\nContent-Length: 16\r\n\r\nHello from vtr!\n";
 
 struct mem_state {
   exec::executor* ex = nullptr;

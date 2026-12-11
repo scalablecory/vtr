@@ -546,8 +546,7 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 vtr::task<bool>
 connection<Stream, Timers, Handler, Frames>::send_borrowed(std::span<const std::byte> data,
                                                            io::write_option o) {
-  if (!held_.empty() && !co_await send(std::move(held_)))
-    co_return false;
+  // (Streamed responses only: nothing is held on a streaming connection.)
   io::linked_cancel_source src(stop_);
   typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
   if (!dl.active()) {
@@ -567,8 +566,6 @@ connection<Stream, Timers, Handler, Frames>::send_borrowed(std::span<const std::
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_gather(vtr::lease g,
                                                                          io::write_option o) {
-  if (!held_.empty() && !co_await send(std::move(held_)))
-    co_return false;
   io::linked_cancel_source src(stop_);
   typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
   if (!dl.active()) {

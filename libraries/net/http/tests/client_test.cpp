@@ -221,8 +221,9 @@ task<void> borrowed_gather(fixture& f, bool chunked, std::string* wire,
   REQUIRE(co_await c.write_borrowed(std::as_bytes(std::span(big))));
   *writes = cs.write_options(); // before finish
   REQUIRE(co_await c.finish());
-  const std::string head = chunked ? "PUT /g HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n"
-                                   : "PUT /g HTTP/1.1\r\nHost: h\r\nContent-Length: 9003\r\n\r\n";
+  const std::string head = chunked
+                               ? "PUT /g HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n"
+                               : "PUT /g HTTP/1.1\r\nHost: h\r\nContent-Length: 9003\r\n\r\n";
   const std::string want =
       chunked ? head + "3\r\nabc\r\n2328\r\n" + big + "\r\n0\r\n\r\n" : head + "abc" + big;
   *wire = co_await read_n(f, ss, want.size());

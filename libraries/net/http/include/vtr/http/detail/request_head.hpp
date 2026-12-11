@@ -18,7 +18,7 @@ struct request_head_parts {
   prepared_view prepared{};
   std::span<const field> fields;
   request_body body = request_body::none;
-  std::uint64_t length = 0;    // the Content-Length, when body is length
+  std::uint64_t length = 0;     // the Content-Length, when body is length
   bool expect_continue = false; // adds "Expect: 100-continue"
 };
 

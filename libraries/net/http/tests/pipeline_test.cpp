@@ -269,7 +269,8 @@ TEST_CASE("http pipeline: the second buffer fills while the first is in flight a
   // The completing send sent the second buffer itself, before C (waiting for the send in
   // flight) ran again: B and C together.
   REQUIRE(s.pending_writes() == 1u);
-  CHECK(s.pending_bytes() == "GET /b HTTP/1.1\r\nHost: h\r\n\r\nGET /c HTTP/1.1\r\nHost: h\r\n\r\n");
+  CHECK(s.pending_bytes() ==
+        "GET /b HTTP/1.1\r\nHost: h\r\n\r\nGET /c HTTP/1.1\r\nHost: h\r\n\r\n");
   e.settle(s);
   CHECK_EQ(s.pending_writes(), 1u);
   CHECK_EQ(e.st.sends, 2u);
@@ -308,7 +309,7 @@ TEST_CASE("http pipeline: borrowed memory is sent in place and used until the wr
   REQUIRE(s.pending_writes() == 1u);
   // The caller's memory itself, not a copy.
   CHECK(s.pending_bytes().data() == big.data());
-  CHECK(!wrote); // still in use
+  CHECK(!wrote);          // still in use
   s.complete_write(1000); // part of it
   e.settle(s);
   CHECK(!wrote);
@@ -453,8 +454,8 @@ TEST_CASE("http pipeline: the flush reservation waits for the send in flight, an
   sync::event gate(e.ex), hold(e.ex);
   bool y_sent = false;
   reserve_state rs;
-  e.ex.spawn(finisher(c, &gate, &y_sent));     // Y owns the connection
-  e.ex.spawn(reserver(c, &rs, {}, &hold));     // R waits for it
+  e.ex.spawn(finisher(c, &gate, &y_sent)); // Y owns the connection
+  e.ex.spawn(reserver(c, &rs, {}, &hold)); // R waits for it
   e.settle(s);
   gate.set(); // Y finishes: R waits, so Y hands off (its bytes stay buffered)
   e.settle(s);
@@ -600,7 +601,7 @@ TEST_CASE("http pipeline: partial writes across request boundaries stamp only wh
   e.settle(s);
   REQUIRE(rb.has_value());
   const auto& tb = rb->timing();
-  CHECK(tb.send_requested < tb.send_acquired); // B waited for A
+  CHECK(tb.send_requested < tb.send_acquired);           // B waited for A
   CHECK(ta.first_send_started == tb.first_send_started); // one reading for the send
   CHECK(tb.first_send_completed == t1);
   CHECK(tb.last_send_completed == t2);
@@ -1142,7 +1143,8 @@ TEST_CASE("http pipeline: an early final response stops a chunked upload, which 
   CHECK(next.body == "n");
 }
 
-// --- resources -------------------------------------------------------------------------------------
+// --- resources
+// -------------------------------------------------------------------------------------
 
 TEST_CASE("http pipeline: no buffer, a failing stream or a failing send settles every waiter") {
   { // the pool is empty: the request fails and the waiters with it
@@ -1166,8 +1168,8 @@ TEST_CASE("http pipeline: no buffer, a failing stream or a failing send settles 
   { // every operation fails at once: no spin
     env e;
     io::testing::failing_stream s;
-    using fclient = http::pipelined_client<io::testing::failing_stream, exec::executor,
-                                           sync::wait_list>;
+    using fclient =
+        http::pipelined_client<io::testing::failing_stream, exec::executor, sync::wait_list>;
     fclient c(s, e.ex, e.ex, e.pool, e.cfg, e.st);
     outcome o[3];
     for (int i = 0; i < 3; ++i)
@@ -1220,7 +1222,8 @@ TEST_CASE("http pipeline: bytes beyond a declared length are refused and the con
   CHECK_EQ(s.writes_started(), 0u);
 }
 
-// --- simulated twin against the vtr server ---------------------------------------------------------
+// --- simulated twin against the vtr server
+// ---------------------------------------------------------
 
 namespace {
 struct echo {
@@ -1257,8 +1260,8 @@ TEST_CASE("http pipeline: simulated twin: pipelined requests against the vtr ser
   echo h;
   io::cancel_source stop;
   auto [cs, ss] = sim::make_stream_pair(b);
-  ex.spawn(http::serve_connection(std::move(ss), ex, conn_pool, resp_pool, h, scfg, sst,
-                                  stop.token()));
+  ex.spawn(
+      http::serve_connection(std::move(ss), ex, conn_pool, resp_pool, h, scfg, sst, stop.token()));
   {
     using sim_client = http::pipelined_client<sim::stream, exec::executor, sync::wait_list>;
     sim_client c(cs, ex, ex, pool, cfg, st);

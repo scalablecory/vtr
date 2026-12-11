@@ -18,7 +18,8 @@
 
 namespace {
 using stream_t = vtr::io::testing::scripted_stream<false, 65536>;
-using client_t = vtr::http::pipelined_client<stream_t, vtr::exec::executor, vtr::sync::wait_list, 4>;
+using client_t =
+    vtr::http::pipelined_client<stream_t, vtr::exec::executor, vtr::sync::wait_list, 4>;
 
 struct still_clock {
   vtr::time::instant now() const noexcept { return vtr::time::instant{1}; }
