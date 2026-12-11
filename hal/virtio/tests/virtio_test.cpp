@@ -1552,8 +1552,8 @@ TEST_CASE("virtio: max_pairs caps the pairs the device enables at the cores that
 // 16-bit index (it wrapped onto queue 0). Such a count, or one outside 1..0x8000, is not
 // taken: the device is driven without MQ.
 TEST_CASE("virtio: a max_virtqueue_pairs past 0x7fff, or 0, is driven as one pair without MQ") {
-  for (const std::uint16_t reported : {std::uint16_t{0x8000}, std::uint16_t{0x8001},
-                                       std::uint16_t{0xffff}, std::uint16_t{0}}) {
+  for (const std::uint16_t reported :
+       {std::uint16_t{0x8000}, std::uint16_t{0x8001}, std::uint16_t{0xffff}, std::uint16_t{0}}) {
     auto o = with_pairs(4);
     o.reported_pairs = reported;
     mq_fixture f(o);

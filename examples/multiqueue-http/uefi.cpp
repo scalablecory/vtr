@@ -214,8 +214,8 @@ int vtr::platform::app_main() noexcept {
   nc.rx_vector = 0; // pair i: entry i
   // As many pairs as cores start: the device spreads flows over every pair it enables, and
   // one no core starts has no buffers (review P9D-1).
-  nc.max_pairs = static_cast<std::uint16_t>(platform::cores() < max_pairs ? platform::cores()
-                                                                          : max_pairs);
+  nc.max_pairs =
+      static_cast<std::uint16_t>(platform::cores() < max_pairs ? platform::cores() : max_pairs);
   if (auto r = nic.init(transport, dma, *dma_mem, cores_state[0].rx, nc); !r) {
     platform::print("virtio-net: init failed (%d)\n", static_cast<int>(r.error()));
     return 1;

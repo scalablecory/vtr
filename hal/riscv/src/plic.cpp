@@ -36,22 +36,22 @@ std::uintptr_t claim_register() noexcept {
 // held in the trap for good (review P9R-15).
 unsigned on_external(exec::interrupt_source* sink) noexcept {
   unsigned raised = 0;
-  const bool drained = detail::claim_all(
-      [] { return static_cast<std::uint32_t>(reg(claim_register())); },
-      [&](std::uint32_t id) {
-        unsigned i = 0;
-        while (i < source_count && sources[i] != id)
-          ++i;
-        if (i == source_count) {
-          reg(claim_register()) = id;
-          set_enabled(id, false);
-          ++empties;
-          return;
-        }
-        ++raised;
-        if (sink) // (setup requires one; cleared later, the source stays held)
-          sink->raise(first_line + i);
-      });
+  const bool drained =
+      detail::claim_all([] { return static_cast<std::uint32_t>(reg(claim_register())); },
+                        [&](std::uint32_t id) {
+                          unsigned i = 0;
+                          while (i < source_count && sources[i] != id)
+                            ++i;
+                          if (i == source_count) {
+                            reg(claim_register()) = id;
+                            set_enabled(id, false);
+                            ++empties;
+                            return;
+                          }
+                          ++raised;
+                          if (sink) // (setup requires one; cleared later, the source stays held)
+                            sink->raise(first_line + i);
+                        });
   if (!drained)
     panic("plic: the claim register never reads 0 (more claims than sources)");
   return raised;

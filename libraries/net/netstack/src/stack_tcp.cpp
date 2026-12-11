@@ -164,7 +164,8 @@ std::uint32_t stack::make_ts_offset(io::ipv4_endpoint local, io::ipv4_endpoint r
 }
 
 bool stack::other_share(std::uint16_t port) const noexcept {
-  return cfg_.flow_shares > 1 && port >= ephemeral_min && port % cfg_.flow_shares != cfg_.flow_share;
+  return cfg_.flow_shares > 1 && port >= ephemeral_min &&
+         port % cfg_.flow_shares != cfg_.flow_share;
 }
 
 std::uint16_t stack::ephemeral_port(io::ipv4_endpoint to) noexcept {

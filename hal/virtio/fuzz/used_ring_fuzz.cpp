@@ -22,14 +22,16 @@ template <unsigned Pairs>
 using driver = virtio::net_device<sim_net_device, virtio::testing::host_dma, Pairs>;
 alignas(64) std::byte dma_memory[driver<2>::memory_needed(16)];
 
-template <class Queue> struct receiver {
+template <class Queue>
+struct receiver {
   Queue* q;
   buffer_pool* pool;
   io::cancel_source stop;
   std::uint64_t frames = 0;
 };
 
-template <class Queue> task<void> receive_loop(receiver<Queue>& r) {
+template <class Queue>
+task<void> receive_loop(receiver<Queue>& r) {
   while (!r.stop.requested()) {
     auto c = co_await r.q->receive(r.pool->try_acquire(), r.stop.token());
     if (!c.status) {
@@ -60,7 +62,8 @@ void tcp_frame(lease& l, std::uint32_t payload) {
   f[47] = std::byte{0x18}; // PSH, ACK
 }
 
-template <unsigned Pairs> void run(const std::uint8_t* data, std::size_t size) {
+template <unsigned Pairs>
+void run(const std::uint8_t* data, std::size_t size) {
   using drv_t = driver<Pairs>;
   using queue_t = typename drv_t::net_queue;
   const std::uint8_t mode = size ? data[0] : 0;

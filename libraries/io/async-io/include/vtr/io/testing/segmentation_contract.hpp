@@ -160,7 +160,8 @@ inline bool check_piece(const std::byte* f, const shape& s, const std::byte* got
     flags = static_cast<std::uint8_t>(flags & ~0x09); // FIN, PSH on the last only
   if (k > 0)
     flags = static_cast<std::uint8_t>(flags & ~0x80); // CWR on the first only (RFC 3168 6.1.2)
-  if (std::memcmp(tcp, ftcp, 4) != 0 || be32(tcp + 4) != static_cast<std::uint32_t>(base_seq + off) ||
+  if (std::memcmp(tcp, ftcp, 4) != 0 ||
+      be32(tcp + 4) != static_cast<std::uint32_t>(base_seq + off) ||
       std::memcmp(tcp + 8, ftcp + 8, 5) != 0 || std::to_integer<std::uint8_t>(tcp[13]) != flags ||
       std::memcmp(tcp + 14, ftcp + 14, 2) != 0 || std::memcmp(tcp + 18, ftcp + 18, 2) != 0 ||
       std::memcmp(tcp + 20, ftcp + 20, s.tcp_header - 20) != 0)
@@ -193,7 +194,8 @@ vtr::task<void> send_and_check(F& f, report& r, shape s) {
     std::array<std::byte, 2048> got{};
     const std::size_t m = co_await f.capture(got);
     VTR_CONTRACT(r, m > 0);
-    VTR_CONTRACT(r, check_piece(frame.data(), s, got.data(), m, k, off, len, off + len == s.payload));
+    VTR_CONTRACT(r,
+                 check_piece(frame.data(), s, got.data(), m, k, off, len, off + len == s.payload));
     off += len;
   }
 }
@@ -242,9 +244,12 @@ report run_segmentation_case(F& f, std::string_view name) {
     vtr::task<void> (*fn)(F&, report&);
   };
   const entry cases[] = {
-      {"tso_capabilities", &capabilities<F>},   {"segmented_ipv4", &segmented_ipv4<F>},
-      {"segmented_ipv6", &segmented_ipv6<F>},   {"segmented_options", &segmented_options<F>},
-      {"segmented_one_piece", &segmented_one_piece<F>}, {"segmented_cwr", &segmented_cwr<F>},
+      {"tso_capabilities", &capabilities<F>},
+      {"segmented_ipv4", &segmented_ipv4<F>},
+      {"segmented_ipv6", &segmented_ipv6<F>},
+      {"segmented_options", &segmented_options<F>},
+      {"segmented_one_piece", &segmented_one_piece<F>},
+      {"segmented_cwr", &segmented_cwr<F>},
   };
   static_assert(std::size(cases) == std::size(segmentation_case_names));
   report r;

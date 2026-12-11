@@ -372,12 +372,10 @@ TEST_CASE("uring: segmenting TAP has the kernel complete an IPv4 UDP checksum") 
   b[29] = std::byte{1};
   b[33] = std::byte{2};
   b[39] = std::byte{28}; // UDP length
-  segmenting_fixture::put16(
-      b.data() + 24, static_cast<std::uint16_t>(~segmenting_fixture::fold(
-                         segmenting_fixture::sum(0, b.data() + 14, 20))));
-  segmenting_fixture::put16(
-      b.data() + 40,
-      segmenting_fixture::fold(segmenting_fixture::sum(17u + 28u, b.data() + 26, 8)));
+  segmenting_fixture::put16(b.data() + 24, static_cast<std::uint16_t>(~segmenting_fixture::fold(
+                                               segmenting_fixture::sum(0, b.data() + 14, 20))));
+  segmenting_fixture::put16(b.data() + 40, segmenting_fixture::fold(segmenting_fixture::sum(
+                                               17u + 28u, b.data() + 26, 8)));
   REQUIRE(f.dev.try_transmit(std::move(l)).has_value());
   REQUIRE(f.dev.try_transmit(frame(f.pool, f.dev, 60)).has_value());
   bool udp = false, other = false;

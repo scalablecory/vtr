@@ -83,10 +83,10 @@ struct net_config {
   // host, and one no core starts has no receive buffers, so its flows are lost (review
   // P9D-1).
   std::uint16_t max_pairs = 0;
-  bool event_idx = true;                  // negotiate VIRTIO_F_RING_EVENT_IDX if offered
-  bool checksum_offload = true;            // negotiate CSUM and GUEST_CSUM if offered
-  bool mergeable_rx = true;                // negotiate MRG_RXBUF if offered
-  bool indirect_desc = true;               // negotiate INDIRECT_DESC if offered
+  bool event_idx = true;        // negotiate VIRTIO_F_RING_EVENT_IDX if offered
+  bool checksum_offload = true; // negotiate CSUM and GUEST_CSUM if offered
+  bool mergeable_rx = true;     // negotiate MRG_RXBUF if offered
+  bool indirect_desc = true;    // negotiate INDIRECT_DESC if offered
   // Negotiate HOST_TSO4 and HOST_TSO6 when both are offered, with CSUM (VIRTIO 1.2
   // 5.1.3.1): capabilities() then gives tso_max_frame, and try_transmit_segmented sends
   // a TCP frame of several segments that the device cuts.

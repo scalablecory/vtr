@@ -1,9 +1,10 @@
 // Composition root: the M1 web application against the simulator (M1b item 4). The same
 // app.hpp, native stack, DHCP client and mDNS responder as the bootable image, on the
 // virtio-net driver over the simulated device model (with event indexes, checksum offload
-// and segmentation offload negotiated, the large frames from the image's pool), bridged onto a simulated Ethernet segment. On the segment: a DHCP
-// server, an mDNS resolver and 1,000 HTTP clients on ten client hosts, all on the native
-// stack, all in virtual time and driven by fixed seeds.
+// and segmentation offload negotiated, the large frames from the image's pool), bridged onto a
+// simulated Ethernet segment. On the segment: a DHCP server, an mDNS resolver and 1,000 HTTP
+// clients on ten client hosts, all on the native stack, all in virtual time and driven by fixed
+// seeds.
 //
 // Scenarios (ctest cases):
 //   - the link fault matrix: one virtual hour each under loss, duplication, corruption,
@@ -994,15 +995,14 @@ bool fetch_stats(sim_world& w, std::string& got, duration& spent) {
   for (int attempt = 0; attempt < 3; ++attempt) {
     got.clear();
     bool done = false;
-    w.n->ex.spawn(fetch_then(*w.n, w.n->hosts[2]->net, *w.client_pools[0], addr(50), "/stats",
-                             got, &done));
+    w.n->ex.spawn(
+        fetch_then(*w.n, w.n->hosts[2]->net, *w.client_pools[0], addr(50), "/stats", got, &done));
     for (int s = 0; s < 35 && !done; ++s) // fetch's deadline is 30 s
       w.run_for(seconds(1));
     spent = w.n->w.now() - start;
     const auto head = got.find("\r\n\r\n");
     const auto cl = got.find("\r\nContent-Length: ");
-    if (!got.starts_with("HTTP/1.1 200 OK\r\n") || head == got.npos || cl == got.npos ||
-        cl > head)
+    if (!got.starts_with("HTTP/1.1 200 OK\r\n") || head == got.npos || cl == got.npos || cl > head)
       continue;
     const auto want = std::strtoull(got.c_str() + cl + 18, nullptr, 10);
     if (got.size() - head - 4 == want)
