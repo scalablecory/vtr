@@ -13,10 +13,22 @@ IPv4 for the native stack, header-only, portable, no allocation:
 - `vtr/ip/reassembly.hpp`: `fragment_tracker`, reassembly state for one datagram over a
   caller-owned buffer: any arrival order, exact duplicates ignored, overlaps, contradictory
   ends and more than 8 disjoint pieces discard the datagram.
+- `vtr/ip/ipv6.hpp` (decision 0043): the IPv6 fixed header (RFC 8200 3; no jumbograms),
+  the extension chain as a host walks it (`v6::walk`: hop-by-hop first only, options by
+  their action bits, Router Alert noted, routing headers with segments left refused,
+  fragments found, atomic fragments passed through, RFC 6946), parameter problem codes and
+  pointers for what it refuses, the upper-layer pseudo-header sum, the fragment and Router
+  Alert headers.
+- `vtr/ip/icmp6.hpp`: ICMPv6 (RFC 4443) errors (quoting within the minimum MTU, parsing
+  the quote through its extension headers) and echo; neighbor discovery (RFC 4861) router
+  advertisements, neighbor solicitations and advertisements and redirects with each
+  validity check of 6.1, 7.1 and 8.1, options (link-layer addresses, prefix information,
+  MTU, RDNSS from RFC 8106), builders for RS, NS and NA; MLDv2 (RFC 3810) queries of both
+  versions and reports.
 
 Example: `examples/ip_example.cpp`.
 
-Untrusted input: packets from the network, fuzzed by `netstack_input_fuzz` (headers, options, ICMP and IGMP, fragments through reassembly)
+Untrusted input: packets from the network, fuzzed by `netstack_input_fuzz` (headers, options, ICMP and IGMP, fragments through reassembly) and `ipv6_packet_fuzz` (IPv6 headers, the extension chain, ICMPv6, ND and MLD)
 Footprint gate: `ip_footprint`
 
 ## Ownership, cancellation, allocation

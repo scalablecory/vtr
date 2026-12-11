@@ -58,5 +58,7 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0039](0039-typed-addresses-and-dma-domains.md) | Typed addresses and per-device DMA domains | accepted |
 | [0040](0040-allocator-family-and-frame-allocation.md) | The allocator family and coroutine frame allocation | accepted |
 | [0041](0041-riscv32-constrained-profile.md) | The RV32 constrained profile (the RP2350's Hazard3 cores) | proposed |
+| [0042](0042-tcp-timestamps-per-build.md) | TCP timestamps and PAWS, SACK, ECN, RACK-TLP and CUBIC, chosen per build | proposed |
+| [0043](0043-ipv6-in-the-native-stack.md) | IPv6 in the native stack | proposed |
 
 Records are added to this index as they land.

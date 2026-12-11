@@ -50,6 +50,9 @@ the same commit that adds the reproducer to the corpus, and the row says so.
 | `acpi_tables_fuzz` | 2026-12-07 | 3600 | 191,056,045 | 63 / 209 | 92 | clean |
 | `pci_config_fuzz` | 2026-12-07 | 3600 | 106,262,642 | 50 / 245 | 82 | clean |
 | `dhcp_message_fuzz` | 2026-12-10 | 300 | 15,310,051 | 154 / 445 | 134 | clean (after RFC 3396 joining and options 26, 121; seeded with them) |
+| `address_text_fuzz` | 2026-12-10 | 300 | 110,465,284 | 147 / 390 | 130 | clean (new target) |
+| `ipv6_packet_fuzz` | 2026-12-10 | 300 | 141,521 | 181 / 274 | - | crash: a header named but wholly missing put the parameter-problem pointer past the packet; fixed, kept as a seed |
+| `ipv6_packet_fuzz` | 2026-12-10 | 300 | 94,397,906 | 211 / 365 | - | clean after the fix (the stale crash file failed the summary; `campaign.py` now moves old artifacts aside) |
 
 The ACPI and PCI targets ran later the same day, two at a time; their hand-written seeds
 were replaced by the merged corpus. Writing those targets found two bugs before any

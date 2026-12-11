@@ -42,6 +42,12 @@ def run(binary: pathlib.Path, seconds: int, merge: bool):
     work = WORK / name
     corpus = work / "corpus"
     corpus.mkdir(parents=True, exist_ok=True)
+    # Artifacts of an earlier run (already reproduced and fixed, or not) move aside, so they
+    # do not fail this one; they stay in previous/ for inspection.
+    for kind in ("crash-*", "timeout-*", "leak-*", "oom-*"):
+        for old in work.glob(kind):
+            (work / "previous").mkdir(exist_ok=True)
+            old.replace(work / "previous" / old.name)
     log = work / "fuzz.log"
     cmd = [str(binary), f"-max_total_time={seconds}", "-print_final_stats=1",
            f"-artifact_prefix={work}/", "-max_len=8192", str(corpus), str(seeds)]
