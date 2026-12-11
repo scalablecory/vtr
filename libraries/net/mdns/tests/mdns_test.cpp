@@ -1293,10 +1293,11 @@ task<void> wire_rules(net3& t, sim::packet_port& sn, std::vector<wire_msg>* out,
   mark[3] = t.n.ex.now();
   co_await send_msg(*mc, g, 0, 0, {{"vtr.local", dns::type_a}}, {{"vtr.local", addr(2), 59}});
   co_await t.n.ex.sleep_for(gap);
-  // 4: a query, then 100 ms later a probe for our name: the probe is answered at once.
+  // 4: a query, then 300 ms later (past the probe answers' 250 ms floor, inside the 1 s
+  // limit) a probe for our name: the probe is answered at once.
   mark[4] = t.n.ex.now();
   co_await send_msg(*mc, g, 0, 0, {{"vtr.local", dns::type_a}});
-  co_await t.n.ex.sleep_for(milliseconds(100));
+  co_await t.n.ex.sleep_for(milliseconds(300));
   co_await send_msg(*mc, g, 0, 0, {{"vtr.local", dns::type_any}}, {}, {{"vtr.local", addr(3)}});
   co_await t.n.ex.sleep_for(gap);
   // 5: another responder's record is not cached and answered by us.
@@ -1457,7 +1458,7 @@ TEST_CASE("mdns: a probe is answered at once, inside the multicast rate limit (R
   const auto& w = wire_capture();
   REQUIRE(w.ran);
   REQUIRE(w.step[4].size() == 2u);
-  CHECK(w.step[4][1]->at - w.step[4][0]->at < milliseconds(110));
+  CHECK(w.step[4][1]->at - w.step[4][0]->at < milliseconds(310));
 }
 TEST_CASE("mdns: a record learned from another responder is not answered (RFC 6762 6)") {
   const auto& w = wire_capture();

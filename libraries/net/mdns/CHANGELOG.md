@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Review P9A (2026-12-11): two queriers' QU answers merged into one plan go by multicast,
+  and known-answer continuations edit a plan only while it is one querier's (P9A-4);
+  answers to probes are rate-limited to one per 250 ms, and a probe is a query whose
+  authority section names a name it asks about (P9A-5); a plan made while announcing is
+  sent (P9A-9); the instance tie-break compares TXT data of any length (P9A-10); records
+  of another class and addresses of the wrong size are no conflict (P9A-11); a renamed
+  instance label is cut on a UTF-8 character boundary (P9A-12). New fuzz target
+  `mdns_responder_fuzz` over `handle()` with a seed corpus (P9A-13).
+
 - The DNS codec moved to the `dns` library (`vtr/dns/message.hpp`), with its fuzz target.
 - Dual stack (decision 0044): over a `udp6_socket` the responder also owns AAAA records
   (`ipv6_options`, `max_ipv6_addresses`, `group6`), probes and announces on both groups,
