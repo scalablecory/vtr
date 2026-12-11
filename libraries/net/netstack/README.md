@@ -247,8 +247,10 @@ else the router of the longest matching static route (`set_routes`, up to
 0.0.0.0 is on the link), else the gateway; any() is no route. `set_interface_mtu(m)` sets
 the interface MTU below the device's (DHCP option 26), at least 68 (RFC 791; before
 2026-12-11 at least 576, review P9A-7); 0 restores the device's. It bounds the path MTU,
-the MSS offered (TCP keeps its own floor of 536), and live connections' segments at
-once. `dhcp_host_adapter` applies both from a lease and clears them on unbind; a renewal
+the MSS offered, and live connections' segments at once, under 576 too
+(`tcp::connection::set_link_mtu`: TCP's 536 floor is for ICMP's path estimates, not the
+host's own link). A live connection's peer keeps the MSS it was offered before (it is
+sent only in the SYN). `dhcp_host_adapter` applies both from a lease and clears them on unbind; a renewal
 that changes neither address, prefix nor gateway does not configure the address again
 (no ARP flush, no new announcement; review P9A-8).
 

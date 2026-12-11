@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `set_interface_mtu` lowers a live TCP connection's segments to the interface MTU even
+  under 576 (`tcp::connection::set_link_mtu`, no 536 floor), and every new IPv4
+  connection starts with it: with DHCP option 26 under 576 no segment exceeds the link
+  (review P9A-7; netstack_ipv4_test "an interface MTU under 576 bounds a live
+  connection's segments").
 - `set_interface_mtu` takes values from 68 (was 576) to the device's MTU, so a DHCP
   option 26 under 576 is honoured (review P9A-7). `dhcp_host_adapter::bind` configures
   the address only when address, prefix or gateway change, or the address was lost: an

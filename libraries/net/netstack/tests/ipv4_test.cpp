@@ -1002,6 +1002,39 @@ TEST_CASE("netstack-ipv4: the interface MTU (DHCP option 26) sizes segments, liv
   CHECK_EQ(a.interface_mtu(), 1500);
 }
 
+TEST_CASE("netstack-ipv4: an interface MTU under 576 bounds a live connection's segments "
+          "(review P9A-7)") {
+  sim_network n(43);
+  add_routed_hosts(n);
+  router r(n, 1500, false); // drops larger frames, sends no ICMP: only the MTU avoids it
+  auto& a = n.hosts[0]->net;
+  net::tcp_stream client, server;
+  REQUIRE(n.run(open_pair(n, &client, &server), seconds(5)));
+  // Full-sized data in flight when the link becomes a 500-byte one and DHCP's option 26
+  // says so: the 536-byte floor against forged ICMP is not one on the host's own link.
+  struct hook_t : detached_hook {
+    bool done = false;
+  } hook;
+  hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
+  std::size_t got = 0;
+  start_detached(push(client, server, 30000, &got), &hook);
+  REQUIRE(n.run_until([&] { return got > 0; }, seconds(5)));
+  CHECK(r.largest_forwarded > 1000);
+  r.mtu = r.reported = 500;
+  r.largest_forwarded = 0;
+  a.set_interface_mtu(500);
+  REQUIRE(n.run_until([&] { return hook.done; }, seconds(10)));
+  CHECK_EQ(got, 30000u);
+  CHECK(r.largest_forwarded <= 500);
+  // A new connection offers 460 and sends within it from the start.
+  net::tcp_stream c2, s2;
+  REQUIRE(n.run(open_pair(n, &c2, &s2), seconds(5)));
+  got = 0;
+  REQUIRE(n.run(push(c2, s2, 30000, &got), seconds(10)));
+  CHECK_EQ(got, 30000u);
+  CHECK(r.largest_forwarded <= 500);
+}
+
 TEST_CASE("netstack-ipv4: a router without next-hop MTU walks the plateaus; floor 576") {
   sim_network n(32);
   add_routed_hosts(n);

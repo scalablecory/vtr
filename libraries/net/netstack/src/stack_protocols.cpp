@@ -105,6 +105,9 @@ void stack::hook_tcp_path_mtu(stack& s, io::ipv4_address dst) noexcept {
   for (auto& c : s.conns_) { // dst any(): every connection (the interface MTU changed)
     if (!c.in_use || c.v6 || (!dst.is_any() && c.remote.address() != dst))
       continue;
+    // The interface MTU first (no floor: DHCP option 26 may set 68 to 575, review P9A-7),
+    // then the path's (floored at 576 by lower_path_mtu, and at 536 bytes by TCP).
+    c.c.set_link_mtu(s.caps_.mtu);
     c.c.set_path_mtu(s.path_mtu(c.remote.address()));
     s.flush_conn(c);
     s.after_change(c);

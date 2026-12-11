@@ -61,9 +61,14 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
         offered`; the owner's "no RFC deviations" asks for both (P9V6-19).
   - [ ] Resolver TCP fallback (RFC 7766) for truncated answers: `rfc1035.md` row 22 is
         partial (P9A-17).
-  - [ ] The dhcp "TCP on a link under 576" hazard: TCP now bounds a peer's default MSS by
+  - [x] The dhcp "TCP on a link under 576" hazard: TCP now bounds a peer's default MSS by
         `config::mss` (P9A-7); `set_interface_mtu` must also lower `config::mss` from a
-        DHCP-given MTU before the hazard leaves the dhcp README and CHANGELOG.
+        DHCP-given MTU before the hazard leaves the dhcp README and CHANGELOG. Done
+        2026-12-11: new connections already offered `mtu - 40`; live ones now take it too
+        through `tcp::connection::set_link_mtu` (no 536 floor), so the hazard is gone
+        (netstack_ipv4_test "an interface MTU under 576 bounds a live connection's
+        segments"; three mutations killed). What a live connection advertised in its SYN
+        cannot change (RFC 9293 3.7.1).
   - [ ] `sync_rings_test` timed out at 600 s on every preset at load 30 to 60 (it passed
         in 524 s at load 17): rerun on a quiet machine, and size the model test so it
         has margin (P9D-13's change is not the cause: the base version also timed out).

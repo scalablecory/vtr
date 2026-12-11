@@ -27,7 +27,10 @@ tcp::config stack::tcp_config_for(io::ipv4_address peer) const noexcept {
 
 std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, io::ipv4_address peer,
                                                bool evict) noexcept {
-  return alloc_conn(for_syn, tcp_config_for(peer), evict);
+  auto idx = alloc_conn(for_syn, tcp_config_for(peer), evict);
+  if (idx) // the interface's limit, above any floor of TCP's (its 64 bytes with timestamps)
+    conns_[*idx].c.set_link_mtu(caps_.mtu);
+  return idx;
 }
 
 std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, const tcp::config& tc,

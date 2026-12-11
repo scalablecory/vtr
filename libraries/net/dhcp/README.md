@@ -35,8 +35,12 @@ Requirement-level status: `research/protocols/compliance/rfc2131.md`, `rfc2132.m
   P9A-7): a value from 68 (RFC 2132 5.1, RFC 791's least link MTU) to the device's MTU is
   the interface MTU as given, not raised to 576: 576 is the datagram every host must
   reassemble (RFC 1122 3.3.3), not a floor on links, and raising it would send datagrams
-  the link cannot carry. The stack's own UDP and ICMP sizes follow it; TCP's MSS has a
-  floor of 536 of its own (see Known hazards).
+  the link cannot carry. The stack's own UDP and ICMP sizes follow it, and so does TCP:
+  new connections offer and send within `mtu - 40`, live ones send within it at once
+  (`tcp::connection::set_link_mtu`, which has no 536 floor: the floor guards against a
+  forged ICMP message, not the host's own link). What a live connection already advertised
+  as its MSS cannot change (RFC 9293 3.7.1 sends it only in the SYN): a peer may still send
+  segments sized for the old MTU, which the link's router reports to it (RFC 1191).
 
 - **Initial delay:** `config::initial_delay_max` (default zero) waits a random time up to
   that long before the first DISCOVER (RFC 2131 4.4.1 asks for 1 to 10 s). Zero keeps the
@@ -87,10 +91,6 @@ value. No allocation.
   (`sends_suppressed`; before 2026-12-08 each pass broadcast a DISCOVER), and once timers
   work again the next attempt waits the full backoff (up to 64 s). Size the timer heap
   for every deadline of the composition.
-- **TCP on a link under 576.** With option 26 below 576 the interface MTU follows it, but
-  the TCP layer floors its MSS at 536, so a TCP segment may still exceed such a link's MTU
-  (DF set): it is lost until path MTU discovery lowers it. Owned by the TCP layer (review
-  P9A-7).
 - **No lease storage by default.** `load()` of the default store returns nothing, so a
   reboot always starts with DISCOVER; a composition that wants INIT-REBOOT after a power
   cycle provides a store.
