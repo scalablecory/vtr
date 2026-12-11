@@ -27,8 +27,13 @@ project does not copy.
   `2ec793f6eb71425797906837e05f7539df2ba580810d5bcfcbb06f2dc9b07458`, its GPG signature
   checked against Michael Roth's key CEAC C9E1 5534 EBAB B82D 3FA0 3353 C9CE F108 B584),
   configured with `--target-list=aarch64-softmmu,arm-softmmu,x86_64-softmmu,riscv32-softmmu
-  --disable-docs --enable-slirp`, installed in `~/.local/opt/qemu-11.1.4`. CI installs
-  the same way. `tools/test-runner/qemu_run.py` uses it for the kernel-image profile
+  --disable-docs --enable-slirp`. Under the shared machine's load (25 to 90) the whole
+  build would have taken hours, so only `qemu-system-aarch64` was built and copied to
+  `~/.local/opt/qemu-11.1.4/bin`; the other targets and `make install` are open. The
+  machine has pixman's library but not its headers, so the build lacks the machines
+  that need pixman, xlnx-zcu102 among them: `qemu_run.py` runs zcu102 on the system
+  QEMU 8.2 until a rebuild with pixman (`apt-get download libpixman-1-dev` into the user
+  directory, or the owner's system install). CI installs the same way. `tools/test-runner/qemu_run.py` uses it for the kernel-image profile
   (`--arch aarch64-kernel`) and the system QEMU for the older profiles unless
   `VTR_QEMU_PREFIX` names another (moving them is a separate change, re-baselining their
   timings).

@@ -68,14 +68,17 @@ def qemu_command_riscv32(image, smp=1, semihosting=True):
 
 
 # The QEMU built from source for the board machines (decision 0047): QEMU 8.2 has no
-# raspi4b. The kernel-image profile runs every machine on it; the older profiles keep the
-# system QEMU unless VTR_QEMU_PREFIX names another.
+# raspi4b. The kernel-image profile runs its machines on it; the older profiles keep the
+# system QEMU unless VTR_QEMU_PREFIX names another. The build has no pixman (its headers
+# are not installed), so it lacks xlnx-zcu102, which runs on the system QEMU until a
+# rebuild with pixman (phase 13b).
 PINNED_QEMU = os.path.expanduser('~/.local/opt/qemu-11.1.4')
+PINNED_MACHINES = ('raspi3b', 'raspi4b', 'virt')
 
 
-def qemu_binary(name, arch):
+def qemu_binary(name, arch, machine=None):
     prefix = os.environ.get('VTR_QEMU_PREFIX')
-    if not prefix and arch == 'aarch64-kernel':
+    if not prefix and arch == 'aarch64-kernel' and machine in PINNED_MACHINES:
         prefix = PINNED_QEMU
     if not prefix:
         return name
@@ -99,7 +102,7 @@ KERNEL_MACHINES = {
 
 
 def qemu_command_kernel(image, machine, dtb=None, serial=0, semihosting=True):
-    cmd = [qemu_binary('qemu-system-aarch64', 'aarch64-kernel')] + KERNEL_MACHINES[machine]
+    cmd = [qemu_binary('qemu-system-aarch64', 'aarch64-kernel', machine)] + KERNEL_MACHINES[machine]
     cmd += ['-display', 'none', '-no-reboot', '-nic', 'none']
     # Serial port `serial` (0: the PL011 or Cadence UART 0; 1: the raspi's mini UART) is
     # the console; the ports before it go nowhere.

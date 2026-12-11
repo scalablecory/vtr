@@ -46,10 +46,20 @@ copied.
 
 - [ ] QEMU 9 or later in the development environment and CI (for `raspi4b` and the I²C
       controller), with the version recorded and the machine checks repeated.
-- [ ] A QEMU test harness for the AArch64 machines, as `check.py -p kvm-x86_64` does for
+      partial (decision 0047): QEMU 11.1.4's `qemu-system-aarch64` built from the
+      verified tarball into `~/.local/opt/qemu-11.1.4`; raspi3b, raspi4b and virt boot
+      on it (`design/hardware/qemu-boards.md`). Open:
+      - [ ] a rebuild with pixman (xlnx-zcu102 needs it; it runs on QEMU 8.2 meanwhile),
+            the other targets and `make install`;
+      - [ ] CI installs it; the I²C controller check.
+- [x] A QEMU test harness for the AArch64 machines, as `check.py -p kvm-x86_64` does for
       x86-64: boot an image on `raspi3b`, `xlnx-zcu102` and `virt`, read the serial
       log, exit with a status. (`virt` under UEFI is done in phase 8: preset
-      `qemu-aarch64`, `qemu_run.py --arch aarch64`, semihosting exit.)
+      `qemu-aarch64`, `qemu_run.py --arch aarch64`, semihosting exit.) Done (decision
+      0047): preset `qemu-aarch64-kernel`, `qemu_run.py --arch aarch64-kernel --machine
+      raspi3b|raspi4b|virt|xlnx-zcu102 --dtb D [--serial N] [--no-semihosting]`; the
+      trees QEMU does not make are `platforms/aarch64-kernel/dts/`, compiled by
+      `tools/image-builder/dts2dtb.py`.
 - [ ] Open items of decision 0036, carried from phase 8 (the Arm cloud hosts of phase 14
       need the first two):
       - GICv3 with the ITS on `virt` (`gic-version=3`), beside GICv2 and v2m;
@@ -57,7 +67,11 @@ copied.
       - an entropy fallback for cores without FEAT_RNG (virtio-rng, or EFI_RNG_PROTOCOL
         before ExitBootServices);
       - `pl011` and `gicv2` moved to their own components (`hal/arm/<block>`) when the
-        `raspi3b` platform becomes their second consumer.
+        `raspi3b` platform becomes their second consumer. Triggered:
+        `platforms/aarch64-kernel` uses both through `hal/aarch64`; the move waits until
+        phase 9's edits to `platforms/aarch64-uefi` have landed.
+      - The entropy fallback is also needed on `xlnx-zcu102` (A53, no FEAT_RNG, no
+        BCM2835 RNG): `entropy_name()` reports `none` there today.
 - [ ] A board validation image that prints:
       - board and SoC revision;
       - `CurrentEL`, `MPIDR_EL1`, `MIDR_EL1`, the `ID_AA64*` registers and `CNTFRQ_EL0`;
@@ -69,6 +83,12 @@ copied.
       It runs on each emulated machine here and on each board in phase 15. The results
       go in `design/hardware/`.
 
+      partial: `kernel_validate` (`platforms/aarch64-kernel/demo/validate.cpp`) runs on
+      raspi3b, raspi4b, virt and xlnx-zcu102 (`kernel_validate_*_qemu`); results in
+      `design/hardware/qemu-boards.md`. Open:
+      - [ ] the PHY ID (waits for the GEM and MDIO items);
+      - [ ] the PCIe link state (virt's bus 0 is listed; links wait for the PCIe item).
+
 ## BCM2837 on QEMU `raspi3b` (Pi 3B and Zero 2 W silicon)
 
 - [ ] Entry the way the Raspberry Pi firmware enters:
@@ -79,12 +99,24 @@ copied.
       Secondary cores are released by spin table, as the device tree's
       `enable-method` says. Phase 8's `arch-arm` (vectors, MMU, caches, generic timer,
       FP and SIMD) runs on the A53 cores, with a coherent-memory test on all four.
-- [ ] Device tree: phase 8's parser reads addresses, `dma-ranges`, interrupts and
-      clocks; none are hard-coded.
-- [ ] BCM2835 interrupt controller with the BCM2836 per-core controller.
+
+      partial: `platforms/aarch64-kernel` (decision 0048) is entered as an arm64 Image
+      with the tree in x0, reads `CurrentEL` (EL2 on raspi3b and raspi4b, EL1 on
+      xlnx-zcu102), drops to EL1, relocates itself and runs `hal/aarch64` on core 0.
+      Open:
+      - [ ] secondaries released by spin table (the tree's `cpu-release-addr`), and the
+            coherent-memory test on all four cores.
+- [x] Device tree: phase 8's parser reads addresses, `dma-ranges`, interrupts and
+      clocks; none are hard-coded. `devicetree`'s `cpu_reg`, `dma_address`,
+      `interrupt`, `clock`, `clock_rate`, `resolve`; `platform::board::describe`.
+- [x] BCM2835 interrupt controller with the BCM2836 per-core controller
+      (`hal/bcm2835/intc.hpp`; `kernel_bcm_raspi3b_qemu`: the system timer's interrupt
+      through both, the generic timer through the local one).
 - [ ] PL011 UART: the console (polling, then interrupts and DMA), implementing
-      `machine::console` and a byte stream.
-- [ ] Mini UART (AUX).
+      `machine::console` and a byte stream. partial: the polled console on raspi3b,
+      raspi4b and virt (`hal/aarch64`). Open: interrupts, DMA, the byte stream.
+- [x] Mini UART (AUX): `hal/bcm2835/aux_uart.hpp`, polled; the console when the tree's
+      `stdout-path` names it (`kernel_mini_uart_raspi3b_qemu`).
 - [ ] GPIO, pin mux and pads:
       - digital input, output and toggle as separate concepts;
       - `take_gpio<17>()` folds to constant-offset MMIO, while `take_gpio(n)` pays for
@@ -93,13 +125,22 @@ copied.
 
       There is a portable GPIO concept library with contract tests that check behavior.
 - [ ] Firmware mailbox and property channel: memory split, clock rates, power, board
-      revision, MAC address and framebuffer.
+      revision, MAC address and framebuffer. partial: `hal/bcm2835/mailbox.hpp` and
+      `firmware.hpp` (all but the framebuffer; the property parser fuzzed by
+      `bcm2835_property_fuzz`), on raspi3b in `kernel_validate_raspi3b_qemu`. Open:
+      - [ ] the framebuffer tags (with the framebuffer item).
 - [ ] Clocks (CPRMAN, or the mailbox where the firmware owns a clock); power domains
       through the firmware.
-- [ ] System timer, as a second clock and timer source beside the generic timer.
-- [ ] Watchdog, reset and power-off (the PM block), used by phase 12's operability
-      work.
-- [ ] Hardware RNG as the platform entropy source.
+- [x] System timer, as a second clock and timer source beside the generic timer
+      (`hal/bcm2835/system_timer.hpp`: `system_clock`, compare channels 1 and 3 by
+      interrupt).
+- [x] Watchdog, reset and power-off (the PM block), used by phase 12's operability
+      work (`hal/bcm2835/pm.hpp`; `kernel_reset_raspi3b_qemu`,
+      `kernel_poweroff_raspi3b_qemu`). QEMU resets at once rather than counting down:
+      the countdown is checked against the register model only.
+- [x] Hardware RNG as the platform entropy source (`hal/bcm2835/rng.hpp` through
+      `random::hardware_source`; `kernel_bcm_raspi3b_qemu`). The BCM2711's RNG200 is
+      another block, not modelled by QEMU: phase 15.
 - [ ] Thermal sensor, and the firmware's throttling state.
 - [ ] OTP and the board revision code: board and SoC detection, checked against the
       composition.

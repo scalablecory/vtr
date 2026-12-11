@@ -31,8 +31,12 @@ generic timer, PSCI) is already firmware-neutral.
   timer, SD and USB controllers. Free memory is the tree's memory less the image, the
   tree, its `/memreserve/` entries and the low 64 KiB (the spin tables).
 - Its own freestanding profile (`VTR_FREESTANDING_PROFILE aarch64-kernel`, preset
-  `qemu-aarch64-kernel`) with the same compiler flags as `qemu-aarch64`, so the image
-  never links UEFI code. The arch-neutral platform names are the same as on
+  `qemu-aarch64-kernel`) with the compiler flags of `qemu-aarch64` plus
+  `-mstrict-align`, so the image never links UEFI code. The entry, the relocation and
+  the tree's parse run with the MMU off, where memory is Device memory and any unaligned
+  access faults (QEMU 11 enforces this; 8.2 did not); the shared runtime's word loops
+  check alignment on such a profile. Turning the MMU on in the entry, before any C++,
+  would lift both costs: revisit if they show in a measurement. The arch-neutral platform names are the same as on
   `aarch64-uefi`.
 - Board drivers are header-only templates in `hal/bcm2835` and `hal/cadence`
   (decision 0025), tested against `regs::sim_space` register models on the host.

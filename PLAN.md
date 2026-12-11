@@ -22,7 +22,7 @@ update the date here, all in the same commit. When a phase is done, its file mov
 `plan/done/`.
 
 Last updated: 2026-12-11 (phase 9 started on the owner's goal "execute the plan through
-M5"; see `plan/history.md`).
+M5"; phase 13b started beside it; see `plan/history.md`).
 
 ## Status
 
@@ -44,7 +44,7 @@ M5"; see `plan/history.md`).
 | [11](plan/phase-11-http2-http3.md) | HTTP/2, QUIC, HTTP/3, connection pooling | Host, QEMU | Not started |
 | [12](plan/phase-12-storage-operability.md) | Storage, filesystems, operability, hardening | Host, QEMU | Not started |
 | [13](plan/phase-13-precision-time.md) | Precision time: a multi-source NTP client that converges like chrony or better, NTP interleaved mode and NTPv5, PPS, GNSS, oscillator disciplining and statistics | Host, QEMU (hardware parts in 15) | Not started |
-| [13b](plan/phase-13b-emulated-devices.md) | Devices and boards on emulation: Raspberry Pi silicon on QEMU `raspi3b`, GEM and GIC-400 on `xlnx-zcu102`, PCIe, USB, SD, Intel NICs, register models for the rest (**M5**) | Host, QEMU | Not started |
+| [13b](plan/phase-13b-emulated-devices.md) | Devices and boards on emulation: Raspberry Pi silicon on QEMU `raspi3b`, GEM and GIC-400 on `xlnx-zcu102`, PCIe, USB, SD, Intel NICs, register models for the rest (**M5**) | Host, QEMU | Started: the kernel-image platform boots raspi3b, raspi4b, virt and xlnx-zcu102; BCM2835 drivers and the Cadence UART landed |
 | [14](plan/phase-14-clouds.md) | Hyper-V, AWS, Azure | External hosts | Not started |
 | [15](plan/phase-15-hardware.md) | Physical hardware, the final bring-up once everything else is complete: what emulation stood in for verified on boards, and the drivers with neither emulation nor public registers | Hardware | Not started |
 

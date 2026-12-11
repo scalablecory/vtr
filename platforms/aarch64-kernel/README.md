@@ -27,7 +27,10 @@ Run: `tools/check.py test -p qemu-aarch64-kernel kernel_validate_raspi3b_qemu`, 
 `tools/test-runner/qemu_run.py --arch aarch64-kernel --machine raspi4b --dtb
 build/qemu-aarch64-kernel/vtr/aarch64-kernel/raspi4b.dtb --image
 build/qemu-aarch64-kernel/vtr/aarch64-kernel/kernel_validate.img`. QEMU 11.1.4 from
-`~/.local/opt/qemu-11.1.4` (decision 0047).
+`~/.local/opt/qemu-11.1.4` (decision 0047); xlnx-zcu102 on the system QEMU 8.2 until
+that build has pixman. The profile builds with `-mstrict-align`: the image runs with the
+MMU off until `hal/aarch64` switches the tables, and an unaligned access to Device memory
+faults. What each machine reports: `design/hardware/qemu-boards.md`.
 
 Untrusted input: none (the firmware's tree is parsed by `devicetree`, which is fuzzed with these machines' trees as seeds; the firmware's property answers by `bcm2835`, fuzzed)
 Footprint gate: `kernel_footprint`
