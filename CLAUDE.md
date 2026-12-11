@@ -30,6 +30,11 @@ of branches are in `plan/adhoc/README.md`. In such a branch, its
 plan document takes the place of the phase file (update it in the same commit as the
 work); the rules in `plan/rules.md` apply unchanged.
 
+An author **self-review** is a retrospective kept beside its owning plan, covering
+development approach and code/design choices. The format and naming convention
+are in [plan/adhoc/README.md](plan/adhoc/README.md#self-reviews). It is distinct from
+the independent adversarial review required by `plan/rules.md`.
+
 The
 architecture proposal is imported as `design/architecture.md`. It is a draft; decision records in
 `design/decisions/` override it.

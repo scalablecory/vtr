@@ -47,6 +47,25 @@ the owner's statement of scope; an ad-hoc branch is a proposal to it.
    - `tools/adhoc.py list` shows each branch's state; check that the index and the
      documents agree, then remove the worktree once the merge is in main.
 
+## Self-reviews
+
+A **self-review** is an author's retrospective companion to a plan. It records
+what the author would change about the development approach and the actual code,
+with reasons. It is distinct from the fresh-session adversarial reports in
+`plan/reviews/` and does not replace their evidence or release gates.
+
+Keep it beside its owning plan as `<plan-stem>-self-review.md`; for example,
+[smartvektor-patents-self-review.md](smartvektor-patents-self-review.md). Include
+the document type, date, author, owning-plan link and reviewed revision. Separate
+process observations from code/design observations. When recording a conversation,
+preserve the requested responses and their questions. Date subsequent additions
+so the original assessment remains understandable.
+
+Link the self-review from the owning plan and record its creation in the plan log.
+It is a companion document, not another branch: do not add a branch-index row or
+branch-status field for it. Recommendations are observations until separately
+taken up as plan work; recording them does not implement or accept them.
+
 ## Index
 
 | Branch | Started | Status | Summary |

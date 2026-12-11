@@ -565,7 +565,17 @@ acceptance thresholds have not been selected.
 
 ## Changes to shared rules
 
-None. Only the ad-hoc plan index is extended.
+Added the self-review document type at the owner's request. `plan/adhoc/README.md`
+defines its companion-file naming, provenance and retrospective scope; `CLAUDE.md`
+links that convention. Self-reviews do not replace independent adversarial review
+or add a new release gate. The branch also extends the ad-hoc plan index.
+
+## Self-review
+
+[Author self-review](smartvektor-patents-self-review.md), recorded 2026-12-11 against
+`ce5314a`, preserves the two requested responses about development approach and
+code design. Its recommendations are recorded observations, not implemented
+changes or accepted architecture decisions.
 
 ## Open questions
 
@@ -708,3 +718,7 @@ current research/design scope; they are not claimed complete by documentation.
   its injected error. Independent follow-up found no new substantive issue or
   overclaim. Recorded exact commands/results and remaining scope in the software
   verification report. Hardware uncertainty is not a blocker for these tests.
+- 2026-12-11: Owner requested the previous two retrospective responses as a
+  self-review, a new repository document type. Preserved both responses and their
+  questions in `smartvektor-patents-self-review.md`, linked it here and documented
+  the companion-file convention in the ad-hoc README and `CLAUDE.md`.
