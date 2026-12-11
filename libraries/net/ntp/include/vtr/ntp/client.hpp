@@ -60,6 +60,7 @@ struct client_stats {
   std::uint64_t ignored = 0;        // replies that did not match (source, nonce) or made no sense
   std::uint64_t unsynchronized = 0; // replies from an unsynchronized server
   std::uint64_t no_buffer = 0, socket_errors = 0, timer_failures = 0;
+  std::uint64_t lookups = 0, lookup_failures = 0; // run_named: the server's name resolved
 };
 
 // What a reply means for the query that sent `nonce` at `t1` and saw the reply at `t4`.
@@ -238,6 +239,68 @@ public:
       }
       // From this query's start, with the interval as the reply left it: a RATE kiss
       // lengthens the pause that follows it, not the one after.
+      if (!co_await io::pause_until(*timers_, started + interval, stop)) {
+        if (stop.requested())
+          co_return query_error::canceled;
+        ++stats_->timer_failures;
+        co_return query_error::no_timer;
+      }
+    }
+  }
+
+  // run() for a server given by name (RFC 4330 10.6): `name.resolve(stop)` gives the address
+  // and when the answer ends (its TTL); it is asked again only then (10.7: no more often
+  // than the TTL), between polls, so a server whose address changes is followed. A failed
+  // lookup is retried after the current poll interval, which backs off as a silent
+  // server's does. Ends as run() does. `Name`: `resolve(token)` awaits to an optional of
+  // something with `server` (an endpoint) and `expires` (an instant); `dns::named_endpoint`
+  // is one.
+  template <class Name>
+  vtr::task<query_error> run_named(Name& name, void (*on_sample)(void* ctx, const sample&) noexcept,
+                                   void* ctx, io::cancel_token stop) {
+    time::duration floor =
+        cfg_->poll_interval < min_poll_interval ? min_poll_interval : cfg_->poll_interval;
+    time::duration interval = floor;
+    const auto doubled = [&](time::duration d) {
+      return d * 2 > cfg_->max_poll_interval ? cfg_->max_poll_interval : d * 2;
+    };
+    vtr::alloc::single_instance_over<Frames> frames(frames_.get());
+    endpoint server{};
+    bool known = false;
+    time::instant expires{};
+    for (;;) {
+      const time::instant started = timers_->now();
+      if (!known || !(started < expires)) {
+        ++stats_->lookups;
+        auto found = co_await name.resolve(stop);
+        if (stop.requested())
+          co_return query_error::canceled;
+        if (found) {
+          server = found->server;
+          expires = found->expires;
+          known = true;
+        } else if (!known) {
+          ++stats_->lookup_failures;
+          interval = doubled(interval);
+        } else {
+          ++stats_->lookup_failures; // keep the last address until a lookup succeeds
+        }
+      }
+      if (known) {
+        auto r = co_await query(std::allocator_arg, frames, server, stop);
+        if (r) {
+          on_sample(ctx, *r);
+          interval = floor;
+        } else if (r.error() == query_error::kiss_deny || r.error() == query_error::kiss_restrict ||
+                   r.error() == query_error::canceled || r.error() == query_error::no_timer) {
+          co_return r.error();
+        } else if (r.error() == query_error::kiss_rate) {
+          floor = doubled(interval > floor ? interval : floor);
+          interval = floor;
+        } else if (r.error() == query_error::timeout || r.error() == query_error::kiss_other) {
+          interval = doubled(interval);
+        }
+      }
       if (!co_await io::pause_until(*timers_, started + interval, stop)) {
         if (stop.requested())
           co_return query_error::canceled;

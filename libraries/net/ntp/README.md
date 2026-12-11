@@ -25,7 +25,11 @@ pieces (`to_binary_fixed<32>` and `<16>`), as the `ntp-math` branch arranged.
   4330 10); RATE doubles the interval up to `max_poll_interval` for good; a query with no
   reply, or another kiss, doubles it until the next reply (RFC 4330 10.2 and 8); DENY and
   RSTR end it, and so does a pause that cannot be timed (`no_timer`) rather than polling
-  early. Requirement matrix: `research/protocols/compliance/rfc4330.md`. The
+  early. `run_named(name, ...)` does the same for a server given by name: `name.resolve()`
+  (`dns::named_endpoint` over the `dns` resolver, or any source with the same shape) is
+  asked again only once its answer's TTL has ended (RFC 4330 10.6, 10.7), so a changed
+  address is followed; a failed first lookup backs off like a silent server, a later one
+  keeps the last address. Requirement matrix: `research/protocols/compliance/rfc4330.md`. The
   client never sets a clock: it reports `sample`s (offset, delay, the server's time,
   stratum, leap indicator).
 - **Server** (`ntp::server` on a socket; its sans-I/O core `ntp::responder`): answers

@@ -22,7 +22,7 @@ the same commit that adds the reproducer to the corpus, and the row says so.
 |---|---|---|
 | `acpi_tables_fuzz` | a physical memory image: RSDP, root table, tables and MADT entries | `acpi` |
 | `dhcp_message_fuzz` | a DHCP message (options, overload, client validation) | `dhcp` |
-| `dns_message_fuzz` | a DNS message (names, compression pointers, records) | `mdns` |
+| `dns_message_fuzz` | a DNS message (names, compression pointers, records) | `dns` (in `mdns` before 2026-12-10) |
 | `http_parser_fuzz` | request heads and bodies through the parser | `http` |
 | `http_chunked_fuzz` | the chunked decoder alone, trailers included | `http` |
 | `http_scan_fuzz` | the SIMD and portable scans, checked against each other | `http` |
@@ -46,6 +46,7 @@ the same commit that adds the reproducer to the corpus, and the row says so.
 | `http_parser_fuzz` | 2026-12-07 | 3600 | 100,145,251 | 271 / 1092 | 435 | clean |
 | `http_scan_fuzz` | 2026-12-07 | 3600 | 4,283,364 | 201 / 883 | 272 | clean |
 | `dns_message_fuzz` | 2026-12-07 | 3600 | 154,042,231 | 53 / 251 | 67 | clean |
+| `dns_message_fuzz` | 2026-12-10 | 600 | 60,460,056 | 138 / 602 | 211 | clean (now also over `dns::parse_response`) |
 | `netstack_input_fuzz` | 2026-12-07 | 3600 | 5,456,901 | 1531 / 8474 | 1912 | clean |
 | `tcp_connection_fuzz` | 2026-12-07 | 3600 | 3,081,586 | 773 / 4998 | 1657 | clean |
 | `virtio_used_ring_fuzz` | 2026-12-07 | 3600 | 389,000 | 262 / 1411 | 231 | clean |

@@ -13,7 +13,7 @@
   "components": {
     "portable": ["core", "wide", "fmath", "linalg", "random", "coro", "time", "buffer", "pools",
                  "allocators", "async-io", "executor", "sync", "core-cache", "pci", "acpi",
-                 "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "dhcp6", "mdns", "http", "ntp",
+                 "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "dhcp6", "dns", "mdns", "http", "ntp",
                  "telemetry", "topology", "machine", "regs", "devicetree", "stability",
                  "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "color"],
     "driver": ["virtio"],

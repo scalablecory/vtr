@@ -91,6 +91,18 @@ void report_router_flags(stack& s, Client& client) noexcept {
                           &client);
 }
 
+// Fresh UDP sockets on ephemeral ports, one per DNS query (dns::socket_source).
+struct udp_socket_source {
+  using socket_type = udp_socket;
+  stack* s;
+  io::result<udp_socket> open() noexcept { return s->udp_bind(0); }
+};
+struct udp6_socket_source {
+  using socket_type = udp6_socket;
+  stack* s;
+  io::result<udp6_socket> open() noexcept { return s->udp6_bind(0); }
+};
+
 // For mdns::address_fn: the interface's current address (any() while unconfigured).
 // The context must point at the `stack` itself: pass a `stack*`, not a `sized_stack<L>*`,
 // whose stack base is not at offset 0 (its storage comes first).

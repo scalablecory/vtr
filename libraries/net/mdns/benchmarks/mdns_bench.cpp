@@ -1,7 +1,7 @@
 // DNS codec costs on mDNS-sized messages: writing a query, reading a query (what the
 // responder does for every packet on 224.0.0.251:5353), and writing and reading an answer.
 #include <vtr/bench/bench.hpp>
-#include <vtr/mdns/dns.hpp>
+#include <vtr/dns/message.hpp>
 
 using namespace vtr;
 

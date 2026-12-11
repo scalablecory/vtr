@@ -70,6 +70,17 @@
       DNS-SD (the M1 responder answers A only, so the HTTP service cannot be browsed).
       With it, `ntp` servers given by name, re-resolved no faster than the TTL (RFC 4330
       10.6 and 10.7, `rfc4330.md` row 21).
+      - [x] Resolver (2026-12-10): new library `dns` (0.1.0) with the RFC 1035 codec moved
+        from `mdns`; `dns::resolver`, a stub resolver for A and AAAA with a cache, RFC
+        5452's checks (random ID, a fresh port per query, the question echoed, the
+        server's endpoint), server failover on SERVFAIL, REFUSED and truncation,
+        doubling timeouts, CNAME chains, negative caching (RFC 2308). 16 tests; 23 of 24
+        mutants killed (the survivor, an unreachable receive-side no-buffer wait, is in
+        the README's hazards). No TCP, EDNS or DNSSEC (README "Not supported").
+      - [x] NTP by name (2026-12-10): `ntp::client::run_named` with `dns::named_endpoint`,
+        looked up again only when the TTL ends; `rfc4330.md` row 21 met. partial:
+        `named_endpoint` over IPv6 (AAAA) is untested.
+      - [ ] mDNS over IPv6, AAAA records and DNS-SD in the responder.
 - [x] DHCP: interface MTU (option 26), classless static routes (option 121), long
       options (RFC 3396). Done 2026-12-10: every option read as the join of its
       instances; option 26 bounds the stack's interface MTU (576 to the device's; live

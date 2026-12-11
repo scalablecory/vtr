@@ -13,10 +13,10 @@
 #include <optional>
 #include <vtr/allocators/single_instance.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/dns/message.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/timer.hpp>
-#include <vtr/mdns/dns.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 

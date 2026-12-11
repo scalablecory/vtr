@@ -23,6 +23,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/dhcp/dhcp.hpp>
+#include <vtr/dns/message.hpp>
 #include <vtr/ethernet/ethernet.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
@@ -41,7 +42,6 @@
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/ip/ipv4.hpp>
-#include <vtr/mdns/dns.hpp>
 #include <vtr/mdns/responder.hpp>
 #include <vtr/net/device.hpp>
 #include <vtr/net/host_adapters.hpp>

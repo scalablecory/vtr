@@ -2,6 +2,12 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- `client::run_named`: a server given by name, resolved through any name source
+  (`dns::named_endpoint`) and again only when the answer's TTL ends (RFC 4330 10.6, 10.7);
+  `client_stats::lookups`, `lookup_failures`.
+
 ## 0.1.0 (unreleased, phase 7)
 
 - Experimental: SNTP client and server (RFC 4330 over the RFC 5905 header) on timebase's

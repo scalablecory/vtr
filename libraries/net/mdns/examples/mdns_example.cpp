@@ -3,7 +3,7 @@
 // 10.2), then reads both back. The responder itself (mdns::responder) runs over any
 // io::datagram_socket and timer service; see examples/web-app.
 #include <cstdio>
-#include <vtr/mdns/dns.hpp>
+#include <vtr/dns/message.hpp>
 
 using namespace vtr;
 

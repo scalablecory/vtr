@@ -2,9 +2,8 @@
 
 Status: preview (0.4.0). Decisions 0021, 0022.
 
-- `vtr/mdns/dns.hpp`: DNS message codec (RFC 1035) shared with the later `dns` library:
-  header, names with bounded compression (backward pointers only, 64 hops, 255 bytes),
-  questions, records, a bounds-checked writer.
+- The DNS message codec it uses is `vtr/dns/message.hpp` in the `dns` library (moved
+  there 2026-12-10).
 - `vtr/mdns/responder.hpp`: `mdns::responder<Socket, Timers>`, an RFC 6762 responder for one
   host name's A record, generic over any `io::datagram_socket` bound to 5353 and joined to
   224.0.0.251. It runs over native UDP and over an io_uring UDP socket alike.
@@ -41,7 +40,7 @@ away).
 Example: `examples/mdns_example.cpp` (the codec: a query and an answer written and read
 back).
 
-Untrusted input: DNS messages from the network, fuzzed by its own target (`dns_message_fuzz`)
+Untrusted input: DNS messages from the network, fuzzed by the `dns` library's target (`dns_message_fuzz`)
 Footprint gate: `mdns_footprint`
 
 ## Ownership, cancellation, allocation
@@ -95,8 +94,8 @@ query kind, rate limiting, known-answer suppression, simultaneous-probe conflict
 three hosts starting together with one name (five seeds), post-probe conflicts and a
 defended late prober, NSEC answers, goodbyes, re-probe on link return, late address
 assignment, and codec
-compression and pointer loops. `fuzz/dns_fuzz.cpp` (`dns_message_fuzz`) fuzzes the reader
-and a name round trip from `fuzz/corpus/`. The web-app integration
+compression and pointer loops. The codec's fuzz target (`dns_message_fuzz`) is in the
+`dns` library. The web-app integration
 tests resolve the name with `dig` against both the native stack and io_uring sockets.
 
 ## Benchmarks

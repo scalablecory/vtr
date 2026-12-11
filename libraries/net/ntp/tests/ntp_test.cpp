@@ -632,6 +632,99 @@ TEST_CASE("ntp: run() polls no faster than every 15 s, and DENY ends it") {
 }
 
 namespace {
+// A server name that resolves as scripted: each lookup takes the next answer (nullopt: the
+// lookup fails), the last repeated; it records when it was asked.
+struct scripted_name {
+  struct answer {
+    std::optional<io::ipv4_address> address;
+    time::duration ttl{};
+  };
+  sim_fixture* f;
+  std::vector<answer> answers;
+  std::vector<time::instant> asked = {};
+  struct located {
+    io::ipv4_endpoint server;
+    time::instant expires;
+  };
+  task<std::optional<located>> resolve(io::cancel_token) {
+    asked.push_back(f->w.now());
+    const auto& a = answers[std::min(asked.size(), answers.size()) - 1];
+    if (!a.address)
+      co_return std::nullopt;
+    co_return located{{*a.address, ntp::port}, f->ex.now() + a.ttl};
+  }
+};
+task<void> serve_counted(sim_fixture& f, sim::datagram_socket& s, ntp::server_stats& st) {
+  server_t srv(s, f.ex, f.server_clock, leaps, f.pool, f.scfg, st);
+  co_await srv.run(f.stop.token());
+}
+task<void> run_named_client(sim_fixture& f, scripted_name& name, std::size_t* samples,
+                            time::duration for_how_long) {
+  auto cs = sim::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
+  VTR_ASSERT(cs.has_value());
+  client_t c(*cs, f.ex, f.client_clock, leaps, f.pool, f.ccfg, f.cstats);
+  io::cancel_source local;
+  auto on_sample = [](void* p, const ntp::sample&) noexcept { ++*static_cast<std::size_t*>(p); };
+  f.ex.spawn(cancel_after(f, local, for_how_long));
+  (void)co_await c.run_named(name, on_sample, samples, local.token());
+  f.stop.request_cancel();
+}
+} // namespace
+
+TEST_CASE("ntp: run_named() resolves the server's name again only when its TTL ends, and "
+          "follows a new address (RFC 4330 10.6, 10.7)") {
+  sim_fixture f;
+  f.ccfg.poll_interval = time::seconds(16);
+  const auto second = io::ipv4_address::from_octets(10, 0, 0, 3);
+  auto s1 = sim::datagram_socket::bind(f.net, f.server_ep);
+  auto s2 = sim::datagram_socket::bind(f.net, {second, ntp::port});
+  REQUIRE(s1.has_value());
+  REQUIRE(s2.has_value());
+  ntp::server_stats st1, st2;
+  f.ex.spawn(serve_counted(f, *s1, st1));
+  f.ex.spawn(serve_counted(f, *s2, st2));
+  scripted_name name{&f,
+                     {{f.server_ep.address(), time::seconds(40)}, {second, time::seconds(3600)}}};
+  std::size_t samples = 0;
+  REQUIRE(f.run(run_named_client(f, name, &samples, time::seconds(100))));
+  // Polls at 0, 16, 32, 48, 64, 80, 96 s; lookups at 0 and at the first poll past 40 s.
+  REQUIRE(name.asked.size() == 2u);
+  CHECK(name.asked[1] - name.asked[0] >= time::seconds(40));
+  CHECK(name.asked[1] - name.asked[0] < time::seconds(49));
+  CHECK_EQ(st1.replies, 3u);
+  CHECK_EQ(st2.replies, 4u);
+  CHECK_EQ(samples, 7u);
+  CHECK_EQ(f.cstats.lookups, 2u);
+}
+
+TEST_CASE("ntp: run_named() retries a failed lookup with backoff, and keeps the last address "
+          "when a later lookup fails") {
+  sim_fixture f;
+  f.ccfg.poll_interval = time::seconds(16);
+  auto s1 = sim::datagram_socket::bind(f.net, f.server_ep);
+  REQUIRE(s1.has_value());
+  ntp::server_stats st1;
+  f.ex.spawn(serve_counted(f, *s1, st1));
+  scripted_name name{&f,
+                     {{std::nullopt, {}},
+                      {std::nullopt, {}},
+                      {f.server_ep.address(), time::seconds(20)},
+                      {std::nullopt, {}}}};
+  std::size_t samples = 0;
+  REQUIRE(f.run(run_named_client(f, name, &samples, time::seconds(200))));
+  REQUIRE(name.asked.size() >= 4u);
+  // Failed lookups back off: 32 s, then 64 s (no faster than the 15 s floor in any case).
+  CHECK(name.asked[1] - name.asked[0] >= time::seconds(32));
+  CHECK(name.asked[2] - name.asked[1] >= time::seconds(64));
+  // Found at 96 s and polled every 16 s to 200 s: the address kept after the fourth lookup
+  // (at 128 s, past the 20 s TTL) failed, and the ones after it.
+  CHECK(samples >= 6u);
+  // Every lookup failed but the third; the last one asked may be the one stop cut short.
+  CHECK(f.cstats.lookup_failures + 2 >= name.asked.size());
+  CHECK(f.cstats.lookup_failures + 1 <= name.asked.size());
+}
+
+namespace {
 // The default pool, counting requests with an explicit alignment: a coroutine frame asks
 // for `natural`, the poll loop's single-instance pool for its block's alignment.
 struct counting_frames {
