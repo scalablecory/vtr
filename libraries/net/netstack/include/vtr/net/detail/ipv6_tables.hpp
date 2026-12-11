@@ -109,6 +109,10 @@ struct reasm_slot {
   std::uint16_t first_length = 0; // the first fragment's data, for the time exceeded quote
   time::instant deadline = time::instant::max();
   ip::fragment_tracker tracker{};
+  // Discarded for overlapping or inconsistent fragments: the buffer is gone, the key stays
+  // until the deadline so the packet's later fragments are dropped too (RFC 5722 4).
+  bool abandoned = false;
+  [[nodiscard]] bool in_use() const noexcept { return !buf.empty() || abandoned; }
 };
 inline constexpr std::size_t reasm_room = 48;
 

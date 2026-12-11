@@ -133,6 +133,9 @@ struct chain {
   std::span<const std::byte> upper;
   std::optional<fragment_info> fragment;
   bool router_alert = false;
+  // The offset from the IPv6 header of the Next Header field naming `protocol`: the
+  // pointer of a parameter problem when the caller does not take that protocol.
+  std::uint16_t next_header_field = 6;
 };
 
 // Why a packet is refused, as RFC 8200 4 and RFC 4443 3.4 say to report it. `pointer` is
@@ -275,6 +278,7 @@ inline std::optional<chain> walk(const parsed& pk, chain_error* err) noexcept {
     case next::ah:
       c.protocol = nh;
       c.upper = p.subspan(at);
+      c.next_header_field = static_cast<std::uint16_t>(nh_field);
       return c;
     default:
       return fail({param::unrecognized_next_header, static_cast<std::uint32_t>(nh_field)});

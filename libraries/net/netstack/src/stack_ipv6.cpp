@@ -446,8 +446,11 @@ void stack::on_ipv6(vtr::lease& frame, std::span<const std::byte> p, bool l2_mul
   }
   if (!c) {
     ++v.s->st.parameter_problems;
+    // An unrecognized option of action 10 is reported even to a group (RFC 8200 4.2; the
+    // walk leaves `icmp` false for action 11 there).
     if (err.icmp)
-      send_icmp6_error(icmp6::type::parameter_problem, err.code, err.pointer, *pk);
+      send_icmp6_error(icmp6::type::parameter_problem, err.code, err.pointer, *pk,
+                       err.code == ip::v6::param::unrecognized_option);
     return;
   }
   if (c->protocol == ip::v6::next::fragment) {
@@ -483,14 +486,16 @@ void stack::v6_dispatch(vtr::lease& frame, const ip::v6::parsed& pk, const ip::v
       hooks_->v6_tcp_input(*this, pk, c.upper);
       return;
     }
-    ++v.s->st.unknown_next_header;
-    return;
+    break; // TCP left out of the composition: as any upper layer we do not take
   case ip::v6::next::none:
-    return;
-  default:
-    ++v.s->st.unknown_next_header;
-    return;
+    return; // whatever follows is ignored (RFC 8200 4.7)
+  default:  // ESP, AH
+    break;
   }
+  // RFC 8200 4: parameter problem code 1, pointing at the Next Header field that names it.
+  ++v.s->st.unknown_next_header;
+  send_icmp6_error(icmp6::type::parameter_problem, ip::v6::param::unrecognized_next_header,
+                   c.next_header_field, pk);
 }
 
 void stack::on_icmp6(const ip::v6::parsed& pk, std::span<const std::byte> msg) noexcept {
@@ -597,6 +602,13 @@ void stack::on_icmp6_error(const icmp6::error_info& e) noexcept {
       u->has_error = true;
       return;
     }
+  }
+  // Any other packet of ours (an echo reply, a datagram from a closed port, ...): Packet
+  // Too Big still lowers the estimate (RFC 8201 4). TCP's are the hook's, which checks the
+  // quoted segment is in flight.
+  if (too_big && e.protocol != ip::v6::next::tcp) {
+    v6_lower_path_mtu(e.original_destination, e.mtu, clock_.now());
+    return;
   }
   ++v.s->st.errors_ignored;
 }
@@ -1067,6 +1079,40 @@ bool stack::send_icmp6(std::span<const std::byte> msg, const io::ipv6_address& s
   return send_ipv6(std::move(f), dst, direct);
 }
 
+namespace {
+// The ICMPv6 type of a packet's upper layer, found past any extension headers (a first
+// fragment's included) without validating them; -1 when it is not ICMPv6, or cannot be
+// told (a later fragment, a header that runs past the packet). RFC 4443 2.4 (e.1, e.2).
+int quoted_icmp6_type(const ip::v6::parsed& pk) noexcept {
+  std::uint8_t next = pk.h.next_header;
+  std::size_t at = 0;
+  const auto p = pk.payload;
+  for (int hops = 0; hops < 16; ++hops) {
+    switch (next) {
+    case ip::v6::next::icmp6:
+      return at < p.size() ? std::to_integer<int>(p[at]) : -1;
+    case ip::v6::next::hop_by_hop:
+    case ip::v6::next::routing:
+    case ip::v6::next::destination:
+      if (at + 2 > p.size())
+        return -1;
+      next = std::to_integer<std::uint8_t>(p[at]);
+      at += (std::to_integer<std::size_t>(p[at + 1]) + 1) * 8;
+      break;
+    case ip::v6::next::fragment:
+      if (at + 8 > p.size() || (load_be16(p.data() + at + 2) & 0xfff8) != 0)
+        return -1; // a later fragment: its upper header is not in it
+      next = std::to_integer<std::uint8_t>(p[at]);
+      at += 8;
+      break;
+    default:
+      return -1;
+    }
+  }
+  return -1;
+}
+} // namespace
+
 void stack::send_icmp6_error(std::uint8_t type, std::uint8_t code, std::uint32_t pointer,
                              const ip::v6::parsed& pk, bool even_multicast) noexcept {
   auto v = v6v();
@@ -1075,11 +1121,9 @@ void stack::send_icmp6_error(std::uint8_t type, std::uint8_t code, std::uint32_t
   if (pk.h.source.is_any() || pk.h.source.is_multicast() ||
       (pk.h.destination.is_multicast() && !even_multicast))
     return;
-  if (pk.h.next_header == ip::v6::next::icmp6 && !pk.payload.empty()) {
-    const auto t = std::to_integer<std::uint8_t>(pk.payload[0]);
-    if (icmp6::is_error(t) || t == icmp6::type::redirect)
-      return;
-  }
+  if (const int t = quoted_icmp6_type(pk);
+      t >= 0 && (icmp6::is_error(static_cast<std::uint8_t>(t)) || t == icmp6::type::redirect))
+    return;
   // (f): rate limited, with the IPv4 errors' bucket.
   if (!icmp_token(clock_.now())) {
     ++v.s->st.errors_rate_limited;
@@ -1266,7 +1310,7 @@ time::instant stack::v6_deadline() noexcept {
     if (d.mtu != 0)
       t = std::min(t, d.mtu_until);
   for (const auto& r : v.reasm)
-    if (!r.buf.empty())
+    if (r.in_use())
       t = std::min(t, r.deadline);
   return t;
 }

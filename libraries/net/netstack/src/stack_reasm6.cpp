@@ -68,14 +68,18 @@ void stack::v6_on_fragment(const ip::v6::parsed& pk, const ip::v6::chain& c) noe
   const time::instant now = clock_.now();
   v6::reasm_slot* slot = nullptr;
   for (auto& r : v.reasm)
-    if (!r.buf.empty() && r.id == f.id && r.source == pk.h.source &&
+    if (r.in_use() && r.id == f.id && r.source == pk.h.source &&
         r.destination == pk.h.destination) {
       slot = &r;
       break;
     }
+  if (slot && slot->abandoned) { // a later fragment of a discarded packet (RFC 5722 4)
+    drop();
+    return;
+  }
   if (!slot) {
     for (auto& r : v.reasm)
-      if (r.buf.empty()) {
+      if (!r.in_use()) {
         slot = &r;
         break;
       }
@@ -87,6 +91,7 @@ void stack::v6_on_fragment(const ip::v6::parsed& pk, const ip::v6::chain& c) noe
       ++st.reassembly_evictions;
       ++st.fragments_dropped;
       slot->buf.reset();
+      slot->abandoned = false;
     }
     slot->buf = reasm_pool_->try_acquire();
     if (slot->buf.empty() || slot->buf.capacity() <= v6::reasm_room) {
@@ -124,7 +129,7 @@ void stack::v6_on_fragment(const ip::v6::parsed& pk, const ip::v6::chain& c) noe
       ++st.reassembly_overlaps;
     drop();
     slot->buf.reset();
-    slot->deadline = time::instant::max();
+    slot->abandoned = true; // until its deadline: the rest of it is dropped as it comes
     return;
   }
   // Complete: an IPv6 header before the fragmentable part (the unfragmentable extension
@@ -146,8 +151,9 @@ void stack::v6_on_fragment(const ip::v6::parsed& pk, const ip::v6::chain& c) noe
   const auto wc = ip::v6::walk(*whole, &err);
   if (!wc) {
     ++st.parameter_problems;
-    if (err.icmp)
-      send_icmp6_error(icmp6::type::parameter_problem, err.code, err.pointer, *whole);
+    if (err.icmp) // as on_ipv6: action 10 is reported even to a group
+      send_icmp6_error(icmp6::type::parameter_problem, err.code, err.pointer, *whole,
+                       err.code == ip::v6::param::unrecognized_option);
     return;
   }
   if (wc->protocol == ip::v6::next::fragment) { // a fragment within a fragment
@@ -160,8 +166,13 @@ void stack::v6_on_fragment(const ip::v6::parsed& pk, const ip::v6::chain& c) noe
 void stack::v6_expire_reassembly(time::instant now) noexcept {
   auto v = v6v();
   for (auto& r : v.reasm) {
-    if (r.buf.empty() || now < r.deadline)
+    if (!r.in_use() || now < r.deadline)
       continue;
+    if (r.abandoned) { // its record ends; nothing to report
+      r.abandoned = false;
+      r.deadline = time::instant::max();
+      continue;
+    }
     ++v.s->st.reassembly_timeouts;
     ++v.s->st.fragments_dropped;
     // RFC 8200 4.5: time exceeded (reassembly) to the source if the first fragment came,
