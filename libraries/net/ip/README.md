@@ -2,7 +2,7 @@
 
 Status: preview (0.4.0).
 
-IPv4 for the native stack, header-only, portable, no allocation:
+IPv4 and IPv6 codecs for the native stack, header-only, portable, no allocation:
 
 - `vtr/ip/ipv4.hpp`: header codec with validation; the Internet checksum (incremental:
   every piece but the last of a chained sum must have an even length; eight bytes at a
@@ -51,8 +51,9 @@ no frames, no allocation.
 
 ## Not supported
 
-Forwarding (and so option processing beyond validation), IPv6, writing options,
-multiple interfaces or a routing table (one interface with a gateway), IGMPv3.
+Forwarding (and so option processing beyond validation), writing IPv4 options or IPv6
+extension headers other than the fragment and Router Alert headers, multiple interfaces
+or a routing table (one interface with a gateway), IGMPv3, IPv6 jumbograms.
 
 ## Verification
 

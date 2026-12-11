@@ -13,11 +13,13 @@ Two modes, chosen by the last router advertisement (RFC 4861 4.2; decision 0043)
 
 - **Managed (M):** Solicit (a random wait up to 1 s; Advertises collected for the first RT,
   the highest preference chosen, 255 taken at once), Request (REQ_MAX_RC 10), the address
-  added tentative and DAD's verdict read `dad_wait` (2 s) later: in use, a Decline and
-  `failure_wait` (10 s) before soliciting again. Bound: Renew to the server at T1, Rebind
-  at T2, the address removed at the end of its valid lifetime. T1 and T2 of 0 are 0.5 and
-  0.8 of the preferred lifetime. NoBinding to a Renew sends a Request; an address given
-  a valid lifetime of 0 is removed. One IA_NA, one address.
+  added tentative and DAD's verdict read `dad_wait` (2 s) later, then every `dad_poll`
+  (250 ms) while the host still has it tentative (`dhcp6_host::tentative`): in use, a
+  Decline and `failure_wait` (10 s) before soliciting again. Bound: Renew to the server
+  at T1, Rebind at T2, the address removed at the end of its valid lifetime. T1 and T2 of
+  0 are 0.5 and 0.8 of the preferred lifetime, at least 1 s (RFC 8415 14.2: never at
+  once). NoBinding to a Renew sends a Request; an address given a valid lifetime of 0 is
+  removed. One IA_NA, one address.
 - **Other only (O):** Information-request for DNS servers, repeated after the refresh
   time (86400 s by default, at least 600 s).
 - **Neither:** nothing is sent. `net::report_router_flags(stack, client)` wakes the client
@@ -26,7 +28,9 @@ Two modes, chosen by the last router advertisement (RFC 4861 4.2; decision 0043)
 Retransmission follows RFC 8415 15 (RAND in [-0.1, 0.1], the first Solicit's above 0)
 with SOL_MAX_RT and INF_MAX_RT taken from servers (60 to 86400 s). Transaction IDs and
 jitter come from a generator keyed by `config::seed` (no default). The DUID is DUID-LL
-from the MAC (RFC 8415 11.4); the IAID is `config::iaid` (1).
+from the MAC (RFC 8415 11.4); the IAID is `config::iaid` (1). Transmissions are rate
+limited (RFC 8415 14.1): a token bucket of `config::rate_limit` (20) per
+`config::rate_window` (20 s); one over it is not sent (`stats().rate_limited`).
 
 - **Link state:** `link_changed(up)`. On return a bound client sends a Confirm (NotOnLink
   removes the address; no answer keeps it, RFC 8415 18.2.3); an unbound one starts over.
@@ -61,11 +65,15 @@ The client borrows the socket, timer service, host and buffer pool. No allocatio
 
 ## Known hazards
 - **A failure with the timer heap full.** As in `dhcp`: a retry after a failed receive
-  then yields instead of sleeping, and sends nothing meanwhile (`sends_suppressed`).
-- **DAD's verdict after a fixed wait.** The host reports an address DAD marked duplicate
-  or that could not be added (the stack's address table full) as in use, so the client
-  declines it; a table too small for the lease declines every address a server offers.
-  Size `stack_limits::ipv6_addresses` for the link-local, SLAAC's addresses and one more.
+  then yields instead of sleeping, and sends nothing meanwhile (`sends_suppressed`). A
+  receive whose deadline cannot be armed is a failure of the attempt, waited out the same
+  way. With a timer service that cannot yield either (no `yield()`), nothing could
+  suspend: `run` returns and `stalled()` is true, rather than spin the core.
+- **An address the table cannot hold is declined.** The host reports an address DAD
+  marked duplicate or that could not be added (the stack's address table full) as in
+  use, so the client declines it; a table too small for the lease declines every address
+  a server offers. Size `stack_limits::ipv6_addresses` for the link-local, SLAAC's
+  addresses and one more.
 - **Release is sent once.** The client is stopping; a lost Release leaves the binding on
   the server until its valid lifetime ends.
 

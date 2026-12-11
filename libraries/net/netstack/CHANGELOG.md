@@ -4,6 +4,21 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- IPv6 fixes from the phase 9 review (`plan/reviews/2026-12-11-p9-ipv6.md`). Breaking: a
+  `sized_stack` with IPv6 takes an `ipv6_config` (`stable_secret`, RFC 7217's key kept
+  across restarts, and `reassembly`, a pool of leases of at least 1548 bytes, RFC 8200 5);
+  `ipv6_reassembly` must be at least 1; new limits `ipv6_routers`, `ipv6_prefixes`,
+  `ipv6_destinations`. The application's group joins are capped at `ipv6_groups` and a
+  join that finds no entry fails (`groups_full`); a duplicate stable address tries the
+  next identifier (RFC 7217 6) and DAD carries an RFC 7527 nonce (`dad_looped_back`);
+  duplicates expire with their valid lifetime; connections on a removed address are
+  aborted; a fragmented datagram that does not fit the resolution queue is refused whole
+  (`fragments_unqueued`); first-fragment chain errors draw their own code and pointer;
+  packets from `::` and `::1` reach no socket (`bad_source`); no link-local source beyond
+  the link; MLDv1 report suppression; redirects go with their router or target; TCP's
+  progress confirms reachability, its R1 and black-hole advice for IPv6 connections go to
+  IPv6 (the IPv4 address conflict no longer resets them); a closed IPv6 connection no
+  longer swallows segments for its 4-tuple; every prefix of an advertisement is taken.
 - Flow steering for per-core stacks sharing one address: `vtr/net/steering.hpp`
   (`flow_steering`, `steer`, `flow_owner`, `fragment_owner`), `steered_receive_loop` and
   `steering_stats` in `device.hpp`, `stack_config::flow_share` and `flow_shares` (the

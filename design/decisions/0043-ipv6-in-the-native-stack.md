@@ -46,10 +46,13 @@ code (`netstack_udp_only` gates it).
 - **Addresses (RFC 4862, RFC 7217).** A link-local address and, from Router
   Advertisements, one address per autonomous prefix (up to the table), each with
   Duplicate Address Detection (one Neighbor Solicitation, a RetransTimer apart, before it
-  is used). Interface identifiers are RFC 7217 stable-privacy values keyed by a subkey of
-  `stack_config::secret`, not EUI-64: they do not reveal the MAC and need no new secret.
-  A duplicate address is dropped and counted (no retry with another identifier: RFC 7217
-  5's DAD counter is a later item). Static addresses may be configured too.
+  is used). Interface identifiers are RFC 7217 stable-privacy values, not EUI-64: they do
+  not reveal the MAC. Their key is `ipv6_config::stable_secret`, a secret the composition
+  keeps across restarts (RFC 7217 5: per installation, not per boot; amended 2026-12-11,
+  phase 9 review P9R-9: a subkey of the per-boot `stack_config::secret` changed the
+  addresses at every boot). A duplicate tries the next DAD counter (RFC 7217 6, three
+  retries a second apart), and DAD carries an RFC 7527 nonce. Static addresses may be
+  configured too.
 - **Neighbor discovery (RFC 4861).** Neighbor Solicitation and Advertisement with the
   reachability states (incomplete, reachable, stale, delay, probe), Router Solicitation
   at start, Router Advertisements giving the default routers, prefixes, MTU and hop
@@ -64,9 +67,12 @@ code (`netstack_udp_only` gates it).
   Too Big lowering a per-destination path MTU (RFC 8201) with the IPv4 table's aging.
 - **Extension headers (RFC 8200).** Hop-by-hop first only, options by their action bits;
   routing headers with segments left are refused with a parameter problem (a host
-  forwards nothing; RFC 5095 for type 0); fragments reassembled with the IPv4 reassembly
-  limits (RFC 8200 4.5, overlap drops the datagram, RFC 5722); atomic fragments taken
-  as whole datagrams (RFC 6946). UDP over the path MTU is fragmented at the source.
+  forwards nothing; RFC 5095 for type 0); fragments reassembled (RFC 8200 4.5, overlap
+  drops the datagram, RFC 5722) into leases of the pool every IPv6 stack is given at
+  construction (`ipv6_config::reassembly`, at least 1548 bytes a lease: RFC 8200 5's
+  1500 octets is a MUST, so reassembly is not optional with IPv6; amended 2026-12-11);
+  atomic fragments taken as whole datagrams (RFC 6946). UDP over the path MTU is
+  fragmented at the source.
 - **DHCPv6 (RFC 8415)** is a separate library, as DHCPv4 is: an information-request
   client for DNS servers when RAs set the O flag, and a stateful client (IA_NA) when they
   set M.
@@ -76,13 +82,18 @@ code (`netstack_udp_only` gates it).
 ## Consequences
 - An IPv4-only composition is unchanged: no field grows, no code is linked (gated by a
   footprint check that names no IPv6 symbol).
-- A composition that wants IPv6 sets `ipv6_addresses` and uses the v6 handles; its
-  generic consumers (`http`, `mdns`) take the endpoint type from the socket.
+- A composition that wants IPv6 sets `ipv6_addresses`, gives the constructor an
+  `ipv6_config` (a stable secret it stores, a reassembly pool) and uses the v6 handles;
+  its generic consumers (`http`, `mdns`) take the endpoint type from the socket. The
+  routers, prefixes and destination entries are `stack_limits` too (`ipv6_routers`,
+  `ipv6_prefixes`, `ipv6_destinations`), and the application's group joins are capped at
+  `ipv6_groups`, beside the addresses' solicited-node groups.
 - Two socket families with one implementation: the v6 handles wrap the v4 ones and
   convert endpoints; a v4 connection seen through a v6 handle reports mapped addresses.
-- Not done (recorded as partial in the matrices): temporary addresses (RFC 8981),
-  optimistic DAD (RFC 4429), RFC 7217's DAD retry counter, multiple interfaces and
-  zones, router preferences and route information options (RFC 4191), SEND.
+- Not offered (recorded in the matrices): temporary addresses (RFC 8981), optimistic DAD
+  (RFC 4429), multiple interfaces and zones, router preferences and route information
+  options (RFC 4191), SEND, flow labels (RFC 6437 permits a source that sets none), an
+  echo request API (RFC 4443 4.1, a SHOULD), MLD source filtering.
 - Revisit if a composition needs IPv6 without IPv4, or if the parallel table's lookups
   show in the TCP benchmarks.
 

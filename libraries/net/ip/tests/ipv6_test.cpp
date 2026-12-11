@@ -332,6 +332,51 @@ TEST_CASE("ipv6: router advertisements and their options (RFC 4861 4.2, 4.6, 6.1
   CHECK_EQ(ra_even->opts.dns_count, 0);
 }
 
+TEST_CASE("ipv6: a DAD solicitation carries a Nonce option (RFC 7527 4.1); every prefix of "
+          "an options area is visited") {
+  const auto target = addr("2001:db8::5");
+  std::vector<std::byte> m(32);
+  m.resize(icmp6::nd::write_ns(m, target, nullptr, std::uint64_t{0xfedcba987654321}));
+  REQUIRE(m.size() == 32u);
+  CHECK_EQ(std::to_integer<int>(m[24]), int{icmp6::nd::option::nonce});
+  CHECK_EQ(std::to_integer<int>(m[25]), 1);
+  const auto sn = io::ipv6_address::solicited_node(target);
+  char sn_text[46];
+  sn_text[format(sn, sn_text)] = 0;
+  auto p = nd(m, "::", sn_text);
+  auto ns = icmp6::nd::parse_ns(p.h, p.msg);
+  REQUIRE(ns.has_value());
+  REQUIRE(ns->opts.nonce.has_value());
+  CHECK_EQ(*ns->opts.nonce, std::uint64_t{0xcba987654321}); // its low 48 bits
+  std::vector<std::byte> plain(24);
+  plain.resize(icmp6::nd::write_ns(plain, target, nullptr));
+  p = nd(plain, "::", sn_text);
+  ns = icmp6::nd::parse_ns(p.h, p.msg);
+  REQUIRE(ns.has_value());
+  CHECK(!ns->opts.nonce.has_value());
+  // Six prefix options (options keeps four; for_each_prefix sees all six), then a
+  // malformed option that stops the walk.
+  std::vector<std::byte> o;
+  for (std::uint8_t i = 0; i < 6; ++i) {
+    std::byte pi[32]{std::byte{icmp6::nd::option::prefix_information}, std::byte{4}, std::byte{64},
+                     std::byte{0xc0}};
+    pi[17] = std::byte{i};
+    o.insert(o.end(), pi, pi + 32);
+  }
+  std::vector<std::uint8_t> seen;
+  icmp6::nd::for_each_prefix(o, [&](const icmp6::nd::prefix_info& pi) {
+    CHECK(pi.on_link && pi.autonomous && pi.length == 64);
+    seen.push_back(static_cast<std::uint8_t>(pi.prefix.bytes[1]));
+  });
+  CHECK_EQ(seen.size(), 6u);
+  CHECK(seen.back() == 5u);
+  o.push_back(std::byte{3});
+  o.push_back(std::byte{0}); // length 0
+  std::size_t n = 0;
+  icmp6::nd::for_each_prefix(o, [&](const icmp6::nd::prefix_info&) { ++n; });
+  CHECK_EQ(n, 6u);
+}
+
 TEST_CASE("ipv6: neighbor solicitations and advertisements round-trip and are validated") {
   const auto target = addr("2001:db8::5");
   const io::mac_address mac{{2, 0, 0, 0, 0, 7}};

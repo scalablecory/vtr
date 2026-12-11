@@ -130,11 +130,12 @@ udp_socket::send_awaiter udp6_socket::send_to(vtr::lease l, io::ipv6_endpoint to
   const bool fits = ip::v6::header_size + udp::header_size + n <= mtu;
   if ((!fits && u->dont_fragment) || udp::header_size + n > 65535)
     return {{std::unexpected(io::error::message_too_long), std::move(l)}};
+  if (!dst.is_multicast() && s->v6_next_hop(dst).is_any())
+    return {{std::unexpected(io::error::network_unreachable), std::move(l)}};
+  // None while DAD runs, or (off the link) with only a link-local address so far.
   const io::ipv6_address src = s->ipv6_source_for(dst);
   if (src.is_any())
     return {{std::unexpected(io::error::address_unavailable), std::move(l)}};
-  if (!dst.is_multicast() && s->v6_next_hop(dst).is_any())
-    return {{std::unexpected(io::error::network_unreachable), std::move(l)}};
   const std::uint8_t hop = u->ttl ? u->ttl : dst.is_multicast() ? 1 : s->v6v().s->hop_limit;
   if (!fits) {
     std::byte h[udp::header_size];

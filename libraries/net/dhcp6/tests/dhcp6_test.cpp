@@ -11,6 +11,7 @@
 #include <vector>
 #include <vtr/dhcp6/dhcp6.hpp>
 #include <vtr/ethernet/ethernet.hpp>
+#include <vtr/io/testing/failing.hpp>
 #include <vtr/ip/icmp6.hpp>
 #include <vtr/ip/ipv6.hpp>
 #include <vtr/net/host_adapters.hpp>
@@ -322,10 +323,15 @@ using client_type =
     dhcp6::client<net::udp6_socket, exec::executor, net::dhcp6_host_adapter, test_frames>;
 
 struct lab {
-  explicit lab(std::uint64_t seed = 1) : n(seed), r(n.seg) {
-    n.add_host(1);        // a server
+  // `client_stack`, when given, changes the client's stack configuration.
+  explicit lab(std::uint64_t seed = 1, void (*client_stack_cfg)(net::stack_config&) = nullptr)
+      : n(seed), r(n.seg) {
+    n.add_host(1); // a server
+    n.configure = client_stack_cfg;
     n.add_host(2, false); // the client
+    n.configure = nullptr;
   }
+  void (*client_cfg)(dhcp6::config&) = nullptr; // the client's own settings, applied last
   network n;
   router r;
   server_script script, script2;
@@ -362,6 +368,8 @@ struct lab {
     net::dhcp6_host_adapter host(cs);
     dhcp6::config cfg{.seed = {0x6468, 0x6336}};
     cfg.release_on_stop = release_on_stop;
+    if (client_cfg)
+      client_cfg(cfg);
     client_type c(*sock, n.ex, host, cs.mac(), pool, cfg, frames);
     net::report_router_flags(cs, c);
     n.ex.spawn(run_servers(two_servers));
@@ -855,6 +863,131 @@ TEST_CASE("dhcp6: with the buffer pool empty, each attempt is waited out, not sp
   CHECK(no_buffer >= 3u);
   CHECK(no_buffer <= 6u);
   CHECK(t.script.of(dhcp6::message_type::solicit)[0]->at >= instant{} + seconds(30));
+}
+
+TEST_CASE("dhcp6: a one-second preferred lifetime with T1 and T2 of 0 refreshes once a second "
+          "at most, not in a loop (RFC 8415 14.2, 21.4)") {
+  lab t;
+  t.script.preferred = 1;
+  t.script.valid = 120;
+  std::size_t refreshes = 0;
+  (void)t.scenario(
+      true, false,
+      [&](client_type&, net::dhcp6_host_adapter&) {
+        const auto reqs = t.script.of(dhcp6::message_type::request);
+        refreshes = t.script.count(dhcp6::message_type::renew) +
+                    t.script.count(dhcp6::message_type::rebind);
+        return refreshes > 1000 || (!reqs.empty() && t.n.w.now() - reqs[0]->at >= seconds(12));
+      },
+      seconds(60), [](auto&, auto&) {});
+  CHECK(refreshes >= 5u);
+  CHECK(refreshes <= 12u);
+  const auto rens = t.script.of(dhcp6::message_type::renew);
+  for (std::size_t i = 1; i < rens.size(); ++i)
+    CHECK(rens[i]->at - rens[i - 1]->at >= milliseconds(900));
+}
+
+TEST_CASE("dhcp6: transmissions are rate limited (RFC 8415 14.1)") {
+  lab t;
+  t.client_cfg = [](dhcp6::config& c) {
+    c.rate_limit = 2; // two at once, then one per 10 s
+    c.rate_window = seconds(20);
+  };
+  t.script.silent = true; // Solicits retransmitted after 1, 2, 4, 8 ... s
+  std::uint64_t limited = 0;
+  (void)t.scenario(
+      true, false,
+      [&](client_type& c, net::dhcp6_host_adapter&) {
+        limited = c.stats().rate_limited;
+        return t.n.w.now() >= instant{} + seconds(40);
+      },
+      seconds(60), [](auto&, auto&) {});
+  const auto sols = t.script.of(dhcp6::message_type::solicit);
+  REQUIRE(!sols.empty());
+  // In any span of time T, at most 2 + T / 10 s.
+  for (std::size_t i = 0; i < sols.size(); ++i)
+    for (std::size_t j = i + 1; j < sols.size(); ++j)
+      CHECK((j - i + 1) <=
+            2 + static_cast<std::size_t>((sols[j]->at - sols[i]->at).ns / seconds(10).ns));
+  CHECK(limited >= 1u);
+}
+
+TEST_CASE("dhcp6: the address is bound only when DAD has finished with it, however long that "
+          "takes (RFC 8415 18.2.10.1)") {
+  // Four solicitations a second apart: DAD runs 4 s, past the client's first look at 2 s.
+  lab t(1, [](net::stack_config& c) { c.ipv6_dad_transmits = 4; });
+  bool tentative_at_bind = true;
+  REQUIRE(t.scenario(
+      true, false,
+      [&](client_type& c, net::dhcp6_host_adapter&) {
+        if (c.current() != dhcp6::state::bound)
+          return false;
+        const auto* s = t.client_stack().find_ipv6_address(leased(0x50));
+        tentative_at_bind = !s || s->state == net::v6::address_state::tentative;
+        return true;
+      },
+      seconds(60), [](auto&, auto&) {}));
+  CHECK(!tentative_at_bind);
+  const auto& req = *t.script.of(dhcp6::message_type::request)[0];
+  CHECK(t.n.w.now() - req.at >= seconds(4));
+}
+
+namespace {
+// A host whose router advertised Managed, and that does nothing else.
+struct managed_host {
+  bool managed() { return true; }
+  bool other() { return false; }
+  void bind(const dhcp6::lease&) {}
+  void unbind(const dhcp6::lease&) {}
+  bool tentative(const io::ipv6_address&) { return false; }
+  bool duplicate(const io::ipv6_address&) { return false; }
+  void configure(const dhcp6::other_config&) {}
+};
+// A socket whose every operation fails at once.
+struct broken6_socket {
+  using endpoint_type = io::ipv6_endpoint;
+  unsigned receives = 0, sends = 0;
+  io::testing::ready<io::completion<io::datagram_info<io::ipv6_endpoint>>>
+  receive_from(vtr::lease l, io::cancel_token = {}) {
+    ++receives;
+    return {{std::unexpected(io::error::io_failure), std::move(l)}};
+  }
+  io::testing::ready<io::completion<std::size_t>> send_to(vtr::lease l, io::ipv6_endpoint,
+                                                          io::cancel_token = {}) {
+    ++sends;
+    return {{std::unexpected(io::error::io_failure), std::move(l)}};
+  }
+  io::ipv6_endpoint local_endpoint() const noexcept { return {}; }
+};
+// A timer service with no room for any timer, and no way to yield.
+struct full_timers {
+  unsigned sleeps = 0;
+  time::instant now() const noexcept { return {}; }
+  io::testing::ready<io::result<void>> sleep_until(time::instant, io::cancel_token = {}) {
+    ++sleeps;
+    return {std::unexpected(io::error::no_buffer_space)};
+  }
+  struct deadline {
+    deadline(full_timers&, io::cancel_source&, time::instant) noexcept {}
+    [[nodiscard]] bool active() const noexcept { return false; }
+  };
+};
+} // namespace
+
+TEST_CASE("dhcp6: with the socket and every timer failing and no way to yield, run returns "
+          "instead of spinning") {
+  lab t;
+  broken6_socket sock;
+  full_timers timers;
+  managed_host host;
+  dhcp6::config cfg{.seed = {0x6468, 0x6336}};
+  dhcp6::client<broken6_socket, full_timers, managed_host> c(sock, timers, host,
+                                                             t.client_stack().mac(), t.pool, cfg);
+  io::cancel_source stop;
+  REQUIRE(t.n.run(c.run(stop.token()), seconds(5)));
+  CHECK(c.stalled());
+  CHECK(sock.sends + sock.receives <= 4u);
+  CHECK(timers.sleeps <= 2u);
 }
 
 // --- the codec ---------------------------------------------------------------------------------

@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Phase 9 review (`plan/reviews/2026-12-11-p9-ipv6.md`): the Nonce option (RFC 7527:
+  `nd::option::nonce`, `options::nonce`, `write_ns`'s optional nonce);
+  `nd::for_each_prefix` (every Prefix Information option, not only `max_prefixes`) and
+  `nd::read_prefix`; `v6::chain_error::truncated` (a header cut short, which a first
+  fragment reports as code 3).
+
 - IPv6 codecs (decision 0043): `ipv6.hpp` (header, extension chain walk, pseudo-header
   sum, fragment and Router Alert headers) and `icmp6.hpp` (ICMPv6 errors and echo,
   neighbor discovery, MLDv2); test `ipv6_test`, fuzz target `ipv6_packet_fuzz`.

@@ -83,6 +83,35 @@ void stack::hook_v6_tcp_path_mtu(stack& s, const io::ipv6_address* dst) noexcept
   }
 }
 
+void stack::hook_v6_tcp_address_removed(stack& s, const io::ipv6_address& a) noexcept {
+  // RFC 4862 5.5.4: the address is invalid; its connections end without another segment
+  // from it (flush_conn6 sends nothing from an address no longer ours, the reset either).
+  auto table = s.v6v().conns;
+  for (std::size_t i = 0; i < s.conns_.size(); ++i) {
+    auto& c = s.conns_[i];
+    if (!c.in_use || !c.v6 || c.c.finished() || table[i].local != a)
+      continue;
+    c.c.abort();
+    s.flush_conn(c);
+    s.after_change(c);
+  }
+}
+
+void stack::hook_v6_tcp_path_advice(stack& s, conn_slot& c, bool black_hole,
+                                    time::instant now) noexcept {
+  const io::ipv6_address remote =
+      s.v6v().conns[static_cast<std::size_t>(&c - s.conns_.data())].remote;
+  if (!black_hole) { // R1 (RFC 9293 MUST-20): neighbor unreachability detection checks the hop
+    s.v6_reachability_hint(remote, false, now);
+    return;
+  }
+  // A black hole: the estimate to the peer drops to the IPv6 minimum (every link carries
+  // 1280 bytes, RFC 8200 5), for every connection to it; this one's segments follow it.
+  s.v6_lower_path_mtu(remote, ip::v6::minimum_mtu, now);
+  if (c.in_use)
+    c.c.set_path_mtu(static_cast<std::uint16_t>(s.v6_path_mtu(remote) - 20));
+}
+
 // An ICMPv6 error quoting one of our segments (RFC 4443 3, RFC 5927): Packet Too Big
 // lowers the path MTU if it quotes data in flight; port unreachable and an unrecognized
 // next header are hard errors (as their IPv4 counterparts, RFC 1122 4.2.3.9); the rest
@@ -90,7 +119,7 @@ void stack::hook_v6_tcp_path_mtu(stack& s, const io::ipv6_address* dst) noexcept
 bool stack::hook_v6_tcp_icmp_error(stack& s, const icmp6::error_info& e) noexcept {
   const std::uint16_t sport = load_be16(e.transport.data());
   const std::uint16_t dport = load_be16(e.transport.data() + 2);
-  conn_slot* c = s.find_conn6(e.original_source, sport, e.original_destination, dport);
+  conn_slot* c = s.find_conn6(e.original_source, sport, e.original_destination, dport, true);
   if (!c)
     return false;
   const tcp::seq quoted{load_be32(e.transport.data() + 4)};
@@ -136,8 +165,11 @@ std::size_t stack::index_hash6(const io::ipv6_address& local, std::uint16_t lpor
 }
 
 stack::conn_slot* stack::find_conn6(const io::ipv6_address& local, std::uint16_t lport,
-                                    const io::ipv6_address& remote, std::uint16_t rport) noexcept {
+                                    const io::ipv6_address& remote, std::uint16_t rport,
+                                    bool finished_too) noexcept {
   // Through the 4-tuple index, as find_conn: per-packet work does not grow with the slots.
+  // A finished connection still in its slot answers nothing (as find_conn): a segment for
+  // its four-tuple is reset, a new SYN finds the listener (RFC 9293 3.10.7.1).
   if (conn_index_.empty())
     return nullptr;
   auto table = v6v().conns;
@@ -146,7 +178,7 @@ stack::conn_slot* stack::find_conn6(const io::ipv6_address& local, std::uint16_t
     const auto k = static_cast<std::size_t>(conn_index_[i]);
     auto& c = conns_[k];
     if (c.in_use && c.v6 && c.local.port() == lport && c.remote.port() == rport &&
-        table[k].remote == remote && table[k].local == local)
+        table[k].remote == remote && table[k].local == local && (finished_too || !c.c.finished()))
       return &c;
   }
   return nullptr;
@@ -242,7 +274,12 @@ void stack::on_tcp6(const ip::v6::parsed& pk, std::span<const std::byte> seg) no
   const time::instant now = clock_.now();
   if (conn_slot* c =
           find_conn6(pk.h.destination, s->destination_port, pk.h.source, s->source_port)) {
+    const std::size_t unacked = c->c.unsent_or_unacked();
     c->c.on_segment(*s, now);
+    // New data acknowledged: forward progress confirms the next hop reachable (RFC 4861
+    // 7.3.1), sparing it a probe.
+    if (c->c.unsent_or_unacked() < unacked)
+      v6_reachability_hint(pk.h.source, true, now);
     flush_conn(*c);
     after_change(*c);
     return;
@@ -319,6 +356,17 @@ void stack::flush_conn6(conn_slot& c) noexcept {
   const time::instant now = clock_.now();
   const auto& a = v6v().conns[static_cast<std::size_t>(&c - conns_.data())];
   const std::uint8_t hops = c.ttl ? c.ttl : v6v().s->hop_limit;
+  // RFC 4862 5.5.4: nothing goes from an address no longer ours (removed, or expired). The
+  // connection ends; what it would send (a reset among it) is dropped.
+  if (const v6::address_slot* own = v6_find_address(a.local); !own || !own->usable()) {
+    if (!c.c.finished())
+      c.c.abort();
+    for (int i = 0; i < 8 && c.c.next_output(now, 0); ++i) {
+    }
+    schedule(c);
+    next_deadline_ = std::min(next_deadline_, c.timer_at);
+    return;
+  }
   for (;;) {
     if (tx_retry_at_ != time::instant::max()) {
       c.output_blocked = true;
@@ -431,9 +479,14 @@ bool stack::connect6_awaiter::await_ready() noexcept {
     early_ = io::error::invalid_argument;
     return true;
   }
-  const io::ipv6_address src = s_->ipv6_source_for(dst);
-  if (src.is_any() || s_->v6_next_hop(dst).is_any()) {
+  if (s_->v6_next_hop(dst).is_any()) {
     early_ = io::error::network_unreachable;
+    return true;
+  }
+  // None while DAD runs, or (off the link) with only a link-local address so far.
+  const io::ipv6_address src = s_->ipv6_source_for(dst);
+  if (src.is_any()) {
+    early_ = io::error::address_unavailable;
     return true;
   }
   auto idx = s_->alloc_conn(false, s_->tcp_config_for6(dst));

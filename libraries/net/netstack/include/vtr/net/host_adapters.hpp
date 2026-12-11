@@ -64,6 +64,10 @@ public:
   void unbind(const Lease& l) noexcept {
     (void)s_->remove_ipv6_address(l.address);
   }
+  [[nodiscard]] bool tentative(const io::ipv6_address& a) noexcept {
+    const auto* slot = s_->find_ipv6_address(a);
+    return slot != nullptr && slot->state == v6::address_state::tentative;
+  }
   [[nodiscard]] bool duplicate(const io::ipv6_address& a) noexcept {
     const auto* slot = s_->find_ipv6_address(a);
     return slot == nullptr || slot->state == v6::address_state::duplicate;
