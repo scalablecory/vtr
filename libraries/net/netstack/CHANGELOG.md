@@ -27,6 +27,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `netstack_input6_fuzz`: the IPv6 input path fuzzed through a whole stack.
 - `udp_socket_source` and `udp6_socket_source` in `host_adapters.hpp`: a fresh socket on an
   ephemeral port per call, for the `dns` resolver (one port per query, RFC 5452).
+- `stack::ipv6_on_link`; `interface_ipv6_addresses` and `interface_on_link6` in
+  `host_adapters.hpp`, for the dual-stack mDNS responder.
+- Fix: a neighbor solicitation from a source outside our on-link prefixes was answered
+  through next-hop selection, which found no route and dropped the advertisement; it now
+  goes to the link-layer address the solicitation gave (RFC 4861 7.2.4).
 - Static routes (`set_routes`, `static_routes`, `next_hop`; `stack_limits::routes`, 4 by
   default; `routes_dropped`) and the interface MTU (`set_interface_mtu`,
   `interface_mtu`), which `dhcp_host_adapter` applies from DHCP options 121 and 26. The

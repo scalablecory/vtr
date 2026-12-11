@@ -1,12 +1,27 @@
 # mdns
 
-Status: preview (0.4.0). Decisions 0021, 0022.
+Status: preview (0.4.0). Decisions 0021, 0022, 0044.
 
 - The DNS message codec it uses is `vtr/dns/message.hpp` in the `dns` library (moved
   there 2026-12-10).
 - `vtr/mdns/responder.hpp`: `mdns::responder<Socket, Timers>`, an RFC 6762 responder for one
-  host name's A record, generic over any `io::datagram_socket` bound to 5353 and joined to
-  224.0.0.251. It runs over native UDP and over an io_uring UDP socket alike.
+  host name's address records, generic over any `io::datagram_socket` bound to 5353. Over
+  an IPv4 socket joined to 224.0.0.251 it owns the A record. Over a dual-stack IPv6 socket
+  (`net::udp6_socket`) joined to ff02::fb and 224.0.0.251 it also owns an AAAA record for
+  each usable IPv6 address (up to `max_ipv6_addresses`, 4), read through
+  `ipv6_options::addresses` (`net::interface_ipv6_addresses` for the native stack), and
+  `ipv6_options::on_link` (`net::interface_on_link6`) for IPv6 unicast sources. It runs
+  over native UDP and over an io_uring UDP socket alike.
+
+Over both families (decision 0044): probes and announcements carry every record and go to
+the group of each family in which the host has an address; a multicast answer goes to the
+group of the family the query came on; an answer for one family's records carries the
+other's as additional data (RFC 6762 6.2); known answers take out only the records they
+name; A, AAAA and NSEC answers are rate-limited separately, per family; a record of our
+name of a type we own whose data is not ours is a conflict (a type we do not own is not);
+the simultaneous-probe tie-break compares both sides' A and AAAA records sorted (8.2);
+when every address of a family goes, its records get a goodbye, and a changed set is
+announced with the cache-flush bit. Link-local IPv6 sources are on the link.
 
 Behaviour: waits for an address; after a random 0-250 ms delay (keyed generator, `seed` has
 no default) probes three times at 250 ms (first probe QU); a lost simultaneous-probe
@@ -17,9 +32,9 @@ goodbyes (TTL 0) are ignored as claims. Two announcements a second apart; answer
 multicast queries with cache-flush records rate-limited to once per second (probes are
 answered at once), QU questions by unicast (by multicast when the record was not
 multicast within a quarter of its TTL, section 5.4), and legacy unicast queries (source port not
-5353) with the question echoed and TTL 10. Queries for other types of our name (AAAA, TXT,
-...) get an NSEC record listing only A; A answers carry it as additional data (section
-6.1). Known-answer suppression applies when the querier's TTL is at least half of ours.
+5353) with the question echoed and TTL 10. Queries for other types of our name (TXT, AAAA
+on IPv4, ...) get an NSEC record listing the types we have (A, AAAA); address answers carry
+it as additional data (section 6.1). Known-answer suppression applies when the querier's TTL is at least half of ours.
 Everything is sent with IP TTL 255 (section 11) when the socket has `set_ttl` (the native
 stack and io_uring sockets do).
 Goodbye packets for the announced record on stop, rename and loss of the address (10.1);
@@ -59,12 +74,15 @@ Nothing allocates.
 
 ## Not supported
 
-Services (PTR/SRV/TXT, DNS-SD: deferred, decision 0022), AAAA (no IPv6), response
-aggregation delays (20-120 ms) for shared records (A is unique, so it answers at once), a
-record cache, multiple host names or interfaces.
+Services (PTR/SRV/TXT, DNS-SD: decision 0044's second step, not yet), response
+aggregation delays (20-120 ms) for shared records (A and AAAA are unique, so they answer
+at once), a record cache, multiple host names or interfaces, more than 4 IPv6 addresses
+(the rest are not announced), and records other than A and AAAA in a rival's probe (the
+tie-break compares those two types only).
 
 ## Limits and frames
-- Fixed limits: names up to 255 bytes (`dns::max_name`), one hostname, one A record; one
+- Fixed limits: names up to 255 bytes (`dns::max_name`), one hostname, one A record and
+  up to 4 AAAA records (an IPv4 responder has no storage for them); one
   planned (delayed) answer at a time, which later plans merge into; multicast answers
   per record at most once a second (probes exempt); a conflict renames up to `name-N`
   one second apart.
@@ -94,7 +112,14 @@ query kind, rate limiting, known-answer suppression, simultaneous-probe conflict
 three hosts starting together with one name (five seeds), post-probe conflicts and a
 defended late prober, NSEC answers, goodbyes, re-probe on link return, late address
 assignment, and codec
-compression and pointer loops. The codec's fuzz target (`dns_message_fuzz`) is in the
+compression and pointer loops. `tests/mdns6_test.cpp` (`mdns6_test`), a dual-stack
+responder with IPv6 on the native stack: probes and announcements on both groups with A
+and AAAA, IPv6-only and IPv4-only sets, the other family's records as additional data,
+the NSEC bitmap, per-record known answers, per-kind rate limits, AAAA and A conflicts in
+both states, types we do not own, the sorted tie-break, goodbyes for a lost family, a
+changed set without a goodbye, and unicast sources over both families (link-local
+answered, off-link ignored). Every mutant of the IPv6 logic is killed but one equivalent
+(`build/mdns6-mut.json`). The codec's fuzz target (`dns_message_fuzz`) is in the
 `dns` library. The web-app integration
 tests resolve the name with `dig` against both the native stack and io_uring sockets.
 

@@ -686,6 +686,9 @@ public:
   // The source for `dst` (RFC 6724 5 for one interface: the same address, then matching
   // scope, then preferred over deprecated); any() when there is none.
   [[nodiscard]] io::ipv6_address ipv6_source_for(const io::ipv6_address& dst) noexcept;
+  // Whether `a` is on the link: link-local, in an on-link prefix (RFC 4861 6.3.4) or one of
+  // our static addresses' prefixes, or redirected to itself. False without IPv6.
+  [[nodiscard]] bool ipv6_on_link(const io::ipv6_address& a) noexcept;
   // Listen to an IPv6 multicast group, reporting it with MLDv2 (RFC 3810); counted, so
   // joins and leaves pair up.
   bool join_group6(const io::ipv6_address& g) noexcept;
@@ -1202,7 +1205,10 @@ private:
                    const io::ipv6_address& dst, std::uint8_t hop_limit,
                    std::uint8_t traffic_class = 0) noexcept;
   // f: an IPv6 packet with Ethernet headroom. False only when the device refused it.
-  bool send_ipv6(vtr::lease f, const io::ipv6_address& dst) noexcept;
+  // `direct`: the link-layer destination, bypassing next-hop selection (a neighbor
+  // advertisement goes back to its solicitation's source, RFC 4861 7.2.4).
+  bool send_ipv6(vtr::lease f, const io::ipv6_address& dst,
+                 const io::mac_address* direct = nullptr) noexcept;
   // A packet whose upper layer (`next_header`) is `head` then `body`, larger than `mtu`, in
   // fragments (RFC 8200 4.5: a fragment header in each, offsets in 8-byte units, one
   // unpredictable identification). False if a frame was missing or refused.
@@ -1212,8 +1218,8 @@ private:
                            std::uint16_t mtu) noexcept;
   // An ICMPv6 message `msg` (its checksum zero) from `src` to `dst`, sealed and sent.
   bool send_icmp6(std::span<const std::byte> msg, const io::ipv6_address& src,
-                  const io::ipv6_address& dst, std::uint8_t hop_limit,
-                  bool router_alert = false) noexcept;
+                  const io::ipv6_address& dst, std::uint8_t hop_limit, bool router_alert = false,
+                  const io::mac_address* direct = nullptr) noexcept;
   void send_ns(const io::ipv6_address& target, const io::ipv6_address& dst, bool dad) noexcept;
   void send_rs() noexcept;
   void v6_flush_pending(const io::ipv6_address& ip, const io::mac_address* mac) noexcept;

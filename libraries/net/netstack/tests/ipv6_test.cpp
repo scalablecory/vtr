@@ -356,6 +356,24 @@ TEST_CASE("netstack-ipv6: a solicitation is answered and its sender cached as st
   CHECK(found);
 }
 
+TEST_CASE("netstack-ipv6: a solicitation from outside our on-link prefixes is answered at the "
+          "link-layer address it gives (RFC 4861 7.2.4)") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  const auto addr = t.ll();
+  const auto group = io::ipv6_address::solicited_node(addr);
+  const auto far = io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 9, 0, 0, 0, 7);
+  REQUIRE(!t.h.net.ipv6_on_link(far));
+  CHECK(t.h.net.ipv6_on_link(peer_ll));
+  t.peer.send(icmp6_frame(mcast_mac(group), far, group, ns_msg(addr, true)));
+  REQUIRE(t.n.run_until([&] { return t.peer.count(icmp6::type::neighbor_advertisement) > 0; },
+                        seconds(1)));
+  auto na = t.peer.icmp(icmp6::type::neighbor_advertisement)[0];
+  CHECK(na.h.destination == far);
+  CHECK(na.dst_mac == peer_mac);
+  CHECK_EQ(t.h.net.ipv6_stats()->no_route, 0u);
+}
+
 TEST_CASE("netstack-ipv6: invalid neighbor discovery messages are dropped") {
   lab t;
   REQUIRE(t.link_local_up());

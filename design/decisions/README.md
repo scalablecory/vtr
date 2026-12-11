@@ -60,5 +60,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0041](0041-riscv32-constrained-profile.md) | The RV32 constrained profile (the RP2350's Hazard3 cores) | proposed |
 | [0042](0042-tcp-timestamps-per-build.md) | TCP timestamps and PAWS, SACK, ECN, RACK-TLP and CUBIC, chosen per build | proposed |
 | [0043](0043-ipv6-in-the-native-stack.md) | IPv6 in the native stack | proposed |
+| [0044](0044-mdns-ipv6-and-dns-sd.md) | mDNS over IPv6, AAAA records and DNS-SD | proposed |
 
 Records are added to this index as they land.

@@ -113,5 +113,17 @@ inline io::ipv4_address interface_address(void* ctx) noexcept {
 inline bool interface_on_link(void* ctx, io::ipv4_address a) noexcept {
   return static_cast<stack*>(ctx)->interface().on_link(a);
 }
+// For mdns::ipv6_options (the same context): the interface's usable IPv6 addresses, and
+// whether an IPv6 address is on the link.
+inline std::size_t interface_ipv6_addresses(void* ctx, std::span<io::ipv6_address> out) noexcept {
+  std::size_t n = 0;
+  for (const auto& a : static_cast<stack*>(ctx)->ipv6_addresses())
+    if (a.usable() && n < out.size())
+      out[n++] = a.address;
+  return n;
+}
+inline bool interface_on_link6(void* ctx, const io::ipv6_address& a) noexcept {
+  return static_cast<stack*>(ctx)->ipv6_on_link(a);
+}
 
 } // namespace vtr::net

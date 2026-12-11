@@ -80,7 +80,14 @@
       - [x] NTP by name (2026-12-10): `ntp::client::run_named` with `dns::named_endpoint`,
         looked up again only when the TTL ends; `rfc4330.md` row 21 met. partial:
         `named_endpoint` over IPv6 (AAAA) is untested.
-      - [ ] mDNS over IPv6, AAAA records and DNS-SD in the responder.
+      - [x] mDNS over IPv6 and AAAA records (2026-12-10, decision 0044 step 1): the
+        responder over a dual-stack `udp6_socket` owns A and up to 4 AAAA records, both
+        groups, 6.2 additional records, per-record known answers and rate limits, the
+        sorted tie-break, per-family goodbyes; `mdns6_test` (13 cases), every mutant
+        killed but one equivalent. Found and fixed on the way: the stack dropped its
+        neighbor advertisement to a solicitor outside its on-link prefixes (RFC 4861
+        7.2.4). partial: a rival's probe records other than A and AAAA are not compared.
+      - [ ] DNS-SD in the responder (decision 0044 step 2).
 - [x] DHCP: interface MTU (option 26), classless static routes (option 121), long
       options (RFC 3396). Done 2026-12-10: every option read as the join of its
       instances; option 26 bounds the stack's interface MTU (576 to the device's; live

@@ -781,7 +781,12 @@ void stack::on_ns(const ip::v6::header& h, std::span<const std::byte> msg) noexc
   std::byte m[32]{};
   const std::size_t n = nd::write_na(m, ns->target, true, true, cfg_.mac);
   ++v.s->st.neighbor_advertisements_sent;
-  (void)send_icmp6(std::span(m, n), ns->target, h.source, 255);
+  // To the solicitation's source (7.2.4): through the neighbor cache when the source is on
+  // the link as we know it, else straight to the link-layer address it gave (it came over
+  // the link, though from outside our on-link prefixes).
+  const bool off_link = v6_next_hop(h.source).is_any();
+  (void)send_icmp6(std::span(m, n), ns->target, h.source, 255, false,
+                   off_link && ns->opts.source_link_layer ? &*ns->opts.source_link_layer : nullptr);
 }
 
 void stack::on_na(const ip::v6::header& h, std::span<const std::byte> msg) noexcept {
@@ -1044,8 +1049,8 @@ void stack::finish_ipv6(vtr::lease& f, std::uint8_t next_header, const io::ipv6_
 }
 
 bool stack::send_icmp6(std::span<const std::byte> msg, const io::ipv6_address& src,
-                       const io::ipv6_address& dst, std::uint8_t hop_limit,
-                       bool router_alert) noexcept {
+                       const io::ipv6_address& dst, std::uint8_t hop_limit, bool router_alert,
+                       const io::mac_address* direct) noexcept {
   const std::size_t extra = router_alert ? ip::v6::router_alert_header_size : 0;
   vtr::lease f = begin_ipv6(extra + msg.size());
   if (f.empty())
@@ -1059,7 +1064,7 @@ bool stack::send_icmp6(std::span<const std::byte> msg, const io::ipv6_address& s
   icmp6::seal(src, dst, out);
   finish_ipv6(f, router_alert ? ip::v6::next::hop_by_hop : ip::v6::next::icmp6, src, dst,
               hop_limit);
-  return send_ipv6(std::move(f), dst);
+  return send_ipv6(std::move(f), dst, direct);
 }
 
 void stack::send_icmp6_error(std::uint8_t type, std::uint8_t code, std::uint32_t pointer,
@@ -1097,6 +1102,10 @@ void stack::send_icmp6_error(std::uint8_t type, std::uint8_t code, std::uint32_t
   finish_ipv6(f, ip::v6::next::icmp6, src, pk.h.source, v.s->hop_limit);
   ++v.s->st.errors_sent;
   (void)send_ipv6(std::move(f), pk.h.source);
+}
+
+bool stack::ipv6_on_link(const io::ipv6_address& a) noexcept {
+  return has_ipv6() && !a.is_multicast() && !a.is_any() && v6_next_hop(a) == a;
 }
 
 io::ipv6_address stack::v6_next_hop(const io::ipv6_address& dst) noexcept {
@@ -1172,13 +1181,14 @@ bool stack::send_ipv6_fragments(std::uint8_t next_header, const io::ipv6_address
   return true;
 }
 
-bool stack::send_ipv6(vtr::lease f, const io::ipv6_address& dst) noexcept {
+bool stack::send_ipv6(vtr::lease f, const io::ipv6_address& dst,
+                      const io::mac_address* direct) noexcept {
   auto v = v6v();
   auto eth = f.prepend(ethernet::header_size);
   ethernet::header h{{}, cfg_.mac, ethernet::type_ipv6};
   ++v.s->st.sent;
-  if (dst.is_multicast()) {
-    h.destination = io::mac_address::for_ipv6_multicast(dst);
+  if (dst.is_multicast() || direct) {
+    h.destination = direct ? *direct : io::mac_address::for_ipv6_multicast(dst);
     ethernet::write(eth, h);
     return send_frame(std::move(f));
   }

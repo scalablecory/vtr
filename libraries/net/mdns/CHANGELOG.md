@@ -2,6 +2,16 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- The DNS codec moved to the `dns` library (`vtr/dns/message.hpp`), with its fuzz target.
+- Dual stack (decision 0044): over a `udp6_socket` the responder also owns AAAA records
+  (`ipv6_options`, `max_ipv6_addresses`, `group6`), probes and announces on both groups,
+  answers on the query's family with the other family's records as additional data (RFC
+  6762 6.2), suppresses known answers and rate-limits per record type, and compares the
+  sorted record sets in the tie-break. A goodbye now goes out when every record of a type
+  goes (before: only when the address went). An IPv4 responder is unchanged in behaviour.
+
 ## 0.4.0 (2026-12-09, milestone M2)
 
 - Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds. Moved to `libraries/net/` (decision 0024).
