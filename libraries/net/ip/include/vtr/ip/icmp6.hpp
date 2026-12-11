@@ -130,7 +130,8 @@ inline void write_echo(std::span<std::byte> out, std::uint8_t t, std::uint16_t i
 namespace nd {
 namespace option {
 inline constexpr std::uint8_t source_link_layer = 1, target_link_layer = 2, prefix_information = 3,
-                              redirected_header = 4, mtu = 5, rdns_servers = 25, dns_search = 31;
+                              redirected_header = 4, mtu = 5, nonce = 14, rdns_servers = 25,
+                              dns_search = 31;
 }
 inline constexpr std::size_t max_prefixes = 4, max_dns = 3;
 
@@ -145,12 +146,43 @@ struct prefix_info {
 struct options {
   std::optional<io::mac_address> source_link_layer, target_link_layer;
   std::optional<std::uint32_t> mtu;
+  // A Nonce option of six bytes (RFC 3971 5.3.2, as enhanced DAD sends it, RFC 7527 4.1),
+  // big-endian in the low 48 bits; a longer nonce is not one this host sent.
+  std::optional<std::uint64_t> nonce;
   prefix_info prefixes[max_prefixes]{};
   std::uint8_t prefix_count = 0, prefixes_dropped = 0;
   io::ipv6_address dns[max_dns]{};
   std::uint8_t dns_count = 0;
   std::uint32_t dns_lifetime = 0;
 };
+
+// A Prefix Information option's fields (4.6.2), from its first byte (32 bytes).
+inline prefix_info read_prefix(const std::byte* b) noexcept {
+  prefix_info p;
+  p.length = std::to_integer<std::uint8_t>(b[2]);
+  const auto flags = std::to_integer<std::uint8_t>(b[3]);
+  p.on_link = flags & 0x80;
+  p.autonomous = flags & 0x40;
+  p.valid_lifetime = load_be32(b + 4);
+  p.preferred_lifetime = load_be32(b + 8);
+  p.prefix = v6::read_address(b + 16);
+  return p;
+}
+
+// Calls f(prefix_info) for each Prefix Information option of an options area, all of them
+// (not only the max_prefixes `options` keeps); stops at a malformed option, which
+// parse_options refuses.
+template <class F>
+void for_each_prefix(std::span<const std::byte> o, F&& f) noexcept {
+  for (std::size_t i = 0; o.size() - i >= 2;) {
+    const std::size_t len = 8 * std::size_t{std::to_integer<std::uint8_t>(o[i + 1])};
+    if (len == 0 || len > o.size() - i)
+      return;
+    if (std::to_integer<std::uint8_t>(o[i]) == option::prefix_information && len == 32)
+      f(read_prefix(o.data() + i));
+    i += len;
+  }
+}
 
 // Parses the options area. nullopt if an option has length 0 or runs past the end (RFC 4861
 // 6.1.1, 7.1.1: the message is then invalid); unknown options are skipped (4.6).
@@ -184,20 +216,17 @@ inline std::optional<options> parse_options(std::span<const std::byte> o) noexce
       if (len == 8)
         r.mtu = load_be32(b + 4);
       break;
+    case option::nonce:
+      if (len == 8)
+        r.nonce = std::uint64_t{load_be16(b + 2)} << 32 | load_be32(b + 4);
+      break;
     case option::prefix_information:
       if (len == 32) {
         if (r.prefix_count == max_prefixes) {
           ++r.prefixes_dropped;
           break;
         }
-        prefix_info& p = r.prefixes[r.prefix_count++];
-        p.length = std::to_integer<std::uint8_t>(b[2]);
-        const auto flags = std::to_integer<std::uint8_t>(b[3]);
-        p.on_link = flags & 0x80;
-        p.autonomous = flags & 0x40;
-        p.valid_lifetime = load_be32(b + 4);
-        p.preferred_lifetime = load_be32(b + 8);
-        p.prefix = v6::read_address(b + 16);
+        r.prefixes[r.prefix_count++] = read_prefix(b);
       }
       break;
     case option::rdns_servers: // RFC 8106 5.1: length 3 or more, odd
@@ -342,14 +371,27 @@ inline std::size_t write_rs(std::span<std::byte> out, const io::mac_address* mac
   store_be32(out.data() + 4, 0);
   return 8 + (mac ? write_link_layer_option(out.data() + 8, option::source_link_layer, *mac) : 0);
 }
+// A neighbor solicitation, with our link-layer address if given, and a six-byte Nonce
+// option (the low 48 bits of `nonce`) if given: DAD's (RFC 7527 4.1). 32 bytes at most.
 inline std::size_t write_ns(std::span<std::byte> out, const io::ipv6_address& target,
-                            const io::mac_address* mac) noexcept {
+                            const io::mac_address* mac,
+                            std::optional<std::uint64_t> nonce = std::nullopt) noexcept {
   out[0] = std::byte{type::neighbor_solicitation};
   out[1] = std::byte{0};
   store_be16(out.data() + 2, 0);
   store_be32(out.data() + 4, 0);
   v6::write_address(out.data() + 8, target);
-  return 24 + (mac ? write_link_layer_option(out.data() + 24, option::source_link_layer, *mac) : 0);
+  std::size_t n = 24;
+  if (mac)
+    n += write_link_layer_option(out.data() + n, option::source_link_layer, *mac);
+  if (nonce) {
+    out[n] = std::byte{option::nonce};
+    out[n + 1] = std::byte{1};
+    store_be16(out.data() + n + 2, static_cast<std::uint16_t>(*nonce >> 32));
+    store_be32(out.data() + n + 4, static_cast<std::uint32_t>(*nonce));
+    n += 8;
+  }
+  return n;
 }
 inline std::size_t write_na(std::span<std::byte> out, const io::ipv6_address& target,
                             bool solicited, bool override_flag,

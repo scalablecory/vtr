@@ -218,8 +218,10 @@ void stack::hook_igmp_input(stack& s, const ip::parsed& pk) noexcept { s.on_igmp
 void stack::hook_igmp_service(stack& s, time::instant now) noexcept { s.service_groups(now); }
 
 void stack::hook_tcp_abort_all(stack& s) noexcept {
+  // The IPv4 address was lost (lose_address): its connections, IPv4 and IPv4-mapped ones.
+  // IPv6 connections use their own addresses, which stay.
   for (auto& c : s.conns_) {
-    if (!c.in_use || c.c.finished())
+    if (!c.in_use || c.v6 || c.c.finished())
       continue;
     c.c.abort();
     s.flush_conn(c);
@@ -242,11 +244,19 @@ void stack::service_connections(time::instant now) noexcept {
     c.c.on_timer(now);
     // R1 (RFC 9293 MUST-20, RFC 1122 4.2.3.5: at least 3 retransmissions): advise IP that
     // the path may be broken, so the next hop is resolved again.
-    if (before < tcp_r1 && c.c.timeouts_in_a_row() >= tcp_r1)
-      arp_.suspect(next_hop(c.remote.address()), now);
+    // An IPv6 connection's advice goes to IPv6 (its slot's addresses are not IPv4 ones).
+    if (before < tcp_r1 && c.c.timeouts_in_a_row() >= tcp_r1) {
+      if (c.v6)
+        hooks_->v6_tcp_path_advice(*this, c, false, now);
+      else
+        arp_.suspect(next_hop(c.remote.address()), now);
+    }
     if (c.c.take_mss_reduction()) { // a black hole: every connection to it shares the estimate
       ++stats_.path_mtu_black_holes;
-      lower_path_mtu(c.remote.address(), 576, now); // runs after_change on each connection
+      if (c.v6) // runs after_change on each connection, as lower_path_mtu
+        hooks_->v6_tcp_path_advice(*this, c, true, now);
+      else
+        lower_path_mtu(c.remote.address(), 576, now);
       if (!c.in_use)
         continue;
     }

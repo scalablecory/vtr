@@ -146,6 +146,9 @@ struct chain_error {
   std::uint8_t code = 0; // parameter problem: 0 header field, 1 next header, 2 option
   std::uint32_t pointer = 0;
   bool icmp = true;
+  // A header runs past the end of the packet (code 0): in a first fragment, the chain is
+  // incomplete (code 3, RFC 7112 5) rather than malformed.
+  bool truncated = false;
 };
 
 namespace param {
@@ -214,7 +217,13 @@ inline std::optional<chain> walk(const parsed& pk, chain_error* err) noexcept {
   // A header cut short: its first byte if any of it arrived, else the field naming it.
   auto truncated = [&] {
     return chain_error{param::header_field,
-                       static_cast<std::uint32_t>(at < p.size() ? header_size + at : nh_field)};
+                       static_cast<std::uint32_t>(at < p.size() ? header_size + at : nh_field),
+                       true, true};
+  };
+  // A header whose length field reaches past the packet: the length field is the error.
+  auto too_long = [&] {
+    return chain_error{param::header_field, static_cast<std::uint32_t>(header_size + at + 1), true,
+                       true};
   };
   for (bool first = true;; first = false) {
     switch (nh) {
@@ -227,7 +236,7 @@ inline std::optional<chain> walk(const parsed& pk, chain_error* err) noexcept {
         return fail(truncated());
       const std::size_t len = 8 + 8 * std::size_t{std::to_integer<std::uint8_t>(p[at + 1])};
       if (p.size() - at < len)
-        return fail({param::header_field, static_cast<std::uint32_t>(header_size + at + 1)});
+        return fail(too_long());
       if (auto e = detail::walk_options(p.subspan(at + 2, len - 2), header_size + at + 2, mcast,
                                         nh == next::hop_by_hop, c.router_alert))
         return fail(*e);
@@ -241,7 +250,7 @@ inline std::optional<chain> walk(const parsed& pk, chain_error* err) noexcept {
         return fail(truncated());
       const std::size_t len = 8 + 8 * std::size_t{std::to_integer<std::uint8_t>(p[at + 1])};
       if (p.size() - at < len)
-        return fail({param::header_field, static_cast<std::uint32_t>(header_size + at + 1)});
+        return fail(too_long());
       if (std::to_integer<std::uint8_t>(p[at + 3]) != 0) // segments left
         return fail({param::header_field, static_cast<std::uint32_t>(header_size + at + 2)});
       nh_field = header_size + at;

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <memory>
+#include <tuple>
 #include <vector>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
@@ -94,9 +95,27 @@ struct basic_sim_host {
       : port(seg, mac),
         tcp_mem(sized_stack<L>::tcp_memory_needed(
             config(mac, ipc, seed, rx_buffer, tx_buffer, tcp_cfg, syn_cookies, configure))),
-        net(config(mac, ipc, seed, rx_buffer, tx_buffer, tcp_cfg, syn_cookies, configure), clk, tx,
-            tcp_mem) {
+        net(std::make_from_tuple<sized_stack<L>>(stack_args(
+            config(mac, ipc, seed, rx_buffer, tx_buffer, tcp_cfg, syn_cookies, configure), mac,
+            seed, clk))) {
     attach_device(net, port);
+  }
+  // The constructor's arguments: an IPv6 stack takes its stable secret too, drawn per host
+  // from the seed and the MAC (the same host gets the same one in every run), and its
+  // reassembly pool.
+  auto stack_args(const stack_config& c, io::mac_address mac, std::uint64_t seed,
+                  time::clock_ref clk) {
+    if constexpr (L.ipv6_addresses > 0) {
+      random::seeded_source entropy(seed * 977 + mac.bytes[5] + 0x5eed);
+      random::key k{0, 0};
+      (void)random::make_key(entropy, k);
+      return std::tuple<stack_config, ipv6_config, time::clock_ref, buffer_pool&,
+                        std::span<std::byte>>(
+          c, ipv6_config{.stable_secret = k, .reassembly = reasm}, clk, tx, tcp_mem);
+    } else {
+      return std::tuple<stack_config, time::clock_ref, buffer_pool&, std::span<std::byte>>(
+          c, clk, tx, tcp_mem);
+    }
   }
   // `configure`, when given, changes the configuration last (a test's own settings).
   static stack_config config(io::mac_address mac, ip::interface_config ipc, std::uint64_t seed,
@@ -127,6 +146,7 @@ struct basic_sim_host {
   }
   sim::packet_port port;
   fixed_buffer_pool<2048, 256> tx, rx;
+  fixed_buffer_pool<2048, 4> reasm; // an IPv6 stack's reassembly (ipv6_config::reassembly)
   std::vector<std::byte> tcp_mem;
   std::unique_ptr<offload_port> nic;
   sized_stack<L> net;

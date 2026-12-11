@@ -2,6 +2,16 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- Fixes from the phase 9 review (`plan/reviews/2026-12-11-p9-ipv6.md`, P9V6-5, -9, -15;
+  `2026-12-11-p9-rules.md` P9R-10). Breaking: `dhcp6_host` needs `tentative(a)`. DAD's
+  verdict waits while the address is tentative (`config::dad_poll`); T1 and T2 the
+  client chooses are at least 1 s; transmissions are rate limited (`config::rate_limit`,
+  `rate_window`, `stats().rate_limited`, RFC 8415 14.1); a receive deadline that cannot be
+  armed is a failed attempt; a timer service that can neither time nor yield stops the
+  client (`stalled()`) instead of spinning.
+
 ## 0.1.0 (2026-12-10, unreleased; phase 9)
 
 - First version: DHCPv6 client (RFC 8415, decision 0043 step F). A stateful client for one IA_NA
