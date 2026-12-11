@@ -19,6 +19,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   progress confirms reachability, its R1 and black-hole advice for IPv6 connections go to
   IPv6 (the IPv4 address conflict no longer resets them); a closed IPv6 connection no
   longer swallows segments for its 4-tuple; every prefix of an advertisement is taken.
+  Known hazards added (README): neighbor discovery is unauthenticated;
+  two IPv6 reassembly slots, the oldest evicted; a full group table delays a join.
 - Flow steering for per-core stacks sharing one address: `vtr/net/steering.hpp`
   (`flow_steering`, `steer`, `flow_owner`, `fragment_owner`), `steered_receive_loop` and
   `steering_stats` in `device.hpp`, `stack_config::flow_share` and `flow_shares` (the
