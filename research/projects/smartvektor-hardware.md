@@ -40,14 +40,19 @@ The bass peak moves downward as strength increases; the response falls again
 below that peak. High contours also show a lower mid/treble plateau relative to
 the source trace. Therefore a fixed low shelf or gain-only interpolation is not
 established as equivalent. The high/low-gain traces overlap after the plot's level
-alignment. Their normalization, measurement load and calibrated input voltages
-are not given, so they cannot identify the absolute gain or clipping boundary.
+alignment. The author specifies Xonar D2 line-out to line-in, a 75 ohm load,
+24-bit/48 kHz RMAA testing. Normalization and calibrated input voltages are not
+given, so the traces cannot identify absolute gain or the clipping boundary.
 
 The same review reports residual hiss with sensitive IEMs and control clicks.
 It also reports other headphone pairings without audible hiss. These observations
 support load/sensitivity/setup dependence, not a universally noiseless ZO2 or a
 confirmed explanation of the preferred original texture. The review is credited
 to Cory Nelson; whether it is the owner's review/raw data has been asked, not assumed.
+
+Review correction: the first version of this investigation missed the RMAA
+termination/setup statement. Independent review caught it and the source text
+was re-read; the 75 ohm setup above replaces that erroneous "load not given" claim.
 
 Plot digitization may later provide approximate fitting anchors with explicit
 pixel/axis uncertainty. It is not raw complex-response data, a phase measurement

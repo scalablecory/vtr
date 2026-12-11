@@ -43,11 +43,16 @@ frequency, supply state and distortion criterion for nonlinear matching.
 
 ## HZ-05: Response screenshots cannot establish original-ZO identity or character
 
-Confirmed evidence gap. Published plots are for 2.3 and lack raw phase, absolute
-gain calibration and a declared measurement termination. Curves show coupled
+Confirmed evidence gap. Published plots are for 2.3 and lack raw phase and absolute
+gain calibration. The source declares 75 ohm Xonar D2 loopback at 24-bit/48 kHz.
+Curves show coupled
 peak movement/roll-off and midband level changes; level normalization must be
 explicit. They do not identify a unique circuit/BOM or prove that a harmonic
 generator produced the desired texture. Original-ZO reference data is still missing.
+
+Correction after independent review: the report's initial version incorrectly
+said the measurement termination was undeclared. The source's RMAA paragraph
+does declare it; this correction leaves the phase/gain/original-unit gaps intact.
 
 ## HZ-06: A no-noise guarantee must have a scoped operational definition
 
