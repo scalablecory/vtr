@@ -8,7 +8,9 @@ library depends only on `core`, `coro`, `time`, `buffer`, `pools` and the `async
 concepts: no executor, TCP, `uring`, TLS or platform code.
 
 - `vtr/http/parser.hpp` (`src/parser.cpp`): sans-I/O request head parser, chunked decoder
-  (reporting the trailer section), `parse_trailers`, `format_http_date`. Linear in input
+  (reporting the trailer section), `parse_trailers` (and, for a user agent,
+  `parse_response_trailers_unfolding`, which replaces obs-fold by SP in place, RFC 9112
+  5.2), `format_http_date`. Linear in input
   under any segmentation; strict framing against smuggling (see the header comment);
   limits on head size, field count, body size, chunk extensions and trailers. The byte
   scans (head terminator, line ends, field values, request target) have SIMD (SSE2 on
