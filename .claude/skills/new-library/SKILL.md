@@ -11,7 +11,7 @@ interop test), `hal/virtio` (driver with a simulated device).
 
 ## 1. Layout and registration
 - A portable library goes in `libraries/<area>/<name>/`, the area (decisions 0024, 0031,
-  0033) being `core`, `io`, `net`, `platform`, `time` or `media`. Anything that names an OS, device, hypervisor or
+  0033, 0045) being `core`, `io`, `net`, `platform`, `time`, `media` or `security`. Anything that names an OS, device, hypervisor or
   firmware API goes in `hal/` (decision 0025): `hal/<backend>/<name>/` (as
   `hal/linux/uring`) or `hal/<name>/` for a one-component backend (`hal/virtio`), with kind
   `hosted`, `driver` or `machine`; check-deps enforces both, and refuses OS and hardware

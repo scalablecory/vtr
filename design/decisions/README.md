@@ -61,5 +61,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0042](0042-tcp-timestamps-per-build.md) | TCP timestamps and PAWS, SACK, ECN, RACK-TLP and CUBIC, chosen per build | proposed |
 | [0043](0043-ipv6-in-the-native-stack.md) | IPv6 in the native stack | proposed |
 | [0044](0044-mdns-ipv6-and-dns-sd.md) | mDNS over IPv6, AAAA records and DNS-SD | proposed |
+| [0045](0045-crypto-provider-contracts.md) | Crypto provider contracts, algorithm set and the security area | proposed |
 
 Records are added to this index as they land.

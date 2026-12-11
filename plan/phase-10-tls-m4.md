@@ -1,13 +1,34 @@
 # Phase 10: Crypto, X.509, TLS (M4)
 
-Libraries: `crypto`, `x509`, `tls`.
+Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
 
 - [ ] Established primitives only, constant-time, with CPU acceleration selected at
-      initialization. Validation against published test vectors.
-- [ ] An entropy source on each native target.
-- [ ] X.509 parsing and path validation.
+      initialization. Validation against published test vectors. Broken down (Claude,
+      under the delegation, 2026-12-11; decision 0045):
+  - [ ] `crypto` skeleton, the `security` area, SHA-256/384/512, HMAC, HKDF
+        (FIPS 180-4 and CAVP vectors, RFC 4231, RFC 5869), benchmarks.
+  - [ ] Constant-time check: a ctest target running the secret-handling operations
+        under valgrind memcheck with secrets marked undefined; it fails on a planted
+        secret-dependent branch.
+  - [ ] ChaCha20-Poly1305 (RFC 8439 vectors, Wycheproof).
+  - [ ] AES-128/256-GCM: bitsliced software AES and table-free GHASH; AES-NI with
+        PCLMULQDQ and ARMv8 AES with PMULL selected from `crypto::cpu_features`
+        filled by the HAL (FIPS 197, SP 800-38D vectors, Wycheproof).
+  - [ ] Constant-time multiprecision core (64- and 32-bit limbs), X25519 (RFC 7748),
+        P-256 and P-384 ECDH and ECDSA with hedged RFC 6979 nonces, Ed25519 (RFC 8032),
+        RSA PKCS#1 v1.5 and PSS verification (Wycheproof for each).
+  - [ ] HMAC-DRBG (SP 800-90A) seeded from the platform entropy source.
+- [ ] An entropy source on each native target. x86-64 (RDSEED/RDRAND) and AArch64
+      (RNDR) exist; the constrained profiles have no TRNG under QEMU (the AN505 has none;
+      Hazard3 has no Zkr): the RP2350 TRNG driver goes with its register model in 13b.
+- [ ] X.509 parsing and path validation: a DER reader, certificates (RFC 5280 profile),
+      chain building to trust anchors, validity, basicConstraints, keyUsage and
+      extendedKeyUsage, name constraints, host-name matching (RFC 6125/9525),
+      signature verification through the provider. Fuzz targets with seed corpora.
 - [ ] TLS 1.3 state machines, record layer, ALPN and resumption behind a crypto-provider
-      interface.
+      interface: client and server, HelloRetryRequest, SNI, PSK tickets, KeyUpdate,
+      close_notify (RFC 8448 traces as vectors); not 0-RTT or client certificates
+      (decision 0045).
 - [ ] Interoperability testing, fuzzing and an independent security review before any
       production claim.
 - [ ] Write options through TLS (phase 7 contract): `flush` seals buffered plaintext
@@ -17,6 +38,6 @@ Libraries: `crypto`, `x509`, `tls`.
 - [ ] HTTPS integration; verification that a plaintext-only build contains no TLS code or
       per-connection state.
 
-Decision to close: crypto provider contracts.
+Decision to close: crypto provider contracts (decision 0045, proposed).
 
 Exit criteria: M4 reached.
