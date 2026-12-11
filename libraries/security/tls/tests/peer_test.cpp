@@ -805,6 +805,46 @@ TEST_CASE("client: tickets: over 7 days is illegal_parameter, zero is discarded,
   }
 }
 
+TEST_CASE("client: KeyUpdate rules: not during the handshake, alone at the end of its record, "
+          "a known value") {
+  const bytes ku = message(handshake_type::key_update, [](writer& w) { w.u8(0); });
+  { // during the handshake
+    client_rig t;
+    t.start();
+    (void)t.hello();
+    (void)t.send(t.seal_all({t.ee(), ku}));
+    t.expect_fail(alert::unexpected_message);
+  }
+  { // followed by another message in its record (5.1: the key changes after it)
+    client_rig t;
+    connect(t);
+    bytes content = ku;
+    const bytes n = nst(60);
+    content.insert(content.end(), n.begin(), n.end());
+    (void)t.send(t.r.seal(content_type::handshake, content));
+    t.expect_fail(alert::unexpected_message);
+  }
+  { // request_update 2 (4.6.3: illegal_parameter)
+    client_rig t;
+    connect(t);
+    (void)t.send(t.r.seal(content_type::handshake,
+                          message(handshake_type::key_update, [](writer& w) { w.u8(2); })));
+    t.expect_fail(alert::illegal_parameter);
+  }
+  { // a KeyUpdate alone, then a record under the next key: accepted
+    client_rig t;
+    connect(t);
+    (void)t.send(t.r.seal(content_type::handshake, ku));
+    CHECK(!t.cs.failed);
+    t.r.send->update_key(); // not requested: only the rogue's sending key changes
+    (void)t.send(t.r.seal(content_type::application_data, bytes{std::byte{'x'}}));
+    CHECK(!t.cs.failed);
+    CHECK_EQ(t.cs.app.size(), 1u);
+    CHECK_EQ(t.c->stats().key_updates_received, 1u);
+    CHECK_EQ(t.c->stats().key_updates_sent, 0u);
+  }
+}
+
 TEST_CASE("client: after the handshake, a CertificateRequest or a ClientHello-type message is "
           "unexpected_message") {
   for (const auto type : {handshake_type::certificate_request, handshake_type::server_hello,
@@ -1214,6 +1254,46 @@ TEST_CASE("server: rejected early data is skipped within its budget, refused pas
     early.send.emplace(std::span<const std::byte, 32>(bytes(32, std::byte{5}).data(), 32));
     (void)deliver(*t.s, t.ss, early.seal(content_type::application_data, bytes(100)));
     t.expect_fail(alert::bad_record_mac);
+  }
+}
+
+TEST_CASE("server: after the handshake only KeyUpdate is accepted from the client") {
+  for (const auto type : {handshake_type::new_session_ticket, handshake_type::client_hello,
+                          handshake_type::certificate, handshake_type::finished}) {
+    server_rig t;
+    (void)t.read_flight(t.hello(t.spec()));
+    const auto th = t.r.t.current(); // ..server Finished
+    (void)deliver(*t.s, t.ss, t.r.seal(content_type::handshake, t.r.finished()));
+    REQUIRE(t.ss.done);
+    t.r.application_keys(th);
+    const bytes m = message(type, [](writer& w) { w.u8(0); });
+    (void)deliver(*t.s, t.ss, t.r.seal(content_type::handshake, m));
+    t.expect_fail(alert::unexpected_message);
+  }
+  { // a KeyUpdate asking for the server's: answered under the old key, then the new one
+    server_rig t;
+    (void)t.read_flight(t.hello(t.spec()));
+    const auto th = t.r.t.current();
+    const bytes after_fin = deliver(*t.s, t.ss, t.r.seal(content_type::handshake, t.r.finished()));
+    REQUIRE(t.ss.done);
+    t.r.application_keys(th);
+    t.r.hash_reads = false;
+    (void)t.r.read(after_fin); // the NewSessionTicket
+    const bytes ku = message(handshake_type::key_update, [](writer& w) { w.u8(1); });
+    const bytes answer = deliver(*t.s, t.ss, t.r.seal(content_type::handshake, ku));
+    CHECK(!t.ss.failed);
+    t.r.send->update_key();
+    const auto msgs = t.r.read(answer);
+    REQUIRE(msgs.size() == 1);
+    CHECK_EQ(to_hex(msgs[0]), "1800000100");
+    t.r.recv->update_key();
+    bytes out(out_size);
+    auto w = t.s->write(as_bytes("new key"), out);
+    REQUIRE(w.has_value());
+    std::vector<std::pair<content_type, bytes>> app;
+    (void)t.r.read(bytes(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(w->written)), &app);
+    REQUIRE(app.size() == 1);
+    CHECK(app[0].first == content_type::application_data);
   }
 }
 

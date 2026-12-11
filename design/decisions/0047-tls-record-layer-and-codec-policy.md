@@ -87,3 +87,74 @@ closest rule in section 6 and what deployed stacks send, so a peer's logs read s
 ## Evidence
 - RFC 8446 sections 4.2, 4.2.10, 5.1 to 5.5, 6 and 7, read 2026-12-11.
 - RFC 8448 traces, all five, as test vectors (`libraries/security/tls/tests/vectors/`).
+
+## Amendment 1 (2026-12-11): the client and server state machines
+
+Status: proposed, decided by Claude under the delegation; the owner has not reviewed it.
+
+The state machines (`connection.hpp`, `client.hpp`, `server.hpp`, `ticket.hpp`,
+`authenticate.hpp`, `provider.hpp`) settle these choices:
+
+- **Sans-I/O, one record per step.** `receive(in, out)` frames and handles at most one
+  record and returns a `step`: bytes consumed, bytes written to `out` (records for the
+  peer), and at most one event (handshake done, data, ticket, peer closed, peer canceled,
+  failed). A record with several messages that each make an event is kept pending and
+  reported with `consumed = 0` until its last message; the caller calls again. Output is
+  written straight into the caller's `out` (no internal output buffer), and a handshake
+  message is split across records in place when it passes 2^14 bytes. Alternatives: an
+  internal output queue (a buffer per connection the caller does not size) or callbacks
+  (a coroutine-hostile shape). No transport adapter yet: the tests and the OpenSSL
+  interop peer drive the state machines over memory and blocking sockets.
+- **Views live until the next call.** `step::data` (application data, and a ticket's
+  bytes) views the caller's input or the reassembly storage. A client's `session` holds
+  no view of a record: the caller copies the ticket bytes and points the session at the
+  copy (a view kept in the session was a use-after-free that ASan and the OpenSSL interop
+  test both found).
+- **One key share, the first group.** The client sends one share, for its provider's first
+  group; any other group costs a HelloRetryRequest. The server takes the first of its
+  groups for which the client sent a share, and asks for its first group the client
+  supports only when no share fits (a round trip is dearer than its group preference).
+  Its cipher-suite preference wins.
+- **Middlebox compatibility (D.4) on by default** on the client (a session ID and
+  change_cipher_spec); the server sends change_cipher_spec after its first handshake
+  message whenever the client's session ID is not empty.
+- **No padding** is sent; received padding is accepted.
+- **What the client checks against what it sent.** Every extension of a ServerHello,
+  HelloRetryRequest or EncryptedExtensions must be one the ClientHello carried (a 64-bit
+  mask of the types sent), except the HelloRetryRequest's cookie; early_data in
+  EncryptedExtensions is always unsupported_extension (the client never sends early
+  data). A CertificateRequest is answered with an empty Certificate (client certificates
+  are out of scope, decision 0045); a non-empty request context in the handshake is
+  illegal_parameter. A NewSessionTicket whose lifetime is over 7 days is
+  illegal_parameter (4.6.1 "MUST NOT"; RFC 8446 names no alert); a lifetime of 0 is
+  discarded without an event.
+- **Tickets are self-encrypted** (`ticket_keys`): AES-256-GCM, a nonce of the key's 32-bit
+  id and a 64-bit counter that is also the AAD, at most 2^32 tickets per key, a current
+  and a previous key (rotation is the caller's, with its generator). A ticket carries the
+  suite, issue time, lifetime, age_add and the PSK. The server checks the lifetime and
+  that the PSK's hash is the suite's; it does not check the obfuscated age (only 0-RTT
+  needs it, and 0-RTT is refused) and keeps no single-use list: a replayed resumption
+  ClientHello gets an answer under a fresh server random and key share that the replayer
+  cannot finish (RFC 8446 8 concerns 0-RTT). Up to `max_psk_identities` (4) identities are
+  tried, each one AEAD open. A ticket nonce is 2 bytes (0, index). Only psk_dhe_ke is
+  offered and accepted.
+- **SNI policy.** The server takes a list of names (case-insensitive); an unknown name is
+  unrecognized_name; an empty list accepts any name and does not acknowledge it. The
+  client sends server_name only for a DNS name (RFC 6066 3: not for an IP literal) and
+  checks the certificate against either. One credential (chain and key) per server.
+- **Rejected early data** is skipped up to `early_data_skip` (64 KiB) bytes.
+- **The x509 adapter lives in tls** (`authenticate.hpp`: `x509_signature_verifier`,
+  `x509_authenticator`), so x509 does not depend on tls; its errors map to alerts by
+  `x509::to_alert`, whose values are TLS's.
+- **A test-only hook**, `P::rewrite_outgoing`, lets a provider replace a handshake message
+  before it is hashed and sent; the RFC 8448 trace tests use it to send the traces' hellos,
+  which carry extensions vtr does not implement. A provider without it compiles no trace
+  of the hook.
+- **Generators.** Any type with `bool generate(span)` may be a provider's generator; a
+  group's share then comes from its bytes as the private key (crypto's DRBG goes to the
+  key type's own `generate`).
+
+Consequences: a caller must loop on `receive` until it reports nothing consumed, nothing
+written and no event; it owns the input buffer and must not compact it while it reads a
+step's data. Revisit the single-share policy if a peer is seen whose first group is not
+X25519 often enough to make the retry matter.

@@ -3,6 +3,7 @@
 // tickets and resumption; KeyUpdate both ways; close_notify; and each refusal a peer's
 // misbehaviour must meet, with the alert RFC 8446 names for it.
 #include "harness.hpp"
+#include "rogue.hpp"
 #include <cstring>
 #include <string>
 #include <vtr/testing/testing.hpp>
@@ -393,6 +394,99 @@ TEST_CASE("connection: several tickets per handshake, each different") {
   CHECK_EQ(n, 3u);
   CHECK_EQ(d.s->server_counters().tickets_sent, 3u);
   CHECK_EQ(d.tickets.stats().sealed, 3u);
+  // Each ticket: its own AEAD nonce (its first 12 bytes) and its own PSK (its own ticket
+  // nonce in the NewSessionTicket, 4.6.1).
+  REQUIRE(d.cs.tickets.size() == 3);
+  std::vector<std::string> nonces, psks;
+  for (const bytes& t : d.cs.tickets) {
+    nonces.push_back(to_hex(std::span(t).first(12)));
+    std::byte plain[max_ticket_state];
+    const std::size_t pn = d.tickets.open(t, plain);
+    auto st = decode_ticket_state(std::span(plain, pn));
+    REQUIRE(st.has_value());
+    psks.push_back(to_hex(st->psk.view().first(st->psk_size)));
+  }
+  for (std::size_t i = 0; i < 3; ++i)
+    for (std::size_t j = i + 1; j < 3; ++j) {
+      CHECK(nonces[i] != nonces[j]);
+      CHECK(psks[i] != psks[j]);
+    }
+}
+
+TEST_CASE("connection: a ticket lifetime over 7 days is sent as 7 days (4.6.1)") {
+  duo<> d;
+  d.scfg.ticket_lifetime = 700000;
+  d.run();
+  REQUIRE(d.connected());
+  REQUIRE(d.cs.saw(event::ticket));
+  CHECK_EQ(d.c->ticket().lifetime, 604800u);
+}
+
+namespace {
+
+// A ClientHello by hand that offers `count` PSK identities, the one at `valid` being the
+// session's ticket with its binder (the others are junk), and the given PSK modes.
+bytes resumption_hello(const kept& k, std::span<const std::byte> share, bytes modes,
+                       std::size_t count, std::size_t valid) {
+  hello_spec h;
+  h.share_list = {{group_code::x25519, share}};
+  h.extra.push_back(ext_bytes([&](writer& w) { write_psk_key_exchange_modes(w, modes); }));
+  std::vector<bytes> junk(count, bytes(40, std::byte{0x77}));
+  std::vector<psk_identity> ids;
+  for (std::size_t i = 0; i < count; ++i)
+    ids.push_back({i == valid ? std::span<const std::byte>(k.ticket) : std::span<const std::byte>(junk[i]), 0});
+  const bytes zero(32);
+  std::vector<std::span<const std::byte>> binders(count, std::span<const std::byte>(zero));
+  h.extra.push_back(
+      ext_bytes([&](writer& w) { write_pre_shared_key_client(w, ids, binders); }));
+  bytes m = client_hello_message(h);
+  using H = crypto::sha256;
+  const std::size_t wire = 2 + count * 33;
+  transcript<H> t;
+  t.update(std::span(m).first(m.size() - wire));
+  const early_secret<H> early(k.s.psk.view().first(32));
+  const auto key = finished_key<H>(early.binder_key(psk_kind::resumption).view());
+  const auto b = verify_data<H>(key.view(), t.current());
+  std::memcpy(m.data() + m.size() - wire + 2 + valid * 33 + 1, b.data(), 32);
+  return m;
+}
+
+} // namespace
+
+TEST_CASE("connection: the server resumes only with psk_dhe_ke, within its identity bound") {
+  duo<> d;
+  kept k;
+  first_connection(d, k);
+  rogue r(true);
+  struct row {
+    bytes modes;
+    std::size_t count, valid;
+    bool resumes;
+  };
+  for (const row& w : {row{{std::byte{1}}, 1, 0, true},              // the control
+                       row{{std::byte{0}}, 1, 0, false},             // psk_ke only: no
+                       row{{std::byte{0}, std::byte{1}}, 1, 0, true}, // both
+                       row{{std::byte{1}}, 4, 3, true},              // the fourth identity
+                       row{{std::byte{1}}, 5, 4, false}}) {          // past max_psk_identities
+    d.make();
+    const bytes out = deliver(*d.s, d.ss, rogue::plain(content_type::handshake,
+                                                        resumption_hello(k, r.pub(), w.modes, w.count, w.valid)));
+    CHECK(!d.ss.failed);
+    CHECK_EQ(d.s->resumed(), w.resumes);
+    if (w.resumes) {
+      // The ServerHello (the first record) names the identity chosen.
+      auto f = frame_record(out);
+      REQUIRE(f.has_value());
+      rogue reader(true);
+      const auto msgs = reader.read(bytes(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(f->size)));
+      REQUIRE(msgs.size() == 1);
+      server_hello sh;
+      REQUIRE(parse_server_hello(std::span(msgs[0]).subspan(4), sh).has_value());
+      const extension* pk = sh.extensions.find(ext::pre_shared_key);
+      REQUIRE(pk != nullptr);
+      CHECK_EQ(*parse_pre_shared_key_server(pk->data), w.valid);
+    }
+  }
 }
 
 TEST_CASE("connection: a tampered ticket falls back to a full handshake") {
@@ -517,6 +611,54 @@ TEST_CASE("connection: a session from another hash's suite is not resumed") {
   e.run();
   REQUIRE(e.connected());
   CHECK(!e.c->resumed());
+  CHECK(e.s->server_counters().psk_refused >= 1u);
+  // After a HelloRetryRequest to a suite of another hash, the client's second hello no
+  // longer offers the ticket (4.1.4).
+  using sp3 = provider<suite_list<aes_128_gcm_sha256>, group_list<secp256r1>, default_schemes>;
+  duo<default_provider, sp3> f;
+  f.ccfg.resume = &k.s;
+  f.ccfg.middlebox_compat = false;
+  f.scfg.tickets = ticket_ref(d.tickets);
+  int to_server = 0;
+  bool first_offers = false, second_offers = true;
+  f.run([&](bool to_client, bytes& b) {
+    if (to_client || ++to_server > 2)
+      return;
+    rogue reader(false);
+    const auto msgs = reader.read(b);
+    REQUIRE(!msgs.empty());
+    client_hello ch;
+    REQUIRE(parse_client_hello(std::span(msgs[0]).subspan(4), ch).has_value());
+    (to_server == 1 ? first_offers : second_offers) =
+        ch.extensions.find(ext::pre_shared_key) != nullptr;
+  });
+  REQUIRE(f.connected());
+  CHECK(f.c->hello_retried());
+  CHECK(first_offers);
+  CHECK(!second_offers);
+  CHECK(!f.c->resumed());
+}
+
+TEST_CASE("connection: the authenticator needs a host name unless told otherwise") {
+  {
+    duo<> d;
+    d.ccfg.server_name = "";
+    d.run();
+    CHECK(d.cs.failed);
+    CHECK(!d.cs.from_peer);
+    CHECK(d.auth.last_error() == x509::error::bad_reference_identity);
+  }
+  {
+    duo<> d;
+    x509_authenticator<default_schemes> any_name(d.trust.list, {}, false);
+    const client_config<default_provider, x509_authenticator<default_schemes>> cfg{
+        .random = d.crng.drbg, .clock = clock_ref(d.clock), .authenticator = any_name};
+    d.make();
+    d.c.emplace(cfg, d.cstore);
+    REQUIRE(d.start());
+    pump(*d.c, d.cs, *d.s, d.ss);
+    CHECK(d.connected());
+  }
 }
 
 TEST_CASE("connection: without a ticket key, or with tickets not requested, no ticket is sent") {

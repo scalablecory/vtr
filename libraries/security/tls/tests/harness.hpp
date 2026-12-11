@@ -77,7 +77,8 @@ struct log_entry {
 struct side {
   bytes inbox;
   bytes app;
-  bytes last_ticket; // the bytes of the last event::ticket
+  bytes last_ticket;          // the bytes of the last event::ticket
+  std::vector<bytes> tickets; // of every event::ticket
   std::vector<log_entry> events;
   bool failed = false;
   alert error = alert::close_notify;
@@ -107,8 +108,10 @@ void feed(E& e, side& s, bytes& peer, F&& on_event) {
       s.events.push_back({st.what, st.error, st.from_peer});
       if (st.what == event::data)
         s.app.insert(s.app.end(), st.data.begin(), st.data.end());
-      if (st.what == event::ticket)
+      if (st.what == event::ticket) {
         s.last_ticket.assign(st.data.begin(), st.data.end());
+        s.tickets.push_back(s.last_ticket);
+      }
       if (st.what == event::handshake_done)
         s.done = true;
       on_event(st);
