@@ -25,6 +25,7 @@
 #include <vtr/io/completion.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/gather.hpp>
+#include <vtr/ip/icmp6.hpp>
 #include <vtr/ip/ipv4.hpp>
 #include <vtr/ip/ipv6.hpp>
 #include <vtr/ip/reassembly.hpp>
@@ -126,6 +127,17 @@ struct udp_error {
   io::ipv4_endpoint destination{}; // where the offending datagram went
   io::ipv4_address reporter{};
   std::uint16_t mtu = 0; // fragmentation needed: the path MTU to `destination` now
+};
+
+// An ICMP error about a datagram a udp6_socket sent: ICMPv6 (`icmp6`), or ICMPv4 for one it
+// sent to a mapped address (the address then mapped). `mtu` is the path MTU to
+// `destination` after a Packet Too Big (or fragmentation needed).
+struct udp6_error {
+  std::uint8_t type = 0, code = 0;
+  bool icmp6 = true;
+  io::ipv6_endpoint destination{};
+  io::ipv6_address reporter{};
+  std::uint16_t mtu = 0;
 };
 
 struct wake_hook : list_hook {};
@@ -474,6 +486,8 @@ public:
   // Hop limit (IPv6) and TTL (IPv4) of what it sends; 0: the defaults (the router's hop
   // limit, 1 for multicast).
   void set_hop_limit(std::uint8_t hops) noexcept { v4_.set_ttl(hops); }
+  // The last ICMP error about a datagram this socket sent, once (as udp_socket::take_error).
+  std::optional<udp6_error> take_error() noexcept;
   void close() noexcept { v4_.close(); }
   [[nodiscard]] bool valid() const noexcept { return v4_.s_ != nullptr; }
 
@@ -671,6 +685,8 @@ public:
   // From router advertisements: Cur Hop Limit, the link MTU, the solicitation timers.
   [[nodiscard]] std::uint8_t ipv6_hop_limit() noexcept;
   [[nodiscard]] std::uint16_t ipv6_link_mtu() noexcept;
+  // The path MTU estimate to `dst` (RFC 8201); 0 without IPv6.
+  [[nodiscard]] std::uint16_t ipv6_path_mtu(const io::ipv6_address& dst) noexcept;
 
   // Enables IPv4 reassembly into leases from `pool`; each lease bounds the largest datagram
   // (capacity minus 20 header bytes). Without it, fragments are dropped and counted.
@@ -882,6 +898,8 @@ private:
     void (*v6_tcp_input)(stack&, const ip::v6::parsed&,
                          std::span<const std::byte>) noexcept = nullptr;
     void (*v6_tcp_flush)(stack&, conn_slot&) noexcept = nullptr;
+    bool (*v6_tcp_icmp_error)(stack&, const ip::icmp6::error_info&) noexcept = nullptr;
+    void (*v6_tcp_path_mtu)(stack&, const io::ipv6_address*) noexcept = nullptr;
   };
 
 protected:
@@ -1018,6 +1036,19 @@ private:
   static void hook_v6_tcp_input(stack& s, const ip::v6::parsed& pk,
                                 std::span<const std::byte> seg) noexcept;
   static void hook_v6_tcp_flush(stack& s, conn_slot& c) noexcept;
+  static bool hook_v6_tcp_icmp_error(stack& s, const ip::icmp6::error_info& e) noexcept;
+  static void hook_v6_tcp_path_mtu(stack& s, const io::ipv6_address* dst) noexcept;
+  // ICMPv6 errors received (RFC 4443 2.4 (d), 3): Packet Too Big into the path MTU cache,
+  // the rest to the transport whose packet they quote.
+  void on_icmp6_error(const ip::icmp6::error_info& e) noexcept;
+  // The path MTU estimate to `dst` (RFC 8201): the link MTU unless a Packet Too Big lowered
+  // it. lower: never under the IPv6 minimum, never raised; it ages out.
+  std::uint16_t v6_path_mtu(const io::ipv6_address& dst) noexcept;
+  void v6_lower_path_mtu(const io::ipv6_address& dst, std::uint32_t mtu,
+                         time::instant now) noexcept;
+  // Tells the TCP connections to `dst` (every IPv6 one when null) their path MTU now.
+  void v6_apply_path_mtu(const io::ipv6_address* dst) noexcept;
+  v6::destination& v6_destination(const io::ipv6_address& dst) noexcept;
   // The UDP socket for a datagram to `port` from `remote`: the one connected to it, else
   // an unconnected one.
   udp_slot* find_udp(std::uint16_t port, io::ipv4_endpoint remote) noexcept;
@@ -1229,8 +1260,8 @@ struct stack::storage {
   std::array<ip::route, L.routes> routes{};
   [[no_unique_address]] std::conditional_t<
       (L.ipv6_addresses > 0),
-      v6::storage<L.ipv6_addresses, L.ipv6_neighbors, L.ipv6_groups, L.connections>, v6::no_storage>
-      v6{};
+      v6::storage<L.ipv6_addresses, L.ipv6_neighbors, L.ipv6_groups, L.connections, L.udp_sockets>,
+      v6::no_storage> v6{};
   tables view() noexcept {
     return {conns,   conn_index, timer_heap, due,    listeners, udps,
             pending, reasm,      path_mtus,  groups, routes};
@@ -1268,6 +1299,8 @@ const stack::protocol_hooks& stack::hooks_for() noexcept {
       if constexpr (L.connections > 0) {
         p.v6_tcp_input = &hook_v6_tcp_input;
         p.v6_tcp_flush = &hook_v6_tcp_flush;
+        p.v6_tcp_icmp_error = &hook_v6_tcp_icmp_error;
+        p.v6_tcp_path_mtu = &hook_v6_tcp_path_mtu;
       }
     }
     return p;

@@ -1449,3 +1449,258 @@ TEST_CASE("netstack-ipv6: segments fit a smaller link MTU with the IPv6 header; 
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
 }
+
+// --- ICMPv6 errors and path MTU ---------------------------------------------------------------
+
+namespace {
+// An ICMPv6 error quoting `packet` (from its IPv6 header), checksum left to icmp6_frame.
+std::vector<std::byte> error_msg(std::uint8_t type, std::uint8_t code, std::uint32_t word,
+                                 std::span<const std::byte> packet) {
+  std::vector<std::byte> m(icmp6::header_size + icmp6::max_error_size);
+  m.resize(icmp6::write_error(m, type, code, word, packet));
+  return m;
+}
+// The IPv6 packets (from their header) the peer saw with upper protocol `proto`, from
+// capture index `from` on.
+std::vector<std::vector<std::byte>> packets(const raw_peer& p, std::uint8_t proto,
+                                            std::size_t from = 0) {
+  std::vector<std::vector<std::byte>> r;
+  for (std::size_t i = from; i < p.captured.size(); ++i)
+    if (auto s = decode(p.captured[i]); s && s->protocol == proto)
+      r.emplace_back(p.captured[i].begin() + ethernet::header_size, p.captured[i].end());
+  return r;
+}
+// The peer introduces itself (a neighbor solicitation with its link-layer address), so the
+// host sends to it without resolving.
+// A TCP segment from the peer's link-local address to the host's, checksummed.
+std::vector<std::byte> tcp6_frame(lab& t, const tcp::segment& s) {
+  std::vector<std::byte> seg(tcp::header_length(s));
+  tcp::write(seg, s, {}, {}, true);
+  store_be16(seg.data() + 16, 0);
+  store_be16(seg.data() + 16, ip::checksum_fold(ip::checksum_add(
+                                  v6::pseudo_header_sum(peer_ll, t.ll(), v6::next::tcp,
+                                                        static_cast<std::uint32_t>(seg.size())),
+                                  seg)));
+  return ipv6_frame(t.mac(), peer_ll, t.ll(), v6::next::tcp, seg, 64);
+}
+task<void> accept_and_send(net::tcp6_listener& l, buffer_pool& pool, std::size_t n,
+                           net::tcp6_stream* keep) {
+  auto s = co_await l.accept();
+  VTR_ASSERT(s.has_value());
+  for (std::size_t sent = 0; sent < n; sent += 1500) {
+    auto b = pool.try_acquire();
+    std::memset(b.append(1500).data(), 'q', 1500);
+    (void)co_await s->write(std::move(b));
+  }
+  *keep = std::move(*s);
+}
+// The peer connects from `port` to listener `l` (port 90) by hand, offering an MSS for 1500
+// bytes, and never acknowledges data: what the host sends stays in flight. Returns the
+// largest data segment the host sent on it (from its IPv6 header), empty if none.
+std::vector<std::byte> open_unacked(lab& t, net::tcp6_listener& l, buffer_pool& pool,
+                                    std::uint16_t port, net::tcp6_stream* keep) {
+  t.n.ex.spawn(accept_and_send(l, pool, 6000, keep));
+  const std::size_t mark = t.peer.captured.size();
+  tcp::segment syn;
+  syn.source_port = port;
+  syn.destination_port = 90;
+  syn.sequence = {1000};
+  syn.flags = tcp::flag::syn;
+  syn.window = 65535;
+  syn.mss = 1440;
+  t.peer.send(tcp6_frame(t, syn));
+  advance(t.n, milliseconds(1));
+  auto synack = packets(t.peer, v6::next::tcp, mark);
+  if (synack.size() != 1u)
+    return {};
+  auto sa = tcp::parse(std::span(synack[0]).subspan(v6::header_size), {}, {}, false);
+  if (!sa)
+    return {};
+  tcp::segment ack = syn;
+  ack.sequence = {1001};
+  ack.acknowledgment = sa->sequence + 1;
+  ack.flags = tcp::flag::ack;
+  ack.mss = 0;
+  t.peer.send(tcp6_frame(t, ack));
+  advance(t.n, milliseconds(1));
+  std::vector<std::byte> seg;
+  for (auto& p : packets(t.peer, v6::next::tcp, mark))
+    if (p.size() > seg.size())
+      seg = p;
+  return seg;
+}
+task<void> connect6_flag(net::stack& st, io::ipv6_endpoint to, io::result<net::tcp6_stream>* out,
+                         bool* done) {
+  *out = co_await st.tcp6_connect(to);
+  *done = true;
+}
+void introduce(lab& t) {
+  t.peer.send(icmp6_frame(mcast_mac(io::ipv6_address::solicited_node(t.ll())), peer_ll,
+                          io::ipv6_address::solicited_node(t.ll()), ns_msg(t.ll(), true)));
+  advance(t.n, milliseconds(1));
+}
+} // namespace
+
+TEST_CASE("netstack-ipv6: Packet Too Big lowers the path MTU for UDP, clamped at 1280, never "
+          "raised, aged out after ten minutes; the socket hears of it") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  introduce(t);
+  fixed_buffer_pool<2048, 8> pool;
+  auto sock = t.h.net.udp6_bind(5000);
+  REQUIRE(sock.has_value());
+  REQUIRE(t.h.net.ipv6_path_mtu(peer_ll) == 1500);
+  auto r = send6(*sock, pool, {peer_ll, 4000}, 1400);
+  REQUIRE(r.status.has_value());
+  r.buffer.reset();
+  advance(t.n, milliseconds(1));
+  auto out = packets(t.peer, v6::next::udp);
+  REQUIRE(out.size() == 1u);
+  // An error about a packet that is not ours is ignored.
+  auto forged = out[0];
+  forged[8 + 15] ^= std::byte{1}; // the quoted source
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(),
+                          error_msg(icmp6::type::packet_too_big, 0, 1300, forged)));
+  advance(t.n, milliseconds(1));
+  CHECK(t.h.net.ipv6_path_mtu(peer_ll) == 1500);
+  CHECK(!sock->take_error().has_value());
+  CHECK_EQ(t.h.net.ipv6_stats()->errors_ignored, 1u);
+  // Ours: lowered to 1300.
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(),
+                          error_msg(icmp6::type::packet_too_big, 0, 1300, out[0])));
+  advance(t.n, milliseconds(1));
+  CHECK_EQ(t.h.net.ipv6_path_mtu(peer_ll), 1300);
+  CHECK_EQ(t.h.net.ipv6_path_mtu(remote), 1500); // only for that destination
+  auto e = sock->take_error();
+  REQUIRE(e.has_value());
+  CHECK_EQ(e->type, icmp6::type::packet_too_big);
+  CHECK(e->icmp6);
+  CHECK(e->destination == io::ipv6_endpoint(peer_ll, 4000));
+  CHECK(e->reporter == peer_ll);
+  CHECK_EQ(e->mtu, 1300);
+  CHECK(!sock->take_error().has_value()); // once
+  // A datagram that no longer fits is refused; one that does goes.
+  r = send6(*sock, pool, {peer_ll, 4000}, 1300 - 48 + 1);
+  CHECK(!r.status.has_value());
+  CHECK(r.status.error() == io::error::message_too_long);
+  r.buffer.reset();
+  r = send6(*sock, pool, {peer_ll, 4000}, 1300 - 48);
+  CHECK(r.status.has_value());
+  r.buffer.reset();
+  // Never raised by a report, never below the IPv6 minimum.
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(),
+                          error_msg(icmp6::type::packet_too_big, 0, 1400, out[0])));
+  advance(t.n, milliseconds(1));
+  CHECK_EQ(t.h.net.ipv6_path_mtu(peer_ll), 1300);
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(),
+                          error_msg(icmp6::type::packet_too_big, 0, 600, out[0])));
+  advance(t.n, milliseconds(1));
+  CHECK_EQ(t.h.net.ipv6_path_mtu(peer_ll), 1280);
+  CHECK_EQ(t.h.net.ipv6_stats()->path_mtu_clamped, 1u);
+  CHECK_EQ(t.h.net.ipv6_stats()->packet_too_big, 3u);
+  // The estimate ages out: the link MTU again, ten minutes after it was last lowered.
+  advance(t.n, seconds(590));
+  CHECK_EQ(t.h.net.ipv6_path_mtu(peer_ll), 1280);
+  advance(t.n, seconds(11));
+  CHECK_EQ(t.h.net.ipv6_path_mtu(peer_ll), 1500);
+  CHECK_EQ(t.h.net.ipv6_stats()->path_mtu_expired, 1u);
+  // Port unreachable reaches the socket too.
+  (void)sock->take_error();
+  t.peer.send(
+      icmp6_frame(t.mac(), peer_ll, t.ll(),
+                  error_msg(icmp6::type::dest_unreachable, icmp6::unreachable::port, 0, out[0])));
+  advance(t.n, milliseconds(1));
+  e = sock->take_error();
+  REQUIRE(e.has_value());
+  CHECK_EQ(e->type, icmp6::type::dest_unreachable);
+  CHECK_EQ(e->code, icmp6::unreachable::port);
+  CHECK_EQ(e->mtu, 0);
+}
+
+TEST_CASE("netstack-ipv6: a Packet Too Big quoting data in flight resizes a connection's "
+          "segments; one quoting no data in flight is ignored") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  introduce(t);
+  fixed_buffer_pool<2048, 16> pool;
+  auto l = t.h.net.tcp6_listen(90);
+  REQUIRE(l.has_value());
+  net::tcp6_stream keep;
+  auto seg = open_unacked(t, *l, pool, 4000, &keep);
+  REQUIRE(seg.size() > 1400u);
+  // A sequence number far outside the window: ignored.
+  auto stale = seg;
+  stale[v6::header_size + 4] ^= std::byte{0x80};
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(),
+                          error_msg(icmp6::type::packet_too_big, 0, 1280, stale)));
+  advance(t.n, milliseconds(1));
+  CHECK_EQ(t.h.net.ipv6_path_mtu(peer_ll), 1500);
+  CHECK_EQ(t.h.net.ipv6_stats()->errors_ignored, 1u);
+  const std::size_t mark = t.peer.captured.size();
+  t.peer.send(
+      icmp6_frame(t.mac(), peer_ll, t.ll(), error_msg(icmp6::type::packet_too_big, 0, 1280, seg)));
+  advance(t.n, milliseconds(1));
+  CHECK_EQ(t.h.net.ipv6_path_mtu(peer_ll), 1280);
+  // The data in flight is sent again at once, in segments that fit.
+  auto again = packets(t.peer, v6::next::tcp, mark);
+  REQUIRE(!again.empty());
+  std::size_t largest = 0;
+  for (auto& p : again)
+    largest = std::max(largest, p.size());
+  CHECK(largest <= 1280u);
+  CHECK(largest > 1200u);
+  // A new connection to that destination starts from the estimate (its peer offering an
+  // MSS for 1500 bytes).
+  net::tcp6_stream keep2;
+  auto seg2 = open_unacked(t, *l, pool, 4001, &keep2);
+  CHECK(!seg2.empty());
+  CHECK(seg2.size() <= 1280u);
+  CHECK(seg2.size() > 1200u);
+  keep.close();
+  keep2.close();
+}
+
+TEST_CASE("netstack-ipv6: a router advertisement's smaller link MTU resizes the connections") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  introduce(t);
+  fixed_buffer_pool<2048, 16> pool;
+  auto l = t.h.net.tcp6_listen(90);
+  REQUIRE(l.has_value());
+  net::tcp6_stream keep;
+  auto seg = open_unacked(t, *l, pool, 4000, &keep);
+  REQUIRE(seg.size() > 1400u);
+  const std::size_t mark = t.peer.captured.size();
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), ra_msg({}, 0, 0, 1280)));
+  advance(t.n, milliseconds(1));
+  REQUIRE(t.h.net.ipv6_link_mtu() == 1280);
+  auto again = packets(t.peer, v6::next::tcp, mark);
+  REQUIRE(!again.empty());
+  for (auto& p : again)
+    CHECK(p.size() <= 1280u);
+  keep.close();
+}
+
+TEST_CASE("netstack-ipv6: port unreachable ends a connect; time exceeded does not") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  introduce(t);
+  io::result<net::tcp6_stream> r = std::unexpected(io::error::closed);
+  bool done = false;
+  t.n.ex.spawn(connect6_flag(t.h.net, {peer_ll, 80}, &r, &done));
+  advance(t.n, milliseconds(1));
+  auto syns = packets(t.peer, v6::next::tcp);
+  REQUIRE(syns.size() == 1u);
+  t.peer.send(
+      icmp6_frame(t.mac(), peer_ll, t.ll(),
+                  error_msg(icmp6::type::time_exceeded, icmp6::hop_limit_exceeded, 0, syns[0])));
+  advance(t.n, milliseconds(10));
+  CHECK(!done); // soft: the connect goes on
+  t.peer.send(
+      icmp6_frame(t.mac(), peer_ll, t.ll(),
+                  error_msg(icmp6::type::dest_unreachable, icmp6::unreachable::port, 0, syns[0])));
+  advance(t.n, milliseconds(10));
+  REQUIRE(done);
+  REQUIRE(!r.has_value());
+  CHECK(r.error() == io::error::connection_refused);
+}

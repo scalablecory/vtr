@@ -64,6 +64,9 @@ std::uint16_t stack::ipv6_link_mtu() noexcept {
   const std::uint16_t m = v6v().s->link_mtu;
   return m != 0 && m < caps_.mtu ? m : caps_.mtu;
 }
+std::uint16_t stack::ipv6_path_mtu(const io::ipv6_address& dst) noexcept {
+  return hooks_->v6_tables ? v6_path_mtu(dst) : 0;
+}
 
 bool stack::add_ipv6_address(const io::ipv6_address& a, std::uint8_t prefix_length) noexcept {
   if (!hooks_->v6_tables || a.is_multicast() || a.is_any() || prefix_length > 128)
@@ -466,8 +469,109 @@ void stack::on_icmp6(const ip::v6::parsed& pk, std::span<const std::byte> msg) n
     on_mld_query(pk.h, msg);
     return;
   default:
-    return; // errors: path MTU and transport errors (phase 9, later step); others ignored
+    if (icmp6::is_error(std::to_integer<std::uint8_t>(msg[0]))) {
+      ++v.s->st.errors_received;
+      if (auto e = icmp6::parse_error(msg, pk.h.source))
+        on_icmp6_error(*e);
+      else
+        ++v.s->st.errors_ignored;
+    }
+    return; // other informational messages: silently discarded (RFC 4443 2.4 (b))
   }
+}
+
+void stack::on_icmp6_error(const icmp6::error_info& e) noexcept {
+  auto v = v6v();
+  // About a packet we sent: from one of our addresses, quoting its upper header.
+  if (!v6_find_address(e.original_source) || e.original_destination.is_multicast() ||
+      e.transport.size() < 8) {
+    ++v.s->st.errors_ignored;
+    return;
+  }
+  const bool too_big = e.type == icmp6::type::packet_too_big;
+  if (too_big)
+    ++v.s->st.packet_too_big;
+  if (e.protocol == ip::v6::next::tcp) {
+    if (hooks_->v6_tcp_icmp_error && hooks_->v6_tcp_icmp_error(*this, e))
+      return;
+  } else if (e.protocol == ip::v6::next::udp) {
+    const std::uint16_t sport = load_be16(e.transport.data());
+    if (udp_slot* u = find_udp6(sport)) {
+      if (too_big)
+        v6_lower_path_mtu(e.original_destination, e.mtu, clock_.now());
+      const auto idx = static_cast<std::size_t>(u - udps_.data());
+      v.udp_errors[idx] = {e.original_destination, e.reporter};
+      u->error = {e.type,
+                  e.code,
+                  {io::ipv4_address{}, load_be16(e.transport.data() + 2)},
+                  {},
+                  too_big ? v6_path_mtu(e.original_destination) : std::uint16_t{0}};
+      u->has_error = true;
+      return;
+    }
+  }
+  ++v.s->st.errors_ignored;
+}
+
+// --- path MTU (RFC 8201) ----------------------------------------------------------------------
+v6::destination& stack::v6_destination(const io::ipv6_address& dst) noexcept {
+  auto v = v6v();
+  for (auto& e : v.destinations)
+    if (e.in_use() && e.dst == dst)
+      return e;
+  v6::destination* d = nullptr;
+  for (auto& e : v.destinations)
+    if (!e.in_use()) {
+      d = &e;
+      break;
+    }
+  io::ipv6_address evicted{};
+  if (!d) { // the oldest goes
+    d = &v.destinations[0];
+    for (auto& e : v.destinations)
+      if (e.expires < d->expires)
+        d = &e;
+    if (d->mtu != 0)
+      evicted = d->dst;
+  }
+  *d = {};
+  d->dst = dst;
+  d->expires = clock_.now();
+  if (!evicted.is_any())
+    v6_apply_path_mtu(&evicted); // back to the link MTU; an error lowers it again
+  return *d;
+}
+
+std::uint16_t stack::v6_path_mtu(const io::ipv6_address& dst) noexcept {
+  const std::uint16_t link = ipv6_link_mtu();
+  for (const auto& d : v6v().destinations)
+    if (d.mtu != 0 && d.dst == dst)
+      return std::min(d.mtu, link);
+  return link;
+}
+
+void stack::v6_lower_path_mtu(const io::ipv6_address& dst, std::uint32_t mtu,
+                              time::instant now) noexcept {
+  auto v = v6v();
+  // RFC 8201 4: never below the IPv6 minimum (a smaller report is a forgery or an IPv4
+  // translator; RFC 8021 retired the atomic fragments it once asked for), never raised.
+  if (mtu < ip::v6::minimum_mtu) {
+    ++v.s->st.path_mtu_clamped;
+    mtu = ip::v6::minimum_mtu;
+  }
+  if (mtu >= v6_path_mtu(dst))
+    return;
+  ++v.s->st.path_mtu_lowered;
+  auto& d = v6_destination(dst);
+  d.mtu = static_cast<std::uint16_t>(mtu);
+  d.mtu_until = now + v6::path_mtu_age;
+  v6_apply_path_mtu(&dst);
+  recompute_deadline();
+}
+
+void stack::v6_apply_path_mtu(const io::ipv6_address* dst) noexcept {
+  if (hooks_->v6_tcp_path_mtu) // UDP reads the estimate when it sends
+    hooks_->v6_tcp_path_mtu(*this, dst);
 }
 
 // --- neighbor discovery -----------------------------------------------------------------------
@@ -677,8 +781,11 @@ void stack::on_ra(const ip::v6::header& h, std::span<const std::byte> msg) noexc
   }
   if (ra->retrans_timer != 0)
     s.retrans_ms = ra->retrans_timer;
-  if (ra->opts.mtu && *ra->opts.mtu >= ip::v6::minimum_mtu && *ra->opts.mtu <= caps_.mtu)
+  if (ra->opts.mtu && *ra->opts.mtu >= ip::v6::minimum_mtu && *ra->opts.mtu <= caps_.mtu &&
+      *ra->opts.mtu != s.link_mtu) {
     s.link_mtu = static_cast<std::uint16_t>(*ra->opts.mtu);
+    v6_apply_path_mtu(nullptr); // the connections' segments follow the link
+  }
   // The default router list (6.3.4).
   v6::router* r = nullptr;
   for (auto& e : v.routers)
@@ -797,26 +904,7 @@ void stack::on_redirect(const ip::v6::header& h, std::span<const std::byte> msg)
     return;
   }
   ++v.s->st.redirects;
-  v6::destination* d = nullptr;
-  for (auto& e : v.destinations)
-    if (e.in_use() && e.dst == r->destination)
-      d = &e;
-  if (!d) {
-    for (auto& e : v.destinations)
-      if (!e.in_use()) {
-        d = &e;
-        break;
-      }
-    if (!d) { // the oldest goes
-      d = &v.destinations[0];
-      for (auto& e : v.destinations)
-        if (e.expires < d->expires)
-          d = &e;
-    }
-    *d = {};
-    d->dst = r->destination;
-  }
-  d->redirect = r->target;
+  v6_destination(r->destination).redirect = r->target;
   // 8.3: the target's link-layer address, if given, into the cache.
   if (r->opts.target_link_layer) {
     const time::instant now = clock_.now();
@@ -1027,6 +1115,9 @@ time::instant stack::v6_deadline() noexcept {
   for (const auto& g : v.groups)
     if (g.reports_left != 0)
       t = std::min(t, g.report_at);
+  for (const auto& d : v.destinations)
+    if (d.mtu != 0)
+      t = std::min(t, d.mtu_until);
   return t;
 }
 
@@ -1061,6 +1152,16 @@ void stack::v6_service(time::instant now) noexcept {
     }
     if (a.state == v6::address_state::preferred && now >= a.preferred_until)
       a.state = v6::address_state::deprecated;
+  }
+  // Path MTU estimates age out: the link MTU is tried again (RFC 8201 4).
+  for (auto& d : v.destinations) {
+    if (d.mtu == 0 || now < d.mtu_until)
+      continue;
+    d.mtu = 0;
+    d.mtu_until = time::instant::max();
+    ++s.st.path_mtu_expired;
+    const io::ipv6_address dst = d.dst;
+    v6_apply_path_mtu(&dst);
   }
   if (now >= s.rs_at) {
     if (s.rs_left > 0) {

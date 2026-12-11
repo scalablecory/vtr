@@ -10,6 +10,7 @@ namespace vtr::net {
 
 using namespace detail;
 using namespace internal;
+namespace icmp6 = ip::icmp6;
 
 namespace {
 // The checksum over the IPv6 pseudo-header (RFC 8200 8.1), in place of the one tcp::write
@@ -63,9 +64,64 @@ stack::conn_slot& stack::setup_conn6(std::uint16_t idx, const io::ipv6_address& 
   c.local = {io::ipv4_address{}, lport};
   c.remote = {io::ipv4_address{}, rport};
   v6v().conns[idx] = {local, remote};
-  // The segment size needs no path MTU here: tcp_config_for6 already budgets 60 bytes of
-  // headers into the MSS, which bounds the negotiated one.
+  // The connection budgets 40 bytes of headers against a path MTU; IPv6's are 20 more. A
+  // Packet Too Big may already have lowered the estimate to this peer.
+  c.c.set_path_mtu(static_cast<std::uint16_t>(v6_path_mtu(remote) - 20));
   return c;
+}
+
+void stack::hook_v6_tcp_path_mtu(stack& s, const io::ipv6_address* dst) noexcept {
+  auto table = s.v6v().conns;
+  for (std::size_t i = 0; i < s.conns_.size(); ++i) {
+    auto& c = s.conns_[i];
+    if (!c.in_use || !c.v6 || (dst && table[i].remote != *dst))
+      continue;
+    c.c.set_path_mtu(static_cast<std::uint16_t>(s.v6_path_mtu(table[i].remote) - 20));
+    s.flush_conn(c);
+    s.after_change(c);
+  }
+}
+
+// An ICMPv6 error quoting one of our segments (RFC 4443 3, RFC 5927): Packet Too Big
+// lowers the path MTU if it quotes data in flight; port unreachable and an unrecognized
+// next header are hard errors (as their IPv4 counterparts, RFC 1122 4.2.3.9); the rest
+// soft. False when it names no connection.
+bool stack::hook_v6_tcp_icmp_error(stack& s, const icmp6::error_info& e) noexcept {
+  const std::uint16_t sport = load_be16(e.transport.data());
+  const std::uint16_t dport = load_be16(e.transport.data() + 2);
+  conn_slot* c = s.find_conn6(e.original_source, sport, e.original_destination, dport);
+  if (!c)
+    return false;
+  const tcp::seq quoted{load_be32(e.transport.data() + 4)};
+  if (e.type == icmp6::type::packet_too_big) {
+    if (!c->c.in_flight(quoted)) {
+      ++s.v6v().s->st.errors_ignored; // forged, or about a stale segment
+      return true;
+    }
+    s.v6_lower_path_mtu(e.original_destination, e.mtu, s.clock_.now()); // flushes
+    return true;
+  }
+  io::error err = io::error::host_unreachable;
+  bool hard = false;
+  if (e.type == icmp6::type::dest_unreachable) {
+    if (e.code == icmp6::unreachable::no_route)
+      err = io::error::network_unreachable;
+    else if (e.code == icmp6::unreachable::port) {
+      err = io::error::connection_refused;
+      hard = true;
+    }
+  } else if (e.type == icmp6::type::parameter_problem &&
+             e.code == ip::v6::param::unrecognized_next_header) {
+    err = io::error::connection_refused;
+    hard = true;
+  }
+  if (!c->c.on_icmp_error(err, hard, quoted)) {
+    ++s.v6v().s->st.errors_ignored; // RFC 5927: not in the send window
+    return true;
+  }
+  s.flush_conn(*c);
+  s.after_change(*c);
+  return true;
 }
 
 stack::conn_slot* stack::find_conn6(const io::ipv6_address& local, std::uint16_t lport,

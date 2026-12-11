@@ -70,10 +70,16 @@ struct group {
 // 4861 8.3): the destination cache's entries this stack keeps.
 struct destination {
   io::ipv6_address dst{};
-  std::uint16_t mtu = 0;       // 0: the link MTU
-  io::ipv6_address redirect{}; // a better first hop; any(): none
-  time::instant expires = time::instant::max();
+  std::uint16_t mtu = 0;                          // 0: the link MTU
+  io::ipv6_address redirect{};                    // a better first hop; any(): none
+  time::instant expires = time::instant::max();   // when the entry was made (eviction order)
+  time::instant mtu_until = time::instant::max(); // the estimate ages out (RFC 8201 4)
   [[nodiscard]] bool in_use() const noexcept { return mtu != 0 || !redirect.is_any(); }
+};
+// The addresses of a UDP socket's last ICMPv6 error, indexed like the stack's UDP slots
+// (the slot's udp_error keeps the rest).
+struct udp_error_addrs {
+  io::ipv6_address destination{}, reporter{};
 };
 
 struct stats {
@@ -85,7 +91,8 @@ struct stats {
                 neighbors_evicted = 0, prefixes_ignored = 0, parameter_problems = 0,
                 unknown_next_header = 0, fragments_dropped = 0, packet_too_big = 0,
                 errors_received = 0, errors_sent = 0, errors_rate_limited = 0, bad_udp = 0,
-                udp_no_port = 0;
+                udp_no_port = 0, errors_ignored = 0, path_mtu_lowered = 0, path_mtu_clamped = 0,
+                path_mtu_expired = 0;
 };
 
 // Protocol constants (RFC 4861 10, RFC 4862, RFC 3810 9).
@@ -100,6 +107,9 @@ inline constexpr unsigned mld_robustness = 2;
 inline constexpr time::duration mld_unsolicited_interval = time::seconds(1);
 inline constexpr time::duration mld_v1_querier_timeout = time::seconds(260);
 inline constexpr time::duration two_hours = time::seconds(7200); // RFC 4862 5.5.3 (e)
+// A lowered path MTU estimate is tried again after this (RFC 8201 4 and 5.3: at least five
+// minutes, ten recommended).
+inline constexpr time::duration path_mtu_age = time::seconds(600);
 
 // Everything else the IPv6 side keeps, besides the tables.
 struct state {
@@ -134,10 +144,12 @@ struct view {
   std::span<group> groups;
   std::span<destination> destinations;
   std::span<conn_addrs> conns;
+  std::span<udp_error_addrs> udp_errors;
   state* s = nullptr;
 };
 
-template <std::size_t Addresses, std::size_t Neighbors, std::size_t Groups, std::size_t Connections>
+template <std::size_t Addresses, std::size_t Neighbors, std::size_t Groups, std::size_t Connections,
+          std::size_t Udps>
 struct storage {
   address_slot addresses[Addresses]{};
   neighbor neighbors[Neighbors]{};
@@ -147,9 +159,11 @@ struct storage {
   group groups[Addresses + Groups]{};
   destination destinations[8]{};
   std::array<conn_addrs, Connections> conns{};
+  std::array<udp_error_addrs, Udps> udp_errors{};
   state s{};
   view get() noexcept {
-    return {addresses, neighbors, routers, prefixes, pending, groups, destinations, conns, &s};
+    return {addresses, neighbors,    routers, prefixes,   pending,
+            groups,    destinations, conns,   udp_errors, &s};
   }
 };
 struct no_storage {};

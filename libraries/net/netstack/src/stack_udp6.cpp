@@ -87,6 +87,26 @@ void stack::on_udp6(vtr::lease& frame, const ip::v6::parsed& pk,
 }
 
 // --- udp6_socket ------------------------------------------------------------------------------
+std::optional<udp6_error> udp6_socket::take_error() noexcept {
+  stack* s = v4_.s_;
+  auto* u = s ? s->udp(v4_.id_) : nullptr;
+  if (!u || !u->has_error)
+    return std::nullopt;
+  u->has_error = false;
+  const udp_error& e = u->error;
+  udp6_error r{e.type, e.code, true, {}, {}, e.mtu};
+  if (!e.destination.address().is_any()) { // an ICMPv4 error, about a datagram to a mapped address
+    r.icmp6 = false;
+    r.destination = io::ipv6_endpoint(e.destination);
+    r.reporter = io::ipv6_address::mapped(e.reporter);
+  } else {
+    const auto& a = s->v6v().udp_errors[v4_.id_.index];
+    r.destination = {a.destination, e.destination.port()};
+    r.reporter = a.reporter;
+  }
+  return r;
+}
+
 io::ipv6_endpoint udp6_socket::local_endpoint() const noexcept {
   const auto e = v4_.local_endpoint();
   return e.port() ? io::ipv6_endpoint{io::ipv6_address{}, e.port()} : io::ipv6_endpoint{};
@@ -104,8 +124,8 @@ udp_socket::send_awaiter udp6_socket::send_to(vtr::lease l, io::ipv6_endpoint to
   const std::size_t n = l.size();
   if (dst.is_any() || to.port() == 0)
     return {{std::unexpected(io::error::invalid_argument), std::move(l)}};
-  // No fragmentation yet: a datagram must fit the link MTU.
-  if (ip::v6::header_size + udp::header_size + n > s->ipv6_link_mtu())
+  // No fragmentation yet: a datagram must fit the path MTU.
+  if (ip::v6::header_size + udp::header_size + n > s->v6_path_mtu(dst))
     return {{std::unexpected(io::error::message_too_long), std::move(l)}};
   const io::ipv6_address src = s->ipv6_source_for(dst);
   if (src.is_any())

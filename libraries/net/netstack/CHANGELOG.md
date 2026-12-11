@@ -14,6 +14,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   ICMPv6 port unreachable and parameter problem, rate limited with the IPv4 errors.
 - TCP over IPv6: `stack::tcp6_listen` (dual-stack `tcp6_listener`), `stack::tcp6_connect`
   and `tcp6_stream`; resets for segments with no connection. No SYN cookies over IPv6 yet.
+- ICMPv6 errors received: Packet Too Big and IPv6 path MTU discovery (RFC 8201, ageing,
+  RFC 5927 validation for TCP), hard and soft errors to TCP, `udp6_socket::take_error`
+  (`udp6_error`), `stack::ipv6_path_mtu`.
 - Static routes (`set_routes`, `static_routes`, `next_hop`; `stack_limits::routes`, 4 by
   default; `routes_dropped`) and the interface MTU (`set_interface_mtu`,
   `interface_mtu`), which `dhcp_host_adapter` applies from DHCP options 121 and 26. The

@@ -81,10 +81,15 @@ endpoints. An IPv6 connection is an ordinary slot flagged in padding, its addres
 IPv6 tables beside the slots, found by a scan of the slots rather than the IPv4 index
 (decision 0043 says to revisit that if it shows in the benchmarks); its ISN and timestamp
 offset hash the IPv6 four-tuple (RFC 6528); its MSS fits 60 bytes of headers. No SYN
-cookies over IPv6 yet: a SYN that finds no slot evicts or is dropped. Not yet: Packet Too
-Big and path MTU,
-fragments (dropped and counted; a UDP datagram over the link MTU is refused with
-`message_too_long`), `udp6_connect`, DHCPv6.
+cookies over IPv6 yet: a SYN that finds no slot evicts or is dropped. ICMPv6 errors
+received (RFC 4443 3) about our packets go to the transport they quote: Packet Too Big
+lowers the destination cache's path MTU estimate (RFC 8201: never below 1280, never raised
+by a report, tried again after ten minutes; for TCP only if it quotes data in flight, RFC
+5927), and the connections to that destination resize and resend; port unreachable and an
+unrecognized next header end a TCP connection, the rest are soft; a `udp6_socket` hears of
+them through `take_error()`. A router advertisement's new link MTU reaches the connections
+too. Not yet: fragments (dropped and counted; a UDP datagram over the path MTU is refused
+with `message_too_long`), `udp6_connect`, DHCPv6.
 
 Example: `examples/netstack_example.cpp` (frames in, frames out, with no device or executor: an ARP request and a ping answered, a TCP segment refused, a fragment dropped; a stack with UDP and ICMP only).
 
@@ -192,7 +197,7 @@ are dropped, `udp_queue_drops`).
 
 ## Not supported
 
-IPv6 path MTU, IPv6 fragments, SYN cookies over IPv6 and DHCPv6 (phase 9, in progress); more
+IPv6 fragments, SYN cookies over IPv6 and DHCPv6 (phase 9, in progress); more
 than one interface; forwarding; jumbo frames; TCP urgent data beyond inline
 delivery; raw sockets; multicast routing beyond one host's IGMP membership; more
 connections, listeners or UDP sockets than the composition's `stack_limits`.
