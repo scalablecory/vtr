@@ -2,9 +2,9 @@
 // RP2350's Hazard3 cores, decision 0041): traps through one direct-mode vector on a stack
 // of their own, the machine timer as clock and idle deadline, interrupt lines delivered
 // through the machine software interrupt, a PMP guard region below the main stack, an
-// NS16550 console and semihosting exit. No MMU, no heap, no external interrupt controller
-// (the PLIC on QEMU, Xh3irq on the RP2350: not supported yet). The board's composition
-// root owns reset and calls setup with the SoC's addresses.
+// NS16550 console and semihosting exit; device lines through a PLIC (plic.hpp). No MMU, no
+// heap, no Xh3irq (the RP2350's interrupt controller). The board's composition root owns
+// reset and calls setup with the SoC's addresses.
 #pragma once
 
 #include <cstdarg>
@@ -21,7 +21,7 @@ namespace vtr::riscv {
 
 // mstatus.MIE and the mie enables (privileged architecture 3.1.6, 3.1.9).
 inline constexpr std::uint32_t mstatus_mie = 1u << 3;
-inline constexpr std::uint32_t mie_msie = 1u << 3, mie_mtie = 1u << 7;
+inline constexpr std::uint32_t mie_msie = 1u << 3, mie_mtie = 1u << 7, mie_meie = 1u << 11;
 
 namespace cpu {
 #if defined(__riscv)
@@ -98,9 +98,14 @@ std::uint64_t ticks() noexcept;
 
 // --- interrupts -----------------------------------------------------------------------------
 // Line L of the sink is bit L of a pending word: self_interrupt sets it and raises the
-// machine software interrupt, whose handler hands every set bit to the sink. There are
-// no device lines until an external interrupt controller is supported.
+// machine software interrupt, whose handler hands every set bit to the sink. Device lines
+// come from an external interrupt controller (plic.hpp), numbered after these.
 void set_interrupt_sink(exec::interrupt_source* sink) noexcept;
+// The machine external interrupt's handler (an interrupt controller's): hands what fired
+// to `sink` (which may be null) and returns how many lines it raised. Installed with
+// interrupts masked; null (the default) treats the interrupt as spurious.
+using external_handler = unsigned (*)(exec::interrupt_source* sink) noexcept;
+void set_external_handler(external_handler h) noexcept;
 using msi_message = machine::msi_message;
 struct soft_lines {
   [[nodiscard]] unsigned lines() const noexcept;

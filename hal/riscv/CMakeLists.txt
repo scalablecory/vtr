@@ -4,7 +4,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 set(riscv_deps core time executor async-io machine regs)
 if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
-  vtr_library(NAME riscv KIND machine DEPS ${riscv_deps} SOURCES src/machine.cpp)
+  vtr_library(NAME riscv KIND machine DEPS ${riscv_deps} SOURCES src/machine.cpp src/plic.cpp)
   # Booted tests need a composition root: platforms/riscv32-virt has them.
 elseif(NOT VTR_FREESTANDING)
   # On any host: the NS16550 and machine timer drivers over simulated registers. Nothing

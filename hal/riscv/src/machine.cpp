@@ -91,6 +91,7 @@ std::uint64_t start_ticks = 0;
 // the widest lock-free ones on RV32).
 std::atomic<std::uint32_t> soft_pending{0};
 exec::interrupt_source* sink = nullptr;
+external_handler external = nullptr;
 interrupt_counts counts{};
 
 struct serial_sink {
@@ -187,6 +188,7 @@ time::instant timer_clock::now() const noexcept {
 
 // --- interrupts -----------------------------------------------------------------------------
 void set_interrupt_sink(exec::interrupt_source* s) noexcept { sink = s; }
+void set_external_handler(external_handler h) noexcept { external = h; }
 unsigned soft_lines::lines() const noexcept { return the_board.line_count; }
 void self_interrupt(unsigned line) noexcept {
   if (line >= the_board.line_count)
@@ -280,6 +282,12 @@ extern "C" [[gnu::used]] void vtr_rv_trap(const std::uint32_t* saved) noexcept {
     }
     return;
   }
+  case 11: // machine external: the interrupt controller's
+    if (external) {
+      counts.device += external(sink);
+      return;
+    }
+    [[fallthrough]];
   default: { // not enabled in mie: one that came anyway would come back at once, so disable it
     ++counts.spurious;
     const std::uint32_t bit = 1u << (cause & 31u);

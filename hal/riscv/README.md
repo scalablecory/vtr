@@ -9,6 +9,10 @@ machine mode, one hart, no MMU, no heap, no networking. It provides:
 - a one-shot idle deadline on `mtimecmp`, armed before WFI;
 - interrupt lines handed to an `exec::interrupt_source` through the machine software
   interrupt (`msip`) and a pending word;
+- device lines through a PLIC (`plic.hpp`, linked only when a board calls
+  `plic::setup`): a source that fires is claimed, masked, completed and raised as the
+  sink line after the software lines; its driver unmasks it with `plic::enable_line`
+  once it serviced the device, so a level-triggered source does not storm;
 - a guard region below the main stack: PMP entry 0, locked, no access;
 - exception reports (cause, `mepc`, `mtval`, the interrupted `sp`) that name a stack
   overflow when the faulting address is in the guard;
@@ -64,11 +68,15 @@ generic over a `regs` bus, so the host tests run them against simulated register
 
 ## Not supported
 
-- External interrupts: QEMU's PLIC and the RP2350's Xh3irq (`meiea`, `meipa`, `meifa`).
-  The interrupt lines are software lines; a device cannot raise one yet.
+- The RP2350's external interrupt controller, Xh3irq (`meiea`, `meipa`, `meifa`):
+  phase 13b (a CSR model) or 15. QEMU's PLIC is supported (`plic.hpp`).
 - User mode, PMP regions other than the guard, the RP2350's Xh3pmpm.
 - The second hart.
 - Interrupt nesting and priorities.
+
+QEMU's PLIC does not forward a level-triggered source again while it stays asserted after
+its claim completes (a PLIC gateway does), so the masking is checked by reading the enable
+bit (`rv_plic_qemu`), not by a storm.
 
 ## RP2350 differences (for phase 15)
 

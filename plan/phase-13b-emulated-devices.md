@@ -173,6 +173,10 @@ RP1's peripheral specification is public, so its blocks get models.
 - [ ] RP1 DesignWare SSI (SPI) and DesignWare I²C.
 - [ ] RP1 PWM, I²S, clock outputs, and the ADC with its temperature sensor.
 - [ ] RP1 DMA controller.
+- [ ] RP2350 Xh3irq (the Hazard3 cores' external interrupt controller: `meiea`, `meipa`,
+      `meifa`, `meinext`, `meicontext` CSRs) in `hal/riscv`, behind a CSR accessor a host
+      model implements, as the PLIC's lines are on QEMU (moved from phase 9 by Claude
+      under the delegation, 2026-12-10: QEMU does not model it).
 
 ## Board compositions on emulation
 

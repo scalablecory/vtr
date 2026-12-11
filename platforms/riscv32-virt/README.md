@@ -64,7 +64,8 @@ Footprint gate: `rv_constrained_footprint`
 
 ## Not supported
 
-Device interrupts (the PLIC is not driven), the FPU (Hazard3 has none: soft float),
+Device interrupts other than through `route_device_lines` (the goldfish RTC is the one
+device a test drives; the UART's receive interrupt is not used), the FPU (Hazard3 has none: soft float),
 user mode, networking (virt's virtio-mmio devices are not driven), entropy (Hazard3 has
 no Zkr; the RP2350's TRNG is not modelled), the second hart, a heap, and booting on the
 RP2350 itself (phase 15).
@@ -75,6 +76,10 @@ RP2350 itself (phase 15).
   raised through the software interrupt, and an idle wait with a line already pending
   returns at once. The loop must sleep on the timer: at least 7 timer interrupts, and
   7 to 64 idle waits (17 on QEMU). Every frame goes back to the pool.
+- `rv_plic_qemu`: the goldfish RTC's alarm (PLIC source 11, routed with
+  `route_device_lines` to line 8) wakes a task three times, 30 ms after each arming; the
+  source stays masked while the device asserts and the driver has not run, and is
+  unmasked after; one device interrupt each, none spurious, a handful of idle waits.
 - `rv_overflow_qemu`: unbounded recursion faults in the guard, which the report names
   as a stack overflow; exit status 35.
 - `rv_frames_qemu`: a chain of 4096 awaits exhausts the page region and panics; exit

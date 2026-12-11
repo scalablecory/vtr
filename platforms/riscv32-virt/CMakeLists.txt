@@ -29,6 +29,10 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
   target_compile_definitions(rv_frames_demo PRIVATE VTR_DEMO_FRAMES)
   vtr_qemu_test(NAME rv_frames_qemu IMAGE rv_frames_demo TIMEOUT 60
     ARGS --expect-status 35 EXPECT "vtr panic: coroutine frame allocation failed")
+  # A device line through the PLIC: the goldfish RTC's alarm, masked until serviced.
+  vtr_mcu_image(NAME rv_plic_demo SOURCES demo/plic_demo.cpp DEPS riscv32-virt)
+  vtr_qemu_test(NAME rv_plic_qemu IMAGE rv_plic_demo TIMEOUT 60
+    EXPECT "PLIC source 11 on line 8" "alarm 3 after" "plic demo ok")
   # Costs timed in the guest (TCG: comparable between runs, not a real Hazard3's).
   vtr_mcu_image(NAME rv_runtime_bench SOURCES benchmarks/runtime_bench.cpp DEPS riscv32-virt)
   vtr_qemu_test(NAME rv_runtime_bench_qemu IMAGE rv_runtime_bench TIMEOUT 120
@@ -41,6 +45,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:rv_constrained_demo>
       --forbid "vtr::x86_64::" --forbid "vtr::aarch64::" --forbid "vtr::cortex_m::"
       --forbid "vtr::uefi::" --forbid "free_list_heap" --forbid "malloc" --no-init-array
+      --forbid "vtr::riscv::plic::"
       --require "vtr::riscv::" --require "vtr::platform::" --require "vtr::exec::"
       --require "vtr::alloc::")
     set_tests_properties(rv_constrained_footprint PROPERTIES LABELS "footprint")

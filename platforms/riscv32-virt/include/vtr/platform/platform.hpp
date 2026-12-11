@@ -10,6 +10,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <vtr/riscv/plic.hpp>
 #include <vtr/riscv/riscv.hpp>
 
 namespace vtr::platform {
@@ -30,6 +32,20 @@ using riscv::vprint;
 using riscv::write;
 
 inline constexpr std::size_t main_stack_bytes = 16 * 1024;
+
+// --- device interrupts (the PLIC, hal/riscv plic.hpp) ---------------------------------------
+// QEMU virt's PLIC (hart 0's machine context is context 0) and the devices on it this
+// platform names: the goldfish RTC, whose alarm is the device line the tests use.
+inline constexpr std::uintptr_t plic_base = 0x0c000000;
+inline constexpr unsigned plic_context = 0;
+inline constexpr std::uintptr_t rtc_base = 0x00101000;
+inline constexpr std::uint16_t rtc_source = 11;
+inline constexpr std::uint16_t uart_source = 10;
+// The software lines (self_interrupt), 0 to soft_line_count - 1; device lines follow.
+inline constexpr unsigned soft_line_count = 8;
+// Routes PLIC `sources` to the sink lines soft_line_count + i (riscv::plic::setup).
+void route_device_lines(std::span<const std::uint16_t> sources) noexcept;
+using riscv::plic::enable_line;
 
 // --- coroutine frames -----------------------------------------------------------------------
 // The default pool (decision 0040) over a fixed region of system pages (src/runtime.cpp,

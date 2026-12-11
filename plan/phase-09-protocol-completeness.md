@@ -167,7 +167,12 @@
       - `adversarial-review` of `hal/riscv` and `platforms/riscv32-virt` (untested by
         review).
       - External interrupts: QEMU's PLIC, and Xh3irq on the chip (`partial: no device
-        lines`; the interrupt lines are software lines only).
+        lines`; the interrupt lines are software lines only). PLIC done 2026-12-10
+        (`hal/riscv` `plic.hpp`: claim, mask, complete, raise; the driver unmasks;
+        `rv_plic_qemu` drives the goldfish RTC's alarm; each mutation killed, the masking
+        by its enable bit since QEMU's PLIC does not re-forward a held level). Xh3irq
+        moved to phase 13b (a CSR model) by Claude under the delegation: QEMU does not
+        model it.
       - `platforms/mps2-an505`'s constrained demo does not check that the idle wait
         sleeps; `rv_constrained_qemu` does (timer interrupts and a bounded number of
         idle waits). Done 2026-12-10: `cm_constrained_qemu` checks the same (at least 7

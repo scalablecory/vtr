@@ -46,8 +46,12 @@ constexpr std::uintptr_t clint_mtimecmp = clint + 0x4000;
 constexpr std::uintptr_t clint_mtime = clint + 0xbff8;
 constexpr std::uint32_t timebase_hz = 10'000'000; // RISCV_ACLINT_DEFAULT_TIMEBASE_FREQ
 constexpr std::uint32_t baud = 115200;
-constexpr unsigned line_count = 8;
+constexpr unsigned line_count = vtr::platform::soft_line_count;
 } // namespace
+
+void vtr::platform::route_device_lines(std::span<const std::uint16_t> sources) noexcept {
+  rv::plic::setup({plic_base, plic_context, sources, soft_line_count});
+}
 
 extern "C" [[noreturn]] void vtr_rv_reset() noexcept {
   // .data from its load address, .bss cleared. The compiler may turn these loops into
