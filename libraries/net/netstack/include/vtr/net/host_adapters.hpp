@@ -14,10 +14,17 @@ class dhcp_host_adapter {
 public:
   explicit dhcp_host_adapter(stack& s) noexcept : s_(&s) {}
   // Applies the address, the default router and, if the lease carries them, the interface
-  // MTU (option 26) and the static routes (option 121); a renewal applies them again.
+  // MTU (option 26) and the static routes (option 121); a renewal applies them again. The
+  // interface is configured again only when its address, prefix or router changes (or the
+  // address was lost): that clears the ARP cache and announces the address (RFC 5227 2.3),
+  // which a renewal of the same lease must not do (review P9A-8).
   template <class Lease>
   void bind(const Lease& l) noexcept {
-    s_->configure({l.address, l.prefix_length, l.router});
+    const ip::interface_config& now = s_->interface();
+    if (!(now.address == l.address && now.prefix_length == l.prefix_length &&
+          now.gateway == l.router) ||
+        s_->address_lost())
+      s_->configure({l.address, l.prefix_length, l.router});
     if constexpr (requires { l.mtu; })
       s_->set_interface_mtu(l.mtu);
     if constexpr (requires { l.routes; }) {

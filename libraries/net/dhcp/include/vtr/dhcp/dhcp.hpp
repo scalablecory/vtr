@@ -42,8 +42,9 @@ struct static_route {
   io::ipv4_address router{};
   friend bool operator==(const static_route&, const static_route&) = default;
 };
-// Routes kept from one option 121; more are dropped (`message::routes_dropped`). The
-// default route (prefix 0) is kept apart, as the lease's router, and does not count.
+// Routes kept from one option 121, the most specific; the others are dropped and counted
+// (`message::routes_dropped`, `lease_info::routes_dropped`). The default route (prefix 0)
+// is kept apart, as the lease's router, and does not count.
 inline constexpr std::size_t max_static_routes = 4;
 
 struct lease_info {
@@ -56,6 +57,7 @@ struct lease_info {
   io::ipv4_address server{};
   std::uint16_t mtu = 0; // option 26, interface MTU; 0: not given
   std::uint8_t route_count = 0;
+  std::uint16_t routes_dropped = 0; // option 121 routes past max_static_routes
   std::array<static_route, max_static_routes> routes{};
   time::duration lease_time{};
   time::duration t1{}, t2{};
@@ -78,9 +80,11 @@ struct message {
   std::optional<std::uint32_t> lease_seconds, t1_seconds, t2_seconds;
   std::optional<std::uint16_t> mtu; // option 26, at least 68 (RFC 2132 5.1)
   // Option 121 (RFC 3442), if present and well formed: its routes but the default, up to
-  // max_static_routes (more are counted in routes_dropped), and the default route's router.
+  // max_static_routes, the most specific kept (the others counted in routes_dropped), and
+  // the default route's router.
   bool has_static_routes = false;
-  std::uint8_t route_count = 0, routes_dropped = 0;
+  std::uint8_t route_count = 0;
+  std::uint16_t routes_dropped = 0; // an option 121 over 255 bytes (RFC 3396) holds more
   std::array<static_route, max_static_routes> routes{};
   std::optional<io::ipv4_address> default_route;
 };
@@ -205,7 +209,8 @@ inline void parse_static_routes(const option_areas& a, message& m) noexcept {
   if (!r.present() || r.size() < 5)
     return;
   message out = m;
-  out.route_count = out.routes_dropped = 0;
+  out.route_count = 0;
+  out.routes_dropped = 0;
   out.default_route.reset();
   for (std::size_t left = r.size(); left > 0;) {
     std::array<std::byte, 1> w;
@@ -234,7 +239,17 @@ inline void parse_static_routes(const option_areas& a, message& m) noexcept {
     } else if (out.route_count < max_static_routes) {
       out.routes[out.route_count++] = {io::ipv4_address{d}, width, router};
     } else {
-      ++out.routes_dropped;
+      // Full: the least specific route gives way to a more specific one, so a dropped
+      // route's traffic follows a wider one (or the default) rather than a /32 being lost
+      // for its place in the option (review P9A-14).
+      static_route* widest = &out.routes[0];
+      for (auto& kept : out.routes)
+        if (kept.prefix_length < widest->prefix_length)
+          widest = &kept;
+      if (widest->prefix_length < width)
+        *widest = {io::ipv4_address{d}, width, router};
+      if (out.routes_dropped < 0xffff)
+        ++out.routes_dropped;
     }
   }
   out.has_static_routes = true;
@@ -660,6 +675,7 @@ private:
     if (m.has_static_routes) {
       l.router = m.default_route.value_or(io::ipv4_address{});
       l.route_count = m.route_count;
+      l.routes_dropped = m.routes_dropped;
       l.routes = m.routes;
     } else {
       l.router = m.router.value_or(io::ipv4_address{});

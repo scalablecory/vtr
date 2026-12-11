@@ -195,9 +195,12 @@ on one address with every frame put on a random queue.
 else the router of the longest matching static route (`set_routes`, up to
 `stack_limits::routes`; more are counted in `routes_dropped`; a route whose router is
 0.0.0.0 is on the link), else the gateway; any() is no route. `set_interface_mtu(m)` sets
-the interface MTU below the device's (DHCP option 26), at least 576; 0 restores the
-device's. It bounds the path MTU, the MSS offered, and live connections' segments at
-once. `dhcp_host_adapter` applies both from a lease and clears them on unbind.
+the interface MTU below the device's (DHCP option 26), at least 68 (RFC 791; before
+2026-12-11 at least 576, review P9A-7); 0 restores the device's. It bounds the path MTU,
+the MSS offered (TCP keeps its own floor of 536), and live connections' segments at
+once. `dhcp_host_adapter` applies both from a lease and clears them on unbind; a renewal
+that changes neither address, prefix nor gateway does not configure the address again
+(no ARP flush, no new announcement; review P9A-8).
 
 ## Path MTU
 Everything that fits the path is sent with DF, so the stack does path MTU discovery (RFC

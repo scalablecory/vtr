@@ -228,7 +228,10 @@ io::ipv4_address stack::next_hop(io::ipv4_address dst) const noexcept {
 
 void stack::set_interface_mtu(std::uint16_t mtu) noexcept {
   const std::uint16_t was = caps_.mtu;
-  caps_.mtu = mtu == 0 ? device_mtu_ : std::clamp<std::uint16_t>(mtu, 576, device_mtu_);
+  // Not raised to 576 (review P9A-7): 576 is what every host reassembles (RFC 1122
+  // 3.3.3), not the least a link carries (68, RFC 791); a datagram above the link's MTU is
+  // lost on it.
+  caps_.mtu = mtu == 0 ? device_mtu_ : std::clamp<std::uint16_t>(mtu, 68, device_mtu_);
   if (caps_.mtu != was && hooks_->tcp_path_mtu)
     hooks_->tcp_path_mtu(*this, {}); // every connection
 }

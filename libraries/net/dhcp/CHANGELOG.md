@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Review P9A: an option 26 MTU from 68 up is the interface MTU as given, no longer raised
+  to 576 (P9A-7, decided by Claude under the delegation; the clamp is the stack's); a
+  renewal that changes nothing no longer flushes the ARP cache or announces the address
+  again (P9A-8, `net::dhcp_host_adapter`); past four option 121 routes the most specific
+  are kept, and `lease_info::routes_dropped` (16 bits, saturating) counts the others
+  (P9A-14).
+
 - Long options (RFC 3396): every option is the concatenation of its instances, across the
   overloaded areas too. Two message-type options are now no message type (the last one
   was taken).

@@ -93,7 +93,7 @@ std::size_t reply(std::span<std::byte> out, const dhcp::message& req, dhcp::mess
     i += extra.size();
   }
   out[i++] = std::byte{255};
-  return 300;
+  return std::max<std::size_t>(300, i); // BOOTP's least, or more with long options
 }
 
 task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
@@ -224,9 +224,11 @@ struct setup {
   duration initial_delay_max{};
   random::key client_seed{0x6468, 0x6370}; // the client's entropy
   fixed_buffer_pool<2048, 8> pool;
-  ip::interface_config seen{};        // the interface when the scenario's condition held
-  std::vector<ip::route> seen_routes; // and its static routes
-  std::uint16_t seen_mtu = 0;         // and its MTU
+  ip::interface_config seen{};               // the interface when the scenario's condition held
+  std::vector<ip::route> seen_routes;        // and its static routes
+  std::uint16_t seen_mtu = 0;                // and its MTU
+  std::uint64_t arp_requests_after_bind = 0; // the client stack's, when it first bound
+  std::uint16_t seen_routes_dropped = 0;     // the lease's option 121 routes dropped
   instant started_at{}, done_at{};
 
   template <class Store = dhcp::no_lease_store>
@@ -269,13 +271,20 @@ scenario(setup& s, std::type_identity_t<std::function<bool(setup&, setup::client
   s.n.ex.spawn(s.run_client(c));
   s.started_at = s.n.ex.now();
   const instant end = s.n.ex.now() + limit;
-  while (s.n.ex.now() < end && !until(s, c))
+  bool bound = false;
+  while (s.n.ex.now() < end && !until(s, c)) {
+    if (!bound && c.current() == dhcp::state::bound) {
+      bound = true;
+      s.arp_requests_after_bind = client_stack.stats().arp_requests;
+    }
     co_await s.n.ex.sleep_for(milliseconds(10));
+  }
   *ok = until(s, c);
   s.seen = client_stack.interface();
   const auto routes = client_stack.static_routes();
   s.seen_routes.assign(routes.begin(), routes.end());
   s.seen_mtu = client_stack.interface_mtu();
+  s.seen_routes_dropped = c.lease().routes_dropped;
   s.done_at = s.n.ex.now();
   s.client_stop.request_cancel();
   co_await s.n.ex.sleep_for(milliseconds(200));
@@ -960,15 +969,16 @@ TEST_CASE("dhcp: option 121 gives classless static routes and a default route (R
   REQUIRE(m->has_static_routes);
   CHECK(m->default_route == addr(9));
   REQUIRE(m->route_count == 4u);
+  // Five routes, four kept: the /32 takes the /8's place (the most specific are kept).
   CHECK(m->routes[0] ==
-        (dhcp::static_route{io::ipv4_address::from_octets(10, 0, 0, 0), 8, addr(7)}));
+        (dhcp::static_route{io::ipv4_address::from_octets(10, 198, 122, 47), 32, {}}));
   CHECK(m->routes[1] ==
         (dhcp::static_route{io::ipv4_address::from_octets(10, 17, 0, 0), 16, addr(7)}));
   CHECK(m->routes[2] ==
         (dhcp::static_route{io::ipv4_address::from_octets(10, 27, 129, 0), 24, addr(7)}));
   CHECK(m->routes[3] ==
         (dhcp::static_route{io::ipv4_address::from_octets(10, 229, 0, 128), 25, addr(7)}));
-  CHECK_EQ(m->routes_dropped, 1u); // the /32, past max_static_routes
+  CHECK_EQ(m->routes_dropped, 1u); // the /8, the least specific past max_static_routes
   CHECK(m->router == addr(1));     // still parsed; the client ignores it (take_lease)
   // Split in two instances (RFC 3396), the same routes.
   const std::uint8_t split[] = {53, 1, 5, 121, 3,  0, 10, 0,   121, 7,
@@ -1029,6 +1039,73 @@ TEST_CASE("dhcp: a lease applies option 121 over option 3, and option 26, to the
   auto& st = s.n.hosts[1]->net;
   CHECK(st.static_routes().empty()); // released on stop
   CHECK_EQ(st.interface_mtu(), 1500);
+}
+
+TEST_CASE("dhcp: past four option 121 routes the most specific are kept, and the lease counts "
+          "the others, past 255 too (RFC 3442)") {
+  // Review P9A-14: routes were kept in option order, and the count stopped at the message.
+  // Six routes: /8, /32, /16, /30, /24, /32; four kept: /32, /32, /30, /24.
+  const std::uint8_t six[] = {53, 1,  5,  121, 48, 8,  10, 10, 0,  0,  7,  32, 10, 1,  2,  3, 10, 0,
+                              0,  7,  16, 10,  17, 10, 0,  0,  7,  30, 10, 2,  0,  4,  10, 0, 0,  7,
+                              24, 10, 27, 9,   10, 0,  0,  7,  32, 10, 5,  6,  7,  10, 0,  0, 7};
+  auto m = dhcp::parse(reply_with(six));
+  REQUIRE(m.has_value());
+  REQUIRE(m->route_count == 4u);
+  CHECK_EQ(m->routes_dropped, 2u);
+  std::vector<unsigned> widths;
+  for (const auto& r : m->routes)
+    widths.push_back(r.prefix_length);
+  std::sort(widths.begin(), widths.end());
+  CHECK(widths == (std::vector<unsigned>{24, 30, 32, 32}));
+  // The lease carries the count to the composition.
+  setup s;
+  s.script.extra_options = {121, 48, 8,  10, 10, 0, 0, 7,  32, 10, 1, 2, 3,  10, 0, 0, 7,
+                            16,  10, 17, 10, 0,  0, 7, 30, 10, 2,  0, 4, 10, 0,  0, 7, 24,
+                            10,  27, 9,  10, 0,  0, 7, 32, 10, 5,  6, 7, 10, 0,  0, 7};
+  REQUIRE(binds_and_renews(s));
+  CHECK_EQ(s.seen_routes_dropped, 2u);
+  CHECK_EQ(s.seen_routes.size(), 4u);
+  // A long option 121 (RFC 3396: split over several instances) with 300 /32 routes: the
+  // count does not wrap at 255.
+  std::vector<std::uint8_t> many = {53, 1, 5};
+  std::vector<std::uint8_t> routes;
+  for (unsigned i = 0; i < 300; ++i) {
+    const std::uint8_t r[] = {
+        32, 10, 9, static_cast<std::uint8_t>(i >> 8), static_cast<std::uint8_t>(i), 10, 0, 0, 7};
+    routes.insert(routes.end(), std::begin(r), std::end(r));
+  }
+  for (std::size_t at = 0; at < routes.size(); at += 255) {
+    const std::size_t n = std::min<std::size_t>(255, routes.size() - at);
+    many.push_back(121);
+    many.push_back(static_cast<std::uint8_t>(n));
+    many.insert(many.end(), routes.begin() + static_cast<std::ptrdiff_t>(at),
+                routes.begin() + static_cast<std::ptrdiff_t>(at + n));
+  }
+  m = dhcp::parse(reply_with(many));
+  REQUIRE(m.has_value());
+  REQUIRE(m->has_static_routes);
+  CHECK_EQ(m->routes_dropped, 296u);
+}
+
+TEST_CASE("dhcp: an option 26 MTU under 576 is the interface's MTU, not raised (RFC 2132 5.1)") {
+  // Review P9A-7: 500 was raised to 576, above the link's MTU.
+  setup s;
+  s.script.extra_options = {26, 2, 0x01, 0xf4}; // 500
+  REQUIRE(binds_and_renews(s));
+  CHECK_EQ(s.seen_mtu, 500);
+}
+
+TEST_CASE("dhcp: a renewal that changes nothing keeps the ARP cache and sends no announcement") {
+  // Review P9A-8: every ACK reconfigured the stack, which cleared the neighbours and
+  // announced the address again (RFC 5227 2.3 is for a new address).
+  setup s;
+  s.script.t1 = 10; // renewals 10 s apart, well inside the neighbour entry's lifetime
+  s.script.t2 = 100;
+  REQUIRE(binds_and_renews(s));
+  auto& st = s.n.hosts[1]->net;
+  CHECK_EQ(s.script.renewals, 2u);
+  // The first renewal (unicast) resolves the server once; the second finds it cached.
+  CHECK_EQ(st.stats().arp_requests, s.arp_requests_after_bind + 1);
 }
 
 TEST_CASE("dhcp: without option 121 the first router of option 3 is the gateway, no routes") {

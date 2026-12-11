@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `set_interface_mtu` takes values from 68 (was 576) to the device's MTU, so a DHCP
+  option 26 under 576 is honoured (review P9A-7). `dhcp_host_adapter::bind` configures
+  the address only when address, prefix or gateway change, or the address was lost: an
+  unchanged renewal no longer flushes the ARP cache and announces again (review P9A-8).
+
 - A UDP socket bound to port 0 without a peer (`udp_bind(0)`, `udp6_bind(0)`) takes a
   random ephemeral port (RFC 6056 algorithm 1) instead of algorithm 3's, whose offset is
   constant without a peer, so consecutive binds had consecutive ports (review P9A-1; RFC
