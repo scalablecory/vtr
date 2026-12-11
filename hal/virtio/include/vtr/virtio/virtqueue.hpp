@@ -31,7 +31,7 @@ struct desc {
   std::uint16_t flags;
   std::uint16_t next;
 };
-inline constexpr std::uint16_t desc_next = 1, desc_write = 2;
+inline constexpr std::uint16_t desc_next = 1, desc_write = 2, desc_indirect = 4;
 inline constexpr std::uint16_t avail_no_interrupt = 1, used_no_notify = 1;
 
 struct used_elem {
@@ -121,6 +121,14 @@ public:
     const std::uint16_t idx = *reinterpret_cast<const volatile std::uint16_t*>(used_ + 1);
     std::atomic_thread_fence(std::memory_order_acquire);
     return idx != last_used_;
+  }
+  // Used entries published and not yet popped. A device that moves its index more than a
+  // queue ahead is not believed past that: at most size() (each still validated).
+  [[nodiscard]] std::uint16_t used_count() const noexcept {
+    const std::uint16_t idx = *reinterpret_cast<const volatile std::uint16_t*>(used_ + 1);
+    std::atomic_thread_fence(std::memory_order_acquire);
+    const auto n = static_cast<std::uint16_t>(idx - last_used_);
+    return n > size_ ? size_ : n;
   }
   used_elem pop_used() noexcept {
     const auto* ring = reinterpret_cast<const volatile std::uint32_t*>(used_ + 2);

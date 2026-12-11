@@ -3,12 +3,18 @@
 // memory (device addresses are host pointers). Faults can be injected. Models the offered
 // features the driver may negotiate: EVENT_IDX (avail_event/used_event, counting the
 // interrupts a real device would raise), CSUM (completes NEEDS_CSUM checksums on
-// transmit), GUEST_CSUM (receive header flags chosen by the test) and STATUS (link state).
+// transmit), GUEST_CSUM (receive header flags chosen by the test), STATUS (link state),
+// MRG_RXBUF (a frame spread over as many buffers as it needs, at most rx_buffer_limit
+// bytes each, used together; num_buffers can be forged) and INDIRECT_DESC (indirect
+// tables followed, and checked: no nesting, no NEXT beside INDIRECT, a length that is a
+// multiple of 16).
 #pragma once
 
+#include <algorithm>
 #include <cstring>
 #include <deque>
 #include <map>
+#include <span>
 #include <vector>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/machine/machine.hpp>
@@ -69,7 +75,7 @@ public:
   struct options {
     std::uint64_t features = feature::version_1 | feature::net_mac | feature::net_status |
                              feature::ring_event_idx | feature::net_csum | feature::net_guest_csum |
-                             (1ull << 15);
+                             feature::net_mrg_rxbuf | feature::indirect_desc;
     std::uint16_t queue_max = 256;
     bool reject_features = false;
     bool reverse_tx_completion = false; // complete transmissions out of order
@@ -225,39 +231,26 @@ public:
         set_avail_event(q, q.next_avail);
       return false;
     }
-    const std::uint16_t head = q.avail[2 + (q.next_avail++ & (q.size - 1))];
-    if (!check_chain(q, head))
-      return false;
-    // Write header (num_buffers = 1) then data into the writable chain.
+    // The header (num_buffers = 1 unless merged), then the frame.
     std::byte hdr[12]{};
     hdr[0] = std::byte{rx_flags};
     hdr[10] = std::byte{1};
-    std::size_t hdr_done = 0, data_done = 0;
-    for (std::uint16_t i = head;;) {
-      virtio::desc& d = q.desc[i];
-      if (!(d.flags & desc_write))
-        break;
-      auto* p = reinterpret_cast<std::byte*>(d.addr);
-      std::size_t room = d.len;
-      if (hdr_done < 12) {
-        const std::size_t n = std::min<std::size_t>(12 - hdr_done, room);
-        std::memcpy(p, hdr + hdr_done, n);
-        hdr_done += n;
-        p += n;
-        room -= n;
-      }
-      const std::size_t n = std::min<std::size_t>(frame.size() - data_done, room);
-      std::memcpy(p, frame.data() + data_done, n);
-      data_done += n;
-      if (!(d.flags & desc_next))
-        break;
-      i = d.next;
-    }
-    push_used(q, head, static_cast<std::uint32_t>(12 + data_done), true);
+    if (driver_features & feature::net_mrg_rxbuf)
+      return deliver_mergeable(q, hdr, frame);
+    const std::uint16_t head = q.avail[2 + (q.next_avail++ & (q.size - 1))];
+    if (!check_chain(q, head))
+      return false;
+    const std::size_t done = fill(q, head, {hdr, frame}, 0, ~std::size_t{0});
+    push_used(q, head, static_cast<std::uint32_t>(done), true);
     if (event_idx())
       set_avail_event(q, static_cast<std::uint16_t>(q.next_avail + q.size)); // no rx kicks
     return true;
   }
+  // Mergeable receive buffers (VIRTIO 1.2 5.1.6.4): at most this many bytes, header
+  // included, go into each buffer (0: as many as it holds), so a frame can be spread
+  // over several; and the num_buffers written into the header (-1: the true count).
+  std::size_t rx_buffer_limit = 0;
+  int force_num_buffers = -1;
 
   std::deque<std::vector<std::byte>> sent;
   std::deque<std::uint16_t> sent_pair; // the pair each frame in `sent` went out on
@@ -290,8 +283,8 @@ public:
   std::uint8_t mac[6] = {0x52, 0x54, 0x00, 0x12, 0x34, 0x56};
   std::uint64_t driver_features = 0;
   unsigned resets = 0, notifications = 0, interrupts = 0, rx_dropped = 0, csum_completed = 0,
-           isr_reads = 0;
-  std::uint8_t rx_flags = 0; // virtio_net_hdr flags put on received frames
+           isr_reads = 0, indirect_sent = 0; // frames sent through an indirect table
+  std::uint8_t rx_flags = 0;                 // virtio_net_hdr flags put on received frames
   bool link = true;
 
   [[nodiscard]] bool driver_ok() const noexcept { return status_ & status::driver_ok; }
@@ -326,11 +319,21 @@ private:
       violation("the available index moved back, or over a queue ahead (2.7.13)");
     return a;
   }
-  // 2.7.5, 2.7.5.1: readable descriptors before writable ones; no INDIRECT (never
-  // negotiated); no loops or chains longer than the queue.
-  // False for a chain the device cannot follow (it is then not used).
-  bool check_chain(const queue& q, std::uint16_t head) noexcept {
+  // Visits the descriptors of the chain at `head` in order, an indirect descriptor's table
+  // in its place, checking 2.7.5, 2.7.5.1 and 2.7.5.3: readable descriptors before
+  // writable ones; no loops or chains longer than the queue; INDIRECT only when
+  // negotiated, never with NEXT, never inside a table, and a table length that is a
+  // nonzero multiple of 16. False (after the violation) for a chain the device cannot
+  // follow; it is then not used.
+  template <class Visit>
+  bool walk(const queue& q, std::uint16_t head, Visit&& visit) {
     bool writable = false;
+    const auto step = [&](const virtio::desc& d) {
+      if (writable && !(d.flags & desc_write))
+        violation("a device-readable descriptor after a writable one (2.7.5.1)");
+      writable |= (d.flags & desc_write) != 0;
+      visit(d);
+    };
     std::uint16_t i = head;
     for (std::uint32_t n = 0;; ++n) {
       if (i >= q.size || n >= q.size) {
@@ -338,15 +341,126 @@ private:
         return false;
       }
       const virtio::desc& d = q.desc[i];
-      if (d.flags & 4)
-        violation("an INDIRECT descriptor without VIRTIO_F_INDIRECT_DESC (2.7.5.3)");
-      if (writable && !(d.flags & desc_write))
-        violation("a device-readable descriptor after a writable one (2.7.5.1)");
-      writable |= (d.flags & desc_write) != 0;
+      if (d.flags & desc_indirect) {
+        if (!(driver_features & feature::indirect_desc)) {
+          violation("an INDIRECT descriptor without VIRTIO_F_INDIRECT_DESC (2.7.5.3)");
+          return false;
+        }
+        if (d.flags & desc_next) {
+          violation("an INDIRECT descriptor with NEXT set (2.7.5.3.1)");
+          return false;
+        }
+        if (d.len == 0 || d.len % 16) {
+          violation("an indirect table length not a multiple of 16 (2.7.5.3.1)");
+          return false;
+        }
+        const auto* table = reinterpret_cast<const virtio::desc*>(d.addr);
+        const std::uint32_t count = d.len / 16;
+        std::uint32_t j = 0;
+        for (std::uint32_t m = 0;; ++m) {
+          if (j >= count || m >= count) {
+            violation("an indirect chain leaves its table or loops (2.7.5.3.1)");
+            return false;
+          }
+          const virtio::desc& x = table[j];
+          if (x.flags & desc_indirect) {
+            violation("a nested INDIRECT descriptor in an indirect table (2.7.5.3.1)");
+            return false;
+          }
+          step(x);
+          if (!(x.flags & desc_next))
+            return true;
+          j = x.next;
+        }
+      }
+      step(d);
       if (!(d.flags & desc_next))
         return true;
       i = d.next;
     }
+  }
+  bool check_chain(const queue& q, std::uint16_t head) {
+    return walk(q, head, [](const virtio::desc&) {});
+  }
+  // Bytes the device may write into the chain at `head` (checked).
+  std::size_t writable_bytes(const queue& q, std::uint16_t head) {
+    std::size_t n = 0;
+    walk(q, head, [&](const virtio::desc& d) {
+      if (d.flags & desc_write)
+        n += d.len;
+    });
+    return n;
+  }
+  // A received packet: its header, then its frame.
+  struct packet {
+    std::span<const std::byte> hdr, frame;
+    [[nodiscard]] std::size_t size() const noexcept { return hdr.size() + frame.size(); }
+    // Copies n bytes from offset `pos` of the packet to `dst`.
+    void copy(std::byte* dst, std::size_t pos, std::size_t n) const noexcept {
+      if (pos < hdr.size()) {
+        const std::size_t k = std::min(n, hdr.size() - pos);
+        std::memcpy(dst, hdr.data() + pos, k);
+        dst += k;
+        pos += k;
+        n -= k;
+      }
+      if (n)
+        std::memcpy(dst, frame.data() + (pos - hdr.size()), n);
+    }
+  };
+  // Writes `p` from offset `from` into the writable descriptors of the chain at `head`, at
+  // most `limit` bytes; returns the bytes written.
+  std::size_t fill(const queue& q, std::uint16_t head, const packet& p, std::size_t from,
+                   std::size_t limit) {
+    std::size_t done = 0;
+    walk(q, head, [&](const virtio::desc& d) {
+      if (!(d.flags & desc_write))
+        return;
+      const std::size_t n = std::min({std::size_t{d.len}, p.size() - from - done, limit - done});
+      p.copy(reinterpret_cast<std::byte*>(d.addr), from + done, n);
+      done += n;
+    });
+    return done;
+  }
+  std::vector<std::uint16_t> heads_; // deliver_mergeable's, kept to reuse its storage
+  // As many buffers as the packet needs, each written up to rx_buffer_limit, used together
+  // (5.1.6.4.2): none is taken unless all are there (QEMU checks first, then waits for a
+  // notification, as for an empty queue).
+  bool deliver_mergeable(queue& q, std::byte (&hdr)[12], std::span<const std::byte> frame) {
+    const std::size_t limit = rx_buffer_limit ? rx_buffer_limit : ~std::size_t{0};
+    const std::uint16_t avail = avail_idx(q);
+    std::vector<std::uint16_t>& heads = heads_; // reused: no allocation per frame
+    heads.clear();
+    std::size_t covered = 0;
+    for (std::uint16_t k = q.next_avail; covered < 12 + frame.size(); ++k) {
+      if (k == avail) {
+        q.starved = true;
+        ++rx_dropped;
+        if (event_idx())
+          set_avail_event(q, q.next_avail);
+        return false;
+      }
+      const std::uint16_t head = q.avail[2 + (k & (q.size - 1))];
+      if (!check_chain(q, head))
+        return false;
+      covered += std::min(writable_bytes(q, head), limit);
+      heads.push_back(head);
+    }
+    const auto count = static_cast<std::uint16_t>(
+        force_num_buffers >= 0 ? force_num_buffers : static_cast<int>(heads.size()));
+    std::memcpy(hdr + 10, &count, 2);
+    const std::uint16_t old = q.used_idx;
+    std::size_t off = 0;
+    for (const std::uint16_t head : heads) {
+      const std::size_t n = fill(q, head, {hdr, frame}, off, limit);
+      off += n;
+      write_used(q, head, static_cast<std::uint32_t>(n));
+    }
+    q.next_avail = static_cast<std::uint16_t>(q.next_avail + heads.size());
+    publish_used(q, old, true);
+    if (event_idx())
+      set_avail_event(q, static_cast<std::uint16_t>(q.next_avail + q.size)); // no rx kicks
+    return true;
   }
   void violation(const char* what) {
     if (violations.size() < 16)
@@ -357,12 +471,20 @@ private:
     *reinterpret_cast<volatile std::uint16_t*>(q.used + 2 + 4 * std::size_t{q.size}) = v;
   }
   void push_used(queue& q, std::uint16_t id, std::uint32_t len, bool count_interrupt = false) {
+    const std::uint16_t old = q.used_idx;
+    write_used(q, id, len);
+    publish_used(q, old, count_interrupt);
+  }
+  // An entry at the device's used index, not yet visible to the driver.
+  void write_used(queue& q, std::uint16_t id, std::uint32_t len) {
     auto* ring = reinterpret_cast<std::uint32_t*>(q.used + 2);
     const std::uint16_t i = q.used_idx & (q.size - 1);
     ring[2 * i] = o_.corrupt_used_ids ? 0xfffe : id;
     ring[2 * i + 1] = len;
-    const std::uint16_t old = q.used_idx;
     ++q.used_idx;
+  }
+  // Makes the entries written since `old` visible at once.
+  void publish_used(queue& q, std::uint16_t old, bool count_interrupt) {
     *reinterpret_cast<volatile std::uint16_t*>(q.used + 1) = q.used_idx;
     if (!count_interrupt)
       return;
@@ -447,19 +569,17 @@ private:
       std::size_t skip = 12;
       std::byte hdr[12]{};
       std::size_t hdr_got = 0;
-      for (std::uint16_t i = head;;) {
-        virtio::desc& d = q.desc[i];
+      walk(q, head, [&](const virtio::desc& d) {
         auto* p = reinterpret_cast<const std::byte*>(d.addr);
-        std::size_t n = d.len;
+        const std::size_t n = d.len;
         const std::size_t k = std::min(skip, n);
         std::memcpy(hdr + hdr_got, p, k);
         hdr_got += k;
         skip -= k;
         frame.insert(frame.end(), p + k, p + n);
-        if (!(d.flags & desc_next))
-          break;
-        i = d.next;
-      }
+      });
+      if (q.desc[head].flags & desc_indirect)
+        ++indirect_sent;
       complete_checksum(hdr, frame);
       sent.push_back(std::move(frame));
       sent_pair.push_back(static_cast<std::uint16_t>(qi / 2));

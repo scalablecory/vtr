@@ -31,9 +31,12 @@ Every lease posted to the device stays owned by the driver until the used ring r
 or until `shutdown()` (also the destructor) resets the device and then releases it. The reset
 wait is bounded: a device that never finishes resetting fails `init` with `reset_timeout`,
 and at shutdown it is fatal (a panic), since its buffers may still be written. Receive
-swaps the caller's empty lease into the ring for the filled one; a caller buffer too small
-to post gets a copy, and a frame that does not fit it completes with `message_too_long`
-(counted in `rx_too_long`), never truncated. Transmit takes ownership;
+swaps the caller's empty lease into the ring for the filled one, whose active region is
+the Ethernet frame (with mergeable receive buffers it starts 12 bytes in, after the
+header the device wrote); a caller buffer too small to post (`rx_buffer_bytes()`) gets a
+copy, and a frame that does not fit it completes with `message_too_long` (counted in
+`rx_too_long`), never truncated. A packet spread over several mergeable buffers is copied
+into the caller's lease, and each buffer it used is posted again. Transmit takes ownership;
 a full ring fails with `no_buffer_space`. Used entries naming slots that are not in flight
 are ignored and counted (`bad_used`).
 
@@ -53,6 +56,26 @@ Negotiated when the device offers them, each with the software path kept:
 - `VIRTIO_NET_F_GUEST_CSUM`: a frame marked DATA_VALID or NEEDS_CSUM is reported through
   `rx_checksum_ok()`; `net::receive_loop` passes it to `stack::input`, which skips the TCP
   or UDP check for that frame (never for a reassembled datagram) and still checks IPv4.
+- `VIRTIO_NET_F_MRG_RXBUF` (`net_config::mergeable_rx`): a receive buffer is one
+  descriptor (the device writes the 12-byte header at its start, then the frame), so a
+  queue of n descriptors holds n receive buffers instead of n / 2, each of at least 1526
+  bytes (`rx_buffer_bytes()`; 1514 without). The header's `num_buffers` says how many
+  buffers the packet used: more than one is gathered by copying into the caller's lease
+  (`rx_merged`; `rx_too_long` if it does not fit), and every buffer goes back to the
+  ring. A `num_buffers` of 0, or larger than the used entries the device has returned
+  (it must return them together, 5.1.6.4.2), is a device error: counted in `bad_used`,
+  the packet and every entry it claims are dropped and reposted, and nothing past what
+  the device returned is read. Frames still never exceed 1514 bytes (no GUEST_TSO), so
+  QEMU puts each in one buffer.
+- `VIRTIO_F_INDIRECT_DESC` (`net_config::indirect_desc`): a transmit chain (header and
+  frame) is a two-entry indirect table in the driver's DMA area (48 bytes per slot,
+  table then header, counted in `memory_needed`), so it takes one ring slot and a queue
+  of n descriptors has n frames in flight instead of n / 2. Receive chains do not use
+  it: with MRG_RXBUF they are one descriptor already, and without it (a device that does
+  not offer it, or `mergeable_rx = false`) they stay two direct descriptors, so the
+  device reads no table per received frame and the receive side keeps one layout per
+  feature. Composition pools grow with the ring: the UEFI image posts 256 receive
+  buffers from a pool of 384.
 - `VIRTIO_NET_F_STATUS`: `link_up()`, and `link_changed()` to call on the config-change
   interrupt (`net_config::config_vector`). The UEFI web app forwards it to DHCP (lease
   confirmed by INIT-REBOOT on return) and mDNS (probe and announce again).
@@ -116,8 +139,8 @@ awaiters and take no frames.
   `shutdown()` the driver panics, since the device may still write its buffers.
 
 ## Not supported
-Legacy/transitional interface, packed virtqueues, mergeable receive buffers, indirect
-descriptors, segmentation offloads (TSO/GSO), RSS and hash reports (steering is the
+Legacy/transitional interface, packed virtqueues, indirect descriptors for receive
+chains (above), segmentation offloads (TSO/GSO), RSS and hash reports (steering is the
 host's: a multiqueue tap keeps each flow on the queue the guest sent it from),
 virtio-blk (phase 12).
 
@@ -136,7 +159,13 @@ initialization and negotiation failures, the packet contract, ring wraparound wi
 out-of-order completion, hostile used ids, backpressure, small receive buffers, shutdown;
 event-index interrupt and notification counts against the flag scheme; transmit checksum
 completion (the model computes it as a device would) and the receive verdict per frame;
-link state with and without STATUS; several pairs: negotiation, the control command
+link state with and without STATUS; mergeable buffers and indirect tables: the ring's
+capacity with each on and off (and the packet contract with both off), a frame spread
+over two and three buffers (the model's `rx_buffer_limit`), headers stripped, a forged
+`num_buffers` (0, past the returned entries, a part naming no buffer or longer than
+its buffer, a used index skewed past the ring), non-head ids refused, every buffer back
+in its pool, the indirect tables within `memory_needed`, and the model's own checks
+(nested tables, NEXT beside INDIRECT, a table length not a multiple of 16); several pairs: negotiation, the control command
 (taken, refused, never answered), per-pair vectors, per-pair receive and transmit,
 a pair started late (the model, like QEMU, waits for the notification), shutdown into
 every pair's pool, and the packet contract on one pair of four. `netstack_ipv4_test` covers the stack side of both

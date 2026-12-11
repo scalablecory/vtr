@@ -1,7 +1,9 @@
 // A hostile virtio-net device: the input is a program of operations mixing legitimate
 // traffic (frames delivered, frames sent, polls) with forged used-ring entries (any id,
-// any length) and skewed used indexes. The driver must not crash, must not hand out a
-// buffer twice, and after shutdown every buffer is back in its pool.
+// any length), skewed used indexes and, with mergeable receive buffers, frames spread over
+// several buffers with a forged num_buffers. The first byte chooses the features (event
+// index, MRG_RXBUF, INDIRECT_DESC, each on or off). The driver must not crash, must not
+// hand out a buffer twice, and after shutdown every buffer is back in its pool.
 #include "sim_device.hpp"
 
 #include <cstdint>
@@ -24,8 +26,13 @@ struct receiver {
 task<void> receive_loop(receiver& r) {
   while (!r.stop.requested()) {
     auto c = co_await r.d->receive(r.pool->try_acquire(), r.stop.token());
-    if (!c.status)
+    if (!c.status) {
+      // A dropped packet (too long, or only bad entries) consumed used entries: go on.
+      if (c.status.error() == io::error::message_too_long ||
+          c.status.error() == io::error::io_failure)
+        continue;
       co_return;
+    }
     if (c.buffer.size() != *c.status)
       __builtin_trap();
     ++r.frames;
@@ -44,6 +51,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     driver drv;
     virtio::net_config nc;
     nc.queue_size = 16;
+    nc.mergeable_rx = !(size && (data[0] & 2));
+    nc.indirect_desc = !(size && (data[0] & 4));
     if (!drv.init(dev, dma, dma_memory, rx_pool, nc))
       __builtin_trap();
     receiver r{&drv, &pool, {}};
@@ -81,11 +90,20 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         (void)drv.link_changed();
         dev.link = (b & 1) != 0;
         break;
+      case 6: { // a frame spread over buffers of at most `a` bytes, num_buffers forged or not
+        dev.rx_buffer_limit = a % 1600; // 0: whole buffers
+        dev.force_num_buffers = (b & 0x80) ? (b & 7) : -1;
+        const std::size_t n = 14 + (b % 1501);
+        frame[0] = std::byte{b};
+        (void)dev.deliver(std::span(frame, n));
+        break;
+      }
       default:
         drv.poll();
         break;
       }
-      drv.poll();
+      if (!(data[i] & 8)) // else the next operation runs first: forged entries pile up
+        drv.poll();
     }
     r.stop.request_cancel();
     drv.poll();

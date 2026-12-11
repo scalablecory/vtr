@@ -28,7 +28,8 @@ started.
 
 ## Limits
 
-- Four pairs (`max_pairs`), 256 receive buffers of 2 KiB per core (half posted).
+- Four pairs (`max_pairs`), 384 receive buffers of 2 KiB per core (256 posted, one per
+  descriptor with mergeable receive buffers).
 - IPv4 without options handling beyond the header length; fragments are dropped.
 - Not a network stack: no ICMP, no TCP. The per-core netstack composition (one
   `net::stack` per core over its pair) is the same wiring with the stack in place of

@@ -34,7 +34,8 @@ fixed_buffer_pool<2048, 16> mdns_pool;
 fixed_buffer_pool<2048, 8> dhcp_pool;
 fixed_buffer_pool<2048, 256> tx_pool;
 fixed_buffer_pool<9216, native_limits.reassembly> reasm_pool;
-fixed_buffer_pool<2048, 256> rx_pool; // 128 posted to the device, the rest for swaps
+// 256 posted to the device (one per descriptor with MRG_RXBUF), the rest for swaps.
+fixed_buffer_pool<2048, 384> rx_pool;
 alignas(64) std::byte tcp_memory[native_tcp_memory];
 constexpr unsigned nic_line = 0;
 constexpr unsigned link_line = 1; // virtio config changes (link state)

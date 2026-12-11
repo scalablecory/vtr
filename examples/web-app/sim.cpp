@@ -148,8 +148,10 @@ struct app_host {
   fixed_buffer_pool<2048, 16> mdns_pool;
   fixed_buffer_pool<2048, 8> dhcp_pool;
   fixed_buffer_pool<2048, 256> tx_pool;
-  fixed_buffer_pool<2048, 160> nic_rx_pool; // posted to the device
-  fixed_buffer_pool<2048, 128> rx_pool;     // swapped in by the receive loop
+  fixed_buffer_pool<2048, 160> nic_rx_pool; // posted to the device (128, MRG_RXBUF)
+  // Swapped in by the receive loop: the ring ends up holding 128 of these, so 128 more
+  // are spare, as in the image (384, 256 posted).
+  fixed_buffer_pool<2048, 256> rx_pool;
   fixed_buffer_pool<9216, native_limits.reassembly> reasm_pool;
   fixed_buffer_pool<2048, 64> bridge_pool;
   sim::packet_port port;

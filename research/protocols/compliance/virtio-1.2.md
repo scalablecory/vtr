@@ -2,11 +2,12 @@
 
 Scope: the driver in `hal/virtio`: `pci_transport` (section 4.1, modern interface),
 `split_queue` (2.7) and `net_device` (5.1) with the features it negotiates (VERSION_1,
-MAC, STATUS, RING_EVENT_IDX, CSUM, GUEST_CSUM). The rows are the "Driver Requirements"
+MAC, STATUS, RING_EVENT_IDX, CSUM, GUEST_CSUM, MRG_RXBUF and INDIRECT_DESC since
+2026-12-11). The rows are the "Driver Requirements"
 sections for those parts; legacy and transitional interfaces, packed virtqueues (2.8),
-virtqueue reset, indirect descriptors, notification data, shared memory, control
+virtqueue reset, notification data, shared memory, control
 commands other than VQ_PAIRS_SET (rows 37 to 41 cover MQ, negotiated with several pairs
-since 2026-12-09) and every network feature not negotiated (MRG_RXBUF, RSS, TSO, MTU,
+since 2026-12-09) and every network feature not negotiated (RSS, TSO, MTU,
 ...) are n/a.
 Tests are `virtio_test` cases unless named otherwise; `virtio_used_ring_fuzz` drives the
 used ring with hostile input, and `m1_uefi` (`m1_test.py`) runs the driver on QEMU's
@@ -27,11 +28,11 @@ device catches a driver that breaks the device rules" shows that each check fire
 | 8 | 2.5.1 | MUST | optional configuration fields only when their feature is offered | met: MAC and status only when negotiated | `init`, `read_link` | "link state comes from the status field when negotiated" |
 | 9 | 2.7.1 | MUST | ring parts aligned (descriptors 16, avail 2, used 4) | met: 64-byte aligned parts | `split_queue` | "the simulated device catches a driver that breaks the device rules" (checked in every test) |
 | 10 | 2.7.4.2 | MUST | device-writable descriptors after device-readable ones | met: receive chains are all writable, transmit chains all readable | `post_rx`, `try_transmit` | "rings wrap many times, with out-of-order transmit completion" (checked by the device) |
-| 11 | 2.7.5.2 | MUST NOT | no chain longer than 2^32 bytes or looping | met: two descriptors per chain | `post_rx`, `try_transmit` | "rings wrap many times, with out-of-order transmit completion" (checked by the device) |
-| 12 | 2.7.5.3.1 | MUST NOT | no INDIRECT unless negotiated; no chain longer than the queue | met: never indirect; chains of two | `post_rx`, `try_transmit` | "rings wrap many times, with out-of-order transmit completion" (checked by the device) |
+| 11 | 2.7.5.2 | MUST NOT | no chain longer than 2^32 bytes or looping | met: one or two descriptors per chain (two in an indirect table) | `post_rx`, `try_transmit` | "rings wrap many times, with out-of-order transmit completion" (checked by the device); "MRG_RXBUF doubles the receive buffers, INDIRECT_DESC the frames in flight" |
+| 12 | 2.7.5.3.1 | MUST NOT | no INDIRECT unless negotiated; none inside a table; not with NEXT; no chain longer than the queue | met: transmit chains are one INDIRECT descriptor (no NEXT) naming a two-entry table of direct descriptors only when INDIRECT_DESC was negotiated, else two direct descriptors; receive chains never indirect | `post_rx`, `try_transmit` | "MRG_RXBUF doubles the receive buffers, INDIRECT_DESC the frames in flight" (checked by the device); "the simulated device catches a driver that breaks the device rules" |
 | 13 | 2.7.6.1 | MUST NOT | never decrement the available idx | met | `split_queue::publish` | "rings wrap many times, with out-of-order transmit completion" (checked by the device) |
 | 14 | 2.7.7.1 | MUST | used-buffer suppression: flags 0 or 1 without EVENT_IDX, 0 with it; spurious notifications handled | met | `set_interrupts` | "event indexes suppress notifications and interrupts" |
-| 15 | 2.7.8.3 | MUST NOT, SHOULD | nothing assumed past `len` of a used buffer | met: a length beyond the buffer is counted and the buffer reposted | `take_rx` | "transmit backpressure, hostile used ids, small receive buffers"; `virtio_used_ring_fuzz` |
+| 15 | 2.7.8.3 | MUST NOT, SHOULD | nothing assumed past `len` of a used buffer | met: a length beyond the buffer is counted and the buffer reposted; with MRG_RXBUF each part of a packet is read up to its own `len`, a part beyond its buffer drops the packet, and a `num_buffers` of 0 or past the returned used entries drops it without reading further | `take_rx`, `take_merged` | "transmit backpressure, hostile used ids, small receive buffers"; "a mergeable part longer than its buffer drops the packet, never overreads"; "a num_buffers of 0, or past the used entries, is counted and dropped"; `virtio_used_ring_fuzz` |
 | 16 | 2.7.10.1 | MUST, SHOULD NOT | used ring flags initialized to 0; without EVENT_IDX notify unless NO_NOTIFY; with it notify exactly when idx crossed avail_event, ignoring the flag | met | `split_queue::needs_notify`, `init` | "event indexes suppress notifications and interrupts" |
 | 17 | 2.7.13.3.1, 2.7.13.4.1 | MUST | a barrier before the idx update and before reading flags or avail_event | untested: release and full fences are in place (by inspection); the single-threaded simulator cannot observe ordering, and `m1_uefi` runs on one vCPU | `publish`, `needs_notify` | |
 | 18 | 3.1.1 | MUST | the initialization sequence; no notifications before DRIVER_OK | met: buffers are posted before DRIVER_OK, the first notification after it | `init` | "initializes, negotiates VERSION_1 and MAC, and fills the receive ring" (checked by the device) |
@@ -51,7 +52,7 @@ device catches a driver that breaks the device rules" shows that each check fire
 | 32 | 5.1.4.2 | SHOULD | without STATUS assume the link up; with it read the status bit | met | `read_link` | "link state comes from the status field when negotiated" |
 | 33 | 5.1.6.2.1 | MUST | transmit header: num_buffers 0; flags 0 without CSUM; no gso_type without TSO/UFO; never DATA_VALID or RSC_INFO | met: the header is zeroed per frame | `try_transmit` | "checksum offload marks TCP and UDP frames; the device completes them" |
 | 34 | 5.1.6.2.1 | MUST | NEEDS_CSUM: csum_start and csum_offset set, the pseudo-header sum in place | met for unfragmented IPv4 TCP and UDP | `mark_checksum` | "checksum offload marks TCP and UDP frames; the device completes them" |
-| 35 | 5.1.6.3.1 | SHOULD | receive buffers of at least 1526 bytes without MRG_RXBUF | met: the 12-byte header plus 1514 or more | `post_rx` | "initializes, negotiates VERSION_1 and MAC, and fills the receive ring" |
+| 35 | 5.1.6.3.1 | SHOULD, MUST | receive buffers of at least 1526 bytes without MRG_RXBUF; with it, each buffer at least the header | met: the 12-byte header plus 1514 or more either way (a buffer of 1526 or more with MRG_RXBUF) | `post_rx`, `post_all` | "initializes, negotiates VERSION_1 and MAC, and fills the receive ring"; "mergeable receive buffers hold the header too" |
 | 36 | 5.1.6.4.2 | MUST, MUST NOT | ignore unknown receive flags; csum fields only with NEEDS_CSUM; the checksum trusted only with NEEDS_CSUM or DATA_VALID | met | `take_rx` | "the device's checksum verdict on received frames is reported per frame" |
 | 37 | 5.1.3.1 | MUST | MQ only with CTRL_VQ | met: both or neither, with several pairs only (2026-12-09) | `init` | "several pairs are negotiated and set through the control queue"; "a device with fewer pairs, or without MQ, gets what it has" |
 | 38 | 5.1.6.5.5 | MUST | the virtqueues configured before VQ_PAIRS_SET enables them | met: every pair's queues are set up before DRIVER_OK, the command after | `init`, `set_pairs` | "several pairs are negotiated and set through the control queue" |

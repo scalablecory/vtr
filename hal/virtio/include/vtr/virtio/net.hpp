@@ -10,11 +10,19 @@
 // buffers come from that core's pool (start()), and nothing in it is shared, so it needs
 // no atomics. The device-level calls (init, link_changed, shutdown) are core 0's.
 //
-// Buffers: every descriptor chain is two descriptors, a 12-byte virtio_net_hdr from the
-// driver's DMA area and the frame lease, so frames need no headroom. Receive buffers are
-// posted from a pool; receive(lease) completes with a filled buffer and posts the
-// caller's (empty) lease in its place, so receiving is zero-copy and the ring stays full
-// (a caller lease smaller than a full frame is filled by copying instead).
+// Buffers: a transmit chain is a 12-byte virtio_net_hdr from the driver's DMA area and the
+// frame lease, so frames need no headroom. With VIRTIO_F_INDIRECT_DESC the two descriptors
+// are an indirect table in the driver's DMA area and the chain takes one ring slot, so a
+// queue of n descriptors holds n frames in flight (n / 2 without). A receive buffer is one
+// descriptor with VIRTIO_NET_F_MRG_RXBUF: the device writes the header at the start of the
+// buffer, then the frame, so the ring holds n buffers (capacity >= 1526); without it, two
+// (a header from the DMA area, then the buffer: n / 2 buffers of capacity >= 1514).
+// Receive buffers are posted from a pool; receive(lease) completes with a filled buffer
+// (its active region the Ethernet frame, the header stripped) and posts the caller's
+// (empty) lease in its place, so receiving is zero-copy and the ring stays full (a caller
+// lease too small to post is filled by copying instead). A packet the device spread over
+// several mergeable buffers (num_buffers > 1) is copied into the caller's lease, and every
+// buffer it used is posted again.
 //
 // Lifetime: the driver owns every posted lease until the device returns it in the used
 // ring, or until shutdown(), which resets the device (stopping DMA) before releasing them.
@@ -26,8 +34,10 @@
 // only the pseudo-header sum, see capabilities()), VIRTIO_NET_F_GUEST_CSUM (received
 // frames marked DATA_VALID or NEEDS_CSUM skip the stack's L4 check, see rx_checksum_ok()),
 // VIRTIO_NET_F_STATUS (link state through link_changed(), with an optional config-change
-// interrupt vector). With MaxPairs > 1 only: VIRTIO_NET_F_CTRL_VQ and VIRTIO_NET_F_MQ (the
-// pair count is set once at init through the control queue; without MQ, one pair).
+// interrupt vector), VIRTIO_NET_F_MRG_RXBUF and VIRTIO_F_INDIRECT_DESC (above; receive
+// chains without MRG_RXBUF stay two direct descriptors: see the README). With MaxPairs > 1 only:
+// VIRTIO_NET_F_CTRL_VQ and VIRTIO_NET_F_MQ (the pair count is set once at init through the control
+// queue; without MQ, one pair).
 #pragma once
 
 #include <atomic>
@@ -69,6 +79,8 @@ struct net_config {
   std::uint16_t config_vector = no_vector; // MSI-X entry for link-state changes
   bool event_idx = true;                   // negotiate VIRTIO_F_RING_EVENT_IDX if offered
   bool checksum_offload = true;            // negotiate CSUM and GUEST_CSUM if offered
+  bool mergeable_rx = true;                // negotiate MRG_RXBUF if offered
+  bool indirect_desc = true;               // negotiate INDIRECT_DESC if offered
 };
 
 // Per queue pair. The device-level counters (link_changes, needs_reset, control_rejected)
@@ -80,13 +92,14 @@ struct net_stats {
                 rx_too_long = 0, // frames dropped: larger than a too-small caller buffer
       needs_reset = 0,           // the device set DEVICE_NEEDS_RESET and was stopped
       control_rejected = 0,      // the device refused the pair count (one pair is used)
-      dma_map_failures = 0;      // sends refused and receive buffers parked: no mapping
+      dma_map_failures = 0,      // sends refused and receive buffers parked: no mapping
+      rx_merged = 0;             // frames gathered from several mergeable buffers
 };
 
 // virtio_net_hdr fields (VIRTIO 1.2 5.1.6).
 namespace net_hdr {
 inline constexpr std::uint8_t needs_csum = 1, data_valid = 2;
-inline constexpr std::size_t flags = 0, csum_start = 6, csum_offset = 8;
+inline constexpr std::size_t flags = 0, csum_start = 6, csum_offset = 8, num_buffers = 10;
 } // namespace net_hdr
 inline constexpr std::uint16_t net_s_link_up = 1;
 // Feature bits and the control command used with several pairs (VIRTIO 1.2 5.1.3, 5.1.6.5).
@@ -137,10 +150,15 @@ public:
   net_device& operator=(const net_device&) = delete;
   ~net_device() { shutdown(); }
 
-  // DMA bytes for one pair's two rings and headers; init needs pair_memory * MaxPairs plus,
-  // with several pairs, the control queue and its command (memory_needed).
+  // DMA bytes for one pair's two rings, receive headers (n / 2, used without MRG_RXBUF) and
+  // transmit records (n, of which n / 2 are used without INDIRECT_DESC: each a two-entry
+  // indirect table, then the header); init needs pair_memory * MaxPairs plus, with several
+  // pairs, the control queue and its command (memory_needed). Sized before negotiation,
+  // for whatever the device offers.
+  static constexpr std::size_t rx_hdr_bytes = 16, tx_record_bytes = 48;
   static constexpr std::size_t pair_memory(std::uint16_t qsize) noexcept {
-    return 2 * split_queue::bytes_needed(qsize) + 2 * (std::size_t{qsize} / 2) * 16;
+    return 2 * split_queue::bytes_needed(qsize) + (std::size_t{qsize} / 2) * rx_hdr_bytes +
+           std::size_t{qsize} * tx_record_bytes;
   }
   static constexpr std::size_t memory_needed(std::uint16_t qsize) noexcept {
     return pair_memory(qsize) * MaxPairs +
@@ -149,8 +167,9 @@ public:
 
   // Initializes the device (VIRTIO 1.2 section 3.1.1). `mem` is DMA memory of at least
   // memory_needed(cfg.queue_size) bytes, 64-byte aligned; `rx_pool` supplies pair 0's
-  // receive buffers (capacity >= 1514). Other pairs are started by queue(i).start() on
-  // their own cores.
+  // receive buffers (capacity >= rx_buffer_bytes(): 1526 with MRG_RXBUF, else 1514; a
+  // queue of n descriptors posts n of them with MRG_RXBUF, else n / 2). Other pairs are
+  // started by queue(i).start() on their own cores.
   std::expected<void, init_error> init(T& t, Dma& dma, std::span<std::byte> mem,
                                        buffer_pool& rx_pool, const net_config& cfg) noexcept {
     if (!t.reset())
@@ -167,6 +186,10 @@ public:
       wanted |= feature::ring_event_idx;
     if (cfg.checksum_offload)
       wanted |= feature::net_csum | feature::net_guest_csum;
+    if (cfg.mergeable_rx)
+      wanted |= feature::net_mrg_rxbuf;
+    if (cfg.indirect_desc)
+      wanted |= feature::indirect_desc;
     if constexpr (multi)
       if ((offered & net_feature::ctrl_vq) && (offered & net_feature::mq))
         wanted |= net_feature::ctrl_vq | net_feature::mq;
@@ -202,7 +225,12 @@ public:
       mem_dma_ = *a;
     } else
       return fail(init_error::no_memory); // the device cannot reach it
-    slots_ = static_cast<std::uint16_t>(n / 2);
+    // A chain head is slot << shift: one descriptor per receive buffer with MRG_RXBUF, one
+    // ring slot per transmit chain with INDIRECT_DESC, else two.
+    rx_shift_ = (features_ & feature::net_mrg_rxbuf) ? 0 : 1;
+    tx_shift_ = (features_ & feature::indirect_desc) ? 0 : 1;
+    rx_slots_ = static_cast<std::uint16_t>(n >> rx_shift_);
+    tx_slots_ = static_cast<std::uint16_t>(n >> tx_shift_);
     const std::size_t qbytes = split_queue::bytes_needed(n);
     const std::size_t pbytes = pair_memory(n);
     for (std::uint16_t i = 0; i < pairs_; ++i) {
@@ -213,8 +241,10 @@ public:
       p.rx_.use_event_idx(features_ & feature::ring_event_idx);
       p.tx_.use_event_idx(features_ & feature::ring_event_idx);
       p.rx_.set_interrupts(true);
-      p.hdrs_ = m.data() + 2 * qbytes; // rx headers, then tx headers, 16 bytes apart
-      std::memset(p.hdrs_, 0, std::size_t{slots_} * 32);
+      // Receive headers (n / 2), then transmit records (n), 16-byte aligned.
+      p.hdrs_ = m.data() + 2 * qbytes;
+      p.tx_records_ = p.hdrs_ + (std::size_t{n} / 2) * rx_hdr_bytes;
+      std::memset(p.hdrs_, 0, pbytes - 2 * qbytes);
       p.tx_.set_interrupts(cfg.tx_vector != no_vector);
       const auto vec = [&](std::uint16_t base) {
         return base == no_vector ? no_vector : static_cast<std::uint16_t>(base + i);
@@ -257,7 +287,7 @@ public:
     for (std::uint16_t i = 0; i < pairs_; ++i) {
       net_queue& p = q_[i];
       p.tx_free_count_ = 0;
-      for (std::uint16_t s = 0; s < slots_; ++s)
+      for (std::uint16_t s = 0; s < tx_slots_; ++s)
         p.tx_free_[p.tx_free_count_++] = s;
     }
     if (!q_[0].post_all(rx_pool))
@@ -373,6 +403,11 @@ public:
   }
   [[nodiscard]] const net_stats& stats() const noexcept { return q_[0].stats_; }
   [[nodiscard]] std::uint16_t queue_size() const noexcept { return q_[0].rx_.size(); }
+  // The capacity a receive buffer needs (posted ones, and a caller's lease to be swapped
+  // in rather than copied into): the header and a full frame with MRG_RXBUF, else a frame.
+  [[nodiscard]] std::uint32_t rx_buffer_bytes() const noexcept {
+    return rx_shift_ == 0 ? max_frame + net_hdr_size : max_frame;
+  }
 
   // --- a queue pair ---------------------------------------------------------------------
   class net_queue {
@@ -415,16 +450,25 @@ public:
         return std::unexpected(io::error::no_buffer_space);
       }
       const std::uint16_t s = tx_free_[--tx_free_count_];
-      std::byte* hdr = hdrs_ + (std::size_t{d_->slots_} + s) * 16;
-      std::memset(hdr, 0, net_hdr_size);
-      if (d_->features_ & feature::net_csum)
-        mark_checksum(hdr, l.bytes());
-      const auto head = static_cast<std::uint16_t>(2 * s);
-      desc& d0 = tx_.descriptor(head);
-      d0 = {d_->static_dma(hdr).value, net_hdr_size, desc_next,
-            static_cast<std::uint16_t>(head + 1)};
-      desc& d1 = tx_.descriptor(static_cast<std::uint16_t>(head + 1));
-      d1 = {mapped->value, l.size(), 0, 0};
+      // Slot s's record: a two-entry indirect table, then the header.
+      std::byte* rec = tx_records_ + std::size_t{s} * tx_record_bytes;
+      std::byte* hdr = rec + 2 * sizeof(desc);
+      fill_tx_header(hdr, l);
+      // The chain: header, then frame; in the record's table with INDIRECT_DESC (one ring
+      // slot), else in the ring itself (two).
+      const desc chain[2] = {
+          {d_->static_dma(hdr).value, net_hdr_size, desc_next, 1},
+          {mapped->value, l.size(), 0, 0},
+      };
+      const auto head = static_cast<std::uint16_t>(s << d_->tx_shift_);
+      if (d_->tx_shift_ == 0) {
+        std::memcpy(rec, chain, sizeof chain);
+        tx_.descriptor(head) = {d_->static_dma(rec).value, sizeof chain, desc_indirect, 0};
+      } else {
+        tx_.descriptor(head) = chain[0];
+        tx_.descriptor(head).next = static_cast<std::uint16_t>(head + 1);
+        tx_.descriptor(static_cast<std::uint16_t>(head + 1)) = chain[1];
+      }
       tx_lease_[s] = std::move(l);
       tx_.publish(head);
       kick(tx_, static_cast<std::uint16_t>(2 * index() + 1));
@@ -529,9 +573,9 @@ public:
     // the driver's to use.
     [[nodiscard]] bool live() const noexcept { return d_->ready() && started_; }
     bool post_all(buffer_pool& pool) noexcept {
-      for (std::uint16_t s = 0; s < d_->slots_; ++s) {
+      for (std::uint16_t s = 0; s < d_->rx_slots_; ++s) {
         vtr::lease l = pool.try_acquire();
-        if (l.empty() || l.capacity() < max_frame)
+        if (l.empty() || l.capacity() < d_->rx_buffer_bytes())
           return false;
         post_rx(s, std::move(l));
       }
@@ -555,13 +599,17 @@ public:
         ++parked_count_;
         return false;
       }
-      std::byte* hdr = hdrs_ + std::size_t{s} * 16;
-      const auto head = static_cast<std::uint16_t>(2 * s);
-      rx_.descriptor(head) = {d_->static_dma(hdr).value, net_hdr_size,
-                              static_cast<std::uint16_t>(desc_next | desc_write),
-                              static_cast<std::uint16_t>(head + 1)};
-      rx_.descriptor(static_cast<std::uint16_t>(head + 1)) = {mapped->value, l.tailroom(),
-                                                              desc_write, 0};
+      const auto head = static_cast<std::uint16_t>(s << d_->rx_shift_);
+      if (d_->rx_shift_ == 0) { // MRG_RXBUF: the header goes at the start of the buffer
+        rx_.descriptor(head) = {mapped->value, l.tailroom(), desc_write, 0};
+      } else {
+        std::byte* hdr = hdrs_ + std::size_t{s} * rx_hdr_bytes;
+        rx_.descriptor(head) = {d_->static_dma(hdr).value, net_hdr_size,
+                                static_cast<std::uint16_t>(desc_next | desc_write),
+                                static_cast<std::uint16_t>(head + 1)};
+        rx_.descriptor(static_cast<std::uint16_t>(head + 1)) = {mapped->value, l.tailroom(),
+                                                                desc_write, 0};
+      }
       rx_lease_[s] = std::move(l);
       rx_.publish(head);
       return true;
@@ -570,7 +618,7 @@ public:
     // exhausted costs one map attempt per parked slot, never a loop); true if any posted.
     bool repost_parked() noexcept {
       bool posted = false;
-      for (std::uint16_t s = 0; s < d_->slots_ && parked_count_ > 0; ++s) {
+      for (std::uint16_t s = 0; s < d_->rx_slots_ && parked_count_ > 0; ++s) {
         if (parked_[s].empty())
           continue;
         --parked_count_;
@@ -583,22 +631,35 @@ public:
         kick(rx_, static_cast<std::uint16_t>(2 * index()));
       return posted;
     }
-    // Valid used entry -> slot, or -1.
-    int slot_of(const used_elem& e, const vtr::lease* leases) noexcept {
-      if ((e.id & 1) || e.id >= 2u * d_->slots_ || leases[e.id / 2].empty()) {
+    // Valid used entry (the head of a chain in flight) -> slot, or -1.
+    int slot_of(const used_elem& e, const vtr::lease* leases, unsigned shift,
+                std::uint16_t slots) noexcept {
+      const std::uint32_t s = e.id >> shift;
+      if ((e.id & ((1u << shift) - 1)) || s >= slots || leases[s].empty()) {
         ++stats_.bad_used;
         return -1;
       }
-      return static_cast<int>(e.id / 2);
+      return static_cast<int>(s);
+    }
+    int rx_slot_of(const used_elem& e) noexcept {
+      return slot_of(e, rx_lease_, d_->rx_shift_, d_->rx_slots_);
     }
     void release_all() noexcept {
-      for (std::uint16_t s = 0; s < d_->slots_; ++s) {
+      for (std::uint16_t s = 0; s < max_queue; ++s) {
         d_->release(rx_lease_[s], machine::dma_direction::from_device);
         d_->release(tx_lease_[s], machine::dma_direction::to_device);
         parked_[s].reset(); // never mapped
       }
       parked_count_ = 0;
       started_ = false;
+    }
+    // The virtio_net_hdr sent with `l` (VIRTIO 1.2 5.1.6.2): flags and the checksum fields
+    // when CSUM was negotiated; gso_type, hdr_len and gso_size stay 0 (no segmentation
+    // offload), num_buffers is 0 on transmit.
+    void fill_tx_header(std::byte* hdr, const vtr::lease& l) noexcept {
+      std::memset(hdr, 0, net_hdr_size);
+      if (d_->features_ & feature::net_csum)
+        mark_checksum(hdr, l.bytes());
     }
     // Asks the device to complete the TCP or UDP checksum of an IPv4 frame (the stack
     // wrote the pseudo-header sum when capabilities() said tx_checksum_offload). Other
@@ -629,7 +690,7 @@ public:
     bool reclaim_tx() noexcept {
       bool any = false;
       while (tx_.has_used()) {
-        const int s = slot_of(tx_.pop_used(), tx_lease_);
+        const int s = slot_of(tx_.pop_used(), tx_lease_, d_->tx_shift_, d_->tx_slots_);
         if (s < 0)
           continue;
         d_->release(tx_lease_[s], machine::dma_direction::to_device);
@@ -638,42 +699,81 @@ public:
       }
       return any;
     }
-    // Pops one used receive entry (the caller checked has_used()); `fresh` replaces it.
+    // The device's checksum verdict on the frame being completed (GUEST_CSUM).
+    void note_rx_flags(std::byte flags) noexcept {
+      last_rx_csum_ok_ = false;
+      if (!(d_->features_ & feature::net_guest_csum))
+        return;
+      const auto fl = std::to_integer<std::uint8_t>(flags);
+      if (fl & net_hdr::data_valid) {
+        last_rx_csum_ok_ = true;
+        ++stats_.rx_csum_valid;
+      } else if (fl & net_hdr::needs_csum) {
+        last_rx_csum_ok_ = true;
+        ++stats_.rx_csum_partial;
+      }
+    }
+    // Takes slot s's buffer back from the device (post_rx maps it again).
+    vtr::lease unpost_rx(std::uint16_t s) noexcept {
+      vtr::lease l = std::move(rx_lease_[s]);
+      d_->dma_->unmap(l, machine::dma_direction::from_device);
+      return l;
+    }
+    // Pops `n` used receive entries and posts their buffers again: the rest of a packet
+    // that is dropped. Entries naming no buffer in flight are counted (bad_used).
+    void repost_used(std::uint16_t n) noexcept {
+      for (; n > 0; --n) {
+        const int s = rx_slot_of(rx_.pop_used());
+        if (s >= 0)
+          post_rx(static_cast<std::uint16_t>(s), unpost_rx(static_cast<std::uint16_t>(s)));
+      }
+    }
+    // Pops one received packet (the caller checked has_used()); `fresh` replaces it.
     io::completion<std::size_t> take_rx(vtr::lease fresh) noexcept {
       const auto rxq = static_cast<std::uint16_t>(2 * index());
+      const bool mergeable = d_->rx_shift_ == 0;
       for (;;) {
         if (!rx_.has_used())
           return {std::unexpected(io::error::io_failure), std::move(fresh)};
         const used_elem e = rx_.pop_used();
-        const int s = slot_of(e, rx_lease_);
-        if (s < 0)
+        const int si = rx_slot_of(e);
+        if (si < 0)
           continue;
-        vtr::lease filled = std::move(rx_lease_[s]);
-        // The device is done with it (post_rx maps it again).
-        d_->dma_->unmap(filled, machine::dma_direction::from_device);
-        const std::uint32_t len = e.len >= net_hdr_size ? e.len - net_hdr_size : 0;
-        if (len == 0 || len > filled.tailroom()) {
-          ++stats_.rx_short;
-          post_rx(static_cast<std::uint16_t>(s), std::move(filled));
+        const auto s = static_cast<std::uint16_t>(si);
+        vtr::lease filled = unpost_rx(s); // posted cleared: the whole capacity is spare
+        // With MRG_RXBUF the header leads the buffer and the frame follows it; without, the
+        // header is in its own descriptor and the buffer holds the frame alone.
+        const std::uint32_t start = mergeable ? net_hdr_size : 0;
+        const std::byte* hdr = mergeable ? filled.storage() : hdrs_ + std::size_t{s} * rx_hdr_bytes;
+        if (e.len < net_hdr_size || e.len - net_hdr_size > filled.tailroom() - start) {
+          ++stats_.rx_short; // no header, or more than the buffer holds: never read past it
+          post_rx(s, std::move(filled));
           kick(rx_, rxq);
           continue;
         }
-        filled.commit(len);
-        ++stats_.rx_frames;
-        last_rx_csum_ok_ = false;
-        if (d_->features_ & feature::net_guest_csum) {
-          const auto fl =
-              std::to_integer<std::uint8_t>(hdrs_[std::size_t{static_cast<unsigned>(s)} * 16]);
-          if (fl & net_hdr::data_valid) {
-            last_rx_csum_ok_ = true;
-            ++stats_.rx_csum_valid;
-          } else if (fl & net_hdr::needs_csum) {
-            last_rx_csum_ok_ = true;
-            ++stats_.rx_csum_partial;
+        const std::uint32_t len = e.len - net_hdr_size;
+        if (mergeable) {
+          std::uint16_t buffers = 0;
+          std::memcpy(&buffers, hdr + net_hdr::num_buffers, 2); // little-endian
+          if (buffers != 1) {
+            auto r = take_merged(e, s, std::move(filled), buffers, fresh);
+            kick(rx_, rxq);
+            if (r)
+              return std::move(*r);
+            continue;
           }
         }
-        if (fresh.capacity() >= max_frame) {
-          post_rx(static_cast<std::uint16_t>(s), std::move(fresh));
+        if (len == 0) {
+          ++stats_.rx_short;
+          post_rx(s, std::move(filled));
+          kick(rx_, rxq);
+          continue;
+        }
+        filled.set_region(start, len); // the frame alone: the header is stripped
+        ++stats_.rx_frames;
+        note_rx_flags(hdr[net_hdr::flags]);
+        if (fresh.capacity() >= d_->rx_buffer_bytes()) {
+          post_rx(s, std::move(fresh));
           kick(rx_, rxq);
           return {len, std::move(filled)};
         }
@@ -681,26 +781,95 @@ public:
         // does not fit is dropped and reported, never cut short and passed on as whole.
         if (len > fresh.tailroom()) {
           ++stats_.rx_too_long;
-          post_rx(static_cast<std::uint16_t>(s), std::move(filled));
+          post_rx(s, std::move(filled));
           kick(rx_, rxq);
           return {std::unexpected(io::error::message_too_long), std::move(fresh)};
         }
         ++stats_.rx_copied;
         std::memcpy(fresh.append(len).data(), filled.bytes().data(), len);
-        post_rx(static_cast<std::uint16_t>(s), std::move(filled));
+        post_rx(s, std::move(filled));
         kick(rx_, rxq);
         return {len, std::move(fresh)};
       }
     }
+    // A mergeable packet whose header (in `first`, slot s, used entry e) names `buffers`
+    // other than 1 (VIRTIO 1.2 5.1.6.4): its buffers are the next buffers - 1 used entries,
+    // gathered into `fresh` by copying. Every buffer it used is posted again. A completion
+    // (taking `fresh`) when the packet is delivered or does not fit `fresh`; nullopt, with
+    // `fresh` unchanged, when it is dropped: 0 buffers, more than the device has returned
+    // (a device error: it must return them together, 5.1.6.4.2), or a part that is no
+    // buffer in flight or longer than its buffer.
+    std::optional<io::completion<std::size_t>> take_merged(const used_elem& e, std::uint16_t s,
+                                                           vtr::lease first, std::uint16_t buffers,
+                                                           vtr::lease& fresh) noexcept {
+      const std::uint16_t returned = rx_.used_count();
+      if (buffers == 0 || buffers - 1 > returned) { // (int arithmetic)
+        ++stats_.bad_used;
+        post_rx(s, std::move(first));
+        // More than returned: the packet claims every entry there is (never read past it).
+        if (buffers != 0)
+          repost_used(returned);
+        return std::nullopt;
+      }
+      const std::uint32_t base = fresh.size();
+      const std::byte flags = first.storage()[net_hdr::flags];
+      bool fits = true, valid = true;
+      const auto gather = [&](const std::byte* p, std::uint32_t n) noexcept {
+        if (!fits || !valid)
+          return;
+        if (n > fresh.tailroom()) {
+          fits = false;
+          return;
+        }
+        std::memcpy(fresh.append(n).data(), p, n);
+      };
+      gather(first.storage() + net_hdr_size, e.len - net_hdr_size);
+      post_rx(s, std::move(first));
+      for (std::uint16_t i = 1; i < buffers; ++i) {
+        const used_elem part = rx_.pop_used();
+        const int ps = rx_slot_of(part);
+        if (ps < 0) {
+          valid = false; // counted (bad_used); the remaining parts are still reposted
+          continue;
+        }
+        vtr::lease b = unpost_rx(static_cast<std::uint16_t>(ps));
+        if (part.len > b.tailroom()) {
+          ++stats_.rx_short;
+          valid = false;
+        } else {
+          gather(b.storage(), part.len);
+        }
+        post_rx(static_cast<std::uint16_t>(ps), std::move(b));
+      }
+      const std::uint32_t total = fresh.size() - base;
+      if (!valid || (fits && total == 0)) {
+        if (valid)
+          ++stats_.rx_short;
+        fresh.set_region(fresh.offset(), base);
+        return std::nullopt;
+      }
+      if (!fits) { // a frame that does not fit is dropped and reported, never cut short
+        ++stats_.rx_too_long;
+        fresh.set_region(fresh.offset(), base);
+        return io::completion<std::size_t>{std::unexpected(io::error::message_too_long),
+                                           std::move(fresh)};
+      }
+      ++stats_.rx_frames;
+      ++stats_.rx_merged;
+      note_rx_flags(flags);
+      return io::completion<std::size_t>{std::size_t{total}, std::move(fresh)};
+    }
 
     net_device* d_ = nullptr;
     split_queue rx_, tx_;
-    std::byte* hdrs_ = nullptr;
-    vtr::lease rx_lease_[max_queue / 2];
-    vtr::lease tx_lease_[max_queue / 2];
-    vtr::lease parked_[max_queue / 2]; // receive buffers the domain could not map yet
+    std::byte* hdrs_ = nullptr;       // receive headers, without MRG_RXBUF
+    std::byte* tx_records_ = nullptr; // per transmit slot: indirect table, then header
+    // Per slot: max_queue of each, for a queue with MRG_RXBUF and INDIRECT_DESC.
+    vtr::lease rx_lease_[max_queue];
+    vtr::lease tx_lease_[max_queue];
+    vtr::lease parked_[max_queue]; // receive buffers the domain could not map yet
     std::uint16_t parked_count_ = 0;
-    std::uint16_t tx_free_[max_queue / 2]{};
+    std::uint16_t tx_free_[max_queue]{};
     std::uint16_t tx_free_count_ = 0;
     receive_awaiter* waiter_ = nullptr;
     net_stats stats_{};
@@ -791,7 +960,8 @@ private:
   std::span<std::byte> mem_{}; // init's memory while mapped for the device
   dma_addr mem_dma_{};
   net_queue q_[MaxPairs];
-  std::uint16_t slots_ = 0;
+  std::uint16_t rx_slots_ = 0, tx_slots_ = 0; // receive buffers and transmit chains per queue
+  std::uint8_t rx_shift_ = 1, tx_shift_ = 1;  // chain head = slot << shift
   std::uint16_t pairs_ = 1;
   std::uint64_t features_ = 0;
   io::mac_address mac_{};
