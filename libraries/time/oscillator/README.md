@@ -26,7 +26,7 @@ Example: `examples/oscillator_example.cpp` (two oscillators against one PPS: the
 windowed ADEV at 1 s and 64 s and the one chosen for each).
 
 Untrusted input: none (phase samples from the composition's capture driver).
-Footprint gate: `oscillator_example` (FOOTPRINT oscillator)
+Footprint gate: `oscillator_footprint`
 
 ## Not supported
 PPS capture itself (phase 13's `pps` item), flicker-floor detection, a loop other than
