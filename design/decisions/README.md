@@ -62,5 +62,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0043](0043-ipv6-in-the-native-stack.md) | IPv6 in the native stack | proposed |
 | [0044](0044-mdns-ipv6-and-dns-sd.md) | mDNS over IPv6, AAAA records and DNS-SD | proposed |
 | [0045](0045-crypto-provider-contracts.md) | Crypto provider contracts, algorithm set and the security area | proposed |
+| [0046](0046-x509-validation-profile.md) | The X.509 certificate and path-validation profile | proposed |
 
 Records are added to this index as they land.
