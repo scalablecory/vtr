@@ -69,7 +69,7 @@ struct manual_clock {
 struct wire {
   std::uint32_t server_next[peer_ports]{};
   std::uint32_t peer_next[peer_ports]{};
-  static io::result<void> transmit(void* ctx, vtr::lease f) noexcept {
+  static io::result<void> transmit(void* ctx, vtr::lease f, std::uint32_t) noexcept {
     auto* w = static_cast<wire*>(ctx);
     auto b = f.bytes();
     constexpr std::size_t t0 = ethernet::header_size + v6::header_size;

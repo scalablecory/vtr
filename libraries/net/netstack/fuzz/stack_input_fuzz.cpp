@@ -54,7 +54,7 @@ struct manual_clock {
 struct wire {
   std::uint32_t server_next[peer_ports]{};
   std::uint32_t peer_next[peer_ports]{};
-  static io::result<void> transmit(void* ctx, vtr::lease f) noexcept {
+  static io::result<void> transmit(void* ctx, vtr::lease f, std::uint32_t) noexcept {
     auto* w = static_cast<wire*>(ctx);
     auto b = f.bytes();
     if (b.size() < 54 || load_be16(b.data() + 12) != ethernet::type_ipv4 ||

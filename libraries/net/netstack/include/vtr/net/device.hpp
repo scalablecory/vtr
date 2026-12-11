@@ -10,9 +10,14 @@ namespace vtr::net {
 
 template <io::packet_device D>
 void attach_device(stack& s, D& d) noexcept {
-  s.attach([](void* ctx,
-              vtr::lease f) noexcept { return static_cast<D*>(ctx)->try_transmit(std::move(f)); },
-           &d, d.capabilities());
+  s.attach(
+      [](void* ctx, vtr::lease f, [[maybe_unused]] std::uint32_t segment_size) noexcept {
+        if constexpr (io::segmenting_packet_device<D>)
+          if (segment_size != 0)
+            return static_cast<D*>(ctx)->try_transmit_segmented(std::move(f), segment_size);
+        return static_cast<D*>(ctx)->try_transmit(std::move(f));
+      },
+      &d, d.capabilities());
 }
 
 // Receives frames until canceled or the device is closed (shut down, for example after

@@ -18,7 +18,7 @@ struct still_clock {
 };
 
 std::vector<std::vector<std::byte>> sent;
-io::result<void> transmit(void*, vtr::lease frame) noexcept {
+io::result<void> transmit(void*, vtr::lease frame, std::uint32_t) noexcept {
   auto b = frame.bytes();
   sent.emplace_back(b.begin(), b.end());
   return {};

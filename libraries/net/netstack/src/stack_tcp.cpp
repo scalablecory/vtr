@@ -201,18 +201,25 @@ void stack::flush_conn(conn_slot& c) noexcept {
       c.output_blocked = true; // anything it has waits for the retry
       break;
     }
-    vtr::lease f = new_frame();
+    // A frame for several segments when the device cuts them and the next hop is known
+    // (such a frame cannot wait for address resolution).
+    const io::ipv4_address dst = c.remote.address();
+    const bool segmentable = caps_.tso_max_frame != 0 && tso_pool_ && !dst.is_multicast() &&
+                             !dst.is_broadcast() && arp_.resolved(next_hop(dst));
+    std::uint32_t burst = 0;
+    vtr::lease f = new_tcp_frame(segmentable, ethernet::header_size + ip::header_size + 60, burst);
     if (f.empty()) {
       block_output(c, now);
       break;
     }
-    auto o = c.c.next_output(now);
+    auto o = c.c.next_output(now, burst);
     if (!o)
       break; // the frame goes back to the pool
     o->seg.source_port = c.local.port();
     o->seg.destination_port = c.remote.port();
     const std::size_t hl = tcp::header_length(o->seg);
-    VTR_ASSERT(ethernet::header_size + ip::header_size + hl + o->payload_length <= max_frame);
+    VTR_ASSERT(ethernet::header_size + ip::header_size + hl + o->payload_length <=
+               std::max<std::size_t>(max_frame, f.capacity()));
     f.clear(static_cast<std::uint32_t>(ethernet::header_size + ip::header_size));
     auto seg = f.append(static_cast<std::uint32_t>(hl + o->payload_length));
     c.c.copy_payload(*o, seg.subspan(hl));
@@ -224,7 +231,7 @@ void stack::flush_conn(conn_slot& c) noexcept {
 #endif
     finish_ipv4(f, ip::proto::tcp, c.local.address(), c.remote.address(), c.ttl ? c.ttl : cfg_.ttl,
                 ecn);
-    if (!send_ipv4(std::move(f), c.remote.address())) {
+    if (!send_ipv4(std::move(f), c.remote.address(), o->segment_size)) {
       ++stats_.tcp_segments_refused;
       c.c.not_sent(*o);
       block_output(c, now);

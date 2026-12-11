@@ -8,6 +8,7 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/net/device.hpp>
+#include <vtr/net/segmentation.hpp>
 #include <vtr/net/stack.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/devices.hpp>
@@ -16,6 +17,72 @@
 namespace vtr::net::testing {
 
 inline io::ipv4_address addr(std::uint8_t d) { return io::ipv4_address::from_octets(10, 0, 0, d); }
+
+// A simulated NIC with transmit checksum offload and TCP segmentation offload in front of
+// a simulator port: frames go out with their checksums completed, and a segmented frame
+// as the pieces segment_tcp_frame cuts. Receiving is the port's.
+class offload_port {
+public:
+  // `checksum_offload` false: a device that claims segmentation without checksum offload
+  // (which segmentation needs: the stack must not use it).
+  offload_port(sim::packet_port& p, std::uint32_t tso_max_frame,
+               bool checksum_offload = true) noexcept
+      : p_(&p), tso_max_(tso_max_frame), csum_(checksum_offload) {}
+  auto receive(vtr::lease l, io::cancel_token t = {}) noexcept {
+    return p_->receive(std::move(l), t);
+  }
+  io::result<void> try_transmit(vtr::lease l) noexcept {
+    if (csum_ && complete_checksum(l.bytes()))
+      ++checksums_completed;
+    return p_->try_transmit(std::move(l));
+  }
+  // The frame is taken whole; a piece the port has no room for is lost on the wire (the
+  // device accepted the frame: TCP recovers it), as a NIC's would be.
+  io::result<void> try_transmit_segmented(vtr::lease l, std::uint32_t segment_size) noexcept {
+    if (l.size() > tso_max_)
+      return std::unexpected(io::error::message_too_long);
+    ++frames_segmented;
+    if (!partial_checksum_ok(l.bytes())) { // a NIC would send garbage: count it, drop it
+      ++bad_frames;
+      return {};
+    }
+    largest_frame = std::max<std::size_t>(largest_frame, l.size());
+    const bool ok = segment_tcp_frame(l.bytes(), segment_size, scratch_, [&](auto piece) {
+      vtr::lease x = pieces_.try_acquire();
+      if (x.empty()) {
+        ++pieces_lost;
+        return;
+      }
+      std::memcpy(x.append(static_cast<std::uint32_t>(piece.size())).data(), piece.data(),
+                  piece.size());
+      ++pieces_sent;
+      largest_piece = std::max<std::size_t>(largest_piece, piece.size());
+      if (!p_->try_transmit(std::move(x)))
+        ++pieces_lost;
+    });
+    if (!ok)
+      ++bad_frames;
+    return {};
+  }
+  [[nodiscard]] io::mac_address mac() const noexcept { return p_->mac(); }
+  [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
+    auto c = p_->capabilities();
+    c.tx_checksum_offload = csum_;
+    c.tso_max_frame = tso_max_;
+    return c;
+  }
+  std::uint64_t frames_segmented = 0, pieces_sent = 0, pieces_lost = 0, bad_frames = 0,
+                checksums_completed = 0;
+  std::size_t largest_frame = 0, largest_piece = 0;
+
+private:
+  sim::packet_port* p_;
+  std::uint32_t tso_max_;
+  bool csum_;
+  std::byte scratch_[2048]{};
+  fixed_buffer_pool<2048, 4> pieces_;
+};
+static_assert(io::segmenting_packet_device<offload_port>);
 
 // A host whose stack has limits `L` (IPv6 tests give it IPv6 addresses).
 template <stack_limits L = stack_limits{}>
@@ -50,9 +117,18 @@ struct basic_sim_host {
       configure(c);
     return c;
   }
+  // Puts an offload NIC (checksums, and segmentation of frames up to `tso_max_frame`
+  // bytes, from `large` frames) between the stack and the port.
+  void enable_offload(std::uint32_t tso_max_frame, buffer_pool& large,
+                      bool checksum_offload = true) {
+    nic = std::make_unique<offload_port>(port, tso_max_frame, checksum_offload);
+    attach_device(net, *nic);
+    net.use_segmentation(large);
+  }
   sim::packet_port port;
   fixed_buffer_pool<2048, 256> tx, rx;
   std::vector<std::byte> tcp_mem;
+  std::unique_ptr<offload_port> nic;
   sized_stack<L> net;
   io::cancel_source stop;
   struct hook_t : detached_hook {

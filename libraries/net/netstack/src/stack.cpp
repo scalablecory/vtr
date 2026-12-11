@@ -55,6 +55,12 @@ void stack::attach(transmit_fn fn, void* ctx, io::packet_capabilities caps) noex
   if (caps_.mtu > max_frame - ethernet::header_size)
     caps_.mtu = static_cast<std::uint16_t>(max_frame - ethernet::header_size);
   device_mtu_ = caps_.mtu;
+  // Segmentation needs the device to complete checksums; a frame past 65,535 bytes of IP
+  // packet cannot say its length.
+  if (!caps_.tx_checksum_offload)
+    caps_.tso_max_frame = 0;
+  caps_.tso_max_frame =
+      std::min<std::uint32_t>(caps_.tso_max_frame, ethernet::header_size + 65535u);
   const auto mss = static_cast<std::uint16_t>(caps_.mtu - 40);
   if (cfg_.tcp.mss > mss)
     cfg_.tcp.mss = mss;

@@ -97,8 +97,43 @@ struct harness {
     c[0].reset({mem.data(), rx0}, {mem.data() + rx0, tx}, cfg0, limiter);
     c[1].reset({mem.data() + rx0 + tx, rx1}, {mem.data() + rx0 + tx + rx1, tx}, cfg1, limiter);
   }
+  // Segmentation offload: burst[i] is side i's next_output burst; its multi-segment
+  // outputs are cut here as a device would (FIN and PSH on the last piece only).
+  std::uint32_t burst[2]{};
+  std::uint64_t bursts[2]{};             // outputs that carried several segments
+  std::size_t largest_output[2]{};       // the largest payload one output carried
+  std::uint32_t burst_segment_size[2]{}; // the segment size of the last of them
+  std::uint64_t flagged_bursts[2]{};     // of them, outputs carrying CWR or URG
+  std::uint64_t ragged_bursts[2]{};      // of them, outputs not cut on a segment boundary
   void flush(int from) {
-    while (auto o = c[from].next_output(now)) {
+    while (auto big = c[from].next_output(now, burst[from])) {
+      largest_output[from] = std::max(largest_output[from], big->payload_length);
+      if (big->segment_size == 0) {
+        emit(from, *big);
+        continue;
+      }
+      ++bursts[from];
+      burst_segment_size[from] = big->segment_size;
+      if (big->seg.flags & (tcp::flag::cwr | tcp::flag::urg))
+        ++flagged_bursts[from];
+      // Not whole segments, yet not the end of what was written (no PSH): a burst must
+      // be cut as single segments would have been.
+      if (big->payload_length % big->segment_size != 0 && !(big->seg.flags & tcp::flag::psh))
+        ++ragged_bursts[from];
+      for (std::size_t off = 0; off < big->payload_length; off += big->segment_size) {
+        tcp::outgoing piece = *big;
+        piece.segment_size = 0;
+        piece.payload_offset = big->payload_offset + off;
+        piece.payload_length = std::min<std::size_t>(big->segment_size, big->payload_length - off);
+        piece.seg.sequence = big->seg.sequence + static_cast<std::uint32_t>(off);
+        if (off + piece.payload_length < big->payload_length)
+          piece.seg.flags &= static_cast<std::uint8_t>(~(tcp::flag::fin | tcp::flag::psh));
+        emit(from, piece);
+      }
+    }
+  }
+  void emit(int from, std::optional<tcp::outgoing> o) {
+    {
       if (o->payload_length > 0)
         ++data_segments[from];
       if (o->payload_length > 0 && (o->seg.flags & tcp::flag::fin))
@@ -122,7 +157,7 @@ struct harness {
         if (w.sent_data == w.drop_nth ||
             std::find(w.drop_set.begin(), w.drop_set.end(), w.sent_data) != w.drop_set.end()) {
           ++w.dropped;
-          continue;
+          return;
         }
         if (ecn != 0 && std::find(w.ce_set.begin(), w.ce_set.end(), w.sent_data) != w.ce_set.end())
           ecn = 3; // CE
@@ -130,7 +165,7 @@ struct harness {
       if (std::uniform_real_distribution<>(0, 1)(w.rng) < w.loss ||
           o->payload_length > w.max_payload) {
         ++w.dropped;
-        continue;
+        return;
       }
       w.largest_delivered = std::max(w.largest_delivered, o->payload_length);
       duration lat = w.latency;
@@ -2373,6 +2408,189 @@ TEST_CASE("tcp: cwnd stops growing at the peer's largest window") {
   CHECK(g == d);
   CHECK(h.c[0].cwnd() <= 32768u);
 }
+
+TEST_CASE("tcp: with a burst, data goes as multi-segment outputs within the windows") {
+  for (const double loss : {0.0, 0.02}) {
+    harness h(test_config(), test_config(), 8192, 65536, 65536);
+    h.w.loss = loss;
+    h.burst[0] = 16000;
+    h.connect();
+    // The first flight: the initial window (10 segments of 1000), as one output, cut into
+    // the same ten segments a sender without a burst sends.
+    const auto first = pattern(30000, 3);
+    REQUIRE(h.c[0].write(first) == first.size());
+    const std::size_t before = h.sent[0].size();
+    h.flush(0);
+    if (loss == 0.0) {
+      CHECK_EQ(h.bursts[0], 1u);
+      CHECK_EQ(h.largest_output[0], 10000u);
+      CHECK_EQ(h.burst_segment_size[0], 1000u);
+      CHECK_EQ(h.sent[0].size() - before, 10u);
+      for (std::size_t i = before; i < h.sent[0].size(); ++i) {
+        CHECK_EQ(h.sent[0][i].payload_length, 1000u);
+        CHECK(!(h.sent[0][i].seg.flags & tcp::flag::psh) || i + 1 == h.sent[0].size());
+      }
+    }
+    // A bulk transfer: every byte arrives in order; no output past the burst, and every
+    // multi-segment output a whole number of segments unless it ends the data.
+    std::vector<std::byte> g;
+    REQUIRE(h.run_until([&] {
+      std::byte sink[4096];
+      while (std::size_t n = h.c[1].read(sink))
+        g.insert(g.end(), sink, sink + n);
+      return g.size() == first.size();
+    }));
+    CHECK(g == first);
+    g.clear();
+    const auto d = pattern(400000, 4);
+    REQUIRE(transfer(h, 0, d, g));
+    CHECK(g == d);
+    CHECK(h.bursts[0] > 10u);
+    CHECK(h.largest_output[0] <= 16000u);
+    CHECK(h.largest_output[0] > 1000u);
+    CHECK_EQ(h.ragged_bursts[0], 0u);
+    if (loss > 0)
+      CHECK(h.c[0].stats().retransmissions > 0u);
+  }
+}
+
+TEST_CASE("tcp: bursts are whole segments when the burst or the window is not") {
+  // A burst of 16.5 segments, and a peer window (65,536) that is no multiple of 1000:
+  // outputs still end on a segment boundary unless they end the data.
+  for (const std::uint32_t b : {16500u, 64000u}) {
+    harness h(test_config(), test_config(), 8192, 65536, 65536);
+    h.burst[0] = b;
+    h.connect();
+    const auto d = pattern(600000, 8);
+    std::vector<std::byte> g;
+    REQUIRE(transfer(h, 0, d, g));
+    CHECK(g == d);
+    CHECK(h.bursts[0] > 0u);
+    CHECK_EQ(h.ragged_bursts[0], 0u);
+    CHECK(h.largest_output[0] <= b / 1000 * 1000);
+  }
+}
+
+TEST_CASE("tcp: a burst limited by a peer window of no whole segments ends on a segment") {
+  // cwnd (40 segments) above the peer's 20,500-byte window: the first output is 20 whole
+  // segments, and the 500 left in the window wait (Nagle), as single segments would.
+  tcp::config cfg = test_config();
+  cfg.initial_window = 40;
+  harness h(cfg, test_config(), 8192, 20500, 65536);
+  h.burst[0] = 64000;
+  h.connect();
+  const auto d = pattern(60000, 11);
+  REQUIRE(h.c[0].write(d) == d.size());
+  h.flush(0);
+  CHECK_EQ(h.largest_output[0], 20000u);
+  CHECK_EQ(h.ragged_bursts[0], 0u);
+  std::vector<std::byte> g;
+  REQUIRE(h.run_until([&] {
+    std::byte sink[4096];
+    while (std::size_t n = h.c[1].read(sink))
+      g.insert(g.end(), sink, sink + n);
+    return g.size() == d.size();
+  }));
+  CHECK(g == d);
+  CHECK_EQ(h.ragged_bursts[0], 0u);
+}
+
+TEST_CASE("tcp: urgent data is never part of a burst") {
+  harness h(test_config(), test_config(), 8192, 65536, 65536);
+  h.burst[0] = 16000;
+  h.connect();
+  const auto d = pattern(8000, 9);
+  REQUIRE(h.c[0].write(d) == d.size());
+  h.c[0].mark_urgent();
+  h.flush(0);
+  CHECK_EQ(h.flagged_bursts[0], 0u);
+  CHECK_EQ(h.bursts[0], 0u);
+  CHECK(h.sent[0].back().seg.has(tcp::flag::urg));
+  std::vector<std::byte> g;
+  REQUIRE(h.run_until([&] {
+    std::byte sink[4096];
+    while (std::size_t n = h.c[1].read(sink))
+      g.insert(g.end(), sink, sink + n);
+    return g.size() == d.size();
+  }));
+  CHECK(g == d);
+}
+
+TEST_CASE("tcp: without a burst, or with one under a segment, outputs stay single segments") {
+  for (const std::uint32_t b : {0u, 999u, 1000u}) {
+    harness h(test_config(), test_config(), 8192, 65536, 65536);
+    h.burst[0] = b;
+    h.connect();
+    const auto d = pattern(100000, 5);
+    std::vector<std::byte> g;
+    REQUIRE(transfer(h, 0, d, g));
+    CHECK(g == d);
+    CHECK_EQ(h.bursts[0], 0u);
+    CHECK_EQ(h.largest_output[0], 1000u);
+  }
+}
+
+TEST_CASE("tcp: a burst cut short by the window leaves the tail to Nagle as one segment would") {
+  // 25,500 bytes written with 10,000 of window: two outputs of whole segments would be
+  // wrong past the window; the first is exactly the window, and the 500-byte tail waits
+  // for the ACKs (Nagle) as without a burst.
+  harness h(test_config(), test_config(), 8192, 65536, 65536);
+  h.burst[0] = 64000;
+  h.connect();
+  const auto d = pattern(25500, 6);
+  REQUIRE(h.c[0].write(d) == d.size());
+  h.flush(0);
+  CHECK_EQ(h.largest_output[0], 10000u);
+  CHECK_EQ(h.c[0].unsent_or_unacked(), 25500u);
+  std::vector<std::byte> g;
+  REQUIRE(h.run_until([&] {
+    std::byte sink[4096];
+    while (std::size_t n = h.c[1].read(sink))
+      g.insert(g.end(), sink, sink + n);
+    return g.size() == d.size();
+  }));
+  CHECK(g == d);
+  for (auto& o : h.sent[0])
+    CHECK(o.payload_length <= 1000u); // the device's pieces
+}
+
+#if VTR_TCP_ECN
+TEST_CASE("tcp: the segment carrying CWR is never part of a burst") {
+  tcp::config cfg = test_config();
+  cfg.ecn = tcp::config::ecn_use::request;
+  harness h(cfg, cfg, 8192, 65536, 65536);
+  h.burst[0] = 16000;
+  h.w.ce_set = {5};
+  h.connect();
+  // Ten segments, the fifth marked CE: the window is cut, and the CWR waits for new data,
+  // which comes once all is acknowledged (nothing in flight: room for a burst).
+  const auto a = pattern(10000, 7);
+  std::vector<std::byte> g;
+  REQUIRE(transfer(h, 0, a, g));
+  REQUIRE(h.run_until([&] { return h.c[0].unsent_or_unacked() == 0; }));
+  CHECK(h.c[0].stats().ecn_reductions > 0u);
+  const std::size_t before = h.sent[0].size();
+  const auto d = pattern(20000, 10);
+  REQUIRE(h.c[0].write(d) == d.size());
+  h.flush(0);
+  REQUIRE(h.sent[0].size() > before);
+  CHECK(h.sent[0][before].seg.has(tcp::flag::cwr));
+  g.clear();
+  REQUIRE(h.run_until([&] {
+    std::byte sink[4096];
+    while (std::size_t n = h.c[1].read(sink))
+      g.insert(g.end(), sink, sink + n);
+    return g.size() == d.size();
+  }));
+  CHECK(g == d);
+  unsigned cwr = 0;
+  for (auto& o : h.sent[0])
+    cwr += o.seg.has(tcp::flag::cwr) && !o.seg.has(tcp::flag::syn);
+  CHECK_EQ(cwr, 1u);
+  CHECK_EQ(h.flagged_bursts[0], 0u); // it went alone
+  CHECK(h.bursts[0] > 0u);           // others did not
+}
+#endif
 
 TEST_CASE("tcp: an application-limited sender does not grow cwnd") {
   // One small write per round trip uses a tenth of the initial window: cwnd stays put.

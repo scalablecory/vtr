@@ -140,6 +140,17 @@ connection's timer (`next_deadline`). Idle time earns no burst. Fast and RACK
 retransmissions, ACKs and window probes are not held; go-back-N after a timeout is.
 `stats().pacing_holds` counts the segments held.
 
+## Bursts for segmentation offload
+`next_output(now, burst)` with a burst above the segment size returns new data of up to
+that many bytes in one output whose `segment_size` says where a device cuts it (0: a
+single segment). A burst is whole segments, unless it carries all the data there is; it
+is cut short to whole segments by the windows, the tail going out (or waiting for Nagle)
+as an ordinary segment. Never in a burst: retransmissions, urgent data, and the segment
+carrying CWR. FIN and PSH belong on the last segment, CWR on the first (the device
+copies the flags; `vtr/net/segmentation.hpp` in netstack shows the rules). Tests:
+`tcp_test` "with a burst", "bursts are whole segments", "urgent data is never part of
+a burst", "the segment carrying CWR is never part of a burst".
+
 ## Not supported
 Pacing of fast and RACK retransmissions, HyStart++ and CUBIC's spurious-loss undo, RACK's adaptive reordering window (RFC 8985 6.2 step 4's
 multiplier, grown by D-SACKs) and its TSecr test of a retransmission's ACK, RFC 3168

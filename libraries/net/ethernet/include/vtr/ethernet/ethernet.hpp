@@ -170,6 +170,13 @@ public:
   }
 
   // Whether `ip` has an entry, complete or not (no side effects, unlike lookup()).
+  // Whether lookup(ip, now) gives a MAC now (a complete entry, stale or not).
+  [[nodiscard]] bool resolved(io::ipv4_address ip) const noexcept {
+    for (auto& e : entries_)
+      if (e.valid && e.complete && e.ip == ip)
+        return true;
+    return false;
+  }
   [[nodiscard]] bool known(io::ipv4_address ip) const noexcept {
     for (auto& e : entries_)
       if (e.valid && e.ip == ip)

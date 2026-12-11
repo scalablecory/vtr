@@ -1455,8 +1455,8 @@ bool stack::send_ipv6_fragments(std::uint8_t next_header, const io::ipv6_address
   return true;
 }
 
-bool stack::send_ipv6(vtr::lease f, const io::ipv6_address& dst,
-                      const io::mac_address* direct) noexcept {
+bool stack::send_ipv6(vtr::lease f, const io::ipv6_address& dst, const io::mac_address* direct,
+                      std::uint32_t segment_size) noexcept {
   auto v = v6v();
   auto eth = f.prepend(ethernet::header_size);
   ethernet::header h{{}, cfg_.mac, ethernet::type_ipv6};
@@ -1482,8 +1482,10 @@ bool stack::send_ipv6(vtr::lease f, const io::ipv6_address& dst,
     }
     h.destination = e->mac;
     ethernet::write(eth, h);
-    return send_frame(std::move(f));
+    return send_frame(std::move(f), segment_size);
   }
+  if (segment_size != 0) // too large to wait in the queue: the sender takes it back
+    return false;
   // Resolve: park the frame and solicit (7.2.2).
   // The entry first: making it may evict a resolving neighbor, freeing its frames. The
   // queue has a place per entry, so the frame always finds one.

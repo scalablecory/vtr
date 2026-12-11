@@ -24,7 +24,7 @@ struct sink {
   std::uint64_t frames = 0;
   std::vector<std::byte> last; // the last frame, when capture is on
   bool capture = false;
-  static io::result<void> transmit(void* ctx, vtr::lease f) noexcept {
+  static io::result<void> transmit(void* ctx, vtr::lease f, std::uint32_t) noexcept {
     auto* s = static_cast<sink*>(ctx);
     ++s->frames;
     if (s->capture) {

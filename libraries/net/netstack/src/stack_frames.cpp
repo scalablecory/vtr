@@ -21,13 +21,31 @@ vtr::lease stack::new_frame() noexcept {
   return l;
 }
 
-bool stack::send_frame(vtr::lease f) noexcept {
+vtr::lease stack::new_tcp_frame(bool segmentable, std::size_t headers,
+                                std::uint32_t& burst) noexcept {
+  burst = 0;
+  if (segmentable && tso_pool_ && caps_.tso_max_frame > headers + max_frame) {
+    vtr::lease l = tso_pool_->try_acquire(frame_headroom);
+    // A frame that holds no more than one segment gives no burst (next_output then sends
+    // one segment in it).
+    if (!l.empty() && l.capacity() >= max_frame) {
+      const std::size_t room = std::min<std::size_t>(l.capacity(), caps_.tso_max_frame);
+      burst = static_cast<std::uint32_t>(room - headers);
+      return l;
+    }
+  }
+  return new_frame();
+}
+
+bool stack::send_frame(vtr::lease f, std::uint32_t segment_size) noexcept {
   if (!transmit_) {
     ++stats_.tx_dropped;
     return true; // no device: nothing to wait for
   }
   ++stats_.tx_frames;
-  if (!transmit_(transmit_ctx_, std::move(f))) {
+  if (segment_size != 0)
+    ++stats_.tso_frames;
+  if (!transmit_(transmit_ctx_, std::move(f), segment_size)) {
     ++stats_.tx_dropped;
     return false;
   }
@@ -106,7 +124,7 @@ bool stack::send_ipv4_fragments(std::uint8_t proto, io::ipv4_address dst, std::u
   return true;
 }
 
-bool stack::send_ipv4(vtr::lease f, io::ipv4_address dst) noexcept {
+bool stack::send_ipv4(vtr::lease f, io::ipv4_address dst, std::uint32_t segment_size) noexcept {
   auto eth = f.prepend(ethernet::header_size);
   ethernet::header h{{}, cfg_.mac, ethernet::type_ipv4};
   const time::instant now = clock_.now();
@@ -124,6 +142,8 @@ bool stack::send_ipv4(vtr::lease f, io::ipv4_address dst) noexcept {
       h.destination = *mac;
       note_deadline(arp_.next_deadline()); // a stale entry resolves again
     } else {
+      if (segment_size != 0) // too large to wait in the queue: the sender takes it back
+        return false;
       // Park the frame until resolution completes.
       ethernet::write(eth, h);
       pending_frame* slot = nullptr;
@@ -148,7 +168,7 @@ bool stack::send_ipv4(vtr::lease f, io::ipv4_address dst) noexcept {
     }
   }
   ethernet::write(eth, h);
-  return send_frame(std::move(f));
+  return send_frame(std::move(f), segment_size);
 }
 
 void stack::drop_orphaned_pending() noexcept {

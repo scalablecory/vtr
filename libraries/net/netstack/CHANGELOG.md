@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- TCP segmentation offload over IPv4 and IPv6: `stack::use_segmentation(large_pool)`,
+  `stats().tso_frames`; `transmit_fn` takes a segment size, and `attach_device` passes it
+  to an `io::segmenting_packet_device`. `vtr/net/segmentation.hpp`: `segment_tcp_frame`,
+  `complete_checksum`, `partial_checksum_ok`; fuzz target `netstack_segmentation_fuzz`.
 - IPv6 core (decision 0043; partial): `stack_limits::ipv6_addresses`, `ipv6_neighbors`,
   `ipv6_groups`; a link-local address from an RFC 7217 identifier with DAD, router
   discovery and SLAAC, neighbor discovery with unreachability detection, redirects, MLDv2

@@ -128,6 +128,9 @@ struct packet_capabilities {
   std::uint16_t mtu = 1500;           // payload bytes, excluding the 14-byte Ethernet header
   bool rx_checksum_validated = false; // device verified L3/L4 checksums
   bool tx_checksum_offload = false;
+  // TCP segmentation offload: the largest frame (Ethernet header included) that
+  // try_transmit_segmented takes, 0 when the device has none (segmenting_packet_device).
+  std::uint32_t tso_max_frame = 0;
 };
 
 // Ethernet frame device (VirtIO-net, TAP, simulated link).
@@ -144,6 +147,22 @@ concept packet_device = requires(P& p, vtr::lease l, cancel_token t) {
   { p.mac() } -> std::same_as<mac_address>;
   { p.capabilities() } -> std::same_as<packet_capabilities>;
 };
+
+// A packet device that segments TCP (TSO), when capabilities().tso_max_frame says so:
+//  try_transmit_segmented(lease, segment_size): the active region is one Ethernet frame
+//    holding an IPv4 or IPv6 TCP segment (no IPv6 extension headers, no IPv4 options)
+//    whose payload is longer than `segment_size`. The device sends it as segments of
+//    `segment_size` payload bytes each (the last may be shorter), each with the TCP
+//    header and its options, the sequence number advanced, FIN and PSH only on the last,
+//    the IP length (and the IPv4 identification, incremented) and every checksum
+//    rewritten. The TCP checksum field holds the pseudo-header sum over the whole
+//    segment's length, as with tx_checksum_offload (Linux's GSO adjusts it from that
+//    length to each piece's). Errors as try_transmit.
+template <class P>
+concept segmenting_packet_device =
+    packet_device<P> && requires(P& p, vtr::lease l, std::uint32_t segment_size) {
+      { p.try_transmit_segmented(std::move(l), segment_size) } -> std::same_as<result<void>>;
+    };
 
 // Block devices are phase 12; the contract is reserved here so stream, datagram, packet
 // and block stay separate abstractions.

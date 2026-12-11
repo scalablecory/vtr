@@ -324,30 +324,44 @@ void stack::flush_conn6(conn_slot& c) noexcept {
       c.output_blocked = true;
       break;
     }
-    vtr::lease f = new_frame();
+    // Several segments in one frame when the device cuts them and the next hop's link
+    // address is known (such a frame cannot wait in the resolution queue).
+    bool segmentable = false;
+    if (caps_.tso_max_frame != 0 && tso_pool_ && !a.remote.is_multicast()) {
+      const v6::neighbor* e = v6_neighbor(v6_next_hop(a.remote));
+      segmentable = e && e->state != v6::nud::incomplete;
+    }
+    std::uint32_t burst = 0;
+    vtr::lease f =
+        new_tcp_frame(segmentable, ethernet::header_size + ip::v6::header_size + 60, burst);
     if (f.empty()) {
       block_output(c, now);
       break;
     }
-    auto o = c.c.next_output(now);
+    auto o = c.c.next_output(now, burst);
     if (!o)
       break;
     o->seg.source_port = c.local.port();
     o->seg.destination_port = c.remote.port();
     const std::size_t hl = tcp::header_length(o->seg);
-    VTR_ASSERT(ethernet::header_size + ip::v6::header_size + hl + o->payload_length <= max_frame);
+    VTR_ASSERT(ethernet::header_size + ip::v6::header_size + hl + o->payload_length <=
+               std::max<std::size_t>(max_frame, f.capacity()));
     f.clear(static_cast<std::uint32_t>(ethernet::header_size + ip::v6::header_size));
     auto seg = f.append(static_cast<std::uint32_t>(hl + o->payload_length));
     c.c.copy_payload(*o, seg.subspan(hl));
     tcp::write(seg, o->seg, {}, {}, true);
-    seal_tcp6(seg, a.local, a.remote);
+    if (o->segment_size != 0) // the device completes each piece's checksum
+      store_be16(seg.data() + 16, ip::v6::partial_checksum(a.local, a.remote, ip::v6::next::tcp,
+                                                           static_cast<std::uint32_t>(seg.size())));
+    else
+      seal_tcp6(seg, a.local, a.remote);
 #if VTR_TCP_ECN
     const std::uint8_t ecn = o->seg.ecn;
 #else
     const std::uint8_t ecn = 0;
 #endif
     finish_ipv6(f, ip::v6::next::tcp, a.local, a.remote, hops, ecn);
-    if (!send_ipv6(std::move(f), a.remote)) {
+    if (!send_ipv6(std::move(f), a.remote, nullptr, o->segment_size)) {
       ++stats_.tcp_segments_refused;
       c.c.not_sent(*o);
       block_output(c, now);

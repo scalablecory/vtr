@@ -27,6 +27,17 @@ offered timestamps (`tcp::cookie_syn_ack`), and are lost without. Checksum offlo
 `tx_checksum_offload` gets TCP and UDP headers carrying only the pseudo-header sum, and
 `input(frame, l4_checksum_ok)` skips the transport check for a frame the device vouched
 for (`receive_loop` passes the device's `rx_checksum_ok()` when it has one).
+Segmentation offload (TSO): with a device that is an `io::segmenting_packet_device` with
+checksum offload and `use_segmentation(large_pool)`, TCP output over IPv4 and IPv6 takes
+a frame from the large pool and fills it with as many whole segments as the windows and
+the frame allow (`tcp::connection::next_output`'s burst; at most 65,535 bytes of IP
+packet, `stats().tso_frames`), and the device cuts it. A burst is sent only to a resolved
+next hop (a frame that size never waits in the ARP or neighbor queue); otherwise, and
+for urgent data, a segment carrying CWR, broadcast and multicast, output is ordinary
+segments. `vtr/net/segmentation.hpp` has the software segmenter and checksum completer
+(`segment_tcp_frame`, `complete_checksum`) the simulated device uses (fuzz target
+`netstack_segmentation_fuzz`). Tests: `netstack_tso_test`, `netstack_ipv6_test`
+"segmenting device" and "never waits".
 
 Table sizes are the composition's: construct a `sized_stack<stack_limits{...}>` (TCP
 connections up to 16384, listeners, UDP sockets, frames parked for ARP, reassembly slots,

@@ -83,6 +83,7 @@ struct stack_config {
 };
 
 struct stack_stats {
+  std::uint64_t tso_frames = 0; // of tx_frames, those the device cut (segmentation offload)
   std::uint64_t rx_frames = 0, tx_frames = 0, rx_dropped = 0, tx_dropped = 0, bad_ip = 0,
                 bad_tcp = 0, bad_udp = 0, fragments_dropped = 0, arp_requests = 0, arp_replies = 0,
                 arp_pending_dropped = 0, icmp_echo = 0, udp_queue_drops = 0, tcp_resets_sent = 0,
@@ -606,8 +607,12 @@ static_assert(io::stream_listener<tcp6_listener>);
 // --- the stack ----------------------------------------------------------------------------------
 class stack {
 public:
-  // Transmits one frame (the lease's active region), taking ownership.
-  using transmit_fn = io::result<void> (*)(void* ctx, vtr::lease frame) noexcept;
+  // Transmits one frame (the lease's active region), taking ownership. `segment_size`, not
+  // 0 only for a device with segmentation offload (capabilities().tso_max_frame): the
+  // frame is a TCP segment to cut into segments of that many payload bytes
+  // (io::segmenting_packet_device).
+  using transmit_fn = io::result<void> (*)(void* ctx, vtr::lease frame,
+                                           std::uint32_t segment_size) noexcept;
 
   // A stack is constructed as a sized_stack<limits>, which holds its tables; code that
   // uses one takes `stack&`.
@@ -622,6 +627,13 @@ public:
   [[nodiscard]] stack_limits limits() const noexcept;
 
   void attach(transmit_fn fn, void* ctx, io::packet_capabilities caps) noexcept;
+  // TCP segmentation offload (TSO): with a device that has it (tso_max_frame, and transmit
+  // checksum offload, which it needs), TCP data goes in frames from `large` (each at least
+  // a full frame; up to tso_max_frame bytes of it used) holding several segments' worth,
+  // which the device cuts. Only when the next hop's link address is known, and only one
+  // connection's output at a time; a pool with no frame free means ordinary frames. Call
+  // before or after attach; `large` outlives the stack's use of it.
+  void use_segmentation(buffer_pool& large) noexcept { tso_pool_ = &large; }
   // One received frame.
   // `l4_checksum_ok`: the device vouches for this frame's TCP/UDP checksum (virtio
   // DATA_VALID, or NEEDS_CSUM for a frame from the same host whose checksum was never
@@ -1006,11 +1018,17 @@ private:
 
   // frames
   vtr::lease new_frame() noexcept;
-  // False only when the device refused the frame (its queue is full).
-  bool send_frame(vtr::lease f) noexcept;
+  // False only when the device refused the frame (its queue is full). `segment_size`: see
+  // transmit_fn.
+  bool send_frame(vtr::lease f, std::uint32_t segment_size = 0) noexcept;
   // f: IPv4 packet with 14-byte headroom. False only when the device refused it; a frame
   // parked for address resolution, or dropped for want of a route, counts as handed on.
-  bool send_ipv4(vtr::lease f, io::ipv4_address dst) noexcept;
+  // A frame for segmentation (`segment_size`) is never parked: refused instead.
+  bool send_ipv4(vtr::lease f, io::ipv4_address dst, std::uint32_t segment_size = 0) noexcept;
+  // A frame for TCP output of up to `burst` payload bytes (set to 0 when the frame is an
+  // ordinary one): a large one (use_segmentation) when `segmentable`, else new_frame().
+  // `headers`: the bytes before the payload (Ethernet, IP, the largest TCP header).
+  vtr::lease new_tcp_frame(bool segmentable, std::size_t headers, std::uint32_t& burst) noexcept;
   void block_output(conn_slot& c, time::instant now) noexcept;
   void retry_blocked_output() noexcept;
   vtr::lease begin_ipv4(std::size_t payload) noexcept; // lease positioned at the IP payload
@@ -1237,8 +1255,9 @@ private:
   // f: an IPv6 packet with Ethernet headroom. False only when the device refused it.
   // `direct`: the link-layer destination, bypassing next-hop selection (a neighbor
   // advertisement goes back to its solicitation's source, RFC 4861 7.2.4).
-  bool send_ipv6(vtr::lease f, const io::ipv6_address& dst,
-                 const io::mac_address* direct = nullptr) noexcept;
+  // `segment_size`: as send_ipv4's (never parked: refused when the hop is unresolved).
+  bool send_ipv6(vtr::lease f, const io::ipv6_address& dst, const io::mac_address* direct = nullptr,
+                 std::uint32_t segment_size = 0) noexcept;
   // A packet whose upper layer (`next_header`) is `head` then `body`, larger than `mtu`, in
   // fragments (RFC 8200 4.5: a fragment header in each, offsets in 8-byte units, one
   // unpredictable identification). False if a frame was missing or refused.
@@ -1278,6 +1297,7 @@ private:
   random::key isn_key_, port_key_, index_key_;
   time::clock_ref clock_;
   buffer_pool* pool_;
+  buffer_pool* tso_pool_ = nullptr; // large frames for segmentation offload
   transmit_fn transmit_ = nullptr;
   void* transmit_ctx_ = nullptr;
   io::packet_capabilities caps_{};

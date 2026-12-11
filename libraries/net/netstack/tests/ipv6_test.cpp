@@ -3686,3 +3686,107 @@ TEST_CASE("netstack-ipv6: IPv4 and IPv6 connections share the 4-tuple index; clo
   }
   CHECK_EQ(delivered, count);
 }
+
+TEST_CASE("netstack-ipv6: TCP over IPv6 sends multi-segment frames a segmenting device "
+          "cuts, with valid checksums") {
+  stream6_fixture f(26);
+  fixed_buffer_pool<65536, 8> large;
+  auto& tx = *f.n.hosts[0];
+  tx.enable_offload(65536, large);
+  fixed_buffer_pool<2048, 64> wp, rp;
+  std::size_t got = 0;
+  REQUIRE(f.run(both(serve_bytes(tx.net, 7100, wp, 500'000),
+                     read_all6(f.n.hosts[1]->net, {tx.net.ipv6_link_local(), 7100}, rp, &got))));
+  CHECK_EQ(got, 500'000u);
+  CHECK(tx.net.stats().tso_frames > 0u);
+  CHECK_EQ(tx.nic->frames_segmented, tx.net.stats().tso_frames);
+  CHECK(tx.nic->largest_frame > 1514u);
+  CHECK(tx.nic->largest_piece <= 1514u);
+  CHECK_EQ(tx.nic->bad_frames, 0u);
+  // Every piece's checksum was good: nothing was dropped and sent again.
+  CHECK_EQ(f.n.hosts[1]->net.stats().bad_tcp, 0u);
+  CHECK_EQ(tx.net.stats().tcp_retransmissions, 0u);
+  CHECK_EQ(tx.net.stats().tcp_segments_refused, 0u);
+}
+
+namespace {
+// Sends 200 KB.
+task<void> send_200k(net::stack& st, buffer_pool& pool) {
+  auto l = st.tcp6_listen(7200);
+  VTR_ASSERT(l.has_value());
+  auto s = co_await l->accept();
+  VTR_ASSERT(s.has_value());
+  for (int i = 0; i < 200; ++i) {
+    auto b = pool.try_acquire();
+    VTR_ASSERT(!b.empty());
+    std::memset(b.append(1000).data(), 'q', 1000);
+    if (!(co_await io::write_all(*s, std::move(b))).status)
+      co_return;
+  }
+  s->close();
+}
+// Reads everything, but stops after 100 KB (setting *paused) until *resume: the sender's
+// window closes and its data waits.
+task<void> read_with_pause(net::stack& st, io::ipv6_endpoint to, buffer_pool& pool, network& n,
+                           std::size_t* got, bool* paused, bool* resume) {
+  auto s = co_await st.tcp6_connect(to);
+  VTR_ASSERT(s.has_value());
+  for (;;) {
+    if (*got >= 100'000 && !*resume) {
+      *paused = true;
+      while (!*resume)
+        co_await n.ex.sleep_for(milliseconds(1));
+    }
+    auto c = co_await s->read(pool.try_acquire());
+    if (!c.status || *c.status == 0)
+      break;
+    *got += *c.status;
+  }
+  s->close();
+}
+} // namespace
+
+TEST_CASE("netstack-ipv6: a frame for the device to cut never waits for neighbor "
+          "resolution") {
+  stream6_fixture f(27);
+  fixed_buffer_pool<65536, 8> large;
+  auto& tx = *f.n.hosts[0];
+  tx.enable_offload(65536, large);
+  raw_peer peer(f.n.seg);
+  f.n.ex.spawn(capture(peer));
+  fixed_buffer_pool<2048, 64> wp, rp;
+  std::size_t got = 0;
+  bool paused = false, resume = false;
+  struct evictor {
+    static task<void> run(stream6_fixture& f, raw_peer& peer, bool* paused, bool* resume,
+                          bool* evicted) {
+      while (!*paused)
+        co_await f.n.ex.sleep_for(milliseconds(10));
+      co_await f.n.ex.sleep_for(milliseconds(200)); // the first half acknowledged
+      // Solicitations from eight other addresses, each making a neighbor entry: the
+      // receiver's is evicted from the four-entry cache.
+      auto& h = *f.n.hosts[0];
+      for (std::uint16_t i = 1; i <= 8; ++i) {
+        const auto src = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0x77, i);
+        peer.send(icmp6_frame(h.port.mac(), src, h.net.ipv6_link_local(),
+                              ns_msg(h.net.ipv6_link_local(), true)));
+        co_await f.n.ex.sleep_for(milliseconds(1));
+      }
+      const auto rx = f.n.hosts[1]->net.ipv6_link_local();
+      for (const auto& e : h.net.ipv6_neighbors())
+        *evicted = *evicted && e.ip != rx;
+      *resume = true;
+    }
+  };
+  bool evicted = true;
+  REQUIRE(f.run(both(both(send_200k(tx.net, wp),
+                          read_with_pause(f.n.hosts[1]->net, {tx.net.ipv6_link_local(), 7200}, rp,
+                                          f.n, &got, &paused, &resume)),
+                     evictor::run(f, peer, &paused, &resume, &evicted))));
+  CHECK(evicted); // the precondition: the receiver had to be resolved again
+  CHECK_EQ(got, 200'000u);
+  CHECK(tx.net.stats().tso_frames > 0u);
+  CHECK_EQ(tx.net.stats().tcp_segments_refused, 0u);
+  peer.stop.request_cancel();
+  advance(f.n, milliseconds(1));
+}

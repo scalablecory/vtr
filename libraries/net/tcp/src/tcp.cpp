@@ -1683,7 +1683,7 @@ outgoing connection::make(std::uint8_t flags, seq s) noexcept {
   return o;
 }
 
-std::optional<outgoing> connection::next_output(time::instant now) noexcept {
+std::optional<outgoing> connection::next_output(time::instant now, std::uint32_t burst) noexcept {
 #if VTR_TCP_TIMESTAMPS
   ts_now_ = now;
 #endif
@@ -1832,7 +1832,20 @@ std::optional<outgoing> connection::next_output(time::instant now) noexcept {
       const std::uint32_t can = usable > in_flight ? usable - in_flight : 0;
       const auto avail = static_cast<std::uint32_t>(end - snd_nxt_);
       const std::uint32_t full = payload_max();
-      std::uint32_t n = std::min({avail, can, full});
+      // With a burst, several full-sized segments go as one output (the device cuts it);
+      // never one carrying URG or CWR, whose flags belong on one segment only.
+      std::uint32_t most = full;
+      if (burst > full && !(snd_urgent_ && snd_up_ > snd_nxt_)) {
+#if VTR_TCP_ECN
+        if (!(ecn_on_ && cwr_pending_))
+#endif
+          most = burst;
+      }
+      std::uint32_t n = std::min({avail, can, most});
+      // Cut short by the burst or a window: whole segments now, the rest as a single
+      // segment would go.
+      if (n > full && n < avail)
+        n = n / full * full;
       // Nagle and sender SWS avoidance (RFC 1122 4.2.3.4, RFC 9293 3.8.6.2.1): send a
       // full-sized segment; or, when nothing is outstanding (or Nagle is off, or the
       // application is closing), all remaining data or at least half the largest window
@@ -1891,6 +1904,7 @@ std::optional<outgoing> connection::next_output(time::instant now) noexcept {
                       snd_nxt_);
         o.payload_offset = static_cast<std::size_t>(snd_nxt_ - data_seq_);
         o.payload_length = n;
+        o.segment_size = n > full ? full : 0;
         if (snd_urgent_ && snd_up_ > snd_nxt_) {
           o.seg.flags |= flag::urg;
           o.seg.urgent = static_cast<std::uint16_t>(

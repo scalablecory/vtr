@@ -1304,7 +1304,7 @@ TEST_CASE("netstack-ipv4: a SYN flood evicts the oldest half-open connection") {
 namespace {
 struct capture_sink {
   std::vector<std::vector<std::byte>> frames;
-  static io::result<void> transmit(void* ctx, vtr::lease f) noexcept {
+  static io::result<void> transmit(void* ctx, vtr::lease f, std::uint32_t) noexcept {
     auto b = f.bytes();
     static_cast<capture_sink*>(ctx)->frames.emplace_back(b.begin(), b.end());
     return {};
@@ -1362,7 +1362,7 @@ namespace {
 struct holding_sink { // keeps the frames, so the transmit pool runs dry
   std::vector<vtr::lease> frames;
   int refuse_after = -1; // the device refuses frames past this many (-1: never)
-  static io::result<void> transmit(void* ctx, vtr::lease f) noexcept {
+  static io::result<void> transmit(void* ctx, vtr::lease f, std::uint32_t) noexcept {
     auto* s = static_cast<holding_sink*>(ctx);
     if (s->refuse_after >= 0 && static_cast<int>(s->frames.size()) >= s->refuse_after)
       return std::unexpected(io::error::no_buffer_space);

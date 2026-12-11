@@ -582,6 +582,10 @@ struct outgoing {
   segment seg;                    // ports are zero; the caller fills them
   std::size_t payload_offset = 0; // send ring offset of the first payload byte
   std::size_t payload_length = 0;
+  // With a burst (next_output's `burst`): the payload is several segments' worth, to be
+  // cut by the device (segmentation offload) into segments of `segment_size` bytes each,
+  // the last possibly shorter, every one with this header's options. 0: one segment.
+  std::uint32_t segment_size = 0;
 };
 
 struct connection_stats {
@@ -694,7 +698,13 @@ public:
   [[nodiscard]] time::instant next_deadline() const noexcept;
 
   // Produces the next segment to send now, or nullopt. Call repeatedly until nullopt.
-  std::optional<outgoing> next_output(time::instant now) noexcept;
+  // `burst`, when the caller's device segments TCP (TSO): the most payload bytes one
+  // output may carry; data (new, or resent after a timeout) then goes as up to that many
+  // bytes, a whole number of full-sized segments (outgoing::segment_size each) unless it
+  // is the last of what was written. The windows, Nagle and pacing count it as the
+  // segments it becomes. Segments with URG or CWR, and fast or RACK retransmissions, go
+  // one at a time. 0: one segment per output.
+  std::optional<outgoing> next_output(time::instant now, std::uint32_t burst = 0) noexcept;
   void copy_payload(const outgoing& o, std::span<std::byte> out) const noexcept;
   // The segment `o`, the last one next_output returned, never left the host (the device
   // refused it): the connection takes it back, so the next next_output produces it again
