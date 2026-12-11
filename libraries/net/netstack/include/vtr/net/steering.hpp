@@ -25,7 +25,11 @@
 //     first carries the ports, so every fragment goes to the core of the address pair's
 //     hash, where the datagram is reassembled. A UDP service listens on every core, so it
 //     gets the datagram; a socket only one core has (an ephemeral port) gets it only when
-//     that is the core. Fragmented TCP is dropped (counted): delivered to a core that does
+//     that is the core. Elsewhere it is lost, but not refused: a stack sends no port
+//     unreachable for an ephemeral port of another core's share (stack_config::flow_share,
+//     review P9D-4). A fixed port only one core holds (a client's, as DHCP's 68) gets only
+//     the datagrams the hash gives that core, and the others answer port unreachable:
+//     open such a port on every core, or use an ephemeral one. Fragmented TCP is dropped (counted): delivered to a core that does
 //     not own the connection, it would be answered with a reset. TCP peers do not fragment
 //     (path MTU discovery: Linux sets DF, IPv6 routers never fragment), and a peer that
 //     did would stall as behind a firewall that drops fragments, not lose the connection.
@@ -171,7 +175,9 @@ inline steer_result steer_ipv6(const flow_steering& s, const std::byte* ip, std:
   const std::byte* dst = ip + 24;
   auto nh = std::to_integer<std::uint8_t>(ip[6]);
   std::size_t off = 40;
-  for (int hops = 0; hops < 8; ++hops) {
+  // As many extension headers as the frame holds, as the stack's ip::v6::walk takes them
+  // (review P9D-3): each is at least 8 bytes, so the frame bounds the walk.
+  for (;;) {
     if (nh == 0 || nh == 43 || nh == 60) { // hop-by-hop, routing, destination options
       if (n < off + 8)
         return {};

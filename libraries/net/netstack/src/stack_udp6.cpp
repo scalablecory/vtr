@@ -59,6 +59,8 @@ void stack::on_udp6(vtr::lease& frame, const ip::v6::parsed& pk,
   udp_slot* sp = find_udp6(dport);
   if (!sp) {
     ++st.udp_no_port;
+    if (other_share(dport)) // another core's ephemeral port (flow steering): not unreachable
+      return;
     // RFC 4443 3.1: port unreachable, for unicast destinations only.
     send_icmp6_error(ip::icmp6::type::dest_unreachable, ip::icmp6::unreachable::port, 0, pk);
     return;

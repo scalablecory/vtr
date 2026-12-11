@@ -183,10 +183,18 @@ and `net::steered_receive_loop` (`device.hpp`) hands each frame its core does no
 a `forward` callable of the composition's, which copies it to the owner (the
 `multiqueue-http` example: a ring and a doorbell per core). A stack given
 `stack_config::flow_share` and `flow_shares` takes only ephemeral ports p with
-p % shares == share, so the replies to what it opens are steered back to it; both
-fields sit in the configuration's tail padding, and one share (the default) skips the
-check. Nothing in a stack is shared or atomic; `netstack_steering_test` runs four stacks
-on one address with every frame put on a random queue.
+p % shares == share, so the replies to what it opens are steered back to it, and one
+share (the default) skips the check. A share past the count is refused at construction
+(it left the stack no ephemeral port), and `steered_receive_loop` refuses steering split
+over a different number of cores than the stack's shares, or a `self` that is not its
+share (review P9D-7). A datagram for no socket on an ephemeral port of another share
+draws no port unreachable (counted in `udp_no_port`): the port may be open on that core,
+and a fragmented datagram, steered by its addresses, can reach a core that is not the
+port's (review P9D-4; RFC 1122 4.1.3.1's port unreachable is a SHOULD for a port with
+no listener, and the host has one). The classifier walks as many IPv6 extension headers
+as the stack does (it stopped after eight, review P9D-3). Nothing in a stack is shared or
+atomic; `netstack_steering_test` runs four stacks on one address with every frame put on
+a random queue.
 
 ## Routes and the interface MTU
 `next_hop(dst)`: the destination itself on the subnet (and for broadcast and multicast),

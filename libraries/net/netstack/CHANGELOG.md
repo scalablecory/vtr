@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Review fixes (2026-12-11, `plan/reviews/2026-12-11-p9-devices.md`): the steering
+  classifier walks every IPv6 extension header the stack would (P9D-3); a datagram for an
+  ephemeral port of another core's share draws no port unreachable (P9D-4); a
+  `flow_share` past `flow_shares` is refused, and so is a `steered_receive_loop` whose
+  steering disagrees with its stack's share (P9D-7); `stack::flow_share()` and
+  `flow_shares()`; a test of the reference segmenter's CWR, FIN and PSH placement
+  (P9D-10).
 - Flow steering for per-core stacks sharing one address: `vtr/net/steering.hpp`
   (`flow_steering`, `steer`, `flow_owner`, `fragment_owner`), `steered_receive_loop` and
   `steering_stats` in `device.hpp`, `stack_config::flow_share` and `flow_shares` (the

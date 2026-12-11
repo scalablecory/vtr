@@ -20,6 +20,8 @@ stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_poo
       rng_(random::derive(cfg.secret, purpose_rng)), reasm_(t.reasm), tcp_memory_(tcp_memory),
       path_mtus_(t.path_mtus), routes_(t.routes) {
   VTR_ASSERT(cfg.ttl != 0); // RFC 1122 3.2.1.7: MUST NOT send a datagram with TTL 0
+  // A share past the count would leave the stack no ephemeral port (review P9D-7).
+  VTR_ASSERT(cfg.flow_shares >= 1 && cfg.flow_share < cfg.flow_shares);
   VTR_ASSERT(std::has_single_bit(conn_index_.size()) || conn_index_.empty());
   VTR_ASSERT(conn_index_.size() >= 2 * conns_.size() && timer_heap_.size() == conns_.size() &&
              due_.size() == conns_.size());

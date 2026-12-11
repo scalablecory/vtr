@@ -667,6 +667,9 @@ public:
   void set_interface_mtu(std::uint16_t mtu) noexcept;
   [[nodiscard]] std::uint16_t interface_mtu() const noexcept { return caps_.mtu; }
   [[nodiscard]] io::mac_address mac() const noexcept { return cfg_.mac; }
+  // This stack's share of the ephemeral ports (stack_config::flow_share, flow_shares).
+  [[nodiscard]] std::uint8_t flow_share() const noexcept { return cfg_.flow_share; }
+  [[nodiscard]] std::uint8_t flow_shares() const noexcept { return cfg_.flow_shares; }
   // Accept and report membership of a multicast group (IGMPv2, RFC 2236): an unsolicited
   // report now and one repeat, delayed random responses to queries, suppression when
   // another member reports first.
@@ -1179,6 +1182,9 @@ private:
   // RFC 6056 algorithm 3: a keyed hash of the destination picks where the search starts, a
   // counter moves it on. `to` is any() for UDP binds without a peer.
   std::uint16_t ephemeral_port(io::ipv4_endpoint to) noexcept;
+  // An ephemeral port of another stack's share (flow_shares > 1): a socket there may hold
+  // it, so a datagram for it that reached this stack draws no port unreachable.
+  [[nodiscard]] bool other_share(std::uint16_t port) const noexcept;
   void service_timers(time::instant now) noexcept;
   void service_connections(time::instant now) noexcept; // due TCP timers
   void recompute_deadline() noexcept;                   // exact, by scanning every timer source
