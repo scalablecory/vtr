@@ -29,6 +29,22 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
     (void)n.phandle();
     n.each_child([](const dt::node&) { return true; });
+    // The driver-facing lookups (each walks the tree: the first nodes only, so a large
+    // input stays quick): translation through ranges, dma-ranges, interrupt and clock
+    // specifiers through phandles, clock rates through providers.
+    if (nodes <= 256) {
+      for (std::size_t i = 0; i < 2; ++i) {
+        (void)b->cpu_reg(n, i);
+        (void)n.dma_range(i);
+        if (const auto s = b->interrupt(n, i); s && s->count > 4)
+          __builtin_trap();
+        if (const auto s = b->clock(n, i); s && s->count > 4)
+          __builtin_trap();
+        (void)b->clock_rate(n, i);
+      }
+      (void)b->dma_address(n, 0x1000);
+      (void)b->parent(n);
+    }
     return nodes < 4096;
   });
   if (nodes > size) // every node is at least one token in the input
@@ -36,5 +52,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   (void)b->find_path("/chosen");
   (void)b->find_path("/cpus/cpu@0");
   (void)b->by_phandle(1);
+  (void)b->resolve("serial0:115200n8");
+  if (const auto chosen = b->find_path("/chosen"))
+    if (const auto p = chosen->find("stdout-path"))
+      if (const auto s = p->string())
+        (void)b->resolve(*s);
   return 0;
 }
