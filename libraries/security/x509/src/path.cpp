@@ -209,7 +209,8 @@ private:
   result<void> check_issuer(const certificate& issuer, bool anchor, bool& fatal) {
     const certificate& child = at(len_ - 1);
     if (issuer.version == 3) {
-      if (!issuer.has_basic_constraints || !issuer.is_ca || !issuer.basic_constraints_critical)
+      // basicConstraints present, critical, cA TRUE (both flags are false without it).
+      if (!issuer.is_ca || !issuer.basic_constraints_critical)
         return std::unexpected(error::not_a_ca);
       if (issuer.has_key_usage && (issuer.key_usage & key_usage::key_cert_sign) == 0)
         return std::unexpected(error::key_usage);

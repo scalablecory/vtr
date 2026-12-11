@@ -79,8 +79,13 @@ digitalSignature when keyUsage is present, the purpose when extKeyUsage is prese
 (anyExtendedKeyUsage alone is refused); no extKeyUsage is accepted (RFC 5280; CABF
 requires it of public CAs, but private PKIs omit it); a leaf with cA set is accepted
 (RFC 5280; `openssl req -x509` makes such self-signed certificates); a supported key.
-Every certificate that is not self-issued has an authorityKeyIdentifier (RFC 5280
-4.2.1.1's MUST, which limbo expects).
+Every certificate from the peer that is not self-issued has an authorityKeyIdentifier
+with a keyIdentifier (RFC 5280 4.2.1.1's MUST, which limbo expects); the anchor is
+trusted as configured (limbo's cve-2024-0567 case anchors at a cross-signed root
+without one). An anchor's serial number is not checked (Starfield Root G2, in service,
+has serial 0). `max_intermediates` counts logical intermediates: self-issued ones (a
+key rollover) do not count, as limbo's max-chain-depth cases expect. The keyUsage the
+leaf needs (digitalSignature, RFC 8446 4.4.2.2) is an option.
 
 **Name constraints.** dNSName (a subtree is the name and every name with more labels on
 its left; no leading-dot form), iPAddress (address and prefix mask; non-prefix masks are
@@ -114,5 +119,10 @@ SubjectPublicKeyInfo), compressed EC points, the public suffix list.
 ## Evidence
 - RFC 5280, RFC 9525, X.690 (2021), CA/Browser Forum Baseline Requirements 2.1, read
   2026-12-11.
-- x509-limbo commit 068418658109075319b041766881190bc9e0c813 (2026-12-08): results in
+- x509-limbo commit 068418658109075319b041766881190bc9e0c813 (2026-12-08): 475 of the
+  535 kept cases pass, none fail, 60 are skipped with their reasons (12 of them this
+  profile's decisions above: CA leaf (2), absent EKU, non-critical name constraints
+  applied, anyExtendedKeyUsage beside serverAuth, critical EKU, an anchor with EKU,
+  AKI with issuer and serial, an anchor's key identifiers not compared, a critical SAN
+  with a subject, no public suffix list, an anchor without AKI); details in
   `libraries/security/x509/README.md`.

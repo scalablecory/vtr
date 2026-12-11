@@ -46,7 +46,8 @@ Decided by Claude under the owner's delegation; decision 0046 has the alternativ
   trailing data. UTCTime (YY < 50 is 20YY) and GeneralizedTime as `...SSZ`, no fractions;
   GeneralizedTime is accepted for years before 2050 too.
 - **Certificates**: version 3 (version 1 only as a trust anchor); TBS and outer signature
-  algorithms equal; serials positive, at most 20 octets; issuer non-empty; a CA's subject
+  algorithms equal; serials positive, at most 20 octets (not checked for an anchor:
+  roots in service have zero serials); issuer non-empty; a CA's subject
   non-empty; an empty subject needs a critical subjectAltName. Processed extensions:
   basicConstraints, keyUsage, extKeyUsage, subjectAltName, nameConstraints, authority and
   subject key identifiers, authorityInfoAccess (structure). Other critical extensions and
@@ -65,7 +66,9 @@ Decided by Claude under the owner's delegation; decision 0046 has the alternativ
   anchor skips the extension checks. The leaf: validity, digitalSignature if keyUsage,
   the purpose if extKeyUsage (anyExtendedKeyUsage alone refused; no extKeyUsage
   accepted), a supported key, the reference identity; a CA certificate may be the leaf.
-  Non-self-issued certificates need an authorityKeyIdentifier.
+  Non-self-issued certificates from the peer need an authorityKeyIdentifier, which
+  must carry a keyIdentifier; an anchor is trusted as configured (x509-limbo's
+  cve-2024-0567 case anchors at a cross-signed root without one).
 - **Name constraints**: dNSName, iPAddress and directoryName (subject and SAN), permitted
   and excluded; non-critical ones applied too. A wildcard SAN is excluded if it could
   name an excluded host. The common name is never a DNS name. Other constraint types
@@ -80,7 +83,7 @@ Nothing allocates or blocks; there are no coroutines. A `certificate` holds view
 the DER it was parsed from (the caller keeps those bytes alive as long as the
 certificate, as `verify_chain`'s `peer_chain` and `anchors` must be for the call).
 `verify_chain` parses the peer's certificates into a `std::array<certificate,
-MaxPeerCerts>` on its stack (`sizeof(certificate)` is 352 bytes on x86-64; 2.8 KiB for
+MaxPeerCerts>` on its stack (`sizeof(certificate)` is 328 bytes on x86-64; 2.6 KiB for
 the default 8) and searches recursively, one frame per intermediate (at most
 `max_intermediates` + 1 deep). The verifier is called through a function pointer
 (one indirect call per signature); x509 does not copy or keep it.
@@ -93,7 +96,8 @@ the default 8) and searches recursively, one frame per intermediate (at most
   `too_many_subtrees`), never a truncation. The duplicate-extension check costs
   max_extensions^2 / 2 OID comparisons at most; a name-constraint check costs subtrees
   times names per pair of certificates.
-- `verify_options`: `max_intermediates` (6; `chain_too_long`), `max_signature_checks`
+- `verify_options`: `max_intermediates` (6 logical intermediates, self-issued ones not
+  counted; `chain_too_long`), `leaf_key_usage` (digitalSignature), `max_signature_checks`
   (32 per call, over every path tried; `search_budget`). Every recursion step costs a
   signature check, so the search does at most 32 steps, each scanning the anchors and
   the peer's certificates.
@@ -147,13 +151,27 @@ the subject common name as a host name; BER, high tag numbers, version 2 certifi
   self-issued certificates, v1 anchors, unsupported algorithms, a self-signed trusted
   leaf, unparsable intermediates, the three search bounds, the identity, a name
   constraints matrix (24 pairs) and constraints over intermediates.
-- `x509_limbo_test`: the x509-limbo suite (pinned below), RESULTS.
+- `x509_limbo_test`: the x509-limbo suite (github.com/C2SP/x509-limbo at commit
+  068418658109075319b041766881190bc9e0c813, 2026-12-08), trimmed by
+  `tools/x509-certs/limbo.py` to every case but the BetterTLS name-constraint suite, of
+  which one case in 32 is kept (300 of 9,572): 535 cases, of which 475 pass, 0 fail and
+  60 are skipped, each with its reason printed per case id in the test log: revocation
+  (22), client validation with email identities (10), the subject common name not read
+  (9, CABF 7.1.4.3), ML-DSA (6), certificate policies (1), and 12 where this profile
+  decides otherwise (decision 0046; four of them are one side of a pair limbo marks as
+  conflicting). A case without a validation time is checked at the suite's commit date.
 - `x509_parse_fuzz`, `x509_path_fuzz`: seed corpora of real certificates and chains
   (`tools/x509-certs/corpus.py`).
 - OpenSSL in tests only (decision 0045): `tests/support.hpp` declares the OpenSSL 3
   functions it calls, so the test links libcrypto without its headers; without the
   library the signature cases are skips.
-- Mutations: MUTATIONS.
+- Mutations (`tools/mutate.py`, 2026-12-11): 114 mutations, one per rule (each DER
+  check, each profile rule, each path check, the host-name and constraint matching,
+  the search order and bounds), all killed by a named test. One more survived because
+  it was equivalent (a redundant basicConstraints-present check, since removed); eight
+  first attempts did not compile or missed and were replaced, and the tests that let
+  three survive were strengthened (wrong-length IP constraint, mixed-case constraint,
+  a self-issued intermediate under `max_intermediates`).
 
 ## Benchmarks
 

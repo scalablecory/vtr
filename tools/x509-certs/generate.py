@@ -516,7 +516,8 @@ def build():
     def nc_ca(constraint):
         return cert(N_NC, N_ROOT, K_ICA, K_ROOT, ca_exts(K_ICA, K_ROOT) + [constraint])
     c['nc_dns_permitted'] = nc_ca(nc(permitted=[('dns', 'example.com')]))
-    c['nc_dns_excluded'] = nc_ca(nc(excluded=[('dns', 'bad.example.com')]))
+    # Mixed case in the constraint and in the names: the comparison ignores case.
+    c['nc_dns_excluded'] = nc_ca(nc(excluded=[('dns', 'BAD.Example.com')]))
     c['nc_dns_noncritical'] = nc_ca(nc(permitted=[('dns', 'example.com')], critical=False))
     c['nc_ip_permitted'] = nc_ca(nc(permitted=[('ip', ip4('192.0.2.0') + ip4('255.255.255.0')),
                                                ('ip', ip6('2001:db8::') + ip6('ffff:ffff::'))]))
@@ -526,7 +527,8 @@ def build():
     c['nc_leading_period'] = nc_ca(nc(permitted=[('dns', '.example.com')]))
     c['nc_wildcard'] = nc_ca(nc(permitted=[('dns', '*.example.com')]))
     c['nc_bad_mask'] = nc_ca(nc(permitted=[('ip', ip4('192.0.2.0') + ip4('255.0.255.0'))]))
-    c['nc_ip_wrong_length'] = nc_ca(nc(permitted=[('ip', ip4('192.0.2.0'))]))
+    # Four octets whose second half would be a valid mask: only the length is wrong.
+    c['nc_ip_wrong_length'] = nc_ca(nc(permitted=[('ip', ip4('192.0.255.0'))]))
     c['nc_empty_permitted'] = nc_ca(ext('2.5.29.30', seq(ctx(0, b''))))
     c['nc_neither'] = nc_ca(ext('2.5.29.30', seq()))
     c['nc_with_minimum'] = nc_ca(ext('2.5.29.30', seq(ctx(0, seq(general_name('dns', 'example.com'),

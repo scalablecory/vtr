@@ -303,6 +303,13 @@ TEST_CASE("path: max_intermediates bounds the path") {
   o.max_intermediates = 0;
   CHECK_EQ(run({"leaf", "ica"}, {"root"}, "example.com", now, o), "chain_too_long");
   CHECK_EQ(run({"leaf_under_root"}, {"root"}, "example.com", now, o), "ok");
+  // A self-issued intermediate (a key rollover) is not a logical intermediate.
+  // (With every signature accepted, leaf3 -> anchor also verifies: the path taken shows
+  // the self-issued certificate was allowed.)
+  accept_all v;
+  auto r = run_with(v, {"leaf3", "ica_self_issued"}, {"ica_pathlen0"}, "example.com", now, o);
+  CHECK_EQ(r.what, "ok");
+  CHECK_EQ(r.path.length, 2u);
 }
 
 TEST_CASE("path: the signature budget ends a search through a loop") {
