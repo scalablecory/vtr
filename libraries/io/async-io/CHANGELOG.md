@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `vtr/io/testing/socket_source_contract.hpp`: the contract of a source of fresh datagram
+  sockets (review P9R-8): two at once on distinct ports, each reachable; successive ports
+  with no stride.
 - `segmenting_packet_device` and `packet_capabilities::tso_max_frame` (TCP segmentation
   offload).
 - `ipv6_address` and `ipv6_endpoint` (an `io::endpoint`, decision 0026; IPv4 held mapped

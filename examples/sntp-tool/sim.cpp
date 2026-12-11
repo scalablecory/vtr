@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <vector>
+#include <vtr/net/host_adapters.hpp>
 #include <vtr/ntp/ntp.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -89,7 +90,135 @@ std::vector<sntp_app::query_result> run(twin& t, int count, int step_after = -1,
 
 double seconds(ntp::duration d) { return d.seconds_double(); }
 
+// --- by name (review P9R-13): the resolver in the composition ---------------------------------
+
+// A DNS server: A queries for `name` get `address` with `ttl`, anything else NXDOMAIN.
+struct dns_script {
+  const char* name;
+  io::ipv4_address address;
+  std::uint32_t ttl;
+  unsigned queries = 0;
+};
+task<void> dns_server(net::stack& st, dns_script& sc, io::cancel_token stop) {
+  auto sock = st.udp_bind(dns::server_port);
+  VTR_ASSERT(sock.has_value());
+  fixed_buffer_pool<2048, 4> pool;
+  dns::name want;
+  VTR_ASSERT(want.assign(sc.name));
+  while (!stop.requested()) {
+    auto c = co_await sock->receive_from(pool.try_acquire(), stop);
+    if (!c.status)
+      break;
+    dns::reader r(c.buffer.bytes());
+    const auto h = r.read_header();
+    dns::reader::question q;
+    if (!h || !r.read_question(q))
+      continue;
+    ++sc.queries;
+    const bool hit = equal(q.qname, want) && q.type == dns::type_a;
+    auto l = pool.try_acquire();
+    dns::writer w(l.spare());
+    w.write_header(
+        {h->id,
+         static_cast<std::uint16_t>(dns::flag_qr | dns::flag_rd | dns::flag_ra | (hit ? 0 : 3)), 1,
+         static_cast<std::uint16_t>(hit ? 1 : 0), 0, 0});
+    w.write_question(q.qname, q.type, dns::class_in);
+    if (hit) {
+      std::byte a[4];
+      store_be32(a, sc.address.value);
+      w.write_record(q.qname, dns::type_a, dns::class_in, sc.ttl, a);
+    }
+    l.commit(static_cast<std::uint32_t>(w.size()));
+    (void)co_await sock->send_to(std::move(l), c.status->source);
+  }
+}
+
+// Host 3 serves DNS, host 4 a second NTP server 2.5 s ahead; the client polls "time.test"
+// until `samples` samples.
+sntp_app::named_outcome run_named(twin& t, dns_script& sc, unsigned samples) {
+  auto& dns_host = t.n.add_host(3);
+  auto& second = t.n.add_host(4);
+  auto ss = t.server_host.net.udp_bind(ntp::port);
+  auto s4 = second.net.udp_bind(ntp::port);
+  auto cs = t.client_host.net.udp_bind(client_port);
+  REQUIRE(ss.has_value());
+  REQUIRE(s4.has_value());
+  REQUIRE(cs.has_value());
+  sim_clock c4{&t.n.w, ntp::duration::ratio(5, 2)};
+  fixed_buffer_pool<2048, 16> pool4;
+  ntp::server_stats stats4;
+  t.n.ex.spawn(sntp_app::serve(*ss, t.n.ex, t.server_clock, leaps, t.server_pool, random::key{1, 2},
+                               t.stop.token(), &t.sstats));
+  t.n.ex.spawn(
+      sntp_app::serve(*s4, t.n.ex, c4, leaps, pool4, random::key{1, 4}, t.stop.token(), &stats4));
+  t.n.ex.spawn(dns_server(dns_host.net, sc, t.stop.token()));
+  net::udp_socket_source sockets{&t.client_host.net};
+  sntp_app::named_outcome out;
+  REQUIRE(t.n.run(sntp_app::poll_named(sockets, *cs, t.n.ex, t.client_clock, leaps, t.client_pool,
+                                       random::key{3, 9}, random::key{4, 9},
+                                       {net::testing::addr(3), dns::server_port}, sc.name,
+                                       ntp::port, samples, {}, &out),
+                  time::seconds(3600)));
+  t.stop.request_cancel();
+  REQUIRE(t.n.run_until([&] { return t.n.ex.stats().live_tasks == 0; }, time::seconds(60)));
+  return out;
+}
+
 } // namespace
+
+TEST_CASE("sntp-sim: the client polls a server given by name, resolved by the DNS resolver over "
+          "the native stack") {
+  twin t(7);
+  dns_script sc{"time.test", net::testing::addr(1), 300};
+  const auto out = run_named(t, sc, 2);
+  CHECK_EQ(out.samples, 2u);
+  CHECK(out.ended == ntp::query_error::canceled); // ended by having its samples
+  std::printf("offset %.9f delay %.9f lookups %llu\n", seconds(out.last.offset),
+              seconds(out.last.delay), static_cast<unsigned long long>(out.stats.lookups));
+  CHECK(std::fabs(seconds(out.last.offset) - 1.5) < 1e-6);
+  CHECK_EQ(out.stats.lookups, 1u); // the TTL (300 s) outlasts the two polls
+  CHECK_EQ(sc.queries, 1u);
+  CHECK_EQ(out.dns.answers, 1u);
+}
+
+TEST_CASE("sntp-sim: a name resolved again after its TTL is followed to a new address") {
+  twin t(8);
+  dns_script sc{"time.test", net::testing::addr(1), 20};
+  // After the first answer the name moves to host 4 (2.5 s ahead); polls are 15 s apart,
+  // so the third poll (30 s) comes after the TTL and asks again.
+  struct mover {
+    static task<void> run(twin& t, dns_script& sc) {
+      while (sc.queries == 0)
+        (void)co_await t.n.ex.sleep_for(time::milliseconds(10));
+      sc.address = net::testing::addr(4);
+    }
+  };
+  t.n.ex.spawn(mover::run(t, sc));
+  const auto out = run_named(t, sc, 3);
+  REQUIRE(out.samples == 3u);
+  CHECK(out.stats.lookups >= 2u);
+  CHECK(sc.queries >= 2u);
+  CHECK(std::fabs(seconds(out.last.offset) - 2.5) < 1e-3);
+}
+
+TEST_CASE("sntp-sim: polling by name under link faults: every answer within half its delay") {
+  for (std::uint64_t seed = 1; seed <= 3; ++seed) {
+    sim::link_config link;
+    link.loss = 0.2;
+    link.duplicate = 0.05;
+    link.jitter = time::microseconds(500);
+    twin t(200 + seed, link);
+    dns_script sc{"time.test", net::testing::addr(1), 20};
+    const auto out = run_named(t, sc, 3);
+    std::printf("seed %llu: samples %u lookups %llu failures %llu dns timeouts %llu\n",
+                static_cast<unsigned long long>(seed), out.samples,
+                static_cast<unsigned long long>(out.stats.lookups),
+                static_cast<unsigned long long>(out.stats.lookup_failures),
+                static_cast<unsigned long long>(out.dns.timeouts));
+    CHECK_EQ(out.samples, 3u);
+    CHECK(std::fabs(seconds(out.last.offset) - 1.5) <= seconds(out.last.delay) / 2 + 1e-9);
+  }
+}
 
 // The first query waits for ARP before its request leaves (20 us each way for the
 // exchange), so its outbound path is 40 us longer: offset +20 us, delay 80 us. The second

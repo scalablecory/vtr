@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `parse_response_trailers_unfolding`: trailers parsed in a buffer the caller owns with
+  each obs-fold replaced by SP (RFC 9112 5.2); the client uses it on its trailer buffer,
+  so a folded trailer field is unfolded instead of refused (review P9A-6).
+  `http_response_fuzz` covers it and checks no CR or LF is left in a value.
+
 - `response_parser::feed_unfolding`: the same parse in a buffer the caller owns, with each
   obs-fold replaced in place by SP before the value is interpreted (RFC 9112 5.2); the
   client uses it, so a folded response field is unfolded instead of refused.

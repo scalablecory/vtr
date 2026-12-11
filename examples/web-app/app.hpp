@@ -266,7 +266,8 @@ struct app {
     http_service.instance = env->hostname();
     http_service.port = env->http_listener().local_endpoint().port();
     if (!responder.set_services(std::span<const mdns::service>(&http_service, 1)))
-      vtr::panic("web-app: the HTTP service cannot be advertised (hostname over 63 bytes)");
+      vtr::panic("web-app: the HTTP service cannot be advertised (hostname over 63 bytes, "
+                 "or its records do not fit a pool buffer)");
     co_await responder.run(stop);
   }
   task<void> run_http(io::cancel_token stop) {

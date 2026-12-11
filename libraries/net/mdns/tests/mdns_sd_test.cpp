@@ -124,27 +124,29 @@ struct out_rec {
   std::uint16_t type;
   std::uint32_t ttl;
   std::vector<std::byte> rdata;
+  std::uint16_t rclass = dns::class_in;
 };
 struct crafted {
   std::uint16_t id = 0;
   bool response = false;
   std::vector<dns::reader::question> questions = {};
   std::vector<out_rec> answers = {}, authority = {};
+  std::uint16_t flags = 0; // more header flags (TC)
 };
 task<void> send_task(net::udp_socket& s, crafted m, io::ipv4_endpoint to, bool* done) {
   fixed_buffer_pool<2048, 2> p;
   auto l = p.try_acquire();
   dns::writer w(l.spare());
-  w.write_header({m.id, static_cast<std::uint16_t>(m.response ? dns::flag_qr | dns::flag_aa : 0),
-                  static_cast<std::uint16_t>(m.questions.size()),
-                  static_cast<std::uint16_t>(m.answers.size()),
-                  static_cast<std::uint16_t>(m.authority.size()), 0});
+  w.write_header(
+      {m.id, static_cast<std::uint16_t>((m.response ? dns::flag_qr | dns::flag_aa : 0) | m.flags),
+       static_cast<std::uint16_t>(m.questions.size()), static_cast<std::uint16_t>(m.answers.size()),
+       static_cast<std::uint16_t>(m.authority.size()), 0});
   for (const auto& q : m.questions)
     w.write_question(q.qname, q.type, q.qclass);
   for (const auto& a : m.answers)
-    w.write_record(a.name, a.type, dns::class_in, a.ttl, a.rdata);
+    w.write_record(a.name, a.type, a.rclass, a.ttl, a.rdata);
   for (const auto& a : m.authority)
-    w.write_record(a.name, a.type, dns::class_in, a.ttl, a.rdata);
+    w.write_record(a.name, a.type, a.rclass, a.ttl, a.rdata);
   l.commit(static_cast<std::uint32_t>(w.size()));
   (void)co_await s.send_to(std::move(l), to);
   *done = true;
@@ -647,4 +649,268 @@ TEST_CASE("mdns-sd: an instance label may hold dots; it is one label") {
   REQUIRE(ptr != nullptr);
   CHECK(ptr->rdata == bytes_of(instance("Living.room", "_http._tcp.local")));
   CHECK(ptr->rdata[0] == std::byte{11});
+}
+
+// --- review P9A (2026-12-11) ---------------------------------------------------------------------
+namespace {
+// A third host on the segment with its own 5353 listener.
+listener& third_host(lab& t, std::optional<listener>& slot) {
+  auto& h3 = t.n.add_host(3);
+  REQUIRE(h3.net.join_group(mdns::group));
+  auto s3 = h3.net.udp_bind(mdns::port);
+  REQUIRE(s3.has_value());
+  slot.emplace();
+  slot->sock = std::move(*s3);
+  t.n.ex.spawn(listen(t.n, *slot, t.stop.token()));
+  return *slot;
+}
+std::size_t responses_in(const listener& l, std::size_t from) {
+  std::size_t n = 0;
+  for (std::size_t i = from; i < l.got.size(); ++i)
+    n += l.got[i].h.is_response() && l.got[i].from.address() == addr(1);
+  return n;
+}
+} // namespace
+
+TEST_CASE("mdns-sd: two QU browses from two hosts in one deferral window both get the answer "
+          "(RFC 6762 5.4, 6)") {
+  lab t;
+  REQUIRE(t.serving());
+  t.advance(seconds(2));
+  std::optional<listener> slot;
+  listener& q3 = third_host(t, slot);
+  t.advance(milliseconds(50));
+  const std::size_t mark2 = t.q.got.size(), mark3 = q3.got.size();
+  const dns::reader::question qu{named("_http._tcp.local"), dns::type_ptr,
+                                 static_cast<std::uint16_t>(dns::class_in | 0x8000)};
+  t.send({.questions = {qu}});
+  bool done = false;
+  t.n.ex.spawn(send_task(q3.sock, {.questions = {qu}}, {mdns::group, mdns::port}, &done));
+  REQUIRE(t.n.run_until([&] { return done; }, seconds(5)));
+  t.advance(milliseconds(400));
+  CHECK(responses_in(t.q, mark2) >= 1u);
+  CHECK(responses_in(q3, mark3) >= 1u);
+  t.stop.request_cancel();
+  t.advance(milliseconds(10));
+}
+
+TEST_CASE("mdns-sd: known answers from another host do not take records out of a truncated "
+          "query's planned answer (RFC 6762 7.2)") {
+  lab t;
+  REQUIRE(t.serving());
+  t.advance(seconds(2));
+  std::optional<listener> slot;
+  listener& q3 = third_host(t, slot);
+  t.advance(milliseconds(50));
+  const std::size_t mark = t.q.got.size();
+  // Host 2's browse, truncated: its answer waits 400-500 ms for more known answers.
+  t.send({.questions = {question("_http._tcp.local", dns::type_ptr)}, .flags = 0x0200 /* TC */});
+  // Host 3 sends a continuation-shaped packet naming our PTR as known.
+  bool done = false;
+  t.n.ex.spawn(send_task(
+      q3.sock, {.answers = {{named("_http._tcp.local"), dns::type_ptr, 4500, bytes_of(web)}}},
+      {mdns::group, mdns::port}, &done));
+  REQUIRE(t.n.run_until([&] { return done; }, seconds(5)));
+  t.advance(milliseconds(600));
+  const auto rs = t.responses(mark);
+  REQUIRE(rs.size() == 1u);
+  CHECK(rs[0].find(named("_http._tcp.local"), dns::type_ptr, 1) != nullptr);
+  t.stop.request_cancel();
+  t.advance(milliseconds(10));
+}
+
+TEST_CASE("mdns-sd: once two queriers' answers merge, one querier's known answers no longer take "
+          "records out of it (RFC 6762 7.2)") {
+  lab t;
+  REQUIRE(t.serving());
+  t.advance(seconds(2));
+  std::optional<listener> slot;
+  listener& q3 = third_host(t, slot);
+  t.advance(milliseconds(50));
+  const std::size_t mark3 = q3.got.size();
+  // Host 2's truncated browse, then host 3's browse merging into its answer.
+  t.send({.questions = {question("_http._tcp.local", dns::type_ptr)}, .flags = 0x0200 /* TC */});
+  bool done = false;
+  t.n.ex.spawn(send_task(q3.sock, {.questions = {question("_http._tcp.local", dns::type_ptr)}},
+                         {mdns::group, mdns::port}, &done));
+  REQUIRE(t.n.run_until([&] { return done; }, seconds(5)));
+  // Host 2's continuation: it knows the PTR; host 3 does not.
+  t.send({.answers = {{named("_http._tcp.local"), dns::type_ptr, 4500, bytes_of(web)}}});
+  t.advance(milliseconds(600));
+  std::size_t with_ptr = 0;
+  for (std::size_t i = mark3; i < q3.got.size(); ++i)
+    with_ptr += q3.got[i].h.is_response() && q3.got[i].from.address() == addr(1) &&
+                q3.got[i].find(named("_http._tcp.local"), dns::type_ptr, 1) != nullptr;
+  CHECK_EQ(with_ptr, 1u);
+  t.stop.request_cancel();
+  t.advance(milliseconds(10));
+}
+
+TEST_CASE("mdns-sd: a probe for an instance name is answered inside the one-second limit") {
+  lab t;
+  REQUIRE(t.serving());
+  t.advance(seconds(2));
+  auto rs = t.ask({.questions = {question(web, dns::type_srv)}}); // the SRV multicast now
+  REQUIRE(rs.size() == 1u);
+  t.advance(milliseconds(300));
+  rs = t.ask({.questions = {question(web, dns::type_any)},
+              .authority = {{web, dns::type_srv, 120, srv(8080, "other.local")}}},
+             milliseconds(10));
+  REQUIRE(rs.size() == 1u);
+  CHECK(rs[0].find(web, dns::type_srv, 1) != nullptr);
+}
+
+TEST_CASE("mdns-sd: probe answers are at least 250 ms apart (RFC 6762 6)") {
+  lab t;
+  REQUIRE(t.serving());
+  t.advance(seconds(2));
+  const std::size_t mark = t.q.got.size();
+  for (int i = 0; i < 10; ++i) {
+    t.send({.questions = {question("box.local", dns::type_any)},
+            .authority = {{named("box.local"), dns::type_a, 120, bytes_of(addr(7))}}});
+    t.advance(milliseconds(10));
+  }
+  t.advance(milliseconds(100));
+  CHECK_EQ(t.responses(mark).size(), 1u); // the first, at once
+  // The next probe 250 ms after the answer is answered.
+  t.advance(milliseconds(100));
+  const std::size_t mark2 = t.q.got.size();
+  t.send({.questions = {question("box.local", dns::type_any)},
+          .authority = {{named("box.local"), dns::type_a, 120, bytes_of(addr(7))}}});
+  t.advance(milliseconds(5));
+  CHECK_EQ(t.responses(mark2).size(), 1u);
+}
+
+TEST_CASE("mdns-sd: a query whose authority section names none of the names it asks about is "
+          "no probe: a browse with one is still deferred and limited to once a second") {
+  lab t;
+  REQUIRE(t.serving());
+  t.advance(seconds(2));
+  const crafted browse{.questions = {question("_http._tcp.local", dns::type_ptr)},
+                       .authority = {{named("junk.local"), dns::type_a, 120, bytes_of(addr(7))}}};
+  auto rs = t.ask(browse);
+  REQUIRE(rs.size() == 1u);
+  CHECK(rs[0].at - t.sent_at >= milliseconds(20));
+  rs = t.ask(browse);
+  CHECK(rs.empty());
+  // Nor is a query for our host name whose authority section names another host.
+  const crafted other{.questions = {question("box.local", dns::type_any)},
+                      .authority = {{named("other.local"), dns::type_a, 120, bytes_of(addr(7))}}};
+  rs = t.ask(other, milliseconds(10));
+  CHECK_EQ(rs.size(), 1u);
+  rs = t.ask(other, milliseconds(10)); // within a second of the last: limited
+  CHECK(rs.empty());
+}
+
+TEST_CASE("mdns-sd: a browse planned while announcing is answered") {
+  lab t;
+  REQUIRE(t.n.run_until([&] { return t.r->current() == mdns::state::announcing; }, seconds(20)));
+  t.advance(milliseconds(10)); // the first announcement is out; the next is a second later
+  const std::size_t mark = t.q.got.size();
+  const dns::reader::question qu{named("_http._tcp.local"), dns::type_ptr,
+                                 static_cast<std::uint16_t>(dns::class_in | 0x8000)};
+  t.send({.questions = {qu}});
+  t.advance(milliseconds(150));
+  REQUIRE(t.r->current() == mdns::state::announcing);
+  const auto rs = t.responses(mark);
+  REQUIRE(rs.size() == 1u);
+  CHECK(rs[0].find(named("_http._tcp.local"), dns::type_ptr, 1) != nullptr);
+}
+
+namespace {
+// TXT data of 300 bytes (two strings), its last byte `last`.
+std::vector<std::byte> long_txt(char last) {
+  std::vector<std::byte> b;
+  b.push_back(std::byte{199});
+  b.insert(b.end(), 199, std::byte{'a'});
+  b.push_back(std::byte{99});
+  b.insert(b.end(), 99, std::byte{'a'});
+  b.back() = static_cast<std::byte>(last);
+  return b;
+}
+} // namespace
+
+TEST_CASE("mdns-sd: the instance tie-break compares TXT data of any length (RFC 6762 8.2)") {
+  const std::vector<std::byte> own = long_txt('m');
+  for (const char last : {'z', 'b'}) {
+    lab t({{"Web", "_http._tcp", 80, own}});
+    REQUIRE(t.ok);
+    REQUIRE(t.n.run_until([&] { return t.r->stats().probes >= 1; }, seconds(5)));
+    t.send({.questions = {question(web, dns::type_any)},
+            .authority = {{web, dns::type_txt, 4500, long_txt(last)},
+                          {web, dns::type_srv, 120, srv(80, "box.local")}}});
+    t.advance(milliseconds(20));
+    CHECK_EQ(t.r->stats().tiebreaks_lost, (last == 'z' ? 1u : 0u));
+  }
+}
+
+TEST_CASE("mdns-sd: a record of our name in another class, or an address of the wrong size, is "
+          "no conflict (RFC 6762 9)") {
+  lab t;
+  REQUIRE(t.serving());
+  t.send({.response = true,
+          .answers = {
+              {named("box.local"), dns::type_a, 120, bytes_of(addr(9)), 3 /* CH */},
+              {named("box.local"), dns::type_a, 120, {std::byte{10}, std::byte{0}, std::byte{0}}},
+              {web, dns::type_srv, 120, srv(81, "box.local"), 3}}});
+  t.advance(milliseconds(50));
+  CHECK_EQ(t.r->stats().conflicts, 0u);
+  // The same records in class IN (the cache-flush bit set) are.
+  t.send({.response = true,
+          .answers = {{named("box.local"), dns::type_a, 120, bytes_of(addr(9)),
+                       static_cast<std::uint16_t>(dns::class_in | 0x8000)}}});
+  t.advance(milliseconds(50));
+  CHECK_EQ(t.r->stats().conflicts, 1u);
+}
+
+TEST_CASE("mdns-sd: an SRV with our port and target but another priority or weight is other "
+          "data") {
+  for (const std::size_t at : {std::size_t{0}, std::size_t{2}}) {
+    lab t;
+    REQUIRE(t.serving());
+    auto other = srv(80, "box.local");
+    other[at + 1] = std::byte{1}; // priority 1, or weight 1
+    t.send({.response = true, .answers = {{web, dns::type_srv, 120, other}}});
+    t.advance(milliseconds(50));
+    CHECK_EQ(t.r->stats().conflicts, 1u);
+  }
+}
+
+TEST_CASE("mdns-sd: a known TXT suppresses only with at least half its own TTL (4500 s)") {
+  lab t;
+  REQUIRE(t.serving());
+  t.advance(seconds(2));
+  const std::vector<std::byte> txt(std::begin(web_txt), std::end(web_txt));
+  auto rs = t.ask(
+      {.questions = {question(web, dns::type_txt)}, .answers = {{web, dns::type_txt, 2000, txt}}});
+  REQUIRE(rs.size() == 1u); // 2000 s is under half of 4500
+  CHECK(rs[0].find(web, dns::type_txt, 1) != nullptr);
+  t.advance(seconds(2));
+  rs = t.ask(
+      {.questions = {question(web, dns::type_txt)}, .answers = {{web, dns::type_txt, 2300, txt}}});
+  CHECK(rs.empty());
+}
+
+TEST_CASE("mdns-sd: a renamed instance label stays within 63 bytes and does not split a UTF-8 "
+          "character (RFC 6763 4.1.1)") {
+  struct round {
+    std::string label;
+    std::string renamed;
+  };
+  const std::string a58(58, 'a');
+  const std::vector<round> rounds = {
+      {std::string(63, 'a'), std::string(59, 'a') + " (2)"},
+      // 58 bytes, then é (C3 A9) at 58-59, then "bc": a cut at 59 would split é.
+      {a58 + "\xc3\xa9" + "bc", a58 + " (2)"},
+  };
+  for (const auto& rd : rounds) {
+    lab t({{rd.label.c_str(), "_http._tcp", 80, web_txt}});
+    REQUIRE(t.ok);
+    REQUIRE(t.n.run_until([&] { return t.r->stats().probes >= 1; }, seconds(5)));
+    t.send({.response = true,
+            .answers = {{instance(rd.label.c_str(), "_http._tcp.local"), dns::type_srv, 120,
+                         srv(81, "other.local")}}});
+    REQUIRE(t.serving());
+    CHECK(std::string(t.r->instance_name(0)) == rd.renamed);
+  }
 }

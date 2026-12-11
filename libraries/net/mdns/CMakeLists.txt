@@ -15,5 +15,8 @@ vtr_test(NAME mdns_sd_test SOURCES tests/mdns_sd_test.cpp DEPS mdns netstack exe
 if(TARGET mdns_sd_test)
   target_include_directories(mdns_sd_test PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests)
 endif()
+# The responder's message handling (review P9A-13): run() over a socket stub fed the input.
+vtr_fuzz(NAME mdns_responder_fuzz SOURCES fuzz/responder_fuzz.cpp DEPS mdns
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME mdns_bench SOURCES benchmarks/mdns_bench.cpp DEPS mdns)
 vtr_example(NAME mdns_example SOURCES examples/mdns_example.cpp DEPS mdns RUN FOOTPRINT mdns)

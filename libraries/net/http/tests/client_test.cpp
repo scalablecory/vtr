@@ -731,6 +731,33 @@ TEST_CASE("http client: a folded field in a response is unfolded, not refused") 
   CHECK_EQ(s.body, std::string("ok"));
 }
 
+TEST_CASE("http client: a folded trailer field in a response is unfolded, not refused (RFC 9112 "
+          "5.2)") {
+  // Review P9A-6: the head was unfolded, a chunked response's trailer section was refused.
+  auto s = run_script("GET", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+                             "2\r\nok\r\n0\r\nX-T: a\r\n b\r\n\r\n");
+  CHECK(!s.receive_failed);
+  CHECK(!s.read_failed);
+  CHECK(s.ok);
+  CHECK_EQ(s.body, std::string("ok"));
+}
+
+TEST_CASE("http response parser: unfolding trailers joins a continuation to its field and "
+          "still refuses a fold before the first field") {
+  http::limits lim;
+  http::response_head h;
+  http::parse_error err;
+  std::string folded = "X-T: a\r\n b\r\nY: c\r\n\r\n";
+  REQUIRE(http::parse_response_trailers_unfolding(folded, lim, h, err));
+  REQUIRE(h.trailer_count == 2u);
+  CHECK(h.fields[0].name == "X-T");
+  CHECK(h.fields[0].value == "a   b");
+  CHECK(h.fields[1].value == "c");
+  std::string leading = " X: a\r\n\r\n";
+  http::response_head h2;
+  CHECK(!http::parse_response_trailers_unfolding(leading, lim, h2, err));
+}
+
 TEST_CASE("http response parser: a status above 599 is read as a 5xx (RFC 9110 15)") {
   // Phase 7 review: 600 to 999 were taken as is, so a caller testing "< 600" or a class
   // switch saw a code no class covers.

@@ -1,10 +1,10 @@
 # SNTP query and serve on io_uring (phase 7), and its interoperability test against chrony
 # in a network namespace (both directions).
-vtr_example(NAME sntp_tool SOURCES sntp_tool.cpp DEPS ntp uring executor random-linux)
+vtr_example(NAME sntp_tool SOURCES sntp_tool.cpp DEPS ntp dns uring executor random-linux)
 # The simulated twin (C-I1): the same query and server (sntp_app.hpp) on two native-stack
 # hosts in the simulator, fixed seeds, asymmetric paths, a stepped clock, link faults.
 vtr_test(NAME sntp_sim SOURCES sim.cpp LABELS "sim"
-  DEPS ntp netstack simulation executor pools random)
+  DEPS ntp dns netstack simulation executor pools random)
 if(TARGET sntp_sim)
   target_include_directories(sntp_sim PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests)
 endif()

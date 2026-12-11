@@ -76,9 +76,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t in_s
     }
     if (done) {
       vtr::http::parse_error err;
-      if (vtr::http::parse_response_trailers(trailers, lim, h, err)) {
+      // The client unfolds them in place when it unfolds the head.
+      const bool ok = unfolding
+                          ? vtr::http::parse_response_trailers_unfolding(trailers, lim, h, err)
+                          : vtr::http::parse_response_trailers(trailers, lim, h, err);
+      if (ok) {
         if (h.field_count + h.trailer_count > vtr::http::max_fields_storage)
           __builtin_trap();
+        for (std::uint16_t i = h.field_count; i < h.field_count + h.trailer_count; ++i)
+          if (h.fields[i].value.find_first_of("\r\n") != std::string_view::npos)
+            __builtin_trap(); // unfolded or refused: no CR or LF left
         (void)h.find_trailer("x");
       }
     }

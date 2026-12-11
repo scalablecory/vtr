@@ -6,10 +6,14 @@
 // `tools/check.py list "dns: <words>"` finds a case by name.
 #include "sim_network.hpp"
 
+#include <cstdio>
 #include <cstring>
+#include <iterator>
+#include <memory>
 #include <string>
 #include <vector>
 #include <vtr/dns/resolver.hpp>
+#include <vtr/io/testing/socket_source_contract.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -44,6 +48,8 @@ struct server_script {
   bool truncated = false;
   std::vector<record_spec> answers;
   std::optional<std::pair<std::uint32_t, std::uint32_t>> soa; // TTL, MINIMUM
+  bool ra = true;                                             // recursion available
+  bool referral = false; // an NS record for the zone in the authority section
   // Forgeries sent before the real answer: another ID, another question, another port.
   bool forge_id = false, forge_question = false, forge_port = false;
   unsigned queries = 0;
@@ -60,11 +66,13 @@ std::vector<std::byte> answer_message(const server_script& sc, std::uint16_t id,
                                       const dns::reader::question& q, bool other_question) {
   std::vector<std::byte> out(1500);
   dns::writer w(out);
-  std::uint16_t flags = dns::flag_qr | dns::flag_rd | 0x0080 /* RA */ | sc.rcode;
+  std::uint16_t flags = dns::flag_qr | dns::flag_rd | sc.rcode;
+  if (sc.ra)
+    flags |= dns::flag_ra;
   if (sc.truncated)
     flags |= dns::flag_tc;
   w.write_header({id, flags, 1, static_cast<std::uint16_t>(sc.answers.size()),
-                  static_cast<std::uint16_t>(sc.soa ? 1 : 0), 0});
+                  static_cast<std::uint16_t>((sc.soa ? 1 : 0) + (sc.referral ? 1 : 0)), 0});
   dns::name qn = q.qname;
   if (other_question)
     VTR_ASSERT(qn.assign("other.example"));
@@ -86,6 +94,11 @@ std::vector<std::byte> answer_message(const server_script& sc, std::uint16_t id,
     dns::name zone;
     VTR_ASSERT(zone.assign("example"));
     w.write_record(zone, dns::type_soa, dns::class_in, sc.soa->first, rd);
+  }
+  if (sc.referral) {
+    dns::name zone;
+    VTR_ASSERT(zone.assign("example"));
+    w.write_record(zone, dns::type_ns, dns::class_in, 3600, wire_name("ns.example"));
   }
   VTR_ASSERT(w.ok());
   out.resize(w.size());
@@ -375,6 +388,25 @@ TEST_CASE("dns: over a dual-stack socket named_endpoint asks for AAAA and gives 
   CHECK_EQ(t.scripts[0].log[0].type, dns::type_aaaa);
 }
 
+TEST_CASE("dns: over a dual-stack socket named_endpoint falls back to an A record, mapped, when "
+          "the name has no AAAA") {
+  // Review P9A-15: an IPv4-only NTP server is reachable from a dual-stack socket.
+  lab<8, true> t;
+  t.scripts[0].answers = {{"ntp.example", dns::type_a, 60, v4(web)}};
+  t.scripts[0].soa = {{60, 60}}; // the AAAA query: no data
+  auto r = t.make();
+  dns::named_endpoint named(r, "ntp.example", 123);
+  std::optional<dns::located<io::ipv6_endpoint>> got;
+  bool done = false;
+  t.n.ex.spawn(locate(named, &got, &done));
+  REQUIRE(t.n.run_until([&] { return done; }, seconds(30)));
+  REQUIRE(got.has_value());
+  CHECK(got->server == io::ipv6_endpoint{io::ipv6_address::mapped(web), 123});
+  REQUIRE(t.scripts[0].log.size() == 2u);
+  CHECK_EQ(t.scripts[0].log[0].type, dns::type_aaaa);
+  CHECK_EQ(t.scripts[0].log[1].type, dns::type_a);
+}
+
 // --- negative answers --------------------------------------------------------------------------
 
 TEST_CASE("dns: NXDOMAIN with an SOA is cached for the SOA's lesser TTL; without one it is not") {
@@ -408,6 +440,20 @@ TEST_CASE("dns: a name without records of the type is no data, cached by its SOA
   CHECK(t.resolve(r, "www.example", dns::type_aaaa).from_cache);
   advance(t, seconds(31));
   CHECK(!t.resolve(r, "www.example", dns::type_aaaa).from_cache);
+}
+
+TEST_CASE("dns: a negative answer is cached for at most max_negative_ttl") {
+  lab t;
+  t.cfg.max_negative_ttl = 100;
+  t.scripts[0].rcode = 3;
+  t.scripts[0].soa = {{90000, 90000}};
+  auto r = t.make();
+  (void)t.resolve(r, "nope.example");
+  advance(t, seconds(99));
+  CHECK(t.resolve(r, "nope.example").from_cache);
+  advance(t, seconds(2));
+  CHECK(!t.resolve(r, "nope.example").from_cache);
+  CHECK_EQ(t.scripts[0].queries, 2u);
 }
 
 // --- failures, retries and server order --------------------------------------------------------
@@ -455,6 +501,150 @@ TEST_CASE("dns: silent servers are tried in order, the wait doubling each round,
   CHECK(l0[0].id != l0[1].id);
   CHECK(l0[0].port != l0[1].port);
   CHECK(l0[0].port != l1[0].port);
+}
+
+TEST_CASE("dns: each query's source port is drawn at random, not the one after the last") {
+  // RFC 5452 10: a port learned from one query must not give the next away (review P9A-1).
+  lab t(2);
+  t.scripts[0].silent = t.scripts[1].silent = true;
+  auto r = t.make();
+  (void)t.resolve(r, "www.example");
+  const auto& l0 = t.scripts[0].log;
+  const auto& l1 = t.scripts[1].log;
+  REQUIRE(l0.size() == 2u);
+  REQUIRE(l1.size() == 2u);
+  const int ports[] = {l0[0].port, l1[0].port, l0[1].port, l1[1].port};
+  for (int i = 1; i < 4; ++i) {
+    CHECK(ports[i] != ports[i - 1] + 1);
+    CHECK(ports[i] != ports[i - 1] - 1);
+  }
+}
+
+namespace {
+// The socket source contract on the native stack: the client's sockets, a peer on another
+// host of the simulated segment.
+struct native_source_fixture {
+  using source_type = net::udp_socket_source;
+  net::testing::sim_network n;
+  fixed_buffer_pool<2048, 16> pool;
+  source_type src{nullptr};
+  net::udp_socket peer_sock;
+  native_source_fixture() {
+    n.add_host(1);
+    n.add_host(2);
+    src.s = &n.hosts[1]->net;
+    auto p = n.hosts[0]->net.udp_bind(4000);
+    VTR_ASSERT(p.has_value());
+    peer_sock = std::move(*p);
+  }
+  source_type& source() { return src; }
+  net::udp_socket& peer() { return peer_sock; }
+  io::ipv4_endpoint peer_endpoint() const { return {addr(1), 4000}; }
+  lease buffer() { return pool.try_acquire(); }
+  bool run(task<void> t) {
+    bool done = false;
+    n.ex.spawn(mark_done(std::move(t), &done));
+    return n.run_until([&] { return done; }, seconds(10));
+  }
+  static task<void> mark_done(task<void> t, bool* done) {
+    co_await std::move(t);
+    *done = true;
+  }
+};
+bool native_source_case(const char* name) {
+  native_source_fixture f;
+  const auto r = io::testing::run_socket_source_case(f, name);
+  if (!r.ok())
+    std::fprintf(stderr, "  contract case '%s' failed: %s (line %d)\n", r.suite_case, r.expr,
+                 r.line);
+  return r.ok();
+}
+} // namespace
+
+TEST_CASE("dns: socket source contract (native stack): two sockets at once, each on its own "
+          "port") {
+  CHECK(native_source_case("fresh"));
+}
+TEST_CASE("dns: socket source contract (native stack): successive ports follow no stride") {
+  CHECK(native_source_case("unpredictable"));
+}
+
+namespace {
+task<void> lookup_into(lab<>::resolver_type& r, bool* finished, dns::status* code,
+                       io::cancel_token stop = {}) {
+  auto a = co_await r.resolve("www.example", dns::type_a, stop);
+  *code = a.code;
+  *finished = true;
+}
+} // namespace
+
+TEST_CASE("dns: a lookup whose wait cannot be timed fails at once instead of waiting forever") {
+  // The timer heap full: no deadline would end the receive (review P9A-2).
+  lab t;
+  t.scripts[0].silent = true;
+  auto r = t.make();
+  io::cancel_source fill_src;
+  std::vector<std::unique_ptr<exec::executor::deadline>> fill;
+  for (;;) {
+    auto d = std::make_unique<exec::executor::deadline>(t.n.ex, fill_src, instant::max());
+    if (!d->active())
+      break;
+    fill.push_back(std::move(d));
+  }
+  bool finished = false;
+  dns::status code{};
+  t.n.ex.spawn(lookup_into(r, &finished, &code));
+  (void)t.n.run_until([&] { return finished; }, seconds(1));
+  CHECK(finished);
+  CHECK(code == dns::status::no_resources);
+  CHECK(r.stats().timer_failures >= 1u);
+  fill.clear(); // timers are back: the next lookup waits and times out as usual
+  finished = false;
+  t.n.ex.spawn(lookup_into(r, &finished, &code));
+  REQUIRE(t.n.run_until([&] { return finished; }, seconds(60)));
+  CHECK(code == dns::status::timed_out);
+}
+
+TEST_CASE("dns: a canceled lookup ends with canceled") {
+  lab t;
+  t.scripts[0].silent = true;
+  auto r = t.make();
+  io::cancel_source stop;
+  bool finished = false;
+  dns::status code{};
+  t.n.ex.spawn(lookup_into(r, &finished, &code, stop.token()));
+  advance(t, milliseconds(500));
+  CHECK(!finished);
+  const instant at = t.n.w.now();
+  stop.request_cancel();
+  REQUIRE(t.n.run_until([&] { return finished; }, seconds(1)));
+  CHECK(code == dns::status::canceled);
+  CHECK(t.n.w.now() - at < milliseconds(1));
+}
+
+TEST_CASE("dns: an empty NOERROR without an SOA from a server that does not recurse, or a "
+          "referral, moves to the next server") {
+  // RFC 2308 2.2, RFC 1034 5.3.3 (review P9A-3).
+  for (int variant = 0; variant < 2; ++variant) {
+    lab t(2);
+    if (variant == 0)
+      t.scripts[0].ra = false; // lame: no recursion, no answer
+    else
+      t.scripts[0].referral = true; // NS records for the zone, no SOA
+    t.scripts[1].answers = {{"www.example", dns::type_a, 60, v4(web)}};
+    auto r = t.make();
+    auto a = t.resolve(r, "www.example");
+    REQUIRE(a.code == dns::status::ok);
+    CHECK(a.v4(0) == web);
+    CHECK_EQ(t.scripts[1].queries, 1u);
+    CHECK_EQ(r.stats().referrals, 1u);
+  }
+  // From a recursive server, no records and no NS is no data (RFC 2308 2.2, type 3).
+  lab t(2);
+  t.scripts[1].answers = {{"www.example", dns::type_a, 60, v4(web)}};
+  auto r = t.make();
+  CHECK(t.resolve(r, "www.example").code == dns::status::no_data);
+  CHECK_EQ(t.scripts[1].queries, 0u);
 }
 
 TEST_CASE("dns: a failed server and silent ones give server failure; no servers, or a bad name, "
@@ -581,4 +771,106 @@ TEST_CASE("dns: a CNAME loop or a chain past eight links is refused; more than f
       1, q, dns::type_a);
   REQUIRE(long_rr.has_value());
   CHECK_EQ(long_rr->count, 0u);
+}
+
+namespace {
+struct raw_record {
+  const char* owner;
+  std::uint16_t type, rclass;
+  std::vector<std::byte> rdata;
+};
+// A response with every count and class as given (review P9A-16's surviving mutations).
+std::vector<std::byte> raw_response(std::uint16_t questions, std::uint16_t qclass,
+                                    const std::vector<raw_record>& answers,
+                                    const std::vector<raw_record>& authority = {},
+                                    std::uint16_t flags = dns::flag_qr) {
+  std::vector<std::byte> out(1500);
+  dns::writer w(out);
+  w.write_header({1, flags, questions, static_cast<std::uint16_t>(answers.size()),
+                  static_cast<std::uint16_t>(authority.size()), 0});
+  for (std::uint16_t i = 0; i < questions; ++i)
+    w.write_question(qname("www.example"), dns::type_a, qclass);
+  for (const auto* section : {&answers, &authority})
+    for (const auto& r : *section)
+      w.write_record(qname(r.owner), r.type, r.rclass, 60, r.rdata);
+  VTR_ASSERT(w.ok());
+  out.resize(w.size());
+  return out;
+}
+} // namespace
+
+TEST_CASE("dns: the parser refuses a response with other than one question, or a question of "
+          "another class") {
+  const auto q = qname("www.example");
+  CHECK(dns::parse_response(raw_response(1, dns::class_in, {}), 1, q, dns::type_a).has_value());
+  CHECK(!dns::parse_response(raw_response(2, dns::class_in, {}), 1, q, dns::type_a));
+  CHECK(!dns::parse_response(raw_response(0, dns::class_in, {}), 1, q, dns::type_a));
+  CHECK(!dns::parse_response(raw_response(1, 3 /* CH */, {}), 1, q, dns::type_a));
+}
+
+TEST_CASE("dns: a CNAME of another class is not followed, and one whose target runs past its "
+          "RDATA is refused") {
+  const auto q = qname("www.example");
+  // Another class: the chain stays at the question's name.
+  auto r = dns::parse_response(
+      raw_response(1, dns::class_in,
+                   {{"www.example", dns::type_cname, 3, wire_name("other.example")},
+                    {"www.example", dns::type_a, dns::class_in, v4(web)},
+                    {"other.example", dns::type_a, dns::class_in, v4(addr(99))}}),
+      1, q, dns::type_a);
+  REQUIRE(r.has_value());
+  REQUIRE(r->count == 1u);
+  CHECK(load_be32(r->addresses[0].data()) == web.value);
+  // RDATA "\x03web" (4 bytes, no end): read as a name it runs into the next record's owner
+  // ("example"), so it would say web.example.
+  const std::byte cut[] = {std::byte{3}, std::byte{'w'}, std::byte{'e'}, std::byte{'b'}};
+  CHECK(!dns::parse_response(
+      raw_response(
+          1, dns::class_in,
+          {{"www.example", dns::type_cname, dns::class_in, {std::begin(cut), std::end(cut)}},
+           {"example", dns::type_a, dns::class_in, v4(addr(98))},
+           {"web.example", dns::type_a, dns::class_in, v4(web)}}),
+      1, q, dns::type_a));
+}
+
+TEST_CASE("dns: an SOA shorter than its fixed fields gives no negative TTL") {
+  const auto q = qname("www.example");
+  auto r = dns::parse_response(raw_response(1, dns::class_in, {},
+                                            {{"example", dns::type_soa, dns::class_in,
+                                              std::vector<std::byte>(21, std::byte{1})}},
+                                            dns::flag_qr | 3 /* NXDOMAIN */),
+                               1, q, dns::type_a);
+  REQUIRE(r.has_value());
+  CHECK(r->code == dns::rcode::name_error);
+  CHECK(!r->negative_ttl.has_value());
+  // 22 bytes (two root names and five values) is the least an SOA can be.
+  std::vector<std::byte> least(22, std::byte{0});
+  least[21] = std::byte{9}; // MINIMUM 9
+  auto s = dns::parse_response(raw_response(1, dns::class_in, {},
+                                            {{"example", dns::type_soa, dns::class_in, least}},
+                                            dns::flag_qr | 3),
+                               1, q, dns::type_a);
+  REQUIRE(s.has_value());
+  REQUIRE(s->negative_ttl.has_value());
+  CHECK_EQ(*s->negative_ttl, 9u);
+}
+
+TEST_CASE("dns: NS records without an SOA make an empty NOERROR a referral; with an SOA it is "
+          "no data") {
+  const auto q = qname("www.example");
+  auto ref = dns::parse_response(
+      raw_response(1, dns::class_in, {},
+                   {{"example", dns::type_ns, dns::class_in, wire_name("ns.example")}}),
+      1, q, dns::type_a);
+  REQUIRE(ref.has_value());
+  CHECK(ref->referral);
+  std::vector<std::byte> soa(22, std::byte{0});
+  auto nodata = dns::parse_response(
+      raw_response(1, dns::class_in, {},
+                   {{"example", dns::type_ns, dns::class_in, wire_name("ns.example")},
+                    {"example", dns::type_soa, dns::class_in, soa}}),
+      1, q, dns::type_a);
+  REQUIRE(nodata.has_value());
+  CHECK(!nodata->referral);
+  CHECK(nodata->negative_ttl.has_value());
 }

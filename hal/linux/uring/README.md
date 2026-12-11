@@ -17,7 +17,8 @@ Footprint gate: `uring_footprint`, `m1_footprint_linux`, `m1_footprint_tap`
   core share a port; `tcp_stream::write_gather` sends a gather table as one
   `IORING_OP_SENDMSG`, its iovecs in the table's scratch so they live as long as the
   operation), `udp_socket` (with multicast options and `set_ttl`),
-  `interface_address()`.
+  `udp_socket_source` (a fresh socket on a kernel-chosen random port per `open()`: the
+  `dns::socket_source` a resolver takes), `interface_address()`.
 - `vtr/uring/doorbell.hpp`: `doorbell`, an eventfd that any thread rings and the owning
   core reads through its ring (decision 0029's targeted wakeup, with `sync::wake_flag`).
   Close it only once no producer can ring it (the header; `examples/multicore-http`).
@@ -154,7 +155,7 @@ Separate library; nothing else depends on it except Linux composition roots.
   the probed opcodes: the ring refuses to start rather than degrade.
 
 ## Verification
-`uring_test` (stream/datagram/clock contracts over loopback, abandonment), `uring_tap_netns`
+`uring_test` (stream/datagram/clock/socket source contracts over loopback, abandonment), `uring_tap_netns`
 (packet contract on a TAP in a network namespace), `uring_echo_examples`.
 
 ## Benchmarks

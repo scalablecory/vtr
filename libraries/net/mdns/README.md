@@ -49,8 +49,9 @@ tie-break (A rdata) waits 1 s and probes again; a response defending the name wh
 probe renames to `name-2`, `name-3`, ... (1 s apart, within RFC 6762 8.1's limit); a
 conflicting response after probing sends the same name back to probing (section 9);
 goodbyes (TTL 0) are ignored as claims. Two announcements a second apart; answers
-multicast queries with cache-flush records rate-limited to once per second (probes are
-answered at once), QU questions by unicast (by multicast when the record was not
+multicast queries with cache-flush records rate-limited to once per second (a probe, a
+query whose authority section names a name it asks about, inside that second but at most
+every 250 ms, RFC 6762 6), QU questions by unicast (by multicast when the record was not
 multicast within a quarter of its TTL, section 5.4), and legacy unicast queries (source port not
 5353) with the question echoed and TTL 10. Queries for other types of our name (TXT, AAAA
 on IPv4, ...) get an NSEC record listing the types we have (A, AAAA); address answers carry
@@ -61,8 +62,10 @@ Goodbye packets for the announced record on stop, rename and loss of the address
 a new address is announced with the cache-flush bit instead (8.4). Messages with a nonzero
 OPCODE or RCODE, responses from ports other than 5353, unicast responses not answering
 our QU probe of the last 2 s, and (with `config::on_link`) unicast messages from off the
-subnet are ignored. A truncated query's answer waits 400-500 ms for its known-answer
-continuation (7.2), a multi-question query's 20-120 ms (6.3); our record seen with under
+subnet are ignored; in a response, records of another class or addresses of the wrong
+size are no conflict. A truncated query's answer waits 400-500 ms for its known-answer
+continuation (7.2), from the same host only while the plan is that one querier's; a
+multi-question query's 20-120 ms (6.3); our record seen with under
 half its TTL is announced again (6.6). Requirement-level status:
 `research/protocols/compliance/rfc6762.md` and `rfc1035.md`.
 `link_changed(true)` from the composition probes and announces the name again (section 13).
@@ -75,7 +78,10 @@ away).
 Example: `examples/mdns_example.cpp` (the codec: a query and an answer written and read
 back).
 
-Untrusted input: DNS messages from the network, fuzzed by the `dns` library's target (`dns_message_fuzz`)
+Untrusted input: DNS messages from the network, fuzzed by `mdns_responder_fuzz`
+(`fuzz/responder_fuzz.cpp`: the responder's `handle()` with two services, IPv4 or dual
+stack, over time; seeds in `fuzz/corpus/`) and the `dns` library's codec target
+(`dns_message_fuzz`)
 Footprint gate: `mdns_footprint`
 
 ## Ownership, cancellation, allocation
@@ -106,7 +112,7 @@ tie-break compares those two types only).
   up to 4 AAAA records (an IPv4 responder has no storage for them), `MaxServices` service
   instances (at most 8: a 32-bit mask holds their four records each); one
   planned (delayed) answer at a time, which later plans merge into; multicast answers
-  per record at most once a second (probes exempt); a conflict renames up to `name-N`
+  per record at most once a second (to probes every 250 ms); a conflict renames up to `name-N`
   one second apart.
 - Allocation: none. Buffers are leases from the caller's pool (one per receive or send
   in flight, so the responder needs at most two at once).
@@ -123,9 +129,10 @@ tie-break compares those two types only).
   core busy until either recovers. Size the executor's timer heap for every deadline of
   the composition (`web_app::executor_timers`) so the heap never fills.
 - **One planned answer.** A deferred answer (a truncated query, or a QU question answered
-  late) is one slot. A second querier's plan merges into it, and its destination stays
-  the first querier's unless either asked for multicast. The second querier then gets no
-  unicast answer and must ask again (queriers retry within a second).
+  late) is one slot. A second querier's plan merges into it; when the two would be
+  answered at different unicast destinations, the merged answer goes by multicast (both
+  queriers hear it; since 2026-12-11, review P9A-4: before, the second querier got
+  nothing), and known-answer continuations no longer edit it.
 
 ## Verification
 
@@ -150,11 +157,16 @@ records), the PTR rate limit, legacy unicast TTLs, instance conflicts while prob
 after (SRV port, SRV target, TXT; our own data in another case is none), the SRV target
 following a host rename, the instance tie-break, goodbyes, and a label holding dots;
 every mutant of the DNS-SD logic is killed (51 of 52, the other one equivalent; specs
-`build/mdns-sd-mut*.json`). The web-app
+`build/mdns-sd-mut*.json`). Review P9A (2026-12-11) added two QU browses merged into one
+plan, continuations from other hosts, probe answers inside the second and 250 ms apart,
+the probe definition, answers planned while announcing, the tie-break with long TXT, the
+conflict class and address size, SRV priority and weight, the TXT half-TTL rule and a
+renamed label cut on a UTF-8 boundary; its 15 mutants are all killed. The web-app
 twin (`m1_sim`) browses `_http._tcp` after each resolve through its faults, and the
 interop tests (`interop_linux_sockets`, `interop_linux_tap`, `interop_uefi`) have Avahi's
-`avahi-browse -r` find and resolve the service. The codec's fuzz target (`dns_message_fuzz`) is in the
-`dns` library. The web-app integration
+`avahi-browse -r` find and resolve the service. `mdns_responder_fuzz` drives the
+responder itself (it traps if `run()` does not end or a buffer is not returned); the
+codec's fuzz target (`dns_message_fuzz`) is in the `dns` library. The web-app integration
 tests resolve the name with `dig` against both the native stack and io_uring sockets.
 
 ## Benchmarks

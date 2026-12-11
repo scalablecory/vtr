@@ -680,8 +680,12 @@ private:
       suffix[k++] = digits[--d];
     suffix[k++] = ')';
     std::size_t base = std::strlen(e.def->instance);
-    if (base + k > 63)
+    if (base + k > 63) {
       base = 63 - k;
+      // Not inside a UTF-8 character (RFC 6763 4.1.1): back up over continuation bytes.
+      while (base > 0 && (static_cast<unsigned char>(e.def->instance[base]) & 0xc0) == 0x80)
+        --base;
+    }
     std::memcpy(e.label, e.def->instance, base);
     std::memcpy(e.label + base, suffix, k);
     e.label[base + k] = '\0';
@@ -1008,16 +1012,10 @@ private:
     return rival.size() > n;
   }
 
-  // A service record's rdata in uncompressed form (an SRV's target name expanded), into
-  // `out`; its size, or 0 if it cannot be read.
+  // An SRV record's rdata in uncompressed form (its target name expanded), into `out`; its
+  // size, or 0 if it cannot be read.
   static std::size_t canonical_rdata(std::span<const std::byte> msg, const dns::reader::record& rr,
                                      std::byte* out, std::size_t room) noexcept {
-    if (rr.type != dns::type_srv) {
-      if (rr.rdata.size() > room)
-        return 0;
-      std::memcpy(out, rr.rdata.data(), rr.rdata.size());
-      return rr.rdata.size();
-    }
     if (rr.rdata.size() < 7 || room < 6 + dns::max_name + 1)
       return 0;
     std::memcpy(out, rr.rdata.data(), 6);
@@ -1056,33 +1054,42 @@ private:
   bool service_rival_wins(std::span<const std::byte> msg, std::size_t s,
                           std::span<const dns::reader::record> rival) const noexcept {
     if constexpr (with_services) {
+      // An SRV's rdata is expanded into `buf`; any other record's (a TXT of any length) is
+      // compared where it lies.
       struct item {
         std::uint16_t type;
         std::size_t size;
-        std::byte data[6 + dns::max_name + 1];
+        const std::byte* ext; // the data where it lies, or null: in `buf` (moves with it)
+        std::byte buf[6 + dns::max_name + 1];
+        [[nodiscard]] const std::byte* data() const noexcept { return ext ? ext : buf; }
       };
       std::array<item, 4> theirs{};
       std::size_t n = 0;
       for (const auto& rr : rival)
         if (n < theirs.size()) {
-          theirs[n].type = rr.type;
-          theirs[n].size = canonical_rdata(msg, rr, theirs[n].data, sizeof theirs[n].data);
-          ++n;
+          item& it = theirs[n++];
+          it.type = rr.type;
+          if (rr.type == dns::type_srv) {
+            it.size = canonical_rdata(msg, rr, it.buf, sizeof it.buf);
+          } else {
+            it.size = rr.rdata.size();
+            it.ext = rr.rdata.data();
+          }
         }
       const auto less = [](const item& a, const item& b) {
         if (a.type != b.type)
           return a.type < b.type;
-        const int c = std::memcmp(a.data, b.data, std::min(a.size, b.size));
+        const int c = std::memcmp(a.data(), b.data(), std::min(a.size, b.size));
         return c != 0 ? c < 0 : a.size < b.size;
       };
       std::sort(theirs.begin(), theirs.begin() + static_cast<std::ptrdiff_t>(n), less);
       std::array<item, 2> own{}; // TXT (16) sorts before SRV (33)
       const auto t = txt_of(*svc_.s[s].def);
       own[0].type = dns::type_txt;
-      own[0].size = std::min(t.size(), sizeof own[0].data);
-      std::memcpy(own[0].data, t.data(), own[0].size);
+      own[0].size = t.size();
+      own[0].ext = t.data();
       own[1].type = dns::type_srv;
-      own[1].size = srv_rdata(own[1].data, svc_.s[s].def->port, name_);
+      own[1].size = srv_rdata(own[1].buf, svc_.s[s].def->port, name_);
       for (std::size_t i = 0; i < own.size() && i < n; ++i) {
         if (less(own[i], theirs[i]))
           return true;
@@ -1172,6 +1179,12 @@ private:
         if (!r.read_record(rr))
           break;
         if (rr.ttl == 0 || !live)
+          continue;
+        // A record of another class is no claim on ours (9: name, rrtype and rrclass), nor
+        // is an address record of the wrong size (malformed).
+        if ((rr.rclass & 0x7fff) != dns::class_in ||
+            (rr.type == dns::type_a && rr.rdata.size() != 4) ||
+            (rr.type == dns::type_aaaa && rr.rdata.size() != 16))
           continue;
         if constexpr (with_services) {
           if (rr.type == dns::type_srv || rr.type == dns::type_txt) {
@@ -1278,10 +1291,20 @@ private:
     std::array<proposed, max_rival_records> rivals{};
     std::size_t nrival = 0;
     const std::size_t authority_at = r.offset();
+    // A probe proposes records for the unique name it asks about (8.1, 8.2): only such a
+    // query is answered as one (at once, 250 ms apart), not any with an authority section.
+    bool probe = false;
     for (unsigned i = 0; i < h->nscount; ++i) {
       dns::reader::record rr;
       if (!r.read_record(rr))
         break;
+      if (asked != 0 && equal(rr.rname, name_))
+        probe = true;
+      if constexpr (with_services)
+        for (std::size_t s = 0; s < svc_.n; ++s)
+          if ((svc_asked & (svc_bit(s, svc_srv) | svc_bit(s, svc_txt))) != 0 &&
+              equal(rr.rname, svc_.s[s].instance))
+            probe = true;
       const bool address = (rr.type == dns::type_a && rr.rdata.size() == 4) ||
                            (rr.type == dns::type_aaaa && rr.rdata.size() == 16);
       if (address && equal(rr.rname, name_) && nrival < rivals.size()) {
@@ -1297,7 +1320,7 @@ private:
     // Known answers continuing a truncated query from the same host take records out of
     // our planned answer, and cancel it when none is left (7.2); further truncated packets
     // extend the wait (18.5).
-    if (deferred_.active && from.address() == deferred_.querier) {
+    if (deferred_.active && deferred_.one_querier && from.address() == deferred_.querier) {
       bool took = (known & deferred_.p.recs) != 0;
       if constexpr (with_services)
         took = took || (svc_known & deferred_.p.svc.recs) != 0;
@@ -1370,7 +1393,6 @@ private:
     // A truncated query's answer waits 400-500 ms for the rest of its known answers (7.2);
     // a query of several questions is answered after 20-120 ms (6.3), and so is one with a
     // shared record in its answer (6).
-    const bool probe = h->nscount > 0;
     bool shared = false;
     if constexpr (with_services)
       shared = (p.svc.recs & svc_shared) != 0;
@@ -1383,8 +1405,8 @@ private:
           truncated ? random_between(time::milliseconds(400), time::milliseconds(500))
                     : random_between(time::milliseconds(20), time::milliseconds(120));
       ++stats_.deferred;
-      defer(timers_->now() + d, fam, qu ? std::optional<endpoint>(from) : std::nullopt, p);
-      deferred_.querier = from.address();
+      defer(timers_->now() + d, fam, qu ? std::optional<endpoint>(from) : std::nullopt, p,
+            from.address());
       co_return verdict::none;
     }
     if (qu) {
@@ -1396,7 +1418,9 @@ private:
       co_return verdict::none;
     }
     // At most one multicast answer per record per second (RFC 6762 6), except for probes,
-    // which are answered at once so the prober sees its name defended.
+    // which are answered at once so the prober sees its name defended, but not within
+    // 250 ms of the record's last multicast (6): the prober's next probe, 250 ms after this
+    // one (8.1), gets the answer.
     co_await answer_multicast(timers_->now(), fam, p, probe);
     co_return verdict::none;
   }
@@ -1472,10 +1496,11 @@ private:
   }
 
   vtr::task<void> answer_multicast(time::instant now, unsigned fam, plan p, bool probe) {
-    if (!probe) { // drop the records multicast on this family within the last second
+    { // drop the records multicast on this family within the last second (250 ms for a probe)
       const mask had = p.recs;
+      const time::duration window = probe ? time::milliseconds(250) : time::seconds(1);
       const auto recent = [&](time::instant last) {
-        return last != time::instant{} && now - last < time::seconds(1);
+        return last != time::instant{} && now - last < window;
       };
       if (p.nsec && p.recs == 0 && recent(last_[fam][kind_nsec]))
         p.nsec = false;
@@ -1519,9 +1544,11 @@ private:
     time::instant at{};
     endpoint to{};
     address_type querier{};
+    bool one_querier = false; // the answer is for `querier` alone: its known answers apply
   };
-  void defer(time::instant at, unsigned fam, std::optional<endpoint> unicast_to,
-             const plan& p) noexcept {
+  // `querier`: the host whose query planned the answer (none for a refresh).
+  void defer(time::instant at, unsigned fam, std::optional<endpoint> unicast_to, const plan& p,
+             std::optional<address_type> querier = std::nullopt) noexcept {
     if (deferred_.active) {
       deferred_.p.recs |= p.recs;
       deferred_.p.extra |= p.extra;
@@ -1533,13 +1560,23 @@ private:
       }
       deferred_.at = std::min(deferred_.at, at);
       deferred_.fams |= static_cast<std::uint8_t>(1u << fam);
-      if (!unicast_to)
+      // Answers for two destinations become one multicast answer, which both see; and no
+      // one querier's known answers may then take records out of it (7.2 applies to the
+      // continuation of one query).
+      if (!unicast_to || !(*unicast_to == deferred_.to))
         deferred_.multicast = true;
+      if (!querier || !(*querier == deferred_.querier))
+        deferred_.one_querier = false;
       return;
     }
-    deferred_ = {true, !unicast_to, static_cast<std::uint8_t>(1u << fam),
-                 p,    at,          unicast_to.value_or(endpoint{}),
-                 {}};
+    deferred_ = {true,
+                 !unicast_to,
+                 static_cast<std::uint8_t>(1u << fam),
+                 p,
+                 at,
+                 unicast_to.value_or(endpoint{}),
+                 querier.value_or(address_type{}),
+                 querier.has_value()};
   }
   vtr::task<void> send_deferred(time::instant now) {
     deferred_answer d = deferred_;
@@ -1554,7 +1591,9 @@ private:
       p.svc.recs &= all_services();
       p.svc.extra &= all_services();
     }
-    if (state_ != state::serving || p.empty())
+    // Announcing, the names are ours as much as when serving (probing is done; 8.3): a
+    // browse planned then is answered.
+    if ((state_ != state::serving && state_ != state::announcing) || p.empty())
       co_return;
     if (d.multicast || !multicast_recently(family_of(d.to.address()), p, now)) { // 5.4
       for (unsigned f = 0; f < families; ++f)

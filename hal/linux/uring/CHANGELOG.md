@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `udp_socket_source`: fresh kernel UDP sockets on random ephemeral ports, a DNS resolver's
+  `socket_source` (review P9R-8); it passes the socket source contract
+  (`vtr/io/testing/socket_source_contract.hpp`) in `uring_test`.
 - `tcp_stream::write_gather` (`io::gather_write_stream`): one `IORING_OP_SENDMSG` per
   gather table.
 - Known hazard, new: **a zero-copy send's lease outlives its completion** (README "Known

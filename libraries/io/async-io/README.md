@@ -45,7 +45,9 @@ Footprint gate: `async-io_footprint`
   write, so it applies to the last bytes; with an empty region it is still written once.
 - Example: `examples/async_io_example.cpp`.
 - `vtr/io/testing/*.hpp`: contract suites (stream, datagram, packet, clock), used by every
-  implementation's tests.
+  implementation's tests; `socket_source_contract.hpp` for sources of fresh datagram
+  sockets (`dns::socket_source`: each on its own port, ports with no stride between them;
+  `dns_test` on the native stack, `uring_test` on kernel sockets).
 
 ## Ownership and lifetime
 An operation owns the lease passed to it until terminal completion and returns it in the

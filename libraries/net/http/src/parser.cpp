@@ -492,14 +492,11 @@ head_state response_parser::feed(std::span<const char> data, const limits& lim, 
 
 namespace {
 // Replaces each obs-fold after a field line (CR LF, then SP or HTAB) with two SP, so the
-// continuation joins the field's value (RFC 9112 5.2). A fold right after the status line
-// is left for parse() to refuse.
-void unfold(std::span<char> head) noexcept {
+// continuation joins the field's value (RFC 9112 5.2), in the field lines from `pos` (the
+// start of a line) to the empty line. A fold before the first field line is left for the
+// parser to refuse.
+void unfold_from(std::span<char> head, std::size_t pos) noexcept {
   const std::string_view h(head.data(), head.size());
-  std::size_t pos = detail::find_crlf(h, 0);
-  if (pos == detail::not_found)
-    return;
-  pos += 2;
   bool after_field = false;
   for (;;) {
     const auto e = detail::find_crlf(h, pos);
@@ -515,6 +512,12 @@ void unfold(std::span<char> head) noexcept {
     }
     pos = e + 2;
   }
+}
+// The head's field lines start after the status line.
+void unfold(std::span<char> head) noexcept {
+  const std::size_t pos = detail::find_crlf({head.data(), head.size()}, 0);
+  if (pos != detail::not_found)
+    unfold_from(head, pos + 2);
 }
 } // namespace
 
@@ -670,6 +673,12 @@ bool parse_response_trailers(std::string_view text, const limits& lim, response_
     ++head.trailer_count;
   }
   return true;
+}
+
+bool parse_response_trailers_unfolding(std::span<char> text, const limits& lim, response_head& head,
+                                       parse_error& err) noexcept {
+  unfold_from(text, 0);
+  return parse_response_trailers({text.data(), text.size()}, lim, head, err);
 }
 
 } // namespace vtr::http

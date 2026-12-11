@@ -662,7 +662,8 @@ public:
   // The neighbor to send to for `dst` (itself on the link, a route's router, the gateway),
   // or any() with no route.
   [[nodiscard]] io::ipv4_address next_hop(io::ipv4_address dst) const noexcept;
-  // The interface MTU (DHCP option 26): at most the device's, at least 576; 0 restores the
+  // The interface MTU (DHCP option 26): at most the device's, at least 68 (RFC 791, RFC 2132
+  // 5.1: a link may be that small; larger datagrams are fragmented to it); 0 restores the
   // device's. Connections take the new size at once.
   void set_interface_mtu(std::uint16_t mtu) noexcept;
   [[nodiscard]] std::uint16_t interface_mtu() const noexcept { return caps_.mtu; }

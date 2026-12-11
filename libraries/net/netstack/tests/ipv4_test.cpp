@@ -961,14 +961,18 @@ TEST_CASE("netstack-ipv4: static routes: the longest matching prefix, on-link ro
 }
 
 TEST_CASE("netstack-ipv4: the interface MTU (DHCP option 26) sizes segments, live and new; "
-          "clamped to 576 and the device's") {
+          "from 68 to the device's") {
   sim_network n(42);
   add_routed_hosts(n);
   router r(n, 1000, false); // drops larger frames, sends no ICMP: only the MTU avoids it
   auto& a = n.hosts[0]->net;
   CHECK_EQ(a.interface_mtu(), 1500);
+  // A link under 576 is taken as it is (review P9A-7: it was raised to 576, above it).
   a.set_interface_mtu(500);
-  CHECK_EQ(a.interface_mtu(), 576);
+  CHECK_EQ(a.interface_mtu(), 500);
+  CHECK_EQ(a.path_mtu(far(2)), 500);
+  a.set_interface_mtu(60);
+  CHECK_EQ(a.interface_mtu(), 68);
   a.set_interface_mtu(9000);
   CHECK_EQ(a.interface_mtu(), 1500);
   net::tcp_stream client, server;

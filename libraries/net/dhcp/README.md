@@ -23,10 +23,20 @@ Requirement-level status: `research/protocols/compliance/rfc2131.md`, `rfc2132.m
 
 - **Options:** every option is read as the concatenation of its instances, across the
   options field, `file` and `sname` in that order (RFC 3396). The lease carries the
-  interface MTU (option 26) and up to four classless static routes (option 121, RFC 3442);
-  with option 121, its default route is the router and option 3 is ignored.
+  interface MTU (option 26) and up to four classless static routes (option 121, RFC 3442):
+  past four, the most specific are kept and the others counted in
+  `lease_info::routes_dropped` (a dropped route's traffic then follows a wider route or the
+  default). With option 121, its default route is the router and option 3 is ignored.
   `net::dhcp_host_adapter` applies both to the stack (`set_interface_mtu`, `set_routes`)
-  and removes them on unbind.
+  and removes them on unbind. A renewal that changes neither address, prefix nor gateway
+  leaves the stack's address alone: no ARP cache flush and no new announcement (RFC 5227
+  2.3 announces a newly configured address).
+- **Option 26 below 576** (decided by Claude under the delegation, 2026-12-11, review
+  P9A-7): a value from 68 (RFC 2132 5.1, RFC 791's least link MTU) to the device's MTU is
+  the interface MTU as given, not raised to 576: 576 is the datagram every host must
+  reassemble (RFC 1122 3.3.3), not a floor on links, and raising it would send datagrams
+  the link cannot carry. The stack's own UDP and ICMP sizes follow it; TCP's MSS has a
+  floor of 536 of its own (see Known hazards).
 
 - **Initial delay:** `config::initial_delay_max` (default zero) waits a random time up to
   that long before the first DISCOVER (RFC 2131 4.4.1 asks for 1 to 10 s). Zero keeps the
@@ -50,8 +60,8 @@ Footprint gate: `dhcp_footprint`
 ## Not supported
 
 INFORM (no static configuration in M1, decision 0022), relays' giaddr, more than one
-interface, DHCPv6. More than `max_static_routes` (4) routes of option 121 (the rest are
-counted in `message::routes_dropped`).
+interface, DHCPv6. More than `max_static_routes` (4) routes of option 121 (the most
+specific are kept, the rest counted in `lease_info::routes_dropped`).
 
 ## Ownership, cancellation, allocation
 The client borrows the socket, timer service, host and buffer pool, and owns its `Store`
@@ -77,6 +87,10 @@ value. No allocation.
   (`sends_suppressed`; before 2026-12-08 each pass broadcast a DISCOVER), and once timers
   work again the next attempt waits the full backoff (up to 64 s). Size the timer heap
   for every deadline of the composition.
+- **TCP on a link under 576.** With option 26 below 576 the interface MTU follows it, but
+  the TCP layer floors its MSS at 536, so a TCP segment may still exceed such a link's MTU
+  (DF set): it is lost until path MTU discovery lowers it. Owned by the TCP layer (review
+  P9A-7).
 - **No lease storage by default.** `load()` of the default store returns nothing, so a
   reboot always starts with DISCOVER; a composition that wants INIT-REBOOT after a power
   cycle provides a store.

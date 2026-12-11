@@ -4,6 +4,7 @@
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/testing/clock_contract.hpp>
 #include <vtr/io/testing/datagram_contract.hpp>
+#include <vtr/io/testing/socket_source_contract.hpp>
 #include <vtr/io/testing/stream_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
@@ -107,6 +108,27 @@ struct datagram_fixture {
     VTR_ASSERT(a && b);
     co_return std::pair{std::move(*a), std::move(*b)};
   }
+  lease buffer() { return pool.try_acquire(); }
+  bool run(task<void> t) { return drive(r, std::move(t)); }
+};
+
+// The source of fresh sockets a DNS resolver takes (`uring::udp_socket_source`), answered by a
+// peer on loopback.
+struct socket_source_fixture {
+  using source_type = uring::udp_socket_source;
+  uring::sized_ring<> r;
+  fixed_buffer_pool<2048, 64> pool;
+  source_type src{&r};
+  uring::udp_socket peer_sock;
+  socket_source_fixture() {
+    VTR_ASSERT(r.init().has_value());
+    auto p = uring::udp_socket::bind(r, {loopback, 0});
+    VTR_ASSERT(p.has_value());
+    peer_sock = std::move(*p);
+  }
+  source_type& source() { return src; }
+  uring::udp_socket& peer() { return peer_sock; }
+  io::ipv4_endpoint peer_endpoint() const { return peer_sock.local_endpoint(); }
   lease buffer() { return pool.try_acquire(); }
   bool run(task<void> t) { return drive(r, std::move(t)); }
 };
@@ -242,6 +264,23 @@ TEST_CASE("uring: UDP datagram contract: a datagram larger than the buffer is tr
 }
 TEST_CASE("uring: UDP datagram contract: a canceled receive returns its buffer") {
   CHECK(udp_case("cancel_receive"));
+}
+
+namespace {
+bool source_case(const char* name) {
+  socket_source_fixture f;
+  auto r = io::testing::run_socket_source_case(f, name);
+  print(r);
+  return r.ok();
+}
+} // namespace
+
+// The socket source contract (`uring::udp_socket_source`, a DNS resolver's sockets).
+TEST_CASE("uring: socket source contract: two sockets at once, each on its own port") {
+  CHECK(source_case("fresh"));
+}
+TEST_CASE("uring: socket source contract: successive ports follow no stride") {
+  CHECK(source_case("unpredictable"));
 }
 
 TEST_CASE("uring: monotonic clock passes the clock contract") {

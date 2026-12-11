@@ -219,6 +219,11 @@ private:
 // A response's trailer section, as parse_trailers.
 bool parse_response_trailers(std::string_view text, const limits& lim, response_head& head,
                              parse_error& err) noexcept;
+// The same for a user agent that owns the buffer: each obs-fold after a field line is
+// replaced in place with SP first (RFC 9112 5.2, MUST, as response_parser::feed_unfolding
+// does for the head); a fold before the first field is still refused.
+bool parse_response_trailers_unfolding(std::span<char> text, const limits& lim, response_head& head,
+                                       parse_error& err) noexcept;
 
 // Parses a trailer section (field lines each ending in CR LF, optionally the final empty
 // line) into `head`'s field storage after its header fields, setting trailer_count. The

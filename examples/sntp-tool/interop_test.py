@@ -5,13 +5,17 @@
    and must get a sample with a sane offset.
 2. `sntp_tool serve` answers; `chronyd -Q` (measure once, set nothing) queries it and must
    report the system clock wrong by under 0.1 s.
+3. dnsmasq names a chronyd `time.test`; `sntp_tool poll-name` resolves it with the DNS
+   resolver (kernel sockets, a fresh one per query) and takes two samples.
 
 Usage: interop_test.py SNTP_TOOL
 """
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools',
@@ -79,6 +83,42 @@ def we_serve(tool):
         srv.wait(timeout=10)
 
 
+def by_name(tool):
+    """chronyd serves; dnsmasq names it time.test; `sntp_tool poll-name` resolves the name
+    with the DNS resolver over kernel sockets and takes two samples (review P9R-13)."""
+    port, dns_port = 12302, 5300
+    tmp = tempfile.mkdtemp(prefix='vtr-sntp-dns-')
+    d = subprocess.Popen([CHRONYD, '-d', '-x', '-u', 'root', 'port %d' % port,
+                          'allow 127.0.0.1', 'local stratum 8', 'cmdport 0',
+                          'pidfile /run/chrony/named.pid'],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    env = dict(os.environ, LD_PRELOAD=netns._shim(tmp))
+    dns = subprocess.Popen(['dnsmasq', '--user=root', '--group=root', '--conf-file=/dev/null',
+                            '--keep-in-foreground', '--no-resolv', '--no-hosts',
+                            '--listen-address=127.0.0.1', '--bind-interfaces',
+                            '--port=%d' % dns_port, '--host-record=time.test,127.0.0.1',
+                            '--pid-file=' + os.path.join(tmp, 'pid')],
+                           env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(2)  # chronyd selects its local reference
+        p = subprocess.run([tool, 'poll-name', 'time.test', '127.0.0.1', str(dns_port),
+                            str(port), '2'], capture_output=True, text=True, timeout=120)
+        out = p.stdout.strip()
+        print('sntp_tool poll-name -> dnsmasq, chronyd: %s' % out)
+        m = re.search(r'samples (\d+) offset (-?[0-9.]+) .* stratum (\d+) .* dns_answers (\d+)',
+                      out)
+        if p.returncode != 0 or not m:
+            fail('poll by name failed (exit %d): %r %r' % (p.returncode, out, p.stderr))
+        if int(m.group(1)) < 2 or abs(float(m.group(2))) > 0.1 or int(m.group(3)) != 8 \
+                or int(m.group(4)) < 1:
+            fail('implausible poll by name: %s' % out)
+    finally:
+        dns.terminate()
+        dns.wait(timeout=10)
+        d.terminate()
+        d.wait(timeout=10)
+
+
 def main():
     if len(sys.argv) != 2:
         fail(__doc__)
@@ -92,6 +132,10 @@ def main():
     netns.sh('ip', 'link', 'set', 'lo', 'up')
     chrony_serves(sys.argv[1])
     we_serve(sys.argv[1])
+    if shutil.which('dnsmasq'):
+        by_name(sys.argv[1])
+    else:
+        print('dnsmasq not installed: the poll by name is not run')
     print('PASS')
     return 0
 

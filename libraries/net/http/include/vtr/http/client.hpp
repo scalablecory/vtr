@@ -387,9 +387,10 @@ public:
           }
           if (r.done) {
             parse_error err;
-            const std::string_view tr(reinterpret_cast<const char*>(trailers_.bytes().data()),
-                                      trailers_.empty() ? 0 : trailers_.size());
-            if (!parse_response_trailers(tr, cfg_->lim, head_, err)) {
+            // The trailer buffer is ours too: obs-folds are unfolded in place (RFC 9112 5.2).
+            const std::span<char> tr(reinterpret_cast<char*>(trailers_.bytes().data()),
+                                     trailers_.empty() ? 0 : trailers_.size());
+            if (!parse_response_trailers_unfolding(tr, cfg_->lim, head_, err)) {
               ++stats_->bad_responses;
               fail();
               co_return std::unexpected(io::error::io_failure);
