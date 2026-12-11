@@ -1149,8 +1149,15 @@ TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floo
   w.run_for(minutes(5));
   const auto ok_during = w.sh.ok - ok_before;
   attack_report("slowloris and floods");
-  // Refused, not failed: flood SYNs are dropped (no slot) or displace half-open ones.
-  CHECK(ns.tcp_syn_evicted + ns.tcp_syn_dropped > 50000u);
+  // Refused, not failed: flood SYNs find no slot, so they are answered with SYN cookies
+  // (stack_config::syn_cookies, on by default; RFC 4987 3.6) and take no state, or, as
+  // before cookies, dropped or displace half-open ones. The spoofed ones never come back;
+  // real clients that met a full table complete through their cookie (accepted), which
+  // is how they still get served during the flood.
+  CHECK(ns.tcp_syn_cookies_sent + ns.tcp_syn_evicted + ns.tcp_syn_dropped > 50000u);
+  CHECK(ns.tcp_syn_cookies_sent > 50000u);
+  CHECK(ns.tcp_syn_cookies_accepted > 0u);
+  CHECK(ns.tcp_syn_cookies_accepted < ns.tcp_syn_cookies_sent / 10);
   // The lease survives the floods (a renewal may be under way: T1 is fuzzed).
   CHECK(w.app->dhcp->current() == dhcp::state::bound ||
         w.app->dhcp->current() == dhcp::state::renewing);
