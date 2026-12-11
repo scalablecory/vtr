@@ -91,8 +91,15 @@ them through `take_error()`. A router advertisement's new link MTU reaches the c
 too. A UDP datagram over the path MTU (the link MTU to a group) goes in fragments (RFC 8200
 4.5), each identification a keyed hash of the destination and a counter (RFC 7739), unless
 `set_dont_fragment` refuses it with `message_too_long`; an echo reply that does not fit
-goes in fragments too. Not yet: reassembly (fragments received are dropped and counted),
-`udp6_connect`, DHCPv6.
+goes in fragments too. Reassembly (RFC 8200 4.5) takes `stack_limits::ipv6_reassembly`
+packets at once (2 by default; 0 leaves out its code) into leases from the
+`enable_reassembly` pool IPv4 uses: fragments keyed by source, destination and
+identification, any order, exact duplicates tolerated; an overlap discards the packet (RFC
+5722); a fragment that is not 8n bytes with M set, or reaches past 65535, draws a parameter
+problem; a first fragment without the whole header chain draws code 3 (RFC 7112); after 60
+s an incomplete packet goes, with time exceeded if its first fragment came; the oldest is
+evicted when every slot is busy; neighbor discovery in fragments is ignored (RFC 6980). Not
+yet: `udp6_connect`, DHCPv6.
 
 Example: `examples/netstack_example.cpp` (frames in, frames out, with no device or executor: an ARP request and a ping answered, a TCP segment refused, a fragment dropped; a stack with UDP and ICMP only).
 
@@ -200,7 +207,7 @@ are dropped, `udp_queue_drops`).
 
 ## Not supported
 
-IPv6 fragments, SYN cookies over IPv6 and DHCPv6 (phase 9, in progress); more
+SYN cookies over IPv6 and DHCPv6 (phase 9, in progress); more
 than one interface; forwarding; jumbo frames; TCP urgent data beyond inline
 delivery; raw sockets; multicast routing beyond one host's IGMP membership; more
 connections, listeners or UDP sockets than the composition's `stack_limits`.

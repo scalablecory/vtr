@@ -1775,3 +1775,194 @@ TEST_CASE("netstack-ipv6: port unreachable ends a connect; time exceeded does no
   REQUIRE(!r.has_value());
   CHECK(r.error() == io::error::connection_refused);
 }
+
+// --- reassembly -------------------------------------------------------------------------------
+
+namespace {
+// A fragment from the peer to the host: bytes [offset, offset + data) of a fragmentable part
+// whose first header is `next`.
+std::vector<std::byte> frag_frame(lab& t, std::uint8_t next, std::size_t offset, bool more,
+                                  std::uint32_t id, std::span<const std::byte> data,
+                                  const io::ipv6_address& dst = {}) {
+  std::vector<std::byte> p(v6::fragment_header_size + data.size());
+  v6::write_fragment_header(p, next, static_cast<std::uint16_t>(offset / 8), more, id);
+  std::memcpy(p.data() + v6::fragment_header_size, data.data(), data.size());
+  return ipv6_frame(t.mac(), peer_ll, dst.is_any() ? t.ll() : dst, v6::next::fragment, p, 64);
+}
+// An echo request with `n` bytes of data, checksummed, from the peer to the host.
+std::vector<std::byte> echo_request(lab& t, std::size_t n) {
+  auto m = echo_msg(7, 1, n);
+  for (std::size_t i = icmp6::header_size; i < m.size(); ++i)
+    m[i] = std::byte(i);
+  icmp6::seal(peer_ll, t.ll(), m);
+  return m;
+}
+} // namespace
+
+TEST_CASE("netstack-ipv6: fragments in any order, duplicated, are reassembled; a reply too big "
+          "for the path goes in fragments") {
+  fixed_buffer_pool<2048, 8> rpool;
+  lab t;
+  t.h.net.enable_reassembly(rpool);
+  REQUIRE(t.link_local_up());
+  introduce(t);
+  const auto msg = echo_request(t, 1800);
+  // Three fragments of 600 bytes: the last, the first, the last again, then the middle. The
+  // packet's next header is the first fragment's: the others say UDP, which RFC 8200 4.5
+  // ignores.
+  const auto m = std::span(msg);
+  t.peer.send(frag_frame(t, v6::next::udp, 1200, false, 0x1234, m.subspan(1200)));
+  t.peer.send(frag_frame(t, v6::next::icmp6, 0, true, 0x1234, m.first(600)));
+  t.peer.send(frag_frame(t, v6::next::udp, 1200, false, 0x1234, m.subspan(1200)));
+  advance(t.n, milliseconds(1));
+  CHECK_EQ(t.h.net.ipv6_stats()->echo_replies, 0u);
+  t.peer.send(frag_frame(t, v6::next::udp, 600, true, 0x1234, m.subspan(600, 600)));
+  advance(t.n, milliseconds(1));
+  CHECK_EQ(t.h.net.ipv6_stats()->reassembled, 1u);
+  CHECK_EQ(t.h.net.ipv6_stats()->fragments_received, 4u);
+  REQUIRE(t.h.net.ipv6_stats()->echo_replies == 1u);
+  // The reply (1808 bytes of ICMPv6) does not fit 1500: two fragments, all the data.
+  auto frags = packets(t.peer, v6::next::fragment);
+  REQUIRE(frags.size() == 2u);
+  std::vector<std::byte> reply(msg.size());
+  std::size_t covered = 0;
+  for (auto& p : frags) {
+    CHECK(p.size() <= 1500u);
+    const auto* fh = p.data() + v6::header_size;
+    CHECK_EQ(std::to_integer<int>(fh[0]), int{v6::next::icmp6});
+    const std::size_t off = static_cast<std::size_t>(load_be16(fh + 2) >> 3) * 8;
+    const auto d = std::span(p).subspan(v6::header_size + v6::fragment_header_size);
+    REQUIRE(off + d.size() <= reply.size());
+    std::memcpy(reply.data() + off, d.data(), d.size());
+    covered += d.size();
+  }
+  CHECK_EQ(covered, reply.size());
+  CHECK_EQ(std::to_integer<int>(reply[0]), int{icmp6::type::echo_reply});
+  CHECK_EQ(icmp6::verify(t.ll(), peer_ll, reply), 0);
+  CHECK(std::equal(reply.begin() + 4, reply.end(), msg.begin() + 4));
+  // The slot is free again: nothing left to time out.
+  advance(t.n, seconds(61));
+  CHECK_EQ(t.h.net.ipv6_stats()->reassembly_timeouts, 0u);
+}
+
+TEST_CASE("netstack-ipv6: a UDP datagram in fragments reaches a socket") {
+  fixed_buffer_pool<2048, 8> rpool;
+  fixed_buffer_pool<2048, 8> pool;
+  network n(26);
+  auto& a = n.add_host(1);
+  auto& b = n.add_host(2);
+  b.net.enable_reassembly(rpool);
+  REQUIRE(n.run_until(
+      [&] { return !a.net.ipv6_link_local().is_any() && !b.net.ipv6_link_local().is_any(); },
+      seconds(10)));
+  auto sa = a.net.udp6_bind(1000);
+  auto sb = b.net.udp6_bind(2000);
+  REQUIRE(sa.has_value());
+  REQUIRE(sb.has_value());
+  received6 got;
+  n.ex.spawn(receive6(*sb, pool, &got));
+  auto l = pool.try_acquire();
+  auto body = l.append(1900);
+  for (std::size_t i = 0; i < body.size(); ++i)
+    body[i] = std::byte(i * 3);
+  REQUIRE(sa->send_to(std::move(l), {b.net.ipv6_link_local(), 2000}).await_resume().status);
+  REQUIRE(n.run_until([&] { return got.done; }, seconds(2)));
+  REQUIRE(got.c.status.has_value());
+  CHECK_EQ(got.c.status->size, 1900u);
+  CHECK(got.c.status->source == io::ipv6_endpoint(a.net.ipv6_link_local(), 1000));
+  CHECK(got.c.status->destination == b.net.ipv6_link_local());
+  CHECK(std::to_integer<int>(got.c.buffer.bytes()[1899]) == ((1899 * 3) & 0xff));
+  got.c.buffer.reset();
+  CHECK_EQ(b.net.ipv6_stats()->reassembled, 1u);
+}
+
+TEST_CASE("netstack-ipv6: overlapping fragments discard the packet; malformed fragments draw "
+          "parameter problems") {
+  fixed_buffer_pool<2048, 8> rpool;
+  lab t;
+  t.h.net.enable_reassembly(rpool);
+  REQUIRE(t.link_local_up());
+  introduce(t);
+  const auto msg = echo_request(t, 1200);
+  const auto m = std::span(msg);
+  // RFC 5722: [0, 608) then [600, 1208) overlap with other bytes: the packet is gone, and
+  // the fragment that would have completed it starts a new one.
+  auto shifted = std::vector<std::byte>(m.begin() + 600, m.end());
+  shifted[0] ^= std::byte{0xff};
+  t.peer.send(frag_frame(t, v6::next::icmp6, 0, true, 1, m.first(608)));
+  t.peer.send(frag_frame(t, v6::next::icmp6, 600, false, 1, shifted));
+  advance(t.n, milliseconds(1));
+  CHECK_EQ(t.h.net.ipv6_stats()->reassembly_overlaps, 1u);
+  CHECK_EQ(t.h.net.ipv6_stats()->echo_replies, 0u);
+  t.peer.send(frag_frame(t, v6::next::icmp6, 608, false, 1, m.subspan(608)));
+  advance(t.n, milliseconds(1));
+  CHECK_EQ(t.h.net.ipv6_stats()->reassembled, 0u);
+  // M set and a length that is not a multiple of 8: pointer to the payload length.
+  t.peer.send(frag_frame(t, v6::next::icmp6, 0, true, 2, m.first(601)));
+  // Past 65535 bytes: pointer to the fragment offset.
+  t.peer.send(frag_frame(t, v6::next::icmp6, 65000, false, 3, m.first(600)));
+  // A first fragment without the whole UDP header: incomplete chain (RFC 7112).
+  t.peer.send(frag_frame(t, v6::next::udp, 0, true, 4, m.first(0)));
+  advance(t.n, milliseconds(1));
+  auto pp = t.peer.icmp(icmp6::type::parameter_problem);
+  REQUIRE(pp.size() == 3u);
+  CHECK_EQ(std::to_integer<int>(pp[0].upper[1]), int{v6::param::header_field});
+  CHECK_EQ(load_be32(pp[0].upper.data() + 4), 4u);
+  CHECK_EQ(std::to_integer<int>(pp[1].upper[1]), int{v6::param::header_field});
+  CHECK_EQ(load_be32(pp[1].upper.data() + 4), 42u);
+  CHECK_EQ(std::to_integer<int>(pp[2].upper[1]), int{v6::param::incomplete_chain});
+  // A first fragment with the whole UDP header draws nothing.
+  std::vector<std::byte> eight(8, std::byte{0});
+  t.peer.send(frag_frame(t, v6::next::udp, 0, true, 5, eight));
+  advance(t.n, milliseconds(1));
+  CHECK_EQ(t.peer.count(icmp6::type::parameter_problem), 3u);
+  // Neighbor discovery in fragments is ignored (RFC 6980).
+  auto ns = ns_msg(t.ll(), true);
+  icmp6::seal(peer_ll, t.ll(), ns);
+  const auto na_before = t.peer.count(icmp6::type::neighbor_advertisement);
+  t.peer.send(frag_frame(t, v6::next::icmp6, 0, true, 6, std::span(ns).first(16)));
+  t.peer.send(frag_frame(t, v6::next::icmp6, 16, false, 6, std::span(ns).subspan(16)));
+  advance(t.n, milliseconds(1));
+  CHECK_EQ(t.h.net.ipv6_stats()->reassembled, 1u);
+  CHECK_EQ(t.peer.count(icmp6::type::neighbor_advertisement), na_before);
+}
+
+TEST_CASE("netstack-ipv6: an incomplete packet times out after 60 s with time exceeded if its "
+          "first fragment came; a third packet evicts the oldest; no pool, no reassembly") {
+  fixed_buffer_pool<2048, 8> rpool;
+  lab t;
+  REQUIRE(t.link_local_up());
+  introduce(t);
+  const auto msg = echo_request(t, 1200);
+  const auto m = std::span(msg);
+  // Without a pool, fragments are dropped.
+  t.peer.send(frag_frame(t, v6::next::icmp6, 0, true, 9, m.first(600)));
+  advance(t.n, milliseconds(1));
+  CHECK_EQ(t.h.net.ipv6_stats()->fragments_dropped, 1u);
+  t.h.net.enable_reassembly(rpool);
+  t.peer.send(frag_frame(t, v6::next::icmp6, 0, true, 10, m.first(600)));
+  t.peer.send(frag_frame(t, v6::next::icmp6, 600, false, 11, m.subspan(600)));
+  advance(t.n, seconds(59));
+  CHECK_EQ(t.peer.count(icmp6::type::time_exceeded), 0u);
+  introduce(t); // the neighbor entry has aged since: no resolution for the error
+  advance(t.n, seconds(2));
+  CHECK_EQ(t.h.net.ipv6_stats()->reassembly_timeouts, 2u);
+  auto te = t.peer.icmp(icmp6::type::time_exceeded);
+  REQUIRE(te.size() == 1u); // only for the packet whose first fragment came
+  CHECK_EQ(std::to_integer<int>(te[0].upper[1]), int{icmp6::reassembly_time_exceeded});
+  const auto q = std::span(te[0].upper).subspan(icmp6::header_size);
+  CHECK_EQ(std::to_integer<int>(q[6]), int{v6::next::fragment});
+  CHECK_EQ(load_be32(q.data() + v6::header_size + 4), 10u);
+  CHECK(std::equal(m.begin(), m.begin() + 64, q.begin() + 48));
+  // Two slots (the default): a third packet evicts the one that started first.
+  t.peer.send(frag_frame(t, v6::next::icmp6, 0, true, 20, m.first(600)));
+  advance(t.n, milliseconds(1));
+  t.peer.send(frag_frame(t, v6::next::icmp6, 0, true, 21, m.first(600)));
+  t.peer.send(frag_frame(t, v6::next::icmp6, 0, true, 22, m.first(600)));
+  t.peer.send(frag_frame(t, v6::next::icmp6, 600, false, 20, m.subspan(600)));
+  t.peer.send(frag_frame(t, v6::next::icmp6, 600, false, 21, m.subspan(600)));
+  advance(t.n, milliseconds(1));
+  // 22 evicted 20; 20's last fragment then started a packet anew, evicting 22; 21 completed.
+  CHECK_EQ(t.h.net.ipv6_stats()->reassembly_evictions, 2u);
+  CHECK_EQ(t.h.net.ipv6_stats()->echo_replies, 1u);
+}

@@ -10,6 +10,7 @@
 #include <span>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/io/address.hpp>
+#include <vtr/ip/reassembly.hpp>
 #include <vtr/random/siphash.hpp>
 #include <vtr/time/time.hpp>
 
@@ -93,8 +94,23 @@ struct stats {
                 errors_received = 0, errors_sent = 0, errors_rate_limited = 0, bad_udp = 0,
                 udp_no_port = 0, errors_ignored = 0, path_mtu_lowered = 0, path_mtu_clamped = 0,
                 path_mtu_expired = 0, datagrams_fragmented = 0, fragments_sent = 0,
-                fragmentation_failures = 0;
+                fragmentation_failures = 0, fragments_received = 0, reassembled = 0,
+                reassembly_timeouts = 0, reassembly_overlaps = 0, reassembly_evictions = 0;
 };
+
+// A packet being reassembled (RFC 8200 4.5): fragments are told apart by source,
+// destination and identification. The lease holds 48 bytes of room (an IPv6 and a fragment
+// header, to rebuild the packet or quote the first fragment), then the fragmentable part.
+struct reasm_slot {
+  vtr::lease buf;
+  io::ipv6_address source{}, destination{};
+  std::uint32_t id = 0;
+  std::uint8_t next_header = 0;   // the first fragment's fragment header's
+  std::uint16_t first_length = 0; // the first fragment's data, for the time exceeded quote
+  time::instant deadline = time::instant::max();
+  ip::fragment_tracker tracker{};
+};
+inline constexpr std::size_t reasm_room = 48;
 
 // Protocol constants (RFC 4861 10, RFC 4862, RFC 3810 9).
 inline constexpr time::duration max_rtr_solicitation_delay = time::seconds(1);
@@ -111,6 +127,8 @@ inline constexpr time::duration two_hours = time::seconds(7200); // RFC 4862 5.5
 // A lowered path MTU estimate is tried again after this (RFC 8201 4 and 5.3: at least five
 // minutes, ten recommended).
 inline constexpr time::duration path_mtu_age = time::seconds(600);
+// Fragments of a packet not completed in this time are discarded (RFC 8200 4.5).
+inline constexpr time::duration reassembly_timeout = time::seconds(60);
 
 // Everything else the IPv6 side keeps, besides the tables.
 struct state {
@@ -149,11 +167,12 @@ struct view {
   std::span<destination> destinations;
   std::span<conn_addrs> conns;
   std::span<udp_error_addrs> udp_errors;
+  std::span<reasm_slot> reasm;
   state* s = nullptr;
 };
 
 template <std::size_t Addresses, std::size_t Neighbors, std::size_t Groups, std::size_t Connections,
-          std::size_t Udps>
+          std::size_t Udps, std::size_t Reasm>
 struct storage {
   address_slot addresses[Addresses]{};
   neighbor neighbors[Neighbors]{};
@@ -164,10 +183,11 @@ struct storage {
   destination destinations[8]{};
   std::array<conn_addrs, Connections> conns{};
   std::array<udp_error_addrs, Udps> udp_errors{};
+  std::array<reasm_slot, Reasm> reasm{};
   state s{};
   view get() noexcept {
-    return {addresses, neighbors,    routers, prefixes,   pending,
-            groups,    destinations, conns,   udp_errors, &s};
+    return {addresses,    neighbors, routers,    prefixes, pending, groups,
+            destinations, conns,     udp_errors, reasm,    &s};
   }
 };
 struct no_storage {};

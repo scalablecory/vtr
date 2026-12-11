@@ -402,24 +402,42 @@ void stack::on_ipv6(vtr::lease& frame, std::span<const std::byte> p, bool l2_mul
       send_icmp6_error(icmp6::type::parameter_problem, err.code, err.pointer, *pk);
     return;
   }
-  switch (c->protocol) {
+  if (c->protocol == ip::v6::next::fragment) {
+    if (hooks_->v6_fragment)
+      hooks_->v6_fragment(*this, *pk, *c);
+    else
+      ++v.s->st.fragments_dropped;
+    return;
+  }
+  v6_dispatch(frame, *pk, *c, false);
+}
+
+void stack::v6_dispatch(vtr::lease& frame, const ip::v6::parsed& pk, const ip::v6::chain& c,
+                        bool reassembled) noexcept {
+  auto v = v6v();
+  switch (c.protocol) {
   case ip::v6::next::icmp6:
-    on_icmp6(*pk, c->upper);
+    if (reassembled && c.upper.size() >= 1) {
+      // RFC 6980 5: neighbor discovery in fragments is silently ignored.
+      const auto t = std::to_integer<std::uint8_t>(c.upper[0]);
+      if (t >= icmp6::type::router_solicitation && t <= icmp6::type::redirect) {
+        ++v.s->st.nd_invalid;
+        return;
+      }
+    }
+    on_icmp6(pk, c.upper);
     return;
   case ip::v6::next::udp:
-    on_udp6(frame, *pk, c->upper);
+    on_udp6(frame, pk, c.upper);
     return;
   case ip::v6::next::tcp:
     if (hooks_->v6_tcp_input) {
-      hooks_->v6_tcp_input(*this, *pk, c->upper);
+      hooks_->v6_tcp_input(*this, pk, c.upper);
       return;
     }
     ++v.s->st.unknown_next_header;
     return;
   case ip::v6::next::none:
-    return;
-  case ip::v6::next::fragment:
-    ++v.s->st.fragments_dropped;
     return;
   default:
     ++v.s->st.unknown_next_header;
@@ -1183,6 +1201,9 @@ time::instant stack::v6_deadline() noexcept {
   for (const auto& d : v.destinations)
     if (d.mtu != 0)
       t = std::min(t, d.mtu_until);
+  for (const auto& r : v.reasm)
+    if (!r.buf.empty())
+      t = std::min(t, r.deadline);
   return t;
 }
 
@@ -1218,6 +1239,8 @@ void stack::v6_service(time::instant now) noexcept {
     if (a.state == v6::address_state::preferred && now >= a.preferred_until)
       a.state = v6::address_state::deprecated;
   }
+  if (hooks_->v6_reasm_expire)
+    hooks_->v6_reasm_expire(*this, now);
   // Path MTU estimates age out: the link MTU is tried again (RFC 8201 4).
   for (auto& d : v.destinations) {
     if (d.mtu == 0 || now < d.mtu_until)

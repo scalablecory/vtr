@@ -175,6 +175,9 @@ struct stack_limits {
   std::size_t ipv6_addresses = 0;
   std::size_t ipv6_neighbors = 8;
   std::size_t ipv6_groups = 4;
+  // IPv6 packets being reassembled at once (leases from the enable_reassembly pool, as
+  // IPv4's); 0: fragments are dropped (none of the reassembly code).
+  std::size_t ipv6_reassembly = 2;
 };
 
 namespace detail {
@@ -903,6 +906,8 @@ private:
     void (*v6_tcp_flush)(stack&, conn_slot&) noexcept = nullptr;
     bool (*v6_tcp_icmp_error)(stack&, const ip::icmp6::error_info&) noexcept = nullptr;
     void (*v6_tcp_path_mtu)(stack&, const io::ipv6_address*) noexcept = nullptr;
+    void (*v6_fragment)(stack&, const ip::v6::parsed&, const ip::v6::chain&) noexcept = nullptr;
+    void (*v6_reasm_expire)(stack&, time::instant) noexcept = nullptr;
   };
 
 protected:
@@ -1051,6 +1056,15 @@ private:
                          time::instant now) noexcept;
   // Tells the TCP connections to `dst` (every IPv6 one when null) their path MTU now.
   void v6_apply_path_mtu(const io::ipv6_address* dst) noexcept;
+  // Reassembly (RFC 8200 4.5, RFC 5722, RFC 7112; stack_reasm6.cpp), through the hooks.
+  static void hook_v6_fragment(stack& s, const ip::v6::parsed& pk, const ip::v6::chain& c) noexcept;
+  static void hook_v6_reasm_expire(stack& s, time::instant now) noexcept;
+  void v6_on_fragment(const ip::v6::parsed& pk, const ip::v6::chain& c) noexcept;
+  void v6_expire_reassembly(time::instant now) noexcept;
+  // What on_ipv6 does with an accepted packet's upper layer; `reassembled`: it came in
+  // fragments (no neighbor discovery then, RFC 6980 5).
+  void v6_dispatch(vtr::lease& frame, const ip::v6::parsed& pk, const ip::v6::chain& c,
+                   bool reassembled) noexcept;
   v6::destination& v6_destination(const io::ipv6_address& dst) noexcept;
   // The UDP socket for a datagram to `port` from `remote`: the one connected to it, else
   // an unconnected one.
@@ -1270,7 +1284,8 @@ struct stack::storage {
   std::array<ip::route, L.routes> routes{};
   [[no_unique_address]] std::conditional_t<
       (L.ipv6_addresses > 0),
-      v6::storage<L.ipv6_addresses, L.ipv6_neighbors, L.ipv6_groups, L.connections, L.udp_sockets>,
+      v6::storage<L.ipv6_addresses, L.ipv6_neighbors, L.ipv6_groups, L.connections, L.udp_sockets,
+                  L.ipv6_reassembly>,
       v6::no_storage> v6{};
   tables view() noexcept {
     return {conns,   conn_index, timer_heap, due,    listeners, udps,
@@ -1311,6 +1326,10 @@ const stack::protocol_hooks& stack::hooks_for() noexcept {
         p.v6_tcp_flush = &hook_v6_tcp_flush;
         p.v6_tcp_icmp_error = &hook_v6_tcp_icmp_error;
         p.v6_tcp_path_mtu = &hook_v6_tcp_path_mtu;
+      }
+      if constexpr (L.ipv6_reassembly > 0) {
+        p.v6_fragment = &hook_v6_fragment;
+        p.v6_reasm_expire = &hook_v6_reasm_expire;
       }
     }
     return p;

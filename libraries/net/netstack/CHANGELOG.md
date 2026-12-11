@@ -18,6 +18,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   RFC 5927 validation for TCP), hard and soft errors to TCP, `udp6_socket::take_error`
   (`udp6_error`), `stack::ipv6_path_mtu`.
 - IPv6 output fragmentation for UDP and echo replies; `udp6_socket::set_dont_fragment`.
+- IPv6 reassembly (`stack_limits::ipv6_reassembly`, default 2): RFC 8200 4.5 errors, RFC
+  5722 overlaps, RFC 7112 header chain, RFC 6980; `ip::v6::param::incomplete_chain`.
 - Static routes (`set_routes`, `static_routes`, `next_hop`; `stack_limits::routes`, 4 by
   default; `routes_dropped`) and the interface MTU (`set_interface_mtu`,
   `interface_mtu`), which `dhcp_host_adapter` applies from DHCP options 121 and 26. The

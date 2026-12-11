@@ -147,7 +147,8 @@ struct chain_error {
 
 namespace param {
 inline constexpr std::uint8_t header_field = 0, unrecognized_next_header = 1,
-                              unrecognized_option = 2;
+                              unrecognized_option = 2,
+                              incomplete_chain = 3; // a first fragment's (RFC 7112 5)
 }
 
 namespace detail {

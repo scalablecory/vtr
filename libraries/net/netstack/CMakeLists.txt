@@ -5,7 +5,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME netstack KIND portable DEPS core random coro time buffer pools async-io ethernet ip udp tcp
   SOURCES src/stack.cpp src/stack_frames.cpp src/stack_input.cpp src/stack_protocols.cpp
   src/stack_tcp.cpp src/stack_streams.cpp src/stack_udp.cpp src/stack_ipv6.cpp src/stack_udp6.cpp
-  src/stack_tcp6.cpp)
+  src/stack_tcp6.cpp src/stack_reasm6.cpp)
 vtr_test(NAME netstack_test SOURCES tests/netstack_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_ipv4_test SOURCES tests/ipv4_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_ipv6_test SOURCES tests/ipv6_test.cpp DEPS netstack executor simulation TIMEOUT 300)
@@ -26,7 +26,8 @@ set(netstack_protocol_symbols "stack::on_tcp"
 # IPv6 (decision 0043): the example's stack has no IPv6 addresses, so none of it is linked;
 # netstack_ipv6_test's has (netstack_ipv6_linked shows the patterns match).
 set(netstack_ipv6_symbols "stack::on_ipv6" "stack::on_icmp6" "stack::v6_service"
-  "stack::send_ipv6" "stack::on_ra")
+  "stack::send_ipv6" "stack::on_ra" "stack::on_udp6" "stack::on_tcp6" "stack::v6_on_fragment"
+  "stack::send_ipv6_fragments")
 if(VTR_BUILD_TESTS AND VTR_BUILD_EXAMPLES AND NOT VTR_FREESTANDING)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   set(forbid "")

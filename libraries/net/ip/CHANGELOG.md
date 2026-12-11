@@ -7,6 +7,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - IPv6 codecs (decision 0043): `ipv6.hpp` (header, extension chain walk, pseudo-header
   sum, fragment and Router Alert headers) and `icmp6.hpp` (ICMPv6 errors and echo,
   neighbor discovery, MLDv2); test `ipv6_test`, fuzz target `ipv6_packet_fuzz`.
+- `v6::param::incomplete_chain` (RFC 7112's parameter problem code 3).
 - `route`: a static route (destination, prefix, router; `matches`), for the stack's
   route table.
 - `detail::checksum_add_neon` on AArch64, compared with the reference by the tests and
