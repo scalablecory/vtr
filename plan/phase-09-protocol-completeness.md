@@ -111,8 +111,19 @@
       `rfc3396.md`, `rfc3442.md`. Each mutation killed but one: removing the width check
       (over 32) gives undefined behavior (a 5-octet destination, a negative shift) that
       happens to reject the route, so no test can tell.
-- [ ] virtio-net: mergeable receive buffers, TSO/GSO, indirect descriptors (those not
-      adopted in phase 6c); PCI configuration through ECAM (MCFG).
+- [x] virtio-net: mergeable receive buffers, TSO/GSO, indirect descriptors (those not
+      adopted in phase 6c); PCI configuration through ECAM (MCFG). Done 2026-12-11:
+      ECAM from the MCFG (`pci_config_qemu`, `pci_config_nomcfg_qemu`); MRG_RXBUF and
+      INDIRECT_DESC, on by default (ring capacity doubled; measured within noise, see the
+      virtio README); TCP segmentation offload end to end: the TCP sender's bursts, the
+      stack's `use_segmentation` over IPv4 and IPv6, `io::segmenting_packet_device`, a
+      simulated offload device and the software segmenter (`netstack_tso_test`, fuzz
+      target `netstack_segmentation_fuzz`), virtio HOST_TSO4/6 with the register model
+      checking 5.1.6.2.1 (matrix rows 42 to 45), and `interop_uefi` checking QEMU cuts
+      the frames and the data survives netem; chargen +16%. Every mutation killed but the
+      equivalents named in the commits. GUEST_TSO (receive coalescing) not adopted,
+      decided by Claude under the delegation: it would make every receive lease 64 KiB
+      against the profile's 2 KiB pools, and upload already matches download (README).
 - [ ] Per-core connection lookup and flow steering with multiqueue VirtIO.
 - [x] Differential testing against Linux across the extended feature set (the M1 feature
       set is covered in phase 6c). Done 2026-12-11: `tcp_differential_netns` runs every

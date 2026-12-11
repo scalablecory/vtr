@@ -208,6 +208,17 @@ def main():
             print('TCP %-50s chargen 8 MiB %7.1f MB/s, discard 8 MiB %7.1f MB/s'
                   % (title + ':', down, up))
         netns.set_tcp_options()
+        if kind == 'uefi':
+            # QEMU's virtio-net on a TAP offers HOST_TSO4/6: the chargen data above went
+            # out in frames of several segments that the device cut, and arrived intact.
+            r = subprocess.run(['curl', '-sS', '--max-time', '5', 'http://%s/stats' % addr],
+                               capture_output=True, text=True)
+            seg = re.search(r'^virtio\.tx_segmented (\d+)$', r.stdout, re.M)
+            tso = re.search(r'^tcp\.tso_frames (\d+)$', r.stdout, re.M)
+            if not seg or not tso or int(seg.group(1)) == 0 or int(seg.group(1)) != int(tso.group(1)):
+                raise RuntimeError('segmentation offload unused: %r %r' % (seg and seg.group(0),
+                                                                           tso and tso.group(0)))
+            print('TSO: %s frames cut by the device' % seg.group(1))
 
         if with_netem and native:
             for spec in NETEM_ROWS:

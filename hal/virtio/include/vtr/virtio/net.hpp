@@ -35,7 +35,8 @@
 // frames marked DATA_VALID or NEEDS_CSUM skip the stack's L4 check, see rx_checksum_ok()),
 // VIRTIO_NET_F_STATUS (link state through link_changed(), with an optional config-change
 // interrupt vector), VIRTIO_NET_F_MRG_RXBUF and VIRTIO_F_INDIRECT_DESC (above; receive
-// chains without MRG_RXBUF stay two direct descriptors: see the README). With MaxPairs > 1 only:
+// chains without MRG_RXBUF stay two direct descriptors: see the README), VIRTIO_NET_F_HOST_TSO4
+// and HOST_TSO6 together, with CSUM (try_transmit_segmented). With MaxPairs > 1 only:
 // VIRTIO_NET_F_CTRL_VQ and VIRTIO_NET_F_MQ (the pair count is set once at init through the control
 // queue; without MQ, one pair).
 #pragma once
@@ -81,7 +82,15 @@ struct net_config {
   bool checksum_offload = true;            // negotiate CSUM and GUEST_CSUM if offered
   bool mergeable_rx = true;                // negotiate MRG_RXBUF if offered
   bool indirect_desc = true;               // negotiate INDIRECT_DESC if offered
+  // Negotiate HOST_TSO4 and HOST_TSO6 when both are offered, with CSUM (VIRTIO 1.2
+  // 5.1.3.1): capabilities() then gives tso_max_frame, and try_transmit_segmented sends
+  // a TCP frame of several segments that the device cuts.
+  bool segmentation_offload = true;
 };
+
+// The largest frame try_transmit_segmented takes: an Ethernet header and an IP packet of
+// 65,535 bytes (what the IP length field can say).
+inline constexpr std::uint32_t max_segmented_frame = 14 + 65535;
 
 // Per queue pair. The device-level counters (link_changes, needs_reset, control_rejected)
 // are kept in pair 0's, which core 0 owns.
@@ -93,13 +102,16 @@ struct net_stats {
       needs_reset = 0,           // the device set DEVICE_NEEDS_RESET and was stopped
       control_rejected = 0,      // the device refused the pair count (one pair is used)
       dma_map_failures = 0,      // sends refused and receive buffers parked: no mapping
-      rx_merged = 0;             // frames gathered from several mergeable buffers
+      rx_merged = 0,             // frames gathered from several mergeable buffers
+      tx_segmented = 0;          // frames sent for the device to cut (HOST_TSO4/6)
 };
 
 // virtio_net_hdr fields (VIRTIO 1.2 5.1.6).
 namespace net_hdr {
 inline constexpr std::uint8_t needs_csum = 1, data_valid = 2;
-inline constexpr std::size_t flags = 0, csum_start = 6, csum_offset = 8, num_buffers = 10;
+inline constexpr std::uint8_t gso_none = 0, gso_tcpv4 = 1, gso_tcpv6 = 4, gso_ecn = 0x80;
+inline constexpr std::size_t flags = 0, gso_type = 1, hdr_len = 2, gso_size = 4, csum_start = 6,
+                             csum_offset = 8, num_buffers = 10;
 } // namespace net_hdr
 inline constexpr std::uint16_t net_s_link_up = 1;
 // Feature bits and the control command used with several pairs (VIRTIO 1.2 5.1.3, 5.1.6.5).
@@ -190,6 +202,12 @@ public:
       wanted |= feature::net_mrg_rxbuf;
     if (cfg.indirect_desc)
       wanted |= feature::indirect_desc;
+    // Segmentation needs the device to checksum (5.1.3.1), and both families: the stack
+    // asks for it per frame without knowing which one a device would take.
+    constexpr std::uint64_t tso = feature::net_host_tso4 | feature::net_host_tso6;
+    if (cfg.segmentation_offload && cfg.checksum_offload && (offered & tso) == tso &&
+        (offered & feature::net_csum))
+      wanted |= tso;
     if constexpr (multi)
       if ((offered & net_feature::ctrl_vq) && (offered & net_feature::mq))
         wanted |= net_feature::ctrl_vq | net_feature::mq;
@@ -385,6 +403,11 @@ public:
   {
     return q_[0].try_transmit(std::move(l));
   }
+  io::result<void> try_transmit_segmented(vtr::lease l, std::uint32_t segment_size) noexcept
+    requires(!multi)
+  {
+    return q_[0].try_transmit_segmented(std::move(l), segment_size);
+  }
   bool poll() noexcept
     requires(!multi)
   {
@@ -399,6 +422,8 @@ public:
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
     io::packet_capabilities c;
     c.tx_checksum_offload = (features_ & feature::net_csum) != 0;
+    if (features_ & feature::net_host_tso4)
+      c.tso_max_frame = max_segmented_frame;
     return c;
   }
   [[nodiscard]] const net_stats& stats() const noexcept { return q_[0].stats_; }
@@ -434,12 +459,29 @@ public:
       return {this, std::move(l), tok};
     }
 
-    io::result<void> try_transmit(vtr::lease l) noexcept {
+    io::result<void> try_transmit(vtr::lease l) noexcept { return transmit(std::move(l), 0); }
+    // A TCP frame of several segments (io::segmenting_packet_device), its checksum field
+    // holding the pseudo-header sum over the whole length, for the device to cut into
+    // `segment_size` bytes of payload each (VIRTIO 1.2 5.1.6.2: GSO_TCPV4 or GSO_TCPV6,
+    // NEEDS_CSUM). Refused (invalid_argument) without HOST_TSO, for a frame that is not
+    // IPv4 or IPv6 TCP without extension headers or fragmentation, and for one carrying
+    // CWR (its ECN bit would need HOST_ECN; the TCP sender never puts it in a burst).
+    io::result<void> try_transmit_segmented(vtr::lease l, std::uint32_t segment_size) noexcept {
+      if (segment_size == 0 || segment_size > 0xffff)
+        return std::unexpected(io::error::invalid_argument);
+      return transmit(std::move(l), segment_size);
+    }
+
+  private:
+    io::result<void> transmit(vtr::lease l, std::uint32_t segment_size) noexcept {
       if (!live()) // stopped, or a pair not started (5.1.6.5.5: none past the pair count)
         return std::unexpected(io::error::closed);
       reclaim_tx();
-      if (l.size() > max_frame || l.size() == 0)
+      if (l.size() > (segment_size ? max_segmented_frame : max_frame) || l.size() == 0)
         return std::unexpected(io::error::message_too_long);
+      std::byte gso[net_hdr_size];
+      if (segment_size != 0 && !gso_header(gso, l.bytes(), segment_size))
+        return std::unexpected(io::error::invalid_argument);
       if (tx_free_count_ == 0) {
         ++stats_.tx_full;
         return std::unexpected(io::error::no_buffer_space);
@@ -453,7 +495,12 @@ public:
       // Slot s's record: a two-entry indirect table, then the header.
       std::byte* rec = tx_records_ + std::size_t{s} * tx_record_bytes;
       std::byte* hdr = rec + 2 * sizeof(desc);
-      fill_tx_header(hdr, l);
+      if (segment_size != 0) {
+        std::memcpy(hdr, gso, net_hdr_size);
+        ++stats_.tx_segmented;
+      } else {
+        fill_tx_header(hdr, l);
+      }
       // The chain: header, then frame; in the record's table with INDIRECT_DESC (one ring
       // slot), else in the ring itself (two).
       const desc chain[2] = {
@@ -475,6 +522,8 @@ public:
       ++stats_.tx_frames;
       return {};
     }
+
+  public:
     [[nodiscard]] io::mac_address mac() const noexcept { return d_->mac_; }
     [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
       return d_->capabilities();
@@ -660,6 +709,51 @@ public:
       std::memset(hdr, 0, net_hdr_size);
       if (d_->features_ & feature::net_csum)
         mark_checksum(hdr, l.bytes());
+    }
+    // The header of a frame for the device to cut (VIRTIO 1.2 5.1.6.2.1): NEEDS_CSUM over
+    // the TCP segment, gso_type by family, hdr_len the headers through TCP's, gso_size the
+    // segment size. False if the frame cannot be segmented (see try_transmit_segmented).
+    bool gso_header(std::byte* hdr, std::span<const std::byte> f,
+                    std::uint32_t segment_size) const noexcept {
+      if (!(d_->features_ & feature::net_host_tso4) || f.size() < 14 + 20)
+        return false;
+      std::size_t ip_len;
+      std::uint8_t type;
+      if (f[12] == std::byte{0x08} && f[13] == std::byte{0x00}) {
+        const auto vihl = std::to_integer<std::uint8_t>(f[14]);
+        ip_len = std::size_t{vihl & 0xfu} * 4;
+        if ((vihl >> 4) != 4 || ip_len < 20 || f[23] != std::byte{6} ||
+            (std::to_integer<std::uint8_t>(f[20]) & 0x3f) || f[21] != std::byte{0})
+          return false;
+        type = net_hdr::gso_tcpv4;
+      } else if (f[12] == std::byte{0x86} && f[13] == std::byte{0xdd}) {
+        if ((std::to_integer<std::uint8_t>(f[14]) >> 4) != 6 || f[20] != std::byte{6})
+          return false; // not TCP right after the fixed header
+        ip_len = 40;
+        type = net_hdr::gso_tcpv6;
+      } else {
+        return false;
+      }
+      const std::size_t tcp = 14 + ip_len;
+      if (f.size() < tcp + 20)
+        return false;
+      const std::size_t headers =
+          tcp + std::size_t{std::to_integer<std::uint8_t>(f[tcp + 12])} / 16 * 4;
+      if (headers < tcp + 20 || f.size() <= headers ||
+          (std::to_integer<std::uint8_t>(f[tcp + 13]) & 0x80)) // CWR
+        return false;
+      std::memset(hdr, 0, net_hdr_size);
+      hdr[net_hdr::flags] = std::byte{net_hdr::needs_csum};
+      hdr[net_hdr::gso_type] = std::byte{type};
+      const auto hl = static_cast<std::uint16_t>(headers);
+      const auto gs = static_cast<std::uint16_t>(segment_size);
+      const auto start = static_cast<std::uint16_t>(tcp);
+      const std::uint16_t off = 16;
+      std::memcpy(hdr + net_hdr::hdr_len, &hl, 2); // little-endian (checked in virtqueue)
+      std::memcpy(hdr + net_hdr::gso_size, &gs, 2);
+      std::memcpy(hdr + net_hdr::csum_start, &start, 2);
+      std::memcpy(hdr + net_hdr::csum_offset, &off, 2);
+      return true;
     }
     // Asks the device to complete the TCP or UDP checksum of an IPv4 frame (the stack
     // wrote the pseudo-header sum when capabilities() said tx_checksum_offload). Other

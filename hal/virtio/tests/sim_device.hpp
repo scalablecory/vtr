@@ -18,6 +18,7 @@
 #include <vector>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/machine/machine.hpp>
+#include <vtr/net/segmentation.hpp>
 #include <vtr/virtio/transport.hpp>
 #include <vtr/virtio/virtqueue.hpp>
 
@@ -75,7 +76,8 @@ public:
   struct options {
     std::uint64_t features = feature::version_1 | feature::net_mac | feature::net_status |
                              feature::ring_event_idx | feature::net_csum | feature::net_guest_csum |
-                             feature::net_mrg_rxbuf | feature::indirect_desc;
+                             feature::net_mrg_rxbuf | feature::indirect_desc |
+                             feature::net_host_tso4 | feature::net_host_tso6;
     std::uint16_t queue_max = 256;
     bool reject_features = false;
     bool reverse_tx_completion = false; // complete transmissions out of order
@@ -283,7 +285,8 @@ public:
   std::uint8_t mac[6] = {0x52, 0x54, 0x00, 0x12, 0x34, 0x56};
   std::uint64_t driver_features = 0;
   unsigned resets = 0, notifications = 0, interrupts = 0, rx_dropped = 0, csum_completed = 0,
-           isr_reads = 0, indirect_sent = 0; // frames sent through an indirect table
+           isr_reads = 0, indirect_sent = 0, // frames sent through an indirect table
+      gso_frames = 0, gso_pieces = 0;        // frames with gso_type set, and what they made
   std::uint8_t rx_flags = 0;                 // virtio_net_hdr flags put on received frames
   bool link = true;
 
@@ -498,6 +501,44 @@ private:
       ++interrupts;
     }
   }
+  // A frame with gso_type set (VIRTIO 1.2 5.1.6.2): the driver's header checked against
+  // 5.1.6.2.1, then the frame cut as a device would (net::segment_tcp_frame), each piece
+  // into `sent`. A frame breaking a rule is recorded as a violation and dropped.
+  void segment(const std::byte* hdr, const std::vector<std::byte>& frame, std::uint16_t pair) {
+    ++gso_frames;
+    const auto type = std::to_integer<std::uint8_t>(hdr[1]);
+    std::uint16_t hdr_len, gso_size, start, off;
+    std::memcpy(&hdr_len, hdr + 2, 2);
+    std::memcpy(&gso_size, hdr + 4, 2);
+    std::memcpy(&start, hdr + 6, 2);
+    std::memcpy(&off, hdr + 8, 2);
+    const bool v4 = type == 1, v6 = type == 4;
+    if (!v4 && !v6)
+      return violation("a gso_type this device does not take (5.1.6.2.1)");
+    if (!(driver_features & (v4 ? feature::net_host_tso4 : feature::net_host_tso6)))
+      return violation("gso_type without its HOST_TSO feature (5.1.6.2.1)");
+    if (!(std::to_integer<int>(hdr[0]) & 1))
+      return violation("gso_type without NEEDS_CSUM (5.1.6.2.1)");
+    if (gso_size == 0)
+      return violation("gso_type with a gso_size of 0 (5.1.6.2.1)");
+    const std::size_t ip_len =
+        v4 ? std::size_t{std::to_integer<std::uint8_t>(frame[14]) & 0xfu} * 4 : 40;
+    const std::size_t tcp = 14 + ip_len;
+    if (frame.size() < tcp + 20 || start != tcp || off != 16)
+      return violation("csum_start and csum_offset do not name the TCP checksum");
+    const std::size_t headers =
+        tcp + std::size_t{std::to_integer<std::uint8_t>(frame[tcp + 12])} / 16 * 4;
+    if (hdr_len < headers)
+      return violation("hdr_len shorter than the headers (5.1.6.2.1)");
+    if (!net::partial_checksum_ok(frame))
+      return violation("the checksum field is not the pseudo-header sum (5.1.6.2.1)");
+    std::vector<std::byte> scratch(headers + gso_size);
+    net::segment_tcp_frame(frame, gso_size, scratch, [&](std::span<const std::byte> piece) {
+      sent.emplace_back(piece.begin(), piece.end());
+      sent_pair.push_back(pair);
+      ++gso_pieces;
+    });
+  }
   // Completes a NEEDS_CSUM checksum: the ones' complement sum from csum_start to the end,
   // complemented, at csum_start + csum_offset.
   void complete_checksum(const std::byte* hdr, std::vector<std::byte>& frame) {
@@ -580,9 +621,13 @@ private:
       });
       if (q.desc[head].flags & desc_indirect)
         ++indirect_sent;
-      complete_checksum(hdr, frame);
-      sent.push_back(std::move(frame));
-      sent_pair.push_back(static_cast<std::uint16_t>(qi / 2));
+      if (hdr[1] != std::byte{0}) {
+        segment(hdr, frame, static_cast<std::uint16_t>(qi / 2));
+      } else {
+        complete_checksum(hdr, frame);
+        sent.push_back(std::move(frame));
+        sent_pair.push_back(static_cast<std::uint16_t>(qi / 2));
+      }
       heads[nheads++ & 255] = head;
     }
     if (event_idx())

@@ -6,6 +6,7 @@
 #include <vtr/core/endian.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/io/testing/packet_contract.hpp>
+#include <vtr/ip/ipv6.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/virtio/net.hpp>
 #include <vtr/virtio/pci_transport.hpp>
@@ -91,7 +92,8 @@ TEST_CASE("virtio: initializes, negotiates VERSION_1 and MAC, and fills the rece
   CHECK(f.dev.driver_features == (virtio::feature::version_1 | virtio::feature::net_mac |
                                   virtio::feature::net_status | virtio::feature::ring_event_idx |
                                   virtio::feature::net_csum | virtio::feature::net_guest_csum |
-                                  virtio::feature::net_mrg_rxbuf | virtio::feature::indirect_desc));
+                                  virtio::feature::net_mrg_rxbuf | virtio::feature::indirect_desc |
+                                  virtio::feature::net_host_tso4 | virtio::feature::net_host_tso6));
   CHECK(f.drv.mac() == io::mac_address{{0x52, 0x54, 0x00, 0x12, 0x34, 0x56}});
   CHECK_EQ(f.rx_pool.available(), rx_count - 256u); // one buffer per descriptor
   // Rejected features and missing VERSION_1 fail cleanly and release everything.
@@ -1540,4 +1542,152 @@ TEST_CASE("virtio: one pair costs no control queue") {
   };
   CHECK_EQ(sizeof(one), sizeof(control_free));
   CHECK_EQ(one::memory_needed(256), one::pair_memory(256));
+}
+
+static_assert(io::segmenting_packet_device<driver>);
+
+namespace {
+// A TCP frame of `payload` bytes (byte i is i * 7), over IPv4 or IPv6, its checksum field
+// the pseudo-header sum a stack writes for the device (ip::partial_checksum).
+std::vector<std::byte> tcp_frame(bool v6, std::size_t payload, std::uint8_t flags = 0x18,
+                                 std::uint8_t proto = 6) {
+  const std::size_t ip = 14, iph = v6 ? 40 : 20, tcp = ip + iph, hdrs = tcp + 20;
+  std::vector<std::byte> f(hdrs + payload);
+  store_be16(f.data() + 12, v6 ? 0x86dd : 0x0800);
+  const auto len = static_cast<std::uint16_t>(f.size() - tcp);
+  if (v6) {
+    f[ip] = std::byte{0x60};
+    store_be16(f.data() + ip + 4, len);
+    f[ip + 6] = std::byte{proto};
+    f[ip + 7] = std::byte{64};
+    for (int i = 0; i < 32; ++i)
+      f[ip + 8 + i] = std::byte(static_cast<unsigned char>(0xa0 + i));
+  } else {
+    f[ip] = std::byte{0x45};
+    store_be16(f.data() + ip + 2, static_cast<std::uint16_t>(f.size() - ip));
+    f[ip + 8] = std::byte{64};
+    f[ip + 9] = std::byte{proto};
+    store_be32(f.data() + ip + 12, 0x0a000001);
+    store_be32(f.data() + ip + 16, 0x0a000002);
+    store_be16(f.data() + ip + 10, ip::checksum(std::span(f).subspan(ip, 20)));
+  }
+  store_be32(f.data() + tcp + 4, 1000); // sequence
+  f[tcp + 12] = std::byte{0x50};
+  f[tcp + 13] = std::byte{flags};
+  for (std::size_t i = 0; i < payload; ++i)
+    f[hdrs + i] = std::byte(static_cast<unsigned char>(i * 7));
+  const auto a = [&](std::size_t at) {
+    io::ipv6_address x;
+    for (int i = 0; i < 16; ++i)
+      x.bytes[i] = std::to_integer<std::uint8_t>(f[at + i]);
+    return x;
+  };
+  store_be16(f.data() + tcp + 16, v6 ? ip::v6::partial_checksum(a(ip + 8), a(ip + 24), 6, len)
+                                     : ip::partial_checksum(io::ipv4_address{0x0a000001},
+                                                            io::ipv4_address{0x0a000002}, 6, len));
+  return f;
+}
+lease copy_into(buffer_pool& p, const std::vector<std::byte>& f) {
+  auto l = p.try_acquire();
+  std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
+  return l;
+}
+} // namespace
+
+TEST_CASE("virtio: segmentation offload: a TCP frame over IPv4 or IPv6 goes with GSO fields, "
+          "and the device's pieces carry it with valid checksums (VIRTIO 1.2 5.1.6.2)") {
+  fixed_buffer_pool<65549, 4> big; // first: outlives the leases the driver holds
+  fixture f;
+  REQUIRE(f.ok);
+  CHECK_EQ(f.drv.capabilities().tso_max_frame, 14u + 65535u);
+  for (const bool v6 : {false, true}) {
+    const std::size_t payload = 20000, seg = 1448;
+    const std::size_t hdrs = v6 ? 74 : 54;
+    f.dev.sent.clear();
+    const auto before = f.dev.gso_pieces;
+    REQUIRE(f.drv.try_transmit_segmented(copy_into(big, tcp_frame(v6, payload)), seg).has_value());
+    const std::size_t pieces = (payload + seg - 1) / seg;
+    CHECK_EQ(f.dev.gso_pieces - before, pieces);
+    REQUIRE(f.dev.sent.size() == pieces);
+    std::size_t got = 0;
+    bool data_ok = true, sums_ok = true, sizes_ok = true;
+    for (auto& p : f.dev.sent) {
+      sizes_ok = sizes_ok && p.size() <= hdrs + seg && p.size() > hdrs;
+      for (std::size_t i = hdrs; i < p.size(); ++i)
+        data_ok = data_ok && p[i] == std::byte(static_cast<unsigned char>((got + i - hdrs) * 7));
+      got += p.size() - hdrs;
+      // A complete checksum: recomputing it changes nothing.
+      auto again = p;
+      net::complete_checksum(again);
+      sums_ok = sums_ok && again == p;
+    }
+    CHECK_EQ(got, payload);
+    CHECK(data_ok);
+    CHECK(sums_ok);
+    CHECK(sizes_ok);
+  }
+  CHECK_EQ(f.dev.gso_frames, 2u);
+  CHECK_EQ(f.drv.stats().tx_segmented, 2u);
+  CHECK_EQ(f.drv.stats().tx_csum_offloaded, 0u); // the GSO header carries its own
+  // A segmented frame takes one slot like any other: reclaimed, the ring is whole again.
+  for (int i = 0; i < 600; ++i)
+    REQUIRE(f.drv.try_transmit_segmented(copy_into(big, tcp_frame(i & 1, 3000)), 1000).has_value());
+}
+
+TEST_CASE("virtio: segmentation offload refuses what it cannot ask the device to cut") {
+  fixed_buffer_pool<65600, 4> big;
+  fixture f;
+  REQUIRE(f.ok);
+  auto refused = [&](const std::vector<std::byte>& fr, std::uint32_t seg) {
+    auto r = f.drv.try_transmit_segmented(copy_into(big, fr), seg);
+    return r.has_value() ? io::error{} : r.error();
+  };
+  CHECK(refused(tcp_frame(false, 3000), 0) == io::error::invalid_argument);
+  CHECK(refused(tcp_frame(false, 3000), 70000) == io::error::invalid_argument);
+  CHECK(refused(tcp_frame(false, 3000, 0x18, 17), 1000) == io::error::invalid_argument); // UDP
+  CHECK(refused(tcp_frame(true, 3000, 0x18, 17), 1000) == io::error::invalid_argument);
+  CHECK(refused(tcp_frame(false, 3000, 0x98), 1000) == io::error::invalid_argument); // CWR
+  CHECK(refused(tcp_frame(false, 65535 - 40 + 1), 1000) == io::error::message_too_long);
+  auto ipv4_fragment = tcp_frame(false, 3000);
+  ipv4_fragment[20] = std::byte{0x20}; // MF
+  CHECK(refused(ipv4_fragment, 1000) == io::error::invalid_argument);
+  auto arp = tcp_frame(false, 3000);
+  arp[13] = std::byte{0x06};
+  CHECK(refused(arp, 1000) == io::error::invalid_argument);
+  CHECK(refused(tcp_frame(false, 0), 1000) == io::error::invalid_argument); // no payload
+  // An ordinary transmit still takes no frame over 1514 bytes.
+  auto plain = f.drv.try_transmit(copy_into(big, tcp_frame(false, 3000)));
+  CHECK(!plain.has_value());
+  CHECK_EQ(f.dev.gso_frames, 0u);
+  CHECK(f.dev.sent.empty());
+}
+
+TEST_CASE("virtio: segmentation offload is negotiated only with checksum offload and both "
+          "families") {
+  sim_net_device::options only4;
+  only4.features &= ~virtio::feature::net_host_tso6;
+  sim_net_device::options no_csum;
+  no_csum.features &= ~virtio::feature::net_csum;
+  for (auto o : {only4, no_csum}) {
+    fixed_buffer_pool<4096, 1> big;
+    fixture f(o);
+    REQUIRE(f.ok);
+    CHECK_EQ(f.dev.driver_features &
+                 (virtio::feature::net_host_tso4 | virtio::feature::net_host_tso6),
+             0u);
+    CHECK_EQ(f.drv.capabilities().tso_max_frame, 0u);
+    auto r = f.drv.try_transmit_segmented(copy_into(big, tcp_frame(false, 3000)), 1000);
+    CHECK(!r.has_value());
+  }
+  virtio::net_config off;
+  off.segmentation_offload = false;
+  fixture g(sim_net_device::options(), 256, off);
+  REQUIRE(g.ok);
+  CHECK_EQ(g.drv.capabilities().tso_max_frame, 0u);
+  CHECK_EQ(g.dev.driver_features & virtio::feature::net_host_tso4, 0u);
+  virtio::net_config no_offload;
+  no_offload.checksum_offload = false;
+  fixture h(sim_net_device::options(), 256, no_offload);
+  REQUIRE(h.ok);
+  CHECK_EQ(h.drv.capabilities().tso_max_frame, 0u);
 }

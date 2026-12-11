@@ -67,6 +67,18 @@ Negotiated when the device offers them, each with the software path kept:
   the packet and every entry it claims are dropped and reposted, and nothing past what
   the device returned is read. Frames still never exceed 1514 bytes (no GUEST_TSO), so
   QEMU puts each in one buffer.
+- `VIRTIO_NET_F_HOST_TSO4` and `HOST_TSO6` (`net_config::segmentation_offload`),
+  accepted together and only with CSUM (5.1.3.1): `capabilities()` reports
+  `tso_max_frame` (14 + 65535), and `try_transmit_segmented(lease, segment_size)` (the
+  `io::segmenting_packet_device` concept) sends an IPv4 or IPv6 TCP frame of several
+  segments, its checksum field the pseudo-header sum over the whole length, with
+  NEEDS_CSUM, gso_type TCPV4 or TCPV6, hdr_len the headers through TCP's and gso_size
+  the segment size (5.1.6.2.1); the device cuts it (`tx_segmented`). Refused
+  (`invalid_argument`) for anything else: not TCP, IPv6 extension headers, an IPv4
+  fragment, no payload, and a frame carrying CWR, whose ECN bit would need HOST_ECN (the
+  TCP sender never puts that segment in a burst). The netstack uses it through
+  `stack::use_segmentation(large_pool)`; the UEFI test image does, for its bulk
+  services. Measured below.
 - `VIRTIO_F_INDIRECT_DESC` (`net_config::indirect_desc`): a transmit chain (header and
   frame) is a two-entry indirect table in the driver's DMA area (48 bytes per slot,
   table then header, counted in `memory_needed`), so it takes one ring slot and a queue
@@ -140,9 +152,30 @@ awaiters and take no frames.
 
 ## Not supported
 Legacy/transitional interface, packed virtqueues, indirect descriptors for receive
-chains (above), segmentation offloads (TSO/GSO), RSS and hash reports (steering is the
-host's: a multiqueue tap keeps each flow on the queue the guest sent it from),
-virtio-blk (phase 12).
+chains (above), HOST_ECN and UFO, receive coalescing (GUEST_TSO4/6), RSS and hash
+reports (steering is the host's: a multiqueue tap keeps each flow on the queue the
+guest sent it from), virtio-blk (phase 12).
+
+GUEST_TSO is not adopted (decided by Claude under the owner's delegation, 2026-12-11):
+the device would hand the guest coalesced frames of up to 64 KiB, which every receive
+lease the stack swaps in or copies into would then have to hold, against the fixed
+2 KiB receive pools of the M1 profile; the upload path (discard) runs at the same rate
+as the download with segmentation, so it is not the limit worth that memory.
+
+Segmentation offload, measured 2026-12-11 (`ab.py run`, best of 3 x 10 s, the uefi test
+image under KVM with QEMU's TAP backend, Intel Core i7-4810MQ, load 2.4 to 2.7; the
+"off" run removed `use_segmentation` for the run only):
+
+| Measure | without segmentation | with (`use_segmentation`) |
+|---|---|---|
+| chargen (guest to host), MB/s | 379.5 | 441.1 (+16%) |
+| discard (host to guest), MB/s | 344.8 | 345.5 |
+| wrk 1 / 8 / 24 connections, req/s | 24937 / 124467 / 170274 | 25492 / 118008 / 165036 |
+
+Requests are small responses, never a burst: their differences are run-to-run noise at
+this load. With the stack's 16 KiB send buffer a frame holds at most 11 segments;
+`interop_uefi` checks the frames are used and the data arrives intact through netem's
+loss, reordering and corruption.
 
 Ring capacity, measured 2026-12-11 (`tools/perf/ab.py run NAME --only uefi --repeat 3`,
 best of 3 x 10 s, the uefi composition under KVM with QEMU's TAP backend, Intel Core

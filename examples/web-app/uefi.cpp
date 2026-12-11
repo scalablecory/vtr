@@ -37,6 +37,11 @@ fixed_buffer_pool<9216, native_limits.reassembly> reasm_pool;
 // 256 posted to the device (one per descriptor with MRG_RXBUF), the rest for swaps.
 fixed_buffer_pool<2048, 384> rx_pool;
 alignas(64) std::byte tcp_memory[native_tcp_memory];
+#ifdef VTR_WEB_APP_TEST_SERVICES
+// The bulk services' frames for segmentation offload (HOST_TSO4/6): up to 64 KiB of
+// segments each, cut by the device. Only the test image, which serves bulk data, pays.
+fixed_buffer_pool<65536, 8> tso_pool;
+#endif
 constexpr unsigned nic_line = 0;
 constexpr unsigned link_line = 1; // virtio config changes (link state)
 // Keyed from RDSEED/RDRAND in app_main before anything draws from it.
@@ -90,6 +95,7 @@ struct env {
                                     {"bad_used", n.bad_used},
                                     {"notifications", n.notifications},
                                     {"tx_csum_offloaded", n.tx_csum_offloaded},
+                                    {"tx_segmented", n.tx_segmented},
                                     {"rx_csum_valid", n.rx_csum_valid},
                                     {"link_changes", n.link_changes},
                                     {"needs_reset", n.needs_reset}};
@@ -249,6 +255,7 @@ int vtr::platform::app_main() noexcept {
   auto chargen = st.tcp_listen(19); // TCP chargen (RFC 864)
   if (!discard || !chargen)
     return 1;
+  st.use_segmentation(tso_pool); // used when the device negotiated segmentation
 #endif
   st.join_group(mdns::group);
   notifying_dhcp_host host(st);

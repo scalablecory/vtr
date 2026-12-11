@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Segmentation offload (`VIRTIO_NET_F_HOST_TSO4` and `HOST_TSO6` together, with CSUM;
+  `net_config::segmentation_offload`, on by default): `try_transmit_segmented` (an
+  `io::segmenting_packet_device`), `capabilities().tso_max_frame`,
+  `net_stats::tx_segmented`, `max_segmented_frame`. The test device model checks the
+  GSO header against VIRTIO 1.2 5.1.6.2.1 and cuts the frame (netstack's
+  `segment_tcp_frame`). Chargen from the UEFI test image is 16% faster.
 - Mergeable receive buffers (`VIRTIO_NET_F_MRG_RXBUF`, `net_config::mergeable_rx`, on by
   default): a receive buffer is one descriptor with the header at its start, so a queue
   of n descriptors posts n buffers (was n / 2). The lease handed back has the header

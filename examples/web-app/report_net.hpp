@@ -43,6 +43,7 @@ void stack(Emit&& emit, const vtr::net::stack& st) {
   const counter tcp[] = {vtr::telemetry::gauge("connections", st.connections_in_use()),
                          {"segments_in", s.tcp_segments_in},
                          {"segments_out", s.tcp_segments_out},
+                         {"tso_frames", s.tso_frames},
                          {"retransmissions", s.tcp_retransmissions},
                          {"rto_expiries", s.tcp_rto_expiries},
                          {"fast_retransmits", s.tcp_fast_retransmits},

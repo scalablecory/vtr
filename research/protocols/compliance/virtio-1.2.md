@@ -2,12 +2,12 @@
 
 Scope: the driver in `hal/virtio`: `pci_transport` (section 4.1, modern interface),
 `split_queue` (2.7) and `net_device` (5.1) with the features it negotiates (VERSION_1,
-MAC, STATUS, RING_EVENT_IDX, CSUM, GUEST_CSUM, MRG_RXBUF and INDIRECT_DESC since
+MAC, STATUS, RING_EVENT_IDX, CSUM, GUEST_CSUM, HOST_TSO4, HOST_TSO6, MRG_RXBUF and INDIRECT_DESC since
 2026-12-11). The rows are the "Driver Requirements"
 sections for those parts; legacy and transitional interfaces, packed virtqueues (2.8),
 virtqueue reset, notification data, shared memory, control
 commands other than VQ_PAIRS_SET (rows 37 to 41 cover MQ, negotiated with several pairs
-since 2026-12-09) and every network feature not negotiated (RSS, TSO, MTU,
+since 2026-12-09) and every network feature not negotiated (RSS, GUEST_TSO, HOST_ECN, UFO, MTU,
 ...) are n/a.
 Tests are `virtio_test` cases unless named otherwise; `virtio_used_ring_fuzz` drives the
 used ring with hostile input, and `m1_uefi` (`m1_test.py`) runs the driver on QEMU's
@@ -50,7 +50,7 @@ device catches a driver that breaks the device rules" shows that each check fire
 | 30 | 4.1.5.4.2 | MUST | one interrupt for configuration and queues handled | met: configuration changes are re-read on their own vector, and the link state also on poll | `link_changed` | "link state comes from the status field when negotiated" |
 | 31 | 5.1.4.2 | SHOULD, MUST | negotiate MAC and use it; otherwise a locally administered address | met (02:76:74:72:00:00) | `init` | "initializes, negotiates VERSION_1 and MAC, and fills the receive ring"; "without the MAC feature the driver uses a local address (VIRTIO 1.2 5.1.4.2)" |
 | 32 | 5.1.4.2 | SHOULD | without STATUS assume the link up; with it read the status bit | met | `read_link` | "link state comes from the status field when negotiated" |
-| 33 | 5.1.6.2.1 | MUST | transmit header: num_buffers 0; flags 0 without CSUM; no gso_type without TSO/UFO; never DATA_VALID or RSC_INFO | met: the header is zeroed per frame | `try_transmit` | "checksum offload marks TCP and UDP frames; the device completes them" |
+| 33 | 5.1.6.2.1 | MUST | transmit header: num_buffers 0; flags 0 without CSUM; no gso_type without TSO/UFO; never DATA_VALID or RSC_INFO | met: the header is zeroed per frame; gso_type only from `try_transmit_segmented` with HOST_TSO4 and HOST_TSO6 negotiated | `try_transmit`, `gso_header` | "checksum offload marks TCP and UDP frames; the device completes them"; "segmentation offload is negotiated only with checksum offload and both families" |
 | 34 | 5.1.6.2.1 | MUST | NEEDS_CSUM: csum_start and csum_offset set, the pseudo-header sum in place | met for unfragmented IPv4 TCP and UDP | `mark_checksum` | "checksum offload marks TCP and UDP frames; the device completes them" |
 | 35 | 5.1.6.3.1 | SHOULD, MUST | receive buffers of at least 1526 bytes without MRG_RXBUF; with it, each buffer at least the header | met: the 12-byte header plus 1514 or more either way (a buffer of 1526 or more with MRG_RXBUF) | `post_rx`, `post_all` | "initializes, negotiates VERSION_1 and MAC, and fills the receive ring"; "mergeable receive buffers hold the header too" |
 | 36 | 5.1.6.4.2 | MUST, MUST NOT | ignore unknown receive flags; csum fields only with NEEDS_CSUM; the checksum trusted only with NEEDS_CSUM or DATA_VALID | met | `take_rx` | "the device's checksum verdict on received frames is reported per frame" |
@@ -59,3 +59,7 @@ device catches a driver that breaks the device rules" shows that each check fire
 | 39 | 5.1.6.5.5 | MUST NOT | virtqueue_pairs of 0 or above max_virtqueue_pairs | met: the smaller of MaxPairs and the device's (at least 1) | `init` | "a device with fewer pairs, or without MQ, gets what it has" |
 | 40 | 5.1.6.5.5 | MUST | only transmitq1 used before VQ_PAIRS_SET | met: the command is sent inside `init`, before anything can transmit | `init` | "several pairs are negotiated and set through the control queue" |
 | 41 | 5.1.6.5.5 | MUST NOT | no packets on transmit queues past virtqueue_pairs once the command is placed | met: a pair that was not started (past the count, or after a refusal) is closed | `net_queue::live`, `try_transmit` | "a refused pair count leaves one pair; an unanswered one fails init" |
+| 42 | 5.1.3.1 | MUST NOT | HOST_TSO4 and HOST_TSO6 not accepted without CSUM | met: accepted only with CSUM, and only both together | `init` | "segmentation offload is negotiated only with checksum offload and both families" |
+| 43 | 5.1.6.2.1 | MUST | gso_type other than NONE: NEEDS_CSUM set and gso_size the MSS; the checksum field the pseudo-header sum, csum_start and csum_offset naming the TCP checksum | met; the device model records any breach as a violation | `gso_header` | "segmentation offload: a TCP frame over IPv4 or IPv6 goes with GSO fields, and the device's pieces carry it with valid checksums (VIRTIO 1.2 5.1.6.2)" |
+| 44 | 5.1.6.2.1 | MAY, SHOULD | hdr_len (without GUEST_HDRLEN) no less than the headers through the transport header | met: exactly the headers | `gso_header` | "segmentation offload: a TCP frame over IPv4 or IPv6 goes with GSO fields, and the device's pieces carry it with valid checksums (VIRTIO 1.2 5.1.6.2)" |
+| 45 | 5.1.6.2.1 | SHOULD NOT | no segmentation of TCP packets with the ECN bit (CWR) without HOST_ECN | met: refused; HOST_ECN is not negotiated | `gso_header` | "segmentation offload refuses what it cannot ask the device to cut" |
