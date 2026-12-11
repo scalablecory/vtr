@@ -1,7 +1,7 @@
 // Composition root: the M1 web application against the simulator (M1b item 4). The same
 // app.hpp, native stack, DHCP client and mDNS responder as the bootable image, on the
-// virtio-net driver over the simulated device model (with event indexes and checksum
-// offload negotiated), bridged onto a simulated Ethernet segment. On the segment: a DHCP
+// virtio-net driver over the simulated device model (with event indexes, checksum offload
+// and segmentation offload negotiated, the large frames from the image's pool), bridged onto a simulated Ethernet segment. On the segment: a DHCP
 // server, an mDNS resolver and 1,000 HTTP clients on ten client hosts, all on the native
 // stack, all in virtual time and driven by fixed seeds.
 //
@@ -108,6 +108,7 @@ struct app_host {
     st.emplace(cfg, time::clock_ref(n.clock), tx_pool, tcp_mem);
     net::attach_device(*st, nic);
     st->enable_reassembly(reasm_pool);
+    st->use_segmentation(tso_pool);
     listener.emplace(*st->tcp_listen(80));
     mdns.emplace(*st->udp_bind(mdns::port));
     dhcp_sock.emplace(*st->udp_bind(dhcp::client_port));
@@ -153,6 +154,9 @@ struct app_host {
   // are spare, as in the image (384, 256 posted).
   fixed_buffer_pool<2048, 256> rx_pool;
   fixed_buffer_pool<9216, native_limits.reassembly> reasm_pool;
+  // Segmentation offload, as the image (review P9R-5): the device model offers HOST_TSO4/6
+  // and cuts each large frame; a response longer than one segment (/stats) uses it.
+  fixed_buffer_pool<65536, 8> tso_pool;
   fixed_buffer_pool<2048, 64> bridge_pool;
   sim::packet_port port;
   random::generator rng;
@@ -208,6 +212,7 @@ void env::report_counters(Emit&& emit) const {
   web_app::report::pool(emit, "pool.tx", h->tx_pool);
   web_app::report::pool(emit, "pool.rx", h->rx_pool);
   web_app::report::pool(emit, "pool.reasm", h->reasm_pool);
+  web_app::report::pool(emit, "pool.tso", h->tso_pool);
 }
 
 // Whether a host backend with checksum validation would mark this frame DATA_VALID: an
@@ -705,7 +710,7 @@ constexpr std::uint8_t first_attacker_octet = 100;
 constexpr unsigned slow_per_attacker = 25;
 
 struct snapshot {
-  std::uint32_t conn, resp, mdns, dhcp, tx, nic_rx, rx, reasm, bridge;
+  std::uint32_t conn, resp, mdns, dhcp, tx, nic_rx, rx, reasm, tso, bridge;
   std::size_t app_conns, client_conns, timers, tasks, frames;
   bool operator==(const snapshot&) const = default;
 };
@@ -783,7 +788,7 @@ struct sim_world {
   void starve_all_pools() {
     for (buffer_pool* p : std::initializer_list<buffer_pool*>{
              &app->conn_pool, &app->resp_pool, &app->mdns_pool, &app->dhcp_pool, &app->tx_pool,
-             &app->nic_rx_pool, &app->rx_pool, &app->reasm_pool})
+             &app->nic_rx_pool, &app->rx_pool, &app->reasm_pool, &app->tso_pool})
       starve(*p);
   }
   void fill_timer_heap() { filling = true; }
@@ -886,6 +891,7 @@ struct sim_world {
     s.nic_rx = app->nic_rx_pool.available();
     s.rx = app->rx_pool.available();
     s.reasm = app->reasm_pool.available();
+    s.tso = app->tso_pool.available();
     s.bridge = app->bridge_pool.available();
     s.app_conns = app->st->connections_in_use();
     s.frames = app->a->frame_storage.in_use();
@@ -973,6 +979,39 @@ struct sim_world {
 
 // --- scenarios ---------------------------------------------------------------------------
 
+namespace {
+task<void> fetch_then(network& n, net::stack& st, buffer_pool& pool, io::ipv4_address server,
+                      std::string_view path, std::string& out, bool* done) {
+  co_await fetch(n, st, pool, server, path, out);
+  *done = true;
+}
+
+// Fetches /stats (a response of several segments) from the first client host, up to three
+// tries; true if a whole response arrived: its body as long as its Content-Length says.
+// `spent`: the virtual time it took, for the caller to keep its timeline.
+bool fetch_stats(sim_world& w, std::string& got, duration& spent) {
+  const instant start = w.n->w.now();
+  for (int attempt = 0; attempt < 3; ++attempt) {
+    got.clear();
+    bool done = false;
+    w.n->ex.spawn(fetch_then(*w.n, w.n->hosts[2]->net, *w.client_pools[0], addr(50), "/stats",
+                             got, &done));
+    for (int s = 0; s < 35 && !done; ++s) // fetch's deadline is 30 s
+      w.run_for(seconds(1));
+    spent = w.n->w.now() - start;
+    const auto head = got.find("\r\n\r\n");
+    const auto cl = got.find("\r\nContent-Length: ");
+    if (!got.starts_with("HTTP/1.1 200 OK\r\n") || head == got.npos || cl == got.npos ||
+        cl > head)
+      continue;
+    const auto want = std::strtoull(got.c_str() + cl + 18, nullptr, 10);
+    if (got.size() - head - 4 == want)
+      return true;
+  }
+  return false;
+}
+} // namespace
+
 TEST_CASE("m1-sim: the link fault matrix, one virtual hour each, with a link flap") {
   struct row {
     const char* name;
@@ -1010,8 +1049,15 @@ TEST_CASE("m1-sim: the link fault matrix, one virtual hour each, with a link fla
     sim_world w(c);
     w.start();
     w.run_for(minutes(25));
+    // A response the device cuts (segmentation offload) through the same faults.
+    const auto tso0 = w.app->st->stats().tso_frames;
+    const auto gso0 = w.app->dev->gso_pieces;
+    std::string stats;
+    duration spent{};
+    const bool stats_whole = fetch_stats(w, stats, spent);
+    const bool segmented = w.app->st->stats().tso_frames > tso0 && w.app->dev->gso_pieces > gso0;
     w.flap(seconds(30));
-    w.run_for(minutes(10));
+    w.run_for(minutes(10) - spent); // the rows' timelines as before the fetch
     // Two more columns: every pool of the app empty for 10 s, then its timer heap full
     // for 10 s; after each, sessions succeed again within five minutes.
     w.starve_all_pools();
@@ -1041,6 +1087,9 @@ TEST_CASE("m1-sim: the link fault matrix, one virtual hour each, with a link fla
         served_after_timers);
     if (w.sh.gave_up)
       w.report_connections();
+    CHECK(stats_whole);
+    CHECK(segmented);
+    CHECK(w.app->dev->violations.empty());
     CHECK(pools_were_empty);
     CHECK(heap_was_full);
     CHECK(served_after_pools);
@@ -1102,6 +1151,11 @@ TEST_CASE("m1-sim: /stats reports every library's counters") {
   REQUIRE(at != got.npos);
   CHECK(std::strtoull(got.c_str() + at + 15, nullptr, 10) > 10u);
   std::printf("  /stats body: %zu bytes\n", got.size() - got.find("\r\n\r\n") - 4);
+  // Longer than a segment: the stack handed it to the device in a large frame, which the
+  // model cut (review P9R-5: the twin used no segmentation offload).
+  CHECK(w.app->st->stats().tso_frames > 0u);
+  CHECK(w.app->dev->gso_pieces > w.app->dev->gso_frames);
+  CHECK(got.find("\npool.tso.count 8 gauge\n") != got.npos);
 }
 
 TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floods; recovery") {
@@ -1215,6 +1269,7 @@ enum class resource : std::uint8_t {
   nic_rx_pool,
   rx_pool,
   reasm_pool,
+  tso_pool,
   frame_pools,
   tx_ring,
   timer_heap
@@ -1264,6 +1319,9 @@ void exhaust(resource r) {
   case resource::reasm_pool:
     w.starve(a.reasm_pool);
     break;
+  case resource::tso_pool:
+    w.starve(a.tso_pool);
+    break;
   case resource::frame_pools:
     w.starve_frames();
     break;
@@ -1281,6 +1339,14 @@ void exhaust(resource r) {
   const std::uint64_t frames = w.app->st->stats().rx_frames - rx0;
   std::fprintf(stderr, "    app frames received while exhausted: %llu\n",
                static_cast<unsigned long long>(frames));
+  if (r == resource::tso_pool) {
+    // No large frame free: a response of several segments goes as ordinary frames.
+    const auto tso0 = a.st->stats().tso_frames;
+    std::string got;
+    duration spent{};
+    CHECK(fetch_stats(w, got, spent));
+    CHECK_EQ(a.st->stats().tso_frames, tso0);
+  }
   const std::size_t app_fallbacks = a.a->frame_storage.fallbacks() - w.harness_fallbacks;
   w.release();
   if (r == resource::tx_ring)
@@ -1335,6 +1401,7 @@ TEST_CASE("m1-sim exhausted: transmit buffer pool empty") { exhaust(resource::tx
 TEST_CASE("m1-sim exhausted: device receive pool empty") { exhaust(resource::nic_rx_pool); }
 TEST_CASE("m1-sim exhausted: receive swap pool empty") { exhaust(resource::rx_pool); }
 TEST_CASE("m1-sim exhausted: reassembly pool empty") { exhaust(resource::reasm_pool); }
+TEST_CASE("m1-sim exhausted: segmentation frame pool empty") { exhaust(resource::tso_pool); }
 TEST_CASE("m1-sim exhausted: coroutine frame classes empty") { exhaust(resource::frame_pools); }
 TEST_CASE("m1-sim exhausted: device transmit ring full") { exhaust(resource::tx_ring); }
 TEST_CASE("m1-sim exhausted: timer heap full") { exhaust(resource::timer_heap); }

@@ -76,7 +76,8 @@ else()
     # ASan. Each filter names one TEST_CASE in sim.cpp ("m1-sim exhausted: <what> ...").
     foreach(r IN ITEMS "connection buffer" "response buffer" "mDNS buffer" "DHCP buffer"
                        "transmit buffer" "device receive" "receive swap" "reassembly pool"
-                       "coroutine frame" "device transmit ring" "timer heap")
+                       "coroutine frame" "device transmit ring" "timer heap"
+                       "segmentation frame pool")
       string(REPLACE " " "_" n "${r}")
       string(TOLOWER "${n}" n)
       add_test(NAME m1_sim_exhausted_${n} COMMAND m1_sim "m1-sim exhausted: ${r}")
