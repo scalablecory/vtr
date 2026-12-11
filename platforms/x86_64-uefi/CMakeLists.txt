@@ -72,6 +72,17 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_qemu_test(NAME memory_qemu IMAGE memory_demo TIMEOUT 60 EXPECT "memory demo ok")
   vtr_uefi_image(NAME mmio_demo SOURCES demo/mmio_demo.cpp DEPS x86_64-uefi)
   vtr_qemu_test(NAME mmio_qemu IMAGE mmio_demo TIMEOUT 60 EXPECT "mmio demo ok")
+  # PCI configuration through the MCFG's ECAM window (q35), and through the ports alone
+  # where there is none (i440FX).
+  vtr_uefi_image(NAME pci_config_demo SOURCES demo/pci_config_demo.cpp DEPS x86_64-uefi)
+  # A root port (PCI Express: extended capabilities) with a device behind it, on bus 1.
+  vtr_qemu_test(NAME pci_config_qemu IMAGE pci_config_demo TIMEOUT 60
+    EXPECT "pci config demo ok"
+    ARGS --device pcie-root-port,id=rp0,chassis=1 --device virtio-rng-pci,bus=rp0)
+  vtr_uefi_image(NAME pci_config_nomcfg_demo SOURCES demo/pci_config_demo.cpp DEPS x86_64-uefi)
+  target_compile_definitions(pci_config_nomcfg_demo PRIVATE VTR_EXPECT_NO_MCFG=1)
+  vtr_qemu_test(NAME pci_config_nomcfg_qemu IMAGE pci_config_nomcfg_demo TIMEOUT 60
+    EXPECT "pci config demo ok" ARGS --machine pc)
   # Page permissions: each forbidden access ends in a diagnosed #PF, not a reset or a
   # silent success.
   foreach(fault IN ITEMS "1;null_deref;null pointer dereference"

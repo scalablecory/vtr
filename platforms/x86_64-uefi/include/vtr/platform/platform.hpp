@@ -58,8 +58,10 @@ using clock = tsc_clock;
 using entropy = cpu_entropy;
 using interrupt_lines = apic_lines;
 using mmio = uncached_mmio;
-using config_access = port_config_access;
-inline config_access pci_config() noexcept { return {}; }
+using config_access = x86_64::pci_config_access;
+// ECAM over the MCFG's segment-0 window (mapped uncached on the first call, so make it
+// before start_cores), ports for buses outside it, ports alone without an MCFG.
+config_access pci_config() noexcept;
 // Where BARs are seen by the CPU: at their bus addresses on a PC (decision 0039).
 inline const pci::host_bridge& pci_bridge() noexcept {
   static constexpr pci::host_bridge identity = pci::host_bridge::identity();

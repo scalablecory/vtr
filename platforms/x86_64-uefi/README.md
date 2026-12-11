@@ -13,10 +13,14 @@ takes about 11 ms.
 
 - `include/vtr/platform/platform.hpp`: the machine services under their platform names
   (clock, idle source, interrupt sink and MSI messages, MMIO mapping, identity DMA, PCI
-  port config access, serial console, from `hal/x86_64`), the memory provider and heap
+  config access, serial console, from `hal/x86_64`), the memory provider and heap
   size, boot information and timing, `finish()`. The arch-neutral names a portable
   composition uses (`clock`, `entropy`, `interrupt_lines`, `mmio`, `config_access` and
   `pci_config()`, `disable_interrupts()`; decision 0036) are aliases of the x86 ones.
+  `pci_config()` finds the ACPI MCFG's segment-0 window on its first call, maps it
+  uncached (call it before `start_cores`) and goes through ECAM for its buses and the
+  ports for others; without an MCFG (i440FX), or a window it cannot map (it warns), ports
+  alone (`pci_config_qemu` on q35 with a root port, `pci_config_nomcfg_qemu` on `pc`).
 - `src/entry.cpp`: `efi_main`, the boot order, the memory provider and heap, `finish()`.
 - `../uefi-common/src/runtime.cpp` (shared with `aarch64-uefi`): `memcpy` and the other C
   functions, coroutine frame pools, `vtr_panic_handler`, `std::terminate`.

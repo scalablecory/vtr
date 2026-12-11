@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `tables::mcfg(segment)`: a PCI segment's ECAM window from the MCFG (base, first and last
+  bus), the first entry naming it; a malformed one (no base, a base off a 1 MiB boundary,
+  buses out of order, a window past 2^64) gives none.
 - `madt::for_each_processor` enumerates the enabled processors (local APIC and x2APIC
   entries) with their APIC ids, for multicore start (decision 0037).
 

@@ -26,5 +26,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const auto m = t.madt();
   if (m.processors > memory_size) // each counted processor is an entry in the image
     __builtin_trap();
+  for (std::uint16_t seg : {std::uint16_t{0}, std::uint16_t{1}})
+    if (const auto w = t.mcfg(seg); w.base != 0 && (w.last_bus < w.first_bus || (w.base & 0xfffff)))
+      __builtin_trap();
   return 0;
 }

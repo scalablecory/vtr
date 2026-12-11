@@ -46,6 +46,14 @@ inline const std::byte* identity(std::uint64_t phys, std::size_t) noexcept {
   return reinterpret_cast<const std::byte*>(static_cast<std::uintptr_t>(phys));
 }
 
+// One ECAM window of the MCFG (PCI Firmware Specification 3.3, 4.1.2): configuration space
+// of buses first_bus to last_bus, bus b's at base + (b << 20). `base` is where bus 0's
+// would be even when first_bus is not 0 (as the specification and Linux read it).
+struct mcfg_window {
+  std::uint64_t base = 0; // 0: no window
+  std::uint8_t first_bus = 0, last_bus = 0;
+};
+
 struct madt_info {
   std::uint32_t local_apic_address = 0;
   unsigned processors = 0; // enabled or online-capable local APICs / x2APICs
@@ -165,6 +173,23 @@ public:
       return n < out.size();
     });
     return n;
+  }
+  // The MCFG's window for PCI segment `segment` (the first entry naming it), or an empty
+  // one: no MCFG, none for that segment, or the entry is malformed (no base, a bus range
+  // that ends before it starts, or a base whose window would wrap past 2^64).
+  [[nodiscard]] mcfg_window mcfg(std::uint16_t segment = 0) const noexcept {
+    auto t = find("MCFG");
+    for (std::size_t off = 44; off + 16 <= t.size(); off += 16) {
+      const std::byte* e = t.data() + off;
+      if (load<std::uint16_t>(e + 8) != segment)
+        continue;
+      mcfg_window w{load<std::uint64_t>(e), load<std::uint8_t>(e + 10), load<std::uint8_t>(e + 11)};
+      if (w.base == 0 || w.last_bus < w.first_bus || (w.base & 0xfffff) != 0 ||
+          w.base > ~std::uint64_t{0} - ((std::uint64_t{w.last_bus} + 1) * (1u << 20) - 1))
+        return {};
+      return w;
+    }
+    return {};
   }
   [[nodiscard]] std::uint8_t revision() const noexcept { return revision_; }
 

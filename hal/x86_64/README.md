@@ -13,7 +13,11 @@ platform is the composition root that calls it, and keeps its public names
   (`reported_tsc_hz`: CPUID leaf 0x15, else KVM's pvclock parameters, MSR `0x4b564d01`,
   read once and released; `calibrate_tsc(stall)` times a firmware delay otherwise); the
   interrupt sink, MSI messages and self-IPIs (`apic_lines`), the idle source; `map_mmio`,
-  `identity_dma`, `uncached_mmio`; PCI configuration through ports; RDSEED/RDRAND
+  `identity_dma`, `uncached_mmio` (whole 2 MiB pages of a range inside a write-back GiB
+  are made uncached as they are, so a 256 MiB ECAM window takes one page directory);
+  PCI configuration through ports (`port_config_access`: the first 256 bytes, all ones
+  past them) and through an ECAM window with ports for other buses (`pci_config_access`,
+  which the platform fills from the MCFG); RDSEED/RDRAND
   (`x86_rng`, `cpu_entropy`); the COM1 console (`print`, `format`, `serial_console`).
   The machine services also satisfy the `machine` concepts (`dma_domain`, `mmio_mapper`,
   `interrupt_lines`, `console`).
@@ -74,7 +78,8 @@ overflow`), then panics through the composition's `vtr_panic_handler`.
 - Several cores (decision 0037): no TLB shootdown. Once `start_cores` has run, changing a
   present mapping (splitting a huge page, unmapping, `allow_execute`, uncached MMIO pages
   inside an existing mapping) panics; `map_mmio` of new ranges still works. PCI
-  configuration through ports 0xcf8/0xcfc and `map_mmio` are not synchronized: call them
+  configuration through ports 0xcf8/0xcfc (an address write, then a data access) and
+  `map_mmio` are not synchronized: call them
   from the boot core before starting the others. Assumed, untested before phase 14: the
   TSC is synchronized across cores and the firmware left every core's MTRRs alike.
 
@@ -98,7 +103,7 @@ trips between two cores with no timer armed).
 More than 16 cores (`platform::max_cores`), CPU hot-plug, a core stopping, xAPIC
 (x2APIC is required), a TSC that is not invariant (the platform warns; time may drift),
 an IOMMU, non-coherent DMA, legacy PIC or IO-APIC routing (the PICs are masked; devices
-use MSI), PCI configuration past 256 bytes (no ECAM), power management.
+use MSI), PCI segments other than 0 (the MCFG's other windows), power management.
 
 ## Verification
 

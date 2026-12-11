@@ -57,6 +57,31 @@ namespace vtr::platform {
 const boot_info& info() noexcept { return detail::boot; }
 memory_provider& memory() noexcept { return detail::provider; }
 
+config_access pci_config() noexcept {
+  // Found and mapped once (on core 0, before other cores start: mapping changes pages).
+  static config_access cached;
+  static bool looked = false;
+  if (looked)
+    return cached;
+  looked = true;
+  vtr::acpi::tables acpi;
+  if (!detail::boot.rsdp || !acpi.init(detail::boot.rsdp))
+    return cached;
+  const auto w = acpi.mcfg(0);
+  if (w.base == 0)
+    return cached;
+  const std::uint64_t from = w.base + (std::uint64_t{w.first_bus} << 20);
+  const std::uint64_t size = (std::uint64_t{w.last_bus} - w.first_bus + 1) << 20;
+  if (!map_mmio(phys_addr{from}, size)) {
+    print("vtr: warning: the MCFG's ECAM window (0x%llx, %llu MiB) cannot be mapped; PCI "
+          "configuration goes through ports\n",
+          static_cast<unsigned long long>(from), static_cast<unsigned long long>(size >> 20));
+    return cached;
+  }
+  cached = {static_cast<std::uintptr_t>(w.base), w.first_bus, w.last_bus};
+  return cached;
+}
+
 // The default; a composition replaces it with a definition of its own.
 [[gnu::weak]] extern const std::size_t heap_bytes = 16u << 20;
 

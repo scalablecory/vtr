@@ -11,6 +11,17 @@ int vtr::platform::app_main() noexcept {
   (void)platform::map_mmio(phys_addr{window + 0x1800}, 0x1000); // spans two pages
   const bool first = page_uncached(window + 0x1000), second = page_uncached(window + 0x2000);
   const bool below = page_uncached(window), above = page_uncached(window + 0x3000);
+  // A large range in a write-back GiB (an ECAM window there is 256 MiB): its whole 2 MiB
+  // pages become uncached as they are, so it fits the page-table pool (in 4 KiB pages it
+  // would need a table per 2 MiB, 65 here, and be refused); a partial 2 MiB at each end
+  // takes 4 KiB pages, and the neighbours stay write-back.
+  constexpr std::uint64_t big = window + 0x1000'0000 + 0x3000; // 256 MiB into GiB 2
+  constexpr std::uint64_t big_size = (128ull << 20) - 0x2000;
+  const bool big_mapped = platform::map_mmio(phys_addr{big}, big_size) != nullptr;
+  const bool big_ok = big_mapped && page_uncached(big) && page_uncached(big + (64ull << 20)) &&
+                      page_uncached(big + big_size - 1) && !page_uncached(big - 0x1000) &&
+                      !page_uncached(big + big_size + 0x1000);
+  print("mmio demo: large range %d (mapped %d)\n", big_ok, big_mapped);
   // A whole GiB not yet mapped still gets one uncached 1 GiB page.
   constexpr std::uint64_t far = 0x10'0000'0000; // 64 GiB
   (void)platform::map_mmio(phys_addr{far}, 0x1000);
@@ -30,7 +41,8 @@ int vtr::platform::app_main() noexcept {
   const bool fw_ok = fw_mapped && !page_uncached(firmware + 0x3000) &&
                      !platform::detail::map_firmware(1ull << 50, 1);
   print("mmio demo: refused %d, firmware range %d (read %x)\n", refused, fw_ok, fw_word);
-  const bool ok = !before && first && second && !below && !above && far_ok && refused && fw_ok;
+  const bool ok =
+      !before && first && second && !below && !above && big_ok && far_ok && refused && fw_ok;
   print(ok ? "mmio demo ok\n" : "mmio demo FAILED\n");
   return ok ? 0 : 1;
 }

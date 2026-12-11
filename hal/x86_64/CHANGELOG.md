@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `pci_config_access`: configuration through an ECAM window for the buses it covers,
+  through ports for the rest. `port_config_access` now reads all ones past offset 255 and
+  ignores writes there (it aliased the low 256 bytes). `map_mmio` makes the whole 2 MiB
+  pages of a range in a write-back GiB uncached without splitting them, so large windows
+  fit the page-table pool.
 - Breaking (decision 0039): `map_mmio` and `uncached_mmio` take a `phys_addr`;
   `identity_dma` is `machine::linear_dma_domain<identity_memory>` (coherent, virtual is
   physical); `msi_for_line` gives a `dma_addr`.

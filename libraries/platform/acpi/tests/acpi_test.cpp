@@ -199,3 +199,58 @@ TEST_CASE("acpi: an RSDP length past mapped memory is rejected, not read") {
   acpi::tables t;
   CHECK(!t.init(at, &translate));
 }
+
+TEST_CASE("acpi: the MCFG gives each segment's ECAM window; malformed entries give none") {
+  std::fill(mem.begin(), mem.end(), std::byte{0});
+  put(0x10, "RSD PTR ", 8);
+  put<std::uint8_t>(0x10 + 15, 2);
+  put<std::uint32_t>(0x10 + 20, 36);
+  put<std::uint64_t>(0x10 + 24, 0x100);
+  fix_checksum(0x10, 20, 8);
+  fix_checksum(0x10, 36, 32);
+  header(0x100, "XSDT", 36 + 8);
+  put<std::uint64_t>(0x100 + 36, 0x200);
+  fix_checksum(0x100, 44, 9);
+  // Four entries: segment 1 first (so segment 0's is not merely the first), segment 0,
+  // a second segment-0 entry (ignored: the first one wins), segment 2 malformed.
+  const std::uint32_t len = 44 + 4 * 16;
+  header(0x200, "MCFG", len);
+  const auto entry = [](std::size_t at, std::uint64_t base, std::uint16_t seg, std::uint8_t first,
+                        std::uint8_t last) {
+    put<std::uint64_t>(at, base);
+    put<std::uint16_t>(at + 8, seg);
+    put<std::uint8_t>(at + 10, first);
+    put<std::uint8_t>(at + 11, last);
+  };
+  entry(0x200 + 44, 0xc000'0000, 1, 0, 63);
+  entry(0x200 + 60, 0xb000'0000, 0, 0, 255);
+  entry(0x200 + 76, 0xd000'0000, 0, 0, 1);
+  entry(0x200 + 92, 0xe000'0000, 2, 9, 3); // ends before it starts
+  fix_checksum(0x200, len, 9);
+  acpi::tables t;
+  REQUIRE(t.init(0x10, &translate));
+  auto w = t.mcfg();
+  CHECK_EQ(w.base, 0xb000'0000u);
+  CHECK_EQ(w.first_bus, 0u);
+  CHECK_EQ(w.last_bus, 255u);
+  w = t.mcfg(1);
+  CHECK_EQ(w.base, 0xc000'0000u);
+  CHECK_EQ(w.last_bus, 63u);
+  CHECK_EQ(t.mcfg(2).base, 0u); // malformed
+  CHECK_EQ(t.mcfg(3).base, 0u); // absent
+  // A base not on a 1 MiB boundary, and one whose window wraps, are refused.
+  entry(0x200 + 60, 0xb000'1000, 0, 0, 255);
+  fix_checksum(0x200, len, 9);
+  CHECK_EQ(t.mcfg().base, 0u);
+  entry(0x200 + 60, 0xffff'ffff'fff0'0000, 0, 0, 1);
+  fix_checksum(0x200, len, 9);
+  CHECK_EQ(t.mcfg().base, 0u);
+  entry(0x200 + 60, 0xffff'ffff'ffe0'0000, 0, 0, 1); // exactly fits
+  fix_checksum(0x200, len, 9);
+  CHECK_EQ(t.mcfg().base, 0xffff'ffff'ffe0'0000u);
+  // A truncated table (its length cuts segment 0's entry short) yields only whole entries.
+  header(0x200, "MCFG", 44 + 16 + 8);
+  fix_checksum(0x200, 44 + 16 + 8, 9);
+  CHECK_EQ(t.mcfg().base, 0u);
+  CHECK_EQ(t.mcfg(1).base, 0xc000'0000u);
+}

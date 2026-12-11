@@ -32,7 +32,8 @@ coroutines, no frames, no allocation.
 
 - AML (the DSDT and SSDTs are found but not interpreted): no power management, no device
   enumeration through ACPI namespace.
-- Tables other than the MADT are returned as bytes, not decoded (FADT, HPET, MCFG, SRAT).
+- Tables other than the MADT and MCFG are returned as bytes, not decoded (FADT, HPET,
+  SRAT).
 - MADT entries beyond local APIC, x2APIC and I/O APIC (overrides, NMI sources).
 
 ## Verification

@@ -480,8 +480,10 @@ volatile void* map_mmio(phys_addr at, std::uint64_t size) noexcept {
   if (size == 0 || end < phys || end > limit)
     return nullptr;
   // Tables this may take at most: a PDPT per 512 GiB not yet mapped, and for each GiB
-  // already mapped write-back, a page directory and a page table per 2 MiB the range
-  // touches (a GiB not mapped, or mapped uncached, takes none: it is one huge entry).
+  // already mapped write-back, a page directory and a page table for each of the (at most
+  // two) 2 MiB pages the range covers only in part: a 2 MiB page it covers whole becomes
+  // uncached as it is (so a 256 MiB ECAM window takes one table, not 130). A GiB not
+  // mapped, or mapped uncached, takes none: it is one huge entry.
   std::uint64_t worst = 0;
   for (std::uint64_t i4 = phys >> 39; i4 <= (end - 1) >> 39; ++i4)
     worst += (detail::pml4[i4] & detail::pte_present) ? 0 : 1;
@@ -493,7 +495,7 @@ volatile void* map_mmio(phys_addr at, std::uint64_t size) noexcept {
     if (!(e & detail::pte_present) || ((e & detail::pte_huge) && (e & detail::pte_pcd)))
       continue;
     const std::uint64_t lo = std::max(phys, g << 30), hi = std::min(end, (g + 1) << 30);
-    worst += 1 + ((hi - 1) >> 21) - (lo >> 21) + 1;
+    worst += 1 + ((lo & 0x1fffff) != 0 ? 1 : 0) + ((hi & 0x1fffff) != 0 ? 1 : 0);
   }
   if (worst > detail::table_pool_size - detail::tables_used)
     return nullptr;
@@ -511,12 +513,21 @@ volatile void* map_mmio(phys_addr at, std::uint64_t size) noexcept {
     const std::uint64_t hi = std::min(end, (g + 1) << 30);
     // Changes present pages: only while no other core runs (no TLB shootdown).
     VTR_ASSERT(!detail::other_cores_started);
-    for (std::uint64_t a = lo; a < hi; a += 4096) {
+    std::uint64_t* pd = detail::split(e, 2ull << 20);
+    for (std::uint64_t a = lo; a < hi;) {
+      std::uint64_t& big = pd[(a >> 21) & 511];
+      if ((a & 0x1fffff) == 0 && hi - a >= (2ull << 20) && (big & detail::pte_huge)) {
+        big |= detail::pte_pcd | detail::pte_pwt; // a whole 2 MiB page: no table
+        asm volatile("invlpg (%0)" ::"r"(a) : "memory");
+        a += 2ull << 20;
+        continue;
+      }
       std::uint64_t& p = detail::entry_4k(a);
       if (!(p & detail::pte_present))
         p = a | detail::pte_present | detail::pte_write | detail::pte_nx;
       p |= detail::pte_pcd | detail::pte_pwt;
       asm volatile("invlpg (%0)" ::"r"(a) : "memory");
+      a += 4096;
     }
   }
   return reinterpret_cast<volatile void*>(phys);
@@ -544,11 +555,15 @@ bool page_uncached(std::uint64_t addr) noexcept {
 }
 
 std::uint32_t port_config_access::read32(pci::address a, std::uint16_t off) noexcept {
+  if (off >= 256 || a.device >= 32 || a.function >= 8) // not reachable: would alias another
+    return 0xffffffffu;
   cpu::outl(0xcf8, 0x80000000u | (std::uint32_t{a.bus} << 16) | (std::uint32_t{a.device} << 11) |
                        (std::uint32_t{a.function} << 8) | (off & 0xfc));
   return cpu::inl(0xcfc);
 }
 void port_config_access::write32(pci::address a, std::uint16_t off, std::uint32_t v) noexcept {
+  if (off >= 256 || a.device >= 32 || a.function >= 8)
+    return;
   cpu::outl(0xcf8, 0x80000000u | (std::uint32_t{a.bus} << 16) | (std::uint32_t{a.device} << 11) |
                        (std::uint32_t{a.function} << 8) | (off & 0xfc));
   cpu::outl(0xcfc, v);

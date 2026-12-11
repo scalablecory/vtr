@@ -72,7 +72,7 @@ MCU_ARCHES = ('cortex-m', 'riscv32')
 
 
 def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host', arch='x86_64',
-                 smp=1, queues=1, semihosting=True):
+                 smp=1, queues=1, semihosting=True, machine='q35', devices=()):
     if arch == 'cortex-m':
         return qemu_command_cortex_m(image)
     if arch == 'riscv32':
@@ -82,7 +82,8 @@ def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'
     # cpu 'host' runs under KVM; 'max' runs QEMU's TCG emulator with every feature it models
     # (RDSEED, for instance, which some hosts lack). TCG is much slower.
     accel = 'kvm' if cpu == 'host' else 'tcg'
-    cmd = ['qemu-system-x86_64', '-machine', 'q35,accel=' + accel, '-cpu', cpu, '-smp', str(smp),
+    # q35 (PCIe, with an MCFG); 'pc' (i440FX: conventional PCI, no MCFG) tests the ports path.
+    cmd = ['qemu-system-x86_64', '-machine', machine + ',accel=' + accel, '-cpu', cpu, '-smp', str(smp),
            '-m', str(memory), '-display', 'none', '-serial', 'stdio', '-no-reboot',
            '-drive', 'if=pflash,format=raw,readonly=on,file=' + OVMF_CODE,
            '-drive', 'if=pflash,format=raw,file=' + vars_copy,
@@ -93,6 +94,8 @@ def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'
         cmd += ['-netdev', netdev, '-device', nic_device(mac, queues)]
     else:
         cmd += ['-nic', 'none']
+    for d in devices:
+        cmd += ['-device', d]
     return cmd
 
 
@@ -123,7 +126,7 @@ class Guest:
     """A running QEMU guest whose serial output is collected in the background."""
 
     def __init__(self, image, netdev=None, mac=None, echo=True, cpu='host', arch='x86_64',
-                 smp=1, queues=1, semihosting=True):
+                 smp=1, queues=1, semihosting=True, machine='q35', devices=()):
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
         vars_copy = os.path.join(self.tmp, 'vars.fd')
         if arch not in MCU_ARCHES:
@@ -133,7 +136,8 @@ class Guest:
         self.start = time.monotonic()
         self.proc = subprocess.Popen(qemu_command(img_copy, vars_copy, netdev, mac, cpu=cpu,
                                                   arch=arch, smp=smp, queues=queues,
-                                                  semihosting=semihosting),
+                                                  semihosting=semihosting, machine=machine,
+                                                  devices=devices),
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT)
         self.output = ''
@@ -215,9 +219,14 @@ def main():
     ap.add_argument('--halts', action='store_true',
                     help='riscv32 without semihosting: the guest must print every --expect '
                          'and then go quiet without exiting (a halted hart)')
+    ap.add_argument('--machine', default='q35', choices=['q35', 'pc'],
+                    help="x86-64 machine: q35 (PCIe, MCFG) or pc (i440FX, no MCFG)")
+    ap.add_argument('--device', action='append', default=[],
+                    help='an extra QEMU -device (repeatable)')
     args = ap.parse_args()
     g = Guest(args.image, args.netdev, cpu=args.cpu, arch=args.arch, smp=args.smp,
-              queues=args.queues, semihosting=not args.halts)
+              queues=args.queues, semihosting=not args.halts, machine=args.machine,
+              devices=args.device)
     try:
         if args.halts:
             return halts(g, args)

@@ -234,10 +234,48 @@ struct identity_memory {
 using identity_dma = machine::linear_dma_domain<identity_memory>;
 static_assert(machine::dma_domain<identity_dma>);
 
-// PCI configuration through ports 0xcf8/0xcfc (enough for the first 256 bytes).
+// PCI configuration through ports 0xcf8/0xcfc: the first 256 bytes of a function; past
+// them a read gives all ones and a write is ignored (as for a missing register).
 struct port_config_access {
   std::uint32_t read32(pci::address a, std::uint16_t off) noexcept;
   void write32(pci::address a, std::uint16_t off, std::uint32_t v) noexcept;
 };
+static_assert(pci::config_access<port_config_access>);
+
+// PCI configuration through the firmware's ECAM window (the ACPI MCFG; PCIe 6.0 7.2.2: all
+// 4 KiB of each function) for the buses it covers, through ports for any other bus (and for
+// every bus when there is no window: `ecam` null).
+struct pci_config_access {
+  std::uintptr_t ecam = 0; // where bus 0's space would be (as the MCFG gives it), mapped
+                           // uncached from first_bus to last_bus
+  std::uint8_t first_bus = 0, last_bus = 0;
+
+  [[nodiscard]] bool through_ecam(pci::address a) const noexcept {
+    return ecam != 0 && a.bus >= first_bus && a.bus <= last_bus;
+  }
+  std::uint32_t read32(pci::address a, std::uint16_t off) noexcept {
+    if (a.device >= 32 || a.function >= 8 || off >= 4096)
+      return 0xffffffffu;
+    if (through_ecam(a))
+      return *reg(a, off);
+    return port_config_access{}.read32(a, off);
+  }
+  void write32(pci::address a, std::uint16_t off, std::uint32_t v) noexcept {
+    if (a.device >= 32 || a.function >= 8 || off >= 4096)
+      return;
+    if (through_ecam(a))
+      *reg(a, off) = v;
+    else
+      port_config_access{}.write32(a, off, v);
+  }
+
+private:
+  [[nodiscard]] volatile std::uint32_t* reg(pci::address a, std::uint16_t off) const noexcept {
+    return reinterpret_cast<volatile std::uint32_t*>(
+        ecam + ((std::uintptr_t{a.bus} << 20) | (std::uintptr_t{a.device} << 15) |
+                (std::uintptr_t{a.function} << 12) | (off & 0xffcu)));
+  }
+};
+static_assert(pci::config_access<pci_config_access>);
 
 } // namespace vtr::x86_64
