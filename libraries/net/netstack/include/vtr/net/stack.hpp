@@ -63,14 +63,9 @@ struct stack_config {
   // limited by a token bucket (decision 0022).
   unsigned icmp_errors_per_second = 10;
   unsigned icmp_error_burst = 10;
-  // Neighbor (ARP) cache: how long an entry is reachable, the request interval and how
-  // many requests before giving up (RFC 1122 2.3.2.1: the timeout is configurable).
-  ethernet::neighbor_cache<16>::config neighbors{};
-  // Challenge ACKs (RFC 5961) across all connections: at most this many per window.
-  unsigned challenge_acks_per_window = 10;
-  time::duration challenge_ack_window = time::seconds(1);
-  // Fragments of one datagram must all arrive within this time (decision 0022).
-  time::duration reassembly_timeout = time::seconds(30);
+  // The next four bytes sit in what was padding before `neighbors` (8-byte aligned): the
+  // configuration is no larger for them (P9R-6; netstack_test "the configuration's small
+  // fields sit in padding" checks it on 64-bit targets).
   // SYN cookies (RFC 4987 3.6): a SYN that finds no free connection slot is answered
   // without state instead of evicting the oldest half-open connection; the ACK that
   // returns a valid cookie (within two minutes) takes a slot then. Off: eviction alone
@@ -83,8 +78,16 @@ struct stack_config {
   // Per-core stacks sharing one address (net/steering.hpp): this stack is share
   // `flow_share` of `flow_shares` and takes only ephemeral ports p with
   // p % flow_shares == flow_share, so the replies to what it opens are steered back to it.
-  // One share (the default): every ephemeral port. In the struct's tail padding.
+  // One share (the default): every ephemeral port.
   std::uint8_t flow_share = 0, flow_shares = 1;
+  // Neighbor (ARP) cache: how long an entry is reachable, the request interval and how
+  // many requests before giving up (RFC 1122 2.3.2.1: the timeout is configurable).
+  ethernet::neighbor_cache<16>::config neighbors{};
+  // Challenge ACKs (RFC 5961) across all connections: at most this many per window.
+  unsigned challenge_acks_per_window = 10;
+  time::duration challenge_ack_window = time::seconds(1);
+  // Fragments of one datagram must all arrive within this time (decision 0022).
+  time::duration reassembly_timeout = time::seconds(30);
 };
 
 struct stack_stats {
@@ -1299,7 +1302,9 @@ private:
 
   stack_config cfg_;
   const protocol_hooks* hooks_;
-  random::key isn_key_, port_key_, index_key_;
+  // Subkeys of cfg_.secret, one per purpose; the ISN key's hash also gives the timestamp
+  // offset (its other half), and SYN cookies have their own (review P9R-17).
+  random::key isn_key_, port_key_, index_key_, cookie_key_;
   time::clock_ref clock_;
   buffer_pool* pool_;
   buffer_pool* tso_pool_ = nullptr; // large frames for segmentation offload

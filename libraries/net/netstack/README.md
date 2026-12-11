@@ -1,10 +1,11 @@
 # netstack
 
-Status: preview (0.4.0). Decisions 0019, 0021, 0022.
+Status: preview (0.4.0). Decisions 0019, 0021, 0022, 0042, 0043.
 
 Names: target `vtr::netstack`, include `<vtr/net/...>`, namespace `vtr::net` (decision 0035).
 
-The native IPv4 stack for one interface, composed from `ethernet`, `ip`, `udp` and `tcp`:
+The native stack for one interface, IPv4 and (when the composition sizes it in, below)
+IPv6, composed from `ethernet`, `ip`, `udp` and `tcp`:
 ARP resolution with parked frames and ongoing address defense (RFC 5227 2.4), IPv4 option
 validation (source-routed datagrams dropped), fragment reassembly into leases from an
 optional pool (`enable_reassembly`), ICMP echo and rate-limited errors (port and protocol
@@ -17,7 +18,8 @@ port with different peers) and TCP listeners/streams that satisfy the async-io c
 (`vtr/net/stack.hpp`; `set_ttl` gives a socket or connection its own IP TTL, held in
 existing padding), and `attach_device`/`receive_loop` to drive it from any
 `packet_device` (`vtr/net/device.hpp`). TCP ISNs (RFC 6528) and ephemeral ports (RFC 6056)
-are keyed by `stack_config::secret`, as are SYN cookies (RFC 4987 3.6,
+are keyed by subkeys of `stack_config::secret` (one per purpose: the ISN key also gives
+each connection's timestamp offset, the other half of its hash), as are SYN cookies (RFC 4987 3.6, under their own subkey;
 `stack_config::syn_cookies`, on by default): a SYN that finds no free connection slot is
 answered without state instead of evicting a half-open connection, and the ACK returning
 a valid cookie (64 to 128 s at most, a 24-bit MAC over the four-tuple, the client's ISN,
@@ -53,17 +55,23 @@ is not in the program. Without TCP a segment draws ICMP protocol unreachable; wi
 reassembly a fragment is dropped and counted (`fragments_dropped`); without groups IGMP
 is an unknown protocol and `join_group` fails. What stays: the hooks pointer, the
 challenge-ACK limiter and the TCP counters in `stack_stats` (data, a few dozen bytes).
+Two TCP mechanisms stay runtime choices in every stack with TCP, by decision 0042: SYN
+cookies (`stack_config::syn_cookies`: `make_cookie`, `check_cookie`, `send_cookie`,
+`accept_cookie`, their subkey and two counters) and segmentation offload (`tso_pool_`,
+`tso_frames`, the burst branches of TCP output), which a device offers or not at run
+time. Their TCP features are per build (`VTR_TCP_*`, selectable as CMake options).
 `netstack_udp_only` checks that the example links no TCP, reassembly or IGMP symbols;
 `netstack_all_protocols` shows the same patterns match in `netstack_test`.
 
-IPv6 (decision 0043; partial: the core only, so far). `stack_limits::ipv6_addresses`
+IPv6 (decision 0043): the core, UDP, TCP, fragmentation and reassembly, as follows. `stack_limits::ipv6_addresses`
 (0 by default: none of it) sizes the address table; `ipv6_neighbors` (8) and
 `ipv6_groups` (4) the neighbor cache and the groups the application may join. Its tables
 live in the `sized_stack` (`detail/ipv6_tables.hpp`) and its code is reached only through
 hooks, so a stack without it has neither (`netstack_udp_only` forbids the IPv6 symbols in
 the IPv4-only example). Once a device is attached, the stack forms a link-local address
 from an RFC 7217 identifier (SipHash under a subkey of `stack_config::secret` over the
-prefix and MAC: stable, not the EUI-64), checks it with DAD (RFC 4862 5.4:
+prefix and MAC: not the EUI-64, and stable as long as the secret is, which compositions
+draw from entropy at each boot, so across restarts it changes), checks it with DAD (RFC 4862 5.4:
 `stack_config::ipv6_dad_transmits` solicitations, one by default, 0 for none, after a
 random delay that the solicited-node group's report shares; an advertisement, or another
 node's DAD, makes it a duplicate), and solicits routers (three at most, one at least).
@@ -117,12 +125,12 @@ identification, any order, exact duplicates tolerated; an overlap discards the p
 problem; a first fragment without the whole header chain draws code 3 (RFC 7112); after 60
 s an incomplete packet goes, with time exceeded if its first fragment came; the oldest is
 evicted when every slot is busy; neighbor discovery in fragments is ignored (RFC 6980). Not
-yet: `udp6_connect`, DHCPv6.
+yet: `udp6_connect`. DHCPv6 is a library of its own (`dhcp6`).
 
 Example: `examples/netstack_example.cpp` (frames in, frames out, with no device or executor: an ARP request and a ping answered, a TCP segment refused, a fragment dropped; a stack with UDP and ICMP only).
 
 Untrusted input: frames from the network, fuzzed by its own target (`netstack_input_fuzz`; IPv6 by `netstack_input6_fuzz`)
-Footprint gate: `netstack_footprint`, `netstack_udp_only`, `netstack_all_protocols`, `m1_footprint_tap`, `m1_footprint_uefi`
+Footprint gate: `netstack_footprint`, `netstack_udp_only`, `netstack_all_protocols`, `netstack_ipv6_linked`, `m1_footprint_tap`, `m1_footprint_uefi` (the M1 images: IPv4 with TCP, no IPv6 symbol, from the list `netstack_ipv6_linked` shows matching)
 
 ## Benchmarks
 
@@ -139,9 +147,17 @@ machine is shared). Reproduce with `tools/bench/collect.py netstack_bench`.
 | ARP request for us, reply sent | 122 |
 | TCP segment to no connection, RST sent | 208 |
 | UDP 64-byte datagram out (IPv4, UDP checksum, transmit) | 123 |
+| steer a TCP frame (4 cores) | not yet measured |
+| software segmentation of a 64000-byte TCP frame (44 segments) | not yet measured |
+| SYN to a full stack, SYN cookie sent | not yet measured |
+| ACK with a forged SYN cookie, checked and reset | not yet measured |
 
 The ACK input path covers the keyed index lookup, checksum and state machine; poll is
-the same for 1 or 32 idle connections (timer heap, decision 0022 per-poll work).
+the same for 1 or 32 idle connections (timer heap, decision 0022 per-poll work). These
+figures predate TCP timestamps, SACK and RACK (2026-12-10), which `tcp_bench` puts at
+about 205 ns more per segment and its ACK, so the TCP rows are no longer the stack's;
+they, and the four benchmarks added on 2026-12-11 (review P9R-14), are to be measured
+again on a quiet machine.
 
 ## Ownership and lifetime
 The stack owns connection, listener and socket slots (fixed counts) and the TCP ring
@@ -184,7 +200,9 @@ a `forward` callable of the composition's, which copies it to the owner (the
 `multiqueue-http` example: a ring and a doorbell per core). A stack given
 `stack_config::flow_share` and `flow_shares` takes only ephemeral ports p with
 p % shares == share, so the replies to what it opens are steered back to it; both
-fields sit in the configuration's tail padding, and one share (the default) skips the
+fields sit in padding before `stack_config::neighbors` (as do `syn_cookies` and
+`ipv6_dad_transmits`: `netstack_test` "the configuration's small fields sit in padding"),
+and one share (the default) skips the
 check. Nothing in a stack is shared or atomic; `netstack_steering_test` runs four stacks
 on one address with every frame put on a random queue.
 

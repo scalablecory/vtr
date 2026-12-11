@@ -14,7 +14,8 @@ stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_poo
              std::span<std::byte> tcp_memory, const tables& t, const protocol_hooks& hooks) noexcept
     : cfg_(cfg), hooks_(&hooks), isn_key_(random::derive(cfg.secret, purpose_isn)),
       port_key_(random::derive(cfg.secret, purpose_port)),
-      index_key_(random::derive(cfg.secret, purpose_index)), clock_(clock), pool_(&tx_pool),
+      index_key_(random::derive(cfg.secret, purpose_index)),
+      cookie_key_(random::derive(cfg.secret, purpose_cookie)), clock_(clock), pool_(&tx_pool),
       pending_(t.pending), conns_(t.conns), conn_index_(t.conn_index), timer_heap_(t.timer_heap),
       due_(t.due), listeners_(t.listeners), udps_(t.udps), groups_(t.groups),
       rng_(random::derive(cfg.secret, purpose_rng)), reasm_(t.reasm), tcp_memory_(tcp_memory),

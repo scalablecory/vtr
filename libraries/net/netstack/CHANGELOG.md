@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Phase 9 rules review fixes (`plan/reviews/2026-12-11-p9-rules.md`): SYN cookies are
+  keyed by their own subkey of the secret, not the ISN key (P9R-17); `syn_cookies`,
+  `ipv6_dad_transmits`, `flow_share` and `flow_shares` moved into the padding before
+  `stack_config::neighbors`, so the configuration is no larger for them (P9R-6); the IPv4
+  and IPv6 cases also run in a build without timestamps, SACK, ECN or RACK and with CUBIC
+  (`netstack_ipv4_test_minimal_cubic`, `netstack_ipv6_test_minimal_cubic`; P9R-11); the
+  M1 images' footprint gates forbid every IPv6 symbol (`VTR_NETSTACK_IPV6_SYMBOLS`,
+  P9R-12); benchmarks for flow steering, software segmentation and SYN cookies (P9R-14).
 - Flow steering for per-core stacks sharing one address: `vtr/net/steering.hpp`
   (`flow_steering`, `steer`, `flow_owner`, `fragment_owner`), `steered_receive_loop` and
   `steering_stats` in `device.hpp`, `stack_config::flow_share` and `flow_shares` (the

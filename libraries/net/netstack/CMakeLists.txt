@@ -2,13 +2,29 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-netstack VERSION 0.4.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
+set(netstack_sources src/stack.cpp src/stack_frames.cpp src/stack_input.cpp
+  src/stack_protocols.cpp src/stack_tcp.cpp src/stack_streams.cpp src/stack_udp.cpp
+  src/stack_ipv6.cpp src/stack_udp6.cpp src/stack_tcp6.cpp src/stack_reasm6.cpp)
 vtr_library(NAME netstack KIND portable DEPS core random coro time buffer pools async-io ethernet ip udp tcp
-  SOURCES src/stack.cpp src/stack_frames.cpp src/stack_input.cpp src/stack_protocols.cpp
-  src/stack_tcp.cpp src/stack_streams.cpp src/stack_udp.cpp src/stack_ipv6.cpp src/stack_udp6.cpp
-  src/stack_tcp6.cpp src/stack_reasm6.cpp)
+  SOURCES ${netstack_sources})
 vtr_test(NAME netstack_test SOURCES tests/netstack_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_ipv4_test SOURCES tests/ipv4_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_ipv6_test SOURCES tests/ipv6_test.cpp DEPS netstack executor simulation TIMEOUT 300)
+# The stack in a non-default TCP build (decision 0042; review P9R-11): no timestamps, SACK,
+# ECN or RACK, and CUBIC. The netstack's and tcp's sources are compiled into the tests
+# with those switches, so neither links vtr::netstack or vtr::tcp; the IPv4 and IPv6 cases
+# run as in the default build (those of a feature drop out with it).
+foreach(t IN ITEMS ipv4 ipv6)
+  vtr_test(NAME netstack_${t}_test_minimal_cubic SOURCES tests/${t}_test.cpp ${netstack_sources}
+    ${VTR_ROOT}/libraries/net/tcp/src/tcp.cpp
+    DEPS core random coro time buffer pools async-io ethernet ip udp executor simulation TIMEOUT 300)
+  if(TARGET netstack_${t}_test_minimal_cubic)
+    target_include_directories(netstack_${t}_test_minimal_cubic PRIVATE include
+      ${VTR_ROOT}/libraries/net/tcp/include)
+    target_compile_definitions(netstack_${t}_test_minimal_cubic PRIVATE VTR_TCP_TIMESTAMPS=0
+      VTR_TCP_SACK=0 VTR_TCP_ECN=0 VTR_TCP_CUBIC=1)
+  endif()
+endforeach()
 vtr_test(NAME netstack_tso_test SOURCES tests/tso_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_steering_test SOURCES tests/steering_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_benchmark(NAME netstack_bench SOURCES benchmarks/netstack_bench.cpp DEPS netstack coro)
@@ -25,17 +41,22 @@ vtr_example(NAME netstack_example SOURCES examples/netstack_example.cpp DEPS net
 # Pay-for-use per protocol: the example's stack has no connection, reassembly or group
 # slots, so none of TCP, reassembly or IGMP is linked; netstack_test's stack has them all
 # (the patterns are shown to match).
-# TCP's types are in an inline namespace naming its build (ts1_sack1_ecn1_rack1_cubic0
+# TCP's types are in an inline namespace naming its build (ts1_sack1_ecn1_rack1_cubic0_pace0
 # and so on: decision 0042).
 set(netstack_protocol_symbols "stack::on_tcp"
-  "vtr::tcp::(ts[01]_sack[01]_ecn[01]_rack[01]_cubic[01]::)?connection::"
-  "vtr::tcp::(ts[01]_sack[01]_ecn[01]_rack[01]_cubic[01]::)?send_buffer"
+  "vtr::tcp::(ts[01]_sack[01]_ecn[01]_rack[01]_cubic[01]_pace[01]::)?connection::"
+  "vtr::tcp::(ts[01]_sack[01]_ecn[01]_rack[01]_cubic[01]_pace[01]::)?send_buffer"
   "stack::on_fragment" "fragment_tracker::" "stack::on_igmp" "stack::send_igmp")
 # IPv6 (decision 0043): the example's stack has no IPv6 addresses, so none of it is linked;
 # netstack_ipv6_test's has (netstack_ipv6_linked shows the patterns match).
 set(netstack_ipv6_symbols "stack::on_ipv6" "stack::on_icmp6" "stack::v6_service"
   "stack::send_ipv6" "stack::on_ra" "stack::on_udp6" "stack::on_tcp6" "stack::v6_on_fragment"
   "stack::send_ipv6_fragments")
+# Compositions gate on the same list (examples/web-app's M1 images: IPv4 with TCP, P9R-12),
+# with the TCP-over-IPv6 and ICMPv6 names an IPv4 stack with TCP must not link either.
+set_property(GLOBAL PROPERTY VTR_NETSTACK_IPV6_SYMBOLS ${netstack_ipv6_symbols}
+  "stack::find_conn6" "stack::make_cookie6" "stack::send_cookie6" "stack::accept_cookie6"
+  "stack::tcp6_" "stack::udp6_" "vtr::ip::v6::" "vtr::ip::icmp6::")
 if(VTR_BUILD_TESTS AND VTR_BUILD_EXAMPLES AND NOT VTR_FREESTANDING)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   set(forbid "")
@@ -45,7 +66,8 @@ if(VTR_BUILD_TESTS AND VTR_BUILD_EXAMPLES AND NOT VTR_FREESTANDING)
     list(APPEND forbid --forbid ${s})
     list(APPEND require --require ${s})
   endforeach()
-  foreach(s IN LISTS netstack_ipv6_symbols)
+  get_property(all_ipv6_symbols GLOBAL PROPERTY VTR_NETSTACK_IPV6_SYMBOLS)
+  foreach(s IN LISTS all_ipv6_symbols)
     list(APPEND forbid --forbid ${s})
     list(APPEND require6 --require ${s})
   endforeach()

@@ -1,4 +1,11 @@
 # The M1 web application: one app source (app.hpp), three composition roots.
+# The native-stack images are IPv4 with TCP: none of IPv6 is linked (decision 0043; review
+# P9R-12). The list is netstack's (netstack_ipv6_linked shows its names match).
+get_property(m1_ipv6_symbols GLOBAL PROPERTY VTR_NETSTACK_IPV6_SYMBOLS)
+set(m1_forbid_ipv6 "")
+foreach(s IN LISTS m1_ipv6_symbols)
+  list(APPEND m1_forbid_ipv6 --forbid ${s})
+endforeach()
 if(VTR_FREESTANDING)
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
   # The shipped image serves the greeting only; web_app_uefi_test adds the test services
@@ -38,7 +45,8 @@ if(VTR_FREESTANDING)
       --forbid "format_http_date" --forbid "response_stream" --forbid "body_reader"
       --forbid "serve_bulk" --forbid "bulk_session"
       --forbid "spsc_ring" --forbid "mpsc_ring" --forbid "wake_flag"
-      --require "vtr::virtio::" --require "vtr::net::stack" --require "vtr::platform::")
+      --require "vtr::virtio::" --require "vtr::net::stack" --require "vtr::platform::"
+      --require "stack::on_tcp" ${m1_forbid_ipv6})
     add_test(NAME m1_footprint_uefi_test COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:web_app_uefi_test> --require "serve_bulk")
     set_tests_properties(m1_footprint_uefi m1_footprint_uefi_test PROPERTIES LABELS "m1;footprint")
@@ -118,7 +126,8 @@ else()
       $<TARGET_FILE:web_app_tap> --forbid "vtr::virtio::" --forbid "vtr::platform::"
       --forbid "response_stream" --forbid "body_reader" --forbid "serve_bulk" --forbid "bulk_session"
       --forbid "spsc_ring" --forbid "mpsc_ring" --forbid "wake_flag" --forbid "uring::doorbell"
-      --require "vtr::net::stack" --require "vtr::dhcp::" --require "vtr::uring::")
+      --require "vtr::net::stack" --require "vtr::dhcp::" --require "vtr::uring::"
+      --require "stack::on_tcp" ${m1_forbid_ipv6})
     add_test(NAME m1_footprint_tap_test COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:web_app_tap_test> --require "serve_bulk")
     set_tests_properties(m1_footprint_linux m1_footprint_tap m1_footprint_tap_test PROPERTIES

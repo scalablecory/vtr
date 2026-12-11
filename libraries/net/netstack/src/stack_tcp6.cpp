@@ -165,7 +165,7 @@ tcp::seq stack::make_cookie6(const io::ipv6_address& local, std::uint16_t lport,
   const std::uint64_t w = cookie_word(period, mss_index, client_isn.v);
   for (int i = 0; i < 8; ++i)
     m[36 + i] = static_cast<std::byte>(w >> (56 - 8 * i));
-  return {cookie_value(period, mss_index, random::siphash24(isn_key_, m))};
+  return {cookie_value(period, mss_index, random::siphash24(cookie_key_, m))};
 }
 
 void stack::send_cookie6(const ip::v6::parsed& pk, const tcp::segment& syn) noexcept {

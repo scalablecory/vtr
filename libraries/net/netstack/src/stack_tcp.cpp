@@ -140,7 +140,7 @@ tcp::seq stack::make_cookie_at(io::ipv4_endpoint local, io::ipv4_endpoint remote
   const std::uint64_t w[3] = {std::uint64_t{local.address().value} << 32 | remote.address().value,
                               std::uint64_t{local.port()} << 16 | remote.port(),
                               cookie_word(period, mss_index, client_isn.v)};
-  return {cookie_value(period, mss_index, random::siphash24_words(isn_key_, w))};
+  return {cookie_value(period, mss_index, random::siphash24_words(cookie_key_, w))};
 }
 
 std::optional<std::uint8_t> stack::check_cookie(io::ipv4_endpoint local, io::ipv4_endpoint remote,
