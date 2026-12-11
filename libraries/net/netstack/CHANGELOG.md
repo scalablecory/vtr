@@ -17,6 +17,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - ICMPv6 errors received: Packet Too Big and IPv6 path MTU discovery (RFC 8201, ageing,
   RFC 5927 validation for TCP), hard and soft errors to TCP, `udp6_socket::take_error`
   (`udp6_error`), `stack::ipv6_path_mtu`.
+- IPv6 output fragmentation for UDP and echo replies; `udp6_socket::set_dont_fragment`.
 - Static routes (`set_routes`, `static_routes`, `next_hop`; `stack_limits::routes`, 4 by
   default; `routes_dropped`) and the interface MTU (`set_interface_mtu`,
   `interface_mtu`), which `dhcp_host_adapter` applies from DHCP options 121 and 26. The

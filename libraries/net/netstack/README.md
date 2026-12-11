@@ -88,8 +88,11 @@ by a report, tried again after ten minutes; for TCP only if it quotes data in fl
 5927), and the connections to that destination resize and resend; port unreachable and an
 unrecognized next header end a TCP connection, the rest are soft; a `udp6_socket` hears of
 them through `take_error()`. A router advertisement's new link MTU reaches the connections
-too. Not yet: fragments (dropped and counted; a UDP datagram over the path MTU is refused
-with `message_too_long`), `udp6_connect`, DHCPv6.
+too. A UDP datagram over the path MTU (the link MTU to a group) goes in fragments (RFC 8200
+4.5), each identification a keyed hash of the destination and a counter (RFC 7739), unless
+`set_dont_fragment` refuses it with `message_too_long`; an echo reply that does not fit
+goes in fragments too. Not yet: reassembly (fragments received are dropped and counted),
+`udp6_connect`, DHCPv6.
 
 Example: `examples/netstack_example.cpp` (frames in, frames out, with no device or executor: an ARP request and a ping answered, a TCP segment refused, a fragment dropped; a stack with UDP and ICMP only).
 

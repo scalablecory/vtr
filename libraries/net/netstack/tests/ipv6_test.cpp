@@ -1072,11 +1072,13 @@ TEST_CASE("netstack-ipv6: udp6 sends: multicast with hop limit 1, too long refus
   CHECK_EQ(out[0].h.hop_limit, 1);
   CHECK(out[0].dst_mac == mcast_mac(mdns));
   CHECK(out[0].h.source == t.ll());
-  // Larger than the link MTU (no fragmentation yet).
+  // Larger than the link MTU, from a socket that does not fragment.
+  sock->set_dont_fragment(true);
   auto big = send6(*sock, pool, {peer_ll, 5353}, 1500 - 40 - 8 + 1);
   CHECK(!big.status.has_value());
   CHECK(big.status.error() == io::error::message_too_long);
   big.buffer.reset();
+  sock->set_dont_fragment(false);
   // A global destination with no router: no route; none of it left a lease behind.
   auto lost = send6(*sock, pool, {remote, 53}, 10);
   CHECK(!lost.status.has_value());
@@ -1579,7 +1581,9 @@ TEST_CASE("netstack-ipv6: Packet Too Big lowers the path MTU for UDP, clamped at
   CHECK(e->reporter == peer_ll);
   CHECK_EQ(e->mtu, 1300);
   CHECK(!sock->take_error().has_value()); // once
-  // A datagram that no longer fits is refused; one that does goes.
+  // A datagram that no longer fits is refused when the socket does not fragment; one that
+  // does goes whole.
+  sock->set_dont_fragment(true);
   r = send6(*sock, pool, {peer_ll, 4000}, 1300 - 48 + 1);
   CHECK(!r.status.has_value());
   CHECK(r.status.error() == io::error::message_too_long);
@@ -1587,6 +1591,7 @@ TEST_CASE("netstack-ipv6: Packet Too Big lowers the path MTU for UDP, clamped at
   r = send6(*sock, pool, {peer_ll, 4000}, 1300 - 48);
   CHECK(r.status.has_value());
   r.buffer.reset();
+  sock->set_dont_fragment(false);
   // Never raised by a report, never below the IPv6 minimum.
   t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(),
                           error_msg(icmp6::type::packet_too_big, 0, 1400, out[0])));
@@ -1615,6 +1620,72 @@ TEST_CASE("netstack-ipv6: Packet Too Big lowers the path MTU for UDP, clamped at
   CHECK_EQ(e->type, icmp6::type::dest_unreachable);
   CHECK_EQ(e->code, icmp6::unreachable::port);
   CHECK_EQ(e->mtu, 0);
+}
+
+TEST_CASE("netstack-ipv6: a UDP datagram over the path MTU goes in fragments") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  introduce(t);
+  fixed_buffer_pool<2048, 8> pool;
+  auto sock = t.h.net.udp6_bind(5000);
+  REQUIRE(sock.has_value());
+  constexpr std::size_t n = 2000;
+  auto l = pool.try_acquire();
+  auto body = l.append(n);
+  for (std::size_t i = 0; i < n; ++i)
+    body[i] = std::byte(i * 7);
+  auto r = sock->send_to(std::move(l), {peer_ll, 4000}).await_resume();
+  REQUIRE(r.status.has_value());
+  CHECK_EQ(*r.status, n);
+  r.buffer.reset();
+  advance(t.n, milliseconds(1));
+  auto frags = packets(t.peer, v6::next::fragment);
+  REQUIRE(frags.size() == 2u);
+  // Reassemble by hand: one identification, offsets in 8-byte units, M set on the first.
+  std::vector<std::byte> whole(udp::header_size + n);
+  std::uint32_t id = 0;
+  std::size_t covered = 0;
+  for (std::size_t i = 0; i < frags.size(); ++i) {
+    const auto& p = frags[i];
+    CHECK(p.size() <= 1500u);
+    CHECK_EQ(std::to_integer<int>(p[6]), int{v6::next::fragment});
+    const auto* fh = p.data() + v6::header_size;
+    CHECK_EQ(std::to_integer<int>(fh[0]), int{v6::next::udp});
+    const std::uint16_t word = load_be16(fh + 2);
+    const std::size_t off = static_cast<std::size_t>(word >> 3) * 8;
+    const bool more = (word & 1) != 0;
+    CHECK(more == (i == 0));
+    if (i == 0)
+      id = load_be32(fh + 4);
+    else
+      CHECK_EQ(load_be32(fh + 4), id);
+    const auto data = std::span(p).subspan(v6::header_size + v6::fragment_header_size);
+    if (more)
+      CHECK_EQ(data.size() % 8, 0u);
+    REQUIRE(off + data.size() <= whole.size());
+    std::memcpy(whole.data() + off, data.data(), data.size());
+    covered += data.size();
+  }
+  CHECK_EQ(covered, whole.size());
+  CHECK_EQ(load_be16(whole.data() + 2), 4000);
+  CHECK_EQ(load_be16(whole.data() + 4), whole.size());
+  CHECK_EQ(ip::checksum_fold(
+               ip::checksum_add(v6::pseudo_header_sum(t.ll(), peer_ll, v6::next::udp,
+                                                      static_cast<std::uint32_t>(whole.size())),
+                                whole)),
+           0);
+  CHECK(std::to_integer<int>(whole[udp::header_size + 1999]) == ((1999 * 7) & 0xff));
+  // The next datagram has another identification.
+  l = pool.try_acquire();
+  std::memset(l.append(n).data(), 1, n);
+  r = sock->send_to(std::move(l), {peer_ll, 4000}).await_resume();
+  r.buffer.reset();
+  advance(t.n, milliseconds(1));
+  frags = packets(t.peer, v6::next::fragment);
+  REQUIRE(frags.size() == 4u);
+  CHECK(load_be32(frags[2].data() + v6::header_size + 4) != id);
+  CHECK_EQ(t.h.net.ipv6_stats()->datagrams_fragmented, 2u);
+  CHECK_EQ(t.h.net.ipv6_stats()->fragments_sent, 4u);
 }
 
 TEST_CASE("netstack-ipv6: a Packet Too Big quoting data in flight resizes a connection's "

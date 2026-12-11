@@ -9,7 +9,7 @@
       `tcp6_listener`, `tcp6_stream`, done 2026-12-10 (stream contract over IPv6; partial:
       no SYN cookies over IPv6, connection lookup by scan); (E) ICMPv6 errors, Packet Too Big
       and path MTU, reassembly and output fragmentation: errors in and path MTU (RFC 8201)
-      done 2026-12-10, fragmentation and reassembly open; (F) DHCPv6; RFC matrices for 8200, 4861, 4862,
+      done 2026-12-10, output fragmentation done 2026-12-10, reassembly open; (F) DHCPv6; RFC matrices for 8200, 4861, 4862,
       4443, 3810.
 - [x] TCP: SACK, timestamps, ECN, RACK/TLP, CUBIC, pacing (window scaling, Nagle, delayed
       ACK and the SYN backlog policy land in phase 6b). Timestamps done 2026-12-10 (the

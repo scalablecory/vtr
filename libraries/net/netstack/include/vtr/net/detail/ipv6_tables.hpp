@@ -92,7 +92,8 @@ struct stats {
                 unknown_next_header = 0, fragments_dropped = 0, packet_too_big = 0,
                 errors_received = 0, errors_sent = 0, errors_rate_limited = 0, bad_udp = 0,
                 udp_no_port = 0, errors_ignored = 0, path_mtu_lowered = 0, path_mtu_clamped = 0,
-                path_mtu_expired = 0;
+                path_mtu_expired = 0, datagrams_fragmented = 0, fragments_sent = 0,
+                fragmentation_failures = 0;
 };
 
 // Protocol constants (RFC 4861 10, RFC 4862, RFC 3810 9).
@@ -124,6 +125,9 @@ struct state {
   time::instant rs_at = time::instant::max();
   time::instant general_report_at = time::instant::max(); // answer to a general query
   time::instant v1_querier_until{};                       // MLDv1 compatibility (RFC 3810 8)
+  // Fragment identifications (RFC 7739 5.1: unpredictable): a keyed hash of the destination
+  // and a counter.
+  random::key frag_key{0, 0};
   std::uint32_t frag_id = 0;
   stats st;
 };

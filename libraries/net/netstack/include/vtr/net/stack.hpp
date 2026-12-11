@@ -452,8 +452,8 @@ static_assert(io::datagram_socket<udp_socket>);
 // A dual-stack UDP socket (decision 0043; `stack::udp6_bind`): IPv6 datagrams and IPv4 ones
 // on its port, the IPv4 ones reported with mapped addresses (::ffff:a.b.c.d). Sending to a
 // mapped address goes over IPv4. Binding a port takes it from both families: a udp_socket
-// and a udp6_socket cannot share one. IPv6 datagrams are not fragmented yet: one larger
-// than the link MTU is refused with message_too_long.
+// and a udp6_socket cannot share one. An IPv6 datagram larger than the path MTU goes in
+// fragments (RFC 8200 4.5).
 class udp6_socket {
 public:
   using endpoint_type = io::ipv6_endpoint;
@@ -486,6 +486,9 @@ public:
   // Hop limit (IPv6) and TTL (IPv4) of what it sends; 0: the defaults (the router's hop
   // limit, 1 for multicast).
   void set_hop_limit(std::uint8_t hops) noexcept { v4_.set_ttl(hops); }
+  // On: a datagram larger than the path MTU is refused with message_too_long rather than
+  // sent in fragments (IPV6_DONTFRAG; DF over IPv4).
+  void set_dont_fragment(bool on) noexcept { v4_.set_dont_fragment(on); }
   // The last ICMP error about a datagram this socket sent, once (as udp_socket::take_error).
   std::optional<udp6_error> take_error() noexcept;
   void close() noexcept { v4_.close(); }
@@ -1166,6 +1169,13 @@ private:
                    std::uint8_t traffic_class = 0) noexcept;
   // f: an IPv6 packet with Ethernet headroom. False only when the device refused it.
   bool send_ipv6(vtr::lease f, const io::ipv6_address& dst) noexcept;
+  // A packet whose upper layer (`next_header`) is `head` then `body`, larger than `mtu`, in
+  // fragments (RFC 8200 4.5: a fragment header in each, offsets in 8-byte units, one
+  // unpredictable identification). False if a frame was missing or refused.
+  bool send_ipv6_fragments(std::uint8_t next_header, const io::ipv6_address& src,
+                           const io::ipv6_address& dst, std::uint8_t hop_limit,
+                           std::span<const std::byte> head, std::span<const std::byte> body,
+                           std::uint16_t mtu) noexcept;
   // An ICMPv6 message `msg` (its checksum zero) from `src` to `dst`, sealed and sent.
   bool send_icmp6(std::span<const std::byte> msg, const io::ipv6_address& src,
                   const io::ipv6_address& dst, std::uint8_t hop_limit,

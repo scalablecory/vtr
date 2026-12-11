@@ -124,14 +124,33 @@ udp_socket::send_awaiter udp6_socket::send_to(vtr::lease l, io::ipv6_endpoint to
   const std::size_t n = l.size();
   if (dst.is_any() || to.port() == 0)
     return {{std::unexpected(io::error::invalid_argument), std::move(l)}};
-  // No fragmentation yet: a datagram must fit the path MTU.
-  if (ip::v6::header_size + udp::header_size + n > s->v6_path_mtu(dst))
+  // A datagram larger than the path MTU (the link's, to a group) goes in fragments, unless
+  // the socket said not to (as IPV6_DONTFRAG, RFC 3542 11.2); no jumbograms.
+  const std::uint16_t mtu = dst.is_multicast() ? s->ipv6_link_mtu() : s->v6_path_mtu(dst);
+  const bool fits = ip::v6::header_size + udp::header_size + n <= mtu;
+  if ((!fits && u->dont_fragment) || udp::header_size + n > 65535)
     return {{std::unexpected(io::error::message_too_long), std::move(l)}};
   const io::ipv6_address src = s->ipv6_source_for(dst);
   if (src.is_any())
     return {{std::unexpected(io::error::address_unavailable), std::move(l)}};
   if (!dst.is_multicast() && s->v6_next_hop(dst).is_any())
     return {{std::unexpected(io::error::network_unreachable), std::move(l)}};
+  const std::uint8_t hop = u->ttl ? u->ttl : dst.is_multicast() ? 1 : s->v6v().s->hop_limit;
+  if (!fits) {
+    std::byte h[udp::header_size];
+    const auto len = static_cast<std::uint16_t>(udp::header_size + n);
+    store_be16(h, u->port);
+    store_be16(h + 2, to.port());
+    store_be16(h + 4, len);
+    store_be16(h + 6, 0);
+    const auto c = ip::checksum_fold(ip::checksum_add(
+        ip::checksum_add(ip::v6::pseudo_header_sum(src, dst, ip::v6::next::udp, len), h),
+        l.bytes()));
+    store_be16(h + 6, c == 0 ? 0xffff : c);
+    if (!s->send_ipv6_fragments(ip::v6::next::udp, src, dst, hop, h, l.bytes(), mtu))
+      return {{std::unexpected(io::error::no_buffer_space), std::move(l)}};
+    return {{n, std::move(l)}};
+  }
   vtr::lease f = s->begin_ipv6(udp::header_size + n);
   if (f.empty())
     return {{std::unexpected(io::error::no_buffer_space), std::move(l)}};
@@ -146,7 +165,6 @@ udp_socket::send_awaiter udp6_socket::send_to(vtr::lease l, io::ipv6_endpoint to
   const auto c = ip::checksum_fold(
       ip::checksum_add(ip::v6::pseudo_header_sum(src, dst, ip::v6::next::udp, len), seg));
   store_be16(seg.data() + 6, c == 0 ? 0xffff : c);
-  const std::uint8_t hop = u->ttl ? u->ttl : dst.is_multicast() ? 1 : s->v6v().s->hop_limit;
   s->finish_ipv6(f, ip::v6::next::udp, src, dst, hop);
   (void)s->send_ipv6(std::move(f), dst);
   return {{n, std::move(l)}};

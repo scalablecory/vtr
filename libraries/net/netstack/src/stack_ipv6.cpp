@@ -15,7 +15,8 @@ namespace icmp6 = ip::icmp6;
 namespace nd = ip::icmp6::nd;
 
 namespace {
-constexpr std::uint64_t purpose_iid = 0x696964; // "iid"
+constexpr std::uint64_t purpose_iid = 0x696964;    // "iid"
+constexpr std::uint64_t purpose_frag = 0x66726167; // "frag"
 constexpr io::ipv6_address link_local_prefix =
     io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0);
 constexpr io::ipv6_address all_nodes6 = io::ipv6_address::all_nodes();
@@ -138,6 +139,7 @@ void stack::v6_start() noexcept {
     return;
   v.s->started = true;
   v.s->iid_key = random::derive(cfg_.secret, purpose_iid);
+  v.s->frag_key = random::derive(cfg_.secret, purpose_frag);
   v6_randomize_reachable();
   // RFC 4862 5.3: the link-local address from the identifier; its DAD waits a random
   // delay first (5.4.2), and router solicitation follows it (RFC 4861 6.3.7).
@@ -440,6 +442,26 @@ void stack::on_icmp6(const ip::v6::parsed& pk, std::span<const std::byte> msg) n
         pk.h.destination.is_multicast() ? ipv6_source_for(pk.h.source) : pk.h.destination;
     if (src.is_any())
       return;
+    // A request reassembled from fragments may not fit the path back: the reply, all its
+    // data (RFC 4443 4.2), goes in fragments.
+    if (const std::uint16_t mtu = v6_path_mtu(pk.h.source);
+        ip::v6::header_size + msg.size() > mtu) {
+      std::byte head[icmp6::header_size];
+      std::memcpy(head, msg.data(), sizeof head);
+      head[0] = std::byte{icmp6::type::echo_reply};
+      head[2] = head[3] = std::byte{0};
+      const auto body = msg.subspan(sizeof head);
+      const auto len = static_cast<std::uint32_t>(msg.size());
+      store_be16(head + 2, ip::checksum_fold(ip::checksum_add(
+                               ip::checksum_add(ip::v6::pseudo_header_sum(src, pk.h.source,
+                                                                          ip::v6::next::icmp6, len),
+                                                head),
+                               body)));
+      ++v.s->st.echo_replies;
+      (void)send_ipv6_fragments(ip::v6::next::icmp6, src, pk.h.source, v.s->hop_limit, head, body,
+                                mtu);
+      return;
+    }
     vtr::lease f = begin_ipv6(msg.size());
     if (f.empty())
       return;
@@ -1033,6 +1055,49 @@ io::ipv6_address stack::v6_next_hop(const io::ipv6_address& dst) noexcept {
       pick = &r;
   }
   return pick ? pick->ip : io::ipv6_address{}; // none: not on-link (RFC 4943)
+}
+
+bool stack::send_ipv6_fragments(std::uint8_t next_header, const io::ipv6_address& src,
+                                const io::ipv6_address& dst, std::uint8_t hop_limit,
+                                std::span<const std::byte> head, std::span<const std::byte> body,
+                                std::uint16_t mtu) noexcept {
+  auto v = v6v();
+  const std::size_t total = head.size() + body.size();
+  // Each fragment's data a multiple of 8 bytes but the last's.
+  const std::size_t per =
+      (std::size_t{mtu} - ip::v6::header_size - ip::v6::fragment_header_size) & ~std::size_t{7};
+  std::byte m[20];
+  std::memcpy(m, dst.bytes.data(), 16);
+  store_be32(m + 16, v.s->frag_id++);
+  const auto id = static_cast<std::uint32_t>(random::siphash24(v.s->frag_key, m));
+  ++v.s->st.datagrams_fragmented;
+  for (std::size_t off = 0; off < total;) {
+    const std::size_t n = std::min(per, total - off);
+    vtr::lease f = begin_ipv6(ip::v6::fragment_header_size + n);
+    if (f.empty()) {
+      ++v.s->st.fragmentation_failures;
+      return false;
+    }
+    auto out = f.append(static_cast<std::uint32_t>(ip::v6::fragment_header_size + n));
+    ip::v6::write_fragment_header(out, next_header, static_cast<std::uint16_t>(off / 8),
+                                  off + n < total, id);
+    auto data = out.subspan(ip::v6::fragment_header_size);
+    for (std::size_t i = 0; i < n;) { // [off, off + n) of head then body
+      const std::size_t at = off + i;
+      const auto from = at < head.size() ? head.subspan(at) : body.subspan(at - head.size());
+      const std::size_t k = std::min(from.size(), n - i);
+      std::memcpy(data.data() + i, from.data(), k);
+      i += k;
+    }
+    finish_ipv6(f, ip::v6::next::fragment, src, dst, hop_limit);
+    ++v.s->st.fragments_sent;
+    if (!send_ipv6(std::move(f), dst)) {
+      ++v.s->st.fragmentation_failures;
+      return false;
+    }
+    off += n;
+  }
+  return true;
 }
 
 bool stack::send_ipv6(vtr::lease f, const io::ipv6_address& dst) noexcept {
