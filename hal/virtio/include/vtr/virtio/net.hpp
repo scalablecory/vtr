@@ -78,7 +78,12 @@ struct net_config {
   // Transmit completions are reclaimed by polling; with several pairs, tx_vector + i.
   std::uint16_t tx_vector = no_vector;
   std::uint16_t config_vector = no_vector; // MSI-X entry for link-state changes
-  bool event_idx = true;                   // negotiate VIRTIO_F_RING_EVENT_IDX if offered
+  // The most queue pairs to use (0: as many as the device and MaxPairs allow). Give the
+  // number of cores that will start them: a pair the device enables gets flows from the
+  // host, and one no core starts has no receive buffers, so its flows are lost (review
+  // P9D-1).
+  std::uint16_t max_pairs = 0;
+  bool event_idx = true;                  // negotiate VIRTIO_F_RING_EVENT_IDX if offered
   bool checksum_offload = true;            // negotiate CSUM and GUEST_CSUM if offered
   bool mergeable_rx = true;                // negotiate MRG_RXBUF if offered
   bool indirect_desc = true;               // negotiate INDIRECT_DESC if offered
@@ -103,7 +108,8 @@ struct net_stats {
       control_rejected = 0,      // the device refused the pair count (one pair is used)
       dma_map_failures = 0,      // sends refused and receive buffers parked: no mapping
       rx_merged = 0,             // frames gathered from several mergeable buffers
-      tx_segmented = 0;          // frames sent for the device to cut (HOST_TSO4/6)
+      tx_segmented = 0,          // frames sent for the device to cut (HOST_TSO4/6)
+      rx_discarded = 0; // used entries dropped unread after a mergeable packet's broken first
 };
 
 // virtio_net_hdr fields (VIRTIO 1.2 5.1.6).
@@ -121,6 +127,8 @@ inline constexpr std::uint64_t mq = std::uint64_t{1} << 22;
 } // namespace net_feature
 inline constexpr std::uint8_t net_ctrl_mq = 4, net_ctrl_mq_vq_pairs_set = 0, net_ok = 0;
 inline constexpr std::uint16_t net_config_max_pairs = 8; // le16 after mac[6] and status
+// The most pairs whose control queue (index 2 * pairs) has a 16-bit queue index.
+inline constexpr std::uint16_t max_control_pairs = 0x7fff;
 
 enum class init_error : std::uint8_t {
   no_version_1,
@@ -208,24 +216,30 @@ public:
     if (cfg.segmentation_offload && cfg.checksum_offload && (offered & tso) == tso &&
         (offered & feature::net_csum))
       wanted |= tso;
+    // The device's pairs, and where the control queue is (after its last pair).
+    // max_virtqueue_pairs is read before FEATURES_OK (3.1.1 step 4 allows reading the
+    // configuration then): a count outside 1..0x7fff is not taken, and the device is
+    // driven as one without MQ. 0 and anything past 0x8000 break 5.1.4.2; 0x8000 is allowed
+    // there, but its control queue (2 * 0x8000) has no 16-bit queue index (review P9D-2).
+    std::uint16_t device_pairs = 1;
     if constexpr (multi)
-      if ((offered & net_feature::ctrl_vq) && (offered & net_feature::mq))
-        wanted |= net_feature::ctrl_vq | net_feature::mq;
+      if ((offered & net_feature::ctrl_vq) && (offered & net_feature::mq) && cfg.max_pairs != 1) {
+        const std::uint16_t dp = t.config16(net_config_max_pairs);
+        if (dp >= 1 && dp <= max_control_pairs) {
+          wanted |= net_feature::ctrl_vq | net_feature::mq;
+          device_pairs = dp;
+        }
+      }
     features_ = offered & wanted;
     t.set_driver_features(features_);
     t.set_status(status::acknowledge | status::driver | status::features_ok);
     if (!(t.status() & status::features_ok))
       return fail(init_error::features_rejected);
 
-    // The pairs used, and where the control queue is (after the device's last pair).
-    std::uint16_t device_pairs = 1;
-    if constexpr (multi)
-      if (features_ & net_feature::mq) {
-        device_pairs = t.config16(net_config_max_pairs);
-        if (device_pairs == 0)
-          device_pairs = 1;
-      }
+    // The pairs used: the device's, at most MaxPairs and cfg.max_pairs.
     pairs_ = device_pairs < MaxPairs ? device_pairs : static_cast<std::uint16_t>(MaxPairs);
+    if (cfg.max_pairs != 0 && cfg.max_pairs < pairs_)
+      pairs_ = cfg.max_pairs;
 
     // A power of two (4.1.4.3.2), at most what every queue allows.
     std::uint16_t n = std::bit_floor(cfg.queue_size > max_queue ? max_queue : cfg.queue_size);
@@ -702,9 +716,10 @@ public:
       parked_count_ = 0;
       started_ = false;
     }
-    // The virtio_net_hdr sent with `l` (VIRTIO 1.2 5.1.6.2): flags and the checksum fields
-    // when CSUM was negotiated; gso_type, hdr_len and gso_size stay 0 (no segmentation
-    // offload), num_buffers is 0 on transmit.
+    // The virtio_net_hdr sent with an ordinary frame `l` (VIRTIO 1.2 5.1.6.2): flags and
+    // the checksum fields when CSUM was negotiated; gso_type, hdr_len and gso_size stay 0
+    // (the frame is not cut: try_transmit_segmented's frames take gso_header instead),
+    // num_buffers is 0 on transmit.
     void fill_tx_header(std::byte* hdr, const vtr::lease& l) noexcept {
       std::memset(hdr, 0, net_hdr_size);
       if (d_->features_ & feature::net_csum)
@@ -822,6 +837,18 @@ public:
           post_rx(static_cast<std::uint16_t>(s), unpost_rx(static_cast<std::uint16_t>(s)));
       }
     }
+    // With MRG_RXBUF, after the first entry of a packet was refused (an id naming no buffer
+    // in flight, or a length past its buffer): how many entries the packet has is unknown,
+    // and its other parts, read as packets, would hand frame bytes on as headers (a part
+    // reading num_buffers 1 delivered, shifted; a flags byte reading DATA_VALID). Every
+    // entry the device has returned is dropped and its buffer posted again (the device
+    // returns a packet's buffers together, 5.1.6.4.2, so the packet ends among them), and
+    // stats().rx_discarded counts them (review P9D-6).
+    void discard_returned() noexcept {
+      const std::uint16_t n = rx_.used_count();
+      stats_.rx_discarded += n;
+      repost_used(n);
+    }
     // Pops one received packet (the caller checked has_used()); `fresh` replaces it.
     io::completion<std::size_t> take_rx(vtr::lease fresh) noexcept {
       const auto rxq = static_cast<std::uint16_t>(2 * index());
@@ -831,8 +858,11 @@ public:
           return {std::unexpected(io::error::io_failure), std::move(fresh)};
         const used_elem e = rx_.pop_used();
         const int si = rx_slot_of(e);
-        if (si < 0)
+        if (si < 0) {
+          if (mergeable)
+            discard_returned();
           continue;
+        }
         const auto s = static_cast<std::uint16_t>(si);
         vtr::lease filled = unpost_rx(s); // posted cleared: the whole capacity is spare
         // With MRG_RXBUF the header leads the buffer and the frame follows it; without, the
@@ -842,6 +872,8 @@ public:
         if (e.len < net_hdr_size || e.len - net_hdr_size > filled.tailroom() - start) {
           ++stats_.rx_short; // no header, or more than the buffer holds: never read past it
           post_rx(s, std::move(filled));
+          if (mergeable)
+            discard_returned();
           kick(rx_, rxq);
           continue;
         }

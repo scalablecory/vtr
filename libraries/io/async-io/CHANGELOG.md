@@ -5,7 +5,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## Unreleased
 
 - `segmenting_packet_device` and `packet_capabilities::tso_max_frame` (TCP segmentation
-  offload).
+  offload); its shared contract suite `vtr/io/testing/segmentation_contract.hpp` (review
+  P9R-3).
 - `ipv6_address` and `ipv6_endpoint` (an `io::endpoint`, decision 0026; IPv4 held mapped
   for dual-stack use), RFC 5952 `format`, strict `parse_ipv4` and `parse_ipv6`, and
   `mac_address::for_ipv6_multicast` (RFC 2464 7). Fuzz target `address_text_fuzz`.
