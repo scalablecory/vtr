@@ -1,12 +1,12 @@
 # tcp
 
-Status: preview (0.4.0). Decisions 0019, 0022.
+Status: preview (0.4.0). Decisions 0019, 0022, 0042.
 
 TCP as a sans-I/O state machine (`vtr/tcp/tcp.hpp`): wrapping sequence numbers, segment
 codec (MSS and window scale options; a peer MSS below `config::min_mss`, 64, is raised
 to it, decision 0022), byte rings over caller storage, and
 `tcp::connection`: handshake, RFC 6298 retransmission with Karn's rule, timestamps and
-PAWS, SACK, ECN and RACK-TLP (each per build, decision 0042), Reno with NewReno
+PAWS, SACK, ECN, RACK-TLP and pacing (each per build, decision 0042), Reno with NewReno
 partial ACKs or, per build, CUBIC (`connection::cc_type`), window scaling (RFC 7323 section
 2), Nagle and sender/receiver SWS avoidance, delayed ACKs, zero-window probing,
 out-of-order reassembly, RFC 5961 challenge ACKs through a shared `challenge_limiter`,
@@ -17,7 +17,15 @@ passes segments and time in and pulls segments out; sockets and demultiplexing l
 
 Example: `examples/tcp_example.cpp` (two connections joined in memory: handshake, transfer, close).
 
-Untrusted input: segments from the network, fuzzed by `tcp_connection_fuzz` (segment sequences against one connection) and `netstack_input_fuzz`
+Untrusted input: segments from the network, fuzzed by `tcp_connection_fuzz` (two connections over a wire the input drives: segment sequences, bursts cut as a device would, refused outputs, lent writes, path MTU changes, SYN-cookie handshakes; also built minimal, with CUBIC and with pacing: `tcp_connection_minimal_fuzz`, `tcp_connection_cubic_fuzz`, `tcp_connection_pacing_fuzz`) and `netstack_input_fuzz`
+
+Per-build features (decision 0042): `VTR_TCP_TIMESTAMPS`, `VTR_TCP_SACK`, `VTR_TCP_ECN`,
+`VTR_TCP_RACK` (following SACK), `VTR_TCP_CUBIC` and `VTR_TCP_PACING`, each 0 or 1. A
+build tree chooses them as CMake cache variables of those names (`-DVTR_TCP_SACK=0`;
+empty keeps the default), public definitions of `vtr::tcp`, so the netstack and every
+composition get the same values; the inline namespace (`ts1_sack1_ecn1_rack1_cubic0_pace0`
+by default) makes a mismatch a link error. A feature built out has none of its fields,
+counters or code: with every one off, `connection` is 848 bytes (1488 by default).
 Footprint gate: `tcp_footprint`
 
 ## Defaults and options (`tcp::config`, per connection)
@@ -30,7 +38,9 @@ offered, keep-alive off (2 h idle, 75 s interval, 9 probes when on). `set_nodela
 `set_quickack` and `set_keepalive` change them on a live connection.
 
 The effective send MSS is the smaller of the negotiated MSS and the path's
-(`set_path_mtu(mtu)` from the host, `mtu - 40`, never below 536). A decrease resends what is
+(`set_path_mtu(mtu)` from the host, `mtu - 40`, never below 536). Without the peer's MSS
+option it is 536 (RFC 9293 3.7.1), but never above `config::mss`: on an interface MTU
+under 576 (DHCP option 26 allows 68), the host's `config::mss` bounds every segment. A decrease resends what is
 in flight at once and scales cwnd and ssthresh to the same number of segments; an increase
 restores up to the negotiated MSS. After `black_hole_timeouts` (2) retransmission timeouts
 in a row with more than 536 bytes in flight, the connection drops to 536 on its own and
@@ -68,7 +78,7 @@ RFC 7323 3 to 5, with `VTR_TCP_TIMESTAMPS` (the default; decision 0042), in four
   `open_active`/`open_passive`. `scaled_window_needs_timestamps` keeps the window at
   65535 bytes unless timestamps are on.
 
-Built with `VTR_TCP_TIMESTAMPS=0`, none of their fields or code exists. The inline
+Built with `VTR_TCP_TIMESTAMPS=0`, none of their fields, counters or code exists. The inline
 namespace (`ts1_...`/`ts0_...`) makes a mismatch between the library and its users a
 link error.
 `tcp_test_no_timestamps` runs the cases in that build.
@@ -127,8 +137,8 @@ connections with `config::rack` (on by default):
   or a duplicate ACK without SACK blocks, ends the episode without a cut.
 
 `tcp_test_minimal` runs the cases built without SACK, timestamps, ECN or RACK, and
-`tcp_test_no_rack` those with SACK alone. The inline namespace names the four choices
-(`ts1_sack1_ecn1_rack1`, ..., `ts0_sack0_ecn0_rack0`).
+`tcp_test_no_rack` those with SACK alone. The inline namespace names every choice
+(`ts1_sack1_ecn1_rack1_cubic0_pace0`, ..., `ts0_sack0_ecn0_rack0_cubic1_pace1`).
 
 ## Congestion control
 Reno with NewReno recovery by default; built with `VTR_TCP_CUBIC=1`, CUBIC (RFC 9438:
@@ -139,12 +149,15 @@ the choice and `congestion()` shows its state. `tcp_test_cubic` runs the cases i
 build; the cases of Reno's own arithmetic drop out of it.
 
 ## Pacing
-`config::pacing` (off by default) spreads what the window allows over the RTT: a segment
+With `VTR_TCP_PACING=1` (off by default; decision 0042: a build without it has none of
+its fields, counter or code), `config::pacing` (on in such a build; a connection may turn
+it off) spreads what the window allows over the RTT: a segment
 goes at most every `size * SRTT / (pct% * cwnd)`, pct 200 in slow start and 120 after
 (Linux's defaults; `pacing_ss_percent`, `pacing_ca_percent`), the next time on the
 connection's timer (`next_deadline`). Idle time earns no burst. Fast and RACK
 retransmissions, ACKs and window probes are not held; go-back-N after a timeout is.
-`stats().pacing_holds` counts the segments held.
+`stats().pacing_holds` counts the segments held. `tcp_test_pacing` runs the cases in that
+build.
 
 ## Bursts for segmentation offload
 `next_output(now, burst)` with a burst above the segment size returns new data of up to
@@ -246,6 +259,11 @@ SACK and RACK; the variants turn them off at runtime.
 | 64 KiB transfer, delayed ACKs (per 64 KiB) | 16068 |
 | Reno, one congestion-avoidance ACK | 10.4 |
 | CUBIC, one congestion-avoidance ACK | 17.5 |
+| 64 KiB transfer in 16 KiB bursts (segmentation offload; per 64 KiB) | not yet measured |
+| a 10-segment flight, one lost, repaired with SACK and RACK (per flight) | not yet measured |
+| a 10-segment flight, one lost, repaired with SACK alone (per flight) | not yet measured |
+
+The last three were added on 2026-12-11 (review P9R-14) and wait for a quiet machine.
 
 On 2026-12-07, before timestamps, SACK and RACK, the segment took 346 ns and the 64 KiB
 transfer 12843 ns, at a load of 4.2 to 6.6. Timestamps and SACK cost about 120 ns a

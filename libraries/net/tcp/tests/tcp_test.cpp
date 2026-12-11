@@ -61,6 +61,9 @@ tcp::config test_config() {
 #if VTR_TCP_RACK
   cfg.rack = false; // the RFC 6298/6582/6675 timelines without probes; rack_config has it
 #endif
+#if VTR_TCP_PACING
+  cfg.pacing = false; // the timelines unpaced; the pacing cases turn it on
+#endif
   return cfg;
 }
 [[maybe_unused]] tcp::config rack_config() {
@@ -73,6 +76,9 @@ tcp::config test_config() {
 [[maybe_unused]] tcp::config ts_config() {
   tcp::config cfg{};
   cfg.mss = 1000;
+#if VTR_TCP_PACING
+  cfg.pacing = false;
+#endif
   return cfg;
 }
 
@@ -319,6 +325,41 @@ TEST_CASE("tcp: a lower path MTU shrinks segments at once; a higher one restores
   h.c[0].set_path_mtu(9000);
   CHECK_EQ(h.c[0].peer_mss(), 1000);
   CHECK_EQ(h.c[0].stats().mss_decreases, 2u);
+}
+
+TEST_CASE("tcp: on an interface MTU under 576 no segment exceeds it (RFC 9293 3.7.1 MMS_S)") {
+  // The host sets config::mss from its interface: MTU 300 (a DHCP option 26 may give 68
+  // to 575) leaves 260. A peer that sends no MSS option would get 536, and an ICMP path
+  // MTU is floored at 536: both are bounded by what this interface carries.
+  std::vector<std::byte> mem(4 * 4096);
+  tcp::config cfg = test_config();
+  cfg.mss = 260;
+  tcp::connection c;
+  c.reset({mem.data(), 4096}, {mem.data() + 4096, 4096}, cfg);
+  tcp::segment syn;
+  syn.sequence = tcp::seq{100};
+  syn.flags = tcp::flag::syn;
+  syn.window = 65535; // no MSS option
+  c.open_passive(syn, tcp::seq{5000}, instant{});
+  CHECK_EQ(c.peer_mss(), 260);
+  c.set_path_mtu(300);
+  CHECK_EQ(c.peer_mss(), 260);
+  REQUIRE(c.next_output(instant{}).has_value()); // the SYN-ACK
+  tcp::segment ack;
+  ack.sequence = tcp::seq{101};
+  ack.acknowledgment = tcp::seq{5001};
+  ack.flags = tcp::flag::ack;
+  ack.window = 65535;
+  c.on_segment(ack, instant{});
+  REQUIRE(c.current() == tcp::state::established);
+  c.set_path_mtu(100); // floored at 536, still above what the interface allows
+  CHECK_EQ(c.peer_mss(), 260);
+  const auto d = pattern(2000, 9);
+  CHECK(c.write(d) > 0);
+  std::size_t largest = 0;
+  while (auto o = c.next_output(instant{}))
+    largest = std::max(largest, o->payload_length);
+  CHECK_EQ(largest, 260u);
 }
 
 TEST_CASE("tcp: repeated timeouts of full-sized segments drop the MSS (black hole)") {
@@ -873,6 +914,22 @@ TEST_CASE("tcp: PAWS drops a segment older than TS.Recent and answers it with an
   p.h.c[1].on_segment(rst, p.h.now);
   CHECK(p.h.c[1].current() == tcp::state::closed);
 }
+
+#if VTR_TCP_SACK
+TEST_CASE("tcp: a duplicate PAWS drops is still reported as a D-SACK (RFC 2883 4, RFC 7323 5.3)") {
+  ts_pair p;
+  REQUIRE(p.deliver(p.next).first);
+  auto dup = p.next; // the same 10 bytes again, with an older timestamp
+  dup.tsval = p.next.tsval - 1;
+  p.h.c[1].on_segment(dup, p.h.now);
+  CHECK_EQ(p.h.c[1].stats().paws_rejected, 1u);
+  auto ack = p.h.c[1].next_output(p.h.now);
+  REQUIRE(ack.has_value());
+  REQUIRE(ack->seg.sack_count >= 1);
+  CHECK(ack->seg.sack[0].begin == p.next.sequence);
+  CHECK(ack->seg.sack[0].end == p.next.sequence + 10);
+}
+#endif
 
 TEST_CASE("tcp: PAWS forgets a TS.Recent more than 24 days old") {
   ts_pair p;
@@ -3175,6 +3232,9 @@ TEST_CASE("tcp: CUBIC: a connection's window follows W_cubic in real time after 
 }
 #endif
 
+// --- pacing (VTR_TCP_PACING: tcp_test_pacing) ---------------------------------------------
+
+#if VTR_TCP_PACING
 namespace {
 // The times side 0 sent new data (not retransmissions), from index `from` of h.sent[0].
 std::vector<instant> new_data_times(const harness& h, std::size_t from = 0) {
@@ -3279,6 +3339,7 @@ TEST_CASE("tcp: paced transfers under loss and reordering complete, both ways, e
     CHECK(h.c[0].stats().pacing_holds > 0u);
   }
 }
+#endif
 
 TEST_CASE("tcp: SYN cookie MSS index: the largest table value not above the SYN's MSS") {
   tcp::segment s;
@@ -3399,6 +3460,7 @@ TEST_CASE("tcp: a connection from a SYN cookie takes the ACK's data and options,
 }
 #endif
 
+#if VTR_TCP_PACING
 TEST_CASE("tcp: pacing does not hold a fast retransmission") {
   tcp::config cfg = test_config();
   cfg.pacing = true;
@@ -3469,6 +3531,7 @@ TEST_CASE("tcp: pacing in congestion avoidance runs at 1.2 cwnd / SRTT; a retran
   CHECK(shortest <= 1000 * srtt * 100 / (cwnd0 * 120) * 1.05);
   CHECK_EQ(h.c[0].stats().timeouts, 0u);
 }
+#endif
 
 TEST_CASE("tcp: reno partial-ACK deflation adds back one SMSS and keeps at least one") {
   tcp::reno r;

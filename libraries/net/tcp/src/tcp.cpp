@@ -301,6 +301,9 @@ void connection::reset(std::span<std::byte> rx, std::span<std::byte> tx, const c
   tx_ = send_buffer(tx);
   rto_ = cfg.rto_initial;
   rcv_mss_ = std::min<std::uint16_t>(cfg.mss, 536);
+  // A peer without the MSS option: 536 (RFC 9293 3.7.1), but never more than this host
+  // may send (`config::mss`, which the host keeps within its interface MTU: MMS_S).
+  mss_negotiated_ = std::min<std::uint16_t>(cfg.mss, 536);
 }
 
 void connection::open_active(seq iss, time::instant now, std::uint32_t ts_offset) noexcept {
@@ -606,13 +609,19 @@ void connection::enter_closed(std::optional<io::error> e) noexcept {
   if (e && !error_)
     error_ = e;
   rto_deadline_ = persist_deadline_ = time_wait_deadline_ = time::instant::max();
-  delack_deadline_ = keepalive_deadline_ = pace_deadline_ = time::instant::max();
+  delack_deadline_ = keepalive_deadline_ = time::instant::max();
+#if VTR_TCP_PACING
+  pace_deadline_ = time::instant::max();
+#endif
 }
 
 void connection::enter_time_wait(time::instant now) noexcept {
   state_ = state::time_wait;
   rto_deadline_ = persist_deadline_ = time::instant::max();
-  delack_deadline_ = keepalive_deadline_ = pace_deadline_ = time::instant::max();
+  delack_deadline_ = keepalive_deadline_ = time::instant::max();
+#if VTR_TCP_PACING
+  pace_deadline_ = time::instant::max();
+#endif
   time_wait_deadline_ = now + cfg_.time_wait;
 }
 
@@ -1590,7 +1599,10 @@ bool connection::on_icmp_error(io::error e, bool hard, seq quoted) noexcept {
 }
 
 void connection::set_path_mtu(std::uint16_t mtu) noexcept {
-  constexpr std::uint16_t min_mss = 536; // RFC 1122 3.3.3: every host takes 576 bytes
+  // The floor: 536 (RFC 1122 3.3.3: every host takes 576 bytes; an ICMP message cannot
+  // talk us lower). On an interface under 576 the negotiated MSS, never above
+  // `config::mss`, is the smaller anyway (RFC 9293 3.7.1's MMS_S).
+  constexpr std::uint16_t min_mss = 536;
   const std::uint16_t path = std::max<std::uint16_t>(mtu > 40 ? mtu - 40 : 0, min_mss);
   mss_path_ = path;
   const std::uint16_t was = mss_;
@@ -1617,8 +1629,10 @@ void connection::on_timer(time::instant now) noexcept {
     delack_deadline_ = time::instant::max();
     ack_now_ = true;
   }
+#if VTR_TCP_PACING
   if (now >= pace_deadline_) // the held data may go now (next_output)
     pace_deadline_ = time::instant::max();
+#endif
   if (now >= keepalive_deadline_) {
     if (keepalive_sent_ >= cfg_.keepalive_probes) {
       rst_now_ = true;
@@ -1739,7 +1753,11 @@ void connection::on_timer(time::instant now) noexcept {
 
 time::instant connection::next_deadline() const noexcept {
   return std::min({rto_deadline_, persist_deadline_, time_wait_deadline_, delack_deadline_,
-                   keepalive_deadline_, pace_deadline_
+                   keepalive_deadline_
+#if VTR_TCP_PACING
+                   ,
+                   pace_deadline_
+#endif
 #if VTR_TCP_RACK
                    ,
                    rack_deadline_, tlp_deadline_
@@ -1987,14 +2005,17 @@ std::optional<outgoing> connection::next_output(time::instant now, std::uint32_t
       // time; the fast and RACK retransmissions above do not. Before an RTT sample SRTT is
       // 0 and nothing is held; a tail loss probe comes at least 2 SRTT after the last send,
       // past any pacing time. The timer clears the deadline (on_timer) before the send.
+#if VTR_TCP_PACING
       if (n > 0 && cfg_.pacing && now < pace_next_) {
         if (pace_deadline_ != pace_next_)
           ++stats_.pacing_holds;
         pace_deadline_ = pace_next_;
         n = 0;
       }
+#endif
       if (n > 0) {
         const bool retransmission = snd_nxt_ < snd_max_;
+#if VTR_TCP_PACING
         if (cfg_.pacing) {
           // The next new data goes when this has left at pct% of cwnd / SRTT (bytes over a
           // rate never above the window; the SRTT at most a minute: no overflow).
@@ -2006,6 +2027,7 @@ std::optional<outgoing> connection::next_output(time::instant now, std::uint32_t
           pace_next_ = std::max(pace_next_, now) +
                        time::duration{static_cast<std::int64_t>(n * srtt * 100 / per)};
         }
+#endif
         // A queued FIN rides with the last byte when the peer's window has room for it too
         // (it takes one sequence number); otherwise it follows on its own. The congestion
         // window does not hold it back: a FIN on its own is not held either.

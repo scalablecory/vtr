@@ -1,9 +1,16 @@
 // Stateful TCP: two tcp::connection objects joined by a wire the input controls. The input
-// is a program: deliver, reorder, drop, duplicate or corrupt queued segments; write, read,
-// shut down, abort and change options on either side; let time pass. Oracles:
+// is a program: deliver, reorder, drop, duplicate or corrupt queued segments; write (by
+// copy or lent), read, shut down, abort and change options on either side; refuse an
+// output (the host's not_sent), change the path MTU; let time pass. The setup chooses per
+// side whether outputs are bursts the "device" cuts (segmentation offload), whether side 1
+// answers the SYN with a SYN cookie (open_from_cookie on the returning ACK), and in a
+// build with pacing whether side 0 paces. Oracles:
 //  - no crash, and next_output() always runs dry (no endless output);
+//  - a burst is cut into whole segments of its segment size, the last possibly shorter;
 //  - as long as no corrupted segment has been delivered, what each side reads is exactly
 //    the byte stream the other side wrote, in order, whatever the wire did.
+// Built in the default configuration (tcp_connection_fuzz) and in others
+// (tcp_connection_minimal_fuzz, _cubic_fuzz, _pacing_fuzz: libraries/net/tcp/CMakeLists.txt).
 #include <cstdint>
 #include <cstring>
 #include <deque>
@@ -38,11 +45,20 @@ struct packet {
   std::uint8_t ecn = 0; // the IP header's ECN field
 };
 
+// Memory lent with write_external: a slot is busy from the write until take_released
+// returns its token, and must not change meanwhile.
+constexpr unsigned lent_slots = 8;
+constexpr std::size_t lent_size = 700;
+
 struct side {
   tcp::connection c;
   std::deque<packet> out; // segments on the wire towards the other side
   std::uint64_t written = 0, read = 0;
   bool opened = false;
+  std::uint32_t burst = 0; // next_output's burst (0: single segments)
+  bool refuse = false;     // the host refuses the next output (not_sent)
+  bool lent_busy[lent_slots]{};
+  std::byte lent[lent_slots][lent_size]{};
 };
 
 } // namespace
@@ -52,8 +68,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   side s[2];
   time::instant now{1'000'000'000};
   const std::uint8_t setup = in.u8();
-  const std::size_t rx0 = 128u << (in.u8() % 7), rx1 = 128u << (in.u8() % 7);
-  const std::size_t tx0 = 128u << (in.u8() % 7), tx1 = 128u << (in.u8() % 7);
+  // The low 7 bits of each size byte choose the buffer; the high bits the setup above.
+  const std::uint8_t b0 = in.u8(), b1 = in.u8(), b2 = in.u8(), b3 = in.u8();
+  const std::size_t rx0 = 128u << ((b0 & 0x7f) % 7), rx1 = 128u << ((b1 & 0x7f) % 7);
+  const std::size_t tx0 = 128u << ((b2 & 0x7f) % 7), tx1 = 128u << ((b3 & 0x7f) % 7);
+  const bool cookie = (b2 & 0x80) != 0;
+  [[maybe_unused]] const bool pace = (b3 & 0x80) != 0;
   std::vector<std::byte> mem(rx0 + rx1 + tx0 + tx1);
   tcp::config cfg[2];
   for (int i = 0; i < 2; ++i) {
@@ -63,6 +83,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     cfg[i].quickack = (setup >> (i * 3 + 1)) & 1;
     cfg[i].window_scaling = (setup >> (i * 3 + 2)) & 1;
   }
+  s[0].burst = (b0 & 0x80) ? 16384 : 0;
+  s[1].burst = (b1 & 0x80) ? 9000 : 0;
+#if VTR_TCP_PACING
+  cfg[0].pacing = pace;
+  cfg[1].pacing = false;
+#endif
   // Bit 6: side 0 asks for ECN (side 1 accepts, the default). Bit 7: side 1 without SACK
   // or timestamps, so their negotiation fails both ways.
 #if VTR_TCP_ECN
@@ -85,28 +111,59 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   s[0].opened = true;
   const tcp::seq iss1{in.u16() * 40503u};
   bool corrupted = false;
+  // Side 1 in cookie mode: the MSS index its cookie SYN-ACK kept, once one went.
+  bool cookie_sent = false;
+  std::uint8_t cookie_index = 0;
+  tcp::seq cookie_isn{};
 
+  auto put = [&](int from, tcp::outgoing o) {
+    o.seg.source_port = from == 0 ? 1000 : 80;
+    o.seg.destination_port = from == 0 ? 80 : 1000;
+    const std::size_t hl = tcp::header_length(o.seg);
+    std::vector<std::byte> buf(hl + o.payload_length);
+    if (o.payload_length > 0)
+      s[from].c.copy_payload(o, std::span(buf).subspan(hl));
+    tcp::write(buf, o.seg, from == 0 ? A : B, from == 0 ? B : A);
+    auto& q = s[from].out;
+    if (q.size() >= 64)
+      q.pop_front();
+    std::uint8_t ecn = 0;
+#if VTR_TCP_ECN
+    ecn = o.seg.ecn;
+#endif
+    q.push_back({std::move(buf), ecn});
+  };
   auto flush = [&](int from) {
     for (int k = 0;; ++k) {
       if (k > 4096)
         __builtin_trap(); // next_output never runs dry
-      auto o = s[from].c.next_output(now);
+      auto o = s[from].c.next_output(now, s[from].burst);
       if (!o)
         break;
-      o->seg.source_port = from == 0 ? 1000 : 80;
-      o->seg.destination_port = from == 0 ? 80 : 1000;
-      const std::size_t hl = tcp::header_length(o->seg);
-      std::vector<std::byte> buf(hl + o->payload_length);
-      s[from].c.copy_payload(*o, std::span(buf).subspan(hl));
-      tcp::write(buf, o->seg, from == 0 ? A : B, from == 0 ? B : A);
-      auto& q = s[from].out;
-      if (q.size() >= 64)
-        q.pop_front();
-      std::uint8_t ecn = 0;
-#if VTR_TCP_ECN
-      ecn = o->seg.ecn;
-#endif
-      q.push_back({std::move(buf), ecn});
+      if (s[from].refuse) { // the device had no room: taken back, owed again
+        s[from].refuse = false;
+        s[from].c.not_sent(*o);
+        break;
+      }
+      if (o->segment_size == 0) {
+        put(from, *o);
+        continue;
+      }
+      // A burst: whole segments of segment_size, no more than the burst, cut as a device
+      // would (FIN and PSH on the last piece only).
+      if (s[from].burst == 0 || o->payload_length > s[from].burst ||
+          o->payload_length <= o->segment_size)
+        __builtin_trap();
+      for (std::size_t off = 0; off < o->payload_length; off += o->segment_size) {
+        tcp::outgoing piece = *o;
+        piece.segment_size = 0;
+        piece.payload_offset = o->payload_offset + off;
+        piece.payload_length = std::min<std::size_t>(o->segment_size, o->payload_length - off);
+        piece.seg.sequence = o->seg.sequence + static_cast<std::uint32_t>(off);
+        if (off + piece.payload_length < o->payload_length)
+          piece.seg.flags &= static_cast<std::uint8_t>(~(tcp::flag::fin | tcp::flag::psh));
+        put(from, piece);
+      }
     }
   };
   // `ce`: a router marks it CE if it is ECN-capable.
@@ -129,8 +186,25 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (!verify)
       corrupted = true;
     if (!s[to].opened) {
-      if (seg->has(tcp::flag::syn) && !seg->has(tcp::flag::ack) && !seg->has(tcp::flag::rst)) {
+      const bool syn =
+          seg->has(tcp::flag::syn) && !seg->has(tcp::flag::ack) && !seg->has(tcp::flag::rst);
+      if (syn && cookie) { // answered without state (RFC 4987 3.6)
+        cookie_index = tcp::cookie_mss_index(*seg);
+        cookie_isn = seg->sequence;
+        tcp::outgoing o;
+        o.seg = tcp::cookie_syn_ack(*seg, iss1, cfg[1], rx1, now);
+        put(1, o);
+        cookie_sent = true;
+      } else if (syn) {
         s[to].c.open_passive(*seg, iss1, now);
+        s[to].opened = true;
+      } else if (cookie && cookie_sent && seg->has(tcp::flag::ack) && !seg->has(tcp::flag::syn) &&
+                 !seg->has(tcp::flag::rst) && seg->acknowledgment == iss1 + 1 &&
+                 seg->sequence == cookie_isn + 1) { // the cookie returns
+        // The cookie covers the client's ISN, which the host takes as the ACK's sequence
+        // minus one (netstack's check_cookie): a later segment of the client's (data
+        // after a lost ACK) fails the check, as it must, or its stream would start there.
+        s[to].c.open_from_cookie(tcp::cookie_syn(*seg, cookie_index), *seg, now);
         s[to].opened = true;
       }
       return;
@@ -174,7 +248,23 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       break;
     }
     case 7:
-    case 8: { // the application writes
+    case 8: { // the application writes, by copy, or (8 with 0x40) lending memory
+      if ((op & 15) == 8 && (op & 0x40)) {
+        unsigned slot = 0;
+        while (slot < lent_slots && s[k].lent_busy[slot])
+          ++slot;
+        const std::size_t n = 1 + in.u16() % lent_size;
+        if (slot == lent_slots)
+          break;
+        for (std::size_t i = 0; i < n; ++i)
+          s[k].lent[slot][i] = pattern(k, s[k].written + i);
+        if (s[k].c.write_external(std::span(s[k].lent[slot], n),
+                                  static_cast<std::uint16_t>(slot))) {
+          s[k].lent_busy[slot] = true;
+          s[k].written += n;
+        }
+        break;
+      }
       const std::size_t n = in.u16() % sizeof buf;
       for (std::size_t i = 0; i < n; ++i)
         buf[i] = pattern(k, s[k].written + i);
@@ -202,7 +292,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       break;
     }
     case 12:
-      s[k].c.shutdown_write();
+      if ((op & 0x70) == 0x70)
+        s[k].refuse = true; // the next output this side makes is refused by the host
+      else
+        s[k].c.shutdown_write();
       break;
     case 13:
       if ((op & 0x70) == 0x70)
@@ -213,6 +306,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         s[k].c.set_keepalive((op & 0x20) != 0, now);
       break;
     case 14:
+      if ((op & 0x70) == 0x70) { // a path MTU (ICMP, or black-hole detection's)
+        s[k].c.set_path_mtu(in.u16());
+        break;
+      }
       s[k].c.set_nodelay((op & 0x40) != 0);
       s[k].c.set_quickack((op & 0x20) != 0);
       break;
@@ -225,6 +322,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     flush(0);
     if (s[1].opened)
       flush(1);
+    for (auto& x : s) // lent memory comes back once acknowledged (or the connection ends)
+      while (auto t = x.c.take_released())
+        x.lent_busy[*t % lent_slots] = false;
     (void)s[0].c.next_deadline();
     (void)s[0].c.urgent_offset();
   }
