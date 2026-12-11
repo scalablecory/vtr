@@ -82,8 +82,8 @@ public:
 private:
   // The squared term ending at n, if it exists and its samples are held.
   template <class H>
-  static std::optional<wide::UInt<AccBits>> square_term(const H& h, std::uint64_t n, std::uint64_t m,
-                                                        bool& too_wide) noexcept {
+  static std::optional<wide::UInt<AccBits>> square_term(const H& h, std::uint64_t n,
+                                                        std::uint64_t m, bool& too_wide) noexcept {
     const std::uint64_t span = Kernel::span(m);
     if (n + 1 >= span && !h.holds(n + 1 - span))
       return std::nullopt;

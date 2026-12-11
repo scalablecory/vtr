@@ -62,7 +62,7 @@ public:
   // What the filter says after a sample or a miss.
   struct output {
     double offset = 0.0, delay = 0.0;
-    instant time{}; // when the chosen sample was received
+    instant time{};     // when the chosen sample was received
     bool fresh = false; // the choice is newer than the last output used (RFC 5905 10)
   };
 

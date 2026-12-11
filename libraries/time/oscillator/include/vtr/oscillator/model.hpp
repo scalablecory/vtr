@@ -21,14 +21,14 @@
 namespace vtr::oscillator {
 
 struct model_config {
-  double time_scale = 86400.0;  // s per unit of the drift regressor
-  double temp_ref = 25.0;       // C
-  double y0_sigma = 1e-5;       // prior standard deviations
-  double drift_sigma = 1e-9;    // per time_scale
-  double tempco_sigma = 1e-8;   // per K
-  double tempco2_sigma = 1e-9;  // per K^2
-  double lambda = 1.0;          // forgetting factor per update (1: none)
-  double phase_noise = 2e-9;    // s, the standard deviation of one phase sample
+  double time_scale = 86400.0; // s per unit of the drift regressor
+  double temp_ref = 25.0;      // C
+  double y0_sigma = 1e-5;      // prior standard deviations
+  double drift_sigma = 1e-9;   // per time_scale
+  double tempco_sigma = 1e-8;  // per K
+  double tempco2_sigma = 1e-9; // per K^2
+  double lambda = 1.0;         // forgetting factor per update (1: none)
+  double phase_noise = 2e-9;   // s, the standard deviation of one phase sample
 };
 
 inline constexpr double no_temperature = -1000.0;
@@ -36,11 +36,11 @@ inline constexpr double no_temperature = -1000.0;
 class model {
 public:
   constexpr explicit model(const model_config& c = {}) noexcept
-      : cfg_(c),
-        rls_(linalg::vector<4>{{0.0, 0.0, 0.0, 0.0}},
-             linalg::vector<4>{{c.y0_sigma * c.y0_sigma, c.drift_sigma * c.drift_sigma,
-                                c.tempco_sigma * c.tempco_sigma, c.tempco2_sigma * c.tempco2_sigma}},
-             c.lambda) {}
+      : cfg_(c), rls_(linalg::vector<4>{{0.0, 0.0, 0.0, 0.0}},
+                      linalg::vector<4>{{c.y0_sigma * c.y0_sigma, c.drift_sigma * c.drift_sigma,
+                                         c.tempco_sigma * c.tempco_sigma,
+                                         c.tempco2_sigma * c.tempco2_sigma}},
+                      c.lambda) {}
 
   // The phase (s, oscillator minus reference) at the pulse at time t (s), and the
   // temperature (C) over the interval since the last one (no_temperature: not measured).
@@ -64,14 +64,17 @@ public:
   }
 
   // The frequency offset predicted at time t and temperature T.
-  [[nodiscard]] constexpr double frequency(double t, double temperature = no_temperature) const noexcept {
+  [[nodiscard]] constexpr double frequency(double t,
+                                           double temperature = no_temperature) const noexcept {
     const auto& th = rls_.theta();
     const double u = (t - t0_) / cfg_.time_scale;
     const double dt = temperature == no_temperature ? 0.0 : temperature - cfg_.temp_ref;
     return th[0] + th[1] * u + th[2] * dt + th[3] * dt * dt;
   }
   // Drift per second, and the temperature coefficients.
-  [[nodiscard]] constexpr double drift() const noexcept { return rls_.theta()[1] / cfg_.time_scale; }
+  [[nodiscard]] constexpr double drift() const noexcept {
+    return rls_.theta()[1] / cfg_.time_scale;
+  }
   [[nodiscard]] constexpr double tempco() const noexcept { return rls_.theta()[2]; }
   [[nodiscard]] constexpr double tempco2() const noexcept { return rls_.theta()[3]; }
   [[nodiscard]] constexpr std::uint64_t updates() const noexcept { return updates_; }

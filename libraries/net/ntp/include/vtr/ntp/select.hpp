@@ -39,14 +39,14 @@ struct candidate {
 };
 
 struct selection {
-  bool ok = false;               // a majority agreed: offset and jitter are meaningful
-  std::size_t truechimers = 0;   // candidates inside the intersection
-  std::size_t survivors = 0;     // after clustering
-  std::size_t system_peer = 0;   // index into the candidates
+  bool ok = false;                   // a majority agreed: offset and jitter are meaningful
+  std::size_t truechimers = 0;       // candidates inside the intersection
+  std::size_t survivors = 0;         // after clustering
+  std::size_t system_peer = 0;       // index into the candidates
   double offset = 0.0, jitter = 0.0; // the combined offset and the system jitter, s
   double selection_jitter = 0.0;     // the survivors' spread about the system peer, s
   double weight_sum = 0.0;           // of the survivors' weights 1 / root distance
-  double low = 0.0, high = 0.0;  // the intersection interval, s
+  double low = 0.0, high = 0.0;      // the intersection interval, s
 };
 
 inline constexpr std::size_t min_survivors = 3; // RFC 5905 NMIN (CMIN in its code)

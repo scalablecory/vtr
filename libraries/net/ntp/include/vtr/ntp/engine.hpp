@@ -52,8 +52,8 @@ struct engine_config {
   unsigned burst = 4;
   double burst_interval = 2.0; // s
   unsigned unreach_polls = 8;
-  std::int8_t precision = -20; // log2 s of the local clock's reading
-  std::size_t min_sources = 1; // RFC 5905 MINSANE: survivors needed to discipline
+  std::int8_t precision = -20;        // log2 s of the local clock's reading
+  std::size_t min_sources = 1;        // RFC 5905 MINSANE: survivors needed to discipline
   std::uint32_t own_reference_id = 0; // 0: no loop check
 };
 
@@ -111,7 +111,8 @@ public:
   // The request association i sends now, the local clock reading `t1`; a previous one
   // still unanswered is a miss. nullopt: none (the association is unused or refused, or
   // our clock has no UTC).
-  constexpr std::optional<packet> request(std::size_t i, instant t1, const leap_table& leaps) noexcept {
+  constexpr std::optional<packet> request(std::size_t i, instant t1,
+                                          const leap_table& leaps) noexcept {
     association& a = a_[i];
     if (!a.used || a.refused || !leaps.to_utc(t1))
       return std::nullopt;
@@ -279,16 +280,18 @@ public:
     s.stratum = static_cast<std::uint8_t>(a.stratum + 1 > 15 ? 15 : a.stratum + 1);
     s.precision = cfg_.precision;
     s.root_delay = from_seconds(a.root_delay + a.filter.delay());
-    s.root_dispersion = from_seconds(a.root_dispersion + a.filter.dispersion(now) + sys_jitter_ +
-                                     phi * to_seconds(now - updated_) +
-                                     fmath::fabs(discipline_.time_error()));
+    s.root_dispersion =
+        from_seconds(a.root_dispersion + a.filter.dispersion(now) + sys_jitter_ +
+                     phi * to_seconds(now - updated_) + fmath::fabs(discipline_.time_error()));
     s.reference_id = a.peer_id;
     s.reference = updated_;
     return s;
   }
   constexpr void set_reference_id(std::size_t i, std::uint32_t id) noexcept { a_[i].peer_id = id; }
 
-  [[nodiscard]] constexpr const clock_discipline& discipline() const noexcept { return discipline_; }
+  [[nodiscard]] constexpr const clock_discipline& discipline() const noexcept {
+    return discipline_;
+  }
   [[nodiscard]] constexpr const engine_stats& stats() const noexcept { return stats_; }
   [[nodiscard]] constexpr int poll() const noexcept { return poll_; }
   [[nodiscard]] constexpr bool has_system_peer() const noexcept { return have_peer_; }

@@ -29,10 +29,10 @@ constexpr double asymmetry = 0.00025;
 
 // Decision 0046's bounds on a 12-hour record. The scenarios widen some (B5, B6).
 struct limits {
-  double step_by = 10;         // B1: the one step within (s)
-  double within_1ms_by = 300;  // B2: |TE| < 1 ms from (s)
-  double after_30 = 400e-6;    // B2: largest |TE| from 30 minutes on (s)
-  double rms = 50e-6;          // B4
+  double step_by = 10;        // B1: the one step within (s)
+  double within_1ms_by = 300; // B2: |TE| < 1 ms from (s)
+  double after_30 = 400e-6;   // B2: largest |TE| from 30 minutes on (s)
+  double rms = 50e-6;         // B4
 };
 void check_bounds(const char* what, const twin::world<8>& w, const limits& l = {}) {
   const auto& r = w.record();
@@ -79,7 +79,7 @@ struct xleave_rig {
   ntp::server_config scfg{.seed = random::key{3, 4}};
   ntp::server_stats sstats;
   ntp::responder<io::ipv4_endpoint, xl_server_clock, 64, ServerInterleaved> srv{sc, leaps, scfg,
-                                                                               sstats};
+                                                                                sstats};
   // min_sources above the count: the discipline never runs, so the filter keeps raw offsets.
   ntp::engine_config ecfg{.seed = random::key{5, 6}, .min_sources = 99};
   ntp::engine<4, ClientInterleaved> eng{ecfg};
@@ -186,7 +186,8 @@ ntp::reply_outcome kiss(ntp::engine<4>& eng, std::size_t i, ntp::instant t,
 }
 } // namespace
 
-TEST_CASE("ntp engine: DENY and RSTR end an association's polling; RATE lengthens it (RFC 5905 7.4)") {
+TEST_CASE(
+    "ntp engine: DENY and RSTR end an association's polling; RATE lengthens it (RFC 5905 7.4)") {
   const auto leaps = ntp::leap_table::builtin();
   const ntp::instant t = *leaps.to_tai({timebase::days_from_civil(2026, 12, 11) * 86400, 0, false});
   ntp::engine<4> eng(ntp::engine_config{.seed = random::key{1, 2}});

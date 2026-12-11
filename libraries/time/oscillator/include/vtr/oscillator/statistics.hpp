@@ -111,8 +111,7 @@ struct reports {
   reports(std::string_view group, const Stats& s) noexcept
       : adev(group, "adev", s.adev_estimator(), 1'000'000'000'000'000'000ull),
         mdev(group, "mdev", s.mdev_estimator(), 1'000'000'000'000'000'000ull),
-        tdev(group, "tdev_ps", s.tdev_estimator(), 1),
-        tie(group, "tie_ps", s.tie_estimator(), 1) {}
+        tdev(group, "tdev_ps", s.tdev_estimator(), 1), tie(group, "tie_ps", s.tie_estimator(), 1) {}
   stability::deviation_report<typename Stats::adev_type> adev;
   stability::deviation_report<typename Stats::mdev_type> mdev;
   stability::deviation_report<typename Stats::tdev_type> tdev;

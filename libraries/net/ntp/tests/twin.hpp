@@ -127,7 +127,9 @@ private:
       t_ = t;
     }
   }
-  [[nodiscard]] ntp::instant local_now() const { return base_ + ntp::from_seconds(t_ + time_error()); }
+  [[nodiscard]] ntp::instant local_now() const {
+    return base_ + ntp::from_seconds(t_ + time_error());
+  }
   double exponential(double mean) { return -mean * fmath::log(1.0 - rng_.uniform()); }
   bool lost(double p) { return p > 0 && rng_.uniform() < p; }
 

@@ -51,10 +51,10 @@ struct server_config {
 
 struct server_stats {
   std::uint64_t requests = 0, replies = 0, kisses = 0, limited = 0;
-  std::uint64_t dropped = 0;   // not a client request, malformed, or over the limit
-  std::uint64_t evictions = 0; // a client's rate slot taken by another's
+  std::uint64_t dropped = 0;     // not a client request, malformed, or over the limit
+  std::uint64_t evictions = 0;   // a client's rate slot taken by another's
   std::uint64_t interleaved = 0; // replies in interleaved mode (an Interleaved responder)
-  std::uint64_t no_time = 0;   // our clock before 1972: no reply
+  std::uint64_t no_time = 0;     // our clock before 1972: no reply
   std::uint64_t no_buffer = 0, socket_errors = 0, timer_failures = 0;
 };
 
@@ -125,8 +125,8 @@ public:
     if constexpr (Interleaved) {
       slot& s = slots_[index(from.address())];
       xleave_state& x = s.x;
-      const bool interleaved = !rq->origin.zero() && rq->receive != rq->transmit &&
-                               x.have_tx && rq->origin == x.rx;
+      const bool interleaved =
+          !rq->origin.zero() && rq->receive != rq->transmit && x.have_tx && rq->origin == x.rx;
       if (interleaved) {
         r.origin = rq->receive;
         r.transmit = x.tx;

@@ -105,8 +105,8 @@ task<void> sync(uring::ring& ring, exec::executor& ex, std::span<const io::ipv4_
   cfg.min_poll = min_poll;
   cfg.max_poll = max_poll;
   ntp::full_client_stats stats;
-  ntp::full_client<uring::udp_socket, exec::executor, steered_system_clock, 8,
-                   alloc::default_pool, Interleaved>
+  ntp::full_client<uring::udp_socket, exec::executor, steered_system_clock, 8, alloc::default_pool,
+                   Interleaved>
       c(*s, ex, clock, leaps, pool, cfg, stats);
   for (const auto& ep : servers)
     if (!c.add_server(ep)) {

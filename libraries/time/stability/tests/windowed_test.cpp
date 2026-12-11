@@ -28,13 +28,15 @@ struct walk {
   std::int64_t next(std::int64_t white, std::int64_t rw) {
     y += static_cast<std::int64_t>(bits() % static_cast<std::uint64_t>(2 * rw + 1)) - rw;
     x += y;
-    return x + static_cast<std::int64_t>(bits() % static_cast<std::uint64_t>(2 * white + 1)) - white;
+    return x + static_cast<std::int64_t>(bits() % static_cast<std::uint64_t>(2 * white + 1)) -
+           white;
   }
 };
 
 // The batch value over the terms ending at j in (n - window, n], from the kernel itself.
 template <class Kernel, class H>
-double brute(const H& h, std::uint64_t n, std::uint64_t m, std::uint64_t window, std::uint64_t first) {
+double brute(const H& h, std::uint64_t n, std::uint64_t m, std::uint64_t window,
+             std::uint64_t first) {
   wide::UInt<256> sum{};
   std::uint64_t count = 0;
   for (std::uint64_t j = n + 1 >= window ? n + 1 - window : 0; j <= n; ++j) {

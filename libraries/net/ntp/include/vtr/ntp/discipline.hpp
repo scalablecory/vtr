@@ -44,17 +44,17 @@ struct discipline_config {
   double time_constant_polls = 2.0;      // T = this times the poll interval ...
   double min_time_constant = 4.0;        // ... within these bounds (s)
   double max_time_constant = 8192.0;
-  double gate = 5.0;     // innovations beyond this many standard deviations are held
-  unsigned max_holds = 3; // in a row, then taken
+  double gate = 5.0;           // innovations beyond this many standard deviations are held
+  unsigned max_holds = 3;      // in a row, then taken
   double min_variance = 1e-14; // floor of a measurement's variance (s^2): 100 ns
 };
 
 struct adjustment {
   enum class kind : std::uint8_t {
-    slewed,   // a new frequency correction (from the update)
-    stepped,  // the clock steps by `step`, and the correction is `frequency`
-    held,     // a spike or an offset waiting out the stepout: nothing changes
-    refused,  // beyond the panic threshold: nothing changes
+    slewed,  // a new frequency correction (from the update)
+    stepped, // the clock steps by `step`, and the correction is `frequency`
+    held,    // a spike or an offset waiting out the stepout: nothing changes
+    refused, // beyond the panic threshold: nothing changes
   } what = kind::held;
   double step = 0.0;      // s, to add to the clock now
   double frequency = 0.0; // the clock's rate correction from now on (+: runs faster)
@@ -75,7 +75,8 @@ public:
       return start(t, offset, r, poll);
     const double dt = to_seconds(t - last_);
     if (dt > 0) {
-      kf_.predict(estimation::clock_transition2(dt), estimation::clock_process_noise2(cfg_.noise, dt));
+      kf_.predict(estimation::clock_transition2(dt),
+                  estimation::clock_process_noise2(cfg_.noise, dt));
       last_ = t;
     }
     // Large offsets: step, wait out the stepout, or refuse.
@@ -127,7 +128,9 @@ public:
   // their standard deviations, at the last update.
   [[nodiscard]] constexpr double time_error() const noexcept { return kf_.state()[0]; }
   [[nodiscard]] constexpr double frequency_error() const noexcept { return kf_.state()[1]; }
-  [[nodiscard]] constexpr double time_sigma() const noexcept { return fmath::sqrt(kf_.variance(0)); }
+  [[nodiscard]] constexpr double time_sigma() const noexcept {
+    return fmath::sqrt(kf_.variance(0));
+  }
   [[nodiscard]] constexpr double frequency_sigma() const noexcept {
     return fmath::sqrt(kf_.variance(1));
   }

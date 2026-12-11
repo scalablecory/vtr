@@ -28,7 +28,8 @@ BENCHMARK("oscillator: model pulse", n) {
   static double t = 0;
   for (std::uint64_t i = 0; i < n; ++i) {
     t += 1;
-    m.pulse(t, static_cast<double>(next_phase()) * 1e-12, 25.0 + 1e-3 * static_cast<double>(s >> 60));
+    m.pulse(t, static_cast<double>(next_phase()) * 1e-12,
+            25.0 + 1e-3 * static_cast<double>(s >> 60));
   }
   vtr::bench::do_not_optimize(m);
 }
