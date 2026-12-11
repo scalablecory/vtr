@@ -88,8 +88,12 @@ software GHASH multiplies with integer multiplications on spaced bits (no tables
 
 **Acceleration selected at initialization.** `crypto::cpu_features` (AES, carry-less
 multiply, SHA-256, SHA-512 flags) is filled by the platform: `hal/x86_64` from CPUID,
-`hal/aarch64` from the ID registers, `hal/linux/` from `getauxval(AT_HWCAP)` on
-AArch64 Linux and CPUID on x86-64 Linux. A provider is constructed with it and picks an
+`hal/aarch64` from the ID registers. Linux processes use the same functions (amended
+2026-12-11, decided by Claude under the delegation): CPUID is unprivileged, and Linux
+emulates EL0 reads of the AArch64 ID registers, so no `hal/linux/` component and no
+`getauxval` is needed; the tests compare the probes with `__builtin_cpu_supports` and
+`getauxval(AT_HWCAP)`. `cpu_features` has only the AES and carry-less multiply flags
+until a SHA path exists. A provider is constructed with it and picks an
 implementation once per key setup (AES-NI with PCLMULQDQ, ARMv8 AES with PMULL, or the
 bitsliced fallback); the per-record path carries one predictable branch. When the
 build's target guarantees an instruction set (`__AES__ && __PCLMUL__`, or

@@ -18,7 +18,9 @@ platform is the composition root that calls it, and keeps its public names
   PCI configuration through ports (`port_config_access`: the first 256 bytes, all ones
   past them) and through an ECAM window with ports for other buses (`pci_config_access`,
   which the platform fills from the MCFG); RDSEED/RDRAND
-  (`x86_rng`, `cpu_entropy`); the COM1 console (`print`, `format`, `serial_console`).
+  (`x86_rng`, `cpu_entropy`); `crypto_features()` (`crypto_features.hpp`: AES-NI, and
+  PCLMULQDQ with SSSE3, from CPUID, for `crypto::cpu_features`; unprivileged, so Linux
+  processes on x86-64 use it too); the COM1 console (`print`, `format`, `serial_console`).
   The machine services also satisfy the `machine` concepts (`dma_domain`, `mmio_mapper`,
   `interrupt_lines`, `console`).
 - `include/vtr/x86_64/cpu.hpp`: instruction wrappers (port I/O, MSRs, CPUID, `cli`/`sti`).
@@ -109,7 +111,8 @@ use MSI), PCI segments other than 0 (the MCFG's other windows), power management
 
 - Host tests: `tsc_math_test` (tick and nanosecond conversions and deadline ticks over a
   day of uptime at several frequencies), `x86_64_entropy_test` (this CPU's RDSEED/RDRAND
-  through the shared entropy contract).
+  through the shared entropy contract), `x86_64_crypto_features_test` (the CPUID bit
+  mapping; this host's probe against `__builtin_cpu_supports`, selecting AES-NI).
 - Booted through `platforms/x86_64-uefi` (`kvm-x86_64` preset): `tick_demo_qemu` (timer,
   self-IPI handoff), `entropy_contract_qemu`, `fault_demo_qemu`, `stack_overflow_qemu`,
   `null_deref_qemu`, `write_text_qemu`, `exec_data_qemu`, `mmio_qemu`, `memory_qemu`, and

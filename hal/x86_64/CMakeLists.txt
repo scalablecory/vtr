@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-x86-64 VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
-set(x86_64_deps core random time executor async-io buffer pci machine)
+set(x86_64_deps core random time executor async-io buffer pci machine crypto)
 if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_library(NAME x86_64 KIND machine DEPS ${x86_64_deps}
     SOURCES src/machine.cpp src/isr.cpp src/console.cpp src/entropy.cpp src/smp.cpp)
@@ -15,6 +15,8 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   vtr_library(NAME x86_64 KIND machine DEPS ${x86_64_deps} SOURCES src/entropy.cpp)
   vtr_test(NAME tsc_math_test SOURCES tests/tsc_math_test.cpp DEPS x86_64)
   vtr_test(NAME x86_64_entropy_test SOURCES tests/entropy_test.cpp DEPS x86_64 random)
+  vtr_test(NAME x86_64_crypto_features_test SOURCES tests/crypto_features_test.cpp
+    DEPS x86_64 crypto)
   # The formatter only: console.cpp's port I/O would fault in user mode, so a test that
   # passes shows formatting never reached the port.
   vtr_test(NAME x86_64_console_test SOURCES tests/console_test.cpp src/console.cpp DEPS x86_64)

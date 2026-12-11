@@ -16,7 +16,10 @@ counterpart of `hal/x86_64`; arch-neutral pieces both use are in `core` (`printf
   console (`print`, `format`, `serial_console`); `system_off` (PSCI) and
   `semihosting_exit`.
 - `include/vtr/aarch64/cpu.hpp`: instruction wrappers (system registers, barriers, `wfi`,
-  interrupt masking, the virtual counter and timer, `RNDR`/`RNDRRS`).
+  interrupt masking, the virtual counter and timer, `RNDR`/`RNDRRS`);
+  `crypto_features()` (`crypto_features.hpp`: the AES and PMULL instructions from
+  ID_AA64ISAR0_EL1, for `crypto::cpu_features`; Linux emulates EL0 reads of the ID
+  registers, so Linux processes on AArch64 use it too).
 - Pure logic, compiled and tested on any host (no AArch64 instruction):
   `page_tables.hpp` (identity map: 4 KiB granule, four levels, blocks split on demand,
   MAIR layout compatible with EDK2's), `gicv2.hpp` (distributor, CPU interface, v2m frame
@@ -96,6 +99,9 @@ More than eight cores, a core stopping (PSCI CPU_OFF), the spin-table method, EL
 
 ## Verification
 
+- `aarch64_crypto_features_test`: the ID register field mapping on any host; on
+  `linux-aarch64` (qemu-user) the register read against `getauxval(AT_HWCAP)`, selecting
+  the ARMv8 AES path.
 - Host tests: `aarch64_drivers_test` (page-table mapping, block splitting, permissions and
   lookup; GICv2 initialization, enable, pending, acknowledge and end against a simulated
   distributor and CPU interface; the v2m frame probe; PL011 transmit, a full FIFO bounded
