@@ -11,7 +11,7 @@ before their correction.
 
 | Product/source | Established observation | Limit of the evidence |
 | --- | --- | --- |
-| Original ZO: [2010 manufacturer release](https://www.prnewswire.com/news-releases/digizoid-introduces-the-zotm-personal-subwoofer-for-portable-audio-92304124.html) and [user guide](https://www.manualslib.com/manual/827910/Digizoid-Zo.html) | 32 selectable subwoofer contours, multifunction control | No recovered BOM, original-unit transfer/phase/noise data or verified chip identifications |
+| Original ZO: [2010 manufacturer release](https://www.prnewswire.com/news-releases/digizoid-introduces-the-zotm-personal-subwoofer-for-portable-audio-92304124.html), [recovered primary documents](smartvektor/archive-sources.md) | Analog filtering declared; 32 uneven contours, multifunction control, hardware bypass; aggregate noise/THD specifications | No recovered BOM, calibrated original-unit complex response/noise spectrum or verified chip identifications |
 | ZO 2.3: [manufacturer Smart Start Guide Rev. C, mirrored](https://manualzz.com/doc/32904475/zo2-smart-start-guide) | One contour selector plus low/high gain; low mode adds volume attenuation; low battery changes gain mode | This is not a separate bass/treble control model; no circuit schematic |
 | ZO FS: [manufacturer 2014 Quick Start Guide, mirrored](https://www.manualzz.com/doc/66681733/digizoid-zofs-quick-start-manual) | Separate bass and treble settings, SVT setting and volume; volume spans attenuation/gain without the ZO2 gain-mode scheme | This later product must not silently become the original/2.3 reference |
 | ZO2 family: [Audioholics review quoting manufacturer](https://www.audioholics.com/amplifier-reviews/digizoid-zo2) | Analog audio path, digitally selected resistance/control; no ADC/DAC audio conversion described | A digital potentiometer or MCU does not establish DSP; part numbers remain unknown |
@@ -61,6 +61,25 @@ or an original-ZO measurement. Do not freeze exact default coefficients from it.
 
 ## Hardware numbers cannot yet calibrate coloration
 
+Recovered [original specifications, brief and product page](smartvektor/archive-sources.md)
+add primary evidence but do not remove the calibration problem. The Dec. 2009
+specification lists -87.9 dB(A) noise, 87.6 dB(A) dynamic range, 0.003% THD and
+-80.9 dB(A) THD+N. Reference amplitude, full bandwidth/test conditions, contour
+and load are unspecified. These numbers neither identify the desired texture nor
+specify a -87.9 dBFS software noise source; do not derive separate residuals from
+unlike-conditioned aggregate figures.
+
+The specification and 2010 brief say maximum input **2.0 V**, with no amplitude
+convention. The original product page says **1.4 Vpp (0.5 Vrms)**. This is an
+unresolved declaration difference, not evidence that a particular clipping knee
+or production revision has been identified. Input/output impedance claims are
+15 kohm/0.2 ohm for the original, versus 3.8 kohm low / 2.8 kohm high input and
+1 ohm output for ZO2. Keep these model-specific, condition-limited declarations.
+The original 840 mW/25 ohm and 190 mA/3.7 V claims lack sufficient power/current
+conventions and supply-converter information to infer clipping rails. The
+specification's 20 Hz–20 kHz flatness range also differs from the brief's
+10 Hz–22 kHz range; neither identifies the actual low-frequency poles.
+
 The contemporary comparison reports maximum input of 1.47 Vpp in high gain and
 2.8 Vpp in low gain. For a sine these convert to about 0.520 and 0.990 Vrms. The
 independent 2.3 review reports 0.250 and 1.0 Vrms, respectively. The high-gain
@@ -90,6 +109,30 @@ For every future nonlinear reference dataset record:
 The sample representation float32 is not an amplitude calibration. A configuration
 such as `input_volts_per_unit_peak` must explicitly establish any volts-dependent
 coloration threshold. It cannot be inferred from a nominal [-1,1] convention.
+
+## What the recovered controls and artifact guidance imply
+
+The [original user guide](smartvektor/archive-sources.md) explicitly states that
+contour increments are greater near green than near red. Its "continuous" control
+mode scans the same discrete 32 settings at four per second. Software strength
+must instead define an actual continuous response path; scaling a wiper index or
+linear dB value does not recover that path. Keep an optional measured 32-position
+reference map for comparison without quantizing the software control to it.
+
+The brief's page-3 illustration shows bass and treble families but gives no numeric
+gain ticks, intermediate frequency ticks or measurement setup. It describes
+SmartVector technology broadly, not proof that the original ZO had an implemented
+two-control treble response. Its analog-filter declaration does not imply an
+envelope detector or expander, despite marketing/reviewer dynamic-range language.
+
+The ZO2 tips describe up to 20 dB near 30 Hz depending on source drive/load, warn
+about distortion at strong contours/high volume, and describe green as suppressing
+bass entry. This cannot replace the normalized 2.3 response plots or establish
+level-adaptive gain. Hardware minimum contour and software unity bypass remain
+distinct. The ZO2 troubleshooting page identifies charging noise affected by USB
+source. An archived original-ZO review separately reports source/sensitive-IEM
+hiss, RF interference and switching pops. These are unwanted-artifact candidates,
+not evidence that adding broadband hiss creates the preferred visceral texture.
 
 ## Deriving Figure 3 instead of guessing its EQ
 
@@ -145,24 +188,56 @@ expression for 200 hypothetical parts sets at seven frequencies. On 2026-12-10:
 
 ```text
 python3 research/projects/smartvektor/ideal_circuit.py
-1400 complex-response comparisons; worst relative discrepancy 2.65e-13
-hypothetical input-loading counterexample: 3.536 dB discrepancy
-DC/high-frequency asymptotic checks pass
+1400 node-response points; 2800 expression comparisons; worst relative discrepancy 2.65e-13
+Hypothetical loading counterexample: 3.536 dB discrepancy
+4 tests pass (including DC/high-frequency and fixed-setting Routh checks)
 ```
 
-This validates the algebra/numeric agreement of two formulations, not the parts
+This validates the algebra/numeric agreement with the node formulation, not the parts
 values, finite-op-amp behavior, product response, stability under moving controls,
 or a digitally discretized implementation. It is not a released library; generic
 math used by shipped DSP must still be an independently shippable primitive.
+
+### Factored order and fixed-setting stability
+
+Canceling the shared input factor gives a more useful structural reference. Let
+`a=R3*(C3+C6)`, `b=(R6+Rt)*C4`, `c=R4*C3`, `d=R3*C6`, `e=Rt*C4`, and `L=R2*C2`:
+
+```text
+Dsrc = (1+s*R7*C5)*(1+s*C1*(Rb+R1)) + s*Rb*C5*(1+s*R1*C1)
+Dfb  = (1+s*a)*(1+s*b) + s*c*(1+s*d)*(1+s*e)
+H(s) = -Rb*R4*C1*C5*L*s^3*(1+s*a)*(1+s*b) / (Dsrc*Dfb*(1+s*L))
+```
+
+This is generically sixth order before possible cancellations, with three zeros
+at DC and two at `-1/a` and `-1/b`. A three-SOS realization is therefore a possible
+fixed-setting representation of this **ideal topology**, not an assertion that
+three independent EQ bands recover production hardware. Do not implement it as a
+single high-order direct-form section merely because the expression is compact.
+
+For fixed finite positive parts, Dsrc is a stable positive-coefficient quadratic.
+Dfb's ascending coefficients are `1, a+b+c, a*b+c*(d+e), c*d*e`. Since `a>d` and
+`b>e`, the cubic Routh inequality holds: `(a+b+c)*(a*b+c*(d+e)) > c*d*e`.
+Together with `-1/L`, all ideal fixed-setting poles are in the left half-plane.
+This proves neither finite-op-amp nor time-varying/digital stability. Moving
+controls still require an admitted update domain and transient/state tests.
+
+The program now compares both expressions with 1400 independent node-response
+points (2800 comparisons, worst relative discrepancy 2.65e-13), checks the Routh
+condition over 1000 hypothetical positive parts sets, and passes four tests.
+A reviewer independently derived the cancellation and checked 1400 additional
+factored/impedance comparisons (worst relative discrepancy 1.05e-15).
 
 ## What has not been recovered
 
 Searches of public patent/product/manual/review material have not recovered a
 verified original-ZO BOM, op-amp/digital-potentiometer model numbers, production
 schematic, original-unit complex response or calibrated nonlinear residual.
-The current manufacturer site was inaccessible through the research tool.
-An archive CDX query for the old technology pages also timed out without data;
-it is not evidence that no archived pages exist. Marketing references to advanced
+The live manufacturer site and an archive CDX query were inaccessible, but the
+archive availability API and raw replay subsequently recovered the primary
+documents listed in the [source ledger](smartvektor/archive-sources.md). Thus
+original aggregate specifications are available; calibrated response/residual
+captures and circuit identification remain missing. Marketing references to advanced
 materials do not identify a capacitor dielectric, nonlinear element or its role.
 An image associated with the newatlas MCU caption was downloaded and visually
 checked; it depicts the enclosure, not a legible board. It cannot identify chips

@@ -76,7 +76,8 @@ not a reason to stop research or substitute an arbitrary easier sound target.
 
 2026-12-10. Recovered manufacturer PDFs and pages through archive replay; a
 reviewer independently inspected the specification/brief PDFs and checked the
-following implications before the research/plan update. These extend HZ-04,
+PDF implications before the research/plan update; the parent additionally traced
+the original review/manual links. These extend HZ-04,
 HZ-05 and HZ-06; they are evidence limitations, not runtime bugs.
 
 - The original specification (Dec. 2009, v1.0) and 2010 brief say maximum input
@@ -106,3 +107,13 @@ HZ-05 and HZ-06; they are evidence limitations, not runtime bugs.
 Disposition: record exact archive capture URLs and PDF hashes, retain independent
 product/profile identities, and carry these limits into F0/F3/F4/F5. Missing BOM,
 calibrated original captures and causal listening evidence remain open.
+
+Final independent read-only re-review checked the updated research, plan, source
+ledger, factored program and streaming query clarification. All four PDF hashes
+match the retrieved bytes. Four research tests pass: 1400 node-response points,
+2800 expression comparisons, worst relative discrepancy 2.65e-13. The reviewer
+also independently derived the sixth-order factorization and positive-component
+fixed-setting Routh argument; 1400 separate expression checks agreed within
+1.05e-15. No substantive accuracy issue was found in these updates. This is
+documentation/ideal-model evidence only: BOM, calibrated hardware captures,
+digital realization and owner listening validation remain missing.

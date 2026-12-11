@@ -30,6 +30,26 @@ def impedance_response(p, frequency, *, ignore_input_loading=False):
     return front * primary * load
 
 
+def factored_response(p, frequency):
+    """Same ideal circuit after cancellation, nominally sixth order.
+
+    Research expression only: no fitted parts, digital coefficients or shipped
+    high-order direct-form realization are implied.
+    """
+    s = 2j * math.pi * frequency
+    rb, rt = p['P1'] + p['R10'], p['P2'] + p['R11']
+    a = p['R3'] * (p['C3'] + p['C6'])
+    b = (p['R6'] + rt) * p['C4']
+    c, d, e = p['R4'] * p['C3'], p['R3'] * p['C6'], rt * p['C4']
+    load_time = p['R2'] * p['C2']
+    source = ((1 + s * p['R7'] * p['C5']) *
+              (1 + s * p['C1'] * (rb + p['R1'])) +
+              s * rb * p['C5'] * (1 + s * p['R1'] * p['C1']))
+    feedback = (1 + s * a) * (1 + s * b) + s * c * (1 + s * d) * (1 + s * e)
+    numerator = -rb * p['R4'] * p['C1'] * p['C5'] * load_time * s**3 * (1 + s*a) * (1 + s*b)
+    return numerator / (source * feedback * (1 + s * load_time))
+
+
 def solve(matrix, rhs):
     """Small complex node-equation reference with partial pivoting, research only."""
     a = [list(row) + [value] for row, value in zip(matrix, rhs)]
@@ -91,10 +111,23 @@ class IdealCircuitResearch(unittest.TestCase):
                 p[key] *= 10 ** rng.uniform(-1, 1)
             for frequency in (0.1, 5., 20., 100., 1000., 10000., 100000.):
                 reference = nodal_response(p, frequency)
-                relative = abs(impedance_response(p, frequency) - reference) / max(abs(reference), 1e-100)
-                worst = max(worst, relative)
-                self.assertLess(relative, 1e-8)
-        print(f'1400 complex-response comparisons; worst relative discrepancy {worst:.3g}')
+                for expression in (impedance_response, factored_response):
+                    relative = abs(expression(p, frequency) - reference) / max(abs(reference), 1e-100)
+                    worst = max(worst, relative)
+                    self.assertLess(relative, 1e-8)
+        print(f'1400 node-response points; 2800 expression comparisons; worst relative discrepancy {worst:.3g}')
+
+    def test_fixed_setting_feedback_cubic_satisfies_routh(self):
+        rng = random.Random(8787598)
+        for _ in range(1000):
+            p = {key: value * 10**rng.uniform(-3, 3) for key, value in hypothetical_parts().items()}
+            rt = p['P2'] + p['R11']
+            a, b = p['R3'] * (p['C3'] + p['C6']), (p['R6'] + rt) * p['C4']
+            c, d, e = p['R4'] * p['C3'], p['R3'] * p['C6'], rt * p['C4']
+            # Ascending coefficients: 1, a+b+c, ab+c(d+e), cde.
+            self.assertGreater(a, d)
+            self.assertGreater(b, e)
+            self.assertGreater((a + b + c) * (a*b + c*(d + e)), c*d*e)
 
     def test_omitting_front_network_loading_changes_response(self):
         p = hypothetical_parts()

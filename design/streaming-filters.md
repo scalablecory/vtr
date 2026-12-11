@@ -165,6 +165,12 @@ Two queries serve different purposes:
    The query receives offered input/output capacities and `more`/`final` context,
    so it can describe short-final-window progress without mutating the stream.
 
+For an already-drained stream the query returns terminal readiness, with no
+input/output/control demand or minimum work needed. It does not promise fresh
+progress from a demand pair. Unbound/failed streams report their state/error;
+only an open/finishing stream returns a progress-making demand. Querying any of
+these states remains non-mutating and allocation-free.
+
 All next-step demands are bounded by preparation-time maxima over *every* reachable
 open/finishing state, including the largest atomic tail output and final-short-input
 mode. The producer capacity bound is the maximum required output space for a
@@ -434,6 +440,8 @@ Shared conformance tests must cover:
   split at the prepared maximum quantum, and sample-indexed control events.
 - Need-input/output, no-progress calls, bounded yielding, backpressure, partially
   consumed final windows, short EOF windows and tails. Prove no duplication/loss.
+- Terminal requirements queries and repeated empty `done` calls; failed/unbound
+  queries must not revive a stream or invent an unsatisfiable demand.
 - Empty chains, one stage, nested chains, many runtime bands and mismatched formats.
 - Count-changing chains where intermediate buffers fill, final output arrives
   after external input is exhausted, and different stage quanta disagree.

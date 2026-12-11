@@ -180,16 +180,28 @@ See [patent reading notes](../../research/projects/digizoid-smartvektor.md).
 
 The [hardware investigation](../../research/projects/smartvektor-hardware.md)
 records manuals, plots, source conflicts and missing production-circuit facts.
+The [archived primary-source ledger](../../research/projects/smartvektor/archive-sources.md)
+records effective capture dates and PDF hashes. Original aggregate specifications
+are recovered, but do not supply calibrated spectra, captures or a BOM. The
+original guide confirms uneven 32-step contours; its scanning "continuous" mode
+is not the requested continuous software parameter. Manufacturer graph families
+are qualitative technology illustrations, not measured original-ZO treble data.
 The research-only [ideal-circuit reference](../../research/projects/smartvektor/ideal_circuit.py)
-cross-checks the loaded Figure 3 transfer against independent node equations:
-1,400 comparisons, worst relative discrepancy 2.65e-13, plus asymptotic and
-loading counterexamples. All parts values are hypothetical. No actual product
+cross-checks two loaded Figure 3 expressions against independent node equations:
+1,400 response points, 2,800 comparisons, worst relative discrepancy 2.65e-13,
+plus fixed-setting stability, asymptotic and loading checks. All four research
+tests pass. The ideal topology is generically sixth order before cancellations;
+positive-component fixed-setting stability does not establish safe knob movement.
+All parts values are hypothetical. No actual product
 has been measured/simulated with a verified BOM here. Paragraph 0038 and Figure 3
 disagree about the A1/C1 connection; the reference explicitly follows the figure.
 
 The source-input limit reports also conflict: high gain is given as 1.47 Vpp
 (about 0.520 Vrms sine) in one report and 0.250 Vrms in another. They cannot
 calibrate a nonlinear software model without mode/frequency/load/criterion data.
+Original specifications likewise disagree or omit amplitude convention: bare
+2.0 V maximum versus 1.4 Vpp (0.5 Vrms). Aggregate dB(A) noise is not dBFS, and
+power/current claims do not establish supply rails or a software saturation knee.
 
 ## Design candidates, not yet accepted
 
@@ -329,6 +341,22 @@ Scope processor-added artifacts and amplified source artifacts separately. No
 claim of removing arbitrary pre-existing noise/clipping or controlling unknown
 downstream hardware follows from this requirement (HZ-06).
 
+The characterization work must include these concrete failure cases:
+
+| Mechanism | Evidence required before accepting its behavior |
+| --- | --- |
+| Resonance/ringing | Impulse and bass-burst decay, pole margins, DC rejection and state magnitude across rates/controls; distinguish selected contour decay from instability |
+| Numeric residuals | Long silence and low-level decay after excitation, float32 I/O versus higher-precision reference, roundoff/limit cycles and explicit subnormal handling |
+| Moving controls/bypass | Repeated and interrupted ramps, simultaneous knobs, state migration/warm-up and transient gain; stable fixed filters alone do not validate the time-varying system |
+| Cascaded gain/overload | Internal state/interstage peaks, bounded accepted inputs and overload recovery; a frequency-response maximum alone is not an arbitrary-waveform peak bound |
+| Output reconstruction | State whether an output claim bounds stored sample peaks, reconstructed peaks, or both; float32 does not impose a [-1,1] ceiling, and conversion protection must be explicitly selected |
+| Optional nonlinear processing | Harmonics/IMD versus level and frequency, folded alias energy, antialias-filter ringing/latency and loudness-matched character retention |
+
+The software does not inherit charging/RF noise, switch pops or supposed overload
+protection merely by targeting the ZO. Recovered manufacturer guidance explicitly
+acknowledges distortion and charging-source noise. Add protection only with a
+declared sound/latency cost and evidence that it preserves the selected character.
+
 ## Fidelity gates, before freezing the ZO model
 
 These gates are independent. Infrastructure success cannot stand in for sound
@@ -337,8 +365,8 @@ reference work, but must not freeze a generic shelf/bell as the recovered algori
 
 | Gate | Evidence needed | Current evidence/gap |
 | --- | --- | --- |
-| F0: target provenance | Original/2.x/FS/profile, control settings, units, source and termination for every curve/data capture | Manuals/2.3 plots located; original-unit data and exact second revision missing |
-| F1: circuit mathematics | Loaded closed-loop derivation cross-checked independently; assumptions and source inconsistencies recorded | Hypothetical ideal Figure 3 model checked; production BOM/nonideal op-amp behavior missing |
+| F0: target provenance | Original/2.x/FS/profile, control settings, units, source and termination for every curve/data capture | Primary original specs/guides and 2.3 plots located; calibrated original captures and exact second revision missing |
+| F1: circuit mathematics | Loaded closed-loop derivation cross-checked independently; assumptions and source inconsistencies recorded | Ideal sixth-order Figure 3 model/order/fixed-setting stability checked; production BOM/nonideal op-amp behavior missing |
 | F2: digital equivalence | Complex-response/polarity/transient comparison to the chosen analog/measured reference over rate/control domains, with explicit tolerances | No digital realization or selected tolerances yet |
 | F3: calibrated level/load behavior | Float units to input volts, gain/mode, supply and output load; level sweeps and recovery without per-capture normalization hiding dynamics | Calibration and original response data missing; published limits conflict |
 | F4: desired character | Matched-level comparisons isolating contour, phase, nonlinear/level/load contributions; owner-selected references and operating range | Owner's perceptual target recorded; causal mechanism and listening references not established |
@@ -403,7 +431,7 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       Documentation only; no API has been compiled and no runtime claim is made.
 - [x] Run independent adversarial design review and investigate primary hardware
       references. Evidence: the two committed reports and the hardware study;
-      three research-reference tests pass. This is research/documentation progress,
+      four research-reference tests pass. This is research/documentation progress,
       not completion of hardware identification or any runtime release gate.
 - [ ] Resolve F0/F3 target identity/calibration and obtain traceable original-ZO
       behavior/BOM or calibrated reference captures. SF-05, HZ-01, HZ-04, HZ-05:
@@ -554,3 +582,11 @@ Design topics to resolve incrementally; none blocks creation of this plan:
 - 2026-12-10: Recovered archived manufacturer specifications, product brief,
   original manual and ZO2 troubleshooting/tips. Recorded an independent source
   audit in the hardware review before updating the research conclusions.
+- 2026-12-10: Added traceable archive sources, original nonuniform-control and
+  artifact guidance, and a factored sixth-order ideal reference. Independent
+  derivation/numeric checks agree; four research tests pass. Added concrete
+  artifact failure cases and retained all hardware/calibration/listening gaps.
+- 2026-12-10: Final independent source/math/specification review found no
+  substantive accuracy issue in these updates. PDF hashes, four research tests,
+  relative document links and diff whitespace checks pass. Clarified terminal
+  window queries; no runtime or hardware-fidelity claim follows from these checks.

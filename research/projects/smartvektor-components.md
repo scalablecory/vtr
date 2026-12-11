@@ -21,6 +21,14 @@ would change that system. Derive the closed-loop transfer function or an equival
 state-space model before selecting its discrete realization. Component values and
 measurements of the original product are still missing.
 
+The [loaded ideal reference](smartvektor-hardware.md#factored-order-and-fixed-setting-stability)
+is generically sixth order before cancellations. This can guide an offline
+three-SOS/state-space comparison without requiring a general polynomial/root
+solver in every deployed consumer. It does not turn patent blocks into independent
+EQ bands or establish the production BOM. Continuous strength needs a documented
+response surface; the original manual's "continuous" mode only scans 32 uneven
+settings. Its minimum contour is not established as unity bypass.
+
 There are two distinct deliverables to compare:
 
 1. A patent-inspired linear reference, with stated component/model assumptions.
