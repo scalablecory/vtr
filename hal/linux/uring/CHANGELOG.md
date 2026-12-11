@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `block_file`: an `io::block_device` over a file or a block device (decision 0050),
+  passing the block contract in `uring_block_test`.
 - `udp_socket_source`: fresh kernel UDP sockets on random ephemeral ports, a DNS resolver's
   `socket_source` (review P9R-8); it passes the socket source contract
   (`vtr/io/testing/socket_source_contract.hpp`) in `uring_test`.
