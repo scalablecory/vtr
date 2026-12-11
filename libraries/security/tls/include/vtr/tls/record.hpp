@@ -15,7 +15,7 @@
 //   unknown outer content type                                 unexpected_message
 //   plaintext record longer than 2^14, ciphertext than 2^14+256  record_overflow
 //   decrypted TLSInnerPlaintext longer than 2^14 + 1           record_overflow
-//   record that fails to decrypt (or is shorter than a tag + 1) bad_record_mac
+//   record that fails to decrypt (or is shorter than a tag)    bad_record_mac
 //   inner plaintext with no non-zero byte (no content type)    unexpected_message
 //   protected change_cipher_spec, or any other inner type      unexpected_message
 //   change_cipher_spec unprotected but outside the window the
@@ -197,7 +197,9 @@ public:
     const std::span<std::byte> body = outer->content;
     if (seq_ >= sequence_limit)
       return std::unexpected(alert::unexpected_message);
-    bool ok = body.size() > tag_size;
+    // A tag alone authenticates an empty inner plaintext, which parse_inner refuses as
+    // having no content type (unexpected_message, 5.4); shorter cannot be opened.
+    bool ok = body.size() >= tag_size;
     if (ok) {
       std::byte nonce[12];
       make_nonce(nonce);

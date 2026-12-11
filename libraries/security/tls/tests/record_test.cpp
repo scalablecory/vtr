@@ -426,6 +426,14 @@ TEST_CASE("the nonce is the iv xor the 64-bit sequence number, big-endian") {
 
 TEST_CASE("a ciphertext shorter than a tag and a type byte is refused") {
   const auto sec = test_secret<aes128>(8);
+  {
+    // A valid tag over an empty inner plaintext: no content type (5.4).
+    auto rec = seal_raw<aes128>(sec, 0, {});
+    CHECK_EQ(rec.size(), 5u + 16u);
+    record_protection<aes128> rx(sec);
+    receive_rules rules;
+    CHECK(rx.open(rec, rules).error() == alert::unexpected_message);
+  }
   for (std::size_t n : {0, 1, 15, 16}) {
     record_protection<aes128> rx(sec);
     auto rec = plain(23, std::vector<std::byte>(n, std::byte{0}));

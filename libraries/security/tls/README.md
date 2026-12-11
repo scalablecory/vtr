@@ -135,4 +135,25 @@ master secrets (RFC 8446 7.5).
   it parses serializes back to the same bytes.
 - Benchmarks (`tls_bench`): seal and seal+open of a 16 KiB record with each suite. Not
   yet measured (the development machine is shared; numbers to be taken on a quiet one).
-- Mutations: see below.
+- Mutations (`tools/mutate.py`, 84 in all; 82 killed): every HKDF-Expand-Label field
+  (prefix, the length's high byte with a 300-byte output, context length, limits), the
+  PSK into the early secret, each label (binders, early, handshake, application,
+  exporter, resumption, derived, finished, traffic upd, key, iv), the ticket nonce,
+  message_hash's type, the whole verify_data compared, the wipe on move; the record
+  layer's outer type set, plaintext and ciphertext limits at max + 1, framing waiting for
+  the body, empty handshake, alert length, the change_cipher_spec window and value, the
+  early-data budget with and without keys and its end, unprotected records once keyed,
+  the inner limit, all-zero inner plaintext, protected change_cipher_spec, protected
+  alert length and empty handshake, a lone tag, the nonce byte order, the AEAD record
+  limit, the receive sequence limit, key_update_due at half, the sequence reset on
+  KeyUpdate, seal's inner limit and empty handshake; the codec's duplicate and context
+  rules (cookie), the extension count, pre_shared_key last, every length minimum and
+  maximum listed in Limits, even-length lists, ServerHello compression, the whole HRR
+  random, cert_data and entry extensions, Finished and KeyUpdate values, one key share
+  per group, host_name type, one name, NUL, ALPN names and the server's single name,
+  binder count and size, cookie, the message limit (both paths), push before draining,
+  the zero-copy path, the storage reset. Equivalent (not killable): the maxima of
+  supported_versions (255) and signature_algorithms (0xffff), where an odd length is
+  refused by the even-length check anyway. The ALPN loop's stop on a failed read (a spin
+  found by the length tests) shows as a test timeout. Specs: `build/tls_mutations*.json`
+  in the session; rerun with `tools/mutate.py --spec`.

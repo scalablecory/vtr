@@ -75,6 +75,8 @@ def section(name, h, key_size, psk):
         ('resumption_psk', expand_label(h, res, b'resumption', nonce, hl).hex()),
         ('key', expand_label(h, c_ap, b'key', b'', key_size).hex()),
         ('iv', expand_label(h, c_ap, b'iv', b'', 12).hex()),
+        # Over 255 bytes: the HkdfLabel length's high byte is not zero.
+        ('long_300', expand_label(h, c_ap, b'long', b'ctx', 300).hex()),
     ]
     return '[section = %s]\n\n' % name + ''.join('%s = %s\n' % r for r in rows) + '\n'
 

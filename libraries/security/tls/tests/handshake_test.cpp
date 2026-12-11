@@ -322,6 +322,15 @@ TEST_CASE("rfc 8448 hello retry request is recognized and carries group and cook
   server_hello sh2;
   REQUIRE(parse_server_hello(std::span(second).subspan(4), sh2).has_value());
   CHECK(!sh2.hello_retry_request);
+  // A random that differs from the HelloRetryRequest value in its first or last byte is
+  // a ServerHello, where the HRR's cookie is not allowed.
+  for (std::size_t at : {std::size_t{0}, std::size_t{31}}) {
+    auto near = m;
+    near[4 + 2 + at] ^= std::byte{1};
+    server_hello sh3;
+    CHECK(parse_server_hello(std::span(near).subspan(4), sh3).error() ==
+          alert::illegal_parameter);
+  }
   // An HRR may not carry a ServerHello-only extension (pre_shared_key).
   bytes body = cat({B{}.u16(0x0303).v, bytes(hello_retry_request_random,
                                               hello_retry_request_random + 32),
@@ -640,6 +649,8 @@ TEST_CASE("server_name: one host_name, non-empty, no NUL") {
 TEST_CASE("alpn: list 2.., names 1..255; the server's has exactly one") {
   CHECK(parse_alpn(vec(2, {})).error() == alert::decode_error);
   CHECK(parse_alpn(vec(2, vec(1, {}))).error() == alert::decode_error);
+  // An empty name in a list long enough otherwise.
+  CHECK(parse_alpn(vec(2, cat({vec(1, {}), vec(1, fillb(1))}))).error() == alert::decode_error);
   CHECK(parse_alpn(vec(2, vec(1, fillb(1)))).has_value());
   CHECK(parse_alpn(vec(2, vec(1, fillb(255)))).has_value());
   const auto list = vec(2, cat({vec(1, bytes{std::byte{'h'}, std::byte{'2'}}),
@@ -664,6 +675,10 @@ TEST_CASE("pre_shared_key: identities 7.., identity 1.., binders 33.., binder 32
         alert::decode_error);
   CHECK(parse_pre_shared_key_client(psk(id(1), vec(1, fillb(31)))).error() ==
         alert::decode_error);
+  // A 31-byte binder after a whole one (the list itself is over its 33-byte minimum).
+  CHECK(parse_pre_shared_key_client(
+            psk(cat({id(1), id(2)}), cat({vec(1, fillb(32)), vec(1, fillb(31))})))
+            .error() == alert::decode_error);
   CHECK(parse_pre_shared_key_client(psk(id(1), vec(1, fillb(255)))).has_value());
   CHECK(parse_pre_shared_key_client(psk({}, vec(1, fillb(32)))).error() == alert::decode_error);
   CHECK(parse_pre_shared_key_client(psk(id(1), {})).error() == alert::decode_error);
@@ -733,6 +748,10 @@ bytes server_flight() {
 std::vector<std::pair<handshake_type, std::size_t>> drain(handshake_reader& r, bool& error) {
   std::vector<std::pair<handshake_type, std::size_t>> out;
   for (;;) {
+    if (out.size() > 16) { // bounded: a reader that repeats a message must not hang
+      error = true;
+      return out;
+    }
     auto m = r.next();
     if (!m) {
       error = true;

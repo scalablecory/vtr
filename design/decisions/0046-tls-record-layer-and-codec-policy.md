@@ -57,8 +57,9 @@ closest rule in section 6 and what deployed stacks send, so a peer's logs read s
   move, and copied only by `clone()`.
 - Reassembly is zero-copy for whole messages (B); the caller's storage size is the
   message limit.
-- Alerts where RFC 8446 names none: a ciphertext shorter than a tag plus the type byte is
-  `bad_record_mac` (it cannot be deprotected, 5.2); a duplicated extension, a binder count
+- Alerts where RFC 8446 names none: a ciphertext shorter than a tag is `bad_record_mac`
+  (it cannot be deprotected, 5.2; a lone valid tag opens to an empty inner plaintext,
+  refused as `unexpected_message` by 5.4's rule); a duplicated extension, a binder count
   that differs from the identity count, a message larger than the reassembly storage and
   more key shares than the limit are `illegal_parameter`; more extensions than the limit
   in one block is `decode_error`; refusals of the caller's own requests (sealing too much,

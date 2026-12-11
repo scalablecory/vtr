@@ -268,6 +268,10 @@ int check_schedule(const step& v) {
   const auto k = derive_traffic_keys<Hash, KeySize>(c_ap.view());
   eq(k.key.view(), "key");
   eq(k.iv.view(), "iv");
+  std::byte long_out[300];
+  REQUIRE(hkdf_expand_label<Hash>(c_ap.view(), "long",
+                                  std::as_bytes(std::span("ctx", 3)), long_out));
+  eq(long_out, "long_300");
   return n;
 }
 } // namespace
@@ -284,7 +288,7 @@ TEST_CASE("sha-256 and sha-384 schedules, keyupdate, binders against hashlib") {
     else
       n += check_schedule<crypto::sha384, 32>(s);
   }
-  CHECK_EQ(n, 4 * 20);
+  CHECK_EQ(n, 4 * 21);
 }
 
 TEST_CASE("hkdf-expand-label refuses labels, contexts and lengths beyond their fields") {

@@ -356,7 +356,7 @@ result<protocol_name_list> parse_alpn(std::span<const std::byte> d) noexcept {
   if (!outer.done())
     return decode_error;
   reader r(list);
-  while (r.remaining() != 0)
+  while (r.ok() && r.remaining() != 0) // a failed read does not advance: stop on it
     (void)r.vector(1, 1, 0xff);
   if (!r.ok())
     return decode_error;
