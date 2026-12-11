@@ -71,3 +71,38 @@ and explicit unknowns. Reproduce digital response against the independent analog
 reference before choosing the default macro path. A completed framework is not a
 completed software ZO. Missing original hardware evidence is a fidelity blocker,
 not a reason to stop research or substitute an arbitrary easier sound target.
+
+## Archived primary-source audit addendum
+
+2026-12-10. Recovered manufacturer PDFs and pages through archive replay; a
+reviewer independently inspected the specification/brief PDFs and checked the
+following implications before the research/plan update. These extend HZ-04,
+HZ-05 and HZ-06; they are evidence limitations, not runtime bugs.
+
+- The original specification (Dec. 2009, v1.0) and 2010 brief say maximum input
+  **2.0 V**, without peak/peak-to-peak/RMS convention. The original product page
+  says **1.4 Vpp (0.5 Vrms)**. These declarations cannot calibrate a nonlinear knee
+  or prove a production revision. The original review's 2.0 Vpp/0.5 Vrms pairing
+  is itself inconsistent for a sine. Preserve each source's actual units.
+- The original noise/THD/THD+N numbers lack the reference amplitude, full test
+  conditions and spectral data. They do not specify a dBFS noise generator, and
+  their residuals cannot be separated by subtracting unlike-conditioned figures.
+- The brief's page-3 graph has no numerical gain ticks or intermediate frequency
+  ticks. Its treble families illustrate SmartVector technology, not measured
+  original-ZO treble controls. Its analog-filter declaration is stronger evidence
+  of signal-path category than the reviewer's speculation about dynamic gain.
+- The original user guide explicitly describes larger contour changes near green
+  and smaller changes near red. Its "continuous" mode scans four of the same 32
+  settings per second; it is not a continuously variable analog parameter.
+- The ZO2 tips describe up to 20 dB near 30 Hz **depending on source/load**, warn
+  about strong-contour/high-volume distortion, and describe green as suppressing
+  bass entry. The troubleshooting page distinguishes USB-source charging noise.
+  None establishes automatic overload protection, a level-adaptive algorithm,
+  unity minimum contour, or the cause of the preferred original texture.
+- A recovered original-ZO review reports RMAA bass peaks around 20–60 Hz but does
+  not link raw captures/complex response. Its MP3 link is described as a preliminary
+  **Fullspec** demonstration, not a calibrated original-ZO before/after reference.
+
+Disposition: record exact archive capture URLs and PDF hashes, retain independent
+product/profile identities, and carry these limits into F0/F3/F4/F5. Missing BOM,
+calibrated original captures and causal listening evidence remain open.

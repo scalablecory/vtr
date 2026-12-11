@@ -551,3 +551,6 @@ Design topics to resolve incrementally; none blocks creation of this plan:
   HZ-01 through HZ-06 and executable ideal-circuit cross-check. Kept missing
   original data/BOM/calibration explicit, corrected the 75 ohm measurement setup,
   revised streaming contracts and added independent F0-F7 fidelity/release gates.
+- 2026-12-10: Recovered archived manufacturer specifications, product brief,
+  original manual and ZO2 troubleshooting/tips. Recorded an independent source
+  audit in the hardware review before updating the research conclusions.
