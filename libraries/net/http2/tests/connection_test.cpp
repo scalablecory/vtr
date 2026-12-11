@@ -231,7 +231,7 @@ TEST_CASE("h2 frames: errors of every frame type are connection or stream errors
       {"DATA padding over the payload",
        [](peer& p) {
          p.get(1, "/", false);
-         p.frame_of(0x0, flags::padded, 1, bytes({4, 'a', 'b'}));
+         p.frame_of(0x0, flags::padded, 1, bytes({2, 'a'})); // pad length 2 + 1: one over
        },
        true, error_code::protocol_error},
       {"DATA on a half-closed (remote) stream",
@@ -708,6 +708,19 @@ TEST_CASE("h2 continuation: floods and blocks over the storage end the connectio
                (e.kind == event_kind::connection_error && e.code == error_code::compression_error);
     CHECK(failed);
     CHECK_EQ(s.counts.oversized_blocks, 1u);
+    // ... and a HEADERS fragment alone over it.
+    small s2;
+    peer p2;
+    p2.preface();
+    p2.settings();
+    p2.frame_of(frame_type::headers, flags::end_headers, 1,
+                std::vector<std::byte>(65, std::byte{0x82}));
+    bool failed2 = false;
+    for (const auto& e : s2.feed(p2))
+      failed2 = failed2 || (e.kind == event_kind::connection_error &&
+                            e.code == error_code::compression_error);
+    CHECK(failed2);
+    CHECK_EQ(s2.counts.oversized_blocks, 1u);
   }
 }
 
