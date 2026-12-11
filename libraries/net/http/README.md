@@ -89,7 +89,10 @@ concepts: no executor, TCP, `uring`, TLS or platform code.
   batched (decision 0051): a buffered response whose next request is already complete in
   the connection buffer (no body, or all of a Content-Length body) is held and copied in
   front of the next response, so a run of pipelined requests gets one send
-  (`server_stats::batched`); any other send goes after what is held. Requirement-level status:
+  (`server_stats::batched`); any other send goes after what is held, and a next response
+  with no room behind it is sent after it in a send of its own. Nothing is held while the
+  server stops, and the next request's handling does not suspend before its send, so a
+  held response cannot be left behind. Requirement-level status:
   `research/protocols/compliance/rfc9110.md` and `rfc9112.md`.
 
 Two handler kinds, chosen at compile time (only the chosen one is instantiated; the

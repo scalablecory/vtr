@@ -121,6 +121,14 @@
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_response.hpp",
+  "from": "      std::swap(l, held_);",
+  "to": "      held_ = {};",
+  "test": "http_test",
+  "filter": "pipelined responses leave together",
+  "why": "a held response with no room for the next is sent first, not dropped"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_response.hpp",
   "from": "         rest.size() - p.head_size() >= h.content_length;",
   "to": "         true;",
   "test": "http_test",

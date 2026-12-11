@@ -1281,6 +1281,22 @@ TEST_CASE("http: pipelined responses leave together when the next request is alr
     CHECK_EQ(total(w), 1u); // it was three before
     CHECK_EQ(f.stats.batched, 2u);
   }
+  { // 2 KiB response buffers, 1 KiB echoes: the second has no room behind the first
+    fixture_t<echo_handler, 2048> f;
+    const std::string query(1000, 'q');
+    const std::string get = "GET /e?" + query + " HTTP/1.1\r\nHost: a\r\n\r\n";
+    std::string reply;
+    sim::stream::option_counts w{};
+    REQUIRE(f.run(exchange_counting(f, get + get + "GET /z HTTP/1.1\r\nHost: a\r\n\r\n", &reply,
+                                    &w)));
+    CHECK_EQ(count(reply, "HTTP/1.1 200 OK\r\n"), 3u);
+    CHECK_EQ(count(reply, query), 2u);
+    CHECK(reply.find("GET /z 0 ") > reply.rfind(query)); // in request order
+    // The first held; the second, with no room behind it, sent after it in a send of its
+    // own (and held no more); the third alone.
+    CHECK_EQ(total(w), 3u);
+    CHECK_EQ(f.stats.batched, 1u);
+  }
   // Not held: the next request's head is cut short, or its body is not all here (the
   // client may be waiting for this response before it sends more).
   for (const char* rest : {"GET /b HTTP/1.1\r\nHo",
