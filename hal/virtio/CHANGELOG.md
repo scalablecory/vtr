@@ -18,6 +18,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   default): a transmit chain is a two-entry table in the driver's DMA area and takes one
   ring slot, so n frames are in flight (was n / 2). `memory_needed` grows by 40 bytes per
   descriptor per pair. Receive chains do not use it (README).
+- Measured (README): HTTP, chargen and discard on QEMU within noise with each feature on
+  and off; `virtio_bench` gains two-descriptor-chain rows for comparison.
 - `split_queue::used_count()`: used entries published and not popped, at most a queue's
   worth. `desc_indirect` and the feature bits `net_mrg_rxbuf` and `indirect_desc`.
 - Test model: offers both features, spreads a frame over buffers of at most

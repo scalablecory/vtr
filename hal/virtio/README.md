@@ -144,14 +144,28 @@ chains (above), segmentation offloads (TSO/GSO), RSS and hash reports (steering 
 host's: a multiqueue tap keeps each flow on the queue the guest sent it from),
 virtio-blk (phase 12).
 
-Measured 2026-12-08 (`tools/perf/ab.py`, uefi composition under KVM, QEMU's TAP backend,
-which caps the transmit queue at 256): a frame takes two descriptors, so a 256-entry
-queue holds 128 frames per direction. Halving that to 64 left 64 MiB chargen and discard
-within 1% (413.8 and 338.0 MB/s against 416.3 and 339.8) and HTTP within noise, so the
-bulk transfers are not limited by ring capacity, and neither indirect descriptors nor a
-header in the frame buffer (both double it) would pay. Mergeable receive buffers only
-matter for frames larger than one 2048-byte buffer, which needs segmentation offload
-first.
+Ring capacity, measured 2026-12-11 (`tools/perf/ab.py run NAME --only uefi --repeat 3`,
+best of 3 x 10 s, the uefi composition under KVM with QEMU's TAP backend, Intel Core
+i7-4810MQ, 1-minute load 2.9 to 3.7 from other sessions; the off runs set both
+`net_config` flags false in `examples/web-app/uefi.cpp` for the run only):
+
+| Measure | both off (128 + 128 frames) | MRG_RXBUF only | INDIRECT_DESC only | both on (256 + 256) |
+|---|---|---|---|---|
+| wrk 1 connection, req/s | 26067 | 24215 | 24954 | 24912 |
+| wrk 8 connections, req/s | 128701 | 124212 | 115516 | 128189 |
+| wrk 24 connections, req/s | 173255 | 171816 | 161366 | 174058 |
+| chargen 64 MiB, MB/s | 372.6 | 370.1 | 364.7 | 373.3 |
+| discard 64 MiB, MB/s | 339.9 | 338.7 | 336.7 | 337.6 |
+
+Every difference is within run-to-run noise (an earlier single run of "both on" at load
+8 gave 3434 and 11364 req/s for wrk 1 and 8; repeated at load 3 it is the column
+above). As on 2026-12-08, when halving the rings to 64 frames left chargen and discard
+within 1%, the bulk transfers are not limited by ring capacity on this host: QEMU's TAP
+backend and the stack's windows are. Both features stay on by default because they
+cost nothing measurable here, double what a burst can queue before frames are dropped
+(256 receive buffers instead of 128) or `try_transmit` refuses (256 frames in flight),
+and are what segmentation offload builds on (a GSO frame needs more than one 2048-byte
+buffer, and its header-plus-frame chain one ring slot).
 
 ## Verification
 `tests/virtio_test.cpp` against a simulated device model (`tests/sim_device.hpp`):
@@ -185,3 +199,25 @@ machine is shared). Reproduce with `tools/bench/collect.py virtio_bench`.
 | receive a 1514-byte frame | 192 |
 | transmit a 64-byte frame and reclaim, event index | 85.6 |
 | transmit a 64-byte frame and reclaim, no event index | 84.6 |
+
+2026-12-11, the same machine and compiler, fastest of 5 runs under the machine lock
+(`tools/bench/collect.py --max-load 1.5`, 1-minute load 1.0 to 1.4). The machine ran
+the parent commit's benchmark about 2.5 times slower than on 2026-12-07, so the columns
+compare only with each other: the parent commit (two-descriptor chains), then this one
+with MRG_RXBUF and INDIRECT_DESC (the defaults) and with both off.
+
+| Benchmark | parent, ns/op | both on, ns/op | both off, ns/op |
+|---|---|---|---|
+| receive a 64-byte frame | 313.0 | 387.2 | |
+| receive a 1514-byte frame | 378.4 | 448.1 | 397.5 |
+| transmit a 64-byte frame and reclaim, event index | 223.2 | 246.2 | 226.8 |
+| transmit a 64-byte frame and reclaim, no event index | 223.2 | 246.0 | |
+
+The benchmark includes the device model's work, which grew (it checks and follows
+indirect tables, and walks each receive chain three times). A probe holding the
+buffer count equal (`queue_size` 128 with MRG_RXBUF against 256 without, 128 buffers
+each) put the receive difference at 7 ns of 47 for 1514-byte frames and 14 of 34 for
+64-byte ones (410.0 against 403.3, 365.2 against 351.4 ns): the rest is the larger
+working set of 256 buffers cycling through the cache, which a real device's DMA does
+not pay the same way. Transmit through an indirect table costs about 20 ns here (a
+32-byte table copy and the model's table walk).
