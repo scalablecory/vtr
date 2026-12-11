@@ -58,19 +58,17 @@ struct discipline_config {
   double warmup_drift = 5e-13; // warm-up ends when the frequency estimate changed by
                                // less than this per second over the last 600 s
   int holdover_after = 5;      // seconds without a usable sample before holdover
-  // Temperature-driven frequency wander (review NM-17, decision 0047): with a measured
+  // Temperature-driven frequency wander (review NM-17, decision 0055): with a measured
   // temperature (update(s, celsius)), the free-running frequency may move by up to
   // tempco_bound per kelvin of change. Each interval's random-walk FM grows by
-  // (tempco_bound * dT/dt)^2 and its random-run FM by (tempco_bound * d2T/dt2)^2, the
-  // derivatives from exponential smoothers over temperature_smoothing seconds (so a
-  // quantized sensor's steps spread out) and clamped (to max_temperature_rate, and that
-  // over the smoothing time for the curvature, so a sensor glitch cannot open the filter
-  // wide). 0 (the default) leaves the model as configured. Set it to the oscillator's
-  // tempco after compensation (the feed-forward's residual), not before, once one is
-  // active.
-  double tempco_bound = 0.0;          // per K
+  // (tempco_bound * dT/dt)^2, the rate from an exponential smoother over
+  // temperature_smoothing seconds (so a quantized sensor's steps spread out) and clamped
+  // to max_temperature_rate (so a sensor glitch cannot open the filter wide). 0 (the
+  // default) leaves the model as configured. It needs a margin of about two over the
+  // true tempco (decision 0055).
+  double tempco_bound = 0.0;           // per K
   double temperature_smoothing = 60.0; // s
-  double max_temperature_rate = 0.01; // K/s
+  double max_temperature_rate = 0.01;  // K/s
   monitor_config monitor{};
 };
 
@@ -105,19 +103,12 @@ public:
       // An exponential smoother (weight w per interval) lags a ramp of rate r by
       // L = r tau (1 - w) / w once settled: the lag gives the rate, without the sensor's
       // quantization steps. w <= 1/2, so the division is safe.
-      // The same once more on the rate gives its change (the curvature).
-      const double span = c_.temperature_smoothing > 2 * c_.tau ? c_.temperature_smoothing : 2 * c_.tau;
+      const double span =
+          c_.temperature_smoothing > 2 * c_.tau ? c_.temperature_smoothing : 2 * c_.tau;
       const double w = c_.tau / span;
-      const double gain = w / ((1.0 - w) * c_.tau);
       smoothed_t_ += w * (celsius - smoothed_t_);
-      const double rate = (celsius - smoothed_t_) * gain;
-      smoothed_rate_ += w * (rate - smoothed_rate_);
-      const double curvature = (rate - smoothed_rate_) * gain;
-      const double max_curvature = c_.max_temperature_rate / span;
-      temperature_rate_ = fmath::fabs(rate) < c_.max_temperature_rate ? fmath::fabs(rate)
-                                                                      : c_.max_temperature_rate;
-      temperature_curvature_ =
-          fmath::fabs(curvature) < max_curvature ? fmath::fabs(curvature) : max_curvature;
+      const double rate = fmath::fabs((celsius - smoothed_t_) * w / ((1.0 - w) * c_.tau));
+      temperature_rate_ = rate < c_.max_temperature_rate ? rate : c_.max_temperature_rate;
     }
     return update(s);
   }
@@ -128,14 +119,12 @@ public:
     // While warming up the oscillator is far from its model: the looser one.
     auto n = m_ == mode::warmup ? c_.warmup_noise : c_.ocxo;
     if (c_.tempco_bound > 0.0) {
-      // The frequency may move by up to tempco_bound * dT/dt per second, and its drift by
-      // tempco_bound * d2T/dt2: random-walk FM and random-run FM of those sizes for the
-      // interval (review NM-17). The drift's change matters most: it peaks where the
-      // temperature turns, and the rate is zero there.
+      // The frequency may move by up to tempco_bound * dT/dt per second: random-walk FM of
+      // that size for the interval (review NM-17). A random-run term from the
+      // temperature's curvature was tried and made no measurable difference (decision
+      // 0055).
       const double dy = c_.tempco_bound * temperature_rate_ * c_.tau;
-      const double dd = c_.tempco_bound * temperature_curvature_ * c_.tau;
       n.q2 += dy * dy / c_.tau;
-      n.q3 += dd * dd / c_.tau;
     }
     kf_.predict(f, estimation::clock_process_noise(n, c_.tau));
     ++seconds_;
@@ -338,9 +327,7 @@ private:
   double perturbation_ = 0.0; // perturbed()'s offset now
   bool have_temperature_ = false;
   double smoothed_t_ = 0.0;
-  double smoothed_rate_ = 0.0;
-  double temperature_rate_ = 0.0;      // |dT/dt|, K/s, smoothed and clamped
-  double temperature_curvature_ = 0.0; // |d2T/dt2|, K/s^2, smoothed and clamped
+  double temperature_rate_ = 0.0; // |dT/dt|, K/s, smoothed and clamped
 };
 
 // The averaging time where the PPS measurement's Allan variance (white PM r plus the

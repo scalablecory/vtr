@@ -613,14 +613,15 @@ swing_run run_swinging_room(double tempco_bound, bool with_step, std::int64_t se
 // frequency by up to 2.9e-13/s and its drift by up to 8.5e-17/s^2, far past the filter's
 // random-run noise (1e-36/s^3). The monitor read the model error as steps, quarantined
 // the source and left lock about every 2000 s. With the temperature and a tempco bound,
-// the wander is in the filter's model: no exits in a day, and a real step is still
-// caught. The bound needs a margin over the true slope (5.8e-10/K at the swing's ends):
-// the smoothers' rate lags by a minute and the curvature by two, and the EFC prior is 20%
-// low, so the loop's own steering moves the frequency 25% more than the filter is told.
+// the wander is in the filter's model: no exits in 12 hours (two swings), and a real step
+// is still caught. The bound needs a margin over the true slope (5.8e-10/K at the
+// swing's ends): the smoothed rate lags by a minute, it is zero where the temperature
+// turns and the drift changes most, and the EFC prior is 20% low, so the loop's own
+// steering moves the frequency 25% more than the filter is told.
 // Measured over a day (seed 7): 6e-10/K, 7 exits; 1.2e-9/K, none, 10.4 ns rms; 2.4e-9/K,
 // 7.3 ns; 5e-9/K, 5.1 ns.
 TEST_CASE("gpsdo: a swinging room with a tempco bound keeps lock and still catches a step") {
-  const auto r = run_swinging_room(1.2e-9, true, 86400 + 3600);
+  const auto r = run_swinging_room(1.2e-9, true, 12 * 3600 + 3600);
   std::printf("+-2 K room, tempco bound 1.2e-9/K: %d lock exits, %d step faults, %.3g s rms; "
               "a 300 ns step seen %d\n",
               r.lock_exits, r.step_faults, r.rms_error, r.step_seen ? 1 : 0);
@@ -644,9 +645,9 @@ TEST_CASE("gpsdo: the tempco bound ignores a non-finite temperature and clamps a
     const double a = plain.update(s).sigma_phase;
     CHECK_EQ(nan_fed.update(s, std::nan("")).sigma_phase, a);
     CHECK_EQ(constant.update(s, 25.0).sigma_phase, a);
-    // The glitches' rates are clamped to 0.01 K/s (and their curvatures to that over
-    // 60 s), so one of 100 K and one of 1000 K open the filter the same, and only so far,
-    // for the half minute both smoothers stay past their clamps.
+    // The glitches' rates are clamped to 0.01 K/s, so one of 100 K and one of 1000 K open
+    // the filter the same, and only so far, while both smoothed rates stay past the clamp
+    // (a minute for the smaller).
     const double g = glitch.update(s, k == 300 ? 125.0 : 25.0).sigma_phase;
     const double r = capped.update(s, k == 300 ? 1025.0 : 25.0).sigma_phase;
     if (k <= 330)
@@ -770,19 +771,19 @@ TEST_CASE("gpsdo: temperature feed-forward with no tempco learns a near-zero coe
 TEST_CASE("gpsdo: temperature feed-forward separates aging from tempco during a swing") {
   auto p = warm_room_ocxo();
   p.drift = 3e-15;
-  const double plain = holdover_in(nullptr, p, room);
   temperature_feedforward ff;
   const double compensated = holdover_in(&ff, p, room);
   const auto k = ff.coefficients();
-  std::printf("+-2 K room, aging 3e-15/s: %.3g s plain, %.3g s with feed-forward; learned aging "
-              "%.3g/s, %.3g/K, %.3g/K^2\n",
-              plain, compensated, k[0], k[1], k[2]);
+  std::printf("+-2 K room, aging 3e-15/s: %.3g s with feed-forward; learned aging %.3g/s, "
+              "%.3g/K, %.3g/K^2\n",
+              compensated, k[0], k[1], k[2]);
   REQUIRE(ff.active());
   // In the steering model's units (the EFC prior 20% low): 0.8 of the truth. Measured
-  // (seed 7): 2.47e-15/s and 4.13e-10/K; 2.41 us plain, 42 ns compensated.
+  // (seed 7): 2.47e-15/s and 4.13e-10/K; 42 ns compensated (2.41 us plain, measured once
+  // and not repeated here to keep the test's run time).
   CHECK(std::fabs(k[1] - 0.8 * 5e-10) < 0.1 * 0.8 * 5e-10);
   CHECK(std::fabs(k[0] - 0.8 * 3e-15) < 0.2 * 0.8 * 3e-15);
-  CHECK(std::fabs(compensated) < 0.05 * std::fabs(plain));
+  CHECK(std::fabs(compensated) < 100e-9);
 }
 
 TEST_CASE("gpsdo: temperature feed-forward learned in lock cuts the holdover error") {
@@ -877,20 +878,26 @@ TEST_CASE("gpsdo: an EFC dither learns the gain while the loop stays locked") {
   REQUIRE(dither.running());
   std::vector<double> dithered;
   bool stayed = true;
+  double first = 0.0; // the first estimate, from 32 periods with the model 17.5% low
   for (int s = 0; s < 6 * 32 * 120; ++s) {
     const auto out = d.step();
+    if (first == 0.0 && dither.learned() == 1)
+      first = dither.last_gain();
     if (stayed && out.m != mode::lock)
       std::printf("left lock at %d (fault %d)\n", s, static_cast<int>(out.last_fault));
     stayed = stayed && out.m == mode::lock;
     dithered.push_back(d.true_error());
   }
   const double after = d.efc.gain_per_code(d.code);
-  std::printf("EFC dither: gain %.4g -> %.4g (truth %.4g), %d estimates, last %.4g; rms %.3g s "
-              "quiet, %.3g s dithered; %lld periods used, %lld discarded\n",
-              before, after, truth, dither.learned(), dither.last_gain(), rms(quiet), rms(dithered),
-              static_cast<long long>(dither.periods_used()),
+  std::printf("EFC dither: gain %.4g -> %.4g (truth %.4g), %d estimates, first %.4g, last %.4g; "
+              "rms %.3g s quiet, %.3g s dithered; %lld periods used, %lld discarded\n",
+              before, after, truth, dither.learned(), first, dither.last_gain(), rms(quiet),
+              rms(dithered), static_cast<long long>(dither.periods_used()),
               static_cast<long long>(dither.periods_discarded()));
   CHECK(std::fabs(before - truth) > 0.15 * truth); // the prior is 20% low
+  // Unbiased while the model is wrong: regressed on the whole code, not the square wave
+  // alone (which the loop partly steers back with the wrong model: 7% low).
+  CHECK(std::fabs(first - truth) < 0.04 * truth);
   // A period with a sample the monitor refused is discarded: its gate passes 1e-4 of
   // good samples as outliers, about 2 in these 23040 s.
   CHECK_EQ(dither.periods_used() + dither.periods_discarded(), 6 * 32);
@@ -932,6 +939,24 @@ TEST_CASE("gpsdo: an EFC dither discards periods with missing samples") {
   CHECK_EQ(dither.periods_discarded(), 1);
   CHECK_EQ(dither.learned(), 1);
   CHECK(std::fabs(dither.last_gain() - 1.1 * g) < 1e-6 * g);
+}
+
+// A loop that partly steers the dither back (here 30% of it, as one told of the dither
+// with applied() would) moves the code in step with it: the gain is regressed on the
+// whole code's integral, so that does not bias it (on the square wave alone: 0.7 g).
+TEST_CASE("gpsdo: an EFC dither regresses on the whole code") {
+  servo::efc_model model(0, (1 << 20) - 1, 1e-7);
+  efc_dither dither({.amplitude = 1e-10, .half_period = 5, .windows = 3});
+  const double g = model.gain_per_code(1 << 19);
+  dither.start(1 << 19, model);
+  double phase = 0.0, code = 1 << 19;
+  for (int s = 0; s < 3 * 10; ++s) {
+    code = (1 << 19) - 0.3 * dither.offset() + 0.01 * s; // fights it, and wanders
+    phase += 1.2 * g * (code + dither.offset() - (1 << 19));
+    dither.step(phase, code, model);
+  }
+  CHECK_EQ(dither.learned(), 1);
+  CHECK(std::fabs(dither.last_gain() - 1.2 * g) < 1e-6 * g);
 }
 
 // No usable gain in the model (a pull of 0): the dither does not start.

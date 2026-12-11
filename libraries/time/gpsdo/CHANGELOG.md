@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- Phase 13 (decision 0047): `temperature_feedforward` regresses on differences of
+- Phase 13 (decision 0055): `temperature_feedforward` regresses on differences of
   minute means 30 minutes apart, with a constant, so aging is a parameter of its own
   (`coefficients()[0]`, per second) instead of tempco learned during a swing (M3T-1's
   remainder); its reference temperature is the one at which it became active, held.

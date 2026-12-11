@@ -34,7 +34,7 @@ NTP and PTP are not here; they consume the disciplined clock.
   every mode and reported with `discipline::compensated()`, so a temperature swing in
   holdover is cancelled without GNSS. It learns only while the temperature moves (a
   standard deviation over its memory of `min_spread`, 0.5 K). The regression is on
-  differences (decision 0047): minute means of the frequency, dT and dT^2, each minus the
+  differences (decision 0055): minute means of the frequency, dT and dT^2, each minus the
   mean 30 minutes earlier, with a constant, so the oscillator's level drops out and its
   aging is a parameter of its own (`coefficients()[0]`, per second) instead of leaking
   onto the temperature terms during a swing (review M3T-1). The temperature
@@ -42,7 +42,7 @@ NTP and PTP are not here; they consume the disciplined clock.
   not a zero-mean prior. `efc_calibration`, the EFC gain from two code holds (mid-scale
   -+ a span, the frequency at each the slope fitted to the phase samples) learned into
   `servo::efc_model`, with the loop paused; `efc_dither`, the same gain measured in lock
-  (decision 0047): a square wave of +- A codes (1e-10 by default, 60 s each sign, so
+  (decision 0055): a square wave of +- A codes (1e-10 by default, 60 s each sign, so
   +-3 ns of triangle on the output) added to the loop's code and reported with
   `discipline::perturbed()` (the filter predicts it, the steering leaves it alone), the
   phase regressed on the whole code's integral with an offset and a frequency per
@@ -52,12 +52,12 @@ NTP and PTP are not here; they consume the disciplined clock.
   The feed-forward's reference temperature is the one at which it became active, held
   (its running mean used to swing with a six-hour room by +-0.65 K and put a quarter of
   the swing back into the frequency).
-- Temperature in the loop (review NM-17, decision 0047): `discipline::update(sample,
+- Temperature in the loop (review NM-17, decision 0055): `discipline::update(sample,
   celsius)` with `discipline_config::tempco_bound` adds the frequency wander a
-  temperature change can cause to the filter's process noise: random-walk FM of
-  (bound dT/dt)^2 and random-run FM of (bound d2T/dt2)^2, the derivatives smoothed over
-  60 s and clamped (0.01 K/s), so a swinging room is not read as GNSS steps. The bound
-  needs a margin over the true tempco (about twice: the smoothers lag, and the loop's
+  temperature change can cause to the filter's process noise, random-walk FM of
+  (bound dT/dt)^2, the rate smoothed over 60 s and clamped (0.01 K/s), so a swinging
+  room is not read as GNSS steps. The bound needs a margin over the true tempco (about
+  twice: the smoothed rate lags and is zero where the temperature turns, and the loop's
   own steering errs by the EFC model's gain error).
 - `ensemble.hpp`: `ensemble`, a 6-state filter of the OCXO and TCXO against GNSS with a
   monitor per measurement; the pattern of disturbed measurements names the faulty
@@ -129,7 +129,8 @@ rejected without degrading the output; a 300 ns GNSS step quarantined and then a
 deliberately without a frequency jump; the ensemble naming GNSS, the OCXO or the TCXO as
 the faulty member; the steering ledger within the actuator model's error; in a room
 swinging +-2 K over six hours (5e-10/K) with a tempco bound of 1.2e-9/K, no lock exit
-and no step fault in a day (10.4 ns rms), a 300 ns GNSS step still quarantined; without
+and no step fault in 12 hours (and none in a day, 10.4 ns rms), a 300 ns GNSS step
+still quarantined; without
 the bound, 10 exits in 7 hours (NM-17; over a day, 6e-10/K left 7 exits, 2.4e-9/K gave
 7.3 ns rms and 5e-9/K 5.1 ns); a NaN temperature adding nothing and 100 K and 1000 K
 glitches clamped alike; in that room the temperature feed-forward learned in 14 hours of
@@ -145,11 +146,21 @@ to learn 1.8e-5/K from a constant room and miss by hundreds of microseconds); EF
 calibration recovering the true gain within 1% from a prior 20% low, and learning
 nothing when no sample comes; the EFC dither, in lock, moving a gain 17.5% low to 0.9%
 of the truth in five estimates of 32 periods without leaving lock (2.56 ns rms against
-2.13 ns quiet), discarding periods with a missing sample (exact on a synthetic phase
-with an offset and a frequency), and not starting without a model gain.
+2.13 ns quiet; its first estimate, with the model still 17.5% low, 1.9% high), discarding
+periods with a missing sample (exact on a synthetic phase with an offset and a
+frequency), exact against a synthetic loop that fights 30% of the dither (regressed on
+the whole code), and not starting without a model gain.
 
-Mutations (`tools/mutate.py`, each killed by the named test): see the commit message of
-the phase-13 gpsdo change (`git log --grep 'gpsdo: temperature in the loop'`).
+Mutations of the phase-13 work (`tools/mutate.py`, each killed by the named test):
+the tempco bound's rate term dropped, the rate clamp dropped and a NaN temperature fed
+in ("keeps lock and still catches a step", "clamps a glitch"); the feed-forward's aging
+term dropped ("separates aging", and the M3T-1 scenario "constant temperature after a
+swing"), its reference back to the running mean ("cuts the holdover error"), its
+per-block excitation gate dropped; the dither's discard of incomplete periods, its
+projection of the line, its regression on the whole code (to the square wave alone),
+its 5% step limit, the steering's exclusion of the perturbation and its relabel ("learns
+the gain while the loop stays locked", "discards periods"); `efc_model::set_gain`'s
+curvature term and NaN guard (`servo_test`).
 
 ## Performance
 `benchmarks/gpsdo_bench.cpp` (`gpsdo_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,

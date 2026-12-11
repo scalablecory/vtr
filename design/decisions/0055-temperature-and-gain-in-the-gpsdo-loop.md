@@ -1,4 +1,4 @@
-# 0047: Temperature and EFC gain in the running GPSDO loop
+# 0055: Temperature and EFC gain in the running GPSDO loop
 
 - Status: proposed
 - Date: 2026-12-11
@@ -38,11 +38,11 @@ Temperature wander in the loop's model:
 2. A fourth state (the tempco), with the temperature change as a known input in the
    transition. Exact, but every user of `discipline` pays for a 4-state filter.
 3. Process noise from the measured temperature: with `tempco_bound` (|dy/dT|), each
-   interval's random-walk FM grows by (tempco_bound dT/dt)^2 and its random-run FM by
-   (tempco_bound d2T/dt2)^2, the derivatives from smoothers, clamped. The curvature term
-   is the one that matters: the drift changes most where the temperature turns, where
-   the rate is zero (with the rate alone, a bound of 6e-10/K left 7 exits a day).
-   Nothing when the temperature is not given or the bound is 0.
+   interval's random-walk FM grows by (tempco_bound dT/dt)^2, the rate from a smoother,
+   clamped. Nothing when the temperature is not given or the bound is 0. A random-run
+   term from the temperature's curvature (the drift changes most where the temperature
+   turns, where the rate is zero) was tried and dropped: at a bound of 6e-10/K both
+   versions left 7 exits a day, and at 1.2e-9/K the rate term alone left none.
 
 Gain in lock:
 1. Regress the free-running frequency estimate on the code. The loop steers the code to
@@ -51,10 +51,10 @@ Gain in lock:
    `applied()`, the loop steers it back out the next second (tried: the estimate came out
    0). So a new report, `perturbed()`: the filter predicts it, the steering leaves it
    alone. The phase is regressed on the integral of the whole code (the loop's own plus
-   the dither) with an offset and a frequency per period: the filter learns the part of
-   each dither step the model's gain gets wrong and the loop steers it back in step with
-   the dither, so regressing on the square wave alone recovered only 60% of a 17% gain
-   error per round.
+   the dither) with an offset and a frequency per period, so steering that moves in
+   step with the dither does not bias the estimate (in the twin, with `perturbed()`, the
+   loop's steering barely does: the square wave alone gave the same first estimate; a
+   synthetic loop fighting 30% of it biases the square-wave regression to 0.7 g).
 
 How the gain reaches the model: a recursive update (`learn`) counts each hourly estimate
 as one more sample and barely moves after the first; one jump of 17% at once left the

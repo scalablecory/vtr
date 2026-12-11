@@ -7,7 +7,7 @@
 //                            prediction is cancelled by steering in every mode, reported
 //                            with discipline::compensated(), so a temperature swing in
 //                            holdover is corrected without GNSS. The regression is on
-//                            differences (decision 0047): the means of the frequency, dT
+//                            differences (decision 0055): the means of the frequency, dT
 //                            and dT^2 over blocks of `block` seconds, each minus the block
 //                            `lag_blocks` earlier, with a constant term. The oscillator's
 //                            level drops out, and its aging (a frequency that changes by
@@ -24,7 +24,7 @@
 //                            mid-scale minus and plus a span for `hold` seconds each, the
 //                            frequency at each is the slope of a line fitted to the phase
 //                            samples, and both points go to servo::efc_model::learn.
-//   efc_dither               the EFC gain measured in lock instead (decision 0047): a small
+//   efc_dither               the EFC gain measured in lock instead (decision 0055): a small
 //                            square wave on the code, reported to the loop as a
 //                            perturbation, and the phase regressed on the code's integral.
 #pragma once
@@ -54,11 +54,11 @@ struct feedforward_config {
   // memory is at least this (review NM-1, M3T-1).
   double min_spread = 0.5;        // K
   double max_compensation = 2e-8; // the compensation is clamped to +- this
-  // The differenced regression (decision 0047): block means of `block` seconds, each
+  // The differenced regression (decision 0055): block means of `block` seconds, each
   // differenced with the one `lag_blocks` blocks earlier (30 minutes by default; long
   // enough for a room's swing to move the temperature, short enough that the block ring
   // stays small).
-  int block = 60;     // s, 1 or more
+  int block = 60;      // s, 1 or more
   int lag_blocks = 30; // 1 to max_lag_blocks
   static constexpr int max_lag_blocks = 64;
 };
@@ -282,20 +282,19 @@ struct dither_config {
   // rounded, at least one). The output phase carries a triangle of +- amplitude *
   // half_period / 2 (+-3 ns by default): the price of measuring the gain in lock.
   double amplitude = 1e-10;
-  int half_period = 60; // s at each sign; well below the loop time constant
-  int windows = 32;     // complete periods per gain estimate
+  int half_period = 60;        // s at each sign; well below the loop time constant
+  int windows = 32;            // complete periods per gain estimate
   double max_gain_step = 0.05; // the most one estimate moves the model's gain (fraction)
 };
 
-// The EFC gain measured while the loop runs (decision 0047): a square wave of +- A codes
+// The EFC gain measured while the loop runs (decision 0055): a square wave of +- A codes
 // (period 2 half_period) is added to the loop's code and reported to the loop as a
 // perturbation (discipline::perturbed), which the filter predicts and the steering leaves
 // alone; the measured phase then carries g times the integral D of the code (the loop's
 // own plus the dither, code-seconds, from the period's first code), g the true gain. The
-// regressor is the whole code, not the square wave alone: the filter absorbs the part of
-// the dither the model's gain gets wrong and the loop steers some of it back, in step with
-// the dither (with the square wave alone the estimate recovered only 60% of a 17% gain
-// error per round). In each period the phase is regressed on D with an offset and a
+// regressor is the whole code, not the square wave alone, so steering that moves in step
+// with the dither (a loop that fights part of it) does not bias the estimate. In each
+// period the phase is regressed on D with an offset and a
 // frequency of its own (what the oscillator does on its own), so only the part of D a
 // line does not explain (D') counts: g = sum(D' . z) / sum(D' . D') over the periods. The
 // square wave makes D' large; the loop's slow steering adds little to it. A period with a
@@ -338,7 +337,8 @@ public:
   // `phase_s` the phase measured at its end (s), only if the loop used the sample. Returns
   // the code change to apply for the next second. When `windows` periods have been
   // collected, the model's gain at their mean code moves toward the estimate.
-  constexpr double step(std::optional<double> phase_s, double code, servo::efc_model& model) noexcept {
+  constexpr double step(std::optional<double> phase_s, double code,
+                        servo::efc_model& model) noexcept {
     if (!running_)
       return 0.0;
     if (!phase_s || !fmath::isfinite(*phase_s) || !fmath::isfinite(code)) {
@@ -397,7 +397,8 @@ public:
         // 17% change at once left 1.1e-11 of it and threw the twin's loop out of lock.
         const double now = model.gain_per_code(at);
         const double step = fmath::fabs(now) * c_.max_gain_step;
-        const double g = gain_ > now + step ? now + step : (gain_ < now - step ? now - step : gain_);
+        const double g =
+            gain_ > now + step ? now + step : (gain_ < now - step ? now - step : gain_);
         model.set_gain(at, g);
         ++learned_;
       }
@@ -424,7 +425,8 @@ private:
     c.half_period = c.half_period < 2 ? 2 : c.half_period; // a line fits 2 points exactly
     c.windows = c.windows < 1 ? 1 : c.windows;
     c.amplitude = fmath::isfinite(c.amplitude) ? fmath::fabs(c.amplitude) : 0.0;
-    c.max_gain_step = c.max_gain_step > 0.0 && fmath::isfinite(c.max_gain_step) ? c.max_gain_step : 0.05;
+    c.max_gain_step =
+        c.max_gain_step > 0.0 && fmath::isfinite(c.max_gain_step) ? c.max_gain_step : 0.05;
     return c;
   }
   // The amplitude in whole codes for the configured frequency; false if the model's gain
