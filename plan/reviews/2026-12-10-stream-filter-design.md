@@ -195,3 +195,81 @@ This report is to be committed before fixes. Fixes should cite these IDs, update
 the specification/plan, and later add tests that demonstrate the concrete failure
 scenarios against the actual implementation. No design or plan fixes are part of
 this review commit.
+
+## Independent re-review addendum — 2026-12-10
+
+Reviewed the parent's revised `design/streaming-filters.md` and decision 0044
+against `e0a90d8`, including the subsequent explicit final-context query and
+queued-event cancellation additions. These revisions were working-tree changes
+when inspected. This addendum records independent documentation review, not an
+implementation release gate or acceptance of the architecture on the owner's behalf.
+
+### SF-01 through SF-04: documentation resolutions
+
+- **SF-01:** the specification now prohibits whole-window stagewise mutation
+  followed by a yield before the rest of the chain. It requires a complete
+  pre-reserved atomic tile in caller-provided workspace, or a genuinely total
+  fused end-to-end operation. It distinguishes those capabilities from individual
+  in-place flags and `noexcept`, and keeps failure-prefix behavior explicit.
+- **SF-02:** control publication now has a monotonic exclusive
+  `controls_known_until` horizon, explicit `need_control` backpressure, atomic
+  publication, rejected late events and retained associations through lookahead.
+  It defines ramp behavior during drain. Previously queued events beyond the real
+  final-input position are explicitly canceled and cannot trigger on synthetic tail
+  positions. This closes the two timing ambiguities identified during re-review.
+- **SF-03:** the initial buffered profile now restricts items to opted-in,
+  relocation-safe trivial value types, rejects arbitrary owning objects, and
+  requires real object lifetime establishment and actual layout/alignment accounting.
+  Semantic no-self-reference requirements are distinguished from what concepts can
+  mechanically check.
+- **SF-04:** readiness now means a jointly sufficient demand pair bounded over
+  all reachable lifecycle states, including the largest drain atom and short final
+  input. The query explicitly receives offered capacities and `more`/`final`
+  context. Copying, scans, event handling and nested scheduling consume work credits;
+  required minimum budgets are reported rather than hidden.
+
+These address the identified specification gaps at the documentation level. No
+material new contradiction was found in this re-review. The corresponding code,
+conformance tests, liveness/capacity proofs, allocation/footprint checks and numerical
+equivalence evidence remain absent and **untested**. No runtime completion claim
+can be inferred from this addendum.
+
+### Independent circuit/reference and source check
+
+Read `research/projects/smartvektor/ideal_circuit.py` and
+`research/projects/smartvektor-hardware.md`; visually inspected the local patent
+Figure 3 image and read the extracted paragraphs 0038-0045. Independently checked:
+
+- The drawing's A1/rheostat connection is before C1. X1's output is directly wired
+  to its inverting input; the ideal follower deduction is correct. R5 connects the
+  ideal output nodes and changes their currents rather than this ideal voltage
+  response. Finite output impedance/current limits are explicitly outside that model.
+- The input divider includes C1/R1 loading; the secondary feedback path contains
+  C3 in series with R3 parallel to C6; the output contains C2 and resistive R2.
+- The third-order DC rejection and first-order eventual high-frequency roll-off
+  follow for the stated positive finite components. These are asymptotic deductions
+  about the ideal depicted circuit, not measurements of a product or guarantees
+  for its audible band.
+
+Ran `python3 research/projects/smartvektor/ideal_circuit.py`: all three research
+tests passed. The 1,400 comparisons reported worst relative discrepancy
+`2.65e-13`; the hypothetical loading counterexample reported `3.536 dB`.
+The two formulations agree numerically under their shared ideal-model assumptions;
+this does not recover a production BOM, identify nonlinearity or validate a
+discretized software implementation.
+
+Independent source reading found and the parent corrected the missed RMAA setup:
+the int64 ZO 2.3 review specifies Xonar D2 line-out to line-in, a **75 ohm load**,
+and 24-bit/48 kHz testing. Calibration voltages and response normalization are still
+unknown. The corrected text also says the gain traces overlap *as displayed*,
+without claiming a known level-alignment procedure. The patent's paragraph 0038
+connection wording conflicts with Figure 3; the reference now explicitly follows
+the drawing rather than presenting the source as unambiguous.
+
+Mirrored manufacturer manuals independently support distinguishing original ZO
+bass-contour control, ZO 2.3 contour plus gain/volume, and ZO FS independent
+bass/treble settings. The software two-tone default is an owner-requested extension,
+not evidence that the original/2.3 had those controls. Mirror/source confidence and
+missing production-chip/board evidence are stated. Exact original-ZO fidelity and
+the cause of the desired character remain unresolved; SF-05/SF-06 cannot be closed
+as hardware-validation claims by these mathematical/source checks alone.
