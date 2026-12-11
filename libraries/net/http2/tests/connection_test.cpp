@@ -181,8 +181,8 @@ TEST_CASE("h2 response: HEADERS then DATA, ending the stream; a client decodes i
   // The client's preface and request go to the server.
   std::vector<std::byte> b(65536);
   std::size_t n = cl.c.write_control(b);
-  const field pseudo[] = {{":method", "GET"}, {":scheme", "http"}, {":authority", "h"},
-                          {":path", "/"}};
+  const field pseudo[] = {
+      {":method", "GET"}, {":scheme", "http"}, {":authority", "h"}, {":path", "/"}};
   std::uint32_t id = 0;
   auto w = cl.c.write_request({pseudo, {}, {}}, true, std::span(b).subspan(n), id);
   REQUIRE(w.has_value());
@@ -227,8 +227,7 @@ TEST_CASE("h2 frames: errors of every frame type are connection or stream errors
   };
   static const row rows[] = {
       {"DATA on stream 0", [](peer& p) { p.data(0, "x"); }, true, error_code::protocol_error},
-      {"DATA on an idle stream", [](peer& p) { p.data(5, "x"); }, true,
-       error_code::protocol_error},
+      {"DATA on an idle stream", [](peer& p) { p.data(5, "x"); }, true, error_code::protocol_error},
       {"DATA padding over the payload",
        [](peer& p) {
          p.get(1, "/", false);
@@ -243,16 +242,24 @@ TEST_CASE("h2 frames: errors of every frame type are connection or stream errors
        false, error_code::stream_closed},
       {"DATA over Content-Length",
        [](peer& p) {
-         p.headers(1, {{":method", "POST"}, {":scheme", "http"}, {":path", "/"},
-                       {":authority", "h"}, {"content-length", "1"}},
+         p.headers(1,
+                   {{":method", "POST"},
+                    {":scheme", "http"},
+                    {":path", "/"},
+                    {":authority", "h"},
+                    {"content-length", "1"}},
                    false);
          p.data(1, "xy", true);
        },
        false, error_code::protocol_error},
       {"END_STREAM short of Content-Length",
        [](peer& p) {
-         p.headers(1, {{":method", "POST"}, {":scheme", "http"}, {":path", "/"},
-                       {":authority", "h"}, {"content-length", "3"}},
+         p.headers(1,
+                   {{":method", "POST"},
+                    {":scheme", "http"},
+                    {":path", "/"},
+                    {":authority", "h"},
+                    {"content-length", "3"}},
                    false);
          p.data(1, "xy", true);
        },
@@ -292,8 +299,7 @@ TEST_CASE("h2 frames: errors of every frame type are connection or stream errors
          p.headers(1, {{"x", "y"}}, false);
        },
        false, error_code::protocol_error},
-      {"PRIORITY on stream 0", [](peer& p) { p.priority(0, 1); }, true,
-       error_code::protocol_error},
+      {"PRIORITY on stream 0", [](peer& p) { p.priority(0, 1); }, true, error_code::protocol_error},
       {"PRIORITY of length 4", [](peer& p) { p.priority(1, 0, 4); }, false,
        error_code::frame_size_error},
       {"PRIORITY depending on itself", [](peer& p) { p.priority(3, 3); }, false,
@@ -310,13 +316,13 @@ TEST_CASE("h2 frames: errors of every frame type are connection or stream errors
        true, error_code::frame_size_error},
       {"SETTINGS on stream 1", [](peer& p) { p.frame_of(0x4, 0, 1, {}); }, true,
        error_code::protocol_error},
-      {"SETTINGS of length 5", [](peer& p) { p.frame_of(0x4, 0, 0, bytes({0, 1, 0, 0, 0})); },
-       true, error_code::frame_size_error},
+      {"SETTINGS of length 5", [](peer& p) { p.frame_of(0x4, 0, 0, bytes({0, 1, 0, 0, 0})); }, true,
+       error_code::frame_size_error},
       {"SETTINGS ACK with a payload",
        [](peer& p) { p.frame_of(0x4, flags::ack, 0, bytes({0, 1, 0, 0, 0, 0})); }, true,
        error_code::frame_size_error},
-      {"SETTINGS_ENABLE_PUSH 2", [](peer& p) { p.settings({{setting_id::enable_push, 2}}); },
-       true, error_code::protocol_error},
+      {"SETTINGS_ENABLE_PUSH 2", [](peer& p) { p.settings({{setting_id::enable_push, 2}}); }, true,
+       error_code::protocol_error},
       {"SETTINGS_INITIAL_WINDOW_SIZE 2^31",
        [](peer& p) { p.settings({{setting_id::initial_window_size, 0x80000000u}}); }, true,
        error_code::flow_control_error},
@@ -332,20 +338,20 @@ TEST_CASE("h2 frames: errors of every frame type are connection or stream errors
       {"SETTINGS_NO_RFC7540_PRIORITIES changed",
        [](peer& p) { p.settings({{setting_id::no_rfc7540_priorities, 1}}); }, true,
        error_code::protocol_error},
-      {"PUSH_PROMISE from a client", [](peer& p) { p.frame_of(0x5, flags::end_headers, 1, bytes({0, 0, 0, 2})); },
-       true, error_code::protocol_error},
+      {"PUSH_PROMISE from a client",
+       [](peer& p) { p.frame_of(0x5, flags::end_headers, 1, bytes({0, 0, 0, 2})); }, true,
+       error_code::protocol_error},
       {"PING of length 7", [](peer& p) { p.frame_of(0x6, 0, 0, bytes({0, 0, 0, 0, 0, 0, 0})); },
        true, error_code::frame_size_error},
-      {"PING on stream 1",
-       [](peer& p) { p.frame_of(0x6, 0, 1, bytes({0, 0, 0, 0, 0, 0, 0, 0})); }, true,
-       error_code::protocol_error},
+      {"PING on stream 1", [](peer& p) { p.frame_of(0x6, 0, 1, bytes({0, 0, 0, 0, 0, 0, 0, 0})); },
+       true, error_code::protocol_error},
       {"GOAWAY on stream 1",
        [](peer& p) { p.frame_of(0x7, 0, 1, bytes({0, 0, 0, 0, 0, 0, 0, 0})); }, true,
        error_code::protocol_error},
       {"GOAWAY of length 7", [](peer& p) { p.frame_of(0x7, 0, 0, bytes({0, 0, 0, 0, 0, 0, 0})); },
        true, error_code::frame_size_error},
-      {"WINDOW_UPDATE of length 3", [](peer& p) { p.frame_of(0x8, 0, 0, bytes({0, 0, 1})); },
-       true, error_code::frame_size_error},
+      {"WINDOW_UPDATE of length 3", [](peer& p) { p.frame_of(0x8, 0, 0, bytes({0, 0, 1})); }, true,
+       error_code::frame_size_error},
       {"WINDOW_UPDATE of 0 on the connection", [](peer& p) { p.window_update(0, 0); }, true,
        error_code::protocol_error},
       {"WINDOW_UPDATE of 0 on a stream",
@@ -356,8 +362,9 @@ TEST_CASE("h2 frames: errors of every frame type are connection or stream errors
        false, error_code::protocol_error},
       {"WINDOW_UPDATE on an idle stream", [](peer& p) { p.window_update(7, 1); }, true,
        error_code::protocol_error},
-      {"CONTINUATION without HEADERS", [](peer& p) { p.frame_of(0x9, flags::end_headers, 1, bytes({0x82})); },
-       true, error_code::protocol_error},
+      {"CONTINUATION without HEADERS",
+       [](peer& p) { p.frame_of(0x9, flags::end_headers, 1, bytes({0x82})); }, true,
+       error_code::protocol_error},
       {"a PING inside a field block",
        [](peer& p) {
          p.frame_of(0x1, 0, 1, bytes({0x82}));
@@ -377,8 +384,8 @@ TEST_CASE("h2 frames: errors of every frame type are connection or stream errors
        error_code::protocol_error},
       {"PRIORITY_UPDATE of stream 0", [](peer& p) { p.priority_update(0, 0, "u=1"); }, true,
        error_code::protocol_error},
-      {"PRIORITY_UPDATE of a push stream", [](peer& p) { p.priority_update(0, 2, "u=1"); },
-       true, error_code::protocol_error},
+      {"PRIORITY_UPDATE of a push stream", [](peer& p) { p.priority_update(0, 2, "u=1"); }, true,
+       error_code::protocol_error},
   };
   for (const auto& x : rows) {
     ready r;
@@ -423,6 +430,25 @@ TEST_CASE("h2 frames: unknown types and settings are ignored; PRIORITY is accept
   CHECK(!r.s.c.failed());
 }
 
+TEST_CASE("h2 frames: the reserved bit is ignored and unknown error codes are reported") {
+  ready r;
+  // HEADERS on 0x80000001: stream 1 with the reserved bit set (4.1).
+  auto blk = r.p.block({{":method", "GET"}, {":scheme", "http"}, {":path", "/"}});
+  r.p.frame_of(frame_type::headers, flags::end_headers, 1, blk);
+  r.p.bytes[r.p.bytes.size() - blk.size() - 4] |=
+      std::byte{0x80};                         // written raw: the writer masks it
+  r.p.rst(1, static_cast<error_code>(0xabcd)); // an unknown code: nothing special (7)
+  auto& ev = r.s.feed(r.p);
+  REQUIRE(ev.size() == 2u);
+  CHECK_EQ(ev[0].stream, 1u);
+  CHECK(ev[1].kind == event_kind::reset);
+  CHECK_EQ(static_cast<std::uint32_t>(ev[1].code), 0xabcdu);
+  CHECK(!r.s.c.failed());
+  // What we send has it unset (raw octets: the parser masks it).
+  CHECK((write_frame_header(blk.data(), {0, frame_type::data, 0, 0xffffffffu}),
+         static_cast<unsigned>(blk[5]) == 0x7fu));
+}
+
 TEST_CASE("h2 requests: malformed requests are stream errors (8.1.1, 8.2, 8.3)") {
   struct row {
     const char* name;
@@ -433,23 +459,41 @@ TEST_CASE("h2 requests: malformed requests are stream errors (8.1.1, 8.2, 8.3)")
       {"no :path", {{":method", "GET"}, {":scheme", "http"}}},
       {"empty :path", {{":method", "GET"}, {":scheme", "http"}, {":path", ""}}},
       {"no :scheme", {{":method", "GET"}, {":path", "/"}}},
-      {"a repeated :path", {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {":path", "/"}}},
-      {"an unknown pseudo field", {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {":x", "1"}}},
-      {"a response pseudo field", {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {":status", "200"}}},
-      {"a pseudo field after a regular one", {{":method", "GET"}, {":scheme", "http"}, {"a", "b"}, {":path", "/"}}},
-      {"a connection-specific field", {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"connection", "close"}}},
-      {"keep-alive", {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"keep-alive", "1"}}},
-      {"transfer-encoding", {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"transfer-encoding", "chunked"}}},
+      {"a repeated :path",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {":path", "/"}}},
+      {"an unknown pseudo field",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {":x", "1"}}},
+      {"a response pseudo field",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {":status", "200"}}},
+      {"a pseudo field after a regular one",
+       {{":method", "GET"}, {":scheme", "http"}, {"a", "b"}, {":path", "/"}}},
+      {"a connection-specific field",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"connection", "close"}}},
+      {"keep-alive",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"keep-alive", "1"}}},
+      {"transfer-encoding",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"transfer-encoding", "chunked"}}},
       {"upgrade", {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"upgrade", "h2c"}}},
-      {"te other than trailers", {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"te", "gzip"}}},
-      {"a value with a newline", {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"a", "b\nc"}}},
-      {"a value with leading space", {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"a", " b"}}},
-      {"a name with a space", {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"a b", "c"}}},
+      {"te other than trailers",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"te", "gzip"}}},
+      {"a value with a newline",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"a", "b\nc"}}},
+      {"a value with leading space",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"a", " b"}}},
+      {"a name with a space",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"a b", "c"}}},
       {"CONNECT with :path", {{":method", "CONNECT"}, {":authority", "h:1"}, {":path", "/"}}},
       {"CONNECT without :authority", {{":method", "CONNECT"}}},
-      {"a nonzero Content-Length with END_STREAM", {{":method", "POST"}, {":scheme", "http"}, {":path", "/"}, {"content-length", "4"}}},
-      {"a bad Content-Length", {{":method", "POST"}, {":scheme", "http"}, {":path", "/"}, {"content-length", "4x"}}},
-      {"Host and :authority differing", {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {":authority", "a"}, {"host", "b"}}},
+      {"a nonzero Content-Length with END_STREAM",
+       {{":method", "POST"}, {":scheme", "http"}, {":path", "/"}, {"content-length", "4"}}},
+      {"a bad Content-Length",
+       {{":method", "POST"}, {":scheme", "http"}, {":path", "/"}, {"content-length", "4x"}}},
+      {"Host and :authority differing",
+       {{":method", "GET"},
+        {":scheme", "http"},
+        {":path", "/"},
+        {":authority", "a"},
+        {"host", "b"}}},
   };
   for (const auto& x : rows) {
     ready r;
@@ -621,7 +665,9 @@ TEST_CASE("h2 settings: an encoder table is resized by the peer and announced") 
 
 TEST_CASE("h2 continuation: a block split over CONTINUATION frames is one event") {
   ready r;
-  auto blk = r.p.block({{":method", "GET"}, {":scheme", "http"}, {":path", "/long"},
+  auto blk = r.p.block({{":method", "GET"},
+                        {":scheme", "http"},
+                        {":path", "/long"},
                         {"x-a", std::string(100, 'a')}});
   const std::size_t third = blk.size() / 3;
   r.p.frame_of(frame_type::headers, flags::end_stream, 1, std::span(blk).first(third));
@@ -658,8 +704,8 @@ TEST_CASE("h2 continuation: floods and blocks over the storage end the connectio
                std::vector<std::byte>(40, std::byte{0x82}));
     bool failed = false;
     for (const auto& e : s.feed(p))
-      failed = failed || (e.kind == event_kind::connection_error &&
-                          e.code == error_code::compression_error);
+      failed = failed ||
+               (e.kind == event_kind::connection_error && e.code == error_code::compression_error);
     CHECK(failed);
     CHECK_EQ(s.counts.oversized_blocks, 1u);
   }
@@ -669,8 +715,9 @@ TEST_CASE("h2 limits: a list over max_header_list_size is reported, not stored")
   config c = server::make(role::server);
   c.max_header_list_size = 200;
   ready r(c);
-  r.p.headers(1, {{":method", "GET"}, {":scheme", "http"}, {":path", "/"},
-                  {"x-big", std::string(300, 'b')}});
+  r.p.headers(
+      1,
+      {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"x-big", std::string(300, 'b')}});
   r.p.get(3);
   auto& ev = r.s.feed(r.p);
   REQUIRE(ev.size() == 2u);
@@ -687,8 +734,8 @@ TEST_CASE("h2 limits: an HPACK bomb is decoded at bounded cost and reported too 
   std::vector<std::byte> blk = bytes({0x82, 0x86, 0x84});
   {
     std::vector<std::byte> b(8192);
-    std::size_t n = r.p.enc.encode(b.data(), "x-bomb", std::string(4000, 'b'),
-                                   hpack::indexing::incremental);
+    std::size_t n =
+        r.p.enc.encode(b.data(), "x-bomb", std::string(4000, 'b'), hpack::indexing::incremental);
     blk.insert(blk.end(), b.begin(), b.begin() + static_cast<std::ptrdiff_t>(n));
   }
   for (int i = 0; i < 2000; ++i)
@@ -848,7 +895,10 @@ TEST_CASE("h2 client: responses are validated (8.3.2, 8.1.1, 8.6)") {
       {"101", {{":status", "101"}}, true, false},
       {"a request pseudo field", {{":status", "200"}, {":path", "/"}}, true, false},
       {"1xx with END_STREAM", {{":status", "103"}}, true, false},
-      {"Content-Length with no content", {{":status", "200"}, {"content-length", "3"}}, true, false},
+      {"Content-Length with no content",
+       {{":status", "200"}, {"content-length", "3"}},
+       true,
+       false},
       {"204 with Content-Length", {{":status", "204"}, {"content-length", "3"}}, true, true},
   };
   for (const auto& x : rows) {
@@ -900,8 +950,8 @@ TEST_CASE("h2 client: responses are validated (8.3.2, 8.1.1, 8.6)") {
     sp.frame_of(0x5, flags::end_headers, 1, bytes({0, 0, 0, 2, 0x82}));
     bool fatal = false;
     for (const auto& e : cl.feed(sp.bytes))
-      fatal = fatal || (e.kind == event_kind::connection_error &&
-                        e.code == error_code::protocol_error);
+      fatal =
+          fatal || (e.kind == event_kind::connection_error && e.code == error_code::protocol_error);
     CHECK(fatal);
   }
 }
@@ -932,11 +982,16 @@ TEST_CASE("h2 headers: what we send is validated as what we receive (8.2.1, 8.2.
   r.s.feed(r.p);
   std::vector<std::byte> b(4096);
   const field st[] = {{":status", "200"}};
-  const std::vector<std::vector<field>> bad = {
-      {{"Upgrade", "h2c"}},          {{"Connection", "close"}}, {{"keep-alive", "1"}},
-      {{"Transfer-Encoding", "x"}}, {{"proxy-connection", "a"}}, {{"TE", "gzip"}},
-      {{"x", " lead"}},             {{"x", "trail\t"}},        {{"x", "a\nb"}},
-      {{"bad name", "x"}}};
+  const std::vector<std::vector<field>> bad = {{{"Upgrade", "h2c"}},
+                                               {{"Connection", "close"}},
+                                               {{"keep-alive", "1"}},
+                                               {{"Transfer-Encoding", "x"}},
+                                               {{"proxy-connection", "a"}},
+                                               {{"TE", "gzip"}},
+                                               {{"x", " lead"}},
+                                               {{"x", "trail\t"}},
+                                               {{"x", "a\nb"}},
+                                               {{"bad name", "x"}}};
   for (const auto& f : bad)
     CHECK(r.s.c.write_headers(1, {st, {}, f}, true, b).error() == send_error::invalid_field);
   const field ok[] = {{"X-Mixed-Case", "inner space ok"}};
@@ -1021,7 +1076,9 @@ TEST_CASE("h2 priority: incremental streams take turns; non-incremental go in ID
   ready r;
   for (std::uint32_t id : {1u, 3u, 5u})
     r.p.headers(id,
-                {{":method", "GET"}, {":scheme", "http"}, {":path", "/"},
+                {{":method", "GET"},
+                 {":scheme", "http"},
+                 {":path", "/"},
                  {"priority", id == 5 ? "u=3" : "u=3, i"}},
                 true);
   r.s.feed(r.p);

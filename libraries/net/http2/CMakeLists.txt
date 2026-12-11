@@ -12,6 +12,8 @@ if(TARGET http2_hpack_test)
     set(corpus "$ENV{HOME}/.local/opt/hpack-test-case")
   endif()
   target_compile_definitions(http2_hpack_test PRIVATE VTR_HPACK_CORPUS="${corpus}")
+  # The whole corpus is 69 MB of JSON: about a minute in a debug build, more under ASan.
+  set_tests_properties(http2_hpack_test PROPERTIES TIMEOUT 600)
 endif()
 vtr_test(NAME http2_connection_test SOURCES tests/connection_test.cpp DEPS http2)
 vtr_test(NAME http2_priority_test SOURCES tests/priority_test.cpp DEPS http2)

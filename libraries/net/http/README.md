@@ -1,7 +1,7 @@
 # http
 
-Status: preview (0.4.0). HTTP/1.1 server and client; HTTP/2 and HTTP/3 in
-Phase 11.
+Status: preview (0.4.0). HTTP/1.1 server and client; HTTP/2 is the `http2`
+library (decision 0048), which reuses this one's handler types; HTTP/3 in Phase 11.
 
 HTTP client and server, intended to stand on its own on conventional operating systems. The
 library depends only on `core`, `coro`, `time`, `buffer`, `pools` and the `async-io`

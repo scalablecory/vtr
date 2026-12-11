@@ -59,6 +59,8 @@ the same commit that adds the reproducer to the corpus, and the row says so.
 | `netstack_input6_fuzz` | 2026-12-10 | 1200 | 3,959,023 | 2261 / 12120 | 1879 | clean (new target; 4 in parallel) |
 | `dhcp6_message_fuzz` | 2026-12-10 | 600 | 117,237,278 | 119 / 410 | 237 | clean (new target; 4 in parallel) |
 | `virtio_used_ring_fuzz` | 2026-12-11 | 600 | 15,742 | 546 / 2944 | 345 | clean (with mergeable receive buffers, indirect descriptors and every feature combination; 2 in parallel on a loaded machine) |
+| `http2_connection_fuzz` | 2026-12-11 | 300 | 1,707,317 | 968 / 3473 | 767 | clean (new target; 2 in parallel on a loaded machine) |
+| `http2_hpack_fuzz` | 2026-12-11 | 300 | 834,897 | 226 / 1570 | 450 | clean (new target; 2 in parallel on a loaded machine) |
 
 The ACPI and PCI targets ran later the same day, two at a time; their hand-written seeds
 were replaced by the merged corpus. Writing those targets found two bugs before any

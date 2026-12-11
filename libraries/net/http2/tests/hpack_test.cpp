@@ -169,8 +169,7 @@ TEST_CASE("hpack integers: RFC 7541 C.1 examples, limits and truncation") {
   v = hpack::decode_integer({b, 6}, 7);
   REQUIRE(v.has_value());
   CHECK_EQ(v->value, 0xffffffffu);
-  CHECK(hpack::decode_integer(unhex("7f81ffffff0f"), 7).error() ==
-        hpack::error::integer_overflow);
+  CHECK(hpack::decode_integer(unhex("7f81ffffff0f"), 7).error() == hpack::error::integer_overflow);
   // Six continuation octets, even of zeros, are refused.
   CHECK(hpack::decode_integer(unhex("7f808080808000"), 7).error() ==
         hpack::error::integer_overflow);
@@ -214,7 +213,7 @@ TEST_CASE("hpack Huffman: every symbol both ways, and the padding and EOS errors
   // 8 bits of padding, padding that is not ones, EOS inside.
   CHECK(hpack::huffman_decode(unhex("ff"), o).error() == hpack::error::huffman);
   CHECK(hpack::huffman_decode(unhex("1fff"), o).error() == hpack::error::huffman); // 'a' + 11 ones
-  CHECK(hpack::huffman_decode(unhex("00"), o).error() == hpack::error::huffman); // '0' + 000
+  CHECK(hpack::huffman_decode(unhex("00"), o).error() == hpack::error::huffman);   // '0' + 000
   CHECK(hpack::huffman_decode(unhex("fffffffc"), o).error() == hpack::error::huffman);
   CHECK(hpack::huffman_decode(unhex("ffffffff"), o).error() == hpack::error::huffman);
   // '0' (00000) then 111 of padding.
@@ -334,8 +333,7 @@ TEST_CASE("hpack decoder: a new entry may name the entry its insertion evicts (4
   auto r = d.run(unhex("400a637573746f6d2d6b65790d637573746f6d2d686561646572"
                        "7e0178"));
   REQUIRE(r.has_value());
-  CHECK(d.list(*r) ==
-        (std::vector<std::string>{"custom-key: custom-header", "custom-key: x"}));
+  CHECK(d.list(*r) == (std::vector<std::string>{"custom-key: custom-header", "custom-key: x"}));
   CHECK_EQ(d.tab.t.count(), 1u);
   CHECK_EQ(d.tab.t.get(0).name, std::string_view("custom-key"));
 }
@@ -348,7 +346,7 @@ TEST_CASE("hpack decoder: size updates only first, within the limit, and when re
   {
     dec<4096> d(4096);
     CHECK(d.run(unhex("3fe21f")).error() == hpack::error::size_update); // 4097 > 4096
-    auto r = d.run(unhex("3fe11f82"));                                    // 4096
+    auto r = d.run(unhex("3fe11f82"));                                  // 4096
     REQUIRE(r.has_value());
     CHECK_EQ(r->count, 1u);
   }
@@ -359,7 +357,7 @@ TEST_CASE("hpack decoder: size updates only first, within the limit, and when re
     CHECK(d.run(unhex("82")).error() == hpack::error::size_update);
     CHECK(d.run(unhex("")).error() == hpack::error::size_update);
     CHECK(d.run(unhex("3f4682")).error() == hpack::error::size_update); // 31 + 70 = 101 > 100
-    auto r = d.run(unhex("3f0682"));                                      // 31 + 6 = 37
+    auto r = d.run(unhex("3f0682"));                                    // 31 + 6 = 37
     REQUIRE(r.has_value());
     CHECK_EQ(d.tab.t.max_size(), 37u);
     r = d.run(unhex("82")); // no longer required
@@ -389,8 +387,8 @@ TEST_CASE("hpack decoder: size updates only first, within the limit, and when re
 
 TEST_CASE("hpack decoder: bad indices, truncation and Huffman errors are errors") {
   dec<4096> d;
-  CHECK(d.run(unhex("80")).error() == hpack::error::bad_index);   // index 0
-  CHECK(d.run(unhex("be")).error() == hpack::error::bad_index);   // 62, empty table
+  CHECK(d.run(unhex("80")).error() == hpack::error::bad_index);     // index 0
+  CHECK(d.run(unhex("be")).error() == hpack::error::bad_index);     // 62, empty table
   CHECK(d.run(unhex("7e0178")).error() == hpack::error::bad_index); // name 62
   CHECK(d.run(unhex("400a6375")).error() == hpack::error::truncated);
   CHECK(d.run(unhex("0082")).error() == hpack::error::truncated); // value missing
@@ -449,11 +447,13 @@ struct json {
   double num = 0;
   std::string str;
   std::vector<json> items;
-  std::vector<std::pair<std::string, json>> members;
+  // An object's keys and values (a pair of an incomplete type would not compile).
+  std::vector<std::string> keys;
+  std::vector<json> values;
   const json* get(std::string_view k) const {
-    for (auto& m : members)
-      if (m.first == k)
-        return &m.second;
+    for (std::size_t i = 0; i < keys.size(); ++i)
+      if (keys[i] == k)
+        return &values[i];
     return nullptr;
   }
 };
@@ -493,8 +493,12 @@ struct json_parser {
             out += static_cast<char>(0x80 | (v & 0x3f));
           }
         } else {
-          out += c == 'n' ? '\n' : c == 't' ? '\t' : c == 'r' ? '\r' : c == 'b' ? '\b'
-                 : c == 'f' ? '\f' : c;
+          out += c == 'n'   ? '\n'
+                 : c == 't' ? '\t'
+                 : c == 'r' ? '\r'
+                 : c == 'b' ? '\b'
+                 : c == 'f' ? '\f'
+                            : c;
         }
       } else {
         out += s[i++];
@@ -515,7 +519,8 @@ struct json_parser {
         std::string k = str();
         ws();
         ++i; // :
-        j.members.emplace_back(std::move(k), value());
+        j.keys.push_back(std::move(k));
+        j.values.push_back(value());
         ws();
         if (at() == ',')
           ++i;
@@ -588,7 +593,7 @@ void run_story(const std::filesystem::path& p, corpus_counts& n, bool decode) {
   for (const json& c : cases->items) {
     std::vector<std::pair<std::string, std::string>> want;
     for (const json& h : c.get("headers")->items)
-      want.emplace_back(h.members[0].first, h.members[0].second.str);
+      want.emplace_back(h.keys[0], h.values[0].str);
     if (const json* ts = c.get("header_table_size"); ts && ts->kind == json::number) {
       // Acknowledged just before this case: the encoder must announce it.
       d.d.set_settings_max(static_cast<std::uint32_t>(ts->num));
