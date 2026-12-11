@@ -5,6 +5,12 @@ Observed: 2026-12-10, repository baseline 1d40f19, on branch
 an accepted architecture decision or an implementation claim. Component names
 are provisional. See the [living plan](../../plan/adhoc/smartvektor-patents.md).
 
+Follow-up, 2026-12-10: the owner requested reusable connectable streaming filters,
+with this EQ as the first consumer. The [streaming design](../../design/streaming-filters.md)
+and decision [0044](../../design/decisions/0044-connectable-streaming-filters.md)
+extract a generic `stream-filter` component below the audio adapter. This updates
+the initial eight-component study to nine proposed components.
+
 ## Start with the algorithm
 
 The [patent reading](digizoid-smartvektor.md) identifies frequency-selective input
@@ -80,13 +86,14 @@ smartvektor                              NEW, media: contour policy and presets
 |   |   `-- fmath                        EXISTING
 |   |-- audio                            NEW, media: nonowning sample/frame views
 |   `-- workspace                        NEW, core: checked layout and binding
-|-- audio-process                        NEW, media: serial composition contract
+|-- audio-process                        NEW, media: audio-domain adaptation
 |   |-- audio                            SAME component
-|   `-- workspace                        SAME component
+|   `-- stream-filter                    NEW, core: generic protocol + serial runner
+|       `-- workspace                    SAME component
 `-- audio-control                        SAME component
 ```
 
-These are eight proposed new shippable components, counting SmartVektor itself.
+These are nine proposed new shippable components, counting SmartVektor itself.
 Each has a real independent consumer/use case below. Related operations belong
 inside their component: do not create a package for every multiply, ramp shape,
 filter type or descriptor field. Generic math additions belong in `fmath` (or
@@ -194,13 +201,11 @@ contract must state accepted magnitudes and behavior for NaN/infinity.
 This is independently usable by future audio sources, sinks, mixers and processors.
 Use `std::span` and checked dimensions rather than duplicating `buffer` ownership.
 
-### 7. `audio-process`: processing and serial-composition contract
+### 7. `audio-process`: audio adaptation of the streaming contract
 
-Owns the common query/bind/process/advance/reset/drain protocol, consumption and
-production counts, window requirements and composition of storage/latency needs.
-Useful for processors outside EQ. Begin with typed serial chains; runtime stage
-counts can be caller-backed spans of selected stage types. Do not require a heap
-graph, universal variant of every effect or dynamic dispatch per sample.
+Owns frame/format/rate/time/control semantics for audio stages using the generic
+protocol. It adapts requirements and latency through audio rate/time mappings.
+It depends on `audio` and `stream-filter`; it does not own a second chain scheduler.
 
 Arbitrary control counts and strict pay-for-use are compatible: the composition
 selects stage capabilities; configuration supplies the number of those stages.
@@ -213,6 +218,20 @@ is an optimization, not a correctness requirement. IIR response can have an
 infinite mathematical tail; define an explicit finite drain bound or stopping
 tolerance rather than claiming exact completion after a fixed number of frames.
 Never allow the stream protocol to duplicate/drop input when a window advances.
+
+### 7a. `stream-filter`: generic connectable streaming transformations
+
+Owns the reusable query/prepare/bind/step/reset/drain protocol, consumed/produced
+counts, input/output backpressure, bounded serial scheduling and caller-backed
+edge/state/workspace planning. Generic over logical-item views, with no audio,
+DSP math, allocator, OS, executor or coroutine dependency. Reusable for non-audio
+transformations; the first real consumer is the EQ, not a synthetic-only demo.
+
+The [detailed design](../../design/streaming-filters.md) specifies final-input
+markers, short windows, tails, partial failure counts, finite liveness bounds,
+in-place capability rules, rate-changing stages, event timing and the proposed
+extension boundaries for runtime dispatch and split/join. This is a generic
+processing contract, not an I/O abstraction replacing `async-io` ownership rules.
 
 ### 8. `workspace`: generic checked storage layout, without allocation
 
@@ -258,7 +277,8 @@ First establish an executable offline reference and a candidate contour mapping,
 then build bottom-up. Proposed order:
 
 1. `workspace` and `audio`, specifying their contracts with small independent examples.
-2. `signal-filter` and `audio-control`; reuse existing `fmath` first.
+2. `stream-filter` contracts and bounded serial runner; numerical `signal-filter`
+   and `audio-control` can then proceed independently, reusing existing `fmath`.
 3. `filter-design`, including high-precision coefficient/response references.
 4. `audio-process` and `parametric-eq`, with moving-window and reconfiguration tests.
 5. `smartvektor`, comparing its presets with the reference and listening target.
@@ -302,4 +322,5 @@ CMake project, package/export, version, public API, README, CHANGELOG, standalon
 example, tests and benchmark; registry/dependency/footprint gates; hosted sanitizers
 and freestanding checks; mutation evidence and independent adversarial review
 before an implementation claim. Sources inform a from-scratch implementation.
-No source code, registry entry or architecture decision was created by this study.
+No source code or registry entry was created by this study. Follow-up decision
+0044 records the streaming-framework design; no runtime behavior is implemented.

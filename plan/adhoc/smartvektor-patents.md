@@ -65,6 +65,12 @@ On noise and character:
 > only the desired noise surviving. the noise we want to survive is whatever
 > is making it sound "more analogy" to use my characterization.
 
+On connectable streaming filters:
+
+> i'm interested in developing a sort of 'connectable streaming filters' concept
+> into the library. a bit like sox? but in code. this should be the first component
+> that does that. design for it as best you can.
+
 ## Scope
 
 Develop the design incrementally in this document, starting from the patent
@@ -72,8 +78,9 @@ research and the owner's listening experience. The sound target is the original
 ZO's visceral texture with reduced unwanted noise. Cleaner measurements alone
 do not establish success against that target.
 
-The current deliverables are the living plan and researched recursive component
-breakdown, not a DSP implementation or a new library. Potential implementation
+The current deliverables are the living plan, researched recursive component
+breakdown and a connectable streaming-filter design, not a DSP implementation or
+a new library. Potential implementation
 work is listed below without claiming it is authorized or complete. Keep owner
 requirements separate from assistant proposals and unverified explanations of
 the sound.
@@ -118,6 +125,9 @@ decisions; implementation gates apply when implementation begins.
 - Processing is incremental and must not require the entire stream, including
   any whole-track preprocessing pass. A processor must report its required
   input window/context and permit that window to advance along the stream.
+- Develop reusable connectable streaming filters, similar in purpose to SoX
+  effects chains but composed in code. This EQ/ZO-inspired enhancement is the
+  first real consumer; generic streaming infrastructure must ship independently.
 - Support the full requested sample-rate interval, rather than only a fixed
   list of common rates: 10,000-192,000 sample frames per second, inclusive.
 - The processor performs no dynamic allocation, including during requirements
@@ -158,12 +168,20 @@ component values prevent treating an arbitrary reconstruction as an exact ZO clo
 ## Design candidates, not yet accepted
 
 The [recursive component study](../../research/projects/smartvektor-components.md)
-traces the algorithm to existing math and proposed reusable libraries. Its initial
-proposal is eight new components: `smartvektor`, `parametric-eq`, `filter-design`,
-`signal-filter`, `audio-control`, `audio`, `audio-process` and `workspace`. Reuse
+traces the algorithm to existing math and proposed reusable libraries. The current
+proposal is nine new components: `smartvektor`, `parametric-eq`, `filter-design`,
+`signal-filter`, `audio-control`, `audio`, `audio-process`, `stream-filter` and
+`workspace`. Reuse
 `fmath`/`wide`; use `linalg` if a circuit/state-space reference needs it. Conditional
 branches cover nonlinear processing, dynamics, resampling/FIR, delay and additional
-linear-system/polynomial math. No component API or topology is selected yet.
+linear-system/polynomial math. API spellings and implementation choices remain
+unsettled. The [streaming-filter design](../../design/streaming-filters.md) and
+decision [0044](../../design/decisions/0044-connectable-streaming-filters.md) propose
+a typed synchronous core, bounded serial runner and separate audio adapter.
+
+`stream-filter` owns the generic progress/window protocol and serial scheduling;
+`audio-process` supplies audio formats, frame/time semantics and controls without
+duplicating that scheduler. Stateful DSP kernels remain separate from both.
 
 The patent circuit reference and an independently tunable parametric EQ are not
 assumed equivalent. Derive the interacting closed-loop circuit before discretizing
@@ -288,6 +306,13 @@ mechanisms must follow the identified artifacts and the owner's sound target.
       primitives. Evidence: `research/projects/smartvektor-components.md` records
       the proposed tree, boundaries, inspected APIs, primary sources and build order.
       This completes a documentation study only; no DSP behavior is implemented.
+- [x] Design connectable streaming filters and document alternatives/costs.
+      Evidence: `design/streaming-filters.md`, decision 0044 and source comparisons.
+      Documentation only; no API has been compiled and no runtime claim is made.
+- [ ] Implement and independently validate the generic streaming contract and
+      bounded serial runner if implementation is requested. The design lists
+      storage, partial-progress, backpressure, EOF/tail, count-changing and
+      nonconforming-stage tests; all runtime behavior remains untested.
 - [ ] Resolve the control model: global versus per-stage strength, extensible
       parameters versus bands, and strength endpoints. Evidence: concrete example
       configurations reviewed with the owner; no implementation yet.
@@ -339,7 +364,9 @@ mechanisms must follow the identified artifacts and the owner's sound target.
 
 ## Decisions
 
-No numbered architecture decision has been written. Continuous normalized strength,
+Decision [0044](../../design/decisions/0044-connectable-streaming-filters.md) records
+the proposed streaming-filter architecture and its alternatives/costs.
+Continuous normalized strength,
 extensible parametric controls, float32 audio samples and incremental processing
 with explicit moving-window requirements are owner requirements. No dynamic
 allocation and queried storage requirements with caller-provided backing memory
@@ -406,3 +433,8 @@ Design topics to resolve incrementally; none blocks creation of this plan:
   cause isolation, explicit acceptance limits and character-preserving regression
   validation required work. No random-noise, saturation or resonance mechanism is
   assumed to explain the preference without evidence.
+- 2026-12-10: Owner requested connectable streaming filters, like SoX in code, with
+  this EQ as the first consumer. Researched flow/drain, backpressure, format/size
+  negotiation and EOF behavior in SoX, GStreamer and FFmpeg. Added the generic
+  `stream-filter` component proposal, detailed design and decision 0044, keeping
+  audio adaptation, kernels and I/O ownership separate. No runtime implementation.

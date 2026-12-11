@@ -86,5 +86,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0075](0075-tls-quic-mode.md) | The TLS state machines in QUIC mode (`with_quic`), and QUIC's TLS adapter | proposed |
 | [0080](0080-sd-cards-and-sdhci.md) | SD cards: a portable card driver over a host-controller concept, the SDHCI first | proposed |
 | [0081](0081-lan95xx-usb-ethernet.md) | The LAN95xx USB Ethernet driver: a vendor-protocol packet device in `hal/`, one frame per transfer | proposed |
+| [0044](0044-connectable-streaming-filters.md) | Connectable streaming filters with caller-owned storage | proposed |
 
 Records are added to this index as they land.
