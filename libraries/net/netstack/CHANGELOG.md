@@ -14,6 +14,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   ICMPv6 port unreachable and parameter problem, rate limited with the IPv4 errors.
 - TCP over IPv6: `stack::tcp6_listen` (dual-stack `tcp6_listener`), `stack::tcp6_connect`
   and `tcp6_stream`; resets for segments with no connection. No SYN cookies over IPv6 yet.
+- IPv6 compliance rows (RFC 8200, 4443, 4861, 4862): `stack_config::ipv6_dad_transmits`,
+  `stack::ipv6_nd_times`, `v6::stats::address_unreachable`; the resolution queue holds a
+  frame per neighbor entry; solicited-node reports wait DAD's random delay.
 - ICMPv6 errors received: Packet Too Big and IPv6 path MTU discovery (RFC 8201, ageing,
   RFC 5927 validation for TCP), hard and soft errors to TCP, `udp6_socket::take_error`
   (`udp6_error`), `stack::ipv6_path_mtu`.

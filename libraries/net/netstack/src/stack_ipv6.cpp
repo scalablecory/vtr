@@ -257,12 +257,16 @@ bool stack::v6_add_address(const io::ipv6_address& a, std::uint8_t prefix_length
     s.autoconfigured = autoconf;
     s.preferred_until = preferred_until;
     s.valid_until = valid_until;
-    s.dad_left = v6::dup_addr_detect_transmits;
-    // Join all-nodes and the solicited-node group before the first solicitation (5.4.2).
-    v6_join(io::ipv6_address::solicited_node(a));
-    s.dad_at = delay_first ? now + time::milliseconds(static_cast<std::int64_t>(
-                                       rng_.below(1000))) // MAX_RTR_SOLICITATION_DELAY
-                           : now;
+    s.dad_left = cfg_.ipv6_dad_transmits;
+    // Without detection (no transmissions) the address is usable at the next step. With a
+    // delay (the interface's first message, or an address from a multicast advertisement:
+    // 5.4.2), joining the solicited-node group waits for it too: its report goes just
+    // before the first solicitation (v6_service sends reports first).
+    s.dad_at = delay_first && s.dad_left > 0
+                   ? now + time::milliseconds(static_cast<std::int64_t>(
+                               rng_.below(1000))) // MAX_RTR_SOLICITATION_DELAY
+                   : now;
+    v6_join(io::ipv6_address::solicited_node(a), s.dad_at);
     note_deadline(s.dad_at);
     return true;
   }
@@ -275,7 +279,7 @@ void stack::v6_remove_address(v6::address_slot& a) noexcept {
 }
 
 // --- groups (MLDv2) ---------------------------------------------------------------------------
-void stack::v6_join(const io::ipv6_address& g) noexcept {
+void stack::v6_join(const io::ipv6_address& g, time::instant report_at) noexcept {
   auto v = v6v();
   for (auto& e : v.groups)
     if (e.refs != 0 && e.group == g) {
@@ -290,7 +294,7 @@ void stack::v6_join(const io::ipv6_address& g) noexcept {
       e.refs = 1;
       if (reportable(g)) { // unsolicited state-change reports (RFC 3810 6.1)
         e.reports_left = v6::mld_robustness;
-        e.report_at = clock_.now();
+        e.report_at = report_at == time::instant::max() ? clock_.now() : report_at;
         note_deadline(e.report_at);
       }
       return;
@@ -1062,9 +1066,10 @@ void stack::on_ra(const ip::v6::header& h, std::span<const std::byte> msg) noexc
     if (!existing) {
       if (pi.valid_lifetime == 0)
         continue;
+      // From a multicast advertisement, the detection waits a random delay (5.4.2).
       if (!v6_add_address(v6_interface_id(pi.prefix, 0), 64, true,
                           lifetime(now, pi.preferred_lifetime), lifetime(now, pi.valid_lifetime),
-                          false))
+                          h.destination.is_multicast()))
         ++s.st.prefixes_ignored;
       continue;
     }
@@ -1405,6 +1410,9 @@ time::instant stack::v6_deadline() noexcept {
 void stack::v6_service(time::instant now) noexcept {
   auto v = v6v();
   auto& s = *v.s;
+  // Reports due first: a solicited-node group's join goes before its address's first
+  // solicitation (RFC 4862 5.4.2). Changes made below are reported at the end.
+  v6_send_reports(now);
   // Addresses: DAD steps, then lifetimes.
   for (auto& a : v.addresses) {
     if (a.state == v6::address_state::unused || a.state == v6::address_state::duplicate)

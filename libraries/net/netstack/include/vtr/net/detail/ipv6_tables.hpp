@@ -128,7 +128,6 @@ inline constexpr std::uint32_t reachable_time_ms = 30000, retrans_timer_ms = 100
 // ReachableTime is drawn again this often even when its base does not change (6.3.2:
 // "at least every few hours").
 inline constexpr time::duration reachable_redraw = time::seconds(2 * 3600);
-inline constexpr unsigned dup_addr_detect_transmits = 1;
 inline constexpr unsigned mld_robustness = 2;
 inline constexpr time::duration mld_unsolicited_interval = time::seconds(1);
 inline constexpr time::duration mld_v1_querier_timeout = time::seconds(260);

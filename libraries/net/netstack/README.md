@@ -52,13 +52,17 @@ live in the `sized_stack` (`detail/ipv6_tables.hpp`) and its code is reached onl
 hooks, so a stack without it has neither (`netstack_udp_only` forbids the IPv6 symbols in
 the IPv4-only example). Once a device is attached, the stack forms a link-local address
 from an RFC 7217 identifier (SipHash under a subkey of `stack_config::secret` over the
-prefix and MAC: stable, not the EUI-64), checks it with DAD (RFC 4862 5.4: one
-solicitation after a random delay; an advertisement, or another node's DAD, makes it a
-duplicate), and solicits routers (three at most). Router advertisements set the hop limit,
+prefix and MAC: stable, not the EUI-64), checks it with DAD (RFC 4862 5.4:
+`stack_config::ipv6_dad_transmits` solicitations, one by default, 0 for none, after a
+random delay that the solicited-node group's report shares; an advertisement, or another
+node's DAD, makes it a duplicate), and solicits routers (three at most, one at least).
+Router advertisements set the hop limit,
 the link MTU, ReachableTime and RetransTimer, the default routers and on-link prefixes,
 and form an address for each autonomous /64 (SLAAC, with RFC 4862 5.5.3 (e)'s two-hour
 rule; addresses deprecate and expire with their lifetimes). Neighbor discovery follows
-RFC 4861 7: resolution parks up to four frames, then three multicast solicitations;
+RFC 4861 7: resolution parks a frame per neighbor entry (the newest of a neighbor replacing
+its oldest), then three multicast solicitations, and a failure reports address
+unreachable to each parked packet's sender; routers not known reachable take turns;
 reachability runs reachable, stale, delay (5 s), probe (three unicast solicitations);
 the override flag guards a known address; redirects from the current first hop apply.
 The stack defends its addresses, answers solicitations and echo requests (to its

@@ -76,6 +76,10 @@ struct stack_config {
   // returns a valid cookie (within two minutes) takes a slot then. Off: eviction alone
   // (decision 0022).
   bool syn_cookies = true;
+  // Neighbor solicitations duplicate address detection sends for each IPv6 address
+  // (DupAddrDetectTransmits, RFC 4862 5.1); 0 turns detection off: an address is usable as
+  // soon as it is added.
+  std::uint8_t ipv6_dad_transmits = 1;
 };
 
 struct stack_stats {
@@ -1238,7 +1242,8 @@ private:
   // The first hop for `dst`: itself on the link, a router, or any() for none.
   io::ipv6_address v6_next_hop(const io::ipv6_address& dst) noexcept;
   void v6_router_failed(const io::ipv6_address& ip) noexcept; // round robin moves past it
-  void v6_join(const io::ipv6_address& g) noexcept;
+  // `report_at`: when the first unsolicited report goes (max: now).
+  void v6_join(const io::ipv6_address& g, time::instant report_at = time::instant::max()) noexcept;
   void v6_leave(const io::ipv6_address& g) noexcept;
   void v6_send_reports(time::instant now) noexcept;
   void v6_report(std::span<const io::ipv6_address> groups, std::uint8_t record_type) noexcept;
