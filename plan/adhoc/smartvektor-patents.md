@@ -81,6 +81,14 @@ Treat design completeness as unproven until the reference, identification and
 acceptance contracts below have evidence. Do not substitute a useful generic EQ
 or streaming framework for the software-ZO sound target.
 
+Owner direction after the reference-evidence audit:
+
+> i want you to test as best you can without those things.
+
+Continue software-only numerical and contract testing without requiring hardware,
+captures or owner listening data. Keep those uncertainties separate from what
+model/reference tests can verify; they are not a reason to stop this testing.
+
 ## Scope
 
 Develop the design incrementally in this document, starting from the patent
@@ -90,7 +98,9 @@ do not establish success against that target.
 
 The current deliverables are the living plan, researched recursive component
 breakdown and a connectable streaming-filter design, not a DSP implementation or
-a new library. Potential implementation
+a new library. The owner's subsequent testing direction also authorizes test-only
+time-domain/caller-storage models and reference experiments, without treating
+their private helpers as deployed math/audio primitives. Potential implementation
 work is listed below without claiming it is authorized or complete. Keep owner
 requirements separate from assistant proposals and unverified explanations of
 the sound.
@@ -448,6 +458,10 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
 
 ## Work items
 
+- [ ] Complete the software-only time-domain/reference and native contract-model
+      experiments requested by the owner. Current model passes GCC/ASan but needs
+      AM-01 allocation positive-control and AM-02 empty-window evidence corrections;
+      see `plan/reviews/2026-12-11-audio-model.md`. No shipping-library claim.
 - [x] Research the algorithm's recursive component dependencies and existing repo
       primitives. Evidence: `research/projects/smartvektor-components.md` records
       the proposed tree, boundaries, inspected APIs, primary sources and build order.
@@ -672,3 +686,9 @@ current research/design scope; they are not claimed complete by documentation.
   specification, with no new material contradiction. Audited goal completion:
   the original-unit/calibrated-reference and owner-character evidence gap still
   prevents verifying the full requested software-ZO plan; availability is pending.
+- 2026-12-11: Owner directed best-available testing without original hardware/data.
+  Added test-only time-domain/SOS comparisons and a native caller-storage/streaming
+  model. Fresh review committed AM-01/AM-02 before fixes: Clang optimizes away part
+  of an allocation positive control; Python's empty-call assertion invokes no API.
+  No model DSP defect was confirmed. Continue software verification independently
+  of the remaining hardware/character uncertainty.
