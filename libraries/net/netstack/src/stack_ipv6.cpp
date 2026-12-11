@@ -59,6 +59,12 @@ std::span<const v6::router> stack::ipv6_routers() noexcept {
 }
 const v6::stats* stack::ipv6_stats() noexcept { return hooks_->v6_tables ? &v6v().s->st : nullptr; }
 std::uint8_t stack::ipv6_hop_limit() noexcept { return hooks_->v6_tables ? v6v().s->hop_limit : 0; }
+stack::nd_times stack::ipv6_nd_times() noexcept {
+  if (!hooks_->v6_tables)
+    return {};
+  const auto& s = *v6v().s;
+  return {s.base_reachable_ms, s.reachable_ms, s.retrans_ms};
+}
 std::uint16_t stack::ipv6_link_mtu() noexcept {
   if (!hooks_->v6_tables)
     return 0;
@@ -200,6 +206,8 @@ void stack::v6_randomize_reachable() noexcept {
   auto& s = *v6v().s;
   s.reachable_ms =
       s.base_reachable_ms / 2 + static_cast<std::uint32_t>(rng_.below(s.base_reachable_ms + 1));
+  s.reachable_until = clock_.now() + v6::reachable_redraw;
+  note_deadline(s.reachable_until);
 }
 
 io::ipv6_address stack::v6_interface_id(const io::ipv6_address& prefix,
@@ -711,7 +719,19 @@ void stack::v6_flush_pending(const io::ipv6_address& ip, const io::mac_address* 
       continue;
     vtr::lease f = std::move(p.frame);
     if (!mac) {
+      // RFC 4861 7.2.2: each packet that waited draws Destination Unreachable code 3; the
+      // packets are ours, so the error goes to their upper layer as a received one would.
       ++v6v().s->st.pending_dropped;
+      ++v6v().s->st.address_unreachable;
+      const auto pkt = f.bytes().subspan(ethernet::header_size);
+      std::array<std::byte, icmp6::header_size + 128> msg{};
+      msg[0] = std::byte{icmp6::type::dest_unreachable};
+      msg[1] = std::byte{icmp6::unreachable::address};
+      const std::size_t quote = std::min(pkt.size(), msg.size() - icmp6::header_size);
+      std::memcpy(msg.data() + icmp6::header_size, pkt.data(), quote);
+      const auto m = std::span<const std::byte>(msg).first(icmp6::header_size + quote);
+      if (auto e = icmp6::parse_error(m, ip::v6::read_address(pkt.data() + 8)))
+        on_icmp6_error(*e);
       continue;
     }
     auto b = f.bytes();
@@ -724,13 +744,65 @@ void stack::v6_flush_pending(const io::ipv6_address& ip, const io::mac_address* 
 void stack::send_ns(const io::ipv6_address& target, const io::ipv6_address& dst,
                     bool dad) noexcept {
   auto v = v6v();
-  const io::ipv6_address src = dad ? io::ipv6_address{} : ipv6_source_for(target);
+  const io::ipv6_address src = dad ? io::ipv6_address{} : v6_solicit_source(target);
   if (!dad && src.is_any())
     return; // no address to solicit from yet
   std::byte m[32]{};
   const std::size_t n = nd::write_ns(m, target, dad ? nullptr : &cfg_.mac);
   ++v.s->st.neighbor_solicitations_sent;
   (void)send_icmp6(std::span(m, n), src, dst, 255);
+}
+
+// A queue slot for a frame waiting on `hop` (RFC 4861 7.2.2): a free one; else the oldest
+// frame of `hop` itself gives way (the newest replaces the oldest); else the oldest frame of
+// the neighbor holding the most, if it holds more than one, so each neighbor resolving keeps
+// at least one. Null when every frame belongs to a different neighbor, one each.
+v6::pending_frame* stack::v6_pending_slot(const io::ipv6_address& hop) noexcept {
+  auto v = v6v();
+  v6::pending_frame* oldest_own = nullptr;
+  for (auto& p : v.pending) {
+    if (p.frame.empty())
+      return &p;
+    if (p.next_hop == hop && (!oldest_own || p.seq - oldest_own->seq > 0x80000000u))
+      oldest_own = &p;
+  }
+  v6::pending_frame* victim = oldest_own;
+  if (!victim) {
+    std::size_t most = 1;
+    for (auto& p : v.pending) {
+      std::size_t n = 0;
+      v6::pending_frame* oldest = nullptr;
+      for (auto& q : v.pending)
+        if (q.next_hop == p.next_hop) {
+          ++n;
+          if (!oldest || q.seq - oldest->seq > 0x80000000u)
+            oldest = &q;
+        }
+      if (n > most) {
+        most = n;
+        victim = oldest;
+      }
+    }
+  }
+  if (victim) {
+    victim->frame.reset();
+    ++v.s->st.pending_dropped;
+  }
+  return victim;
+}
+
+io::ipv6_address stack::v6_solicit_source(const io::ipv6_address& hop) noexcept {
+  for (const auto& p : v6v().pending) {
+    if (p.frame.empty() || p.next_hop != hop)
+      continue;
+    const auto b = p.frame.bytes();
+    if (b.size() < ethernet::header_size + ip::v6::header_size)
+      continue;
+    const io::ipv6_address src = ip::v6::read_address(b.data() + ethernet::header_size + 8);
+    if (const v6::address_slot* a = v6_find_address(src); a && a->usable())
+      return src;
+  }
+  return ipv6_source_for(hop);
 }
 
 void stack::send_rs() noexcept {
@@ -875,8 +947,14 @@ void stack::on_ra(const ip::v6::header& h, std::span<const std::byte> msg) noexc
   ++v.s->st.router_advertisements;
   const time::instant now = clock_.now();
   auto& s = *v.s;
-  s.rs_at = time::instant::max(); // solicitation answered (RFC 4861 6.3.7)
-  s.rs_left = 0;
+  // RFC 4861 6.3.7: once a solicitation went and an advertisement came, no more. One not
+  // yet sent still goes, alone.
+  if (s.rs_left == v6::max_rtr_solicitations && s.rs_at != time::instant::max()) {
+    s.rs_left = 1;
+  } else if (s.rs_left < v6::max_rtr_solicitations) {
+    s.rs_at = time::instant::max();
+    s.rs_left = 0;
+  }
   const bool flags_changed = !s.ra_seen || s.ra_managed != ra->managed || s.ra_other != ra->other;
   s.ra_seen = true;
   s.ra_managed = ra->managed;
@@ -1166,9 +1244,12 @@ io::ipv6_address stack::v6_next_hop(const io::ipv6_address& dst) noexcept {
   for (const auto& p : v.prefixes)
     if (p.length != 0 && dst.matches(p.prefix, p.length))
       return dst;
-  // A default router: one known reachable first (RFC 4861 6.3.6), else the first.
+  // A default router: one known reachable first (RFC 4861 6.3.6); else round robin, from
+  // the one after the last whose resolution failed (v6_router_failed).
   const v6::router* pick = nullptr;
-  for (const auto& r : v.routers) {
+  const std::size_t count = v.routers.size();
+  for (std::size_t k = 0; k < count; ++k) {
+    const v6::router& r = v.routers[(v.s->router_next + k) % count];
     if (r.ip.is_any())
       continue;
     const v6::neighbor* n = v6_neighbor(r.ip);
@@ -1180,6 +1261,13 @@ io::ipv6_address stack::v6_next_hop(const io::ipv6_address& dst) noexcept {
       pick = &r;
   }
   return pick ? pick->ip : io::ipv6_address{}; // none: not on-link (RFC 4943)
+}
+
+void stack::v6_router_failed(const io::ipv6_address& ip) noexcept {
+  auto v = v6v();
+  for (std::size_t i = 0; i < v.routers.size(); ++i)
+    if (!v.routers[i].ip.is_any() && v.routers[i].ip == ip)
+      v.s->router_next = static_cast<std::uint8_t>((i + 1) % v.routers.size());
 }
 
 bool stack::send_ipv6_fragments(std::uint8_t next_header, const io::ipv6_address& src,
@@ -1255,34 +1343,33 @@ bool stack::send_ipv6(vtr::lease f, const io::ipv6_address& dst,
     return send_frame(std::move(f));
   }
   // Resolve: park the frame and solicit (7.2.2).
+  // The entry first: making it may evict a resolving neighbor, freeing its frames. The
+  // queue has a place per entry, so the frame always finds one.
   ethernet::write(eth, h);
-  v6::pending_frame* slot = nullptr;
-  for (auto& p : v.pending)
-    if (p.frame.empty()) {
-      slot = &p;
-      break;
-    }
-  if (!slot) {
-    ++v.s->st.pending_dropped;
-    return true;
-  }
-  slot->frame = std::move(f);
-  slot->next_hop = hop;
+  const bool solicit = !e;
   if (!e) {
     e = &v6_new_neighbor(hop, now);
     e->state = v6::nud::incomplete;
     e->probes = 1;
     e->timer = after_ms(now, v.s->retrans_ms);
     note_deadline(e->timer);
-    send_ns(hop, io::ipv6_address::solicited_node(hop), false);
   }
+  if (v6::pending_frame* slot = v6_pending_slot(hop)) {
+    slot->frame = std::move(f);
+    slot->next_hop = hop;
+    slot->seq = v.s->pending_seq++;
+  } else {
+    ++v.s->st.pending_dropped;
+  }
+  if (solicit) // after queueing: the solicitation takes the frame's source (v6_solicit_source)
+    send_ns(hop, io::ipv6_address::solicited_node(hop), false);
   return true;
 }
 
 // --- timers -----------------------------------------------------------------------------------
 time::instant stack::v6_deadline() noexcept {
   auto v = v6v();
-  time::instant t = std::min(v.s->rs_at, v.s->general_report_at);
+  time::instant t = std::min({v.s->rs_at, v.s->general_report_at, v.s->reachable_until});
   for (const auto& a : v.addresses) {
     if (a.state == v6::address_state::unused || a.state == v6::address_state::duplicate)
       continue;
@@ -1331,11 +1418,11 @@ void stack::v6_service(time::instant now) noexcept {
         a.state =
             now >= a.preferred_until ? v6::address_state::deprecated : v6::address_state::preferred;
         a.dad_at = time::instant::max();
-        if (a.address.is_link_local() && !s.rs_left && s.rs_at == time::instant::max() &&
-            v.routers[0].ip.is_any()) {
+        if (a.address.is_link_local() && !s.rs_left && s.rs_at == time::instant::max()) {
           // RFC 4861 6.3.7: solicit routers once the link-local address is usable, after a
-          // random delay of up to MAX_RTR_SOLICITATION_DELAY.
-          s.rs_left = v6::max_rtr_solicitations;
+          // random delay of up to MAX_RTR_SOLICITATION_DELAY; at least once, even when an
+          // advertisement came first (then only once).
+          s.rs_left = s.ra_seen ? 1 : v6::max_rtr_solicitations;
           s.rs_at = now + time::milliseconds(static_cast<std::int64_t>(rng_.below(1000)));
         }
       }
@@ -1359,6 +1446,8 @@ void stack::v6_service(time::instant now) noexcept {
     const io::ipv6_address dst = d.dst;
     v6_apply_path_mtu(&dst);
   }
+  if (now >= s.reachable_until)
+    v6_randomize_reachable(); // every two hours (6.3.2)
   if (now >= s.rs_at) {
     if (s.rs_left > 0) {
       --s.rs_left;
@@ -1378,8 +1467,9 @@ void stack::v6_service(time::instant now) noexcept {
         ++n.probes;
         n.timer = after_ms(now, s.retrans_ms);
         send_ns(n.ip, io::ipv6_address::solicited_node(n.ip), false);
-      } else { // resolution failed: drop what waited (an ICMP error to ourselves is moot)
+      } else { // resolution failed: what waited draws address unreachable (7.2.2)
         ++s.st.resolution_failures;
+        v6_router_failed(n.ip);
         v6_flush_pending(n.ip, nullptr);
         n = {};
       }
@@ -1401,6 +1491,7 @@ void stack::v6_service(time::instant now) noexcept {
         send_ns(n.ip, n.ip, false);
       } else {
         ++s.st.resolution_failures;
+        v6_router_failed(n.ip);
         n = {};
       }
       break;

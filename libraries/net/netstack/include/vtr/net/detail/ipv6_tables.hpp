@@ -57,6 +57,7 @@ struct prefix {
 struct pending_frame {
   vtr::lease frame; // a complete Ethernet frame missing only its destination MAC
   io::ipv6_address next_hop{};
+  std::uint32_t seq = 0; // queued order: the oldest goes first on overflow (7.2.2)
 };
 // A group the interface listens to (MLDv2, RFC 3810): solicited-node groups of our
 // addresses and those the application joined, counted.
@@ -95,7 +96,8 @@ struct stats {
                 udp_no_port = 0, errors_ignored = 0, path_mtu_lowered = 0, path_mtu_clamped = 0,
                 path_mtu_expired = 0, datagrams_fragmented = 0, fragments_sent = 0,
                 fragmentation_failures = 0, fragments_received = 0, reassembled = 0,
-                reassembly_timeouts = 0, reassembly_overlaps = 0, reassembly_evictions = 0;
+                reassembly_timeouts = 0, reassembly_overlaps = 0, reassembly_evictions = 0,
+                address_unreachable = 0; // queued packets whose next hop never answered
 };
 
 // A packet being reassembled (RFC 8200 4.5): fragments are told apart by source,
@@ -123,6 +125,9 @@ inline constexpr unsigned max_rtr_solicitations = 3;
 inline constexpr unsigned max_multicast_solicit = 3, max_unicast_solicit = 3;
 inline constexpr time::duration delay_first_probe = time::seconds(5);
 inline constexpr std::uint32_t reachable_time_ms = 30000, retrans_timer_ms = 1000;
+// ReachableTime is drawn again this often even when its base does not change (6.3.2:
+// "at least every few hours").
+inline constexpr time::duration reachable_redraw = time::seconds(2 * 3600);
 inline constexpr unsigned dup_addr_detect_transmits = 1;
 inline constexpr unsigned mld_robustness = 2;
 inline constexpr time::duration mld_unsolicited_interval = time::seconds(1);
@@ -141,6 +146,7 @@ struct state {
   std::uint32_t base_reachable_ms = reachable_time_ms;
   std::uint32_t reachable_ms = reachable_time_ms; // randomized from the base (6.3.2)
   std::uint32_t retrans_ms = retrans_timer_ms;
+  time::instant reachable_until = time::instant::max(); // when ReachableTime is drawn again
   std::uint16_t link_mtu = 0; // from an RA's MTU option; 0: the interface MTU
   bool started = false;
   // The last router advertisement's Managed and Other flags (RFC 4861 4.2): DHCPv6 for
@@ -149,6 +155,8 @@ struct state {
   void (*flags_hook)(void* ctx) noexcept = nullptr; // called when they change
   void* flags_ctx = nullptr;
   std::uint8_t rs_left = 0;
+  std::uint8_t router_next = 0;  // where the round robin over routers starts (6.3.6)
+  std::uint32_t pending_seq = 0; // the next queued frame's order
   time::instant rs_at = time::instant::max();
   time::instant general_report_at = time::instant::max(); // answer to a general query
   time::instant v1_querier_until{};                       // MLDv1 compatibility (RFC 3810 8)
@@ -187,7 +195,9 @@ struct storage {
   neighbor neighbors[Neighbors]{};
   router routers[2]{};
   prefix prefixes[4]{};
-  pending_frame pending[4]{};
+  // A place for each neighbor entry that may be resolving (RFC 4861 7.2.2: at least one
+  // packet each), and never fewer than four.
+  pending_frame pending[Neighbors < 4 ? 4 : Neighbors]{};
   group groups[Addresses + Groups]{};
   destination destinations[8]{};
   std::array<conn_addrs, Connections> conns{};

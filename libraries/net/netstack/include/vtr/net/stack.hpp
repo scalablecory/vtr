@@ -698,6 +698,12 @@ public:
   [[nodiscard]] std::span<const v6::router> ipv6_routers() noexcept;
   // From router advertisements: Cur Hop Limit, the link MTU, the solicitation timers.
   [[nodiscard]] std::uint8_t ipv6_hop_limit() noexcept;
+  // BaseReachableTime, ReachableTime (drawn from it) and RetransTimer, in ms (RFC 4861 6.3.2);
+  // zeros without IPv6.
+  struct nd_times {
+    std::uint32_t base_reachable_ms = 0, reachable_ms = 0, retrans_ms = 0;
+  };
+  [[nodiscard]] nd_times ipv6_nd_times() noexcept;
   [[nodiscard]] std::uint16_t ipv6_link_mtu() noexcept;
   // The path MTU estimate to `dst` (RFC 8201); 0 without IPv6.
   [[nodiscard]] std::uint16_t ipv6_path_mtu(const io::ipv6_address& dst) noexcept;
@@ -1221,12 +1227,17 @@ private:
                   const io::ipv6_address& dst, std::uint8_t hop_limit, bool router_alert = false,
                   const io::mac_address* direct = nullptr) noexcept;
   void send_ns(const io::ipv6_address& target, const io::ipv6_address& dst, bool dad) noexcept;
+  // The source address for a solicitation resolving `hop`: that of a packet waiting for it
+  // when it is still ours and usable (RFC 4861 7.2.2), else by source address selection.
+  io::ipv6_address v6_solicit_source(const io::ipv6_address& hop) noexcept;
+  v6::pending_frame* v6_pending_slot(const io::ipv6_address& hop) noexcept;
   void send_rs() noexcept;
   void v6_flush_pending(const io::ipv6_address& ip, const io::mac_address* mac) noexcept;
   v6::neighbor* v6_neighbor(const io::ipv6_address& ip) noexcept;
   v6::neighbor& v6_new_neighbor(const io::ipv6_address& ip, time::instant now) noexcept;
   // The first hop for `dst`: itself on the link, a router, or any() for none.
   io::ipv6_address v6_next_hop(const io::ipv6_address& dst) noexcept;
+  void v6_router_failed(const io::ipv6_address& ip) noexcept; // round robin moves past it
   void v6_join(const io::ipv6_address& g) noexcept;
   void v6_leave(const io::ipv6_address& g) noexcept;
   void v6_send_reports(time::instant now) noexcept;
