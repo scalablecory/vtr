@@ -1,0 +1,60 @@
+// The drivers' per-event paths on the host, over a bus that answers at once: the
+// interrupt dispatch's pending lookup, the system timer's 64-bit read, and a property
+// response lookup. On the target each register access adds an uncached device read.
+#include <array>
+#include <cstdint>
+#include <vtr/bcm2835/intc.hpp>
+#include <vtr/bcm2835/mailbox.hpp>
+#include <vtr/bcm2835/system_timer.hpp>
+#include <vtr/bench/bench.hpp>
+
+namespace {
+// Registers as a plain array: pending registers hold a raised line, the timer counts.
+struct array_bus {
+  std::uint32_t* r;
+  template <vtr::regs::word T>
+  T read(std::uint32_t off) const noexcept {
+    if (off == 0x04 && r[0x40] == 1) // the system timer's CLO advances
+      return static_cast<T>(++r[1]);
+    return static_cast<T>(r[off / 4]);
+  }
+  template <vtr::regs::word T>
+  void write(std::uint32_t off, T v) const noexcept {
+    r[off / 4] = static_cast<std::uint32_t>(v);
+  }
+};
+} // namespace
+
+BENCHMARK("bcm2835: armctrl next pending (bank 2)", n) {
+  std::array<std::uint32_t, 0x41> regs{};
+  regs[0] = 1u << 9;  // basic pending: bank 2 has one
+  regs[2] = 1u << 25; // PL011
+  vtr::bcm2835::armctrl<array_bus> ic(array_bus{regs.data()});
+  std::uint64_t sum = 0;
+  for (std::uint64_t i = 0; i < n; ++i)
+    sum += *ic.next_pending();
+  vtr::bench::do_not_optimize(sum);
+}
+
+BENCHMARK("bcm2835: system timer 64-bit count", n) {
+  std::array<std::uint32_t, 0x41> regs{};
+  regs[0x40] = 1;
+  vtr::bcm2835::system_timer<array_bus> t(array_bus{regs.data()});
+  std::uint64_t sum = 0;
+  for (std::uint64_t i = 0; i < n; ++i)
+    sum += t.count();
+  vtr::bench::do_not_optimize(sum);
+}
+
+BENCHMARK("bcm2835: property response lookup, third tag", n) {
+  constexpr std::uint32_t a = 0x80000000u;
+  const std::array<std::uint32_t, 20> resp{
+      80,         a,       0x10002, 4,     a | 4, 0xa02082, 0x10005, 8, a | 8, 0,
+      0x3c000000, 0x30002, 8,       a | 8, 2,     48000000, 0,       0, 0,     0};
+  std::uint64_t sum = 0;
+  for (std::uint64_t i = 0; i < n; ++i)
+    sum += (*vtr::bcm2835::property_buffer::find_in(resp, 0x30002, 2))[1];
+  vtr::bench::do_not_optimize(sum);
+}
+
+VTR_BENCH_MAIN

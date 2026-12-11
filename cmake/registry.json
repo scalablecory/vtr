@@ -16,7 +16,7 @@
                  "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "dhcp6", "dns", "mdns", "http", "ntp",
                  "telemetry", "topology", "machine", "regs", "devicetree", "stability",
                  "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "color", "crypto", "x509"],
-    "driver": ["virtio"],
+    "driver": ["virtio", "bcm2835", "cadence"],
     "hosted": ["allocators-hosted", "random-linux", "simulation", "topology-linux", "uring"],
     "native": ["x86_64", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "cortex_m",
                "mps2-an505", "riscv", "riscv32-virt"]
