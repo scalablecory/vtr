@@ -9,7 +9,9 @@
 #include "sim_network.hpp"
 
 #include <vtr/ethernet/ethernet.hpp>
+#include <vtr/ip/icmp6.hpp>
 #include <vtr/ip/ipv4.hpp>
+#include <vtr/ip/ipv6.hpp>
 #include <vtr/tcp/tcp.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -31,10 +33,15 @@
 using namespace vtr;
 using namespace vtr::time;
 namespace nt = vtr::net::testing;
+namespace v6 = vtr::ip::v6;
+namespace icmp6 = vtr::ip::icmp6;
 
 namespace {
 const io::ipv4_address target_ip = io::ipv4_address::from_octets(10, 0, 0, 1),
                        peer_ip = io::ipv4_address::from_octets(10, 0, 0, 2);
+// Over IPv6 (phase 9): the same scenarios between these addresses.
+const io::ipv6_address target_ip6 = io::ipv6_address::from_groups(0xfd00, 0, 0, 0, 0, 0, 0, 1),
+                       peer_ip6 = io::ipv6_address::from_groups(0xfd00, 0, 0, 0, 0, 0, 0, 2);
 const io::mac_address peer_mac{{0x02, 0, 0, 0, 0, 0x99}};
 // On `greeting_port` the application first writes "hello", then reads to EOF and closes.
 constexpr std::uint16_t listen_port = 8080, greeting_port = 8081, closed_port = 9;
@@ -55,16 +62,46 @@ public:
     return out;
   }
   io::mac_address mac{};
+  bool v6 = false; // the scenario runs over IPv6
 
 protected:
   virtual std::vector<frame> collect(duration d) = 0;
 
 private:
+  // A Neighbor Advertisement for the peer's address, answering a solicitation for it.
+  void answer_ns(const frame& f, io::mac_address to) {
+    auto p = v6::parse(std::span(f).subspan(ethernet::header_size));
+    if (!p || p->h.next_header != v6::next::icmp6 || p->payload.empty() ||
+        std::to_integer<std::uint8_t>(p->payload[0]) != icmp6::type::neighbor_solicitation)
+      return;
+    auto ns = icmp6::nd::parse_ns(p->h, p->payload);
+    if (!ns || ns->target != peer_ip6 || p->h.source.is_any())
+      return;
+    std::byte msg[32];
+    const std::size_t n = icmp6::nd::write_na(msg, peer_ip6, true, true, peer_mac);
+    icmp6::seal(peer_ip6, p->h.source, std::span(msg, n));
+    frame r(ethernet::header_size + v6::header_size + n);
+    ethernet::write(r, {to, peer_mac, ethernet::type_ipv6});
+    v6::header h;
+    h.payload_length = static_cast<std::uint16_t>(n);
+    h.next_header = v6::next::icmp6;
+    h.hop_limit = 255;
+    h.source = peer_ip6;
+    h.destination = p->h.source;
+    v6::write(std::span(r).subspan(ethernet::header_size), h);
+    std::memcpy(r.data() + ethernet::header_size + v6::header_size, msg, n);
+    send(r);
+  }
   void take(std::vector<frame> got, std::vector<frame>& out) {
     for (auto& f : got) {
       auto e = ethernet::parse(f);
       if (!e)
         continue;
+      if (e->type == ethernet::type_ipv6) {
+        answer_ns(f, e->source);
+        out.push_back(std::move(f));
+        continue;
+      }
       if (e->type == ethernet::type_arp) {
         auto a = ethernet::parse_arp(std::span(f).subspan(ethernet::header_size));
         if (a && a->op == ethernet::arp_op::request && a->target_ip == peer_ip) {
@@ -86,15 +123,16 @@ private:
 // Linux's TCP behind vtrtap0, with a listening socket the test services between frames.
 class linux_target final : public target {
 public:
-  linux_target() : tap_(tap()) {
+  explicit linux_target(bool six) : tap_(tap()) {
+    v6 = six;
     ifreq ifr{};
     std::strncpy(ifr.ifr_name, "vtrtap0", IFNAMSIZ - 1);
     const int s = ::socket(AF_INET, SOCK_DGRAM, 0);
     VTR_ASSERT(::ioctl(s, SIOCGIFHWADDR, &ifr) == 0);
     std::memcpy(mac.bytes.data(), ifr.ifr_hwaddr.sa_data, 6);
     ::close(s);
-    listener_ = listen_on(listen_port);
-    greeter_ = listen_on(greeting_port);
+    listener_ = listen_on(listen_port, six);
+    greeter_ = listen_on(greeting_port, six);
   }
   ~linux_target() override {
     for (int c : conns_)
@@ -147,15 +185,24 @@ private:
     }();
     return fd;
   }
-  static int listen_on(std::uint16_t port) {
-    const int l = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
+  static int listen_on(std::uint16_t port, bool six) {
+    const int l = ::socket(six ? AF_INET6 : AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
     const int one = 1;
     ::setsockopt(l, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-    sockaddr_in a{};
-    a.sin_family = AF_INET;
-    a.sin_port = htons(port);
-    a.sin_addr.s_addr = htonl(target_ip.value);
-    VTR_ASSERT(::bind(l, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0);
+    if (six) {
+      ::setsockopt(l, IPPROTO_IPV6, IPV6_V6ONLY, &one, sizeof one);
+      sockaddr_in6 a{};
+      a.sin6_family = AF_INET6;
+      a.sin6_port = htons(port);
+      std::memcpy(&a.sin6_addr, target_ip6.bytes.data(), 16);
+      VTR_ASSERT(::bind(l, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0);
+    } else {
+      sockaddr_in a{};
+      a.sin_family = AF_INET;
+      a.sin_port = htons(port);
+      a.sin_addr.s_addr = htonl(target_ip.value);
+      VTR_ASSERT(::bind(l, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0);
+    }
     VTR_ASSERT(::listen(l, 16) == 0);
     return l;
   }
@@ -194,7 +241,8 @@ task<void> capture(sim::packet_port& p, frame_pool& pool, std::vector<frame>* ou
     out->emplace_back(b.begin(), b.end());
   }
 }
-task<void> serve_one(net::tcp_stream s, frame_pool& pool, bool greet, io::cancel_token t) {
+template <class Stream>
+task<void> serve_one(Stream s, frame_pool& pool, bool greet, io::cancel_token t) {
   if (greet) {
     auto l = pool.try_acquire();
     std::memcpy(l.append(5).data(), "hello", 5);
@@ -208,7 +256,8 @@ task<void> serve_one(net::tcp_stream s, frame_pool& pool, bool greet, io::cancel
   }
   s.close();
 }
-task<void> serve(net::tcp_listener& l, exec::executor& ex, frame_pool& pool, bool greet,
+template <class Listener>
+task<void> serve(Listener& l, exec::executor& ex, frame_pool& pool, bool greet,
                  io::cancel_token t) {
   for (;;) {
     auto s = co_await l.accept(t);
@@ -218,13 +267,29 @@ task<void> serve(net::tcp_listener& l, exec::executor& ex, frame_pool& pool, boo
   }
 }
 
+constexpr net::stack_limits v6_limits = [] {
+  net::stack_limits l;
+  l.ipv6_addresses = 4;
+  l.ipv6_neighbors = 4;
+  return l;
+}();
+
+// Over IPv6 (`Six`), fd00::1 is a static address (its DAD done before the scenario).
+template <bool Six>
 class native_target final : public target {
 public:
   native_target() : port_(n_.seg, peer_mac) {
+    v6 = Six;
     n_.add_host(1);
     mac = io::mac_address{{0x02, 0, 0, 0, 0, 1}};
-    auto l = n_.hosts[0]->net.tcp_listen(listen_port);
-    auto g = n_.hosts[0]->net.tcp_listen(greeting_port);
+    auto& st = n_.hosts[0]->net;
+    if constexpr (Six) {
+      VTR_ASSERT(st.add_ipv6_address(target_ip6, 64));
+      (void)collect(seconds(3)); // DAD
+      VTR_ASSERT(st.ipv6_source_for(peer_ip6) == target_ip6);
+    }
+    auto l = listen(st, listen_port);
+    auto g = listen(st, greeting_port);
     VTR_ASSERT(l.has_value() && g.has_value());
     listener_ = std::move(*l);
     greeter_ = std::move(*g);
@@ -254,11 +319,17 @@ protected:
   }
 
 private:
-  nt::sim_network n_{1};
+  static auto listen(net::stack& st, std::uint16_t port) {
+    if constexpr (Six)
+      return st.tcp6_listen(port);
+    else
+      return st.tcp_listen(port);
+  }
+  std::conditional_t<Six, nt::basic_sim_network<256, v6_limits>, nt::sim_network> n_{1};
   sim::packet_port port_;
   frame_pool pool_, app_pool_;
   std::vector<frame> got_;
-  net::tcp_listener listener_, greeter_;
+  std::conditional_t<Six, net::tcp6_listener, net::tcp_listener> listener_, greeter_;
   io::cancel_source stop_;
 };
 
@@ -303,6 +374,26 @@ struct session {
       s.tsecr = (flags & tcp::flag::ack) ? their_ts : 0;
     }
     const std::size_t th = tcp::header_length(s);
+    if (t.v6) {
+      frame f(ethernet::header_size + v6::header_size + th + len, std::byte{'x'});
+      ethernet::write(f, {t.mac, peer_mac, ethernet::type_ipv6});
+      v6::header h;
+      h.payload_length = static_cast<std::uint16_t>(th + len);
+      h.next_header = v6::next::tcp;
+      h.traffic_class = ip_ecn;
+      h.source = peer_ip6;
+      h.destination = target_ip6;
+      v6::write(std::span(f).subspan(ethernet::header_size), h);
+      auto seg = std::span(f).subspan(ethernet::header_size + v6::header_size);
+      tcp::write(seg, s, {}, {}, true);
+      store_be16(seg.data() + 16, 0);
+      store_be16(seg.data() + 16, ip::checksum_fold(ip::checksum_add(
+                                      v6::pseudo_header_sum(peer_ip6, target_ip6, v6::next::tcp,
+                                                            static_cast<std::uint32_t>(seg.size())),
+                                      seg)));
+      t.send(f);
+      return;
+    }
     frame f(ethernet::header_size + 20 + th + len, std::byte{'x'});
     ethernet::write(f, {t.mac, peer_mac, ethernet::type_ipv4});
     ip::header h;
@@ -316,25 +407,53 @@ struct session {
     tcp::write(std::span(f).subspan(ethernet::header_size + 20), s, peer_ip, target_ip);
     t.send(f);
   }
+  // A segment the target sent to the peer (either family, its checksum good), and the IP
+  // header's ECN field.
+  struct seen {
+    tcp::segment s;
+    unsigned ecn;
+  };
+  std::optional<seen> parse(const frame& f) const {
+    const auto body = std::span(f).subspan(ethernet::header_size);
+    if (t.v6) {
+      auto p = v6::parse(body);
+      if (!p || p->h.next_header != v6::next::tcp || p->h.destination != peer_ip6 ||
+          ip::checksum_fold(
+              ip::checksum_add(v6::pseudo_header_sum(p->h.source, p->h.destination, v6::next::tcp,
+                                                     static_cast<std::uint32_t>(p->payload.size())),
+                               p->payload)) != 0)
+        return std::nullopt;
+      auto s = tcp::parse(p->payload, {}, {}, false);
+      if (!s)
+        return std::nullopt;
+      return seen{*s, p->h.traffic_class & 3u};
+    }
+    auto p = ip::parse(body, true);
+    if (!p || p->h.protocol != ip::proto::tcp || p->h.destination != peer_ip)
+      return std::nullopt;
+    auto s = tcp::parse(p->payload, p->h.source, p->h.destination, true);
+    if (!s)
+      return std::nullopt;
+    return seen{*s, p->h.tos & 3u};
+  }
   // Records what the target sends to this connection over `d`, one line per segment.
   void observe(const char* step, duration d = milliseconds(300)) {
     text += step;
     text += ":";
     std::vector<std::string> lines;
-    for (auto& f : t.wait(d)) {
-      auto p = ip::parse(std::span(f).subspan(ethernet::header_size), true);
-      if (!p || p->h.protocol != ip::proto::tcp || p->h.destination != peer_ip)
+    const auto frames = t.wait(d);
+    for (auto& f : frames) {
+      auto g = parse(f);
+      if (!g || g->s.destination_port != sport)
         continue;
-      auto s = tcp::parse(p->payload, p->h.source, p->h.destination, true);
-      if (!s || s->destination_port != sport)
-        continue;
+      const tcp::segment* s = &g->s;
       if (s->has(tcp::flag::syn) && !have_irs) {
         irs = s->sequence.v;
         have_irs = true;
       }
       if (s->has_ts)
         their_ts = s->tsval;
-      const std::string line = describe(*s, p->h.tos & 3u);
+      const std::string line = describe(*s, g->ecn);
       // Known difference: Linux delays its ACK of a FIN, so the application's close carries
       // it on the FIN-ACK; the native stack acknowledges the FIN at once. Both are allowed
       // (RFC 1122 4.2.3.2): a pure ACK followed by a FIN-ACK with the same numbers counts
@@ -395,11 +514,10 @@ struct session {
   // SYN, SYN-ACK, ACK: established, with nothing recorded.
   void establish() {
     send(tcp::flag::syn, iss, 0);
-    for (auto& f : t.wait(milliseconds(200))) {
-      auto p = ip::parse(std::span(f).subspan(ethernet::header_size), true);
-      if (!p || p->h.protocol != ip::proto::tcp)
-        continue;
-      auto s = tcp::parse(p->payload, p->h.source, p->h.destination, true);
+    const auto frames = t.wait(milliseconds(200));
+    for (auto& f : frames) {
+      auto g = parse(f);
+      const tcp::segment* s = g ? &g->s : nullptr;
       if (s && s->destination_port == sport && s->has(tcp::flag::syn)) {
         irs = s->sequence.v;
         have_irs = true;
@@ -424,26 +542,33 @@ std::uint16_t next_port() {
   return p++;
 }
 
-// Runs `sc` against Linux and the native stack, each on a fresh connection; true if they
-// answered alike. Both observations are printed when they differ.
-bool same(const char* name, scenario sc) {
+// Runs `sc` against Linux and the native stack, each on a fresh connection, over IPv4 and
+// then IPv6; true if they answered alike in both. Both observations are printed when they
+// differ.
+template <bool Six>
+bool same_over(const char* name, scenario sc) {
   const std::uint16_t port = next_port();
   std::string lin, nat;
   {
-    linux_target t;
+    linux_target t(Six);
     session s{t, port};
     sc(s);
     lin = s.text;
   }
   {
-    native_target t;
+    native_target<Six> t;
     session s{t, port};
     sc(s);
     nat = s.text;
   }
   if (lin != nat || std::getenv("SHOW"))
-    std::fprintf(stderr, "  %s\n  linux:\n%s  native:\n%s", name, lin.c_str(), nat.c_str());
+    std::fprintf(stderr, "  %s (%s)\n  linux:\n%s  native:\n%s", name, Six ? "IPv6" : "IPv4",
+                 lin.c_str(), nat.c_str());
   return lin == nat;
+}
+bool same(const char* name, scenario sc) {
+  const bool four = same_over<false>(name, sc);
+  return same_over<true>(name, sc) && four;
 }
 } // namespace
 

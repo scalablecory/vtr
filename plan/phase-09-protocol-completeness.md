@@ -114,8 +114,16 @@
 - [ ] virtio-net: mergeable receive buffers, TSO/GSO, indirect descriptors (those not
       adopted in phase 6c); PCI configuration through ECAM (MCFG).
 - [ ] Per-core connection lookup and flow steering with multiqueue VirtIO.
-- [ ] Differential testing against Linux across the extended feature set (the M1 feature
-      set is covered in phase 6c).
+- [x] Differential testing against Linux across the extended feature set (the M1 feature
+      set is covered in phase 6c). Done 2026-12-11: `tcp_differential_netns` runs every
+      scenario over IPv4 and IPv6 (fd00::/64 on vtrtap0, `run_in_netns.py --addr6`), and
+      gains timestamps and their echo, PAWS, SACK blocks, ECN setup, CE and CWR, ECT on
+      data and not on its retransmission: 25 scenarios, each in both families. One
+      difference found and fixed: Linux sends D-SACKs (RFC 2883), now the native receiver
+      does too (`tcp_test` "D-SACK:", RFC 2018 matrix rows 15 to 17; every mutation
+      killed but one equivalent). Scope, decided by Claude under the delegation: what a
+      segment draws is compared; congestion control, RACK-TLP and pacing, whose timing
+      legitimately differs from Linux's, stay with the simulator tests.
 - [x] `http` client and gateway, from the phase 8 matrix (`rfc9112.md`, rows 36, 48, 51;
       moved here by Claude under the 2026-12-09 delegation): a user agent replaces an
       obs-fold in a response with SP instead of refusing it (RFC 9112 5.2, MUST; the
