@@ -65,6 +65,8 @@ the same commit that adds the reproducer to the corpus, and the row says so.
 | `tcp_connection_minimal_fuzz` | 2026-12-11 | 300 | 143,378 | 985 / 6400 | - | clean (new; shares the corpus, `--no-merge`) |
 | `tcp_connection_cubic_fuzz` | 2026-12-11 | 300 | 82,599 | 1594 / 10644 | - | clean (new; `--no-merge`) |
 | `tcp_connection_pacing_fuzz` | 2026-12-11 | 300 | 92,653 | 1579 / 10523 | - | clean (new; `--no-merge`) |
+| `http2_connection_fuzz` | 2026-12-11 | 300 | 1,707,317 | 968 / 3473 | 767 | clean (new target; 2 in parallel on a loaded machine) |
+| `http2_hpack_fuzz` | 2026-12-11 | 300 | 834,897 | 226 / 1570 | 450 | clean (new target; 2 in parallel on a loaded machine) |
 
 The ACPI and PCI targets ran later the same day, two at a time; their hand-written seeds
 were replaced by the merged corpus. Writing those targets found two bugs before any

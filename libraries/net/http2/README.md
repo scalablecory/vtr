@@ -1,0 +1,145 @@
+# http2
+
+Status: experimental (0.1.0). Decision 0048.
+
+HTTP/2 (RFC 9113) with HPACK (RFC 7541) and extensible priorities (RFC 9218), server and
+client, cleartext with prior knowledge (RFC 9113 3.3, "h2c"). HTTP/2 over TLS waits for
+ALPN from the TLS library. Like `http`, it depends only on `http` (for its field type,
+handler types and prepared-set rules), `core`, `coro`, `time`, `buffer`, `pools` and the
+`async-io` concepts: no executor, TCP, `uring`, TLS or platform code. An application that
+serves only HTTP/1.1 links none of it, and one that serves only HTTP/2 links no HTTP/1.1
+parser (the footprint gates below).
+
+- `vtr/http2/hpack.hpp` (`src/hpack.cpp`): integers, canonical Huffman both ways, the
+  static table, a dynamic table in caller storage (a FIFO byte region compacted in place,
+  entries addressed through a ring of slots), the decoder and the encoder. The decoder
+  never allocates and does bounded work per octet; a list over its limit is decoded (the
+  table must stay in step) but not stored, and reported. The encoder lowercases names,
+  announces table size changes (the smallest since the last block, then the final, 6.3)
+  and uses a dynamic table only when given one.
+- `vtr/http2/frame.hpp`: frame types, flags, error codes, settings, and writers for the
+  control frames.
+- `vtr/http2/priority.hpp`: `parse_priority` reads urgency and incremental from a
+  Structured Fields Dictionary (RFC 8941), for the Priority field and PRIORITY_UPDATE.
+- `vtr/http2/connection.hpp` (`src/connection.cpp`): the sans-I/O connection for either
+  role over `connection_storage<MaxStreams, DecoderTable, EncoderTable, MaxBlock, MaxList,
+  MaxFields>`. `receive()` consumes whole frames and returns at most one event (headers,
+  data, reset, stream error, GOAWAY, connection error); `write_control()` writes what the
+  protocol owes (SETTINGS and their acknowledgements, PING answers, WINDOW_UPDATE,
+  RST_STREAM, GOAWAY); `write_headers`, `write_request` and `write_data` write a stream's
+  frames, `next_stream()` picks the stream to send on by RFC 9218 (lowest urgency first;
+  within one, non-incremental streams by ID and incremental ones round robin, the two
+  kinds alternating). Every request and response is validated (RFC 9113 8.1.1, 8.2, 8.3:
+  pseudo fields, lowercase tokens, connection-specific fields, TE, Content-Length against
+  DATA, Host against :authority) and Cookie crumbs are joined (8.2.3). RFC 7540 priority
+  signals are parsed and ignored (5.3.2); SETTINGS_NO_RFC7540_PRIORITIES is sent as 1.
+- `vtr/http2/prepared.hpp`: prepared header sets for HTTP/2 (the HTTP/1.1 form is
+  decision 0028): `prepare`, `prepare_response<Status>` and `prepare_request_fields` build
+  an HPACK image at compile time from the same captureless lambda as `http::prepare`,
+  each field a static index or a literal without indexing, so the image is valid at any
+  table state; `prepare_into` does it at run time. Refused, at compile time or with an
+  error: what HTTP/1.1 sets refuse plus the connection-specific fields of 8.2.2 and
+  values with leading or trailing whitespace.
+- `vtr/http2/server.hpp`: `serve` (accept loop, at most `max_connections`) and
+  `serve_connection` over any `io::byte_stream` and `io::timer_service`, calling the
+  buffered HTTP/1.1 handler type, `void operator()(const http::request&, http::response&)`,
+  on each request's END_STREAM: the same handler object serves both protocols. The
+  handler's response is an `http2::response`, which also takes an HPACK prepared set.
+  Requests are answered 413 (body over `limits.max_body`), 431 (fields over
+  `max_header_list_size`, or more than 64), 500 (an invalid status, or response fields
+  over 4096 octets) or 503 (no response buffer) without ending the connection.
+- `vtr/http2/client.hpp`: `http2::client`, one connection, `exchange()` sending a batch of
+  requests multiplexed (as many at once as the server's SETTINGS_MAX_CONCURRENT_STREAMS
+  allows) and collecting the responses into caller storage; a request the server refused
+  or did not process (REFUSED_STREAM, above its GOAWAY) is reported `refused`, so the
+  caller may retry it.
+
+Untrusted input: frames, field blocks and bodies from peers in either role, fuzzed by its own targets (`http2_connection_fuzz`, `http2_hpack_fuzz`)
+Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint`
+
+## Ownership, cancellation, allocation
+Nothing allocates. The connection core works in its `connection_storage` (in the
+connection object: in the server's per-connection coroutine frame, in the client object)
+and on the caller's buffers: DATA payloads and decoded fields in an event are borrowed
+from the input and the decode buffer until the next `receive()`. The server takes two
+`conn_pool` buffers per connection (input and output; each must hold a frame of
+SETTINGS_MAX_FRAME_SIZE and its header, else the connection is closed and counted in
+`no_buffer`), one more per request with a body until its handler returns (at most
+`max_request_buffers` per connection, 4 by default; more are refused with REFUSED_STREAM
+and counted in `refused_no_buffer`), and one `resp_pool` buffer per response until its
+last DATA frame is written. A handler's `forward()`ed body is sent from the retained
+buffer and released after. Every read and write has a deadline (`read_timeout` while
+streams are open, `idle_timeout` otherwise, `write_timeout`); a deadline that cannot be
+armed ends the connection (`timer_failures`). Stopping the server sends GOAWAY(NO_ERROR):
+open streams finish, new ones are refused, and the connection closes when none is left.
+
+## Limits and frames
+Every limit is a template argument or a config value; the defaults:
+- `connection_storage<>`: 100 streams (advertised as SETTINGS_MAX_CONCURRENT_STREAMS), a
+  4096-octet decoder table, no encoder table, 16384 octets of field block (HEADERS and
+  CONTINUATION together; more is COMPRESSION_ERROR, counted in `oversized_blocks`), 16384
+  octets of decoded list (also SETTINGS_MAX_HEADER_LIST_SIZE) and 100 fields. About 54 KiB.
+- `config`: 65535-octet stream windows, 1 MiB connection window, 16384-octet frames,
+  32 CONTINUATION frames per block, a reset budget of 200 peer resets of unfinished
+  streams (one earned back per stream answered in full), 1000 control frames without
+  progress, 4 PING and 4 SETTINGS answers owed, 16 RST_STREAM frames owed; each past its
+  bound ends the connection with ENHANCE_YOUR_CALM and a count in `stats`.
+- Frames: one coroutine per server connection (`serve_connection`), plus the frames of
+  `write_all` per flush; the client's `exchange` and `close` likewise.
+
+## Not supported
+- TLS (ALPN "h2"): waits for the TLS library's ALPN.
+- Upgrade from HTTP/1.1 (`Upgrade: h2c`): removed by RFC 9113 (3.1); not offered.
+- Server push (the client sends SETTINGS_ENABLE_PUSH = 0; the server never pushes).
+- Extended CONNECT (RFC 8441), and CONNECT tunnels: a CONNECT request reaches the handler
+  as any request.
+- Streaming handlers on HTTP/2 (a request body as it arrives, a response written in
+  pieces): the buffered handler type only.
+- Trailers in responses (request trailers reach the handler).
+- A dynamic table in the server's encoder by default (`connection_storage`'s
+  `EncoderTable` enables one).
+
+## Known hazards
+- **Whole bodies are buffered.** A request body is gathered into one `conn_pool` buffer
+  (up to `limits.max_body`) before the handler runs, and a response into one `resp_pool`
+  buffer or a forwarded buffer; there is no streaming on HTTP/2 yet.
+- **No whole-request deadline.** A client that keeps a stream open and sends a frame
+  before each `read_timeout` holds its request buffer (at most `max_request_buffers` per
+  connection) as long as it likes.
+
+## Verification
+- `http2_hpack_test`: RFC 7541 Appendix C.1 to C.6, each example decoded and encoded byte
+  for byte; every Huffman symbol both ways; padding and EOS errors; table eviction,
+  compaction and the self-evicting name of 4.4; size update rules; an HPACK bomb counted,
+  not stored; the hpack-test-case corpus (decision 0048: stories 00 to 03 of each encoder
+  vendored in `tests/hpack-test-case`, MIT; the whole corpus when installed in
+  `~/.local/opt/hpack-test-case`), each story decoded, re-encoded by ours and decoded again.
+- `http2_connection_test`: 45 frame-error cases, each checked as a connection error
+  (GOAWAY with its code) or a stream error (RST_STREAM, no GOAWAY); SETTINGS taking effect
+  on acknowledgement; windows at 2^31-1 and one past, negative windows after a SETTINGS
+  change; CONTINUATION in and out; the abuse limits; GOAWAY in both roles; 22 malformed
+  requests and 8 response cases; RFC 9218 ordering. `http2_priority_test`,
+  `http2_prepared_test` and the compile-fail `http2_prepared_refused_*`.
+- `http2_adapter_test` (the simulated twin): server and client over simulated streams,
+  with chunked delivery, partial writes and three seeds; concurrent streams, bodies past the
+  windows, 413, 431, 500, 503, refused streams retried, graceful stop, idle timeout, an
+  HTTP/1.1 request answered with GOAWAY(PROTOCOL_ERROR).
+- `http2_interop`: h2spec 2.6.0 (pinned by SHA-256, decision 0048) against `http2_hello`
+  on io_uring sockets, 146 tests, 146 passed; curl 8.5.0 with nghttp2 1.59.0
+  (`--http2-prior-knowledge`: GET, a body, three requests on one connection, a 413). Each
+  tool that is not installed is skipped, never passed.
+- Fuzz targets `http2_connection_fuzz` (either role, with an adapter's actions between
+  pieces) and `http2_hpack_fuzz` (blocks sharing a table, round trip through the encoder).
+- Mutations (`tools/mutate.py --spec tests/mutations.json`, 21, each killed): the
+  rapid-reset budget, the CONTINUATION bound, the block storage bound, block contiguity,
+  the connection and stream window overflow checks, the stream receive window, the
+  SETTINGS flood bound, DATA padding at its boundary, the SETTINGS_MAX_FRAME_SIZE range,
+  streams above our GOAWAY, a later GOAWAY's last stream, the RFC 9218 alternation,
+  STREAM_CLOSED after a reset, whitespace in values we send, Huffman padding and EOS,
+  size updates over the setting, eviction, `max_request_buffers`, and 413.
+- Compliance: `research/protocols/compliance/rfc9113.md`, `rfc7541.md`.
+
+## Benchmarks
+`benchmarks/http2_bench.cpp`: HPACK decoding of a browser request block, encoding of a
+response block, Huffman both ways, and the connection receiving a request and writing a
+1 KiB response. Not yet measured: the machine is shared with other builds.

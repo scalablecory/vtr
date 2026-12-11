@@ -4,9 +4,33 @@
       HTTP/1.1 client's request API, timing and send path (section below), but not its
       exclusive whole-message serialization or its in-order receive cursor: streams are
       multiplexed, and frame scheduling and flow control need their own scheduler.
+      Decision 0048: a separate `http2` library (sans-I/O core, adapters like http's).
+  - [x] HPACK (RFC 7541): Appendix C byte for byte, the hpack-test-case corpus, Huffman
+        both ways, bounded decoding (HPACK bombs counted, not stored).
+  - [x] Connection core, both roles (RFC 9113): every frame type and its connection or
+        stream errors, SETTINGS sync, windows to 2^31-1, CONTINUATION, GOAWAY, request and
+        response validation; abuse budgets (CONTINUATION floods, rapid reset
+        CVE-2023-44487, PING/SETTINGS/control floods, oversized blocks); RFC 9218
+        priorities (RFC 7540's ignored). Matrices `rfc9113.md`, `rfc7541.md`.
+  - [x] Server and client adapters, cleartext prior knowledge (h2c, RFC 9113 3.3); the
+        server calls the buffered HTTP/1.1 handler type; simulated twin
+        (`http2_adapter_test`); `http2_hello` on io_uring passes h2spec 2.6.0 (146/146)
+        and curl `--http2-prior-knowledge` (`http2_interop`); fuzz targets
+        `http2_connection_fuzz`, `http2_hpack_fuzz`; benchmark (not yet measured).
+  - [ ] HTTP/2 over TLS: ALPN "h2" from the TLS library, then h2spec over TLS.
+  - [ ] Streaming handlers on HTTP/2 (request bodies as they arrive, responses in pieces)
+        and a whole-request deadline (README "Known hazards").
+  - [ ] The client on the HTTP/1.1 client's request API and send path, once the
+        pipelining section below lands (today `http2::client::exchange` has its own).
+  - [ ] Adversarial review (fresh session); until then `partial: adversarial review not
+        run`.
 - [ ] Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept): with the dynamic table
       off, headers are pre-encoded (static-table indices, literals, Huffman) at compile
       time into HPACK and QPACK field-section images, ready to frame.
+  - [x] HPACK images (`vtr/http2/prepared.hpp`): compile time and `prepare_into`, refused
+        fields refused at compile time (`http2_prepared_refused_*`), used by
+        `http2::response::use`.
+  - [ ] QPACK images, with HTTP/3.
 - [ ] Write options on QUIC streams: `flush_and_shutdown_write` sets FIN on the last
       STREAM frame, and buffered stream data is coalesced into as few packets as fit.
 - [ ] `quic`: transport, streams, recovery, congestion control, migration.
@@ -14,6 +38,10 @@
 - [ ] Protocol negotiation and pooled connections across versions, with per-core shards.
 - [ ] BBR-family congestion control, WebSockets; WebTransport as standards mature.
 - [ ] Verification that single-protocol builds carry none of the other protocols.
+  - [x] HTTP/1.1 and HTTP/2: `http2_only_footprint` (no HTTP/1.1 parser in `http2_hello`)
+        and `http1_only_footprint` (no HTTP/2 or HPACK in `http_hello`); check-deps
+        forbids `http` from depending on `http2`.
+  - [ ] HTTP/3 and QUIC, when they exist.
 
 ## HTTP/1.1 pipelining and the shared send path
 

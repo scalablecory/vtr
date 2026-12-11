@@ -8,6 +8,13 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phase 11 (from 2026-12-11)
+
+- 2026-12-11: phase 11 started with HTTP/2 (decision 0048): the `http2` library (HPACK,
+  the RFC 9113 connection in both roles, RFC 9218 priorities, prepared HPACK sets, server
+  and client adapters, cleartext with prior knowledge) passing h2spec 2.6.0 (146/146) and
+  curl. TLS with ALPN, streaming handlers and its adversarial review remain.
+
 ## Phase 9 (from 2026-12-10)
 
 - Phase 9 started on the owner's goal of 2026-12-10 ("Execute the plan thoroughly through
