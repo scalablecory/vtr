@@ -186,7 +186,9 @@ debug build); the 1,000-iteration one is.
   (2G = G + G, nG = O, (n-1)G = -G); point decoding (prefix, size, coordinates plus p
   that still reduce to points, off-curve); Wycheproof ECDH ecpoint sets (P-256 355,
   P-384 790); Wycheproof ECDSA (P-256 SHA-256 DER 484 and P1363 262, P-384 SHA-384 DER
-  504 and P1363 280, P-256 with SHA-512 digests 554; valid counts checked too); RFC 6979
+  504 and P1363 280, P-256 with SHA-512 digests 554; valid counts checked too; 32-bit
+  limbs run the DER sets and ECDH P-256, the rest at 64 bits only, to keep the ASan run
+  under 15 minutes on a loaded machine); RFC 6979
   A.2.5 and A.2.6; key generation's rejection sampling with scripted candidates; hedged
   signatures differ and verify; strict DER; r and s of 0 and n refused.
 - `crypto_ed25519_test`, both limb widths: RFC 8032 7.1 (5 cases); Wycheproof Ed25519
@@ -196,13 +198,36 @@ debug build); the 1,000-iteration one is.
   SHA-384 258, 3072 SHA-256 259, 4096 SHA-512 259) and PSS (2048 SHA-256 salts 32 and
   0, 2048 SHA-384, 3072 SHA-256, 4096 SHA-512 salt 64, and the misc set's 18 same-hash
   cases); key limits (sizes, even moduli, exponents 1, even, and over 64 bits); PSS with
-  the wrong salt length or digest.
+  the wrong salt length or digest; crafted keys over prime moduli
+  (`tools/crypto-vectors/rsa_crafted.py`) whose signatures verify except for the one
+  check: e = 2, e = 1, a 2047-bit modulus, a 2049-bit PSS modulus with a nonzero top
+  byte.
 - `crypto_ct_test` also covers the DRBG, X25519, P-256 and P-384 ECDH, ECDSA and Ed25519
   signing and key generation. It found a real leak: clang -O2 turned the mask select
   into a secret-dependent conditional move; masks now pass through a volatile
   (`detail::mask_of`, no inline assembly in portable code).
 - `crypto_verify_fuzz` (seed corpus `fuzz/corpus_verify/`): point and signature
   decoding, every verifier on random input (a forgery traps), sign-verify round trips.
+- Public-key and DRBG mutations (`tools/mutate.py`, 65: 62 killed, 3 equivalent). The
+  core (9): the final subtraction, the CIOS carry word, mod_add's carry and mod_sub's
+  condition, the Newton inverse, R^2, less_mask, table_select's index, zero_mask. The
+  constant-time check (4): a branch in select, secret-indexed tables in both curves'
+  windows, a branch in the X25519 ladder. Curves, ECDH and ECDSA (18): b in the complete
+  addition, both Z terms, the window's doublings, x and y >= p, the curve equation, the
+  0x04 prefix, s's range, the digest reduction, the hedge, the key in the nonce, s
+  without the digest, rejection sampling, DER sign, minimality, trailing bytes and the
+  encoder's padding. X25519 (5): both clamping bits, a24, the all-zero result, peer
+  sizes. Ed25519 (7): 2 Z1 Z2, x = 0 with the sign bit, non-canonical y, the sqrt(-1)
+  branch, the wide reduction, S >= L, clamping. RSA (11): s >= n, the padding bytes, the
+  modulus size, even and unit exponents, PSS's top byte, masked bits, separator, zeros,
+  MGF1 counter and M' prefix. DRBG (8): update's second round, prediction resistance,
+  the additional input under it, the update after generation, the reseed counter and
+  interval, oversized requests, a failed reseed, personalization. Equivalent: ECDSA's r
+  range check (r >= n never equals x mod n, and r = 0 needs a discrete log; kept as
+  FIPS 186-5 asks), the X25519 ladder's final swap (bit 0 of a clamped scalar is 0, so
+  it is a no-op; kept as RFC 7748 writes it), and decoding R in Ed25519 verification
+  (the comparison is with an encoding, which only a canonical point matches; kept as
+  RFC 8032 5.1.7 asks).
 - `crypto_footprint_tls_minimal`: an X25519 + P-256 + DRBG composition
   (`examples/tls_keys.cpp`) links no P-384, Ed25519, RSA or AEAD code.
 - Vectors are in `tests/vectors/`: the CAVP `.rsp` files as published (downloaded
