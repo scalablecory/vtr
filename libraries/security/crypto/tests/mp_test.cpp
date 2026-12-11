@@ -107,6 +107,9 @@ static void helpers() {
   CHECK(mp::less_mask(a, a, 3) == 0);
   CHECK(mp::zero_mask(z, 3) == L(~L(0)));
   CHECK(mp::zero_mask(a, 3) == 0);
+  const L even[3] = {0, 2, 0}, top[3] = {0, 0, L(L(1) << (mp::limb_bits<L> - 1))};
+  CHECK(mp::zero_mask(even, 3) == 0);
+  CHECK(mp::zero_mask(top, 3) == 0);
   CHECK(mp::equal_mask(a, a, 3) == L(~L(0)));
   CHECK(mp::equal_mask(a, b, 3) == 0);
   CHECK(mp::eq_mask<L>(L(9), L(9)) == L(~L(0)));

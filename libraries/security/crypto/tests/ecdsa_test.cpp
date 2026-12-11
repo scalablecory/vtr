@@ -480,3 +480,32 @@ TEST_CASE("crypto ecdsa: verification refuses r or s of 0 or n, and infinity res
   CHECK(!crypto::ecdsa_p256_sha256::verify_raw(s->public_key(), msg, bad));
   CHECK(!crypto::ecdsa_p256_sha256::verify_raw(s->public_key(), msg, std::span(raw.data(), 63)));
 }
+
+TEST_CASE("crypto ecdsa: s + n is refused although it is s mod n; digests at or above n reduce") {
+  using W = weierstrass<p256_params>;
+  using fe = W::fe;
+  // A signature with s = 1 for Q = G (d = 1) and k = 1: r = x(G) mod n and the digest
+  // e = k s - r d = 1 - r (mod n). Then s + n < 2^256 is the same scalar mod n.
+  fe gx, gy, r, e;
+  W::to_affine(gx, gy, W::generator());
+  mp::reduce(r.data(), gx.data(), W::n);
+  const fe one{1};
+  mp::mod_sub(e.data(), one.data(), r.data(), W::n);
+  std::byte eb[32], rb[32], sb[32];
+  mp::to_be(eb, 32, e.data(), W::N);
+  mp::to_be(rb, 32, r.data(), W::N);
+  fe s = one;
+  mp::to_be(sb, 32, s.data(), W::N);
+  CHECK(ecdsa_verify_digest<W>(W::generator(), eb, rb, sb));
+  mp::add(s.data(), s.data(), W::n.m.data(), W::N); // 1 + n
+  mp::to_be(sb, 32, s.data(), W::N);
+  CHECK(!ecdsa_verify_digest<W>(W::generator(), eb, rb, sb));
+  // bits2int(h) mod n for h = 2^256 - 1 >= n.
+  std::byte ones[32];
+  std::fill(std::begin(ones), std::end(ones), std::byte{0xff});
+  const fe reduced = digest_scalar<W>(ones);
+  fe want;
+  mp::from_be(want.data(), W::N, ones, 32);
+  mp::sub(want.data(), want.data(), W::n.m.data(), W::N);
+  CHECK(mp::equal_mask(reduced.data(), want.data(), W::N) != 0);
+}

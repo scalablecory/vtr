@@ -171,6 +171,40 @@ debug build); the 1,000-iteration one is.
   valgrind.
 - `crypto_aead_fuzz`: random records refused with nothing written; round trips; for
   ChaCha20-Poly1305 and both AES-GCM key sizes (portable path).
+- `crypto_mp_test`: the Montgomery core at both limb widths against Python's integers
+  (`tools/crypto-vectors/mp_vectors.py`, 426 cases each: products, sums, differences,
+  powers and inverses for moduli of 64 to 4096 bits, operands at 0, 1, m-1 and random);
+  masks, selection, byte conversion; reduction by m = 2^64 - 59.
+- `crypto_drbg_test`: the CAVP HMAC_DRBG SHA-256 sections, without and with prediction
+  resistance (64 cases each, four per parameter group); a failed instantiation; the
+  reseed interval; a failed reseed leaves the output untouched; requests over 2^19 bits
+  refused; personalization; moves.
+- `crypto_x25519_test`, both limb widths: RFC 7748 5.2 (with the 1,000-iteration case)
+  and 6.1; Wycheproof X25519 (518 cases; all 31 all-zero shared secrets refused by the
+  public type); wrong sizes; a failing DRBG.
+- `crypto_ecdsa_test`, both limb widths where the arithmetic differs: the group law
+  (2G = G + G, nG = O, (n-1)G = -G); point decoding (prefix, size, coordinates plus p
+  that still reduce to points, off-curve); Wycheproof ECDH ecpoint sets (P-256 355,
+  P-384 790); Wycheproof ECDSA (P-256 SHA-256 DER 484 and P1363 262, P-384 SHA-384 DER
+  504 and P1363 280, P-256 with SHA-512 digests 554; valid counts checked too); RFC 6979
+  A.2.5 and A.2.6; key generation's rejection sampling with scripted candidates; hedged
+  signatures differ and verify; strict DER; r and s of 0 and n refused.
+- `crypto_ed25519_test`, both limb widths: RFC 8032 7.1 (5 cases); Wycheproof Ed25519
+  (210 cases); non-canonical encodings, x = 0 with the sign bit, S + L; every flipped
+  bit; the wide reduction mod L at 2^512 - 1.
+- `crypto_rsa_test`, both limb widths: Wycheproof PKCS#1 v1.5 (2048 SHA-256 259, 2048
+  SHA-384 258, 3072 SHA-256 259, 4096 SHA-512 259) and PSS (2048 SHA-256 salts 32 and
+  0, 2048 SHA-384, 3072 SHA-256, 4096 SHA-512 salt 64, and the misc set's 18 same-hash
+  cases); key limits (sizes, even moduli, exponents 1, even, and over 64 bits); PSS with
+  the wrong salt length or digest.
+- `crypto_ct_test` also covers the DRBG, X25519, P-256 and P-384 ECDH, ECDSA and Ed25519
+  signing and key generation. It found a real leak: clang -O2 turned the mask select
+  into a secret-dependent conditional move; masks now pass through a volatile
+  (`detail::mask_of`, no inline assembly in portable code).
+- `crypto_verify_fuzz` (seed corpus `fuzz/corpus_verify/`): point and signature
+  decoding, every verifier on random input (a forgery traps), sign-verify round trips.
+- `crypto_footprint_tls_minimal`: an X25519 + P-256 + DRBG composition
+  (`examples/tls_keys.cpp`) links no P-384, Ed25519, RSA or AEAD code.
 - Vectors are in `tests/vectors/`: the CAVP `.rsp` files as published (downloaded
   2026-12-11) and Wycheproof JSON converted with `tools/crypto-vectors/wycheproof.py`.
 - Mutations (all killed; `tools/mutate.py`): a SHA-256 and a SHA-512 round constant, a
@@ -193,4 +227,5 @@ debug build); the 1,000-iteration one is.
 `crypto_bench`: SHA-256 and SHA-512 of 16 KiB, HMAC-SHA-256 of 64 bytes with the key
 set up once, one HKDF-SHA-256 expansion. Not yet measured: the machine's load was 42 on
 2026-12-11 (other sessions' builds); the numbers land with the AEAD benchmarks, on a
-quiet machine.
+quiet machine. Also X25519 agreement, P-256 ECDSA signing and verification, Ed25519
+signing and verification, RSA-2048 PKCS#1 v1.5 verification: not yet measured (load 23 to 28 on 2026-12-11).

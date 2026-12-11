@@ -3,6 +3,7 @@
 // sets (salt lengths 0, 20, 28, 32, 48 and 64 with SHA-256/384/512), and the key and
 // signature limits.
 #include "vectors.hpp"
+#include <algorithm>
 #include <vtr/crypto/detail/rsa.hpp>
 #include <vtr/crypto/rsa.hpp>
 #include <vtr/testing/testing.hpp>
@@ -165,4 +166,33 @@ TEST_CASE("crypto rsa: PSS with a 4096-bit modulus; a wrong salt length or diges
   CHECK(crypto::rsa_pss_sha512::verify({mod, e}, msg, sig));
   CHECK(!crypto::rsa_pss_sha512::verify_digest({mod, e}, digest_of<crypto::sha512>(msg), sig, 63));
   CHECK(!crypto::rsa_pss_sha512::verify_digest({mod, e}, digest_of<crypto::sha256>(msg), sig, 64));
+}
+
+TEST_CASE("crypto rsa: crafted signatures that only the key and encoding checks refuse") {
+  // tools/crypto-vectors/rsa_crafted.py: prime moduli, so the signatures are computable.
+  // Each would verify without the check named; the PSS control shows the key works.
+  const auto cs = read_vectors("rsa_crafted.rsp");
+  REQUIRE(cs.size() == 4u);
+  for (const auto& c : cs) {
+    const auto mod = hex(c["N"]), e = hex(c["E"]), msg = hex(c["MSG"]), sig = hex(c["SIG"]);
+    const bool ok = c["KIND"] == "pss" ? crypto::rsa_pss_sha256::verify({mod, e}, msg, sig)
+                                       : crypto::rsa_pkcs1_sha256::verify({mod, e}, msg, sig);
+    CHECK_EQ(ok, c["NAME"] == "pss_control");
+  }
+  // e = 1: the encoded message is its own signature.
+  const auto& c = cs.front();
+  const auto mod = hex(c["N"]), msg = hex(c["MSG"]);
+  const auto d = crypto::sha256::hash(msg);
+  std::vector<std::byte> em(mod.size(), std::byte{0xff});
+  em[0] = std::byte{0};
+  em[1] = std::byte{1};
+  constexpr auto& prefix = digest_info<crypto::sha256>::prefix;
+  const std::size_t t = std::size(prefix) + d.size();
+  em[em.size() - t - 1] = std::byte{0};
+  for (std::size_t i = 0; i < std::size(prefix); ++i)
+    em[em.size() - t + i] = std::byte{prefix[i]};
+  std::copy(d.begin(), d.end(), em.end() - static_cast<std::ptrdiff_t>(d.size()));
+  const std::byte e1[] = {std::byte{1}}, e3[] = {std::byte{3}};
+  CHECK(!crypto::rsa_pkcs1_sha256::verify({mod, e1}, msg, em));
+  CHECK(!crypto::rsa_pkcs1_sha256::verify({mod, e3}, msg, em)); // and it is no e = 3 signature
 }
