@@ -128,6 +128,25 @@ std::string ok(std::string_view body) {
          std::string(body);
 }
 
+// A bodiless POST (not idempotent): begin, finish, receive; retry_safe kept on failure.
+template <class C>
+task<void> post(C& c, std::string target, outcome* o) {
+  auto r = co_await c.begin("POST", target, "h");
+  if (!r) {
+    o->err = r.error();
+    o->done = true;
+    co_return;
+  }
+  if (!co_await r->finish()) {
+    o->err = c.error();
+    o->retry_safe = r->retry_safe();
+    o->done = true;
+    co_return;
+  }
+  o->sent = true;
+  co_await collect(*r, o);
+}
+
 } // namespace
 
 // --- pay-for-use ---------------------------------------------------------------------------
@@ -794,6 +813,40 @@ task<void> post_then(C& c, std::string method, outcome* o) {
   co_await collect(*r, o);
 }
 } // namespace
+
+TEST_CASE("http pipeline: a failed non-idempotent request is retry-safe only if none of it was "
+          "submitted") {
+  { // submitted, then the server closes before answering: not safe to send again
+    env e;
+    sstream s;
+    s.auto_writes = true;
+    pclient<> c(s, e.ex, e.ex, e.pool, e.cfg, e.st);
+    outcome p;
+    e.ex.spawn(post(c, "/p", &p));
+    e.settle(s);
+    REQUIRE(s.wire().starts_with("POST /p HTTP/1.1\r\n"));
+    s.feed_eof();
+    REQUIRE(e.run(s, [&] { return p.done; }));
+    CHECK(p.err != io::error{});
+    CHECK(!p.retry_safe);
+  }
+  { // still buffered behind a send that fails: safe
+    env e;
+    sstream s;
+    pclient<> c(s, e.ex, e.ex, e.pool, e.cfg, e.st);
+    outcome a, p;
+    e.ex.spawn(get(c, "/a", &a));
+    e.settle(s);
+    REQUIRE(s.pending_writes() == 1u);
+    e.ex.spawn(post(c, "/p", &p));
+    e.settle(s);
+    s.fail_write();
+    REQUIRE(e.run(s, [&] { return a.done && p.done; }));
+    CHECK(p.err != io::error{});
+    CHECK(p.retry_safe);
+    CHECK(s.wire().find("POST") == std::string_view::npos);
+  }
+}
 
 TEST_CASE("http pipeline: nothing is pipelined after a non-idempotent request until its status") {
   env e;

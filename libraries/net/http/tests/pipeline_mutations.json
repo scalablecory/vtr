@@ -52,8 +52,16 @@
   "from": "      return s.idempotent || c_->submitted_ <= s.begin_pos;",
   "to": "      return s.idempotent || true;",
   "test": "http_pipeline_test",
-  "filter": "1xx, abandoned",
+  "filter": "retry-safe only if",
   "why": "retry_safe false for a submitted non-idempotent request"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
+  "from": "      return s.idempotent || c_->submitted_ <= s.begin_pos;",
+  "to": "      return s.idempotent || false;",
+  "test": "http_pipeline_test",
+  "filter": "retry-safe only if",
+  "why": "retry_safe true for a non-idempotent request none of which was submitted"
  },
  {
   "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
