@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Phase 9 TCP review fixes (`plan/reviews/2026-12-11-p9-tcp.md`): a tail loss probe's
+  episode follows RFC 8985 7.4.2 (an ACK of exactly the probe's end waits; P9T-1); RACK
+  sees losses inside a segmentation-offload burst (P9T-3); an output owing a D-SACK is
+  never a burst (P9T-4); with SACK the receiver never forgets a reported range (P9T-6);
+  `cookie_mss_values` starts at 64, so a cookie connection never exceeds the peer's MSS
+  (P9T-8); the TSecr RTT mark starts at the ISS (P9T-9); CUBIC's Reno-friendly test
+  compares W_cubic(t) (P9T-10).
 - D-SACK (RFC 2883): data received twice is reported in the first SACK block of the next
   ACK, followed by the range holding it. Found by the differential test against Linux.
 - Bursts for segmentation offload: `next_output(now, burst)` and `outgoing::segment_size`

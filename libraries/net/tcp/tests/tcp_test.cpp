@@ -920,11 +920,12 @@ TEST_CASE("tcp: TS.Recent follows the segment the last ACK sent covers") {
 TEST_CASE("tcp: with timestamps, the ACK of a retransmission gives an RTT sample") {
   // The handshake measures 10 ms; the path then slows to 200 ms each way and the first
   // data segment is lost. Karn's rule leaves the retransmission untimed; the echoed
-  // timestamp still measures it, so SRTT moves toward 400 ms.
-  auto srtt_after = [](bool ts) {
+  // timestamp still measures it, so SRTT moves toward 400 ms. Also with an ISS in the
+  // upper half of the sequence space (the mark the sample is compared with starts there).
+  auto srtt_after = [](bool ts, std::uint32_t iss = 1000) {
     harness h(ts ? ts_config() : test_config(), ts ? ts_config() : test_config());
     h.w.latency = milliseconds(5);
-    h.connect();
+    h.connect(iss, iss + 4000);
     h.w.latency = milliseconds(200);
     h.w.drop_nth = 1;
     auto d = pattern(500, 6);
@@ -940,6 +941,7 @@ TEST_CASE("tcp: with timestamps, the ACK of a retransmission gives an RTT sample
               static_cast<long long>(on.ns / 1'000'000));
   CHECK(off < milliseconds(20));
   CHECK(on > milliseconds(40));
+  CHECK(srtt_after(true, 0x90000000u) > milliseconds(40));
 }
 
 TEST_CASE("tcp: a window above 64 KiB off-link needs timestamps") {
@@ -1093,6 +1095,54 @@ TEST_CASE("tcp: SACK blocks report the latest out-of-order segment first, four a
     h.flush(1);
     CHECK_EQ(h.last[1].sack_count, 0u);
   }
+}
+
+TEST_CASE("tcp: with SACK the receiver never forgets a SACKed range: a fifth range's data is "
+          "dropped instead (RFC 2018 8)") {
+  // Reordered: the far segment (9) arrives first and is SACKed, then 1, 3 and 5 fill the
+  // four ranges, then 7 needs a fifth. Forgetting segment 9 would be reneging: the sender
+  // keeps it SACKed and does not resend it before its RTO (P9T-6). Segment 7 is dropped
+  // instead, unSACKed, so the sender resends it.
+  harness h;
+  h.connect();
+  const auto d = pattern(1000, 8);
+  auto seg = [&](std::uint32_t k) {
+    tcp::segment s;
+    s.source_port = 1000;
+    s.destination_port = 80;
+    s.sequence = tcp::seq{1001 + k * 100};
+    s.acknowledgment = tcp::seq{5001};
+    s.flags = tcp::flag::ack;
+    s.window = h.last[0].window;
+    s.payload = std::span(d).subspan(k * 100, 100);
+    return s;
+  };
+  auto sacked = [&](std::uint32_t k) {
+    for (unsigned b = 0; b < h.last[1].sack_count; ++b)
+      if (h.last[1].sack[b].begin <= tcp::seq{1001 + k * 100} &&
+          tcp::seq{1001 + (k + 1) * 100} <= h.last[1].sack[b].end)
+        return true;
+    return false;
+  };
+  for (const std::uint32_t k : {9u, 1u, 3u, 5u, 7u}) {
+    h.c[1].on_segment(seg(k), h.now);
+    h.flush(1);
+  }
+  CHECK_EQ(h.c[1].stats().ranges_dropped, 1u);
+  CHECK(!sacked(7)); // the new range, dropped
+  for (const std::uint32_t k : {0u, 2u, 4u, 6u}) {
+    h.c[1].on_segment(seg(k), h.now);
+    h.flush(1);
+    if (k < 6)
+      CHECK(sacked(9)); // still reported
+  }
+  CHECK_EQ(h.c[1].readable_bytes(), 700u); // up to the dropped segment 7
+  h.c[1].on_segment(seg(7), h.now);        // resent
+  h.c[1].on_segment(seg(8), h.now);
+  CHECK_EQ(h.c[1].readable_bytes(), 1000u); // segment 9 was kept
+  std::byte got[1000];
+  CHECK_EQ(h.c[1].read(got), 1000u);
+  CHECK(std::memcmp(got, d.data(), 1000) == 0);
 }
 
 TEST_CASE("tcp: with SACK, every lost hole is resent within one round trip (RFC 6675)") {
@@ -1512,7 +1562,18 @@ TEST_CASE("tcp: TLP: a lost last segment is repaired by a probe, not a timeout (
     CHECK_EQ(h.c[0].stats().retransmissions, 1u);
     CHECK_EQ(h.c[0].stats().timeouts, rack ? 0u : 1u);
     CHECK_EQ(h.c[0].stats().tlp_probes, rack ? 1u : 0u);
+    // The probe's ACK is exactly its end: that could be the original's, late, so the
+    // episode waits (RFC 8985 7.4.2); the next ACK past it, with no D-SACK, says the probe
+    // repaired a loss, and the window is cut.
+    CHECK_EQ(h.c[0].stats().tlp_recoveries, 0u);
+    const std::uint32_t before = h.c[0].cwnd();
+    auto more = pattern(500, 6);
+    std::vector<std::byte> g2;
+    REQUIRE(transfer(h, 0, more, g2));
+    REQUIRE(h.run_until([&] { return h.w.q.empty() && h.c[0].next_deadline() == instant::max(); }));
     CHECK_EQ(h.c[0].stats().tlp_recoveries, rack ? 1u : 0u);
+    if (rack)
+      CHECK(h.c[0].cwnd() < before);
   }
 }
 
@@ -1624,7 +1685,11 @@ TEST_CASE("tcp: TLP: a timeout ends the probe's episode; the window is cut once"
 
 TEST_CASE("tcp: TLP: a D-SACK for the probe means the original arrived: no window cut "
           "(RFC 8985 7.4)") {
-  for (int dsack = 0; dsack < 2; ++dsack) {
+  // How the episode ends (7.4.2): 0, the D-SACK on the ACK of the probe's end; 1, the
+  // original's late ACK at exactly the probe's end, then the probe's D-SACK; 2, that late
+  // ACK, then a duplicate ACK without SACK blocks (a receiver without D-SACK); 3, that
+  // late ACK, then an ACK past the probe's end without a D-SACK: a repaired loss, cut.
+  for (int end = 0; end < 4; ++end) {
     harness h(rack_config(), rack_config());
     h.connect();
     in_flight(h, 2000); // 1001 to 3001
@@ -1644,12 +1709,36 @@ TEST_CASE("tcp: TLP: a D-SACK for the probe means the original arrived: no windo
     CHECK_EQ(h.c[0].stats().timeouts, 0u);
     const std::uint32_t before = h.c[0].cwnd();
     h.now = h.now + milliseconds(10);
-    h.c[0].on_segment(dsack ? sack_ack(h, 3001, {{2001, 3001}}) : sack_ack(h, 3001, {}), h.now);
-    CHECK_EQ(h.c[0].stats().tlp_recoveries, dsack ? 0u : 1u);
-    if (dsack)
-      CHECK(h.c[0].cwnd() >= before);
-    else
+    if (end == 0) {
+      h.c[0].on_segment(sack_ack(h, 3001, {{2001, 3001}}), h.now);
+    } else {
+      h.c[0].on_segment(sack_ack(h, 3001, {}), h.now); // the original's, late
+      CHECK_EQ(h.c[0].stats().tlp_recoveries, 0u);
+      CHECK_EQ(h.c[0].cwnd(), before);
+      h.now = h.now + milliseconds(1);
+      if (end == 1) {
+        h.c[0].on_segment(sack_ack(h, 3001, {{2001, 3001}}), h.now);
+      } else if (end == 2) {
+        h.c[0].on_segment(sack_ack(h, 3001, {}), h.now);
+      } else {
+        h.c[0].write(pattern(500, 3)); // 3001 to 3501
+        while (h.c[0].next_output(h.now)) {
+        }
+        h.c[0].on_segment(sack_ack(h, 3501, {}), h.now);
+      }
+    }
+    CHECK_EQ(h.c[0].stats().tlp_recoveries, end == 3 ? 1u : 0u);
+    if (end == 3)
       CHECK(h.c[0].cwnd() < before);
+    else
+      CHECK(h.c[0].cwnd() >= before);
+    if (end == 2) { // the episode is over: new data acknowledged later is no repair
+      h.c[0].write(pattern(500, 3));
+      while (h.c[0].next_output(h.now)) {
+      }
+      h.c[0].on_segment(sack_ack(h, 3501, {}), h.now);
+      CHECK_EQ(h.c[0].stats().tlp_recoveries, 0u);
+    }
   }
 }
 #endif
@@ -1986,8 +2075,13 @@ TEST_CASE("tcp: out-of-order ranges nearest the hole are kept when the range set
   // Reordering left four ranges far ahead; the data that arrived next, just past the
   // hole, was written but not tracked, so filling the hole acknowledged one segment at a
   // time: without SACK the peer was left to its retransmission timer for each (an upload
-  // under netem 'delay 20ms 5ms' stalled for minutes).
-  harness h;
+  // under netem 'delay 20ms 5ms' stalled for minutes). Without SACK: with it, no reported
+  // range gives way ("the receiver never forgets a SACKed range").
+  tcp::config cfg = test_config();
+#if VTR_TCP_SACK
+  cfg.sack = false;
+#endif
+  harness h(cfg, cfg);
   h.connect();
   std::byte one[1]{};
   h.c[0].write(std::span(one));
@@ -2592,6 +2686,81 @@ TEST_CASE("tcp: the segment carrying CWR is never part of a burst") {
 }
 #endif
 
+#if VTR_TCP_SACK
+TEST_CASE("tcp: a D-SACK is never part of a burst: one segment reports the duplicate (RFC "
+          "2883 4)") {
+  // The device copies a burst's header to every segment it cuts: a D-SACK owed when the
+  // receiver next sends a burst would report one duplicate on each of them (P9T-4).
+  harness h;
+  h.burst[1] = 8000;
+  h.connect();
+  const auto d = pattern(1000, 1);
+  h.c[0].write(d);
+  std::byte buf[2000];
+  REQUIRE(h.run_until([&] { return h.c[1].read(buf) > 0; }));
+  REQUIRE(h.run_until([&] { return h.c[0].unsent_or_unacked() == 0; }));
+  tcp::segment dup{};
+  for (auto& o : h.sent[0])
+    if (o.payload_length == 1000)
+      dup = o.seg;
+  dup.source_port = 1000;
+  dup.destination_port = 80;
+  dup.payload = std::span<const std::byte>(d);
+  h.c[1].on_segment(dup, h.now); // the same segment again (a spurious retransmission)
+  const std::size_t from = h.sent[1].size();
+  const auto reply = pattern(8000, 2);
+  REQUIRE(h.c[1].write(reply) == reply.size());
+  h.flush(1);
+  unsigned with_dsack = 0, total = 0;
+  for (std::size_t i = from; i < h.sent[1].size(); ++i) {
+    const auto& s = h.sent[1][i].seg;
+    ++total;
+    with_dsack += s.sack_count > 0 && s.sack[0].end <= s.acknowledgment;
+  }
+  CHECK_EQ(total, 9u);
+  CHECK_EQ(with_dsack, 1u);
+  CHECK(h.sent[1][from].seg.sack_count > 0); // the first, alone
+  CHECK_EQ(h.sent[1][from].payload_length, size_t{h.c[1].peer_mss()} - 12u);
+  CHECK(h.bursts[1] > 0u); // the rest went as a burst
+}
+#endif
+
+#if VTR_TCP_RACK
+TEST_CASE("tcp: RACK sees a loss inside a burst from the segments SACKed after it (RFC 8985 "
+          "6.2)") {
+  // The device cuts a burst into segments sent at one time: those SACKed above a hole
+  // in it are transmissions sent after the hole (RFC 8985 orders equal times by sequence),
+  // so RACK finds the hole after an RTT without waiting for three duplicates or the RTO
+  // (P9T-3). The same drops with and without bursts repair the same way.
+  struct run_case {
+    std::size_t size;
+    std::uint32_t drop; // the data segment lost, 1-based
+  };
+  for (const run_case rc : {run_case{5000, 4}, run_case{5000, 3}, run_case{60000, 9}}) {
+    std::uint64_t retx[2]{}, timeouts[2]{}, rack[2]{};
+    for (int b = 0; b < 2; ++b) {
+      harness h(rack_config(), rack_config(), 65536, 65536, 65536);
+      h.burst[0] = b ? 8000 : 0;
+      h.connect();
+      h.w.drop_set = {rc.drop};
+      const auto d = pattern(rc.size, 5);
+      std::vector<std::byte> g;
+      REQUIRE(transfer(h, 0, d, g));
+      CHECK(g == d);
+      if (b)
+        CHECK(h.bursts[0] > 0u);
+      retx[b] = h.c[0].stats().retransmissions;
+      timeouts[b] = h.c[0].stats().timeouts;
+      rack[b] = h.c[0].stats().rack_recoveries;
+    }
+    CHECK_EQ(timeouts[1], 0u);
+    CHECK_EQ(retx[1], 1u);
+    CHECK_EQ(rack[1], rack[0]);
+    CHECK_EQ(retx[1], retx[0]);
+  }
+}
+#endif
+
 TEST_CASE("tcp: an application-limited sender does not grow cwnd") {
   // One small write per round trip uses a tenth of the initial window: cwnd stays put.
   harness h;
@@ -2855,14 +3024,24 @@ TEST_CASE("tcp: CUBIC: an ACK grows the window by (target - cwnd) / cwnd an SMSS
   slow_start_to(c, 100, mss);
   c.on_triple_dup_ack(100 * mss, mss);
   c.on_recovery_exit(); // 70 segments
-  // An RTT of 10 s puts W_cubic(t + RTT) at 178 segments: the target stops at 105.
+  // The epoch's first ACK, at t = 0: W_cubic(0) is the window (70004 bytes, rounded),
+  // below W_est (70007: 9/17 of an SMSS spread over 70 segments), so the Reno-friendly
+  // region decides (4.3 compares W_cubic(t), not the target W_cubic(t + RTT), with W_est).
   c.on_ack(mss, mss, 1u << 30, instant{}, seconds(10));
-  CHECK_EQ(c.window(), 70000u + 35000u * 1000u / 70000u); // + 500
-  // One byte acknowledged is 35250 / 70500 of a byte: the second makes one.
-  c.on_ack(1, mss, 1u << 30, instant{}, seconds(10));
-  CHECK_EQ(c.window(), 70500u);
-  c.on_ack(1, mss, 1u << 30, instant{}, seconds(10));
-  CHECK_EQ(c.window(), 70501u);
+  CHECK_EQ(c.window(), 70007u);
+  // At t = 1 s W_cubic leads (86.7 segments); an RTT of 10 s puts W_cubic(t + RTT) at 178
+  // segments: the target stops at 1.5 cwnd, 35003 bytes up.
+  const instant t1 = instant{} + seconds(1);
+  c.on_ack(mss, mss, 1u << 30, t1, seconds(10));
+  CHECK_EQ(c.window(), 70007u + 35003u * 1000u / 70007u); // + 499, 69507 carried
+  // One byte acknowledged is 35253 / 70506 of a byte, on top of the remainder: the first
+  // makes one, the second (34254 + 35253 < 70507) none, the third one again.
+  c.on_ack(1, mss, 1u << 30, t1, seconds(10));
+  CHECK_EQ(c.window(), 70507u);
+  c.on_ack(1, mss, 1u << 30, t1, seconds(10));
+  CHECK_EQ(c.window(), 70507u);
+  c.on_ack(1, mss, 1u << 30, t1, seconds(10));
+  CHECK_EQ(c.window(), 70508u);
 }
 
 TEST_CASE("tcp: CUBIC: a cut with the window above W_max starts a convex epoch from it "
@@ -3104,9 +3283,16 @@ TEST_CASE("tcp: paced transfers under loss and reordering complete, both ways, e
 TEST_CASE("tcp: SYN cookie MSS index: the largest table value not above the SYN's MSS") {
   tcp::segment s;
   s.mss = 0;
-  CHECK_EQ(tcp::cookie_mss_index(s), 0u); // no option: 536
+  CHECK_EQ(tcp::cookie_mss_values[tcp::cookie_mss_index(s)], 536); // no option: 536
+  s.mss = 536;
+  CHECK_EQ(tcp::cookie_mss_values[tcp::cookie_mss_index(s)], 536);
+  // Below 536: never above what the peer allowed (P9T-8), 64, the default floor.
   s.mss = 535;
-  CHECK_EQ(tcp::cookie_mss_index(s), 0u);
+  CHECK_EQ(tcp::cookie_mss_values[tcp::cookie_mss_index(s)], 64);
+  s.mss = 100;
+  CHECK_EQ(tcp::cookie_mss_values[tcp::cookie_mss_index(s)], 64);
+  s.mss = 1;
+  CHECK_EQ(tcp::cookie_mss_values[tcp::cookie_mss_index(s)], 64);
   s.mss = 1460;
   CHECK_EQ(tcp::cookie_mss_values[tcp::cookie_mss_index(s)], 1460);
   s.mss = 1459;

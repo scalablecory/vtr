@@ -375,18 +375,21 @@ public:
     est_acc_ += std::uint64_t{n} * mss * (w_est_ < w_max_ ? 9u : 17u);
     w_est_ += est_acc_ / den; // 64 bits: a byte count it never reaches
     est_acc_ %= den;
-    // 4.2: the target is W_cubic(t + RTT), within [cwnd, 1.5 cwnd]: C (t - K)^3 + W_max,
-    // with C 0.4 segments/s^3 = 4e-10 segments/ms^3 (d clamped to 100 s, so that the
-    // micro-segment count below fits 64 bits).
-    std::int64_t d = (now - epoch_ + rtt).count_ms() - k_ms_;
-    d = std::clamp<std::int64_t>(d, -100'000, 100'000);
-    const std::int64_t w =
-        static_cast<std::int64_t>(origin_) + d * d * d * 4 / 10'000 * mss / 1'000'000;
-    if (static_cast<std::uint64_t>(std::max<std::int64_t>(w, 0)) < w_est_) {
-      if (cwnd_ < w_est_) // the Reno-friendly region: Reno would be faster
+    // W_cubic(t) = C (t - K)^3 + W_max, with C 0.4 segments/s^3 = 4e-10 segments/ms^3
+    // (t - K clamped to 100 s, so that the micro-segment count fits 64 bits).
+    auto w_cubic = [&](time::duration t) {
+      const std::int64_t d = std::clamp<std::int64_t>(t.count_ms() - k_ms_, -100'000, 100'000);
+      return static_cast<std::int64_t>(origin_) + d * d * d * 4 / 10'000 * mss / 1'000'000;
+    };
+    // 4.3: the Reno-friendly region is where W_cubic(t) is below W_est: Reno would be
+    // faster.
+    if (static_cast<std::uint64_t>(std::max<std::int64_t>(w_cubic(now - epoch_), 0)) < w_est_) {
+      if (cwnd_ < w_est_)
         grow(static_cast<std::uint32_t>(std::min<std::uint64_t>(w_est_ - cwnd_, cap)), cap);
       return;
     }
+    // 4.2: the target is W_cubic(t + RTT), within [cwnd, 1.5 cwnd].
+    const std::int64_t w = w_cubic(now - epoch_ + rtt);
     const std::int64_t target = std::clamp<std::int64_t>(w, cwnd_, cwnd_ + cwnd_ / 2);
     // (target - cwnd) / cwnd an SMSS acknowledged, in bytes, the remainder carried.
     ca_acc_ += static_cast<std::uint64_t>(target - cwnd_) * n;
@@ -1014,9 +1017,9 @@ private:
 // timestamps, our SYN-ACK's TSval carries the client's other options in its low 6 bits
 // (window scale + 1 in 4, SACK, ECN), the clock rounded down so that later TSvals stay
 // ahead of it; without, the connection has none of them (RFC 4987 3.6's loss).
-inline constexpr std::uint16_t cookie_mss_values[8] = {536,  1200, 1300, 1360,
-                                                       1400, 1440, 1460, 8960};
-// The largest value not above the SYN's MSS (536 without one).
+inline constexpr std::uint16_t cookie_mss_values[8] = {64, 536, 1200, 1300, 1360, 1440, 1460, 8960};
+// The largest value not above the SYN's MSS (536 without one; 64, the default
+// `config::min_mss`, below 536, which the connection then raises to its own `min_mss`).
 [[nodiscard]] std::uint8_t cookie_mss_index(const segment& syn) noexcept;
 // The window shift a connection with `rx_capacity` bytes of receive buffer offers.
 [[nodiscard]] std::uint8_t window_shift_for(std::size_t rx_capacity) noexcept;

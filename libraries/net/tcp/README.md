@@ -121,8 +121,10 @@ connections with `config::rack` (on by default):
   last send or ACK (plus 200 ms with one segment out), at most when the RTO would fire.
   It is new data past the congestion window if the peer's window takes it, else the last
   segment again (`tlp_probes`); its ACK's SACK blocks let RACK find the rest. A
-  retransmitted probe that repaired a loss (no D-SACK for it) cuts the window
-  (`tlp_recoveries`).
+  retransmitted probe that repaired a loss cuts the window (`tlp_recoveries`), as RFC
+  8985 7.4.2's `TLP_process_ack` decides: an ACK past the probe without a D-SACK for it
+  cuts; one of exactly its end may be the original's, late, and waits; a D-SACK for it,
+  or a duplicate ACK without SACK blocks, ends the episode without a cut.
 
 `tcp_test_minimal` runs the cases built without SACK, timestamps, ECN or RACK, and
 `tcp_test_no_rack` those with SACK alone. The inline namespace names the four choices
@@ -149,11 +151,17 @@ retransmissions, ACKs and window probes are not held; go-back-N after a timeout 
 that many bytes in one output whose `segment_size` says where a device cuts it (0: a
 single segment). A burst is whole segments, unless it carries all the data there is; it
 is cut short to whole segments by the windows, the tail going out (or waiting for Nagle)
-as an ordinary segment. Never in a burst: retransmissions, urgent data, and the segment
-carrying CWR. FIN and PSH belong on the last segment, CWR on the first (the device
-copies the flags; `vtr/net/segmentation.hpp` in netstack shows the rules). Tests:
-`tcp_test` "with a burst", "bursts are whole segments", "urgent data is never part of
-a burst", "the segment carrying CWR is never part of a burst".
+as an ordinary segment. Go-back-N after a timeout is sent in bursts too. Never in a
+burst: fast and RACK retransmissions, urgent data, the segment carrying CWR, and one
+carrying a D-SACK (the device copies the header to every segment, and a duplicate is
+reported once, RFC 2883 4: that output is one segment, the burst follows). FIN and PSH
+belong on the last segment, CWR on the first (`vtr/net/segmentation.hpp` in netstack shows
+the rules). RACK sees inside a burst: its segments were sent at one time, so those SACKed
+above a hole in it are later transmissions than the hole (RFC 8985 orders equal times by
+sequence), and the part of a burst's record an ACK delivers leaves the rest out as
+records of that time. Tests: `tcp_test` "with a burst", "bursts are whole segments",
+"urgent data is never part of a burst", "the segment carrying CWR is never part of a
+burst", "a D-SACK is never part of a burst", "RACK sees a loss inside a burst".
 
 ## Not supported
 Pacing of fast and RACK retransmissions, HyStart++ and CUBIC's spurious-loss undo, RACK's adaptive reordering window (RFC 8985 6.2 step 4's
@@ -170,8 +178,11 @@ the stateless SYN-ACK (`cookie_syn_ack`: as `open_passive` would answer, but the
 carries the client's window scale, SACK and ECN in its low 6 bits, the clock rounded down
 so later TSvals stay ahead) and the connection from the returning ACK (`cookie_syn`,
 `connection::open_from_cookie`, which takes the ACK's data and no RTT sample from the
-encoded TSval). The cookie's 3 MSS bits index `cookie_mss_values`. Without timestamps the
-connection has none of those options.
+encoded TSval). The cookie's 3 MSS bits index `cookie_mss_values`: the largest value not
+above the SYN's MSS (536 without the option), so a cookie connection never sends more than
+the peer allowed; below 536 the value is 64, which the connection raises to its
+`config::min_mss` as an ordinary one does (Linux's table would raise a peer's 100 to 536).
+Without timestamps the connection has none of those options.
 
 ## Known hazards
 - **A zero window lasts as long as the peer answers.** Persist probes keep a closed window
@@ -188,9 +199,12 @@ connection has none of those options.
   only with PAWS. In a build without timestamps, it must not negotiate scaling with
   those peers at all.
 - **Four out-of-order ranges.** The receiver tracks at most four ranges of out-of-order
-  data, keeping those nearest RCV.NXT; data beyond them is forgotten (`ranges_dropped`)
-  and must be sent again, and SACK reports only these. A peer without SACK (or a build
-  without it) learns of each hole only through duplicate ACKs or its retransmission
+  data. Without SACK it keeps those nearest RCV.NXT, forgetting the farthest; with SACK
+  it never forgets a range it has reported (RFC 2018 8: the sender keeps SACKed data
+  SACKed and would resend it only after its RTO), so the data that would need a fifth
+  range is forgotten instead, unSACKed, and the sender resends it as a hole. Either way
+  `ranges_dropped` counts it and the data must be sent again. A peer without SACK (or a
+  build without it) learns of each hole only through duplicate ACKs or its retransmission
   timer. On a heavily reordering path a large window then recovers slowly (seconds, not
   minutes). The sender's scoreboard likewise keeps four ranges: holes above the fourth
   wait for the scoreboard to move up.
