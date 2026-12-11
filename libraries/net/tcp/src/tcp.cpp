@@ -252,11 +252,17 @@ std::size_t byte_ring::push(std::span<const std::byte> d) noexcept {
   return n;
 }
 
+// head_ and every offset are below the capacity, so a sum wraps at most once: a compare
+// and a subtraction, not a division (tens of cycles on the per-segment path).
+std::size_t byte_ring::wrap(std::size_t i) const noexcept {
+  return i >= buf_.size() ? i - buf_.size() : i;
+}
+
 std::size_t byte_ring::write_at(std::size_t off, std::span<const std::byte> d) noexcept {
   if (off >= buf_.size())
     return 0;
   std::size_t n = std::min(d.size(), buf_.size() - off);
-  std::size_t pos = (head_ + off) % buf_.size();
+  std::size_t pos = wrap(head_ + off);
   std::size_t first = std::min(n, buf_.size() - pos);
   std::memcpy(buf_.data() + pos, d.data(), first);
   std::memcpy(buf_.data(), d.data() + first, n - first);
@@ -267,7 +273,7 @@ std::size_t byte_ring::peek(std::size_t off, std::span<std::byte> out) const noe
   if (off >= size_)
     return 0;
   std::size_t n = std::min(out.size(), size_ - off);
-  std::size_t pos = (head_ + off) % buf_.size();
+  std::size_t pos = wrap(head_ + off);
   std::size_t first = std::min(n, buf_.size() - pos);
   std::memcpy(out.data(), buf_.data() + pos, first);
   std::memcpy(out.data() + first, buf_.data(), n - first);
@@ -278,7 +284,7 @@ void byte_ring::consume(std::size_t n) noexcept {
   n = std::min(n, size_);
   if (buf_.empty())
     return;
-  head_ = (head_ + n) % buf_.size();
+  head_ = wrap(head_ + n);
   size_ -= n;
   // The head is never reset when empty: out-of-order bytes may already sit past it.
 }
@@ -1243,8 +1249,10 @@ void connection::xmit_note(seq begin, seq end, time::instant at, bool retx) noex
     return;
   // A byte's latest transmission is the one that counts: older records give way. A record
   // the new one splits keeps its lower part (the rest is forgotten, left to IsLost and
-  // the RTO: never called lost on old information).
-  for (unsigned i = 0; i < xmit_count_;) {
+  // the RTO: never called lost on old information). New data starts at or past every
+  // record's end and needs no scan.
+  const bool beyond = xmit_count_ == 0 || !(begin < xmit_high_);
+  for (unsigned i = 0; !beyond && i < xmit_count_;) {
     xmit_record& r = xmit_[i];
     if (!(begin < r.end) || !(r.begin < end)) {
       ++i; // apart
@@ -1277,21 +1285,25 @@ void connection::xmit_note(seq begin, seq end, time::instant at, bool retx) noex
     std::copy(xmit_ + best + 1, xmit_ + xmit_count_, xmit_ + best);
     --xmit_count_;
   }
+  if (xmit_count_ == 0 || xmit_high_ < end)
+    xmit_high_ = end;
   xmit_[xmit_count_++] = {begin, end, at, retx};
 }
 
 void connection::rack_on_ack(const segment& s, seq old_una, time::instant now) noexcept {
   const seq a = s.acknowledgment;
   const seq fack_before = rack_fack_;
-  for (unsigned i = 0; i < xmit_count_;) {
-    xmit_record& r = xmit_[i];
+  // One pass: the records still out move down over those delivered (`kept` of them).
+  unsigned kept = 0;
+  for (unsigned i = 0; i < xmit_count_; ++i) {
+    const xmit_record r = xmit_[i];
     const bool stale = !(old_una < r.end); // acknowledged before (not kept, normally)
     bool delivered = stale || (old_una < a && !(a < r.end));
     for (unsigned b = 0; b < s.sack_count && !delivered; ++b)
       delivered = !(r.begin < s.sack[b].begin) && !(s.sack[b].end < r.end) &&
                   s.sack[b].begin < s.sack[b].end;
     if (!delivered) {
-      ++i; // (partly acknowledged, it gives the same verdicts for what is still out)
+      xmit_[kept++] = r; // (partly acknowledged, it gives the same verdicts for what is out)
       continue;
     }
     if (!stale) {
@@ -1316,9 +1328,8 @@ void connection::rack_on_ack(const segment& s, seq old_una, time::instant now) n
       if (rack_fack_ < r.end)
         rack_fack_ = r.end;
     }
-    std::copy(xmit_ + i + 1, xmit_ + xmit_count_, xmit_ + i);
-    --xmit_count_;
   }
+  xmit_count_ = kept;
 }
 
 time::duration connection::rack_reo_wnd() const noexcept {

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Per-segment cost down about 6% (8% on a 64 KiB transfer): the byte rings wrap without
+  division, and RACK's transmission log skips its overlap scan for new data and compacts
+  in one pass on an ACK.
 - SYN cookies' TCP half: `cookie_syn_ack`, `cookie_syn`, `cookie_mss_index`,
   `cookie_mss_values`, `window_shift_for` and `connection::open_from_cookie`.
 - Pacing: `config::pacing` (off by default), `pacing_ss_percent` and

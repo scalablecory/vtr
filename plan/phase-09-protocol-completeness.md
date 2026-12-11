@@ -16,9 +16,12 @@
       cwnd / SRTT; a runtime switch: its state is two instants; partial: fast and RACK
       retransmissions are not paced, and a segment the host could not send leaves the
       pacing time advanced by one interval).
-- [ ] TCP per-segment cost: a profile-guided pass (`tcp_bench`: timestamps and SACK add
+- [x] TCP per-segment cost: a profile-guided pass (`tcp_bench`: timestamps and SACK add
       about 120 ns to a segment and its ACK, RACK 85 ns more, against 346 ns before them;
-      `perf` is not permitted on the dev machine, so with callgrind).
+      `perf` is not permitted on the dev machine, so with callgrind). Done 2026-12-10:
+      ring wrap without division, RACK's log not scanned for new data and compacted in
+      one pass; 634 to 596 ns a segment, 16571 to 15238 ns per 64 KiB (tcp README; each
+      change's mutation killed).
 - [x] TCP timestamps and PAWS come first in this phase: until they exist, window shifts
       above 0 toward non-local peers are refused (phase 6c), so larger buffers and any
       use beyond a LAN wait on them. (Done 2026-12-10, decision 0042, proposed: RFC 7323

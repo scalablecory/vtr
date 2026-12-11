@@ -220,4 +220,24 @@ On 2026-12-07, before timestamps, SACK and RACK, the segment took 346 ns and the
 transfer 12843 ns, at a load of 4.2 to 6.6. Timestamps and SACK cost about 120 ns a
 segment and its ACK, and RACK 85 ns more (its log and timers on every segment). Even off,
 the segment costs about 50 ns more than before: the larger `segment` (four SACK blocks)
-and the checks. A profile-guided pass on these paths is open in phase 9.
+and the checks.
+
+Profile pass, 2026-12-10 (callgrind on linux-clang; `perf` is not permitted here). Of
+about 4800 instructions per segment and its ACK, 800 are the payload copies (memcpy,
+inherent), and no single function stands out: `next_output` 580, `process_ack` 570,
+`on_segment` 370. Two changes: the receive and send rings wrap with a compare instead of
+`%` (a division on every write, peek and consume), and RACK's transmission log is not
+scanned when a segment is new data past every record (a high mark), and is compacted in
+one pass on an ACK instead of shifting it per delivered record. Measured alternately
+against the previous build, three rounds of five runs each, fastest, at a load of 1.3 to
+1.4 under `tools/perf/lock.py`:
+
+| Benchmark | before | after |
+|---|---|---|
+| one 1460-byte segment end to end, ACKed | 634 | 596 |
+| the same, RACK off | 549 | 515 |
+| the same, timestamps, SACK and RACK off | 418 | 391 |
+| 64 KiB transfer, delayed ACKs (per 64 KiB) | 16571 | 15238 |
+
+The rest of the cost is spread thin over option handling, timers and the checks each
+segment needs; no further change was worth its complexity.

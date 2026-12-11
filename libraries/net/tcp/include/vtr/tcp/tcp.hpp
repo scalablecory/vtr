@@ -191,6 +191,7 @@ public:
   void clear() noexcept { head_ = size_ = 0; }
 
 private:
+  [[nodiscard]] std::size_t wrap(std::size_t i) const noexcept;
   std::span<std::byte> buf_{};
   std::size_t head_ = 0;
   std::size_t size_ = 0;
@@ -893,6 +894,9 @@ private:
   static constexpr unsigned max_xmit = 16;
   xmit_record xmit_[max_xmit]{};
   unsigned xmit_count_ = 0;
+  // At or above every record's end (exact after an insert, possibly above after removals):
+  // a transmission from here on overlaps none, so xmit_note need not scan.
+  seq xmit_high_{};
   time::instant rack_xmit_ts_ = time::instant::min();
   seq rack_end_seq_{}, rack_fack_{};
   time::duration rack_rtt_{}, rack_min_rtt_ = time::duration::max();
