@@ -63,5 +63,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0044](0044-mdns-ipv6-and-dns-sd.md) | mDNS over IPv6, AAAA records and DNS-SD | proposed |
 | [0045](0045-crypto-provider-contracts.md) | Crypto provider contracts, algorithm set and the security area | proposed |
 | [0046](0046-x509-validation-profile.md) | The X.509 certificate and path-validation profile | proposed |
+| [0047](0047-tls-record-layer-and-codec-policy.md) | TLS 1.3 record limits, key schedule shape and codec policy | proposed |
 
 Records are added to this index as they land.
