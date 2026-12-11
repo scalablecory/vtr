@@ -9,7 +9,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   renewal that changes nothing no longer flushes the ARP cache or announces the address
   again (P9A-8, `net::dhcp_host_adapter`); past four option 121 routes the most specific
   are kept, and `lease_info::routes_dropped` (16 bits, saturating) counts the others
-  (P9A-14).
+  (P9A-14). New known hazard (README): TCP on a link under 576 (TCP's own MSS floor).
 
 - Long options (RFC 3396): every option is the concatenation of its instances, across the
   overloaded areas too. Two message-type options are now no message type (the last one
