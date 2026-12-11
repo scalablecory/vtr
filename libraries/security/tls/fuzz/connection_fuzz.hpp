@@ -147,6 +147,7 @@ struct reached {
   bool failed = false;
   std::size_t data = 0;
   std::size_t tickets = 0;
+  bytes last_ticket;
 };
 
 // Feeds `in` to `e` until it needs more or fails; what it writes is appended to `to_peer`.
@@ -169,6 +170,7 @@ void feed(E& e, std::span<std::byte> in, bytes& to_peer, reached& r) {
       break;
     case event::ticket:
       ++r.tickets;
+      r.last_ticket.assign(st.data.begin(), st.data.end());
       break;
     case event::peer_closed:
       r.peer_closed = true;
@@ -269,7 +271,7 @@ struct world {
     pump();
     if (rc.tickets != 0) {
       kept = c->ticket().clone();
-      kept_ticket.assign(c->ticket().ticket.begin(), c->ticket().ticket.end());
+      kept_ticket = rc.last_ticket;
       kept.ticket = kept_ticket;
     }
   }

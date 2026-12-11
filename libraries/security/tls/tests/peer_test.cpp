@@ -800,7 +800,7 @@ TEST_CASE("client: tickets: over 7 days is illegal_parameter, zero is discarded,
       tickets += t.cs.events[i].what == event::ticket;
     CHECK_EQ(tickets, 3u);
     CHECK_EQ(t.c->ticket().lifetime, 604800u);
-    CHECK_EQ(to_hex(t.c->ticket().ticket), "aabbcc");
+    CHECK_EQ(to_hex(t.cs.last_ticket), "aabbcc");
     CHECK(t.cs.inbox.empty());
   }
 }

@@ -331,9 +331,10 @@ namespace {
 struct kept {
   session s;
   bytes ticket;
-  void keep(const session& from) {
+  // The session and the bytes event::ticket delivered (side::last_ticket).
+  void keep(const session& from, const bytes& ticket_bytes) {
     s = from.clone();
-    ticket.assign(from.ticket.begin(), from.ticket.end());
+    ticket = ticket_bytes;
     s.ticket = ticket;
   }
 };
@@ -344,7 +345,11 @@ void first_connection(D& d, kept& k) {
   d.run();
   REQUIRE(d.connected());
   REQUIRE(d.cs.saw(event::ticket));
-  k.keep(d.c->ticket());
+  // The client's session holds no view of the record; it is usable once given the copy.
+  CHECK(d.c->ticket().ticket.empty());
+  CHECK(!d.c->ticket().usable(d.clock.ms));
+  k.keep(d.c->ticket(), d.cs.last_ticket);
+  CHECK(k.s.usable(d.clock.ms));
 }
 
 } // namespace
@@ -369,7 +374,7 @@ TEST_CASE("connection: a ticket resumes the session (psk_dhe_ke), skipping the c
   // The resumed connection issues a fresh ticket, which resumes too.
   REQUIRE(d.cs.saw(event::ticket));
   kept k2;
-  k2.keep(d.c->ticket());
+  k2.keep(d.c->ticket(), d.cs.last_ticket);
   CHECK(to_hex(k2.ticket) != to_hex(k.ticket));
   d.ccfg.resume = &k2.s;
   d.run();

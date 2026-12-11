@@ -45,9 +45,11 @@
 // the client has none, decision 0045); post-handshake authentication is not offered, so a
 // later CertificateRequest is unexpected_message.
 //
-// Tickets: a NewSessionTicket with a lifetime is reported as event::ticket; ticket() then
-// holds the session (the PSK of 4.6.1, wiped when it dies) with a view of the ticket,
-// which the caller copies before dropping the record.
+// Tickets: a NewSessionTicket with a lifetime is reported as event::ticket, the step's
+// `data` holding the ticket's bytes (valid, like application data, until the next call);
+// ticket() then holds the session (the PSK of 4.6.1, wiped when it dies). The caller copies
+// the bytes and points the session's `ticket` at its copy; until it does, the session is
+// not usable, so no view of a dropped record is ever offered.
 #pragma once
 
 #include <array>
@@ -189,7 +191,7 @@ public:
   // The server's CertificateVerify scheme (0 when resumed).
   [[nodiscard]] std::uint16_t signature_scheme() const noexcept { return scheme_; }
   [[nodiscard]] bool hello_retried() const noexcept { return hello_retried_; }
-  // The session of the last event::ticket.
+  // The session of the last event::ticket, without its ticket bytes (the step's data).
   [[nodiscard]] const session& ticket() const noexcept { return ticket_; }
 
 private:
@@ -685,11 +687,12 @@ private:
       ticket_.psk_size = H::digest_size;
     });
     ticket_.suite = this->suite_;
-    ticket_.ticket = t.ticket;
+    ticket_.ticket = {}; // the caller's copy of s.data, which lives only until the next step
     ticket_.age_add = t.ticket_age_add;
     ticket_.lifetime = t.ticket_lifetime;
     ticket_.received_ms = cfg_.clock.unix_ms();
     s.what = event::ticket;
+    s.data = t.ticket;
     return {};
   }
 

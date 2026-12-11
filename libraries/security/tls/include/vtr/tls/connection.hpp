@@ -100,7 +100,9 @@ struct step {
   std::size_t consumed = 0;
   std::size_t written = 0;
   event what = event::none;
-  std::span<std::byte> data;         // event::data
+  // event::data: the application data; event::ticket (client): the ticket's bytes. A view
+  // of the caller's input (or the reassembly storage), valid until the next call.
+  std::span<const std::byte> data;
   alert error = alert::close_notify; // event::failed
   bool from_peer = false;            // event::failed: the alert was the peer's
 };

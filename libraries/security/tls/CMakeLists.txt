@@ -33,6 +33,18 @@ if(TARGET tls_trace_test AND VTR_TLS_LIBCRYPTO)
   target_link_libraries(tls_trace_test PRIVATE ${VTR_TLS_LIBCRYPTO})
   target_compile_definitions(tls_trace_test PRIVATE VTR_TLS_HAVE_OPENSSL=1)
 endif()
+# Interoperability with OpenSSL's s_client and s_server over loopback TCP (exit 77, a
+# skip, without openssl or python's cryptography).
+if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+  vtr_target_name(tls tls_target)
+  add_executable(tls_interop_peer tests/interop_peer.cpp)
+  target_link_libraries(tls_interop_peer PRIVATE ${tls_target})
+  _vtr_link_common(tls_interop_peer)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  add_test(NAME tls_interop COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:tls_interop_peer>)
+  set_tests_properties(tls_interop PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+endif()
 vtr_fuzz(NAME tls_record_fuzz SOURCES fuzz/record_fuzz.cpp DEPS tls CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/record_corpus)
 vtr_fuzz(NAME tls_handshake_fuzz SOURCES fuzz/handshake_fuzz.cpp DEPS tls CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/handshake_corpus)
 vtr_fuzz(NAME tls_connection_fuzz SOURCES fuzz/connection_fuzz.cpp DEPS tls random CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/connection_corpus)
