@@ -1193,7 +1193,9 @@ private:
   [[nodiscard]] v6::view v6v() noexcept { return hooks_->v6_tables(*this); }
   void v6_start() noexcept;
   void on_ipv6(vtr::lease& frame, std::span<const std::byte> p, bool l2_multicast) noexcept;
-  void on_icmp6(const ip::v6::parsed& pk, std::span<const std::byte> msg) noexcept;
+  // `router_alert`: the packet carried a hop-by-hop Router Alert option (MLD queries need it).
+  void on_icmp6(const ip::v6::parsed& pk, std::span<const std::byte> msg,
+                bool router_alert) noexcept;
   void on_ns(const ip::v6::header& h, std::span<const std::byte> msg) noexcept;
   void on_na(const ip::v6::header& h, std::span<const std::byte> msg) noexcept;
   void on_ra(const ip::v6::header& h, std::span<const std::byte> msg) noexcept;
@@ -1247,6 +1249,10 @@ private:
   void v6_leave(const io::ipv6_address& g) noexcept;
   void v6_send_reports(time::instant now) noexcept;
   void v6_report(std::span<const io::ipv6_address> groups, std::uint8_t record_type) noexcept;
+  // An MLDv2 report of one IS_IN record: `group` with the recorded queried sources.
+  void v6_report_sources(const io::ipv6_address& group) noexcept;
+  // Enter (true) or leave MLDv1 compatibility mode, cancelling pending reports (8.2.1).
+  void v6_mld_mode(bool v1) noexcept;
   void v6_randomize_reachable() noexcept;
 
   stack_config cfg_;

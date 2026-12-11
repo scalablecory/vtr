@@ -377,7 +377,23 @@ struct query {
   io::ipv6_address group{}; // any(): a general query
   std::uint32_t max_response_ms = 0;
   bool v1 = false; // a 24-byte MLDv1 query (RFC 2710)
+  // MLDv2 (5.1.8, 5.1.9): the querier's Robustness Variable and Query Interval, 0 when the
+  // query gives none; the queried sources (16 bytes each), for a source-specific query.
+  std::uint8_t qrv = 0;
+  std::uint32_t qqi_s = 0;
+  std::span<const std::byte> sources{};
+  [[nodiscard]] std::size_t source_count() const noexcept { return sources.size() / 16; }
+  [[nodiscard]] io::ipv6_address source(std::size_t i) const noexcept {
+    return v6::read_address(sources.data() + 16 * i);
+  }
 };
+
+// Querier's Query Interval Code to seconds (RFC 3810 5.1.9).
+constexpr std::uint32_t qqi_seconds(std::uint8_t code) noexcept {
+  if (code < 128)
+    return code;
+  return static_cast<std::uint32_t>((code & 0x0fu) | 0x10u) << (((code >> 4) & 0x7u) + 3);
+}
 
 // Max Response Code to milliseconds (RFC 3810 5.1.3).
 constexpr std::uint32_t max_response_ms(std::uint16_t code) noexcept {
@@ -388,7 +404,8 @@ constexpr std::uint32_t max_response_ms(std::uint16_t code) noexcept {
 }
 
 // A query (5.1): from a link-local source, hop limit 1, a valid checksum; 24 bytes (v1) or
-// at least 28 (v2). Router Alert is not required of the packet (some routers omit it).
+// at least 28 (v2). The Router Alert option the packet must also carry (RFC 3810 6.2) is in
+// its extension headers: the caller checks it (`v6::chain::router_alert`).
 inline std::optional<query> parse_query(const v6::header& h,
                                         std::span<const std::byte> msg) noexcept {
   if (msg.size() < 24 || (msg.size() > 24 && msg.size() < 28) || !h.source.is_link_local() ||
@@ -401,6 +418,15 @@ inline std::optional<query> parse_query(const v6::header& h,
   q.group = v6::read_address(msg.data() + 8);
   if (!q.group.is_any() && !q.group.is_multicast())
     return std::nullopt;
+  if (!q.v1) {
+    q.qrv = std::to_integer<std::uint8_t>(msg[24]) & 0x7u;
+    q.qqi_s = qqi_seconds(std::to_integer<std::uint8_t>(msg[25]));
+    const std::size_t n = load_be16(msg.data() + 26);
+    if (msg.size() < 28 + 16 * n)
+      return std::nullopt; // sources past the end
+    if (!q.group.is_any()) // a general query names no sources (5.1.10): any are ignored
+      q.sources = msg.subspan(28, 16 * n);
+  }
   return q;
 }
 
@@ -422,6 +448,16 @@ inline std::size_t write_record(std::byte* out, std::uint8_t record_type,
   store_be16(out + 2, 0); // no sources
   v6::write_address(out + 4, group);
   return record_size;
+}
+// A record with `sources`: 20 bytes and 16 per source.
+inline std::size_t write_record(std::byte* out, std::uint8_t record_type,
+                                const io::ipv6_address& group,
+                                std::span<const io::ipv6_address> sources) noexcept {
+  const std::size_t n = write_record(out, record_type, group);
+  store_be16(out + 2, static_cast<std::uint16_t>(sources.size()));
+  for (std::size_t i = 0; i < sources.size(); ++i)
+    v6::write_address(out + n + 16 * i, sources[i]);
+  return n + 16 * sources.size();
 }
 } // namespace mld
 

@@ -455,3 +455,47 @@ TEST_CASE("ipv6: MLD queries of both versions parse; reports are built (RFC 3810
   CHECK(v6::read_address(r.data() + 12) == addr("ff02::1:ff00:5"));
   CHECK_EQ(std::to_integer<int>(r[28]), 3);
 }
+
+TEST_CASE("ipv6: MLDv2 queries give QRV, QQI and their sources; records carry sources "
+          "(RFC 3810 5.1.8-5.1.11, 5.2.4)") {
+  std::vector<std::byte> g(16), s1(16), s2(16);
+  v6::write_address(g.data(), addr("ff02::fb"));
+  v6::write_address(s1.data(), addr("2001:db8::a"));
+  v6::write_address(s2.data(), addr("2001:db8::b"));
+  // QRV 3 (S flag set too), QQIC 0x8a (exponent 0, mantissa 10: (10 | 16) << 3 = 208 s),
+  // two sources.
+  auto q2 =
+      cat(cat(cat(cat(bytes({130, 0, 0, 0, 0, 100, 0, 0}), g), bytes({0x0b, 0x8a, 0, 2})), s1), s2);
+  auto p = nd(q2, "fe80::1", "ff02::fb", 1);
+  auto q = icmp6::mld::parse_query(p.h, p.msg);
+  REQUIRE(q.has_value());
+  CHECK_EQ(q->qrv, 3);
+  CHECK_EQ(q->qqi_s, 208u);
+  REQUIRE(q->source_count() == 2u);
+  CHECK(q->source(0) == addr("2001:db8::a"));
+  CHECK(q->source(1) == addr("2001:db8::b"));
+  CHECK_EQ(icmp6::mld::qqi_seconds(125), 125u);
+  CHECK_EQ(icmp6::mld::qqi_seconds(0xff), 31u << 10);
+  // More sources claimed than present: refused.
+  auto short_q = q2;
+  short_q[27] = std::byte{3};
+  p = nd(short_q, "fe80::1", "ff02::fb", 1);
+  CHECK(!icmp6::mld::parse_query(p.h, p.msg));
+  // A general query's sources are ignored.
+  std::vector<std::byte> zero(16);
+  auto gq = cat(cat(cat(bytes({130, 0, 0, 0, 0, 100, 0, 0}), zero), bytes({2, 125, 0, 1})), s1);
+  p = nd(gq, "fe80::1", "ff02::1", 1);
+  q = icmp6::mld::parse_query(p.h, p.msg);
+  REQUIRE(q.has_value());
+  CHECK(q->group.is_any());
+  CHECK_EQ(q->source_count(), 0u);
+  // A record with two sources: 20 + 32 bytes, the count in its third and fourth bytes.
+  std::vector<std::byte> r(52);
+  const io::ipv6_address srcs[] = {addr("2001:db8::a"), addr("2001:db8::b")};
+  CHECK_EQ(icmp6::mld::write_record(r.data(), icmp6::mld::mode_is_include, addr("ff02::fb"), srcs),
+           52u);
+  CHECK_EQ(std::to_integer<int>(r[0]), 1);
+  CHECK_EQ(load_be16(r.data() + 2), 2);
+  CHECK(v6::read_address(r.data() + 4) == addr("ff02::fb"));
+  CHECK(v6::read_address(r.data() + 36) == addr("2001:db8::b"));
+}

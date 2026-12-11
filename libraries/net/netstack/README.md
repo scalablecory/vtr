@@ -67,7 +67,9 @@ reachability runs reachable, stale, delay (5 s), probe (three unicast solicitati
 the override flag guards a known address; redirects from the current first hop apply.
 The stack defends its addresses, answers solicitations and echo requests (to its
 addresses and to groups it is in), and reports its groups with MLDv2 (RFC 3810: two
-unsolicited reports per change, answers to general and group queries, MLDv1 compatibility).
+unsolicited reports per change, current-state answers to general, group and
+source-specific queries, queries without Router Alert dropped, MLDv1 compatibility for
+the Older Version Querier Present Timeout, a change of mode cancelling pending reports).
 `add_ipv6_address`, `ipv6_addresses`, `ipv6_link_local`, `ipv6_source_for` (RFC 6724 for
 one interface), `join_group6`/`leave_group6`, `ipv6_neighbors`, `ipv6_routers` and
 `ipv6_stats` are the API. UDP: `udp6_bind` gives a dual-stack `udp6_socket`

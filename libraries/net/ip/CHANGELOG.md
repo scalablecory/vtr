@@ -8,6 +8,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   sum, fragment and Router Alert headers) and `icmp6.hpp` (ICMPv6 errors and echo,
   neighbor discovery, MLDv2); test `ipv6_test`, fuzz target `ipv6_packet_fuzz`.
 - `v6::param::incomplete_chain` (RFC 7112's parameter problem code 3).
+- `v6::chain::next_header_field` (where an unrecognized Next Header is); MLDv2 queries give
+  QRV, QQI (`mld::qqi_seconds`) and their sources; `mld::write_record` with sources.
 - `route`: a static route (destination, prefix, router; `matches`), for the stack's
   route table.
 - `detail::checksum_add_neon` on AArch64, compared with the reference by the tests and

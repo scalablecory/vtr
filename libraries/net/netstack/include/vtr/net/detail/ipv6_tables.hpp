@@ -67,7 +67,15 @@ struct group {
   std::uint8_t reports_left = 0; // unsolicited reports still to send (Robustness Variable)
   time::instant report_at = time::instant::max();
   bool leaving = false; // a state-change report for leaving is pending
+  // A pending answer to a query for this group (RFC 3810 6.2, the Multicast Address
+  // Timer); `query_sources`: it answers the sources in state::query_sources (rule 3, 5).
+  bool query_sources = false;
+  time::instant query_at = time::instant::max();
 };
+// The queried sources of a pending answer to a Multicast Address and Source Specific Query
+// (RFC 3810 6.2 rules 3, 5). One group at a time has them; another group's, or more than
+// fit, make that answer the group's full current state.
+inline constexpr std::size_t query_source_capacity = 8;
 // A path MTU estimate below the link's (Packet Too Big, RFC 8201), or a redirect (RFC
 // 4861 8.3): the destination cache's entries this stack keeps.
 struct destination {
@@ -97,7 +105,9 @@ struct stats {
                 path_mtu_expired = 0, datagrams_fragmented = 0, fragments_sent = 0,
                 fragmentation_failures = 0, fragments_received = 0, reassembled = 0,
                 reassembly_timeouts = 0, reassembly_overlaps = 0, reassembly_evictions = 0,
-                address_unreachable = 0; // queued packets whose next hop never answered
+                address_unreachable = 0, // queued packets whose next hop never answered
+      // source-specific queries answered with the full state (no room, 6.2)
+      mld_query_sources_dropped = 0;
 };
 
 // A packet being reassembled (RFC 8200 4.5): fragments are told apart by source,
@@ -130,7 +140,6 @@ inline constexpr std::uint32_t reachable_time_ms = 30000, retrans_timer_ms = 100
 inline constexpr time::duration reachable_redraw = time::seconds(2 * 3600);
 inline constexpr unsigned mld_robustness = 2;
 inline constexpr time::duration mld_unsolicited_interval = time::seconds(1);
-inline constexpr time::duration mld_v1_querier_timeout = time::seconds(260);
 inline constexpr time::duration two_hours = time::seconds(7200); // RFC 4862 5.5.3 (e)
 // A lowered path MTU estimate is tried again after this (RFC 8201 4 and 5.3: at least five
 // minutes, ten recommended).
@@ -159,6 +168,14 @@ struct state {
   time::instant rs_at = time::instant::max();
   time::instant general_report_at = time::instant::max(); // answer to a general query
   time::instant v1_querier_until{};                       // MLDv1 compatibility (RFC 3810 8)
+  bool v1_mode = false; // Host Compatibility Mode is MLDv1 (8.2.1)
+  // From the last MLDv2 query (5.1.8, 5.1.9): for the Older Version Querier Present
+  // Timeout (9.12).
+  std::uint8_t mld_robustness = 2;
+  std::uint32_t mld_query_interval_s = 125;
+  // The sources of the one group whose pending answer has query_sources set.
+  io::ipv6_address query_sources[query_source_capacity]{};
+  std::uint8_t query_source_count = 0;
   // Fragment identifications (RFC 7739 5.1: unpredictable): a keyed hash of the destination
   // and a counter.
   random::key frag_key{0, 0};

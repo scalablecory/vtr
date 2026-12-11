@@ -17,6 +17,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - IPv6 compliance rows (RFC 8200, 4443, 4861, 4862): `stack_config::ipv6_dad_transmits`,
   `stack::ipv6_nd_times`, `v6::stats::address_unreachable`; the resolution queue holds a
   frame per neighbor entry; solicited-node reports wait DAD's random delay.
+- MLDv2 (RFC 3810 rows): queries need Router Alert; group and source-specific queries get
+  current-state answers (MODE_IS_EXCLUDE, IS_IN of the queried sources); MLDv1 mode lasts
+  the Older Version Querier Present Timeout and a mode change cancels pending reports; a
+  rejoin during a leave's repeats reuses its entry; reports batch any number of groups.
 - ICMPv6 errors received: Packet Too Big and IPv6 path MTU discovery (RFC 8201, ageing,
   RFC 5927 validation for TCP), hard and soft errors to TCP, `udp6_socket::take_error`
   (`udp6_error`), `stack::ipv6_path_mtu`.
