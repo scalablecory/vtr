@@ -5,6 +5,12 @@ claims; visually inspected the application schematic and response plots and the
 grant's block diagram, phase-offset illustration, damping plot and contour plot.
 No circuit simulation, hardware measurements or legal opinion is included.
 
+Follow-up: the [hardware investigation](smartvektor-hardware.md) now includes an
+executable loaded ideal-circuit reference with hypothetical values, independently
+cross-checked against node equations. It records the Figure 3/paragraph 0038
+connection inconsistency and production-hardware evidence gaps. The original
+reading below is historical context, not a claim that those gaps have been closed.
+
 ## Identification
 
 The two matching US publications are **one application and its resulting patent**,

@@ -71,6 +71,16 @@ On connectable streaming filters:
 > into the library. a bit like sox? but in code. this should be the first component
 > that does that. design for it as best you can.
 
+On the active research goal:
+
+> Research the task. Be adversarial. Find issues with it. Deep investigate the
+> hardware to learn the actual design. Make sure the plan is really perfect for
+> a software-implemented zo.
+
+Treat design completeness as unproven until the reference, identification and
+acceptance contracts below have evidence. Do not substitute a useful generic EQ
+or streaming framework for the software-ZO sound target.
+
 ## Scope
 
 Develop the design incrementally in this document, starting from the patent
@@ -117,6 +127,10 @@ decisions; implementation gates apply when implementation begins.
   not a restriction on custom configurations. The exact contour curves, initial
   strengths and internal stage count remain to be specified; two knobs do not
   necessarily mean two filter sections or establish exact hardware emulation.
+  Hardware audit HZ-01 distinguishes this requested software extension from the
+  original/ZO2 bass-only contour and the later ZO FS bass/treble controls. Retain
+  revision/profile-specific reference configurations; do not change the owner's
+  software default merely to copy an older control layout.
 - "Any number of knobs" does not yet prescribe a number of EQ bands, a filter
   topology or an unbounded real-time resource requirement. Storage is supplied
   by the caller as specified below.
@@ -160,10 +174,22 @@ See [patent reading notes](../../research/projects/digizoid-smartvektor.md).
   revised amplifier circuitry and contour settings. Equal indicator colors are
   not an established match of transfer functions between generations.
 - [ZO 2.3 review and measurements](https://int64.org/2012/01/27/the-digizoid-zo/):
-  useful revision-specific context; not measurements of the owner's units.
+  revision-specific context with 75 ohm Xonar D2 loopback, 24-bit/48 kHz. Author
+  identity and availability of original data have been asked in the session;
+  whether this is the owner's review is not assumed.
 
-The patent circuit has not been simulated or measured here. Its unspecified
-component values prevent treating an arbitrary reconstruction as an exact ZO clone.
+The [hardware investigation](../../research/projects/smartvektor-hardware.md)
+records manuals, plots, source conflicts and missing production-circuit facts.
+The research-only [ideal-circuit reference](../../research/projects/smartvektor/ideal_circuit.py)
+cross-checks the loaded Figure 3 transfer against independent node equations:
+1,400 comparisons, worst relative discrepancy 2.65e-13, plus asymptotic and
+loading counterexamples. All parts values are hypothetical. No actual product
+has been measured/simulated with a verified BOM here. Paragraph 0038 and Figure 3
+disagree about the A1/C1 connection; the reference explicitly follows the figure.
+
+The source-input limit reports also conflict: high gain is given as 1.47 Vpp
+(about 0.520 Vrms sine) in one report and 0.250 Vrms in another. They cannot
+calibrate a nonlinear software model without mode/frequency/load/criterion data.
 
 ## Design candidates, not yet accepted
 
@@ -299,6 +325,72 @@ single cleanliness metric.
 
 This does not require a blanket denoiser, noise gate or a particular limiter. The
 mechanisms must follow the identified artifacts and the owner's sound target.
+Scope processor-added artifacts and amplified source artifacts separately. No
+claim of removing arbitrary pre-existing noise/clipping or controlling unknown
+downstream hardware follows from this requirement (HZ-06).
+
+## Fidelity gates, before freezing the ZO model
+
+These gates are independent. Infrastructure success cannot stand in for sound
+identity (SF-06). The initial software architecture may progress alongside the
+reference work, but must not freeze a generic shelf/bell as the recovered algorithm.
+
+| Gate | Evidence needed | Current evidence/gap |
+| --- | --- | --- |
+| F0: target provenance | Original/2.x/FS/profile, control settings, units, source and termination for every curve/data capture | Manuals/2.3 plots located; original-unit data and exact second revision missing |
+| F1: circuit mathematics | Loaded closed-loop derivation cross-checked independently; assumptions and source inconsistencies recorded | Hypothetical ideal Figure 3 model checked; production BOM/nonideal op-amp behavior missing |
+| F2: digital equivalence | Complex-response/polarity/transient comparison to the chosen analog/measured reference over rate/control domains, with explicit tolerances | No digital realization or selected tolerances yet |
+| F3: calibrated level/load behavior | Float units to input volts, gain/mode, supply and output load; level sweeps and recovery without per-capture normalization hiding dynamics | Calibration and original response data missing; published limits conflict |
+| F4: desired character | Matched-level comparisons isolating contour, phase, nonlinear/level/load contributions; owner-selected references and operating range | Owner's perceptual target recorded; causal mechanism and listening references not established |
+| F5: artifact control | Per-stage/configuration limits, residual/noise/alias/transient tests and proof cleanup preserves F4 | Required by owner; no processing/thresholds validated |
+| F6: streaming correctness | Partition/control equivalence, truthful window/storage queries, bounded scheduling and EOF/ownership tests | Specification revised after review; runtime untested |
+| F7: independent shipping | Per-component API/docs/examples/benchmarks/dependency/footprint/freestanding/sanitizer/review gates | No runtime components implemented |
+
+Calibration is configuration data, not a hidden constant: record input volts per
+digital peak unit, hardware gain/mode and load when claiming voltage-dependent
+coloration (SF-05). Linear contour matching and calibrated nonlinear matching are
+different experiments. Match the former before adding a saturator or compressor.
+
+Default-control mapping needs a documented response surface `H(f; bass, treble)`
+and phase/transient behavior, not only two dB gains. Control-dependent frequency,
+width, low-end roll-off and overall level may be coupled. Distinguish true digital
+bypass from the hardware's lowest non-flat contour; the zero-strength endpoint
+policy is still to be resolved. Interpolating hardware wiper resistance, dB gain
+or filter coefficients yields different paths and none is accepted by default.
+
+Numeric accuracy and sample-rate handling need a contract before implementation:
+frequency-response errors near deep nulls use absolute rather than meaningless
+relative/dB errors; pole/stability and transient decay checks cover low normalized
+cutoffs/high Q at 192 kHz. At 10 kHz, unrepresentable treble settings need an
+explicit reject/adapt policy. Any oversampled internal kernels must support their
+higher internal rate. State precision, smoothing, tails, headroom and output
+ceiling remain explicit choices; a frequency-response gain maximum alone is not
+a worst-case arbitrary-waveform peak bound.
+
+## Adversarial review disposition
+
+Reports were committed before fixes:
+[streaming design review](../reviews/2026-12-10-stream-filter-design.md) and
+[hardware/fidelity audit](../reviews/2026-12-10-zo-hardware.md).
+
+| Finding | Design response | Remaining evidence |
+| --- | --- | --- |
+| SF-01 | Atomic caller-backed tile commit, restricted total fused scratch-free path | Yield/failure tests against implementation |
+| SF-02 | Control coverage watermark, late-event rejection, lookahead association, drain cancellation | Partition/event and rate-change tests |
+| SF-03 | Explicit relocatable trivial-value profile and object lifetime rules | Compile-time/type/lifetime tests |
+| SF-04 | Jointly sufficient demand pairs with final context, worst-state capacity and charged scans/copies | Scheduler liveness/capacity/budget tests |
+| SF-05 / HZ-04 | F0/F3 calibration and conflicting input-limit evidence | Actual calibrated captures/conditions |
+| SF-06 / HZ-02 | Named early offline loaded reference; separate F0-F7 gates | Digital realization and hardware/character comparisons |
+| HZ-01 | Separate original/2.x/FS identity and software two-tone default | Original/second-unit revision evidence |
+| HZ-03 | Figure-based loaded linear model; no assumed harmonics/delay/noise | Physical nonideal circuit identification |
+| HZ-05 | Published 2.3 magnitude plots scoped to known 75 ohm setup | Raw phase/voltage/original-unit data |
+| HZ-06 | Scope added/passed artifacts; no universal source denoising claim | F4/F5 measurements and owner selection |
+
+Independent re-review found SF-01 through SF-04 addressed at specification level;
+runtime guarantees are untested. Another independent pass checked the circuit
+transcription and mathematical cross-check. It caught a missed RMAA setup statement
+and an undocumented level-alignment assumption; both were corrected. No report is
+evidence of production hardware fidelity or a claim that this plan is perfect.
 
 ## Work items
 
@@ -309,6 +401,18 @@ mechanisms must follow the identified artifacts and the owner's sound target.
 - [x] Design connectable streaming filters and document alternatives/costs.
       Evidence: `design/streaming-filters.md`, decision 0044 and source comparisons.
       Documentation only; no API has been compiled and no runtime claim is made.
+- [x] Run independent adversarial design review and investigate primary hardware
+      references. Evidence: the two committed reports and the hardware study;
+      three research-reference tests pass. This is research/documentation progress,
+      not completion of hardware identification or any runtime release gate.
+- [ ] Resolve F0/F3 target identity/calibration and obtain traceable original-ZO
+      behavior/BOM or calibrated reference captures. SF-05, HZ-01, HZ-04, HZ-05:
+      evidence is currently incomplete, so exact hardware fidelity is unproven.
+- [ ] Resolve F2/F4 with reference comparisons and owner listening before freezing
+      the two-control default. SF-06, HZ-02, HZ-03: ideal topology alone is not a
+      recovered production unit or established source of the desired character.
+- [ ] Prove revised SF-01 through SF-04 contracts against implementation; include
+      the review's concrete counterexamples in the shared conformance suite.
 - [ ] Implement and independently validate the generic streaming contract and
       bounded serial runner if implementation is requested. The design lists
       storage, partial-progress, backpressure, EOF/tail, count-changing and
@@ -392,6 +496,9 @@ Design topics to resolve incrementally; none blocks creation of this plan:
   engine, or both? How closely must a preset reproduce the original device?
 - Which channel layouts, internal arithmetic/coefficient precision and execution
   targets matter for the first implementation? Audio samples are float32.
+- Is the int64.org review the owner's, and are original measurement files still
+  available? Which original ZO, source, headphones and tracks formed the preferred
+  experience, and is the original unit still available? Asked in the session.
 
 ## Log
 
@@ -438,3 +545,9 @@ Design topics to resolve incrementally; none blocks creation of this plan:
   negotiation and EOF behavior in SoX, GStreamer and FFmpeg. Added the generic
   `stream-filter` component proposal, detailed design and decision 0044, keeping
   audio adaptation, kernels and I/O ownership separate. No runtime implementation.
+- 2026-12-10: Active goal asks for adversarial research and deep hardware
+  investigation to make the software-ZO plan defensible. Independent reviewer
+  identified SF-01 through SF-06, recorded before fixes. Added the hardware study,
+  HZ-01 through HZ-06 and executable ideal-circuit cross-check. Kept missing
+  original data/BOM/calibration explicit, corrected the 75 ohm measurement setup,
+  revised streaming contracts and added independent F0-F7 fidelity/release gates.

@@ -76,6 +76,18 @@ one logical item is a complete sample frame across channels, not one scalar floa
 Planar/interleaved layouts require explicit view adapters. Input/output counts
 cannot be used as byte offsets without checked layout conversion.
 
+Initial buffered-profile items are implicit-lifetime, trivially copyable and
+trivially destructible values with no address identity, self-relative pointers or
+resource ownership (SF-03). Arithmetic/enumeration/byte types can opt in by default;
+aggregate frames require explicit semantic opt-in in their view/item traits.
+Owning strings and arbitrary C++ objects are rejected, not byte-relocated. A
+concept can check triviality but cannot prove the no-self-reference rule; that
+rule is part of the opt-in contract. Binding starts typed object lifetimes with a
+toolchain-supported freestanding operation, not merely a cast of byte memory.
+Queue compaction uses valid overlap-safe relocation of these opted-in values.
+Size, alignment and stride come from the actual edge type/layout. Rich object
+lifecycle adapters would be a separate profile, with explicit costs and tests.
+
 Each filter describes its input/output formats and any count/time relationship:
 one-to-one, exact rational ratio with retained phase, or bounded data-dependent.
 The audio adapter provides sample rates, channel layout and time-axis meaning.
@@ -142,8 +154,23 @@ Two queries serve different purposes:
 
 1. **Preparation requirements:** hard maxima, minimum atomic output capacity,
    retained history/lookahead bounds, processing quantum and supported formats.
-2. **Next-window requirements:** non-mutating query of the current state describing
-   what input and output space would allow progress now, plus preferred batch size.
+2. **Next-window requirements:** non-mutating query returning a *jointly sufficient*
+   input/output demand pair for the current lifecycle state, the required control
+   watermark (when controls are selected), minimum work credits for progress and
+   preferred batch size (SF-04). Supplying that pair with its control coverage and
+   sufficient budget must permit item progress or a finite lifecycle transition.
+   Independent minima from different alternatives cannot be combined: if a stage
+   can use (4 input, 1 output) or (1 input, 4 output), (1,1) is not a valid demand.
+   A stage may choose a different sufficient pair based on offered capacities.
+   The query receives offered input/output capacities and `more`/`final` context,
+   so it can describe short-final-window progress without mutating the stream.
+
+All next-step demands are bounded by preparation-time maxima over *every* reachable
+open/finishing state, including the largest atomic tail output and final-short-input
+mode. The producer capacity bound is the maximum required output space for a
+progress-making invocation, not its initial request or its usual batch size. A
+state machine must distinguish demands that change on input closure. With `final`,
+it cannot demand additional real input beyond the offered final suffix.
 
 Window requirements distinguish consumed history already represented in retained
 state, unconsumed input still owned by the caller, and future lookahead. The input
@@ -175,7 +202,7 @@ step(input_view, output_view, input_end, work_budget)
   or failure { consumed, produced, error, stage_location }
 
 input_end = more | final
-reason    = need_input | need_output | yielded | done
+reason    = need_input | need_output | need_control | yielded | done
 ```
 
 `consumed` and `produced` may differ; either can be zero. A call may consume input
@@ -188,6 +215,7 @@ whether the call performed any work.
 | --- | --- |
 | `need_input` | Another logical input item/window is needed; retain the suffix and obtain input, or mark it final. The query reports a satisfiable minimum within the preparation bounds. |
 | `need_output` | More output capacity is needed; deliver the written prefix and supply capacity at least the reported minimum. No overwrite/drop to make room. |
+| `need_control` | Input would advance beyond the published control watermark; provide the governing events or extend the known-empty horizon. Extra audio input cannot fix this blockage. Absent when the control capability is unselected. |
 | `yielded` | Budget for this invocation is exhausted; resume the same state/windows later. This is a scheduling boundary, not an end or filter reset. |
 | `done` | Final input has been accepted and the declared tail is complete. The same call may have produced the final output prefix. |
 
@@ -197,12 +225,22 @@ indefinite success without consumption, production or a finite lifecycle transit
 Repeated unchanged blocked calls do not mutate state or add noise. A stage that
 requests input after its final input has been accepted violates the contract.
 
-Each stage call has a prepared maximum quantum and finite operation bound. The
-chain counts stage invocations/transitions against `work_budget`; it stops with
+Each stage call has a prepared maximum quantum and a documented cost bound. The
+chain charges stage work, scheduler visits/readiness queries, event handling and
+FIFO copy/compaction work against `work_budget`; it stops with
 `yielded` instead of monopolizing the audio callback. Work budget is not a
 wall-clock deadline guarantee: each selected kernel still needs measured costs.
 Budget zero returns immediately without mutation. Internal scheduling must not
 retry an unchanged blocked stage in a busy loop.
+
+A stage exposes a conservative credit cost for a proposed quantum; the runner
+reserves it before the call. Credits are portable bounded-work units, not CPU
+cycles. Bulk copying is charged by logical items/bytes, not as one constant-cost
+operation. Large scans/compactions must be subdividable or require a published
+minimum budget. Queries report that minimum so a too-small budget cannot look like
+a permanently broken filter. Numerical kernels with iterative work publish their
+own finite bounds. Merely counting calls while allowing unbounded work inside a
+call would not establish bounded processing.
 
 Nested subchains share the same work-budget accounting; they do not receive a
 fresh full budget on each visit. A scheduler iteration either commits item
@@ -238,17 +276,33 @@ of every preferred block size. Filter contracts must provide enough information
 to validate finite progress; opaque effects without such bounds are unsupported
 by this profile.
 
-If a chain is stalled, return the actual external blockage (input or output).
+If a chain is stalled, return the actual external blockage (input, output or
+selected control horizon).
 If no external action can unblock it within the prepared bounds, report a stage
 contract/capacity violation rather than `need_input` forever. Failures name the
 stage/edge and report external consumed/produced counts. Counters used for lifetime
 positions are checked before wrap; their exhaustion is a defined error.
 
-For declared one-to-one in-place-safe stages, a specialization may execute the
-whole same-format chain over a mutable caller window without intermediate sample
-buffers. Out-of-place input is never modified. Partial overlap is rejected unless
-the stage explicitly supports that overlap. The fast path must match the buffered
-path numerically and preserve diagnostics/control timing; bypass does not silently
+In-place safety of individual stages does not establish composed prefix safety
+(SF-01). Never mutate a whole caller window with stage A and then yield before B.
+The general aliased-input/output route uses a caller-provisioned tile workspace:
+copy a tile, process the complete chain there, then commit the final tile. Reserve
+enough credits for that tile's work and commit before starting it; otherwise yield
+without accepting or changing it. Stages in this specialization are one-to-one
+and complete a tile per call, without intermediate need-input/output/yield states.
+A failure can leave internal state changed and mark the chain failed, but cannot
+expose a partially transformed tile in caller output. Report actual input accepted
+into private storage and prior fully committed output; reset/abort is required.
+
+A truly no-tile-workspace specialization is permitted only for fused item/frame
+processing whose complete end-to-end operation is total on the prevalidated input
+domain and cannot fail or yield between first mutation and commit. Preflight all
+format/control/capacity errors before mutating the item. Do not infer this capability
+from `noexcept` or individual in-place flags. Otherwise use the tile/buffered path.
+Thus some compatible chains can avoid sample intermediates, but arbitrary EQs
+are not promised scratch-free in-place execution. Out-of-place input is never
+modified. Partial overlap is rejected unless explicitly supported. Both paths
+must match numerically and preserve control timing; bypass does not silently
 change latency or reset state.
 
 ## End, drain, reset and failure
@@ -294,11 +348,40 @@ Data-dependent duration changes require a declared mapping or explicit unknown
 result; never invent a constant ratio.
 
 Controls are explicit caller-provided events anchored to a stage's input-frame
-timeline, with stable order for simultaneous events. This makes processing
-independent of callback block sizes. Capacity for pending events, transition state
+timeline, with stable order for simultaneous events. Anchoring alone does not
+establish partition invariance: control availability must also be specified (SF-02).
+For a controlled stage the caller publishes a monotonic exclusive watermark
+`controls_known_until`: all events below it have been supplied, including the
+knowledge that no event occurs at other covered positions. Do not accept audio
+past that horizon; report `need_control`. A static uncontrolled configuration
+has no event queue/watermark state or per-item control checks.
+
+An event for frame k governs that frame at input acceptance and the relevant
+subsequent state transition; the stage preserves its association with retained
+lookahead data. It cannot reinterpret already accepted frames using a later knob
+value. Events arriving behind the accepted-input frontier or previously published
+watermark are rejected without changing the accepted timeline, even if output
+for those frames is still buffered. A UI schedules at the earliest admissible
+future position and can query its resulting latency. Rate-changing boundaries use
+explicit stage-local frame/time mappings, not callback timestamps or fresh per-block
+rounding. Causally equivalent partitions use the same event order and coverage.
+
+Publishing events is an allocation-free bounded operation. Validate and reserve
+queue space before advancing its watermark; an unsuccessful publication changes
+neither events nor coverage. Capacity for pending events, transition state
 and any two-instance crossfade is included in preparation. Invalid or over-capacity
 updates return an error, not an allocation or silent event drop. Coefficient design
 may be prepared outside processing, but every path remains allocation-free.
+
+During drain no new input-timeline events are accepted. The last accepted target
+settings and already-started ramps continue under the declared tail policy, with
+control evolution advancing once per synthesized processing frame. A filter that
+needs independently automated tail/output-domain events must expose that additional
+timeline explicitly; it is not inferred from a closed input stream.
+Previously queued input events at or beyond the real final-input position are
+canceled deterministically when input closure is latched, with cancellation
+reported by the selected control adapter. Synthesized tail positions never
+activate those events just because their numerical indices would match.
 
 Same-format parameter updates can run through a stage's declared smoothing/state
 transition policy. A format/topology/window-capacity change requires a new prepared
@@ -329,6 +412,11 @@ framework can claim support for them.
 
 ## Acceptance evidence and build order
 
+0. Establish the named offline circuit/reference and identification artifacts in
+   `research/projects/smartvektor-hardware.md` and `smartvektor/ideal_circuit.py`
+   (SF-05/SF-06). Separate framework correctness, contour/phase matching, calibrated
+   level/load behavior and owner-selected character acceptance. Infrastructure
+   work may progress alongside research but cannot freeze or validate the ZO model.
 1. Specify and test `workspace` checked sizing/binding.
 2. Implement `stream-filter` contracts and a complete typed serial runner. A
    non-audio integer transform example proves independence from audio/math/I/O.
@@ -359,6 +447,14 @@ Shared conformance tests must cover:
   reset/rebind epochs and failed format/capacity updates.
 - Buffered and in-place fast paths, numerical/partition equivalence and optional
   adapter absence by footprint/symbol checks.
+- SF-01: yield/failure after every stage of an aliased gain chain; no intermediate
+  tile becomes visible or outlives the caller's borrowed view.
+- SF-02: 256-frame lookahead with an event at frame 128 under 64/512-frame input
+  windows, identical coverage, rejected late events and closure/drain behavior.
+- SF-03: compile-time rejection of owning/nontrivial items, opt-in aggregate frame
+  relocation, alignment and actual object lifetime checks.
+- SF-04: alternative sufficient pairs (4,1)/(1,4), a drain atom growing to eight
+  items, compaction charged by size and nested shared-budget yielding.
 
 All shipped components need their own release gates, examples, benchmarks,
 freestanding probes, sanitizer coverage and independent review. An asynchronous

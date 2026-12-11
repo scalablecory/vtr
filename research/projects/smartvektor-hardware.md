@@ -39,8 +39,9 @@ four response plots. Viewed the original PNGs, not only their captions:
 The bass peak moves downward as strength increases; the response falls again
 below that peak. High contours also show a lower mid/treble plateau relative to
 the source trace. Therefore a fixed low shelf or gain-only interpolation is not
-established as equivalent. The high/low-gain traces overlap after the plot's level
-alignment. The author specifies Xonar D2 line-out to line-in, a 75 ohm load,
+established as equivalent. The high/low-gain traces overlap as displayed; their
+level-alignment procedure is unknown. The author specifies Xonar D2 line-out to
+line-in, a 75 ohm load,
 24-bit/48 kHz RMAA testing. Normalization and calibrated input voltages are not
 given, so the traces cannot identify absolute gain or the clipping boundary.
 
@@ -96,6 +97,10 @@ Source: [US20090290728A1 Figure 3 and paragraphs 0038-0045](https://patents.goog
 Assume ideal op-amps with AC-grounded bias, linear resistors/capacitors, rheostat
 resistances P1/P2 for A1/A2, and resistive external load R2. No numeric component
 values are claimed. The source has no resistance beyond R7 in this reference.
+
+Source inconsistency: paragraph 0038 puts the A1 tap at the output side of C1,
+whereas Figure 3 draws it before C1. This reference explicitly follows Figure 3.
+That choice must not be mistaken for verification of the production board.
 
 Let `s = j * 2*pi*f` and `parallel(a,b) = 1/(1/a + 1/b)`:
 
@@ -156,6 +161,9 @@ Searches of public patent/product/manual/review material have not recovered a
 verified original-ZO BOM, op-amp/digital-potentiometer model numbers, production
 schematic, original-unit complex response or calibrated nonlinear residual.
 The current manufacturer site was inaccessible through the research tool.
+An archive CDX query for the old technology pages also timed out without data;
+it is not evidence that no archived pages exist. Marketing references to advanced
+materials do not identify a capacitor dielectric, nonlinear element or its role.
 An image associated with the newatlas MCU caption was downloaded and visually
 checked; it depicts the enclosure, not a legible board. It cannot identify chips
 or traces. Do not turn that caption into a claimed PCB teardown.

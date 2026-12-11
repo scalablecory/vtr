@@ -36,8 +36,9 @@ Its contracts are generic over logical-item views. It has no audio, math, OS,
 allocator, executor or coroutine dependency. New generic math remains in separate
 libraries; EQ/SmartVektor depend on them.
 
-Use explicit consumed/produced counts with `need_input`, `need_output`, `yielded`
-and `done` outcomes. Report both static memory/window bounds and next-step needs.
+Use explicit consumed/produced counts with `need_input`, `need_output`, selected
+`need_control`, `yielded` and `done` outcomes. Report both static memory/window
+bounds and jointly sufficient next-step demands, covering every lifecycle state.
 Final-input handling and tail draining are explicit; retain filter state between
 calls without retaining borrowed call buffers. Sizing and the entire lifecycle
 are allocation-free. Return partial external progress even on processing errors.
@@ -46,7 +47,15 @@ Prefer typed serial composition, with each chain also satisfying the filter
 contract. Prepare compatible formats, bounded edge capacities and state layout;
 then run a demand-driven iterative schedule under a caller-supplied work budget.
 No implicit conversion, clipping, dither or asynchronous execution. In-place
-specialization is capability-based and must match the buffered behavior.
+specialization requires end-to-end prefix commitment, pre-reserved work and either
+caller-backed tile workspace or a genuinely total fused operation. Individual
+in-place flags alone are insufficient. Buffered edges initially admit explicitly
+relocatable trivial value items; arbitrary owning objects are not supported.
+
+Sample-indexed controls additionally require an explicit published availability
+watermark and rejection of late events; otherwise lookahead and varying block sizes
+could change the effective automation. Work credits cover scans, copying and
+nested scheduling, not just the count of kernel calls.
 
 `audio-process` becomes the domain adapter for frame/format/time/control semantics,
 not a competing chain scheduler. The EQ/ZO-inspired enhancement is the first real

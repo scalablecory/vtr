@@ -124,6 +124,10 @@ with two ZO-style controls, bass and treble. Users can use this configuration
 directly or supply one with other controls and any configured number of stages.
 Two controls do not prescribe two sections. Exact curves, initial values and
 mapping are still open; this requirement does not establish exact ZO emulation.
+Hardware audit HZ-01: original ZO/ZO2 had bass contour plus product-specific
+gain/volume behavior; the ZO FS documents independent bass and treble. Preserve
+the requested two-tone software default as an extension and retain distinct
+revision-specific reference configurations. See the [hardware investigation](smartvektor-hardware.md).
 Keep default configuration data and mapping separate from the generic kernels,
 without a reverse dependency on the SmartVektor composition. Do not duplicate
 the default in multiple components; settle shared configuration ownership in the
