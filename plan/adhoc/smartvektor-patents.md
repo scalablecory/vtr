@@ -30,6 +30,16 @@ On this document:
 
 > build an ad-hoc plan document. we'll incrementally update it in this session.
 
+On sample format and streaming:
+
+> i want it to work for audio samples that are float32. it should not need the
+> entire audio stream available in one go -- it must communicate how much window
+> it needs, and then be able to move the window forward. i want it to work on
+> music at any sample rate from 10Hz to 192Hz.
+
+The sample-rate units are awaiting clarification: literal 10-192 Hz versus
+10-192 kHz. Preserve the request without silently converting its units.
+
 ## Scope
 
 Develop the design incrementally in this document, starting from the patent
@@ -55,6 +65,13 @@ processing design. This branch makes no roadmap or phase-file changes.
   interface must not hard-code only bass and treble.
 - "Any number of knobs" does not yet prescribe a number of EQ bands, a filter
   topology, dynamic allocation, or an unbounded real-time resource requirement.
+- Audio input and output samples are float32. This does not fix internal
+  arithmetic or coefficient precision; those remain design choices.
+- Processing is incremental and must not require the entire stream, including
+  any whole-track preprocessing pass. A processor must report its required
+  input window/context and permit that window to advance along the stream.
+- Support the full requested sample-rate interval, rather than only a fixed
+  list of common rates. Numerical endpoints depend on the pending units answer.
 - Preserve the distinction between hiss/noise and the musical texture the owner
   preferred. It is unverified whether the texture came from contour shape,
   nonlinear behavior, phase response, headphone interaction, or a combination.
@@ -105,6 +122,30 @@ component values prevent treating an arbitrary reconstruction as an exact ZO clo
 - Keep saturation, compression, phase shaping and protection as separate candidate
   mechanisms. None is established as necessary to recreate the original texture.
 
+### Moving-window contract to specify
+
+The owner's requirement is explicit window requirements and forward progress;
+the API spelling and buffering model are not yet selected. The contract needs:
+
+- A query describing required past context, new input and future lookahead, plus
+  the output that can be produced. Distinguish sample frames, scalar samples,
+  retained filter state, algorithmic latency and any preferred block size.
+- An advance operation or processing result identifying consumed input, produced
+  output and which overlapping input must be retained for the next window.
+- Defined startup, insufficient-input, short-block and end-of-stream behavior,
+  including whether final context is padded and how any tail is drained.
+- Explicit ownership of input/output windows and retained history. Buffer sizes
+  and state storage must be bounded for a configured processor, independent of
+  track duration. The bounds can depend on sample rate and configured stages.
+- Equivalent output for the same input and parameter timeline when delivered in
+  different valid window partitions, within an agreed numerical tolerance.
+- Requirements that update predictably when sample rate or processing
+  configuration changes, with a defined transition/reset contract.
+
+A stateful causal filter may require no caller-supplied past samples or future
+lookahead; its internal state still persists across advances. Do not require
+lookahead or a fixed FFT window merely to satisfy the window API.
+
 ## Work items
 
 - [ ] Resolve the control model: global versus per-stage strength, extensible
@@ -112,6 +153,14 @@ component values prevent treating an arbitrary reconstruction as an exact ZO clo
       configurations reviewed with the owner; no implementation yet.
 - [ ] Define parameter contracts: physical versus normalized values, numeric types,
       finite/range validation, sample-rate limits, units and control scaling.
+- [ ] Resolve sample-rate units with the owner, then specify support throughout
+      that interval, coefficient generation and behavior near Nyquist. Float32
+      samples are selected; internal precision and invalid-sample handling remain
+      open. No sample-rate conversion requirement has been established.
+- [ ] Specify the moving-window query and advance contract above. Evidence for a
+      future implementation: partition-equivalence tests, minimal-window progress,
+      startup/EOF/tail cases and bounded memory over long streams, including rate
+      endpoints and nonstandard intermediate rates. All are currently untested.
 - [ ] Define stage composition, ownership/storage and processing contracts, including
       channel layout, in-place buffers, state, sample-rate changes and real-time
       updates. Reconcile arbitrary configured counts with bounded processing cost.
@@ -132,8 +181,9 @@ component values prevent treating an arbitrary reconstruction as an exact ZO clo
 
 ## Decisions
 
-No numbered architecture decision has been written. Continuous normalized strength
-and extensible parametric controls are owner requirements. All implementation
+No numbered architecture decision has been written. Continuous normalized strength,
+extensible parametric controls, float32 audio samples and incremental processing
+with explicit moving-window requirements are owner requirements. Implementation
 mechanisms above remain proposals until resolved in the session.
 
 ## Changes to shared rules
@@ -148,8 +198,10 @@ Design topics to resolve incrementally; none blocks creation of this plan:
 - Which controls and stage types should the first concrete example expose?
 - Is the first target an original-ZO-inspired preset, a general audio-processing
   engine, or both? How closely must a preset reproduce the original device?
-- Which sample rates, channel layouts, numeric precision and execution targets
-  matter for the first implementation?
+- Does the requested sample-rate interval mean 10-192 kHz or literally 10-192 Hz?
+  Asked in the session; answer pending.
+- Which channel layouts, internal arithmetic/coefficient precision and execution
+  targets matter for the first implementation? Audio samples are float32.
 
 ## Log
 
@@ -167,3 +219,7 @@ Design topics to resolve incrementally; none blocks creation of this plan:
 - 2026-12-10: Created this living ad-hoc plan at the owner's request and registered
   it in the index. This is the document to update as the session resolves scope,
   controls, architecture and validation.
+- 2026-12-10: Owner selected float32 audio samples and incremental processing that
+  reports its window requirements and advances through a stream. Added contract
+  topics and future validation work. Asked whether the written sample-rate range
+  of 10 Hz to 192 Hz means 10 kHz to 192 kHz; no units assumption made pending reply.
