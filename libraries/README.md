@@ -18,6 +18,7 @@ Only the directories moved: target names (`vtr::<name>`) and include paths
 | `time/` | stability, timebase, robust, estimation, servo, clocksim, gpsdo (clock statistics, representation, estimation and control; NTP and PTP to come). Added by decision 0031, extended by 0032 |
 | `media/` | color (typed color spaces, conversion, differences, gamut mapping, pixel formats, Y'CbCr video signals, BT.2100 HDR; images to come). Added by decision 0033 |
 | `security/` | crypto (hashes, MACs, KDFs; AEADs, key exchange and signatures to come), then x509 and tls. Added by decision 0045 |
+| `storage/` | block (memory and fault-injecting devices, slices), partition (MBR, GPT), fat (FAT12/16/32 with long names); exfat to come. Added by decision 0050 |
 
 Host-OS, device and machine code is not here but in [`hal/`](../hal/README.md) (decision
 0025): `hal/linux/` holds uring, allocators-hosted, random-linux and topology-linux.

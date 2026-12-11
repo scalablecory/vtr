@@ -8,6 +8,14 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phase 12 (from 2026-12-11)
+
+- Phase 12 started alongside phase 9 with its storage items: decision 0050 (proposed;
+  numbered past 0046 to 0049, taken on other branches), `io::block_device` and its
+  contract, `block` (memory device with power-loss and corruption injection, slices),
+  `uring::block_file`, virtio-blk (on QEMU in `storage-demo`), `partition` (MBR, GPT) and
+  `fat` (FAT12/16/32, long names, crash sweeps). nvme, exfat and the review stay open.
+
 ## Phase 9 (from 2026-12-10)
 
 - Phase 9 started on the owner's goal of 2026-12-10 ("Execute the plan thoroughly through

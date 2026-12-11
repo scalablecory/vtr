@@ -21,8 +21,8 @@ status changed (one short sentence; the detail goes in a line of `plan/history.m
 update the date here, all in the same commit. When a phase is done, its file moves to
 `plan/done/`.
 
-Last updated: 2026-12-11 (phase 9 started on the owner's goal "execute the plan through
-M5"; see `plan/history.md`).
+Last updated: 2026-12-11 (phase 12's storage items started: block devices, virtio-blk,
+partitions and FAT; see `plan/history.md`).
 
 ## Status
 
@@ -42,7 +42,7 @@ M5"; see `plan/history.md`).
 | [9](plan/phase-09-protocol-completeness.md) | Protocol completeness: IPv6, full TCP feature set, DNS | Host, QEMU | In progress (started 2026-12-10, owner's goal: through M5); M3 findings and branch leftovers done, TCP feature set in (timestamps, SACK, ECN, RACK-TLP, CUBIC, pacing), SYN cookies, UDP by peer, IPv4 output fragmentation, DHCP options 26 and 121 and long options; IPv6 (decision 0043) with DHCPv6, its five RFC matrices without open rows, SYN cookies and the indexed lookup over IPv6; a DNS stub resolver (NTP by name); mDNS over IPv6 and DNS-SD (decision 0044), the web app browsable as `_http._tcp`; virtio-net with ECAM, mergeable and indirect buffers and TCP segmentation offload; per-core stacks with flow steering over multiqueue virtio (`multiqueue-http`); the Linux differential over IPv4 and IPv6 with the extended TCP features (D-SACK added) |
 | [10](plan/phase-10-tls-m4.md) | Crypto, X.509, TLS (**M4**) | Host, QEMU | Not started |
 | [11](plan/phase-11-http2-http3.md) | HTTP/2, QUIC, HTTP/3, connection pooling | Host, QEMU | Not started |
-| [12](plan/phase-12-storage-operability.md) | Storage, filesystems, operability, hardening | Host, QEMU | Not started |
+| [12](plan/phase-12-storage-operability.md) | Storage, filesystems, operability, hardening | Host, QEMU | In progress (started 2026-12-11): block devices (decision 0050, proposed) on memory, io_uring and virtio-blk, MBR and GPT, FAT12/16/32 with power-loss sweeps; nvme, exfat and the review open |
 | [13](plan/phase-13-precision-time.md) | Precision time: a multi-source NTP client that converges like chrony or better, NTP interleaved mode and NTPv5, PPS, GNSS, oscillator disciplining and statistics | Host, QEMU (hardware parts in 15) | Not started |
 | [13b](plan/phase-13b-emulated-devices.md) | Devices and boards on emulation: Raspberry Pi silicon on QEMU `raspi3b`, GEM and GIC-400 on `xlnx-zcu102`, PCIe, USB, SD, Intel NICs, register models for the rest (**M5**) | Host, QEMU | Not started |
 | [14](plan/phase-14-clouds.md) | Hyper-V, AWS, Azure | External hosts | Not started |
