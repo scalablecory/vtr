@@ -226,3 +226,6 @@ Moved from `PLAN.md`'s status table on 2026-12-09:
   `qemu-riscv32`, `hal/riscv`, `platforms/riscv32-virt`, and decision 0041 (proposed).
   Its open items (review, external interrupts) are in phase 9. Phase 15's RP2350 item
   now covers both kinds of core.
+- 2026-12-11: phase 13 started. The full NTP client (decision 0046, proposed) with its
+  simulated twin and chrony comparison, interleaved mode in client and server, the
+  `oscillator` library (decision 0049, proposed) and windowed stability estimators.

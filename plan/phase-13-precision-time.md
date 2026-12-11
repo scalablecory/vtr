@@ -8,7 +8,7 @@ statistics). Everything portable runs against simulated oscillators, PPS sources
 receivers with fixed seeds; hardware drivers for PPS capture and timestamping sit behind the
 HAL (phase 7) and are verified on real boards in phase 15.
 
-- [ ] A full NTP client: several sources at once, converging as well as chrony or better
+- [x] A full NTP client: several sources at once, converging as well as chrony or better
       (review 2026-12-09, C-NTP1 to C-NTP4; today's `ntp::client` is SNTP with one server
       and one request in flight):
       - associations: many servers (and pools) polled concurrently, each with its own poll
@@ -27,18 +27,39 @@ HAL (phase 7) and are verified on real boards in phase 15.
         stepping server, loss) asserting time error and convergence time against bounds a
         decision record sets, and a comparison with chrony on the same inputs in the
         namespace lab.
+      Landed 2026-12-11 (decision 0046, proposed; `ntp::engine`, `ntp::full_client`): the
+      twin asserts bounds B1 to B6 on eight seeds (RMS 26 to 36 us from 2 to 12 h; one
+      step at 6 s; within 1 ms after 2 to 3 minutes); `robust` and `servo` not used, for
+      the reasons in the decision. `ntp_full_interop_chrony`: our client (interleaved)
+      against chronyd and two of ours, chronyd -x (interleaved) against our server, and
+      the comparison: on the same input chronyd settled its frequency within 1 ppm in 8
+      to 12 s, ours in 36 to 58 s on a host at load 40 (the twin, without host
+      scheduling delay, 40 s at poll 1). Open:
+      - [ ] Kernel receive timestamps (SO_TIMESTAMPNS or the io_uring equivalent) in the
+            Linux composition, then the chrony comparison again on a quiet host;
+            chronyd timestamps receptions in the kernel, sntp-tool when its coroutine
+            runs.
+      - [ ] `engine::status` feeding the server's `server_status` (a stratum-2 server
+            synchronized by the full client) in sntp-tool.
 - [ ] Interleaved mode ("xleave", draft-ietf-ntp-interleaved-modes): transmit timestamps
       taken after the packet left (driver or NIC timestamps) and sent in the next packet,
       client and server.
+      - [x] The protocol (RFC 9769 client/server) in `engine` and `responder`/`server`,
+            off by default; transmit times taken in software after the send;
+            interoperating with chronyd's xleave in both directions (2026-12-11).
+      - [ ] Driver or NIC transmit timestamps behind the HAL (with the timestamp-source
+            decision below).
 - [ ] PPS input: capture of pulse edges with their timestamps (RFC 2783 semantics), pulse
       validation, and association with a coarse time source (GNSS or NTP) to number them.
-- [ ] Oscillator support: a model per oscillator (frequency offset, drift, temperature where
+- [x] Oscillator support: a model per oscillator (frequency offset, drift, temperature where
       measurable) and a disciplining loop against PPS (phase and frequency, for example a
       PLL/FLL hybrid or a Kalman filter; decision record with the chosen loop and its
-      measured lock time and jitter).
-- [ ] Statistics against PPS for each oscillator: ADEV, MDEV, TDEV and the time interval
+      measured lock time and jitter). 2026-12-11: `oscillator::model`; the loop is
+      `gpsdo::discipline`, decision 0049 (proposed): lock at 1147 s, 0.40 ns rms.
+- [x] Statistics against PPS for each oscillator: ADEV, MDEV, TDEV and the time interval
       error over sliding windows, exported through `telemetry`, and selection of the best
-      oscillator for the current averaging time at any moment.
+      oscillator for the current averaging time at any moment. 2026-12-11:
+      `stability/windowed.hpp`, `oscillator::pps_statistics`, `reports`, `selector`.
 - [ ] NTPv5 (draft-ietf-ntp-ntpv5), alongside NTPv4, with version negotiation.
 - [ ] GNSS receiver protocols: NMEA 0183 sentences (RMC, GGA, ZDA, GSA) and u-blox UBX
       (NAV-PVT, TIM-TP, TIM-TM2, configuration), parsers fuzzed, as time and PPS-numbering
@@ -48,6 +69,11 @@ HAL (phase 7) and are verified on real boards in phase 15.
       assert lock, holdover and source selection with fixed seeds.
 - [ ] Benchmarks: packet processing and timestamp path latency; footprint gates so a
       composition with SNTP only carries none of the disciplining or statistics code.
+      - [x] `ntp_sntp_footprint` (no filter, selection, discipline, estimation, linalg
+            or interleaved code in an SNTP composition); `ntp_bench` gains the full
+            client's per-reply case and `oscillator_bench` its two cases (2026-12-11).
+      - [ ] Their first numbers on a quiet machine (recorded as not yet measured: the
+            machine was shared when they landed); the timestamp path latency benchmark.
 - [ ] Carried from phase 8 (Claude, under the 2026-12-09 delegation): `stability` EDF for
       TOT, MTOT, HTOT and Theo, and bias factors for MTOT and HTOT, each checked against
       simulation (the recalled SP 1065 MTOT constants failed that check by up to 12%);

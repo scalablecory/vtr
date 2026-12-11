@@ -70,6 +70,13 @@ that makes it:
   variance includes the frequency's uncertainty over the age of the samples the step
   was made from (in the twin at poll 1, without it the next sample read as 90 ppm of
   frequency for a 30 ppm clock).
+- The phase asked for `robust` for outliers and `servo` for the steering. Neither is
+  used: the outliers of NTP samples are delay outliers, which the least-delay choice,
+  the delay-based sample variance and the Kalman filter's 5-sigma gate already treat
+  (a median of offsets would mix asymmetric queueing in); and the steering is the
+  discipline's own state feedback on the Kalman estimate (frequency correction =
+  estimated frequency error plus time error over the time constant), which is the
+  controller `servo`'s PI loop would approximate.
 - Steps: at once while `initial_steps` (3) updates remain after start (chrony's
   `makestep 0.128 3`; ntpd's `-g` for the first), afterwards only after the offset has
   persisted for the stepout (900 s); beyond the panic threshold (1000 s) after start an
