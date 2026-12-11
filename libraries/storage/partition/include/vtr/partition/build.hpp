@@ -1,0 +1,117 @@
+// Writing partition tables into a disk image in memory: a GPT (protective MBR, primary
+// header and entry array, backup entry array and header, CRCs) or an MBR. For tests,
+// image tools and installers that hold the disk's first and last blocks in memory.
+#pragma once
+
+#include <cstring>
+#include <span>
+#include <vtr/partition/partition.hpp>
+
+namespace vtr::partition {
+
+struct gpt_spec {
+  guid type{}, unique{};
+  std::uint64_t first = 0, last = 0, attributes = 0;
+  const char* name = ""; // ASCII, up to 36 characters
+};
+
+// The usable range a GPT with `entry_count` 128-byte entries leaves on a disk of `blocks`
+// blocks of `block_size` bytes.
+struct gpt_layout {
+  std::uint64_t array_blocks, first_usable, last_usable;
+};
+constexpr gpt_layout layout_for(std::uint64_t blocks, std::uint32_t block_size,
+                                std::uint32_t entry_count = 128) noexcept {
+  const std::uint64_t array_blocks =
+      (std::uint64_t{entry_count} * 128 + block_size - 1) / block_size;
+  return {array_blocks, 2 + array_blocks, blocks - 2 - array_blocks};
+}
+
+namespace detail {
+inline void put_guid(std::byte* p, const guid& g) noexcept {
+  for (int i = 0; i < 16; ++i)
+    p[i] = std::byte{g.bytes[i]};
+}
+inline void put_header(std::byte* p, std::uint64_t my, std::uint64_t alt, const gpt_layout& l,
+                       const guid& disk, std::uint64_t entries_lba, std::uint32_t count,
+                       std::uint32_t array_crc) noexcept {
+  std::memcpy(p, "EFI PART", 8);
+  store_le32(p + 8, 0x00010000);
+  store_le32(p + 12, 92);
+  store_le32(p + 16, 0);
+  store_le32(p + 20, 0);
+  store_le64(p + 24, my);
+  store_le64(p + 32, alt);
+  store_le64(p + 40, l.first_usable);
+  store_le64(p + 48, l.last_usable);
+  put_guid(p + 56, disk);
+  store_le64(p + 72, entries_lba);
+  store_le32(p + 80, count);
+  store_le32(p + 84, 128);
+  store_le32(p + 88, array_crc);
+  store_le32(p + 16, crc32(std::span<const std::byte>(p, 92)));
+}
+} // namespace detail
+
+// Writes a whole GPT into `image` (image.size() / block_size blocks). False if the image
+// is too small or there are more partitions than entries.
+inline bool build_gpt(std::span<std::byte> image, std::uint32_t block_size, const guid& disk,
+                      std::span<const gpt_spec> parts, std::uint32_t entry_count = 128) noexcept {
+  const std::uint64_t blocks = image.size() / block_size;
+  const gpt_layout l = layout_for(blocks, block_size, entry_count);
+  if (blocks < 2 * l.array_blocks + 4 || parts.size() > entry_count)
+    return false;
+  const std::size_t array_bytes = std::size_t{entry_count} * 128;
+  // The entry array, primary copy.
+  std::byte* primary = image.data() + 2 * std::size_t{block_size};
+  std::memset(primary, 0, l.array_blocks * block_size);
+  for (std::size_t i = 0; i < parts.size(); ++i) {
+    std::byte* e = primary + 128 * i;
+    detail::put_guid(e, parts[i].type);
+    detail::put_guid(e + 16, parts[i].unique);
+    store_le64(e + 32, parts[i].first);
+    store_le64(e + 40, parts[i].last);
+    store_le64(e + 48, parts[i].attributes);
+    for (int k = 0; k < 36 && parts[i].name[k]; ++k)
+      store_le16(e + 56 + 2 * k, static_cast<std::uint16_t>(parts[i].name[k]));
+  }
+  const std::uint32_t array_crc = crc32(std::span<const std::byte>(primary, array_bytes));
+  // The backup array just before the backup header (the disk's last block).
+  const std::uint64_t backup_array = blocks - 1 - l.array_blocks;
+  std::memcpy(image.data() + backup_array * block_size, primary, l.array_blocks * block_size);
+  // Protective MBR.
+  std::byte* m = image.data();
+  std::memset(m, 0, block_size);
+  m[mbr_entry_offset + 4] = std::byte{0xee};
+  store_le32(m + mbr_entry_offset + 8, 1);
+  store_le32(m + mbr_entry_offset + 12,
+             blocks - 1 > 0xffffffffu ? 0xffffffffu : static_cast<std::uint32_t>(blocks - 1));
+  m[510] = std::byte{0x55};
+  m[511] = std::byte{0xaa};
+  std::byte* h1 = image.data() + block_size;
+  std::byte* h2 = image.data() + (blocks - 1) * block_size;
+  std::memset(h1, 0, block_size);
+  std::memset(h2, 0, block_size);
+  detail::put_header(h1, 1, blocks - 1, l, disk, 2, entry_count, array_crc);
+  detail::put_header(h2, blocks - 1, 1, l, disk, backup_array, entry_count, array_crc);
+  return true;
+}
+
+// Writes an MBR with up to four entries into `sector` (512 bytes), keeping its first 440
+// bytes (boot code).
+inline void build_mbr(std::span<std::byte> sector, std::span<const mbr_entry> entries,
+                      std::uint32_t disk_signature) noexcept {
+  store_le32(sector.data() + 440, disk_signature);
+  std::memset(sector.data() + 444, 0, 66);
+  for (std::size_t i = 0; i < entries.size() && i < 4; ++i) {
+    std::byte* e = sector.data() + mbr_entry_offset + 16 * i;
+    e[0] = std::byte{entries[i].status};
+    e[4] = std::byte{entries[i].type};
+    store_le32(e + 8, entries[i].first);
+    store_le32(e + 12, entries[i].count);
+  }
+  sector[510] = std::byte{0x55};
+  sector[511] = std::byte{0xaa};
+}
+
+} // namespace vtr::partition
