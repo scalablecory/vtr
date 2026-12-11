@@ -16,6 +16,7 @@
 //     sentinel in its random (4.1.3)                                    illegal_parameter
 //   ServerHello without supported_versions otherwise (TLS 1.2 or older) protocol_version
 //   supported_versions other than TLS 1.3                               illegal_parameter
+//   legacy_version other than 0x0303 (with supported_versions)          illegal_parameter
 //   legacy_session_id_echo not ours                                     illegal_parameter
 //   a cipher suite not offered, or not the HelloRetryRequest's          illegal_parameter
 //   an extension we did not send (the HelloRetryRequest's cookie
@@ -356,7 +357,7 @@ private:
     auto v = parse_selected_version(sv->data);
     if (!v)
       return std::unexpected(v.error());
-    if (*v != tls13)
+    if (*v != tls13 || sh.legacy_version != tls12) // 4.1.3: legacy_version is 0x0303
       return std::unexpected(alert::illegal_parameter);
     if (sh.legacy_session_id_echo.size() != session_id_size_ ||
         std::memcmp(sh.legacy_session_id_echo.data(), session_id_, session_id_size_) != 0)

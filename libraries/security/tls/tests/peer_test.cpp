@@ -194,6 +194,40 @@ TEST_CASE("client: supported_versions other than TLS 1.3 is illegal_parameter") 
   t.expect_fail(alert::illegal_parameter);
 }
 
+TEST_CASE("client: a ServerHello or HelloRetryRequest whose legacy_version is not 0x0303 is "
+          "illegal_parameter (4.1.3)") {
+  for (const bool hrr : {false, true}) {
+    client_rig t;
+    t.start();
+    auto s = t.sh_spec();
+    s.legacy_version = tls13;
+    s.hrr = hrr; // a retry that would otherwise be valid: it asks only for a cookie
+    const bytes cookie(8, std::byte{0xc0});
+    if (hrr)
+      s.extra.push_back(ext_bytes([&](writer& w) { write_cookie(w, cookie); }));
+    (void)t.hello(s, false);
+    t.expect_fail(alert::illegal_parameter);
+  }
+}
+
+TEST_CASE("client: a selected PSK identity it did not offer is illegal_parameter (4.2.11)") {
+  client_rig t;
+  const bytes ticket{std::byte{0xaa}, std::byte{0xbb}};
+  session resume;
+  resume.suite = aes_128_gcm_sha256::code;
+  resume.psk_size = 32;
+  resume.ticket = ticket;
+  resume.lifetime = 60;
+  resume.received_ms = t.clock.ms;
+  t.cfg.resume = &resume;
+  t.start();
+  REQUIRE(t.ch.extensions.find(ext::pre_shared_key) != nullptr);
+  auto s = t.sh_spec();
+  s.extra.push_back(ext_bytes([](writer& w) { write_pre_shared_key_server(w, 1); }));
+  (void)t.hello(s, false);
+  t.expect_fail(alert::illegal_parameter);
+}
+
 TEST_CASE("client: a session ID echo that is not ours is illegal_parameter") {
   client_rig t;
   t.start();
