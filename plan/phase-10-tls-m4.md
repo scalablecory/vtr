@@ -29,7 +29,22 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
 - [ ] TLS 1.3 state machines, record layer, ALPN and resumption behind a crypto-provider
       interface: client and server, HelloRetryRequest, SNI, PSK tickets, KeyUpdate,
       close_notify (RFC 8448 traces as vectors); not 0-RTT or client certificates
-      (decision 0045).
+      (decision 0045). Broken down (Claude, under the delegation, 2026-12-11; decision 0046):
+  - [x] `tls` skeleton; key schedule over `crypto::hash` (RFC 8446 7.1 to 7.3, 4.6.1,
+        KeyUpdate's secret), checked against all five RFC 8448 traces and SHA-384
+        vectors from hashlib (`tls_key_schedule_test`; 2026-12-11).
+  - [x] Record layer: framing, inner plaintext and padding, nonces, sequence and AEAD
+        limits, change_cipher_spec compatibility, early-data skipping, every alert of
+        5.1/5.2; RFC 8448's 27 protected records opened and resealed
+        (`tls_record_test`, `tls_record_fuzz`; 2026-12-11).
+  - [x] Handshake message codec and reassembly: the messages and extensions in scope,
+        the 4.2 rules, every length at 0, 1, max, max + 1; RFC 8448's messages round
+        trip (`tls_handshake_test`, `tls_handshake_fuzz`; 2026-12-11).
+  - [ ] Client and server state machines over a static provider (decision 0045):
+        negotiation, HelloRetryRequest, SNI, ALPN, PSK tickets (sealed, rotated),
+        KeyUpdate exchange (sent when `key_update_due()`), close_notify, alerts; waits
+        for key exchange, signatures, the DRBG and x509.
+  - [ ] Adversarial review of `tls` (fresh session).
 - [ ] Interoperability testing, fuzzing and an independent security review before any
       production claim.
 - [ ] Write options through TLS (phase 7 contract): `flush` seals buffered plaintext
