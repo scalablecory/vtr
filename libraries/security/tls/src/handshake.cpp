@@ -131,9 +131,8 @@ result<void> parse_server_hello(std::span<const std::byte> body, server_hello& o
   const std::uint8_t compression = r.u8();
   if (!r.ok())
     return decode_error;
-  out.hello_retry_request =
-      std::memcmp(out.random.data(), hello_retry_request_random, sizeof hello_retry_request_random) ==
-      0;
+  out.hello_retry_request = std::memcmp(out.random.data(), hello_retry_request_random,
+                                        sizeof hello_retry_request_random) == 0;
   const auto where =
       out.hello_retry_request ? ext_context::hello_retry_request : ext_context::server_hello;
   if (auto e = extensions_vector(r, 6, 0xffff, where, out.extensions); !e)
@@ -223,8 +222,7 @@ result<void> parse_new_session_ticket(std::span<const std::byte> body,
   out.ticket = r.vector(2, 1, 0xffff);
   if (!r.ok())
     return decode_error;
-  if (auto e = extensions_vector(r, 0, 0xfffe, ext_context::new_session_ticket, out.extensions);
-      !e)
+  if (auto e = extensions_vector(r, 0, 0xfffe, ext_context::new_session_ticket, out.extensions); !e)
     return e;
   if (!r.done())
     return decode_error;
@@ -705,8 +703,8 @@ result<std::optional<handshake_message>> handshake_reader::next() noexcept {
     delivered_from_storage_ = false;
   }
   const auto message_size = [](std::span<const std::byte> header) {
-    return handshake_header_size + ((std::size_t(header[1]) << 16) |
-                                    (std::size_t(header[2]) << 8) | std::size_t(header[3]));
+    return handshake_header_size + ((std::size_t(header[1]) << 16) | (std::size_t(header[2]) << 8) |
+                                    std::size_t(header[3]));
   };
   const auto message_at = [](std::span<const std::byte> raw) {
     return handshake_message{static_cast<handshake_type>(raw[0]),

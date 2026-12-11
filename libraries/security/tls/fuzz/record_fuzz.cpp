@@ -72,8 +72,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       r = open_plaintext(rec, rules);
     }
     if (r) {
-      if (!r->content.empty() &&
-          (r->content.data() < rec.data() || r->content.data() + r->content.size() > rec.data() + rec.size()))
+      if (!r->content.empty() && (r->content.data() < rec.data() ||
+                                  r->content.data() + r->content.size() > rec.data() + rec.size()))
         __builtin_trap();
       if (r->content.size() > max_plaintext)
         __builtin_trap();

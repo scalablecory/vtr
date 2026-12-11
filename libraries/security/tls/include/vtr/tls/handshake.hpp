@@ -202,7 +202,8 @@ struct key_update {
 };
 
 // The header of a handshake message (at least 4 bytes of `in`).
-[[nodiscard]] result<handshake_header> parse_handshake_header(std::span<const std::byte> in) noexcept;
+[[nodiscard]] result<handshake_header>
+parse_handshake_header(std::span<const std::byte> in) noexcept;
 
 // Each parses a message body (after the 4-byte header).
 [[nodiscard]] result<void> parse_client_hello(std::span<const std::byte> body,
@@ -291,12 +292,15 @@ struct offered_psks {
   [[nodiscard]] psk_identity identity(std::size_t i) const noexcept;
   [[nodiscard]] std::span<const std::byte> binder(std::size_t i) const noexcept;
 };
-[[nodiscard]] result<offered_psks> parse_pre_shared_key_client(std::span<const std::byte> d) noexcept;
-[[nodiscard]] result<std::uint16_t> parse_pre_shared_key_server(std::span<const std::byte> d) noexcept;
+[[nodiscard]] result<offered_psks>
+parse_pre_shared_key_client(std::span<const std::byte> d) noexcept;
+[[nodiscard]] result<std::uint16_t>
+parse_pre_shared_key_server(std::span<const std::byte> d) noexcept;
 // psk_key_exchange_modes (<1..255> of one-byte modes): 0 psk_ke, 1 psk_dhe_ke.
 [[nodiscard]] result<std::span<const std::byte>>
 parse_psk_key_exchange_modes(std::span<const std::byte> d) noexcept;
-[[nodiscard]] result<std::span<const std::byte>> parse_cookie(std::span<const std::byte> d) noexcept;
+[[nodiscard]] result<std::span<const std::byte>>
+parse_cookie(std::span<const std::byte> d) noexcept;
 // early_data in a NewSessionTicket: max_early_data_size. (In a ClientHello and in
 // EncryptedExtensions it is empty: parse_empty.)
 [[nodiscard]] result<std::uint32_t> parse_early_data_ticket(std::span<const std::byte> d) noexcept;

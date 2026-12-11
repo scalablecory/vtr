@@ -32,7 +32,8 @@ int main() {
   if (!r)
     return 1;
   std::printf("record of %zu bytes carried %zu bytes: %.*s\n", *n, r->content.size(),
-              static_cast<int>(r->content.size()), reinterpret_cast<const char*>(r->content.data()));
+              static_cast<int>(r->content.size()),
+              reinterpret_cast<const char*>(r->content.data()));
   std::byte msg[8];
   writer w(msg);
   write_key_update(w, key_update_request::update_requested);

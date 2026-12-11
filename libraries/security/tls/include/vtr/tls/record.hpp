@@ -109,10 +109,10 @@ struct record {
 // Writes an unprotected record (a ClientHello, ServerHello or HelloRetryRequest, an
 // alert before keys, a compatibility change_cipher_spec) into `out`; its size, or
 // internal_error when the content is empty or over 2^14 bytes or `out` is too small.
-[[nodiscard]] result<std::size_t> write_plaintext_record(content_type type,
-                                                         std::span<const std::byte> content,
-                                                         std::span<std::byte> out,
-                                                         std::uint16_t version = legacy_record_version) noexcept;
+[[nodiscard]] result<std::size_t>
+write_plaintext_record(content_type type, std::span<const std::byte> content,
+                       std::span<std::byte> out,
+                       std::uint16_t version = legacy_record_version) noexcept;
 
 namespace detail {
 // The checks on a decrypted TLSInnerPlaintext (`inner` = content, type, padding):
@@ -136,8 +136,7 @@ public:
 
   explicit record_protection(std::span<const std::byte, hash::digest_size> traffic_secret,
                              crypto::cpu_features f = {}) noexcept
-      : traffic_(traffic_secret), features_(f),
-        aead_(keyed(traffic_secret, f, iv_)) {}
+      : traffic_(traffic_secret), features_(f), aead_(keyed(traffic_secret, f, iv_)) {}
 
   // KeyUpdate (4.6.3, 7.2): the next traffic secret, its key and IV, sequence number 0.
   void update_key() noexcept {
@@ -227,8 +226,8 @@ public:
   void set_sequence(std::uint64_t s) noexcept { seq_ = s; }
 
 private:
-  static aead keyed(std::span<const std::byte, hash::digest_size> secret_in,
-                    crypto::cpu_features f, secret_bytes<12>& iv) noexcept {
+  static aead keyed(std::span<const std::byte, hash::digest_size> secret_in, crypto::cpu_features f,
+                    secret_bytes<12>& iv) noexcept {
     auto k = derive_traffic_keys<hash, aead::key_size>(secret_in);
     iv = std::move(k.iv);
     return Suite::make(k.key.view(), f);

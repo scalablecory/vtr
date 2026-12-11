@@ -115,7 +115,7 @@ TEST_CASE("rfc 8448 protected records open with the trace keys and seal identica
     const auto& sec = write_secret[who];
     REQUIRE(sec.size() == 32);
     const std::span<const std::byte, 32> secret_view(sec.data(), 32);
-    const content_type type = s.contains("alert") ? content_type::alert
+    const content_type type = s.contains("alert")       ? content_type::alert
                               : s.contains("handshake") ? content_type::handshake
                                                         : content_type::application_data;
     // Sealed again at the same sequence number: the same bytes.
@@ -263,10 +263,8 @@ TEST_CASE("application_data without keys is refused unless early data is skipped
 TEST_CASE("write_plaintext_record refuses empty, oversized and short buffers") {
   std::vector<std::byte> out(max_plaintext + 6);
   std::vector<std::byte> big(max_plaintext + 1, std::byte{1});
-  CHECK(write_plaintext_record(content_type::handshake, {}, out).error() ==
-        alert::internal_error);
-  CHECK(write_plaintext_record(content_type::handshake, big, out).error() ==
-        alert::internal_error);
+  CHECK(write_plaintext_record(content_type::handshake, {}, out).error() == alert::internal_error);
+  CHECK(write_plaintext_record(content_type::handshake, big, out).error() == alert::internal_error);
   CHECK(write_plaintext_record(content_type::handshake, std::span(big).first(max_plaintext), out)
             .has_value());
   CHECK(write_plaintext_record(content_type::handshake, std::span(big).first(10),
@@ -404,7 +402,7 @@ TEST_CASE("a record at the wrong sequence number (replayed or reordered) is refu
   receive_rules rules;
   auto copy1 = r1;
   CHECK(rx.open(copy1, rules).error() == alert::bad_record_mac); // r1 before r0
-  auto copy0 = r0; // open decrypts in place
+  auto copy0 = r0;                                               // open decrypts in place
   REQUIRE(rx.open(copy0, rules).has_value());
   auto replay = r0;
   CHECK(rx.open(replay, rules).error() == alert::bad_record_mac); // r0 again
@@ -458,8 +456,7 @@ TEST_CASE("inner plaintext: all zeros, oversize, and each content type") {
     receive_rules rules;
     return rx.open(rec, rules);
   };
-  CHECK(open_inner(std::vector<std::byte>(10, std::byte{0})).error() ==
-        alert::unexpected_message);
+  CHECK(open_inner(std::vector<std::byte>(10, std::byte{0})).error() == alert::unexpected_message);
   CHECK(open_inner(std::vector<std::byte>(1, std::byte{0})).error() == alert::unexpected_message);
   // 2^14 + 1 inner bytes is the limit; one more is record_overflow.
   std::vector<std::byte> at_limit(max_inner_plaintext, std::byte{0});
@@ -488,8 +485,8 @@ TEST_CASE("inner plaintext: all zeros, oversize, and each content type") {
   const auto a = open_inner({std::byte{1}, std::byte{0}, std::byte{21}, std::byte{0}});
   REQUIRE(a.has_value());
   CHECK(a->type == content_type::alert);
-  const auto h = open_inner({std::byte{20}, std::byte{0}, std::byte{0}, std::byte{0},
-                             std::byte{22}});
+  const auto h =
+      open_inner({std::byte{20}, std::byte{0}, std::byte{0}, std::byte{0}, std::byte{22}});
   REQUIRE(h.has_value());
   CHECK(h->type == content_type::handshake);
 }
@@ -558,8 +555,7 @@ TEST_CASE("sequence numbers stop before wrapping: 2^64 - 2 is the last record") 
   receive_rules rules;
   REQUIRE(rx.open(rec, rules).has_value());
   CHECK_EQ(tx.sequence(), max);
-  CHECK(tx.seal(content_type::application_data, content, 0, rec).error() ==
-        alert::internal_error);
+  CHECK(tx.seal(content_type::application_data, content, 0, rec).error() == alert::internal_error);
   const std::byte inner[2] = {std::byte{1}, std::byte{23}};
   auto again = seal_raw<chacha20_poly1305_sha256>(sec, max, inner);
   CHECK(rx.open(again, rules).error() == alert::unexpected_message);
@@ -576,8 +572,7 @@ TEST_CASE("aes-gcm keys stop at 2^24.5 records; key_update_due at half") {
   CHECK(tx.key_update_due());
   tx.set_sequence(aes_gcm_max_records - 1);
   REQUIRE(tx.seal(content_type::application_data, content, 0, rec).has_value());
-  CHECK(tx.seal(content_type::application_data, content, 0, rec).error() ==
-        alert::internal_error);
+  CHECK(tx.seal(content_type::application_data, content, 0, rec).error() == alert::internal_error);
   // ChaCha20-Poly1305 has no limit below the sequence number's.
   record_protection<chacha20_poly1305_sha256> cc(test_secret<chacha20_poly1305_sha256>(1));
   cc.set_sequence(aes_gcm_max_records);

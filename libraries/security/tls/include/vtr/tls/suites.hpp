@@ -37,7 +37,8 @@ struct aes_128_gcm_sha256 {
   using hash = crypto::sha256;
   using aead = crypto::aes128_gcm;
   static constexpr std::uint64_t max_records = aes_gcm_max_records;
-  static aead make(std::span<const std::byte, aead::key_size> key, crypto::cpu_features f) noexcept {
+  static aead make(std::span<const std::byte, aead::key_size> key,
+                   crypto::cpu_features f) noexcept {
     return aead(key, f);
   }
 };
@@ -47,7 +48,8 @@ struct aes_256_gcm_sha384 {
   using hash = crypto::sha384;
   using aead = crypto::aes256_gcm;
   static constexpr std::uint64_t max_records = aes_gcm_max_records;
-  static aead make(std::span<const std::byte, aead::key_size> key, crypto::cpu_features f) noexcept {
+  static aead make(std::span<const std::byte, aead::key_size> key,
+                   crypto::cpu_features f) noexcept {
     return aead(key, f);
   }
 };

@@ -21,10 +21,17 @@ std::array<std::byte, S::hash::digest_size> secret_for() {
   return s;
 }
 
+// The smoke run (ctest, debug builds, portable AES) does a few records of the measured
+// size instead of 1000: the record size stays 16 KiB, only the count shrinks.
+std::uint64_t smoke_iterations(std::uint64_t n) {
+  return bench::size<std::uint64_t>(n < 4 ? n : 4, n);
+}
+
 template <class S>
 void seal_loop(std::uint64_t n) {
   const auto sec = secret_for<S>();
   record_protection<S> tx(sec);
+  n = smoke_iterations(n);
   for (std::uint64_t i = 0; i < n; ++i) {
     record_buf[10] = static_cast<std::byte>(i);
     bench::do_not_optimize(tx.seal(content_type::application_data,
@@ -37,6 +44,7 @@ void open_loop(std::uint64_t n) {
   const auto sec = secret_for<S>();
   record_protection<S> tx(sec), rx(sec);
   const auto size = record_protection<S>::sealed_size(max_plaintext);
+  n = smoke_iterations(n);
   for (std::uint64_t i = 0; i < n; ++i) {
     // Each open needs a record sealed at its sequence number: seal outside the measured
     // work would need a queue; sealing too is the honest round-trip cost, so the open
@@ -50,8 +58,12 @@ void open_loop(std::uint64_t n) {
 
 } // namespace
 
-BENCHMARK("tls: seal 16 KiB record, aes-128-gcm (portable)", n) { seal_loop<aes_128_gcm_sha256>(n); }
-BENCHMARK("tls: seal 16 KiB record, aes-256-gcm (portable)", n) { seal_loop<aes_256_gcm_sha384>(n); }
+BENCHMARK("tls: seal 16 KiB record, aes-128-gcm (portable)", n) {
+  seal_loop<aes_128_gcm_sha256>(n);
+}
+BENCHMARK("tls: seal 16 KiB record, aes-256-gcm (portable)", n) {
+  seal_loop<aes_256_gcm_sha384>(n);
+}
 BENCHMARK("tls: seal 16 KiB record, chacha20-poly1305", n) {
   seal_loop<chacha20_poly1305_sha256>(n);
 }

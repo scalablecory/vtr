@@ -155,8 +155,8 @@ trace_counts walk(const std::vector<step>& steps, const std::string& section) {
       const auto prk = hex(s["PRK"]);
       REQUIRE(prk.size() == 32);
       secret<H> psk;
-      REQUIRE(resumption_psk<H>(std::span<const std::byte, 32>(prk.data(), 32), hex(s["hash"]),
-                                psk));
+      REQUIRE(
+          resumption_psk<H>(std::span<const std::byte, 32>(prk.data(), 32), hex(s["hash"]), psk));
       CHECK_EQ(hx(psk.view()), s["expanded"]);
       ++n.psks;
     }
@@ -269,8 +269,8 @@ int check_schedule(const step& v) {
   eq(k.key.view(), "key");
   eq(k.iv.view(), "iv");
   std::byte long_out[300];
-  REQUIRE(hkdf_expand_label<Hash>(c_ap.view(), "long",
-                                  std::as_bytes(std::span("ctx", 3)), long_out));
+  REQUIRE(
+      hkdf_expand_label<Hash>(c_ap.view(), "long", std::as_bytes(std::span("ctx", 3)), long_out));
   eq(long_out, "long_300");
   return n;
 }

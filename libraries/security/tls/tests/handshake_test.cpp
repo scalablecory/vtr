@@ -179,9 +179,9 @@ void round_trip(const bytes& m, counts& n) {
   case handshake_type::server_hello: {
     server_hello sh;
     REQUIRE(parse_server_hello(body, sh).has_value());
-    n.typed_extensions += check_extensions(sh.extensions, sh.hello_retry_request
-                                                              ? ext_context::hello_retry_request
-                                                              : ext_context::server_hello);
+    n.typed_extensions +=
+        check_extensions(sh.extensions, sh.hello_retry_request ? ext_context::hello_retry_request
+                                                               : ext_context::server_hello);
     write_server_hello(w, sh);
     break;
   }
@@ -328,15 +328,14 @@ TEST_CASE("rfc 8448 hello retry request is recognized and carries group and cook
     auto near = m;
     near[4 + 2 + at] ^= std::byte{1};
     server_hello sh3;
-    CHECK(parse_server_hello(std::span(near).subspan(4), sh3).error() ==
-          alert::illegal_parameter);
+    CHECK(parse_server_hello(std::span(near).subspan(4), sh3).error() == alert::illegal_parameter);
   }
   // An HRR may not carry a ServerHello-only extension (pre_shared_key).
-  bytes body = cat({B{}.u16(0x0303).v, bytes(hello_retry_request_random,
-                                              hello_retry_request_random + 32),
-                    vec(1, {}), B{}.u16(0x1301).u8(0).v,
-                    vec(2, cat({xt(ext::supported_versions, B{}.u16(tls13).v),
-                                xt(ext::pre_shared_key, B{}.u16(0).v)}))});
+  bytes body =
+      cat({B{}.u16(0x0303).v, bytes(hello_retry_request_random, hello_retry_request_random + 32),
+           vec(1, {}), B{}.u16(0x1301).u8(0).v,
+           vec(2, cat({xt(ext::supported_versions, B{}.u16(tls13).v),
+                       xt(ext::pre_shared_key, B{}.u16(0).v)}))});
   server_hello bad;
   CHECK(parse_server_hello(body, bad).error() == alert::illegal_parameter);
 }
@@ -360,16 +359,16 @@ TEST_CASE("rfc 8448 resumed ClientHello: psk identity, binder and truncation poi
   // The binder transcript: the message without the binders list (RFC 8448's prefix).
   CHECK_EQ(m.size() - p->binders_wire_size(), 477u);
   CHECK_EQ(to_hex(std::span(m).first(477)), to_hex(message("resumed", "construct a ClientHello")));
-  CHECK_EQ(to_hex(p->binder(0)), "3add4fb2d8fdf822a0ca3cf7678ef5e88dae990141c5924d57bb6fa31b9e5f9d");
+  CHECK_EQ(to_hex(p->binder(0)),
+           "3add4fb2d8fdf822a0ca3cf7678ef5e88dae990141c5924d57bb6fa31b9e5f9d");
 }
 
 // --- 4.2 rules ---------------------------------------------------------------------------
 
 namespace {
 // A ClientHello body around an extension block's contents.
-bytes hello(const bytes& extensions, std::size_t session = 0, const bytes& suites = {
-                                                                   std::byte{0x13},
-                                                                   std::byte{0x01}}) {
+bytes hello(const bytes& extensions, std::size_t session = 0,
+            const bytes& suites = {std::byte{0x13}, std::byte{0x01}}) {
   return cat({B{}.u16(0x0303).fill(32, 7).v, vec(1, fillb(session)), vec(2, suites),
               vec(1, {std::byte{0}}), vec(2, extensions)});
 }
@@ -395,19 +394,17 @@ TEST_CASE("duplicate extensions are refused with illegal_parameter") {
 
 TEST_CASE("a recognized extension outside its messages is refused") {
   encrypted_extensions ee;
-  CHECK(parse_encrypted_extensions(vec(2, xt(ext::key_share, B{}.u16(29).vec(2, fillb(32)).v)),
-                                   ee)
+  CHECK(parse_encrypted_extensions(vec(2, xt(ext::key_share, B{}.u16(29).vec(2, fillb(32)).v)), ee)
             .error() == alert::illegal_parameter);
   CHECK(parse_encrypted_extensions(vec(2, xt(ext::supported_versions, B{}.u16(tls13).v)), ee)
             .error() == alert::illegal_parameter);
-  CHECK(parse_encrypted_extensions(vec(2, xt(ext::alpn, vec(2, vec(1, fillb(2))))), ee)
-            .has_value());
+  CHECK(
+      parse_encrypted_extensions(vec(2, xt(ext::alpn, vec(2, vec(1, fillb(2))))), ee).has_value());
   CHECK(parse_encrypted_extensions(vec(2, xt(0x1234, fillb(3))), ee).has_value()); // unknown
   // psk_key_exchange_modes only in a ClientHello; cookie not in a ServerHello.
   server_hello sh;
   const auto sh_body = [](const bytes& exts) {
-    return cat({B{}.u16(0x0303).fill(32, 1).v, vec(1, {}), B{}.u16(0x1301).u8(0).v,
-                vec(2, exts)});
+    return cat({B{}.u16(0x0303).fill(32, 1).v, vec(1, {}), B{}.u16(0x1301).u8(0).v, vec(2, exts)});
   };
   CHECK(parse_server_hello(sh_body(cat({versions(), xt(ext::cookie, vec(2, fillb(1)))})), sh)
             .error() == alert::illegal_parameter);
@@ -416,15 +413,15 @@ TEST_CASE("a recognized extension outside its messages is refused") {
                            sh)
             .error() == alert::illegal_parameter);
   new_session_ticket t;
-  const auto nst = cat({B{}.u32(1).u32(2).v, vec(1, {}), vec(2, fillb(1)),
-                        vec(2, xt(ext::server_name, {}))});
+  const auto nst =
+      cat({B{}.u32(1).u32(2).v, vec(1, {}), vec(2, fillb(1)), vec(2, xt(ext::server_name, {}))});
   CHECK(parse_new_session_ticket(nst, t).error() == alert::illegal_parameter);
 }
 
 TEST_CASE("pre_shared_key must be the last ClientHello extension") {
-  const auto psk = xt(ext::pre_shared_key,
-                       cat({vec(2, cat({vec(2, fillb(1)), B{}.u32(0).v})),
-                            vec(2, vec(1, fillb(32)))}));
+  const auto psk =
+      xt(ext::pre_shared_key,
+         cat({vec(2, cat({vec(2, fillb(1)), B{}.u32(0).v})), vec(2, vec(1, fillb(32)))}));
   CHECK(ch_error(hello(cat({versions(), psk}))) == alert::close_notify);
   CHECK(ch_error(hello(cat({psk, versions()}))) == alert::illegal_parameter);
 }
@@ -451,8 +448,8 @@ TEST_CASE("ClientHello: session id 0..32, suites 2..2^16-2 even, compression 1..
   CHECK(ch_error(hello(versions(), 0, fillb(0xfffe))) == alert::close_notify);
   CHECK(ch_error(hello(versions(), 0, fillb(0xffff))) == alert::decode_error);
   const auto with_compression = [](const bytes& c) {
-    return cat({B{}.u16(0x0303).fill(32).v, vec(1, {}), vec(2, fillb(2)), vec(1, c),
-                vec(2, versions())});
+    return cat(
+        {B{}.u16(0x0303).fill(32).v, vec(1, {}), vec(2, fillb(2)), vec(1, c), vec(2, versions())});
   };
   CHECK(ch_error(with_compression({})) == alert::decode_error);
   CHECK(ch_error(with_compression(fillb(1, 0))) == alert::close_notify);
@@ -466,8 +463,8 @@ TEST_CASE("ClientHello: extensions block 8..2^16-1, absent, truncated, trailing 
   CHECK(ch_error(hello(xt(0x7000, fillb(0xffff - 4)))) == alert::close_notify);
   CHECK(ch_error(hello({})) == alert::decode_error);
   // No extensions at all (a TLS 1.2 client): parsed, has_extensions false.
-  const auto no_ext = cat({B{}.u16(0x0303).fill(32).v, vec(1, {}), vec(2, fillb(2)),
-                           vec(1, fillb(1, 0))});
+  const auto no_ext =
+      cat({B{}.u16(0x0303).fill(32).v, vec(1, {}), vec(2, fillb(2)), vec(1, fillb(1, 0))});
   client_hello ch;
   REQUIRE(parse_client_hello(no_ext, ch).has_value());
   CHECK(!ch.has_extensions);
@@ -529,9 +526,9 @@ TEST_CASE("Certificate: context 0..255, list 0.., cert_data 1.., entry extension
     CHECK_EQ(e->cert_data.size(), std::size_t(5 + count++));
   CHECK_EQ(count, 3);
   // An entry's extensions follow the 4.2 rules too.
-  CHECK(parse_certificate(cat({vec(1, {}), vec(3, entry(5, cat({xt(0x7000, {}),
-                                                                 xt(0x7000, {})})))}))
-            .error() == alert::illegal_parameter);
+  CHECK(
+      parse_certificate(cat({vec(1, {}), vec(3, entry(5, cat({xt(0x7000, {}), xt(0x7000, {})})))}))
+          .error() == alert::illegal_parameter);
   CHECK(parse_certificate(cat({vec(1, {}), vec(3, entry(5, xt(ext::key_share, {})))})).error() ==
         alert::illegal_parameter);
   CHECK(parse_certificate(cat({vec(1, {}), vec(3, entry(5)), fillb(1)})).error() ==
@@ -653,8 +650,8 @@ TEST_CASE("alpn: list 2.., names 1..255; the server's has exactly one") {
   CHECK(parse_alpn(vec(2, cat({vec(1, {}), vec(1, fillb(1))}))).error() == alert::decode_error);
   CHECK(parse_alpn(vec(2, vec(1, fillb(1)))).has_value());
   CHECK(parse_alpn(vec(2, vec(1, fillb(255)))).has_value());
-  const auto list = vec(2, cat({vec(1, bytes{std::byte{'h'}, std::byte{'2'}}),
-                                vec(1, fillb(8, 'x'))}));
+  const auto list =
+      vec(2, cat({vec(1, bytes{std::byte{'h'}, std::byte{'2'}}), vec(1, fillb(8, 'x'))}));
   const auto l = parse_alpn(list); // views into list
   REQUIRE(l.has_value());
   CHECK(l->contains("h2"));
@@ -671,10 +668,8 @@ TEST_CASE("pre_shared_key: identities 7.., identity 1.., binders 33.., binder 32
     return cat({vec(2, ids), vec(2, binders)});
   };
   CHECK(parse_pre_shared_key_client(psk(id(1), vec(1, fillb(32)))).has_value());
-  CHECK(parse_pre_shared_key_client(psk(id(0), vec(1, fillb(32)))).error() ==
-        alert::decode_error);
-  CHECK(parse_pre_shared_key_client(psk(id(1), vec(1, fillb(31)))).error() ==
-        alert::decode_error);
+  CHECK(parse_pre_shared_key_client(psk(id(0), vec(1, fillb(32)))).error() == alert::decode_error);
+  CHECK(parse_pre_shared_key_client(psk(id(1), vec(1, fillb(31)))).error() == alert::decode_error);
   // A 31-byte binder after a whole one (the list itself is over its 33-byte minimum).
   CHECK(parse_pre_shared_key_client(
             psk(cat({id(1), id(2)}), cat({vec(1, fillb(32)), vec(1, fillb(31))})))
@@ -724,7 +719,8 @@ TEST_CASE("the writer refuses out-of-range vectors and a short buffer") {
   write_alpn(w3, std::span<const std::string_view>{});
   CHECK(!w3.ok());
   writer w4(out);
-  const psk_identity ids[1] = {{fillb(1), 0}};
+  const auto one = fillb(1);
+  const psk_identity ids[1] = {{one, 0}};
   write_pre_shared_key_client(w4, ids, {});
   CHECK(!w4.ok());
   writer w5(out);
