@@ -16,6 +16,28 @@ endif()
 vtr_test(NAME http2_connection_test SOURCES tests/connection_test.cpp DEPS http2)
 vtr_test(NAME http2_priority_test SOURCES tests/priority_test.cpp DEPS http2)
 vtr_test(NAME http2_adapter_test SOURCES tests/adapter_test.cpp DEPS http2 executor simulation)
+vtr_example(NAME http2_hello SOURCES examples/hello.cpp DEPS http2 uring executor pools FOOTPRINT http2)
+if(TARGET http2_hello AND VTR_BUILD_TESTS)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  # h2spec (pinned by SHA-256, decision 0048) and curl against the server on io_uring
+  # sockets; each tool that is absent is skipped, never passed.
+  add_test(NAME http2_interop COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:http2_hello>)
+  set_tests_properties(http2_interop PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+  # Single-protocol builds (phase 11): the HTTP/2 server carries no HTTP/1.1 parser.
+  add_test(NAME http2_only_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:http2_hello>
+    --forbid "head_parser::" --forbid "chunked_decoder::" --forbid "response_parser::"
+    --forbid "parse_trailers" --require "vtr::http2::connection::receive")
+  set_tests_properties(http2_only_footprint PROPERTIES LABELS footprint TIMEOUT 60)
+endif()
+if(TARGET http_hello AND VTR_BUILD_TESTS)
+  # ... and the HTTP/1.1 server carries no HTTP/2 (no frame layer, HPACK or Huffman code).
+  add_test(NAME http1_only_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:http_hello>
+    --forbid "vtr::http2::" --forbid "hpack" --require "head_parser::feed")
+  set_tests_properties(http1_only_footprint PROPERTIES LABELS footprint TIMEOUT 60)
+endif()
 vtr_test(NAME http2_prepared_test SOURCES tests/prepared_test.cpp DEPS http2)
 # A prepared set with a refused field must not compile, failing with prepare's own
 # diagnostic (case 0, a valid set, must compile).
