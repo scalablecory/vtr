@@ -27,6 +27,11 @@ io::ipv4_endpoint udp_socket::local_endpoint() const noexcept {
   return u ? io::ipv4_endpoint{s_->cfg_.ip.address, u->port} : io::ipv4_endpoint{};
 }
 
+io::ipv4_endpoint udp_socket::remote_endpoint() const noexcept {
+  auto* u = s_ ? s_->udp(id_) : nullptr;
+  return u ? u->peer : io::ipv4_endpoint{};
+}
+
 std::optional<udp_error> udp_socket::take_error() noexcept {
   auto* u = s_ ? s_->udp(id_) : nullptr;
   if (!u || !u->has_error)

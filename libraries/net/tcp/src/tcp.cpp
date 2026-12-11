@@ -420,11 +420,104 @@ bool connection::timestamps_check(const segment& s, time::instant now) noexcept 
 }
 #endif
 
-std::uint8_t connection::wanted_shift() const noexcept {
+std::uint8_t window_shift_for(std::size_t rx_capacity) noexcept {
   std::uint8_t sh = 0;
-  while (sh < max_window_shift && (rx_.capacity() >> sh) > 65535)
+  while (sh < max_window_shift && (rx_capacity >> sh) > 65535)
     ++sh;
   return sh;
+}
+
+std::uint8_t connection::wanted_shift() const noexcept { return window_shift_for(rx_.capacity()); }
+
+void connection::open_from_cookie(const segment& syn, const segment& ack, time::instant now,
+                                  std::uint32_t ts_offset) noexcept {
+  open_passive(syn, ack.acknowledgment - 1, now, ts_offset);
+  snd_max_ = iss_ + 1; // the SYN-ACK went, statelessly (the ACK moves SND.UNA and SND.NXT)
+#if VTR_TCP_TIMESTAMPS
+  ts_rtt_seq_ = snd_max_; // its echoed TSval carried options: no sample from it
+#endif
+  on_segment(ack, now);
+}
+
+namespace {
+// The options in a cookie SYN-ACK's TSval (unused without timestamps).
+[[maybe_unused]] constexpr std::uint32_t cookie_opt_mask = (1u << 6) - 1;
+[[maybe_unused]] constexpr std::uint32_t cookie_sack = 1u << 4, cookie_ecn = 1u << 5;
+} // namespace
+
+std::uint8_t cookie_mss_index(const segment& syn) noexcept {
+  const std::uint16_t m = syn.mss; // none: 536, index 0, as for any value below 1200
+  std::uint8_t i = 0;
+  while (i + 1 < 8 && cookie_mss_values[i + 1] <= m)
+    ++i;
+  return i;
+}
+
+segment cookie_syn_ack(const segment& syn, seq cookie, const config& cfg, std::size_t rx_capacity,
+                       time::instant now, std::uint32_t ts_offset) noexcept {
+  segment o;
+  o.flags = flag::syn | flag::ack;
+  o.sequence = cookie;
+  o.acknowledgment = syn.sequence + 1;
+  o.window = static_cast<std::uint16_t>(std::min<std::size_t>(rx_capacity, 65535));
+  o.mss = cfg.mss;
+#if VTR_TCP_TIMESTAMPS
+  if (cfg.timestamps && syn.has_ts) {
+    std::uint32_t opt = 0;
+    if (cfg.window_scaling && syn.wscale >= 0) {
+      o.wscale = static_cast<std::int8_t>(window_shift_for(rx_capacity));
+      opt |= static_cast<std::uint32_t>(std::min<int>(syn.wscale, max_window_shift)) + 1;
+    }
+#if VTR_TCP_SACK
+    if (cfg.sack && syn.sack_permitted) {
+      o.sack_permitted = true;
+      opt |= cookie_sack;
+    }
+#endif
+#if VTR_TCP_ECN
+    if (cfg.ecn != config::ecn_use::off && syn.has(flag::ece) && syn.has(flag::cwr)) {
+      o.flags |= flag::ece;
+      opt |= cookie_ecn;
+    }
+#endif
+    const std::uint32_t clock = static_cast<std::uint32_t>(now.ns / 1'000'000) + ts_offset;
+    std::uint32_t v = (clock & ~cookie_opt_mask) | opt;
+    if (v - clock - 1 < 0x80000000u) // ahead of the clock (modular): a step back
+      v -= cookie_opt_mask + 1;
+    o.has_ts = true;
+    o.tsval = v;
+    o.tsecr = syn.tsval;
+  }
+#else
+  (void)now;
+  (void)ts_offset;
+#endif
+  return o;
+}
+
+segment cookie_syn(const segment& ack, std::uint8_t mss_index) noexcept {
+  segment s;
+  s.flags = flag::syn;
+  s.sequence = ack.sequence - 1;
+  s.mss = cookie_mss_values[mss_index & 7];
+  s.window = ack.window; // unscaled, as a SYN's
+#if VTR_TCP_TIMESTAMPS
+  if (ack.has_ts) {
+    const std::uint32_t opt = ack.tsecr & cookie_opt_mask;
+    s.has_ts = true;
+    s.tsval = ack.tsval;
+    if ((opt & 15) != 0)
+      s.wscale = static_cast<std::int8_t>((opt & 15) - 1);
+#if VTR_TCP_SACK
+    s.sack_permitted = (opt & cookie_sack) != 0;
+#endif
+#if VTR_TCP_ECN
+    if (opt & cookie_ecn)
+      s.flags |= flag::ece | flag::cwr;
+#endif
+  }
+#endif
+  return s;
 }
 
 std::uint32_t connection::receive_window() const noexcept {

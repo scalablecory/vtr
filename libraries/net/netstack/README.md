@@ -11,11 +11,19 @@ optional pool (`enable_reassembly`), ICMP echo and rate-limited errors (port and
 unreachable, reassembly time exceeded), received ICMP errors delivered to TCP (RFC 5927
 window check, RFC 5461 soft errors) and UDP (`udp_socket::take_error`), IGMPv2 membership
 with delayed query responses, report suppression, IGMPv1 querier compatibility and Leave,
-UDP sockets and TCP listeners/streams that satisfy the async-io concepts
+UDP sockets (bound to a port, or connected to a peer with `udp_connect`: a connected one
+takes its peer's datagrams ahead of an unconnected one on the port, so sockets share a
+port with different peers) and TCP listeners/streams that satisfy the async-io concepts
 (`vtr/net/stack.hpp`; `set_ttl` gives a socket or connection its own IP TTL, held in
 existing padding), and `attach_device`/`receive_loop` to drive it from any
 `packet_device` (`vtr/net/device.hpp`). TCP ISNs (RFC 6528) and ephemeral ports (RFC 6056)
-are keyed by `stack_config::secret`. Checksum offload: a device reporting
+are keyed by `stack_config::secret`, as are SYN cookies (RFC 4987 3.6,
+`stack_config::syn_cookies`, on by default): a SYN that finds no free connection slot is
+answered without state instead of evicting a half-open connection, and the ACK returning
+a valid cookie (64 to 128 s at most, a 24-bit MAC over the four-tuple, the client's ISN,
+the period and the MSS index) takes a slot then, evicting the oldest half-open one if it
+must. The client's window scale, SACK and ECN ride in the SYN-ACK's TSval when it
+offered timestamps (`tcp::cookie_syn_ack`), and are lost without. Checksum offload: a device reporting
 `tx_checksum_offload` gets TCP and UDP headers carrying only the pseudo-header sum, and
 `input(frame, l4_checksum_ok)` skips the transport check for a frame the device vouched
 for (`receive_loop` passes the device's `rx_checksum_ok()` when it has one).

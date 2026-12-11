@@ -7,7 +7,24 @@ namespace vtr::net {
 using namespace detail;
 using namespace internal;
 
-std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, io::ipv4_address peer) noexcept {
+tcp::config stack::tcp_config_for(io::ipv4_address peer) const noexcept {
+  // A window above 64 KiB off the local link only with PAWS: at hundreds of MB/s a scaled
+  // window lets the sequence space wrap within a segment's possible lifetime, and an old
+  // duplicate could be accepted. On the local link the wrap time is far above any delay
+  // a frame can see. With timestamps built in, scaling is offered to every peer and the
+  // window stays at 64 KiB off-link unless timestamps are negotiated; without them, no
+  // scaling off-link (decision 0042).
+  tcp::config tc = cfg_.tcp;
+#if VTR_TCP_TIMESTAMPS
+  tc.scaled_window_needs_timestamps = !cfg_.ip.on_link(peer);
+#else
+  tc.window_scaling = tc.window_scaling && cfg_.ip.on_link(peer);
+#endif
+  return tc;
+}
+
+std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, io::ipv4_address peer,
+                                               bool evict) noexcept {
   for (std::size_t i = 0; i < conns_.size(); ++i) {
     auto& c = conns_[i];
     if (c.in_use)
@@ -22,19 +39,8 @@ std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, io::ipv4_address pe
     ++c.generation;
     const std::size_t per = std::size_t{cfg_.tcp_rx_buffer} + cfg_.tcp_tx_buffer;
     auto mem = tcp_memory_.subspan(i * per, per);
-    // A window above 64 KiB off the local link only with PAWS: at hundreds of MB/s a scaled
-    // window lets the sequence space wrap within a segment's possible lifetime, and an old
-    // duplicate could be accepted. On the local link the wrap time is far above any delay
-    // a frame can see. With timestamps built in, scaling is offered to every peer and the
-    // window stays at 64 KiB off-link unless timestamps are negotiated; without them, no
-    // scaling off-link (decision 0042).
-    tcp::config tc = cfg_.tcp;
-#if VTR_TCP_TIMESTAMPS
-    tc.scaled_window_needs_timestamps = !cfg_.ip.on_link(peer);
-#else
-    tc.window_scaling = tc.window_scaling && cfg_.ip.on_link(peer);
-#endif
-    c.c.reset(mem.first(cfg_.tcp_rx_buffer), mem.subspan(cfg_.tcp_rx_buffer), tc, &challenge_);
+    c.c.reset(mem.first(cfg_.tcp_rx_buffer), mem.subspan(cfg_.tcp_rx_buffer), tcp_config_for(peer),
+              &challenge_);
     c.opened = clock_.now();
     return static_cast<std::uint16_t>(i);
   }
@@ -61,8 +67,10 @@ std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, io::ipv4_address pe
     for (auto& c : conns_)
       if (reclaimable(c, time_wait_only)) {
         release_conn(c);
-        return alloc_conn(for_syn, peer);
+        return alloc_conn(for_syn, peer, evict);
       }
+  if (!evict)
+    return std::nullopt;
   // A SYN is dropped (its client retransmits it, as when a backlog is full) while
   // connections are draining: they free their slots within a round trip or a scheduling
   // pass (an application that has yet to see EOF and close), and evicting a handshake
@@ -111,6 +119,45 @@ tcp::seq stack::make_isn(io::ipv4_endpoint local, io::ipv4_endpoint remote) noex
                               std::uint64_t{local.port()} << 16 | remote.port()};
   const std::uint64_t h = random::siphash24_words(isn_key_, w);
   return {static_cast<std::uint32_t>(h) + static_cast<std::uint32_t>(clock_.now().ns / 4000)};
+}
+
+namespace {
+// A cookie: bits 31 to 27 count 64-second periods, 26 to 24 the MSS index, 23 to 0 a
+// keyed hash of the four-tuple, the client's ISN, the period and the index (RFC 4987
+// 3.6). A forgery succeeds once in 2^24 guesses at a listener.
+constexpr std::uint32_t cookie_period_shift = 27, cookie_mss_shift = 24;
+constexpr std::uint32_t cookie_mac_mask = (1u << cookie_mss_shift) - 1;
+constexpr std::int64_t cookie_period_ns = 64'000'000'000;
+} // namespace
+
+tcp::seq stack::make_cookie(io::ipv4_endpoint local, io::ipv4_endpoint remote, tcp::seq client_isn,
+                            std::uint8_t mss_index) noexcept {
+  const auto period = static_cast<std::uint32_t>(clock_.now().ns / cookie_period_ns) & 31;
+  // The third word keeps these hashes apart from the ISN's and the timestamp offset's.
+  const std::uint64_t w[3] = {std::uint64_t{local.address().value} << 32 | remote.address().value,
+                              std::uint64_t{local.port()} << 16 | remote.port(),
+                              std::uint64_t{0xc00c1e} << 40 | std::uint64_t{period} << 35 |
+                                  std::uint64_t{mss_index & 7u} << 32 | client_isn.v};
+  const auto mac = static_cast<std::uint32_t>(random::siphash24_words(isn_key_, w));
+  return {period << cookie_period_shift | std::uint32_t{mss_index & 7u} << cookie_mss_shift |
+          (mac & cookie_mac_mask)};
+}
+
+std::optional<std::uint8_t> stack::check_cookie(io::ipv4_endpoint local, io::ipv4_endpoint remote,
+                                                tcp::seq client_isn, tcp::seq cookie) noexcept {
+  const std::uint32_t period = cookie.v >> cookie_period_shift;
+  const auto now = static_cast<std::uint32_t>(clock_.now().ns / cookie_period_ns) & 31;
+  if (((now - period) & 31) > 1) // this period or the last: under two minutes old
+    return std::nullopt;
+  const auto mss_index = static_cast<std::uint8_t>((cookie.v >> cookie_mss_shift) & 7);
+  const std::uint64_t w[3] = {std::uint64_t{local.address().value} << 32 | remote.address().value,
+                              std::uint64_t{local.port()} << 16 | remote.port(),
+                              std::uint64_t{0xc00c1e} << 40 | std::uint64_t{period} << 35 |
+                                  std::uint64_t{mss_index} << 32 | client_isn.v};
+  const auto mac = static_cast<std::uint32_t>(random::siphash24_words(isn_key_, w));
+  if ((mac & cookie_mac_mask) != (cookie.v & cookie_mac_mask))
+    return std::nullopt;
+  return mss_index;
 }
 
 std::uint32_t stack::make_ts_offset(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept {

@@ -92,12 +92,12 @@ std::vector<std::byte> ipv4_frame(io::mac_address dst_mac, io::ipv4_address dst,
 }
 
 std::vector<std::byte> udp_datagram(io::ipv4_address dst, std::uint16_t dport, std::size_t n,
-                                    int seed) {
+                                    int seed, std::uint16_t sport = 4000) {
   std::vector<std::byte> d(udp::header_size + n);
   for (std::size_t i = 0; i < n; ++i)
     d[udp::header_size + i] =
         static_cast<std::byte>((i * 13 + static_cast<std::size_t>(seed)) & 0xff);
-  udp::finish(d, 4000, dport, addr(99), dst);
+  udp::finish(d, sport, dport, addr(99), dst);
   return d;
 }
 
@@ -125,6 +125,108 @@ task<void> receive_one(net::udp_socket& s, buffer_pool& pool, std::vector<std::b
   }
 }
 } // namespace
+
+// --- UDP demultiplexing ----------------------------------------------------------------
+
+TEST_CASE("netstack-ipv4: a connected UDP socket takes its peer's datagrams ahead of an "
+          "unconnected one on the port; others go to that one, or draw port unreachable") {
+  sim_network n(14);
+  auto& h = n.add_host(2);
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  auto conn = h.net.udp_connect({addr(99), 4000}, 5000);
+  REQUIRE(conn.has_value());
+  CHECK(conn->remote_endpoint() == io::ipv4_endpoint{addr(99), 4000});
+  CHECK(conn->local_endpoint() == io::ipv4_endpoint{addr(2), 5000});
+  // Alone on the port, it refuses another source: port unreachable.
+  peer.send(
+      ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, udp_datagram(addr(2), 5000, 10, 1, 4001)));
+  advance(n, milliseconds(1));
+  CHECK_EQ(h.net.stats().udp_no_port, 1u);
+  CHECK_EQ(peer.count(ethernet::type_ipv4, ip::proto::icmp, ip::icmp::dest_unreachable), 1u);
+  // Beside an unconnected socket: each gets its own.
+  auto any = h.net.udp_bind(5000);
+  REQUIRE(any.has_value());
+  CHECK(any->remote_endpoint() == io::ipv4_endpoint{});
+  fixed_buffer_pool<2048, 4> rx;
+  std::vector<std::byte> got_conn, got_any;
+  n.ex.spawn(receive_one(*conn, rx, &got_conn));
+  n.ex.spawn(receive_one(*any, rx, &got_any));
+  peer.send(
+      ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, udp_datagram(addr(2), 5000, 20, 2, 4001)));
+  peer.send(
+      ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, udp_datagram(addr(2), 5000, 30, 3, 4000)));
+  advance(n, milliseconds(1));
+  CHECK_EQ(got_conn.size(), 30u);
+  CHECK_EQ(got_any.size(), 20u);
+  CHECK_EQ(h.net.stats().udp_no_port, 1u);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+TEST_CASE("netstack-ipv4: UDP sockets share a port only with different peers; an ephemeral "
+          "port for a peer") {
+  sim_network n(15);
+  auto& h = n.add_host(2);
+  auto a = h.net.udp_bind(6000);
+  REQUIRE(a.has_value());
+  CHECK(h.net.udp_bind(6000).error() == io::error::address_in_use);
+  auto b = h.net.udp_connect({addr(99), 53}, 6000);
+  REQUIRE(b.has_value());
+  CHECK(h.net.udp_connect({addr(99), 53}, 6000).error() == io::error::address_in_use);
+  auto c = h.net.udp_connect({addr(98), 53}, 6000);
+  REQUIRE(c.has_value());
+  auto d = h.net.udp_connect({addr(99), 53});
+  REQUIRE(d.has_value());
+  CHECK(d->local_endpoint().port() >= 49152);
+  CHECK(d->remote_endpoint() == io::ipv4_endpoint{addr(99), 53});
+  // A closed socket's port and peer are free again.
+  b->close();
+  CHECK(h.net.udp_connect({addr(99), 53}, 6000).has_value());
+  // RFC 6056 algorithm 3: the search starts at a keyed hash of the peer, so ports to
+  // different peers are not consecutive, as a counter alone would make them.
+  auto e = h.net.udp_connect({addr(97), 123});
+  REQUIRE(e.has_value());
+  CHECK(e->local_endpoint().port() != d->local_endpoint().port() + 1);
+}
+
+TEST_CASE("netstack-ipv4: an ICMP error goes to the UDP socket whose datagram it quotes") {
+  sim_network n(16);
+  auto& h = n.add_host(2);
+  raw_peer peer(n.seg);
+  auto any = h.net.udp_bind(5353);
+  auto conn = h.net.udp_connect({addr(99), 9}, 5353);
+  REQUIRE(any.has_value());
+  REQUIRE(conn.has_value());
+  auto unreachable_quoting = [&](std::uint16_t dport) {
+    std::vector<std::byte> body(8 + 28);
+    body[0] = std::byte{ip::icmp::dest_unreachable};
+    body[1] = std::byte{ip::icmp::port_unreachable};
+    auto q = std::span(body).subspan(8);
+    q[0] = std::byte{0x45};
+    store_be16(q.data() + 2, 28);
+    q[8] = std::byte{64};
+    q[9] = std::byte{ip::proto::udp};
+    store_be32(q.data() + 12, addr(2).value);
+    store_be32(q.data() + 16, addr(99).value);
+    store_be16(q.data() + 20, 5353);
+    store_be16(q.data() + 22, dport);
+    store_be16(q.data() + 24, 8);
+    store_be16(body.data() + 2, ip::checksum(body));
+    peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, body));
+    advance(n, milliseconds(1));
+  };
+  unreachable_quoting(9);
+  CHECK(conn->take_error().has_value());
+  CHECK(!any->take_error().has_value());
+  unreachable_quoting(10);
+  CHECK(!conn->take_error().has_value());
+  auto e = any->take_error();
+  REQUIRE(e.has_value());
+  CHECK(e->destination == io::ipv4_endpoint{addr(99), 10});
+}
 
 // --- fragments and reassembly ------------------------------------------------------------
 
@@ -958,6 +1060,7 @@ std::vector<std::byte> syn_frame(io::mac_address to_mac, io::ipv4_address to, st
 
 TEST_CASE("netstack-ipv4: a SYN flood evicts the oldest half-open connection") {
   sim_network n(21);
+  n.syn_cookies = false; // eviction alone (decision 0022)
   auto& h = n.add_host(2);
   auto l = h.net.tcp_listen(80);
   REQUIRE(l.has_value());
@@ -1307,6 +1410,7 @@ TEST_CASE("netstack-ipv4: as many clients as slots connecting at once are all ad
 
 TEST_CASE("netstack-ipv4: a SYN waits for a draining connection instead of evicting") {
   sim_network n(25);
+  n.syn_cookies = false; // eviction alone
   auto& h = n.add_host(2);
   auto l = h.net.tcp_listen(80);
   REQUIRE(l.has_value());
@@ -1363,6 +1467,7 @@ TEST_CASE("netstack-ipv4: a closed connection held by a zero window does not sto
   // closed its window and went silent never drains (it probes for minutes), so a SYN flood
   // then refused every new client.
   sim_network n(26);
+  n.syn_cookies = false; // eviction alone
   auto& h = n.add_host(2);
   auto l = h.net.tcp_listen(80);
   REQUIRE(l.has_value());
@@ -1402,6 +1507,309 @@ struct manual_clock {
   instant now() const noexcept { return t; }
 };
 } // namespace
+
+namespace {
+// A frame of segment `s` from the peer to the host at 10.0.0.2 (port fields included).
+std::vector<std::byte> segment_frame(io::mac_address to_mac, const tcp::segment& s,
+                                     std::span<const std::byte> payload = {}) {
+  std::vector<std::byte> seg(tcp::header_length(s) + payload.size());
+  if (!payload.empty())
+    std::memcpy(seg.data() + tcp::header_length(s), payload.data(), payload.size());
+  tcp::segment t = s;
+  t.payload = std::span<const std::byte>(seg).subspan(tcp::header_length(s));
+  tcp::write(seg, t, addr(99), addr(2));
+  return ipv4_frame(to_mac, addr(2), ip::proto::tcp, seg, s.source_port);
+}
+// The TCP segments the host sent to peer port `dport`, parsed.
+std::vector<tcp::segment> segments_to(const raw_peer& p, std::uint16_t dport) {
+  std::vector<tcp::segment> v;
+  for (auto& f : p.captured) {
+    if (f.size() < 54 || load_be16(f.data() + 12) != ethernet::type_ipv4 ||
+        std::to_integer<std::uint8_t>(f[23]) != ip::proto::tcp)
+      continue;
+    const std::size_t total = load_be16(f.data() + 16);
+    auto s =
+        tcp::parse(std::span<const std::byte>(f).subspan(34, total - 20), addr(2), addr(99), true);
+    if (s && s->destination_port == dport)
+      v.push_back(*s);
+  }
+  return v;
+}
+// Fills every free connection slot (32) with half-open connections, then sends `extra`
+// more SYNs.
+void syn_flood(sim_network& n, raw_peer& peer, net::testing::sim_host& h, int extra) {
+  for (int i = 0; i < 32 + extra; ++i) {
+    peer.send(syn_frame(h.port.mac(), addr(2), static_cast<std::uint16_t>(30000 + i),
+                        1000u * static_cast<std::uint32_t>(i)));
+    advance(n, milliseconds(1));
+  }
+}
+task<void> read_into(net::tcp_stream& s, buffer_pool& pool, std::vector<std::byte>* out) {
+  auto r = co_await s.read(pool.try_acquire());
+  if (r.status) {
+    auto b = r.buffer.bytes();
+    out->assign(b.begin(), b.end());
+  }
+}
+tcp::segment client_syn(std::uint16_t sport, bool options) {
+  tcp::segment s;
+  s.source_port = sport;
+  s.destination_port = 80;
+  s.sequence = tcp::seq{7000};
+  s.flags = tcp::flag::syn;
+  s.window = 65535;
+  s.mss = 1400;
+  if (options) {
+    s.wscale = 7;
+#if VTR_TCP_TIMESTAMPS
+    s.has_ts = true;
+    s.tsval = 555;
+#endif
+#if VTR_TCP_SACK
+    s.sack_permitted = true;
+#endif
+  }
+  return s;
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: with SYN cookies a flood evicts nothing, and a client completing a "
+          "cookie handshake gets a connection with its options (RFC 4987 3.6)") {
+  for (const bool options : {true, false}) {
+    sim_network n(27);
+    auto& h = n.add_host(2);
+    auto l = h.net.tcp_listen(80);
+    REQUIRE(l.has_value());
+    raw_peer peer(n.seg);
+    n.ex.spawn(capture(peer));
+    peer.send(arp_reply_to(h.port.mac(), addr(2)));
+    advance(n, milliseconds(1));
+    syn_flood(n, peer, h, 8);
+    CHECK_EQ(h.net.connections_in_use(), 32u);
+    CHECK_EQ(h.net.stats().tcp_syn_evicted, 0u);
+    CHECK_EQ(h.net.stats().tcp_syn_cookies_sent, 8u);
+    CHECK_EQ(h.net.stats().tcp_syn_dropped, 0u);
+    // A client's SYN: answered with a cookie.
+    peer.captured.clear();
+    const tcp::segment syn = client_syn(41000, options);
+    peer.send(segment_frame(h.port.mac(), syn));
+    advance(n, milliseconds(1));
+    CHECK_EQ(h.net.stats().tcp_syn_cookies_sent, 9u);
+    auto out = segments_to(peer, 41000);
+    REQUIRE(out.size() == 1u);
+    const tcp::segment sa = out[0];
+    REQUIRE(sa.has(tcp::flag::syn) && sa.has(tcp::flag::ack));
+    CHECK(sa.acknowledgment == tcp::seq{7001});
+    CHECK_EQ(sa.mss, 1460);
+#if VTR_TCP_TIMESTAMPS
+    CHECK_EQ(sa.wscale, options ? 0 : -1); // 8 KiB buffers: shift 0, offered as asked
+    CHECK_EQ(sa.has_ts, options);
+    if (options)
+      CHECK_EQ(sa.tsecr, 555u);
+#endif
+#if VTR_TCP_SACK
+    CHECK_EQ(sa.sack_permitted, options);
+#endif
+    // Its ACK, with data: a connection, which the listener accepts.
+    tcp::segment ack;
+    ack.source_port = 41000;
+    ack.destination_port = 80;
+    ack.sequence = tcp::seq{7001};
+    ack.acknowledgment = sa.sequence + 1;
+    ack.flags = tcp::flag::ack | tcp::flag::psh;
+    ack.window = 512; // scaled by 7 when negotiated
+#if VTR_TCP_TIMESTAMPS
+    if (options) {
+      ack.has_ts = true;
+      ack.tsval = 556;
+      ack.tsecr = sa.tsval;
+    }
+#endif
+    const std::byte hello[5] = {std::byte{'h'}, std::byte{'e'}, std::byte{'l'}, std::byte{'l'},
+                                std::byte{'o'}};
+    peer.captured.clear();
+    peer.send(segment_frame(h.port.mac(), ack, hello));
+    advance(n, milliseconds(1));
+    CHECK_EQ(h.net.stats().tcp_syn_cookies_accepted, 1u);
+    CHECK_EQ(h.net.stats().tcp_syn_evicted, 1u); // its slot: the oldest half-open one
+    CHECK_EQ(h.net.stats().tcp_resets_sent, 0u);
+    io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
+    REQUIRE(n.run(accept_one(*l, &r), seconds(1)));
+    REQUIRE(r.has_value());
+    fixed_buffer_pool<2048, 4> pool;
+    std::vector<std::byte> got;
+    REQUIRE(n.run(read_into(*r, pool, &got), seconds(1)));
+    CHECK(got == std::vector<std::byte>(hello, hello + 5));
+    // The connection's ACK of the data, with the negotiated options.
+    advance(n, milliseconds(300));
+    out = segments_to(peer, 41000);
+    REQUIRE(!out.empty());
+    CHECK(out.back().acknowledgment == tcp::seq{7006});
+#if VTR_TCP_TIMESTAMPS
+    CHECK_EQ(out.back().has_ts, options);
+    if (options)
+      CHECK_EQ(out.back().tsecr, 556u);
+#endif
+    peer.stop.request_cancel();
+    advance(n, milliseconds(1));
+  }
+}
+
+namespace {
+task<void> write_some(net::tcp_stream& s, buffer_pool& pool, std::uint32_t n) {
+  vtr::lease l = pool.try_acquire();
+  std::memset(l.append(n).data(), 'c', n);
+  (void)co_await io::write_all(s, std::move(l));
+}
+// A cookie for a SYN from `sport` (the host must be flooded), or nothing.
+std::optional<tcp::seq> get_cookie(sim_network& n, raw_peer& peer, net::testing::sim_host& h,
+                                   std::uint16_t sport) {
+  peer.captured.clear();
+  peer.send(segment_frame(h.port.mac(), client_syn(sport, false)));
+  advance(n, milliseconds(1));
+  auto out = segments_to(peer, sport);
+  if (out.size() != 1)
+    return std::nullopt;
+  return out[0].sequence;
+}
+// Returns it: the handshake's ACK.
+void return_cookie(sim_network& n, raw_peer& peer, net::testing::sim_host& h, std::uint16_t sport,
+                   tcp::seq cookie) {
+  tcp::segment a;
+  a.source_port = sport;
+  a.destination_port = 80;
+  a.sequence = tcp::seq{7001};
+  a.acknowledgment = cookie + 1;
+  a.flags = tcp::flag::ack;
+  a.window = 65535;
+  peer.send(segment_frame(h.port.mac(), a));
+  advance(n, milliseconds(1));
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: a connection from a SYN cookie starts from the path MTU estimate and "
+          "waits for room in the accept backlog") {
+  sim_network n(29);
+  auto& h = n.add_host(2);
+  auto l = h.net.tcp_listen(80);
+  REQUIRE(l.has_value());
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  // The path to the peer learned at 576 (from an error about a UDP datagram).
+  auto u = h.net.udp_bind(5353);
+  REQUIRE(u.has_value());
+  {
+    std::vector<std::byte> body(8 + 28);
+    body[0] = std::byte{ip::icmp::dest_unreachable};
+    body[1] = std::byte{ip::icmp::fragmentation_needed};
+    store_be16(body.data() + 6, 300);
+    auto q = std::span(body).subspan(8);
+    q[0] = std::byte{0x45};
+    store_be16(q.data() + 2, 1500);
+    store_be16(q.data() + 6, 0x4000);
+    q[8] = std::byte{64};
+    q[9] = std::byte{ip::proto::udp};
+    store_be32(q.data() + 12, addr(2).value);
+    store_be32(q.data() + 16, addr(99).value);
+    store_be16(q.data() + 20, 5353);
+    store_be16(q.data() + 22, 9);
+    store_be16(body.data() + 2, ip::checksum(body));
+    peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, body));
+    advance(n, milliseconds(1));
+  }
+  REQUIRE(h.net.path_mtu(addr(99)) == 576);
+  syn_flood(n, peer, h, 0);
+  // Eight cookie connections fill the accept backlog; a ninth waits for room.
+  tcp::seq cookies[9];
+  for (std::uint16_t i = 0; i < 9; ++i) {
+    auto c = get_cookie(n, peer, h, static_cast<std::uint16_t>(42000 + i));
+    REQUIRE(c.has_value());
+    cookies[i] = *c;
+  }
+  for (std::uint16_t i = 0; i < 9; ++i)
+    return_cookie(n, peer, h, static_cast<std::uint16_t>(42000 + i), cookies[i]);
+  CHECK_EQ(h.net.stats().tcp_syn_cookies_accepted, 8u);
+  CHECK_EQ(h.net.stats().tcp_resets_sent, 0u); // the ninth is dropped, not reset
+  io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
+  REQUIRE(n.run(accept_one(*l, &r), seconds(1)));
+  REQUIRE(r.has_value());
+  // Its data goes in segments that fit the path (576 - 40).
+  fixed_buffer_pool<2048, 4> pool;
+  peer.captured.clear();
+  n.ex.spawn(write_some(*r, pool, 1400));
+  advance(n, milliseconds(5));
+  std::size_t largest = 0, total = 0;
+  for (auto& s : segments_to(peer, 42000)) {
+    largest = std::max(largest, s.payload.size());
+    total += s.payload.size();
+  }
+  CHECK(total >= 536u); // the first window (the peer acknowledges nothing)
+  CHECK_EQ(largest, 536u);
+  // With room in the backlog, the ninth's retransmitted ACK is taken.
+  return_cookie(n, peer, h, 42008, cookies[8]);
+  CHECK_EQ(h.net.stats().tcp_syn_cookies_accepted, 9u);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+TEST_CASE("netstack-ipv4: a forged, altered or stale SYN cookie is reset, not accepted") {
+  sim_network n(28);
+  auto& h = n.add_host(2);
+  auto l = h.net.tcp_listen(80);
+  REQUIRE(l.has_value());
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  syn_flood(n, peer, h, 0);
+  peer.captured.clear();
+  peer.send(segment_frame(h.port.mac(), client_syn(41001, false)));
+  advance(n, milliseconds(1));
+  auto out = segments_to(peer, 41001);
+  REQUIRE(out.size() == 1u);
+  const tcp::seq cookie = out[0].sequence;
+  auto ack_with = [&](tcp::seq seq, tcp::seq ack) {
+    tcp::segment a;
+    a.source_port = 41001;
+    a.destination_port = 80;
+    a.sequence = seq;
+    a.acknowledgment = ack;
+    a.flags = tcp::flag::ack;
+    a.window = 8192;
+    peer.send(segment_frame(h.port.mac(), a));
+    advance(n, milliseconds(1));
+  };
+  const auto resets = h.net.stats().tcp_resets_sent;
+  ack_with(tcp::seq{7001}, cookie + 2);                // not the cookie
+  ack_with(tcp::seq{7001}, cookie + (1 + (1u << 16))); // a MAC bit far from the low ones
+  ack_with(tcp::seq{7001}, cookie + (1 + (1u << 24))); // another MSS index
+  ack_with(tcp::seq{7002}, cookie + 1);                // another client ISN
+  CHECK_EQ(h.net.stats().tcp_resets_sent, resets + 4);
+  CHECK_EQ(h.net.stats().tcp_syn_cookies_accepted, 0u);
+  // Two periods later (at least 128 s): stale.
+  advance(n, seconds(130));
+  peer.send(arp_reply_to(h.port.mac(), addr(2))); // the neighbor entry has expired
+  advance(n, milliseconds(1));
+  ack_with(tcp::seq{7001}, cookie + 1);
+  CHECK_EQ(h.net.stats().tcp_resets_sent, resets + 5);
+  CHECK_EQ(h.net.stats().tcp_syn_cookies_accepted, 0u);
+  // A fresh one returned within a period (63 s later: perhaps in the next) is good.
+  syn_flood(n, peer, h, 0); // the first flood's handshakes have timed out
+  peer.captured.clear();
+  peer.send(segment_frame(h.port.mac(), client_syn(41001, false)));
+  advance(n, milliseconds(1));
+  out = segments_to(peer, 41001);
+  REQUIRE(out.size() == 1u);
+  CHECK_EQ(h.net.stats().tcp_syn_cookies_sent, 2u);
+  advance(n, seconds(63));
+  ack_with(tcp::seq{7001}, out[0].sequence + 1);
+  CHECK_EQ(h.net.stats().tcp_syn_cookies_accepted, 1u);
+  CHECK_EQ(h.net.stats().tcp_resets_sent, resets + 5);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
 
 TEST_CASE("netstack-ipv4: frames waiting on evicted ARP resolutions are released") {
   manual_clock clock;

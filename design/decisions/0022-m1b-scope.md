@@ -187,8 +187,10 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   SYNs with valid checksums wedged the server.
 - **Keep-alive**: off by default (RFC 1122 4.2.3.6 MUST default off), per-connection
   opt-in with interval at least 2 hours by default.
-- **SYN backlog under flood**: no SYN cookies (they cannot carry the window scale option
-  without timestamps). A half-open connection may take any free slot. When none is free,
+- **SYN backlog under flood**: (Phase 9, 2026-12-10: SYN cookies, on by default, answer
+  a SYN that would evict; the options ride in the timestamp, decision 0042's timestamps
+  having made that possible. What follows is the policy with `syn_cookies` off, and
+  where a cookie's ACK needs a slot.) A half-open connection may take any free slot. When none is free,
   whoever needs one (a new SYN or an outgoing connect) first reclaims a connection the
   application has closed and that has nothing left to deliver: TIME-WAIT, then FIN-WAIT-2,
   LAST-ACK or CLOSING with all data acknowledged (only FINs outstanding; the peer has

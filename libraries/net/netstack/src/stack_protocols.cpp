@@ -163,9 +163,8 @@ void stack::on_icmp_error(const ip::icmp::error_info& e) noexcept {
         hooks_->tcp_icmp_error(*this, e, err, hard, frag_needed, reported))
       return;
   } else if (e.protocol == ip::proto::udp) {
-    for (auto& u : udps_) {
-      if (!u.in_use || u.port != sport)
-        continue;
+    if (udp_slot* up = find_udp(sport, {e.original_destination, dport})) {
+      auto& u = *up;
       if (frag_needed)
         lower_path_mtu(e.original_destination, reported, clock_.now());
       u.error = {e.type,
@@ -282,9 +281,8 @@ void stack::on_udp(vtr::lease& frame, const ip::parsed& pk) noexcept {
     ++stats_.bad_udp;
     return;
   }
-  for (auto& s : udps_) {
-    if (!s.in_use || s.port != u->h.destination_port)
-      continue;
+  if (udp_slot* sp = find_udp(u->h.destination_port, {pk.h.source, u->h.source_port})) {
+    auto& s = *sp;
     if (s.count == udp_queue) {
       ++stats_.udp_queue_drops;
       return;
@@ -331,6 +329,48 @@ void stack::send_reset(const ip::parsed& pk, const tcp::segment& s) noexcept {
   send_ipv4(std::move(f), pk.h.source);
 }
 
+void stack::send_cookie(const ip::parsed& pk, const tcp::segment& syn, io::ipv4_endpoint local,
+                        io::ipv4_endpoint remote) noexcept {
+  const tcp::config tc = tcp_config_for(remote.address());
+  const tcp::seq cookie = make_cookie(local, remote, syn.sequence, tcp::cookie_mss_index(syn));
+  tcp::segment r = tcp::cookie_syn_ack(syn, cookie, tc, cfg_.tcp_rx_buffer, clock_.now(),
+                                       make_ts_offset(local, remote));
+  r.source_port = local.port();
+  r.destination_port = remote.port();
+  const auto n = static_cast<std::uint32_t>(tcp::header_length(r));
+  vtr::lease f = begin_ipv4(n);
+  if (f.empty())
+    return;
+  ++stats_.tcp_syn_cookies_sent;
+  tcp::write(f.append(n), r, local.address(), remote.address(), caps_.tx_checksum_offload);
+  finish_ipv4(f, ip::proto::tcp, local.address(), remote.address(), cfg_.ttl); // not ECT
+  send_ipv4(std::move(f), pk.h.source);
+}
+
+bool stack::accept_cookie(const tcp::segment& ack, std::size_t li, io::ipv4_endpoint local,
+                          io::ipv4_endpoint remote, time::instant now) noexcept {
+  const auto mss_index = check_cookie(local, remote, ack.sequence - 1, ack.acknowledgment - 1);
+  if (!mss_index)
+    return false;
+  auto& l = listeners_[li];
+  if (l.count >= accept_backlog) // as a SYN would be: the client retransmits
+    return true;
+  auto idx = alloc_conn(true, remote.address());
+  if (!idx)
+    return true; // dropped: the cookie stays valid for the client's retransmission
+  ++stats_.tcp_syn_cookies_accepted;
+  auto& c = conns_[*idx];
+  c.local = local;
+  c.remote = remote;
+  index_insert(c);
+  c.listener = static_cast<std::int16_t>(li);
+  c.c.set_path_mtu(path_mtu(remote.address()));
+  c.c.open_from_cookie(tcp::cookie_syn(ack, *mss_index), ack, now, make_ts_offset(local, remote));
+  flush_conn(c);
+  after_change(c);
+  return true;
+}
+
 void stack::on_tcp(const ip::parsed& pk) noexcept {
   if (pk.h.destination != cfg_.ip.address || !cfg_.ip.configured())
     return;
@@ -366,7 +406,12 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
         ++stats_.tcp_syn_dropped;
         return;
       }
-      auto idx = alloc_conn(true, remote.address());
+      // With SYN cookies, a SYN that would evict or wait answers without state.
+      auto idx = alloc_conn(true, remote.address(), !cfg_.syn_cookies);
+      if (!idx && cfg_.syn_cookies) {
+        send_cookie(pk, *s, local, remote);
+        return;
+      }
       if (!idx) {
         ++stats_.tcp_syn_dropped;
         return;
@@ -383,6 +428,13 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
       return;
     }
   }
+  // An ACK to a listener with no connection: perhaps the return of a SYN cookie.
+  if (cfg_.syn_cookies && s->has(tcp::flag::ack) && !s->has(tcp::flag::syn) &&
+      !s->has(tcp::flag::rst))
+    for (std::size_t li = 0; li < listeners_.size(); ++li)
+      if (listeners_[li].in_use && listeners_[li].port == local.port() &&
+          accept_cookie(*s, li, local, remote, now))
+        return;
   send_reset(pk, *s);
 }
 

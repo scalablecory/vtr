@@ -20,15 +20,15 @@ inline io::ipv4_address addr(std::uint8_t d) { return io::ipv4_address::from_oct
 struct sim_host {
   sim_host(sim::ethernet_segment& seg, time::clock_ref clk, io::mac_address mac,
            ip::interface_config ipc, std::uint64_t seed, std::uint32_t rx_buffer = 8192,
-           std::uint32_t tx_buffer = 8192, const tcp::config& tcp_cfg = {})
+           std::uint32_t tx_buffer = 8192, const tcp::config& tcp_cfg = {}, bool syn_cookies = true)
       : port(seg, mac), tcp_mem(sized_stack<>::tcp_memory_needed(
-                            config(mac, ipc, seed, rx_buffer, tx_buffer, tcp_cfg))),
-        net(config(mac, ipc, seed, rx_buffer, tx_buffer, tcp_cfg), clk, tx, tcp_mem) {
+                            config(mac, ipc, seed, rx_buffer, tx_buffer, tcp_cfg, syn_cookies))),
+        net(config(mac, ipc, seed, rx_buffer, tx_buffer, tcp_cfg, syn_cookies), clk, tx, tcp_mem) {
     attach_device(net, port);
   }
   static stack_config config(io::mac_address mac, ip::interface_config ipc, std::uint64_t seed,
                              std::uint32_t rx_buffer = 8192, std::uint32_t tx_buffer = 8192,
-                             const tcp::config& tcp_cfg = {}) {
+                             const tcp::config& tcp_cfg = {}, bool syn_cookies = true) {
     random::seeded_source entropy(seed * 131 + mac.bytes[5]); // per host
     random::key k{0, 0};
     (void)random::make_key(entropy, k);
@@ -38,6 +38,7 @@ struct sim_host {
     c.tcp = tcp_cfg;
     c.tcp_rx_buffer = rx_buffer;
     c.tcp_tx_buffer = tx_buffer;
+    c.syn_cookies = syn_cookies;
     return c;
   }
   sim::packet_port port;
@@ -78,7 +79,8 @@ public:
   sim_host& add_host(std::uint8_t last_octet, ip::interface_config ipc) {
     io::mac_address mac{{0x02, 0, 0, 0, 0, last_octet}};
     hosts.push_back(std::make_unique<sim_host>(seg, time::clock_ref(clock), mac, ipc, last_octet,
-                                               tcp_rx_buffer, tcp_tx_buffer, tcp_config));
+                                               tcp_rx_buffer, tcp_tx_buffer, tcp_config,
+                                               syn_cookies));
     auto& h = *hosts.back();
     h.loop_running = true;
     h.loop_hook.host = &h;
@@ -144,6 +146,7 @@ public:
   std::vector<std::unique_ptr<sim_host>> hosts;
   std::uint32_t tcp_rx_buffer = 8192, tcp_tx_buffer = 8192; // for hosts added after a change
   tcp::config tcp_config{};                                 // likewise
+  bool syn_cookies = true;                                  // likewise
 };
 using sim_network = basic_sim_network<>;
 

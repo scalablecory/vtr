@@ -2883,6 +2883,118 @@ TEST_CASE("tcp: paced transfers under loss and reordering complete, both ways, e
   }
 }
 
+TEST_CASE("tcp: SYN cookie MSS index: the largest table value not above the SYN's MSS") {
+  tcp::segment s;
+  s.mss = 0;
+  CHECK_EQ(tcp::cookie_mss_index(s), 0u); // no option: 536
+  s.mss = 535;
+  CHECK_EQ(tcp::cookie_mss_index(s), 0u);
+  s.mss = 1460;
+  CHECK_EQ(tcp::cookie_mss_values[tcp::cookie_mss_index(s)], 1460);
+  s.mss = 1459;
+  CHECK_EQ(tcp::cookie_mss_values[tcp::cookie_mss_index(s)], 1440);
+  s.mss = 9000;
+  CHECK_EQ(tcp::cookie_mss_values[tcp::cookie_mss_index(s)], 8960);
+  s.mss = 1200;
+  CHECK_EQ(tcp::cookie_mss_values[tcp::cookie_mss_index(s)], 1200);
+}
+
+#if VTR_TCP_TIMESTAMPS
+TEST_CASE("tcp: a SYN cookie's TSval carries the client's options, never ahead of the clock") {
+  tcp::config cfg = test_config();
+  cfg.timestamps = true;
+#if VTR_TCP_ECN
+  cfg.ecn = tcp::config::ecn_use::accept;
+#endif
+  for (int ws = -1; ws <= 14; ++ws)
+    for (int bits = 0; bits < 4; ++bits)
+      for (const std::int64_t ms : {0LL, 63LL, 64LL, 100LL, 1000127LL, 4294967295LL}) {
+        tcp::segment syn;
+        syn.flags = tcp::flag::syn;
+        syn.sequence = tcp::seq{100};
+        syn.wscale = static_cast<std::int8_t>(ws);
+        syn.has_ts = true;
+        syn.tsval = 77;
+        syn.mss = 1460;
+#if VTR_TCP_SACK
+        syn.sack_permitted = (bits & 1) != 0;
+#endif
+#if VTR_TCP_ECN
+        if (bits & 2)
+          syn.flags |= tcp::flag::ece | tcp::flag::cwr;
+#endif
+        const instant now{ms * 1'000'000};
+        const std::uint32_t off = 12345;
+        const auto sa = tcp::cookie_syn_ack(syn, tcp::seq{9000}, cfg, 1u << 20, now, off);
+        const auto clock = static_cast<std::uint32_t>(ms) + off;
+        REQUIRE(sa.has_ts);
+        CHECK(clock - sa.tsval < 128u); // at most 127 ms behind, never ahead
+        CHECK_EQ(sa.tsecr, 77u);
+        CHECK_EQ(sa.window, 65535); // unscaled in a SYN
+        CHECK_EQ(sa.mss, cfg.mss);
+        CHECK(sa.acknowledgment == tcp::seq{101});
+        CHECK_EQ(sa.wscale, ws >= 0 ? 5 : -1); // 1 MiB: shift 5 (65535 << 4 is short)
+        tcp::segment ack;
+        ack.flags = tcp::flag::ack;
+        ack.sequence = tcp::seq{101};
+        ack.acknowledgment = tcp::seq{9001};
+        ack.has_ts = true;
+        ack.tsval = 78;
+        ack.tsecr = sa.tsval;
+        const auto back = tcp::cookie_syn(ack, tcp::cookie_mss_index(syn));
+        CHECK_EQ(back.wscale, ws);
+        CHECK(back.sequence == tcp::seq{100});
+        CHECK_EQ(back.mss, 1460);
+        CHECK_EQ(back.tsval, 78u);
+#if VTR_TCP_SACK
+        CHECK_EQ(back.sack_permitted, (bits & 1) != 0);
+        CHECK_EQ(sa.sack_permitted, (bits & 1) != 0);
+#endif
+#if VTR_TCP_ECN
+        CHECK_EQ(back.has(tcp::flag::ece) && back.has(tcp::flag::cwr), (bits & 2) != 0);
+        CHECK_EQ(sa.has(tcp::flag::ece), (bits & 2) != 0);
+#endif
+      }
+}
+
+TEST_CASE("tcp: a connection from a SYN cookie takes the ACK's data and options, and no RTT "
+          "sample from the encoded TSval") {
+  tcp::config cfg = test_config();
+  cfg.timestamps = true;
+  harness h(cfg, cfg);
+  h.w.latency = milliseconds(50);
+  // Side 0 is the client: its SYN, answered by a cookie SYN-ACK built for side 1.
+  h.c[0].open_active(tcp::seq{1000}, h.now);
+  auto syn = h.c[0].next_output(h.now);
+  REQUIRE(syn.has_value());
+  h.now = h.now + milliseconds(50);
+  const auto sa = tcp::cookie_syn_ack(syn->seg, tcp::seq{5000}, cfg, 8192, h.now);
+  h.now = h.now + milliseconds(50);
+  h.c[0].on_segment(sa, h.now);
+  REQUIRE(h.c[0].current() == tcp::state::established);
+  const auto d = pattern(300, 9);
+  REQUIRE(h.c[0].write(d) == 300);
+  auto ack = h.c[0].next_output(h.now);
+  REQUIRE(ack.has_value());
+  REQUIRE(ack->payload_length == 300u); // the handshake's ACK carries the data
+  std::vector<std::byte> payload(300);
+  h.c[0].copy_payload(*ack, payload);
+  ack->seg.payload = payload;
+  h.now = h.now + milliseconds(50);
+  h.c[1].open_from_cookie(tcp::cookie_syn(ack->seg, tcp::cookie_mss_index(syn->seg)), ack->seg,
+                          h.now);
+  CHECK(h.c[1].current() == tcp::state::established);
+  CHECK(h.c[1].timestamps_on());
+  CHECK_EQ(h.c[1].readable_bytes(), 300u);
+  CHECK(h.c[1].stats().srtt == duration{}); // no sample: the echoed TSval was not the time
+  // And it carries on as any connection does.
+  std::vector<std::byte> got;
+  REQUIRE(transfer(h, 1, pattern(20000, 3), got));
+  CHECK(got == pattern(20000, 3));
+  CHECK(h.c[1].stats().srtt > milliseconds(50));
+}
+#endif
+
 TEST_CASE("tcp: pacing does not hold a fast retransmission") {
   tcp::config cfg = test_config();
   cfg.pacing = true;

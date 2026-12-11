@@ -68,6 +68,11 @@ struct stack_config {
   time::duration challenge_ack_window = time::seconds(1);
   // Fragments of one datagram must all arrive within this time (decision 0022).
   time::duration reassembly_timeout = time::seconds(30);
+  // SYN cookies (RFC 4987 3.6): a SYN that finds no free connection slot is answered
+  // without state instead of evicting the oldest half-open connection; the ACK that
+  // returns a valid cookie (within two minutes) takes a slot then. Off: eviction alone
+  // (decision 0022).
+  bool syn_cookies = true;
 };
 
 struct stack_stats {
@@ -93,6 +98,8 @@ struct stack_stats {
                 icmp_errors_ignored = 0, udp_no_port = 0, unknown_protocol = 0;
   // TCP SYN backlog evictions (decision 0022) and challenge ACK throttling (RFC 5961 7).
   std::uint64_t tcp_syn_evicted = 0, challenge_acks_suppressed = 0;
+  // SYN cookies sent, and ACKs that returned a valid one (a connection made from it).
+  std::uint64_t tcp_syn_cookies_sent = 0, tcp_syn_cookies_accepted = 0;
   // IGMP and ARP address defense (RFC 5227 2.4).
   std::uint64_t igmp_reports = 0, igmp_leaves = 0, address_defended = 0, address_conflicts = 0;
   // TCP, summed over every connection (closed ones and those in use when read).
@@ -391,6 +398,8 @@ public:
   }
   send_awaiter send_to(vtr::lease l, io::ipv4_endpoint to, io::cancel_token t = {}) noexcept;
   [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept;
+  // The peer of a socket from `stack::udp_connect`; any() for one from `udp_bind`.
+  [[nodiscard]] io::ipv4_endpoint remote_endpoint() const noexcept;
   // The last ICMP error reported for a datagram this socket sent, if any; clears it.
   std::optional<udp_error> take_error() noexcept;
   // IP TTL of what this socket sends (1 to 255), unicast and multicast alike; 0 goes back
@@ -469,8 +478,14 @@ public:
   // (capacity minus 20 header bytes). Without it, fragments are dropped and counted.
   void enable_reassembly(buffer_pool& pool) noexcept { reasm_pool_ = &pool; }
 
-  // Sockets.
+  // Sockets. A UDP socket on `port` (0: an ephemeral one, RFC 6056) takes datagrams from
+  // every source; one connected to `peer` takes only those from its address and port, and
+  // ahead of an unconnected socket on the same port, so sockets may share a port with
+  // different peers (a resolver's queries to several servers, a client beside a server).
+  // ICMP errors go to the socket whose datagram they quote. address_in_use: the port (and
+  // peer) taken; for port 0, no ephemeral port free.
   io::result<udp_socket> udp_bind(std::uint16_t port) noexcept;
+  io::result<udp_socket> udp_connect(io::ipv4_endpoint peer, std::uint16_t port = 0) noexcept;
   io::result<tcp_listener> tcp_listen(std::uint16_t port) noexcept;
   class connect_awaiter;
   connect_awaiter tcp_connect(io::ipv4_endpoint to, io::cancel_token t = {}) noexcept;
@@ -575,6 +590,7 @@ private:
     io::ipv4_address destination{};
   };
   struct udp_slot {
+    io::ipv4_endpoint peer{}; // udp_connect: the only source taken (any(): every source)
     std::uint16_t port = 0;
     std::uint16_t generation = 0;
     bool in_use = false;
@@ -724,7 +740,27 @@ private:
   // A slot for a new connection: a free one, a reclaimed closed one, or the oldest
   // half-open one evicted. `for_syn`: none while connections are draining (stack.cpp).
   // A connection slot set up for `peer`: window scaling is offered only to on-link peers.
-  std::optional<std::uint16_t> alloc_conn(bool for_syn, io::ipv4_address peer) noexcept;
+  // `evict` false: no half-open connection is evicted (a SYN cookie answers instead).
+  std::optional<std::uint16_t> alloc_conn(bool for_syn, io::ipv4_address peer,
+                                          bool evict = true) noexcept;
+  // The UDP socket for a datagram to `port` from `remote`: the one connected to it, else
+  // an unconnected one.
+  udp_slot* find_udp(std::uint16_t port, io::ipv4_endpoint remote) noexcept;
+  // The TCP configuration of a connection to `peer` (alloc_conn).
+  tcp::config tcp_config_for(io::ipv4_address peer) const noexcept;
+  // SYN cookies (RFC 4987 3.6): the cookie for a SYN (`client_isn`, MSS index) now, and
+  // the MSS index of a returned one if it is valid (made in this or the previous of the
+  // 64-second periods it counts).
+  tcp::seq make_cookie(io::ipv4_endpoint local, io::ipv4_endpoint remote, tcp::seq client_isn,
+                       std::uint8_t mss_index) noexcept;
+  std::optional<std::uint8_t> check_cookie(io::ipv4_endpoint local, io::ipv4_endpoint remote,
+                                           tcp::seq client_isn, tcp::seq cookie) noexcept;
+  void send_cookie(const ip::parsed& pk, const tcp::segment& syn, io::ipv4_endpoint local,
+                   io::ipv4_endpoint remote) noexcept;
+  // A listener's ACK with no connection that returns a valid cookie: the connection is
+  // made. False if the cookie is not valid or no slot is free.
+  bool accept_cookie(const tcp::segment& ack, std::size_t li, io::ipv4_endpoint local,
+                     io::ipv4_endpoint remote, time::instant now) noexcept;
   conn_slot* conn(detail::handle_id id) noexcept;
   void flush_conn(conn_slot& c) noexcept;
   void after_change(conn_slot& c) noexcept;

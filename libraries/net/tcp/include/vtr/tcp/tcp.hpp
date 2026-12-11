@@ -634,6 +634,14 @@ public:
   // From a listener: `syn` is the peer's SYN.
   void open_passive(const segment& syn, seq iss, time::instant now,
                     std::uint32_t ts_offset = 0) noexcept;
+  // From a listener's SYN cookie (RFC 4987 3.6): `ack` completes a handshake whose
+  // SYN-ACK `cookie_syn_ack` sent, its acknowledgment one past the cookie the host checked;
+  // `syn` is what the cookie and the echoed timestamp kept of the client's SYN
+  // (`cookie_syn`). The connection is as if it had sent that SYN-ACK, and takes the ACK
+  // (with any data on it) as in SYN-RECEIVED. Its handshake gives no RTT sample: the
+  // echoed TSval carried options, not the time.
+  void open_from_cookie(const segment& syn, const segment& ack, time::instant now,
+                        std::uint32_t ts_offset = 0) noexcept;
   // Timestamps negotiated (both SYNs carried the option).
   [[nodiscard]] bool timestamps_on() const noexcept {
 #if VTR_TCP_TIMESTAMPS
@@ -976,6 +984,27 @@ private:
   std::optional<io::error> soft_error_{};
   connection_stats stats_{};
 };
+
+// --- SYN cookies (RFC 4987 3.6) ---------------------------------------------------------
+// The host keys and checks the cookie (the ISN of a SYN-ACK it keeps no state for); these
+// carry the rest. The cookie holds an index into `cookie_mss_values` (3 bits). With
+// timestamps, our SYN-ACK's TSval carries the client's other options in its low 6 bits
+// (window scale + 1 in 4, SACK, ECN), the clock rounded down so that later TSvals stay
+// ahead of it; without, the connection has none of them (RFC 4987 3.6's loss).
+inline constexpr std::uint16_t cookie_mss_values[8] = {536,  1200, 1300, 1360,
+                                                       1400, 1440, 1460, 8960};
+// The largest value not above the SYN's MSS (536 without one).
+[[nodiscard]] std::uint8_t cookie_mss_index(const segment& syn) noexcept;
+// The window shift a connection with `rx_capacity` bytes of receive buffer offers.
+[[nodiscard]] std::uint8_t window_shift_for(std::size_t rx_capacity) noexcept;
+// The SYN-ACK for `syn` with ISN `cookie`, as a connection with `cfg` and `rx_capacity`
+// would answer it (`open_passive`) but for the TSval, which carries the options. `ts_offset`
+// as for `open_passive`.
+[[nodiscard]] segment cookie_syn_ack(const segment& syn, seq cookie, const config& cfg,
+                                     std::size_t rx_capacity, time::instant now,
+                                     std::uint32_t ts_offset = 0) noexcept;
+// The client's SYN as `open_from_cookie` needs it, from the ACK and the cookie's MSS index.
+[[nodiscard]] segment cookie_syn(const segment& ack, std::uint8_t mss_index) noexcept;
 
 } // namespace VTR_TCP_ABI
 } // namespace vtr::tcp

@@ -10,10 +10,16 @@ using namespace detail;
 // -------------------------------------------------------------------------------------------
 
 io::result<udp_socket> stack::udp_bind(std::uint16_t port) noexcept {
+  return udp_connect({}, port);
+}
+
+io::result<udp_socket> stack::udp_connect(io::ipv4_endpoint peer, std::uint16_t port) noexcept {
   if (port == 0)
-    port = ephemeral_port({});
+    port = ephemeral_port(peer);
+  if (port == 0)
+    return std::unexpected(io::error::address_in_use);
   for (auto& u : udps_)
-    if (u.in_use && u.port == port)
+    if (u.in_use && u.port == port && u.peer == peer)
       return std::unexpected(io::error::address_in_use);
   for (std::size_t i = 0; i < udps_.size(); ++i) {
     auto& u = udps_[i];
@@ -21,6 +27,7 @@ io::result<udp_socket> stack::udp_bind(std::uint16_t port) noexcept {
       continue;
     u.in_use = true;
     u.port = port;
+    u.peer = peer;
     u.head = u.count = 0;
     u.has_error = false;
     u.ttl = 0;
@@ -28,6 +35,19 @@ io::result<udp_socket> stack::udp_bind(std::uint16_t port) noexcept {
     return udp_socket(this, {static_cast<std::uint16_t>(i), u.generation});
   }
   return std::unexpected(io::error::no_buffer_space);
+}
+
+stack::udp_slot* stack::find_udp(std::uint16_t port, io::ipv4_endpoint remote) noexcept {
+  udp_slot* any = nullptr;
+  for (auto& u : udps_) {
+    if (!u.in_use || u.port != port)
+      continue;
+    if (u.peer == remote)
+      return &u;
+    if (u.peer == io::ipv4_endpoint{} && !any)
+      any = &u;
+  }
+  return any;
 }
 
 stack::udp_slot* stack::udp(handle_id id) noexcept {

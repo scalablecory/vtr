@@ -27,7 +27,15 @@
       cases, each mutation killed; `tcp_test_no_timestamps` runs the build without them;
       the RFC 7323 matrix covers rows 16 to 27.)
 - [ ] TCP: SYN cookies (possible once timestamps carry the window scale); UDP sockets matched by address as well as
-      port; IPv4 output fragmentation for datagrams over the MTU.
+      port; IPv4 output fragmentation for datagrams over the MTU. SYN cookies done
+      2026-12-10 (RFC 4987 3.6, `stack_config::syn_cookies`, on by default, in place of
+      evicting; the options in the SYN-ACK's TSval; each mutation killed; partial: the
+      cookie's ISN does not follow RFC 6528's clock, and a cookie aliases after 32
+      periods (34 min), a replayed ACK then needing the same client ISN and MAC). UDP by
+      address done 2026-12-10 (`udp_connect`: the four-tuple first, then the port's
+      unconnected socket, for datagrams and ICMP errors; each mutation killed; untested:
+      `udp_connect` failing when every ephemeral port is taken, which needs 16384
+      sockets and connections).
 - IPv4 PMTU discovery moved to phase 6c (owner, 2026-12-07); IPv6 PMTU discovery stays
   here with IPv6.
 - [ ] `dns`: asynchronous client and caching resolver; mDNS over IPv6, AAAA records and

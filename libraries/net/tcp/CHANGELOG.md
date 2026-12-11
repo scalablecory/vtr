@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- SYN cookies' TCP half: `cookie_syn_ack`, `cookie_syn`, `cookie_mss_index`,
+  `cookie_mss_values`, `window_shift_for` and `connection::open_from_cookie`.
 - Pacing: `config::pacing` (off by default), `pacing_ss_percent` and
   `pacing_ca_percent`, `stats().pacing_holds`.
 - CUBIC (RFC 9438; decision 0042, with `VTR_TCP_CUBIC=1`; Reno stays the default):

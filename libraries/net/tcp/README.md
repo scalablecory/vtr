@@ -145,8 +145,16 @@ Pacing of fast and RACK retransmissions, HyStart++ and CUBIC's spurious-loss und
 multiplier, grown by D-SACKs) and its TSecr test of a retransmission's ACK, RFC 3168
 6.1.2's rule for a congestion window of
 one segment (the retransmission timer then paces it), RFC 6675's pipe estimate and its rescue
-retransmission, D-SACK (RFC 2883; received ones are ignored), out-of-band urgent data,
-SYN cookies (the stack evicts the oldest half-open connection instead, decision 0022).
+retransmission, D-SACK (RFC 2883; received ones are ignored), out-of-band urgent data.
+
+## SYN cookies
+The host keys and checks a cookie (`netstack` does, RFC 4987 3.6); this library builds
+the stateless SYN-ACK (`cookie_syn_ack`: as `open_passive` would answer, but the TSval
+carries the client's window scale, SACK and ECN in its low 6 bits, the clock rounded down
+so later TSvals stay ahead) and the connection from the returning ACK (`cookie_syn`,
+`connection::open_from_cookie`, which takes the ACK's data and no RTT sample from the
+encoded TSval). The cookie's 3 MSS bits index `cookie_mss_values`. Without timestamps the
+connection has none of those options.
 
 ## Known hazards
 - **A zero window lasts as long as the peer answers.** Persist probes keep a closed window

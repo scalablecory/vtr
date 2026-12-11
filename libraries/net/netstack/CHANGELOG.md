@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `stack::udp_connect(peer, port)` and `udp_socket::remote_endpoint()`: UDP datagrams and
+  ICMP errors go to the socket connected to their peer, else to the port's unconnected
+  one. `udp_bind(0)` with no ephemeral port free fails with `address_in_use` instead of
+  binding port 0.
+- SYN cookies (RFC 4987 3.6): `stack_config::syn_cookies`, on by default, answers a SYN
+  that finds no free slot without state instead of evicting a half-open connection;
+  `stats().tcp_syn_cookies_sent` and `tcp_syn_cookies_accepted`.
 - TCP ECN (RFC 3168): a received segment's IP ECN field goes to the connection, and a
   sent one's comes from it (the configured DSCP kept). SACK needs nothing of the stack.
 - TCP timestamps (decision 0042): offered to every peer with window scaling; off-link, a
