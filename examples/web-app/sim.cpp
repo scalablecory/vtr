@@ -343,13 +343,19 @@ struct shared_state {
   io::ipv4_address server{}; // what the resolver last found for vtr.local
   bool paused = false;       // clients start no new sessions
   unsigned resolved = 0, resolve_failures = 0, wrong_answers = 0;
+  // DNS-SD browses of _http._tcp.local after each resolve: answered with the PTR, an SRV to
+  // port 80 on the host and its A record.
+  unsigned browsed = 0, browse_failures = 0;
   // HTTP clients.
   std::uint64_t attempts = 0, ok = 0, failed = 0, gave_up = 0, refused = 0, local_busy = 0;
   std::vector<bool> client_succeeded;
   std::uint64_t active_sessions = 0;
 };
 
-// Legacy unicast query (as m1_test.py does) for vtr.local every `every`.
+task<bool> browse(network& n, net::udp_socket& sock, buffer_pool& pool, std::uint16_t id);
+
+// Legacy unicast query (as m1_test.py does) for vtr.local every `every`, and a DNS-SD browse
+// after each answer.
 task<void> resolver(network& n, net::stack& st, app_host& app, shared_state& sh, duration every,
                     io::cancel_token stop) {
   auto sock = st.udp_bind(0);
@@ -400,10 +406,64 @@ task<void> resolver(network& n, net::stack& st, app_host& app, shared_state& sh,
     }
     if (!got)
       ++sh.resolve_failures;
+    else if (co_await browse(n, *sock, pool, static_cast<std::uint16_t>(id | 0x8000)))
+      ++sh.browsed;
+    else
+      ++sh.browse_failures;
     ++id;
     if (!co_await n.ex.sleep_for(every, stop))
       co_return;
   }
+}
+
+// One legacy unicast DNS-SD browse (RFC 6763 4): true if the answer holds the PTR for the
+// web app's instance, its SRV (port 80, on vtr.local) and the A record as additional data.
+// Up to three tries, a second apart.
+task<bool> browse(network& n, net::udp_socket& sock, buffer_pool& pool, std::uint16_t id) {
+  dns::name type, host;
+  type.assign("_http._tcp.local");
+  host.assign("vtr.local");
+  for (int attempt = 0; attempt < 3; ++attempt) {
+    auto l = pool.try_acquire();
+    dns::writer w(l.spare());
+    w.write_header({id, 0, 1, 0, 0, 0});
+    w.write_question(type, dns::type_ptr, dns::class_in);
+    l.commit(static_cast<std::uint32_t>(w.size()));
+    (void)co_await sock.send_to(std::move(l), {mdns::group, mdns::port});
+    const instant end = n.ex.now() + seconds(1);
+    while (n.ex.now() < end) {
+      io::cancel_source src;
+      exec::executor::deadline dl(n.ex, src, end);
+      auto c = co_await sock.receive_from(pool.try_acquire(), src.token());
+      if (!c.status)
+        break;
+      dns::reader r(c.buffer.bytes());
+      auto h = r.read_header();
+      if (!h || !h->is_response() || h->id != id)
+        continue;
+      for (unsigned i = 0; i < h->qdcount; ++i) {
+        dns::reader::question q;
+        r.read_question(q);
+      }
+      bool ptr = false, srv = false, a = false;
+      for (unsigned i = 0; i < unsigned{h->ancount} + h->nscount + h->arcount; ++i) {
+        dns::reader::record rr;
+        if (!r.read_record(rr))
+          break;
+        if (rr.type == dns::type_ptr && equal(rr.rname, type))
+          ptr = true;
+        if (rr.type == dns::type_srv && rr.rdata.size() == 6 + host.size &&
+            load_be16(rr.rdata.data() + 4) == 80 &&
+            std::memcmp(rr.rdata.data() + 6, host.bytes, host.size) == 0)
+          srv = true;
+        if (rr.type == dns::type_a && equal(rr.rname, host))
+          a = true;
+      }
+      if (ptr && srv && a)
+        co_return true;
+    }
+  }
+  co_return false;
 }
 
 // --- HTTP clients ------------------------------------------------------------------------
@@ -846,15 +906,17 @@ struct sim_world {
     std::fprintf(
         stderr,
         "  %s: day %.2f; sessions ok %llu, failed %llu, refused %llu, local busy %llu, "
-        "gave up %llu; clients served %u; resolved %u (failed %u, wrong %u); dhcp "
+        "gave up %llu; clients served %u; resolved %u (failed %u, wrong %u); browsed %u "
+        "(failed %u); dhcp "
         "renewals %u, reboots %u, discovers %u (client acks %llu); link events %u; "
         "http requests %llu, rejected connections %llu\n",
         name, static_cast<double>(n->w.now().ns) / 86400e9, static_cast<unsigned long long>(sh.ok),
         static_cast<unsigned long long>(sh.failed), static_cast<unsigned long long>(sh.refused),
         static_cast<unsigned long long>(sh.local_busy), static_cast<unsigned long long>(sh.gave_up),
-        clients_served(), sh.resolved, sh.resolve_failures, sh.wrong_answers, server_stats.renewals,
-        server_stats.reboots, server_stats.discovers, static_cast<unsigned long long>(d.acks),
-        app->link_events, static_cast<unsigned long long>(app->a->http_stats.requests),
+        clients_served(), sh.resolved, sh.resolve_failures, sh.wrong_answers, sh.browsed,
+        sh.browse_failures, server_stats.renewals, server_stats.reboots, server_stats.discovers,
+        static_cast<unsigned long long>(d.acks), app->link_events,
+        static_cast<unsigned long long>(app->a->http_stats.requests),
         static_cast<unsigned long long>(app->a->http_stats.rejected_connections));
   }
 
@@ -987,6 +1049,10 @@ TEST_CASE("m1-sim: the link fault matrix, one virtual hour each, with a link fla
     CHECK(w.server_stats.renewals >= 20u);
     CHECK_EQ(w.sh.wrong_answers, 0u);
     CHECK(w.sh.resolved >= 10u);
+    // Browses follow resolves through the same faults; a lost browse retries, as a
+    // resolve does, and most get through.
+    CHECK(w.sh.browsed >= 10u);
+    CHECK(w.sh.browse_failures * 10 <= w.sh.browsed);
     CHECK_EQ(w.clients_served(), client_hosts * clients_per_host);
     CHECK_EQ(w.sh.gave_up, 0u);
     CHECK_EQ(w.app->link_events, 2u);

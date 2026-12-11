@@ -184,6 +184,11 @@ def main():
             raise RuntimeError('avahi-resolve says %s, the legacy query %s' % (by_avahi, addr))
         print('mDNS: avahi-resolve %s.local -> %s (%.1f s after start)'
               % (NAME, by_avahi, time.time() - started))
+        # DNS-SD: Avahi browses the HTTP service and resolves its SRV, TXT and address.
+        inst, host, sd_addr, sd_port, txt = avahi.browse('_http._tcp', time.time() + 20)
+        if (inst, host, sd_addr, sd_port) != (NAME, NAME + '.local', addr, 80) or 'path=/' not in txt:
+            raise RuntimeError('avahi-browse found %r' % ((inst, host, sd_addr, sd_port, txt),))
+        print('DNS-SD: avahi-browse _http._tcp -> "%s" at %s:%d, %s' % (inst, host, sd_port, txt))
         if native:
             if not addr.startswith('192.168.100.'):
                 raise RuntimeError('address %s is not from udhcpd' % addr)

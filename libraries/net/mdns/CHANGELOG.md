@@ -11,6 +11,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   6762 6.2), suppresses known answers and rate-limits per record type, and compares the
   sorted record sets in the tie-break. A goodbye now goes out when every record of a type
   goes (before: only when the address went). An IPv4 responder is unchanged in behaviour.
+- DNS-SD (RFC 6763, decision 0044 step 2): `MaxServices` (fifth template parameter, 0 by
+  default and then compiled out), `mdns::service`, `set_services`, `instance_name`,
+  `service_ttl`, `responder_stats::service_renames`. Instance PTR, SRV and TXT records and
+  the service-type enumeration are probed, announced and answered with RFC 6763 12's
+  additional records; instance conflicts rename `Name (2)`. Known answers also take
+  records out of an answer's additional data (host records included).
 
 ## 0.4.0 (2026-12-09, milestone M2)
 

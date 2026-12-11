@@ -23,6 +23,26 @@ the simultaneous-probe tie-break compares both sides' A and AAAA records sorted 
 when every address of a family goes, its records get a goodbye, and a changed set is
 announced with the cache-flush bit. Link-local IPv6 sources are on the link.
 
+DNS-SD (RFC 6763, decision 0044 step 2): a fifth template parameter, `MaxServices` (0 by
+default, at most 8), gives the responder room for that many service instances, set with
+`set_services(span<const mdns::service>)` before `run` (instance label, `_name._tcp` or
+`_name._udp` type, port, TXT data; all borrowed). It refuses control characters in a
+label, malformed types (RFC 6335 5.1) and TXT data, and a set whose largest message (every
+record, names at their longest) would not fit one buffer of the pool. Each instance gets a
+shared PTR (`<type>.local`, TTL 4500), unique SRV (port, the current host name) and TXT
+records (TTL 120 and 4500), and each type one `_services._dns-sd._udp.local` PTR. The
+instance names are probed with the host name (ANY questions, SRV and TXT proposed), and
+announced, answered, suppressed by known answers, rate-limited and said goodbye to as
+the host records are. An answer holding a shared PTR waits 20-120 ms (RFC 6762 6); a PTR
+answer carries the SRV, TXT and address records as additional data and an SRV answer the
+addresses (RFC 6763 12), less any the querier listed as known. Another type of an instance
+name gets an NSEC naming TXT and SRV. A conflicting SRV or TXT for an instance renames it
+`Name (2)`, `Name (3)`, ... while probing (the host name is kept) and sends it back to
+probing after; the tie-break compares the instance's sorted SRV and TXT records. With
+`MaxServices` zero none of this is in the binary (`mdns_footprint`). Requirement-level
+status: `research/protocols/compliance/rfc6763.md`. The M1 web app advertises its HTTP
+server as `_http._tcp` under its host label (`path=/`).
+
 Behaviour: waits for an address; after a random 0-250 ms delay (keyed generator, `seed` has
 no default) probes three times at 250 ms (first probe QU); a lost simultaneous-probe
 tie-break (A rdata) waits 1 s and probes again; a response defending the name while we
@@ -74,15 +94,17 @@ Nothing allocates.
 
 ## Not supported
 
-Services (PTR/SRV/TXT, DNS-SD: decision 0044's second step, not yet), response
-aggregation delays (20-120 ms) for shared records (A and AAAA are unique, so they answer
-at once), a record cache, multiple host names or interfaces, more than 4 IPv6 addresses
-(the rest are not announced), and records other than A and AAAA in a rival's probe (the
+A record cache and browsing (the responder advertises, it does not look services up),
+DNS-SD subtypes and unicast DNS domains, more than 8 services, multiple host names or
+interfaces, more than 4 IPv6 addresses (the rest are not announced), name compression
+(an instance name is written up to four times in a message; `set_services` sizes for
+that), and in a rival's probe of the host name, records other than A and AAAA (the
 tie-break compares those two types only).
 
 ## Limits and frames
 - Fixed limits: names up to 255 bytes (`dns::max_name`), one hostname, one A record and
-  up to 4 AAAA records (an IPv4 responder has no storage for them); one
+  up to 4 AAAA records (an IPv4 responder has no storage for them), `MaxServices` service
+  instances (at most 8: a 32-bit mask holds their four records each); one
   planned (delayed) answer at a time, which later plans merge into; multicast answers
   per record at most once a second (probes exempt); a conflict renames up to `name-N`
   one second apart.
@@ -119,7 +141,19 @@ the NSEC bitmap, per-record known answers, per-kind rate limits, AAAA and A conf
 both states, types we do not own, the sorted tie-break, goodbyes for a lost family, a
 changed set without a goodbye, and unicast sources over both families (link-local
 answered, off-link ignored). Every mutant of the IPv6 logic is killed but one equivalent
-(`build/mdns6-mut.json`). The codec's fuzz target (`dns_message_fuzz`) is in the
+(`build/mdns6-mut.json`). `tests/mdns_sd_test.cpp` (`mdns_sd_test`), DNS-SD with three
+service slots: the probe and announcement contents, the enumeration once per type, an
+empty TXT, `set_services` refusals (count, label length and characters, types, TXT form
+and size), browse, enumeration, SRV and TXT answers with their additional records and the
+PTR answer delay, the instance NSEC, known-answer suppression (answers and additional
+records), the PTR rate limit, legacy unicast TTLs, instance conflicts while probing and
+after (SRV port, SRV target, TXT; our own data in another case is none), the SRV target
+following a host rename, the instance tie-break, goodbyes, and a label holding dots;
+every mutant of the DNS-SD logic is killed (51 of 52, the other one equivalent; specs
+`build/mdns-sd-mut*.json`). The web-app
+twin (`m1_sim`) browses `_http._tcp` after each resolve through its faults, and the
+interop tests (`interop_linux_sockets`, `interop_linux_tap`, `interop_uefi`) have Avahi's
+`avahi-browse -r` find and resolve the service. The codec's fuzz target (`dns_message_fuzz`) is in the
 `dns` library. The web-app integration
 tests resolve the name with `dig` against both the native stack and io_uring sockets.
 

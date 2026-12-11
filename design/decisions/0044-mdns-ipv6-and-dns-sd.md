@@ -51,12 +51,18 @@ storage or code for them.
   Answers for PTR queries carry the SRV, TXT and address records as additional data
   (RFC 6763 12).
 - Done in two steps: IPv6 and AAAA first, then DNS-SD.
+- (Step 2, 2026-12-10.) The services are a fifth template parameter, `MaxServices` (0 by
+  default, at most 8), set with `set_services` before `run`; with 0 the code and fields
+  are not instantiated. `set_services` refuses what RFC 6763 forbids (control characters
+  in the label, malformed types and TXT data) and a set whose largest message would not
+  fit one pool buffer, since a message that does not fit is not sent. Known answers also
+  take records out of the additional data. The M1 web app advertises `_http._tcp`.
 
 ## Consequences
 - An IPv4 responder with no services keeps its size: no field for IPv6 addresses or
   services (the footprint check `mdns_footprint` stays as it is).
 - Answers grow: an A answer for a dual-stack host carries up to four AAAA records.
-- Not done: services registered after construction, subtypes (RFC 6763 7.1), the
+- Not done: services changed while the responder runs, subtypes (RFC 6763 7.1), the
   responder as a querier (browsing other hosts), unicast DNS-SD, and more than one
   interface.
 - Revisit if a composition needs to add services at run time.

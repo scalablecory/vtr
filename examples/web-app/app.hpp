@@ -260,7 +260,15 @@ struct app {
       env->report_counters(emit);
   }
 
-  task<void> run_mdns(io::cancel_token stop) { co_await responder.run(stop); }
+  // The HTTP server is advertised with DNS-SD (RFC 6763, decision 0044) as `_http._tcp`
+  // under the host label, so a browser (avahi-browse, dns-sd -B) finds it.
+  task<void> run_mdns(io::cancel_token stop) {
+    http_service.instance = env->hostname();
+    http_service.port = env->http_listener().local_endpoint().port();
+    if (!responder.set_services(std::span<const mdns::service>(&http_service, 1)))
+      vtr::panic("web-app: the HTTP service cannot be advertised (hostname over 63 bytes)");
+    co_await responder.run(stop);
+  }
   task<void> run_http(io::cancel_token stop) {
     co_await http::serve(env->http_listener(), env->timers(), env->spawner(), env->conn_pool(),
                          env->resp_pool(), handler, http_cfg, http_stats, max_http_connections,
@@ -269,7 +277,11 @@ struct app {
 
   Env* env;
   frame_pools frame_storage; // before the users below
-  mdns::responder<socket_type, timers_type, mdns_observer<Env>, frame_pools> responder;
+  static constexpr std::byte http_txt[] = {std::byte{6},   std::byte{'p'}, std::byte{'a'},
+                                           std::byte{'t'}, std::byte{'h'}, std::byte{'='},
+                                           std::byte{'/'}};
+  mdns::service http_service{nullptr, "_http._tcp", 0, http_txt};
+  mdns::responder<socket_type, timers_type, mdns_observer<Env>, frame_pools, 1> responder;
   const char* label = nullptr;
   greeting<timers_type, Env> handler;
   http::server_config http_cfg{};

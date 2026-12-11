@@ -87,7 +87,14 @@
         killed but one equivalent. Found and fixed on the way: the stack dropped its
         neighbor advertisement to a solicitor outside its on-link prefixes (RFC 4861
         7.2.4). partial: a rival's probe records other than A and AAAA are not compared.
-      - [ ] DNS-SD in the responder (decision 0044 step 2).
+      - [x] DNS-SD in the responder (2026-12-10, decision 0044 step 2): `MaxServices`
+        instances (up to 8) with PTR, SRV, TXT and the type enumeration, probed and
+        announced with the host, RFC 6763 12 additional records, the shared-PTR answer
+        delay, instance renames and tie-break, validated labels, types and TXT, a size
+        bound per pool buffer; `mdns_sd_test` (16 cases), every mutant killed but one
+        equivalent; new matrix `rfc6763.md`. The M1 web app advertises `_http._tcp`:
+        the twin browses it through its faults and Avahi's `avahi-browse -r` resolves
+        it on all three compositions (`interop_*`).
 - [x] DHCP: interface MTU (option 26), classless static routes (option 121), long
       options (RFC 3396). Done 2026-12-10: every option read as the join of its
       instances; option 26 bounds the stack's interface MTU (576 to the device's; live

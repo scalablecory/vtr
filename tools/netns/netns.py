@@ -241,6 +241,20 @@ class Avahi:
             time.sleep(0.5)
         raise RuntimeError('avahi-resolve %s.local timed out' % name)
 
+    def browse(self, service_type, deadline):
+        """`avahi-browse -rpt service_type` until a resolved instance appears or `deadline`
+        passes. Returns (instance, host, address, port, txt) of the first IPv4 one."""
+        while time.time() < deadline:
+            r = subprocess.run(['avahi-browse', '-rpt', service_type], capture_output=True,
+                               text=True, timeout=15)
+            for line in r.stdout.splitlines():
+                f = line.split(';')
+                # =;iface;IPv4;instance;type;domain;host;address;port;txt
+                if len(f) >= 10 and f[0] == '=' and f[2] == 'IPv4':
+                    return f[3], f[6], f[7], int(f[8]), ';'.join(f[9:])
+            time.sleep(0.5)
+        raise RuntimeError('avahi-browse %s found nothing' % service_type)
+
     def read_log(self):
         try:
             return open(self.log).read()
