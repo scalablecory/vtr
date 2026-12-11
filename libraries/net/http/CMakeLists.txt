@@ -6,6 +6,7 @@ vtr_library(NAME http KIND portable DEPS core allocators coro time async-io pool
 vtr_test(NAME http_test SOURCES tests/http_test.cpp DEPS http executor simulation)
 vtr_test(NAME http_prepared_test SOURCES tests/prepared_test.cpp DEPS http)
 vtr_test(NAME http_client_test SOURCES tests/client_test.cpp DEPS http executor simulation)
+vtr_test(NAME http_pipeline_test SOURCES tests/pipeline_test.cpp DEPS http executor simulation sync)
 # A prepared set with an invalid or owned field must not compile: each case is compiled
 # and must fail with prepare's own diagnostic (case 0, a valid set, must compile).
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
