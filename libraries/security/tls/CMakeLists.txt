@@ -38,3 +38,26 @@ vtr_fuzz(NAME tls_handshake_fuzz SOURCES fuzz/handshake_fuzz.cpp DEPS tls CORPUS
 vtr_fuzz(NAME tls_connection_fuzz SOURCES fuzz/connection_fuzz.cpp DEPS tls random CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/connection_corpus)
 vtr_benchmark(NAME tls_bench SOURCES benchmarks/tls_bench.cpp DEPS tls)
 vtr_example(NAME tls_example SOURCES examples/records.cpp DEPS tls RUN FOOTPRINT tls)
+vtr_example(NAME tls_handshake_example SOURCES examples/handshake.cpp DEPS tls random RUN)
+vtr_example(NAME tls_server_only_example SOURCES examples/server_only.cpp DEPS tls random RUN)
+vtr_example(NAME tls_client_only_example SOURCES examples/client_only.cpp DEPS tls random RUN)
+
+# Pay-for-use (decision 0045): a composition links only the side and the algorithms it
+# names. The symbols are the state machines' (templates, so a side not named has none),
+# the client's chain validation and verification, the server's signing and ticket sealing,
+# and the algorithms' (crypto's translation units).
+if(VTR_BUILD_TESTS AND TARGET tls_handshake_example)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  set(fp ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check)
+  add_test(NAME tls_footprint_no_rsa COMMAND ${fp} $<TARGET_FILE:tls_handshake_example>
+    --forbid "rsa" --forbid "p384" --forbid "ed25519" --forbid "chacha20"
+    --require "tls::client<" --require "tls::server<" --require "x25519" --require "p256")
+  add_test(NAME tls_footprint_server_only COMMAND ${fp} $<TARGET_FILE:tls_server_only_example>
+    --forbid "tls::client<" --forbid "x509_authenticator" --forbid "verify_chain"
+    --forbid "rsa" --forbid "verifier" --require "tls::server<" --require "ticket_keys")
+  add_test(NAME tls_footprint_client_only COMMAND ${fp} $<TARGET_FILE:tls_client_only_example>
+    --forbid "tls::server<" --forbid "ticket_keys" --forbid "signer" --forbid "rsa"
+    --require "tls::client<" --require "verify_chain")
+  set_tests_properties(tls_footprint_no_rsa tls_footprint_server_only tls_footprint_client_only
+    PROPERTIES LABELS footprint TIMEOUT 60)
+endif()
