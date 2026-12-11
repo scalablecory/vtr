@@ -590,3 +590,8 @@ Design topics to resolve incrementally; none blocks creation of this plan:
   substantive accuracy issue in these updates. PDF hashes, four research tests,
   relative document links and diff whitespace checks pass. Clarified terminal
   window queries; no runtime or hardware-fidelity claim follows from these checks.
+- 2026-12-11: Added a research-only exact-rational digitization probe and recorded
+  ZD-01/ZD-02 in `plan/reviews/2026-12-11-zo-digitization.md` before design-response
+  changes. Expanded binary32 coefficients destabilize a hypothetical stable ideal
+  model at several supported rates; same-Hz frequency warping is a separate error.
+  Carry both into F2/F5; no production hardware or runtime-library claim.
