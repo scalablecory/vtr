@@ -37,8 +37,8 @@ On sample format and streaming:
 > it needs, and then be able to move the window forward. i want it to work on
 > music at any sample rate from 10Hz to 192Hz.
 
-The sample-rate units are awaiting clarification: literal 10-192 Hz versus
-10-192 kHz. Preserve the request without silently converting its units.
+The owner clarified the units in the session: **10 kHz-192 kHz**, meaning
+10,000-192,000 sample frames per second.
 
 ## Scope
 
@@ -71,7 +71,7 @@ processing design. This branch makes no roadmap or phase-file changes.
   any whole-track preprocessing pass. A processor must report its required
   input window/context and permit that window to advance along the stream.
 - Support the full requested sample-rate interval, rather than only a fixed
-  list of common rates. Numerical endpoints depend on the pending units answer.
+  list of common rates: 10,000-192,000 sample frames per second, inclusive.
 - Preserve the distinction between hiss/noise and the musical texture the owner
   preferred. It is unverified whether the texture came from contour shape,
   nonlinear behavior, phase response, headphone interaction, or a combination.
@@ -153,8 +153,8 @@ lookahead or a fixed FFT window merely to satisfy the window API.
       configurations reviewed with the owner; no implementation yet.
 - [ ] Define parameter contracts: physical versus normalized values, numeric types,
       finite/range validation, sample-rate limits, units and control scaling.
-- [ ] Resolve sample-rate units with the owner, then specify support throughout
-      that interval, coefficient generation and behavior near Nyquist. Float32
+- [ ] Specify support throughout 10,000-192,000 sample frames per second,
+      coefficient generation and behavior near Nyquist. Float32
       samples are selected; internal precision and invalid-sample handling remain
       open. No sample-rate conversion requirement has been established.
 - [ ] Specify the moving-window query and advance contract above. Evidence for a
@@ -198,8 +198,6 @@ Design topics to resolve incrementally; none blocks creation of this plan:
 - Which controls and stage types should the first concrete example expose?
 - Is the first target an original-ZO-inspired preset, a general audio-processing
   engine, or both? How closely must a preset reproduce the original device?
-- Does the requested sample-rate interval mean 10-192 kHz or literally 10-192 Hz?
-  Asked in the session; answer pending.
 - Which channel layouts, internal arithmetic/coefficient precision and execution
   targets matter for the first implementation? Audio samples are float32.
 
@@ -222,4 +220,6 @@ Design topics to resolve incrementally; none blocks creation of this plan:
 - 2026-12-10: Owner selected float32 audio samples and incremental processing that
   reports its window requirements and advances through a stream. Added contract
   topics and future validation work. Asked whether the written sample-rate range
-  of 10 Hz to 192 Hz means 10 kHz to 192 kHz; no units assumption made pending reply.
+  of 10 Hz to 192 Hz means 10 kHz to 192 kHz.
+- 2026-12-10: Owner confirmed 10 kHz-192 kHz. Recorded inclusive support for
+  10,000-192,000 sample frames per second, including nonstandard intermediate rates.
