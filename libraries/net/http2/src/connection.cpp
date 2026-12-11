@@ -208,7 +208,8 @@ event connection::fail(error_code e) noexcept {
     failed_ = true;
     goaway_owed_ = true;
     goaway_code_ = e;
-    goaway_last_ = last_peer_stream_;
+    // A second GOAWAY never raises the last stream of the first (6.8).
+    goaway_last_ = goaway_sent_ ? std::min(goaway_last_, last_peer_stream_) : last_peer_stream_;
     ++stats_->connection_errors;
   }
   in_block_ = false;
@@ -1091,12 +1092,19 @@ std::expected<std::size_t, send_error> connection::encode_block(std::uint32_t st
       return std::unexpected(send_error::invalid_field);
   }
   for (const auto& f : h.fields) {
-    // Names are lowercased by the encoder; values must not split the field.
-    if (f.name.empty() || !token(f.name))
+    // Names are lowercased by the encoder (8.2.1); what we send is checked as what we
+    // receive: valid values (8.2.1), no connection-specific fields, TE only "trailers"
+    // (8.2.2).
+    if (f.name.empty() || !token(f.name) || !valid_value(f.value))
       return std::unexpected(send_error::invalid_field);
-    for (char c : f.value)
-      if (c == '\0' || c == '\r' || c == '\n')
+    char lower_name[24] = {};
+    if (f.name.size() < sizeof lower_name) {
+      for (std::size_t i = 0; i < f.name.size(); ++i)
+        lower_name[i] = hpack::lower(f.name[i]);
+      const std::string_view n(lower_name, f.name.size());
+      if (connection_specific(n) || (n == "te" && f.value != "trailers"))
         return std::unexpected(send_error::invalid_field);
+    }
   }
   std::byte* blk = out.data() + frame_header_size;
   std::size_t len = enc_.begin_block(blk);

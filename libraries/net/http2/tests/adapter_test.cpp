@@ -39,6 +39,11 @@ struct echo {
       rs.status = 99;
       return;
     }
+    if (rq.path() == "/keepalive") { // valid in HTTP/1.1, connection-specific in HTTP/2
+      rs.add_field("Keep-Alive", "timeout=5");
+      rs.write("x");
+      return;
+    }
     if (rq.path() == "/nocontent") {
       rs.status = 204;
       return;
@@ -248,8 +253,9 @@ TEST_CASE("h2 twin: limits answer 413, 431 and 500 and the connection goes on") 
       {.authority = "h", .path = "/y", .fields = big_field},
       {.authority = "h", .path = "/bad"},
       {.authority = "h", .path = "/fine"},
+      {.authority = "h", .path = "/keepalive"},
   };
-  std::vector<slot> sl(4);
+  std::vector<slot> sl(5);
   std::vector<http2::client_response> rs;
   for (auto& x : sl)
     rs.push_back(x.r);
@@ -260,9 +266,43 @@ TEST_CASE("h2 twin: limits answer 413, 431 and 500 and the connection goes on") 
   CHECK_EQ(rs[1].status, 431);
   CHECK_EQ(rs[2].status, 500);
   CHECK_EQ(rs[3].status, 200);
+  CHECK_EQ(rs[4].status, 500);
+  CHECK(std::string(sl[4].fields.data(), rs[4].field_size).find("keep-alive") ==
+        std::string::npos);
+  CHECK_EQ(f.sstats.oversized_heads, 1u);
   CHECK_EQ(f.sstats.body_too_large, 1u);
   CHECK_EQ(f.sstats.too_large, 1u);
   CHECK_EQ(f.sstats.invalid_status, 1u);
+  REQUIRE(f.run(close(c)));
+}
+
+TEST_CASE("h2 twin: bodies past max_request_buffers are refused, retryable") {
+  fixture f;
+  f.scfg.max_request_buffers = 1;
+  auto s = f.serve();
+  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  const std::string body(100, 'b');
+  const http2::client_request rq[] = {
+      {.method = "POST", .authority = "h", .path = "/1", .body = as_bytes(body)},
+      {.method = "POST", .authority = "h", .path = "/2", .body = as_bytes(body)},
+      {.authority = "h", .path = "/3"}, // no body: no buffer needed
+  };
+  std::vector<slot> sl(3);
+  std::vector<http2::client_response> rs;
+  for (auto& x : sl)
+    rs.push_back(x.r);
+  bool ok = false;
+  REQUIRE(f.run(exchange(c, rq, rs, &ok)));
+  CHECK(rs[0].result == http2::outcome::complete);
+  CHECK(rs[1].result == http2::outcome::refused);
+  CHECK(rs[1].code == http2::error_code::refused_stream);
+  CHECK(rs[2].result == http2::outcome::complete);
+  CHECK_EQ(f.sstats.refused_no_buffer, 1u);
+  // Retried, it is served.
+  slot s2;
+  http2::client_response r2[] = {s2.r};
+  REQUIRE(f.run(exchange(c, std::span(rq).subspan(1, 1), r2, &ok)));
+  CHECK_EQ(r2[0].status, 200);
   REQUIRE(f.run(close(c)));
 }
 

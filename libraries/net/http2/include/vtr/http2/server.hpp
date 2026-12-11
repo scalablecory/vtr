@@ -41,16 +41,20 @@ struct server_config {
   time::duration linger = time::seconds(1);         // draining input before close
   std::string_view server_name = "vtr";
   time::duration accept_backoff = time::milliseconds(100);
+  // Requests with a body being received at once on one connection, each holding a
+  // conn_pool buffer; more are refused (REFUSED_STREAM, retryable), so one client cannot
+  // take the pool from the others by opening streams it never finishes.
+  std::uint32_t max_request_buffers = 4;
 };
 
 struct server_stats {
   std::uint64_t connections = 0, requests = 0, responses = 0,
                 no_buffer = 0,       // connections closed for want of their two buffers
-      refused_no_buffer = 0,         // streams refused for want of a request buffer
+      refused_no_buffer = 0,         // streams refused: no request buffer, or max_request_buffers
       too_large = 0,                 // answered 431 (fields over the limits)
       body_too_large = 0,            // answered 413
       no_response_buffer = 0,        // answered 503 without a body
-      oversized_heads = 0,           // responses whose fields did not fit: answered 500
+      oversized_heads = 0, // responses whose fields did not fit or HTTP/2 cannot carry: 500
       invalid_status = 0,            // handler statuses outside 200-599: answered 500
       timeouts = 0, timer_failures = 0, accept_errors = 0, rejected_connections = 0;
   std::uint64_t active = 0;
@@ -284,7 +288,11 @@ void server_connection<Stream, Timers, Handler, Storage>::on_request(const event
     call_handler(ev.stream, head, {}, c);
     return;
   }
-  c->req = conn_pool_->try_acquire();
+  std::uint32_t buffered = 0;
+  for (const auto& x : ctx_)
+    buffered += x.req.empty() ? 0 : 1;
+  if (buffered < cfg_->max_request_buffers)
+    c->req = conn_pool_->try_acquire();
   if (c->req.empty()) {
     ++stats_->refused_no_buffer;
     release(ev.stream);
@@ -531,6 +539,13 @@ void server_connection<Stream, Timers, Handler, Storage>::answer(std::uint32_t i
   const bool end = no_content || content.empty() || head_request;
   auto w = c_->write_headers(id, hl, end, out_.spare());
   if (!w) {
+    if (w.error() == send_error::invalid_field && rs) {
+      // A field HTTP/2 cannot carry (a connection-specific one, a value with surrounding
+      // whitespace): answered 500 instead, without the handler's fields.
+      ++stats_->oversized_heads;
+      answer(id, 500, c);
+      return;
+    }
     c_->reset(id, error_code::internal_error);
     release(id);
     return;

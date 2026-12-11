@@ -118,8 +118,14 @@ bool client<Stream, Timers, Storage>::start(const client_request& r, client_resp
     return true;
   }
   std::size_t n = 0;
-  for (const auto& f : r.fields)
+  for (const auto& f : r.fields) {
+    // A Host field must agree with :authority (RFC 9113 8.3.1).
+    if (http::iequal(f.name, "host") && !r.authority.empty() && f.value != r.authority) {
+      out.result = outcome::failed;
+      return true;
+    }
     all[n++] = f;
+  }
   if (!r.priority.empty())
     all[n++] = {"priority", r.priority};
   const header_list hl{{pseudo, np}, {}, {all, n}};

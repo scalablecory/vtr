@@ -926,6 +926,42 @@ TEST_CASE("h2 client: SETTINGS_MAX_CONCURRENT_STREAMS limits new streams") {
         send_error::no_room);
 }
 
+TEST_CASE("h2 headers: what we send is validated as what we receive (8.2.1, 8.2.2)") {
+  ready r;
+  r.p.get(1, "/", false);
+  r.s.feed(r.p);
+  std::vector<std::byte> b(4096);
+  const field st[] = {{":status", "200"}};
+  const std::vector<std::vector<field>> bad = {
+      {{"Upgrade", "h2c"}},          {{"Connection", "close"}}, {{"keep-alive", "1"}},
+      {{"Transfer-Encoding", "x"}}, {{"proxy-connection", "a"}}, {{"TE", "gzip"}},
+      {{"x", " lead"}},             {{"x", "trail\t"}},        {{"x", "a\nb"}},
+      {{"bad name", "x"}}};
+  for (const auto& f : bad)
+    CHECK(r.s.c.write_headers(1, {st, {}, f}, true, b).error() == send_error::invalid_field);
+  const field ok[] = {{"X-Mixed-Case", "inner space ok"}};
+  CHECK(r.s.c.write_headers(1, {st, {}, ok}, true, b).has_value());
+}
+
+TEST_CASE("h2 goaway: a connection error after a graceful GOAWAY keeps its last stream") {
+  ready r;
+  r.p.get(1, "/", false);
+  r.s.feed(r.p);
+  r.s.c.shutdown();
+  auto f = r.s.out();
+  REQUIRE(find(f, frame_type::goaway) != nullptr);
+  CHECK_EQ(find(f, frame_type::goaway)->u32(), 1u);
+  r.p.get(3); // above the last: refused
+  r.p.ping();
+  r.p.frame_of(frame_type::ping, 0, 0, bytes({1})); // FRAME_SIZE_ERROR
+  run(r.s, r.p);
+  f = r.s.out();
+  const frame* g = find(f, frame_type::goaway);
+  REQUIRE(g != nullptr);
+  CHECK(g->code() == error_code::frame_size_error);
+  CHECK_EQ(g->u32(), 1u); // not 3 (6.8: never increased)
+}
+
 TEST_CASE("h2 headers: a block over the peer's frame size goes out as CONTINUATION frames") {
   client cl(role::client);
   server sv;
