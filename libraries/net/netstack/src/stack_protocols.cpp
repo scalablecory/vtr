@@ -222,6 +222,10 @@ void stack::on_icmp(const ip::parsed& pk) noexcept {
       ++stats_.icmp_errors_ignored;
     return;
   }
+  if (type == ip::icmp::echo_reply) { // to a waiting ping, if any (RFC 1122 3.2.2.6)
+    echo_input(io::ipv6_address::mapped(pk.h.source), d);
+    return;
+  }
   if (type != ip::icmp::echo_request)
     return; // other informational messages: silently discarded (RFC 1122 3.2.2)
   ++stats_.icmp_echo;

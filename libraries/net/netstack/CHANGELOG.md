@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `stack::ping` (RFC 1122 3.2.2.6, RFC 4443 4.1; review P9V6-19): echo requests over ICMP
+  or ICMPv6 with the reply's source, identifier, sequence, data and round-trip time;
+  `net::echo_reply`. Linked only by a composition that pings (`src/stack_echo.cpp`); the
+  stack gains one pointer (the head of the waiting pings, 8 bytes).
+- IPv6 flow labels (RFC 6437, RFC 8200 3): TCP, UDP and echo flows carry the keyed hash
+  of their 5-tuple under a subkey of `stack_config::secret` (`ipv6_flow_label` shows it);
+  received labels stay ignored. `finish_ipv6` and `send_ipv6_fragments` take the label.
 - `net::tcp_stream_source` and `net::tcp6_stream_source` (`host_adapters.hpp`): TCP
   connections for a DNS resolver's retry of a truncated answer (`dns::stream_source`,
   RFC 7766); they pass the stream source contract (`dns_test`).

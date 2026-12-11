@@ -160,6 +160,15 @@ struct router_flags6 {
 
 struct wake_hook : list_hook {};
 
+// The reply to an echo request (stack::ping).
+struct echo_reply {
+  io::ipv6_address source{}; // who answered (an IPv4 address mapped)
+  std::uint16_t identifier = 0, sequence = 0;
+  std::size_t size = 0;   // data bytes, now the lease's region
+  bool truncated = false; // the reply carried more than the lease had room for
+  time::duration rtt{};   // from the request's send to the reply's arrival
+};
+
 // A suspended socket operation.
 struct wait_node : wake_hook, io::cancel_registration {
   [[nodiscard]] bool in_wake_list() const noexcept {
@@ -799,6 +808,24 @@ public:
   class connect6_awaiter;
   connect6_awaiter tcp6_connect(io::ipv6_endpoint to, io::cancel_token t = {}) noexcept;
 
+  // Echo requests (RFC 1122 3.2.2.6 and RFC 4443 4.1, both SHOULD: an application interface
+  // for them). Sends an Echo Request to `to` (ICMPv6 to an IPv6 address; ICMP to an IPv4
+  // one, given mapped or as is) with `identifier`, `sequence` and the lease's active region
+  // as its data, and waits for the reply that matches it: the same identifier and sequence,
+  // from `to` (any source when `to` is multicast or broadcast; the first reply then). The
+  // reply's data replaces the lease's region (`truncated` when it had no room for all),
+  // and `rtt` is the time from the request's send to the reply's arrival on the stack's
+  // clock. No reply ends only with the token: canceled (a deadline gives the timeout).
+  // Errors before sending: unsupported (IPv6 on a stack without it), address_unavailable
+  // (no source address), network_unreachable (no route), message_too_long (over 65535
+  // bytes), no_buffer_space (no frame). Requests that do not fit the path MTU go in
+  // fragments. Several may wait at once; a reply that matches none is dropped.
+  class ping_awaiter;
+  ping_awaiter ping(io::ipv6_address to, std::uint16_t identifier, std::uint16_t sequence,
+                    vtr::lease data, io::cancel_token t = {}) noexcept;
+  ping_awaiter ping(io::ipv4_address to, std::uint16_t identifier, std::uint16_t sequence,
+                    vtr::lease data, io::cancel_token t = {}) noexcept;
+
   // Resumes the caller at the next poll() (used to retry after buffer exhaustion).
   struct tick_awaiter {
     stack* s;
@@ -841,6 +868,8 @@ public:
   [[nodiscard]] const stack_stats& stats() const noexcept;
   [[nodiscard]] time::instant now() const noexcept { return clock_.now(); }
   [[nodiscard]] std::size_t connections_in_use() const noexcept;
+  // Pings waiting for their replies (a diagnostic: a finished ping is no longer counted).
+  [[nodiscard]] std::size_t pings_waiting() const noexcept;
   // Calls fn(const tcp::connection&, local, remote) for every connection slot in use
   // (diagnostics and telemetry; does not change anything).
   template <class F>
@@ -856,6 +885,12 @@ public:
   }
   [[nodiscard]] std::uint16_t next_ephemeral_port(io::ipv4_endpoint to) noexcept {
     return ephemeral_port(to);
+  }
+  // The flow label this stack gives an IPv6 flow (0 without IPv6).
+  [[nodiscard]] std::uint32_t ipv6_flow_label(const io::ipv6_address& src,
+                                              const io::ipv6_address& dst, std::uint8_t protocol,
+                                              std::uint16_t sport, std::uint16_t dport) noexcept {
+    return has_ipv6() ? flow_label6(src, dst, protocol, sport, dport) : 0;
   }
 
 private:
@@ -1050,8 +1085,56 @@ public:
     bool started_ = false;
     wait_node w_{};
   };
+  // stack::ping: sends in await_ready, then waits in the stack's list of echo waiters
+  // until the reply comes (deliver_echo) or the token is canceled.
+  class ping_awaiter {
+  public:
+    ping_awaiter(stack* s, io::ipv6_address to, std::uint16_t id, std::uint16_t seq,
+                 vtr::lease l, io::cancel_token t) noexcept
+        : s_(s), to_(to), t_(t), l_(std::move(l)), id_(id), seq_(seq) {}
+    ping_awaiter(const ping_awaiter&) = delete;
+    ~ping_awaiter();
+    bool await_ready() noexcept;
+    bool await_suspend(std::coroutine_handle<> h) noexcept;
+    io::completion<echo_reply> await_resume() noexcept;
+
+  private:
+    friend class stack;
+    stack* s_;
+    io::ipv6_address to_;
+    io::cancel_token t_;
+    vtr::lease l_;
+    std::uint16_t id_, seq_;
+    bool done_ = false;
+    io::error error_{}; // when not done_ and failed before waiting
+    bool failed_ = false;
+    time::instant sent_{};
+    echo_reply reply_{};
+    wait_node w_{};
+    wait_node* slot_ = nullptr; // points at w_ while it waits
+    // The stack's waiters, singly linked from stack::echo_waiters_ (few wait at once), and
+    // the reply input, held here so that the stack names deliver_echo only through a ping.
+    ping_awaiter* next_ = nullptr;
+    bool listed_ = false;
+    void (*input_)(stack&, const io::ipv6_address&, std::span<const std::byte>) noexcept =
+        nullptr;
+    void unlist() noexcept;
+  };
 
 private:
+  // An echo reply for the waiting ping_awaiters. `from` is mapped for ICMP; `msg` the
+  // whole message.
+  static void deliver_echo(stack& s, const io::ipv6_address& from,
+                           std::span<const std::byte> msg) noexcept;
+  io::error send_echo(const io::ipv6_address& to, std::uint16_t id, std::uint16_t seq,
+                      std::span<const std::byte> data) noexcept;
+  void echo_input(const io::ipv6_address& from, std::span<const std::byte> msg) noexcept {
+    if (echo_waiters_)
+      echo_waiters_->input_(*this, from, msg);
+  }
+  // The pings waiting for replies: the one field a composition that never pings pays for.
+  ping_awaiter* echo_waiters_ = nullptr;
+
   // wakeups
   void wake(wait_node*& slot_field) noexcept;
   bool register_waiter(wait_node& w, wait_node*& field, std::coroutine_handle<> h,
@@ -1314,7 +1397,7 @@ private:
   vtr::lease begin_ipv6(std::size_t payload) noexcept;
   void finish_ipv6(vtr::lease& f, std::uint8_t next_header, const io::ipv6_address& src,
                    const io::ipv6_address& dst, std::uint8_t hop_limit,
-                   std::uint8_t traffic_class = 0) noexcept;
+                   std::uint8_t traffic_class = 0, std::uint32_t flow_label = 0) noexcept;
   // f: an IPv6 packet with Ethernet headroom. False only when the device refused it.
   // `direct`: the link-layer destination, bypassing next-hop selection (a neighbor
   // advertisement goes back to its solicitation's source, RFC 4861 7.2.4).
@@ -1327,7 +1410,14 @@ private:
   bool send_ipv6_fragments(std::uint8_t next_header, const io::ipv6_address& src,
                            const io::ipv6_address& dst, std::uint8_t hop_limit,
                            std::span<const std::byte> head, std::span<const std::byte> body,
-                           std::uint16_t mtu) noexcept;
+                           std::uint16_t mtu, std::uint32_t flow_label = 0) noexcept;
+  // The flow label of the flow (src, dst, protocol, ports) (RFC 6437 3, appendix A): a keyed
+  // hash of the 5-tuple under a subkey of stack_config::secret, 20 bits, never 0 (0 is an
+  // unlabelled packet). The same for every packet of the flow; unpredictable without the
+  // secret. Ports are 0 for a protocol without them (ICMPv6 echo: the identifier).
+  std::uint32_t flow_label6(const io::ipv6_address& src, const io::ipv6_address& dst,
+                            std::uint8_t protocol, std::uint16_t sport,
+                            std::uint16_t dport) noexcept;
   // An ICMPv6 message `msg` (its checksum zero) from `src` to `dst`, sealed and sent.
   bool send_icmp6(std::span<const std::byte> msg, const io::ipv6_address& src,
                   const io::ipv6_address& dst, std::uint8_t hop_limit, bool router_alert = false,

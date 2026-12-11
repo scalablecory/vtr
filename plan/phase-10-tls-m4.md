@@ -56,9 +56,17 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
 
 - [ ] Carried from phase 9's review (Claude, under the delegation, 2026-12-11; ids in
       `plan/reviews/2026-12-11-p9-*.md`):
-  - [ ] IPv6 flow labels (RFC 6437, RFC 8200 3's SHOULD) and an ICMPv6 echo request API
+  - [x] IPv6 flow labels (RFC 6437, RFC 8200 3's SHOULD) and an ICMPv6 echo request API
         (RFC 4443 4.1's SHOULD): `rfc8200.md` row 3 and `rfc4443.md` row 28 are `not
-        offered`; the owner's "no RFC deviations" asks for both (P9V6-19).
+        offered`; the owner's "no RFC deviations" asks for both (P9V6-19). Done
+        2026-12-11: TCP connections (cookie SYN-ACKs and resets too), UDP flows and echo
+        identifiers carry a nonzero 20-bit label, SipHash of the 5-tuple under a subkey of
+        `stack_config::secret`, on every packet and fragment; ND, MLD and errors carry 0;
+        received labels are ignored. `stack::ping` serves both families (IPv4 had no echo
+        client either: `rfc1122.md` rows 55 and 60 met too), returns the reply's source,
+        data and RTT, waits until its token ends it, and links only into a composition
+        that pings (one pointer in the stack; `netstack_udp_only` forbids the symbols).
+        Rows 3 (8200), 28 and 34 (4443) met.
   - [x] Resolver TCP fallback (RFC 7766) for truncated answers: `rfc1035.md` row 22 is
         partial (P9A-17). Done 2026-12-11: `dns::resolver`'s `Streams` parameter (a
         `stream_source`: `net::tcp_stream_source`, `net::tcp6_stream_source`,
