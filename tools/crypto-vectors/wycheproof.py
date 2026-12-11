@@ -6,9 +6,11 @@ parameters, and each test is a block of `name = value` lines separated by blank 
 Lists (flags) are joined with commas; nested objects (a group's public key) are
 flattened as `outer.inner`.
 
-    tools/crypto-vectors/wycheproof.py IN.json OUT.rsp [--groups-field NAME ...]
+    tools/crypto-vectors/wycheproof.py IN.json OUT.rsp [--drop NAME ...]
 
-Run with `python3 -I`: it reads downloaded data.
+`--drop NAME` leaves out a group field (and its nested fields), such as the public key's
+DER, PEM and JWK encodings, which the tests do not read. Run with `python3 -I`: it reads
+downloaded data.
 """
 import json
 import sys
@@ -25,6 +27,10 @@ def flat(prefix, value, out):
 
 
 def main(argv):
+    drop = {'tests', 'source'}
+    while len(argv) > 3 and argv[-2] == '--drop':
+        drop.add(argv[-1])
+        argv = argv[:-2]
     if len(argv) != 3:
         print(__doc__)
         return 2
@@ -35,7 +41,7 @@ def main(argv):
     for g in data['testGroups']:
         lines.append('')
         params = []
-        flat('', {k: v for k, v in g.items() if k not in ('tests', 'source')}, params)
+        flat('', {k: v for k, v in g.items() if k not in drop}, params)
         for k, v in params:
             lines.append('[%s = %s]' % (k, v))
         for t in g['tests']:
