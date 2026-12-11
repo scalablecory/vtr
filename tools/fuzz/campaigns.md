@@ -56,6 +56,7 @@ the same commit that adds the reproducer to the corpus, and the row says so.
 | `ipv6_packet_fuzz` | 2026-12-10 | 300 | 141,521 | 181 / 274 | - | crash: a header named but wholly missing put the parameter-problem pointer past the packet; fixed, kept as a seed |
 | `ipv6_packet_fuzz` | 2026-12-10 | 300 | 94,397,906 | 211 / 365 | - | clean after the fix (the stale crash file failed the summary; `campaign.py` now moves old artifacts aside) |
 | `netstack_input6_fuzz` | 2026-12-10 | 1200 | 3,959,023 | 2261 / 12120 | 1879 | clean (new target; 4 in parallel) |
+| `dhcp6_message_fuzz` | 2026-12-10 | 600 | 117,237,278 | 119 / 410 | 237 | clean (new target; 4 in parallel) |
 
 The ACPI and PCI targets ran later the same day, two at a time; their hand-written seeds
 were replaced by the merged corpus. Writing those targets found two bugs before any

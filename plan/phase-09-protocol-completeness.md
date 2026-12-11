@@ -1,6 +1,6 @@
 # Phase 9: Protocol completeness
 
-- [ ] IPv6, ICMPv6, neighbor discovery, SLAAC, DHCPv6, PMTU discovery. Decision 0043.
+- [x] IPv6, ICMPv6, neighbor discovery, SLAAC, DHCPv6, PMTU discovery. Decision 0043.
       Steps: (A) codecs, done 2026-12-10 (`ip`: `ipv6.hpp`, `icmp6.hpp`,
       `ipv6_packet_fuzz`); (B) the stack's core, done 2026-12-10 (link-local and DAD,
       router discovery and SLAAC, ND with NUD, redirects, MLDv2, echo;
@@ -9,8 +9,20 @@
       `tcp6_listener`, `tcp6_stream`, done 2026-12-10 (stream contract over IPv6; partial:
       no SYN cookies over IPv6, connection lookup by scan); (E) ICMPv6 errors, Packet Too Big
       and path MTU, reassembly and output fragmentation: errors in and path MTU (RFC 8201)
-      done 2026-12-10, output fragmentation and reassembly done 2026-12-10; (F) DHCPv6; RFC matrices for 8200, 4861, 4862,
-      4443, 3810.
+      done 2026-12-10, output fragmentation and reassembly done 2026-12-10; (F) DHCPv6, done
+      2026-12-10 (the `dhcp6` library: a stateful IA_NA client under M, an
+      information-request client under O; `rfc8415.md`; each of 39 mutations killed;
+      `dhcp6_message_fuzz`; partial: Release sent once, no Rapid Commit, Reconfigure, IA_PD
+      or stored leases); RFC matrices for 8200, 4861, 4862, 4443, 3810, done 2026-12-10;
+      `netstack_input6_fuzz` (1200 s clean). The matrices' partial and untested rows (about
+      21 and 34; among them the multicast parameter problem for option action 10, a fixed
+      DupAddrDetectTransmits, no random delay before a SLAAC address's DAD, no
+      upper-layer reachability hints, no MLDv1 compatibility test) are carried as the item
+      below.
+- [ ] IPv6 matrices' open rows (`rfc8200.md`, `rfc4443.md`, `rfc4861.md`, `rfc4862.md`,
+      `rfc3810.md`: every `partial` and `untested` row), SYN cookies over IPv6, and the
+      connection lookup by scan; each with the test that fails first. (Carried by Claude
+      under the delegation, 2026-12-10.)
 - [x] TCP: SACK, timestamps, ECN, RACK/TLP, CUBIC, pacing (window scaling, Nagle, delayed
       ACK and the SYN backlog policy land in phase 6b). Timestamps done 2026-12-10 (the
       item below). SACK done 2026-12-10 (decision 0042, `VTR_TCP_SACK`; RFC 2018 matrix;

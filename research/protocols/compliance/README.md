@@ -75,6 +75,10 @@ with the test case where useful. Dated 2026-12-07 unless a row says otherwise.
 | RFC 3168 explicit congestion notification (TCP) | [rfc3168.md](rfc3168.md) |
 | RFC 3396 long DHCP options | [rfc3396.md](rfc3396.md) |
 | RFC 3442 DHCP classless static routes | [rfc3442.md](rfc3442.md) |
+| RFC 3810 MLDv2 (host) | [rfc3810.md](rfc3810.md) |
+| RFC 4443 ICMPv6 | [rfc4443.md](rfc4443.md) |
+| RFC 4861 IPv6 neighbor discovery (host) | [rfc4861.md](rfc4861.md) |
+| RFC 4862 IPv6 stateless address autoconfiguration | [rfc4862.md](rfc4862.md) |
 | RFC 5227 IPv4 address conflict detection | [rfc5227.md](rfc5227.md) |
 | RFC 5681 TCP congestion control | [rfc5681.md](rfc5681.md) |
 | RFC 5961 blind in-window attacks | [rfc5961.md](rfc5961.md) |
@@ -84,6 +88,8 @@ with the test case where useful. Dated 2026-12-07 unless a row says otherwise.
 | RFC 6582 NewReno | [rfc6582.md](rfc6582.md) |
 | RFC 6762 Multicast DNS (responder) | [rfc6762.md](rfc6762.md) |
 | RFC 7323 window scaling, timestamps and PAWS | [rfc7323.md](rfc7323.md) |
+| RFC 8200 IPv6, with fragmentation, RFC 8201 path MTU and the header-chain RFCs | [rfc8200.md](rfc8200.md) |
+| RFC 8415 DHCPv6 (client) | [rfc8415.md](rfc8415.md) |
 | RFC 8985 RACK-TLP loss detection | [rfc8985.md](rfc8985.md) |
 | RFC 9110 HTTP semantics (origin server) | [rfc9110.md](rfc9110.md) |
 | RFC 9438 CUBIC congestion control | [rfc9438.md](rfc9438.md) |
