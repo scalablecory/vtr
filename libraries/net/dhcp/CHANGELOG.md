@@ -2,6 +2,15 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- Long options (RFC 3396): every option is the concatenation of its instances, across the
+  overloaded areas too. Two message-type options are now no message type (the last one
+  was taken).
+- Option 26 (interface MTU) and option 121 (classless static routes, RFC 3442) are
+  requested and carried in `lease_info` (`mtu`, `routes`, `route_count`); with option 121,
+  option 3 is ignored. The parameter request list is now 1, 121, 3, 6, 26, 51, 58, 59.
+
 ## 0.4.0 (2026-12-09, milestone M2)
 
 - Preview: meets the [M2 definition](../../../plan/milestones.md#m2-definition); the M1c definition still holds. Moved to `libraries/net/` (decision 0024).

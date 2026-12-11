@@ -36,6 +36,7 @@ struct server_script {
   unsigned ignore_requests = 0; // silence for the first N SELECTING requests
   unsigned bad_acks = 0;        // ACK the first N SELECTING requests with yiaddr bad_address
   io::ipv4_address bad_address = io::ipv4_address::broadcast();
+  std::vector<std::uint8_t> extra_options; // raw options added to every OFFER and ACK
   unsigned discovers = 0, requests = 0, declines = 0, renewals = 0, reboots = 0, releases = 0;
   io::ipv4_address released{};
   bool bound = false;
@@ -58,7 +59,7 @@ struct server_script {
 
 std::size_t reply(std::span<std::byte> out, const dhcp::message& req, dhcp::message_type type,
                   io::ipv4_address yi, std::uint32_t lease, std::uint32_t t1 = 0,
-                  std::uint32_t t2 = 0) {
+                  std::uint32_t t2 = 0, std::span<const std::uint8_t> extra = {}) {
   std::memset(out.data(), 0, 300);
   out[0] = std::byte{2};
   out[1] = std::byte{1};
@@ -88,6 +89,8 @@ std::size_t reply(std::span<std::byte> out, const dhcp::message& req, dhcp::mess
       opt(58, t1, 4);
     if (t2 != 0)
       opt(59, t2, 4);
+    std::copy(extra.begin(), extra.end(), reinterpret_cast<std::uint8_t*>(out.data() + i));
+    i += extra.size();
   }
   out[i++] = std::byte{255};
   return 300;
@@ -118,8 +121,8 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
       if (++sc.discovers <= sc.ignore_discovers)
         continue;
       offered = addr(sc.next_host);
-      n = reply(out.spare(), *m, dhcp::message_type::offer, offered, sc.lease_seconds, sc.t1,
-                sc.t2);
+      n = reply(out.spare(), *m, dhcp::message_type::offer, offered, sc.lease_seconds, sc.t1, sc.t2,
+                sc.extra_options);
       break;
     case dhcp::message_type::request:
       ++sc.requests;
@@ -147,7 +150,7 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
           break;
         }
         n = reply(out.spare(), *m, dhcp::message_type::ack, m->ciaddr, sc.lease_seconds, sc.t1,
-                  sc.t2);
+                  sc.t2, sc.extra_options);
         break;
       }
       if (sc.ignore_requests > 0) {
@@ -165,7 +168,7 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
         break;
       }
       n = reply(out.spare(), *m, dhcp::message_type::ack, m->requested.value_or(offered),
-                sc.lease_seconds, sc.t1, sc.t2);
+                sc.lease_seconds, sc.t1, sc.t2, sc.extra_options);
       sc.bound = true;
       break;
     case dhcp::message_type::release:
@@ -221,7 +224,9 @@ struct setup {
   duration initial_delay_max{};
   random::key client_seed{0x6468, 0x6370}; // the client's entropy
   fixed_buffer_pool<2048, 8> pool;
-  ip::interface_config seen{}; // the interface when the scenario's condition held
+  ip::interface_config seen{};        // the interface when the scenario's condition held
+  std::vector<ip::route> seen_routes; // and its static routes
+  std::uint16_t seen_mtu = 0;         // and its MTU
   instant started_at{}, done_at{};
 
   template <class Store = dhcp::no_lease_store>
@@ -268,6 +273,9 @@ scenario(setup& s, std::type_identity_t<std::function<bool(setup&, setup::client
     co_await s.n.ex.sleep_for(milliseconds(10));
   *ok = until(s, c);
   s.seen = client_stack.interface();
+  const auto routes = client_stack.static_routes();
+  s.seen_routes.assign(routes.begin(), routes.end());
+  s.seen_mtu = client_stack.interface_mtu();
   s.done_at = s.n.ex.now();
   s.client_stop.request_cancel();
   co_await s.n.ex.sleep_for(milliseconds(200));
@@ -864,6 +872,173 @@ TEST_CASE("dhcp: options continue in file and sname under option overload") {
   CHECK(!dhcp::parse(d).has_value());
 }
 
+namespace {
+// A BOOTREPLY whose options field holds `opts` (then an end option), `file` and `sname`
+// holding the given bytes.
+std::vector<std::byte> reply_with(std::span<const std::uint8_t> opts,
+                                  std::span<const std::uint8_t> file = {},
+                                  std::span<const std::uint8_t> sname = {}) {
+  std::vector<std::byte> d(std::max<std::size_t>(300, 240 + opts.size() + 1));
+  d[0] = std::byte{2};
+  d[1] = std::byte{1};
+  d[2] = std::byte{6};
+  store_be32(d.data() + 4, 0x1234);
+  store_be32(d.data() + 16, addr(9).value);
+  store_be32(d.data() + 236, dhcp::magic_cookie);
+  auto put = [&](std::size_t at, std::span<const std::uint8_t> v) {
+    for (std::size_t i = 0; i < v.size(); ++i)
+      d[at + i] = std::byte{v[i]};
+  };
+  put(240, opts);
+  d[240 + opts.size()] = std::byte{255};
+  put(dhcp::file_offset, file);
+  put(dhcp::sname_offset, sname);
+  return d;
+}
+} // namespace
+
+TEST_CASE("dhcp: an option split into several instances is joined, across areas too (RFC 3396)") {
+  // Server identifier 10.0.0.1 in two instances of two octets, one in the options field and
+  // one in `file`; a lease time in three pieces in the options field.
+  const std::uint8_t opts[] = {53, 1, 5, 52, 1, 1, 54,   2,  10, 0,
+                               51, 1, 0, 51, 2, 0, 0x0e, 51, 1,  0x10};
+  const std::uint8_t file[] = {54, 2, 0, 1, 255};
+  auto m = dhcp::parse(reply_with(opts, file));
+  REQUIRE(m.has_value());
+  CHECK(m->server_id == addr(1));
+  CHECK_EQ(m->lease_seconds.value_or(0), 3600u);
+  // Instances are read options field first, then file, then sname (RFC 3396 section 7,
+  // RFC 2131 4.1): with both overloaded, sname's piece comes last.
+  const std::uint8_t opts3[] = {53, 1, 5, 52, 1, 3, 54, 1, 10};
+  const std::uint8_t file3[] = {54, 2, 0, 0, 255};
+  const std::uint8_t sname3[] = {54, 1, 1, 255};
+  m = dhcp::parse(reply_with(opts3, file3, sname3));
+  REQUIRE(m.has_value());
+  CHECK(m->server_id == addr(1));
+  // Two message-type options are one two-octet value, which is no message type; two
+  // routers' options are one list, whose first is the router.
+  const std::uint8_t twice[] = {53, 1, 5, 53, 1, 5, 3, 4, 10, 0, 0, 7, 3, 4, 10, 0, 0, 8};
+  m = dhcp::parse(reply_with(twice));
+  REQUIRE(m.has_value());
+  CHECK(!m->type.has_value());
+  CHECK(m->router == addr(7));
+  // A fixed-size option whose joined length is wrong is ignored.
+  const std::uint8_t wrong[] = {53, 1, 5, 51, 2, 0, 0, 51, 1, 1};
+  m = dhcp::parse(reply_with(wrong));
+  REQUIRE(m.has_value());
+  CHECK(!m->lease_seconds.has_value());
+}
+
+TEST_CASE("dhcp: option 26 is the interface MTU, if at least 68 (RFC 2132 5.1)") {
+  const std::uint8_t ok[] = {53, 1, 5, 26, 2, 0x05, 0x78}; // 1400
+  auto m = dhcp::parse(reply_with(ok));
+  REQUIRE(m.has_value());
+  CHECK_EQ(m->mtu.value_or(0), 1400);
+  const std::uint8_t edge[] = {53, 1, 5, 26, 2, 0, 68};
+  m = dhcp::parse(reply_with(edge));
+  REQUIRE(m.has_value());
+  CHECK_EQ(m->mtu.value_or(0), 68);
+  const std::uint8_t low[] = {53, 1, 5, 26, 2, 0, 67};
+  m = dhcp::parse(reply_with(low));
+  REQUIRE(m.has_value());
+  CHECK(!m->mtu.has_value());
+  const std::uint8_t len3[] = {53, 1, 5, 26, 3, 0x05, 0x78, 0};
+  m = dhcp::parse(reply_with(len3));
+  REQUIRE(m.has_value());
+  CHECK(!m->mtu.has_value());
+}
+
+TEST_CASE("dhcp: option 121 gives classless static routes and a default route (RFC 3442)") {
+  // RFC 3442 section 3's encodings: 0/0 via 10.0.0.9; 10.0.0.0/8 via 10.0.0.7 (one octet);
+  // 10.17.0.0/16 (two); 10.27.129.0/24 (three); 10.229.0.128/25 (four); 10.198.122.47/32.
+  const std::uint8_t opts[] = {53,  1,   5,  121, 44, 0,   10, 0,   0,  9,  8,  10, 10,  0,
+                               0,   7,   16, 10,  17, 10,  0,  0,   7,  24, 10, 27, 129, 10,
+                               0,   0,   7,  25,  10, 229, 0,  128, 10, 0,  0,  7,  32,  10,
+                               198, 122, 47, 0,   0,  0,   0,  3,   4,  10, 0,  0,  1};
+  auto m = dhcp::parse(reply_with(opts));
+  REQUIRE(m.has_value());
+  REQUIRE(m->has_static_routes);
+  CHECK(m->default_route == addr(9));
+  REQUIRE(m->route_count == 4u);
+  CHECK(m->routes[0] ==
+        (dhcp::static_route{io::ipv4_address::from_octets(10, 0, 0, 0), 8, addr(7)}));
+  CHECK(m->routes[1] ==
+        (dhcp::static_route{io::ipv4_address::from_octets(10, 17, 0, 0), 16, addr(7)}));
+  CHECK(m->routes[2] ==
+        (dhcp::static_route{io::ipv4_address::from_octets(10, 27, 129, 0), 24, addr(7)}));
+  CHECK(m->routes[3] ==
+        (dhcp::static_route{io::ipv4_address::from_octets(10, 229, 0, 128), 25, addr(7)}));
+  CHECK_EQ(m->routes_dropped, 1u); // the /32, past max_static_routes
+  CHECK(m->router == addr(1));     // still parsed; the client ignores it (take_lease)
+  // Split in two instances (RFC 3396), the same routes.
+  const std::uint8_t split[] = {53, 1, 5, 121, 3,  0, 10, 0,   121, 7,
+                                0,  9, 8, 10,  10, 0, 0,  121, 1,   7};
+  m = dhcp::parse(reply_with(split));
+  REQUIRE(m.has_value());
+  CHECK(m->default_route == addr(9));
+  REQUIRE(m->route_count == 1u);
+  CHECK(m->routes[0] ==
+        (dhcp::static_route{io::ipv4_address::from_octets(10, 0, 0, 0), 8, addr(7)}));
+  // Malformed: the whole option is ignored (a width over 32, a route cut short, bits set
+  // past the width, fewer than five octets).
+  const std::uint8_t width33[] = {53, 1,  5, 121, 16, 8, 10, 10, 0, 0, 7,
+                                  33, 10, 0, 0,   0,  0, 10, 0,  0, 7};
+  const std::uint8_t cut[] = {53, 1, 5, 121, 8, 8, 10, 10, 0, 0, 7, 24, 10};
+  const std::uint8_t bits[] = {53, 1, 5, 121, 6, 7, 11, 10, 0, 0, 7};
+  const std::uint8_t tiny[] = {53, 1, 5, 121, 4, 0, 10, 0, 0};
+  const std::uint8_t empty[] = {53, 1, 5, 121, 0};
+  for (std::span<const std::uint8_t> bad :
+       {std::span<const std::uint8_t>(width33), std::span<const std::uint8_t>(cut),
+        std::span<const std::uint8_t>(bits), std::span<const std::uint8_t>(tiny),
+        std::span<const std::uint8_t>(empty)}) {
+    m = dhcp::parse(reply_with(bad));
+    REQUIRE(m.has_value());
+    CHECK(!m->has_static_routes);
+    CHECK(!m->default_route.has_value());
+    CHECK_EQ(m->route_count, 0u);
+  }
+  // A /32 route uses all four octets; a /0 none.
+  const std::uint8_t host[] = {53, 1, 5, 121, 9, 32, 192, 168, 7, 7, 10, 0, 0, 7};
+  m = dhcp::parse(reply_with(host));
+  REQUIRE(m.has_value());
+  REQUIRE(m->route_count == 1u);
+  CHECK(m->routes[0] ==
+        (dhcp::static_route{io::ipv4_address::from_octets(192, 168, 7, 7), 32, addr(7)}));
+  CHECK(!m->default_route.has_value());
+  // Of two default routes, the first is the router.
+  const std::uint8_t two[] = {53, 1, 5, 121, 10, 0, 10, 0, 0, 9, 0, 10, 0, 0, 8};
+  m = dhcp::parse(reply_with(two));
+  REQUIRE(m.has_value());
+  CHECK(m->default_route == addr(9));
+}
+
+TEST_CASE("dhcp: a lease applies option 121 over option 3, and option 26, to the stack; release "
+          "removes them") {
+  setup s;
+  // 10.9.0.0/16 via 10.0.0.7; the default via 10.0.0.9; MTU 1400. Option 3 (10.0.0.1)
+  // comes too and is ignored (RFC 3442).
+  s.script.extra_options = {121, 12, 16, 10, 9, 10, 0, 0, 7, 0, 10, 0, 0, 9, 26, 2, 0x05, 0x78};
+  REQUIRE(binds_and_renews(s));
+  CHECK(s.seen.address == addr(50));
+  CHECK(s.seen.gateway == addr(9));
+  REQUIRE(s.seen_routes.size() == 1u);
+  CHECK(s.seen_routes[0].destination == io::ipv4_address::from_octets(10, 9, 0, 0));
+  CHECK_EQ(s.seen_routes[0].prefix_length, 16);
+  CHECK(s.seen_routes[0].router == addr(7));
+  CHECK_EQ(s.seen_mtu, 1400);
+  auto& st = s.n.hosts[1]->net;
+  CHECK(st.static_routes().empty()); // released on stop
+  CHECK_EQ(st.interface_mtu(), 1500);
+}
+
+TEST_CASE("dhcp: without option 121 the first router of option 3 is the gateway, no routes") {
+  setup s;
+  REQUIRE(binds_and_renews(s));
+  CHECK(s.seen.gateway == addr(1));
+  CHECK(s.seen_routes.empty());
+  CHECK_EQ(s.seen_mtu, 1500);
+}
+
 // --- parameter requests and the host name ------------------------------------------------
 
 namespace {
@@ -901,7 +1076,7 @@ TEST_CASE("dhcp: DISCOVER and REQUEST ask for parameters and 1500 octets (RFC 21
     bool found = false;
     const auto prl = option_in(std::span(m, n), 55, &found);
     REQUIRE(found);
-    CHECK(prl == (std::vector<std::uint8_t>{1, 3, 6, 51, 58, 59}));
+    CHECK(prl == (std::vector<std::uint8_t>{1, 121, 3, 6, 26, 51, 58, 59}));
     const auto size = option_in(std::span(m, n), 57, &found);
     REQUIRE(found);
     REQUIRE(size.size() == 2u);
@@ -1109,7 +1284,8 @@ TEST_CASE("dhcp: every DISCOVER and REQUEST asks for the same parameters (RFC 21
     if (m.m.type != dhcp::message_type::discover && m.m.type != dhcp::message_type::request)
       continue;
     bool found = false;
-    CHECK(option_in(m.raw, 55, &found) == (std::vector<std::uint8_t>{1, 3, 6, 51, 58, 59}));
+    CHECK(option_in(m.raw, 55, &found) ==
+          (std::vector<std::uint8_t>{1, 121, 3, 6, 26, 51, 58, 59}));
     CHECK(found);
     ++n;
   }

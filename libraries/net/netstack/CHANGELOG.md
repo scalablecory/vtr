@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Static routes (`set_routes`, `static_routes`, `next_hop`; `stack_limits::routes`, 4 by
+  default; `routes_dropped`) and the interface MTU (`set_interface_mtu`,
+  `interface_mtu`), which `dhcp_host_adapter` applies from DHCP options 121 and 26. The
+  MSS offered now fits the interface MTU.
 - IPv4 output fragmentation: a UDP datagram larger than the path MTU (up to 65507 bytes)
   and an echo reply that does not fit go in fragments with DF clear (the echo reply was
   truncated); `udp_socket::set_dont_fragment(true)` keeps the old refusal. New counters

@@ -919,6 +919,83 @@ TEST_CASE("netstack-ipv4: fragmentation needed lowers the path MTU; data resent 
   CHECK_EQ(r.dropped, dropped);
 }
 
+TEST_CASE("netstack-ipv4: static routes: the longest matching prefix, on-link routes, else the "
+          "gateway") {
+  sim_network n(41);
+  add_routed_hosts(n);
+  auto& a = n.hosts[0]->net;
+  const auto net10 = [](std::uint8_t b, std::uint8_t c, std::uint8_t d) {
+    return io::ipv4_address::from_octets(10, b, c, d);
+  };
+  const ip::route routes[] = {
+      {net10(9, 0, 0), 16, addr(7)}, {net10(9, 3, 0), 24, addr(8)}, {net10(10, 0, 0), 16, {}}};
+  CHECK_EQ(a.set_routes(routes), 3u);
+  CHECK(a.next_hop(net10(9, 1, 1)) == addr(7));
+  CHECK(a.next_hop(net10(9, 3, 4)) == addr(8));          // the longer prefix wins, in any order
+  CHECK(a.next_hop(net10(10, 5, 5)) == net10(10, 5, 5)); // on the link
+  CHECK(a.next_hop(io::ipv4_address::from_octets(8, 8, 8, 8)) == addr(254));
+  CHECK(a.next_hop(addr(5)) == addr(5)); // the subnet before any route
+  const ip::route reversed[] = {routes[1], routes[0]};
+  a.set_routes(reversed);
+  CHECK(a.next_hop(net10(9, 3, 4)) == addr(8));
+  CHECK(a.next_hop(net10(9, 4, 4)) == addr(7));
+  // Past the table (4 by default): kept up to it, the rest counted.
+  const ip::route six[] = {routes[0], routes[1], routes[2], routes[0], routes[1], routes[2]};
+  CHECK_EQ(a.set_routes(six), 4u);
+  CHECK_EQ(a.static_routes().size(), 4u);
+  CHECK_EQ(a.stats().routes_dropped, 2u);
+  a.set_routes({});
+  CHECK(a.next_hop(net10(9, 3, 4)) == addr(254));
+  // Without a gateway, a route is the only way off the link: TCP to far(2) goes through it.
+  a.configure({addr(1), 24, {}});
+  CHECK(a.next_hop(far(2)).is_any());
+  const ip::route via[] = {{far(0), 24, addr(254)}};
+  a.set_routes(via);
+  router r(n, 1500, true);
+  net::tcp_stream client, server;
+  REQUIRE(n.run(open_pair(n, &client, &server), seconds(5)));
+  std::size_t got = 0;
+  REQUIRE(n.run(push(client, server, 5000, &got), seconds(5)));
+  CHECK_EQ(got, 5000u);
+  CHECK(r.forwarded > 0);
+}
+
+TEST_CASE("netstack-ipv4: the interface MTU (DHCP option 26) sizes segments, live and new; "
+          "clamped to 576 and the device's") {
+  sim_network n(42);
+  add_routed_hosts(n);
+  router r(n, 1000, false); // drops larger frames, sends no ICMP: only the MTU avoids it
+  auto& a = n.hosts[0]->net;
+  CHECK_EQ(a.interface_mtu(), 1500);
+  a.set_interface_mtu(500);
+  CHECK_EQ(a.interface_mtu(), 576);
+  a.set_interface_mtu(9000);
+  CHECK_EQ(a.interface_mtu(), 1500);
+  net::tcp_stream client, server;
+  REQUIRE(n.run(open_pair(n, &client, &server), seconds(5)));
+  // A live connection takes it at once.
+  a.set_interface_mtu(1000);
+  CHECK_EQ(a.interface_mtu(), 1000);
+  CHECK_EQ(a.path_mtu(far(2)), 1000);
+  std::size_t got = 0;
+  REQUIRE(n.run(push(client, server, 30000, &got), seconds(5)));
+  CHECK_EQ(got, 30000u);
+  CHECK_EQ(r.dropped, 0u);
+  CHECK(r.largest_forwarded <= 1000);
+  // A new connection offers an MSS that fits (960): the far side's data fits too.
+  net::tcp_stream c2, s2;
+  REQUIRE(n.run(open_pair(n, &c2, &s2), seconds(5)));
+  r.largest_forwarded = 0;
+  got = 0;
+  REQUIRE(n.run(push(s2, c2, 30000, &got), seconds(5)));
+  CHECK_EQ(got, 30000u);
+  CHECK_EQ(r.dropped, 0u);
+  CHECK(r.largest_forwarded <= 1000);
+  // Back to the device's.
+  a.set_interface_mtu(0);
+  CHECK_EQ(a.interface_mtu(), 1500);
+}
+
 TEST_CASE("netstack-ipv4: a router without next-hop MTU walks the plateaus; floor 576") {
   sim_network n(32);
   add_routed_hosts(n);

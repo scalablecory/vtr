@@ -115,7 +115,7 @@ bool stack::send_ipv4(vtr::lease f, io::ipv4_address dst) noexcept {
   } else if (dst.is_multicast()) {
     h.destination = io::mac_address::for_ipv4_multicast(dst);
   } else {
-    const io::ipv4_address hop = cfg_.ip.next_hop(dst);
+    const io::ipv4_address hop = next_hop(dst);
     if (hop.is_any()) {
       ++stats_.tx_dropped;
       return true;
@@ -184,6 +184,33 @@ void stack::send_arp(ethernet::arp_op op, io::mac_address dst_mac, io::ipv4_addr
   ethernet::write_arp(b.subspan(ethernet::header_size),
                       {op, cfg_.mac, sender_ip, target_mac, target_ip});
   send_frame(std::move(f));
+}
+
+std::size_t stack::set_routes(std::span<const ip::route> r) noexcept {
+  const std::size_t keep = std::min(r.size(), routes_.size());
+  std::copy_n(r.begin(), keep, routes_.begin());
+  route_count_ = static_cast<std::uint16_t>(keep);
+  stats_.routes_dropped += r.size() - keep;
+  return keep;
+}
+
+io::ipv4_address stack::next_hop(io::ipv4_address dst) const noexcept {
+  if (dst.is_broadcast() || dst.is_multicast() || cfg_.ip.on_link(dst))
+    return dst;
+  const ip::route* best = nullptr;
+  for (const auto& r : routes_.first(route_count_))
+    if (r.matches(dst) && (!best || r.prefix_length > best->prefix_length))
+      best = &r;
+  if (best)
+    return best->router.is_any() ? dst : best->router;
+  return cfg_.ip.gateway;
+}
+
+void stack::set_interface_mtu(std::uint16_t mtu) noexcept {
+  const std::uint16_t was = caps_.mtu;
+  caps_.mtu = mtu == 0 ? device_mtu_ : std::clamp<std::uint16_t>(mtu, 576, device_mtu_);
+  if (caps_.mtu != was && hooks_->tcp_path_mtu)
+    hooks_->tcp_path_mtu(*this, {}); // every connection
 }
 
 void stack::configure(const ip::interface_config& c) noexcept {

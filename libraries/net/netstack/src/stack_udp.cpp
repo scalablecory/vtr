@@ -65,7 +65,7 @@ udp_socket::send_awaiter udp_socket::send_to(vtr::lease l, io::ipv4_endpoint to,
   if ((!fits && u->dont_fragment) || n + udp::header_size + ip::header_size > 65535)
     return {{std::unexpected(io::error::message_too_long), std::move(l)}};
   if (!to.address().is_broadcast() && !to.address().is_multicast() &&
-      s_->cfg_.ip.next_hop(to.address()).is_any())
+      s_->next_hop(to.address()).is_any())
     return {{std::unexpected(io::error::network_unreachable), std::move(l)}};
   const io::ipv4_address src = s_->cfg_.ip.address;
   const std::uint8_t ttl = u->ttl ? u->ttl : to.address().is_multicast() ? 1 : s_->cfg_.ttl;

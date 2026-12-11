@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `route`: a static route (destination, prefix, router; `matches`), for the stack's
+  route table.
 - `detail::checksum_add_neon` on AArch64, compared with the reference by the tests and
   `ip_checksum_fuzz`; `checksum_add` still uses the wide loop.
 

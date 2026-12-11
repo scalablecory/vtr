@@ -95,6 +95,8 @@ struct stack_stats {
                 reassembly_timeouts = 0, reassembly_overlaps = 0, reassembly_evictions = 0;
   // Datagrams sent in fragments, their fragments, and those lost for want of a frame.
   std::uint64_t datagrams_fragmented = 0, fragments_sent = 0, fragmentation_failures = 0;
+  // Static routes given past the table's size (set_routes).
+  std::uint64_t routes_dropped = 0;
   // ICMP.
   std::uint64_t icmp_errors_sent = 0, icmp_errors_rate_limited = 0, icmp_errors_received = 0,
                 icmp_errors_ignored = 0, udp_no_port = 0, unknown_protocol = 0;
@@ -152,6 +154,7 @@ struct stack_limits {
   std::size_t reassembly = 4;   // IPv4 datagrams being reassembled at once; 0: none
   std::size_t path_mtus = 8;    // destinations with a path MTU estimate (RFC 1191)
   std::size_t groups = 4;       // multicast groups joined at once; 0: no IGMP
+  std::size_t routes = 4;       // static routes besides the gateway (DHCP option 121)
 };
 
 namespace detail {
@@ -455,6 +458,20 @@ public:
   // Interface addressing. Configuring sends a gratuitous ARP announcement.
   void configure(const ip::interface_config& c) noexcept;
   [[nodiscard]] const ip::interface_config& interface() const noexcept { return cfg_.ip; }
+  // Static routes (DHCP option 121) in place of the previous ones: an off-link destination
+  // goes by the longest matching prefix, else to the interface's gateway. Keeps up to
+  // `stack_limits::routes`; returns how many it kept (the rest are in `routes_dropped`).
+  std::size_t set_routes(std::span<const ip::route> r) noexcept;
+  [[nodiscard]] std::span<const ip::route> static_routes() const noexcept {
+    return routes_.first(route_count_);
+  }
+  // The neighbor to send to for `dst` (itself on the link, a route's router, the gateway),
+  // or any() with no route.
+  [[nodiscard]] io::ipv4_address next_hop(io::ipv4_address dst) const noexcept;
+  // The interface MTU (DHCP option 26): at most the device's, at least 576; 0 restores the
+  // device's. Connections take the new size at once.
+  void set_interface_mtu(std::uint16_t mtu) noexcept;
+  [[nodiscard]] std::uint16_t interface_mtu() const noexcept { return caps_.mtu; }
   [[nodiscard]] io::mac_address mac() const noexcept { return cfg_.mac; }
   // Accept and report membership of a multicast group (IGMPv2, RFC 2236): an unsolicited
   // report now and one repeat, delayed random responses to queries, suppression when
@@ -644,6 +661,7 @@ private:
     std::span<reasm_slot> reasm;
     std::span<path_mtu_entry> path_mtus;
     std::span<group_slot> groups;
+    std::span<ip::route> routes;
   };
   // The optional protocols. The core calls them only through this table; a null entry
   // means the protocol is left out (TCP segments then draw ICMP protocol unreachable,
@@ -880,6 +898,9 @@ private:
   void start_device_backoff(wait_node& w, time::duration delay) noexcept;
   void end_device_backoff(wait_node& w) noexcept;
   std::span<path_mtu_entry> path_mtus_;
+  std::span<ip::route> routes_;
+  std::uint16_t route_count_ = 0;
+  std::uint16_t device_mtu_ = 1500; // the attached device's, before set_interface_mtu
   std::uint16_t ip_id_ = 1;
   std::uint16_t port_counter_ = 0;
   io::ipv4_address probing_{};
@@ -904,8 +925,10 @@ struct stack::storage {
   std::array<reasm_slot, L.reassembly> reasm{};
   std::array<path_mtu_entry, L.path_mtus> path_mtus{};
   std::array<group_slot, L.groups> groups{};
+  std::array<ip::route, L.routes> routes{};
   tables view() noexcept {
-    return {conns, conn_index, timer_heap, due, listeners, udps, pending, reasm, path_mtus, groups};
+    return {conns,   conn_index, timer_heap, due,    listeners, udps,
+            pending, reasm,      path_mtus,  groups, routes};
   }
 };
 

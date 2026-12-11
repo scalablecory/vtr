@@ -73,6 +73,8 @@ with the test case where useful. Dated 2026-12-07 unless a row says otherwise.
 | RFC 2131 DHCP (client) | [rfc2131.md](rfc2131.md) |
 | RFC 2132 DHCP options | [rfc2132.md](rfc2132.md) |
 | RFC 3168 explicit congestion notification (TCP) | [rfc3168.md](rfc3168.md) |
+| RFC 3396 long DHCP options | [rfc3396.md](rfc3396.md) |
+| RFC 3442 DHCP classless static routes | [rfc3442.md](rfc3442.md) |
 | RFC 5227 IPv4 address conflict detection | [rfc5227.md](rfc5227.md) |
 | RFC 5681 TCP congestion control | [rfc5681.md](rfc5681.md) |
 | RFC 5961 blind in-window attacks | [rfc5961.md](rfc5961.md) |

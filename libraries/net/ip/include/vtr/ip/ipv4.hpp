@@ -170,6 +170,20 @@ inline void write_router_alert(std::span<std::byte> out) noexcept {
 }
 
 // --- interface addressing ----------------------------------------------------------------
+// A static route: destinations whose first `prefix_length` bits match `destination` go to
+// `router`, or straight to the destination when `router` is any() (on the link).
+struct route {
+  io::ipv4_address destination{};
+  std::uint8_t prefix_length = 0;
+  io::ipv4_address router{};
+  [[nodiscard]] std::uint32_t mask() const noexcept {
+    return prefix_length == 0 ? 0 : ~std::uint32_t{0} << (32 - prefix_length);
+  }
+  [[nodiscard]] bool matches(io::ipv4_address a) const noexcept {
+    return (a.value & mask()) == (destination.value & mask());
+  }
+};
+
 struct interface_config {
   io::ipv4_address address{};
   std::uint8_t prefix_length = 0;

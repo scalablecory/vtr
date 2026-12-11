@@ -18,7 +18,7 @@ stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_poo
       pending_(t.pending), conns_(t.conns), conn_index_(t.conn_index), timer_heap_(t.timer_heap),
       due_(t.due), listeners_(t.listeners), udps_(t.udps), groups_(t.groups),
       rng_(random::derive(cfg.secret, purpose_rng)), reasm_(t.reasm), tcp_memory_(tcp_memory),
-      path_mtus_(t.path_mtus) {
+      path_mtus_(t.path_mtus), routes_(t.routes) {
   VTR_ASSERT(cfg.ttl != 0); // RFC 1122 3.2.1.7: MUST NOT send a datagram with TTL 0
   VTR_ASSERT(std::has_single_bit(conn_index_.size()) || conn_index_.empty());
   VTR_ASSERT(conn_index_.size() >= 2 * conns_.size() && timer_heap_.size() == conns_.size() &&
@@ -54,6 +54,7 @@ void stack::attach(transmit_fn fn, void* ctx, io::packet_capabilities caps) noex
   // A frame holds 1514 bytes: a larger device MTU (jumbo frames) is not used.
   if (caps_.mtu > max_frame - ethernet::header_size)
     caps_.mtu = static_cast<std::uint16_t>(max_frame - ethernet::header_size);
+  device_mtu_ = caps_.mtu;
   const auto mss = static_cast<std::uint16_t>(caps_.mtu - 40);
   if (cfg_.tcp.mss > mss)
     cfg_.tcp.mss = mss;
@@ -230,7 +231,7 @@ void stack::service_connections(time::instant now) noexcept {
     // R1 (RFC 9293 MUST-20, RFC 1122 4.2.3.5: at least 3 retransmissions): advise IP that
     // the path may be broken, so the next hop is resolved again.
     if (before < tcp_r1 && c.c.timeouts_in_a_row() >= tcp_r1)
-      arp_.suspect(cfg_.ip.next_hop(c.remote.address()), now);
+      arp_.suspect(next_hop(c.remote.address()), now);
     if (c.c.take_mss_reduction()) { // a black hole: every connection to it shares the estimate
       ++stats_.path_mtu_black_holes;
       lower_path_mtu(c.remote.address(), 576, now); // runs after_change on each connection

@@ -49,6 +49,7 @@ the same commit that adds the reproducer to the corpus, and the row says so.
 | `virtio_used_ring_fuzz` | 2026-12-07 | 3600 | 389,000 | 262 / 1411 | 231 | clean |
 | `acpi_tables_fuzz` | 2026-12-07 | 3600 | 191,056,045 | 63 / 209 | 92 | clean |
 | `pci_config_fuzz` | 2026-12-07 | 3600 | 106,262,642 | 50 / 245 | 82 | clean |
+| `dhcp_message_fuzz` | 2026-12-10 | 300 | 15,310,051 | 154 / 445 | 134 | clean (after RFC 3396 joining and options 26, 121; seeded with them) |
 
 The ACPI and PCI targets ran later the same day, two at a time; their hand-written seeds
 were replaced by the merged corpus. Writing those targets found two bugs before any

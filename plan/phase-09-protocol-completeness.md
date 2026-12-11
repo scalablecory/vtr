@@ -45,8 +45,14 @@
       DNS-SD (the M1 responder answers A only, so the HTTP service cannot be browsed).
       With it, `ntp` servers given by name, re-resolved no faster than the TTL (RFC 4330
       10.6 and 10.7, `rfc4330.md` row 21).
-- [ ] DHCP: interface MTU (option 26), classless static routes (option 121), long
-      options (RFC 3396).
+- [x] DHCP: interface MTU (option 26), classless static routes (option 121), long
+      options (RFC 3396). Done 2026-12-10: every option read as the join of its
+      instances; option 26 bounds the stack's interface MTU (576 to the device's; live
+      connections resized); option 121 fills a route table in the stack (longest prefix,
+      on-link routes; 4 by default, more counted) and replaces option 3; matrices
+      `rfc3396.md`, `rfc3442.md`. Each mutation killed but one: removing the width check
+      (over 32) gives undefined behavior (a 5-octet destination, a negative shift) that
+      happens to reject the route, so no test can tell.
 - [ ] virtio-net: mergeable receive buffers, TSO/GSO, indirect descriptors (those not
       adopted in phase 6c); PCI configuration through ECAM (MCFG).
 - [ ] Per-core connection lookup and flow steering with multiqueue VirtIO.
@@ -164,7 +170,8 @@
         lines`; the interrupt lines are software lines only).
       - `platforms/mps2-an505`'s constrained demo does not check that the idle wait
         sleeps; `rv_constrained_qemu` does (timer interrupts and a bounded number of
-        idle waits).
+        idle waits). Done 2026-12-10: `cm_constrained_qemu` checks the same (at least 7
+        timer interrupts, 7 to 64 idle waits); removing the `wfi` fails it.
 - [x] Open items of the `coro-alloc` ad-hoc branch (`plan/adhoc/coro-alloc.md`, merged
       2026-12-09; the allocator family and frames by type, decision 0040, accepted 2026-12-10), each
       with the test that fails first. From its review

@@ -2,6 +2,10 @@
 // lease, probes for address conflicts) and the address callback used by the mDNS responder.
 #pragma once
 
+#include <algorithm>
+#include <array>
+#include <span>
+#include <tuple>
 #include <vtr/net/stack.hpp>
 
 namespace vtr::net {
@@ -9,11 +13,25 @@ namespace vtr::net {
 class dhcp_host_adapter {
 public:
   explicit dhcp_host_adapter(stack& s) noexcept : s_(&s) {}
+  // Applies the address, the default router and, if the lease carries them, the interface
+  // MTU (option 26) and the static routes (option 121); a renewal applies them again.
   template <class Lease>
   void bind(const Lease& l) noexcept {
     s_->configure({l.address, l.prefix_length, l.router});
+    if constexpr (requires { l.mtu; })
+      s_->set_interface_mtu(l.mtu);
+    if constexpr (requires { l.routes; }) {
+      std::array<ip::route, std::tuple_size_v<decltype(l.routes)>> r{};
+      for (std::size_t i = 0; i < l.route_count && i < r.size(); ++i)
+        r[i] = {l.routes[i].destination, l.routes[i].prefix_length, l.routes[i].router};
+      s_->set_routes(std::span(r).first(std::min<std::size_t>(l.route_count, r.size())));
+    }
   }
-  void unbind() noexcept { s_->configure({}); }
+  void unbind() noexcept {
+    s_->configure({});
+    s_->set_interface_mtu(0);
+    s_->set_routes({});
+  }
   void probe(io::ipv4_address a) noexcept { s_->probe_address(a); }
   void probe_done() noexcept { s_->end_probe(); }
   [[nodiscard]] bool conflict() const noexcept { return s_->probe_conflict(); }

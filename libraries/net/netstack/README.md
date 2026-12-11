@@ -30,7 +30,7 @@ for (`receive_loop` passes the device's `rx_checksum_ok()` when it has one).
 
 Table sizes are the composition's: construct a `sized_stack<stack_limits{...}>` (TCP
 connections up to 16384, listeners, UDP sockets, frames parked for ARP, reassembly slots,
-path MTU estimates, multicast groups; defaults 32, 8, 16, 16, 4, 8, 4) and pass it on as
+path MTU estimates, multicast groups, static routes; defaults 32, 8, 16, 16, 4, 8, 4, 4) and pass it on as
 `stack&`. The tables are arrays inside the `sized_stack`, so a zero leaves one out.
 `sized_stack<L>::tcp_memory_needed(cfg)` sizes the TCP buffer memory.
 
@@ -99,6 +99,15 @@ callbacks only queue wakeups.
 Single core. The stack is an `io::event_source`; `poll()` resumes queued wakeups and runs
 timers, `next_deadline()` bounds the run loop's sleep. Protocol processing never resumes
 a coroutine.
+
+## Routes and the interface MTU
+`next_hop(dst)`: the destination itself on the subnet (and for broadcast and multicast),
+else the router of the longest matching static route (`set_routes`, up to
+`stack_limits::routes`; more are counted in `routes_dropped`; a route whose router is
+0.0.0.0 is on the link), else the gateway; any() is no route. `set_interface_mtu(m)` sets
+the interface MTU below the device's (DHCP option 26), at least 576; 0 restores the
+device's. It bounds the path MTU, the MSS offered, and live connections' segments at
+once. `dhcp_host_adapter` applies both from a lease and clears them on unbind.
 
 ## Path MTU
 Everything that fits the path is sent with DF, so the stack does path MTU discovery (RFC

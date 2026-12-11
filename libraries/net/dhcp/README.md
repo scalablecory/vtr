@@ -18,8 +18,15 @@ and jitter come from a generator keyed by `config::seed` (no default). T1 and T2
 0.5 and 0.875 of the lease with a random fuzz, and server values out of order are
 replaced by the defaults. `address_lost()` (wired to the stack's address-lost hook with
 `net::report_address_loss`) drops a lease another host took and starts over.
-Requirement-level status: `research/protocols/compliance/rfc2131.md`, `rfc2132.md` and
-`rfc5227.md`.
+Requirement-level status: `research/protocols/compliance/rfc2131.md`, `rfc2132.md`,
+`rfc3396.md`, `rfc3442.md` and `rfc5227.md`.
+
+- **Options:** every option is read as the concatenation of its instances, across the
+  options field, `file` and `sname` in that order (RFC 3396). The lease carries the
+  interface MTU (option 26) and up to four classless static routes (option 121, RFC 3442);
+  with option 121, its default route is the router and option 3 is ignored.
+  `net::dhcp_host_adapter` applies both to the stack (`set_interface_mtu`, `set_routes`)
+  and removes them on unbind.
 
 - **Initial delay:** `config::initial_delay_max` (default zero) waits a random time up to
   that long before the first DISCOVER (RFC 2131 4.4.1 asks for 1 to 10 s). Zero keeps the
@@ -42,16 +49,17 @@ Footprint gate: `dhcp_footprint`
 
 ## Not supported
 
-INFORM (no static configuration in M1, decision 0022), relays' giaddr, RFC 3396 long
-options (an option split across the overloaded areas is not joined), more than one
-interface, DHCPv6.
+INFORM (no static configuration in M1, decision 0022), relays' giaddr, more than one
+interface, DHCPv6. More than `max_static_routes` (4) routes of option 121 (the rest are
+counted in `message::routes_dropped`).
 
 ## Ownership, cancellation, allocation
 The client borrows the socket, timer service, host and buffer pool, and owns its `Store`
 value. No allocation.
 
 ## Limits and frames
-- Fixed limits: one lease, one gateway (the first router offered, decision 0022);
+- Fixed limits: one lease, one gateway (option 121's default route, else the first router
+  offered, decision 0022), four static routes;
   REQUESTs tried `request_attempts` times (4); retransmission
   from 4 s doubling to 64 s; at most `max_conflicts` (10) declines before the 60 s rate
   limit (RFC 5227 2.1.1).

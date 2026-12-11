@@ -15,6 +15,8 @@ tcp::config stack::tcp_config_for(io::ipv4_address peer) const noexcept {
   // window stays at 64 KiB off-link unless timestamps are negotiated; without them, no
   // scaling off-link (decision 0042).
   tcp::config tc = cfg_.tcp;
+  // The MSS we offer fits the interface MTU (option 26 may lower it below the device's).
+  tc.mss = std::min<std::uint16_t>(tc.mss, static_cast<std::uint16_t>(caps_.mtu - 40));
 #if VTR_TCP_TIMESTAMPS
   tc.scaled_window_needs_timestamps = !cfg_.ip.on_link(peer);
 #else

@@ -102,11 +102,10 @@ void stack::apply_path_mtu(io::ipv4_address dst) noexcept {
 }
 
 void stack::hook_tcp_path_mtu(stack& s, io::ipv4_address dst) noexcept {
-  const std::uint16_t mtu = s.path_mtu(dst);
-  for (auto& c : s.conns_) {
-    if (!c.in_use || c.remote.address() != dst)
+  for (auto& c : s.conns_) { // dst any(): every connection (the interface MTU changed)
+    if (!c.in_use || (!dst.is_any() && c.remote.address() != dst))
       continue;
-    c.c.set_path_mtu(mtu);
+    c.c.set_path_mtu(s.path_mtu(c.remote.address()));
     s.flush_conn(c);
     s.after_change(c);
   }
