@@ -4,6 +4,30 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Mergeable receive buffers (`VIRTIO_NET_F_MRG_RXBUF`, `net_config::mergeable_rx`, on by
+  default): a receive buffer is one descriptor with the header at its start, so a queue
+  of n descriptors posts n buffers (was n / 2). The lease handed back has the header
+  stripped (its active region starts 12 bytes in). A packet over several buffers is
+  gathered into the caller's lease (`net_stats::rx_merged`) and every buffer reposted; a
+  `num_buffers` of 0 or past the returned used entries is a device error (`bad_used`),
+  dropped without reading past what the device returned. Breaking for compositions:
+  receive buffers need `rx_buffer_bytes()` (1526) bytes, and twice as many are posted
+  (the UEFI web app's receive pool is 384, the multiqueue echo's 384 per core, the
+  simulated app's swap pool 256).
+- Indirect descriptors (`VIRTIO_F_INDIRECT_DESC`, `net_config::indirect_desc`, on by
+  default): a transmit chain is a two-entry table in the driver's DMA area and takes one
+  ring slot, so n frames are in flight (was n / 2). `memory_needed` grows by 40 bytes per
+  descriptor per pair. Receive chains do not use it (README).
+- Measured (README): HTTP, chargen and discard on QEMU within noise with each feature on
+  and off; `virtio_bench` gains two-descriptor-chain rows for comparison.
+- `split_queue::used_count()`: used entries published and not popped, at most a queue's
+  worth. `desc_indirect` and the feature bits `net_mrg_rxbuf` and `indirect_desc`.
+- Test model: offers both features, spreads a frame over buffers of at most
+  `rx_buffer_limit` bytes, forges `num_buffers` (`force_num_buffers`), follows indirect
+  tables and flags nested ones, NEXT beside INDIRECT and lengths not a multiple of 16.
+  The used-ring fuzz target covers mergeable packets (forged `num_buffers`, spread
+  frames, piled-up forged entries) and every feature combination.
+
 - Breaking: `pci_transport` is `basic_pci_transport<3>`; `basic_pci_transport<Queues>`
   keeps each queue's index and notify offset. It kept eight offsets indexed by `q & 7`, so
   a four-pair device's control queue (index 8) took queue 0's, and pair 0's receive kicks

@@ -33,9 +33,10 @@ constexpr std::uint16_t echo_port = 7, stop_port = 9;
 constexpr unsigned rx_line = 0;   // each core's own line 0
 constexpr unsigned stop_line = 1; // the stop doorbell, rung by interrupt_core
 
-// Per core: its receive pool (half posted to the device, half to swap in), its counts.
+// Per core: its receive pool (256 posted to the device, one per descriptor with
+// MRG_RXBUF, and 128 to swap in), its counts.
 struct per_core {
-  fixed_buffer_pool<2048, 256> pool;
+  fixed_buffer_pool<2048, 384> pool;
   std::uint64_t echoed = 0, arp_replies = 0, other = 0, tx_full = 0, pool_empty = 0,
                 device_irqs = 0;
   bool started = false;

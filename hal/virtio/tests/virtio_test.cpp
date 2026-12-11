@@ -21,6 +21,8 @@ using driver = virtio::net_device<sim_net_device, host_dma>;
 
 namespace {
 alignas(64) std::byte dma_memory[driver::memory_needed(256)];
+// The fixture's receive pool: a 256-entry queue posts 256 buffers with MRG_RXBUF.
+constexpr std::size_t rx_count = 288;
 
 struct fixture {
   using device_type = driver;
@@ -42,7 +44,7 @@ struct fixture {
   fixture& operator=(const fixture&) = delete;
   sim_net_device dev;
   host_dma dma;
-  fixed_buffer_pool<2048, 160> rx_pool;
+  fixed_buffer_pool<2048, rx_count> rx_pool;
   fixed_buffer_pool<2048, 64> pool;
   driver drv;
   bool ok = false;
@@ -85,18 +87,19 @@ TEST_CASE("virtio: initializes, negotiates VERSION_1 and MAC, and fills the rece
   fixture f;
   REQUIRE(f.ok);
   CHECK(f.dev.driver_ok());
-  // Everything we use, nothing else (bit 15, MRG_RXBUF, is offered and declined).
+  // Everything we use, nothing else.
   CHECK(f.dev.driver_features == (virtio::feature::version_1 | virtio::feature::net_mac |
                                   virtio::feature::net_status | virtio::feature::ring_event_idx |
-                                  virtio::feature::net_csum | virtio::feature::net_guest_csum));
+                                  virtio::feature::net_csum | virtio::feature::net_guest_csum |
+                                  virtio::feature::net_mrg_rxbuf | virtio::feature::indirect_desc));
   CHECK(f.drv.mac() == io::mac_address{{0x52, 0x54, 0x00, 0x12, 0x34, 0x56}});
-  CHECK_EQ(f.rx_pool.available(), 160u - 128u);
+  CHECK_EQ(f.rx_pool.available(), rx_count - 256u); // one buffer per descriptor
   // Rejected features and missing VERSION_1 fail cleanly and release everything.
   sim_net_device::options bad;
   bad.reject_features = true;
   fixture g(bad);
   CHECK(!g.ok);
-  CHECK_EQ(g.rx_pool.available(), 160u);
+  CHECK_EQ(g.rx_pool.available(), rx_count);
   sim_net_device::options legacy;
   legacy.features = virtio::feature::net_mac;
   fixture h(legacy);
@@ -108,14 +111,14 @@ TEST_CASE("virtio: initializes, negotiates VERSION_1 and MAC, and fills the rece
   moving.config_changes_once = true;
   fixture m(moving, 200);
   REQUIRE(m.ok);
-  CHECK_EQ(m.rx_pool.available(), 160u - 64u); // 128 entries, 64 receive slots
+  CHECK_EQ(m.rx_pool.available(), rx_count - 128u); // 128 entries, 128 receive buffers
   CHECK_EQ(m.dev.generation_reads, 4u);
   CHECK(m.drv.mac() == io::mac_address{{0x52, 0x54, 0x00, 0x12, 0x34, 0x56}});
   sim_net_device::options few;
   few.msix_vectors = 0;
   fixture v(few);
   CHECK(!v.ok);
-  CHECK_EQ(v.rx_pool.available(), 160u);
+  CHECK_EQ(v.rx_pool.available(), rx_count);
 }
 
 TEST_CASE("virtio: a configuration generation that never settles fails init, bounded") {
@@ -126,7 +129,7 @@ TEST_CASE("virtio: a configuration generation that never settles fails init, bou
   fixture u(unstable);
   CHECK(!u.ok);
   CHECK_EQ(u.dev.generation_reads, 2u * virtio::config_read_attempts);
-  CHECK_EQ(u.rx_pool.available(), 160u); // nothing posted, nothing kept
+  CHECK_EQ(u.rx_pool.available(), rx_count); // nothing posted, nothing kept
 }
 
 TEST_CASE("virtio: a device without queues fails initialization, never DRIVER_OK") {
@@ -149,7 +152,7 @@ TEST_CASE("virtio: initialization without enough receive buffers releases what i
   fixed_buffer_pool<2048, 4> few;
   driver d;
   virtio::net_config c;
-  c.queue_size = 64; // 32 receive slots, 4 buffers
+  c.queue_size = 64; // 64 receive slots, 4 buffers
   auto r = d.init(dev, dma, dma_memory, few, c);
   CHECK(!r && r.error() == virtio::init_error::no_buffers);
   CHECK_EQ(few.available(), 4u);
@@ -166,8 +169,8 @@ TEST_CASE("virtio: without the MAC feature the driver uses a local address (VIRT
 }
 
 namespace {
-bool contract_case(const char* name) {
-  fixture f;
+bool contract_case(const char* name, virtio::net_config c = {}) {
+  fixture f({}, 256, c);
   if (!f.ok)
     return false;
   auto r = io::testing::run_packet_case(f, name);
@@ -226,7 +229,7 @@ TEST_CASE("virtio: rings wrap many times, with out-of-order transmit completion"
   // Every buffer is back in a pool or posted: none leaked across the swaps (transmit
   // buffers are reclaimed at the next poll).
   f.drv.poll();
-  CHECK_EQ(f.pool.available() + f.rx_pool.available(), 64u + 160u - 8u);
+  CHECK_EQ(f.pool.available() + f.rx_pool.available(), 64u + rx_count - 16u);
   // With MSI-X vectors (the device takes four), the ISR is never read (VIRTIO 1.2 4.1.4.5.2).
   CHECK_EQ(f.dev.isr_reads, 0u);
 }
@@ -265,12 +268,12 @@ TEST_CASE("virtio: a send the DMA domain cannot map is refused and counted; the 
   CHECK_EQ(f.pool.available(), 64u); // the refused lease went back to its pool
   // Mappings again: the next send uses the same, still free, slot and gets out.
   f.dma.capacity = -1;
-  for (int i = 0; i < 8; ++i) { // 8 slots: all of them still free
+  for (int i = 0; i < 16; ++i) { // 16 slots (indirect chains): all of them still free
     lease m = f.buffer();
     std::memcpy(m.append(fr.size()).data(), fr.data(), fr.size());
     CHECK(f.drv.try_transmit(std::move(m)).has_value());
   }
-  CHECK_EQ(f.dev.sent.size(), 8u);
+  CHECK_EQ(f.dev.sent.size(), 16u);
   f.drv.shutdown();
   CHECK_EQ(f.dma.live, 0);
   CHECK_EQ(f.dma.mismatched, 0);
@@ -283,40 +286,47 @@ task<void> receive_into(driver& d, lease l, io::completion<std::size_t>* out) {
 } // namespace
 
 TEST_CASE("virtio: a receive buffer the domain cannot map waits unposted until a later poll") {
-  fixture f({}, 4); // two receive slots
-  REQUIRE(f.ok);
-  REQUIRE(f.dma.live == 2);
-  f.dma.capacity = 1; // after the next unmap, one mapping is held and none is left
-  const auto fr = frame(3);
-  REQUIRE(f.dev.deliver(fr));
-  io::completion<std::size_t> got{std::unexpected(io::error::closed), {}};
-  REQUIRE(f.run(receive_into(f.drv, f.pool.try_acquire(), &got)));
-  CHECK(got.status.has_value()); // the frame arrived; its replacement could not be posted
-  CHECK_EQ(f.drv.stats().dma_map_failures, 1u);
-  CHECK_EQ(f.dma.live, 1);
-  // The device has one buffer left: the second frame lands, and with no mapping at all
-  // its replacement is parked too, so the third frame finds none.
-  f.dma.capacity = 0;
-  REQUIRE(f.dev.deliver(fr));
-  REQUIRE(f.run(receive_into(f.drv, f.pool.try_acquire(), &got)));
-  CHECK(got.status.has_value());
-  CHECK_EQ(f.drv.stats().dma_map_failures, 2u);
-  CHECK_EQ(f.dma.live, 0);
-  CHECK(!f.dev.deliver(fr));
-  // Each poll tries the parked buffers; while the domain refuses, they stay parked and the
-  // poll stops at the first refusal (bounded work, no loop).
-  f.drv.poll();
-  CHECK_EQ(f.drv.stats().dma_map_failures, 3u);
-  // Mappings again: the next poll posts both and tells the device, and frames land.
-  f.dma.capacity = -1;
-  CHECK(f.drv.poll());
-  CHECK_EQ(f.dma.live, 2);
-  CHECK(f.dev.deliver(fr));
-  f.drv.shutdown();
-  CHECK_EQ(f.dma.live, 0);
-  CHECK_EQ(f.dma.mismatched, 0);
-  // Only the frame `got` still holds is out of its pool.
-  CHECK_EQ(f.rx_pool.available() + f.pool.available(), 160u + 64u - 1u);
+  for (const bool mergeable : {true, false}) {
+    virtio::net_config c;
+    c.mergeable_rx = mergeable;
+    fixture f({}, 4, c);
+    REQUIRE(f.ok);
+    const long slots = mergeable ? 4 : 2; // receive buffers posted
+    REQUIRE(f.dma.live == slots);
+    f.dma.capacity = slots - 1; // after the next unmap, none is left
+    const auto fr = frame(3);
+    REQUIRE(f.dev.deliver(fr));
+    io::completion<std::size_t> got{std::unexpected(io::error::closed), {}};
+    REQUIRE(f.run(receive_into(f.drv, f.pool.try_acquire(), &got)));
+    CHECK(got.status.has_value()); // the frame arrived; its replacement could not be posted
+    CHECK_EQ(f.drv.stats().dma_map_failures, 1u);
+    CHECK_EQ(f.dma.live, slots - 1);
+    // The device's other buffers take a frame each, and with no mapping at all their
+    // replacements are parked too, so the next frame finds none.
+    f.dma.capacity = 0;
+    for (long k = 1; k < slots; ++k) {
+      REQUIRE(f.dev.deliver(fr));
+      REQUIRE(f.run(receive_into(f.drv, f.pool.try_acquire(), &got)));
+      CHECK(got.status.has_value());
+    }
+    CHECK_EQ(f.drv.stats().dma_map_failures, static_cast<std::uint64_t>(slots));
+    CHECK_EQ(f.dma.live, 0);
+    CHECK(!f.dev.deliver(fr));
+    // Each poll tries the parked buffers; while the domain refuses, they stay parked and
+    // the poll stops at the first refusal (bounded work, no loop).
+    f.drv.poll();
+    CHECK_EQ(f.drv.stats().dma_map_failures, static_cast<std::uint64_t>(slots) + 1);
+    // Mappings again: the next poll posts them all and tells the device, and frames land.
+    f.dma.capacity = -1;
+    CHECK(f.drv.poll());
+    CHECK_EQ(f.dma.live, slots);
+    CHECK(f.dev.deliver(fr));
+    f.drv.shutdown();
+    CHECK_EQ(f.dma.live, 0);
+    CHECK_EQ(f.dma.mismatched, 0);
+    // Only the frame `got` still holds is out of its pool.
+    CHECK_EQ(f.rx_pool.available() + f.pool.available(), rx_count + 64u - 1u);
+  }
 }
 
 TEST_CASE("virtio: init fails with no_memory when the device cannot reach the ring memory") {
@@ -333,25 +343,28 @@ TEST_CASE("virtio: init fails with no_memory when the device cannot reach the ri
 }
 
 TEST_CASE("virtio: transmit backpressure, hostile used ids, small receive buffers") {
-  sim_net_device::options o;
-  fixture f(o, 8); // 4 slots per queue
-  REQUIRE(f.ok);
-  // The device never completes: after 4 frames the ring is full.
-  // (Use a queue the device does not process by not notifying: simulate with corrupt ids.)
-  sim_net_device::options hostile;
-  hostile.corrupt_used_ids = true;
-  fixture h(hostile, 8);
-  REQUIRE(h.ok);
-  int accepted = 0;
-  for (int i = 0; i < 10; ++i) {
-    auto l = h.pool.try_acquire();
-    l.append(60);
-    if (h.drv.try_transmit(std::move(l)))
-      ++accepted;
+  {
+    // The device never completes: after 8 frames (one indirect descriptor each) the ring
+    // is full. (Use a queue the device does not process by not notifying: simulate with
+    // corrupt ids.)
+    sim_net_device::options hostile;
+    hostile.corrupt_used_ids = true;
+    fixture h(hostile, 8); // 8 descriptors per queue
+    REQUIRE(h.ok);
+    int accepted = 0;
+    for (int i = 0; i < 10; ++i) {
+      auto l = h.pool.try_acquire();
+      l.append(60);
+      if (h.drv.try_transmit(std::move(l)))
+        ++accepted;
+    }
+    CHECK_EQ(accepted, 8); // bogus completions never free a slot
+    CHECK(h.drv.stats().bad_used >= 8u);
+    CHECK_EQ(h.drv.stats().tx_full, 2u);
   }
-  CHECK_EQ(accepted, 4); // bogus completions never free a slot
-  CHECK(h.drv.stats().bad_used >= 4u);
-  CHECK_EQ(h.drv.stats().tx_full, 6u);
+  // (Fixtures share the ring memory: one at a time.)
+  fixture f({}, 8);
+  REQUIRE(f.ok);
   // A caller buffer too small to post gets a copy of a frame that fits it.
   std::byte small_storage[80];
   io::completion<std::size_t> got{};
@@ -394,7 +407,7 @@ TEST_CASE("virtio: a device that does not reset fails initialization and takes n
   o.never_resets = true;
   fixture f(o);
   CHECK(!f.ok);
-  CHECK_EQ(f.rx_pool.available(), 160u);
+  CHECK_EQ(f.rx_pool.available(), rx_count);
   CHECK(!f.dev.driver_ok());
 }
 
@@ -429,7 +442,7 @@ TEST_CASE("virtio: shutdown resets the device before releasing in-flight buffers
   f->drv.shutdown();
   CHECK_EQ(f->dev.resets, resets + 1);
   CHECK(!f->dev.driver_ok());
-  CHECK_EQ(f->rx_pool.available(), 160u);
+  CHECK_EQ(f->rx_pool.available(), rx_count);
   CHECK(!f->drv.try_transmit(std::move(l)));
   delete f;
 }
@@ -562,7 +575,7 @@ TEST_CASE("virtio: a device that needs a reset is stopped and its buffers releas
   fixture f;
   REQUIRE(f.ok);
   const std::size_t free_before = f.rx_pool.available(); // the rest are posted to the device
-  REQUIRE(free_before < 160u);
+  REQUIRE(free_before < rx_count);
   io::completion<std::size_t> got{std::unexpected(io::error::io_failure), {}};
   auto t = receive_into(f.drv, f.pool.try_acquire(), &got);
   t.handle().resume(); // waits: nothing received yet
@@ -574,9 +587,9 @@ TEST_CASE("virtio: a device that needs a reset is stopped and its buffers releas
   CHECK(!f.drv.ready());
   CHECK_EQ(f.drv.stats().needs_reset, 1u);
   CHECK_EQ(f.drv.stats().link_changes, 1u);
-  CHECK(f.dev.resets >= 2u);             // init, then this reset
-  CHECK_EQ(f.rx_pool.available(), 160u); // every posted buffer came back
-  f.drv.poll();                          // the waiting receive completes
+  CHECK(f.dev.resets >= 2u);                 // init, then this reset
+  CHECK_EQ(f.rx_pool.available(), rx_count); // every posted buffer came back
+  f.drv.poll();                              // the waiting receive completes
   CHECK(!got.status && got.status.error() == io::error::closed);
   CHECK(!got.buffer.empty()); // with the caller's lease
   CHECK(!f.drv.try_transmit(f.pool.try_acquire()).has_value());
@@ -602,6 +615,297 @@ TEST_CASE("virtio: link state comes from the status field when negotiated") {
   g.dev.link = false;
   CHECK(g.drv.link_up()); // no STATUS feature: always up
   CHECK(!g.drv.link_changed().has_value());
+}
+
+// --- mergeable receive buffers and indirect descriptors (phase 9) --------------------------
+namespace {
+std::vector<std::byte> patterned(std::size_t n, std::size_t seed) {
+  std::vector<std::byte> v(n);
+  for (std::size_t i = 0; i < n; ++i)
+    v[i] = std::byte(static_cast<std::uint8_t>(i * 7 + seed));
+  return v;
+}
+} // namespace
+
+TEST_CASE("virtio: MRG_RXBUF doubles the receive buffers, INDIRECT_DESC the frames in flight") {
+  for (const bool mergeable : {true, false})
+    for (const bool indirect : {true, false}) {
+      virtio::net_config c;
+      c.mergeable_rx = mergeable;
+      c.indirect_desc = indirect;
+      fixture f({}, 16, c);
+      REQUIRE(f.ok);
+      CHECK_EQ((f.dev.driver_features & virtio::feature::net_mrg_rxbuf) != 0, mergeable);
+      CHECK_EQ((f.dev.driver_features & virtio::feature::indirect_desc) != 0, indirect);
+      const std::size_t rx_buffers = mergeable ? 16 : 8, tx_frames = indirect ? 16 : 8;
+      CHECK_EQ(rx_count - f.rx_pool.available(), rx_buffers);
+      CHECK_EQ(f.drv.rx_buffer_bytes(), mergeable ? 1526u : 1514u);
+      // The device fills every posted buffer, one frame each, and then has none.
+      std::size_t landed = 0;
+      while (landed < 64 && f.dev.deliver(frame(static_cast<std::uint8_t>(landed))))
+        ++landed;
+      CHECK_EQ(landed, rx_buffers);
+      // A device that holds its transmit queue: frames stay in flight until the ring is full.
+      f.dev.hold_tx = true;
+      std::size_t accepted = 0;
+      for (int i = 0; i < 64; ++i) {
+        lease l = f.buffer();
+        const auto fr = frame(static_cast<std::uint8_t>(100 + i));
+        std::memcpy(l.append(64).data(), fr.data(), 64);
+        if (!f.drv.try_transmit(std::move(l)))
+          break;
+        ++accepted;
+      }
+      CHECK_EQ(accepted, tx_frames);
+      CHECK_EQ(f.drv.stats().tx_full, 1u);
+      f.dev.release_tx();
+      REQUIRE(f.dev.sent.size() == tx_frames);
+      CHECK_EQ(std::size_t{f.dev.indirect_sent}, indirect ? tx_frames : 0);
+      for (std::size_t i = 0; i < tx_frames; ++i) {
+        CHECK_EQ(f.dev.sent[i].size(), 64u);
+        CHECK(f.dev.sent[i][0] == std::byte(static_cast<std::uint8_t>(100 + i)));
+      }
+      // Each frame comes out alone, zero-copy: a ring buffer whose active region is the
+      // frame (after the header the device wrote into it, with MRG_RXBUF).
+      for (std::size_t i = 0; i < landed; ++i) {
+        io::completion<std::size_t> got{};
+        REQUIRE(f.run(receive_into(f.drv, f.pool.try_acquire(), &got)));
+        REQUIRE(got.status.has_value());
+        CHECK_EQ(*got.status, 64u);
+        CHECK_EQ(got.buffer.size(), 64u);
+        CHECK_EQ(got.buffer.offset(), mergeable ? 12u : 0u);
+        CHECK(std::memcmp(got.buffer.bytes().data(), frame(static_cast<std::uint8_t>(i)).data(),
+                          64) == 0);
+      }
+      CHECK_EQ(f.drv.stats().rx_copied, 0u);
+      f.drv.poll(); // reclaims the transmits
+      CHECK_EQ(f.pool.available() + f.rx_pool.available(), 64u + rx_count - rx_buffers);
+      // The rings wrap with the feature on or off, and nothing leaks.
+      bool ok = false;
+      REQUIRE(f.run(many(f, 300, &ok)));
+      CHECK(ok);
+      f.drv.poll();
+      CHECK_EQ(f.pool.available() + f.rx_pool.available(), 64u + rx_count - rx_buffers);
+      CHECK_EQ(f.dma.mismatched, 0);
+    }
+}
+
+TEST_CASE("virtio: contract: the two-descriptor chains, MRG_RXBUF and INDIRECT_DESC off") {
+  virtio::net_config c;
+  c.mergeable_rx = false;
+  c.indirect_desc = false;
+  for (const char* name : {"identity", "transmit", "receive", "cancel_receive"})
+    CHECK(contract_case(name, c));
+}
+
+TEST_CASE("virtio: mergeable receive buffers hold the header too") {
+  // Posted buffers need 1526 bytes with MRG_RXBUF (1514 without); a caller's buffer
+  // smaller than that is copied into rather than posted.
+  {
+    sim_net_device dev;
+    host_dma dma;
+    fixed_buffer_pool<1520, 32> small;
+    driver d;
+    virtio::net_config c;
+    c.queue_size = 16;
+    CHECK(d.init(dev, dma, dma_memory, small, c).error() == virtio::init_error::no_buffers);
+    CHECK_EQ(small.available(), 32u);
+    c.mergeable_rx = false;
+    CHECK(d.init(dev, dma, dma_memory, small, c).has_value());
+    CHECK_EQ(small.available(), 32u - 8u);
+    d.shutdown();
+    CHECK(dev.violations.empty());
+  }
+  fixture f({}, 16);
+  REQUIRE(f.ok);
+  static std::byte storage[1520];
+  REQUIRE(f.dev.deliver(frame(4)));
+  io::completion<std::size_t> got{};
+  REQUIRE(f.run(receive_into(f.drv, lease::borrow(storage), &got)));
+  REQUIRE(got.status.has_value());
+  CHECK_EQ(*got.status, 64u);
+  CHECK(got.buffer.storage() == storage); // the caller's buffer, filled by copying
+  CHECK_EQ(f.drv.stats().rx_copied, 1u);
+}
+
+TEST_CASE("virtio: a frame over two or three mergeable buffers is gathered; every one reposted") {
+  fixture f({}, 16);
+  REQUIRE(f.ok);
+  const long posted = f.dma.live;
+  REQUIRE(posted == 16);
+  // At most 1000, then 600, bytes per buffer: 1526 bytes take two, then three.
+  for (const std::size_t limit : {std::size_t{1000}, std::size_t{600}}) {
+    f.dev.rx_buffer_limit = limit;
+    f.dev.rx_flags = virtio::net_hdr::data_valid;
+    const auto fr = patterned(1514, limit);
+    REQUIRE(f.dev.deliver(fr));
+    io::completion<std::size_t> got{};
+    REQUIRE(f.run(receive_into(f.drv, f.pool.try_acquire(), &got)));
+    REQUIRE(got.status.has_value());
+    CHECK_EQ(*got.status, 1514u);
+    CHECK_EQ(got.buffer.size(), 1514u);
+    CHECK(std::memcmp(got.buffer.bytes().data(), fr.data(), fr.size()) == 0);
+    CHECK(f.drv.rx_checksum_ok());                   // the first buffer's header
+    CHECK_EQ(f.dma.live, posted);                    // every buffer it used went back
+    CHECK_EQ(f.rx_pool.available(), rx_count - 16u); // none left the ring
+  }
+  CHECK_EQ(f.drv.stats().rx_merged, 2u);
+  CHECK_EQ(f.drv.stats().rx_frames, 2u);
+  CHECK_EQ(f.drv.stats().bad_used, 0u);
+  // The ring is whole: frames in one buffer each wrap it several times.
+  f.dev.rx_buffer_limit = 0;
+  f.dev.rx_flags = 0;
+  bool ok = false;
+  REQUIRE(f.run(many(f, 40, &ok)));
+  CHECK(ok);
+  f.drv.poll(); // the last transmit comes back
+  // A merged frame larger than the caller's buffer is dropped and reported, not cut short,
+  // and its buffers are posted again.
+  f.dev.rx_buffer_limit = 1000;
+  REQUIRE(f.dev.deliver(patterned(1514, 3)));
+  static std::byte small[1200];
+  io::completion<std::size_t> got{};
+  REQUIRE(f.run(receive_into(f.drv, lease::borrow(small), &got)));
+  CHECK(!got.status && got.status.error() == io::error::message_too_long);
+  CHECK_EQ(got.buffer.size(), 0u);
+  CHECK_EQ(f.drv.stats().rx_too_long, 1u);
+  CHECK_EQ(f.dma.live, posted);
+  f.drv.poll();
+  f.drv.shutdown();
+  CHECK_EQ(f.rx_pool.available() + f.pool.available(), rx_count + 64u);
+  CHECK_EQ(f.dma.live, 0);
+  CHECK_EQ(f.dma.mismatched, 0);
+}
+
+namespace {
+// The next receive finds only a packet the driver must drop: it completes with io_failure
+// (nothing left to deliver), and every buffer is back with the device.
+void receive_dropped(fixture& f, std::uint64_t bad_used, std::uint64_t rx_short = 0) {
+  io::completion<std::size_t> got{};
+  CHECK(f.run(receive_into(f.drv, f.pool.try_acquire(), &got)));
+  CHECK(!got.status && got.status.error() == io::error::io_failure);
+  CHECK_EQ(f.drv.stats().bad_used, bad_used);
+  CHECK_EQ(f.drv.stats().rx_short, rx_short);
+  CHECK_EQ(f.drv.stats().rx_frames, 0u);
+  CHECK_EQ(f.dma.live, 16);
+  CHECK_EQ(f.rx_pool.available(), rx_count - 16u);
+  CHECK_EQ(f.dma.mismatched, 0);
+}
+} // namespace
+
+TEST_CASE("virtio: a num_buffers of 0, or past the used entries, is counted and dropped") {
+  fixture f({}, 16);
+  REQUIRE(f.ok);
+  f.dev.force_num_buffers = 0; // names no buffer at all
+  REQUIRE(f.dev.deliver(frame(1)));
+  receive_dropped(f, 1);
+  f.dev.force_num_buffers = 3; // one buffer used, three claimed
+  REQUIRE(f.dev.deliver(frame(2)));
+  receive_dropped(f, 2);
+  f.dev.rx_buffer_limit = 1000; // two used, three claimed: both are dropped, and neither
+  REQUIRE(f.dev.deliver(patterned(1514, 1))); // is read as a packet of its own
+  receive_dropped(f, 3);
+  // Claimed by a packet that says it has more: the next packet goes with it, as one.
+  f.dev.rx_buffer_limit = 0;
+  REQUIRE(f.dev.deliver(frame(3)));
+  f.dev.force_num_buffers = -1;
+  REQUIRE(f.dev.deliver(frame(4)));
+  receive_dropped(f, 4);
+  // A part naming no buffer in flight: counted, and the packet dropped.
+  f.dev.force_num_buffers = 2;
+  REQUIRE(f.dev.deliver(frame(5)));
+  f.dev.inject_used(0, 0xffff, 100);
+  receive_dropped(f, 5);
+  // Frames the device describes truthfully arrive again.
+  f.dev.force_num_buffers = -1;
+  REQUIRE(f.dev.deliver(frame(6)));
+  io::completion<std::size_t> got{};
+  REQUIRE(f.run(receive_into(f.drv, f.pool.try_acquire(), &got)));
+  REQUIRE(got.status.has_value());
+  CHECK(got.buffer.bytes()[0] == std::byte{6});
+}
+
+TEST_CASE("virtio: a used index skewed past the ring counts a queue's worth at most") {
+  // The packet claims 40 buffers and the device's index says 100 entries follow: at most
+  // a queue's worth (16) is believed, so the claim is still too large and it is dropped.
+  fixture f({}, 16);
+  REQUIRE(f.ok);
+  f.dev.force_num_buffers = 40;
+  REQUIRE(f.dev.deliver(frame(1)));
+  f.dev.skew_used(0, 100);
+  io::completion<std::size_t> got{};
+  REQUIRE(f.run(receive_into(f.drv, f.pool.try_acquire(), &got)));
+  CHECK(!got.status.has_value());
+  CHECK_EQ(f.drv.stats().rx_frames, 0u);
+  CHECK(f.drv.stats().bad_used >= 1u);
+  CHECK_EQ(f.dma.live, 16);
+  CHECK_EQ(f.dma.mismatched, 0);
+}
+
+TEST_CASE("virtio: a used id inside a two-descriptor chain, not its head, is refused") {
+  virtio::net_config c;
+  c.mergeable_rx = false;
+  c.indirect_desc = false;
+  fixture f({}, 16, c);
+  REQUIRE(f.ok);
+  f.dev.hold_tx = true;
+  lease l = f.buffer();
+  l.append(60);
+  REQUIRE(f.drv.try_transmit(std::move(l)).has_value());
+  const std::size_t free_tx = f.pool.available();
+  // Every odd id is the second descriptor of some chain (frame or receive buffer).
+  for (std::uint16_t id = 1; id < 16; id += 2) {
+    f.dev.inject_used(1, id, 0);
+    f.dev.inject_used(0, id, 76);
+  }
+  f.drv.poll();
+  CHECK_EQ(f.drv.stats().bad_used, 8u);  // the transmit side; the receive side is not read
+  CHECK_EQ(f.pool.available(), free_tx); // the frame is still the device's
+  io::completion<std::size_t> got{};
+  REQUIRE(f.run(receive_into(f.drv, f.pool.try_acquire(), &got)));
+  CHECK(!got.status.has_value());
+  CHECK_EQ(f.drv.stats().bad_used, 16u);
+  CHECK_EQ(f.drv.stats().rx_frames, 0u);
+  CHECK_EQ(f.dma.live, 8 + 1); // the receive buffers and the frame in flight
+  f.dev.release_tx();
+}
+
+TEST_CASE("virtio: the rings, headers and indirect tables fit in memory_needed") {
+  // Everything past memory_needed(16) is left alone, with every transmit slot in flight.
+  std::memset(dma_memory, 0xab, sizeof dma_memory);
+  {
+    fixture f({}, 16);
+    REQUIRE(f.ok);
+    f.dev.hold_tx = true;
+    for (int i = 0; i < 16; ++i) {
+      lease l = f.buffer();
+      l.append(60);
+      REQUIRE(f.drv.try_transmit(std::move(l)).has_value());
+    }
+    f.dev.release_tx();
+    CHECK_EQ(f.dev.sent.size(), 16u);
+    CHECK_EQ(f.dev.indirect_sent, 16u);
+  }
+  bool untouched = true;
+  for (std::size_t i = driver::memory_needed(16); i < sizeof dma_memory; ++i)
+    untouched = untouched && dma_memory[i] == std::byte{0xab};
+  CHECK(untouched);
+}
+
+TEST_CASE("virtio: a mergeable part longer than its buffer drops the packet, never overreads") {
+  fixture f({}, 16);
+  REQUIRE(f.ok);
+  f.dev.force_num_buffers = 2;
+  REQUIRE(f.dev.deliver(frame(1)));
+  // The second part names a posted buffer (slot 5) with more bytes than it holds. The
+  // device then has slot 5 twice in its ring, so this fixture delivers nothing more.
+  f.dev.inject_used(0, 5, 5000);
+  receive_dropped(f, 0, 1);
+  // A first buffer shorter than the header, or longer than the buffer, likewise.
+  f.dev.inject_used(0, 6, 11);
+  receive_dropped(f, 0, 2);
+  f.dev.inject_used(0, 7, 2049);
+  receive_dropped(f, 0, 3);
 }
 
 namespace {
@@ -669,6 +973,47 @@ TEST_CASE("virtio: the simulated device catches a driver that breaks the device 
   avail[1] = 1; // moved back
   (void)e.deliver(frame64);
   CHECK(flagged(e, "moved back"));
+
+  // With VIRTIO_F_INDIRECT_DESC: tables are followed, and their rules checked (2.7.5.3.1).
+  sim_net_device g;
+  alignas(16) static desc gtable[8];
+  alignas(16) static desc itable[2];
+  alignas(4) static std::uint16_t gavail[2 + 8 + 1], gused[2 + 4 * 8 + 1];
+  REQUIRE(g.setup_queue(0, 8, host_dma::address_of(gtable), host_dma::address_of(gavail),
+                        host_dma::address_of(gused), no_vector));
+  g.enable_queue(0);
+  g.set_status(status::acknowledge);
+  g.set_status(status::acknowledge | status::driver);
+  g.set_driver_features(feature::version_1 | feature::indirect_desc);
+  g.set_status(status::acknowledge | status::driver | status::features_ok);
+  g.set_status(status::acknowledge | status::driver | status::features_ok | status::driver_ok);
+  std::memset(buf, 0, sizeof buf);
+  std::byte frame16[16];
+  std::memset(frame16, 0x5a, sizeof frame16);
+  itable[0] = {host_dma::address_of(buf).value, 12, desc_write | desc_next, 1};
+  itable[1] = {host_dma::address_of(buf + 12).value, 100, desc_write, 0};
+  gtable[0] = {host_dma::address_of(itable).value, 32, desc_indirect, 0};
+  gavail[2] = 0;
+  gavail[1] = 1;
+  CHECK(g.deliver(frame16)); // through the table: header, then the frame
+  CHECK(buf[12] == std::byte{0x5a} && buf[27] == std::byte{0x5a} && buf[28] == std::byte{0});
+  CHECK(g.violations.empty());
+  gtable[1] = {host_dma::address_of(itable).value, 24, desc_indirect, 0};
+  gavail[3] = 1;
+  gavail[1] = 2;
+  CHECK(!g.deliver(frame16));
+  CHECK(flagged(g, "multiple of 16"));
+  gtable[2] = {host_dma::address_of(itable).value, 32, desc_indirect | desc_next, 3};
+  gavail[4] = 2;
+  gavail[1] = 3;
+  CHECK(!g.deliver(frame16));
+  CHECK(flagged(g, "with NEXT"));
+  itable[1].flags = desc_write | desc_indirect;
+  gtable[3] = {host_dma::address_of(itable).value, 32, desc_indirect, 0};
+  gavail[5] = 3;
+  gavail[1] = 4;
+  CHECK(!g.deliver(frame16));
+  CHECK(flagged(g, "nested"));
 }
 
 namespace {
@@ -935,12 +1280,12 @@ TEST_CASE("virtio: the PCI transport takes the first usable structures and maps 
 // --- several queue pairs (VIRTIO_NET_F_MQ, decision 0037) ----------------------------------
 namespace {
 using driver4 = virtio::net_device<sim_net_device, host_dma, 4>;
-alignas(64) std::byte mq_memory[driver4::memory_needed(64)];
+alignas(64) std::byte mq_memory[driver4::memory_needed(32)];
 
 struct mq_fixture {
   explicit mq_fixture(sim_net_device::options o) : dev(o) {
     virtio::net_config c;
-    c.queue_size = 64;
+    c.queue_size = 32; // 32 receive buffers per pair (MRG_RXBUF)
     auto r = drv.init(dev, dma, mq_memory, pools[0], c);
     ok = r.has_value();
     error = r ? virtio::init_error{} : r.error();
@@ -1186,7 +1531,9 @@ TEST_CASE("virtio: one pair costs no control queue") {
     std::span<std::byte> mem; // the ring memory's mapping (decision 0039)
     vtr::dma_addr mem_dma;
     one::net_queue q[1];
-    std::uint16_t a, b;
+    std::uint16_t rx_slots, tx_slots;
+    std::uint8_t rx_shift, tx_shift;
+    std::uint16_t pairs;
     std::uint64_t f;
     io::mac_address m;
     bool r, l;

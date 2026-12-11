@@ -31,9 +31,12 @@ Every lease posted to the device stays owned by the driver until the used ring r
 or until `shutdown()` (also the destructor) resets the device and then releases it. The reset
 wait is bounded: a device that never finishes resetting fails `init` with `reset_timeout`,
 and at shutdown it is fatal (a panic), since its buffers may still be written. Receive
-swaps the caller's empty lease into the ring for the filled one; a caller buffer too small
-to post gets a copy, and a frame that does not fit it completes with `message_too_long`
-(counted in `rx_too_long`), never truncated. Transmit takes ownership;
+swaps the caller's empty lease into the ring for the filled one, whose active region is
+the Ethernet frame (with mergeable receive buffers it starts 12 bytes in, after the
+header the device wrote); a caller buffer too small to post (`rx_buffer_bytes()`) gets a
+copy, and a frame that does not fit it completes with `message_too_long` (counted in
+`rx_too_long`), never truncated. A packet spread over several mergeable buffers is copied
+into the caller's lease, and each buffer it used is posted again. Transmit takes ownership;
 a full ring fails with `no_buffer_space`. Used entries naming slots that are not in flight
 are ignored and counted (`bad_used`).
 
@@ -53,6 +56,26 @@ Negotiated when the device offers them, each with the software path kept:
 - `VIRTIO_NET_F_GUEST_CSUM`: a frame marked DATA_VALID or NEEDS_CSUM is reported through
   `rx_checksum_ok()`; `net::receive_loop` passes it to `stack::input`, which skips the TCP
   or UDP check for that frame (never for a reassembled datagram) and still checks IPv4.
+- `VIRTIO_NET_F_MRG_RXBUF` (`net_config::mergeable_rx`): a receive buffer is one
+  descriptor (the device writes the 12-byte header at its start, then the frame), so a
+  queue of n descriptors holds n receive buffers instead of n / 2, each of at least 1526
+  bytes (`rx_buffer_bytes()`; 1514 without). The header's `num_buffers` says how many
+  buffers the packet used: more than one is gathered by copying into the caller's lease
+  (`rx_merged`; `rx_too_long` if it does not fit), and every buffer goes back to the
+  ring. A `num_buffers` of 0, or larger than the used entries the device has returned
+  (it must return them together, 5.1.6.4.2), is a device error: counted in `bad_used`,
+  the packet and every entry it claims are dropped and reposted, and nothing past what
+  the device returned is read. Frames still never exceed 1514 bytes (no GUEST_TSO), so
+  QEMU puts each in one buffer.
+- `VIRTIO_F_INDIRECT_DESC` (`net_config::indirect_desc`): a transmit chain (header and
+  frame) is a two-entry indirect table in the driver's DMA area (48 bytes per slot,
+  table then header, counted in `memory_needed`), so it takes one ring slot and a queue
+  of n descriptors has n frames in flight instead of n / 2. Receive chains do not use
+  it: with MRG_RXBUF they are one descriptor already, and without it (a device that does
+  not offer it, or `mergeable_rx = false`) they stay two direct descriptors, so the
+  device reads no table per received frame and the receive side keeps one layout per
+  feature. Composition pools grow with the ring: the UEFI image posts 256 receive
+  buffers from a pool of 384.
 - `VIRTIO_NET_F_STATUS`: `link_up()`, and `link_changed()` to call on the config-change
   interrupt (`net_config::config_vector`). The UEFI web app forwards it to DHCP (lease
   confirmed by INIT-REBOOT on return) and mDNS (probe and announce again).
@@ -116,19 +139,33 @@ awaiters and take no frames.
   `shutdown()` the driver panics, since the device may still write its buffers.
 
 ## Not supported
-Legacy/transitional interface, packed virtqueues, mergeable receive buffers, indirect
-descriptors, segmentation offloads (TSO/GSO), RSS and hash reports (steering is the
+Legacy/transitional interface, packed virtqueues, indirect descriptors for receive
+chains (above), segmentation offloads (TSO/GSO), RSS and hash reports (steering is the
 host's: a multiqueue tap keeps each flow on the queue the guest sent it from),
 virtio-blk (phase 12).
 
-Measured 2026-12-08 (`tools/perf/ab.py`, uefi composition under KVM, QEMU's TAP backend,
-which caps the transmit queue at 256): a frame takes two descriptors, so a 256-entry
-queue holds 128 frames per direction. Halving that to 64 left 64 MiB chargen and discard
-within 1% (413.8 and 338.0 MB/s against 416.3 and 339.8) and HTTP within noise, so the
-bulk transfers are not limited by ring capacity, and neither indirect descriptors nor a
-header in the frame buffer (both double it) would pay. Mergeable receive buffers only
-matter for frames larger than one 2048-byte buffer, which needs segmentation offload
-first.
+Ring capacity, measured 2026-12-11 (`tools/perf/ab.py run NAME --only uefi --repeat 3`,
+best of 3 x 10 s, the uefi composition under KVM with QEMU's TAP backend, Intel Core
+i7-4810MQ, 1-minute load 2.9 to 3.7 from other sessions; the off runs set both
+`net_config` flags false in `examples/web-app/uefi.cpp` for the run only):
+
+| Measure | both off (128 + 128 frames) | MRG_RXBUF only | INDIRECT_DESC only | both on (256 + 256) |
+|---|---|---|---|---|
+| wrk 1 connection, req/s | 26067 | 24215 | 24954 | 24912 |
+| wrk 8 connections, req/s | 128701 | 124212 | 115516 | 128189 |
+| wrk 24 connections, req/s | 173255 | 171816 | 161366 | 174058 |
+| chargen 64 MiB, MB/s | 372.6 | 370.1 | 364.7 | 373.3 |
+| discard 64 MiB, MB/s | 339.9 | 338.7 | 336.7 | 337.6 |
+
+Every difference is within run-to-run noise (an earlier single run of "both on" at load
+8 gave 3434 and 11364 req/s for wrk 1 and 8; repeated at load 3 it is the column
+above). As on 2026-12-08, when halving the rings to 64 frames left chargen and discard
+within 1%, the bulk transfers are not limited by ring capacity on this host: QEMU's TAP
+backend and the stack's windows are. Both features stay on by default because they
+cost nothing measurable here, double what a burst can queue before frames are dropped
+(256 receive buffers instead of 128) or `try_transmit` refuses (256 frames in flight),
+and are what segmentation offload builds on (a GSO frame needs more than one 2048-byte
+buffer, and its header-plus-frame chain one ring slot).
 
 ## Verification
 `tests/virtio_test.cpp` against a simulated device model (`tests/sim_device.hpp`):
@@ -136,7 +173,13 @@ initialization and negotiation failures, the packet contract, ring wraparound wi
 out-of-order completion, hostile used ids, backpressure, small receive buffers, shutdown;
 event-index interrupt and notification counts against the flag scheme; transmit checksum
 completion (the model computes it as a device would) and the receive verdict per frame;
-link state with and without STATUS; several pairs: negotiation, the control command
+link state with and without STATUS; mergeable buffers and indirect tables: the ring's
+capacity with each on and off (and the packet contract with both off), a frame spread
+over two and three buffers (the model's `rx_buffer_limit`), headers stripped, a forged
+`num_buffers` (0, past the returned entries, a part naming no buffer or longer than
+its buffer, a used index skewed past the ring), non-head ids refused, every buffer back
+in its pool, the indirect tables within `memory_needed`, and the model's own checks
+(nested tables, NEXT beside INDIRECT, a table length not a multiple of 16); several pairs: negotiation, the control command
 (taken, refused, never answered), per-pair vectors, per-pair receive and transmit,
 a pair started late (the model, like QEMU, waits for the notification), shutdown into
 every pair's pool, and the packet contract on one pair of four. `netstack_ipv4_test` covers the stack side of both
@@ -156,3 +199,25 @@ machine is shared). Reproduce with `tools/bench/collect.py virtio_bench`.
 | receive a 1514-byte frame | 192 |
 | transmit a 64-byte frame and reclaim, event index | 85.6 |
 | transmit a 64-byte frame and reclaim, no event index | 84.6 |
+
+2026-12-11, the same machine and compiler, fastest of 5 runs under the machine lock
+(`tools/bench/collect.py --max-load 1.5`, 1-minute load 1.0 to 1.4). The machine ran
+the parent commit's benchmark about 2.5 times slower than on 2026-12-07, so the columns
+compare only with each other: the parent commit (two-descriptor chains), then this one
+with MRG_RXBUF and INDIRECT_DESC (the defaults) and with both off.
+
+| Benchmark | parent, ns/op | both on, ns/op | both off, ns/op |
+|---|---|---|---|
+| receive a 64-byte frame | 313.0 | 387.2 | |
+| receive a 1514-byte frame | 378.4 | 448.1 | 397.5 |
+| transmit a 64-byte frame and reclaim, event index | 223.2 | 246.2 | 226.8 |
+| transmit a 64-byte frame and reclaim, no event index | 223.2 | 246.0 | |
+
+The benchmark includes the device model's work, which grew (it checks and follows
+indirect tables, and walks each receive chain three times). A probe holding the
+buffer count equal (`queue_size` 128 with MRG_RXBUF against 256 without, 128 buffers
+each) put the receive difference at 7 ns of 47 for 1514-byte frames and 14 of 34 for
+64-byte ones (410.0 against 403.3, 365.2 against 351.4 ns): the rest is the larger
+working set of 256 buffers cycling through the cache, which a real device's DMA does
+not pay the same way. Transmit through an indirect table costs about 20 ns here (a
+32-byte table copy and the model's table walk).
