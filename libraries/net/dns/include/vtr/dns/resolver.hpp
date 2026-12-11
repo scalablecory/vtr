@@ -3,7 +3,8 @@
 // a source of datagram sockets and a timer service. Each query takes a fresh socket (an
 // ephemeral port the source draws at random: the socket source contract checks it) and a
 // random ID, and an answer must come from the server's address and port and repeat the
-// question (RFC 5452 4, 9.1 and 10).
+// question (RFC 5452 4, 9.1 and 10). Given a source of TCP connections too, it asks again
+// over TCP when an answer comes back truncated (RFC 7766 5).
 #pragma once
 
 #include <algorithm>
@@ -12,6 +13,7 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vtr/allocators/single_instance.hpp>
 #include <vtr/coro/task.hpp>
@@ -19,6 +21,7 @@
 #include <vtr/io/address.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/error.hpp>
+#include <vtr/io/stream_util.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
@@ -203,6 +206,22 @@ concept socket_source = requires(S& s) {
   { s.open() } -> std::same_as<io::result<typename S::socket_type>>;
 } && io::datagram_socket<typename S::socket_type>;
 
+// A source of TCP connections (RFC 7766), for an answer that came back truncated over UDP:
+// `connect(server, token)` is awaitable and gives io::result<stream_type>, a byte stream to
+// `server` (the native stack's `net::tcp_stream_source`, io_uring's
+// `uring::tcp_stream_source`; the stream source contract checks both).
+template <class S>
+concept stream_source =
+    requires(S& s, typename S::endpoint_type e, io::cancel_token t) {
+      typename S::stream_type;
+      requires io::endpoint<typename S::endpoint_type>;
+      s.connect(e, t);
+    } && io::byte_stream<typename S::stream_type>;
+
+// No TCP: a truncated answer counts as a server failure and the next server is asked. The
+// default, so a resolver without TCP has none of its code or fields.
+struct no_streams {};
+
 struct config {
   // Keys the generator of query IDs (RFC 5452 9.2: unpredictable). From the platform
   // entropy source; no default, so a composition that forgets it does not compile.
@@ -218,13 +237,22 @@ struct resolver_stats {
                 server_failures = 0, truncated = 0, ignored = 0, no_socket = 0, no_buffer = 0,
                 evictions = 0, timer_failures = 0, referrals = 0;
 };
+// A resolver with TCP (`resolver::tcp_stats`): queries sent over TCP after a truncated
+// answer (RFC 7766), and those that failed (refused, reset, timed out, closed early, a
+// length under a header or past the buffer, an answer that does not match the query).
+struct resolver_tcp_stats {
+  std::uint64_t queries = 0, failures = 0, timeouts = 0, too_long = 0;
+};
 
 // `Slots`: cached answers (name and type); 0 keeps none. `Frames`: where the resolver's
-// coroutine frames come from (decision 0040).
+// coroutine frames come from (decision 0040). `Streams`: a stream_source for the TCP
+// retry of a truncated answer (RFC 7766 5), or no_streams.
 template <socket_source Sockets, io::timer_service Timers, std::size_t Slots = 8,
-          class Frames = vtr::alloc::default_pool>
+          class Frames = vtr::alloc::default_pool, class Streams = no_streams>
 class resolver {
   static_assert(vtr::frame_allocator_source<Frames>);
+  static constexpr bool has_tcp = !std::is_same_v<Streams, no_streams>;
+  static_assert(!has_tcp || stream_source<Streams>);
 
 public:
   using socket_type = typename Sockets::socket_type;
@@ -233,10 +261,25 @@ public:
 
   resolver(Sockets& s, Timers& t, buffer_pool& pool, const config& c,
            Frames& frames = vtr::default_frames) noexcept
+    requires(!has_tcp)
       : sockets_(&s), timers_(&t), pool_(&pool), cfg_(c), rng_(c.seed), frames_(frames) {}
+  // With TCP: `streams` connects to the servers at the endpoints set_servers gives (its
+  // endpoint_type is the sockets'). The pool's leases bound the answer taken over TCP.
+  resolver(Sockets& s, Streams& streams, Timers& t, buffer_pool& pool, const config& c,
+           Frames& frames = vtr::default_frames) noexcept
+    requires has_tcp
+      : sockets_(&s), timers_(&t), pool_(&pool), cfg_(c), rng_(c.seed), frames_(frames),
+        streams_(&streams) {
+    static_assert(std::is_same_v<typename Streams::endpoint_type, endpoint>);
+  }
 
   [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept { return frames_.get(); }
   [[nodiscard]] const resolver_stats& stats() const noexcept { return stats_; }
+  [[nodiscard]] const resolver_tcp_stats& tcp_stats() const noexcept
+    requires has_tcp
+  {
+    return tcp_stats_;
+  }
 
   // The recursive servers, asked in order (more than max_servers are dropped). Port 0
   // means 53. Clears the cache: answers from other servers may differ.
@@ -362,32 +405,134 @@ private:
         ++stats_.ignored;
         continue;
       }
-      if (r->truncated) { // no TCP fallback: another server may answer in full
+      if (r->truncated) {
         ++stats_.truncated;
-        a.kind = outcome::failure;
+        if constexpr (has_tcp) { // the same question over TCP (RFC 7766 5, RFC 1123 6.1.3.2)
+          a = co_await ask_tcp(server, q, type, wait, stop);
+          co_return a;
+        }
+        a.kind = outcome::failure; // without TCP: another server may answer in full
         co_return a;
       }
-      if (r->code != rcode::no_error && r->code != rcode::name_error) {
-        ++stats_.server_failures;
-        a.kind = outcome::failure;
-        co_return a;
-      }
-      // No addresses and no SOA, with NS records (a referral) or from a server that does not
-      // recurse (RA clear: a lame or authoritative-only server): no answer to cache, and the
-      // next server may have one (RFC 2308 2.2, RFC 1034 5.3.3).
-      if (r->code == rcode::no_error && r->count == 0 && !r->negative_ttl &&
-          (r->referral || !r->recursion_available)) {
-        ++stats_.referrals;
-        a.kind = outcome::failure;
-        co_return a;
-      }
-      ++stats_.answers;
-      a.kind = outcome::answer;
-      a.answer = make_result(*r, type, sent);
-      co_return a;
+      co_return judge(*r, type, sent);
     }
     ++stats_.timeouts;
     co_return a;
+  }
+
+  // What a response (not truncated) makes of the attempt.
+  attempt judge(const response& r, std::uint16_t type, time::instant sent) noexcept {
+    attempt a;
+    a.kind = outcome::failure;
+    if (r.code != rcode::no_error && r.code != rcode::name_error) {
+      ++stats_.server_failures;
+      return a;
+    }
+    // No addresses and no SOA, with NS records (a referral) or from a server that does not
+    // recurse (RA clear: a lame or authoritative-only server): no answer to cache, and the
+    // next server may have one (RFC 2308 2.2, RFC 1034 5.3.3).
+    if (r.code == rcode::no_error && r.count == 0 && !r.negative_ttl &&
+        (r.referral || !r.recursion_available)) {
+      ++stats_.referrals;
+      return a;
+    }
+    ++stats_.answers;
+    a.kind = outcome::answer;
+    a.answer = make_result(r, type, sent);
+    return a;
+  }
+
+  // The query again over TCP, after a truncated answer (RFC 7766): one connection to the
+  // server for this one question, each message behind its two-byte length (RFC 1035
+  // 4.2.2), closed after the answer. Bounded by `wait` from the connect to the answer's
+  // last byte, and by the pool's lease: a longer answer, a length shorter than a header,
+  // a refused, reset or early-closed connection, a truncated or mismatched answer all
+  // fail the attempt (the next server is asked).
+  vtr::task<attempt> ask_tcp(endpoint server, const name& q, std::uint16_t type,
+                             time::duration wait, io::cancel_token stop)
+    requires has_tcp
+  {
+    attempt a;
+    a.kind = outcome::failure;
+    ++tcp_stats_.queries;
+    io::linked_cancel_source src(stop);
+    typename Timers::deadline dl(*timers_, src.source(), timers_->now() + wait);
+    if (!dl.active()) {
+      ++stats_.timer_failures;
+      a.kind = outcome::no_resources;
+      co_return a;
+    }
+    vtr::lease l = pool_->try_acquire();
+    if (l.empty()) {
+      ++stats_.no_buffer;
+      a.kind = outcome::no_resources;
+      co_return a;
+    }
+    const auto id = static_cast<std::uint16_t>(rng_.next32());
+    const std::size_t n = l.tailroom() > 2 ? build_query(l.spare().subspan(2), id, q, type) : 0;
+    if (n == 0) {
+      ++tcp_stats_.failures;
+      co_return a;
+    }
+    store_be16(l.spare().data(), static_cast<std::uint16_t>(n));
+    l.commit(static_cast<std::uint32_t>(n + 2));
+    const time::instant sent = timers_->now();
+    auto conn = co_await streams_->connect(server, src.token());
+    if (!conn) {
+      a.kind = tcp_failed(src, stop);
+      co_return a;
+    }
+    auto&& f = coroutine_frame_allocator();
+    auto w = co_await io::write_all(std::allocator_arg, f, *conn, std::move(l), src.token(),
+                                    io::write_option::flush);
+    if (!w.status) {
+      a.kind = tcp_failed(src, stop);
+      co_return a;
+    }
+    // The answer: its length, then that many bytes, into the same lease.
+    l = std::move(w.buffer);
+    l.clear();
+    std::size_t want = 2;
+    bool have_length = false;
+    while (l.size() < want) {
+      auto c = co_await conn->read(std::move(l), src.token());
+      l = std::move(c.buffer);
+      if (!c.status || *c.status == 0) { // an error, a timeout, or the end of the stream
+        a.kind = tcp_failed(src, stop);
+        co_return a;
+      }
+      if (!have_length && l.size() >= 2) {
+        have_length = true;
+        const std::size_t len = load_be16(l.bytes().data());
+        if (len < 12) { // shorter than a header: not a DNS message
+          a.kind = tcp_failed(src, stop);
+          co_return a;
+        }
+        if (len + 2 > l.capacity()) { // past what this lease can hold
+          ++tcp_stats_.too_long;
+          a.kind = tcp_failed(src, stop);
+          co_return a;
+        }
+        want = len + 2;
+      }
+    }
+    auto r = parse_response(l.bytes().subspan(2, want - 2), id, q, type);
+    if (!r || r->truncated) { // not the answer to this query, or truncated over TCP too
+      ++tcp_stats_.failures;
+      co_return a;
+    }
+    co_return judge(*r, type, sent);
+  }
+
+  // A failed TCP exchange: a timeout when the deadline ended it (`src` canceled while
+  // `stop` was not), else a failure of this server.
+  outcome tcp_failed(io::linked_cancel_source& src, io::cancel_token stop) noexcept {
+    ++tcp_stats_.failures;
+    if (src.token().requested() && !stop.requested()) {
+      ++tcp_stats_.timeouts;
+      return outcome::timeout;
+    }
+    return outcome::failure;
   }
 
   result make_result(const response& r, std::uint16_t type, time::instant sent) const noexcept {
@@ -467,6 +612,11 @@ private:
   std::size_t server_count_ = 0;
   std::array<entry, Slots> cache_{};
   resolver_stats stats_{};
+  struct no_tcp {};
+  struct no_tcp_stats {};
+  [[no_unique_address]] std::conditional_t<has_tcp, Streams*, no_tcp> streams_{};
+  [[no_unique_address]] std::conditional_t<has_tcp, resolver_tcp_stats, no_tcp_stats>
+      tcp_stats_{};
 };
 
 // An endpoint and when the answer that gave its address ends.

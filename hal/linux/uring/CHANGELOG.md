@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `tcp_stream_source`: kernel TCP connections for a DNS resolver's TCP retry
+  (`dns::stream_source`, RFC 7766); it passes the stream source contract (`uring_test`
+  "stream source contract: ...").
 - `udp_socket_source`: fresh kernel UDP sockets on random ephemeral ports, a DNS resolver's
   `socket_source` (review P9R-8); it passes the socket source contract
   (`vtr/io/testing/socket_source_contract.hpp`) in `uring_test`.

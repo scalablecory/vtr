@@ -13,7 +13,10 @@
 #include <string>
 #include <vector>
 #include <vtr/dns/resolver.hpp>
+#include <vtr/io/stream_util.hpp>
 #include <vtr/io/testing/socket_source_contract.hpp>
+#include <vtr/io/testing/stream_source_contract.hpp>
+#include <vtr/io/timer.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -52,6 +55,24 @@ struct server_script {
   bool referral = false; // an NS record for the zone in the authority section
   // Forgeries sent before the real answer: another ID, another question, another port.
   bool forge_id = false, forge_question = false, forge_port = false;
+  // Over TCP (a lab with TCP): how the server on port 53 behaves. `refuse`: no listener
+  // (the stack answers the SYN with a reset).
+  enum class tcp_mode : std::uint8_t {
+    answer,     // the answer, untruncated, behind its length
+    refuse,     // nobody listens
+    reset,      // the query left unread and the connection closed: a reset
+    stall,      // the query read, nothing sent back
+    short_len,  // a length of 5, shorter than any DNS header, and nothing after it
+    oversize,   // a length of 4000, past the client's 2048-byte lease, and data after it
+    early_end,  // a length of 100, 10 bytes, then the end of the stream
+    truncated,  // the answer with TC set over TCP too
+    other_id,   // an answer with another ID
+    split,      // the answer one byte per write, the length's two bytes apart
+  };
+  tcp_mode tcp = tcp_mode::answer;
+  unsigned tcp_queries = 0;
+  bool tcp_framed = true;      // each query's length named exactly its bytes
+  bool tcp_peer_ended = false; // the client closed the connection (FIN or reset)
   unsigned queries = 0;
   struct seen {
     std::uint16_t id = 0, flags = 0, port = 0;
@@ -143,6 +164,100 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop, bool
   *done = true;
 }
 
+// The server over TCP, by `sc.tcp`.
+task<void> write_bytes(net::tcp_stream& s, fixed_buffer_pool<8192, 4>& pool,
+                       std::span<const std::byte> m) {
+  auto l = pool.try_acquire();
+  std::memcpy(l.append(static_cast<std::uint32_t>(m.size())).data(), m.data(), m.size());
+  (void)co_await io::write_all(s, std::move(l), {}, io::write_option::flush);
+}
+// Reads until the client ends the connection (its FIN or reset).
+task<void> wait_for_end(net::tcp_stream& s, fixed_buffer_pool<8192, 4>& pool,
+                        server_script& sc, io::cancel_token stop) {
+  for (;;) {
+    auto c = co_await s.read(pool.try_acquire(), stop);
+    if (!c.status || *c.status == 0) {
+      sc.tcp_peer_ended = !stop.requested();
+      co_return;
+    }
+  }
+}
+task<void> serve_tcp(net::tcp_stream& s, server_script& sc, exec::executor& ex,
+                     io::cancel_token stop) {
+  using mode = server_script::tcp_mode;
+  fixed_buffer_pool<8192, 4> pool;
+  if (sc.tcp == mode::reset) {
+    // Let the query arrive, then close with it unread: the stack sends a reset.
+    (void)co_await io::pause_until(ex, ex.now() + milliseconds(20), stop);
+    ++sc.tcp_queries;
+    s.close();
+    co_return;
+  }
+  auto l = pool.try_acquire();
+  while (l.size() < 2 || l.size() < 2u + load_be16(l.bytes().data())) {
+    auto c = co_await s.read(std::move(l), stop);
+    l = std::move(c.buffer);
+    if (!c.status || *c.status == 0)
+      co_return;
+  }
+  const std::size_t len = load_be16(l.bytes().data());
+  sc.tcp_framed &= l.size() == len + 2;
+  dns::reader r(l.bytes().subspan(2, len));
+  auto h = r.read_header();
+  dns::reader::question q;
+  if (!h || !r.read_question(q))
+    co_return;
+  ++sc.tcp_queries;
+  server_script full = sc;
+  full.truncated = sc.tcp == mode::truncated;
+  const auto msg = answer_message(full, sc.tcp == mode::other_id ? h->id ^ 1 : h->id, q, false);
+  std::vector<std::byte> out(2);
+  store_be16(out.data(), static_cast<std::uint16_t>(msg.size()));
+  out.insert(out.end(), msg.begin(), msg.end());
+  switch (sc.tcp) {
+  case mode::stall:
+    break;
+  case mode::short_len: // the length alone: a client that waited for its bytes would stall
+    out.assign(2, std::byte{0});
+    store_be16(out.data(), 5);
+    co_await write_bytes(s, pool, out);
+    break;
+  case mode::oversize:
+    out.assign(3000, std::byte{0});
+    store_be16(out.data(), 4000);
+    co_await write_bytes(s, pool, out);
+    break;
+  case mode::early_end:
+    out.assign(12, std::byte{0});
+    store_be16(out.data(), 100);
+    co_await write_bytes(s, pool, out);
+    (void)s.shutdown_write();
+    break;
+  case mode::split:
+    for (std::size_t i = 0; i < out.size(); ++i) {
+      co_await write_bytes(s, pool, std::span(out).subspan(i, 1));
+      (void)co_await io::pause_until(ex, ex.now() + milliseconds(1), stop);
+    }
+    break;
+  default:
+    co_await write_bytes(s, pool, out);
+    break;
+  }
+  co_await wait_for_end(s, pool, sc, stop);
+}
+task<void> tcp_server(net::stack& st, server_script& sc, exec::executor& ex,
+                      io::cancel_token stop, bool* done) {
+  auto l = st.tcp_listen(dns::server_port);
+  VTR_ASSERT(l.has_value());
+  while (!stop.requested()) {
+    auto s = co_await l->accept(stop);
+    if (!s)
+      break;
+    co_await serve_tcp(*s, sc, ex, stop);
+  }
+  *done = true;
+}
+
 // --- the setup ---------------------------------------------------------------------------------
 constexpr net::stack_limits v6_limits = [] {
   net::stack_limits l;
@@ -152,11 +267,17 @@ constexpr net::stack_limits v6_limits = [] {
 }();
 
 // `V6`: the client asks over a dual-stack `udp6_socket`, the IPv4 servers at their mapped
-// addresses (::ffff:10.0.0.1).
-template <std::size_t Slots = 8, bool V6 = false>
+// addresses (::ffff:10.0.0.1). `Tcp`: the resolver has a stream source and asks again over
+// TCP after a truncated answer; the servers listen on TCP port 53 too (make() starts them,
+// by their scripts' `tcp`).
+template <std::size_t Slots = 8, bool V6 = false, bool Tcp = false>
 struct lab {
   using source_type = std::conditional_t<V6, net::udp6_socket_source, net::udp_socket_source>;
-  using resolver_type = dns::resolver<source_type, exec::executor, Slots>;
+  using streams_type = std::conditional_t<
+      Tcp, std::conditional_t<V6, net::tcp6_stream_source, net::tcp_stream_source>,
+      dns::no_streams>;
+  using resolver_type =
+      dns::resolver<source_type, exec::executor, Slots, vtr::alloc::default_pool, streams_type>;
   using endpoint = typename resolver_type::endpoint;
   explicit lab(unsigned servers = 1) {
     n.add_host(1); // the servers, 10.0.0.1 and 10.0.0.3
@@ -164,23 +285,33 @@ struct lab {
     if (servers > 1)
       n.add_host(3);
     sockets.s = &n.hosts[1]->net;
-    for (unsigned i = 0; i < servers; ++i) {
-      net::stack& st = n.hosts[i == 0 ? 0 : 2]->net;
-      n.ex.spawn(server(st, scripts[i], stop.token(), &done[i]));
-    }
+    if constexpr (Tcp)
+      streams.s = &n.hosts[1]->net;
+    for (unsigned i = 0; i < servers; ++i)
+      n.ex.spawn(server(server_stack(i), scripts[i], stop.token(), &done[i]));
     server_count = servers;
   }
   ~lab() {
     stop.request_cancel();
-    n.run_until([&] { return done[0] && (server_count < 2 || done[1]); }, seconds(5));
+    n.run_until(
+        [&] {
+          for (unsigned i = 0; i < server_count; ++i)
+            if (!done[i] || (tcp_started[i] && !tcp_done[i]))
+              return false;
+          return true;
+        },
+        seconds(5));
   }
+  net::stack& server_stack(unsigned i) { return n.hosts[i == 0 ? 0 : 2]->net; }
   net::testing::basic_sim_network<256, V6 ? v6_limits : net::stack_limits{}> n;
   server_script scripts[2];
   bool done[2] = {false, false};
+  bool tcp_started[2] = {false, false}, tcp_done[2] = {false, false};
   unsigned server_count = 1;
   io::cancel_source stop;
   fixed_buffer_pool<2048, 8> pool;
   source_type sockets{nullptr}; // the client's stack, set once it exists
+  [[no_unique_address]] streams_type streams{};
   dns::config cfg{.seed = {0x646e, 0x7331}};
 
   task<void> lookup(resolver_type& r, const char* name, std::uint16_t type, dns::result* out,
@@ -197,7 +328,18 @@ struct lab {
     return out;
   }
   resolver_type make() {
-    resolver_type r(sockets, n.ex, pool, cfg);
+    resolver_type r = [&] {
+      if constexpr (Tcp) {
+        for (unsigned i = 0; i < server_count; ++i)
+          if (!tcp_started[i] && scripts[i].tcp != server_script::tcp_mode::refuse) {
+            tcp_started[i] = true;
+            n.ex.spawn(tcp_server(server_stack(i), scripts[i], n.ex, stop.token(), &tcp_done[i]));
+          }
+        return resolver_type(sockets, streams, n.ex, pool, cfg);
+      } else {
+        return resolver_type(sockets, n.ex, pool, cfg);
+      }
+    }();
     std::vector<endpoint> eps{at(addr(1), 0)};
     if (server_count > 1)
       eps.push_back(at(addr(3), 53));
@@ -458,7 +600,7 @@ TEST_CASE("dns: a negative answer is cached for at most max_negative_ttl") {
 
 // --- failures, retries and server order --------------------------------------------------------
 
-TEST_CASE("dns: SERVFAIL, REFUSED or a truncated answer moves to the next server") {
+TEST_CASE("dns: SERVFAIL, REFUSED or a truncated answer (without TCP) moves to the next server") {
   for (int variant = 0; variant < 3; ++variant) {
     lab t(2);
     if (variant == 0)
@@ -476,6 +618,126 @@ TEST_CASE("dns: SERVFAIL, REFUSED or a truncated answer moves to the next server
     CHECK_EQ(t.scripts[0].queries, 1u);
     CHECK_EQ(t.scripts[1].queries, 1u);
   }
+}
+
+// --- TCP after a truncated answer (RFC 7766) ---------------------------------------------------
+
+namespace {
+using tcp_lab = lab<8, false, true>;
+using mode = server_script::tcp_mode;
+task<void> tcp_lookup(tcp_lab::resolver_type& r, io::cancel_token stop, dns::result* out,
+                      bool* finished) {
+  *out = co_await r.resolve("www.example", dns::type_a, stop);
+  *finished = true;
+}
+} // namespace
+
+TEST_CASE("dns: a truncated answer is asked again over TCP, framed by its length, and the "
+          "connection closed after it (RFC 7766)") {
+  for (const mode m : {mode::answer, mode::split}) {
+    tcp_lab t;
+    t.scripts[0].truncated = true;
+    t.scripts[0].tcp = m;
+    t.scripts[0].answers = {{"www.example", dns::type_a, 60, v4(web)},
+                            {"www.example", dns::type_a, 60, v4(web2)}};
+    auto r = t.make();
+    const instant before = t.n.w.now();
+    auto a = t.resolve(r, "www.example");
+    REQUIRE(a.code == dns::status::ok);
+    REQUIRE(a.count == 2u);
+    CHECK(a.v4(0) == web);
+    CHECK(a.v4(1) == web2);
+    // The TTL counts from the TCP query, sent after the UDP one.
+    CHECK(a.expires - before >= seconds(60));
+    CHECK(a.expires - before < seconds(61));
+    CHECK_EQ(t.scripts[0].queries, 1u);
+    CHECK_EQ(t.scripts[0].tcp_queries, 1u);
+    CHECK(t.scripts[0].tcp_framed);
+    CHECK_EQ(r.stats().truncated, 1u);
+    CHECK_EQ(r.tcp_stats().queries, 1u);
+    CHECK_EQ(r.tcp_stats().failures, 0u);
+    // One question per connection: the client ends it once the answer is in.
+    REQUIRE(t.n.run_until([&] { return t.scripts[0].tcp_peer_ended; }, seconds(5)));
+    // Cached as a UDP answer would be.
+    CHECK(t.resolve(r, "www.example").from_cache);
+  }
+}
+
+TEST_CASE("dns: over TCP a refused or reset connection, a short or oversize length, an early "
+          "end, a truncated answer or another ID moves to the next server") {
+  for (const mode m : {mode::refuse, mode::reset, mode::short_len, mode::oversize,
+                       mode::early_end, mode::truncated, mode::other_id}) {
+    tcp_lab t(2);
+    t.scripts[0].truncated = true;
+    t.scripts[0].tcp = m;
+    t.scripts[0].answers = {{"www.example", dns::type_a, 60, v4(addr(99))}};
+    t.scripts[1].answers = {{"www.example", dns::type_a, 60, v4(web)}};
+    auto r = t.make();
+    const instant before = t.n.w.now();
+    auto a = t.resolve(r, "www.example");
+    REQUIRE(a.code == dns::status::ok);
+    CHECK(a.v4(0) == web);
+    // At once: none of these waits for the attempt's time to run out.
+    CHECK(t.n.w.now() - before < seconds(1));
+    CHECK_EQ(t.scripts[0].tcp_queries, m == mode::refuse ? 0u : 1u);
+    CHECK_EQ(t.scripts[1].queries, 1u);
+    CHECK_EQ(t.scripts[1].tcp_queries, 0u);
+    CHECK_EQ(r.tcp_stats().queries, 1u);
+    CHECK_EQ(r.tcp_stats().failures, 1u);
+    CHECK_EQ(r.tcp_stats().timeouts, 0u);
+    CHECK_EQ(r.tcp_stats().too_long, m == mode::oversize ? 1u : 0u);
+    if (m != mode::refuse && m != mode::reset)
+      CHECK(t.n.run_until([&] { return t.scripts[0].tcp_peer_ended; }, seconds(5)));
+  }
+}
+
+TEST_CASE("dns: a TCP server that stalls is given up after the attempt's wait, and the "
+          "connection closed") {
+  tcp_lab t;
+  t.scripts[0].truncated = true;
+  t.scripts[0].tcp = mode::stall;
+  t.scripts[0].answers = {{"www.example", dns::type_a, 60, v4(web)}};
+  auto r = t.make();
+  const instant before = t.n.w.now();
+  auto a = t.resolve(r, "www.example");
+  CHECK(a.code == dns::status::timed_out);
+  // Two rounds (2 s, then 4 s), each a truncated UDP answer and a TCP query left unanswered.
+  const duration took = t.n.w.now() - before;
+  CHECK(took >= seconds(6));
+  CHECK(took < seconds(7));
+  CHECK_EQ(t.scripts[0].tcp_queries, 2u);
+  CHECK_EQ(r.tcp_stats().queries, 2u);
+  CHECK_EQ(r.tcp_stats().timeouts, 2u);
+  CHECK(t.n.run_until([&] { return t.scripts[0].tcp_peer_ended; }, seconds(5)));
+}
+
+TEST_CASE("dns: over a dual-stack source the TCP retry reaches a mapped IPv4 server") {
+  lab<8, true, true> t;
+  t.scripts[0].truncated = true;
+  t.scripts[0].answers = {{"www.example", dns::type_a, 60, v4(web)}};
+  auto r = t.make();
+  auto a = t.resolve(r, "www.example");
+  REQUIRE(a.code == dns::status::ok);
+  CHECK(a.v4(0) == web);
+  CHECK_EQ(t.scripts[0].tcp_queries, 1u);
+  CHECK_EQ(r.tcp_stats().failures, 0u);
+}
+
+TEST_CASE("dns: a canceled lookup ends its TCP query with canceled") {
+  tcp_lab t;
+  t.scripts[0].truncated = true;
+  t.scripts[0].tcp = mode::stall;
+  auto r = t.make();
+  io::cancel_source stop;
+  dns::result out;
+  bool finished = false;
+  t.n.ex.spawn(tcp_lookup(r, stop.token(), &out, &finished));
+  REQUIRE(t.n.run_until([&] { return t.scripts[0].tcp_queries == 1u; }, seconds(5)));
+  stop.request_cancel();
+  REQUIRE(t.n.run_until([&] { return finished; }, seconds(1)));
+  CHECK(out.code == dns::status::canceled);
+  CHECK_EQ(r.tcp_stats().timeouts, 0u);
+  CHECK(t.n.run_until([&] { return t.scripts[0].tcp_peer_ended; }, seconds(5)));
 }
 
 TEST_CASE("dns: silent servers are tried in order, the wait doubling each round, then the "
@@ -570,6 +832,54 @@ TEST_CASE("dns: socket source contract (native stack): successive ports follow n
 }
 
 namespace {
+// The stream source contract on the native stack (`net::tcp_stream_source`, the
+// resolver's TCP retry): a listener on another host of the segment, a port with none.
+struct native_stream_source_fixture {
+  using source_type = net::tcp_stream_source;
+  net::testing::sim_network n;
+  fixed_buffer_pool<2048, 16> pool;
+  source_type src{nullptr};
+  net::tcp_listener l;
+  native_stream_source_fixture() {
+    n.add_host(1);
+    n.add_host(2);
+    src.s = &n.hosts[1]->net;
+    auto p = n.hosts[0]->net.tcp_listen(4000);
+    VTR_ASSERT(p.has_value());
+    l = std::move(*p);
+  }
+  source_type& source() { return src; }
+  net::tcp_listener& listener() { return l; }
+  io::ipv4_endpoint listener_endpoint() const { return {addr(1), 4000}; }
+  io::ipv4_endpoint closed_endpoint() const { return {addr(1), 4001}; }
+  lease buffer() { return pool.try_acquire(); }
+  bool run(task<void> t) {
+    bool done = false;
+    n.ex.spawn(native_source_fixture::mark_done(std::move(t), &done));
+    return n.run_until([&] { return done; }, seconds(10));
+  }
+};
+bool native_stream_source_case(const char* name) {
+  native_stream_source_fixture f;
+  const auto r = io::testing::run_stream_source_case(f, name);
+  if (!r.ok())
+    std::fprintf(stderr, "  contract case '%s' failed: %s (line %d)\n", r.suite_case, r.expr,
+                 r.line);
+  return r.ok();
+}
+} // namespace
+
+TEST_CASE("dns: stream source contract (native stack): a connection carries bytes both ways") {
+  CHECK(native_stream_source_case("connects"));
+}
+TEST_CASE("dns: stream source contract (native stack): a port nobody listens on refuses") {
+  CHECK(native_stream_source_case("refused"));
+}
+TEST_CASE("dns: stream source contract (native stack): a canceled token gives no stream") {
+  CHECK(native_stream_source_case("cancels"));
+}
+
+namespace {
 task<void> lookup_into(lab<>::resolver_type& r, bool* finished, dns::status* code,
                        io::cancel_token stop = {}) {
   auto a = co_await r.resolve("www.example", dns::type_a, stop);
@@ -603,6 +913,53 @@ TEST_CASE("dns: a lookup whose wait cannot be timed fails at once instead of wai
   t.n.ex.spawn(lookup_into(r, &finished, &code));
   REQUIRE(t.n.run_until([&] { return finished; }, seconds(60)));
   CHECK(code == dns::status::timed_out);
+}
+
+TEST_CASE("dns: a TCP retry whose wait cannot be timed fails at once instead of waiting "
+          "forever") {
+  // One timer free: the UDP attempt's deadline takes it, the TCP retry finds none, and its
+  // server stalls (nothing else would end the read).
+  tcp_lab t;
+  t.scripts[0].truncated = true;
+  t.scripts[0].tcp = mode::stall;
+  auto r = t.make();
+  io::cancel_source fill_src;
+  std::vector<std::unique_ptr<exec::executor::deadline>> fill;
+  for (;;) {
+    auto d = std::make_unique<exec::executor::deadline>(t.n.ex, fill_src, instant::max());
+    if (!d->active())
+      break;
+    fill.push_back(std::move(d));
+  }
+  fill.pop_back();
+  io::cancel_source stop;
+  dns::result out;
+  bool finished = false;
+  t.n.ex.spawn(tcp_lookup(r, stop.token(), &out, &finished));
+  (void)t.n.run_until([&] { return finished; }, seconds(1));
+  REQUIRE(finished);
+  CHECK(out.code == dns::status::no_resources);
+  CHECK_EQ(t.scripts[0].queries, 2u); // a UDP query in each round
+  CHECK_EQ(t.scripts[0].tcp_queries, 0u);
+  CHECK_EQ(r.tcp_stats().queries, 2u);
+  CHECK(r.stats().timer_failures >= 2u);
+}
+
+TEST_CASE("dns: a TCP retry with no buffer free fails the attempt as no resources") {
+  // One lease left: the UDP exchange takes it and holds the truncated answer in it.
+  tcp_lab t;
+  t.scripts[0].truncated = true;
+  auto r = t.make();
+  std::vector<lease> held;
+  for (int i = 0; i < 7; ++i)
+    held.push_back(t.pool.try_acquire());
+  REQUIRE(!held.back().empty());
+  auto a = t.resolve(r, "www.example");
+  CHECK(a.code == dns::status::no_resources);
+  CHECK_EQ(r.tcp_stats().queries, 2u);
+  CHECK_EQ(r.tcp_stats().failures, 0u);
+  CHECK(r.stats().no_buffer >= 2u);
+  CHECK_EQ(t.scripts[0].tcp_queries, 0u);
 }
 
 TEST_CASE("dns: a canceled lookup ends with canceled") {

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `net::tcp_stream_source` and `net::tcp6_stream_source` (`host_adapters.hpp`): TCP
+  connections for a DNS resolver's retry of a truncated answer (`dns::stream_source`,
+  RFC 7766); they pass the stream source contract (`dns_test`).
 - `set_interface_mtu` lowers a live TCP connection's segments to the interface MTU even
   under 576 (`tcp::connection::set_link_mtu`, no 536 floor), and every new IPv4
   connection starts with it: with DHCP option 26 under 576 no segment exceeds the link

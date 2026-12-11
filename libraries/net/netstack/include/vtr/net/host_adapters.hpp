@@ -113,6 +113,25 @@ struct udp6_socket_source {
   stack* s;
   io::result<udp6_socket> open() noexcept { return s->udp6_bind(0); }
 };
+// TCP connections to a server, for a resolver's retry of a truncated answer
+// (dns::stream_source, RFC 7766): over IPv4, and dual-stack (an IPv4 server at its mapped
+// address).
+struct tcp_stream_source {
+  using stream_type = tcp_stream;
+  using endpoint_type = io::ipv4_endpoint;
+  stack* s;
+  stack::connect_awaiter connect(io::ipv4_endpoint to, io::cancel_token t) noexcept {
+    return s->tcp_connect(to, t);
+  }
+};
+struct tcp6_stream_source {
+  using stream_type = tcp6_stream;
+  using endpoint_type = io::ipv6_endpoint;
+  stack* s;
+  stack::connect6_awaiter connect(io::ipv6_endpoint to, io::cancel_token t) noexcept {
+    return s->tcp6_connect(to, t);
+  }
+};
 
 // For mdns::address_fn: the interface's current address (any() while unconfigured).
 // The context must point at the `stack` itself: pass a `stack*`, not a `sized_stack<L>*`,

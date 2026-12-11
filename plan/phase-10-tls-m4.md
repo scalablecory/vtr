@@ -59,8 +59,15 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
   - [ ] IPv6 flow labels (RFC 6437, RFC 8200 3's SHOULD) and an ICMPv6 echo request API
         (RFC 4443 4.1's SHOULD): `rfc8200.md` row 3 and `rfc4443.md` row 28 are `not
         offered`; the owner's "no RFC deviations" asks for both (P9V6-19).
-  - [ ] Resolver TCP fallback (RFC 7766) for truncated answers: `rfc1035.md` row 22 is
-        partial (P9A-17).
+  - [x] Resolver TCP fallback (RFC 7766) for truncated answers: `rfc1035.md` row 22 is
+        partial (P9A-17). Done 2026-12-11: `dns::resolver`'s `Streams` parameter (a
+        `stream_source`: `net::tcp_stream_source`, `net::tcp6_stream_source`,
+        `uring::tcp_stream_source`, each passing the new stream source contract) asks a
+        truncated answer again over TCP, length-framed, one connection per retry, bounded
+        by the attempt's wait and the pool's lease; tested against a scripted TCP server
+        that answers, refuses, resets, stalls, sends a short or oversize length, ends early,
+        truncates again or answers another ID. Row 22 met; RFC 7766 rows 24 to 28 added.
+        Off by default (`no_streams`, pay-for-use): no composition uses it yet.
   - [x] The dhcp "TCP on a link under 576" hazard: TCP now bounds a peer's default MSS by
         `config::mss` (P9A-7); `set_interface_mtu` must also lower `config::mss` from a
         DHCP-given MTU before the hazard leaves the dhcp README and CHANGELOG. Done
