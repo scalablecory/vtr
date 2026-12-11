@@ -74,7 +74,15 @@ slot its family in padding, so IPv4 sockets and queues are no larger. The checks
 mandatory (a zero one is dropped) and computed in software even with offload. A datagram
 for no socket draws port unreachable; ICMPv6 errors follow RFC 4443 2.4 (none to groups,
 errors or unspecified sources) under the IPv4 errors' token bucket; a malformed extension
-chain draws a parameter problem. Not yet: TCP over IPv6, Packet Too Big and path MTU,
+chain draws a parameter problem. TCP: `tcp6_listen` gives a dual-stack `tcp6_listener`
+(IPv4 clients seen mapped; the port taken from both families) and `tcp6_connect` a
+`tcp6_stream` (to a mapped address over IPv4); the stream is a `tcp_stream` with IPv6
+endpoints. An IPv6 connection is an ordinary slot flagged in padding, its addresses in the
+IPv6 tables beside the slots, found by a scan of the slots rather than the IPv4 index
+(decision 0043 says to revisit that if it shows in the benchmarks); its ISN and timestamp
+offset hash the IPv6 four-tuple (RFC 6528); its MSS fits 60 bytes of headers. No SYN
+cookies over IPv6 yet: a SYN that finds no slot evicts or is dropped. Not yet: Packet Too
+Big and path MTU,
 fragments (dropped and counted; a UDP datagram over the link MTU is refused with
 `message_too_long`), `udp6_connect`, DHCPv6.
 
@@ -184,7 +192,7 @@ are dropped, `udp_queue_drops`).
 
 ## Not supported
 
-TCP over IPv6, IPv6 path MTU, IPv6 fragments and DHCPv6 (phase 9, in progress); more
+IPv6 path MTU, IPv6 fragments, SYN cookies over IPv6 and DHCPv6 (phase 9, in progress); more
 than one interface; forwarding; jumbo frames; TCP urgent data beyond inline
 delivery; raw sockets; multicast routing beyond one host's IGMP membership; more
 connections, listeners or UDP sockets than the composition's `stack_limits`.
@@ -220,4 +228,7 @@ parked reply, its failure, the stale, delay and probe states, the override flag,
 the prefixes it refuses, lifetimes and the two-hour rule, router removal, redirects, MLD
 joins, leaves and queries, acceptance rules, a stack without IPv6 ignoring it, and UDP:
 delivery both ways, mapped IPv4, slot reuse across families, bad datagrams, port
-unreachable and the error rate limit, the multicast hop limit, and refusals.
+unreachable and the error rate limit, the multicast hop limit, and refusals; TCP: the
+stream contract between two IPv6 hosts (also over loss, duplication and jitter),
+endpoints, IPv4 clients of a dual-stack listener, connecting to a mapped address, early
+refusals and resets.

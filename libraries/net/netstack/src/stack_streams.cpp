@@ -69,6 +69,7 @@ io::result<tcp_listener> stack::tcp_listen(std::uint16_t port) noexcept {
       continue;
     l.in_use = true;
     l.port = port;
+    l.v6 = false;
     l.head = l.count = 0;
     return tcp_listener(this, static_cast<std::uint16_t>(i));
   }

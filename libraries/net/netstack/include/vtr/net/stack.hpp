@@ -251,6 +251,7 @@ public:
 private:
   friend class stack;
   friend class tcp_listener;
+  friend class tcp6_stream;
   tcp_stream(stack* s, detail::handle_id id) noexcept : s_(s), id_(id) {}
   stack* s_ = nullptr;
   detail::handle_id id_{};
@@ -359,6 +360,7 @@ public:
 
 private:
   friend class stack;
+  friend class tcp6_listener;
   tcp_listener(stack* s, std::uint16_t index) noexcept : s_(s), index_(index) {}
   stack* s_ = nullptr;
   std::uint16_t index_ = 0;
@@ -482,6 +484,96 @@ private:
 };
 static_assert(io::datagram_socket<udp6_socket>);
 
+// --- TCP over IPv6 (decision 0043) ------------------------------------------------------------
+// A connection seen with IPv6 endpoints: an IPv6 one, or an IPv4 one (from a tcp6_listener
+// or tcp6_connect to a mapped address) reported with mapped addresses. Everything but the
+// endpoints is the tcp_stream's.
+class tcp6_stream {
+public:
+  using endpoint_type = io::ipv6_endpoint;
+  using read_awaiter = tcp_stream::read_awaiter;
+  using write_awaiter = tcp_stream::write_awaiter;
+  tcp6_stream() noexcept = default;
+
+  read_awaiter read(vtr::lease l, io::cancel_token t = {}) noexcept {
+    return s_.read(std::move(l), t);
+  }
+  write_awaiter write(vtr::lease l, io::cancel_token t = {},
+                      io::write_option o = io::write_option::none) noexcept {
+    return s_.write(std::move(l), t, o);
+  }
+  write_awaiter write_owned(vtr::lease l, io::cancel_token t = {},
+                            io::write_option o = io::write_option::none) noexcept {
+    return s_.write_owned(std::move(l), t, o);
+  }
+  write_awaiter write_gather(vtr::lease l, io::cancel_token t = {},
+                             io::write_option o = io::write_option::none) noexcept {
+    return s_.write_gather(std::move(l), t, o);
+  }
+  io::result<void> shutdown_write() noexcept { return s_.shutdown_write(); }
+  void close() noexcept { s_.close(); }
+  [[nodiscard]] endpoint_type peer_endpoint() const noexcept;
+  [[nodiscard]] endpoint_type local_endpoint() const noexcept;
+  [[nodiscard]] bool valid() const noexcept { return s_.valid(); }
+  void set_nodelay(bool on) noexcept { s_.set_nodelay(on); }
+  void set_quickack(bool on) noexcept { s_.set_quickack(on); }
+  void set_keepalive(bool on) noexcept { s_.set_keepalive(on); }
+  // Hop limit (TTL over IPv4) of its segments; 0: the default.
+  void set_hop_limit(std::uint8_t hops) noexcept { s_.set_ttl(hops); }
+  void mark_urgent() noexcept { s_.mark_urgent(); }
+  [[nodiscard]] std::optional<std::size_t> urgent_offset() const noexcept {
+    return s_.urgent_offset();
+  }
+  // The same connection as a tcp_stream (IPv4 endpoints, any() for an IPv6 one).
+  [[nodiscard]] const tcp_stream& v4() const noexcept { return s_; }
+
+private:
+  friend class stack;
+  friend class tcp6_listener;
+  explicit tcp6_stream(tcp_stream s) noexcept : s_(std::move(s)) {}
+  tcp_stream s_;
+};
+static_assert(io::owned_write_stream<tcp6_stream>);
+static_assert(io::gather_write_stream<tcp6_stream>);
+
+// A dual-stack listener (`stack::tcp6_listen`): IPv6 connections and IPv4 ones on its port
+// (the latter seen with mapped addresses). The port is taken from both families.
+class tcp6_listener {
+public:
+  using stream_type = tcp6_stream;
+  using endpoint_type = io::ipv6_endpoint;
+  tcp6_listener() noexcept = default;
+
+  class accept_awaiter {
+  public:
+    accept_awaiter(stack* s, std::uint16_t index, io::cancel_token t) noexcept : a_(s, index, t) {}
+    bool await_ready() noexcept { return a_.await_ready(); }
+    bool await_suspend(std::coroutine_handle<> h) noexcept { return a_.await_suspend(h); }
+    io::result<tcp6_stream> await_resume() noexcept {
+      auto r = a_.await_resume();
+      if (!r)
+        return std::unexpected(r.error());
+      return tcp6_stream(std::move(*r));
+    }
+
+  private:
+    tcp_listener::accept_awaiter a_;
+  };
+  accept_awaiter accept(io::cancel_token t = {}) noexcept { return {l_.s_, l_.index_, t}; }
+  // The unspecified address and the port.
+  [[nodiscard]] io::ipv6_endpoint local_endpoint() const noexcept {
+    const auto e = l_.local_endpoint();
+    return e.port() ? io::ipv6_endpoint{io::ipv6_address{}, e.port()} : io::ipv6_endpoint{};
+  }
+  void close() noexcept { l_.close(); }
+
+private:
+  friend class stack;
+  explicit tcp6_listener(tcp_listener l) noexcept : l_(std::move(l)) {}
+  tcp_listener l_;
+};
+static_assert(io::stream_listener<tcp6_listener>);
+
 // --- the stack ----------------------------------------------------------------------------------
 class stack {
 public:
@@ -597,6 +689,11 @@ public:
   io::result<tcp_listener> tcp_listen(std::uint16_t port) noexcept;
   class connect_awaiter;
   connect_awaiter tcp_connect(io::ipv4_endpoint to, io::cancel_token t = {}) noexcept;
+  // TCP over IPv6 (decision 0043): a dual-stack listener, unsupported without IPv6; a
+  // connection to an IPv6 address, or over IPv4 to a mapped one.
+  io::result<tcp6_listener> tcp6_listen(std::uint16_t port) noexcept;
+  class connect6_awaiter;
+  connect6_awaiter tcp6_connect(io::ipv6_endpoint to, io::cancel_token t = {}) noexcept;
 
   // Resumes the caller at the next poll() (used to retry after buffer exhaustion).
   struct tick_awaiter {
@@ -662,6 +759,8 @@ private:
   friend class tcp_listener;
   friend class udp_socket;
   friend class udp6_socket;
+  friend class tcp6_stream;
+  friend class tcp6_listener;
 
   struct conn_slot {
     tcp::connection c;
@@ -678,6 +777,9 @@ private:
     bool connecting = false;     // a connect_awaiter still refers to it
     bool output_blocked = false; // has output waiting for a frame or device room
     std::uint8_t ttl = 0;        // tcp_stream::set_ttl; 0: stack_config::ttl
+    // An IPv6 connection: its addresses are in the IPv6 tables' `conns`, `local` and
+    // `remote` hold only the ports, and it is not in the 4-tuple index (padding: no cost).
+    bool v6 = false;
     wait_node* reader = nullptr;
     wait_node* writer = nullptr;
     tcp_stream::write_awaiter* write_op = nullptr; // the waiting writer, valid while `writer`
@@ -689,6 +791,7 @@ private:
   struct listener_slot {
     std::uint16_t port = 0;
     bool in_use = false;
+    bool v6 = false; // a tcp6_listener's: takes IPv6 SYNs too (padding)
     std::uint16_t backlog[detail::accept_backlog]{};
     std::uint8_t head = 0, count = 0;
     wait_node* acceptor = nullptr;
@@ -775,6 +878,10 @@ private:
     void (*v6_service)(stack&, time::instant) noexcept = nullptr;
     time::instant (*v6_deadline)(stack&) noexcept = nullptr;
     void (*v6_start)(stack&) noexcept = nullptr;
+    // TCP over IPv6: a segment, and a connection's output.
+    void (*v6_tcp_input)(stack&, const ip::v6::parsed&,
+                         std::span<const std::byte>) noexcept = nullptr;
+    void (*v6_tcp_flush)(stack&, conn_slot&) noexcept = nullptr;
   };
 
 protected:
@@ -801,6 +908,27 @@ public:
     stack* s_;
     io::ipv4_endpoint to_;
     io::cancel_token t_;
+    detail::handle_id id_{};
+    io::error early_{};
+    bool started_ = false;
+    wait_node w_{};
+  };
+  // tcp6_connect: to an IPv6 address, or over IPv4 to a mapped one.
+  class connect6_awaiter {
+  public:
+    connect6_awaiter(stack* s, io::ipv6_endpoint to, io::cancel_token t) noexcept
+        : s_(s), to_(to), t_(t), v4_(s, to.is_v4() ? to.v4() : io::ipv4_endpoint{}, t) {}
+    connect6_awaiter(const connect6_awaiter&) = delete;
+    ~connect6_awaiter();
+    bool await_ready() noexcept;
+    bool await_suspend(std::coroutine_handle<> h) noexcept;
+    io::result<tcp6_stream> await_resume() noexcept;
+
+  private:
+    stack* s_;
+    io::ipv6_endpoint to_;
+    io::cancel_token t_;
+    connect_awaiter v4_;
     detail::handle_id id_{};
     io::error early_{};
     bool started_ = false;
@@ -871,6 +999,25 @@ private:
   // `evict` false: no half-open connection is evicted (a SYN cookie answers instead).
   std::optional<std::uint16_t> alloc_conn(bool for_syn, io::ipv4_address peer,
                                           bool evict = true) noexcept;
+  std::optional<std::uint16_t> alloc_conn(bool for_syn, const tcp::config& tc,
+                                          bool evict = true) noexcept;
+  // TCP over IPv6 (stack_tcp6.cpp), reached through the hooks below.
+  void on_tcp6(const ip::v6::parsed& pk, std::span<const std::byte> seg) noexcept;
+  void flush_conn6(conn_slot& c) noexcept;
+  conn_slot* find_conn6(const io::ipv6_address& local, std::uint16_t lport,
+                        const io::ipv6_address& remote, std::uint16_t rport) noexcept;
+  void send_reset6(const ip::v6::parsed& pk, const tcp::segment& s) noexcept;
+  tcp::config tcp_config_for6(const io::ipv6_address& peer) noexcept;
+  // RFC 6528's F over the IPv6 four-tuple: the ISN offset in the low half, the timestamp
+  // offset in the high half (as make_isn and make_ts_offset for IPv4).
+  std::uint64_t isn_hash6(const io::ipv6_address& local, std::uint16_t lport,
+                          const io::ipv6_address& remote, std::uint16_t rport) noexcept;
+  // Sets up slot `idx` as an IPv6 connection between the two endpoints.
+  conn_slot& setup_conn6(std::uint16_t idx, const io::ipv6_address& local, std::uint16_t lport,
+                         const io::ipv6_address& remote, std::uint16_t rport) noexcept;
+  static void hook_v6_tcp_input(stack& s, const ip::v6::parsed& pk,
+                                std::span<const std::byte> seg) noexcept;
+  static void hook_v6_tcp_flush(stack& s, conn_slot& c) noexcept;
   // The UDP socket for a datagram to `port` from `remote`: the one connected to it, else
   // an unconnected one.
   udp_slot* find_udp(std::uint16_t port, io::ipv4_endpoint remote) noexcept;
@@ -1081,8 +1228,9 @@ struct stack::storage {
   std::array<group_slot, L.groups> groups{};
   std::array<ip::route, L.routes> routes{};
   [[no_unique_address]] std::conditional_t<
-      (L.ipv6_addresses > 0), v6::storage<L.ipv6_addresses, L.ipv6_neighbors, L.ipv6_groups>,
-      v6::no_storage> v6{};
+      (L.ipv6_addresses > 0),
+      v6::storage<L.ipv6_addresses, L.ipv6_neighbors, L.ipv6_groups, L.connections>, v6::no_storage>
+      v6{};
   tables view() noexcept {
     return {conns,   conn_index, timer_heap, due,    listeners, udps,
             pending, reasm,      path_mtus,  groups, routes};
@@ -1117,6 +1265,10 @@ const stack::protocol_hooks& stack::hooks_for() noexcept {
       p.v6_service = &hook_v6_service;
       p.v6_deadline = &hook_v6_deadline;
       p.v6_start = &hook_v6_start;
+      if constexpr (L.connections > 0) {
+        p.v6_tcp_input = &hook_v6_tcp_input;
+        p.v6_tcp_flush = &hook_v6_tcp_flush;
+      }
     }
     return p;
   }();

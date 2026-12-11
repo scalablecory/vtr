@@ -6,7 +6,8 @@
       router discovery and SLAAC, ND with NUD, redirects, MLDv2, echo;
       `netstack_ipv6_test`); (C) UDP over IPv6 and `udp6_socket`, done 2026-12-10 (with port
       unreachable and parameter problem; `udp6_connect` and fragmentation later); (D) TCP over IPv6,
-      `tcp6_listener`, `tcp6_stream`; (E) ICMPv6 errors, Packet Too Big and path MTU,
+      `tcp6_listener`, `tcp6_stream`, done 2026-12-10 (stream contract over IPv6; partial:
+      no SYN cookies over IPv6, connection lookup by scan); (E) ICMPv6 errors, Packet Too Big and path MTU,
       reassembly and output fragmentation; (F) DHCPv6; RFC matrices for 8200, 4861, 4862,
       4443, 3810.
 - [x] TCP: SACK, timestamps, ECN, RACK/TLP, CUBIC, pacing (window scaling, Nagle, delayed

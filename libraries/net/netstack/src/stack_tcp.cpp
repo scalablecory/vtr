@@ -27,6 +27,11 @@ tcp::config stack::tcp_config_for(io::ipv4_address peer) const noexcept {
 
 std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, io::ipv4_address peer,
                                                bool evict) noexcept {
+  return alloc_conn(for_syn, tcp_config_for(peer), evict);
+}
+
+std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, const tcp::config& tc,
+                                               bool evict) noexcept {
   for (std::size_t i = 0; i < conns_.size(); ++i) {
     auto& c = conns_[i];
     if (c.in_use)
@@ -37,12 +42,12 @@ std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, io::ipv4_address pe
     c.connecting = false;
     c.output_blocked = false;
     c.ttl = 0;
+    c.v6 = false;
     c.listener = -1;
     ++c.generation;
     const std::size_t per = std::size_t{cfg_.tcp_rx_buffer} + cfg_.tcp_tx_buffer;
     auto mem = tcp_memory_.subspan(i * per, per);
-    c.c.reset(mem.first(cfg_.tcp_rx_buffer), mem.subspan(cfg_.tcp_rx_buffer), tcp_config_for(peer),
-              &challenge_);
+    c.c.reset(mem.first(cfg_.tcp_rx_buffer), mem.subspan(cfg_.tcp_rx_buffer), tc, &challenge_);
     c.opened = clock_.now();
     return static_cast<std::uint16_t>(i);
   }
@@ -69,7 +74,7 @@ std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, io::ipv4_address pe
     for (auto& c : conns_)
       if (reclaimable(c, time_wait_only)) {
         release_conn(c);
-        return alloc_conn(for_syn, peer, evict);
+        return alloc_conn(for_syn, tc, evict);
       }
   if (!evict)
     return std::nullopt;
@@ -104,7 +109,7 @@ std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, io::ipv4_address pe
     return std::nullopt;
   ++stats_.tcp_syn_evicted;
   release_conn(*oldest);
-  return alloc_conn(for_syn, peer);
+  return alloc_conn(for_syn, tc);
 }
 
 stack::conn_slot* stack::conn(handle_id id) noexcept {
@@ -199,6 +204,10 @@ std::uint16_t stack::ephemeral_port(io::ipv4_endpoint to) noexcept {
 // device refuses one (the segment goes back to the connection), output stops here and
 // for every connection until the retry: local backpressure, not loss.
 void stack::flush_conn(conn_slot& c) noexcept {
+  if (c.v6) { // only set where the hook is (an IPv6 stack with TCP)
+    hooks_->v6_tcp_flush(*this, c);
+    return;
+  }
   const time::instant now = clock_.now();
   for (;;) {
     if (tx_retry_at_ != time::instant::max()) {

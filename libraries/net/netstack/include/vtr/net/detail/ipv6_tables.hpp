@@ -4,6 +4,7 @@
 // the stack reaches it through a hook, so an IPv4-only stack has none of these fields.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -118,6 +119,12 @@ struct state {
 };
 
 // What the stack sees of it: the tables and the state, from the sized_stack's storage.
+// The IPv6 addresses of a TCP connection, indexed like the stack's connection slots (the
+// slot keeps only the ports; decision 0043).
+struct conn_addrs {
+  io::ipv6_address local{}, remote{};
+};
+
 struct view {
   std::span<address_slot> addresses;
   std::span<neighbor> neighbors;
@@ -126,10 +133,11 @@ struct view {
   std::span<pending_frame> pending;
   std::span<group> groups;
   std::span<destination> destinations;
+  std::span<conn_addrs> conns;
   state* s = nullptr;
 };
 
-template <std::size_t Addresses, std::size_t Neighbors, std::size_t Groups>
+template <std::size_t Addresses, std::size_t Neighbors, std::size_t Groups, std::size_t Connections>
 struct storage {
   address_slot addresses[Addresses]{};
   neighbor neighbors[Neighbors]{};
@@ -138,9 +146,10 @@ struct storage {
   pending_frame pending[4]{};
   group groups[Addresses + Groups]{};
   destination destinations[8]{};
+  std::array<conn_addrs, Connections> conns{};
   state s{};
   view get() noexcept {
-    return {addresses, neighbors, routers, prefixes, pending, groups, destinations, &s};
+    return {addresses, neighbors, routers, prefixes, pending, groups, destinations, conns, &s};
   }
 };
 struct no_storage {};

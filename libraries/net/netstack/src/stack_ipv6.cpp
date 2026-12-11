@@ -404,6 +404,13 @@ void stack::on_ipv6(vtr::lease& frame, std::span<const std::byte> p, bool l2_mul
   case ip::v6::next::udp:
     on_udp6(frame, *pk, c->upper);
     return;
+  case ip::v6::next::tcp:
+    if (hooks_->v6_tcp_input) {
+      hooks_->v6_tcp_input(*this, *pk, c->upper);
+      return;
+    }
+    ++v.s->st.unknown_next_header;
+    return;
   case ip::v6::next::none:
     return;
   case ip::v6::next::fragment:

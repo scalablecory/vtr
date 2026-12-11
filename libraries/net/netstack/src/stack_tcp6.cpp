@@ -1,0 +1,330 @@
+// TCP over IPv6 (decision 0043): input, output, resets, the dual-stack handles. An IPv6
+// connection is an ordinary slot flagged v6 whose addresses sit in the IPv6 tables'
+// `conns` (the slot's endpoints keep the ports only); the tcp::connection is the same.
+// Reached only through the IPv6 TCP hooks and the v6 handles, so a stack without IPv6
+// (or without TCP) links none of it.
+#include <cstring>
+#include <vtr/net/detail/stack_internal.hpp>
+
+namespace vtr::net {
+
+using namespace detail;
+using namespace internal;
+
+namespace {
+// The checksum over the IPv6 pseudo-header (RFC 8200 8.1), in place of the one tcp::write
+// left (it writes the IPv4 form).
+void seal_tcp6(std::span<std::byte> seg, const io::ipv6_address& src,
+               const io::ipv6_address& dst) noexcept {
+  store_be16(seg.data() + 16, 0);
+  const auto c = ip::checksum_fold(
+      ip::checksum_add(ip::v6::pseudo_header_sum(src, dst, ip::v6::next::tcp,
+                                                 static_cast<std::uint32_t>(seg.size())),
+                       seg));
+  store_be16(seg.data() + 16, c);
+}
+} // namespace
+
+void stack::hook_v6_tcp_input(stack& s, const ip::v6::parsed& pk,
+                              std::span<const std::byte> seg) noexcept {
+  s.on_tcp6(pk, seg);
+}
+void stack::hook_v6_tcp_flush(stack& s, conn_slot& c) noexcept { s.flush_conn6(c); }
+
+tcp::config stack::tcp_config_for6(const io::ipv6_address& peer) noexcept {
+  // As tcp_config_for: the MSS fits the link MTU (60 bytes of headers), and a scaled window
+  // off the link needs timestamps.
+  tcp::config tc = cfg_.tcp;
+  tc.mss = std::min<std::uint16_t>(tc.mss, static_cast<std::uint16_t>(ipv6_link_mtu() - 60));
+  const bool on_link = v6_next_hop(peer) == peer;
+#if VTR_TCP_TIMESTAMPS
+  tc.scaled_window_needs_timestamps = !on_link;
+#else
+  tc.window_scaling = tc.window_scaling && on_link;
+#endif
+  return tc;
+}
+
+std::uint64_t stack::isn_hash6(const io::ipv6_address& local, std::uint16_t lport,
+                               const io::ipv6_address& remote, std::uint16_t rport) noexcept {
+  std::byte m[36];
+  std::memcpy(m, local.bytes.data(), 16);
+  std::memcpy(m + 16, remote.bytes.data(), 16);
+  store_be16(m + 32, lport);
+  store_be16(m + 34, rport);
+  return random::siphash24(isn_key_, m);
+}
+
+stack::conn_slot& stack::setup_conn6(std::uint16_t idx, const io::ipv6_address& local,
+                                     std::uint16_t lport, const io::ipv6_address& remote,
+                                     std::uint16_t rport) noexcept {
+  auto& c = conns_[idx];
+  c.v6 = true;
+  c.local = {io::ipv4_address{}, lport};
+  c.remote = {io::ipv4_address{}, rport};
+  v6v().conns[idx] = {local, remote};
+  // The segment size needs no path MTU here: tcp_config_for6 already budgets 60 bytes of
+  // headers into the MSS, which bounds the negotiated one.
+  return c;
+}
+
+stack::conn_slot* stack::find_conn6(const io::ipv6_address& local, std::uint16_t lport,
+                                    const io::ipv6_address& remote, std::uint16_t rport) noexcept {
+  // A scan of the slots (decision 0043: revisit if it shows in the benchmarks).
+  auto table = v6v().conns;
+  for (std::size_t i = 0; i < conns_.size(); ++i) {
+    auto& c = conns_[i];
+    if (c.in_use && c.v6 && c.local.port() == lport && c.remote.port() == rport &&
+        table[i].remote == remote && table[i].local == local)
+      return &c;
+  }
+  return nullptr;
+}
+
+void stack::on_tcp6(const ip::v6::parsed& pk, std::span<const std::byte> seg) noexcept {
+  if (pk.h.destination.is_multicast())
+    return; // RFC 9293 MUST-57 (as for IPv4 broadcast)
+  const bool verify = cfg_.verify_checksums && !caps_.rx_checksum_validated && !rx_l4_ok_;
+  if (verify && ip::checksum_fold(ip::checksum_add(
+                    ip::v6::pseudo_header_sum(pk.h.source, pk.h.destination, ip::v6::next::tcp,
+                                              static_cast<std::uint32_t>(seg.size())),
+                    seg)) != 0) {
+    ++stats_.bad_tcp;
+    return;
+  }
+  auto s = tcp::parse(seg, {}, {}, false);
+  if (!s) {
+    ++stats_.bad_tcp;
+    return;
+  }
+#if VTR_TCP_ECN
+  s->ecn = pk.h.traffic_class & 3;
+#endif
+  const time::instant now = clock_.now();
+  if (conn_slot* c =
+          find_conn6(pk.h.destination, s->destination_port, pk.h.source, s->source_port)) {
+    c->c.on_segment(*s, now);
+    flush_conn(*c);
+    after_change(*c);
+    return;
+  }
+  if (s->has(tcp::flag::syn) && !s->has(tcp::flag::ack) && !s->has(tcp::flag::rst)) {
+    for (std::size_t li = 0; li < listeners_.size(); ++li) {
+      auto& l = listeners_[li];
+      if (!l.in_use || !l.v6 || l.port != s->destination_port)
+        continue;
+      if (l.count >= accept_backlog) {
+        ++stats_.tcp_syn_dropped;
+        return;
+      }
+      // No SYN cookies over IPv6 yet: a SYN that finds no slot evicts or is dropped.
+      auto idx = alloc_conn(true, tcp_config_for6(pk.h.source), true);
+      if (!idx) {
+        ++stats_.tcp_syn_dropped;
+        return;
+      }
+      auto& c =
+          setup_conn6(*idx, pk.h.destination, s->destination_port, pk.h.source, s->source_port);
+      c.listener = static_cast<std::int16_t>(li);
+      const std::uint64_t h =
+          isn_hash6(pk.h.destination, s->destination_port, pk.h.source, s->source_port);
+      c.c.open_passive(
+          *s, {static_cast<std::uint32_t>(h) + static_cast<std::uint32_t>(clock_.now().ns / 4000)},
+          now, static_cast<std::uint32_t>(h >> 32));
+      flush_conn(c);
+      after_change(c);
+      return;
+    }
+  }
+  send_reset6(pk, *s);
+}
+
+void stack::send_reset6(const ip::v6::parsed& pk, const tcp::segment& s) noexcept {
+  if (s.has(tcp::flag::rst) || !v6_accepts(pk.h.destination, false) ||
+      pk.h.destination.is_multicast())
+    return;
+  tcp::segment r;
+  r.source_port = s.destination_port;
+  r.destination_port = s.source_port;
+  if (s.has(tcp::flag::ack)) {
+    r.sequence = s.acknowledgment;
+    r.flags = tcp::flag::rst;
+  } else {
+    r.acknowledgment = s.sequence + s.length();
+    r.flags = tcp::flag::rst | tcp::flag::ack;
+  }
+  vtr::lease f = begin_ipv6(tcp::header_size);
+  if (f.empty())
+    return;
+  ++stats_.tcp_resets_sent;
+  auto seg = f.append(tcp::header_size);
+  tcp::write(seg, r, {}, {}, true);
+  seal_tcp6(seg, pk.h.destination, pk.h.source);
+  finish_ipv6(f, ip::v6::next::tcp, pk.h.destination, pk.h.source, v6v().s->hop_limit);
+  (void)send_ipv6(std::move(f), pk.h.source);
+}
+
+// As flush_conn, over IPv6.
+void stack::flush_conn6(conn_slot& c) noexcept {
+  const time::instant now = clock_.now();
+  const auto& a = v6v().conns[static_cast<std::size_t>(&c - conns_.data())];
+  const std::uint8_t hops = c.ttl ? c.ttl : v6v().s->hop_limit;
+  for (;;) {
+    if (tx_retry_at_ != time::instant::max()) {
+      c.output_blocked = true;
+      break;
+    }
+    vtr::lease f = new_frame();
+    if (f.empty()) {
+      block_output(c, now);
+      break;
+    }
+    auto o = c.c.next_output(now);
+    if (!o)
+      break;
+    o->seg.source_port = c.local.port();
+    o->seg.destination_port = c.remote.port();
+    const std::size_t hl = tcp::header_length(o->seg);
+    VTR_ASSERT(ethernet::header_size + ip::v6::header_size + hl + o->payload_length <= max_frame);
+    f.clear(static_cast<std::uint32_t>(ethernet::header_size + ip::v6::header_size));
+    auto seg = f.append(static_cast<std::uint32_t>(hl + o->payload_length));
+    c.c.copy_payload(*o, seg.subspan(hl));
+    tcp::write(seg, o->seg, {}, {}, true);
+    seal_tcp6(seg, a.local, a.remote);
+#if VTR_TCP_ECN
+    const std::uint8_t ecn = o->seg.ecn;
+#else
+    const std::uint8_t ecn = 0;
+#endif
+    finish_ipv6(f, ip::v6::next::tcp, a.local, a.remote, hops, ecn);
+    if (!send_ipv6(std::move(f), a.remote)) {
+      ++stats_.tcp_segments_refused;
+      c.c.not_sent(*o);
+      block_output(c, now);
+      break;
+    }
+  }
+  schedule(c);
+  next_deadline_ = std::min({next_deadline_, c.timer_at, tx_retry_at_});
+}
+
+// --- handles ----------------------------------------------------------------------------------
+io::result<tcp6_listener> stack::tcp6_listen(std::uint16_t port) noexcept {
+  if (!has_ipv6())
+    return std::unexpected(io::error::unsupported);
+  auto l = tcp_listen(port);
+  if (!l)
+    return std::unexpected(l.error());
+  listeners_[l->index_].v6 = true;
+  return tcp6_listener(std::move(*l));
+}
+
+stack::connect6_awaiter stack::tcp6_connect(io::ipv6_endpoint to, io::cancel_token t) noexcept {
+  return {this, to, t};
+}
+
+io::ipv6_endpoint tcp6_stream::peer_endpoint() const noexcept {
+  auto* c = s_.s_ ? s_.s_->conn(s_.id_) : nullptr;
+  if (!c)
+    return {};
+  if (!c->v6)
+    return io::ipv6_endpoint(c->remote);
+  return {s_.s_->v6v().conns[s_.id_.index].remote, c->remote.port()};
+}
+
+io::ipv6_endpoint tcp6_stream::local_endpoint() const noexcept {
+  auto* c = s_.s_ ? s_.s_->conn(s_.id_) : nullptr;
+  if (!c)
+    return {};
+  if (!c->v6)
+    return io::ipv6_endpoint(c->local);
+  return {s_.s_->v6v().conns[s_.id_.index].local, c->local.port()};
+}
+
+stack::connect6_awaiter::~connect6_awaiter() {
+  if (to_.is_v4())
+    return; // v4_ cleans up after itself
+  stack::unregister_waiter(w_);
+  if (auto* c = s_->conn(id_); c && c->connecting) {
+    c->connecting = false;
+    if (!c->attached) {
+      c->c.abort();
+      s_->flush_conn(*c);
+      s_->after_change(*c);
+    }
+  }
+}
+
+bool stack::connect6_awaiter::await_ready() noexcept {
+  if (to_.is_v4())
+    return v4_.await_ready();
+  const io::ipv6_address dst = to_.address();
+  if (!s_->has_ipv6()) {
+    early_ = io::error::unsupported;
+    return true;
+  }
+  if (dst.is_any() || dst.is_multicast() || to_.port() == 0) {
+    early_ = io::error::invalid_argument;
+    return true;
+  }
+  const io::ipv6_address src = s_->ipv6_source_for(dst);
+  if (src.is_any() || s_->v6_next_hop(dst).is_any()) {
+    early_ = io::error::network_unreachable;
+    return true;
+  }
+  auto idx = s_->alloc_conn(false, s_->tcp_config_for6(dst));
+  // RFC 6056's F takes the remote address: its IPv6 one, folded to 32 bits.
+  std::uint32_t folded = 0;
+  for (int i = 0; i < 16; i += 4)
+    folded ^= load_be32(reinterpret_cast<const std::byte*>(dst.bytes.data() + i));
+  const std::uint16_t port = s_->ephemeral_port({io::ipv4_address{folded}, to_.port()});
+  if (!idx || port == 0) {
+    if (idx)
+      s_->release_conn(s_->conns_[*idx]);
+    early_ = io::error::no_buffer_space;
+    return true;
+  }
+  auto& c = s_->setup_conn6(*idx, src, port, dst, to_.port());
+  id_ = {*idx, c.generation};
+  c.connecting = true;
+  const std::uint64_t h = s_->isn_hash6(src, port, dst, to_.port());
+  c.c.open_active({static_cast<std::uint32_t>(h) + static_cast<std::uint32_t>(s_->now().ns / 4000)},
+                  s_->now(), static_cast<std::uint32_t>(h >> 32));
+  started_ = true;
+  s_->flush_conn(c);
+  return c.c.established_once() || c.c.finished();
+}
+
+bool stack::connect6_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
+  if (to_.is_v4())
+    return v4_.await_suspend(h);
+  return s_->register_waiter(w_, s_->conn(id_)->connector, h, t_);
+}
+
+io::result<tcp6_stream> stack::connect6_awaiter::await_resume() noexcept {
+  if (to_.is_v4()) {
+    auto r = v4_.await_resume();
+    if (!r)
+      return std::unexpected(r.error());
+    return tcp6_stream(std::move(*r));
+  }
+  if (!started_)
+    return std::unexpected(early_);
+  auto* c = s_->conn(id_);
+  if (!c)
+    return std::unexpected(io::error::connection_aborted);
+  c->connecting = false;
+  if (c->c.established_once() && !c->c.error()) {
+    c->attached = true;
+    return tcp6_stream(tcp_stream(s_, id_));
+  }
+  if (!c->c.finished())
+    c->c.abort();
+  s_->flush_conn(*c);
+  s_->after_change(*c);
+  if (w_.canceled)
+    return std::unexpected(io::error::canceled);
+  return std::unexpected(c->c.error().value_or(io::error::connection_refused));
+}
+
+} // namespace vtr::net
