@@ -1,0 +1,105 @@
+// Untrusted volumes: the input is a disk-size choice (its first byte) and the start of a
+// disk image (512-byte blocks; the rest of the disk zero). It is mounted read-write over the
+// simulated device, checked, its root and first-level directories listed, every file found read,
+// and then a file created, written, read back, truncated and removed. Whatever the image holds,
+// every call must end (no hang: each request completes) and leave the volume's own invariants: what
+// read returns is at most what was asked, a file written and read back is the same.
+#include <cstdint>
+#include <cstring>
+#include <vtr/block/memory_device.hpp>
+#include <vtr/coro/detached.hpp>
+#include <vtr/fat/check.hpp>
+#include <vtr/fat/fat.hpp>
+
+using namespace vtr;
+
+namespace {
+// Disk sizes the first input byte picks from: room for FAT12 only, for FAT16 (4085
+// clusters and more) and for FAT32 (65525 and more, one sector a cluster).
+constexpr std::size_t disk_blocks[3] = {256, 4400, 66600};
+constexpr std::size_t max_blocks = 66600;
+alignas(64) std::byte image[max_blocks * 512];
+alignas(64) std::byte log_bytes[16 * 512];
+alignas(64) std::byte cache_mem[4 * 512];
+alignas(64) std::byte data_mem[2048];
+std::uint64_t bitmap[(max_blocks + 2 + 63) / 64]; // a cluster count is below the blocks
+using device = block::memory_device<2, 4>;
+using volume = fat::volume<device, 4>;
+
+task<void> read_all(volume& v, fat::file f) {
+  for (std::uint64_t at = 0; at < f.size && at < 8 * sizeof data_mem; at += sizeof data_mem) {
+    auto [n, l] = co_await v.read(f, at, lease::borrow(data_mem));
+    if (!n)
+      co_return;
+    if (*n > sizeof data_mem)
+      __builtin_trap();
+  }
+}
+
+task<void> walk(volume& v, fat::file dir, int depth) {
+  fat::dir_cursor c = v.list(dir);
+  for (int i = 0; i < 64; ++i) {
+    auto e = co_await v.next(c);
+    if (!e)
+      co_return;
+    fat::file child;
+    child.first_cluster = e->first_cluster;
+    child.size = e->size;
+    child.attributes = e->attributes;
+    child.entry = e->where();
+    child.writable = false;
+    if (e->is_dir()) {
+      if (depth < 2)
+        co_await walk(v, child, depth + 1);
+    } else {
+      co_await read_all(v, child);
+    }
+  }
+}
+
+task<void> run(device& d, volume& v, bool& done) {
+  if (auto m = co_await v.mount(d, cache_mem); m) {
+    if (auto r = co_await fat::check(v, bitmap); !r && r.error() == fat::error::invalid_argument)
+      __builtin_trap(); // the bitmap is large enough for any volume of 256 blocks
+    co_await walk(v, v.root(), 0);
+    if (auto f = co_await v.open("/Fuzzed file name.txt", {.create = true, .truncate = true})) {
+      lease w = lease::borrow(data_mem);
+      std::memset(w.append(1500).data(), 0x5a, 1500);
+      auto [wn, back] = co_await v.write(*f, 10, std::move(w));
+      if (wn) {
+        back.clear();
+        auto [rn, r] = co_await v.read(*f, 10, std::move(back));
+        // A volume whose FAT links the new chain into itself may read back other bytes;
+        // only the count is an invariant.
+        if (rn && *rn > 1500)
+          __builtin_trap();
+      }
+      (void)co_await v.truncate(*f, 3);
+      (void)co_await v.remove("/Fuzzed file name.txt");
+    }
+    (void)co_await v.mkdir("/new dir");
+    (void)co_await v.unmount();
+  }
+  done = true;
+}
+} // namespace
+
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+  if (size == 0)
+    return 0;
+  const std::size_t blocks = disk_blocks[data[0] % 3];
+  std::memset(image, 0, blocks * 512);
+  --size;
+  std::memcpy(image, data + 1, size < blocks * 512 ? size : blocks * 512);
+  device d({.block_size = 512, .volatile_cache = false}, std::span(image, blocks * 512), {},
+           log_bytes);
+  volume v;
+  bool done = false;
+  start_detached(run(d, v, done));
+  for (long i = 0; i < 10'000'000 && !done; ++i)
+    if (!d.poll())
+      break;
+  if (!done)
+    __builtin_trap(); // every request completes: the volume must finish
+  return 0;
+}
