@@ -66,7 +66,7 @@
       MTUs above 1500 clamped, jumbo frames not supported).
 - IPv4 PMTU discovery moved to phase 6c (owner, 2026-12-07); IPv6 PMTU discovery stays
   here with IPv6.
-- [ ] `dns`: asynchronous client and caching resolver; mDNS over IPv6, AAAA records and
+- [x] `dns`: asynchronous client and caching resolver; mDNS over IPv6, AAAA records and
       DNS-SD (the M1 responder answers A only, so the HTTP service cannot be browsed).
       With it, `ntp` servers given by name, re-resolved no faster than the TTL (RFC 4330
       10.6 and 10.7, `rfc4330.md` row 21).
@@ -78,8 +78,8 @@
         mutants killed (the survivor, an unreachable receive-side no-buffer wait, is in
         the README's hazards). No TCP, EDNS or DNSSEC (README "Not supported").
       - [x] NTP by name (2026-12-10): `ntp::client::run_named` with `dns::named_endpoint`,
-        looked up again only when the TTL ends; `rfc4330.md` row 21 met. partial:
-        `named_endpoint` over IPv6 (AAAA) is untested.
+        looked up again only when the TTL ends; `rfc4330.md` row 21 met.
+        `named_endpoint` over IPv6 (AAAA, a dual-stack socket) tested 2026-12-11.
       - [x] mDNS over IPv6 and AAAA records (2026-12-10, decision 0044 step 1): the
         responder over a dual-stack `udp6_socket` owns A and up to 4 AAAA records, both
         groups, 6.2 additional records, per-record known answers and rate limits, the

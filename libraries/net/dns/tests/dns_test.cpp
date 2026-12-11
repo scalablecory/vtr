@@ -131,9 +131,20 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop, bool
 }
 
 // --- the setup ---------------------------------------------------------------------------------
-template <std::size_t Slots = 8>
+constexpr net::stack_limits v6_limits = [] {
+  net::stack_limits l;
+  l.ipv6_addresses = 4;
+  l.ipv6_neighbors = 4;
+  return l;
+}();
+
+// `V6`: the client asks over a dual-stack `udp6_socket`, the IPv4 servers at their mapped
+// addresses (::ffff:10.0.0.1).
+template <std::size_t Slots = 8, bool V6 = false>
 struct lab {
-  using resolver_type = dns::resolver<net::udp_socket_source, exec::executor, Slots>;
+  using source_type = std::conditional_t<V6, net::udp6_socket_source, net::udp_socket_source>;
+  using resolver_type = dns::resolver<source_type, exec::executor, Slots>;
+  using endpoint = typename resolver_type::endpoint;
   explicit lab(unsigned servers = 1) {
     n.add_host(1); // the servers, 10.0.0.1 and 10.0.0.3
     n.add_host(2); // the client, 10.0.0.2
@@ -150,13 +161,13 @@ struct lab {
     stop.request_cancel();
     n.run_until([&] { return done[0] && (server_count < 2 || done[1]); }, seconds(5));
   }
-  sim_network n;
+  net::testing::basic_sim_network<256, V6 ? v6_limits : net::stack_limits{}> n;
   server_script scripts[2];
   bool done[2] = {false, false};
   unsigned server_count = 1;
   io::cancel_source stop;
   fixed_buffer_pool<2048, 8> pool;
-  net::udp_socket_source sockets{nullptr}; // the client's stack, set once it exists
+  source_type sockets{nullptr}; // the client's stack, set once it exists
   dns::config cfg{.seed = {0x646e, 0x7331}};
 
   task<void> lookup(resolver_type& r, const char* name, std::uint16_t type, dns::result* out,
@@ -174,11 +185,17 @@ struct lab {
   }
   resolver_type make() {
     resolver_type r(sockets, n.ex, pool, cfg);
-    std::vector<io::ipv4_endpoint> eps{{addr(1), 0}};
+    std::vector<endpoint> eps{at(addr(1), 0)};
     if (server_count > 1)
-      eps.push_back({addr(3), 53});
+      eps.push_back(at(addr(3), 53));
     r.set_servers(eps);
     return r;
+  }
+  static endpoint at(io::ipv4_address a, std::uint16_t port) {
+    if constexpr (V6)
+      return {io::ipv6_address::mapped(a), port};
+    else
+      return {a, port};
   }
 };
 
@@ -303,8 +320,8 @@ TEST_CASE("dns: an answer with TTL 0 does not take a cache slot") {
 }
 
 namespace {
-template <class Named>
-task<void> locate(Named& n, std::optional<dns::located<io::ipv4_endpoint>>* out, bool* done) {
+template <class Named, class E>
+task<void> locate(Named& n, std::optional<dns::located<E>>* out, bool* done) {
   *out = co_await n.resolve({});
   *done = true;
 }
@@ -333,6 +350,29 @@ TEST_CASE("dns: named_endpoint gives the first address with the service's port a
   t.n.ex.spawn(locate(missing, &got, &done));
   REQUIRE(t.n.run_until([&] { return done; }, seconds(30)));
   CHECK(!got.has_value());
+}
+
+TEST_CASE("dns: over a dual-stack socket named_endpoint asks for AAAA and gives an IPv6 "
+          "endpoint; an IPv4 server is reached at its mapped address") {
+  lab<8, true> t;
+  const auto v6addr = io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0x7b);
+  t.scripts[0].answers = {
+      {"ntp.example", dns::type_aaaa, 60,
+       std::vector<std::byte>(reinterpret_cast<const std::byte*>(v6addr.bytes.data()),
+                              reinterpret_cast<const std::byte*>(v6addr.bytes.data()) + 16)},
+      {"ntp.example", dns::type_a, 60, v4(web)}};
+  auto r = t.make();
+  dns::named_endpoint named(r, "ntp.example", 123);
+  std::optional<dns::located<io::ipv6_endpoint>> got;
+  bool done = false;
+  const instant before = t.n.w.now();
+  t.n.ex.spawn(locate(named, &got, &done));
+  REQUIRE(t.n.run_until([&] { return done; }, seconds(30)));
+  REQUIRE(got.has_value());
+  CHECK(got->server == io::ipv6_endpoint{v6addr, 123});
+  CHECK(got->expires - before <= seconds(60));
+  REQUIRE(t.scripts[0].log.size() == 1u);
+  CHECK_EQ(t.scripts[0].log[0].type, dns::type_aaaa);
 }
 
 // --- negative answers --------------------------------------------------------------------------

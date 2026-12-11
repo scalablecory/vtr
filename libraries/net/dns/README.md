@@ -56,16 +56,15 @@ one query. A lookup stops at once when its token is canceled. No allocation.
   servers, so not a spin; the send's own check, which waits, fails first in practice).
   Its mutation survives for that reason.
 - **The cache is flushed by `set_servers`.**
-- **`named_endpoint` over IPv6 is untested.** `dns::named_endpoint` (a service given by
-  name, for `ntp::client::run_named`) asks for AAAA records when the resolver's sockets
-  are IPv6 ones; the tests run it over IPv4 only.
 
 ## Verification
 `tests/dns_test.cpp`: scripted servers on the native stack over a simulated segment:
 answers and caching to the TTL, CNAME chains, AAAA, TTL caps and TTL 0, eviction,
 negative caching with and without an SOA, no data, server failover on SERVFAIL, REFUSED and
 truncation, timeouts with doubling waits and fresh IDs and ports, forged answers (another
-ID, question or port), an empty buffer pool, and the parser's refusals and limits. Each
+ID, question or port), an empty buffer pool, the parser's refusals and limits, and
+`named_endpoint` over both families (over a dual-stack `udp6_socket` it asks for AAAA and
+reaches an IPv4 server at its mapped address; `build/dns-v6-mut.json`). Each
 rule's mutation is killed but one (above; `build/dns-mut.json`). `fuzz/message_fuzz.cpp`
 (`dns_message_fuzz`) fuzzes the reader, a name round trip and `parse_response`, seeded
 from `fuzz/corpus/`.
