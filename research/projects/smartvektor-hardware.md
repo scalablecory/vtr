@@ -268,6 +268,11 @@ has been validated here.
 Searches of public patent/product/manual/review material have not recovered a
 verified original-ZO BOM, op-amp/digital-potentiometer model numbers, production
 schematic, original-unit complex response or calibrated nonlinear residual.
+On 2026-12-11, additional board-image searches and exact text searches combining
+`digizoid` with `PCB`, `disassembled`, `OPA` and `schematic` likewise produced no
+verifiable component identification or traced production board. Repeated vendor
+PCB specifications and unrelated electronics are not teardown evidence. This is
+a bounded search result, not proof that no such documentation exists anywhere.
 The live manufacturer site and an archive CDX query were inaccessible, but the
 archive availability API and raw replay subsequently recovered the primary
 documents listed in the [source ledger](smartvektor/archive-sources.md). Thus

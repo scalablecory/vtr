@@ -231,16 +231,14 @@ it; an arbitrary delay between patent blocks would change its behavior.
   processing engine from a UI that renders knobs or exposes selected preset macros.
 - Candidate EQ parameters: type, frequency, gain and Q. Candidate types: bell,
   low/high shelf and high/low pass. The supported set remains open.
-- A global strength could scale a complete preset; optional per-stage strengths
-  could control individual contributions. The owner has requested continuous
-  strength but has not selected this global/per-stage arrangement.
-- Candidate strength mapping for bell/shelf gain:
-  `effective_gain_db = global_strength * stage_strength * configured_gain_db`.
-  This is a starting proposal, not a universal mapping for cutoff, Q, phase or
-  nonlinear stages. It does not preserve every possible original ZO contour path.
-- Candidate endpoint contract: zero strength is neutral and one reaches the
-  configured effect. Define bypass, latency and state behavior explicitly before
-  adopting it, particularly for high/low pass filters and nonlinear stages.
+- The [first EQ profile proposal](../../design/parametric-eq-profile.md) makes a
+  concrete recommendation: per-control continuous strength, an explicit optional
+  whole-preset macro, initially neutral bass/treble, and distinct live-state versus
+  steady-neutral behavior. It also specifies proposed control validation, channel
+  views, numerical reference precision, invalid-frame handling and EOF selection.
+  These are assistant design choices for review, not additional agreed owner
+  requirements, a recovered ZO response or validated implementation. A simple dB
+  multiplier is not a universal contour/cutoff/Q/phase/nonlinearity mapping.
 - Smooth live parameter changes and use logarithmic frequency control. Choose
   transition algorithms by stability and audible behavior, not simply coefficient
   interpolation.
@@ -547,11 +545,12 @@ None. Only the ad-hoc plan index is extended.
 
 Design topics to resolve incrementally; none blocks creation of this plan:
 
-- Does strength apply to the whole preset, each stage, or both?
+- Does the proposed per-control strength/explicit macro arrangement match the
+  intended controls? A concrete starting profile now exists for review.
 - The default exposes bass and treble. Which contour curves, initial values and
   stage types should implement those controls?
-- Is the first target an original-ZO-inspired preset, a general audio-processing
-  engine, or both? How closely must a preset reproduce the original device?
+- The session asks for both the general processing engine and original-ZO-inspired
+  character. Which original reference and fidelity limits should freeze the preset?
 - Which channel layouts, internal arithmetic/coefficient precision and execution
   targets matter for the first implementation? Audio samples are float32.
 - Is the int64.org review the owner's, and are original measurement files still
@@ -630,3 +629,11 @@ Design topics to resolve incrementally; none blocks creation of this plan:
   requirements. The six-test probe and five-test independent audit agree; an
   expanded binary32 denominator is unsuitable for the demonstrated case. All
   hardware-reference, full-domain and time-domain validation gaps remain open.
+- 2026-12-11: Further board-photo/component/schematic searches found no verifiable
+  production circuit. Added `design/parametric-eq-profile.md` as a concrete
+  control/audio/lifecycle proposal, preserving the original sound target and
+  separating ordinary API choices from missing measured contour/character data.
+- 2026-12-11: Fresh review of the EQ profile identified EQ-01 through EQ-04:
+  tail counts, full-range default preparation, stage-local versus external failure
+  counts, and float32 output conversion overflow. Recorded the report before
+  specification fixes; all are design scenarios, not implemented runtime bugs.
