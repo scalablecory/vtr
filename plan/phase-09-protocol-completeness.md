@@ -165,7 +165,20 @@
 - [ ] Open items of the `rp2350-riscv` ad-hoc branch (`plan/adhoc/rp2350-riscv.md`,
       merged 2026-12-10 as 0258e7f at the owner's request; decision 0041 proposed):
       - `adversarial-review` of `hal/riscv` and `platforms/riscv32-virt` (untested by
-        review).
+        review). Done 2026-12-10: `plan/reviews/2026-12-10-riscv.md`, findings RV-1 to
+        RV-9, fixed in the items below.
+      - [ ] RV-1: without semihosting, exit and panic re-trap on the `ebreak` and loop,
+        alternating stacks into the page region; an image run without semihosting must halt.
+      - [ ] RV-2: the PLIC handler completes a masked source, which a conforming PLIC
+        ignores; complete first (a register model of a conforming PLIC shows it).
+      - [ ] RV-3: the idle wait's interrupt mask between the check and the WFI is untested.
+      - [ ] RV-4, RV-6: the guard's extent and a load fault in it are untested.
+      - [ ] RV-5: claim draining, the threshold and `enable_line`'s mask are untested.
+      - [ ] RV-7: a line before the sink is set stays masked; `plic::setup` does not check
+        that device lines follow the software lines.
+      - [ ] RV-8: `_start` does not park harts other than 0.
+      - [ ] RV-9: `hal/riscv` README hazards, decision 0041 and the branch plan disagree
+        with the code.
       - External interrupts: QEMU's PLIC, and Xh3irq on the chip (`partial: no device
         lines`; the interrupt lines are software lines only). PLIC done 2026-12-10
         (`hal/riscv` `plic.hpp`: claim, mask, complete, raise; the driver unmasks;
