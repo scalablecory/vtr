@@ -7,11 +7,12 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
       under the delegation, 2026-12-11; decision 0045):
   - [ ] `crypto` skeleton, the `security` area, SHA-256/384/512, HMAC, HKDF
         (FIPS 180-4 and CAVP vectors, RFC 4231, RFC 5869), benchmarks.
-  - [ ] Constant-time check: a ctest target running the secret-handling operations
+  - [x] Constant-time check: a ctest target running the secret-handling operations
         under valgrind memcheck with secrets marked undefined; it fails on a planted
-        secret-dependent branch.
-  - [ ] ChaCha20-Poly1305 (RFC 8439 vectors, Wycheproof).
-  - [ ] AES-128/256-GCM: bitsliced software AES and table-free GHASH; AES-NI with
+        secret-dependent branch (`crypto_ct_test`, `crypto_ct_planted`; 2026-12-11).
+  - [x] ChaCha20-Poly1305 (RFC 8439 vectors, Wycheproof, Poly1305 edge cases against
+        OpenSSL; `crypto_aead_test`, `crypto_aead_fuzz`; 2026-12-11).
+  - [x] AES-128/256-GCM: bitsliced software AES and table-free GHASH; AES-NI with
         PCLMULQDQ and ARMv8 AES with PMULL selected from `crypto::cpu_features`
         filled by the HAL (FIPS 197, SP 800-38D vectors, Wycheproof).
   - [ ] Constant-time multiprecision core (64- and 32-bit limbs), X25519 (RFC 7748),

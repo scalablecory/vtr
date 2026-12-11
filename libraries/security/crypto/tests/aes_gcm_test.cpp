@@ -1,0 +1,345 @@
+// AES and AES-GCM against NIST's CAVP files (ECB known answers, GCM encrypt and decrypt
+// with forged tags), the Wycheproof AES-GCM set and SP 800-38D's reference GHASH, run on
+// every implementation the host has: the portable one always, AES-NI with PCLMULQDQ on
+// x86-64, the ARMv8 AES and PMULL instructions on AArch64 (qemu-user's -cpu max has them).
+#include "vectors.hpp"
+#include <cstring>
+#include <random>
+#include <vector>
+#include <vtr/crypto/aes_gcm.hpp>
+#include <vtr/crypto/sha2.hpp>
+#include <vtr/testing/testing.hpp>
+#if defined(__aarch64__)
+#include <sys/auxv.h>
+#endif
+
+using namespace vtr;
+using namespace vtr::crypto::testing;
+using crypto::detail::gcm_impl;
+
+namespace {
+
+// The accelerated features this host has (the test may probe; the library may not).
+crypto::cpu_features host() {
+#if defined(__x86_64__)
+  return {.aes = __builtin_cpu_supports("aes") && __builtin_cpu_supports("pclmul"),
+          .clmul = __builtin_cpu_supports("pclmul") && __builtin_cpu_supports("ssse3")};
+#elif defined(__aarch64__)
+  const unsigned long hw = getauxval(AT_HWCAP);
+  return {.aes = (hw & (1ul << 3)) != 0, .clmul = (hw & (1ul << 4)) != 0}; // HWCAP_AES, PMULL
+#else
+  return {};
+#endif
+}
+
+// The feature sets to run: portable, and the host's acceleration when it has one.
+std::vector<crypto::cpu_features> variants() {
+  std::vector<crypto::cpu_features> v{crypto::cpu_features{}};
+  if (host().aes && host().clmul)
+    v.push_back(host());
+  return v;
+}
+
+const char* name(gcm_impl i) {
+  return i == gcm_impl::x86 ? "x86" : i == gcm_impl::arm ? "arm" : "portable";
+}
+
+template <std::size_t N>
+std::span<const std::byte, N> fixed(const std::vector<std::byte>& v) {
+  return std::span<const std::byte, N>(v.data(), N);
+}
+
+// One block through the cipher, for the ECB known answers.
+std::string encrypt_block(const std::vector<std::byte>& key, const std::vector<std::byte>& pt,
+                          crypto::cpu_features f) {
+  std::byte out[16];
+  if (key.size() == 16) {
+    const crypto::aes128_gcm a(fixed<16>(key), f);
+    crypto::detail::aes_encrypt_block(a.keyed(), pt.data(), out);
+  } else {
+    const crypto::aes256_gcm a(fixed<32>(key), f);
+    crypto::detail::aes_encrypt_block(a.keyed(), pt.data(), out);
+  }
+  return to_hex(out);
+}
+
+std::size_t check_ecb(const std::string& file, crypto::cpu_features f) {
+  std::size_t n = 0;
+  for (const auto& c : read_vectors(file)) {
+    if (!c.has("CIPHERTEXT") || !c.group.count("ENCRYPT"))
+      continue;
+    CHECK_EQ(encrypt_block(hex(c["KEY"]), hex(c["PLAINTEXT"]), f), c["CIPHERTEXT"]);
+    ++n;
+  }
+  return n;
+}
+
+// seal and open through the right key size; `ok` false means open refused.
+struct gcm_result {
+  bool ok;
+  std::vector<std::byte> out;
+};
+gcm_result gcm_seal(const std::vector<std::byte>& key, const std::vector<std::byte>& iv,
+                    const std::vector<std::byte>& aad, const std::vector<std::byte>& pt,
+                    crypto::cpu_features f) {
+  std::vector<std::byte> out(pt.size() + 16);
+  bool ok;
+  if (key.size() == 16)
+    ok = crypto::aes128_gcm(fixed<16>(key), f).seal(fixed<12>(iv), aad, pt, out);
+  else
+    ok = crypto::aes256_gcm(fixed<32>(key), f).seal(fixed<12>(iv), aad, pt, out);
+  return {ok, out};
+}
+gcm_result gcm_open(const std::vector<std::byte>& key, const std::vector<std::byte>& iv,
+                    const std::vector<std::byte>& aad, const std::vector<std::byte>& sealed,
+                    crypto::cpu_features f) {
+  std::vector<std::byte> out(sealed.size() - 16, std::byte{0xa5});
+  bool ok;
+  if (key.size() == 16)
+    ok = crypto::aes128_gcm(fixed<16>(key), f).open(fixed<12>(iv), aad, sealed, out);
+  else
+    ok = crypto::aes256_gcm(fixed<32>(key), f).open(fixed<12>(iv), aad, sealed, out);
+  return {ok, out};
+}
+
+bool untouched(const std::vector<std::byte>& v) {
+  for (auto b : v)
+    if (b != std::byte{0xa5})
+      return false;
+  return true;
+}
+
+// SP 800-38D algorithm 1 (bit by bit), the reference the fast GHASHes are checked with.
+std::vector<std::byte> ref_gf_mul(std::vector<std::byte> x, const std::vector<std::byte>& y) {
+  std::vector<std::byte> z(16), v = y;
+  for (int i = 0; i < 128; ++i) {
+    if ((static_cast<unsigned>(x[i / 8]) >> (7 - i % 8)) & 1)
+      for (int j = 0; j < 16; ++j)
+        z[j] ^= v[j];
+    const bool lsb = (static_cast<unsigned>(v[15]) & 1) != 0;
+    for (int j = 15; j > 0; --j)
+      v[j] = static_cast<std::byte>((static_cast<unsigned>(v[j]) >> 1) |
+                                    ((static_cast<unsigned>(v[j - 1]) & 1) << 7));
+    v[0] = static_cast<std::byte>(static_cast<unsigned>(v[0]) >> 1);
+    if (lsb)
+      v[0] ^= std::byte{0xe1};
+  }
+  return z;
+}
+
+} // namespace
+
+TEST_CASE("crypto: aes FIPS 197 appendix C examples") {
+  for (auto f : variants()) {
+    std::vector<std::byte> key(32), pt(16);
+    for (int i = 0; i < 32; ++i)
+      key[i] = static_cast<std::byte>(i);
+    for (int i = 0; i < 16; ++i)
+      pt[i] = static_cast<std::byte>(i * 0x11);
+    CHECK_EQ(encrypt_block(std::vector<std::byte>(key.begin(), key.begin() + 16), pt, f),
+             "69c4e0d86a7b0430d8cdb78070b4c55a");
+    CHECK_EQ(encrypt_block(key, pt, f), "8ea2b7ca516745bfeafc49904b496089");
+  }
+}
+
+TEST_CASE("crypto: aes CAVP ECB known answers, 128- and 256-bit keys") {
+  for (auto f : variants()) {
+    std::size_t n = 0;
+    for (const char* t : {"GFSbox", "KeySbox", "VarKey", "VarTxt"})
+      for (const char* k : {"128", "256"})
+        n += check_ecb(std::string("ECB") + t + k + ".rsp", f);
+    // GFSbox 7 + 5, KeySbox 21 + 16, VarKey 128 + 256, VarTxt 128 + 128.
+    CHECK_EQ(n, 689u);
+  }
+}
+
+TEST_CASE("crypto: aes-gcm CAVP encryption, 96-bit IVs and 128-bit tags") {
+  for (auto f : variants()) {
+    std::size_t n = 0;
+    for (const char* file : {"gcmEncryptExtIV128.rsp", "gcmEncryptExtIV256.rsp"})
+      for (const auto& c : read_vectors(file)) {
+        if (!c.has("Tag"))
+          continue;
+        const auto r = gcm_seal(hex(c["Key"]), hex(c["IV"]), hex(c["AAD"]), hex(c["PT"]), f);
+        REQUIRE(r.ok);
+        CHECK_EQ(to_hex(r.out), c["CT"] + c["Tag"]);
+        ++n;
+      }
+    CHECK_EQ(n, 750u);
+  }
+}
+
+TEST_CASE("crypto: aes-gcm CAVP decryption, including forged tags") {
+  for (auto f : variants()) {
+    std::size_t n = 0, forged = 0;
+    for (const char* file : {"gcmDecrypt128.rsp", "gcmDecrypt256.rsp"})
+      for (const auto& c : read_vectors(file)) {
+        if (!c.has("Tag"))
+          continue;
+        auto sealed = hex(c["CT"]);
+        const auto tag = hex(c["Tag"]);
+        sealed.insert(sealed.end(), tag.begin(), tag.end());
+        const auto r = gcm_open(hex(c["Key"]), hex(c["IV"]), hex(c["AAD"]), sealed, f);
+        if (c.has("FAIL")) {
+          CHECK(!r.ok);
+          CHECK(untouched(r.out));
+          ++forged;
+        } else {
+          CHECK(r.ok);
+          CHECK_EQ(to_hex(r.out), c["PT"]);
+        }
+        ++n;
+      }
+    CHECK_EQ(n, 750u);
+    CHECK(forged > 300);
+  }
+}
+
+TEST_CASE("crypto: aes-gcm Wycheproof set for 128- and 256-bit keys") {
+  for (auto f : variants()) {
+    std::size_t n = 0, skipped = 0;
+    for (const auto& c : read_vectors("wycheproof_aes_gcm.rsp")) {
+      if (!c.has("tcId"))
+        continue;
+      const auto key = hex(c["key"]), iv = hex(c["iv"]);
+      if ((key.size() != 16 && key.size() != 32) || iv.size() != 12 || c["tagSize"] != "128") {
+        ++skipped; // AES-192, other nonce or tag sizes: not expressible through the types
+        continue;
+      }
+      auto sealed = hex(c["ct"]);
+      const auto tag = hex(c["tag"]);
+      sealed.insert(sealed.end(), tag.begin(), tag.end());
+      const auto r = gcm_open(key, iv, hex(c["aad"]), sealed, f);
+      const bool valid = c["result"] == "valid";
+      CHECK_EQ(r.ok, valid);
+      if (valid) {
+        CHECK_EQ(to_hex(r.out), c["msg"]);
+        const auto s = gcm_seal(key, iv, hex(c["aad"]), hex(c["msg"]), f);
+        CHECK(s.out == sealed);
+      } else {
+        CHECK(untouched(r.out));
+      }
+      ++n;
+    }
+    CHECK_EQ(n, 133u); // 54 of them invalid
+    CHECK_EQ(n + skipped, 316u);
+  }
+}
+
+TEST_CASE("crypto: aes-gcm selects the accelerated path only when both features exist") {
+  std::vector<std::byte> key(16);
+  CHECK(crypto::aes128_gcm(fixed<16>(key)).implementation() == gcm_impl::portable);
+  CHECK(crypto::aes128_gcm(fixed<16>(key), {.aes = true, .clmul = false}).implementation() ==
+        gcm_impl::portable);
+  CHECK(crypto::aes128_gcm(fixed<16>(key), {.aes = false, .clmul = true}).implementation() ==
+        gcm_impl::portable);
+  if (host().aes && host().clmul) {
+    const auto impl = crypto::aes128_gcm(fixed<16>(key), host()).implementation();
+    CHECK(impl != gcm_impl::portable);
+    std::printf("accelerated path: %s\n", name(impl));
+  } else {
+    std::printf("no accelerated path on this host\n");
+  }
+}
+
+TEST_CASE("crypto: aes-gcm implementations agree on random keys, lengths and aad") {
+  const auto vs = variants();
+  if (vs.size() < 2)
+    SKIP("this host has no accelerated AES-GCM to compare against");
+  std::mt19937_64 rng(38);
+  auto bytes = [&](std::size_t n) {
+    std::vector<std::byte> v(n);
+    for (auto& b : v)
+      b = static_cast<std::byte>(rng());
+    return v;
+  };
+  for (int i = 0; i < 300; ++i) {
+    const auto key = bytes(i % 2 ? 32 : 16), iv = bytes(12), aad = bytes(rng() % 70),
+               pt = bytes(rng() % 300);
+    const auto a = gcm_seal(key, iv, aad, pt, vs[0]);
+    const auto b = gcm_seal(key, iv, aad, pt, vs[1]);
+    CHECK(a.out == b.out);
+  }
+}
+
+TEST_CASE("crypto: ghash matches SP 800-38D's bitwise algorithm") {
+  // With an empty message and a one-block aad X, the tag is X H^2 + L H + E(K, J0) (L
+  // the lengths block). Two such tags under one key and nonce differ by (X + X') H^2:
+  // that difference is checked against the reference multiplication for random X, X'.
+  std::mt19937_64 rng(1);
+  for (auto f : variants()) {
+    for (int i = 0; i < 64; ++i) {
+      std::vector<std::byte> key(16), iv(12), x(16), x2(16);
+      for (auto* v : {&key, &iv, &x, &x2})
+        for (auto& b : *v)
+          b = static_cast<std::byte>(rng());
+      const auto t1 = gcm_seal(key, iv, x, {}, f).out, t2 = gcm_seal(key, iv, x2, {}, f).out;
+      // H = E(K, 0).
+      std::vector<std::byte> zero(16), h(16);
+      const crypto::aes128_gcm a(fixed<16>(key), f);
+      crypto::detail::aes_encrypt_block(a.keyed(), zero.data(), h.data());
+      std::vector<std::byte> d(16);
+      for (int j = 0; j < 16; ++j)
+        d[j] = x[j] ^ x2[j];
+      const auto want = ref_gf_mul(ref_gf_mul(d, h), h);
+      std::vector<std::byte> got(16);
+      for (int j = 0; j < 16; ++j)
+        got[j] = t1[j] ^ t2[j];
+      CHECK(got == want);
+    }
+  }
+}
+
+TEST_CASE("crypto: aes-gcm long message matches pyca/cryptography") {
+  // 1000 bytes run the four-block loops; the CAVP messages are all shorter than 64.
+  // Reference: AESGCM(key).encrypt(iv, pt, aad) hashed with SHA-256, computed with the
+  // Python cryptography package (OpenSSL).
+  for (auto f : variants())
+    for (std::size_t n : {16u, 32u}) {
+      std::vector<std::byte> key(n), iv(12), aad(20), pt(1000);
+      for (std::size_t i = 0; i < n; ++i)
+        key[i] = static_cast<std::byte>(i * 13 + 1);
+      for (std::size_t i = 0; i < 12; ++i)
+        iv[i] = static_cast<std::byte>(i);
+      for (std::size_t i = 0; i < 20; ++i)
+        aad[i] = static_cast<std::byte>(i);
+      for (std::size_t i = 0; i < 1000; ++i)
+        pt[i] = static_cast<std::byte>(i * 7);
+      const auto r = gcm_seal(key, iv, aad, pt, f);
+      REQUIRE(r.ok);
+      CHECK_EQ(to_hex(crypto::sha256::hash(r.out)),
+               n == 16 ? "4e48c9b3f73cda7f2d983786cbaab3d630a3315d5543c64a2925fe800498d868"
+                       : "e5bc5341478f377d69ea20a7d01c199346c3cebbb7e970582952db7b935f651d");
+    }
+}
+
+TEST_CASE("crypto: aes-gcm seals and opens in place and refuses wrong sizes") {
+  for (auto f : variants()) {
+    std::vector<std::byte> key(32, std::byte{3}), iv(12, std::byte{4}), aad(9, std::byte{5});
+    const crypto::aes256_gcm a(fixed<32>(key), f);
+    for (std::size_t len : {0u, 1u, 15u, 16u, 17u, 63u, 64u, 65u, 1000u}) {
+      std::vector<std::byte> msg(len);
+      for (std::size_t i = 0; i < len; ++i)
+        msg[i] = static_cast<std::byte>(i * 7);
+      std::vector<std::byte> copy(len + 16), buf(msg);
+      buf.resize(len + 16);
+      REQUIRE(a.seal(fixed<12>(iv), aad, msg, copy));
+      REQUIRE(a.seal(fixed<12>(iv), aad, std::span(buf).first(len), buf));
+      CHECK(buf == copy);
+      REQUIRE(a.open(fixed<12>(iv), aad, buf, std::span(buf).first(len)));
+      CHECK(std::equal(msg.begin(), msg.end(), buf.begin()));
+      // Any flipped bit of the record is refused, with nothing written.
+      std::vector<std::byte> out(len, std::byte{0xa5});
+      for (std::size_t i = 0; i < copy.size(); i += 5) {
+        copy[i] ^= std::byte{0x80};
+        CHECK(!a.open(fixed<12>(iv), aad, copy, out));
+        copy[i] ^= std::byte{0x80};
+      }
+      CHECK(untouched(out));
+    }
+    std::vector<std::byte> msg(10), out(25), big(27), small(15);
+    CHECK(!a.seal(fixed<12>(iv), aad, msg, out));
+    CHECK(!a.seal(fixed<12>(iv), aad, msg, big));
+    CHECK(!a.open(fixed<12>(iv), aad, small, std::span(out).first(0)));
+  }
+}

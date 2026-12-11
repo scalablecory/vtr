@@ -2,8 +2,9 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-crypto VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME crypto KIND portable DEPS core SOURCES src/sha2.cpp src/chacha20_poly1305.cpp)
-foreach(t hash aead)
+vtr_library(NAME crypto KIND portable DEPS core SOURCES src/sha2.cpp src/chacha20_poly1305.cpp
+  src/aes_gcm.cpp src/aes_x86.cpp src/aes_arm.cpp)
+foreach(t hash aead aes_gcm)
   vtr_test(NAME crypto_${t}_test SOURCES tests/${t}_test.cpp DEPS crypto)
   if(TARGET crypto_${t}_test)
     target_compile_definitions(crypto_${t}_test PRIVATE

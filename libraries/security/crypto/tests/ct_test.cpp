@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstring>
 #include <valgrind/memcheck.h>
+#include <vtr/crypto/aes_gcm.hpp>
 #include <vtr/crypto/bytes.hpp>
 #include <vtr/crypto/chacha20_poly1305.hpp>
 #include <vtr/crypto/hmac.hpp>
@@ -92,6 +93,27 @@ void aead() {
   expect(!a.open(nonce, {}, out, back), "forged tag refused");
 }
 
+// AES-GCM on the portable path (the bitsliced cipher and the spaced-bit GHASH) and, when
+// the host has them, the accelerated instructions; key and plaintext secret.
+void aes_gcm(crypto::cpu_features f) {
+  std::byte key[32], nonce_bytes[12] = {}, msg[100], out[116], back[100];
+  std::memset(key, 0x6b, sizeof key);
+  std::memset(msg, 0x2c, sizeof msg);
+  secret(key);
+  secret(msg);
+  const crypto::aes256_gcm a{std::span<const std::byte, 32>(key), f};
+  const crypto::aes128_gcm b{std::span<const std::byte, 16>(key, 16), f};
+  const std::span<const std::byte, 12> nonce(nonce_bytes);
+  bool ok = a.seal(nonce, {}, msg, out);
+  reveal(out);
+  ok = ok && a.open(nonce, {}, out, back);
+  reveal(back);
+  expect(ok && back[99] == std::byte{0x2c}, "aes-256-gcm round trip");
+  ok = b.seal(nonce, msg, msg, out); // secret aad too
+  reveal(out);
+  expect(ok, "aes-128-gcm seal");
+}
+
 // The controls, which the check must catch in every build: a table load indexed by a
 // secret (a cache-timing leak) and a branch on a secret whose arm has a side effect.
 // (An early-exit comparison is not a reliable control: clang -O2 turns it into a
@@ -118,6 +140,11 @@ int main(int argc, char** argv) {
     hashes();
     macs_and_kdf();
     aead();
+    aes_gcm({});
+#if defined(__x86_64__)
+    if (__builtin_cpu_supports("aes") && __builtin_cpu_supports("pclmul"))
+      aes_gcm({.aes = true, .clmul = true});
+#endif
   }
   const unsigned errors = VALGRIND_COUNT_ERRORS;
   std::printf("crypto ct: %s, %u memcheck errors, %d failures\n",

@@ -80,8 +80,10 @@ inline std::vector<vector_case> read_vectors(const std::string& file) {
     }
     group_open = false;
     const auto eq = line.find('=');
-    if (eq == std::string::npos)
+    if (eq == std::string::npos) {
+      cur.fields[line] = ""; // a bare word, as CAVP's FAIL
       continue;
+    }
     cur.fields[trim(line.substr(0, eq))] = trim(line.substr(eq + 1));
   }
   flush();
