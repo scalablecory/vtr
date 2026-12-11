@@ -201,6 +201,17 @@ private:
 };
 static_assert(io::datagram_socket<udp_socket>);
 
+// Fresh UDP sockets on ephemeral ports, one per DNS query (`dns::socket_source`). The kernel
+// picks each port at random (bind to port 0), so one query's port says nothing of the next
+// (RFC 5452 10).
+struct udp_socket_source {
+  using socket_type = udp_socket;
+  ring* r;
+  io::result<udp_socket> open() noexcept {
+    return udp_socket::bind(*r, {io::ipv4_address::any(), 0});
+  }
+};
+
 // The first IPv4 address of a named interface (for compositions where the OS owns
 // addressing).
 io::result<io::ipv4_address> interface_address(const char* ifname) noexcept;

@@ -166,9 +166,14 @@ std::uint32_t stack::make_ts_offset(io::ipv4_endpoint local, io::ipv4_endpoint r
 std::uint16_t stack::ephemeral_port(io::ipv4_endpoint to) noexcept {
   // RFC 6056 3.3.3 (algorithm 3): offset = F(local address, remote address, remote port,
   // secret); try min + (offset + counter) % count, counter advancing on every attempt.
+  // Without a peer (`udp_bind(0)`: a DNS query's socket) the keyed offset would be the same
+  // for every port, so consecutive ones would follow each other: there the offset is drawn
+  // from the generator for each port instead (algorithm 1, 3.3.1; RFC 5452 10).
   const std::uint64_t w[2] = {std::uint64_t{cfg_.ip.address.value} << 32 | to.address().value,
                               to.port()};
-  const auto offset = static_cast<std::uint32_t>(random::siphash24_words(port_key_, w));
+  const auto offset = to == io::ipv4_endpoint{}
+                          ? rng_.next32()
+                          : static_cast<std::uint32_t>(random::siphash24_words(port_key_, w));
   for (unsigned tries = 0; tries < ephemeral_count; ++tries) {
     const auto p =
         static_cast<std::uint16_t>(ephemeral_min + (offset + port_counter_++) % ephemeral_count);

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A UDP socket bound to port 0 without a peer (`udp_bind(0)`, `udp6_bind(0)`) takes a
+  random ephemeral port (RFC 6056 algorithm 1) instead of algorithm 3's, whose offset is
+  constant without a peer, so consecutive binds had consecutive ports (review P9A-1; RFC
+  5452 10 for DNS queries). `udp_socket_source` passes the socket source contract.
 - Flow steering for per-core stacks sharing one address: `vtr/net/steering.hpp`
   (`flow_steering`, `steer`, `flow_owner`, `fragment_owner`), `steered_receive_loop` and
   `steering_stats` in `device.hpp`, `stack_config::flow_share` and `flow_shares` (the

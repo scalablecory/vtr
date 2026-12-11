@@ -1,8 +1,9 @@
 // A stub resolver (RFC 1035 7, RFC 1123 6.1.3) with a cache (RFC 2181 8, RFC 2308 for
 // negative answers): asks recursive servers for A and AAAA records over UDP, generic over
 // a source of datagram sockets and a timer service. Each query takes a fresh socket (an
-// ephemeral port the stack randomizes) and a random ID, and an answer must come from the
-// server's address and port and repeat the question (RFC 5452 4 and 9.1).
+// ephemeral port the source draws at random: the socket source contract checks it) and a
+// random ID, and an answer must come from the server's address and port and repeat the
+// question (RFC 5452 4, 9.1 and 10).
 #pragma once
 
 #include <algorithm>
@@ -25,8 +26,8 @@
 namespace vtr::dns {
 
 inline constexpr std::uint16_t server_port = 53;
-inline constexpr std::uint16_t type_cname = 5, type_soa = 6;
-inline constexpr std::uint16_t flag_rd = 0x0100, flag_tc = 0x0200;
+inline constexpr std::uint16_t type_ns = 2, type_cname = 5, type_soa = 6;
+inline constexpr std::uint16_t flag_rd = 0x0100, flag_tc = 0x0200, flag_ra = 0x0080;
 inline constexpr std::size_t max_addresses = 4; // kept per answer; more are dropped
 inline constexpr unsigned max_cname_chain = 8;
 
@@ -59,6 +60,10 @@ struct response {
   std::uint8_t dropped = 0;                  // more than max_addresses
   std::uint32_t ttl = 0;                     // the least TTL of the chain and the answers
   std::optional<std::uint32_t> negative_ttl; // NXDOMAIN or no data: from the SOA (RFC 2308 5)
+  bool recursion_available = false;          // RA
+  // No addresses, no SOA and NS records in the authority section: a referral to other
+  // servers, not an answer (RFC 2308 2.2).
+  bool referral = false;
 };
 
 namespace detail {
@@ -91,6 +96,7 @@ inline std::optional<response> parse_response(std::span<const std::byte> msg, st
   response out;
   out.code = static_cast<rcode>(h->flags & 0xf);
   out.truncated = (h->flags & flag_tc) != 0;
+  out.recursion_available = (h->flags & flag_ra) != 0;
   if (out.truncated)
     return out; // the rest may be cut short; the caller does not use it
   const std::size_t want = detail::address_size(type);
@@ -140,19 +146,22 @@ inline std::optional<response> parse_response(std::span<const std::byte> msg, st
       ++out.dropped;
   }
   out.ttl = out.count ? ttl : 0;
-  // A negative answer's TTL: the SOA's in the authority section, at most its MINIMUM.
+  // A negative answer's TTL: the SOA's in the authority section, at most its MINIMUM. NS
+  // records there without an SOA make it a referral (RFC 2308 2.2).
   if (out.count == 0 && (out.code == rcode::name_error || out.code == rcode::no_error)) {
+    bool ns = false;
     for (unsigned i = 0; i < h->nscount; ++i) {
       reader::record rec;
       if (!a.read_record(rec))
         return std::nullopt;
-      if (rec.type != type_soa || rec.rdata.size() < 22)
+      ns |= rec.type == type_ns;
+      if (rec.type != type_soa || rec.rdata.size() < 22 || out.negative_ttl)
         continue;
       // MINIMUM is the last field, after two names and four 32-bit values.
       const std::uint32_t minimum = load_be32(rec.rdata.data() + rec.rdata.size() - 4);
       out.negative_ttl = std::min(clamp(rec.ttl), clamp(minimum));
-      break;
     }
+    out.referral = ns && !out.negative_ttl && out.code == rcode::no_error;
   }
   return out;
 }
@@ -166,7 +175,8 @@ enum class status : std::uint8_t {
   timed_out,      // no server answered in time
   no_servers,
   bad_name,     // not a valid host name
-  no_resources, // no socket or buffer for the query
+  no_resources, // no socket, buffer or timer for the query
+  canceled,     // the lookup's token was canceled
 };
 
 struct result {
@@ -206,7 +216,7 @@ struct config {
 struct resolver_stats {
   std::uint64_t queries = 0, answers = 0, cache_hits = 0, negative_hits = 0, timeouts = 0,
                 server_failures = 0, truncated = 0, ignored = 0, no_socket = 0, no_buffer = 0,
-                evictions = 0, timer_failures = 0;
+                evictions = 0, timer_failures = 0, referrals = 0;
 };
 
 // `Slots`: cached answers (name and type); 0 keeps none. `Frames`: where the resolver's
@@ -279,9 +289,10 @@ public:
       }
       wait = time::duration{wait.ns * 2};
     }
-    out.code = any_failure    ? status::server_failure
-               : no_resources ? status::no_resources
-                              : status::timed_out;
+    out.code = stop.requested() ? status::canceled
+               : any_failure    ? status::server_failure
+               : no_resources   ? status::no_resources
+                                : status::timed_out;
     co_return out;
   }
 
@@ -319,12 +330,15 @@ private:
     l.commit(static_cast<std::uint32_t>(n));
     const time::instant sent = timers_->now();
     const time::instant until = sent + wait;
-    (void)co_await sock->send_to(std::move(l), server);
+    (void)co_await sock->send_to(std::move(l), server, stop);
     while (!stop.requested() && timers_->now() < until) {
       io::linked_cancel_source src(stop);
       typename Timers::deadline dl(*timers_, src.source(), until);
-      if (!dl.active())
+      if (!dl.active()) { // nothing would end the wait: fail the attempt instead
         ++stats_.timer_failures;
+        a.kind = outcome::no_resources;
+        co_return a;
+      }
       vtr::lease rl = pool_->try_acquire();
       if (rl.empty()) {
         ++stats_.no_buffer;
@@ -355,6 +369,15 @@ private:
       }
       if (r->code != rcode::no_error && r->code != rcode::name_error) {
         ++stats_.server_failures;
+        a.kind = outcome::failure;
+        co_return a;
+      }
+      // No addresses and no SOA, with NS records (a referral) or from a server that does not
+      // recurse (RA clear: a lame or authoritative-only server): no answer to cache, and the
+      // next server may have one (RFC 2308 2.2, RFC 1034 5.3.3).
+      if (r->code == rcode::no_error && r->count == 0 && !r->negative_ttl &&
+          (r->referral || !r->recursion_available)) {
+        ++stats_.referrals;
         a.kind = outcome::failure;
         co_return a;
       }
@@ -454,7 +477,8 @@ struct located {
 };
 
 // A service given by name (an NTP server, ntp::client::run_named): `resolve` looks up `host`
-// (A for IPv4 endpoints, AAAA for IPv6 ones) and gives the first address with `port`.
+// (A for IPv4 endpoints; AAAA for IPv6 ones, then A, mapped, if the name has no AAAA
+// records) and gives the first address with `port`.
 template <class Resolver>
 class named_endpoint {
 public:
@@ -464,6 +488,16 @@ public:
   vtr::task<std::optional<located<endpoint>>> resolve(io::cancel_token stop) {
     constexpr bool v6 = std::is_same_v<endpoint, io::ipv6_endpoint>;
     auto a = co_await r_->resolve(host_, v6 ? type_aaaa : type_a, stop);
+    if constexpr (v6) {
+      // A name with only IPv4 addresses: the dual-stack socket reaches one at its mapped
+      // address.
+      if (a.code == status::no_data) {
+        a = co_await r_->resolve(host_, type_a, stop);
+        if (a.code != status::ok || a.count == 0)
+          co_return std::nullopt;
+        co_return located<endpoint>{{io::ipv6_address::mapped(a.v4(0)), port_}, a.expires};
+      }
+    }
     if (a.code != status::ok || a.count == 0)
       co_return std::nullopt;
     if constexpr (v6)

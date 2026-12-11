@@ -16,8 +16,10 @@ takes its peer's datagrams ahead of an unconnected one on the port, so sockets s
 port with different peers) and TCP listeners/streams that satisfy the async-io concepts
 (`vtr/net/stack.hpp`; `set_ttl` gives a socket or connection its own IP TTL, held in
 existing padding), and `attach_device`/`receive_loop` to drive it from any
-`packet_device` (`vtr/net/device.hpp`). TCP ISNs (RFC 6528) and ephemeral ports (RFC 6056)
-are keyed by `stack_config::secret`, as are SYN cookies (RFC 4987 3.6,
+`packet_device` (`vtr/net/device.hpp`). TCP ISNs (RFC 6528) and ephemeral ports (RFC 6056;
+algorithm 3 for a socket with a peer, a random draw, algorithm 1, for `udp_bind(0)`, so a
+DNS query's port does not follow the last one's) are keyed by `stack_config::secret`, as
+are SYN cookies (RFC 4987 3.6,
 `stack_config::syn_cookies`, on by default): a SYN that finds no free connection slot is
 answered without state instead of evicting a half-open connection, and the ACK returning
 a valid cookie (64 to 128 s at most, a 24-bit MAC over the four-tuple, the client's ISN,

@@ -7,23 +7,37 @@ Status: preview (0.1.0). Decision 0043 (the resolver for IPv6 and NTP by name, p
   hops, 255 bytes), questions, records, a bounds-checked writer.
 - `vtr/dns/resolver.hpp`: `dns::build_query`, `dns::parse_response`, and
   `dns::resolver<Sockets, Timers, Slots, Frames>`, a stub resolver with a cache, generic
-  over a `socket_source` (fresh datagram sockets on ephemeral ports:
-  `net::udp_socket_source` and `net::udp6_socket_source` for the native stack) and any
+  over a `socket_source` (fresh datagram sockets on random ephemeral ports:
+  `net::udp_socket_source` and `net::udp6_socket_source` for the native stack, which is
+  also the simulated one, and `uring::udp_socket_source` for Linux kernel sockets; each
+  passes the contract in `vtr/io/testing/socket_source_contract.hpp`) and any
   `io::timer_service`.
 
 Behaviour: `resolve(host, type)` for A or AAAA records. A cached answer is returned while
 its TTL runs (names compare without case). Otherwise each server set by `set_servers`
-(up to 3) is asked in order, each with its own socket, so its own ephemeral port, and a
-random ID (RFC 5452 9.2, 10), waiting `timeout` (2 s), doubling every round, for
-`attempts` (2) rounds. An answer counts only from the server's address and port 53, with
-the ID and question repeated (RFC 5452 9.1). SERVFAIL, REFUSED, FORMERR, NOTIMP or a
-truncated answer moves to the next server. CNAME chains in the answer are followed (up to
+(up to 3) is asked in order, each with its own socket, so its own ephemeral port drawn at
+random by the socket source, and a random ID (RFC 5452 9.2, 10), waiting `timeout` (2 s),
+doubling every round, for `attempts` (2) rounds. An answer counts only from the address
+and port the query went to (the server's configured port, 53 when given as 0), with the ID
+and question repeated (RFC 5452 9.1). SERVFAIL, REFUSED, FORMERR, NOTIMP or a truncated
+answer moves to the next server, as does an empty NOERROR without an SOA that is a
+referral (NS records in the authority section) or comes from a server that does not
+recurse (RA clear: a lame server; RFC 2308 2.2, RFC 1034 5.3.3); an empty NOERROR without
+an SOA or NS records from a recursive server is no data (RFC 2308 2.2, type 3), not
+cached. A receive deadline that cannot be armed (the timer heap full) fails the attempt
+at once: the lookup ends with `no_resources` after the other attempts rather than waiting
+with nothing to end it. CNAME chains in the answer are followed (up to
 eight links; a loop or a longer chain is refused), and the TTL is the least of the chain
 and the addresses. TTLs with the top bit set count as 0 (RFC 2181 8). Answers are
 cached for at most `max_ttl` (1 day); a TTL of 0 is used once and not kept. NXDOMAIN and
 no-data answers are cached for the least of the SOA's TTL and its MINIMUM (RFC 2308 5),
 at most `max_negative_ttl` (1 hour), and not at all without an SOA. A full cache gives up
 the entry that ends first. IDs come from a generator keyed by `config::seed` (no default).
+`named_endpoint` gives a service's endpoint by name: A for IPv4 endpoints; AAAA for IPv6
+ones, then the A record at its mapped address when the name has no AAAA (no data).
+
+Compliance: `research/protocols/compliance/rfc1035.md` (the resolver rows: RFC 1035 7,
+RFC 1123 6.1.3, RFC 2181 8, RFC 2308, RFC 5452).
 
 Example: `examples/dns_example.cpp` (a query built, an answer through a CNAME parsed).
 
@@ -39,7 +53,8 @@ TCP (a truncated answer is a failure: another server may answer in full; RFC 776
 
 ## Ownership, cancellation, allocation
 The resolver borrows the socket source, timer service and buffer pool; a socket lives for
-one query. A lookup stops at once when its token is canceled. No allocation.
+one query. A canceled token ends the lookup's wait at once (the send and the receive both
+take it), and the lookup returns `status::canceled`. No allocation.
 
 ## Limits and frames
 - Fixed limits: 3 servers, `Slots` cached answers (8 by default; 0 keeps none), 4
@@ -56,18 +71,29 @@ one query. A lookup stops at once when its token is canceled. No allocation.
   servers, so not a spin; the send's own check, which waits, fails first in practice).
   Its mutation survives for that reason.
 - **The cache is flushed by `set_servers`.**
+- **A lookup without timers fails, it does not wait.** With the timer heap full a
+  lookup ends with `no_resources` within the same instant (bounded by attempts times
+  servers); a caller that retries at once without a timer of its own would spin.
+  `ntp::client::run_named` backs off with its own pause, which ends it (`no_timer`) when
+  that cannot be timed either.
 
 ## Verification
 `tests/dns_test.cpp`: scripted servers on the native stack over a simulated segment:
 answers and caching to the TTL, CNAME chains, AAAA, TTL caps and TTL 0, eviction,
 negative caching with and without an SOA, no data, server failover on SERVFAIL, REFUSED and
-truncation, timeouts with doubling waits and fresh IDs and ports, forged answers (another
-ID, question or port), an empty buffer pool, the parser's refusals and limits, and
-`named_endpoint` over both families (over a dual-stack `udp6_socket` it asks for AAAA and
-reaches an IPv4 server at its mapped address; `build/dns-v6-mut.json`). Each
-rule's mutation is killed but one (above; `build/dns-mut.json`). `fuzz/message_fuzz.cpp`
+truncation, failover from a lame server or a referral, timeouts with doubling waits and
+fresh IDs and random ports, a full timer heap, cancellation, forged answers (another
+ID, question or port), an empty buffer pool, the parser's refusals and limits (question
+count and class, a CNAME of another class or running past its RDATA, a short SOA), and
+`named_endpoint` over both families (over a dual-stack `udp6_socket` it asks for AAAA,
+falls back to A, and reaches an IPv4 server at its mapped address). The socket source
+contract runs on the native stack here and on kernel sockets in `uring_test`. Each rule's
+mutation is killed but one (above; `build/dns-mut.json`, and review P9A's
+`build/mut/dns.json`, 2026-12-11). `fuzz/message_fuzz.cpp`
 (`dns_message_fuzz`) fuzzes the reader, a name round trip and `parse_response`, seeded
-from `fuzz/corpus/`.
+from `fuzz/corpus/`. A composition runs it: `examples/sntp-tool` polls an NTP server by
+name (`poll-name`, kernel sockets; against dnsmasq in `ntp_interop_chrony`), with its
+simulated twin in `sntp_sim` (native stack, fixed seeds, link faults; review P9R-13).
 
 ## Benchmarks
 
