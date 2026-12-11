@@ -183,7 +183,11 @@ multiplier, grown by D-SACKs) and its TSecr test of a retransmission's ACK, RFC 
 one segment (the retransmission timer then paces it), RFC 6675's pipe estimate and its rescue
 retransmission, the sender's use of D-SACK beyond TLP (RFC 8985 7.4: a received D-SACK
 tells whether a probe repaired a loss; otherwise received D-SACKs are ignored, so a
-spurious recovery is not undone), out-of-band urgent data.
+spurious recovery is not undone), out-of-band urgent data. TCP Fast Open (RFC 7413) is
+out of scope, decided by the owner (2026-12-11): the RFC is experimental, middleboxes and
+browsers dropped it, and data in the SYN can be replayed (the reason TLS 0-RTT is
+excluded, decision 0045). A Fast Open option in a SYN is ignored, as RFC 7413 lets a
+server do, so the client falls back to the ordinary handshake.
 
 ## SYN cookies
 The host keys and checks a cookie (`netstack` does, RFC 4987 3.6); this library builds
