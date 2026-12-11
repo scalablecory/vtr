@@ -138,27 +138,30 @@ public:
 
   // Any producer. False (and `v` untouched) when full.
   bool try_push(T& v) noexcept {
-    std::size_t pos = tail_.load(std::memory_order_relaxed);
-    cell* c = nullptr;
-    for (;;) {
-      c = &cells_[pos & (N - 1)];
-      const std::size_t seq = c->seq.load(std::memory_order_acquire);
-      const auto diff = static_cast<std::ptrdiff_t>(seq - pos);
-      if (diff == 0) {
-        if (tail_.compare_exchange_weak(pos, pos + 1, std::memory_order_relaxed))
-          break; // claimed
-        // pos now holds the current tail: try again there
-      } else if (diff < 0) {
-        return false; // the cell still holds a value from a lap ago: full
-      } else {
-        pos = tail_.load(std::memory_order_relaxed); // another producer claimed it
-      }
-    }
+    std::size_t pos = 0;
+    cell* c = claim(pos);
+    if (!c)
+      return false;
     ::new (c->value()) T(std::move(v));
     c->seq.store(pos + 1, std::memory_order_release);
     return true;
   }
   bool try_push(T&& v) noexcept { return try_push(v); }
+  // Any producer: the value is default-initialized in its cell and `fill(T&)` writes it
+  // there, with no temporary to move from (a large value is written once, and only as much
+  // of it as `fill` writes). False, `fill` not called, when full.
+  template <class F>
+    requires std::is_nothrow_invocable_v<F&, T&>
+  bool try_push_with(F&& fill) noexcept {
+    static_assert(std::is_nothrow_default_constructible_v<T>);
+    std::size_t pos = 0;
+    cell* c = claim(pos);
+    if (!c)
+      return false;
+    fill(*::new (c->value()) T);
+    c->seq.store(pos + 1, std::memory_order_release);
+    return true;
+  }
 
   // The consumer: up to `max` values to f(T&&), stopping at the first cell not yet
   // published; returns how many.
@@ -184,6 +187,25 @@ public:
   static constexpr std::size_t capacity() noexcept { return N; }
 
 private:
+  struct cell;
+  // A producer's claim on the cell at the tail (its position in `pos`), or nullptr: full.
+  cell* claim(std::size_t& pos) noexcept {
+    pos = tail_.load(std::memory_order_relaxed);
+    for (;;) {
+      cell* c = &cells_[pos & (N - 1)];
+      const std::size_t seq = c->seq.load(std::memory_order_acquire);
+      const auto diff = static_cast<std::ptrdiff_t>(seq - pos);
+      if (diff == 0) {
+        if (tail_.compare_exchange_weak(pos, pos + 1, std::memory_order_relaxed))
+          return c; // claimed
+        // pos now holds the current tail: try again there
+      } else if (diff < 0) {
+        return nullptr; // the cell still holds a value from a lap ago: full
+      } else {
+        pos = tail_.load(std::memory_order_relaxed); // another producer claimed it
+      }
+    }
+  }
   using seq_type = typename A::template atomic<std::size_t>;
   // Packed: the members' own alignment, so the layout is what it was without the option.
   static constexpr std::size_t cell_align =

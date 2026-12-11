@@ -281,7 +281,12 @@ void four_producers(std::uint64_t per) {
   for (int p = 0; p < producers; ++p)
     ps.emplace_back([&, p] {
       for (std::uint64_t i = 1; i <= per;) {
-        if (ring->try_push((static_cast<std::uint64_t>(p) << 32) | i))
+        const std::uint64_t v = (static_cast<std::uint64_t>(p) << 32) | i;
+        // Half the producers write in place (try_push_with), half move a value in.
+        const bool pushed =
+            p % 2 ? ring->try_push_with([v](std::uint64_t& cell) noexcept { cell = v; })
+                  : ring->try_push(std::uint64_t{v});
+        if (pushed)
           ++i;
         else
           std::this_thread::yield();
@@ -355,4 +360,35 @@ TEST_CASE("sync rings: owned values move through and are destroyed with the ring
   CHECK(!full.try_push(v));
   sync::mpsc_ring<int, 2> mfull;
   CHECK(mfull.try_push(1) && mfull.try_push(2) && !mfull.try_push(3));
+}
+
+// Review P9D-13: a large value is written in its cell, only as much as the producer fills,
+// with no temporary moved in.
+TEST_CASE("sync rings: try_push_with fills a value in its cell; a full ring does not call it") {
+  struct frame {
+    std::uint16_t length = 0;
+    std::byte bytes[1500];
+  };
+  sync::mpsc_ring<frame, 2> r;
+  const frame* filled[3] = {};
+  unsigned calls = 0;
+  for (std::uint16_t n : {std::uint16_t{60}, std::uint16_t{1500}, std::uint16_t{7}})
+    (void)r.try_push_with([&](frame& f) noexcept {
+      filled[calls++] = &f;
+      f.length = n;
+      f.bytes[0] = std::byte{static_cast<unsigned char>(n)};
+    });
+  CHECK_EQ(calls, 2u); // the third found the ring full
+  std::vector<std::uint16_t> got;
+  std::vector<const frame*> where;
+  r.drain([&](frame&& f) noexcept {
+    got.push_back(f.length);
+    where.push_back(&f);
+    CHECK(f.bytes[0] == std::byte{static_cast<unsigned char>(f.length)});
+  });
+  REQUIRE(got.size() == 2u);
+  CHECK_EQ(got[0], 60u);
+  CHECK_EQ(got[1], 1500u);
+  CHECK(where[0] == filled[0]); // the consumer sees the cell the producer wrote
+  CHECK(where[1] == filled[1]);
 }

@@ -114,7 +114,7 @@ task<void> serve(exec::executor& ex, exec::interrupt_source& irq, nic_type::net_
   s.spawn(net::steered_receive_loop(st, q, c.rx, steering, c.state.index,
                                     mq_http::to_inbox<core_list>{&states}, c.state.steering,
                                     stop.token()));
-  s.spawn(mq_http::inbox_loop(st, c.rx, c.state, stop.token()));
+  s.spawn(mq_http::inbox_loop(st, ex, c.rx, c.state, stop.token()));
   s.spawn(http::serve(l, ex, ex, c.conn_pool, c.resp_pool, h, hcfg, c.http_stats, http_connections,
                       stop.token()));
   s.spawn(mq_http::report_in(st, ex, c.misc, host_report, c.state.index, &c.state.reported,
@@ -126,6 +126,9 @@ task<void> serve(exec::executor& ex, exec::interrupt_source& irq, nic_type::net_
 
 void run_core(unsigned core) noexcept {
   auto& c = cores_state[core];
+  // The keys are placeholders until app_main draws them from entropy, before any core
+  // starts: a zero key here is that step skipped (review P9R-16).
+  VTR_ASSERT(!(steering.key == random::key{0, 0}) && !(c.cfg.secret == random::key{0, 0}));
   platform::clock clock;
   exec::fixed_executor<64> ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
@@ -149,8 +152,17 @@ void run_core(unsigned core) noexcept {
   // No core runs its stack before every core is running: a doorbell (interrupt_core)
   // reaches the started cores only once start_cores has returned, and a ring lost then
   // would leave an owner asleep on a full inbox for good (the ring consumed its wake flag).
-  while (!all_running.load(std::memory_order_acquire))
+  // Bounded (review P9R-16): a boot core that never says so leaves this core idle, not
+  // spinning for good.
+  const auto barrier_end = clock.now() + time::seconds(30);
+  while (!all_running.load(std::memory_order_acquire)) {
+    if (clock.now() > barrier_end) {
+      platform::print("core %u: the boot core never released the start barrier\n", core);
+      lines.set_sink(nullptr);
+      return;
+    }
     platform::cpu::pause();
+  }
   if (ready.fetch_add(1, std::memory_order_acq_rel) + 1 == expected)
     platform::print("mq http ready on %u cores\n", expected);
   platform::idle_source idle;
@@ -200,11 +212,15 @@ int vtr::platform::app_main() noexcept {
   platform::identity_dma dma;
   virtio::net_config nc;
   nc.rx_vector = 0; // pair i: entry i
+  // As many pairs as cores start: the device spreads flows over every pair it enables, and
+  // one no core starts has no buffers (review P9D-1).
+  nc.max_pairs = static_cast<std::uint16_t>(platform::cores() < max_pairs ? platform::cores()
+                                                                          : max_pairs);
   if (auto r = nic.init(transport, dma, *dma_mem, cores_state[0].rx, nc); !r) {
     platform::print("virtio-net: init failed (%d)\n", static_cast<int>(r.error()));
     return 1;
   }
-  const unsigned want = platform::cores() < nic.pairs() ? platform::cores() : nic.pairs();
+  const unsigned want = nic.pairs();
   expected = want;
   // Everything the cores share is set before any starts: the steering key, each core's
   // stack configuration (its own secrets, its ephemeral share) and the inbox table.
@@ -260,6 +276,13 @@ int vtr::platform::app_main() noexcept {
       "mq http: %llu served, %llu forwarded, %llu resets, %s\n",
       static_cast<unsigned long long>(served), static_cast<unsigned long long>(forwarded),
       static_cast<unsigned long long>(resets), good ? "every core served" : "a core failed");
-  nic.shutdown();
+  // shutdown() releases each pair's buffers into its core's pool: only once every core
+  // has stopped. A core still running past the deadline may be in its queue or pool, so
+  // the device is left as it is and the image ends (review P9D-5).
+  if (finished.load(std::memory_order_acquire) == running)
+    nic.shutdown();
+  else
+    platform::print("mq http: %u of %u cores did not finish; the device is left running\n",
+                    running - finished.load(), running);
   return good ? 0 : 1;
 }
