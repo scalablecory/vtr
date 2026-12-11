@@ -163,7 +163,15 @@
       connections on 4 executors vtr serves 184k req/s with a p99 of 804 µs against
       epoll's 218k and 109 µs, and its p99 at 64 and 256 connections is 1.4 to 2.3 times
       epoll's; oversubscribed (8 executors sharing the threads with wrk) it serves 18 to
-      20% less. Profile both, fix what is in vtr, and rerun.
+      20% less. Profile both, fix what is in vtr, and rerun. Done 2026-12-11 as far as
+      this machine allows (`m2.md`, "Phase 9 follow-up"): nine runs per row show the
+      tail is mostly the shared machine's (epoll's own p99 ranges 53 µs to 2.37 ms; vtr's
+      best runs match it); what is vtr's is about 3 µs a request at low concurrency
+      (p50 34 against 31 µs), not system calls (0.93 `io_uring_enter` a request).
+      COOP_TASKRUN and a pre-sleep spin were tried and rejected. Nothing could profile it
+      here (`perf` closed, callgrind hangs on io_uring), so the 3 µs and the
+      oversubscribed 18 to 20% move to phase 14, where cloud hosts give `perf`: moved by
+      Claude under the delegation.
 - [x] Findings of the M3 reviews not fixed in phase 8 (carried by Claude under the
       2026-12-09 delegation), each with the test that fails first:
       - Networking (`plan/reviews/2026-12-09-m3-net.md`): M3N-7 `write_all_gather`'s
