@@ -15,6 +15,7 @@ if(TARGET http2_hpack_test)
 endif()
 vtr_test(NAME http2_connection_test SOURCES tests/connection_test.cpp DEPS http2)
 vtr_test(NAME http2_priority_test SOURCES tests/priority_test.cpp DEPS http2)
+vtr_test(NAME http2_adapter_test SOURCES tests/adapter_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_prepared_test SOURCES tests/prepared_test.cpp DEPS http2)
 # A prepared set with a refused field must not compile, failing with prepare's own
 # diagnostic (case 0, a valid set, must compile).
