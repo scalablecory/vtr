@@ -15,10 +15,10 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
   - [x] AES-128/256-GCM: bitsliced software AES and table-free GHASH; AES-NI with
         PCLMULQDQ and ARMv8 AES with PMULL selected from `crypto::cpu_features`
         filled by the HAL (FIPS 197, SP 800-38D vectors, Wycheproof).
-  - [ ] Constant-time multiprecision core (64- and 32-bit limbs), X25519 (RFC 7748),
+  - [x] Constant-time multiprecision core (64- and 32-bit limbs), X25519 (RFC 7748),
         P-256 and P-384 ECDH and ECDSA with hedged RFC 6979 nonces, Ed25519 (RFC 8032),
         RSA PKCS#1 v1.5 and PSS verification (Wycheproof for each).
-  - [ ] HMAC-DRBG (SP 800-90A) seeded from the platform entropy source.
+  - [x] HMAC-DRBG (SP 800-90A) seeded from the platform entropy source.
 - [ ] An entropy source on each native target. x86-64 (RDSEED/RDRAND) and AArch64
       (RNDR) exist; the constrained profiles have no TRNG under QEMU (the AN505 has none;
       Hazard3 has no Zkr): the RP2350 TRNG driver goes with its register model in 13b.
