@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- Phase 13b (decision 0048): a machine without a GIC (the BCM2836 path) names its own
+  IRQ handler in `machine_description::irq`, which reports through `timer_interrupt`,
+  `device_interrupt(line)`, `foreign_interrupt` and `spurious_interrupt`;
+  `console_init(console_put)` takes a board UART's put function; `system_reset` (PSCI
+  SYSTEM_RESET); the tables switch turns on the caches and the MMU with SCTLR's C and I
+  bits set.
 - Decision 0039: `map_mmio` and `device_mmio` take a `phys_addr`; `identity_dma` is
   `machine::linear_dma_domain<identity_memory>`, and `noncoherent_dma` the same over
   `noncoherent_memory`, whose maintenance is `clean_dcache` (DC CVAC) and
