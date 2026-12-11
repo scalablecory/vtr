@@ -27,26 +27,28 @@ std::uintptr_t claim_register() noexcept {
   return context_offset + 0x1000u * context + claim_offset;
 }
 
-// Claims until the PLIC has nothing for the context: each source routed is masked,
-// completed and raised as its line; one not routed is masked and completed (it would
-// otherwise come back at once) and counted as an empty claim.
+// Claims until the PLIC has nothing for the context. A source routed stays claimed (its
+// gateway forwards nothing more from it) and is raised as its line; enable_line completes
+// it once the driver serviced the device. One not routed is completed and then masked:
+// a completion must name an enabled source, or the PLIC ignores it (specification 1.0.0,
+// "Interrupt Completion"; review RV-2). Enable bits of routed sources never change.
 unsigned on_external(exec::interrupt_source* sink) noexcept {
   unsigned raised = 0;
   for (;;) {
     const std::uint32_t id = reg(claim_register());
     if (id == 0)
       break;
-    set_enabled(id, false);
-    reg(claim_register()) = id; // complete: the gateway takes the source again
     unsigned i = 0;
     while (i < source_count && sources[i] != id)
       ++i;
     if (i == source_count) {
+      reg(claim_register()) = id;
+      set_enabled(id, false);
       ++empties;
       continue;
     }
     ++raised;
-    if (sink)
+    if (sink) // (setup requires one; cleared later, the source stays held)
       sink->raise(first_line + i);
   }
   return raised;
@@ -60,6 +62,12 @@ void setup(const config& c) noexcept {
   for (const std::uint16_t s : c.sources)
     if (s == 0 || s > 1023)
       panic("plic: no such source");
+  // Device lines follow the software lines (riscv.hpp), and a source that fired before a
+  // sink existed would be held with no waiter to complete it (review RV-7).
+  if (c.first_line < soft_lines{}.lines())
+    panic("plic: device lines overlap the software lines");
+  if (interrupt_sink() == nullptr)
+    panic("plic: set the interrupt sink first");
   const std::uint32_t p = cpu::mask_interrupts();
   base = c.base;
   context = c.context;
@@ -80,9 +88,10 @@ void setup(const config& c) noexcept {
 void enable_line(unsigned line) noexcept {
   if (line < first_line || line - first_line >= source_count)
     return;
-  const std::uint32_t p = cpu::mask_interrupts();
-  set_enabled(sources[line - first_line], true);
-  cpu::restore_interrupts(p);
+  // Completes the claim the handler left open: the gateway forwards the source again. One
+  // store, so no masking. A completion for a source not claimed is ignored by the PLIC.
+  reg(claim_register()) = sources[line - first_line];
+  cpu::fence();
 }
 
 unsigned lines() noexcept { return source_count; }

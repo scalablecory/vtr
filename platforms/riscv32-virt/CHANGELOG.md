@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- Review 2026-12-10: harts other than 0 park in `_start` (RV-8); tests for the guard's
+  extent and load faults, the idle wait's mask order, halting without semihosting, the
+  held PLIC claim, the threshold, a stray source and the setup panics.
 - Device lines through QEMU virt's PLIC (`route_device_lines`, `enable_line`; the
   goldfish RTC's address and source) and the `rv_plic_qemu` demo.
 

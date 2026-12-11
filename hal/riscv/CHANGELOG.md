@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- Review 2026-12-10: without a semihosting host the exit and a panic halt instead of
+  re-trapping forever (RV-1); a routed PLIC source stays claimed until `enable_line`
+  completes it, so enable bits never change and a conforming PLIC does not drop the
+  completion (RV-2); `plic::setup` panics without an interrupt sink or with device lines
+  over the software lines (RV-7); `interrupt_sink()`.
 - The PLIC (`plic.hpp`): device sources routed to sink lines after the software lines,
   masked from claim until their driver calls `enable_line`; the trap reaches it through
   `set_external_handler`, so an image that does not use it links none of it.

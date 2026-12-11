@@ -86,8 +86,8 @@ libstdc++ for a 32-bit target (the glibc headers assume the host), as 0038 found
   are listed in `hal/riscv/README.md` for phase 15: the SIO timer and soft-IRQ register
   layouts, Xh3irq, the PL011 console, the `IMAGE_DEF` boot block, and XIP flash at
   0x10000000. None of them is modelled here.
-- Device interrupts are not supported until an external interrupt controller driver
-  exists (the PLIC on QEMU, Xh3irq on the chip).
+- Device interrupts go through the PLIC on QEMU (`plic.hpp`, 2026-12-10); Xh3irq on the
+  chip waits for a CSR model in phase 13b.
 - QEMU's rv32 CPU has extensions Hazard3 lacks (it cannot disable all of them). The
   images are compiled for Hazard3's ISA alone, so they do not use the extras, but QEMU
   would not fault if a hand-written instruction did.
@@ -102,4 +102,6 @@ libstdc++ for a 32-bit target (the glibc headers assume the host), as 0038 found
   (`zext.h`, `maxu`, `ctz`, ...), and QEMU runs them.
 - `rv_constrained_qemu`, `rv_overflow_qemu`, `rv_frames_qemu` and
   `rv_runtime_bench_qemu` pass. Mutations of the guard, the software interrupt's clear
-  and the idle wait are killed (`hal/riscv/README.md`).
+  and the idle wait's sleep and deadline are killed (`hal/riscv/README.md`). The review
+  of 2026-12-10 found the idle wait's mask, the guard's extent and its load fault
+  untested (RV-3, RV-4, RV-6); each has a test now, its mutation killed.

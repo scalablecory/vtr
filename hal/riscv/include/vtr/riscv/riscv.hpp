@@ -101,6 +101,7 @@ std::uint64_t ticks() noexcept;
 // machine software interrupt, whose handler hands every set bit to the sink. Device lines
 // come from an external interrupt controller (plic.hpp), numbered after these.
 void set_interrupt_sink(exec::interrupt_source* sink) noexcept;
+[[nodiscard]] exec::interrupt_source* interrupt_sink() noexcept;
 // The machine external interrupt's handler (an interrupt controller's): hands what fired
 // to `sink` (which may be null) and returns how many lines it raised. Installed with
 // interrupts masked; null (the default) treats the interrupt as spurious.

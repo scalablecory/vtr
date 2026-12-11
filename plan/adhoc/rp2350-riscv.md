@@ -41,6 +41,8 @@ merge whether the roadmap changes.
       `rv_frames_qemu`, `rv_runtime_bench_qemu` and `rv_constrained_footprint` pass.
       Mutations of the guard, the `msip` clear, the idle wait's sleep and deadline, the
       `mtime` retry, the compare write order and the UART's drop count are all killed.
+      (Review 2026-12-10: the idle wait's mask, the guard's extent and its load fault
+      were not; tests added in phase 9, RV-3, RV-4, RV-6.)
 - [x] Decision 0041 (proposed), the RV32 column of the matrix; the README,
       `platforms/README.md`, `hal/README.md` and `CLAUDE.md`.
 - [x] Tools: `qemu_run.py --arch riscv32`, `check.py` (gate presets, link probe, tidy
@@ -48,9 +50,10 @@ merge whether the roadmap changes.
 - [x] Gates: `tools/check.py gate riscv` and `gate riscv32-virt` pass; `ci.sh
       build-test qemu-riscv32`, `release`, `deps` and `tidy` pass; the Cortex-M preset's
       booted tests still pass after the shared CMake change.
-- [ ] `adversarial-review` of `hal/riscv` and `platforms/riscv32-virt`.
-- [ ] External interrupts (QEMU's PLIC; Xh3irq on the chip): not started. Until then the
-      interrupt lines are software lines only (`partial: no device lines`).
+- [ ] `adversarial-review` of `hal/riscv` and `platforms/riscv32-virt`. (Carried to
+      phase 9 at the merge; done there, `plan/reviews/2026-12-10-riscv.md`.)
+- [ ] External interrupts (QEMU's PLIC; Xh3irq on the chip): not started at the merge.
+      (Carried to phase 9: the PLIC landed there in 53fb45b, Xh3irq moved to phase 13b.)
 
 ## Decisions
 - 0041, the RV32 constrained profile: proposed (decided on the branch under the owner's

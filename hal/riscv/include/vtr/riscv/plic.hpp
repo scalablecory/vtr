@@ -3,10 +3,12 @@
 // interrupt sink after the machine's software lines. Linked only into an image that calls
 // setup: the trap reaches it through a handler pointer.
 //
-// A source that fires is claimed, masked (its enable bit cleared), completed and handed
-// to the sink as its line. The driver that waits on the line services its device (so it
-// stops asserting the source) and then calls enable_line: a level-triggered device does
-// not interrupt again and again before its driver has run.
+// A source that fires is claimed and handed to the sink as its line, and stays claimed:
+// its gateway forwards nothing more from it. The driver that waits on the line services
+// its device (so it stops asserting the source) and then calls enable_line, which
+// completes the claim: a level-triggered device does not interrupt again and again
+// before its driver has run. Enable bits do not change after setup (a completion for a
+// disabled source is ignored, specification 1.0.0).
 #pragma once
 
 #include <cstddef>
@@ -31,14 +33,15 @@ struct config {
 
 // With interrupts masked: priority 1 for each source and 0 for the threshold, the sources
 // enabled for the context, the trap's external interrupt handler installed and mie.MEIE
-// set. Panics on more than max_sources, a source of 0 or above 1023, or lines past the
-// sink's.
+// set. Panics on more than max_sources, a source of 0 or above 1023, lines past the
+// sink's or below the software lines' end, or no interrupt sink set yet.
 void setup(const config& c) noexcept;
-// Unmasks `line`'s source after its driver serviced the device. Ignores a line not routed.
+// Completes `line`'s claim after its driver serviced the device, so the source can
+// interrupt again. Ignores a line not routed.
 void enable_line(unsigned line) noexcept;
 // How many sink lines the PLIC routes (0 before setup).
 [[nodiscard]] unsigned lines() noexcept;
-// Claims that returned no source (another context took it, or it deasserted).
+// Claims of a source not routed (completed, then disabled for good).
 [[nodiscard]] std::uint32_t empty_claims() noexcept;
 
 } // namespace vtr::riscv::plic

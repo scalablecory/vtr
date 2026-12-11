@@ -9,6 +9,8 @@
 #include <vtr/exec/scope.hpp>
 #include <vtr/platform/platform.hpp>
 
+extern std::uint32_t __stack_guard[], __stack_bottom[]; // link.ld
+
 namespace {
 using namespace vtr;
 
@@ -85,6 +87,22 @@ int vtr::platform::app_main() noexcept {
 #ifdef VTR_DEMO_OVERFLOW
   platform::print("recursing\n");
   return recurse(0);
+#endif
+#ifdef VTR_DEMO_GUARD_TOP
+  // The guard's last word, just below the stack: the whole reserved region is protected
+  // (review RV-4).
+  platform::print("storing below the stack\n");
+  *reinterpret_cast<volatile std::uint32_t*>(reinterpret_cast<std::uintptr_t>(__stack_bottom) - 4) =
+      0;
+  platform::print("the guard did not fault\n");
+  return 0;
+#endif
+#ifdef VTR_DEMO_GUARD_LOAD
+  // A load from the guard's first word is an overflow too (review RV-6).
+  platform::print("loading from the guard\n");
+  const std::uint32_t v = *reinterpret_cast<volatile std::uint32_t*>(__stack_guard);
+  platform::print("the guard did not fault (%u)\n", static_cast<unsigned>(v));
+  return 0;
 #endif
   platform::clock clock;
   exec::fixed_executor<16> ex{time::clock_ref(clock)};

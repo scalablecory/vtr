@@ -170,18 +170,33 @@
       - `adversarial-review` of `hal/riscv` and `platforms/riscv32-virt` (untested by
         review). Done 2026-12-10: `plan/reviews/2026-12-10-riscv.md`, findings RV-1 to
         RV-9, fixed in the items below.
-      - [ ] RV-1: without semihosting, exit and panic re-trap on the `ebreak` and loop,
+      - [x] RV-1: without semihosting, exit and panic re-trap on the `ebreak` and loop,
         alternating stacks into the page region; an image run without semihosting must halt.
-      - [ ] RV-2: the PLIC handler completes a masked source, which a conforming PLIC
-        ignores; complete first (a register model of a conforming PLIC shows it).
-      - [ ] RV-3: the idle wait's interrupt mask between the check and the WFI is untested.
-      - [ ] RV-4, RV-6: the guard's extent and a load fault in it are untested.
-      - [ ] RV-5: claim draining, the threshold and `enable_line`'s mask are untested.
-      - [ ] RV-7: a line before the sink is set stays masked; `plic::setup` does not check
-        that device lines follow the software lines.
-      - [ ] RV-8: `_start` does not park harts other than 0.
-      - [ ] RV-9: `hal/riscv` README hazards, decision 0041 and the branch plan disagree
-        with the code.
+        Done: the trap recognizes the exit's breakpoint and a nested report, and halts
+        (`rv_halt_qemu`, `rv_overflow_halt_qemu`, `rv_frames_halt_qemu`, `qemu_run.py
+        --halts`).
+      - [x] RV-2: the PLIC handler completes a masked source, which a conforming PLIC
+        ignores; complete first. Done differently: a routed source stays claimed and
+        `enable_line` completes it, so enable bits never change; `rv_plic_qemu` shows the
+        held claim with a second edge and the enable bit set throughout. A stray source is
+        completed, then disabled; that order is not observable on QEMU (it accepts either),
+        so it rests on the specification's text (no register model was built: the order
+        is two adjacent stores, read in the code).
+      - [x] RV-3: the idle wait's interrupt mask between the check and the WFI is untested.
+        Done: `rv_idle_mask_order` reads the order from the code (QEMU's TCG takes
+        interrupts only between translation blocks, so no run reaches the window).
+      - [x] RV-4, RV-6: the guard's extent and a load fault in it are untested. Done:
+        `rv_guard_top_qemu`, `rv_guard_load_qemu`.
+      - [x] RV-5: claim draining, the threshold and `enable_line`'s mask are untested.
+        Done: the threshold starts at 1 and a stray source fires in `rv_plic_qemu`;
+        `enable_line` is one store now (no mask needed). Draining after the first claim
+        is not observable (one more trap), recorded in the README.
+      - [x] RV-7: a line before the sink is set stays masked; `plic::setup` does not check
+        that device lines follow the software lines. Done: both panic
+        (`rv_plic_no_sink_qemu`, `rv_plic_overlap_qemu`).
+      - [x] RV-8: `_start` does not park harts other than 0. Done (`rv_smp2_qemu`).
+      - [x] RV-9: `hal/riscv` README hazards, decision 0041 and the branch plan disagree
+        with the code. Done.
       - External interrupts: QEMU's PLIC, and Xh3irq on the chip (`partial: no device
         lines`; the interrupt lines are software lines only). PLIC done 2026-12-10
         (`hal/riscv` `plic.hpp`: claim, mask, complete, raise; the driver unmasks;

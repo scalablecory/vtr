@@ -16,19 +16,25 @@ extern void (*__init_array_end[])();
 
 // The first instructions: the trap vector and its stack before anything can trap, then
 // the main stack and C++. gp is not set: the image is linked without a __global_pointer$,
-// so the linker does not relax accesses to it.
+// so the linker does not relax accesses to it. Every hart starts here (-bios none); all
+// but hart 0 park, before they touch a stack, .bss or the PMP (review RV-8).
 asm(R"(
   .section .text.vtr_start,"ax",@progbits
   .globl _start
 _start:
   csrw mie, zero
   csrci mstatus, 8
+  csrr t0, mhartid
+  bnez t0, 1f
   la t0, vtr_rv_trap_stack_top
   csrw mscratch, t0
   la t0, vtr_rv_trap_entry
   csrw mtvec, t0
   la sp, __stack_top
   tail vtr_rv_reset
+1:
+  wfi
+  j 1b
 )");
 
 namespace vtr::platform::detail {

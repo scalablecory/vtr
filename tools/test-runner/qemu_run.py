@@ -55,13 +55,16 @@ HAZARD3_CPU = ('rv32,i=true,m=true,a=true,c=true,f=false,d=false,zfa=false,zicsr
                'zcmp=true,pmp=true')
 
 
-def qemu_command_riscv32(image):
+def qemu_command_riscv32(image, smp=1, semihosting=True):
     # The RV32 constrained profile (decision 0041): QEMU's virt board under TCG, one hart
-    # with the Hazard3 ISA, no firmware (-bios none: the hart starts at the ELF in DRAM in
-    # machine mode). No network. Semihosting carries the exit status, as on Cortex-M.
-    return ['qemu-system-riscv32', '-machine', 'virt', '-cpu', HAZARD3_CPU, '-smp', '1',
-            '-m', '128', '-bios', 'none', '-display', 'none', '-serial', 'stdio',
-            '-no-reboot', '-semihosting-config', 'enable=on,target=native', '-kernel', image]
+    # with the Hazard3 ISA, no firmware (-bios none: every hart starts at the ELF in DRAM
+    # in machine mode). No network. Semihosting carries the exit status, as on Cortex-M;
+    # without it (as on a chip with no debugger) the image must halt instead.
+    cmd = ['qemu-system-riscv32', '-machine', 'virt', '-cpu', HAZARD3_CPU, '-smp', str(smp),
+           '-m', '128', '-bios', 'none', '-display', 'none', '-serial', 'stdio', '-no-reboot']
+    if semihosting:
+        cmd += ['-semihosting-config', 'enable=on,target=native']
+    return cmd + ['-kernel', image]
 
 
 # Profiles that boot a bare ELF: no firmware, so no variable store.
@@ -69,11 +72,11 @@ MCU_ARCHES = ('cortex-m', 'riscv32')
 
 
 def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host', arch='x86_64',
-                 smp=1, queues=1):
+                 smp=1, queues=1, semihosting=True):
     if arch == 'cortex-m':
         return qemu_command_cortex_m(image)
     if arch == 'riscv32':
-        return qemu_command_riscv32(image)
+        return qemu_command_riscv32(image, smp, semihosting)
     if arch == 'aarch64':
         return qemu_command_aarch64(image, vars_copy, netdev, mac, memory, smp, queues)
     # cpu 'host' runs under KVM; 'max' runs QEMU's TCG emulator with every feature it models
@@ -120,7 +123,7 @@ class Guest:
     """A running QEMU guest whose serial output is collected in the background."""
 
     def __init__(self, image, netdev=None, mac=None, echo=True, cpu='host', arch='x86_64',
-                 smp=1, queues=1):
+                 smp=1, queues=1, semihosting=True):
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
         vars_copy = os.path.join(self.tmp, 'vars.fd')
         if arch not in MCU_ARCHES:
@@ -129,7 +132,8 @@ class Guest:
         shutil.copy(image, img_copy)
         self.start = time.monotonic()
         self.proc = subprocess.Popen(qemu_command(img_copy, vars_copy, netdev, mac, cpu=cpu,
-                                                  arch=arch, smp=smp, queues=queues),
+                                                  arch=arch, smp=smp, queues=queues,
+                                                  semihosting=semihosting),
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT)
         self.output = ''
@@ -176,6 +180,26 @@ class Guest:
         shutil.rmtree(self.tmp, ignore_errors=True)
 
 
+def halts(g, args, quiet=2.0):
+    """Every expected pattern appears, then the output stops and QEMU keeps running."""
+    deadline = time.monotonic() + args.timeout
+    for e in args.expect:
+        if not g.wait_for(e, max(0.0, deadline - time.monotonic())):
+            print('qemu_run: missing expected output: %r' % e)
+            return 1
+    with g.lock:
+        before = len(g.output)
+    if g.wait_exit(quiet) is not None:
+        print('qemu_run: guest exited (status %d) instead of halting' % g.proc.returncode)
+        return 1
+    with g.lock:
+        grew = g.output[before:]
+    if grew:
+        print('qemu_run: output went on after the expected lines: %r' % grew[:200])
+        return 1
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--image', required=True)
@@ -188,10 +212,15 @@ def main():
     ap.add_argument('--smp', type=int, default=1, help='virtual CPUs')
     ap.add_argument('--queues', type=int, default=1,
                     help='virtio-net queue pairs (the --netdev needs queues=N too)')
+    ap.add_argument('--halts', action='store_true',
+                    help='riscv32 without semihosting: the guest must print every --expect '
+                         'and then go quiet without exiting (a halted hart)')
     args = ap.parse_args()
     g = Guest(args.image, args.netdev, cpu=args.cpu, arch=args.arch, smp=args.smp,
-              queues=args.queues)
+              queues=args.queues, semihosting=not args.halts)
     try:
+        if args.halts:
+            return halts(g, args)
         status = g.wait_exit(args.timeout)
         g.reader.join(2)
         ok = True

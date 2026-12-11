@@ -10,9 +10,10 @@ machine mode, one hart, no MMU, no heap, no networking. It provides:
 - interrupt lines handed to an `exec::interrupt_source` through the machine software
   interrupt (`msip`) and a pending word;
 - device lines through a PLIC (`plic.hpp`, linked only when a board calls
-  `plic::setup`): a source that fires is claimed, masked, completed and raised as the
-  sink line after the software lines; its driver unmasks it with `plic::enable_line`
-  once it serviced the device, so a level-triggered source does not storm;
+  `plic::setup`): a source that fires is claimed and raised as the sink line after the
+  software lines, and stays claimed; its driver completes it with `plic::enable_line`
+  once it serviced the device, so a level-triggered source does not storm (enable bits
+  never change: a conforming PLIC ignores a completion for a disabled source);
 - a guard region below the main stack: PMP entry 0, locked, no access;
 - exception reports (cause, `mepc`, `mtval`, the interrupted `sp`) that name a stack
   overflow when the faulting address is in the guard;
@@ -46,7 +47,9 @@ generic over a `regs` bus, so the host tests run them against simulated register
   `mtimecmp`, then executes WFI. WFI wakes on an interrupt that is pending and enabled
   in `mie` whatever `mstatus.MIE` says, and the interrupt is taken when the mask is
   restored, so a raise between the check and the WFI is not lost. A deadline already
-  past makes the timer interrupt pending at once.
+  past makes the timer interrupt pending at once. QEMU's TCG takes interrupts only
+  between translation blocks, and the check-to-WFI path is one, so no run reaches the
+  window: `rv_idle_mask_order` checks in the code that the mask comes before the WFI.
 - `ticks()` reads `mtime` as high, low, high words and retries when the high word moved
   (at most `mtimer::max_tries` times).
 
@@ -54,11 +57,14 @@ generic over a `regs` bus, so the host tests run them against simulated register
 
 - **Semihosting exit traps without a debugger.** `semihosting_exit` executes the
   semihosting sequence around `ebreak`. Under QEMU with `-semihosting-config enable=on`
-  this exits; on a board with no debugger attached it is a breakpoint exception (reported,
-  then the hart halts). Hardware bring-up (phase 15) replaces it with a board reset.
+  this exits; on a board with no debugger attached it is a breakpoint exception, which
+  the trap recognizes (a flag set before the sequence): it prints "exit without a
+  semihosting host; halted" and halts, with no report (`rv_halt_qemu` runs an image
+  without semihosting). Hardware bring-up (phase 15) replaces it with a board reset.
 - **A trap inside a trap handler is not recoverable.** The nested entry swaps `sp` and
-  `mscratch` back, so the second handler runs on the interrupted main stack. Only a bug
-  in a handler can cause it; the exception report does not return.
+  `mscratch` back, so the second handler runs on the interrupted main stack. An
+  exception while one is being reported halts at once (review 2026-12-10, RV-1: before,
+  the report, the panic and the exit re-trapped forever, alternating stacks).
 - **The trap stack has no guard.** It is 2 KiB, enough for the exception report (the
   deepest path, through `printf`); nothing checks it.
 - **A function frame larger than the guard can skip it.** The guard is 512 bytes. A
@@ -71,12 +77,18 @@ generic over a `regs` bus, so the host tests run them against simulated register
 - The RP2350's external interrupt controller, Xh3irq (`meiea`, `meipa`, `meifa`):
   phase 13b (a CSR model) or 15. QEMU's PLIC is supported (`plic.hpp`).
 - User mode, PMP regions other than the guard, the RP2350's Xh3pmpm.
-- The second hart.
+- The second hart (harts other than 0 park in `_start`; `rv_smp2_qemu`).
 - Interrupt nesting and priorities.
 
 QEMU's PLIC does not forward a level-triggered source again while it stays asserted after
-its claim completes (a PLIC gateway does), so the masking is checked by reading the enable
-bit (`rv_plic_qemu`), not by a storm.
+its claim completes (a PLIC gateway does), so `rv_plic_qemu` shows the held claim with an
+edge: the device is serviced and asserts again while its claim is open, and the
+interrupt arrives only on `enable_line`. It also checks that the enable bit never
+clears, starts from a threshold left at 1, and fires an enabled source that is not
+routed. QEMU accepts a completion for a disabled source, which a conforming PLIC
+ignores, so the order "complete, then disable" for that stray source is not checked by
+a run (review RV-2). The handler drains every claim before it returns; stopping after
+one would cost a second trap and is not visible either.
 
 ## RP2350 differences (for phase 15)
 
@@ -109,9 +121,17 @@ on the chip in phase 15:
     waits counted), ten software-raised lines handed to a task, frames all returned.
   - `rv_overflow_qemu`: a runaway recursion faults in the PMP guard and is reported.
   - `rv_frames_qemu`: a frame the page region cannot hold panics.
-- Mutations (`tools/mutate.py`) that the tests kill: no guard, `msip` not cleared, the
-  idle wait not sleeping or not arming its deadline, `mtime` read without the retry,
-  `mtimecmp` written without the low word first, a full transmitter not counted.
+  - `rv_guard_top_qemu`, `rv_guard_load_qemu`: a store at the guard's top word and a
+    load from its first word are reported as stack overflows.
+  - `rv_halt_qemu`, `rv_overflow_halt_qemu`, `rv_frames_halt_qemu`: without
+    semihosting the exit, a fault and a panic halt (`qemu_run.py --halts`).
+  - `rv_smp2_qemu`: with two harts the second parks; `rv_plic_qemu`: device lines.
+- Mutations (`tools/mutate.py`) that the tests kill: no guard, a guard half its size,
+  a load fault not named, `msip` not cleared, the idle wait not sleeping, not arming
+  its deadline or not masking, `mtime` read without the retry, `mtimecmp` written
+  without the low word first, a full transmitter not counted, the exit and the nested
+  report re-trapping, the PLIC completing at once, masking, not completing in
+  `enable_line`, no threshold reset, a stray source left enabled, harts not parked.
 
 ## Benchmarks
 

@@ -188,6 +188,7 @@ time::instant timer_clock::now() const noexcept {
 
 // --- interrupts -----------------------------------------------------------------------------
 void set_interrupt_sink(exec::interrupt_source* s) noexcept { sink = s; }
+exec::interrupt_source* interrupt_sink() noexcept { return sink; }
 void set_external_handler(external_handler h) noexcept { external = h; }
 unsigned soft_lines::lines() const noexcept { return the_board.line_count; }
 void self_interrupt(unsigned line) noexcept {
@@ -245,7 +246,25 @@ const char* exception_kind(std::uint32_t cause) noexcept {
   }
 }
 
+// The exit's semihosting ebreak is in flight: with no host to catch it (no debugger, or
+// QEMU without -semihosting-config) it traps as a breakpoint, which then means "halt".
+bool exiting = false;
+// An exception is being reported: one more (in the report, the panic handler or the exit
+// it calls) halts at once instead of reporting again on a stack that is running out.
+bool reporting = false;
+
 [[noreturn]] void report_exception(const std::uint32_t* saved, std::uint32_t cause) noexcept {
+  if (cause == 3 && exiting) {
+    write("vtr: exit without a semihosting host; halted\n");
+    halt();
+  }
+  if (reporting) {
+    // (After a stack overflow the exit's breakpoint arrives here as a store fault: the
+    // nested entry runs on the overflowed stack, and its fault comes back on this one.)
+    write("vtr: exception while reporting one; halted\n");
+    halt();
+  }
+  reporting = true;
   const std::uint32_t epc = read_csr<csr_mepc>(), tval = read_csr<csr_mtval>();
   const std::uint32_t sp = read_csr<csr_mscratch>(); // the interrupted sp, swapped in entry
   const board& b = the_board;
@@ -311,6 +330,7 @@ extern "C" [[gnu::used]] void vtr_rv_trap(const std::uint32_t* saved) noexcept {
   static std::uint32_t block[2];
   block[0] = 0x20026;
   block[1] = status;
+  exiting = true;
   register std::uint32_t a0 asm("a0") = 0x20;
   register std::uint32_t* a1 asm("a1") = block;
   asm volatile(".option push\n\t"

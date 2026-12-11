@@ -25,6 +25,28 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
   vtr_qemu_test(NAME rv_overflow_qemu IMAGE rv_overflow_demo TIMEOUT 60
     ARGS --expect-status 35 EXPECT "recursing" "stack overflow .stack guard."
                                    "vtr panic: cpu exception")
+  # The guard covers all it reserves (a store at its top) and catches loads (its bottom).
+  vtr_mcu_image(NAME rv_guard_top_demo SOURCES demo/constrained_demo.cpp DEPS riscv32-virt)
+  target_compile_definitions(rv_guard_top_demo PRIVATE VTR_DEMO_GUARD_TOP)
+  vtr_qemu_test(NAME rv_guard_top_qemu IMAGE rv_guard_top_demo TIMEOUT 60
+    ARGS --expect-status 35 EXPECT "storing below the stack" "exception 7: stack overflow")
+  vtr_mcu_image(NAME rv_guard_load_demo SOURCES demo/constrained_demo.cpp DEPS riscv32-virt)
+  target_compile_definitions(rv_guard_load_demo PRIVATE VTR_DEMO_GUARD_LOAD)
+  vtr_qemu_test(NAME rv_guard_load_qemu IMAGE rv_guard_load_demo TIMEOUT 60
+    ARGS --expect-status 35 EXPECT "loading from the guard" "exception 5: stack overflow")
+  # Without a semihosting host (a chip with no debugger) the exit and a panic halt the
+  # hart: no re-trapping report loop (review RV-1). A second hart parks (RV-8).
+  vtr_qemu_test(NAME rv_halt_qemu IMAGE rv_constrained_demo TIMEOUT 60
+    ARGS --halts EXPECT "constrained demo ok" "exit without a semihosting host; halted")
+  vtr_qemu_test(NAME rv_overflow_halt_qemu IMAGE rv_overflow_demo TIMEOUT 60
+    ARGS --halts EXPECT "stack overflow .stack guard." "vtr panic: cpu exception"
+                        "exception while reporting one; halted")
+  # A panic outside a trap, without semihosting: reported once, then halted.
+  vtr_qemu_test(NAME rv_frames_halt_qemu IMAGE rv_frames_demo TIMEOUT 60
+    ARGS --halts EXPECT "vtr panic: coroutine frame allocation failed"
+                        "exit without a semihosting host; halted")
+  vtr_qemu_test(NAME rv_smp2_qemu IMAGE rv_constrained_demo TIMEOUT 60
+    ARGS --smp 2 EXPECT "interrupt handoff: 10 of 10 delivered" "constrained demo ok")
   vtr_mcu_image(NAME rv_frames_demo SOURCES demo/constrained_demo.cpp DEPS riscv32-virt)
   target_compile_definitions(rv_frames_demo PRIVATE VTR_DEMO_FRAMES)
   vtr_qemu_test(NAME rv_frames_qemu IMAGE rv_frames_demo TIMEOUT 60
@@ -33,6 +55,14 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
   vtr_mcu_image(NAME rv_plic_demo SOURCES demo/plic_demo.cpp DEPS riscv32-virt)
   vtr_qemu_test(NAME rv_plic_qemu IMAGE rv_plic_demo TIMEOUT 60
     EXPECT "PLIC source 11 on line 8" "alarm 3 after" "plic demo ok")
+  vtr_mcu_image(NAME rv_plic_no_sink_demo SOURCES demo/plic_demo.cpp DEPS riscv32-virt)
+  target_compile_definitions(rv_plic_no_sink_demo PRIVATE VTR_DEMO_NO_SINK)
+  vtr_qemu_test(NAME rv_plic_no_sink_qemu IMAGE rv_plic_no_sink_demo TIMEOUT 60
+    ARGS --expect-status 35 EXPECT "vtr panic: plic: set the interrupt sink first")
+  vtr_mcu_image(NAME rv_plic_overlap_demo SOURCES demo/plic_demo.cpp DEPS riscv32-virt)
+  target_compile_definitions(rv_plic_overlap_demo PRIVATE VTR_DEMO_OVERLAP)
+  vtr_qemu_test(NAME rv_plic_overlap_qemu IMAGE rv_plic_overlap_demo TIMEOUT 60
+    ARGS --expect-status 35 EXPECT "vtr panic: plic: device lines overlap the software lines")
   # Costs timed in the guest (TCG: comparable between runs, not a real Hazard3's).
   vtr_mcu_image(NAME rv_runtime_bench SOURCES benchmarks/runtime_bench.cpp DEPS riscv32-virt)
   vtr_qemu_test(NAME rv_runtime_bench_qemu IMAGE rv_runtime_bench TIMEOUT 120
@@ -41,6 +71,13 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
   # no firmware, no general-purpose heap and no static constructors.
   if(VTR_BUILD_TESTS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    # The idle wait masks interrupts before its WFI, so one raised between its check and
+    # the WFI stays pending and ends it (review RV-3). QEMU's TCG takes interrupts only
+    # between translation blocks, so no run reaches that window: the order is read from
+    # the code.
+    add_test(NAME rv_idle_mask_order COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/test-runner/insn_order.py $<TARGET_FILE:rv_constrained_demo>
+      --function "idle_source::wait" --first "csrrc.*mstatus" --then "\\bwfi\\b")
     add_test(NAME rv_constrained_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:rv_constrained_demo>
       --forbid "vtr::x86_64::" --forbid "vtr::aarch64::" --forbid "vtr::cortex_m::"
