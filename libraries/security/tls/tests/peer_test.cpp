@@ -1004,7 +1004,8 @@ TEST_CASE("server: missing extensions (9.2)") {
   { // pre_shared_key without psk_key_exchange_modes
     server_rig t;
     auto h = t.spec();
-    const psk_identity id{bytes(16, std::byte{1}), 0};
+    const bytes identity(16, std::byte{1});
+    const psk_identity id{identity, 0};
     const bytes binder(32);
     const std::span<const std::byte> b(binder);
     h.extra.push_back(
