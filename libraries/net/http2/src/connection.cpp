@@ -781,7 +781,8 @@ event connection::on_rst_stream(const frame_header& h, std::span<const std::byte
     }
     --reset_left_;
   }
-  *s = {};
+  s->response_done = false; // a reset earns nothing back
+  close(*s);
   event ev;
   ev.kind = event_kind::reset;
   ev.stream = h.stream;
