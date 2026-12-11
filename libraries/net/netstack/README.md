@@ -66,8 +66,17 @@ addresses and to groups it is in), and reports its groups with MLDv2 (RFC 3810: 
 unsolicited reports per change, answers to general and group queries, MLDv1 compatibility).
 `add_ipv6_address`, `ipv6_addresses`, `ipv6_link_local`, `ipv6_source_for` (RFC 6724 for
 one interface), `join_group6`/`leave_group6`, `ipv6_neighbors`, `ipv6_routers` and
-`ipv6_stats` are the API. Not yet: UDP and TCP over IPv6, ICMPv6 errors and Packet Too Big,
-fragments (dropped and counted), DHCPv6.
+`ipv6_stats` are the API. UDP: `udp6_bind` gives a dual-stack `udp6_socket`
+(`endpoint_type = io::ipv6_endpoint`): IPv6 datagrams and IPv4 ones on its port, the
+IPv4 ones reported mapped, a mapped destination sent over IPv4; the port is taken from
+both families. A queued IPv6 datagram keeps its addresses in its lease's headroom and a
+slot its family in padding, so IPv4 sockets and queues are no larger. The checksum is
+mandatory (a zero one is dropped) and computed in software even with offload. A datagram
+for no socket draws port unreachable; ICMPv6 errors follow RFC 4443 2.4 (none to groups,
+errors or unspecified sources) under the IPv4 errors' token bucket; a malformed extension
+chain draws a parameter problem. Not yet: TCP over IPv6, Packet Too Big and path MTU,
+fragments (dropped and counted; a UDP datagram over the link MTU is refused with
+`message_too_long`), `udp6_connect`, DHCPv6.
 
 Example: `examples/netstack_example.cpp` (frames in, frames out, with no device or executor: an ARP request and a ping answered, a TCP segment refused, a fragment dropped; a stack with UDP and ICMP only).
 
@@ -175,7 +184,7 @@ are dropped, `udp_queue_drops`).
 
 ## Not supported
 
-IPv6 transports, ICMPv6 errors, IPv6 fragments and DHCPv6 (phase 9, in progress); more
+TCP over IPv6, IPv6 path MTU, IPv6 fragments and DHCPv6 (phase 9, in progress); more
 than one interface; forwarding; jumbo frames; TCP urgent data beyond inline
 delivery; raw sockets; multicast routing beyond one host's IGMP membership; more
 connections, listeners or UDP sockets than the composition's `stack_limits`.
@@ -209,4 +218,6 @@ suppression and Leave, and address defense.
 its failures, the defence, router solicitation, stable identifiers, resolution with a
 parked reply, its failure, the stale, delay and probe states, the override flag, SLAAC and
 the prefixes it refuses, lifetimes and the two-hour rule, router removal, redirects, MLD
-joins, leaves and queries, acceptance rules, and a stack without IPv6 ignoring it.
+joins, leaves and queries, acceptance rules, a stack without IPv6 ignoring it, and UDP:
+delivery both ways, mapped IPv4, slot reuse across families, bad datagrams, port
+unreachable and the error rate limit, the multicast hop limit, and refusals.

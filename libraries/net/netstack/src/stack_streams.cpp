@@ -29,6 +29,7 @@ io::result<udp_socket> stack::udp_connect(io::ipv4_endpoint peer, std::uint16_t 
     u.port = port;
     u.peer = peer;
     u.dont_fragment = false;
+    u.v6 = false;
     u.head = u.count = 0;
     u.has_error = false;
     u.ttl = 0;

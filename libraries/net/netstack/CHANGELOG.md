@@ -10,6 +10,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   reports, ICMPv6 echo, source selection, `ipv6_stats`. A stack without IPv6 limits links
   none of it (`netstack_udp_only`, `netstack_ipv6_linked`). The test harness takes the
   stack's limits (`basic_sim_host<L>`, `basic_sim_network<Timers, L>`).
+- UDP over IPv6: `stack::udp6_bind` and the dual-stack `udp6_socket` (IPv4 peers mapped);
+  ICMPv6 port unreachable and parameter problem, rate limited with the IPv4 errors.
 - Static routes (`set_routes`, `static_routes`, `next_hop`; `stack_limits::routes`, 4 by
   default; `routes_dropped`) and the interface MTU (`set_interface_mtu`,
   `interface_mtu`), which `dhcp_host_adapter` applies from DHCP options 121 and 26. The

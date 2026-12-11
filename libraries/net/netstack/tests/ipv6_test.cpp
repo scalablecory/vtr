@@ -10,8 +10,10 @@
 #include <vector>
 #include <vtr/ethernet/ethernet.hpp>
 #include <vtr/ip/icmp6.hpp>
+#include <vtr/ip/ipv4.hpp>
 #include <vtr/ip/ipv6.hpp>
 #include <vtr/testing/testing.hpp>
+#include <vtr/udp/udp.hpp>
 
 using namespace vtr;
 using namespace vtr::time;
@@ -807,4 +809,281 @@ TEST_CASE("netstack-ipv6: a stack without IPv6 limits has none of it") {
   advance(n, milliseconds(1));
   // No IPv6 storage in the stack: the IPv4-only composition is as large as before.
   static_assert(sizeof(net::sized_stack<>) < sizeof(net::sized_stack<v6_limits>));
+}
+
+// --- UDP over IPv6 ---------------------------------------------------------------------------
+
+namespace {
+// A UDP datagram from the peer, its checksum over the IPv6 pseudo-header.
+std::vector<std::byte> udp6_msg(const io::ipv6_address& src, const io::ipv6_address& dst,
+                                std::uint16_t sport, std::uint16_t dport, std::size_t n,
+                                std::uint8_t fill = 0x42) {
+  std::vector<std::byte> m(udp::header_size + n, std::byte{fill});
+  const auto len = static_cast<std::uint16_t>(m.size());
+  store_be16(m.data(), sport);
+  store_be16(m.data() + 2, dport);
+  store_be16(m.data() + 4, len);
+  store_be16(m.data() + 6, 0);
+  const auto c =
+      ip::checksum_fold(ip::checksum_add(v6::pseudo_header_sum(src, dst, v6::next::udp, len), m));
+  store_be16(m.data() + 6, c == 0 ? 0xffff : c);
+  return m;
+}
+std::vector<std::byte> ipv4_udp_frame(io::mac_address dst_mac, io::ipv4_address src,
+                                      io::ipv4_address dst, std::uint16_t sport,
+                                      std::uint16_t dport, std::size_t n) {
+  std::vector<std::byte> f(ethernet::header_size + ip::header_size + udp::header_size + n,
+                           std::byte{0x24});
+  ethernet::write(f, {dst_mac, peer_mac, ethernet::type_ipv4});
+  ip::header h;
+  h.total_length = static_cast<std::uint16_t>(ip::header_size + udp::header_size + n);
+  h.protocol = ip::proto::udp;
+  h.source = src;
+  h.destination = dst;
+  ip::write(std::span(f).subspan(ethernet::header_size), h);
+  udp::finish(std::span(f).subspan(ethernet::header_size + ip::header_size), sport, dport, src,
+              dst);
+  return f;
+}
+
+struct received6 {
+  bool done = false;
+  io::completion<io::datagram_info<io::ipv6_endpoint>> c{std::unexpected(io::error::closed), {}};
+};
+task<void> receive6(net::udp6_socket& s, buffer_pool& pool, received6* out) {
+  out->c = co_await s.receive_from(pool.try_acquire());
+  out->done = true;
+}
+io::completion<std::size_t> send6(net::udp6_socket& s, buffer_pool& pool, io::ipv6_endpoint to,
+                                  std::size_t n) {
+  auto l = pool.try_acquire();
+  std::memset(l.append(static_cast<std::uint32_t>(n)).data(), 0x7e, n);
+  return s.send_to(std::move(l), to).await_resume();
+}
+std::vector<sent> udp_sent(const raw_peer& p) {
+  std::vector<sent> r;
+  for (auto& f : p.captured)
+    if (auto s = decode(f); s && s->protocol == v6::next::udp)
+      r.push_back(*s);
+  return r;
+}
+} // namespace
+
+TEST_CASE("netstack-ipv6: a udp6 socket takes IPv6 datagrams and answers them") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  fixed_buffer_pool<2048, 4> pool;
+  auto sock = t.h.net.udp6_bind(5000);
+  REQUIRE(sock.has_value());
+  CHECK(sock->local_endpoint() == io::ipv6_endpoint(io::ipv6_address{}, 5000));
+  received6 got;
+  t.n.ex.spawn(receive6(*sock, pool, &got));
+  t.peer.send(ipv6_frame(t.mac(), peer_ll, t.ll(), v6::next::udp,
+                         udp6_msg(peer_ll, t.ll(), 4000, 5000, 100), 64));
+  REQUIRE(t.n.run_until([&] { return got.done; }, seconds(1)));
+  REQUIRE(got.c.status.has_value());
+  CHECK_EQ(got.c.status->size, 100u);
+  CHECK(got.c.status->source == io::ipv6_endpoint(peer_ll, 4000));
+  CHECK(got.c.status->destination == t.ll());
+  CHECK(std::to_integer<int>(got.c.buffer.bytes()[99]) == 0x42);
+  got.c.buffer.reset();
+  // The answer: resolved first, then sent with a valid checksum and the default hop limit.
+  auto r = send6(*sock, pool, {peer_ll, 4000}, 300);
+  REQUIRE(r.status.has_value());
+  CHECK_EQ(*r.status, 300u);
+  r.buffer.reset();
+  advance(t.n, milliseconds(10));
+  CHECK(udp_sent(t.peer).empty());
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), na_msg(peer_ll, true, true)));
+  advance(t.n, milliseconds(10));
+  auto out = udp_sent(t.peer);
+  REQUIRE(out.size() == 1u);
+  CHECK(out[0].h.source == t.ll());
+  CHECK(out[0].h.destination == peer_ll);
+  CHECK_EQ(out[0].h.hop_limit, 64);
+  CHECK_EQ(out[0].upper.size(), udp::header_size + 300);
+  CHECK_EQ(load_be16(out[0].upper.data()), 5000);
+  CHECK_EQ(load_be16(out[0].upper.data() + 2), 4000);
+  CHECK_EQ(ip::checksum_fold(ip::checksum_add(
+               v6::pseudo_header_sum(t.ll(), peer_ll, v6::next::udp,
+                                     static_cast<std::uint32_t>(out[0].upper.size())),
+               out[0].upper)),
+           0);
+  CHECK_EQ(pool.available(), 4u);
+}
+
+TEST_CASE("netstack-ipv6: IPv4 datagrams reach a udp6 socket with mapped addresses") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  fixed_buffer_pool<2048, 4> pool;
+  auto sock = t.h.net.udp6_bind(5000);
+  REQUIRE(sock.has_value());
+  received6 got;
+  t.n.ex.spawn(receive6(*sock, pool, &got));
+  const auto peer4 = io::ipv4_address::from_octets(10, 0, 0, 99);
+  t.peer.send(ipv4_udp_frame(t.mac(), peer4, net::testing::addr(2), 4000, 5000, 20));
+  REQUIRE(t.n.run_until([&] { return got.done; }, seconds(1)));
+  REQUIRE(got.c.status.has_value());
+  CHECK(got.c.status->source == io::ipv6_endpoint(io::ipv4_endpoint{peer4, 4000}));
+  CHECK(got.c.status->source.is_v4());
+  CHECK(got.c.status->destination == io::ipv6_address::mapped(net::testing::addr(2)));
+  got.c.buffer.reset();
+  // Sending to a mapped address goes over IPv4 (here: an ARP request for the peer first).
+  auto r = send6(*sock, pool, got.c.status->source, 10);
+  REQUIRE(r.status.has_value());
+  r.buffer.reset();
+  advance(t.n, milliseconds(10));
+  bool arp = false;
+  for (auto& f : t.peer.captured)
+    arp |= load_be16(f.data() + 12) == ethernet::type_arp;
+  CHECK(arp);
+  // The port is the socket's in both families: an IPv4 socket cannot take it.
+  CHECK(!t.h.net.udp_bind(5000).has_value());
+  // Closed with an IPv6 datagram queued, the slot goes to an IPv4 socket: IPv6 datagrams
+  // no longer reach it, and its IPv4 ones are not taken for IPv6 ones.
+  t.peer.send(ipv6_frame(t.mac(), peer_ll, t.ll(), v6::next::udp,
+                         udp6_msg(peer_ll, t.ll(), 4000, 5000, 10), 64));
+  advance(t.n, milliseconds(1));
+  sock->close();
+  auto v4 = t.h.net.udp_bind(5000);
+  REQUIRE(v4.has_value());
+  const auto no_port = t.h.net.ipv6_stats()->udp_no_port;
+  t.peer.send(ipv6_frame(t.mac(), peer_ll, t.ll(), v6::next::udp,
+                         udp6_msg(peer_ll, t.ll(), 4000, 5000, 10), 64));
+  advance(t.n, milliseconds(1));
+  CHECK_EQ(t.h.net.ipv6_stats()->udp_no_port, no_port + 1);
+  v4->close();
+  auto again = t.h.net.udp6_bind(5000);
+  REQUIRE(again.has_value());
+  // Two IPv4 datagrams: the second lands where the IPv6 one was queued before the close.
+  t.peer.send(ipv4_udp_frame(t.mac(), peer4, net::testing::addr(2), 4001, 5000, 20));
+  t.peer.send(ipv4_udp_frame(t.mac(), peer4, net::testing::addr(2), 4002, 5000, 20));
+  advance(t.n, milliseconds(1));
+  for (std::uint16_t port : {std::uint16_t{4001}, std::uint16_t{4002}}) {
+    received6 got2;
+    t.n.ex.spawn(receive6(*again, pool, &got2));
+    REQUIRE(t.n.run_until([&] { return got2.done; }, seconds(1)));
+    REQUIRE(got2.c.status.has_value());
+    CHECK(got2.c.status->source == io::ipv6_endpoint(io::ipv4_endpoint{peer4, port}));
+    got2.c.buffer.reset();
+  }
+}
+
+TEST_CASE("netstack-ipv6: ICMPv6 errors share the IPv4 errors' rate limit") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  t.peer.send(icmp6_frame(mcast_mac(io::ipv6_address::solicited_node(t.ll())), peer_ll,
+                          io::ipv6_address::solicited_node(t.ll()), ns_msg(t.ll(), true)));
+  advance(t.n, milliseconds(1));
+  for (int i = 0; i < 50; ++i)
+    t.peer.send(ipv6_frame(t.mac(), peer_ll, t.ll(), v6::next::udp,
+                           udp6_msg(peer_ll, t.ll(), 4000, 6000, 10), 64));
+  advance(t.n, milliseconds(1));
+  const auto sent_errors = t.peer.count(icmp6::type::dest_unreachable);
+  CHECK(sent_errors > 0u);
+  CHECK(sent_errors < 50u);
+  CHECK_EQ(t.h.net.ipv6_stats()->errors_rate_limited, 50u - sent_errors);
+}
+
+TEST_CASE("netstack-ipv6: bad UDP datagrams are dropped; one for no socket draws port "
+          "unreachable") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  fixed_buffer_pool<2048, 4> pool;
+  auto sock = t.h.net.udp6_bind(5000);
+  REQUIRE(sock.has_value());
+  received6 got;
+  t.n.ex.spawn(receive6(*sock, pool, &got));
+  // RFC 8200 8.1: not optional in IPv6. The datagram is one whose checksum is 0xffff, so a
+  // zero in its place (the same in ones' complement) still verifies: only the rule drops it.
+  auto zero = udp6_msg(peer_ll, t.ll(), 4000, 5000, 10);
+  for (std::uint32_t w = 0; w < 0x10000 && load_be16(zero.data() + 6) != 0xffff; ++w) {
+    store_be16(zero.data() + 8, static_cast<std::uint16_t>(w));
+    zero = [&] {
+      auto m = zero;
+      store_be16(m.data() + 6, 0);
+      const auto c = ip::checksum_fold(
+          ip::checksum_add(v6::pseudo_header_sum(peer_ll, t.ll(), v6::next::udp,
+                                                 static_cast<std::uint32_t>(m.size())),
+                           m));
+      store_be16(m.data() + 6, c == 0 ? 0xffff : c);
+      return m;
+    }();
+  }
+  REQUIRE(load_be16(zero.data() + 6) == 0xffff);
+  zero[6] = zero[7] = std::byte{0};
+  t.peer.send(ipv6_frame(t.mac(), peer_ll, t.ll(), v6::next::udp, zero, 64));
+  auto bad = udp6_msg(peer_ll, t.ll(), 4000, 5000, 10);
+  bad[10] ^= std::byte{1};
+  t.peer.send(ipv6_frame(t.mac(), peer_ll, t.ll(), v6::next::udp, bad, 64));
+  auto longer = udp6_msg(peer_ll, t.ll(), 4000, 5000, 10);
+  store_be16(longer.data() + 4, 40);
+  t.peer.send(ipv6_frame(t.mac(), peer_ll, t.ll(), v6::next::udp, longer, 64));
+  advance(t.n, milliseconds(10));
+  CHECK(!got.done);
+  CHECK_EQ(t.h.net.ipv6_stats()->bad_udp, 3u);
+  // No socket on 6000: an error back to the sender, quoting the datagram.
+  const auto lost = udp6_msg(peer_ll, t.ll(), 4000, 6000, 10);
+  t.peer.send(ipv6_frame(t.mac(), peer_ll, t.ll(), v6::next::udp, lost, 64));
+  // To a group: no error (RFC 4443 2.4 (e)).
+  const auto group = io::ipv6_address::all_nodes();
+  t.peer.send(ipv6_frame(mcast_mac(group), peer_ll, group, v6::next::udp,
+                         udp6_msg(peer_ll, group, 4000, 6000, 10), 64));
+  advance(t.n, milliseconds(10));
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), na_msg(peer_ll, true, true)));
+  advance(t.n, milliseconds(10));
+  auto errors = t.peer.icmp(icmp6::type::dest_unreachable);
+  REQUIRE(errors.size() == 1u);
+  CHECK_EQ(std::to_integer<int>(errors[0].upper[1]), icmp6::unreachable::port);
+  CHECK(errors[0].h.destination == peer_ll);
+  CHECK_EQ(errors[0].upper.size(), icmp6::header_size + v6::header_size + lost.size());
+  const auto info = icmp6::parse_error(errors[0].upper, errors[0].h.source);
+  REQUIRE(info.has_value());
+  CHECK(info->original_source == peer_ll);
+  CHECK_EQ(info->protocol, v6::next::udp);
+  CHECK_EQ(load_be16(info->transport.data() + 2), 6000);
+  CHECK_EQ(t.h.net.ipv6_stats()->udp_no_port, 2u);
+  CHECK_EQ(t.h.net.ipv6_stats()->errors_sent, 1u);
+  sock->close();
+  advance(t.n, milliseconds(1));
+}
+
+TEST_CASE("netstack-ipv6: udp6 sends: multicast with hop limit 1, too long refused, no source "
+          "or route") {
+  lab t;
+  fixed_buffer_pool<2048, 4> pool;
+  auto sock = t.h.net.udp6_bind(5353);
+  REQUIRE(sock.has_value());
+  const auto mdns = io::ipv6_address::from_groups(0xff02, 0, 0, 0, 0, 0, 0, 0xfb);
+  // Before DAD passes there is no source address.
+  auto early = send6(*sock, pool, {mdns, 5353}, 10);
+  CHECK(!early.status.has_value());
+  CHECK(early.status.error() == io::error::address_unavailable);
+  early.buffer.reset();
+  REQUIRE(t.link_local_up());
+  auto r = send6(*sock, pool, {mdns, 5353}, 10);
+  REQUIRE(r.status.has_value());
+  r.buffer.reset();
+  advance(t.n, milliseconds(1));
+  auto out = udp_sent(t.peer);
+  REQUIRE(out.size() == 1u);
+  CHECK_EQ(out[0].h.hop_limit, 1);
+  CHECK(out[0].dst_mac == mcast_mac(mdns));
+  CHECK(out[0].h.source == t.ll());
+  // Larger than the link MTU (no fragmentation yet).
+  auto big = send6(*sock, pool, {peer_ll, 5353}, 1500 - 40 - 8 + 1);
+  CHECK(!big.status.has_value());
+  CHECK(big.status.error() == io::error::message_too_long);
+  big.buffer.reset();
+  // A global destination with no router: no route; none of it left a lease behind.
+  auto lost = send6(*sock, pool, {remote, 53}, 10);
+  CHECK(!lost.status.has_value());
+  lost.buffer.reset();
+  CHECK_EQ(pool.available(), 4u);
+  // A stack without IPv6 has no udp6 sockets.
+  net::testing::sim_network n4(1);
+  auto& h4 = n4.add_host(3);
+  auto none = h4.net.udp6_bind(5353);
+  CHECK(!none.has_value());
+  CHECK(none.error() == io::error::unsupported);
 }

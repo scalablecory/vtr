@@ -428,11 +428,59 @@ public:
 
 private:
   friend class stack;
+  friend class udp6_socket;
   udp_socket(stack* s, detail::handle_id id) noexcept : s_(s), id_(id) {}
   stack* s_ = nullptr;
   detail::handle_id id_{};
 };
 static_assert(io::datagram_socket<udp_socket>);
+
+// A dual-stack UDP socket (decision 0043; `stack::udp6_bind`): IPv6 datagrams and IPv4 ones
+// on its port, the IPv4 ones reported with mapped addresses (::ffff:a.b.c.d). Sending to a
+// mapped address goes over IPv4. Binding a port takes it from both families: a udp_socket
+// and a udp6_socket cannot share one. IPv6 datagrams are not fragmented yet: one larger
+// than the link MTU is refused with message_too_long.
+class udp6_socket {
+public:
+  using endpoint_type = io::ipv6_endpoint;
+  udp6_socket() noexcept = default;
+
+  class receive_awaiter {
+  public:
+    receive_awaiter(stack* s, detail::handle_id id, vtr::lease l, io::cancel_token t) noexcept
+        : s_(s), id_(id), l_(std::move(l)), t_(t) {}
+    receive_awaiter(const receive_awaiter&) = delete;
+    ~receive_awaiter();
+    bool await_ready() noexcept;
+    bool await_suspend(std::coroutine_handle<> h) noexcept;
+    io::completion<io::datagram_info<io::ipv6_endpoint>> await_resume() noexcept;
+
+  private:
+    stack* s_;
+    detail::handle_id id_;
+    vtr::lease l_;
+    io::cancel_token t_;
+    wait_node w_{};
+  };
+  receive_awaiter receive_from(vtr::lease l, io::cancel_token t = {}) noexcept {
+    return {v4_.s_, v4_.id_, std::move(l), t};
+  }
+  udp_socket::send_awaiter send_to(vtr::lease l, io::ipv6_endpoint to,
+                                   io::cancel_token t = {}) noexcept;
+  // The unspecified address (the socket takes every address of the interface) and the port.
+  [[nodiscard]] io::ipv6_endpoint local_endpoint() const noexcept;
+  // Hop limit (IPv6) and TTL (IPv4) of what it sends; 0: the defaults (the router's hop
+  // limit, 1 for multicast).
+  void set_hop_limit(std::uint8_t hops) noexcept { v4_.set_ttl(hops); }
+  void close() noexcept { v4_.close(); }
+  [[nodiscard]] bool valid() const noexcept { return v4_.s_ != nullptr; }
+
+private:
+  friend class stack;
+  explicit udp6_socket(udp_socket s) noexcept : v4_(std::move(s)) {}
+  udp_socket v4_;
+};
+static_assert(io::datagram_socket<udp6_socket>);
 
 // --- the stack ----------------------------------------------------------------------------------
 class stack {
@@ -543,6 +591,8 @@ public:
   // ICMP errors go to the socket whose datagram they quote. address_in_use: the port (and
   // peer) taken; for port 0, no ephemeral port free.
   io::result<udp_socket> udp_bind(std::uint16_t port) noexcept;
+  // A dual-stack socket on `port` (0: an ephemeral one); unsupported without IPv6.
+  io::result<udp6_socket> udp6_bind(std::uint16_t port) noexcept;
   io::result<udp_socket> udp_connect(io::ipv4_endpoint peer, std::uint16_t port = 0) noexcept;
   io::result<tcp_listener> tcp_listen(std::uint16_t port) noexcept;
   class connect_awaiter;
@@ -611,6 +661,7 @@ private:
   friend class tcp_stream;
   friend class tcp_listener;
   friend class udp_socket;
+  friend class udp6_socket;
 
   struct conn_slot {
     tcp::connection c;
@@ -646,6 +697,9 @@ private:
     vtr::lease frame; // active region is the payload
     io::ipv4_endpoint source{};
     io::ipv4_address destination{};
+    // An IPv6 datagram: its addresses are in the headroom just before the payload (in
+    // padding: no cost).
+    bool v6 = false;
   };
   struct udp_slot {
     io::ipv4_endpoint peer{}; // udp_connect: the only source taken (any(): every source)
@@ -654,6 +708,7 @@ private:
     bool in_use = false;
     std::uint8_t ttl = 0;       // udp_socket::set_ttl; 0: the defaults (in padding: no cost)
     bool dont_fragment = false; // udp_socket::set_dont_fragment (in padding too)
+    bool v6 = false;            // a udp6_socket's: takes IPv6 datagrams too (padding)
     datagram queue[detail::udp_queue]{};
     std::uint8_t head = 0, count = 0;
     wait_node* reader = nullptr;
@@ -819,6 +874,14 @@ private:
   // The UDP socket for a datagram to `port` from `remote`: the one connected to it, else
   // an unconnected one.
   udp_slot* find_udp(std::uint16_t port, io::ipv4_endpoint remote) noexcept;
+  udp_slot* find_udp6(std::uint16_t port) noexcept;
+  void on_udp6(vtr::lease& frame, const ip::v6::parsed& pk,
+               std::span<const std::byte> seg) noexcept;
+  // ICMPv6 errors (RFC 4443 2.4), under the IPv4 token bucket's limits: not for errors,
+  // multicast destinations (save Packet Too Big and the option parameter problem) or
+  // unspecified, multicast or anycast sources. `pointer`: the parameter problem's.
+  void send_icmp6_error(std::uint8_t type, std::uint8_t code, std::uint32_t pointer,
+                        const ip::v6::parsed& pk, bool even_multicast = false) noexcept;
   // The TCP configuration of a connection to `peer` (alloc_conn).
   tcp::config tcp_config_for(io::ipv4_address peer) const noexcept;
   // SYN cookies (RFC 4987 3.6): the cookie for a SYN (`client_isn`, MSS index) now, and

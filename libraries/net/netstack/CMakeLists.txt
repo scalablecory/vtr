@@ -4,7 +4,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME netstack KIND portable DEPS core random coro time buffer pools async-io ethernet ip udp tcp
   SOURCES src/stack.cpp src/stack_frames.cpp src/stack_input.cpp src/stack_protocols.cpp
-  src/stack_tcp.cpp src/stack_streams.cpp src/stack_udp.cpp src/stack_ipv6.cpp)
+  src/stack_tcp.cpp src/stack_streams.cpp src/stack_udp.cpp src/stack_ipv6.cpp src/stack_udp6.cpp)
 vtr_test(NAME netstack_test SOURCES tests/netstack_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_ipv4_test SOURCES tests/ipv4_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_ipv6_test SOURCES tests/ipv6_test.cpp DEPS netstack executor simulation TIMEOUT 300)

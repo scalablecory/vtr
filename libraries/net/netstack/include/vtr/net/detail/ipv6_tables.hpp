@@ -83,7 +83,8 @@ struct stats {
                 mld_queries = 0, no_route = 0, resolution_failures = 0, pending_dropped = 0,
                 neighbors_evicted = 0, prefixes_ignored = 0, parameter_problems = 0,
                 unknown_next_header = 0, fragments_dropped = 0, packet_too_big = 0,
-                errors_received = 0, errors_sent = 0, errors_rate_limited = 0;
+                errors_received = 0, errors_sent = 0, errors_rate_limited = 0, bad_udp = 0,
+                udp_no_port = 0;
 };
 
 // Protocol constants (RFC 4861 10, RFC 4862, RFC 3810 9).
@@ -113,8 +114,6 @@ struct state {
   time::instant general_report_at = time::instant::max(); // answer to a general query
   time::instant v1_querier_until{};                       // MLDv1 compatibility (RFC 3810 8)
   std::uint32_t frag_id = 0;
-  std::uint64_t icmp_tokens = 0; // the error token bucket, as the IPv4 one
-  time::instant icmp_refill{};
   stats st;
 };
 

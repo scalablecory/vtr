@@ -306,6 +306,7 @@ void stack::on_udp(vtr::lease& frame, const ip::parsed& pk) noexcept {
     q.frame.trim_back(q.frame.size() - len);
     q.source = {pk.h.source, u->h.source_port};
     q.destination = pk.h.destination;
+    q.v6 = false;
     ++s.count;
     wake(s.reader);
     return;

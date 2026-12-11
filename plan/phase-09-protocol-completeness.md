@@ -4,7 +4,8 @@
       Steps: (A) codecs, done 2026-12-10 (`ip`: `ipv6.hpp`, `icmp6.hpp`,
       `ipv6_packet_fuzz`); (B) the stack's core, done 2026-12-10 (link-local and DAD,
       router discovery and SLAAC, ND with NUD, redirects, MLDv2, echo;
-      `netstack_ipv6_test`); (C) UDP over IPv6 and `udp6_socket`; (D) TCP over IPv6,
+      `netstack_ipv6_test`); (C) UDP over IPv6 and `udp6_socket`, done 2026-12-10 (with port
+      unreachable and parameter problem; `udp6_connect` and fragmentation later); (D) TCP over IPv6,
       `tcp6_listener`, `tcp6_stream`; (E) ICMPv6 errors, Packet Too Big and path MTU,
       reassembly and output fragmentation; (F) DHCPv6; RFC matrices for 8200, 4861, 4862,
       4443, 3810.

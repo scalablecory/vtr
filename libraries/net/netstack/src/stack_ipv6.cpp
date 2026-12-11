@@ -135,7 +135,6 @@ void stack::v6_start() noexcept {
     return;
   v.s->started = true;
   v.s->iid_key = random::derive(cfg_.secret, purpose_iid);
-  v.s->icmp_tokens = std::uint64_t{cfg_.icmp_error_burst} * 1000;
   v6_randomize_reachable();
   // RFC 4862 5.3: the link-local address from the identifier; its DAD waits a random
   // delay first (5.4.2), and router solicitation follows it (RFC 4861 6.3.7).
@@ -368,7 +367,6 @@ bool stack::v6_accepts(const io::ipv6_address& dst, bool for_nd) noexcept {
 }
 
 void stack::on_ipv6(vtr::lease& frame, std::span<const std::byte> p, bool l2_multicast) noexcept {
-  (void)frame;
   auto v = v6v();
   const auto pk = ip::v6::parse(p);
   if (!pk) {
@@ -395,11 +393,16 @@ void stack::on_ipv6(vtr::lease& frame, std::span<const std::byte> p, bool l2_mul
   }
   if (!c) {
     ++v.s->st.parameter_problems;
+    if (err.icmp)
+      send_icmp6_error(icmp6::type::parameter_problem, err.code, err.pointer, *pk);
     return;
   }
   switch (c->protocol) {
   case ip::v6::next::icmp6:
     on_icmp6(*pk, c->upper);
+    return;
+  case ip::v6::next::udp:
+    on_udp6(frame, *pk, c->upper);
     return;
   case ip::v6::next::none:
     return;
@@ -868,6 +871,43 @@ bool stack::send_icmp6(std::span<const std::byte> msg, const io::ipv6_address& s
   finish_ipv6(f, router_alert ? ip::v6::next::hop_by_hop : ip::v6::next::icmp6, src, dst,
               hop_limit);
   return send_ipv6(std::move(f), dst);
+}
+
+void stack::send_icmp6_error(std::uint8_t type, std::uint8_t code, std::uint32_t pointer,
+                             const ip::v6::parsed& pk, bool even_multicast) noexcept {
+  auto v = v6v();
+  // RFC 4443 2.4 (e): not in answer to an error or a redirect, nor to a packet whose source
+  // does not name one node, nor (but for the exceptions) to a multicast destination.
+  if (pk.h.source.is_any() || pk.h.source.is_multicast() ||
+      (pk.h.destination.is_multicast() && !even_multicast))
+    return;
+  if (pk.h.next_header == ip::v6::next::icmp6 && !pk.payload.empty()) {
+    const auto t = std::to_integer<std::uint8_t>(pk.payload[0]);
+    if (icmp6::is_error(t) || t == icmp6::type::redirect)
+      return;
+  }
+  // (f): rate limited, with the IPv4 errors' bucket.
+  if (!icmp_token(clock_.now())) {
+    ++v.s->st.errors_rate_limited;
+    return;
+  }
+  const io::ipv6_address src =
+      pk.h.destination.is_multicast() ? ipv6_source_for(pk.h.source) : pk.h.destination;
+  if (src.is_any())
+    return;
+  // The offending packet from its IPv6 header, which sits just before the payload.
+  const std::span<const std::byte> packet(pk.payload.data() - ip::v6::header_size,
+                                          ip::v6::header_size + pk.payload.size());
+  const std::size_t quote = std::min(packet.size(), icmp6::max_error_size);
+  vtr::lease f = begin_ipv6(icmp6::header_size + quote);
+  if (f.empty())
+    return;
+  auto out = f.append(static_cast<std::uint32_t>(icmp6::header_size + quote));
+  (void)icmp6::write_error(out, type, code, pointer, packet);
+  icmp6::seal(src, pk.h.source, out);
+  finish_ipv6(f, ip::v6::next::icmp6, src, pk.h.source, v.s->hop_limit);
+  ++v.s->st.errors_sent;
+  (void)send_ipv6(std::move(f), pk.h.source);
 }
 
 io::ipv6_address stack::v6_next_hop(const io::ipv6_address& dst) noexcept {
