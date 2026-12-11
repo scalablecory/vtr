@@ -15,6 +15,8 @@
 #include <vector>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/stream_util.hpp>
+#include <vtr/net/detail/stack_internal.hpp>
+#include <vtr/random/siphash.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/udp/udp.hpp>
 
@@ -1901,6 +1903,23 @@ TEST_CASE("netstack-ipv4: with SYN cookies a flood evicts nothing, and a client 
     REQUIRE(sa.has(tcp::flag::syn) && sa.has(tcp::flag::ack));
     CHECK(sa.acknowledgment == tcp::seq{7001});
     CHECK_EQ(sa.mss, 1460);
+    {
+      // The cookie's MAC is keyed by its own subkey of the secret, not the ISN key, which
+      // also gives timestamp offsets (P9R-17).
+      namespace in = net::internal;
+      const auto secret = sim_network::host_type::config(h.port.mac(), {}, 2).secret;
+      const std::uint32_t period = sa.sequence.v >> in::cookie_period_shift;
+      const auto idx = static_cast<std::uint8_t>((sa.sequence.v >> in::cookie_mss_shift) & 7);
+      const std::uint64_t w[3] = {std::uint64_t{addr(2).value} << 32 | addr(99).value,
+                                  std::uint64_t{80} << 16 | 41000,
+                                  in::cookie_word(period, idx, 7000)};
+      CHECK_EQ(sa.sequence.v, in::cookie_value(period, idx,
+                                               random::siphash24_words(
+                                                   random::derive(secret, in::purpose_cookie), w)));
+      CHECK(sa.sequence.v !=
+            in::cookie_value(period, idx,
+                             random::siphash24_words(random::derive(secret, in::purpose_isn), w)));
+    }
 #if VTR_TCP_TIMESTAMPS
     CHECK_EQ(sa.wscale, options ? 0 : -1); // 8 KiB buffers: shift 0, offered as asked
     CHECK_EQ(sa.has_ts, options);

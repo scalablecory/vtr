@@ -1,5 +1,6 @@
 #include "sim_network.hpp"
 
+#include <cstddef>
 #include <cstring>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -123,6 +124,18 @@ bool tcp_case(const char* name) {
 } // namespace
 
 // The datagram contract over native UDP, one test case per contract case.
+TEST_CASE("netstack: the configuration's small fields sit in padding") {
+  // The SYN-cookie, DAD and flow-share bytes fill the gap alignment leaves before
+  // `neighbors`: an IPv4-only stack pays nothing for the IPv6 one (P9R-6). On 64-bit
+  // targets, where that gap is 4 bytes.
+  using cfg = net::stack_config;
+  if constexpr (sizeof(void*) == 8) {
+    constexpr std::size_t al = alignof(decltype(cfg::neighbors));
+    CHECK_EQ(offsetof(cfg, neighbors), (offsetof(cfg, icmp_error_burst) + 4 + al - 1) / al * al);
+    CHECK_EQ(sizeof(cfg), offsetof(cfg, reassembly_timeout) + sizeof(time::duration));
+  }
+}
+
 TEST_CASE("netstack: UDP datagram contract: a datagram and its reply to the reported source") {
   CHECK(udp_case("roundtrip"));
 }

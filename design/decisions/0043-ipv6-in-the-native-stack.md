@@ -81,7 +81,11 @@ code (`netstack_udp_only` gates it).
 
 ## Consequences
 - An IPv4-only composition is unchanged: no field grows, no code is linked (gated by a
-  footprint check that names no IPv6 symbol).
+  footprint check that names no IPv6 symbol: `netstack_udp_only` for a stack without TCP,
+  and `m1_footprint_tap` and `m1_footprint_uefi` for the M1 images, IPv4 with TCP, since
+  2026-12-11). `stack_config::ipv6_dad_transmits` is a byte in padding the configuration
+  already had (`netstack_test` "the configuration's small fields sit in padding"; review
+  P9R-6, P9R-12).
 - A composition that wants IPv6 sets `ipv6_addresses`, gives the constructor an
   `ipv6_config` (a stable secret it stores, a reassembly pool) and uses the v6 handles;
   its generic consumers (`http`, `mdns`) take the endpoint type from the socket. The

@@ -13,7 +13,8 @@ inline constexpr std::size_t max_frame = 1514;
 
 // Domain-separation constants for the subkeys derived from stack_config::secret.
 inline constexpr std::uint64_t purpose_isn = 0x69736e, purpose_port = 0x706f7274,
-                               purpose_rng = 0x726e67, purpose_index = 0x696478;
+                               purpose_rng = 0x726e67, purpose_index = 0x696478,
+                               purpose_cookie = 0x636f6f6b6965;       // "cookie"
 inline constexpr time::duration defend_interval = time::seconds(10);  // RFC 5227 DEFEND_INTERVAL
 inline constexpr time::duration announce_interval = time::seconds(2); // RFC 5227 ANNOUNCE_INTERVAL
 inline constexpr time::duration igmp_unsolicited = time::seconds(10); // RFC 2236 8.10

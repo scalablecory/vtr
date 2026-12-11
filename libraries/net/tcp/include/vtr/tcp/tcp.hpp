@@ -8,7 +8,7 @@
 // with VTR_TCP_ECN; RACK-TLP (RFC 8985) on SACK connections when built with
 // VTR_TCP_RACK; RFC 6298 retransmission timer with Karn's rule; Reno congestion control
 // (RFC 5681) with NewReno recovery (RFC 6582), or CUBIC (RFC 9438) when built with
-// VTR_TCP_CUBIC (`connection::cc_type`);
+// VTR_TCP_CUBIC (`connection::cc_type`); pacing when built with VTR_TCP_PACING;
 // Nagle (RFC 1122 4.2.3.4) and sender/receiver SWS avoidance; delayed ACKs (RFC 1122
 // 4.2.3.2, RFC 5681 4.2); zero-window probing; RFC 5961 challenge ACKs with a shared
 // rate limiter; urgent data delivered inline with the urgent mark reported (RFC 9293
@@ -54,20 +54,27 @@
 #ifndef VTR_TCP_CUBIC
 #define VTR_TCP_CUBIC 0
 #endif
+// Pacing of new data (config::pacing), per build: 0, the default, for none of its fields
+// or code; 1 to have it (on by default in such a build).
+#ifndef VTR_TCP_PACING
+#define VTR_TCP_PACING 0
+#endif
 #if (VTR_TCP_TIMESTAMPS != 0 && VTR_TCP_TIMESTAMPS != 1) ||                                        \
     (VTR_TCP_SACK != 0 && VTR_TCP_SACK != 1) || (VTR_TCP_ECN != 0 && VTR_TCP_ECN != 1) ||          \
-    (VTR_TCP_RACK != 0 && VTR_TCP_RACK != 1) || (VTR_TCP_CUBIC != 0 && VTR_TCP_CUBIC != 1)
+    (VTR_TCP_RACK != 0 && VTR_TCP_RACK != 1) || (VTR_TCP_CUBIC != 0 && VTR_TCP_CUBIC != 1) ||      \
+    (VTR_TCP_PACING != 0 && VTR_TCP_PACING != 1)
 #error                                                                                             \
-    "VTR_TCP_TIMESTAMPS, VTR_TCP_SACK, VTR_TCP_ECN, VTR_TCP_RACK and VTR_TCP_CUBIC are each 0 or 1"
+    "VTR_TCP_TIMESTAMPS, VTR_TCP_SACK, VTR_TCP_ECN, VTR_TCP_RACK, VTR_TCP_CUBIC and VTR_TCP_PACING are each 0 or 1"
 #endif
 #if VTR_TCP_RACK && !VTR_TCP_SACK
 #error "VTR_TCP_RACK needs VTR_TCP_SACK"
 #endif
-// The inline namespace names the build: ts1_sack1_ecn1_rack1_cubic0 and so on.
-#define VTR_TCP_ABI_NAME_(t, s, e, r, c) ts##t##_sack##s##_ecn##e##_rack##r##_cubic##c
-#define VTR_TCP_ABI_NAME(t, s, e, r, c) VTR_TCP_ABI_NAME_(t, s, e, r, c)
+// The inline namespace names the build: ts1_sack1_ecn1_rack1_cubic0_pace0 and so on.
+#define VTR_TCP_ABI_NAME_(t, s, e, r, c, p) ts##t##_sack##s##_ecn##e##_rack##r##_cubic##c##_pace##p
+#define VTR_TCP_ABI_NAME(t, s, e, r, c, p) VTR_TCP_ABI_NAME_(t, s, e, r, c, p)
 #define VTR_TCP_ABI                                                                                \
-  VTR_TCP_ABI_NAME(VTR_TCP_TIMESTAMPS, VTR_TCP_SACK, VTR_TCP_ECN, VTR_TCP_RACK, VTR_TCP_CUBIC)
+  VTR_TCP_ABI_NAME(VTR_TCP_TIMESTAMPS, VTR_TCP_SACK, VTR_TCP_ECN, VTR_TCP_RACK, VTR_TCP_CUBIC,     \
+                   VTR_TCP_PACING)
 
 namespace vtr::tcp {
 inline namespace VTR_TCP_ABI {
@@ -77,6 +84,7 @@ inline constexpr bool has_sack = VTR_TCP_SACK != 0;
 inline constexpr bool has_ecn = VTR_TCP_ECN != 0;
 inline constexpr bool has_rack = VTR_TCP_RACK != 0;
 inline constexpr bool has_cubic = VTR_TCP_CUBIC != 0;
+inline constexpr bool has_pacing = VTR_TCP_PACING != 0;
 
 // 32-bit sequence number with wrapping comparison (RFC 1982 style).
 struct seq {
@@ -375,18 +383,21 @@ public:
     est_acc_ += std::uint64_t{n} * mss * (w_est_ < w_max_ ? 9u : 17u);
     w_est_ += est_acc_ / den; // 64 bits: a byte count it never reaches
     est_acc_ %= den;
-    // 4.2: the target is W_cubic(t + RTT), within [cwnd, 1.5 cwnd]: C (t - K)^3 + W_max,
-    // with C 0.4 segments/s^3 = 4e-10 segments/ms^3 (d clamped to 100 s, so that the
-    // micro-segment count below fits 64 bits).
-    std::int64_t d = (now - epoch_ + rtt).count_ms() - k_ms_;
-    d = std::clamp<std::int64_t>(d, -100'000, 100'000);
-    const std::int64_t w =
-        static_cast<std::int64_t>(origin_) + d * d * d * 4 / 10'000 * mss / 1'000'000;
-    if (static_cast<std::uint64_t>(std::max<std::int64_t>(w, 0)) < w_est_) {
-      if (cwnd_ < w_est_) // the Reno-friendly region: Reno would be faster
+    // W_cubic(t) = C (t - K)^3 + W_max, with C 0.4 segments/s^3 = 4e-10 segments/ms^3
+    // (t - K clamped to 100 s, so that the micro-segment count fits 64 bits).
+    auto w_cubic = [&](time::duration t) {
+      const std::int64_t d = std::clamp<std::int64_t>(t.count_ms() - k_ms_, -100'000, 100'000);
+      return static_cast<std::int64_t>(origin_) + d * d * d * 4 / 10'000 * mss / 1'000'000;
+    };
+    // 4.3: the Reno-friendly region is where W_cubic(t) is below W_est: Reno would be
+    // faster.
+    if (static_cast<std::uint64_t>(std::max<std::int64_t>(w_cubic(now - epoch_), 0)) < w_est_) {
+      if (cwnd_ < w_est_)
         grow(static_cast<std::uint32_t>(std::min<std::uint64_t>(w_est_ - cwnd_, cap)), cap);
       return;
     }
+    // 4.2: the target is W_cubic(t + RTT), within [cwnd, 1.5 cwnd].
+    const std::int64_t w = w_cubic(now - epoch_ + rtt);
     const std::int64_t target = std::clamp<std::int64_t>(w, cwnd_, cwnd_ + cwnd_ / 2);
     // (target - cwnd) / cwnd an SMSS acknowledged, in bytes, the remainder carried.
     ca_acc_ += static_cast<std::uint64_t>(target - cwnd_) * n;
@@ -554,12 +565,15 @@ struct config {
   // timeouts in a row with full-sized segments outstanding, the connection sends 536-byte
   // segments (the IPv4 576-byte minimum MTU) and reports it (take_mss_reduction()).
   unsigned black_hole_timeouts = 2;
-  // Pacing: new data goes at `pacing_ss_percent` of cwnd / SRTT in slow start and
-  // `pacing_ca_percent` after (Linux's 200 and 120), not as a burst; off by default.
-  // Fast and RACK retransmissions, ACKs and window probes are not paced, nor anything
-  // before an RTT sample; go-back-N after a timeout is.
-  bool pacing = false;
+#if VTR_TCP_PACING
+  // Pacing, in a build with VTR_TCP_PACING (decision 0042): new data goes at
+  // `pacing_ss_percent` of cwnd / SRTT in slow start and `pacing_ca_percent` after
+  // (Linux's 200 and 120), not as a burst; on unless turned off per connection. Fast and
+  // RACK retransmissions, ACKs and window probes are not paced, nor anything before an
+  // RTT sample; go-back-N after a timeout is.
+  bool pacing = true;
   unsigned pacing_ss_percent = 200, pacing_ca_percent = 120;
+#endif
 };
 
 enum class state : std::uint8_t {
@@ -597,20 +611,32 @@ struct connection_stats {
       not_sent = 0;                 // segments the host failed to transmit, taken back
                                     // (not_sent())
   std::uint64_t ranges_dropped = 0; // out-of-order data forgotten: the range set was full
-  std::uint64_t pacing_holds = 0;   // new data held for the pacing timer (config::pacing)
   std::uint64_t mss_decreases = 0;  // the path MTU lowered the MSS (ICMP or black hole)
   std::uint64_t black_holes = 0;    // of those, by black-hole detection
-  std::uint64_t paws_rejected = 0;  // segments older than TS.Recent (RFC 7323 5.3)
-  std::uint64_t ts_missing = 0;     // segments without timestamps once negotiated, dropped
-  std::uint64_t sack_retransmissions = 0;      // holes past the first retransmitted from SACK
-  std::uint64_t sack_cleared = 0;              // scoreboards cleared by a timeout (RFC 2018 8)
-  std::uint64_t ecn_ce_received = 0;           // segments that arrived marked CE (RFC 3168)
-  std::uint64_t ecn_reductions = 0;            // congestion windows cut for an ECE
+  // The counters of per-build features exist only in builds that have them (decision
+  // 0042).
+#if VTR_TCP_PACING
+  std::uint64_t pacing_holds = 0; // new data held for the pacing timer (config::pacing)
+#endif
+#if VTR_TCP_TIMESTAMPS
+  std::uint64_t paws_rejected = 0; // segments older than TS.Recent (RFC 7323 5.3)
+  std::uint64_t ts_missing = 0;    // segments without timestamps once negotiated, dropped
+#endif
+#if VTR_TCP_SACK
+  std::uint64_t sack_retransmissions = 0; // holes past the first retransmitted from SACK
+  std::uint64_t sack_cleared = 0;         // scoreboards cleared by a timeout (RFC 2018 8)
+#endif
+#if VTR_TCP_ECN
+  std::uint64_t ecn_ce_received = 0; // segments that arrived marked CE (RFC 3168)
+  std::uint64_t ecn_reductions = 0;  // congestion windows cut for an ECE
+#endif
+#if VTR_TCP_RACK
   std::uint64_t rack_recoveries = 0;           // recoveries RACK started (not 3 duplicate ACKs)
   std::uint64_t rack_lost_retransmissions = 0; // holes resent again: RACK found the
                                                // retransmission lost
   std::uint64_t tlp_probes = 0;                // tail loss probes sent (RFC 8985 7)
   std::uint64_t tlp_recoveries = 0;            // losses a probe repaired (RFC 8985 7.4)
+#endif
   time::duration srtt{}, rto{};
 };
 
@@ -681,7 +707,8 @@ public:
   // Returns true if the error was accepted.
   bool on_icmp_error(io::error e, bool hard, seq quoted) noexcept;
   // The path MTU to the peer (RFC 1191): the effective send MSS becomes the smaller of the
-  // negotiated MSS and `mtu - 40`, never below 536. A decrease with data in flight sends
+  // negotiated MSS and `mtu - 40`, never below 536 (the negotiated MSS, which on an
+  // interface MTU under 576 is the smaller, never exceeds `config::mss`). A decrease with data in flight sends
   // it again from SND.UNA at once (the oversized segments were dropped on the way; not a
   // congestion signal). A larger value lets the MSS grow back, up to the negotiated one.
   void set_path_mtu(std::uint16_t mtu) noexcept;
@@ -972,8 +999,10 @@ private:
   time::instant time_wait_deadline_ = time::instant::max();
   time::instant delack_deadline_ = time::instant::max();
   time::instant keepalive_deadline_ = time::instant::max();
+#if VTR_TCP_PACING
   // Pacing: when the next new data may go, and the timer while data waits for it.
   time::instant pace_next_{}, pace_deadline_ = time::instant::max();
+#endif
   unsigned keepalive_sent_ = 0;
   unsigned unacked_segments_ = 0; // received full-sized segments not yet acknowledged
   time::duration rto_{};
@@ -1014,9 +1043,9 @@ private:
 // timestamps, our SYN-ACK's TSval carries the client's other options in its low 6 bits
 // (window scale + 1 in 4, SACK, ECN), the clock rounded down so that later TSvals stay
 // ahead of it; without, the connection has none of them (RFC 4987 3.6's loss).
-inline constexpr std::uint16_t cookie_mss_values[8] = {536,  1200, 1300, 1360,
-                                                       1400, 1440, 1460, 8960};
-// The largest value not above the SYN's MSS (536 without one).
+inline constexpr std::uint16_t cookie_mss_values[8] = {64, 536, 1200, 1300, 1360, 1440, 1460, 8960};
+// The largest value not above the SYN's MSS (536 without one; 64, the default
+// `config::min_mss`, below 536, which the connection then raises to its own `min_mss`).
 [[nodiscard]] std::uint8_t cookie_mss_index(const segment& syn) noexcept;
 // The window shift a connection with `rx_capacity` bytes of receive buffer offers.
 [[nodiscard]] std::uint8_t window_shift_for(std::size_t rx_capacity) noexcept;

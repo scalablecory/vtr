@@ -3,38 +3,55 @@ project(vtr-tcp VERSION 0.4.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME tcp KIND portable DEPS core time async-io ip SOURCES src/tcp.cpp)
+# The per-build features (decision 0042), chosen for a build tree: -DVTR_TCP_SACK=0 and so
+# on (each 0 or 1; empty, the default, keeps the header's default). They are public
+# definitions of vtr::tcp, so the netstack and every composition linking it see the same
+# values (the inline namespace makes a mismatch a link error).
+foreach(f TIMESTAMPS SACK ECN RACK CUBIC PACING)
+  set(VTR_TCP_${f} "" CACHE STRING "TCP feature ${f} for this build tree: 0, 1 or empty (default)")
+  if(TARGET vtr_tcp AND NOT VTR_TCP_${f} STREQUAL "")
+    target_compile_definitions(vtr_tcp PUBLIC VTR_TCP_${f}=${VTR_TCP_${f}})
+  endif()
+endforeach()
+
 vtr_test(NAME tcp_test SOURCES tests/tcp_test.cpp DEPS tcp)
-# The same cases against a build without timestamps (decision 0042): the library's source
-# compiled into the test with VTR_TCP_TIMESTAMPS=0, so neither links vtr::tcp.
-vtr_test(NAME tcp_test_no_timestamps SOURCES tests/tcp_test.cpp src/tcp.cpp
-  DEPS core time async-io ip)
-if(TARGET tcp_test_no_timestamps)
-  target_include_directories(tcp_test_no_timestamps PRIVATE include)
-  target_compile_definitions(tcp_test_no_timestamps PRIVATE VTR_TCP_TIMESTAMPS=0)
-endif()
-# With SACK but without RACK-TLP: RFC 6675 alone.
-vtr_test(NAME tcp_test_no_rack SOURCES tests/tcp_test.cpp src/tcp.cpp
-  DEPS core time async-io ip)
-if(TARGET tcp_test_no_rack)
-  target_include_directories(tcp_test_no_rack PRIVATE include)
-  target_compile_definitions(tcp_test_no_rack PRIVATE VTR_TCP_RACK=0)
-endif()
-# With CUBIC in place of Reno.
-vtr_test(NAME tcp_test_cubic SOURCES tests/tcp_test.cpp src/tcp.cpp
-  DEPS core time async-io ip)
-if(TARGET tcp_test_cubic)
-  target_include_directories(tcp_test_cubic PRIVATE include)
-  target_compile_definitions(tcp_test_cubic PRIVATE VTR_TCP_CUBIC=1)
-endif()
-# And without timestamps, SACK, ECN or RACK: the smallest build.
-vtr_test(NAME tcp_test_minimal SOURCES tests/tcp_test.cpp src/tcp.cpp
-  DEPS core time async-io ip)
-if(TARGET tcp_test_minimal)
-  target_include_directories(tcp_test_minimal PRIVATE include)
-  target_compile_definitions(tcp_test_minimal PRIVATE VTR_TCP_TIMESTAMPS=0 VTR_TCP_SACK=0
-    VTR_TCP_ECN=0)
-endif()
+# The same cases against other builds: the library's source compiled into the test with
+# other switch values, so neither links vtr::tcp (a case whose feature is out drops out).
+# tcp_test_no_timestamps: without timestamps (SACK, ECN, RACK); tcp_test_no_rack: SACK
+# without RACK-TLP (RFC 6675 alone); tcp_test_cubic: CUBIC in place of Reno;
+# tcp_test_minimal: none of timestamps, SACK, ECN or RACK; tcp_test_pacing: with pacing.
+foreach(variant IN ITEMS "no_timestamps:VTR_TCP_TIMESTAMPS=0" "no_rack:VTR_TCP_RACK=0"
+                         "cubic:VTR_TCP_CUBIC=1"
+                         "minimal:VTR_TCP_TIMESTAMPS=0,VTR_TCP_SACK=0,VTR_TCP_ECN=0"
+                         "pacing:VTR_TCP_PACING=1")
+  string(REPLACE ":" ";" parts "${variant}")
+  list(GET parts 0 suffix)
+  list(GET parts 1 defs)
+  string(REPLACE "," ";" defs "${defs}")
+  vtr_test(NAME tcp_test_${suffix} SOURCES tests/tcp_test.cpp src/tcp.cpp
+    DEPS core time async-io ip)
+  if(TARGET tcp_test_${suffix})
+    target_include_directories(tcp_test_${suffix} PRIVATE include)
+    target_compile_definitions(tcp_test_${suffix} PRIVATE ${defs})
+  endif()
+endforeach()
 vtr_fuzz(NAME tcp_connection_fuzz SOURCES fuzz/connection_fuzz.cpp DEPS tcp
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+# The stateful target in the other builds, on the same corpus (review P9T-7): the
+# smallest, CUBIC, and pacing. (Names end in _fuzz, which tools/fuzz/campaign.py looks
+# for; a campaign on them shares the corpus, so run them with --no-merge.)
+foreach(variant IN ITEMS "minimal:VTR_TCP_TIMESTAMPS=0,VTR_TCP_SACK=0,VTR_TCP_ECN=0"
+                         "cubic:VTR_TCP_CUBIC=1" "pacing:VTR_TCP_PACING=1")
+  string(REPLACE ":" ";" parts "${variant}")
+  list(GET parts 0 suffix)
+  list(GET parts 1 defs)
+  string(REPLACE "," ";" defs "${defs}")
+  vtr_fuzz(NAME tcp_connection_${suffix}_fuzz SOURCES fuzz/connection_fuzz.cpp src/tcp.cpp
+    DEPS core time async-io ip CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+  if(TARGET tcp_connection_${suffix}_fuzz)
+    target_include_directories(tcp_connection_${suffix}_fuzz PRIVATE include)
+    target_compile_definitions(tcp_connection_${suffix}_fuzz PRIVATE ${defs})
+  endif()
+endforeach()
 vtr_benchmark(NAME tcp_bench SOURCES benchmarks/tcp_bench.cpp DEPS tcp)
 vtr_example(NAME tcp_example SOURCES examples/tcp_example.cpp DEPS tcp RUN FOOTPRINT tcp)

@@ -4,6 +4,24 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A peer without the MSS option is sent 536-byte segments only if `config::mss` allows:
+  on an interface MTU under 576 (DHCP option 26 from 68) segments no longer exceed it
+  (RFC 9293 3.7.1, MMS_S). A duplicate PAWS drops is reported as a D-SACK (tested).
+- Pacing is a per-build feature, `VTR_TCP_PACING` (off by default; decision 0042 amended,
+  review P9R-2): `config::pacing` (on in such a build), its percentages, its two instants
+  and `pacing_holds` exist only there. The inline namespace gains `_pace0`/`_pace1`.
+  Each feature's counters sit under its switch (P9R-1): with every switch off,
+  `connection` is 848 bytes again. The switches are CMake cache variables of their names
+  (P9R-11). `tcp_test_pacing`; the stateful fuzz target covers bursts, refused outputs,
+  lent writes, path MTU changes and cookie handshakes, and is built minimal, with CUBIC and
+  with pacing too (P9T-7).
+- Phase 9 TCP review fixes (`plan/reviews/2026-12-11-p9-tcp.md`): a tail loss probe's
+  episode follows RFC 8985 7.4.2 (an ACK of exactly the probe's end waits; P9T-1); RACK
+  sees losses inside a segmentation-offload burst (P9T-3); an output owing a D-SACK is
+  never a burst (P9T-4); with SACK the receiver never forgets a reported range (P9T-6);
+  `cookie_mss_values` starts at 64, so a cookie connection never exceeds the peer's MSS
+  (P9T-8); the TSecr RTT mark starts at the ISS (P9T-9); CUBIC's Reno-friendly test
+  compares W_cubic(t) (P9T-10).
 - D-SACK (RFC 2883): data received twice is reported in the first SACK block of the next
   ACK, followed by the range holding it. Found by the differential test against Linux.
 - Bursts for segmentation offload: `next_output(now, burst)` and `outgoing::segment_size`

@@ -6,7 +6,9 @@
 #include <vector>
 #include <vtr/bench/bench.hpp>
 #include <vtr/coro/detached.hpp>
+#include <vtr/net/segmentation.hpp>
 #include <vtr/net/stack.hpp>
+#include <vtr/net/steering.hpp>
 
 using namespace vtr;
 
@@ -186,6 +188,76 @@ BENCHMARK("netstack: UDP 64-byte datagram out (IPv4, UDP checksum, transmit)", n
     auto r = sock->send_to(std::move(l), {peer_ip, 6000}).await_resume();
     bench::do_not_optimize(r.status);
   }
+  bench::do_not_optimize(fx.out.frames);
+}
+
+// Flow steering (net/steering.hpp): the classification every received frame of a
+// multiqueue composition takes, here a TCP segment to a service port among four cores.
+BENCHMARK("netstack: steer a TCP frame (4 cores)", n) {
+  tcp::segment s;
+  s.source_port = 40000;
+  s.destination_port = 80;
+  s.flags = tcp::flag::ack;
+  const auto f = tcp_frame(s);
+  const net::flow_steering st{random::key{3, 4}, 4};
+  for (std::uint64_t i = 0; i < n; ++i) {
+    bench::do_not_optimize(f.data());
+    bench::do_not_optimize(net::steer(st, f).core);
+  }
+}
+
+// Software segmentation (net/segmentation.hpp, what the simulated offload device runs):
+// a 64000-byte TCP payload cut into 1460-byte segments with their checksums.
+BENCHMARK("netstack: software segmentation of a 64000-byte TCP frame (44 segments)", n) {
+  tcp::segment s;
+  s.source_port = 80;
+  s.destination_port = 40000;
+  s.flags = tcp::flag::ack | tcp::flag::psh;
+  std::vector<std::byte> payload(64000, std::byte{0x5a});
+  s.payload = payload;
+  const auto f = tcp_frame(s);
+  std::vector<std::byte> scratch(2048);
+  std::uint64_t pieces = 0;
+  for (std::uint64_t i = 0; i < n; ++i)
+    if (!net::segment_tcp_frame(f, 1460, scratch, [&](std::span<const std::byte> p) {
+          ++pieces;
+          bench::do_not_optimize(p.data());
+        }))
+      __builtin_trap();
+  bench::do_not_optimize(pieces);
+}
+
+// SYN cookies (RFC 4987 3.6): every slot busy, so a SYN is answered with a cookie
+// SYN-ACK; and an ACK carrying a forged cookie, checked and reset.
+BENCHMARK("netstack: SYN to a full stack, SYN cookie sent", n) {
+  fixture fx(net::stack_limits{}.connections);
+  tcp::segment syn;
+  syn.source_port = 50000;
+  syn.destination_port = 80;
+  syn.sequence = tcp::seq{7000};
+  syn.flags = tcp::flag::syn;
+  syn.window = 65535;
+  syn.mss = 1460;
+  const auto f = tcp_frame(syn);
+  const auto before = fx.st->stats().tcp_syn_cookies_sent;
+  for (std::uint64_t i = 0; i < n; ++i)
+    fx.feed(f);
+  if (fx.st->stats().tcp_syn_cookies_sent - before != n)
+    __builtin_trap(); // not the cookie path
+}
+
+BENCHMARK("netstack: ACK with a forged SYN cookie, checked and reset", n) {
+  fixture fx(0);
+  tcp::segment a;
+  a.source_port = 50001;
+  a.destination_port = 80;
+  a.sequence = tcp::seq{7001};
+  a.acknowledgment = tcp::seq{0x12345678};
+  a.flags = tcp::flag::ack;
+  a.window = 65535;
+  const auto f = tcp_frame(a);
+  for (std::uint64_t i = 0; i < n; ++i)
+    fx.feed(f);
   bench::do_not_optimize(fx.out.frames);
 }
 
