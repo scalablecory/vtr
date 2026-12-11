@@ -64,9 +64,12 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
   - [ ] The dhcp "TCP on a link under 576" hazard: TCP now bounds a peer's default MSS by
         `config::mss` (P9A-7); `set_interface_mtu` must also lower `config::mss` from a
         DHCP-given MTU before the hazard leaves the dhcp README and CHANGELOG.
-  - [ ] `sync_rings_test` timed out at 600 s on every preset at load 30 to 60 (it passed
+  - [x] `sync_rings_test` timed out at 600 s on every preset at load 30 to 60 (it passed
         in 524 s at load 17): rerun on a quiet machine, and size the model test so it
         has margin (P9D-13's change is not the cause: the base version also timed out).
+        Done 2026-12-11: the wake-flag model case took over 900 s at -O0 and 17 s at -O2;
+        the test is built with -O2 in every preset (27 s on linux-gcc, 131 s on
+        linux-asan, at load 10 to 20).
   - [ ] Benchmark numbers for the phase 9 paths (steering, segmentation, SYN cookies, TCP
         bursts and SACK/RACK repair, `try_push_with`), on a quiet machine (P9R-14,
         P9D-13).
