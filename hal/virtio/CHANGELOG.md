@@ -13,6 +13,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   entry returned with it, counted in `net_stats::rx_discarded` (P9D-6: its parts were
   read as packets). The hostile-device fuzz target drives two pairs too, forged pair
   counts, `try_transmit_segmented`, per-pair start and DEVICE_NEEDS_RESET (P9D-9).
+  Known hazards, new (README): a stale duplicate used entry is taken as a fresh one;
+  a mergeable packet whose first entry is refused and whose parts come later.
 - Segmentation offload (`VIRTIO_NET_F_HOST_TSO4` and `HOST_TSO6` together, with CSUM;
   `net_config::segmentation_offload`, on by default): `try_transmit_segmented` (an
   `io::segmenting_packet_device`), `capabilities().tso_max_frame`,
