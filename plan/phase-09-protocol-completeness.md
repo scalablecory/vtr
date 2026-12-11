@@ -1,7 +1,7 @@
 # Phase 9: Protocol completeness
 
 - [ ] IPv6, ICMPv6, neighbor discovery, SLAAC, DHCPv6, PMTU discovery.
-- [ ] TCP: SACK, timestamps, ECN, RACK/TLP, CUBIC, pacing (window scaling, Nagle, delayed
+- [x] TCP: SACK, timestamps, ECN, RACK/TLP, CUBIC, pacing (window scaling, Nagle, delayed
       ACK and the SYN backlog policy land in phase 6b). Timestamps done 2026-12-10 (the
       item below). SACK done 2026-12-10 (decision 0042, `VTR_TCP_SACK`; RFC 2018 matrix;
       partial: RFC 6675's pipe estimate and rescue retransmission are not done, recovery
@@ -12,9 +12,13 @@
       retransmission's ACK, a 16-record log). CUBIC done 2026-12-10 (`VTR_TCP_CUBIC`,
       off by default: Reno stays the default until CUBIC has run under the soak and
       interop tests; RFC 9438 matrix; partial: no HyStart++, no spurious-cut undo).
-      Open: a profile-guided pass on the per-segment cost (`tcp_bench`: timestamps and
-      SACK add about 120 ns to a segment and its ACK, RACK 85 ns more; `perf` is not
-      permitted on the dev machine, so with callgrind).
+      Pacing done 2026-12-10 (`config::pacing`, off by default, Linux's 200%/120% of
+      cwnd / SRTT; a runtime switch: its state is two instants; partial: fast and RACK
+      retransmissions are not paced, and a segment the host could not send leaves the
+      pacing time advanced by one interval).
+- [ ] TCP per-segment cost: a profile-guided pass (`tcp_bench`: timestamps and SACK add
+      about 120 ns to a segment and its ACK, RACK 85 ns more, against 346 ns before them;
+      `perf` is not permitted on the dev machine, so with callgrind).
 - [x] TCP timestamps and PAWS come first in this phase: until they exist, window shifts
       above 0 toward non-local peers are refused (phase 6c), so larger buffers and any
       use beyond a LAN wait on them. (Done 2026-12-10, decision 0042, proposed: RFC 7323

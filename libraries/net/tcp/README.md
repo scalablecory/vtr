@@ -132,8 +132,16 @@ recovery mechanics and the idle and MSS rules stay Reno's. `connection::cc_type`
 the choice and `congestion()` shows its state. `tcp_test_cubic` runs the cases in that
 build; the cases of Reno's own arithmetic drop out of it.
 
+## Pacing
+`config::pacing` (off by default) spreads what the window allows over the RTT: a segment
+goes at most every `size * SRTT / (pct% * cwnd)`, pct 200 in slow start and 120 after
+(Linux's defaults; `pacing_ss_percent`, `pacing_ca_percent`), the next time on the
+connection's timer (`next_deadline`). Idle time earns no burst. Fast and RACK
+retransmissions, ACKs and window probes are not held; go-back-N after a timeout is.
+`stats().pacing_holds` counts the segments held.
+
 ## Not supported
-Pacing (phase 9), HyStart++ and CUBIC's spurious-loss undo, RACK's adaptive reordering window (RFC 8985 6.2 step 4's
+Pacing of fast and RACK retransmissions, HyStart++ and CUBIC's spurious-loss undo, RACK's adaptive reordering window (RFC 8985 6.2 step 4's
 multiplier, grown by D-SACKs) and its TSecr test of a retransmission's ACK, RFC 3168
 6.1.2's rule for a congestion window of
 one segment (the retransmission timer then paces it), RFC 6675's pipe estimate and its rescue

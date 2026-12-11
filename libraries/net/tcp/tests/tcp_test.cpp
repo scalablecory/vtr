@@ -2778,6 +2778,182 @@ TEST_CASE("tcp: CUBIC: a connection's window follows W_cubic in real time after 
 }
 #endif
 
+namespace {
+// The times side 0 sent new data (not retransmissions), from index `from` of h.sent[0].
+std::vector<instant> new_data_times(const harness& h, std::size_t from = 0) {
+  std::vector<instant> t;
+  tcp::seq high{0};
+  bool any = false;
+  for (std::size_t i = from; i < h.sent[0].size(); ++i) {
+    const auto& o = h.sent[0][i];
+    if (o.payload_length == 0)
+      continue;
+    const tcp::seq end = o.seg.sequence + static_cast<std::uint32_t>(o.payload_length);
+    if (!any || high < end) {
+      t.push_back(h.sent_at[0][i]);
+      high = end;
+      any = true;
+    }
+  }
+  return t;
+}
+} // namespace
+
+TEST_CASE("tcp: pacing spreads a slow-start window over the RTT at twice cwnd / SRTT") {
+  for (const bool on : {false, true}) {
+    tcp::config cfg = test_config();
+    cfg.pacing = on;
+    harness h(cfg, cfg);
+    h.w.latency = milliseconds(50); // RTT 100 ms; the SYN gives the first sample
+    h.connect();
+    const std::size_t first = h.sent[0].size();
+    const auto d = pattern(8000, 1);
+    REQUIRE(h.c[0].write(d) == 8000);
+    // No deadline already past after a send (a wasted wake-up).
+    for (int i = 0; h.c[1].readable_bytes() < 8000; ++i) {
+      h.flush(0);
+      CHECK(h.c[0].next_deadline() > h.now);
+      REQUIRE(i < 10000 && h.step());
+    }
+    const auto t = new_data_times(h, first);
+    REQUIRE(t.size() == 8u);
+    if (!on) { // the initial window at once
+      CHECK(t.back() == t.front());
+      CHECK_EQ(h.c[0].stats().pacing_holds, 0u);
+      continue;
+    }
+    // cwnd 10000 in slow start, 200%: 20000 bytes in 100 ms, a segment every 5 ms.
+    for (std::size_t i = 1; i < t.size(); ++i) {
+      const auto gap = t[i] - t[i - 1];
+      CHECK(gap >= microseconds(4900));
+      CHECK(gap <= microseconds(5100));
+    }
+    CHECK_EQ(h.c[0].stats().pacing_holds, 7u); // each held once
+  }
+}
+
+TEST_CASE("tcp: a pacing hold the window then closes on does not leave a timer behind; "
+          "an abort clears it") {
+  tcp::config cfg = test_config();
+  cfg.pacing = true;
+  cfg.pacing_ss_percent = 1; // a segment every 10 RTTs at cwnd 10: holds that outlast an RTT
+  harness h(cfg, cfg);
+  h.w.latency = milliseconds(50);
+  h.connect();
+  const auto d = pattern(3000, 2);
+  REQUIRE(h.c[0].write(d) == 3000);
+  h.flush(0); // the first segment; the second held about 1 s
+  REQUIRE(h.c[0].stats().pacing_holds == 1u);
+  const instant held = h.now + seconds(1); // 1000 bytes at 1% of 10000 bytes / 100 ms
+  // The peer acknowledges it with a zero window (a shrink, RFC 9293 3.8.6.2.2): window
+  // probes follow, the pacing time passing with nothing it may send.
+  h.w.q.clear();
+  peer_ack(h, tcp::seq{2001}, 0);
+  REQUIRE(h.run_until([&] { return h.c[0].stats().window_probes >= 2; }, 1000));
+  CHECK(h.now > held);
+  CHECK(h.c[0].next_deadline() > h.now);
+
+  harness g(cfg, cfg);
+  g.w.latency = milliseconds(50);
+  g.connect();
+  REQUIRE(g.c[0].write(d) == 3000);
+  g.flush(0);
+  REQUIRE(g.c[0].stats().pacing_holds == 1u);
+  g.c[0].abort();
+  CHECK(g.c[0].next_deadline() == instant::max());
+}
+
+TEST_CASE("tcp: paced transfers under loss and reordering complete, both ways, every seed") {
+  for (unsigned seed = 1; seed <= 6; ++seed) {
+    tcp::config cfg = rack_config();
+    cfg.pacing = true;
+    harness h(cfg, cfg, 16384, 16384, 16384);
+    h.w.rng.seed(seed);
+    h.w.latency = milliseconds(20);
+    h.w.loss = 0.05;
+    h.w.reorder = 0.1;
+    h.connect();
+    const auto d = pattern(200000, seed);
+    std::vector<std::byte> got0, got1;
+    REQUIRE(transfer(h, 0, d, got1));
+    REQUIRE(transfer(h, 1, d, got0));
+    CHECK(got1 == d);
+    CHECK(got0 == d);
+    CHECK(h.c[0].stats().pacing_holds > 0u);
+  }
+}
+
+TEST_CASE("tcp: pacing does not hold a fast retransmission") {
+  tcp::config cfg = test_config();
+  cfg.pacing = true;
+  cfg.pacing_ss_percent = 20; // new data far apart: a held retransmission would wait
+  harness h(cfg, cfg, 8192, 1u << 16, 1u << 16);
+  h.w.latency = milliseconds(50);
+  h.connect();
+  h.w.drop_nth = 3;
+  const auto d = pattern(1 << 16, 5);
+  REQUIRE(h.c[0].write(d) > 0);
+  REQUIRE(h.run_until([&] { return h.c[0].stats().fast_retransmits == 1; }));
+  const std::size_t n = h.sent[0].size();
+  h.flush(0);
+  REQUIRE(h.sent[0].size() > n);
+  CHECK(h.sent[0][n].seg.sequence == tcp::seq{1001 + 2 * 1000}); // the third segment
+  CHECK(h.sent_at[0][n] == h.now);
+}
+
+TEST_CASE("tcp: pacing in congestion avoidance runs at 1.2 cwnd / SRTT; a retransmission is "
+          "not held") {
+  tcp::config cfg = test_config();
+  cfg.pacing = true;
+  harness h(cfg, cfg, 8192, 1u << 20, 1u << 20);
+  h.w.latency = milliseconds(50);
+  h.connect();
+  h.w.drop_nth = 60;
+  const auto d = pattern(1 << 20, 4);
+  std::size_t off = 0;
+  std::byte buf[4096];
+  auto step = [&] {
+    off += h.c[0].write(std::span(d).subspan(off % d.size()));
+    while (h.c[1].read(buf) > 0) {
+    }
+    return h.step();
+  };
+  // The retransmission leaves with the third duplicate ACK, while new data is held.
+  for (int i = 0; h.c[0].stats().fast_retransmits == 0; ++i)
+    REQUIRE(i < 1000000 && step());
+  const std::size_t n = h.sent[0].size();
+  h.flush(0);
+  REQUIRE(h.sent[0].size() > n);
+  tcp::seq high = h.sent[0][0].seg.sequence;
+  for (std::size_t i = 0; i < n; ++i)
+    if (high < h.sent[0][i].seg.sequence)
+      high = h.sent[0][i].seg.sequence;
+  CHECK(h.sent[0][n].payload_length > 0);
+  CHECK(h.sent[0][n].seg.sequence < high); // a retransmission
+  CHECK(h.sent_at[0][n] == h.now);
+  // Recovery over: cwnd == ssthresh, congestion avoidance.
+  for (int i = 0;
+       h.c[0].cwnd() != h.c[0].congestion().ssthresh() || h.c[0].stats().fast_retransmits == 0; ++i)
+    REQUIRE(i < 1000000 && step());
+  const std::size_t from = h.sent[0].size();
+  // Three RTTs: the ACK clock spaces most sends; where it runs ahead, pacing holds them to a
+  // segment every 1000 * SRTT / (1.2 cwnd), cwnd growing over the interval (so between
+  // the gaps at its last and its first value).
+  const double cwnd0 = h.c[0].cwnd(), srtt = static_cast<double>(h.c[0].stats().srtt.ns);
+  const instant until = h.now + milliseconds(300);
+  while (h.now < until)
+    REQUIRE(step());
+  const double cwnd1 = h.c[0].cwnd();
+  const auto t = new_data_times(h, from);
+  REQUIRE(t.size() > 20u);
+  double shortest = 1e18;
+  for (std::size_t i = 1; i < t.size(); ++i)
+    shortest = std::min(shortest, static_cast<double>((t[i] - t[i - 1]).ns));
+  CHECK(shortest >= 1000 * srtt * 100 / (cwnd1 * 120) * 0.95);
+  CHECK(shortest <= 1000 * srtt * 100 / (cwnd0 * 120) * 1.05);
+  CHECK_EQ(h.c[0].stats().timeouts, 0u);
+}
+
 TEST_CASE("tcp: reno partial-ACK deflation adds back one SMSS and keeps at least one") {
   tcp::reno r;
   r.init(1000, 10);

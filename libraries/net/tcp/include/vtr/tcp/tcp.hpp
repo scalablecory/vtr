@@ -553,6 +553,12 @@ struct config {
   // timeouts in a row with full-sized segments outstanding, the connection sends 536-byte
   // segments (the IPv4 576-byte minimum MTU) and reports it (take_mss_reduction()).
   unsigned black_hole_timeouts = 2;
+  // Pacing: new data goes at `pacing_ss_percent` of cwnd / SRTT in slow start and
+  // `pacing_ca_percent` after (Linux's 200 and 120), not as a burst; off by default.
+  // Fast and RACK retransmissions, ACKs and window probes are not paced, nor anything
+  // before an RTT sample; go-back-N after a timeout is.
+  bool pacing = false;
+  unsigned pacing_ss_percent = 200, pacing_ca_percent = 120;
 };
 
 enum class state : std::uint8_t {
@@ -586,6 +592,7 @@ struct connection_stats {
       not_sent = 0;                 // segments the host failed to transmit, taken back
                                     // (not_sent())
   std::uint64_t ranges_dropped = 0; // out-of-order data forgotten: the range set was full
+  std::uint64_t pacing_holds = 0;   // new data held for the pacing timer (config::pacing)
   std::uint64_t mss_decreases = 0;  // the path MTU lowered the MSS (ICMP or black hole)
   std::uint64_t black_holes = 0;    // of those, by black-hole detection
   std::uint64_t paws_rejected = 0;  // segments older than TS.Recent (RFC 7323 5.3)
@@ -934,6 +941,8 @@ private:
   time::instant time_wait_deadline_ = time::instant::max();
   time::instant delack_deadline_ = time::instant::max();
   time::instant keepalive_deadline_ = time::instant::max();
+  // Pacing: when the next new data may go, and the timer while data waits for it.
+  time::instant pace_next_{}, pace_deadline_ = time::instant::max();
   unsigned keepalive_sent_ = 0;
   unsigned unacked_segments_ = 0; // received full-sized segments not yet acknowledged
   time::duration rto_{};

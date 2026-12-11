@@ -500,13 +500,13 @@ void connection::enter_closed(std::optional<io::error> e) noexcept {
   if (e && !error_)
     error_ = e;
   rto_deadline_ = persist_deadline_ = time_wait_deadline_ = time::instant::max();
-  delack_deadline_ = keepalive_deadline_ = time::instant::max();
+  delack_deadline_ = keepalive_deadline_ = pace_deadline_ = time::instant::max();
 }
 
 void connection::enter_time_wait(time::instant now) noexcept {
   state_ = state::time_wait;
   rto_deadline_ = persist_deadline_ = time::instant::max();
-  delack_deadline_ = keepalive_deadline_ = time::instant::max();
+  delack_deadline_ = keepalive_deadline_ = pace_deadline_ = time::instant::max();
   time_wait_deadline_ = now + cfg_.time_wait;
 }
 
@@ -1407,6 +1407,8 @@ void connection::on_timer(time::instant now) noexcept {
     delack_deadline_ = time::instant::max();
     ack_now_ = true;
   }
+  if (now >= pace_deadline_) // the held data may go now (next_output)
+    pace_deadline_ = time::instant::max();
   if (now >= keepalive_deadline_) {
     if (keepalive_sent_ >= cfg_.keepalive_probes) {
       rst_now_ = true;
@@ -1527,7 +1529,7 @@ void connection::on_timer(time::instant now) noexcept {
 
 time::instant connection::next_deadline() const noexcept {
   return std::min({rto_deadline_, persist_deadline_, time_wait_deadline_, delack_deadline_,
-                   keepalive_deadline_
+                   keepalive_deadline_, pace_deadline_
 #if VTR_TCP_RACK
                    ,
                    rack_deadline_, tlp_deadline_
@@ -1753,8 +1755,29 @@ std::optional<outgoing> connection::next_output(time::instant now) noexcept {
           }
         }
       }
+      // Pacing: what goes from here (new data, and go-back-N after a timeout) waits for its
+      // time; the fast and RACK retransmissions above do not. Before an RTT sample SRTT is
+      // 0 and nothing is held; a tail loss probe comes at least 2 SRTT after the last send,
+      // past any pacing time. The timer clears the deadline (on_timer) before the send.
+      if (n > 0 && cfg_.pacing && now < pace_next_) {
+        if (pace_deadline_ != pace_next_)
+          ++stats_.pacing_holds;
+        pace_deadline_ = pace_next_;
+        n = 0;
+      }
       if (n > 0) {
         const bool retransmission = snd_nxt_ < snd_max_;
+        if (cfg_.pacing) {
+          // The next new data goes when this has left at pct% of cwnd / SRTT (bytes over a
+          // rate never above the window; the SRTT at most a minute: no overflow).
+          const std::uint64_t pct =
+              cc_.window() < cc_.ssthresh() ? cfg_.pacing_ss_percent : cfg_.pacing_ca_percent;
+          const std::uint64_t srtt =
+              static_cast<std::uint64_t>(std::min(srtt_, time::seconds(60)).ns);
+          const std::uint64_t per = std::max<std::uint64_t>(cc_.window() * pct, 1);
+          pace_next_ = std::max(pace_next_, now) +
+                       time::duration{static_cast<std::int64_t>(n * srtt * 100 / per)};
+        }
         // A queued FIN rides with the last byte when the peer's window has room for it too
         // (it takes one sequence number); otherwise it follows on its own. The congestion
         // window does not hold it back: a FIN on its own is not held either.

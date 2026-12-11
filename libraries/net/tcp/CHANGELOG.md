@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Pacing: `config::pacing` (off by default), `pacing_ss_percent` and
+  `pacing_ca_percent`, `stats().pacing_holds`.
 - CUBIC (RFC 9438; decision 0042, with `VTR_TCP_CUBIC=1`; Reno stays the default):
   `tcp::cubic`, integer-only, with fast convergence and the Reno-friendly region;
   `congestion_controller::on_ack` now takes the time and SRTT; `connection::congestion()`.

@@ -96,8 +96,8 @@ one token, not twice the names.
   and `tcp_test_cubic` compile the library's source with other switch values and run the
   same cases; the cases of a feature drop out with it. The cases that pin RFC 6298, 6582 and 6675
   timelines turn RACK off at runtime (`test_config`); the lossy transfers keep it.
-- **Further features.** Pacing is a behaviour of the sender more than state: it takes a
-  switch only if its state is more than a few words. If the
+- **Further features.** Pacing is a behaviour of the sender more than state: its state is
+  two instants, so it is a runtime switch (`config::pacing`), not a build one. If the
   switches multiply past what one test build each can cover, a feature-set template
   (alternative 2) should replace them.
 - **Payload per segment.** A peer that negotiates timestamps gets 12 bytes less payload
