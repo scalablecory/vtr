@@ -128,41 +128,28 @@ tcp::seq stack::make_isn(io::ipv4_endpoint local, io::ipv4_endpoint remote) noex
   return {static_cast<std::uint32_t>(h) + static_cast<std::uint32_t>(clock_.now().ns / 4000)};
 }
 
-namespace {
-// A cookie: bits 31 to 27 count 64-second periods, 26 to 24 the MSS index, 23 to 0 a
-// keyed hash of the four-tuple, the client's ISN, the period and the index (RFC 4987
-// 3.6). A forgery succeeds once in 2^24 guesses at a listener.
-constexpr std::uint32_t cookie_period_shift = 27, cookie_mss_shift = 24;
-constexpr std::uint32_t cookie_mac_mask = (1u << cookie_mss_shift) - 1;
-constexpr std::int64_t cookie_period_ns = 64'000'000'000;
-} // namespace
-
 tcp::seq stack::make_cookie(io::ipv4_endpoint local, io::ipv4_endpoint remote, tcp::seq client_isn,
                             std::uint8_t mss_index) noexcept {
   const auto period = static_cast<std::uint32_t>(clock_.now().ns / cookie_period_ns) & 31;
-  // The third word keeps these hashes apart from the ISN's and the timestamp offset's.
+  return make_cookie_at(local, remote, client_isn, mss_index, period);
+}
+
+tcp::seq stack::make_cookie_at(io::ipv4_endpoint local, io::ipv4_endpoint remote,
+                               tcp::seq client_isn, std::uint8_t mss_index,
+                               std::uint32_t period) noexcept {
   const std::uint64_t w[3] = {std::uint64_t{local.address().value} << 32 | remote.address().value,
                               std::uint64_t{local.port()} << 16 | remote.port(),
-                              std::uint64_t{0xc00c1e} << 40 | std::uint64_t{period} << 35 |
-                                  std::uint64_t{mss_index & 7u} << 32 | client_isn.v};
-  const auto mac = static_cast<std::uint32_t>(random::siphash24_words(isn_key_, w));
-  return {period << cookie_period_shift | std::uint32_t{mss_index & 7u} << cookie_mss_shift |
-          (mac & cookie_mac_mask)};
+                              cookie_word(period, mss_index, client_isn.v)};
+  return {cookie_value(period, mss_index, random::siphash24_words(isn_key_, w))};
 }
 
 std::optional<std::uint8_t> stack::check_cookie(io::ipv4_endpoint local, io::ipv4_endpoint remote,
                                                 tcp::seq client_isn, tcp::seq cookie) noexcept {
-  const std::uint32_t period = cookie.v >> cookie_period_shift;
-  const auto now = static_cast<std::uint32_t>(clock_.now().ns / cookie_period_ns) & 31;
-  if (((now - period) & 31) > 1) // this period or the last: under two minutes old
+  if (!cookie_fresh(cookie.v, clock_.now().ns))
     return std::nullopt;
   const auto mss_index = static_cast<std::uint8_t>((cookie.v >> cookie_mss_shift) & 7);
-  const std::uint64_t w[3] = {std::uint64_t{local.address().value} << 32 | remote.address().value,
-                              std::uint64_t{local.port()} << 16 | remote.port(),
-                              std::uint64_t{0xc00c1e} << 40 | std::uint64_t{period} << 35 |
-                                  std::uint64_t{mss_index} << 32 | client_isn.v};
-  const auto mac = static_cast<std::uint32_t>(random::siphash24_words(isn_key_, w));
-  if ((mac & cookie_mac_mask) != (cookie.v & cookie_mac_mask))
+  if (make_cookie_at(local, remote, client_isn, mss_index, cookie.v >> cookie_period_shift) !=
+      cookie)
     return std::nullopt;
   return mss_index;
 }
@@ -387,9 +374,15 @@ std::size_t stack::index_hash(io::ipv4_endpoint local, io::ipv4_endpoint remote)
 }
 
 void stack::index_insert(conn_slot& c) noexcept {
+  if (!c.indexed)
+    index_insert_at(c, index_hash(c.local, c.remote));
+}
+
+void stack::index_insert_at(conn_slot& c, std::size_t home) noexcept {
   if (c.indexed)
     return;
-  std::size_t i = index_hash(c.local, c.remote);
+  c.index_home = static_cast<std::uint16_t>(home);
+  std::size_t i = home;
   while (conn_index_[i] >= 0)
     i = (i + 1) & (conn_index_.size() - 1); // never full: twice as many buckets as slots
   conn_index_[i] = static_cast<std::int16_t>(&c - conns_.data());
@@ -401,7 +394,7 @@ void stack::index_erase(conn_slot& c) noexcept {
     return;
   c.indexed = false;
   const auto me = static_cast<std::int16_t>(&c - conns_.data());
-  std::size_t i = index_hash(c.local, c.remote);
+  std::size_t i = c.index_home;
   while (conn_index_[i] != me)
     i = (i + 1) & (conn_index_.size() - 1);
   // Backward-shift deletion: move later entries of the run into the hole when their home
@@ -410,8 +403,7 @@ void stack::index_erase(conn_slot& c) noexcept {
        j = (j + 1) & (conn_index_.size() - 1)) {
     if (conn_index_[j] < 0)
       break;
-    const auto& o = conns_[conn_index_[j]];
-    const std::size_t home = index_hash(o.local, o.remote);
+    const std::size_t home = conns_[conn_index_[j]].index_home;
     // Movable if home is not in the cyclic range (i, j].
     const bool in_range = i <= j ? (home > i && home <= j) : (home > i || home <= j);
     if (!in_range) {
@@ -429,7 +421,8 @@ stack::conn_slot* stack::find_conn(io::ipv4_endpoint local, io::ipv4_endpoint re
   for (std::size_t i = index_hash(local, remote); conn_index_[i] >= 0;
        i = (i + 1) & (conn_index_.size() - 1)) {
     auto& c = conns_[conn_index_[i]];
-    if (c.in_use && c.local == local && c.remote == remote && (finished_too || !c.c.finished()))
+    if (c.in_use && !c.v6 && c.local == local && c.remote == remote &&
+        (finished_too || !c.c.finished()))
       return &c;
   }
   return nullptr;

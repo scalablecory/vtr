@@ -21,5 +21,27 @@ inline constexpr time::duration igmpv1_router_timeout = time::seconds(400); // R
 inline constexpr io::ipv4_address all_routers = io::ipv4_address::from_octets(224, 0, 0, 2);
 inline constexpr io::ipv4_address all_systems = io::ipv4_address::from_octets(224, 0, 0, 1);
 inline constexpr std::uint16_t ephemeral_min = 49152, ephemeral_count = 16384; // RFC 6335
+// A SYN cookie: bits 31 to 27 count 64-second periods, 26 to 24 the MSS index, 23 to 0 a
+// keyed hash of the four-tuple, the client's ISN, the period and the index (RFC 4987
+// 3.6). A forgery succeeds once in 2^24 guesses at a listener. The hash's last word is
+// cookie_word, which keeps it apart from the ISN's and the timestamp offset's.
+inline constexpr std::uint32_t cookie_period_shift = 27, cookie_mss_shift = 24;
+inline constexpr std::uint32_t cookie_mac_mask = (1u << cookie_mss_shift) - 1;
+inline constexpr std::int64_t cookie_period_ns = 64'000'000'000;
+constexpr std::uint64_t cookie_word(std::uint32_t period, std::uint8_t mss_index,
+                                    std::uint32_t client_isn) noexcept {
+  return std::uint64_t{0xc00c1e} << 40 | std::uint64_t{period} << 35 |
+         std::uint64_t{mss_index & 7u} << 32 | client_isn;
+}
+constexpr std::uint32_t cookie_value(std::uint32_t period, std::uint8_t mss_index,
+                                     std::uint64_t mac) noexcept {
+  return period << cookie_period_shift | std::uint32_t{mss_index & 7u} << cookie_mss_shift |
+         (static_cast<std::uint32_t>(mac) & cookie_mac_mask);
+}
+// The period a cookie names, if it is this one or the last (under two minutes old).
+constexpr bool cookie_fresh(std::uint32_t cookie, std::int64_t now_ns) noexcept {
+  const auto now = static_cast<std::uint32_t>(now_ns / cookie_period_ns) & 31;
+  return ((now - (cookie >> cookie_period_shift)) & 31) <= 1;
+}
 
 } // namespace vtr::net::internal

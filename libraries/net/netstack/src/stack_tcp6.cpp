@@ -64,6 +64,7 @@ stack::conn_slot& stack::setup_conn6(std::uint16_t idx, const io::ipv6_address& 
   c.local = {io::ipv4_address{}, lport};
   c.remote = {io::ipv4_address{}, rport};
   v6v().conns[idx] = {local, remote};
+  index_insert_at(c, index_hash6(local, lport, remote, rport));
   // The connection budgets 40 bytes of headers against a path MTU; IPv6's are 20 more. A
   // Packet Too Big may already have lowered the estimate to this peer.
   c.c.set_path_mtu(static_cast<std::uint16_t>(v6_path_mtu(remote) - 20));
@@ -124,17 +125,99 @@ bool stack::hook_v6_tcp_icmp_error(stack& s, const icmp6::error_info& e) noexcep
   return true;
 }
 
+std::size_t stack::index_hash6(const io::ipv6_address& local, std::uint16_t lport,
+                               const io::ipv6_address& remote, std::uint16_t rport) const noexcept {
+  std::byte m[36];
+  std::memcpy(m, local.bytes.data(), 16);
+  std::memcpy(m + 16, remote.bytes.data(), 16);
+  store_be16(m + 32, lport);
+  store_be16(m + 34, rport);
+  return static_cast<std::size_t>(random::siphash24(index_key_, m)) & (conn_index_.size() - 1);
+}
+
 stack::conn_slot* stack::find_conn6(const io::ipv6_address& local, std::uint16_t lport,
                                     const io::ipv6_address& remote, std::uint16_t rport) noexcept {
-  // A scan of the slots (decision 0043: revisit if it shows in the benchmarks).
+  // Through the 4-tuple index, as find_conn: per-packet work does not grow with the slots.
+  if (conn_index_.empty())
+    return nullptr;
   auto table = v6v().conns;
-  for (std::size_t i = 0; i < conns_.size(); ++i) {
-    auto& c = conns_[i];
+  for (std::size_t i = index_hash6(local, lport, remote, rport); conn_index_[i] >= 0;
+       i = (i + 1) & (conn_index_.size() - 1)) {
+    const auto k = static_cast<std::size_t>(conn_index_[i]);
+    auto& c = conns_[k];
     if (c.in_use && c.v6 && c.local.port() == lport && c.remote.port() == rport &&
-        table[i].remote == remote && table[i].local == local)
+        table[k].remote == remote && table[k].local == local)
       return &c;
   }
   return nullptr;
+}
+
+// --- SYN cookies (RFC 4987 3.6) over IPv6: the layout of stack_tcp.cpp's -----------------------
+tcp::seq stack::make_cookie6(const io::ipv6_address& local, std::uint16_t lport,
+                             const io::ipv6_address& remote, std::uint16_t rport,
+                             tcp::seq client_isn, std::uint8_t mss_index,
+                             std::uint32_t period) noexcept {
+  std::byte m[44];
+  std::memcpy(m, local.bytes.data(), 16);
+  std::memcpy(m + 16, remote.bytes.data(), 16);
+  store_be16(m + 32, lport);
+  store_be16(m + 34, rport);
+  const std::uint64_t w = cookie_word(period, mss_index, client_isn.v);
+  for (int i = 0; i < 8; ++i)
+    m[36 + i] = static_cast<std::byte>(w >> (56 - 8 * i));
+  return {cookie_value(period, mss_index, random::siphash24(isn_key_, m))};
+}
+
+void stack::send_cookie6(const ip::v6::parsed& pk, const tcp::segment& syn) noexcept {
+  const auto& local = pk.h.destination;
+  const auto& remote = pk.h.source;
+  const tcp::config tc = tcp_config_for6(remote);
+  const auto period = static_cast<std::uint32_t>(clock_.now().ns / cookie_period_ns) & 31;
+  const tcp::seq cookie = make_cookie6(local, syn.destination_port, remote, syn.source_port,
+                                       syn.sequence, tcp::cookie_mss_index(syn), period);
+  const std::uint64_t h = isn_hash6(local, syn.destination_port, remote, syn.source_port);
+  tcp::segment r = tcp::cookie_syn_ack(syn, cookie, tc, cfg_.tcp_rx_buffer, clock_.now(),
+                                       static_cast<std::uint32_t>(h >> 32));
+  r.source_port = syn.destination_port;
+  r.destination_port = syn.source_port;
+  const auto n = static_cast<std::uint32_t>(tcp::header_length(r));
+  vtr::lease f = begin_ipv6(n);
+  if (f.empty())
+    return;
+  ++stats_.tcp_syn_cookies_sent;
+  auto seg = f.append(n);
+  tcp::write(seg, r, {}, {}, true);
+  seal_tcp6(seg, local, remote);
+  finish_ipv6(f, ip::v6::next::tcp, local, remote, v6v().s->hop_limit); // not ECT
+  (void)send_ipv6(std::move(f), remote);
+}
+
+bool stack::accept_cookie6(const ip::v6::parsed& pk, const tcp::segment& ack, std::size_t li,
+                           time::instant now) noexcept {
+  const auto& local = pk.h.destination;
+  const auto& remote = pk.h.source;
+  const tcp::seq cookie = ack.acknowledgment - 1;
+  if (!cookie_fresh(cookie.v, clock_.now().ns))
+    return false;
+  const auto mss_index = static_cast<std::uint8_t>((cookie.v >> cookie_mss_shift) & 7);
+  if (make_cookie6(local, ack.destination_port, remote, ack.source_port, ack.sequence - 1,
+                   mss_index, cookie.v >> cookie_period_shift) != cookie)
+    return false;
+  auto& l = listeners_[li];
+  if (l.count >= accept_backlog) // as a SYN would be: the client retransmits
+    return true;
+  auto idx = alloc_conn(true, tcp_config_for6(remote));
+  if (!idx)
+    return true; // dropped: the cookie stays valid for the client's retransmission
+  ++stats_.tcp_syn_cookies_accepted;
+  auto& c = setup_conn6(*idx, local, ack.destination_port, remote, ack.source_port);
+  c.listener = static_cast<std::int16_t>(li);
+  const std::uint64_t h = isn_hash6(local, ack.destination_port, remote, ack.source_port);
+  c.c.open_from_cookie(tcp::cookie_syn(ack, mss_index), ack, now,
+                       static_cast<std::uint32_t>(h >> 32));
+  flush_conn(c);
+  after_change(c);
+  return true;
 }
 
 void stack::on_tcp6(const ip::v6::parsed& pk, std::span<const std::byte> seg) noexcept {
@@ -173,8 +256,12 @@ void stack::on_tcp6(const ip::v6::parsed& pk, std::span<const std::byte> seg) no
         ++stats_.tcp_syn_dropped;
         return;
       }
-      // No SYN cookies over IPv6 yet: a SYN that finds no slot evicts or is dropped.
-      auto idx = alloc_conn(true, tcp_config_for6(pk.h.source), true);
+      // With SYN cookies, a SYN that would evict or wait answers without state.
+      auto idx = alloc_conn(true, tcp_config_for6(pk.h.source), !cfg_.syn_cookies);
+      if (!idx && cfg_.syn_cookies) {
+        send_cookie6(pk, *s);
+        return;
+      }
       if (!idx) {
         ++stats_.tcp_syn_dropped;
         return;
@@ -192,6 +279,13 @@ void stack::on_tcp6(const ip::v6::parsed& pk, std::span<const std::byte> seg) no
       return;
     }
   }
+  // An ACK to a listener with no connection: perhaps the return of a SYN cookie.
+  if (cfg_.syn_cookies && s->has(tcp::flag::ack) && !s->has(tcp::flag::syn) &&
+      !s->has(tcp::flag::rst))
+    for (std::size_t li = 0; li < listeners_.size(); ++li)
+      if (listeners_[li].in_use && listeners_[li].v6 &&
+          listeners_[li].port == s->destination_port && accept_cookie6(pk, *s, li, now))
+        return;
   send_reset6(pk, *s);
 }
 

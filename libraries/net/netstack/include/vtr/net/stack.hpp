@@ -833,8 +833,10 @@ private:
     bool output_blocked = false; // has output waiting for a frame or device room
     std::uint8_t ttl = 0;        // tcp_stream::set_ttl; 0: stack_config::ttl
     // An IPv6 connection: its addresses are in the IPv6 tables' `conns`, `local` and
-    // `remote` hold only the ports, and it is not in the 4-tuple index (padding: no cost).
+    // `remote` hold only the ports; it is in the 4-tuple index under a hash of its IPv6
+    // four-tuple (padding: no cost).
     bool v6 = false;
+    std::uint16_t index_home = 0; // its home bucket in the 4-tuple index (padding)
     wait_node* reader = nullptr;
     wait_node* writer = nullptr;
     tcp_stream::write_awaiter* write_op = nullptr; // the waiting writer, valid while `writer`
@@ -1071,9 +1073,20 @@ private:
   // offset in the high half (as make_isn and make_ts_offset for IPv4).
   std::uint64_t isn_hash6(const io::ipv6_address& local, std::uint16_t lport,
                           const io::ipv6_address& remote, std::uint16_t rport) noexcept;
-  // Sets up slot `idx` as an IPv6 connection between the two endpoints.
+  // The 4-tuple index's home bucket for an IPv6 four-tuple (keyed as index_hash).
+  std::size_t index_hash6(const io::ipv6_address& local, std::uint16_t lport,
+                          const io::ipv6_address& remote, std::uint16_t rport) const noexcept;
+  // Sets up slot `idx` as an IPv6 connection between the two endpoints, indexed.
   conn_slot& setup_conn6(std::uint16_t idx, const io::ipv6_address& local, std::uint16_t lport,
                          const io::ipv6_address& remote, std::uint16_t rport) noexcept;
+  // SYN cookies over IPv6 (RFC 4987 3.6), as send_cookie and accept_cookie: the MAC is
+  // over the IPv6 four-tuple.
+  tcp::seq make_cookie6(const io::ipv6_address& local, std::uint16_t lport,
+                        const io::ipv6_address& remote, std::uint16_t rport, tcp::seq client_isn,
+                        std::uint8_t mss_index, std::uint32_t period) noexcept;
+  void send_cookie6(const ip::v6::parsed& pk, const tcp::segment& syn) noexcept;
+  bool accept_cookie6(const ip::v6::parsed& pk, const tcp::segment& ack, std::size_t li,
+                      time::instant now) noexcept;
   static void hook_v6_tcp_input(stack& s, const ip::v6::parsed& pk,
                                 std::span<const std::byte> seg) noexcept;
   static void hook_v6_tcp_flush(stack& s, conn_slot& c) noexcept;
@@ -1117,6 +1130,8 @@ private:
   // 64-second periods it counts).
   tcp::seq make_cookie(io::ipv4_endpoint local, io::ipv4_endpoint remote, tcp::seq client_isn,
                        std::uint8_t mss_index) noexcept;
+  tcp::seq make_cookie_at(io::ipv4_endpoint local, io::ipv4_endpoint remote, tcp::seq client_isn,
+                          std::uint8_t mss_index, std::uint32_t period) noexcept;
   std::optional<std::uint8_t> check_cookie(io::ipv4_endpoint local, io::ipv4_endpoint remote,
                                            tcp::seq client_isn, tcp::seq cookie) noexcept;
   void send_cookie(const ip::parsed& pk, const tcp::segment& syn, io::ipv4_endpoint local,
@@ -1155,6 +1170,9 @@ private:
   // heap: per-packet and per-poll work does not grow with the slot count.
   std::size_t index_hash(io::ipv4_endpoint local, io::ipv4_endpoint remote) const noexcept;
   void index_insert(conn_slot& c) noexcept;
+  // Into the index from bucket `home` (an IPv6 connection's, from index_hash6). The slot
+  // keeps it, so removal needs no hash of either family.
+  void index_insert_at(conn_slot& c, std::size_t home) noexcept;
   void index_erase(conn_slot& c) noexcept;
   // The live connection for the 4-tuple (or, with `finished_too`, any indexed one).
   conn_slot* find_conn(io::ipv4_endpoint local, io::ipv4_endpoint remote,

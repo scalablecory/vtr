@@ -13,7 +13,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - UDP over IPv6: `stack::udp6_bind` and the dual-stack `udp6_socket` (IPv4 peers mapped);
   ICMPv6 port unreachable and parameter problem, rate limited with the IPv4 errors.
 - TCP over IPv6: `stack::tcp6_listen` (dual-stack `tcp6_listener`), `stack::tcp6_connect`
-  and `tcp6_stream`; resets for segments with no connection. No SYN cookies over IPv6 yet.
+  and `tcp6_stream`; resets for segments with no connection; SYN cookies (the MAC over the
+  IPv6 four-tuple); IPv6 connections in the 4-tuple index (slots keep their home bucket).
 - IPv6 compliance rows (RFC 8200, 4443, 4861, 4862): `stack_config::ipv6_dad_transmits`,
   `stack::ipv6_nd_times`, `v6::stats::address_unreachable`; the resolution queue holds a
   frame per neighbor entry; solicited-node reports wait DAD's random delay.

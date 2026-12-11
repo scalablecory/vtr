@@ -84,10 +84,11 @@ chain draws a parameter problem. TCP: `tcp6_listen` gives a dual-stack `tcp6_lis
 (IPv4 clients seen mapped; the port taken from both families) and `tcp6_connect` a
 `tcp6_stream` (to a mapped address over IPv4); the stream is a `tcp_stream` with IPv6
 endpoints. An IPv6 connection is an ordinary slot flagged in padding, its addresses in the
-IPv6 tables beside the slots, found by a scan of the slots rather than the IPv4 index
-(decision 0043 says to revisit that if it shows in the benchmarks); its ISN and timestamp
-offset hash the IPv6 four-tuple (RFC 6528); its MSS fits 60 bytes of headers. No SYN
-cookies over IPv6 yet: a SYN that finds no slot evicts or is dropped. ICMPv6 errors
+IPv6 tables beside the slots, found through the same 4-tuple index as IPv4 connections
+(keyed by a hash of the IPv6 four-tuple; each slot keeps its home bucket, so removal hashes
+neither family); its ISN and timestamp offset hash the IPv6 four-tuple (RFC 6528); its MSS
+fits 60 bytes of headers. SYN cookies work over IPv6 as over IPv4, the MAC over the IPv6
+four-tuple. ICMPv6 errors
 received (RFC 4443 3) about our packets go to the transport they quote: Packet Too Big
 lowers the destination cache's path MTU estimate (RFC 8201: never below 1280, never raised
 by a report, tried again after ten minutes; for TCP only if it quotes data in flight, RFC
@@ -213,8 +214,7 @@ are dropped, `udp_queue_drops`).
 
 ## Not supported
 
-SYN cookies over IPv6 and DHCPv6 (phase 9, in progress); more
-than one interface; forwarding; jumbo frames; TCP urgent data beyond inline
+More than one interface; forwarding; jumbo frames; TCP urgent data beyond inline
 delivery; raw sockets; multicast routing beyond one host's IGMP membership; more
 connections, listeners or UDP sockets than the composition's `stack_limits`.
 

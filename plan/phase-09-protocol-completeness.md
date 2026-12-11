@@ -6,8 +6,8 @@
       router discovery and SLAAC, ND with NUD, redirects, MLDv2, echo;
       `netstack_ipv6_test`); (C) UDP over IPv6 and `udp6_socket`, done 2026-12-10 (with port
       unreachable and parameter problem; `udp6_connect` and fragmentation later); (D) TCP over IPv6,
-      `tcp6_listener`, `tcp6_stream`, done 2026-12-10 (stream contract over IPv6; partial:
-      no SYN cookies over IPv6, connection lookup by scan); (E) ICMPv6 errors, Packet Too Big
+      `tcp6_listener`, `tcp6_stream`, done 2026-12-10 (stream contract over IPv6; SYN
+      cookies and the indexed lookup followed 2026-12-11, item below); (E) ICMPv6 errors, Packet Too Big
       and path MTU, reassembly and output fragmentation: errors in and path MTU (RFC 8201)
       done 2026-12-10, output fragmentation and reassembly done 2026-12-10; (F) DHCPv6, done
       2026-12-10 (the `dhcp6` library: a stateful IA_NA client under M, an
@@ -19,10 +19,18 @@
       DupAddrDetectTransmits, no random delay before a SLAAC address's DAD, no
       upper-layer reachability hints, no MLDv1 compatibility test) are carried as the item
       below.
-- [ ] IPv6 matrices' open rows (`rfc8200.md`, `rfc4443.md`, `rfc4861.md`, `rfc4862.md`,
+- [x] IPv6 matrices' open rows (`rfc8200.md`, `rfc4443.md`, `rfc4861.md`, `rfc4862.md`,
       `rfc3810.md`: every `partial` and `untested` row), SYN cookies over IPv6, and the
       connection lookup by scan; each with the test that fails first. (Carried by Claude
-      under the delegation, 2026-12-10.)
+      under the delegation, 2026-12-10.) Done 2026-12-11: no open row in the five matrices
+      (one RFC 8200 row reworded: large fragmented packets are met where reassembly is
+      configured, a pay-for-use profile choice); fixes include errors behind extension
+      headers, RFC 5722 discard records, a resolution queue per neighbor with address
+      unreachable on failure, round-robin routers, configurable DupAddrDetectTransmits,
+      delayed solicited-node reports, MLDv2 current-state and source-specific answers, Router
+      Alert required on queries, the MLDv1 timeout and mode-change cancellation; SYN cookies
+      over IPv6; IPv6 connections in the 4-tuple index. Every mutant killed or shown
+      equivalent (`netstack_ipv6_test`, 91 cases).
 - [x] TCP: SACK, timestamps, ECN, RACK/TLP, CUBIC, pacing (window scaling, Nagle, delayed
       ACK and the SYN backlog policy land in phase 6b). Timestamps done 2026-12-10 (the
       item below). SACK done 2026-12-10 (decision 0042, `VTR_TCP_SACK`; RFC 2018 matrix;

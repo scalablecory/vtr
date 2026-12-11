@@ -3454,3 +3454,235 @@ TEST_CASE("netstack-ipv6: MLDv1 mode sends no report from the unspecified addres
   REQUIRE(!r.empty());
   CHECK(r[0].h.source == t.ll());
 }
+
+// --- SYN cookies and the connection index over IPv6 --------------------------------------------
+
+namespace {
+// A TCP segment from the peer's link-local address to the host's.
+void send_tcp6(lab& t, tcp::segment s, std::span<const std::byte> payload = {}) {
+  std::vector<std::byte> seg(tcp::header_length(s) + payload.size());
+  tcp::write(seg, s, {}, {}, true);
+  if (!payload.empty())
+    std::memcpy(seg.data() + tcp::header_length(s), payload.data(), payload.size());
+  store_be16(seg.data() + 16, 0);
+  store_be16(seg.data() + 16, ip::checksum_fold(ip::checksum_add(
+                                  v6::pseudo_header_sum(peer_ll, t.ll(), v6::next::tcp,
+                                                        static_cast<std::uint32_t>(seg.size())),
+                                  seg)));
+  t.peer.send(ipv6_frame(t.mac(), peer_ll, t.ll(), v6::next::tcp, seg, 64));
+  advance(t.n, milliseconds(1));
+}
+// The TCP segments the host sent to port `dport`, from capture index `from` on.
+std::vector<tcp::segment> tcp6_to(const raw_peer& p, std::uint16_t dport, std::size_t from = 0) {
+  std::vector<tcp::segment> r;
+  for (std::size_t i = from; i < p.captured.size(); ++i)
+    if (auto s = decode(p.captured[i]); s && s->protocol == v6::next::tcp)
+      if (auto seg = tcp::parse(s->upper, {}, {}, false); seg && seg->destination_port == dport)
+        r.push_back(*seg);
+  return r;
+}
+tcp::segment syn6(std::uint16_t sport) {
+  tcp::segment s;
+  s.source_port = sport;
+  s.destination_port = 80;
+  s.sequence = tcp::seq{7000};
+  s.flags = tcp::flag::syn;
+  s.window = 65535;
+  s.mss = 1400;
+  return s;
+}
+tcp::segment ack6(std::uint16_t sport, tcp::seq seq, tcp::seq ack) {
+  tcp::segment a;
+  a.source_port = sport;
+  a.destination_port = 80;
+  a.sequence = seq;
+  a.acknowledgment = ack;
+  a.flags = tcp::flag::ack;
+  a.window = 8192;
+  return a;
+}
+// A lab with a tcp6 listener on port 80, the peer known to the host, and its connection
+// slots full of half-open connections, so further SYNs are answered with cookies.
+void flood6(lab& t) {
+  REQUIRE(t.link_local_up());
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), ns_msg(t.ll(), true)));
+  advance(t.n, milliseconds(1));
+  for (std::uint16_t p = 30000; p < 30200 && t.h.net.stats().tcp_syn_cookies_sent == 0; ++p)
+    send_tcp6(t, syn6(p));
+  REQUIRE(t.h.net.stats().tcp_syn_cookies_sent == 1u);
+}
+task<void> read6(net::tcp6_stream& s, buffer_pool& pool, std::vector<std::byte>* out) {
+  auto r = co_await s.read(pool.try_acquire());
+  if (r.status) {
+    auto b = r.buffer.bytes();
+    out->assign(b.begin(), b.end());
+  }
+}
+} // namespace
+
+TEST_CASE("netstack-ipv6: with SYN cookies a flood over IPv6 evicts nothing, and a client "
+          "completing a cookie handshake gets a connection (RFC 4987 3.6)") {
+  lab t;
+  auto l = t.h.net.tcp6_listen(80);
+  REQUIRE(l.has_value());
+  flood6(t);
+  const std::size_t full = t.h.net.connections_in_use();
+  CHECK_EQ(t.h.net.stats().tcp_syn_evicted, 0u);
+  CHECK_EQ(t.h.net.stats().tcp_syn_dropped, 0u);
+  // A client's SYN: a SYN-ACK whose sequence is the cookie, from no slot.
+  std::size_t from = t.peer.captured.size();
+  send_tcp6(t, syn6(41000));
+  auto out = tcp6_to(t.peer, 41000, from);
+  REQUIRE(out.size() == 1u);
+  REQUIRE(out[0].has(tcp::flag::syn) && out[0].has(tcp::flag::ack));
+  CHECK(out[0].acknowledgment == tcp::seq{7001});
+  CHECK_EQ(out[0].mss, 1440); // the link MTU less IPv6's 60 bytes of headers
+  CHECK_EQ(t.h.net.connections_in_use(), full);
+  // Its ACK with data: a connection the listener accepts.
+  const std::byte hello[5] = {std::byte{'h'}, std::byte{'e'}, std::byte{'l'}, std::byte{'l'},
+                              std::byte{'o'}};
+  auto a = ack6(41000, tcp::seq{7001}, out[0].sequence + 1);
+  a.flags = tcp::flag::ack | tcp::flag::psh;
+  send_tcp6(t, a, hello);
+  CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 1u);
+  CHECK_EQ(t.h.net.stats().tcp_resets_sent, 0u);
+  io::result<net::tcp6_stream> r = std::unexpected(io::error::io_failure);
+  REQUIRE(t.n.run(accept_one(*l, &r), seconds(1)));
+  REQUIRE(r.has_value());
+  CHECK(r->peer_endpoint() == io::ipv6_endpoint(peer_ll, 41000));
+  fixed_buffer_pool<2048, 4> pool;
+  std::vector<std::byte> got;
+  REQUIRE(t.n.run(read6(*r, pool, &got), seconds(1)));
+  CHECK(got == std::vector<std::byte>(hello, hello + 5));
+  // The connection's ACK of the data.
+  from = t.peer.captured.size();
+  advance(t.n, milliseconds(300));
+  out = tcp6_to(t.peer, 41000, from);
+  REQUIRE(!out.empty());
+  CHECK(out.back().acknowledgment == tcp::seq{7006});
+}
+
+TEST_CASE("netstack-ipv6: a forged, altered or stale SYN cookie over IPv6 is reset, not "
+          "accepted") {
+  lab t;
+  auto l = t.h.net.tcp6_listen(80);
+  REQUIRE(l.has_value());
+  flood6(t);
+  std::size_t from = t.peer.captured.size();
+  send_tcp6(t, syn6(41001));
+  auto out = tcp6_to(t.peer, 41001, from);
+  REQUIRE(out.size() == 1u);
+  const tcp::seq cookie = out[0].sequence;
+  const auto resets = t.h.net.stats().tcp_resets_sent;
+  send_tcp6(t, ack6(41001, tcp::seq{7001}, cookie + 2));                // not the cookie
+  send_tcp6(t, ack6(41001, tcp::seq{7001}, cookie + (1 + (1u << 16)))); // a far MAC bit
+  send_tcp6(t, ack6(41001, tcp::seq{7001}, cookie + (1 + (1u << 24)))); // another MSS index
+  send_tcp6(t, ack6(41001, tcp::seq{7002}, cookie + 1));                // another client ISN
+  send_tcp6(t, ack6(41002, tcp::seq{7001}, cookie + 1));                // another port
+  CHECK_EQ(t.h.net.stats().tcp_resets_sent, resets + 5);
+  CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 0u);
+  // Two periods later (at least 128 s): stale.
+  advance(t.n, seconds(130));
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), ns_msg(t.ll(), true)));
+  advance(t.n, milliseconds(1));
+  send_tcp6(t, ack6(41001, tcp::seq{7001}, cookie + 1));
+  CHECK_EQ(t.h.net.stats().tcp_resets_sent, resets + 6);
+  CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 0u);
+  // A fresh one is accepted.
+  from = t.peer.captured.size();
+  send_tcp6(t, syn6(41003));
+  out = tcp6_to(t.peer, 41003, from);
+  REQUIRE(out.size() == 1u);
+  send_tcp6(t, ack6(41003, tcp::seq{7001}, out[0].sequence + 1));
+  CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 1u);
+}
+
+TEST_CASE("netstack-ipv6: connections from SYN cookies wait for room in the accept backlog") {
+  lab t;
+  auto l = t.h.net.tcp6_listen(80);
+  REQUIRE(l.has_value());
+  flood6(t);
+  tcp::seq cookies[9];
+  for (std::uint16_t i = 0; i < 9; ++i) {
+    const std::size_t from = t.peer.captured.size();
+    send_tcp6(t, syn6(static_cast<std::uint16_t>(42000 + i)));
+    auto out = tcp6_to(t.peer, static_cast<std::uint16_t>(42000 + i), from);
+    REQUIRE(out.size() == 1u);
+    cookies[i] = out[0].sequence;
+  }
+  for (std::uint16_t i = 0; i < 9; ++i)
+    send_tcp6(t, ack6(static_cast<std::uint16_t>(42000 + i), tcp::seq{7001}, cookies[i] + 1));
+  CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 8u); // the backlog holds eight
+  CHECK_EQ(t.h.net.stats().tcp_resets_sent, 0u);          // the ninth is dropped, not reset
+  io::result<net::tcp6_stream> r = std::unexpected(io::error::io_failure);
+  REQUIRE(t.n.run(accept_one(*l, &r), seconds(1)));
+  REQUIRE(r.has_value());
+  send_tcp6(t, ack6(42008, tcp::seq{7001}, cookies[8] + 1)); // its retransmission: room now
+  CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 9u);
+}
+
+namespace {
+struct both_families {
+  std::vector<net::tcp6_stream> c6, s6;
+  std::vector<net::tcp_stream> c4, s4;
+};
+task<void> accept_v4(net::tcp_listener& l, io::result<net::tcp_stream>* out) {
+  *out = co_await l.accept();
+}
+// Opens `count` connections of each family from host 0 to host 1, alternating.
+task<void> open_both(stream6_fixture& f, std::size_t count, both_families* out) {
+  auto& a = f.n.hosts[0]->net;
+  auto& b = f.n.hosts[1]->net;
+  auto l6 = b.tcp6_listen(9000);
+  auto l4 = b.tcp_listen(9001);
+  VTR_ASSERT(l6.has_value() && l4.has_value());
+  for (std::size_t i = 0; i < count; ++i) {
+    io::result<net::tcp6_stream> x = std::unexpected(io::error::closed);
+    io::result<net::tcp6_stream> y = std::unexpected(io::error::closed);
+    co_await when_all(accept_one(*l6, &y), connect6(a, {b.ipv6_link_local(), 9000}, &x));
+    io::result<net::tcp_stream> p = std::unexpected(io::error::closed);
+    io::result<net::tcp_stream> q = std::unexpected(io::error::closed);
+    co_await when_all(accept_v4(*l4, &q), connect4(a, {net::testing::addr(2), 9001}, &p));
+    VTR_ASSERT(x && y && p && q);
+    out->c6.push_back(std::move(*x));
+    out->s6.push_back(std::move(*y));
+    out->c4.push_back(std::move(*p));
+    out->s4.push_back(std::move(*q));
+  }
+}
+// One byte from `c` reaches `s`.
+template <class Stream>
+task<void> one_byte(Stream& c, Stream& s, buffer_pool& pool, std::size_t* delivered) {
+  vtr::lease l = pool.try_acquire();
+  l.append(1)[0] = std::byte{'x'};
+  (void)co_await io::write_all(c, std::move(l));
+  auto r = co_await s.read(pool.try_acquire());
+  if (r.status && r.buffer.size() == 1)
+    ++*delivered;
+}
+} // namespace
+
+TEST_CASE("netstack-ipv6: IPv4 and IPv6 connections share the 4-tuple index; closing some "
+          "leaves the rest found") {
+  stream6_fixture f(24);
+  both_families b;
+  constexpr std::size_t count = 16; // 32 connections a host: every slot, the index half full
+  REQUIRE(f.run(open_both(f, count, &b)));
+  // Close half of each family: the even IPv6 ones in rising order, the odd IPv4 ones in
+  // falling order, so removals from the index interleave.
+  for (std::size_t i = 0; i < count; i += 2) {
+    b.c6[i].close();
+    b.s6[i].close();
+    b.c4[count - 1 - i].close();
+    b.s4[count - 1 - i].close();
+  }
+  advance(f.n, seconds(61)); // past TIME-WAIT: the slots leave the index
+  CHECK_EQ(f.n.hosts[0]->net.connections_in_use(), count);
+  CHECK_EQ(f.n.hosts[1]->net.connections_in_use(), count);
+  std::size_t delivered = 0;
+  for (std::size_t i = 0; i < count; i += 2) {
+    REQUIRE(f.run(one_byte(b.c6[i + 1], b.s6[i + 1], f.pool, &delivered)));
+    REQUIRE(f.run(one_byte(b.c4[i], b.s4[i], f.pool, &delivered)));
+  }
+  CHECK_EQ(delivered, count);
+}
