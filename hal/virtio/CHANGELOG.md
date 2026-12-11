@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- virtio-blk (decision 0050): `blk_device`, an `io::block_device` passing the block
+  contract over the test device model (`virtio_blk_test`); `wide_config_transport` and
+  `pci_transport::config32`; the virtio-blk PCI device IDs.
 - Segmentation offload (`VIRTIO_NET_F_HOST_TSO4` and `HOST_TSO6` together, with CSUM;
   `net_config::segmentation_offload`, on by default): `try_transmit_segmented` (an
   `io::segmenting_packet_device`), `capabilities().tso_max_frame`,

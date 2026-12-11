@@ -20,6 +20,9 @@ translates BARs through a `pci::host_bridge` before mapping them.
   pair it is itself an `io::packet_device` and `io::event_source`; with more
   (VIRTIO_NET_F_MQ, decision 0037), `queue(i)` is pair i's `net_queue`, which is both,
   for the core that owns it.
+- `vtr/virtio/blk.hpp`: `virtio::blk_device<Transport, Dma, QueueDepth = 32>`, an
+  `io::block_device` and `io::event_source` (decision 0050; see "virtio-blk" below). It
+  needs a transport with 32-bit configuration reads (`wide_config_transport`).
 
 Example: `examples/virtio_example.cpp` (the driver over the test device model).
 
@@ -154,7 +157,34 @@ awaiters and take no frames.
 Legacy/transitional interface, packed virtqueues, indirect descriptors for receive
 chains (above), HOST_ECN and UFO, receive coalescing (GUEST_TSO4/6), RSS and hash
 reports (steering is the host's: a multiqueue tap keeps each flow on the queue the
-guest sent it from), virtio-blk (phase 12).
+guest sent it from). For virtio-blk: discard, write zeroes, secure erase, zoned
+devices, multiqueue (VIRTIO_BLK_F_MQ), GET_ID and lifetime requests, the topology and
+geometry fields (only capacity, size_max, seg_max and blk_size are read), and
+writeback-mode switching (CONFIG_WCE is not negotiated: the cache is assumed volatile
+and every flush is sent).
+
+## virtio-blk
+
+VIRTIO 1.2 section 5.2. One request queue; each request is a three-descriptor chain
+(header, the lease's data mapped through the DMA domain, the status byte) from a fixed
+set of `QueueDepth` triples (`queue_size / 3` at most); the header and status live in
+memory the driver takes at init (`memory_needed`). Features accepted: SIZE_MAX, SEG_MAX
+(both bound the transfer limit), RO (writes fail with `unsupported`), BLK_SIZE (the
+logical block size; one not a power of two from 512 to 64 KiB falls back to 512),
+FLUSH (without it the device has no volatile cache: flush completes at once, and FUA is
+a plain write), VERSION_1 and EVENT_IDX. Sectors are always 512
+bytes on the wire: LBAs are scaled by the block size. A FUA write is the write followed
+by a flush on the same triple (virtio-blk has no FUA bit), completed when the flush is.
+Configuration is read with the generation loop (bounded; a device whose generation never
+settles fails init).
+
+The device's answers are untrusted: a used length shorter than the status byte (or, for
+a read, the data plus status) and a status other than OK (IOERR is `io_failure`, UNSUPP
+`unsupported`) fail that request alone, with the lease returned; a used id that is not
+the head of a triple in flight is counted (`bad_used`) and ignored. NEEDS_RESET
+(`check_device()`) and `shutdown()` reset the device first, then fail every request in
+flight (`io_failure`, `closed`) and resume their waiters. Cancellation is not supported
+by the device: `cancel` only marks the request, which completes normally.
 
 GUEST_TSO is not adopted (decided by Claude under the owner's delegation, 2026-12-11):
 the device would hand the guest coalesced frames of up to 64 KiB, which every receive
@@ -219,6 +249,17 @@ every pair's pool, and the packet contract on one pair of four. `netstack_ipv4_t
 checksum directions. On QEMU: the `m1_uefi` acceptance test, which also takes the link
 down and up through the QEMU monitor and requires the image to report both, confirm its
 lease with the DHCP server and serve again.
+
+virtio-blk: `virtio_blk_test` against a simulated device (`tests/sim_blk_device.hpp`):
+negotiation and geometry, the shared block contract (`io/testing/block_contract.hpp`)
+with a write-back cache and again with 4 KiB blocks, write-through and a small queue,
+LBA-to-sector translation, FUA as a write then a flush, the device's error statuses, a
+short used length, used entries naming no request, completions in reverse order, an
+abandoned request keeping its buffer until the device answers, a full queue and a refused
+DMA mapping, shutdown with requests in flight, DEVICE_NEEDS_RESET, a read-only device,
+initialization failures, and 32-bit PCI configuration reads. `virtio_blk_fuzz` drives
+the device's answers with the fuzzer's bytes. On QEMU: `storage_demo_uefi` (`examples/storage-demo`), the driver against QEMU's
+virtio-blk-pci.
 
 ## Benchmarks
 
