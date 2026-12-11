@@ -1,0 +1,169 @@
+[
+ {
+  "file": "libraries/net/http2/src/connection.cpp",
+  "from": "if (reset_left_ == 0) {",
+  "to": "if (false) {",
+  "test": "http2_connection_test",
+  "why": "rapid reset budget",
+  "filter": "rapid reset"
+ },
+ {
+  "file": "libraries/net/http2/src/connection.cpp",
+  "from": "if (++continuations_ > cfg_->max_continuations) {",
+  "to": "if (false) {",
+  "test": "http2_connection_test",
+  "why": "CONTINUATION flood",
+  "filter": "floods and blocks"
+ },
+ {
+  "file": "libraries/net/http2/src/connection.cpp",
+  "from": "if (frag.size() > st_.block.size()) {",
+  "to": "if (false && frag.size() > st_.block.size()) {",
+  "test": "http2_connection_test",
+  "why": "oversized block",
+  "filter": "floods and blocks"
+ },
+ {
+  "file": "libraries/net/http2/src/connection.cpp",
+  "from": "if (in_block_ && h.type != frame_type::continuation)",
+  "to": "if (false)",
+  "test": "http2_connection_test",
+  "why": "block contiguity",
+  "filter": "errors of every frame type"
+ },
+ {
+  "file": "libraries/net/http2/src/connection.cpp",
+  "from": "if (conn_send_ > max_window)",
+  "to": "if (conn_send_ > max_window + 1ll)",
+  "test": "http2_connection_test",
+  "why": "connection window overflow",
+  "filter": "windows reach"
+ },
+ {
+  "file": "libraries/net/http2/src/connection.cpp",
+  "from": "if (s->send_window > max_window)",
+  "to": "if (false)",
+  "test": "http2_connection_test",
+  "why": "stream window overflow",
+  "filter": "windows reach"
+ },
+ {
+  "file": "libraries/net/http2/src/connection.cpp",
+  "from": "if (h.length > s->recv_window) {",
+  "to": "if (false) {",
+  "test": "http2_connection_test",
+  "why": "stream receive window",
+  "filter": "windows reach"
+ },
+ {
+  "file": "libraries/net/http2/src/connection.cpp",
+  "from": "if (settings_acks_owed_ >= cfg_->max_pending_settings_acks) {",
+  "to": "if (false) {",
+  "test": "http2_connection_test",
+  "why": "SETTINGS flood",
+  "filter": "floods end"
+ },
+ {
+  "file": "libraries/net/http2/src/connection.cpp",
+  "from": "if (pad >= p.size())",
+  "to": "if (pad > p.size())",
+  "test": "http2_connection_test",
+  "why": "DATA padding",
+  "filter": "errors of every frame type"
+ },
+ {
+  "file": "libraries/net/http2/src/connection.cpp",
+  "from": "if (v < min_max_frame_size || v > max_max_frame_size)",
+  "to": "if (v > max_max_frame_size)",
+  "test": "http2_connection_test",
+  "why": "SETTINGS_MAX_FRAME_SIZE range",
+  "filter": "errors of every frame type"
+ },
+ {
+  "file": "libraries/net/http2/src/connection.cpp",
+  "from": "if (goaway_sent_ && id > goaway_last_) {",
+  "to": "if (false) {",
+  "test": "http2_connection_test",
+  "why": "streams above GOAWAY refused",
+  "filter": "graceful shutdown"
+ },
+ {
+  "file": "libraries/net/http2/src/connection.cpp",
+  "from": "return ((prefer_incremental_ >> top) & 1) ? best_inc[top]->id : best_ni[top]->id;",
+  "to": "return best_ni[top]->id;",
+  "test": "http2_connection_test",
+  "why": "RFC 9218 alternation",
+  "filter": "incremental streams take turns"
+ },
+ {
+  "file": "libraries/net/http2/src/connection.cpp",
+  "from": "return fail(ended ? error_code::stream_closed : error_code::protocol_error);",
+  "to": "return fail(ended ? error_code::protocol_error : error_code::protocol_error);",
+  "test": "http2_connection_test",
+  "why": "STREAM_CLOSED after reset",
+  "filter": "errors of every frame type"
+ },
+ {
+  "file": "libraries/net/http2/src/hpack.cpp",
+  "from": "if ((acc & mask) != mask)",
+  "to": "if ((acc & mask) != mask && false)",
+  "test": "http2_hpack_test",
+  "why": "Huffman padding all ones",
+  "filter": "Huffman"
+ },
+ {
+  "file": "libraries/net/http2/src/hpack.cpp",
+  "from": "if (s == 256)",
+  "to": "if (false)",
+  "test": "http2_hpack_test",
+  "why": "EOS in a string",
+  "filter": "Huffman"
+ },
+ {
+  "file": "libraries/net/http2/src/hpack.cpp",
+  "from": "if (v->value > limit_)",
+  "to": "if (false)",
+  "test": "http2_hpack_test",
+  "why": "size update over SETTINGS",
+  "filter": "size update"
+ },
+ {
+  "file": "libraries/net/http2/src/hpack.cpp",
+  "from": "  while (size_ + sz > max_ || count_ == slots_.size())\n    evict_one();",
+  "to": "  while (count_ == slots_.size())\n    evict_one();",
+  "test": "http2_hpack_test",
+  "why": "eviction"
+ },
+ {
+  "file": "libraries/net/http2/src/connection.cpp",
+  "from": "goaway_last_ = goaway_sent_ ? std::min(goaway_last_, last_peer_stream_) : last_peer_stream_;",
+  "to": "goaway_last_ = last_peer_stream_;",
+  "test": "http2_connection_test",
+  "why": "GOAWAY last stream monotonic",
+  "filter": "keeps its last stream"
+ },
+ {
+  "file": "libraries/net/http2/src/connection.cpp",
+  "from": "if (f.name.empty() || !token(f.name) || !valid_value(f.value))",
+  "to": "if (f.name.empty() || !token(f.name))",
+  "test": "http2_connection_test",
+  "why": "outgoing value whitespace",
+  "filter": "what we send is validated"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "from": "if (buffered < cfg_->max_request_buffers)",
+  "to": "if (true)",
+  "test": "http2_adapter_test",
+  "why": "request buffer cap",
+  "filter": "max_request_buffers"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "from": "c->req.size() - c->head_size + ev.data.size() > cfg_->limits.max_body) {",
+  "to": "false) {",
+  "test": "http2_adapter_test",
+  "why": "413",
+  "filter": "limits answer"
+ }
+]

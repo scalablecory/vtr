@@ -1,4 +1,4 @@
-// Partition tables (decision 0050): MBR (with extended partitions) and GPT (UEFI 2.10
+// Partition tables (decision 0051): MBR (with extended partitions) and GPT (UEFI 2.10
 // section 5), parsed from untrusted disk bytes.
 //
 // Sans-I/O parsers over byte spans (parse_mbr, parse_gpt_header, parse_gpt_entry), and

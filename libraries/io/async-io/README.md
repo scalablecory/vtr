@@ -18,11 +18,13 @@ Footprint gate: `async-io_footprint`
   `packet_device` (with `segmenting_packet_device`, one that cuts a TCP frame of several
   segments, its checksum field holding the pseudo-header sum over the whole length, into
   segments of a given size: `try_transmit_segmented`, up to
-  `packet_capabilities::tso_max_frame` bytes), `block_device` (decision 0050:
-  `geometry()`, `read_blocks(lba, count, lease)`, `write_blocks(lba, lease[, fua])`,
-  `flush()`; the geometry and the shared argument checks in `vtr/io/block.hpp`; the
-  durability model, unflushed writes lost, torn or reordered and flushed or FUA ones
-  kept, is in the concept's comment), `event_source`,
+  `packet_capabilities::tso_max_frame` bytes; its contract suite,
+  `vtr/io/testing/segmentation_contract.hpp`, is passed by virtio-net, the Linux
+  `uring::segmenting_tap_device` and the simulator's offload port), `block_device`
+  (decision 0051: `geometry()`, `read_blocks(lba, count, lease)`,
+  `write_blocks(lba, lease[, fua])`, `flush()`; the geometry and the shared argument
+  checks in `vtr/io/block.hpp`; the durability model, unflushed writes lost, torn or
+  reordered and flushed or FUA ones kept, is in the concept's comment), `event_source`,
   `blocking_event_source`. Listeners and
   datagram sockets name their endpoints as `endpoint_type` (decision 0026), so the
   concepts, `datagram_info<E>` and the contract suites hold for any address family:

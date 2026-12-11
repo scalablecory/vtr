@@ -1,5 +1,5 @@
 // Block-device types shared by the block_device concept (concepts.hpp) and its
-// implementations (decision 0050): the geometry a device reports, the write option, and
+// implementations (decision 0051): the geometry a device reports, the write option, and
 // the request checks every implementation makes before anything reaches its device.
 #pragma once
 
@@ -21,7 +21,7 @@ struct block_geometry {
   bool native_fua = false;               // fua costs no separate flush
 };
 
-// How a write ends (decision 0050).
+// How a write ends (decision 0051).
 //  none: durable only after a later flush completes.
 //  fua: durable when this write completes (force unit access). A device without it
 //    writes and then flushes, which also makes earlier completed writes durable.

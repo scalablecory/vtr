@@ -63,14 +63,9 @@ struct stack_config {
   // limited by a token bucket (decision 0022).
   unsigned icmp_errors_per_second = 10;
   unsigned icmp_error_burst = 10;
-  // Neighbor (ARP) cache: how long an entry is reachable, the request interval and how
-  // many requests before giving up (RFC 1122 2.3.2.1: the timeout is configurable).
-  ethernet::neighbor_cache<16>::config neighbors{};
-  // Challenge ACKs (RFC 5961) across all connections: at most this many per window.
-  unsigned challenge_acks_per_window = 10;
-  time::duration challenge_ack_window = time::seconds(1);
-  // Fragments of one datagram must all arrive within this time (decision 0022).
-  time::duration reassembly_timeout = time::seconds(30);
+  // The next four bytes sit in what was padding before `neighbors` (8-byte aligned): the
+  // configuration is no larger for them (P9R-6; netstack_test "the configuration's small
+  // fields sit in padding" checks it on 64-bit targets).
   // SYN cookies (RFC 4987 3.6): a SYN that finds no free connection slot is answered
   // without state instead of evicting the oldest half-open connection; the ACK that
   // returns a valid cookie (within two minutes) takes a slot then. Off: eviction alone
@@ -83,8 +78,16 @@ struct stack_config {
   // Per-core stacks sharing one address (net/steering.hpp): this stack is share
   // `flow_share` of `flow_shares` and takes only ephemeral ports p with
   // p % flow_shares == flow_share, so the replies to what it opens are steered back to it.
-  // One share (the default): every ephemeral port. In the struct's tail padding.
+  // One share (the default): every ephemeral port.
   std::uint8_t flow_share = 0, flow_shares = 1;
+  // Neighbor (ARP) cache: how long an entry is reachable, the request interval and how
+  // many requests before giving up (RFC 1122 2.3.2.1: the timeout is configurable).
+  ethernet::neighbor_cache<16>::config neighbors{};
+  // Challenge ACKs (RFC 5961) across all connections: at most this many per window.
+  unsigned challenge_acks_per_window = 10;
+  time::duration challenge_ack_window = time::seconds(1);
+  // Fragments of one datagram must all arrive within this time (decision 0022).
+  time::duration reassembly_timeout = time::seconds(30);
 };
 
 struct stack_stats {
@@ -186,14 +189,39 @@ struct stack_limits {
   std::size_t routes = 4;       // static routes besides the gateway (DHCP option 121)
   // IPv6 (decision 0043): interface addresses, the link-local one among them; 0: no IPv6
   // (none of its tables or code). Neighbor cache entries, and IPv6 groups the application
-  // may join besides the solicited-node groups of the addresses.
+  // may join at once (join_group6 refuses more); the addresses' solicited-node groups have
+  // entries of their own.
   std::size_t ipv6_addresses = 0;
   std::size_t ipv6_neighbors = 8;
   std::size_t ipv6_groups = 4;
-  // IPv6 packets being reassembled at once (leases from the enable_reassembly pool, as
-  // IPv4's); 0: fragments are dropped (none of the reassembly code).
+  // IPv6 packets being reassembled at once (leases from ipv6_config::reassembly, which
+  // serves IPv4 too); at least 1 with IPv6 (RFC 8200 5: a node MUST reassemble).
   std::size_t ipv6_reassembly = 2;
+  // The default router list, the on-link prefix list (RFC 4861 5.1; more are counted in
+  // `prefixes_ignored`) and the destination cache entries kept: path MTU estimates and
+  // redirects (the oldest is evicted, counted in `destinations_evicted`).
+  std::size_t ipv6_routers = 2;
+  std::size_t ipv6_prefixes = 4;
+  std::size_t ipv6_destinations = 8;
 };
+
+// IPv6's own configuration (decision 0043), given to the constructor of a sized_stack whose
+// limits ask for IPv6, and only to that one.
+struct ipv6_config {
+  // RFC 7217 5's secret_key: keys the stable interface identifiers, so the link-local and
+  // SLAAC addresses are the same after a restart only if this is. Generate it once from the
+  // platform entropy source and keep it (RFC 7217 5: set at installation, not per boot); it
+  // is not the per-boot stack_config::secret. random::key has no default: leaving it out of
+  // a designated initializer does not compile.
+  random::key stable_secret;
+  // Reassembly (RFC 8200 5: a node MUST accept a 1500-octet packet after reassembly): its
+  // leases hold the packets being put together, each at least 1548 bytes (1500 and room
+  // for the headers; checked at construction), and serve IPv4's reassembly too
+  // (stack::enable_reassembly). A reference: an IPv6 stack without one does not compile.
+  buffer_pool& reassembly;
+};
+// The smallest reassembly lease an IPv6 stack takes: 1500 octets reassembled (RFC 8200 5).
+inline constexpr std::uint32_t ipv6_min_reassembly_lease = 1548;
 
 namespace detail {
 inline constexpr std::size_t udp_queue = 8;
@@ -668,6 +696,9 @@ public:
   void set_interface_mtu(std::uint16_t mtu) noexcept;
   [[nodiscard]] std::uint16_t interface_mtu() const noexcept { return caps_.mtu; }
   [[nodiscard]] io::mac_address mac() const noexcept { return cfg_.mac; }
+  // This stack's share of the ephemeral ports (stack_config::flow_share, flow_shares).
+  [[nodiscard]] std::uint8_t flow_share() const noexcept { return cfg_.flow_share; }
+  [[nodiscard]] std::uint8_t flow_shares() const noexcept { return cfg_.flow_shares; }
   // Accept and report membership of a multicast group (IGMPv2, RFC 2236): an unsolicited
   // report now and one repeat, delayed random responses to queries, suppression when
   // another member reports first.
@@ -959,6 +990,12 @@ private:
     void (*v6_tcp_flush)(stack&, conn_slot&) noexcept = nullptr;
     bool (*v6_tcp_icmp_error)(stack&, const ip::icmp6::error_info&) noexcept = nullptr;
     void (*v6_tcp_path_mtu)(stack&, const io::ipv6_address*) noexcept = nullptr;
+    // An address is no longer ours: the connections using it end (RFC 4862 5.5.4).
+    void (*v6_tcp_address_removed)(stack&, const io::ipv6_address&) noexcept = nullptr;
+    // A connection's advice to IPv6 (service_connections): its path may be broken (R1), or
+    // it suspects a black hole (`black_hole`).
+    void (*v6_tcp_path_advice)(stack&, conn_slot&, bool black_hole,
+                               time::instant) noexcept = nullptr;
     void (*v6_fragment)(stack&, const ip::v6::parsed&, const ip::v6::chain&) noexcept = nullptr;
     void (*v6_reasm_expire)(stack&, time::instant) noexcept = nullptr;
   };
@@ -1089,8 +1126,11 @@ private:
   // TCP over IPv6 (stack_tcp6.cpp), reached through the hooks below.
   void on_tcp6(const ip::v6::parsed& pk, std::span<const std::byte> seg) noexcept;
   void flush_conn6(conn_slot& c) noexcept;
+  // The connection on a four-tuple; a finished one (still held by its handle or the accept
+  // backlog) only if `finished_too`, as find_conn.
   conn_slot* find_conn6(const io::ipv6_address& local, std::uint16_t lport,
-                        const io::ipv6_address& remote, std::uint16_t rport) noexcept;
+                        const io::ipv6_address& remote, std::uint16_t rport,
+                        bool finished_too = false) noexcept;
   void send_reset6(const ip::v6::parsed& pk, const tcp::segment& s) noexcept;
   tcp::config tcp_config_for6(const io::ipv6_address& peer) noexcept;
   // RFC 6528's F over the IPv6 four-tuple: the ISN offset in the low half, the timestamp
@@ -1116,6 +1156,9 @@ private:
   static void hook_v6_tcp_flush(stack& s, conn_slot& c) noexcept;
   static bool hook_v6_tcp_icmp_error(stack& s, const ip::icmp6::error_info& e) noexcept;
   static void hook_v6_tcp_path_mtu(stack& s, const io::ipv6_address* dst) noexcept;
+  static void hook_v6_tcp_address_removed(stack& s, const io::ipv6_address& a) noexcept;
+  static void hook_v6_tcp_path_advice(stack& s, conn_slot& c, bool black_hole,
+                                      time::instant now) noexcept;
   // ICMPv6 errors received (RFC 4443 2.4 (d), 3): Packet Too Big into the path MTU cache,
   // the rest to the transport whose packet they quote.
   void on_icmp6_error(const ip::icmp6::error_info& e) noexcept;
@@ -1180,6 +1223,9 @@ private:
   // RFC 6056 algorithm 3: a keyed hash of the destination picks where the search starts, a
   // counter moves it on. `to` is any() for UDP binds without a peer.
   std::uint16_t ephemeral_port(io::ipv4_endpoint to) noexcept;
+  // An ephemeral port of another stack's share (flow_shares > 1): a socket there may hold
+  // it, so a datagram for it that reached this stack draws no port unreachable.
+  [[nodiscard]] bool other_share(std::uint16_t port) const noexcept;
   void service_timers(time::instant now) noexcept;
   void service_connections(time::instant now) noexcept; // due TCP timers
   void recompute_deadline() noexcept;                   // exact, by scanning every timer source
@@ -1241,18 +1287,29 @@ private:
   void on_ns(const ip::v6::header& h, std::span<const std::byte> msg) noexcept;
   void on_na(const ip::v6::header& h, std::span<const std::byte> msg) noexcept;
   void on_ra(const ip::v6::header& h, std::span<const std::byte> msg) noexcept;
+  // One of an advertisement's prefixes (RFC 4861 6.3.4, RFC 4862 5.5.3).
+  void v6_on_prefix(const ip::icmp6::nd::prefix_info& pi, time::instant now,
+                    bool multicast_ra) noexcept;
   void on_redirect(const ip::v6::header& h, std::span<const std::byte> msg) noexcept;
   void on_mld_query(const ip::v6::header& h, std::span<const std::byte> msg) noexcept;
+  void on_mld_v1_report(const ip::v6::header& h, std::span<const std::byte> msg) noexcept;
   void v6_service(time::instant now) noexcept;
   time::instant v6_deadline() noexcept;
   bool v6_accepts(const io::ipv6_address& dst, bool for_nd) noexcept;
   v6::address_slot* v6_find_address(const io::ipv6_address& a) noexcept;
-  // Adds an address in the tentative state and starts DAD; false when the table is full.
+  // Adds an address in the tentative state and starts DAD; false when the table is full,
+  // or its solicited-node group finds no entry.
   bool v6_add_address(const io::ipv6_address& a, std::uint8_t prefix_length, bool autoconf,
                       time::instant preferred_until, time::instant valid_until,
                       bool delay_first) noexcept;
+  // The same for the address of `prefix` (/64) with the RFC 7217 identifier of `counter`.
+  bool v6_add_stable(const io::ipv6_address& prefix, std::uint8_t counter, bool autoconf,
+                     time::instant preferred_until, time::instant valid_until,
+                     bool delay_first) noexcept;
+  // DAD found `a` in use (RFC 4862 5.4.5): a duplicate, or the next identifier (RFC 7217 6).
+  void v6_dad_failed(v6::address_slot& a) noexcept;
   void v6_remove_address(v6::address_slot& a) noexcept;
-  io::ipv6_address v6_interface_id(const io::ipv6_address& prefix, std::uint8_t counter) noexcept;
+  io::ipv6_address v6_interface_id(const io::ipv6_address& prefix, std::uint8_t& counter) noexcept;
   // A lease positioned at the IPv6 payload (Ethernet and IPv6 headers before it).
   vtr::lease begin_ipv6(std::size_t payload) noexcept;
   void finish_ipv6(vtr::lease& f, std::uint8_t next_header, const io::ipv6_address& src,
@@ -1284,11 +1341,22 @@ private:
   void v6_flush_pending(const io::ipv6_address& ip, const io::mac_address* mac) noexcept;
   v6::neighbor* v6_neighbor(const io::ipv6_address& ip) noexcept;
   v6::neighbor& v6_new_neighbor(const io::ipv6_address& ip, time::instant now) noexcept;
+  // A new entry for `hop`, incomplete (RFC 4861 7.2.2); the caller sends the solicitation.
+  void v6_start_resolution(const io::ipv6_address& hop, time::instant now) noexcept;
   // The first hop for `dst`: itself on the link, a router, or any() for none.
   io::ipv6_address v6_next_hop(const io::ipv6_address& dst) noexcept;
   void v6_router_failed(const io::ipv6_address& ip) noexcept; // round robin moves past it
-  // `report_at`: when the first unsolicited report goes (max: now).
-  void v6_join(const io::ipv6_address& g, time::instant report_at = time::instant::max()) noexcept;
+  // `ip` is no longer a next hop: out of the router list if `router`, and redirects to it
+  // forgotten.
+  void v6_next_hop_gone(const io::ipv6_address& ip, bool router) noexcept;
+  // An upper layer's word on the next hop to `dst`: reachable (forward progress), or
+  // suspect (repeated timeouts: probed now).
+  void v6_reachability_hint(const io::ipv6_address& dst, bool reachable,
+                            time::instant now) noexcept;
+  // `report_at`: when the first unsolicited report goes (max: now). The group's entry, or
+  // null when none is free (or its count is full).
+  v6::group* v6_join(const io::ipv6_address& g,
+                     time::instant report_at = time::instant::max()) noexcept;
   void v6_leave(const io::ipv6_address& g) noexcept;
   void v6_send_reports(time::instant now) noexcept;
   void v6_report(std::span<const io::ipv6_address> groups, std::uint8_t record_type) noexcept;
@@ -1300,7 +1368,9 @@ private:
 
   stack_config cfg_;
   const protocol_hooks* hooks_;
-  random::key isn_key_, port_key_, index_key_;
+  // Subkeys of cfg_.secret, one per purpose; the ISN key's hash also gives the timestamp
+  // offset (its other half), and SYN cookies have their own (review P9R-17).
+  random::key isn_key_, port_key_, index_key_, cookie_key_;
   time::clock_ref clock_;
   buffer_pool* pool_;
   buffer_pool* tso_pool_ = nullptr; // large frames for segmentation offload
@@ -1376,8 +1446,9 @@ struct stack::storage {
   std::array<ip::route, L.routes> routes{};
   [[no_unique_address]] std::conditional_t<
       (L.ipv6_addresses > 0),
-      v6::storage<L.ipv6_addresses, L.ipv6_neighbors, L.ipv6_groups, L.connections, L.udp_sockets,
-                  L.ipv6_reassembly>,
+      v6::storage<v6::sizes{L.ipv6_addresses, L.ipv6_neighbors, L.ipv6_groups, L.connections,
+                            L.udp_sockets, L.ipv6_reassembly, L.ipv6_routers, L.ipv6_prefixes,
+                            L.ipv6_destinations}>,
       v6::no_storage> v6{};
   tables view() noexcept {
     return {conns,   conn_index, timer_heap, due,    listeners, udps,
@@ -1408,6 +1479,10 @@ const stack::protocol_hooks& stack::hooks_for() noexcept {
     }
     if constexpr (L.ipv6_addresses > 0) {
       static_assert(L.ipv6_neighbors > 0 && L.ipv6_addresses <= 16 && L.ipv6_groups <= 64);
+      static_assert(L.ipv6_routers > 0 && L.ipv6_routers <= 255 && L.ipv6_prefixes > 0 &&
+                    L.ipv6_destinations > 0);
+      // RFC 8200 5: an IPv6 node MUST reassemble (1500 octets at least; ipv6_config).
+      static_assert(L.ipv6_reassembly > 0, "an IPv6 stack reassembles (RFC 8200 5)");
       p.v6_tables = &hook_v6_tables<L>;
       p.v6_input = &hook_v6_input;
       p.v6_service = &hook_v6_service;
@@ -1418,6 +1493,8 @@ const stack::protocol_hooks& stack::hooks_for() noexcept {
         p.v6_tcp_flush = &hook_v6_tcp_flush;
         p.v6_tcp_icmp_error = &hook_v6_tcp_icmp_error;
         p.v6_tcp_path_mtu = &hook_v6_tcp_path_mtu;
+        p.v6_tcp_address_removed = &hook_v6_tcp_address_removed;
+        p.v6_tcp_path_advice = &hook_v6_tcp_path_advice;
       }
       if constexpr (L.ipv6_reassembly > 0) {
         p.v6_fragment = &hook_v6_fragment;
@@ -1437,8 +1514,20 @@ public:
   // `tcp_memory` must hold tcp_memory_needed(cfg) bytes.
   sized_stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_pool,
               std::span<std::byte> tcp_memory) noexcept
+    requires(L.ipv6_addresses == 0)
       : stack::storage<L>{},
         stack(cfg, clock, tx_pool, tcp_memory, this->view(), stack::hooks_for<L>()) {}
+  // A stack with IPv6 takes its IPv6 configuration too (the stable secret and the
+  // reassembly pool have no default).
+  sized_stack(const stack_config& cfg, const ipv6_config& v6cfg, time::clock_ref clock,
+              buffer_pool& tx_pool, std::span<std::byte> tcp_memory) noexcept
+    requires(L.ipv6_addresses > 0)
+      : stack::storage<L>{},
+        stack(cfg, clock, tx_pool, tcp_memory, this->view(), stack::hooks_for<L>()) {
+    VTR_ASSERT(v6cfg.reassembly.buffer_size() >= ipv6_min_reassembly_lease);
+    this->v6.s.iid_key = v6cfg.stable_secret;
+    enable_reassembly(v6cfg.reassembly);
+  }
   static constexpr std::size_t tcp_memory_needed(std::uint32_t rx = default_tcp_buffer,
                                                  std::uint32_t tx = default_tcp_buffer) noexcept {
     return stack::tcp_memory_needed(L.connections, rx, tx);

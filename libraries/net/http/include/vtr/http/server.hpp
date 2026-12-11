@@ -297,6 +297,9 @@ public:
   [[nodiscard]] std::size_t body_size() const noexcept {
     return forwarded_ ? forwarded_.size() : buf_->size();
   }
+  // For another protocol's connection (HTTP/2): the forwarded body, taken out to be sent
+  // after the handler returns (empty when the body was written into the buffer).
+  retained take_forwarded() noexcept { return std::move(forwarded_); }
 
 private:
   template <io::byte_stream, io::timer_service, class, class>

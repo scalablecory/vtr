@@ -7,7 +7,8 @@ Asynchronous synchronization for one core: `event`, `semaphore`, `mutex` (may be
 
 Across cores (decision 0029), in `vtr/sync/rings.hpp`, which only multicore compositions
 include: `spsc_ring<T, N>` and `mpsc_ring<T, N>` (bounded, `try_push` failing when full,
-batched `drain`; values moved through, a lease included) and `wake_flag` (the consumer
+batched `drain`; values moved through, a lease included; `mpsc_ring::try_push_with`
+writes a value in its cell, so a large one is not built and then copied) and `wake_flag` (the consumer
 says it is about to sleep, a producer that sees it rings the consumer's doorbell: no lost
 wakeup, one doorbell per sleep). The header states each linearization point, memory
 ordering and progress guarantee; the atomics are a policy so the model checker can run

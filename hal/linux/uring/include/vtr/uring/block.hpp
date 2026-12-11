@@ -1,4 +1,4 @@
-// A file or a block device as an io::block_device over the ring (decision 0050): the
+// A file or a block device as an io::block_device over the ring (decision 0051): the
 // Linux implementation of the block contract.
 //
 // Reads and writes are IORING_OP_READ / IORING_OP_WRITE at the block's byte offset; a FUA

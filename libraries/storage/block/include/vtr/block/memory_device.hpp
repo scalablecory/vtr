@@ -1,4 +1,4 @@
-// The simulated block device (decision 0050): RAM over caller storage, with a modelled
+// The simulated block device (decision 0051): RAM over caller storage, with a modelled
 // volatile write cache and fault injection, satisfying io::block_device and
 // io::event_source. Completions are delivered by poll(), never from the starting call.
 //
@@ -12,7 +12,7 @@
 //          or the record table (MaxPending) has no room for a write, the device writes
 //          every unflushed write back to the media first, as a cache may at any time.
 //
-// Durability model (the contract's, decision 0050): a flush writes every unflushed write
+// Durability model (the contract's, decision 0051): a flush writes every unflushed write
 // back; a FUA write first does that, then writes through (the device has no native FUA).
 // At a power cut (power_cut(), or the n-th write after cut_power_after_writes(n)) each
 // unflushed write, in flight or completed, is independently kept, lost or torn (a random

@@ -4,9 +4,20 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
-- virtio-blk (decision 0050): `blk_device`, an `io::block_device` passing the block
+- virtio-blk (decision 0051): `blk_device`, an `io::block_device` passing the block
   contract over the test device model (`virtio_blk_test`); `wide_config_transport` and
   `pci_transport::config32`; the virtio-blk PCI device IDs.
+- Review fixes (2026-12-11, `plan/reviews/2026-12-11-p9-devices.md`):
+  `net_config::max_pairs` caps the pairs the device enables at the cores that start them
+  (P9D-1: a device with more pairs than cores lost the flows it put on the unstarted
+  ones); a `max_virtqueue_pairs` outside 1 to 0x7fff is read before FEATURES_OK and not
+  taken, the device driven as one pair without MQ (P9D-2: 0x8000 wrapped the control
+  queue onto queue 0); a mergeable packet whose first used entry is refused drops every
+  entry returned with it, counted in `net_stats::rx_discarded` (P9D-6: its parts were
+  read as packets). The hostile-device fuzz target drives two pairs too, forged pair
+  counts, `try_transmit_segmented`, per-pair start and DEVICE_NEEDS_RESET (P9D-9).
+  Known hazards, new (README): a stale duplicate used entry is taken as a fresh one;
+  a mergeable packet whose first entry is refused and whose parts come later.
 - Segmentation offload (`VIRTIO_NET_F_HOST_TSO4` and `HOST_TSO6` together, with CSUM;
   `net_config::segmentation_offload`, on by default): `try_transmit_segmented` (an
   `io::segmenting_packet_device`), `capabilities().tso_max_frame`,

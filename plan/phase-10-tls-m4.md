@@ -15,21 +15,36 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
   - [x] AES-128/256-GCM: bitsliced software AES and table-free GHASH; AES-NI with
         PCLMULQDQ and ARMv8 AES with PMULL selected from `crypto::cpu_features`
         filled by the HAL (FIPS 197, SP 800-38D vectors, Wycheproof).
-  - [ ] Constant-time multiprecision core (64- and 32-bit limbs), X25519 (RFC 7748),
+  - [x] Constant-time multiprecision core (64- and 32-bit limbs), X25519 (RFC 7748),
         P-256 and P-384 ECDH and ECDSA with hedged RFC 6979 nonces, Ed25519 (RFC 8032),
         RSA PKCS#1 v1.5 and PSS verification (Wycheproof for each).
-  - [ ] HMAC-DRBG (SP 800-90A) seeded from the platform entropy source.
+  - [x] HMAC-DRBG (SP 800-90A) seeded from the platform entropy source.
 - [ ] An entropy source on each native target. x86-64 (RDSEED/RDRAND) and AArch64
       (RNDR) exist; the constrained profiles have no TRNG under QEMU (the AN505 has none;
       Hazard3 has no Zkr): the RP2350 TRNG driver goes with its register model in 13b.
-- [ ] X.509 parsing and path validation: a DER reader, certificates (RFC 5280 profile),
+- [x] X.509 parsing and path validation: a DER reader, certificates (RFC 5280 profile),
       chain building to trust anchors, validity, basicConstraints, keyUsage and
       extendedKeyUsage, name constraints, host-name matching (RFC 6125/9525),
       signature verification through the provider. Fuzz targets with seed corpora.
 - [ ] TLS 1.3 state machines, record layer, ALPN and resumption behind a crypto-provider
       interface: client and server, HelloRetryRequest, SNI, PSK tickets, KeyUpdate,
       close_notify (RFC 8448 traces as vectors); not 0-RTT or client certificates
-      (decision 0045).
+      (decision 0045). Broken down (Claude, under the delegation, 2026-12-11; decision 0047):
+  - [x] `tls` skeleton; key schedule over `crypto::hash` (RFC 8446 7.1 to 7.3, 4.6.1,
+        KeyUpdate's secret), checked against all five RFC 8448 traces and SHA-384
+        vectors from hashlib (`tls_key_schedule_test`; 2026-12-11).
+  - [x] Record layer: framing, inner plaintext and padding, nonces, sequence and AEAD
+        limits, change_cipher_spec compatibility, early-data skipping, every alert of
+        5.1/5.2; RFC 8448's 27 protected records opened and resealed
+        (`tls_record_test`, `tls_record_fuzz`; 2026-12-11).
+  - [x] Handshake message codec and reassembly: the messages and extensions in scope,
+        the 4.2 rules, every length at 0, 1, max, max + 1; RFC 8448's messages round
+        trip (`tls_handshake_test`, `tls_handshake_fuzz`; 2026-12-11).
+  - [ ] Client and server state machines over a static provider (decision 0045):
+        negotiation, HelloRetryRequest, SNI, ALPN, PSK tickets (sealed, rotated),
+        KeyUpdate exchange (sent when `key_update_due()`), close_notify, alerts; waits
+        for key exchange, signatures, the DRBG and x509.
+  - [ ] Adversarial review of `tls` (fresh session).
 - [ ] Interoperability testing, fuzzing and an independent security review before any
       production claim.
 - [ ] Write options through TLS (phase 7 contract): `flush` seals buffered plaintext
@@ -38,6 +53,28 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
       and the TCP FIN where possible.
 - [ ] HTTPS integration; verification that a plaintext-only build contains no TLS code or
       per-connection state.
+
+- [ ] Carried from phase 9's review (Claude, under the delegation, 2026-12-11; ids in
+      `plan/reviews/2026-12-11-p9-*.md`):
+  - [ ] IPv6 flow labels (RFC 6437, RFC 8200 3's SHOULD) and an ICMPv6 echo request API
+        (RFC 4443 4.1's SHOULD): `rfc8200.md` row 3 and `rfc4443.md` row 28 are `not
+        offered`; the owner's "no RFC deviations" asks for both (P9V6-19).
+  - [ ] Resolver TCP fallback (RFC 7766) for truncated answers: `rfc1035.md` row 22 is
+        partial (P9A-17).
+  - [ ] The dhcp "TCP on a link under 576" hazard: TCP now bounds a peer's default MSS by
+        `config::mss` (P9A-7); `set_interface_mtu` must also lower `config::mss` from a
+        DHCP-given MTU before the hazard leaves the dhcp README and CHANGELOG.
+  - [ ] `sync_rings_test` timed out at 600 s on every preset at load 30 to 60 (it passed
+        in 524 s at load 17): rerun on a quiet machine, and size the model test so it
+        has margin (P9D-13's change is not the cause: the base version also timed out).
+  - [ ] Benchmark numbers for the phase 9 paths (steering, segmentation, SYN cookies, TCP
+        bursts and SACK/RACK repair, `try_push_with`), on a quiet machine (P9R-14,
+        P9D-13).
+  - [ ] Hazards recorded, no fix possible in the design: two IPv6 reassembly slots an
+        off-path sender can keep busy (P9V6-16). Surviving mutations shown unobservable
+        through the API: TCP SYN to a joined multicast group (review M1), dns
+        "cancelable send" on the native stack (P9A-16). P9R-10's spin cannot be mutated
+        (the mutant hangs). `segmenting_tap_device` is in no composition yet (P9R-3).
 
 Decision to close: crypto provider contracts (decision 0045, proposed).
 

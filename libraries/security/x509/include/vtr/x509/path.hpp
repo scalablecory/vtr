@@ -1,0 +1,131 @@
+// Certification path validation (RFC 5280 section 6.1, the subset this profile needs):
+// from the peer's leaf through its intermediates (in any order, extras allowed) to a
+// trust anchor in a caller's store, at a caller's time. No clock, no allocation.
+//
+// Building is a depth-first search: at each certificate, candidate issuers are those whose
+// subject equals its issuer byte for byte, anchors before intermediates, and among each,
+// those whose subjectKeyIdentifier agrees with its authorityKeyIdentifier first. A
+// candidate that fails a check is skipped and the search backtracks, so an expired
+// cross-sign or a wrong intermediate does not hide a good path. The search is bounded by
+// `max_intermediates` (depth) and `max_signature_checks` (work); every recursion step
+// costs a signature check, so the work is at most max_signature_checks times the
+// candidates scanned.
+//
+// Checks, for each certificate used as an issuer (intermediates and the anchor; a v1
+// anchor has no extensions to check): validity at `now`; basicConstraints present,
+// critical and cA; keyUsage, if present, with keyCertSign; extKeyUsage, if present, with
+// the purpose or anyExtendedKeyUsage; a subjectKeyIdentifier; pathLenConstraint against
+// the non-self-issued intermediates below it; its nameConstraints against every
+// certificate below it (self-issued intermediates excepted, RFC 5280 6.1.3 b); the
+// signature of the certificate below it, through the verifier. For the leaf: validity;
+// keyUsage, if present, with `leaf_key_usage` (digitalSignature); extKeyUsage, if
+// present, with the purpose (anyExtendedKeyUsage alone is refused); a supported key; the
+// reference identity. Every certificate from the peer that is not self-issued carries an
+// authorityKeyIdentifier (with a keyIdentifier); the anchor is trusted as configured.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vtr/x509/certificate.hpp>
+#include <vtr/x509/hostname.hpp>
+
+namespace vtr::x509 {
+
+enum class key_purpose : std::uint8_t { server_auth, client_auth };
+
+struct verify_options {
+  key_purpose purpose = key_purpose::server_auth;
+  // keyUsage bits the leaf must have when it has the extension. TLS 1.3 signs with the
+  // leaf's key (RFC 8446 4.4.2.2), hence digitalSignature; 0 checks nothing.
+  std::uint16_t leaf_key_usage = key_usage::digital_signature;
+  // Intermediates in a path, not counting the leaf, the anchor or self-issued
+  // intermediates (a key rollover is one logical CA). The path never holds a peer
+  // certificate twice, so it is at most the peer's certificate count deep either way.
+  std::size_t max_intermediates = 6;
+  // Signature verifications one call may make, over every path it tries.
+  std::size_t max_signature_checks = 32;
+  parse_limits limits;
+};
+
+template <std::size_t N>
+struct verified_path {
+  std::size_t length = 0;                   // certificates from the peer in the path
+  std::array<std::uint8_t, N> peer_index{}; // the path, leaf (index 0) first
+  std::size_t anchor = 0;                   // index of the anchor in the store
+};
+
+namespace detail {
+
+using verify_fn = bool (*)(void* ctx, signature_algorithm, const public_key_view&, bytes, bytes);
+
+struct search_input {
+  std::span<const certificate> peer; // [0] is the leaf
+  std::span<const bool> usable;      // peer certificates that parsed
+  std::span<const certificate> anchors;
+  der::seconds now;
+  const reference_identity* identity;
+  const verify_options* options;
+  verify_fn verify;
+  void* ctx;
+};
+
+// Checks the leaf and searches for a path; writes it to `path` (size >= peer.size()).
+result<void> verify(const search_input& in, std::span<std::uint8_t> path, std::size_t& length,
+                    std::size_t& anchor);
+
+} // namespace detail
+
+// Checks one certificate's names against a CA's nameConstraints (RFC 5280 4.2.1.10):
+// dNSName and iPAddress subjectAltNames, and directoryName (the subject and directoryName
+// subjectAltNames) by RDN prefix. A constraint of another type is unsupported_name_constraint
+// when the certificate has a subjectAltName of that type, and otherwise has nothing to
+// constrain. The subject's common name is not a DNS name here.
+result<void> check_name_constraints(const certificate& ca, const certificate& subject);
+
+// Validates `peer_chain` (DER certificates, the leaf first, as TLS sends them) against
+// `anchors` (parsed with parse_trust_anchor) at `now` (seconds since the Unix epoch, UTC)
+// for `identity`. Up to MaxPeerCerts certificates (more is too_many_certificates). The leaf
+// must parse; an intermediate that does not is left out of the search (it cannot be in a
+// path). The result names the path found, or the error of the deepest attempt
+// (unknown_issuer when no issuer was found at all).
+template <std::size_t MaxPeerCerts = 8, signature_verifier V>
+result<verified_path<MaxPeerCerts>>
+verify_chain(std::span<const bytes> peer_chain, std::span<const certificate> anchors,
+             der::seconds now, const reference_identity& identity, V& verifier,
+             const verify_options& options = {}) {
+  static_assert(MaxPeerCerts >= 1 && MaxPeerCerts <= 255);
+  if (peer_chain.empty())
+    return std::unexpected(error::truncated);
+  if (peer_chain.size() > MaxPeerCerts)
+    return std::unexpected(error::too_many_certificates);
+  std::array<certificate, MaxPeerCerts> certs;
+  std::array<bool, MaxPeerCerts> usable{};
+  for (std::size_t i = 0; i < peer_chain.size(); ++i) {
+    auto c = parse(peer_chain[i], options.limits);
+    if (!c) {
+      if (i == 0)
+        return std::unexpected(c.error());
+      continue;
+    }
+    certs[i] = *c;
+    usable[i] = true;
+  }
+  verified_path<MaxPeerCerts> out;
+  const detail::search_input in{std::span<const certificate>(certs).first(peer_chain.size()),
+                                std::span<const bool>(usable).first(peer_chain.size()),
+                                anchors,
+                                now,
+                                &identity,
+                                &options,
+                                [](void* ctx, signature_algorithm a, const public_key_view& k,
+                                   bytes m,
+                                   bytes s) { return static_cast<V*>(ctx)->verify(a, k, m, s); },
+                                &verifier};
+  if (auto r = detail::verify(in, out.peer_index, out.length, out.anchor); !r)
+    return std::unexpected(r.error());
+  return out;
+}
+
+} // namespace vtr::x509

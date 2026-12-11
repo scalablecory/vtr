@@ -1,0 +1,38 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-x509 VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+
+# No crypto dependency: signatures are checked through a caller's verifier (decision 0045).
+vtr_library(NAME x509 KIND portable DEPS core SOURCES src/der.cpp src/certificate.cpp
+  src/hostname.cpp src/path.cpp)
+
+# The tests verify real signatures with OpenSSL's libcrypto (decision 0045: OpenSSL in
+# tests only). tests/openssl_verifier.hpp declares the few OpenSSL 3 functions it calls
+# itself, so only the library is needed (the development machine has no OpenSSL headers):
+# FindOpenSSL's, else libcrypto.so.3. Without it the cases that need it are skips.
+if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+  find_package(OpenSSL 3 QUIET COMPONENTS Crypto)
+  if(OpenSSL_FOUND)
+    set(VTR_X509_LIBCRYPTO OpenSSL::Crypto)
+  else()
+    find_library(VTR_X509_LIBCRYPTO NAMES libcrypto.so.3 crypto)
+  endif()
+endif()
+foreach(t der certificate hostname path limbo)
+  vtr_test(NAME x509_${t}_test SOURCES tests/${t}_test.cpp DEPS x509)
+  if(TARGET x509_${t}_test)
+    target_compile_definitions(x509_${t}_test PRIVATE
+      VTR_X509_CERTS="${CMAKE_CURRENT_SOURCE_DIR}/tests/certs"
+      VTR_X509_LIMBO="${CMAKE_CURRENT_SOURCE_DIR}/tests/limbo")
+    if(VTR_X509_LIBCRYPTO)
+      target_link_libraries(x509_${t}_test PRIVATE ${VTR_X509_LIBCRYPTO})
+      target_compile_definitions(x509_${t}_test PRIVATE VTR_X509_HAVE_OPENSSL=1)
+    endif()
+  endif()
+endforeach()
+vtr_fuzz(NAME x509_parse_fuzz SOURCES fuzz/parse_fuzz.cpp DEPS x509
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/parse)
+vtr_fuzz(NAME x509_path_fuzz SOURCES fuzz/path_fuzz.cpp DEPS x509
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/path)
+vtr_benchmark(NAME x509_bench SOURCES benchmarks/x509_bench.cpp DEPS x509)
+vtr_example(NAME x509_example SOURCES examples/validate.cpp DEPS x509 RUN FOOTPRINT x509)

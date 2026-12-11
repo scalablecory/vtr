@@ -1,5 +1,5 @@
 // virtio-blk driver (VIRTIO 1.2 section 5.2): the no-OS implementation of io::block_device
-// (decision 0050), generic over a transport and a DMA domain. One request queue.
+// (decision 0051), generic over a transport and a DMA domain. One request queue.
 //
 // A request is three descriptors from a fixed triple (header, data, status; a flush is
 // header and status): the 16-byte header and the status byte live in a per-triple record

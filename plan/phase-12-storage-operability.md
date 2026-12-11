@@ -3,7 +3,7 @@
 Storage is developed against QEMU's emulated devices.
 
 - [ ] `block`, virtio-blk, `nvme` (QEMU's emulated controller), `partition`, `fat`, `exfat`.
-      Decision 0050 (proposed) sets the model: `io::block_device`, durability by flush
+      Decision 0051 (proposed) sets the model: `io::block_device`, durability by flush
       and FUA, the `storage` area.
   - [x] `io::block_device` and its contract suite (`io/testing/block_contract.hpp`);
         `block`: `memory_device` and `slice`, passing the contract.

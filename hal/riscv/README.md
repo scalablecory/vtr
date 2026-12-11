@@ -88,7 +88,11 @@ clears, starts from a threshold left at 1, and fires an enabled source that is n
 routed. QEMU accepts a completion for a disabled source, which a conforming PLIC
 ignores, so the order "complete, then disable" for that stray source is not checked by
 a run (review RV-2). The handler drains every claim before it returns; stopping after
-one would cost a second trap and is not visible either.
+one would cost a second trap and is not visible either. The drain is bounded (review
+P9R-15): at most 1023 claims, one per source the PLIC can have, after which a claim
+register that still returns a source (stuck, or a device model gone wrong) is a panic,
+not a handler that never returns (`detail::claim_all`; test "riscv plic: claims are taken
+until 0, at most one per source; a stuck register is refused").
 
 ## RP2350 differences (for phase 15)
 

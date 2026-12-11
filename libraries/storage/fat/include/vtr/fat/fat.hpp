@@ -1,5 +1,5 @@
 // FAT12, FAT16 and FAT32 file systems with long file names (Microsoft FAT specification,
-// 2005-08-30), read and write, over any io::block_device (decision 0050).
+// 2005-08-30), read and write, over any io::block_device (decision 0051).
 //
 // A volume<D, CacheSectors> mounts a block device (a whole disk or a partition through
 // block::slice), keeps a fixed sector cache in caller memory, and offers path-based

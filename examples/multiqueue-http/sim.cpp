@@ -190,7 +190,7 @@ outcome run(std::uint64_t seed, int connections, sim::link_config link = {},
     ex.spawn(net::steered_receive_loop(*c.st, c.queue, c.rx, fs, i,
                                        mq_http::to_inbox<core_list>{&list}, c.state.steering,
                                        stop.token()));
-    ex.spawn(mq_http::inbox_loop(*c.st, c.rx, c.state, stop.token()));
+    ex.spawn(mq_http::inbox_loop(*c.st, ex, c.rx, c.state, stop.token()));
     ex.spawn(http::serve(*c.listener, ex, ex, c.conn_pool, c.resp_pool, *c.page, c.hcfg,
                          c.http_stats, http_connections, stop.token()));
     ex.spawn(mq_http::report_in(*c.st, ex, c.misc, {addr(1), mq_http::report_port}, i,
@@ -310,4 +310,87 @@ TEST_CASE("mq-http sim: the same over a lossy, reordering link") {
     CHECK_EQ(control.forwarded, 0u);
     CHECK_EQ(o.resets, control.resets);
   }
+}
+
+namespace {
+struct fixed_clock {
+  time::instant now() const noexcept { return time::instant{1'000'000'000}; }
+};
+std::vector<std::byte> frame_of(std::size_t n) {
+  std::vector<std::byte> f(n);
+  for (std::size_t i = 0; i < n; ++i)
+    f[i] = std::byte(static_cast<unsigned char>(i));
+  return f;
+}
+} // namespace
+
+// Review P9D-8: a frame longer than an inbox cell (a host MTU above 1500 delivers up to
+// 2036 bytes through 2 KiB mergeable buffers) is dropped and counted, never copied past
+// the cell.
+TEST_CASE("mq-http sim: a frame longer than an inbox cell is counted, not handed on") {
+  auto st = std::make_unique<core_state>();
+  core_list list;
+  list.p.push_back(st.get());
+  const mq_http::to_inbox<core_list> forward{&list};
+  forward(0, frame_of(mq_http::max_frame + 1), true);
+  CHECK(st->inbox.empty());
+  CHECK_EQ(st->inbox_full.load(), 1u);
+  // The longest that fits goes in whole.
+  const auto f = frame_of(mq_http::max_frame);
+  forward(0, f, true);
+  std::size_t got = 0;
+  st->inbox.drain([&](mq_http::handed_frame&& h) noexcept {
+    got = h.length;
+    CHECK(h.l4_checksum_ok);
+    CHECK(std::memcmp(h.bytes, f.data(), f.size()) == 0);
+  });
+  CHECK_EQ(got, mq_http::max_frame);
+  CHECK_EQ(st->inbox_full.load(), 1u);
+}
+
+namespace {
+// Other cores that keep the inbox full: each frame the owner takes, another arrives (one
+// thread stands in for them by pushing from input()).
+struct flooded_stack {
+  core_state* c = nullptr;
+  unsigned taken = 0, limit = 2000;
+  void input(lease, bool) noexcept {
+    if (++taken < limit)
+      (void)c->inbox.try_push_with([](mq_http::handed_frame& f) noexcept { f.length = 60; });
+  }
+};
+task<void> witness(const flooded_stack& s, unsigned* seen_at) {
+  *seen_at = s.taken;
+  co_return;
+}
+} // namespace
+
+// Review P9R-7: the inbox loop yields after each batch, so a core whose inbox other cores
+// keep full still runs its own receive loop, server and timers.
+TEST_CASE("mq-http sim: an inbox kept full does not starve the core's other tasks") {
+  fixed_clock clock;
+  exec::fixed_executor<8> ex{time::clock_ref(clock)};
+  auto c = std::make_unique<core_state>();
+  c->bell.ex = &ex;
+  fixed_buffer_pool<2048, 4> rx;
+  flooded_stack st{c.get()};
+  REQUIRE(c->inbox.try_push_with([](mq_http::handed_frame& f) noexcept { f.length = 60; }));
+  io::cancel_source stop;
+  unsigned seen_at = 0;
+  ex.spawn(mq_http::inbox_loop(st, ex, rx, *c, stop.token()));
+  ex.spawn(witness(st, &seen_at));
+  for (int i = 0; i < 1000 && ex.stats().live_tasks > 1; ++i)
+    ex.run_ready(4);
+  CHECK(seen_at > 0u);
+  CHECK(seen_at <= mq_http::inbox_batch); // it ran after the first batch, not the flood
+  // Drain the flood, then stop the loop (it sleeps on the bell once the inbox is empty).
+  for (int i = 0; i < 1000 && st.taken < st.limit; ++i)
+    ex.run_ready(4);
+  CHECK_EQ(st.taken, st.limit);
+  CHECK_EQ(c->handed_in, st.limit);
+  stop.request_cancel();
+  c->bell.ring();
+  for (int i = 0; i < 100 && ex.stats().live_tasks != 0; ++i)
+    ex.run_ready(4);
+  CHECK_EQ(ex.stats().live_tasks, 0u);
 }

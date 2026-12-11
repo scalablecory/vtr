@@ -23,11 +23,18 @@ struct address_slot {
   io::ipv6_address address{};
   std::uint8_t prefix_length = 64;
   address_state state = address_state::unused;
-  bool autoconfigured = false;                 // from a router advertisement's prefix (SLAAC)
-  std::uint8_t dad_left = 0;                   // neighbor solicitations still to send
-  time::instant dad_at = time::instant::max(); // the next DAD step
+  bool autoconfigured = false; // from a router advertisement's prefix (SLAAC)
+  std::uint8_t dad_left = 0;   // neighbor solicitations still to send
+  // From an RFC 7217 identifier (the link-local address and SLAAC's): its DAD_Counter, the
+  // retries after a duplicate (RFC 7217 6).
+  bool stable = false;
+  std::uint8_t dad_counter = 0;
+  time::instant dad_at = time::instant::max();          // the next DAD step
   time::instant preferred_until = time::instant::max(); // max(): forever
   time::instant valid_until = time::instant::max();
+  // The Nonce option of this address's DAD solicitations (RFC 7527 4.1): one coming back
+  // is our own, looped back by the link, not another node's.
+  std::uint64_t nonce = 0;
   [[nodiscard]] bool usable() const noexcept {
     return state == address_state::preferred || state == address_state::deprecated;
   }
@@ -64,6 +71,7 @@ struct pending_frame {
 struct group {
   io::ipv6_address group{};
   std::uint8_t refs = 0;         // 0: unused
+  std::uint8_t app_refs = 0;     // of `refs`, the application's joins (join_group6)
   std::uint8_t reports_left = 0; // unsolicited reports still to send (Robustness Variable)
   time::instant report_at = time::instant::max();
   bool leaving = false; // a state-change report for leaving is pending
@@ -82,6 +90,7 @@ struct destination {
   io::ipv6_address dst{};
   std::uint16_t mtu = 0;                          // 0: the link MTU
   io::ipv6_address redirect{};                    // a better first hop; any(): none
+  io::ipv6_address redirected_by{};               // the router whose redirect it was
   time::instant expires = time::instant::max();   // when the entry was made (eviction order)
   time::instant mtu_until = time::instant::max(); // the estimate ages out (RFC 8201 4)
   [[nodiscard]] bool in_use() const noexcept { return mtu != 0 || !redirect.is_any(); }
@@ -108,6 +117,13 @@ struct stats {
                 address_unreachable = 0, // queued packets whose next hop never answered
       // source-specific queries answered with the full state (no room, 6.2)
       mld_query_sources_dropped = 0;
+  // Group joins refused for want of an entry (join_group6 false, or an address not added),
+  // our own DAD solicitations heard back from the link (RFC 7527), destination cache
+  // entries (path MTU estimates, redirects) evicted for want of room, datagrams not sent
+  // because their fragments would not all fit in the resolution queue, and packets from
+  // the loopback address, or TCP and UDP from the unspecified one (RFC 4291 2.5.2, 2.5.3).
+  std::uint64_t groups_full = 0, dad_looped_back = 0, destinations_evicted = 0,
+                fragments_unqueued = 0, bad_source = 0;
 };
 
 // A packet being reassembled (RFC 8200 4.5): fragments are told apart by source,
@@ -141,6 +157,10 @@ inline constexpr time::duration reachable_redraw = time::seconds(2 * 3600);
 inline constexpr unsigned mld_robustness = 2;
 inline constexpr time::duration mld_unsolicited_interval = time::seconds(1);
 inline constexpr time::duration two_hours = time::seconds(7200); // RFC 4862 5.5.3 (e)
+// RFC 7217 6: after a duplicate, at most this many new identifiers (the next DAD_Counter),
+// each after a random delay of up to IDGEN_DELAY.
+inline constexpr std::uint8_t idgen_retries = 3;
+inline constexpr std::uint32_t idgen_delay_ms = 1000;
 // A lowered path MTU estimate is tried again after this (RFC 8201 4 and 5.3: at least five
 // minutes, ten recommended).
 inline constexpr time::duration path_mtu_age = time::seconds(600);
@@ -149,7 +169,7 @@ inline constexpr time::duration reassembly_timeout = time::seconds(60);
 
 // Everything else the IPv6 side keeps, besides the tables.
 struct state {
-  random::key iid_key{0, 0};   // RFC 7217 interface identifiers (a subkey of the secret)
+  random::key iid_key{0, 0};   // RFC 7217 interface identifiers (ipv6_config::stable_secret)
   std::uint8_t hop_limit = 64; // Cur Hop Limit, from router advertisements
   std::uint32_t base_reachable_ms = reachable_time_ms;
   std::uint32_t reachable_ms = reachable_time_ms; // randomized from the base (6.3.2)
@@ -204,21 +224,27 @@ struct view {
   state* s = nullptr;
 };
 
-template <std::size_t Addresses, std::size_t Neighbors, std::size_t Groups, std::size_t Connections,
-          std::size_t Udps, std::size_t Reasm>
+// The table sizes (stack_limits' ipv6_* fields).
+struct sizes {
+  std::size_t addresses, neighbors, groups, connections, udps, reassembly, routers, prefixes,
+      destinations;
+};
+
+template <sizes Z>
 struct storage {
-  address_slot addresses[Addresses]{};
-  neighbor neighbors[Neighbors]{};
-  router routers[2]{};
-  prefix prefixes[4]{};
+  address_slot addresses[Z.addresses]{};
+  neighbor neighbors[Z.neighbors]{};
+  router routers[Z.routers]{};
+  prefix prefixes[Z.prefixes]{};
   // A place for each neighbor entry that may be resolving (RFC 4861 7.2.2: at least one
   // packet each), and never fewer than four.
-  pending_frame pending[Neighbors < 4 ? 4 : Neighbors]{};
-  group groups[Addresses + Groups]{};
-  destination destinations[8]{};
-  std::array<conn_addrs, Connections> conns{};
-  std::array<udp_error_addrs, Udps> udp_errors{};
-  std::array<reasm_slot, Reasm> reasm{};
+  pending_frame pending[Z.neighbors < 4 ? 4 : Z.neighbors]{};
+  // An entry for each address's solicited-node group, and `groups` for the application's.
+  group groups[Z.addresses + Z.groups]{};
+  destination destinations[Z.destinations]{};
+  std::array<conn_addrs, Z.connections> conns{};
+  std::array<udp_error_addrs, Z.udps> udp_errors{};
+  std::array<reasm_slot, Z.reassembly> reasm{};
   state s{};
   view get() noexcept {
     return {addresses,    neighbors, routers,    prefixes, pending, groups,

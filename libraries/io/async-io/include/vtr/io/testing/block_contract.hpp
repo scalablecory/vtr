@@ -1,4 +1,4 @@
-// Contract suite for block_device implementations (decision 0050): the simulated device
+// Contract suite for block_device implementations (decision 0051): the simulated device
 // (block::memory_device), the Linux file backend (uring::block_file), virtio-blk (against
 // its simulated device and on QEMU), NVMe.
 //

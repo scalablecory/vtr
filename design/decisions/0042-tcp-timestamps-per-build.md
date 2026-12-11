@@ -1,6 +1,8 @@
-# 0042: TCP timestamps and PAWS, SACK, ECN, RACK-TLP and CUBIC, chosen per build
+# 0042: TCP timestamps and PAWS, SACK, ECN, RACK-TLP, CUBIC and pacing, chosen per build
 
-- Status: proposed (decided by Claude under the owner's delegation, 2026-12-10)
+- Status: proposed (decided by Claude under the owner's delegation, 2026-12-10; amended
+  2026-12-11 for pacing, the counters, the CMake options and the netstack's runtime
+  choices, review `plan/reviews/2026-12-11-p9-rules.md`)
 - Date: 2026-12-10
 - Phase: 9
 
@@ -86,20 +88,61 @@ at least 536. Against a `long double` reference it is within 0.01% over 100 s. A
 congestion-avoidance ACK costs 17.5 ns against Reno's 10.4. HyStart++ and the
 spurious-loss undo are not done.
 
+Pacing is the sixth, `VTR_TCP_PACING`, off by default (amended 2026-12-11, review
+P9R-2; decided by Claude under the owner's delegation). It was a runtime switch
+(`config::pacing`) in every build: 16 bytes of state, 12 of configuration and a counter
+per connection, and its code in `next_output`, whether a composition used it or not. A
+build with it has `config::pacing` on by default (selecting the build selects the
+behaviour; a connection may still turn it off).
+
+The counters of each feature (`paws_rejected` and `ts_missing`; `sack_retransmissions`
+and `sack_cleared`; `ecn_ce_received` and `ecn_reductions`; RACK's and TLP's four;
+`pacing_holds`) sit under the same switch as its fields (review P9R-1). With every switch
+off, `connection_stats` is 176 bytes, `config` 112 and `connection` 848, as at phase 8;
+the default build's `connection` is 1488.
+
 Each switch must be 0 or 1, and the namespace name is pasted from their values
-(`ts1_sack1_ecn1_rack1_cubic0` to `ts0_sack0_ecn0_rack0_cubic1`), so another switch adds
-one token, not twice the names.
+(`ts1_sack1_ecn1_rack1_cubic0_pace0` to `ts0_sack0_ecn0_rack0_cubic1_pace1`), so another
+switch adds one token, not twice the names. A build tree chooses them with the CMake
+cache variables of the same names (`-DVTR_TCP_SACK=0`; empty keeps the default), public
+definitions of `vtr::tcp`, so the netstack and every composition see the same values
+(review P9R-11).
+
+Two phase 9 mechanisms of the netstack stay runtime choices, each for its reason
+(review P9R-2; decided by Claude under the owner's delegation, 2026-12-11):
+- **SYN cookies** (`stack_config::syn_cookies`, on by default). They are a listener's
+  defence against SYN floods (RFC 4987), which every composition that accepts
+  connections needs; "off" exists to test decision 0022's eviction alone, not as a
+  feature a listening composition leaves out. Their cost in a stack with TCP: about 2.2
+  KiB of code (the IPv4 `make_cookie`, `check_cookie`, `send_cookie`, `accept_cookie`, and
+  `tcp::cookie_syn`, `cookie_syn_ack`, `connection::open_from_cookie`), their 16-byte
+  subkey, two counters and one byte of configuration that sits in padding. A per-build
+  switch would have to cover the netstack's IPv6 path too and is not worth that for a
+  composition class (TCP clients only, no listener) none of the current ones is.
+  Revisit when one is.
+- **Segmentation offload** (`use_segmentation(pool)`). Whether the device segments is
+  known only at run time: virtio-net offers `HOST_TSO4`/`HOST_TSO6` or not as the host
+  decides, so one image must handle both. A device type that cannot segment
+  (`segmenting_packet_device` not modelled) already gets none of the device side
+  (`attach_device`'s `if constexpr`). What remains in every stack with TCP: the
+  `tso_pool_` pointer and `tso_frames` counter (16 bytes), the `segment_size` argument
+  of `transmit_fn`, `outgoing::segment_size`, `next_output`'s burst parameter and a
+  branch per output on whether a large frame is available.
 
 ## Consequences
 - **Testing the builds.** `tcp_test` runs the default build. `tcp_test_no_timestamps`
   (SACK, ECN and RACK), `tcp_test_no_rack` (RFC 6675 alone), `tcp_test_minimal` (none)
-  and `tcp_test_cubic` compile the library's source with other switch values and run the
-  same cases; the cases of a feature drop out with it. The cases that pin RFC 6298, 6582 and 6675
-  timelines turn RACK off at runtime (`test_config`); the lossy transfers keep it.
-- **Further features.** Pacing is a behaviour of the sender more than state: its state is
-  two instants, so it is a runtime switch (`config::pacing`), not a build one. If the
-  switches multiply past what one test build each can cover, a feature-set template
-  (alternative 2) should replace them.
+  `tcp_test_cubic` and `tcp_test_pacing` compile the library's source with other switch
+  values and run the same cases; the cases of a feature drop out with it. The cases that
+  pin RFC 6298, 6582 and 6675 timelines turn RACK (and pacing) off at runtime
+  (`test_config`); the lossy transfers keep RACK. The stateful fuzz target runs in the
+  default, minimal, CUBIC and pacing builds (`tcp_connection_fuzz`, `tcp_connection_minimal_fuzz`,
+  `tcp_connection_cubic_fuzz`, `tcp_connection_pacing_fuzz`), and the netstack's IPv4 and IPv6 cases in a build without timestamps,
+  SACK, ECN or RACK and with CUBIC (`netstack_ipv4_test_minimal_cubic`,
+  `netstack_ipv6_test_minimal_cubic`).
+- **Further features.** If the switches multiply past what one test build each can
+  cover, a feature-set template (alternative 2) should replace them. (Pacing was first
+  kept a runtime switch as "two instants" of state; review P9R-2 counted its whole cost.)
 - **Payload per segment.** A peer that negotiates timestamps gets 12 bytes less payload
   per segment. The tests that count bytes per segment turn them off.
 - **Revisit** if a composition needs two TCP feature sets in one image.

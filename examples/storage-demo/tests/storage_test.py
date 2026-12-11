@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Storage demo on QEMU (decision 0050).
+"""Storage demo on QEMU (decision 0051).
 
 usage: storage_test.py <image> [--arch x86_64|aarch64] [--timeout S]
 

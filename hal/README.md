@@ -23,9 +23,13 @@ only here.
 | `cortex_m/` | NVIC, CMSDK timers (clock and idle deadline), MSPLIM stack limit, fault reports, CMSDK UART, semihosting | machine |
 | `riscv/` | RV32 machine mode: trap vector on its own stack, `mtime` clock and `mtimecmp` deadline, software interrupt lines, PMP stack guard, exception reports, NS16550, semihosting | machine |
 | `uefi/` | UEFI tables, ExitBootServices, the memory map, the RSDP and device tree, ConOut, reset | machine |
+| `bcm2835/` | BCM2835-family blocks: the BCM2835 and BCM2836 interrupt controllers, system timer, mini UART, VideoCore mailbox and property channel, RNG, PM watchdog, reset and power-off | driver |
+| `cadence/` | Cadence IP blocks (Zynq UltraScale+): the UART | driver |
 
 `platforms/x86_64-uefi` composes `x86_64` and `uefi` into a bootable image, and
 `platforms/aarch64-uefi` composes `aarch64` and `uefi` (decision 0036), and
+`platforms/aarch64-kernel` composes `aarch64`, `bcm2835` and `cadence` (decision 0050,
+proposed), and
 `platforms/mps2-an505` composes `cortex_m` alone (decision 0038), and
 `platforms/riscv32-virt` composes `riscv` alone (decision 0041, proposed).
 

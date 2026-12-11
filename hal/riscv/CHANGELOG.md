@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- Review 2026-12-11 (P9R-15): the PLIC handler's claim loop is bounded at 1023 claims;
+  a claim register that keeps returning a source panics instead of hanging the trap.
 - Review 2026-12-10: without a semihosting host the exit and a panic halt instead of
   re-trapping forever (RV-1); a routed PLIC source stays claimed until `enable_line`
   completes it, so enable bits never change and a conforming PLIC does not drop the

@@ -1,4 +1,4 @@
-# Storage on QEMU (decision 0050): virtio-blk, partition tables and FAT in a bootable
+# Storage on QEMU (decision 0051): virtio-blk, partition tables and FAT in a bootable
 # image. Bootable only; the platform is the build tree's (x86_64-uefi or aarch64-uefi).
 if(VTR_FREESTANDING)
   include(${VTR_ROOT}/cmake/vtr-native.cmake)

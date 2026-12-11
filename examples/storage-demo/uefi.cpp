@@ -1,4 +1,4 @@
-// Storage on QEMU (decision 0050): a bootable image, x86-64 or AArch64, that drives every
+// Storage on QEMU (decision 0051): a bootable image, x86-64 or AArch64, that drives every
 // virtio-blk device it finds with the virtio-blk driver, polled, on one core.
 //
 //   - The boot ESP (a FAT superfloppy, no partition table): mounted read-only, and the

@@ -1,6 +1,6 @@
 # fat
 
-Status: experimental (0.1.0). Decision 0050 (proposed).
+Status: experimental (0.1.0). Decision 0051 (proposed).
 
 FAT12, FAT16 and FAT32 with long file names (Microsoft FAT specification, 2005-08-30),
 read and write, over any `io::block_device`: a whole disk, or a partition through
@@ -30,7 +30,7 @@ Footprint gate: `fat_footprint`, `m1_footprint_uefi`
 ## Crash consistency
 
 FAT has no journal; what this library guarantees after a power loss, with a device that
-keeps the decision 0050 contract (flushed and FUA writes survive; unflushed ones may be
+keeps the decision 0051 contract (flushed and FUA writes survive; unflushed ones may be
 lost, torn or reordered):
 
 1. **Order.** Dirty sectors are written by `sync()` in three groups, each followed by a

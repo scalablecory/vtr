@@ -1,6 +1,6 @@
 # storage-demo
 
-Decision 0050's storage stack on QEMU: a bootable UEFI image (`storage_demo_uefi`, built
+Decision 0051's storage stack on QEMU: a bootable UEFI image (`storage_demo_uefi`, built
 for the tree's architecture, x86-64 or AArch64) that drives every virtio-blk device it
 finds with `virtio::blk_device`, polled on one core.
 

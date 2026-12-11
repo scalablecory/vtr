@@ -165,7 +165,7 @@ concept segmenting_packet_device =
       { p.try_transmit_segmented(std::move(l), segment_size) } -> std::same_as<result<void>>;
     };
 
-// Block device: a disk, a partition of one, a file (decision 0050; types in block.hpp).
+// Block device: a disk, a partition of one, a file (decision 0051; types in block.hpp).
 //  geometry(): block size and count, the transfer limit, the buffer alignment, the queue
 //    depth, read-only, whether there is a volatile cache and whether FUA is native.
 //  read_blocks(lba, count, lease): appends count blocks to the lease's active region

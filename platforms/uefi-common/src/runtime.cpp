@@ -44,15 +44,30 @@ extern "C" {
 // at every size; a bytewise memcmp is two to six times slower than comparing words. On
 // AArch64 every size goes a word at a time (unmeasured; SCTLR.A is off, so unaligned
 // words are allowed on normal memory).
+// A profile built with -mstrict-align (aarch64-kernel: it runs with the MMU off, where
+// memory is Device memory and an unaligned access faults) takes the word loops only when
+// both pointers are word-aligned (checked once per word: aligned pointers stay aligned).
+// Clang does not lower u64a's alignment below 8, so the loops' loads and stores are
+// whole-word instructions.
 namespace {
 using u64a = std::uint64_t __attribute__((may_alias, aligned(1)));
 #if defined(__x86_64__)
 constexpr std::size_t rep_movsb_min = 512;
 #endif
+inline std::size_t word_bytes(const void* a, const void* b, std::size_t n) noexcept {
+#if defined(__aarch64__) && !defined(__ARM_FEATURE_UNALIGNED)
+  if ((reinterpret_cast<std::uintptr_t>(a) | reinterpret_cast<std::uintptr_t>(b)) & 7)
+    return 0;
+#else
+  (void)a;
+  (void)b;
+#endif
+  return n;
+}
 
 __attribute__((no_builtin)) void copy_forward_words(unsigned char* d, const unsigned char* s,
                                                     std::size_t n) {
-  for (; n >= 8; d += 8, s += 8, n -= 8)
+  for (; n >= 8 && word_bytes(d, s, n); d += 8, s += 8, n -= 8)
     *reinterpret_cast<u64a*>(d) = *reinterpret_cast<const u64a*>(s);
   for (; n; --n)
     *d++ = *s++;
@@ -79,7 +94,7 @@ __attribute__((no_builtin)) void* memmove(void* d, const void* s, std::size_t n)
   // later loads are below the stores (dst > src).
   dp += n;
   sp += n;
-  for (; n >= 8; n -= 8) {
+  for (; n >= 8 && word_bytes(dp, sp, n); n -= 8) {
     dp -= 8;
     sp -= 8;
     *reinterpret_cast<u64a*>(dp) = *reinterpret_cast<const u64a*>(sp);
@@ -95,7 +110,7 @@ __attribute__((no_builtin)) void* memset(void* d, int v, std::size_t n) {
 #else
   auto* p = static_cast<unsigned char*>(d);
   const std::uint64_t w = 0x0101010101010101ull * static_cast<unsigned char>(v);
-  for (; n >= 8; p += 8, n -= 8)
+  for (; n >= 8 && word_bytes(p, p, n); p += 8, n -= 8)
     *reinterpret_cast<u64a*>(p) = w;
   for (; n; --n)
     *p++ = static_cast<unsigned char>(v);
@@ -105,7 +120,7 @@ __attribute__((no_builtin)) void* memset(void* d, int v, std::size_t n) {
 __attribute__((no_builtin)) int memcmp(const void* a, const void* b, std::size_t n) {
   auto* x = static_cast<const unsigned char*>(a);
   auto* y = static_cast<const unsigned char*>(b);
-  for (; n >= 8; x += 8, y += 8, n -= 8) {
+  for (; n >= 8 && word_bytes(x, y, n); x += 8, y += 8, n -= 8) {
     std::uint64_t u = *reinterpret_cast<const u64a*>(x), v = *reinterpret_cast<const u64a*>(y);
     if (u != v) {
       u = __builtin_bswap64(u); // the first differing byte decides: compare big-endian

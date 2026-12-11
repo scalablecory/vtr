@@ -301,6 +301,9 @@ void connection::reset(std::span<std::byte> rx, std::span<std::byte> tx, const c
   tx_ = send_buffer(tx);
   rto_ = cfg.rto_initial;
   rcv_mss_ = std::min<std::uint16_t>(cfg.mss, 536);
+  // A peer without the MSS option: 536 (RFC 9293 3.7.1), but never more than this host
+  // may send (`config::mss`, which the host keeps within its interface MTU: MMS_S).
+  mss_negotiated_ = std::min<std::uint16_t>(cfg.mss, 536);
 }
 
 void connection::open_active(seq iss, time::instant now, std::uint32_t ts_offset) noexcept {
@@ -315,6 +318,7 @@ void connection::open_active(seq iss, time::instant now, std::uint32_t ts_offset
 #if VTR_TCP_TIMESTAMPS
   ts_offered_ = cfg_.timestamps;
   ts_offset_ = ts_offset;
+  ts_rtt_seq_ = iss; // modular compares: from the ISS, not from 0
 #else
   (void)ts_offset;
 #endif
@@ -344,6 +348,7 @@ void connection::open_passive(const segment& syn, seq iss, time::instant now,
   // Timestamps on if the SYN carried them and we allow them (RFC 7323 3.2); TS.Recent
   // starts at the SYN's TSval, which our SYN-ACK echoes.
   ts_offset_ = ts_offset;
+  ts_rtt_seq_ = iss;
   if (cfg_.timestamps && syn.has_ts) {
     ts_on_ = ts_offered_ = true;
     ts_recent_ = syn.tsval;
@@ -452,7 +457,12 @@ namespace {
 } // namespace
 
 std::uint8_t cookie_mss_index(const segment& syn) noexcept {
-  const std::uint16_t m = syn.mss; // none: 536, index 0, as for any value below 1200
+  // None: 536 (RFC 9293 3.7.1's default), index 1. A value below 536 gets index 0, 64:
+  // never more than the peer allowed (an ordinary connection honors it down to
+  // `config::min_mss`, 64 by default, and raises a smaller one; so does this one).
+  if (syn.mss == 0)
+    return 1;
+  const std::uint16_t m = syn.mss;
   std::uint8_t i = 0;
   while (i + 1 < 8 && cookie_mss_values[i + 1] <= m)
     ++i;
@@ -599,13 +609,19 @@ void connection::enter_closed(std::optional<io::error> e) noexcept {
   if (e && !error_)
     error_ = e;
   rto_deadline_ = persist_deadline_ = time_wait_deadline_ = time::instant::max();
-  delack_deadline_ = keepalive_deadline_ = pace_deadline_ = time::instant::max();
+  delack_deadline_ = keepalive_deadline_ = time::instant::max();
+#if VTR_TCP_PACING
+  pace_deadline_ = time::instant::max();
+#endif
 }
 
 void connection::enter_time_wait(time::instant now) noexcept {
   state_ = state::time_wait;
   rto_deadline_ = persist_deadline_ = time::instant::max();
-  delack_deadline_ = keepalive_deadline_ = pace_deadline_ = time::instant::max();
+  delack_deadline_ = keepalive_deadline_ = time::instant::max();
+#if VTR_TCP_PACING
+  pace_deadline_ = time::instant::max();
+#endif
   time_wait_deadline_ = now + cfg_.time_wait;
 }
 
@@ -844,6 +860,7 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
     return false;
   }
   [[maybe_unused]] const std::uint32_t flight_before = flight();
+  [[maybe_unused]] const seq una_before = snd_una_;
 #if VTR_TCP_RACK
   if (rack_on()) // before the scoreboard takes this ACK's blocks: what is newly delivered
     rack_on_ack(s, snd_una_, now);
@@ -953,17 +970,26 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
   }
 #if VTR_TCP_RACK
   if (rack_on()) {
-    // A tail loss probe's episode ends when its sequence is acknowledged. A probe that
-    // was a retransmission and not reported as a duplicate (D-SACK, RFC 2883) repaired a
-    // loss: the window is cut as for one (RFC 8985 7.4.2).
+    // A tail loss probe's episode (RFC 8985 7.4.2, TLP_process_ack), once its sequence is
+    // acknowledged: a probe of new data, or one reported as a duplicate (a D-SACK, RFC
+    // 2883, ending at the probe's end; it lies at or below the ACK since the ACK covers
+    // that end), repaired nothing. An ACK past the probe without one: the probe repaired
+    // a loss, and the window is cut as for one. An ACK of exactly the probe's end may be
+    // the original's, merely late (the receiver has not seen the probe yet): the episode
+    // waits for the next ACK, ending without a cut on a duplicate ACK with no SACK
+    // blocks (both arrived; the receiver reports no D-SACK).
     if (tlp_out_ && a >= tlp_end_) {
-      tlp_out_ = false;
       bool dsack = false;
       for (unsigned b = 0; b < s.sack_count; ++b)
-        dsack |= s.sack[b].end == tlp_end_ && s.sack[b].begin < s.sack[b].end && s.sack[b].end <= a;
-      if (tlp_retx_ && !dsack) {
+        dsack |= s.sack[b].end == tlp_end_ && s.sack[b].begin < s.sack[b].end;
+      if (!tlp_retx_ || dsack) {
+        tlp_out_ = false;
+      } else if (a > tlp_end_) {
+        tlp_out_ = false;
         cc_.on_congestion_echo(flight_before, mss_);
         ++stats_.tlp_recoveries;
+      } else if (a == una_before && s.sack_count == 0 && s.payload.empty()) {
+        tlp_out_ = false;
       }
     }
     // RACK found a loss on this ACK (RFC 8985 6.2 step 5): recovery, as for three
@@ -1065,7 +1091,8 @@ void connection::note_urgent(const segment& s) noexcept {
 // Records buffered out-of-order data. Ranges that touch or overlap it are absorbed (all of
 // them: one segment can bridge two). When the set is full the ranges nearest rcv_nxt are
 // kept, since they are delivered first: the farthest gives way, or the new range is not
-// tracked if it is the farthest. Untracked bytes stay in the ring but count for nothing;
+// tracked if it is the farthest; with SACK the new range is never tracked (no reported
+// range is forgotten, track_range). Untracked bytes stay in the ring but count for nothing;
 // the peer sends them again and in-order data overwrites them.
 void connection::erase_range(unsigned i) noexcept {
   for (; i + 1 < range_count_; ++i) // keeps the recency order
@@ -1093,6 +1120,13 @@ void connection::track_range(range r) noexcept {
     if (ranges_[i].begin > ranges_[far].begin)
       far = i;
   ++stats_.ranges_dropped; // one range's data forgotten either way
+#if VTR_TCP_SACK
+  // With SACK every range has been reported: forgetting one would be reneging (RFC 2018
+  // 8), and the sender, which keeps SACKed data SACKed, would resend it only after its
+  // RTO. The new data is forgotten instead: never SACKed, it is resent as a hole.
+  if (sack_on_)
+    return;
+#endif
   if (r.begin < ranges_[far].begin) {
     erase_range(far);
     ranges_[range_count_++] = r;
@@ -1330,20 +1364,53 @@ void connection::xmit_note(seq begin, seq end, time::instant at, bool retx) noex
 void connection::rack_on_ack(const segment& s, seq old_una, time::instant now) noexcept {
   const seq a = s.acknowledgment;
   const seq fack_before = rack_fack_;
-  // One pass: the records still out move down over those delivered (`kept` of them).
+  const seq una = old_una < a ? a : old_una; // everything below is delivered
+  // One pass: what each record still has out goes to `out`. A record may be delivered in
+  // part: a burst the device cut into segments (all sent at the record's time) of which
+  // some were SACKed. Its delivered pieces count as transmissions at that time ending
+  // where they end (RFC 8985 orders those by end sequence), and what is left of it stays
+  // out as records of the same time, so a hole inside a burst is "sent before" the
+  // segments SACKed above it. (A record cut into more pieces than the log holds loses
+  // its highest ones: left to IsLost and the RTO, never called lost on old information.)
+  xmit_record out[max_xmit];
   unsigned kept = 0;
   for (unsigned i = 0; i < xmit_count_; ++i) {
     const xmit_record r = xmit_[i];
     const bool stale = !(old_una < r.end); // acknowledged before (not kept, normally)
-    bool delivered = stale || (old_una < a && !(a < r.end));
-    for (unsigned b = 0; b < s.sack_count && !delivered; ++b)
-      delivered = !(r.begin < s.sack[b].begin) && !(s.sack[b].end < r.end) &&
-                  s.sack[b].begin < s.sack[b].end;
-    if (!delivered) {
-      xmit_[kept++] = r; // (partly acknowledged, it gives the same verdicts for what is out)
-      continue;
+    // The highest byte of the record this ACK delivers (r.begin: none), cumulatively or
+    // in a SACK block, and what is left of it.
+    seq hi = r.begin;
+    if (!stale && old_una < a && r.begin < a)
+      hi = a < r.end ? a : r.end;
+    seq cur = r.begin < una ? una : r.begin;
+    while (!stale && cur < r.end) {
+      // A block holding `cur` delivers up to its end; else the remainder runs up to the
+      // lowest block above `cur` (or the record's end).
+      seq next = r.end;
+      bool inside = false;
+      for (unsigned b = 0; b < s.sack_count; ++b) {
+        const auto& blk = s.sack[b];
+        if (!(blk.begin < blk.end))
+          continue;
+        if (!(cur < blk.begin) && cur < blk.end) {
+          inside = true;
+          next = blk.end < r.end ? blk.end : r.end;
+          break;
+        }
+        if (cur < blk.begin && blk.begin < next)
+          next = blk.begin;
+      }
+      if (inside) {
+        if (hi < next)
+          hi = next;
+      } else if (kept < max_xmit) {
+        out[kept++] = {cur, next, r.at, r.retx};
+      }
+      cur = next;
     }
-    if (!stale) {
+    if (stale || !(r.begin < hi))
+      continue;
+    {
       const time::duration rtt = now - r.at;
       // RFC 8985 6.2 step 2: an ACK for a retransmission that came sooner than the least
       // RTT may be for the original; it says nothing about when the retransmission left.
@@ -1353,19 +1420,20 @@ void connection::rack_on_ack(const segment& s, seq old_una, time::instant now) n
         if (rtt < rack_min_rtt_) // (a retransmission's, unambiguous, is never below it)
           rack_min_rtt_ = rtt;
         // Step 2: the most recently sent delivered transmission (by time, then sequence).
-        if (r.at > rack_xmit_ts_ || (r.at == rack_xmit_ts_ && rack_end_seq_ < r.end)) {
+        if (r.at > rack_xmit_ts_ || (r.at == rack_xmit_ts_ && rack_end_seq_ < hi)) {
           rack_xmit_ts_ = r.at;
-          rack_end_seq_ = r.end;
+          rack_end_seq_ = hi;
           rack_rtt_ = rtt;
         }
       }
       // Step 3: delivered below what an earlier ACK delivered, never resent: reordering.
-      if (!r.retx && r.end < fack_before)
+      if (!r.retx && hi < fack_before)
         rack_reordering_ = true;
-      if (rack_fack_ < r.end)
-        rack_fack_ = r.end;
+      if (rack_fack_ < hi)
+        rack_fack_ = hi;
     }
   }
+  std::copy(out, out + kept, xmit_);
   xmit_count_ = kept;
 }
 
@@ -1531,7 +1599,10 @@ bool connection::on_icmp_error(io::error e, bool hard, seq quoted) noexcept {
 }
 
 void connection::set_path_mtu(std::uint16_t mtu) noexcept {
-  constexpr std::uint16_t min_mss = 536; // RFC 1122 3.3.3: every host takes 576 bytes
+  // The floor: 536 (RFC 1122 3.3.3: every host takes 576 bytes; an ICMP message cannot
+  // talk us lower). On an interface under 576 the negotiated MSS, never above
+  // `config::mss`, is the smaller anyway (RFC 9293 3.7.1's MMS_S).
+  constexpr std::uint16_t min_mss = 536;
   const std::uint16_t path = std::max<std::uint16_t>(mtu > 40 ? mtu - 40 : 0, min_mss);
   mss_path_ = path;
   const std::uint16_t was = mss_;
@@ -1558,8 +1629,10 @@ void connection::on_timer(time::instant now) noexcept {
     delack_deadline_ = time::instant::max();
     ack_now_ = true;
   }
+#if VTR_TCP_PACING
   if (now >= pace_deadline_) // the held data may go now (next_output)
     pace_deadline_ = time::instant::max();
+#endif
   if (now >= keepalive_deadline_) {
     if (keepalive_sent_ >= cfg_.keepalive_probes) {
       rst_now_ = true;
@@ -1680,7 +1753,11 @@ void connection::on_timer(time::instant now) noexcept {
 
 time::instant connection::next_deadline() const noexcept {
   return std::min({rto_deadline_, persist_deadline_, time_wait_deadline_, delack_deadline_,
-                   keepalive_deadline_, pace_deadline_
+                   keepalive_deadline_
+#if VTR_TCP_PACING
+                   ,
+                   pace_deadline_
+#endif
 #if VTR_TCP_RACK
                    ,
                    rack_deadline_, tlp_deadline_
@@ -1879,15 +1956,20 @@ std::optional<outgoing> connection::next_output(time::instant now, std::uint32_t
       const std::uint32_t can = usable > in_flight ? usable - in_flight : 0;
       const auto avail = static_cast<std::uint32_t>(end - snd_nxt_);
       const std::uint32_t full = payload_max();
-      // With a burst, several full-sized segments go as one output (the device cuts it);
-      // never one carrying URG or CWR, whose flags belong on one segment only.
+      // With a burst, several full-sized segments go as one output (the device cuts it,
+      // copying the header and its options to each); never one carrying URG or CWR, whose
+      // flags belong on one segment only, nor a D-SACK, which reports a duplicate once
+      // (RFC 2883 4): that output is one segment and the burst follows it.
       std::uint32_t most = full;
-      if (burst > full && !(snd_urgent_ && snd_up_ > snd_nxt_)) {
+      bool one = snd_urgent_ && snd_up_ > snd_nxt_;
 #if VTR_TCP_ECN
-        if (!(ecn_on_ && cwr_pending_))
+      one = one || (ecn_on_ && cwr_pending_);
 #endif
-          most = burst;
-      }
+#if VTR_TCP_SACK
+      one = one || dsack_.begin != dsack_.end;
+#endif
+      if (burst > full && !one)
+        most = burst;
       std::uint32_t n = std::min({avail, can, most});
       // Cut short by the burst or a window: whole segments now, the rest as a single
       // segment would go.
@@ -1923,14 +2005,17 @@ std::optional<outgoing> connection::next_output(time::instant now, std::uint32_t
       // time; the fast and RACK retransmissions above do not. Before an RTT sample SRTT is
       // 0 and nothing is held; a tail loss probe comes at least 2 SRTT after the last send,
       // past any pacing time. The timer clears the deadline (on_timer) before the send.
+#if VTR_TCP_PACING
       if (n > 0 && cfg_.pacing && now < pace_next_) {
         if (pace_deadline_ != pace_next_)
           ++stats_.pacing_holds;
         pace_deadline_ = pace_next_;
         n = 0;
       }
+#endif
       if (n > 0) {
         const bool retransmission = snd_nxt_ < snd_max_;
+#if VTR_TCP_PACING
         if (cfg_.pacing) {
           // The next new data goes when this has left at pct% of cwnd / SRTT (bytes over a
           // rate never above the window; the SRTT at most a minute: no overflow).
@@ -1942,6 +2027,7 @@ std::optional<outgoing> connection::next_output(time::instant now, std::uint32_t
           pace_next_ = std::max(pace_next_, now) +
                        time::duration{static_cast<std::int64_t>(n * srtt * 100 / per)};
         }
+#endif
         // A queued FIN rides with the last byte when the peer's window has room for it too
         // (it takes one sequence number); otherwise it follows on its own. The congestion
         // window does not hold it back: a FIN on its own is not held either.

@@ -1,6 +1,6 @@
 # partition
 
-Status: experimental (0.1.0). Decision 0050 (proposed).
+Status: experimental (0.1.0). Decision 0051 (proposed).
 
 Partition tables read from any `io::block_device`: GPT (UEFI 2.10 section 5, both
 headers and their entry arrays, CRC-32 checked) and MBR (primary partitions and the

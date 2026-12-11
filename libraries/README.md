@@ -13,12 +13,12 @@ Only the directories moved: target names (`vtr::<name>`) and include paths
 |---|---|
 | `core/` | core, wide, fmath, linalg, buffer, pools, allocators, core-cache, coro, sync, time, telemetry, random |
 | `io/` | async-io, executor, simulation |
-| `net/` | ethernet, ip, udp, tcp, netstack, dhcp, mdns, http, ntp |
+| `net/` | ethernet, ip, udp, tcp, netstack, dhcp, mdns, http, http2, ntp |
 | `platform/` | acpi, devicetree, pci, topology, machine, regs (firmware, bus and machine description; HAL concepts) |
 | `time/` | stability, timebase, robust, estimation, servo, clocksim, gpsdo (clock statistics, representation, estimation and control; NTP and PTP to come). Added by decision 0031, extended by 0032 |
 | `media/` | color (typed color spaces, conversion, differences, gamut mapping, pixel formats, Y'CbCr video signals, BT.2100 HDR; images to come). Added by decision 0033 |
-| `security/` | crypto (hashes, MACs, KDFs; AEADs, key exchange and signatures to come), then x509 and tls. Added by decision 0045 |
-| `storage/` | block (memory and fault-injecting devices, slices), partition (MBR, GPT), fat (FAT12/16/32 with long names); exfat to come. Added by decision 0050 |
+| `security/` | crypto (hashes, MACs, KDFs, AEADs; key exchange and signatures to come), x509 (certificates, path validation; decision 0046), tls (TLS 1.3 key schedule, record layer and message codec, decision 0047; the handshake to come). Added by decision 0045 |
+| `storage/` | block (memory and fault-injecting devices, slices), partition (MBR, GPT), fat (FAT12/16/32 with long names); exfat to come. Added by decision 0051 |
 
 Host-OS, device and machine code is not here but in [`hal/`](../hal/README.md) (decision
 0025): `hal/linux/` holds uring, allocators-hosted, random-linux and topology-linux.
@@ -69,7 +69,8 @@ first is the subset needed for M1.
 | `netstack` | Integration of the cores into one interface's stack, sockets on the I/O contracts | 4, 9 |
 | `dhcp` | DHCPv4 client, later DHCPv6 | 4, 9 |
 | `mdns` | mDNS responder, later DNS-SD | 4, 9 |
-| `http` | HTTP/1.1, then HTTP/2 and HTTP/3, client and server | 5, 11 |
+| `http` | HTTP/1.1 client and server; the field and handler types the other versions share | 5 |
+| `http2` | HTTP/2 and HPACK, client and server (decision 0048); HTTP/3 to follow | 11 |
 | `ntp` | SNTP client and server on timebase's TAI time; full NTP later | 7, 13 |
 | `platform` | Composition root for bootable applications (today `platforms/x86_64-uefi` and `platforms/aarch64-uefi`) | 3, 6 |
 | `telemetry` | Metrics, tracing, diagnostics | 6 |

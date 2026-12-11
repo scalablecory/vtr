@@ -14,12 +14,15 @@ stack::stack(const stack_config& cfg, time::clock_ref clock, buffer_pool& tx_poo
              std::span<std::byte> tcp_memory, const tables& t, const protocol_hooks& hooks) noexcept
     : cfg_(cfg), hooks_(&hooks), isn_key_(random::derive(cfg.secret, purpose_isn)),
       port_key_(random::derive(cfg.secret, purpose_port)),
-      index_key_(random::derive(cfg.secret, purpose_index)), clock_(clock), pool_(&tx_pool),
+      index_key_(random::derive(cfg.secret, purpose_index)),
+      cookie_key_(random::derive(cfg.secret, purpose_cookie)), clock_(clock), pool_(&tx_pool),
       pending_(t.pending), conns_(t.conns), conn_index_(t.conn_index), timer_heap_(t.timer_heap),
       due_(t.due), listeners_(t.listeners), udps_(t.udps), groups_(t.groups),
       rng_(random::derive(cfg.secret, purpose_rng)), reasm_(t.reasm), tcp_memory_(tcp_memory),
       path_mtus_(t.path_mtus), routes_(t.routes) {
   VTR_ASSERT(cfg.ttl != 0); // RFC 1122 3.2.1.7: MUST NOT send a datagram with TTL 0
+  // A share past the count would leave the stack no ephemeral port (review P9D-7).
+  VTR_ASSERT(cfg.flow_shares >= 1 && cfg.flow_share < cfg.flow_shares);
   VTR_ASSERT(std::has_single_bit(conn_index_.size()) || conn_index_.empty());
   VTR_ASSERT(conn_index_.size() >= 2 * conns_.size() && timer_heap_.size() == conns_.size() &&
              due_.size() == conns_.size());
@@ -218,8 +221,10 @@ void stack::hook_igmp_input(stack& s, const ip::parsed& pk) noexcept { s.on_igmp
 void stack::hook_igmp_service(stack& s, time::instant now) noexcept { s.service_groups(now); }
 
 void stack::hook_tcp_abort_all(stack& s) noexcept {
+  // The IPv4 address was lost (lose_address): its connections, IPv4 and IPv4-mapped ones.
+  // IPv6 connections use their own addresses, which stay.
   for (auto& c : s.conns_) {
-    if (!c.in_use || c.c.finished())
+    if (!c.in_use || c.v6 || c.c.finished())
       continue;
     c.c.abort();
     s.flush_conn(c);
@@ -242,11 +247,19 @@ void stack::service_connections(time::instant now) noexcept {
     c.c.on_timer(now);
     // R1 (RFC 9293 MUST-20, RFC 1122 4.2.3.5: at least 3 retransmissions): advise IP that
     // the path may be broken, so the next hop is resolved again.
-    if (before < tcp_r1 && c.c.timeouts_in_a_row() >= tcp_r1)
-      arp_.suspect(next_hop(c.remote.address()), now);
+    // An IPv6 connection's advice goes to IPv6 (its slot's addresses are not IPv4 ones).
+    if (before < tcp_r1 && c.c.timeouts_in_a_row() >= tcp_r1) {
+      if (c.v6)
+        hooks_->v6_tcp_path_advice(*this, c, false, now);
+      else
+        arp_.suspect(next_hop(c.remote.address()), now);
+    }
     if (c.c.take_mss_reduction()) { // a black hole: every connection to it shares the estimate
       ++stats_.path_mtu_black_holes;
-      lower_path_mtu(c.remote.address(), 576, now); // runs after_change on each connection
+      if (c.v6) // runs after_change on each connection, as lower_path_mtu
+        hooks_->v6_tcp_path_advice(*this, c, true, now);
+      else
+        lower_path_mtu(c.remote.address(), 576, now);
       if (!c.in_use)
         continue;
     }

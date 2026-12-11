@@ -8,10 +8,17 @@ namespace vtr::aarch64 {
 namespace {
 using uart_type = pl011::uart<regs::mmio_bus<>>;
 alignas(uart_type) std::byte uart_storage[sizeof(uart_type)];
-uart_type* uart = nullptr; // nullptr until console_init: output goes nowhere
+uart_type* uart = nullptr;   // nullptr until console_init: output goes nowhere
+console_put board = nullptr; // a board's UART, when the console is not a PL011
 
 struct serial_sink {
   void operator()(char c) noexcept {
+    if (board) {
+      if (c == '\n')
+        board('\r');
+      board(c);
+      return;
+    }
     if (!uart)
       return;
     if (c == '\n')
@@ -24,9 +31,11 @@ struct serial_sink {
 void console_init(std::uint64_t pl011) noexcept {
   if (!pl011)
     return;
+  board = nullptr;
   uart = new (uart_storage) uart_type(regs::mmio_bus<>(static_cast<std::uintptr_t>(pl011)));
   uart->init();
 }
+void console_init(console_put put) noexcept { board = put; }
 
 void write(const char* str, std::size_t n) noexcept {
   serial_sink s;

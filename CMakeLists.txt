@@ -13,8 +13,12 @@ vtr_registry_list(VTR_NATIVE_COMPONENTS components native)
 # aarch64, or the constrained profiles (no firmware, no heap, no networking): arm (Cortex-M)
 # and riscv32 (the RP2350's Hazard3 cores, on QEMU virt).
 if(VTR_FREESTANDING)
-  string(JSON VTR_PLATFORM GET "${VTR_REGISTRY}" freestanding ${CMAKE_SYSTEM_PROCESSOR} platform)
-  vtr_registry_list(VTR_FREESTANDING_COMPONENTS freestanding ${CMAKE_SYSTEM_PROCESSOR}
+  # A toolchain may name a profile of its own (aarch64-kernel); else the processor's.
+  if(NOT VTR_FREESTANDING_PROFILE)
+    set(VTR_FREESTANDING_PROFILE ${CMAKE_SYSTEM_PROCESSOR} CACHE STRING "" FORCE)
+  endif()
+  string(JSON VTR_PLATFORM GET "${VTR_REGISTRY}" freestanding ${VTR_FREESTANDING_PROFILE} platform)
+  vtr_registry_list(VTR_FREESTANDING_COMPONENTS freestanding ${VTR_FREESTANDING_PROFILE}
     components)
 endif()
 
@@ -62,7 +66,7 @@ if(VTR_FREESTANDING)
 endif()
 
 # The examples are networked compositions; the constrained profiles have no network.
-if(VTR_BUILD_EXAMPLES AND NOT VTR_PLATFORM MATCHES "^(mps2-an505|riscv32-virt)$")
+if(VTR_BUILD_EXAMPLES AND NOT VTR_PLATFORM MATCHES "^(mps2-an505|riscv32-virt|aarch64-kernel)$")
   add_subdirectory(examples/web-app "${CMAKE_BINARY_DIR}/vtr/web-app")
   add_subdirectory(examples/hosted-http-client "${CMAKE_BINARY_DIR}/vtr/hosted-http-client")
   add_subdirectory(examples/reverse-proxy "${CMAKE_BINARY_DIR}/vtr/reverse-proxy")
