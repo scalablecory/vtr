@@ -32,6 +32,8 @@ void stack::input(vtr::lease frame, bool l4_checksum_ok) noexcept {
     on_arp(payload);
   } else if (eh->type == ethernet::type_ipv4) {
     on_ipv4(frame, payload, eh->destination.is_multicast());
+  } else if (eh->type == ethernet::type_ipv6 && hooks_->v6_input) {
+    hooks_->v6_input(*this, frame, payload, eh->destination.is_multicast());
   } else {
     ++stats_.rx_dropped;
   }

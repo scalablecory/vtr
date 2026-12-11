@@ -54,7 +54,8 @@ code (`netstack_udp_only` gates it).
   reachability states (incomplete, reachable, stale, delay, probe), Router Solicitation
   at start, Router Advertisements giving the default routers, prefixes, MTU and hop
   limit. Redirects are processed for on-link targets. Packets waiting for resolution
-  share the IPv4 pending queue.
+  are parked in IPv6's own table (four frames; the IPv4 pending queue is keyed by IPv4
+  address and sized for IPv4-only stacks, so sharing it would grow those).
 - **MLDv2 (RFC 3810) reports** for every group the interface listens to (all-nodes is
   never reported, solicited-node groups are), unsolicited on join, answering queries;
   switches with MLD snooping otherwise drop the solicitations.

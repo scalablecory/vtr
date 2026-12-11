@@ -1,0 +1,1077 @@
+// The stack's IPv6 side (decision 0043): input and acceptance, neighbor discovery (RFC
+// 4861), address autoconfiguration with duplicate address detection (RFC 4862) and RFC
+// 7217 interface identifiers, MLDv2 reports (RFC 3810), ICMPv6 echo (RFC 4443), and the
+// output path through neighbor resolution. Reached only through the IPv6 hooks, so a
+// stack without IPv6 links none of it.
+#include <cstring>
+#include <vtr/ip/icmp6.hpp>
+#include <vtr/net/detail/stack_internal.hpp>
+
+namespace vtr::net {
+
+using namespace detail;
+using namespace internal;
+namespace icmp6 = ip::icmp6;
+namespace nd = ip::icmp6::nd;
+
+namespace {
+constexpr std::uint64_t purpose_iid = 0x696964; // "iid"
+constexpr io::ipv6_address link_local_prefix =
+    io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0);
+constexpr io::ipv6_address all_nodes6 = io::ipv6_address::all_nodes();
+constexpr io::ipv6_address all_routers6 = io::ipv6_address::all_routers();
+
+time::instant after_ms(time::instant now, std::uint32_t ms) noexcept {
+  return now + time::milliseconds(ms);
+}
+// A lifetime in seconds from now; 0xffffffff is forever (RFC 4861 4.6.2).
+time::instant lifetime(time::instant now, std::uint32_t seconds) noexcept {
+  return seconds == 0xffffffffu ? time::instant::max() : now + time::seconds(seconds);
+}
+bool reportable(const io::ipv6_address& g) noexcept {
+  // RFC 3810 6: never all-nodes, nor interface-local or reserved scopes.
+  return g != all_nodes6 && g.multicast_scope() > 1;
+}
+} // namespace
+
+// --- hooks ------------------------------------------------------------------------------------
+void stack::hook_v6_input(stack& s, vtr::lease& frame, std::span<const std::byte> p,
+                          bool l2_multicast) noexcept {
+  s.on_ipv6(frame, p, l2_multicast);
+}
+void stack::hook_v6_service(stack& s, time::instant now) noexcept { s.v6_service(now); }
+time::instant stack::hook_v6_deadline(stack& s) noexcept { return s.v6_deadline(); }
+void stack::hook_v6_start(stack& s) noexcept { s.v6_start(); }
+
+// --- public -----------------------------------------------------------------------------------
+std::span<const v6::address_slot> stack::ipv6_addresses() noexcept {
+  return hooks_->v6_tables ? std::span<const v6::address_slot>(v6v().addresses)
+                           : std::span<const v6::address_slot>{};
+}
+std::span<const v6::neighbor> stack::ipv6_neighbors() noexcept {
+  return hooks_->v6_tables ? std::span<const v6::neighbor>(v6v().neighbors)
+                           : std::span<const v6::neighbor>{};
+}
+std::span<const v6::router> stack::ipv6_routers() noexcept {
+  return hooks_->v6_tables ? std::span<const v6::router>(v6v().routers)
+                           : std::span<const v6::router>{};
+}
+const v6::stats* stack::ipv6_stats() noexcept { return hooks_->v6_tables ? &v6v().s->st : nullptr; }
+std::uint8_t stack::ipv6_hop_limit() noexcept { return hooks_->v6_tables ? v6v().s->hop_limit : 0; }
+std::uint16_t stack::ipv6_link_mtu() noexcept {
+  if (!hooks_->v6_tables)
+    return 0;
+  const std::uint16_t m = v6v().s->link_mtu;
+  return m != 0 && m < caps_.mtu ? m : caps_.mtu;
+}
+
+bool stack::add_ipv6_address(const io::ipv6_address& a, std::uint8_t prefix_length) noexcept {
+  if (!hooks_->v6_tables || a.is_multicast() || a.is_any() || prefix_length > 128)
+    return false;
+  return v6_add_address(a, prefix_length, false, time::instant::max(), time::instant::max(), false);
+}
+
+io::ipv6_address stack::ipv6_link_local() noexcept {
+  if (!hooks_->v6_tables)
+    return {};
+  for (const auto& a : v6v().addresses)
+    if (a.usable() && a.address.is_link_local())
+      return a.address;
+  return {};
+}
+
+io::ipv6_address stack::ipv6_source_for(const io::ipv6_address& dst) noexcept {
+  if (!hooks_->v6_tables)
+    return {};
+  // One interface: rule 1 (the destination itself), rule 2 (matching scope: link-local for
+  // link-local and link-scope multicast, global otherwise), rule 3 (avoid deprecated),
+  // then rule 8's longest matching prefix in effect by preferring an on-prefix address.
+  const bool link_scope = dst.is_link_local() || (dst.is_multicast() && dst.multicast_scope() <= 2);
+  const v6::address_slot* best = nullptr;
+  auto score = [&](const v6::address_slot& a) {
+    int s = 0;
+    if (a.address == dst)
+      s += 1000;
+    if (a.address.is_link_local() == link_scope)
+      s += 100;
+    if (a.state == v6::address_state::preferred)
+      s += 10;
+    if (!a.address.is_link_local() && a.address.matches(dst, a.prefix_length))
+      s += 1;
+    return s;
+  };
+  for (const auto& a : v6v().addresses)
+    if (a.usable() && (!best || score(a) > score(*best)))
+      best = &a;
+  return best ? best->address : io::ipv6_address{};
+}
+
+bool stack::join_group6(const io::ipv6_address& g) noexcept {
+  if (!hooks_->v6_tables || !g.is_multicast())
+    return false;
+  for (auto& e : v6v().groups)
+    if (e.refs != 0 && e.group == g) {
+      if (e.refs == 0xff)
+        return false;
+      ++e.refs;
+      return true;
+    }
+  for (const auto& e : v6v().groups)
+    if (e.refs == 0) {
+      v6_join(g);
+      return true;
+    }
+  return false;
+}
+void stack::leave_group6(const io::ipv6_address& g) noexcept {
+  if (hooks_->v6_tables)
+    v6_leave(g);
+}
+
+// --- start and addresses ----------------------------------------------------------------------
+void stack::v6_start() noexcept {
+  auto v = v6v();
+  if (v.s->started)
+    return;
+  v.s->started = true;
+  v.s->iid_key = random::derive(cfg_.secret, purpose_iid);
+  v.s->icmp_tokens = std::uint64_t{cfg_.icmp_error_burst} * 1000;
+  v6_randomize_reachable();
+  // RFC 4862 5.3: the link-local address from the identifier; its DAD waits a random
+  // delay first (5.4.2), and router solicitation follows it (RFC 4861 6.3.7).
+  (void)v6_add_address(v6_interface_id(link_local_prefix, 0), 64, false, time::instant::max(),
+                       time::instant::max(), true);
+}
+
+void stack::v6_randomize_reachable() noexcept {
+  // RFC 4861 6.3.2: uniformly between 0.5 and 1.5 times the base.
+  auto& s = *v6v().s;
+  s.reachable_ms =
+      s.base_reachable_ms / 2 + static_cast<std::uint32_t>(rng_.below(s.base_reachable_ms + 1));
+}
+
+io::ipv6_address stack::v6_interface_id(const io::ipv6_address& prefix,
+                                        std::uint8_t counter) noexcept {
+  // RFC 7217 5: F(Prefix, Net_Iface, Network_ID, DAD_Counter, secret_key), here SipHash
+  // keyed by a subkey of the stack's secret over the prefix, the MAC and the counter; the
+  // low 64 bits of the address. Reserved identifiers (RFC 5453: zero, the subnet anycast
+  // range) take the next counter.
+  for (std::uint8_t c = counter;; ++c) {
+    std::byte m[8 + 6 + 1];
+    for (int i = 0; i < 8; ++i)
+      m[i] = std::byte{prefix.bytes[i]};
+    for (int i = 0; i < 6; ++i)
+      m[8 + i] = std::byte{cfg_.mac.bytes[i]};
+    m[14] = std::byte{c};
+    const std::uint64_t h = random::siphash24(v6v().s->iid_key, m);
+    io::ipv6_address a = prefix;
+    for (int i = 0; i < 8; ++i)
+      a.bytes[8 + i] = static_cast<std::uint8_t>(h >> (56 - 8 * i));
+    const bool zero = (h == 0);
+    const bool anycast = (h >> 8) == 0xfdffffffffffffull && (h & 0xff) >= 0x80;
+    if (!zero && !anycast)
+      return a;
+  }
+}
+
+v6::address_slot* stack::v6_find_address(const io::ipv6_address& a) noexcept {
+  for (auto& s : v6v().addresses)
+    if (s.state != v6::address_state::unused && s.address == a)
+      return &s;
+  return nullptr;
+}
+
+bool stack::v6_add_address(const io::ipv6_address& a, std::uint8_t prefix_length, bool autoconf,
+                           time::instant preferred_until, time::instant valid_until,
+                           bool delay_first) noexcept {
+  if (v6_find_address(a))
+    return false;
+  for (auto& s : v6v().addresses) {
+    if (s.state != v6::address_state::unused)
+      continue;
+    const time::instant now = clock_.now();
+    s = {};
+    s.address = a;
+    s.prefix_length = prefix_length;
+    s.state = v6::address_state::tentative;
+    s.autoconfigured = autoconf;
+    s.preferred_until = preferred_until;
+    s.valid_until = valid_until;
+    s.dad_left = v6::dup_addr_detect_transmits;
+    // Join all-nodes and the solicited-node group before the first solicitation (5.4.2).
+    v6_join(io::ipv6_address::solicited_node(a));
+    s.dad_at = delay_first ? now + time::milliseconds(static_cast<std::int64_t>(
+                                       rng_.below(1000))) // MAX_RTR_SOLICITATION_DELAY
+                           : now;
+    note_deadline(s.dad_at);
+    return true;
+  }
+  return false;
+}
+
+void stack::v6_remove_address(v6::address_slot& a) noexcept {
+  v6_leave(io::ipv6_address::solicited_node(a.address));
+  a = {};
+}
+
+// --- groups (MLDv2) ---------------------------------------------------------------------------
+void stack::v6_join(const io::ipv6_address& g) noexcept {
+  auto v = v6v();
+  for (auto& e : v.groups)
+    if (e.refs != 0 && e.group == g) {
+      if (e.refs < 0xff)
+        ++e.refs;
+      return;
+    }
+  for (auto& e : v.groups)
+    if (e.refs == 0) {
+      e = {};
+      e.group = g;
+      e.refs = 1;
+      if (reportable(g)) { // unsolicited state-change reports (RFC 3810 6.1)
+        e.reports_left = v6::mld_robustness;
+        e.report_at = clock_.now();
+        note_deadline(e.report_at);
+      }
+      return;
+    }
+}
+
+void stack::v6_leave(const io::ipv6_address& g) noexcept {
+  for (auto& e : v6v().groups)
+    if (e.refs != 0 && e.group == g) {
+      if (--e.refs != 0)
+        return;
+      if (reportable(g)) {
+        // Keep the entry for its leave report (it no longer accepts the group).
+        e.leaving = true;
+        e.reports_left = v6::mld_robustness;
+        e.report_at = clock_.now();
+        note_deadline(e.report_at);
+      } else {
+        e = {};
+      }
+      return;
+    }
+}
+
+void stack::v6_report(std::span<const io::ipv6_address> groups, std::uint8_t record_type) noexcept {
+  auto& s = *v6v().s;
+  const time::instant now = clock_.now();
+  const io::ipv6_address src = ipv6_link_local(); // any() while DAD runs (RFC 3810 5.2.13)
+  if (now < s.v1_querier_until) {
+    // MLDv1 compatibility (RFC 3810 8.2.1): a report (or Done) per group.
+    for (const auto& g : groups) {
+      std::byte m[24]{};
+      const bool done = record_type == icmp6::mld::change_to_include;
+      m[0] = std::byte{done ? icmp6::type::mld_v1_done : icmp6::type::mld_v1_report};
+      ip::v6::write_address(m + 8, g);
+      if (src.is_any())
+        continue; // MLDv1 has no report from the unspecified address
+      ++s.st.mld_reports;
+      (void)send_icmp6(m, src, done ? all_routers6 : g, 1, true);
+    }
+    return;
+  }
+  constexpr std::size_t per = 32; // records in one report, well within a frame
+  for (std::size_t i = 0; i < groups.size(); i += per) {
+    const std::size_t n = std::min(per, groups.size() - i);
+    std::byte m[8 + per * icmp6::mld::record_size];
+    std::size_t len = icmp6::mld::write_report_header(m, static_cast<std::uint16_t>(n));
+    for (std::size_t k = 0; k < n; ++k)
+      len += icmp6::mld::write_record(m + len, record_type, groups[i + k]);
+    ++s.st.mld_reports;
+    (void)send_icmp6(std::span(m, len), src, icmp6::mld::all_mldv2_routers, 1, true);
+  }
+}
+
+void stack::v6_send_reports(time::instant now) noexcept {
+  auto v = v6v();
+  // State changes: one report for the groups joining, one for those leaving.
+  io::ipv6_address joins[64], leaves[64];
+  std::size_t nj = 0, nl = 0;
+  for (auto& e : v.groups) {
+    if (e.refs == 0 && !e.leaving)
+      continue;
+    if (e.reports_left == 0 || now < e.report_at)
+      continue;
+    (e.leaving ? leaves[nl++] : joins[nj++]) = e.group;
+    if (--e.reports_left == 0) {
+      e.report_at = time::instant::max();
+      if (e.leaving)
+        e = {};
+    } else { // the repeat, within the Unsolicited Report Interval (RFC 3810 6.1)
+      e.report_at = now + time::milliseconds(static_cast<std::int64_t>(rng_.below(1000) + 1));
+    }
+  }
+  if (nj)
+    v6_report(std::span(joins, nj), icmp6::mld::change_to_exclude);
+  if (nl)
+    v6_report(std::span(leaves, nl), icmp6::mld::change_to_include);
+  if (now >= v.s->general_report_at) { // the current state of every group (5.2.12)
+    v.s->general_report_at = time::instant::max();
+    std::size_t n = 0;
+    for (const auto& e : v.groups)
+      if (e.refs != 0 && !e.leaving && reportable(e.group))
+        joins[n++] = e.group;
+    if (n)
+      v6_report(std::span(joins, n), icmp6::mld::mode_is_exclude);
+  }
+}
+
+void stack::on_mld_query(const ip::v6::header& h, std::span<const std::byte> msg) noexcept {
+  auto v = v6v();
+  const auto q = icmp6::mld::parse_query(h, msg);
+  if (!q) {
+    ++v.s->st.bad_icmp;
+    return;
+  }
+  ++v.s->st.mld_queries;
+  const time::instant now = clock_.now();
+  if (q->v1)
+    v.s->v1_querier_until = now + v6::mld_v1_querier_timeout;
+  // Answer at a random time within the maximum response delay (RFC 3810 6.2).
+  const std::uint32_t max_ms = q->max_response_ms ? q->max_response_ms : 1;
+  const time::instant at = now + time::milliseconds(static_cast<std::int64_t>(rng_.below(max_ms)));
+  if (q->group.is_any()) {
+    if (at < v.s->general_report_at)
+      v.s->general_report_at = at;
+    note_deadline(v.s->general_report_at);
+    return;
+  }
+  for (auto& e : v.groups)
+    if (e.refs != 0 && !e.leaving && e.group == q->group && reportable(e.group)) {
+      // A group-specific query: that group's current state, as one more report.
+      if (e.reports_left == 0)
+        e.reports_left = 1;
+      if (at < e.report_at)
+        e.report_at = at;
+      note_deadline(e.report_at);
+    }
+}
+
+// --- input ------------------------------------------------------------------------------------
+bool stack::v6_accepts(const io::ipv6_address& dst, bool for_nd) noexcept {
+  auto v = v6v();
+  if (dst.is_multicast()) {
+    if (dst == all_nodes6)
+      return true;
+    for (const auto& e : v.groups)
+      if (e.refs != 0 && e.group == dst)
+        return true;
+    return false;
+  }
+  for (const auto& a : v.addresses)
+    if (a.address == dst && (a.usable() || (for_nd && a.state == v6::address_state::tentative)))
+      return true;
+  return false;
+}
+
+void stack::on_ipv6(vtr::lease& frame, std::span<const std::byte> p, bool l2_multicast) noexcept {
+  (void)frame;
+  auto v = v6v();
+  const auto pk = ip::v6::parse(p);
+  if (!pk) {
+    ++v.s->st.bad_packets;
+    return;
+  }
+  ++v.s->st.received;
+  // A multicast source is invalid (RFC 4291 2.7); a unicast destination must not arrive in a
+  // link-layer multicast frame.
+  if (pk->h.source.is_multicast() || (l2_multicast && !pk->h.destination.is_multicast())) {
+    ++v.s->st.not_for_us;
+    return;
+  }
+  ip::v6::chain_error err;
+  const auto c = ip::v6::walk(*pk, &err);
+  // Tentative addresses take neighbor discovery only (RFC 4862 5.4).
+  const bool for_nd =
+      c && c->protocol == ip::v6::next::icmp6 && c->upper.size() >= 1 &&
+      (std::to_integer<std::uint8_t>(c->upper[0]) == icmp6::type::neighbor_solicitation ||
+       std::to_integer<std::uint8_t>(c->upper[0]) == icmp6::type::neighbor_advertisement);
+  if (!v6_accepts(pk->h.destination, for_nd)) {
+    ++v.s->st.not_for_us;
+    return;
+  }
+  if (!c) {
+    ++v.s->st.parameter_problems;
+    return;
+  }
+  switch (c->protocol) {
+  case ip::v6::next::icmp6:
+    on_icmp6(*pk, c->upper);
+    return;
+  case ip::v6::next::none:
+    return;
+  case ip::v6::next::fragment:
+    ++v.s->st.fragments_dropped;
+    return;
+  default:
+    ++v.s->st.unknown_next_header;
+    return;
+  }
+}
+
+void stack::on_icmp6(const ip::v6::parsed& pk, std::span<const std::byte> msg) noexcept {
+  auto v = v6v();
+  if (msg.size() < 4 || icmp6::verify(pk.h.source, pk.h.destination, msg) != 0) {
+    ++v.s->st.bad_icmp;
+    return;
+  }
+  switch (std::to_integer<std::uint8_t>(msg[0])) {
+  case icmp6::type::echo_request: {
+    if (msg.size() < icmp6::header_size || pk.h.source.is_any())
+      return;
+    // To a group: answer from our address for the source (RFC 4443 4.2).
+    const io::ipv6_address src =
+        pk.h.destination.is_multicast() ? ipv6_source_for(pk.h.source) : pk.h.destination;
+    if (src.is_any())
+      return;
+    vtr::lease f = begin_ipv6(msg.size());
+    if (f.empty())
+      return;
+    auto out = f.append(static_cast<std::uint32_t>(msg.size()));
+    std::memcpy(out.data(), msg.data(), msg.size());
+    out[0] = std::byte{icmp6::type::echo_reply};
+    out[2] = out[3] = std::byte{0};
+    icmp6::seal(src, pk.h.source, out);
+    finish_ipv6(f, ip::v6::next::icmp6, src, pk.h.source, v.s->hop_limit);
+    ++v.s->st.echo_replies;
+    (void)send_ipv6(std::move(f), pk.h.source);
+    return;
+  }
+  case icmp6::type::neighbor_solicitation:
+    on_ns(pk.h, msg);
+    return;
+  case icmp6::type::neighbor_advertisement:
+    on_na(pk.h, msg);
+    return;
+  case icmp6::type::router_advertisement:
+    on_ra(pk.h, msg);
+    return;
+  case icmp6::type::redirect:
+    on_redirect(pk.h, msg);
+    return;
+  case icmp6::type::mld_query:
+    on_mld_query(pk.h, msg);
+    return;
+  default:
+    return; // errors: path MTU and transport errors (phase 9, later step); others ignored
+  }
+}
+
+// --- neighbor discovery -----------------------------------------------------------------------
+v6::neighbor* stack::v6_neighbor(const io::ipv6_address& ip) noexcept {
+  for (auto& n : v6v().neighbors)
+    if (n.state != v6::nud::unused && n.ip == ip)
+      return &n;
+  return nullptr;
+}
+
+v6::neighbor& stack::v6_new_neighbor(const io::ipv6_address& ip, time::instant now) noexcept {
+  auto v = v6v();
+  v6::neighbor* slot = nullptr;
+  for (auto& n : v.neighbors)
+    if (n.state == v6::nud::unused) {
+      slot = &n;
+      break;
+    }
+  if (!slot) { // evict the least recently used, a resolution in progress last
+    for (auto& n : v.neighbors)
+      if (!slot || (n.state != v6::nud::incomplete &&
+                    (slot->state == v6::nud::incomplete || n.used < slot->used)))
+        slot = &n;
+    ++v.s->st.neighbors_evicted;
+    if (slot->state == v6::nud::incomplete)
+      v6_flush_pending(slot->ip, nullptr);
+  }
+  *slot = {};
+  slot->ip = ip;
+  slot->used = now;
+  return *slot;
+}
+
+void stack::v6_flush_pending(const io::ipv6_address& ip, const io::mac_address* mac) noexcept {
+  for (auto& p : v6v().pending) {
+    if (p.frame.empty() || p.next_hop != ip)
+      continue;
+    vtr::lease f = std::move(p.frame);
+    if (!mac) {
+      ++v6v().s->st.pending_dropped;
+      continue;
+    }
+    auto b = f.bytes();
+    for (int i = 0; i < 6; ++i)
+      b[i] = std::byte{mac->bytes[i]};
+    (void)send_frame(std::move(f));
+  }
+}
+
+void stack::send_ns(const io::ipv6_address& target, const io::ipv6_address& dst,
+                    bool dad) noexcept {
+  auto v = v6v();
+  const io::ipv6_address src = dad ? io::ipv6_address{} : ipv6_source_for(target);
+  if (!dad && src.is_any())
+    return; // no address to solicit from yet
+  std::byte m[32]{};
+  const std::size_t n = nd::write_ns(m, target, dad ? nullptr : &cfg_.mac);
+  ++v.s->st.neighbor_solicitations_sent;
+  (void)send_icmp6(std::span(m, n), src, dst, 255);
+}
+
+void stack::send_rs() noexcept {
+  auto v = v6v();
+  const io::ipv6_address src = ipv6_link_local();
+  std::byte m[16]{};
+  const std::size_t n = nd::write_rs(m, src.is_any() ? nullptr : &cfg_.mac);
+  ++v.s->st.router_solicitations_sent;
+  (void)send_icmp6(std::span(m, n), src, all_routers6, 255);
+}
+
+void stack::on_ns(const ip::v6::header& h, std::span<const std::byte> msg) noexcept {
+  auto v = v6v();
+  const auto ns = nd::parse_ns(h, msg);
+  if (!ns) {
+    ++v.s->st.nd_invalid;
+    return;
+  }
+  v6::address_slot* mine = v6_find_address(ns->target);
+  if (!mine || mine->state == v6::address_state::duplicate)
+    return; // not for one of our addresses
+  if (mine->state == v6::address_state::tentative) {
+    // RFC 4862 5.4.3: another node's DAD for the same address makes ours a duplicate; a
+    // solicitation from a real address is for resolution and is not answered yet.
+    if (h.source.is_any()) {
+      ++v.s->st.dad_duplicates;
+      mine->state = v6::address_state::duplicate;
+      mine->dad_at = time::instant::max();
+      v6_leave(io::ipv6_address::solicited_node(mine->address));
+    }
+    return;
+  }
+  const time::instant now = clock_.now();
+  if (h.source.is_any()) { // another node's DAD for our address: defend (RFC 4861 7.2.4)
+    std::byte m[32]{};
+    const std::size_t n = nd::write_na(m, ns->target, false, true, cfg_.mac);
+    ++v.s->st.neighbor_advertisements_sent;
+    (void)send_icmp6(std::span(m, n), ns->target, all_nodes6, 255);
+    return;
+  }
+  // RFC 4861 7.2.3: the source's link-layer address goes into the cache, as stale when it
+  // is new or different.
+  if (ns->opts.source_link_layer) {
+    v6::neighbor* e = v6_neighbor(h.source);
+    if (!e) {
+      e = &v6_new_neighbor(h.source, now);
+      e->mac = *ns->opts.source_link_layer;
+      e->state = v6::nud::stale;
+    } else if (e->state == v6::nud::incomplete) {
+      e->mac = *ns->opts.source_link_layer;
+      e->state = v6::nud::stale;
+      e->timer = time::instant::max();
+      v6_flush_pending(h.source, &e->mac);
+    } else if (e->mac != *ns->opts.source_link_layer) {
+      e->mac = *ns->opts.source_link_layer;
+      e->state = v6::nud::stale;
+      e->timer = time::instant::max();
+    }
+  }
+  std::byte m[32]{};
+  const std::size_t n = nd::write_na(m, ns->target, true, true, cfg_.mac);
+  ++v.s->st.neighbor_advertisements_sent;
+  (void)send_icmp6(std::span(m, n), ns->target, h.source, 255);
+}
+
+void stack::on_na(const ip::v6::header& h, std::span<const std::byte> msg) noexcept {
+  auto v = v6v();
+  const auto na = nd::parse_na(h, msg);
+  if (!na) {
+    ++v.s->st.nd_invalid;
+    return;
+  }
+  if (v6::address_slot* mine = v6_find_address(na->target)) {
+    // RFC 4862 5.4.4: an advertisement for a tentative address means it is a duplicate;
+    // for one in use, another node claims it (logged: counted).
+    if (mine->state == v6::address_state::tentative) {
+      ++v.s->st.dad_duplicates;
+      mine->state = v6::address_state::duplicate;
+      mine->dad_at = time::instant::max();
+      v6_leave(io::ipv6_address::solicited_node(mine->address));
+    } else if (mine->usable()) {
+      ++v.s->st.address_conflicts;
+    }
+    return;
+  }
+  v6::neighbor* e = v6_neighbor(na->target);
+  if (!e)
+    return; // RFC 4861 7.2.5: no entry, no new one
+  const time::instant now = clock_.now();
+  const auto& lla = na->opts.target_link_layer;
+  if (e->state == v6::nud::incomplete) {
+    if (!lla)
+      return;
+    e->mac = *lla;
+    e->state = na->solicited ? v6::nud::reachable : v6::nud::stale;
+    e->timer = na->solicited ? after_ms(now, v.s->reachable_ms) : time::instant::max();
+    e->probes = 0;
+    e->router = na->router;
+    note_deadline(e->timer);
+    v6_flush_pending(e->ip, &e->mac);
+    return;
+  }
+  const bool different = lla && *lla != e->mac;
+  if (!na->override_flag && different) {
+    if (e->state == v6::nud::reachable) {
+      e->state = v6::nud::stale;
+      e->timer = time::instant::max();
+    }
+    return;
+  }
+  if (lla)
+    e->mac = *lla;
+  if (na->solicited) {
+    e->state = v6::nud::reachable;
+    e->timer = after_ms(now, v.s->reachable_ms);
+    e->probes = 0;
+    note_deadline(e->timer);
+  } else if (different) {
+    e->state = v6::nud::stale;
+    e->timer = time::instant::max();
+  }
+  if (e->router && !na->router) { // no longer a router (7.2.5): out of the router list
+    for (auto& r : v.routers)
+      if (r.ip == e->ip)
+        r = {};
+  }
+  e->router = na->router;
+}
+
+void stack::on_ra(const ip::v6::header& h, std::span<const std::byte> msg) noexcept {
+  auto v = v6v();
+  const auto ra = nd::parse_ra(h, msg);
+  if (!ra) {
+    ++v.s->st.nd_invalid;
+    return;
+  }
+  ++v.s->st.router_advertisements;
+  const time::instant now = clock_.now();
+  auto& s = *v.s;
+  s.rs_at = time::instant::max(); // solicitation answered (RFC 4861 6.3.7)
+  s.rs_left = 0;
+  if (ra->hop_limit != 0)
+    s.hop_limit = ra->hop_limit;
+  if (ra->reachable_time != 0 && ra->reachable_time != s.base_reachable_ms &&
+      ra->reachable_time <= 3600000) {
+    s.base_reachable_ms = ra->reachable_time;
+    v6_randomize_reachable();
+  }
+  if (ra->retrans_timer != 0)
+    s.retrans_ms = ra->retrans_timer;
+  if (ra->opts.mtu && *ra->opts.mtu >= ip::v6::minimum_mtu && *ra->opts.mtu <= caps_.mtu)
+    s.link_mtu = static_cast<std::uint16_t>(*ra->opts.mtu);
+  // The default router list (6.3.4).
+  v6::router* r = nullptr;
+  for (auto& e : v.routers)
+    if (!e.ip.is_any() && e.ip == h.source)
+      r = &e;
+  if (ra->router_lifetime == 0) {
+    if (r)
+      *r = {};
+  } else {
+    if (!r)
+      for (auto& e : v.routers)
+        if (e.ip.is_any()) {
+          r = &e;
+          break;
+        }
+    if (r) {
+      r->ip = h.source;
+      r->until = now + time::seconds(ra->router_lifetime);
+      note_deadline(r->until);
+    }
+  }
+  // The router's link-layer address (6.3.4: stale when new or changed).
+  if (ra->opts.source_link_layer) {
+    v6::neighbor* e = v6_neighbor(h.source);
+    if (!e) {
+      e = &v6_new_neighbor(h.source, now);
+      e->mac = *ra->opts.source_link_layer;
+      e->state = v6::nud::stale;
+    } else if (e->state == v6::nud::incomplete || e->mac != *ra->opts.source_link_layer) {
+      const bool was_incomplete = e->state == v6::nud::incomplete;
+      e->mac = *ra->opts.source_link_layer;
+      e->state = v6::nud::stale;
+      e->timer = time::instant::max();
+      if (was_incomplete)
+        v6_flush_pending(h.source, &e->mac);
+    }
+    e->router = true;
+  } else if (v6::neighbor* e = v6_neighbor(h.source)) {
+    e->router = true;
+  }
+  // Prefixes: on-link ones (6.3.4) and autonomous ones (RFC 4862 5.5.3).
+  for (std::uint8_t i = 0; i < ra->opts.prefix_count; ++i) {
+    const auto& pi = ra->opts.prefixes[i];
+    if (pi.prefix.is_link_local() || pi.prefix.is_multicast() || pi.length > 128 ||
+        pi.preferred_lifetime > pi.valid_lifetime) {
+      ++s.st.prefixes_ignored;
+      continue;
+    }
+    if (pi.on_link) {
+      v6::prefix* p = nullptr;
+      for (auto& e : v.prefixes)
+        if (e.length == pi.length && e.prefix.matches(pi.prefix, pi.length))
+          p = &e;
+      if (pi.valid_lifetime == 0) {
+        if (p)
+          *p = {};
+      } else {
+        if (!p)
+          for (auto& e : v.prefixes)
+            if (e.length == 0) {
+              p = &e;
+              break;
+            }
+        if (p) {
+          p->prefix = pi.prefix;
+          p->length = pi.length;
+          p->until = lifetime(now, pi.valid_lifetime);
+          note_deadline(p->until);
+        } else {
+          ++s.st.prefixes_ignored;
+        }
+      }
+    }
+    if (!pi.autonomous)
+      continue;
+    if (pi.length != 64) { // an identifier is 64 bits on Ethernet (RFC 4862 5.5.3 (d))
+      ++s.st.prefixes_ignored;
+      continue;
+    }
+    v6::address_slot* existing = nullptr;
+    for (auto& a : v.addresses)
+      if (a.state != v6::address_state::unused && a.autoconfigured &&
+          a.address.matches(pi.prefix, 64))
+        existing = &a;
+    if (!existing) {
+      if (pi.valid_lifetime == 0)
+        continue;
+      if (!v6_add_address(v6_interface_id(pi.prefix, 0), 64, true,
+                          lifetime(now, pi.preferred_lifetime), lifetime(now, pi.valid_lifetime),
+                          false))
+        ++s.st.prefixes_ignored;
+      continue;
+    }
+    if (existing->state == v6::address_state::duplicate)
+      continue;
+    // 5.5.3 (e): the preferred lifetime as given; the valid lifetime as given if above
+    // two hours or above what remains, else two hours (no shortening by a stray RA).
+    existing->preferred_until = lifetime(now, pi.preferred_lifetime);
+    if (existing->state == v6::address_state::deprecated && pi.preferred_lifetime != 0)
+      existing->state = v6::address_state::preferred;
+    const time::instant given = lifetime(now, pi.valid_lifetime);
+    if (given > now + v6::two_hours || given > existing->valid_until)
+      existing->valid_until = given;
+    else if (existing->valid_until > now + v6::two_hours)
+      existing->valid_until = now + v6::two_hours;
+    note_deadline(std::min(existing->preferred_until, existing->valid_until));
+  }
+}
+
+void stack::on_redirect(const ip::v6::header& h, std::span<const std::byte> msg) noexcept {
+  auto v = v6v();
+  const auto r = nd::parse_redirect(h, msg);
+  // 8.1: from the current first hop for the destination.
+  if (!r || v6_next_hop(r->destination) != h.source) {
+    ++v.s->st.nd_invalid;
+    return;
+  }
+  ++v.s->st.redirects;
+  v6::destination* d = nullptr;
+  for (auto& e : v.destinations)
+    if (e.in_use() && e.dst == r->destination)
+      d = &e;
+  if (!d) {
+    for (auto& e : v.destinations)
+      if (!e.in_use()) {
+        d = &e;
+        break;
+      }
+    if (!d) { // the oldest goes
+      d = &v.destinations[0];
+      for (auto& e : v.destinations)
+        if (e.expires < d->expires)
+          d = &e;
+    }
+    *d = {};
+    d->dst = r->destination;
+  }
+  d->redirect = r->target;
+  // 8.3: the target's link-layer address, if given, into the cache.
+  if (r->opts.target_link_layer) {
+    const time::instant now = clock_.now();
+    v6::neighbor* e = v6_neighbor(r->target);
+    if (!e)
+      e = &v6_new_neighbor(r->target, now);
+    if (e->state == v6::nud::incomplete || e->state == v6::nud::unused ||
+        e->mac != *r->opts.target_link_layer) {
+      const bool was_incomplete = e->state == v6::nud::incomplete;
+      e->mac = *r->opts.target_link_layer;
+      e->state = v6::nud::stale;
+      e->timer = time::instant::max();
+      if (was_incomplete)
+        v6_flush_pending(r->target, &e->mac);
+    }
+    if (r->target != r->destination)
+      e->router = true;
+  }
+}
+
+// --- output -----------------------------------------------------------------------------------
+vtr::lease stack::begin_ipv6(std::size_t payload) noexcept {
+  if (ethernet::header_size + ip::v6::header_size + payload > max_frame)
+    return {};
+  vtr::lease f = new_frame();
+  if (f.empty())
+    return f;
+  f.clear(static_cast<std::uint32_t>(ethernet::header_size + ip::v6::header_size));
+  return f;
+}
+
+void stack::finish_ipv6(vtr::lease& f, std::uint8_t next_header, const io::ipv6_address& src,
+                        const io::ipv6_address& dst, std::uint8_t hop_limit,
+                        std::uint8_t traffic_class) noexcept {
+  ip::v6::header h;
+  h.traffic_class = traffic_class;
+  h.payload_length = static_cast<std::uint16_t>(f.size());
+  h.next_header = next_header;
+  h.hop_limit = hop_limit;
+  h.source = src;
+  h.destination = dst;
+  ip::v6::write(f.prepend(ip::v6::header_size), h);
+}
+
+bool stack::send_icmp6(std::span<const std::byte> msg, const io::ipv6_address& src,
+                       const io::ipv6_address& dst, std::uint8_t hop_limit,
+                       bool router_alert) noexcept {
+  const std::size_t extra = router_alert ? ip::v6::router_alert_header_size : 0;
+  vtr::lease f = begin_ipv6(extra + msg.size());
+  if (f.empty())
+    return true;
+  if (router_alert)
+    ip::v6::write_router_alert_header(f.append(static_cast<std::uint32_t>(extra)),
+                                      ip::v6::next::icmp6);
+  auto out = f.append(static_cast<std::uint32_t>(msg.size()));
+  std::memcpy(out.data(), msg.data(), msg.size());
+  out[2] = out[3] = std::byte{0};
+  icmp6::seal(src, dst, out);
+  finish_ipv6(f, router_alert ? ip::v6::next::hop_by_hop : ip::v6::next::icmp6, src, dst,
+              hop_limit);
+  return send_ipv6(std::move(f), dst);
+}
+
+io::ipv6_address stack::v6_next_hop(const io::ipv6_address& dst) noexcept {
+  auto v = v6v();
+  if (dst.is_link_local() || dst.is_multicast())
+    return dst;
+  for (const auto& d : v.destinations)
+    if (!d.redirect.is_any() && d.dst == dst)
+      return d.redirect;
+  for (const auto& a : v.addresses) // our own prefixes are on the link (static addresses)
+    if (a.usable() && !a.autoconfigured && !a.address.is_link_local() &&
+        a.address.matches(dst, a.prefix_length))
+      return dst;
+  for (const auto& p : v.prefixes)
+    if (p.length != 0 && dst.matches(p.prefix, p.length))
+      return dst;
+  // A default router: one known reachable first (RFC 4861 6.3.6), else the first.
+  const v6::router* pick = nullptr;
+  for (const auto& r : v.routers) {
+    if (r.ip.is_any())
+      continue;
+    const v6::neighbor* n = v6_neighbor(r.ip);
+    if (n && n->state != v6::nud::incomplete) {
+      pick = &r;
+      break;
+    }
+    if (!pick)
+      pick = &r;
+  }
+  return pick ? pick->ip : io::ipv6_address{}; // none: not on-link (RFC 4943)
+}
+
+bool stack::send_ipv6(vtr::lease f, const io::ipv6_address& dst) noexcept {
+  auto v = v6v();
+  auto eth = f.prepend(ethernet::header_size);
+  ethernet::header h{{}, cfg_.mac, ethernet::type_ipv6};
+  ++v.s->st.sent;
+  if (dst.is_multicast()) {
+    h.destination = io::mac_address::for_ipv6_multicast(dst);
+    ethernet::write(eth, h);
+    return send_frame(std::move(f));
+  }
+  const io::ipv6_address hop = v6_next_hop(dst);
+  if (hop.is_any()) {
+    ++v.s->st.no_route;
+    return true;
+  }
+  const time::instant now = clock_.now();
+  v6::neighbor* e = v6_neighbor(hop);
+  if (e && e->state != v6::nud::incomplete) {
+    e->used = now;
+    if (e->state == v6::nud::stale) { // 7.3.3: first use of a stale entry starts the delay
+      e->state = v6::nud::delay;
+      e->timer = now + v6::delay_first_probe;
+      note_deadline(e->timer);
+    }
+    h.destination = e->mac;
+    ethernet::write(eth, h);
+    return send_frame(std::move(f));
+  }
+  // Resolve: park the frame and solicit (7.2.2).
+  ethernet::write(eth, h);
+  v6::pending_frame* slot = nullptr;
+  for (auto& p : v.pending)
+    if (p.frame.empty()) {
+      slot = &p;
+      break;
+    }
+  if (!slot) {
+    ++v.s->st.pending_dropped;
+    return true;
+  }
+  slot->frame = std::move(f);
+  slot->next_hop = hop;
+  if (!e) {
+    e = &v6_new_neighbor(hop, now);
+    e->state = v6::nud::incomplete;
+    e->probes = 1;
+    e->timer = after_ms(now, v.s->retrans_ms);
+    note_deadline(e->timer);
+    send_ns(hop, io::ipv6_address::solicited_node(hop), false);
+  }
+  return true;
+}
+
+// --- timers -----------------------------------------------------------------------------------
+time::instant stack::v6_deadline() noexcept {
+  auto v = v6v();
+  time::instant t = std::min(v.s->rs_at, v.s->general_report_at);
+  for (const auto& a : v.addresses) {
+    if (a.state == v6::address_state::unused || a.state == v6::address_state::duplicate)
+      continue;
+    // Only what is still ahead: a tentative address looks at its preferred lifetime when DAD
+    // ends, a deprecated one has it behind it.
+    t = std::min(t, a.valid_until);
+    if (a.state == v6::address_state::tentative)
+      t = std::min(t, a.dad_at);
+    else if (a.state == v6::address_state::preferred)
+      t = std::min(t, a.preferred_until);
+  }
+  for (const auto& n : v.neighbors)
+    if (n.state != v6::nud::unused)
+      t = std::min(t, n.timer);
+  for (const auto& r : v.routers)
+    if (!r.ip.is_any())
+      t = std::min(t, r.until);
+  for (const auto& p : v.prefixes)
+    if (p.length != 0)
+      t = std::min(t, p.until);
+  for (const auto& g : v.groups)
+    if (g.reports_left != 0)
+      t = std::min(t, g.report_at);
+  return t;
+}
+
+void stack::v6_service(time::instant now) noexcept {
+  auto v = v6v();
+  auto& s = *v.s;
+  // Addresses: DAD steps, then lifetimes.
+  for (auto& a : v.addresses) {
+    if (a.state == v6::address_state::unused || a.state == v6::address_state::duplicate)
+      continue;
+    if (a.state == v6::address_state::tentative && now >= a.dad_at) {
+      if (a.dad_left > 0) {
+        --a.dad_left;
+        send_ns(a.address, io::ipv6_address::solicited_node(a.address), true);
+        a.dad_at = after_ms(now, s.retrans_ms);
+      } else { // no reply within RetransTimer: the address is ours (RFC 4862 5.4)
+        a.state =
+            now >= a.preferred_until ? v6::address_state::deprecated : v6::address_state::preferred;
+        a.dad_at = time::instant::max();
+        if (a.address.is_link_local() && !s.rs_left && s.rs_at == time::instant::max() &&
+            v.routers[0].ip.is_any()) {
+          // RFC 4861 6.3.7: solicit routers once the link-local address is usable, after a
+          // random delay of up to MAX_RTR_SOLICITATION_DELAY.
+          s.rs_left = v6::max_rtr_solicitations;
+          s.rs_at = now + time::milliseconds(static_cast<std::int64_t>(rng_.below(1000)));
+        }
+      }
+    }
+    if (now >= a.valid_until) {
+      v6_remove_address(a);
+      continue;
+    }
+    if (a.state == v6::address_state::preferred && now >= a.preferred_until)
+      a.state = v6::address_state::deprecated;
+  }
+  if (now >= s.rs_at) {
+    if (s.rs_left > 0) {
+      --s.rs_left;
+      send_rs();
+      s.rs_at = s.rs_left > 0 ? now + v6::rtr_solicitation_interval : time::instant::max();
+    } else {
+      s.rs_at = time::instant::max();
+    }
+  }
+  // Neighbors (RFC 4861 7.3.3).
+  for (auto& n : v.neighbors) {
+    if (n.state == v6::nud::unused || now < n.timer)
+      continue;
+    switch (n.state) {
+    case v6::nud::incomplete:
+      if (n.probes < v6::max_multicast_solicit) {
+        ++n.probes;
+        n.timer = after_ms(now, s.retrans_ms);
+        send_ns(n.ip, io::ipv6_address::solicited_node(n.ip), false);
+      } else { // resolution failed: drop what waited (an ICMP error to ourselves is moot)
+        ++s.st.resolution_failures;
+        v6_flush_pending(n.ip, nullptr);
+        n = {};
+      }
+      break;
+    case v6::nud::reachable:
+      n.state = v6::nud::stale;
+      n.timer = time::instant::max();
+      break;
+    case v6::nud::delay:
+      n.state = v6::nud::probe;
+      n.probes = 1;
+      n.timer = after_ms(now, s.retrans_ms);
+      send_ns(n.ip, n.ip, false);
+      break;
+    case v6::nud::probe:
+      if (n.probes < v6::max_unicast_solicit) {
+        ++n.probes;
+        n.timer = after_ms(now, s.retrans_ms);
+        send_ns(n.ip, n.ip, false);
+      } else {
+        ++s.st.resolution_failures;
+        n = {};
+      }
+      break;
+    default:
+      n.timer = time::instant::max();
+      break;
+    }
+  }
+  for (auto& r : v.routers)
+    if (!r.ip.is_any() && now >= r.until)
+      r = {};
+  for (auto& p : v.prefixes)
+    if (p.length != 0 && now >= p.until)
+      p = {};
+  v6_send_reports(now);
+}
+
+} // namespace vtr::net

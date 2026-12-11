@@ -58,6 +58,8 @@ void stack::attach(transmit_fn fn, void* ctx, io::packet_capabilities caps) noex
   const auto mss = static_cast<std::uint16_t>(caps_.mtu - 40);
   if (cfg_.tcp.mss > mss)
     cfg_.tcp.mss = mss;
+  if (hooks_->v6_start)
+    hooks_->v6_start(*this);
 }
 
 // --- wakeups ------------------------------------------------------------------------------------
@@ -139,6 +141,8 @@ void stack::recompute_deadline() noexcept {
   for (const auto& p : path_mtus_)
     if (p.mtu != 0)
       t = std::min(t, p.expires);
+  if (hooks_->v6_deadline)
+    t = std::min(t, hooks_->v6_deadline(*this));
   next_deadline_ = std::min({t, announce_at_, tx_retry_at_, rx_retry_at_});
 }
 
@@ -192,6 +196,8 @@ void stack::service_timers(time::instant now) noexcept {
     hooks_->reasm_expire(*this, now);
   if (hooks_->igmp_service)
     hooks_->igmp_service(*this, now);
+  if (hooks_->v6_service)
+    hooks_->v6_service(*this, now);
   recompute_deadline();
 }
 

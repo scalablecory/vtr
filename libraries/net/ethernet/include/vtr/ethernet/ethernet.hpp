@@ -15,7 +15,7 @@
 namespace vtr::ethernet {
 
 inline constexpr std::size_t header_size = 14;
-inline constexpr std::uint16_t type_ipv4 = 0x0800, type_arp = 0x0806;
+inline constexpr std::uint16_t type_ipv4 = 0x0800, type_arp = 0x0806, type_ipv6 = 0x86dd;
 
 struct header {
   io::mac_address destination;

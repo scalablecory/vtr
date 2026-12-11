@@ -1,0 +1,149 @@
+// The native stack's IPv6 state (decision 0043): addresses, the neighbor cache, routers,
+// on-link prefixes, frames waiting for resolution, MLD groups and path MTUs. A
+// sized_stack holds it only when its limits ask for IPv6 (stack_limits::ipv6_addresses);
+// the stack reaches it through a hook, so an IPv4-only stack has none of these fields.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/io/address.hpp>
+#include <vtr/random/siphash.hpp>
+#include <vtr/time/time.hpp>
+
+namespace vtr::net::v6 {
+
+// An address of the interface (RFC 4862 5.4: tentative until Duplicate Address Detection
+// passes; deprecated past its preferred lifetime, removed past its valid lifetime).
+enum class address_state : std::uint8_t { unused, tentative, preferred, deprecated, duplicate };
+struct address_slot {
+  io::ipv6_address address{};
+  std::uint8_t prefix_length = 64;
+  address_state state = address_state::unused;
+  bool autoconfigured = false;                 // from a router advertisement's prefix (SLAAC)
+  std::uint8_t dad_left = 0;                   // neighbor solicitations still to send
+  time::instant dad_at = time::instant::max(); // the next DAD step
+  time::instant preferred_until = time::instant::max(); // max(): forever
+  time::instant valid_until = time::instant::max();
+  [[nodiscard]] bool usable() const noexcept {
+    return state == address_state::preferred || state == address_state::deprecated;
+  }
+};
+
+// Neighbor reachability (RFC 4861 7.3.2).
+enum class nud : std::uint8_t { unused, incomplete, reachable, stale, delay, probe };
+struct neighbor {
+  io::ipv6_address ip{};
+  io::mac_address mac{};
+  nud state = nud::unused;
+  bool router = false;
+  std::uint8_t probes = 0;                    // solicitations sent in this state
+  time::instant timer = time::instant::max(); // the state's next step
+  time::instant used{};                       // last use, for eviction
+};
+
+struct router {
+  io::ipv6_address ip{};
+  time::instant until{}; // lifetime end; an unused entry has a zero address
+};
+struct prefix {
+  io::ipv6_address prefix{};
+  std::uint8_t length = 0; // 0: unused
+  time::instant until = time::instant::max();
+};
+struct pending_frame {
+  vtr::lease frame; // a complete Ethernet frame missing only its destination MAC
+  io::ipv6_address next_hop{};
+};
+// A group the interface listens to (MLDv2, RFC 3810): solicited-node groups of our
+// addresses and those the application joined, counted.
+struct group {
+  io::ipv6_address group{};
+  std::uint8_t refs = 0;         // 0: unused
+  std::uint8_t reports_left = 0; // unsolicited reports still to send (Robustness Variable)
+  time::instant report_at = time::instant::max();
+  bool leaving = false; // a state-change report for leaving is pending
+};
+// A path MTU estimate below the link's (Packet Too Big, RFC 8201), or a redirect (RFC
+// 4861 8.3): the destination cache's entries this stack keeps.
+struct destination {
+  io::ipv6_address dst{};
+  std::uint16_t mtu = 0;       // 0: the link MTU
+  io::ipv6_address redirect{}; // a better first hop; any(): none
+  time::instant expires = time::instant::max();
+  [[nodiscard]] bool in_use() const noexcept { return mtu != 0 || !redirect.is_any(); }
+};
+
+struct stats {
+  std::uint64_t received = 0, sent = 0, bad_packets = 0, not_for_us = 0, bad_icmp = 0,
+                nd_invalid = 0, neighbor_solicitations_sent = 0, neighbor_advertisements_sent = 0,
+                router_solicitations_sent = 0, router_advertisements = 0, redirects = 0,
+                dad_duplicates = 0, address_conflicts = 0, echo_replies = 0, mld_reports = 0,
+                mld_queries = 0, no_route = 0, resolution_failures = 0, pending_dropped = 0,
+                neighbors_evicted = 0, prefixes_ignored = 0, parameter_problems = 0,
+                unknown_next_header = 0, fragments_dropped = 0, packet_too_big = 0,
+                errors_received = 0, errors_sent = 0, errors_rate_limited = 0;
+};
+
+// Protocol constants (RFC 4861 10, RFC 4862, RFC 3810 9).
+inline constexpr time::duration max_rtr_solicitation_delay = time::seconds(1);
+inline constexpr time::duration rtr_solicitation_interval = time::seconds(4);
+inline constexpr unsigned max_rtr_solicitations = 3;
+inline constexpr unsigned max_multicast_solicit = 3, max_unicast_solicit = 3;
+inline constexpr time::duration delay_first_probe = time::seconds(5);
+inline constexpr std::uint32_t reachable_time_ms = 30000, retrans_timer_ms = 1000;
+inline constexpr unsigned dup_addr_detect_transmits = 1;
+inline constexpr unsigned mld_robustness = 2;
+inline constexpr time::duration mld_unsolicited_interval = time::seconds(1);
+inline constexpr time::duration mld_v1_querier_timeout = time::seconds(260);
+inline constexpr time::duration two_hours = time::seconds(7200); // RFC 4862 5.5.3 (e)
+
+// Everything else the IPv6 side keeps, besides the tables.
+struct state {
+  random::key iid_key{0, 0};   // RFC 7217 interface identifiers (a subkey of the secret)
+  std::uint8_t hop_limit = 64; // Cur Hop Limit, from router advertisements
+  std::uint32_t base_reachable_ms = reachable_time_ms;
+  std::uint32_t reachable_ms = reachable_time_ms; // randomized from the base (6.3.2)
+  std::uint32_t retrans_ms = retrans_timer_ms;
+  std::uint16_t link_mtu = 0; // from an RA's MTU option; 0: the interface MTU
+  bool started = false;
+  std::uint8_t rs_left = 0;
+  time::instant rs_at = time::instant::max();
+  time::instant general_report_at = time::instant::max(); // answer to a general query
+  time::instant v1_querier_until{};                       // MLDv1 compatibility (RFC 3810 8)
+  std::uint32_t frag_id = 0;
+  std::uint64_t icmp_tokens = 0; // the error token bucket, as the IPv4 one
+  time::instant icmp_refill{};
+  stats st;
+};
+
+// What the stack sees of it: the tables and the state, from the sized_stack's storage.
+struct view {
+  std::span<address_slot> addresses;
+  std::span<neighbor> neighbors;
+  std::span<router> routers;
+  std::span<prefix> prefixes;
+  std::span<pending_frame> pending;
+  std::span<group> groups;
+  std::span<destination> destinations;
+  state* s = nullptr;
+};
+
+template <std::size_t Addresses, std::size_t Neighbors, std::size_t Groups>
+struct storage {
+  address_slot addresses[Addresses]{};
+  neighbor neighbors[Neighbors]{};
+  router routers[2]{};
+  prefix prefixes[4]{};
+  pending_frame pending[4]{};
+  group groups[Addresses + Groups]{};
+  destination destinations[8]{};
+  state s{};
+  view get() noexcept {
+    return {addresses, neighbors, routers, prefixes, pending, groups, destinations, &s};
+  }
+};
+struct no_storage {};
+
+} // namespace vtr::net::v6

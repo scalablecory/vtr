@@ -17,11 +17,14 @@ namespace vtr::net::testing {
 
 inline io::ipv4_address addr(std::uint8_t d) { return io::ipv4_address::from_octets(10, 0, 0, d); }
 
-struct sim_host {
-  sim_host(sim::ethernet_segment& seg, time::clock_ref clk, io::mac_address mac,
-           ip::interface_config ipc, std::uint64_t seed, std::uint32_t rx_buffer = 8192,
-           std::uint32_t tx_buffer = 8192, const tcp::config& tcp_cfg = {}, bool syn_cookies = true)
-      : port(seg, mac), tcp_mem(sized_stack<>::tcp_memory_needed(
+// A host whose stack has limits `L` (IPv6 tests give it IPv6 addresses).
+template <stack_limits L = stack_limits{}>
+struct basic_sim_host {
+  basic_sim_host(sim::ethernet_segment& seg, time::clock_ref clk, io::mac_address mac,
+                 ip::interface_config ipc, std::uint64_t seed, std::uint32_t rx_buffer = 8192,
+                 std::uint32_t tx_buffer = 8192, const tcp::config& tcp_cfg = {},
+                 bool syn_cookies = true)
+      : port(seg, mac), tcp_mem(sized_stack<L>::tcp_memory_needed(
                             config(mac, ipc, seed, rx_buffer, tx_buffer, tcp_cfg, syn_cookies))),
         net(config(mac, ipc, seed, rx_buffer, tx_buffer, tcp_cfg, syn_cookies), clk, tx, tcp_mem) {
     attach_device(net, port);
@@ -44,18 +47,21 @@ struct sim_host {
   sim::packet_port port;
   fixed_buffer_pool<2048, 256> tx, rx;
   std::vector<std::byte> tcp_mem;
-  sized_stack<> net;
+  sized_stack<L> net;
   io::cancel_source stop;
   struct hook_t : detached_hook {
-    sim_host* host = nullptr;
+    basic_sim_host* host = nullptr;
   } loop_hook{};
   bool loop_running = false;
 };
+using sim_host = basic_sim_host<>;
 
-// `Timers` is the executor's timer capacity (one per sleeping task or deadline).
-template <std::size_t Timers = 256>
+// `Timers` is the executor's timer capacity (one per sleeping task or deadline); `L`, the
+// limits of every host's stack.
+template <std::size_t Timers = 256, stack_limits L = stack_limits{}>
 class basic_sim_network {
 public:
+  using host_type = basic_sim_host<L>;
   explicit basic_sim_network(std::uint64_t seed = 1, sim::link_config link = {})
       : w(seed), b(w), clock(w), seg(b, link), ex(time::clock_ref(clock)) {}
   basic_sim_network(const basic_sim_network&) = delete;
@@ -69,23 +75,23 @@ public:
     }
   }
 
-  sim_host& add_host(std::uint8_t last_octet, bool configured = true) {
+  host_type& add_host(std::uint8_t last_octet, bool configured = true) {
     ip::interface_config ipc{};
     if (configured)
       ipc = {addr(last_octet), 24, {}};
     return add_host(last_octet, ipc);
   }
   // A host with MAC 02:00:00:00:00:`last_octet` and its own address, prefix and gateway.
-  sim_host& add_host(std::uint8_t last_octet, ip::interface_config ipc) {
+  host_type& add_host(std::uint8_t last_octet, ip::interface_config ipc) {
     io::mac_address mac{{0x02, 0, 0, 0, 0, last_octet}};
-    hosts.push_back(std::make_unique<sim_host>(seg, time::clock_ref(clock), mac, ipc, last_octet,
-                                               tcp_rx_buffer, tcp_tx_buffer, tcp_config,
-                                               syn_cookies));
+    hosts.push_back(std::make_unique<host_type>(seg, time::clock_ref(clock), mac, ipc, last_octet,
+                                                tcp_rx_buffer, tcp_tx_buffer, tcp_config,
+                                                syn_cookies));
     auto& h = *hosts.back();
     h.loop_running = true;
     h.loop_hook.host = &h;
     h.loop_hook.on_done = [](detached_hook* hk) noexcept {
-      static_cast<sim_host::hook_t*>(hk)->host->loop_running = false;
+      static_cast<typename host_type::hook_t*>(hk)->host->loop_running = false;
     };
     start_detached(receive_loop(h.net, h.port, h.rx, h.stop.token()), &h.loop_hook);
     return h;
@@ -143,7 +149,7 @@ public:
   sim::virtual_clock clock;
   sim::ethernet_segment seg;
   exec::fixed_executor<Timers> ex;
-  std::vector<std::unique_ptr<sim_host>> hosts;
+  std::vector<std::unique_ptr<host_type>> hosts;
   std::uint32_t tcp_rx_buffer = 8192, tcp_tx_buffer = 8192; // for hosts added after a change
   tcp::config tcp_config{};                                 // likewise
   bool syn_cookies = true;                                  // likewise

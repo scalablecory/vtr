@@ -26,7 +26,9 @@
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/gather.hpp>
 #include <vtr/ip/ipv4.hpp>
+#include <vtr/ip/ipv6.hpp>
 #include <vtr/ip/reassembly.hpp>
+#include <vtr/net/detail/ipv6_tables.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/tcp/tcp.hpp>
@@ -155,6 +157,12 @@ struct stack_limits {
   std::size_t path_mtus = 8;    // destinations with a path MTU estimate (RFC 1191)
   std::size_t groups = 4;       // multicast groups joined at once; 0: no IGMP
   std::size_t routes = 4;       // static routes besides the gateway (DHCP option 121)
+  // IPv6 (decision 0043): interface addresses, the link-local one among them; 0: no IPv6
+  // (none of its tables or code). Neighbor cache entries, and IPv6 groups the application
+  // may join besides the solicited-node groups of the addresses.
+  std::size_t ipv6_addresses = 0;
+  std::size_t ipv6_neighbors = 8;
+  std::size_t ipv6_groups = 4;
 };
 
 namespace detail {
@@ -499,6 +507,31 @@ public:
     lost_ctx_ = ctx;
   }
 
+  // IPv6 (decision 0043), for a stack whose limits give it IPv6 addresses; without, these
+  // do nothing and report nothing. Once a device is attached the stack forms a link-local
+  // address (an RFC 7217 identifier), checks it with DAD, solicits routers, and forms an
+  // address for each autonomous prefix they advertise (SLAAC, RFC 4862).
+  [[nodiscard]] bool has_ipv6() const noexcept { return hooks_->v6_tables != nullptr; }
+  [[nodiscard]] std::span<const v6::address_slot> ipv6_addresses() noexcept;
+  // A static address whose prefix is on the link; it is used once DAD passes. False
+  // without IPv6 or a free slot.
+  bool add_ipv6_address(const io::ipv6_address& a, std::uint8_t prefix_length = 64) noexcept;
+  // The link-local address once DAD passed; any() before (or without IPv6).
+  [[nodiscard]] io::ipv6_address ipv6_link_local() noexcept;
+  // The source for `dst` (RFC 6724 5 for one interface: the same address, then matching
+  // scope, then preferred over deprecated); any() when there is none.
+  [[nodiscard]] io::ipv6_address ipv6_source_for(const io::ipv6_address& dst) noexcept;
+  // Listen to an IPv6 multicast group, reporting it with MLDv2 (RFC 3810); counted, so
+  // joins and leaves pair up.
+  bool join_group6(const io::ipv6_address& g) noexcept;
+  void leave_group6(const io::ipv6_address& g) noexcept;
+  [[nodiscard]] const v6::stats* ipv6_stats() noexcept;
+  [[nodiscard]] std::span<const v6::neighbor> ipv6_neighbors() noexcept;
+  [[nodiscard]] std::span<const v6::router> ipv6_routers() noexcept;
+  // From router advertisements: Cur Hop Limit, the link MTU, the solicitation timers.
+  [[nodiscard]] std::uint8_t ipv6_hop_limit() noexcept;
+  [[nodiscard]] std::uint16_t ipv6_link_mtu() noexcept;
+
   // Enables IPv4 reassembly into leases from `pool`; each lease bounds the largest datagram
   // (capacity minus 20 header bytes). Without it, fragments are dropped and counted.
   void enable_reassembly(buffer_pool& pool) noexcept { reasm_pool_ = &pool; }
@@ -680,6 +713,13 @@ private:
     void (*reasm_expire)(stack&, time::instant) noexcept = nullptr;
     void (*igmp_input)(stack&, const ip::parsed&) noexcept = nullptr;
     void (*igmp_service)(stack&, time::instant) noexcept = nullptr;
+    // IPv6: its tables (in the sized_stack), a frame of ethertype 0x86dd, its timers and
+    // their next deadline, and the start once a device is attached.
+    v6::view (*v6_tables)(stack&) noexcept = nullptr;
+    void (*v6_input)(stack&, vtr::lease&, std::span<const std::byte>, bool) noexcept = nullptr;
+    void (*v6_service)(stack&, time::instant) noexcept = nullptr;
+    time::instant (*v6_deadline)(stack&) noexcept = nullptr;
+    void (*v6_start)(stack&) noexcept = nullptr;
   };
 
 protected:
@@ -850,6 +890,57 @@ private:
   static void hook_reasm_expire(stack& s, time::instant now) noexcept;
   static void hook_igmp_input(stack& s, const ip::parsed& pk) noexcept;
   static void hook_igmp_service(stack& s, time::instant now) noexcept;
+  template <stack_limits L>
+  static v6::view hook_v6_tables(stack& s) noexcept;
+  static void hook_v6_input(stack& s, vtr::lease& frame, std::span<const std::byte> p,
+                            bool l2_multicast) noexcept;
+  static void hook_v6_service(stack& s, time::instant now) noexcept;
+  static time::instant hook_v6_deadline(stack& s) noexcept;
+  static void hook_v6_start(stack& s) noexcept;
+
+  // IPv6 (stack_ipv6.cpp), reached only through the hooks above or after checking them.
+  [[nodiscard]] v6::view v6v() noexcept { return hooks_->v6_tables(*this); }
+  void v6_start() noexcept;
+  void on_ipv6(vtr::lease& frame, std::span<const std::byte> p, bool l2_multicast) noexcept;
+  void on_icmp6(const ip::v6::parsed& pk, std::span<const std::byte> msg) noexcept;
+  void on_ns(const ip::v6::header& h, std::span<const std::byte> msg) noexcept;
+  void on_na(const ip::v6::header& h, std::span<const std::byte> msg) noexcept;
+  void on_ra(const ip::v6::header& h, std::span<const std::byte> msg) noexcept;
+  void on_redirect(const ip::v6::header& h, std::span<const std::byte> msg) noexcept;
+  void on_mld_query(const ip::v6::header& h, std::span<const std::byte> msg) noexcept;
+  void v6_service(time::instant now) noexcept;
+  time::instant v6_deadline() noexcept;
+  bool v6_accepts(const io::ipv6_address& dst, bool for_nd) noexcept;
+  v6::address_slot* v6_find_address(const io::ipv6_address& a) noexcept;
+  // Adds an address in the tentative state and starts DAD; false when the table is full.
+  bool v6_add_address(const io::ipv6_address& a, std::uint8_t prefix_length, bool autoconf,
+                      time::instant preferred_until, time::instant valid_until,
+                      bool delay_first) noexcept;
+  void v6_remove_address(v6::address_slot& a) noexcept;
+  io::ipv6_address v6_interface_id(const io::ipv6_address& prefix, std::uint8_t counter) noexcept;
+  // A lease positioned at the IPv6 payload (Ethernet and IPv6 headers before it).
+  vtr::lease begin_ipv6(std::size_t payload) noexcept;
+  void finish_ipv6(vtr::lease& f, std::uint8_t next_header, const io::ipv6_address& src,
+                   const io::ipv6_address& dst, std::uint8_t hop_limit,
+                   std::uint8_t traffic_class = 0) noexcept;
+  // f: an IPv6 packet with Ethernet headroom. False only when the device refused it.
+  bool send_ipv6(vtr::lease f, const io::ipv6_address& dst) noexcept;
+  // An ICMPv6 message `msg` (its checksum zero) from `src` to `dst`, sealed and sent.
+  bool send_icmp6(std::span<const std::byte> msg, const io::ipv6_address& src,
+                  const io::ipv6_address& dst, std::uint8_t hop_limit,
+                  bool router_alert = false) noexcept;
+  void send_ns(const io::ipv6_address& target, const io::ipv6_address& dst, bool dad) noexcept;
+  void send_rs() noexcept;
+  void v6_flush_pending(const io::ipv6_address& ip, const io::mac_address* mac) noexcept;
+  v6::neighbor* v6_neighbor(const io::ipv6_address& ip) noexcept;
+  v6::neighbor& v6_new_neighbor(const io::ipv6_address& ip, time::instant now) noexcept;
+  // The first hop for `dst`: itself on the link, a router, or any() for none.
+  io::ipv6_address v6_next_hop(const io::ipv6_address& dst) noexcept;
+  void v6_join(const io::ipv6_address& g) noexcept;
+  void v6_leave(const io::ipv6_address& g) noexcept;
+  void v6_send_reports(time::instant now) noexcept;
+  void v6_report(std::span<const io::ipv6_address> groups, std::uint8_t record_type) noexcept;
+  void v6_randomize_reachable() noexcept;
 
   stack_config cfg_;
   const protocol_hooks* hooks_;
@@ -926,6 +1017,9 @@ struct stack::storage {
   std::array<path_mtu_entry, L.path_mtus> path_mtus{};
   std::array<group_slot, L.groups> groups{};
   std::array<ip::route, L.routes> routes{};
+  [[no_unique_address]] std::conditional_t<
+      (L.ipv6_addresses > 0), v6::storage<L.ipv6_addresses, L.ipv6_neighbors, L.ipv6_groups>,
+      v6::no_storage> v6{};
   tables view() noexcept {
     return {conns,   conn_index, timer_heap, due,    listeners, udps,
             pending, reasm,      path_mtus,  groups, routes};
@@ -953,6 +1047,14 @@ const stack::protocol_hooks& stack::hooks_for() noexcept {
       p.igmp_input = &hook_igmp_input;
       p.igmp_service = &hook_igmp_service;
     }
+    if constexpr (L.ipv6_addresses > 0) {
+      static_assert(L.ipv6_neighbors > 0 && L.ipv6_addresses <= 16 && L.ipv6_groups <= 64);
+      p.v6_tables = &hook_v6_tables<L>;
+      p.v6_input = &hook_v6_input;
+      p.v6_service = &hook_v6_service;
+      p.v6_deadline = &hook_v6_deadline;
+      p.v6_start = &hook_v6_start;
+    }
     return p;
   }();
   return h;
@@ -975,6 +1077,14 @@ public:
   static constexpr std::size_t tcp_memory_needed(const stack_config& c) noexcept {
     return tcp_memory_needed(c.tcp_rx_buffer, c.tcp_tx_buffer);
   }
+
+private:
+  friend class stack; // hook_v6_tables reaches the storage
 };
+
+template <stack_limits L>
+v6::view stack::hook_v6_tables(stack& s) noexcept {
+  return static_cast<stack::storage<L>&>(static_cast<sized_stack<L>&>(s)).v6.get();
+}
 
 } // namespace vtr::net

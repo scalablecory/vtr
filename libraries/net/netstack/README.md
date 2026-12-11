@@ -45,6 +45,30 @@ challenge-ACK limiter and the TCP counters in `stack_stats` (data, a few dozen b
 `netstack_udp_only` checks that the example links no TCP, reassembly or IGMP symbols;
 `netstack_all_protocols` shows the same patterns match in `netstack_test`.
 
+IPv6 (decision 0043; partial: the core only, so far). `stack_limits::ipv6_addresses`
+(0 by default: none of it) sizes the address table; `ipv6_neighbors` (8) and
+`ipv6_groups` (4) the neighbor cache and the groups the application may join. Its tables
+live in the `sized_stack` (`detail/ipv6_tables.hpp`) and its code is reached only through
+hooks, so a stack without it has neither (`netstack_udp_only` forbids the IPv6 symbols in
+the IPv4-only example). Once a device is attached, the stack forms a link-local address
+from an RFC 7217 identifier (SipHash under a subkey of `stack_config::secret` over the
+prefix and MAC: stable, not the EUI-64), checks it with DAD (RFC 4862 5.4: one
+solicitation after a random delay; an advertisement, or another node's DAD, makes it a
+duplicate), and solicits routers (three at most). Router advertisements set the hop limit,
+the link MTU, ReachableTime and RetransTimer, the default routers and on-link prefixes,
+and form an address for each autonomous /64 (SLAAC, with RFC 4862 5.5.3 (e)'s two-hour
+rule; addresses deprecate and expire with their lifetimes). Neighbor discovery follows
+RFC 4861 7: resolution parks up to four frames, then three multicast solicitations;
+reachability runs reachable, stale, delay (5 s), probe (three unicast solicitations);
+the override flag guards a known address; redirects from the current first hop apply.
+The stack defends its addresses, answers solicitations and echo requests (to its
+addresses and to groups it is in), and reports its groups with MLDv2 (RFC 3810: two
+unsolicited reports per change, answers to general and group queries, MLDv1 compatibility).
+`add_ipv6_address`, `ipv6_addresses`, `ipv6_link_local`, `ipv6_source_for` (RFC 6724 for
+one interface), `join_group6`/`leave_group6`, `ipv6_neighbors`, `ipv6_routers` and
+`ipv6_stats` are the API. Not yet: UDP and TCP over IPv6, ICMPv6 errors and Packet Too Big,
+fragments (dropped and counted), DHCPv6.
+
 Example: `examples/netstack_example.cpp` (frames in, frames out, with no device or executor: an ARP request and a ping answered, a TCP segment refused, a fragment dropped; a stack with UDP and ICMP only).
 
 Untrusted input: frames from the network, fuzzed by its own target (`netstack_input_fuzz`)
@@ -151,7 +175,8 @@ are dropped, `udp_queue_drops`).
 
 ## Not supported
 
-IPv6; more than one interface; forwarding; jumbo frames; TCP urgent data beyond inline
+IPv6 transports, ICMPv6 errors, IPv6 fragments and DHCPv6 (phase 9, in progress); more
+than one interface; forwarding; jumbo frames; TCP urgent data beyond inline
 delivery; raw sockets; multicast routing beyond one host's IGMP membership; more
 connections, listeners or UDP sockets than the composition's `stack_limits`.
 
@@ -180,3 +205,8 @@ socket, the ICMP token bucket, forged ICMP errors outside the TCP window, path M
 discovery through a simulated router (fragmentation needed with and without the next-hop
 MTU, a black hole, forged errors, UDP, ageing back up), IGMP timers,
 suppression and Leave, and address defense.
+`tests/ipv6_test.cpp` (`netstack_ipv6_test`) drives an IPv6 host from a raw peer: DAD and
+its failures, the defence, router solicitation, stable identifiers, resolution with a
+parked reply, its failure, the stale, delay and probe states, the override flag, SLAAC and
+the prefixes it refuses, lifetimes and the two-hour rule, router removal, redirects, MLD
+joins, leaves and queries, acceptance rules, and a stack without IPv6 ignoring it.

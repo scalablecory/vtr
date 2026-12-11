@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- IPv6 core (decision 0043; partial): `stack_limits::ipv6_addresses`, `ipv6_neighbors`,
+  `ipv6_groups`; a link-local address from an RFC 7217 identifier with DAD, router
+  discovery and SLAAC, neighbor discovery with unreachability detection, redirects, MLDv2
+  reports, ICMPv6 echo, source selection, `ipv6_stats`. A stack without IPv6 limits links
+  none of it (`netstack_udp_only`, `netstack_ipv6_linked`). The test harness takes the
+  stack's limits (`basic_sim_host<L>`, `basic_sim_network<Timers, L>`).
 - Static routes (`set_routes`, `static_routes`, `next_hop`; `stack_limits::routes`, 4 by
   default; `routes_dropped`) and the interface MTU (`set_interface_mtu`,
   `interface_mtu`), which `dhcp_host_adapter` applies from DHCP options 121 and 26. The

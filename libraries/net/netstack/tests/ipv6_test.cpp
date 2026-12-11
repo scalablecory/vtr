@@ -1,0 +1,810 @@
+// Stack-level tests for the native stack's IPv6 core (decision 0043): the link-local
+// address and duplicate address detection, router discovery and SLAAC, address lifetimes,
+// neighbor discovery and unreachability detection, MLDv2 reports, ICMPv6 echo, redirects,
+// and that a stack without IPv6 limits ignores IPv6 entirely. A raw peer on the simulated
+// segment crafts frames and captures what the stack sends.
+#include "sim_network.hpp"
+
+#include <cstring>
+#include <optional>
+#include <vector>
+#include <vtr/ethernet/ethernet.hpp>
+#include <vtr/ip/icmp6.hpp>
+#include <vtr/ip/ipv6.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr;
+using namespace vtr::time;
+namespace v6 = vtr::ip::v6;
+namespace icmp6 = vtr::ip::icmp6;
+namespace nd = vtr::ip::icmp6::nd;
+namespace mld = vtr::ip::icmp6::mld;
+
+namespace {
+constexpr net::stack_limits v6_limits = [] {
+  net::stack_limits l;
+  l.ipv6_addresses = 4;
+  l.ipv6_neighbors = 4;
+  return l;
+}();
+using network = net::testing::basic_sim_network<256, v6_limits>;
+using host = network::host_type;
+
+const io::mac_address peer_mac{{0x02, 0, 0, 0, 0, 0x99}};
+const io::ipv6_address peer_ll = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x99);
+const io::ipv6_address prefix1 = io::ipv6_address::from_groups(0x2001, 0xdb8, 1, 0, 0, 0, 0, 0);
+const io::ipv6_address remote = io::ipv6_address::from_groups(0x2001, 0xdb8, 9, 0, 0, 0, 0, 5);
+
+// What the stack sent: the IPv6 header, the upper-layer message after any extension
+// headers, and whether a Router Alert option came with it.
+struct sent {
+  io::mac_address dst_mac;
+  v6::header h;
+  std::uint8_t protocol = 0;
+  bool router_alert = false;
+  std::vector<std::byte> upper;
+  [[nodiscard]] int icmp_type() const {
+    return protocol == v6::next::icmp6 && !upper.empty() ? std::to_integer<int>(upper[0]) : -1;
+  }
+};
+std::optional<sent> decode(const std::vector<std::byte>& f) {
+  auto eh = ethernet::parse(f);
+  if (!eh || eh->type != ethernet::type_ipv6)
+    return std::nullopt;
+  auto pk = v6::parse(std::span(f).subspan(ethernet::header_size));
+  if (!pk)
+    return std::nullopt;
+  auto c = v6::walk(*pk, nullptr);
+  if (!c)
+    return std::nullopt;
+  sent s{eh->destination, pk->h, c->protocol, c->router_alert, {c->upper.begin(), c->upper.end()}};
+  return s;
+}
+
+struct raw_peer {
+  sim::packet_port port;
+  fixed_buffer_pool<2048, 64> pool;
+  std::vector<std::vector<std::byte>> captured;
+  io::cancel_source stop;
+  explicit raw_peer(sim::ethernet_segment& seg) : port(seg, peer_mac) {}
+  void send(std::span<const std::byte> f) {
+    auto l = pool.try_acquire();
+    std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
+    (void)port.try_transmit(std::move(l));
+  }
+  std::vector<sent> icmp(int type) const {
+    std::vector<sent> r;
+    for (auto& f : captured)
+      if (auto s = decode(f); s && s->icmp_type() == type)
+        r.push_back(*s);
+    return r;
+  }
+  std::size_t count(int type) const { return icmp(type).size(); }
+};
+
+// Runs the network for `d` of virtual time, to its end (run_until alone stops at the last
+// event before its limit).
+template <class Network>
+void advance(Network& n, duration d) {
+  const instant until = n.w.now() + d;
+  n.w.at(until, [] {});
+  n.run_until([&] { return n.w.now() >= until; }, d + seconds(1));
+}
+
+task<void> capture(raw_peer& p) {
+  while (!p.stop.requested()) {
+    auto r = co_await p.port.receive(p.pool.try_acquire(), p.stop.token());
+    if (!r.status)
+      co_return;
+    auto b = r.buffer.bytes();
+    p.captured.emplace_back(b.begin(), b.end());
+  }
+}
+
+// An IPv6 frame from the peer carrying `upper` after a header with `next`.
+std::vector<std::byte> ipv6_frame(io::mac_address dst_mac, const io::ipv6_address& src,
+                                  const io::ipv6_address& dst, std::uint8_t next,
+                                  std::span<const std::byte> upper, std::uint8_t hop = 255) {
+  std::vector<std::byte> f(ethernet::header_size + v6::header_size + upper.size());
+  ethernet::write(f, {dst_mac, peer_mac, ethernet::type_ipv6});
+  v6::header h;
+  h.payload_length = static_cast<std::uint16_t>(upper.size());
+  h.next_header = next;
+  h.hop_limit = hop;
+  h.source = src;
+  h.destination = dst;
+  v6::write(std::span(f).subspan(ethernet::header_size), h);
+  std::memcpy(f.data() + ethernet::header_size + v6::header_size, upper.data(), upper.size());
+  return f;
+}
+// An ICMPv6 message (its checksum is computed here).
+std::vector<std::byte> icmp6_frame(io::mac_address dst_mac, const io::ipv6_address& src,
+                                   const io::ipv6_address& dst, std::vector<std::byte> msg,
+                                   std::uint8_t hop = 255) {
+  msg[2] = msg[3] = std::byte{0};
+  icmp6::seal(src, dst, msg);
+  return ipv6_frame(dst_mac, src, dst, v6::next::icmp6, msg, hop);
+}
+io::mac_address mcast_mac(const io::ipv6_address& g) {
+  return io::mac_address::for_ipv6_multicast(g);
+}
+
+std::vector<std::byte> na_msg(const io::ipv6_address& target, bool solicited, bool override_flag,
+                              bool router = false, const io::mac_address& lla = peer_mac) {
+  std::vector<std::byte> m(32);
+  m.resize(nd::write_na(m, target, solicited, override_flag, lla));
+  if (router)
+    m[4] |= std::byte{0x80};
+  return m;
+}
+std::vector<std::byte> ns_msg(const io::ipv6_address& target, bool with_slla) {
+  std::vector<std::byte> m(32);
+  m.resize(nd::write_ns(m, target, with_slla ? &peer_mac : nullptr));
+  return m;
+}
+std::vector<std::byte> echo_msg(std::uint16_t id, std::uint16_t seq, std::size_t data = 8) {
+  std::vector<std::byte> m(icmp6::header_size + data, std::byte{0x5a});
+  icmp6::write_echo(m, icmp6::type::echo_request, id, seq);
+  return m;
+}
+
+struct prefix_opt {
+  io::ipv6_address prefix = prefix1;
+  std::uint8_t length = 64;
+  bool on_link = true, autonomous = true;
+  std::uint32_t valid = 86400, preferred = 14400;
+};
+// A router advertisement from the peer: hop limit, router lifetime, reachable time, MTU and
+// the given prefixes, with the peer's link-layer address.
+std::vector<std::byte> ra_msg(std::vector<prefix_opt> prefixes,
+                              std::uint16_t router_lifetime = 1800, std::uint8_t hop_limit = 0,
+                              std::uint32_t mtu = 0, std::uint32_t reachable_ms = 0) {
+  std::vector<std::byte> m(16);
+  m[0] = std::byte{icmp6::type::router_advertisement};
+  m[4] = std::byte{hop_limit};
+  store_be16(m.data() + 6, router_lifetime);
+  store_be32(m.data() + 8, reachable_ms);
+  std::byte slla[8];
+  nd::write_link_layer_option(slla, nd::option::source_link_layer, peer_mac);
+  m.insert(m.end(), slla, slla + 8);
+  if (mtu) {
+    std::byte o[8]{std::byte{nd::option::mtu}, std::byte{1}};
+    store_be32(o + 4, mtu);
+    m.insert(m.end(), o, o + 8);
+  }
+  for (const auto& p : prefixes) {
+    std::byte o[32]{std::byte{nd::option::prefix_information}, std::byte{4}};
+    o[2] = std::byte{p.length};
+    o[3] = std::byte{static_cast<std::uint8_t>((p.on_link ? 0x80 : 0) | (p.autonomous ? 0x40 : 0))};
+    store_be32(o + 4, p.valid);
+    store_be32(o + 8, p.preferred);
+    v6::write_address(o + 16, p.prefix);
+    m.insert(m.end(), o, o + 32);
+  }
+  return m;
+}
+
+const net::v6::address_slot* find_address(host& h, bool link_local) {
+  for (const auto& a : h.net.ipv6_addresses())
+    if (a.state != net::v6::address_state::unused && a.address.is_link_local() == link_local)
+      return &a;
+  return nullptr;
+}
+bool preferred(host& h, bool link_local) {
+  const auto* a = find_address(h, link_local);
+  return a && a->state == net::v6::address_state::preferred;
+}
+
+// A host and a capturing peer; runs until the host's link-local address is in use.
+struct lab {
+  network n;
+  host& h;
+  raw_peer peer;
+  explicit lab(std::uint64_t seed = 1) : n(seed), h(n.add_host(2)), peer(n.seg) {
+    n.ex.spawn(capture(peer));
+  }
+  ~lab() { // the capture's receive gives its lease back before the pool goes
+    peer.stop.request_cancel();
+    advance(n, milliseconds(1));
+  }
+  bool link_local_up() {
+    return n.run_until([&] { return !h.net.ipv6_link_local().is_any(); }, seconds(5));
+  }
+  io::ipv6_address ll() { return h.net.ipv6_link_local(); }
+  io::mac_address mac() const { return h.port.mac(); }
+};
+} // namespace
+
+// --- link-local address and DAD -------------------------------------------------------------
+
+TEST_CASE("netstack-ipv6: the link-local address passes DAD, then the host solicits routers") {
+  lab t;
+  const auto* a = find_address(t.h, true);
+  REQUIRE(a != nullptr);
+  CHECK(a->state == net::v6::address_state::tentative);
+  const io::ipv6_address addr = a->address;
+  CHECK(addr.is_link_local());
+  CHECK(t.ll().is_any()); // not usable while tentative
+  REQUIRE(t.link_local_up());
+  CHECK(t.ll() == addr);
+  // DAD: one solicitation from the unspecified address to the solicited-node group, without
+  // a source link-layer option (RFC 4862 5.4.2).
+  auto ns = t.peer.icmp(icmp6::type::neighbor_solicitation);
+  REQUIRE(ns.size() == 1u);
+  CHECK(ns[0].h.source.is_any());
+  CHECK(ns[0].h.destination == io::ipv6_address::solicited_node(addr));
+  CHECK(ns[0].dst_mac == mcast_mac(io::ipv6_address::solicited_node(addr)));
+  CHECK_EQ(ns[0].h.hop_limit, 255);
+  CHECK_EQ(ns[0].upper.size(), 24u);
+  CHECK(v6::read_address(ns[0].upper.data() + 8) == addr);
+  // The solicited-node group was reported (MLDv2, Router Alert, hop limit 1) before it.
+  auto reports = t.peer.icmp(icmp6::type::mld_v2_report);
+  REQUIRE(!reports.empty());
+  CHECK(reports[0].router_alert);
+  CHECK_EQ(reports[0].h.hop_limit, 1);
+  CHECK(reports[0].h.destination == mld::all_mldv2_routers);
+  // Router solicitation follows, from the link-local address with its link-layer option.
+  REQUIRE(t.n.run_until([&] { return t.peer.count(icmp6::type::router_solicitation) > 0; },
+                        seconds(3)));
+  auto rs = t.peer.icmp(icmp6::type::router_solicitation);
+  CHECK(rs[0].h.source == addr);
+  CHECK(rs[0].h.destination == io::ipv6_address::all_routers());
+  CHECK_EQ(rs[0].upper.size(), 16u);
+  // Unanswered: three in all, then silence (RFC 4861 6.3.7).
+  advance(t.n, seconds(20));
+  CHECK_EQ(t.peer.count(icmp6::type::router_solicitation), 3u);
+  CHECK_EQ(t.h.net.ipv6_stats()->router_solicitations_sent, 3u);
+}
+
+TEST_CASE("netstack-ipv6: the identifier is stable per secret and differs between hosts") {
+  io::ipv6_address a1, a2;
+  {
+    lab t(5);
+    a1 = find_address(t.h, true)->address;
+  }
+  {
+    lab t(5);
+    a2 = find_address(t.h, true)->address;
+  }
+  CHECK(a1 == a2); // the same secret and MAC: the same address (RFC 7217)
+  network n(5);
+  auto& h2 = n.add_host(3);
+  const auto* b = find_address(h2, true);
+  REQUIRE(b != nullptr);
+  CHECK(b->address != a1);
+  // Not the EUI-64 of the MAC (RFC 8064): no ff:fe in the middle.
+  CHECK(!(a1.bytes[11] == 0xff && a1.bytes[12] == 0xfe));
+}
+
+TEST_CASE("netstack-ipv6: an advertisement for the tentative address makes it a duplicate") {
+  lab t;
+  const io::ipv6_address addr = find_address(t.h, true)->address;
+  REQUIRE(t.n.run_until([&] { return t.peer.count(icmp6::type::neighbor_solicitation) > 0; },
+                        seconds(3)));
+  t.peer.send(icmp6_frame(mcast_mac(io::ipv6_address::all_nodes()), peer_ll,
+                          io::ipv6_address::all_nodes(), na_msg(addr, false, true)));
+  advance(t.n, seconds(5));
+  CHECK(find_address(t.h, true)->state == net::v6::address_state::duplicate);
+  CHECK(t.ll().is_any());
+  CHECK_EQ(t.h.net.ipv6_stats()->dad_duplicates, 1u);
+  CHECK_EQ(t.peer.count(icmp6::type::router_solicitation), 0u); // no usable address
+}
+
+TEST_CASE("netstack-ipv6: another node's DAD for the tentative address makes it a duplicate") {
+  lab t;
+  const io::ipv6_address addr = find_address(t.h, true)->address;
+  const auto group = io::ipv6_address::solicited_node(addr);
+  // Before our own DAD runs (the first waits a random delay): the solicitation reaches us
+  // through the solicited-node group we joined.
+  t.peer.send(icmp6_frame(mcast_mac(group), io::ipv6_address::any(), group, ns_msg(addr, false)));
+  advance(t.n, seconds(5));
+  CHECK(find_address(t.h, true)->state == net::v6::address_state::duplicate);
+  CHECK_EQ(t.h.net.ipv6_stats()->dad_duplicates, 1u);
+  // A solicitation from a real address for a tentative one is not answered (5.4.3).
+  CHECK_EQ(t.peer.count(icmp6::type::neighbor_advertisement), 0u);
+}
+
+TEST_CASE("netstack-ipv6: the host defends its address against another node's DAD") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  const auto addr = t.ll();
+  const auto group = io::ipv6_address::solicited_node(addr);
+  t.peer.send(icmp6_frame(mcast_mac(group), io::ipv6_address::any(), group, ns_msg(addr, false)));
+  REQUIRE(t.n.run_until([&] { return t.peer.count(icmp6::type::neighbor_advertisement) > 0; },
+                        seconds(1)));
+  auto na = t.peer.icmp(icmp6::type::neighbor_advertisement)[0];
+  CHECK(na.h.destination == io::ipv6_address::all_nodes()); // 7.2.4: to all-nodes
+  CHECK(na.h.source == addr);
+  const auto parsed = nd::parse_na(na.h, na.upper);
+  REQUIRE(parsed.has_value());
+  CHECK(!parsed->solicited);
+  CHECK(parsed->override_flag);
+  REQUIRE(parsed->opts.target_link_layer.has_value());
+  CHECK(*parsed->opts.target_link_layer == t.mac());
+  CHECK(find_address(t.h, true)->state == net::v6::address_state::preferred);
+}
+
+// --- neighbor discovery ----------------------------------------------------------------------
+
+TEST_CASE("netstack-ipv6: a solicitation is answered and its sender cached as stale") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  const auto addr = t.ll();
+  const auto group = io::ipv6_address::solicited_node(addr);
+  t.peer.send(icmp6_frame(mcast_mac(group), peer_ll, group, ns_msg(addr, true)));
+  REQUIRE(t.n.run_until([&] { return t.peer.count(icmp6::type::neighbor_advertisement) > 0; },
+                        seconds(1)));
+  auto na = t.peer.icmp(icmp6::type::neighbor_advertisement)[0];
+  CHECK(na.h.destination == peer_ll);
+  CHECK(na.dst_mac == peer_mac); // straight from the cache entry the solicitation made
+  const auto parsed = nd::parse_na(na.h, na.upper);
+  REQUIRE(parsed.has_value());
+  CHECK(parsed->solicited);
+  CHECK(!parsed->router);
+  bool found = false;
+  for (const auto& e : t.h.net.ipv6_neighbors())
+    if (e.ip == peer_ll) {
+      found = true;
+      CHECK(e.mac == peer_mac);
+      // Used by the reply, so already past stale.
+      CHECK(e.state == net::v6::nud::delay);
+    }
+  CHECK(found);
+}
+
+TEST_CASE("netstack-ipv6: invalid neighbor discovery messages are dropped") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  const auto addr = t.ll();
+  const auto group = io::ipv6_address::solicited_node(addr);
+  // Hop limit below 255: from off the link (RFC 4861 7.1.1).
+  t.peer.send(icmp6_frame(mcast_mac(group), peer_ll, group, ns_msg(addr, true), 254));
+  // DAD form (unspecified source) with a link-layer option.
+  t.peer.send(icmp6_frame(mcast_mac(group), io::ipv6_address::any(), group, ns_msg(addr, true)));
+  // A bad checksum.
+  auto f = icmp6_frame(mcast_mac(group), peer_ll, group, ns_msg(addr, true));
+  f.back() ^= std::byte{1};
+  t.peer.send(f);
+  advance(t.n, seconds(1));
+  CHECK_EQ(t.peer.count(icmp6::type::neighbor_advertisement), 0u);
+  CHECK_EQ(t.h.net.ipv6_stats()->nd_invalid, 2u);
+  CHECK_EQ(t.h.net.ipv6_stats()->bad_icmp, 1u);
+}
+
+TEST_CASE("netstack-ipv6: an echo request is answered after resolving its sender") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  const auto addr = t.ll();
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, addr, echo_msg(7, 1, 100), 64));
+  // No cache entry: the reply waits while the host solicits the peer.
+  REQUIRE(t.n.run_until(
+      [&] {
+        for (auto& s : t.peer.icmp(icmp6::type::neighbor_solicitation))
+          if (v6::read_address(s.upper.data() + 8) == peer_ll)
+            return true;
+        return false;
+      },
+      seconds(1)));
+  CHECK_EQ(t.peer.count(icmp6::type::echo_reply), 0u);
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, addr, na_msg(peer_ll, true, true)));
+  REQUIRE(t.n.run_until([&] { return t.peer.count(icmp6::type::echo_reply) > 0; }, seconds(1)));
+  auto r = t.peer.icmp(icmp6::type::echo_reply)[0];
+  CHECK(r.dst_mac == peer_mac);
+  CHECK(r.h.source == addr);
+  CHECK(r.h.destination == peer_ll);
+  CHECK_EQ(r.upper.size(), icmp6::header_size + 100);
+  CHECK_EQ(load_be16(r.upper.data() + 4), 7);
+  CHECK_EQ(load_be16(r.upper.data() + 6), 1);
+  CHECK_EQ(icmp6::verify(r.h.source, r.h.destination, r.upper), 0);
+  for (const auto& e : t.h.net.ipv6_neighbors())
+    if (e.ip == peer_ll)
+      CHECK(e.state == net::v6::nud::reachable);
+}
+
+TEST_CASE("netstack-ipv6: only an advertisement with the override flag replaces a known "
+          "link-layer address") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  const auto addr = t.ll();
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, addr, echo_msg(7, 1), 64));
+  advance(t.n, milliseconds(10));
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, addr, na_msg(peer_ll, true, true)));
+  advance(t.n, milliseconds(10));
+  auto entry = [&]() -> const net::v6::neighbor* {
+    for (const auto& e : t.h.net.ipv6_neighbors())
+      if (e.ip == peer_ll)
+        return &e;
+    return nullptr;
+  };
+  REQUIRE(entry() != nullptr);
+  REQUIRE(entry()->state == net::v6::nud::reachable);
+  const io::mac_address moved{{0x02, 0, 0, 0, 0, 0x98}};
+  // RFC 4861 7.2.5: without O, a different address only marks the entry stale.
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, addr, na_msg(peer_ll, false, false, false, moved)));
+  advance(t.n, milliseconds(10));
+  CHECK(entry()->mac == peer_mac);
+  CHECK(entry()->state == net::v6::nud::stale);
+  // With O, the address is replaced (and, unsolicited, the entry stays stale).
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, addr, na_msg(peer_ll, false, true, false, moved)));
+  advance(t.n, milliseconds(10));
+  CHECK(entry()->mac == moved);
+  CHECK(entry()->state == net::v6::nud::stale);
+}
+
+TEST_CASE("netstack-ipv6: an unanswered resolution gives up after three solicitations") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  const auto addr = t.ll();
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, addr, echo_msg(7, 1), 64));
+  advance(t.n, seconds(10));
+  std::size_t to_peer = 0;
+  for (auto& s : t.peer.icmp(icmp6::type::neighbor_solicitation))
+    if (v6::read_address(s.upper.data() + 8) == peer_ll) {
+      ++to_peer;
+      CHECK(s.h.destination == io::ipv6_address::solicited_node(peer_ll));
+    }
+  CHECK_EQ(to_peer, 3u);
+  CHECK_EQ(t.peer.count(icmp6::type::echo_reply), 0u);
+  CHECK_EQ(t.h.net.ipv6_stats()->resolution_failures, 1u);
+  CHECK_EQ(t.h.net.ipv6_stats()->pending_dropped, 1u);
+  for (const auto& e : t.h.net.ipv6_neighbors())
+    CHECK(e.state == net::v6::nud::unused);
+}
+
+TEST_CASE("netstack-ipv6: a stale neighbor is probed by unicast after the delay, then dropped") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  const auto addr = t.ll();
+  // An unsolicited advertisement does not create an entry (7.2.5); a solicitation does.
+  const auto group = io::ipv6_address::solicited_node(addr);
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, addr, na_msg(peer_ll, false, true)));
+  advance(t.n, milliseconds(10));
+  for (const auto& e : t.h.net.ipv6_neighbors())
+    CHECK(e.state == net::v6::nud::unused);
+  t.peer.send(icmp6_frame(mcast_mac(group), peer_ll, group, ns_msg(addr, true)));
+  advance(t.n, milliseconds(10));
+  const std::size_t before = t.peer.count(icmp6::type::neighbor_solicitation);
+  // The answer used the entry: delay, then probe after DELAY_FIRST_PROBE_TIME (5 s).
+  advance(t.n, seconds(4));
+  CHECK_EQ(t.peer.count(icmp6::type::neighbor_solicitation), before);
+  advance(t.n, seconds(5));
+  auto all = t.peer.icmp(icmp6::type::neighbor_solicitation);
+  std::size_t probes = 0;
+  for (std::size_t i = before; i < all.size(); ++i) {
+    CHECK(all[i].h.destination == peer_ll); // unicast
+    CHECK(all[i].dst_mac == peer_mac);
+    ++probes;
+  }
+  CHECK_EQ(probes, 3u); // MAX_UNICAST_SOLICIT
+  for (const auto& e : t.h.net.ipv6_neighbors())
+    CHECK(e.state == net::v6::nud::unused);
+}
+
+TEST_CASE(
+    "netstack-ipv6: a probe answered by a solicited advertisement makes the entry reachable") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  const auto addr = t.ll();
+  const auto group = io::ipv6_address::solicited_node(addr);
+  t.peer.send(icmp6_frame(mcast_mac(group), peer_ll, group, ns_msg(addr, true)));
+  const std::size_t before = [&] {
+    advance(t.n, milliseconds(10));
+    return t.peer.count(icmp6::type::neighbor_solicitation);
+  }();
+  REQUIRE(t.n.run_until([&] { return t.peer.count(icmp6::type::neighbor_solicitation) > before; },
+                        seconds(6)));
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, addr, na_msg(peer_ll, true, false)));
+  advance(t.n, seconds(3));
+  bool reachable = false;
+  for (const auto& e : t.h.net.ipv6_neighbors())
+    reachable |= e.ip == peer_ll && e.state == net::v6::nud::reachable;
+  CHECK(reachable);
+  CHECK_EQ(t.peer.count(icmp6::type::neighbor_solicitation), before + 1);
+  // ReachableTime later (15 to 45 s) it is stale again, with no traffic.
+  advance(t.n, seconds(50));
+  bool stale = false;
+  for (const auto& e : t.h.net.ipv6_neighbors())
+    stale |= e.ip == peer_ll && e.state == net::v6::nud::stale;
+  CHECK(stale);
+}
+
+// --- routers and SLAAC -----------------------------------------------------------------------
+
+TEST_CASE("netstack-ipv6: a router advertisement's prefix forms an address by SLAAC") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  t.peer.send(icmp6_frame(mcast_mac(io::ipv6_address::all_nodes()), peer_ll,
+                          io::ipv6_address::all_nodes(), ra_msg({prefix_opt{}}, 1800, 32, 1400)));
+  advance(t.n, milliseconds(10));
+  const auto* g = find_address(t.h, false);
+  REQUIRE(g != nullptr);
+  CHECK(g->state == net::v6::address_state::tentative);
+  CHECK(g->autoconfigured);
+  CHECK(g->address.matches(prefix1, 64));
+  // The identifier differs from the link-local one (RFC 7217: per prefix).
+  CHECK(std::memcmp(g->address.bytes.data() + 8, t.ll().bytes.data() + 8, 8) != 0);
+  REQUIRE(t.n.run_until([&] { return preferred(t.h, false); }, seconds(3)));
+  CHECK_EQ(t.h.net.ipv6_hop_limit(), 32);
+  CHECK_EQ(t.h.net.ipv6_link_mtu(), 1400);
+  REQUIRE(!t.h.net.ipv6_routers().empty());
+  CHECK(t.h.net.ipv6_routers()[0].ip == peer_ll);
+  // Source selection: global for a global destination, link-local for a link-local one.
+  CHECK(t.h.net.ipv6_source_for(remote) == g->address);
+  CHECK(t.h.net.ipv6_source_for(peer_ll) == t.ll());
+  // An off-link echo request is answered through the router, whose address came with the
+  // advertisement (no resolution).
+  const std::size_t ns_before = t.peer.count(icmp6::type::neighbor_solicitation);
+  t.peer.send(icmp6_frame(t.mac(), remote, g->address, echo_msg(1, 1), 60));
+  REQUIRE(t.n.run_until([&] { return t.peer.count(icmp6::type::echo_reply) > 0; }, seconds(1)));
+  auto r = t.peer.icmp(icmp6::type::echo_reply)[0];
+  CHECK(r.dst_mac == peer_mac);
+  CHECK(r.h.destination == remote);
+  CHECK(r.h.source == g->address);
+  CHECK_EQ(r.h.hop_limit, 32);
+  CHECK_EQ(t.peer.count(icmp6::type::neighbor_solicitation), ns_before);
+  // The global address's DAD came from the unspecified address too, though the link-local
+  // one was usable by then (RFC 4862 5.4.2).
+  bool dad_seen = false;
+  for (auto& s : t.peer.icmp(icmp6::type::neighbor_solicitation))
+    if (v6::read_address(s.upper.data() + 8) == g->address) {
+      dad_seen = true;
+      CHECK(s.h.source.is_any());
+    }
+  CHECK(dad_seen);
+  // Soliciting stopped once a router answered (three would go out over 9 s otherwise).
+  advance(t.n, seconds(12));
+  CHECK(t.h.net.ipv6_stats()->router_solicitations_sent <= 1u);
+}
+
+TEST_CASE("netstack-ipv6: prefixes that cannot form an address are ignored") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  prefix_opt short_prefix;
+  short_prefix.length = 48;
+  prefix_opt link_local;
+  link_local.prefix = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0);
+  prefix_opt backwards; // preferred above valid
+  backwards.prefix = io::ipv6_address::from_groups(0x2001, 0xdb8, 2, 0, 0, 0, 0, 0);
+  backwards.valid = 100;
+  backwards.preferred = 200;
+  prefix_opt not_autonomous;
+  not_autonomous.prefix = io::ipv6_address::from_groups(0x2001, 0xdb8, 3, 0, 0, 0, 0, 0);
+  not_autonomous.autonomous = false;
+  t.peer.send(icmp6_frame(mcast_mac(io::ipv6_address::all_nodes()), peer_ll,
+                          io::ipv6_address::all_nodes(),
+                          ra_msg({short_prefix, link_local, backwards, not_autonomous})));
+  advance(t.n, seconds(3));
+  CHECK(find_address(t.h, false) == nullptr);
+  CHECK_EQ(t.h.net.ipv6_stats()->prefixes_ignored, 3u);
+  // The on-link one (not autonomous) still says where its addresses are: a destination in
+  // it is resolved directly, not sent to the router. (The static address is in another
+  // prefix, so only the advertised one makes the destination on-link.)
+  const auto on_link = io::ipv6_address::from_groups(0x2001, 0xdb8, 3, 0, 0, 0, 0, 7);
+  const auto mine = io::ipv6_address::from_groups(0x2001, 0xdb8, 4, 0, 0, 0, 0, 2);
+  t.h.net.add_ipv6_address(mine);
+  REQUIRE(t.n.run_until([&] { return preferred(t.h, false); }, seconds(3)));
+  t.peer.send(icmp6_frame(t.mac(), on_link, mine, echo_msg(1, 1), 64));
+  REQUIRE(t.n.run_until(
+      [&] {
+        for (auto& s : t.peer.icmp(icmp6::type::neighbor_solicitation))
+          if (v6::read_address(s.upper.data() + 8) == on_link)
+            return true;
+        return false;
+      },
+      seconds(1)));
+}
+
+TEST_CASE("netstack-ipv6: address lifetimes deprecate and remove; a short valid lifetime "
+          "does not cut a longer one") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  prefix_opt p;
+  p.preferred = 10;
+  p.valid = 20;
+  auto ra = [&](const prefix_opt& o) {
+    t.peer.send(icmp6_frame(mcast_mac(io::ipv6_address::all_nodes()), peer_ll,
+                            io::ipv6_address::all_nodes(), ra_msg({o})));
+  };
+  ra(p);
+  REQUIRE(t.n.run_until([&] { return preferred(t.h, false); }, seconds(3)));
+  // RFC 4862 5.5.3 (e): 5 s is below both two hours and the 18 s or so remaining: ignored.
+  prefix_opt shorter = p;
+  shorter.valid = 5;
+  shorter.preferred = 5;
+  ra(shorter);
+  advance(t.n, seconds(9));
+  CHECK(find_address(t.h, false) != nullptr); // the valid lifetime still holds
+  REQUIRE(t.n.run_until(
+      [&] {
+        const auto* a = find_address(t.h, false);
+        return a && a->state == net::v6::address_state::deprecated;
+      },
+      seconds(5)));
+  // Deprecated addresses are a source only when nothing better exists.
+  CHECK(t.h.net.ipv6_source_for(remote) == find_address(t.h, false)->address);
+  REQUIRE(t.n.run_until([&] { return find_address(t.h, false) == nullptr; }, seconds(20)));
+  // A valid lifetime of zero for a new prefix forms nothing.
+  prefix_opt dead;
+  dead.valid = 0;
+  dead.preferred = 0;
+  ra(dead);
+  advance(t.n, seconds(3));
+  CHECK(find_address(t.h, false) == nullptr);
+}
+
+TEST_CASE("netstack-ipv6: a router lifetime of zero removes the router; without one, off-link "
+          "traffic has no route") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  t.peer.send(icmp6_frame(mcast_mac(io::ipv6_address::all_nodes()), peer_ll,
+                          io::ipv6_address::all_nodes(), ra_msg({prefix_opt{}})));
+  REQUIRE(t.n.run_until([&] { return preferred(t.h, false); }, seconds(3)));
+  REQUIRE(!t.h.net.ipv6_routers()[0].ip.is_any());
+  t.peer.send(icmp6_frame(mcast_mac(io::ipv6_address::all_nodes()), peer_ll,
+                          io::ipv6_address::all_nodes(), ra_msg({}, 0)));
+  advance(t.n, milliseconds(10));
+  for (const auto& r : t.h.net.ipv6_routers())
+    CHECK(r.ip.is_any());
+  const auto g = find_address(t.h, false)->address;
+  t.peer.send(icmp6_frame(t.mac(), remote, g, echo_msg(1, 1), 60));
+  advance(t.n, seconds(1));
+  CHECK_EQ(t.peer.count(icmp6::type::echo_reply), 0u);
+  CHECK_EQ(t.h.net.ipv6_stats()->no_route, 1u);
+}
+
+TEST_CASE("netstack-ipv6: a redirect sends later packets to its target") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  t.peer.send(icmp6_frame(mcast_mac(io::ipv6_address::all_nodes()), peer_ll,
+                          io::ipv6_address::all_nodes(), ra_msg({prefix_opt{}})));
+  REQUIRE(t.n.run_until([&] { return preferred(t.h, false); }, seconds(3)));
+  const auto g = find_address(t.h, false)->address;
+  // From the router: `remote` is better reached through fe80::77 at 02:...:77.
+  const auto better = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x77);
+  const io::mac_address better_mac{{0x02, 0, 0, 0, 0, 0x77}};
+  std::vector<std::byte> m(40);
+  m[0] = std::byte{icmp6::type::redirect};
+  v6::write_address(m.data() + 8, better);
+  v6::write_address(m.data() + 24, remote);
+  std::byte tlla[8];
+  nd::write_link_layer_option(tlla, nd::option::target_link_layer, better_mac);
+  m.insert(m.end(), tlla, tlla + 8);
+  // A redirect from someone other than the current first hop is ignored.
+  const auto impostor = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x55);
+  t.peer.send(icmp6_frame(t.mac(), impostor, t.ll(), m));
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), m));
+  advance(t.n, milliseconds(10));
+  CHECK_EQ(t.h.net.ipv6_stats()->redirects, 1u);
+  CHECK_EQ(t.h.net.ipv6_stats()->nd_invalid, 1u);
+  t.peer.send(icmp6_frame(t.mac(), remote, g, echo_msg(1, 1), 60));
+  REQUIRE(t.n.run_until([&] { return t.peer.count(icmp6::type::echo_reply) > 0; }, seconds(1)));
+  CHECK(t.peer.icmp(icmp6::type::echo_reply)[0].dst_mac == better_mac);
+}
+
+// --- MLD -------------------------------------------------------------------------------------
+
+TEST_CASE("netstack-ipv6: joining a group reports it twice; leaving reports that too") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  const auto group = io::ipv6_address::from_groups(0xff02, 0, 0, 0, 0, 0, 0, 0xfb); // mDNS
+  const std::size_t before = t.peer.count(icmp6::type::mld_v2_report);
+  REQUIRE(t.h.net.join_group6(group));
+  advance(t.n, seconds(3));
+  auto reports = t.peer.icmp(icmp6::type::mld_v2_report);
+  std::size_t joins = 0;
+  for (std::size_t i = before; i < reports.size(); ++i) {
+    const auto& r = reports[i].upper;
+    REQUIRE(r.size() >= 28u);
+    CHECK(reports[i].h.source == t.ll());
+    if (std::to_integer<int>(r[8]) == mld::change_to_exclude &&
+        v6::read_address(r.data() + 12) == group)
+      ++joins;
+  }
+  CHECK_EQ(joins, 2u); // Robustness Variable
+  // Traffic to the group is accepted: an echo request to it is answered.
+  t.peer.send(icmp6_frame(mcast_mac(group), peer_ll, group, echo_msg(3, 3), 64));
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), na_msg(peer_ll, false, true)));
+  const auto other = io::ipv6_address::from_groups(0xff02, 0, 0, 0, 0, 0, 0, 0x1234);
+  t.peer.send(icmp6_frame(mcast_mac(other), peer_ll, other, echo_msg(4, 4), 64));
+  advance(t.n, seconds(2));
+  std::size_t replies = t.peer.count(icmp6::type::echo_reply);
+  CHECK_EQ(replies, 1u);
+  CHECK(t.h.net.ipv6_stats()->not_for_us >= 1u);
+  // Joins are counted: the second leave reports.
+  REQUIRE(t.h.net.join_group6(group));
+  const std::size_t mid = t.peer.count(icmp6::type::mld_v2_report);
+  t.h.net.leave_group6(group);
+  advance(t.n, seconds(3));
+  CHECK_EQ(t.peer.count(icmp6::type::mld_v2_report), mid);
+  t.h.net.leave_group6(group);
+  advance(t.n, seconds(3));
+  reports = t.peer.icmp(icmp6::type::mld_v2_report);
+  std::size_t leaves = 0;
+  for (std::size_t i = mid; i < reports.size(); ++i)
+    if (std::to_integer<int>(reports[i].upper[8]) == mld::change_to_include)
+      ++leaves;
+  CHECK_EQ(leaves, 2u);
+  t.peer.send(icmp6_frame(mcast_mac(group), peer_ll, group, echo_msg(5, 5), 64));
+  advance(t.n, seconds(1));
+  CHECK_EQ(t.peer.count(icmp6::type::echo_reply), replies);
+}
+
+TEST_CASE("netstack-ipv6: a general query is answered with every group's state") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  const auto group = io::ipv6_address::from_groups(0xff02, 0, 0, 0, 0, 0, 0, 0xfb);
+  REQUIRE(t.h.net.join_group6(group));
+  advance(t.n, seconds(3));
+  const std::size_t before = t.peer.count(icmp6::type::mld_v2_report);
+  std::vector<std::byte> q(28);
+  q[0] = std::byte{icmp6::type::mld_query};
+  store_be16(q.data() + 4, 1000); // respond within 1 s
+  t.peer.send(icmp6_frame(mcast_mac(io::ipv6_address::all_nodes()), peer_ll,
+                          io::ipv6_address::all_nodes(), q, 1));
+  REQUIRE(t.n.run_until([&] { return t.peer.count(icmp6::type::mld_v2_report) > before; },
+                        milliseconds(1100)));
+  auto r = t.peer.icmp(icmp6::type::mld_v2_report).back();
+  const std::uint16_t records = load_be16(r.upper.data() + 6);
+  CHECK_EQ(records, 2u); // the solicited-node group and ff02::fb
+  bool has_group = false, has_solicited = false;
+  for (std::uint16_t i = 0; i < records; ++i) {
+    const auto* rec = r.upper.data() + 8 + i * mld::record_size;
+    CHECK_EQ(std::to_integer<int>(rec[0]), mld::mode_is_exclude);
+    const auto a = v6::read_address(rec + 4);
+    has_group |= a == group;
+    has_solicited |= a == io::ipv6_address::solicited_node(t.ll());
+  }
+  CHECK(has_group);
+  CHECK(has_solicited);
+  CHECK_EQ(t.h.net.ipv6_stats()->mld_queries, 1u);
+  // A query with hop limit 2 is not from the link: ignored.
+  t.peer.send(icmp6_frame(mcast_mac(io::ipv6_address::all_nodes()), peer_ll,
+                          io::ipv6_address::all_nodes(), q, 2));
+  advance(t.n, seconds(2));
+  CHECK_EQ(t.h.net.ipv6_stats()->mld_queries, 1u);
+}
+
+// --- acceptance and pay-for-use --------------------------------------------------------------
+
+TEST_CASE("netstack-ipv6: packets for other addresses, and malformed ones, are dropped") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  const auto other = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x1);
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, other, echo_msg(1, 1), 64));
+  // A multicast source.
+  t.peer.send(icmp6_frame(t.mac(), io::ipv6_address::all_nodes(), t.ll(), echo_msg(1, 2), 64));
+  // A unicast destination in a multicast frame.
+  t.peer.send(
+      icmp6_frame(mcast_mac(io::ipv6_address::all_nodes()), peer_ll, t.ll(), echo_msg(1, 3), 64));
+  // A truncated header.
+  auto f = icmp6_frame(t.mac(), peer_ll, t.ll(), echo_msg(1, 4), 64);
+  f.resize(ethernet::header_size + 30);
+  t.peer.send(f);
+  advance(t.n, seconds(1));
+  CHECK_EQ(t.peer.count(icmp6::type::echo_reply), 0u);
+  CHECK_EQ(t.h.net.ipv6_stats()->not_for_us, 3u);
+  CHECK_EQ(t.h.net.ipv6_stats()->bad_packets, 1u);
+}
+
+TEST_CASE("netstack-ipv6: a stack without IPv6 limits has none of it") {
+  net::testing::sim_network n(1);
+  auto& h = n.add_host(2);
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  CHECK(!h.net.has_ipv6());
+  CHECK(h.net.ipv6_addresses().empty());
+  CHECK(h.net.ipv6_stats() == nullptr);
+  CHECK(!h.net.join_group6(io::ipv6_address::all_nodes()));
+  CHECK(!h.net.add_ipv6_address(prefix1));
+  const auto before = h.net.stats().rx_dropped;
+  peer.send(icmp6_frame(mcast_mac(io::ipv6_address::all_nodes()), peer_ll,
+                        io::ipv6_address::all_nodes(), echo_msg(1, 1), 64));
+  advance(n, seconds(3));
+  CHECK_EQ(h.net.stats().rx_dropped, before + 1);
+  for (auto& f : peer.captured) // nothing IPv6 from it, not even DAD
+    CHECK(!decode(f).has_value());
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+  // No IPv6 storage in the stack: the IPv4-only composition is as large as before.
+  static_assert(sizeof(net::sized_stack<>) < sizeof(net::sized_stack<v6_limits>));
+}
