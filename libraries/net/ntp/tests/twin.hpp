@@ -1,4 +1,4 @@
-// The full NTP client's simulated twin (decision 0046): a local oscillator from clocksim
+// The full NTP client's simulated twin (decision 0056): a local oscillator from clocksim
 // whose reading the engine disciplines, and servers over paths with a fixed delay each
 // way (so an asymmetry), exponential queueing, loss, a server that lies by a constant
 // and one that steps. Event-driven in true time (double seconds from the start); the

@@ -1,4 +1,4 @@
-// The full NTP client's protocol core (RFC 5905 9 to 13, decision 0046), sans-I/O: up to
+// The full NTP client's protocol core (RFC 5905 9 to 13, decision 0056), sans-I/O: up to
 // N associations, each with its own poll interval, reach register, outstanding request
 // and clock filter; on every reply the fit associations go through selection,
 // clustering and combining (select.hpp) and, when the system peer has a new sample, the
@@ -411,7 +411,7 @@ private:
     sys_peer_ = peer;
     sys_offset_ = s.offset;
     sys_jitter_ = s.jitter;
-    // Every new sample of a surviving source updates the discipline once (decision 0046),
+    // Every new sample of a surviving source updates the discipline once (decision 0056),
     // less its source's bias relative to the survivors: each source's path asymmetry
     // offsets all its samples alike, so switching between sources would otherwise feed
     // the spread of the asymmetries to the clock as noise. A source's bias is the slow
@@ -520,7 +520,7 @@ private:
       count_ += poll_;
       if (count_ > limit) {
         count_ = limit;
-        // And (decision 0046) only while the clock model predicts the time error over
+        // And (decision 0056) only while the clock model predicts the time error over
         // the longer poll to a quarter of the jitter: the oscillator's noise and the
         // frequency's uncertainty, not only the residual, set how long it may go
         // unmeasured.

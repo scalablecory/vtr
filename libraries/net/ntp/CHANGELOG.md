@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- Phase 13: the full client (decision 0046): `full_client` and its sans-I/O `engine`,
+- Phase 13: the full client (decision 0056): `full_client` and its sans-I/O `engine`,
   several servers at once; RFC 5905 clock filter, intersection, cluster and combine;
   a Kalman clock discipline (`clock_discipline`) and `steered_clock`; convergence
   bounds asserted by a simulated twin. Interleaved mode (RFC 9769) in the client and

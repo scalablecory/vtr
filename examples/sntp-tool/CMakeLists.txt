@@ -15,7 +15,7 @@ if(TARGET sntp_tool AND VTR_BUILD_TESTS)
   set_tests_properties(ntp_interop_chrony PROPERTIES LABELS "netns;interop" TIMEOUT 120
     SKIP_RETURN_CODE 77)
   # The full client (sync) and interleaved mode against chronyd, and the comparison with
-  # chronyd tracking the same server (decision 0046).
+  # chronyd tracking the same server (decision 0056).
   add_test(NAME ntp_full_interop_chrony COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/full_interop_test.py $<TARGET_FILE:sntp_tool>)
   set_tests_properties(ntp_full_interop_chrony PROPERTIES LABELS "netns;interop" TIMEOUT 300

@@ -14,7 +14,7 @@
 //                          Riley 2003)
 //   edf_totvar, edf_mtotvar, edf_htotvar, edf_theo1
 //                          EDF of the Total and Theo estimators, made from their exact
-//                          values (decision 0048)
+//                          values (decision 0057)
 //   chi2_interval          the two-sided confidence interval of a variance with edf
 //                          degrees of freedom: [edf s2 / chi2(1 - a/2), edf s2 / chi2(a/2)]
 //   three_cornered_hat     the individual variances of three clocks from the variances of
@@ -280,7 +280,7 @@ constexpr double edf_greenhall(variance_kind k, std::size_t n_points, std::size_
   return inv > 0 ? 1 / inv : 0.0;
 }
 
-// EDF of the Total and Theo estimators (decision 0048). The exact EDF of each, for the
+// EDF of the Total and Theo estimators (decision 0057). The exact EDF of each, for the
 // discrete power-law noise the tests simulate, is a ratio of traces of its quadratic form
 // (tests/edf_reference.py); it costs O(N^3), so these ship fits and a table made from it,
 // with the worst error measured on cells off the grids they were made on

@@ -1,4 +1,4 @@
-# 0046: The full NTP client: filter, selection, discipline and its convergence bounds
+# 0056: The full NTP client: filter, selection, discipline and its convergence bounds
 
 - Status: proposed
 - Date: 2026-12-11

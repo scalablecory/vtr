@@ -1,7 +1,7 @@
 // Oscillator support against a simulated PPS (clocksim, fixed seeds): windowed stability
 // per oscillator, the choice of the best one per averaging time, the model of offset,
 // aging and temperature, and the disciplining loop's lock time and jitter (decision
-// 0049's bounds) with PPS jitter and dropouts.
+// 0058's bounds) with PPS jitter and dropouts.
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -214,7 +214,7 @@ struct loop_rig {
 };
 } // namespace
 
-TEST_CASE("oscillator: the PPS loop locks an OCXO within its bound and holds it (decision 0049)") {
+TEST_CASE("oscillator: the PPS loop locks an OCXO within its bound and holds it (decision 0058)") {
   clocksim::oscillator_params p;
   p.y0 = 3e-8;
   p.drift = 1e-15;
@@ -246,7 +246,7 @@ TEST_CASE("oscillator: the PPS loop locks an OCXO within its bound and holds it 
   std::printf("OCXO loop: lock at %d s, rms time error %.2f ns after 1 h, ADEV(1 s) %.2e, "
               "ADEV(128 s) %.2e\n",
               lock_at, rms * 1e9, *out_stats.adev(0), *out_stats.adev(7));
-  CHECK(lock_at >= 0 && lock_at <= 1800); // decision 0049: lock within 30 minutes
+  CHECK(lock_at >= 0 && lock_at <= 1800); // decision 0058: lock within 30 minutes
   CHECK(rms < 5e-9);                      // under 5 ns rms in lock
   CHECK(*out_stats.adev(7) < 1e-10);      // the output at 128 s
 }

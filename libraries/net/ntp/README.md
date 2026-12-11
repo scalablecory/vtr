@@ -44,7 +44,7 @@ pieces (`to_binary_fixed<32>` and `<16>`), as the `ntp-math` branch arranged.
   keeps each client's last receive timestamp and the precise transmit time of its reply
   (`transmitted`, taken after the send) in the rate slot, and sends that transmit time
   in the next reply. Without it the slot carries no such fields.
-- **Full client** (decision 0046; `full_client.hpp`, its sans-I/O core `engine.hpp`):
+- **Full client** (decision 0056; `full_client.hpp`, its sans-I/O core `engine.hpp`):
   up to `N` servers polled at once on one socket, replies routed by source and origin.
   Per source an RFC 5905 clock filter (`filter.hpp`: eight stages, least delay, the
   popcorn spike suppressor); over the sources the RFC 5905 intersection (Marzullo),
@@ -135,7 +135,7 @@ Full client. `tests/full_test.cpp` (`ntp_full_test`): interleaved mode without a
 lost reply falls back to basic and recovers; a server without it answers basic; a
 replayed or stale interleaved reply is ignored); then the simulated twin
 (`tests/twin.hpp`: a `clocksim` oscillator, four servers over asymmetric queueing
-paths, true time known) asserting decision 0046's bounds B1 to B6 over 12 hours on
+paths, true time known) asserting decision 0056's bounds B1 to B6 over 12 hours on
 eight seeds: one step at 6 s (134 s with 30% loss); |time error| under 1 ms after 112
 to 192 s (576 s with a 20 ms liar, 528 s with loss); largest |time error| after 30
 minutes 193 to 330 us; the 900-s frequency under 1e-6 after 17 to 24 minutes; RMS 26

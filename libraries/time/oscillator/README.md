@@ -1,11 +1,11 @@
 # oscillator
 
-Status: experimental (0.1.0). Decision 0049.
+Status: experimental (0.1.0). Decision 0058.
 
 Oscillator support against a PPS reference, independent of the hardware: how stable each
 oscillator is now, which one to use for a given averaging time, and a model of its
 frequency (offset, aging, temperature). The disciplining loop itself is `gpsdo::discipline`
-(decision 0032); decision 0049 records its measured lock time and jitter.
+(decision 0032); decision 0058 records its measured lock time and jitter.
 
 - `statistics.hpp`: `pps_statistics<K, Window>` takes the phase of each pulse as the
   oscillator's counter saw it (oscillator minus reference, integer picoseconds) and keeps

@@ -1,4 +1,4 @@
-# 0049: Oscillator support: the PPS loop, the oscillator model and the selection policy
+# 0058: Oscillator support: the PPS loop, the oscillator model and the selection policy
 
 - Status: proposed
 - Date: 2026-12-11

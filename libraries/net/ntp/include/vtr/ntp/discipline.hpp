@@ -1,4 +1,4 @@
-// The clock discipline of the full NTP client (decision 0046), sans-I/O: the combined
+// The clock discipline of the full NTP client (decision 0056), sans-I/O: the combined
 // offset of the selected sources in, a step or a new frequency correction out.
 //
 // In place of RFC 5905's hybrid PLL/FLL (11.3), the local clock is a two-state Kalman

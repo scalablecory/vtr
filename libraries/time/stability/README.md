@@ -82,7 +82,7 @@ noise type, degrees of freedom and confidence interval of each).
 Untrusted input: none (phase values, not bytes)
 Footprint gate: `stability_footprint`
 
-The Total and Theo estimators have their own EDF and bias factors (decision 0048):
+The Total and Theo estimators have their own EDF and bias factors (decision 0057):
 `edf_totvar`, `edf_mtotvar` (also TTOT), `edf_htotvar` and `edf_theo1` in
 `confidence.hpp`; `totvar_bias`, `mtotvar_bias` (also
 TTOT) and `htotvar_bias` in `total.hpp`, by which an estimate is divided to compare it

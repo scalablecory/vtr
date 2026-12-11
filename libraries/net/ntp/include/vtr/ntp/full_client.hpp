@@ -1,4 +1,4 @@
-// The full NTP client (decision 0046): the engine's associations over one datagram
+// The full NTP client (decision 0056): the engine's associations over one datagram
 // socket. One coroutine sends each association's request when it is due and, between
 // sends, receives: a reply is routed to the association whose server sent it and whose
 // outstanding request it echoes (source and origin timestamp), so any number of requests

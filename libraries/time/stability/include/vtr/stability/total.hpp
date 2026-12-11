@@ -241,7 +241,7 @@ constexpr double totvar_bias(std::size_t n_points, std::size_t m, int alpha) noe
 // power-law noise of frequency exponent alpha (2 to -2): divide an estimate by it to
 // compare it with MVAR. Each segment of 3m samples is detrended and extended on its own,
 // so the factor does not depend on N. It is computed exactly from the estimators'
-// quadratic forms (tests/edf_reference.py --bias, decision 0048): the values for
+// quadratic forms (tests/edf_reference.py --bias, decision 0057): the values for
 // m <= 16, past that a fit by the parity of m within 3e-5 (to m = 257). The limits at
 // large m are 0.9953 (white PM), 0.8510 (flicker PM), 0.7705 (white FM), 0.7176
 // (flicker FM) and 0.6787 (random-walk FM); at m = 1 the factor is exactly 1/2. (NIST SP

@@ -1,5 +1,5 @@
 // The full NTP client: the clock filter, selection, clustering and combining, the
-// discipline, and the engine against its simulated twin (decision 0046's criteria).
+// discipline, and the engine against its simulated twin (decision 0056's criteria).
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -27,7 +27,7 @@ std::vector<twin::server_model> four_servers() {
 // The largest path asymmetry / 2 of the four servers: the bias no client can see.
 constexpr double asymmetry = 0.00025;
 
-// Decision 0046's bounds on a 12-hour record. The scenarios widen some (B5, B6).
+// Decision 0056's bounds on a 12-hour record. The scenarios widen some (B5, B6).
 struct limits {
   double step_by = 10;        // B1: the one step within (s)
   double within_1ms_by = 300; // B2: |TE| < 1 ms from (s)
@@ -239,7 +239,7 @@ TEST_CASE("ntp twin: at poll 1 a 30 ppm clock steps once, then holds its time an
   }
 }
 
-TEST_CASE("ntp twin: four servers, a 40 ppm clock 0.5 s off: bounds B1 to B4 (decision 0046)") {
+TEST_CASE("ntp twin: four servers, a 40 ppm clock 0.5 s off: bounds B1 to B4 (decision 0056)") {
   for (std::uint64_t seed : {1, 2, 3}) {
     twin::config c;
     c.seed = seed;

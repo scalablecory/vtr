@@ -10,7 +10,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Phase 13 (carried from phase 8): `edf_totvar`, `edf_mtotvar` (also TTOT),
   `edf_htotvar` and `edf_theo1`, and the bias factors `mtotvar_bias` and
   `htotvar_bias`, made from the exact EDF and expectations of each estimator's
-  quadratic form (`tests/edf_reference.py`; decision 0048) and checked against them off
+  quadratic form (`tests/edf_reference.py`; decision 0057) and checked against them off
   the fitting grids and against simulation (`total_edf_test`). TheoBR has no EDF (its
   spread, simulated, is much wider than Theo1's).
 
