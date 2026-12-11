@@ -62,7 +62,10 @@ struct fixture {
   std::vector<ntp::server_stats> sstats = std::vector<ntp::server_stats>(8);
   ntp::server_config scfg{.seed = random::key{1, 2}, .burst = 16};
 
-  ~fixture() {
+  ~fixture() { finish(); }
+  // Ends every task; a test calls it before its own locals that the tasks write to go
+  // out of scope.
+  void finish() {
     stop.request_cancel();
     (void)run_until([this] { return ex.stats().live_tasks == 0; }, time::seconds(60));
   }
@@ -153,4 +156,6 @@ TEST_CASE("full client: four servers at once on one socket; the clock is stepped
   const std::uint32_t ref = c->status().reference_id;
   CHECK(ref == 0x0a000101u + static_cast<std::uint32_t>(c->state().system_peer()));
   CHECK_EQ(f.stats.unknown_source, 0u);
+  f.finish();
+  CHECK(end == ntp::full_client_end::canceled);
 }

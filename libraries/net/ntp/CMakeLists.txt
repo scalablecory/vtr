@@ -13,9 +13,11 @@ vtr_fuzz(NAME ntp_packet_fuzz SOURCES fuzz/packet_fuzz.cpp DEPS ntp CORPUS ${CMA
 vtr_example(NAME ntp_example SOURCES examples/ntp_example.cpp DEPS ntp RUN FOOTPRINT ntp)
 # Pay-for-use (phase 13): an SNTP composition (the example: client and server) carries
 # none of the full client's filter, selection or discipline, nor interleaved mode.
-add_test(NAME ntp_sntp_footprint COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py
-  check $<TARGET_FILE:ntp_example> --forbid "clock_discipline" --forbid "clock_filter"
-  --forbid "select_sources" --forbid "vtr::ntp::engine" --forbid "vtr::estimation::"
-  --forbid "vtr::linalg::" --forbid "xleave" --forbid "transmitted" --require "vtr::ntp::")
-set_tests_properties(ntp_sntp_footprint PROPERTIES LABELS footprint TIMEOUT 60)
+if(TARGET ntp_example)
+  add_test(NAME ntp_sntp_footprint COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py
+    check $<TARGET_FILE:ntp_example> --forbid "clock_discipline" --forbid "clock_filter"
+    --forbid "select_sources" --forbid "vtr::ntp::engine" --forbid "vtr::estimation::"
+    --forbid "vtr::linalg::" --forbid "xleave" --forbid "transmitted" --require "vtr::ntp::")
+  set_tests_properties(ntp_sntp_footprint PROPERTIES LABELS footprint TIMEOUT 60)
+endif()
 vtr_benchmark(NAME ntp_bench SOURCES benchmarks/ntp_bench.cpp DEPS ntp)
