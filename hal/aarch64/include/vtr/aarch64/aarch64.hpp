@@ -25,17 +25,33 @@ namespace vtr::aarch64 {
 
 // --- what the firmware's description gives the machine ------------------------------------
 struct machine_description {
-  std::uint64_t uart = 0;           // PL011 registers
+  std::uint64_t uart = 0;           // PL011 registers (0: another console, or none)
   std::uint64_t gicd = 0, gicc = 0; // GICv2 distributor and CPU interface
   std::uint64_t v2m = 0;            // GICv2m MSI frame (0: none, no MSIs)
   unsigned timer_ppi = 27;          // the virtual timer's interrupt ID (PPI 11 + 16)
   bool psci_hvc = true;             // PSCI conduit: HVC, else SMC
   bool psci = false;                // PSCI present
+  // A machine without a GIC (the BCM2836 per-core controller of raspi3b) takes its own
+  // interrupts: setup leaves the GIC alone and an IRQ calls this, which reports through
+  // timer_interrupt and device_interrupt. Null with a GIC.
+  void (*irq)() noexcept = nullptr;
 };
 
-// --- serial console (PL011) -----------------------------------------------------------------
-// Until console_init, output goes nowhere.
+// For a machine_description::irq handler: the virtual timer fired (masked until the next
+// idle wait arms it, and counted), and line `line` of this core's interrupt sink was
+// raised (counted; a line past 63 is counted as foreign).
+void timer_interrupt() noexcept;
+void device_interrupt(unsigned line) noexcept;
+// An interrupt the handler did not recognize, counted as foreign; a spurious entry.
+void foreign_interrupt() noexcept;
+void spurious_interrupt() noexcept;
+
+// --- serial console -------------------------------------------------------------------------
+// Until console_init, output goes nowhere. The PL011 at `pl011`, or a board's UART through
+// `put` (one character; false if it was dropped): the BCM2835 mini UART, the Cadence UART.
+using console_put = bool (*)(char) noexcept;
 void console_init(std::uint64_t pl011) noexcept;
+void console_init(console_put put) noexcept;
 void write(const char* s, std::size_t n) noexcept;
 void write(const char* s) noexcept;
 // printf subset (vtr/core/printf.hpp).
@@ -230,6 +246,8 @@ static_assert(machine::dma_domain<noncoherent_dma>);
 // PSCI SYSTEM_OFF (0x84000008) through the conduit the description named; returns only
 // if PSCI is absent or refused.
 void system_off() noexcept;
+// PSCI SYSTEM_RESET (0x84000009), the same way; returns only if PSCI is absent or refused.
+void system_reset() noexcept;
 // Arm semihosting SYS_EXIT_EXTENDED with `status` as the exit code (QEMU with
 // -semihosting exits with it). Without semihosting the HLT traps; the trap is caught and
 // this returns.

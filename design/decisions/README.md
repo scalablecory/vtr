@@ -65,5 +65,7 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0046](0046-x509-validation-profile.md) | The X.509 certificate and path-validation profile | proposed |
 | [0047](0047-tls-record-layer-and-codec-policy.md) | TLS 1.3 record limits, key schedule shape and codec policy | proposed |
 | [0048](0048-http2.md) | HTTP/2: library split, sans-I/O core, fixed limits, abuse budgets and priorities | proposed |
+| [0049](0049-board-emulation-environment.md) | QEMU from source, the board test harness and the device-tree compiler | proposed |
+| [0050](0050-kernel-image-boot-platform.md) | The AArch64 kernel-image platform | proposed |
 
 Records are added to this index as they land.

@@ -341,3 +341,180 @@ TEST_CASE("devicetree: string properties must be terminated; lists are searched 
   CHECK(!l->has_string("b"));
   CHECK(!l->has_string("cc"));
 }
+
+namespace {
+std::vector<std::byte> seed(const char* name) {
+  const std::string path =
+      std::string(__FILE__).substr(0, std::string(__FILE__).rfind('/')) + "/../fuzz/corpus/" + name;
+  std::ifstream in(path, std::ios::binary);
+  const std::vector<char> raw((std::istreambuf_iterator<char>(in)),
+                              std::istreambuf_iterator<char>());
+  std::vector<std::byte> bytes(raw.size());
+  std::memcpy(bytes.data(), raw.data(), raw.size());
+  return bytes;
+}
+} // namespace
+
+TEST_CASE("devicetree: raspi3b: soc addresses translate through ranges to the ARM's view") {
+  const auto bytes = seed("qemu_raspi3b"); // platforms/aarch64-kernel/dts/raspi3b.dts
+  const auto b = parse(bytes);
+  REQUIRE(b.has_value());
+  const auto uart = b->resolve("serial0:115200n8");
+  REQUIRE(uart.has_value());
+  CHECK(uart->compatible("arm,pl011"));
+  CHECK_EQ(uart->reg(0)->address, 0x7e201000u); // the VideoCore bus address
+  const auto cpu = b->cpu_reg(*uart, 0);
+  REQUIRE(cpu.has_value());
+  CHECK_EQ(cpu->address, 0x3f201000u);
+  CHECK_EQ(cpu->size, 0x200u);
+  // The second range: the local controller is identity mapped.
+  const auto local = b->find_path("/soc/local_intc");
+  REQUIRE(local.has_value());
+  CHECK_EQ(b->cpu_reg(*local, 0)->address, 0x40000000u);
+  // Memory is at the root: nothing to translate.
+  CHECK_EQ(b->cpu_reg(*b->find_path("/memory"), 0)->size, 0x3c000000u);
+  const auto mini = b->resolve("serial1");
+  REQUIRE(mini.has_value());
+  CHECK(mini->compatible("brcm,bcm2835-aux-uart"));
+  CHECK_EQ(b->cpu_reg(*mini, 0)->address, 0x3f215040u);
+  CHECK(b->parent(*mini) == b->find_path("/soc"));
+}
+
+TEST_CASE("devicetree: raspi3b: interrupts through interrupt-parent, chained controllers") {
+  const auto bytes = seed("qemu_raspi3b");
+  const auto b = parse(bytes);
+  REQUIRE(b.has_value());
+  const auto uart = b->resolve("serial0");
+  const auto irq = b->interrupt(*uart, 0); // the root's interrupt-parent: armctrl
+  REQUIRE(irq.has_value());
+  CHECK(irq->provider.compatible("brcm,bcm2836-armctrl-ic"));
+  CHECK_EQ(irq->count, 2u);
+  CHECK_EQ(irq->cells[0], 2u);
+  CHECK_EQ(irq->cells[1], 25u);
+  CHECK(!b->interrupt(*uart, 1)); // one entry only
+  // armctrl itself raises the local controller's GPU line.
+  const auto up = b->interrupt(irq->provider, 0);
+  REQUIRE(up.has_value());
+  CHECK(up->provider.compatible("brcm,bcm2836-l1-intc"));
+  CHECK_EQ(up->cells[0], 8u);
+  // The timer's own interrupt-parent overrides the root's: the third entry is virtual.
+  std::optional<dt::node> timer;
+  b->each_compatible("arm,armv7-timer", [&](const dt::node& n) {
+    timer = n;
+    return false;
+  });
+  REQUIRE(timer.has_value());
+  const auto virt = b->interrupt(*timer, 2);
+  REQUIRE(virt.has_value());
+  CHECK(virt->provider.compatible("brcm,bcm2836-l1-intc"));
+  CHECK_EQ(virt->cells[0], 3u);
+}
+
+TEST_CASE("devicetree: raspi3b: clocks, gates and dma-ranges") {
+  const auto bytes = seed("qemu_raspi3b");
+  const auto b = parse(bytes);
+  REQUIRE(b.has_value());
+  const auto uart = b->resolve("serial0");
+  CHECK(b->clock_rate(*uart, 0) == 48'000'000u);
+  CHECK(b->clock_rate(*uart, 1) == 250'000'000u);
+  CHECK(!b->clock_rate(*uart, 2));
+  // The mini UART's clock is the AUX gate (one cell), whose rate is the core clock's.
+  const auto mini = b->resolve("serial1");
+  const auto c = b->clock(*mini, 0);
+  REQUIRE(c.has_value());
+  CHECK(c->provider.compatible("brcm,bcm2835-aux"));
+  CHECK_EQ(c->count, 1u);
+  CHECK(b->clock_rate(*mini, 0) == 250'000'000u);
+  // The VideoCore reaches the first GiB through its uncached alias.
+  const auto mbox = b->find_path("/soc/mailbox");
+  REQUIRE(mbox.has_value());
+  CHECK(b->dma_address(*mbox, 0x1000) == 0xc0001000u);
+  CHECK(!b->dma_address(*mbox, 0x3f000000)); // outside dma-ranges
+  // Nothing above /memory has dma-ranges: 1:1.
+  CHECK(b->dma_address(*b->find_path("/memory"), 0x1234) == 0x1234u);
+}
+
+TEST_CASE("devicetree: raspi4b and zcu102: two-cell roots, empty ranges, three-cell GIC") {
+  const auto b4 = seed("qemu_raspi4b");
+  const auto p4 = parse(b4);
+  REQUIRE(p4.has_value());
+  const auto uart = p4->resolve("serial0");
+  REQUIRE(uart.has_value());
+  CHECK_EQ(p4->cpu_reg(*uart, 0)->address, 0xfe201000u);
+  const auto irq = p4->interrupt(*uart, 0);
+  REQUIRE(irq.has_value());
+  CHECK(irq->provider.compatible("arm,gic-400"));
+  CHECK_EQ(irq->count, 3u);
+  CHECK_EQ(irq->cells[1], 121u);
+  CHECK_EQ(p4->cpu_reg(irq->provider, 0)->address, 0xff841000u);
+  CHECK_EQ(p4->cpu_reg(irq->provider, 1)->address, 0xff842000u);
+  const auto bz = seed("qemu_zcu102");
+  const auto pz = parse(bz);
+  REQUIRE(pz.has_value());
+  const auto zu = pz->resolve("serial0:115200n8");
+  REQUIRE(zu.has_value());
+  CHECK(zu->compatible("cdns,uart-r1p12"));
+  CHECK_EQ(pz->cpu_reg(*zu, 0)->address, 0xff000000u); // `ranges;`: identity
+  CHECK(pz->clock_rate(*zu, 0) == 100'000'000u);
+}
+
+TEST_CASE("devicetree: translation refuses what a bus does not map") {
+  builder t;
+  t.begin("").prop_cells("#address-cells", {1}).prop_cells("#size-cells", {1});
+  t.begin("closed").prop_cells("#address-cells", {1}).prop_cells("#size-cells", {1});
+  t.begin("dev@10").prop_cells("reg", {0x10, 0x10}).end().end();
+  t.begin("bus").prop_cells("#address-cells", {1}).prop_cells("#size-cells", {1});
+  t.prop_cells("ranges", {0x1000, 0x80001000, 0x100});
+  t.begin("in@1000").prop_cells("reg", {0x1000, 0x100}).end();
+  t.begin("straddles@10f0").prop_cells("reg", {0x10f0, 0x20}).end();
+  t.begin("outside@2000").prop_cells("reg", {0x2000, 0x10}).end();
+  t.end().end();
+  const auto bytes = t.finish();
+  const auto b = parse(bytes);
+  REQUIRE(b.has_value());
+  CHECK(!b->cpu_reg(*b->find_path("/closed/dev"), 0)); // no `ranges`
+  CHECK(b->cpu_reg(*b->find_path("/bus/in"), 0)->address == 0x80001000u);
+  CHECK(!b->cpu_reg(*b->find_path("/bus/straddles"), 0)); // runs past the range
+  CHECK(!b->cpu_reg(*b->find_path("/bus/outside"), 0));
+  CHECK(!b->cpu_reg(*b->find_path("/bus/in"), 1)); // one reg entry
+  // A node of another blob is not in this one.
+  const auto copy = bytes; // the same tree in other memory
+  const auto other = parse(copy);
+  std::array<dt::node, dt::max_depth> l;
+  CHECK_EQ(b->lineage(other->root(), l), 0u);
+  CHECK_EQ(b->lineage(b->root(), l), 1u);
+}
+
+TEST_CASE("devicetree: bad specifiers: no parent, bad cell counts, dangling phandles") {
+  builder t;
+  t.begin("");
+  t.begin("ic").prop_cells("phandle", {1}).prop_cells("#interrupt-cells", {5}).end();
+  t.begin("ic2").prop_cells("phandle", {2}).end(); // no #interrupt-cells
+  t.begin("clk").prop_cells("phandle", {3}).prop_cells("#clock-cells", {1}).end();
+  t.begin("loop").prop_cells("phandle", {4}).prop_cells("clocks", {4}).end();
+  t.begin("a").prop_cells("interrupts", {1}).end(); // no parent
+  t.begin("b").prop_cells("interrupt-parent", {1}).prop_cells("interrupts", {1}).end();
+  t.begin("c").prop_cells("interrupt-parent", {2}).prop_cells("interrupts", {1}).end();
+  t.begin("d").prop_cells("interrupt-parent", {9}).prop_cells("interrupts", {1}).end();
+  t.begin("e").prop_cells("clocks", {3}).end();    // a cell missing
+  t.begin("f").prop_cells("clocks", {9, 0}).end(); // no such provider
+  t.begin("aliases").prop_strings("rel", "soc/x").end();
+  t.end();
+  const auto bytes = t.finish();
+  const auto b = parse(bytes);
+  REQUIRE(b.has_value());
+  for (const char* p : {"/a", "/b", "/c", "/d"})
+    CHECK(!b->interrupt(*b->find_path(p), 0));
+  CHECK(!b->clock(*b->find_path("/e"), 0));
+  CHECK(!b->clock(*b->find_path("/f"), 0));
+  CHECK(!b->clock_rate(*b->find_path("/loop"), 0)); // a provider that is its own parent
+  CHECK(!b->resolve("rel"));                        // an alias must be absolute
+  CHECK(!b->resolve("missing"));
+  CHECK(b->resolve("/aliases:opts").has_value());
+  // An empty node has no properties and no children.
+  const dt::node empty;
+  CHECK(!empty.find("reg"));
+  unsigned kids = 0;
+  empty.each_child([&](const dt::node&) { return ++kids, true; });
+  CHECK_EQ(kids, 0u);
+}

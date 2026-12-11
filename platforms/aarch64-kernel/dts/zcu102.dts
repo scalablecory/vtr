@@ -1,0 +1,101 @@
+// QEMU xlnx-zcu102 (Zynq UltraScale+ MPSoC): four Cortex-A53s at EL1 (QEMU's default:
+// no EL3 or EL2 firmware), PSCI emulated by QEMU through SMC, a GIC-400, the Cadence
+// UARTs and GEM Ethernet MACs (the Pi 5's MAC IP). Written from the device tree bindings
+// and QEMU's model (hw/arm/xlnx-zynqmp.c); the tests pass it with -dtb.
+/dts-v1/;
+
+/ {
+	compatible = "xlnx,zynqmp-zcu102", "xlnx,zynqmp";
+	model = "ZynqMP ZCU102 (QEMU xlnx-zcu102)";
+	#address-cells = <2>;
+	#size-cells = <2>;
+	interrupt-parent = <&gic>;
+
+	aliases {
+		serial0 = "/axi/serial@ff000000";
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0x0 0x0 0x0 0x80000000>;
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53";
+			reg = <0>;
+			enable-method = "psci";
+		};
+		cpu@1 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53";
+			reg = <1>;
+			enable-method = "psci";
+		};
+		cpu@2 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53";
+			reg = <2>;
+			enable-method = "psci";
+		};
+		cpu@3 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53";
+			reg = <3>;
+			enable-method = "psci";
+		};
+	};
+
+	psci {
+		compatible = "arm,psci-0.2";
+		method = "smc";
+	};
+
+	timer {
+		compatible = "arm,armv8-timer";
+		interrupts = <1 13 0xf08>, <1 14 0xf08>, <1 11 0xf08>, <1 10 0xf08>;
+	};
+
+	uart_clk: clock-uart {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <100000000>;
+	};
+
+	axi {
+		compatible = "simple-bus";
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		gic: interrupt-controller@f9010000 {
+			compatible = "arm,gic-400";
+			#interrupt-cells = <3>;
+			reg = <0x0 0xf9010000 0x0 0x10000>, <0x0 0xf9020000 0x0 0x20000>,
+			      <0x0 0xf9040000 0x0 0x20000>, <0x0 0xf9060000 0x0 0x20000>;
+			interrupt-controller;
+			interrupts = <1 9 0xf04>;
+		};
+
+		uart0: serial@ff000000 {
+			compatible = "xlnx,zynqmp-uart", "cdns,uart-r1p12";
+			reg = <0x0 0xff000000 0x0 0x1000>;
+			interrupts = <0 21 4>;
+			clocks = <&uart_clk>, <&uart_clk>;
+			clock-names = "uart_clk", "pclk";
+		};
+
+		ethernet@ff0e0000 {
+			compatible = "cdns,zynqmp-gem", "cdns,gem";
+			reg = <0x0 0xff0e0000 0x0 0x1000>;
+			interrupts = <0 63 4>, <0 63 4>;
+		};
+	};
+};

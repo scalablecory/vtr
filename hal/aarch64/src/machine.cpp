@@ -77,6 +77,9 @@ vtr_a64_switch_translation:
   dsb nsh
   isb
   bic x3, x3, #2          // SCTLR.A off: unaligned accesses to normal memory are allowed
+  orr x3, x3, #1          // M, C, I on: a firmware that entered with them off (a direct
+  orr x3, x3, #4          // kernel boot) left them clear; after UEFI they are set already
+  orr x3, x3, #0x1000
   msr sctlr_el1, x3
   isb
   ret
@@ -147,6 +150,10 @@ extern "C" void vtr_a64_exception(exception_frame* f, std::uint64_t kind) noexce
   const std::uint64_t group = kind / 4, type = kind % 4;
   if (group == 0 && type == 1 && gicp) {
     handle_irq();
+    return;
+  }
+  if (group == 0 && type == 1 && desc.irq) {
+    desc.irq(); // a board controller without a GIC
     return;
   }
   // A semihosting call (HLT #0xf000) on a machine without semihosting is an undefined
@@ -260,7 +267,8 @@ void setup(const machine_description& m, const image_layout& image) noexcept {
   boot.stack_guard = guard_page();
   boot.stack_bytes = main_stack_bytes;
   boot.mpidr = VTR_AARCH64_MRS("mpidr_el1") & 0xff00ffffffull;
-  if (!m.gicd || !m.gicc)
+  const bool has_gic = m.gicd && m.gicc;
+  if (!has_gic && !m.irq)
     vtr::panic("no GICv2 in the device tree");
   const std::uint64_t mmfr0 = VTR_AARCH64_MRS("id_aa64mmfr0_el1");
   if (((mmfr0 >> 28) & 0xf) == 0xf)
@@ -273,9 +281,9 @@ void setup(const machine_description& m, const image_layout& image) noexcept {
   const bool ok = t.map(image.text_start, image.rodata_start, {memory::normal, false, true}) &&
                   t.map(image.rodata_start, image.data_start, {memory::normal, false, false}) &&
                   t.unmap(guard_page(), guard_page() + 4096) &&
-                  map_device(page_down(m.uart), page_down(m.uart) + 4096) &&
-                  map_device(page_down(m.gicd), page_down(m.gicd) + 0x10000) &&
-                  map_device(page_down(m.gicc), page_down(m.gicc) + 0x2000) &&
+                  (!m.uart || map_device(page_down(m.uart), page_down(m.uart) + 4096)) &&
+                  (!has_gic || map_device(page_down(m.gicd), page_down(m.gicd) + 0x10000)) &&
+                  (!has_gic || map_device(page_down(m.gicc), page_down(m.gicc) + 0x2000)) &&
                   (!m.v2m || map_device(page_down(m.v2m), page_down(m.v2m) + 4096));
   if (!ok)
     vtr::panic("page tables: the image or a device does not fit (table pool or address)");
@@ -289,6 +297,10 @@ void setup(const machine_description& m, const image_layout& image) noexcept {
   cpu::dsb_ish();
   vtr_a64_switch_translation(mair_value, tcr, t.root());
 
+  if (!has_gic) {
+    cpu::timer_control(0); // the board's controller routes it (machine_description::irq)
+    return;
+  }
   gicp = new (gic_storage) gic_type(bus(m.gicd), bus(m.gicc));
   gicp->init();
   cpu::timer_control(0);
@@ -337,6 +349,23 @@ void self_interrupt(unsigned line) noexcept {
     detail::gicp->set_pending(b->spi_first + line);
 }
 interrupt_counts interrupts_taken() noexcept { return detail::this_core_block()->counts; }
+void timer_interrupt() noexcept {
+  // As the GIC path does: masking deasserts the level-sensitive line until the next wait.
+  cpu::timer_control(cpu::timer_enable | cpu::timer_imask);
+  ++detail::this_core_block()->counts.timer;
+}
+void device_interrupt(unsigned line) noexcept {
+  auto* b = detail::this_core_block();
+  if (line >= 64) {
+    ++b->counts.foreign;
+    return;
+  }
+  ++b->counts.device;
+  if (b->pending_word)
+    __atomic_fetch_or(b->pending_word, std::uint64_t{1} << line, __ATOMIC_RELEASE);
+}
+void foreign_interrupt() noexcept { ++detail::this_core_block()->counts.foreign; }
+void spurious_interrupt() noexcept { ++detail::this_core_block()->counts.spurious; }
 unsigned this_core() noexcept { return detail::this_core_block()->index; }
 std::uint64_t this_mpidr() noexcept { return detail::this_core_block()->mpidr; }
 
@@ -366,10 +395,11 @@ void idle_source::wait(time::instant deadline) noexcept {
 }
 
 // --- power ---------------------------------------------------------------------------------
-void system_off() noexcept {
+namespace {
+void psci_call(std::uint64_t function) noexcept {
   if (!detail::desc.psci)
     return;
-  register std::uint64_t x0 asm("x0") = 0x84000008; // PSCI SYSTEM_OFF
+  register std::uint64_t x0 asm("x0") = function;
   if (detail::desc.psci_hvc)
     asm volatile("hvc #0"
                  : "+r"(x0)
@@ -383,6 +413,9 @@ void system_off() noexcept {
                  : "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13",
                    "x14", "x15", "x16", "x17", "memory");
 }
+} // namespace
+void system_off() noexcept { psci_call(0x84000008); }
+void system_reset() noexcept { psci_call(0x84000009); }
 
 void semihosting_exit(std::uint32_t status) noexcept {
   // SYS_EXIT (0x18) with a parameter block in AArch64: the reason
