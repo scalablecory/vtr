@@ -167,6 +167,12 @@ preserves analog stability but warps frequency. Prewarping can preserve a select
 frequency; it does not preserve every feature of a multi-resonance analog response.
 This matters when evaluating a circuit-derived SmartVektor reference.
 
+ZD-02 in the [digitization audit](../../plan/reviews/2026-12-11-zo-digitization.md)
+separates two acceptance tests: algebra against the warped analog reference, and
+fidelity against analog behavior at the same physical Hz. Define magnitude/phase
+error budgets across rates and controls, including in-band features near Nyquist.
+Prewarping one feature is not acceptance for the whole coupled response surface.
+
 ### 4. `signal-filter`: generic stateful filtering kernels
 
 Owns first-order and second-order section execution, cascades, explicit coefficient
@@ -180,6 +186,17 @@ for that realization; coefficient storage can be shared across channels when the
 configuration is shared. [CMSIS-DSP's documented layout](https://arm-software.github.io/CMSIS-DSP/main/group__BiquadCascadeDF2T.html)
 is evidence for the state model, not code to copy. Low normalized frequencies,
 high Q and many sections require numerical tests before selecting float state.
+
+ZD-01 supplies a concrete precision counterexample: the hypothetical stable
+sixth-order circuit becomes unstable when expanded coefficients are stored as
+binary32 at several supported rates. Float32 I/O does not force binary32
+coefficients/state. Compare SOS/state-space forms and precision policies; validate
+the coefficients actually stored, including normalization, rather than only the
+design's higher-precision prototype. Widening accumulation after coefficient
+rounding is insufficient. Per-section scaling, internal peaks, residuals and
+moving-control trajectories remain separate checks; six sampled rates and one
+parts set do not validate the whole domain. Research polynomial/Routh helpers
+are offline analysis, not mandatory runtime dependencies or shipped primitives.
 
 Compare a TPT state-variable realization for moving controls where justified;
 [Andrew Simper's derivation](https://www.cytomic.com/files/dsp/SvfLinearTrapOptimised2.pdf)

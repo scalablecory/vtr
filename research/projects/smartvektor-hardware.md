@@ -228,6 +228,41 @@ condition over 1000 hypothetical positive parts sets, and passes four tests.
 A reviewer independently derived the cancellation and checked 1400 additional
 factored/impedance comparisons (worst relative discrepancy 1.05e-15).
 
+## Digitization hazards established by research
+
+The [digitization audit](../../plan/reviews/2026-12-11-zo-digitization.md) records
+ZD-01/ZD-02, with two retained stdlib-only analysis programs:
+[digital probe](smartvektor/digital_probe.py) and
+[independent audit](smartvektor/digital_audit.py). Six probe tests and five audit
+tests pass; these are separate from the four analog-reference tests above.
+
+For the single hypothetical parts set, exact bilinear transformation yields
+stable denominators at all six tested rates (10k, 11,111, 44.1k, 48k, 96k, 192k).
+Expanding to one sixth-order polynomial and rounding coefficients to binary32
+destabilizes the last four. An independent inverse-bilinear/exact-Routh analysis
+confirms the Schur result. At 192 kHz an uncanceled real pole is near
+1.0168317459947971; exact rational signs and GCD establish this without relying
+on ill-conditioned numerical roots. Direct nearest-even rounding checks rule out
+a double-rounding artifact in all 84 tested coefficients.
+
+This is a representation hazard, not an unstable analog circuit, evidence of
+desired coloration, or proof that float32 samples are unsuitable. Widening only
+the accumulator cannot repair already rounded unstable coefficients. Binary64
+coefficients pass this fixed-case stability check but do not establish general
+numeric/transient/modulation safety. Compare sectioned/state-space designs with
+explicit stored-coefficient, state and accumulator precision policies before
+choosing the execution form. Per-section scaling and intermediate magnitudes also
+matter; do not add a limiter to mask a numerically unstable filter.
+
+The probe separately checks transform algebra: 30 response points match the
+independent node model at **warped** analog frequencies within 1.2e-13 relative
+discrepancy. At the same physical 4 kHz and Fs=10 kHz, this hypothetical circuit
+instead differs by +1.873830 dB and +6.819874 degrees. Even an in-band setting
+therefore needs an explicit same-Hz error budget. Prewarping, fitting or optional
+oversampling need measured comparisons and declared costs; exact bilinear algebra
+alone does not meet F2. No digital time-domain kernel or owner sound comparison
+has been validated here.
+
 ## What has not been recovered
 
 Searches of public patent/product/manual/review material have not recovered a

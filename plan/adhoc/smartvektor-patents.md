@@ -367,7 +367,7 @@ reference work, but must not freeze a generic shelf/bell as the recovered algori
 | --- | --- | --- |
 | F0: target provenance | Original/2.x/FS/profile, control settings, units, source and termination for every curve/data capture | Primary original specs/guides and 2.3 plots located; calibrated original captures and exact second revision missing |
 | F1: circuit mathematics | Loaded closed-loop derivation cross-checked independently; assumptions and source inconsistencies recorded | Ideal sixth-order Figure 3 model/order/fixed-setting stability checked; production BOM/nonideal op-amp behavior missing |
-| F2: digital equivalence | Complex-response/polarity/transient comparison to the chosen analog/measured reference over rate/control domains, with explicit tolerances | No digital realization or selected tolerances yet |
+| F2: digital equivalence | Complex-response/polarity/transient comparison to the chosen analog/measured reference over rate/control domains, with explicit tolerances | Exact-transform probe and quantization/warping counterexamples exist; no time-domain realization, full-domain comparison or selected tolerances |
 | F3: calibrated level/load behavior | Float units to input volts, gain/mode, supply and output load; level sweeps and recovery without per-capture normalization hiding dynamics | Calibration and original response data missing; published limits conflict |
 | F4: desired character | Matched-level comparisons isolating contour, phase, nonlinear/level/load contributions; owner-selected references and operating range | Owner's perceptual target recorded; causal mechanism and listening references not established |
 | F5: artifact control | Per-stage/configuration limits, residual/noise/alias/transient tests and proof cleanup preserves F4 | Required by owner; no processing/thresholds validated |
@@ -395,6 +395,30 @@ higher internal rate. State precision, smoothing, tails, headroom and output
 ceiling remain explicit choices; a frequency-response gain maximum alone is not
 a worst-case arbitrary-waveform peak bound.
 
+The [digitization review](../reviews/2026-12-11-zo-digitization.md) makes two
+previously general risks reproducible:
+
+- ZD-01: expanding the hypothetical sixth-order model and storing its coefficients
+  as binary32 produces unstable poles at 44.1/48/96/192 kHz. Preserve the exact
+  Schur and independently checked inverse-bilinear/Routh counterexamples as
+  acceptance cases. Compare sectioned/state-space realizations and coefficient,
+  state and accumulator policies; validate the actually stored coefficients and
+  internal magnitudes. Float32 sample I/O remains the requirement.
+- ZD-02: a correct bilinear response at warped analog frequency is a different
+  result from analog fidelity at the same Hz. Set both algebraic tolerances and
+  physical-Hz magnitude/phase/transient budgets across the rate/control domain.
+  Reject/adapt out-of-band settings explicitly, and also test in-band warping.
+  Compare prewarping/fitting/optional oversampling with explicit memory, filter,
+  latency and work costs before selecting a mechanism.
+
+Preparation must reject nonfinite/unstable stored-coefficient configurations
+before binding. A prepared live update is validated before publication, without
+partially mutating the active configuration on rejection. An admitted transition
+must also preserve its stated numeric bounds at intermediate settings; checking
+only both endpoints is insufficient. Unexpected processing failures follow the
+declared sticky-failure/progress contract. No limiter may hide instability, and
+no blanket double-precision or SOS safety claim follows from these probes.
+
 ## Adversarial review disposition
 
 Reports were committed before fixes:
@@ -413,6 +437,8 @@ Reports were committed before fixes:
 | HZ-03 | Figure-based loaded linear model; no assumed harmonics/delay/noise | Physical nonideal circuit identification |
 | HZ-05 | Published 2.3 magnitude plots scoped to known 75 ohm setup | Raw phase/voltage/original-unit data |
 | HZ-06 | Scope added/passed artifacts; no universal source denoising claim | F4/F5 measurements and owner selection |
+| ZD-01 | Stored-coefficient stability, realization/precision comparison and atomic rejected updates | Full-domain SOS/state-space, state/accumulator and transition evidence |
+| ZD-02 | Separate exact-transform and same-Hz fidelity/error budgets | Selected mapping, tolerances, time-domain/transient/rate evidence |
 
 Independent re-review found SF-01 through SF-04 addressed at specification level;
 runtime guarantees are untested. Another independent pass checked the circuit
@@ -439,6 +465,10 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
 - [ ] Resolve F2/F4 with reference comparisons and owner listening before freezing
       the two-control default. SF-06, HZ-02, HZ-03: ideal topology alone is not a
       recovered production unit or established source of the desired character.
+- [ ] Resolve ZD-01/ZD-02 from the digitization review: compare execution forms and
+      precision using actually stored coefficients, choose same-Hz error budgets
+      and mapping, and test transients/control movement. Six probe tests and five
+      independent audit tests prove research counterexamples only, not a kernel.
 - [ ] Prove revised SF-01 through SF-04 contracts against implementation; include
       the review's concrete counterexamples in the shared conformance suite.
 - [ ] Implement and independently validate the generic streaming contract and
@@ -595,3 +625,8 @@ Design topics to resolve incrementally; none blocks creation of this plan:
   changes. Expanded binary32 coefficients destabilize a hypothetical stable ideal
   model at several supported rates; same-Hz frequency warping is a separate error.
   Carry both into F2/F5; no production hardware or runtime-library claim.
+- 2026-12-11: Committed the numerical review/repros before changing the design.
+  Added stored-coefficient/transition validation and separate physical-Hz fidelity
+  requirements. The six-test probe and five-test independent audit agree; an
+  expanded binary32 denominator is unsuitable for the demonstrated case. All
+  hardware-reference, full-domain and time-domain validation gaps remain open.
