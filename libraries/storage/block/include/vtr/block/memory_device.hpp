@@ -1,0 +1,473 @@
+// The simulated block device (decision 0050): RAM over caller storage, with a modelled
+// volatile write cache and fault injection, satisfying io::block_device and
+// io::event_source. Completions are delivered by poll(), never from the starting call.
+//
+// Storage, all the caller's (no allocation):
+//   media  the durable image: what survives power loss. block_count = media.size() /
+//          block_size.
+//   cache  what reads see (the media plus every write the cache holds), media.size()
+//          bytes. Empty for a write-through device (options::volatile_cache false): then
+//          writes go to the media and the log is unused.
+//   log    copies of the unflushed writes, for replaying them at a power cut. When the log
+//          or the record table (MaxPending) has no room for a write, the device writes
+//          every unflushed write back to the media first, as a cache may at any time.
+//
+// Durability model (the contract's, decision 0050): a flush writes every unflushed write
+// back; a FUA write first does that, then writes through (the device has no native FUA).
+// At a power cut (power_cut(), or the n-th write after cut_power_after_writes(n)) each
+// unflushed write, in flight or completed, is independently kept, lost or torn (a random
+// subset of its blocks lands, and with torn_blocks one of them only up to a random byte),
+// and the survivors land in a shuffled order, all chosen by the fault's seed. Every
+// operation not yet completed then fails with io_failure, and the device stays off (every
+// request fails with io_failure) until power_on(), which makes the cache the media again.
+//
+// Other faults: flip_bit() (silent media corruption), fail_reads() and fail_writes() (a
+// range fails with io_failure, and a failed write changes nothing), fail_next() (the next n
+// requests fail), stall (no completions until cleared), shuffle_completions (completions
+// in a seeded random order), cancel_aborts (a canceled operation completes as canceled at
+// the next poll; a canceled write has been applied, as the contract allows).
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <span>
+#include <vtr/core/panic.hpp>
+#include <vtr/io/concepts.hpp>
+#include <vtr/io/op_table.hpp>
+#include <vtr/io/slot_awaiter.hpp>
+
+namespace vtr::block {
+
+struct memory_options {
+  std::uint32_t block_size = 512;
+  std::uint32_t max_transfer_blocks = 256;
+  std::uint32_t buffer_alignment = 1;
+  bool volatile_cache = true;
+  bool read_only = false;
+  bool shuffle_completions = false; // complete in a seeded random order, not FIFO
+  bool cancel_aborts = true;        // a cancel completes the operation as canceled
+  std::uint64_t seed = 1;           // for shuffle_completions
+};
+
+// What a power cut does to each unflushed write.
+struct power_faults {
+  std::uint64_t seed = 1;
+  bool lose = true;        // a write may be lost whole
+  bool tear = true;        // a multi-block write may land in part (a subset of its blocks)
+  bool torn_blocks = true; // one block of a torn write may land only up to a byte offset
+  bool reorder = true;     // surviving writes land in a shuffled order
+};
+
+struct memory_stats {
+  std::uint64_t reads = 0, writes = 0, flushes = 0, fua_writes = 0, destages = 0, power_cuts = 0,
+                writes_kept = 0, writes_lost = 0, writes_torn = 0, blocks_torn = 0,
+                injected_failures = 0, canceled = 0, failed_off = 0;
+};
+
+namespace detail {
+// splitmix64: a small seeded generator for the fault choices (not for secrets).
+struct fault_rng {
+  std::uint64_t s;
+  std::uint64_t next() noexcept {
+    std::uint64_t z = (s += 0x9e3779b97f4a7c15ull);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    return z ^ (z >> 31);
+  }
+  std::uint64_t below(std::uint64_t n) noexcept { return n ? next() % n : 0; }
+};
+
+enum class op_kind : std::uint8_t { read, write, flush };
+struct mem_payload {
+  op_kind kind = op_kind::read;
+  bool cancel_requested = false;
+};
+} // namespace detail
+
+template <std::size_t QueueDepth = 8, std::size_t MaxPending = 64>
+class memory_device {
+  static_assert(QueueDepth >= 1 && QueueDepth <= 4096);
+  static_assert(MaxPending >= 1);
+  using table_type = io::op_table<detail::mem_payload, QueueDepth>;
+  using slot = typename table_type::slot;
+
+  struct read_params {
+    std::uint64_t lba;
+    std::uint32_t count;
+  };
+  struct write_params {
+    std::uint64_t lba;
+    io::block_write option;
+  };
+  struct ops_common {
+    using backend_type = memory_device;
+    using table_type = memory_device::table_type;
+    static table_type& table(memory_device& d) noexcept { return d.table_; }
+    static void cancel(memory_device& d, slot& s) noexcept {
+      if (d.opts_.cancel_aborts)
+        s.payload.cancel_requested = true;
+    }
+  };
+
+public:
+  struct read_ops : ops_common {
+    using params_type = read_params;
+    using result_type = io::completion<std::size_t>;
+    static io::result<bool> submit(memory_device& d, slot& s, const read_params& p) noexcept {
+      return d.submit_read(s, p);
+    }
+    static result_type finish(memory_device&, slot& s) noexcept {
+      if (s.result < 0)
+        return {std::unexpected(static_cast<io::error>(-s.result)), std::move(s.buffer)};
+      s.buffer.commit(static_cast<std::uint32_t>(s.result));
+      return {static_cast<std::size_t>(s.result), std::move(s.buffer)};
+    }
+    static result_type fail(io::error e, vtr::lease&& l) noexcept {
+      return {std::unexpected(e), std::move(l)};
+    }
+  };
+  struct write_ops : ops_common {
+    using params_type = write_params;
+    using result_type = io::completion<std::size_t>;
+    static io::result<bool> submit(memory_device& d, slot& s, const write_params& p) noexcept {
+      return d.submit_write(s, p);
+    }
+    static result_type finish(memory_device&, slot& s) noexcept {
+      if (s.result < 0)
+        return {std::unexpected(static_cast<io::error>(-s.result)), std::move(s.buffer)};
+      return {static_cast<std::size_t>(s.result), std::move(s.buffer)};
+    }
+    static result_type fail(io::error e, vtr::lease&& l) noexcept {
+      return {std::unexpected(e), std::move(l)};
+    }
+  };
+  struct flush_ops : ops_common {
+    using params_type = int;
+    using result_type = io::result<void>;
+    static io::result<bool> submit(memory_device& d, slot& s, const int&) noexcept {
+      return d.submit_flush(s);
+    }
+    static result_type finish(memory_device&, slot& s) noexcept {
+      if (s.result < 0)
+        return std::unexpected(static_cast<io::error>(-s.result));
+      return {};
+    }
+    static result_type fail(io::error e, vtr::lease&&) noexcept { return std::unexpected(e); }
+  };
+
+  memory_device(const memory_options& o, std::span<std::byte> media, std::span<std::byte> cache,
+                std::span<std::byte> log) noexcept
+      : opts_(o), media_(media), cache_(cache), log_(log), rng_{o.seed} {
+    VTR_ASSERT(o.block_size >= 512 && (o.block_size & (o.block_size - 1)) == 0);
+    VTR_ASSERT(media.size() >= o.block_size);
+    if (o.volatile_cache) {
+      VTR_ASSERT(cache.size() == media.size());
+      std::memcpy(cache_.data(), media_.data(), media_.size());
+    }
+    geometry_.block_size = o.block_size;
+    geometry_.block_count = media.size() / o.block_size;
+    geometry_.max_transfer_blocks = o.max_transfer_blocks;
+    geometry_.buffer_alignment = o.buffer_alignment;
+    geometry_.queue_depth = QueueDepth;
+    geometry_.read_only = o.read_only;
+    geometry_.volatile_cache = o.volatile_cache;
+    geometry_.native_fua = false;
+  }
+  memory_device(const memory_device&) = delete;
+  memory_device& operator=(const memory_device&) = delete;
+
+  // --- io::block_device ------------------------------------------------------------------
+  [[nodiscard]] io::block_geometry geometry() const noexcept { return geometry_; }
+  io::slot_awaiter<read_ops> read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease l,
+                                         io::cancel_token t = {}) noexcept {
+    return {*this, std::move(l), read_params{lba, count}, t};
+  }
+  io::slot_awaiter<write_ops> write_blocks(std::uint64_t lba, vtr::lease l, io::cancel_token t = {},
+                                           io::block_write o = io::block_write::none) noexcept {
+    return {*this, std::move(l), write_params{lba, o}, t};
+  }
+  io::slot_awaiter<flush_ops> flush(io::cancel_token t = {}) noexcept {
+    return {*this, vtr::lease{}, 0, t};
+  }
+
+  // --- io::event_source: completes what the device has finished --------------------------
+  bool poll() noexcept {
+    if (stall || done_count_ == 0)
+      return false;
+    // Only what was done on entry: a resumed caller may submit more.
+    std::size_t n = done_count_;
+    bool any = false;
+    while (n-- > 0 && done_count_ > 0) {
+      std::size_t pick = 0;
+      if (opts_.shuffle_completions)
+        pick = static_cast<std::size_t>(rng_.below(done_count_));
+      const done_entry e = done_[pick];
+      for (std::size_t i = pick; i + 1 < done_count_; ++i)
+        done_[i] = done_[i + 1];
+      --done_count_;
+      slot* s = table_.lookup(e.id);
+      std::int64_t res = e.result;
+      if (s != nullptr && s->payload.cancel_requested && res >= 0) {
+        res = -static_cast<std::int64_t>(io::error::canceled);
+        ++stats_.canceled;
+      }
+      if (auto h = table_.complete(e.id, res))
+        h.resume();
+      any = true;
+    }
+    return any;
+  }
+
+  // --- faults ------------------------------------------------------------------------------
+  bool stall = false; // no completions until cleared
+
+  // Power fails now: the unflushed writes land as `f` chooses; every operation not yet
+  // completed fails; the device is off until power_on().
+  void power_cut(const power_faults& f) noexcept {
+    ++stats_.power_cuts;
+    replay_pending(f);
+    record_count_ = 0;
+    log_used_ = 0;
+    powered_ = false;
+    for (std::size_t i = 0; i < done_count_; ++i)
+      done_[i].result = -static_cast<std::int64_t>(io::error::io_failure);
+  }
+  // The n-th write from now (1: the next) is the last one the device takes: it is
+  // accepted, then power fails with `f` while it is still in flight.
+  void cut_power_after_writes(std::uint64_t n, const power_faults& f) noexcept {
+    cut_after_ = n;
+    cut_faults_ = f;
+  }
+  [[nodiscard]] bool powered() const noexcept { return powered_; }
+  // Power returns: what reads see is the media as the power cut left it.
+  void power_on() noexcept {
+    if (opts_.volatile_cache)
+      std::memcpy(cache_.data(), media_.data(), media_.size());
+    powered_ = true;
+    cut_after_ = 0;
+  }
+  // Flips bit `bit` (0 = the first byte's least significant) of block `lba`, in the
+  // media and in what reads see.
+  void flip_bit(std::uint64_t lba, std::uint32_t bit) noexcept {
+    const std::size_t at = static_cast<std::size_t>(lba) * opts_.block_size + bit / 8;
+    VTR_ASSERT(at < media_.size());
+    const auto mask = static_cast<std::byte>(1u << (bit % 8));
+    media_[at] ^= mask;
+    if (opts_.volatile_cache)
+      cache_[at] ^= mask;
+  }
+  // Reads (or writes) touching [first, first + count) fail with io_failure; a failed write
+  // changes nothing. count 0 removes the fault.
+  void fail_reads(std::uint64_t first, std::uint64_t count) noexcept {
+    bad_reads_ = {first, count};
+  }
+  void fail_writes(std::uint64_t first, std::uint64_t count) noexcept {
+    bad_writes_ = {first, count};
+  }
+  // The next n requests (any kind) fail with io_failure.
+  void fail_next(std::uint32_t n) noexcept { fail_next_ = n; }
+
+  // What the media holds now (after a power cut: what survived), and what reads see.
+  [[nodiscard]] std::span<const std::byte> media() const noexcept { return media_; }
+  [[nodiscard]] std::span<const std::byte> visible() const noexcept {
+    return opts_.volatile_cache ? std::span<const std::byte>(cache_) : media_;
+  }
+  [[nodiscard]] std::size_t unflushed() const noexcept { return record_count_; }
+  [[nodiscard]] std::size_t in_flight() const noexcept { return table_.in_use(); }
+  [[nodiscard]] const memory_stats& stats() const noexcept { return stats_; }
+  [[nodiscard]] const io::op_table_stats& table_stats() const noexcept { return table_.stats(); }
+
+private:
+  struct range {
+    std::uint64_t first = 0, count = 0;
+    [[nodiscard]] bool hits(std::uint64_t lba, std::uint64_t n) const noexcept {
+      return count != 0 && lba < first + count && first < lba + n;
+    }
+  };
+  struct record {
+    std::uint64_t lba;
+    std::uint32_t count;
+    std::size_t log_offset;
+  };
+  struct done_entry {
+    io::op_id id;
+    std::int64_t result;
+  };
+
+  std::span<std::byte> view() noexcept { return opts_.volatile_cache ? cache_ : media_; }
+  std::span<std::byte> at(std::span<std::byte> image, std::uint64_t lba,
+                          std::uint32_t count) const noexcept {
+    return image.subspan(static_cast<std::size_t>(lba) * opts_.block_size,
+                         std::size_t{count} * opts_.block_size);
+  }
+  void finish_later(slot& s, std::int64_t result) noexcept {
+    VTR_ASSERT(done_count_ < QueueDepth);
+    done_[done_count_++] = {table_.id_of(s), result};
+  }
+  static constexpr std::int64_t err(io::error e) noexcept { return -static_cast<std::int64_t>(e); }
+  // A request the device takes but fails (off, or an injected failure).
+  bool injected_failure() noexcept {
+    if (!powered_) {
+      ++stats_.failed_off;
+      return true;
+    }
+    if (fail_next_ > 0) {
+      --fail_next_;
+      ++stats_.injected_failures;
+      return true;
+    }
+    return false;
+  }
+
+  io::result<bool> submit_read(slot& s, const read_params& p) noexcept {
+    s.payload.kind = detail::op_kind::read;
+    auto bytes = io::check_block_read(geometry_, p.lba, p.count, s.buffer);
+    if (!bytes)
+      return std::unexpected(bytes.error());
+    ++stats_.reads;
+    if (injected_failure() || bad_reads_.hits(p.lba, p.count)) {
+      finish_later(s, err(io::error::io_failure));
+      return false;
+    }
+    std::memcpy(s.buffer.spare().data(), at(view(), p.lba, p.count).data(), *bytes);
+    finish_later(s, *bytes);
+    return false;
+  }
+
+  io::result<bool> submit_write(slot& s, const write_params& p) noexcept {
+    s.payload.kind = detail::op_kind::write;
+    auto count = io::check_block_write(geometry_, p.lba, s.buffer);
+    if (!count)
+      return std::unexpected(count.error());
+    ++stats_.writes;
+    if (injected_failure() || bad_writes_.hits(p.lba, *count)) {
+      finish_later(s, err(io::error::io_failure));
+      return false;
+    }
+    const auto data = s.buffer.bytes();
+    if (p.option == io::block_write::fua) {
+      ++stats_.fua_writes;
+      destage_all();
+      std::memcpy(at(media_, p.lba, *count).data(), data.data(), data.size());
+      if (opts_.volatile_cache)
+        std::memcpy(at(cache_, p.lba, *count).data(), data.data(), data.size());
+    } else if (!opts_.volatile_cache) {
+      std::memcpy(at(media_, p.lba, *count).data(), data.data(), data.size());
+    } else {
+      std::memcpy(at(cache_, p.lba, *count).data(), data.data(), data.size());
+      log_write(p.lba, *count, data);
+    }
+    finish_later(s, static_cast<std::int64_t>(data.size()));
+    if (cut_after_ != 0 && --cut_after_ == 0)
+      power_cut(cut_faults_);
+    return false;
+  }
+
+  io::result<bool> submit_flush(slot& s) noexcept {
+    s.payload.kind = detail::op_kind::flush;
+    ++stats_.flushes;
+    if (injected_failure()) {
+      finish_later(s, err(io::error::io_failure));
+      return false;
+    }
+    destage_all();
+    finish_later(s, 0);
+    return false;
+  }
+
+  // Keeps a copy of an unflushed write for the power-cut replay.
+  void log_write(std::uint64_t lba, std::uint32_t count, std::span<const std::byte> data) noexcept {
+    if (record_count_ == MaxPending || log_.size() - log_used_ < data.size())
+      destage_all();
+    if (log_.size() < data.size()) { // larger than the whole log: written through
+      std::memcpy(at(media_, lba, count).data(), data.data(), data.size());
+      return;
+    }
+    std::memcpy(log_.data() + log_used_, data.data(), data.size());
+    records_[record_count_++] = {lba, count, log_used_};
+    log_used_ += data.size();
+  }
+  // Writes every unflushed write back, oldest first.
+  void destage_all() noexcept {
+    if (record_count_ == 0)
+      return;
+    ++stats_.destages;
+    for (std::size_t i = 0; i < record_count_; ++i) {
+      const record& r = records_[i];
+      std::memcpy(at(media_, r.lba, r.count).data(), log_.data() + r.log_offset,
+                  std::size_t{r.count} * opts_.block_size);
+    }
+    record_count_ = 0;
+    log_used_ = 0;
+  }
+  // The power-cut outcome of the unflushed writes.
+  void replay_pending(const power_faults& f) noexcept {
+    detail::fault_rng rng{f.seed};
+    std::array<std::size_t, MaxPending> order{};
+    for (std::size_t i = 0; i < record_count_; ++i)
+      order[i] = i;
+    if (f.reorder)
+      for (std::size_t i = record_count_; i > 1; --i) {
+        const std::size_t j = static_cast<std::size_t>(rng.below(i));
+        const std::size_t t = order[i - 1];
+        order[i - 1] = order[j];
+        order[j] = t;
+      }
+    const std::uint32_t bs = opts_.block_size;
+    for (std::size_t k = 0; k < record_count_; ++k) {
+      const record& r = records_[order[k]];
+      const std::byte* src = log_.data() + r.log_offset;
+      // 0: kept whole; 1: lost; 2: torn. Each fate only when enabled.
+      unsigned fate = static_cast<unsigned>(rng.below(3));
+      if ((fate == 1 && !f.lose) || (fate == 2 && !f.tear))
+        fate = 0;
+      if (fate == 0) {
+        ++stats_.writes_kept;
+        std::memcpy(at(media_, r.lba, r.count).data(), src, std::size_t{r.count} * bs);
+        continue;
+      }
+      if (fate == 1) {
+        ++stats_.writes_lost;
+        continue;
+      }
+      ++stats_.writes_torn;
+      const std::uint32_t cut_block =
+          f.torn_blocks ? static_cast<std::uint32_t>(rng.below(r.count)) : r.count;
+      for (std::uint32_t b = 0; b < r.count; ++b) {
+        auto dst = at(media_, r.lba + b, 1);
+        const std::byte* from = src + std::size_t{b} * bs;
+        if (b == cut_block) { // lands only up to a byte offset within the block
+          const std::size_t upto = 1 + static_cast<std::size_t>(rng.below(bs - 1));
+          std::memcpy(dst.data(), from, upto);
+          ++stats_.blocks_torn;
+        } else if (rng.below(2) == 0) {
+          std::memcpy(dst.data(), from, bs);
+        }
+      }
+    }
+  }
+
+  memory_options opts_;
+  io::block_geometry geometry_{};
+  std::span<std::byte> media_, cache_, log_;
+  table_type table_;
+  std::array<done_entry, QueueDepth> done_{};
+  std::size_t done_count_ = 0;
+  std::array<record, MaxPending> records_{};
+  std::size_t record_count_ = 0;
+  std::size_t log_used_ = 0;
+  detail::fault_rng rng_;
+  memory_stats stats_{};
+  range bad_reads_{}, bad_writes_{};
+  std::uint32_t fail_next_ = 0;
+  std::uint64_t cut_after_ = 0;
+  power_faults cut_faults_{};
+  bool powered_ = true;
+};
+
+static_assert(io::block_device<memory_device<>>);
+static_assert(io::event_source<memory_device<>>);
+
+} // namespace vtr::block

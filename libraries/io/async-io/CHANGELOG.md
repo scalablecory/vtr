@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `block_device` (decision 0050), replacing the reserved placeholder: `geometry()`,
+  `read_blocks`, `write_blocks` with an optional FUA, `flush`; `vtr/io/block.hpp`
+  (`block_geometry`, `block_write`, argument checks) and the contract suite
+  `vtr/io/testing/block_contract.hpp`.
 - `vtr/io/testing/socket_source_contract.hpp`: the contract of a source of fresh datagram
   sockets (review P9R-8): two at once on distinct ports, each reachable; successive ports
   with no stride.

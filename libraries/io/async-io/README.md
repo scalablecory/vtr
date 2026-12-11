@@ -18,7 +18,11 @@ Footprint gate: `async-io_footprint`
   `packet_device` (with `segmenting_packet_device`, one that cuts a TCP frame of several
   segments, its checksum field holding the pseudo-header sum over the whole length, into
   segments of a given size: `try_transmit_segmented`, up to
-  `packet_capabilities::tso_max_frame` bytes), `block_device`, `event_source`,
+  `packet_capabilities::tso_max_frame` bytes), `block_device` (decision 0050:
+  `geometry()`, `read_blocks(lba, count, lease)`, `write_blocks(lba, lease[, fua])`,
+  `flush()`; the geometry and the shared argument checks in `vtr/io/block.hpp`; the
+  durability model, unflushed writes lost, torn or reordered and flushed or FUA ones
+  kept, is in the concept's comment), `event_source`,
   `blocking_event_source`. Listeners and
   datagram sockets name their endpoints as `endpoint_type` (decision 0026), so the
   concepts, `datagram_info<E>` and the contract suites hold for any address family:
@@ -70,10 +74,11 @@ Single core; no atomics.
 | Packet device | `uring` TAP | `virtio` net | `simulation` port |
 | Clock | `uring` monotonic clock | x86-64 TSC (platform) | `simulation` virtual clock |
 | Memory provider | `allocators-hosted` | x86-64 UEFI (platform) | `simulation` faulty provider |
+| Block device | `uring` `block_file` | `virtio` blk | `block` `memory_device` |
 
 ## Not supported
 
-- Block devices beyond the concept (no implementation until the storage phases).
+- Discard (TRIM), write zeroes and zoned block devices.
 - IPv6 zones (`fe80::1%eth0`): one interface, so a link-local address needs none.
 - Cross-core cancellation or completion (phase 7).
 

@@ -8,14 +8,15 @@
     "ones build only on a hosted profile; native ones contribute host tests on a hosted profile",
     "and are composed by the platform their freestanding profile names."
   ],
-  "areas": ["core", "io", "net", "platform", "time", "media", "security"],
+  "areas": ["core", "io", "net", "platform", "time", "media", "security", "storage"],
   "hal_backends": ["linux"],
   "components": {
     "portable": ["core", "wide", "fmath", "linalg", "random", "coro", "time", "buffer", "pools",
                  "allocators", "async-io", "executor", "sync", "core-cache", "pci", "acpi",
                  "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "dhcp6", "dns", "mdns", "http", "ntp",
                  "telemetry", "topology", "machine", "regs", "devicetree", "stability",
-                 "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "color", "crypto"],
+                 "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "color", "crypto",
+                 "block"],
     "driver": ["virtio"],
     "hosted": ["allocators-hosted", "random-linux", "simulation", "topology-linux", "uring"],
     "native": ["x86_64", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "cortex_m",

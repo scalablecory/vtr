@@ -99,7 +99,7 @@ greeting and uptime) built three ways from the same source:
   a higher-precision reference (`long double`, mpmath), not glibc's double functions.
 
 Library layout (decisions 0010, 0024, 0025): portable libraries in
-`libraries/<area>/<name>/`, the area being `core`, `io`, `net`, `platform`, `time`, `media` or `security`; anything
+`libraries/<area>/<name>/`, the area being `core`, `io`, `net`, `platform`, `time`, `media`, `security` or `storage`; anything
 naming an OS, device, hypervisor or firmware API in `hal/` (`hal/linux/uring`,
 `hal/virtio`), the only place besides `platforms/` such headers or inline assembly may
 appear (check-deps enforces it). Each has its own
