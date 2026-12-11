@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Per-core stacks with flow steering on QEMU (phase 9).
 
-usage: mq_http_test.py <image> [--arch x86_64|aarch64] [--cores N]
+usage: mq_http_test.py <image> [--arch x86_64|aarch64] [--cores N] [--queues Q]
 
-Boots the image with N cores and an N-pair virtio-net device on a multiqueue tap in an
-unprivileged namespace. Every core runs its own stack with the one address
+Boots the image with N cores and a Q-pair virtio-net device (Q = N unless given) on a
+multiqueue tap in an unprivileged namespace. With more pairs than cores, the image must
+use only as many pairs as cores (review P9D-1: the host spreads flows over every pair the
+guest enables, and an unstarted pair has no buffers, so its flows were lost); the fetches
+below, every one of which must be answered, are what show it. Every core runs its own
+stack with the one address
 192.168.100.2. The host:
   - listens on port 7000, where each core connects once and says its index (a flow a
     core opened, which must come back to it);
@@ -78,7 +82,9 @@ def main():
     ap.add_argument('image')
     ap.add_argument('--arch', default='x86_64')
     ap.add_argument('--cores', type=int, default=4)
+    ap.add_argument('--queues', type=int, default=0)
     args = ap.parse_args()
+    queues = args.queues or args.cores
     netns.reexec_in_netns()
     netns.setup_tap('tap0', HOST_ADDR + '/24', multicast=False, multi_queue=True)
     scale = 3 if args.arch == 'aarch64' else 1
@@ -90,11 +96,16 @@ def main():
     reports.listen(16)
     heard = []
     threading.Thread(target=listen_reports, args=(reports, heard), daemon=True).start()
-    netdev = 'tap,id=n0,ifname=tap0,script=no,downscript=no,queues=%d' % args.cores
+    netdev = 'tap,id=n0,ifname=tap0,script=no,downscript=no,queues=%d' % queues
     if args.arch == 'x86_64':
         netdev += ',vhost=off'
-    g = qemu_run.Guest(args.image, netdev, arch=args.arch, smp=args.cores, queues=args.cores)
+    g = qemu_run.Guest(args.image, netdev, arch=args.arch, smp=args.cores, queues=queues)
     try:
+        started = g.wait_for(r'mq http: (\d+) queue pairs, (\d+) cores, (\d+) started', 60 * scale)
+        if not started or int(started.group(1)) != min(args.cores, queues):
+            print('mq_http_test: the image uses %s queue pairs, not %d' % (
+                started.group(1) if started else '?', min(args.cores, queues)))
+            return 1
         if not g.wait_for(r'mq http ready on %d cores' % args.cores, 60 * scale):
             print('mq_http_test: the image did not report every core ready')
             return 1

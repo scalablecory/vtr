@@ -9,6 +9,7 @@
 #include <vector>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/stream_util.hpp>
+#include <vtr/io/testing/segmentation_contract.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -233,4 +234,83 @@ TEST_CASE("netstack-tso: frames stay within an IP packet's 65,535 bytes whatever
   CHECK(nic.largest_frame > 32768u);        // the large frames were used
   CHECK(nic.largest_frame <= 14u + 65535u); // and kept to what IPv4 can say
   CHECK_EQ(nic.bad_frames, 0u);
+}
+
+// Review P9D-10: the reference segmenter's flags, on a frame with every flag it treats
+// specially (no frame the stack sends carries CWR in a burst, so only this reaches it):
+// CWR on the first piece only (RFC 3168 6.1.2), FIN and PSH on the last only, the rest
+// (ECE, ACK) on every piece; the sequence numbers advance by the pieces' payloads.
+TEST_CASE("netstack-tso: the reference segmenter keeps CWR on the first piece, FIN and PSH on "
+          "the last") {
+  for (const bool v6 : {false, true}) {
+    const std::size_t ip = 14, tcp = ip + (v6 ? 40u : 20u), payload = 2500;
+    std::vector<std::byte> f(tcp + 20 + payload, std::byte{0});
+    store_be16(f.data() + 12, v6 ? 0x86dd : 0x0800);
+    if (v6) {
+      f[ip] = std::byte{0x60};
+      store_be16(f.data() + ip + 4, static_cast<std::uint16_t>(20 + payload));
+      f[ip + 6] = std::byte{6};
+    } else {
+      f[ip] = std::byte{0x45};
+      store_be16(f.data() + ip + 2, static_cast<std::uint16_t>(20 + 20 + payload));
+      f[ip + 9] = std::byte{6};
+    }
+    store_be32(f.data() + tcp + 4, 1000);
+    f[tcp + 12] = std::byte{0x50};
+    f[tcp + 13] = std::byte{0x80 | 0x40 | 0x10 | 0x08 | 0x01}; // CWR ECE ACK PSH FIN
+    std::vector<std::byte> scratch(tcp + 20 + 1000);
+    std::vector<std::uint8_t> flags;
+    std::vector<std::uint32_t> seqs;
+    REQUIRE(net::segment_tcp_frame(f, 1000, scratch, [&](std::span<const std::byte> p) {
+      flags.push_back(std::to_integer<std::uint8_t>(p[tcp + 13]));
+      seqs.push_back(load_be32(p.data() + tcp + 4));
+    }));
+    REQUIRE(flags.size() == 3u);
+    CHECK_EQ(flags[0], 0x80 | 0x40 | 0x10);
+    CHECK_EQ(flags[1], 0x40 | 0x10);
+    CHECK_EQ(flags[2], 0x40 | 0x10 | 0x08 | 0x01);
+    CHECK_EQ(seqs[0], 1000u);
+    CHECK_EQ(seqs[1], 2000u);
+    CHECK_EQ(seqs[2], 3000u);
+  }
+}
+
+// The shared segmentation contract (review P9R-3) on the simulator's offload port: the
+// third implementation, beside virtio-net over its device model and the Linux TAP.
+namespace {
+struct segmenting_fixture {
+  using device_type = net::testing::offload_port;
+  segmenting_fixture()
+      : w(4), b(w), seg(b), port(seg, {{0x02, 0, 0, 0, 0, 1}}), peer(seg, {{0x02, 0, 0, 0, 0, 2}}),
+        dev(port, tso_max) {}
+  sim::world w;
+  sim::io_backend b;
+  sim::ethernet_segment seg;
+  sim::packet_port port;
+  sim::packet_port peer;
+  net::testing::offload_port dev;
+  fixed_buffer_pool<2048, 64> pool;
+  fixed_buffer_pool<4096, 4> large;
+  device_type& device() { return dev; }
+  lease buffer() { return pool.try_acquire(); }
+  lease large_buffer() { return large.try_acquire(); }
+  task<std::size_t> capture(std::span<std::byte> out) {
+    auto c = co_await peer.receive(pool.try_acquire());
+    const std::size_t n = c.status ? *c.status : 0;
+    std::memcpy(out.data(), c.buffer.bytes().data(), n);
+    co_return n;
+  }
+  bool run(task<void> t) { return w.run(std::move(t)); }
+};
+} // namespace
+
+TEST_CASE("netstack-tso: segmentation contract on the simulator's offload port") {
+  for (const char* name : io::testing::segmentation_case_names) {
+    segmenting_fixture f;
+    const auto r = io::testing::run_segmentation_case(f, name);
+    if (!r.ok())
+      std::fprintf(stderr, "  case %s: %s (line %d)\n", r.suite_case, r.expr, r.line);
+    CHECK(r.ok());
+    CHECK_EQ(f.dev.bad_frames, 0u);
+  }
 }

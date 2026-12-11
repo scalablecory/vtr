@@ -228,9 +228,17 @@ a `forward` callable of the composition's, which copies it to the owner (the
 p % shares == share, so the replies to what it opens are steered back to it; both
 fields sit in padding before `stack_config::neighbors` (as do `syn_cookies` and
 `ipv6_dad_transmits`: `netstack_test` "the configuration's small fields sit in padding"),
-and one share (the default) skips the
-check. Nothing in a stack is shared or atomic; `netstack_steering_test` runs four stacks
-on one address with every frame put on a random queue.
+and one share (the default) skips the check. A share past the count is refused at construction
+(it left the stack no ephemeral port), and `steered_receive_loop` refuses steering split
+over a different number of cores than the stack's shares, or a `self` that is not its
+share (review P9D-7). A datagram for no socket on an ephemeral port of another share
+draws no port unreachable (counted in `udp_no_port`): the port may be open on that core,
+and a fragmented datagram, steered by its addresses, can reach a core that is not the
+port's (review P9D-4; RFC 1122 4.1.3.1's port unreachable is a SHOULD for a port with
+no listener, and the host has one). The classifier walks as many IPv6 extension headers
+as the stack does (it stopped after eight, review P9D-3). Nothing in a stack is shared or
+atomic; `netstack_steering_test` runs four stacks on one address with every frame put on
+a random queue.
 
 ## Routes and the interface MTU
 `next_hop(dst)`: the destination itself on the subnet (and for broadcast and multicast),

@@ -105,8 +105,9 @@ using entropy = cpu_entropy;
 using interrupt_lines = gic_lines;
 using mmio = device_mmio;
 using config_access = pci::ecam_access;
-// ECAM over the device tree's host bridge, mapped on first use; reads all ones (no
-// devices) if there is none or it cannot be mapped.
+// ECAM over the device tree's host bridge, mapped on first use (the boot core's, before
+// start_cores: a first use on another core panics); reads all ones (no devices) if there
+// is none or it cannot be mapped.
 config_access pci_config() noexcept;
 // Where BARs are seen by the CPU: the device tree's host bridge windows (decision 0039).
 inline const pci::host_bridge& pci_bridge() noexcept { return info().pci_bridge; }

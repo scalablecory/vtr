@@ -7,6 +7,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `udp_socket_source`: fresh kernel UDP sockets on random ephemeral ports, a DNS resolver's
   `socket_source` (review P9R-8); it passes the socket source contract
   (`vtr/io/testing/socket_source_contract.hpp`) in `uring_test`.
+- `segmenting_tap_device` (review P9R-3): a TAP with `IFF_VNET_HDR`, the Linux
+  `io::segmenting_packet_device` (TCP segmentation and checksum offload toward the
+  kernel); passes the shared segmentation contract with virtio-net and the simulator.
 - `tcp_stream::write_gather` (`io::gather_write_stream`): one `IORING_OP_SENDMSG` per
   gather table.
 - Known hazard, new: **a zero-copy send's lease outlives its completion** (README "Known

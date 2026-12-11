@@ -57,6 +57,10 @@ datagram to port 9 stops every core, which then print their counts.
   2026-12-11, x86-64 under KVM: 96 of 96 fetches (20, 25, 17 and 34 per core), wrk 16
   connections 111,000 req/s over four cores, 675 frames handed to their owner, none
   dropped. AArch64 under TCG: 96 of 96, wrk 14,000 req/s.
+- `mq_http_uefi_more_pairs` (the same labels): two cores with a four-pair device; the
+  image must use two pairs and answer all 96 fetches (review P9D-1, P9D-11).
+- `mq_http_sim` also checks the inbox's frame-length guard ("a frame longer than an
+  inbox cell is counted, not handed on") and that a full inbox yields.
 
 Every image core waits at a start barrier until `start_cores` has returned: before
 that, `platform::interrupt_core` does not reach the started cores, and a doorbell lost
@@ -68,9 +72,31 @@ cores never drained their inbox). Killing the barrier fails `mq_http_uefi`.
 ## Limits
 
 - At most four pairs (`max_pairs`); a device with fewer pairs than cores gets as many
-  cores as pairs.
+  cores as pairs, and one with more pairs than cores is asked for as many pairs as cores
+  (`net_config::max_pairs`): the host spreads flows over every pair the guest enables,
+  and before review P9D-1 the unstarted ones lost about half the connections of a
+  two-core boot with four pairs (`mq_http_uefi_more_pairs` boots exactly that).
 - A static address: no DHCP (one client per core would be four leases), no mDNS.
 - IPv4 only in the image (the stacks have no IPv6 addresses); the classifier handles
   IPv6 and its tests cover it.
 - A UDP socket that only one core has (an ephemeral port) receives fragmented datagrams
-  only when that core is the one their addresses hash to (see `steering.hpp`).
+  only when that core is the one their addresses hash to (see `steering.hpp`); the other
+  cores drop them without a port unreachable (review P9D-4).
+- Frames longer than 1514 bytes (a host MTU above 1500) are not handed on: an inbox cell
+  holds 1514 (counted in `inbox_full`; review P9D-8).
+- At shutdown the boot core waits 10 s for the other cores; one still running then
+  leaves the device as it is (the image ends without `nic.shutdown()`, which would
+  release that core's buffers under it; review P9D-5). A core waits at the start
+  barrier at most 30 s (review P9R-16).
+
+## Cost of handing a frame on
+
+A frame is written once into its inbox cell (`mpsc_ring::try_push_with`, only its own
+length) and once out of it into the owner's buffer; before review P9D-13 it was also
+built on the stack and the whole 1,520-byte cell moved in, whatever the frame's length.
+The wake flag and `inbox_full`, which other cores write, have their own cache line, apart
+from the owner's counters. After each batch of 16 the owner's inbox loop yields to its
+executor, so cores that keep its inbox full cannot starve its own receive loop, server
+and timers (review P9R-7; "an inbox kept full does not starve the core's other tasks").
+Not measured: a performance claim would need a quiet machine and a flood against the
+image.

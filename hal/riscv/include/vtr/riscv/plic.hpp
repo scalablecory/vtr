@@ -44,4 +44,24 @@ void enable_line(unsigned line) noexcept;
 // Claims of a source not routed (completed, then disabled for good).
 [[nodiscard]] std::uint32_t empty_claims() noexcept;
 
+namespace detail {
+// The most claims one pass of the handler takes: a PLIC hands each source out at most once
+// until it is completed (a routed source stays claimed; one not routed is completed and
+// disabled), and there are 1023 sources. The read after that must be 0.
+inline constexpr unsigned max_claims = 1023;
+// Reads `claim()` until it returns 0, passing each id to `take(id)`. False if it is still
+// not 0 after max_claims: a PLIC breaking its specification (stuck, or not a PLIC), which
+// would otherwise hold the core in the trap for good (review P9R-15).
+template <class Claim, class Take>
+bool claim_all(Claim&& claim, Take&& take) noexcept {
+  for (unsigned n = 0; n < max_claims; ++n) {
+    const std::uint32_t id = claim();
+    if (id == 0)
+      return true;
+    take(id);
+  }
+  return claim() == 0;
+}
+} // namespace detail
+
 } // namespace vtr::riscv::plic

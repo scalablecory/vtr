@@ -1168,6 +1168,31 @@ TEST_CASE("netstack-ipv6: bad UDP datagrams are dropped; one for no socket draws
   advance(t.n, milliseconds(1));
 }
 
+// Review P9D-4: as for IPv4 (steering_test), another core's ephemeral port may be open
+// there; the core a datagram for it reached sends no port unreachable.
+TEST_CASE("netstack-ipv6: a datagram for another share's ephemeral port draws no port "
+          "unreachable") {
+  lab t(1, [](net::stack_config& c) {
+    c.flow_share = 3;
+    c.flow_shares = 4;
+  });
+  REQUIRE(t.link_local_up());
+  for (const std::uint16_t port : {std::uint16_t{49152}, std::uint16_t{49155}, std::uint16_t{9}})
+    t.peer.send(ipv6_frame(t.mac(), peer_ll, t.ll(), v6::next::udp,
+                           udp6_msg(peer_ll, t.ll(), 4000, port, 10), 64));
+  advance(t.n, milliseconds(10));
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), na_msg(peer_ll, true, true)));
+  advance(t.n, milliseconds(10));
+  CHECK_EQ(t.h.net.ipv6_stats()->udp_no_port, 3u);
+  const auto errors = t.peer.icmp(icmp6::type::dest_unreachable);
+  REQUIRE(errors.size() == 2u); // 49155 (its own share) and 9, not 49152
+  for (const auto& e : errors) {
+    const auto info = icmp6::parse_error(e.upper, e.h.source);
+    REQUIRE(info.has_value());
+    CHECK(load_be16(info->transport.data() + 2) != 49152);
+  }
+}
+
 TEST_CASE("netstack-ipv6: udp6 sends: multicast with hop limit 1, too long refused, no source "
           "or route") {
   lab t;

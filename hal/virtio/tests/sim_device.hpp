@@ -91,6 +91,9 @@ public:
     std::uint16_t pairs = 1;
     bool refuse_pairs = false;   // answer VQ_PAIRS_SET with VIRTIO_NET_ERR
     bool ignore_control = false; // never answer a control command
+    // max_virtqueue_pairs as the configuration reports it (-1: `pairs`); a device that
+    // reports more than it has, or a value outside 1..0x8000 (5.1.4.2).
+    std::int32_t reported_pairs = -1;
   };
   static constexpr std::uint16_t max_pairs = 8;
   unsigned generation_reads = 0;
@@ -194,8 +197,11 @@ public:
   std::uint8_t config8(std::uint16_t off) noexcept {
     if (off < 6)
       return mac[off];
-    if (off == 8 || off == 9) // max_virtqueue_pairs (le16)
-      return static_cast<std::uint8_t>(off == 8 ? o_.pairs : o_.pairs >> 8);
+    if (off == 8 || off == 9) { // max_virtqueue_pairs (le16)
+      const auto p =
+          o_.reported_pairs >= 0 ? static_cast<std::uint16_t>(o_.reported_pairs) : o_.pairs;
+      return static_cast<std::uint8_t>(off == 8 ? p : p >> 8);
+    }
     return off == 6 && link ? 1 : 0; // status: VIRTIO_NET_S_LINK_UP
   }
   std::uint16_t config16(std::uint16_t off) noexcept {
@@ -253,6 +259,11 @@ public:
   // over several; and the num_buffers written into the header (-1: the true count).
   std::size_t rx_buffer_limit = 0;
   int force_num_buffers = -1;
+  // The next mergeable packet's first used entry gets a length past its buffer (2.7.8),
+  // its other entries the true ones (a device that corrupts one entry; review P9D-6).
+  bool overlong_first_len = false;
+  // Or an id naming no buffer (its buffer is then never returned).
+  bool bad_first_id = false;
 
   std::deque<std::vector<std::byte>> sent;
   std::deque<std::uint16_t> sent_pair; // the pair each frame in `sent` went out on
@@ -293,6 +304,8 @@ public:
   [[nodiscard]] bool driver_ok() const noexcept { return status_ & status::driver_ok; }
   // The MSI-X vector queue `q` was set up with.
   [[nodiscard]] std::uint16_t vector_of(std::uint16_t q) const noexcept { return q_[q].vector; }
+  // Whether queue `q` was enabled (queue_enable written) since the last reset.
+  [[nodiscard]] bool enabled(std::uint16_t q) const noexcept { return q_[q].enabled; }
   // Driver-side rules of VIRTIO 1.2 broken so far (the device checks them on every
   // access; a conforming driver leaves this empty).
   std::vector<const char*> violations;
@@ -457,7 +470,11 @@ private:
     for (const std::uint16_t head : heads) {
       const std::size_t n = fill(q, head, {hdr, frame}, off, limit);
       off += n;
-      write_used(q, head, static_cast<std::uint32_t>(n));
+      const bool first = off == n;
+      const bool overlong = first && std::exchange(overlong_first_len, false);
+      const bool bad_id = first && std::exchange(bad_first_id, false);
+      write_used(q, bad_id ? std::uint16_t{0xfffe} : head,
+                 overlong ? 0x10000u : static_cast<std::uint32_t>(n));
     }
     q.next_avail = static_cast<std::uint16_t>(q.next_avail + heads.size());
     publish_used(q, old, true);

@@ -37,37 +37,42 @@ struct handed_frame {
 };
 
 // One core's cross-core state and counts. The inbox takes frames from every other core.
+// What the other cores write (the wake flag, inbox_full) has its own cache line, apart
+// from the owner's counters, so a producer's doorbell check does not contend with the
+// owner's counting (review P9D-13).
 template <class Bell>
 struct core_state {
   std::uint16_t index = 0;
   vtr::sync::mpsc_ring<handed_frame, 64> inbox;
-  vtr::sync::wake_flag<> flag;
-  Bell bell;
-  // Written by other cores: frames their inbox push found no room for.
+  alignas(vtr::sync::cache_line) vtr::sync::wake_flag<> flag;
+  // Written by other cores: frames their inbox push found no room for (or too long).
   std::atomic<std::uint64_t> inbox_full{0};
+  Bell bell;
   // This core's.
-  vtr::net::steering_stats steering;
+  alignas(vtr::sync::cache_line) vtr::net::steering_stats steering;
   std::uint64_t served = 0, handed_in = 0, no_buffer = 0, bell_waits = 0;
   bool reported = false;
 };
 
 // steered_receive_loop's `forward`: into the owner's inbox, ringing it if it sleeps. A full
-// inbox drops the frame (counted on the owner): loss, which TCP repairs, never a wait.
+// inbox drops the frame (counted on the owner): loss, which TCP repairs, never a wait. The
+// frame is written once, into its inbox cell, and only its own length (review P9D-13).
 template <class Cores>
 struct to_inbox {
   Cores* cores;
   void operator()(std::uint16_t core, std::span<const std::byte> frame,
                   bool l4_checksum_ok) const noexcept {
     auto& c = *(*cores)[core];
-    if (frame.size() > max_frame) {
+    if (frame.size() > max_frame) { // a host MTU above 1500 (review P9D-8)
       c.inbox_full.fetch_add(1, std::memory_order_relaxed);
       return;
     }
-    handed_frame f;
-    f.length = static_cast<std::uint16_t>(frame.size());
-    f.l4_checksum_ok = l4_checksum_ok;
-    std::memcpy(f.bytes, frame.data(), frame.size());
-    if (!c.inbox.try_push(f)) {
+    const bool pushed = c.inbox.try_push_with([&](handed_frame& f) noexcept {
+      f.length = static_cast<std::uint16_t>(frame.size());
+      f.l4_checksum_ok = l4_checksum_ok;
+      std::memcpy(f.bytes, frame.data(), frame.size());
+    });
+    if (!pushed) {
       c.inbox_full.fetch_add(1, std::memory_order_relaxed);
       return;
     }
@@ -76,11 +81,16 @@ struct to_inbox {
   }
 };
 
+inline constexpr std::size_t inbox_batch = 16;
+
 // The owner's side: frames from the inbox into this core's stack, each copied into a
 // receive buffer of this core's pool (none free: dropped and counted). Sleeps on the bell
 // when the inbox is empty (the wake_flag handshake: a push after prepare_sleep rings).
-template <class Core>
-vtr::task<void> inbox_loop(vtr::net::stack& st, vtr::buffer_pool& rx, Core& c,
+// After each batch it yields to the executor, so other cores that keep the inbox full
+// cannot starve this core's own receive loop, server and timers (review P9R-7). `Stack`
+// is net::stack (a test's stand-in takes input() the same way).
+template <class Stack, class Executor, class Core>
+vtr::task<void> inbox_loop(Stack& st, Executor& ex, vtr::buffer_pool& rx, Core& c,
                            vtr::io::cancel_token t) {
   while (!t.requested()) {
     auto take = [&](handed_frame&& f) noexcept {
@@ -94,8 +104,10 @@ vtr::task<void> inbox_loop(vtr::net::stack& st, vtr::buffer_pool& rx, Core& c,
       ++c.handed_in;
       st.input(std::move(l), f.l4_checksum_ok);
     };
-    if (c.inbox.drain(take, 16) != 0)
-      continue; // more may wait; the executor runs others between batches (input is sync)
+    if (c.inbox.drain(take, inbox_batch) != 0) {
+      co_await ex.yield(); // more may wait: others run first
+      continue;
+    }
     c.flag.prepare_sleep();
     if (c.inbox.empty()) {
       ++c.bell_waits;

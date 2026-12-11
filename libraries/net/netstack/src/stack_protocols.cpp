@@ -312,8 +312,11 @@ void stack::on_udp(vtr::lease& frame, const ip::parsed& pk) noexcept {
     return;
   }
   // No socket: port unreachable for unicast datagrams (RFC 1122 4.1.3.1); send_icmp_error
-  // skips broadcast and multicast destinations.
+  // skips broadcast and multicast destinations. An ephemeral port of another core's share
+  // (flow steering) may be open there: this host does not say it is unreachable.
   ++stats_.udp_no_port;
+  if (other_share(u->h.destination_port))
+    return;
   send_icmp_error(ip::icmp::dest_unreachable, ip::icmp::port_unreachable, pk);
 }
 
