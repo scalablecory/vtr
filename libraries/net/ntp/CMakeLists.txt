@@ -2,8 +2,20 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-ntp VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME ntp KIND portable HEADER_ONLY DEPS core random allocators coro time async-io pools timebase)
+vtr_library(NAME ntp KIND portable HEADER_ONLY
+            DEPS core random allocators coro time async-io pools timebase fmath linalg estimation)
 vtr_test(NAME ntp_test SOURCES tests/ntp_test.cpp DEPS ntp executor simulation TIMEOUT 300)
+vtr_test(NAME ntp_full_test SOURCES tests/full_test.cpp DEPS ntp clocksim executor simulation
+         TIMEOUT 300)
+vtr_test(NAME ntp_full_client_test SOURCES tests/full_client_test.cpp
+         DEPS ntp executor simulation TIMEOUT 300)
 vtr_fuzz(NAME ntp_packet_fuzz SOURCES fuzz/packet_fuzz.cpp DEPS ntp CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_example(NAME ntp_example SOURCES examples/ntp_example.cpp DEPS ntp RUN FOOTPRINT ntp)
+# Pay-for-use (phase 13): an SNTP composition (the example: client and server) carries
+# none of the full client's filter, selection or discipline, nor interleaved mode.
+add_test(NAME ntp_sntp_footprint COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py
+  check $<TARGET_FILE:ntp_example> --forbid "clock_discipline" --forbid "clock_filter"
+  --forbid "select_sources" --forbid "vtr::ntp::engine" --forbid "vtr::estimation::"
+  --forbid "vtr::linalg::" --forbid "xleave" --forbid "transmitted" --require "vtr::ntp::")
+set_tests_properties(ntp_sntp_footprint PROPERTIES LABELS footprint TIMEOUT 60)
 vtr_benchmark(NAME ntp_bench SOURCES benchmarks/ntp_bench.cpp DEPS ntp)

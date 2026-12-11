@@ -1,0 +1,203 @@
+// The full NTP client (decision 0046): the engine's associations over one datagram
+// socket. One coroutine sends each association's request when it is due and, between
+// sends, receives: a reply is routed to the association whose server sent it and whose
+// outstanding request it echoes (source and origin timestamp), so any number of requests
+// are in flight on the socket at once. Each adjustment the engine makes goes to the
+// composition's callback, which applies it to the clock `Clock` reads (a step and a new
+// frequency correction; `steered_clock` below is one such clock). Generic over any
+// io::datagram_socket, io::timer_service and TAI clock, as the SNTP client is.
+#pragma once
+
+#include <cstdint>
+
+#include <vtr/coro/task.hpp>
+#include <vtr/io/concepts.hpp>
+#include <vtr/io/timer.hpp>
+#include <vtr/ntp/client.hpp>
+#include <vtr/ntp/engine.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/time/time.hpp>
+#include <vtr/timebase/clock_map.hpp>
+
+namespace vtr::ntp {
+
+struct full_client_stats {
+  std::uint64_t sent = 0, received = 0, unknown_source = 0, adjustments = 0;
+  std::uint64_t no_buffer = 0, socket_errors = 0, timer_failures = 0;
+};
+
+enum class full_client_end : std::uint8_t { canceled, no_timer };
+
+template <io::datagram_socket Socket, io::timer_service Timers, tai_clock Clock, std::size_t N = 8,
+          class Frames = vtr::alloc::default_pool, bool Interleaved = false>
+class full_client {
+  static_assert(vtr::frame_allocator_source<Frames>);
+
+public:
+  using endpoint = typename Socket::endpoint_type;
+  using on_adjust_fn = void (*)(void* ctx, const adjustment&) noexcept;
+
+  full_client(Socket& s, Timers& t, Clock& c, const leap_table& leaps, buffer_pool& pool,
+              const engine_config& cfg, full_client_stats& stats,
+              Frames& frames = vtr::default_frames) noexcept
+      : sock_(&s), timers_(&t), clock_(&c), leaps_(&leaps), pool_(&pool), stats_(&stats),
+        engine_(cfg), frames_(frames) {}
+
+  [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept { return frames_.get(); }
+
+  // A server to poll; `reference_id` is what a server built on this clock reports when
+  // this one is its system peer (an IPv4 server's address). nullopt when N are in use.
+  std::optional<std::size_t> add_server(endpoint ep, std::uint32_t reference_id = 0) noexcept {
+    auto i = engine_.add();
+    if (!i)
+      return i;
+    ep_[*i] = ep;
+    engine_.set_reference_id(*i, reference_id);
+    due_[*i] = timers_->now();
+    return i;
+  }
+  // Stops polling a server (a pool member that went away); its slot is free again.
+  void remove_server(std::size_t i) noexcept { engine_.remove(i); }
+
+  // Polls and disciplines until `stop`. Each adjustment goes to `on_adjust` before the
+  // next datagram is handled. A failed receive or send (no buffer, a socket error) waits
+  // until the next request is due, not spinning; a deadline that cannot be armed (the
+  // timer heap full) ends it with no_timer, since a receive without one could wait
+  // forever and polling at once would flood the servers.
+  vtr::task<full_client_end> run(on_adjust_fn on_adjust, void* ctx, io::cancel_token stop) {
+    for (;;) {
+      if (stop.requested())
+        co_return full_client_end::canceled;
+      // Send what is due.
+      const time::instant now = timers_->now();
+      time::instant next = time::instant::max();
+      for (std::size_t i = 0; i < N; ++i) {
+        if (!engine_.used(i) || engine_.refused(i))
+          continue;
+        if (!(now < due_[i])) {
+          co_await send(i, stop);
+          due_[i] = timers_->now() + to_duration(engine_.interval(i));
+        }
+        if (due_[i] < next)
+          next = due_[i];
+      }
+      if (next == time::instant::max()) { // nothing to poll: wait for a server or stop
+        next = now + time::seconds(1);
+      }
+      // Receive until the next one is due.
+      io::linked_cancel_source src(stop);
+      typename Timers::deadline dl(*timers_, src.source(), next);
+      if (!dl.active()) {
+        ++stats_->timer_failures;
+        co_return full_client_end::no_timer;
+      }
+      while (!src.token().requested()) {
+        vtr::lease in = pool_->try_acquire();
+        if (in.empty()) {
+          ++stats_->no_buffer;
+          co_await io::pause_until(*timers_, next, src.token());
+          break;
+        }
+        auto c = co_await sock_->receive_from(std::move(in), src.token());
+        if (!c.status) {
+          if (c.status.error() != io::error::canceled) {
+            ++stats_->socket_errors;
+            co_await io::pause_until(*timers_, next, src.token());
+          }
+          break;
+        }
+        const instant t4 = clock_->tai_now();
+        ++stats_->received;
+        handle(c.status->source, c.buffer.bytes(), t4, on_adjust, ctx);
+      }
+    }
+  }
+
+  [[nodiscard]] const engine<N, Interleaved>& state() const noexcept { return engine_; }
+  // What a server built on this clock reports (server_status).
+  [[nodiscard]] server_status status() const noexcept { return engine_.status(clock_->tai_now()); }
+
+private:
+  static time::duration to_duration(double s) noexcept {
+    return time::microseconds(static_cast<std::int64_t>(s * 1e6 + 0.5));
+  }
+  vtr::task<void> send(std::size_t i, io::cancel_token stop) {
+    vtr::lease out = pool_->try_acquire();
+    if (out.empty()) { // this poll is skipped: the next request counts it as a miss
+      ++stats_->no_buffer;
+      co_return;
+    }
+    const auto rq = engine_.request(i, clock_->tai_now(), *leaps_);
+    if (!rq)
+      co_return;
+    out.commit(static_cast<std::uint32_t>(encode(*rq, out.spare())));
+    auto sent = co_await sock_->send_to(std::move(out), ep_[i], stop);
+    if (!sent.status) {
+      ++stats_->socket_errors;
+      co_return;
+    }
+    engine_.transmitted(i, clock_->tai_now()); // T1: after the request left
+    ++stats_->sent;
+  }
+  void handle(const endpoint& from, std::span<const std::byte> bytes, instant t4, on_adjust_fn on_adjust,
+              void* ctx) noexcept {
+    const auto p = decode(bytes);
+    if (!p) {
+      ++stats_->unknown_source;
+      return;
+    }
+    for (std::size_t i = 0; i < N; ++i)
+      if (engine_.used(i) && ep_[i] == from && engine_.outstanding(i, p->origin)) {
+        const auto out = engine_.reply(i, *p, t4, *leaps_);
+        if (out.adjust && (out.adjust->what == adjustment::kind::stepped ||
+                           out.adjust->what == adjustment::kind::slewed)) {
+          ++stats_->adjustments;
+          on_adjust(ctx, *out.adjust);
+        }
+        return;
+      }
+    ++stats_->unknown_source; // not a server we asked, or not our request
+  }
+
+  Socket* sock_;
+  Timers* timers_;
+  Clock* clock_;
+  const leap_table* leaps_;
+  buffer_pool* pool_;
+  full_client_stats* stats_;
+  engine<N, Interleaved> engine_;
+  std::array<endpoint, N> ep_{};
+  std::array<time::instant, N> due_{};
+  [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
+};
+
+// A disciplined TAI clock over a free-running one: time = a rate map of the raw reading
+// (timebase's NCO model), to which adjustments apply: a step moves it, a frequency
+// correction changes its rate from the raw reading at which it is applied, continuously.
+class steered_clock {
+public:
+  constexpr steered_clock() noexcept = default;
+  constexpr explicit steered_clock(instant raw0) noexcept : map_(raw0, raw0, {}) {}
+
+  [[nodiscard]] constexpr instant at(instant raw) const noexcept { return map_.apply(raw); }
+  constexpr void apply(const adjustment& a, instant raw) noexcept {
+    if (a.what != adjustment::kind::stepped && a.what != adjustment::kind::slewed)
+      return;
+    const timebase::fraction96 y = to_fraction(a.frequency);
+    if (a.what == adjustment::kind::stepped)
+      map_ = timebase::rate_map(raw, map_.apply(raw) + from_seconds(a.step), y);
+    else
+      map_.set_rate(raw, y);
+  }
+  // y (|y| < 2^-2) as a Q.96 fraction, to 2^-62.
+  static constexpr timebase::fraction96 to_fraction(double y) noexcept {
+    const double s = y * 0x1p62;
+    const auto n = static_cast<std::int64_t>(s < 0 ? s - 0.5 : s + 0.5);
+    return timebase::fraction96(n) << 34;
+  }
+
+private:
+  timebase::rate_map map_{};
+};
+
+} // namespace vtr::ntp

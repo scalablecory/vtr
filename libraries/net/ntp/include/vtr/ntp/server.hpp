@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <type_traits>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/timer.hpp>
@@ -52,6 +53,7 @@ struct server_stats {
   std::uint64_t requests = 0, replies = 0, kisses = 0, limited = 0;
   std::uint64_t dropped = 0;   // not a client request, malformed, or over the limit
   std::uint64_t evictions = 0; // a client's rate slot taken by another's
+  std::uint64_t interleaved = 0; // replies in interleaved mode (an Interleaved responder)
   std::uint64_t no_time = 0;   // our clock before 1972: no reply
   std::uint64_t no_buffer = 0, socket_errors = 0, timer_failures = 0;
 };
@@ -59,7 +61,17 @@ struct server_stats {
 // The server's sans-I/O core: requests in, replies out, with the rate table. `Clients`
 // slots, direct-mapped by a keyed hash of the address: a client whose slot another takes
 // starts afresh (counted in `evictions`).
-template <io::endpoint Endpoint, server_clock Clock, std::size_t Clients = 64>
+//
+// `Interleaved` (draft-ietf-ntp-interleaved-modes, RFC 9769 2): each slot also keeps the
+// receive timestamp of the client's last request and the transmit timestamp of the reply
+// to it as the caller reports it after the reply left (`transmitted`). A request whose
+// origin is that receive timestamp, and whose receive and transmit timestamps differ, is
+// answered in interleaved mode: origin = the request's receive timestamp, transmit = the
+// saved transmit time of the previous reply. Each saved pair answers one request (the
+// next request replaces it). Every other request is answered in basic mode. Without it a
+// slot has no such fields.
+template <io::endpoint Endpoint, server_clock Clock, std::size_t Clients = 64,
+          bool Interleaved = false>
 class responder {
   static_assert(Clients > 0 && std::has_single_bit(Clients), "a power of two");
 
@@ -110,6 +122,49 @@ public:
     case admission::drop:
       return 0;
     }
+    if constexpr (Interleaved) {
+      slot& s = slots_[index(from.address())];
+      xleave_state& x = s.x;
+      const bool interleaved = !rq->origin.zero() && rq->receive != rq->transmit &&
+                               x.have_tx && rq->origin == x.rx;
+      if (interleaved) {
+        r.origin = rq->receive;
+        r.transmit = x.tx;
+        ++stats_->interleaved;
+      }
+      // This request's receive time; its reply's transmit time comes with transmitted().
+      x.rx = *t2;
+      x.have_tx = false;
+      x.pending = true;
+      if (interleaved)
+        return finish(r, now, true, out);
+    }
+    return finish(r, now, false, out);
+  }
+
+  // Interleaved: the reply just sent to `to` left at `when` (a driver or NIC timestamp,
+  // or the clock read after the send completed). Without Interleaved it does nothing.
+  void transmitted(const endpoint& to, instant when) noexcept {
+    if constexpr (Interleaved) {
+      slot& s = slots_[index(to.address())];
+      if (!s.used || !(s.address == to.address()) || !s.x.pending)
+        return;
+      const auto t = to_timestamp(when, *leaps_);
+      if (!t)
+        return;
+      s.x.tx = *t;
+      s.x.have_tx = true;
+      s.x.pending = false;
+    } else {
+      (void)to;
+      (void)when;
+    }
+  }
+
+  [[nodiscard]] Clock& clock() const noexcept { return *clock_; }
+
+private:
+  std::size_t finish(packet& r, instant now, bool interleaved, std::span<std::byte> out) noexcept {
     const server_status st = clock_->status();
     if (st.synchronized) {
       const int pending = leaps_->pending_at(now);
@@ -125,21 +180,27 @@ public:
     r.reference_id = st.reference_id;
     if (st.reference != instant{})
       r.reference = to_timestamp(st.reference, *leaps_).value_or(timestamp{});
-    r.transmit = *t3;
+    if (!interleaved) {
+      const auto t3 = to_timestamp(now, *leaps_);
+      r.transmit = t3.value_or(r.receive);
+    }
     ++stats_->replies;
     return encode(r, out);
   }
 
-  [[nodiscard]] Clock& clock() const noexcept { return *clock_; }
-
-private:
   enum class admission : std::uint8_t { reply, kiss, drop };
+  struct xleave_state {
+    timestamp rx{}, tx{};
+    bool have_tx = false, pending = false;
+  };
+  struct no_state {};
   struct slot {
     typename endpoint::address_type address{};
     bool used = false;
     instant tat{};       // GCRA theoretical arrival time
     instant last_kiss{}; // valid when kissed
     bool kissed = false;
+    [[no_unique_address]] std::conditional_t<Interleaved, xleave_state, no_state> x{};
   };
 
   // A source no request can come from: a broadcast or multicast address (spoofed, to make
@@ -161,7 +222,7 @@ private:
     if (!s.used || !(s.address == a)) {
       if (s.used)
         ++stats_->evictions;
-      s = slot{a, true, now, {}, false};
+      s = slot{a, true, now, {}, false, {}};
     }
     const duration interval = duration::nanoseconds(cfg_->min_interval.ns);
     const auto burst = static_cast<std::int64_t>(cfg_->burst > 0 ? cfg_->burst - 1 : 0);
@@ -203,9 +264,11 @@ private:
 
 // The server: a responder on a datagram socket. `Frames`: where its coroutine frames come
 // from, any allocator of the family (decision 0040), the default pool by default; a
-// stateful one must outlive the server.
+// stateful one must outlive the server. `Interleaved`: the responder's; the transmit time
+// it saves is the clock read once the send has completed.
 template <io::datagram_socket Socket, io::timer_service Timers, server_clock Clock,
-          std::size_t Clients = 64, class Frames = vtr::alloc::default_pool>
+          std::size_t Clients = 64, class Frames = vtr::alloc::default_pool,
+          bool Interleaved = false>
 class server {
   static_assert(vtr::frame_allocator_source<Frames>);
 
@@ -219,7 +282,7 @@ public:
         core_(c, leaps, cfg, stats), frames_(frames) {}
 
   [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept { return frames_.get(); }
-  responder<endpoint, Clock, Clients>& core() noexcept { return core_; }
+  responder<endpoint, Clock, Clients, Interleaved>& core() noexcept { return core_; }
 
   // Answers requests until stopped. A failed receive or send waits (1 ms, doubling to 1 s)
   // instead of retrying at once.
@@ -253,12 +316,15 @@ public:
       if (len == 0)
         continue;
       out.commit(static_cast<std::uint32_t>(len));
-      auto s = co_await sock_->send_to(std::move(out), c.status->source);
+      const endpoint to = c.status->source;
+      auto s = co_await sock_->send_to(std::move(out), to);
       if (!s.status) {
         ++stats_->socket_errors;
         co_await back_off(backoff, stop);
         continue;
       }
+      if constexpr (Interleaved)
+        core_.transmitted(to, core_.clock().tai_now());
       backoff = time::milliseconds(1);
     }
   }
@@ -275,7 +341,7 @@ private:
   buffer_pool* pool_;
   const server_config* cfg_;
   server_stats* stats_;
-  responder<endpoint, Clock, Clients> core_;
+  responder<endpoint, Clock, Clients, Interleaved> core_;
   [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
 };
 
