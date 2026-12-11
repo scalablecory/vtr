@@ -114,9 +114,13 @@ int vtr::platform::app_main() noexcept {
                   static_cast<unsigned>(f.allocations), static_cast<unsigned>(f.in_use),
                   static_cast<unsigned>(f.largest), static_cast<unsigned>(f.fallbacks));
   // TCG runs the guest slower than real time between timer interrupts: a loose upper bound.
+  // The loop must have slept on the timer, not polled the clock: about one idle wait per
+  // sleep, each ended by the deadline's interrupt or a line's.
+  const auto waits = ex.stats().idle_waits;
+  const bool slept = irqs.timer >= 7 && waits >= 7 && waits <= 64;
   const bool ok = idle_took < time::milliseconds(100) && irq_got == 10 && ticks_seen == 7 &&
                   f.in_use == 0 && irqs.device == 10 && elapsed >= time::milliseconds(500) &&
-                  elapsed < time::milliseconds(3000);
+                  elapsed < time::milliseconds(3000) && slept;
   platform::print("constrained demo %s\n", ok ? "ok" : "FAILED");
   return ok ? 0 : 1;
 }
