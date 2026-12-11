@@ -22,7 +22,7 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
 - [ ] An entropy source on each native target. x86-64 (RDSEED/RDRAND) and AArch64
       (RNDR) exist; the constrained profiles have no TRNG under QEMU (the AN505 has none;
       Hazard3 has no Zkr): the RP2350 TRNG driver goes with its register model in 13b.
-- [ ] X.509 parsing and path validation: a DER reader, certificates (RFC 5280 profile),
+- [x] X.509 parsing and path validation: a DER reader, certificates (RFC 5280 profile),
       chain building to trust anchors, validity, basicConstraints, keyUsage and
       extendedKeyUsage, name constraints, host-name matching (RFC 6125/9525),
       signature verification through the provider. Fuzz targets with seed corpora.

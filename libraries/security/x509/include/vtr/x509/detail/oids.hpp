@@ -1,9 +1,9 @@
-// Object identifiers of the profile, as DER content octets.
+// Object identifiers of the profile, as DER content octets (internal to x509).
 #pragma once
 
 #include <vtr/x509/der.hpp>
 
-namespace vtr::x509::oid {
+namespace vtr::x509::detail::oid {
 
 using der::oid_bytes_v;
 
@@ -44,4 +44,4 @@ inline constexpr auto& any_eku = oid_bytes_v<0x55, 0x1d, 0x25, 0x00>;
 
 inline bool is(der::bytes v, std::span<const std::byte> o) { return der::equal(v, o); }
 
-} // namespace vtr::x509::oid
+} // namespace vtr::x509::detail::oid

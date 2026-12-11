@@ -1,11 +1,12 @@
-#include "oids.hpp"
 #include <vtr/x509/certificate.hpp>
+#include <vtr/x509/detail/oids.hpp>
 #include <vtr/x509/hostname.hpp>
 
 namespace vtr::x509 {
 
 namespace {
 
+namespace oid = detail::oid;
 using der::reader;
 
 #define VTR_X509_TRY(var, expr)                                                                    \
