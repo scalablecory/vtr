@@ -1,8 +1,10 @@
 // UEFI entry: firmware handoff, TSC calibration, memory map, ExitBootServices, then machine
 // setup and the application. The firmware rules are hal/uefi's, the CPU's hal/x86_64's;
 // this file puts them in order and owns the memory provider and the system pages.
+#include <atomic>
 #include <vtr/acpi/acpi.hpp>
 #include <vtr/allocators/pages.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/uefi/exit_boot.hpp>
 #include <vtr/uefi/memory_map.hpp>
@@ -58,28 +60,35 @@ const boot_info& info() noexcept { return detail::boot; }
 memory_provider& memory() noexcept { return detail::provider; }
 
 config_access pci_config() noexcept {
-  // Found and mapped once (on core 0, before other cores start: mapping changes pages).
+  // Found and mapped once, by the boot core before other cores start (mapping changes
+  // pages, and `cached` is written unguarded): a first call from another core is refused
+  // (review P9D-12). Later calls, from any core, read what the first published.
   static config_access cached;
-  static bool looked = false;
-  if (looked)
+  static std::atomic<bool> looked{false};
+  if (looked.load(std::memory_order_acquire))
     return cached;
-  looked = true;
+  if (this_core() != 0)
+    panic("pci_config: the first call is the boot core's, before start_cores");
+  const auto publish = [] {
+    looked.store(true, std::memory_order_release);
+    return cached;
+  };
   vtr::acpi::tables acpi;
   if (!detail::boot.rsdp || !acpi.init(detail::boot.rsdp))
-    return cached;
+    return publish();
   const auto w = acpi.mcfg(0);
   if (w.base == 0)
-    return cached;
+    return publish();
   const std::uint64_t from = w.base + (std::uint64_t{w.first_bus} << 20);
   const std::uint64_t size = (std::uint64_t{w.last_bus} - w.first_bus + 1) << 20;
   if (!map_mmio(phys_addr{from}, size)) {
     print("vtr: warning: the MCFG's ECAM window (0x%llx, %llu MiB) cannot be mapped; PCI "
           "configuration goes through ports\n",
           static_cast<unsigned long long>(from), static_cast<unsigned long long>(size >> 20));
-    return cached;
+    return publish();
   }
   cached = {static_cast<std::uintptr_t>(w.base), w.first_bus, w.last_bus};
-  return cached;
+  return publish();
 }
 
 // The default; a composition replaces it with a definition of its own.
