@@ -40,6 +40,11 @@ On sample format and streaming:
 The owner clarified the units in the session: **10 kHz-192 kHz**, meaning
 10,000-192,000 sample frames per second.
 
+On storage:
+
+> it should not perform any of its allocation. it should get its buffer from its
+> caller, but it should tell its caller how much buffer it needs.
+
 ## Scope
 
 Develop the design incrementally in this document, starting from the patent
@@ -64,7 +69,8 @@ processing design. This branch makes no roadmap or phase-file changes.
 - Processing is parametric and supports an extensible number of controls; the
   interface must not hard-code only bass and treble.
 - "Any number of knobs" does not yet prescribe a number of EQ bands, a filter
-  topology, dynamic allocation, or an unbounded real-time resource requirement.
+  topology or an unbounded real-time resource requirement. Storage is supplied
+  by the caller as specified below.
 - Audio input and output samples are float32. This does not fix internal
   arithmetic or coefficient precision; those remain design choices.
 - Processing is incremental and must not require the entire stream, including
@@ -72,6 +78,11 @@ processing design. This branch makes no roadmap or phase-file changes.
   input window/context and permit that window to advance along the stream.
 - Support the full requested sample-rate interval, rather than only a fixed
   list of common rates: 10,000-192,000 sample frames per second, inclusive.
+- The processor performs no dynamic allocation, including during requirements
+  queries, initialization, coefficient preparation, processing, parameter changes,
+  reset, draining or teardown. It reports its storage requirements, and the caller
+  provides the backing memory. Passing an allocator callback to the processor
+  does not satisfy this requirement; allocation remains the caller's operation.
 - Preserve the distinction between hiss/noise and the musical texture the owner
   preferred. It is unverified whether the texture came from contour shape,
   nonlinear behavior, phase response, headphone interaction, or a combination.
@@ -146,6 +157,33 @@ A stateful causal filter may require no caller-supplied past samples or future
 lookahead; its internal state still persists across advances. Do not require
 lookahead or a fixed FFT window merely to satisfy the window API.
 
+### Caller-provided storage contract
+
+Required behavior; the concrete API and whether storage is one partitioned region
+or several explicit regions remain to be designed:
+
+- An allocation-free requirements query reports byte counts and alignment before
+  the caller provisions memory. Account for all configuration-dependent retained
+  state, coefficients, history/lookahead, transition state and temporary workspace.
+  Distinguish these storage bytes from audio-window lengths in sample frames.
+- Requirements depend explicitly on the configuration, sample rate, channels and
+  any selected maximum processing block size. Expose those dependencies so the
+  caller can provision once for its intended operating bounds.
+- Initialization binds caller-owned storage without assuming ownership. Document
+  its lifetime, exclusivity, aliasing rules and when it may be reused. Small fixed
+  processor objects may themselves live in caller-owned storage; no hidden heap,
+  lazy caches or fallback allocations are permitted.
+- Validate configuration, size, alignment and size arithmetic before using memory.
+  Insufficient or unsuitable storage must return a defined error without writing
+  outside supplied regions or leaving a partially usable processor.
+- Advancing the audio window reuses the supplied state and workspace. Storage use
+  is independent of stream duration; no accumulation of the complete stream.
+- Reconfiguration within provisioned capacity reuses that memory. If the new
+  requirements exceed capacity, report them and require the caller to supply
+  adequate storage; never grow, replace or free the backing memory internally.
+- Specify reconfiguration failure behavior and state migration/reinitialization
+  explicitly. No silent fallback to a reduced processing configuration.
+
 ## Work items
 
 - [ ] Resolve the control model: global versus per-stage strength, extensible
@@ -161,6 +199,11 @@ lookahead or a fixed FFT window merely to satisfy the window API.
       future implementation: partition-equivalence tests, minimal-window progress,
       startup/EOF/tail cases and bounded memory over long streams, including rate
       endpoints and nonstandard intermediate rates. All are currently untested.
+- [ ] Specify caller-provided storage sizing, alignment, binding and lifetime
+      contracts, including reconfiguration. Future evidence: allocation traps over
+      every lifecycle operation, exact-size/undersized/misaligned buffers, checked
+      sizing overflow, buffer canaries and repeated window advancement without
+      growth. All are currently untested.
 - [ ] Define stage composition, ownership/storage and processing contracts, including
       channel layout, in-place buffers, state, sample-rate changes and real-time
       updates. Reconcile arbitrary configured counts with bounded processing cost.
@@ -183,8 +226,10 @@ lookahead or a fixed FFT window merely to satisfy the window API.
 
 No numbered architecture decision has been written. Continuous normalized strength,
 extensible parametric controls, float32 audio samples and incremental processing
-with explicit moving-window requirements are owner requirements. Implementation
-mechanisms above remain proposals until resolved in the session.
+with explicit moving-window requirements are owner requirements. No dynamic
+allocation and queried storage requirements with caller-provided backing memory
+are also owner requirements. Implementation mechanisms above remain proposals
+until resolved in the session.
 
 ## Changes to shared rules
 
@@ -223,3 +268,7 @@ Design topics to resolve incrementally; none blocks creation of this plan:
   of 10 Hz to 192 Hz means 10 kHz to 192 kHz.
 - 2026-12-10: Owner confirmed 10 kHz-192 kHz. Recorded inclusive support for
   10,000-192,000 sample frames per second, including nonstandard intermediate rates.
+- 2026-12-10: Owner required all buffer allocation to remain with the caller, with
+  the processor reporting how much storage it needs. Recorded an allocation-free
+  lifecycle, sizing/alignment query, caller-owned backing memory, capacity-aware
+  reconfiguration and future validation work.
