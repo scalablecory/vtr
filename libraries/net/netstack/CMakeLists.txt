@@ -53,9 +53,11 @@ set(netstack_ipv6_symbols "stack::on_ipv6" "stack::on_icmp6" "stack::v6_service"
   "stack::send_ipv6" "stack::on_ra" "stack::on_udp6" "stack::on_tcp6" "stack::v6_on_fragment"
   "stack::send_ipv6_fragments")
 # Compositions gate on the same list (examples/web-app's M1 images: IPv4 with TCP, P9R-12),
-# with the TCP-over-IPv6 and ICMPv6 names an IPv4 stack with TCP must not link either.
+# with the TCP-over-IPv6 and ICMPv6 names an IPv4 stack with TCP must not link either
+# (each one linked out of line in an optimized build too: netstack_ipv6_linked requires
+# them, so make_cookie6, which clang inlines, is not among them).
 set_property(GLOBAL PROPERTY VTR_NETSTACK_IPV6_SYMBOLS ${netstack_ipv6_symbols}
-  "stack::find_conn6" "stack::make_cookie6" "stack::send_cookie6" "stack::accept_cookie6"
+  "stack::find_conn6" "stack::send_cookie6" "stack::accept_cookie6"
   "stack::tcp6_" "stack::udp6_" "vtr::ip::v6::" "vtr::ip::icmp6::")
 if(VTR_BUILD_TESTS AND VTR_BUILD_EXAMPLES AND NOT VTR_FREESTANDING)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
