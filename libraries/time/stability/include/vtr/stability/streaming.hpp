@@ -162,6 +162,7 @@ template <class Kernel, std::size_t K, std::size_t AccBits = 256>
 class estimator {
 public:
   static constexpr unsigned moments = Kernel::moments;
+  static constexpr std::size_t factors = K;
 
   // m: the averaging factors; tau0: the sample interval in phase units (1 for results in
   // units of tau0, as for TVAR and TIE, which do not use it).

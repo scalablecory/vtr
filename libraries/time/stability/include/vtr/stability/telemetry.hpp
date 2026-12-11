@@ -25,14 +25,13 @@
 
 namespace vtr::stability {
 
+// For a cumulative estimator (streaming.hpp) or a windowed one (windowed.hpp).
 template <class Estimator>
-class deviation_report;
-
-template <class Kernel, std::size_t K, std::size_t A>
-class deviation_report<estimator<Kernel, K, A>> {
+class deviation_report {
 public:
   static constexpr std::size_t max_prefix = 16;
-  using estimator_type = estimator<Kernel, K, A>;
+  static constexpr std::size_t K = Estimator::factors;
+  using estimator_type = Estimator;
 
   // `prefix` (at most max_prefix bytes; longer is cut) names the estimator ("adev");
   // `scale` is the fixed-point factor (10^18 for dimensionless deviations, 10^12 for a

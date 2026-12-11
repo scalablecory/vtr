@@ -22,6 +22,12 @@ Streaming (feed `history::push`, then `update(history)` on each estimator):
 | `gcodev.hpp` | `gcodev` (Groslambert codeviance of two paired series) | signed variance |
 | `davar.hpp` | `davar` (Allan variance of the last Nw samples, slid exactly) | variance |
 | `holdover.hpp` | `holdover<K, Order>` (simulated loss at every sample) | mean, mean square, worst error at K horizons |
+| `windowed.hpp` | `windowed_adev`, `windowed_mdev`, `windowed_tdev`, `windowed_tie_rms` (any kernel: `windowed_estimator<Kernel, K>`) | the same, over the terms of the last `window` samples |
+
+The windowed estimators answer "how is the oscillator now": each term enters when it
+ends and leaves `window` samples later, both exact integer operations, so the value is
+the batch estimator over the window at every sample, with no drift from rounding. Their
+`span()` is the largest term's span plus the window.
 
 Batch (a span of samples): `total.hpp` `avar`, `hvar`, `totvar`, `mtotvar`, `ttotvar`,
 `htotvar`; `theo.hpp` `theo1`, `theobr`, `theoh`; `holdover.hpp` `holdover_errors` (the
@@ -139,6 +145,13 @@ several pushes equals `update` after each; samples lost from the ring; DAVAR fol
 16-fold noise step and returning to exactly a fresh window's value; overflow; error
 cases; ratio conversions; white-FM expectations (TOTVAR ~ AVAR, HTOTVAR ~ HVAR,
 Theo1(m) ~ AVAR(0.75 m)).
+
+`tests/windowed_test.cpp` (`stability_windowed_test`): each windowed kernel (ADEV, HDEV,
+MDEV, TDEV, TIE, PDEV) equals a brute-force sum of the kernel's own terms over the window,
+compared exactly (as doubles from one exact value), every 97 samples of 3000 including
+the first window; a tenfold rise of white PM is read within one window while the
+cumulative ADEV still shows the quiet part; a factor whose span exceeds the history is
+`history_too_small`; the telemetry export of a windowed estimator.
 
 `tests/confidence_test.cpp` (`confidence_test`): noise identification on white PM,
 white FM and random-walk FM at m = 1, 4, 16 over five seeds, and on exact (Kasdin)

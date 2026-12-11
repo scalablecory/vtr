@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Phase 13: `windowed.hpp`, sliding-window ADEV, MDEV, TDEV and TIE (any streaming
+  kernel), exact over the window at every sample; estimators expose `factors`, and
+  `deviation_report` takes any estimator that does (the windowed ones included).
+
 - M3 review: `edf_greenhall` past 4096 correlated lags sums in graded blocks (O(log m),
   within 0.05% of the full sum; M3T-13); its flicker-PM convention is stated and checked
   against SP 1065 (M3T-5); the telemetry header says its gauges are not for
