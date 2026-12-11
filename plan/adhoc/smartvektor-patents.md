@@ -214,7 +214,7 @@ proposal is nine new components: `smartvektor`, `parametric-eq`, `filter-design`
 branches cover nonlinear processing, dynamics, resampling/FIR, delay and additional
 linear-system/polynomial math. API spellings and implementation choices remain
 unsettled. The [streaming-filter design](../../design/streaming-filters.md) and
-decision [0044](../../design/decisions/0044-connectable-streaming-filters.md) propose
+decision [0045](../../design/decisions/0045-connectable-streaming-filters.md) propose
 a typed synchronous core, bounded serial runner and separate audio adapter.
 
 `stream-filter` owns the generic progress/window protocol and serial scheduling;
@@ -437,6 +437,8 @@ Reports were committed before fixes:
 | HZ-06 | Scope added/passed artifacts; no universal source denoising claim | F4/F5 measurements and owner selection |
 | ZD-01 | Stored-coefficient stability, realization/precision comparison and atomic rejected updates | Full-domain SOS/state-space, state/accumulator and transition evidence |
 | ZD-02 | Separate exact-transform and same-Hz fidelity/error budgets | Selected mapping, tolerances, time-domain/transient/rate evidence |
+| EQ-01 / EQ-02 | Scope 1:1 to real input; built-in remains preparable across all supported rates | Drain counts and selected rate-dependent surface validated in implementation |
+| EQ-03 / EQ-04 | Distinguish local/external progress; checked float32 conversion with caller-backed frame staging | Buffered failure, per-channel overflow and untouched-output tests |
 
 Independent re-review found SF-01 through SF-04 addressed at specification level;
 runtime guarantees are untested. Another independent pass checked the circuit
@@ -451,7 +453,7 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       the proposed tree, boundaries, inspected APIs, primary sources and build order.
       This completes a documentation study only; no DSP behavior is implemented.
 - [x] Design connectable streaming filters and document alternatives/costs.
-      Evidence: `design/streaming-filters.md`, decision 0044 and source comparisons.
+      Evidence: `design/streaming-filters.md`, decision 0045 and source comparisons.
       Documentation only; no API has been compiled and no runtime claim is made.
 - [x] Run independent adversarial design review and investigate primary hardware
       references. Evidence: the two committed reports and the hardware study;
@@ -467,6 +469,9 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       precision using actually stored coefficients, choose same-Hz error budgets
       and mapping, and test transients/control movement. Six probe tests and five
       independent audit tests prove research counterexamples only, not a kernel.
+- [ ] Validate the first EQ profile and EQ-01 through EQ-04 in implementation.
+      The proposed contracts are documented; runtime behavior, curves/rate mapping,
+      precision costs and owner sound selection remain untested/unresolved.
 - [ ] Prove revised SF-01 through SF-04 contracts against implementation; include
       the review's concrete counterexamples in the shared conformance suite.
 - [ ] Implement and independently validate the generic streaming contract and
@@ -524,8 +529,10 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
 
 ## Decisions
 
-Decision [0044](../../design/decisions/0044-connectable-streaming-filters.md) records
+Decision [0045](../../design/decisions/0045-connectable-streaming-filters.md) records
 the proposed streaming-filter architecture and its alternatives/costs.
+Decision [0046](../../design/decisions/0046-parametric-eq-reference-profile.md)
+records the first EQ profile's control, precision, domain and EOF alternatives.
 Continuous normalized strength,
 extensible parametric controls, float32 audio samples and incremental processing
 with explicit moving-window requirements are owner requirements. No dynamic
@@ -556,6 +563,23 @@ Design topics to resolve incrementally; none blocks creation of this plan:
 - Is the int64.org review the owner's, and are original measurement files still
   available? Which original ZO, source, headphones and tracks formed the preferred
   experience, and is the original unit still available? Asked in the session.
+
+### Research completion audit, 2026-12-11
+
+Patent/source reading, recursive components, adversarial reports and concrete
+streaming/EQ profile proposals are recorded. The full research goal remains
+partial: actual production-circuit values/calibrated behavior and the cause of
+the owner's selected character are unverified (F0/F3/F4/F5). The same reference
+gap has remained across the source, digitization and EQ-profile passes. No known
+recovered source supplies the missing identification data. Further synthetic
+math or framework design cannot prove those hardware/listening facts.
+
+Next evidence needed is a traceable original-ZO reference unit or calibrated
+captures/measurement records, plus the source/headphones/settings and an owner
+comparison identifying the wanted contribution. Its availability has been asked
+in the session. A generic clean EQ or arbitrary saturation/noise recipe cannot
+substitute for that evidence. Implementation gates remain future work under the
+current research/design scope; they are not claimed complete by documentation.
 
 ## Log
 
@@ -600,7 +624,7 @@ Design topics to resolve incrementally; none blocks creation of this plan:
 - 2026-12-10: Owner requested connectable streaming filters, like SoX in code, with
   this EQ as the first consumer. Researched flow/drain, backpressure, format/size
   negotiation and EOF behavior in SoX, GStreamer and FFmpeg. Added the generic
-  `stream-filter` component proposal, detailed design and decision 0044, keeping
+  `stream-filter` component proposal, detailed design and decision 0045, keeping
   audio adaptation, kernels and I/O ownership separate. No runtime implementation.
 - 2026-12-10: Active goal asks for adversarial research and deep hardware
   investigation to make the software-ZO plan defensible. Independent reviewer
@@ -637,3 +661,14 @@ Design topics to resolve incrementally; none blocks creation of this plan:
   tail counts, full-range default preparation, stage-local versus external failure
   counts, and float32 output conversion overflow. Recorded the report before
   specification fixes; all are design scenarios, not implemented runtime bugs.
+- 2026-12-11: Addressed EQ-01 through EQ-04 at specification level and added
+  decision 0046. The profile now requires full-range built-in preparation, correct
+  local/external failure accounting and checked multichannel float32 conversion
+  using reported scratch. No runtime, original curve or desired-character claim.
+- 2026-12-11: Read-only comparison found `main` now uses 0044 for mDNS. Renumbered
+  this branch's streaming and EQ proposals to 0045/0046, updating references and
+  retaining a note in the historical review. No main-checkout or roadmap edits.
+- 2026-12-11: Independent follow-up found EQ-01 through EQ-04 addressed in the
+  specification, with no new material contradiction. Audited goal completion:
+  the original-unit/calibrated-reference and owner-character evidence gap still
+  prevents verifying the full requested software-ZO plan; availability is pending.

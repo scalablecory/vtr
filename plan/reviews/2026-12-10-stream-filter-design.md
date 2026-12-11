@@ -16,7 +16,8 @@ evidence that an unimplemented library has already failed a runtime test.
 Read in full:
 
 - `design/streaming-filters.md` (387 lines).
-- `design/decisions/0044-connectable-streaming-filters.md` (82 lines).
+- `design/decisions/0045-connectable-streaming-filters.md` (82 lines at review;
+  numbered 0044 at the reviewed commit, renumbered 2026-12-11 to avoid main's mDNS record).
 - `plan/adhoc/smartvektor-patents.md` (440 lines).
 - `research/projects/smartvektor-components.md` (326 lines).
 - `plan/rules.md` and the adversarial-review skill.
@@ -198,7 +199,7 @@ this review commit.
 
 ## Independent re-review addendum — 2026-12-10
 
-Reviewed the parent's revised `design/streaming-filters.md` and decision 0044
+Reviewed the parent's revised `design/streaming-filters.md` and decision 0045
 against `e0a90d8`, including the subsequent explicit final-context query and
 queued-event cancellation additions. These revisions were working-tree changes
 when inspected. This addendum records independent documentation review, not an

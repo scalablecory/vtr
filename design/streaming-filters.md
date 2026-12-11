@@ -1,6 +1,6 @@
 # Connectable streaming filters
 
-Design proposal, 2026-12-10. Decision [0044](decisions/0044-connectable-streaming-filters.md).
+Design proposal, 2026-12-10. Decision [0045](decisions/0045-connectable-streaming-filters.md).
 No API below is implemented or compiled; names are illustrative. The first real
 consumer is the parametric EQ/ZO-inspired enhancement described in the
 [ad-hoc plan](../plan/adhoc/smartvektor-patents.md).

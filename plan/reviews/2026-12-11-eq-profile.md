@@ -57,3 +57,9 @@ proposal; the original/2.x/FS distinction and missing hardware sound data remain
 Add EQ-01 through EQ-04 to the plan and address them at specification level. Runtime
 acceptance is still untested. Do not mark the hardware-fidelity/desired-character
 gates complete from this review or the prior 15 research tests.
+
+Independent follow-up checked the response and policy record (now decision 0046
+after renumbering to avoid a concurrent main-branch record). EQ-01 through EQ-04
+are resolved at specification level, with no new material contradiction found.
+Full-rate adaptation numbers, sound surfaces, transition algorithms, numeric/artifact
+limits and runtime evidence remain missing; no sound-fidelity claim is closed.
