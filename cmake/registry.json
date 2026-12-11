@@ -15,7 +15,7 @@
                  "allocators", "async-io", "executor", "sync", "core-cache", "pci", "acpi",
                  "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "dhcp6", "dns", "mdns", "http", "ntp",
                  "telemetry", "topology", "machine", "regs", "devicetree", "stability",
-                 "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "color", "crypto"],
+                 "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "oscillator", "color", "crypto"],
     "driver": ["virtio"],
     "hosted": ["allocators-hosted", "random-linux", "simulation", "topology-linux", "uring"],
     "native": ["x86_64", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "cortex_m",
