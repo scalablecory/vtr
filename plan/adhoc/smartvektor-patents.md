@@ -59,6 +59,12 @@ On the default EQ configuration:
 > the project's eq would have a built-in default configuration that matches the
 > Zo's two control knobs.
 
+On noise and character:
+
+> bake into the plan that noise characteristics must be well understood with
+> only the desired noise surviving. the noise we want to survive is whatever
+> is making it sound "more analogy" to use my characterization.
+
 ## Scope
 
 Develop the design incrementally in this document, starting from the patent
@@ -122,6 +128,10 @@ decisions; implementation gates apply when implementation begins.
 - Preserve the distinction between hiss/noise and the musical texture the owner
   preferred. It is unverified whether the texture came from contour shape,
   nonlinear behavior, phase response, headphone interaction, or a combination.
+- Noise and artifact characteristics must be understood, measured and controlled.
+  Preserve only the contribution that produces the owner's desired "more analogy"
+  character; unwanted noise/artifacts must be removed or kept within explicit
+  acceptance limits. A lower aggregate distortion/noise number alone is not success.
 - The ZO2 family's audio processing was analog with digital control. The reported
   generational difference is not evidence of an analog-to-digital audio transition.
 
@@ -232,6 +242,46 @@ or several explicit regions remain to be designed:
 - Specify reconfiguration failure behavior and state migration/reinitialization
   explicitly. No silent fallback to a reduced processing configuration.
 
+## Noise, artifacts and the desired "more analogy" character
+
+This is a required sound-quality outcome, not an optional polish step. The word
+"noise" here includes the owner's broader perceptual description: the desired
+effect might be signal-dependent coloration rather than random noise. Do not
+assume its cause, add arbitrary hiss, or erase the character merely to improve a
+single cleanliness metric.
+
+- Establish a baseline and an artifact inventory for each primitive, stage and
+  complete configuration. Separate input noise passed/amplified by processing,
+  newly generated noise, harmonic/intermodulation products, aliasing, resonant
+  decay/ringing, clipping, DC, control clicks and window-boundary artifacts.
+- Characterize level, spectrum, time/decay behavior and dependence on input level,
+  frequency, sample rate, control settings and channel layout. Include silence,
+  low-level tones, multitone signals, impulses/bass bursts and representative music.
+- Isolate candidate causes using matched-level listening comparisons and stage
+  ablations, supported by measurements. Document what produces the desired
+  character, its useful operating range and any interactions. Hardware-reference
+  uncertainty remains explicit until actual reference data is available.
+- Identify desired versus unwanted contributions with the owner. Treat unknown
+  contributions as uncharacterized, not automatically desirable because they
+  resemble a hardware imperfection. Random noise may be retained only if evidence
+  establishes it as part of the desired sound and the owner selects it.
+- Define measurable acceptance limits per artifact and configuration, together
+  with listening references for the desired character. Thresholds remain to be
+  established; do not claim mathematically zero noise or equate inaudibility with
+  absence. Intentional resonance/nonlinearity needs a documented target range;
+  instability, accidental clipping and aliasing are not character by default.
+- Preserve the desired contribution deliberately and reproducibly while controlling
+  the others at their source. Generic linear primitives must not add product
+  coloration implicitly. Put reusable character/protection mechanisms in separate
+  shippable components and select them explicitly in the EQ/SmartVektor composition.
+- Require regression evidence that unwanted artifacts meet their limits and that
+  cleanup preserves the chosen character. Include control changes, window advances,
+  reset/drain, allowed rate extremes and combinations of stages. No implementation
+  is sound-quality complete while this characterization and validation are missing.
+
+This does not require a blanket denoiser, noise gate or a particular limiter. The
+mechanisms must follow the identified artifacts and the owner's sound target.
+
 ## Work items
 
 - [x] Research the algorithm's recursive component dependencies and existing repo
@@ -271,6 +321,15 @@ or several explicit regions remain to be designed:
       make obtaining hardware a prerequisite for the software design.
 - [ ] Determine whether texture needs processing beyond linear filtering. Compare
       contour-only behavior first; add mechanisms only with supporting evidence.
+- [ ] Characterize noise/artifacts per primitive and complete configuration using
+      the inventory and measurements above. Record input versus added artifacts,
+      operating ranges and unknowns. Untested: no audio processing exists yet.
+- [ ] Identify and document the cause(s) of the owner's desired "more analogy"
+      character through measured, matched-level comparisons and owner listening.
+      Define target behavior and acceptance limits; no cause is established yet.
+- [ ] Validate that only the selected character survives cleanup within the defined
+      artifact limits, with regression measurements and listening references.
+      Untested; characterization, thresholds and implementations are missing.
 - [ ] Specify headroom, output limits and any optional protection or loudness
       adaptation. These were assistant suggestions, not selected requirements.
 - [ ] If implementation is requested, write the necessary architecture decisions,
@@ -287,6 +346,9 @@ allocation and queried storage requirements with caller-provided backing memory
 are also owner requirements. Implementation mechanisms above remain proposals
 until resolved in the session. A built-in ZO-style bass/treble default EQ
 configuration is an owner requirement, alongside support for custom controls.
+Understanding and controlling noise/artifacts while retaining only the selected
+"more analogy" character is also an owner requirement; its mechanisms and
+acceptance thresholds have not been selected.
 
 ## Changes to shared rules
 
@@ -339,3 +401,8 @@ Design topics to resolve incrementally; none blocks creation of this plan:
   bass/treble controls. Updated the component study: the EQ includes this default
   while retaining configurable controls and stage counts. Exact contours and
   default values remain open; no new hardware-equivalence claim is made.
+- 2026-12-10: Owner required well-understood noise characteristics with only the
+  desired "more analogy" contribution surviving. Made artifact characterization,
+  cause isolation, explicit acceptance limits and character-preserving regression
+  validation required work. No random-noise, saturation or resonance mechanism is
+  assumed to explain the preference without evidence.

@@ -265,6 +265,15 @@ then build bottom-up. Proposed order:
 6. Only after an experiment justifies them, the relevant conditional components.
 
 Per-component tests must prove its own behavior, not only a SmartVektor demo.
+Owner requirement, 2026-12-10: noise/artifact characteristics must be understood
+and controlled, retaining only the selected "more analogy" character. The
+[plan's noise/character contract](../../plan/adhoc/smartvektor-patents.md#noise-artifacts-and-the-desired-more-analogy-character)
+requires an inventory per primitive and composition, measurements, cause isolation,
+owner listening references and explicit acceptance limits. A component cannot
+claim sound-quality completion from a low total noise/distortion number alone.
+Cleanup must be verified to preserve the chosen character. Its cause is not yet
+known, and arbitrary noise injection is not part of the selected design.
+
 Core evidence includes impulse/DC/sine response, stability and decay, zero/full
 strength, many bands/channels, small cutoff-to-rate ratios, frequencies approaching
 Nyquist, 10/192 kHz endpoints and nonstandard rates. Test filter transitions as
