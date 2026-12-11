@@ -260,8 +260,10 @@ discrepancy. At the same physical 4 kHz and Fs=10 kHz, this hypothetical circuit
 instead differs by +1.873830 dB and +6.819874 degrees. Even an in-band setting
 therefore needs an explicit same-Hz error budget. Prewarping, fitting or optional
 oversampling need measured comparisons and declared costs; exact bilinear algebra
-alone does not meet F2. No digital time-domain kernel or owner sound comparison
-has been validated here.
+alone does not meet F2. Subsequent [software-only experiments](smartvektor/software-verification.md)
+validate private time-domain/SOS models against an 80-digit oracle and exercise
+native caller-storage/window/failure behavior. They do not validate a deployed
+DSP library or an owner sound comparison.
 
 ## What has not been recovered
 

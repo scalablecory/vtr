@@ -113,3 +113,24 @@ Owner disposition required: record AM-01 as a failing optimized test and AM-02 a
 partial/misnamed streaming evidence until corrected. Keep all shipped-component,
 generic-runner and ZO-fidelity implementation statuses unchanged. Fixes and any
 additional acceptance cases must follow this report in separate commits.
+
+## Follow-up after corrections
+
+AM-01 now uses volatile function-pointer positive controls, separate C/C++ routes
+and allocation hits observed before free; GCC, optimized Clang and ASan/UBSan each
+pass all 16 native cases. AM-02 now invokes an actual scalar block wrapper on
+empty/nonempty blocks, with its limited numerical scope explicit; an injected
+empty-block state advance is detected. Combined in-place multichannel NaN and
+narrowing-failure tests compare the entire uncommitted suffix bitwise.
+
+Follow-up also identified identity-only extra sections as insufficient execution
+evidence. Extra sections are now nonidentity gains with a wider-precision expected
+product. The fixed-three-section mutation fails. Bind/advance allocation checks
+also cover eight channels with up to 257 sections and exact caller-state canaries.
+
+All eight retained native mutations are killed. The 23 Python tests pass, fixtures
+regenerate exactly, and all 16 native cases pass an additional FMA-enabled probe.
+Final independent read-only review checked the code changes, mutation definitions,
+retained build logs and software-verification report; no new substantive issue or
+overclaim was found. These findings are resolved for the verification model only;
+the full scheduler/controls, shipping components and hardware identity remain open.

@@ -21,6 +21,11 @@ the test that proves it.
 
 A new kind of cross-library test gets its directory here when its first test is written.
 
+`audio-model/` contains a test-only executable model of the proposed audio/filter
+contracts and high-precision circuit fixtures. `smartvektor_model_test` verifies
+software feasibility before runtime components exist; it does not ship DSP/math
+primitives, implement the generic streaming framework, or establish ZO fidelity.
+
 ## Large test files
 
 The largest test files (`tcp_test`, `netstack_ipv4_test`, `http_test`, `mdns_test`,

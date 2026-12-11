@@ -142,3 +142,8 @@ Include EQ-03 after a buffering predecessor with final input, and EQ-04 on every
 channel under in-place/out-of-place execution, checking untouched output suffixes.
 Record performance/footprint for selected precision, controls and channels. These
 are future implementation/acceptance gates; no such runtime evidence exists yet.
+
+The [software-only verification](../research/projects/smartvektor/software-verification.md)
+now supplies private-model evidence for sampled numerical and storage/window/
+failure behaviors, including EQ-03/EQ-04 scenarios. It does not implement the whole
+profile or discharge the real-runner, curve, transition and shipping gates above.

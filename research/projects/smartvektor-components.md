@@ -352,4 +352,10 @@ example, tests and benchmark; registry/dependency/footprint gates; hosted saniti
 and freestanding checks; mutation evidence and independent adversarial review
 before an implementation claim. Sources inform a from-scratch implementation.
 No source code or registry entry was created by this study. Follow-up decision
-0045 records the streaming-framework design; no runtime behavior is implemented.
+0045 records the streaming-framework design; no deployed streaming component is implemented.
+
+The owner's subsequent best-available testing request is documented in the
+[software verification report](smartvektor/software-verification.md). Private
+time-domain/native contract models now exercise sampled numeric/storage/window
+behavior. Their helpers are test-only, not hidden runtime primitives: deployment
+still requires the separate components and independent release gates above.

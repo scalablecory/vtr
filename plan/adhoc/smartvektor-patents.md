@@ -375,11 +375,11 @@ reference work, but must not freeze a generic shelf/bell as the recovered algori
 | --- | --- | --- |
 | F0: target provenance | Original/2.x/FS/profile, control settings, units, source and termination for every curve/data capture | Primary original specs/guides and 2.3 plots located; calibrated original captures and exact second revision missing |
 | F1: circuit mathematics | Loaded closed-loop derivation cross-checked independently; assumptions and source inconsistencies recorded | Ideal sixth-order Figure 3 model/order/fixed-setting stability checked; production BOM/nonideal op-amp behavior missing |
-| F2: digital equivalence | Complex-response/polarity/transient comparison to the chosen analog/measured reference over rate/control domains, with explicit tolerances | Exact-transform probe and quantization/warping counterexamples exist; no time-domain realization, full-domain comparison or selected tolerances |
+| F2: digital equivalence | Complex-response/polarity/transient comparison to the chosen analog/measured reference over rate/control domains, with explicit tolerances | Private binary64 time models match 80-digit oracle on sampled cases; full-domain, deployed realization and owner fidelity limits remain open |
 | F3: calibrated level/load behavior | Float units to input volts, gain/mode, supply and output load; level sweeps and recovery without per-capture normalization hiding dynamics | Calibration and original response data missing; published limits conflict |
 | F4: desired character | Matched-level comparisons isolating contour, phase, nonlinear/level/load contributions; owner-selected references and operating range | Owner's perceptual target recorded; causal mechanism and listening references not established |
-| F5: artifact control | Per-stage/configuration limits, residual/noise/alias/transient tests and proof cleanup preserves F4 | Required by owner; no processing/thresholds validated |
-| F6: streaming correctness | Partition/control equivalence, truthful window/storage queries, bounded scheduling and EOF/ownership tests | Specification revised after review; runtime untested |
+| F5: artifact control | Per-stage/configuration limits, residual/noise/alias/transient tests and proof cleanup preserves F4 | Private models test decay, low-level error, instability, limit cycles and overflow; perceptual limits/character preservation and deployed components remain open |
+| F6: streaming correctness | Partition/control equivalence, truthful window/storage queries, bounded scheduling and EOF/ownership tests | Native private model tests caller storage/backpressure/final/failure cases; full generic runner, control/rate adapters and deployed APIs untested |
 | F7: independent shipping | Per-component API/docs/examples/benchmarks/dependency/footprint/freestanding/sanitizer/review gates | No runtime components implemented |
 
 Calibration is configuration data, not a hidden constant: record input volts per
@@ -458,10 +458,13 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
 
 ## Work items
 
-- [ ] Complete the software-only time-domain/reference and native contract-model
-      experiments requested by the owner. Current model passes GCC/ASan but needs
-      AM-01 allocation positive-control and AM-02 empty-window evidence corrections;
-      see `plan/reviews/2026-12-11-audio-model.md`. No shipping-library claim.
+- [x] Complete the documented software-only time-domain/reference and native
+      contract-model experiment suite requested by the owner. Evidence:
+      `research/projects/smartvektor/software-verification.md`; 23 Python tests,
+      16 native cases passing GCC/Clang/ASan+UBSan and FMA-enabled probe, 8 killed
+      C++ mutations, fixture regeneration and empty-block negative control.
+      AM-01/AM-02 corrected after review; explicit finite-grid/private-model scope,
+      not completion of all future library, scheduler, control or acoustic gates.
 - [x] Research the algorithm's recursive component dependencies and existing repo
       primitives. Evidence: `research/projects/smartvektor-components.md` records
       the proposed tree, boundaries, inspected APIs, primary sources and build order.
@@ -527,7 +530,8 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       contour-only behavior first; add mechanisms only with supporting evidence.
 - [ ] Characterize noise/artifacts per primitive and complete configuration using
       the inventory and measurements above. Record input versus added artifacts,
-      operating ranges and unknowns. Untested: no audio processing exists yet.
+      operating ranges and unknowns. Private-model experiments exist; deployed
+      components and full configuration/perceptual acceptance remain untested.
 - [ ] Identify and document the cause(s) of the owner's desired "more analogy"
       character through measured, matched-level comparisons and owner listening.
       Define target behavior and acceptance limits; no cause is established yet.
@@ -539,7 +543,8 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
 - [ ] If implementation is requested, write the necessary architecture decisions,
       then agree the library/API scope, examples and meaningful validation. Apply
       `plan/rules.md`, library gates and independent review before calling a
-      library implemented. No audio implementation or acoustic validation exists.
+      library implemented. Test-only audio models exist; no deployed audio library
+      or acoustic/owner-character validation is claimed.
 
 ## Decisions
 
@@ -692,3 +697,14 @@ current research/design scope; they are not claimed complete by documentation.
   of an allocation positive control; Python's empty-call assertion invokes no API.
   No model DSP defect was confirmed. Continue software verification independently
   of the remaining hardware/character uncertainty.
+- 2026-12-11: Completed the scoped software-only experiment suite. Binary64 SOS
+  models match the 80-digit time oracle within 4.01e-13 peak-normalized error over
+  30 sampled cases; float32 I/O error is about 2.67e-8 relative RMS in the low-level
+  cases. Found 22/216 binary32 sections fail strict stability and reproduced a
+  separate subnormal-state limit cycle. These are numerical findings, not ZO noise.
+- 2026-12-11: Fixed AM-01/AM-02 and strengthened many-section/in-place failure tests.
+  All 23 Python tests and 16 native cases pass in the documented configurations;
+  all eight C++ mutations are killed and the empty-block negative control detects
+  its injected error. Independent follow-up found no new substantive issue or
+  overclaim. Recorded exact commands/results and remaining scope in the software
+  verification report. Hardware uncertainty is not a blocker for these tests.
