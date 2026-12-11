@@ -10,6 +10,7 @@ vtr_test(NAME netstack_test SOURCES tests/netstack_test.cpp DEPS netstack execut
 vtr_test(NAME netstack_ipv4_test SOURCES tests/ipv4_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_ipv6_test SOURCES tests/ipv6_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_tso_test SOURCES tests/tso_test.cpp DEPS netstack executor simulation TIMEOUT 300)
+vtr_test(NAME netstack_steering_test SOURCES tests/steering_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_benchmark(NAME netstack_bench SOURCES benchmarks/netstack_bench.cpp DEPS netstack coro)
 vtr_fuzz(NAME netstack_input_fuzz SOURCES fuzz/stack_input_fuzz.cpp DEPS netstack coro
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
@@ -17,6 +18,8 @@ vtr_fuzz(NAME netstack_input6_fuzz SOURCES fuzz/stack_input6_fuzz.cpp DEPS netst
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus6)
 vtr_fuzz(NAME netstack_segmentation_fuzz SOURCES fuzz/segmentation_fuzz.cpp DEPS netstack
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus-segmentation)
+vtr_fuzz(NAME netstack_steering_fuzz SOURCES fuzz/steering_fuzz.cpp DEPS netstack
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus-steering)
 vtr_example(NAME netstack_example SOURCES examples/netstack_example.cpp DEPS netstack RUN FOOTPRINT netstack)
 
 # Pay-for-use per protocol: the example's stack has no connection, reassembly or group

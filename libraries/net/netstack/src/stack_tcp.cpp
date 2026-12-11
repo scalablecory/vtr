@@ -172,6 +172,8 @@ std::uint16_t stack::ephemeral_port(io::ipv4_endpoint to) noexcept {
   for (unsigned tries = 0; tries < ephemeral_count; ++tries) {
     const auto p =
         static_cast<std::uint16_t>(ephemeral_min + (offset + port_counter_++) % ephemeral_count);
+    if (cfg_.flow_shares > 1 && p % cfg_.flow_shares != cfg_.flow_share)
+      continue; // another core's share (flow steering): its replies would go there
     bool used = false;
     for (auto& c : conns_)
       used |= c.in_use && c.local.port() == p;

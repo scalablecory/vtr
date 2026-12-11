@@ -80,6 +80,11 @@ struct stack_config {
   // (DupAddrDetectTransmits, RFC 4862 5.1); 0 turns detection off: an address is usable as
   // soon as it is added.
   std::uint8_t ipv6_dad_transmits = 1;
+  // Per-core stacks sharing one address (net/steering.hpp): this stack is share
+  // `flow_share` of `flow_shares` and takes only ephemeral ports p with
+  // p % flow_shares == flow_share, so the replies to what it opens are steered back to it.
+  // One share (the default): every ephemeral port. In the struct's tail padding.
+  std::uint8_t flow_share = 0, flow_shares = 1;
 };
 
 struct stack_stats {

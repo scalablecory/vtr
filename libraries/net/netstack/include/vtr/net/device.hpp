@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <vtr/coro/task.hpp>
 #include <vtr/net/stack.hpp>
+#include <vtr/net/steering.hpp>
 
 namespace vtr::net {
 
@@ -49,6 +50,62 @@ vtr::task<void> receive_loop(stack& s, D& d, buffer_pool& rx_pool, io::cancel_to
       s.input(std::move(c.buffer), d.rx_checksum_ok());
     else
       s.input(std::move(c.buffer));
+  }
+}
+
+struct steering_stats {
+  std::uint64_t forwarded = 0; // frames handed to the core that owns them
+  std::uint64_t broadcast = 0; // frames for every core (address resolution)
+  std::uint64_t dropped = 0;   // fragmented TCP (net/steering.hpp)
+};
+
+// receive_loop for core `self` of several stacks sharing one address (net/steering.hpp):
+// each frame `s` does not own goes to `forward(core, frame, l4_checksum_ok)`, which hands a
+// copy to that core's stack (and may drop it when that core has no room: a full queue is
+// loss, which TCP repairs, never a wait); a frame for every core goes to each other core
+// and then to `s`. `forward` is called on this core and must not block.
+template <io::packet_device D, class Forward>
+vtr::task<void> steered_receive_loop(stack& s, D& d, buffer_pool& rx_pool, const flow_steering& fs,
+                                     std::uint16_t self, Forward forward, steering_stats& stats,
+                                     io::cancel_token t) {
+  time::duration pool_wait = detail::rx_retry_delay;
+  while (!t.requested()) {
+    vtr::lease l = rx_pool.try_acquire();
+    if (l.empty()) {
+      co_await s.rx_pool_backoff(pool_wait);
+      pool_wait = std::min(pool_wait * 2, detail::rx_pool_max_delay);
+      continue;
+    }
+    pool_wait = detail::rx_retry_delay;
+    auto c = co_await d.receive(std::move(l), t);
+    if (!c.status) {
+      if (c.status.error() == io::error::canceled || c.status.error() == io::error::closed ||
+          t.requested())
+        co_return;
+      co_await s.device_backoff();
+      continue;
+    }
+    bool csum_ok = false;
+    if constexpr (requires { d.rx_checksum_ok(); })
+      csum_ok = d.rx_checksum_ok();
+    const std::span<const std::byte> frame = c.buffer.bytes();
+    const steer_result r = steer(fs, frame);
+    if (r.to == steer_to::drop) {
+      ++stats.dropped;
+      continue;
+    }
+    if (r.to == steer_to::owner && r.core != self) {
+      ++stats.forwarded;
+      forward(r.core, frame, csum_ok);
+      continue;
+    }
+    if (r.to == steer_to::every_core) {
+      ++stats.broadcast;
+      for (std::uint16_t i = 0; i < fs.cores; ++i)
+        if (i != self)
+          forward(i, frame, csum_ok);
+    }
+    s.input(std::move(c.buffer), csum_ok);
   }
 }
 

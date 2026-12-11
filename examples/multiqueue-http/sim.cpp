@@ -1,0 +1,313 @@
+// The simulated twin of multiqueue-http: mq_http.hpp's per-core code (steered receive
+// loop, inboxes with doorbells, the HTTP page, each core's own connection out) with one
+// executor per core, driven in one thread with the simulator, so every interleaving is
+// fixed by the seed. Four stacks share one MAC and address behind one simulated port; a
+// distributor puts each frame on a random core's queue (a multiqueue device whose
+// steering ignores flows: the worst case, where QEMU's tap is right after a flow's first
+// frame), so most frames reach a core that does not own them. A client host fetches the
+// page over many connections and listens for the cores' reports.
+#include "mq_http.hpp"
+#include "sim_network.hpp"
+
+#include <coroutine>
+#include <cstdio>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr;
+using net::testing::addr;
+
+namespace {
+constexpr std::uint16_t cores = 4;
+constexpr unsigned http_connections = 16;
+const io::mac_address guest_mac{{0x02, 0, 0, 0, 0, 2}};
+
+// The doorbell posts the core's waiting inbox loop to that core's executor, as the
+// inter-processor interrupt wakes the core's interrupt source on hardware.
+struct sim_bell {
+  exec::executor* ex = nullptr;
+  exec::schedule_node node;
+  bool rung = false, waiting = false;
+  void ring() noexcept {
+    if (waiting) {
+      waiting = false;
+      ex->post(node);
+    } else {
+      rung = true;
+    }
+  }
+  struct awaiter {
+    sim_bell* b;
+    bool await_ready() noexcept {
+      if (b->rung) {
+        b->rung = false;
+        return true;
+      }
+      return false;
+    }
+    void await_suspend(std::coroutine_handle<> h) noexcept {
+      b->node.handle = h;
+      b->waiting = true;
+    }
+    void await_resume() noexcept {}
+  };
+  // The token is not watched: the run ends by ringing every bell after canceling.
+  awaiter wait(io::cancel_token) noexcept { return {this}; }
+};
+using core_state = mq_http::core_state<sim_bell>;
+
+struct guest_core {
+  explicit guest_core(sim::io_backend& b)
+      : seg(b), feed(seg, {{2, 0, 0, 0, 0xfe, 0}}), queue(seg, guest_mac) {}
+  sim::ethernet_segment seg; // the queue's own: the distributor's feed and the core's queue
+  sim::packet_port feed, queue;
+  fixed_buffer_pool<2048, 256> tx, rx;
+  fixed_buffer_pool<16384, http_connections> conn_pool;
+  fixed_buffer_pool<4096, http_connections> resp_pool;
+  fixed_buffer_pool<2048, 4> misc;
+  std::vector<std::byte> tcp_mem;
+  std::unique_ptr<exec::fixed_executor<64>> ex;
+  std::unique_ptr<net::sized_stack<>> st;
+  std::optional<net::tcp_listener> listener;
+  core_state state;
+  http::server_config hcfg;
+  http::server_stats http_stats;
+  std::unique_ptr<mq_http::hello> page;
+};
+
+struct core_list {
+  std::vector<core_state*> p;
+  core_state* operator[](std::size_t i) const noexcept { return p[i]; }
+};
+
+// The control's switch (run()'s on_owner_queues), read by the distributor.
+bool owner_queues = false;
+const net::flow_steering* owner_fs = nullptr;
+task<void> distribute(sim::world& w, sim::packet_port& nic,
+                      std::vector<std::unique_ptr<guest_core>>& g, buffer_pool& pool,
+                      io::cancel_token t) {
+  while (!t.requested()) {
+    auto c = co_await nic.receive(pool.try_acquire(), t);
+    if (!c.status)
+      co_return;
+    auto k = static_cast<std::size_t>(w.random().below(cores));
+    if (owner_queues) {
+      const auto r = net::steer(*owner_fs, c.buffer.bytes());
+      k = r.to == net::steer_to::owner ? r.core : k;
+    }
+    (void)g[k]->feed.try_transmit(std::move(c.buffer));
+  }
+}
+
+task<void> fetch(net::stack& st, buffer_pool& pool, std::string* got) {
+  auto s = co_await st.tcp_connect({addr(2), mq_http::http_port});
+  if (!s)
+    co_return;
+  constexpr std::string_view req = "GET / HTTP/1.1\r\nHost: vtr\r\nConnection: close\r\n\r\n";
+  auto l = pool.try_acquire();
+  l.clear();
+  std::memcpy(l.append(static_cast<std::uint32_t>(req.size())).data(), req.data(), req.size());
+  auto w = co_await io::write_all(*s, std::move(l));
+  for (; w.status;) {
+    auto c = co_await s->read(pool.try_acquire());
+    if (!c.status || *c.status == 0)
+      break;
+    got->append(reinterpret_cast<const char*>(c.buffer.bytes().data()), c.buffer.bytes().size());
+  }
+  s->close();
+}
+
+task<void> hear(net::tcp_stream s, buffer_pool& pool, unsigned (&heard)[cores]) {
+  auto c = co_await s.read(pool.try_acquire());
+  if (c.status && *c.status == 1) {
+    const unsigned k = std::to_integer<unsigned>(c.buffer.bytes()[0]) - '0';
+    if (k < cores)
+      ++heard[k];
+  }
+  s.close(); // the core waits for this close
+}
+
+task<void> sink(net::stack& st, exec::executor& ex, buffer_pool& pool, unsigned (&heard)[cores]) {
+  auto l = st.tcp_listen(mq_http::report_port);
+  VTR_ASSERT(l.has_value());
+  for (;;) {
+    auto s = co_await l->accept();
+    if (!s)
+      co_return;
+    ex.spawn(hear(std::move(*s), pool, heard));
+  }
+}
+
+struct outcome {
+  int answered = 0;
+  unsigned heard[cores] = {}, reported = 0, serving = 0;
+  std::uint64_t forwarded = 0, broadcast = 0, handed_in = 0, inbox_full = 0, no_buffer = 0,
+                resets = 0;
+  bool done = false, drained = false;
+};
+
+// `on_owner_queues`: the control, each frame put on its owner's queue (as if the device
+// steered as the stacks do), so nothing is handed on but address resolution.
+outcome run(std::uint64_t seed, int connections, sim::link_config link = {},
+            bool on_owner_queues = false) {
+  outcome out;
+  fixed_buffer_pool<2048, 128> client_pool, dist_pool;
+  net::testing::basic_sim_network<256, net::stack_limits{.connections = 64}> n(seed, link);
+  auto& client = n.add_host(1);
+  sim::packet_port nic(n.seg, guest_mac);
+  const net::flow_steering fs{.key = random::key{seed, ~seed}, .cores = cores};
+  std::vector<std::unique_ptr<guest_core>> g;
+  core_list list;
+  io::cancel_source stop;
+  for (std::uint16_t i = 0; i < cores; ++i) {
+    g.push_back(std::make_unique<guest_core>(n.b));
+    auto& c = *g.back();
+    auto cfg =
+        net::testing::sim_host::config(guest_mac, {addr(2), 24, {}}, seed * 16 + i, 16384, 16384);
+    cfg.flow_share = static_cast<std::uint8_t>(i);
+    cfg.flow_shares = cores;
+    c.tcp_mem.resize(net::sized_stack<>::tcp_memory_needed(cfg));
+    c.ex = std::make_unique<exec::fixed_executor<64>>(time::clock_ref(n.clock));
+    c.st = std::make_unique<net::sized_stack<>>(cfg, time::clock_ref(n.clock), c.tx, c.tcp_mem);
+    net::attach_device(*c.st, nic);
+    auto l = c.st->tcp_listen(mq_http::http_port);
+    REQUIRE(l.has_value());
+    c.listener.emplace(std::move(*l));
+    c.state.index = i;
+    c.state.bell.ex = c.ex.get();
+    c.page = std::make_unique<mq_http::hello>(mq_http::hello{&c.state.served, i});
+    list.p.push_back(&c.state);
+  }
+  owner_fs = &fs;
+  owner_queues = on_owner_queues;
+  n.ex.spawn(distribute(n.w, nic, g, dist_pool, stop.token()));
+  for (std::uint16_t i = 0; i < cores; ++i) {
+    auto& c = *g[i];
+    auto& ex = *c.ex;
+    ex.spawn(net::steered_receive_loop(*c.st, c.queue, c.rx, fs, i,
+                                       mq_http::to_inbox<core_list>{&list}, c.state.steering,
+                                       stop.token()));
+    ex.spawn(mq_http::inbox_loop(*c.st, c.rx, c.state, stop.token()));
+    ex.spawn(http::serve(*c.listener, ex, ex, c.conn_pool, c.resp_pool, *c.page, c.hcfg,
+                         c.http_stats, http_connections, stop.token()));
+    ex.spawn(mq_http::report_in(*c.st, ex, c.misc, {addr(1), mq_http::report_port}, i,
+                                &c.state.reported, stop.token()));
+  }
+  n.ex.spawn(sink(client.net, n.ex, client_pool, out.heard));
+  std::vector<std::string> got(static_cast<std::size_t>(connections));
+  for (auto& s : got)
+    n.ex.spawn(fetch(client.net, client_pool, &s));
+
+  auto run_until = [&](auto done, time::duration limit) {
+    const time::instant end = n.w.now() + limit;
+    while (!done()) {
+      bool progress = n.pass();
+      for (auto& c : g) {
+        progress |= c->ex->fire_timers() > 0;
+        progress |= c->ex->run_ready(64) > 0;
+        progress |= c->st->poll();
+      }
+      if (progress)
+        continue;
+      time::instant d = n.deadline();
+      for (auto& c : g)
+        d = std::min({d, c->ex->next_timer(), c->st->next_deadline()});
+      if ((d == time::instant::max() && n.w.pending_events() == 0) ||
+          std::min(d, n.w.next_event()) > end)
+        return false;
+      n.w.wait(d);
+    }
+    return true;
+  };
+  auto all_done = [&] {
+    int answered = 0;
+    for (auto& s : got)
+      answered += s.find("\r\n\r\nhello from core ") != std::string::npos ? 1 : 0;
+    out.answered = answered;
+    unsigned reported = 0;
+    for (auto& c : g)
+      reported += c->state.reported ? 1 : 0;
+    return answered == static_cast<int>(got.size()) && reported == cores;
+  };
+  out.done = run_until(all_done, time::seconds(120));
+  for (auto& c : g) {
+    const auto& s = c->state;
+    out.reported += s.reported ? 1 : 0;
+    out.serving += s.served > 0 ? 1 : 0;
+    out.forwarded += s.steering.forwarded;
+    out.broadcast += s.steering.broadcast;
+    out.handed_in += s.handed_in;
+    out.inbox_full += s.inbox_full.load();
+    out.no_buffer += s.no_buffer;
+    out.resets += c->st->stats().tcp_resets_sent;
+  }
+  // Stop: cancel, ring every inbox loop awake, and run until every core's tasks are done.
+  stop.request_cancel();
+  for (auto& c : g)
+    c->state.bell.ring();
+  out.drained = run_until(
+      [&] {
+        for (auto& c : g)
+          if (c->ex->stats().live_tasks != 0)
+            return false;
+        return true;
+      },
+      time::seconds(120));
+  return out;
+}
+
+void report(const char* what, const outcome& o) {
+  std::printf(
+      "%s: %d answered, heard %u %u %u %u, %u serving, forwarded %llu, handed in "
+      "%llu, inbox full %llu, resets %llu\n",
+      what, o.answered, o.heard[0], o.heard[1], o.heard[2], o.heard[3], o.serving,
+      static_cast<unsigned long long>(o.forwarded), static_cast<unsigned long long>(o.handed_in),
+      static_cast<unsigned long long>(o.inbox_full), static_cast<unsigned long long>(o.resets));
+}
+} // namespace
+
+TEST_CASE("mq-http sim: four cores on one address serve the page and connect out, frames on "
+          "random queues") {
+  for (std::uint64_t seed : {1, 2, 3}) {
+    const auto o = run(seed, 40);
+    report("random queues", o);
+    CHECK(o.done);
+    CHECK_EQ(o.answered, 40);
+    CHECK_EQ(o.reported, 4u);
+    for (unsigned h : o.heard)
+      CHECK_EQ(h, 1u);
+    CHECK_EQ(o.serving, 4u);
+    CHECK(o.forwarded > 100u);
+    // Every frame handed on went into its stack: each owner's, and each copy for every core.
+    CHECK_EQ(o.handed_in, o.forwarded + o.broadcast * (cores - 1));
+    CHECK_EQ(o.inbox_full, 0u);
+    CHECK_EQ(o.no_buffer, 0u);
+    CHECK_EQ(o.resets, 0u);
+    CHECK(o.drained);
+  }
+}
+
+TEST_CASE("mq-http sim: the same over a lossy, reordering link") {
+  sim::link_config link;
+  link.loss = 0.02;
+  link.jitter = time::microseconds(300);
+  for (std::uint64_t seed : {7, 8}) {
+    const auto o = run(seed, 24, link);
+    report("lossy", o);
+    CHECK(o.done);
+    CHECK_EQ(o.answered, 24);
+    CHECK_EQ(o.reported, 4u);
+    CHECK(o.drained);
+    // Over loss the stacks reset what they should (a FIN retransmitted to a connection
+    // the client already reset, for one): the control, with every frame on its owner's
+    // queue, sends exactly as many, so handing frames on added none.
+    const auto control = run(seed, 24, link, true);
+    report("lossy, owner queues", control);
+    CHECK(control.done);
+    CHECK_EQ(control.forwarded, 0u);
+    CHECK_EQ(o.resets, control.resets);
+  }
+}

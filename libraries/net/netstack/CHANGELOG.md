@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Flow steering for per-core stacks sharing one address: `vtr/net/steering.hpp`
+  (`flow_steering`, `steer`, `flow_owner`, `fragment_owner`), `steered_receive_loop` and
+  `steering_stats` in `device.hpp`, `stack_config::flow_share` and `flow_shares` (the
+  ephemeral ports of one share). Fuzz target `netstack_steering_fuzz`.
 - TCP segmentation offload over IPv4 and IPv6: `stack::use_segmentation(large_pool)`,
   `stats().tso_frames`; `transmit_fn` takes a segment size, and `attach_device` passes it
   to an `io::segmenting_packet_device`. `vtr/net/segmentation.hpp`: `segment_tcp_frame`,

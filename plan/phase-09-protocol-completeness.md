@@ -124,7 +124,22 @@
       equivalents named in the commits. GUEST_TSO (receive coalescing) not adopted,
       decided by Claude under the delegation: it would make every receive lease 64 KiB
       against the profile's 2 KiB pools, and upload already matches download (README).
-- [ ] Per-core connection lookup and flow steering with multiqueue VirtIO.
+- [x] Per-core connection lookup and flow steering with multiqueue VirtIO. Done
+      2026-12-11: one `net::stack` per core over its own queue pair, all with one
+      address, each owning and looking up its own connections; `vtr/net/steering.hpp`
+      classifies each frame (service flows by a keyed hash, ephemeral ports by port %
+      cores with `stack_config::flow_share` keeping each stack in its share, ICMP errors
+      by the quoted flow, address resolution to every core, fragments by addresses,
+      fragmented TCP dropped) and `net::steered_receive_loop` hands a frame to its owner
+      (`netstack_steering_test`: crafted frames, and four stacks on one address with
+      every frame on a random queue; fuzz target `netstack_steering_fuzz`, 46 million
+      runs clean). The composition `examples/multiqueue-http` (inboxes rung by
+      inter-processor interrupts): `mq_http_sim`, whose lossy runs send exactly the
+      resets of a control with every frame on its owner's queue, and `mq_http_uefi` on
+      x86-64 and AArch64 (96 of 96 fetches over four cores, wrk 111k req/s under KVM).
+      Every mutation killed (the start barrier by `mq_http_uefi`) but one equivalent:
+      the inbox recheck before sleeping cannot race in the one-thread twin. Decided by Claude under the delegation: fragmented TCP is dropped rather
+      than reassembled before steering (README of the example, top of `steering.hpp`).
 - [x] Differential testing against Linux across the extended feature set (the M1 feature
       set is covered in phase 6c). Done 2026-12-11: `tcp_differential_netns` runs every
       scenario over IPv4 and IPv6 (fd00::/64 on vtrtap0, `run_in_netns.py --addr6`), and

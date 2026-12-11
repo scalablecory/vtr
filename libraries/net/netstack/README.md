@@ -174,6 +174,20 @@ Single core. The stack is an `io::event_source`; `poll()` resumes queued wakeups
 timers, `next_deadline()` bounds the run loop's sleep. Protocol processing never resumes
 a coroutine.
 
+Several cores: one stack per core, each over its own queue pair of a multiqueue device,
+all with the same MAC and addresses (decision 0029). `vtr/net/steering.hpp` decides which
+core a received frame belongs to (`net::steer`: a keyed hash of a service flow's
+addresses and ports, port % cores for an ephemeral local port, the quoted flow for an
+ICMP error, every core for address resolution; its rules are at the top of the header),
+and `net::steered_receive_loop` (`device.hpp`) hands each frame its core does not own to
+a `forward` callable of the composition's, which copies it to the owner (the
+`multiqueue-http` example: a ring and a doorbell per core). A stack given
+`stack_config::flow_share` and `flow_shares` takes only ephemeral ports p with
+p % shares == share, so the replies to what it opens are steered back to it; both
+fields sit in the configuration's tail padding, and one share (the default) skips the
+check. Nothing in a stack is shared or atomic; `netstack_steering_test` runs four stacks
+on one address with every frame put on a random queue.
+
 ## Routes and the interface MTU
 `next_hop(dst)`: the destination itself on the subnet (and for broadcast and multicast),
 else the router of the longest matching static route (`set_routes`, up to
