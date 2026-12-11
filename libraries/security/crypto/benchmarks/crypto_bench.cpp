@@ -1,7 +1,13 @@
 #include <cstddef>
 #include <vtr/bench/bench.hpp>
+#include <vtr/crypto/ecdsa.hpp>
+#include <vtr/crypto/ed25519.hpp>
 #include <vtr/crypto/hmac.hpp>
+#include <vtr/crypto/hmac_drbg.hpp>
+#include <vtr/crypto/rsa.hpp>
 #include <vtr/crypto/sha2.hpp>
+#include <vtr/crypto/x25519.hpp>
+#include <vtr/random/entropy.hpp>
 
 using namespace vtr;
 
@@ -40,6 +46,76 @@ BENCHMARK("crypto: hkdf-sha-256 expand of 32 bytes (one TLS traffic key)", n) {
     bench::do_not_optimize(crypto::hkdf_expand<crypto::sha256>(
         std::span(data).first(32), std::span(data).subspan(32, 20), out));
     bench::do_not_optimize(out[0]);
+  }
+}
+
+namespace {
+crypto::hmac_drbg& bench_drbg() {
+  static random::seeded_source src(1);
+  static crypto::hmac_drbg d =
+      std::move(*crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(src)}));
+  return d;
+}
+// Public-key operations take milliseconds in a debug build: the smoke run (which only
+// checks that the benchmarks run; its per-op numbers are not used) does ten of each.
+std::uint64_t pk_iterations(std::uint64_t n) {
+  return bench::size<std::uint64_t>(n < 10 ? n : 10, n);
+}
+} // namespace
+
+BENCHMARK("crypto: x25519 agree (one TLS key exchange, one side)", n) {
+  const auto a = *crypto::x25519::generate(bench_drbg());
+  const auto b = *crypto::x25519::generate(bench_drbg());
+  for (std::uint64_t i = 0; i < pk_iterations(n); ++i)
+    bench::do_not_optimize(a.agree(b.public_key()));
+}
+
+BENCHMARK("crypto: ecdsa p-256 sha-256 sign of 64 bytes", n) {
+  const auto s = *crypto::ecdsa_p256_sha256::signer::generate(bench_drbg());
+  for (std::uint64_t i = 0; i < pk_iterations(n); ++i) {
+    data[0] = static_cast<std::byte>(i);
+    bench::do_not_optimize(s.sign(bench_drbg(), std::span(data).first(64)));
+  }
+}
+
+BENCHMARK("crypto: ecdsa p-256 sha-256 verify of 64 bytes", n) {
+  const auto s = *crypto::ecdsa_p256_sha256::signer::generate(bench_drbg());
+  const auto sig = *s.sign(bench_drbg(), std::span(data).first(64));
+  for (std::uint64_t i = 0; i < pk_iterations(n); ++i)
+    bench::do_not_optimize(
+        crypto::ecdsa_p256_sha256::verify(s.public_key(), std::span(data).first(64), sig.view()));
+}
+
+BENCHMARK("crypto: ed25519 sign of 64 bytes", n) {
+  const auto s = *crypto::ed25519::signer::generate(bench_drbg());
+  for (std::uint64_t i = 0; i < pk_iterations(n); ++i) {
+    data[0] = static_cast<std::byte>(i);
+    bench::do_not_optimize(s.sign(std::span(data).first(64)));
+  }
+}
+
+BENCHMARK("crypto: ed25519 verify of 64 bytes", n) {
+  const auto s = *crypto::ed25519::signer::generate(bench_drbg());
+  const auto sig = s.sign(std::span(data).first(64));
+  for (std::uint64_t i = 0; i < pk_iterations(n); ++i)
+    bench::do_not_optimize(crypto::ed25519::verify(s.public_key(), std::span(data).first(64), sig));
+}
+
+BENCHMARK("crypto: rsa-2048 pkcs#1 v1.5 sha-256 verify (a forged signature, full work)", n) {
+  // The cost is the public operation and the encoding comparison, the same for a valid
+  // and an invalid signature: a modulus of all ones in its top bytes and an arbitrary
+  // signature below it.
+  std::byte modulus[256], sig[256];
+  for (int i = 0; i < 256; ++i) {
+    modulus[i] = std::byte{0xc5};
+    sig[i] = static_cast<std::byte>(i);
+  }
+  modulus[255] = std::byte{0xc7};
+  const std::byte e[3] = {std::byte{1}, std::byte{0}, std::byte{1}};
+  for (std::uint64_t i = 0; i < pk_iterations(n); ++i) {
+    sig[255] = static_cast<std::byte>(i);
+    bench::do_not_optimize(
+        crypto::rsa_pkcs1_sha256::verify({modulus, e}, std::span(data).first(64), sig));
   }
 }
 

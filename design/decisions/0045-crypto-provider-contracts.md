@@ -147,6 +147,28 @@ which is the owner's to commission.
 - Revisit if the type-list provider costs too much compile time, or if an owner wants
   run-time configuration (alternative C).
 
+## Amendment: public-key details (2026-12-11, decided by Claude under the delegation)
+
+Settled while implementing the public-key half; the owner has not reviewed them.
+- **Fallible contracts.** `key_exchange::generate` returns `expected<K, error>` and
+  `signer::sign` returns `expected<signature, error>`: the DRBG reseeds from the entropy
+  source, which can fail. The DRBG is the concrete `crypto::hmac_drbg` (over a
+  `random::entropy_ref`), not a template parameter, so the contracts name one type.
+- **ECDSA's wire form is DER.** `verify` and `sign` use the X9.62 Ecdsa-Sig-Value TLS and
+  X.509 carry, decoded strictly; `verify_raw` and `sign_raw` take IEEE P1363 r || s;
+  `verify_digest` takes a digest of any hash for certificates.
+- **Ed25519 verifies with the cofactorless equation**, by comparing the encoding of
+  [S]B - [k]A with R (RFC 8032 5.1.7 permits it; ref10, libsodium and Go do the same).
+  Small- and mixed-order public keys are not refused; Wycheproof's 29 "acceptable" cases
+  are accepted.
+- **RSA keys:** odd moduli of 2048 to 4096 bits, odd public exponents from 3 to 2^64 - 1;
+  a PKCS#1 v1.5 DigestInfo without the NULL parameters is refused (Wycheproof
+  "acceptable").
+- **Private keys** are drawn by rejection sampling (FIPS 186-5 A.2.2), the in-range
+  verdict declassified; the loops are bounded (64 tries, then `retries_exhausted`).
+- **HMAC_DRBG** takes its nonce from the entropy source (48 bytes at instantiation),
+  reseeds after 2^32 requests by default, and offers prediction resistance as a flag.
+
 ## Evidence
 - RFC 8446 section 9.1 (mandatory-to-implement), read 2026-12-11.
 - Host (2026-12-11): AES-NI, PCLMULQDQ, AVX2, BMI2; no SHA-NI. OpenSSL 3.0.13, curl 8.5.0,

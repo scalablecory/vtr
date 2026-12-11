@@ -84,7 +84,12 @@ inline std::vector<vector_case> read_vectors(const std::string& file) {
       cur.fields[line] = ""; // a bare word, as CAVP's FAIL
       continue;
     }
-    cur.fields[trim(line.substr(0, eq))] = trim(line.substr(eq + 1));
+    // A name repeated within a case (the DRBG files' two AdditionalInput lines) is kept
+    // as name#2, name#3, ...
+    std::string name = trim(line.substr(0, eq));
+    for (int n = 2; cur.fields.count(name) != 0; ++n)
+      name = trim(line.substr(0, eq)) + "#" + std::to_string(n);
+    cur.fields[name] = trim(line.substr(eq + 1));
   }
   flush();
   return out;
