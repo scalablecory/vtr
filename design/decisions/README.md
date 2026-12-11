@@ -65,5 +65,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0046](0046-x509-validation-profile.md) | The X.509 certificate and path-validation profile | proposed |
 | [0047](0047-tls-record-layer-and-codec-policy.md) | TLS 1.3 record limits, key schedule shape and codec policy | proposed |
 | [0048](0048-http2.md) | HTTP/2: library split, sans-I/O core, fixed limits, abuse budgets and priorities | proposed |
+| [0051](0051-http1-pipelining-and-gather-writes.md) | HTTP/1.1 pipelining, the shared send path and gather writes | proposed |
 
 Records are added to this index as they land.

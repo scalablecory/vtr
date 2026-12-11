@@ -72,7 +72,7 @@ Where the code stands:
 
 Adopted from the note, with what the code changes about it:
 
-- [ ] **Decision record first.** It settles:
+- [x] **Decision record first** (decision 0051). It settles:
       - the shared-connection API: send ownership, receive ownership and the flush
         reservation, as awaitables on `sync::wait_list` (intrusive, cancellation-safe
         waiters; `libraries/core/sync`);
