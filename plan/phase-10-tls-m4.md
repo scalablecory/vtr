@@ -54,6 +54,28 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
 - [ ] HTTPS integration; verification that a plaintext-only build contains no TLS code or
       per-connection state.
 
+- [ ] Carried from phase 9's review (Claude, under the delegation, 2026-12-11; ids in
+      `plan/reviews/2026-12-11-p9-*.md`):
+  - [ ] IPv6 flow labels (RFC 6437, RFC 8200 3's SHOULD) and an ICMPv6 echo request API
+        (RFC 4443 4.1's SHOULD): `rfc8200.md` row 3 and `rfc4443.md` row 28 are `not
+        offered`; the owner's "no RFC deviations" asks for both (P9V6-19).
+  - [ ] Resolver TCP fallback (RFC 7766) for truncated answers: `rfc1035.md` row 22 is
+        partial (P9A-17).
+  - [ ] The dhcp "TCP on a link under 576" hazard: TCP now bounds a peer's default MSS by
+        `config::mss` (P9A-7); `set_interface_mtu` must also lower `config::mss` from a
+        DHCP-given MTU before the hazard leaves the dhcp README and CHANGELOG.
+  - [ ] `sync_rings_test` timed out at 600 s on every preset at load 30 to 60 (it passed
+        in 524 s at load 17): rerun on a quiet machine, and size the model test so it
+        has margin (P9D-13's change is not the cause: the base version also timed out).
+  - [ ] Benchmark numbers for the phase 9 paths (steering, segmentation, SYN cookies, TCP
+        bursts and SACK/RACK repair, `try_push_with`), on a quiet machine (P9R-14,
+        P9D-13).
+  - [ ] Hazards recorded, no fix possible in the design: two IPv6 reassembly slots an
+        off-path sender can keep busy (P9V6-16). Surviving mutations shown unobservable
+        through the API: TCP SYN to a joined multicast group (review M1), dns
+        "cancelable send" on the native stack (P9A-16). P9R-10's spin cannot be mutated
+        (the mutant hangs). `segmenting_tap_device` is in no composition yet (P9R-3).
+
 Decision to close: crypto provider contracts (decision 0045, proposed).
 
 Exit criteria: M4 reached.

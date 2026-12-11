@@ -339,3 +339,10 @@
       this phase `a64_stack_overflow_qemu` once hung in firmware before the image ran
       and passed alone. Both are TCG under load, not the image; the hal/aarch64 README
       lists them as known flakes).
+- [x] Phase 9 adversarial review (2026-12-11), five fresh-session reports:
+      `plan/reviews/2026-12-11-p9-rules.md` (P9R-1 to 18), `-p9-tcp.md` (P9T-1 to 12),
+      `-p9-devices.md` (P9D-1 to 13), `-p9-apps.md` (P9A-1 to 19), `-p9-ipv6.md` (P9V6-1
+      to 20). Every finding was fixed with a test that fails without it, or closed (a
+      mutation killed), on four branches merged 2026-12-11 (merges a44396e, d9933f1,
+      6064e0d, bb55709). Not fixed here, carried into phase 10 by Claude under the
+      delegation: the items under "Carried from phase 9" there.
