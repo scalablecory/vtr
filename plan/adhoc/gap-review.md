@@ -217,3 +217,8 @@ whether third-party co-processor firmware and test peers are acceptable for them
   grammar's lookahead (about 16 bytes of reserve covers HTTP/1.1, HTTP/2, QUIC and
   TLS framing), tokens are delivered as chunks, the stitch buffer and its fallback
   are gone, and assembling a straddled token is a consumer-side helper.
+- 2026-12-11: the owner: "i'd expect a low-level HTTP message API to return a full
+  header name at once, but chunking header values could be argued for. so the HTTP
+  code would have a little bit of potential atom stitching to do". Section K: which
+  tokens are whole is each protocol library's choice; `http` assembles a straddling
+  field name itself and delivers values in chunks (the latter not yet settled).
