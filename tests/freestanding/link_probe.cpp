@@ -12,6 +12,7 @@
 #include <vtr/allocators/arena.hpp>
 #include <vtr/allocators/heap.hpp>
 #include <vtr/allocators/provider.hpp>
+#include <vtr/audio_process/serial.hpp>
 #include <vtr/buffer/chain.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/buffer/shared.hpp>
@@ -116,6 +117,21 @@ int vtr::platform::app_main() noexcept {
   if (!dynamic.bind(*coefficients, 1, states, work, .7, 1, {&dyn}) ||
       dynamic.process(decoded, output).produced != 1)
     return 8;
+  dynamic.unbind();
+  std::array<signal_filter::section_state, 1> second_state{};
+  std::array<audio_dynamics::group_state, 1> second_group{};
+  std::array<audio_dynamics::group_geometry, 1> second_links{};
+  std::array<double, 1> second_band{}, second_energy{};
+  audio_dynamics::processor second;
+  if (!second.bind(*plan, {1},
+                   {second_state, second_group, second_links, second_band, second_energy}))
+    return 9;
+  audio_process::serial_stage<contour::dynamics_stage, 2> wet{
+      std::array{contour::dynamics_stage{&dyn}, contour::dynamics_stage{&second}}};
+  audio_process::basic_cascade<decltype(wet)> serial;
+  if (!serial.bind(*coefficients, 1, {states, work}, .7, 1, wet) || !dyn.set_controls({.5, .9}) ||
+      serial.process(decoded, output).produced != 1)
+    return 10;
   platform::print("freestanding link probe ok\n");
   return 0;
 }

@@ -1089,3 +1089,9 @@ current research/design scope; they are not claimed complete by documentation.
   tidy reader was still in unrelated core TUs when these media-only edits were
   made; no reader was compiling the edited source. Recheck affected consumers
   and gates against this final interface before closing validation.
+- 2026-12-12: Extended the existing freestanding runtime probe to execute two
+  connected dynamic bands and a live target update, reusing a shared immutable
+  plan with disjoint caller workspaces. The one-band path remains exercised too.
+  Edited/formatted this root test while gates were in standalone component
+  checks and the tidy reader was in unrelated media TUs; its next four link
+  builds and final QEMU runs validate the actual serial composition.
