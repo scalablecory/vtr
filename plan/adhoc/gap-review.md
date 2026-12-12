@@ -205,3 +205,9 @@ whether third-party co-processor firmware and test peers are acceptable for them
   learn.microsoft.com/dotnet/standard/io/buffers; github.com/scalablecory/parsecore
   (span 2.2 s, sequence 16.8 s, reader 19.0 s). The coroutine-parser row and
   Kestrel's two paths are from memory.
+- 2026-12-11: the owner's idea: "what if the buffers have a 'pre' and 'post' area
+  reserved that is the maximum size needed to make progress in parsing? ... no
+  separate buffer is needed." Adopted in section K as the main mechanism: a straddle
+  is closed by copying the smaller side into the next buffer's headroom or the
+  current one's tailroom. The stitch buffer stays as the fallback for atoms larger
+  than the reserve and for leases without margins (parts of shared buffers).
