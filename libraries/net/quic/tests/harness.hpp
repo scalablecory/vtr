@@ -1,0 +1,314 @@
+// A client and a server connection (behind an endpoint) joined by an in-memory link with
+// latency, loss, duplication, reordering and corruption from a fixed seed, on a virtual
+// clock. Each step sends what both sides have, delivers what is due, fires timers, and
+// otherwise jumps to the next event. Tests can watch or rewrite every datagram.
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <random>
+#include <vector>
+#include <vtr/quic/connection.hpp>
+#include <vtr/quic/endpoint.hpp>
+#include <vtr/random/entropy.hpp>
+#include <vtr/testing/testing.hpp>
+
+#include "fake_tls.hpp"
+
+namespace quic_test {
+
+using namespace vtr;
+using namespace vtr::quic;
+
+// Slots for the default config's 8 + 4 peer streams and a few of our own.
+using storage = connection_storage<16, 8192, 4096, 64>;
+
+inline path_address addr(std::uint8_t a, std::uint16_t port) {
+  path_address p;
+  p.host[0] = std::byte{10};
+  p.host[3] = std::byte{a};
+  p.host_len = 4;
+  p.port = port;
+  return p;
+}
+
+struct link_config {
+  double loss = 0, duplicate = 0, reorder = 0, corrupt = 0;
+  duration latency = time::milliseconds(10);
+};
+
+enum class dir : std::uint8_t { to_server, to_client };
+
+struct in_flight {
+  std::vector<std::byte> data;
+  dir d;
+  path_address from;
+  std::uint8_t local; // the client's socket (to_client: which one receives it)
+  instant at;
+  std::uint64_t order;
+};
+
+struct harness_options {
+  std::uint64_t seed = 1;
+  link_config link{};
+  fake_tls_options client_tls{};
+  fake_tls_options server_tls{.side = role::server, .seed = 2};
+  bool require_retry = false;
+  std::size_t client_cid_length = 8;
+};
+
+template <class Storage>
+class basic_harness {
+  using harness = basic_harness;
+
+public:
+  explicit basic_harness(harness_options o = {})
+      : opts(std::move(o)), ent(opts.seed), rng(opts.seed), cs(std::make_unique<Storage>()),
+        ss(std::make_unique<Storage>()), client(cs->memory()), server(ss->memory()),
+        ctls(opts.client_tls), stls(opts.server_tls) {
+    for (std::size_t i = 0; i < key.size(); ++i)
+      key[i] = static_cast<std::byte>(opts.seed * 13 + i);
+    ccfg = std::make_unique<config>(config{.entropy = random::entropy_ref(ent), .static_key = key});
+    ccfg->local_cid_length = opts.client_cid_length;
+    scfg = std::make_unique<config>(config{.entropy = random::entropy_ref(ent), .static_key = key});
+    slots[0] = &server;
+    endpoint_config ec{.connection = *scfg, .tls = {this, &harness::make_tls}};
+    ec.require_retry = opts.require_retry;
+    ep = std::make_unique<endpoint>(ec, std::span<connection* const>(slots));
+  }
+
+  // Rebuilds the endpoint after a test changed scfg.
+  void reconfigure_server(bool require_retry = false) {
+    endpoint_config ec{.connection = *scfg, .tls = {this, &harness::make_tls}};
+    ec.require_retry = require_retry;
+    ep = std::make_unique<endpoint>(ec, std::span<connection* const>(slots));
+  }
+
+  bool start() { return client.connect(*ccfg, ctls, server_addr, now); }
+
+  // Sends everything both sides have now.
+  bool flush() {
+    bool any = false;
+    for (int i = 0; i < 256; ++i) {
+      const auto d = client.send(buf, now);
+      if (d.size == 0)
+        break;
+      any = true;
+      ++client_datagrams;
+      emit(dir::to_server, std::span(buf.data(), d.size), client_addr[d.local], d.local);
+    }
+    for (int i = 0; i < 256; ++i) {
+      const auto d = server.send(buf, now);
+      if (d.size == 0)
+        break;
+      any = true;
+      ++server_datagrams;
+      emit(dir::to_client, std::span(buf.data(), d.size), server_addr, local_of(d.to));
+    }
+    return any;
+  }
+
+  // One step: send, deliver what is due, fire timers; if nothing happened, advance the
+  // clock to the next event. False when there is no next event.
+  bool step() {
+    bool any = flush();
+    std::stable_sort(wire.begin(), wire.end(), [](const in_flight& a, const in_flight& b) {
+      return a.at != b.at ? a.at < b.at : a.order < b.order;
+    });
+    while (!wire.empty() && wire.front().at <= now) {
+      auto p = std::move(wire.front());
+      wire.pop_front();
+      deliver(p);
+      any = true;
+    }
+    if (client.next_timeout() <= now) {
+      client.on_timeout(now);
+      any = true;
+    }
+    if (server.next_timeout() <= now) {
+      server.on_timeout(now);
+      any = true;
+    }
+    if (any)
+      return true;
+    instant next = std::min(client.next_timeout(), server.next_timeout());
+    if (!wire.empty())
+      next = std::min(next, wire.front().at);
+    if (next == instant::max())
+      return false;
+    now = std::max(now, next);
+    return true;
+  }
+
+  // Steps until `done` (called each step; it may drive the application) or `limit` of
+  // virtual time passes.
+  bool run_until(const std::function<bool()>& done, duration limit = time::seconds(60)) {
+    const instant end = now + limit;
+    instant last = now;
+    std::size_t same_instant = 0;
+    for (std::size_t i = 0; i < 2'000'000; ++i) {
+      if (done())
+        return true;
+      if (now > end || !step())
+        return done();
+      // A connection that sends on every call without time passing is a bug (a flood):
+      // fail instead of spinning.
+      same_instant = now == last ? same_instant + 1 : 0;
+      last = now;
+      if (same_instant > 20'000) {
+        CHECK(!"virtual time stopped: a connection keeps sending at one instant");
+        return false;
+      }
+    }
+    return false;
+  }
+
+  bool handshake(duration limit = time::seconds(30)) {
+    if (!start())
+      return false;
+    return run_until([&] { return client.handshake_confirmed() && server.handshake_confirmed(); },
+                     limit);
+  }
+
+  // Delivers a hand-made datagram to the server (through the endpoint) or the client.
+  void inject(dir d, std::span<const std::byte> data, std::uint8_t local = 0) {
+    in_flight p{{data.begin(), data.end()}, d, d == dir::to_server ? client_addr[local] : server_addr,
+                local, now, seq++};
+    deliver(p);
+  }
+
+  std::vector<event> events(connection& c) {
+    std::vector<event> out;
+    event e;
+    while (c.poll_event(e))
+      out.push_back(e);
+    return out;
+  }
+
+  harness_options opts;
+  random::seeded_source ent;
+  std::array<std::byte, 32> key{};
+  std::mt19937_64 rng;
+  std::unique_ptr<config> ccfg, scfg;
+  std::unique_ptr<Storage> cs, ss;
+  connection client, server;
+  fake_tls ctls, stls;
+  connection* slots[1]{};
+  std::unique_ptr<endpoint> ep;
+  instant now{1'000'000'000};
+  path_address client_addr[2] = {addr(1, 50000), addr(3, 50001)};
+  path_address server_addr = addr(2, 443);
+  std::deque<in_flight> wire;
+  std::uint64_t seq = 0;
+  std::size_t client_datagrams = 0, server_datagrams = 0;
+  std::size_t replies = 0;
+  bool refuse_tls = false;
+  // Sees each datagram as it is sent; returning false drops it.
+  std::function<bool(dir, std::vector<std::byte>&)> tap;
+  // Every datagram sent, in order (when record is on).
+  bool record = false;
+  std::vector<std::pair<dir, std::vector<std::byte>>> log;
+
+private:
+  static tls_session* make_tls(void* ctx, std::size_t) noexcept {
+    auto* h = static_cast<harness*>(ctx);
+    return h->refuse_tls ? nullptr : &h->stls;
+  }
+
+  std::uint8_t local_of(const path_address& to) const {
+    return to == client_addr[1] ? 1 : 0;
+  }
+
+  double uniform() { return std::uniform_real_distribution<double>(0, 1)(rng); }
+
+  void emit(dir d, std::span<const std::byte> data, const path_address& from, std::uint8_t local) {
+    std::vector<std::byte> v(data.begin(), data.end());
+    if (record)
+      log.emplace_back(d, v);
+    if (tap && !tap(d, v))
+      return;
+    const auto& l = opts.link;
+    if (l.loss > 0 && uniform() < l.loss)
+      return;
+    const int copies = l.duplicate > 0 && uniform() < l.duplicate ? 2 : 1;
+    for (int c = 0; c < copies; ++c) {
+      auto copy = v;
+      if (l.corrupt > 0 && uniform() < l.corrupt && !copy.empty())
+        copy[rng() % copy.size()] ^= static_cast<std::byte>(1u << (rng() % 8));
+      duration delay = l.latency;
+      if (l.reorder > 0 && uniform() < l.reorder)
+        delay = delay + time::microseconds(static_cast<std::int64_t>(rng() % 30000));
+      wire.push_back({std::move(copy), d, from, local, now + delay, seq++});
+    }
+  }
+
+  void deliver(in_flight& p) {
+    if (p.d == dir::to_server) {
+      std::array<std::byte, 1500> reply{};
+      const auto r = ep->receive(p.data, p.from, now, reply);
+      if (r.reply) {
+        ++replies;
+        emit(dir::to_client, std::span(reply.data(), r.reply), server_addr, p.local);
+      }
+    } else {
+      client.receive(p.data, p.from, p.local, now);
+    }
+  }
+
+  std::array<std::byte, 1500> buf{};
+};
+
+using harness = basic_harness<storage>;
+
+// Bytes of a deterministic pattern, for transfers.
+inline std::vector<std::byte> pattern(std::size_t n, std::uint8_t salt = 0) {
+  std::vector<std::byte> v(n);
+  for (std::size_t i = 0; i < n; ++i)
+    v[i] = static_cast<std::byte>((i * 131 + salt + (i >> 8)) & 0xff);
+  return v;
+}
+
+// Drives a one-way transfer on `id` from `tx` to `rx`; returns the received bytes once
+// the FIN is read (or what arrived when the time ran out).
+struct transfer {
+  connection& tx;
+  connection& rx;
+  stream_id id;
+  std::vector<std::byte> data;
+  io::write_option last = io::write_option::flush_and_shutdown_write;
+  std::size_t chunk = 4096;
+  std::size_t sent = 0;
+  std::vector<std::byte> got{};
+  bool fin = false;
+  bool rx_known = false;
+
+  bool pump() {
+    while (sent < data.size()) {
+      const std::size_t n = std::min(chunk, data.size() - sent);
+      const bool end = sent + n == data.size();
+      auto r = tx.write(id, std::span(data.data() + sent, n), end ? last : io::write_option::none);
+      if (!r || *r == 0)
+        break;
+      sent += *r;
+    }
+    std::array<std::byte, 3000> b{};
+    for (;;) {
+      bool f = false;
+      auto r = rx.read(id, b, f);
+      if (!r)
+        break;
+      got.insert(got.end(), b.begin(), b.begin() + static_cast<std::ptrdiff_t>(*r));
+      if (f)
+        fin = true;
+      if (*r == 0)
+        break;
+    }
+    return fin;
+  }
+};
+
+} // namespace quic_test

@@ -1,0 +1,1004 @@
+// The QUIC connection: building datagrams (coalesced packets, frames, padding,
+// amplification and congestion limits), acknowledgements, loss detection and the probe
+// timeout (RFC 9002), and key updates (RFC 9001 6).
+#include <algorithm>
+#include <vtr/quic/connection.hpp>
+
+namespace vtr::quic {
+
+namespace {
+constexpr std::size_t lvl(level l) noexcept { return static_cast<std::size_t>(l); }
+constexpr std::uint64_t none = ~std::uint64_t{0};
+} // namespace
+
+struct connection::builder {
+  writer w;
+  detail::sent_packet rec{};
+  bool eliciting = false;
+  bool cwnd_ok = true;
+
+  [[nodiscard]] bool full() const noexcept { return rec.nframes >= max_frames_per_packet; }
+  void note(detail::frame_kind k, std::uint64_t id = 0, std::uint64_t off = 0,
+            std::size_t len = 0, bool fin = false) noexcept {
+    auto& f = rec.frames[rec.nframes++];
+    f.kind = k;
+    f.id = id;
+    f.offset = off;
+    f.len = static_cast<std::uint16_t>(len);
+    f.fin = fin;
+    eliciting = true;
+  }
+  // Runs `write` on the writer; undoes it if it did not fit.
+  template <class F>
+  bool put(F&& write) noexcept {
+    const std::size_t at = w.size();
+    write(w);
+    if (!w.ok()) {
+      w.rollback(at);
+      return false;
+    }
+    return true;
+  }
+};
+
+// ---------------------------------------------------------------------------------------
+// What to send
+
+bool connection::can_send_level(level l) const noexcept {
+  const auto& s = spaces_[lvl(l)];
+  return !s.discarded && s.write.valid() && (l != level::application || complete_);
+}
+
+std::uint64_t connection::amp_budget(std::size_t p) const noexcept {
+  if (role_ == role::client || paths_[p].validated)
+    return none;
+  const std::uint64_t allowed = paths_[p].received * 3;
+  return allowed > paths_[p].sent ? allowed - paths_[p].sent : 0;
+}
+
+bool connection::stream_sendable(const detail::stream_slot& s) const noexcept {
+  using detail::send_state;
+  if (s.reset_pending || s.stop_pending || s.max_data_pending || s.blocked_pending)
+    return true;
+  if (s.tx_state != send_state::send && s.tx_state != send_state::data_sent)
+    return false;
+  if (s.tx.has_lost())
+    return true;
+  if (s.fin_pending && s.tx.next == s.fin_at)
+    return true;
+  const bool ready = s.flush || s.fin ||
+                     s.tx.end - s.tx.next >= cfg_.max_datagram_size - 64;
+  const std::uint64_t credit = tx_max_data_ > tx_data_ ? tx_max_data_ - tx_data_ : 0;
+  return ready && s.tx.end > s.tx.next && s.tx.next < s.tx_limit && credit > 0;
+}
+
+bool connection::has_eliciting(level l) const noexcept {
+  const auto& s = spaces_[lvl(l)];
+  if (s.probe || s.ctx.has_lost() || s.ctx.next < s.ctx.end)
+    return true;
+  if (l != level::application)
+    return false;
+  if (handshake_done_pending_ || max_data_pending_ || data_blocked_pending_ ||
+      max_streams_bidi_pending_ || max_streams_uni_pending_ || streams_blocked_bidi_pending_ ||
+      streams_blocked_uni_pending_ || retire_count_ > 0)
+    return true;
+  for (const auto& c : local_cids_)
+    if (c.live && c.announce)
+      return true;
+  for (const auto& st : mem_.streams)
+    if (st.used && stream_sendable(st))
+      return true;
+  return false;
+}
+
+// Every sent-packet record of the space is live: new ack-eliciting data waits for ACKs as
+// it would for the congestion window (an evicted record is sent again, and sending it
+// would evict the next one, without end). Probes still go, evicting the oldest.
+bool connection::ring_full(const space& s) const noexcept {
+  if (s.count < s.ring.size())
+    return false;
+  for (std::size_t i = 0; i < s.count; ++i)
+    if (!s.ring[(s.head + i) % s.ring.size()].live)
+      return false;
+  return true;
+}
+
+bool connection::may_send_new(const space& s) const noexcept {
+  return s.probe || (cc_.in_flight() < cc_.window() && !ring_full(s));
+}
+
+bool connection::wants(level l, std::size_t p, bool probe_path) const noexcept {
+  const auto& s = spaces_[lvl(l)];
+  const auto& pa = paths_[p];
+  if (probe_path)
+    return l == level::application && (pa.response_pending || pa.challenge_pending);
+  if (!s.received.empty() && s.ack_pending)
+    return true;
+  if (l == level::application && (pa.response_pending || pa.challenge_pending))
+    return true;
+  return may_send_new(s) && has_eliciting(l);
+}
+
+connection::datagram connection::send(std::span<std::byte> out, instant now) noexcept {
+  now_ = now;
+  datagram d{};
+  if (state_ == conn_state::idle || state_ == conn_state::closed ||
+      state_ == conn_state::draining)
+    return d;
+  if (state_ == conn_state::closing && !close_pending_)
+    return d;
+  std::size_t p = active_;
+  bool probe = false;
+  if (state_ != conn_state::closing) {
+    const std::size_t other = 1 - active_;
+    if (paths_[other].live && can_send_level(level::application) &&
+        (paths_[other].response_pending || paths_[other].challenge_pending)) {
+      p = other;
+      probe = true;
+    }
+  }
+  std::array<level, level_count> ls{};
+  std::size_t n = 0;
+  for (std::size_t i = 0; i < level_count; ++i) {
+    const auto l = static_cast<level>(i);
+    if (state_ == conn_state::closing) {
+      if (!spaces_[i].discarded && spaces_[i].write.valid())
+        ls[n++] = l;
+    } else if (can_send_level(l) && wants(l, p, probe)) {
+      ls[n++] = l;
+    }
+  }
+  if (n == 0)
+    return d;
+  std::size_t limit = std::min(out.size(), cfg_.max_datagram_size);
+  const std::uint64_t budget = amp_budget(p);
+  if (budget < limit)
+    limit = static_cast<std::size_t>(budget);
+  if (limit < 64) {
+    ++stats_.amplification_blocked;
+    return d;
+  }
+  // 14.1: a client pads every datagram with an Initial; a server pads datagrams with an
+  // ack-eliciting Initial; 8.2.1, 8.2.2: PATH_CHALLENGE and PATH_RESPONSE datagrams too
+  // (within the amplification limit).
+  bool pad = false;
+  const auto& ini = spaces_[0];
+  const bool has_initial = ls[0] == level::initial;
+  if (has_initial && state_ != conn_state::closing)
+    pad = role_ == role::client || ini.probe || ini.ctx.has_lost() || ini.ctx.next < ini.ctx.end;
+  if (has_initial && state_ == conn_state::closing)
+    pad = role_ == role::client;
+  if (paths_[p].response_pending || paths_[p].challenge_pending)
+    pad = true;
+  const std::size_t target = pad ? std::min(limit, min_initial_datagram) : 0;
+  std::size_t used = 0;
+  for (std::size_t i = 0; i < n; ++i) {
+    const std::size_t min_size = (i + 1 == n && target > used) ? target - used : 0;
+    used += build_packet(ls[i], out.subspan(used, limit - used), p, min_size, probe, now);
+  }
+  if (state_ == conn_state::closing)
+    close_pending_ = false;
+  if (used == 0)
+    return d;
+  paths_[p].sent += used;
+  ++stats_.datagrams_sent;
+  stats_.bytes_sent += used;
+  if (discard_initial_after_) {
+    discard_initial_after_ = false;
+    discard(level::initial); // 4.9.1: a client's first Handshake packet ends Initial
+  }
+  if (state_ != conn_state::closing)
+    set_loss_timer(now);
+  d.size = used;
+  d.to = paths_[p].addr;
+  d.local = paths_[p].local;
+  return d;
+}
+
+// ---------------------------------------------------------------------------------------
+// Building one packet
+
+std::size_t connection::build_packet(level l, std::span<std::byte> area, std::size_t p,
+                                     std::size_t min_size, bool probe, instant now) noexcept {
+  auto& s = spaces_[lvl(l)];
+  if (l == level::application && state_ != conn_state::closing &&
+      packets_in_phase_ >= confidentiality_limit()) {
+    // RFC 9001 6.6: a new key before the limit, or stop.
+    if (!update_keys()) {
+      fail(transport_error::aead_limit_reached);
+      return 0;
+    }
+  }
+  const packet_key& key = s.write;
+  const bool long_header = l != level::application;
+  const std::uint64_t pn = s.next_pn;
+  const std::size_t pn_len = long_header ? 4 : packet_number_length(pn, s.largest_acked);
+  const auto& dcid = peer_cids_[paths_[p].peer_cid].cid;
+  writer h(area);
+  std::byte* length_at = nullptr;
+  if (long_header) {
+    const std::uint8_t type = l == level::initial ? 0 : 2;
+    h.u8(static_cast<std::uint8_t>(0xc0 | (type << 4) | (pn_len - 1)));
+    h.uint(version_1, 4);
+    h.u8(static_cast<std::uint8_t>(dcid.size()));
+    h.bytes(dcid.bytes());
+    h.u8(static_cast<std::uint8_t>(local_cids_[0].cid.size()));
+    h.bytes(local_cids_[0].cid.bytes());
+    if (l == level::initial) {
+      const std::size_t tl = role_ == role::client ? retry_token_len_ : 0;
+      h.varint(tl);
+      h.bytes(std::span(retry_token_.data(), tl));
+    }
+    length_at = h.reserve(2);
+  } else {
+    h.u8(static_cast<std::uint8_t>(0x40 | (write_phase_ ? 0x04 : 0) | (pn_len - 1)));
+    h.bytes(dcid.bytes());
+  }
+  const std::size_t pn_at = h.size();
+  h.uint(pn, pn_len);
+  if (!h.ok())
+    return 0;
+  const std::size_t hdr = h.size();
+  if (area.size() < hdr + aead_tag_size + 8)
+    return 0;
+  builder b{writer(area.subspan(hdr, area.size() - hdr - aead_tag_size))};
+  b.cwnd_ok = may_send_new(s);
+  if (!b.cwnd_ok)
+    cwnd_limited_ = true;
+  add_frames(b, l, p, probe);
+  std::size_t need = 0;
+  const std::size_t payload = b.w.size();
+  // Room for the header protection sample (RFC 9001 5.4.2), and the padding asked for.
+  if (pn_len + payload < 4)
+    need = 4 - pn_len - payload;
+  if (min_size > hdr + payload + need + aead_tag_size)
+    need = min_size - (hdr + payload + aead_tag_size);
+  if (payload == 0 && min_size == 0)
+    return 0;
+  if (need) {
+    need = std::min(need, b.w.remaining());
+    b.w.zeros(need);
+    b.rec.in_flight = true; // PADDING counts in flight (RFC 9002 2)
+  }
+  const std::size_t body = b.w.size();
+  if (body == 0 || pn_len + body < 4)
+    return 0;
+  if (long_header)
+    put_varint_at(length_at, pn_len + body + aead_tag_size, 2);
+  if (!key.seal(pn, area.first(hdr), area.subspan(hdr, body),
+                area.subspan(hdr, body + aead_tag_size)))
+    return 0;
+  const std::size_t total = hdr + body + aead_tag_size;
+  (void)protect_header(key, area.first(total), pn_at, pn_len);
+  auto& rec = b.rec;
+  rec.pn = pn;
+  rec.time = now;
+  rec.size = static_cast<std::uint32_t>(total);
+  rec.path = static_cast<std::uint8_t>(p);
+  rec.ack_eliciting = b.eliciting;
+  rec.in_flight = rec.in_flight || b.eliciting;
+  ++s.next_pn;
+  s.largest_sent = pn;
+  ++stats_.packets_sent;
+  if (rec.in_flight || rec.ack_eliciting)
+    record(l, rec, now);
+  if (b.eliciting) {
+    s.probe = false;
+    if (idle_restart_on_send_) {
+      restart_idle(now);
+      idle_restart_on_send_ = false;
+    }
+  }
+  if (l == level::application) {
+    ++packets_in_phase_;
+    if (cfg_.key_update_interval && packets_in_phase_ >= cfg_.key_update_interval)
+      (void)update_keys();
+  }
+  if (role_ == role::client && l == level::handshake && !sent_handshake_) {
+    sent_handshake_ = true;
+    discard_initial_after_ = true;
+  }
+  return total;
+}
+
+void connection::write_ack_frame(builder& b, level l, instant now) noexcept {
+  auto& s = spaces_[lvl(l)];
+  const auto rs = s.received.ranges();
+  std::array<std::uint64_t, 2 * received_ranges> r{};
+  std::size_t n = 0;
+  for (std::size_t i = rs.size(); i-- > 0;) {
+    r[2 * n] = rs[i].hi - 1;
+    r[2 * n + 1] = rs[i].lo;
+    ++n;
+  }
+  std::uint64_t delay = 0;
+  if (l == level::application && now > s.largest_received_time) {
+    const std::int64_t us = (now - s.largest_received_time).count_us();
+    delay = static_cast<std::uint64_t>(us) >> cfg_.ack_delay_exponent;
+  }
+  // As many ranges as fit, the newest first.
+  while (n > 0 && !b.put([&](writer& w) { write_ack(w, delay, std::span(r.data(), 2 * n)); }))
+    --n;
+  if (n == 0)
+    return;
+  s.ack_pending = false;
+  s.unacked_eliciting = 0;
+  s.ack_deadline = instant::max();
+  b.rec.ack_largest = r[0];
+  if (l == level::application && peer_update_unconfirmed_ && r[0] >= peer_update_pn_)
+    peer_update_unconfirmed_ = false;
+}
+
+bool connection::add_crypto(builder& b, level l) noexcept {
+  auto& c = spaces_[lvl(l)].ctx;
+  bool any = false;
+  while (!b.full()) {
+    const std::size_t rem = b.w.remaining();
+    const std::size_t overhead = 1 + varint_size(c.end) + varint_size(rem);
+    if (rem <= overhead)
+      break;
+    std::uint64_t off = 0;
+    std::size_t len = 0;
+    bool resend = false;
+    if (!c.next_range(c.end, rem - overhead, off, len, resend))
+      break;
+    const bool ok = b.put([&](writer& w) {
+      w.u8(static_cast<std::uint8_t>(frame_type::crypto));
+      w.varint(off);
+      w.varint(len);
+      if (std::byte* dst = w.reserve(len))
+        c.copy_out(off, std::span(dst, len));
+    });
+    if (!ok)
+      break;
+    b.note(detail::frame_kind::crypto, 0, off, len);
+    c.sent(off, len, resend);
+    if (resend)
+      stats_.retransmitted_bytes += len;
+    any = true;
+  }
+  return any;
+}
+
+void connection::add_stream_frames(builder& b) noexcept {
+  using detail::send_state;
+  const std::size_t n = mem_.streams.size();
+  const std::size_t threshold = cfg_.max_datagram_size - 64;
+  for (std::size_t i = 0; i < n && !b.full(); ++i) {
+    auto& s = mem_.streams[(rr_ + i) % n];
+    if (!s.used)
+      continue;
+    // Stream control frames first.
+    if (s.reset_pending && !b.full() &&
+        b.put([&](writer& w) { write_reset_stream(w, s.id, s.reset_code, s.tx.next); })) {
+      b.note(detail::frame_kind::reset_stream, s.id, s.tx.next);
+      s.reset_pending = false;
+    }
+    if (s.stop_pending && !b.full() &&
+        b.put([&](writer& w) { write_stop_sending(w, s.id, s.stop_code); })) {
+      b.note(detail::frame_kind::stop_sending, s.id);
+      s.stop_pending = false;
+    }
+    if (s.max_data_pending && !b.full() &&
+        b.put([&](writer& w) { write_max_stream_data(w, s.id, s.rx_limit); })) {
+      b.note(detail::frame_kind::max_stream_data, s.id);
+      s.max_data_pending = false;
+    }
+    if (s.blocked_pending && !b.full() &&
+        b.put([&](writer& w) { write_stream_data_blocked(w, s.id, s.blocked_at); })) {
+      b.note(detail::frame_kind::stream_data_blocked, s.id, s.blocked_at);
+      s.blocked_pending = false;
+    }
+    if (s.tx_state != send_state::send && s.tx_state != send_state::data_sent)
+      continue;
+    const bool ready = s.flush || s.fin || s.tx.end - s.tx.next >= threshold;
+    while (!b.full()) {
+      const std::uint64_t credit = tx_max_data_ > tx_data_ ? tx_max_data_ - tx_data_ : 0;
+      std::uint64_t limit = std::min(s.tx_limit, s.tx.next + credit);
+      if (!ready)
+        limit = s.tx.next; // hold new bytes until there is a packet's worth (decision 0059)
+      const std::size_t rem = b.w.remaining();
+      const std::size_t overhead = stream_header_size(s.id, s.tx.end, rem);
+      if (rem <= overhead)
+        break;
+      std::uint64_t off = 0;
+      std::size_t len = 0;
+      bool resend = false;
+      if (!s.tx.next_range(limit, rem - overhead, off, len, resend))
+        break;
+      const bool fin = s.fin && s.fin_pending && off + len == s.fin_at;
+      const bool ok = b.put([&](writer& w) {
+        write_stream_header(w, s.id, off, len, fin);
+        if (std::byte* dst = w.reserve(len))
+          s.tx.copy_out(off, std::span(dst, len));
+      });
+      if (!ok)
+        break;
+      b.note(detail::frame_kind::stream, s.id, off, len, fin);
+      s.tx.sent(off, len, resend);
+      if (resend)
+        stats_.retransmitted_bytes += len;
+      else
+        tx_data_ += len;
+      if (fin)
+        s.fin_pending = false;
+    }
+    // FIN on its own once every byte has gone (or was sent before the shutdown).
+    if (s.fin_pending && s.tx.next == s.fin_at && !b.full() &&
+        b.put([&](writer& w) { write_stream_header(w, s.id, s.fin_at, 0, true); })) {
+      b.note(detail::frame_kind::stream, s.id, s.fin_at, 0, true);
+      s.fin_pending = false;
+    }
+    // Blocked by flow control: say so once per limit (4.1).
+    if (ready && s.tx.end > s.tx.next) {
+      if (s.tx.next >= s.tx_limit && s.blocked_at != s.tx_limit) {
+        s.blocked_at = s.tx_limit;
+        s.blocked_pending = true;
+      }
+      if (tx_data_ >= tx_max_data_ && data_blocked_at_ != tx_max_data_) {
+        data_blocked_at_ = tx_max_data_;
+        data_blocked_pending_ = true;
+      }
+    }
+    if (s.tx.next == s.tx.end && !s.tx.has_lost() && !s.fin_pending) {
+      s.flush = false;
+      if (s.fin && s.tx_state == send_state::send)
+        s.tx_state = send_state::data_sent;
+    }
+  }
+  rr_ = (rr_ + 1) % n;
+}
+
+void connection::add_frames(builder& b, level l, std::size_t p, bool probe) noexcept {
+  auto& s = spaces_[lvl(l)];
+  if (state_ == conn_state::closing) {
+    // 10.2.3: an application close outside 1-RTT is a transport close with
+    // APPLICATION_ERROR and no reason.
+    const bool app_frame = close_.app && l == level::application;
+    const std::uint64_t code =
+        close_.app && !app_frame ? static_cast<std::uint64_t>(transport_error::application_error)
+                                 : close_.code;
+    const auto reason = app_frame ? std::span<const std::byte>(close_reason_.data(),
+                                                                close_reason_len_)
+                                   : std::span<const std::byte>{};
+    (void)b.put(
+        [&](writer& w) { write_connection_close(w, app_frame, code, close_.frame, reason); });
+    return;
+  }
+  if (!s.received.empty() && (s.ack_pending || s.unacked_eliciting > 0))
+    write_ack_frame(b, l, now_);
+  auto& pa = paths_[p];
+  if (l == level::application) {
+    if (pa.response_pending &&
+        b.put([&](writer& w) { write_path_frame(w, frame_type::path_response, pa.response); })) {
+      pa.response_pending = false;
+      b.eliciting = true;
+    }
+    if (pa.challenge_pending &&
+        b.put([&](writer& w) { write_path_frame(w, frame_type::path_challenge, pa.challenge); })) {
+      pa.challenge_pending = false;
+      ++pa.challenges_sent;
+      b.eliciting = true;
+    }
+  }
+  if (probe || !b.cwnd_ok)
+    return;
+  if (l == level::application) {
+    using detail::frame_kind;
+    if (handshake_done_pending_ && !b.full() && b.put([](writer& w) {
+          w.u8(static_cast<std::uint8_t>(frame_type::handshake_done));
+        })) {
+      b.note(frame_kind::handshake_done);
+      handshake_done_pending_ = false;
+    }
+    if (max_data_pending_ && !b.full() &&
+        b.put([&](writer& w) { write_max_data(w, rx_max_data_); })) {
+      b.note(frame_kind::max_data);
+      max_data_pending_ = false;
+    }
+    if (data_blocked_pending_ && !b.full() &&
+        b.put([&](writer& w) { write_data_blocked(w, data_blocked_at_); })) {
+      b.note(frame_kind::data_blocked, 0, data_blocked_at_);
+      data_blocked_pending_ = false;
+    }
+    if (max_streams_bidi_pending_ && !b.full() &&
+        b.put([&](writer& w) { write_max_streams(w, stream_kind::bidi, local_max_bidi_); })) {
+      b.note(frame_kind::max_streams_bidi);
+      max_streams_bidi_pending_ = false;
+    }
+    if (max_streams_uni_pending_ && !b.full() &&
+        b.put([&](writer& w) { write_max_streams(w, stream_kind::uni, local_max_uni_); })) {
+      b.note(frame_kind::max_streams_uni);
+      max_streams_uni_pending_ = false;
+    }
+    if (streams_blocked_bidi_pending_ && !b.full() &&
+        b.put([&](writer& w) { write_streams_blocked(w, stream_kind::bidi, peer_max_bidi_); })) {
+      b.note(frame_kind::streams_blocked_bidi);
+      streams_blocked_bidi_pending_ = false;
+    }
+    if (streams_blocked_uni_pending_ && !b.full() &&
+        b.put([&](writer& w) { write_streams_blocked(w, stream_kind::uni, peer_max_uni_); })) {
+      b.note(frame_kind::streams_blocked_uni);
+      streams_blocked_uni_pending_ = false;
+    }
+    for (auto& c : local_cids_) {
+      if (!c.live || !c.announce || b.full())
+        continue;
+      if (b.put([&](writer& w) { write_new_connection_id(w, c.seq, 0, c.cid.bytes(), c.token); })) {
+        b.note(frame_kind::new_connection_id, c.seq);
+        c.announce = false;
+      }
+    }
+    while (retire_count_ > 0 && !b.full() &&
+           b.put([&](writer& w) { write_retire_connection_id(w, retires_[0]); })) {
+      b.note(frame_kind::retire_connection_id, retires_[0]);
+      for (std::size_t i = 1; i < retire_count_; ++i)
+        retires_[i - 1] = retires_[i];
+      --retire_count_;
+    }
+  }
+  (void)add_crypto(b, l);
+  if (l == level::application)
+    add_stream_frames(b);
+  if (s.probe && !b.eliciting &&
+      b.put([](writer& w) { w.u8(static_cast<std::uint8_t>(frame_type::ping)); }))
+    b.eliciting = true;
+}
+
+// ---------------------------------------------------------------------------------------
+// Sent-packet records
+
+void connection::compact(space& s) noexcept {
+  const std::size_t size = s.ring.size();
+  while (s.count > 0 && !s.ring[s.head].live) {
+    s.head = (s.head + 1) % size;
+    --s.count;
+  }
+  if (s.count < size)
+    return;
+  // Full with holes: close them up, keeping the order.
+  std::size_t out = 0;
+  for (std::size_t i = 0; i < s.count; ++i) {
+    auto& r = s.ring[(s.head + i) % size];
+    if (!r.live)
+      continue;
+    if (i != out)
+      s.ring[(s.head + out) % size] = r;
+    ++out;
+  }
+  for (std::size_t i = out; i < s.count; ++i)
+    s.ring[(s.head + i) % size].live = false;
+  s.count = out;
+}
+
+detail::sent_packet* connection::slot_for_record(level l, instant) noexcept {
+  auto& s = spaces_[lvl(l)];
+  const std::size_t size = s.ring.size();
+  if (s.count == size)
+    compact(s);
+  if (s.count == size) {
+    // Every record is live: the oldest is sent again now (decision 0059), so the ring
+    // never blocks a probe or new data.
+    auto& old = s.ring[s.head];
+    ++stats_.evicted_records;
+    requeue(l, old);
+    if (old.in_flight)
+      cc_.on_discarded(old.size);
+    if (old.ack_eliciting && s.ack_eliciting_in_flight)
+      --s.ack_eliciting_in_flight;
+    old.live = false;
+    compact(s);
+  }
+  auto* slot = &s.ring[(s.head + s.count) % size];
+  ++s.count;
+  return slot;
+}
+
+void connection::record(level l, const detail::sent_packet& rec, instant now) noexcept {
+  auto& s = spaces_[lvl(l)];
+  auto* slot = slot_for_record(l, now);
+  *slot = rec;
+  slot->live = true;
+  if (rec.in_flight)
+    cc_.on_sent(rec.size);
+  if (rec.ack_eliciting) {
+    ++s.ack_eliciting_in_flight;
+    s.last_ack_eliciting = now;
+  }
+}
+
+void connection::requeue(level l, const detail::sent_packet& p) noexcept {
+  using detail::frame_kind;
+  auto& sp = spaces_[lvl(l)];
+  for (std::size_t i = 0; i < p.nframes; ++i) {
+    const auto& f = p.frames[i];
+    switch (f.kind) {
+    case frame_kind::crypto:
+      sp.ctx.on_lost(f.offset, f.offset + f.len);
+      break;
+    case frame_kind::stream:
+      if (auto* s = find_stream(f.id); s && s->tx_state != detail::send_state::reset_sent &&
+                                       s->tx_state != detail::send_state::reset_recvd) {
+        if (f.len)
+          s->tx.on_lost(f.offset, f.offset + f.len);
+        if (f.fin && !s->fin_acked)
+          s->fin_pending = true;
+      }
+      break;
+    case frame_kind::reset_stream:
+      if (auto* s = find_stream(f.id); s && s->tx_state == detail::send_state::reset_sent)
+        s->reset_pending = true;
+      break;
+    case frame_kind::stop_sending:
+      if (auto* s = find_stream(f.id); s && (s->rx_state == detail::recv_state::recv ||
+                                             s->rx_state == detail::recv_state::size_known))
+        s->stop_pending = true;
+      break;
+    case frame_kind::max_stream_data:
+      if (auto* s = find_stream(f.id); s && s->rx_state == detail::recv_state::recv)
+        s->max_data_pending = true;
+      break;
+    case frame_kind::stream_data_blocked:
+      if (auto* s = find_stream(f.id); s && s->tx.next >= s->tx_limit && f.offset == s->tx_limit)
+        s->blocked_pending = true;
+      break;
+    case frame_kind::max_data:
+      max_data_pending_ = true;
+      break;
+    case frame_kind::data_blocked:
+      data_blocked_pending_ = tx_data_ >= tx_max_data_ && f.offset == tx_max_data_;
+      break;
+    case frame_kind::max_streams_bidi:
+      max_streams_bidi_pending_ = true;
+      break;
+    case frame_kind::max_streams_uni:
+      max_streams_uni_pending_ = true;
+      break;
+    case frame_kind::streams_blocked_bidi:
+      streams_blocked_bidi_pending_ = next_local_bidi_ >= peer_max_bidi_;
+      break;
+    case frame_kind::streams_blocked_uni:
+      streams_blocked_uni_pending_ = next_local_uni_ >= peer_max_uni_;
+      break;
+    case frame_kind::new_connection_id:
+      for (auto& c : local_cids_)
+        if (c.live && c.seq == f.id)
+          c.announce = true;
+      break;
+    case frame_kind::retire_connection_id:
+      if (retire_count_ < retires_.size())
+        retires_[retire_count_++] = f.id;
+      else
+        fail(transport_error::connection_id_limit_error);
+      break;
+    case frame_kind::handshake_done:
+      handshake_done_pending_ = true;
+      break;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------
+// Acknowledgements and loss
+
+void connection::on_packet_acked(level l, detail::sent_packet& p) noexcept {
+  using detail::frame_kind;
+  auto& sp = spaces_[lvl(l)];
+  for (std::size_t i = 0; i < p.nframes; ++i) {
+    const auto& f = p.frames[i];
+    if (f.kind == frame_kind::crypto) {
+      if (!sp.ctx.on_ack(f.offset, f.offset + f.len))
+        ++stats_.range_overflows;
+      continue;
+    }
+    auto* s = find_stream(f.id);
+    if (!s)
+      continue;
+    if (f.kind == frame_kind::stream) {
+      if (f.len && !s->tx.on_ack(f.offset, f.offset + f.len))
+        ++stats_.range_overflows;
+      if (f.fin)
+        s->fin_acked = true;
+      if (s->was_blocked && s->tx.room() > 0)
+        s->ev_writable = true;
+      if (s->fin && s->fin_acked && s->tx.base >= s->fin_at &&
+          (s->tx_state == detail::send_state::send ||
+           s->tx_state == detail::send_state::data_sent)) {
+        s->tx_state = detail::send_state::data_recvd;
+        maybe_free(*s);
+      }
+    } else if (f.kind == frame_kind::reset_stream) {
+      s->tx_state = detail::send_state::reset_recvd;
+      maybe_free(*s);
+    } else if (f.kind == frame_kind::stop_sending) {
+      maybe_free(*s);
+    }
+  }
+  if (p.ack_largest != none) {
+    // 13.2.4: the peer has our ACK up to there; stop repeating it.
+    sp.received.remove_below(p.ack_largest + 1);
+    if (p.ack_largest + 1 > sp.floor)
+      sp.floor = p.ack_largest + 1;
+  }
+  if (p.in_flight)
+    cc_.on_acked(p.size, p.time, acked_app_limited_);
+  if (p.ack_eliciting && sp.ack_eliciting_in_flight)
+    --sp.ack_eliciting_in_flight;
+  p.live = false;
+}
+
+void connection::on_packet_lost(level l, detail::sent_packet& p) noexcept {
+  auto& sp = spaces_[lvl(l)];
+  ++stats_.lost_packets;
+  if (p.in_flight)
+    cc_.on_lost(p.size);
+  if (p.ack_eliciting && sp.ack_eliciting_in_flight)
+    --sp.ack_eliciting_in_flight;
+  p.live = false;
+  requeue(l, p);
+}
+
+bool connection::on_ack(level l, const frame& f, instant now) noexcept {
+  auto& s = spaces_[lvl(l)];
+  const std::uint64_t largest = f.acks.largest();
+  if (s.largest_sent == none || largest > s.largest_sent) {
+    // 13.1: an acknowledgement of a packet we never sent.
+    fail(transport_error::protocol_violation, static_cast<std::uint64_t>(f.type));
+    return false;
+  }
+  if (s.largest_acked == none || largest > s.largest_acked)
+    s.largest_acked = largest;
+  acked_app_limited_ = !cwnd_limited_ && cc_.in_flight() < cc_.window() / 2;
+  const std::size_t size = s.ring.size();
+  std::size_t i = s.count;
+  bool newest_found = false, eliciting = false, current_phase = false;
+  std::uint64_t newest_pn = 0;
+  instant newest_time{};
+  f.acks.for_each([&](std::uint64_t lo, std::uint64_t hi) {
+    while (i > 0) {
+      auto& rec = s.ring[(s.head + i - 1) % size];
+      if (rec.pn > hi) {
+        --i;
+        continue;
+      }
+      if (rec.pn < lo)
+        break;
+      if (rec.live) {
+        if (!newest_found) {
+          newest_found = true;
+          newest_pn = rec.pn;
+          newest_time = rec.time;
+        }
+        eliciting |= rec.ack_eliciting;
+        current_phase |= rec.pn >= phase_start_pn_;
+        on_packet_acked(l, rec);
+      }
+      --i;
+    }
+    return i > 0;
+  });
+  if (newest_found && newest_pn == largest && eliciting) {
+    duration delay = duration::zero();
+    if (l == level::application) {
+      const std::uint64_t exp = peer_tp_applied_ ? peer_tp_.ack_delay_exponent : 3;
+      const std::uint64_t us =
+          f.ack_delay > (std::uint64_t{1} << 40) ? std::uint64_t{1} << 40 : f.ack_delay;
+      delay = time::microseconds(static_cast<std::int64_t>(
+          us << exp > (std::uint64_t{1} << 50) ? std::uint64_t{1} << 50 : us << exp));
+    }
+    const duration max_delay = time::milliseconds(
+        static_cast<std::int64_t>(peer_tp_applied_ ? peer_tp_.max_ack_delay_ms : 25));
+    rtt_.update(now - newest_time, delay, max_delay, confirmed_, now);
+  }
+  if (l == level::application && current_phase)
+    update_unacked_ = false;
+  if (l == level::handshake && role_ == role::client)
+    handshake_ack_received_ = true;
+  detect_lost(l, now);
+  if (peer_completed_address_validation())
+    pto_count_ = 0;
+  cwnd_limited_ = false;
+  compact(s);
+  set_loss_timer(now);
+  return true;
+}
+
+void connection::detect_lost(level l, instant now) noexcept {
+  auto& s = spaces_[lvl(l)];
+  s.loss_time = instant::max();
+  if (s.largest_acked == none)
+    return;
+  const duration delay = rtt_.loss_delay();
+  const instant lost_before = now - delay;
+  const std::size_t size = s.ring.size();
+  bool any_lost = false;
+  instant last_lost{};
+  // Persistent congestion (RFC 9002 7.6): consecutive lost ack-eliciting packets, sent
+  // after the first RTT sample, spanning more than the period.
+  const duration max_delay = time::milliseconds(
+      static_cast<std::int64_t>(peer_tp_applied_ ? peer_tp_.max_ack_delay_ms : 0));
+  const duration pc = (rtt_.smoothed() + std::max(rtt_.variance() * 4, granularity) + max_delay) *
+                      persistent_congestion_threshold;
+  bool persistent = false, run = false;
+  std::uint64_t run_pn = 0;
+  instant run_start{};
+  for (std::size_t i = 0; i < s.count; ++i) {
+    auto& rec = s.ring[(s.head + i) % size];
+    if (!rec.live)
+      continue;
+    if (rec.pn > s.largest_acked)
+      break;
+    if (rec.time <= lost_before || s.largest_acked >= rec.pn + packet_threshold) {
+      if (rec.in_flight) {
+        any_lost = true;
+        last_lost = std::max(last_lost, rec.time);
+      }
+      if (rec.ack_eliciting && rtt_.has_sample() && rec.time > rtt_.first_sample()) {
+        if (run && rec.pn == run_pn + 1) {
+          if (rec.time - run_start > pc)
+            persistent = true;
+        } else {
+          run = true;
+          run_start = rec.time;
+        }
+        run_pn = rec.pn;
+      } else {
+        run = false;
+      }
+      on_packet_lost(l, rec);
+    } else {
+      run = false;
+      s.loss_time = std::min(s.loss_time, rec.time + delay);
+    }
+  }
+  if (any_lost)
+    cc_.on_congestion_event(last_lost, now);
+  if (persistent)
+    cc_.on_persistent_congestion();
+  compact(s);
+}
+
+bool connection::peer_completed_address_validation() const noexcept {
+  return role_ == role::server || handshake_ack_received_ || confirmed_;
+}
+
+duration connection::pto() const noexcept {
+  const duration max_delay = time::milliseconds(
+      static_cast<std::int64_t>(peer_tp_applied_ ? peer_tp_.max_ack_delay_ms : 0));
+  return rtt_.pto_base() + max_delay;
+}
+
+void connection::set_loss_timer(instant now) noexcept {
+  instant t = instant::max();
+  for (const auto& s : spaces_)
+    if (!s.discarded && s.loss_time < t)
+      t = s.loss_time;
+  if (t != instant::max()) {
+    loss_timer_ = t;
+    return;
+  }
+  if (role_ == role::server && amp_budget(active_) < 64) {
+    loss_timer_ = instant::max(); // nothing could be sent (RFC 9002 6.2.2.1)
+    return;
+  }
+  std::uint64_t in_flight = 0;
+  for (const auto& s : spaces_)
+    in_flight += s.discarded ? 0 : s.ack_eliciting_in_flight;
+  if (in_flight == 0 && peer_completed_address_validation()) {
+    loss_timer_ = instant::max();
+    return;
+  }
+  const std::int64_t backoff = std::int64_t{1} << std::min<std::uint32_t>(pto_count_, 30);
+  duration d = rtt_.pto_base() * backoff;
+  if (in_flight == 0) {
+    loss_timer_ = now + d; // the client's anti-deadlock probe (6.2.2.1)
+    return;
+  }
+  for (std::size_t i = 0; i < level_count; ++i) {
+    const auto& s = spaces_[i];
+    if (s.discarded || s.ack_eliciting_in_flight == 0)
+      continue;
+    if (i == lvl(level::application)) {
+      if (!confirmed_)
+        break;
+      const duration md = time::milliseconds(
+          static_cast<std::int64_t>(peer_tp_applied_ ? peer_tp_.max_ack_delay_ms : 0));
+      d += md * backoff;
+    }
+    t = std::min(t, s.last_ack_eliciting + d);
+  }
+  loss_timer_ = t;
+}
+
+void connection::on_loss_timer(instant now) noexcept {
+  std::size_t best = level_count;
+  instant t = instant::max();
+  for (std::size_t i = 0; i < level_count; ++i)
+    if (!spaces_[i].discarded && spaces_[i].loss_time < t) {
+      t = spaces_[i].loss_time;
+      best = i;
+    }
+  if (best != level_count) {
+    detect_lost(static_cast<level>(best), now);
+    set_loss_timer(now);
+    return;
+  }
+  std::uint64_t in_flight = 0;
+  for (const auto& s : spaces_)
+    in_flight += s.discarded ? 0 : s.ack_eliciting_in_flight;
+  if (in_flight == 0) {
+    // Anti-deadlock: a Handshake packet proves the address, a padded Initial earns credit.
+    auto& h = spaces_[lvl(level::handshake)];
+    (h.write.valid() && !h.discarded ? h : spaces_[0]).probe = true;
+  } else {
+    // The space whose PTO came first: send its oldest data again, or a PING.
+    std::size_t ps = level_count;
+    instant pt = instant::max();
+    for (std::size_t i = 0; i < level_count; ++i) {
+      const auto& s = spaces_[i];
+      if (s.discarded || s.ack_eliciting_in_flight == 0)
+        continue;
+      if (i == lvl(level::application) && !confirmed_)
+        break;
+      if (s.last_ack_eliciting < pt) {
+        pt = s.last_ack_eliciting;
+        ps = i;
+      }
+    }
+    if (ps == level_count)
+      ps = spaces_[0].ack_eliciting_in_flight && !spaces_[0].discarded ? 0 : 1;
+    auto& s = spaces_[ps];
+    for (std::size_t i = 0; i < s.count; ++i) {
+      const auto& rec = s.ring[(s.head + i) % s.ring.size()];
+      if (rec.live && rec.ack_eliciting) {
+        requeue(static_cast<level>(ps), rec);
+        break;
+      }
+    }
+    s.probe = true;
+  }
+  ++pto_count_;
+  ++stats_.pto_count;
+  set_loss_timer(now);
+}
+
+void connection::discard(level l) noexcept {
+  auto& s = spaces_[lvl(l)];
+  if (s.discarded)
+    return;
+  s.discarded = true;
+  for (std::size_t i = 0; i < s.count; ++i) {
+    auto& rec = s.ring[(s.head + i) % s.ring.size()];
+    if (rec.live && rec.in_flight)
+      cc_.on_discarded(rec.size);
+    rec.live = false;
+  }
+  s.head = s.count = 0;
+  s.ack_eliciting_in_flight = 0;
+  s.loss_time = instant::max();
+  s.ack_pending = false;
+  s.ack_deadline = instant::max();
+  s.probe = false;
+  s.read.clear();
+  s.write.clear();
+  pto_count_ = 0;
+  set_loss_timer(now_);
+}
+
+bool connection::update_keys() noexcept {
+  auto& s = spaces_[lvl(level::application)];
+  if (!confirmed_ || update_unacked_ || write_phase_ != read_phase_ || !s.write.valid())
+    return false;
+  packet_key nw;
+  if (!s.write.next(nw))
+    return false;
+  s.write = std::move(nw);
+  write_phase_ = !write_phase_;
+  phase_start_pn_ = s.next_pn;
+  packets_in_phase_ = 0;
+  update_unacked_ = true;
+  ++stats_.key_updates;
+  return true;
+}
+
+} // namespace vtr::quic

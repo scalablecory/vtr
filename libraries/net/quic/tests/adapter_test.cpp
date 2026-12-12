@@ -1,0 +1,226 @@
+// The datagram driver over the simulator's datagram sockets and the executor's timers: a
+// client and a server endpoint handshake and transfer over a link with latency, jitter
+// (reordering), loss and duplication from fixed seeds; and the driver's failure handling
+// (no buffers) does not spin.
+#include <vector>
+#include <vtr/coro/detached.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/quic/adapter.hpp>
+#include <vtr/sim/devices.hpp>
+#include <vtr/sim/world.hpp>
+#include <vtr/testing/testing.hpp>
+
+#include "fake_tls.hpp"
+
+using namespace vtr;
+using namespace vtr::quic;
+using namespace quic_test;
+
+namespace {
+
+using storage = connection_storage<16, 8192, 4096, 64>;
+using driver_t = driver<sim::datagram_socket, exec::executor>;
+
+struct fixture {
+  explicit fixture(sim::datagram_config dc, std::uint64_t seed)
+      : w(seed), b(w), net(b, dc), vc(w), ex(time::clock_ref(vc)), ent(seed) {
+    for (std::size_t i = 0; i < key.size(); ++i)
+      key[i] = static_cast<std::byte>(i + seed);
+  }
+  sim::world w;
+  sim::io_backend b;
+  sim::datagram_network net;
+  sim::virtual_clock vc;
+  exec::fixed_executor<16> ex;
+  fixed_buffer_pool<2048, 16> pool;
+  random::seeded_source ent;
+  std::array<std::byte, 32> key{};
+  io::cancel_source stop;
+  const io::ipv4_endpoint server_ep{io::ipv4_address::from_octets(10, 0, 0, 1), 443};
+  const io::ipv4_endpoint client_ep{io::ipv4_address::from_octets(10, 0, 0, 2), 50000};
+
+  ~fixture() {
+    stop.request_cancel();
+    (void)run_until([this] { return ex.stats().live_tasks == 0; }, time::seconds(60));
+  }
+  template <class Done>
+  bool run_until(Done&& done, time::duration limit) {
+    const auto end = w.now() + limit;
+    while (!done()) {
+      bool progress = ex.fire_timers() > 0;
+      progress |= ex.run_ready(64) > 0;
+      progress |= w.poll();
+      if (progress)
+        continue;
+      const auto d = std::min(ex.next_timer(), w.next_event());
+      if (d == time::instant::max() || d > end)
+        return false;
+      w.wait(d);
+    }
+    return true;
+  }
+};
+
+// The application: the client sends `up` on one stream and reads the echo of its length.
+struct client_app {
+  std::vector<std::byte> up;
+  std::size_t sent = 0;
+  stream_id id = 0;
+  bool opened = false, fin = false;
+  std::vector<std::byte> got;
+  void operator()(connection& c) {
+    event e;
+    while (c.poll_event(e)) {
+    }
+    if (!c.handshake_confirmed())
+      return;
+    if (!opened) {
+      auto r = c.open_stream(stream_kind::bidi);
+      if (!r)
+        return;
+      id = *r;
+      opened = true;
+    }
+    while (sent < up.size()) {
+      const std::size_t n = std::min<std::size_t>(4096, up.size() - sent);
+      auto r = c.write(id, std::span(up.data() + sent, n),
+                       sent + n == up.size() ? io::write_option::flush_and_shutdown_write
+                                             : io::write_option::none);
+      if (!r || *r == 0)
+        break;
+      sent += *r;
+    }
+    std::array<std::byte, 2048> b{};
+    for (;;) {
+      bool f = false;
+      auto r = c.read(id, b, f);
+      if (!r || (*r == 0 && !f))
+        break;
+      got.insert(got.end(), b.begin(), b.begin() + static_cast<std::ptrdiff_t>(*r));
+      if (f) {
+        fin = true;
+        c.close(0);
+        break;
+      }
+    }
+  }
+};
+
+// The server: reads each stream to its end, then answers with the bytes reversed.
+struct server_app {
+  std::vector<std::byte> got;
+  bool answered = false;
+  std::vector<std::byte> answer;
+  std::size_t sent = 0;
+  void operator()(connection& c) {
+    event e;
+    while (c.poll_event(e)) {
+    }
+    std::array<std::byte, 2048> b{};
+    for (;;) {
+      bool f = false;
+      auto r = c.read(0, b, f);
+      if (!r || (*r == 0 && !f))
+        break;
+      got.insert(got.end(), b.begin(), b.begin() + static_cast<std::ptrdiff_t>(*r));
+      if (f) {
+        answered = true;
+        answer.assign(got.rbegin(), got.rend());
+        break;
+      }
+    }
+    while (answered && sent < answer.size()) {
+      const std::size_t n = std::min<std::size_t>(4096, answer.size() - sent);
+      auto r = c.write(0, std::span(answer.data() + sent, n),
+                       sent + n == answer.size() ? io::write_option::flush_and_shutdown_write
+                                                 : io::write_option::none);
+      if (!r || *r == 0)
+        break;
+      sent += *r;
+    }
+  }
+};
+
+struct server_side {
+  storage st;
+  connection conn{st.memory()};
+  fake_tls tls{{.side = role::server, .seed = 9}};
+  connection* slots[1] = {&conn};
+};
+
+task<void> serve(fixture& f, sim::datagram_socket& s, endpoint& ep, server_app& app,
+                 driver_stats& st) {
+  driver_t d(s, f.ex, f.pool, st);
+  co_await d.serve(ep, app, f.stop.token());
+}
+
+task<void> run_client(fixture& f, sim::datagram_socket& s, connection& c, fake_tls& tls,
+                      const config& cfg, client_app& app, driver_stats& st, bool& done) {
+  driver_t d(s, f.ex, f.pool, st);
+  if (c.connect(cfg, tls, to_path(f.server_ep), f.ex.now()))
+    co_await d.run(c, app, f.stop.token());
+  done = true;
+}
+
+bool round_trip(sim::datagram_config dc, std::uint64_t seed, std::size_t bytes) {
+  fixture f(dc, seed);
+  auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
+  auto cs = sim::datagram_socket::bind(f.net, f.client_ep);
+  REQUIRE(ss.has_value());
+  REQUIRE(cs.has_value());
+  const config cfg{.entropy = random::entropy_ref(f.ent), .static_key = f.key};
+  auto srv = std::make_unique<server_side>();
+  endpoint ep(endpoint_config{.connection = cfg,
+                              .tls = {&srv->tls, +[](void* p, std::size_t) noexcept -> tls_session* {
+                                        return static_cast<fake_tls*>(p);
+                                      }}},
+              srv->slots);
+  server_app sapp;
+  driver_stats sst, cst;
+  f.ex.spawn(serve(f, *ss, ep, sapp, sst));
+  auto cst_mem = std::make_unique<storage>();
+  connection client(cst_mem->memory());
+  fake_tls ctls({.seed = 3});
+  client_app capp;
+  capp.up.resize(bytes);
+  for (std::size_t i = 0; i < bytes; ++i)
+    capp.up[i] = static_cast<std::byte>(i * 7 + seed);
+  bool done = false;
+  f.ex.spawn(run_client(f, *cs, client, ctls, cfg, capp, cst, done));
+  const bool ok = f.run_until([&] { return done; }, time::seconds(600));
+  CHECK(ok);
+  CHECK(capp.fin);
+  CHECK(sapp.got == capp.up);
+  std::vector<std::byte> expect(capp.up.rbegin(), capp.up.rend());
+  CHECK(capp.got == expect);
+  CHECK(cst.datagrams_out > 0);
+  CHECK(sst.datagrams_in > 0);
+  return ok && capp.got == expect;
+}
+
+} // namespace
+
+TEST_CASE("quic adapter: handshake and a 20 KB exchange over the simulator, clean link") {
+  CHECK(round_trip({.latency = time::milliseconds(5)}, 1, 20'000));
+}
+
+TEST_CASE("quic adapter: the same with jitter, loss and duplication, fixed seeds") {
+  // Virtual time; load on the shared machine was ~36 when the timeout was set.
+  for (std::uint64_t seed = 1; seed <= 4; ++seed)
+    CHECK(round_trip({.latency = time::milliseconds(10),
+                      .jitter = time::milliseconds(8),
+                      .loss = 0.08,
+                      .duplicate = 0.05},
+                     seed, 30'000));
+}
+
+TEST_CASE("quic adapter: path addresses convert both ways") {
+  const io::ipv4_endpoint e4{io::ipv4_address::from_octets(192, 0, 2, 7), 4433};
+  CHECK(from_path<io::ipv4_endpoint>(to_path(e4)) == e4);
+  io::ipv6_address a;
+  a.bytes[0] = 0x20;
+  a.bytes[15] = 9;
+  const io::ipv6_endpoint e6{a, 443};
+  CHECK(from_path<io::ipv6_endpoint>(to_path(e6)) == e6);
+  CHECK(!(to_path(e4) == to_path(io::ipv4_endpoint{io::ipv4_address::from_octets(192, 0, 2, 7), 4434})));
+}

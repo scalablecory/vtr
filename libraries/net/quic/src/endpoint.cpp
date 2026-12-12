@@ -1,0 +1,205 @@
+// The server endpoint: routing, Version Negotiation, Retry and stateless resets.
+#include <algorithm>
+#include <vtr/crypto/bytes.hpp>
+#include <vtr/crypto/hmac.hpp>
+#include <vtr/crypto/sha2.hpp>
+#include <vtr/quic/endpoint.hpp>
+
+namespace vtr::quic {
+
+namespace {
+
+constexpr std::size_t mac_size = 16;
+
+void address_bytes(crypto::hmac<crypto::sha256>& m, const path_address& a) noexcept {
+  const std::byte meta[3] = {static_cast<std::byte>(a.host_len), static_cast<std::byte>(a.port >> 8),
+                             static_cast<std::byte>(a.port)};
+  m.update(meta);
+  m.update(std::span(a.host.data(), a.host_len));
+}
+
+} // namespace
+
+endpoint::endpoint(const endpoint_config& cfg, std::span<connection* const> slots) noexcept
+    : cfg_(cfg), slots_(slots) {}
+
+std::size_t endpoint::make_token(const path_address& client, std::span<const std::byte> odcid,
+                                 std::span<const std::byte> scid, instant now,
+                                 std::span<std::byte> out) const noexcept {
+  // time (8) | odcid length (1) | odcid | HMAC(key, "retry" | time | address | odcid | scid)
+  const std::size_t n = 8 + 1 + odcid.size() + mac_size;
+  if (odcid.size() > max_cid_length || out.size() < n)
+    return 0;
+  const auto t = static_cast<std::uint64_t>(now.ns);
+  for (std::size_t i = 0; i < 8; ++i)
+    out[i] = static_cast<std::byte>(t >> (56 - 8 * i));
+  out[8] = static_cast<std::byte>(odcid.size());
+  std::copy(odcid.begin(), odcid.end(), out.begin() + 9);
+  crypto::hmac<crypto::sha256> m(cfg_.connection.static_key);
+  constexpr char label[] = "vtr quic retry";
+  m.update(std::span(reinterpret_cast<const std::byte*>(label), sizeof label - 1));
+  m.update(out.first(9 + odcid.size()));
+  address_bytes(m, client);
+  m.update(scid);
+  const auto d = m.finish();
+  std::copy_n(d.begin(), mac_size, out.begin() + static_cast<std::ptrdiff_t>(9 + odcid.size()));
+  return n;
+}
+
+bool endpoint::check_token(std::span<const std::byte> token, const path_address& client,
+                           std::span<const std::byte> scid, instant now,
+                           connection_id& odcid) const noexcept {
+  if (token.size() < 9 + mac_size)
+    return false;
+  const std::size_t olen = static_cast<std::uint8_t>(token[8]);
+  if (olen > max_cid_length || token.size() != 9 + olen + mac_size)
+    return false;
+  std::array<std::byte, 9 + max_cid_length + mac_size> expect{};
+  if (make_token(client, token.subspan(9, olen), scid,
+                 instant{static_cast<std::int64_t>(crypto::load_be64(token.data()))},
+                 expect) != token.size())
+    return false;
+  if (!crypto::equal(std::span(expect.data(), token.size()), token))
+    return false;
+  const instant issued{static_cast<std::int64_t>(crypto::load_be64(token.data()))};
+  if (issued > now || now - issued > cfg_.token_lifetime)
+    return false;
+  odcid = connection_id(token.subspan(9, olen));
+  return true;
+}
+
+std::size_t endpoint::stateless_reset(std::span<const std::byte> d,
+                                      std::span<const std::byte> dcid, instant now,
+                                      std::span<std::byte> reply) noexcept {
+  // 10.3.3: smaller than what caused it, and at least 21 bytes; rate limited.
+  if (d.size() <= min_stateless_reset || reply.size() < min_stateless_reset) {
+    ++stats_.resets_limited;
+    return 0;
+  }
+  if (now - window_start_ >= cfg_.reset_window || now < window_start_) {
+    window_start_ = now;
+    window_resets_ = 0;
+  }
+  if (window_resets_ >= cfg_.resets_per_window) {
+    ++stats_.resets_limited;
+    return 0;
+  }
+  const std::size_t size = std::min({d.size() - 1, std::size_t{43}, reply.size()});
+  std::array<std::byte, 64> random{};
+  if (!cfg_.connection.entropy.fill(std::span(random.data(), size - reset_token_size)))
+    return 0;
+  std::array<std::byte, reset_token_size> token{};
+  stateless_reset_token(cfg_.connection.static_key, dcid, token);
+  const std::size_t n = write_stateless_reset(reply, size, token, random);
+  if (n) {
+    ++window_resets_;
+    ++stats_.stateless_resets;
+  }
+  return n;
+}
+
+endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& from,
+                                    instant now, std::span<std::byte> reply) noexcept {
+  outcome out;
+  ++stats_.datagrams;
+  header h;
+  const auto st = parse_header(d, cfg_.connection.local_cid_length, h);
+  if (st == header_status::malformed) {
+    ++stats_.dropped;
+    return out;
+  }
+  // Version Negotiation for a version we do not speak (6.1), only for datagrams a client's
+  // Initial could be (at least 1200 bytes), so it cannot be used to amplify.
+  if (h.type == packet_type::unknown_version) {
+    if (d.size() < min_initial_datagram || reply.size() < min_initial_datagram) {
+      ++stats_.dropped;
+      return out;
+    }
+    std::byte r = std::byte{0};
+    (void)cfg_.connection.entropy.fill(std::span(&r, 1));
+    // Version 1 and a reserved version (0x?a?a?a?a, 6.3) so clients do not ossify.
+    const std::uint32_t versions[] = {version_1, 0x1a2a3a4a};
+    out.reply = write_version_negotiation(reply, h.dcid, h.scid, versions,
+                                          static_cast<std::uint8_t>(r));
+    if (out.reply)
+      ++stats_.version_negotiations;
+    return out;
+  }
+  if (h.type == packet_type::version_negotiation) {
+    ++stats_.dropped;
+    return out;
+  }
+  for (auto* c : slots_) {
+    if (c->owns_cid(h.dcid)) {
+      c->receive(d, from, 0, now);
+      ++stats_.routed;
+      out.conn = c;
+      return out;
+    }
+  }
+  if (h.type == packet_type::one_rtt) {
+    out.reply = stateless_reset(d, h.dcid, now, reply);
+    return out;
+  }
+  if (h.type != packet_type::initial || st != header_status::ok) {
+    ++stats_.dropped;
+    return out;
+  }
+  if (d.size() < min_initial_datagram) {
+    ++stats_.short_initials; // 14.1
+    return out;
+  }
+  accept_info info;
+  info.dcid = h.dcid;
+  info.scid = h.scid;
+  info.odcid = h.dcid;
+  connection_id odcid;
+  if (cfg_.require_retry) {
+    if (h.token.empty()) {
+      if (reply.size() < min_initial_datagram)
+        return out;
+      connection_id scid;
+      scid.resize(cfg_.connection.local_cid_length);
+      std::array<std::byte, 9 + max_cid_length + mac_size> token{};
+      std::byte r = std::byte{0};
+      if (!cfg_.connection.entropy.fill(scid.data()) ||
+          !cfg_.connection.entropy.fill(std::span(&r, 1)))
+        return out;
+      const std::size_t tl = make_token(from, h.dcid, scid.bytes(), now, token);
+      out.reply = write_retry(reply, h.scid, scid.bytes(), h.dcid, std::span(token.data(), tl),
+                              static_cast<std::uint8_t>(r));
+      if (out.reply)
+        ++stats_.retries;
+      return out;
+    }
+    if (!check_token(h.token, from, h.dcid, now, odcid)) {
+      ++stats_.invalid_tokens; // 8.1.3: dropped
+      return out;
+    }
+    info.odcid = odcid.bytes();
+    info.retried = true;
+    info.address_validated = true;
+  }
+  for (std::size_t i = 0; i < slots_.size(); ++i) {
+    connection* c = slots_[i];
+    if (c->state() != conn_state::idle && c->state() != conn_state::closed)
+      continue;
+    if (c->state() == conn_state::closed)
+      c->reset();
+    tls_session* tls = cfg_.tls.make(cfg_.tls.ctx, i);
+    if (!tls || !c->accept(cfg_.connection, *tls, info, from, now)) {
+      c->reset();
+      ++stats_.refused;
+      return out;
+    }
+    c->receive(d, from, 0, now);
+    ++stats_.accepted;
+    out.conn = c;
+    out.accepted = true;
+    return out;
+  }
+  ++stats_.refused;
+  return out;
+}
+
+} // namespace vtr::quic

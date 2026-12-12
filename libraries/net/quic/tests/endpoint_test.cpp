@@ -1,0 +1,222 @@
+// The server endpoint: routing by connection ID, Version Negotiation, Retry tokens,
+// stateless resets (smaller than their trigger, rate limited), and refusals.
+#include <vtr/testing/testing.hpp>
+
+#include "decode.hpp"
+#include "harness.hpp"
+#include "util.hpp"
+
+using namespace quic_test;
+
+namespace {
+
+struct rig {
+  random::seeded_source ent{3};
+  std::array<std::byte, 32> key{};
+  config cfg{.entropy = random::entropy_ref(ent), .static_key = key};
+  std::unique_ptr<storage> st1 = std::make_unique<storage>(), st2 = std::make_unique<storage>();
+  connection c1{st1->memory()}, c2{st2->memory()};
+  fake_tls t1{{.side = role::server, .seed = 7}}, t2{{.side = role::server, .seed = 8}};
+  connection* slots[2] = {&c1, &c2};
+  bool refuse = false;
+  std::unique_ptr<endpoint> ep;
+  instant now{5'000'000'000};
+
+  explicit rig(bool retry = false, std::uint32_t resets = 16) {
+    endpoint_config ec{.connection = cfg, .tls = {this, &rig::make}};
+    ec.require_retry = retry;
+    ec.resets_per_window = resets;
+    ep = std::make_unique<endpoint>(ec, std::span<connection* const>(slots));
+  }
+  static tls_session* make(void* ctx, std::size_t i) noexcept {
+    auto* r = static_cast<rig*>(ctx);
+    if (r->refuse)
+      return nullptr;
+    return i == 0 ? static_cast<tls_session*>(&r->t1) : &r->t2;
+  }
+};
+
+// A client's first datagram.
+struct client_side {
+  random::seeded_source ent;
+  std::array<std::byte, 32> key{};
+  config cfg{.entropy = random::entropy_ref(ent), .static_key = key};
+  std::unique_ptr<storage> st = std::make_unique<storage>();
+  connection c{st->memory()};
+  fake_tls tls;
+  std::array<std::byte, 1500> out{};
+  explicit client_side(std::uint64_t seed) : ent(seed), tls({.seed = static_cast<std::uint8_t>(seed)}) {}
+  std::vector<std::byte> first(instant now) {
+    REQUIRE(c.connect(cfg, tls, addr(2, 443), now));
+    const auto d = c.send(out, now);
+    REQUIRE(d.size >= 1200);
+    return {out.begin(), out.begin() + static_cast<std::ptrdiff_t>(d.size)};
+  }
+};
+
+} // namespace
+
+TEST_CASE("quic endpoint: two clients get two connections; datagrams route by CID") {
+  rig r;
+  client_side a(11), b(12);
+  std::array<std::byte, 1500> reply{};
+  auto da = a.first(r.now);
+  auto db = b.first(r.now);
+  const auto ra = r.ep->receive(da, addr(1, 1000), r.now, reply);
+  const auto rb = r.ep->receive(db, addr(1, 1001), r.now, reply);
+  REQUIRE(ra.accepted);
+  REQUIRE(rb.accepted);
+  CHECK(ra.conn == &r.c1);
+  CHECK(rb.conn == &r.c2);
+  // A retransmission of a's Initial goes to a's connection, not a new one.
+  auto again = da;
+  const auto ra2 = r.ep->receive(again, addr(1, 1000), r.now, reply);
+  CHECK(ra2.conn == &r.c1);
+  CHECK(!ra2.accepted);
+  // A third client finds no free slot.
+  client_side c(13);
+  auto dc = c.first(r.now);
+  const auto rc = r.ep->receive(dc, addr(1, 1002), r.now, reply);
+  CHECK(rc.conn == nullptr);
+  CHECK_EQ(r.ep->statistics().refused, 1u);
+  CHECK_EQ(r.ep->statistics().accepted, 2u);
+  CHECK_EQ(r.ep->statistics().routed, 1u);
+}
+
+TEST_CASE("quic endpoint: an Initial in a datagram under 1200 bytes starts nothing") {
+  rig r;
+  // A well-formed Initial (a PING) in a 1199-byte datagram.
+  const auto dcid = hex("0102030405060708"), scid = hex("aabbccdd");
+  packet_key rd, wr;
+  initial_keys(dcid, role::client, rd, wr);
+  auto d = seal_packet(wr, packet_type::initial, dcid, scid, 0, hex("01"), 1199);
+  REQUIRE(d.size() == 1199);
+  std::array<std::byte, 1500> reply{};
+  const auto res = r.ep->receive(d, addr(1, 1), r.now, reply);
+  CHECK(res.conn == nullptr);
+  CHECK_EQ(r.ep->statistics().short_initials, 1u);
+  CHECK(r.c1.state() == conn_state::idle);
+}
+
+TEST_CASE("quic endpoint: the TLS factory refusing leaves the slot free") {
+  rig r;
+  r.refuse = true;
+  client_side a(22);
+  auto d = a.first(r.now);
+  std::array<std::byte, 1500> reply{};
+  CHECK(r.ep->receive(d, addr(1, 1), r.now, reply).conn == nullptr);
+  CHECK(r.c1.state() == conn_state::idle);
+  r.refuse = false;
+  CHECK(r.ep->receive(d, addr(1, 1), r.now, reply).accepted);
+}
+
+TEST_CASE("quic endpoint: Version Negotiation for an unknown version, only for 1200 bytes") {
+  rig r;
+  std::vector<std::byte> d(1200);
+  const auto head = hex("c0" "1a2a3a4a" "04" "01020304" "02" "0506");
+  std::copy(head.begin(), head.end(), d.begin());
+  std::array<std::byte, 1500> reply{};
+  const auto res = r.ep->receive(d, addr(1, 1), r.now, reply);
+  REQUIRE(res.reply > 0);
+  header h;
+  REQUIRE(parse_header(std::span(reply.data(), res.reply), 0, h) == header_status::ok);
+  CHECK(h.type == packet_type::version_negotiation);
+  CHECK(same(h.dcid, hex("0506")));
+  CHECK(same(h.scid, hex("01020304")));
+  // It lists version 1.
+  bool v1 = false;
+  for (std::size_t i = 0; i + 4 <= h.versions.size(); i += 4)
+    v1 |= h.versions[i] == std::byte{0} && h.versions[i + 3] == std::byte{1};
+  CHECK(v1);
+  // Not for a small datagram (no amplification), and never for a Version Negotiation.
+  CHECK_EQ(r.ep->receive(std::span(d.data(), 1199), addr(1, 1), r.now, reply).reply, 0u);
+  CHECK_EQ(r.ep->statistics().version_negotiations, 1u);
+  auto vn = std::vector<std::byte>(reply.begin(), reply.begin() + static_cast<std::ptrdiff_t>(res.reply));
+  vn.resize(1200);
+  CHECK_EQ(r.ep->receive(vn, addr(1, 1), r.now, reply).reply, 0u);
+}
+
+TEST_CASE("quic endpoint: stateless resets are smaller than their trigger and rate limited") {
+  rig r(false, 3);
+  std::array<std::byte, 1500> reply{};
+  // A short header packet for a connection we do not have.
+  std::vector<std::byte> d(60, std::byte{0x5a});
+  d[0] = std::byte{0x41};
+  const auto res = r.ep->receive(d, addr(1, 1), r.now, reply);
+  REQUIRE(res.reply > 0);
+  CHECK(res.reply < d.size());
+  CHECK(res.reply >= 21);
+  CHECK_EQ(static_cast<int>(reply[0]) & 0xc0, 0x40);
+  // The token is the one the connection would have given for that CID.
+  std::array<std::byte, 16> token{};
+  stateless_reset_token(r.key, std::span(d.data() + 1, 8), token);
+  CHECK(same(std::span(reply.data() + res.reply - 16, 16), token));
+  // A trigger of 21 bytes or less gets none (a reset must be smaller, and at least 21).
+  CHECK_EQ(r.ep->receive(std::span(d.data(), 21), addr(1, 1), r.now, reply).reply, 0u);
+  // At most 3 per window.
+  CHECK(r.ep->receive(d, addr(1, 1), r.now, reply).reply > 0);
+  CHECK(r.ep->receive(d, addr(1, 1), r.now, reply).reply > 0);
+  CHECK_EQ(r.ep->receive(d, addr(1, 1), r.now, reply).reply, 0u);
+  CHECK(r.ep->statistics().resets_limited >= 2);
+  // The next window allows more.
+  r.now = r.now + time::milliseconds(150);
+  CHECK(r.ep->receive(d, addr(1, 1), r.now, reply).reply > 0);
+  // A reset answering a reset shrinks until it stops (10.3.3).
+  std::vector<std::byte> loop(reply.begin(), reply.begin() + 40);
+  std::size_t size = loop.size(), rounds = 0;
+  rig r2(false, 1000);
+  while (size > 0 && rounds < 100) {
+    const auto x = r2.ep->receive(std::span(loop.data(), size), addr(1, 1), r2.now, reply);
+    CHECK(x.reply < size);
+    size = x.reply;
+    ++rounds;
+  }
+  CHECK_EQ(size, 0u);
+}
+
+TEST_CASE("quic endpoint: Retry tokens bind the address, the IDs and the time") {
+  rig r(true);
+  const auto odcid = hex("0102030405060708");
+  const auto scid = hex("a1a2a3a4a5a6a7a8");
+  std::array<std::byte, 64> tok{};
+  const std::size_t n = r.ep->make_token(addr(1, 1), odcid, scid, r.now, tok);
+  REQUIRE(n > 0);
+  const std::span<const std::byte> t(tok.data(), n);
+  connection_id got;
+  CHECK(r.ep->check_token(t, addr(1, 1), scid, r.now + time::seconds(1), got));
+  CHECK(got == std::span<const std::byte>(odcid));
+  CHECK(!r.ep->check_token(t, addr(1, 2), scid, r.now, got));             // another port
+  CHECK(!r.ep->check_token(t, addr(1, 1), odcid, r.now, got));            // another SCID
+  CHECK(!r.ep->check_token(t, addr(1, 1), scid, r.now + time::seconds(11), got)); // expired
+  CHECK(!r.ep->check_token(t, addr(1, 1), scid, r.now - time::seconds(1), got));  // future
+  auto bad = std::vector<std::byte>(t.begin(), t.end());
+  bad[3] ^= std::byte{1};
+  CHECK(!r.ep->check_token(bad, addr(1, 1), scid, r.now, got));
+  CHECK(!r.ep->check_token(t.first(n - 1), addr(1, 1), scid, r.now, got));
+}
+
+TEST_CASE("quic endpoint: a Retry first, then the token is required and checked") {
+  rig r(true);
+  client_side a(31);
+  auto d = a.first(r.now);
+  std::array<std::byte, 1500> reply{};
+  const auto res = r.ep->receive(d, addr(1, 1), r.now, reply);
+  REQUIRE(res.reply > 0);
+  CHECK(res.conn == nullptr);
+  header h;
+  REQUIRE(parse_header(std::span(reply.data(), res.reply), 0, h) == header_status::ok);
+  CHECK(h.type == packet_type::retry);
+  CHECK(verify_retry(std::span(reply.data(), res.reply), a.c.original_dcid()));
+  // The client takes it and sends its Initial again with the token.
+  a.c.receive(std::span(reply.data(), res.reply), addr(2, 443), 0, r.now);
+  const auto d2 = a.c.send(a.out, r.now);
+  REQUIRE(d2.size >= 1200);
+  // From another address the token fails and the datagram is dropped.
+  std::vector<std::byte> copy(a.out.begin(), a.out.begin() + static_cast<std::ptrdiff_t>(d2.size));
+  auto other = copy;
+  CHECK(r.ep->receive(other, addr(1, 9), r.now, reply).conn == nullptr);
+  CHECK_EQ(r.ep->statistics().invalid_tokens, 1u);
+  const auto ok = r.ep->receive(copy, addr(1, 1), r.now, reply);
+  CHECK(ok.accepted);
+  CHECK(r.c1.address_validated());
+}

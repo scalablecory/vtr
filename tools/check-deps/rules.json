@@ -8,8 +8,9 @@
     "tool": ["portable", "hosted", "driver", "machine", "platform", "tool"]
   },
   "forbidden_transitive": {
-    "http": ["executor", "uring", "tcp", "netstack", "tls", "http2"],
-    "http2": ["executor", "uring", "tcp", "netstack", "tls"],
+    "http": ["executor", "uring", "tcp", "netstack", "tls", "http2", "quic"],
+    "http2": ["executor", "uring", "tcp", "netstack", "tls", "quic"],
+    "quic": ["executor", "uring", "tcp", "udp", "netstack", "http", "http2"],
     "uring": ["executor"],
     "executor": ["uring"],
     "async-io": ["executor"],
@@ -18,6 +19,7 @@
   "forbidden_kinds_transitive": {
     "http": ["driver", "platform", "hosted"],
     "tls": ["driver", "platform", "hosted"],
-    "http2": ["driver", "platform", "hosted"]
+    "http2": ["driver", "platform", "hosted"],
+    "quic": ["driver", "platform", "hosted"]
   }
 }
