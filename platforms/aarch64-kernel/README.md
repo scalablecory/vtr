@@ -24,7 +24,10 @@ device tree's address in x0. One image runs on QEMU `raspi3b`, `raspi4b`, `virt`
   (raspi4b, virt, xlnx-zcu102) or a BCM2835 line's two (raspi3b); a level line is masked
   when it fires and `rearm_irq` unmasks it. The BCM2836 per-core controller (each
   core's timer and mailbox 0, the doorbell); the entropy source (FEAT_RNG, else the
-  BCM2835 RNG); power-off and reset.
+  BCM2835 RNG, else the firmware's `/chosen/rng-seed`: at least 32 bytes, folded into a
+  SipHash key, wiped from the tree, expanded in counter mode; decision 0066; our
+  `zcu102.dts` carries a placeholder `qemu_run.py` overwrites with fresh bytes at every
+  launch); power-off and reset.
 - `src/smp.cpp`: `cores()` and `start_cores` from `/cpus` (decision 0059): each core's
   `enable-method`, `spin-table` with its `cpu-release-addr` (the Pis) or `psci` (virt by
   HVC, xlnx-zcu102 by SMC). A started core entered at EL2 (PSCI starts cores at the
@@ -93,7 +96,11 @@ interrupt-driven byte stream in loopback, `demo/uart_demo.cpp`) and
 `qemu_run.py --input`, read through the receive interrupt),
 `kernel_uart_bulk_{raspi3b,raspi4b,virt}_qemu` (a 600-byte burst from the host fills the
 receive ring unread, then 2000 bytes go out by the transmit interrupt and the burst is
-read: P13B-1). With EL2 (`virtualization=on`): `kernel_smp_virt_el2_qemu` and
+read: P13B-1). The Cadence GEM on xlnx-zcu102: `kernel_gem_zcu102_qemu`
+(`demo/gem_demo.cpp`: the packet contract with the PHY in loopback, frames by interrupt
+on GIC SPI 57, 67 frames around rings of 32), the PHY's ID and `entropy: rng-seed` in
+`kernel_validate_zcu102_qemu`, and the M1 web app (`examples/web-app/kernel.cpp`,
+`m1_kernel_zcu102`). With EL2 (`virtualization=on`): `kernel_smp_virt_el2_qemu` and
 `kernel_smp_zcu102_el2_qemu` (PSCI starts the cores at EL2: P13B-2). QEMU's raspi4b
 wires no BCM2835 GPU line (the system timer) to its GIC, so `kernel_bcm_*` runs on
 raspi3b only. On the host: `aarch64_kernel_board_test` (`describe` on the four

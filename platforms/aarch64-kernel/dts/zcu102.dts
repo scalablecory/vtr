@@ -15,8 +15,12 @@
 		serial0 = "/axi/serial@ff000000";
 	};
 
+	// rng-seed: the board has no entropy source QEMU models; a bootloader would put a seed
+	// here. qemu_run.py overwrites this placeholder (64 bytes, starting "vtr:") with fresh
+	// random bytes in its copy of the blob at every launch (decision 0066).
 	chosen {
 		stdout-path = "serial0:115200n8";
+		rng-seed = "vtr:rng-seed placeholder, written at launch by qemu_run.py.....";
 	};
 
 	memory@0 {
@@ -90,6 +94,24 @@
 			interrupts = <0 21 4>;
 			clocks = <&uart_clk>, <&uart_clk>;
 			clock-names = "uart_clk", "pclk";
+		};
+
+		// GEM0, where QEMU attaches the first -nic: its PHY (an 88E1111-like model) at
+		// MDIO address 23 (QEMU's phy-addr), two interrupt lines (queue 0 and the wake-up
+		// one; QEMU raises queue 0's and queue 1's on SPI 57).
+		ethernet@ff0b0000 {
+			compatible = "cdns,zynqmp-gem", "cdns,gem";
+			reg = <0x0 0xff0b0000 0x0 0x1000>;
+			interrupts = <0 57 4>, <0 57 4>;
+			phy-handle = <&phy0>;
+			phy-mode = "rgmii-id";
+			mdio {
+				#address-cells = <1>;
+				#size-cells = <0>;
+				phy0: ethernet-phy@17 {
+					reg = <23>;
+				};
+			};
 		};
 
 		ethernet@ff0e0000 {

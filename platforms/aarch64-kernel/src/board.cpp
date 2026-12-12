@@ -3,11 +3,13 @@
 // reset through PSCI or the BCM2835 PM block, PCI configuration on virt.
 #include "board_detail.hpp"
 #include <new>
+#include <string_view>
 #include <vtr/bcm2835/aux_uart.hpp>
 #include <vtr/bcm2835/intc.hpp>
 #include <vtr/bcm2835/pm.hpp>
 #include <vtr/bcm2835/rng.hpp>
 #include <vtr/cadence/uart.hpp>
+#include <vtr/random/siphash.hpp>
 
 namespace vtr::platform::detail {
 namespace {
@@ -206,7 +208,55 @@ namespace {
 using bcm_source = random::hardware_source<bcm2835::rng_hw<detail::bus>>;
 detail::slot<aarch64::cpu_entropy> cpu_source;
 detail::slot<bcm_source> bcm_entropy;
-enum class source_kind : std::uint8_t { unknown, cpu, bcm, none } kind = source_kind::unknown;
+enum class source_kind : std::uint8_t {
+  unknown,
+  cpu,
+  bcm,
+  seed,
+  none
+} kind = source_kind::unknown;
+
+// The firmware's seed (decision 0066): /chosen/rng-seed, as U-Boot passes it and QEMU's
+// virt makes it, here written by the test harness into the trees QEMU does not make. At
+// least 32 bytes; the trees' placeholder (starting "vtr:") is no seed. Folded once into a
+// 128-bit key (SipHash-2-4 of the whole seed under two fixed keys) and wiped from the
+// tree, so nothing that reads the tree later (a kexec'd image, a dump) sees it; then
+// SipHash-2-4 in counter mode, as random::seeded_source. A seed is only as good as the
+// firmware that made it, and the stream is not reseeded: it keys the start-up secrets
+// (ISN secret, DHCP xids, protocol delays), not long-term keys.
+inline constexpr std::size_t min_seed_bytes = 32;
+struct tree_seed_source {
+  random::key k{0, 0};
+  std::uint64_t counter = 0;
+  bool fill(std::span<std::byte> out) noexcept {
+    for (std::size_t i = 0; i < out.size(); i += 8) {
+      const std::uint64_t w[1] = {counter++};
+      const std::uint64_t v = random::siphash24_words(k, w);
+      for (std::size_t j = 0; j < 8 && i + j < out.size(); ++j)
+        out[i + j] = static_cast<std::byte>(v >> (8 * j));
+    }
+    return true;
+  }
+};
+tree_seed_source seed_source;
+
+bool take_tree_seed() noexcept {
+  const auto chosen = tree().find_path("/chosen");
+  if (!chosen)
+    return false;
+  const auto p = chosen->find("rng-seed");
+  if (!p || p->value.size() < min_seed_bytes)
+    return false;
+  const std::string_view head(reinterpret_cast<const char*>(p->value.data()), 4);
+  if (head == "vtr:")
+    return false; // the placeholder: no harness wrote a seed
+  seed_source.k = random::key{random::siphash24(random::key{0x7674722d73656564ull, 1}, p->value),
+                              random::siphash24(random::key{0x7674722d73656564ull, 2}, p->value)};
+  auto* bytes = const_cast<std::byte*>(p->value.data());
+  for (std::size_t i = 0; i < p->value.size(); ++i)
+    reinterpret_cast<volatile std::byte*>(bytes)[i] = std::byte{0};
+  return true;
+}
 
 void choose_source() noexcept {
   if (cpu::has_rndr()) {
@@ -222,7 +272,7 @@ void choose_source() noexcept {
     kind = source_kind::bcm;
     return;
   }
-  kind = source_kind::none;
+  kind = take_tree_seed() ? source_kind::seed : source_kind::none;
 }
 } // namespace
 
@@ -234,6 +284,8 @@ bool board_entropy::fill(std::span<std::byte> out) noexcept {
     return cpu_source.p->fill(out);
   case source_kind::bcm:
     return bcm_entropy.p->fill(out);
+  case source_kind::seed:
+    return seed_source.fill(out);
   default:
     return false;
   }
@@ -242,7 +294,16 @@ bool board_entropy::fill(std::span<std::byte> out) noexcept {
 const char* entropy_name() noexcept {
   if (kind == source_kind::unknown)
     choose_source();
-  return kind == source_kind::cpu ? "FEAT_RNG" : kind == source_kind::bcm ? "bcm2835-rng" : "none";
+  switch (kind) {
+  case source_kind::cpu:
+    return "FEAT_RNG";
+  case source_kind::bcm:
+    return "bcm2835-rng";
+  case source_kind::seed:
+    return "rng-seed";
+  default:
+    return "none";
+  }
 }
 
 [[noreturn]] void finish(int status) noexcept {
