@@ -211,12 +211,11 @@ concept socket_source = requires(S& s) {
 // `server` (the native stack's `net::tcp_stream_source`, io_uring's
 // `uring::tcp_stream_source`; the stream source contract checks both).
 template <class S>
-concept stream_source =
-    requires(S& s, typename S::endpoint_type e, io::cancel_token t) {
-      typename S::stream_type;
-      requires io::endpoint<typename S::endpoint_type>;
-      s.connect(e, t);
-    } && io::byte_stream<typename S::stream_type>;
+concept stream_source = requires(S& s, typename S::endpoint_type e, io::cancel_token t) {
+  typename S::stream_type;
+  requires io::endpoint<typename S::endpoint_type>;
+  s.connect(e, t);
+} && io::byte_stream<typename S::stream_type>;
 
 // No TCP: a truncated answer counts as a server failure and the next server is asked. The
 // default, so a resolver without TCP has none of its code or fields.
@@ -615,8 +614,7 @@ private:
   struct no_tcp {};
   struct no_tcp_stats {};
   [[no_unique_address]] std::conditional_t<has_tcp, Streams*, no_tcp> streams_{};
-  [[no_unique_address]] std::conditional_t<has_tcp, resolver_tcp_stats, no_tcp_stats>
-      tcp_stats_{};
+  [[no_unique_address]] std::conditional_t<has_tcp, resolver_tcp_stats, no_tcp_stats> tcp_stats_{};
 };
 
 // An endpoint and when the answer that gave its address ends.

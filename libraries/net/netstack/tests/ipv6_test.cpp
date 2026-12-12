@@ -4805,8 +4805,7 @@ TEST_CASE("netstack-ipv6: received flow labels are ignored: UDP and TCP take any
   for (auto& f : t.peer.captured)
     if (auto s = decode(f); s && s->protocol == v6::next::tcp) {
       syn_ack = true;
-      CHECK_EQ(s->h.flow_label,
-               t.h.net.ipv6_flow_label(t.ll(), peer_ll, v6::next::tcp, 80, 4444));
+      CHECK_EQ(s->h.flow_label, t.h.net.ipv6_flow_label(t.ll(), peer_ll, v6::next::tcp, 80, 4444));
     }
   CHECK(syn_ack);
 }

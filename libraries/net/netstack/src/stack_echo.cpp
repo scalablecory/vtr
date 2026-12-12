@@ -67,11 +67,11 @@ io::error stack::send_echo(const io::ipv6_address& to, std::uint16_t id, std::ui
     return io::error::message_too_long;
   head[0] = std::byte{ip::icmp6::type::echo_request};
   const auto len = static_cast<std::uint32_t>(header + data.size());
-  store_be16(head + 2, ip::checksum_fold(ip::checksum_add(
-                           ip::checksum_add(ip::v6::pseudo_header_sum(src, to, ip::v6::next::icmp6,
-                                                                      len),
-                                            head),
-                           data)));
+  store_be16(
+      head + 2,
+      ip::checksum_fold(ip::checksum_add(
+          ip::checksum_add(ip::v6::pseudo_header_sum(src, to, ip::v6::next::icmp6, len), head),
+          data)));
   const std::uint8_t hops = to.is_multicast() ? 1 : v6v().s->hop_limit;
   const std::uint32_t label = flow_label6(src, to, ip::v6::next::icmp6, id, 0);
   const std::uint16_t mtu = to.is_multicast() ? ipv6_link_mtu() : v6_path_mtu(to);
@@ -100,8 +100,8 @@ void stack::deliver_echo(stack& s, const io::ipv6_address& from,
     if (p->id_ != id || p->seq_ != seq || p->to_.is_v4_mapped() != v4)
       continue;
     // From the address asked; any address answers a request to a group.
-    const bool group = v4 ? p->to_.v4().is_broadcast() || p->to_.v4().is_multicast()
-                          : p->to_.is_multicast();
+    const bool group =
+        v4 ? p->to_.v4().is_broadcast() || p->to_.v4().is_multicast() : p->to_.is_multicast();
     if (group || p->to_ == from)
       match = p;
   }

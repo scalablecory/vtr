@@ -58,16 +58,16 @@ struct server_script {
   // Over TCP (a lab with TCP): how the server on port 53 behaves. `refuse`: no listener
   // (the stack answers the SYN with a reset).
   enum class tcp_mode : std::uint8_t {
-    answer,     // the answer, untruncated, behind its length
-    refuse,     // nobody listens
-    reset,      // the query left unread and the connection closed: a reset
-    stall,      // the query read, nothing sent back
-    short_len,  // a length of 5, shorter than any DNS header, and nothing after it
-    oversize,   // a length of 4000, past the client's 2048-byte lease, and data after it
-    early_end,  // a length of 100, 10 bytes, then the end of the stream
-    truncated,  // the answer with TC set over TCP too
-    other_id,   // an answer with another ID
-    split,      // the answer one byte per write, the length's two bytes apart
+    answer,    // the answer, untruncated, behind its length
+    refuse,    // nobody listens
+    reset,     // the query left unread and the connection closed: a reset
+    stall,     // the query read, nothing sent back
+    short_len, // a length of 5, shorter than any DNS header, and nothing after it
+    oversize,  // a length of 4000, past the client's 2048-byte lease, and data after it
+    early_end, // a length of 100, 10 bytes, then the end of the stream
+    truncated, // the answer with TC set over TCP too
+    other_id,  // an answer with another ID
+    split,     // the answer one byte per write, the length's two bytes apart
   };
   tcp_mode tcp = tcp_mode::answer;
   unsigned tcp_queries = 0;
@@ -172,8 +172,8 @@ task<void> write_bytes(net::tcp_stream& s, fixed_buffer_pool<8192, 4>& pool,
   (void)co_await io::write_all(s, std::move(l), {}, io::write_option::flush);
 }
 // Reads until the client ends the connection (its FIN or reset).
-task<void> wait_for_end(net::tcp_stream& s, fixed_buffer_pool<8192, 4>& pool,
-                        server_script& sc, io::cancel_token stop) {
+task<void> wait_for_end(net::tcp_stream& s, fixed_buffer_pool<8192, 4>& pool, server_script& sc,
+                        io::cancel_token stop) {
   for (;;) {
     auto c = co_await s.read(pool.try_acquire(), stop);
     if (!c.status || *c.status == 0) {
@@ -245,8 +245,8 @@ task<void> serve_tcp(net::tcp_stream& s, server_script& sc, exec::executor& ex,
   }
   co_await wait_for_end(s, pool, sc, stop);
 }
-task<void> tcp_server(net::stack& st, server_script& sc, exec::executor& ex,
-                      io::cancel_token stop, bool* done) {
+task<void> tcp_server(net::stack& st, server_script& sc, exec::executor& ex, io::cancel_token stop,
+                      bool* done) {
   auto l = st.tcp_listen(dns::server_port);
   VTR_ASSERT(l.has_value());
   while (!stop.requested()) {
@@ -273,9 +273,10 @@ constexpr net::stack_limits v6_limits = [] {
 template <std::size_t Slots = 8, bool V6 = false, bool Tcp = false>
 struct lab {
   using source_type = std::conditional_t<V6, net::udp6_socket_source, net::udp_socket_source>;
-  using streams_type = std::conditional_t<
-      Tcp, std::conditional_t<V6, net::tcp6_stream_source, net::tcp_stream_source>,
-      dns::no_streams>;
+  using streams_type =
+      std::conditional_t<Tcp,
+                         std::conditional_t<V6, net::tcp6_stream_source, net::tcp_stream_source>,
+                         dns::no_streams>;
   using resolver_type =
       dns::resolver<source_type, exec::executor, Slots, vtr::alloc::default_pool, streams_type>;
   using endpoint = typename resolver_type::endpoint;
@@ -665,8 +666,8 @@ TEST_CASE("dns: a truncated answer is asked again over TCP, framed by its length
 
 TEST_CASE("dns: over TCP a refused or reset connection, a short or oversize length, an early "
           "end, a truncated answer or another ID moves to the next server") {
-  for (const mode m : {mode::refuse, mode::reset, mode::short_len, mode::oversize,
-                       mode::early_end, mode::truncated, mode::other_id}) {
+  for (const mode m : {mode::refuse, mode::reset, mode::short_len, mode::oversize, mode::early_end,
+                       mode::truncated, mode::other_id}) {
     tcp_lab t(2);
     t.scripts[0].truncated = true;
     t.scripts[0].tcp = m;

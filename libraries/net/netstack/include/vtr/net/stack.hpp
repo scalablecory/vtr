@@ -1089,8 +1089,8 @@ public:
   // until the reply comes (deliver_echo) or the token is canceled.
   class ping_awaiter {
   public:
-    ping_awaiter(stack* s, io::ipv6_address to, std::uint16_t id, std::uint16_t seq,
-                 vtr::lease l, io::cancel_token t) noexcept
+    ping_awaiter(stack* s, io::ipv6_address to, std::uint16_t id, std::uint16_t seq, vtr::lease l,
+                 io::cancel_token t) noexcept
         : s_(s), to_(to), t_(t), l_(std::move(l)), id_(id), seq_(seq) {}
     ping_awaiter(const ping_awaiter&) = delete;
     ~ping_awaiter();
@@ -1116,8 +1116,7 @@ public:
     // the reply input, held here so that the stack names deliver_echo only through a ping.
     ping_awaiter* next_ = nullptr;
     bool listed_ = false;
-    void (*input_)(stack&, const io::ipv6_address&, std::span<const std::byte>) noexcept =
-        nullptr;
+    void (*input_)(stack&, const io::ipv6_address&, std::span<const std::byte>) noexcept = nullptr;
     void unlist() noexcept;
   };
 

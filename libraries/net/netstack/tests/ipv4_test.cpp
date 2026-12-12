@@ -3558,8 +3558,8 @@ TEST_CASE("netstack-ipv4: ping fails early without an address or a route, or whe
   fixed_buffer_pool<2048, 2> pool;
   pinged a, b, c;
   n.ex.spawn(ping_into(unconfigured.net, addr(2), 1, 1, filled(pool, 8, 0), {}, &a));
-  n.ex.spawn(ping_into(h.net, io::ipv4_address::from_octets(192, 0, 2, 1), 1, 1,
-                       filled(pool, 8, 0), {}, &b));
+  n.ex.spawn(ping_into(h.net, io::ipv4_address::from_octets(192, 0, 2, 1), 1, 1, filled(pool, 8, 0),
+                       {}, &b));
   std::vector<std::byte> huge(65520);
   auto hl = lease::borrow(huge);
   hl.append(65520);
