@@ -3,6 +3,9 @@ project(vtr-fmath VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME fmath KIND portable HEADER_ONLY DEPS wide)
-vtr_test(NAME fmath_test SOURCES tests/fmath_test.cpp DEPS fmath)
+# The full accuracy sweep is slow in unoptimized standalone builds on shared
+# hosts (113 s at load 49, and a 120 s dependency-test timeout). Keep every case
+# and accuracy threshold; give this bounded numerical sweep its own budget.
+vtr_test(NAME fmath_test SOURCES tests/fmath_test.cpp DEPS fmath TIMEOUT 600)
 vtr_benchmark(NAME fmath_bench SOURCES benchmarks/fmath_bench.cpp DEPS fmath)
 vtr_example(NAME fmath_example SOURCES examples/confidence.cpp DEPS fmath RUN FOOTPRINT fmath)

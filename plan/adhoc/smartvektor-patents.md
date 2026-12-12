@@ -844,3 +844,9 @@ current research/design scope; they are not claimed complete by documentation.
   recorded WAV-R1/R2 and expanded WAV-R3 coverage, retaining 2,160 trailer cases.
   Formal independent gates, mutation execution and final lint remain open;
   quiet-machine benchmark numbers remain unclaimed. Decision 0061 records scope.
+- 2026-12-11: Audio-sample, WAV and audio-process gates pass. Filter-design's
+  own tests pass all profiles, but its unchanged fmath dependency times out at
+  120 s in an unoptimized standalone build; the same sweep takes 113 s in the
+  next gate at host load about 49. Give only that fixed-work accuracy sweep a
+  bounded 600 s test budget, preserving every case and numerical threshold,
+  then rerun the failed gate. No production math or WAV acceptance is relaxed.
