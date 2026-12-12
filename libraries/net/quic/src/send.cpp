@@ -79,7 +79,7 @@ bool connection::has_eliciting(level l) const noexcept {
     return false;
   if (handshake_done_pending_ || max_data_pending_ || data_blocked_pending_ ||
       max_streams_bidi_pending_ || max_streams_uni_pending_ || streams_blocked_bidi_pending_ ||
-      streams_blocked_uni_pending_ || retire_count_ > 0)
+      streams_blocked_uni_pending_ || retire_owed())
     return true;
   for (const auto& c : local_cids_)
     if (c.live && c.announce)
@@ -526,12 +526,13 @@ void connection::add_frames(builder& b, level l, std::size_t p, bool probe) noex
         c.announce = false;
       }
     }
-    while (retire_count_ > 0 && !b.full() &&
-           b.put([&](writer& w) { write_retire_connection_id(w, retires_[0]); })) {
-      b.note(frame_kind::retire_connection_id, retires_[0]);
-      for (std::size_t i = 1; i < retire_count_; ++i)
-        retires_[i - 1] = retires_[i];
-      --retire_count_;
+    // Retirements stay tracked until acknowledged (on_retire_acked).
+    for (std::size_t i = 0; i < retire_count_ && !b.full(); ++i) {
+      auto& r = retires_[i];
+      if (r.queued && b.put([&](writer& w) { write_retire_connection_id(w, r.seq); })) {
+        b.note(frame_kind::retire_connection_id, r.seq);
+        r.queued = false;
+      }
     }
   }
   (void)add_crypto(b, l);
@@ -663,10 +664,7 @@ void connection::requeue(level l, const detail::sent_packet& p) noexcept {
           c.announce = true;
       break;
     case frame_kind::retire_connection_id:
-      if (retire_count_ < retires_.size())
-        retires_[retire_count_++] = f.id;
-      else
-        fail(transport_error::connection_id_limit_error);
+      on_retire_lost(f.id);
       break;
     case frame_kind::handshake_done:
       handshake_done_pending_ = true;
@@ -686,6 +684,10 @@ void connection::on_packet_acked(level l, detail::sent_packet& p) noexcept {
     if (f.kind == frame_kind::crypto) {
       if (!sp.ctx.on_ack(f.offset, f.offset + f.len))
         ++stats_.range_overflows;
+      continue;
+    }
+    if (f.kind == frame_kind::retire_connection_id) {
+      on_retire_acked(f.id);
       continue;
     }
     auto* s = find_stream(f.id);
@@ -810,19 +812,22 @@ void connection::detect_lost(level l, instant now) noexcept {
   const std::size_t size = s.ring.size();
   bool any_lost = false;
   instant last_lost{};
-  // Persistent congestion (RFC 9002 7.6): consecutive lost ack-eliciting packets, sent
-  // after the first RTT sample, spanning more than the period.
+  // Persistent congestion (RFC 9002 7.6.2): two lost ack-eliciting packets, sent after
+  // the first RTT sample, more than the period apart, with nothing between them
+  // acknowledged. Packets we keep no record of (ACK-only ones) do not break the run; a
+  // record no longer live between them (acknowledged, or settled earlier) does.
   const duration max_delay = time::milliseconds(
       static_cast<std::int64_t>(peer_tp_applied_ ? peer_tp_.max_ack_delay_ms : 0));
   const duration pc = (rtt_.smoothed() + std::max(rtt_.variance() * 4, granularity) + max_delay) *
                       persistent_congestion_threshold;
   bool persistent = false, run = false;
-  std::uint64_t run_pn = 0;
   instant run_start{};
   for (std::size_t i = 0; i < s.count; ++i) {
     auto& rec = s.ring[(s.head + i) % size];
-    if (!rec.live)
+    if (!rec.live) {
+      run = false;
       continue;
+    }
     if (rec.pn > s.largest_acked)
       break;
     if (rec.time <= lost_before || s.largest_acked >= rec.pn + packet_threshold) {
@@ -830,17 +835,16 @@ void connection::detect_lost(level l, instant now) noexcept {
         any_lost = true;
         last_lost = std::max(last_lost, rec.time);
       }
-      if (rec.ack_eliciting && rtt_.has_sample() && rec.time > rtt_.first_sample()) {
-        if (run && rec.pn == run_pn + 1) {
+      if (!rtt_.has_sample() || rec.time <= rtt_.first_sample()) {
+        run = false;
+      } else if (rec.ack_eliciting) {
+        if (run) {
           if (rec.time - run_start > pc)
             persistent = true;
         } else {
           run = true;
           run_start = rec.time;
         }
-        run_pn = rec.pn;
-      } else {
-        run = false;
       }
       on_packet_lost(l, rec);
     } else {
@@ -850,8 +854,10 @@ void connection::detect_lost(level l, instant now) noexcept {
   }
   if (any_lost)
     cc_.on_congestion_event(last_lost, now);
-  if (persistent)
+  if (persistent) {
     cc_.on_persistent_congestion();
+    ++stats_.persistent_congestions;
+  }
   compact(s);
 }
 

@@ -246,5 +246,189 @@
   "test": "quic_recovery_test",
   "why": "NewReno halves the window (kLossReductionFactor)",
   "filter": "one reduction"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "  if (dropped_fragment_) {",
+  "to": "  if (false) {",
+  "test": "quic_misbehaviour_test",
+  "why": "a packet whose STREAM or CRYPTO fragment was dropped is not acknowledged (review P11Q-1)",
+  "filter": "ranges"
+ },
+ {
+  "file": "libraries/net/quic/src/buffers.cpp",
+  "from": "    return insert_result::no_room;",
+  "to": "    return insert_result::ok;",
+  "test": "quic_misbehaviour_test",
+  "why": "a fragment past the reassembly ranges is counted and its packet left unacknowledged (P11Q-1, P11Q-30)",
+  "filter": "reassembly"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "      fail(crypto_alert(alert_internal_error));",
+  "to": "      (void)0;",
+  "test": "quic_misbehaviour_test",
+  "why": "a TLS session complete without 1-RTT secrets is CRYPTO_ERROR (P11Q-3)",
+  "filter": "without 1-RTT secrets"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "  if (now >= handshake_deadline_) {",
+  "to": "  if (false) {",
+  "test": "quic_endpoint_test",
+  "why": "the handshake deadline (P11Q-2, P11Q-33)",
+  "filter": "handshake timeout"
+ },
+ {
+  "file": "libraries/net/quic/src/endpoint.cpp",
+  "from": "free <= cfg_.retry_reserve",
+  "to": "false",
+  "test": "quic_endpoint_test",
+  "why": "Retry when the slots run short (P11Q-2)",
+  "filter": "Retry"
+ },
+ {
+  "file": "libraries/net/quic/src/endpoint.cpp",
+  "from": "      if (slots_[i]->state() == conn_state::handshaking && !slots_[i]->address_validated()) {",
+  "to": "      if (false) {",
+  "test": "quic_endpoint_test",
+  "why": "a validated client takes the slot of an unvalidated handshake (P11Q-2)",
+  "filter": "spoofed"
+ },
+ {
+  "file": "libraries/net/quic/src/endpoint.cpp",
+  "from": "  if (h.token.empty() && h.dcid.size() < min_initial_dcid) {",
+  "to": "  if (false) {",
+  "test": "quic_endpoint_test",
+  "why": "a first Initial DCID under 8 bytes starts nothing (7.2, P11Q-32)",
+  "filter": "under 8 bytes"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "f.sequence < peer_retire_prior_to_ || peer_retired_.contains(f.sequence)",
+  "to": "f.sequence < peer_retire_prior_to_",
+  "test": "quic_misbehaviour_test",
+  "why": "an ID we retired is not revived by a repeated NEW_CONNECTION_ID (P11Q-20)",
+  "filter": "revive"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "      if (fresh == peer_cids_.size() + 1) {",
+  "to": "      if (false) {",
+  "test": "quic_connection_test",
+  "why": "a server with no spare ID does not follow an intentional migration (9.5, P11Q-21)",
+  "filter": "NAT rebinding"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "  if (paths_[active_].dcid == dcid) {",
+  "to": "  if (true || paths_[active_].dcid == dcid) {",
+  "test": "quic_connection_test",
+  "why": "the connection ID is kept only for a rebinding (same DCID), 9.5 (P11Q-21)",
+  "filter": "NAT rebinding"
+ },
+ {
+  "file": "libraries/net/quic/src/send.cpp",
+  "from": "      on_retire_lost(f.id);",
+  "to": "      (void)f;",
+  "test": "quic_connection_test",
+  "why": "a lost RETIRE_CONNECTION_ID is sent again (P11Q-34)",
+  "filter": "lost RETIRE"
+ },
+ {
+  "file": "libraries/net/quic/include/vtr/quic/adapter.hpp",
+  "from": "        if (all || c == only || c->next_timeout() <= now) {",
+  "to": "        if (true || all || c == only) {",
+  "test": "quic_adapter_test",
+  "why": "a datagram runs only its own connection's handler (P11Q-40)",
+  "filter": "its own connection"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "    if (write_phase_ == read_phase_ && peer_update_unconfirmed_) {",
+  "to": "    if (false) {",
+  "test": "quic_misbehaviour_test",
+  "why": "consecutive key updates are KEY_UPDATE_ERROR (RFC 9001 6.2, P11Q-30)",
+  "filter": "key update"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "      if (prev_read_.valid() && pn < phase_first_pn_) {",
+  "to": "      if (false) {",
+  "test": "quic_misbehaviour_test",
+  "why": "old-phase packets open with the previous key (RFC 9001 6.5, P11Q-30)",
+  "filter": "key update"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "      initial_dcid_ == h.scid || !verify_retry(pkt, odcid_.bytes())) {",
+  "to": "      !verify_retry(pkt, odcid_.bytes())) {",
+  "test": "quic_connection_test",
+  "why": "a Retry whose SCID is our DCID is discarded (17.2.5.2, P11Q-30)",
+  "filter": "retry"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "      !(odcid_ == h.scid)) {",
+  "to": "      false) {",
+  "test": "quic_connection_test",
+  "why": "a Version Negotiation not echoing our IDs is ignored (6.2, P11Q-30)",
+  "filter": "version negotiation"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "    else if (!std::equal(h.dcid.begin(), h.dcid.end(), first_dcid.begin(), first_dcid.end())) {",
+  "to": "    else if (false) {",
+  "test": "quic_misbehaviour_test",
+  "why": "coalesced packets with another DCID are dropped (12.2, P11Q-30)",
+  "filter": "coalesced"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "    if (now >= p.challenge_deadline) {",
+  "to": "    if (false) {",
+  "test": "quic_connection_test",
+  "why": "a failed path validation abandons the path; 9.3.2 fallback (P11Q-30)",
+  "filter": "fails"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "      if (role_ == role::client || !confirmed_ || cfg_.disable_active_migration ||",
+  "to": "      if (role_ == role::client || !confirmed_ ||",
+  "test": "quic_connection_test",
+  "why": "a server that set disable_active_migration does not follow (9, P11Q-30)",
+  "filter": "disabled active migration"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "  if (authenticated) {",
+  "to": "  if (true) {",
+  "test": "quic_misbehaviour_test",
+  "why": "only authenticated datagrams earn amplification credit (8.1, P11Q-30)",
+  "filter": "amplification"
+ },
+ {
+  "file": "libraries/net/quic/src/send.cpp",
+  "from": "            persistent = true;",
+  "to": "            persistent = false;",
+  "test": "quic_connection_test",
+  "why": "persistent congestion is detected (RFC 9002 7.6, P11Q-30)",
+  "filter": "persistent congestion"
+ },
+ {
+  "file": "libraries/net/quic/src/send.cpp",
+  "from": "    pad = role_ == role::client || ini.probe || ini.ctx.has_lost() || ini.ctx.next < ini.ctx.end;",
+  "to": "    pad = role_ == role::client || (false && ini.probe);",
+  "test": "quic_connection_test",
+  "why": "a server pads datagrams with ack-eliciting Initials (14.1, P11Q-30)",
+  "filter": "padded"
+ },
+ {
+  "file": "libraries/net/quic/src/send.cpp",
+  "from": "      packets_in_phase_ >= confidentiality_limit()) {",
+  "to": "      false) {",
+  "test": "quic_connection_test",
+  "why": "a key update before the confidentiality limit (RFC 9001 6.6)",
+  "filter": "confidentiality"
  }
 ]

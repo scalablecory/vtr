@@ -203,7 +203,81 @@ bool round_trip(sim::datagram_config dc, std::uint64_t seed, std::size_t bytes) 
   return ok && capp.got == expect;
 }
 
+// Counts the handler's runs for one connection, and serves the others.
+struct counting_app {
+  server_app& app;
+  const connection* watch = nullptr;
+  std::size_t calls = 0;
+  void operator()(connection& c) {
+    if (&c == watch)
+      ++calls;
+    else
+      app(c);
+  }
+};
+
+task<void> serve_counting(fixture& f, sim::datagram_socket& s, endpoint& ep, counting_app& app,
+                          driver_stats& st) {
+  driver_t d(s, f.ex, f.pool, st);
+  co_await d.serve(ep, app, f.stop.token());
+}
+
 } // namespace
+
+TEST_CASE("quic adapter: a datagram runs its own connection's handler, not every slot's") {
+  // Review P11Q-40: an idle connection in one slot, a 40 KB exchange in the other.
+  fixture f({.latency = time::milliseconds(5)}, 7);
+  auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
+  auto cs = sim::datagram_socket::bind(f.net, f.client_ep);
+  const io::ipv4_endpoint idle_ep{io::ipv4_address::from_octets(10, 0, 0, 3), 50001};
+  auto is = sim::datagram_socket::bind(f.net, idle_ep);
+  REQUIRE(ss.has_value());
+  REQUIRE(cs.has_value());
+  REQUIRE(is.has_value());
+  const config cfg{.entropy = random::entropy_ref(f.ent), .static_key = f.key};
+  struct two_slots {
+    storage st[2];
+    connection c0{st[0].memory()}, c1{st[1].memory()};
+    fake_tls tls[2] = {fake_tls{{.side = role::server, .seed = 9}},
+                       fake_tls{{.side = role::server, .seed = 10}}};
+    connection* slots[2] = {&c0, &c1};
+  };
+  auto srv = std::make_unique<two_slots>();
+  endpoint ep(endpoint_config{.connection = cfg,
+                              .tls = {srv.get(),
+                                      +[](void* p, std::size_t i) noexcept -> tls_session* {
+                                        return &static_cast<two_slots*>(p)->tls[i];
+                                      }}},
+              srv->slots);
+  server_app sapp;
+  counting_app counter{sapp, &srv->c0};
+  driver_stats sst, cst, ist;
+  f.ex.spawn(serve_counting(f, *ss, ep, counter, sst));
+  // The idle client takes slot 0 and then says nothing.
+  auto ist_mem = std::make_unique<storage>();
+  connection idle(ist_mem->memory());
+  fake_tls itls({.seed = 4});
+  client_app iapp;
+  bool idle_done = false;
+  f.ex.spawn(run_client(f, *is, idle, itls, cfg, iapp, ist, idle_done));
+  REQUIRE(f.run_until([&] { return idle.handshake_confirmed(); }, time::seconds(10)));
+  const std::size_t calls_before = counter.calls;
+  const std::uint64_t datagrams_before = sst.datagrams_in;
+  auto cst_mem = std::make_unique<storage>();
+  connection client(cst_mem->memory());
+  fake_tls ctls({.seed = 3});
+  client_app capp;
+  capp.up.assign(40'000, std::byte{5});
+  bool done = false;
+  f.ex.spawn(run_client(f, *cs, client, ctls, cfg, capp, cst, done));
+  REQUIRE(f.run_until([&] { return done; }, time::seconds(60)));
+  CHECK(capp.fin);
+  const std::uint64_t datagrams = sst.datagrams_in - datagrams_before;
+  const std::size_t idle_calls = counter.calls - calls_before;
+  CHECK(datagrams > 30);
+  CHECK(idle_calls * 4 < datagrams); // was one per datagram
+  CHECK(f.shutdown());
+}
 
 TEST_CASE("quic adapter: handshake and a 20 KB exchange over the simulator, clean link") {
   CHECK(round_trip({.latency = time::milliseconds(5)}, 1, 20'000));

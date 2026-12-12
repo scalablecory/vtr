@@ -57,6 +57,11 @@ struct config {
   // Advertised; the connection closes silently after min(ours, the peer's), at least
   // three PTOs (RFC 9000 10.1). Zero: none from our side.
   duration idle_timeout = time::seconds(30);
+  // A handshake not complete this long after connect() or accept() ends silently
+  // (close_info::handshake_timeout), so a peer that never answers, or stalls part way (a
+  // spoofed client Initial among them), holds its storage this long, not the idle
+  // timeout (review P11Q-2, P11Q-33). Zero: none (the idle timeout still applies).
+  duration handshake_timeout = time::seconds(10);
   // The connection receive window (MAX_DATA), opened again as the application reads.
   std::uint64_t max_data = 1u << 20;
   // Streams the peer may have open at once; at most the storage's slots together.
@@ -94,7 +99,9 @@ struct stats {
   std::uint64_t lost_packets = 0, pto_count = 0, retransmitted_bytes = 0, spurious_ranges = 0;
   std::uint64_t key_updates = 0, cids_issued = 0, cid_budget_exhausted = 0, cid_reused = 0;
   std::uint64_t evicted_records = 0, // sent-packet records evicted as lost (ring full)
-      range_overflows = 0;           // a range set was full (frame dropped or resent)
+      range_overflows = 0; // a range set was full (a received fragment dropped and its
+                           // packet left unacknowledged, or an acknowledged range resent)
+  std::uint64_t persistent_congestions = 0; // RFC 9002 7.6: the window collapsed
   std::uint64_t paths_validated = 0, path_failures = 0, migrations = 0;
   std::uint64_t stateless_resets = 0;
 };
@@ -113,6 +120,7 @@ struct close_info {
   bool local = true;                // we closed it (else the peer, a reset or the idle timer)
   bool app = false;                 // an application error code
   bool idle = false;                // the idle timeout
+  bool handshake_timeout = false;   // config::handshake_timeout
   bool reset = false;               // a stateless reset
   bool version_negotiation = false; // the server speaks no version we do
   std::uint64_t code = 0;
@@ -467,6 +475,12 @@ private:
     std::array<std::byte, 8> response{};
     std::uint64_t received = 0, sent = 0; // anti-amplification (8.1)
     std::size_t peer_cid = 0;             // index into peer_cids_
+    connection_id dcid; // our ID the peer last sent to on this path (1-RTT)
+  };
+  // A RETIRE_CONNECTION_ID owed (queued) or in flight, kept until acknowledged (5.1.2).
+  struct retirement {
+    std::uint64_t seq = 0;
+    bool queued = false;
   };
   struct space {
     std::span<detail::sent_packet> ring;
@@ -518,6 +532,18 @@ private:
   bool on_max_streams(const frame& f) noexcept;
   bool on_new_connection_id(const frame& f) noexcept;
   bool on_retire_connection_id(const frame& f, std::span<const std::byte> dcid) noexcept;
+  // Owes a RETIRE_CONNECTION_ID for `seq` (once). False when retires_ is full.
+  bool track_retire(std::uint64_t seq) noexcept;
+  // Retires the peer's ID in slot `i` ourselves (not by Retire Prior To).
+  bool retire_peer_cid(std::size_t i) noexcept;
+  bool retire_owed() const noexcept;
+  void on_retire_acked(std::uint64_t seq) noexcept;
+  void on_retire_lost(std::uint64_t seq) noexcept;
+  // Server: picks the peer ID new path `p` sends with, the peer having sent to our `dcid`
+  // from a new address (9.5). Returns the unused ID it took, peer_cids_.size() when the
+  // path keeps the active one (the peer kept its DCID: a NAT rebinding), or
+  // peer_cids_.size() + 1 when only a reuse is possible (the path is refused).
+  std::size_t choose_path_cid(std::size_t p, std::span<const std::byte> dcid) noexcept;
   void on_path_response(const frame& f, instant now) noexcept;
   bool on_handshake_done() noexcept;
   void on_close_frame(const frame& f, instant now) noexcept;
@@ -614,8 +640,12 @@ private:
   std::uint64_t cids_issued_ = 0;
   std::array<peer_cid, max_peer_cids> peer_cids_{};
   std::uint64_t peer_retire_prior_to_ = 0;
-  std::array<std::uint64_t, max_pending_retires> retires_{};
-  std::size_t retire_count_ = 0;
+  // Sequence numbers at or above peer_retire_prior_to_ we retired ourselves (migration),
+  // so a repeated NEW_CONNECTION_ID does not bring one back (review P11Q-20). When full
+  // it covers more than it was given: a sequence in it is retired on arrival, never used.
+  range_set<buffer_ranges> peer_retired_;
+  std::array<retirement, max_pending_retires> retires_{};
+  std::size_t retire_count_ = 0; // entries of retires_ in use (the first retire_count_)
 
   // Paths.
   std::array<path, 2> paths_{};
@@ -637,6 +667,9 @@ private:
   std::uint64_t peer_update_pn_ = 0;
   std::uint64_t auth_failures_ = 0;
   bool sent_handshake_ = false; // client: first Handshake packet sent
+  // A STREAM or CRYPTO fragment of the packet being processed did not fit its range set:
+  // the packet is not acknowledged, so the peer sends the bytes again (review P11Q-1).
+  bool dropped_fragment_ = false;
 
   // Recovery and congestion control.
   rtt_estimator rtt_{};
@@ -670,6 +703,7 @@ private:
   bool handshake_done_pending_ = false;
 
   // Timers and closing.
+  instant handshake_deadline_ = instant::max();
   instant idle_deadline_ = instant::max();
   bool idle_restart_on_send_ = true;
   instant close_deadline_ = instant::max();

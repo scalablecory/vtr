@@ -149,12 +149,23 @@ endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& 
     ++stats_.short_initials; // 14.1
     return out;
   }
+  // 7.2: a client's first DCID has at least 8 unpredictable bytes (a Retry's SCID, which
+  // a token answers, may be shorter).
+  if (h.token.empty() && h.dcid.size() < min_initial_dcid) {
+    ++stats_.short_initials;
+    return out;
+  }
   accept_info info;
   info.dcid = h.dcid;
   info.scid = h.scid;
   info.odcid = h.dcid;
   connection_id odcid;
-  if (cfg_.require_retry) {
+  std::size_t free = 0;
+  for (const connection* c : slots_)
+    free += c->state() == conn_state::idle || c->state() == conn_state::closed;
+  // Address validation first when asked to, and when the slots run short, so a spoofed
+  // Initial cannot take one (8.1.2; review P11Q-2).
+  if (cfg_.require_retry || !h.token.empty() || free <= cfg_.retry_reserve) {
     if (h.token.empty()) {
       if (reply.size() < min_initial_datagram)
         return out;
@@ -180,11 +191,23 @@ endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& 
     info.retried = true;
     info.address_validated = true;
   }
-  for (std::size_t i = 0; i < slots_.size(); ++i) {
+  std::size_t slot = slots_.size();
+  for (std::size_t i = 0; i < slots_.size() && slot == slots_.size(); ++i)
+    if (slots_[i]->state() == conn_state::idle || slots_[i]->state() == conn_state::closed)
+      slot = i;
+  if (slot == slots_.size() && info.address_validated) {
+    // A validated client takes the slot of a handshake whose address never was: the only
+    // kind a spoofed Initial can make.
+    for (std::size_t i = 0; i < slots_.size() && slot == slots_.size(); ++i)
+      if (slots_[i]->state() == conn_state::handshaking && !slots_[i]->address_validated()) {
+        slot = i;
+        ++stats_.evicted;
+      }
+  }
+  if (slot < slots_.size()) {
+    const std::size_t i = slot;
     connection* c = slots_[i];
-    if (c->state() != conn_state::idle && c->state() != conn_state::closed)
-      continue;
-    if (c->state() == conn_state::closed)
+    if (c->state() != conn_state::idle)
       c->reset();
     tls_session* tls = cfg_.tls.make(cfg_.tls.ctx, i);
     if (!tls || !c->accept(cfg_.connection, *tls, info, from, now)) {

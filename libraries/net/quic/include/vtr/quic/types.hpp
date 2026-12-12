@@ -16,6 +16,7 @@ inline constexpr std::uint32_t version_1 = 0x00000001;
 // The smallest datagram a client's Initial travels in, and the size every endpoint must
 // support (RFC 9000 14.1).
 inline constexpr std::size_t min_initial_datagram = 1200;
+inline constexpr std::size_t min_initial_dcid = 8; // a client's first DCID (7.2)
 inline constexpr std::size_t max_cid_length = 20;
 inline constexpr std::size_t reset_token_size = 16;
 // A stateless reset is at least this long (RFC 9000 10.3: 5 bytes of header and padding

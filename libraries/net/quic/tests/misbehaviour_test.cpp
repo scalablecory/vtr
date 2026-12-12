@@ -414,6 +414,82 @@ TEST_CASE("quic misbehaviour: no transport parameters is a missing_extension ale
   CHECK_EQ(h.server.close_reason().code, 0x100u + 109);
 }
 
+namespace {
+
+// A session that completes without ever giving the 1-RTT secrets (a buggy TLS).
+class no_app_keys final : public tls_session, public handshake_sink {
+public:
+  explicit no_app_keys(fake_tls& in) : in_(in) {}
+  void set_transport_parameters(std::span<const std::byte> tp) noexcept override {
+    in_.set_transport_parameters(tp);
+  }
+  tls_status start(handshake_sink& s) noexcept override {
+    out_ = &s;
+    return in_.start(*this);
+  }
+  tls_status provide(level l, std::span<const std::byte> d, handshake_sink& s) noexcept override {
+    out_ = &s;
+    return in_.provide(l, d, *this);
+  }
+  std::span<const std::byte> peer_transport_parameters() const noexcept override {
+    return in_.peer_transport_parameters();
+  }
+  bool complete() const noexcept override { return in_.complete(); }
+  bool write_handshake(level l, std::span<const std::byte> d) noexcept override {
+    return out_->write_handshake(l, d);
+  }
+  bool set_write_secret(level l, cipher_suite s, std::span<const std::byte> k) noexcept override {
+    return l == level::application ? true : out_->set_write_secret(l, s, k);
+  }
+  bool set_read_secret(level l, cipher_suite s, std::span<const std::byte> k) noexcept override {
+    return l == level::application ? true : out_->set_read_secret(l, s, k);
+  }
+
+private:
+  fake_tls& in_;
+  handshake_sink* out_ = nullptr;
+};
+
+} // namespace
+
+TEST_CASE("quic misbehaviour: a TLS session complete without 1-RTT secrets is CRYPTO_ERROR") {
+  // Review P11Q-3: not a silent wedge until the idle timeout.
+  constexpr std::uint64_t internal = 0x100u + alert_internal_error;
+  {
+    harness h;
+    no_app_keys w(h.stls);
+    endpoint_config ec{.connection = *h.scfg,
+                       .tls = {&w, +[](void* c, std::size_t) noexcept -> tls_session* {
+                                 return static_cast<no_app_keys*>(c);
+                               }}};
+    h.ep = std::make_unique<endpoint>(ec, std::span<connection* const>(h.slots));
+    REQUIRE(h.start());
+    REQUIRE(h.run_until(
+        [&] {
+          return h.client.state() == conn_state::draining || h.client.state() == conn_state::closed;
+        },
+        time::seconds(5)));
+    CHECK_EQ(h.server.close_reason().code, internal);
+    CHECK(h.server.close_reason().local);
+    CHECK(!h.server.close_reason().idle);
+    CHECK_EQ(h.client.close_reason().code, internal); // told, not idled out
+    CHECK(!h.client.close_reason().local);
+  }
+  {
+    harness h;
+    no_app_keys w(h.ctls);
+    REQUIRE(h.client.connect(*h.ccfg, w, h.server_addr, h.now));
+    REQUIRE(h.run_until(
+        [&] {
+          return h.server.state() == conn_state::draining || h.server.state() == conn_state::closed;
+        },
+        time::seconds(5)));
+    CHECK_EQ(h.client.close_reason().code, internal);
+    CHECK_EQ(h.server.close_reason().code, internal);
+    CHECK(!h.server.close_reason().idle);
+  }
+}
+
 TEST_CASE("quic misbehaviour: invalid transport parameters are TRANSPORT_PARAMETER_ERROR") {
   {
     harness_options o;
@@ -547,6 +623,101 @@ TEST_CASE(
   CHECK_EQ(*r, 42u);
   CHECK(fin);
   CHECK_EQ(static_cast<int>(b[41]), 41);
+  CHECK(e.h.server.statistics().range_overflows >= 12); // 20 fragments, 8 ranges
+}
+
+TEST_CASE("quic exhaustion: a packet whose fragment did not fit the ranges is not acknowledged") {
+  // Review P11Q-1: the dropped bytes must come again, so the packet that carried them is
+  // not acknowledged (the peer declares it lost and resends its frames). STREAM and CRYPTO.
+  for (const bool crypto : {false, true}) {
+    established<> e;
+    const std::uint64_t first = e.pn;
+    // Ten one-byte fragments with gaps, one per packet: the ninth and tenth need a ninth
+    // and tenth range.
+    for (std::uint64_t i = 0; i < 10; ++i) {
+      const auto f = frames([&](writer& w) {
+        const std::byte one[1] = {static_cast<std::byte>(i)};
+        if (crypto)
+          write_crypto(w, 2 + 4 * i, one);
+        else {
+          write_stream_header(w, 4, 2 + 4 * i, 1, false);
+          w.u8(static_cast<std::uint8_t>(i));
+        }
+      });
+      e.to_server(f);
+    }
+    REQUIRE(e.h.server.state() == conn_state::established);
+    CHECK_EQ(e.h.server.statistics().range_overflows, 2u);
+    // What the server's ACKs say (they cannot go to the client: the packet numbers were
+    // forged in its space).
+    auto ev = app_eavesdropper_for_server(e);
+    std::vector<std::uint64_t> acked;
+    e.h.tap = [&](dir d, std::vector<std::byte>& b) {
+      if (d == dir::to_client)
+        for (const auto& p : ev.open(b))
+          for (const auto& fr : p.frames())
+            if (fr.type == frame_type::ack)
+              fr.acks.for_each([&](std::uint64_t lo, std::uint64_t hi) {
+                for (std::uint64_t pn = std::max(lo, first); pn <= hi; ++pn)
+                  acked.push_back(pn);
+                return true;
+              });
+      return false;
+    };
+    e.h.flush();
+    (void)e.h.run_until([] { return false; }, time::milliseconds(100));
+    auto has = [&](std::uint64_t pn) { return std::ranges::find(acked, pn) != acked.end(); };
+    for (std::uint64_t i = 0; i < 8; ++i)
+      CHECK(has(first + i));
+    CHECK(!has(first + 8));
+    CHECK(!has(first + 9));
+    CHECK(e.h.server.state() == conn_state::established);
+  }
+}
+
+TEST_CASE("quic exhaustion: fragments past the reassembly ranges come again from a real sender") {
+  // Review P11Q-1's repro: 20 flushed 10-byte writes, every second datagram lost once,
+  // leave ten holes in the receive window at once; the stream must still complete.
+  harness h;
+  REQUIRE(h.handshake());
+  const auto id = *h.client.open_stream(stream_kind::uni);
+  int n = 0;
+  bool dropping = true;
+  h.tap = [&](dir d, std::vector<std::byte>& b) {
+    if (d != dir::to_server || !dropping || is_long_header(b[0]))
+      return true;
+    return (n++ % 2) == 0; // keep 0, 2, 4, ...; lose 1, 3, 5, ...
+  };
+  const auto data = pattern(200, 7);
+  for (int i = 0; i < 20; ++i) {
+    const auto opt = i == 19 ? io::write_option::flush_and_shutdown_write : io::write_option::flush;
+    const auto r = h.client.write(id, std::span(data.data() + 10 * i, 10), opt);
+    REQUIRE(r.has_value());
+    REQUIRE(*r == 10u);
+    (void)h.flush();
+  }
+  dropping = false;
+  std::vector<std::byte> got;
+  bool fin = false;
+  REQUIRE(h.run_until(
+      [&] {
+        std::array<std::byte, 512> b{};
+        for (;;) {
+          bool f = false;
+          auto r = h.server.read(id, b, f);
+          if (!r)
+            break;
+          got.insert(got.end(), b.begin(), b.begin() + static_cast<std::ptrdiff_t>(*r));
+          fin = fin || f;
+          if (*r == 0)
+            break;
+        }
+        return fin;
+      },
+      time::seconds(20)));
+  CHECK(got == data);
+  CHECK(h.server.statistics().range_overflows > 0); // the case did happen
+  CHECK(h.server.state() == conn_state::established);
 }
 
 TEST_CASE("quic exhaustion: packet number gaps past the ACK ranges keep the connection") {
@@ -633,4 +804,173 @@ TEST_CASE("quic exhaustion: streams of the peer beyond our slots are refused by 
   (void)h.run_until([&] { return h.server.state() != conn_state::idle; }, time::seconds(1));
   CHECK(h.server.state() == conn_state::idle);
   CHECK(h.ep->statistics().refused >= 1);
+}
+
+TEST_CASE("quic misbehaviour: a repeated NEW_CONNECTION_ID does not revive an ID we retired") {
+  // Review P11Q-20: the server issues three spare IDs and no more; the client migrates
+  // three times, retiring one each time. The server's NEW_CONNECTION_IDs again (an ACK
+  // of theirs was lost, say) must not make a retired ID usable.
+  established<> e({}, [](harness& h) {
+    h.scfg->cid_budget = 3;
+    h.reconfigure_server();
+  });
+  // The fixture recorded the handshake and the first exchange: the server's
+  // NEW_CONNECTION_IDs are there.
+  std::vector<frame> issued;
+  auto ev = app_eavesdropper_for_server(e);
+  for (const auto& [d, b] : e.h.log)
+    if (d == dir::to_client)
+      for (const auto& p : ev.open(b))
+        for (const auto& f : p.frames())
+          if (f.type == frame_type::new_connection_id)
+            issued.push_back(f);
+  REQUIRE(issued.size() >= 3);
+  std::uint8_t local = 1;
+  for (int i = 0; i < 3; ++i) {
+    REQUIRE(e.h.client.migrate(local));
+    REQUIRE(e.h.run_until([&] { return e.h.client.local_path() == local; }, time::seconds(5)));
+    local = 1 - local;
+  }
+  REQUIRE(!e.h.client.migrate(local)); // no spare ID left
+  // Forged packet numbers: the client's ACK of them must not reach the server.
+  e.h.tap = [](dir, std::vector<std::byte>&) { return false; };
+  const auto repeats = frames([&](writer& w) {
+    for (const auto& f : issued)
+      write_new_connection_id(w, f.sequence, f.retire_prior_to, f.cid.bytes(), f.reset_token);
+  });
+  packet_key k;
+  REQUIRE(k.install(e.suite, e.h.stls.secret(level::application, true)));
+  const auto received = e.h.client.statistics().packets_received;
+  // To the socket the client now uses (the one it left is gone).
+  e.h.inject(dir::to_client,
+             seal_packet(k, packet_type::one_rtt, e.client_cid, {}, e.pn++, repeats, 0,
+                         e.h.server.key_phase()),
+             e.h.client.local_path());
+  CHECK_EQ(e.h.client.statistics().packets_received, received + 1);
+  CHECK(e.h.client.state() == conn_state::established);
+  CHECK(!e.h.client.migrate(local));
+}
+
+// Review P11Q-30: rules whose mutations survived the earlier tests.
+
+TEST_CASE("quic key update: the peer's update is followed; the old phase opens with the old key") {
+  // RFC 9001 6.2 to 6.5, from the client's side, forged: phase 1 then a reordered phase-0
+  // packet, then a second update before the server acknowledged the first.
+  established<> e;
+  packet_key k0, k1, k2;
+  REQUIRE(k0.install(e.suite, e.h.ctls.secret(level::application, true)));
+  REQUIRE(k0.next(k1));
+  REQUIRE(k1.next(k2));
+  const bool phase0 = e.h.client.key_phase();
+  const auto ping = hex("01");
+  const std::uint64_t p = e.pn;
+  e.pn += 4;
+  auto& st = e.h.server.statistics();
+  const auto updates = st.key_updates, received = st.packets_received,
+             failures = st.decrypt_failures;
+  // Phase 1 at p + 1: the server follows (its next packets are in phase 1 too).
+  e.h.inject(dir::to_server,
+             seal_packet(k1, packet_type::one_rtt, e.server_cid, {}, p + 1, ping, 0, !phase0));
+  CHECK_EQ(st.key_updates, updates + 1);
+  CHECK_EQ(e.h.server.key_phase(), !phase0);
+  // A phase-0 packet numbered below the first of phase 1 was reordered: it opens with
+  // the previous key (6.5), and is not taken as another update.
+  e.h.inject(dir::to_server,
+             seal_packet(k0, packet_type::one_rtt, e.server_cid, {}, p, ping, 0, phase0));
+  CHECK_EQ(st.packets_received, received + 2);
+  CHECK_EQ(st.decrypt_failures, failures);
+  CHECK(e.h.server.state() == conn_state::established);
+  // Phase 2 (the bit flips back) before the server acknowledged anything in phase 1:
+  // consecutive key updates are KEY_UPDATE_ERROR (6.2).
+  e.h.inject(dir::to_server,
+             seal_packet(k2, packet_type::one_rtt, e.server_cid, {}, p + 2, ping, 0, phase0));
+  CHECK(e.server_failed(transport_error::key_update_error));
+}
+
+TEST_CASE("quic key update: a second update after our ACK of the first is accepted") {
+  established<> e;
+  packet_key k0, k1, k2;
+  REQUIRE(k0.install(e.suite, e.h.ctls.secret(level::application, true)));
+  REQUIRE(k0.next(k1));
+  REQUIRE(k1.next(k2));
+  const bool phase0 = e.h.client.key_phase();
+  const auto ping = hex("01");
+  const std::uint64_t p = e.pn;
+  e.pn += 4;
+  e.h.tap = [](dir, std::vector<std::byte>&) { return false; }; // forged numbers: keep them
+  e.h.inject(dir::to_server,
+             seal_packet(k1, packet_type::one_rtt, e.server_cid, {}, p, ping, 0, !phase0));
+  // The server acknowledges it (an ACK leaves within max_ack_delay).
+  (void)e.h.run_until([] { return false; }, time::milliseconds(100));
+  e.h.inject(dir::to_server,
+             seal_packet(k2, packet_type::one_rtt, e.server_cid, {}, p + 1, ping, 0, phase0));
+  CHECK(e.h.server.state() == conn_state::established);
+  CHECK_EQ(e.h.server.key_phase(), phase0);
+}
+
+TEST_CASE("quic misbehaviour: a coalesced packet with another DCID is dropped (12.2)") {
+  harness h;
+  h.record = true;
+  int n = 0;
+  h.tap = [&](dir d, std::vector<std::byte>&) { return d != dir::to_server || ++n == 1; };
+  REQUIRE(h.start());
+  REQUIRE(
+      h.run_until([&] { return h.server.state() == conn_state::handshaking; }, time::seconds(1)));
+  h.flush(); // the server's first flight: its SCID
+  header ch, sh;
+  REQUIRE(parse_header(h.log[0].second, 0, ch) == header_status::ok);
+  bool found = false;
+  for (const auto& [d, b] : h.log)
+    if (d == dir::to_client && !found)
+      found = parse_header(b, 0, sh) == header_status::ok;
+  REQUIRE(found);
+  const std::vector<std::byte> server_scid(sh.scid.begin(), sh.scid.end());
+  packet_key read, write;
+  initial_keys(h.client.original_dcid(), role::client, read, write);
+  // Both IDs are the server's (the client's first DCID and the server's SCID): only the
+  // first packet of the datagram counts.
+  auto d = seal_packet(write, packet_type::initial, h.client.original_dcid(), ch.scid, 100,
+                       hex("01"), 1200);
+  const auto second =
+      seal_packet(write, packet_type::initial, server_scid, ch.scid, 101, hex("01"), 0);
+  d.insert(d.end(), second.begin(), second.end());
+  const auto& st = h.server.statistics();
+  const auto received = st.packets_received, wrong = st.wrong_cid;
+  h.inject(dir::to_server, d);
+  CHECK_EQ(st.packets_received, received + 1);
+  CHECK_EQ(st.wrong_cid, wrong + 1);
+  // The same packet first in its own datagram is taken.
+  h.inject(dir::to_server,
+           seal_packet(write, packet_type::initial, server_scid, ch.scid, 102, hex("01"), 1200));
+  CHECK_EQ(st.packets_received, received + 2);
+}
+
+TEST_CASE("quic amplification: only authenticated datagrams earn the server credit (8.1)") {
+  harness h;
+  h.record = true;
+  std::vector<std::byte> first;
+  int client_packets = 0;
+  h.tap = [&](dir d, std::vector<std::byte>& b) {
+    if (d == dir::to_server && ++client_packets == 1)
+      first = b;
+    return d == dir::to_client || client_packets == 1;
+  };
+  h.stls = fake_tls({.side = role::server, .seed = 2, .padding = 3600});
+  REQUIRE(h.start());
+  REQUIRE(
+      h.run_until([&] { return h.server.state() == conn_state::handshaking; }, time::seconds(1)));
+  // Forged copies of the first datagram that do not authenticate (a changed tag byte).
+  for (int i = 0; i < 4; ++i) {
+    auto bad = first;
+    bad[1199] ^= std::byte{1};
+    h.inject(dir::to_server, bad);
+  }
+  CHECK(h.server.statistics().decrypt_failures >= 4);
+  (void)h.run_until([] { return false; }, time::seconds(5));
+  std::size_t server_sent = 0;
+  for (const auto& [d, b] : h.log)
+    if (d == dir::to_client)
+      server_sent += b.size();
+  CHECK(server_sent <= 3 * first.size());
+  CHECK(!h.server.address_validated());
 }

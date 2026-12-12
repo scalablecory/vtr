@@ -29,6 +29,11 @@ struct endpoint_config {
   config connection;
   tls_factory tls;
   bool require_retry = false; // validate every client address with a Retry first (8.1.2)
+  // Without require_retry, a client Initial without a token gets a Retry when at most
+  // this many slots are free (0: when none is), so a spoofed source address cannot take
+  // the last slots; a client with a valid token may then take the slot of a handshake
+  // whose address was never validated (review P11Q-2).
+  std::size_t retry_reserve = 0;
   duration token_lifetime = time::seconds(10);
   // Stateless resets: at most this many per reset_window.
   std::uint32_t resets_per_window = 16;
@@ -39,10 +44,11 @@ struct endpoint_stats {
   std::uint64_t datagrams = 0, routed = 0, accepted = 0, version_negotiations = 0, retries = 0,
                 stateless_resets = 0;
   std::uint64_t dropped = 0, // unparsable, or a long header for no connection
-      refused = 0,           // no free slot, or the TLS factory refused
-      short_initials = 0,    // Initials under 1200 bytes, or DCIDs under 8 bytes
+      refused = 0,           // no slot for a validated client, or the TLS factory refused
+      short_initials = 0,    // Initials under 1200 bytes, or first DCIDs under 8 bytes
       invalid_tokens = 0,    // a Retry token that failed its check or expired
-      resets_limited = 0;    // stateless resets not sent (rate, or packet too small)
+      resets_limited = 0,    // stateless resets not sent (rate, or packet too small)
+      evicted = 0;           // unvalidated handshakes that gave their slot to a validated client
 };
 
 class endpoint {
