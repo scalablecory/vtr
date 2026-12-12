@@ -161,7 +161,7 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         "cancelable send" on the native stack (P9A-16). P9R-10's spin cannot be mutated
         (the mutant hangs). `segmenting_tap_device` is in no composition yet (P9R-3).
 
-- [x] M4 itself: the M1 web application (`examples/web-app`) serves HTTPS with TLS 1.3
+- [ ] M4 itself: the M1 web application (`examples/web-app`) serves HTTPS with TLS 1.3
       and plain HTTP at the same time (the owner, 2026-12-11): port 443 and port 80 from
       the same handlers, under one stated connection budget, with neither listener able
       to starve the other. It does so in each of its compositions: Linux io_uring, Linux native stack over TAP, the
@@ -175,6 +175,31 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
       `m1_linux_tap_https`, `m1_uefi_https`, `m1_sim_https`, `m1_sim_https_budget`; gates
       `m1_footprint_*_tls` and the plaintext gates' TLS forbids. The evidence is in the
       [M4 definition](milestones.md#m4-definition). untested: the AArch64 TLS image.
+      partial (review `plan/reviews/2026-12-12-m4-web-app-https.md`, 2026-12-12): no
+      starvation holds only on Linux io_uring (M4R-1). Fixes, each with the test that
+      fails first (placed by Claude under the delegation, 2026-12-12):
+  - [ ] M4R-1 (blocker): peers that stop acknowledging after the server's FIN keep
+        FIN-WAIT-1 entries for minutes, fill the native stack's TCP table and starve the
+        other port (TAP, UEFI, twin). Reclaim orphaned closing connections under table
+        pressure (RFC-conformant: an abort of a connection the application has closed)
+        and keep a listener's reserve in the table, not only in the app budget.
+  - [ ] M4R-2: `accept_plain` in TLS builds honours `lingering_rejections` (a 503, as the
+        README says, not a reset).
+  - [ ] M4R-3: `linux_tls.hpp` wipes the key scalar with `crypto::wipe` (the `memset` is
+        a dead store at -O2) and wipes the hex text and read buffers.
+  - [ ] M4R-4: the plaintext footprint gates forbid `vtr::crypto::`.
+  - [ ] M4R-5, M4R-6: a test of the 10 s handshake deadline; the resource-exhaustion
+        cases registered for the TLS twin, checking the HTTPS side, with mutations that
+        fail for the right reason.
+  - [ ] M4R-7: a shipped/test split for the TLS image (the test key and `/stats` only in
+        the test image), and a build-time refusal of the test credentials in shipped
+        builds.
+  - [ ] M4R-8: intermediates in the image's credentials, a key/leaf match check at
+        startup, and `_https._tcp` checked by a composition test.
+  - [ ] M4R-9: follows P10T-1's fix (24 KeyUpdate clients holding every HTTPS slot);
+        add the M4-level test once it lands.
+  - [ ] M4R-10, M4R-11: the timer and frame sizing comments for TLS builds; `abort()` for
+        the other freestanding platforms' TLS builds.
 - [ ] From the gap review (`plan/reviews/2026-12-11-gaps/`; placed by Claude under the
       delegation, 2026-12-11):
   - [ ] TLS exporters (RFC 8446 7.5, the RFC 5705 interface) in `tls`, and
