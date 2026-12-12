@@ -75,8 +75,18 @@ HTTPS ([phase 10](phase-10-tls-m4.md)). M4 is reached when all of these hold:
    fixed with failing-first tests or carried to the next phase.
 7. **Declared by Claude** (the owner's direction of 2026-12-08), after `tools/ci.sh all`.
 
-Evidence so far (2026-12-11): items 1 to 5 by the tests above (EVIDENCE). Not declared:
-phase 10's other items and the reviews of item 6 are open.
+Evidence so far (2026-12-11, linux-gcc and kvm-x86_64, a machine at load 30 to 100):
+`m1_linux_sockets_https`, `m1_linux_tap_https` and `m1_uefi_https` pass (on the image
+each flood peaked at 24 connections and was refused past it, 11 handshakes, the address
+kept and HTTPS served again across the link flap); `m1_sim_https` passes every row of
+the matrix (1,000 HTTP and 40 HTTPS clients all served, 123 handshakes per row, none
+failed, no frame fallback); `m1_sim_https_budget` passes (443 flooded: 24 held, 2,492
+plain sessions served, none failed; 80 flooded: 24 held, 97 HTTPS sessions served, none
+failed), and fails with the reserve removed from the budget rule (`tools/mutate.py`).
+The plaintext and TLS footprint gates pass. The x86-64 image grows from 307,200 to
+574,464 bytes of PE image and by 3.4 MB of `.bss` (24 TLS slots of 40,992 bytes, 16 more
+TCP connections). Not run: the AArch64 TLS image (`qemu-aarch64`). Not declared: phase
+10's other items and the reviews of item 6 are open.
 
 ## M3 definition
 

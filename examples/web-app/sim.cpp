@@ -1874,8 +1874,7 @@ void report_https(const sim_world& w, const char* name) {
                static_cast<unsigned long long>(w.sh.tls_failed),
                static_cast<unsigned long long>(w.sh.tls_refused),
                static_cast<unsigned long long>(w.sh.tls_gave_up), w.tls_clients_served(),
-               client_hosts * tls_clients_per_host,
-               static_cast<unsigned long long>(s.handshakes),
+               client_hosts * tls_clients_per_host, static_cast<unsigned long long>(s.handshakes),
                static_cast<unsigned long long>(s.handshake_failures), b.peak[0], b.peak[1],
                static_cast<unsigned long long>(b.refused[0]),
                static_cast<unsigned long long>(b.refused[1]));

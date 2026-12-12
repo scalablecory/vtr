@@ -402,7 +402,8 @@ int vtr::platform::app_main() noexcept {
   }
   static crypto::hmac_drbg tls_drbg = std::move(*drbg);
   static const web_app::tls_signer tls_key = std::move(*key);
-  static const std::span<const std::byte> chain[] = {std::as_bytes(std::span(web_app::credentials::leaf))};
+  static const std::span<const std::byte> chain[] = {
+      std::as_bytes(std::span(web_app::credentials::leaf))};
   static uptime_clock tls_clock{&ex};
   static web_app::https_server<net::tcp_listener> https_srv(
       {.random = tls_drbg,

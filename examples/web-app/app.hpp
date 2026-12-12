@@ -294,8 +294,8 @@ struct app {
                                   http_cfg, http_stats, stop, frame_storage);
     else
       co_await http::serve(env->http_listener(), env->timers(), env->spawner(), env->conn_pool(),
-                         env->resp_pool(), handler, http_cfg, http_stats, max_http_connections,
-                         stop, frame_storage);
+                           env->resp_pool(), handler, http_cfg, http_stats, max_http_connections,
+                           stop, frame_storage);
   }
 
   Env* env;

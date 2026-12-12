@@ -166,17 +166,16 @@ public:
   // The counters (report.hpp).
   template <class Emit>
   void report(Emit&& emit) const {
-    const telemetry::counter c[] = {
-        {"handshakes", stats_.handshakes},
-        {"handshake_failures", stats_.handshake_failures},
-        {"timer_failures", stats_.timer_failures},
-        telemetry::gauge("plain_active", budget_.active[0]),
-        telemetry::gauge("tls_active", budget_.active[1]),
-        telemetry::peak("plain_peak", budget_.peak[0]),
-        telemetry::peak("tls_peak", budget_.peak[1]),
-        {"plain_refused", budget_.refused[0]},
-        {"tls_refused", budget_.refused[1]},
-        telemetry::gauge("slots_in_use", slots_in_use())};
+    const telemetry::counter c[] = {{"handshakes", stats_.handshakes},
+                                    {"handshake_failures", stats_.handshake_failures},
+                                    {"timer_failures", stats_.timer_failures},
+                                    telemetry::gauge("plain_active", budget_.active[0]),
+                                    telemetry::gauge("tls_active", budget_.active[1]),
+                                    telemetry::peak("plain_peak", budget_.peak[0]),
+                                    telemetry::peak("tls_peak", budget_.peak[1]),
+                                    {"plain_refused", budget_.refused[0]},
+                                    {"tls_refused", budget_.refused[1]},
+                                    telemetry::gauge("slots_in_use", slots_in_use())};
     emit("https", std::span<const telemetry::counter>(c));
   }
 
@@ -276,16 +275,16 @@ private:
       if constexpr (requires { s->set_nodelay(true); })
         s->set_nodelay(true);
       ++st.active;
-      sp.spawn(run_tls(std::allocator_arg, frames, std::move(*s), *sl, *this, t, cp, rp, h, cfg,
-                       st, stop));
+      sp.spawn(run_tls(std::allocator_arg, frames, std::move(*s), *sl, *this, t, cp, rp, h, cfg, st,
+                       stop));
     }
   }
 
   template <class Timers, class Handler, class Frames>
   static vtr::task<void> run_tls(std::allocator_arg_t, Frames& f, stream_type s, slot_type& sl,
                                  https_server& self, Timers& t, buffer_pool& cp, buffer_pool& rp,
-                                 Handler& h, const http::server_config& cfg,
-                                 http::server_stats& st, io::cancel_token stop) {
+                                 Handler& h, const http::server_config& cfg, http::server_stats& st,
+                                 io::cancel_token stop) {
     {
       sl.conn.emplace(self.tls_cfg_, sl.storage);
       auto& state =
