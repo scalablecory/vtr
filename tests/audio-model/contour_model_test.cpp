@@ -762,6 +762,56 @@ TEST_CASE("zo model: excited crossfade is invariant to windows budgets and backp
   CHECK(b.frames.transition_remaining() == 0);
 }
 
+TEST_CASE("audio libraries: optional dynamics moving windows preserve output and state") {
+  using namespace vtr;
+  auto co = contour::prepare(11111.25);
+  audio_dynamics::config cfg;
+  cfg.amount = .8;
+  cfg.curve.threshold_db = -80;
+  auto plan = audio_dynamics::prepare(11111.25, cfg);
+  REQUIRE(co && plan);
+  std::array<signal_filter::section_state, 8> states_a{}, states_b{};
+  std::array<signal_filter::section_state, 2> band_a{}, band_b{};
+  std::array<audio_dynamics::group_state, 1> group_a{}, group_b{};
+  std::array<double, 2> scratch_a{}, scratch_b{}, bands_a{}, bands_b{};
+  std::array<double, 1> energy_a{}, energy_b{};
+  audio_dynamics::processor node_a, node_b;
+  REQUIRE(node_a.bind(*plan, 2, band_a, group_a, bands_a, energy_a));
+  REQUIRE(node_b.bind(*plan, 2, band_b, group_b, bands_b, energy_b));
+  contour::dynamic_cascade a, b;
+  REQUIRE(a.bind(*co, 2, states_a, scratch_a, .73, .8, {&node_a}));
+  REQUIRE(b.bind(*co, 2, states_b, scratch_b, .73, .8, {&node_b}));
+  std::array<float, 400> input{}, whole{}, partitioned{};
+  for (std::size_t i = 0; i < input.size(); ++i)
+    input[i] = input_at(i) * .25f;
+  REQUIRE(a.process(input, whole).produced == 200);
+  std::size_t position = 0;
+  for (std::size_t step = 0; position < 200 && step < 1000; ++step) {
+    const auto in_count = std::min(200 - position, 1 + step % 17);
+    const auto out_count = std::min(200 - position, step % 13);
+    const auto budget = step % 11;
+    const auto before_states = states_b;
+    const auto before_band = band_b;
+    const auto before_group = group_b;
+    const auto result =
+        b.process(std::span(input).subspan(position * 2, in_count * 2),
+                  std::span(partitioned).subspan(position * 2, out_count * 2), budget);
+    REQUIRE(result.why != audio_process::reason::failed);
+    CHECK(result.consumed == result.produced);
+    CHECK(result.produced == std::min({in_count, out_count, budget}));
+    if (!result.produced) {
+      CHECK(states_b == before_states);
+      CHECK(band_b == before_band);
+      CHECK(group_b == before_group);
+    }
+    position += result.produced;
+  }
+  REQUIRE(position == 200);
+  CHECK(whole == partitioned);
+  CHECK(states_a == states_b);
+  CHECK(band_a == band_b);
+  CHECK(group_a == group_b);
+}
 TEST_CASE("audio libraries: optional dynamics preparation and streaming allocate nothing") {
   std::array<vtr::signal_filter::section_state, 8> states{};
   std::array<vtr::signal_filter::section_state, 2> band{};

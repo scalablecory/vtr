@@ -79,8 +79,14 @@ I/O, resampling and automatic loudness normalization.
 excited failed rebind, sustained analytic center gain, opposite-polarity stereo,
 onset relief, separate groups, silence/reset and sticky/overflow/bypass faults.
 The Contour WAV simulation adds an independent long-double full-frame reference;
-the native cross-component test watches selected processing for C/C++ allocations.
+the native cross-component tests watch C/C++ allocations and compare exact output
+and histories across moving windows, backpressure and zero budgets.
 Standalone example: `dynamics_example`. Benchmark: `dynamics_bench` (active stereo).
 Artifact measurements, FMA/mutation/fuzz/profile/freestanding/standalone/review
 results and pending quiet timing baseline are in the owning
 [plan](../../../plan/adhoc/smartvektor-patents.md).
+The [implementation report](../../../research/projects/contour/bass-dynamics-implementation.md)
+records measured harmonic/IMD/DC products and their limited test conditions;
+these are characterization, not claims of perceptual transparency.
+The 2026-12-12 first-baseline guard refused at load 15.03 (limit 1.00) on an
+Intel Core i7-4810MQ; no timing was taken.

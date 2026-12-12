@@ -468,19 +468,23 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       gain-curve and linked dynamic-band components, optional binary64 wet-frame
       composition, WAV configuration/storage integration, meaningful numerical/
       artifact/streaming tests, mutations, fuzzing, gates and fresh review.
-      Work is in progress under decision 0064; first version is causal bounded
-      sustain reduction with attack preservation, retaining static defaults.
+      Software is implemented under decision 0064: causal bounded sustain
+      reduction with onset relief, retaining static defaults. Partial release
+      status: first quiet performance baselines remain outstanding; functional
+      evidence is in `research/projects/contour/bass-dynamics-implementation.md`.
 - [x] Analyze separating bass punch from sustained boom and its integration
       with Contour. See `research/projects/contour/bass-dynamics.md` and the
       retained standard-library probe. Quantify detector ripple, gain recovery
       and band-combination behavior; identify current fused-frame integration
       changes, independent primitives, caller storage and failure semantics.
-      Analysis is complete; production dynamics and listener preference are untested.
-- [ ] Prototype the proposed feedforward dynamic band and onset relief, using
-      independent envelope/gain/band primitives and shared frame orchestration.
-      Compare static cuts, sustain reduction, onset relief and optional positive
-      attack boost separately. Preserve current defaults and exact bypass;
-      apply the study's artifact, streaming, allocation and listening gates.
+      Analysis and production software verification are complete; listener
+      preference remains untested.
+- [ ] Evaluate the implemented feedforward dynamic band and onset relief through
+      comparative listening against static cuts and sustain reduction without
+      onset relief. Broaden artifact sweeps beyond the retained stationary probes.
+      Positive attack boost/lookahead remain separate future experiments. Preserve
+      current defaults and exact bypass; do not claim desired analog character
+      from numerical tests alone.
 - [x] Rename the active engine/package, namespace, headers, build targets, WAV
       app and tests from SmartVektor to owner-selected Contour. Preserve patent
       provenance and historical research records; verify current usage, mutation
@@ -1011,3 +1015,20 @@ current research/design scope; they are not claimed complete by documentation.
   arithmetic overflow on channel one after a valid channel zero, asserts both
   output samples unchanged and names the failing channel. GCC six dynamics
   cases and the selected 1-TU tidy pass; mutation proof remains required.
+- 2026-12-12: Bass dynamics software verification completes: 76 native cases on
+  GCC/optimized Clang/ASan, CLI, three corpus replays and static-no-dynamics
+  footprint pass. All six affected component gates and four actual QEMU runtime
+  link probes pass. FMA probes pass 37 cases. Config fuzzing is clean over
+  6,421,663 executions in 60 seconds. The actual-node stationary probe records
+  bounded observed gain ripple plus measurable harmonic/IMD/DC products, with
+  explicit limits on interpretation; no preferred sound or analog noise is claimed.
+  Independent follow-up resolves BD-R1/BD-R2 and accepts the new alias and exact
+  moving-window/state regressions. All 22 compile-valid mutations are killed
+  (21 in the batch plus a corrected 1/1 retry; invalid compile not counted).
+  Restored source again passes the full GCC suite, with no saved originals.
+  After owned jobs exit, all three new quiet-baseline guards refuse at load
+  15.03 (limit 1.00), external builds confirmed in other worktrees, exit 75.
+  No timing is taken; the release item remains partial only for first quiet
+  baselines. Code, config and software evidence are ready for listening trials;
+  comparative preference, broader artifact sweeps and hardware character remain
+  separate open work.

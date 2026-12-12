@@ -91,3 +91,47 @@ claims. Prior analysis is a proposal/reference, not evidence of runtime quality.
 Fixes and their failing-first/mutation evidence should cite BD-R1/BD-R2. Existing
 calibration, listening and causal attack/recovery limitations remain explicit;
 this review does not establish a preferred voicing or hardware fidelity.
+
+## Follow-up disposition
+
+Read commit `f6a44010` and the complete added cross-stage scratch-alias assertion
+in the WAV simulation and optional-dynamics moving-window/state case in the
+cross-component model test. No new findings arose from this follow-up.
+
+- **BD-R1 resolved:** `f6a44010` distinguishes the implemented optional dynamic
+  band from future extensions and updates the audio-process/filter-design test
+  counts to seven/four.
+- **BD-R2 resolved:** `f6a44010` moves arithmetic overflow to channel one and
+  checks both unchanged samples and the precise fault channel. The parent reports
+  mutation 13 killed: replacing deferred `bands_[c]` storage with immediate
+  `frame[c]` publication makes this late-channel atomicity regression fail.
+- The added resource assertion supplies otherwise complete dynamic storage but
+  aliases its band scratch with the cascade's frame scratch. It checks rejection
+  before output and retains the zero-strength path requiring no dynamic
+  workspace. The parent reports mutation 16 killed when the cross-stage scratch
+  alias check is removed.
+- The moving-window case checks exact progress, unchanged static/dynamic
+  histories under zero progress, and complete output/state equivalence to whole
+  processing, with a bounded driver loop.
+
+The parent additionally reports final integrations passing 76 native cases on
+GCC, optimized Clang and ASan, four QEMU runtime probes, all six component gates,
+and 37 FMA cases. These are supplied results, not independently rerun by this
+reviewer. The 22-mutation batch is still running, with one compile-invalid
+unused-parameter mutant awaiting correction; this report does **not** claim the
+complete batch passed. Quiet benchmark, calibration and listening limitations
+remain as recorded. This follow-up changed only the report and ran no compiler
+or mutation.
+
+## Author validation addendum after follow-up
+
+The serialized first mutation batch killed 21 cases and rejected one compile-invalid
+unused-parameter mutant. The corrected group-routing mutation then compiled and
+was killed (1/1). All 22 retained compile-valid recipes are therefore killed;
+the invalid compile is not counted as evidence. Restored-source GCC passes 76
+native cases, CLI, footprint and three replays, with no mutation originals left.
+The guarded first baselines for the three new components refused at load 15.03
+(limit 1.00), after owned jobs exited; external builds were verified in other
+worktrees. No benchmark ran. Detailed conditions and logs are in the
+[implementation evidence](../../research/projects/contour/bass-dynamics-implementation.md).
+This addendum records the author's final results, not an independent rerun.

@@ -106,6 +106,11 @@ TEST_CASE("contour-wav: selected dynamics requires storage while zero strength n
   work.dynamics_bands = band;
   CHECK(!wav_app::render(source, sink, *h, cfg, co, work));
   CHECK(sink.bytes.empty());
+  std::array<double, 1> energy{};
+  work.dynamics_energy = energy;
+  work.dynamics_bands = scratch; // The node must not borrow the cascade's frame scratch.
+  CHECK(!wav_app::render(source, sink, *h, cfg, co, work));
+  CHECK(sink.bytes.empty());
   cfg.strength = 0;
   REQUIRE(wav_app::render(source, sink, *h, cfg, co, work));
   CHECK(!sink.bytes.empty());

@@ -1,0 +1,178 @@
+[
+  {
+    "file": "libraries/media/signal-envelope/include/vtr/signal_envelope/envelope.hpp",
+    "from": "const double samples = rate * seconds;",
+    "to": "const double samples = rate * seconds * 2;",
+    "test": "envelope_test",
+    "filter": "time constants",
+    "why": "Physical smoother time constant against independent reference."
+  },
+  {
+    "file": "libraries/media/signal-envelope/include/vtr/signal_envelope/envelope.hpp",
+    "from": "power < 0",
+    "to": "power < -2",
+    "test": "envelope_test",
+    "filter": "invalid preparation",
+    "why": "Negative power must fail before updating a state."
+  },
+  {
+    "file": "libraries/media/gain-curve/include/vtr/gain_curve/compression.hpp",
+    "from": "const double slope = 1 - 1 / c.ratio;",
+    "to": "const double slope = 1 - .5 / c.ratio;",
+    "test": "gain_curve_test",
+    "filter": "hard and soft knees",
+    "why": "Independent compression ratio transfer."
+  },
+  {
+    "file": "libraries/media/gain-curve/include/vtr/gain_curve/compression.hpp",
+    "from": "const double t = d / c.knee_db + .5;",
+    "to": "const double t = d / c.knee_db + .4;",
+    "test": "gain_curve_test",
+    "filter": "hard and soft knees",
+    "why": "Independent soft-knee reference."
+  },
+  {
+    "file": "libraries/media/gain-curve/include/vtr/gain_curve/compression.hpp",
+    "from": "return std::min(c.range_db, slope * d);",
+    "to": "return slope * d;",
+    "test": "gain_curve_test",
+    "filter": "hard and soft knees",
+    "why": "Maximum sustained attenuation is explicit."
+  },
+  {
+    "file": "libraries/media/gain-curve/include/vtr/gain_curve/compression.hpp",
+    "from": "db * 0.1151292546497022842",
+    "to": "db * .1",
+    "test": "gain_curve_test",
+    "filter": "attenuation conversion",
+    "why": "dB-to-linear scale."
+  },
+  {
+    "file": "libraries/media/filter-design/include/vtr/filter_design/bands.hpp",
+    "from": "bilinear({0, omega / q, 0}",
+    "to": "bilinear({0, omega / q * .5, 0}",
+    "test": "filter_design_test",
+    "filter": "normalized bandpass",
+    "why": "Unity-center fixed band normalization."
+  },
+  {
+    "file": "libraries/media/audio-dynamics/include/vtr/audio_dynamics/band.hpp",
+    "from": "power / static_cast<double>(groups_[g].members)",
+    "to": "power",
+    "test": "dynamics_test",
+    "filter": "anti phase stereo",
+    "why": "Mean-square linking agrees with independent mono, without waveform cancellation."
+  },
+  {
+    "file": "libraries/media/audio-dynamics/include/vtr/audio_dynamics/band.hpp",
+    "from": "return map_.empty() ? 0 : map_[c];",
+    "to": "return c * 0;",
+    "test": "dynamics_test",
+    "filter": "explicit groups",
+    "why": "Explicit groups remain independent."
+  },
+  {
+    "file": "libraries/media/audio-dynamics/include/vtr/audio_dynamics/band.hpp",
+    "from": "cfg.amount == 0",
+    "to": "false",
+    "test": "dynamics_test",
+    "filter": "frame atomic faults",
+    "why": "Zero amount skips unusable wet arithmetic."
+  },
+  {
+    "file": "libraries/media/audio-dynamics/include/vtr/audio_dynamics/band.hpp",
+    "from": "cfg.punch_preserve * onset",
+    "to": "0 * onset",
+    "test": "dynamics_test",
+    "filter": "onset relief",
+    "why": "Onset relief changes initial gain independently of sustained reduction."
+  },
+  {
+    "file": "libraries/media/audio-dynamics/include/vtr/audio_dynamics/band.hpp",
+    "from": "frame[c] + (g - 1) * bands_[c]",
+    "to": "frame[c] + (1 - g) * bands_[c]",
+    "test": "dynamics_test",
+    "filter": "bounded sustained cut",
+    "why": "Dynamic band attenuation has the intended sign."
+  },
+  {
+    "file": "libraries/media/audio-dynamics/include/vtr/audio_dynamics/band.hpp",
+    "from": "bands_[c] = next.output;",
+    "to": "bands_[c] = next.output;\n      frame[c] = next.output;",
+    "test": "dynamics_test",
+    "filter": "frame atomic faults",
+    "why": "BD-R2: no early channel commit before a later arithmetic failure."
+  },
+  {
+    "file": "libraries/media/audio-process/include/vtr/audio_process/cascade.hpp",
+    "from": "const auto result = stage_.process(scratch_);",
+    "to": "for(auto& value:scratch_) value=static_cast<float>(value);\n          const auto result = stage_.process(scratch_);",
+    "test": "audio_process_test",
+    "filter": "preserves binary64",
+    "why": "No intermediate float32 rounding before the wet stage."
+  },
+  {
+    "file": "libraries/media/audio-process/include/vtr/audio_process/cascade.hpp",
+    "from": "if (strength_ != 0) {",
+    "to": "if (true) {",
+    "test": "audio_process_test",
+    "filter": "optional stage failures",
+    "why": "Global zero strength skips the complete wet stage."
+  },
+  {
+    "file": "libraries/media/audio-process/include/vtr/audio_process/cascade.hpp",
+    "from": "stage.aliases(scratch.data(), scratch.size_bytes())",
+    "to": "false",
+    "test": "contour_wav_sim",
+    "filter": "selected dynamics requires",
+    "why": "Cross-stage scratch aliases are rejected at bind before writing a header."
+  },
+  {
+    "file": "examples/contour-wav/app.hpp",
+    "from": "parameters[i].milliseconds ? x * .001 : x",
+    "to": "parameters[i].milliseconds ? x * .01 : x",
+    "test": "contour_wav_sim",
+    "filter": "dynamics config validates",
+    "why": "All fifteen parsed control values and time units."
+  },
+  {
+    "file": "examples/contour-wav/app.hpp",
+    "from": "return cfg.dynamics.amount > 0 && cfg.strength > 0;",
+    "to": "return cfg.dynamics.amount > 2 && cfg.strength > 0;",
+    "test": "contour_wav_sim",
+    "filter": "independent long double frame reference",
+    "why": "The selected dynamics path actually renders before mix/gain."
+  },
+  {
+    "file": "libraries/media/audio-dynamics/include/vtr/audio_dynamics/band.hpp",
+    "from": "const auto b = filter_design::normalized_bandpass",
+    "to": "void* (*volatile allocate)(std::size_t) = __builtin_malloc;\n  void* allocation = allocate(8);\n  __builtin_free(allocation);\n  const auto b = filter_design::normalized_bandpass",
+    "test": "contour_model_test",
+    "filter": "optional dynamics preparation",
+    "why": "Instrumented dynamic prepare and processing must allocate nothing."
+  },
+  {
+    "file": "libraries/media/audio-dynamics/include/vtr/audio_dynamics/band.hpp",
+    "from": "if (failed_)\n      return std::unexpected(fault_);",
+    "to": "if (false)\n      return std::unexpected(fault_);",
+    "test": "dynamics_test",
+    "filter": "frame atomic faults",
+    "why": "Errors remain sticky until reset or rebind."
+  },
+  {
+    "file": "libraries/media/audio-dynamics/include/vtr/audio_dynamics/band.hpp",
+    "from": "-cfg.amount * (1 - cfg.punch_preserve * onset) * *cut",
+    "to": "-static_cast<double>(static_cast<int>(cfg.amount)) * (1 - cfg.punch_preserve * onset) * *cut",
+    "test": "contour_wav_sim",
+    "filter": "independent long double frame reference",
+    "why": "Dynamics amount remains continuous rather than binary."
+  },
+  {
+    "file": "libraries/media/audio-dynamics/include/vtr/audio_dynamics/band.hpp",
+    "from": "c.body_seconds <= c.fast_seconds",
+    "to": "c.body_seconds < 0",
+    "test": "dynamics_test",
+    "filter": "preparation validates",
+    "why": "Coupled detector timing domain."
+  }
+]

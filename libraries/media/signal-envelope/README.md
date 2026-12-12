@@ -53,3 +53,6 @@ extreme convex updates and invalid/tiny/rounded-freeze domains.
 power updates. Profile/FMA/mutation/freestanding/standalone/review results and
 remaining first quiet benchmark baseline are recorded in the owning
 [plan](../../../plan/adhoc/smartvektor-patents.md).
+The 2026-12-12 first-baseline guard refused at load 15.03 (limit 1.00) on an
+Intel Core i7-4810MQ; no timing was taken. Full evidence and limits:
+[implementation report](../../../research/projects/contour/bass-dynamics-implementation.md).

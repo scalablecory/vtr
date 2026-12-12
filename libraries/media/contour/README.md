@@ -69,5 +69,9 @@ review pass; the standalone example is `contour_example`. The WAV composition
 also compares with six committed 80-digit time fixtures; FMA/mutation/allocation
 evidence is recorded in the
 [validation report](../../../research/projects/smartvektor/wav-example.md).
+The optional dynamic path adds a long-double full-chain oracle, exact moving-window
+state/output checks and cross-stage alias/allocation tests. Its profile, artifact,
+fuzz and mutation evidence is in the
+[bass dynamics report](../../../research/projects/contour/bass-dynamics-implementation.md).
 `contour_bench` provides the first benchmark target; quiet-machine baseline
 numbers remain pending and no throughput claim is made from smoke runs.
