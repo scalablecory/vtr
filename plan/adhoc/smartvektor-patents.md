@@ -792,3 +792,10 @@ current research/design scope; they are not claimed complete by documentation.
   All code and verification results are committed; the required quiet-machine
   measurement is the only remaining code-goal item. No user action or new
   hardware is required; the external build load must subside.
+- 2026-12-11: First continuation revalidated the unchanged committed worktree
+  and the sole remaining benchmark item. A new 45-second bounded lock attempt
+  also refused (exit 75), at load 15.34 with external builders/tidy active.
+  No benchmark ran. This is the second consecutive goal turn encountering the
+  same external quiet-machine blocker; the goal remains active pending a change
+  in host load. No additional correctness test or code change is justified by
+  this measurement-only failure.
