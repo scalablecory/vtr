@@ -19,8 +19,9 @@ inline constexpr std::uint32_t mode_8n1 = 0x20; // 8 bits, no parity (PAR 0b100)
 struct ier : regs::reg<0x08, std::uint32_t, regs::access::wo> {};
 struct idr : regs::reg<0x0c, std::uint32_t, regs::access::wo> {};
 struct imr : regs::reg<0x10, std::uint32_t, regs::access::ro> {};
-// Channel interrupt status: latched, write 1 to clear. RTRIG (bit 0) is set while the
-// receive FIFO holds at least RXWM characters; TIMEOUT (bit 8) after the receive timeout.
+// Channel interrupt status: latched, write 1 to clear. RTRIG (bit 0) is set when the
+// receive FIFO's level reaches RXWM (an event in UG1085; QEMU sets it while the level is
+// at or above); TIMEOUT (bit 8) after the receive timeout.
 struct cisr : regs::reg<0x14, std::uint32_t, regs::access::rw> {};
 inline constexpr std::uint32_t int_rtrig = 1u << 0, int_timeout = 1u << 8, int_all = 0x3fff;
 struct baudgen : regs::reg<0x18, std::uint32_t, regs::access::rw> {};
@@ -102,9 +103,9 @@ public:
       return -1;
     return static_cast<int>(r_.template read<uart_regs::fifo>().raw() & 0xff);
   }
-  // The receive interrupt: raised while the receive FIFO holds a character (RXWM 1), so
-  // no timeout is needed to see a lone byte. The interrupt line is level: the handler
-  // drains the FIFO with get() and then clears the status with ack().
+  // The receive interrupt: RTRIG with RXWM 1, raised when the receive FIFO's level
+  // reaches one character, so no timeout is needed to see a lone byte. The handler is
+  // receive(): it clears the status first and drains after.
   void enable_receive_interrupt() noexcept {
     namespace u = uart_regs;
     r_.template write<u::rxwm>(1);
@@ -122,6 +123,26 @@ public:
     if (v)
       r_.template write<uart_regs::cisr>(v);
     return v;
+  }
+  // The receive interrupt's handler: acknowledges, then passes every character in the
+  // FIFO to `f(char)` (at most uart_max_polls: a FIFO that never empties cannot hold the
+  // caller); returns how many. UG1085 describes RTRIG as an event (the FIFO's level
+  // reaching RXWM), latched until cleared. In this order a character that arrives after
+  // the drain found the FIFO empty raises RTRIG again; drained first and acknowledged
+  // after, that character's event would be cleared with the others and it would wait in
+  // the FIFO with nothing pending (P13B-6; Linux's xuartps clears first too). Where
+  // RTRIG follows the level (QEMU), the acknowledgement may be latched again at once:
+  // one interrupt that finds nothing, no character lost.
+  template <class F>
+  unsigned receive(F&& f) noexcept {
+    (void)ack();
+    unsigned n = 0;
+    for (int c = get(); c >= 0; c = get()) {
+      f(static_cast<char>(c));
+      if (++n == uart_max_polls)
+        break;
+    }
+    return n;
   }
   [[nodiscard]] std::uint64_t dropped() const noexcept { return dropped_; }
 
