@@ -488,6 +488,68 @@ TEST_CASE("netstack-ipv4: a closed connection held by a zero window does not sto
   advance(n, milliseconds(1));
 }
 
+TEST_CASE("netstack-ipv4: a closed connection whose peer stopped acknowledging is reset for a "
+          "new one on a full table (decision 0064)") {
+  // Review M4R-1: peers that complete the handshake and then vanish leave every connection
+  // the application closes in FIN-WAIT-1 for the minutes of its FIN's retransmissions.
+  // Those connections must not keep new clients out of a full table, with or without SYN
+  // cookies; a fresh one (no timeout yet) is still waited for, as a draining connection.
+  for (const bool cookies : {false, true}) {
+    sim_network n(28);
+    n.syn_cookies = cookies;
+    auto& h = n.add_host(2);
+    auto l = h.net.tcp_listen(80);
+    REQUIRE(l.has_value());
+    raw_peer peer(n.seg);
+    n.ex.spawn(capture(peer));
+    peer.send(arp_reply_to(h.port.mac(), addr(2)));
+    advance(n, milliseconds(1));
+    std::vector<net::tcp_stream> accepted;
+    io::cancel_source stop;
+    n.ex.spawn(accept_all(*l, &accepted, stop.token()));
+    for (std::uint16_t i = 0; i < 32; ++i)
+      REQUIRE(handshake(n, peer, h, static_cast<std::uint16_t>(43000 + i)) != 0);
+    advance(n, milliseconds(1));
+    REQUIRE(accepted.size() == 32u);
+    // The application closes them all; the peer acknowledges nothing from now on.
+    for (auto& s : accepted)
+      s.close();
+    advance(n, milliseconds(1));
+    CHECK_EQ(h.net.connections_in_use(), 32u);
+    // Within the first retransmission timeout they count as draining: a SYN waits
+    // (dropped, or answered with a cookie), nothing is reset.
+    peer.captured.clear();
+    peer.send(syn_frame(h.port.mac(), addr(2), 44000, 1000));
+    advance(n, milliseconds(1));
+    CHECK_EQ(h.net.stats().tcp_orphans_reset, 0u);
+    CHECK_EQ(h.net.stats().tcp_syn_evicted, 0u);
+    CHECK_EQ(h.net.connections_in_use(), 32u);
+    // After it, a new client gets the slot of the one that timed out first, which is reset.
+    advance(n, seconds(2));
+    // (Three timeouts made the neighbor entry stale, RFC 9293 MUST-20: answer its ARP.)
+    peer.send(arp_reply_to(h.port.mac(), addr(2)));
+    advance(n, milliseconds(1));
+    peer.captured.clear();
+    const std::uint32_t next = handshake(n, peer, h, 44001);
+    CHECK(next != 0);
+    advance(n, milliseconds(1));
+    CHECK_EQ(h.net.stats().tcp_orphans_reset, 1u);
+    CHECK_EQ(h.net.stats().tcp_syn_evicted, 0u);
+    CHECK_EQ(accepted.size(), 33u);
+    CHECK_EQ(h.net.connections_in_use(), 32u);
+    std::size_t resets = 0;
+    for (auto& f : peer.captured)
+      if (f.size() >= 54 && std::to_integer<std::uint8_t>(f[23]) == ip::proto::tcp &&
+          load_be16(f.data() + 36) >= 43000 && load_be16(f.data() + 36) < 43032 &&
+          (std::to_integer<std::uint8_t>(f[34 + 13]) & tcp::flag::rst) != 0)
+        ++resets;
+    CHECK_EQ(resets, 1u);
+    stop.request_cancel();
+    peer.stop.request_cancel();
+    advance(n, milliseconds(1));
+  }
+}
+
 namespace {
 struct manual_clock {
   instant t{1'000'000'000};

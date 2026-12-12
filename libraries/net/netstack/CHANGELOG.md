@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A connection the application has closed whose peer stopped acknowledging (its data or
+  FIN timed out at least once, or a zero window holds it) is reset when the table is full
+  and its slot given to the new connection, with or without SYN cookies (decision 0064,
+  review M4R-1; `stack_stats::tcp_orphans_reset`). Peers that vanished after the handshake
+  held FIN-WAIT-1 entries for about five minutes and kept every new client out; a
+  connection that has timed out no longer counts as draining. Cost: one 8-byte counter and
+  272 bytes of code in `alloc_conn`'s full-table path (x86-64, clang 20 -O2) (netstack_ipv4_test "a closed
+  connection whose peer stopped acknowledging is reset for a new one on a full table").
 - `stack::ping` (RFC 1122 3.2.2.6, RFC 4443 4.1; review P9V6-19): echo requests over ICMP
   or ICMPv6 with the reply's source, identifier, sequence, data and round-trip time;
   `net::echo_reply`. Linked only by a composition that pings (`src/stack_echo.cpp`); the

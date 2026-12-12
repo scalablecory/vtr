@@ -116,8 +116,10 @@ struct stack_stats {
   // ICMP.
   std::uint64_t icmp_errors_sent = 0, icmp_errors_rate_limited = 0, icmp_errors_received = 0,
                 icmp_errors_ignored = 0, udp_no_port = 0, unknown_protocol = 0;
-  // TCP SYN backlog evictions (decision 0022) and challenge ACK throttling (RFC 5961 7).
-  std::uint64_t tcp_syn_evicted = 0, challenge_acks_suppressed = 0;
+  // TCP SYN backlog evictions (decision 0022), closed connections whose peer stopped
+  // acknowledging reset for a new one on a full table (decision 0064), and challenge ACK
+  // throttling (RFC 5961 7).
+  std::uint64_t tcp_syn_evicted = 0, tcp_orphans_reset = 0, challenge_acks_suppressed = 0;
   // SYN cookies sent, and ACKs that returned a valid one (a connection made from it).
   std::uint64_t tcp_syn_cookies_sent = 0, tcp_syn_cookies_accepted = 0;
   // IGMP and ARP address defense (RFC 5227 2.4).

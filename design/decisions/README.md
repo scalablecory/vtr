@@ -79,5 +79,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0060](0060-first-physical-nics.md) | The first physical NICs: the Intel 82574L and 82576 as one driver with a chip each | proposed |
 | [0062](0062-component-names-kept.md) | Directory, include-path and namespace mismatches kept, with a mapping table in `libraries/README.md` | proposed |
 | [0063](0063-quic-transport.md) | QUIC: sans-I/O transport, the TLS handshake interface, fixed pools and recovery | proposed |
+| [0064](0064-orphans-under-table-pressure.md) | Orphaned TCP connections that stop acknowledging are reset when the table is full | proposed |
 
 Records are added to this index as they land.
