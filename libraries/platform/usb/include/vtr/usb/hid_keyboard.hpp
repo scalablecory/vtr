@@ -11,10 +11,17 @@
 // run() reads the interrupt endpoint every `poll_period` (the endpoint's bInterval, at
 // least 1 ms) and turns each report into key events: a usage in the new report and not the
 // old one is a press, the reverse a release; modifier bits are events of usages E0 to E7.
-// What the device sends is untrusted: a report shorter than 8 bytes, and the phantom
-// state (every key slot ErrorRollOver, usage 1), are dropped and counted, leaving the
-// previous state. Events wait in a ring of `Events`; when it is full the newest event is
-// dropped and counted. next() takes the oldest.
+// What the device sends is untrusted: a report shorter than 8 bytes, and an error report
+// (any key slot holding ErrorRollOver, POSTFail or ErrorUndefined, usages 1 to 3: the
+// phantom state of HID 1.11 appendix C is ErrorRollOver in every slot, and a report
+// mixing an error code with keys is no better), are dropped and counted, leaving the
+// previous state. A usage repeated in one report is one key. Events wait in a ring of
+// `Events`; when it is full the newest event is dropped and counted. next() takes the
+// oldest.
+//
+// A halted endpoint (a read answered with STALL) is cleared, CLEAR_FEATURE(ENDPOINT_HALT)
+// with the toggle back to DATA0 (USB 2.0 9.4.5), and read again the next period.
+// Endpoints of 8 to 64 bytes are taken (a boot report is 8; the read buffer holds 64).
 #pragma once
 
 #include <array>
@@ -34,7 +41,9 @@ namespace vtr::usb::hid {
 
 inline constexpr std::uint8_t class_hid = 0x03, subclass_boot = 0x01, protocol_keyboard = 0x01;
 inline constexpr std::uint8_t request_set_idle = 0x0a, request_set_protocol = 0x0b;
-inline constexpr std::uint8_t usage_error_rollover = 0x01, usage_left_control = 0xe0;
+inline constexpr std::uint8_t usage_error_rollover = 0x01, usage_post_fail = 0x02,
+                              usage_error_undefined = 0x03, usage_left_control = 0xe0;
+inline constexpr std::uint16_t max_report_packet = 64; // the read buffer
 
 struct keyboard_function {
   std::uint8_t configuration = 0;
@@ -63,7 +72,8 @@ find_keyboard(std::span<const std::byte> config) noexcept {
     if (!in_kbd)
       continue;
     if (const auto e = parse_endpoint(*v); e && e->type == transfer_type::interrupt &&
-                                           e->dir() == direction::in && e->max_packet >= 8) {
+                                           e->dir() == direction::in && e->max_packet >= 8 &&
+                                           e->max_packet <= max_report_packet) {
       if (w.malformed())
         return std::nullopt;
       f.in = *e;
@@ -84,18 +94,19 @@ struct report {
     return false;
   }
 };
-// Nothing for fewer than 8 bytes or the phantom state (ErrorRollOver in every slot).
+// Nothing for fewer than 8 bytes or an error report (a slot holding usage 1, 2 or 3:
+// ErrorRollOver, POSTFail, ErrorUndefined; the phantom state is one).
 constexpr std::optional<report> parse_report(std::span<const std::byte> s) noexcept {
   if (s.size() < 8)
     return std::nullopt;
   report r;
   r.modifiers = std::to_integer<std::uint8_t>(s[0]);
-  bool phantom = true;
+  bool error = false;
   for (std::size_t i = 0; i < 6; ++i) {
     r.keys[i] = std::to_integer<std::uint8_t>(s[2 + i]);
-    phantom &= r.keys[i] == usage_error_rollover;
+    error |= r.keys[i] >= usage_error_rollover && r.keys[i] <= usage_error_undefined;
   }
-  if (phantom)
+  if (error)
     return std::nullopt;
   return r;
 }
@@ -141,7 +152,8 @@ struct key_event {
 struct keyboard_stats {
   std::uint64_t reports = 0;
   std::uint64_t bad_reports = 0; // shorter than 8 bytes
-  std::uint64_t phantom = 0;     // ErrorRollOver in every slot
+  std::uint64_t phantom = 0;     // error reports (usages 1 to 3 in a slot)
+  std::uint64_t halts = 0;       // halted endpoints cleared
   std::uint64_t events = 0;
   std::uint64_t events_dropped = 0; // the ring was full
   std::uint64_t read_errors = 0;    // interrupt reads that failed (not NAKs)
@@ -159,11 +171,12 @@ public:
   keyboard& operator=(const keyboard&) = delete;
 
   // Brings up function `f` of enumerated device `d` (both stay where they are while the
-  // keyboard runs). `scratch`: the requests' (no data stages), returned when done.
-  // Errors: the requests' (host.hpp); SET_PROTOCOL must be taken.
+  // keyboard runs). `scratch`: the requests' (no data stages); released (back to its
+  // pool) when start() ends. Errors: the requests' (host.hpp); SET_PROTOCOL must be
+  // taken; invalid_argument for no scratch, or an endpoint outside 8 to 64 bytes.
   task<io::result<void>> start(device& d, const keyboard_function& f, vtr::lease scratch,
                                io::cancel_token stop) {
-    if (scratch.empty())
+    if (scratch.empty() || f.in.max_packet < 8 || f.in.max_packet > max_report_packet)
       co_return std::unexpected(io::error::invalid_argument);
     scratch.clear();
     auto c = co_await control(*h_, *timers_, d.ep0, set_configuration(f.configuration),
@@ -188,6 +201,8 @@ public:
       ++stats_.idle_refused;
     }
     in_ = endpoint_pipe(d.address, f.in, d.speed);
+    dev_ = &d;
+    in_address_ = f.in.address;
     poll_period = time::milliseconds(f.in.interval == 0 ? 1 : f.in.interval);
     ready_ = true;
     co_return io::result<void>{};
@@ -214,13 +229,20 @@ public:
       co_return;
     while (!stop.requested()) {
       // One packet per read: a report fills a packet, so a longer request would run on
-      // into the next report.
-      const std::size_t n = in_.max_packet < 64 ? in_.max_packet : 64;
+      // into the next report. (start() took only endpoints of at most 64 bytes.)
+      const std::size_t n = in_.max_packet;
       auto c = co_await submit(*h_, in_, vtr::lease::borrow(std::span(buf_.bytes).first(n)), stop);
       if (c.status) {
         take(c.buffer.bytes());
       } else if (c.status.error() == io::error::canceled || c.status.error() == io::error::closed) {
         break;
+      } else if (c.status.error() == io::error::unsupported) { // halted: clear it (9.4.5)
+        ++stats_.read_errors;
+        in_.toggle = false;
+        auto r =
+            co_await control(*h_, *timers_, dev_->ep0, clear_halt(in_address_), vtr::lease{}, stop);
+        if (r.status)
+          ++stats_.halts;
       } else if (c.status.error() != io::error::timed_out) {
         ++stats_.read_errors;
       }
@@ -249,13 +271,25 @@ private:
       if (was != now)
         push({static_cast<std::uint8_t>(usage_left_control + bit), now, r->modifiers, 0});
     }
-    for (auto k : last_.keys)
-      if (k > usage_error_rollover + 2 && !r->holds(k))
+    // Slot 0 means no key; parse_report took no error usages. A usage repeated in one
+    // report is one key: only its first slot counts.
+    for (std::size_t i = 0; i < 6; ++i) {
+      const auto k = last_.keys[i];
+      if (k != 0 && first_slot(last_, i) && !r->holds(k))
         push({k, false, r->modifiers, 0});
-    for (auto k : r->keys)
-      if (k > usage_error_rollover + 2 && !last_.holds(k))
+    }
+    for (std::size_t i = 0; i < 6; ++i) {
+      const auto k = r->keys[i];
+      if (k != 0 && first_slot(*r, i) && !last_.holds(k))
         push({k, true, r->modifiers, to_ascii(k, r->modifiers)});
+    }
     last_ = *r;
+  }
+  static bool first_slot(const report& r, std::size_t i) noexcept {
+    for (std::size_t j = 0; j < i; ++j)
+      if (r.keys[j] == r.keys[i])
+        return false;
+    return true;
   }
   void push(const key_event& e) noexcept {
     if (count_ == Events) {
@@ -270,7 +304,9 @@ private:
   H* h_;
   T* timers_;
   pipe in_{};
-  static_storage<64, 8> buf_{};
+  device* dev_ = nullptr;
+  std::uint8_t in_address_ = 0;
+  static_storage<max_report_packet, 8> buf_{};
   report last_{};
   std::array<key_event, Events> ring_{};
   std::size_t head_ = 0, count_ = 0;

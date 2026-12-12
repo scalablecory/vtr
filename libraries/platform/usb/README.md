@@ -21,9 +21,11 @@ behind a hub; it is not a device-side (gadget) stack.
   status, port reset and disable, so a function behind a hub enumerates like one on a
   root port (`enumerate_port` disables the port of a device that fails).
 - `usb::hid::keyboard`: a keyboard in the HID boot protocol (8-byte reports turned into
-  press and release events with US-layout characters, a bounded event ring).
-- Halted endpoints: the ECM driver clears a STALLed bulk or notification endpoint
-  (CLEAR_FEATURE(ENDPOINT_HALT)) and restarts its toggle at DATA0.
+  press and release events with US-layout characters, a bounded event ring). Reports
+  with an error usage (ErrorRollOver, POSTFail, ErrorUndefined) keep the state; a usage
+  repeated in one report is one key; interrupt endpoints of 8 to 64 bytes.
+- Halted endpoints: the ECM driver and the HID keyboard clear a STALLed endpoint
+  (CLEAR_FEATURE(ENDPOINT_HALT)) and restart its toggle at DATA0.
 
 Untrusted input: descriptors, strings, notifications, hub status and keyboard reports from a USB device, fuzzed by its own target (`usb_descriptor_fuzz`)
 Footprint gate: `usb_footprint`
@@ -142,7 +144,11 @@ Mutations (`tools/mutate.py`, each `[killed]`, test and filter given):
   function behind a hub accepted (`low-speed device behind`);
 - `hid_keyboard.hpp` (`usb_hid_test`): the phantom state taken as keys (`phantom`); a
   read longer than one packet (`presses and releases`); SET_PROTOCOL asking for the
-  report protocol (`boot protocol`); no wait after a failed read (`not in a spin`).
+  report protocol (`boot protocol`); no wait after a failed read (`not in a spin`); a
+  repeated usage pressed or released twice (`repeated in one report`); POSTFail and
+  ErrorUndefined taken as keys (`POSTFail and ErrorUndefined`, review P13BS-19); no
+  clear of a halted endpoint (`halted endpoint is cleared`); an endpoint over 64 bytes
+  taken by `find_keyboard` or `start` (`more than 64 bytes`).
 
 Review fixes (`plan/reviews/2026-12-12-p13b-usb-rpi.md`), each `[killed]` (linux-gcc):
 - `hub.hpp`: no port disable after a failed enumeration (`usb_test`, `review P13BU-1`);

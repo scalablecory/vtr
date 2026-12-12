@@ -40,6 +40,8 @@ public:
   std::deque<bytes> reports;
   int protocol = -1, idle = -1;
   bool refuse_idle = false, refuse_protocol = false, stall_reports = false;
+  bool halted = false; // STALL until CLEAR_FEATURE(ENDPOINT_HALT) of 0x81 (9.4.5)
+  unsigned halts_cleared = 0;
 
   void press(std::uint8_t modifiers, std::initializer_list<std::uint8_t> keys) {
     bytes r(8, std::byte{0});
@@ -51,7 +53,7 @@ public:
   }
   reply in(std::uint8_t ep, std::size_t max, bytes& data) override {
     data.clear();
-    if (configuration != 1 || ep != 1 || stall_reports)
+    if (configuration != 1 || ep != 1 || stall_reports || halted)
       return reply::stall;
     if (reports.empty())
       return reply::nak;
@@ -64,6 +66,12 @@ public:
   reply out(std::uint8_t, std::span<const std::byte>) override { return reply::stall; }
 
 protected:
+  void on_clear_halt(std::uint8_t ep) override {
+    if (ep == 0x81) {
+      halted = false;
+      ++halts_cleared;
+    }
+  }
   reply class_request(const setup_packet& s, std::span<const std::byte>, bytes&) override {
     if (s.request_type != (request_type::class_ | request_type::to_interface) || s.index != 0)
       return reply::stall;
@@ -300,4 +308,86 @@ TEST_CASE("hid: typing a line") {
   }
   CHECK_EQ(line, "hello\n");
   CHECK_EQ(f.kbd.stats().events_dropped, 0u);
+}
+
+// --- review 2026-12-12-p13b-sd-lan95xx: P13BS-6, 10, 11, 19 --------------------------------
+
+TEST_CASE("hid: a usage repeated in one report is one press and one release") {
+  fixture f;
+  REQUIRE(f.started.has_value());
+  f.start_run();
+  f.fn.press(0, {0x04, 0x04, 0x04}); // a hostile or broken keyboard
+  f.fn.press(0, {0x05, 0x04, 0x05}); // a still held; b pressed, twice over
+  f.fn.press(0, {});
+  f.settle(time::milliseconds(100));
+  CHECK_EQ(f.kbd.stats().events, 4u); // a down, b down, a up, b up
+  CHECK_EQ(f.typed(), "ab");
+}
+
+TEST_CASE("hid: POSTFail and ErrorUndefined reports, alone or among keys, keep the state") {
+  fixture f;
+  REQUIRE(f.started.has_value());
+  f.start_run();
+  f.fn.press(0, {0x04});                             // a down
+  f.fn.press(0, {hid::usage_post_fail, 0x05});       // an error report: no b, no a up
+  f.fn.press(0, {0x04, hid::usage_error_undefined}); // likewise
+  f.fn.reports.push_back(bytes(8, std::byte{hid::usage_post_fail})); // self-test failed
+  f.fn.press(0, {});                                                 // a up
+  f.settle(time::milliseconds(200));
+  CHECK_EQ(f.kbd.stats().phantom, 3u);
+  CHECK_EQ(f.kbd.stats().events, 2u);
+  auto a = f.kbd.next();
+  auto b = f.kbd.next();
+  REQUIRE(a && b);
+  CHECK(a->usage == 0x04 && a->pressed);
+  CHECK(b->usage == 0x04 && !b->pressed);
+  bytes mixed(8, std::byte{0});
+  mixed[2] = std::byte{0x04};
+  mixed[3] = std::byte{hid::usage_error_rollover};
+  CHECK(!hid::parse_report(mixed));
+}
+
+TEST_CASE("hid: a halted endpoint is cleared and the keyboard reads on") {
+  fixture f;
+  REQUIRE(f.started.has_value());
+  f.fn.halted = true;
+  f.fn.press(0, {0x0b});
+  f.fn.press(0, {});
+  f.start_run();
+  f.settle(time::milliseconds(100));
+  CHECK_EQ(f.fn.halts_cleared, 1u);
+  CHECK_EQ(f.kbd.stats().halts, 1u);
+  CHECK_EQ(f.typed(), "h");
+}
+
+TEST_CASE("hid: an endpoint of more than 64 bytes is not taken") {
+  keyboard_model m;
+  auto big = m.configurations[0];
+  // The endpoint descriptor is the last 7 bytes: wMaxPacketSize 512.
+  const std::size_t ep = big.size() - 7;
+  big[ep + 4] = std::byte{0x00};
+  big[ep + 5] = std::byte{0x02};
+  CHECK(!hid::find_keyboard(big));
+  // And start() refuses one built by hand.
+  fixture f(false);
+  struct up_big {
+    static task<void> run(fixture& f, io::result<void>& out) {
+      auto spd = co_await reset_root_port(f.hc, f.ex, {});
+      lease buf = f.pool.try_acquire();
+      if (!spd || !co_await enumerate(f.hc, f.ex, *spd, 1, buf, f.d, {}))
+        co_return;
+      hid::keyboard_function k;
+      k.configuration = 1;
+      k.in.address = 0x81;
+      k.in.type = transfer_type::interrupt;
+      k.in.max_packet = 512;
+      k.in.interval = 1;
+      out = co_await f.kbd.start(f.d, k, std::move(buf), {});
+    }
+  };
+  io::result<void> out = std::unexpected(io::error::closed);
+  REQUIRE(f.run(up_big::run(f, out)));
+  REQUIRE(!out.has_value());
+  CHECK(out.error() == io::error::invalid_argument);
+  CHECK(!f.kbd.ready());
 }
