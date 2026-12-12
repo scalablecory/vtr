@@ -243,6 +243,35 @@ RP1's peripheral specification is public, so its blocks get models.
       model implements, as the PLIC's lines are on QEMU (moved from phase 9 by Claude
       under the delegation, 2026-12-10: QEMU does not model it).
 
+## Review of the merged 13b work (2026-12-11)
+
+`plan/reviews/2026-12-11-p13b-devices.md`: 4 confirmed bugs, 6 plausible bugs, 3 hazard
+groups, 1 performance finding, and 3 surviving mutations. Until each fix lands, these
+items are partial:
+- the secondary-core entry (P13B-2, -3, -7);
+- the PL011 stream (P13B-1);
+- the BCM2835/2836 interrupt controller (P13B-5, -8);
+- the system timer (P13B-10);
+- the mailbox (P13B-9).
+
+- [ ] Fix the review's findings, each with a test that fails first:
+  - P13B-1: the PL011's transmit stops after the receive ring fills (an interrupt mask
+    of 0 read as "closed"). Add a stream test driven by interrupts only, and writes
+    longer than the FIFO on QEMU.
+  - P13B-2: cores started by PSCI enter at EL2 where EL2 exists. Drop to EL1, and add a
+    QEMU test with `virtualization=on` on `virt` and `xlnx-zcu102`.
+  - P13B-3: exclude `/memreserve/` and `/reserved-memory` from free memory.
+  - P13B-4: `<<` and `>>` in `dts2dtb.py`.
+  - P13B-5 to P13B-10: a DSB before the doorbell; the Cadence RTRIG order; cache
+    invalidation after running with the MMU off; finding the BCM2835 shortcut
+    interrupts; mailbox timeouts and stale answers; a compare written after the counter
+    has already passed it.
+  - P13B-11 to P13B-14: spin-table release addresses checked; GIC init clearing the
+    state an earlier stage left; the e1000, `bind_irq` and console hazards; a BREAK that
+    doesn't block the core.
+  - The surviving mutations (`room_again`, the mini UART FIFO clear, the Cadence FIFO
+    reset) and `hal/arm/README.md`'s class names.
+
 ## Virtual machines (from the gap review; Claude, under the delegation, 2026-12-11)
 
 - [ ] virtio-console: an out-of-band channel on VMs that is not the UART, because
