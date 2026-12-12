@@ -65,6 +65,11 @@ hub (see `platforms/rpi-3b`), TLS (no TLS image for this board yet), IPv6.
   and 501, ping; the shipped image serves no test service.
 - `rpi_zero_2w_no_function_qemu`: without a USB function the image powers the USB domain
   through the firmware, waits for a connect, reports that none came and stops.
+- Recovery after a USB loss (review P13BU-11): `usb_test` (unplug mid-transfer,
+  repeated flaps, a function that comes back different) and `dwc2_test` over the
+  register model run the composition's `root_path` and supervisor. Not on QEMU:
+  unplugging usb-net (`device_del`) makes QEMU 11.1.4's DWC2 model assert (`usb_ep_get`,
+  a channel still retried after a NAK).
 - `rpi_zero_2w_footprint`: no hub driver, no GEM, virtio or Intel NIC code; the DWC2
   host, ECM and the stack present.
 - Simulated twin: partial (the USB path is simulated in `usb_test` and `dwc2_test`; the

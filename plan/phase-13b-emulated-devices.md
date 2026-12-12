@@ -345,8 +345,8 @@ without it, shown with `tools/mutate.py` (linux-gcc).
       P13BU-11": a detach mid-transfer, repeated flaps, a function that comes back
       different, port and hub losses behind a hub, a function that lost its address, a
       loss with nothing in flight; `dwc2_test` "review P13BU-11" over the register model;
-      on QEMU, `m1_rpi_zero_2w` and `m1_rpi_3b` unplug usb-net through the monitor and
-      plug it in again).
+      not on QEMU: unplugging usb-net from raspi3b (`device_del`) makes QEMU 11.1.4's
+      DWC2 model assert in `usb_ep_get` on a channel it still retries after a NAK).
 - [x] P13BU-12 (CDC-ECM): a transmit deadline: each send is canceled at `tx_limit` (2 s),
       counted in `tx_timeouts`, its slot free at the terminal completion; a send whose
       deadline cannot be armed is refused (`usb_test` "review P13BU-12", "deadline cannot

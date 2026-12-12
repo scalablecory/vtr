@@ -9,8 +9,7 @@ Starts the composition in an unprivileged network namespace, resolves its name w
 (a legacy unicast query to 224.0.0.251:5353, cross-checked with dig), makes two HTTP requests with curl to the
 resolved address, and checks that the uptime advances. For linux-tap and uefi the app gets
 its address from dnsmasq over DHCP. For uefi the virtio link is then taken down and up
-through the QEMU monitor (for kernel, the Pi images, the usb-net function is unplugged
-and plugged in again): the image must report both, keep its address (DHCP INIT-REBOOT)
+through the QEMU monitor: the image must report both, keep its address (DHCP INIT-REBOOT)
 and serve again.
 
 --https (M4): the composition is the TLS build, serving HTTP on port 80 and HTTPS on 443
@@ -222,8 +221,10 @@ def main():
     nic_device = {'virtio': 'virtio-net-pci', 'e1000e': 'e1000e', 'igb': 'igb'}[nic]
     # kernel: a Raspberry Pi kernel image on QEMU raspi3b (--dtb its tree), the network
     # QEMU's usb-net on the DWC2 root port (--board zero2w) or behind a usb-hub (--board 3b).
-    # usb-net does not model link changes: the flap is the function unplugged and plugged in
-    # again through the monitor (device_del, device_add), which the image recovers from.
+    # usb-net does not model link changes, so there is no link flap. Nor can the function be
+    # unplugged instead (device_del): QEMU 11.1.4's DWC2 model then asserts in usb_ep_get on a
+    # channel it still retries after a NAK (hcd-dwc2.c, dwc2_work_bh); the recovery is tested
+    # against the simulated host and the register model (usb_test, dwc2_test).
     board = sys.argv[sys.argv.index('--board') + 1] if '--board' in sys.argv[3:] else 'zero2w'
     dtb = sys.argv[sys.argv.index('--dtb') + 1] if '--dtb' in sys.argv[3:] else None
     # The images without a wall clock: no Date header, platform frame counters in /stats.
@@ -258,12 +259,11 @@ def main():
             elif kind == 'kernel':
                 net = ['-netdev', 'tap,id=n0,ifname=tap0,script=no,downscript=no']
                 if board == '3b':
-                    net += ['-device', 'usb-hub,port=1']
-                usb_net = 'usb-net,netdev=n0,mac=02:76:74:72:00:02,id=nic0,port=' + (
-                    '1.1' if board == '3b' else '1')
-                mon = os.path.join(tempfile.mkdtemp(prefix='vtr-m1-'), 'monitor')
-                cmd = qemu_run.qemu_command_kernel(target, 'raspi3b', dtb) + net + [
-                    '-device', usb_net, '-monitor', 'unix:%s,server,nowait' % mon]
+                    net += ['-device', 'usb-hub,port=1',
+                            '-device', 'usb-net,netdev=n0,mac=02:76:74:72:00:02,port=1.1']
+                else:
+                    net += ['-device', 'usb-net,netdev=n0,mac=02:76:74:72:00:02,port=1']
+                cmd = qemu_run.qemu_command_kernel(target, 'raspi3b', dtb) + net
             else:
                 tmp = tempfile.mkdtemp(prefix='vtr-m1-')
                 vars_ = os.path.join(tmp, 'vars.fd')
@@ -362,20 +362,12 @@ def main():
             subprocess.run(['ping', '-c', '1', '-W', '2', addr], check=True, capture_output=True)
         if mon:
             # Carrier loss and return: reported by the image, the lease confirmed, served again.
-            # On the Pi (usb-net models no carrier) the function is unplugged and plugged in
-            # again (review P13BU-11): the image re-enumerates it and brings the link back.
-            if kind == 'kernel':
-                monitor(mon, 'device_del nic0')
-            else:
-                monitor(mon, 'set_link n0 off')
-            if not wait_output(out, 'link down', time.time() + 10):
+            monitor(mon, 'set_link n0 off')
+            if not wait_output(out, 'link down', time.time() + 5):
                 raise RuntimeError('no "link down" from the image')
             time.sleep(1.0)
-            if kind == 'kernel':
-                monitor(mon, 'device_add ' + usb_net)
-            else:
-                monitor(mon, 'set_link n0 on')
-            if not wait_output(out, 'link up', time.time() + (30 if kind == 'kernel' else 5)):
+            monitor(mon, 'set_link n0 on')
+            if not wait_output(out, 'link up', time.time() + 5):
                 raise RuntimeError('no "link up" from the image')
             # The responder probes its name again on link return (RFC 6762 13) and answers
             # nothing while it does; let that finish (about 1 s, noticed within 1 s).

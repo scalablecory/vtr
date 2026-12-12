@@ -177,8 +177,10 @@ configurations in use at once, string languages other than the first offered.
 `usb_test` (linux-gcc, linux-clang, linux-asan), the `usb_descriptor_fuzz` target with
 its seed corpus, the shared packet contract for `ecm_device`, `dwc2_test` over the DWC2
 register model, and on QEMU raspi3b the Pi compositions (`platforms/rpi-3b` through
-usb-hub, `platforms/rpi-zero-2w`), whose M1 tests unplug usb-net through the monitor and
-plug it in again. The recovery cases run a composition's view (the supervisor, the
+usb-hub, `platforms/rpi-zero-2w`). Recovery is not tested on QEMU: unplugging usb-net
+from raspi3b (`device_del`) makes QEMU 11.1.4's DWC2 model assert in `usb_ep_get` on a
+channel it still retries after a NAK (`dwc2_work_bh`), whatever the guest does. The
+recovery cases run a composition's view (the supervisor, the
 notification reader, a receive loop that stops on `closed`, a link watcher every
 250 ms) in virtual time with a bound on the loop's turns, so a spin fails them.
 

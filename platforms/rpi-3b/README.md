@@ -59,7 +59,8 @@ live for the image's lifetime.
 
 The LAN95xx Ethernet, SD card block reads (phase 13b lists them for this board; not
 done), Wi-Fi and Bluetooth, split transactions (a high-speed hub with a full-speed
-function), hot-plug behind the hub, TLS, IPv6.
+function), more than one function behind the hub (a lost one is looked for again on
+every port, the first ECM function taken), TLS, IPv6.
 
 ## Verification
 
@@ -70,6 +71,11 @@ function), hot-plug behind the hub, TLS, IPv6.
   checks the firmware powered the USB domain).
 - The port loop (`hub_device::enumerate_port`, a failed device's port disabled so it
   cannot hide the next one) is `usb_test` "review P13BU-1".
+- Recovery after a USB loss (review P13BU-11): `usb_test` "a function behind a hub comes
+  back after port and hub losses" and "a loss with nothing in flight" run the
+  composition's `hub_path` and supervisor. Not on QEMU: unplugging usb-net
+  (`device_del`) makes QEMU 11.1.4's DWC2 model assert (`usb_ep_get`, a channel still
+  retried after a NAK).
 - `rpi_3b_footprint`: the hub driver present; no GEM, virtio or Intel NIC code.
 - Simulated twin: partial (the hub and the USB path are simulated in `usb_test`; the
   whole composition has no simulated build yet).
