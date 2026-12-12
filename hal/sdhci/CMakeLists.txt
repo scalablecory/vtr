@@ -5,7 +5,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # An SD Host Controller (SDHCI) as an sd::host_controller (phase 13b, decision 0080): the
 # BCM283x's Arasan "EMMC" block, QEMU's raspi3b and sdhci-pci. Programmed I/O, 32-bit
 # accesses only. Header-only.
-vtr_library(NAME sdhci KIND driver HEADER_ONLY DEPS core buffer async-io regs sd)
+vtr_library(NAME sdhci KIND driver HEADER_ONLY DEPS core buffer time async-io regs sd)
 vtr_test(NAME sdhci_test SOURCES tests/sdhci_test.cpp DEPS sdhci executor pools simulation)
 vtr_fuzz(NAME sdhci_status_fuzz SOURCES fuzz/status_fuzz.cpp DEPS sdhci executor pools
   simulation CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

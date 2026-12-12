@@ -14,13 +14,18 @@ struct waiter : sd::request {
 };
 void mark(sd::request& r) noexcept { static_cast<waiter&>(r).done = true; }
 
+struct still_clock { // nothing waits on the inhibit here
+  time::instant now() const noexcept { return {}; }
+};
+
 struct rig {
   sd::testing::sim_card card;
   sdhci::testing::sim_sdhci dev{card};
+  still_clock clock;
   drv_t drv;
   std::array<std::byte, 4096> mem{};
   rig() {
-    (void)drv.init(dev.bus());
+    (void)drv.init(dev.bus(), time::clock_ref(clock));
     // Straight to the transfer state, as sd::card's init leaves the card.
     for (auto c :
          {sd::command{0, 0, sd::response_type::none}, sd::command{55, 0, sd::response_type::r1},

@@ -9,6 +9,8 @@
 // checks each against the pattern qemu_run.py's --sd-pattern wrote (block i starts with i,
 // then ((i * 131) ^ (j * 7) ^ (j >> 8)) & 0xff), writes two blocks and reads them back, and
 // prints "sd demo ok". Without a card it reports that and exits with status 2.
+#include "sd_check.hpp"
+
 #include <cstring>
 #include <optional>
 #include <vtr/exec/event_loop.hpp>
@@ -42,100 +44,16 @@ task<void> service(exec::interrupt_source& irq, io::cancel_token stop) {
   }
 }
 
-bool is_pattern(std::span<const std::byte> b, std::uint32_t lba) {
-  std::uint32_t head = 0;
-  std::memcpy(&head, b.data(), 4);
-  if (head != lba)
-    return false;
-  for (std::uint32_t j = 4; j < 512; ++j)
-    if (b[j] != static_cast<std::byte>(((lba * 131) ^ (j * 7) ^ (j >> 8)) & 0xff))
-      return false;
-  return true;
-}
-
-// Reads [first, first + count) in requests of `per` blocks and checks every block.
-task<bool> read_check(card_t& c, std::uint64_t first, std::uint32_t count, std::uint32_t per) {
-  for (std::uint32_t done = 0; done < count; done += per) {
-    auto r = co_await c.read_blocks(first + done, per, pool.try_acquire());
-    if (!r.status) {
-      platform::print("sd: read of %u blocks at %llu failed (%d)\n", per,
-                      static_cast<unsigned long long>(first + done),
-                      static_cast<int>(r.status.error()));
-      co_return false;
-    }
-    for (std::uint32_t i = 0; i < per; ++i)
-      if (!is_pattern(r.buffer.bytes().subspan(std::size_t{i} * 512, 512),
-                      static_cast<std::uint32_t>(first + done + i))) {
-        platform::print("sd: block %llu does not hold its pattern\n",
-                        static_cast<unsigned long long>(first + done + i));
-        co_return false;
-      }
-  }
-  co_return true;
-}
-
-task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
+// The checks are sd_check.hpp's, which the simulated twin (platforms/rpi-3b/sim_sd.cpp)
+// runs too.
+task<void> app(exec::executor& ex, exec::interrupt_source& irq, time::clock_ref clock) {
   io::cancel_source stop;
   exec::task_scope s(ex);
   s.spawn(service(irq, stop.token()));
   card_t card(hc, ex);
-  const auto start = ex.now();
-  if (auto r = co_await card.init({}); !r) {
-    platform::print("sd: no card (%d)\n", static_cast<int>(r.error()));
-    exit_status = 2;
-  } else {
-    const auto& i = card.info();
-    const auto id = sd::parse_cid(i.cid);
-    char name[9] = {}; // the OEM's two characters, a space, the product's five
-    name[0] = id.oem[0];
-    name[1] = id.oem[1];
-    name[2] = ' ';
-    std::memcpy(name + 3, id.product, 5);
-    for (char& ch : name)
-      if (ch != 0 && (ch < 0x20 || ch > 0x7e))
-        ch = '?';
-    platform::print("sd: %s card %s, %llu blocks, RCA %x, %u-bit bus at %u Hz, "
-                    "identified in %u ms\n",
-                    i.high_capacity ? "SDHC/SDXC" : (i.version2 ? "SDSC v2" : "SDSC v1"), name,
-                    static_cast<unsigned long long>(i.blocks), static_cast<unsigned>(i.rca),
-                    static_cast<unsigned>(i.bus_width), static_cast<unsigned>(i.clock_hz),
-                    static_cast<unsigned>((ex.now() - start).ns / 1'000'000));
-    const std::uint64_t last = i.blocks - 1;
-    bool ok = co_await read_check(card, 0, 16, 1);
-    ok = ok && co_await read_check(card, 64, 64, 8);
-    ok = ok && co_await read_check(card, 1024, 256, 128);
-    ok = ok && co_await read_check(card, last, 1, 1);
-    if (ok)
-      platform::print("sd: blocks read and checked: 337 (single, 8 and 128 per request)\n");
-    // A write and its read-back: two blocks near the end, written with block 10's
-    // pattern renumbered as theirs.
-    if (ok) {
-      lease w = pool.try_acquire();
-      for (std::uint32_t b = 0; b < 2; ++b) {
-        std::byte* p = w.append(512).data();
-        const auto lba = static_cast<std::uint32_t>(last - 2 + b);
-        std::memcpy(p, &lba, 4);
-        for (std::uint32_t j = 4; j < 512; ++j)
-          p[j] = static_cast<std::byte>(((lba * 131) ^ (j * 7) ^ (j >> 8)) & 0xff);
-      }
-      const auto wr = co_await card.write_blocks(last - 2, std::move(w));
-      ok = wr.status.has_value() && co_await read_check(card, last - 2, 2, 2);
-      platform::print("sd: write and read-back of 2 blocks %s\n", ok ? "ok" : "FAILED");
-    }
-    const auto& cs = card.stats();
-    const auto& hs = hc.stats();
-    platform::print("sd: %llu reads, %llu writes, %llu blocks; %llu commands, %llu data blocks "
-                    "through the port, %llu errors\n",
-                    static_cast<unsigned long long>(cs.reads),
-                    static_cast<unsigned long long>(cs.writes),
-                    static_cast<unsigned long long>(cs.blocks_read + cs.blocks_written),
-                    static_cast<unsigned long long>(hs.commands),
-                    static_cast<unsigned long long>(hs.data_blocks),
-                    static_cast<unsigned long long>(hs.command_errors + hs.data_errors +
-                                                    hs.command_timeouts + hs.data_timeouts));
-    all_ok = ok;
-    exit_status = ok ? 0 : 1;
-  }
+  const auto out = co_await sd_demo::run(card, hc, pool, &platform::print, clock);
+  exit_status = static_cast<int>(out);
+  all_ok = out == sd_demo::outcome::ok;
   stop.request_cancel();
   co_await s.join();
 }
@@ -188,13 +106,13 @@ int vtr::platform::app_main() noexcept {
   sdhci::options o;
   o.base_clock_hz = static_cast<std::uint32_t>(*rate);
   o.card_detect_broken = true; // the BCM2835's slot has no card detect to the controller
-  if (auto r = hc.init(bus(reg->address), o); !r) {
+  platform::clock clock;       // outlives hc's use of it (shut down below)
+  if (auto r = hc.init(bus(reg->address), time::clock_ref(clock), o); !r) {
     platform::print("sd: SDHCI init failed (%d)\n", static_cast<int>(r.error()));
     return 1;
   }
   platform::print("sd: SDHCI spec version %u at 0x%llx, base clock %u Hz\n", hc.spec_version() + 1,
                   static_cast<unsigned long long>(reg->address), hc.base_clock());
-  platform::clock clock;
   exec::fixed_executor<16> ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   platform::interrupt_lines lines;
@@ -204,7 +122,7 @@ int vtr::platform::app_main() noexcept {
     return 1;
   }
   platform::idle_source idle;
-  exec::run(ex, app(ex, irq), idle, irq, hc);
+  exec::run(ex, app(ex, irq, time::clock_ref(clock)), idle, irq, hc);
   hc.shutdown();
   if (!all_ok)
     return exit_status;

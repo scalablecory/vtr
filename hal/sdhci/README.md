@@ -19,7 +19,7 @@ not do SDIO or UHS signalling.
 - Only 32-bit register accesses (the BCM2835 drops narrower writes); card detect, or a
   slot without it.
 
-Entry points: `init(bus, options)`, `submit(sd::request&)`, `poll()`, `card_present()`,
+Entry points: `init(bus, clock, options)`, `submit(sd::request&)`, `poll()`, `card_present()`,
 `set_clock(hz)`, `set_bus_width(bits)`, `shutdown()`, `stats()`. The composition binds the
 controller's interrupt and calls `poll()` when it fires (all status enables and signal
 enables are on, so a level line asserts while anything is pending).
@@ -49,8 +49,15 @@ queues; completions run from `poll()` or `shutdown()`, never inline. Nothing all
 - A block size of at most 2048 bytes and 65535 blocks per request (the register fields);
   `sd::card` asks for 512-byte blocks, at most 128.
 - Resets and the clock's stability poll at most `reset_polls` (100000) times; a command
-  waits for the inhibit bits at most `inhibit_polls` (100000) polls, then fails with
-  `io_failure`.
+  waits for the inhibit bits at most `inhibit_limit` (750 ms by the clock `init` is
+  given, longer than an SDXC erase's 500 ms busy), then the lines are reset and it fails
+  with `io_failure`.
+- Before a command the completion, buffer and error status bits are cleared, so status
+  left from an earlier request cannot end it; a Transfer Complete before every block moved
+  fails the request (`io_failure`) after a DAT line reset.
+- After `shutdown()` (or before `init`), every request submitted is completed with
+  `closed` at the next `poll()`, canceled or not: `sd::card`'s `command_limit` relies on
+  the host completing its requests, and this one always does while polled.
 - No coroutine frames: the driver is callback-driven; `sd::submit` is an awaiter.
 
 ## Known hazards
@@ -73,7 +80,10 @@ model and fails on any register access the core would refuse or any controller o
 rule broken. Initialization and its failures, both clock dividers, the block contract
 suite for SDHC and SDSC cards over the controller, multi-block transfers, every error
 mapping (command and data timeouts, CRC errors, removal), cancellation, a stuck
-inhibit, the interrupt line, shutdown. `sdhci_status_fuzz` raises hostile status bits
+inhibit failed at `inhibit_limit` (not before), the interrupt line, shutdown and the
+requests after it (closed at once, also through `sd::card`), stale status before a
+command, an early Transfer Complete (the model's `end_transfer_after`), the DAT line
+reset after a canceled read (the model's `dat_busy()`). `sdhci_status_fuzz` raises hostile status bits
 while requests run. On QEMU raspi3b: `rpi_3b_sd_qemu` and `rpi_3b_no_card_qemu`.
 
 Mutations (`tools/mutate.py` on `include/vtr/sdhci/sdhci.hpp`, each `[killed]` by
@@ -81,6 +91,11 @@ Mutations (`tools/mutate.py` on `include/vtr/sdhci/sdhci.hpp`, each `[killed]` b
 - R2 not shifted to the register's numbering (`SDHC card initializes`);
 - errors completed as success (`command timeout`);
 - `card_detect_broken` ignored (`card detect broken`);
+- requests after shutdown never completed (`request after shutdown`, `shut-down host
+  fails at once`); the inhibit wait unbounded, or ended at half the limit
+  (`inhibit_limit`); no line reset on cancel (`canceled read resets the DAT line`);
+  stale status not cleared (`stale completion status`); an early Transfer Complete
+  accepted (`Transfer Complete before every block`);
 - in `platforms/aarch64-kernel/demo/sd_demo.cpp`, the card pins at ALT0 instead of ALT3
   (QEMU then gives the card to SDHOST): `rpi_3b_sd_qemu` fails.
 

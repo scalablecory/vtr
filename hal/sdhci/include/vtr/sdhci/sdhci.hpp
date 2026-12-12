@@ -21,7 +21,12 @@
 //
 // Bounded waits: the software resets and the internal clock's stability are polled at most
 // `reset_polls` times; a command waits for the inhibit bits to clear at most
-// `inhibit_polls` polls before it fails with io_failure.
+// `inhibit_limit` (750 ms, by the clock init() is given: longer than the 500 ms an SDXC
+// card may stay busy after a write, shorter than sd::card's command limit) before it fails
+// with io_failure, however often poll() runs.
+//
+// A host that is not running (before init(), after shutdown()) completes every request
+// it is given with closed, from its next poll(), so a submitter is never left waiting.
 #pragma once
 
 #include <algorithm>
@@ -34,11 +39,12 @@
 #include <vtr/io/error.hpp>
 #include <vtr/regs/regs.hpp>
 #include <vtr/sd/sd.hpp>
+#include <vtr/time/time.hpp>
 
 namespace vtr::sdhci {
 
 inline constexpr std::uint32_t reset_polls = 100'000;
-inline constexpr std::uint32_t inhibit_polls = 100'000;
+inline constexpr time::duration inhibit_limit = time::milliseconds(750);
 
 namespace reg {
 using regs::access;
@@ -143,10 +149,12 @@ public:
 
   // Resets the controller (Software Reset for All), powers the bus at 3.3 V, enables the
   // interrupts it uses and sets the identification clock. `bus`: the controller's 256
-  // bytes of registers.
-  std::expected<void, init_error> init(B bus, options o = {}) noexcept {
+  // bytes of registers; `clock`: what the inhibit wait is timed by (it stays valid while
+  // the host runs).
+  std::expected<void, init_error> init(B bus, time::clock_ref clock, options o = {}) noexcept {
     shutdown();
     r_ = regs::block<B>(bus);
+    clock_ = clock;
     o_ = o;
     version_ = (r_.template read<reg::version>().raw() >> bits::version_shift) & bits::version_mask;
     const std::uint32_t caps = r_.template read<reg::capabilities>().raw();
@@ -242,8 +250,15 @@ public:
   // Card insertion and removal are acknowledged here whatever runs (a level-triggered
   // line would otherwise stay up), and so is anything pending with no request running.
   bool poll() noexcept {
-    if (!ready_)
-      return false;
+    if (!ready_) { // not running: what was submitted since is refused
+      bool any = false;
+      while (sd::request* r = q_.pop_front()) {
+        r->status = std::unexpected(io::error::closed);
+        r->on_complete(*r);
+        any = true;
+      }
+      return any;
+    }
     bool any = false;
     const std::uint32_t ev = r_.template read<reg::interrupt_status>().raw() &
                              (bits::int_card_insert | bits::int_card_remove);
@@ -296,7 +311,7 @@ private:
       return false;
     cur_ = r;
     phase_ = phase::inhibit;
-    waited_ = 0;
+    waiting_ = false;
     moved_ = 0;
     return true;
   }
@@ -416,7 +431,11 @@ private:
     const std::uint32_t need =
         bits::ps_cmd_inhibit | (has_data || busy ? bits::ps_dat_inhibit : 0u);
     if (r_.template read<reg::present>().raw() & need) {
-      if (++waited_ >= inhibit_polls) {
+      const time::instant now = clock_.now();
+      if (!waiting_) {
+        waiting_ = true;
+        inhibit_since_ = now;
+      } else if (now - inhibit_since_ >= inhibit_limit) {
         ++stats_.inhibit_timeouts;
         line_reset(true);
         finish(std::unexpected(io::error::io_failure));
@@ -525,15 +544,23 @@ private:
     r->on_complete(*r);
   }
 
+  // The clock until init() gives one: never read (nothing runs before init).
+  struct no_clock {
+    time::instant now() const noexcept { return {}; }
+  };
+  static inline no_clock no_clock_{};
+
   mutable regs::block<B> r_{}; // reading Present State changes nothing
+  time::clock_ref clock_{no_clock_};
   options o_{};
   std::uint32_t version_ = 0, base_hz_ = 0, clock_hz_ = 0;
   intrusive_list<sd::request> q_;
   sd::request* cur_ = nullptr;
   phase phase_ = phase::inhibit;
-  std::uint32_t waited_ = 0, moved_ = 0;
+  std::uint32_t moved_ = 0;
+  time::instant inhibit_since_{};
   host_stats stats_{};
-  bool ready_ = false, removed_ = false;
+  bool ready_ = false, removed_ = false, waiting_ = false;
 };
 
 } // namespace vtr::sdhci

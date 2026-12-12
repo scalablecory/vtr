@@ -36,7 +36,7 @@ struct fixture {
   explicit fixture(sd::testing::card_options co = {}, sim_sdhci::options mo = {},
                    sdhci::options o = {}, bool start = true)
       : sc(co), dev(sc, mo), card(drv, ex) {
-    auto r = drv.init(dev.bus(), o);
+    auto r = drv.init(dev.bus(), time::clock_ref(clock), o);
     ok = r.has_value();
     if (!ok)
       err = r.error();
@@ -357,7 +357,7 @@ TEST_CASE("sdhci: a Command Inhibit that never clears fails init at the command 
   CHECK_EQ(g.dev.commands, 0u); // nothing was written over the inhibit
 }
 
-TEST_CASE("sdhci: a Command Inhibit that never clears fails a polled request with io_failure") {
+TEST_CASE("sdhci: a Command Inhibit that never clears fails a request at inhibit_limit") {
   sim_sdhci::options mo;
   mo.inhibit_sticks = true;
   fixture g({}, mo, {}, false);
@@ -368,10 +368,18 @@ TEST_CASE("sdhci: a Command Inhibit that never clears fails a polled request wit
   w.cmd = {sd::cmd::go_idle_state, 0, sd::response_type::none};
   w.on_complete = [](sd::request& q) noexcept { static_cast<waiter&>(q).done = true; };
   g.drv.submit(w);
-  for (std::uint32_t i = 0; i <= sdhci::inhibit_polls && !w.done; ++i) {
+  // However often it is polled, the wait is timed (a busy loop polls fast; a card may
+  // hold DAT0 busy for 500 ms).
+  for (int i = 0; i < 300'000 && !w.done; ++i) {
     g.dev.step();
     g.drv.poll();
   }
+  CHECK(!w.done);
+  g.w.wait(g.w.now() + sdhci::inhibit_limit - time::milliseconds(1));
+  g.drv.poll();
+  CHECK(!w.done);
+  g.w.wait(g.w.now() + time::milliseconds(1));
+  g.drv.poll();
   REQUIRE(w.done);
   REQUIRE(!w.status.has_value());
   CHECK(w.status.error() == io::error::io_failure);
@@ -417,4 +425,129 @@ TEST_CASE("sdhci: shutdown fails queued requests with closed") {
   f.drv.poll(); // a is written
   f.drv.shutdown();
   CHECK_EQ(closed, 2);
+}
+
+// --- review 2026-12-12-p13b-sd-lan95xx: P13BS-4, 8, 17 -------------------------------------
+
+TEST_CASE("sdhci: a request after shutdown completes with closed, canceled or not") {
+  fixture f;
+  REQUIRE(f.up);
+  f.drv.shutdown();
+  sd::request a, b;
+  int closed = 0;
+  io::cancel_source src;
+  for (auto* r : {&a, &b}) {
+    r->cmd = {sd::cmd::send_status, std::uint32_t{f.card.info().rca} << 16, sd::response_type::r1};
+    r->context = &closed;
+    r->on_complete = [](sd::request& q) noexcept {
+      if (!q.status && q.status.error() == io::error::closed)
+        ++*static_cast<int*>(q.context);
+    };
+  }
+  b.token = src.token();
+  f.drv.submit(a);
+  f.drv.submit(b);
+  CHECK_EQ(closed, 0);  // never inline
+  src.request_cancel(); // what sd::card's command_limit deadline does
+  CHECK(f.drv.poll());
+  CHECK_EQ(closed, 2);
+  CHECK(!f.drv.poll());
+}
+
+TEST_CASE("sdhci: the card driver over a shut-down host fails at once, not at the limit") {
+  fixture f;
+  REQUIRE(f.up);
+  f.drv.shutdown();
+  const time::instant start = f.w.now();
+  auto c = f.read(1);
+  REQUIRE(!c.status.has_value());
+  CHECK(c.status.error() == io::error::closed);
+  CHECK(f.w.now() == start);
+  CHECK(!c.buffer.empty()); // the lease came back with the completion
+}
+
+TEST_CASE("sdhci: stale completion status from before a command does not end it") {
+  fixture f;
+  REQUIRE(f.up);
+  std::memset(f.sc.block(6).data(), 0x66, 512);
+  // A late Command Complete and Transfer Complete (an earlier request's) pending when the
+  // next read is written.
+  f.dev.s.raise(sdhci::reg::interrupt_status::offset,
+                sdhci::bits::int_cmd_complete | sdhci::bits::int_transfer_complete);
+  auto c = f.read(6, 2);
+  REQUIRE(c.status.has_value());
+  CHECK(c.buffer.bytes()[0] == std::byte{0x66});
+}
+
+TEST_CASE("sdhci: a Transfer Complete before every block moved fails the request") {
+  fixture f;
+  REQUIRE(f.up);
+  // A write, where only the controller can tell, through the card driver (which then
+  // stops the card and waits out its programming).
+  f.dev.end_transfer_after = 2;
+  auto c = f.write(100, 4, 0x77);
+  REQUIRE(!c.status.has_value());
+  CHECK(c.status.error() == io::error::io_failure);
+  CHECK(f.write(100, 4, 0x78).status.has_value());
+  // A read straight at the controller (the card driver would also catch it by its length).
+  std::array<std::byte, 4 * 512> mem{};
+  struct waiter : sd::request {
+    bool done = false;
+  } w;
+  w.cmd = {sd::cmd::read_multiple_block, 0, sd::response_type::r1};
+  w.data = sd::data_direction::read;
+  w.blocks = 4;
+  w.buffer = lease::borrow(std::span(mem));
+  w.on_complete = [](sd::request& q) noexcept { static_cast<waiter&>(q).done = true; };
+  f.dev.end_transfer_after = 2;
+  f.drv.submit(w);
+  for (int i = 0; i < 10'000 && !w.done; ++i) {
+    f.dev.step();
+    f.drv.poll();
+  }
+  REQUIRE(w.done);
+  REQUIRE(!w.status.has_value());
+  CHECK(w.status.error() == io::error::io_failure);
+}
+
+TEST_CASE("sdhci: a canceled read resets the DAT line before the next command") {
+  fixture f;
+  REQUIRE(f.up);
+  struct waiter : sd::request {
+    bool done = false;
+  } w;
+  std::array<std::byte, 8 * 512> mem{};
+  io::cancel_source src;
+  w.cmd = {sd::cmd::read_multiple_block, 0, sd::response_type::r1};
+  w.data = sd::data_direction::read;
+  w.blocks = 8;
+  w.buffer = lease::borrow(std::span(mem));
+  w.token = src.token();
+  w.on_complete = [](sd::request& q) noexcept { static_cast<waiter&>(q).done = true; };
+  f.drv.submit(w);
+  for (int i = 0; i < 4; ++i) { // the command and a block or two
+    f.dev.step();
+    f.drv.poll();
+  }
+  REQUIRE(!w.done);
+  src.request_cancel();
+  f.drv.poll();
+  REQUIRE(w.done);
+  CHECK(w.status.error() == io::error::canceled);
+  // The controller's data transfer is over: no DAT inhibit left for the next command.
+  CHECK(!f.dev.dat_busy());
+  CHECK_EQ(f.drv.stats().line_resets, 1u);
+  // CMD12 (R1b: it needs DAT) goes out at once; the card leaves its data state.
+  sd::request stop;
+  bool done = false;
+  stop.cmd = {sd::cmd::stop_transmission, 0, sd::response_type::r1b};
+  stop.context = &done;
+  stop.on_complete = [](sd::request& q) noexcept { *static_cast<bool*>(q.context) = true; };
+  f.drv.submit(stop);
+  for (int i = 0; i < 8 && !done; ++i) {
+    f.drv.poll();
+    f.dev.step();
+  }
+  CHECK(done);
+  CHECK(f.sc.state() == sd::card_state::tran);
 }

@@ -75,14 +75,22 @@ elseif(NOT VTR_FREESTANDING)
   # function behind a simulated hub; the link fault matrix with a flap, USB bring-up, /stats.
   vtr_test(NAME m1_sim_rpi_3b SOURCES ${VTR_ROOT}/examples/web-app/sim_rpi.cpp
     ARGS "fault matrix" LABELS "m1;sim" TIMEOUT 900
-    DEPS http mdns dhcp netstack dwc2 usb executor simulation pools random telemetry)
+    DEPS http mdns dhcp netstack dwc2 usb lan95xx executor simulation pools random telemetry)
   if(TARGET m1_sim_rpi_3b)
     target_include_directories(m1_sim_rpi_3b PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
-      ${VTR_ROOT}/hal/dwc2/tests)
+      ${VTR_ROOT}/hal/dwc2/tests ${VTR_ROOT}/hal/lan95xx/tests ${VTR_ROOT}/examples/web-app)
     target_compile_definitions(m1_sim_rpi_3b PRIVATE VTR_WEB_APP_BOARD_RPI_3B)
     add_test(NAME m1_sim_rpi_3b_usb COMMAND m1_sim_rpi_3b "USB bring-up")
     add_test(NAME m1_sim_rpi_3b_stats COMMAND m1_sim_rpi_3b "/stats")
     set_tests_properties(m1_sim_rpi_3b_usb m1_sim_rpi_3b_stats PROPERTIES
       LABELS "m1;sim" TIMEOUT 120)
+  endif()
+  # The rpi_3b_sd image's twin: its checks (demo/sd_check.hpp) over the SDHCI register model
+  # and the SD card model.
+  vtr_test(NAME rpi_3b_sd_sim SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/sim_sd.cpp LABELS "sim"
+    DEPS sdhci sd executor simulation pools)
+  if(TARGET rpi_3b_sd_sim)
+    target_include_directories(rpi_3b_sd_sim PRIVATE ${VTR_ROOT}/hal/sdhci/tests
+      ${VTR_ROOT}/platforms/aarch64-kernel/demo)
   endif()
 endif()

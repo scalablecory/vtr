@@ -17,6 +17,14 @@ struct waiter : sd::request {
   bool done = false;
 };
 void mark(sd::request& r) noexcept { static_cast<waiter&>(r).done = true; }
+// Time moves 1 ms per reading, so an inhibit wait ends within the bounded run.
+struct step_clock {
+  time::instant t{};
+  time::instant now() noexcept {
+    t += time::milliseconds(1);
+    return t;
+  }
+};
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
@@ -25,9 +33,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   sd::testing::sim_card card(co);
   sdhci::testing::sim_sdhci dev(card);
   std::array<std::byte, 2048> mem{};
+  step_clock clock;
   {
     drv_t drv;
-    if (!drv.init(dev.bus()))
+    if (!drv.init(dev.bus(), time::clock_ref(clock)))
       std::abort();
     waiter w[4];
     w[0].cmd = {sd::cmd::read_multiple_block, 0, sd::response_type::r1};

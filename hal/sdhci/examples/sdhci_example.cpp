@@ -26,11 +26,11 @@ int main() {
   sd::testing::sim_card sc;
   sc.block(0)[0] = std::byte{0xeb}; // a boot sector's jump
   sdhci::testing::sim_sdhci dev(sc);
-  drv_t drv;
-  if (!drv.init(dev.bus()))
-    return 1;
   sim::world w;
   sim::virtual_clock clock{w};
+  drv_t drv;
+  if (!drv.init(dev.bus(), time::clock_ref(clock)))
+    return 1;
   exec::fixed_executor<16> ex{time::clock_ref(clock)};
   card_t card(drv, ex);
   fixed_buffer_pool<1024, 2> pool;

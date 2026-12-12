@@ -57,6 +57,9 @@ public:
   space s;
   std::vector<const char*> violations;
   bool inserted = true;
+  // A controller that ends the next data transfer after this many blocks with Transfer
+  // Complete and no error (a fault the driver must not take as success); -1: never.
+  int end_transfer_after = -1;
   unsigned commands = 0, resets = 0, blocks = 0;
 
   typename space::bus_type bus() noexcept { return s.bus(); }
@@ -71,6 +74,8 @@ public:
     return ((cc >> bits::cc_divider_lo_shift) & 0xff) |
            (((cc >> bits::cc_divider_hi_shift) & 3) << 8);
   }
+  // Command Inhibit (DAT): a data transfer or a busy the controller still runs.
+  bool dat_busy() const noexcept { return dat_active_ || busy_end_; }
   bool four_bit() const noexcept {
     return (s.peek(reg::host_control::offset) & bits::hc_4bit) != 0;
   }
@@ -124,7 +129,7 @@ public:
       return true;
     }
     ++blocks;
-    if (++done_blocks_ == want_blocks_) {
+    if (++done_blocks_ == want_blocks_ || ends_early()) {
       dat_active_ = false;
       latch(bits::int_transfer_complete);
     } else {
@@ -328,7 +333,7 @@ private:
     if (m.at_ == 512) {
       m.buf_ready_ = false;
       ++m.blocks;
-      if (++m.done_blocks_ == m.want_blocks_) {
+      if (++m.done_blocks_ == m.want_blocks_ || m.ends_early()) {
         m.dat_active_ = false;
         m.latch(bits::int_transfer_complete);
       }
@@ -350,6 +355,13 @@ private:
     }
   }
 
+  // The `end_transfer_after` fault, once.
+  bool ends_early() noexcept {
+    if (end_transfer_after < 0 || done_blocks_ != static_cast<std::uint32_t>(end_transfer_after))
+      return false;
+    end_transfer_after = -1;
+    return true;
+  }
   void end_data(std::uint32_t err) {
     dat_active_ = buf_ready_ = buf_full_ = false;
     latch(err);
