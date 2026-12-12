@@ -56,8 +56,8 @@ struct check_report {
   bool dirty = false;
   [[nodiscard]] bool clean() const noexcept {
     return bad_boot_regions == 0 && bad_sets == 0 && orphan_entries == 0 && bad_hashes == 0 &&
-           bad_chains == 0 && cross_links == 0 && size_mismatches == 0 &&
-           unallocated_in_use == 0 && lost_clusters == 0 && too_deep == 0;
+           bad_chains == 0 && cross_links == 0 && size_mismatches == 0 && unallocated_in_use == 0 &&
+           lost_clusters == 0 && too_deep == 0;
   }
 };
 
@@ -286,7 +286,8 @@ struct checker {
           ++r.size_mismatches;
           if (!fix)
             continue;
-          size = e.size > max_dir_bytes ? max_dir_bytes : e.size & ~std::uint64_t{l.cluster_bytes - 1};
+          size =
+              e.size > max_dir_bytes ? max_dir_bytes : e.size & ~std::uint64_t{l.cluster_bytes - 1};
           valid = size;
           change = true;
           if (e.first_cluster == 0 || size == 0) {

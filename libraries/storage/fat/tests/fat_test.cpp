@@ -384,14 +384,19 @@ TEST_CASE("fat: format picks the type by size and mounts clean") {
 // never a volume that its own mount (or any other) refuses.
 TEST_CASE("fat: format refuses a cluster size, media byte or label it cannot write") {
   const fat::format_options bad[] = {
-      {.sectors_per_cluster = 3},   {.sectors_per_cluster = 6}, {.sectors_per_cluster = 256},
-      {.media = 0x12},              {.media = 0xf7},            {.label = nullptr},
+      {.sectors_per_cluster = 3},
+      {.sectors_per_cluster = 6},
+      {.sectors_per_cluster = 256},
+      {.media = 0x12},
+      {.media = 0xf7},
+      {.label = nullptr},
       {.type = fat::format_options::type_choice::fat16, .root_entries = 0},
   };
   for (const auto& o : bad) {
     disk d(fat16_blocks, false);
     CHECK(format(d, o).error() == fat::error::invalid_argument);
-    CHECK(std::all_of(d.media.begin(), d.media.end(), [](std::byte b) { return b == std::byte{0}; }));
+    CHECK(
+        std::all_of(d.media.begin(), d.media.end(), [](std::byte b) { return b == std::byte{0}; }));
   }
   for (const std::uint32_t spc : {1u, 2u, 4u, 8u}) { // what it accepts, it mounts
     disk d(fat16_blocks);
@@ -1251,7 +1256,9 @@ std::vector<std::byte> crash_base(std::size_t blocks, fat::format_options o) {
   // FAT copies that already differ, in the first FAT sector (which the workload rewrites):
   // the second copy marks the last free cluster of that sector as bad.
   const auto l = *fat::parse_boot_sector(d.media, 512, blocks);
-  const std::uint32_t c = l.type == fat::fat_type::fat32 ? 127 : l.type == fat::fat_type::fat16 ? 255 : 340;
+  const std::uint32_t c = l.type == fat::fat_type::fat32   ? 127
+                          : l.type == fat::fat_type::fat16 ? 255
+                                                           : 340;
   std::byte* copy1 = d.media.data() + (std::uint64_t{l.reserved} + l.fat_sectors) * 512;
   if (l.type == fat::fat_type::fat32)
     store_le32(copy1 + 4 * c, l.bad());
@@ -1284,7 +1291,8 @@ std::vector<versions> workload_files(std::uint32_t cb) {
   grown2.insert(grown2.end(), more.begin(), more.end());
   out.push_back({"/work/grow.txt", {grown, grown2}, false});
   for (int i = 0; i < 12; ++i)
-    out.push_back({"/work/sub/entry number " + std::to_string(i), {{}, pattern(310 + i, 40)}, true});
+    out.push_back(
+        {"/work/sub/entry number " + std::to_string(i), {{}, pattern(310 + i, 40)}, true});
   const auto big = pattern(201, 6 * cb);
   out.push_back({"/work/big.bin", {big, {big.begin(), big.begin() + cb + 1}}, false});
   out.push_back({"/work/old.txt", {pattern(200, 3 * cb)}, true});

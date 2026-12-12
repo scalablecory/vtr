@@ -52,13 +52,13 @@ struct check_report {
 
 // What repair() changed.
 struct repair_report {
-  std::uint32_t chains_cut = 0,    // a chain ended early (broken, cross-linked, past the size)
-      sizes_cut = 0,               // a file's size cut to its chain
-      first_clusters_cleared = 0,  // a file whose first cluster was unusable, now empty
-      entries_removed = 0,         // a directory entry whose first cluster was unusable
-      lfns_removed = 0,            // orphan long-name slots deleted
-      clusters_freed = 0,          // lost clusters given back
-      fat_sectors_copied = 0;      // FAT sectors whose copies differed
+  std::uint32_t chains_cut = 0,   // a chain ended early (broken, cross-linked, past the size)
+      sizes_cut = 0,              // a file's size cut to its chain
+      first_clusters_cleared = 0, // a file whose first cluster was unusable, now empty
+      entries_removed = 0,        // a directory entry whose first cluster was unusable
+      lfns_removed = 0,           // orphan long-name slots deleted
+      clusters_freed = 0,         // lost clusters given back
+      fat_sectors_copied = 0;     // FAT sectors whose copies differed
   [[nodiscard]] bool changed() const noexcept {
     return chains_cut || sizes_cut || first_clusters_cleared || entries_removed || lfns_removed ||
            clusters_freed || fat_sectors_copied;

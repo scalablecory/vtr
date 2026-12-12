@@ -1629,7 +1629,7 @@ TEST_CASE("exfat: a directory grown into a reused cluster never shows its old by
     const auto r = f.check();
     CHECK_EQ(r.bad_sets, 0u);
     CHECK_EQ(r.orphan_entries, 0u);
-    CHECK(r.cross_links <= 1u); // at most the directory's two sets (README point 3)
+    CHECK(r.cross_links <= 1u);         // at most the directory's two sets (README point 3)
     CHECK_EQ(r.bad_chains, 0u);         // the FAT went out before the set naming it
     CHECK_EQ(r.unallocated_in_use, 0u); // and the bitmap
   }
