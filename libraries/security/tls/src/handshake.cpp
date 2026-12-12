@@ -24,6 +24,7 @@ constexpr unsigned allowed_contexts(std::uint16_t type) noexcept {
   case ext::server_name:
   case ext::supported_groups:
   case ext::alpn:
+  case ext::record_size_limit: // RFC 8449 4
     return CH | EE;
   case ext::signature_algorithms:
   case ext::signature_algorithms_cert:
@@ -423,6 +424,13 @@ result<std::uint16_t> parse_pre_shared_key_server(std::span<const std::byte> d) 
   return parse_selected_version(d); // one uint16, the whole extension
 }
 
+result<std::uint16_t> parse_record_size_limit(std::span<const std::byte> d) noexcept {
+  auto v = parse_selected_version(d); // one uint16, the whole extension
+  if (v && *v < 64)
+    return illegal_parameter; // RFC 8449 4
+  return v;
+}
+
 result<std::span<const std::byte>>
 parse_psk_key_exchange_modes(std::span<const std::byte> d) noexcept {
   reader r(d);
@@ -579,6 +587,12 @@ void write_supported_versions_list(writer& w, std::span<const std::uint16_t> ver
 void write_selected_version(writer& w, std::uint16_t version) noexcept {
   const auto e = begin_extension(w, ext::supported_versions);
   w.u16(version);
+  end_extension(w, e);
+}
+
+void write_record_size_limit(writer& w, std::uint16_t limit) noexcept {
+  const auto e = begin_extension(w, ext::record_size_limit);
+  w.u16(limit);
   end_extension(w, e);
 }
 

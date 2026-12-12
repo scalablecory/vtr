@@ -308,6 +308,29 @@ TEST_CASE("hkdf-expand-label refuses labels, contexts and lengths beyond their f
   CHECK(!resumption_psk<H>(prk, ctx, psk)); // a 256-byte nonce cannot be on the wire
 }
 
+TEST_CASE("exporter (7.5) from the simple trace's exporter master secret, against hashlib") {
+  // exp_master of RFC 8448's simple 1-RTT trace; expected values from Python's hmac and
+  // hashlib (HKDF-Expand-Label written out independently).
+  const auto em = hex("fe22f881176eda18eb8f44529e6792c50c9a3f89452f68d8ae311b4309d3cf50");
+  const std::span<const std::byte, 32> master(em.data(), 32);
+  const auto ctx = std::as_bytes(std::span("context", 7));
+  std::byte a[32], b[20], c[100];
+  REQUIRE(tls_exporter<H>(master, "EXPORTER-vtr-test", ctx, a));
+  CHECK_EQ(hx(a), "13ec91778aacced6d8a3a8f43ca910632fa84ba4ff3a198534da8dccb90d5544");
+  REQUIRE(tls_exporter<H>(master, "EXPORTER-vtr-test", {}, b));
+  CHECK_EQ(hx(b), "4da42a20eba052ca67137ab7d95486a8aad4cce4");
+  REQUIRE(tls_exporter<H>(master, "EXPORTER-vtr-test", {}, c));
+  CHECK_EQ(hx(c), "89f3bbbce43bad598e123a16d6c9a60f50cb8eb7961755bcbf1ef71c38ee32e03116519f1b2597"
+                  "757f5d62fd533bc73cb9fefffb419e79f21908d02add69dac9c112f78196709ad4ddcf13eb4fb5"
+                  "4e09d59365012d2f0bc1ac3fc9f50ece16b510a2ad68");
+  // The limits: a label past max_label, more than 255 * Hash.length bytes.
+  const std::string long_label(max_label + 1, 'x');
+  CHECK(!tls_exporter<H>(master, long_label, {}, a));
+  static std::byte big[255 * 32 + 1];
+  CHECK(tls_exporter<H>(master, "x", {}, std::span(big).first(255 * 32)));
+  CHECK(!tls_exporter<H>(master, "x", {}, big));
+}
+
 TEST_CASE("message_hash replaces the first ClientHello in the transcript") {
   const auto ch1 = std::as_bytes(std::span("client hello one", 16));
   transcript<H> t;

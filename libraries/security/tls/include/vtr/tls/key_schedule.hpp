@@ -280,6 +280,24 @@ template <crypto::hash H>
   return hkdf_expand_label<H>(resumption_master, "resumption", ticket_nonce, out.data());
 }
 
+// TLS-Exporter(label, context_value, out.size()) (7.5):
+//   HKDF-Expand-Label(Derive-Secret(exporter_master, label, ""), "exporter",
+//                     Hash(context_value), out.size())
+// No context and an empty context are the same in TLS 1.3. False, with `out` untouched,
+// when the label is longer than max_label or `out` longer than 255 * Hash.length.
+template <crypto::hash H>
+[[nodiscard]] bool tls_exporter(std::span<const std::byte, H::digest_size> exporter_master,
+                                std::string_view label, std::span<const std::byte> context,
+                                std::span<std::byte> out) noexcept {
+  if (label.size() > max_label || out.size() > 255 * H::digest_size)
+    return false;
+  const auto per_label = derive_secret<H>(exporter_master, label, empty_hash<H>());
+  H h;
+  h.update(context);
+  const auto context_hash = h.finish();
+  return hkdf_expand_label<H>(per_label.view(), "exporter", context_hash, out);
+}
+
 // The record protection key and IV of a traffic secret (7.3).
 template <std::size_t KeySize>
 struct traffic_keys {
