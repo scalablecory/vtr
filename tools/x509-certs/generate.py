@@ -104,8 +104,19 @@ def time(t):
 
 def name(*attrs):
     """attrs: (short type, value) pairs, one RDN each."""
-    types = {'CN': '2.5.4.3', 'O': '2.5.4.10', 'C': '2.5.4.6', 'OU': '2.5.4.11'}
-    return seq(*(set_(seq(oid(types[t]), utf8(v))) for t, v in attrs))
+    return seq(*(set_(seq(oid(NAME_TYPES[t]), utf8(v))) for t, v in attrs))
+
+
+NAME_TYPES = {'CN': '2.5.4.3', 'O': '2.5.4.10', 'C': '2.5.4.6', 'OU': '2.5.4.11',
+              'DC': '0.9.2342.19200300.100.1.25'}
+STRING_TAGS = {'utf8': 0x0c, 'printable': 0x13, 'ia5': 0x16, 'bmp': 0x1e}
+
+
+def typed_name(*attrs):
+    """attrs: (short type, string type, value) triples, one RDN each."""
+    def value(kind, v):
+        return tlv(STRING_TAGS[kind], v.encode('utf-16-be') if kind == 'bmp' else v.encode())
+    return seq(*(set_(seq(oid(NAME_TYPES[t]), value(k, v))) for t, k, v in attrs))
 
 
 # --- algorithms and keys ----------------------------------------------------------------
@@ -390,6 +401,15 @@ def build():
         ext('1.3.6.1.4.1.55555.1', null())])
     c['bc_explicit_false'] = leaf(exts=[bc(False, explicit_false=True)] + leaf_exts(K_ICA))
     c['ku_empty'] = leaf(exts=[ku()] + leaf_exts(K_ICA, usage=None))
+    # Review P10C-4: DER drops a named bit list's trailing zero bits (X.690 11.2.2).
+    c['ku_trailing_zero_bits'] = leaf(exts=[ext('2.5.29.15', bits(b'\x80', 0), True)] +
+                                      leaf_exts(K_ICA, usage=None))
+    c['ku_trailing_zero_octet'] = leaf(exts=[ext('2.5.29.15', bits(b'\x80\x00', 7), True)] +
+                                       leaf_exts(K_ICA, usage=None))
+    c['ku_decipher_only'] = leaf(exts=[ext('2.5.29.15', bits(b'\x88\x80', 7), True)] +
+                                 leaf_exts(K_ICA, usage=None))
+    # Review P10C-5: pathLenConstraint without cA (RFC 5280 4.2.1.9).
+    c['bc_pathlen_not_ca'] = leaf(exts=[bc(False, pathlen=0)] + leaf_exts(K_ICA))
     c['ku_cert_sign_not_ca'] = leaf(exts=leaf_exts(K_ICA, usage=('digitalSignature', 'keyCertSign')))
     c['eku_empty'] = leaf(exts=[ext('2.5.29.37', seq())] + leaf_exts(K_ICA, purposes=None))
     c['san_underscore'] = leaf(exts=leaf_exts(K_ICA, names=san(('dns', 'a_b.example.com'))))
@@ -437,6 +457,11 @@ def build():
                         K_ROOT384, K_ROOT384, ca_exts(K_ROOT384), alg='ecdsa384')
     c['leaf384'] = cert(N_LEAF, name(('CN', 'vtr test root p384')), K_LEAF, K_ROOT384,
                         leaf_exts(K_ROOT384), alg='ecdsa384')
+    # ECDSA with the other curve's hash (review P10C-6: the verifier hashes with the
+    # signature algorithm's hash, not the curve's).
+    c['leaf_p384_sha256'] = cert(N_LEAF, name(('CN', 'vtr test root p384')), K_LEAF, K_ROOT384,
+                                 leaf_exts(K_ROOT384), alg='ecdsa256')
+    c['leaf_p256_sha384'] = cert(N_LEAF, N_ICA, K_LEAF, K_ICA, leaf_exts(K_ICA), alg='ecdsa384')
     n_rsa = name(('CN', 'vtr test root rsa'))
     c['root_rsa'] = cert(n_rsa, n_rsa, K_RSA, K_RSA, ca_exts(K_RSA), alg='rsa256')
     for a in ('rsa256', 'rsa384', 'rsa512', 'pss256', 'pss384', 'pss512'):
@@ -549,6 +574,33 @@ def build():
     c['ncleaf_dir_san_outside'] = nc_leaf(o_vtr, ('dns', 'a.example.com'),
                                           ('dir', name(('O', 'other'))))
     c['ncleaf_email'] = nc_leaf(o_vtr, ('dns', 'a.example.com'), ('email', 'x@example.com'))
+    # Review P10C-2: directoryName subtrees compare per RFC 5280 7.1 (RFC 4518 preparation:
+    # case folded, string type ignored, insignificant spaces dropped). An excluded
+    # O=Evil (PrintableString); leaves whose subject differs only in encoding, case or
+    # spaces fall inside it, and a value this profile cannot prepare (non-ASCII, BMPString)
+    # fails closed.
+    c['nc_dn_excluded'] = nc_ca(nc(excluded=[('dir', typed_name(('O', 'printable', 'Evil')))]))
+    for label, kind, value in [('printable', 'printable', 'Evil'), ('utf8', 'utf8', 'Evil'),
+                               ('upper', 'printable', 'EVIL'), ('spaces', 'utf8', '  evil\t '),
+                               ('nonascii', 'utf8', 'Ｅvil'), ('bmp', 'bmp', 'Evil'),
+                               ('other', 'printable', 'Evil Inc'), ('inner', 'utf8', 'E vil')]:
+        c['ncleaf_dn_excluded_' + label] = nc_leaf(
+            typed_name(('O', kind, value), ('CN', 'utf8', 'a')), ('dns', 'a.example.com'))
+    c['ncleaf_dir_san_excluded_upper'] = nc_leaf(
+        o_vtr, ('dns', 'a.example.com'), ('dir', typed_name(('O', 'utf8', 'EVIL'))))
+    # A permitted O=vtr (UTF8String): O=VTR as a PrintableString is inside it.
+    c['ncleaf_dn_permitted_upper'] = nc_leaf(
+        typed_name(('O', 'printable', ' VTR'), ('CN', 'utf8', 'a')), ('dns', 'a.example.com'))
+    c['ncleaf_dn_permitted_bmp'] = nc_leaf(
+        typed_name(('O', 'bmp', 'vtr'), ('CN', 'utf8', 'a')), ('dns', 'a.example.com'))
+    # domainComponent compares as a DNS label (RFC 5280 7.3), case-insensitively.
+    c['nc_dc_excluded'] = nc_ca(nc(excluded=[('dir', typed_name(('DC', 'ia5', 'Example')))]))
+    c['ncleaf_dc_upper'] = nc_leaf(typed_name(('DC', 'ia5', 'EXAMPLE'), ('CN', 'utf8', 'a')),
+                                   ('dns', 'a.example.com'))
+    # Review P10C-13: a self-issued leaf is not exempt from its issuer's constraints (RFC
+    # 5280 6.1.3 b: the exemption is for self-issued intermediates).
+    c['ncleaf_self_issued'] = cert(N_NC, N_NC, K_LEAF, K_ICA,
+                                   leaf_exts(K_ICA, names=san(('dns', 'a.example.org'))))
     # An intermediate under a constrained CA, outside its constraints, and a leaf under it.
     c['nc_sub_ica_outside'] = cert(N_ICA2, N_NC, K_ICA2, K_ICA,
                                    ca_exts(K_ICA2, K_ICA) + [san(('dns', 'ca.example.org'))])

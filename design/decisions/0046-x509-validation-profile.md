@@ -89,7 +89,8 @@ leaf needs (digitalSignature, RFC 8446 4.4.2.2) is an option.
 
 **Name constraints.** dNSName (a subtree is the name and every name with more labels on
 its left; no leading-dot form), iPAddress (address and prefix mask; non-prefix masks are
-malformed) and directoryName (RDN prefix, byte-equal RDNs), permitted and excluded,
+malformed) and directoryName (RDN prefix; RDNs compared per RFC 5280 7.1 where the
+values are ASCII, failing closed elsewhere, as amended below), permitted and excluded,
 applied by every CA to every certificate below it except self-issued intermediates. A
 wildcard SAN is excluded if it could stand for an excluded name. The subject's common
 name is not treated as a DNS name (host names come only from subjectAltName). A
@@ -102,7 +103,7 @@ label, and only over at least two labels ("*.com" matches nothing; "*.co.uk" mat
 since there is no public suffix list). IP references match iPAddress entries only.
 
 **Not in scope:** revocation (CRLs, OCSP), certificate policies, RFC 4518 name
-comparison, client-certificate identities (email), RSASSA-PSS keys (id-RSASSA-PSS
+comparison beyond ASCII values (amended below), client-certificate identities (email), RSASSA-PSS keys (id-RSASSA-PSS
 SubjectPublicKeyInfo), compressed EC points, the public suffix list.
 
 ## Consequences
@@ -115,6 +116,40 @@ SubjectPublicKeyInfo), compressed EC points, the public suffix list.
   whole; a CA without a subjectKeyIdentifier cannot issue.
 - Revisit if the TLS client must check revocation, if an owner's PKI needs policies, or
   if a deployment needs the public suffix list for wildcards.
+
+## Amendment: directoryName constraints compare per RFC 5280 7.1 (2026-12-11, decided by Claude under the delegation)
+
+Review P10C-2 (`plan/reviews/2026-12-11-p10-crypto-x509.md`) found that byte-equal
+RDNs fail open for an excluded directoryName: a CA excluded from `O=Evil`
+(PrintableString) could issue `O=Evil` as a UTF8String, or `O=EVIL`, and the chain
+validated. The owner's rule is no RFC deviations, so the comparison of name-constraint
+subtrees now follows RFC 5280 7.1 where the profile can, and fails closed where it
+cannot:
+
+- **Prepared where ASCII.** An attribute value in a PrintableString, UTF8String,
+  IA5String, BMPString or UniversalString whose characters are all ASCII is compared in
+  its RFC 4518 prepared form. On ASCII the six steps reduce to: controls mapped to nothing
+  and the other white space to SPACE (2.2), case folded (2.2 with RFC 3454 B.2, A-Z to
+  a-z), insignificant space handling (2.6.1: leading and trailing spaces dropped, inner
+  runs equal to one); NFKC, prohibition and bidi leave ASCII as it is. The string type
+  does not matter. domainComponent compares as a DNS label, ASCII without case (7.3).
+- **Fails closed otherwise.** A value outside that subset (non-ASCII characters, a
+  TeletexString, a non-string) equals only a byte-identical value of the same type;
+  against anything else the comparison is *unknown*, which is outside every permitted
+  subtree and inside every excluded one. A full RFC 4518 needs the Unicode NFKC and
+  case-folding tables (tens of kilobytes), too much for the constrained profiles; an
+  unknown can only refuse a certificate RFC 5280 would accept, never accept one it would
+  refuse, so no constraint can be evaded. A multi-valued RDN matches when each attribute
+  matches one of the other's.
+- **Unchanged:** chain building still matches issuer to subject byte for byte (CAs copy
+  their subject into what they issue). That too can only fail to build a chain, never
+  build a wrong one; full 7.1 matching there is a later item if a deployment needs it.
+
+The comparisons are counted against `verify_options::max_name_comparisons` (16,384 by
+default, review P10C-11), so a peer's intermediates cannot make the name-constraint
+work unbounded. Tests: `x509_path_test` "name constraints over the leaf's names" (the
+string type, case, spaces, BMPString, a non-ASCII value failing closed, a permitted
+subtree matched across types, domainComponent).
 
 ## Evidence
 - RFC 5280, RFC 9525, X.690 (2021), CA/Browser Forum Baseline Requirements 2.1, read

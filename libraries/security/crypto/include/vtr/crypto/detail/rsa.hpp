@@ -149,7 +149,8 @@ bool rsa_pss_verify_digest(std::span<const std::byte> modulus, std::span<const s
   if (em_len < k && full[0] != std::byte{0})
     return false;
   std::byte* em = full + (k - em_len);
-  if (em_len < h_len + salt_len + 2 || em[em_len - 1] != std::byte{0xbc})
+  // 9.1.2 step 3, written so that a salt length near SIZE_MAX cannot wrap the sum.
+  if (em_len < h_len + 2 || salt_len > em_len - h_len - 2 || em[em_len - 1] != std::byte{0xbc})
     return false;
   const std::size_t db_len = em_len - h_len - 1;
   std::byte* db = em;

@@ -37,6 +37,12 @@ using digest_of = std::array<std::byte, H::digest_size>;
 //   open(nonce, aad, sealed, out): out.size() == sealed.size() - tag_size. The tag is
 //     checked, in constant time, before any plaintext is written: on false `out` is
 //     untouched. `out` may begin at sealed.data().
+// A nonce must never be used twice under one key (review P10C-9). The types are stateless
+// and copyable, so nothing here can prevent it; the caller derives nonces so they cannot
+// repeat (TLS 1.3: the record sequence number XORed into the per-key IV, RFC 8446 5.3).
+// A repeat under AES-GCM reveals the GHASH key and allows forgeries under that key; under
+// ChaCha20-Poly1305 it reveals that message's one-time Poly1305 key; under both, the XOR of
+// the two plaintexts.
 template <class A>
 concept aead = requires(const A a, std::span<const std::byte, 12> nonce,
                         std::span<const std::byte> in, std::span<std::byte> out) {

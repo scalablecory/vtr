@@ -201,7 +201,9 @@ result<reference_identity> reference_identity::from_host(std::string_view host) 
   if (!valid_dns_name(host, false))
     return std::unexpected(error::bad_reference_identity);
   id.kind_ = kind::dns;
-  id.dns_ = host;
+  for (std::size_t i = 0; i < host.size(); ++i) // valid: at most max_dns_length
+    id.dns_[i] = host[i];
+  id.dns_len_ = static_cast<std::uint8_t>(host.size());
   return id;
 }
 

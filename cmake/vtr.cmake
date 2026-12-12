@@ -95,9 +95,13 @@ function(vtr_target_name name out)
 endfunction()
 
 # Make sure component NAME exists as a target, adding it from its directory if needed.
+# A component whose vtr_library call is still requiring its own dependencies is not
+# added again: a dependency's tests may need it (x509's tests use x509-crypto, which
+# depends on x509), and its target exists by the time the build is generated.
 function(vtr_require name)
   vtr_target_name(${name} t)
-  if(NOT TARGET ${t})
+  get_property(defining GLOBAL PROPERTY VTR_DEFINING_${t})
+  if(NOT TARGET ${t} AND NOT defining)
     _vtr_find_dir(${name} dir)
     add_subdirectory("${dir}" "${CMAKE_BINARY_DIR}/vtr/${name}")
   endif()
@@ -122,6 +126,7 @@ function(vtr_library)
   if(TARGET ${t})
     return()
   endif()
+  set_property(GLOBAL PROPERTY VTR_DEFINING_${t} TRUE)
   foreach(d IN LISTS A_DEPS)
     vtr_require(${d})
   endforeach()

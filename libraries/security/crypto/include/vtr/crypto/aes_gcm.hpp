@@ -8,6 +8,12 @@
 // portable GHASH multiplies with integer multiplications on spaced bits, so neither
 // indexes memory or branches on the key or the data. The key schedule is the same
 // constant-time code on every path.
+//
+// When the build's target guarantees the instructions (`__AES__`, `__PCLMUL__` and
+// `__SSSE3__` on x86-64, as `-maes -mpclmul -mssse3` or a -march that has them;
+// `__ARM_FEATURE_AES` on AArch64), the portable cipher and GHASH are not compiled and the
+// key has no bitsliced round keys (decision 0045, pay for use): every key takes the
+// accelerated path, whatever cpu_features says. VTR_CRYPTO_AES_GUARANTEED is 1 then.
 #pragma once
 
 #include <cstddef>
@@ -16,6 +22,13 @@
 #include <vtr/crypto/bytes.hpp>
 #include <vtr/crypto/concepts.hpp>
 #include <vtr/crypto/cpu_features.hpp>
+
+#if (defined(__x86_64__) && defined(__AES__) && defined(__PCLMUL__) && defined(__SSSE3__)) ||      \
+    (defined(__aarch64__) && defined(__ARM_FEATURE_AES))
+#define VTR_CRYPTO_AES_GUARANTEED 1
+#else
+#define VTR_CRYPTO_AES_GUARANTEED 0
+#endif
 
 namespace vtr::crypto {
 
@@ -29,8 +42,10 @@ struct gcm_key {
   gcm_impl impl = gcm_impl::portable;
   alignas(16) std::byte round_keys[15 * 16];
   std::uint64_t h_hi = 0, h_lo = 0; // the hash key H = E(K, 0), as two big-endian halves
+#if !VTR_CRYPTO_AES_GUARANTEED
   // The portable path's round keys, bitsliced across 4 blocks (8 planes per round key).
   std::uint64_t sliced[15][8];
+#endif
 };
 
 void gcm_init(gcm_key& k, std::span<const std::byte> key, cpu_features f) noexcept;
@@ -46,6 +61,9 @@ void aes_encrypt_block(const gcm_key& k, const std::byte in[16], std::byte out[1
 
 } // namespace detail
 
+// The AEAD (crypto::aead). A nonce must never repeat under one key: a repeat reveals the
+// GHASH key H, which allows forging any message under that key, and the XOR of the
+// plaintexts. Nothing here tracks nonces; the caller derives them (see concepts.hpp).
 template <std::size_t KeyBytes>
 class aes_gcm {
   static_assert(KeyBytes == 16 || KeyBytes == 32, "AES-128 or AES-256");

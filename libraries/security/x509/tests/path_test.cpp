@@ -1,9 +1,9 @@
 // Path validation (RFC 5280 6.1, this profile's subset) over the generated certificates:
 // chain building, validity, basicConstraints, keyUsage, extKeyUsage, key identifiers,
 // pathLenConstraint, name constraints, the search bounds and signature verification.
-// Signature checks go through OpenSSL's libcrypto where a case is about signatures
-// (skipped without it), and through an accept-everything verifier where a case is about
-// the path logic.
+// Signature checks go through vtr::crypto (x509-crypto's verifier, cross-checked with
+// OpenSSL's libcrypto when it is found) where a case is about signatures, and through an
+// accept-everything verifier where a case is about the path logic.
 #include "support.hpp"
 #include <initializer_list>
 #include <string>
@@ -48,11 +48,12 @@ std::string run(names peer, names anchors, std::string_view host = "example.com"
   return run_with(v, peer, anchors, host, t, o).what;
 }
 
+// Real signatures: vtr::crypto's verifier, cross-checked with OpenSSL when it is there.
 std::string real(names peer, names anchors, std::string_view host = "example.com") {
-  if (!have_openssl)
-    SKIP("libcrypto (OpenSSL 3) not found: signatures cannot be verified");
-  openssl_verifier v;
-  return run_with(v, peer, anchors, host).what;
+  checked_verifier v;
+  auto what = run_with(v, peer, anchors, host).what;
+  CHECK_EQ(v.disagreements, 0u);
+  return what;
 }
 
 der::seconds day(int y, unsigned m, unsigned d) { return der::days_from_civil(y, m, d) * 86400; }
@@ -60,9 +61,7 @@ der::seconds day(int y, unsigned m, unsigned d) { return der::days_from_civil(y,
 } // namespace
 
 TEST_CASE("path: a leaf through an intermediate to the root, with real signatures") {
-  if (!have_openssl)
-    SKIP("libcrypto (OpenSSL 3) not found: signatures cannot be verified");
-  openssl_verifier v;
+  checked_verifier v;
   auto r = run_with(v, {"leaf", "ica"}, {"root384", "root"});
   CHECK_EQ(r.what, "ok");
   CHECK_EQ(r.path.length, 2u);
@@ -70,6 +69,8 @@ TEST_CASE("path: a leaf through an intermediate to the root, with real signature
   CHECK_EQ(r.path.peer_index[1], 1);
   CHECK_EQ(r.path.anchor, 1u);
   CHECK_EQ(v.calls, 2u);
+  CHECK_EQ(v.accepted, 2u);
+  CHECK_EQ(v.disagreements, 0u);
 }
 
 TEST_CASE("path: every signature algorithm of the profile verifies") {
@@ -253,9 +254,7 @@ TEST_CASE("path: pathLenConstraint counts the intermediates below") {
 }
 
 TEST_CASE("path: a self-issued intermediate does not count toward pathLen") {
-  if (!have_openssl)
-    SKIP("libcrypto (OpenSSL 3) not found: signatures cannot be verified");
-  openssl_verifier v;
+  checked_verifier v;
   auto r = run_with(v, {"leaf3", "ica_self_issued", "ica_pathlen0"}, {"root"});
   CHECK_EQ(r.what, "ok");
   CHECK_EQ(r.path.length, 3u);
@@ -370,6 +369,25 @@ TEST_CASE("path: name constraints over the leaf's names") {
       {"nc_dn_permitted", "ncleaf_dir_san_outside", "name_constraints"},
       {"nc_email_excluded", "ncleaf_ok", "ok"},
       {"nc_email_excluded", "ncleaf_email", "unsupported_name_constraint"},
+      // Review P10C-2: directoryName per RFC 5280 7.1 (excluded O=Evil, PrintableString).
+      {"nc_dn_excluded", "ncleaf_ok", "ok"},
+      {"nc_dn_excluded", "ncleaf_dn_excluded_printable", "name_constraints"},
+      {"nc_dn_excluded", "ncleaf_dn_excluded_utf8", "name_constraints"},
+      {"nc_dn_excluded", "ncleaf_dn_excluded_upper", "name_constraints"},
+      {"nc_dn_excluded", "ncleaf_dn_excluded_spaces", "name_constraints"},
+      {"nc_dn_excluded", "ncleaf_dn_excluded_bmp", "name_constraints"},
+      {"nc_dn_excluded", "ncleaf_dn_excluded_nonascii", "name_constraints"}, // fails closed
+      {"nc_dn_excluded", "ncleaf_dn_excluded_other", "ok"},
+      {"nc_dn_excluded", "ncleaf_dn_excluded_inner", "ok"},
+      {"nc_dn_excluded", "ncleaf_dir_san_excluded_upper", "name_constraints"},
+      {"nc_dn_permitted", "ncleaf_dn_permitted_upper", "ok"},
+      {"nc_dn_permitted", "ncleaf_dn_permitted_bmp", "ok"},
+      {"nc_dn_permitted", "ncleaf_dn_excluded_nonascii", "name_constraints"},
+      {"nc_dc_excluded", "ncleaf_dc_upper", "name_constraints"},
+      {"nc_dc_excluded", "ncleaf_ok", "ok"},
+      // Review P10C-13: a self-issued leaf is still constrained (6.1.3 b exempts only
+      // self-issued intermediates).
+      {"nc_dns_permitted", "ncleaf_self_issued", "name_constraints"},
   };
   for (const auto& r : rows) {
     const auto got = run({r.leaf, r.ca}, {"root"}, "");
@@ -383,6 +401,28 @@ TEST_CASE("path: name constraints apply to intermediates below the CA") {
   CHECK_EQ(run({"nc_sub_leaf", "nc_sub_ica_outside", "nc_dns_permitted"}, {"root"}, ""),
            "name_constraints");
   CHECK_EQ(run({"nc_sub_leaf", "nc_sub_ica_outside", "nc_dns_excluded"}, {"root"}, ""), "ok");
+}
+
+// Review P10C-11: the comparisons are counted, one per subtree visited per name.
+// ncleaf_ok has five names (its subject and four subjectAltNames), nc_dns_permitted one
+// subtree.
+TEST_CASE("path: max_name_comparisons bounds the name-constraint work") {
+  verify_options o;
+  o.max_name_comparisons = 5;
+  CHECK_EQ(run({"ncleaf_ok", "nc_dns_permitted"}, {"root"}, "", now, o), "ok");
+  o.max_name_comparisons = 4;
+  accept_all v;
+  CHECK_EQ(run_with(v, {"ncleaf_ok", "nc_dns_permitted"}, {"root"}, "", now, o).what,
+           "search_budget");
+  // Spent over the whole search: a second constrained candidate does not get a fresh one.
+  // nc_ip_excluded (tried first) spends four before the excluded address fails it.
+  o.max_name_comparisons = 8;
+  CHECK_EQ(run({"ncleaf_ok", "nc_ip_excluded", "nc_dns_permitted"}, {"root"}, "", now, o),
+           "search_budget");
+  o.max_name_comparisons = 9;
+  CHECK_EQ(run({"ncleaf_ok", "nc_ip_excluded", "nc_dns_permitted"}, {"root"}, "", now, o), "ok");
+  CHECK(check_name_constraints(*parse(der_of("nc_dns_permitted")), *parse(der_of("ncleaf_ok")))
+            .has_value());
 }
 
 TEST_CASE("path: name constraints with real signatures") {

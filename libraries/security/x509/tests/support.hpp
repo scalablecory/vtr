@@ -1,7 +1,8 @@
 // Test support: the generated certificates (tests/certs, from tools/x509-certs/generate.py),
-// the tests' validation time, and two verifiers: one that accepts every signature (for
-// the path logic) and one backed by OpenSSL's libcrypto (decision 0045: OpenSSL in tests
-// only). Hosted test code: it allocates freely.
+// the tests' validation time, and the verifiers: one that accepts every signature (for
+// the path logic), one backed by OpenSSL's libcrypto (decision 0045: OpenSSL in tests
+// only, as the cross-check) and the project's own (x509-crypto), cross-checked with
+// OpenSSL when it is there. Hosted test code: it allocates freely.
 #pragma once
 
 #include <cstddef>
@@ -161,5 +162,40 @@ struct openssl_verifier {
   std::size_t calls = 0;
   bool verify(signature_algorithm, const public_key_view&, bytes, bytes) { return false; }
 };
+} // namespace vtr::x509::testing
+#endif
+
+#if VTR_X509_HAVE_CRYPTO
+#include <vtr/x509-crypto/verifier.hpp>
+
+namespace vtr::x509::testing {
+
+// The project's verifier (x509-crypto on vtr::crypto, review P10C-6), cross-checked with
+// OpenSSL where libcrypto is found: every call asks both, and a disagreement is counted
+// (the tests require none). The result is vtr::crypto's.
+struct checked_verifier {
+  std::size_t calls = 0;
+  std::size_t accepted = 0;
+  std::size_t cross_checked = 0;
+  std::size_t disagreements = 0;
+  bool verify(signature_algorithm alg, const public_key_view& key, bytes message, bytes signature) {
+    ++calls;
+    const bool ok = vtr::x509_crypto::verifier{}.verify(alg, key, message, signature);
+    accepted += ok ? 1 : 0;
+    // OpenSSL takes the scheme from the key, so only an algorithm the key can make is
+    // compared (path validation asks about no other).
+    if (have_openssl && compatible(alg, key.algorithm)) {
+      openssl_verifier o;
+      ++cross_checked;
+      if (o.verify(alg, key, message, signature) != ok) {
+        ++disagreements;
+        std::fprintf(stderr, "verifier disagreement: algorithm %d, vtr::crypto %d\n",
+                     static_cast<int>(alg), ok ? 1 : 0);
+      }
+    }
+    return ok;
+  }
+};
+
 } // namespace vtr::x509::testing
 #endif

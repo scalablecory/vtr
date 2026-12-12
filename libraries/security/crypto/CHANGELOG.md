@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Review fixes (`plan/reviews/2026-12-11-p10-crypto-x509.md`): a moved-from
+  `hmac_drbg` refuses to generate and to reseed (it emitted HMAC_DRBG from K = V = 0,
+  P10C-1); `rsa_pss::verify_digest` bounds the salt length before the length sum, which
+  wrapped and read past the message for a salt near SIZE_MAX (P10C-3); a target that
+  guarantees AES-NI and PCLMULQDQ (or ARMv8 AES) compiles no portable AES or GHASH and
+  its keys hold no bitsliced round keys (P10C-8); the constant-time check also runs at
+  -O2, -Os and with 32-bit limbs (P10C-7; `VTR_CRYPTO_LIMB32`); the AEADs document the
+  nonce-reuse rule (P10C-9); tests for the DRBG interval clamp and the PSS length guard
+  (P10C-14).
+
 - Experimental, not reviewed for production use (decision 0045). New: SHA-256, SHA-384,
   SHA-512, HMAC and HKDF, the `hash` contract, constant-time `equal` and `wipe`.
 - ChaCha20-Poly1305 (RFC 8439) and the `aead` contract.

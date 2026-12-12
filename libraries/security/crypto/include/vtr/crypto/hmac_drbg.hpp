@@ -13,7 +13,9 @@
 // Failure: a source that cannot deliver fails instantiate (error::entropy_failure), and
 // fails reseed and generate (false), leaving the state and the output untouched; a later
 // call tries the source again. The working state (K, V) is wiped when the object dies.
-// Not copyable (two copies would emit the same bits); movable (the source is wiped).
+// Not copyable (two copies would emit the same bits); movable: the source is wiped and
+// dead, so its generate and reseed return false for the rest of its life (reseed_counter()
+// is 0) rather than emitting the fixed stream of an all-zero state.
 #pragma once
 
 #include <array>
@@ -63,11 +65,13 @@ public:
   [[nodiscard]] bool generate(std::span<std::byte> out,
                               std::span<const std::byte> additional = {}) noexcept;
 
-  // Requests served since the last (re)seed, plus one (SP 800-90A's reseed_counter).
+  // Requests served since the last (re)seed, plus one (SP 800-90A's reseed_counter); 0 in
+  // a moved-from generator.
   [[nodiscard]] std::uint64_t reseed_counter() const noexcept { return counter_; }
 
 private:
   explicit hmac_drbg(const hmac_drbg_config& c) noexcept;
+  void kill() noexcept;
   // HMAC_DRBG_Update (10.1.2.2) with provided_data = a || b || c.
   void update(std::span<const std::byte> a, std::span<const std::byte> b = {},
               std::span<const std::byte> c = {}) noexcept;

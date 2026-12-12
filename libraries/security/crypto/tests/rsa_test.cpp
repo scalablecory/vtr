@@ -4,6 +4,7 @@
 // signature limits.
 #include "vectors.hpp"
 #include <algorithm>
+#include <cstdint>
 #include <vtr/crypto/detail/rsa.hpp>
 #include <vtr/crypto/rsa.hpp>
 #include <vtr/testing/testing.hpp>
@@ -166,6 +167,30 @@ TEST_CASE("crypto rsa: PSS with a 4096-bit modulus; a wrong salt length or diges
   CHECK(crypto::rsa_pss_sha512::verify({mod, e}, msg, sig));
   CHECK(!crypto::rsa_pss_sha512::verify_digest({mod, e}, digest_of<crypto::sha512>(msg), sig, 63));
   CHECK(!crypto::rsa_pss_sha512::verify_digest({mod, e}, digest_of<crypto::sha256>(msg), sig, 64));
+}
+
+// Review P10C-3 and P10C-14 (M16): the salt length is the caller's; emLen < hLen + sLen + 2
+// must hold without the sum wrapping. tools/crypto-vectors/rsa_pss_salt.py.
+TEST_CASE("crypto rsa: PSS salt lengths at the largest the key allows and beyond") {
+  const auto cs = read_vectors("rsa_pss_salt.rsp");
+  REQUIRE(cs.size() == 2u);
+  for (const auto& c : cs) {
+    const auto mod = hex(c["N"]), e = hex(c["E"]), msg = hex(c["MSG"]), sig = hex(c["SIG"]);
+    const auto d = digest_of<crypto::sha256>(msg);
+    const std::size_t salt = std::stoul(c["SALT"]);
+    using V = crypto::rsa_pss_sha256;
+    if (c["NAME"] == "salt_max") {
+      CHECK_EQ(salt, 222u); // emLen 256 - hLen 32 - 2
+      CHECK(V::verify_digest({mod, e}, d, sig, salt));
+      CHECK(!V::verify_digest({mod, e}, d, sig, salt + 1));
+      CHECK(!V::verify_digest({mod, e}, d, sig, salt - 1));
+    } else {
+      // DB unmasks to zeros and H begins 0x01: a wrapped sum reads SIZE_MAX bytes of salt.
+      for (const std::size_t s : {SIZE_MAX, SIZE_MAX - 1, SIZE_MAX - 33, std::size_t{223}})
+        CHECK(!V::verify_digest({mod, e}, d, sig, s));
+      CHECK(!(rsa_pss_verify_digest<crypto::sha256, std::uint32_t>(mod, e, d, sig, SIZE_MAX)));
+    }
+  }
 }
 
 TEST_CASE("crypto rsa: crafted signatures that only the key and encoding checks refuse") {

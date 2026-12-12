@@ -35,6 +35,11 @@ template <>
 struct wide_of<std::uint64_t> {
   __extension__ using type = unsigned __int128; // -Wpedantic rejects the name alone
 };
+#endif
+// 64-bit limbs where the compiler has a 128-bit product, else 32-bit ones (the 32-bit
+// targets). VTR_CRYPTO_LIMB32 forces 32-bit limbs on a 64-bit host: the constant-time
+// check runs that way too (crypto_ct_test_limb32).
+#if defined(__SIZEOF_INT128__) && !defined(VTR_CRYPTO_LIMB32)
 using limb = std::uint64_t;
 #else
 using limb = std::uint32_t;

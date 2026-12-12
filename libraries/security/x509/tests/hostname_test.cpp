@@ -2,6 +2,7 @@
 // matching against the leaf's subjectAltName only.
 #include "support.hpp"
 #include <array>
+#include <string>
 #include <vtr/testing/testing.hpp>
 #include <vtr/x509/hostname.hpp>
 
@@ -156,6 +157,27 @@ TEST_CASE("hostname: reference identities") {
   CHECK(reference_identity::from_ip(four).has_value());
   CHECK(!reference_identity::from_ip(std::span(four).first(3)).has_value());
   CHECK(reference_identity::none().type() == reference_identity::kind::none);
+}
+
+// Review P10C-10: the identity copies the name; the caller's buffer may change or die.
+TEST_CASE("hostname: a reference identity outlives the caller's string") {
+  std::string buf = "example.com";
+  auto id = reference_identity::from_host(buf);
+  REQUIRE(id.has_value());
+  buf.assign("xxxxxxx.yyy");
+  CHECK_EQ(id->dns(), "example.com");
+  auto c = parse(der_of("leaf"));
+  REQUIRE(c.has_value());
+  CHECK(match_host(*c, *id).has_value());
+  // The longest name (253 octets) fits.
+  std::string longest;
+  for (int i = 0; i < 4; ++i)
+    longest += std::string(i == 3 ? 61 : 63, 'a') + (i == 3 ? "" : ".");
+  REQUIRE(longest.size() == 253u);
+  auto big = reference_identity::from_host(std::string(longest));
+  REQUIRE(big.has_value());
+  CHECK_EQ(big->dns(), longest);
+  CHECK(!reference_identity::from_host(longest + "a").has_value());
 }
 
 TEST_CASE("hostname: the leaf's DNS names") {

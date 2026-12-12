@@ -7,9 +7,10 @@
 // those whose subjectKeyIdentifier agrees with its authorityKeyIdentifier first. A
 // candidate that fails a check is skipped and the search backtracks, so an expired
 // cross-sign or a wrong intermediate does not hide a good path. The search is bounded by
-// `max_intermediates` (depth) and `max_signature_checks` (work); every recursion step
-// costs a signature check, so the work is at most max_signature_checks times the
-// candidates scanned.
+// `max_intermediates` (depth), `max_signature_checks` and `max_name_comparisons` (work);
+// every recursion step costs a signature check and the name-constraint comparisons it
+// makes, so the work is at most max_signature_checks times the candidates scanned plus
+// max_name_comparisons comparisons of bounded names.
 //
 // Checks, for each certificate used as an issuer (intermediates and the anchor; a v1
 // anchor has no extensions to check): validity at `now`; basicConstraints present,
@@ -46,6 +47,11 @@ struct verify_options {
   std::size_t max_intermediates = 6;
   // Signature verifications one call may make, over every path it tries.
   std::size_t max_signature_checks = 32;
+  // Name-constraint comparisons one call may make, over every path it tries: one per
+  // subtree visited for each name of a certificate below a constrained CA (review
+  // P10C-11). A comparison is bounded by the names' lengths, so with this the search's
+  // work is bounded however the peer shapes its intermediates' constraints.
+  std::size_t max_name_comparisons = 16384;
   parse_limits limits;
 };
 
@@ -71,6 +77,10 @@ struct search_input {
   void* ctx;
 };
 
+// check_name_constraints, spending `budget` (search_budget when it runs out).
+result<void> check_name_constraints(const certificate& ca, const certificate& subject,
+                                    std::size_t& budget);
+
 // Checks the leaf and searches for a path; writes it to `path` (size >= peer.size()).
 result<void> verify(const search_input& in, std::span<std::uint8_t> path, std::size_t& length,
                     std::size_t& anchor);
@@ -79,7 +89,12 @@ result<void> verify(const search_input& in, std::span<std::uint8_t> path, std::s
 
 // Checks one certificate's names against a CA's nameConstraints (RFC 5280 4.2.1.10):
 // dNSName and iPAddress subjectAltNames, and directoryName (the subject and directoryName
-// subjectAltNames) by RDN prefix. A constraint of another type is unsupported_name_constraint
+// subjectAltNames) by RDN prefix, attribute values compared per RFC 5280 7.1 (RFC 4518
+// preparation for ASCII values: case, string type and insignificant spaces ignored; a
+// value this profile cannot prepare equals only an identical encoding and otherwise
+// fails closed: outside a permitted subtree, inside an excluded one; decision 0046).
+// No budget here (verify_chain applies max_name_comparisons). A constraint of another
+// type is unsupported_name_constraint
 // when the certificate has a subjectAltName of that type, and otherwise has nothing to
 // constrain. The subject's common name is not a DNS name here.
 result<void> check_name_constraints(const certificate& ca, const certificate& subject);
