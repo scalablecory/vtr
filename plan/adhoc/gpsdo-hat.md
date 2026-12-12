@@ -34,6 +34,8 @@ Settled in the same conversation (the owner's answers, 2026-12-12):
 - "as part of the plan, the agent will need to find the correct BOM and then draw the
   PCB."
 - "and the RP2350 will be running VTR."
+- "the HAT also needs a way to update its GNSS (if it is flashable), and a way to flash
+  its RP2350."
 
 ## Scope
 The branch designs the HAT down to a board that can be ordered: the bill of materials,
@@ -240,6 +242,48 @@ peripherals are driven against register models written from the datasheet (the p
       `qemu-cortex-m` (the constrained profile's preset), the chip's peripherals
       replaced by their register models.
 
+### Updating the firmware (the owner's direction, 2026-12-12)
+Both programmable parts are updated from the Pi, with no other tools or cables. The
+Pi's header has no USB, so the RP2350's USB boot mode is not the path.
+
+The RP2350 has two paths (decision D10):
+- **Normal update, in band.** The Pi sends a new image over the host channel; the
+  firmware writes it to the inactive slot of an A/B pair in flash and reboots into it
+  on trial. The image confirms itself only after its self-test (clocks running, the
+  converter answering, the loop entered); otherwise the next reset returns to the old
+  slot.
+- **Recovery, out of band.** The Pi's GPIO drives the RP2350's debug port (SWD: clock,
+  data) and its reset line, so a Pi can load and flash any image, even over a firmware
+  that no longer boots or answers.
+
+The LC99T is flashable: its hardware guide says firmware is upgraded over its one UART,
+entered by holding BOOT high for about 50 ms at reset (RESET_N, active low, at least
+100 ms). The protocol is in Quectel's "LG69T & LC29T & LC99T Firmware Upgrade Guide".
+The RP2350 drives RESET_N and BOOT and owns the receiver's UART (decision D11).
+- [ ] U1. RP2350 research, recorded in the hardware profile: the boot ROM's partition
+      table, A/B slots and trial boot; image signing and whether v1 uses it; the debug
+      port's electrical needs (levels, series resistors, reset); what the Pi 3B, 4B
+      and 5 need to drive it (an SWD driver over GPIO in OpenOCD or another tool).
+- [ ] U2. LC99T upgrade protocol from Quectel's guide: framing, baud rates, how a failed
+      upgrade is recovered, whether the module keeps its settings (survey position,
+      PPS configuration) and what must be written back. The firmware files are
+      Quectel's: they are fetched by the owner, not committed.
+- [ ] U3. Board: the debug port and reset routed to header GPIOs with a jumper or
+      switch to free them; the LC99T's RESET_N (open-drain driver, as the guide
+      recommends) and BOOT on RP2350 pins; test pads on the receiver's UART, its BOOT
+      and RESET_N for recovery by hand; the HAT ID EEPROM's write-protect jumper.
+- [ ] U4. Firmware: the A/B update, trial boot and self-test confirmation in
+      `platforms/rp2350-gpsdo-hat`; an image header (version, length, hash) checked
+      before the switch. Tested in the simulated twin and on register models: power
+      lost at every step of a write, a corrupt image, a self-test failure.
+- [ ] U5. Firmware: a GNSS update mode. The GPSDO enters holdover, the RP2350 resets
+      the LC99T into download mode and bridges its UART to the host channel, then
+      restores the receiver's configuration and leaves holdover once the receiver is
+      healthy again. The bridge is a byte pipe; the upgrade protocol runs on the Pi.
+- [ ] U6. The Pi's tool: one command for each path (update the RP2350, recover the
+      RP2350 over SWD, update the LC99T), built as a hosted vtr program; it refuses an
+      image for the wrong board or receiver and reports what it did.
+
 ## Decisions
 Decided on the branch (the owner's standing delegation for ad-hoc work); none is a
 decision record yet (D-2).
@@ -267,6 +311,14 @@ decision record yet (D-2).
   the Hazard3 build stays a fallback.
 - D9. One core runs the firmware (the single-core rule). The second core stays free:
   using it for measurement is a multicore question for later, not a v1 need.
+- D10. The RP2350 is updated in band (A/B slots with trial boot) and recovered out of
+  band (SWD from the Pi's GPIO). The in-band path alone leaves a board that cannot be
+  recovered once its firmware stops answering; SWD alone needs the Pi's pins and a
+  debugger every time. The cost is three header pins.
+- D11. The LC99T's UART ends at the RP2350, not at the header. The RP2350 forwards its
+  NMEA (with its own sentences added) and bridges it for an upgrade, so the GPSDO knows
+  when the receiver goes away and enters holdover first. Test pads keep a direct path
+  for recovery by hand.
 
 ## Changes to shared rules
 - A new top-level directory, `hardware/` (D7). `CLAUDE.md` and `README.md` gain a line
@@ -290,3 +342,7 @@ None.
   composition root, its simulated twin, the QEMU build); the Arm cores chosen for their
   double-precision coprocessor (D8), one core used (D9). Phase 15's RP2350 item is the
   roadmap overlap.
+- 2026-12-12: The owner: the HAT updates its GNSS and flashes its RP2350. The LC99T is
+  flashable over its UART (BOOT high at reset; Quectel's firmware upgrade guide, not
+  yet read). Items U1 to U6; the RP2350 updated in band and recovered over SWD (D10),
+  the receiver's UART owned by the RP2350 (D11).
