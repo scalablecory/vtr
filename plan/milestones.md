@@ -50,7 +50,9 @@ HTTPS ([phase 10](phase-10-tls-m4.md)). M4 is reached when all of these hold:
 3. **Credentials and secrets from configuration.** The certificate chain and key have no
    default (`https_config`, `tls_credentials`: a composition that leaves them out does
    not compile); the Linux builds read them from files, the image from the header
-   `VTR_WEB_APP_TLS_CREDENTIALS` names. The DRBG is instantiated from the platform
+   `VTR_WEB_APP_TLS_CREDENTIALS` names (without one, configuring the shipped image fails
+   unless throwaway credentials are asked for by name with
+   `VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS`; review M4RR-4). The DRBG is instantiated from the platform
    entropy source (RDSEED/RDRAND on bare metal, getrandom on Linux, the seed in the
    simulator).
 4. **Tested from outside, in each composition.** An automated test with no hardware
@@ -120,8 +122,9 @@ name (`VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS`, set by the image presets; the ima
 at boot; M4RR-4); the Linux TLS builds refuse a wrong or malformed key, a bad chain and
 bad port options at startup (`m1_tls_startup_refused`, M4RR-5); the frame pools have no
 fallback with all 24 TLS connections past their handshakes (`m1_sim_https_keyupdate`:
-16 KiB class high water 25 of 40, M4RR-6). Not repeated after these fixes: the QEMU
-runs (`m1_uefi_https`, `m1_uefi_https_shipped`) and `tools/ci.sh all`.
+16 KiB class high water 25 of 40, M4RR-6). After these fixes `m1_uefi_https` and
+`m1_uefi_https_shipped` (throwaway credentials asked for by the preset) pass on
+kvm-x86_64; `tools/ci.sh all` was not run.
 
 ## M3 definition
 
