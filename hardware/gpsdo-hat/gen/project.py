@@ -112,10 +112,15 @@ def find_footprints(pattern: str) -> list[str]:
     return sorted(out)
 
 
-def kicad(*args, cwd=None, check=True) -> subprocess.CompletedProcess:
-    """Run a KiCad command-line tool inside the Flatpak."""
+def kicad(*args, cwd=None, check=True, timeout=None) -> subprocess.CompletedProcess:
+    """Run a KiCad command-line tool inside the Flatpak. On timeout the process is
+    killed and a failed result (code 124) returned."""
     cmd = ["flatpak", "run", "--command=" + args[0], "org.kicad.KiCad", *args[1:]]
-    return subprocess.run(cmd, cwd=cwd, check=check, capture_output=True, text=True)
+    try:
+        return subprocess.run(cmd, cwd=cwd, check=check, capture_output=True, text=True,
+                              timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(cmd, 124, "", f"timed out after {timeout} s")
 
 
 def has_flatpak() -> bool:

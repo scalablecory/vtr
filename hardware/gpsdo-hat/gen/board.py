@@ -129,6 +129,52 @@ def add_keepout(board, layers, pts, *, tracks=False, vias=False, pours=True, foo
     board.Add(z)
 
 
+# JLCPCB JLC04161H-7628 (https://jlcpcb.com/impedance; design/hardware/gpsdo-hat-research/
+# b5-fab.md): 1 oz outer, 0.5 oz inner copper, 7628 prepreg (Dk 4.4) both sides of a
+# 1.065 mm core (Dk 4.6). ENIG: the QFNs and the module's pads want a flat finish.
+STACKUP = [
+    ("F.SilkS", "Top Silk Screen", None, None, None),
+    ("F.Paste", "Top Solder Paste", None, None, None),
+    ("F.Mask", "Top Solder Mask", 0.01, None, None),
+    ("F.Cu", "copper", 0.035, None, None),
+    ("dielectric 1", "prepreg", 0.2104, "7628", 4.4),
+    ("In1.Cu", "copper", 0.0152, None, None),
+    ("dielectric 2", "core", 1.065, "FR4", 4.6),
+    ("In2.Cu", "copper", 0.0152, None, None),
+    ("dielectric 3", "prepreg", 0.2104, "7628", 4.4),
+    ("B.Cu", "copper", 0.035, None, None),
+    ("B.Mask", "Bottom Solder Mask", 0.01, None, None),
+    ("B.Paste", "Bottom Solder Paste", None, None, None),
+    ("B.SilkS", "Bottom Silk Screen", None, None, None),
+]
+
+
+def write_stackup(pcb_path):
+    """Put the fabricator's stackup into the saved board's setup (pcbnew's Python has
+    no simple setter for it). KiCad keeps it on every later load and save."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from sexpr import S, Sym, dumps, find, parse  # noqa: E402
+
+    with open(pcb_path, encoding="utf-8") as f:
+        tree = parse(f.read())
+    setup = find(tree, "setup")
+    setup[:] = [e for e in setup if not (isinstance(e, list) and e and e[0] == "stackup")]
+    layers = []
+    for name, kind, thick, material, er in STACKUP:
+        items = [Sym("layer"), name, S("type", kind)]
+        if kind in ("prepreg", "core"):
+            items.append(S("color", "FR4 natural"))
+        if thick is not None:
+            items.append(S("thickness", thick))
+        if material:
+            items += [S("material", material), S("epsilon_r", er), S("loss_tangent", 0.02)]
+        layers.append(items)
+    stack = S("stackup", *layers, S("copper_finish", "ENIG"), S("dielectric_constraints", Sym("yes")))
+    setup.insert(1, stack)
+    with open(pcb_path, "w", encoding="utf-8") as f:
+        f.write(dumps(tree) + "\n")
+
+
 def main():
     root = os.path.abspath(sys.argv[1])
     pl = load_placement(root)
@@ -306,6 +352,7 @@ def main():
                     tracks=k.get("tracks", False), vias=k.get("vias", False), pours=k.get("pours", False))
 
     P.SaveBoard(pcb_path, board)
+    write_stackup(pcb_path)
     if unplaced:
         print("board saved unrouted: parts did not fit")
         return 2

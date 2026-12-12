@@ -92,6 +92,56 @@ def cmd_sch(args) -> int:
     return 1 if bad else 0
 
 
+BOM_FIELDS = ("Manufacturer", "MPN", "LCSC", "Datasheet")
+
+
+def cmd_bom(args) -> int:
+    """The bill of materials from the design: every part's ordering fields checked, lines
+    grouped by part number, written as JLCPCB's assembly BOM and as a full table."""
+    import csv
+
+    d = build_design(args.sheets.split(",") if args.sheets else None)
+    lines: dict[tuple, dict] = {}
+    missing = []
+    for p in d.parts():
+        f = {k: str(p.fields.get(k, "")).strip() for k in BOM_FIELDS}
+        if p.symbol == "PWR_FLAG":
+            continue
+        gaps = [k for k in BOM_FIELDS if not f[k]]
+        if gaps:
+            missing.append(f"{p.ref} ({p.value}): no {', '.join(gaps)}")
+        key = (f["MPN"] or p.value, p.footprint, p.dnp)
+        line = lines.setdefault(key, {"refs": [], "value": p.value, "footprint": p.footprint,
+                                      "dnp": p.dnp, **f})
+        line["refs"].append(p.ref)
+    os.makedirs(f"{HERE}/build/fab", exist_ok=True)
+    with open(f"{HERE}/build/fab/bom-jlcpcb.csv", "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["Comment", "Designator", "Footprint", "LCSC Part #"])
+        for line in sorted(lines.values(), key=lambda l: l["refs"][0]):
+            if line["dnp"]:
+                continue
+            lcsc = line["LCSC"] if line["LCSC"] not in ("-", "") else ""
+            w.writerow([line["value"], ",".join(sorted(line["refs"])),
+                        line["footprint"].split(":")[-1], lcsc])
+    with open(f"{HERE}/build/bom.csv", "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["Qty", "References", "Value", "Manufacturer", "MPN", "LCSC", "Footprint",
+                    "DNP", "Datasheet"])
+        for line in sorted(lines.values(), key=lambda l: l["refs"][0]):
+            w.writerow([len(line["refs"]), " ".join(sorted(line["refs"])), line["value"],
+                        line["Manufacturer"], line["MPN"], line["LCSC"],
+                        line["footprint"].split(":")[-1], "yes" if line["dnp"] else "",
+                        line["Datasheet"]])
+    n_parts = sum(len(l["refs"]) for l in lines.values())
+    not_lcsc = sum(1 for l in lines.values() if l["LCSC"] in ("-", "") and not l["dnp"])
+    for m in missing[:30]:
+        print("bom:", m)
+    print(f"bom: {n_parts} parts, {len(lines)} lines, {not_lcsc} lines not stocked by LCSC, "
+          f"{len(missing)} parts missing fields (build/bom.csv, build/fab/bom-jlcpcb.csv)")
+    return 1 if missing else 0
+
+
 FREEROUTING = os.environ.get("FREEROUTING",
                              os.path.expanduser("~/.local/opt/freerouting-2.6.0/freerouting-cli"))
 
@@ -156,9 +206,13 @@ def cmd_render(args) -> int:
     pcb = f"{HERE}/{project.PROJECT}.kicad_pcb"
     project.kicad("kicad-cli", "sch", "export", "pdf", "-o", f"{out}/schematic.pdf",
                   f"{HERE}/{project.PROJECT}.kicad_sch", check=False)
+    # The Flatpak renders in software: basic quality, bounded.
     for name, extra in (("top", []), ("iso", ["--rotate", "-45,0,45", "--perspective"])):
-        project.kicad("kicad-cli", "pcb", "render", "-o", f"{out}/{name}.png", "-w", "1600",
-                      "-h", "1200", "--quality", "high", *extra, pcb, check=False)
+        r = project.kicad("kicad-cli", "pcb", "render", "-o", f"{out}/{name}.png", "-w", "1600",
+                          "-h", "1200", "--quality", "basic", *extra, pcb, check=False,
+                          timeout=900)
+        if r.returncode:
+            print(f"render {name}: failed ({r.returncode}) {r.stderr[-300:].strip()}")
     for layer in ("F.Cu", "In1.Cu", "In2.Cu", "B.Cu"):
         project.kicad("kicad-cli", "pcb", "export", "svg", "--mode-single", "--layers",
                       f"{layer},Edge.Cuts,F.Courtyard", "-o",
@@ -184,7 +238,7 @@ def cmd_fab(args) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["sch", "pcb", "drc", "render", "fab", "all"])
+    ap.add_argument("what", choices=["sch", "bom", "pcb", "drc", "render", "fab", "all"])
     ap.add_argument("--sheets", help="comma-separated sheets (sch only)")
     ap.add_argument("--no-route", action="store_true", help="pcb: place only")
     ap.add_argument("--passes", type=int, default=60, help="pcb: Freerouting passes")
@@ -194,7 +248,7 @@ def main() -> int:
             if f(args):
                 return 1
         return 0
-    return {"sch": cmd_sch, "pcb": cmd_pcb, "drc": cmd_drc, "render": cmd_render,
+    return {"sch": cmd_sch, "bom": cmd_bom, "pcb": cmd_pcb, "drc": cmd_drc, "render": cmd_render,
             "fab": cmd_fab}[args.what](args)
 
 
