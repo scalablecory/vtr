@@ -65,6 +65,7 @@ enum class error : std::uint8_t {
   too_large, // a file past 4 GiB - 1
   read_only,
   invalid_argument, // a bad path or offset, a lease with no room
+  needs_repair,     // found dirty at mount: writes wait for repair() (check.hpp)
 };
 template <class T>
 using result = std::expected<T, error>;
@@ -295,6 +296,10 @@ public:
   [[nodiscard]] bool read_only() const noexcept { return ro_; }
   // The dirty flag was set when mounted: the volume was not unmounted cleanly.
   [[nodiscard]] bool was_dirty() const noexcept { return was_dirty_; }
+  // Mounted for writing but found dirty: what a power cut may have left (a chain into a
+  // free cluster) turns into a cross-link at the next allocation, so every write fails
+  // with needs_repair until repair() (check.hpp) has run.
+  [[nodiscard]] bool needs_repair() const noexcept { return needs_repair_; }
   [[nodiscard]] const volume_stats& stats() const noexcept { return stats_; }
   // Free clusters, when known (FSInfo at mount, kept up to date): 0xFFFFFFFF if unknown.
   [[nodiscard]] std::uint32_t free_hint() const noexcept { return free_count_; }
@@ -350,19 +355,42 @@ public:
         l_.fsinfo_sector = 0; // not a valid FSInfo: neither read nor written
       }
     }
-    // The dirty flag: FAT[1]'s clean-shutdown bit (FAT16 0x8000, FAT32 0x08000000).
-    if (l_.type != fat_type::fat12) {
-      auto f1 = co_await fat_get(1);
-      if (!f1)
-        co_return fail_mount(f1.error());
-      const std::uint32_t clean = clean_bit();
-      was_dirty_ = !(*f1 & clean);
-      if (!ro_ && !was_dirty_) {
-        if (auto r = co_await fat_put(1, *f1 & ~clean); !r)
-          co_return fail_mount(r.error());
-        if (auto r = co_await sync(); !r)
-          co_return fail_mount(r.error());
-        set_dirty_flag_ = true;
+    // The dirty flag: FAT[1]'s clean-shutdown bit (FAT16 0x8000, FAT32 0x08000000); FAT12
+    // has none, so bit 0 of the boot sector's BS_Reserved1 (byte 37), where Windows NT and
+    // Linux keep a dirty flag for every type.
+    {
+      auto dirty = co_await dirty_flag();
+      if (!dirty)
+        co_return fail_mount(dirty.error());
+      was_dirty_ = *dirty;
+    }
+    // A power cut may have written FSInfo and lost FAT sectors (one sync group): its count
+    // is not trusted on a dirty volume.
+    if (was_dirty_)
+      free_count_ = 0xffffffffu;
+    if (!ro_ && !was_dirty_) {
+      if (auto r = co_await set_dirty_flag(true); !r)
+        co_return fail_mount(r.error());
+      set_dirty_flag_ = true;
+    }
+    needs_repair_ = !ro_ && was_dirty_;
+    // FAT32's root chain is allocated: a cluster of it the FAT calls free would go to the
+    // next file, and mkdir zeroes what it takes (P12S-20).
+    if (!ro_ && !needs_repair_ && l_.type == fat_type::fat32) {
+      std::uint32_t c = l_.root_cluster;
+      for (std::uint32_t steps = 0;; ++steps) {
+        std::uint32_t n = 0;
+        std::uint64_t m = 0;
+        while (!fat_peek(c, n, m))
+          if (auto r = co_await load(m, kind::fat); !r)
+            co_return fail_mount(r.error());
+        if (l_.is_eoc(n))
+          break;
+        if (!l_.valid_cluster(n) || steps > l_.cluster_count) { // free, bad, a loop
+          needs_repair_ = true;
+          break;
+        }
+        c = n;
       }
     }
     co_return result<void>{};
@@ -377,18 +405,12 @@ public:
     if (!ro_) {
       if (auto r = co_await sync(); !r) // everything else first
         co_return r;
-      if (set_dirty_flag_) {
-        auto f1 = co_await fat_get(1);
-        if (!f1)
-          co_return std::unexpected(f1.error());
-        if (auto r = co_await fat_put(1, *f1 | clean_bit()); !r)
+      if (set_dirty_flag_)
+        if (auto r = co_await set_dirty_flag(false); !r)
           co_return r;
-        if (auto r = co_await sync(); !r)
-          co_return r;
-      }
     }
     dev_ = nullptr;
-    set_dirty_flag_ = false;
+    set_dirty_flag_ = needs_repair_ = false;
     co_return result<void>{};
   }
 
@@ -446,8 +468,9 @@ public:
   }
 
   task<result<file>> open(std::string_view path, open_mode m = {}) {
-    if ((m.create || m.truncate) && ro_)
-      co_return std::unexpected(error::read_only);
+    if (m.create || m.truncate)
+      if (auto w = may_write(); !w)
+        co_return std::unexpected(w.error());
     file dir = root();
     std::string_view leaf;
     if (auto r = co_await walk_to_parent(path, dir, leaf); !r)
@@ -474,8 +497,8 @@ public:
   }
 
   task<result<file>> mkdir(std::string_view path) {
-    if (ro_)
-      co_return std::unexpected(error::read_only);
+    if (auto w = may_write(); !w)
+      co_return std::unexpected(w.error());
     file dir = root();
     std::string_view leaf;
     if (auto r = co_await walk_to_parent(path, dir, leaf); !r)
@@ -509,8 +532,8 @@ public:
   // Removes a file or an empty directory. The entry's removal is made durable (a sync)
   // before its clusters are freed.
   task<result<void>> remove(std::string_view path) {
-    if (ro_)
-      co_return std::unexpected(error::read_only);
+    if (auto w = may_write(); !w)
+      co_return w;
     file dir = root();
     std::string_view leaf;
     if (auto r = co_await walk_to_parent(path, dir, leaf); !r)
@@ -639,8 +662,10 @@ public:
   // Sets the size. Shrinking makes the new size durable (a sync) before the clusters past
   // it are freed; growing zero-fills.
   task<result<void>> truncate(file& f, std::uint64_t size) {
-    if (ro_ || !f.writable)
+    if (!f.writable)
       co_return std::unexpected(error::read_only);
+    if (auto w = may_write(); !w)
+      co_return w;
     if (f.is_dir())
       co_return std::unexpected(error::is_dir);
     if (size > 0xffffffffu)
@@ -660,6 +685,10 @@ public:
     if (keep == 0) {
       tail = f.first_cluster;
     } else {
+      // A chain that loops back would free the clusters kept (P12S-21): walk it whole
+      // first, which finds a loop (corrupt) before anything changes.
+      if (auto n = co_await chain_length(f.first_cluster); !n)
+        co_return std::unexpected(n.error());
       auto c = co_await cluster_at(f, keep - 1);
       if (!c)
         co_return std::unexpected(c.error());
@@ -852,6 +881,60 @@ private:
     return std::unexpected(e);
   }
 
+  // Whether a write may change the volume now.
+  [[nodiscard]] result<void> may_write() const noexcept {
+    if (ro_)
+      return std::unexpected(error::read_only);
+    if (needs_repair_)
+      return std::unexpected(error::needs_repair);
+    return {};
+  }
+  // repair() finished: writes are safe, and unmount() may call the volume clean.
+  void repaired() noexcept {
+    needs_repair_ = false;
+    set_dirty_flag_ = true;
+  }
+
+  static constexpr std::uint32_t fat12_state_byte = 37, fat12_dirty = 0x01;
+  task<result<bool>> dirty_flag() {
+    if (l_.type == fat_type::fat12) {
+      auto s = co_await sector(0, kind::boot, access::read);
+      if (!s)
+        co_return std::unexpected(s.error());
+      co_return (std::to_integer<std::uint32_t>((*s)[fat12_state_byte]) & fat12_dirty) != 0;
+    }
+    auto f1 = co_await fat_get(1);
+    if (!f1)
+      co_return std::unexpected(f1.error());
+    co_return !(*f1 & clean_bit());
+  }
+  // Sets or clears the dirty flag and makes it durable (a sync, or for FAT12 the boot
+  // sector written and flushed: one byte changes, so a torn write leaves it old or new).
+  task<result<void>> set_dirty_flag(bool dirty) {
+    if (l_.type != fat_type::fat12) {
+      auto f1 = co_await fat_get(1);
+      if (!f1)
+        co_return std::unexpected(f1.error());
+      if (auto r = co_await fat_put(1, dirty ? *f1 & ~clean_bit() : *f1 | clean_bit()); !r)
+        co_return r;
+      co_return co_await sync();
+    }
+    auto s = co_await sector(0, kind::boot, access::write);
+    if (!s)
+      co_return std::unexpected(s.error());
+    std::byte& b = (*s)[fat12_state_byte];
+    b = dirty ? (b | std::byte{fat12_dirty}) : (b & ~std::byte{fat12_dirty});
+    for (std::size_t i = 0; i < CacheSectors; ++i)
+      if (cache_[i].valid && cache_[i].lba == 0 && cache_[i].dirty)
+        if (auto r = co_await write_back(i); !r)
+          co_return r;
+    ++stats_.flushes;
+    if (auto r = co_await dev_->flush(); !r)
+      co_return std::unexpected(error::io);
+    need_flush_ = false;
+    co_return result<void>{};
+  }
+
   // --- the FAT
   // ------------------------------------------------------------------------------------------
   std::uint64_t fat_offset(std::uint32_t n) const noexcept {
@@ -949,9 +1032,8 @@ private:
   // One allocation from the cache: a free cluster marked end of chain and linked after
   // `prev` (0: none), both entries changed only once both are cached. A miss keeps the
   // scan's progress (next_free_, alloc_tried_), so the retry goes on from there.
+  // The free count is a hint (spec 5: FSInfo's may be wrong): only the scan says no_space.
   step alloc_step(std::uint32_t prev, std::uint32_t& out, std::uint64_t& miss) noexcept {
-    if (free_count_ == 0)
-      return step::no_space;
     std::uint32_t c = next_free_;
     for (; alloc_tried_ < l_.cluster_count; ++alloc_tried_, ++c) {
       if (!l_.valid_cluster(c))
@@ -975,13 +1057,19 @@ private:
         (void)fat_poke(prev, c, miss);
       next_free_ = c + 1;
       alloc_tried_ = 0;
-      if (free_count_ != 0xffffffffu)
+      if (free_count_ == 0)
+        free_count_ = 0xffffffffu; // the hint was wrong: unknown from now on
+      else if (free_count_ != 0xffffffffu)
         --free_count_;
       fsinfo_dirty_ = true;
       out = c;
       return step::ok;
     }
     alloc_tried_ = 0;
+    if (free_count_ != 0) { // the whole FAT scanned: now the count is known
+      free_count_ = 0;
+      fsinfo_dirty_ = true;
+    }
     return step::no_space;
   }
 
@@ -1027,8 +1115,8 @@ private:
       while (!fat_poke(c, 0, m))
         if (auto r = co_await load(m, kind::fat); !r)
           co_return r;
-      if (free_count_ != 0xffffffffu)
-        ++free_count_;
+      if (free_count_ != 0xffffffffu && ++free_count_ > l_.cluster_count)
+        free_count_ = 0xffffffffu; // more free than clusters: the hint was wrong
       fsinfo_dirty_ = true;
       if (l_.is_eoc(n))
         break;
@@ -1097,6 +1185,38 @@ private:
     }
   }
 
+  // The clusters f's chain has, counted up to `want` (it may have more). The walk starts
+  // from the handle's cached position, which the last write left at its last cluster, so
+  // an append costs a step or two, not a walk from the first cluster (P12S-40); it does not
+  // move that position, which the write's first cluster then walks on from. Bounded like
+  // cluster_step: a loop is corrupt.
+  task<result<std::uint32_t>> chain_reach(const file& f, std::uint32_t want) {
+    if (f.first_cluster == 0 || want == 0)
+      co_return 0u;
+    std::uint32_t index = f.cached_index, c = f.cached_cluster;
+    if (c == 0) {
+      index = 0;
+      c = f.first_cluster;
+    }
+    for (;;) {
+      if (index + 1 >= want)
+        co_return want;
+      if (!l_.valid_cluster(c) || index > l_.cluster_count)
+        co_return std::unexpected(error::corrupt);
+      std::uint32_t n = 0;
+      std::uint64_t m = 0;
+      while (!fat_peek(c, n, m))
+        if (auto r = co_await load(m, kind::fat); !r)
+          co_return std::unexpected(r.error());
+      if (l_.is_eoc(n))
+        co_return index + 1;
+      if (!l_.valid_cluster(n))
+        co_return std::unexpected(error::corrupt);
+      c = n;
+      ++index;
+    }
+  }
+
   // Clusters in the chain from `first` (bounded).
   task<result<std::uint32_t>> chain_length(std::uint32_t first) {
     std::uint32_t n = 0;
@@ -1116,29 +1236,37 @@ private:
 
   task<result<std::size_t>> write_bytes(file& f, std::uint64_t offset,
                                         std::span<const std::byte> data, bool zeros_only) {
-    if (ro_ || !f.writable)
+    if (!f.writable)
       co_return std::unexpected(error::read_only);
+    if (auto w = may_write(); !w)
+      co_return std::unexpected(w.error());
     if (f.is_dir())
       co_return std::unexpected(error::is_dir);
-    const std::uint64_t end = zeros_only ? offset : offset + data.size();
-    if (end > 0xffffffffu)
+    // Checked before the sum, which would wrap for an offset near 2^64.
+    if (offset > 0xffffffffu || data.size() > 0xffffffffu - offset)
       co_return std::unexpected(error::too_large);
+    const std::uint64_t end = zeros_only ? offset : offset + data.size();
     if (data.empty() && (!zeros_only || end == f.size))
       co_return std::size_t{0}; // an empty write changes nothing
     // Every cluster first: with no space, undo and change nothing.
     const std::uint32_t need =
         static_cast<std::uint32_t>((end + l_.cluster_bytes - 1) / l_.cluster_bytes);
-    auto have = co_await chain_length(f.first_cluster);
+    auto have = co_await chain_reach(f, need);
     if (!have)
       co_return std::unexpected(have.error());
     if (need > *have) {
       const std::uint32_t old_first = f.first_cluster;
+      // The extension walks the handle's position to the new end; the data's first
+      // cluster lies before it, so the position before is kept for the data to walk from.
+      const std::uint32_t at_index = f.cached_index, at_cluster = f.cached_cluster;
       auto c = co_await cluster_at(f, need - 1, true);
       if (!c) {
         if (c.error() == error::no_space) // give back what this call took
           (void)co_await undo_extend(f, old_first, *have);
         co_return std::unexpected(c.error());
       }
+      f.cached_index = at_index;
+      f.cached_cluster = at_cluster;
     }
     // Zero the gap between the old end and the write, then the data, a sector at a time.
     const std::uint64_t gap_end = zeros_only ? end : offset;
@@ -1644,7 +1772,7 @@ private:
   layout l_{};
   std::array<cache_entry, CacheSectors> cache_{};
   std::uint64_t clock_ = 0;
-  bool ro_ = false, was_dirty_ = false, set_dirty_flag_ = false;
+  bool ro_ = false, was_dirty_ = false, set_dirty_flag_ = false, needs_repair_ = false;
   bool fsinfo_dirty_ = false, need_flush_ = false;
   std::uint32_t free_count_ = 0xffffffffu, next_free_ = 2, alloc_tried_ = 0;
   std::uint16_t date_ = (1 << 5) | 1, time_ = 0;

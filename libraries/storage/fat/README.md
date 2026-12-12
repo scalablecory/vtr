@@ -17,7 +17,8 @@ read and write, over any `io::block_device`: a whole disk, or a partition throug
   size or as asked, the smallest cluster that fits the type, two FATs, an optional
   label; FAT32 with FSInfo and a backup boot sector.
 - `vtr/fat/check.hpp`: `fat::check(volume, bitmap)`, a read-only consistency check as
-  `fsck.fat -n` makes it (below).
+  `fsck.fat -n` makes it, and `fat::repair(volume, bitmap, report)`, the same walk fixing
+  what it finds (below).
 - `vtr/fat/name.hpp`: UTF-8 and UTF-16, name validity, 8.3 names, numeric-tail short
   names, the long-name checksum.
 
@@ -49,13 +50,33 @@ lost, torn or reordered):
    lost clusters (allocated in the FAT, named by no entry), FAT copies that differ,
    orphan long-name entries, and, for a file being written, truncated, created or
    removed when power failed, a size that disagrees with its chain or a chain that ends
-   in a free cluster. Never a cross-link and never a broken `.` or `..`. The volume's
-   dirty flag (FAT16, FAT32) is set while mounted for writing and cleared by `unmount()`,
-   so a volume that was not unmounted says so (`was_dirty()`; `fsck.fat` reports it). A
-   volume found dirty at mount stays dirty after `unmount()`: it still needs a repair.
-
-The library does not repair: running `fsck.fat -a` (or a future repair pass) after
-`was_dirty()` reclaims lost clusters and fixes sizes.
+   in a free cluster; and on FAT32 a FSInfo free count that disagrees with the FAT
+   (`fsinfo_stale`). Never a cross-link and never a broken `.` or `..`. The volume's
+   dirty flag is set while mounted for writing and cleared by `unmount()`, so a volume
+   that was not unmounted says so (`was_dirty()`; `fsck.fat` reports it): FAT[1]'s
+   clean-shutdown bit on FAT16 and FAT32, and on FAT12, which has none, bit 0 of the
+   boot sector's `BS_Reserved1` (byte 37), where Windows NT and Linux keep theirs.
+6. **A volume found dirty is not written until it is repaired.** A chain into a free
+   cluster is one allocation away from a cross-link (the next file takes the cluster,
+   and the file's next append writes into it), so a writable mount of a dirty volume
+   sets `needs_repair()`, and every write (`open` with create or truncate, `write`,
+   `truncate`, `mkdir`, `remove`) fails with `needs_repair` until `fat::repair()`
+   succeeds. Reads work throughout. Repair walks the tree as the checker does and fixes
+   what it finds: a chain that reaches a free, bad, out-of-range or already reached
+   cluster is ended before it (the size then cut to the chain, or the entry's first
+   cluster cleared when that one is unusable), a size the chain cannot hold is cut,
+   orphan long-name entries are deleted, the entry changes are synced before lost
+   clusters are freed (so a cut during repair never leaves a freed cluster named), FAT
+   copies are rewritten from the active one, and FSInfo's count is recomputed. Then the
+   volume takes writes, and `unmount()` clears the dirty flag. Repair refuses
+   (`corrupt`, `unsupported`) a volume whose root chain starts in an unusable cluster or
+   whose tree is deeper than `max_check_depth`: it stays readable and refuses writes.
+   It leaves a wrong `..` (which a power cut never makes) as the checker reports it.
+   The sweeps below check, after every cut, that repair leaves a clean volume and that
+   writes after it (removes, then a file that reuses what they freed) keep it so.
+7. **FSInfo is a hint.** Its free count is not trusted on a dirty volume, and a count of
+   zero never refuses an allocation: the FAT is scanned, and `no_space` comes only from
+   a scan that found nothing.
 
 ## Ownership, cancellation, allocation
 
@@ -86,6 +107,11 @@ on a directory of a few thousand slots.
 - Long names compare case-insensitively for ASCII letters only.
 - Short names are generated `BASIS~N` with N counting up until one is free (each try
   scans the directory, so creating many similar names in one directory is quadratic).
+- A write past a file's end walks its chain from the handle's position, which the last
+  write left at its last cluster: appends through one handle cost the same at any
+  length. A new handle, or a write before the position, walks from the first cluster.
+- Format takes a power-of-two cluster size up to 128 sectors, a media byte of 0xF0 or
+  0xF8 to 0xFF, and a FAT12/16 root of at least one entry (`invalid_argument`).
 - The cache holds at least 4 sectors (`static_assert`): an allocation needs the FAT
   sectors of two entries at once, each of which may straddle two sectors on FAT12.
 - The checker needs a bitmap of `check_bitmap_words(layout)` words (one bit a cluster)
@@ -93,8 +119,9 @@ on a directory of a few thousand slots.
 
 ## Known hazards
 
-- **No repair.** A volume left dirty by a power loss stays usable, but lost clusters are
-  not reclaimed and a size mismatch is not fixed until `fsck.fat` runs.
+- **A dirty volume is read-only until repaired** (guarantee 6): a composition that
+  mounts for writing checks `needs_repair()` and runs `fat::repair()`. A FAT32 volume
+  whose root chain runs into a free cluster (damage, not a power cut) needs it too.
 - **Two handles to one file** (or a handle to a removed file) can corrupt the volume;
   the API does not track open files.
 - **Short-name generation is quadratic** in the number of similar names in a directory.
