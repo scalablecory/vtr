@@ -17,7 +17,9 @@ vtr_test(NAME netstack_ipv6_test SOURCES tests/ipv6_test.cpp DEPS netstack execu
 # run as in the default build (those of a feature drop out with it).
 foreach(t IN ITEMS ipv4 ipv6)
   vtr_test(NAME netstack_${t}_test_minimal_cubic SOURCES tests/${t}_test.cpp ${netstack_sources}
-    ${VTR_ROOT}/libraries/net/tcp/src/tcp.cpp
+    ${VTR_ROOT}/libraries/net/tcp/src/tcp.cpp ${VTR_ROOT}/libraries/net/tcp/src/tcp_input.cpp
+    ${VTR_ROOT}/libraries/net/tcp/src/tcp_output.cpp ${VTR_ROOT}/libraries/net/tcp/src/tcp_timers.cpp
+    ${VTR_ROOT}/libraries/net/tcp/src/tcp_recovery.cpp
     DEPS core random coro time buffer pools async-io ethernet ip udp executor simulation TIMEOUT 300)
   if(TARGET netstack_${t}_test_minimal_cubic)
     target_include_directories(netstack_${t}_test_minimal_cubic PRIVATE include

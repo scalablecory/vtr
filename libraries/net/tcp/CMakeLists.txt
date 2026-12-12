@@ -2,7 +2,9 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-tcp VERSION 0.4.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME tcp KIND portable DEPS core time async-io ip SOURCES src/tcp.cpp)
+set(tcp_sources src/tcp.cpp src/tcp_input.cpp src/tcp_output.cpp src/tcp_timers.cpp
+  src/tcp_recovery.cpp)
+vtr_library(NAME tcp KIND portable DEPS core time async-io ip SOURCES ${tcp_sources})
 # The per-build features (decision 0042), chosen for a build tree: -DVTR_TCP_SACK=0 and so
 # on (each 0 or 1; empty, the default, keeps the header's default). They are public
 # definitions of vtr::tcp, so the netstack and every composition linking it see the same
@@ -28,7 +30,7 @@ foreach(variant IN ITEMS "no_timestamps:VTR_TCP_TIMESTAMPS=0" "no_rack:VTR_TCP_R
   list(GET parts 0 suffix)
   list(GET parts 1 defs)
   string(REPLACE "," ";" defs "${defs}")
-  vtr_test(NAME tcp_test_${suffix} SOURCES tests/tcp_test.cpp src/tcp.cpp
+  vtr_test(NAME tcp_test_${suffix} SOURCES tests/tcp_test.cpp ${tcp_sources}
     DEPS core time async-io ip)
   if(TARGET tcp_test_${suffix})
     target_include_directories(tcp_test_${suffix} PRIVATE include)
@@ -46,7 +48,7 @@ foreach(variant IN ITEMS "minimal:VTR_TCP_TIMESTAMPS=0,VTR_TCP_SACK=0,VTR_TCP_EC
   list(GET parts 0 suffix)
   list(GET parts 1 defs)
   string(REPLACE "," ";" defs "${defs}")
-  vtr_fuzz(NAME tcp_connection_${suffix}_fuzz SOURCES fuzz/connection_fuzz.cpp src/tcp.cpp
+  vtr_fuzz(NAME tcp_connection_${suffix}_fuzz SOURCES fuzz/connection_fuzz.cpp ${tcp_sources}
     DEPS core time async-io ip CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
   if(TARGET tcp_connection_${suffix}_fuzz)
     target_include_directories(tcp_connection_${suffix}_fuzz PRIVATE include)
