@@ -56,7 +56,7 @@ the owner's statement of scope; an ad-hoc branch is a proposal to it.
 | [color](color.md) | 2026-12-09 | merged (c088888) | A typed, freestanding color library (spaces as compile-time tags, planned conversions, explicit adaptation, gamut mapping and quantization) and the `media` area |
 | [coro-alloc](coro-alloc.md) | 2026-12-09 | merged (dad1be4) | Allocator family (pages, arenas, bucketed and single-instance pools, std/pmr adapters) and coroutine frames from any of them |
 | [rp2350-riscv](rp2350-riscv.md) | 2026-12-10 | merged (0258e7f) | The RP2350's Hazard3 RISC-V cores as a supported target: an RV32 constrained profile on QEMU first, the chip in phase 15 |
-| [gap-review](gap-review.md) | 2026-12-11 | active | Review of protocols and features that fit the libraries but are in no phase: 34 findings (radio networks, the io_uring backend, epoll and Windows backends included) with evidence, dependencies and a suggested order, and an I/O design in three layers: buffers (decision 0053, proposed), the stream contract (decision 0054, proposed) and parsing kernels (`plan/reviews/2026-12-11-gaps/README.md`) |
+| [gap-review](gap-review.md) | 2026-12-11 | merged (48a07336) | Review of protocols and features that fit the libraries but are in no phase: 34 findings (radio networks, the io_uring backend, epoll and Windows backends included) with evidence, dependencies and a suggested order, and an I/O design in three layers: buffers (decision 0053, proposed), the stream contract (decision 0054, proposed) and parsing kernels (`plan/reviews/2026-12-11-gaps/README.md`) |
 
 ## Template
 

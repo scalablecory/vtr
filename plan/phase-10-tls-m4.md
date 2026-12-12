@@ -99,6 +99,31 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
         "cancelable send" on the native stack (P9A-16). P9R-10's spin cannot be mutated
         (the mutant hangs). `segmenting_tap_device` is in no composition yet (P9R-3).
 
+- [ ] From the gap review (`plan/reviews/2026-12-11-gaps/`; placed by Claude under the
+      delegation, 2026-12-11):
+  - [ ] TLS exporters (RFC 8446 7.5, the RFC 5705 interface) in `tls`, and
+        AEAD_AES_SIV_CMAC_256 (RFC 5297) in `crypto`. Both are needed by NTS in phase
+        13 (GAP-1), and they are cheap while these libraries are open.
+  - [ ] The handshake runs through an interface that either a record layer or QUIC can
+        sit behind. For QUIC that means handshake bytes in CRYPTO frames, secrets per
+        encryption level, the `quic_transport_parameters` extension, and header
+        protection from raw AES and ChaCha20 blocks (RFC 9001; GAP-8). Check this
+        against what phase 11's `quic` already does.
+  - [ ] EDNS(0) (RFC 6891) in `dns`, beside the TCP fallback, followed by DNS over TLS
+        (RFC 7858) once `tls` has a client stream (GAP-5).
+  - [ ] Post-quantum hybrid key exchange (GAP-6). First check the IANA registry for
+        X25519MLKEM768's code point and the draft's status. If it is confirmed, add
+        ML-KEM-768 (FIPS 203, with the constant-time check) to `crypto` and the hybrid
+        group to `tls`. This does not gate M4: a server without it negotiates X25519.
+  - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37), before M4 is
+        declared:
+    - BoGo (through a shim) or tlsfuzzer against the server;
+    - `openssl` in both roles;
+    - testssl.sh against the HTTPS composition;
+    - surveys of BoringSSL's, rustls', OpenSSL's, s2n-tls' and Go's TLS and X.509
+      tests, written up as behaviour checklists beside `rfc8446.md` and the x509
+      matrix.
+
 Decision to close: crypto provider contracts (decision 0045, proposed).
 
 Exit criteria: M4 reached.

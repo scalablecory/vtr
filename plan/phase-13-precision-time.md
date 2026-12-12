@@ -61,6 +61,17 @@ HAL (phase 7) and are verified on real boards in phase 15.
       oscillator for the current averaging time at any moment. 2026-12-11:
       `stability/windowed.hpp`, `oscillator::pps_statistics`, `reports`, `selector`.
 - [ ] NTPv5 (draft-ietf-ntp-ntpv5), alongside NTPv4, with version negotiation.
+- [ ] NTS (RFC 8915), client first, then server: NTS-KE over phase 10's TLS with its
+      exporter, and AES-SIV-CMAC cookies and authenticators. The `ntp` README promises
+      it ("NTS and MACs"); gap review GAP-1.
+- [ ] PTP (IEEE 1588-2019 and the gPTP profile, 802.1AS): an ordinary clock (slave
+      first) over UDP and over Ethernet (ethertype 0x88F7), with software timestamps on
+      QEMU and in the twin. Hardware timestamps behind the timestamp-source HAL come in
+      phase 15. This gives the PTP timestamps that 13b's GEM and 15's RP1 items mention a
+      consumer (GAP-2).
+- [ ] External test evidence (`plan/rules.md`): chrony (already used) and ntpd as peers in
+      both roles, an NTS peer, and a survey of the tests of chrony (with its simulator),
+      ntpd and ntpd-rs.
 - [ ] GNSS receiver protocols: NMEA 0183 sentences (RMC, GGA, ZDA, GSA) and u-blox UBX
       (NAV-PVT, TIM-TP, TIM-TM2, configuration), parsers fuzzed, as time and PPS-numbering
       sources.

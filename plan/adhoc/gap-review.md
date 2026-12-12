@@ -1,6 +1,6 @@
 # gap-review: Protocols and features that fit but are not planned
 
-- Status: active
+- Status: merged (48a07336)
 - Started: 2026-12-11, from f15353ac
 - Worktree: ~/.worktrees/vtr/gap-review
 
@@ -308,3 +308,18 @@ whether third-party co-processor firmware and test peers are acceptable for them
   your review." So this branch carries nothing into `PLAN.md` or a phase file, at
   its close either; the review suggests homes (`08-next-steps.md`, and a table in
   `09-testing.md`).
+- 2026-12-11: merged as 48a07336 (tools/adhoc.py close). The orchestrating session
+  placed every finding in the plan under the delegation. The list is in
+  `plan/decisions-and-risks.md`, "The gap review's findings placed in the plan". The open
+  items went to these places:
+  - **Phase 11b** (`plan/phase-11b-io-model.md`):
+    - the prototype that decides 0054;
+    - the verdict on 0053 and 0054, which still need the owner's acceptance as records;
+    - the GAP-27 candidates, each measured first;
+    - the Windows facts, checked on the owner's VM;
+    - sections I and J, built and measured.
+  - **Phase 13c**: section F's protocol facts. They are verified first, before each item
+    starts.
+  - **Phase 10**: GAP-6's code point, checked against IANA before ML-KEM work.
+  - **The owner's disposition**: answered by Claude under the delegation, in the same
+    list in `decisions-and-risks.md`.

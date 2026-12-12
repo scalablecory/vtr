@@ -40,7 +40,30 @@
 - [ ] `quic`: transport, streams, recovery, congestion control, migration.
 - [ ] HTTP/3 with QPACK.
 - [ ] Protocol negotiation and pooled connections across versions, with per-core shards.
+  - [ ] Finding HTTP/3: `Alt-Svc` (RFC 7838) in both roles, and HTTPS/SVCB resource
+        records (RFC 9460) in `dns`. Without one of these, negotiation stops at ALPN,
+        which covers only HTTP/1.1 and HTTP/2 (gap review GAP-4).
+  - [ ] Happy Eyeballs (RFC 8305) as the pool's policy for establishing connections
+        (GAP-16).
 - [ ] BBR-family congestion control, WebSockets; WebTransport as standards mature.
+  - [ ] The three carriers WebSockets run on (GAP-3):
+    - the `101` upgrade and the `CONNECT` tunnel in the HTTP/1.1 server and client;
+    - extended CONNECT (RFC 8441) in `http2`;
+    - RFC 9220 over HTTP/3.
+
+    permessage-deflate (RFC 7692) follows phase 12's `compress`.
+- [ ] DNS over HTTPS (RFC 8484) on the HTTP/2 client, and DNS over QUIC (RFC 9250) on
+      `quic` (GAP-5).
+- [ ] UDP segmentation and receive offload (`UDP_SEGMENT`, `UDP_GRO`) and multishot
+      `recvmsg` in `uring::udp_socket`, measured with QUIC (GAP-27 item 3).
+- [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37), each landing with its
+      library:
+  - the QUIC interop runner and h3spec;
+  - the shared HPACK test cases (hpack-test-case is used already) and the QPACK
+    interop files;
+  - the Autobahn suite for WebSockets in both roles;
+  - surveys of the tests of quiche, quinn, ngtcp2/nghttp3, msquic, quic-go, nghttp2 and
+    h2o.
 - [ ] Verification that single-protocol builds carry none of the other protocols.
   - [x] HTTP/1.1 and HTTP/2: `http2_only_footprint` (no HTTP/1.1 parser in `http2_hello`)
         and `http1_only_footprint` (no HTTP/2 or HPACK in `http_hello`); check-deps

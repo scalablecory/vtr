@@ -43,14 +43,83 @@ Storage is developed against QEMU's emulated devices.
         those the README allows; a growing directory's entry set copied, not updated in
         place (the sweep found the in-place update lost a directory on a torn sector).
   - [ ] The adversarial review of the storage crash guarantees (fat and exfat).
+- [ ] Raw flash and a power-loss-safe filesystem for it, compatible with littlefs. These
+      are the storage for M3's constrained targets, which have flash and no block
+      device. The flash contract has three implementations: memory with power cuts, 13b's
+      SPI NOR on QEMU, and RP2350 QSPI against its model. A decision record comes first
+      (gap review GAP-7).
 - [ ] Production operability: crash dumps, watchdogs, graceful drain, image update and
-      rollback, configuration and secret provisioning.
+      rollback, configuration and secret provisioning. The mechanisms behind these
+      outcomes (GAP-18, GAP-19):
+  - [ ] Diagnostics out:
+    - a pcapng writer fed by the stack's frame path;
+    - remote logging (RFC 5424 syslog over UDP and over TLS);
+    - metrics in OpenMetrics text over the HTTP server;
+    - a GDB remote serial protocol stub, for the boards in phase 15, where QEMU's
+      gdbstub is gone. It is tested on QEMU over a serial port.
+  - [ ] `telemetry` histograms and tracing (architecture sections 5 and 12; GAP-7).
+        Latency distributions can't be built from counters alone, and the soak and
+        overload items below want them.
+  - [ ] Images in:
+    - a signed image format with verification (decision record first);
+    - an update pulled over HTTP(S) into an A/B slot, with rollback;
+    - TFTP (RFC 1350), UEFI HTTP boot and PXE tooling for network boot.
+  - [ ] Configuration and certificates in:
+    - a persistent configuration store on `fat` and on raw flash;
+    - an ACME client (RFC 8555; needs `json`, JWS and the HTTPS client), so a device
+      can provision its own certificate.
+- [ ] Zero configuration on the local link (GAP-11, GAP-12, GAP-14). M1's premise is a
+      device that appears on a network with no configuration. For that:
+  - [ ] An mDNS querier with a bounded cache, continuous queries, known-answer
+        suppression and DNS-SD browsing. `dns::named_endpoint` routes `.local` names to
+        it (RFC 6762 3).
+  - [ ] IPv4 link-local addresses (RFC 3927): taken when DHCP fails, given up when a
+        lease arrives.
+  - [ ] IGMPv3 on the host side (RFC 3376), mirroring the MLDv2 code.
+- [ ] More than one interface (GAP-13): a decision record that chooses between stacks
+      composed side by side and one stack with an interface table. Either way, a
+      single-interface build must not grow. The implementation is in phase 14.
+- [ ] AF_XDP as a packet device in `hal/linux` (GAP-7). It runs the native stack on a
+      real Linux NIC, and on veth in the namespace lab, with zero-copy semantics close to
+      the drivers'. It is the packet-device contract's fourth implementation, and it
+      gives the TAP path's per-frame cost (GAP-27 item 7) its real answer.
 - [ ] Slow-sender and connection-exhaustion defence (scheduled by the owner, 2026-12-07;
       decision 0022 left it unscheduled): per-peer connection caps, head and body
       timeouts that tighten as slots fill, eviction of the slowest connection under
       pressure, counters for each. The simulated twin's `m1_sim_exhaustion` case becomes
       the acceptance test: service continues for other peers while slow ones hold on.
-- [ ] `web`: the high-level framework (routing, middleware, service lifecycle).
+- [ ] `compress`: inflate first (a client must accept what servers send), deflate
+      after, Zstandard later. It is streaming, bounded and freestanding, fuzzed, and
+      benchmarked against zlib-ng and libdeflate. HTTP content coding and WebSocket
+      permessage-deflate are separate adapter targets. The area needs a decision record
+      (GAP-9).
+- [ ] `json`: a streaming reader and writer that don't allocate (RFC 8259), useful
+      without HTTP, benchmarked (GAP-10).
+- [ ] `web`: the high-level framework (routing, middleware, service lifecycle). Each of
+      these is a separate target (GAP-10):
+  - static files on `fat`, with conditional (RFC 9110 13) and range (RFC 9110 14)
+    requests. These come first: they are the first application that uses storage;
+  - URI parsing and normalization as a public API (RFC 3986);
+  - server-sent events;
+  - multipart form data (RFC 7578);
+  - in the client, redirects and cookies (RFC 6265);
+  - HTTP caching (RFC 9111), last.
+- [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37), as catch-up for the
+      libraries declared since M1:
+  - [ ] The baseline: a table of what is tested against which peer today
+        (`research/protocols/peers.md`), filled in from the tests. It is a reading task,
+        and it comes first.
+  - [ ] packetdrill against `tcp` through TAP in the namespace lab.
+  - [ ] Surveys and behaviour checklists:
+    - TCP/IP: Linux selftests and packetdrill scripts, FreeBSD, lwIP, smoltcp, gVisor;
+    - DHCP and DNS: dnsmasq, Kea, systemd-networkd and resolved, Avahi, Unbound;
+    - HTTP/1.1: curl, nginx, hyper, Go's `net/http`;
+    - filesystems: the FAT tests of Linux, FreeBSD and FatFs.
+  - [ ] An HTTP/1.1 probing suite for smuggling and malformed input, and `wrk` and `ab`
+        as load peers.
+  - [ ] JSONTestSuite for `json`; the Canterbury and Silesia corpora for `compress`; a
+        headless-browser harness, which GAP-4's discovery and the Bluetooth page need.
+  - [ ] The TAHI IPv6 conformance suite; Apple's Bonjour conformance test.
 - [ ] Soak, overload-recovery and leak tests across the integrated platform, including
       the 24-hour soak of the M1 composition deferred from M1b (owner, 2026-12-07);
       `tools/soak/summary.py` reads the result.

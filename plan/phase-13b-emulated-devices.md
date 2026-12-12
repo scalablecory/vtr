@@ -243,6 +243,18 @@ RP1's peripheral specification is public, so its blocks get models.
       model implements, as the PLIC's lines are on QEMU (moved from phase 9 by Claude
       under the delegation, 2026-12-10: QEMU does not model it).
 
+## Virtual machines (from the gap review; Claude, under the delegation, 2026-12-11)
+
+- [ ] virtio-console: an out-of-band channel on VMs that is not the UART, because
+      debugging the network must not need the network (GAP-18).
+- [ ] MicroVM targets on QEMU's `microvm` machine: the virtio-mmio transport, direct
+      kernel boot (PVH on x86-64; the arm64 Image path already exists), and vsock as the
+      channel to the host. Together these are what a Firecracker or Cloud Hypervisor
+      guest needs (GAP-20).
+- [ ] A minimal DHCPv4 server in `dhcp` (one pool, no relay, its own target), together
+      with the optional gadget mode above, since a USB Ethernet gadget has to give the
+      host an address (GAP-15). It would also let the lab stop borrowing dnsmasq.
+
 ## Board compositions on emulation
 
 - [ ] `platforms/rpi-3b` on `raspi3b`: the M1 web application over DWC2 and CDC-ECM

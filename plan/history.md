@@ -8,6 +8,18 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phases 11b and 13c (added 2026-12-11)
+
+- The gap review (`plan/reviews/2026-12-11-gaps/`, ad-hoc branch `gap-review`, merged
+  as 48a07336) was placed in the plan by Claude under the delegation. Its findings went
+  to items in phases 10 to 14. Two phases are new:
+  - **11b**, one I/O model over more backends, judged on a prototype (decisions 0053 and
+    0054);
+  - **13c**, radio networks on simulation, outside M5.
+
+  `plan/rules.md` gained the external-test-evidence rules (GAP-35 to GAP-37). IOCP moved
+  from phase 14 to 11b.
+
 ## Phase 12 (from 2026-12-11)
 
 - Phase 12 started alongside phase 9 with its storage items: decision 0051 (proposed),

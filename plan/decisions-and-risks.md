@@ -143,6 +143,54 @@ decision recorded. Those too small for a decision record are listed here, newest
   table 272), and it was the only place a second buffer was taken while one was held.
   It is gone, with a `static_assert` that the table fits.
 
+- **The gap review's findings placed in the plan (2026-12-11).** Every finding of
+  `plan/reviews/2026-12-11-gaps/` now has a home. Where the review left a question for
+  the owner, the answer below is Claude's.
+  - **Phase 10.**
+    - TLS exporters and AES-SIV (GAP-1).
+    - The QUIC-capable handshake interface (GAP-8).
+    - EDNS(0) and DNS over TLS (GAP-5).
+    - ML-KEM hybrid, after checking its code point. It is not an M4 gate (GAP-6).
+    - TLS external evidence.
+  - **Phase 11.**
+    - Alt-Svc and SVCB/HTTPS records (GAP-4).
+    - Happy Eyeballs (GAP-16).
+    - The WebSocket carriers (GAP-3).
+    - DNS over HTTPS and over QUIC (GAP-5).
+    - UDP offloads (GAP-27 item 3).
+    - QUIC, HTTP/3 and WebSocket suites.
+  - **A new phase 11b**, one I/O model over more backends (GAP-26 to GAP-34; decisions
+    0053 and 0054 judged on a prototype). IOCP moved there from phase 14.
+  - **Phase 12.**
+    - Raw flash and a littlefs-compatible filesystem; telemetry histograms and tracing;
+      AF_XDP (GAP-7).
+    - `compress` (GAP-9); `json` and the `web` sub-items (GAP-10).
+    - The mDNS querier, IPv4 link-local and IGMPv3 (GAP-11, GAP-12, GAP-14).
+    - The operability mechanisms (GAP-18, GAP-19).
+    - The multiple-interface decision record (GAP-13).
+    - The catch-up external evidence for the M1-path libraries.
+  - **Phase 13.** NTS (GAP-1), PTP (GAP-2), NTP peers.
+  - **Phase 13b.** virtio-console, microVM targets (GAP-20), a minimal DHCP server with
+    gadget mode (GAP-15).
+  - **A new phase 13c**, radio networks on simulation, outside M5 (GAP-21 to GAP-23,
+    GAP-25, with CoAP and an optional MQTT client from GAP-17). Third-party test peers
+    for radio are accepted on dnsmasq's terms.
+  - **Phase 14.** Multiple interfaces (GAP-13), io_uring NAPI busy polling.
+  - **`plan/rules.md`.** The external-test-evidence rules (GAP-35 to GAP-37). Rule 1,
+    that a protocol library is not `implemented` without external evidence, goes beyond
+    the owner's words. It is adopted, with catch-up items for the libraries already
+    declared.
+
+  Not planned until a user needs them, so they are not raised again:
+  - VLANs;
+  - `vfs`, `cache`, `integrity` and `encryption`;
+  - ext4 and ISO 9660;
+  - a `collections` library, until two libraries need the same structure;
+  - DNSSEC validation (a stub resolver trusts a validating upstream over DNS over TLS);
+  - io_uring SQPOLL and `MSG_RING` wakeups.
+
+  Meshtastic is out (the owner).
+
 ## Known risks
 
 - **Scope.** This is many products. M1 is a narrow vertical slice through all of them, so

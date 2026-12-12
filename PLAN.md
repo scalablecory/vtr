@@ -24,7 +24,8 @@ update the date here, all in the same commit. When a phase is done, its file mov
 Last updated: 2026-12-11 (phase 9 started on the owner's goal "execute the plan through
 M5"; phase 11's HTTP/2 library landed and phase 13b started beside it; phase 12's
 storage items started: block devices, virtio-blk, partitions and FAT; phase 13 started
-with the full NTP client; see `plan/history.md`).
+with the full NTP client; the gap review's findings placed in phases 10 to 14, with new
+phases 11b and 13c; see `plan/history.md`).
 
 ## Status
 
@@ -44,16 +45,19 @@ with the full NTP client; see `plan/history.md`).
 | [9](plan/phase-09-protocol-completeness.md) | Protocol completeness: IPv6, full TCP feature set, DNS | Host, QEMU | In progress (started 2026-12-10, owner's goal: through M5); M3 findings and branch leftovers done, TCP feature set in (timestamps, SACK, ECN, RACK-TLP, CUBIC, pacing), SYN cookies, UDP by peer, IPv4 output fragmentation, DHCP options 26 and 121 and long options; IPv6 (decision 0043) with DHCPv6, its five RFC matrices without open rows, SYN cookies and the indexed lookup over IPv6; a DNS stub resolver (NTP by name); mDNS over IPv6 and DNS-SD (decision 0044), the web app browsable as `_http._tcp`; virtio-net with ECAM, mergeable and indirect buffers and TCP segmentation offload; per-core stacks with flow steering over multiqueue virtio (`multiqueue-http`); the Linux differential over IPv4 and IPv6 with the extended TCP features (D-SACK added) |
 | [10](plan/phase-10-tls-m4.md) | Crypto, X.509, TLS (**M4**) | Host, QEMU | Not started |
 | [11](plan/phase-11-http2-http3.md) | HTTP/2, QUIC, HTTP/3, connection pooling | Host, QEMU | In progress: `http2` (h2c, HPACK, RFC 9218 priorities; h2spec 146/146), TLS ALPN and review open |
+| [11b](plan/phase-11b-io-model.md) | One I/O model over more backends: buffer rings and multishot in io_uring, IPv6 hosted sockets, epoll, Windows IOCP, Registered I/O and I/O rings, judged first on a prototype (decisions 0053 and 0054) | Host (Windows VM for its Windows items) | Not started (added 2026-12-11 from the gap review) |
 | [12](plan/phase-12-storage-operability.md) | Storage, filesystems, operability, hardening | Host, QEMU | In progress (started 2026-12-11): block devices (decision 0051, proposed) on memory, io_uring and virtio-blk, MBR and GPT, FAT12/16/32 with power-loss sweeps; nvme, exfat and the review open |
 | [13](plan/phase-13-precision-time.md) | Precision time: a multi-source NTP client that converges like chrony or better, NTP interleaved mode and NTPv5, PPS, GNSS, oscillator disciplining and statistics | Host, QEMU (hardware parts in 15) | In progress: full NTP client, interleaved mode, oscillator statistics and selection, and the carried items landed (decisions 0055 to 0058) |
 | [13b](plan/phase-13b-emulated-devices.md) | Devices and boards on emulation: Raspberry Pi silicon on QEMU `raspi3b`, GEM and GIC-400 on `xlnx-zcu102`, PCIe, USB, SD, Intel NICs, register models for the rest (**M5**) | Host, QEMU | Started: the kernel-image platform boots raspi3b, raspi4b, virt and xlnx-zcu102; BCM2835 drivers and the Cadence UART landed |
+| [13c](plan/phase-13c-radio.md) | Radio networks on simulation: a packet-radio contract and simulated medium, MeshCore over LoRa, a Bluetooth LE host stack, Thread (not part of M5) | Host, QEMU | Not started (added 2026-12-11 from the gap review) |
 | [14](plan/phase-14-clouds.md) | Hyper-V, AWS, Azure | External hosts | Not started |
 | [15](plan/phase-15-hardware.md) | Physical hardware, the final bring-up once everything else is complete: what emulation stood in for verified on boards, and the drivers with neither emulation nor public registers | Hardware | Not started |
 
 ## No blocking on hardware
 
-Phases 0 to 13b and milestones M1 to M5 need nothing but a development machine and QEMU
-(phase 13's hardware verification is an item of phase 15).
+Phases 0 to 13c and milestones M1 to M5 need nothing but a development machine and QEMU
+(phase 13's hardware verification is an item of phase 15; phase 11b's Windows items
+also need a Windows VM, which the owner provides).
 Every exit criterion in those phases is checked by a test that runs in CI on emulated or
 simulated devices.
 
@@ -77,10 +81,15 @@ Phases are not strictly sequential:
   a Linux implementation, a no-OS implementation and a simulated one (see
   [plan/rules.md](plan/rules.md)), and Linux is where most development and debugging
   happens.
-- Phases 9 to 13b can be reordered by interest. The exceptions: 13b needs phase 8's
-  AArch64 and driver foundations, and phase 12's `block` and `nvme`. Each phase starts
-  with the items carried into it (open review findings, open items of merged ad-hoc
-  branches).
+- Phases 9 to 13c can be reordered by interest. The exceptions:
+  - 13b needs phase 8's AArch64 and driver foundations, and phase 12's `block` and
+    `nvme`.
+  - 11b's prototype needs phase 10's TLS record code. Its Windows items need the owner's
+    VM.
+  - 13c is not part of M5. Its Thread item needs phase 14's multiple-interface item.
+
+  Each phase starts with the items carried into it (open review findings, open items of
+  merged ad-hoc branches).
 - Phase 15 (physical hardware) is last, after everything else, including the cloud hosts
   of phase 14.
 - From 6c on, a phase is declared done by the owner, after the `adversarial-review` skill

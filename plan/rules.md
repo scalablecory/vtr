@@ -64,6 +64,36 @@ Status vocabulary for matrices, READMEs and plan files: `implemented` (all of th
 `partial: <gap>`, `untested`, `deferred (owner, date)`, `not offered`. `tools/ci.sh`
 stages passing is necessary and never sufficient.
 
+## External test evidence
+
+The owner (2026-12-11): "there should be a review of tests used by other projects. we can
+fill in tests to match the totality of all of them. we can also bring in known good
+test/torture suites. we should have things tested against real peers like curl." Written
+up as GAP-35 to GAP-37 in `plan/reviews/2026-12-11-gaps/09-testing.md`; adopted as rules
+by Claude under the delegation (2026-12-11).
+
+1. **A protocol library is not `implemented` without external evidence.** That means
+   three things:
+   - **A behaviour checklist.** It comes from surveying the tests of the established
+     implementations (GAP-35). It is kept beside the compliance matrix, and no row says
+     `untested` without a reason.
+   - **The known suites.** The conformance and torture suites for its protocol (GAP-36)
+     pass, or each of their failures is listed as a finding.
+   - **A real peer for each role it plays.** Each peer (GAP-37) is a cell of the peer
+     matrix in `research/protocols/peers.md`.
+
+   Libraries declared before this rule have catch-up items in phases 10 to 13. Until those
+   are done they stay as declared, and the gap is not hidden.
+2. **Each external suite or peer has a decision record.** The record says what the tool
+   is, its licence, how it is pinned and fetched, and that it is a development tool that
+   never links into a library.
+3. **A failure found by an external suite gets a test of our own.** That test reproduces
+   the failure without the suite, so the regression stays covered when the suite does not
+   run.
+4. **We take a test's idea, never its code.** Using the idea is free. The other project's
+   test source is not copied, and test vectors come in only under their licence, with the
+   source recorded.
+
 ## Release labels
 
 Releases before a library meets the full independent release criteria are labeled
