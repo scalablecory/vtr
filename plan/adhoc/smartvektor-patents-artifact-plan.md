@@ -1,0 +1,124 @@
+# Contour artifact investigation and behavior limits
+
+- Document type: proposed investigation plan
+- Date: 2026-12-12
+- Author: Codex
+- Owning plan: [smartvektor-patents](smartvektor-patents.md)
+- Baseline: `0dd14e52`
+- Scope: the owner prioritizes artifact testing and revisiting behavior limits;
+  a release contract is not a priority. This records the proposed attack order,
+  not authorization to implement every candidate mechanism below.
+
+## 1. Establish a reusable, independently checked measurement harness
+
+Promote the retained stationary and amount-fade probes into a deterministic
+offline harness. Measure the actual processor, with the exact float32-quantized
+input also supplied to independent references. Separate input quantization,
+intended static EQ, intended control action, output rounding and newly generated
+products. Subtracting the raw input is not a distortion measurement for an EQ.
+
+Calibrate the analyzer with identity, known linear responses and deliberately
+distorted cases. Use coherent-tone measurements where appropriate and explicitly
+normalized/windowed analysis elsewhere; a burst's ordinary bandwidth is not
+automatically processor distortion. Keep reference error/convergence visible.
+Higher precision checks rounding, but does not by itself identify aliasing.
+Higher-rate alias references must converge and match the intended linear
+response, delay and level before differences are attributed to aliasing.
+
+Record harmonics, intermodulation/sidebands, folded products, DC, gain ripple,
+ringing/decay, low-level residuals/limit cycles, sample peaks and reconstructed
+between-sample peaks. Establish reconstruction error with a converged reference.
+Treat desired character and unwanted artifacts separately; do not suppress every
+nonlinear product or introduce a blanket denoiser/noise gate.
+
+Each run emits machine-readable metrics, configuration/seed, plots and small
+input/output/residual WAV examples. Automatically retain and minimize worst cases
+so they become understandable regression fixtures. This sample-based analysis
+can run on a busy machine; wall-clock performance measurements remain separate.
+
+## 2. Search states and parameter interactions, not only steady tones
+
+- Rates: supported endpoints, common intermediate rates and fractional library
+  rates. Frequencies: deep bass through near Nyquist, including filter/control
+  boundary cases. Sweep Q, level, threshold/knee/range, amount/punch and all timing
+  controls. Use targeted corners and seeded space-filling searches instead of an
+  impractically large Cartesian product; refine around measured worst cases.
+- Signals: silence, impulses/steps, sine and multitone/sweep stimuli, deterministic
+  noise, level changes, repeated kick-like bursts over held bass, asymmetric and
+  opposite-polarity stereo, explicit link groups and multistage chains.
+- Events: amount/punch ramps and reversals, rapid repeated targets, enable after
+  a long zero-amount interval, signal changes while bypassed, long decays, resets,
+  and proposed structural transitions. Schedule events by admitted frame index.
+- Re-render identical stimuli/events through different windows, backpressure and
+  budgets. Require identical output/control trajectories where the streaming
+  contract promises them; do not let window boundaries move the events.
+
+First collect a baseline, then declare explicit per-artifact engineering budgets
+before tuning behavior. Hard invariants include finite results or a named fault,
+exact bypass, bounded control gain and correct frame/latency accounting. Spectral
+and transient budgets must state their domain and analyzer floor; regression
+ceilings are not universal audibility thresholds. Keep failures visible rather
+than raising limits silently to fit each candidate.
+
+## 3. First behavior target: re-enable without stale histories
+
+Current zero amount freezes unused band/envelope histories. Re-enabling after
+the input changes can resume a stale filter phase and stale energy estimate.
+Reproduce and quantify this before selecting a replacement policy.
+
+Compare frozen state, continued band/detector tracking with exact dry output,
+and a bounded warm-up/fade policy. Define what happens to pending ramps, reset,
+global bypass and startup. A warm selected effect may cost CPU while bypassed;
+an unselected effect must remain free. Preserve exact dry samples during bypass.
+Pick the policy using measured re-enable transients, onset response and declared
+resource costs, not the assumption that zeroing all state is always cleaner.
+
+## 4. Structural changes: review a transition API before implementation
+
+Promote/reuse the existing test-only transition work after reviewing a real
+caller that changes frequency/Q/profile on excited audio. First compare two
+independently stable prepared banks with explicit caller-backed state and a
+bounded output crossfade. Do not assume arbitrary coefficient interpolation
+preserves stability, or that resetting state removes a discontinuity.
+
+Query extra state/scratch; specify old/new plan lifetimes, fade endpoints,
+optional warm-up, busy/retarget policy, failed preparation, cancellation/reset,
+startup/drain and frame-accurate admission. Test identical-configuration unity,
+phase cancellation/dips, peaks and modulation during the fade. A crossfade is a
+candidate strategy, not a universal transparency guarantee. Package the reusable
+transition wrapper independently; keep its two-bank cost absent when unselected.
+
+## 5. Headroom and causal attack limits
+
+Measure overshoot and reconstruction peaks first, including multistage processing
+and transitions. Add reusable metering and explicit output/headroom policy before
+choosing protection. Preserve float headroom and avoid silent normalization.
+Any limiter is an optional separately tested component; it must not mask unstable
+states, NaNs or invalid parameters. Test its effect on punch and its own artifacts.
+
+Quantify attack attenuation when an onset arrives during existing reduction.
+Zero-lookahead processing cannot know about the onset before it arrives. Improve
+the causal response where measurements support it. If advance knowledge is
+needed, compare an optional lookahead detector/delay with explicit caller-owned
+buffer, latency and startup/drain accounting, retaining a zero-lookahead path.
+Inspect pre-attack gain movement as well as the recovered attack.
+
+Only add oversampling/resampling if alias measurements justify it. A runtime
+resampler/interpolator, meter, transition helper or protection stage built for
+this work must be an independently usable library component with explicit
+dependencies, queried storage and streaming semantics. Offline reference tools
+need not become runtime dependencies.
+
+## 6. Close the loop
+
+For each proposed behavior change: API review with a concrete caller; reproduce
+the measured problem; implement one change; compare against the baseline over
+the full retained matrix; inspect regressions as well as improvements. Freeze
+small worst-case regressions, prove them with meaningful mutations/failing-first
+evidence, and run the applicable host/sanitizer/FMA/portable checks plus fresh
+independent review. Produce matched-level listening examples with the report,
+leaving the owner's preferred texture/voicing decision separate.
+
+Suggested order: measurement harness and worst-case baseline; zero-amount
+re-enable; structural transitions; peak metering/headroom; then optional
+protection, lookahead or oversampling only where the evidence calls for them.

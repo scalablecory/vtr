@@ -643,8 +643,9 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       contour-only behavior first; add mechanisms only with supporting evidence.
 - [ ] Characterize noise/artifacts per primitive and complete configuration using
       the inventory and measurements above. Record input versus added artifacts,
-      operating ranges and unknowns. Private-model experiments exist; deployed
-      components and full configuration/perceptual acceptance remain untested.
+      operating ranges and unknowns. Deployed stationary/fade probes exist;
+      broad configuration sweeps and perceptual acceptance remain open. Proposed
+      attack order: [artifact and limitations plan](smartvektor-patents-artifact-plan.md).
 - [ ] Identify and document the cause(s) of the owner's desired "more analogy"
       character through measured, matched-level comparisons and owner listening.
       Define target behavior and acceptance limits; no cause is established yet.
@@ -656,7 +657,7 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
 - [ ] If implementation is requested, write the necessary architecture decisions,
       then agree the library/API scope, examples and meaningful validation. Apply
       `plan/rules.md`, library gates and independent review before calling a
-      library implemented. Six experimental media components now exist, together
+      library implemented. Nine experimental audio components now exist, together
       with the WAV composition and separate test-only transition adapters.
       Quiet performance baselines, full graph/profile acceptance and
       acoustic/owner-character validation remain open.
@@ -1121,3 +1122,10 @@ current research/design scope; they are not claimed complete by documentation.
   1.00), external tidy jobs confirmed in other worktrees, exit 75; no benchmark
   ran. Software is ready for use/listening trials; release status stays partial
   for quiet CPU baselines, with broader character/calibration work still open.
+- 2026-12-12: Owner deprioritizes a release contract and asks for a plan of attack
+  on artifacts and documented limits. Recorded a proposed measurement-first
+  investigation: independent analyzer/references, state/event/parameter sweeps,
+  explicit budgets and minimized worst cases; then stale-state re-enable,
+  caller-backed structural transitions and metering/headroom. Optional protection,
+  lookahead or oversampling follows demonstrated need. API review still precedes
+  behavior changes. This is planning; no runtime code changed.
