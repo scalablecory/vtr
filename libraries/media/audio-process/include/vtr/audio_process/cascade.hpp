@@ -87,6 +87,13 @@ struct basic_progress : fault_context<Detail> {
   reason why = reason::need_input;
   fault detail{};
 };
+// Preserve the original four aggregate elements on the unselected path.
+template <>
+struct basic_progress<no_stage_detail> {
+  std::size_t consumed = 0, produced = 0;
+  reason why = reason::need_input;
+  fault detail{};
+};
 using progress = basic_progress<>;
 // Optional stage protocol: valid(channels), aliases(pointer,bytes), reset(), and
 // process(span<double>) -> expected<void,fault>. Borrows must survive until unbind.

@@ -1082,3 +1082,10 @@ current research/design scope; they are not claimed complete by documentation.
   positional aggregate initializer. Independent source review records this
   before the fix; retain a compile-time positional/designated caller regression
   and use a direct-field no-detail specialization without new default storage.
+- 2026-12-12: CR-R2 is reproduced by the retained legacy-initializer probe
+  (compile failure), then fixed by specializing the base-only progress fields.
+  The same probe compiles/runs, and positional/designated/layout assertions are
+  now in the native audio-process test. Compatibility-test tidy passes. The main
+  tidy reader was still in unrelated core TUs when these media-only edits were
+  made; no reader was compiling the edited source. Recheck affected consumers
+  and gates against this final interface before closing validation.

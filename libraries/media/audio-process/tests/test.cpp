@@ -4,6 +4,23 @@
 #include <vtr/audio_process/cascade.hpp>
 #include <vtr/testing/testing.hpp>
 using namespace vtr::audio_process;
+static_assert([] {
+  progress positional{1, 1, reason::need_input, {error::unbound, 2, 3}};
+  progress designated{
+      .consumed = 1, .produced = 1, .why = reason::need_input, .detail = {error::unbound, 2, 3}};
+  return positional.detail.channel == designated.detail.channel && designated.detail.section == 3;
+}());
+struct pre_detail_cascade_layout {
+  std::span<const section_coefficients> coefficients;
+  std::span<section_state> states;
+  std::span<double> scratch;
+  std::size_t channels;
+  double strength, gain;
+  phase lifecycle;
+  fault failure;
+};
+static_assert(sizeof(cascade) == sizeof(pre_detail_cascade_layout));
+static_assert(alignof(cascade) == alignof(pre_detail_cascade_layout));
 struct test_stage {
   std::size_t* calls = nullptr;
   bool residual = false, fail = false;
