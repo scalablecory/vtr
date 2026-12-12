@@ -200,9 +200,9 @@ struct ecm_stats {
   std::uint64_t tx_full = 0;   // sends refused: every slot in flight
   std::uint64_t tx_errors = 0; // OUT transfers that failed
   std::uint64_t tx_zero_length = 0;
-  std::uint64_t rx_errors = 0;   // IN transfers that failed (then the receive fails)
-  std::uint64_t rx_runts = 0;    // transfers of 1 to 13 bytes, dropped
-  std::uint64_t rx_empty = 0;    // zero-length transfers, dropped
+  std::uint64_t rx_errors = 0;    // IN transfers that failed (then the receive fails)
+  std::uint64_t rx_runts = 0;     // transfers of 1 to 13 bytes, dropped
+  std::uint64_t rx_empty = 0;     // zero-length transfers, dropped
   std::uint64_t rx_too_long = 0;  // frames longer than max_segment, dropped
   std::uint64_t rx_discarded = 0; // transfers dropped as part of those frames
   std::uint64_t halts = 0;        // halted endpoints cleared (CLEAR_FEATURE(ENDPOINT_HALT))

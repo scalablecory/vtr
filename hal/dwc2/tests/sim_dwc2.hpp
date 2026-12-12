@@ -148,9 +148,7 @@ public:
   }
   // The core disables the port with the device still attached (babble or overcurrent on
   // silicon): ENA clears and ENACHG is raised.
-  void disable_port() {
-    hprt_ = (hprt_ & ~std::uint64_t{bits::hprt0_ena}) | bits::hprt0_enachg;
-  }
+  void disable_port() { hprt_ = (hprt_ & ~std::uint64_t{bits::hprt0_ena}) | bits::hprt0_enachg; }
   [[nodiscard]] std::uint64_t port_register() const noexcept { return hprt_; }
   [[nodiscard]] bool irq() const noexcept {
     return (s.peek(dwc2::reg::gahbcfg::offset) & bits::gahbcfg_glbl_intr_en) &&
@@ -464,9 +462,9 @@ private:
       if (in != cs.setup.in())
         violations.push_back("a control data stage of the wrong direction");
       if (in) {
-        const std::size_t avail =
-            ignore_wlength ? cs.response.size()
-                           : std::min<std::size_t>(cs.response.size(), cs.setup.length);
+        const std::size_t avail = ignore_wlength
+                                      ? cs.response.size()
+                                      : std::min<std::size_t>(cs.response.size(), cs.setup.length);
         const std::size_t n = std::min<std::size_t>({mps, avail - std::min(avail, cs.sent)});
         if (n > size) {
           halt(c, bits::hcint_bblerr);

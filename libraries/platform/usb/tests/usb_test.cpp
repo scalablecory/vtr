@@ -1101,7 +1101,7 @@ struct halting_ecm : ecm_model {
     return ecm_model::in(ep, max, data);
   }
   usb::testing::reply control(const setup_packet& s, std::span<const std::byte> out,
-                         testing_bytes& in) override {
+                              testing_bytes& in) override {
     if (s.request == request::clear_feature && s.request_type == request_type::to_endpoint &&
         s.value == feature_endpoint_halt && s.index == 0x82)
       halted = false;

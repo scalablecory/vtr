@@ -105,7 +105,13 @@ Mutations (`tools/mutate.py` on `include/vtr/dwc2/dwc2.hpp`, each `[killed]` by
 - unaligned stages not bounced (`bounce buffer`);
 - `halt` writing CHDIS to a channel that stopped (`port lost after a transfer completed`);
 - a halt taking precedence over a completed bulk transfer (`completes as it is canceled`);
-- in `cdc_ecm.hpp`, SET_CONFIGURATION sending the scratch lease's bytes (`ECM comes up`).
+- in `cdc_ecm.hpp`, SET_CONFIGURATION sending the scratch lease's bytes (`ECM comes up`);
+- review fixes (`plan/reviews/2026-12-12-p13b-usb-rpi.md`): a control IN not cut to
+  wLength (`review P13BU-6`); a bulk IN not capped at 1023 packets (`review P13BU-7`);
+  no bound on the halt after a port loss, and a given-up channel reused while it reads
+  enabled (`review P13BU-9`); a connected but disabled port taken as healthy (`review
+  P13BU-10`); `reap_canceled` not called (`canceled while every channel is busy`);
+  HCCHAR.LSPDDEV never set (`low-speed device`).
 
 ## Benchmarks
 

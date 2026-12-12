@@ -137,6 +137,20 @@ Mutations (`tools/mutate.py`, each `[killed]`, test and filter given):
   reset`); a port its reset left disabled accepted (`leaves disabled`); a low-speed
   function behind a hub accepted (`low-speed device behind`).
 
+Review fixes (`plan/reviews/2026-12-12-p13b-usb-rpi.md`), each `[killed]` (linux-gcc):
+- `hub.hpp`: no port disable after a failed enumeration (`usb_test`, `review P13BU-1`);
+  overlapping requests not refused (`review P13BU-13`); C_PORT_CONNECTION never
+  acknowledged (`a hub powers its ports`);
+- `cdc_ecm.hpp`: the notification buffer aligned to 8 (`review P13BU-2`); no clear of a
+  stalled bulk IN (`review P13BU-4`), of a stalled bulk OUT (`halted bulk OUT`), of the
+  notification endpoint (`halted notification`); the IN and OUT toggles not reset
+  (`dwc2_test`, `halted bulk IN`, `halted bulk OUT`); `discarding_ = false` inside an
+  over-long frame, no `discard_limit`, discarded transfers not counted (`usb_test`,
+  `review P13BU-5`);
+- `enumerate.hpp`: no wait for the connect (`usb_test` and `dwc2_test`, `review
+  P13BU-3`); no debounce (`usb_test`, `review P13BU-3`); the bMaxPacketSize0 consistency
+  check removed (`disagree on bMaxPacketSize0`).
+
 ## Benchmarks
 
 `usb_bench`: the transfer queue's round trip, `find_ecm` on usb-net's configuration,
