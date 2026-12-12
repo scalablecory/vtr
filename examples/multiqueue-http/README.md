@@ -62,7 +62,9 @@ datagram to port 9 stops every core, which then print their counts.
   32 fetches at once can put more than 16 connections on one of the two cores (the flow
   hash spreads, it does not balance); that core answers the extra ones 503 with
   Retry-After, which the test retries (counted on its "fetches:" line, and in each
-  core's "rejected" count).
+  core's "rejected" count). 2026-12-12, after the fix, on a machine at load average
+  about 28: 15 of 15 runs in a row passed under KVM, 10 of 10 on AArch64 under TCG
+  (before it, about one in six failed on both).
 - `mq_http_sim` "two cores, more fetches at once than they serve": 48 fetches at once on
   two cores (seeds 11 and 12; 13 and 15 over a reordering link): some are rejected,
   every 503 arrives whole with a clean close, the retries are all answered, and no core
