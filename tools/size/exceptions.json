@@ -16,11 +16,9 @@
   "libraries/core/fmath/include/vtr/fmath/fmath.hpp": 1110,
   "libraries/net/http/include/vtr/http/pipeline.hpp": 1457,
   "libraries/net/http/tests/http_test.cpp": 1929,
-  "libraries/net/http2/src/connection.cpp": 1305,
   "libraries/net/mdns/include/vtr/mdns/responder.hpp": 1650,
   "libraries/net/mdns/tests/mdns_test.cpp": 1558,
   "libraries/net/netstack/include/vtr/net/stack.hpp": 1637,
-  "libraries/net/netstack/src/stack_ipv6.cpp": 1922,
   "libraries/net/tcp/include/vtr/tcp/tcp.hpp": 1092,
   "libraries/storage/exfat/include/vtr/exfat/exfat.hpp": 1957,
   "libraries/storage/fat/include/vtr/fat/fat.hpp": 1654
