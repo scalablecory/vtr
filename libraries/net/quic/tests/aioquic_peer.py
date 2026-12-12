@@ -132,6 +132,7 @@ class Server(QuicConnectionProtocol):
     hello_retries = 0
     limit = 1
     done = None
+    live = set()  # connections not yet terminated
 
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
@@ -154,8 +155,23 @@ class Server(QuicConnectionProtocol):
                 self.transmit()
                 Server.answered += 1
                 if Server.answered >= Server.limit and not Server.done.done():
-                    # Let the answer leave before stopping.
-                    asyncio.get_event_loop().call_later(2.0, Server.done.set_result, True)
+                    # The client closes once it has the whole answer; stop then (closing
+                    # the server earlier would cut an answer a slow client is still
+                    # reading). The timer is a backstop for a client that never closes.
+                    asyncio.get_event_loop().call_later(30.0, Server.finish)
+        if isinstance(event, ConnectionTerminated):
+            Server.live.discard(self)
+            if Server.answered >= Server.limit and not Server.live:
+                Server.finish()
+
+    def connection_made(self, transport):
+        super().connection_made(transport)
+        Server.live.add(self)
+
+    @staticmethod
+    def finish():
+        if not Server.done.done():
+            Server.done.set_result(True)
 
 
 async def server(cert, key, n, args):

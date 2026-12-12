@@ -76,8 +76,7 @@ task<void> uploader(net::stack& st, network& n, https_app::slot& sl,
     co_return;
   using conn_t = tls::client<https_app::provider>;
   conn_t conn(cfg, sl.storage);
-  tls::stream_state<conn_t, std::remove_cvref_t<decltype(*s)>> ts(conn, std::move(*s),
-                                                                    sl.spans());
+  tls::stream_state<conn_t, std::remove_cvref_t<decltype(*s)>> ts(conn, std::move(*s), sl.spans());
   if (co_await ts.handshake() && conn.alpn() == "h2") {
     std::vector<std::byte> out;
     const auto put = [&](std::string_view b) {
@@ -97,8 +96,8 @@ task<void> uploader(net::stack& st, network& n, https_app::slot& sl,
       put(payload);
     };
     put("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n");
-    frame(4, 0, 0, {});     // SETTINGS
-    frame(4, 1, 0, {});     // the ACK of the server's
+    frame(4, 0, 0, {}); // SETTINGS
+    frame(4, 1, 0, {}); // the ACK of the server's
     // :method POST, :scheme https, :path /, :authority server.test (literal, not indexed)
     const std::string_view head = "\x83\x87\x84\x01\x0bserver.test";
     for (std::uint32_t i = 0; i < streams; ++i)
@@ -143,7 +142,8 @@ outcome run(std::uint64_t seed, sim::link_config link, std::size_t body_size,
 #endif
   fixed_buffer_pool<4096, 8> resp_pool;
   static https_app::slots<slot_count> server_slots;
-  static https_app::slot client_slot, upload_slot;
+  static https_app::slot client_slot;
+  [[maybe_unused]] static https_app::slot upload_slot; // HTTPS_H2's uploader
   keys k(seed);
   https_app::server_context ctx{.tls = {.random = k.sd,
                                         .clock = tls::clock_ref(k.clock),

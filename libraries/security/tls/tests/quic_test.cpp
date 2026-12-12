@@ -553,8 +553,9 @@ TEST_CASE("quic: a post-handshake CertificateRequest is PROTOCOL_VIOLATION (RFC 
   // Any other unexpected message after the handshake stays CRYPTO_ERROR unexpected_message.
   quic_duo<> e;
   REQUIRE(e.run());
-  e.give(*e.c, e.cr, e.cf,
-         message{quic_level::application, {std::byte{8}, std::byte{0}, std::byte{0}, std::byte{0}}});
+  e.give(
+      *e.c, e.cr, e.cf,
+      message{quic_level::application, {std::byte{8}, std::byte{0}, std::byte{0}, std::byte{0}}});
   CHECK(e.cf.failed);
   CHECK(e.cf.error == alert::unexpected_message);
   CHECK(!e.cf.violation);

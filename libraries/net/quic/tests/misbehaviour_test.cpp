@@ -388,18 +388,14 @@ TEST_CASE("quic misbehaviour: Initial CRYPTO past the ClientHello, after the ser
   initial_keys(h.client.original_dcid(), role::client, read, write);
   const std::byte some[8] = {};
   // A retransmission of what the server has (offset 0): ignored.
-  h.inject(dir::to_server, seal_packet(write, packet_type::initial, h.client.original_dcid(),
-                                       hd.scid, 7, frames([&](writer& w) {
-                                         write_crypto(w, 0, some);
-                                       }),
-                                       1200));
+  h.inject(dir::to_server,
+           seal_packet(write, packet_type::initial, h.client.original_dcid(), hd.scid, 7,
+                       frames([&](writer& w) { write_crypto(w, 0, some); }), 1200));
   CHECK(h.server.state() == conn_state::handshaking);
   // Past the ClientHello's end, with a gap: the flow had ended.
-  h.inject(dir::to_server, seal_packet(write, packet_type::initial, h.client.original_dcid(),
-                                       hd.scid, 8, frames([&](writer& w) {
-                                         write_crypto(w, 3000, some);
-                                       }),
-                                       1200));
+  h.inject(dir::to_server,
+           seal_packet(write, packet_type::initial, h.client.original_dcid(), hd.scid, 8,
+                       frames([&](writer& w) { write_crypto(w, 3000, some); }), 1200));
   CHECK_EQ(h.server.close_reason().code,
            static_cast<std::uint64_t>(transport_error::protocol_violation));
   CHECK(h.server.close_reason().frame == 0x06); // CRYPTO

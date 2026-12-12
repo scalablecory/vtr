@@ -229,9 +229,9 @@ TEST_CASE("quic tls: a kept ticket of any size starts the next connection (resum
 
 TEST_CASE("quic tls: a ticket larger than the client session's Ticket is not kept") {
   // Review P11T-18: the bound before the copy into the session's ticket storage.
-  using small = tls_client_session<tls::default_provider,
-                                   tls::x509_authenticator<tls::default_provider::schemes>,
-                                   16384, 32>;
+  using small =
+      tls_client_session<tls::default_provider,
+                         tls::x509_authenticator<tls::default_provider::schemes>, 16384, 32>;
   tls_pair<tls::default_provider, small> t;
   harness h;
   t.attach(h);
@@ -248,8 +248,8 @@ TEST_CASE("quic tls: transport parameters larger than the session's Params fail 
   using P = tls::default_provider;
   constexpr std::uint64_t internal = 0x100u + alert_internal_error;
   { // the client's limit
-    using small_client = tls_client_session<P, tls::x509_authenticator<P::schemes>, 16384, 1024,
-                                            2048, 16>;
+    using small_client =
+        tls_client_session<P, tls::x509_authenticator<P::schemes>, 16384, 1024, 2048, 16>;
     tls_pair<P, small_client> t;
     harness h;
     t.attach(h);

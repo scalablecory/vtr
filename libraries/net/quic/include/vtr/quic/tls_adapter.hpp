@@ -135,9 +135,8 @@ private:
 template <tls::tls_provider P, tls::authenticator A = tls::x509_authenticator<typename P::schemes>,
           std::size_t Reassembly = 16384, std::size_t Ticket = 1024,
           std::size_t Scratch = Ticket + 1024, std::size_t Params = 1024>
-class tls_client_session final
-    : public detail::tls_bridge<tls::client<detail::quic_provider<P>, A>, Reassembly, Scratch,
-                                Params> {
+class tls_client_session final : public detail::tls_bridge<tls::client<detail::quic_provider<P>, A>,
+                                                           Reassembly, Scratch, Params> {
 public:
   using provider = detail::quic_provider<P>;
   using config = tls::client_config<provider, A>;

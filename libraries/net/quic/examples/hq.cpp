@@ -132,8 +132,8 @@ struct request_state {
   stream_id id = 0;
   bool live = false, answered = false;
   std::string line;
-  bool pattern = false;      // the body is `size` bytes of the pattern
-  std::string greeting;      // otherwise this
+  bool pattern = false; // the body is `size` bytes of the pattern
+  std::string greeting; // otherwise this
   std::size_t size = 0, sent = 0;
 };
 
@@ -252,8 +252,9 @@ struct server_app {
       while (s.answered && s.live) {
         const auto piece = next(s, chunk);
         const bool last = s.sent + piece.size() == s.size;
-        auto r = c.write(s.id, piece,
-                         last ? io::write_option::flush_and_shutdown_write : io::write_option::none);
+        auto r =
+            c.write(s.id, piece,
+                    last ? io::write_option::flush_and_shutdown_write : io::write_option::none);
         if (!r)
           break;
         s.sent += *r;
