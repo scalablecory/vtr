@@ -300,11 +300,16 @@ public:
     ++stats_.records_received;
     if (read_closed_)
       return s; // 6.1: data after a closure alert is ignored
+    // RFC 8449 4: a protected record whose TLSInnerPlaintext exceeds the limit we
+    // advertised (and the peer acknowledged) is record_overflow. Every suite's tag is 16.
+    // Early data being skipped was sent before the client could read our limit: such a
+    // record is skipped (RFC 8446 4.2.10), and only one that opens is held to it.
+    bool over_limit = false;
     if constexpr (own_limit != 0) {
-      // RFC 8449 4: a protected record whose TLSInnerPlaintext exceeds the limit we
-      // advertised (and the peer acknowledged) is record_overflow. Every suite's tag is 16.
-      if (limit_.enforce && rec[0] == static_cast<std::byte>(content_type::application_data) &&
-          f->size > record_header_size + 16 + own_limit)
+      over_limit = limit_.enforce &&
+                   rec[0] == static_cast<std::byte>(content_type::application_data) &&
+                   f->size > record_header_size + 16 + own_limit;
+      if (over_limit && rules_.early_data_skip == 0)
         return fail(s, alert::record_overflow);
     }
     auto opened = open_record(rec);
@@ -314,6 +319,8 @@ public:
       ++stats_.records_dropped;
       return finish(s);
     }
+    if (over_limit)
+      return fail(s, alert::record_overflow);
     switch (opened->type) {
     case content_type::alert:
       return on_alert(s, opened->content);

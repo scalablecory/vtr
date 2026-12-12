@@ -28,3 +28,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   boundary check. The 2^32 tickets-per-key limit is tested through a test hook.
 - `crypto` key types without a `generate` for the provider's generator get their
   private key from its bytes (`group::generate`).
+- Fixes from the phase 10 TLS review (`plan/reviews/2026-12-11-p10-tls.md`): the client
+  wipes its master secret and its (EC)DHE private key once used, as the server does, and
+  every wipe has a test (P10T-2, P10T-5); a server with record_size_limit skips rejected
+  early data over its limit instead of failing (P10T-3); a server reports a client's
+  unprotected alert refusing the ServerHello as the client's
+  (`receive_rules::plain_alert_allowed`, P10T-4).

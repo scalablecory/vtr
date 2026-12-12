@@ -460,6 +460,9 @@ private:
     if (auto w = this->template set_write_key<S>(base::template get<H>(this->s_hs_)); !w)
       return w;
     this->template set_read_key<S>(base::template get<H>(this->c_hs_));
+    // The client has no keys until it has read our ServerHello: an alert refusing it comes
+    // unprotected (RFC 8446 6), and is the client's.
+    this->rules_.plain_alert_allowed = true;
 
     const auto ee = [&](writer& w) {
       const auto e = w.open(2);

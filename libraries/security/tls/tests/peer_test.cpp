@@ -1545,3 +1545,38 @@ TEST_CASE("server: record_size_limit is answered, enforced and honoured (RFC 844
     CHECK(sizes.back() > record_for(64)); // its flight is in one record
   }
 }
+
+TEST_CASE("server: rejected early data larger than its record_size_limit is skipped (RFC 8446 "
+          "4.2.10, RFC 8449 4)") {
+  // The client sent it before it could read our limit in EncryptedExtensions.
+  const auto early_then = [](auto& t, std::size_t early_size) {
+    auto h = t.spec();
+    h.extra.push_back(raw_ext(ext::early_data, {}));
+    h.extra.push_back(rsl_ext(16385));
+    (void)t.read_flight(t.hello(h));
+    rogue early(true, 99);
+    early.send.emplace(std::span<const std::byte, 32>(bytes(32, std::byte{5}).data(), 32));
+    (void)deliver(*t.s, t.ss, early.seal(content_type::application_data, bytes(early_size)));
+  };
+  { // control: without the feature
+    server_rig t;
+    early_then(t, 200);
+    CHECK(!t.ss.failed);
+    CHECK_EQ(t.s->stats().records_dropped, 1u);
+  }
+  { // with it: skipped too, and the handshake completes
+    server_rig_t<with_record_size_limit<sp1, 64>> t;
+    early_then(t, 200);
+    CHECK(!t.ss.failed);
+    CHECK_EQ(t.s->stats().records_dropped, 1u);
+    (void)deliver(*t.s, t.ss, t.r.seal(content_type::handshake, t.r.finished()));
+    CHECK(t.ss.done);
+  }
+  { // a record over the limit that opens (under the handshake key) is still refused
+    server_rig_t<with_record_size_limit<sp1, 64>> t;
+    early_then(t, 20);
+    REQUIRE(!t.ss.failed);
+    (void)deliver(*t.s, t.ss, t.r.seal(content_type::handshake, bytes(100, std::byte{1})));
+    t.expect_fail(alert::record_overflow);
+  }
+}
