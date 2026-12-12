@@ -90,12 +90,15 @@ inline constexpr std::uint8_t pci_class = 0x01, pci_subclass = 0x08, pci_prog_if
 
 // Register access to one controller. read32 of a register outside what is mapped returns
 // all ones (as a missing device does); write32 there is dropped. 64-bit registers are
-// accessed as two 32-bit halves, low first (Base 3.1.4). start_dma lets the controller
-// master the bus; stop_dma stops it from reading or writing memory at all.
+// accessed as two 32-bit halves, low first (Base 3.1.4). mapped() is how many bytes of
+// registers are mapped: init refuses a doorbell stride that puts a doorbell it uses past
+// them. start_dma lets the controller master the bus; stop_dma stops it from reading or
+// writing memory at all.
 template <class R>
 concept registers = requires(R& r, std::uint32_t off, std::uint32_t v) {
   { r.read32(off) } -> std::same_as<std::uint32_t>;
   r.write32(off, v);
+  { r.mapped() } -> std::convertible_to<std::uint64_t>;
   r.start_dma();
   r.stop_dma();
 };
@@ -254,6 +257,8 @@ enum class init_error : std::uint8_t {
   bad_format,         // its block size or format index is invalid
   no_memory,          // the DMA memory is too small, misaligned or cannot be mapped
   bad_capabilities,   // CAP.MQES 0 (a queue of one entry)
+  doorbells_unmapped, // CAP.DSTRD puts the I/O queue's doorbells past the mapped registers
+  transfer_too_small, // MDTS is smaller than one block of the namespace
 };
 
 struct stats {
@@ -366,6 +371,10 @@ public:
       return std::unexpected(init_error::no_4k_pages);
     if (caps_.max_entries < 2)
       return std::unexpected(init_error::bad_capabilities);
+    // The last doorbell the driver writes (the I/O completion queue's) must be mapped: a
+    // write past the window is dropped, and every command would wait for ever.
+    if (std::uint64_t{cq_doorbell(io_queue_id)} + 4 > static_cast<std::uint64_t>(r.mapped()))
+      return std::unexpected(init_error::doorbells_unmapped);
     if (mem.size() < memory_needed || reinterpret_cast<std::uintptr_t>(mem.data()) % page_size != 0)
       return std::unexpected(init_error::no_memory);
     r_ = &r;
@@ -446,6 +455,9 @@ public:
         cfg.max_transfer_bytes < max_transfer_limit ? cfg.max_transfer_bytes : max_transfer_limit;
     if (ctrl_.mdts != 0 && ctrl_.mdts < 32) {
       const std::uint64_t mdts_bytes = std::uint64_t{page_size} << ctrl_.mdts;
+      // Every request moves at least one block: one over MDTS would be refused.
+      if (mdts_bytes < g_.block_size)
+        return fail(init_error::transfer_too_small);
       if (mdts_bytes < max_bytes)
         max_bytes = mdts_bytes;
     }

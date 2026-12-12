@@ -62,6 +62,7 @@ struct sim_options {
   std::uint16_t mqes = 63; // 0-based: 64 entries
   std::uint8_t mdts = 5;   // 128 KiB
   std::uint8_t dstrd = 0;
+  std::uint64_t window = 0x10000; // bytes of registers mapped (mapped())
   bool vwc = true;
   bool write_protected = false;
   bool nvm = true;
@@ -126,6 +127,10 @@ public:
   void write32(std::uint32_t off, std::uint32_t v) {
     if (o_.absent)
       return;
+    if (std::uint64_t{off} + 4 > o_.window) { // pci_registers drops it
+      violations.push_back("register write past the mapped window");
+      return;
+    }
     if (off >= reg::doorbells) {
       doorbell(off, v);
       return;
@@ -158,6 +163,7 @@ public:
   }
   void start_dma() { dma_on = true; }
   void stop_dma() { dma_on = false; }
+  [[nodiscard]] std::uint64_t mapped() const { return o_.window; }
 
   // --- control ---------------------------------------------------------------------------------
   bool hold = false;        // completions wait for release()
