@@ -44,18 +44,32 @@ public:
     return time::instant{static_cast<std::int64_t>(count() * 1000)};
   }
 
+  // What arming a channel did.
+  enum class compare : std::uint8_t {
+    refused, // a channel the VideoCore owns
+    armed,   // the match comes (or has come: the flag is set) by interrupt
+    passed,  // the counter was at or past the time when the compare landed: the channel
+             // matches on equality only, so no match comes until the low word wraps
+             // (71.6 minutes); the caller treats the time as reached now
+  };
   // Channel `ch` (1 or 3: the ARM's) matches when the low word reaches `at` (the match
-  // flag set, its interrupt raised); its earlier match is cleared first. False for a
-  // channel the VideoCore owns.
-  bool arm(unsigned ch, std::uint32_t at) noexcept {
+  // flag set, its interrupt raised); its earlier match is cleared first. `at` is at most
+  // 2^31 - 1 microseconds (35 minutes) ahead; anything else is a time already passed. The
+  // counter is read back after the compare is written, so a compare that landed late (a
+  // short delay, an interrupt between reading the counter and writing the compare) is
+  // reported as passed instead of firing after the wrap (P13B-10).
+  compare arm(unsigned ch, std::uint32_t at) noexcept {
     if (ch != 1 && ch != 3)
-      return false;
+      return compare::refused;
     r_.template write<system_timer_regs::cs>(1u << ch);
     r_.bus().template write<std::uint32_t>(system_timer_regs::compare + 4 * ch, at);
-    return true;
+    const std::uint32_t lo = r_.template read<system_timer_regs::clo>().raw();
+    if (static_cast<std::int32_t>(lo - at) >= 0 && !matched(ch))
+      return compare::passed;
+    return compare::armed;
   }
-  // Arms channel `ch` `us` microseconds from now (at most 2^32 - 1).
-  bool arm_after(unsigned ch, std::uint32_t us) noexcept {
+  // Arms channel `ch` `us` microseconds from now (at most 2^31 - 1).
+  compare arm_after(unsigned ch, std::uint32_t us) noexcept {
     const auto lo = static_cast<std::uint32_t>(count());
     return arm(ch, lo + us);
   }

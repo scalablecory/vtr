@@ -25,16 +25,30 @@ struct armctrl_model {
   space s;
   std::uint32_t raw[3] = {}; // raised: basic (bits 0-7), GPU 0-31, GPU 32-63
   std::uint32_t enabled[3] = {};
+  // The silicon's reading Linux's irq-bcm2835 is consistent with: the GPU interrupts
+  // basic_pending has shortcuts for (7, 9, 10, 18, 19, 53-57, 62) show only in bits 10
+  // to 20, not in bits 8 and 9. False: QEMU's model (bits 8 and 9 for any of a bank's).
+  bool shortcuts = false;
   armctrl_model() {
     namespace r = armctrl_regs;
     s.add<r::basic_pending>(
         0,
         [](void* c, space::slot&) noexcept -> std::uint64_t {
           auto& m = *static_cast<armctrl_model*>(c);
+          static constexpr unsigned gpu[11] = {7, 9, 10, 18, 19, 53, 54, 55, 56, 57, 62};
           std::uint32_t v = m.raw[0] & m.enabled[0] & 0xff;
-          if (m.raw[1] & m.enabled[1])
+          std::uint32_t bank[2] = {m.raw[1] & m.enabled[1], m.raw[2] & m.enabled[2]};
+          if (m.shortcuts)
+            for (unsigned i = 0; i < 11; ++i) {
+              const std::uint32_t bit = 1u << (gpu[i] % 32);
+              if (bank[gpu[i] / 32] & bit) {
+                v |= 1u << (10 + i);
+                bank[gpu[i] / 32] &= ~bit;
+              }
+            }
+          if (bank[0])
             v |= 1u << 8;
-          if (m.raw[2] & m.enabled[2])
+          if (bank[1])
             v |= 1u << 9;
           return v;
         },
@@ -242,7 +256,17 @@ struct aux_model {
         },
         this);
     mu.add<r::ier>();
-    mu.add<r::iir>();
+    // IIR on write: bit 1 clears the receive FIFO, bit 2 the transmit FIFO.
+    mu.add(
+        r::iir::offset, 4, regs::access::rw, 0, nullptr,
+        [](void* c, space::slot&, std::uint64_t w) noexcept {
+          auto& m = *static_cast<aux_model*>(c);
+          if (w & 2)
+            m.received.clear();
+          if (w & 4)
+            m.fifo_room = 8;
+        },
+        this);
     mu.add<r::lcr>();
     mu.add<r::mcr>();
     mu.add<r::lsr>(

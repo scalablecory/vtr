@@ -46,6 +46,9 @@ public:
   std::expected<std::span<const std::uint32_t>, firmware_error>
   query(std::uint32_t id, std::span<const std::uint32_t> value,
         std::size_t response_words) noexcept {
+    // The buffer is reused: not while an unanswered call leaves it the VideoCore's.
+    if (!mb_.reclaim())
+      return std::unexpected(firmware_error::of(mailbox_error::abandoned));
     buf_.clear();
     if (!buf_.add(id, value, response_words))
       return std::unexpected(firmware_error::of(property_error::no_room));
