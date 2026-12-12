@@ -135,18 +135,14 @@ task<void> fill_ring(int& bad) {
 } // namespace
 
 int vtr::platform::app_main() noexcept {
-  const auto& t = platform::tree();
-  std::optional<devicetree::node> node;
-  t.each_compatible("cdns,gem", [&](const devicetree::node& n) {
-    node = n;
-    return false;
-  });
-  const auto reg = node ? t.cpu_reg(*node, 0) : std::nullopt;
-  const auto spec = node ? t.interrupt(*node, 0) : std::nullopt;
-  if (!reg || !spec || !platform::map_mmio(phys_addr{reg->address}, 0x1000)) {
+  // The first GEM the tree enables, its PHY from its phy-handle, its pclk (P13BG-3).
+  const auto g = platform::board::find_gem(platform::tree());
+  if (!g || !g->irq || g->phy == -2 || g->pclk_hz > 0xffffffffu ||
+      !platform::map_mmio(phys_addr{g->base}, 0x1000)) {
     platform::print("gem: no usable GEM in the tree\n");
     return 1;
   }
+  const auto& spec = g->irq;
   platform::clock clock;
   exec::fixed_executor<16> ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
@@ -160,12 +156,15 @@ int vtr::platform::app_main() noexcept {
   cadence::gem_config c;
   c.rx_ring = ring;
   c.tx_ring = ring;
-  if (auto r = nic.init(bus(reg->address), dma, rings, rx_pool, c); !r) {
+  c.pclk_hz = static_cast<std::uint32_t>(g->pclk_hz);
+  if (auto r = nic.init(bus(g->base), dma, rings, rx_pool, c); !r) {
     platform::print("gem: init failed (%d)\n", static_cast<int>(r.error()));
     return 1;
   }
   auto mdio = nic.mdio();
-  const auto addr = phy::find_c22(mdio);
+  const auto addr = g->phy >= 0
+                        ? std::expected<std::uint8_t, phy::error>(static_cast<std::uint8_t>(g->phy))
+                        : phy::find_c22(mdio);
   if (!addr) {
     platform::print("gem: no PHY\n");
     return 1;
@@ -178,7 +177,7 @@ int vtr::platform::app_main() noexcept {
   }
   const auto mac = nic.mac();
   platform::print("gem: 0x%llx, MAC %02x:%02x:%02x:%02x:%02x:%02x, PHY %u ID 0x%08x, loopback\n",
-                  static_cast<unsigned long long>(reg->address), mac.bytes[0], mac.bytes[1],
+                  static_cast<unsigned long long>(g->base), mac.bytes[0], mac.bytes[1],
                   mac.bytes[2], mac.bytes[3], mac.bytes[4], mac.bytes[5], *addr, id->raw);
 
   platform::idle_source idle;

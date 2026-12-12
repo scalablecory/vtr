@@ -18,16 +18,19 @@ device tree's address in x0. One image runs on QEMU `raspi3b`, `raspi4b`, `virt`
   blocks, SD, USB, Ethernet), every address translated through the bus `ranges`;
   `each_free` (the memory the provider gets), `startable_cores` and `release_allowed`
   (a spin table's release address must lie outside the image, the tree and the memory
-  handed out; a core listed twice is started once).
+  handed out; a core listed twice is started once); `find_gem` (the first enabled
+  Cadence GEM, the MDIO address its `phy-handle` names, its `pclk` rate); `rng_seed` and
+  `wipe_seed` (the firmware's seed and its erasure).
 - `src/board.cpp`: the console on the PL011, the mini UART or the Cadence UART; the
   interrupt dispatch: `bind_irq` takes the tree's specifier, a GIC SPI's three cells
   (raspi4b, virt, xlnx-zcu102) or a BCM2835 line's two (raspi3b); a level line is masked
   when it fires and `rearm_irq` unmasks it. The BCM2836 per-core controller (each
   core's timer and mailbox 0, the doorbell); the entropy source (FEAT_RNG, else the
-  BCM2835 RNG, else the firmware's `/chosen/rng-seed`: at least 32 bytes, folded into a
-  SipHash key, wiped from the tree, expanded in counter mode; decision 0066; our
-  `zcu102.dts` carries a placeholder `qemu_run.py` overwrites with fresh bytes at every
-  launch); power-off and reset.
+  BCM2835 RNG, else the firmware's `/chosen/rng-seed`: at least 32 bytes, not one byte
+  repeated, folded into a SipHash key, wiped from the tree, expanded in counter mode;
+  decision 0066; our `zcu102.dts` carries a placeholder that QEMU overwrites with random
+  bytes when it loads the tree, at every reset, and a board's bootloader must replace);
+  power-off and reset.
 - `src/smp.cpp`: `cores()` and `start_cores` from `/cpus` (decision 0059): each core's
   `enable-method`, `spin-table` with its `cpu-release-addr` (the Pis) or `psci` (virt by
   HVC, xlnx-zcu102 by SMC). A started core entered at EL2 (PSCI starts cores at the

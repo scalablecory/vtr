@@ -50,9 +50,15 @@ Entropy on xlnx-zcu102:
 - ii. a constant seed compiled in: every boot draws the same ISN secret and xids;
 - iii. the firmware's seed in `/chosen/rng-seed` (as U-Boot and QEMU's virt pass one):
   read once, folded into a 128-bit key, wiped from the tree, expanded with SipHash-2-4 in
-  counter mode. Our trees carry a placeholder the test harness overwrites with fresh
-  random bytes at every launch (`qemu_run.seeded_dtb`). Chosen, as the last fallback
-  after FEAT_RNG and a SoC RNG.
+  counter mode. QEMU's arm boot code overwrites every `rng-seed` property of a tree it
+  loads with `-dtb` with random bytes of the same length at each reset
+  (`hw/arm/boot.c` registers `qemu_fdt_randomize_seeds` as a reset handler; the bytes
+  come from `qemu_guest_getrandom`, deterministic under `-seed`), so our tree carries a
+  64-byte placeholder for QEMU to fill and the harness writes nothing. On a board the
+  bootloader must replace it; a placeholder left as it is (it starts "vtr:"), a seed of
+  one byte repeated (a firmware that zeroed or never filled it) or one shorter than 32
+  bytes is refused, and entropy then fails rather than weakens. Chosen, as the last
+  fallback after FEAT_RNG and a SoC RNG.
 
 ## Decision
 - `libraries/net/phy` (component `phy`, portable, header-only): `mdio_bus` and
@@ -66,23 +72,47 @@ Entropy on xlnx-zcu102:
   buffer are dropped), copy into a smaller lease, every write-back checked (only posted
   descriptors read, start and end of frame both required, lengths bounded), priority
   queues parked on a used descriptor pair, receive re-enabled after the device stopped
-  on a full ring, interrupts for receive (the line is level: the composition reads ISR
-  and rearms), transmit completions reclaimed by polling, multicast by an all-ones
-  hash, `set_link()` from the PHY's status. `gem_mdio<Bus>` is its MDIO port. The
-  driver needs a coherent DMA domain (a `static_assert`).
+  on a full ring (decided after the buffers are posted, from `RXSTATUS.BNA`: the device
+  runs concurrently and may stop at the first one while it is being posted),
+  interrupts for receive and for transmit completion and the transmitter stopping (the
+  line is level: the composition calls `acknowledge()` and rearms; the status is
+  cleared by the read, or written back on a GEM built clear-on-write, design
+  configuration 1 bit 23), transmit started again when frames are queued and the
+  transmitter is idle (a start written while it is busy is lost on silicon), the
+  transmit ring reset after a transmit error (the device's queue pointer returns to the
+  base: queued frames are dropped and counted), the MDC divider from the pclk when the
+  composition gives it, multicast by an all-ones hash, `set_link()` from the PHY's
+  status. Descriptor words and doorbells are ordered with outer-shareable barriers
+  (`dmb oshst`, `dmb oshld`, `dmb osh` on AArch64): the GEM is not in the CPUs'
+  inner-shareable domain, so a C++ fence (`dmb ish`) does not order for it.
+  `gem_mdio<Bus>` is its MDIO port. The driver needs a coherent DMA domain (a
+  `static_assert`).
 - The web app on the kernel platform (`examples/web-app/kernel.cpp`,
-  `web_app_kernel`): the first GEM in the tree, its SPI bound with `bind_irq`, the PHY
-  found by scanning the port and polled once a second.
+  `web_app_kernel`): the first GEM the tree enables (`board::find_gem`, which honours
+  `status`, the `phy-handle` and the `pclk` clock), its SPI bound with `bind_irq`, the
+  PHY its `phy-handle` names (else the first found on the port), polled once a second
+  while it answers and with a doubling interval up to 64 s while it does not
+  (`phy::poll_backoff`).
 - `board_entropy` on the kernel platform falls back to `/chosen/rng-seed` (at least 32
-  bytes, not the placeholder).
+  bytes, not the placeholder, not one byte repeated).
 
 ## Consequences
 - Any MAC with an MDIO port gets the PHY drivers by satisfying a two-function concept.
 - The once-a-second PHY poll is a recurring wakeup in the kernel image (the UEFI image's
-  idle test counts none); a PHY interrupt can replace it when a board wires one.
+  idle test counts none); a PHY interrupt can replace it when a board wires one. While
+  the link is up a poll is up to 8 MDIO frames, each a busy-wait of about 26 us on
+  silicon (MDC 2.5 MHz): about 0.2 ms of the single core a second. A stuck port costs
+  one bounded wait (up to 100,000 status reads, 10 to 20 ms on silicon, far more under
+  TCG) per poll, and the backoff spaces those polls to one per 64 s.
+- Transmit interrupts add a wake per burst sent (on QEMU per frame: its transmit runs
+  inside the start write); in exchange a lease sent comes back without waiting for
+  receive traffic or the PHY poll.
 - The rng-seed source is as good as the firmware that wrote the seed and is not
   reseeded: it keys start-up secrets, not long-term keys (a README hazard). A board with
-  FEAT_RNG or a SoC RNG never uses it.
+  FEAT_RNG or a SoC RNG never uses it. On QEMU the placeholder never reaches the guest,
+  so `kernel_validate_zcu102_qemu`'s `entropy: rng-seed` shows QEMU's randomization
+  works; the refusal of the placeholder is tested on the host (`aarch64_kernel_board_test`)
+  and matters on a board whose bootloader leaves it.
 - Phase 15 hazards (recorded in `hal/cadence/README.md`): the GEM's transmit clock must
   follow the link speed on silicon (the ZynqMP's CRL_APB GEMx_REF_CTRL, which QEMU does
   not model), descriptors and buffers need non-coherent DMA handling unless the GEM is on
@@ -98,3 +128,22 @@ Entropy on xlnx-zcu102:
 - `kernel_gem_zcu102_qemu` (the packet contract on QEMU's GEM, PHY loopback, by
   interrupt), `kernel_validate_zcu102_qemu` (PHY ID and `entropy: rng-seed`),
   `m1_kernel_zcu102` (DHCP, mDNS, HTTP, a link flap).
+- QEMU 11.1.4 `hw/arm/boot.c` (`qemu_register_reset_nosnapshotload(qemu_fdt_randomize_seeds,
+  ...)`) and `system/device_tree.c` (`qemu_fdt_randomize_seeds`: every property named
+  `rng-seed` filled by `qemu_guest_getrandom_nofail`), read 2026-12-12; the review
+  `plan/reviews/2026-12-12-p13b-gem-phy.md` (P13BG-2) dumped guest memory and found the
+  placeholder replaced.
+- The GEM's transmit restart, transmit error reset, clear-on-write interrupt status and
+  MDC table follow UG1085's GEM chapter and register reference and the behaviour Linux's
+  `macb` driver documents for them (no code taken); each is tested against the register
+  model (`cadence_gem_test`), which gained lost starts, failing frames, a clear-on-write
+  status and MDIO frames that take time.
+
+## Revisions
+- 2026-12-12, after the review `plan/reviews/2026-12-12-p13b-gem-phy.md`: the entropy
+  premise corrected (QEMU randomizes the seed; `qemu_run.seeded_dtb` removed); the
+  receive restart decided after posting (P13BG-1); `find_gem` honours `status` and
+  `phy-handle` (P13BG-3); transmit restart and error reset, the clear-on-write status,
+  the MDC divider and transmit interrupts (P13BG-4, 5, 6, 8, 9); outer-shareable
+  barriers (P13BG-7); a seed of one byte repeated refused (P13BG-11); the PHY poll's
+  backoff (P13BG-12). Still `proposed`.

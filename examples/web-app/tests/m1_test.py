@@ -258,12 +258,11 @@ def main():
             if kind == 'linux-tap':
                 cmd = [target, '--interface', 'tap0', '--port', '80', '--hostname', NAME] + tls_args
             elif kind == 'kernel':
-                # The arm64 Image on a QEMU board (TCG), the tree from --dtb with a fresh
-                # rng-seed (qemu_run.seeded_dtb), the tap on the board's first NIC.
+                # The arm64 Image on a QEMU board (TCG), the tree from --dtb (QEMU fills its
+                # rng-seed with random bytes at reset), the tap on the board's first NIC.
                 tmp = tempfile.mkdtemp(prefix='vtr-m1-')
                 mon = os.path.join(tmp, 'monitor')
-                dtb = qemu_run.seeded_dtb(sys.argv[sys.argv.index('--dtb') + 1],
-                                          os.path.join(tmp, 'board.dtb'))
+                dtb = sys.argv[sys.argv.index('--dtb') + 1]
                 cmd = qemu_run.qemu_command_kernel(
                     target, machine, dtb,
                     netdev='tap,id=n0,ifname=tap0,script=no,downscript=no',

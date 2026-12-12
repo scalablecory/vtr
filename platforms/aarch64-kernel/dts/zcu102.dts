@@ -15,12 +15,14 @@
 		serial0 = "/axi/serial@ff000000";
 	};
 
-	// rng-seed: the board has no entropy source QEMU models; a bootloader would put a seed
-	// here. qemu_run.py overwrites this placeholder (64 bytes, starting "vtr:") with fresh
-	// random bytes in its copy of the blob at every launch (decision 0066).
+	// rng-seed: the board has no entropy source QEMU models. QEMU overwrites every rng-seed
+	// property of a tree it loads with -dtb with random bytes of the same length at each
+	// reset (hw/arm/boot.c, qemu_fdt_randomize_seeds; deterministic under -seed), so this
+	// 64-byte placeholder reaches the guest as a fresh seed. A board's bootloader must do
+	// the same; left as it is (starting "vtr:"), the platform refuses it (decision 0066).
 	chosen {
 		stdout-path = "serial0:115200n8";
-		rng-seed = "vtr:rng-seed placeholder, written at launch by qemu_run.py.....";
+		rng-seed = "vtr:rng-seed placeholder: QEMU or a bootloader writes the seed.";
 	};
 
 	memory@0 {
@@ -73,6 +75,15 @@
 		clock-frequency = <100000000>;
 	};
 
+	// The GEMs' APB clock (pclk: LPD_LSBUS on the ZynqMP, 100 MHz as the ZCU102's firmware
+	// commonly sets it), from which the driver sets the MDIO clock divider. QEMU models no
+	// clock controller and no MDC rate; on the board the rate is the firmware's.
+	lpd_lsbus: clock-lpd-lsbus {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <100000000>;
+	};
+
 	axi {
 		compatible = "simple-bus";
 		#address-cells = <2>;
@@ -103,6 +114,8 @@
 			compatible = "cdns,zynqmp-gem", "cdns,gem";
 			reg = <0x0 0xff0b0000 0x0 0x1000>;
 			interrupts = <0 57 4>, <0 57 4>;
+			clocks = <&lpd_lsbus>;
+			clock-names = "pclk";
 			phy-handle = <&phy0>;
 			phy-mode = "rgmii-id";
 			mdio {
@@ -118,6 +131,8 @@
 			compatible = "cdns,zynqmp-gem", "cdns,gem";
 			reg = <0x0 0xff0e0000 0x0 0x1000>;
 			interrupts = <0 63 4>, <0 63 4>;
+			clocks = <&lpd_lsbus>;
+			clock-names = "pclk";
 		};
 	};
 };

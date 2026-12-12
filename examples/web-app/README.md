@@ -26,9 +26,11 @@ two sessions (found by the phase 6c review, fixed in phase 7).
   compile time (`VTR_WEB_APP_NIC_E1000E`, `VTR_WEB_APP_NIC_IGB`), one driver per image.
 - `kernel.cpp` (`web_app_kernel`, `qemu-aarch64-kernel` preset; decision 0066): the arm64
   kernel image on QEMU xlnx-zcu102, the Cadence GEM (`hal/cadence`) and its PHY (`phy`):
-  the GEM's GIC SPI bound from the tree, the PHY found on the MDIO port, negotiated and
-  polled once a second (QEMU raises no interrupt for a link change), entropy from
-  `/chosen/rng-seed`. `m1_kernel_zcu102` (and `_shipped`) run `m1_test.py kernel` with
+  the first GEM the tree enables, its GIC SPI bound, its MDIO clock from its pclk, the PHY
+  its `phy-handle` names (else the first on the MDIO port), negotiated and polled once a
+  second (QEMU raises no interrupt for a link change; a PHY that stops answering is
+  polled less often, up to every 64 s), entropy from `/chosen/rng-seed` (QEMU fills the
+  tree's placeholder at reset). `m1_kernel_zcu102` (and `_shipped`) run `m1_test.py kernel` with
   the link flap; `m1_footprint_kernel` checks it holds the GEM and the clause 22 PHY and
   none of virtio, the Intel NICs, io_uring, storage, IPv6 or TLS. No simulated twin yet
   (`sim.cpp` has no GEM model wired in; the driver's model is `hal/cadence/tests/sim_gem.hpp`).

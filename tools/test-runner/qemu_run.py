@@ -143,26 +143,10 @@ def qemu_command_kernel(image, machine, dtb=None, serial=0, semihosting=True, sm
     return cmd + ['-kernel', image]
 
 
-# The placeholder our trees carry in /chosen/rng-seed (platforms/aarch64-kernel/dts): a
-# string property starting "vtr:rng-seed placeholder", 64 bytes with its NUL.
-RNG_SEED_PLACEHOLDER = b'vtr:rng-seed placeholder'
-
-
-def seeded_dtb(dtb, out):
-    """Copies the tree to `out`, the /chosen/rng-seed placeholder overwritten with fresh
-    random bytes of the same length (decision 0066): what a bootloader does on a board
-    without an entropy source QEMU models. The blob's layout does not change. A tree
-    without the placeholder is copied as it is."""
-    with open(dtb, 'rb') as f:
-        blob = bytearray(f.read())
-    at = blob.find(RNG_SEED_PLACEHOLDER)
-    if at >= 0:
-        end = blob.index(b'\0', at) + 1
-        blob[at:end] = os.urandom(end - at)
-    with open(out, 'wb') as f:
-        f.write(blob)
-    return out
-
+# A tree given with -dtb reaches the guest with every /chosen/rng-seed property already
+# replaced by random bytes: QEMU's arm boot code does it at each reset
+# (qemu_fdt_randomize_seeds), so our trees' placeholder (platforms/aarch64-kernel/dts,
+# decision 0066) needs nothing from this harness. Under -seed the bytes are deterministic.
 
 # Profiles that boot a bare ELF: no firmware, so no variable store.
 MCU_ARCHES = ('cortex-m', 'riscv32', 'aarch64-kernel')
@@ -236,8 +220,6 @@ class Guest:
             shutil.copy(vars_template(arch), vars_copy)
         img_copy = os.path.join(self.tmp, 'esp.img')
         shutil.copy(image, img_copy)
-        if dtb:
-            dtb = seeded_dtb(dtb, os.path.join(self.tmp, 'board.dtb'))
         self.start = time.monotonic()
         self.proc = subprocess.Popen(qemu_command(img_copy, vars_copy, netdev, mac, cpu=cpu,
                                                   arch=arch, smp=smp, queues=queues,

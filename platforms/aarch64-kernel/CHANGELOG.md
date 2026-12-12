@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- GEM review fixes (`plan/reviews/2026-12-12-p13b-gem-phy.md`): `board::find_gem` (the
+  first enabled GEM, its `phy-handle` and `pclk`) for the GEM demo and the web app
+  (P13BG-3); `board::rng_seed` refuses one byte repeated and `board::wipe_seed` is
+  tested (P13BG-11); `zcu102.dts` says QEMU fills the rng-seed placeholder and gives the
+  GEMs a pclk (P13BG-2, 8).
 - 13b review fixes: `/memreserve/` and `/reserved-memory` kept out of the memory provider
   (`board::each_free`, P13B-3); spin-table release addresses checked and cpu nodes
   listed twice started once (`board::startable_cores`, P13B-11); a DSB orders the

@@ -209,9 +209,10 @@ detail::slot<aarch64::cpu_entropy> cpu_source;
 detail::slot<bcm_source> bcm_entropy;
 enum class source_kind : std::uint8_t { unknown, cpu, bcm, seed, none } kind = source_kind::unknown;
 
-// The firmware's seed (decision 0066): /chosen/rng-seed, as U-Boot passes it and QEMU's
-// virt makes it, here written by the test harness into the trees QEMU does not make. At
-// least 32 bytes; the trees' placeholder (starting "vtr:") is no seed. Folded once into a
+// The firmware's seed (decision 0066): /chosen/rng-seed, as U-Boot passes it, QEMU's virt
+// makes it, and QEMU writes into every rng-seed of a tree it loads with -dtb (random bytes
+// at each reset: our trees carry a placeholder for it to fill). At least 32 bytes, not one
+// byte repeated; the trees' placeholder (starting "vtr:") is no seed. Folded once into a
 // 128-bit key (SipHash-2-4 of the whole seed under two fixed keys) and wiped from the
 // tree, so nothing that reads the tree later (a kexec'd image, a dump) sees it; then
 // SipHash-2-4 in counter mode, as random::seeded_source. A seed is only as good as the
@@ -233,14 +234,13 @@ struct tree_seed_source {
 tree_seed_source seed_source;
 
 bool take_tree_seed() noexcept {
-  const auto seed = board::rng_seed(tree()); // empty: none, too short, or the placeholder
+  // Empty: none, too short, the placeholder, or one byte repeated.
+  const auto seed = board::rng_seed(tree());
   if (seed.empty())
     return false;
   seed_source.k = random::key{random::siphash24(random::key{0x7674722d73656564ull, 1}, seed),
                               random::siphash24(random::key{0x7674722d73656564ull, 2}, seed)};
-  auto* bytes = const_cast<std::byte*>(seed.data());
-  for (std::size_t i = 0; i < seed.size(); ++i)
-    reinterpret_cast<volatile std::byte*>(bytes)[i] = std::byte{0};
+  board::wipe_seed(seed);
   return true;
 }
 

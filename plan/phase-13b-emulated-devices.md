@@ -74,10 +74,12 @@ copied.
         component, `hal/arm` (`vtr::arm`, target `arm`), holding both.
       - The entropy fallback is also needed on `xlnx-zcu102` (A53, no FEAT_RNG, no
         BCM2835 RNG). Done there (decision 0066, proposed): `board_entropy` falls back to
-        `/chosen/rng-seed`, which `qemu_run.py` writes fresh at every launch
-        (`kernel_validate_zcu102_qemu` expects `entropy: rng-seed, 32 bytes`;
-        `aarch64_kernel_board_test` refuses a short seed, the placeholder and a tree
-        without one).
+        `/chosen/rng-seed`, which QEMU fills with random bytes when it loads the tree
+        (`qemu_fdt_randomize_seeds`, at every reset; P13BG-2: the harness writes nothing)
+        (`kernel_validate_zcu102_qemu` expects `entropy: rng-seed, 32 bytes`, which also
+        shows QEMU replaced the placeholder; `aarch64_kernel_board_test` refuses a short
+        seed, the placeholder, one byte repeated and a tree without one, and checks the
+        wipe).
 - [ ] A board validation image that prints:
       - board and SoC revision;
       - `CurrentEL`, `MPIDR_EL1`, `MIDR_EL1`, the `ID_AA64*` registers and `CNTFRQ_EL0`;
@@ -295,6 +297,45 @@ groups, 1 performance finding, and 3 surviving mutations.
         steps at polls.
   - [x] The surviving mutations (`room_again`, the mini UART FIFO clear, the Cadence FIFO
         reset) killed, and `hal/arm/README.md`'s class names fixed.
+
+## Review of the GEM, PHY and zcu102 work (2026-12-12)
+
+`plan/reviews/2026-12-12-p13b-gem-phy.md` (repro `...gem-phy.patch`): 2 confirmed bugs,
+4 plausible bugs, 5 hazards, 1 performance finding, 6 surviving mutations.
+
+- [ ] Fixes for the GEM/PHY review (each with a test that fails without it, killed with
+      `tools/mutate.py` unless said otherwise):
+  - [ ] P13BG-1 (blocker): the receive restart decided after posting, from
+        `RXSTATUS.BNA` (`cadence_gem_test` "a frame completed while refill posts does not
+        leave the receiver stopped", the review's repro on the fixture).
+  - [ ] P13BG-2: decision 0066 (still proposed), `kernel.cpp`, `zcu102.dts`,
+        `board.cpp`, `qemu_run.py` and the READMEs say QEMU randomizes every rng-seed at
+        reset; `qemu_run.seeded_dtb` removed (redundant); the placeholder stays for QEMU
+        to fill and for a board's bootloader.
+  - [ ] P13BG-3: `board::find_gem` (status, `phy-handle`, the `pclk` clock) used by
+        `kernel.cpp` and `gem_demo.cpp` (`aarch64_kernel_board_test`).
+  - [ ] P13BG-4: the transmit start written again when frames are queued and the
+        transmitter is idle (`cadence_gem_test`, the model's lost starts).
+  - [ ] P13BG-5: the transmit ring reset after a transmit error (`cadence_gem_test`,
+        the model's failing frame).
+  - [ ] P13BG-6: a clear-on-write interrupt status written back (design configuration
+        1 bit 23; `cadence_gem_test`).
+  - [ ] P13BG-7: outer-shareable barriers (`dmb oshst`/`oshld`/`osh`) for the rings and
+        doorbells; reasoning in `gem.hpp` and the README. Not testable off silicon.
+  - [ ] P13BG-8: the MDC divider from the pclk (`gem_config::pclk_hz`,
+        `gem_mdc_divider`; `cadence_gem_test`).
+  - [ ] P13BG-9: transmit-complete and used-bit-read interrupts enabled
+        (`cadence_gem_test`).
+  - [ ] P13BG-10: the model's `on_map` hook runs the device inside the driver's work;
+        `cadence_gem_fuzz` writes frames back there and checks liveness after its
+        program (seed `seed-concurrent-refill`).
+  - [ ] P13BG-11: a seed of one byte repeated refused; the wipe tested
+        (`aarch64_kernel_board_test`).
+  - [ ] P13BG-12: the PHY poll backs off while MDIO fails (`phy::poll_backoff`, up to
+        64 s; `phy_test`); the costs in decision 0066.
+  - [ ] P13BG-13 to 18: tests for the surviving mutations (`phy_test`: c45 latched drop
+        and return, power-down and isolate cleared, half-duplex pause; `cadence_gem_test`:
+        overrun and bus error counts, a lease with headroom, MDIO data after the frame).
 
 ## Virtual machines (from the gap review; Claude, under the delegation, 2026-12-11)
 

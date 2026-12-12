@@ -1,18 +1,25 @@
 // Composition root: the arm64 kernel image (platforms/aarch64-kernel) on a board with a
 // Cadence GEM, QEMU's xlnx-zcu102 (phase 13b, decision 0066). The platform hands over the
-// machine and the device tree; this file finds the first GEM in the tree, binds its
-// interrupt (a GIC-400 SPI, level) to the executor's interrupt source, finds its PHY on
-// the MDIO port, and runs the native stack, DHCP client and the same app as the other
-// compositions. Diagnostics go to the serial console.
+// machine and the device tree; this file takes the first GEM the tree enables
+// (board::find_gem: status, phy-handle, pclk), binds its interrupt (a GIC-400 SPI, level)
+// to the executor's interrupt source, sets its MDIO clock from the pclk, takes the PHY its
+// phy-handle names (or the first one found on the port without one), and runs the native
+// stack, DHCP client and the same app as the other compositions. Diagnostics go to the
+// serial console.
 //
 // The link: QEMU's GEM raises no interrupt when its PHY's link changes (and a board's PHY
 // interrupt is wired to a GPIO this platform does not drive), so the PHY is polled once a
 // second over MDIO; a change sets the MAC's speed and duplex and reaches DHCP (which
-// confirms the lease on return) and mDNS (which probes and announces again).
+// confirms the lease on return) and mDNS (which probes and announces again). A poll while
+// the link is up is up to 8 MDIO frames (about 0.2 ms of busy-waiting on silicon); a PHY
+// that stops answering is polled less and less often (phy::poll_backoff, up to 64 s), so a
+// stuck port costs one bounded wait per interval, not one every second.
 //
 // Entropy: xlnx-zcu102's A53s have no FEAT_RNG and QEMU models no SoC RNG on it; the
-// platform's board_entropy takes the firmware's /chosen/rng-seed, which the test harness
-// writes fresh at every launch (qemu_run.seeded_dtb).
+// platform's board_entropy takes the firmware's /chosen/rng-seed. Our tree carries a
+// placeholder there, which QEMU overwrites with random bytes when it loads the tree
+// (qemu_fdt_randomize_seeds, at every reset); a board's bootloader must do the same, and
+// a placeholder left as it is stops the composition (no working entropy source).
 #include "app.hpp"
 #include "native.hpp"
 #include "report_net.hpp"
@@ -102,6 +109,9 @@ struct env {
                                     {"rx_misaligned", n.rx_misaligned},
                                     {"dma_map_failures", n.dma_map_failures},
                                     {"rx_restarts", n.rx_restarts},
+                                    {"tx_restarts", n.tx_restarts},
+                                    {"tx_resets", n.tx_resets},
+                                    {"tx_dropped", n.tx_dropped},
                                     {"rx_overruns", n.rx_overruns},
                                     {"bus_errors", n.bus_errors},
                                     {"interrupts", n.interrupts},
@@ -151,8 +161,10 @@ task<void> dump_counters(exec::executor& ex, web_app::app<env>& a, io::cancel_to
   }
 }
 
-// The GEM's line (level): read and clear its causes, then unmask the line. The receive
-// and transmit work happens in the driver's poll(), which the loop runs after every wake.
+// The GEM's line (level): read and clear its causes (acknowledge clears them the way the
+// GEM was built to: by the read, or by writing them back), then unmask the line. The
+// receive and transmit work (transmitted leases reclaimed on the transmit-complete
+// interrupt) happens in the driver's poll(), which the loop runs after every wake.
 task<void> service_nic(exec::interrupt_source& irq, nic_type& nic, io::cancel_token stop) {
   while (co_await irq.wait(nic_line, stop)) {
     (void)nic.acknowledge();
@@ -161,18 +173,23 @@ task<void> service_nic(exec::interrupt_source& irq, nic_type& nic, io::cancel_to
 }
 
 // The PHY, polled once a second (see the file comment). A PHY that stops answering is
-// reported once and polled on: its link stays as it was last read.
+// reported once and polled less often (phy::poll_backoff): its link stays as it was last
+// read.
 task<void> watch_link(exec::executor& ex, phy_type& p, nic_type& nic, dhcp_client& dhcp,
                       web_app::app<env>& a, io::cancel_token stop) {
   bool failing = false;
-  while (co_await ex.sleep_for(time::seconds(1), stop)) {
+  phy::poll_backoff every;
+  while (co_await ex.sleep_for(time::seconds(every.interval), stop)) {
     const auto s = p.link_changed();
     if (!s) {
       if (!std::exchange(failing, true))
         platform::print("phy: no answer on MDIO\n");
+      every.failed();
       continue;
     }
-    failing = false;
+    if (std::exchange(failing, false))
+      platform::print("phy: answering again\n");
+    every.answered();
     if (!*s)
       continue;
     const phy::link_status& l = **s;
@@ -195,25 +212,6 @@ task<void> main_task(exec::executor& ex, exec::interrupt_source& irq, net::stack
   ex.spawn(watch_link(ex, p, nic, dhcp, a, stop.token()));
   co_await a.run(stop.token());
 }
-
-struct gem_node {
-  std::uint64_t base = 0;
-  std::optional<devicetree::blob::specifier> irq;
-};
-
-gem_node find_gem() noexcept {
-  gem_node g;
-  const auto& t = platform::tree();
-  t.each_compatible("cdns,gem", [&](const devicetree::node& n) {
-    const auto r = t.cpu_reg(n, 0);
-    if (!r)
-      return true;
-    g.base = r->address;
-    g.irq = t.interrupt(n, 0);
-    return false;
-  });
-  return g;
-}
 } // namespace
 
 int vtr::platform::app_main() noexcept {
@@ -230,9 +228,14 @@ int vtr::platform::app_main() noexcept {
   platform::interrupt_lines lines;
   lines.set_sink(&irq);
 
-  const gem_node g = find_gem();
-  if (!g.base || !g.irq || !platform::map_mmio(phys_addr{g.base}, 0x1000)) {
+  const auto found = platform::board::find_gem(platform::tree());
+  if (!found || !found->irq || !platform::map_mmio(phys_addr{found->base}, 0x1000)) {
     platform::print("no usable Cadence GEM in the tree\n");
+    return 1;
+  }
+  const platform::board::gem_node& g = *found;
+  if (g.phy == -2 || g.pclk_hz > 0xffffffffu) {
+    platform::print("gem: its phy-handle or pclk in the tree is unusable\n");
     return 1;
   }
   if (!platform::bind_irq(*g.irq, nic_line)) {
@@ -247,12 +250,17 @@ int vtr::platform::app_main() noexcept {
   cadence::gem_config nc;
   nc.rx_ring = ring;
   nc.tx_ring = ring;
+  nc.pclk_hz = static_cast<std::uint32_t>(g.pclk_hz);
   if (auto r = nic.init(bus(g.base), dma, *dma_mem, rx_pool, nc); !r) {
     platform::print("gem: init failed (%d)\n", static_cast<int>(r.error()));
     return 1;
   }
   static mdio_type mdio = nic.mdio();
-  const auto phy_addr = phy::find_c22(mdio);
+  // The PHY the tree names (on a shared MDIO bus the first one found may be another
+  // MAC's); without a phy-handle, the first one on the port.
+  const auto phy_addr =
+      g.phy >= 0 ? std::expected<std::uint8_t, phy::error>(static_cast<std::uint8_t>(g.phy))
+                 : phy::find_c22(mdio);
   if (!phy_addr) {
     platform::print("gem: no PHY on the MDIO port\n");
     return 1;
