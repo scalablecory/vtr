@@ -371,6 +371,40 @@ TEST_CASE("quic misbehaviour: STREAM in an Initial packet is PROTOCOL_VIOLATION"
   CHECK(h.server.close_reason().frame == 0x0a);
 }
 
+TEST_CASE("quic misbehaviour: Initial CRYPTO past the ClientHello, after the server reads "
+          "Handshake, is PROTOCOL_VIOLATION (RFC 9001 4.1.3)") {
+  // Review P11T-10: data past the end of a level TLS has left, with a gap, never reached
+  // TLS (which checks only what is contiguous) and was kept until the level went.
+  harness h;
+  h.record = true;
+  int n = 0;
+  h.tap = [&](dir d, std::vector<std::byte>&) { return d != dir::to_server || ++n == 1; };
+  REQUIRE(h.start());
+  REQUIRE(
+      h.run_until([&] { return h.server.state() == conn_state::handshaking; }, time::seconds(1)));
+  header hd;
+  REQUIRE(parse_header(h.log[0].second, 0, hd) == header_status::ok);
+  packet_key read, write;
+  initial_keys(h.client.original_dcid(), role::client, read, write);
+  const std::byte some[8] = {};
+  // A retransmission of what the server has (offset 0): ignored.
+  h.inject(dir::to_server, seal_packet(write, packet_type::initial, h.client.original_dcid(),
+                                       hd.scid, 7, frames([&](writer& w) {
+                                         write_crypto(w, 0, some);
+                                       }),
+                                       1200));
+  CHECK(h.server.state() == conn_state::handshaking);
+  // Past the ClientHello's end, with a gap: the flow had ended.
+  h.inject(dir::to_server, seal_packet(write, packet_type::initial, h.client.original_dcid(),
+                                       hd.scid, 8, frames([&](writer& w) {
+                                         write_crypto(w, 3000, some);
+                                       }),
+                                       1200));
+  CHECK_EQ(h.server.close_reason().code,
+           static_cast<std::uint64_t>(transport_error::protocol_violation));
+  CHECK(h.server.close_reason().frame == 0x06); // CRYPTO
+}
+
 TEST_CASE("quic misbehaviour: a TLS alert closes with CRYPTO_ERROR (0x100 + alert)") {
   harness_options o;
   o.server_tls.alert_on_message = msg_client_hello;

@@ -102,12 +102,20 @@ def stop(p):
 
 # --- aioquic's client against the vtr server -------------------------------------------------
 
-srv = subprocess.Popen([hq, 'serve', '--chain', path('leaf.der'), '--key-file', path('leaf.raw'),
-                        '--connections', '2'], stdout=subprocess.PIPE,
-                       stderr=subprocess.STDOUT, text=True)
-port = srv.stdout.readline().strip()
-got = subprocess.run([python, peer, 'client', port, path('ca.pem'), 'hq-interop', '/hello',
-                      '/50000'], capture_output=True, text=True, timeout=120)
+def vtr_server(connections, *extra):
+    p = subprocess.Popen([hq, 'serve', '--chain', path('leaf.der'), '--key-file',
+                          path('leaf.raw'), '--connections', str(connections), *extra],
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    return p, p.stdout.readline().strip()
+
+
+def aioquic_client(port, alpn, *args):
+    return subprocess.run([python, peer, 'client', port, path('ca.pem'), alpn, *args],
+                          capture_output=True, text=True, timeout=120)
+
+
+srv, port = vtr_server(5)
+got = aioquic_client(port, 'hq-interop', '/hello', '/50000')
 hello = b'hello from vtr quic: /hello\n'
 want = ['/hello %d %s' % (len(hello), hashlib.sha256(hello).hexdigest()),
         '/50000 50000 %s' % hashlib.sha256(pattern(50000)).hexdigest()]
@@ -115,13 +123,37 @@ check('aioquic GETs twice over one QUIC connection from the vtr server',
       all(w in got.stdout for w in want) and 'error' not in got.stdout,
       got.stdout + got.stderr[-2000:])
 # ALPN (RFC 9001 8.1): no protocol in common is CRYPTO_ERROR 0x178 from the vtr server.
-bad = subprocess.run([python, peer, 'client', port, path('ca.pem'), 'h3', '/hello'],
-                     capture_output=True, text=True, timeout=120)
+bad = aioquic_client(port, 'h3', '/hello')
 check('the vtr server refuses aioquic offering only h3 with no_application_protocol (0x178)',
       'close 0x178' in bad.stdout, bad.stdout + bad.stderr[-2000:])
+# Resumption (review P11T-13): aioquic keeps the vtr server's ticket and resumes with it.
+res = aioquic_client(port, 'hq-interop', '--resume', '/hello')
+check('aioquic resumes a session with the vtr server\'s ticket',
+      res.stdout.count(want[0]) == 2 and 'tls resumed 0' in res.stdout and
+      'tls resumed 1' in res.stdout and 'error' not in res.stdout,
+      res.stdout + res.stderr[-2000:])
+# HelloRetryRequest: aioquic's key shares are for X448 and X25519MLKEM768, which vtr does
+# not support; it asks for P-256, which aioquic lists third.
+hrr = aioquic_client(port, 'hq-interop', '--groups', 'x448,mlkem,p256', '/hello')
+check('the vtr server asks aioquic for another key share (HelloRetryRequest) and completes',
+      want[0] in hrr.stdout and 'hello_retry 1' in hrr.stdout and 'error' not in hrr.stdout,
+      hrr.stdout + hrr.stderr[-2000:])
 out = stop(srv)
-check('the vtr server accepted two connections and completed one handshake',
-      srv.returncode == 0 and 'served=1 requests=2 accepted=2' in out, out)
+check('the vtr server accepted five connections, completed four handshakes (one resumed, one '
+      'after a HelloRetryRequest)',
+      srv.returncode == 0 and
+      'served=4 requests=5 accepted=5 resumed=1 hello_retries=1' in out,
+      'exit %s: %s' % (srv.returncode, out))
+# Retry (RFC 9000 8.1.2): the vtr server validates aioquic's address first.
+srv, port = vtr_server(1, '--retry')
+rty = aioquic_client(port, 'hq-interop', '/hello')
+check('aioquic completes after the vtr server\'s Retry',
+      want[0] in rty.stdout and 'error' not in rty.stdout, rty.stdout + rty.stderr[-2000:])
+out = stop(srv)
+m = re.search(r'(?<![_\w])retries=(\d+)', out)  # not hello_retries
+check('the vtr server sent a Retry and served the connection',
+      srv.returncode == 0 and 'served=1 requests=1' in out and m is not None and
+      int(m.group(1)) >= 1, 'exit %s: %s' % (srv.returncode, out))
 
 # --- the vtr client against aioquic's server -------------------------------------------------
 
@@ -140,6 +172,47 @@ check('the vtr client reads 70000 bytes from the aioquic server',
       '%d bytes; ' % len(c2.stdout) + c2.stderr.decode(errors='replace'))
 out = stop(asrv)
 check('the aioquic server answered both', 'answered 2' in out, out[-2000:])
+
+
+def aioquic_server(n, *args):
+    p = subprocess.Popen([python, peer, 'server', path('leaf.pem'), path('leaf.key'), str(n),
+                          *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    return p, p.stdout.readline().strip()
+
+
+def vtr_get(port, *args):
+    return subprocess.run([hq, 'get', port, '--anchor', path('ca.der'), '--path', '/hello',
+                           *args], capture_output=True, timeout=120)
+
+
+aio_hello = b'hello from aioquic: /hello\n'
+# Resumption with aioquic's tickets (review P11T-13): their size and extensions are
+# aioquic's, early_data 0xffffffff included (RFC 9001 4.6.1).
+asrv, aport = aioquic_server(2, '--resume')
+r = vtr_get(aport, '--resume')
+err = r.stderr.decode(errors='replace')
+check('the vtr client keeps an aioquic ticket and resumes with it',
+      r.returncode == 0 and r.stdout == aio_hello * 2 and 'resumed 0' in err and
+      'resumed 1' in err, repr(r.stdout[-200:]) + err)
+out = stop(asrv)
+check('the aioquic server saw one resumed handshake', 'answered 2 resumed 1' in out, out[-2000:])
+# HelloRetryRequest: the vtr client's key share is X25519; this server takes only P-256.
+asrv, aport = aioquic_server(1, '--groups', 'p256')
+r = vtr_get(aport)
+err = r.stderr.decode(errors='replace')
+check('the vtr client answers aioquic\'s HelloRetryRequest and completes',
+      r.returncode == 0 and r.stdout == aio_hello and 'hello_retried 1' in err,
+      repr(r.stdout[-200:]) + err)
+out = stop(asrv)
+check('the aioquic server sent the HelloRetryRequest', 'hello_retries 1' in out, out[-2000:])
+# Retry: aioquic's server validates the vtr client's address first.
+asrv, aport = aioquic_server(1, '--retry')
+r = vtr_get(aport)
+check('the vtr client completes after aioquic\'s Retry',
+      r.returncode == 0 and r.stdout == aio_hello,
+      repr(r.stdout[-200:]) + r.stderr.decode(errors='replace'))
+out = stop(asrv)
+check('the aioquic server answered after its Retry', 'answered 1' in out, out[-2000:])
 
 shutil.rmtree(work, ignore_errors=True)
 if failures:

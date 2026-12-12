@@ -38,6 +38,7 @@
 #include <vtr/quic/adapter.hpp>
 #include <vtr/quic/tls_adapter.hpp>
 #include <vtr/random/getrandom.hpp>
+#include <vtr/tls/ticket.hpp>
 #include <vtr/uring/net.hpp>
 
 using namespace vtr;
@@ -85,6 +86,13 @@ const char* option(int argc, char** argv, const char* name, const char* fallback
   return fallback;
 }
 
+bool has_flag(int argc, char** argv, const char* name) {
+  for (int i = 1; i < argc; ++i)
+    if (std::strcmp(argv[i], name) == 0)
+      return true;
+  return false;
+}
+
 // The P-256 private key from a file of its 32 bytes, read unbuffered into a secret.
 std::optional<signer> load_key(const char* path) {
   std::FILE* f = std::fopen(path, "rb");
@@ -111,25 +119,41 @@ std::optional<crypto::hmac_drbg> drbg(random::getrandom_source& src) {
 
 // --- Server --------------------------------------------------------------------------------
 
-// One request stream: the request line as it arrives, then the response as it leaves.
+// One request stream: the request line as it arrives (at most max_line bytes), then the
+// response as it leaves. A `GET /N` response is generated as it is written, so a request
+// holds no more memory than its line and its greeting, whatever N (review P11T-12).
+constexpr std::size_t max_line = 4096;
+constexpr std::size_t max_pattern = std::size_t{1} << 24;
+// The application error code for a stream refused because every request slot of its
+// connection is busy (hq-interop defines none; the peer may retry).
+constexpr std::uint64_t refused_code = 0x1;
+
 struct request_state {
   stream_id id = 0;
   bool live = false, answered = false;
   std::string line;
-  std::string body;
-  std::size_t sent = 0;
+  bool pattern = false;      // the body is `size` bytes of the pattern
+  std::string greeting;      // otherwise this
+  std::size_t size = 0, sent = 0;
 };
 
 // The application on each server connection: HTTP/0.9 on the client's bidirectional
-// streams.
+// streams, up to `streams_per_connection` at once; a stream past them is refused with
+// STOP_SENDING and RESET_STREAM (refused_code), not left unread.
+constexpr std::size_t streams_per_connection = 8;
+
 struct server_app {
   struct per_connection {
     const connection* c = nullptr;
     bool established = false;
-    std::array<request_state, 8> streams{};
+    std::array<request_state, streams_per_connection> streams{};
   };
   std::array<per_connection, slot_count> conns{};
-  std::uint64_t served = 0, requests = 0;
+  std::uint64_t served = 0, requests = 0, refused = 0;
+  // Each slot's connection and TLS session, for the handshakes' counters.
+  std::span<connection* const> slot_conns;
+  std::span<const std::optional<server_tls>> slot_tls;
+  std::uint64_t resumed = 0, hello_retries = 0;
 
   per_connection& of(const connection& c) {
     for (auto& p : conns)
@@ -145,8 +169,8 @@ struct server_app {
     return conns[0];
   }
 
-  static std::string answer(std::string_view line) {
-    std::string_view path = line;
+  static void answer(request_state& s) {
+    std::string_view path = s.line;
     if (path.starts_with("GET "))
       path.remove_prefix(4);
     while (!path.empty() && (path.back() == '\n' || path.back() == '\r' || path.back() == ' '))
@@ -154,12 +178,23 @@ struct server_app {
     if (path.size() > 1 && path[0] == '/' &&
         path.find_first_not_of("0123456789", 1) == std::string_view::npos) {
       const std::size_t n = std::strtoul(std::string(path.substr(1)).c_str(), nullptr, 10);
-      std::string body(std::min<std::size_t>(n, 1u << 24), '\0');
-      for (std::size_t i = 0; i < body.size(); ++i)
-        body[i] = static_cast<char>(i * 7 + 1);
-      return body;
+      s.pattern = true;
+      s.size = std::min(n, max_pattern);
+    } else {
+      s.greeting = "hello from vtr quic: " + std::string(path) + "\n";
+      s.size = s.greeting.size();
     }
-    return "hello from vtr quic: " + std::string(path) + "\n";
+    s.line = {};
+  }
+
+  // Up to out.size() bytes of the response from s.sent on.
+  static std::span<const std::byte> next(const request_state& s, std::span<std::byte> out) {
+    const std::size_t n = std::min(out.size(), s.size - s.sent);
+    if (!s.pattern)
+      return std::as_bytes(std::span(s.greeting)).subspan(s.sent, n);
+    for (std::size_t i = 0; i < n; ++i)
+      out[i] = static_cast<std::byte>((s.sent + i) * 7 + 1);
+    return out.first(n);
   }
 
   void operator()(connection& c) {
@@ -173,15 +208,26 @@ struct server_app {
         p.c = &c;
         p.established = true;
         ++served;
-      }
-      if (e.kind == event_kind::stream_opened)
-        for (auto& s : p.streams)
-          if (!s.live) {
-            s = request_state{};
-            s.id = e.stream;
-            s.live = true;
-            break;
+        for (std::size_t i = 0; i < slot_conns.size() && i < slot_tls.size(); ++i)
+          if (slot_conns[i] == &c && slot_tls[i]) {
+            resumed += slot_tls[i]->machine().resumed() ? 1 : 0;
+            hello_retries += slot_tls[i]->machine().hello_retried() ? 1 : 0;
           }
+      }
+      if (e.kind == event_kind::stream_opened) {
+        auto* free = std::find_if(p.streams.begin(), p.streams.end(),
+                                  [](const request_state& s) { return !s.live; });
+        if (free == p.streams.end()) {
+          // Every request slot is busy: refuse the stream explicitly (review P11T-12).
+          (void)c.stop_sending(e.stream, refused_code);
+          (void)c.reset_stream(e.stream, refused_code);
+          ++refused;
+          continue;
+        }
+        *free = request_state{};
+        free->id = e.stream;
+        free->live = true;
+      }
     }
     for (auto& s : p.streams) {
       if (!s.live)
@@ -192,27 +238,30 @@ struct server_app {
         auto r = c.read(s.id, b, fin);
         if (!r)
           break;
-        s.line.append(reinterpret_cast<const char*>(b.data()), *r);
-        if (fin || s.line.size() > 4096) {
-          s.body = answer(s.line);
+        s.line.append(reinterpret_cast<const char*>(b.data()),
+                      std::min(*r, max_line + 1 - std::min(s.line.size(), max_line + 1)));
+        if (fin || s.line.size() > max_line) {
+          answer(s);
           s.answered = true;
           ++requests;
         }
         if (*r == 0)
           break;
       }
-      while (s.answered && s.sent < s.body.size()) {
-        const auto rest = std::span(reinterpret_cast<const std::byte*>(s.body.data()) + s.sent,
-                                    s.body.size() - s.sent);
-        auto r = c.write(s.id, rest.first(std::min<std::size_t>(rest.size(), 16384)),
-                         rest.size() <= 16384 ? io::write_option::flush_and_shutdown_write
-                                              : io::write_option::none);
-        if (!r || *r == 0)
+      std::array<std::byte, 16384> chunk{};
+      while (s.answered && s.live) {
+        const auto piece = next(s, chunk);
+        const bool last = s.sent + piece.size() == s.size;
+        auto r = c.write(s.id, piece,
+                         last ? io::write_option::flush_and_shutdown_write : io::write_option::none);
+        if (!r)
           break;
         s.sent += *r;
+        if (s.sent == s.size && last && *r == piece.size())
+          s.live = false; // all of it taken, with the FIN (an empty body too)
+        else if (*r == 0)
+          break;
       }
-      if (s.answered && s.sent == s.body.size())
-        s.live = false;
     }
   }
 };
@@ -255,12 +304,18 @@ task<void> serve_until(driver_t& d, endpoint& ep, server_app& app, exec::executo
 
 struct client_app {
   std::string request;
-  bool opened = false, sent = false, fin = false;
+  bool opened = false, sent = false, fin = false, closed = false;
   stream_id id = 0;
   std::string body;
+  // When set, the connection stays open after the answer until the server's ticket came.
+  const client_tls* wait_ticket = nullptr;
   void operator()(connection& c) {
     event e;
     while (c.poll_event(e)) {
+    }
+    if (fin && !closed && (wait_ticket == nullptr || wait_ticket->ticket() != nullptr)) {
+      closed = true;
+      c.close(0);
     }
     if (!c.handshake_confirmed() || fin)
       return;
@@ -285,7 +340,10 @@ struct client_app {
       body.append(reinterpret_cast<const char*>(b.data()), *r);
       if (f) {
         fin = true;
-        c.close(0);
+        if (wait_ticket == nullptr || wait_ticket->ticket() != nullptr) {
+          closed = true;
+          c.close(0);
+        }
         break;
       }
     }
@@ -293,9 +351,13 @@ struct client_app {
 };
 
 struct client_run {
-  bool connected = false, ok = false;
+  bool connected = false, ok = false, resumed = false, hello_retried = false;
   std::uint64_t close_code = 0;
   std::string alpn;
+  // With keep_ticket: the server's last ticket (its session and bytes), for resumption.
+  bool keep_ticket = false;
+  std::optional<tls::session> ticket;
+  bytes ticket_bytes;
 };
 
 task<void> fetch(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint to,
@@ -309,6 +371,8 @@ task<void> fetch(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint to,
   client_tls tls(tcfg);
   client_app app;
   app.request = "GET " + path + "\r\n";
+  if (out->keep_ticket)
+    app.wait_ticket = &tls;
   driver_stats st;
   driver_t d(*sock, ex, pool, st);
   if (!c.connect(qcfg, tls, to_path(to), ex.now())) {
@@ -319,7 +383,14 @@ task<void> fetch(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint to,
   co_await d.run(c, app, stop.token());
   out->connected = tls.complete();
   out->alpn = std::string(tls.machine().alpn());
+  out->resumed = tls.machine().resumed();
+  out->hello_retried = tls.machine().hello_retried();
   out->close_code = c.close_reason().code;
+  if (out->keep_ticket && tls.ticket() != nullptr) {
+    out->ticket_bytes.assign(tls.ticket()->ticket.begin(), tls.ticket()->ticket.end());
+    out->ticket.emplace(tls.ticket()->clone());
+    out->ticket->ticket = out->ticket_bytes;
+  }
   // Done: the whole answer, then our own CONNECTION_CLOSE with NO_ERROR (application 0).
   out->ok = app.fin && c.close_reason().local && c.close_reason().code == 0;
   *body = std::move(app.body);
@@ -332,7 +403,11 @@ struct quic_secrets {
   std::array<std::byte, 32> key{};
   bool init() { return entropy.fill(key); }
   quic::config config() {
-    return quic::config{.entropy = random::entropy_ref(entropy), .static_key = key};
+    quic::config c{.entropy = random::entropy_ref(entropy), .static_key = key};
+    // A peer opens no more request streams at once than the server has slots for, so the
+    // refusal in server_app is a guard, not the normal path.
+    c.max_streams_bidi = streams_per_connection;
+    return c;
   }
 };
 
@@ -407,9 +482,17 @@ int run_serve(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
   server_tls::config scfg{
       .random = *sdrbg, .clock = tls::clock_ref(clock), .certificates = chain, .key = *key};
   scfg.alpn = alpn_list;
+  // Session tickets, so a client can resume (RFC 8446 4.6.1; RFC 9001 4.5).
+  tls::ticket_keys<> tickets;
+  if (!tickets.rotate(*sdrbg))
+    return 2;
+  scfg.tickets = tls::ticket_ref(tickets);
   const quic::config qcfg = qs.config();
   auto slots = std::make_unique<server_slots>(scfg);
-  endpoint ep(endpoint_config{.connection = qcfg, .tls = {slots.get(), &server_slots::make}},
+  // --retry: every client address is validated with a Retry first (RFC 9000 8.1.2).
+  endpoint ep(endpoint_config{.connection = qcfg,
+                              .tls = {slots.get(), &server_slots::make},
+                              .require_retry = has_flag(argc, argv, "--retry")},
               slots->ptrs);
   auto sock = uring::udp_socket::bind(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
   if (!sock)
@@ -417,16 +500,23 @@ int run_serve(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
   std::printf("%u\n", static_cast<unsigned>(sock->local_endpoint().port()));
   std::fflush(stdout);
   server_app app;
+  app.slot_conns = slots->ptrs;
+  app.slot_tls = slots->tls;
   driver_stats sst;
   driver_t sd(*sock, ex, pool, sst);
   io::cancel_source stop;
   const auto n = static_cast<std::uint64_t>(std::atoi(option(argc, argv, "--connections", "1")));
   exec::run(ex, serve_until(sd, ep, app, ex, stop, n), ring);
   exec::drain(ex, ring);
-  std::printf("served=%llu requests=%llu accepted=%llu\n",
+  std::printf("served=%llu requests=%llu accepted=%llu resumed=%llu hello_retries=%llu "
+              "retries=%llu refused_streams=%llu\n",
               static_cast<unsigned long long>(app.served),
               static_cast<unsigned long long>(app.requests),
-              static_cast<unsigned long long>(ep.statistics().accepted));
+              static_cast<unsigned long long>(ep.statistics().accepted),
+              static_cast<unsigned long long>(app.resumed),
+              static_cast<unsigned long long>(app.hello_retries),
+              static_cast<unsigned long long>(ep.statistics().retries),
+              static_cast<unsigned long long>(app.refused));
   return ep.statistics().accepted >= n ? 0 : 1;
 }
 
@@ -452,17 +542,37 @@ int run_get(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
                           .server_name = option(argc, argv, "--host", "server.test")};
   ccfg.alpn = alpn_list;
   const auto port = static_cast<std::uint16_t>(std::atoi(argv[2]));
+  const io::ipv4_endpoint to{io::ipv4_address::from_octets(127, 0, 0, 1), port};
+  const char* path = option(argc, argv, "--path", "/");
+  // --resume: a first connection keeps the server's ticket, a second resumes with it
+  // (both answers are written, one after the other).
+  const bool resume = has_flag(argc, argv, "--resume");
   std::string body;
-  client_run r;
-  exec::run(ex,
-            fetch(ring, ex, {io::ipv4_address::from_octets(127, 0, 0, 1), port}, ccfg, qs.config(),
-                  option(argc, argv, "--path", "/"), &body, &r),
-            ring);
+  client_run first;
+  first.keep_ticket = resume;
+  exec::run(ex, fetch(ring, ex, to, ccfg, qs.config(), path, &body, &first), ring);
   exec::drain(ex, ring);
-  std::fprintf(stderr, "connected %d alpn %s close 0x%llx\n", r.connected, r.alpn.c_str(),
-               static_cast<unsigned long long>(r.close_code));
+  std::fprintf(stderr, "connected %d alpn %s resumed %d hello_retried %d close 0x%llx\n",
+               first.connected, first.alpn.c_str(), first.resumed, first.hello_retried,
+               static_cast<unsigned long long>(first.close_code));
   std::fwrite(body.data(), 1, body.size(), stdout);
-  return r.ok ? 0 : 1;
+  if (!resume || !first.ok)
+    return first.ok ? 0 : 1;
+  if (!first.ticket) {
+    std::fprintf(stderr, "no ticket\n");
+    return 1;
+  }
+  client_tls::config again = ccfg;
+  again.resume = &*first.ticket;
+  std::string body2;
+  client_run second;
+  exec::run(ex, fetch(ring, ex, to, again, qs.config(), path, &body2, &second), ring);
+  exec::drain(ex, ring);
+  std::fprintf(stderr, "connected %d alpn %s resumed %d hello_retried %d close 0x%llx\n",
+               second.connected, second.alpn.c_str(), second.resumed, second.hello_retried,
+               static_cast<unsigned long long>(second.close_code));
+  std::fwrite(body2.data(), 1, body2.size(), stdout);
+  return second.ok ? 0 : 1;
 }
 
 } // namespace

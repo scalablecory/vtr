@@ -33,9 +33,17 @@ that serves HTTP/1.1 or HTTP/2 links none of it (the footprint gates below).
   in QUIC mode (`tls::with_quic`): CRYPTO data per level, secrets per level to packet
   protection, quic_transport_parameters (0x39), ALPN required, no middlebox
   compatibility mode, no TLS KeyUpdate, no 0-RTT. Each owns its reassembly storage, a
-  scratch buffer for the largest message it writes and the peer's transport parameters; a
-  client keeps the last ticket (`ticket()`, to resume with). A server endpoint's
-  tls_factory makes one per slot (`reset()` or re-construct for a slot used again).
+  scratch buffer for the largest message it writes and the peer's transport parameters,
+  each a template parameter with a documented default (the header's comment; review
+  P11T-5, P11T-7): `tls_client_session<P, A, Reassembly = 16384, Ticket = 1024, Scratch
+  = Ticket + 1024, Params = 1024>`, `tls_server_session<P, Signer, Reassembly = 4096,
+  Scratch = 8192, Params = 1024>`. Peer transport parameters over `Params` bytes fail the
+  handshake with CRYPTO_ERROR internal_error. A client keeps the last ticket of up to
+  `Ticket` bytes (`ticket()`, to resume with); a resumed session whose ClientHello does
+  not fit `Scratch` is not offered and the handshake is a full one (P11T-2). The server's
+  whole Handshake flight must fit the connection's `CryptoBuffer` (8192 by default) as
+  well as one message `Scratch`. A server endpoint's tls_factory makes one per slot
+  (`reset()` or re-construct for a slot used again).
 - `vtr/quic/connection.hpp` (`src/connection.cpp` receives, `src/send.cpp` sends and
   recovers): `connection` over `connection_storage<Streams, StreamBuffer, CryptoBuffer,
   SentPackets>`. `receive(datagram, from, local, now)`, `send(out, now)` (one datagram

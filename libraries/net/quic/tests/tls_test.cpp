@@ -25,10 +25,11 @@ p256_signer p256_key() {
 }
 
 // The TLS side of a harness: the configs, a client session and the server's.
-template <class P = tls::default_provider>
+template <class P = tls::default_provider, class Client = tls_client_session<P>,
+          class Server = tls_server_session<P, p256_signer>>
 struct tls_pair {
-  using client_t = tls_client_session<P>;
-  using server_t = tls_server_session<P, p256_signer>;
+  using client_t = Client;
+  using server_t = Server;
   tt::fixed_clock clock;
   tt::seeded_drbg crng{11}, srng{12};
   tt::anchors trust{"root_p256"};
@@ -197,6 +198,101 @@ TEST_CASE("quic tls: a ticket from one connection resumes the next") {
   CHECK(t.c->machine().resumed());
   CHECK(t.s->machine().resumed());
   CHECK(exchange(h, 1'000, 1'000, time::seconds(30)));
+}
+
+TEST_CASE("quic tls: a kept ticket of any size starts the next connection (resumed or full)") {
+  // Review P11T-2: the ClientHello was written into a fixed 1024-byte scratch, so a kept
+  // ticket of about 750 bytes or more (the server's choice) failed every later connection
+  // at start. Now the scratch has room for a ticket of `Ticket` bytes, and a ClientHello
+  // that still does not fit goes without the session (a full handshake).
+  tls_pair<> t;
+  tls::session sess;
+  {
+    harness h;
+    t.attach(h);
+    REQUIRE(h.handshake());
+    REQUIRE(h.run_until([&] { return t.c->ticket() != nullptr; }, time::seconds(5)));
+    sess = t.c->ticket()->clone();
+  }
+  for (const std::size_t n : {400u, 800u, 1024u, 3000u, 20000u}) {
+    const std::vector<std::byte> big(n, std::byte{0x42}); // a ticket another server might issue
+    sess.ticket = big;
+    harness h;
+    t.ccfg.resume = &sess;
+    t.attach(h);
+    // This server does not know the ticket: a full handshake either way.
+    REQUIRE(h.handshake());
+    CHECK(!t.c->machine().resumed());
+    CHECK_EQ(t.c->machine().resumption_dropped(), n > 1024u); // offered while it fits
+  }
+}
+
+TEST_CASE("quic tls: a ticket larger than the client session's Ticket is not kept") {
+  // Review P11T-18: the bound before the copy into the session's ticket storage.
+  using small = tls_client_session<tls::default_provider,
+                                   tls::x509_authenticator<tls::default_provider::schemes>,
+                                   16384, 32>;
+  tls_pair<tls::default_provider, small> t;
+  harness h;
+  t.attach(h);
+  REQUIRE(h.handshake());
+  // The TLS machine has the ticket (its lifetime is set); the session did not keep it.
+  REQUIRE(h.run_until([&] { return t.c->machine().ticket().lifetime != 0; }, time::seconds(5)));
+  CHECK(t.c->ticket() == nullptr);
+  CHECK(exchange(h, 1'000, 1'000, time::seconds(30)));
+}
+
+TEST_CASE("quic tls: transport parameters larger than the session's Params fail the handshake") {
+  // Review P11T-5, P11T-17: the bound before the copy of the peer's parameters is a
+  // template parameter, and more than it is CRYPTO_ERROR internal_error on that side.
+  using P = tls::default_provider;
+  constexpr std::uint64_t internal = 0x100u + alert_internal_error;
+  { // the client's limit
+    using small_client = tls_client_session<P, tls::x509_authenticator<P::schemes>, 16384, 1024,
+                                            2048, 16>;
+    tls_pair<P, small_client> t;
+    harness h;
+    t.attach(h);
+    REQUIRE(h.start());
+    h.run_until([&] { return h.client.state() == conn_state::closed; }, time::seconds(10));
+    CHECK(!h.client.handshake_confirmed());
+    CHECK_EQ(close_code(h.client), internal);
+    CHECK(h.client.close_reason().local);
+    CHECK(t.c->peer_transport_parameters().empty());
+  }
+  { // the server's
+    using small_server = tls_server_session<P, p256_signer, 4096, 8192, 16>;
+    tls_pair<P, tls_client_session<P>, small_server> t;
+    harness h;
+    t.attach(h);
+    REQUIRE(h.start());
+    h.run_until([&] { return h.client.state() == conn_state::closed; }, time::seconds(10));
+    CHECK(!h.client.handshake_confirmed());
+    CHECK_EQ(close_code(h.server), internal);
+    CHECK(h.server.close_reason().local);
+  }
+}
+
+TEST_CASE("quic tls: a server flight larger than the connection's CRYPTO buffer fails with "
+          "internal_error") {
+  // Review P11T-7: the server's whole Handshake flight goes into the level's CRYPTO send
+  // buffer (CryptoBuffer, 4096 in this harness's storage) in one call; the session's
+  // Scratch (8192) only bounds one message. A chain past the buffer is the documented
+  // limit, not a promise the session's Scratch makes.
+  constexpr std::uint64_t internal = 0x100u + alert_internal_error;
+  tls_pair<> t;
+  const auto leaf = tt::cert("leaf_p256");
+  t.chain.clear();
+  for (std::size_t total = 0; total <= 4096; total += leaf.size())
+    t.chain.push_back(leaf);
+  REQUIRE(t.chain.size() * leaf.size() < 8192); // the message fits Scratch, not the buffer
+  harness h;
+  t.attach(h);
+  REQUIRE(h.start());
+  h.run_until([&] { return h.client.state() == conn_state::closed; }, time::seconds(10));
+  CHECK(!h.client.handshake_confirmed());
+  CHECK_EQ(close_code(h.server), internal);
+  CHECK(h.server.close_reason().local);
 }
 
 TEST_CASE("quic tls: no protocol in common closes with CRYPTO_ERROR 0x178 (RFC 9001 8.1)") {

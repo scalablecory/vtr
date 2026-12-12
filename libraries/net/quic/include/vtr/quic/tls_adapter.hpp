@@ -10,11 +10,25 @@
 //   tls_server_session<P, Signer, ...>         a server: tls::server over with_quic<P>
 //
 // P is an ordinary TLS provider (provider.hpp); its suites must be among QUIC's (all three
-// TLS 1.3 suites are). The session owns its handshake storage: `Reassembly` bytes for a
-// message split across CRYPTO frames (the server's Certificate on a client, a ClientHello
-// on a server), `Scratch` for the largest message it writes (a server's Certificate),
-// `Params` for the peer's transport parameters. Headers only: a composition that names
-// neither links none of it, and one side links none of the other.
+// TLS 1.3 suites are). The session owns its handshake storage, each a template parameter
+// with a default:
+//   Reassembly  the largest message received, split across CRYPTO frames (the server's
+//               Certificate on a client, 16384; a ClientHello on a server, 4096)
+//   Scratch     the largest message written. Client: its ClientHello, Ticket + 1024 (room
+//               for a kept ticket of Ticket bytes, our transport parameters, ALPN, SNI and
+//               a key share); a resumed session whose ClientHello does not fit is not
+//               offered, and the handshake is a full one (review P11T-2), so a server
+//               cannot stop the client from reconnecting with a large ticket. Server: its
+//               Certificate, 8192
+//   Params      the peer's transport parameters (1024); more is CRYPTO_ERROR
+//               internal_error
+//   Ticket      client: the largest NewSessionTicket kept for resumption (1024; vtr's
+//               server issues at most 512); a larger one is not kept (ticket() stays null)
+// The server's whole Handshake flight (EncryptedExtensions, Certificate, CertificateVerify,
+// Finished) is written in one call into the connection's CRYPTO send buffer of that level:
+// it must also fit the connection's CryptoBuffer (8192 by default, as Scratch), or the
+// handshake fails with internal_error (review P11T-7). Headers only: a composition that
+// names neither links none of it, and one side links none of the other.
 //
 // A server endpoint makes one session per connection slot through its tls_factory; a slot
 // reused needs a fresh session (`reset()`).
@@ -119,11 +133,11 @@ private:
 } // namespace detail
 
 template <tls::tls_provider P, tls::authenticator A = tls::x509_authenticator<typename P::schemes>,
-          std::size_t Reassembly = 16384, std::size_t Ticket = 1024>
+          std::size_t Reassembly = 16384, std::size_t Ticket = 1024,
+          std::size_t Scratch = Ticket + 1024, std::size_t Params = 1024>
 class tls_client_session final
-    : public detail::tls_bridge<tls::client<detail::quic_provider<P>, A>, Reassembly, 1024, 1024> {
-  using base = detail::tls_bridge<tls::client<detail::quic_provider<P>, A>, Reassembly, 1024, 1024>;
-
+    : public detail::tls_bridge<tls::client<detail::quic_provider<P>, A>, Reassembly, Scratch,
+                                Params> {
 public:
   using provider = detail::quic_provider<P>;
   using config = tls::client_config<provider, A>;
@@ -162,10 +176,10 @@ private:
 };
 
 template <tls::tls_provider P, tls::tls_signer Signer, std::size_t Reassembly = 4096,
-          std::size_t Scratch = 16384>
+          std::size_t Scratch = 8192, std::size_t Params = 1024>
 class tls_server_session final
     : public detail::tls_bridge<tls::server<detail::quic_provider<P>, Signer>, Reassembly, Scratch,
-                                1024> {
+                                Params> {
 public:
   using provider = detail::quic_provider<P>;
   using config = tls::server_config<provider, Signer>;
