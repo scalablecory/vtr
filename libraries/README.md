@@ -44,6 +44,33 @@ libraries/<area>/<name>/
 Each library must build, test and benchmark on its own. Tests that span libraries go in the
 top-level `tests/`.
 
+## Names that differ
+
+A component's target is `vtr::<name>`, its include path `<vtr/<name>/...>` and its
+namespace `vtr::<name>`, with `-` as `_`, except for these (decisions 0035 and 0062: kept,
+because renaming would change published targets and every include). For any other
+component, `tools/check.py list NAME` prints all three. Add a row when a new mismatch is
+unavoidable.
+
+| Directory | Target | Include path | Namespace |
+|---|---|---|---|
+| `libraries/io/async-io` | `vtr::async-io` | `<vtr/io/...>` | `vtr::io` |
+| `libraries/io/executor` | `vtr::executor` | `<vtr/exec/...>` | `vtr::exec` |
+| `libraries/io/simulation` | `vtr::simulation` | `<vtr/sim/...>` | `vtr::sim` |
+| `libraries/net/netstack` | `vtr::netstack` | `<vtr/net/...>` | `vtr::net` |
+| `libraries/core/allocators` | `vtr::allocators` | `<vtr/allocators/...>` | `vtr::alloc` |
+| `libraries/core/buffer` | `vtr::buffer` | `<vtr/buffer/...>` | `vtr` |
+| `libraries/core/core` | `vtr::core` | `<vtr/core/...>` | `vtr` |
+| `libraries/core/coro` | `vtr::coro` | `<vtr/coro/...>` | `vtr` |
+| `libraries/core/pools` | `vtr::pools` | `<vtr/pools/...>` | `vtr` |
+| `libraries/core/core-cache` | `vtr::core-cache` | `<vtr/core-cache/...>` | `vtr::core_cache` |
+| `libraries/core/time` | `vtr::time` | `<vtr/time/...>` | `vtr::time` (clocks and durations; not the `time/` area) |
+| `hal/linux/allocators-hosted` | `vtr::allocators-hosted` | `<vtr/allocators_hosted/...>` | `vtr::alloc` |
+| `hal/linux/random-linux` | `vtr::random-linux` | `<vtr/random/...>` | `vtr::random` |
+| `hal/linux/topology-linux` | `vtr::topology-linux` | `<vtr/topology/...>` | `vtr::topology::linux_sysfs` |
+| `hal/cortex_m` | `vtr::cortex_m` | `<vtr/cortex_m/...>` | `vtr::cortex_m` (the project is `vtr-cortex-m`) |
+| `hal/x86_64` | `vtr::x86_64` | `<vtr/x86_64/...>` | `vtr::x86_64` (the project is `vtr-x86-64`) |
+
 ## Planned libraries
 
 Names describe responsibilities and are not final; some will be merged or split. Directories

@@ -223,10 +223,13 @@ Placed by Claude under the delegation, 2026-12-11.
   The status rows are one sentence, their detail in `plan/history.md` ("Status-row
   details"). `plan/reviews/README.md` indexes the reports with open counts and how they
   were counted.
-- [ ] The four directories whose include path differs (`async-io` to `vtr/io/`,
+- [x] The four directories whose include path differs (`async-io` to `vtr/io/`,
       `executor` to `vtr/exec/`, `simulation` to `vtr/sim/`, `netstack` to `vtr/net/`),
       and the namespaces that differ (finding 6). Write a decision record: rename, or keep
       the names and list the mapping in `libraries/README.md`. Renaming touches published
-      target names and every include, so keeping them is the likely outcome.
+      target names and every include, so keeping them is the likely outcome. Done
+      2026-12-11: decision 0062 (proposed, decided by Claude under the delegation) keeps
+      them; `libraries/README.md`'s "Names that differ" maps directory, target, include
+      path and namespace for the sixteen components that differ.
 
 Decisions to close: storage model; deployment and operations.
