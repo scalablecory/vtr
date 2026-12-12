@@ -289,3 +289,12 @@ whether third-party co-processor firmware and test peers are acceptable for them
   listed under "Considered and not chosen". Corrected in the rewrite: the second
   probe's input was 89 bytes, not 99 as section L and my report had said, and the
   first probe's 43.
+- 2026-12-11: asked what angles the review missed, I listed holes in the I/O design
+  (encoders, file to socket, non-stream contracts, multicore, memory pressure, the
+  constrained profile) and perspectives not taken (source reading, a user's first
+  hour, interoperability, security, peers, breaking-change policy). The owner: "as
+  part of the plan there should be a review of tests used by other projects. we can
+  fill in tests to match the totality of all of them. we can also bring in known
+  good test/torture suites. we should have things tested against real peers like
+  curl." Added `09-testing.md` (GAP-35 to GAP-37). `PLAN.md` is not changed here:
+  the items go into the plan when this branch closes, where the owner says.

@@ -108,6 +108,12 @@ Scope:
 - Windows is built with clang and tested in a Windows VM the owner will run; Wine
   is used for development when Windows is not available.
 
+Testing ([09-testing.md](09-testing.md)):
+
+- the plan should include a review of the tests other projects use, with ours
+  filled in to match all of them; known test and torture suites brought in; and
+  testing against real peers such as curl.
+
 The stream contract ([06-streams.md](06-streams.md)):
 
 - a write lends the caller's bytes; its completion means they are reusable; many
@@ -166,6 +172,15 @@ Protocols and scope:
     (OpenThread's simulation, or a virtual Bluetooth controller for GAP-22), is
     third-party firmware or a third-party test peer acceptable, as dnsmasq and Linux
     are for the IP stack?
+
+Testing:
+
+14. GAP-35 to GAP-37 are wanted in the plan (the owner's direction). Where: as a
+    rule in `plan/rules.md` plus items in each open phase, or as one phase of their
+    own? And are the three proposed rules in [09-testing.md](09-testing.md) right,
+    in particular that a library is not "implemented" without them?
+15. Third-party suites and peers each need a decision record. Is a headless browser
+    acceptable as a test tool?
 
 ## Records to write or change
 

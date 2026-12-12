@@ -7,7 +7,7 @@ that are a natural fit but not in the plan yet?"
 
 It grew, through the owner's follow-up questions, into two things:
 
-1. **Findings** (`GAP-1` to `GAP-34`): what is missing from the plan, with evidence,
+1. **Findings** (`GAP-1` to `GAP-37`): what is missing from the plan, with evidence,
    size and a suggested home.
 2. **An I/O design**: a stream contract, the buffer layer under it and a way to
    write parsers above it, worked out in discussion with the owner.
@@ -38,6 +38,7 @@ log of the discussion with the owner's words.
 | [06-streams.md](06-streams.md) | The stream contract: buffers given on receive, bytes lent on send, the stream owning the operations | design; decision 0053, proposed |
 | [07-parsing.md](07-parsing.md) | Parsing kernels written once, seams, wrapper strategies, the CRLF CRLF example, prior art | design; two correctness probes |
 | [08-next-steps.md](08-next-steps.md) | The prototype, recommended order, the owner's decisions so far, open questions, records to write | |
+| [09-testing.md](09-testing.md) | Testing against other projects' tests, known conformance and torture suites, and real peers (added last, at the owner's direction) | suite facts from memory; to verify |
 
 Files 01 to 04 are the review as first written, kept as it was. Files 05 to 07 were
 rewritten at the end to state where the discussion ended, not how it got there.
@@ -86,7 +87,13 @@ only registered memory, which forces the question of who supplies buffers.
   kernel with a slow seam-aware iterator for the few undecided bytes, by copying, or
   by keeping the data sequential in the first place.
 
-It replaces the stream contract three milestones were declared on, so it is to be
+**External evidence is uneven** ([09](09-testing.md)). h2spec, Wycheproof,
+x509-limbo, curl, OpenSSL and nghttp2 are used; nothing comparable exists for TCP,
+IPv6, the TLS protocol, WebSockets or QUIC. The owner wants other projects' tests
+surveyed and matched, known torture suites brought in, and every protocol tested
+against real peers.
+
+The I/O design replaces the stream contract three milestones were declared on, so it is to be
 judged on a prototype's numbers before anything is accepted
 ([08](08-next-steps.md)).
 
@@ -128,6 +135,9 @@ judged on a prototype's numbers before anything is accepted
 | GAP-32 | Windows I/O completion ports | [04](04-io-backends.md) |
 | GAP-33 | Windows Registered I/O | [04](04-io-backends.md) |
 | GAP-34 | Windows I/O rings | [04](04-io-backends.md) |
+| GAP-35 | A survey of other projects' tests, per library | [09](09-testing.md) |
+| GAP-36 | Known conformance and torture suites | [09](09-testing.md) |
+| GAP-37 | Real peers for every protocol and role | [09](09-testing.md) |
 
 Decision records written on this branch, both proposed: 0052 (buffer sources in the
 I/O contracts) and 0053 (the stream contract).
