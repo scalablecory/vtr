@@ -185,8 +185,57 @@ Testing:
 15. Third-party suites and peers each need a decision record. Is a headless browser
     acceptable as a test tool?
 
+## What this review did not cover
+
+Named at the end of the discussion and not pursued. The first three could change
+the I/O design and are best looked at before or during the prototype.
+
+Holes in the I/O design:
+
+- **Multicore.** The design assumes a buffer is released on its source's core and a
+  stream lives on one core. It was not checked against phase 7: per-core rings,
+  moving a connection between cores, a send ring shared by writers.
+- **Writing structured output.** Parsing was designed in depth; its mirror was not:
+  encoders that serialize headers, frames and records straight into the send ring,
+  written once across HTTP/1.1, HTTP/2 and QUIC.
+- **Memory under pressure.** With streams choosing buffers and messages holding
+  them there is no global budget: what happens when a pool is empty, who is
+  starved, how a slow reader is kept from pinning memory.
+- **File to socket.** Socket-to-file was covered; serving a file was not.
+- **Everything that is not a stream.** Accept, connect, listeners, datagrams and
+  timers keep the old contract; decision 0053 says they follow, and nothing says
+  what they look like.
+- **The constrained profile.** Pay-for-use was asserted and not sized: per-stream
+  state on a Cortex-M, the second kernel instantiation's code size, 32-bit limits.
+
+Perspectives not taken:
+
+- **Source-level reading beyond `uring`.** Files 01 and 02 compare documents.
+- **A user's first hour**: building a small application on the libraries and noting
+  what is awkward or absent.
+- **Security**: a threat model per library, side channels in the crypto, what lent
+  buffers and slop over-reads do to the attack surface.
+- **Comparison with peers** (Seastar, Zephyr's networking, lwIP, smoltcp, embassy):
+  what their users expect that is absent here.
+- **Breaking-change policy** for the four preview libraries the stream contract
+  would break, beyond "adapters".
+
+Interoperability and external test evidence were on this list and became
+[09-testing.md](09-testing.md).
+
 ## Records to write or change
 
+- **A number collision to fix at merge.** This branch started at f15353ac and
+  numbered its records 0052 and 0053. Main has since gained its own
+  `0052-http1-pipelining-and-gather-writes.md` (and records up to 0060; 0053 and
+  0054 were unused on main when checked on 2026-12-11). Throughout this review
+  "decision 0052" means this branch's `0052-io-buffer-sources.md`. Before the branch
+  is merged both records need the next free numbers, and every mention here and in
+  `plan/adhoc/gap-review.md` follows.
+- **Main's 0052 should be read against file 06.** It concerns HTTP/1.1 pipelining
+  and gather writes, and this review proposes a stream contract with no separate
+  gather call. It was written after this branch started and was not read for this
+  review.
 - **Decision 0052** (proposed): its stream read and write bullets are superseded by
   0053 if that is accepted; `buffer_source`, binding, slicing and the block-device
   rule stay.

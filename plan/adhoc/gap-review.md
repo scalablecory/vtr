@@ -53,6 +53,9 @@ GAP-23).
       rules are from memory (section I lists what to verify).
 - [ ] The prototype that decides decision 0053 (its own branch, if the owner wants
       the direction).
+- [ ] Before merging: renumber this branch's decisions 0052 and 0053. Main gained
+      its own 0052 (`http1-pipelining-and-gather-writes`) after the branch point;
+      found 2026-12-11. Update every mention in the review and this file.
 - [ ] The owner's acceptance of decision 0052 as written.
 - [ ] untested: section F's protocol facts, licences and trademarks (from memory; each
       finding lists what to verify before it becomes a plan item).

@@ -17,6 +17,17 @@ the owner's, and the agent orchestrating development is the one that adds findin
 to the plan. Each finding suggests a home to make that easier. The branch's plan document, `plan/adhoc/gap-review.md`, has the dated
 log of the discussion with the owner's words.
 
+Two cautions for a reader who will act on it:
+
+- **Names in files 05 to 07 are proposed, not existing.** `io::stream`,
+  `io::reader`, `io::send_ring`, `io::acquire_region`, `read_into`, `drained`,
+  `lease::split_front`, everything under `parse::` and the rest do not exist in the
+  tree. What exists today is `io::byte_stream` and its neighbours in
+  `libraries/io/async-io/include/vtr/io/concepts.hpp`.
+- **Statements about how each stream would implement the contract are intentions.**
+  The tables in file 06 say what each implementer is expected to do; none was
+  checked against that implementer's code beyond what file 03 read of `uring`.
+
 ## Where to start
 
 | If you want | Read |
