@@ -12,9 +12,14 @@ Datasheets (downloaded 2026-12-12, read with `pdftotext -layout`):
 | Si5340 | Skyworks Si5341/40 Rev D Family Reference Manual, Rev. 1.3 (7 Dec 2021) | 4.1 to 4.3 (inputs), 5.3.4 to 5.3.7 (LVCMOS), 8.1 (I2C), 12.2 to 12.4 (supplies, vias) |
 | LMK1C1102 | TI SNAS791D (Feb 2022) | Figure 6-1, Table 6-1, 6.x |
 | SN74LVC1G125 | TI SCES223U | Pin Functions, 5.5 |
-| SN74AHCT1G125 | TI SCLS378P (Mar 2024) | Table 4-1, 5.x |
+| SN74LVC1T45 | TI SCES515N (Jun 2024) | Table 4-1 Pin Functions (DBV), 5.1 Absolute Maximum Ratings, 5.3 Recommended Operating Conditions, 5.5 Electrical Characteristics |
 | SN74LVC1G74 | TI SCES794G | Pin Functions |
-| Molex 73251-1150 | Molex sales drawing 732511150_sd (via KiCad's footprint) | |
+| TPD1E10B06 | TI SLLSEB1G (Aug 2024) | Table 4-1 Pin Functions, 5.6 Electrical Characteristics, DYA0002A drawing |
+| Amphenol 132289 | Amphenol RF drawing for 132289 (the link in KiCad's footprint) | |
+
+Considered and not used: SN74AHCT1G125 (SCLS378P; recommended IOH only 8 mA, see the
+PPS section) and SN74LV1T125 (SCLS745D, Mar 2024: TTL-level inputs at 5 V, but its
+recommended output current at 5 V is also 8 mA).
 
 Both Skyworks documents downloaded directly from skyworksinc.com.
 
@@ -89,7 +94,8 @@ Both Skyworks documents downloaded directly from skyworksinc.com.
 
   | Element | Ideal | Chosen (E-series) | Part |
   |---|---|---|---|
-  | C1, C7 | 101.2 pF | 100 pF C0G 0402 | FH 0402CG101J500NT, C1546 |
+  | C1 | 101.2 pF | 100 pF C0G 0402 | FH 0402CG101J500NT, C1546 |
+  | C7 | 101.2 pF | 91 pF C0G 0402 + the ESD diode's 12 pF | FH 0402CG910J500NT, C44548 |
   | L2, L6 | 709 nH | 680 nH 0805 wirewound | FH FHW0805UFR68JST, C393987 |
   | C3, C5 | 409.7 pF | 390 pF C0G 0402 | Murata GRM1555C1H391JA01D, C76967 |
   | L4 | 1137 nH | 1.2 uH 0603 wirewound | FH FHW0603UF1R2JST, C393979 |
@@ -110,26 +116,61 @@ Both Skyworks documents downloaded directly from skyworksinc.com.
   Harmonics at the SMA: 3rd -54 dBc, 5th -89 dBc, 7th -113 dBc.
 - Inductor Q at 10 MHz is not in the FH listings (assumed >= 20; the 0603 1.2 uH has
   1.7 ohm DCR, about 0.1 dB). **(bench)**
+- **C7 and the ESD diode:** the TPD1E10B06 at the SMA adds CIO = 12 pF typ (5.6, at
+  2.5 V and 1 MHz), in parallel with C7. C7 is 91 pF so the sum (103 pF) stays at the
+  ideal 101 pF. With Q = 30 inductors:
 
-Method (a short Python script, not kept): cascade the ABCD matrices of the shunt
+  | C7 at the SMA | f-3dB | S21 at 10 MHz | return loss at the SMA, 10 MHz | 3rd | 5th |
+  |---|---|---|---|---|---|
+  | 100 pF, no diode (before) | 13.43 MHz | -0.71 dB | 15.5 dB | -53.9 dBc | -89.3 dBc |
+  | 100 pF + 12 pF | 13.46 | -0.73 | 14.7 | -54.3 | -90.1 |
+  | **91 pF + 12 pF (chosen)** | 13.44 | -0.71 | 15.3 | -54.0 | -89.5 |
+
+  The diode's capacitance is a typical value with no published tolerance, and the
+  filter barely depends on it (the 100 + 12 pF row): no bench trim is expected.
+
+Method (scratch Python scripts, not kept): cascade the ABCD matrices of the shunt
 admittances Y = sC and the series impedances Z = sL + wL/Q, then
-S21 = 2 / (A + B/R0 + C R0 + D) with R0 = 50 ohm; -3 dB found by bisection.
+S21 = 2 / (A + B/R0 + C R0 + D) with R0 = 50 ohm; -3 dB found by bisection; the
+return loss at the SMA from Zout = (D R0 + B) / (C R0 + A) with the source end
+terminated in 50 ohm.
 
 ## PPS SMA outputs (GNSS PPS, ensemble PPS)
-- Three SN74AHCT1G125 at +5V_SYS (TTL input thresholds: VIH 2.0 V, so the 3.3 V PPS
-  drives them), OE tied low, **120 ohm** each into the SMA.
-- **Why 120, not the profile's 150 ohm:** the AHCT output is weak (specified only to
-  8 mA: VOH >= 3.94 V at -8 mA, 4.5 V, i.e. up to 70 ohm worst case; about 25 to 35 ohm
-  typical). With 150 ohm the source is (150 + 30) / 3 = 60 ohm and the pulse 2.3 V into
-  50 ohm; with 120 ohm it is 50 ohm and 2.5 V (5 V into a high impedance).
-- **Out of the recommended range:** into 50 ohm each gate sources 5 V / 100 ohm / 3 =
-  17 mA for the pulse width, twice the 8 mA recommended (abs max 25 mA). It works, but
-  VOH sags with the current. Alternatives if the bench shows it: four gates at 160 ohm
-  (12.5 mA each), or two SN74LVC1T45 (32 mA at 5 V, a second supply pin) at 100 ohm.
-  **(bench)**
-- No ESD protection is on the SMA pins; an ESD diode (e.g. a 5 V TVS of a few pF) per
-  output connector would protect the drivers from cable discharge. Not added: a decision
-  for the layout pass.
+- **Driver:** four SN74LVC1T45 per output, **180 ohm** each into the SMA node. A port
+  at +3V3_CLK (the input; DIR tied to VCCA = A to B), B port at +5V_SYS (the output).
+  The A input's thresholds follow VCCA (VIH 2.0 V at VCCA 3.0 to 3.6 V), so the 3.3 V
+  PPS drives it; the B output swings 0 to 5 V. 100 nF on each supply pin.
+- **Per-gate current against the recommended limit** (SCES515N 5.3: IOH/IOL = -32 /
+  +32 mA at VCCO 4.5 to 5.5 V; 5.1 absolute maximum IO = +/-50 mA continuous):
+  - Output resistance at 5 V: from 5.5, VOH >= 3.8 V at -32 mA and 4.5 V, so at most
+    (4.5 - 3.8) / 32 mA = 22 ohm; the source is (180 + 10..22) / 4 = 47.5 to 50.5 ohm.
+  - Into 50 ohm (terminated cable): 5 V / (50 + 49) = 50 mA in all, **12.6 mA per
+    gate, 39 % of the 32 mA recommended limit**. Pulse 2.5 V at the load (5 V into a
+    high impedance).
+  - Into a short at the SMA: 5.5 V (VCC max) / 190 ohm = **29 mA per gate, still inside
+    the 32 mA limit**, so a shorted cable is within the recommended conditions too.
+  - Why not the others: the SN74AHCT1G125 (the first draft) and the SN74LV1T125 both
+    specify only 8 mA at 5 V, so a 50 ohm load needs 6 or more gates; the SN74LVC1G125
+    at 5 V has VIH = 0.7 x VCC = 3.5 V and does not accept a 3.3 V input.
+- **ESD:** one TPD1E10B06 at the SMA (see "ESD protection").
+- +5V_SYS during the pulse: 2 outputs x 50 mA = 100 mA (into 50 ohm loads, 100 ms high
+  per second: 10 mA average).
+
+## ESD protection (all four SMAs)
+**TPD1E10B06DYAR** (TI, LCSC C3712135), one per output SMA, from the SMA centre pin to
+ground next to the connector:
+- Bidirectional: VRWM 5.5 V either way, VBR >= 6 V, leakage <= 100 nA at 5 V, CIO 12 pF
+  typ, clamp 10 V at 1 A (8/20 us), IEC 61000-4-2 +/-30 kV contact (SLLSEB1G 5.6).
+- Bidirectional rather than a unidirectional 5 V diode because the 10 MHz sine swings
+  to -1.05 V (a unidirectional diode would conduct its forward half and clip it); the
+  PPS (0 to 5 V) is inside 5.5 V too, so one part serves all four outputs.
+- 12 pF on the PPS line with the 50 ohm source: 2.2 x 25 ohm x 12 pF = 0.7 ns added
+  to the edge (25 ohm = source parallel with the load), below the LVC1T45's own edge.
+- Behind the diode: on the PPS outputs the 180 ohm resistors limit what reaches a B pin
+  during a clamp event ((10 V - 5.5 V) / 180 ohm = 25 mA per gate at 1 A); on the sine
+  outputs the filter's inductors and the DC block sit between the diode and the gates.
+- Pins 1 and 2 are interchangeable (Table 4-1); the board puts pin 1 on the signal.
+  Footprint: KiCad's D_SOD-523 (TI's DYA0002A is "SOT (SOD-523)", 1.6 x 0.8 mm).
 
 ## Header 10 MHz gates
 LMK1C1102 (synchronous output enable 1G: outputs start and stop on full cycles, no runt
@@ -139,15 +180,11 @@ to OCXO_10M_GATED / ENS_10M_GATED, Y1 open (SNAS791D: unused outputs may float).
 at VDD.
 
 ## SMA connector
-**Molex 73251-1150**, edge-mount SMA jack for 1.57 mm boards, 18 GHz; LCSC C841205
-(**10 in stock** on 2026-12-12; four needed per board, so order spares or source from
-Digi-Key/Mouser). Footprint: KiCad's `SMA_Molex_73251-1153_EdgeMount_Horizontal`, drawn
-from the same Molex drawing (732511150_sd); the -1153 differs only in plating. The
-JLCPCB-stocked alternatives found (Kinghelm KH-SMA-KE-Z C504007, BAT Wireless
-BWSMA-KE-P001 C496550) have no dimensioned board-edge drawing for 1.6 mm boards (the
-BAT drawing shows a 6.5 mm square flange with legs whose spacing does not match a
-1.6 mm board), so they were not chosen. The antenna SMA (on `gnss`) should use the same
-part.
+**Amphenol RF 132289**, edge-mount SMA jack, the board's one SMA part (the `gnss`
+antenna jack uses it too); LCSC C3172723 (393 in stock on 2026-12-12). Footprint:
+KiCad's `Connector_Coaxial:SMA_Amphenol_132289_EdgeMount` (pad 1 the centre pin, four
+pads 2 the body; KiCad's Conn_Coaxial symbol: 1 In, 2 Ext). The first draft's Molex
+73251-1150 (C841205, 10 in stock) is replaced.
 
 ## Current per rail (this sheet)
 | Rail | Load | Typical | Max |
@@ -157,27 +194,35 @@ part.
 | +3V3_CLK | Si5340 IDDO, 4 LVCMOS outputs at 10 MHz (22/30 mA each at 156 MHz) | ~40 mA | 120 mA |
 | +3V3_CLK | 6 x LVC1G125 into two AC-coupled 50 ohm loads | 17 mA | 25 mA |
 | +3V3_CLK | 2 x LMK1C1102, LVC1G74 | 6 mA | 20 mA |
-| +5V_SYS | 6 x AHCT1G125, PPS into 50 ohm (100 ms pulses) | 10 mA average, 100 mA during the pulse | 100 mA |
+| +3V3_CLK | 8 x LVC1T45 A side (ICCA, static) | < 0.1 mA | 0.03 mA |
+| +5V_SYS | 8 x LVC1T45, PPS into 50 ohm (100 ms pulses) | 10 mA average, 100 mA during the pulse | 100 mA |
 
 **+3V3_CLK totals about 185 mA typical and 300 mA worst from this sheet alone** (plus
-about 25 mA from `ocxo` and the TDCs, TCXO and logic on `measure`). The profile's
-power budget (r5) assumed 40 mA for this rail; the TPS7A2033 is a 300 mA part. See
-"Interface and power changes" below.
+about 25 mA from `ocxo` and the TDCs, TCXO and logic on `measure`). Resolved: the
+`power` sheet feeds +3V3_CLK from a 1 A TPS7A9401.
+
+## Firmware notes
+- **Si5340: the first register write is IO_VDD_SEL (register 0x0943, bit 0) = 1**, before
+  the configuration is loaded. The reset default (0) sets the serial interface's
+  thresholds for a 1.8 V host (VDD); this board's I2C bus is 3.3 V, and RM section 8
+  ("Serial Interface", Table 8.1) says a 3.3 V host must write the bit to the VDDA
+  option.
+- Outputs: OUTx_CMOS_DRV = 3 (22 ohm) on OUT0 to OUT3; the 27 ohm series resistors
+  assume it.
 
 ## Interface and power changes needed (for the owner / other sheets)
-1. **+3V3_CLK is under-budgeted.** The Si5340's VDDA alone is 120 to 130 mA. Either
-   give the Si5340 (VDDA + VDDO) its own 3.3 V LDO (another TPS7A20 33, 300 mA), or
-   raise +3V3_CLK to a 500 mA part. The `power` sheet and the profile's power budget
-   need the change; +1V8_SYN (TPS7A2018 from +3V3_CLK) adds its 115 to 230 mA to the
-   same source.
-2. SYN_OE_N's pull-up is 2.2 kohm on this sheet (interfaces.md says "pull-up"; the
+1. SYN_OE_N's pull-up is 2.2 kohm on this sheet (interfaces.md says "pull-up"; the
    value is set by the Si5340's internal pull-down and the RP2350's reset pull-down).
    The `mcu` sheet must not add another.
+2. +5V_SYS: the PPS drivers draw up to 100 mA during the 100 ms pulse into two 50 ohm
+   loads (unchanged from the first draft).
 
 ## Unverified and open items
-- Si5340B-D-GM and Molex 73251-1150 stock at LCSC (0 and 10).
+- Si5340B-D-GM stock at LCSC (0 on 2026-12-12).
 - The LCSC FH inductors' Q at 10 MHz; the filter's real response (measure S21).
-- AHCT drive at 17 mA per gate; the PPS level into 50 ohm.
+- The PPS level into 50 ohm with four LVC1T45 in parallel (the output resistance is
+  bounded at 22 ohm by the data sheet; the typical value is assumed near 10 ohm).
+- The TPD1E10B06's capacitance spread (typical only).
 - Si5340 noise close in (1 to 100 Hz) is unpublished (r3): the ensemble 10 MHz is
   compared with the OCXO on the bench.
 - Nets this sheet uses that other sheets drive or read (single-pin when built alone):

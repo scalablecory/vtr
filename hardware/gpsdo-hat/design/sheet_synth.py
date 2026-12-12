@@ -9,9 +9,9 @@ from __future__ import annotations
 
 from symbols import IN, OUT, BIDI, PIN, NC as NCT, Pin, SymbolSpec
 
-from design.common import L, NC, TP, footprint
-from design.sheet_ocxo import (PASSIVES, TI, ahct125, bypass, c, lcsc, lvc125, lvc74, r,
-                               supply_flags, ti)
+from design.common import L, NC, TP, footprint, kicad_symbol
+from design.sheet_ocxo import (PASSIVES, TI, bypass, c, lcsc, lvc125, lvc74, r, supply_flags,
+                               ti)
 
 SI5340_DS = ("https://www.skyworksinc.com/-/media/Skyworks/SL/documents/public/data-sheets/"
              "si5341-40-d-datasheet.pdf")
@@ -72,17 +72,47 @@ def _ind(s, value, a, b, size):
              Manufacturer=maker, MPN=mpn, LCSC=code, Datasheet=lcsc(code), Size=size)
 
 
+SMA_DS = "https://www.amphenolrf.com/library/download/link/link_id/595984/parent/132289/"
+TVS_DS = ti("tpd1e10b06")
+
+
 def _sma(s, net, name):
-    # Molex 73251-1150 edge-mount SMA jack for 1.57 mm boards (drawing 732511150_sd);
-    # KiCad's footprint SMA_Molex_73251-1153_EdgeMount_Horizontal is drawn from the same
-    # drawing (pad 1 centre, pads 2 body). KiCad's Conn_Coaxial: 1 In, 2 Ext.
-    from design.common import kicad_symbol
+    # Amphenol RF 132289 edge-mount SMA jack, the board's one SMA part (the `gnss`
+    # antenna jack uses it too). KiCad's footprint SMA_Amphenol_132289_EdgeMount is drawn
+    # from the drawing above: pad 1 the centre pin, the four pads 2 the body. KiCad's
+    # Conn_Coaxial: 1 In, 2 Ext.
     sym = kicad_symbol(s.design, "Connector", "Conn_Coaxial")
-    j = s.part("J", sym, footprint("Connector_Coaxial", "SMA_Molex_73251-1153_EdgeMount_Horizontal"),
-               name, Manufacturer="Molex", MPN="73251-1150", LCSC="C841205",
-               Datasheet="https://www.molex.com/en-us/products/part-detail/732511150")
+    j = s.part("J", sym, footprint("Connector_Coaxial", "SMA_Amphenol_132289_EdgeMount"),
+               name, Manufacturer="Amphenol RF", MPN="132289", LCSC="C3172723", Datasheet=SMA_DS)
     j.connect(**{"1": net, "2": "GND"})
     return j
+
+
+def _esd(s, net):
+    # TPD1E10B06 SLLSEB1G (rev. Aug 2024), Table 4-1 Pin Functions: pins 1 and 2 are
+    # both "ESD protected I/O, connect the other pin to ground" (bidirectional, 5.5 V
+    # VRWM either way, CIO 12 pF typ, 5.6 Electrical Characteristics). DYA = SOT-5X3,
+    # TI's drawing DYA0002A "SOT (SOD-523)": KiCad's D_SOD-523 (pads 1, 2). KiCad's
+    # Device:D_TVS (bidirectional): 1 A1, 2 A2. Bidirectional because the 10 MHz sine
+    # swings to -1 V; the same part on the PPS outputs keeps one part on the board.
+    sym = kicad_symbol(s.design, "Device", "D_TVS")
+    dz = s.part("D", sym, footprint("Diode_SMD", "D_SOD-523"), "TPD1E10B06", Manufacturer=TI,
+                MPN="TPD1E10B06DYAR", LCSC="C3712135", Datasheet=TVS_DS)
+    dz.connect(**{"1": net, "2": "GND"})
+    return dz
+
+
+def lvc1t45(s, a, b, *, vcca="+3V3_CLK", vccb="+5V_SYS"):
+    """A 3.3 V to 5 V buffer: A in (thresholds on VCCA), B out at VCCB; DIR high = A to B."""
+    # SN74LVC1T45 SCES515N (rev. Jun 2024), Table 4-1 Pin Functions, DBV (SOT-23-6):
+    # 1 VCCA, 2 GND, 3 A, 4 B, 5 DIR, 6 VCCB. KiCad's SN74LVC1T45DBV matches.
+    sym = kicad_symbol(s.design, "Logic_LevelTranslator", "SN74LVC1T45DBV")
+    u = s.part("U", sym, footprint("Package_TO_SOT_SMD", "SOT-23-6"), "SN74LVC1T45",
+               Manufacturer=TI, MPN="SN74LVC1T45DBVR", LCSC="C7843", Datasheet=ti("sn74lvc1t45"))
+    u.connect(**{"1": vcca, "2": "GND", "3": a, "4": b, "5": vcca, "6": vccb})
+    bypass(s, vcca)
+    bypass(s, vccb)
+    return u
 
 
 def sine_output(s, src, tag, name):
@@ -101,19 +131,21 @@ def sine_output(s, src, tag, name):
     _ind(s, "1.2u", f"{tag}_F1", f"{tag}_F2", "0603")    # L4  1137 nH
     c(s, "390p", f"{tag}_F2", "GND")                     # C5  410 pF
     _ind(s, "680n", f"{tag}_F2", f"{tag}_RF", "0805")    # L6  709 nH
-    c(s, "100p", f"{tag}_RF", "GND")                     # C7  101 pF
+    c(s, "91p", f"{tag}_RF", "GND")                      # C7  101 pF = 91p + 12 pF ESD
+    _esd(s, f"{tag}_RF")
     _sma(s, f"{tag}_RF", name)
 
 
 def pps_output(s, src, tag, name):
-    """Three SN74AHCT1G125 at 5 V (TTL input thresholds, so a 3.3 V input drives them),
-    120 ohm each: with ~30 ohm output resistance a 50 ohm source, about 2.5 V into
-    50 ohm and 5 V into a high impedance."""
+    """Four SN74LVC1T45 (A at 3.3 V, B at 5 V), 180 ohm each: with their <= 22 ohm
+    output resistance a ~50 ohm source; about 2.5 V into 50 ohm (12 mA per gate,
+    recommended limit 32 mA) and 5 V into a high impedance."""
     node = f"{tag}_RF"
-    for i in range(3):
+    for i in range(4):
         y = f"{tag}_DRV{i}"
-        ahct125(s, src, y)
-        r(s, "120", y, node)
+        lvc1t45(s, src, y)
+        r(s, "180", y, node)
+    _esd(s, node)
     _sma(s, node, name)
 
 
