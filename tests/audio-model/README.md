@@ -1,8 +1,23 @@
 # Audio contract verification model
 
-This is a **test-only** model, not an installed DSP/math library, a complete
-streaming scheduler, or a calibrated ZO preset. Reusable production primitives
-still belong in independently shipped components. No application links this code.
+These are **test-only adapters** around the independently shipped experimental
+`signal-filter` section kernel. They are not a complete streaming scheduler or a
+calibrated ZO preset. No application links these adapters.
+
+`frame_filter.hpp` handles caller-backed typed state, frame admission and atomic
+float32 conversion. `stream_driver.hpp` handles progress, explicit lifecycle and
+bounded drain. `crossfade_filter.hpp` is an optional two-bank policy: its query
+reports twice the state/scratch, while ordinary frames carry no transition bank.
+`replace_reset` explicitly resets state; `transition_to` runs a cold-target fade,
+uses old/new output exactly on its first/last frame and rejects overlapping
+requests. Duration counts rendered frames, including drain, once per frame rather
+than per channel. Empty/backpressured calls do not advance it.
+
+Equal-valued transitions adopt the replacement table and preserve state. Completed
+fades release the old table; terminal drain/reset cancels an unfinished target.
+The active table remains borrowed until replacement/unbind. Coefficients must stay
+immutable throughout their borrow. History projection is a separate kernel
+primitive, with an excited-DC comparison that exposes the cold bank's settling dip.
 
 `smartvektor_model_test.cpp` tests explicit caller-backed typed state/frame scratch,
 frame-atomic float32 conversion, partial progress, EOF/tails, failure and selected
@@ -30,4 +45,5 @@ python3 tools/mutate.py --spec tests/audio-model/mutations.json
 The C allocation wrapping is for the hosted Linux test target; the positive controls
 prove the instrumented routes execute in optimized builds. Full commands, observed
 results, test-scope limits and independent review are in the
-[verification report](../../research/projects/smartvektor/software-verification.md).
+[baseline report](../../research/projects/smartvektor/software-verification.md)
+and [refactor evidence](../../research/projects/smartvektor/code-refactor.md).

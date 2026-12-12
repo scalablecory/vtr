@@ -88,5 +88,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0081](0081-lan95xx-usb-ethernet.md) | The LAN95xx USB Ethernet driver: a vendor-protocol packet device in `hal/`, one frame per transfer | proposed |
 | [0045](0045-connectable-streaming-filters.md) | Connectable streaming filters with caller-owned storage | proposed |
 | [0046](0046-parametric-eq-reference-profile.md) | First parametric EQ reference profile | proposed |
+| [0047](0047-section-kernels-and-control-transitions.md) | Section kernels and explicit coefficient transitions | proposed |
 
 Records are added to this index as they land.

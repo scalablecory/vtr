@@ -1,6 +1,8 @@
 // Test-only executable model of candidate EQ contracts. Not a runtime library or ZO preset.
 // Production primitives must ship independently; these experiments select/test their design.
+#include "crossfade_filter.hpp"
 #include "reference.hpp"
+#include "stream_driver.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -86,171 +88,6 @@ void operator delete(void* p, std::size_t, std::align_val_t) noexcept { std::fre
 void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { std::free(p); }
 
 namespace test_model {
-using section = std::array<double, 5>;
-struct storage {
-  std::size_t state, scratch;
-  bool valid;
-  std::size_t state_bytes() const noexcept { return state * sizeof(double); }
-  std::size_t scratch_bytes() const noexcept { return scratch * sizeof(double); }
-};
-storage requirements(std::size_t channels, std::size_t sections) noexcept {
-  constexpr auto max = std::numeric_limits<std::size_t>::max() / sizeof(double);
-  if (channels == 0 || channels > max || sections > max / 2 / channels ||
-      sections > std::numeric_limits<std::size_t>::max() / sizeof(section))
-    return {0, 0, false};
-  return {channels * sections * 2, channels, true};
-}
-bool overlaps(const void* a, std::size_t an, const void* b, std::size_t bn) noexcept {
-  if (an == 0 || bn == 0)
-    return false;
-  const auto x = reinterpret_cast<std::uintptr_t>(a), y = reinterpret_cast<std::uintptr_t>(b);
-  return x <= y ? y - x < an : x - y < bn;
-}
-bool valid(const section& s) noexcept {
-  for (double x : s)
-    if (!std::isfinite(x))
-      return false;
-  const long double a1 = s[3], a2 = s[4];
-  return std::abs(a2) < 1 && 1 + a1 + a2 > 0 && 1 - a1 + a2 > 0;
-}
-enum class reason { need_input, need_output, yielded, done, failure };
-struct report {
-  std::size_t consumed, produced;
-  reason why;
-};
-struct model {
-  std::span<const section> coefficients;
-  std::span<double> state, scratch;
-  std::size_t channels = 0, tail_limit = 0, remaining = 0;
-  std::uint64_t accepted = 0;
-  double input_bound = 0;
-  bool closed = false, failed = false;
-
-  bool bind(std::span<const section> co, std::size_t c, std::span<double> s, std::span<double> work,
-            double bound, std::size_t tail = 0) noexcept {
-    const auto r = requirements(c, co.size());
-    if (!r.valid || s.size() < r.state || work.size() < r.scratch || !(bound > 0) ||
-        !std::isfinite(bound))
-      return false;
-    if ((r.state && !s.data()) || !work.data() || (!co.empty() && !co.data()) ||
-        overlaps(s.data(), r.state_bytes(), work.data(), r.scratch_bytes()) ||
-        overlaps(s.data(), r.state_bytes(), co.data(), co.size_bytes()) ||
-        overlaps(work.data(), r.scratch_bytes(), co.data(), co.size_bytes()))
-      return false;
-    for (const auto& row : co)
-      if (!valid(row))
-        return false;
-    coefficients = co;
-    channels = c;
-    state = s.first(r.state);
-    scratch = work.first(c);
-    input_bound = bound;
-    tail_limit = tail;
-    reset();
-    return true;
-  }
-  void reset() noexcept {
-    std::fill(state.begin(), state.end(), 0.);
-    closed = failed = false;
-    remaining = 0;
-    accepted = 0;
-  }
-  void unbind() noexcept { *this = model{}; }
-  bool update(std::span<const section> co) noexcept {
-    if (failed || closed || co.size() != coefficients.size())
-      return false;
-    if (overlaps(co.data(), co.size_bytes(), state.data(), state.size_bytes()) ||
-        overlaps(co.data(), co.size_bytes(), scratch.data(), scratch.size_bytes()))
-      return false;
-    for (const auto& row : co)
-      if (!valid(row))
-        return false;
-    coefficients = co;
-    return true;
-  }
-  report step(std::span<const float> input, std::span<float> output, bool final,
-              std::size_t budget) noexcept {
-    std::size_t consumed = 0, produced = 0;
-    auto fail = [&]() {
-      failed = true;
-      return report{consumed, produced, reason::failure};
-    };
-    if (failed || channels == 0)
-      return fail();
-    if (input.size() > std::numeric_limits<std::size_t>::max() / sizeof(float) ||
-        output.size() > std::numeric_limits<std::size_t>::max() / sizeof(float))
-      return fail();
-    if (input.size() % channels || output.size() % channels || (closed && !input.empty()))
-      return fail();
-    if ((!input.empty() && !input.data()) || (!output.empty() && !output.data()) ||
-        (input.data() != output.data() &&
-         overlaps(input.data(), input.size_bytes(), output.data(), output.size_bytes())) ||
-        overlaps(input.data(), input.size_bytes(), state.data(), state.size_bytes()) ||
-        overlaps(output.data(), output.size_bytes(), state.data(), state.size_bytes()) ||
-        overlaps(input.data(), input.size_bytes(), scratch.data(), scratch.size_bytes()) ||
-        overlaps(output.data(), output.size_bytes(), scratch.data(), scratch.size_bytes()) ||
-        overlaps(output.data(), output.size_bytes(), coefficients.data(),
-                 coefficients.size_bytes()))
-      return fail();
-    if (closed && remaining == 0)
-      return {0, 0, reason::done};
-    if (budget == 0)
-      return {0, 0, reason::yielded};
-    const auto in_frames = input.size() / channels, out_frames = output.size() / channels;
-    while (true) {
-      const bool real = consumed < in_frames;
-      if (!real) {
-        if (!closed && final) {
-          closed = true;
-          remaining = tail_limit;
-        }
-        if (closed && remaining == 0)
-          return {consumed, produced, reason::done};
-        if (!closed)
-          return {consumed, produced, reason::need_input};
-      }
-      if (budget == 0)
-        return {consumed, produced, reason::yielded};
-      if (produced == out_frames)
-        return {consumed, produced, reason::need_output};
-      const auto offset = consumed * channels;
-      if (real) {
-        for (std::size_t c = 0; c < channels; ++c)
-          if (!std::isfinite(input[offset + c]) ||
-              std::abs(static_cast<double>(input[offset + c])) > input_bound)
-            return fail();
-        if (accepted == std::numeric_limits<std::uint64_t>::max())
-          return fail();
-        ++consumed;
-        ++accepted;
-      }
-      for (std::size_t c = 0; c < channels; ++c) {
-        double x = real ? input[offset + c] : 0.;
-        for (std::size_t i = 0; i < coefficients.size(); ++i) {
-          const auto& b = coefficients[i];
-          const auto j = 2 * (c * coefficients.size() + i);
-          const double y = b[0] * x + state[j];
-          const double first = (b[1] * x - b[3] * y) + state[j + 1];
-          const double second = b[2] * x - b[4] * y;
-          if (!std::isfinite(y) || !std::isfinite(first) || !std::isfinite(second))
-            return fail();
-          state[j] = first;
-          state[j + 1] = second;
-          x = y;
-        }
-        if (!std::isfinite(x) || std::abs(x) > std::numeric_limits<float>::max())
-          return fail();
-        scratch[c] = x;
-      }
-      for (std::size_t c = 0; c < channels; ++c)
-        output[produced * channels + c] = static_cast<float>(scratch[c]);
-      ++produced;
-      --budget;
-      if (!real)
-        --remaining;
-    }
-  }
-};
 float input_at(std::size_t n) noexcept {
   return n == 0 ? 1.f : static_cast<float>(static_cast<int>((n * 73 + 19) % 257) - 128) / 256.f;
 }
@@ -321,7 +158,7 @@ TEST_CASE("zo model: allocation instrumentation catches C and C++ allocation") {
 TEST_CASE("zo model: six rate fixtures agree with 80 digit time reference") {
   for (const auto& fixture : zo_test_data::fixtures) {
     for (std::size_t channels : {1u, 2u, 8u}) {
-      std::array<double, 48> state{};
+      std::array<section_state, 24> state{};
       std::array<double, 8> scratch{};
       model filter;
       REQUIRE(filter.bind(fixture.sos, channels, state, scratch, 2));
@@ -348,7 +185,7 @@ TEST_CASE("zo model: random backpressure budgets and final suffix preserve frame
   std::array<float, 4096> input{}, expected{}, output{};
   for (std::size_t i = 0; i < input.size(); ++i)
     input[i] = input_at(i);
-  std::array<double, 6> s1{}, s2{};
+  std::array<section_state, 3> s1{}, s2{};
   std::array<double, 1> w1{}, w2{};
   model first, second;
   const auto& sos = zo_test_data::fixtures.back().sos;
@@ -377,13 +214,13 @@ TEST_CASE("zo model: random backpressure budgets and final suffix preserve frame
 }
 
 TEST_CASE("zo model: empty windows budget zero tails and reset are explicit") {
-  std::array<double, 2> state{};
+  std::array<section_state, 1> state{};
   std::array<double, 1> scratch{};
   model filter;
   REQUIRE(filter.bind(identity, 1, state, scratch, 2, 8));
   CHECK(filter.step({}, {}, false, 8).why == reason::need_input);
   CHECK(filter.step({}, {}, true, 0).why == reason::yielded);
-  CHECK(!filter.closed);
+  CHECK(filter.phase == stream_phase::open);
   std::array<float, 3> output{7, 7, 7};
   auto r = filter.step({}, output, true, 3);
   CHECK(r.consumed == 0 && r.produced == 3);
@@ -393,12 +230,12 @@ TEST_CASE("zo model: empty windows budget zero tails and reset are explicit") {
   CHECK(r.produced == 2 && r.why == reason::done);
   CHECK(filter.step({}, {}, true, 0).why == reason::done);
   filter.reset();
-  CHECK(!filter.closed && !filter.failed && filter.accepted == 0);
+  CHECK(filter.phase == stream_phase::open && filter.accepted == 0);
 }
 
 TEST_CASE("zo model: invalid channel rejects local frame and preserves output suffix") {
   for (std::size_t bad = 0; bad < 3; ++bad) {
-    std::array<double, 6> state{};
+    std::array<section_state, 3> state{};
     std::array<double, 3> scratch{};
     model filter;
     REQUIRE(filter.bind(identity, 3, state, scratch, 2));
@@ -417,7 +254,7 @@ TEST_CASE("zo model: invalid channel rejects local frame and preserves output su
 TEST_CASE("zo model: checked output conversion commits no partial channel frame") {
   constexpr std::array<section, 1> gain{{{2, 0, 0, 0, 0}}};
   for (std::size_t bad = 0; bad < 3; ++bad) {
-    std::array<double, 6> state{};
+    std::array<section_state, 3> state{};
     std::array<double, 3> scratch{};
     model filter;
     REQUIRE(filter.bind(gain, 3, state, scratch, std::numeric_limits<float>::max()));
@@ -431,32 +268,33 @@ TEST_CASE("zo model: checked output conversion commits no partial channel frame"
 }
 
 TEST_CASE("zo model: caller state sizing exact short overflow canaries and failed update") {
-  CHECK(!requirements(0, 3).valid);
-  CHECK(!requirements(2, std::numeric_limits<std::size_t>::max()).valid);
-  CHECK(requirements(8, 3).state == 48);
-  CHECK(requirements(8, 3).scratch == 8);
-  CHECK(requirements(8, 3).state_bytes() == 384 && requirements(8, 3).scratch_bytes() == 64);
-  std::array<double, 8> state;
-  state.fill(123);
+  CHECK(!requirements(0, 3).has_value());
+  CHECK(!requirements(2, std::numeric_limits<std::size_t>::max()).has_value());
+  CHECK(requirements(8, 3)->state_count == 24);
+  CHECK(requirements(8, 3)->scratch_count == 8);
+  CHECK(requirements(8, 3)->state_bytes() == 384 && requirements(8, 3)->scratch_bytes() == 64);
+  std::array<section_state, 5> state;
+  state.fill({123, 123});
   std::array<double, 3> work;
   work.fill(456);
   model filter;
   const auto& sos = zo_test_data::fixtures[0].sos;
-  CHECK(!filter.bind(sos, 1, std::span(state).subspan(1, 5), std::span(work).subspan(1, 1), 2));
-  for (double x : state)
-    CHECK(x == 123);
-  REQUIRE(filter.bind(sos, 1, std::span(state).subspan(1, 6), std::span(work).subspan(1, 1), 2));
+  CHECK(!filter.bind(sos, 1, std::span(state).subspan(1, 2), std::span(work).subspan(1, 1), 2));
+  for (auto x : state)
+    CHECK(x == section_state{123, 123});
+  REQUIRE(filter.bind(sos, 1, std::span(state).subspan(1, 3), std::span(work).subspan(1, 1), 2));
   auto bad = sos;
-  bad[0][3] = 2;
-  CHECK(!filter.update(bad));
-  CHECK(filter.coefficients.data() == sos.data());
+  bad[0].a1 = 2;
+  CHECK(!filter.replace_reset(bad));
+  CHECK(filter.frames.coefficients.data() == sos.data());
   std::array<float, 1> input{1}, output{};
   REQUIRE(filter.step(input, output, false, 1).produced == 1);
-  CHECK(state[0] == 123 && state[7] == 123 && work[0] == 456 && work[2] == 456);
+  CHECK(state[0] == section_state{123, 123} && state[4] == section_state{123, 123} &&
+        work[0] == 456 && work[2] == 456);
 }
 
 TEST_CASE("zo model: allocation free query bind update advance drain reset") {
-  std::array<double, 6> state{};
+  std::array<section_state, 3> state{};
   std::array<double, 1> scratch{};
   std::array<float, 64> input{}, output{};
   bool ok = true;
@@ -465,9 +303,9 @@ TEST_CASE("zo model: allocation free query bind update advance drain reset") {
     allocation_watch::scope watch;
     model filter;
     const auto size = requirements(1, 3);
-    ok = size.valid;
+    ok = size.has_value();
     ok = ok && filter.bind(zo_test_data::fixtures[0].sos, 1, state, scratch, 2, 8);
-    ok = ok && filter.update(zo_test_data::fixtures[1].sos);
+    ok = ok && filter.replace_reset(zo_test_data::fixtures[1].sos);
     for (unsigned i = 0; i < 1000; ++i) {
       r = filter.step(input, output, false, 64);
       ok = ok && r.produced == 64;
@@ -476,7 +314,7 @@ TEST_CASE("zo model: allocation free query bind update advance drain reset") {
     ok = ok && r.why == reason::done && r.produced == 8;
     filter.reset();
     filter.unbind();
-    ok = ok && filter.channels == 0;
+    ok = ok && filter.frames.channels == 0;
   }
   CHECK(ok);
   CHECK(allocation_watch::calls == 0);
@@ -487,7 +325,7 @@ TEST_CASE("zo model: nonidentity inplace matches disjoint processing") {
   for (std::size_t i = 0; i < 128; ++i)
     input[i] = input_at(i);
   inplace = input;
-  std::array<double, 6> s1{}, s2{};
+  std::array<section_state, 3> s1{}, s2{};
   std::array<double, 1> w1{}, w2{};
   model first, second;
   const auto& sos = zo_test_data::fixtures.back().sos;
@@ -500,10 +338,10 @@ TEST_CASE("zo model: nonidentity inplace matches disjoint processing") {
 }
 
 TEST_CASE("zo model: partial overlap aliased state and malformed frames reject") {
-  std::array<double, 8> storage{};
+  std::array<section_state, 4> storage{};
   std::array<double, 2> work{};
   model filter;
-  CHECK(!filter.bind(identity, 2, storage, std::span(storage).first(2), 2));
+  CHECK(!filter.bind(identity, 1, storage, std::span<double>(&storage[0].z1, 1), 2));
   REQUIRE(filter.bind(identity, 2, storage, work, 2));
   std::array<float, 8> samples{1, 0, 1, 0, 1, 0, 1, 0};
   const auto before = samples;
@@ -515,7 +353,7 @@ TEST_CASE("zo model: partial overlap aliased state and malformed frames reject")
 }
 
 TEST_CASE("zo model: unchanged output blockage does not evolve state") {
-  std::array<double, 6> state{};
+  std::array<section_state, 3> state{};
   std::array<double, 1> scratch{};
   model filter;
   REQUIRE(filter.bind(zo_test_data::fixtures[0].sos, 1, state, scratch, 2));
@@ -531,14 +369,14 @@ TEST_CASE("zo model: unchanged output blockage does not evolve state") {
 }
 
 TEST_CASE("zo model: infinity input bound and unstable coefficients reject") {
-  std::array<double, 2> state{};
+  std::array<section_state, 1> state{};
   std::array<double, 1> scratch{};
   model filter;
   auto bad = identity;
-  bad[0][4] = 1;
+  bad[0].a2 = 1;
   CHECK(!filter.bind(bad, 1, state, scratch, 2));
   bad = identity;
-  bad[0][0] = std::numeric_limits<double>::infinity();
+  bad[0].b0 = std::numeric_limits<double>::infinity();
   CHECK(!filter.bind(bad, 1, state, scratch, 2));
   REQUIRE(filter.bind(identity, 1, state, scratch, 2));
   for (float value : {std::numeric_limits<float>::infinity(), 3.f}) {
@@ -557,7 +395,7 @@ TEST_CASE("zo model: upstream buffering preserves actual external failure counts
     std::size_t read = 0, write = 0;
     bool final = false;
     report step(std::span<const float> input, std::span<float> output, bool end) {
-      if (eq.failed)
+      if (eq.phase == stream_phase::failed)
         return {0, 0, reason::failure};
       const auto copied = std::min(input.size(), fifo.size() - write);
       std::copy_n(input.begin(), copied, fifo.begin() + static_cast<std::ptrdiff_t>(write));
@@ -569,7 +407,7 @@ TEST_CASE("zo model: upstream buffering preserves actual external failure counts
       return {copied, r.produced, r.why};
     }
   } pipeline;
-  std::array<double, 2> state{};
+  std::array<section_state, 1> state{};
   std::array<double, 1> scratch{};
   REQUIRE(pipeline.eq.bind(identity, 1, state, scratch, 2));
   std::array<float, 64> input{}, output{};
@@ -584,7 +422,7 @@ TEST_CASE("zo model: upstream buffering preserves actual external failure counts
 }
 
 TEST_CASE("zo model: inplace channel isolation and accepted counter overflow") {
-  std::array<double, 4> state{};
+  std::array<section_state, 2> state{};
   std::array<double, 2> scratch{};
   model filter;
   REQUIRE(filter.bind(identity, 2, state, scratch, 2));
@@ -601,7 +439,7 @@ TEST_CASE("zo model: inplace multichannel failures preserve the entire uncommitt
   constexpr std::array<section, 1> gain{{{2, 0, 0, 0, 0}}};
   for (std::size_t bad = 0; bad < 3; ++bad) {
     for (bool invalid_input : {false, true}) {
-      std::array<double, 6> state{};
+      std::array<section_state, 3> state{};
       std::array<double, 3> scratch{};
       model filter;
       REQUIRE(filter.bind(gain, 3, state, scratch, std::numeric_limits<float>::max()));
@@ -629,17 +467,19 @@ TEST_CASE("zo model: many sections use exactly caller sized state") {
     for (std::size_t i = 3; i < count; ++i)
       expected_gain *= 1.0009765625L;
     const auto size = requirements(8, count);
-    REQUIRE(size.valid);
-    std::array<double, 4114> state{};
-    state.front() = 123;
-    state[size.state + 1] = 456;
+    REQUIRE(size.has_value());
+    std::array<section_state, 2058> state{};
+    state.front() = {123, 123};
+    state[size->state_count + 1] = {456, 456};
     std::array<double, 8> scratch{};
     model filter;
     bool bound = false;
     {
       allocation_watch::scope watch;
-      bound = filter.bind(std::span(co).first(count), 8, std::span(state).subspan(1, size.state),
-                          scratch, 2);
+      bound = filter
+                  .bind(std::span(co).first(count), 8,
+                        std::span(state).subspan(1, size->state_count), scratch, 2)
+                  .has_value();
     }
     REQUIRE(bound);
     CHECK(allocation_watch::calls == 0);
@@ -659,6 +499,262 @@ TEST_CASE("zo model: many sections use exactly caller sized state") {
       for (float value : output)
         CHECK(std::abs(value - expected) < 1e-6);
     }
-    CHECK(state.front() == 123 && state[size.state + 1] == 456);
+    CHECK(state.front() == section_state{123, 123} &&
+          state[size->state_count + 1] == section_state{456, 456});
   }
+}
+
+TEST_CASE("zo model: named preparation errors identify the cause and section") {
+  model filter;
+  std::array<section_state, 3> state{};
+  std::array<double, 1> scratch{};
+  const auto& co = zo_test_data::fixtures[0].sos;
+  CHECK(filter.bind(co, 0, state, scratch, 2).error().code == error_code::invalid_channels);
+  CHECK(filter.bind(co, 1, std::span(state).first(2), scratch, 2).error().code ==
+        error_code::short_state);
+  CHECK(filter.bind(co, 1, state, {}, 2).error().code == error_code::short_scratch);
+  CHECK(filter.bind(co, 1, state, scratch, 0).error().code == error_code::invalid_bound);
+  REQUIRE(filter.bind(co, 1, state, scratch, 2));
+  const auto before = state;
+  auto bad = co;
+  bad[1].a2 = 1;
+  const auto rejected = filter.replace_reset(bad);
+  REQUIRE(!rejected);
+  CHECK(rejected.error() == error_detail{error_code::unstable_coefficients, no_index, 1});
+  CHECK(filter.phase == stream_phase::open && state == before &&
+        filter.frames.coefficients.data() == co.data());
+}
+
+TEST_CASE("zo model: failed lifecycle retains precise input and output errors") {
+  model filter;
+  CHECK(filter.step({}, {}, false, 1).fault.code == error_code::unbound);
+  std::array<section_state, 2> state{};
+  std::array<double, 2> scratch{};
+  REQUIRE(filter.bind(identity, 2, state, scratch, 2));
+  std::array<float, 2> input{0, std::numeric_limits<float>::infinity()}, output{7, 7};
+  auto r = filter.step(input, output, false, 1);
+  CHECK(r.fault == error_detail{error_code::input_nonfinite, 1, no_index});
+  CHECK(filter.phase == stream_phase::failed);
+  CHECK(filter.step({}, {}, false, 1).fault == r.fault);
+  filter.reset();
+  CHECK(filter.phase == stream_phase::open);
+  REQUIRE(filter.step({}, {}, true, 1).why == reason::done);
+  CHECK(filter.phase == stream_phase::drained);
+  CHECK(filter.step(input, output, false, 1).fault.code == error_code::input_closed);
+}
+
+TEST_CASE("zo model: crossfade allocation query and rejection are explicit") {
+  const auto base = requirements(2, 3), fade = crossfade_filter::requirements(2, 3);
+  REQUIRE(base && fade);
+  CHECK(fade->state_count == 2 * base->state_count &&
+        fade->scratch_count == 2 * base->scratch_count);
+  CHECK(sizeof(frame_filter) < sizeof(crossfade_filter));
+  stream_driver<crossfade_filter> filter;
+  std::array<section_state, 2> state{};
+  std::array<double, 2> scratch{};
+  CHECK(filter.bind(identity, 1, std::span(state).first(1), scratch, 2).error().code ==
+        error_code::short_state);
+  REQUIRE(filter.bind(identity, 1, state, scratch, 2));
+  constexpr std::array<section, 1> gain{{{3, 0, 0, 0, 0}}};
+  CHECK(filter.transition_to(gain, 1).error().code == error_code::invalid_duration);
+  CHECK(filter.transition_to(gain, 0).error().code == error_code::invalid_duration);
+  filter.accepted = std::numeric_limits<std::uint64_t>::max() - 2;
+  CHECK(filter.transition_to(gain, 4).error().code == error_code::counter_overflow);
+  CHECK(filter.frames.transition_remaining() == 0);
+}
+
+TEST_CASE("zo model: crossfade starts at old output and ends at new output once per frame") {
+  stream_driver<crossfade_filter> filter;
+  std::array<section_state, 4> state{};
+  std::array<double, 4> scratch{};
+  REQUIRE(filter.bind(identity, 2, state, scratch, 2));
+  constexpr std::array<section, 1> gain{{{3, 0, 0, 0, 0}}};
+  REQUIRE(filter.transition_to(gain, 9));
+  std::array<float, 2> input{.25f, -.25f}, output{};
+  for (std::size_t i = 0; i < 9; ++i) {
+    REQUIRE(filter.step(input, output, false, 1).produced == 1);
+    const float expected = static_cast<float>(.25 * (1 + 2 * static_cast<double>(i) / 8));
+    CHECK(output[0] == expected && output[1] == -expected);
+    CHECK(filter.frames.transition_remaining() == 8 - i);
+  }
+  REQUIRE(filter.step(input, output, false, 1).produced == 1);
+  CHECK(output[0] == .75f);
+}
+
+TEST_CASE("zo model: crossfade busy invalid and no-op requests do not disturb audio") {
+  constexpr std::array<section, 1> gain{{{3, 0, 0, 0, 0}}};
+  stream_driver<crossfade_filter> first, second;
+  std::array<section_state, 2> s1{}, s2{};
+  std::array<double, 2> w1{}, w2{};
+  REQUIRE(first.bind(identity, 1, s1, w1, 2));
+  REQUIRE(second.bind(identity, 1, s2, w2, 2));
+  REQUIRE(first.transition_to(identity, 9));
+  CHECK(first.frames.transition_remaining() == 0);
+  REQUIRE(first.transition_to(gain, 9));
+  REQUIRE(second.transition_to(gain, 9));
+  CHECK(first.transition_to(identity, 9).error().code == error_code::transition_busy);
+  auto bad = gain;
+  bad[0].a2 = 1;
+  CHECK(first.transition_to(bad, 9).error().code == error_code::transition_busy);
+  const auto before = s1;
+  CHECK(first.step({}, {}, false, 1).why == reason::need_input);
+  CHECK(s1 == before && first.frames.transition_remaining() == 9);
+  for (unsigned i = 0; i < 12; ++i) {
+    std::array<float, 1> input{.25f}, o1{}, o2{};
+    REQUIRE(first.step(input, o1, false, 1).produced == 1);
+    REQUIRE(second.step(input, o2, false, 1).produced == 1);
+    CHECK(o1 == o2);
+  }
+  CHECK(first.transition_to(bad, 9).error().code == error_code::unstable_coefficients);
+}
+
+TEST_CASE("zo model: crossfade drain and final conversion preserve semantics") {
+  constexpr std::array<section, 1> positive{{{2, 0, 0, 0, 0}}}, negative{{{-2, 0, 0, 0, 0}}};
+  stream_driver<crossfade_filter> filter;
+  std::array<section_state, 2> state{};
+  std::array<double, 2> scratch{};
+  REQUIRE(filter.bind(positive, 1, state, scratch, std::numeric_limits<float>::max(), 2));
+  REQUIRE(filter.transition_to(negative, 3));
+  std::array<float, 3> input{0, std::numeric_limits<float>::max(), 0}, output{7, 7, 7};
+  // Both banks exceed float32 at the middle frame, but the mixed output is zero.
+  auto r = filter.step(input, output, true, 3);
+  REQUIRE(r.consumed == 3 && r.produced == 3 && r.why != reason::failure);
+  CHECK(output == std::array<float, 3>{0, 0, 0});
+  r = filter.step({}, output, true, 3);
+  CHECK(r.produced == 2 && r.why == reason::done);
+}
+
+TEST_CASE("zo model: state projection and cold crossfade have measured different transients") {
+  constexpr std::array<section, 1> old_co{{{.1, 0, 0, -.9, 0}}}, new_co{{{.01, 0, 0, -.99, 0}}};
+  section_state old_state{};
+  sf::section_history history{};
+  for (unsigned i = 0; i < 1024; ++i) {
+    const auto output = sf::advance(old_co[0], old_state, 1);
+    REQUIRE(output);
+    sf::record(history, 1, *output);
+  }
+  const double raw = sf::evaluate(new_co[0], old_state, 1).output;
+  const auto mapped = sf::project_state(new_co[0], history);
+  REQUIRE(mapped);
+  const double projected = sf::evaluate(new_co[0], *mapped, 1).output;
+  CHECK(std::abs(raw - 1) > .08);
+  CHECK(std::abs(projected - 1) < 1e-12);
+  stream_driver<crossfade_filter> filter;
+  std::array<section_state, 2> state{};
+  std::array<double, 2> scratch{};
+  REQUIRE(filter.bind(old_co, 1, state, scratch, 2));
+  std::array<float, 1> input{1}, output{};
+  for (unsigned i = 0; i < 1024; ++i)
+    REQUIRE(filter.step(input, output, false, 1).produced == 1);
+  REQUIRE(filter.transition_to(new_co, 128));
+  REQUIRE(filter.step(input, output, false, 1).produced == 1);
+  CHECK(output[0] == 1);
+  for (unsigned i = 1; i < 128; ++i)
+    REQUIRE(filter.step(input, output, false, 1).produced == 1);
+  // A cold new bank has not settled after this short fade. This is an explicit
+  // policy tradeoff, not a claim that crossfades universally outperform mapping.
+  CHECK(output[0] > .7f && output[0] < .8f);
+}
+
+TEST_CASE("zo model: crossfade lifecycle remains allocation free on excited input") {
+  constexpr std::array<section, 1> first{{{.1, 0, 0, -.9, 0}}}, next{{{.01, 0, 0, -.99, 0}}};
+  std::array<section_state, 4> state{};
+  std::array<double, 4> scratch{};
+  std::array<float, 2> input{.25f, -.5f}, output{};
+  bool ok = true;
+  {
+    allocation_watch::scope watch;
+    stream_driver<crossfade_filter> filter;
+    ok = filter.bind(first, 2, state, scratch, 2, 8).has_value();
+    for (unsigned i = 0; i < 128; ++i)
+      ok = ok && filter.step(input, output, false, 1).produced == 1;
+    ok = ok && filter.transition_to(next, 128).has_value();
+    for (unsigned i = 0; i < 128; ++i)
+      ok = ok && filter.step(input, output, false, 1).produced == 1;
+    ok = ok && filter.step({}, {}, false, 1).why == reason::need_input;
+    std::array<float, 16> tail{};
+    ok = ok && filter.step({}, tail, true, 8).why == reason::done;
+    filter.reset();
+    filter.unbind();
+  }
+  CHECK(ok);
+  CHECK(allocation_watch::calls == 0);
+}
+
+TEST_CASE("zo model: equal transition adopts new table without touching excited state") {
+  const std::array<section, 1> original{{{.1, 0, 0, -.9, 0}}};
+  const auto replacement = original;
+  stream_driver<crossfade_filter> filter;
+  std::array<section_state, 2> state{};
+  std::array<double, 2> scratch{};
+  REQUIRE(filter.bind(original, 1, state, scratch, 2));
+  std::array<float, 1> input{1}, output{};
+  REQUIRE(filter.step(input, output, false, 1).produced == 1);
+  const auto before = state;
+  REQUIRE(filter.transition_to(replacement, 64));
+  CHECK(filter.frames.transition_remaining() == 0 && state == before);
+  for (const auto& bank : filter.frames.banks)
+    CHECK(bank.coefficients.data() == replacement.data());
+}
+
+TEST_CASE("zo model: EOF cancels unfinished fade and releases target table borrow") {
+  constexpr std::array<section, 1> gain{{{3, 0, 0, 0, 0}}};
+  for (std::size_t real_frames : {0u, 1u, 9u, 10u}) {
+    stream_driver<crossfade_filter> filter;
+    std::array<section_state, 2> state{};
+    std::array<double, 2> scratch{};
+    REQUIRE(filter.bind(identity, 1, state, scratch, 2));
+    REQUIRE(filter.transition_to(gain, 9));
+    std::array<float, 10> input{}, output{};
+    input.fill(.25f);
+    const auto result = filter.step(std::span(input).first(real_frames), output, true, 64);
+    REQUIRE(result.why == reason::done);
+    CHECK(filter.frames.transition_remaining() == 0);
+    const auto* expected = real_frames < 9 ? identity.data() : gain.data();
+    for (const auto& bank : filter.frames.banks)
+      CHECK(bank.coefficients.data() == expected);
+    filter.reset();
+    CHECK(filter.phase == stream_phase::open);
+    REQUIRE(filter.step(std::span(input).first(1), output, false, 1).produced == 1);
+    CHECK(output[0] == (real_frames < 9 ? .25f : .75f));
+  }
+}
+
+TEST_CASE("zo model: excited crossfade is invariant to windows budgets and backpressure") {
+  using driver = stream_driver<crossfade_filter>;
+  std::array<section_state, 12> a_state{}, b_state{};
+  std::array<double, 4> a_work{}, b_work{};
+  driver a, b;
+  const auto& old_co = zo_test_data::fixtures.front().sos;
+  const auto& new_co = zo_test_data::fixtures.back().sos;
+  REQUIRE(a.bind(old_co, 2, a_state, a_work, 2, 17));
+  REQUIRE(b.bind(old_co, 2, b_state, b_work, 2, 17));
+  std::array<float, 256> warm{}, warm_a{}, warm_b{};
+  for (std::size_t i = 0; i < warm.size(); ++i)
+    warm[i] = input_at(i);
+  REQUIRE(a.step(warm, warm_a, false, 128).produced == 128);
+  REQUIRE(b.step(warm, warm_b, false, 128).produced == 128);
+  REQUIRE(a.transition_to(new_co, 193));
+  REQUIRE(b.transition_to(new_co, 193));
+  std::array<float, 1024> input{};
+  for (std::size_t i = 0; i < input.size(); ++i)
+    input[i] = input_at(i + warm.size());
+  std::array<float, 1058> expected{}, actual{};
+  REQUIRE(a.step(input, expected, true, 529).why == reason::done);
+  std::size_t consumed = 0, produced = 0;
+  for (std::size_t call = 0; call < 10000; ++call) {
+    const auto offered = std::min<std::size_t>((call * 7 % 31) + 1, 512 - consumed);
+    const auto capacity = std::min<std::size_t>(call * 11 % 29, 529 - produced);
+    const auto r = b.step(std::span(input).subspan(2 * consumed, 2 * offered),
+                          std::span(actual).subspan(2 * produced, 2 * capacity),
+                          consumed + offered == 512, call * 13 % 23);
+    REQUIRE(r.why != reason::failure);
+    consumed += r.consumed;
+    produced += r.produced;
+    if (r.why == reason::done)
+      break;
+  }
+  CHECK(consumed == 512 && produced == 529 && b.phase == stream_phase::drained);
+  CHECK(actual == expected && a_state == b_state);
+  CHECK(b.frames.transition_remaining() == 0);
 }

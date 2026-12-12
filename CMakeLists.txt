@@ -82,7 +82,7 @@ elseif(VTR_BUILD_EXAMPLES AND VTR_PLATFORM STREQUAL "aarch64-kernel")
 endif()
 
 # Cross-library tests (tests/README.md).
-vtr_test(NAME smartvektor_model_test SOURCES tests/audio-model/smartvektor_model_test.cpp)
+vtr_test(NAME smartvektor_model_test SOURCES tests/audio-model/smartvektor_model_test.cpp DEPS signal-filter)
 if(TARGET smartvektor_model_test)
   target_link_options(smartvektor_model_test PRIVATE
     -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=aligned_alloc,--wrap=posix_memalign,--wrap=free)

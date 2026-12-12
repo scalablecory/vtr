@@ -359,3 +359,11 @@ The owner's subsequent best-available testing request is documented in the
 time-domain/native contract models now exercise sampled numeric/storage/window
 behavior. Their helpers are test-only, not hidden runtime primitives: deployment
 still requires the separate components and independent release gates above.
+
+The subsequent [code refactor](smartvektor/code-refactor.md) extracts the first
+independently shippable piece: experimental `signal-filter` 0.1.0, with normalized
+binary64 section coefficients/state, validation, evaluation and history mapping.
+The tree above remains the broader component proposal; sample/block adapters and
+generic streaming scheduling have not all become shipping libraries. The native
+model now composes this kernel with separate test-only frame, stream and optional
+crossfade policies. Conditioning remains an offline preparation experiment.

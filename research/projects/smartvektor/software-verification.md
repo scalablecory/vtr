@@ -1,5 +1,11 @@
 # Software-only verification results
 
+Historical baseline at `ce5314a` (23 Python tests, 16 native cases). Commands,
+numbers and scope below describe that revision. The subsequent independent
+`signal-filter` extraction, conditioned fixtures and explicit transition policies
+are documented in [current refactor evidence](code-refactor.md); the current
+worktree's test counts and mutations supersede this baseline.
+
 2026-12-11. The owner explicitly requested the best testing available without ZO
 hardware, captures or listening data. These results test ideal-circuit numerical
 realizations and executable **test models** of proposed contracts. They do not

@@ -147,3 +147,9 @@ The [software-only verification](../research/projects/smartvektor/software-verif
 now supplies private-model evidence for sampled numerical and storage/window/
 failure behaviors, including EQ-03/EQ-04 scenarios. It does not implement the whole
 profile or discharge the real-runner, curve, transition and shipping gates above.
+
+Follow-up [refactor evidence](../research/projects/smartvektor/code-refactor.md)
+covers the extracted `signal-filter` primitive and the specific test-model
+reset/history-projection/cold-crossfade policies. This supplies transition
+evidence for those mechanisms; the full sample-indexed automation profile,
+default contour calibration and generic graph runner remain separate work.

@@ -23,8 +23,9 @@ A new kind of cross-library test gets its directory here when its first test is 
 
 `audio-model/` contains a test-only executable model of the proposed audio/filter
 contracts and high-precision circuit fixtures. `smartvektor_model_test` verifies
-software feasibility before runtime components exist; it does not ship DSP/math
-primitives, implement the generic streaming framework, or establish ZO fidelity.
+software feasibility using the independently shipped `signal-filter` kernel;
+its frame/stream/crossfade adapters remain test-only. It does not implement the
+generic streaming framework or establish ZO fidelity.
 
 ## Large test files
 

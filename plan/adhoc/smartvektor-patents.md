@@ -464,6 +464,12 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       gain distribution against peaks/error/stability, and return specific errors
       with an explicit lifecycle. Preserve regression oracles and caller-owned
       storage; complete new-component gates and independent review. Goal active.
+      All five code mechanisms are now present; `code-refactor.md` records their
+      boundaries. Eight kernel tests and 27 native adapter cases pass, including
+      excited cascade crossfade partitioning, explicit borrowed-table lifetimes
+      and named sticky errors. GCC/optimized Clang/ASan+UBSan and FMA experiments
+      pass. Final mutations, standalone/release gate and quiet benchmark remain
+      in progress; do not treat the whole goal as complete yet.
 - [x] Complete the documented software-only time-domain/reference and native
       contract-model experiment suite requested by the owner. Evidence:
       `research/projects/smartvektor/software-verification.md`; 23 Python tests,
@@ -581,7 +587,9 @@ or add a new release gate. The branch also extends the ad-hoc plan index.
 [Author self-review](smartvektor-patents-self-review.md), recorded 2026-12-11 against
 `ce5314a`, preserves the two requested responses about development approach and
 code design. Its recommendations are recorded observations, not implemented
-changes or accepted architecture decisions.
+changes or accepted architecture decisions at that baseline. The owner's next
+request authorizes their code implementation; current scope/evidence is in
+`research/projects/smartvektor/code-refactor.md` and the work item above.
 
 ## Open questions
 
@@ -746,3 +754,10 @@ current research/design scope; they are not claimed complete by documentation.
 - 2026-12-11: The same review confirmed CB-03: nonzero subnormal power-of-two
   scaling can round and change a transfer coefficient. Recorded before its fix;
   require exact representability as well as finite/nonzero scaled values.
+- 2026-12-11: Implemented the five code changes and RF-01/RF-02 fixes, retaining
+  separate kernel/frame/stream responsibilities and pay-for-use crossfades.
+  Conditioned sections change 14/18 sampled layouts, best measured intermediate
+  peak ratio 0.90689; the 80-digit time-oracle error is 3.74e-13. Corrected
+  CB-01/CB-02/CB-03 with finite input/metric checks, overflow rejection and exact
+  representability checks, including retained regression probes. Gate/mutation/
+  quiet benchmark and final independent disposition remain open.

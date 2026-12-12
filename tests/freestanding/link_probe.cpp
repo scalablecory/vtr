@@ -50,6 +50,7 @@
 #include <vtr/platform/platform.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/pools/object_pool.hpp>
+#include <vtr/signal_filter/section.hpp>
 #include <vtr/sync/sync.hpp>
 #include <vtr/tcp/tcp.hpp>
 #include <vtr/telemetry/counters.hpp>
@@ -66,6 +67,13 @@
 #endif
 
 int vtr::platform::app_main() noexcept {
+  // Exercise the header-only kernel at runtime too: inclusion alone cannot prove
+  // its expected/error and floating arithmetic paths link on constrained targets.
+  volatile double input = .25;
+  signal_filter::section_state state{};
+  const auto sample = signal_filter::advance({.5, .25, 0, -.25, 0}, state, input);
+  if (!sample || *sample != .125 || state.z1 != .09375)
+    return 1;
   platform::print("freestanding link probe ok\n");
   return 0;
 }
