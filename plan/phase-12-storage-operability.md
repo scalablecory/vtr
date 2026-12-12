@@ -209,13 +209,20 @@ Placed by Claude under the delegation, 2026-12-11.
       template to match (finding 5). Partial, 2026-12-11: the template, and the fourteen
       READMEs that got a `## Files` section (above). Open: the rest, the pending list's
       components first (`tcp` among them).
-- [ ] Shorter always-loaded documents (finding 7):
+- [x] Shorter always-loaded documents (finding 7):
   - move per-target toolchain detail (Cortex-M, RV32, the arm64 kernel boards, the
     namespace lab) out of `CLAUDE.md` into a `toolchains` skill or
     `design/toolchains.md`, leaving a pointer;
   - cut `PLAN.md` status rows back to one short sentence, with the detail in
     `plan/history.md`;
   - add an index to `plan/reviews/` with each report's open-finding count.
+
+  Done 2026-12-11: `design/toolchains.md` holds AArch64 UEFI, the kernel boards and
+  QEMU 11, Cortex-M, RV32 and the namespace lab by hand; `CLAUDE.md` keeps the host
+  compilers, the x86-64 UEFI build and a pointer per block (22,633 bytes to 20,142).
+  The status rows are one sentence, their detail in `plan/history.md` ("Status-row
+  details"). `plan/reviews/README.md` indexes the reports with open counts and how they
+  were counted.
 - [ ] The four directories whose include path differs (`async-io` to `vtr/io/`,
       `executor` to `vtr/exec/`, `simulation` to `vtr/sim/`, `netstack` to `vtr/net/`),
       and the namespaces that differ (finding 6). Write a decision record: rename, or keep

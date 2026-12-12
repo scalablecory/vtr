@@ -262,3 +262,26 @@ Moved from `PLAN.md`'s status table on 2026-12-09:
   0049), the AArch64 kernel-image platform on raspi3b, raspi4b, virt and xlnx-zcu102
   (decision 0050), `hal/bcm2835` and `hal/cadence`, and the device tree's address,
   interrupt and clock references.
+
+Moved from `PLAN.md`'s status table on 2026-12-11, when the rows were cut back to one
+sentence (navigability review, finding 7):
+- Phase 9, in progress (started 2026-12-10, the owner's goal: through M5): M3 findings
+  and branch leftovers done; the TCP feature set in (timestamps, SACK, ECN, RACK-TLP,
+  CUBIC, pacing), SYN cookies, UDP by peer, IPv4 output fragmentation, DHCP options 26
+  and 121 and long options; IPv6 (decision 0043) with DHCPv6, its five RFC matrices
+  without open rows, SYN cookies and the indexed lookup over IPv6; a DNS stub resolver
+  (NTP by name); mDNS over IPv6 and DNS-SD (decision 0044), the web app browsable as
+  `_http._tcp`; virtio-net with ECAM, mergeable and indirect buffers and TCP
+  segmentation offload; per-core stacks with flow steering over multiqueue virtio
+  (`multiqueue-http`); the Linux differential over IPv4 and IPv6 with the extended TCP
+  features (D-SACK added).
+- Phase 11, in progress: `http2` (h2c, HPACK, RFC 9218 priorities; h2spec 146/146); TLS
+  ALPN and the review open.
+- Phase 12, in progress (started 2026-12-11): block devices (decision 0051, proposed) on
+  memory, io_uring and virtio-blk, MBR and GPT, FAT12/16/32 with power-loss sweeps;
+  nvme, exfat and the review open.
+- Phase 13, in progress: full NTP client, interleaved mode, oscillator statistics and
+  selection, and the carried items landed (decisions 0055 to 0058).
+- Phase 13b, started: the kernel-image platform boots raspi3b, raspi4b, virt and
+  xlnx-zcu102; BCM2835 drivers and the Cadence UART landed.
+- Phases 7 and 8: open findings carried to phases 8 and 9 respectively.
