@@ -78,13 +78,17 @@ run('x509', '-in', 'leaf.pem', '-outform', 'der', '-out', 'leaf.der')
 text = run('pkey', '-in', 'leaf.key', '-text', '-noout').stdout
 m = re.search(r'priv:\s*\n((?:\s+[0-9a-f:]+\n)+)', text)
 raw = bytes.fromhex(re.sub(r'[\s:]', '', m.group(1)))
-key_hex = (b'\0' * (32 - len(raw)) + raw)[-32:].hex()
+# The server reads its key from a file (never the command line, which every local user
+# can read in /proc), readable by this user only.
+fd = os.open(path('leaf.raw'), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+with os.fdopen(fd, 'wb') as f:
+    f.write((b'\0' * (32 - len(raw)) + raw)[-32:])
 
 # --- curl against the HTTPS server ----------------------------------------------------------
 
-srv = subprocess.Popen([https, 'serve', '--chain', path('leaf.der'), '--key', key_hex,
-                        '--connections', '2'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                       text=True)
+srv = subprocess.Popen([https, 'serve', '--chain', path('leaf.der'), '--key-file',
+                        path('leaf.raw'), '--connections', '2'], stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, text=True)
 port = int(srv.stdout.readline())
 base = 'https://server.test:%d' % port
 resolve = 'server.test:%d:127.0.0.1' % port
