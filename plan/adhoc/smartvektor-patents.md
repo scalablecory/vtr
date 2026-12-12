@@ -1173,3 +1173,9 @@ current research/design scope; they are not claimed complete by documentation.
   cases include impulses, steps, sweeps, noise and above-unity complete chains.
   ART-API-R1..R6 contracts are now explicit; versioned budgets and full baseline
   remain pending (R7). No readiness claim follows from these intermediate results.
+- 2026-12-12: Independent draft-code review records ART-RUN-R1 (root coefficient
+  storage versus nested writable-stage conflicts) and ART-RUN-R2 (contradictory
+  finite meter state) before fixes. Report:
+  [artifact runtime](../reviews/2026-12-12-contour-artifact-runtime.md).
+  Both require reproductions and failing-first regressions; component gates and
+  artifact acceptance remain open.
