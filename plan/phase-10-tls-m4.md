@@ -71,7 +71,26 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
         decision 0047 amendment 1; RFC 8448 traces, client against server, a misbehaving
         peer, `tls_connection_fuzz`, `tls_interop` (OpenSSL 3), footprint gates; matrix
         `research/protocols/compliance/rfc8446.md` (2026-12-11).
-  - [ ] Adversarial review of `tls` (fresh session).
+  - [x] Adversarial review of `tls`, `tls-stream` and `examples/https` (fresh session;
+        `plan/reviews/2026-12-11-p10-tls.md`, 2026-12-11): 4 confirmed bugs, 2 hazards;
+        24 of 27 mutations killed.
+  - [ ] Fixes for that review, each with the test that failed first (placed by Claude
+        under the delegation, 2026-12-11):
+    - P10T-1: `tls-stream` ignores cancellation while waiting for room in `out`
+      (`read`, `handshake` and its failure path); a peer sending KeyUpdates and never
+      reading holds an HTTPS slot for good. The tls-stream cancellation claim is
+      partial until then.
+    - P10T-2: the client keeps `master_` and its X25519 share after the handshake; wipe
+      them as the server does. Decision 0047's "secrets wiped" is partial until then.
+    - P10T-3: with record_size_limit, a rejected 0-RTT record over the limit ends the
+      handshake; skip it first (RFC 8446 4.2.10). `rfc8449.md` row 4 and `rfc8446.md`
+      row 36 partial until then.
+    - P10T-4: the server reports a client's plaintext alert after a refused ServerHello
+      as its own unexpected_message. `rfc8446.md` row 75 partial until then.
+    - P10T-5: tests that fail when a secret is not wiped (client `c_hs_`, server
+      `master_`).
+    - P10T-6: `examples/https` takes its private key on the command line and does not
+      wipe its copies; read it from a file and wipe.
 - [ ] Interoperability testing, fuzzing and an independent security review before any
       production claim.
 - [x] Write options through TLS (phase 7 contract): `flush` seals buffered plaintext
