@@ -7,3 +7,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - New (decision 0051): `block::memory_device`, a simulated block device with a volatile
   cache and power-loss injection (unflushed writes lost, torn or reordered), bit flips,
   failing ranges, stalls; `block::slice`, a window onto part of a device.
+- Storage review fixes (2026-12-11, `plan/reviews/2026-12-11-p12-storage.md`): a torn
+  write lands in any arrangement decision 0051 allows (each block old, new, or new bytes
+  before, after or between old ones; any number of blocks torn), with the earlier shape
+  kept as `tear_shape::new_prefix` (P12S-33); a write larger than the log (every write,
+  with no log) stays unflushed and can be lost or torn instead of being written through
+  (P12S-33); `power_faults::keep` and `lose_every_unflushed_write`; a failing range
+  whose end is past 2^64 reaches the end instead of failing nothing (P12S-9). Tests: a
+  flush makes the writes before it durable (P12S-7), writes from a lease at offset 4 KiB
+  (P12S-8, in the contract).
