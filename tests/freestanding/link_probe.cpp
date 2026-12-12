@@ -1,5 +1,5 @@
-// Freestanding link probe (kvm-x86_64 only). Includes every portable library's and driver's
-// public headers under the freestanding flags, and the build links every compiled
+// Freestanding link probe (all supported freestanding profiles). Includes every portable library's
+// and driver's public headers under the freestanding flags, and the build links every compiled
 // (non-header-only) portable library and driver in whole (--whole-archive) against the UEFI
 // platform runtime. A library that needs a runtime symbol the platform does not provide
 // (memchr, std::terminate, __udivti3, ...) fails this link in its own phase instead of when
@@ -100,6 +100,7 @@ int vtr::platform::app_main() noexcept {
       filter.process(decoded, output).produced != 1 ||
       !audio_sample::encode(wav::format::float32, output, bytes))
     return 5;
+  filter.unbind(); // Release exclusive frame/state views before the next composition.
   audio_dynamics::config dyn_config;
   dyn_config.amount = 1;
   dyn_config.curve.threshold_db = -120;

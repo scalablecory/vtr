@@ -1095,3 +1095,7 @@ current research/design scope; they are not claimed complete by documentation.
   Edited/formatted this root test while gates were in standalone component
   checks and the tidy reader was in unrelated media TUs; its next four link
   builds and final QEMU runs validate the actual serial composition.
+- 2026-12-12: Made the freestanding test release its earlier static cascade
+  before reusing frame/state storage for dynamic compositions, matching the
+  reviewed exclusive-borrow contract. No DSP behavior changed; final Contour
+  links/runtime checks exercise this corrected test lifecycle on all four profiles.
