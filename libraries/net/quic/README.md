@@ -1,0 +1,148 @@
+# quic
+
+Status: experimental (0.1.0). Decision 0063.
+
+QUIC version 1 (RFC 9000, RFC 8999's invariants) with its packet protection (RFC 9001)
+and loss recovery with NewReno (RFC 9002), for either role, sans-I/O over caller storage.
+The TLS 1.3 handshake plugs in through a narrow interface (`vtr/quic/tls.hpp`); the TLS
+library's adapter is a phase 11 sub-item, so today the transport is tested against a test
+double and RFC 9001's vectors, not a real TLS peer. It depends on `core`, `crypto`, `tls`
+(only `hkdf_expand_label`), `random`, `time`, `buffer`, `pools`, `coro` and the
+`async-io` concepts: no executor, `uring`, UDP stack or platform code. An application
+that serves HTTP/1.1 or HTTP/2 links none of it (the footprint gates below).
+
+- `vtr/quic/varint.hpp`, `packet.hpp`, `frame.hpp`, `transport_params.hpp`: the
+  variable-length integer reader and writer; long and short headers (any version's
+  invariant fields), packet number encoding and decoding, Version Negotiation, Retry with
+  its integrity tag, stateless resets; every frame type with its encoding rules
+  (FRAME_ENCODING_ERROR for each malformed form); transport parameters with every check
+  of RFC 9000 18.2.
+- `vtr/quic/protection.hpp`: `packet_key` (AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305;
+  key, IV and header protection key from a secret by "quic key", "quic iv", "quic hp";
+  the next key phase by "quic ku"), the Initial secrets, header protection, the AEAD
+  limits.
+- `vtr/quic/tls.hpp`: what QUIC needs from TLS. `tls_session::start` and `provide` take
+  CRYPTO bytes per encryption level; the session answers through `handshake_sink`
+  (`write_handshake` per level, `set_write_secret` and `set_read_secret` per level and
+  suite); the transport parameters travel as an opaque extension both ways. An alert
+  becomes CRYPTO_ERROR (0x100 + alert).
+- `vtr/quic/connection.hpp` (`src/connection.cpp` receives, `src/send.cpp` sends and
+  recovers): `connection` over `connection_storage<Streams, StreamBuffer, CryptoBuffer,
+  SentPackets>`. `receive(datagram, from, local, now)`, `send(out, now)` (one datagram
+  of coalesced packets, padded where RFC 9000 14.1 and 8.2 say), `next_timeout` and
+  `on_timeout`, `poll_event`; streams with `open_stream`, `write(id, data,
+  write_option)`, `read`, `reset_stream`, `stop_sending`; `close`, `migrate`,
+  `update_keys`. Connection IDs are issued up to the peer's limit and an issue budget,
+  retired on request; paths are validated with PATH_CHALLENGE; a server follows a client
+  to a new address after validation; Retry, Version Negotiation, stateless reset, idle
+  timeout and the closing and draining periods are handled.
+- `vtr/quic/recovery.hpp`: the RTT estimator and NewReno, alone. The connection runs loss
+  detection (packet and time thresholds), the PTO with the client's anti-deadlock probe,
+  and persistent congestion over consecutive lost packets of one space.
+- `vtr/quic/endpoint.hpp`: the server side of a port. It routes datagrams to the slots by
+  DCID, starts a connection for a valid client Initial, answers Version Negotiation,
+  Retry (`require_retry`, HMAC tokens bound to the address, the IDs and the time), and
+  stateless resets (smaller than their trigger, at least 21 bytes, rate limited).
+- `vtr/quic/adapter.hpp`: `driver<Socket, Timers>` runs a client connection (`run`) or
+  an endpoint (`serve`) on any `io::datagram_socket` and `io::timer_service`, calling the
+  application's handler each turn; failures back off (1 ms doubling to 1 s).
+
+Write options (phase 11): `write(id, data, write_option::none)` buffers; new bytes leave
+once a packet's worth is buffered (`max_datagram_size - 64`). `flush` sends what is
+buffered now; `flush_and_shutdown_write` also sets FIN on the last STREAM frame (a FIN-only
+frame only when nothing is left to send). Buffered data leaves in as few packets as fit
+(`quic_connection_test` "quic write options: ...": 5000 bytes leave in five 1200-byte
+packets).
+
+Untrusted input: every datagram (headers, frames, transport parameters, Retry and Version Negotiation), fuzzed by `quic_packet_fuzz`
+Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_no_quic_footprint`
+
+## Ownership, cancellation, allocation
+- No heap, no exceptions, no RTTI. Every table is fixed (`connection_storage`, the limits
+  in `connection.hpp`); what does not fit is refused or counted in `stats`, never grown.
+- `receive` decrypts in place: the datagram's bytes are overwritten. `send` writes into
+  the caller's buffer. Stream data is copied into the stream's send ring and held until
+  acknowledged; received data waits in the stream's receive ring (its flow-control
+  window) until read.
+- The driver owns its leases for the duration of each operation and reuses them only
+  after the operation's terminal completion; a canceled receive (the timer, `wake()`, or
+  `stop`) returns its buffer before the next wait.
+- Entropy (connection IDs, PATH_CHALLENGE data, stateless reset bytes) and the static
+  key (reset tokens, Retry tokens) come from the config and have no defaults.
+
+## Limits
+- `max_frames_per_packet` (10) retransmittable frames recorded per packet; `max_local_cids`
+  (8) and `max_peer_cids` (8) connection IDs; `received_ranges` (16) packet number ranges
+  per space (the lowest is forgotten, and older packets count as duplicates);
+  `buffer_ranges` (8) byte ranges per stream direction (out-of-order fragments past that
+  are dropped and come again).
+- When every sent-packet record of a space is live, new data waits as for the congestion
+  window; a PTO probe then evicts the oldest record, whose frames are sent again.
+- The TLS flight of each level must fit `CryptoBuffer` (a certificate chain at the
+  Handshake level); a larger one fails the handshake with internal_error.
+- Our stream limits (`max_streams_bidi + max_streams_uni`) must fit the storage's stream
+  slots; `connect` and `accept` refuse a config that does not.
+
+## Not supported
+0-RTT, NEW_TOKEN issuance (a client ignores the frame), use of preferred_address (it is
+validated), ECN, DPLPMTUD (datagrams are `max_datagram_size`, 1200 by default), QUIC
+version 2, the datagram and ACK frequency extensions, pacing, CUBIC (tcp's is compiled
+into tcp and cannot be shared, decision 0063), buffering of packets that arrive before
+their keys (they are dropped; the peer's retransmission recovers them).
+
+## Known hazards
+- **No real TLS yet.** The handshake is proven against a test double that follows TLS's
+  message flow and levels, and against RFC 9001's vectors. Until the TLS adapter lands,
+  nothing authenticates the peer.
+- **The driver uses one socket.** Client migration to a second local socket is the
+  connection's API (`migrate`) and is tested sans-I/O; the driver does not wire a second
+  socket.
+- **Routing is a linear search** of the endpoint's slots: fine for tens of connections.
+
+## Verification
+- `quic_protection_test`: RFC 9001 Appendix A byte for byte: the Initial secrets, keys,
+  IVs and hp keys (A.1); the client's and the server's Initial packets protected and
+  opened again (A.2, A.3); the Retry tag (A.4); the ChaCha20-Poly1305 short header packet
+  and the key update secret (A.5); AES-256-GCM, tampering, header protection bounds.
+- `quic_codec_test`: RFC 9000 A.1's integers, A.2 and A.3's packet numbers, every header
+  type and truncation, every frame written and parsed back, 20 malformed frames, every
+  transport parameter rule. `quic_recovery_test`: RFC 9002's RTT and NewReno arithmetic.
+- `quic_connection_test`: the connection's own third Initial (after two PTOs) is RFC 9001
+  A.2's packet byte for byte, and a server opens A.2's packet and hands the exact
+  ClientHello to TLS; handshakes; 100 KB transfers each way; the write options; twelve
+  fixed seeds of a link with 10% loss, 5% duplication, 20% reordering and 3% corruption,
+  and one with 30% loss; small flow-control windows; stream limits; RESET_STREAM and
+  STOP_SENDING; key updates by either side and by interval; migration; idle timeout;
+  closing; stateless reset; Version Negotiation; Retry; the 3x amplification limit; three
+  cipher suites; STREAMS_BLOCKED once per limit; the idle timeout's three-PTO floor.
+  24 cases.
+- `quic_misbehaviour_test`: 30 cases (the integrity limit among them): each nameable peer misbehaviour (flow control at
+  both levels, stream limits, stream states, final sizes, ACKs of unsent packets, frames
+  only a server sends, CID retirement and issue abuse, unknown and truncated frames,
+  reserved bits, empty packets, CRYPTO overflow, STREAM in an Initial, TLS alerts, a bad
+  Finished, missing and invalid transport parameters) closes with the error RFC 9000
+  names, and the frame type; resource exhaustion (retirement loops against the issue
+  budget, PATH_CHALLENGE floods, reassembly ranges, packet number gaps, a full
+  sent-packet ring, slots) leaves the connection working.
+- `quic_endpoint_test`: routing, slots, short Initials, Version Negotiation, stateless
+  reset size and rate, a reset loop that shrinks to nothing, Retry tokens.
+- `quic_adapter_test` (the simulated twin): a client and an endpoint on the simulator's
+  datagram sockets and the executor's timers, a clean link and four seeds of jitter, 8%
+  loss and 5% duplication.
+- Fuzz target `quic_packet_fuzz` (headers, frames, transport parameters, the endpoint, a
+  client's Initial-level frame processing, raw datagrams), 22 seeds in `fuzz/corpus`.
+- Mutations (`tools/mutate.py --spec tests/mutations.json`): 31 of 31 killed (each
+  entry names the behaviour and the test that catches it). Not in the spec: the eviction's
+  own requeue of the evicted record's frames (`slot_for_record`) is, today, an equivalent
+  mutant: records are evicted only by PTO probes, and the PTO has just requeued the same
+  oldest record. It stays as a guard for any future evicting sender.
+- The harness fails a run that floods (256 datagrams from one side at one instant) or
+  stops virtual time, so a send loop is a failed check, not a hang.
+- Compliance: `research/protocols/compliance/rfc9000.md` (68 rows; the partial ones name
+  their gaps). Interop with another implementation waits for real TLS.
+- `partial: adversarial review not run`.
+
+## Benchmarks
+`benchmarks/quic_bench.cpp`: sealing and opening a 1200-byte packet under AES-128-GCM and
+ChaCha20-Poly1305 (AEAD and header protection), parsing an ACK and a STREAM frame, and a
+client's first datagram. Not yet measured: the machine is shared with other builds.

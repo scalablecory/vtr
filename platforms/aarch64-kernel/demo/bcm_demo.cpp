@@ -22,9 +22,15 @@ constexpr unsigned timer_line = 2, timer_channel = 1;
 int matches = 0;
 
 task<void> system_timer_task(exec::interrupt_source& irq, bcm2835::system_timer<bus>& st, int n) {
+  using compare = bcm2835::system_timer<bus>::compare;
   for (int i = 0; i < n; ++i) {
-    if (!st.arm_after(timer_channel, 20'000)) // 20 ms
+    const compare c = st.arm_after(timer_channel, 20'000); // 20 ms
+    if (c == compare::refused)
       co_return;
+    if (c == compare::passed) { // the time came before the compare landed: no interrupt
+      platform::print("system timer: a compare landed after its time\n");
+      continue;
+    }
     auto r = co_await irq.wait(timer_line);
     if (r && st.matched(timer_channel))
       ++matches;

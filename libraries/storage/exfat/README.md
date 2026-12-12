@@ -19,7 +19,9 @@ freestanding; no allocation.
   size by size or as asked, one FAT, the bitmap, a compressed up-case table, the root
   directory with an optional label, both boot regions with their checksums.
 - `vtr/exfat/check.hpp`: `exfat::check(volume, bitmap)`, a read-only consistency check
-  as `fsck.exfat -n` makes it (below).
+  as `fsck.exfat -n` makes it, and `exfat::repair(volume, bitmap, report)`, the same
+  walk fixing what it finds (below). A cluster reached twice is one `cross_links`,
+  whether two sets share a first cluster or a chain runs into another.
 - `vtr/exfat/name.hpp`: UTF-8 and UTF-16, name validity, the name hash, the set, boot
   and table checksums, and the up-case table (`upcase_map`, `upcase_reader`).
 
@@ -56,13 +58,14 @@ be lost, torn or reordered):
    entry set and reused at once.
 3. **rename** writes the new entry set and makes it durable (a `sync()`) before deleting
    the old one, then syncs the deletion: a power cut during the call leaves the old name,
-   the new one, or both (the checker reports `duplicates`), never neither; a rename that
+   the new one, or both (two entry sets naming one chain: the checker reports a
+   cross-link), never neither; a rename that
    returned is durable. **A directory that grows** (a new cluster) needs a new length in
    its own entry set; updated in place, a torn sector would invalidate the set and lose
    the directory with everything below it. So the set is copied with the new length into
    free entries of the parent, the copy synced, the old set deleted and synced (two
    syncs per growth): a cut leaves the old length (the entries being added in the new
-   cluster unseen), the new one, or both (`duplicates`). Where the parent has no free
+   cluster unseen), the new one, or both (a cross-link, as for rename). Where the parent has no free
    entries without growing itself (and is not the root), the set is updated in place.
 4. **What a completed `sync()` or `unmount()` wrote stays**, unless that file or
    directory entry is changed again and power fails during the change (point 6).
@@ -75,16 +78,36 @@ be lost, torn or reordered):
    data length that disagrees with its chain, an entry set whose checksum fails (a torn
    directory sector, or a set across two sectors of which one landed: the set is then
    not listed, its file is gone and its clusters are lost), or secondary entries left
-   without their file entry (a removal that landed in part); and point 3's duplicates.
-   Never a cross-link, never a cluster in use that the bitmap calls free, never a chain
+   without their file entry (a removal that landed in part); and point 3's two sets
+   naming one chain, which is the only cross-link a power cut leaves. Never a cluster in
+   use that the bitmap calls free, never a chain
    into a cluster out of range, and never a damaged boot region: VolumeDirty, the one
    field written after format, is outside the boot checksum, and a torn boot sector
    holds the old or new flag. VolumeDirty is set while mounted for writing (written and
    flushed at mount) and cleared by `unmount()`, so a volume that was not unmounted says
-   so (`was_dirty()`). A volume found dirty at mount stays dirty after `unmount()`.
-
-The library does not repair: running `fsck.exfat -y` (or a future repair pass) after
-`was_dirty()` reclaims lost clusters and fixes lengths.
+   so (`was_dirty()`).
+7. **A volume found dirty is not written until it is repaired.** Point 3's two names
+   for one file are one `remove` away from a cross-link: removing either name frees
+   clusters the other still names, and the next file takes them (review P12S-2). So a
+   writable mount of a dirty volume sets `needs_repair()`, and every write (`open` with
+   create or truncate, `write`, `truncate`, `mkdir`, `remove`, `rename`) fails with
+   `needs_repair` until `exfat::repair()` succeeds; reads work throughout. Repair walks
+   the tree as the checker does: of two entry sets reaching one cluster, the one found
+   second in the walk (depth first, in directory order) is deleted whole, so the file
+   keeps exactly one name (which one is not chosen: an application that renamed it
+   looks for both); broken entry sets and orphan secondary entries are deleted; a chain
+   ending early is cut, a length the chain cannot hold or a NameHash that is wrong is
+   rewritten (with the set checksum); clusters in use are marked in the bitmap; the
+   entry changes are synced before lost clusters are freed, so a cut during repair
+   never leaves a freed cluster named. Then the volume takes writes, and `unmount()`
+   clears VolumeDirty. Repair refuses (`corrupt`, `unsupported`) a volume whose bitmap,
+   up-case table or root chain is broken, or whose tree is deeper than
+   `max_check_depth`: it stays readable and refuses writes. The sweeps below check,
+   after every cut, that repair leaves a clean volume and that writes after it (the
+   other name and two files removed, a file that reuses what they freed) keep it so.
+   A clean volume whose bitmap calls a cluster of the bitmap, the up-case table or the
+   root free (damage, not a power cut) needs repair as well, so the allocator never
+   hands one out.
 
 ## Ownership, cancellation, allocation
 
@@ -118,8 +141,9 @@ come from the default pool (the deepest chain is a create in a growing directory
 
 ## Known hazards
 
-- **No repair.** A volume left dirty by a power loss stays usable, but lost clusters are
-  not reclaimed and a length mismatch is not fixed until `fsck.exfat` runs.
+- **A dirty volume is read-only until repaired** (point 7): a composition that mounts
+  for writing checks `needs_repair()` and runs `exfat::repair()`. After a cut mid-rename
+  the file keeps one of its names, either one.
 - **A torn directory sector loses the entry set being changed in it** (point 6): the
   file whose length was being updated is not listed afterwards. exFAT's set checksum
   makes any partial set invalid; FAT, without one, keeps such an entry with a mixed size.
@@ -164,7 +188,7 @@ TRIM, repair.
   directory's contents, onto an existing name, into itself); no space leaving the volume
   unchanged (the conversion to a chain undone); a failing device and a read-only mount;
   the checker finding a lost cluster, a cluster in use marked free, a bad set checksum, a
-  bad name hash, a cross-link, two entries for one file (duplicates, not a cross-link), a
+  bad name hash, a cross-link, two entries for one file (a cross-link too: P12S-3), a
   chain longer than the length, a chain out of range, a valid data length past the
   length, orphan secondary entries; a chain loop read without a hang, a contiguous file
   running off the volume read as `corrupt`; three flushes per sync.
@@ -177,19 +201,27 @@ TRIM, repair.
   variants) checked by `fsck.exfat -n`.
 - Crash consistency (`exfat_test`, the guarantees above): a workload of creates, appends
   (a file growing in place, then as a chain), a new directory with twelve entries, a
-  truncate, a remove and an overwrite, with a power cut at every one of its writes (four
-  fault seeds each) with 512-byte clusters, and at every second with 4 KiB clusters,
-  each with its own fault seed (lost, torn and reordered unflushed writes). After each:
-  the volume mounts; no cross-link, no cluster in use marked free, no bad chain, no bad
-  boot region; the three untouched files read back exactly; a file synced before the
-  cut reads back exactly. The test prints how many volumes came back clean and with each
-  allowed inconsistency; on 2026-12-11: 236 cuts with 512-byte clusters, all mounted, 153
-  clean, 80 with lost clusters, 19 with a length mismatch, 2 with a bad entry set, 16
-  with duplicate directory sets; 52 cuts with 4 KiB clusters, 40 clean, 12 with lost
-  clusters. The sweep found that a directory's set updated in place loses the directory
+  truncate, a remove, an overwrite and a rename across directories, with a power cut at
+  every one of its writes with 512-byte clusters (a four-sector cache, three fault draws
+  each, and a sixteen-sector one, two), and at every second with 4 KiB clusters (lost,
+  torn and reordered unflushed writes). After each: the volume mounts, found dirty and
+  refusing writes; at most one cross-link, and then two sets naming one chain (both
+  names of the renamed file, or a growing directory's two sets); no cluster in use
+  marked free, no bad chain, no bad boot region; the three untouched files read back
+  exactly; a file synced before the cut reads back exactly. Then `repair()`: clean,
+  never both names, every file the workload touched absent or holding bytes of one of
+  its versions; then the other name and two files removed and a file written into what
+  they freed: clean, every file intact. `VTR_CRASH_DRAWS=16` multiplies the draws for a
+  soak. On 2026-12-11: 329 cuts with 512-byte clusters, all mounted, 153 clean, 161 with
+  lost clusters, 37 with a length mismatch, 6 with a bad entry set, 23 with two sets
+  naming one chain (4 of them the renamed file), 176 changed by repair; 59 cuts with
+  4 KiB clusters, 16 clean, 43 with lost clusters. The sweep found that a directory's set updated in place loses the directory
   when its sector tears (a synced file below it vanished); the copy of point 3 followed.
   A rename cut at every write, eight seeds each: the file keeps at least one name with
-  its bytes; duplicates only when both names remain, never a cross-link.
+  its bytes; a cross-link only when both names remain; repaired, the file has one name,
+  and removing the other and writing a new file into what that freed (the review's
+  P12S-2 repro) leaves it intact. A system cluster the bitmap calls free makes the
+  mount need repair; a read past 2^32 clusters is `corrupt`.
 - Write order, on a write-through device cut at every write (a write is durable when
   issued, so the cut shows the issue order), on a volume whose only free clusters hold
   old bytes that look like file entries: a directory grown into such a cluster never
@@ -204,8 +236,8 @@ TRIM, repair.
   the last contiguous cluster to the new one; a contiguous file growing in place; bytes
   past the valid data length read as zeros; sets within one sector; end markers left
   behind made unused entries; a failed grow giving its clusters back; a truncated chain
-  ending at its new last cluster; the checker counting lost clusters and telling
-  duplicates from cross-links.
+  ending at its new last cluster; the checker counting lost clusters. (Telling
+  duplicates from cross-links was dropped: the two are one hazard, P12S-3.)
 - Freestanding: a translation unit instantiating `volume`, `format` and `check` over
   `block::memory_device`, compiled with `-ffreestanding -fno-exceptions -fno-rtti` by
   g++-14 and clang++-20, needs only `memcpy`, `memset`, `memcmp`, `memmove` and `strlen`

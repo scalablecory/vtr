@@ -14,9 +14,10 @@
 // calls the port's kick (set_kick), which should make the poller run (self_interrupt of
 // its line); the canceled operation completes from that poll.
 //
-// Bounded waits: shutdown waits in poll for the transmitter to drain, at most six
-// character times, then holds the BREAK for two; a transmitter that has not drained by
-// then (flow control holding it) is waited for again at the next poll, never cut off.
+// No busy waits: the BREAK is a sequence of steps taken at polls (the transmitter
+// drained, the line held in BREAK for two character times, released). While a step is
+// pending each poll kicks the poller (set_kick), so the core runs other work between
+// polls; a transmitter that flow control holds is waited for, never cut off.
 #pragma once
 
 #include <coroutine>
@@ -92,22 +93,29 @@ public:
     rx_.clear();
     tx_.clear();
     counts_ = {};
-    eof_ = shut_ = shut_sent_ = closed_ = false;
+    eof_ = shut_ = shut_sent_ = closed_ = drain_counted_ = false;
+    release_break();
     open_ = true;
     return true;
   }
-  // Masks the UART's interrupts and ends loopback (the console may use it again). Waiting
-  // operations complete with error::closed at the next poll.
+  // Masks the UART's interrupts and ends loopback (the console may use it again); a BREAK
+  // still held is released. Waiting operations complete with error::closed at the next
+  // poll.
   void stop() noexcept {
+    release_break();
+    shut_ = false; // no BREAK is begun on a stopped port
     uart_.close();
     open_ = false;
     closed_ = true;
   }
   // The stream on this port (one at a time: a new one takes the port over, and starts
-  // with the bytes received since the last BREAK).
+  // with the bytes received since the last BREAK; the last one's BREAK, if still held,
+  // is released).
   stream connect() noexcept {
+    release_break();
     closed_ = !open_;
-    shut_ = shut_sent_ = eof_ = false;
+    shut_ = shut_sent_ = eof_ = drain_counted_ = false;
+    kick(); // characters that arrived before open raise no interrupt on QEMU's PL011
     return stream(this);
   }
   // Called on a cancellation, from inside request_cancel: it must not resume anything,
@@ -127,8 +135,7 @@ public:
     counts_.breaks += e.breaks;
     counts_.errors += e.errors;
     counts_.overruns += e.overruns;
-    if (shut_ && !shut_sent_ && tx_.empty())
-      send_break();
+    advance_break();
     if (reader_ && finish_read(*reader_)) {
       auto* op = std::exchange(reader_, nullptr);
       op->reg_.unregister();
@@ -139,6 +146,8 @@ public:
       op->reg_.unregister();
       op->h_.resume();
     }
+    if (break_pending() || e.rx_left)
+      kick(); // the next step of the BREAK, or the characters service left, next poll
   }
   [[nodiscard]] const port_counters& counters() const noexcept { return counts_; }
   [[nodiscard]] uart<B>& device() noexcept { return uart_; }
@@ -297,8 +306,10 @@ private:
   struct tx_side {
     port& p;
     bool get(std::uint8_t& b) noexcept { return p.tx_.pop(b); }
-    // A shutdown waits for the transmitter to drain: keep its interrupt.
-    bool waiting() const noexcept { return p.shut_ && !p.shut_sent_; }
+    // The BREAK's steps come from kicks, not the transmit interrupt (which says nothing
+    // about the shifter going idle, and would fire on every return while the FIFO is
+    // empty).
+    bool waiting() const noexcept { return false; }
   };
 
   void kick() noexcept {
@@ -323,8 +334,10 @@ private:
         rx_.pop(b);
         out[i] = static_cast<std::byte>(b);
       }
-      if (was_full)
+      if (was_full) {
         uart_.room_again();
+        kick(); // what waits in the FIFO may raise no interrupt of its own
+      }
       op.r_ = n;
       return true;
     }
@@ -369,27 +382,43 @@ private:
     if (shut_)
       return;
     shut_ = true;
-    transmit(); // the transmit interrupt stays on until the BREAK is sent
-    if (tx_.empty())
-      send_break();
+    transmit();
+    advance_break();
+    if (break_pending())
+      kick();
   }
 
-  // The BREAK that ends the stream, once the transmitter has drained (at most six
-  // character times waited here; else at the next poll, the transmit interrupt kept).
-  void send_break() noexcept {
-    const auto until = clock_.now().ns + 6 * char_ns_;
-    while (!uart_.drained())
-      if (clock_.now().ns >= until) {
-        ++counts_.drain_waits;
+  // A BREAK is due and not yet released.
+  [[nodiscard]] bool break_pending() const noexcept { return shut_ && !shut_sent_; }
+
+  // Takes the BREAK's next step if it is due, never waiting: once the ring is empty and
+  // the transmitter drained, the line goes into BREAK; two character times later (at a
+  // later poll) it is released and the stream's end is sent.
+  void advance_break() noexcept {
+    if (!break_pending() || !tx_.empty())
+      return;
+    if (!breaking_) {
+      if (!uart_.drained()) {
+        if (!drain_counted_) {
+          drain_counted_ = true;
+          ++counts_.drain_waits;
+        }
         return;
       }
-    uart_.set_break(true);
-    const auto hold = clock_.now().ns + 2 * char_ns_;
-    while (clock_.now().ns < hold) {
+      uart_.set_break(true);
+      breaking_ = true;
+      break_until_ = clock_.now().ns + 2 * char_ns_;
+      return;
     }
-    uart_.set_break(false);
+    if (clock_.now().ns < break_until_)
+      return;
+    release_break();
     shut_sent_ = true;
-    transmit(); // nothing left: the transmit interrupt masked
+  }
+  void release_break() noexcept {
+    if (breaking_)
+      uart_.set_break(false);
+    breaking_ = false;
   }
 
   uart<B> uart_;
@@ -402,7 +431,9 @@ private:
   void (*kick_)(void*) noexcept = nullptr;
   void* kick_ctx_ = nullptr;
   std::int64_t char_ns_ = 86'806; // 115200 baud
+  std::int64_t break_until_ = 0;  // when a held BREAK may be released
   bool open_ = false, eof_ = false, shut_ = false, shut_sent_ = false, closed_ = true;
+  bool breaking_ = false, drain_counted_ = false;
 };
 
 } // namespace vtr::arm::pl011

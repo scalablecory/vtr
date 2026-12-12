@@ -518,3 +518,80 @@ TEST_CASE("devicetree: bad specifiers: no parent, bad cell counts, dangling phan
   empty.each_child([&](const dt::node&) { return ++kids, true; });
   CHECK_EQ(kids, 0u);
 }
+
+// P13B-3: the reservation block is read (and checked), so the platform can keep the
+// firmware's memory out of its own.
+TEST_CASE("devicetree: the memory reservation block's entries, checked") {
+  builder t;
+  t.reserve(0x0, 0x1000).reserve(0x3b400000, 0x00c00000);
+  t.begin("").end();
+  const auto bytes = t.finish();
+  const auto b = parse(bytes);
+  REQUIRE(b.has_value());
+  REQUIRE(b->reservation(0).has_value());
+  CHECK_EQ(b->reservation(0)->address, 0u);
+  CHECK_EQ(b->reservation(0)->size, 0x1000u);
+  REQUIRE(b->reservation(1).has_value());
+  CHECK_EQ(b->reservation(1)->address, 0x3b400000u);
+  CHECK_EQ(b->reservation(1)->size, 0x00c00000u);
+  CHECK(!b->reservation(2));
+  // None: the virt-like tree's block holds only its terminator.
+  const auto v = dt::testing::virt_like();
+  CHECK(!parse(v)->reservation(0));
+  auto with = [&](std::uint32_t off) {
+    auto c = bytes;
+    for (int s = 3; s >= 0; --s, off >>= 8)
+      c[16 + static_cast<std::size_t>(s)] = static_cast<std::byte>(off & 0xff);
+    return c;
+  };
+  CHECK(parse(with(44)).error() == dt::error::bad_layout); // not 8-byte aligned
+  CHECK(parse(with(32)).error() == dt::error::bad_layout); // inside the header
+  CHECK(parse(with(static_cast<std::uint32_t>(bytes.size()))).error() ==
+        dt::error::bad_layout); // no terminator inside the blob
+  // Misaligned and nothing else wrong: an entry (2^32, 0) puts 16 zero bytes at offset 44,
+  // a terminator there if alignment were not checked.
+  builder z;
+  z.reserve(0x1'0000'0000, 0);
+  z.begin("").end();
+  auto zb = z.finish();
+  REQUIRE(parse(zb).has_value());
+  zb[19] = std::byte{44};
+  const auto misaligned = parse(zb);
+  CHECK(!misaligned.has_value() && misaligned.error() == dt::error::bad_layout);
+  // Entries running to the end of the blob without a terminating pair.
+  auto open = bytes;
+  for (std::size_t i = 40; i < open.size(); ++i)
+    open[i] = std::byte{0xff};
+  CHECK(!parse(open).has_value());
+}
+
+// P13B-13: DMA addresses through every bus level's dma-ranges (the BCM2711's emmc2bus
+// inside scb), not only the nearest's.
+TEST_CASE("devicetree: dma-ranges on two bus levels compose") {
+  builder t;
+  t.begin("").prop_cells("#address-cells", {1}).prop_cells("#size-cells", {1});
+  t.begin("scb")
+      .prop_cells("#address-cells", {1})
+      .prop_cells("#size-cells", {1})
+      .prop("ranges", nullptr, 0)
+      // scb bus 0x10000000 is CPU 0x0, 1 GiB
+      .prop_cells("dma-ranges", {0x10000000, 0x00000000, 0x40000000});
+  t.begin("emmc2bus")
+      .prop_cells("#address-cells", {1})
+      .prop_cells("#size-cells", {1})
+      .prop("ranges", nullptr, 0)
+      // emmc2bus 0xc0000000 is scb 0x10000000, 1 GiB
+      .prop_cells("dma-ranges", {0xc0000000, 0x10000000, 0x40000000});
+  t.begin("emmc2").prop_cells("reg", {0x7e340000, 0x100}).end();
+  t.end().end();
+  t.begin("plain").begin("dev").end().end();
+  t.end();
+  const auto bytes = t.finish();
+  const auto b = parse(bytes);
+  REQUIRE(b.has_value());
+  const auto emmc = b->find_path("/scb/emmc2bus/emmc2");
+  REQUIRE(emmc.has_value());
+  CHECK(b->dma_address(*emmc, 0x1000) == 0xc0001000u);
+  CHECK(!b->dma_address(*emmc, 0x50000000)); // past scb's window
+  CHECK(b->dma_address(*b->find_path("/plain/dev"), 0x1234) == 0x1234u);
+}

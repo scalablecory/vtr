@@ -13,6 +13,7 @@
 #include <vtr/fat/format.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
@@ -379,6 +380,134 @@ TEST_CASE("fat: format picks the type by size and mounts clean") {
         fat::error::unsupported); // too few clusters for FAT32
 }
 
+// P12S-6: options the boot sector cannot carry are refused before anything is written,
+// never a volume that its own mount (or any other) refuses.
+TEST_CASE("fat: format refuses a cluster size, media byte or label it cannot write") {
+  const fat::format_options bad[] = {
+      {.sectors_per_cluster = 3},
+      {.sectors_per_cluster = 6},
+      {.sectors_per_cluster = 256},
+      {.media = 0x12},
+      {.media = 0xf7},
+      {.label = nullptr},
+      {.type = fat::format_options::type_choice::fat16, .root_entries = 0},
+  };
+  for (const auto& o : bad) {
+    disk d(fat16_blocks, false);
+    CHECK(format(d, o).error() == fat::error::invalid_argument);
+    CHECK(
+        std::all_of(d.media.begin(), d.media.end(), [](std::byte b) { return b == std::byte{0}; }));
+  }
+  for (const std::uint32_t spc : {1u, 2u, 4u, 8u}) { // what it accepts, it mounts
+    disk d(fat16_blocks);
+    REQUIRE(format(d, {.sectors_per_cluster = spc, .media = 0xf0}));
+    fs f(d);
+    REQUIRE(f.mount());
+    CHECK_EQ(f.v.geometry().sectors_per_cluster, spc);
+    CHECK_EQ(f.v.geometry().media, 0xf0u);
+  }
+}
+
+// P12S-1: FSInfo's free count is a hint (spec 5). One too low, as another OS or a power cut
+// leaves it, must not refuse allocations while the FAT has free clusters; a dirty volume's
+// count is not trusted at all.
+TEST_CASE("fat: a stale FSInfo free count does not refuse allocations") {
+  for (const std::uint32_t hint : {0u, 3u}) {
+    disk d(fat32_blocks, false);
+    REQUIRE(format(d, fat32_options()));
+    store_le32(d.media.data() + 512 + 488, hint);
+    fs f(d);
+    REQUIRE(f.mount());
+    CHECK_EQ(f.v.free_hint(), hint);
+    for (int i = 0; i < 6; ++i)
+      CHECK(f.put("/f" + std::to_string(i), pattern(i, 100)));
+    for (int i = 0; i < 6; ++i)
+      CHECK(same(f.get("/f" + std::to_string(i)), pattern(i, 100)));
+    const auto r = f.check();
+    expect_clean(r); // the hint went to unknown when it proved wrong: not stale
+    CHECK(f.v.free_hint() == 0xffffffffu || f.v.free_hint() == r.free_clusters);
+    REQUIRE(f.unmount());
+  }
+  { // A dirty volume: the count is unknown, whatever FSInfo says.
+    disk d(fat32_blocks, false);
+    REQUIRE(format(d, fat32_options()));
+    {
+      fs f(d);
+      REQUIRE(f.mount());
+      REQUIRE(f.sync()); // no unmount
+    }
+    fs f(d);
+    REQUIRE(f.mount({.read_only = true}));
+    CHECK(f.v.was_dirty());
+    CHECK_EQ(f.v.free_hint(), 0xffffffffu);
+  }
+  { // A full volume still says no_space, and the count becomes exact.
+    disk d(fat12_blocks);
+    REQUIRE(format(d));
+    fs f(d);
+    REQUIRE(f.mount());
+    const std::uint32_t cb = f.v.geometry().cluster_bytes;
+    const auto free = f.check().free_clusters;
+    REQUIRE(f.put("/filler", pattern(9, std::size_t{free} * cb)));
+    CHECK(f.put("/more", pattern(1, 10)).error() == fat::error::no_space);
+  }
+}
+
+// P12S-5: offset + length past 4 GiB - 1 is too_large, including when the sum wraps; the
+// volume is unchanged.
+// P12S-40: each write used to walk the file's chain from its first cluster, so appends
+// were quadratic (the review measured 6 sector reads at append #1000, 312 at #40000). With
+// a four-sector cache every FAT sector of a long chain is a miss: the reads per append
+// must not grow with the file. FAT32 at one sector a cluster: 128 chain links a FAT sector.
+TEST_CASE("fat: an append costs the same number of reads at any file length") {
+  disk d(fat32_blocks);
+  REQUIRE(format(d, fat32_options()));
+  fs<small_vol> f(d);
+  REQUIRE(f.mount());
+  REQUIRE(f.v.geometry().cluster_bytes == 512);
+  auto h = f.create("/log");
+  REQUIRE(h);
+  const auto chunk = pattern(1, 512);
+  const auto appends = [&](int n) {
+    const auto before = f.v.stats().sector_reads;
+    for (int i = 0; i < n; ++i)
+      REQUIRE(f.write(*h, h->size, chunk));
+    return f.v.stats().sector_reads - before;
+  };
+  const auto early = appends(200);
+  (void)appends(3000); // a chain across 25 FAT sectors
+  const auto late = appends(200);
+  std::fprintf(stderr, "  sector reads for 200 appends: %llu at the start, %llu past 3200\n",
+               static_cast<unsigned long long>(early), static_cast<unsigned long long>(late));
+  CHECK(late <= early + 8);
+  REQUIRE(f.unmount());
+  fs g(d);
+  REQUIRE(g.mount());
+  expect_clean(g.check());
+  CHECK_EQ(g.stat("/log")->size, 3400u * 512);
+}
+
+TEST_CASE("fat: a write whose end wraps past 2^64 is too_large and changes nothing") {
+  disk d(fat16_blocks);
+  REQUIRE(format(d));
+  fs f(d);
+  REQUIRE(f.mount());
+  auto h = f.create("/a.bin");
+  REQUIRE(h);
+  const std::uint64_t offsets[] = {~std::uint64_t{0}, ~std::uint64_t{0} - 1, 0xffffffffu,
+                                   0x100000000ull};
+  for (const std::uint64_t at : offsets) {
+    auto r = f.write(*h, at, pattern(1, 2));
+    CHECK(!r);
+    if (!r)
+      CHECK(r.error() == fat::error::too_large);
+    CHECK_EQ(h->first_cluster, 0u);
+    CHECK_EQ(h->size, 0u);
+  }
+  CHECK(f.truncate(*h, ~std::uint64_t{0}).error() == fat::error::too_large);
+  expect_clean(f.check());
+}
+
 TEST_CASE("fat: mount refuses what is not a FAT volume and a second mount") {
   disk d(fat12_blocks);
   fs f(d);
@@ -394,9 +523,11 @@ TEST_CASE("fat: mount refuses what is not a FAT volume and a second mount") {
   CHECK(!f.v.mounted());
 }
 
+// FAT12 keeps its flag in the boot sector (BS_Reserved1 bit 0), the others in FAT[1].
 TEST_CASE("fat: the dirty flag is set while mounted, cleared by unmount, kept once found") {
-  for (bool f32 : {false, true}) {
-    disk d(f32 ? fat32_blocks : fat16_blocks);
+  for (int type = 0; type < 3; ++type) {
+    const bool f32 = type == 2;
+    disk d(type == 0 ? fat12_blocks : f32 ? fat32_blocks : fat16_blocks);
     REQUIRE(format(d, f32 ? fat32_options() : fat::format_options{}));
     {
       fs f(d);
@@ -419,10 +550,13 @@ TEST_CASE("fat: the dirty flag is set while mounted, cleared by unmount, kept on
       REQUIRE(f.mount());
       CHECK(f.v.was_dirty());
       CHECK(f.check().dirty);
+      CHECK(f.v.needs_repair());
       REQUIRE(f.unmount());
     }
+    if (type == 0)
+      CHECK((d.media[37] & std::byte{1}) != std::byte{0});
     // Found dirty, it stays so (unmount clears only the flag its own mount set): the
-    // volume still needs fsck.
+    // volume still needs a repair.
     fs f(d);
     REQUIRE(f.mount({.read_only = true}));
     CHECK(f.v.was_dirty());
@@ -804,6 +938,206 @@ TEST_CASE("fat: the checker finds each kind of damage") {
   }
 }
 
+// P12S-2 (FAT's half): a power cut while a file grows may leave its chain running past its
+// size into a cluster the FAT calls free. Reused by the next allocation, that cluster would
+// be in two chains (the file's next append writes into the other file). A volume found
+// dirty therefore refuses writes until repair() has ended such chains.
+TEST_CASE("fat: a chain into a free cluster is repaired before the cluster can be reused") {
+  damaged v;
+  const std::uint32_t two = v.two_cluster();
+  std::uint32_t last = two;
+  while (v.fat_entry(last) < 0xfff8)
+    last = v.fat_entry(last);
+  const std::uint32_t loose = v.l.cluster_count; // free: the volume holds a few files only
+  REQUIRE(v.fat_entry(loose) == 0);
+  v.set_fat(last, static_cast<std::uint16_t>(loose)); // two.bin's chain runs on into it
+  v.set_fat(1, static_cast<std::uint16_t>(v.fat_entry(1) & ~0x8000)); // and the volume is dirty
+  fs f(v.d);
+  REQUIRE(f.mount());
+  CHECK(f.v.needs_repair());
+  {
+    const auto r = f.put("/new.bin", pattern(7, 100));
+    CHECK(!r && r.error() == fat::error::needs_repair);
+    auto h = f.open("/two.bin");
+    REQUIRE(h);
+    const auto w = f.write(*h, 0, pattern(8, 10));
+    CHECK(!w && w.error() == fat::error::needs_repair);
+    CHECK(f.mkdir("/d").error() == fat::error::needs_repair);
+    CHECK(f.remove("/two.bin").error() == fat::error::needs_repair);
+  }
+  CHECK(f.check().bad_chains >= 1);
+  std::vector<std::uint64_t> bits(fat::check_bitmap_words(f.v.geometry()));
+  fat::repair_report fixed;
+  REQUIRE(wait(v.d.dev, fat::repair(f.v, std::span(bits), &fixed)));
+  CHECK_EQ(fixed.chains_cut, 1u);
+  CHECK(!f.v.needs_repair());
+  expect_clean(f.check());
+  // Every free cluster taken by a new file, then two.bin appended to: no cross-link, both
+  // intact.
+  const std::uint32_t cb = f.v.geometry().cluster_bytes;
+  const auto free = f.check().free_clusters;
+  REQUIRE(f.put("/filler", pattern(9, std::size_t{free - 2} * cb)));
+  auto h = f.open("/two.bin");
+  REQUIRE(h);
+  REQUIRE(f.write(*h, 9000, pattern(10, cb)));
+  expect_clean(f.check());
+  auto want = pattern(2, 9000);
+  const auto more = pattern(10, cb);
+  want.insert(want.end(), more.begin(), more.end());
+  CHECK(same(f.get("/two.bin"), want));
+  CHECK(same(f.get("/filler"), pattern(9, std::size_t{free - 2} * cb)));
+  REQUIRE(f.unmount());
+  fs g(v.d);
+  REQUIRE(g.mount());
+  CHECK(!g.v.was_dirty()); // repaired and unmounted: clean again
+}
+
+// repair() on each kind of damage the checker finds: afterwards, check() finds it clean
+// (but for a wrong "..", which power cuts never make and repair leaves).
+TEST_CASE("fat: repair fixes each kind of damage the checker finds") {
+  const auto repaired = [](damaged& v) {
+    fs f(v.d);
+    REQUIRE(f.mount());
+    std::vector<std::uint64_t> bits(fat::check_bitmap_words(f.v.geometry()));
+    fat::repair_report fixed;
+    REQUIRE(wait(v.d.dev, fat::repair(f.v, std::span(bits), &fixed)));
+    REQUIRE(f.unmount());
+    expect_clean(v.check()); // from a new mount: the repair is durable
+    return fixed;
+  };
+  {
+    damaged v;
+    CHECK(!repaired(v).changed());
+  }
+  {
+    damaged v;
+    v.set_fat(v.l.cluster_count, 0xffff);
+    CHECK_EQ(repaired(v).clusters_freed, 1u);
+  }
+  {
+    damaged v; // the second copy only
+    store_le16(v.d.media.data() + (std::uint64_t{v.l.reserved} + v.l.fat_sectors) * 512 +
+                   std::uint64_t{v.l.cluster_count} * 2,
+               0xffff);
+    CHECK_EQ(repaired(v).fat_sectors_copied, 1u);
+  }
+  { // the file's chain joins the directory's: cut before the shared cluster, and the size
+    // to what is left (the directory, walked first, keeps its cluster)
+    damaged v;
+    std::uint32_t c = v.two_cluster();
+    for (int i = 0; i < 3; ++i)
+      c = v.fat_entry(c);
+    v.set_fat(c, static_cast<std::uint16_t>(v.dir_cluster()));
+    const auto fixed = repaired(v);
+    CHECK_EQ(fixed.chains_cut, 1u);
+    CHECK_EQ(fixed.sizes_cut, 1u);
+  }
+  { // a chain into a free cluster: the size cut to the one cluster there is
+    damaged v;
+    v.set_fat(v.two_cluster(), 0);
+    const auto fixed = repaired(v);
+    CHECK(fixed.first_clusters_cleared + fixed.sizes_cut == 1u);
+  }
+  { // a size the chain cannot hold
+    damaged v;
+    store_le32(v.two_entry() + 28, 100000);
+    CHECK_EQ(repaired(v).sizes_cut, 1u);
+  }
+  { // orphan long names
+    damaged v;
+    v.two_entry()[0] = std::byte{0xe5};
+    CHECK(repaired(v).lfns_removed >= 1u);
+    damaged w;
+    w.two_lfn()[13] ^= std::byte{1};
+    CHECK(repaired(w).lfns_removed >= 1u);
+  }
+  { // a directory loop: cut
+    damaged v;
+    v.set_fat(v.dir_cluster(), static_cast<std::uint16_t>(v.dir_cluster()));
+    CHECK(repaired(v).chains_cut >= 1u);
+  }
+}
+
+// P12S-21: truncating a file whose chain loops back to its first cluster used to free that
+// cluster while the entry still named it.
+TEST_CASE("fat: truncate of a chain that loops back is corrupt and frees nothing") {
+  damaged v;
+  std::uint32_t last = v.two_cluster();
+  while (v.fat_entry(last) < 0xfff8)
+    last = v.fat_entry(last);
+  v.set_fat(last, static_cast<std::uint16_t>(v.two_cluster()));
+  const std::vector<std::byte> before = v.d.media;
+  fs f(v.d);
+  REQUIRE(f.mount());
+  auto h = f.open("/two.bin");
+  REQUIRE(h);
+  const auto r = f.truncate(*h, 100);
+  CHECK(!r && r.error() == fat::error::corrupt);
+  REQUIRE(f.unmount());
+  CHECK(v.fat_entry(v.two_cluster()) != 0); // still allocated
+  CHECK(v.d.media == before);
+}
+
+// P12S-36: a file whose size claims more clusters than the volume has, over a chain that
+// loops: the walk's own bound (not the size) ends it, for reads and writes.
+TEST_CASE("fat: a looping chain under a size past the volume ends with corrupt") {
+  damaged v;
+  v.set_fat(v.two_cluster(), static_cast<std::uint16_t>(v.two_cluster()));
+  store_le32(v.two_entry() + 28, 0xfffffff0u);
+  fs f(v.d);
+  REQUIRE(f.mount({.read_only = true}));
+  auto h = f.open("/two.bin", {.write = false});
+  REQUIRE(h);
+  const std::uint64_t past = (std::uint64_t{v.l.cluster_count} + 5) * v.l.cluster_bytes;
+  const auto r = f.read(*h, past, 10);
+  CHECK(!r && r.error() == fat::error::corrupt);
+  fs g(v.d);
+  REQUIRE(g.mount());
+  auto w = g.open("/two.bin");
+  REQUIRE(w);
+  const auto x = g.write(*w, past, text("x"));
+  CHECK(!x && x.error() == fat::error::corrupt);
+}
+
+// P12S-20: a FAT32 root chain that runs into a cluster the FAT calls free: the next file
+// would take it (and mkdir zeroes what it takes). The writable mount asks for repair.
+TEST_CASE("fat: a FAT32 root chain into a free cluster needs repair before writes") {
+  disk d(fat32_blocks, false);
+  const auto l = *format(d, fat32_options());
+  {
+    fs f(d);
+    REQUIRE(f.mount());
+    for (int i = 0; i < 40; ++i) // the root grows past its first cluster
+      REQUIRE(f.put("/root file " + std::to_string(i), text("r")));
+    REQUIRE(f.unmount());
+  }
+  const auto fat_at = [&](std::uint32_t c) {
+    return d.media.data() + std::uint64_t{l.reserved} * 512 + std::uint64_t{c} * 4;
+  };
+  const std::uint32_t second = load_le32(fat_at(l.root_cluster)) & 0x0fffffff;
+  REQUIRE(l.valid_cluster(second));
+  for (std::uint32_t k = 0; k < l.num_fats; ++k)
+    store_le32(fat_at(second) + std::uint64_t{k} * l.fat_sectors * 512, 0);
+  {
+    fs f(d);
+    REQUIRE(f.mount());
+    CHECK(!f.v.was_dirty());
+    CHECK(f.v.needs_repair());
+    CHECK(f.mkdir("/new").error() == fat::error::needs_repair);
+    std::vector<std::uint64_t> bits(fat::check_bitmap_words(f.v.geometry()));
+    fat::repair_report fixed;
+    REQUIRE(wait(d.dev, fat::repair(f.v, std::span(bits), &fixed)));
+    CHECK_EQ(fixed.chains_cut, 1u);
+    expect_clean(f.check());
+    REQUIRE(f.mkdir("/new"));
+    REQUIRE(f.unmount());
+  }
+  fs f(d);
+  REQUIRE(f.mount());
+  CHECK(!f.v.needs_repair());
+  expect_clean(f.check());
+}
+
 TEST_CASE("fat: reading a corrupt volume ends with corrupt, never a hang") {
   damaged v;
   v.set_fat(v.dir_cluster(), static_cast<std::uint16_t>(v.dir_cluster())); // a loop
@@ -820,6 +1154,7 @@ TEST_CASE("fat: reading a corrupt volume ends with corrupt, never a hang") {
   CHECK(!r);
   if (!r)
     CHECK(r.error() == fat::error::corrupt);
+  REQUIRE(f.unmount()); // else the next mount finds it dirty and refuses writes
   // A chain shorter than the size.
   v.set_fat(v.two_cluster(), 0xffff);
   fs g(v.d);
@@ -904,26 +1239,95 @@ const char* const keep_paths[] = {"/keep/Long kept name.bin", "/keep/K2.TXT", "/
 std::vector<std::byte> crash_base(std::size_t blocks, fat::format_options o) {
   disk d(blocks, false);
   REQUIRE(format(d, o));
-  fs f(d);
-  REQUIRE(f.mount());
-  const std::uint32_t cb = f.v.geometry().cluster_bytes;
-  REQUIRE(f.mkdir("/keep"));
-  REQUIRE(f.mkdir("/work"));
-  for (std::uint32_t i = 0; i < 3; ++i)
-    REQUIRE(f.put(keep_paths[i], pattern(100 + i, (i + 1) * cb + 17)));
-  REQUIRE(f.put("/work/old.txt", pattern(200, 3 * cb)));
-  REQUIRE(f.put("/work/big.bin", pattern(201, 6 * cb)));
-  REQUIRE(f.put("/work/mid.bin", pattern(202, 4 * cb)));
-  REQUIRE(f.put("/work/grow.txt", pattern(203, 100)));
-  REQUIRE(f.unmount());
+  {
+    fs f(d);
+    REQUIRE(f.mount());
+    const std::uint32_t cb = f.v.geometry().cluster_bytes;
+    REQUIRE(f.mkdir("/keep"));
+    REQUIRE(f.mkdir("/work"));
+    for (std::uint32_t i = 0; i < 3; ++i)
+      REQUIRE(f.put(keep_paths[i], pattern(100 + i, (i + 1) * cb + 17)));
+    REQUIRE(f.put("/work/old.txt", pattern(200, 3 * cb)));
+    REQUIRE(f.put("/work/big.bin", pattern(201, 6 * cb)));
+    REQUIRE(f.put("/work/mid.bin", pattern(202, 4 * cb)));
+    REQUIRE(f.put("/work/grow.txt", pattern(203, 100)));
+    REQUIRE(f.unmount());
+  }
+  // FAT copies that already differ, in the first FAT sector (which the workload rewrites):
+  // the second copy marks the last free cluster of that sector as bad.
+  const auto l = *fat::parse_boot_sector(d.media, 512, blocks);
+  const std::uint32_t c = l.type == fat::fat_type::fat32   ? 127
+                          : l.type == fat::fat_type::fat16 ? 255
+                                                           : 340;
+  std::byte* copy1 = d.media.data() + (std::uint64_t{l.reserved} + l.fat_sectors) * 512;
+  if (l.type == fat::fat_type::fat32)
+    store_le32(copy1 + 4 * c, l.bad());
+  else if (l.type == fat::fat_type::fat16)
+    store_le16(copy1 + 2 * c, static_cast<std::uint16_t>(l.bad()));
+  else // FAT12, an even entry: the low 12 bits of the pair at c * 3 / 2
+    store_le16(copy1 + c * 3 / 2,
+               static_cast<std::uint16_t>((load_le16(copy1 + c * 3 / 2) & 0xf000) | l.bad()));
   return d.media;
 }
 
 const auto early_data = [] { return pattern(300, 2500); };
 
+// What a file the workload changes may hold after a cut: a size of one of its versions
+// (or, on FAT, whose size field a torn sector mixed, any size: then only the bytes within
+// the longest version are compared), each byte from one of the versions (sectors written
+// in place land whole, torn or not at all).
+struct versions {
+  std::string path;
+  std::vector<std::vector<std::byte>> v;
+  bool may_vanish = false; // the workload creates or removes it
+};
+std::vector<versions> workload_files(std::uint32_t cb) {
+  std::vector<versions> out;
+  out.push_back({"/work/early.txt", {{}, early_data()}, true});
+  out.push_back({"/work/New file with a long name.dat", {{}, pattern(301, 2 * cb + 5)}, true});
+  auto grown = pattern(203, 100);
+  const auto more = pattern(302, 3 * cb);
+  auto grown2 = grown;
+  grown2.insert(grown2.end(), more.begin(), more.end());
+  out.push_back({"/work/grow.txt", {grown, grown2}, false});
+  for (int i = 0; i < 12; ++i)
+    out.push_back(
+        {"/work/sub/entry number " + std::to_string(i), {{}, pattern(310 + i, 40)}, true});
+  const auto big = pattern(201, 6 * cb);
+  out.push_back({"/work/big.bin", {big, {big.begin(), big.begin() + cb + 1}}, false});
+  out.push_back({"/work/old.txt", {pattern(200, 3 * cb)}, true});
+  auto mid = pattern(202, 4 * cb);
+  auto mid2 = mid;
+  const auto patch = pattern(303, 2 * cb);
+  std::copy(patch.begin(), patch.end(), mid2.begin() + cb / 2);
+  out.push_back({"/work/mid.bin", {mid, mid2}, false});
+  return out;
+}
+
+// Whether `f` holds what `w` allows (see versions).
+template <class F>
+bool fits(F& f, const versions& w) {
+  auto got = f.get(w.path);
+  if (!got)
+    return w.may_vanish && got.error() == fat::error::not_found;
+  std::size_t longest = 0;
+  for (const auto& v : w.v)
+    longest = std::max(longest, v.size());
+  const std::size_t n = std::min(got->size(), longest);
+  for (std::size_t i = 0; i < n; ++i) {
+    bool ok = false;
+    for (const auto& v : w.v)
+      ok |= i < v.size() && v[i] == (*got)[i];
+    if (!ok)
+      return false;
+  }
+  return true;
+}
+
 // The workload. Returns the device's write count when the mid-way sync returned (0 if it
 // failed).
-std::uint64_t workload(fs<>& f, std::uint32_t cb) {
+template <class F>
+std::uint64_t workload(F& f, std::uint32_t cb) {
   std::uint64_t synced_at = 0;
   (void)f.put("/work/early.txt", early_data());
   if (f.sync())
@@ -945,22 +1349,40 @@ std::uint64_t workload(fs<>& f, std::uint32_t cb) {
 
 struct crash_tally {
   int cuts = 0, runs = 0, lost = 0, mismatched_copies = 0, size = 0, chains = 0, orphans = 0,
-      dirty = 0, clean = 0;
+      fsinfo = 0, dirty = 0, clean = 0, repaired = 0, metadata_syncs = 0;
   std::uint64_t writes_lost = 0, writes_torn = 0, writes_kept = 0;
   void print(const char* what) const {
     std::fprintf(stderr,
                  "  fat crash sweep (%s): %d cuts, %d mounted; unflushed writes kept %llu, lost "
-                 "%llu, torn %llu; volumes clean %d, with lost clusters %d, FAT copies "
-                 "differing %d, size mismatches %d, broken chains %d, orphan long names %d, "
-                 "dirty flag %d\n",
+                 "%llu, torn %llu; workloads that synced on a metadata eviction %d; volumes "
+                 "clean %d, with lost clusters %d, FAT copies differing %d, size mismatches "
+                 "%d, broken chains %d, orphan long names %d, stale FSInfo %d, dirty flag %d; "
+                 "changed by repair %d\n",
                  what, cuts, runs, static_cast<unsigned long long>(writes_kept),
                  static_cast<unsigned long long>(writes_lost),
-                 static_cast<unsigned long long>(writes_torn), clean, lost, mismatched_copies, size,
-                 chains, orphans, dirty);
+                 static_cast<unsigned long long>(writes_torn), metadata_syncs, clean, lost,
+                 mismatched_copies, size, chains, orphans, fsinfo, dirty, repaired);
   }
 };
 
-// A power cut at every `stride`-th write of the workload, `seeds` fault seeds each.
+// Seeded draws a cut: the default, times VTR_CRASH_DRAWS when set (a soak: e.g. 16).
+int draws(int seeds) {
+  const char* e = std::getenv("VTR_CRASH_DRAWS");
+  const int k = e != nullptr ? std::atoi(e) : 1;
+  return seeds * (k > 0 ? k : 1);
+}
+
+// A power cut at every `stride`-th write of the workload, `seeds` fault draws each (the
+// outcome of every unflushed write: kept, lost, torn, order), through a volume with a
+// cache of V's size. After each cut the volume must mount, and:
+//   - before repair: the checker finds only what README "Crash consistency" allows; the
+//     untouched files and what a completed sync wrote read back exactly; writes are
+//     refused (needs_repair);
+//   - repair() leaves a volume the checker finds clean, every file the workload touched
+//     holds bytes of one of its versions, and the untouched ones are exact;
+//   - writes after the repair (two removes, a new file that reuses what they freed, a new
+//     entry) keep it so: no cross-link, every file still intact.
+template <class V>
 void crash_sweep(std::size_t blocks, fat::format_options o, int stride, int seeds, crash_tally& t) {
   const auto base = crash_base(blocks, o);
   // The dry run: how many writes the workload makes, and where its first sync ends.
@@ -968,23 +1390,30 @@ void crash_sweep(std::size_t blocks, fat::format_options o, int stride, int seed
   std::uint32_t cb = 0;
   {
     disk d(base);
-    fs f(d);
+    fs<V> f(d);
     REQUIRE(f.mount());
     cb = f.v.geometry().cluster_bytes;
     const std::uint64_t before = d.dev.stats().writes;
     synced_at = workload(f, cb) - before;
     total = d.dev.stats().writes - before;
+    t.metadata_syncs += f.v.stats().metadata_evictions != 0;
     REQUIRE(synced_at > 0);
     // Without a cut: everything is there and the volume is clean but for the flag.
     expect_clean(f.check());
   }
   REQUIRE(total > 20);
+  const auto files = workload_files(cb);
+  const auto keep_intact = [cb](fs<V>& f) {
+    for (std::uint32_t i = 0; i < 3; ++i)
+      CHECK(same(f.get(keep_paths[i]), pattern(100 + i, (i + 1) * cb + 17)));
+  };
+  const int k = draws(seeds);
   for (std::uint64_t n = 1; n <= total; n += static_cast<std::uint64_t>(stride))
-    for (int seed = 0; seed < seeds; ++seed) {
+    for (int seed = 0; seed < k; ++seed) {
       ++t.cuts;
       disk d(base);
       {
-        fs f(d);
+        fs<V> f(d);
         REQUIRE(f.mount());
         d.dev.cut_power_after_writes(
             n, {.seed = n * 7919 + blocks * 31 + static_cast<std::uint64_t>(seed)});
@@ -995,55 +1424,88 @@ void crash_sweep(std::size_t blocks, fat::format_options o, int stride, int seed
       t.writes_torn += d.dev.stats().writes_torn;
       t.writes_kept += d.dev.stats().writes_kept;
       d.dev.power_on();
-      fs f(d);
+      fs<V> f(d);
       const auto m = f.mount();
       CHECK(m.has_value()); // the volume always mounts
       if (!m)
         continue;
-      const auto r = f.check();
       ++t.runs;
+      CHECK(f.v.was_dirty());
+      CHECK(f.v.needs_repair());
+      const auto refused = f.remove("/work/old.txt");
+      CHECK(!refused && refused.error() == fat::error::needs_repair);
+      const auto r = f.check();
       // Never: a cross-link, a broken directory, damage to a file not touched.
       CHECK_EQ(r.cross_links, 0u);
       CHECK_EQ(r.bad_dot_entries, 0u);
       CHECK_EQ(r.too_deep, 0u);
-      for (std::uint32_t i = 0; i < 3; ++i)
-        CHECK(same(f.get(keep_paths[i]), pattern(100 + i, (i + 1) * cb + 17)));
+      keep_intact(f);
       // What a sync that returned made durable stays.
       if (n > synced_at)
         CHECK(same(f.get("/work/early.txt"), early_data()));
-      // A removed or truncated file's clusters are never reachable from two entries.
       t.lost += r.lost_clusters != 0;
       t.mismatched_copies += r.fat_copy_mismatches != 0;
       t.size += r.size_mismatches != 0;
       t.chains += r.bad_chains != 0;
       t.orphans += r.orphan_lfns != 0;
+      t.fsinfo += r.fsinfo_stale;
       t.dirty += r.dirty;
       t.clean += r.clean();
+      // Repaired: clean, and every file the workload touched holds one of its versions.
+      std::vector<std::uint64_t> bits(fat::check_bitmap_words(f.v.geometry()));
+      fat::repair_report fixed;
+      REQUIRE(wait(d.dev, fat::repair(f.v, std::span(bits), &fixed)));
+      t.repaired += fixed.changed();
+      CHECK(!f.v.needs_repair());
+      expect_clean(f.check());
+      keep_intact(f);
+      for (const auto& w : files)
+        CHECK(fits(f, w));
+      // Writes after the cut: what is freed is reused, and nothing else changes.
+      (void)f.remove("/work/old.txt");
+      (void)f.remove("/work/big.bin");
+      CHECK(f.put("/work/after.bin", pattern(400, 9 * cb)));
+      if (f.stat("/work/sub"))
+        CHECK(f.put("/work/sub/after", pattern(401, 10)));
+      CHECK(f.sync());
+      expect_clean(f.check());
+      keep_intact(f);
+      CHECK(same(f.get("/work/after.bin"), pattern(400, 9 * cb)));
+      for (const auto& w : files)
+        if (w.path != "/work/old.txt" && w.path != "/work/big.bin")
+          CHECK(fits(f, w));
+      CHECK(f.unmount());
     }
 }
 
 } // namespace
 
+// P12S-30: several draws a cut, both cache sizes (the four-sector one syncs in the middle
+// of operations), writes after the cut, every file checked.
 TEST_CASE("fat: crash consistency: a power cut at every write of a workload (FAT12, FAT16)") {
   crash_tally t;
-  crash_sweep(fat12_blocks, {}, 1, 4, t);
-  crash_sweep(fat16_blocks, {}, 1, 4, t);
-  t.print("FAT12 and FAT16, four seeds a cut");
+  crash_sweep<small_vol>(fat12_blocks, {}, 1, 3, t);
+  crash_sweep<vol_t>(fat16_blocks, {}, 1, 3, t);
+  t.print("FAT12 with a four-sector cache, FAT16 with sixteen, three draws a cut");
   CHECK_EQ(t.runs, t.cuts); // every volume mounted
   CHECK(t.cuts > 100);
   CHECK(t.writes_lost > 0);
   CHECK(t.writes_torn > 0);
   CHECK(t.clean > 0);
-  CHECK(t.lost > 0); // the injector reached the states the README names
+  CHECK(t.metadata_syncs > 0); // the small cache synced in the middle of an operation
+  CHECK(t.lost > 0);           // the injector reached the states the README names
+  CHECK(t.mismatched_copies > 0);
+  CHECK(t.repaired > 0);
 }
 
-TEST_CASE("fat: crash consistency on FAT32 (every third write)") {
+TEST_CASE("fat: crash consistency on FAT32 with FSInfo (every second write)") {
   crash_tally t;
-  crash_sweep(fat32_blocks, fat32_options(), 3, 1, t);
-  t.print("FAT32");
+  crash_sweep<small_vol>(fat32_blocks, fat32_options(), 2, 1, t);
+  t.print("FAT32, a four-sector cache");
   CHECK_EQ(t.runs, t.cuts);
-  CHECK(t.cuts > 10);
+  CHECK(t.cuts > 20);
   CHECK(t.writes_lost > 0);
+  CHECK(t.fsinfo > 0); // a cut left FSInfo's count stale (P12S-32): repair recomputes it
 }
 
 TEST_CASE("fat: unmount writes metadata in order: data, FAT, directory") {

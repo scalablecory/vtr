@@ -52,6 +52,14 @@ public:
   bool break_pending = false;
   bool step_on_fr = true;    // false: the line moves only on step() (a test counting FIFO entries)
   std::uint32_t latched = 0; // OE and the error bits, until ICR clears them
+  // QEMU's PL011 (hw/char/pl011.c): its receive trigger is 1 whatever IFLS says, RX is
+  // raised only when a character arrives into an empty FIFO and stays until ICR clears
+  // it or the FIFO is read empty, and there is no receive timeout. A driver that clears
+  // RX after draining, or waits for RX while characters sit in the FIFO, stalls on it.
+  bool edge_rx = false;
+  // Characters that arrive just after an FR read found the receive FIFO empty (the moment
+  // between a drain's last look and what the driver does next).
+  std::deque<std::uint16_t> arrive_on_empty;
 
   space::bus_type bus() noexcept { return s.bus(); }
   [[nodiscard]] std::uint32_t reg(std::uint32_t off) const noexcept {
@@ -90,6 +98,8 @@ public:
     if (v & pl011::dr_be)
       latched |= pl011::int_be;
     rx.push_back(v);
+    if (edge_rx && rx.size() == 1)
+      latched |= pl011::int_rx;
   }
 
   [[nodiscard]] std::uint32_t raw_status() const noexcept {
@@ -98,9 +108,9 @@ public:
     const std::uint32_t ifls = reg(0x034);
     const unsigned rx_level = levels[(ifls >> 3) & 7], tx_level = levels[ifls & 7];
     std::uint32_t r = latched;
-    if (rx.size() >= rx_level)
+    if (!edge_rx && rx.size() >= rx_level)
       r |= pl011::int_rx;
-    if (!rx.empty())
+    if (!edge_rx && !rx.empty())
       r |= pl011::int_rt; // the receive timeout, as if the line had gone quiet
     if (tx.size() <= tx_level)
       r |= pl011::int_tx;
@@ -117,6 +127,8 @@ private:
     }
     const std::uint16_t v = m.rx.front();
     m.rx.pop_front();
+    if (m.edge_rx && m.rx.empty())
+      m.latched &= ~pl011::int_rx;
     return v;
   }
   static void write_dr(void* c, space::slot&, std::uint64_t v) noexcept {
@@ -142,6 +154,10 @@ private:
       v |= 1u << 6;
     if (m.tx.empty())
       v |= 1u << 7;
+    if (m.rx.empty() && !m.arrive_on_empty.empty()) {
+      m.receive(m.arrive_on_empty.front());
+      m.arrive_on_empty.pop_front();
+    }
     return v;
   }
   static void write_divisor(void* c, space::slot&, std::uint64_t) noexcept {

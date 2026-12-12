@@ -1,6 +1,7 @@
 // What FAT operations cost over the simulated device (no I/O latency: the volume's own
 // work, its cache and the device model): a path lookup in a directory of 64 long names,
-// a 64 KiB sequential write and read through a 16-sector cache, and a create-and-remove.
+// a 64 KiB sequential write and read through a 16-sector cache, 512-byte appends to a
+// long file, and a create-and-remove.
 #include <cstring>
 #include <string>
 #include <vtr/bench/bench.hpp>
@@ -40,6 +41,12 @@ task<void> setup(device& d, volume& v) {
   lease w = lease::borrow(data_mem);
   w.commit(sizeof data_mem);
   (void)co_await v.write(*f, 0, std::move(w));
+  auto g = co_await v.open("/log.bin", {.create = true});
+  for (std::uint32_t at = 0; at < (4u << 20); at += sizeof data_mem) {
+    lease x = lease::borrow(data_mem);
+    x.commit(sizeof data_mem);
+    (void)co_await v.write(*g, at, std::move(x));
+  }
   (void)co_await v.sync();
 }
 
@@ -59,6 +66,18 @@ task<void> reads(volume& v, std::uint64_t n) {
   auto f = co_await v.open("/big.bin");
   for (std::uint64_t i = 0; i < n; ++i)
     bench::do_not_optimize(co_await v.read(*f, 0, lease::borrow(data_mem)));
+}
+// 512-byte appends to a file of 4 to 8 MiB (8192 to 16384 clusters): each costs the same
+// whatever the file's length (P12S-40: no walk of the chain from its first cluster).
+task<void> appends(volume& v, std::uint64_t n) {
+  auto f = co_await v.open("/log.bin");
+  for (std::uint64_t i = 0; i < n; ++i) {
+    if (f->size >= (8u << 20))
+      (void)co_await v.truncate(*f, 4u << 20);
+    lease w = lease::borrow(std::span(data_mem).first(512));
+    w.commit(512);
+    bench::do_not_optimize(co_await v.write(*f, f->size, std::move(w)));
+  }
 }
 task<void> churn(volume& v, std::uint64_t n) {
   for (std::uint64_t i = 0; i < n; ++i) {
@@ -85,6 +104,10 @@ BENCHMARK("fat: 64 KiB overwrite of a file (16-sector cache)", n) {
 BENCHMARK("fat: 64 KiB read of a file (16-sector cache)", n) {
   static world w;
   drive(w.d, reads(w.v, n));
+}
+BENCHMARK("fat: 512-byte append to a 4 to 8 MiB file (16-sector cache)", n) {
+  static world w;
+  drive(w.d, appends(w.v, n));
 }
 BENCHMARK("fat: create and remove a file (two syncs each)", n) {
   static world w;

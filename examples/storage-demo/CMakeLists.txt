@@ -6,13 +6,17 @@ if(VTR_FREESTANDING)
     DEPS ${VTR_PLATFORM} virtio nvme block partition fat pools pci)
   if(VTR_BUILD_TESTS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    add_test(NAME storage_demo_uefi COMMAND ${Python3_EXECUTABLE}
-      ${CMAKE_CURRENT_SOURCE_DIR}/tests/storage_test.py
-      $<TARGET_FILE_DIR:storage_demo_uefi>/storage_demo_uefi.img --arch ${VTR_UEFI_ARCH})
     set(timeout 120)
     if(VTR_UEFI_ARCH STREQUAL "aarch64")
       set(timeout 360)
     endif()
+    # The guest's own bound, inside ctest's: TCG on a loaded machine needs more than the
+    # script's default 100 s (it ran out at the NVMe stage at a load of 80).
+    math(EXPR guest_timeout "${timeout} - 20")
+    add_test(NAME storage_demo_uefi COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/storage_test.py
+      $<TARGET_FILE_DIR:storage_demo_uefi>/storage_demo_uefi.img --arch ${VTR_UEFI_ARCH}
+      --timeout ${guest_timeout})
     set_tests_properties(storage_demo_uefi PROPERTIES LABELS "qemu;storage" TIMEOUT ${timeout}
       SKIP_RETURN_CODE 77)
   endif()

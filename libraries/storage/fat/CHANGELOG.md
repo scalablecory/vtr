@@ -6,5 +6,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - New (decision 0051): FAT12, FAT16 and FAT32 with long file names, read and write, over
   any `io::block_device`; format; a read-only consistency checker; ordered metadata
-  writes with documented crash guarantees. Known hazards: no repair, two handles to one
-  file, short-name generation is quadratic.
+  writes with documented crash guarantees. Known hazards: a dirty volume is read-only
+  until repaired, two handles to one file, short-name generation is quadratic.
+- Phase 12 storage review (2026-12-11): `fat::repair()`, and a volume found dirty (or
+  with a FAT32 root chain into a free cluster) refuses writes with `needs_repair` until
+  it succeeds (P12S-2, P12S-20); FAT12 keeps a dirty flag in `BS_Reserved1`; a FSInfo
+  free count of zero no longer refuses allocations (P12S-1); a write whose end wraps
+  past 2^64 is `too_large` (P12S-5); format refuses invalid cluster sizes, media bytes
+  and labels (P12S-6); truncate of a looping chain is `corrupt` (P12S-21); appends no
+  longer walk the chain from its first cluster (P12S-40); the checker reads FSInfo as
+  written.

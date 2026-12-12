@@ -282,6 +282,13 @@ void init_failures() {
                    small_config());
     CHECK(!r && r.error() == e1000::init_error::no_memory);
     CHECK_EQ(f.rx_pool.available(), rx_count);
+    // P13B-13: a translating domain maps the memory at a misaligned address: refused, and
+    // the mapping ended (the fixture checks no static mapping is left, none mismatched).
+    f.dma.static_bias = 8;
+    r = f.drv.init(f.dev.bus(), f.dma, f.mem, f.rx_pool, small_config());
+    CHECK(!r && r.error() == e1000::init_error::no_memory);
+    CHECK_EQ(f.dma.live_static, 0);
+    f.dma.static_bias = 0;
   }
   {
     // Bus mastering that never reports stopped: counted, bounded, and the reset goes on.
@@ -686,6 +693,38 @@ void shutdown_releases_after_reset() {
 }
 BOTH_CHIPS("shutdown resets the device, then releases every buffer; a waiting receive closes",
            shutdown_releases_after_reset)
+
+// P13B-13: one receive at a time. A second while one waits fails at once with its lease;
+// the first stays the waiter and gets the next frame.
+template <class Chip>
+void second_receive_refused() {
+  fixture<Chip> f;
+  REQUIRE(f.ok);
+  struct hook_t : detached_hook {
+    bool done = false;
+  } h1, h2;
+  for (hook_t* h : {&h1, &h2})
+    h->on_done = [](detached_hook* d) noexcept { static_cast<hook_t*>(d)->done = true; };
+  io::completion<std::size_t> c1{std::unexpected(io::error::timed_out), {}};
+  io::completion<std::size_t> c2{std::unexpected(io::error::timed_out), {}};
+  start_detached(fixture<Chip>::receive_into(f.drv, f.pool.try_acquire(), {}, c1), &h1);
+  start_detached(fixture<Chip>::receive_into(f.drv, f.pool.try_acquire(), {}, c2), &h2);
+  CHECK(!h1.done);
+  REQUIRE(h2.done);
+  CHECK(!c2.status.has_value() && c2.status.error() == io::error::no_buffer_space);
+  CHECK(!c2.buffer.empty());
+  c2.buffer.reset();
+  const auto frame = f.frame(100, 3);
+  f.dev.deliver(frame);
+  for (int i = 0; i < 1000 && !h1.done; ++i)
+    f.drv.poll();
+  REQUIRE(h1.done);
+  REQUIRE(c1.status.has_value());
+  CHECK_EQ(*c1.status, 100u);
+  c1.buffer.reset();
+}
+BOTH_CHIPS("a second receive while one waits fails at once; the first gets the frame",
+           second_receive_refused)
 
 template <class Chip>
 void stuck_reset_at_shutdown_panics() {

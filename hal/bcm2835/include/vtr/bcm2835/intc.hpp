@@ -54,11 +54,23 @@ public:
   bool enable(unsigned l) noexcept { return set(l, true); }
   bool disable(unsigned l) noexcept { return set(l, false); }
 
-  // The lowest pending line (bank 0 first, then 1, then 2), or none.
+  // A pending line, or none: bank 0's lowest first, then a GPU interrupt basic_pending
+  // shows as a shortcut, then the lowest of bank 1, then of bank 2.
+  //
+  // Bits 10 to 20 of basic_pending are shortcuts to GPU interrupts 7, 9, 10, 18, 19, 53
+  // to 57 and 62 (USB, the PL011, the EMMC among them). Whether such an interrupt also
+  // sets bit 8 or 9 is not settled by the manual, and Linux's irq-bcm2835 decodes the
+  // shortcuts before the bank bits; so do we, so a shortcut interrupt is found either
+  // way (P13B-8).
   [[nodiscard]] std::optional<unsigned> next_pending() noexcept {
+    static constexpr std::uint8_t shortcut_irq[11] = {7, 9, 10, 18, 19, 53, 54, 55, 56, 57, 62};
     const std::uint32_t basic = r_.template read<armctrl_regs::basic_pending>().raw();
     if (const std::uint32_t arm = basic & 0xffu)
       return line(0, lowest(arm));
+    if (const std::uint32_t s = (basic >> 10) & 0x7ffu) {
+      const unsigned gpu = shortcut_irq[lowest(s)];
+      return line(1 + gpu / 32, gpu % 32);
+    }
     if (basic & (1u << 8))
       if (const std::uint32_t p = r_.template read<armctrl_regs::pending1>().raw())
         return line(1, lowest(p));

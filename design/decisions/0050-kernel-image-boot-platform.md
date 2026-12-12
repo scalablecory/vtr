@@ -29,7 +29,9 @@ generic timer, PSCI) is already firmware-neutral.
   interrupt controller (GICv2, or the BCM2836 local controller with the BCM2835 one),
   PSCI, the VideoCore mailbox and its DMA offset, the RNG, the PM block, the system
   timer, SD and USB controllers. Free memory is the tree's memory less the image, the
-  tree, its `/memreserve/` entries and the low 64 KiB (the spin tables).
+  tree, its `/memreserve/` entries, the placed regions of `/reserved-memory` and the low
+  64 KiB (the spin tables). (Until the 13b review's P13B-3 fix, the reservations were
+  read nowhere; `board::each_free` implements this statement.)
 - Its own freestanding profile (`VTR_FREESTANDING_PROFILE aarch64-kernel`, preset
   `qemu-aarch64-kernel`) with the compiler flags of `qemu-aarch64` plus
   `-mstrict-align`, so the image never links UEFI code. The entry, the relocation and

@@ -10,16 +10,20 @@
 //          writes go to the media and the log is unused.
 //   log    copies of the unflushed writes, for replaying them at a power cut. When the log
 //          or the record table (MaxPending) has no room for a write, the device writes
-//          every unflushed write back to the media first, as a cache may at any time.
+//          every unflushed write back to the media first, as a cache may at any time. A
+//          write larger than the whole log (any write, when the log is empty) is still
+//          unflushed: its record points at the cache, which holds its data until a later
+//          write overlaps it (that later write first writes every unflushed write back).
 //
 // Durability model (the contract's, decision 0051): a flush writes every unflushed write
 // back; a FUA write first does that, then writes through (the device has no native FUA).
 // At a power cut (power_cut(), or the n-th write after cut_power_after_writes(n)) each
-// unflushed write, in flight or completed, is independently kept, lost or torn (a random
-// subset of its blocks lands, and with torn_blocks one of them only up to a random byte),
-// and the survivors land in a shuffled order, all chosen by the fault's seed. Every
-// operation not yet completed then fails with io_failure, and the device stays off (every
-// request fails with io_failure) until power_on(), which makes the cache the media again.
+// unflushed write, in flight or completed, is independently kept, lost or torn, and the
+// survivors land in a shuffled order, all chosen by the fault's seed. A torn write lands
+// block by block: each block old, new, or part of each in any arrangement of bytes
+// (tear_shape::any; tear_shape::new_prefix is the narrower earlier model). Every operation
+// not yet completed then fails with io_failure, and the device stays off (every request
+// fails with io_failure) until power_on(), which makes the cache the media again.
 //
 // Other faults: flip_bit() (silent media corruption), fail_reads() and fail_writes() (a
 // range fails with io_failure, and a failed write changes nothing), fail_next() (the next n
@@ -51,14 +55,30 @@ struct memory_options {
   std::uint64_t seed = 1;           // for shuffle_completions
 };
 
+// The shape of a torn write.
+enum class tear_shape : std::uint8_t {
+  // Decision 0051's whole range: each block of a torn write is old, new, or (with
+  // torn_blocks) part old and part new: new bytes before old ones, after them, or between
+  // them, at any byte. Any number of its blocks may be torn.
+  any,
+  // The narrower model this device had before the storage review (P12S-33): each block
+  // old or new, and at most one block cut, new bytes before old ones.
+  new_prefix,
+};
+
 // What a power cut does to each unflushed write.
 struct power_faults {
   std::uint64_t seed = 1;
+  bool keep = true;        // a write may be kept whole
   bool lose = true;        // a write may be lost whole
-  bool tear = true;        // a multi-block write may land in part (a subset of its blocks)
-  bool torn_blocks = true; // one block of a torn write may land only up to a byte offset
+  bool tear = true;        // a write may land in part (some of its blocks, or of their bytes)
+  bool torn_blocks = true; // a block of a torn write may land in part (below a block)
   bool reorder = true;     // surviving writes land in a shuffled order
+  tear_shape shape = tear_shape::any;
 };
+// Every unflushed write lost: what a fixture uses to check that flushed data is durable.
+inline constexpr power_faults lose_every_unflushed_write{
+    .keep = false, .lose = true, .tear = false, .torn_blocks = false, .reorder = false};
 
 struct memory_stats {
   std::uint64_t reads = 0, writes = 0, flushes = 0, fua_writes = 0, destages = 0, power_cuts = 0,
@@ -259,7 +279,7 @@ public:
       cache_[at] ^= mask;
   }
   // Reads (or writes) touching [first, first + count) fail with io_failure; a failed write
-  // changes nothing. count 0 removes the fault.
+  // changes nothing. count 0 removes the fault; a range past the last LBA reaches the end.
   void fail_reads(std::uint64_t first, std::uint64_t count) noexcept {
     bad_reads_ = {first, count};
   }
@@ -282,14 +302,18 @@ public:
 private:
   struct range {
     std::uint64_t first = 0, count = 0;
+    // Without computing first + count, which may wrap (then the range reaches the end).
     [[nodiscard]] bool hits(std::uint64_t lba, std::uint64_t n) const noexcept {
-      return count != 0 && lba < first + count && first < lba + n;
+      if (count == 0)
+        return false;
+      return lba >= first ? lba - first < count : first - lba < n;
     }
   };
+  static constexpr std::size_t in_cache = ~std::size_t{0}; // record data: the cache's blocks
   struct record {
     std::uint64_t lba;
     std::uint32_t count;
-    std::size_t log_offset;
+    std::size_t log_offset; // in_cache: too large for the log, the cache holds it
   };
   struct done_entry {
     io::op_id id;
@@ -356,6 +380,10 @@ private:
     } else if (!opts_.volatile_cache) {
       std::memcpy(at(media_, p.lba, *count).data(), data.data(), data.size());
     } else {
+      // A record whose data is the cache's must not see its blocks change: write it back
+      // first, as a cache may at any time.
+      if (overlaps_cached(p.lba, *count))
+        destage_all();
       std::memcpy(at(cache_, p.lba, *count).data(), data.data(), data.size());
       log_write(p.lba, *count, data);
     }
@@ -377,12 +405,27 @@ private:
     return false;
   }
 
+  [[nodiscard]] bool overlaps_cached(std::uint64_t lba, std::uint32_t count) const noexcept {
+    for (std::size_t i = 0; i < record_count_; ++i) {
+      const record& r = records_[i];
+      if (r.log_offset == in_cache && r.lba < lba + count && lba < r.lba + r.count)
+        return true;
+    }
+    return false;
+  }
+  // Where a record's data is: its copy in the log, or the cache's blocks.
+  const std::byte* data_of(const record& r) const noexcept {
+    return r.log_offset == in_cache
+               ? cache_.data() + static_cast<std::size_t>(r.lba) * opts_.block_size
+               : log_.data() + r.log_offset;
+  }
   // Keeps a copy of an unflushed write for the power-cut replay.
   void log_write(std::uint64_t lba, std::uint32_t count, std::span<const std::byte> data) noexcept {
-    if (record_count_ == MaxPending || log_.size() - log_used_ < data.size())
+    const bool fits = log_.size() >= data.size();
+    if (record_count_ == MaxPending || (fits && log_.size() - log_used_ < data.size()))
       destage_all();
-    if (log_.size() < data.size()) { // larger than the whole log: written through
-      std::memcpy(at(media_, lba, count).data(), data.data(), data.size());
+    if (!fits) { // larger than the whole log: the cache holds its data
+      records_[record_count_++] = {lba, count, in_cache};
       return;
     }
     std::memcpy(log_.data() + log_used_, data.data(), data.size());
@@ -396,11 +439,30 @@ private:
     ++stats_.destages;
     for (std::size_t i = 0; i < record_count_; ++i) {
       const record& r = records_[i];
-      std::memcpy(at(media_, r.lba, r.count).data(), log_.data() + r.log_offset,
+      std::memcpy(at(media_, r.lba, r.count).data(), data_of(r),
                   std::size_t{r.count} * opts_.block_size);
     }
     record_count_ = 0;
     log_used_ = 0;
+  }
+  // Block `b` of a torn write lands in part: the new bytes are a prefix, a suffix or a
+  // range between old ones, at least one byte of each.
+  static void tear_block(detail::fault_rng& rng, std::byte* dst, const std::byte* from,
+                         std::uint32_t bs) noexcept {
+    std::size_t lo = 0, hi = bs;
+    switch (rng.below(3)) {
+    case 0: // new, then old
+      hi = 1 + static_cast<std::size_t>(rng.below(bs - 1));
+      break;
+    case 1: // old, then new
+      lo = 1 + static_cast<std::size_t>(rng.below(bs - 1));
+      break;
+    default: // old, new, old
+      lo = 1 + static_cast<std::size_t>(rng.below(bs - 2));
+      hi = lo + 1 + static_cast<std::size_t>(rng.below(bs - 1 - lo));
+      break;
+    }
+    std::memcpy(dst + lo, from + lo, hi - lo);
   }
   // The power-cut outcome of the unflushed writes.
   void replay_pending(const power_faults& f) noexcept {
@@ -418,11 +480,14 @@ private:
     const std::uint32_t bs = opts_.block_size;
     for (std::size_t k = 0; k < record_count_; ++k) {
       const record& r = records_[order[k]];
-      const std::byte* src = log_.data() + r.log_offset;
-      // 0: kept whole; 1: lost; 2: torn. Each fate only when enabled.
+      const std::byte* src = data_of(r);
+      // 0: kept whole; 1: lost; 2: torn. Each fate only when enabled; one not enabled is
+      // kept (or, when keeping is not enabled either, lost or torn).
       unsigned fate = static_cast<unsigned>(rng.below(3));
       if ((fate == 1 && !f.lose) || (fate == 2 && !f.tear))
         fate = 0;
+      if (fate == 0 && !f.keep)
+        fate = f.lose ? 1 : f.tear ? 2 : 0;
       if (fate == 0) {
         ++stats_.writes_kept;
         std::memcpy(at(media_, r.lba, r.count).data(), src, std::size_t{r.count} * bs);
@@ -433,6 +498,20 @@ private:
         continue;
       }
       ++stats_.writes_torn;
+      if (f.shape == tear_shape::any) {
+        for (std::uint32_t b = 0; b < r.count; ++b) {
+          auto dst = at(media_, r.lba + b, 1);
+          const std::byte* from = src + std::size_t{b} * bs;
+          const auto choice = rng.below(f.torn_blocks ? 3 : 2); // 0 old, 1 new, 2 torn
+          if (choice == 1) {
+            std::memcpy(dst.data(), from, bs);
+          } else if (choice == 2) {
+            tear_block(rng, dst.data(), from, bs);
+            ++stats_.blocks_torn;
+          }
+        }
+        continue;
+      }
       const std::uint32_t cut_block =
           f.torn_blocks ? static_cast<std::uint32_t>(rng.below(r.count)) : r.count;
       for (std::uint32_t b = 0; b < r.count; ++b) {

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- 13b review fixes: the PL011 keeps its interrupt masks while open, so a full receive
+  ring with nothing to send no longer stops transmission for good (P13B-1); the stream's
+  BREAK is taken in steps at polls, never a busy wait (P13B-14); GIC init clears the
+  active state and pending SGIs an earlier stage left (P13B-12).
 - First version (phase 13b): the GICv2 (GIC-400) distributor, CPU interface and v2m MSI
   frame and the PL011 UART, moved from `hal/aarch64` (decision 0059) because the
   Raspberry Pi 4 and the ZynqMP use them too. New: SGIs (`send_sgi`, `send_sgi_self`),

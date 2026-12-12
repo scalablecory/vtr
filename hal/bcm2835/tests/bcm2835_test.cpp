@@ -42,6 +42,32 @@ TEST_CASE("bcm2835 armctrl: init disables every line; enabled raised lines are p
   CHECK_EQ(hw.s.faults(), 0u);
 }
 
+// P13B-8: a GPU interrupt basic_pending shows only as a shortcut (bits 10-20) is still
+// found: the PL011 (57), USB (9), EMMC (62); others through bits 8 and 9 as before.
+TEST_CASE("bcm2835 armctrl: shortcut interrupts are found without the bank bits") {
+  m::armctrl_model hw;
+  hw.shortcuts = true;
+  armctrl<m::bus> ic(hw.s.bus());
+  ic.init();
+  hw.raw[1] = (1u << 9) | (1u << 1);   // USB (GPU 9, a shortcut), system timer 1 (not)
+  hw.raw[2] = (1u << 25) | (1u << 30); // PL011 (57) and EMMC (62)
+  for (unsigned l : {line(1, 9), line(1, 1), line(2, 25), line(2, 30)})
+    REQUIRE(ic.enable(l));
+  unsigned found[4] = {};
+  for (unsigned& f : found) {
+    const auto l = ic.next_pending();
+    REQUIRE(l);
+    f = *l;
+    REQUIRE(ic.disable(*l)); // as the board's handler does
+  }
+  CHECK(!ic.next_pending());
+  CHECK_EQ(found[0], line(1, 9)); // the shortcuts in their bit order
+  CHECK_EQ(found[1], line(2, 25));
+  CHECK_EQ(found[2], line(2, 30));
+  CHECK_EQ(found[3], line(1, 1)); // through bit 8
+  CHECK_EQ(hw.s.faults(), 0u);
+}
+
 TEST_CASE("bcm2835 armctrl: lines outside the controller are refused") {
   m::armctrl_model hw;
   armctrl<m::bus> ic(hw.s.bus());
@@ -114,8 +140,9 @@ TEST_CASE("bcm2835 system timer: the 64-bit count survives a carry between its h
 TEST_CASE("bcm2835 system timer: an armed ARM channel matches and is acknowledged") {
   m::timer_model hw;
   system_timer<m::bus> t(hw.s.bus());
+  using c = system_timer<m::bus>::compare;
   hw.counter = 1000;
-  REQUIRE(t.arm_after(1, 250));
+  REQUIRE(t.arm_after(1, 250) == c::armed);
   CHECK_EQ(hw.compare[1], 1250u);
   hw.tick(249);
   CHECK(!t.matched(1));
@@ -125,12 +152,33 @@ TEST_CASE("bcm2835 system timer: an armed ARM channel matches and is acknowledge
   CHECK(!t.matched(1));
   // Re-arming clears a stale match first.
   hw.matched |= 1u << 3;
-  REQUIRE(t.arm(3, 5000));
+  REQUIRE(t.arm(3, 5000) == c::armed);
   CHECK(!t.matched(3));
   // The VideoCore's channels are refused.
-  CHECK(!t.arm(0, 1));
-  CHECK(!t.arm(2, 1));
+  CHECK(t.arm(0, 1) == c::refused);
+  CHECK(t.arm(2, 1) == c::refused);
   CHECK_EQ(hw.compare[0], 0u);
+  CHECK_EQ(hw.s.faults(), 0u);
+}
+
+// P13B-10: the channel matches on equality only, so a compare the counter has already
+// passed would fire after the 32-bit wrap; arm reports it instead.
+TEST_CASE("bcm2835 system timer: a compare the counter already passed is reported") {
+  m::timer_model hw;
+  system_timer<m::bus> t(hw.s.bus());
+  using c = system_timer<m::bus>::compare;
+  hw.counter = 0xffff'fff0ull;
+  CHECK(t.arm(1, 0xffff'ff00u) == c::passed); // behind the counter
+  CHECK(t.arm(1, 0xffff'fff0u) == c::passed); // the counter is there already
+  CHECK(t.arm(1, 0x10u) == c::armed);         // ahead, across the wrap
+  // Time passes between reading the counter and writing the compare (an interrupt):
+  // the 5 us asked for are gone by the time it lands.
+  hw.counter = 5000;
+  hw.advance_per_read = 8;
+  CHECK(t.arm_after(3, 5) == c::passed);
+  hw.advance_per_read = 0;
+  hw.tick(1000);
+  CHECK(!t.matched(3)); // indeed no match would come
   CHECK_EQ(hw.s.faults(), 0u);
 }
 
@@ -156,8 +204,14 @@ TEST_CASE("bcm2835 aux uart: divisor from the core clock, rounded, in range") {
 TEST_CASE("bcm2835 aux uart: init enables it in AUX, keeps the SPIs, and sends") {
   m::aux_model hw;
   hw.aux.poke(aux_regs::enables::offset, 0x6); // both SPIs on
+  hw.received = {'s', 't', 'a', 'l', 'e'};     // what an earlier stage left in the FIFOs
+  hw.drains = false;
+  hw.fifo_room = 3;
   aux_uart<m::bus, m::bus> u(hw.aux.bus(), hw.mu.bus());
   REQUIRE(u.init(250'000'000, 115200));
+  CHECK(hw.received.empty()); // both FIFOs cleared
+  CHECK_EQ(hw.fifo_room, 8u);
+  hw.drains = true;
   CHECK_EQ(hw.aux.peek(aux_regs::enables::offset), 0x7u);
   CHECK_EQ(hw.mu.peek(mu_regs::baud::offset), 270u);
   CHECK_EQ(hw.mu.peek(mu_regs::lcr::offset), 3u);
@@ -263,6 +317,7 @@ TEST_CASE("bcm2835 mailbox: a full mailbox, silence and other channels' messages
   CHECK(mb.call(property_channel, 0xc0001000).error() == mailbox_error::no_answer);
   CHECK(r.hw.s.reads() - reads <= mailbox_max_polls + 2); // bounded
   r.hw.answer = true;
+  r.hw.to_arm.push_back(0xc0001008); // the late answer, taken before the next call
   r.hw.foreign_before = {0x00000001, 0xc0002009};
   CHECK(mb.call(property_channel, 0xc0001000).has_value());
   CHECK_EQ(mb.foreign(), 2u); // channels 1 and 9 dropped, then the answer on 8
@@ -271,6 +326,30 @@ TEST_CASE("bcm2835 mailbox: a full mailbox, silence and other channels' messages
   CHECK(mb.call(property_channel, 0xc0001004).error() == mailbox_error::misaligned);
   CHECK(mb.call(property_channel, 0x1'00000000ull).error() == mailbox_error::misaligned);
   CHECK(mb.call(16, 0xc0001000).error() == mailbox_error::misaligned);
+}
+
+// P13B-9: a call that timed out leaves its buffer to the VideoCore. The next query must
+// neither rewrite that buffer nor take the late answer as its own.
+TEST_CASE("bcm2835 firmware: after a timeout the buffer stays the VideoCore's until it answers") {
+  fw_rig r;
+  auto fw = r.fw();
+  r.hw.answer = false;
+  CHECK(fw.board_revision().error() == firmware_error::of(mailbox_error::no_answer));
+  const std::uint32_t tag_before = r.buffer[2];
+  CHECK_EQ(tag_before, tag::board_revision);
+  // Still no answer: refused, nothing sent, the buffer untouched (bounded).
+  r.hw.answer = true;
+  CHECK(fw.arm_memory().error() == firmware_error::of(mailbox_error::abandoned));
+  CHECK_EQ(r.hw.calls, 1u);
+  CHECK_EQ(r.buffer[2], tag_before);
+  // The late answer comes: the next query takes it as the old call's, then its own.
+  r.hw.to_arm.push_back(r.hw.last);
+  const auto mem = fw.arm_memory();
+  REQUIRE(mem.has_value());
+  CHECK_EQ(mem->size, 0x3c000000u);
+  CHECK(r.hw.to_arm.empty()); // no answer left behind for a later call to take
+  CHECK_EQ(r.hw.calls, 2u);
+  CHECK_EQ(r.hw.s.faults(), 0u);
 }
 
 TEST_CASE("bcm2835 firmware: an unknown tag and an unprocessed buffer are errors") {

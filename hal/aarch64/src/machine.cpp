@@ -105,6 +105,22 @@ extern "C" [[noreturn]] void vtr_a64_switch_stacks(void (*fn)(void*), void* arg,
                                                    std::uint64_t exception_top) noexcept;
 
 namespace {
+// The image ran with the data cache off (a direct kernel boot): its relocations, its bss,
+// the page tables and the boot stack went to memory around the caches. A line a previous
+// stage left for any of those addresses (the boot protocol makes the loader clean the
+// image, not invalidate it) would be hit once the caches are on and return what was
+// there before: data and table walks alike. Each line of [start, end) is invalidated to
+// the point of coherency (DC IVAC, never a clean: a dirty stale line must not be written
+// over what is in memory), and the instruction cache too, before the caches go on
+// (Linux's head.S does the same for what it writes with the MMU off). Nothing is
+// written between this and the switch except the stack, which goes on around the cache.
+void invalidate_written_uncached(std::uint64_t start, std::uint64_t end) noexcept {
+  const std::uint64_t line = std::uint64_t{4} << ((VTR_AARCH64_MRS("ctr_el0") >> 16) & 0xf);
+  for (std::uint64_t a = start & ~(line - 1); a < end; a += line)
+    asm volatile("dc ivac, %0" ::"r"(a) : "memory");
+  asm volatile("dsb sy\n ic iallu\n dsb nsh\n isb" ::: "memory");
+}
+
 // Maps [start, end) as device memory where nothing is mapped yet; false if any page there
 // is mapped otherwise (RAM) or the pool runs out. Only invalid entries change, so a live
 // table needs no break-before-make: a barrier makes the new entries visible to walks.
@@ -342,6 +358,8 @@ void setup(const machine_description& m, const image_layout& image) noexcept {
   tcr = 16 | (1ull << 8) | (1ull << 10) | (3ull << 12) | (0ull << 14) | (1ull << 23) |
         (parange << 32);
   cpu::dsb_ish();
+  if (!(VTR_AARCH64_MRS("sctlr_el1") & 4))
+    invalidate_written_uncached(image.text_start, image.end);
   vtr_a64_switch_translation(mair_value, tcr, t.root());
 
   if (!has_gic) {

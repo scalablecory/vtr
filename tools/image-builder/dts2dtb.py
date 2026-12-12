@@ -27,7 +27,7 @@ TOKEN = re.compile(r'''
   | (?P<dir>/dts-v1/|/memreserve/)
   | (?P<ref>&[A-Za-z_][\w]*)
   | (?P<word>[A-Za-z0-9_,.+\-#?@/]+:?)
-  | (?P<punct>[{};=<>\[\](),|&~*])
+  | (?P<punct><<|>>|[{};=<>\[\](),|&~*])
 ''', re.X | re.S)
 
 
@@ -73,7 +73,13 @@ def cell_expr(toks, i):
         expr = ' '.join(t[1] for t in toks[i:j])
         if not re.fullmatch(r'[\s0-9a-fA-FxX()+\-*<>|&~]+', expr):
             raise Error('bad expression %r' % expr)
-        return ('num', eval(expr, {'__builtins__': {}})), j  # noqa: S307 (checked above)
+        try:
+            value = eval(expr, {'__builtins__': {}})  # noqa: S307 (checked above)
+        except (SyntaxError, ValueError, TypeError) as e:
+            raise Error('bad expression %r' % expr) from e
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise Error('bad expression %r' % expr)
+        return ('num', value), j
     return ('num', int(val, 0)), i + 1
 
 

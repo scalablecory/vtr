@@ -166,15 +166,21 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
   if (g.read_only)
     co_return std::unexpected(error::read_only);
   const std::uint32_t bps = g.block_size;
+  // The options as parse_boot_sector will check them: a cluster size that is a power of two
+  // up to 128 sectors (0: chosen), a media byte of 0xF0 or 0xF8 to 0xFF, a label.
+  const std::uint32_t spc = o.sectors_per_cluster;
   if (bps > 4096 || scratch.size() < bps ||
       reinterpret_cast<std::uintptr_t>(scratch.data()) % g.buffer_alignment || o.num_fats == 0 ||
-      o.num_fats > 4 || (o.root_entries * 32) % bps)
+      o.num_fats > 4 || (o.root_entries * 32) % bps || (spc & (spc - 1)) != 0 || spc > 128 ||
+      (o.media != 0xf0 && o.media < 0xf8) || o.label == nullptr)
     co_return std::unexpected(error::invalid_argument);
   const std::uint64_t total = g.block_count > 0xffffffffu ? 0xffffffffu : g.block_count;
   const detail::plan p = detail::choose(total, bps, o);
   if (!p.ok)
     co_return std::unexpected(error::unsupported); // no cluster size fits the size
   const layout& l = p.l;
+  if (l.type != fat_type::fat32 && l.root_entries == 0) // FAT12/16 need a root directory
+    co_return std::unexpected(error::invalid_argument);
   // Zero the reserved region, the FATs and the root directory (or root cluster).
   const std::uint64_t zero_end =
       l.data_start + (l.type == fat_type::fat32 ? l.sectors_per_cluster : 0);

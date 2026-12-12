@@ -112,7 +112,11 @@ Single core; no atomics.
   rejected by generation; an abandoned slot keeps its buffer until terminal completion;
   the slot awaiter inline, deferred, canceled and abandoned; addresses.
 - The contract suites run against every implementation in the table above, in each
-  implementation's own tests.
+  implementation's own tests. The block contract (`vtr/io/testing/block_contract.hpp`)
+  writes from a lease whose data starts 4 KiB into its storage (`write_offset`), and
+  checks that flushed and FUA writes survive a power cut that loses every unflushed
+  write (`flush_durable`) on fixtures that can cut the power (`lose_unflushed()`: the
+  simulated device; elsewhere the case passes without checking).
 
 ## Benchmarks
 

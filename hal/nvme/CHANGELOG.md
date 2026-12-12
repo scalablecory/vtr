@@ -12,3 +12,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   simulated controller (`nvme_test`) and on QEMU's emulated controller
   (`storage_demo_uefi`).
 - Known hazards (README): a lost completion is not timed out; polled only.
+- Storage review fixes (2026-12-11, `plan/reviews/2026-12-11-p12-storage.md`):
+  `nvme::registers` requires `mapped()`, and init refuses a doorbell stride that puts
+  the I/O doorbells past it (`init_error::doorbells_unmapped`, P12S-23: the writes were
+  dropped and every command hung); init refuses an MDTS below one block
+  (`init_error::transfer_too_small`, P12S-24). `nvme_fuzz` checks both.

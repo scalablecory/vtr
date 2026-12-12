@@ -3,8 +3,10 @@
 // Identify (bit 7 set): the rest is spread over an Identify Controller and an Identify
 // Namespace page (the input repeated to fill them, so short inputs reach every field);
 // both parsers run on them, and the driver initializes against a controller that returns
-// them. Whatever they say, init succeeds with a valid geometry or fails cleanly, and the
-// geometry's transfer limit stays within the PRP list.
+// them, with the doorbell stride (bits 3:0) and the mapped window (bit 4: 8 KiB, else
+// 64 KiB) the first byte chooses. Whatever they say, init succeeds with a valid geometry
+// or fails cleanly, the geometry's transfer limit stays within the PRP list and MDTS, and
+// the doorbells are mapped.
 //
 // Completions (bit 7 clear): the input is a program mixing requests (reads, writes, FUA
 // writes, flushes; detached tasks, some abandoned) with the controller's behaviour: forged
@@ -57,7 +59,7 @@ task<void> request(driver& d, lease l, std::uint8_t kind, std::uint64_t lba) {
   ++completions;
 }
 
-void identify(const std::uint8_t* data, std::size_t size) {
+void identify(const std::uint8_t* data, std::size_t size, std::uint8_t mode) {
   if (size == 0)
     return;
   for (std::size_t i = 0; i < nvme::page_size; ++i) {
@@ -70,6 +72,8 @@ void identify(const std::uint8_t* data, std::size_t size) {
   o.controller_page = ctrl_page;
   o.namespace_page = ns_page;
   o.blocks = 64;
+  o.dstrd = mode & 0xf;
+  o.window = (mode & 0x10) ? 0x2000 : 0x10000;
   sim_controller dev(o);
   host_dma dma;
   driver drv;
@@ -77,6 +81,14 @@ void identify(const std::uint8_t* data, std::size_t size) {
     const auto g = drv.geometry();
     if (!io::valid_geometry(g) ||
         std::uint64_t{g.max_transfer_blocks} * g.block_size > driver::max_transfer_limit)
+      __builtin_trap();
+    // Within MDTS, and every doorbell mapped.
+    const std::uint8_t mdts = drv.controller().mdts;
+    if (mdts != 0 && mdts < 32 &&
+        std::uint64_t{g.max_transfer_blocks} * g.block_size >
+            (std::uint64_t{nvme::page_size} << mdts))
+      __builtin_trap();
+    if (0x1000u + 3u * (4u << o.dstrd) + 4u > o.window)
       __builtin_trap();
   }
   drv.shutdown();
@@ -89,7 +101,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   if (size == 0)
     return 0;
   if (data[0] & 0x80) {
-    identify(data + 1, size - 1);
+    identify(data + 1, size - 1, data[0]);
     return 0;
   }
   sim_controller::options o;

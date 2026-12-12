@@ -230,6 +230,7 @@ class Interp:
         self.scope = dict(variables)
         self.functions = {}
         self.targets = {}  # name -> type
+        self.test_names = set()  # every add_test so far, for if(TEST name)
         # A directory's tests, then its subdirectories' in the order they were added: the
         # order ctest lists them in.
         self.top = self.node = {'tests': [], 'subs': []}
@@ -448,6 +449,8 @@ class Interp:
                         r = self.lookup(arg) is not None
                 elif op == 'TARGET':
                     r = arg in self.targets
+                elif op == 'TEST':
+                    r = arg in self.test_names
                 elif op == 'EXISTS':
                     r = os.path.exists(arg)
                 elif op == 'IS_DIRECTORY':
@@ -719,6 +722,7 @@ class Interp:
     def c_add_test(self, a, raw):
         name = a[a.index('NAME') + 1] if 'NAME' in a else a[0]
         self.node['tests'].append(name)
+        self.test_names.add(name)
 
     def c_enable_testing(self, a, raw):
         pass
@@ -777,6 +781,24 @@ def ctest_names(preset, root=ROOT):
     return [t['name'] for t in json.loads(p.stdout).get('tests', [])]
 
 
+def ctest_stale(preset, root=ROOT):
+    """True when a CMake input changed after the preset's tree was last generated: its
+    ctest list then describes older CMake files (a merge, or a tree not built since), and
+    comparing with it would fail on names this script reads correctly."""
+    import subprocess
+    stamp = os.path.join(root, 'build', preset, 'CTestTestfile.cmake')
+    p = subprocess.run(['git', 'ls-files', '*CMakeLists.txt', '*.cmake', 'cmake/registry.json',
+                        'CMakePresets.json'], cwd=root, capture_output=True, text=True)
+    generated = os.path.getmtime(stamp)
+    for f in p.stdout.split():
+        try:
+            if os.path.getmtime(os.path.join(root, f)) > generated:
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def self_test():
     bad = []
 
@@ -826,11 +848,17 @@ else()
 endif()
 math(EXPR m "3 * 20")
 add_test(NAME m${m} COMMAND z)
+if(TEST m60)
+  add_test(NAME has_m60 COMMAND z)
+endif()
+if(TEST never)
+  add_test(NAME never3 COMMAND z)
+endif()
 '''
     it = Interp({})
     it.run(_blocks(parse(src))[0])
     check('script tests', it.tests,
-          ['t_p', 't_q', 'ex_runs', 'last_quiet', 'elseif_a', 'm60'])
+          ['t_p', 't_q', 'ex_runs', 'last_quiet', 'elseif_a', 'm60', 'has_m60'])
     try:
         Interp({}).run(_blocks(parse('message(FATAL_ERROR "no")'))[0])
         bad.append('message(FATAL_ERROR) did not raise')
@@ -848,6 +876,10 @@ add_test(NAME m${m} COMMAND z)
     for preset in presets:
         want = ctest_names(preset)
         if want is None:
+            continue
+        if ctest_stale(preset):
+            print('[skip] %s: its tree predates a CMake change (configure it to compare)'
+                  % preset)
             continue
         compared += 1
         got = test_names(preset)

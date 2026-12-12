@@ -10,10 +10,15 @@ device tree's address in x0. One image runs on QEMU `raspi3b`, `raspi4b`, `virt`
 - `src/entry.cpp`: the Image header; the entry drops from EL2 to EL1, parks a secondary
   or an EL3 entry, applies the image's own relocations, clears bss, then parses the tree,
   builds the memory provider from its memory less the image, the tree, its reservations
-  and the low 64 KiB (the spin tables), and hands the machine to `hal/aarch64`.
+  (the header's `/memreserve/` entries and `/reserved-memory`'s placed regions) and the
+  low 64 KiB (the spin tables), and hands the machine to `hal/aarch64` (which, entered
+  with the caches off, invalidates the image's lines before turning them on).
 - `include/vtr/platform/board.hpp`: `board::describe(tree)`, what the platform needs from
-  the tree (memory, console, interrupt controller, PSCI, the BCM2835 blocks, SD, USB,
-  Ethernet), every address translated through the bus `ranges`.
+  the tree (memory, reservations, console, interrupt controller, PSCI, the BCM2835
+  blocks, SD, USB, Ethernet), every address translated through the bus `ranges`;
+  `each_free` (the memory the provider gets), `startable_cores` and `release_allowed`
+  (a spin table's release address must lie outside the image, the tree and the memory
+  handed out; a core listed twice is started once).
 - `src/board.cpp`: the console on the PL011, the mini UART or the Cadence UART; the
   interrupt dispatch: `bind_irq` takes the tree's specifier, a GIC SPI's three cells
   (raspi4b, virt, xlnx-zcu102) or a BCM2835 line's two (raspi3b); a level line is masked
@@ -22,7 +27,9 @@ device tree's address in x0. One image runs on QEMU `raspi3b`, `raspi4b`, `virt`
   BCM2835 RNG); power-off and reset.
 - `src/smp.cpp`: `cores()` and `start_cores` from `/cpus` (decision 0059): each core's
   `enable-method`, `spin-table` with its `cpu-release-addr` (the Pis) or `psci` (virt by
-  HVC, xlnx-zcu102 by SMC).
+  HVC, xlnx-zcu102 by SMC). A started core entered at EL2 (PSCI starts cores at the
+  highest non-secure EL there is; a spin table where the firmware left them) drops to
+  EL1 as the boot core does.
 - `dts/`: the trees for the QEMU machines that make none (decision 0049), compiled by
   `tools/image-builder/dts2dtb.py`.
 
@@ -53,7 +60,23 @@ lines in one entry; an unbound line is masked and counted as foreign.
   twice is refused.
 - PCIe on the Pi boards (QEMU does not model it), ACPI, GICv3.
 - Boards entered at EL3 (they park): no TF-A-less boot.
+- More than `board::max_reserved` (16) memory reservations: the boot stops with the
+  problem rather than hand out one.
 
+## Known hazards
+Fixed per the Arm architecture and the manuals, but no QEMU or model test can fail
+without them (TCG has no caches and runs cores in order); phase 15 verifies them:
+- The BCM2836 doorbell (`bcm_irq`): the mailbox clear is a Device store that may
+  complete late; a DSB orders it before the doorbell word is taken (P13B-5).
+- Memory written with the MMU and caches off (relocations, bss, the page tables, the
+  boot stack) is invalidated to the point of coherency, and the instruction cache too,
+  before the caches go on (`hal/aarch64` `setup`, P13B-7).
+- Reserved memory is kept out of the provider but stays in the identity map (normal,
+  cacheable): a `no-map` region (a secure carve-out) can be fetched speculatively.
+- The console and a `pl011::port` on the same PL011 write DR with no arbitration
+  (`hal/arm` README); `demo/uart_demo.cpp` prints nothing while its stream runs.
+- `bind_irq` marks a BCM2835 line bound only once the controller took it (P13B-13); a
+  refused line left marked had no effect other than the mark, so no test shows it.
 ## Verification
 On QEMU 11.1.4 (TCG): `kernel_validate_{raspi3b,raspi4b,virt,zcu102}_qemu` (the
 validation image: CPU ID registers, the tree's description, PCI on virt, SD and USB
@@ -67,9 +90,15 @@ barrier rounds over shared and per-core cache lines, no mismatch). Wired interru
 through `bind_irq`: `kernel_uart_{raspi3b,raspi4b,virt}_qemu` (the console PL011 as an
 interrupt-driven byte stream in loopback, `demo/uart_demo.cpp`) and
 `kernel_uart_input_{raspi3b,raspi4b,virt,zcu102}_qemu` (a line typed on the host,
-`qemu_run.py --input`, read through the receive interrupt). QEMU's raspi4b wires no
-BCM2835 GPU line (the system timer) to its GIC, so `kernel_bcm_*` runs on raspi3b only.
-On the host: `aarch64_kernel_board_test` (`describe` on the four machines' trees).
+`qemu_run.py --input`, read through the receive interrupt),
+`kernel_uart_bulk_{raspi3b,raspi4b,virt}_qemu` (a 600-byte burst from the host fills the
+receive ring unread, then 2000 bytes go out by the transmit interrupt and the burst is
+read: P13B-1). With EL2 (`virtualization=on`): `kernel_smp_virt_el2_qemu` and
+`kernel_smp_zcu102_el2_qemu` (PSCI starts the cores at EL2: P13B-2). QEMU's raspi4b
+wires no BCM2835 GPU line (the system timer) to its GIC, so `kernel_bcm_*` runs on
+raspi3b only. On the host: `aarch64_kernel_board_test` (`describe` on the four
+machines' trees; reservations cut out of free memory; release addresses and duplicate
+cpu nodes) and `dts2dtb_test` (the tree compiler's expressions and `/memreserve/`).
 
 ## Benchmarks
 `benchmarks/runtime_bench.cpp` (`kernel_runtime_bench_qemu`): the clock reads, a

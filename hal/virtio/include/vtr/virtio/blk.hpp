@@ -26,8 +26,9 @@
 // DEVICE_NEEDS_RESET is found by check_device() (call it on a configuration-change
 // interrupt or a timer), which does the same with io_failure.
 //
-// Negotiated when offered: VERSION_1 (required), BLK_SIZE, SIZE_MAX (bounds one transfer),
-// SEG_MAX (one data segment is always within it), RO, FLUSH, RING_EVENT_IDX (cfg).
+// Negotiated when offered: VERSION_1 (required), BLK_SIZE, SIZE_MAX (bounds one transfer;
+// one below the block size is refused at init), SEG_MAX (a request has one data segment,
+// so a seg_max of 0 is refused at init), RO, FLUSH, RING_EVENT_IDX (cfg).
 // Not negotiated: CONFIG_WCE (the cache mode follows FLUSH), MQ, DISCARD, WRITE_ZEROES,
 // SECURE_ERASE, ZONED, INDIRECT_DESC, GEOMETRY, TOPOLOGY, LIFETIME.
 #pragma once
@@ -94,7 +95,7 @@ enum class blk_init_error : std::uint8_t {
   no_memory,
   vector_rejected,
   config_unstable, // the configuration generation kept changing while it was read
-  bad_geometry     // a capacity of zero blocks
+  bad_geometry     // a capacity of zero blocks, size_max below a block, or seg_max 0
 };
 
 inline constexpr unsigned blk_config_read_attempts = 100;
@@ -291,7 +292,7 @@ private:
 
   std::expected<void, blk_init_error> read_geometry(const blk_config& cfg) noexcept {
     std::uint64_t sectors = 0;
-    std::uint32_t bsize = 512, size_max = 0;
+    std::uint32_t bsize = 512, size_max = 0, seg_max = 1;
     bool stable = false;
     for (unsigned attempt = 0; attempt < blk_config_read_attempts && !stable; ++attempt) {
       const std::uint8_t before = t_->config_generation();
@@ -301,6 +302,8 @@ private:
         bsize = t_->config32(blk_cfg::blk_size);
       if (features_ & blk_feature::size_max)
         size_max = t_->config32(blk_cfg::size_max);
+      if (features_ & blk_feature::seg_max)
+        seg_max = t_->config32(blk_cfg::seg_max);
       stable = t_->config_generation() == before;
     }
     if (!stable)
@@ -311,6 +314,10 @@ private:
     sector_shift_ = static_cast<std::uint8_t>(std::countr_zero(bsize) - 9);
     g_.block_count = sectors >> sector_shift_;
     if (g_.block_count == 0)
+      return std::unexpected(blk_init_error::bad_geometry);
+    // Each request has one data segment (5.2.6.1): it must be allowed one, of a block at
+    // least. size_max 0 is read as no limit.
+    if (seg_max == 0 || (size_max != 0 && size_max < bsize))
       return std::unexpected(blk_init_error::bad_geometry);
     std::uint32_t max_bytes = cfg.max_transfer_bytes;
     if (size_max != 0 && size_max < max_bytes)

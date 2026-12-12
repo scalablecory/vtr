@@ -1,6 +1,7 @@
 // Untrusted volumes: the input is a disk-size choice (its first byte) and the start of a
 // disk image (512-byte blocks; the rest of the disk zero). It is mounted read-write over the
-// simulated device, checked, its root and first-level directories listed, every file found read,
+// simulated device, checked, repaired (after which a second check must find none of what
+// repair() fixes), its root and first-level directories listed, every file found read,
 // and then a file created, written, read back, truncated and removed. Whatever the image holds,
 // every call must end (no hang: each request completes) and leave the volume's own invariants: what
 // read returns is at most what was asked, a file written and read back is the same.
@@ -61,6 +62,14 @@ task<void> run(device& d, volume& v, bool& done) {
   if (auto m = co_await v.mount(d, cache_mem); m) {
     if (auto r = co_await fat::check(v, bitmap); !r && r.error() == fat::error::invalid_argument)
       __builtin_trap(); // the bitmap is large enough for any volume of 256 blocks
+    // Repaired, whatever it held, the volume checks clean of everything repair() fixes.
+    if (auto r = co_await fat::repair(v, bitmap); r) {
+      auto again = co_await fat::check(v, bitmap);
+      if (again && (again->bad_chains || again->cross_links || again->size_mismatches ||
+                    again->lost_clusters || again->orphan_lfns || again->fat_copy_mismatches ||
+                    again->fsinfo_stale || v.needs_repair()))
+        __builtin_trap();
+    }
     co_await walk(v, v.root(), 0);
     if (auto f = co_await v.open("/Fuzzed file name.txt", {.create = true, .truncate = true})) {
       lease w = lease::borrow(data_mem);

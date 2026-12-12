@@ -1,0 +1,250 @@
+[
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "if (l != level::initial && ++auth_failures_ >= integrity_limit())",
+  "to": "if (l != level::initial && ++auth_failures_ >= integrity_limit() + 1000)",
+  "test": "quic_misbehaviour_test",
+  "why": "the AEAD integrity limit (RFC 9001 6.6)",
+  "filter": "integrity limit"
+ },
+ {
+  "file": "libraries/net/quic/src/send.cpp",
+  "from": "const std::uint64_t allowed = paths_[p].received * 3;",
+  "to": "const std::uint64_t allowed = paths_[p].received * 4;",
+  "test": "quic_connection_test",
+  "why": "the 3x anti-amplification limit (RFC 9000 8.1)",
+  "filter": "amplification"
+ },
+ {
+  "file": "libraries/net/quic/src/send.cpp",
+  "from": "const std::size_t target = pad ? std::min(limit, min_initial_datagram) : 0;",
+  "to": "const std::size_t target = 0; (void)pad;",
+  "test": "quic_connection_test",
+  "why": "client Initial datagrams padded to 1200 bytes (14.1)",
+  "filter": "padded to 1200"
+ },
+ {
+  "file": "libraries/net/quic/src/send.cpp",
+  "from": "const bool fin = s.fin && s.fin_pending && off + len == s.fin_at;",
+  "to": "const bool fin = false;",
+  "test": "quic_connection_test",
+  "why": "FIN on the last STREAM frame (write options)",
+  "filter": "write options"
+ },
+ {
+  "file": "libraries/net/quic/src/send.cpp",
+  "from": "limit = s.tx.next; // hold new bytes until there is a packet's worth (decision 0063)",
+  "to": "(void)limit;",
+  "test": "quic_connection_test",
+  "why": "a small write without flush waits for a packet's worth (coalescing)",
+  "filter": "write options"
+ },
+ {
+  "file": "libraries/net/quic/src/send.cpp",
+  "from": "if (s.largest_sent == none || largest > s.largest_sent) {",
+  "to": "if (false) {",
+  "test": "quic_misbehaviour_test",
+  "why": "an ACK of a packet never sent (13.1)",
+  "filter": "never sent"
+ },
+ {
+  "file": "libraries/net/quic/src/send.cpp",
+  "from": "return s.probe || (cc_.in_flight() < cc_.window() && !ring_full(s));",
+  "to": "return s.probe || cc_.in_flight() < cc_.window();",
+  "test": "quic_misbehaviour_test",
+  "why": "a full sent-packet ring holds new data back",
+  "filter": "limits what is in flight"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "if ((first & (is_long_header(pkt[0]) ? 0x0c : 0x18)) != 0) {",
+  "to": "if (false) {",
+  "test": "quic_misbehaviour_test",
+  "why": "reserved header bits (17.2, 17.3.1)",
+  "filter": "reserved header bits"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "    fail(transport_error::protocol_violation); // a packet with no frames (12.4)\n    return false;",
+  "to": "    return true;",
+  "test": "quic_misbehaviour_test",
+  "why": "a packet with no frames (12.4)",
+  "filter": "no frames"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "      fail(e, f.wire_type);",
+  "to": "      fail(e, 0);",
+  "test": "quic_misbehaviour_test",
+  "why": "CONNECTION_CLOSE names the frame type as sent (19.19)",
+  "filter": "unknown frame type"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "        f.type != frame_type::connection_close) {",
+  "to": "        f.type != frame_type::connection_close && f.type != frame_type::stream) {",
+  "test": "quic_misbehaviour_test",
+  "why": "frames not allowed in Initial packets (12.4)",
+  "filter": "Initial packet"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "  if (end > s->rx_limit) {\n    fail(transport_error::flow_control_error, ft);",
+  "to": "  if (false) {\n    fail(transport_error::flow_control_error, ft);",
+  "test": "quic_misbehaviour_test",
+  "why": "stream flow control (4.1)",
+  "filter": "stream's flow-control limit"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "    rx_data_ += end - s->rx.highest;\n    if (rx_data_ > rx_max_data_) {",
+  "to": "    rx_data_ += end - s->rx.highest;\n    if (false) {",
+  "test": "quic_misbehaviour_test",
+  "why": "connection flow control (4.1)",
+  "filter": "MAX_DATA over two streams"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "  if (index >= limit) {\n    err = transport_error::stream_limit_error; // 4.6",
+  "to": "  if (index >= limit + 1000) {\n    err = transport_error::stream_limit_error; // 4.6",
+  "test": "quic_misbehaviour_test",
+  "why": "streams past MAX_STREAMS (4.6)",
+  "filter": "past MAX_STREAMS"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "    if (index >= opened) {",
+  "to": "    if (index >= opened + 1000) {",
+  "test": "quic_misbehaviour_test",
+  "why": "a local stream not yet opened (19.8)",
+  "filter": "unopened local stream"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "  if ((known && (end > s->final_size || (f.fin && end != s->final_size))) ||",
+  "to": "  if ((known && (false)) ||",
+  "test": "quic_misbehaviour_test",
+  "why": "data past, or a change of, the final size (4.5)",
+  "filter": "final size"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "  if (cids_issued_ >= cfg_.cid_budget) {",
+  "to": "  if (false) {",
+  "test": "quic_misbehaviour_test",
+  "why": "the connection ID issue budget under retirement abuse",
+  "filter": "issue budget"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "  if (live >= cfg_.active_connection_id_limit || slot == peer_cids_.size()) {",
+  "to": "  if (slot == peer_cids_.size()) {",
+  "test": "quic_misbehaviour_test",
+  "why": "our active_connection_id_limit (5.1.1)",
+  "filter": "past our limit"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "    if (same_seq || same_cid) {",
+  "to": "    if (false) {",
+  "test": "quic_misbehaviour_test",
+  "why": "a sequence number reused for another ID (19.15)",
+  "filter": "reused for another ID"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "  if (cfg_.local_cid_length == 0 || f.sequence >= next_local_seq_) {",
+  "to": "  if (cfg_.local_cid_length == 0) {",
+  "test": "quic_misbehaviour_test",
+  "why": "retiring an ID never issued (19.16)",
+  "filter": "retiring an ID"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "  if (peer_initial_scid_.empty()) {",
+  "to": "  if (false) {",
+  "test": "quic_misbehaviour_test",
+  "why": "NEW_CONNECTION_ID from a peer using empty IDs (19.15)",
+  "filter": "empty IDs"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "    if (v == version_1) {",
+  "to": "    if (v == version_1 + 1) {",
+  "test": "quic_connection_test",
+  "why": "a Version Negotiation listing our version is ignored (6.2)",
+  "filter": "version negotiation"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "  const duration floor = pto() * 3;",
+  "to": "  const duration floor = duration::zero();",
+  "test": "quic_connection_test",
+  "why": "the idle timeout's floor is three PTOs (10.1): the test's 5 s period stands",
+  "filter": "idle timeout"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "    if (at != limit) {",
+  "to": "      if (true) {",
+  "test": "quic_connection_test",
+  "why": "STREAMS_BLOCKED once per limit, not on every refused open",
+  "filter": "stream limits"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "  const bool authenticated = processed || state_ == conn_state::closing;",
+  "to": "  const bool authenticated = processed;",
+  "test": "quic_misbehaviour_test",
+  "why": "a packet that broke a rule still earns the allowance to send CONNECTION_CLOSE",
+  "filter": "TLS alert"
+ },
+ {
+  "file": "libraries/net/quic/src/endpoint.cpp",
+  "from": "  const std::size_t size = std::min({d.size() - 1, std::size_t{43}, reply.size()});",
+  "to": "  const std::size_t size = std::min({d.size(), std::size_t{43}, reply.size()});",
+  "test": "quic_endpoint_test",
+  "why": "a stateless reset is smaller than its trigger (10.3.3)",
+  "filter": "stateless resets"
+ },
+ {
+  "file": "libraries/net/quic/src/endpoint.cpp",
+  "from": "  if (window_resets_ >= cfg_.resets_per_window) {",
+  "to": "  if (false) {",
+  "test": "quic_endpoint_test",
+  "why": "stateless resets are rate limited",
+  "filter": "stateless resets"
+ },
+ {
+  "file": "libraries/net/quic/src/endpoint.cpp",
+  "from": "  if (issued > now || now - issued > cfg_.token_lifetime)",
+  "to": "  if (issued > now)",
+  "test": "quic_endpoint_test",
+  "why": "Retry tokens expire (8.1.3)",
+  "filter": "Retry tokens"
+ },
+ {
+  "file": "libraries/net/quic/src/endpoint.cpp",
+  "from": "  if (d.size() < min_initial_datagram) {\n    ++stats_.short_initials; // 14.1",
+  "to": "  if (false) {\n    ++stats_.short_initials; // 14.1",
+  "test": "quic_endpoint_test",
+  "why": "an Initial under 1200 bytes starts no connection (14.1)",
+  "filter": "under 1200 bytes"
+ },
+ {
+  "file": "libraries/net/quic/src/recovery.cpp",
+  "from": "  if (in_recovery(sent))\n    return;",
+  "to": "  (void)sent;",
+  "test": "quic_recovery_test",
+  "why": "one reduction per recovery period (RFC 9002 7.3.2)",
+  "filter": "one reduction"
+ },
+ {
+  "file": "libraries/net/quic/src/recovery.cpp",
+  "from": "  ssthresh_ = cwnd_ / 2;",
+  "to": "  ssthresh_ = cwnd_ * 7 / 10;",
+  "test": "quic_recovery_test",
+  "why": "NewReno halves the window (kLossReductionFactor)",
+  "filter": "one reduction"
+ }
+]

@@ -1,16 +1,19 @@
 // uring::block_file against the block contract, over a regular file in the test's working
 // directory (the build tree), through the page cache and with O_DIRECT; and its refusals:
-// bad options, files too small, a file that shrank under it (a short transfer), read-only.
+// bad options, files too small, a file that shrank under it (a short read), a write cut
+// short by the file size limit, read-only.
 #include <vtr/coro/detached.hpp>
 #include <vtr/io/testing/block_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/uring/block.hpp>
 
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <fcntl.h>
 #include <string>
+#include <sys/resource.h>
 #include <unistd.h>
 
 using namespace vtr;
@@ -140,6 +143,35 @@ TEST_CASE("uring block_file: a file that shrank under it gives a short read: io_
   CHECK_EQ(committed, 0u);
   REQUIRE(f.run(read_one(f.dev, f.buffer(), 9, st, committed)));
   CHECK(st && *st == 512u);
+}
+
+TEST_CASE("uring block_file: a write the kernel cuts short (the file size limit) is io_failure") {
+  file_fixture f;
+  REQUIRE(f.status);
+  // RLIMIT_FSIZE half-way through block 10: the kernel writes up to it and returns the
+  // short count (beyond it, EFBIG and SIGXFSZ, ignored here).
+  struct ::rlimit old{};
+  REQUIRE(::getrlimit(RLIMIT_FSIZE, &old) == 0);
+  if (old.rlim_max != RLIM_INFINITY && old.rlim_max < 10 * 512 + 256)
+    SKIP("the hard file size limit is below the test's");
+  const auto old_handler = std::signal(SIGXFSZ, SIG_IGN);
+  struct ::rlimit lim = old;
+  lim.rlim_cur = 10 * 512 + 256;
+  REQUIRE(::setrlimit(RLIMIT_FSIZE, &lim) == 0);
+  lease l = f.buffer();
+  std::memset(l.append(2 * 512).data(), 0x6b, 2 * 512);
+  io::result<std::size_t> st = 0;
+  const bool ran = f.run(write_one(f.dev, std::move(l), 10, io::block_write::none, st));
+  lease whole = f.buffer();
+  std::memset(whole.append(512).data(), 0x6c, 512);
+  io::result<std::size_t> below = 0;
+  const bool ran_below = f.run(write_one(f.dev, std::move(whole), 9, io::block_write::none, below));
+  ::setrlimit(RLIMIT_FSIZE, &old);
+  std::signal(SIGXFSZ, old_handler);
+  REQUIRE(ran);
+  CHECK(st.error() == io::error::io_failure);
+  REQUIRE(ran_below);
+  CHECK(below && *below == 512u); // a whole write under the limit still succeeds
 }
 
 TEST_CASE("uring block_file: refuses bad options, small files, other file types, and writes "

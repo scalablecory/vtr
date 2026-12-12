@@ -1,7 +1,8 @@
 // block: the simulated device against the block contract (write-back and write-through,
-// aligned, limited, out-of-order), its fault injection (power loss: lost, torn and
-// reordered unflushed writes; flushed and FUA writes kept; bit flips; failing ranges; a
-// stalled device; a full queue) and the slice view.
+// aligned, limited, out-of-order), its fault injection (power loss: lost, torn in any
+// arrangement and reordered unflushed writes, those larger than the log too; flushed and
+// FUA writes kept; bit flips; failing ranges; a stalled device; a full queue) and the
+// slice view.
 #include <vtr/block/memory_device.hpp>
 #include <vtr/block/slice.hpp>
 #include <vtr/coro/detached.hpp>
@@ -53,6 +54,10 @@ struct mem_fixture {
   device_type& device() { return dev; }
   lease buffer() { return buffers.pool.try_acquire(); }
   bool run(task<void> t) { return drive(dev, std::move(t)); }
+  void lose_unflushed() {
+    dev.power_cut(block::lose_every_unflushed_write);
+    dev.power_on();
+  }
 };
 
 template <class F>
@@ -170,6 +175,7 @@ TEST_CASE("block: a slice passes the block contract and renumbers its window") {
     device_type& device() { return s; }
     lease buffer() { return outer.buffer(); }
     bool run(task<void> t) { return drive(outer.dev, std::move(t)); }
+    void lose_unflushed() { outer.lose_unflushed(); }
   } sf{f, s};
   whole_contract(sf);
   CHECK_EQ(s.geometry().block_count, 200u);
@@ -230,13 +236,111 @@ TEST_CASE("block: lost unflushed writes are lost whole, and kept ones whole") {
   CHECK(saw_kept);
 }
 
-TEST_CASE("block: torn unflushed writes land in part, a block torn mid-way") {
+TEST_CASE("block: a flush makes the writes before it durable; the writes after it may be lost") {
+  mem_fixture<> f;
+  REQUIRE(write_sync(f, 1, 4, 0x11));
+  REQUIRE(write_sync(f, 9, 1, 0x12));
+  REQUIRE(flush_sync(f));
+  REQUIRE(write_sync(f, 9, 1, 0x13)); // unflushed: lost at the cut
+  REQUIRE(write_sync(f, 20, 2, 0x14));
+  f.dev.power_cut(block::lose_every_unflushed_write);
+  f.dev.power_on();
+  for (std::uint64_t b = 1; b < 5; ++b)
+    CHECK(all_are(media_block(f, b), 0x11));
+  CHECK(all_are(media_block(f, 9), 0x12));
+  CHECK(all_are(read_sync(f, 9), 0x12));
+  CHECK(all_are(media_block(f, 20), 0));
+  CHECK(all_are(media_block(f, 21), 0));
+  CHECK_EQ(f.dev.stats().writes_lost, 2u);
+}
+
+TEST_CASE("block: an unflushed write larger than the log can be lost or torn, and with no log "
+          "every write can") {
+  mem_fixture<> f({}, 64, 8);         // a log of eight blocks
+  REQUIRE(write_sync(f, 20, 9, 0x5)); // nine blocks: the cache holds its data
+  CHECK_EQ(f.dev.unflushed(), 1u);
+  CHECK(all_are(media_block(f, 28), 0));
+  CHECK(all_are(read_sync(f, 28), 0x5));
+  f.dev.power_cut(block::lose_every_unflushed_write);
+  f.dev.power_on();
+  for (std::uint64_t b = 20; b < 29; ++b)
+    CHECK(all_are(media_block(f, b), 0));
+
+  // A later write over it writes it back first, so the cut keeps its other blocks.
+  REQUIRE(write_sync(f, 20, 9, 0x6));
+  REQUIRE(write_sync(f, 24, 1, 0x7));
+  CHECK(all_are(media_block(f, 20), 0x6));
+  CHECK(all_are(media_block(f, 24), 0x6));
+  f.dev.power_cut(block::lose_every_unflushed_write);
+  f.dev.power_on();
+  CHECK(all_are(media_block(f, 24), 0x6));
+  CHECK(all_are(media_block(f, 28), 0x6));
+
+  bool saw_lost = false, saw_kept = false, saw_torn = false;
+  for (std::uint64_t seed = 1; seed <= 32; ++seed) {
+    mem_fixture<> z({}, 64, 0); // no log
+    REQUIRE(write_sync(z, 3, 4, 0x8));
+    REQUIRE(write_sync(z, 10, 1, 0x9));
+    CHECK_EQ(z.dev.unflushed(), 2u);
+    z.dev.power_cut({.seed = seed});
+    saw_lost |= z.dev.stats().writes_lost > 0;
+    saw_kept |= z.dev.stats().writes_kept > 0;
+    saw_torn |= z.dev.stats().writes_torn > 0;
+  }
+  CHECK(saw_lost);
+  CHECK(saw_kept);
+  CHECK(saw_torn);
+}
+
+TEST_CASE("block: torn unflushed writes land in any arrangement of old and new bytes") {
+  bool saw_new_first = false, saw_old_first = false, saw_middle = false, saw_two_torn = false,
+       saw_partial = false;
+  for (std::uint64_t seed = 1; seed <= 256; ++seed) {
+    mem_fixture<> f;
+    REQUIRE(write_sync(f, 30, 8, 0x77));
+    f.dev.power_cut({.seed = seed, .keep = false, .lose = false});
+    unsigned whole = 0, torn = 0;
+    for (std::uint64_t b = 30; b < 38; ++b) {
+      const auto m = media_block(f, b);
+      if (all_are(m, 0x77)) {
+        ++whole;
+        continue;
+      }
+      if (all_are(m, 0))
+        continue;
+      ++torn;
+      // Every byte is old or new, and the new ones are one run: where does it lie?
+      std::size_t lo = 0;
+      while (m[lo] == std::byte{0})
+        ++lo;
+      std::size_t hi = lo;
+      while (hi < m.size() && m[hi] == std::byte{0x77})
+        ++hi;
+      CHECK(all_are(m.subspan(hi), 0));
+      if (lo == 0)
+        saw_new_first = true;
+      else if (hi == m.size())
+        saw_old_first = true;
+      else
+        saw_middle = true;
+    }
+    saw_two_torn |= torn >= 2;
+    saw_partial |= whole > 0 && whole < 8;
+  }
+  CHECK(saw_new_first);
+  CHECK(saw_old_first);
+  CHECK(saw_middle);
+  CHECK(saw_two_torn);
+  CHECK(saw_partial);
+}
+
+TEST_CASE("block: the new_prefix tear shape lands in part, one block torn mid-way") {
   bool saw_partial = false, saw_torn_block = false;
   for (std::uint64_t seed = 1; seed <= 64; ++seed) {
     mem_fixture<> f;
     REQUIRE(write_sync(f, 30, 8, 0x77));
-    f.dev.power_cut({.seed = seed, .lose = false});
-    unsigned whole = 0;
+    f.dev.power_cut({.seed = seed, .lose = false, .shape = block::tear_shape::new_prefix});
+    unsigned whole = 0, torn = 0;
     for (std::uint64_t b = 30; b < 38; ++b) {
       const auto m = media_block(f, b);
       if (all_are(m, 0x77))
@@ -249,8 +353,10 @@ TEST_CASE("block: torn unflushed writes land in part, a block torn mid-way") {
         CHECK(i > 0);
         CHECK(all_are(m.subspan(i), 0));
         saw_torn_block = true;
+        ++torn;
       }
     }
+    CHECK(torn <= 1u);
     if (whole > 0 && whole < 8)
       saw_partial = true;
   }
@@ -365,6 +471,21 @@ TEST_CASE("block: failing ranges fail reads and writes there, and a failed write
   CHECK_EQ(f.dev.stats().injected_failures, 2u);
 }
 
+TEST_CASE("block: a failing range whose end is past the last LBA reaches the end") {
+  mem_fixture<> f;
+  f.dev.fail_reads(10, ~std::uint64_t{0}); // everything from 10 on
+  io::result<std::size_t> rs = 0;
+  read_sync(f, 20, &rs);
+  CHECK(rs.error() == io::error::io_failure);
+  read_sync(f, 255, &rs);
+  CHECK(rs.error() == io::error::io_failure);
+  read_sync(f, 9, &rs);
+  CHECK(rs.has_value());
+  f.dev.fail_writes(~std::uint64_t{0} - 1, 4); // wraps past 2^64 - 1: touches nothing here
+  CHECK(write_sync(f, 0, 2, 1).has_value());
+  CHECK(write_sync(f, 254, 2, 1).has_value());
+}
+
 namespace {
 template <class D>
 task<void> read_record(D& d, lease l, io::cancel_token t, io::result<std::size_t>& out,
@@ -447,9 +568,13 @@ TEST_CASE("block: a full log or record table writes the unflushed writes back fi
   REQUIRE(write_sync(f, 10, 8, 4)); // the log cannot hold it beside 3: 3 goes first
   CHECK(all_are(media_block(f, 3), 3));
   CHECK_EQ(f.dev.unflushed(), 1u);
-  REQUIRE(write_sync(f, 20, 9, 5)); // larger than the whole log: written through
+  REQUIRE(write_sync(f, 20, 9, 5)); // larger than the whole log: unflushed, in the cache
+  CHECK(all_are(media_block(f, 28), 0));
+  CHECK_EQ(f.dev.unflushed(), 2u);
+  REQUIRE(flush_sync(f));
   CHECK(all_are(media_block(f, 28), 5));
-  CHECK(f.dev.stats().destages >= 2u);
+  CHECK(all_are(media_block(f, 10), 4));
+  CHECK(f.dev.stats().destages >= 3u);
 }
 
 TEST_CASE("block: a read-only device refuses writes with unsupported, reads work") {

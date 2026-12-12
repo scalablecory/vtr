@@ -11,16 +11,24 @@ nodes' `reg` through the bus ranges); nothing here knows a board.
 - `vtr/bcm2835/intc.hpp`: `armctrl<B>`, the BCM2835 interrupt controller (two GPU banks
   and the basic bank, 72 lines named by the binding's `<bank irq>` cells), and
   `local_intc<B>`, the BCM2836 per-core controller (the generic-timer, mailbox and GPU
-  routing). `armctrl::next_pending()` walks the pending banks the way the binding
-  describes; a line is enabled and disabled one bit at a time (the registers are
-  write-1-to-set and write-1-to-clear).
+  routing). `armctrl::next_pending()` walks the basic bank, then the GPU interrupts
+  basic_pending shows as shortcuts (bits 10 to 20: GPU 7, 9, 10, 18, 19, 53 to 57, 62),
+  then the GPU banks through bits 8 and 9, as Linux's irq-bcm2835 does, so a shortcut
+  interrupt is found whether or not the silicon also sets bit 8 or 9; a line is enabled
+  and disabled one bit at a time (the registers are write-1-to-set and write-1-to-clear).
 - `vtr/bcm2835/system_timer.hpp`: the 1 MHz free-running counter (`count()` reads the
   high word twice so a carry between the halves is never torn) and its four compare
-  channels; channels 0 and 2 belong to the VideoCore and are refused. `system_clock<B>`
-  is a `time::clock`.
+  channels; channels 0 and 2 belong to the VideoCore and are refused. A channel matches
+  on equality only, so `arm` reads the counter back after writing the compare and
+  answers `compare::passed` when the time had already come (the caller fires by hand)
+  instead of a match 71.6 minutes later. `system_clock<B>` is a `time::clock`.
 - `vtr/bcm2835/aux_uart.hpp`: the mini UART (`aux_uart<Aux, Uart>`), 8N1 with the
-  divisor computed from the core clock (`mini_uart_divisor`, refused when out of range).
-- `vtr/bcm2835/mailbox.hpp`, `firmware.hpp`: the VideoCore mailbox (`mailbox<B>::call`),
+  divisor computed from the core clock (`mini_uart_divisor`, refused when out of range),
+  both FIFOs cleared at `init`.
+- `vtr/bcm2835/mailbox.hpp`, `firmware.hpp`: the VideoCore mailbox (`mailbox<B>::call`;
+  a call that ended without its answer leaves the buffer the VideoCore's, so the next
+  call first waits for that answer, `reclaim`, and is refused with `abandoned` without
+  touching the buffer until it comes),
   the property-channel buffer (`property_buffer`, bounds-checked tag parser) and
   `firmware<B, Memory>`, the property calls the platform makes (board and firmware
   revisions, ARM and VideoCore memory, MAC address, clock rates, power, temperature).
@@ -48,7 +56,13 @@ Every wait on a register has a bound and a counter: the mailbox's full and empty
 (`mailbox_max_polls`, `mailbox_error::busy` or `no_answer`), the mini UART's transmit
 FIFO (`aux_uart_max_polls`, a dropped byte is counted), the RNG's FIFO
 (`rng_max_polls`, `timeouts()`). An answer on another channel is counted (`foreign()`)
-and skipped, at most `mailbox_max_polls` times.
+and skipped, at most `mailbox_max_polls` times; `reclaim`'s wait for a late answer is
+bounded the same way.
+
+## Known hazards
+- Whether the shortcut interrupts also set basic_pending bits 8 and 9 on the silicon is
+  not settled by the manual; `next_pending` finds them either way (the model's
+  `shortcuts` mode is the reading Linux's driver implies), and phase 15 checks it.
 
 ## Allocation
 None. Each driver is the size of its bus (one pointer) plus its counters.
@@ -65,7 +79,9 @@ None. Each driver is the size of its bus (one pointer) plus its counters.
 register sequence and its refusals (lines past the banks, channels 0 and 2, divisors out
 of range, misaligned buffers, a firmware that never answers or answers on another
 channel, tags past the buffer, an RNG that never fills, writes without the password),
-with the model's `faults()` at zero. The models check the device's rules (the PM
+with the model's `faults()` at zero; a shortcut-only GPU interrupt found; a compare the
+counter already passed reported; the buffer of a call that timed out left untouched
+until its late answer is taken; the mini UART's FIFOs cleared by `init`. The models check the device's rules (the PM
 password, write-1-to-clear, the mailbox's FIFO flags). On QEMU raspi3b
 (`platforms/aarch64-kernel`): `kernel_bcm_raspi3b_qemu` (the system timer's match by
 interrupt through both controllers, the generic timer through the local controller, the

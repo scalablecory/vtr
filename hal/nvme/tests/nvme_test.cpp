@@ -598,6 +598,46 @@ TEST_CASE("nvme: init fails on a controller that is absent, or not one this driv
   }
 }
 
+TEST_CASE("nvme: init refuses a doorbell stride that puts the I/O doorbells past the mapped "
+          "registers") {
+  for (std::uint8_t dstrd : {std::uint8_t{9}, std::uint8_t{10}, std::uint8_t{15}}) {
+    sim_controller::options o;
+    o.window = 0x2000; // the smallest BAR pci_registers maps
+    o.dstrd = dstrd;
+    fixture f(o);
+    CHECK(!f.ok);
+    CHECK(f.error == nvme::init_error::doorbells_unmapped);
+    CHECK_EQ(f.dev.admin_commands, 0u);
+  }
+  // Stride 8: the completion doorbell of queue 1 is the window's last word.
+  sim_controller::options o;
+  o.window = 0x2000;
+  o.dstrd = 8;
+  fixture f(o);
+  REQUIRE(f.ok);
+  CHECK(read_sync(f, 0).has_value());
+}
+
+TEST_CASE("nvme: init refuses an MDTS smaller than one block; one block is enough") {
+  {
+    sim_controller::options o;
+    o.block_size = 16384;
+    o.blocks = 64;
+    o.mdts = 1; // 8 KiB
+    fixture f(o);
+    CHECK(!f.ok);
+    CHECK(f.error == nvme::init_error::transfer_too_small);
+  }
+  sim_controller::options o;
+  o.block_size = 8192;
+  o.blocks = 64;
+  o.mdts = 1;
+  fixture f(o);
+  REQUIRE(f.ok);
+  CHECK_EQ(f.drv.geometry().max_transfer_blocks, 1u);
+  CHECK(read_sync(f, 0).has_value());
+}
+
 TEST_CASE("nvme: the namespace is the first active one, or the one named") {
   {
     sim_controller::options o;

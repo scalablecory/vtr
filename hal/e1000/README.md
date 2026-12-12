@@ -48,7 +48,8 @@ be written.
 
 ## Cancellation
 A canceled receive completes with `error::canceled` at the next `poll()`; its lease is
-returned to the caller.
+returned to the caller. One receive waits at a time: a second while one waits completes
+at once with `error::no_buffer_space` and its lease, the first staying the waiter.
 
 ## The rings
 The receive ring of n descriptors holds n - 1 buffers: the descriptor at RDT is always
@@ -113,6 +114,11 @@ coroutines: receive is an awaiter and takes no frame.
   nothing interrupts: reception resumes at the next `poll()`, which another event (a timer,
   a send) must bring.
 - **Little-endian CPUs only** (checked at compile time).
+- **A firmware driver left running is untested.** The QEMU tests attach the NIC with
+  `romfile=`, so no UEFI driver (an Intel UNDI) runs the device; one that left it
+  receiving past ExitBootServices could write frames into boot-services memory the
+  platform reuses before `init`'s reset. Untested here; phase 15 checks it on a real
+  NIC with its option ROM.
 
 ## Not supported
 Multiple queues and RSS, checksum and segmentation offload (`capabilities()` reports
