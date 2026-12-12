@@ -1,0 +1,126 @@
+#include "app.hpp"
+#include <cstdio>
+#include <cstdlib>
+#include <memory>
+
+namespace {
+struct io_file {
+  std::FILE* file;
+  std::expected<std::size_t, int> read(std::span<std::byte> bytes) {
+    const auto n = std::fread(bytes.data(), 1, bytes.size(), file);
+    if (std::ferror(file))
+      return std::unexpected(1);
+    return n;
+  }
+  std::expected<std::size_t, int> write(std::span<const std::byte> bytes) {
+    const auto n = std::fwrite(bytes.data(), 1, bytes.size(), file);
+    if (std::ferror(file))
+      return std::unexpected(1);
+    return n;
+  }
+};
+struct free_memory {
+  template <class T>
+  void operator()(T* p) const {
+    std::free(p);
+  }
+};
+struct close_file {
+  void operator()(std::FILE* p) const {
+    if (p)
+      std::fclose(p);
+  }
+};
+template <class T>
+auto allocate(std::size_t n) {
+  return std::unique_ptr<T, free_memory>(n > std::numeric_limits<std::size_t>::max() / sizeof(T)
+                                             ? nullptr
+                                             : static_cast<T*>(std::calloc(n, sizeof(T))));
+}
+} // namespace
+int main(int argc, char** argv) {
+  if (argc != 4) {
+    std::fprintf(stderr, "usage: smartvektor_wav INPUT.wav OUTPUT.wav CONFIG.txt\n");
+    return 2;
+  }
+  using file_ptr = std::unique_ptr<std::FILE, close_file>;
+  file_ptr config_file(std::fopen(argv[3], "rb"));
+  if (!config_file) {
+    std::perror("config");
+    return 1;
+  }
+  std::array<char, 65537> text{};
+  const auto length = std::fread(text.data(), 1, text.size(), config_file.get());
+  if (std::ferror(config_file.get()) || length == text.size()) {
+    std::fprintf(stderr, "config exceeds 64 KiB or cannot be read\n");
+    return 1;
+  }
+  const auto capacity =
+      1 + static_cast<std::size_t>(
+              std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(length), '\n'));
+  auto bands = allocate<wav_app::band>(capacity);
+  if (!bands) {
+    std::fprintf(stderr, "band allocation failed\n");
+    return 1;
+  }
+  auto config = wav_app::parse({text.data(), length}, {bands.get(), capacity});
+  if (!config) {
+    std::fprintf(stderr, "invalid config (%u)\n", static_cast<unsigned>(config.error()));
+    return 1;
+  }
+  file_ptr input(std::fopen(argv[1], "rb"));
+  if (!input) {
+    std::perror("input");
+    return 1;
+  }
+  io_file source{input.get()};
+  auto reader = wav_app::inspect(source);
+  if (!reader) {
+    std::fprintf(stderr, "invalid/truncated WAV (%u)\n", static_cast<unsigned>(reader.error()));
+    return 1;
+  }
+  const auto channels = reader->info().channels;
+  const auto count = config->bands.size() + 4;
+  auto co = allocate<vtr::signal_filter::section_coefficients>(count);
+  auto size = vtr::audio_process::requirements(channels, count);
+  if (!co || !size) {
+    std::fprintf(stderr, "coefficient storage unavailable\n");
+    return 1;
+  }
+  if (!wav_app::prepare(reader->info(), *config, {co.get(), count})) {
+    std::fprintf(stderr, "unsupported rate or invalid filter setting\n");
+    return 1;
+  }
+  auto states = allocate<vtr::signal_filter::section_state>(size->states);
+  auto scratch = allocate<double>(size->scratch);
+  const auto samples_count = std::size_t{256} * channels, bytes_count = samples_count * 8;
+  auto samples = allocate<float>(samples_count);
+  auto bytes = allocate<std::byte>(bytes_count);
+  if (!states || !scratch || !samples || !bytes) {
+    std::fprintf(stderr, "working storage allocation failed\n");
+    return 1;
+  }
+  // Exclusive creation also rejects aliases/hardlinks of input without truncation.
+  std::FILE* output = std::fopen(argv[2], "wbx");
+  if (!output) {
+    std::perror("output (must be new)");
+    return 1;
+  }
+  io_file sink{output};
+  const auto result = wav_app::render(source, sink, *reader, *config, {co.get(), count},
+                                      {{states.get(), size->states},
+                                       {scratch.get(), size->scratch},
+                                       {samples.get(), samples_count},
+                                       {bytes.get(), bytes_count}});
+  const bool closed = std::fclose(output) == 0;
+  if (!result || !closed) {
+    std::remove(argv[2]);
+    std::fprintf(stderr, "processing failed (%u); incomplete output removed\n",
+                 result ? 999u : static_cast<unsigned>(result.error()));
+    return 1;
+  }
+  std::fprintf(stderr,
+               "Wrote %u Hz, %u channels; hypothetical patent model, uncalibrated ZO response\n",
+               reader->info().sample_rate, channels);
+  return 0;
+}

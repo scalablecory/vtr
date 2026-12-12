@@ -51,6 +51,7 @@
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/pools/object_pool.hpp>
 #include <vtr/signal_filter/section.hpp>
+#include <vtr/smartvektor/model.hpp>
 #include <vtr/sync/sync.hpp>
 #include <vtr/tcp/tcp.hpp>
 #include <vtr/telemetry/counters.hpp>
@@ -61,6 +62,7 @@
 #include <vtr/virtio/pci_transport.hpp>
 #include <vtr/virtio/transport.hpp>
 #include <vtr/virtio/virtqueue.hpp>
+#include <vtr/wav/wav.hpp>
 
 #if __STDC_HOSTED__
 #error "link probe must be compiled freestanding"
@@ -74,6 +76,28 @@ int vtr::platform::app_main() noexcept {
   const auto sample = signal_filter::advance({.5, .25, 0, -.25, 0}, state, input);
   if (!sample || *sample != .125 || state.z1 != .09375)
     return 1;
+  volatile double rate = 48000;
+  auto coefficients = smartvektor::prepare(rate);
+  auto band = filter_design::peaking(rate, 1000, .7, 3);
+  if (!coefficients || !band)
+    return 2;
+  std::array<std::byte, 80> header{};
+  auto header_size = wav::write_header({wav::format::pcm_s16, 1, 48000}, 1, header);
+  wav::reader reader;
+  if (!header_size || !reader.feed(std::span(header).first(*header_size)) || !reader.ready())
+    return 3;
+  std::array<std::byte, 4> bytes{std::byte{0}, std::byte{64}};
+  std::array<float, 1> decoded{}, output{};
+  if (!audio_sample::decode(wav::format::pcm_s16, std::span(bytes).first(2), decoded) ||
+      decoded[0] != .5f)
+    return 4;
+  std::array<signal_filter::section_state, 4> states{};
+  std::array<double, 1> work{};
+  audio_process::cascade filter;
+  if (!filter.bind(*coefficients, 1, states, work) ||
+      filter.process(decoded, output).produced != 1 ||
+      !audio_sample::encode(wav::format::float32, output, bytes))
+    return 5;
   platform::print("freestanding link probe ok\n");
   return 0;
 }

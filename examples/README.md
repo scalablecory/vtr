@@ -3,6 +3,9 @@
 Examples that compose several libraries. An example that exercises one library lives in that
 library's own `examples/` directory.
 
+- [`smartvektor-wav`](smartvektor-wav/README.md): bounded WAV-to-WAV processing,
+  continuous bass/treble/strength and extra peaking bands via a text configuration.
+
 - [`web-app`](web-app/README.md): the M1 application (Phase 6, done). It configures itself
   with DHCPv4, answers mDNS for its name, and serves an HTTP response with a greeting and
   its uptime. One application source, three composition roots:

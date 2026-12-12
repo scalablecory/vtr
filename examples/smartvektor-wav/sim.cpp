@@ -1,0 +1,153 @@
+#include "../../tests/audio-model/reference.hpp"
+#include "app.hpp"
+#include <cstring>
+#include <vector>
+#include <vtr/testing/testing.hpp>
+struct memory_source {
+  std::span<const std::byte> bytes;
+  std::size_t maximum = 17;
+  bool fail = false;
+  std::size_t calls = 0;
+  std::expected<std::size_t, int> read(std::span<std::byte> out) {
+    if (++calls > 10000)
+      return std::unexpected(1); // Bound a broken retry in a mutant.
+    if (fail)
+      return std::unexpected(1);
+    const auto n = std::min({out.size(), bytes.size(), maximum});
+    std::copy_n(bytes.begin(), n, out.begin());
+    bytes = bytes.subspan(n);
+    return n;
+  }
+};
+struct memory_sink {
+  std::vector<std::byte> bytes;
+  std::size_t maximum = 13;
+  bool fail = false, zero = false;
+  std::size_t calls = 0;
+  std::expected<std::size_t, int> write(std::span<const std::byte> input) {
+    if (++calls > 10000)
+      return std::unexpected(1);
+    if (fail)
+      return std::unexpected(1);
+    if (zero)
+      return 0;
+    const auto n = std::min(input.size(), maximum);
+    bytes.insert(bytes.end(), input.begin(), input.begin() + static_cast<std::ptrdiff_t>(n));
+    return n;
+  }
+};
+TEST_CASE("smartvektor-wav: config accepts repeated bands and rejects every ambiguous setting") {
+  std::array<wav_app::band, 4> bands{};
+  auto c = wav_app::parse(
+      "strength=.3\nband=80,.7,3\nband=3000,1,-2\noutput=pcm16\nclipping=hard\n", bands);
+  REQUIRE(c);
+  CHECK(c->bands.size() == 2 && c->strength == .3 &&
+        c->output == vtr::audio_sample::format::pcm_s16);
+  for (auto s : {"strength=nan", "strength=2", "bass=-1", "treble=inf", "typo=1",
+                 "strength=.1\nstrength=.2", "band=1,0,3", "band=1,1,3,4", "output=mp3",
+                 "clipping=soft", "tail_frames=-1", "gain_db=1000"})
+    CHECK(!wav_app::parse(s, bands));
+  CHECK(!wav_app::parse("band=100,1,2", {}));
+  CHECK(!wav_app::parse(std::string_view("bass=0\0", 7), bands));
+}
+TEST_CASE("smartvektor-wav: bounded partial IO composition matches independent 80 digit oracle") {
+  for (const auto& fixture : zo_test_data::fixtures) {
+    using namespace vtr;
+    auto co = smartvektor::prepare(fixture.rate);
+    REQUIRE(co);
+    std::array<signal_filter::section_state, 4> state{};
+    std::array<double, 1> scratch{};
+    audio_process::cascade processor;
+    REQUIRE(processor.bind(*co, 1, state, scratch));
+    // Fixture input is identical to the original contract-model input_at.
+    std::array<float, 128> input{}, actual{};
+    for (std::size_t i = 0; i < input.size(); ++i)
+      input[i] = static_cast<float>((static_cast<int>(i * 73 % 257) - 128) / 256.);
+    // Use actual fixture input formula below; oracle is intentionally shared data,
+    // not a runtime call into Python or a designer self-comparison.
+    for (std::size_t i = 0; i < input.size(); ++i)
+      input[i] =
+          i == 0 ? 1.f : static_cast<float>(static_cast<int>((i * 73 + 19) % 257) - 128) / 256.f;
+    REQUIRE(processor.process(input, actual).produced == 128);
+    for (std::size_t i = 0; i < input.size(); ++i)
+      CHECK(std::abs(actual[i] + fixture.expected[i]) < 2e-6);
+  }
+}
+TEST_CASE("smartvektor-wav: PCM16 to float32 bypass partial IO and explicit tail") {
+  using namespace vtr;
+  std::array<float, 600> input{};
+  for (std::size_t i = 0; i < input.size(); ++i)
+    input[i] = static_cast<float>(static_cast<int>(i % 17) - 8) / 16;
+  std::vector<std::byte> file(44 + input.size() * 2);
+  REQUIRE(wav::write_header({audio_sample::format::pcm_s16, 2, 48000}, 300, file));
+  REQUIRE(audio_sample::encode(audio_sample::format::pcm_s16, input, std::span(file).subspan(44)));
+  memory_source source{file};
+  auto header = wav_app::inspect(source);
+  REQUIRE(header);
+  wav_app::settings cfg;
+  cfg.strength = 0;
+  cfg.tail_frames = 3;
+  std::array<signal_filter::section_coefficients, 4> co{};
+  REQUIRE(wav_app::prepare(header->info(), cfg, co));
+  std::array<signal_filter::section_state, 8> states{};
+  std::array<double, 2> scratch{};
+  std::array<float, 512> samples{};
+  std::array<std::byte, 4096> bytes{};
+  memory_sink sink;
+  REQUIRE(wav_app::render(source, sink, *header, cfg, co, {states, scratch, samples, bytes}));
+  memory_source encoded{sink.bytes};
+  auto result = wav_app::inspect(encoded);
+  REQUIRE(result);
+  CHECK(result->info().encoding == audio_sample::format::float32 &&
+        result->data_bytes() == 606 * 4);
+  std::array<float, 606> decoded{};
+  REQUIRE(audio_sample::decode(audio_sample::format::float32, encoded.bytes, decoded));
+  CHECK(std::equal(input.begin(), input.end(), decoded.begin()));
+  for (std::size_t i = 600; i < 606; ++i)
+    CHECK(decoded[i] == 0);
+}
+TEST_CASE("smartvektor-wav: permanent IO failure and exhausted workspaces terminate") {
+  memory_source bad{{}, 17, true};
+  CHECK(wav_app::inspect(bad).error() == wav_app::error::read);
+  CHECK(bad.calls == 1);
+  memory_source eof{{}};
+  CHECK(wav_app::inspect(eof).error() == wav_app::error::truncated);
+  CHECK(eof.calls == 1);
+  memory_sink failing;
+  failing.fail = true;
+  const std::byte value{};
+  CHECK(!wav_app::write_all(failing, std::span(&value, 1)));
+  CHECK(failing.calls == 1);
+  failing.fail = false;
+  failing.zero = true;
+  CHECK(!wav_app::write_all(failing, std::span(&value, 1)));
+  CHECK(failing.calls == 2);
+}
+
+TEST_CASE("smartvektor-wav: caller storage and render failures are reported without spinning") {
+  using namespace vtr;
+  std::array<std::byte, 46> file{};
+  REQUIRE(wav::write_header({wav::format::pcm_s16, 1, 48000}, 1, file));
+  memory_source source{file};
+  auto r = wav_app::inspect(source);
+  REQUIRE(r);
+  wav_app::settings cfg;
+  std::array<signal_filter::section_coefficients, 4> co{};
+  CHECK(!wav_app::prepare(r->info(), cfg, std::span(co).first(3)));
+  REQUIRE(wav_app::prepare(r->info(), cfg, co));
+  memory_sink sink;
+  CHECK(wav_app::render(source, sink, *r, cfg, co, {}).error() == wav_app::error::storage);
+  CHECK(sink.bytes.empty());
+  std::array<signal_filter::section_state, 4> state{};
+  std::array<double, 1> scratch{};
+  std::array<float, 256> samples{};
+  std::array<std::byte, 2048> bytes{};
+  wav_app::workspace work{state, scratch, samples, bytes};
+  sink.fail = true;
+  CHECK(wav_app::render(source, sink, *r, cfg, co, work).error() == wav_app::error::write);
+  sink.fail = false;
+  source.bytes = {};
+  CHECK(wav_app::render(source, sink, *r, cfg, co, work).error() == wav_app::error::truncated);
+  source.fail = true;
+  CHECK(wav_app::render(source, sink, *r, cfg, co, work).error() == wav_app::error::read);
+}

@@ -475,6 +475,11 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       Preserve float32 processing, continuous strength, arbitrary extra parametric
       bands and the bass/treble default. Default output float32 avoids automatic
       clipping; integer output clipping must be an explicit selected policy.
+      Code is present in five separate portable components and the hosted
+      `smartvektor_wav` example; current evidence and pending gates are recorded
+      in `research/projects/smartvektor/wav-example.md`. GCC, real-file integration,
+      independent source review and bounded sanitizer fuzz campaigns pass;
+      mutation/gate/lint work remains in progress before closing this item.
 
 - [x] Separate the section kernel from frame/stream mechanics: experimental
       independently packaged `signal-filter` plus separate test-only adapters.
@@ -828,3 +833,12 @@ current research/design scope; they are not claimed complete by documentation.
   when the machine is quiet, record its numbers/machine in the component README,
   then close the last verification item and complete the goal. No code rework,
   hardware capture or owner permission is needed for that remaining operation.
+- 2026-12-11: Added the owner's WAV/conversion/file-app extension as five reusable
+  media components plus a bounded text-configured example and its memory-I/O twin.
+  The model uses the hypothetical patent topology, with continuous two-knob
+  defaults/strength and arbitrary extra bands. GCC passes 25 new cases, 28 model
+  cases, independent Python CLI decoding and three corpus replays. ASan/UBSan
+  fuzz campaigns complete clean (1,692,177 executions total). Fixed independently
+  recorded WAV-R1/R2 and expanded WAV-R3 coverage, retaining 2,160 trailer cases.
+  Formal independent gates, mutation execution and final lint remain open;
+  quiet-machine benchmark numbers remain unclaimed. Decision 0061 records scope.

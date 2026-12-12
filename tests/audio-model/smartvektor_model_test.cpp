@@ -13,7 +13,9 @@
 #include <limits>
 #include <new>
 #include <span>
+#include <vtr/smartvektor/model.hpp>
 #include <vtr/testing/testing.hpp>
+#include <vtr/wav/wav.hpp>
 
 namespace allocation_watch {
 bool active = false;
@@ -757,4 +759,37 @@ TEST_CASE("zo model: excited crossfade is invariant to windows budgets and backp
   CHECK(consumed == 512 && produced == 529 && b.phase == stream_phase::drained);
   CHECK(actual == expected && a_state == b_state);
   CHECK(b.frames.transition_remaining() == 0);
+}
+
+TEST_CASE("audio libraries: public prepare conversion and processing allocate nothing") {
+  std::array<vtr::signal_filter::section_state, 8> states{};
+  std::array<double, 2> scratch{};
+  std::array<float, 128> input{}, output{};
+  std::array<std::byte, 512> bytes{};
+  std::array<std::byte, 80> header{};
+  bool ok = true;
+  {
+    allocation_watch::scope watch;
+    auto coefficients = vtr::smartvektor::prepare(11111.25);
+    auto band = vtr::filter_design::peaking(11111.25, 80, .7, 3);
+    auto size = vtr::audio_process::requirements(2, 4);
+    ok = coefficients.has_value() && band.has_value() && size.has_value();
+    vtr::audio_process::cascade filter;
+    ok = ok && filter.bind(*coefficients, 2, states, scratch, .73).has_value();
+    auto n = vtr::wav::write_header({vtr::wav::format::pcm_s16, 2, 48000}, 64, header);
+    vtr::wav::reader reader;
+    ok = ok && n.has_value() && reader.feed(std::span(header).first(*n)).has_value() &&
+         reader.ready();
+    ok = ok && vtr::audio_sample::decode(vtr::audio_sample::format::pcm_s16,
+                                         std::span(bytes).first(256), input)
+                   .has_value();
+    for (unsigned i = 0; i < 100; ++i)
+      ok = ok && filter.process(input, output).produced == 64;
+    ok = ok &&
+         vtr::audio_sample::encode(vtr::audio_sample::format::float32, output, bytes).has_value();
+    filter.reset();
+    filter.unbind();
+  }
+  CHECK(ok);
+  CHECK(allocation_watch::calls == 0);
 }

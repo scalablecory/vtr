@@ -1,0 +1,77 @@
+# SmartVektor WAV example
+
+Bounded-block file processor composing `wav`, `audio-sample`, `filter-design`,
+`audio-process` and `smartvektor`. These are independent portable library
+components under `libraries/media/`; only this app owns filesystem I/O and heap
+allocation. It never reads the whole audio stream into memory.
+
+Build and run from the repository:
+
+```sh
+python3 tools/check.py build smartvektor_wav
+build/linux-gcc/vtr/smartvektor-wav/smartvektor_wav input.wav output.wav examples/smartvektor-wav/default.conf
+```
+
+The output path must be new. The app rejects an existing file, including aliases
+of the input. On read/write/processing/close failure it removes the incomplete
+output it created. Exit 0 means success; exit 1 reports an error; exit 2 shows usage.
+
+Input accepts PCM8/16/24/32 and IEEE float32/64 RIFF/WAVE, including extensible
+PCM/float with valid bits equal to container bits. Channels are preserved;
+10–192 kHz rates are processed without resampling. Compressed WAV, RF64/RIFX and
+multiple audio data chunks are rejected. Unknown metadata is skipped and not
+copied. Declared chunk sizes, payload truncation, padding, trailer chunks and
+extra bytes beyond RIFF are checked.
+
+The implementation applies the derived loaded-input/feedback/output-coupling
+transfer from the SmartVektor patent study, using its explicitly hypothetical
+component values. It compensates the ideal circuit's global inversion before
+dry/wet mixing. This is an executable reference model; its curves and texture
+are not calibrated to an original ZO. No noise, saturation or denormal flushing
+is added.
+
+The small UTF-8/ASCII config uses `key = value`, `#` comments and decimal numbers:
+
+```ini
+strength = 0.8
+bass = 0.3
+treble = 0.1
+gain_db = -6
+output = float32
+clipping = reject
+tail_frames = 0
+band = 80, 0.7, 3
+band = 3000, 1.0, -2
+```
+
+`strength`, `bass`, `treble` accept continuous [0,1]. The default bass/treble
+values in [default.conf](default.conf) match the research's nominal 10 kOhm
+settings; 0/1 map to 100/100000-ohm rheostats. `strength=0` bypasses the complete
+wet cascade; `strength=1` selects it. Each repeated `band` is an additional
+peaking EQ specified as frequency Hz, Q and dB; frequency must be below Nyquist,
+Q positive, gain within ±120 dB. There is no fixed band count: caller storage and
+the app's 64 KiB text limit bound it. Duplicate scalar keys, unknown keys and
+invalid/nonfinite numbers fail, rather than being silently ignored.
+
+`gain_db` follows the blend and accepts -120..60 dB. Output formats: `pcm8`,
+`pcm16`, `pcm24`, `pcm32`, `float32` (default), `float64`. Floating output preserves
+finite values above full scale. Integer output rejects overrange samples unless
+`clipping=hard` explicitly selects hard clipping. Integer quantization is nearest,
+ties away from zero, with no dither. Float32 processing reduces PCM32/float64
+precision as expected. Downstream playback can still clip float values above one;
+choose gain/headroom deliberately. No automatic limiter hides numerical faults.
+
+`tail_frames` explicitly appends zero input (default zero preserves duration).
+The app preflights the RIFF output byte count. Runtime work uses 256-frame blocks:
+4+band-count coefficients, channel-count × section-count binary64 states,
+channel-count double scratch, 256 × channel-count float32 samples and
+256 × channel-count × 8 byte workspace. All allocation failures are checked before
+opening output. All library calls remain allocation-free.
+
+The memory-source/sink simulated twin (`smartvektor_wav_sim`) runs the same
+`app.hpp` composition under partial reads/writes and failures. The CLI integration
+test decodes PCM and float output independently in Python, checks bypass/DSP,
+config errors, truncation and input/output alias preservation. Native reference
+tests use committed 80-digit fixtures; fuzz targets cover WAV, sample decoding
+and config parsing. Exact validation results and open performance measurements
+are tracked in the owning [plan](../../plan/adhoc/smartvektor-patents.md).

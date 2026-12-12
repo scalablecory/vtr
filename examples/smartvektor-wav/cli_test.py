@@ -1,0 +1,90 @@
+"""Real filesystem integration with an independent Python WAV decoder."""
+import pathlib
+import struct
+import subprocess
+import sys
+import tempfile
+import wave
+
+binary = pathlib.Path(sys.argv[1]).resolve()
+with tempfile.TemporaryDirectory() as directory:
+    root = pathlib.Path(directory)
+    source, output, config = (root / x for x in ('input.wav', 'output.wav', 'config.txt'))
+    values = [int(12000*((i%31)-15)/16) for i in range(2400)]
+    with wave.open(str(source), 'wb') as f:
+        f.setparams((2, 2, 48000, 0, 'NONE', 'not compressed'))
+        f.writeframes(struct.pack('<'+'h'*len(values), *values))
+    config.write_text('strength=0\noutput=pcm16\n')
+    def run(*args):
+        return subprocess.run([str(binary), *(str(x) for x in args)], capture_output=True, timeout=30)
+    result=run(source, output, config)
+    assert result.returncode == 0, result.stderr
+    with wave.open(str(output),'rb') as f:
+        assert f.getparams()[:4] == (2,2,48000,1200)
+        assert list(struct.unpack('<'+'h'*len(values),f.readframes(1200))) == values
+    original=source.read_bytes()
+    assert run(source,source,config).returncode != 0
+    assert source.read_bytes()==original
+    assert run(source,output,config).returncode != 0
+    output.unlink()
+    config.write_text('strength=1\noutput=float32\nbass=.7\ntreble=.2\nband=80,.7,3\n')
+    result=run(source,output,config)
+    assert result.returncode==0,result.stderr
+    data=output.read_bytes(); at=12; chunks={}
+    assert data[:4]==b'RIFF' and struct.unpack_from('<I',data,4)[0]+8==len(data)
+    while at<len(data):
+        name=data[at:at+4]; size=struct.unpack_from('<I',data,at+4)[0]
+        chunks[name]=data[at+8:at+8+size];at+=8+size+(size&1)
+    assert struct.unpack_from('<H',chunks[b'fmt '])[0]==3
+    assert b'fact' in chunks and len(chunks[b'data'])==len(values)*4
+    assert struct.unpack_from('<I',chunks[b'fact'])[0]==len(values)//2
+    actual=struct.unpack('<'+'f'*len(values),chunks[b'data'])
+    assert all(abs(x)<100 for x in actual)
+    assert any(abs(x-y/32768)>1e-4 for x,y in zip(actual,values))
+    output.unlink()
+    for encoding,width,tag in [('pcm8',1,1),('pcm24',3,1),('pcm32',4,1),('float64',8,3)]:
+        config.write_text(f'strength=0\noutput={encoding}\n')
+        result=run(source,output,config)
+        assert result.returncode==0,result.stderr
+        data=output.read_bytes();at=12;chunks={}
+        while at<len(data):
+            name=data[at:at+4];size=struct.unpack_from('<I',data,at+4)[0]
+            chunks[name]=data[at+8:at+8+size];at+=8+size+(size&1)
+        fmt=chunks[b'fmt ']; code=struct.unpack_from('<H',fmt)[0]
+        if encoding in ('pcm24','pcm32'):
+            assert code==0xfffe and len(fmt)==40
+            assert fmt[24:40]==struct.pack('<IHH8s',tag,0,0x10,bytes.fromhex('800000aa00389b71'))
+        else:
+            assert code==tag
+        raw=chunks[b'data'];assert len(raw)==len(values)*width
+        if encoding=='float64':
+            decoded=struct.unpack('<'+'d'*len(values),raw)
+        else:
+            decoded=[((raw[i]-128)/128 if width==1 else int.from_bytes(raw[i:i+width],'little',signed=True)/(1<<(width*8-1))) for i in range(0,len(raw),width)]
+        assert all(abs(x-y/32768)<=1/128 for x,y in zip(decoded,values))
+        output.unlink()
+    # More than two channels requires an extensible fmt; preserve interleaving.
+    with wave.open(str(source),'wb') as f:
+        f.setparams((6,2,48000,0,'NONE','not compressed'))
+        f.writeframes(struct.pack('<'+'h'*len(values),*values))
+    config.write_text('strength=0\noutput=float32\n')
+    result=run(source,output,config);assert result.returncode==0,result.stderr
+    data=output.read_bytes();assert struct.unpack_from('<H',data,20)[0]==0xfffe
+    assert struct.unpack_from('<H',data,22)[0]==6
+    assert struct.unpack_from('<IHH8s',data,44)==(3,0,0x10,bytes.fromhex('800000aa00389b71'))
+    output.unlink()
+    source.write_bytes(original)
+    with wave.open(str(source),'wb') as f:
+        f.setparams((1,2,48000,0,'NONE','not compressed'))
+        f.writeframes(struct.pack('<hhh',-32768,0,32767))
+    config.write_text('strength=0\noutput=pcm8\n')
+    result=run(source,output,config);assert result.returncode==0,result.stderr
+    data=output.read_bytes();assert len(data)==48 and data[-1]==0
+    with wave.open(str(output),'rb') as f:
+        assert f.getnframes()==3 and f.readframes(3)==bytes([0,128,255])
+    output.unlink()
+    source.write_bytes(original[:-1])
+    assert run(source,output,config).returncode!=0 and not output.exists()
+    source.write_bytes(original);config.write_text('unknown=1\n')
+    assert run(source,output,config).returncode!=0 and not output.exists()
+print('WAV CLI independent PCM/float decoding, DSP, config and file-failure checks passed')

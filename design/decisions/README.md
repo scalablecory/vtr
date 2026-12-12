@@ -90,4 +90,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0046](0046-parametric-eq-reference-profile.md) | First parametric EQ reference profile | proposed |
 | [0047](0047-section-kernels-and-control-transitions.md) | Section kernels and explicit coefficient transitions | proposed |
 
+| [0061](0061-wav-and-file-audio-composition.md) | Reusable WAV and caller-backed file audio processing | proposed |
+
 Records are added to this index as they land.

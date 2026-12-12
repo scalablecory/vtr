@@ -367,3 +367,11 @@ The tree above remains the broader component proposal; sample/block adapters and
 generic streaming scheduling have not all become shipping libraries. The native
 model now composes this kernel with separate test-only frame, stream and optional
 crossfade policies. Conditioning remains an offline preparation experiment.
+
+The owner's WAV/app extension now adds `audio-sample`, `wav`, `filter-design`,
+`audio-process` and `smartvektor`, each with independent packaging. The bounded
+file example consumes these public components and exposes repeated peaking bands;
+it no longer requires the private contract model to process audio. Scope, evidence
+and remaining release checks are in [the WAV implementation report](smartvektor/wav-example.md).
+The general graph scheduler and calibrated original-ZO character remain separate
+plan items; neither follows from a working file path.
