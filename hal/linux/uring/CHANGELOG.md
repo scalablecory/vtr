@@ -5,7 +5,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## Unreleased
 
 - `block_file`: an `io::block_device` over a file or a block device (decision 0051),
-  passing the block contract in `uring_block_test`.
+  passing the block contract in `uring_block_test`. A short write (the file size limit
+  reached mid-write) is tested to fail with `io_failure` (review P12S-34).
 - `tcp_stream_source`: kernel TCP connections for a DNS resolver's TCP retry
   (`dns::stream_source`, RFC 7766); it passes the stream source contract (`uring_test`
   "stream source contract: ...").
