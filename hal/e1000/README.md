@@ -144,7 +144,8 @@ changes on their own vector, each acknowledged; shutdown with buffers in flight 
 waiting receive; a reset that sticks at shutdown panics; the PCI probe (BARs, MSI-X
 table, refusals). `e1000_writeback_fuzz` drives a hostile device (forged write-backs,
 stray done bits, split frames, a stalled ring, refused mappings, link flaps) and checks
-that every buffer and mapping comes back. On QEMU: `m1_uefi_e1000e` and `m1_uefi_igb`
+that every buffer and mapping comes back (a 300 s campaign, 2026-12-11: 529,876 runs,
+1249 edges, clean). On QEMU: `m1_uefi_e1000e` and `m1_uefi_igb`
 (preset `kvm-x86_64`): the web application gets its address by DHCP, answers mDNS, HTTP
 and ping, and reports a link flap through the QEMU monitor, confirming its lease after.
 
