@@ -38,6 +38,12 @@ and channel-linking policy still need their own specification and tests. Begin
 with causal peak/RMS envelopes and bounded gain curves. Spectral source separation
 is a later experiment with greater window, latency and complexity costs.
 
+The subsequent [Contour bass-dynamics analysis](../contour/bass-dynamics.md)
+specifies a candidate fixed-pole band, linked detection and onset relief, and
+maps it onto the actual frame/caller-storage code. Its retained probes quantify
+detector ripple, crossover overshoot and causal recovery limitations. This
+supplies design evidence; it does not implement the effect or select a voicing.
+
 For texture, compare smooth symmetric and asymmetric curves at a declared dBFS
 drive reference. First test a low-frequency parallel branch, including its band
 reconstruction and polarity. An asymmetric curve may require DC removal. Extend

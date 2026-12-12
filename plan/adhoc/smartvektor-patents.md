@@ -464,6 +464,17 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
 
 ## Work items
 
+- [x] Analyze separating bass punch from sustained boom and its integration
+      with Contour. See `research/projects/contour/bass-dynamics.md` and the
+      retained standard-library probe. Quantify detector ripple, gain recovery
+      and band-combination behavior; identify current fused-frame integration
+      changes, independent primitives, caller storage and failure semantics.
+      Analysis is complete; production dynamics and listener preference are untested.
+- [ ] Prototype the proposed feedforward dynamic band and onset relief, using
+      independent envelope/gain/band primitives and shared frame orchestration.
+      Compare static cuts, sustain reduction, onset relief and optional positive
+      attack boost separately. Preserve current defaults and exact bypass;
+      apply the study's artifact, streaming, allocation and listening gates.
 - [x] Rename the active engine/package, namespace, headers, build targets, WAV
       app and tests from SmartVektor to owner-selected Contour. Preserve patent
       provenance and historical research records; verify current usage, mutation
@@ -959,3 +970,15 @@ current research/design scope; they are not claimed complete by documentation.
   guidance. SmartVektor attribution and historical research/self-review stay;
   current API, app, docs and recipes use Contour. Existing performance/calibration
   and future enhancement gaps remain separately open.
+- 2026-12-12: Owner asks: "ok, now analyze the 'separate bass punch from
+  sustained boom'. see how that would integrate with contour". Recorded a
+  detailed optional post-EQ/pre-blend dynamic-band proposal, with fixed poles,
+  power-based group linking, onset-relieved bounded sustain cuts and reusable
+  frame/envelope/gain components. Retained a Python reference probe: 36,900
+  frozen-gain cases show no bound violations for the chosen reference bases;
+  a generic two-pole lowpass counterexample boosts +0.9691 dB during a nominal
+  cut. A 5 ms power follower has 3.3708 dB detector ripple at 40 Hz; separate
+  time-domain evaluation agrees within 2.34e-5 dB. A 15 ms dB recovery leaves
+  -4.299 dB after 5 ms from an initial -6 dB, limiting causal attack preservation.
+  These are synthetic reference observations, not production or listening
+  results. Runtime code/defaults remain unchanged; no PDFs were added.

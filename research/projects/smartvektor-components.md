@@ -385,3 +385,9 @@ The next [beyond-patent study](smartvektor/beyond-patents.md) prioritizes compar
 renders, controlled texture, bass dynamics and perceptual control mapping. Its
 recursive primitive list extends the conditional branches above; these remain
 proposed components, with no new runtime implementation or preferred sound claimed.
+
+The [Contour bass-dynamics integration study](contour/bass-dynamics.md) makes that
+branch concrete: fixed band arithmetic, independent power/envelope and gain-curve
+primitives, group-linked dynamics and a shared binary64 frame composition before
+the existing strength mix. Its reference probes and storage/failure analysis
+remain research evidence, not shipped implementations of those new primitives.
