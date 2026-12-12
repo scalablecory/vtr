@@ -3,19 +3,13 @@
 Status: preview (0.4.0).
 
 Entropy sources, keyed hashing and a fast generator for protocol randomness (decision
-0021). Header-only, freestanding, no allocation, no global state.
+0021): ISN secrets, transaction IDs, randomized delays and port offsets. Header-only,
+freestanding, no allocation, no global state.
 
-- `vtr/random/entropy.hpp`: the `entropy_source` concept (`bool fill(std::span<std::byte>)`),
-  `entropy_ref`, `make_key()`, and `seeded_source` (deterministic; the simulator's source).
-- `vtr/random/siphash.hpp`: SipHash-2-4 (`siphash24`, `siphash24_words`), `random::key`
-  (no default constructor, so config fields of that type cannot be forgotten) and
-  `derive()` for domain-separated subkeys.
-- `vtr/random/generator.hpp`: `random::generator`, SipHash-2-4 in counter mode with fast
-  key erasure every 2^16 outputs; `below()` is unbiased (Lemire), `between()`, `fill()`,
-  `fork()`; `seed_from(entropy, generator)`.
-- `vtr/random/hardware.hpp`: `hardware_source<Hw>`, the retry and health-check policy for
-  a CPU RNG instruction pair (the platform plugs in RDSEED/RDRAND).
-- `vtr/random/testing/entropy_contract.hpp`: the shared contract suite.
+- the `entropy_source` abstraction, with one contract suite for its implementations;
+- SipHash-2-4, and keys that cannot be default-constructed;
+- a seeded generator with fast key erasure and unbiased bounded draws;
+- the retry and health-check policy for a CPU's random-number instructions.
 
 Implementations of the entropy abstraction: `platform::cpu_entropy` (x86-64 bare metal),
 `random::getrandom_source` (`random-linux`), `random::seeded_source` / `sim::entropy`.
@@ -24,6 +18,21 @@ Example: `examples/keys.cpp`.
 
 Untrusted input: none
 Footprint gate: `random_footprint`
+
+## Files
+
+- `include/vtr/random/entropy.hpp`: the `entropy_source` concept (`bool
+  fill(std::span<std::byte>)`), `entropy_ref`, `make_key()`, and `seeded_source`
+  (deterministic; the simulator's source).
+- `include/vtr/random/siphash.hpp`: SipHash-2-4 (`siphash24`, `siphash24_words`),
+  `random::key` (no default constructor, so config fields of that type cannot be
+  forgotten) and `derive()` for domain-separated subkeys.
+- `include/vtr/random/generator.hpp`: `random::generator`, SipHash-2-4 in counter mode
+  with fast key erasure every 2^16 outputs; `below()` is unbiased (Lemire), `between()`,
+  `fill()`, `fork()`; `seed_from(entropy, generator)`.
+- `include/vtr/random/hardware.hpp`: `hardware_source<Hw>`, the retry and health-check
+  policy for a CPU RNG instruction pair (the platform plugs in RDSEED/RDRAND).
+- `include/vtr/random/testing/entropy_contract.hpp`: the shared contract suite.
 
 ## Ownership, cancellation, allocation
 Value types; nothing is shared or allocated. A generator is not thread-safe (single core).

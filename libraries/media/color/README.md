@@ -7,6 +7,15 @@ and every lossy step (chromatic adaptation, gamut mapping, clipping, quantizatio
 by the caller. Header-only, freestanding, no allocation; the math is `fmath` (double
 precision, constexpr), so conversions run in constant evaluation too.
 
+- RGB, XYZ, Lab, Luv, Oklab and their polar forms, under named whites;
+- conversions fused into the fewest steps at compile time, with chromatic adaptation
+  named when whites differ;
+- color differences (Delta E 76, 94, 2000, Oklab);
+- gamut checks, clipping and CSS Color 4 gamut mapping;
+- packed pixel formats and quantization;
+- interpolation along CSS Color 4 hue arcs;
+- video Y'CbCr and code values, and BT.2100 HDR (PQ and HLG).
+
 ```cpp
 #include <vtr/color/color.hpp>
 namespace c = vtr::color;
@@ -73,6 +82,22 @@ gamut mapping against clipping, UEFI GOP bytes).
 
 Untrusted input: none (numbers, not bytes; `load` and `decode` accept every bit pattern)
 Footprint gate: `color_footprint`
+
+## Files
+
+- `include/vtr/color/color.hpp`: includes every part; each can also be included alone.
+- `include/vtr/color/space.hpp`: color values, `mat3`, whites, transfers, RGB
+  definitions and the spaces, as compile-time tags with a parent and one step.
+- `include/vtr/color/convert.hpp`: the conversion planner and the chromatic adaptation
+  methods.
+- `include/vtr/color/difference.hpp`: the Delta E formulas.
+- `include/vtr/color/gamut.hpp`: `in_gamut`, `clip`, `gamut_map`.
+- `include/vtr/color/format.hpp`: packed pixel formats, quantization, row encoding.
+- `include/vtr/color/interpolate.hpp`: `mix` and the hue arcs.
+- `include/vtr/color/signal.hpp`: Y'CbCr spaces, luma coefficients, video R'G'B' spaces
+  and code values.
+- `include/vtr/color/hdr.hpp`: PQ and HLG transfers, the BT.2100 spaces and the HLG
+  OOTF.
 
 ## Not supported
 Runtime descriptors and processors (ICC profiles, measured displays); constant-luminance

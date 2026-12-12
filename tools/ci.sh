@@ -51,8 +51,8 @@ stage_build_test() {
 
 stage_release() {
   # Footprint gates are looked up in every configured preset (the images' in kvm-x86_64
-  # qemu-aarch64, qemu-cortex-m and qemu-riscv32).
-  for p in linux-gcc kvm-x86_64 qemu-aarch64 qemu-cortex-m qemu-riscv32; do
+  # qemu-aarch64, qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32).
+  for p in linux-gcc kvm-x86_64 qemu-aarch64 qemu-aarch64-kernel qemu-cortex-m qemu-riscv32; do
     [ -f "build/$p/CTestTestfile.cmake" ] || cmake --preset "$p" >/dev/null
   done
   python3 tools/release/bump.py --self-test &&

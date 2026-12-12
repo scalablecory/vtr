@@ -3,28 +3,13 @@
 Status: experimental (0.1.0). Decision 0032.
 
 Exact time representation for the GPSDO and its NTP and PTP servers: device time,
-timescales, protocol formats and the maps between clock domains.
+timescales, protocol formats and the maps between clock domains. Header-only; the
+arithmetic is exact, and a conversion that cannot be rounds to nearest and says so.
 
-- `instant.hpp`: `instant` (TAI as signed Q64.64 seconds since 1970-01-01, the PTP
-  epoch; 2^-64 s resolution) and `duration`; civil dates (`days_from_civil`,
-  `civil_from_days`).
-- `timescale.hpp`: `leap_table` (built in through 2017-01-01, TAI - UTC = 37 s; later
-  changes from GNSS or the IERS list with `add`, validated), UTC as POSIX seconds with a
-  flag for 23:59:60, `to_utc` / `to_tai`, `pending_at` (a leap second at the end of the
-  current UTC day: NTP's leap indicator, PTP's leap61/leap59); GPS, Galileo and BeiDou
-  week/time-of-week and the resolution of truncated week numbers.
-- `fixed.hpp`: the generic pieces protocol formats are built from (the formats
-  themselves belong to the `ntp` and `ptp` libraries): binary fixed point of any width
-  (`to_binary_fixed<F>`: NTP's 32.32 and 16.16 are F = 32 and 16 of seconds since its
-  epoch), decimal units with a binary remainder (`split_decimal`, `join_decimal`: PTP's
-  nanoseconds plus 2^-16 ns correction), scaled counts (`to_scaled`: PTP's
-  TimeInterval), and `unwrap` for truncated values about a pivot (NTP eras, GNSS week
-  rollovers).
-- `clock_map.hpp`: `counter_extender<Bits>` for wrapping hardware counters;
-  `counter_map` (counts to TAI with a Q0.128 period, inverse for scheduling, period
-  changes that keep time continuous: the NCO model); `rate_map` (TAI to TAI with a
-  fractional frequency offset, composable and invertible); `slew` (removing an offset at
-  a bounded rate, never stepping or going backwards).
+- device time: TAI as Q64.64 seconds, with civil dates;
+- UTC with leap seconds, and GPS, Galileo and BeiDou time;
+- the fixed-point and wrapped pieces NTP and PTP formats are built from;
+- maps between clock domains: counter extension, counts to TAI, rate maps and slews.
 
 Conversions that cannot be exact round to nearest (ties away from zero) and say so in
 the header comments; the error bounds are tested.
@@ -36,6 +21,29 @@ Untrusted input: none (values, not bytes; `leap_table::add` refuses an announced
 second that is malformed or out of order, and the GNSS message parsers that will supply
 one need their own fuzz targets)
 Footprint gate: `timebase_footprint`
+
+## Files
+
+- `include/vtr/timebase/instant.hpp`: `instant` (TAI as signed Q64.64 seconds since
+  1970-01-01, the PTP epoch; 2^-64 s resolution) and `duration`; civil dates
+  (`days_from_civil`, `civil_from_days`).
+- `include/vtr/timebase/timescale.hpp`: `leap_table` (built in through 2017-01-01, TAI - UTC = 37 s; later
+  changes from GNSS or the IERS list with `add`, validated), UTC as POSIX seconds with a
+  flag for 23:59:60, `to_utc` / `to_tai`, `pending_at` (a leap second at the end of the
+  current UTC day: NTP's leap indicator, PTP's leap61/leap59); GPS, Galileo and BeiDou
+  week/time-of-week and the resolution of truncated week numbers.
+- `include/vtr/timebase/fixed.hpp`: the generic pieces protocol formats are built from (the formats
+  themselves belong to the `ntp` and `ptp` libraries): binary fixed point of any width
+  (`to_binary_fixed<F>`: NTP's 32.32 and 16.16 are F = 32 and 16 of seconds since its
+  epoch), decimal units with a binary remainder (`split_decimal`, `join_decimal`: PTP's
+  nanoseconds plus 2^-16 ns correction), scaled counts (`to_scaled`: PTP's
+  TimeInterval), and `unwrap` for truncated values about a pivot (NTP eras, GNSS week
+  rollovers).
+- `include/vtr/timebase/clock_map.hpp`: `counter_extender<Bits>` for wrapping hardware
+  counters; `counter_map` (counts to TAI with a Q0.128 period, inverse for scheduling,
+  period changes that keep time continuous: the NCO model); `rate_map` (TAI to TAI with a
+  fractional frequency offset, composable and invertible); `slew` (removing an offset at
+  a bounded rate, never stepping or going backwards).
 
 ## Not supported
 UTC before 1972 (non-integer TAI - UTC); time zones; GLONASS time; the PTP Announce

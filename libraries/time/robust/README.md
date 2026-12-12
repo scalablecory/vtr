@@ -3,20 +3,14 @@
 Status: experimental (0.1.0). Decision 0032.
 
 Streaming statistics for measurement filtering and integrity monitoring of clock sources.
+Each statistic takes one sample at a time in bounded memory, and the integer ones are
+exact. Header-only.
 
-- `moments.hpp`: `exact_moments` and `exact_covariance` (int64 samples, exact sums in wide
-  integers, exact mean / variance / covariance / slope as fractions, mergeable);
-  `weighted_moments` (double, West's stable weighted update, mergeable);
-  `ew_moments` (exponentially weighted mean and variance).
-- `rolling.hpp`: `rolling_window` (the last W int64 samples in arrival and sorted order:
-  min, max, order statistics, median and MAD, exact as 2x and 4x values) and `hampel`
-  (outlier when beyond k scaled MADs of the median; exact rational threshold; a floor
-  on the MAD for constant windows).
-- `quantile.hpp`: `p2_quantile` (Jain and Chlamtac's P-squared, constant memory).
-- `change.hpp`: `cusum` (two-sided Page CUSUM with onset and shift estimates).
-- `consistency.hpp`: `nis` (normalized innovation squared, scalar or vector via LDL^T),
-  `nis_gate` (per-sample chi-squared gate), `nis_monitor<N>` (window mean against
-  two-sided chi-squared bounds: consistent, too large, too small).
+- exact and weighted moments, mergeable across sources;
+- a sliding window with median, MAD and Hampel outlier rejection;
+- one streaming quantile in constant memory;
+- CUSUM change detection;
+- Kalman filter consistency (normalized innovation squared).
 
 Example: `examples/screen_samples.cpp` (Hampel outlier rejection, exact moments and a
 CUSUM that finds a small step).
@@ -24,6 +18,24 @@ CUSUM that finds a small step).
 Untrusted input: none (measurement values, not bytes; rejecting bad values is the
 library's purpose, and its tests feed it outliers and steps)
 Footprint gate: `robust_footprint`
+
+## Files
+
+- `include/vtr/robust/moments.hpp`: `exact_moments` and `exact_covariance` (int64
+  samples, exact sums in wide integers, exact mean / variance / covariance / slope as
+  fractions, mergeable); `weighted_moments` (double, West's stable weighted update,
+  mergeable); `ew_moments` (exponentially weighted mean and variance).
+- `include/vtr/robust/rolling.hpp`: `rolling_window` (the last W int64 samples in arrival
+  and sorted order: min, max, order statistics, median and MAD, exact as 2x and 4x
+  values) and `hampel` (outlier when beyond k scaled MADs of the median; exact rational
+  threshold; a floor on the MAD for constant windows).
+- `include/vtr/robust/quantile.hpp`: `p2_quantile` (Jain and Chlamtac's P-squared,
+  constant memory).
+- `include/vtr/robust/change.hpp`: `cusum` (two-sided Page CUSUM with onset and shift
+  estimates).
+- `include/vtr/robust/consistency.hpp`: `nis` (normalized innovation squared, scalar or
+  vector via LDL^T), `nis_gate` (per-sample chi-squared gate), `nis_monitor<N>` (window
+  mean against two-sided chi-squared bounds: consistent, too large, too small).
 
 ## Not supported
 Sketches for multiple quantiles (KLL), Page-Hinkley and GLR tests, Bayesian change

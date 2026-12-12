@@ -7,6 +7,21 @@ handed the machine over. Split out of `platforms/x86_64-uefi` (decision 0025); t
 platform is the composition root that calls it, and keeps its public names
 (`platform::tsc_clock` is `x86_64::tsc_clock`).
 
+- CPU setup: GDT, TSS, IDT, identity paging, the main stack's guard;
+- the x2APIC with the TSC-deadline timer, MSI delivery and self-IPIs;
+- the TSC clock and its calibration, and the idle source;
+- MMIO and DMA mappings, PCI configuration through ports or ECAM;
+- RDSEED/RDRAND entropy and the crypto library's CPU features;
+- the COM1 serial console;
+- starting the other cores (decision 0037).
+
+The freestanding build compiles all of it. A hosted build on an x86-64 machine compiles
+only what runs unprivileged (CPUID, RDSEED, RDRAND) and the arithmetic, for the host tests
+and the example (`examples/entropy_example.cpp`: seeds a generator from the CPU, as the
+image does at boot).
+
+## Files
+
 - `include/vtr/x86_64/x86_64.hpp`: `setup_cpu` (GDT, TSS with three IST stacks, IDT,
   identity paging with no-execute data and read-only rodata, x2APIC with the TSC-deadline
   timer), `allow_execute`, the main stack and its guard; the TSC clock and calibration
@@ -32,11 +47,20 @@ platform is the composition root that calls it, and keeps its public names
   run found the earlier version idling 100 s past a 20 ms timer: the tick multiplier was
   1e-6 short, so deadlines fired early by an amount growing with uptime, and an early fire
   just before `cli` was mistaken for "not yet".
-
-The freestanding build compiles all of it. A hosted build on an x86-64 machine compiles
-only what runs unprivileged (CPUID, RDSEED, RDRAND) and the arithmetic, for the host tests
-and the example (`examples/entropy_example.cpp`: seeds a generator from the CPU, as the
-image does at boot).
+- `include/vtr/x86_64/crypto_features.hpp`: `crypto_features()`, the CPUID bits the
+  crypto library's providers use.
+- `src/machine.cpp`: `setup_cpu` and the machine services after ExitBootServices: GDT,
+  IDT, paging and MMIO mappings, the x2APIC and its timer, the TSC clock and calibration,
+  the idle source, PCI configuration.
+- `src/core_setup.hpp`: internal; the per-core GDT, TSS and IDT setup shared by
+  `machine.cpp` (the boot core) and `smp.cpp` (the others).
+- `src/isr.cpp`: the interrupt and exception entry stubs, compiled with
+  `-mgeneral-regs-only`.
+- `src/smp.cpp`: `start_cores`: INIT-SIPI-SIPI and the real-mode trampoline to long mode;
+  linked only by an image that calls it.
+- `src/entropy.cpp`: RDSEED and RDRAND with the feature probe; also built for the host
+  tests.
+- `src/console.cpp`: the COM1 serial console over `vtr/core/printf.hpp`.
 
 Untrusted input: none (CPU state; the firmware's memory map is validated by `uefi`)
 Footprint gate: `m1_footprint_uefi`

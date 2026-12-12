@@ -4,6 +4,21 @@ Status: experimental (0.1.0). Decisions 0018 (platform), 0025 (HAL).
 
 The firmware side of booting under UEFI (2.10), header only and architecture-neutral, so
 an aarch64 platform can reuse it. Split out of `platforms/x86_64-uefi` (decision 0025).
+The retry rules and the memory map's validation are pure functions, tested and fuzzed on
+the host.
+
+- the UEFI tables and calls vtr uses, and the ACPI RSDP lookup;
+- leaving the boot services, with UEFI's retry rules;
+- memory map validation and selection of conventional regions;
+- the firmware console until ExitBootServices.
+
+Example: `examples/memory_map_example.cpp` reads an OVMF-shaped map the way the platform
+does at boot.
+
+Untrusted input: the firmware's memory map (`memory_map_fuzz`)
+Footprint gate: `m1_footprint_uefi`
+
+## Files
 
 - `include/vtr/uefi/uefi.hpp`: the tables and calls used (boot services: memory map, pool,
   ExitBootServices, Stall; runtime services: ResetSystem; the system and configuration
@@ -18,12 +33,6 @@ an aarch64 platform can reuse it. Split out of `platforms/x86_64-uefi` (decision
   above a floor, largest first, with a count of those left out).
 - `include/vtr/uefi/console.hpp`: `firmware_console`, ConOut as a `machine::console`,
   until ExitBootServices.
-
-Example: `examples/memory_map_example.cpp` reads an OVMF-shaped map the way the platform
-does at boot.
-
-Untrusted input: the firmware's memory map (`memory_map_fuzz`)
-Footprint gate: `m1_footprint_uefi`
 
 ## Ownership, allocation
 
