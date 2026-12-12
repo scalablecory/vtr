@@ -190,13 +190,25 @@ Placed by Claude under the delegation, 2026-12-11.
 - [ ] A `## Files` section in the README template, one line per file saying what lives
       there. It is required by the release check (`check_release.py`) for components with
       more than three source files (about 30 today), and added to each of them (finding
-      4).
+      4). Partial, 2026-12-11: the template (`new-library` skill) and the check are in
+      (headers plus `src/` files over three; each file named by its path); the section is
+      written for allocators, color, core, coro, cortex_m, executor, ip, random, riscv,
+      robust, simulation, timebase, uefi and x86_64. Open: the components other branches
+      were editing, on the check's `FILES_PENDING` list: aarch64, aarch64-kernel,
+      aarch64-uefi, arm, async-io, bcm2835, block, cadence, crypto, devicetree, e1000,
+      exfat, fat, gpsdo, http, http2, mdns, mps2-an505, netstack, ntp, nvme, oscillator,
+      partition, quic, riscv32-virt, stability, tcp, tls, uefi-common, uring, virtio, x509
+      and x86_64-uefi (those at or under the threshold today are listed so that files
+      added on those branches do not fail CI). Write each one's section and take it off
+      the list.
 - [ ] A size rule in `plan/rules.md`: lint warns on a source file over 1,000 lines, a test
       file over 1,500, and a function over 150. Exceptions are recorded in a list, so the
       outliers stop growing (finding 1).
 - [ ] Each component README opens with a short summary and a feature list instead of one
       long sentence (`tcp/README.md`'s is about 130 words). Update the `new-library`
-      template to match (finding 5).
+      template to match (finding 5). Partial, 2026-12-11: the template, and the fourteen
+      READMEs that got a `## Files` section (above). Open: the rest, the pending list's
+      components first (`tcp` among them).
 - [ ] Shorter always-loaded documents (finding 7):
   - move per-target toolchain detail (Cortex-M, RV32, the arm64 kernel boards, the
     namespace lab) out of `CLAUDE.md` into a `toolchains` skill or

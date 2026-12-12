@@ -2,34 +2,47 @@
 
 Status: preview (0.4.0).
 
-IPv4 and IPv6 codecs for the native stack, header-only, portable, no allocation:
+IPv4 and IPv6 codecs for the native stack, header-only, portable, no allocation. They
+parse with each RFC's validity checks and build; the caches, timers and routing that use
+them are the netstack's (decision 0043).
 
-- `vtr/ip/ipv4.hpp`: header codec with validation; the Internet checksum (incremental:
-  every piece but the last of a chained sum must have an even length; eight bytes at a
-  time, `detail/checksum.hpp`; pseudo-header sums for TCP and UDP); option validation (`check_options`: syntax checked,
-  unknown options ignored, source routes flagged for the stack to drop, decision 0022);
-  ICMP constants, error classification and `icmp::parse_error` (the quoted header and 8
-  bytes); IGMPv2 codec; one-interface addressing and routing.
-- `vtr/ip/reassembly.hpp`: `fragment_tracker`, reassembly state for one datagram over a
-  caller-owned buffer: any arrival order, exact duplicates ignored, overlaps, contradictory
-  ends and more than 8 disjoint pieces discard the datagram.
-- `vtr/ip/ipv6.hpp` (decision 0043): the IPv6 fixed header (RFC 8200 3; no jumbograms),
-  the extension chain as a host walks it (`v6::walk`: hop-by-hop first only, options by
-  their action bits, Router Alert noted, routing headers with segments left refused,
-  fragments found, atomic fragments passed through, RFC 6946), parameter problem codes and
-  pointers for what it refuses, the upper-layer pseudo-header sum, the fragment and Router
-  Alert headers.
-- `vtr/ip/icmp6.hpp`: ICMPv6 (RFC 4443) errors (quoting within the minimum MTU, parsing
-  the quote through its extension headers) and echo; neighbor discovery (RFC 4861) router
-  advertisements, neighbor solicitations and advertisements and redirects with each
-  validity check of 6.1, 7.1 and 8.1, options (link-layer addresses, prefix information,
-  MTU, RDNSS from RFC 8106), builders for RS, NS and NA; MLDv2 (RFC 3810) queries of both
-  versions and reports.
+- IPv4 headers, options, ICMP and IGMPv2;
+- the Internet checksum, incremental and eight bytes at a time;
+- IPv4 fragment reassembly for one datagram over a caller-owned buffer;
+- IPv6 headers and the extension chain a host walks;
+- ICMPv6, neighbor discovery and MLDv2 messages.
 
 Example: `examples/ip_example.cpp`.
 
 Untrusted input: packets from the network, fuzzed by `netstack_input_fuzz` (headers, options, ICMP and IGMP, fragments through reassembly) and `ipv6_packet_fuzz` (IPv6 headers, the extension chain, ICMPv6, ND and MLD)
 Footprint gate: `ip_footprint`
+
+## Files
+
+- `include/vtr/ip/ipv4.hpp`: header codec with validation; the Internet checksum (incremental:
+  every piece but the last of a chained sum must have an even length; eight bytes at a
+  time, `detail/checksum.hpp`; pseudo-header sums for TCP and UDP); option validation (`check_options`: syntax checked,
+  unknown options ignored, source routes flagged for the stack to drop, decision 0022);
+  ICMP constants, error classification and `icmp::parse_error` (the quoted header and 8
+  bytes); IGMPv2 codec; one-interface addressing and routing.
+- `include/vtr/ip/detail/checksum.hpp`: the checksum's sum three ways (two bytes at a
+  time as the reference, eight at a time, SSE2 or NEON); `checksum_add` uses the wide
+  one.
+- `include/vtr/ip/reassembly.hpp`: `fragment_tracker`, reassembly state for one datagram over a
+  caller-owned buffer: any arrival order, exact duplicates ignored, overlaps, contradictory
+  ends and more than 8 disjoint pieces discard the datagram.
+- `include/vtr/ip/ipv6.hpp` (decision 0043): the IPv6 fixed header (RFC 8200 3; no jumbograms),
+  the extension chain as a host walks it (`v6::walk`: hop-by-hop first only, options by
+  their action bits, Router Alert noted, routing headers with segments left refused,
+  fragments found, atomic fragments passed through, RFC 6946), parameter problem codes and
+  pointers for what it refuses, the upper-layer pseudo-header sum, the fragment and Router
+  Alert headers.
+- `include/vtr/ip/icmp6.hpp`: ICMPv6 (RFC 4443) errors (quoting within the minimum MTU, parsing
+  the quote through its extension headers) and echo; neighbor discovery (RFC 4861) router
+  advertisements, neighbor solicitations and advertisements and redirects with each
+  validity check of 6.1, 7.1 and 8.1, options (link-layer addresses, prefix information,
+  MTU, RDNSS from RFC 8106), builders for RS, NS and NA; MLDv2 (RFC 3810) queries of both
+  versions and reports.
 
 ## Ownership, cancellation, allocation
 

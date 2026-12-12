@@ -3,7 +3,9 @@
 Status: experimental (0.1.0). Decision 0038 (the constrained profile).
 
 The Cortex-M machine backend for phase 8's constrained profile: ARMv8-M Mainline in
-Secure state, one core, no MMU, no heap, no networking. It provides:
+Secure state, one core, no MMU, no heap, no networking. The register-level drivers are
+generic over a `regs` bus, so the host tests run them against simulated registers. It
+provides:
 - the NVIC (interrupt lines handed to an `exec::interrupt_source`, a software trigger);
 - a clock from a free-running CMSDK APB timer, with its passes through zero counted to
   64 bits;
@@ -23,6 +25,17 @@ API: `vtr/cortex_m/cortex_m.hpp` has `setup(board)`, `timer_clock`, `ticks`, `nv
 for the vector table. The register-level drivers are `cmsdk_uart.hpp` and
 `cmsdk_timer.hpp`, generic over a `regs` bus, so the host tests run them against
 simulated registers.
+
+## Files
+
+- `include/vtr/cortex_m/cortex_m.hpp`: the machine's API (`board`, `setup`, the clock,
+  idle, interrupt lines, console, semihosting exit, exception entries) and the inline
+  instruction wrappers (`irq_disable`, `wfi`, barriers, PRIMASK).
+- `include/vtr/cortex_m/cmsdk_uart.hpp`: the CMSDK APB UART's transmit side over a
+  `regs` bus.
+- `include/vtr/cortex_m/cmsdk_timer.hpp`: the CMSDK APB timer over a `regs` bus.
+- `src/machine.cpp`: the machine: NVIC, the clock and idle deadline, fault handlers
+  (CFSR and HFSR), the console and exit.
 
 ## Ownership, interrupts, allocation
 

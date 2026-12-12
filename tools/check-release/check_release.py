@@ -19,6 +19,11 @@ For each component of kind portable, driver, hosted or machine, and each directo
                from 0.4.0 on, the entry names every "Known hazards" title of the README
                (plan phase 7: no README lists a hazard the release notes do not)
   footprint    the footprint gate the README names is a registered test
+  files        a "## Files" section naming each header and src/ file, for a component with
+               more than three of them (navigability review, recommendation 4); a file
+               is named by its path from the component (`src/x.cpp`) or from include/
+               (`vtr/x/y.hpp`), in backticks. FILES_PENDING lists the components still
+               without one.
 
 README declarations (one line each, anywhere in the file):
   Untrusted input: <what> | none
@@ -39,6 +44,36 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 KINDS = ('portable', 'driver', 'hosted', 'machine', 'platform')
+# A "## Files" section is required above this many headers plus src/ files.
+FILES_THRESHOLD = 3
+# Components whose README has no "## Files" section yet: they were being edited on other
+# branches when the requirement landed (plan/phase-12-storage-operability.md,
+# "Navigability", the "## Files" item). Remove a name when its section is written.
+FILES_PENDING = frozenset((
+    'aarch64', 'aarch64-kernel', 'aarch64-uefi', 'arm', 'async-io', 'bcm2835', 'block',
+    'cadence', 'crypto', 'devicetree', 'e1000', 'exfat', 'fat', 'gpsdo', 'http', 'http2',
+    'mdns', 'mps2-an505', 'netstack', 'ntp', 'nvme', 'oscillator', 'partition', 'quic',
+    'riscv32-virt', 'stability', 'tcp', 'tls', 'uefi-common', 'uring', 'virtio',
+    'x509', 'x86_64-uefi'))
+
+
+def source_files(d):
+    """The component's headers and src/ files, as paths from the component directory."""
+    return sorted(str(f.relative_to(d)) for sub in ('include', 'src') if (d / sub).is_dir()
+                  for f in (d / sub).rglob('*') if f.is_file())
+
+
+def files_section(comp, d, text):
+    """What the "## Files" section is missing (navigability review, recommendation 4)."""
+    files = source_files(d)
+    if len(files) <= FILES_THRESHOLD or comp['name'] in FILES_PENDING:
+        return []
+    sec = re.search(r'^## Files\n(.*?)(?=^## |\Z)', text, re.M | re.S)
+    if not sec:
+        return ['README section Files (%d headers and src/ files)' % len(files)]
+    named = set(re.findall(r'`([^`\s]+)`', sec.group(1)))
+    return ['README Files section does not name %s' % f for f in files
+            if f not in named and f.removeprefix('include/') not in named]
 
 
 def registered_tests():
@@ -100,6 +135,7 @@ def check(comp, tests):
                        ('Verification', r'^## Verification')):
         if not re.search(pat, text, re.M):
             missing.append('README section ' + title)
+    missing += files_section(comp, d, text)
     m = re.search(r'^Untrusted input: (.+)$', text, re.M)
     if not m:
         missing.append('README "Untrusted input:" line')

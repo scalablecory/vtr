@@ -3,7 +3,29 @@
 Status: preview (0.4.0).
 
 The coroutine task type shared by every library that exposes coroutine APIs, with no
-scheduler (decision 0013).
+scheduler (decision 0013). Who resumes a suspended task is decided by what it awaits, so
+the type works with the project's executor, another one, or none. Frames come from an
+allocator the caller chooses, never a general-purpose heap by surprise.
+
+- `task<T>`: lazy, move-only, one pointer in size, with symmetric transfer;
+- frame allocation from any allocator of the `allocators` family, passed by type;
+- fixed frame pools and size-class sets for bounded storage;
+- `when_all` and detached starts, without a scheduler.
+
+Untrusted input: none
+Footprint gate: `coro_footprint`
+
+## Files
+
+- `include/vtr/coro/task.hpp`: `task<T>`, its promise and the final awaiter.
+- `include/vtr/coro/frame.hpp`: the frame allocation policy: `frame_allocator_source`,
+  `frame_allocator_owner`, `default_frames`, `fixed_frame_pool`, `frame_pool_set`, the
+  frame trailer.
+- `include/vtr/coro/when_all.hpp`: `when_all`, separate so code that does not use it
+  carries none of it.
+- `include/vtr/coro/detached.hpp`: `start_detached`, `make_detached`, `detached_hook`.
+
+## API
 
 - `vtr::task<T>`: lazy, move-only, one pointer in size. Awaiting it transfers control
   symmetrically; completion resumes the awaiter. Destroying an unstarted or completed task
@@ -45,9 +67,6 @@ scheduler (decision 0013).
   several small ones; size classes and counts for both.
 - `vtr::start_detached`, `vtr::make_detached`: start a task with no parent (used by
   executors and tests).
-
-Untrusted input: none
-Footprint gate: `coro_footprint`
 
 ## Ownership and lifetime
 A task owns its frame until awaited to completion or destroyed. Destroying a task that is

@@ -3,7 +3,9 @@
 Status: experimental (0.1.0). Decision 0041 (the RV32 constrained profile).
 
 The RV32 machine backend for the constrained profile on the RP2350's Hazard3 cores:
-machine mode, one hart, no MMU, no heap, no networking. It provides:
+machine mode, one hart, no MMU, no heap, no networking. It runs on QEMU's riscv32 `virt`
+board today. The register-level drivers are generic over a `regs` bus, so the host tests
+run them against simulated registers. It provides:
 - one direct-mode trap vector, running every trap on a stack of its own (`mscratch`);
 - a clock from the 64-bit machine timer (`mtime`), which does not wrap;
 - a one-shot idle deadline on `mtimecmp`, armed before WFI;
@@ -29,6 +31,20 @@ API: `vtr/riscv/riscv.hpp` has `setup(board)`, `timer_clock`, `ticks`, `soft_lin
 `self_interrupt`, `idle_source`, `print`, `semihosting_exit`, and the trap entry for the
 board's reset code. The register-level drivers are `ns16550.hpp` and `mtimer.hpp`,
 generic over a `regs` bus, so the host tests run them against simulated registers.
+
+## Files
+
+- `include/vtr/riscv/riscv.hpp`: the machine's API (`board`, `setup`, the clock, idle,
+  software lines, console, semihosting exit, the trap entry) and the inline CSR and
+  interrupt-enable wrappers.
+- `include/vtr/riscv/mtimer.hpp`: the machine timer (`mtime`, `mtimecmp`) over a `regs`
+  bus, as two 32-bit halves.
+- `include/vtr/riscv/ns16550.hpp`: the NS16550A UART's transmit side over a `regs` bus.
+- `include/vtr/riscv/plic.hpp`: the PLIC driver's API (`plic::config`, `setup`,
+  `enable_line`, `lines`, `empty_claims`) and `detail::claim_all`, the claim loop
+  bounded at 1023 claims, generic over the claim read.
+- `src/machine.cpp`: the machine: traps, time, idle, the PMP stack guard and exit.
+- `src/plic.cpp`: the PLIC driver: claim, hand to the sink, complete.
 
 ## Ownership, interrupts, allocation
 

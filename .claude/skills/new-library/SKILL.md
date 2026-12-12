@@ -146,7 +146,12 @@ If a composition selects the library, add or extend a footprint gate
 ## 5. Docs (same commit)
 - `CHANGELOG.md` with an entry for the `project()` version; a new library starts at
   `0.1.0`, experimental (decision 0003 has the levels).
-- `README.md`: status line (`Status: experimental (0.1.0).`), purpose, API entry points, ownership/cancellation/allocation,
+- `README.md`: status line (`Status: experimental (0.1.0).`); an opening of two to four
+  sentences saying what the library is for and what it is not, then a short feature list
+  (one line each, no file paths), not one long sentence; API entry points;
+  `## Files`, one line per header and source file saying what lives there (required by
+  `check_release.py` once headers plus `src/` exceed three files; a list item each,
+  `` - `include/vtr/<name>/x.hpp`: ... ``); ownership/cancellation/allocation,
   "Limits and frames" (every fixed limit, what allocates, coroutine frames per operation,
   measured where a test can check the count), "Known hazards" (`plan/rules.md` item 5;
   "None known" with the reason when there are none), "Not supported" list,
