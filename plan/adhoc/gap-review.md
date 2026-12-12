@@ -241,3 +241,11 @@ whether third-party co-processor firmware and test peers are acceptable for them
   type in any public API. Sources read: learn.microsoft.com/dotnet/standard/io/buffers
   and /pipelines, Kestrel `HttpParser.cs` on source.dot.net; several points are from
   memory and marked (m) in the section.
+- 2026-12-11: the owner: "we can have an iterator-based or range-based parsing
+  kernel ... the wrapper could see the 'need more' result, see there is another
+  buffer available, and call the parser with a shim that both understands seams and
+  exits as soon as it has a complete token." Section L: adopted as the main
+  mechanism (a synchronous event kernel templated on the iterator; pointers on the
+  fast path, a seam iterator for the one token at a seam), replacing the carry rule
+  and the headroom contract. A scratch probe (not committed) confirmed the mechanism
+  on 990 three-buffer splits of a field block; no performance measured.
