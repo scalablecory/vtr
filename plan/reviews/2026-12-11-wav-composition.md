@@ -34,3 +34,18 @@ Incomplete verification. Initial wav fuzz and unit tests stop at the data header
 so duplicate-data/trailing chunk rejection is unreachable. The app's memory
 composition calls resume, but lacks malformed trailer cases. Add payload handoff,
 odd trailing metadata, truncation, duplicate data and chunk-bound fuzz coverage.
+
+## WAV-R4: Leading-plus convenience accepts doubled signs
+
+Confirmed with the already-built CLI, no build/mutation. A config containing
+`strength=0`, `gain_db=+-3`, `output=pcm16` succeeds on a one-frame PCM16 file.
+`number` removes a leading plus and then permits from_chars to parse the second
+minus. Reject doubled signs while retaining ordinary leading plus and exponent
+signs. Retain gain/band/strength malformed-sign regressions and valid-plus cases.
+
+## WAV-R5: Independent CLI verification is too weak for higher precision/channels
+
+Coverage gap. The six-channel case checks only fmt/GUID despite its interleaving
+comment; PCM24/32/float64 use a 1/128 tolerance that could hide substantial
+precision corruption. Compare exact widened PCM16 codes/float values, correct
+PCM8 quantization, and the actual six-channel payload in channel order.

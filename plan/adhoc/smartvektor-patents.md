@@ -464,6 +464,8 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
 - [ ] Resolve WAV-R2/R3: phase-correct trailer remaining query and reachable
       trailer malformed-input unit/fuzz coverage. Recorded in the same review
       before fixes; no container/file robustness claim until verified.
+- [ ] Resolve WAV-R4/R5 from the same committed review: reject doubled numeric
+      signs and strengthen independent high-precision/channel payload checks.
 
 - [ ] Owner extension: reusable WAV PCM/IEEE-float container support and sample
       conversion, followed by a bounded-memory WAV-to-WAV SmartVektor example
