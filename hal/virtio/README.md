@@ -175,6 +175,13 @@ awaiters and take no frames.
 - **A mergeable packet whose first entry is refused and whose parts come later** (a
   device breaking 5.1.6.4.2 as well) can still be misread: the driver drops the entries
   returned with the first, not ones that follow.
+- **A forged virtio-blk used entry returns a lease early** (review P12S-35). A used
+  entry naming a request in flight before the device has finished it completes that
+  request: it fails with `io_failure` (its status byte is still the driver's 0xFF), but
+  its lease goes back to the caller and its triple is reused while the device may still
+  write the buffer. Without an IOMMU the driver cannot fence the device off its memory;
+  only a device breaking 2.7.8 does this. Not reproducible with the simulated device,
+  which runs each request when notified.
 
 ## Not supported
 Legacy/transitional interface, packed virtqueues, indirect descriptors for receive
@@ -191,8 +198,10 @@ and every flush is sent).
 VIRTIO 1.2 section 5.2. One request queue; each request is a three-descriptor chain
 (header, the lease's data mapped through the DMA domain, the status byte) from a fixed
 set of `QueueDepth` triples (`queue_size / 3` at most); the header and status live in
-memory the driver takes at init (`memory_needed`). Features accepted: SIZE_MAX, SEG_MAX
-(both bound the transfer limit), RO (writes fail with `unsupported`), BLK_SIZE (the
+memory the driver takes at init (`memory_needed`). Features accepted: SIZE_MAX (bounds
+the transfer limit; one below the block size fails init with `bad_geometry`, since a
+request's one data segment would break it), SEG_MAX (a request has one data segment; a
+`seg_max` of 0 fails init with `bad_geometry`), RO (writes fail with `unsupported`), BLK_SIZE (the
 logical block size; one not a power of two from 512 to 64 KiB falls back to 512),
 FLUSH (without it the device has no volatile cache: flush completes at once, and FUA is
 a plain write), VERSION_1 and EVENT_IDX. Sectors are always 512
@@ -283,7 +292,9 @@ LBA-to-sector translation, FUA as a write then a flush, the device's error statu
 short used length, used entries naming no request, completions in reverse order, an
 abandoned request keeping its buffer until the device answers, a full queue and a refused
 DMA mapping, shutdown with requests in flight, DEVICE_NEEDS_RESET, a read-only device,
-initialization failures, and 32-bit PCI configuration reads. `virtio_blk_fuzz` drives
+initialization failures, a `size_max` below the block size and a `seg_max` of 0 refused
+at init (P12S-25; the model reports any segment over `size_max` or past `seg_max`), and
+32-bit PCI configuration reads. `virtio_blk_fuzz` drives
 the device's answers with the fuzzer's bytes. On QEMU: `storage_demo_uefi` (`examples/storage-demo`), the driver against QEMU's
 virtio-blk-pci.
 
