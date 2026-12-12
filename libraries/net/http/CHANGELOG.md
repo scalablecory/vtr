@@ -12,6 +12,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `request_timing` (`Clock`). Tests (`http_pipeline_test`), fuzz target
   (`http_pipeline_fuzz`), interop with Python's http.server (`http_pipeline_interop`,
   example `http_pipeline_client`), benchmark (`http_pipeline_bench`, not yet measured).
+  New known hazards (README):
+  - Pipelined receives wait in order, without their own deadline.
+  - Request handles must not outlive their `pipelined_client`.
+  - A pipelined `finish()` may send.
 - The server holds a buffered response whose next request is already complete in the
   connection buffer and sends it with the next (`server_stats::batched`): a run of
   pipelined requests gets one send. The connection gains one lease member (`held_`).
