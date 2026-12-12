@@ -10,6 +10,7 @@
 
 #include <cstring>
 #include <span>
+#include <string_view>
 #include <vtr/fat/fat.hpp>
 
 namespace vtr::fat {
@@ -213,7 +214,9 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
       co_return std::unexpected(error::io);
   }
   // A volume label entry in the root directory.
-  if (std::strncmp(o.label, "NO NAME", 8) != 0 && o.label[0] != 0) {
+  // No strncmp: the freestanding runtimes do not provide it.
+  const bool no_name = std::string_view(o.label).substr(0, 8) == std::string_view("NO NAME");
+  if (!no_name && o.label[0] != 0) {
     std::memset(s, 0, bps);
     std::memset(s, ' ', 11);
     for (int i = 0; i < 11 && o.label[i]; ++i)
