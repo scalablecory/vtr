@@ -31,7 +31,7 @@ closed; a first cut may be needed earlier.
 | Crypto provider contracts | 10 |
 | Storage model | 12 |
 | Deployment and operations | 12 |
-| First physical NICs (`e1000e` and `igb` on QEMU, verified on a real NIC in 15) | 13b |
+| First physical NICs (`e1000e` and `igb` on QEMU, verified on a real NIC in 15; closed on QEMU by decision 0060, proposed, 2026-12-11: `hal/e1000`, one image per NIC) | 13b, 15 |
 | Driver structure (layers, bus and device concepts, resource ownership), part of the platform abstraction (closed by decision 0036, 2026-12-09) | 8 |
 | Device firmware the images load (Wi-Fi, Bluetooth, VL805, RP1) | 15 |
 | Repository areas and the compile-time HAL boundary | 7 |

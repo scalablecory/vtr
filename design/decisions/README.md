@@ -72,5 +72,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0056](0056-full-ntp-client.md) | The full NTP client: filter, selection, Kalman discipline, convergence bounds | proposed |
 | [0057](0057-total-and-theo-edf.md) | EDF of the Total and Theo estimators, MTOT and HTOT bias factors | proposed |
 | [0058](0058-oscillator-loop-and-selection.md) | Oscillator support: the PPS loop, the oscillator model and the selection policy | proposed |
+| [0060](0060-first-physical-nics.md) | The first physical NICs: the Intel 82574L and 82576 as one driver with a chip each | proposed |
 
 Records are added to this index as they land.
