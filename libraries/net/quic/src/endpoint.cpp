@@ -12,8 +12,8 @@ namespace {
 constexpr std::size_t mac_size = 16;
 
 void address_bytes(crypto::hmac<crypto::sha256>& m, const path_address& a) noexcept {
-  const std::byte meta[3] = {static_cast<std::byte>(a.host_len), static_cast<std::byte>(a.port >> 8),
-                             static_cast<std::byte>(a.port)};
+  const std::byte meta[3] = {static_cast<std::byte>(a.host_len),
+                             static_cast<std::byte>(a.port >> 8), static_cast<std::byte>(a.port)};
   m.update(meta);
   m.update(std::span(a.host.data(), a.host_len));
 }
@@ -68,9 +68,8 @@ bool endpoint::check_token(std::span<const std::byte> token, const path_address&
   return true;
 }
 
-std::size_t endpoint::stateless_reset(std::span<const std::byte> d,
-                                      std::span<const std::byte> dcid, instant now,
-                                      std::span<std::byte> reply) noexcept {
+std::size_t endpoint::stateless_reset(std::span<const std::byte> d, std::span<const std::byte> dcid,
+                                      instant now, std::span<std::byte> reply) noexcept {
   // 10.3.3: smaller than what caused it, and at least 21 bytes; rate limited.
   if (d.size() <= min_stateless_reset || reply.size() < min_stateless_reset) {
     ++stats_.resets_limited;
@@ -98,8 +97,8 @@ std::size_t endpoint::stateless_reset(std::span<const std::byte> d,
   return n;
 }
 
-endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& from,
-                                    instant now, std::span<std::byte> reply) noexcept {
+endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& from, instant now,
+                                    std::span<std::byte> reply) noexcept {
   outcome out;
   ++stats_.datagrams;
   header h;
@@ -119,8 +118,8 @@ endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& 
     (void)cfg_.connection.entropy.fill(std::span(&r, 1));
     // Version 1 and a reserved version (0x?a?a?a?a, 6.3) so clients do not ossify.
     const std::uint32_t versions[] = {version_1, 0x1a2a3a4a};
-    out.reply = write_version_negotiation(reply, h.dcid, h.scid, versions,
-                                          static_cast<std::uint8_t>(r));
+    out.reply =
+        write_version_negotiation(reply, h.dcid, h.scid, versions, static_cast<std::uint8_t>(r));
     if (out.reply)
       ++stats_.version_negotiations;
     return out;

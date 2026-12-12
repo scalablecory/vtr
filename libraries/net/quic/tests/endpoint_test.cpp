@@ -46,7 +46,8 @@ struct client_side {
   connection c{st->memory()};
   fake_tls tls;
   std::array<std::byte, 1500> out{};
-  explicit client_side(std::uint64_t seed) : ent(seed), tls({.seed = static_cast<std::uint8_t>(seed)}) {}
+  explicit client_side(std::uint64_t seed)
+      : ent(seed), tls({.seed = static_cast<std::uint8_t>(seed)}) {}
   std::vector<std::byte> first(instant now) {
     REQUIRE(c.connect(cfg, tls, addr(2, 443), now));
     const auto d = c.send(out, now);
@@ -115,7 +116,12 @@ TEST_CASE("quic endpoint: the TLS factory refusing leaves the slot free") {
 TEST_CASE("quic endpoint: Version Negotiation for an unknown version, only for 1200 bytes") {
   rig r;
   std::vector<std::byte> d(1200);
-  const auto head = hex("c0" "1a2a3a4a" "04" "01020304" "02" "0506");
+  const auto head = hex("c0"
+                        "1a2a3a4a"
+                        "04"
+                        "01020304"
+                        "02"
+                        "0506");
   std::copy(head.begin(), head.end(), d.begin());
   std::array<std::byte, 1500> reply{};
   const auto res = r.ep->receive(d, addr(1, 1), r.now, reply);
@@ -133,7 +139,8 @@ TEST_CASE("quic endpoint: Version Negotiation for an unknown version, only for 1
   // Not for a small datagram (no amplification), and never for a Version Negotiation.
   CHECK_EQ(r.ep->receive(std::span(d.data(), 1199), addr(1, 1), r.now, reply).reply, 0u);
   CHECK_EQ(r.ep->statistics().version_negotiations, 1u);
-  auto vn = std::vector<std::byte>(reply.begin(), reply.begin() + static_cast<std::ptrdiff_t>(res.reply));
+  auto vn =
+      std::vector<std::byte>(reply.begin(), reply.begin() + static_cast<std::ptrdiff_t>(res.reply));
   vn.resize(1200);
   CHECK_EQ(r.ep->receive(vn, addr(1, 1), r.now, reply).reply, 0u);
 }
@@ -187,8 +194,8 @@ TEST_CASE("quic endpoint: Retry tokens bind the address, the IDs and the time") 
   connection_id got;
   CHECK(r.ep->check_token(t, addr(1, 1), scid, r.now + time::seconds(1), got));
   CHECK(got == std::span<const std::byte>(odcid));
-  CHECK(!r.ep->check_token(t, addr(1, 2), scid, r.now, got));             // another port
-  CHECK(!r.ep->check_token(t, addr(1, 1), odcid, r.now, got));            // another SCID
+  CHECK(!r.ep->check_token(t, addr(1, 2), scid, r.now, got));                     // another port
+  CHECK(!r.ep->check_token(t, addr(1, 1), odcid, r.now, got));                    // another SCID
   CHECK(!r.ep->check_token(t, addr(1, 1), scid, r.now + time::seconds(11), got)); // expired
   CHECK(!r.ep->check_token(t, addr(1, 1), scid, r.now - time::seconds(1), got));  // future
   auto bad = std::vector<std::byte>(t.begin(), t.end());

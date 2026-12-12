@@ -99,8 +99,8 @@ struct stats {
   std::uint64_t lost_packets = 0, pto_count = 0, retransmitted_bytes = 0, spurious_ranges = 0;
   std::uint64_t key_updates = 0, cids_issued = 0, cid_budget_exhausted = 0, cid_reused = 0;
   std::uint64_t evicted_records = 0, // sent-packet records evicted as lost (ring full)
-      range_overflows = 0; // a range set was full (a received fragment dropped and its
-                           // packet left unacknowledged, or an acknowledged range resent)
+      range_overflows = 0;           // a range set was full (a received fragment dropped and its
+                                     // packet left unacknowledged, or an acknowledged range resent)
   std::uint64_t persistent_congestions = 0; // RFC 9002 7.6: the window collapsed
   std::uint64_t paths_validated = 0, path_failures = 0, migrations = 0;
   std::uint64_t stateless_resets = 0;
@@ -475,7 +475,7 @@ private:
     std::array<std::byte, 8> response{};
     std::uint64_t received = 0, sent = 0; // anti-amplification (8.1)
     std::size_t peer_cid = 0;             // index into peer_cids_
-    connection_id dcid; // our ID the peer last sent to on this path (1-RTT)
+    connection_id dcid;                   // our ID the peer last sent to on this path (1-RTT)
   };
   // A RETIRE_CONNECTION_ID owed (queued) or in flight, kept until acknowledged (5.1.2).
   struct retirement {

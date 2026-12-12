@@ -81,9 +81,8 @@ bool connection::start_common(const config& cfg, tls_session& tls, const path_ad
   cfg_ = cfg;
   tls_ = &tls;
   now_ = now;
-  handshake_deadline_ = cfg_.handshake_timeout == duration::zero()
-                            ? instant::max()
-                            : now + cfg_.handshake_timeout;
+  handshake_deadline_ =
+      cfg_.handshake_timeout == duration::zero() ? instant::max() : now + cfg_.handshake_timeout;
   cc_.reset(cfg_.max_datagram_size);
   paths_[0] = path{};
   paths_[0].live = true;

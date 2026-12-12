@@ -480,7 +480,8 @@ TEST_CASE("quic key update: initiated by either side, by interval, transfers con
   CHECK(h.client.state() == conn_state::established);
 }
 
-TEST_CASE("quic key update: the confidentiality limit forces an update before it is reached (6.6)") {
+TEST_CASE(
+    "quic key update: the confidentiality limit forces an update before it is reached (6.6)") {
   harness h;
   h.ccfg->confidentiality_limit = 20; // lowered so the test reaches it
   REQUIRE(h.handshake());
@@ -643,8 +644,8 @@ TEST_CASE("quic version negotiation: the client gives up on a server without ver
     REQUIRE(parse_header(std::span(out.data(), d3.size), 0, hd) == header_status::ok);
     const auto other = hex("0101010101010101");
     n = write_version_negotiation(vn, wrong_dcid ? std::span<const std::byte>(other) : hd.dcid,
-                                  wrong_dcid ? hd.scid : std::span<const std::byte>(other),
-                                  others, 0);
+                                  wrong_dcid ? hd.scid : std::span<const std::byte>(other), others,
+                                  0);
     h3.inject(dir::to_client, std::span(vn.data(), n));
     CHECK(h3.client.state() == conn_state::handshaking);
     CHECK_EQ(h3.client.statistics().unsupported, 1u);
@@ -738,8 +739,8 @@ TEST_CASE("quic migration: a server that disabled active migration does not foll
   h.client_addr[0] = addr(9, 40000);
   const auto id = *h.client.open_stream(stream_kind::bidi);
   REQUIRE(h.client.write(id, pattern(10), io::write_option::flush).has_value());
-  REQUIRE(h.run_until([&] { return h.server.statistics().migration_refused > 0; },
-                      time::seconds(2)));
+  REQUIRE(
+      h.run_until([&] { return h.server.statistics().migration_refused > 0; }, time::seconds(2)));
   CHECK(h.server.peer_address() == old);
   CHECK_EQ(h.server.statistics().migrations, 0u);
 }
@@ -799,8 +800,8 @@ TEST_CASE("quic migration: a lost RETIRE_CONNECTION_ID is sent again until ackno
   const auto issued = h.server.statistics().cids_issued;
   REQUIRE(h.client.migrate(1));
   // The server replaces the retired ID once the retirement arrives.
-  REQUIRE(h.run_until([&] { return h.server.statistics().cids_issued > issued; },
-                      time::seconds(10)));
+  REQUIRE(
+      h.run_until([&] { return h.server.statistics().cids_issued > issued; }, time::seconds(10)));
   REQUIRE(retired.size() >= 2);
   CHECK_EQ(retired[0], retired[1]);
   CHECK(h.client.state() == conn_state::established);

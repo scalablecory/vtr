@@ -79,11 +79,10 @@ public:
     len_ = static_cast<std::uint8_t>(n < max_cid_length ? n : max_cid_length);
   }
   friend constexpr bool operator==(const connection_id& a, const connection_id& b) noexcept {
-    return a.len_ == b.len_ && std::equal(a.bytes_.begin(), a.bytes_.begin() + a.len_,
-                                          b.bytes_.begin());
+    return a.len_ == b.len_ &&
+           std::equal(a.bytes_.begin(), a.bytes_.begin() + a.len_, b.bytes_.begin());
   }
-  friend constexpr bool operator==(const connection_id& a,
-                                   std::span<const std::byte> b) noexcept {
+  friend constexpr bool operator==(const connection_id& a, std::span<const std::byte> b) noexcept {
     return a.len_ == b.size() && std::equal(b.begin(), b.end(), a.bytes_.begin());
   }
 
