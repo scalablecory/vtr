@@ -25,17 +25,26 @@
 //
 // Cancellation halts the channel (HCCHAR.CHDIS with CHENA); the transfer completes with
 // canceled at the halt, when the core no longer touches its buffer. Port loss (the device
-// detached, or the port disabled) halts every running channel and fails its transfer with
-// not_connected.
+// detached, or the port disabled while connected: babble, overcurrent) halts every running
+// channel and fails its transfer with not_connected. With the port gone no transaction
+// can move data, so a channel that does not report the halt within `halt_polls` reads of
+// HCINT is given up (counted in halt_timeouts) rather than waited for: Linux's dwc2 cleans
+// channels up on a disconnect without waiting for their halt either.
+//
+// Control IN data stages are programmed as whole packets (the device may send one full
+// packet); a device that answers past wLength inside that packet is cut to wLength (the
+// bytes past it are counted in control_overruns, not delivered). Bulk and interrupt INs
+// ask for at most HCTSIZ.PKTCNT's 1023 packets, whatever the lease's room.
 //
 // Interrupts: the core's one line (GINTSTS.HCHINT, PRTINT) only wakes the core; poll()
 // does the work. A composition binds the line, and re-arms a level-triggered line after
 // poll() (platform::rearm_irq).
 //
 // Bounded waits: the core soft reset, the AHB idle wait, the FIFO flushes and the mode
-// switch poll their registers at most `reset_polls` times; a channel being halted is
-// waited for without a bound (its buffer is the device's until it halts: see README
-// "Known hazards").
+// switch poll their registers at most `reset_polls` times; a channel halted after a port
+// loss, and every channel at shutdown(), at most `halt_polls` times. A channel being
+// halted for a cancellation while the port is up is waited for without a bound (the
+// device may still be writing its buffer: see README "Known hazards").
 #pragma once
 
 #include <algorithm>
@@ -57,6 +66,8 @@ namespace vtr::dwc2 {
 
 inline constexpr unsigned max_channels = 16;
 inline constexpr std::uint32_t reset_polls = 1'000'000;
+// HCINT reads a channel halted after a port loss, or at shutdown, is given to report it.
+inline constexpr std::uint32_t halt_polls = 100'000;
 // Per channel: the SETUP packet and status stage buffer, and the bounce buffer.
 inline constexpr std::uint32_t small_bytes = 64;
 inline constexpr std::uint32_t bounce_bytes = 2048;
@@ -147,7 +158,9 @@ struct host_stats {
   std::uint64_t dma_map_failures = 0; // transfers refused: the domain could not map
   std::uint64_t cancels = 0;          // channels halted for a cancellation
   std::uint64_t port_changes = 0, port_losses = 0;
-  std::uint64_t stray_halts = 0; // CHHLTD on a channel with no transfer
+  std::uint64_t stray_halts = 0;      // CHHLTD on a channel with no transfer
+  std::uint64_t halt_timeouts = 0;    // channels given up: no CHHLTD within halt_polls
+  std::uint64_t control_overruns = 0; // control INs that answered past wLength (cut)
 };
 
 template <regs::bus B, machine::dma_domain Dma>
@@ -232,6 +245,7 @@ public:
     write_port(bits::hprt0_pwr);
     for (auto& ch : ch_)
       ch = {};
+    wedged_ = 0; // the soft reset stopped every channel
     ready_ = true;
     return {};
   }
@@ -304,7 +318,7 @@ public:
       }
     }
     for (unsigned c = 0; c < channels_; ++c) {
-      if (ch_[c].t != nullptr)
+      if (ch_[c].t != nullptr || wedged(c))
         continue;
       usb::transfer* t = q_.next();
       if (t == nullptr)
@@ -317,8 +331,9 @@ public:
     return progress;
   }
 
-  // Halts every channel (waiting for each, without a bound: see the header), fails every
-  // transfer with closed, powers the port off and disables the core's interrupts and DMA.
+  // Halts every channel (waiting for each at most halt_polls reads: see the header), fails
+  // every transfer with closed, powers the port off and disables the core's interrupts and
+  // DMA.
   void shutdown() noexcept {
     if (!ready_)
       return;
@@ -327,10 +342,11 @@ public:
         continue;
       if (!ch_[c].halting)
         halt(c);
-      while (!(read_ch(c, reg::hcint) & bits::hcint_chhltd)) {
-      }
+      if (!wait_halted(c))
+        ++stats_.halt_timeouts;
       write_ch(c, reg::hcint, bits::hcint_all);
       end_stage(c);
+      park(c);
       finish(c, std::unexpected(io::error::closed));
     }
     q_.fail_pending(io::error::closed);
@@ -386,7 +402,10 @@ private:
   }
 
   // Port interrupt: the change bits cleared (written back as 1), and every running
-  // transfer failed if the port is no longer usable.
+  // transfer failed if the port is no longer usable (detached, or disabled while still
+  // connected). A channel that reports its halt is finished by service_channel as usual;
+  // one that does not within halt_polls is finished here (no transaction runs on a port
+  // that is gone).
   bool service_port() noexcept {
     const std::uint32_t p = r_.template read<reg::hprt0>().raw();
     const std::uint32_t changes =
@@ -396,12 +415,39 @@ private:
     if ((p & bits::hprt0_connsts) && (p & bits::hprt0_ena))
       return true;
     for (unsigned c = 0; c < channels_; ++c) {
-      if (ch_[c].t == nullptr || ch_[c].halting)
+      if (ch_[c].t == nullptr)
         continue;
-      ch_[c].lost = true;
-      halt(c);
+      if (!ch_[c].halting) {
+        ch_[c].lost = true;
+        halt(c);
+      }
+      if (wait_halted(c))
+        continue;
+      ++stats_.halt_timeouts;
+      ++(ch_[c].lost ? stats_.port_losses : stats_.cancels);
+      const bool lost = ch_[c].lost;
+      end_stage(c);
+      park(c);
+      wedged_ |= 1u << c; // not reused while it still reads enabled
+      finish(c, std::unexpected(lost ? io::error::not_connected : io::error::canceled));
     }
     return true;
+  }
+  // A channel given up by service_port stays out of use until HCCHAR.CHENA reads clear.
+  bool wedged(unsigned c) noexcept {
+    if (!(wedged_ & (1u << c)))
+      return false;
+    if (read_ch(c, reg::hcchar) & bits::hcchar_chena)
+      return true;
+    wedged_ &= ~(1u << c);
+    return false;
+  }
+  // Whether channel c reports CHHLTD within halt_polls reads (left set for service_channel).
+  bool wait_halted(unsigned c) noexcept {
+    for (std::uint32_t i = 0; i < halt_polls; ++i)
+      if (read_ch(c, reg::hcint) & bits::hcint_chhltd)
+        return true;
+    return false;
   }
 
   // Asks channel c to halt. A channel that halted on its own already (CHENA clear, its
@@ -439,9 +485,13 @@ private:
       return;
     }
     if (p.dir == usb::direction::in) {
+      // Up to the lease's room in whole packets, as far as HCTSIZ can count (XFERSIZE
+      // bytes, PKTCNT packets).
       t.requested = usb::in_request_size(p, t.buffer.empty() ? 0 : t.buffer.tailroom());
-      if (t.requested > max_transfer)
-        t.requested = max_transfer - max_transfer % p.max_packet;
+      const std::uint32_t cap =
+          std::min(max_transfer - max_transfer % p.max_packet, max_packets * p.max_packet);
+      if (t.requested > cap)
+        t.requested = cap;
       if (t.requested == 0) {
         finish(c, std::unexpected(io::error::invalid_argument));
         return;
@@ -635,9 +685,19 @@ private:
           begin_status(c);
         return true;
       case stage_kind::data:
-        if (ch.in)
-          t.buffer.commit(std::min(moved, t.buffer.tailroom()));
-        ch.moved = ch.in ? moved : ch.bytes;
+        if (ch.in) {
+          // The stage asked for whole packets; what came past wLength is not the answer.
+          std::uint32_t n = moved;
+          if (n > t.setup.length) {
+            ++stats_.control_overruns;
+            n = t.setup.length;
+          }
+          n = std::min(n, t.buffer.tailroom());
+          t.buffer.commit(n);
+          ch.moved = n;
+        } else {
+          ch.moved = ch.bytes;
+        }
         begin_status(c);
         return true;
       case stage_kind::status:
@@ -663,7 +723,7 @@ private:
     if (hcint & bits::hcint_stall) {
       ++stats_.stalls;
       // The endpoint is halted; CLEAR_FEATURE(ENDPOINT_HALT) restarts it at DATA0 (9.4.5),
-      // and the class driver that sends it resets the pipe's toggle.
+      // and the class driver that sends it resets the pipe's toggle (cdc_ecm.hpp does).
       e = io::error::unsupported;
     } else if (hcint & bits::hcint_bblerr) {
       ++stats_.babble;
@@ -711,6 +771,7 @@ private:
   regs::block<B> r_{};
   Dma* dma_ = nullptr;
   unsigned channels_ = 0;
+  std::uint32_t wedged_ = 0; // channels given up without a halt (service_port)
   std::array<chan, max_channels> ch_{};
   std::array<channel_buffers, max_channels> bufs_{};
   usb::transfer_queue q_;

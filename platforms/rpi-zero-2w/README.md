@@ -40,6 +40,15 @@ Footprint gate: `rpi_zero_2w_footprint`
 - **The hardware has no USB host on its own.** On a real Zero 2 W the OTG port needs an
   OTG adapter and a powered function; the gadget-mode alternative (the Pi as the USB
   device) is not implemented.
+- **No recovery after a USB loss** (review P13BU-11, open). The image enumerates once: a
+  disconnect or a port disable leaves the network down until a reboot (the receive loop
+  retries `not_connected` at its back-off).
+- **No transmit deadline** (review P13BU-12, open; `libraries/platform/usb` README).
+- **Untested on the board** (phase 15): the USB power domain is switched on through the
+  firmware mailbox before the controller is touched (QEMU answers the call); the device's
+  connect is waited for up to 2 s after power-on (`root_connect_limit`) and debounced
+  100 ms; a channel that never reports its halt after a port loss is given up after
+  `halt_polls` reads (`hal/dwc2` README "Known hazards").
 
 ## Not supported
 
@@ -51,7 +60,8 @@ hub (see `platforms/rpi-3b`), TLS (no TLS image for this board yet), IPv6.
 - `m1_rpi_zero_2w`, `m1_rpi_zero_2w_shipped` (netns, QEMU raspi3b, usb-net on a tap):
   DHCP from dnsmasq, mDNS resolution, HTTP twice with the uptime advancing, a 404, 405
   and 501, ping; the shipped image serves no test service.
-- `rpi_zero_2w_no_function_qemu`: without a USB function the image reports it and stops.
+- `rpi_zero_2w_no_function_qemu`: without a USB function the image powers the USB domain
+  through the firmware, waits for a connect, reports that none came and stops.
 - `rpi_zero_2w_footprint`: no hub driver, no GEM, virtio or Intel NIC code; the DWC2
   host, ECM and the stack present.
 - Simulated twin (`examples/web-app/sim_rpi.cpp`): the composition's stack, DHCP, mDNS

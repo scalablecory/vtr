@@ -17,8 +17,12 @@
 //    XACTERR or BBLERR) as the core does. NAKs on bulk and control endpoints are retried.
 //    Writing CHDIS with CHENA halts the channel at the next step.
 // The model keeps every endpoint's data toggle as a device does (DATA0 after
-// configuration, flipped by each packet it accepts) and records a packet whose PID is
-// not the one expected: the toggle the driver tracks is checked by every transfer.
+// configuration and after CLEAR_FEATURE(ENDPOINT_HALT), flipped by each packet it
+// accepts) and records a packet whose PID is not the one expected: the toggle the driver
+// tracks is checked by every transfer. A packet to a low-speed device without
+// HCCHAR.LSPDDEV (or the reverse) is a recorded violation and a transaction error.
+// Faults: `disable_port` (the port disabled with the device attached), `frozen` channels
+// (never move, halt or see CHDIS), and the switches below.
 //
 // DMA addresses are host pointers; every access the model makes is checked against the
 // driver's mappings (host_dma), and a violation is recorded. Written from the core's
@@ -127,6 +131,8 @@ public:
   unsigned xacterr_next = 0;      // the next N packets fail with a transaction error
   bool never_halt = false;        // CHDIS is ignored (the channel keeps running)
   unsigned finish_on_disable = 0; // packets a channel still moves after CHDIS
+  bool ignore_wlength = false;    // review P13BU-6: a device that answers past wLength
+  std::uint32_t frozen = 0;       // channels (bits) that neither move, nor halt, nor see CHDIS
   std::uint64_t packets = 0, naks = 0, toggle_mismatches = 0, halts_by_disable = 0;
   unsigned max_enabled = 0;
 
@@ -140,6 +146,9 @@ public:
     hprt_ = (hprt_ & ~std::uint64_t{bits::hprt0_connsts | bits::hprt0_ena}) | bits::hprt0_conndet |
             bits::hprt0_enachg;
   }
+  // The core disables the port with the device still attached (babble or overcurrent on
+  // silicon): ENA clears and ENACHG is raised.
+  void disable_port() { hprt_ = (hprt_ & ~std::uint64_t{bits::hprt0_ena}) | bits::hprt0_enachg; }
   [[nodiscard]] std::uint64_t port_register() const noexcept { return hprt_; }
   [[nodiscard]] bool irq() const noexcept {
     return (s.peek(dwc2::reg::gahbcfg::offset) & bits::gahbcfg_glbl_intr_en) &&
@@ -157,7 +166,7 @@ public:
       on += enabled(c);
     max_enabled = std::max(max_enabled, on);
     for (unsigned c = 0; c < channels; ++c)
-      if (enabled(c))
+      if (enabled(c) && !(frozen & (1u << c)))
         any |= step_channel(c);
     return any;
   }
@@ -311,7 +320,7 @@ private:
   void write_hcchar(unsigned c, std::uint64_t w) {
     const bool was_on = (hcchar_[c] & bits::hcchar_chena) != 0;
     if ((w & bits::hcchar_chdis) && was_on) {
-      if (never_halt)
+      if (never_halt || (frozen & (1u << c)))
         return;
       // The core may finish the transfer it is in before it sees the disable: up to
       // `finish_on_disable` packets move first, and a transfer that completes in them
@@ -334,6 +343,9 @@ private:
       return;
     if (was_on)
       violations.push_back("a channel enabled again while it ran");
+    const auto tsiz = static_cast<std::uint32_t>(s.peek(at(c, dwc2::reg::hctsiz)));
+    if ((w & 0x7ff) == 0 || ((tsiz >> bits::hctsiz_pktcnt_shift) & bits::hctsiz_pktcnt_mask) == 0)
+      violations.push_back("a channel enabled with no packets or packet size 0");
     if ((s.peek(dwc2::reg::gahbcfg::offset) & bits::gahbcfg_dma_en) == 0)
       violations.push_back("a channel enabled without DMA");
     if (s.peek(at(c, dwc2::reg::hcdma)) % 4 != 0)
@@ -360,12 +372,17 @@ private:
     const std::uint32_t pid = (tsiz >> bits::hctsiz_pid_shift) & 3;
     const bool port_on = (hprt_ & bits::hprt0_ena) != 0;
     usb::testing::function* f = port_on && f_ != nullptr ? f_->find(addr) : nullptr;
-    if (mps == 0 || pkts == 0) {
-      violations.push_back("a channel enabled with no packets or packet size 0");
+    if (mps == 0 || pkts == 0) { // enabled so (recorded then), or parked while it ran
       halt(c, bits::hcint_xacterr);
       return true;
     }
     if (f == nullptr) { // no answer: a transaction error after the core's retries
+      halt(c, bits::hcint_xacterr);
+      return true;
+    }
+    // A low-speed device only hears packets the core sends at low speed (HCCHAR.LSPDDEV).
+    if ((f->speed == usb::speed::low) != ((hc & bits::hcchar_lspddev) != 0)) {
+      violations.push_back("HCCHAR.LSPDDEV does not match the device's speed");
       halt(c, bits::hcint_xacterr);
       return true;
     }
@@ -428,6 +445,12 @@ private:
           return true;
         }
         f->after_status();
+        // CLEAR_FEATURE(ENDPOINT_HALT) restarts the endpoint at DATA0 (9.4.5).
+        if (cs.setup.request == usb::request::clear_feature &&
+            cs.setup.request_type == usb::request_type::to_endpoint &&
+            cs.setup.value == usb::feature_endpoint_halt)
+          toggles_[endpoint_key{addr, static_cast<std::uint8_t>(cs.setup.index & 0xf),
+                                (cs.setup.index & 0x80) != 0}] = false;
         advance(0, true);
         halt(c, bits::hcint_xfercompl);
         return true;
@@ -439,7 +462,9 @@ private:
       if (in != cs.setup.in())
         violations.push_back("a control data stage of the wrong direction");
       if (in) {
-        const std::size_t avail = std::min<std::size_t>(cs.response.size(), cs.setup.length);
+        const std::size_t avail = ignore_wlength
+                                      ? cs.response.size()
+                                      : std::min<std::size_t>(cs.response.size(), cs.setup.length);
         const std::size_t n = std::min<std::size_t>({mps, avail - std::min(avail, cs.sent)});
         if (n > size) {
           halt(c, bits::hcint_bblerr);

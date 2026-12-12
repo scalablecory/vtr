@@ -8,17 +8,20 @@
 // controller updates `toggle` as packets go and marks the pipe busy while a transfer runs.
 //
 // A transfer is one request on one pipe, owned by its submitter until it completes:
-//  - control pipes: the SETUP stage `setup`, then a data stage of `setup.length` bytes
-//    (IN: read into the lease's spare room, which must hold them rounded up to whole
-//    packets, since a controller may let the device write that much; OUT: the lease's
-//    active region, which must be that long), then the status stage;
+//  - control pipes: the SETUP stage `setup`, then a data stage of at most `setup.length`
+//    bytes (IN: read into the lease's spare room, which must hold them rounded up to
+//    whole packets, since a controller may let the device write that much; what it sends
+//    past `setup.length` is neither committed nor counted; OUT: the lease's active
+//    region, which must be that long), then the status stage;
 //  - bulk and interrupt pipes: IN reads up to the lease's spare room, rounded down to a
-//    whole number of maximum-size packets (at least one), and ends at a short packet or
+//    whole number of maximum-size packets (at least one) and capped at what the
+//    controller can ask for at once (DWC2: 1023 packets), and ends at a short packet or
 //    when that many bytes came; OUT sends the active region (empty: a zero-length
 //    packet), as packets of the pipe's maximum size.
 // `status` is the bytes moved (the data stage's, for control) or the error:
 //  - unsupported: the endpoint answered STALL (a request it does not support, a halted
-//    endpoint);
+//    endpoint: the class driver clears the halt with usb::clear_halt and sets the pipe's
+//    toggle back to DATA0, 9.4.5; the controller does neither);
 //  - timed_out: an interrupt endpoint answered NAK (nothing to report this interval);
 //  - message_too_long: the device sent more than was asked (babble);
 //  - io_failure: a transaction error the controller gave up on (CRC, timeout, bus error);

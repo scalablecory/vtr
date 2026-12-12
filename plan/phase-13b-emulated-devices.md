@@ -173,8 +173,9 @@ copied.
       Partial: `hal/dwc2` (decision 0070) in buffer DMA mode: control, bulk and interrupt
       transfers, cancellation, port loss, bounce buffers; `dwc2_test` against a register
       model (`tests/sim_dwc2.hpp`), `kernel_usb_raspi3b_qemu` on QEMU raspi3b,
-      `dwc2_channel_fuzz`. Gaps: adversarial review not run; split transactions,
-      isochronous and gadget mode not done.
+      `dwc2_channel_fuzz`. Reviewed 2026-12-12 (P13BU-6, 7, 9, 10 fixed: "Fixes for the
+      USB/Pi review" below). Gaps: split transactions, isochronous and gadget mode not
+      done; untested on a board (phase 15).
 - [ ] Framebuffer through the mailbox.
 - [ ] BCM SPI, AUX SPI, BSC I²C, PCM and I²S, PWM and GPCLK. None is modelled in QEMU
       8.2 (the I²C controller is in QEMU 9), so each gets a register model from the
@@ -194,10 +195,11 @@ copied.
       - the hub class (`usb-hub`; the LAN9514 hub on 3B).
       Partial: `libraries/platform/usb` (decision 0070): enumeration and descriptors,
       control, bulk and interrupt transfers over a `host_controller` concept, the
-      transfer queue, and the hub class (`hub_device`: power, port status, port reset; no
-      status-change endpoint, so no hot-plug); `usb_test` over a simulated host, hub and
-      functions, `dwc2_test`, `usb_descriptor_fuzz`, `rpi_3b_empty_hub_qemu` and
-      `rpi_3b_bench_qemu` on QEMU's usb-hub. Gap: adversarial review not run.
+      transfer queue, and the hub class (`hub_device`: power, port status, port reset and
+      disable; no status-change endpoint, so no hot-plug); `usb_test` over a simulated
+      host, hub and functions, `dwc2_test`, `usb_descriptor_fuzz`, `rpi_3b_empty_hub_qemu`
+      and `rpi_3b_bench_qemu` on QEMU's usb-hub. Reviewed 2026-12-12 (P13BU-1, 3, 13
+      fixed). Gaps: no re-enumeration after a loss (P13BU-11).
 - [ ] xHCI on `qemu-xhci`. On hardware it is VL805 on 4B and RP1's two controllers on 5.
 - [ ] USB class drivers:
       - HID keyboard (`usb-kbd`), the first enumeration test;
@@ -206,11 +208,11 @@ copied.
         gets a model from the USB class specification.
       Partial: CDC-ECM is done as `usb::cdc::ecm_device`, an `io::packet_device` passing
       the shared packet contract over the simulated host and over the DWC2 model, and
-      over usb-net on QEMU (`m1_rpi_zero_2w`, `m1_rpi_3b`). The HID boot keyboard is
-      `usb::hid::keyboard` (`usb_hid_test` against a keyboard model; reports in
-      `usb_descriptor_fuzz`). Gaps: the keyboard not run against QEMU's `usb-kbd` (the
-      test runner cannot send key events yet); mass storage and NCM not started;
-      adversarial review not run.
+      over usb-net on QEMU (`m1_rpi_zero_2w`, `m1_rpi_3b`); reviewed 2026-12-12 (P13BU-2,
+      4, 5 fixed). The HID boot keyboard is `usb::hid::keyboard` (`usb_hid_test` against
+      a keyboard model; reports in `usb_descriptor_fuzz`). Gaps: the keyboard not run
+      against QEMU's `usb-kbd` (the test runner cannot send key events yet); mass storage
+      and NCM not started; no ECM transmit deadline (P13BU-12).
 - [ ] SD memory card protocol under `block`: initialization, speed modes and block I/O
       on `sdhci-pci` and on `raspi3b`. Errors are command timeout, bad response, CRC and
       card removed.
@@ -315,6 +317,65 @@ groups, 1 performance finding, and 3 surviving mutations.
   - [x] The surviving mutations (`room_again`, the mini UART FIFO clear, the Cadence FIFO
         reset) killed, and `hal/arm/README.md`'s class names fixed.
 
+## Fixes for the USB/Pi review (2026-12-12)
+
+`plan/reviews/2026-12-12-p13b-usb-rpi.md` (USB core, DWC2, CDC-ECM, the hub class, the Pi
+compositions): 5 confirmed bugs, 2 contract deviations, 3 plausible hardware bugs, 4
+hazards, 6 surviving mutations, documentation mismatches. Each fix has a test that fails
+without it, shown with `tools/mutate.py` (linux-gcc).
+
+- [x] P13BU-1 (USB core, hub class; `platforms/rpi-3b`): `hub_device::enumerate_port`
+      disables the port of a device that failed enumeration (`disable_port`,
+      ClearPortFeature(PORT_ENABLE)), and `rpi.cpp`'s port loop uses it (`usb_test`
+      "review P13BU-1"; "hub disable_port").
+- [x] P13BU-2 (CDC-ECM): the notification buffer is 64 bytes aligned to 64 (`dma_line`),
+      sharing no line with fields the CPU writes (`usb_test` "review P13BU-2", the
+      simulated host's `check_dma_lines`).
+- [x] P13BU-3 (USB core; both boards): `reset_root_port` waits up to
+      `root_connect_limit` (2 s) for the connect and debounces it 100 ms (`dwc2_test` and
+      `usb_test` "review P13BU-3").
+- [x] P13BU-4 (CDC-ECM): a STALLed bulk IN is cleared (CLEAR_FEATURE(ENDPOINT_HALT)) and
+      its toggle reset, once per receive; a stalled send clears the OUT endpoint; `run`
+      clears the notification endpoint (`usb_test` "review P13BU-4" and "ECM clears a
+      halted ..."; `dwc2_test` "halted bulk IN/OUT", the model checking the toggles).
+- [x] P13BU-5 (CDC-ECM): every transfer of an over-long frame is counted
+      (`rx_discarded`), and a frame that never ends fails the receive with
+      `message_too_long` after `discard_limit` transfers (`usb_test` "review P13BU-5").
+- [x] P13BU-6 (DWC2): a control IN reports and commits at most wLength
+      (`control_overruns`); the channel fuzz target checks it (`dwc2_test` "review
+      P13BU-6").
+- [x] P13BU-7 (DWC2): a bulk IN is capped at 1023 packets instead of refused
+      (`dwc2_test` "review P13BU-7").
+- [x] P13BU-8 (both boards): the USB power domain is switched on through the firmware
+      mailbox (`bcm2835::firmware::set_power`, device 3) before the controller is touched
+      (`rpi_3b_no_function_qemu`, `rpi_zero_2w_no_function_qemu` expect "usb: power
+      domain on"). Partial: that the domain really powers up is phase 15's to check.
+- [x] P13BU-9 (DWC2): after a port loss, and at `shutdown()`, a channel's halt is waited
+      for at most `halt_polls` reads; one that never reports it is given up
+      (`halt_timeouts`) and not reused while it reads enabled (`dwc2_test` "review
+      P13BU-9", the model's `frozen` channels). The halt of a cancellation with the port
+      up stays unbounded (the device may still write): a README hazard.
+- [x] P13BU-10 (DWC2): a port disabled while connected fails running transfers
+      (`dwc2_test` "review P13BU-10", the model's `disable_port`).
+- [ ] P13BU-11 (both boards): no re-enumeration after a USB loss. Open: recorded in the
+      boards' and the usb README's "Known hazards" and in decision 0070's open points.
+- [ ] P13BU-12 (CDC-ECM): no transmit deadline. Open: recorded in the usb README's
+      "Known hazards" and decision 0070.
+- [x] P13BU-13 (hub class): overlapping requests no longer share the buffer: one made
+      while another is in flight fails with `no_buffer_space` (`usb_test` "review
+      P13BU-13"). Partial: a request is refused rather than given its own buffer; a
+      composition that polls a port while it resets one retries.
+- [ ] P13BU-14 (simulated twin of the Pi compositions): another work item (not this
+      list).
+- [x] P13BU-15: the six surviving mutations killed: the over-long discard (P13BU-5's
+      test), the bMaxPacketSize0 consistency check (`usb_test` "disagree on
+      bMaxPacketSize0"), a disabled-but-connected port (P13BU-10's test),
+      `reap_canceled` (`dwc2_test` "canceled while every channel is busy"),
+      C_PORT_CONNECTION acknowledged (`usb_test` "a hub powers its ports"), HCCHAR.LSPDDEV
+      (`dwc2_test` "low-speed device", the model checking it).
+- [x] P13BU-16: `host.hpp`, `dwc2.hpp`, `cdc_ecm.hpp`, `hub.hpp`, the usb, dwc2 and board
+      READMEs and decision 0070 (still proposed: P13BU-11, 12 open) match the code.
+
 ## Virtual machines (from the gap review; Claude, under the delegation, 2026-12-11)
 
 - [ ] virtio-console: an out-of-band channel on VMs that is not the UART, because
@@ -334,15 +395,17 @@ groups, 1 performance finding, and 3 surviving mutations.
       board. Partial: the web application over DWC2, a usb-hub and CDC-ECM
       (`examples/web-app/rpi.cpp`): `m1_rpi_3b` and `m1_rpi_3b_shipped` (DHCP, mDNS,
       HTTP, ping in the netns lab), `rpi_3b_no_function_qemu`, `rpi_3b_empty_hub_qemu`,
-      `rpi_3b_bench_qemu`, `rpi_3b_footprint`. Gaps: SD block reads, LAN95xx (not
-      started), no link-flap test (usb-net models no link changes), adversarial review
-      not run.
+      `rpi_3b_bench_qemu`, `rpi_3b_footprint`. Reviewed 2026-12-12 (P13BU-1, 3, 8 fixed).
+      Gaps: SD block reads, LAN95xx (not started), no link-flap test (usb-net models no
+      link changes), no recovery after a USB loss (P13BU-11), no simulated twin
+      (P13BU-14).
 - [ ] `platforms/rpi-zero-2w` on `raspi3b`: the same silicon composed as another board,
       with no hub and USB Ethernet on the OTG port. This shows that board and silicon
       are separate. Partial: the same source with no hub linked (`rpi_zero_2w_footprint`
       forbids `hub_device`); `m1_rpi_zero_2w`, `m1_rpi_zero_2w_shipped`,
-      `rpi_zero_2w_no_function_qemu`, `rpi_zero_2w_bench_qemu`. Gaps: no link-flap test,
-      adversarial review not run.
+      `rpi_zero_2w_no_function_qemu`, `rpi_zero_2w_bench_qemu`. Reviewed 2026-12-12
+      (P13BU-3, 8 fixed). Gaps: no link-flap test, no recovery after a USB loss
+      (P13BU-11), no simulated twin (P13BU-14).
 - [ ] An AArch64 GEM composition on `xlnx-zcu102`: the M1 web application on GIC-400 and
       GEM, as the Pi 5's network path short of RP1.
 - [x] The x86-64 UEFI web application on `e1000e` and `igb`. Done: `m1_uefi_e1000e`,

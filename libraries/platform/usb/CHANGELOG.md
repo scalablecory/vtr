@@ -14,3 +14,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   configuration and string reads with per-request deadlines; the CDC-ECM class driver as
   an `io::packet_device` (bring-up, packet filter, link notifications, zero-length packet
   framing both ways); a simulated host and functions for tests.
+- Review fixes (`plan/reviews/2026-12-12-p13b-usb-rpi.md`): `hub_device::enumerate_port`
+  and `disable_port` (a failed device's port disabled); `reset_root_port` waits for the
+  connect and its debounce; ECM clears halted endpoints (CLEAR_FEATURE(ENDPOINT_HALT),
+  toggle back to DATA0), counts every discarded transfer (`rx_discarded`) and ends a
+  frame that never ends at `discard_limit`, and keeps its notification buffer on cache
+  lines of its own; overlapping hub requests refused instead of sharing the buffer.

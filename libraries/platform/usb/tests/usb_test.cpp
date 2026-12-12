@@ -892,7 +892,8 @@ TEST_CASE("usb: a hub powers its ports and a device behind it enumerates") {
   CHECK_EQ(x.hm.address, 1);
   CHECK_EQ(x.b.fn.address, 2);
   CHECK_EQ(x.d.descriptor.vendor, 0x0525);
-  CHECK(!x.hm.port_[2].c_reset); // acknowledged
+  CHECK(!x.hm.port_[2].c_reset);      // acknowledged
+  CHECK(!x.hm.port_[2].c_connection); // and the connection change before the reset
   // Power-on (10 x 2 ms) and the device's 100 ms were waited for.
   CHECK(x.b.w.now() - t0 >= time::milliseconds(120));
 }
@@ -1012,6 +1013,284 @@ TEST_CASE("usb: hub start refuses a device that is not a hub, and a stalled desc
   REQUIRE(x.b.run(hub_up(x, r2)));
   CHECK(!r2 && r2.error() == io::error::unsupported);
   CHECK(!x.h.ready());
+}
+
+// Review P13BU-1: rpi.cpp's port loop (enumerate_port at 1 + p, move on when that fails).
+// A device on port 1 that fails enumeration before SET_ADDRESS would stay on an enabled
+// port at address 0, so the function on port 2 could not be reached at 0: enumerate_port
+// disables the port of a device that failed.
+task<void> rpi_port_loop(hub_bench& x, std::uint8_t& found_on) {
+  io::result<void> r{};
+  co_await hub_up(x, r);
+  if (!r)
+    co_return;
+  lease scratch = x.b.pool.try_acquire();
+  for (std::uint8_t p = 1; p <= x.h.ports(); ++p) {
+    if (!co_await x.h.enumerate_port(p, static_cast<std::uint8_t>(1 + p), scratch, x.d, {}))
+      continue;
+    found_on = p;
+    co_return;
+  }
+}
+
+TEST_CASE("usb: review P13BU-1 a device failing enumeration does not hide the next port") {
+  hub_bench x(2); // the good function on port 2
+  ecm_model bad;  // port 1: stalls GET_DESCRIPTOR(device), so it keeps address 0
+  bad.stall_descriptor_type = descriptor::device;
+  x.hm.plug(1, &bad);
+  std::uint8_t found_on = 0;
+  REQUIRE(x.b.run(rpi_port_loop(x, found_on)));
+  CHECK_EQ(found_on, 2);
+  CHECK_EQ(x.b.fn.address, 3);
+  CHECK(!x.hm.port_[1].enabled); // the failed device's port was disabled
+  CHECK_EQ(bad.address, 0);
+}
+
+TEST_CASE("usb: hub disable_port refuses a port out of range, and before start") {
+  hub_bench x;
+  auto dis = [](hub& h, std::uint8_t p, io::result<void>& o) -> task<void> {
+    o = co_await h.disable_port(p, {});
+  };
+  io::result<void> r{};
+  REQUIRE(x.b.run(dis(x.h, 1, r)));
+  CHECK(!r && r.error() == io::error::closed);
+  io::result<void> up = std::unexpected(io::error::closed);
+  REQUIRE(x.b.run(hub_up(x, up)));
+  REQUIRE(up.has_value());
+  REQUIRE(x.b.run(dis(x.h, 5, r)));
+  CHECK(!r && r.error() == io::error::invalid_argument);
+  REQUIRE(x.b.run(dis(x.h, 2, r)));
+  CHECK(r.has_value());
+}
+
+// Review P13BU-13: the hub's requests share one buffer; a request made while another is
+// in flight fails with no_buffer_space instead of running with an empty lease.
+task<void> two_polls(hub_bench& x, io::result<port_state>& a, io::result<port_state>& b) {
+  auto poll = [](hub& h, io::result<port_state>& o) -> task<void> {
+    o = co_await h.port_status(2, {});
+  };
+  co_await when_all(poll(x.h, a), poll(x.h, b));
+}
+
+TEST_CASE("usb: review P13BU-13 overlapping hub requests do not share the buffer") {
+  hub_bench x;
+  io::result<void> up = std::unexpected(io::error::closed);
+  REQUIRE(x.b.run(hub_up(x, up)));
+  REQUIRE(up.has_value());
+  io::result<port_state> a = std::unexpected(io::error::closed),
+                         b = std::unexpected(io::error::closed);
+  REQUIRE(x.b.run(two_polls(x, a, b)));
+  REQUIRE(a.has_value());
+  CHECK(a->connected());
+  CHECK(!b && b.error() == io::error::no_buffer_space);
+  // The hub kept its buffer: the next request works.
+  auto poll = [](hub& h, io::result<port_state>& o) -> task<void> {
+    o = co_await h.port_status(2, {});
+  };
+  REQUIRE(x.b.run(poll(x.h, b)));
+  CHECK(b.has_value());
+}
+
+// Review P13BU-4: a bulk IN endpoint that stalled once (halted until CLEAR_FEATURE
+// (ENDPOINT_HALT), USB 2.0 9.4.5) is never cleared: every later receive fails.
+struct halting_ecm : ecm_model {
+  bool halted = false;
+  usb::testing::reply in(std::uint8_t ep, std::size_t max, testing_bytes& data) override {
+    if (ep == 2 && halted)
+      return usb::testing::reply::stall;
+    return ecm_model::in(ep, max, data);
+  }
+  usb::testing::reply control(const setup_packet& s, std::span<const std::byte> out,
+                              testing_bytes& in) override {
+    if (s.request == request::clear_feature && s.request_type == request_type::to_endpoint &&
+        s.value == feature_endpoint_halt && s.index == 0x82)
+      halted = false;
+    return ecm_model::control(s, out, in);
+  }
+};
+
+TEST_CASE("usb: review P13BU-4 a bulk IN endpoint that halted once recovers") {
+  bench b;
+  halting_ecm hfn;
+  b.hc.attach(&hfn);
+  device d;
+  ecm e(b.hc, b.ex);
+  io::result<void> r = std::unexpected(io::error::closed);
+  REQUIRE(b.run(bring_up(b, d, e, r)));
+  REQUIRE(r.has_value());
+  hfn.halted = true; // one STALL (a device-side error), then a frame waiting
+  hfn.to_host.push_back(testing_bytes(60, std::byte{0x11}));
+  io::completion<std::size_t> c{};
+  auto rx = [](ecm& dev, lease l, io::completion<std::size_t>& o) -> task<void> {
+    o = co_await dev.receive(std::move(l));
+  };
+  // What receive_loop does: on an error, back off and receive again (three tries here).
+  bool got = false;
+  for (int i = 0; i < 3 && !got; ++i) {
+    REQUIRE(b.run(rx(e, b.pool.try_acquire(), c)));
+    got = c.status.has_value();
+  }
+  CHECK(got);
+}
+
+TEST_CASE("usb: ECM clears a halted bulk IN once per receive and resets its toggle") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  f.b.fn.halted_in = true;
+  f.b.fn.to_host.push_back(f.frame(60, 5));
+  auto r = f.receive_now();
+  REQUIRE(r.status.has_value()); // recovered within the one receive
+  CHECK_EQ(*r.status, 60u);
+  CHECK_EQ(f.b.fn.halts_cleared, 1u);
+  CHECK_EQ(f.e.stats().halts, 1u);
+  CHECK_EQ(f.e.stats().rx_errors, 0u);
+  // An endpoint that stalls again after the clear fails the receive: no endless loop.
+  f.b.fn.stall_bulk_in = true;
+  r = f.receive_now();
+  CHECK(!r.status && r.status.error() == io::error::unsupported);
+  CHECK_EQ(f.b.fn.halts_cleared, 2u);
+  CHECK_EQ(f.e.stats().rx_errors, 1u);
+}
+
+TEST_CASE("usb: ECM clears a halted bulk OUT endpoint and sends again") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  f.b.fn.halted_out = true;
+  REQUIRE(f.send(60, 1)); // stalls: lost, and the halt is cleared
+  REQUIRE(f.send(61, 2)); // queued behind it: stalls too, or goes after the clear
+  f.settle();
+  CHECK_EQ(f.b.fn.halts_cleared, 1u);
+  CHECK_EQ(f.e.stats().halts, 1u);
+  CHECK(f.e.stats().tx_errors >= 1u);
+  CHECK_EQ(f.e.tx_in_flight(), 0u);
+  const std::size_t before = f.b.fn.from_host.size();
+  REQUIRE(f.send(70, 3));
+  f.settle();
+  REQUIRE(f.b.fn.from_host.size() == before + 1);
+  CHECK_EQ(f.b.fn.from_host.back().size(), 70u);
+}
+
+TEST_CASE("usb: ECM clears a halted notification endpoint and reads on") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  f.b.fn.halted_notify = true;
+  f.b.fn.notify_connection(false);
+  io::cancel_source stop;
+  std::vector<bool> seen;
+  REQUIRE(f.b.run(link_script(f, stop, seen)));
+  CHECK_EQ(f.b.fn.halts_cleared, 1u);
+  CHECK_EQ(f.e.stats().halts, 1u);
+  CHECK_EQ(f.e.stats().link_changes, 2u); // down, then up again
+}
+
+// Review P13BU-2: the notification buffer is an interrupt IN's DMA target; on a
+// non-coherent controller it must be whole cache lines no CPU-written field shares.
+TEST_CASE("usb: review P13BU-2 every IN buffer the ECM driver gives is whole cache lines") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  f.b.hc.check_dma_lines = true;
+  f.b.fn.notify_connection(false);
+  f.b.fn.to_host.push_back(f.frame(60, 1));
+  auto r = f.receive_now();
+  REQUIRE(r.status.has_value());
+  io::cancel_source stop;
+  std::vector<bool> seen;
+  REQUIRE(f.b.run(link_script(f, stop, seen)));
+  CHECK_EQ(f.e.stats().link_changes, 2u);
+  CHECK_EQ(f.b.hc.dma_line_faults, 0u);
+}
+
+// Review P13BU-5: an over-long frame of several full transfers is dropped up to its short
+// packet, each transfer counted; one that never ends fails the receive at discard_limit.
+TEST_CASE("usb: review P13BU-5 an over-long frame is dropped whole, and an endless one ends") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  // 64 full packets (two full transfers: a 2048-byte lease asks for 32 packets), then a
+  // 50-byte tail that would pass for a frame of its own.
+  constexpr unsigned per_transfer = 2048 / 64;
+  for (unsigned i = 0; i < 2 * per_transfer; ++i)
+    f.b.fn.raw_to_host.push_back(f.frame(64, 0));
+  f.b.fn.raw_to_host.push_back(f.frame(50, 0x77));
+  f.b.fn.to_host.push_back(f.frame(100, 9));
+  auto r = f.receive_now(time::milliseconds(200));
+  REQUIRE(r.status.has_value());
+  CHECK_EQ(*r.status, 100u);
+  CHECK_EQ(std::to_integer<int>(r.buffer.bytes()[0]), 9);
+  CHECK_EQ(f.e.stats().rx_too_long, 1u);
+  CHECK_EQ(f.e.stats().rx_discarded, 3u);
+  CHECK_EQ(f.e.stats().rx_frames, 1u);
+  // A frame that never ends: the receive gives up after discard_limit transfers.
+  for (unsigned i = 0; i < (cdc::discard_limit + 2) * per_transfer; ++i)
+    f.b.fn.raw_to_host.push_back(f.frame(64, 0));
+  r = f.receive_now(time::seconds(5));
+  CHECK(!r.status && r.status.error() == io::error::message_too_long);
+  CHECK_EQ(f.e.stats().rx_too_long, 2u);
+  CHECK_EQ(f.e.stats().rx_discarded, 3u + cdc::discard_limit);
+}
+
+// Review P13BU-3: the device connects some time after the port is powered; the root port
+// waits for it and its debounce, within root_connect_limit.
+task<void> attach_after(bench& b, usb::testing::function* fn, time::duration after) {
+  co_await b.ex.sleep_for(after);
+  b.hc.attach(fn);
+}
+task<void> late_enumerate(bench& b, device& d, io::result<void>& out, time::instant& reset_at) {
+  auto s = co_await reset_root_port(b.hc, b.ex, {});
+  reset_at = b.w.now();
+  if (!s) {
+    out = std::unexpected(s.error());
+    co_return;
+  }
+  lease scratch = b.pool.try_acquire();
+  out = co_await enumerate(b.hc, b.ex, *s, 1, scratch, d, {});
+}
+task<void> connect_late(bench& b, device& d, io::result<void>& out, time::instant& reset_at) {
+  co_await when_all(attach_after(b, &b.fn, time::milliseconds(300)),
+                    late_enumerate(b, d, out, reset_at));
+}
+
+TEST_CASE("usb: review P13BU-3 the root port waits for a late connect and its debounce") {
+  bench b;
+  b.hc.detach();
+  device d;
+  io::result<void> r = std::unexpected(io::error::closed);
+  time::instant reset_at{};
+  const auto t0 = b.w.now();
+  REQUIRE(b.run(connect_late(b, d, r, reset_at)));
+  REQUIRE(r.has_value());
+  CHECK_EQ(b.fn.address, 1);
+  // Connected at 300 ms; the reset (50 ms, then 10 ms recovery) after 100 ms of debounce.
+  CHECK(reset_at - t0 >= time::milliseconds(300 + 100 + 50));
+  // Nobody connects: given up at the limit, not before.
+  bench n;
+  n.hc.detach();
+  const auto n0 = n.w.now();
+  REQUIRE(n.run(late_enumerate(n, d, r, reset_at)));
+  CHECK(!r && r.error() == io::error::not_connected);
+  CHECK(n.w.now() - n0 >= root_connect_limit);
+}
+
+// Review P13BU-15: the full device descriptor must agree with the first eight bytes on
+// bMaxPacketSize0 (the control pipe was sized from them).
+struct fickle_ecm : ecm_model {
+  usb::testing::reply control(const setup_packet& s, std::span<const std::byte> out,
+                              testing_bytes& in) override {
+    const auto r = ecm_model::control(s, out, in);
+    if (s.request == request::get_descriptor && (s.value >> 8) == descriptor::device &&
+        s.length > 8 && in.size() > 7)
+      in[7] = std::byte{32};
+    return r;
+  }
+};
+
+TEST_CASE("usb: enumeration refuses a device whose descriptors disagree on bMaxPacketSize0") {
+  bench b;
+  fickle_ecm ff;
+  b.hc.attach(&ff);
+  device d;
+  io::result<void> r{};
+  REQUIRE(b.run(do_enumerate(b, 1, d, r)));
+  CHECK(!r && r.error() == io::error::io_failure);
 }
 
 } // namespace

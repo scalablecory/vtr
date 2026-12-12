@@ -4,12 +4,13 @@
 //  - `ecm_model`: a CDC-ECM network function written from the CDC ECM 1.2 specification,
 //    shaped like QEMU's usb-net (a vendor configuration first, the ECM one second; a
 //    notification endpoint; 64-byte bulk packets), with switches for the faults a device
-//    can have;
+//    can have (halted endpoints that STALL until CLEAR_FEATURE(ENDPOINT_HALT) among them);
 //  - `hub_model`: a full-speed hub (USB 2.0 ch. 11) with functions plugged into its
 //    ports, port power, reset and change bits, and switches for a reset that never ends
 //    and a hub descriptor that stalls;
 //  - `sim_host`: a host controller (host.hpp) with one root port, moving one packet per
-//    running transfer per poll, with switches for controller faults.
+//    running transfer per poll, with switches for controller faults and a check of the
+//    non-coherent DMA rule for IN buffers (`check_dma_lines`).
 // hal/dwc2's register model drives the same functions, so one set of device models
 // serves every controller.
 #pragma once
@@ -147,6 +148,8 @@ public:
       alternates[static_cast<std::uint8_t>(s.index)] = static_cast<std::uint8_t>(s.value);
       return reply::ack;
     case request::clear_feature:
+      if (s.request_type == request_type::to_endpoint && s.value == feature_endpoint_halt)
+        on_clear_halt(static_cast<std::uint8_t>(s.index));
       return reply::ack;
     default:
       return stalled();
@@ -171,6 +174,8 @@ protected:
   }
   virtual bool on_set_interface(std::uint8_t, std::uint8_t) { return false; }
   virtual void on_configured() {}
+  // CLEAR_FEATURE(ENDPOINT_HALT) for endpoint address `ep` (9.4.5).
+  virtual void on_clear_halt(std::uint8_t) {}
   reply stalled() {
     ++stalls;
     return reply::stall;
@@ -206,6 +211,9 @@ public:
   std::uint16_t filter = 0;
   unsigned filter_requests = 0, bulk_in_naks = 0, zero_length_out = 0;
   bool stall_bulk_in = false, error_bulk_out = false;
+  // Halted endpoints (9.4.5): STALL until the host clears the halt.
+  bool halted_in = false, halted_out = false, halted_notify = false;
+  unsigned halts_cleared = 0;
 
   bool data_on() const {
     auto it = alternates.find(1);
@@ -220,6 +228,8 @@ public:
   reply in(std::uint8_t ep, std::size_t max, bytes& data) override {
     data.clear();
     if (ep == 1 && configuration == 2 && o_.notify_endpoint) {
+      if (halted_notify)
+        return reply::stall;
       if (notifications.empty())
         return reply::nak;
       auto n = notifications.front();
@@ -229,7 +239,7 @@ public:
     }
     if (ep != 2 || !data_on())
       return reply::stall;
-    if (stall_bulk_in)
+    if (stall_bulk_in || halted_in)
       return reply::stall;
     if (!raw_to_host.empty()) {
       data = raw_to_host.front();
@@ -257,7 +267,7 @@ public:
     return reply::ack;
   }
   reply out(std::uint8_t ep, std::span<const std::byte> packet) override {
-    if (ep != 2 || !data_on())
+    if (ep != 2 || !data_on() || halted_out)
       return reply::stall;
     if (error_bulk_out)
       return reply::error;
@@ -291,6 +301,15 @@ protected:
     if (configuration != 2)
       return false;
     return (iface == 0 && alt == 0) || (iface == 1 && alt <= 1);
+  }
+  void on_clear_halt(std::uint8_t ep) override {
+    ++halts_cleared;
+    if (ep == 0x82)
+      halted_in = false;
+    else if (ep == 0x02)
+      halted_out = false;
+    else if (ep == 0x81)
+      halted_notify = false;
   }
 
 private:
@@ -503,6 +522,10 @@ public:
   bool hang = false;      // running transfers make no progress (cancel still works)
   unsigned fail_next = 0; // the next N transfers to start fail with `fail_with`
   io::error fail_with = io::error::io_failure;
+  // A non-coherent controller's rule: the storage of every IN buffer (what the device
+  // writes, and what unmap invalidates) is whole 64-byte lines of its own. Counted when on.
+  bool check_dma_lines = false;
+  std::uint64_t dma_line_faults = 0;
   std::uint64_t started = 0, packets = 0, naks = 0, max_running = 0;
   std::vector<transfer*> start_order; // every transfer as it started
 
@@ -599,6 +622,11 @@ private:
   void begin(chan& c) {
     transfer& t = *c.t;
     const pipe& p = *t.p;
+    const bool in = p.type == transfer_type::control ? t.setup.in() : p.dir == direction::in;
+    if (check_dma_lines && in &&
+        (reinterpret_cast<std::uintptr_t>(t.buffer.storage()) % 64 != 0 ||
+         t.buffer.capacity() % 64 != 0))
+      ++dma_line_faults;
     if (p.type == transfer_type::control) {
       if (t.setup.in() ? t.buffer.tailroom() < control_in_room(p, t.setup.length)
                        : t.buffer.size() != t.setup.length)

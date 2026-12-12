@@ -23,9 +23,10 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   target_compile_definitions(rpi_zero_2w_bench PRIVATE VTR_USB_DEMO_BENCH)
 
   set(raspi3b --machine raspi3b --dtb ${VTR_DTB_raspi3b})
-  # With no USB function the image says so and stops (no hang waiting for a device).
+  # With no USB function the image powers the USB domain through the firmware, waits for
+  # a connect (root_connect_limit), says so and stops (no hang waiting for a device).
   vtr_qemu_test(NAME rpi_zero_2w_no_function_qemu IMAGE web_app_rpi_zero_2w TIMEOUT 60
-    ARGS ${raspi3b} --expect-status 35 EXPECT "usb: no CDC-ECM function")
+    ARGS ${raspi3b} --expect-status 35 EXPECT "usb: power domain on" "usb: no CDC-ECM function")
   vtr_qemu_test(NAME rpi_zero_2w_bench_qemu IMAGE rpi_zero_2w_bench TIMEOUT 120
     ARGS ${raspi3b} --netdev user,id=n0 --device usb-net,netdev=n0,port=1
     EXPECT "usb bench: [0-9]+ ARP exchanges, mean [0-9]+ us" "usb demo ok")

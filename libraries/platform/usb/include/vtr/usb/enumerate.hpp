@@ -34,6 +34,12 @@ inline constexpr time::duration reset_recovery = time::milliseconds(10);
 inline constexpr time::duration set_address_recovery = time::milliseconds(2);
 // How long a reset port may take to report itself enabled, in 1 ms steps.
 inline constexpr int port_enable_polls = 20;
+// The connect a root port waits for (a device connects some time after the port is
+// powered: tens to hundreds of milliseconds on a Pi), looked for every connect_poll; and
+// the debounce after it (7.1.7.3 TATTDB) before the reset.
+inline constexpr time::duration root_connect_limit = time::seconds(2);
+inline constexpr time::duration connect_poll = time::milliseconds(10);
+inline constexpr time::duration attach_debounce = time::milliseconds(100);
 
 // One control request with request_limit: the transfer is canceled at the limit (its
 // status is then canceled, whether the caller's token or the limit stopped it: the caller
@@ -50,14 +56,27 @@ task<io::completion<std::size_t>> control(H& h, T& timers, pipe& p, setup_packet
   co_return co_await submit(h, p, s, std::move(l), src.token());
 }
 
-// Resets the root port and returns the speed of the device on it: not_connected without
-// one; io_failure if the port does not report itself enabled within port_enable_polls ms
-// of the reset ending.
+// Waits for a device on the root port (up to `connect_limit`, then the 100 ms debounce,
+// which it must stay connected through), resets the port and returns the device's speed:
+// not_connected if none connected in time; io_failure if the port does not report itself
+// enabled within port_enable_polls ms of the reset ending.
 template <class H, io::timer_service T>
   requires root_hub<H>
-task<io::result<speed>> reset_root_port(H& h, T& timers, io::cancel_token stop) {
-  if (!h.port().connected)
-    co_return std::unexpected(io::error::not_connected);
+task<io::result<speed>> reset_root_port(H& h, T& timers, io::cancel_token stop,
+                                        time::duration connect_limit = root_connect_limit) {
+  const time::instant give_up = timers.now() + connect_limit;
+  for (;;) {
+    if (h.port().connected) {
+      if (auto r = co_await timers.sleep_until(timers.now() + attach_debounce, stop); !r)
+        co_return std::unexpected(r.error());
+      if (h.port().connected)
+        break;
+    }
+    if (timers.now() >= give_up)
+      co_return std::unexpected(io::error::not_connected);
+    if (auto r = co_await timers.sleep_until(timers.now() + connect_poll, stop); !r)
+      co_return std::unexpected(r.error());
+  }
   h.set_port_reset(true);
   const auto held = co_await timers.sleep_until(timers.now() + root_reset_time, stop);
   h.set_port_reset(false);
