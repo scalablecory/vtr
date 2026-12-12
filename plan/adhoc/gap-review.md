@@ -1,0 +1,50 @@
+# gap-review: Protocols and features that fit but are not planned
+
+- Status: active
+- Started: 2026-12-11, from f15353ac
+- Worktree: ~/.worktrees/vtr/gap-review
+
+## Request
+The owner, 2026-12-11: "I want you to review the project's collection of libraries. are
+there any protocols or features that are a natural fit but not in the plan yet?" Then:
+"create a git-cow worktree. lets create a review document with this. try to organize your
+thoughts well in it."
+
+## Scope
+A review document, `plan/reviews/2026-12-11-gaps.md`: what the open phases, the
+architecture proposal and the library READMEs imply or promise that no phase carries,
+with evidence, dependencies, a suggested home and an order. No code, no decision
+records, no edits to `PLAN.md` or the phase files: every finding is a proposal for the
+owner to place, start as its own branch, or rule out.
+
+Roadmap items the findings touch (none is changed here): phase 10's `tls` state machines
+and `crypto` (GAP-1, GAP-6, GAP-8), phase 11's WebSockets, negotiation and pooling
+(GAP-3, GAP-4, GAP-16), phase 12's `web` and operability lines (GAP-10, GAP-18, GAP-19),
+phase 13 (GAP-1, GAP-2), phase 13b's gadget mode and GEM timestamps (GAP-2, GAP-15).
+
+## Work items
+- [x] The review document, GAP-1 to GAP-20 (2026-12-11). Document-level only: plan
+      files, architecture sections 5, 8, 10.6 and 12, READMEs; no source read.
+- [ ] untested: GAP-6's claim that ML-KEM's TLS code points are settled (from memory;
+      check IANA and the draft before acting on it).
+- [ ] The owner's disposition of each finding (the review's "Questions for the owner").
+- [ ] Per the disposition: items added to phases at the close, or branches started.
+
+## Decisions
+None written. GAP-9 (a compression library's area), GAP-13 (interface model) and GAP-19
+(image signing) would each need a record before work starts.
+
+## Changes to shared rules
+None.
+
+## Open questions
+The five in the review document's last section: phase 10 additions now (GAP-1, GAP-8);
+PTP in phase 13 (GAP-2); compression and JSON as phase items or branches (GAP-9,
+GAP-10); multiple interfaces before phase 15 (GAP-13); MQTT, CoAP and microVMs in scope
+(GAP-17, GAP-20).
+
+## Log
+- 2026-12-11: review written from the plan, the architecture proposal and the READMEs.
+  Twenty findings in five groups; the two with consequences for work in progress are
+  NTS's needs from `tls` and `crypto` (exporters, AES-SIV) and QUIC's need for a TLS
+  handshake that is not tied to the record layer.
