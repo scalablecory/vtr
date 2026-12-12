@@ -182,8 +182,10 @@ certificates (the TLS library answers a CertificateRequest with an empty Certifi
   in ctest).
 - Fuzz target `quic_packet_fuzz` (headers, frames, transport parameters, the endpoint, a
   client's Initial-level frame processing, raw datagrams), 22 seeds in `fuzz/corpus`.
-- Mutations (`tools/mutate.py --spec tests/mutations.json`): 54 of 54 killed (each
-  entry names the behaviour and the test that catches it; 23 from the review's fixes). Not in the spec: the eviction's
+- Mutations (`tools/mutate.py --spec tests/mutations.json`): 56 of 56 killed (each
+  entry names the behaviour and the test that catches it; 23 from the review's fixes, 2
+  for the TLS adapter's PROTOCOL_VIOLATION; the TLS side's QUIC mode has its own 15 in
+  `libraries/security/tls/tests/quic_mutations.json`). Not in the spec: the eviction's
   own requeue of the evicted record's frames (`slot_for_record`) is, today, an equivalent
   mutant: records are evicted only by PTO probes, and the PTO has just requeued the same
   oldest record. It stays as a guard for any future evicting sender.
