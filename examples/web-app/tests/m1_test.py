@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """M1 acceptance test for one composition.
 
-usage: m1_test.py linux-sockets|linux-tap|uefi <binary or image>
+usage: m1_test.py linux-sockets|linux-tap|uefi <binary or image> [--shipped] [--idle]
+                  [--arch x86_64|aarch64] [--nic virtio|e1000e|igb]
 
 Starts the composition in an unprivileged network namespace, resolves its name with mDNS
 (a legacy unicast query to 224.0.0.251:5353, cross-checked with dig), makes two HTTP requests with curl to the
@@ -113,6 +114,10 @@ def main():
     idle = '--idle' in sys.argv[3:]
     # --arch aarch64 (uefi): the AArch64 image on QEMU's virt machine (TCG, AAVMF).
     arch = sys.argv[sys.argv.index('--arch') + 1] if '--arch' in sys.argv[3:] else 'x86_64'
+    # --nic e1000e|igb (uefi, x86_64): the image built for that QEMU NIC (decision 0060)
+    # instead of virtio-net.
+    nic = sys.argv[sys.argv.index('--nic') + 1] if '--nic' in sys.argv[3:] else 'virtio'
+    nic_device = {'virtio': 'virtio-net-pci', 'e1000e': 'e1000e', 'igb': 'igb'}[nic]
     netns.reexec_in_netns()
     logs = []
     procs = []
@@ -150,7 +155,7 @@ def main():
                        '-drive', 'if=pflash,format=raw,file=' + vars_,
                        '-drive', 'format=raw,snapshot=on,file=' + target,
                        '-netdev', 'tap,id=n0,ifname=tap0,script=no,downscript=no',
-                       '-device', 'virtio-net-pci,netdev=n0,mac=02:76:74:72:00:02,romfile=',
+                       '-device', nic_device + ',netdev=n0,mac=02:76:74:72:00:02,romfile=',
                        '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04',
                        '-monitor', 'unix:%s,server,nowait' % mon]
             app = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT)

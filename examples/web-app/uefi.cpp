@@ -1,8 +1,12 @@
 // Composition root: bootable UEFI image, x86-64 (x86_64-uefi) or AArch64 (aarch64-uefi),
 // through the platforms' arch-neutral names (decision 0036). The platform hands over the machine;
-// this file finds the virtio-net device on PCI, wires its MSI-X interrupt to the executor's
-// interrupt source, and runs the native stack, DHCP client and the same app as the Linux
+// this file finds the NIC on PCI, wires its MSI-X interrupts to the executor's interrupt
+// source, and runs the native stack, DHCP client and the same app as the Linux
 // compositions. Diagnostics go to the serial console.
+//
+// The NIC is chosen at compile time (decision 0060), one image each: virtio-net by
+// default, the Intel 82574L with VTR_WEB_APP_NIC_E1000E, the 82576 with VTR_WEB_APP_NIC_IGB.
+// An image holds the code of its NIC's driver alone (the footprint gates check it).
 #include "app.hpp"
 #include "native.hpp"
 #include "report_net.hpp"
@@ -14,8 +18,19 @@
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/telemetry/counters.hpp>
+#if defined(VTR_WEB_APP_NIC_E1000E) || defined(VTR_WEB_APP_NIC_IGB)
+#define VTR_WEB_APP_NIC_INTEL 1
+#include <vtr/e1000/pci.hpp>
+#include <vtr/regs/regs.hpp>
+#ifdef VTR_WEB_APP_NIC_E1000E
+#include <vtr/e1000/e1000e.hpp>
+#else
+#include <vtr/e1000/igb.hpp>
+#endif
+#else
 #include <vtr/virtio/net.hpp>
 #include <vtr/virtio/pci_transport.hpp>
+#endif
 
 using namespace vtr;
 
@@ -25,7 +40,18 @@ using namespace vtr;
 const std::size_t vtr::platform::heap_bytes = 2u << 20;
 
 namespace {
+#if defined(VTR_WEB_APP_NIC_E1000E)
+using nic_type = e1000::e1000e_device<regs::mmio_bus<>, platform::identity_dma>;
+constexpr std::uint16_t nic_device_id = e1000::device_82574l;
+constexpr const char* nic_name = "e1000e";
+#elif defined(VTR_WEB_APP_NIC_IGB)
+using nic_type = e1000::igb_device<regs::mmio_bus<>, platform::identity_dma>;
+constexpr std::uint16_t nic_device_id = e1000::device_82576;
+constexpr const char* nic_name = "igb";
+#else
 using nic_type = virtio::net_device<virtio::pci_transport, platform::identity_dma>;
+constexpr const char* nic_name = "virtio";
+#endif
 using dhcp_client = dhcp::client<net::udp_socket, exec::executor, notifying_dhcp_host>;
 
 fixed_buffer_pool<16384, 40> conn_pool;
@@ -37,7 +63,7 @@ fixed_buffer_pool<9216, native_limits.reassembly> reasm_pool;
 // 256 posted to the device (one per descriptor with MRG_RXBUF), the rest for swaps.
 fixed_buffer_pool<2048, 384> rx_pool;
 alignas(64) std::byte tcp_memory[native_tcp_memory];
-#ifdef VTR_WEB_APP_TEST_SERVICES
+#if defined(VTR_WEB_APP_TEST_SERVICES) && !defined(VTR_WEB_APP_NIC_INTEL)
 // The bulk services' frames for segmentation offload (HOST_TSO4/6): up to 64 KiB of
 // segments each, cut by the device. Only the test image, which serves bulk data, pays.
 fixed_buffer_pool<65536, 8> tso_pool;
@@ -78,7 +104,15 @@ struct env {
   buffer_pool& conn_pool() { return ::conn_pool; }
   buffer_pool& resp_pool() { return ::resp_pool; }
   buffer_pool& mdns_pool() { return ::mdns_pool; }
-  const char* name() const { return "uefi-virtio"; }
+  const char* name() const {
+#if defined(VTR_WEB_APP_NIC_E1000E)
+    return "uefi-e1000e";
+#elif defined(VTR_WEB_APP_NIC_IGB)
+    return "uefi-igb";
+#else
+    return "uefi-virtio";
+#endif
+  }
   const char* hostname() const { return "vtr"; }
   random::generator& rng() { return root_rng; }
   task<void> configure_network(io::cancel_token stop) { co_await dhcp.run(stop); }
@@ -88,6 +122,18 @@ struct env {
     web_app::report::stack(emit, st);
     web_app::report::dhcp(emit, dhcp.stats());
     const auto& n = nic.stats();
+#ifdef VTR_WEB_APP_NIC_INTEL
+    const telemetry::counter v[] = {{"rx_frames", n.rx_frames},
+                                    {"tx_frames", n.tx_frames},
+                                    {"tx_full", n.tx_full},
+                                    {"rx_errors", n.rx_errors},
+                                    {"rx_fragmented", n.rx_fragmented},
+                                    {"rx_bad_length", n.rx_bad_length},
+                                    {"rx_copied", n.rx_copied},
+                                    {"dma_map_failures", n.dma_map_failures},
+                                    {"interrupt_rearms", n.interrupt_rearms},
+                                    {"link_changes", n.link_changes}};
+#else
     const telemetry::counter v[] = {{"rx_frames", n.rx_frames},
                                     {"tx_frames", n.tx_frames},
                                     {"tx_full", n.tx_full},
@@ -99,7 +145,8 @@ struct env {
                                     {"rx_csum_valid", n.rx_csum_valid},
                                     {"link_changes", n.link_changes},
                                     {"needs_reset", n.needs_reset}};
-    emit("virtio", std::span<const telemetry::counter>(v));
+#endif
+    emit(nic_name, std::span<const telemetry::counter>(v));
     web_app::report::executor(emit, ex);
     web_app::report::pool(emit, "pool.conn", ::conn_pool);
     web_app::report::pool(emit, "pool.resp", ::resp_pool);
@@ -198,17 +245,56 @@ int vtr::platform::app_main() noexcept {
   platform::config_access cfg = platform::pci_config();
   found_device nicdev;
   pci::enumerate(cfg, [&](pci::device<platform::config_access>& d) {
+#ifdef VTR_WEB_APP_NIC_INTEL
+    if (!nicdev.found && d.vendor() == e1000::pci_vendor_intel && d.device_id() == nic_device_id)
+      nicdev = {true, d.addr()};
+#else
     if (!nicdev.found && d.vendor() == virtio::pci_vendor &&
         (d.device_id() == virtio::pci_device_net_modern ||
          d.device_id() == virtio::pci_device_net_transitional)) {
       nicdev = {true, d.addr()};
     }
+#endif
   });
   if (!nicdev.found) {
-    platform::print("no virtio-net device\n");
+    platform::print("no %s device\n", nic_name);
     return 1;
   }
   pci::device<platform::config_access> pdev(cfg, nicdev.addr);
+#ifdef VTR_WEB_APP_NIC_INTEL
+  e1000::pci_function fn;
+  if (!fn.probe(pdev, platform::pci_bridge(), platform::mmio{})) {
+    platform::print("%s: BAR0 not usable\n", nic_name);
+    return 1;
+  }
+  if (!fn.set_msix(0, lines.message_for(nic_line))) {
+    platform::print("%s: no MSI-X\n", nic_name);
+    return 1;
+  }
+  constexpr std::uint16_t ring = 256;
+  auto dma_mem = platform::memory().allocate(nic_type::memory_needed(ring, ring), 4096);
+  if (!dma_mem)
+    return 1;
+  platform::identity_dma dma;
+  static nic_type nic;
+  e1000::nic_config nc;
+  nc.rx_ring = ring;
+  nc.tx_ring = ring;
+  nc.rx_vector = 0;
+  link_irq = fn.set_msix(1, lines.message_for(link_line));
+  if (link_irq)
+    nc.link_vector = 1;
+  if (auto r = nic.init(regs::mmio_bus<>(fn.registers()), dma, *dma_mem, rx_pool, nc); !r) {
+    platform::print("%s: init failed (%d)\n", nic_name, static_cast<int>(r.error()));
+    return 1;
+  }
+  const auto mac = nic.mac();
+  platform::print("%s %02x:%02x:%02x:%02x:%02x:%02x, rings %u/%u, link %s, at %lld ms since "
+                  "power-on\n",
+                  nic_name, mac.bytes[0], mac.bytes[1], mac.bytes[2], mac.bytes[3], mac.bytes[4],
+                  mac.bytes[5], nic.rx_ring_size(), nic.tx_ring_size(),
+                  nic.link_up() ? "up" : "down", ms(clock.now()));
+#else
   virtio::pci_transport transport;
   if (!transport.probe(pdev, platform::pci_bridge(), platform::mmio{})) {
     platform::print("virtio-net: no modern interface\n");
@@ -238,6 +324,7 @@ int vtr::platform::app_main() noexcept {
                   mac.bytes[0], mac.bytes[1], mac.bytes[2], mac.bytes[3], mac.bytes[4],
                   mac.bytes[5], nic.queue_size(), static_cast<unsigned long long>(nic.features()),
                   nic.link_up() ? "up" : "down", ms(clock.now()));
+#endif
 
   net::stack_config scfg{.secret = new_key()};
   scfg.mac = mac;
@@ -255,7 +342,9 @@ int vtr::platform::app_main() noexcept {
   auto chargen = st.tcp_listen(19); // TCP chargen (RFC 864)
   if (!discard || !chargen)
     return 1;
+#ifndef VTR_WEB_APP_NIC_INTEL
   st.use_segmentation(tso_pool); // used when the device negotiated segmentation
+#endif
 #endif
   st.join_group(mdns::group);
   notifying_dhcp_host host(st);

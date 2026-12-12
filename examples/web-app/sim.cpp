@@ -18,14 +18,24 @@
 //     pool, slot, timer and task counts sampled at quiet points on day 1 and day 7 must be
 //     equal.
 //
+// Built with VTR_WEB_APP_SIM_E1000E or VTR_WEB_APP_SIM_IGB (m1_sim_e1000e, m1_sim_igb),
+// the twin runs the Intel driver of the image of that name over its register model
+// (hal/e1000/tests/sim_nic.hpp) in place of virtio-net, without segmentation offload (the
+// driver offers none) or checksum vouching; the link faults and flaps are the same.
+//
 // Sections, in order (each opens with a "// --- " banner): the application host; the DHCP
 // server; the mDNS resolver; HTTP clients; attackers; the world; scenarios; one resource
 // exhausted at a time; long runs and idle timeouts.
 #include "app.hpp"
 #include "native.hpp"
 #include "report_net.hpp"
-#include "sim_device.hpp"
 #include "sim_network.hpp"
+#if defined(VTR_WEB_APP_SIM_E1000E) || defined(VTR_WEB_APP_SIM_IGB)
+#define VTR_WEB_APP_SIM_INTEL 1
+#include "sim_nic.hpp"
+#else
+#include "sim_device.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -44,7 +54,9 @@
 #include <vtr/tcp/tcp.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/udp/udp.hpp>
+#ifndef VTR_WEB_APP_SIM_INTEL
 #include <vtr/virtio/net.hpp>
+#endif
 
 using namespace vtr;
 using namespace vtr::time;
@@ -56,7 +68,41 @@ constexpr duration hours(std::int64_t v) noexcept { return seconds(v * 3600); }
 constexpr duration days(std::int64_t v) noexcept { return seconds(v * 86400); }
 
 using network = net::testing::basic_sim_network<4096>;
-using nic_type = virtio::net_device<virtio::testing::sim_net_device, virtio::testing::host_dma>;
+// The device model and driver, and what the scenarios do to the device through them.
+#ifdef VTR_WEB_APP_SIM_INTEL
+#ifdef VTR_WEB_APP_SIM_E1000E
+using nic_chip = e1000::e1000e_chip;
+constexpr const char* nic_group = "e1000e";
+#else
+using nic_chip = e1000::igb_chip;
+constexpr const char* nic_group = "igb";
+#endif
+using device_model = e1000::testing::sim_nic<nic_chip>;
+using device_dma = e1000::testing::host_dma;
+using nic_type = e1000::nic_device<device_model::space::bus_type, device_dma, nic_chip>;
+constexpr bool device_segments = false;
+constexpr std::size_t ring_align = 128;
+void set_device_link(device_model& d, bool up) { d.set_link(up); }
+void hold_device_tx(device_model& d) { d.tx_paused = true; }
+void release_device_tx(device_model& d) {
+  d.tx_paused = false;
+  d.run_tx();
+}
+std::uint64_t device_gso_pieces(const device_model&) { return 0; }
+[[maybe_unused]] std::uint64_t device_gso_frames(const device_model&) { return 0; }
+#else
+using device_model = virtio::testing::sim_net_device;
+using device_dma = virtio::testing::host_dma;
+using nic_type = virtio::net_device<device_model, device_dma>;
+constexpr const char* nic_group = "virtio";
+constexpr bool device_segments = true;
+constexpr std::size_t ring_align = 64;
+void set_device_link(device_model& d, bool up) { d.link = up; }
+void hold_device_tx(device_model& d) { d.hold_tx = true; }
+void release_device_tx(device_model& d) { d.release_tx(); }
+std::uint64_t device_gso_pieces(const device_model& d) { return d.gso_pieces; }
+[[maybe_unused]] std::uint64_t device_gso_frames(const device_model& d) { return d.gso_frames; }
+#endif
 using dhcp_client = dhcp::client<net::udp_socket, exec::executor, notifying_dhcp_host>;
 
 constexpr unsigned client_hosts = 10, clients_per_host = 100;
@@ -93,15 +139,32 @@ struct app_host {
   app_host(network& n, std::uint64_t seed)
       : port(n.seg, mac), rng(random::key{seed, 0x617070}), own_ex(time::clock_ref(n.clock)),
         ex(&own_ex) {
-    virtio::testing::sim_net_device::options o;
-    dev = std::make_unique<virtio::testing::sim_net_device>(o);
+#ifdef VTR_WEB_APP_SIM_INTEL
+    device_model::options o;
+    o.mac = mac; // what the image reads from receive address 0
+    dev = std::make_unique<device_model>(dma, o);
+    e1000::nic_config nc;
+    nc.rx_ring = 128;
+    nc.tx_ring = 128;
+    nc.rx_vector = 0; // as the image: receive interrupts re-armed, link changes acknowledged
+    nc.link_vector = 1;
+    const std::size_t need = nic_type::memory_needed(128, 128);
+#else
+    device_model::options o;
+    dev = std::make_unique<device_model>(o);
     virtio::net_config nc;
     nc.queue_size = 128;
-    dma_mem.resize(nic_type::memory_needed(128) + 64);
+    const std::size_t need = nic_type::memory_needed(128);
+#endif
+    dma_mem.resize(need + ring_align);
     auto mem = std::span(dma_mem).subspan(
-        (64 - reinterpret_cast<std::uintptr_t>(dma_mem.data()) % 64) % 64,
-        nic_type::memory_needed(128));
+        (ring_align - reinterpret_cast<std::uintptr_t>(dma_mem.data()) % ring_align) % ring_align,
+        need);
+#ifdef VTR_WEB_APP_SIM_INTEL
+    VTR_ASSERT(nic.init(dev->bus(), dma, mem, nic_rx_pool, nc).has_value());
+#else
     VTR_ASSERT(nic.init(*dev, dma, mem, nic_rx_pool, nc).has_value());
+#endif
     net::stack_config cfg{.secret = random::key{rng.next(), rng.next()}};
     cfg.mac = mac;
     apply_native_buffers(cfg);
@@ -165,8 +228,8 @@ struct app_host {
   // simulated hosts run on the network's), so its timer heap can be filled on its own.
   exec::fixed_executor<web_app::executor_timers> own_ex;
   exec::executor* ex;
-  std::unique_ptr<virtio::testing::sim_net_device> dev;
-  virtio::testing::host_dma dma;
+  std::unique_ptr<device_model> dev;
+  device_dma dma;
   std::vector<std::byte> dma_mem;
   nic_type nic;
   std::vector<std::byte> tcp_mem;
@@ -201,10 +264,21 @@ void env::report_counters(Emit&& emit) const {
   web_app::report::stack(emit, *h->st);
   web_app::report::dhcp(emit, h->dhcp->stats());
   const auto& v = h->nic.stats();
+#ifdef VTR_WEB_APP_SIM_INTEL
+  const telemetry::counter vc[] = {{"rx_frames", v.rx_frames},
+                                   {"tx_frames", v.tx_frames},
+                                   {"tx_full", v.tx_full},
+                                   {"rx_errors", v.rx_errors},
+                                   {"rx_fragmented", v.rx_fragmented},
+                                   {"rx_bad_length", v.rx_bad_length},
+                                   {"interrupt_rearms", v.interrupt_rearms},
+                                   {"link_changes", v.link_changes}};
+#else
   const telemetry::counter vc[] = {
       {"rx_frames", v.rx_frames}, {"tx_frames", v.tx_frames},       {"tx_full", v.tx_full},
       {"bad_used", v.bad_used},   {"link_changes", v.link_changes}, {"needs_reset", v.needs_reset}};
-  emit("virtio", std::span<const telemetry::counter>(vc));
+#endif
+  emit(nic_group, std::span<const telemetry::counter>(vc));
   web_app::report::executor(emit, *h->ex);
   web_app::report::pool(emit, "pool.conn", h->conn_pool);
   web_app::report::pool(emit, "pool.resp", h->resp_pool);
@@ -218,8 +292,9 @@ void env::report_counters(Emit&& emit) const {
 
 // Whether a host backend with checksum validation would mark this frame DATA_VALID: an
 // unfragmented IPv4 TCP or UDP frame whose transport checksum is right. Corruption on the
-// simulated wire must not be vouched for (a real backend checks before it says so).
-bool l4_checksum_valid(std::span<const std::byte> f) {
+// simulated wire must not be vouched for (a real backend checks before it says so). The
+// Intel twins vouch for nothing (the driver reports no receive checksum).
+[[maybe_unused]] bool l4_checksum_valid(std::span<const std::byte> f) {
   if (f.size() < 14 + 20 || f[12] != std::byte{0x08} || f[13] != std::byte{0x00})
     return false;
   auto pk = ip::parse(f.subspan(14), true);
@@ -238,8 +313,10 @@ task<void> bridge_in(app_host& h, io::cancel_token stop) {
     auto c = co_await h.port.receive(h.bridge_pool.try_acquire(), stop);
     if (!c.status)
       co_return;
+#ifndef VTR_WEB_APP_SIM_INTEL
     h.dev->rx_flags =
         h.vouch_all || l4_checksum_valid(c.buffer.bytes()) ? virtio::net_hdr::data_valid : 0;
+#endif
     (void)h.dev->deliver(c.buffer.bytes());
   }
 }
@@ -870,7 +947,7 @@ struct sim_world {
   }
 
   void set_link(bool up) {
-    app->dev->link = up;
+    set_device_link(*app->dev, up);
     n->seg.config().loss = up ? cfg.link.loss : 1.0;
   }
   void flap(duration down) {
@@ -1051,11 +1128,14 @@ TEST_CASE("m1-sim: the link fault matrix, one virtual hour each, with a link fla
     w.run_for(minutes(25));
     // A response the device cuts (segmentation offload) through the same faults.
     const auto tso0 = w.app->st->stats().tso_frames;
-    const auto gso0 = w.app->dev->gso_pieces;
+    const auto gso0 = device_gso_pieces(*w.app->dev);
     std::string stats;
     duration spent{};
     const bool stats_whole = fetch_stats(w, stats, spent);
-    const bool segmented = w.app->st->stats().tso_frames > tso0 && w.app->dev->gso_pieces > gso0;
+    // Without segmentation offload (the Intel twins): none used, nothing cut.
+    const bool segmented = device_segments ? w.app->st->stats().tso_frames > tso0 &&
+                                                 device_gso_pieces(*w.app->dev) > gso0
+                                           : w.app->st->stats().tso_frames == tso0;
     w.flap(seconds(30));
     w.run_for(minutes(10) - spent); // the rows' timelines as before the fetch
     // Two more columns: every pool of the app empty for 10 s, then its timer heap full
@@ -1136,10 +1216,11 @@ TEST_CASE("m1-sim: /stats reports every library's counters") {
   CHECK(got.find("truncated") == got.npos); // it fits in one response buffer
   for (const char* key :
        {"\nhttp.requests ", "\nmdns.queries ", "\nnet.rx_frames ", "\ntcp.retransmissions ",
-        "\ntcp.connections ", "\ndhcp.acks 1\n", "\nvirtio.rx_frames ", "\nexec.live_tasks ",
+        "\ntcp.connections ", "\ndhcp.acks 1\n", "\nexec.live_tasks ",
         "\npool.conn.count 40 gauge\n", "\npool.reasm.available 4 gauge\n",
         "\nhttp.active 1 gauge\n", "\nexec.stalls "}) // gauges marked; this request is active
     CHECK(got.find(key) != got.npos);
+  CHECK(got.find("\n" + std::string(nic_group) + ".rx_frames ") != got.npos);
   // High-water marks are peaks (telemetry format 2), so per-core sums do not add them.
   for (const char* key : {"\npool.conn.high_water ", "\nexec.longest_resume_us "}) {
     const auto at = got.find(key);
@@ -1153,8 +1234,10 @@ TEST_CASE("m1-sim: /stats reports every library's counters") {
   std::printf("  /stats body: %zu bytes\n", got.size() - got.find("\r\n\r\n") - 4);
   // Longer than a segment: the stack handed it to the device in a large frame, which the
   // model cut (review P9R-5: the twin used no segmentation offload).
-  CHECK(w.app->st->stats().tso_frames > 0u);
-  CHECK(w.app->dev->gso_pieces > w.app->dev->gso_frames);
+  if constexpr (device_segments) {
+    CHECK(w.app->st->stats().tso_frames > 0u);
+    CHECK(device_gso_pieces(*w.app->dev) > device_gso_frames(*w.app->dev));
+  }
   CHECK(got.find("\npool.tso.count 8 gauge\n") != got.npos);
 }
 
@@ -1326,7 +1409,7 @@ void exhaust(resource r) {
     w.starve_frames();
     break;
   case resource::tx_ring:
-    a.dev->hold_tx = true;
+    hold_device_tx(*a.dev);
     break;
   case resource::timer_heap:
     w.fill_timer_heap();
@@ -1350,7 +1433,7 @@ void exhaust(resource r) {
   const std::size_t app_fallbacks = a.a->frame_storage.fallbacks() - w.harness_fallbacks;
   w.release();
   if (r == resource::tx_ring)
-    a.dev->release_tx();
+    release_device_tx(*a.dev);
   // The classes are sized for every connection at its deepest: only taking their blocks
   // sends the app's frames to the fallback, where they are counted.
   if (r == resource::frame_pools)

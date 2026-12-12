@@ -205,9 +205,13 @@ Each implements `io::packet_device`, which the native stack runs on.
 - [ ] MDIO bus and generic Clause 22 and 45 PHYs, against the PHY QEMU's GEM model
       answers. Link negotiation and status are reported to the stack. A PHY does not
       know whose MDIO bus it is on.
-- [ ] Intel `e1000e` (82574L) and `igb` (82576) on `q35`: the first physical NIC
+- [x] Intel `e1000e` (82574L) and `igb` (82576) on `q35`: the first physical NIC
       drivers, closing the "first physical NICs" decision. They are verified on a real
-      Intel NIC in phase 15.
+      Intel NIC in phase 15. Done on QEMU (decision 0060, proposed): `hal/e1000`, one
+      driver with a chip each, MSI-X; `e1000_test` (42 cases on both chips, the packet
+      contract), `e1000_writeback_fuzz`, 19 mutations killed. partial: the reset settle
+      delays and the 82576's EEPROM auto-read are not waited for (QEMU models neither;
+      phase 15).
 
 ## GIC-400 and the Cortex-A53 cluster on `xlnx-zcu102`
 
@@ -249,7 +253,11 @@ RP1's peripheral specification is public, so its blocks get models.
       are separate.
 - [ ] An AArch64 GEM composition on `xlnx-zcu102`: the M1 web application on GIC-400 and
       GEM, as the Pi 5's network path short of RP1.
-- [ ] The x86-64 UEFI web application on `e1000e` and `igb`.
+- [x] The x86-64 UEFI web application on `e1000e` and `igb`. Done: `m1_uefi_e1000e`,
+      `m1_uefi_igb` and their `_shipped` forms (DHCP, mDNS, HTTP, ping, a link flap);
+      footprint gates `m1_footprint_uefi_e1000e`/`_igb` (only its own chip, no virtio);
+      simulated twins `m1_sim_e1000e`/`_igb` (partial: the fault matrix and /stats
+      only; exhaustion, idle and week scenarios stay with the virtio twin).
 - [ ] Each board composition passes:
       - a footprint gate showing the other boards' drivers are absent;
       - its simulated twin;
