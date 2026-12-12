@@ -85,3 +85,9 @@ Final mutation, quiet benchmark and independent follow-up results are recorded i
 the owning plan. No result here recovers production ZO values or identifies the
 owner's preferred analog character. No noise injection, clipping, denormal flush
 or implicit floating-point-mode change was added.
+
+The first quiet benchmark attempt waited 600 seconds and refused with exit 75:
+load 12.45 (limit 1.00), with other builds active. It executed no benchmark.
+Host: cory-ThinkPad-W541, Intel i7-4810MQ at 2.80 GHz, x86-64. The mandatory first
+ns/op baseline remains open; all code, correctness, gate and review work above
+is committed. The owning goal remains active for this measurement requirement.

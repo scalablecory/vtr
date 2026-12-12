@@ -69,3 +69,6 @@ machine baseline remains pending: `tools/perf/lock.py` waits for load below 1 an
 no active builders. Smoke runs establish execution only; no throughput or
 real-time claim is made from shared-machine timings. Exact final lint and
 benchmark disposition are recorded in the owning ad-hoc plan.
+The first 600-second attempt refused at load 12.45 with other builds active
+(exit 75); no benchmark ran. Host: cory-ThinkPad-W541, Intel i7-4810MQ at 2.80 GHz,
+x86-64. This first timing baseline remains an open verification item.

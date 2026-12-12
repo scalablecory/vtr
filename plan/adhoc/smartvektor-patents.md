@@ -482,7 +482,8 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       Fixture regeneration, empty-call negative control, four freestanding link
       builds and four QEMU runtime probes pass. Component gate, standalone,
       release/dependency/footprint checks and explicit final format/tidy pass.
-      Only quiet measurement remains pending; goal stays active. Evidence:
+      Only quiet measurement remains pending; a 600-second lock wait refused at
+      load 12.45 with other builds active (exit 75). Goal stays active. Evidence:
       `research/projects/smartvektor/code-refactor.md`. This does not complete
       the broader calibrated EQ or generic graph-runner plan.
 - [x] Complete the documented software-only time-domain/reference and native
@@ -783,3 +784,11 @@ current research/design scope; they are not claimed complete by documentation.
   Explicit final lint covers ten files (none reformatted) and six tidy units.
   Quiet benchmark collection is still waiting under the shared performance lock;
   required first performance numbers remain unclaimed, so the goal stays active.
+- 2026-12-11: The bounded 600-second benchmark wait ended with exit 75:
+  `machine not quiet: load 12.45 (max 1.00)` and active external CMake/Ninja/
+  compiler/tidy processes. No benchmark executed and no ns/op baseline claimed.
+  Machine: cory-ThinkPad-W541, Intel i7-4810MQ at 2.80 GHz, x86-64. Reproduce:
+  `python3 tools/perf/lock.py run --wait 600 -- build/linux-clang/vtr/signal-filter/signal_filter_bench --cpu 0`.
+  All code and verification results are committed; the required quiet-machine
+  measurement is the only remaining code-goal item. No user action or new
+  hardware is required; the external build load must subside.
