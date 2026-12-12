@@ -21,12 +21,69 @@ def write_tables(outdir: str):
     with open(f"{outdir}/fp-lib-table", "w") as f:
         f.write('(fp_lib_table\n\t(version 7)\n\t(lib (name "gpsdo-hat")(type "KiCad")'
                 '(uri "${KIPRJMOD}/gpsdo-hat.pretty")(options "")(descr "Project footprints"))\n)\n')
+    write_project(outdir)
+
+
+def _netclass(name, track, clearance, via_d=0.6, via_drill=0.3, priority=0):
+    return {"name": name, "track_width": track, "clearance": clearance,
+            "via_diameter": via_d, "via_drill": via_drill,
+            "diff_pair_gap": 0.2, "diff_pair_via_gap": 0.25, "diff_pair_width": 0.2,
+            "microvia_diameter": 0.3, "microvia_drill": 0.1, "bus_width": 12, "wire_width": 6,
+            "line_style": 0, "pcb_color": "rgba(0, 0, 0, 0.000)",
+            "schematic_color": "rgba(0, 0, 0, 0.000)", "priority": priority}
+
+
+# JLCPCB 4-layer capabilities (design/hardware/gpsdo-hat-research/b5-fab.md): 0.09 mm
+# trace/space minimum (0.1 used), 0.3 mm drill / 0.6 mm via without surcharge, 0.15 mm
+# annular ring, 0.2 mm copper to edge.
+RULES = {
+    "allow_blind_buried_vias": False, "allow_microvias": False, "max_error": 0.005,
+    "min_clearance": 0.1, "min_connection": 0.1, "min_copper_edge_clearance": 0.3,
+    "min_groove_width": 0.0, "min_hole_clearance": 0.2, "min_hole_to_hole": 0.5,
+    "min_microvia_diameter": 0.2, "min_microvia_drill": 0.1, "min_resolved_spokes": 2,
+    "min_silk_clearance": 0.0, "min_text_height": 0.8, "min_text_thickness": 0.12,
+    "min_through_hole_diameter": 0.3, "min_track_width": 0.1, "min_via_annular_width": 0.15,
+    "min_via_diameter": 0.6, "solder_mask_to_copper_clearance": 0.0,
+    "use_height_for_length_calcs": True,
+}
+
+NETCLASSES = [
+    _netclass("Default", 0.15, 0.13, priority=2147483647),
+    # Supplies: wider for current and lower impedance.
+    _netclass("Power", 0.4, 0.15, 0.8, 0.4, priority=1),
+    # 50 ohm grounded coplanar waveguide on L1 over L2 (JLC04161H-7628: 0.34 mm, 0.20 mm gap).
+    _netclass("RF50", 0.34, 0.2, priority=0),
+]
+
+NETCLASS_PATTERNS = [
+    {"netclass": "Power", "pattern": "+*"},
+    {"netclass": "Power", "pattern": "VBUS"},
+    {"netclass": "RF50", "pattern": "*RF*"},
+    {"netclass": "RF50", "pattern": "*_SMA"},
+]
+
+
+def write_project(outdir: str):
     pro = f"{outdir}/{PROJECT}.kicad_pro"
-    if not os.path.exists(pro):
-        with open(pro, "w") as f:
-            json.dump({"meta": {"filename": f"{PROJECT}.kicad_pro", "version": 3},
-                       "schematic": {"legacy_lib_dir": "", "legacy_lib_list": []},
-                       "sheets": [], "text_variables": {}}, f, indent=2)
+    data = {}
+    if os.path.exists(pro):
+        with open(pro) as f:
+            data = json.load(f)
+    data.setdefault("meta", {"filename": f"{PROJECT}.kicad_pro", "version": 3})
+    data.setdefault("schematic", {"legacy_lib_dir": "", "legacy_lib_list": []})
+    data.setdefault("sheets", [])
+    data.setdefault("text_variables", {})
+    board = data.setdefault("board", {})
+    dsg = board.setdefault("design_settings", {})
+    dsg["rules"] = RULES
+    dsg.setdefault("defaults", {"board_outline_line_width": 0.1, "copper_line_width": 0.2})
+    dsg["track_widths"] = [0.0, 0.15, 0.2, 0.25, 0.34, 0.4, 0.6]
+    dsg["via_dimensions"] = [{"diameter": 0.0, "drill": 0.0}, {"diameter": 0.6, "drill": 0.3},
+                             {"diameter": 0.8, "drill": 0.4}]
+    data["net_settings"] = {"classes": NETCLASSES, "meta": {"version": 4},
+                            "netclass_assignments": None, "netclass_patterns": NETCLASS_PATTERNS}
+    with open(pro, "w") as f:
+        json.dump(data, f, indent=2, sort_keys=True)
 
 
 def copy_footprint(outdir: str, lib: str, name: str, new_name: str | None = None) -> str:

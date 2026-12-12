@@ -178,7 +178,7 @@ class Design:
         for s in self.sheets:
             self._write_sheet(outdir, s, global_nets)
         self._write_root(outdir)
-        self._write_netlist_json(outdir)
+        self._write_netlist_json(outdir, global_nets)
 
     def _lib_symbols(self, names):
         out = S("lib_symbols")
@@ -306,16 +306,23 @@ class Design:
         with open(f"{outdir}/{PROJECT}.kicad_sch", "w", encoding="utf-8") as f:
             f.write(dumps(body) + "\n")
 
-    def _write_netlist_json(self, outdir):
+    def _write_netlist_json(self, outdir, global_nets):
+        """The board's input. Pad nets carry the name KiCad gives the schematic net (a
+        local label on sheet S is `/S/NAME`), so DRC's schematic parity matches."""
         parts = []
         for s in self.sheets:
+            def kicad_name(net, s=s):
+                if net is NC:
+                    return None
+                return net if net in global_nets else f"/{s.name}/{net}"
+
             for p in s.parts:
                 parts.append({
                     "ref": p.ref, "value": p.value, "footprint": p.footprint, "dnp": p.dnp,
                     "path": f"/{self.sheet_uuid(s)}/{self.symbol_uuid(p, 1)}",
                     "sheet": s.name, "sheetfile": f"{s.name}.kicad_sch",
                     "fields": p.fields,
-                    "pads": {n: (None if net is NC else net) for n, net in p.conns.items()},
+                    "pads": {n: kicad_name(net) for n, net in p.conns.items()},
                 })
         with open(f"{outdir}/build/netlist.json", "w", encoding="utf-8") as f:
             json.dump({"parts": parts}, f, indent=1, sort_keys=True)

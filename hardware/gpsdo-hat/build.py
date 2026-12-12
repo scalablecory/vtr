@@ -19,6 +19,7 @@ import argparse
 import importlib
 import os
 import re
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -91,9 +92,38 @@ def cmd_sch(args) -> int:
     return 1 if bad else 0
 
 
+FREEROUTING = os.environ.get("FREEROUTING",
+                             os.path.expanduser("~/.local/opt/freerouting-2.6.0/freerouting-cli"))
+
+
 def cmd_pcb(args) -> int:
+    """Place (in KiCad's Python), route (Freerouting on the host), import and fill."""
+    spec = importlib.import_module("design.placement")
+    for lib, name, _x, _y in spec.BOARD_ONLY:
+        project.copy_footprint(HERE, lib, name)
+    project.write_project(HERE)
     r = project.kicad("python3", f"{HERE}/gen/board.py", HERE, check=False)
-    print(r.stdout[-3000:], r.stderr[-3000:])
+    print(r.stdout[-3000:].strip(), r.stderr[-2000:].strip())
+    if r.returncode or args.no_route:
+        return r.returncode
+    dsn, ses = f"{HERE}/build/gpsdo-hat.dsn", f"{HERE}/build/gpsdo-hat.ses"
+    log = f"{HERE}/build/freerouting.log"
+    with open(log, "w") as f:
+        # Freerouting sends usage analytics by default: off, here and in its settings.
+        env = dict(os.environ,
+                   FREEROUTING__USAGE_AND_DIAGNOSTIC_DATA__DISABLE_ANALYTICS="true",
+                   FREEROUTING__PROFILE__ALLOW_TELEMETRY="false",
+                   FREEROUTING__GUI__ENABLED="false")
+        rr = subprocess.run([FREEROUTING, "-de", dsn, "-do", ses,
+                             f"--router.autorouter.max_passes={args.passes}",
+                             "--usage_and_diagnostic_data.disable_analytics=true",
+                             "--profile.allow_telemetry=false", "--gui.enabled=false"],
+                            stdout=f, stderr=subprocess.STDOUT, env=env)
+    print(f"freerouting: exit {rr.returncode} (log {log})")
+    if rr.returncode or not os.path.exists(ses):
+        return 1
+    r = project.kicad("python3", f"{HERE}/gen/board.py", "--import", HERE, check=False)
+    print(r.stdout[-1500:].strip(), r.stderr[-1500:].strip())
     return r.returncode
 
 
@@ -102,10 +132,39 @@ def cmd_drc(args) -> int:
     project.kicad("kicad-cli", "pcb", "drc", "--schematic-parity", "--severity-error",
                   "--severity-warning", "-o", rpt, f"{HERE}/{project.PROJECT}.kicad_pcb", check=False)
     text = open(rpt, encoding="utf-8").read()
+    kinds: dict[str, int] = {}
     for line in text.splitlines():
-        if line.startswith(" **"):
-            print("drc:", line.strip())
-    return 0 if re.search(r"Found 0 DRC violations", text) else 1
+        if line.startswith("** Found"):
+            print("drc:", line.strip("* "))
+        m = re.match(r"\[(\w+)\]: (.*)", line)
+        if m:
+            kinds[m.group(0)] = kinds.get(m.group(0), 0) + 1
+    for k, n in sorted(kinds.items(), key=lambda kv: -kv[1])[:25]:
+        print(f"drc:   {n:4} x {k}")
+    ok = all(re.search(rf"Found 0 {w}", text) for w in ("DRC violations", "unconnected pads",
+                                                         "Footprint errors"))
+    parity = re.search(r"Found (\d+) Footprint errors", text)
+    print(f"drc: report {rpt}")
+    return 0 if ok and parity else 1
+
+
+def cmd_render(args) -> int:
+    """Pictures for review: the schematic as PDF, the board's top and an isometric view
+    as PNG, and per-layer SVGs."""
+    out = f"{HERE}/build/render"
+    os.makedirs(out, exist_ok=True)
+    pcb = f"{HERE}/{project.PROJECT}.kicad_pcb"
+    project.kicad("kicad-cli", "sch", "export", "pdf", "-o", f"{out}/schematic.pdf",
+                  f"{HERE}/{project.PROJECT}.kicad_sch", check=False)
+    for name, extra in (("top", []), ("iso", ["--rotate", "-45,0,45", "--perspective"])):
+        project.kicad("kicad-cli", "pcb", "render", "-o", f"{out}/{name}.png", "-w", "1600",
+                      "-h", "1200", "--quality", "high", *extra, pcb, check=False)
+    for layer in ("F.Cu", "In1.Cu", "In2.Cu", "B.Cu"):
+        project.kicad("kicad-cli", "pcb", "export", "svg", "--mode-single", "--layers",
+                      f"{layer},Edge.Cuts,F.Courtyard", "-o",
+                      f"{out}/{layer.replace('.', '_')}.svg", pcb, check=False)
+    print("render:", sorted(os.listdir(out)))
+    return 0
 
 
 def cmd_fab(args) -> int:
@@ -125,15 +184,18 @@ def cmd_fab(args) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["sch", "pcb", "drc", "fab", "all"])
+    ap.add_argument("what", choices=["sch", "pcb", "drc", "render", "fab", "all"])
     ap.add_argument("--sheets", help="comma-separated sheets (sch only)")
+    ap.add_argument("--no-route", action="store_true", help="pcb: place only")
+    ap.add_argument("--passes", type=int, default=60, help="pcb: Freerouting passes")
     args = ap.parse_args()
     if args.what == "all":
         for f in (cmd_sch, cmd_pcb, cmd_drc, cmd_fab):
             if f(args):
                 return 1
         return 0
-    return {"sch": cmd_sch, "pcb": cmd_pcb, "drc": cmd_drc, "fab": cmd_fab}[args.what](args)
+    return {"sch": cmd_sch, "pcb": cmd_pcb, "drc": cmd_drc, "render": cmd_render,
+            "fab": cmd_fab}[args.what](args)
 
 
 if __name__ == "__main__":
