@@ -21,8 +21,14 @@ Storage is developed against QEMU's emulated devices.
         controllers (`nvme_test`), `nvme_fuzz`; on QEMU through `storage_demo_uefi` on
         x86-64 and AArch64. Decision 0051's amendment. partial: adversarial review not
         run; no interrupts, one queue pair, no Abort (README "Not supported").
-  - [ ] `exfat`: not started.
-  - [ ] The adversarial review of block, virtio-blk, partition and fat (and now nvme).
+  - [x] `exfat`: read and write, the allocation bitmap, the up-case table, boot, set and
+        name-hash checksums, NoFatChain files and chains, valid data length, rename,
+        mkfs, a checker; interop with mkfs.exfat and fsck.exfat; `exfat_fuzz`.
+        Gated; 17 of 17 mutations killed. partial: adversarial review not run; not yet
+        linked into a bootable image or run on QEMU (storage-demo uses fat; a freestanding
+        instantiation compiles and needs only memcpy, memset, memcmp, memmove, strlen);
+        benchmark not yet measured (the machine was loaded).
+  - [ ] The adversarial review of block, virtio-blk, nvme, partition, fat and exfat.
   - [x] Footprint: the M1 gates forbid NVMe and exFAT code (`m1_footprint_uefi`,
         `m1_footprint_linux`, `m1_footprint_tap`; the Linux ones also FAT and
         `block_file`).
@@ -32,7 +38,11 @@ Storage is developed against QEMU's emulated devices.
         shuffled completions; the contract and the fat crash sweeps use it.
   - [x] FAT crash consistency documented (`libraries/storage/fat/README.md`) and tested:
         a power cut at every write of a workload, the outcomes those the README allows.
-  - [ ] The same for exfat, once it exists; the adversarial review.
+  - [x] exFAT crash consistency documented (`libraries/storage/exfat/README.md`) and
+        tested: a power cut at every write of a workload and of a rename, the outcomes
+        those the README allows; a growing directory's entry set copied, not updated in
+        place (the sweep found the in-place update lost a directory on a torn sector).
+  - [ ] The adversarial review of the storage crash guarantees (fat and exfat).
 - [ ] Production operability: crash dumps, watchdogs, graceful drain, image update and
       rollback, configuration and secret provisioning.
 - [ ] Slow-sender and connection-exhaustion defence (scheduled by the owner, 2026-12-07;
