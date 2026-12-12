@@ -76,6 +76,8 @@ struct events {
   unsigned breaks = 0;             // BREAK conditions received
   unsigned errors = 0;             // characters with a framing or parity error (dropped)
   unsigned overruns = 0;           // receive FIFO overruns (characters lost in the UART)
+  bool rx_left = false;            // characters left in the receive FIFO with room for them (the
+                                   // bound reached): no interrupt may come for them, poll again
 };
 
 template <regs::bus B>
@@ -132,12 +134,15 @@ public:
                               .template set<rxe>(1)
                               .template set<lbe>(loopback ? 1 : 0));
     mask_ = int_receive;
+    rx_full_ = false;
+    open_ = true;
     r_.template write<imsc>(mask_);
     return true;
   }
   // Interrupts masked, loopback off; receiver and transmitter stay on, as the console
   // needs.
   void close() noexcept {
+    open_ = false;
     mask_ = 0;
     r_.template write<imsc>(0);
     r_.template write<icr>(int_all);
@@ -149,15 +154,20 @@ public:
   // are masked until room_again), a received BREAK to `in.mark_break()` (in its place in
   // the byte order), bytes to send from `out.get(std::uint8_t&)` (false when it has none:
   // the transmit interrupt is then masked until the next send, unless `out.waiting()` says
-  // the caller waits for the transmitter to drain). Clears the interrupts it handled. A
-  // character with a framing or parity error is dropped and counted.
+  // the caller waits for the transmitter to drain). Clears the interrupts it handles
+  // before draining: a character arriving after the drain's last look raises them again
+  // (QEMU raises RX only on a character into an empty FIFO; cleared after the drain, it
+  // would be lost with the character waiting). A character with a framing or parity
+  // error is dropped and counted.
   template <class In, class Out>
   events service(In& in, Out& out) noexcept {
     events e;
     const std::uint32_t status = r_.template read<ris>().raw();
     if (status & int_oe)
       ++e.overruns;
-    for (unsigned i = 0; i < max_service_bytes && !r_.template get<rxfe>(); ++i) {
+    r_.template write<icr>(int_receive & status);
+    unsigned i = 0;
+    for (; i < max_service_bytes && !r_.template get<rxfe>(); ++i) {
       if (!in.room()) {
         rx_full_ = true;
         break;
@@ -177,7 +187,7 @@ public:
       in.put(static_cast<std::uint8_t>(v));
       ++e.received;
     }
-    r_.template write<icr>(int_receive & status);
+    e.rx_left = i == max_service_bytes && !rx_full_ && !r_.template get<rxfe>();
     e.sent = send(out);
     return e;
   }
@@ -185,7 +195,9 @@ public:
   // unmasked only while more waits. Starting a transmission goes through here, not
   // through the interrupt: the PL011 raises its transmit interrupt on the FIFO passing
   // through its level, so an interrupt unmasked over an empty FIFO that was never written
-  // never fires (DDI 0183 3.4.3). Returns the bytes written.
+  // never fires (DDI 0183 3.4.3). Returns the bytes written. The mask is kept only
+  // while the port is open: a mask of 0 (a full receive ring with nothing to send) is a
+  // state of the open port, not its closing.
   template <class Out>
   unsigned send(Out& out) noexcept {
     unsigned sent = 0;
@@ -200,18 +212,20 @@ public:
       ++sent;
     }
     const std::uint32_t want = (rx_full_ ? 0 : int_receive) | (more ? int_tx : 0);
-    if (mask_ && want != mask_) {
+    if (open_ && want != mask_) {
       mask_ = want;
       r_.template write<imsc>(mask_);
     }
     return sent;
   }
-  // The caller has room for received bytes again (after put refused one).
+  // The caller has room for received bytes again (after put refused one). The characters
+  // waiting in the FIFO may raise no interrupt when unmasked (QEMU's RX is an edge, cleared
+  // by the service that found no room): the caller services the UART after this.
   void room_again() noexcept {
     if (!rx_full_)
       return;
     rx_full_ = false;
-    if (mask_ || opened()) {
+    if (open_) {
       mask_ |= int_receive;
       r_.template write<imsc>(mask_);
     }
@@ -226,13 +240,10 @@ public:
   }
 
 private:
-  [[nodiscard]] bool opened() noexcept {
-    return r_.template get<uarten>() && r_.template get<rxe>();
-  }
   regs::block<B> r_;
   std::uint64_t dropped_ = 0;
   std::uint32_t mask_ = 0;
-  bool rx_full_ = false;
+  bool open_ = false, rx_full_ = false;
 };
 
 } // namespace vtr::arm::pl011

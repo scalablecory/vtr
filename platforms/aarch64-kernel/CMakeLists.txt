@@ -68,6 +68,14 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       ARGS ${args} EXPECT "coherence: 4 of 4 cores started"
       "atomic 80000 and locked 80000 of 80000, 300 rounds, 0 mismatches" "coherence ok")
   endforeach()
+  # The PSCI machines with EL2 (virtualization=on): PSCI starts each core at EL2, which
+  # the secondary entry brings to EL1 as the boot core's does (P13B-2).
+  vtr_qemu_test(NAME kernel_smp_virt_el2_qemu IMAGE kernel_smp_demo TIMEOUT 120
+    ARGS --machine virt-el2 --smp 4 EXPECT "entered at EL2, running at EL1"
+    "smp: 4 of 4 cores started" "core 3: id [0-9]+, 20 of 20 handoffs" "smp demo ok")
+  vtr_qemu_test(NAME kernel_smp_zcu102_el2_qemu IMAGE kernel_smp_demo TIMEOUT 120
+    ARGS --machine xlnx-zcu102-el2 --dtb ${VTR_DTB_zcu102} EXPECT "entered at EL2, running at EL1"
+    "smp: 4 of 4 cores started" "core 3: id [0-9]+, 20 of 20 handoffs" "smp demo ok")
 
   # The BCM2835 drivers on raspi3b: interrupts through both controllers, the system timer,
   # the firmware's property channel, the RNG as the entropy source, the PM block.
@@ -85,11 +93,22 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   vtr_kernel_image(NAME kernel_uart_input_demo SOURCES demo/uart_demo.cpp
     DEPS aarch64-kernel arm cadence pools)
   target_compile_definitions(kernel_uart_input_demo PRIVATE VTR_UART_INPUT)
+  # More than the FIFO holds, after a burst filled the receive ring (P13B-1): the host
+  # types 600 bytes nobody reads until the ring is full, the guest writes 2000.
+  vtr_kernel_image(NAME kernel_uart_bulk_demo SOURCES demo/uart_demo.cpp
+    DEPS aarch64-kernel arm cadence pools)
+  target_compile_definitions(kernel_uart_bulk_demo PRIVATE VTR_UART_BULK)
+  string(REPEAT "p" 600 uart_burst)
   foreach(m IN ITEMS raspi3b raspi4b virt zcu102)
     if(NOT m STREQUAL "zcu102")
       vtr_qemu_test(NAME kernel_uart_${m}_qemu IMAGE kernel_uart_demo TIMEOUT 120
         ARGS ${${m}} EXPECT "uart: 64 of 64 round trips, 0 bad, end of file after the BREAK"
         "1 breaks, 0 errors, 0 overruns" "uart demo ok")
+      vtr_qemu_test(NAME kernel_uart_bulk_${m}_qemu IMAGE kernel_uart_bulk_demo TIMEOUT 120
+        ARGS ${${m}} --input "${uart_burst}\\n" --input-after "uart: ready for a burst"
+        EXPECT "bulk 39 abcdefghijklmnopqrstuvwxyzabcdefghijklmno"
+        "uart: bulk of 2000 bytes written after a full receive ring, all sent, 601 of 601 bytes read, 0 bad"
+        "uart demo ok")
     endif()
     vtr_qemu_test(NAME kernel_uart_input_${m}_qemu IMAGE kernel_uart_input_demo TIMEOUT 120
       ARGS ${${m}} --input "typed on the host\\n" --input-after "uart: ready for a line"
@@ -135,5 +154,12 @@ elseif(NOT VTR_FREESTANDING)
   # On any host: the board description read from the QEMU machines' trees. board.hpp
   # needs only devicetree; the platform itself is not a host component.
   vtr_test(NAME aarch64_kernel_board_test SOURCES tests/board_test.cpp DEPS devicetree)
-  target_include_directories(aarch64_kernel_board_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/include)
+  target_include_directories(aarch64_kernel_board_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/include
+    ${VTR_ROOT}/libraries/platform/devicetree/tests) # fdt_builder.hpp
+  # The tree compiler the boards' trees go through (tools/image-builder/dts2dtb.py).
+  if(VTR_BUILD_TESTS)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME dts2dtb_test COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/image-builder/dts2dtb_test.py)
+  endif()
 endif()

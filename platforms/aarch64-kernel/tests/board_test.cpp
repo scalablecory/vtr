@@ -1,10 +1,13 @@
 // The kernel-image platform's board description, read on the host from the QEMU
 // machines' trees (the devicetree fuzz seeds: the raspi3b, raspi4b and zcu102 trees
 // compiled from platforms/aarch64-kernel/dts, and QEMU's own virt tree).
+#include "fdt_builder.hpp"
 #include <cstring>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 #include <vtr/platform/board.hpp>
 #include <vtr/testing/testing.hpp>
@@ -113,4 +116,123 @@ TEST_CASE("aarch64-kernel board: a tree without an interrupt controller is a pro
   CHECK(d.problem != nullptr);
   CHECK(d.console == board::console_kind::none);
   CHECK_EQ(d.memory_count, 0u);
+}
+
+namespace {
+// A board with 1 GiB at 0, a /memreserve/ entry, /reserved-memory with a placed region
+// and a size-only one, four spin-table cores (one listed twice, one naming the image,
+// one naming the reservation), a GIC so the tree is not a problem.
+std::vector<std::byte> reserving_tree() {
+  dt::testing::builder t;
+  t.reserve(0x3b400000, 0x00c00000); // the firmware's carve-out (a framebuffer, say)
+  t.begin("").prop_cells("#address-cells", {1}).prop_cells("#size-cells", {1});
+  t.begin("memory@0")
+      .prop_strings("device_type", "memory")
+      .prop_cells("reg", {0, 0x40000000})
+      .end();
+  t.begin("reserved-memory")
+      .prop_cells("#address-cells", {1})
+      .prop_cells("#size-cells", {1})
+      .prop("ranges", nullptr, 0);
+  t.begin("tee@8000000")
+      .prop_cells("reg", {0x08000000, 0x01000000})
+      .prop("no-map", nullptr, 0)
+      .end();
+  t.begin("cma").prop_cells("size", {0x04000000}).end(); // placed by the OS: nothing there yet
+  t.end();
+  t.begin("cpus").prop_cells("#address-cells", {1}).prop_cells("#size-cells", {0});
+  const auto cpu = [&](const char* name, std::uint32_t reg, std::uint32_t release) {
+    t.begin(name)
+        .prop_strings("device_type", "cpu")
+        .prop_cells("reg", {reg})
+        .prop_strings("enable-method", "spin-table")
+        .prop_cells("cpu-release-addr", {0, release})
+        .end();
+  };
+  cpu("cpu@0", 0, 0xd8);
+  cpu("cpu@1", 1, 0xe0);
+  cpu("cpu@1", 1, 0xe8);       // the same core again
+  cpu("cpu@2", 2, 0x80040);    // inside the image (0x80000...)
+  cpu("cpu@3", 3, 0x08000010); // inside the reserved TEE region: the firmware's
+  cpu("cpu@4", 4, 0x200000);   // in memory the provider hands out
+  cpu("cpu@5", 5, 0xe0);       // a release address already taken
+  t.end();
+  t.begin("intc")
+      .prop_strings("compatible", "arm,gic-400")
+      .prop_cells("reg", {0x40041000, 0x1000, 0x40042000, 0x2000})
+      .end();
+  t.end();
+  return t.finish();
+}
+} // namespace
+
+// P13B-3: the firmware's reservations are cut out of free memory with the image and the
+// tree; decision 0050's statement.
+TEST_CASE("aarch64-kernel board: reservations are kept out of free memory") {
+  const auto bytes = reserving_tree();
+  const auto t = dt::blob::parse(bytes);
+  REQUIRE(t.has_value());
+  const auto d = board::describe(*t);
+  CHECK(d.problem == nullptr);
+  REQUIRE(d.reserved_count == 2u); // the size-only region has no place
+  CHECK_EQ(d.reserved[0].base, 0x3b400000u);
+  CHECK_EQ(d.reserved[1].base, 0x08000000u);
+  CHECK_EQ(d.reserved[1].size, 0x01000000u);
+  const board::range image{0x80000, 0x100000}, tree{0x2000000, 0x1800};
+  std::vector<board::range> free;
+  board::each_free(d, image, tree, board::low_reserve, std::uint64_t{1} << 39,
+                   [&](std::uint64_t b, std::uint64_t s) { free.push_back({b, s}); });
+  const std::vector<std::pair<std::uint64_t, std::uint64_t>> want = {
+      {0x10000, 0x70000},                  // low reserve to the image
+      {0x180000, 0x2000000 - 0x180000},    // the image to the tree
+      {0x2002000, 0x08000000 - 0x2002000}, // the tree (rounded to pages) to the TEE
+      {0x09000000, 0x3b400000 - 0x09000000},
+      {0x3c000000, 0x04000000}};
+  REQUIRE(free.size() == want.size());
+  for (std::size_t i = 0; i < want.size(); ++i) {
+    CHECK_EQ(free[i].base, want[i].first);
+    CHECK_EQ(free[i].size, want[i].second);
+  }
+  // Too many reservations stop the boot rather than drop one.
+  dt::testing::builder many;
+  for (unsigned i = 0; i <= board::max_reserved; ++i)
+    many.reserve(0x100000 * (i + 1), 0x1000);
+  many.begin("").end();
+  const auto mb = many.finish();
+  const char* problem = board::describe(*dt::blob::parse(mb)).problem;
+  REQUIRE(problem != nullptr);
+  CHECK(std::string_view(problem).find("reservations") != std::string_view::npos);
+}
+
+// P13B-11: spin-table release addresses outside memory the platform owns, each core
+// once.
+TEST_CASE("aarch64-kernel board: spin-table cores: release addresses checked, duplicates skipped") {
+  const auto bytes = reserving_tree();
+  const auto t = dt::blob::parse(bytes);
+  REQUIRE(t.has_value());
+  const auto d = board::describe(*t);
+  const board::range image{0x80000, 0x100000}, tree{0x2000000, 0x1800};
+  board::startable out[8];
+  const unsigned n = board::startable_cores(*t, d, 0, image, tree, out);
+  REQUIRE(n == 3u);
+  CHECK_EQ(out[0].mpidr, 0u); // the boot core, not released
+  CHECK_EQ(out[0].release, 0u);
+  CHECK_EQ(out[1].mpidr, 1u);
+  CHECK_EQ(out[1].release, 0xe0u);
+  CHECK_EQ(out[2].mpidr, 3u); // inside a reservation: the firmware's memory
+  CHECK_EQ(out[2].release, 0x08000010u);
+  CHECK(!board::release_allowed(d, 0xd9, image, tree, board::low_reserve)); // misaligned
+  CHECK(!board::release_allowed(d, 0, image, tree, board::low_reserve));
+  CHECK(!board::release_allowed(d, 0x2000008, image, tree, board::low_reserve)); // the tree
+  // An image the firmware loaded inside a reservation (its own load range reserved).
+  CHECK(!board::release_allowed(d, 0x08000010, board::range{0x08000000, 0x100}, tree,
+                                board::low_reserve));
+  CHECK(!board::release_allowed(d, 0x08000010, image, board::range{0x08000000, 0x100},
+                                board::low_reserve)); // the tree, likewise
+  CHECK(board::release_allowed(d, 0x80000000, image, tree, board::low_reserve)); // not RAM
+  // The QEMU raspi3b tree's addresses (0xd8 to 0xf0) stay startable.
+  const auto pi = seed("qemu_raspi3b");
+  const auto pt = dt::blob::parse(pi);
+  REQUIRE(pt.has_value());
+  CHECK_EQ(board::startable_cores(*pt, board::describe(*pt), 0, image, tree, out), 4u);
 }

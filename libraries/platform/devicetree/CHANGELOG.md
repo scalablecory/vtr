@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- 13b review fixes: `blob::reservation(i)` reads the memory reservation block, which
+  `parse` now checks (P13B-3); `dma_address` composes every bus level's `dma-ranges`
+  (P13B-13).
 - Address translation and references (phase 13b): `blob::cpu_reg` translates a node's
   `reg` through every ancestor's `ranges` (absent ranges: not translatable; empty:
   identity), `dma_address` through `dma-ranges`; `parent`, `lineage`,

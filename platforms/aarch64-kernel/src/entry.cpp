@@ -144,43 +144,20 @@ constinit std::optional<devicetree::blob> parsed_tree; // set once, before anyth
 std::uint64_t page_up(std::uint64_t a) noexcept { return (a + 4095) & ~std::uint64_t{4095}; }
 std::uint64_t page_down(std::uint64_t a) noexcept { return a & ~std::uint64_t{4095}; }
 
-// RAM below this is never mapped or handed out: address 0 faults, and the spin tables and
-// the firmware's stubs live there.
-constexpr std::uint64_t low_reserve = 64 * 1024;
+using board::low_reserve;
 
-// [a, b) of RAM less the image and the tree, added to the provider.
-void add_free(std::uint64_t a, std::uint64_t b) noexcept {
-  struct hole {
-    std::uint64_t a, b;
-  };
-  const hole holes[] = {{page_down(boot.image_start), page_up(boot.image_end)},
-                        {page_down(boot.dtb), page_up(boot.dtb + boot.dtb_size)}};
-  // Cut the holes out in address order (two at most).
-  const bool swap = holes[1].a < holes[0].a;
-  const hole h0 = holes[swap ? 1 : 0], h1 = holes[swap ? 0 : 1];
-  std::uint64_t at = a;
-  for (const hole& h : {h0, h1}) {
-    if (h.b <= at || h.a >= b)
-      continue;
-    if (h.a > at)
-      (void)provider.add({reinterpret_cast<std::byte*>(at), h.a - at});
-    at = h.b > at ? h.b : at;
-  }
-  if (at < b)
-    (void)provider.add({reinterpret_cast<std::byte*>(at), b - at});
+board::range image_range() noexcept {
+  return {boot.image_start, boot.image_end - boot.image_start};
 }
+board::range tree_range() noexcept { return {boot.dtb, boot.dtb_size}; }
 
+// The tree's memory less the image, the tree and its reservations (board::each_free),
+// added to the provider.
 void setup_memory() noexcept {
-  const auto& d = boot.board;
-  for (unsigned i = 0; i < d.memory_count; ++i) {
-    std::uint64_t a = page_up(d.memory[i].base), b = page_down(d.memory[i].base + d.memory[i].size);
-    if (a < low_reserve)
-      a = low_reserve;
-    if (b > aarch64::max_mapped_ram)
-      b = aarch64::max_mapped_ram;
-    if (a < b)
-      add_free(a, b);
-  }
+  board::each_free(boot.board, image_range(), tree_range(), low_reserve, aarch64::max_mapped_ram,
+                   [](std::uint64_t base, std::uint64_t size) {
+                     (void)provider.add({reinterpret_cast<std::byte*>(base), size});
+                   });
   boot.memory_bytes = provider.capacity();
   auto h = provider.allocate(heap_bytes, 4096);
   if (!h)

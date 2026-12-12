@@ -86,7 +86,7 @@ def qemu_command_riscv32(image, smp=1, semihosting=True):
 # is configured with the pixman headers of Ubuntu's libpixman-1-dev unpacked into the
 # user directory (design/hardware/qemu-boards.md), linking the system's libpixman.
 PINNED_QEMU = os.path.expanduser('~/.local/opt/qemu-11.1.4')
-PINNED_MACHINES = ('raspi3b', 'raspi4b', 'virt', 'xlnx-zcu102')
+PINNED_MACHINES = ('raspi3b', 'raspi4b', 'virt', 'xlnx-zcu102', 'virt-el2', 'xlnx-zcu102-el2')
 
 
 def qemu_binary(name, arch, machine=None):
@@ -105,19 +105,23 @@ def qemu_binary(name, arch, machine=None):
 # -kernel and passes the tree in x0, as the Pi firmware does with kernel8.img. QEMU makes
 # the tree for virt only; the others take the platform's (--dtb). The Raspberry Pi
 # machines have their RAM and cores fixed by the board; virt runs -cpu max (FEAT_RNG) with
-# a GICv2 and v2m; xlnx-zcu102 has four A53s entered at EL1 with PSCI by SMC.
+# a GICv2 and v2m; xlnx-zcu102 has four A53s entered at EL1 with PSCI by SMC. The -el2
+# forms turn on EL2 (virtualization=on): the image, and every core PSCI starts, enter at
+# EL2, as on a board whose firmware boots its kernel there.
 KERNEL_MACHINES = {
     'raspi3b': ['-machine', 'raspi3b'],
     'raspi4b': ['-machine', 'raspi4b'],
     'virt': ['-machine', 'virt,gic-version=2', '-cpu', 'max', '-m', '256'],
     'xlnx-zcu102': ['-machine', 'xlnx-zcu102', '-m', '2G'],
+    'virt-el2': ['-machine', 'virt,gic-version=2,virtualization=on', '-cpu', 'max', '-m', '256'],
+    'xlnx-zcu102-el2': ['-machine', 'xlnx-zcu102,virtualization=on', '-m', '2G'],
 }
 
 
 def qemu_command_kernel(image, machine, dtb=None, serial=0, semihosting=True, smp=1):
     cmd = [qemu_binary('qemu-system-aarch64', 'aarch64-kernel', machine)] + KERNEL_MACHINES[machine]
     # virt takes its core count from -smp (and writes it into its tree); the boards' are fixed.
-    if machine == 'virt' and smp > 1:
+    if machine in ('virt', 'virt-el2') and smp > 1:
         cmd += ['-smp', str(smp)]
     cmd += ['-display', 'none', '-no-reboot', '-nic', 'none']
     # Serial port `serial` (0: the PL011 or Cadence UART 0; 1: the raspi's mini UART) is

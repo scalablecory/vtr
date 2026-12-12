@@ -16,9 +16,17 @@ enum class console_kind : std::uint8_t { none, pl011, bcm2835_aux, cadence };
 enum class intc_kind : std::uint8_t { none, gicv2, bcm2836 };
 
 inline constexpr unsigned max_memory = 4;
+// Reservations kept: the header's /memreserve/ entries and /reserved-memory's regions.
+// A tree with more is a problem (the boot stops): memory the firmware keeps must never
+// be handed out, so none can be dropped.
+inline constexpr unsigned max_reserved = 16;
+// RAM below this is never mapped or handed out: address 0 faults, and the spin tables and
+// the firmware's stubs live there.
+inline constexpr std::uint64_t low_reserve = 64 * 1024;
 
 struct range {
   std::uint64_t base = 0, size = 0;
+  [[nodiscard]] constexpr std::uint64_t end() const noexcept { return base + size; }
 };
 
 struct description {
@@ -26,6 +34,8 @@ struct description {
   std::string_view compatible, model;
   range memory[max_memory];
   unsigned memory_count = 0, memory_ignored = 0;
+  range reserved[max_reserved];
+  unsigned reserved_count = 0;
   unsigned cpus = 0;
   // Console: /chosen stdout-path (an alias or a path), else the first PL011.
   console_kind console = console_kind::none;
@@ -94,6 +104,37 @@ inline description describe(const devicetree::blob& t) noexcept {
     return true;
   });
 
+  // Reservations (decision 0050: free memory is the tree's memory less the image, the
+  // tree and these): the header's block, and every /reserved-memory child with a reg
+  // (those with only a size ask the OS to place them: nothing is there yet). A region
+  // whose address does not translate is kept untranslated: reserving too much is safe.
+  const auto keep = [&](std::uint64_t base, std::uint64_t size) {
+    if (size == 0)
+      return;
+    if (d.reserved_count == max_reserved)
+      d.problem = "more memory reservations in the device tree than max_reserved";
+    else
+      d.reserved[d.reserved_count++] = {base, size};
+  };
+  for (std::size_t i = 0;; ++i) {
+    const auto r = t.reservation(i);
+    if (!r)
+      break;
+    keep(r->address, r->size);
+  }
+  if (const auto rm = t.find_path("/reserved-memory"))
+    rm->each_child([&](const dt::node& c) {
+      for (std::size_t i = 0;; ++i) {
+        auto r = t.cpu_reg(c, i);
+        if (!r)
+          r = c.reg(i);
+        if (!r)
+          break;
+        keep(r->address, r->size);
+      }
+      return true;
+    });
+
   if (const auto cpus = t.find_path("/cpus"))
     cpus->each_child([&](const dt::node& c) {
       const auto ty = c.find("device_type");
@@ -158,7 +199,7 @@ inline description describe(const devicetree::blob& t) noexcept {
     if (d.local_intc && d.armctrl)
       d.intc = intc_kind::bcm2836;
   }
-  if (d.intc == intc_kind::none) {
+  if (d.intc == intc_kind::none && !d.problem) {
     d.problem = detail::first(t, "arm,gic-v3") ? "GICv3 is not supported yet"
                                                : "no supported interrupt controller";
   }
@@ -195,6 +236,132 @@ inline description describe(const devicetree::blob& t) noexcept {
     d.usb = detail::base(t, "brcm,bcm2835-usb");
   d.gem = detail::base(t, "cdns,gem");
   return d;
+}
+
+namespace detail {
+constexpr std::uint64_t page_down(std::uint64_t a) noexcept { return a & ~std::uint64_t{4095}; }
+constexpr std::uint64_t page_up(std::uint64_t a) noexcept {
+  return a > ~std::uint64_t{4095} ? ~std::uint64_t{4095} : (a + 4095) & ~std::uint64_t{4095};
+}
+// [base, base + size) with the end saturated (a hostile size cannot wrap).
+constexpr std::uint64_t end_of(const range& r) noexcept {
+  return r.size > ~std::uint64_t{0} - r.base ? ~std::uint64_t{0} : r.base + r.size;
+}
+} // namespace detail
+
+// The memory the platform may hand out: each memory range, in whole pages, clipped to
+// [low, high), less the image, the tree and every reservation (each widened to whole
+// pages); f(base, size) for each piece, in the memory ranges' order and each range's
+// pieces in address order.
+template <class F>
+void each_free(const description& d, range image, range tree, std::uint64_t low, std::uint64_t high,
+               F&& f) noexcept {
+  struct hole {
+    std::uint64_t a = 0, b = 0;
+  };
+  hole holes[2 + max_reserved];
+  unsigned n = 0;
+  const auto add = [&](const range& r) {
+    if (r.size)
+      holes[n++] = {detail::page_down(r.base), detail::page_up(detail::end_of(r))};
+  };
+  add(image);
+  add(tree);
+  for (unsigned i = 0; i < d.reserved_count && i < max_reserved; ++i)
+    add(d.reserved[i]);
+  for (unsigned i = 1; i < n; ++i) // by start: a handful of entries
+    for (unsigned j = i; j > 0 && holes[j].a < holes[j - 1].a; --j) {
+      const hole h = holes[j];
+      holes[j] = holes[j - 1];
+      holes[j - 1] = h;
+    }
+  for (unsigned m = 0; m < d.memory_count && m < max_memory; ++m) {
+    std::uint64_t a = detail::page_up(d.memory[m].base),
+                  b = detail::page_down(detail::end_of(d.memory[m]));
+    if (a < low)
+      a = low;
+    if (b > high)
+      b = high;
+    std::uint64_t at = a;
+    for (unsigned i = 0; i < n && at < b; ++i) {
+      const hole& h = holes[i];
+      if (h.b <= at || h.a >= b)
+        continue;
+      if (h.a > at)
+        f(at, h.a - at);
+      at = h.b;
+    }
+    if (at < b)
+      f(at, b - at);
+  }
+}
+
+// Whether a spin table's release address may be written: 8-byte aligned and not zero,
+// outside the image and the tree, and outside the memory the platform hands out (in RAM
+// it must lie below `low` or inside a reservation). A tree naming the image, the page
+// tables or a heap page would otherwise have eight bytes written over it.
+inline bool release_allowed(const description& d, std::uint64_t at, range image, range tree,
+                            std::uint64_t low) noexcept {
+  if (at == 0 || (at & 7) || at > ~std::uint64_t{0} - 8)
+    return false;
+  const auto overlaps = [&](const range& r) { return at < detail::end_of(r) && at + 8 > r.base; };
+  if (overlaps(image) || overlaps(tree))
+    return false;
+  if (at + 8 <= low)
+    return true;
+  bool in_ram = false;
+  for (unsigned m = 0; m < d.memory_count && m < max_memory; ++m)
+    in_ram = in_ram || overlaps(d.memory[m]);
+  if (!in_ram)
+    return true;
+  for (unsigned i = 0; i < d.reserved_count && i < max_reserved; ++i)
+    if (at >= d.reserved[i].base && at + 8 <= detail::end_of(d.reserved[i]))
+      return true;
+  return false;
+}
+
+// A core the platform can start: its MPIDR affinity (the cpu node's reg) and, for a spin
+// table, its release address (0: PSCI).
+struct startable {
+  std::uint64_t mpidr = 0, release = 0;
+};
+// The cpu nodes the platform can start into `out`, the boot core (`boot_mpidr`) first,
+// at most N: those whose method is PSCI (with PSCI in the tree) or a spin table whose
+// release address release_allowed takes. A node naming a core already listed (the same
+// reg), or a release address already taken, is skipped: a core released twice would
+// never answer the second time.
+template <std::size_t N>
+unsigned startable_cores(const devicetree::blob& t, const description& d, std::uint64_t boot_mpidr,
+                         range image, range tree, startable (&out)[N]) noexcept {
+  out[0] = {boot_mpidr, 0};
+  unsigned n = 1;
+  const auto cpus = t.find_path("/cpus");
+  if (!cpus)
+    return n;
+  cpus->each_child([&](const devicetree::node& c) {
+    const auto type = c.find("device_type");
+    const auto method = c.find("enable-method");
+    const auto reg = c.reg(0);
+    if (!type || type->string() != std::string_view("cpu") || !reg || !method)
+      return n < N;
+    for (unsigned i = 0; i < n; ++i)
+      if (out[i].mpidr == reg->address)
+        return n < N;
+    const auto m = method->string();
+    if (m == std::string_view("psci") && d.psci) {
+      out[n++] = {reg->address, 0};
+    } else if (m == std::string_view("spin-table")) {
+      const auto rel = c.find("cpu-release-addr");
+      const std::uint64_t at = rel ? rel->number(0, 2).value_or(0) : 0;
+      bool taken = false;
+      for (unsigned i = 1; i < n; ++i)
+        taken = taken || out[i].release == at;
+      if (!taken && release_allowed(d, at, image, tree, low_reserve))
+        out[n++] = {reg->address, at};
+    }
+    return n < N;
+  });
+  return n;
 }
 
 } // namespace vtr::platform::board

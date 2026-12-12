@@ -21,16 +21,40 @@ struct model {
   unsigned room = 64; // transmit FIFO space
   bool drains = true;
   std::uint32_t imr = 0, latched = 0;
-  // The status latches RTRIG while the FIFO holds RXWM characters or more (RXWM 0 never).
+  // false: RTRIG latched while the FIFO holds RXWM characters or more (a level source,
+  // as QEMU models it; RXWM 0 never). true: latched when a character arriving brings the
+  // level to RXWM (UG1085's event).
+  bool event = false;
+  // Characters that arrive just after an SR read found the receive FIFO empty (the
+  // moment between a drain's last look and what the handler does next).
+  std::deque<char> arrive_after_empty;
   std::uint32_t status() {
     const auto wm = s.peek(u::rxwm::offset);
-    if (wm && received.size() >= wm)
+    if (!event && wm && received.size() >= wm)
       latched |= u::int_rtrig;
     return latched;
   }
+  void arrive(char c) {
+    received.push_back(c);
+    const auto wm = s.peek(u::rxwm::offset);
+    if (event && wm && received.size() == wm)
+      latched |= u::int_rtrig;
+  }
   bool irq() { return (imr & status()) != 0; }
   model() {
-    s.add<u::cr>(0x128); // reset: both directions disabled (UG1085 reset value)
+    // reset: both directions disabled (UG1085 reset value); RXRST and TXRST empty the
+    // FIFOs (self-clearing).
+    s.add(
+        u::cr::offset, 4, regs::access::rw, 0x128, nullptr,
+        [](void* c, space::slot& sl, std::uint64_t w) noexcept {
+          auto& m = *static_cast<model*>(c);
+          if (w & u::rxrst)
+            m.received.clear();
+          if (w & u::txrst)
+            m.room = 64;
+          sl.value = w & ~std::uint64_t{u::rxrst | u::txrst};
+        },
+        this);
     s.add<u::mr>();
     s.add<u::ier>(
         0, nullptr,
@@ -65,8 +89,13 @@ struct model {
         [](void* c, space::slot&) noexcept -> std::uint64_t {
           auto& m = *static_cast<model*>(c);
           std::uint64_t v = 0;
-          if (m.received.empty())
+          if (m.received.empty()) {
             v |= 1u << 1;
+            if (!m.arrive_after_empty.empty()) {
+              m.arrive(m.arrive_after_empty.front());
+              m.arrive_after_empty.pop_front();
+            }
+          }
           if (m.room == 0)
             v |= 1u << 4;
           return v;
@@ -120,7 +149,11 @@ TEST_CASE("cadence uart: init enables both directions in 8N1 and sends") {
   model m;
   uart<space::bus_type> d(m.s.bus());
   CHECK(!d.put('x') || m.sent.empty()); // disabled at reset: nothing goes out
+  m.received = {'o', 'l', 'd'};         // an earlier stage's characters
+  m.room = 5;                           // and its transmit FIFO, still filling
   REQUIRE(d.init(100'000'000, 115200));
+  CHECK(m.received.empty()); // both FIFOs reset
+  CHECK_EQ(m.room, 64u);
   CHECK_EQ(m.s.peek(u::mr::offset), u::mode_8n1);
   CHECK_EQ(m.s.peek(u::cr::offset), u::rxen | u::txen);
   const auto s = uart_baud(100'000'000, 115200);
@@ -147,16 +180,41 @@ TEST_CASE("cadence uart: the receive interrupt rises with one character and clea
   CHECK_EQ(m.s.peek(u::rxwm::offset), 1u); // one character is enough (reset value 32)
   CHECK_EQ(m.imr, u::int_rtrig);
   CHECK(m.irq());
-  // The handler drains, then acknowledges: the line falls.
-  CHECK_EQ(d.get(), 'a');
-  CHECK_EQ(d.ack(), u::int_rtrig);
+  // The handler acknowledges, then drains. A level source latches again at once while the
+  // FIFO still holds the character: one later entry finds nothing, nothing is lost.
+  std::string got;
+  CHECK_EQ(d.receive([&](char c) { got.push_back(c); }), 1u);
+  CHECK_EQ(got, std::string("a"));
+  CHECK_EQ(d.receive([&](char c) { got.push_back(c); }), 0u);
   CHECK(!m.irq());
-  // Acknowledging before draining leaves it raised (a level source): nothing is lost.
   m.received = {'b', 'c'};
-  CHECK(d.ack() != 0);
   CHECK(m.irq());
+  CHECK_EQ(d.receive([&](char c) { got.push_back(c); }), 2u);
+  CHECK_EQ(got, std::string("abc"));
   d.disable_interrupts();
   CHECK_EQ(m.imr, 0u);
+  CHECK(!m.irq());
+  CHECK_EQ(m.s.faults(), 0u);
+}
+
+// P13B-6: RTRIG as UG1085 describes it, an event. A character that arrives just after
+// the drain found the FIFO empty must leave an interrupt pending, not wait unseen.
+TEST_CASE("cadence uart: a character arriving after the drain is not stranded (RTRIG an event)") {
+  model m;
+  m.event = true;
+  uart<space::bus_type> d(m.s.bus());
+  REQUIRE(d.init(100'000'000, 115200));
+  d.enable_receive_interrupt();
+  m.arrive('a');
+  REQUIRE(m.irq());
+  m.arrive_after_empty = {'b'};
+  std::string got;
+  CHECK_EQ(d.receive([&](char c) { got.push_back(c); }), 1u);
+  CHECK_EQ(got, std::string("a"));
+  REQUIRE(m.received.size() == 1u); // 'b' came in behind the drain
+  CHECK(m.irq());                   // and is signalled
+  CHECK_EQ(d.receive([&](char c) { got.push_back(c); }), 1u);
+  CHECK_EQ(got, std::string("ab"));
   CHECK(!m.irq());
   CHECK_EQ(m.s.faults(), 0u);
 }
@@ -171,9 +229,9 @@ TEST_CASE("cadence uart: an unreachable rate leaves it untouched") {
 TEST_CASE("cadence uart: a FIFO that never drains drops and counts, bounded") {
   model m;
   m.drains = false;
-  m.room = 2;
   uart<space::bus_type> d(m.s.bus());
   REQUIRE(d.init(100'000'000, 115200));
+  m.room = 2; // after init, whose TXRST empties the FIFO
   CHECK(d.put('a'));
   CHECK(d.put('b'));
   const auto reads = m.s.reads();

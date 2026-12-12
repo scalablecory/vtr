@@ -9,37 +9,16 @@
 
 namespace vtr::platform {
 namespace {
-struct processor {
-  std::uint64_t mpidr = 0, release = 0;
-};
+using processor = board::startable;
 
-// The cpu nodes the platform can start, the boot core's first, at most max_cores: those
-// whose method is PSCI (with PSCI in the tree) or a spin table with an 8-byte aligned
-// release address.
+// The cpu nodes the platform can start, the boot core's first, at most max_cores
+// (board::startable_cores: duplicates skipped, release addresses checked against the
+// image, the tree and the memory the provider hands out).
 unsigned processors(processor (&ids)[max_cores]) noexcept {
-  ids[0] = {aarch64::this_mpidr(), 0};
-  unsigned n = 1;
-  const bool psci = info().board.psci;
-  if (const auto cpus = tree().find_path("/cpus"))
-    cpus->each_child([&](const devicetree::node& c) {
-      const auto type = c.find("device_type");
-      const auto method = c.find("enable-method");
-      const auto reg = c.reg(0);
-      if (!type || type->string() != std::string_view("cpu") || !reg || !method ||
-          reg->address == ids[0].mpidr)
-        return n < max_cores;
-      const auto m = method->string();
-      if (m == std::string_view("psci") && psci) {
-        ids[n++] = {reg->address, 0};
-      } else if (m == std::string_view("spin-table")) {
-        const auto rel = c.find("cpu-release-addr");
-        const std::uint64_t at = rel ? rel->number(0, 2).value_or(0) : 0;
-        if (at && !(at & 7))
-          ids[n++] = {reg->address, at};
-      }
-      return n < max_cores;
-    });
-  return n;
+  const auto& b = info();
+  return board::startable_cores(tree(), b.board, aarch64::this_mpidr(),
+                                {b.image_start, b.image_end - b.image_start}, {b.dtb, b.dtb_size},
+                                ids);
 }
 
 void enter(unsigned index, void* arg) noexcept { reinterpret_cast<core_main>(arg)(index); }

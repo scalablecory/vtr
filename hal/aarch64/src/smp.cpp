@@ -1,6 +1,9 @@
 // Starting the other cores (decision 0037): PSCI CPU_ON into vtr_a64_secondary_entry, or a
-// spin-table release into vtr_a64_spin_entry (which first brings a core entered at EL2 to
-// EL1, as the boot core's entry does); both run with the MMU and caches off, take the boot
+// spin-table release into vtr_a64_spin_entry (which loads its ap_state and goes on to the
+// same entry); the entry first brings a core entered at EL2 to EL1, as the boot core's
+// entry does (PSCI starts cores at the highest non-secure EL, EL2 where the CPU has it,
+// and a spin table releases them where the firmware left them); both run with the MMU
+// and caches off, take the boot
 // core's translation, vectors and SCTLR, then their own stacks, and call vtr_a64_ap_main.
 // In its own file so an image that never calls start_cores links none of it.
 #include "core_setup.hpp"
@@ -46,6 +49,12 @@ asm(R"(
   .globl vtr_a64_spin_entry, vtr_a64_secondary_entry, vtr_a64_secondary_entry_end
 vtr_a64_spin_entry:           // released from a spin table: EL2 or EL1, MMU off, x0 not ours
   msr daifset, #0xf
+  adrp x0, vtr_a64_spin_context
+  ldr x0, [x0, :lo12:vtr_a64_spin_context]
+  b vtr_a64_secondary_entry
+
+vtr_a64_secondary_entry:      // x0: the ap_state (PSCI's context id); EL2 or EL1, MMU off
+  msr daifset, #0xf           // PSCI CPU_ON enters at the highest non-secure EL there is
   mrs x1, CurrentEL
   lsr x1, x1, #2
   and x1, x1, #3
@@ -73,16 +82,11 @@ vtr_a64_spin_entry:           // released from a spin table: EL2 or EL1, MMU off
   msr spsr_el2, x1
   adr x1, 2f
   msr elr_el2, x1
-  eret
-2:
-  adrp x0, vtr_a64_spin_context
-  ldr x0, [x0, :lo12:vtr_a64_spin_context]
-  b vtr_a64_secondary_entry
+  eret                        // x0 is kept: EL1 with the same ap_state
 3:
   wfe
   b 3b
-
-vtr_a64_secondary_entry:      // x0: the ap_state (PSCI's context id); EL1, MMU off
+2:                            // EL1
   msr daifset, #0xf
   ldr x1, [x0, #0]
   msr mair_el1, x1

@@ -48,6 +48,7 @@ struct host_dma {
   long capacity = -1; // lease mappings available (-1: unlimited)
   long refused = 0, mismatched = 0;
   bool refuse_static = false;
+  std::uint64_t static_bias = 0; // added to static mappings' addresses (a translating domain)
   std::map<const std::byte*, entry> held;
   std::map<const std::byte*, std::size_t> held_static;
 
@@ -78,10 +79,15 @@ struct host_dma {
       return std::unexpected(machine::dma_error::unaddressable);
     held_static[s.data()] = s.size();
     ++live_static;
-    return address_of(s.data());
+    return dma_addr{address_of(s.data()).value + static_bias};
   }
+  // Ends exactly a mapping map_static made: another span (a shorter one) is a mismatch.
   void unmap_static(std::span<const std::byte> s) noexcept {
-    held_static.erase(s.data());
+    const auto it = held_static.find(s.data());
+    if (it == held_static.end() || it->second != s.size())
+      ++mismatched;
+    if (it != held_static.end())
+      held_static.erase(it);
     --live_static;
   }
   // Whether [p, p + n) lies in one mapping the device may access in direction d.

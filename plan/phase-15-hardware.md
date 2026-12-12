@@ -20,6 +20,18 @@ Decisions to close: device firmware.
 - [ ] The phase 13b compositions and contract suites on the board: the third backend,
       after the model and QEMU.
 - [ ] Real-hardware DMA, cache-coherency, interrupt and reset tests.
+- [ ] The 13b review's findings only a board can show (`plan/reviews/2026-12-11-p13b-devices.md`;
+      fixed per the manuals, no QEMU or model test can fail without them):
+      - P13B-5: the BCM2836 doorbell's mailbox clear ordered by a DSB before the bits are
+        taken (Pi 3, Zero 2 W: two cores ringing each other, no lost wakeup in a soak);
+      - P13B-7: the image's lines invalidated before the caches go on, after a chain-load
+        from U-Boot or UEFI that leaves lines for the image's addresses (ZynqMP, Pi 4/5);
+      - P13B-6: whether the Cadence UART's RTRIG is an event or a level (ZynqMP);
+      - P13B-8: whether the BCM2835 shortcut interrupts also set basic-pending bits 8/9
+        (Pi 3: the PL011 and USB lines);
+      - the PSCI secondaries entered at EL2 (P13B-2) under the boards' own TF-A;
+      - memory reservations (P13B-3) from the boards' firmware: the Pi's framebuffer and
+        CMA, the ZynqMP's TF-A and OP-TEE carve-outs.
 - [ ] The NEON head scans (`http`) and checksum (`ip`) on an Arm host: their agreement
       tests and benchmarks, which so far ran only under qemu-user with the x86 host's
       memory model (M3 review M3N-12; moved from phase 9 by Claude under the 2026-12-09

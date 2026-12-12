@@ -39,7 +39,10 @@ struct gic_model {
       dist.add(g::d::icenabler + 4 * i, 4, regs::access::w1s, 0);
       dist.add(g::d::ispendr + 4 * i, 4, regs::access::w1s, 0);
       dist.add(g::d::icpendr + 4 * i, 4, regs::access::w1s, 0);
+      dist.add(g::d::icactiver + 4 * i, 4, regs::access::w1s, 0);
     }
+    for (std::uint32_t i = 0; i < 4; ++i)
+      dist.add(g::d::cpendsgir + 4 * i, 4, regs::access::w1s, 0);
     for (std::uint32_t i = 0; i < 16; ++i) {
       dist.add(g::d::ipriorityr + 4 * i, 4, regs::access::rw, 0);
       dist.add(g::d::itargetsr + 4 * i, 4, i < 8 ? regs::access::ro : regs::access::rw, 0);
@@ -83,6 +86,11 @@ TEST_CASE("arm gicv2: init masks and routes every SPI, then enables both halves"
   CHECK_EQ(g.dist.peek(arm::gic::d::icenabler), 0xffffffffu);
   CHECK_EQ(g.dist.peek(arm::gic::d::icenabler + 4), 0xffffffffu);
   CHECK_EQ(g.dist.peek(arm::gic::d::icpendr + 4), 0xffffffffu);
+  // P13B-12: nothing left active, no SGI left pending by an earlier stage.
+  CHECK_EQ(g.dist.peek(arm::gic::d::icactiver), 0xffffffffu);
+  CHECK_EQ(g.dist.peek(arm::gic::d::icactiver + 4), 0xffffffffu);
+  for (std::uint32_t i = 0; i < 4; ++i)
+    CHECK_EQ(g.dist.peek(arm::gic::d::cpendsgir + 4 * i), 0xffffffffu);
   CHECK_EQ(g.dist.peek(arm::gic::d::ipriorityr + 60), 0xa0a0a0a0u);
   CHECK_EQ(g.dist.peek(arm::gic::d::itargetsr + 32), 0x01010101u); // SPIs 32..35
   CHECK_EQ(g.dist.peek(arm::gic::d::itargetsr + 60), 0x01010101u);
@@ -216,7 +224,10 @@ TEST_CASE("arm gicv2: a second core's interface, its CPU mask and per-SPI routin
     dist.add(g::d::icenabler + 4 * i, 4, regs::access::w1s, 0);
     dist.add(g::d::ispendr + 4 * i, 4, regs::access::w1s, 0);
     dist.add(g::d::icpendr + 4 * i, 4, regs::access::w1s, 0);
+    dist.add(g::d::icactiver + 4 * i, 4, regs::access::w1s, 0);
   }
+  for (std::uint32_t i = 0; i < 4; ++i)
+    dist.add(g::d::cpendsgir + 4 * i, 4, regs::access::w1s, 0);
   for (std::uint32_t i = 0; i < 16; ++i)
     dist.add(g::d::ipriorityr + 4 * i, 4, regs::access::rw, 0);
   for (std::uint32_t i = 0; i < 8; ++i) // banked: this CPU's bit in each byte (CPU 2)
@@ -247,9 +258,18 @@ TEST_CASE("arm gicv2: a second core's interface, its CPU mask and per-SPI routin
   dist.poke(g::d::icenabler + 4, 0);
   dist.poke(g::d::ipriorityr, 0);
   dist.poke(g::d::ipriorityr + 32, 0x11111111u);
+  dist.poke(g::d::icactiver, 0);
+  dist.poke(g::d::icactiver + 4, 0);
+  for (std::uint32_t i = 0; i < 4; ++i)
+    dist.poke(g::d::cpendsgir + 4 * i, 0);
   gic.init_cpu();
   CHECK_EQ(dist.peek(g::d::icenabler), 0xffffffffu);
   CHECK_EQ(dist.peek(g::d::icpendr), 0xffffffffu);
+  // P13B-12: what an earlier stage left active, and its pending SGIs, cleared (banked).
+  CHECK_EQ(dist.peek(g::d::icactiver), 0xffffffffu);
+  CHECK_EQ(dist.peek(g::d::icactiver + 4), 0u); // SPIs: the distributor's, init's
+  for (std::uint32_t i = 0; i < 4; ++i)
+    CHECK_EQ(dist.peek(g::d::cpendsgir + 4 * i), 0xffffffffu);
   CHECK_EQ(dist.peek(g::d::icenabler + 4), 0u);
   CHECK_EQ(dist.peek(g::d::ipriorityr), 0xa0a0a0a0u);
   CHECK_EQ(dist.peek(g::d::ipriorityr + 28), 0xa0a0a0a0u);
@@ -462,6 +482,63 @@ TEST_CASE("arm pl011: without room the receive interrupts are masked until room_
   CHECK_EQ(m.misuse, 0u);
 }
 
+// QEMU's receive interrupt is an edge (a character into an empty FIFO): one arriving
+// after the drain's last look must not have its interrupt cleared by the service that
+// drained (found by kernel_uart_bulk_virt_qemu: reception stopped after a few bytes).
+TEST_CASE("arm pl011: a character arriving after the drain keeps its receive interrupt") {
+  namespace p = arm::pl011;
+  arm::testing::pl011_model m;
+  m.edge_rx = true;
+  m.step_on_fr = false;
+  p::uart u(m.bus());
+  REQUIRE(u.open(48'000'000, 115200));
+  m.receive('a');
+  m.arrive_on_empty.push_back('b');
+  byte_sink in;
+  in.limit = 100;
+  byte_source out;
+  (void)u.service(in, out);
+  CHECK(in.got == "a");
+  REQUIRE(m.rx.size() == 1u);
+  CHECK((m.raw_status() & m.reg(0x038) & p::int_receive) != 0); // MIS: the next one comes
+  (void)u.service(in, out);
+  CHECK(in.got == "ab");
+  CHECK_EQ(m.misuse, 0u);
+}
+
+// P13B-1: a mask of 0 (a full ring, nothing to send) is a state of the open port; a send
+// longer than the FIFO after it still unmasks the transmit interrupt for the rest.
+TEST_CASE("arm pl011: a full receive ring does not keep the transmit interrupt masked") {
+  namespace p = arm::pl011;
+  arm::testing::pl011_model m;
+  m.step_on_fr = false;
+  p::uart u(m.bus());
+  REQUIRE(u.open(48'000'000, 115200));
+  for (int i = 0; i < 8; ++i)
+    m.receive('r');
+  byte_sink in;
+  in.limit = 4;
+  byte_source out;
+  (void)u.service(in, out);
+  CHECK_EQ(m.reg(0x038), 0u); // receive masked, nothing to send
+  out.left = std::string(40, 'm');
+  CHECK_EQ(u.send(out), 32u);
+  CHECK_EQ(m.reg(0x038), p::int_tx); // the 8 left go out by interrupt
+  m.tx.clear();
+  CHECK_EQ(u.service(in, out).sent, 8u);
+  CHECK_EQ(m.reg(0x038), 0u);
+  in.limit = 100;
+  u.room_again();
+  CHECK_EQ(m.reg(0x038), p::int_receive);
+  // Closed, nothing unmasks.
+  u.close();
+  out.left = std::string(40, 'm');
+  m.tx.clear();
+  (void)u.send(out);
+  u.room_again();
+  CHECK_EQ(m.reg(0x038), 0u);
+}
+
 TEST_CASE("arm pl011: a receiver that never empties holds service for max_service_bytes at most") {
   namespace p = arm::pl011;
   arm::testing::pl011_model m;
@@ -475,6 +552,7 @@ TEST_CASE("arm pl011: a receiver that never empties holds service for max_servic
   const auto e = u.service(in, out);
   CHECK_EQ(e.received, p::max_service_bytes);
   CHECK_EQ(m.rx.size(), 1000u - p::max_service_bytes);
+  CHECK(e.rx_left); // the caller polls again: no interrupt need come for the rest
 }
 
 namespace {
@@ -485,7 +563,9 @@ struct fake_clock {
 };
 using port_t = p::port<arm::testing::pl011_model::space::bus_type, fake_clock>;
 
-// Two ports on two models wired to each other: the stream contract's two ends.
+// Two ports on two models wired to each other: the stream contract's two ends. With
+// `irq_only`, a port is polled only as a composition with a real interrupt line would
+// poll it: when its UART's masked interrupt status is non-zero, or after a kick.
 struct uart_pair {
   using stream_type = port_t::stream;
   arm::testing::pl011_model ma, mb;
@@ -493,24 +573,37 @@ struct uart_pair {
   port_t a{ma.bus(), fake_clock{&ns}}, b{mb.bus(), fake_clock{&ns}};
   fixed_buffer_pool<2048, 64> pool;
   unsigned kicks = 0;
-  uart_pair() {
+  bool kicked = false, irq_only = false;
+  explicit uart_pair(bool interrupts_only = false, bool edge_rx = false)
+      : irq_only(interrupts_only) {
     ma.peer = &mb;
     mb.peer = &ma;
+    ma.edge_rx = mb.edge_rx = edge_rx;
     (void)a.open(48'000'000, 115200);
     (void)b.open(48'000'000, 115200);
-    const auto kick = [](void* c) noexcept { ++*static_cast<unsigned*>(c); };
-    a.set_kick(kick, &kicks);
-    b.set_kick(kick, &kicks);
+    const auto kick = [](void* c) noexcept {
+      auto& f = *static_cast<uart_pair*>(c);
+      ++f.kicks;
+      f.kicked = true;
+    };
+    a.set_kick(kick, this);
+    b.set_kick(kick, this);
   }
   task<std::pair<stream_type, stream_type>> connect() {
     co_return std::pair{a.connect(), b.connect()};
   }
   lease buffer() { return pool.try_acquire(); }
+  static bool fires(const arm::testing::pl011_model& m) {
+    return (m.raw_status() & m.reg(0x038)) != 0;
+  }
   void step() {
     ma.step();
     mb.step();
-    a.poll();
-    b.poll();
+    const bool k = std::exchange(kicked, false);
+    if (!irq_only || k || fires(ma))
+      a.poll();
+    if (!irq_only || k || fires(mb))
+      b.poll();
   }
   bool run(task<void> t) {
     struct hook_t : detached_hook {
@@ -543,6 +636,19 @@ TEST_CASE("arm pl011 stream: the byte stream contract, BREAK as end of stream") 
   }
 }
 
+// The same contract with the ports polled only when their interrupts fire (or a kick
+// asks): every interrupt mask the port sets is exercised.
+TEST_CASE("arm pl011 stream: the byte stream contract, polled by interrupts only") {
+  for (const bool edge : {false, true}) // the level interrupts of DDI 0183, then QEMU's
+    for (const char* name : io::testing::stream_case_names) {
+      auto f = std::make_unique<uart_pair>(true, edge);
+      const auto r = io::testing::run_stream_case(*f, name);
+      print(r);
+      CHECK(r.ok());
+      CHECK_EQ(f->ma.misuse + f->mb.misuse, 0u);
+    }
+}
+
 namespace {
 task<void> read_one(port_t::stream& s, uart_pair& f, io::cancel_token t,
                     io::completion<std::size_t>& out) {
@@ -568,8 +674,9 @@ TEST_CASE("arm pl011 stream: a canceled read kicks the poller and completes canc
   start_detached(read_one(a, f, src.token(), c), &hook);
   f.step();
   CHECK(!hook.done); // nothing to read: suspended
+  const unsigned before = f.kicks;
   src.request_cancel();
-  CHECK_EQ(f.kicks, 1u);
+  CHECK_EQ(f.kicks, before + 1);
   CHECK(!hook.done); // not resumed inside request_cancel
   f.step();
   REQUIRE(hook.done);
@@ -702,4 +809,124 @@ TEST_CASE("arm pl011 stream: a stopped port fails what waits, and a closed handl
   start_detached(write_text(a, f, "x", w)); // the moved-from handle
   CHECK(w.status.error() == io::error::closed);
   CHECK(!moved.shutdown_write().has_value()); // the port is stopped
+}
+
+namespace {
+struct done_hook : detached_hook {
+  bool done = false;
+  done_hook() {
+    on_done = [](detached_hook* h) noexcept { static_cast<done_hook*>(h)->done = true; };
+  }
+};
+} // namespace
+
+// P13B-1 at the stream: the peer sends more than the receive ring takes while nobody
+// reads, then the application writes a reply longer than the FIFO and only then reads.
+// Polled by interrupts only, the reply must still go out, and every byte come in (the
+// receive interrupts back on once the reader makes room).
+TEST_CASE("arm pl011 stream: a reply after a full receive ring is sent, and the ring refills") {
+  // With QEMU's receive interrupt, the characters left in the FIFO raise nothing when the
+  // ring empties: the read that makes room has to bring a poll.
+  for (const bool edge : {false, true}) {
+    uart_pair f(true, edge);
+    auto a = f.a.connect();
+    auto b = f.b.connect();
+    const std::string burst(600, 'p');
+    io::completion<std::size_t> pw{};
+    start_detached(write_text(b, f, burst, pw));
+    for (int i = 0; i < 4000; ++i)
+      f.step();
+    CHECK_EQ(f.a.counters().received, 512u); // the ring is full; the rest waits
+    CHECK_EQ(f.ma.reg(0x038), 0u);
+    std::string reply(100, 'w');
+    for (std::size_t i = 0; i < reply.size(); ++i)
+      reply[i] = static_cast<char>('a' + i % 26);
+    io::completion<std::size_t> w{};
+    done_hook wh;
+    start_detached(write_text(a, f, reply, w), &wh);
+    // b reads the reply.
+    std::string got_b;
+    while (got_b.size() < reply.size()) {
+      io::completion<std::size_t> r{};
+      done_hook h;
+      start_detached(read_one(b, f, {}, r), &h);
+      for (int i = 0; i < 20000 && !h.done; ++i)
+        f.step();
+      REQUIRE(h.done);
+      REQUIRE(r.status.has_value());
+      got_b.append(reinterpret_cast<const char*>(r.buffer.bytes().data()), r.buffer.size());
+    }
+    CHECK(wh.done);
+    CHECK(got_b == reply);
+    // a reads the whole burst: the receive interrupts come back as the ring empties.
+    std::size_t got_a = 0;
+    while (got_a < burst.size()) {
+      io::completion<std::size_t> r{};
+      done_hook h;
+      start_detached(read_one(a, f, {}, r), &h);
+      for (int i = 0; i < 20000 && !h.done; ++i)
+        f.step();
+      REQUIRE(h.done);
+      REQUIRE(r.status.has_value());
+      REQUIRE(*r.status > 0);
+      got_a += *r.status;
+    }
+    CHECK_EQ(got_a, burst.size());
+    CHECK_EQ(f.ma.misuse + f.mb.misuse, 0u);
+  }
+}
+
+// Characters in the FIFO before the port opened (the host typing early): QEMU raised RX
+// for the first and open's ICR cleared it, so connect must bring a poll.
+TEST_CASE("arm pl011 stream: characters waiting at open are read without a new interrupt") {
+  uart_pair f(true, true);
+  f.a.stop();
+  for (char c : std::string_view("early"))
+    f.ma.receive(static_cast<std::uint8_t>(c));
+  REQUIRE(f.a.open(48'000'000, 115200));
+  auto a = f.a.connect();
+  io::completion<std::size_t> r{};
+  done_hook h;
+  start_detached(read_one(a, f, {}, r), &h);
+  for (int i = 0; i < 1000 && !h.done; ++i)
+    f.step();
+  REQUIRE(h.done);
+  REQUIRE(r.status.has_value());
+  CHECK(std::string_view(reinterpret_cast<const char*>(r.buffer.bytes().data()), r.buffer.size()) ==
+        "early");
+}
+
+// P13B-14: the BREAK is taken in steps at polls; nothing spins on the clock.
+TEST_CASE("arm pl011 stream: shutdown and close never wait on the clock") {
+  uart_pair f(true);
+  auto a = f.a.connect();
+  auto b = f.b.connect();
+  io::completion<std::size_t> w{};
+  start_detached(write_text(a, f, "bye", w));
+  for (int i = 0; i < 200; ++i)
+    f.step();
+  const std::int64_t before = f.ns;
+  CHECK(a.shutdown_write().has_value());
+  CHECK(f.ns - before < 10'000); // a few clock reads, not two character times (173 us)
+  CHECK(f.kicked);               // the next step comes from the poller
+  for (int i = 0; i < 400; ++i) {
+    const std::int64_t t = f.ns;
+    f.step();
+    CHECK(f.ns - t < 10'000);
+  }
+  CHECK_EQ(f.ma.breaks_sent, 1u);
+  io::completion<std::size_t> r1{}, r2{};
+  start_detached(read_one(b, f, {}, r1));
+  REQUIRE(r1.status.has_value());
+  CHECK_EQ(*r1.status, 3u);
+  start_detached(read_one(b, f, {}, r2));
+  REQUIRE(r2.status.has_value());
+  CHECK_EQ(*r2.status, 0u);           // the BREAK: end of file
+  CHECK_EQ(f.ma.reg(0x02c) & 1u, 0u); // released
+  // A close with the BREAK still held (stop right after) releases the line.
+  auto again = f.a.connect();
+  again.close();
+  f.step();
+  f.a.stop();
+  CHECK_EQ(f.ma.reg(0x02c) & 1u, 0u);
 }

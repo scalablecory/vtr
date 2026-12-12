@@ -59,8 +59,13 @@ void bcm_irq() noexcept {
     any = true;
   }
   if (src & (1u << bcm2835::local_line::mailbox0)) {
-    // Cleared before the bits are taken: a ring after this raises the line again.
+    // Cleared before the bits are taken: a ring after this raises the line again. The
+    // clear is a Device store that may complete late (early write acknowledgement), and
+    // the exchange that takes the bits orders only what follows it: without the DSB the
+    // clear could land after a sender's set and erase its ring while its bit sits in the
+    // doorbell word with nothing pending (P13B-5).
     local.p->clear(core, 0, local.p->mailbox(core, 0));
+    cpu::dsb_sy();
     aarch64::doorbell_interrupt();
     any = true;
   }
@@ -176,8 +181,12 @@ bool bind_irq(const devicetree::blob::specifier& s, unsigned line) noexcept {
   const unsigned l = bcm2835::line(s.cells[0], s.cells[1]);
   if (l >= bcm2835::armctrl_lines || bound[l])
     return false;
+  // Marked bound only once the controller took the line (a basic line past 7 is refused).
   bound[l] = static_cast<std::uint8_t>(line + 1);
-  return armctrl.p->enable(l);
+  if (armctrl.p->enable(l))
+    return true;
+  bound[l] = 0;
+  return false;
 }
 
 void rearm_irq(unsigned line) noexcept {
