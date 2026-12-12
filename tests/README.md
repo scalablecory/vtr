@@ -22,14 +22,14 @@ the test that proves it.
 A new kind of cross-library test gets its directory here when its first test is written.
 
 `audio-model/` contains a test-only executable model of the proposed audio/filter
-contracts and high-precision circuit fixtures. `smartvektor_model_test` verifies
+contracts and high-precision circuit fixtures. `contour_model_test` verifies
 software feasibility using the independently shipped `signal-filter` kernel;
 its frame/stream/crossfade adapters remain test-only. It does not implement the
 generic streaming framework or establish ZO fidelity.
 
 The same target additionally checks allocation-free composition of the public
 WAV/conversion/design/cascade components. The runnable file processor and its
-shared memory-I/O twin live in `examples/smartvektor-wav/`.
+shared memory-I/O twin live in `examples/contour-wav/`.
 
 ## Large test files
 

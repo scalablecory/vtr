@@ -1,0 +1,8 @@
+vtr_example(NAME contour_wav SOURCES main.cpp DEPS wav contour)
+vtr_test(NAME contour_wav_sim SOURCES sim.cpp DEPS wav contour LABELS "sim")
+vtr_fuzz(NAME contour_config_fuzz SOURCES config_fuzz.cpp DEPS wav contour CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+if(TARGET contour_wav AND VTR_BUILD_TESTS)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  add_test(NAME contour_wav_cli COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/cli_test.py $<TARGET_FILE:contour_wav>)
+  set_tests_properties(contour_wav_cli PROPERTIES TIMEOUT 120 LABELS "build-target:contour_wav")
+endif()

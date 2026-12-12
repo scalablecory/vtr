@@ -1,7 +1,0 @@
-cmake_minimum_required(VERSION 3.28)
-project(vtr-smartvektor VERSION 0.1.0 LANGUAGES CXX)
-include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
-vtr_library(NAME smartvektor KIND portable HEADER_ONLY DEPS audio-process filter-design)
-vtr_test(NAME smartvektor_test SOURCES tests/test.cpp DEPS smartvektor)
-vtr_benchmark(NAME smartvektor_bench SOURCES benchmarks/bench.cpp DEPS smartvektor)
-vtr_example(NAME smartvektor_example SOURCES examples/example.cpp DEPS smartvektor RUN FOOTPRINT smartvektor)

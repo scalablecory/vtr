@@ -12,7 +12,9 @@ Use separate experimental portable components: `audio-sample` for numeric/sample
 encoding, `wav` for incremental RIFF/WAVE and header writing, `filter-design` for
 analog first/second-order bilinear transforms, positive Hurwitz cubic factoring
 and peaking sections, `audio-process` for bounded interleaved frame execution,
-and `smartvektor` for the hypothetical patent-specific reference preparation.
+and `contour` for enhancement-profile preparation, initially the hypothetical
+patent-inspired reference. The owner selected the name Contour on 2026-12-11;
+SmartVektor and DigiZoid ZO remain inspirations rather than the engine identity.
 The hosted example owns file handles and explicitly checked allocations. A
 memory-source/sink twin executes the same composition.
 

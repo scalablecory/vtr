@@ -1,10 +1,16 @@
-# smartvektor-patents: parametric audio enhancement inspired by the DigiZoid ZO
+# Contour: parametric audio enhancement inspired by the DigiZoid ZO
 
 - Status: active
 - Started: 2026-12-10, from 1d40f19
 - Branch: `research/smartvektor-patents`
 - Worktree: `/tmp/vtr-smartvektor-patents`
 - Plan/index key: `smartvektor-patents` (the final component of the branch name)
+
+The owner selected **Contour** (`contour`) as the engine name on 2026-12-11.
+SmartVektor / DigiZoid ZO remain inspirations. Branch, plan and research filenames
+retain their historical topic; earlier log entries and review reports use the
+names current at their recorded revisions. The active API/package rename map is
+[contour-rename.md](../../research/projects/smartvektor/contour-rename.md).
 
 ## Request
 
@@ -458,6 +464,12 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
 
 ## Work items
 
+- [x] Rename the active engine/package, namespace, headers, build targets, WAV
+      app and tests from SmartVektor to owner-selected Contour. Preserve patent
+      provenance and historical research records; verify current usage, mutation
+      recipes, independent packaging and integrations before committing the rename.
+      Full Contour gate, three hosted integration profiles and independent review
+      pass; source/config equivalence and all 36 mutation anchors are checked.
 - [x] Research improvements beyond the patent reference against the implemented
       path; retain source links, component boundaries and a reproducible strength
       probe. See `research/projects/smartvektor/beyond-patents.md`. This completes
@@ -494,7 +506,7 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       bands and the bass/treble default. Default output float32 avoids automatic
       clipping; integer output clipping must be an explicit selected policy.
       Code is present in five separate portable components and the hosted
-      `smartvektor_wav` example; evidence is recorded in
+      `contour_wav` example; evidence is recorded in
       `research/projects/smartvektor/wav-example.md`. All five gates, three hosted
       profiles, real-file integration, independent review, fuzz campaigns and
       all 22 compile-valid mutations pass. Partial: required first quiet-machine
@@ -924,3 +936,26 @@ current research/design scope; they are not claimed complete by documentation.
   not an audibility, hardware-fidelity or sound-improvement claim. Proposed
   texture/dynamics/control/protection stages remain unimplemented; no defaults
   or runtime code changed. New sound selection requires comparative listening.
+- 2026-12-11: Owner requests a new source-code name because the evolving engine
+  will exceed SmartVektor, retaining it as an inspiration, and selects Contour.
+  Renamed the active package/namespace/header, examples and tests, including
+  registry, CMake dependencies, fuzz/replay targets, CLI labels and mutation paths.
+  Historical patent research and original self-review text retain their identity.
+  Rename validation and independent review are in progress; DSP behavior is
+  intended to remain identical in this naming-only change.
+- 2026-12-12: Continued and completed rename validation. Contour passes the full
+  component gate: GCC/Clang/ASan, 23 tidy translation units, four freestanding
+  links, dependency/release checks and standalone configure/build/tests. All 56
+  native cases, independent CLI and three fuzz replays pass each hosted profile;
+  six tool tests pass. Independent review finds no remaining rename defect in
+  `plan/reviews/2026-12-12-contour-rename.md`; it checks 16 full-file equivalences
+  and all 36 mutation anchors/target declarations. The author's separate
+  14-source/config normalization also finds no DSP/config differences.
+  Fixed a renamed test's expected alphabetic target order. Initial ASan driver
+  was intentionally stopped in its verified owned process tree after missing
+  native executables made CTest omit commands and trigger a whole-tree build.
+  Explicitly built audio targets, confirmed zero fallback cases, and reran the
+  full targeted ASan suite successfully. Documented this prerequisite in tools
+  guidance. SmartVektor attribution and historical research/self-review stay;
+  current API, app, docs and recipes use Contour. Existing performance/calibration
+  and future enhancement gaps remain separately open.

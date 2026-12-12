@@ -83,11 +83,11 @@ endif()
 
 # Cross-library tests (tests/README.md).
 if(VTR_BUILD_EXAMPLES AND NOT VTR_FREESTANDING)
-  add_subdirectory(examples/smartvektor-wav "${CMAKE_BINARY_DIR}/vtr/smartvektor-wav")
+  add_subdirectory(examples/contour-wav "${CMAKE_BINARY_DIR}/vtr/contour-wav")
 endif()
-vtr_test(NAME smartvektor_model_test SOURCES tests/audio-model/smartvektor_model_test.cpp DEPS smartvektor wav)
-if(TARGET smartvektor_model_test)
-  target_link_options(smartvektor_model_test PRIVATE
+vtr_test(NAME contour_model_test SOURCES tests/audio-model/contour_model_test.cpp DEPS contour wav)
+if(TARGET contour_model_test)
+  target_link_options(contour_model_test PRIVATE
     -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=aligned_alloc,--wrap=posix_memalign,--wrap=free)
 endif()
 vtr_test(NAME tcp_differential_test SOURCES tests/interoperability/tcp_differential.cpp

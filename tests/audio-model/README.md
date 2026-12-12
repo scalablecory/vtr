@@ -19,7 +19,7 @@ The active table remains borrowed until replacement/unbind. Coefficients must st
 immutable throughout their borrow. History projection is a separate kernel
 primitive, with an excited-DC comparison that exposes the cold bank's settling dip.
 
-`smartvektor_model_test.cpp` tests explicit caller-backed typed state/frame scratch,
+`contour_model_test.cpp` tests explicit caller-backed typed state/frame scratch,
 frame-atomic float32 conversion, partial progress, EOF/tails, failure and selected
 allocation constraints. Borrowed coefficient/state/scratch spans must stay alive
 and immutable/exclusive as appropriate; the model is single-threaded. It has no
@@ -27,7 +27,7 @@ runtime coefficient designer, planar adapter, lookahead or automation queue.
 
 One cross-component test additionally watches the public WAV/sample-conversion,
 coefficient-preparation and cascade path for C/C++ allocation while processing
-excited stereo blocks. The hosted [WAV example](../../examples/smartvektor-wav/README.md)
+excited stereo blocks. The hosted [WAV example](../../examples/contour-wav/README.md)
 uses those public components; it does not link the private adapters here.
 
 `reference.hpp` is generated at 80 decimal digits from hypothetical circuit values
@@ -38,12 +38,12 @@ assumptions remain shared. Pinned generation/verification uses decision 0034.
 Build/run through the repository wrapper:
 
 ```sh
-python3 tools/check.py build smartvektor_model_test
-python3 tools/check.py test smartvektor_model_test
-python3 tools/check.py build -p linux-clang smartvektor_model_test
-python3 tools/check.py test -p linux-clang smartvektor_model_test
-python3 tools/check.py build -p linux-asan smartvektor_model_test
-python3 tools/check.py test -p linux-asan smartvektor_model_test
+python3 tools/check.py build contour_model_test
+python3 tools/check.py test contour_model_test
+python3 tools/check.py build -p linux-clang contour_model_test
+python3 tools/check.py test -p linux-clang contour_model_test
+python3 tools/check.py build -p linux-asan contour_model_test
+python3 tools/check.py test -p linux-asan contour_model_test
 python3 tools/mutate.py --spec tests/audio-model/mutations.json
 ```
 

@@ -1,8 +1,11 @@
-# Reusable WAV and executable SmartVektor file path
+# Reusable WAV and executable Contour file path
+
+2026-12-11. Contour is the owner-selected engine name; SmartVektor remains an
+inspiration and the historical research topic. Current commands below use Contour.
 
 2026-12-11. Owner-requested extension to the ad-hoc plan. The runnable example is
-[smartvektor-wav](../../../examples/smartvektor-wav/README.md), with a small
-[default configuration](../../../examples/smartvektor-wav/default.conf).
+[contour-wav](../../../examples/contour-wav/README.md), with a small
+[default configuration](../../../examples/contour-wav/default.conf).
 
 The reusable pieces are independently packaged experimental 0.1.0 components:
 
@@ -12,7 +15,7 @@ The reusable pieces are independently packaged experimental 0.1.0 components:
 | wav | Incremental RIFF/WAVE preamble and trailer parsing, caller-managed payload, known-size header writing |
 | filter-design | Order-one/two bilinear transforms, bounded positive-Hurwitz cubic factorization, Q-based peaking sections |
 | audio-process | Arbitrary caller-backed section/channel cascade, one-frame windows, progress, named sticky faults and explicit lifecycle |
-| smartvektor | Four-section realization of the loaded Figure-3 transfer with hypothetical reference values and continuous bass/treble |
+| contour | Enhancement profile preparation; initial four-section Figure-3 reference with hypothetical values and continuous bass/treble |
 
 The hosted example owns files and checked allocations. Its memory-source/sink
 twin executes the same preparation/rendering code. Coefficients, state, scratch,
@@ -128,12 +131,12 @@ python3 tools/perf/lock.py run --wait 600 -- build/linux-clang/vtr/wav/wav_bench
 ## Reproducing checks
 
 Run the five component gates with `python3 tools/check.py gate NAME` for
-`audio-sample`, `wav`, `filter-design`, `audio-process` and `smartvektor`.
+`audio-sample`, `wav`, `filter-design`, `audio-process` and `contour`.
 The targeted cross-component suite is:
 
 ```sh
-python3 tools/check.py test sample_test,wav_test,filter_design_test,audio_process_test,smartvektor_test,smartvektor_wav_sim,smartvektor_wav_cli,smartvektor_model_test,audio_sample_fuzz_replay,wav_fuzz_replay,smartvektor_config_fuzz_replay
-python3 tools/mutate.py --spec examples/smartvektor-wav/mutations.json
+python3 tools/check.py test sample_test,wav_test,filter_design_test,audio_process_test,contour_test,contour_wav_sim,contour_wav_cli,contour_model_test,audio_sample_fuzz_replay,wav_fuzz_replay,contour_config_fuzz_replay
+python3 tools/mutate.py --spec examples/contour-wav/mutations.json
 python3 -m unittest discover -s tools/tests -p test_check_targets.py -v
 python3 tools/compliance/compliance.py check riff-wave
 ```

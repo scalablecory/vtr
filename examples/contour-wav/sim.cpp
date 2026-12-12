@@ -35,7 +35,7 @@ struct memory_sink {
     return n;
   }
 };
-TEST_CASE("smartvektor-wav: config accepts repeated bands and rejects every ambiguous setting") {
+TEST_CASE("contour-wav: config accepts repeated bands and rejects every ambiguous setting") {
   std::array<wav_app::band, 4> bands{};
   auto c = wav_app::parse(
       "strength=.3\nband=80,.7,3\nband=3000,1,-2\noutput=pcm16\nclipping=hard\n", bands);
@@ -53,10 +53,10 @@ TEST_CASE("smartvektor-wav: config accepts repeated bands and rejects every ambi
   REQUIRE(plus);
   CHECK(plus->gain_db == 3 && plus->strength == .001 && plus->bands[0].db == 3);
 }
-TEST_CASE("smartvektor-wav: bounded partial IO composition matches independent 80 digit oracle") {
+TEST_CASE("contour-wav: bounded partial IO composition matches independent 80 digit oracle") {
   for (const auto& fixture : zo_test_data::fixtures) {
     using namespace vtr;
-    auto co = smartvektor::prepare(fixture.rate);
+    auto co = contour::prepare(fixture.rate);
     REQUIRE(co);
     std::array<signal_filter::section_state, 4> state{};
     std::array<double, 1> scratch{};
@@ -76,7 +76,7 @@ TEST_CASE("smartvektor-wav: bounded partial IO composition matches independent 8
       CHECK(std::abs(actual[i] + fixture.expected[i]) < 2e-6);
   }
 }
-TEST_CASE("smartvektor-wav: PCM16 to float32 bypass partial IO and explicit tail") {
+TEST_CASE("contour-wav: PCM16 to float32 bypass partial IO and explicit tail") {
   using namespace vtr;
   std::array<float, 600> input{};
   for (std::size_t i = 0; i < input.size(); ++i)
@@ -109,7 +109,7 @@ TEST_CASE("smartvektor-wav: PCM16 to float32 bypass partial IO and explicit tail
   for (std::size_t i = 600; i < 606; ++i)
     CHECK(decoded[i] == 0);
 }
-TEST_CASE("smartvektor-wav: permanent IO failure and exhausted workspaces terminate") {
+TEST_CASE("contour-wav: permanent IO failure and exhausted workspaces terminate") {
   memory_source bad{{}, 17, true};
   CHECK(wav_app::inspect(bad).error() == wav_app::error::read);
   CHECK(bad.calls == 1);
@@ -127,7 +127,7 @@ TEST_CASE("smartvektor-wav: permanent IO failure and exhausted workspaces termin
   CHECK(failing.calls == 2);
 }
 
-TEST_CASE("smartvektor-wav: caller storage and render failures are reported without spinning") {
+TEST_CASE("contour-wav: caller storage and render failures are reported without spinning") {
   using namespace vtr;
   std::array<std::byte, 46> file{};
   REQUIRE(wav::write_header({wav::format::pcm_s16, 1, 48000}, 1, file));
@@ -155,7 +155,7 @@ TEST_CASE("smartvektor-wav: caller storage and render failures are reported with
   CHECK(wav_app::render(source, sink, *r, cfg, co, work).error() == wav_app::error::read);
 }
 
-TEST_CASE("smartvektor-wav: every extra band is independently prepared beyond two knobs") {
+TEST_CASE("contour-wav: every extra band is independently prepared beyond two knobs") {
   std::array<wav_app::band, 17> bands{};
   for (std::size_t i = 0; i < bands.size(); ++i)
     bands[i] = {100 + 100 * static_cast<double>(i), .7, static_cast<double>(i) - 8};

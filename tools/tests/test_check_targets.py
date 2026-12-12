@@ -25,17 +25,17 @@ class ScriptBuildTargets(unittest.TestCase):
     def test_script_builds_declared_app_without_whole_tree(self):
         result, build = self.run_plan({'cli': (
             ['/usr/bin/python3', 'cli_test.py', 'app'],
-            {'LABELS': ['build-target:smartvektor_wav']})})
+            {'LABELS': ['build-target:contour_wav']})})
         self.assertEqual(result, 0)
-        build.assert_called_once_with('linux-asan', ['smartvektor_wav'])
+        build.assert_called_once_with('linux-asan', ['contour_wav'])
 
     def test_mixed_binary_and_script_preserve_all_prerequisites(self):
         exe = str(Path(check.ROOT) / 'build/linux-asan/wav_test')
         result, build = self.run_plan({'unit': ([exe], {}), 'cli': (
             ['/usr/bin/python3', 'cli_test.py'],
-            {'LABELS': ['build-target:smartvektor_wav', 'build-target:helper']})})
+            {'LABELS': ['build-target:contour_wav', 'build-target:helper']})})
         self.assertEqual(result, 0)
-        build.assert_called_once_with('linux-asan', ['helper', 'smartvektor_wav', 'wav_test'])
+        build.assert_called_once_with('linux-asan', ['contour_wav', 'helper', 'wav_test'])
 
     def test_legacy_script_still_builds_whole_tree(self):
         result, build = self.run_plan({'qemu': (['qemu_run.py', '--image', 'app.img'], {})})

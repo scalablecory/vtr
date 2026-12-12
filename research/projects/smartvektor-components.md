@@ -5,6 +5,11 @@ Observed: 2026-12-10, repository baseline 1d40f19, on branch
 an accepted architecture decision or an implementation claim. Component names
 are provisional. See the [living plan](../../plan/adhoc/smartvektor-patents.md).
 
+Naming follow-up, 2026-12-11: the owner selected **Contour** (`contour`) for the
+evolving engine. SmartVektor remains an inspiration and historical research topic;
+the proposal's engine labels below now use Contour. See the
+[source/package rename map](smartvektor/contour-rename.md).
+
 Follow-up, 2026-12-10: the owner requested reusable connectable streaming filters,
 with this EQ as the first consumer. The [streaming design](../../design/streaming-filters.md)
 and decision [0045](../../design/decisions/0045-connectable-streaming-filters.md)
@@ -83,7 +88,7 @@ An edge means the parent uses the child's API. Repeated names refer to the same
 independently shipped component, not duplicate implementations.
 
 ```text
-smartvektor                              NEW, media: contour policy and presets
+contour                                 NEW, media: contour policy and presets
 |-- parametric-eq                        NEW, media: arbitrary configured bands
 |   |-- filter-design                    NEW, media: coefficients from parameters
 |   |   |-- signal-filter                NEW, media: coefficient/state contracts
@@ -107,7 +112,7 @@ inside their component: do not create a package for every multiply, ramp shape,
 filter type or descriptor field. Generic math additions belong in `fmath` (or
 another justified math component), never in the SmartVektor preset code.
 
-### 1. `smartvektor`: enhancement policy, not DSP primitives
+### 1. `contour`: enhancement policy, not DSP primitives
 
 Owns the ZO-inspired contour family, preset definitions, normalized strength
 mapping, named macro controls and the composition of selected processing stages.
@@ -310,7 +315,7 @@ then build bottom-up. Proposed order:
    and `audio-control` can then proceed independently, reusing existing `fmath`.
 3. `filter-design`, including high-precision coefficient/response references.
 4. `audio-process` and `parametric-eq`, with moving-window and reconfiguration tests.
-5. `smartvektor`, comparing its presets with the reference and listening target.
+5. `contour`, comparing its presets with the reference and listening target.
 6. Only after an experiment justifies them, the relevant conditional components.
 
 Per-component tests must prove its own behavior, not only a SmartVektor demo.
@@ -369,7 +374,7 @@ model now composes this kernel with separate test-only frame, stream and optiona
 crossfade policies. Conditioning remains an offline preparation experiment.
 
 The owner's WAV/app extension now adds `audio-sample`, `wav`, `filter-design`,
-`audio-process` and `smartvektor`, each with independent packaging. The bounded
+`audio-process` and `contour`, each with independent packaging. The bounded
 file example consumes these public components and exposes repeated peaking bands;
 it no longer requires the private contract model to process audio. Scope, evidence
 and remaining release checks are in [the WAV implementation report](smartvektor/wav-example.md).

@@ -15,6 +15,7 @@
 #include <vtr/buffer/chain.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/buffer/shared.hpp>
+#include <vtr/contour/model.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/core/panic.hpp>
@@ -51,7 +52,6 @@
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/pools/object_pool.hpp>
 #include <vtr/signal_filter/section.hpp>
-#include <vtr/smartvektor/model.hpp>
 #include <vtr/sync/sync.hpp>
 #include <vtr/tcp/tcp.hpp>
 #include <vtr/telemetry/counters.hpp>
@@ -77,7 +77,7 @@ int vtr::platform::app_main() noexcept {
   if (!sample || *sample != .125 || state.z1 != .09375)
     return 1;
   volatile double rate = 48000;
-  auto coefficients = smartvektor::prepare(rate);
+  auto coefficients = contour::prepare(rate);
   auto band = filter_design::peaking(rate, 1000, .7, 3);
   if (!coefficients || !band)
     return 2;

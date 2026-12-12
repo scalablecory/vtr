@@ -4,8 +4,9 @@
 #include <vtr/audio_process/cascade.hpp>
 #include <vtr/filter_design/design.hpp>
 
-namespace vtr::smartvektor {
-// Explicitly hypothetical Figure-3 reference, not recovered ZO component values.
+namespace vtr::contour {
+// Contour's initial reference is inspired by DigiZoid SmartVektor / Paul Berg.
+// Explicitly hypothetical Figure-3 values, not recovered ZO component values.
 // Knobs map continuously to 100..100000 ohms; center matches the research fixture.
 struct controls {
   double bass = 9900. / 99900., treble = 9900. / 99900.;
@@ -38,4 +39,4 @@ prepare(double rate, controls knobs = {}) noexcept {
     return std::unexpected(error::unrepresentable);
   return std::array{*front, *shaping, *shelving, *coupling};
 }
-} // namespace vtr::smartvektor
+} // namespace vtr::contour

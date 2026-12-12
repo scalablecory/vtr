@@ -1,13 +1,16 @@
-# smartvektor
+# contour
 
 Status: experimental (0.1.0).
 
-Target `vtr::smartvektor`, include `<vtr/smartvektor/model.hpp>`.
+Target `vtr::contour`, include `<vtr/contour/model.hpp>`.
 
 Untrusted input: none
-Footprint gate: `smartvektor_footprint`
+Footprint gate: `contour_footprint`
 
-Experimental ideal Figure-3 patent-topology preparation for the WAV example.
+Contour is the project's evolving audio enhancement engine. Its initial default
+is inspired by DigiZoid's SmartVektor patents and the ZO product line (Paul Berg).
+The current implementation prepares the ideal Figure-3 topology for the WAV example;
+future texture and dynamics stages are separately planned.
 `prepare(rate, controls)` returns four independently stable binary64 sections;
 `controls` exposes continuous bass and treble. Rate accepts 10,000–192,000
 frames/second, including fractional rates; default controls match the hypothetical
@@ -48,12 +51,12 @@ Resampling, device/file I/O, automatic loudness, noise shaping and universal mov
 
 ## Verification
 
-All three `smartvektor_test` cases pass GCC, optimized Clang and ASan, covering
+All three `contour_test` cases pass GCC, optimized Clang and ASan, covering
 the 96 rate/control grid, deterministic preparation/silence, and excited stereo
 against independent mono execution. The full component gate and independent
-review pass; the standalone example is `smartvektor_example`. The WAV composition
+review pass; the standalone example is `contour_example`. The WAV composition
 also compares with six committed 80-digit time fixtures; FMA/mutation/allocation
 evidence is recorded in the
 [validation report](../../../research/projects/smartvektor/wav-example.md).
-`smartvektor_bench` provides the first benchmark target; quiet-machine baseline
+`contour_bench` provides the first benchmark target; quiet-machine baseline
 numbers remain pending and no throughput claim is made from smoke runs.

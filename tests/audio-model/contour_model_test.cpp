@@ -13,7 +13,7 @@
 #include <limits>
 #include <new>
 #include <span>
-#include <vtr/smartvektor/model.hpp>
+#include <vtr/contour/model.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/wav/wav.hpp>
 
@@ -774,7 +774,7 @@ TEST_CASE("audio libraries: public prepare conversion and processing allocate no
   bool ok = true;
   {
     allocation_watch::scope watch;
-    auto coefficients = vtr::smartvektor::prepare(11111.25);
+    auto coefficients = vtr::contour::prepare(11111.25);
     auto band = vtr::filter_design::peaking(11111.25, 80, .7, 3);
     auto size = vtr::audio_process::requirements(2, 4);
     ok = coefficients.has_value() && band.has_value() && size.has_value();

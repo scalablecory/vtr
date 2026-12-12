@@ -54,7 +54,7 @@ automatic parameter ramps, physical ZO calibration, denoising and limiting.
 
 Eight `signal_filter_test` cases compare with an independent long-double direct recurrence,
 checks stored-coefficient boundaries, errors, constexpr behavior and history
-projection. The cross-component `smartvektor_model_test` adds 80-digit reference
+projection. The cross-component `contour_model_test` adds 80-digit reference
 fixtures and 27 instrumented caller-storage/transition cases. GCC, optimized
 Clang, ASan/UBSan and FMA-enabled probes pass. The component gate passes host,
 four freestanding link builds, standalone tests, dependency/release checks and

@@ -1,15 +1,15 @@
-# SmartVektor WAV example
+# Contour WAV example
 
 Bounded-block file processor composing `wav`, `audio-sample`, `filter-design`,
-`audio-process` and `smartvektor`. These are independent portable library
+`audio-process` and `contour`. These are independent portable library
 components under `libraries/media/`; only this app owns filesystem I/O and heap
 allocation. It never reads the whole audio stream into memory.
 
 Build and run from the repository:
 
 ```sh
-python3 tools/check.py build smartvektor_wav
-build/linux-gcc/vtr/smartvektor-wav/smartvektor_wav input.wav output.wav examples/smartvektor-wav/default.conf
+python3 tools/check.py build contour_wav
+build/linux-gcc/vtr/contour-wav/contour_wav input.wav output.wav examples/contour-wav/default.conf
 ```
 
 The output path must be new. The app rejects an existing file, including aliases
@@ -69,7 +69,7 @@ channel-count double scratch, 256 × channel-count float32 samples and
 256 × channel-count × 8 byte workspace. All allocation failures are checked before
 opening output. All library calls remain allocation-free.
 
-The memory-source/sink simulated twin (`smartvektor_wav_sim`) runs the same
+The memory-source/sink simulated twin (`contour_wav_sim`) runs the same
 `app.hpp` composition under partial reads/writes and failures. The CLI integration
 test decodes PCM and float output independently in Python, checks bypass/DSP,
 config errors, truncation and input/output alias preservation. Native reference

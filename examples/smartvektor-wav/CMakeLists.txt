@@ -1,8 +1,0 @@
-vtr_example(NAME smartvektor_wav SOURCES main.cpp DEPS wav smartvektor)
-vtr_test(NAME smartvektor_wav_sim SOURCES sim.cpp DEPS wav smartvektor LABELS "sim")
-vtr_fuzz(NAME smartvektor_config_fuzz SOURCES config_fuzz.cpp DEPS wav smartvektor CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
-if(TARGET smartvektor_wav AND VTR_BUILD_TESTS)
-  find_package(Python3 REQUIRED COMPONENTS Interpreter)
-  add_test(NAME smartvektor_wav_cli COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/cli_test.py $<TARGET_FILE:smartvektor_wav>)
-  set_tests_properties(smartvektor_wav_cli PROPERTIES TIMEOUT 120 LABELS "build-target:smartvektor_wav")
-endif()

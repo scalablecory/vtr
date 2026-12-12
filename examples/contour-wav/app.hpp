@@ -6,7 +6,7 @@
 #include <expected>
 #include <span>
 #include <string_view>
-#include <vtr/smartvektor/model.hpp>
+#include <vtr/contour/model.hpp>
 #include <vtr/wav/wav.hpp>
 
 namespace wav_app {
@@ -15,7 +15,7 @@ struct band {
   double frequency, q, db;
 };
 struct settings {
-  vtr::smartvektor::controls knobs{};
+  vtr::contour::controls knobs{};
   double strength = 1, gain_db = 0;
   vtr::audio_sample::format output = vtr::audio_sample::format::float32;
   vtr::audio_sample::clipping clipping = vtr::audio_sample::clipping::reject;
@@ -196,9 +196,9 @@ prepare(vtr::wav::description format, settings cfg,
   if (cfg.bands.size() > std::numeric_limits<std::size_t>::max() - 4 ||
       sections.size() < cfg.bands.size() + 4)
     return std::unexpected(error::storage);
-  const auto base = vtr::smartvektor::prepare(format.sample_rate, cfg.knobs);
+  const auto base = vtr::contour::prepare(format.sample_rate, cfg.knobs);
   if (!base)
-    return std::unexpected(base.error() == vtr::smartvektor::error::invalid_rate
+    return std::unexpected(base.error() == vtr::contour::error::invalid_rate
                                ? error::unsupported_rate
                                : error::design);
   std::copy(base->begin(), base->end(), sections.begin());

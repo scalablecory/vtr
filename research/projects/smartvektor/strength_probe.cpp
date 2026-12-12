@@ -5,7 +5,7 @@
 #include <cmath>
 #include <complex>
 #include <cstdio>
-#include <vtr/smartvektor/model.hpp>
+#include <vtr/contour/model.hpp>
 
 int main() {
   constexpr std::array rates{10000., 11111.25, 44100., 48000., 96000., 192000.};
@@ -16,7 +16,7 @@ int main() {
   for (double rate : rates)
     for (double bass : knobs)
       for (double treble : knobs) {
-        auto sections = vtr::smartvektor::prepare(rate, {bass, treble});
+        auto sections = vtr::contour::prepare(rate, {bass, treble});
         if (!sections)
           return 1;
         for (unsigned i = 0; i <= 1000; ++i) {

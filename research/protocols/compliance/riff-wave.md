@@ -16,7 +16,7 @@ partial solely for the new libraries' required first quiet performance baselines
 | 2 | fmt | MUST | channels, rate, alignment and byte rate agree | partial: quiet baseline pending | `reader` | "wav: truncation chunk overflow and invalid formats are rejected" |
 | 3 | extensible fmt | MUST | subformat GUID, valid/container bits and channel mask agree | partial: quiet baseline pending | `reader` | "wav: extensible GUID valid bits mask and empty unknown chunks are bounded" |
 | 4 | data | MUST | integral frames, variable preamble, duplicate-data rejection and trailer pad | partial: quiet baseline pending | `reader` | "wav: payload handoff validates trailer bounds padding and duplicates" |
-| 5 | output | MUST | RIFF/fmt/data sizes, extensible fmt and float fact | partial: quiet baseline pending | `write_header` | "wav: all output formats parse in every split with bounded windows"; `smartvektor_wav_cli` |
+| 5 | output | MUST | RIFF/fmt/data sizes, extensible fmt and float fact | partial: quiet baseline pending | `write_header` | "wav: all output formats parse in every split with bounded windows"; `contour_wav_cli` |
 | 6 | PCM encoding | MUST | offset-binary8, signed16/24/32 little-endian samples | partial: quiet baseline pending | `decode` | "audio-sample: every PCM16 code decodes against exact rational scale"; "audio-sample: all encodings roundtrip endpoints and signed PCM24" |
 | 7 | float encoding | MUST | float32/64 with explicit nonfinite/range policy | partial: quiet baseline pending | `decode` | "audio-sample: rejects block faults before any output and clips only explicitly" |
 | 8 | extensions | optional | compressed, RF64, RIFX, wavl, arbitrary valid-bit packing | not offered | none | none |

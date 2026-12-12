@@ -70,7 +70,7 @@ auto allocate(std::size_t n) {
 } // namespace
 int main(int argc, char** argv) {
   if (argc != 4) {
-    std::fprintf(stderr, "usage: smartvektor_wav INPUT.wav OUTPUT.wav CONFIG.txt\n");
+    std::fprintf(stderr, "usage: contour_wav INPUT.wav OUTPUT.wav CONFIG.txt\n");
     return 2;
   }
   using file_ptr = std::unique_ptr<std::FILE, close_file>;
