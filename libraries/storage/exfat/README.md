@@ -201,19 +201,27 @@ TRIM, repair.
   variants) checked by `fsck.exfat -n`.
 - Crash consistency (`exfat_test`, the guarantees above): a workload of creates, appends
   (a file growing in place, then as a chain), a new directory with twelve entries, a
-  truncate, a remove and an overwrite, with a power cut at every one of its writes (four
-  fault seeds each) with 512-byte clusters, and at every second with 4 KiB clusters,
-  each with its own fault seed (lost, torn and reordered unflushed writes). After each:
-  the volume mounts; no cross-link, no cluster in use marked free, no bad chain, no bad
-  boot region; the three untouched files read back exactly; a file synced before the
-  cut reads back exactly. The test prints how many volumes came back clean and with each
-  allowed inconsistency; on 2026-12-11: 236 cuts with 512-byte clusters, all mounted, 153
-  clean, 80 with lost clusters, 19 with a length mismatch, 2 with a bad entry set, 16
-  with duplicate directory sets; 52 cuts with 4 KiB clusters, 40 clean, 12 with lost
-  clusters. The sweep found that a directory's set updated in place loses the directory
+  truncate, a remove, an overwrite and a rename across directories, with a power cut at
+  every one of its writes with 512-byte clusters (a four-sector cache, three fault draws
+  each, and a sixteen-sector one, two), and at every second with 4 KiB clusters (lost,
+  torn and reordered unflushed writes). After each: the volume mounts, found dirty and
+  refusing writes; at most one cross-link, and then two sets naming one chain (both
+  names of the renamed file, or a growing directory's two sets); no cluster in use
+  marked free, no bad chain, no bad boot region; the three untouched files read back
+  exactly; a file synced before the cut reads back exactly. Then `repair()`: clean,
+  never both names, every file the workload touched absent or holding bytes of one of
+  its versions; then the other name and two files removed and a file written into what
+  they freed: clean, every file intact. `VTR_CRASH_DRAWS=16` multiplies the draws for a
+  soak. On 2026-12-11: 329 cuts with 512-byte clusters, all mounted, 153 clean, 161 with
+  lost clusters, 37 with a length mismatch, 6 with a bad entry set, 23 with two sets
+  naming one chain (4 of them the renamed file), 176 changed by repair; 59 cuts with
+  4 KiB clusters, 16 clean, 43 with lost clusters. The sweep found that a directory's set updated in place loses the directory
   when its sector tears (a synced file below it vanished); the copy of point 3 followed.
   A rename cut at every write, eight seeds each: the file keeps at least one name with
-  its bytes; duplicates only when both names remain, never a cross-link.
+  its bytes; a cross-link only when both names remain; repaired, the file has one name,
+  and removing the other and writing a new file into what that freed (the review's
+  P12S-2 repro) leaves it intact. A system cluster the bitmap calls free makes the
+  mount need repair; a read past 2^32 clusters is `corrupt`.
 - Write order, on a write-through device cut at every write (a write is durable when
   issued, so the cut shows the issue order), on a volume whose only free clusters hold
   old bytes that look like file entries: a directory grown into such a cluster never

@@ -157,16 +157,26 @@ with bytes above 0x7F are shown as stored), the volume label after formatting, T
   library; files and a directory written by it, then `fsck.fat -n` clean and `mtype`
   reading them; this library's format checked by `fsck.fat -n`.
 - Crash consistency (`fat_test`, the guarantees above): a workload of creates, appends,
-  a new directory with twelve entries, a truncate, a remove and an overwrite, with a
-  power cut at every one of its writes on FAT12 and FAT16 (four fault seeds each) and at
-  every third on FAT32, each with its own fault seed (lost, torn and reordered unflushed
-  writes). After each:
-  the volume mounts; no cross-link, no bad `.`/`..`; the three untouched files read back
-  exactly; a file synced before the cut reads back exactly. The test prints how many
-  volumes came back clean and how many with each allowed inconsistency; on 2026-12-11:
-  372 cuts on FAT12 and FAT16, all mounted, 266 clean, 77 with lost clusters, 40 with
-  FAT copies differing, 32 with a size mismatch, 1 with a chain into a free cluster, 2
-  with orphan long names; 16 cuts on FAT32, 11 clean.
+  a new directory with twelve entries, a truncate, a remove and an overwrite, from a
+  volume whose FAT copies already differ, with a power cut at every one of its writes on
+  FAT12 (a four-sector cache, which syncs in the middle of operations) and FAT16 (a
+  sixteen-sector one), three fault draws each, and at every second on FAT32 with FSInfo
+  (lost, torn and reordered unflushed writes). After each: the volume mounts, found
+  dirty and refusing writes; no cross-link, no bad `.`/`..`; the three untouched files
+  read back exactly; a file synced before the cut reads back exactly. Then `repair()`:
+  the checker finds the volume clean, every file the workload touched holds bytes of
+  one of its versions, and writes after it (two removes, a file reusing what they
+  freed, a new entry) leave it clean with every file intact. `VTR_CRASH_DRAWS=16`
+  multiplies the draws for a soak. On 2026-12-11: 309 cuts on FAT12 and FAT16, all
+  mounted, 143 clean, 131 with lost clusters, 50 with FAT copies differing, 28 with a
+  size mismatch, 7 with orphan long names, 166 changed by repair; 27 cuts on FAT32, 16
+  clean, 2 with FSInfo stale.
+- Repair (`fat_test`): each kind of damage the checker finds, repaired and clean from a
+  new mount; a chain into a free cluster cut before a new file takes every free
+  cluster and the file grows (the review's P12S-2 shape); writes refused until then; a
+  FAT32 root chain into a free cluster; truncate of a looping chain refused; a looping
+  chain under a size past the volume ending in `corrupt` for reads and writes; 200
+  appends at 3200 clusters costing 4 sector reads, as at the start (1).
 - Write order, on a write-through device cut at every write (a write is durable when
   issued, so the cut shows the issue order), on a volume whose only free clusters hold
   old nonzero bytes: a directory grown into such a cluster never lists them, and a file
@@ -187,5 +197,6 @@ with bytes above 0x7F are shown as stored), the volume label after formatting, T
 ## Benchmarks
 
 `fat_bench`: `stat` of the 64th long name in a directory, a 64 KiB overwrite and read
-through a 16-sector cache, create and remove. Not yet measured (the machine was shared
+through a 16-sector cache, a 512-byte append to a 4 to 8 MiB file, create and remove.
+Not yet measured (the machine was shared
 with other sessions' builds).
