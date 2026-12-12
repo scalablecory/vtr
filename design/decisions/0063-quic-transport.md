@@ -63,7 +63,10 @@ Bounded structures that can overflow, and what happens:
 - Received packet-number ranges: the oldest range is dropped and packets below the
   retained floor are treated as duplicates (RFC 9000 13.2.3 allows discarding old state).
 - Stream and CRYPTO receive ranges: a frame that would need another gap is dropped
-  (counted); the peer retransmits it.
+  (counted), and the packet that carried it is not acknowledged, so the peer declares it
+  lost and sends its frames again (every frame is safe to process twice). Acknowledging
+  it would make the drop permanent: the sender frees acknowledged bytes and never resends
+  them (review P11Q-1, 2026-12-12; this record said "the peer retransmits it" before).
 - Stream acknowledged ranges: an acknowledgement that would need another range is turned
   into a retransmission (sending acknowledged bytes again is harmless; forgetting them
   would stall the stream).
@@ -111,10 +114,15 @@ Server side:
 - **A. A sans-I/O `endpoint` over a fixed array of connection slots:** it routes datagrams
   by destination connection ID (a linear search of the slots' IDs: fine for tens of
   connections, a hash table when a composition needs thousands), creates a connection for
-  a valid client Initial (at least 1200 bytes), answers unsupported versions with Version
-  Negotiation, optionally answers first Initials with Retry (address validation by token),
-  and answers short-header packets for unknown IDs with a stateless reset smaller than
-  the packet that triggered it, rate limited.
+  a valid client Initial (at least 1200 bytes, a first DCID of at least 8 bytes), answers
+  unsupported versions with Version Negotiation, answers first Initials with Retry
+  (address validation by token) when asked to or when free slots fall to
+  `retry_reserve` (0: when none is free), lets a client with a valid token take the slot
+  of a handshake whose address was never validated, and answers short-header packets
+  for unknown IDs with a stateless reset smaller than the packet that triggered it, rate
+  limited. Every connection has a handshake deadline (`config::handshake_timeout`, 10 s
+  by default) well under the idle timeout. Together these keep a spoofed Initial from
+  holding a slot (review P11Q-2, P11Q-33, 2026-12-12).
 
 Not offered in this cut (each in the README's "Not supported"): 0-RTT, QUIC version 2,
 ECN, DPLPMTUD (datagrams stay at `max_datagram_size`, 1200 by default), the server's

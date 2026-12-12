@@ -12,8 +12,8 @@ namespace {
 constexpr std::size_t mac_size = 16;
 
 void address_bytes(crypto::hmac<crypto::sha256>& m, const path_address& a) noexcept {
-  const std::byte meta[3] = {static_cast<std::byte>(a.host_len), static_cast<std::byte>(a.port >> 8),
-                             static_cast<std::byte>(a.port)};
+  const std::byte meta[3] = {static_cast<std::byte>(a.host_len),
+                             static_cast<std::byte>(a.port >> 8), static_cast<std::byte>(a.port)};
   m.update(meta);
   m.update(std::span(a.host.data(), a.host_len));
 }
@@ -68,9 +68,8 @@ bool endpoint::check_token(std::span<const std::byte> token, const path_address&
   return true;
 }
 
-std::size_t endpoint::stateless_reset(std::span<const std::byte> d,
-                                      std::span<const std::byte> dcid, instant now,
-                                      std::span<std::byte> reply) noexcept {
+std::size_t endpoint::stateless_reset(std::span<const std::byte> d, std::span<const std::byte> dcid,
+                                      instant now, std::span<std::byte> reply) noexcept {
   // 10.3.3: smaller than what caused it, and at least 21 bytes; rate limited.
   if (d.size() <= min_stateless_reset || reply.size() < min_stateless_reset) {
     ++stats_.resets_limited;
@@ -98,8 +97,8 @@ std::size_t endpoint::stateless_reset(std::span<const std::byte> d,
   return n;
 }
 
-endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& from,
-                                    instant now, std::span<std::byte> reply) noexcept {
+endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& from, instant now,
+                                    std::span<std::byte> reply) noexcept {
   outcome out;
   ++stats_.datagrams;
   header h;
@@ -119,8 +118,8 @@ endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& 
     (void)cfg_.connection.entropy.fill(std::span(&r, 1));
     // Version 1 and a reserved version (0x?a?a?a?a, 6.3) so clients do not ossify.
     const std::uint32_t versions[] = {version_1, 0x1a2a3a4a};
-    out.reply = write_version_negotiation(reply, h.dcid, h.scid, versions,
-                                          static_cast<std::uint8_t>(r));
+    out.reply =
+        write_version_negotiation(reply, h.dcid, h.scid, versions, static_cast<std::uint8_t>(r));
     if (out.reply)
       ++stats_.version_negotiations;
     return out;
@@ -149,12 +148,23 @@ endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& 
     ++stats_.short_initials; // 14.1
     return out;
   }
+  // 7.2: a client's first DCID has at least 8 unpredictable bytes (a Retry's SCID, which
+  // a token answers, may be shorter).
+  if (h.token.empty() && h.dcid.size() < min_initial_dcid) {
+    ++stats_.short_initials;
+    return out;
+  }
   accept_info info;
   info.dcid = h.dcid;
   info.scid = h.scid;
   info.odcid = h.dcid;
   connection_id odcid;
-  if (cfg_.require_retry) {
+  std::size_t free = 0;
+  for (const connection* c : slots_)
+    free += c->state() == conn_state::idle || c->state() == conn_state::closed;
+  // Address validation first when asked to, and when the slots run short, so a spoofed
+  // Initial cannot take one (8.1.2; review P11Q-2).
+  if (cfg_.require_retry || !h.token.empty() || free <= cfg_.retry_reserve) {
     if (h.token.empty()) {
       if (reply.size() < min_initial_datagram)
         return out;
@@ -180,11 +190,23 @@ endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& 
     info.retried = true;
     info.address_validated = true;
   }
-  for (std::size_t i = 0; i < slots_.size(); ++i) {
+  std::size_t slot = slots_.size();
+  for (std::size_t i = 0; i < slots_.size() && slot == slots_.size(); ++i)
+    if (slots_[i]->state() == conn_state::idle || slots_[i]->state() == conn_state::closed)
+      slot = i;
+  if (slot == slots_.size() && info.address_validated) {
+    // A validated client takes the slot of a handshake whose address never was: the only
+    // kind a spoofed Initial can make.
+    for (std::size_t i = 0; i < slots_.size() && slot == slots_.size(); ++i)
+      if (slots_[i]->state() == conn_state::handshaking && !slots_[i]->address_validated()) {
+        slot = i;
+        ++stats_.evicted;
+      }
+  }
+  if (slot < slots_.size()) {
+    const std::size_t i = slot;
     connection* c = slots_[i];
-    if (c->state() != conn_state::idle && c->state() != conn_state::closed)
-      continue;
-    if (c->state() == conn_state::closed)
+    if (c->state() != conn_state::idle)
       c->reset();
     tls_session* tls = cfg_.tls.make(cfg_.tls.ctx, i);
     if (!tls || !c->accept(cfg_.connection, *tls, info, from, now)) {

@@ -585,6 +585,8 @@ class Interp:
             self.scope[a[2]] = a[1].upper() if op == 'TOUPPER' else a[1].lower()
         elif op == 'APPEND':
             self.scope[a[1]] = self.lookup(a[1], '') + ''.join(a[2:])
+        elif op == 'REPEAT':
+            self.scope[a[3]] = a[1] * int(a[2])
         elif op == 'JSON':
             out, mode, doc, keys = a[1], a[2], a[3], a[4:]
             v = json.loads(doc)
@@ -609,6 +611,17 @@ class Interp:
         if a[0] == 'READ':
             with open(a[1], errors='replace') as f:
                 self.scope[a[2]] = f.read()
+        elif a[0] == 'STRINGS':
+            opts = dict(zip(a[3::2], a[4::2]))
+            if set(opts) - {'REGEX', 'LIMIT_COUNT'}:
+                raise Unsupported('file(STRINGS %s)' % ' '.join(a[3:]))
+            with open(a[1], errors='replace') as f:
+                lines = f.read().splitlines()
+            if 'REGEX' in opts:
+                lines = [l for l in lines if re.search(opts['REGEX'], l)]
+            if 'LIMIT_COUNT' in opts:
+                lines = lines[:int(opts['LIMIT_COUNT'])]
+            self.scope[a[2]] = ';'.join(lines)
 
     def c_get_filename_component(self, a, raw):
         var, path, mode = a[0], a[1], a[2]

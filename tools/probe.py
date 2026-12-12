@@ -70,7 +70,11 @@ def main():
            *libs, '-o', exe]  # twice: static libraries in either dependency order
     p = subprocess.run(cmd, capture_output=True, text=True)
     if p.returncode != 0:
-        errors = [l for l in p.stderr.splitlines() if 'error' in l][:15]
+        # A failed link names its missing symbols on "undefined reference" lines (GNU ld)
+        # or "undefined symbol" (lld); the "error" line alone does not say which library.
+        errors = [l for l in p.stderr.splitlines()
+                  if 'error' in l or 'undefined reference' in l
+                  or 'undefined symbol' in l][:15]
         print('[FAIL] compile %s\n    %s' % (a.file, '\n    '.join(
             (l.replace(ROOT + '/', '') for l in errors or p.stderr.splitlines()[-15:]))))
         return 1

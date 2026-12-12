@@ -480,6 +480,20 @@ TEST_CASE("quic key update: initiated by either side, by interval, transfers con
   CHECK(h.client.state() == conn_state::established);
 }
 
+TEST_CASE(
+    "quic key update: the confidentiality limit forces an update before it is reached (6.6)") {
+  harness h;
+  h.ccfg->confidentiality_limit = 20; // lowered so the test reaches it
+  REQUIRE(h.handshake());
+  const auto id = *h.client.open_stream(stream_kind::uni);
+  transfer up{h.client, h.server, id, pattern(60'000, 23)};
+  REQUIRE(h.run_until([&] { return up.pump(); }));
+  CHECK(up.got == up.data);
+  // About 55 packets at 20 per key: at least two updates, and the connection lives on.
+  CHECK(h.client.statistics().key_updates >= 2);
+  CHECK(h.client.state() == conn_state::established);
+}
+
 TEST_CASE("quic migration: the client moves to a new local address; the server follows") {
   harness h;
   REQUIRE(h.handshake());
@@ -621,6 +635,213 @@ TEST_CASE("quic version negotiation: the client gives up on a server without ver
   h2.inject(dir::to_client, std::span(vn.data(), n));
   CHECK(h2.client.state() == conn_state::handshaking);
   REQUIRE(h2.run_until([&] { return h2.client.handshake_confirmed(); }));
+
+  // One that does not echo the client's IDs is ignored (6.2, review P11Q-30): each ID.
+  for (const bool wrong_dcid : {false, true}) {
+    harness h3;
+    REQUIRE(h3.start());
+    const auto d3 = h3.client.send(out, h3.now);
+    REQUIRE(parse_header(std::span(out.data(), d3.size), 0, hd) == header_status::ok);
+    const auto other = hex("0101010101010101");
+    n = write_version_negotiation(vn, wrong_dcid ? std::span<const std::byte>(other) : hd.dcid,
+                                  wrong_dcid ? hd.scid : std::span<const std::byte>(other), others,
+                                  0);
+    h3.inject(dir::to_client, std::span(vn.data(), n));
+    CHECK(h3.client.state() == conn_state::handshaking);
+    CHECK_EQ(h3.client.statistics().unsupported, 1u);
+  }
+}
+
+TEST_CASE("quic retry: a Retry whose SCID is the client's DCID is discarded (17.2.5.2)") {
+  harness h;
+  REQUIRE(h.start());
+  std::array<std::byte, 1500> out{};
+  const auto d = h.client.send(out, h.now);
+  header hd;
+  REQUIRE(parse_header(std::span(out.data(), d.size), 0, hd) == header_status::ok);
+  // A Retry with a valid tag and token, but "from" the ID the client sent to.
+  std::array<std::byte, 256> retry{};
+  const auto token = hex("0102030405060708");
+  const std::size_t n = write_retry(retry, hd.scid, hd.dcid, hd.dcid, token, 0);
+  REQUIRE(n > 0);
+  REQUIRE(verify_retry(std::span(retry.data(), n), hd.dcid));
+  h.inject(dir::to_client, std::span(retry.data(), n));
+  CHECK_EQ(h.client.statistics().unsupported, 1u);
+  // The datagram that was taken from the wire goes again; the handshake has no Retry.
+  REQUIRE(h.run_until([&] { return h.client.handshake_confirmed(); }));
+  CHECK(!h.client.peer_parameters().has_retry_scid);
+}
+
+TEST_CASE("quic handshake: a server datagram with an ack-eliciting Initial is padded (14.1)") {
+  harness h;
+  h.record = true;
+  REQUIRE(h.handshake());
+  eavesdropper ev;
+  packet_key unused;
+  initial_keys(h.client.original_dcid(), role::client, ev.keys[0], unused);
+  std::size_t eliciting = 0;
+  for (const auto& [d, bytes] : h.log) {
+    if (d != dir::to_client)
+      continue;
+    for (const auto& p : ev.open(bytes)) {
+      if (p.type != packet_type::initial || !(p.has(frame_type::crypto) || p.has(frame_type::ping)))
+        continue;
+      ++eliciting;
+      CHECK(bytes.size() >= 1200);
+    }
+  }
+  CHECK(eliciting >= 1);
+}
+
+TEST_CASE("quic migration: a path that fails validation is abandoned; the old one stays") {
+  // Review P11Q-30: the client's probe of a new path gets no answer (9.3.2 for the
+  // client; the server-side fallback is below).
+  harness h;
+  REQUIRE(h.handshake());
+  h.tap = [&](dir, std::vector<std::byte>&) { return h.tap_local != 1; }; // local 1 is dead
+  REQUIRE(h.client.migrate(1));
+  REQUIRE(h.run_until([&] { return h.client.statistics().path_failures > 0; }, time::seconds(10)));
+  CHECK(h.client.local_path() == 0);
+  CHECK(h.client.state() == conn_state::established);
+  const auto id = *h.client.open_stream(stream_kind::bidi);
+  transfer up{h.client, h.server, id, pattern(5000, 3)};
+  REQUIRE(h.run_until([&] { return up.pump(); }));
+  CHECK(up.got == up.data);
+  CHECK(h.client.migrate(1)); // another attempt is allowed
+}
+
+TEST_CASE("quic migration: a server whose validation of a new peer address fails goes back") {
+  harness h;
+  REQUIRE(h.handshake());
+  const auto old = h.client_addr[0];
+  h.client_addr[0] = addr(9, 40000); // a NAT rebinding: same socket, new address
+  bool dark = true;                  // the new address gets nothing from the server
+  h.tap = [&](dir d, std::vector<std::byte>&) { return d == dir::to_server || !dark; };
+  const auto id = *h.client.open_stream(stream_kind::bidi);
+  REQUIRE(h.client.write(id, pattern(10), io::write_option::flush).has_value());
+  REQUIRE(h.run_until([&] { return h.server.peer_address() == h.client_addr[0]; }));
+  REQUIRE(h.run_until([&] { return h.server.statistics().path_failures > 0; }, time::seconds(10)));
+  CHECK(h.server.peer_address() == old); // 9.3.2: back to the last validated address
+  CHECK(h.server.state() == conn_state::established);
+  // The client comes back to its old address: the connection carries on.
+  h.client_addr[0] = old;
+  dark = false;
+  transfer up{h.client, h.server, id, pattern(3000, 5)};
+  REQUIRE(h.run_until([&] { return up.pump() || up.got.size() >= 3000; }));
+}
+
+TEST_CASE("quic migration: a server that disabled active migration does not follow (9)") {
+  harness h;
+  h.scfg->disable_active_migration = true;
+  h.reconfigure_server();
+  REQUIRE(h.handshake());
+  const auto old = h.client_addr[0];
+  h.client_addr[0] = addr(9, 40000);
+  const auto id = *h.client.open_stream(stream_kind::bidi);
+  REQUIRE(h.client.write(id, pattern(10), io::write_option::flush).has_value());
+  REQUIRE(
+      h.run_until([&] { return h.server.statistics().migration_refused > 0; }, time::seconds(2)));
+  CHECK(h.server.peer_address() == old);
+  CHECK_EQ(h.server.statistics().migrations, 0u);
+}
+
+TEST_CASE("quic migration: NAT rebinding keeps the connection ID; a new one needs a spare (9.5)") {
+  // Review P11Q-21. A rebinding (the client's packets keep their DCID) may keep the ID
+  // the server sends with; an intentional migration (a new DCID) must not reuse it, so a
+  // server with no spare ID of the client's does not follow.
+  {
+    harness h;
+    REQUIRE(h.handshake());
+    h.client_addr[0] = addr(9, 40000);
+    const auto id = *h.client.open_stream(stream_kind::bidi);
+    REQUIRE(h.client.write(id, pattern(10), io::write_option::flush).has_value());
+    REQUIRE(h.run_until([&] { return h.server.peer_address() == h.client_addr[0]; }));
+    CHECK(h.server.state() == conn_state::established);
+  }
+  {
+    harness h;
+    h.ccfg->cid_budget = 0; // the client gives the server no spare IDs
+    REQUIRE(h.handshake());
+    REQUIRE(h.client.migrate(1));
+    (void)h.run_until([] { return false; }, time::seconds(3));
+    CHECK_EQ(h.server.statistics().cid_reused, 0u);
+    CHECK(h.server.peer_address() == h.client_addr[0]);
+    CHECK(h.server.statistics().migration_refused > 0);
+    CHECK(h.client.local_path() == 0); // validation failed: the client stays
+    CHECK(h.client.statistics().path_failures > 0);
+    CHECK(h.client.state() == conn_state::established);
+  }
+}
+
+TEST_CASE("quic migration: a lost RETIRE_CONNECTION_ID is sent again until acknowledged") {
+  // Review P11Q-34: retirements are tracked until acknowledged, so a lost one goes again
+  // (and its loss never closes the connection).
+  harness h;
+  REQUIRE(h.handshake());
+  auto ev = app_eavesdropper(h.ctls, true, cipher_suite::aes128_gcm_sha256);
+  std::vector<std::uint64_t> retired;
+  bool dropped = false;
+  h.tap = [&](dir d, std::vector<std::byte>& b) {
+    if (d != dir::to_server)
+      return true;
+    bool has_retire = false;
+    for (const auto& p : ev.open(b))
+      for (const auto& f : p.frames())
+        if (f.type == frame_type::retire_connection_id) {
+          retired.push_back(f.sequence);
+          has_retire = true;
+        }
+    if (has_retire && !dropped) {
+      dropped = true;
+      return false;
+    }
+    return true;
+  };
+  const auto issued = h.server.statistics().cids_issued;
+  REQUIRE(h.client.migrate(1));
+  // The server replaces the retired ID once the retirement arrives.
+  REQUIRE(
+      h.run_until([&] { return h.server.statistics().cids_issued > issued; }, time::seconds(10)));
+  REQUIRE(retired.size() >= 2);
+  CHECK_EQ(retired[0], retired[1]);
+  CHECK(h.client.state() == conn_state::established);
+  CHECK(h.client.local_path() == 1);
+}
+
+TEST_CASE("quic recovery: a long outage is persistent congestion (RFC 9002 7.6)") {
+  harness h;
+  REQUIRE(h.handshake());
+  const auto id = *h.client.open_stream(stream_kind::uni);
+  transfer up{h.client, h.server, id, pattern(60'000, 21)};
+  // A short loss: not persistent congestion.
+  bool armed = false, dropped = false;
+  h.tap = [&](dir d, std::vector<std::byte>&) {
+    if (!armed || dropped || d != dir::to_server)
+      return true;
+    dropped = true;
+    return false;
+  };
+  REQUIRE(h.run_until([&] {
+    up.pump();
+    armed = up.got.size() > 5000;
+    return up.got.size() > 20'000;
+  }));
+  CHECK(h.client.statistics().lost_packets >= 1);
+  CHECK_EQ(h.client.statistics().persistent_congestions, 0u);
+  // An outage of two seconds: everything sent in it is lost.
+  bool dark = true;
+  h.tap = [&](dir d, std::vector<std::byte>&) { return !(dark && d == dir::to_server); };
+  const instant start = h.now;
+  (void)h.run_until(
+      [&] {
+        up.pump();
+        return h.now - start > time::seconds(2);
+      },
+      time::seconds(3));
+  dark = false;
+  REQUIRE(h.run_until([&] { return up.pump(); }, time::seconds(60)));
+  CHECK(up.got == up.data);
+  CHECK(h.client.statistics().persistent_congestions >= 1);
 }
 
 TEST_CASE("quic retry: the server validates the address first; the handshake completes") {

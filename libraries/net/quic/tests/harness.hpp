@@ -221,8 +221,10 @@ public:
   std::size_t client_datagrams = 0, server_datagrams = 0;
   std::size_t replies = 0;
   bool refuse_tls = false;
-  // Sees each datagram as it is sent; returning false drops it.
+  // Sees each datagram as it is sent; returning false drops it. `tap_local` is the
+  // client's socket it leaves from or goes to, while the tap runs.
   std::function<bool(dir, std::vector<std::byte>&)> tap;
+  std::uint8_t tap_local = 0;
   // Every datagram sent, in order (when record is on).
   bool record = false;
   std::vector<std::pair<dir, std::vector<std::byte>>> log;
@@ -230,8 +232,15 @@ public:
 private:
   static tls_session* make_tls(void* ctx, std::size_t) noexcept {
     auto* h = static_cast<harness*>(ctx);
-    return h->refuse_tls ? nullptr : &h->stls;
+    if (h->refuse_tls)
+      return nullptr;
+    // A slot reused (an evicted handshake) needs a fresh session; the first one is the
+    // test's, as it set it up.
+    if (h->tls_made++ > 0)
+      h->stls = fake_tls(h->opts.server_tls);
+    return &h->stls;
   }
+  int tls_made = 0;
 
   std::uint8_t local_of(const path_address& to) const { return to == client_addr[1] ? 1 : 0; }
 
@@ -241,6 +250,7 @@ private:
     std::vector<std::byte> v(data.begin(), data.end());
     if (record)
       log.emplace_back(d, v);
+    tap_local = local;
     if (tap && !tap(d, v))
       return;
     const auto& l = opts.link;

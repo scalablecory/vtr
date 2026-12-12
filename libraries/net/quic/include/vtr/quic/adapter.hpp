@@ -60,6 +60,7 @@ E from_path(const path_address& p) noexcept {
 struct driver_stats {
   std::uint64_t datagrams_in = 0, datagrams_out = 0, truncated = 0;
   std::uint64_t no_buffer = 0, socket_errors = 0, timer_failures = 0;
+  std::uint64_t turns = 0; // server: handler and send-loop runs (one slot each)
 };
 
 template <io::datagram_socket Socket, io::timer_service Timers,
@@ -106,33 +107,45 @@ public:
     handler(c);
   }
 
-  // Serves an endpoint until `stop`. `handler(connection&)` runs every turn for each slot
-  // that is not idle.
+  // Serves an endpoint until `stop`. `handler(connection&)` runs for a slot that is not
+  // idle when a datagram went to it, its timer is due, or after a wait that ended without
+  // a datagram (a timer or wake()); a datagram costs the handler and send loop of its own
+  // connection only, not of every slot (review P11Q-40).
   template <class Handler>
   vtr::task<void> serve(endpoint& ep, Handler& handler, io::cancel_token stop) {
     time::duration backoff = time::milliseconds(1);
     std::array<std::byte, 1500> reply_buf{};
+    bool all = true;
+    const connection* only = nullptr;
     while (!stop.requested()) {
       time::instant at = time::instant::max();
       const time::instant now = timers_->now();
       for (connection* c : ep.slots()) {
         if (c->state() == conn_state::idle || c->state() == conn_state::closed)
           continue;
-        handler(*c);
-        if (c->next_timeout() <= now)
-          c->on_timeout(now);
-        co_await send_all(*c, backoff, stop);
+        if (all || c == only || c->next_timeout() <= now) {
+          ++stats_->turns;
+          handler(*c);
+          if (c->next_timeout() <= now)
+            c->on_timeout(now);
+          co_await send_all(*c, backoff, stop);
+        }
         const time::instant t = c->next_timeout();
         at = t < at ? t : at;
       }
+      all = false;
+      only = nullptr;
       if (at <= timers_->now())
         continue;
       vtr::lease in;
       const wait_result r = co_await wait(at, in, backoff, stop);
-      if (r != wait_result::datagram)
+      if (r != wait_result::datagram) {
+        all = true;
         continue;
+      }
       const endpoint_type from = source_;
       const auto o = ep.receive(in.bytes(), to_path(from), timers_->now(), reply_buf);
+      only = o.conn;
       if (o.reply) {
         vtr::lease out = std::move(in);
         out.clear(out.headroom());

@@ -22,10 +22,11 @@ struct rig {
   std::unique_ptr<endpoint> ep;
   instant now{5'000'000'000};
 
-  explicit rig(bool retry = false, std::uint32_t resets = 16) {
+  explicit rig(bool retry = false, std::uint32_t resets = 16, std::size_t reserve = 0) {
     endpoint_config ec{.connection = cfg, .tls = {this, &rig::make}};
     ec.require_retry = retry;
     ec.resets_per_window = resets;
+    ec.retry_reserve = reserve;
     ep = std::make_unique<endpoint>(ec, std::span<connection* const>(slots));
   }
   static tls_session* make(void* ctx, std::size_t i) noexcept {
@@ -45,7 +46,8 @@ struct client_side {
   connection c{st->memory()};
   fake_tls tls;
   std::array<std::byte, 1500> out{};
-  explicit client_side(std::uint64_t seed) : ent(seed), tls({.seed = static_cast<std::uint8_t>(seed)}) {}
+  explicit client_side(std::uint64_t seed)
+      : ent(seed), tls({.seed = static_cast<std::uint8_t>(seed)}) {}
   std::vector<std::byte> first(instant now) {
     REQUIRE(c.connect(cfg, tls, addr(2, 443), now));
     const auto d = c.send(out, now);
@@ -73,12 +75,13 @@ TEST_CASE("quic endpoint: two clients get two connections; datagrams route by CI
   const auto ra2 = r.ep->receive(again, addr(1, 1000), r.now, reply);
   CHECK(ra2.conn == &r.c1);
   CHECK(!ra2.accepted);
-  // A third client finds no free slot.
+  // A third client finds no free slot: a Retry (address validation first, P11Q-2).
   client_side c(13);
   auto dc = c.first(r.now);
   const auto rc = r.ep->receive(dc, addr(1, 1002), r.now, reply);
   CHECK(rc.conn == nullptr);
-  CHECK_EQ(r.ep->statistics().refused, 1u);
+  CHECK(rc.reply > 0);
+  CHECK_EQ(r.ep->statistics().retries, 1u);
   CHECK_EQ(r.ep->statistics().accepted, 2u);
   CHECK_EQ(r.ep->statistics().routed, 1u);
 }
@@ -113,7 +116,12 @@ TEST_CASE("quic endpoint: the TLS factory refusing leaves the slot free") {
 TEST_CASE("quic endpoint: Version Negotiation for an unknown version, only for 1200 bytes") {
   rig r;
   std::vector<std::byte> d(1200);
-  const auto head = hex("c0" "1a2a3a4a" "04" "01020304" "02" "0506");
+  const auto head = hex("c0"
+                        "1a2a3a4a"
+                        "04"
+                        "01020304"
+                        "02"
+                        "0506");
   std::copy(head.begin(), head.end(), d.begin());
   std::array<std::byte, 1500> reply{};
   const auto res = r.ep->receive(d, addr(1, 1), r.now, reply);
@@ -131,7 +139,8 @@ TEST_CASE("quic endpoint: Version Negotiation for an unknown version, only for 1
   // Not for a small datagram (no amplification), and never for a Version Negotiation.
   CHECK_EQ(r.ep->receive(std::span(d.data(), 1199), addr(1, 1), r.now, reply).reply, 0u);
   CHECK_EQ(r.ep->statistics().version_negotiations, 1u);
-  auto vn = std::vector<std::byte>(reply.begin(), reply.begin() + static_cast<std::ptrdiff_t>(res.reply));
+  auto vn =
+      std::vector<std::byte>(reply.begin(), reply.begin() + static_cast<std::ptrdiff_t>(res.reply));
   vn.resize(1200);
   CHECK_EQ(r.ep->receive(vn, addr(1, 1), r.now, reply).reply, 0u);
 }
@@ -185,8 +194,8 @@ TEST_CASE("quic endpoint: Retry tokens bind the address, the IDs and the time") 
   connection_id got;
   CHECK(r.ep->check_token(t, addr(1, 1), scid, r.now + time::seconds(1), got));
   CHECK(got == std::span<const std::byte>(odcid));
-  CHECK(!r.ep->check_token(t, addr(1, 2), scid, r.now, got));             // another port
-  CHECK(!r.ep->check_token(t, addr(1, 1), odcid, r.now, got));            // another SCID
+  CHECK(!r.ep->check_token(t, addr(1, 2), scid, r.now, got));                     // another port
+  CHECK(!r.ep->check_token(t, addr(1, 1), odcid, r.now, got));                    // another SCID
   CHECK(!r.ep->check_token(t, addr(1, 1), scid, r.now + time::seconds(11), got)); // expired
   CHECK(!r.ep->check_token(t, addr(1, 1), scid, r.now - time::seconds(1), got));  // future
   auto bad = std::vector<std::byte>(t.begin(), t.end());
@@ -219,4 +228,113 @@ TEST_CASE("quic endpoint: a Retry first, then the token is required and checked"
   const auto ok = r.ep->receive(copy, addr(1, 1), r.now, reply);
   CHECK(ok.accepted);
   CHECK(r.c1.address_validated());
+}
+
+TEST_CASE("quic endpoint: a spoofed Initial cannot hold the only slot (Retry when full)") {
+  // Review P11Q-2's repro: one slot, one client Initial from a spoofed address, then a
+  // real client. With no free slot, a client without a token gets a Retry; one with a
+  // valid token takes the slot of a handshake whose address was never validated.
+  harness h;
+  auto as = std::make_unique<storage>();
+  connection attacker(as->memory());
+  fake_tls atls({.side = role::client, .seed = 9});
+  REQUIRE(attacker.connect(*h.ccfg, atls, h.server_addr, h.now));
+  std::array<std::byte, 1500> out{};
+  const auto d = attacker.send(out, h.now);
+  std::array<std::byte, 1500> reply{};
+  const auto r = h.ep->receive(std::span(out.data(), d.size), addr(77, 1234), h.now, reply);
+  REQUIRE(r.accepted);
+  REQUIRE(h.start());
+  const instant t0 = h.now;
+  REQUIRE(h.run_until([&] { return h.client.handshake_confirmed(); }, time::seconds(5)));
+  CHECK(h.now - t0 < time::seconds(1));
+  CHECK_EQ(h.ep->statistics().retries, 1u);
+  CHECK_EQ(h.ep->statistics().evicted, 1u);
+  CHECK(h.client.peer_parameters().has_retry_scid);
+  // An established connection is never evicted: another client now gets a Retry and,
+  // with its token, a refusal.
+  auto bs = std::make_unique<storage>();
+  connection b(bs->memory());
+  fake_tls btls({.side = role::client, .seed = 10});
+  REQUIRE(b.connect(*h.ccfg, btls, h.server_addr, h.now));
+  auto db = b.send(out, h.now);
+  auto rb = h.ep->receive(std::span(out.data(), db.size), addr(78, 1), h.now, reply);
+  REQUIRE(rb.reply > 0);
+  b.receive(std::span(reply.data(), rb.reply), h.server_addr, 0, h.now);
+  db = b.send(out, h.now);
+  rb = h.ep->receive(std::span(out.data(), db.size), addr(78, 1), h.now, reply);
+  CHECK(rb.conn == nullptr);
+  CHECK(!rb.accepted);
+  CHECK_EQ(h.ep->statistics().refused, 1u);
+  CHECK(h.server.state() == conn_state::established);
+}
+
+TEST_CASE("quic endpoint: retry_reserve sends Retry before the slots run out") {
+  rig r(false, 16, 1); // Retry when at most one slot is free
+  client_side a(41), b(42);
+  std::array<std::byte, 1500> reply{};
+  auto da = a.first(r.now);
+  CHECK(r.ep->receive(da, addr(1, 1), r.now, reply).accepted); // two free: accepted
+  auto db = b.first(r.now);
+  const auto rb = r.ep->receive(db, addr(1, 2), r.now, reply); // one free: Retry
+  CHECK(rb.conn == nullptr);
+  REQUIRE(rb.reply > 0);
+  header h;
+  REQUIRE(parse_header(std::span(reply.data(), rb.reply), 0, h) == header_status::ok);
+  CHECK(h.type == packet_type::retry);
+  b.c.receive(std::span(reply.data(), rb.reply), addr(2, 443), 0, r.now);
+  const auto d2 = b.c.send(b.out, r.now);
+  const auto ok = r.ep->receive(std::span(b.out.data(), d2.size), addr(1, 2), r.now, reply);
+  CHECK(ok.accepted);
+  CHECK(r.c2.address_validated());
+}
+
+TEST_CASE("quic endpoint: a client Initial DCID under 8 bytes starts nothing (7.2)") {
+  rig r;
+  for (const char* dcid : {"", "01", "01020304050607"}) {
+    packet_key rd, wr;
+    const auto id = hex(dcid);
+    initial_keys(id, role::client, rd, wr);
+    auto d = seal_packet(wr, packet_type::initial, id, hex("aabbccdd"), 0, hex("01"), 1200);
+    std::array<std::byte, 1500> reply{};
+    const auto res = r.ep->receive(d, addr(1, 1), r.now, reply);
+    CHECK(res.conn == nullptr);
+    CHECK_EQ(res.reply, 0u);
+  }
+  CHECK_EQ(r.ep->statistics().short_initials, 3u);
+  CHECK(r.c1.state() == conn_state::idle);
+  CHECK(r.c2.state() == conn_state::idle);
+  // Eight bytes is enough.
+  packet_key rd, wr;
+  const auto id = hex("0102030405060708");
+  initial_keys(id, role::client, rd, wr);
+  auto d = seal_packet(wr, packet_type::initial, id, hex("aabbccdd"), 0, hex("01"), 1200);
+  std::array<std::byte, 1500> reply{};
+  CHECK(r.ep->receive(d, addr(1, 1), r.now, reply).accepted);
+}
+
+TEST_CASE("quic handshake: one that stalls ends at the handshake timeout, not the idle timeout") {
+  // Review P11Q-2, P11Q-33: an Initial from an address that never answers (or a peer that
+  // stops mid-handshake) holds its slot only until handshake_timeout.
+  harness h;
+  h.scfg->handshake_timeout = time::seconds(3);
+  h.ccfg->handshake_timeout = time::seconds(4);
+  h.reconfigure_server();
+  int client_datagrams = 0;
+  h.tap = [&](dir d, std::vector<std::byte>&) {
+    return d == dir::to_server ? ++client_datagrams == 1 : false; // nothing else arrives
+  };
+  REQUIRE(h.start());
+  const instant t0 = h.now;
+  REQUIRE(h.run_until([&] { return h.server.state() == conn_state::closed; }, time::seconds(20)));
+  CHECK(h.server.close_reason().handshake_timeout);
+  CHECK(!h.server.close_reason().idle);
+  CHECK(h.now - t0 >= time::seconds(3));
+  CHECK(h.now - t0 < time::seconds(4));
+  REQUIRE(h.run_until([&] { return h.client.state() == conn_state::closed; }, time::seconds(20)));
+  CHECK(h.client.close_reason().handshake_timeout);
+  CHECK(h.now - t0 < time::seconds(5));
+  // The default is well under the idle timeout.
+  const config defaults{.entropy = random::entropy_ref(h.ent), .static_key = h.key};
+  CHECK(defaults.handshake_timeout * 2 < defaults.idle_timeout);
 }

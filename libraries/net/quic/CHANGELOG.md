@@ -2,6 +2,32 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+Fixes for the adversarial review `plan/reviews/2026-12-12-p11-quic.md`:
+- A STREAM or CRYPTO fragment that does not fit the reassembly ranges leaves its packet
+  unacknowledged, so the peer sends it again; it was acknowledged and the stream stalled
+  for good (P11Q-1).
+- `config::handshake_timeout` (10 s by default): a handshake that does not complete ends
+  silently (`close_info::handshake_timeout`). The endpoint answers first Initials with
+  Retry when free slots fall to `endpoint_config::retry_reserve` (0: none free), and a
+  client with a valid token takes the slot of an unvalidated handshake
+  (`endpoint_stats::evicted`): a spoofed Initial no longer holds a slot for the idle
+  timeout (P11Q-2, P11Q-33). Retry tokens are checked whenever present.
+- A TLS session that completes without the 1-RTT secrets closes with CRYPTO_ERROR
+  (internal_error) instead of wedging (P11Q-3).
+- A retired peer connection ID is not revived by a repeated NEW_CONNECTION_ID (P11Q-20);
+  a server sends to a new peer address with a fresh ID, keeps the old one only for a NAT
+  rebinding (the peer kept its DCID), and does not follow when it has none (P11Q-21).
+- First Initials with a DCID under 8 bytes are dropped and counted in `short_initials`
+  (P11Q-32).
+- RETIRE_CONNECTION_ID is tracked until acknowledged: a lost one is sent again and never
+  closes the connection (P11Q-34).
+- `driver::serve` runs the handler and send loop of the connection a datagram went to,
+  not of every slot (`driver_stats::turns`, P11Q-40).
+- `stats::persistent_congestions`; tests for every review mutation that survived
+  (P11Q-30); matrices `rfc9001.md` and `rfc9002.md` (P11Q-31).
+
 ## 0.1.0
 
 Experimental. Decision 0063.

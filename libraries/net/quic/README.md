@@ -40,8 +40,9 @@ that serves HTTP/1.1 or HTTP/2 links none of it (the footprint gates below).
   detection (packet and time thresholds), the PTO with the client's anti-deadlock probe,
   and persistent congestion over consecutive lost packets of one space.
 - `vtr/quic/endpoint.hpp`: the server side of a port. It routes datagrams to the slots by
-  DCID, starts a connection for a valid client Initial, answers Version Negotiation,
-  Retry (`require_retry`, HMAC tokens bound to the address, the IDs and the time), and
+  DCID, starts a connection for a valid client Initial (1200 bytes, a first DCID of 8
+  bytes or more), answers Version Negotiation, Retry (`require_retry`, or when free slots
+  fall to `retry_reserve`; HMAC tokens bound to the address, the IDs and the time), and
   stateless resets (smaller than their trigger, at least 21 bytes, rate limited).
 - `vtr/quic/adapter.hpp`: `driver<Socket, Timers>` runs a client connection (`run`) or
   an endpoint (`serve`) on any `io::datagram_socket` and `io::timer_service`, calling the
@@ -74,8 +75,12 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - `max_frames_per_packet` (10) retransmittable frames recorded per packet; `max_local_cids`
   (8) and `max_peer_cids` (8) connection IDs; `received_ranges` (16) packet number ranges
   per space (the lowest is forgotten, and older packets count as duplicates);
-  `buffer_ranges` (8) byte ranges per stream direction (out-of-order fragments past that
-  are dropped and come again).
+  `buffer_ranges` (8) byte ranges per stream direction: an out-of-order fragment past
+  that is dropped and the packet that carried it is not acknowledged, so the peer
+  declares it lost and sends it again.
+- `max_pending_retires` (16) of the peer's connection IDs retired and not yet
+  acknowledged (RFC 9000 5.1.2 asks for twice `active_connection_id_limit`); a peer
+  that makes us retire more is CONNECTION_ID_LIMIT_ERROR, a lost retirement never is.
 - When every sent-packet record of a space is live, new data waits as for the congestion
   window; a PTO probe then evicts the oldest record, whose frames are sent again.
 - The TLS flight of each level must fit `CryptoBuffer` (a certificate chain at the
@@ -98,6 +103,14 @@ their keys (they are dropped; the peer's retransmission recovers them).
   connection's API (`migrate`) and is tested sans-I/O; the driver does not wire a second
   socket.
 - **Routing is a linear search** of the endpoint's slots: fine for tens of connections.
+  The driver's `serve` then runs the handler and send loop of the connection the
+  datagram went to (and of those whose timer is due), not of every slot; a handler that
+  writes to another connection calls `wake()` so that one sends too.
+- **Slots under spoofed Initials.** A handshake holds its slot until
+  `handshake_timeout` (10 s by default); when slots run out (`retry_reserve`), first
+  Initials get a Retry and a validated client takes the slot of an unvalidated handshake.
+  A flood of spoofed Initials therefore costs Retry packets (each smaller than its
+  trigger), not slots; a flood of validated clients still fills them.
 
 ## Verification
 - `quic_protection_test`: RFC 9001 Appendix A byte for byte: the Initial secrets, keys,
@@ -113,26 +126,38 @@ their keys (they are dropped; the peer's retransmission recovers them).
   fixed seeds of a link with 10% loss, 5% duplication, 20% reordering and 3% corruption,
   and one with 30% loss; small flow-control windows; stream limits; RESET_STREAM and
   STOP_SENDING; key updates by either side and by interval; migration; idle timeout;
-  closing; stateless reset; Version Negotiation; Retry; the 3x amplification limit; three
-  cipher suites; STREAMS_BLOCKED once per limit; the idle timeout's three-PTO floor.
-  24 cases.
-- `quic_misbehaviour_test`: 30 cases (the integrity limit among them): each nameable peer misbehaviour (flow control at
-  both levels, stream limits, stream states, final sizes, ACKs of unsent packets, frames
-  only a server sends, CID retirement and issue abuse, unknown and truncated frames,
-  reserved bits, empty packets, CRYPTO overflow, STREAM in an Initial, TLS alerts, a bad
-  Finished, missing and invalid transport parameters) closes with the error RFC 9000
-  names, and the frame type; resource exhaustion (retirement loops against the issue
-  budget, PATH_CHALLENGE floods, reassembly ranges, packet number gaps, a full
-  sent-packet ring, slots) leaves the connection working.
-- `quic_endpoint_test`: routing, slots, short Initials, Version Negotiation, stateless
-  reset size and rate, a reset loop that shrinks to nothing, Retry tokens.
+  closing; stateless reset; Version Negotiation (and one not echoing our IDs); Retry (and
+  one whose SCID is our DCID); the 3x amplification limit; three cipher suites;
+  STREAMS_BLOCKED once per limit; the idle timeout's three-PTO floor; the server's
+  padding of ack-eliciting Initials; the confidentiality limit forcing key updates;
+  failed path validation on either side (9.3.2), a server with disable_active_migration,
+  NAT rebinding against intentional migration (9.5); a lost RETIRE_CONNECTION_ID; a
+  long outage detected as persistent congestion. 33 cases.
+- `quic_misbehaviour_test`: 38 cases (the integrity limit among them): each nameable peer
+  misbehaviour (flow control at both levels, stream limits, stream states, final sizes,
+  ACKs of unsent packets, frames only a server sends, CID retirement and issue abuse, a
+  repeated NEW_CONNECTION_ID for an ID we retired, unknown and truncated frames,
+  reserved bits, empty packets, CRYPTO overflow, STREAM in an Initial, a coalesced packet
+  with another DCID, TLS alerts, a bad Finished, a session complete without 1-RTT
+  secrets, missing and invalid transport parameters, a second key update before our
+  ACK) closes with the error RFC 9000 names, and the frame type; old-phase packets open
+  with the previous key; only authenticated datagrams earn amplification credit;
+  resource exhaustion (retirement loops against the issue budget, PATH_CHALLENGE floods,
+  reassembly ranges, whose dropped fragments come again from a real sender, packet
+  number gaps, a full sent-packet ring, slots) leaves the connection working.
+- `quic_endpoint_test`: routing, slots, short Initials and short first DCIDs, Version
+  Negotiation, stateless reset size and rate, a reset loop that shrinks to nothing,
+  Retry tokens, Retry under slot pressure, a spoofed Initial that cannot hold the only
+  slot, the handshake deadline.
 - `quic_adapter_test` (the simulated twin): a client and an endpoint on the simulator's
   datagram sockets and the executor's timers, a clean link and four seeds of jitter, 8%
-  loss and 5% duplication.
+  loss and 5% duplication; a datagram runs only its own connection's handler.
+- Matrices: `rfc9000.md`, `rfc9001.md`, `rfc9002.md` in
+  `research/protocols/compliance/`.
 - Fuzz target `quic_packet_fuzz` (headers, frames, transport parameters, the endpoint, a
   client's Initial-level frame processing, raw datagrams), 22 seeds in `fuzz/corpus`.
-- Mutations (`tools/mutate.py --spec tests/mutations.json`): 31 of 31 killed (each
-  entry names the behaviour and the test that catches it). Not in the spec: the eviction's
+- Mutations (`tools/mutate.py --spec tests/mutations.json`): 54 of 54 killed (each
+  entry names the behaviour and the test that catches it; 23 from the review's fixes). Not in the spec: the eviction's
   own requeue of the evicted record's frames (`slot_for_record`) is, today, an equivalent
   mutant: records are evicted only by PTO probes, and the PTO has just requeued the same
   oldest record. It stays as a guard for any future evicting sender.

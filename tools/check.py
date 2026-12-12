@@ -352,16 +352,16 @@ def run_one_test(args, preset, build_dir, name, command, props):
 
 
 def changed_files(base=None):
-    """Files changed against HEAD (and untracked ones), or since `base` when given (CI: the
-    commit before a push, or a pull request's base)."""
+    """Files changed against HEAD (and untracked ones), and also those committed since `base`
+    when given (CI: the commit before a push, or a pull request's base; a gate on a branch:
+    main)."""
     def git(*a):
         return subprocess.run(['git'] + list(a), cwd=ROOT, capture_output=True,
                               text=True).stdout.split()
+    files = set(git('diff', '--name-only', 'HEAD')) | set(
+        git('ls-files', '--others', '--exclude-standard'))
     if base:
-        files = set(git('diff', '--name-only', base + '...HEAD'))
-    else:
-        files = set(git('diff', '--name-only', 'HEAD')) | set(
-            git('ls-files', '--others', '--exclude-standard'))
+        files |= set(git('diff', '--name-only', base + '...HEAD'))
     return sorted(f for f in files if os.path.exists(os.path.join(ROOT, f)))
 
 
@@ -489,15 +489,15 @@ def component_dir(name):
 
 
 def component_tests(preset, name, build_first=True):
-    """ctest tests whose binary is built in the component's directory: (name, binary). A
-    QEMU test runs a script; its image (an argument) is the binary, without the extension.
-    ctest names a test's binary only once it exists, so in a freshly configured build
-    directory the component's directory is built first (the test then shows only its
-    working directory)."""
+    """ctest tests whose binary is built in the component's directory, [(name, binary)],
+    and whether every one of them is built. A QEMU test runs a script; its image (an
+    argument) is the binary, without the extension. ctest names a test's binary only once
+    it exists, so in a freshly configured build directory the component's directory is
+    built first (the test then shows only its working directory)."""
     p = subprocess.run(['ctest', '--preset', preset, '--show-only=json-v1'], cwd=ROOT,
                        capture_output=True, text=True)
     if p.returncode != 0:
-        return []
+        return [], False
     prefix = os.path.join(ROOT, 'build', preset, 'vtr', name) + os.sep
     found, unbuilt = [], False
     for t in json.loads(p.stdout).get('tests', []):
@@ -511,16 +511,24 @@ def component_tests(preset, name, build_first=True):
         if (wd + os.sep).startswith(prefix):
             unbuilt = True
     if not build_first:
-        return found
+        return found, True
     if not found and not unbuilt:
         # A component added since this tree was configured: configure, then look again.
         log = log_path(preset + '-configure')
         st, out, secs = run(['cmake', '--preset', preset], log)
         report(st == 0, 'configure ' + preset, secs, log, compiler_errors(out))
-        unbuilt = st == 0
-    if unbuilt and build(preset, ['vtr/%s/all' % name]):
+        if st != 0:
+            return found, False
+        unbuilt = True
+    if unbuilt:
+        # A failed build here is a failed gate: the tests it did not build would otherwise
+        # drop out of the run unseen, and the gate end with "all steps passed" under a
+        # [FAIL] build line (a gate was reported doing so on linux-clang and linux-asan,
+        # 2026-12-12).
+        if not build(preset, ['vtr/%s/all' % name]):
+            return found, False
         return component_tests(preset, name, build_first=False)
-    return found
+    return found, True
 
 
 def hosted_components():
@@ -561,7 +569,15 @@ def cmd_gate(args):
         else:
             presets = 'linux-gcc,linux-clang,linux-asan'
     # Format first: a gate that fails only on formatting is rerun whole (review 2026-12-09).
-    lint = argparse.Namespace(files=[], all=False, base=args.base, fix=not args.no_fix)
+    # On a branch, what it committed is linted too, not only what is still uncommitted (a
+    # gate once linted nothing after the work was committed, 2026-12-12).
+    base = args.base
+    if base is None:
+        branch = subprocess.run(['git', 'rev-parse', '--abbrev-ref', 'HEAD'], cwd=ROOT,
+                                capture_output=True, text=True).stdout.strip()
+        if branch not in ('main', 'HEAD', ''):
+            base = 'main'
+    lint = argparse.Namespace(files=[], all=False, base=base, fix=not args.no_fix)
     lint_ok = cmd_lint(lint) == 0
     for preset in presets.split(','):
         if not ensure_configured(preset):
@@ -576,7 +592,8 @@ def cmd_gate(args):
             report(False, 'regenerate ' + preset, secs, regen, compiler_errors(out))
             ok = False
             continue
-        tests = component_tests(preset, name)
+        tests, built = component_tests(preset, name)
+        ok &= built
         if not tests:
             print('[FAIL] gate %s %s: no ctest tests built under vtr/%s' % (preset, name, name))
             ok = False
