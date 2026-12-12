@@ -9,6 +9,22 @@ Read `libraries/README.md`, decision 0010 (layout) and one finished neighbour fi
 `libraries/net/dhcp` (header-only, protocol), `libraries/net/http` (compiled sources, fuzz,
 interop test), `hal/virtio` (driver with a simulated device).
 
+## 0. Caller/API review and acceptance criteria
+
+Production-grade quality is the standing requirement (`plan/rules.md` "Standing
+quality bar", owner 2026-12-12), including experimental components. Before runtime
+implementation, review a realistic consumer/composition example, ownership,
+supported domain, lifecycle/control events, resource/failure behavior and explicit
+acceptance criteria. Identify which tests establish each promise and which
+measurements need independent references. Separate intentional capability
+boundaries from missing verification or mechanisms required for safe use.
+
+Do not quietly reduce the promised domain to the few cases already passing.
+Unverified acceptance criteria remain partial work; a test count, benchmark smoke
+run, release label or passing gate does not resolve them. Use the owner's scope/
+deferral rules for proposed exceptions. A blocked timing run does not block
+sample-based artifact measurements or other feasible correctness work.
+
 ## 1. Layout and registration
 - A portable library goes in `libraries/<area>/<name>/`, the area (decisions 0024, 0031,
   0033, 0045, 0051) being `core`, `io`, `net`, `platform`, `time`, `media`, `security` or `storage`. Anything that names an OS, device, hypervisor or
@@ -81,6 +97,14 @@ these in work that had passed its own tests (review 2026-12-09):
   time give the same answer, and run the accuracy tests with an FMA build too
   (`tools/probe.py --flags="-march=x86-64-v3 -ffp-contract=fast"` shows what contraction
   would change).
+- **Audio/DSP:** define and validate artifact budgets over the supported parameter,
+  rate, level and state/event domain. Cover control updates, bypass/re-enable,
+  structural transitions/reset and stage interactions as applicable. Distinguish
+  intended response/control modulation and source quantization from added noise,
+  aliasing, DC, ringing, discontinuities and peak growth. Calibrate analyzers and
+  validate reference convergence. Preserve worst cases as regressions. A few
+  stationary tones do not establish the quality of a general processing surface;
+  subjective voicing remains separate from objective numerical/artifact evidence.
 
 ## 3. Tests (all in the same change as the code)
 - Unit tests with the in-tree harness (`TEST_CASE`, `CHECK_EQ`, `REQUIRE`). One behaviour

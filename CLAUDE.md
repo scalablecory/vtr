@@ -239,6 +239,13 @@ appear (check-deps enforces it). Each has its own
   means"): both sides of each interaction tested, every resource failure handled, a named
   test that fails without the behaviour, no hazard left by a deferral. Anything less is
   written `partial: <gap>` or `untested`. Passing gates is necessary, not sufficient.
+- **Production-grade quality is the standing bar (owner, 2026-12-12).** Experimental
+  status does not relax implementation or verification quality. Review the caller/API
+  and acceptance criteria before implementation; validate promised behavior across
+  its supported domain and state transitions. Missing artifact, failure or lifecycle
+  evidence remains incomplete work. Test counts and passing gates cannot close that
+  gap. Intentional capability boundaries need explicit supported behavior and tested
+  consequences. See `plan/rules.md` "Standing quality bar".
 - **Scope belongs to the owner.** Moving PLAN items between phases, marking a phase
   done with items open, or accepting a deferral or deviation needs the owner's approval.
   Ask; don't decide. A decision record you wrote is a proposal until the owner accepts it.

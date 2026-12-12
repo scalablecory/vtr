@@ -215,7 +215,17 @@ glibc 2.39. Log: `build/contour-api-perf-attempt.log`.
 The [new-library skill](../../../.claude/skills/new-library/SKILL.md) requires
 "Take numbers only on a quiet machine". First quiet baselines and measured
 before/after CPU costs remain an explicit release-check gap; no throughput or
-real-time CPU-budget improvement is claimed. The software changes and functional
-verification above are complete for the reviewed scope. The owning release item
-remains partial until quiet measurements are available; calibration/listening
-and broader artifact work remain separately open.
+real-time CPU-budget improvement is claimed. The functional checks above are
+complete for their stated mechanisms; they do not establish production artifact
+quality across the full accepted parameter/event surface. Overall quality
+validation remains partial for broad artifact/lifecycle acceptance and timing.
+Calibration and comparative listening remain open as well.
+
+On 2026-12-12 the owner explicitly made production-grade quality the standing
+requirement and deprioritized a release contract. Experimental status is not a
+quality exemption. The existing broad artifact/state-event gaps are unfinished
+engineering work, not gaps excused by the unavailable timing baseline or an
+automatic optional-future-feature label. The
+[artifact investigation plan](../../../plan/adhoc/smartvektor-patents-artifact-plan.md)
+records the next proposed work. Optional limiter/lookahead capability is a
+separate decision from proving supported behavior safe and well characterized.

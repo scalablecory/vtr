@@ -14,6 +14,16 @@ names current at their recorded revisions. The active API/package rename map is
 
 ## Request
 
+Standing quality direction, 2026-12-12:
+
+> i want work on this repo to always be of production grade quality.
+
+This applies to experimental work too. Functional test/gate results do not close
+missing artifact or lifecycle acceptance evidence. Intentional feature limits
+must be distinguished from unfinished quality work; optional lookahead/protection
+is not automatically required. The owner prioritizes actual quality over a
+release-contract exercise.
+
 2026-12-10, the owner's words:
 
 > create a worktree with git-cow and operate from there. Find and read the two
@@ -470,8 +480,10 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       two-stage composition, structured faults and thinner WAV orchestration.
       Caller contract, decisions and review: [API review](smartvektor-patents-api-review.md).
       Owner delegates implementation choices in this session; verification and
-      independent review pass. Software changes are verified; partial release
-      status: first quiet timing baselines remain unavailable. Evidence:
+      independent review pass for the listed checks. Overall quality validation
+      remains partial: broad artifact/state-event acceptance and CPU baselines
+      are outstanding. The quiet timing gap is not the only remaining quality
+      work. Evidence:
       `research/projects/contour/api-follow-through.md`.
 - [ ] Implement the owner-authorized bass dynamics change: independent envelope,
       gain-curve and linked dynamic-band components, optional binary64 wet-frame
@@ -479,7 +491,8 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       artifact/streaming tests, mutations, fuzzing, gates and fresh review.
       Software is implemented under decision 0064: causal bounded sustain
       reduction with onset relief, retaining static defaults. Partial release
-      status: first quiet performance baselines remain outstanding; functional
+      status: quiet performance baselines and broader artifact/lifecycle quality
+      validation remain outstanding; functional
       evidence is in `research/projects/contour/bass-dynamics-implementation.md`.
 - [x] Analyze separating bass punch from sustained boom and its integration
       with Contour. See `research/projects/contour/bass-dynamics.md` and the
@@ -685,6 +698,12 @@ Added the self-review document type at the owner's request. `plan/adhoc/README.m
 defines its companion-file naming, provenance and retrospective scope; `CLAUDE.md`
 links that convention. Self-reviews do not replace independent adversarial review
 or add a new release gate. The branch also extends the ad-hoc plan index.
+
+The owner's 2026-12-12 production-grade direction is recorded in `CLAUDE.md`,
+`plan/rules.md` and `.claude/skills/new-library/SKILL.md`: API/caller review and
+acceptance criteria before implementation, application/domain/event validation,
+and no experimental-label or test-count exemption. The DSP checklist explicitly
+covers artifact/reference quality, bypass/re-enable, transitions and interactions.
 
 ## Self-review
 
@@ -1129,3 +1148,13 @@ current research/design scope; they are not claimed complete by documentation.
   caller-backed structural transitions and metering/headroom. Optional protection,
   lookahead or oversampling follows demonstrated need. API review still precedes
   behavior changes. This is planning; no runtime code changed.
+- 2026-12-12: Owner makes production-grade quality a standing repo requirement
+  and asks why artifact/behavior work was left out. Author assessment: completion
+  scope emphasized primitives, functional invariants and gates; narrow artifact
+  probes were allowed to stand in for broad end-to-end acceptance, and initial
+  freeze/reset policies carried forward without sufficient event characterization.
+  Those were engineering/handoff choices, not missing infrastructure or an owner
+  waiver. Recorded the standing direction in shared instructions/checklist and
+  corrected current readiness wording: broad artifact/lifecycle validation is
+  incomplete quality work alongside timing, not merely a release-policy issue.
+  Limiter/lookahead remain candidate features whose necessity follows evidence.
