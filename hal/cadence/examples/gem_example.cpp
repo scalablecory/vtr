@@ -11,8 +11,8 @@
 using namespace vtr;
 
 int main() {
-  using driver = cadence::gem_device<cadence::testing::sim_gem::space::bus_type,
-                                     cadence::testing::host_dma>;
+  using driver =
+      cadence::gem_device<cadence::testing::sim_gem::space::bus_type, cadence::testing::host_dma>;
   alignas(64) static std::byte rings[driver::memory_needed(64, 64)];
   static fixed_buffer_pool<2048, 96> pool; // receive buffers posted to the device, and frames
   cadence::testing::host_dma dma;

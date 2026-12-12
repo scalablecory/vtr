@@ -37,8 +37,7 @@ struct fixture {
   using driver = cadence::gem_device<bus, host_dma>;
   using device_type = driver;
 
-  explicit fixture(sim_gem::options o = sim_gem::options(),
-                   cadence::gem_config c = small_config())
+  explicit fixture(sim_gem::options o = sim_gem::options(), cadence::gem_config c = small_config())
       : dev(dma, o) {
     auto r = drv.init(dev.bus(), dma, mem, rx_pool, c);
     ok = r.has_value();
@@ -380,10 +379,10 @@ TEST_CASE("bad lengths and frames over several buffers are dropped and counted")
   REQUIRE(f.ok);
   REQUIRE(f.dev.forge_rx(bits::rx_sof | bits::rx_eof | 0));    // length 0
   REQUIRE(f.dev.forge_rx(bits::rx_sof | bits::rx_eof | 4000)); // past the buffer
-  REQUIRE(f.dev.forge_rx(bits::rx_sof));                      // start, no end
-  REQUIRE(f.dev.forge_rx(0));                                 // a continuation
-  REQUIRE(f.dev.forge_rx(bits::rx_eof | 100));                // its end
-  REQUIRE(f.dev.forge_rx(bits::rx_eof | 100));                // an end with no start
+  REQUIRE(f.dev.forge_rx(bits::rx_sof));                       // start, no end
+  REQUIRE(f.dev.forge_rx(0));                                  // a continuation
+  REQUIRE(f.dev.forge_rx(bits::rx_eof | 100));                 // its end
+  REQUIRE(f.dev.forge_rx(bits::rx_eof | 100));                 // an end with no start
   auto in = f.frame(80, 3);
   REQUIRE(f.dev.deliver(in));
   auto r = f.receive_now(f.pool.try_acquire());
@@ -400,11 +399,11 @@ TEST_CASE("a frame longer than the device's buffer size is dropped whole") {
   REQUIRE(f.ok);
   // The model splits by the DMA buffer size; with 64-byte buffers a 200-byte frame spans
   // four descriptors.
-  f.dev.s.poke(reg::dmacfg::offset, (f.dev.reg32(reg::dmacfg::offset) & ~(0xffu << 16)) |
-                                        (1u << 16));
+  f.dev.s.poke(reg::dmacfg::offset,
+               (f.dev.reg32(reg::dmacfg::offset) & ~(0xffu << 16)) | (1u << 16));
   REQUIRE(f.dev.deliver(f.frame(200, 1)));
-  f.dev.s.poke(reg::dmacfg::offset, (f.dev.reg32(reg::dmacfg::offset) & ~(0xffu << 16)) |
-                                        (0x20u << 16));
+  f.dev.s.poke(reg::dmacfg::offset,
+               (f.dev.reg32(reg::dmacfg::offset) & ~(0xffu << 16)) | (0x20u << 16));
   auto in = f.frame(90, 2);
   REQUIRE(f.dev.deliver(in));
   auto r = f.receive_now(f.pool.try_acquire());
@@ -643,8 +642,8 @@ TEST_CASE("broadcast, multicast and our unicast are received; other unicast is n
 TEST_CASE("set_link puts the PHY's mode in the network configuration") {
   fixture f;
   REQUIRE(f.ok);
-  const std::uint32_t base = f.dev.reg32(reg::nwcfg::offset) &
-                             ~(bits::nwcfg_gige | bits::nwcfg_speed100 | bits::nwcfg_fd);
+  const std::uint32_t base =
+      f.dev.reg32(reg::nwcfg::offset) & ~(bits::nwcfg_gige | bits::nwcfg_speed100 | bits::nwcfg_fd);
   CHECK(!f.drv.set_link({true, 1000, true, true, false, false})); // as init set it
   CHECK(f.drv.set_link({true, 100, false, true, false, false}));
   CHECK_EQ(f.dev.reg32(reg::nwcfg::offset), base | bits::nwcfg_speed100);

@@ -103,6 +103,49 @@ TEST_CASE("aarch64-kernel board: QEMU's virt tree: GICv2 with v2m, PSCI by HVC")
   CHECK_EQ(d.memory[0].base, 0x40000000u);
 }
 
+namespace {
+std::vector<std::byte> seeded_tree(const void* seed, std::size_t n, bool with_chosen = true) {
+  dt::testing::builder t;
+  t.begin("");
+  if (with_chosen) {
+    t.begin("chosen").prop_strings("stdout-path", "serial0:115200n8");
+    if (seed)
+      t.prop("rng-seed", seed, n);
+    t.end();
+  }
+  t.end();
+  return t.finish();
+}
+} // namespace
+
+// Decision 0066: the firmware's seed is taken from 32 bytes up; the trees' placeholder,
+// a shorter seed, and a tree without one give none (entropy then fails, not weakens).
+TEST_CASE("aarch64-kernel board: /chosen/rng-seed from 32 bytes, never the placeholder") {
+  std::byte random[64];
+  for (std::size_t i = 0; i < sizeof random; ++i)
+    random[i] = static_cast<std::byte>(0x5a ^ (i * 37));
+  const auto check = [](const std::vector<std::byte>& bytes, std::size_t want) {
+    const auto t = dt::blob::parse(bytes);
+    REQUIRE(t.has_value());
+    CHECK_EQ(board::rng_seed(*t).size(), want);
+  };
+  check(seeded_tree(random, 64), 64);
+  check(seeded_tree(random, 32), 32);
+  check(seeded_tree(random, 31), 0);
+  check(seeded_tree(nullptr, 0), 0);
+  check(seeded_tree(nullptr, 0, false), 0);
+  const char placeholder[] = "vtr:rng-seed placeholder, written at launch by qemu_run.py.....";
+  check(seeded_tree(placeholder, sizeof placeholder), 0);
+  // The seed's bytes are the property's own (the platform wipes them after use).
+  const auto bytes = seeded_tree(random, 40);
+  const auto t = dt::blob::parse(bytes);
+  REQUIRE(t.has_value());
+  const auto s = board::rng_seed(*t);
+  REQUIRE(s.size() == 40);
+  CHECK(std::memcmp(s.data(), random, 40) == 0);
+  CHECK(s.data() >= bytes.data() && s.data() + s.size() <= bytes.data() + bytes.size());
+}
+
 TEST_CASE("aarch64-kernel board: a tree without an interrupt controller is a problem") {
   // The mini UART chosen through an alias, a GICv3 refused by name.
   const auto bytes = seed("qemu_raspi3b");

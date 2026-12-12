@@ -112,7 +112,9 @@ mode, the address filter, `set_link`, the PHY drivers on the MDIO port (clause 2
 45, frames out of range, a port that never goes idle), and PHY loopback. Every test
 checks the model saw no access the hardware refuses, no broken device rule, and every
 mapping returned. On QEMU: `kernel_gem_zcu102_qemu` runs the packet contract on QEMU's
-GEM (PHY loopback, frames by interrupt on GIC SPI 57, rings wrapped), and
+GEM (PHY loopback, frames by interrupt on GIC SPI 57, rings wrapped, and a ring filled
+until the device stops, then a frame received after the restart: with the restart
+removed, the device keeps its stale descriptor and this test fails), and
 `m1_kernel_zcu102` the M1 web app on it. Mutations killed (`tools/mutate.py`, test
 `cadence_gem_test` unless named): the receive restart dropped, a restart on every post,
 start of frame not required, continuations not dropped, the length not bounded by the

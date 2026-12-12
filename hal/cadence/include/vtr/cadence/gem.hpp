@@ -110,8 +110,8 @@ struct tbqph : regs::reg<0x4c8, std::uint32_t, access::rw> {};
 struct rbqph : regs::reg<0x4d4, std::uint32_t, access::rw> {};
 // Priority queue q (1 to 7): its interrupt status (read to clear), queue pointers and
 // interrupt disable, at 4 * (q - 1) past these.
-inline constexpr std::uint32_t q_isr = 0x400, q_txqbase = 0x440, q_rxqbase = 0x480,
-                               q_ier = 0x600, q_idr = 0x620;
+inline constexpr std::uint32_t q_isr = 0x400, q_txqbase = 0x440, q_rxqbase = 0x480, q_ier = 0x600,
+                               q_idr = 0x620;
 } // namespace gem_reg
 
 namespace gem_bits {
@@ -135,8 +135,7 @@ inline constexpr std::uint32_t mntnc_c22 = 1u << 30, mntnc_op_addr = 0u << 28,
                                mntnc_op_read45 = 3u << 28, mntnc_phy_shift = 23,
                                mntnc_reg_shift = 18, mntnc_must = 2u << 16;
 inline constexpr std::uint32_t modid_shift = 16, modid_mask = 0xfff;
-inline constexpr std::uint32_t dcfg1_dbw_shift = 25, dcfg6_addr64 = 1u << 23,
-                               dcfg6_queues = 0xfe;
+inline constexpr std::uint32_t dcfg1_dbw_shift = 25, dcfg6_addr64 = 1u << 23, dcfg6_queues = 0xfe;
 // Descriptor words.
 inline constexpr std::uint32_t rx_used = 1u << 0, rx_wrap = 1u << 1, rx_len_mask = 0x1fff,
                                rx_sof = 1u << 14, rx_eof = 1u << 15;
@@ -148,7 +147,7 @@ inline constexpr std::uint32_t tx_used = 1u << 31, tx_wrap = 1u << 30, tx_last =
 struct gem_config {
   std::uint16_t rx_ring = 256; // descriptors, 2 to gem_max_ring
   std::uint16_t tx_ring = 256;
-  bool interrupts = true;      // enable queue 0's receive causes; false: the composition polls
+  bool interrupts = true; // enable queue 0's receive causes; false: the composition polls
   // The station address; all zeros: the one in specific address 1 (QEMU puts the -nic
   // mac there; on a board, the firmware or the device tree's local-mac-address).
   io::mac_address mac{};
@@ -156,15 +155,15 @@ struct gem_config {
 
 struct gem_stats {
   std::uint64_t rx_frames = 0, tx_frames = 0,
-                tx_full = 0,          // sends refused: every transmit descriptor in flight
-      tx_errors = 0,                  // transmitted descriptors with an error bit set
-      rx_fragmented = 0,              // frames not in one buffer: dropped
-      rx_bad_length = 0,              // write-backs of length 0 or past the buffer
-      rx_copied = 0,                  // frames copied into a caller lease too small to post
-      rx_too_long = 0,                // frames larger than that lease: dropped
-      rx_misaligned = 0,              // receive buffers whose address the GEM cannot take
-      dma_map_failures = 0,           // sends refused and receive buffers held back
-      rx_restarts = 0,                // receive re-enabled after the device stopped (ring full)
+                tx_full = 0, // sends refused: every transmit descriptor in flight
+      tx_errors = 0,         // transmitted descriptors with an error bit set
+      rx_fragmented = 0,     // frames not in one buffer: dropped
+      rx_bad_length = 0,     // write-backs of length 0 or past the buffer
+      rx_copied = 0,         // frames copied into a caller lease too small to post
+      rx_too_long = 0,       // frames larger than that lease: dropped
+      rx_misaligned = 0,     // receive buffers whose address the GEM cannot take
+      dma_map_failures = 0,  // sends refused and receive buffers held back
+      rx_restarts = 0,       // receive re-enabled after the device stopped (ring full)
       interrupts = 0, rx_overruns = 0, bus_errors = 0, link_changes = 0, tx_stop_timeouts = 0;
 };
 
@@ -325,16 +324,15 @@ public:
     // Every multicast group (mDNS, IPv6 neighbour discovery): all 64 hash buckets.
     r_.template write<gem_reg::hashlo>(0xffffffffu);
     r_.template write<gem_reg::hashhi>(0xffffffffu);
-    const std::uint32_t dbw_def = (r_.template read<gem_reg::dcfg1>().raw() >>
-                                   gem_bits::dcfg1_dbw_shift) & 7;
+    const std::uint32_t dbw_def =
+        (r_.template read<gem_reg::dcfg1>().raw() >> gem_bits::dcfg1_dbw_shift) & 7;
     const std::uint32_t dbw = dbw_def >= 4 ? 2 : dbw_def >= 2 ? 1 : 0; // 128, 64, 32 bits
     nwcfg_ = (r_.template read<gem_reg::nwcfg>().raw() & gem_bits::nwcfg_mdc_mask) |
              (dbw << gem_bits::nwcfg_dbw_shift) | gem_bits::nwcfg_fcs_remove |
              gem_bits::nwcfg_mcast_hash | gem_bits::nwcfg_fd | gem_bits::nwcfg_gige;
     r_.template write<gem_reg::nwcfg>(nwcfg_);
     r_.template write<gem_reg::dmacfg>(
-        gem_bits::dmacfg_addr64 |
-        ((gem_rx_buffer_bytes / 64) << gem_bits::dmacfg_rxbuf_shift) |
+        gem_bits::dmacfg_addr64 | ((gem_rx_buffer_bytes / 64) << gem_bits::dmacfg_rxbuf_shift) |
         gem_bits::dmacfg_rx_pbuf_full | gem_bits::dmacfg_tx_pbuf_full | gem_bits::dmacfg_burst16);
 
     // The span mapped is the one kept and later unmapped, kept before its address is
@@ -362,12 +360,11 @@ public:
     for (std::uint16_t i = 0; i < rxn_; ++i)
       detail::store32(rx_desc(i), gem_bits::rx_used | (i + 1 == rxn_ ? gem_bits::rx_wrap : 0));
     for (std::uint16_t i = 0; i < txn_; ++i)
-      detail::store32(tx_desc(i) + 4,
-                      gem_bits::tx_used | (i + 1 == txn_ ? gem_bits::tx_wrap : 0));
+      detail::store32(tx_desc(i) + 4, gem_bits::tx_used | (i + 1 == txn_ ? gem_bits::tx_wrap : 0));
     // The parked pair for the priority queues.
     const std::uint64_t park_dma = static_dma(park_);
-    detail::store32(park_, static_cast<std::uint32_t>(park_dma) | gem_bits::rx_used |
-                               gem_bits::rx_wrap);
+    detail::store32(park_,
+                    static_cast<std::uint32_t>(park_dma) | gem_bits::rx_used | gem_bits::rx_wrap);
     detail::store32(park_ + 8, static_cast<std::uint32_t>(park_dma >> 32));
     detail::store32(park_ + gem_desc_bytes + 4, gem_bits::tx_used | gem_bits::tx_wrap);
     const std::uint32_t hi = static_cast<std::uint32_t>(mem_dma_.value >> 32);
@@ -422,8 +419,8 @@ public:
   bool set_link(const phy::link_status& s) noexcept {
     if (!ready_ || !s.up)
       return false;
-    std::uint32_t v = nwcfg_ & ~(gem_bits::nwcfg_gige | gem_bits::nwcfg_speed100 |
-                                 gem_bits::nwcfg_fd);
+    std::uint32_t v =
+        nwcfg_ & ~(gem_bits::nwcfg_gige | gem_bits::nwcfg_speed100 | gem_bits::nwcfg_fd);
     if (s.mbps >= 1000)
       v |= gem_bits::nwcfg_gige;
     else if (s.mbps == 100)
@@ -679,8 +676,8 @@ private:
   // pool. If the device had stopped at the first descriptor posted (every posted one
   // completed, or none posted), receive is enabled again so it reads it.
   bool refill() noexcept {
-    const bool stopped = rx_count_ == 0 || (detail::load32(rx_desc(prev(rx_tail_, rxn_))) &
-                                            gem_bits::rx_used);
+    const bool stopped =
+        rx_count_ == 0 || (detail::load32(rx_desc(prev(rx_tail_, rxn_))) & gem_bits::rx_used);
     bool posted = false;
     while (spare_count_ > 0 && rx_count_ < rxn_) {
       vtr::lease& l = spares_[spare_count_ - 1];

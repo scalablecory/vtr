@@ -75,8 +75,9 @@ copied.
       - The entropy fallback is also needed on `xlnx-zcu102` (A53, no FEAT_RNG, no
         BCM2835 RNG). Done there (decision 0066, proposed): `board_entropy` falls back to
         `/chosen/rng-seed`, which `qemu_run.py` writes fresh at every launch
-        (`kernel_validate_zcu102_qemu` expects `entropy: rng-seed, 32 bytes`). partial:
-        no test yet shows a short seed or the placeholder refused on the board.
+        (`kernel_validate_zcu102_qemu` expects `entropy: rng-seed, 32 bytes`;
+        `aarch64_kernel_board_test` refuses a short seed, the placeholder and a tree
+        without one).
 - [ ] A board validation image that prints:
       - board and SoC revision;
       - `CurrentEL`, `MPIDR_EL1`, `MIDR_EL1`, the `ID_AA64*` registers and `CNTFRQ_EL0`;

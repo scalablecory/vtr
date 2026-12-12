@@ -7,7 +7,10 @@
 // trees with it (tests/board_test.cpp).
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <span>
+#include <string_view>
 #include <vtr/devicetree/devicetree.hpp>
 
 namespace vtr::platform::board {
@@ -362,6 +365,20 @@ unsigned startable_cores(const devicetree::blob& t, const description& d, std::u
     return n < N;
   });
   return n;
+}
+
+// The firmware's entropy seed, /chosen/rng-seed (decision 0066): its bytes if it holds
+// at least min_seed_bytes and is not our trees' placeholder (a string starting "vtr:",
+// overwritten at launch by the test harness), else empty.
+inline constexpr std::size_t min_seed_bytes = 32;
+inline std::span<const std::byte> rng_seed(const devicetree::blob& t) noexcept {
+  const auto chosen = t.find_path("/chosen");
+  const auto p = chosen ? chosen->find("rng-seed") : std::nullopt;
+  if (!p || p->value.size() < min_seed_bytes)
+    return {};
+  if (std::string_view(reinterpret_cast<const char*>(p->value.data()), 4) == "vtr:")
+    return {};
+  return p->value;
 }
 
 } // namespace vtr::platform::board

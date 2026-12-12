@@ -244,8 +244,8 @@ private:
     p.regs[c22::bmsr] = p.bmsr_caps;
     p.regs[c22::id1] = p.id1;
     p.regs[c22::id2] = p.id2;
-    p.regs[c22::anar] = c22::an_selector_8023 | c22::an_10_hd | c22::an_10_fd |
-                        c22::an_100tx_hd | c22::an_100tx_fd;
+    p.regs[c22::anar] =
+        c22::an_selector_8023 | c22::an_10_hd | c22::an_10_fd | c22::an_100tx_hd | c22::an_100tx_fd;
     p.regs[c22::ctrl1000] = c22::ctrl1000_fd | c22::ctrl1000_hd;
     p.regs[c22::estatus] = p.estatus;
     p.an_done = p.qemu_gem && p.cable; // QEMU's PHY comes out of reset negotiated

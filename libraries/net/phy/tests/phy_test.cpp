@@ -220,8 +220,8 @@ TEST_CASE("pause is resolved by table 28B-3 for full duplex links") {
     bool lp, la, rp, ra, tx, rx;
   };
   const row rows[] = {
-      {true, false, true, false, true, true},  {true, true, true, true, true, true},
-      {false, true, true, true, true, false},  {true, true, false, true, false, true},
+      {true, false, true, false, true, true},   {true, true, true, true, true, true},
+      {false, true, true, true, true, false},   {true, true, false, true, false, true},
       {false, true, false, true, false, false}, {true, false, false, true, false, false},
       {false, false, true, true, false, false},
   };

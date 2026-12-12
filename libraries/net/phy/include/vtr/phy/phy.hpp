@@ -16,8 +16,8 @@
 //
 // Link status bits latch low (22.2.4.2.13, 45.2.1.2.3): status() reads them twice, so it
 // reports the link now; link_changed() reads once more while the link was up, so a drop
-// since the last call is reported even when the link is back. A PHY has no interrupt here: the MAC's driver or the composition polls.
-// Every wait on the PHY is bounded by a count of reads.
+// since the last call is reported even when the link is back. A PHY has no interrupt here: the
+// MAC's driver or the composition polls. Every wait on the PHY is bounded by a count of reads.
 #pragma once
 
 #include <cstdint>
@@ -40,8 +40,8 @@ inline constexpr std::uint32_t reset_polls = 100'000;
 
 // Clause 22 registers and bits (22.2.4).
 namespace c22 {
-inline constexpr std::uint8_t bmcr = 0, bmsr = 1, id1 = 2, id2 = 3, anar = 4, anlpar = 5,
-                              aner = 6, ctrl1000 = 9, stat1000 = 10, estatus = 15;
+inline constexpr std::uint8_t bmcr = 0, bmsr = 1, id1 = 2, id2 = 3, anar = 4, anlpar = 5, aner = 6,
+                              ctrl1000 = 9, stat1000 = 10, estatus = 15;
 inline constexpr std::uint16_t bmcr_reset = 1u << 15, bmcr_loopback = 1u << 14,
                                bmcr_speed_lsb = 1u << 13, bmcr_an_enable = 1u << 12,
                                bmcr_power_down = 1u << 11, bmcr_isolate = 1u << 10,
@@ -55,8 +55,7 @@ inline constexpr std::uint16_t bmsr_100t4 = 1u << 15, bmsr_100x_fd = 1u << 14,
 // Advertisement and link partner ability (the IEEE 802.3 selector field is 1).
 inline constexpr std::uint16_t an_selector_8023 = 0x0001, an_10_hd = 1u << 5, an_10_fd = 1u << 6,
                                an_100tx_hd = 1u << 7, an_100tx_fd = 1u << 8, an_100t4 = 1u << 9,
-                               an_pause = 1u << 10, an_asym_pause = 1u << 11,
-                               an_abilities = 0x0fe0;
+                               an_pause = 1u << 10, an_asym_pause = 1u << 11, an_abilities = 0x0fe0;
 inline constexpr std::uint16_t ctrl1000_hd = 1u << 8, ctrl1000_fd = 1u << 9;
 inline constexpr std::uint16_t stat1000_lp_hd = 1u << 10, stat1000_lp_fd = 1u << 11;
 inline constexpr std::uint16_t estatus_1000t_hd = 1u << 12, estatus_1000t_fd = 1u << 13;
@@ -74,10 +73,10 @@ inline constexpr std::uint16_t an_ctrl_enable = 1u << 12, an_ctrl_restart = 1u <
 } // namespace c45
 
 struct phy_id {
-  std::uint32_t raw = 0;      // register 2 in the high half, register 3 in the low
-  std::uint32_t oui = 0;      // bits 3 to 24 of the organizationally unique identifier
-  std::uint8_t model = 0;     // the manufacturer's model number (6 bits)
-  std::uint8_t revision = 0;  // the manufacturer's revision number (4 bits)
+  std::uint32_t raw = 0;     // register 2 in the high half, register 3 in the low
+  std::uint32_t oui = 0;     // bits 3 to 24 of the organizationally unique identifier
+  std::uint8_t model = 0;    // the manufacturer's model number (6 bits)
+  std::uint8_t revision = 0; // the manufacturer's revision number (4 bits)
   friend bool operator==(const phy_id&, const phy_id&) = default;
 };
 constexpr phy_id decode_id(std::uint16_t r2, std::uint16_t r3) noexcept {
@@ -90,12 +89,12 @@ constexpr bool id_absent(std::uint16_t r2, std::uint16_t r3) noexcept {
 }
 
 struct link_status {
-  bool up = false;            // the link is up and its mode resolved
-  std::uint32_t mbps = 0;     // 10, 100, 1000, 2500, 5000, 10000, ...; 0 while down
+  bool up = false;        // the link is up and its mode resolved
+  std::uint32_t mbps = 0; // 10, 100, 1000, 2500, 5000, 10000, ...; 0 while down
   bool full_duplex = false;
-  bool autoneg = false;       // the mode came from auto-negotiation (not forced)
-  bool tx_pause = false;      // send PAUSE frames (table 28B-3)
-  bool rx_pause = false;      // honour received PAUSE frames
+  bool autoneg = false;  // the mode came from auto-negotiation (not forced)
+  bool tx_pause = false; // send PAUSE frames (table 28B-3)
+  bool rx_pause = false; // honour received PAUSE frames
   friend bool operator==(const link_status&, const link_status&) = default;
 };
 
@@ -313,9 +312,10 @@ public:
     const auto bmcr = read(c22::bmcr);
     if (!bmcr)
       return detail::bus_failed<void>();
-    const auto v = static_cast<std::uint16_t>(
-        on ? (*bmcr | c22::bmcr_loopback) : (*bmcr & ~c22::bmcr_loopback));
-    if (!write(c22::bmcr, static_cast<std::uint16_t>(v & ~(c22::bmcr_reset | c22::bmcr_an_restart))))
+    const auto v = static_cast<std::uint16_t>(on ? (*bmcr | c22::bmcr_loopback)
+                                                 : (*bmcr & ~c22::bmcr_loopback));
+    if (!write(c22::bmcr,
+               static_cast<std::uint16_t>(v & ~(c22::bmcr_reset | c22::bmcr_an_restart))))
       return detail::bus_failed<void>();
     return {};
   }
@@ -420,8 +420,8 @@ std::expected<std::uint8_t, error> find_c22(B& bus, std::uint8_t from = 0) noexc
 }
 
 struct c45_identity {
-  phy_id id;                  // the PMA/PMD's identifier (1.2, 1.3)
-  std::uint32_t devices = 0;  // devices in package: bit n is MMD n (1.5 low, 1.6 high)
+  phy_id id;                 // the PMA/PMD's identifier (1.2, 1.3)
+  std::uint32_t devices = 0; // devices in package: bit n is MMD n (1.5 low, 1.6 high)
 };
 
 // A clause 45 PHY at port address `port` on bus B (a native clause 45 bus, or

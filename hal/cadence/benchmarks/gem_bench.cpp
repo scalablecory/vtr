@@ -11,8 +11,8 @@
 using namespace vtr;
 
 namespace {
-using driver = cadence::gem_device<cadence::testing::sim_gem::space::bus_type,
-                                   cadence::testing::host_dma>;
+using driver =
+    cadence::gem_device<cadence::testing::sim_gem::space::bus_type, cadence::testing::host_dma>;
 struct fixture {
   alignas(64) static inline std::byte rings[driver::memory_needed(256, 256)];
   cadence::testing::host_dma dma;

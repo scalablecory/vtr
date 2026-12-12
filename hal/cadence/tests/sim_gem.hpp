@@ -56,8 +56,8 @@ struct host_dma {
   long capacity = -1; // lease mappings available (-1: unlimited)
   long refused = 0, mismatched = 0;
   bool refuse_static = false;
-  std::uint64_t static_bias = 0;  // added to static mappings' addresses (a translating domain)
-  std::uint64_t lease_bias = 0;   // added to lease mappings' addresses
+  std::uint64_t static_bias = 0; // added to static mappings' addresses (a translating domain)
+  std::uint64_t lease_bias = 0;  // added to lease mappings' addresses
   std::map<const std::byte*, entry> held;
   std::map<const std::byte*, std::size_t> held_static;
 
@@ -183,8 +183,8 @@ public:
       std::byte* d = desc_at(rx_ptr_);
       if (d == nullptr)
         return false;
-      auto* buf = reinterpret_cast<std::byte*>(static_cast<std::uintptr_t>(
-          (load32(d) & ~3u) | (std::uint64_t{load32(d + 8)} << 32)));
+      auto* buf = reinterpret_cast<std::byte*>(
+          static_cast<std::uintptr_t>((load32(d) & ~3u) | (std::uint64_t{load32(d + 8)} << 32)));
       const std::size_t len = std::min<std::size_t>(bsize, f.size() - off);
       if (!dma_->covers(buf, bsize, machine::dma_direction::from_device)) {
         violations.push_back("receive descriptor names memory not mapped for the device");
@@ -265,12 +265,8 @@ private:
   std::uint64_t hi(std::uint32_t off) const noexcept {
     return addr64() ? std::uint64_t{reg32(off)} << 32 : 0;
   }
-  std::uint64_t rx_base() const noexcept {
-    return hi(gem_reg::rbqph::offset) | rxqbase_;
-  }
-  std::uint64_t tx_base() const noexcept {
-    return hi(gem_reg::tbqph::offset) | txqbase_;
-  }
+  std::uint64_t rx_base() const noexcept { return hi(gem_reg::rbqph::offset) | rxqbase_; }
+  std::uint64_t tx_base() const noexcept { return hi(gem_reg::tbqph::offset) | txqbase_; }
   std::byte* desc_at(std::uint64_t a) {
     auto* p = reinterpret_cast<std::byte*>(static_cast<std::uintptr_t>(a));
     if (!addr64())
@@ -300,8 +296,8 @@ private:
   void check_parked(bool rx) {
     if (o_.queues < 2)
       return;
-    const std::uint64_t a = hi(rx ? gem_reg::rbqph::offset : gem_reg::tbqph::offset) |
-                            (rx ? q1_rx_ : q1_tx_);
+    const std::uint64_t a =
+        hi(rx ? gem_reg::rbqph::offset : gem_reg::tbqph::offset) | (rx ? q1_rx_ : q1_tx_);
     auto* d = reinterpret_cast<std::byte*>(static_cast<std::uintptr_t>(a));
     if (!dma_->covers_static(d, 16)) {
       violations.push_back("priority queue 1 points outside the driver's memory");
@@ -327,8 +323,8 @@ private:
         }
         h |= x << b;
       }
-      const std::uint64_t buckets = reg32(gem_reg::hashlo::offset) |
-                                    (std::uint64_t{reg32(gem_reg::hashhi::offset)} << 32);
+      const std::uint64_t buckets =
+          reg32(gem_reg::hashlo::offset) | (std::uint64_t{reg32(gem_reg::hashhi::offset)} << 32);
       if (buckets >> h & 1)
         return true;
     }
@@ -366,8 +362,8 @@ private:
       if (w1 & gem_bits::tx_used)
         break;
       const std::uint32_t len = w1 & gem_bits::tx_len_mask;
-      auto* buf = reinterpret_cast<const std::byte*>(static_cast<std::uintptr_t>(
-          load32(d) | (std::uint64_t{load32(d + 8)} << 32)));
+      auto* buf = reinterpret_cast<const std::byte*>(
+          static_cast<std::uintptr_t>(load32(d) | (std::uint64_t{load32(d + 8)} << 32)));
       if (len == 0) {
         violations.push_back("transmit descriptor of length 0");
         return;
@@ -458,10 +454,9 @@ private:
     s.poke(gem_reg::nwctrl::offset, 0);
     s.poke(gem_reg::nwcfg::offset, 0x00080000);
     s.poke(gem_reg::dmacfg::offset, 0x00020784);
-    s.poke(gem_reg::spaddr1lo::offset, std::uint32_t{o_.mac.bytes[0]} |
-                                           (std::uint32_t{o_.mac.bytes[1]} << 8) |
-                                           (std::uint32_t{o_.mac.bytes[2]} << 16) |
-                                           (std::uint32_t{o_.mac.bytes[3]} << 24));
+    s.poke(gem_reg::spaddr1lo::offset,
+           std::uint32_t{o_.mac.bytes[0]} | (std::uint32_t{o_.mac.bytes[1]} << 8) |
+               (std::uint32_t{o_.mac.bytes[2]} << 16) | (std::uint32_t{o_.mac.bytes[3]} << 24));
     s.poke(gem_reg::spaddr1hi::offset,
            std::uint32_t{o_.mac.bytes[4]} | (std::uint32_t{o_.mac.bytes[5]} << 8));
   }
@@ -493,24 +488,28 @@ private:
     add<gem_reg::txstatus>([](void* c, slot& sl) noexcept -> std::uint64_t {
       return sl.value | (self(c).o_.tx_go_stuck ? gem_bits::txstatus_go : 0);
     });
-    add<gem_reg::rxqbase>([](void* c, slot&) noexcept -> std::uint64_t {
-      return static_cast<std::uint32_t>(self(c).rx_ptr_);
-    }, [](void* c, slot&, std::uint64_t v) noexcept {
-      auto& m = self(c);
-      if (m.nwctrl() & gem_bits::nwctrl_re)
-        m.violations.push_back("receive queue base written while enabled");
-      m.rxqbase_ = static_cast<std::uint32_t>(v) & ~3u;
-      m.rx_ptr_ = m.rx_base();
-    });
-    add<gem_reg::txqbase>([](void* c, slot&) noexcept -> std::uint64_t {
-      return static_cast<std::uint32_t>(self(c).tx_ptr_);
-    }, [](void* c, slot&, std::uint64_t v) noexcept {
-      auto& m = self(c);
-      if (m.nwctrl() & gem_bits::nwctrl_te)
-        m.violations.push_back("transmit queue base written while enabled");
-      m.txqbase_ = static_cast<std::uint32_t>(v) & ~3u;
-      m.tx_ptr_ = m.tx_base();
-    });
+    add<gem_reg::rxqbase>(
+        [](void* c, slot&) noexcept -> std::uint64_t {
+          return static_cast<std::uint32_t>(self(c).rx_ptr_);
+        },
+        [](void* c, slot&, std::uint64_t v) noexcept {
+          auto& m = self(c);
+          if (m.nwctrl() & gem_bits::nwctrl_re)
+            m.violations.push_back("receive queue base written while enabled");
+          m.rxqbase_ = static_cast<std::uint32_t>(v) & ~3u;
+          m.rx_ptr_ = m.rx_base();
+        });
+    add<gem_reg::txqbase>(
+        [](void* c, slot&) noexcept -> std::uint64_t {
+          return static_cast<std::uint32_t>(self(c).tx_ptr_);
+        },
+        [](void* c, slot&, std::uint64_t v) noexcept {
+          auto& m = self(c);
+          if (m.nwctrl() & gem_bits::nwctrl_te)
+            m.violations.push_back("transmit queue base written while enabled");
+          m.txqbase_ = static_cast<std::uint32_t>(v) & ~3u;
+          m.tx_ptr_ = m.tx_base();
+        });
     add<gem_reg::rxstatus>();
     add<gem_reg::isr>([](void* c, slot&) noexcept -> std::uint64_t {
       auto& m = self(c);
@@ -530,12 +529,10 @@ private:
     });
     add<gem_reg::hashlo>();
     add<gem_reg::hashhi>();
-    add<gem_reg::spaddr1lo>(nullptr, [](void* c, slot&, std::uint64_t) noexcept {
-      self(c).sar_active_ = false;
-    });
-    add<gem_reg::spaddr1hi>(nullptr, [](void* c, slot&, std::uint64_t) noexcept {
-      self(c).sar_active_ = true;
-    });
+    add<gem_reg::spaddr1lo>(
+        nullptr, [](void* c, slot&, std::uint64_t) noexcept { self(c).sar_active_ = false; });
+    add<gem_reg::spaddr1hi>(
+        nullptr, [](void* c, slot&, std::uint64_t) noexcept { self(c).sar_active_ = true; });
     add<gem_reg::modid>([](void* c, slot&) noexcept -> std::uint64_t { return self(c).o_.modid; });
     add<gem_reg::dcfg1>([](void* c, slot&) noexcept -> std::uint64_t { return self(c).o_.dcfg1; });
     add<gem_reg::dcfg6>([](void* c, slot&) noexcept -> std::uint64_t {

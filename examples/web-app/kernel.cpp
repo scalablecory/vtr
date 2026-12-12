@@ -186,8 +186,8 @@ task<void> watch_link(exec::executor& ex, phy_type& p, nic_type& nic, dhcp_clien
   }
 }
 
-task<void> main_task(exec::executor& ex, exec::interrupt_source& irq, net::stack& st,
-                     nic_type& nic, phy_type& p, dhcp_client& dhcp, web_app::app<env>& a,
+task<void> main_task(exec::executor& ex, exec::interrupt_source& irq, net::stack& st, nic_type& nic,
+                     phy_type& p, dhcp_client& dhcp, web_app::app<env>& a,
                      io::cancel_source& stop) {
   ex.spawn(net::receive_loop(st, nic, rx_pool, stop.token()));
   ex.spawn(service_nic(irq, nic, stop.token()));

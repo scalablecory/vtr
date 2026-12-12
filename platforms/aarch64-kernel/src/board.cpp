@@ -3,7 +3,6 @@
 // reset through PSCI or the BCM2835 PM block, PCI configuration on virt.
 #include "board_detail.hpp"
 #include <new>
-#include <string_view>
 #include <vtr/bcm2835/aux_uart.hpp>
 #include <vtr/bcm2835/intc.hpp>
 #include <vtr/bcm2835/pm.hpp>
@@ -208,13 +207,7 @@ namespace {
 using bcm_source = random::hardware_source<bcm2835::rng_hw<detail::bus>>;
 detail::slot<aarch64::cpu_entropy> cpu_source;
 detail::slot<bcm_source> bcm_entropy;
-enum class source_kind : std::uint8_t {
-  unknown,
-  cpu,
-  bcm,
-  seed,
-  none
-} kind = source_kind::unknown;
+enum class source_kind : std::uint8_t { unknown, cpu, bcm, seed, none } kind = source_kind::unknown;
 
 // The firmware's seed (decision 0066): /chosen/rng-seed, as U-Boot passes it and QEMU's
 // virt makes it, here written by the test harness into the trees QEMU does not make. At
@@ -224,7 +217,6 @@ enum class source_kind : std::uint8_t {
 // SipHash-2-4 in counter mode, as random::seeded_source. A seed is only as good as the
 // firmware that made it, and the stream is not reseeded: it keys the start-up secrets
 // (ISN secret, DHCP xids, protocol delays), not long-term keys.
-inline constexpr std::size_t min_seed_bytes = 32;
 struct tree_seed_source {
   random::key k{0, 0};
   std::uint64_t counter = 0;
@@ -241,19 +233,13 @@ struct tree_seed_source {
 tree_seed_source seed_source;
 
 bool take_tree_seed() noexcept {
-  const auto chosen = tree().find_path("/chosen");
-  if (!chosen)
+  const auto seed = board::rng_seed(tree()); // empty: none, too short, or the placeholder
+  if (seed.empty())
     return false;
-  const auto p = chosen->find("rng-seed");
-  if (!p || p->value.size() < min_seed_bytes)
-    return false;
-  const std::string_view head(reinterpret_cast<const char*>(p->value.data()), 4);
-  if (head == "vtr:")
-    return false; // the placeholder: no harness wrote a seed
-  seed_source.k = random::key{random::siphash24(random::key{0x7674722d73656564ull, 1}, p->value),
-                              random::siphash24(random::key{0x7674722d73656564ull, 2}, p->value)};
-  auto* bytes = const_cast<std::byte*>(p->value.data());
-  for (std::size_t i = 0; i < p->value.size(); ++i)
+  seed_source.k = random::key{random::siphash24(random::key{0x7674722d73656564ull, 1}, seed),
+                              random::siphash24(random::key{0x7674722d73656564ull, 2}, seed)};
+  auto* bytes = const_cast<std::byte*>(seed.data());
+  for (std::size_t i = 0; i < seed.size(); ++i)
     reinterpret_cast<volatile std::byte*>(bytes)[i] = std::byte{0};
   return true;
 }

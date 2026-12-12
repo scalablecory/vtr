@@ -18,8 +18,8 @@ using namespace vtr;
 
 namespace {
 
-using driver = cadence::gem_device<cadence::testing::sim_gem::space::bus_type,
-                                   cadence::testing::host_dma>;
+using driver =
+    cadence::gem_device<cadence::testing::sim_gem::space::bus_type, cadence::testing::host_dma>;
 
 struct receiver {
   driver* d;
@@ -38,8 +38,7 @@ task<void> receive_loop(receiver& r) {
         continue;
       co_return;
     }
-    if (c.buffer.size() != *c.status || *c.status == 0 ||
-        *c.status > cadence::gem_rx_buffer_bytes)
+    if (c.buffer.size() != *c.status || *c.status == 0 || *c.status > cadence::gem_rx_buffer_bytes)
       __builtin_trap();
   }
 }

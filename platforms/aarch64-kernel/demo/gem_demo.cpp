@@ -99,6 +99,39 @@ task<void> wrap_rings(int& bad) {
       ++bad;
   }
 }
+
+// More frames than the receive ring holds, sent before any is received: the device fills
+// the ring and stops at a descriptor it does not own, which it caches; the frames after
+// are dropped (QEMU's loopback drops what the device cannot take, as an overrun would).
+// The ring's frames arrive in order, and then a new frame arrives too: without the
+// driver's restart the device would keep the stale descriptor and drop it.
+constexpr unsigned overfill = ring + 8;
+bool send_marked(unsigned k) {
+  lease l = pool.try_acquire();
+  auto s = l.append(64);
+  std::memset(s.data(), 0xff, 6);
+  s[14] = static_cast<std::byte>(k);
+  return nic.try_transmit(std::move(l)).has_value(); // QEMU sends at once
+}
+task<void> fill_ring(int& bad) {
+  for (unsigned k = 0; k < overfill; ++k)
+    if (!send_marked(k)) {
+      ++bad;
+      co_return;
+    }
+  for (unsigned k = 0; k < ring; ++k) {
+    auto c = co_await nic.receive(pool.try_acquire());
+    if (!c.status || c.buffer.bytes()[14] != static_cast<std::byte>(k))
+      ++bad;
+  }
+  if (!send_marked(0xab)) {
+    ++bad;
+    co_return;
+  }
+  auto c = co_await nic.receive(pool.try_acquire());
+  if (!c.status || c.buffer.bytes()[14] != std::byte{0xab})
+    ++bad;
+}
 } // namespace
 
 int vtr::platform::app_main() noexcept {
@@ -167,15 +200,25 @@ int vtr::platform::app_main() noexcept {
   } else {
     platform::print("gem: %u frames around rings of %u\n", 2u * ring + 3, ring);
   }
+  bad = 0;
+  const auto restarts = nic.stats().rx_restarts;
+  if (!f.run(fill_ring(bad)) || bad != 0 || nic.stats().rx_restarts == restarts) {
+    platform::print("gem: full ring FAILED (%d bad, %llu restarts)\n", bad,
+                    static_cast<unsigned long long>(nic.stats().rx_restarts - restarts));
+    ++failed;
+  } else {
+    platform::print("gem: %u frames sent at a ring of %u: %u received in order, then one more "
+                    "after the restart\n",
+                    overfill, ring, ring);
+  }
   const auto& s = nic.stats();
-  platform::print("gem: rx %llu tx %llu interrupts %llu restarts %llu errors %llu/%llu/%llu\n",
-                  static_cast<unsigned long long>(s.rx_frames),
-                  static_cast<unsigned long long>(s.tx_frames),
-                  static_cast<unsigned long long>(s.interrupts),
-                  static_cast<unsigned long long>(s.rx_restarts),
-                  static_cast<unsigned long long>(s.tx_errors),
-                  static_cast<unsigned long long>(s.rx_fragmented),
-                  static_cast<unsigned long long>(s.rx_bad_length));
+  platform::print(
+      "gem: rx %llu tx %llu interrupts %llu restarts %llu errors %llu/%llu/%llu\n",
+      static_cast<unsigned long long>(s.rx_frames), static_cast<unsigned long long>(s.tx_frames),
+      static_cast<unsigned long long>(s.interrupts), static_cast<unsigned long long>(s.rx_restarts),
+      static_cast<unsigned long long>(s.tx_errors),
+      static_cast<unsigned long long>(s.rx_fragmented),
+      static_cast<unsigned long long>(s.rx_bad_length));
   if (s.interrupts == 0) {
     platform::print("gem: no interrupt taken\n");
     ++failed;
@@ -183,8 +226,7 @@ int vtr::platform::app_main() noexcept {
   (void)p.set_loopback(false);
   nic.shutdown();
   if (rx_pool.available() != rx_pool.count() || pool.available() != pool.count()) {
-    platform::print("gem: buffers not returned (%u, %u)\n", rx_pool.available(),
-                    pool.available());
+    platform::print("gem: buffers not returned (%u, %u)\n", rx_pool.available(), pool.available());
     ++failed;
   }
   platform::print(failed ? "gem demo FAILED\n" : "gem demo ok\n");

@@ -22,8 +22,8 @@ int main() {
     std::printf("PHY at %u did not answer\n", *addr);
     return 1;
   }
-  std::printf("PHY at %u: id 0x%08x (OUI 0x%06x, model %u, revision %u)\n", *addr, id->raw,
-              id->oui, id->model, id->revision);
+  std::printf("PHY at %u: id 0x%08x (OUI 0x%06x, model %u, revision %u)\n", *addr, id->raw, id->oui,
+              id->model, id->revision);
   // A composition polls this every second or so (no PHY interrupt is wired).
   const auto c = p.link_changed();
   if (!c || !*c || !(*c)->up) {
