@@ -137,7 +137,9 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
       delegation, 2026-12-11):
   - [ ] TLS exporters (RFC 8446 7.5, the RFC 5705 interface) in `tls`, and
         AEAD_AES_SIV_CMAC_256 (RFC 5297) in `crypto`. Both are needed by NTS in phase
-        13 (GAP-1), and they are cheap while these libraries are open.
+        13 (GAP-1), and they are cheap while these libraries are open. The exporter is
+        done (`export_keying_material`, `with_exporter`, checked against OpenSSL in
+        `tls_interop`; 2026-12-11). AES-SIV is open.
   - [ ] The handshake runs through an interface that either a record layer or QUIC can
         sit behind. For QUIC that means handshake bytes in CRYPTO frames, secrets per
         encryption level, the `quic_transport_parameters` extension, and header
