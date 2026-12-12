@@ -215,6 +215,9 @@ public:
   }
   [[nodiscard]] constexpr const vec& theta() const noexcept { return theta_; }
   [[nodiscard]] constexpr const mat& covariance() const noexcept { return p_; }
+  // Replaces the estimate (a value known better from elsewhere, such as a gain measured
+  // directly); the covariance is kept, so later updates weigh the data as before.
+  constexpr void set_theta(const vec& theta) noexcept { theta_ = theta; }
 
 private:
   vec theta_;

@@ -2,11 +2,13 @@
 // for builds that have none.
 //
 //   sqrt         correctly rounded (round to nearest even), from an exact integer root
-//   exp, log     within 1 ulp (tested against the host libm)
+//   exp          within 1 ulp (tested against the host libm)
+//   log          within 0.52 ulp of the exact value (tested against mpmath)
 //   expm1, log1p accurate near zero
 //   lgamma       x > 0; absolute error below 1e-14 (relative where |lgamma| > 1)
 //   gamma_p/q    regularized incomplete gamma P(a, x), Q(a, x) = 1 - P, each computed
-//                directly (no cancellation in the tail that is small)
+//                directly (no cancellation in the tail that is small), for any a > 0
+//                (Temme's uniform expansion for a >= 100 near x = a)
 //   normal_cdf, normal_quantile
 //   chi2_cdf, chi2_quantile   the chi-squared distribution with nu > 0 degrees of freedom
 //   pow          C99 Annex F special cases; exp(y log x) with log x in double-double
@@ -189,8 +191,89 @@ constexpr double log1p_reduced(double f) noexcept {
     t = z * (2.0 / k + t);
   return f - s * (f - t);
 }
+
+// Double-double arithmetic: a value hi + lo with |lo| <= ulp(hi) / 2. The products below
+// are exact whether or not the compiler contracts them into fused multiply-adds.
+struct dd {
+  double hi;
+  double lo;
+};
+constexpr dd two_sum(double a, double b) noexcept {
+  const double s = a + b;
+  const double bb = s - a;
+  return {s, (a - (s - bb)) + (b - bb)};
+}
+constexpr dd fast_two_sum(double a, double b) noexcept { // |a| >= |b| or a == 0
+  const double s = a + b;
+  return {s, b - (s - a)};
+}
+// Dekker: a = h + l with h of 26 bits; |a| below 2^995.
+constexpr void split(double a, double& h, double& l) noexcept {
+  const double c = 134217729.0 * a; // 2^27 + 1
+  h = c - (c - a);
+  l = a - h;
+}
+// a * b = hi + lo exactly. With a hardware FMA the error term is fma(a, b, -p) (two
+// instructions instead of seventeen); without one, Dekker's split. Both are exact, so the
+// result is the same bit for bit on every target, at run time and in constant
+// evaluation, for operands whose split does not overflow (|a|, |b| < 2^996) and whose
+// product's error is not below the subnormal range: every use here (reduction constants
+// times n < 2^20, a reduced argument, the incomplete gamma's a below 2^995 times a
+// logarithm or a quotient near x / a) is far inside both.
+constexpr dd two_prod(double a, double b) noexcept {
+  const double p = a * b;
+#if defined(__FMA__) || defined(__ARM_FEATURE_FMA)
+  if !consteval {
+    return {p, __builtin_fma(a, b, -p)};
+  }
+#endif
+  double ah = 0, al = 0, bh = 0, bl = 0;
+  split(a, ah, al);
+  split(b, bh, bl);
+  return {p, ((ah * bh - p) + ah * bl + al * bh) + al * bl};
+}
+
+struct coefficients11 {
+  double c[11];
+};
+inline constexpr coefficients11 atanh_coefficients = [] { // 2 / j, j = 3, 5, .., 25
+  coefficients11 t{};
+  for (int i = 0; i < 11; ++i)
+    t.c[i] = 2.0 / (2 * i + 3);
+  return t;
+}();
+
+// log x as a double-double for finite x > 0, relative error about 2^-60: log x =
+// k ln 2 + 2 atanh(s), s = f / (2 + f) carried in double-double, so only the small
+// s^3 terms are rounded to double.
+constexpr dd log_dd(double x) noexcept {
+  std::uint64_t m = 0;
+  int e = 0;
+  decompose(x, m, e);
+  // x = (m / 2^52) 2^(e + 52), mantissa in [1, 2); fold to [sqrt(1/2), sqrt(2)).
+  double mant = std::bit_cast<double>((std::uint64_t{1023} << 52) | (m & frac_mask));
+  int k = e + 52;
+  if (mant > 1.41421356237309504880) {
+    mant *= 0.5;
+    ++k;
+  }
+  const double f = mant - 1.0; // exact
+  const dd d = two_sum(2.0, f);
+  const double q = f / d.hi;
+  const dd qd = two_prod(q, d.hi);
+  const double s_lo = (((f - qd.hi) - qd.lo) - q * d.lo) / d.hi;
+  const double z = q * q;
+  double t = 0.0;
+  for (int i = 10; i >= 0; --i) // j = 2i + 3 from 25 down to 3
+    t = z * (atanh_coefficients.c[i] + t);
+  const dd a = two_sum(k * ln2_hi, 2.0 * q);
+  return fast_two_sum(a.hi, a.lo + (2.0 * s_lo + q * t + k * ln2_lo));
+}
 } // namespace detail
 
+// The double-double logarithm rounded once: within about 0.52 ulp of the exact value
+// (review NM-6: the double-only form carried the reduced log's rounding into results
+// near -0.4 and reached 1.21 ulp).
 constexpr double log(double x) noexcept {
   if (isnan(x) || x == inf)
     return x;
@@ -198,18 +281,7 @@ constexpr double log(double x) noexcept {
     return nan;
   if (x == 0)
     return -inf;
-  std::uint64_t m;
-  int e;
-  detail::decompose(x, m, e);
-  // x = (m / 2^52) 2^(e + 52), mantissa in [1, 2); fold to [sqrt(1/2), sqrt(2)).
-  double mant = std::bit_cast<double>((std::uint64_t{1023} << 52) | (m & detail::frac_mask));
-  int k = e + 52;
-  if (mant > 1.41421356237309504880) {
-    mant *= 0.5;
-    ++k;
-  }
-  const double l = detail::log1p_reduced(mant - 1.0);
-  return k * detail::ln2_hi + (l + k * detail::ln2_lo);
+  return detail::log_dd(x).hi; // hi is hi + lo rounded to nearest
 }
 
 constexpr double log1p(double x) noexcept {
@@ -312,10 +384,14 @@ constexpr double lgamma(double x) noexcept {
   return detail::lgamma_near_two(y - 2.0) + log(prod);
 }
 
+constexpr double gamma_q(double a, double x) noexcept;
+
 namespace detail {
-// Near x = a both the series and the fraction need about 9 sqrt(a) terms: this covers a up
-// to about 1e10; past it they return NaN rather than a truncated sum (review NM-4: the old
-// cap of 1e4 gave P(1e8, 1e8) = 0.34 without a sign).
+// Near x = a both the series and the fraction need about 9 sqrt(a) terms; they run only
+// where that is below about 90 (a < 100, or x more than a / 2 from a, where each term
+// shrinks by a factor of at least 1.5), Temme's expansion taking the rest. The bound
+// is a guard: a sum that did not converge is NaN, never a truncated value (review NM-4:
+// the old cap of 1e4 gave P(1e8, 1e8) = 0.34 without a sign).
 inline constexpr int max_iterations = 1'000'000;
 inline constexpr double eps = 2.220446049250313e-16;
 
@@ -349,16 +425,68 @@ constexpr double log1pmx_small(double t) noexcept {
   return -s * t + 2.0 * s * z * r;
 }
 
-// x^a e^-x / Gamma(a) = (x/a)^a e^(a-x) sqrt(a / 2pi) e^-stirlerr(a). The exponent
-// a (log(x/a) - (x/a - 1)) is formed without the cancellation of a log x - x - lgamma(a),
-// which loses about |a log x| ulps when a is large.
-constexpr double gamma_prefix(double a, double x) noexcept {
-  const double t = (x - a) / a;
-  // When x / a overflows (a tiny, x huge), log x - log a is still finite (review M3T-2).
+// lgamma(1 + a) for 0 < a < 1.5, accurate relative to itself near its zero at a = 0
+// (about -euler_gamma a there).
+constexpr double lgamma1p(double a) noexcept {
+  return a <= 0.5 ? lgamma_near_two(a) - log1p(a) : lgamma_near_two(a - 1.0);
+}
+
+// a (log(x / a) - (x / a - 1)) for |x / a - 1| > 1/2, as a double-double: log(x / a) is
+// the double-double log of the rounded quotient q plus the quotient's remainder
+// (x - q a) / x, and both products and the difference x - a are carried exactly, so
+// the large terms a log(x / a) and x - a cancel without losing about |a log(x / a)|
+// ulps (review NM-5: 5.2e-13 at Q(5000, 8100)). Needs a below 2^995 and x / a normal;
+// the caller falls back to the double form outside.
+constexpr dd gamma_exponent_dd(double a, double x) noexcept {
   const double q = x / a;
-  const double lq = q == inf ? log(x) - log(a) : log(q);
-  const double e = fabs(t) <= 0.5 ? a * log1pmx_small(t) : a * lq - (x - a);
-  return exp(e) * sqrt(a / (2.0 * pi)) * exp(-stirling_error(a));
+  const dd qa = two_prod(q, a);
+  const double rem = (x - qa.hi) - qa.lo; // x - q a, exact but for one rounding
+  const dd lq = log_dd(q);
+  const dd l = fast_two_sum(lq.hi, lq.lo + rem / x);
+  const dd al = two_prod(a, l.hi);
+  const dd d = two_sum(x, -a);
+  const dd s = two_sum(al.hi, -d.hi);
+  return fast_two_sum(s.hi, s.lo + ((al.lo + a * l.lo) - d.lo));
+}
+
+// x^a e^-x / Gamma(a).
+//  - a < 1: a exp(a log x - x - lgamma(1 + a)), no term large but x (whose size is the
+//    condition number of the result in x anyway).
+//  - otherwise (x/a)^a e^(a-x) sqrt(a / 2pi) e^-stirlerr(a), the exponent
+//    a (log(x/a) - (x/a - 1)) formed without the cancellation of a log x - x - lgamma(a):
+//    by the log1pmx series within |x / a - 1| <= 1/2, in double-double beyond.
+constexpr double gamma_prefix(double a, double x) noexcept {
+  if (a < 1.0)
+    return a * exp(a * log(x) - x - lgamma1p(a));
+  const double t = (x - a) / a;
+  if (fabs(t) <= 0.5)
+    return exp(a * log1pmx_small(t)) * sqrt(a / (2.0 * pi)) * exp(-stirling_error(a));
+  const double scale = sqrt(a / (2.0 * pi)) * exp(-stirling_error(a));
+  const double q = x / a;
+  if (a < 0x1p995 && q >= 0x1p-1022 && q < inf) {
+    const dd e = gamma_exponent_dd(a, x);
+    return exp(e.hi) * (1.0 + e.lo) * scale;
+  }
+  // x / a overflows or is subnormal (log x - log a is still finite: review M3T-2), or a is
+  // above 2^995: e is then below -0.09 a or -700, and the prefix is 0 or nearly so.
+  const double lq = q == inf || q < 0x1p-1022 ? log(x) - log(a) : log(q);
+  return exp(a * lq - (x - a)) * scale;
+}
+
+// Q(a, x) for a < 1 and x < a + 1 (so x < 2), formed directly instead of as 1 - P, which
+// loses the small tail's digits when a is small (review NM-5: 5.4e-13 at Q(0.005, 1)):
+// with u = a log x - lgamma(1 + a), x^a / Gamma(a + 1) = e^u and
+//   Q = -expm1(u) - a e^u sum_{n >= 1} (-x)^n / (n! (a + n)).
+// Both parts are of the order of a when a is small; the sum's terms fall as x^n / n!.
+constexpr double gamma_q_small_a(double a, double x) noexcept {
+  const double u = a * log(x) - lgamma1p(a);
+  double term = 1.0; // (-x)^n / n!
+  double sum = 0.0;
+  for (int n = 1; n < 40; ++n) { // x < 2: 2^40 / 40! is below 1e-35
+    term *= -x / n;
+    sum += term / (a + n);
+  }
+  return -expm1(u) - a * exp(u) * sum;
 }
 // P(a, x) by its power series; converges fast for x < a + 1.
 constexpr double gamma_p_series(double a, double x) noexcept {
@@ -400,6 +528,56 @@ constexpr double gamma_q_fraction(double a, double x) noexcept {
   }
   return converged ? gamma_prefix(a, x) * h : nan;
 }
+
+// Taylor coefficients d[k][n] of Temme's c_k(eta) = sum_n d[k][n] eta^n, k = 0 .. 8,
+// computed in exact rationals by tests/temme_coefficients.py (which checks the expansion
+// against mpmath) and rounded to double; one row per k, as the script prints them.
+inline constexpr int temme_terms = 9;
+inline constexpr int temme_degree = 24;
+// clang-format off
+inline constexpr double temme_coefficients[temme_terms][temme_degree] = {
+{-0x1.5555555555555p-2, 0x1.5555555555555p-4, -0x1.e573ac901e574p-7, 0x1.2f684bda12f68p-10, 0x1.71de3a556c734p-12, -0x1.76e06fec7273bp-13, 0x1.48c5892f7cd83p-15, -0x1.255370652afc1p-19, -0x1.f1b22f594c6b5p-20, 0x1.bd6d21e4b4109p-21, -0x1.7b5f9a2d0465cp-23, 0x1.ccf5ceb7f0d9fp-28, 0x1.6097d55c37c1cp-27, -0x1.2d2197c7a2faap-28, 0x1.f6e66d24d5c8ap-31, -0x1.c0d9b6edf2b0bp-36, -0x1.0070a87340428p-34, 0x1.ac9475c463659p-36, -0x1.61ca701fd754ap-38, 0x1.ef98008f5eec2p-44, 0x1.7ba0759769d7cp-42, -0x1.3989bebb193c0p-43, 0x1.0104fc4369a3cp-45, -0x1.283fe7950ad7bp-51},
+{-0x1.e573ac901e574p-10, -0x1.c71c71c71c71cp-9, 0x1.5ac056b015ac0p-9, -0x1.0394f6f09e723p-10, 0x1.af83440e53dbcp-13, -0x1.af83440e53dbcp-22, -0x1.2fa4ae89e5af0p-16, 0x1.00a9cabd6b83ep-17, -0x1.b0bdfcc629cbap-20, 0x1.3f59230a8357cp-28, 0x1.280f2cde3f847p-23, -0x1.ee23d0cba8aeep-25, 0x1.9aa7a30de114cp-27, -0x1.349fbca3a377bp-36, -0x1.1564ecff73d58p-30, 0x1.c9b434bf3c34ep-32, -0x1.78a5056f8ce45p-34, 0x1.113e3a466db9ep-44, 0x1.f8041c5540ea2p-38, -0x1.9ccf2fab4608bp-39, 0x1.519580a10cd82p-41, -0x1.f3b7a5dcd1851p-53, -0x1.c068b448455eap-45, 0x1.6d8a9ef5c1827p-46},
+{0x1.0ee643b990ee6p-8, -0x1.5f7268edab4c8p-9, 0x1.948b0fcd6e9e0p-11, 0x1.0db20a88f4696p-19, -0x1.c253efaa1a932p-14, 0x1.bbf43daf4fe53p-15, -0x1.ac2d05890f2c3p-17, 0x1.26154ae39151dp-25, 0x1.7058929663937p-20, -0x1.522cb05171911p-21, 0x1.32ac81c15d3d7p-23, -0x1.c24bd0e740a6cp-33, -0x1.e437343a46f5dp-27, 0x1.ac0d455e25360p-28, -0x1.77c5829460139p-30, 0x1.0962774f638bbp-40, 0x1.1b1056c188672p-33, -0x1.e9778dbc61371p-35, 0x1.a55da34225759p-37, -0x1.2c681309d6007p-48, -0x1.33f39f65c6eeep-40, 0x1.0675f56b95f3bp-41, -0x1.be16182b001e8p-44, 0x1.5d3b42a398b8fp-56},
+{0x1.547d93b34e2b6p-11, 0x1.e13ce465fa859p-13, -0x1.ebfb188b7ca00p-12, 0x1.18b9b5bf2d984p-12, -0x1.3d2a3a29b5d9dp-14, -0x1.0152a1871f27ap-22, 0x1.73df462204ef4p-17, -0x1.7cd6f27b3f020p-18, 0x1.7e0201539310ep-20, -0x1.ea23269c140a7p-36, -0x1.6c2dcffbefeefp-23, 0x1.5bde8ef4c4dc7p-24, -0x1.4853ced169327p-26, 0x1.50c3f0dd501ebp-39, 0x1.1b66a39794ba9p-29, -0x1.040c53b2491f0p-30, 0x1.d9b15465daec1p-33, -0x1.f46057e1c9d1fp-47, -0x1.812d3d94d533bp-36, 0x1.587d7a7c1a668p-37, -0x1.328e9df2eb8b6p-39, 0x1.1e54cdbaa3443p-54, 0x1.def3f46a086e5p-43, -0x1.a4d8ed36b49dcp-44},
+{-0x1.c3e0b02da7bf9p-11, 0x1.9b0ff6874f2c4p-11, -0x1.3999a85a4237ap-12, -0x1.88f2ae1def9d0p-20, 0x1.16908b48ce058p-14, -0x1.4ce3fd902bcadp-15, 0x1.7db4c02846e81p-17, 0x1.13b3c5b7cb45ep-32, -0x1.c71c074985d3fp-20, 0x1.de37d9f09164cp-21, -0x1.ec676cf33153cp-23, 0x1.041515bab6adap-35, 0x1.efe94304ac16bp-26, -0x1.e78e449f4e3bep-27, 0x1.d9a9f1a8b7696p-29, -0x1.033ba70791e5ep-42, -0x1.b14f212618752p-32, 0x1.9911dbca7ce93p-33, -0x1.7f2fac5e22aaep-35, 0x1.7088090f49aabp-50, 0x1.49465337812c4p-38, -0x1.2e7ac3cc20208p-39, 0x1.14577d11fe2b7p-41, -0x1.d3b49b9fd2152p-58},
+{-0x1.6128ac5a4fa71p-12, -0x1.247604839c038p-14, 0x1.22be87360ef1fp-12, -0x1.a2042c5148e27p-13, 0x1.1d1e9cb24760bp-14, 0x1.30bdcf208080ep-23, -0x1.c823fc1b3cc36p-17, 0x1.0d0e229150428p-17, -0x1.338eb19652fd9p-19, -0x1.659cfde0bb2ebp-32, 0x1.741504e5c87c2p-22, -0x1.8c267becd0c0fp-23, 0x1.9e630225a095bp-25, -0x1.4411c5ac40e35p-46, -0x1.b15bbf334c8c3p-28, 0x1.b2a3adb58623dp-29, -0x1.af0f32d677057p-31, 0x1.762c060bd9bdap-48, 0x1.9b9c5831849dcp-34, -0x1.8d0152b8692bap-35, 0x1.7bf5ea6674b5fp-37, -0x1.51bfdafa33430p-55, -0x1.54d6b090f18dbp-40, 0x1.3fcc249cb50d9p-41},
+{0x1.168ef1b0931c8p-11, -0x1.36773bdb97b48p-11, 0x1.1c0950d3ecb9dp-12, 0x1.a8411da6cab49p-21, -0x1.5600945495b37p-14, 0x1.d6bdf83130dc1p-15, -0x1.3382f4cf48618p-16, -0x1.a74243fa27729p-29, 0x1.d115d4f5dcc68p-19, -0x1.10587854fcb37p-19, 0x1.36c8903447d35p-21, 0x1.074e709bf4b8bp-42, -0x1.7b2f7de505322p-24, 0x1.9778c6d79bcc1p-25, -0x1.af0ea334cc20ep-27, 0x1.858ba968e7d04p-44, 0x1.cf0f99fa070bcp-30, -0x1.d77155071f99bp-31, 0x1.daf3327a51b54p-33, -0x1.b6df73b581619p-51, -0x1.d4a717ac2b965p-36, 0x1.cbb55e3e29ba5p-37, -0x1.bf888fe9ca81cp-39, 0x1.5b9bd2acc211fp-58},
+{0x1.691879c01efb4p-12, 0x1.b1d75d3346711p-15, -0x1.5f3385098cebfp-12, 0x1.26eeb5ece1d9fp-12, -0x1.cc642787368cep-14, -0x1.119c70312e0a2p-23, 0x1.d179830b113abp-16, -0x1.3269164e3e304p-16, 0x1.8467d794bd7f2p-18, 0x1.0f82da50cdaeep-31, -0x1.1c6acec59f442p-20, 0x1.4b12ad51452d5p-21, -0x1.7929779607d63p-23, -0x1.6d32eed259534p-40, 0x1.cf11fbdf49e99p-26, -0x1.f4e88c5d1cae1p-27, 0x1.0b2830e4dfce1p-28, -0x1.65f59322ddf56p-55, -0x1.24e8da0f96246p-31, 0x1.2daf0a8add2abp-32, -0x1.33ada96417614p-34, 0x1.ddc4a629af677p-56, 0x1.379df6a52f424p-37, -0x1.35d870109f334p-38},
+{-0x1.5629b3187b744p-11, 0x1.b8239c670e690p-11, -0x1.cb967b4446107p-12, -0x1.762676b30cfd6p-21, 0x1.5d1157082916dp-13, -0x1.0c16fcea7ddb2p-13, 0x1.84637d3f583cdp-15, 0x1.3937992ec9b02p-28, -0x1.6384af9ac219dp-17, 0x1.c738f198ab550p-18, -0x1.1adec9530a7adp-19, -0x1.2ed3c124b7492p-36, 0x1.952f970ac9b03p-22, -0x1.d599e3b2187a2p-23, 0x1.0b282393d4893p-24, 0x1.7c54ec550bd4bp-51, -0x1.4985ee872fc56p-27, 0x1.663fd6d84752ep-28, -0x1.80990f0dfb26ap-30, 0x1.36412c0552a81p-51, 0x1.ac79309fc7363p-33, -0x1.bd671f048b194p-34, 0x1.cac1ee5de78aap-36, -0x1.779b4a6572e09p-58},
+};
+// clang-format on
+
+// Temme's uniform asymptotic expansion (1979; DLMF 8.12) for a >= 100 and
+// |x / a - 1| <= 1/2: with a eta^2 / 2 = a (x/a - 1 - log(x/a)), eta of the sign of x - a,
+//   Q = erfc(eta sqrt(a/2)) / 2 + R,  P = erfc(-eta sqrt(a/2)) / 2 - R,
+//   R = e^(-a eta^2 / 2) / sqrt(2 pi a) sum_{k <= 8} c_k(eta) a^-k.
+// The omitted terms are below 1e-19 relative there (|eta| <= 0.62). The tail on the side
+// of x is formed directly (erfc of a positive argument, R a small correction of the
+// same sign or a tenth of it), the other as 1 minus it. O(1) for any a (review NM-4:
+// the series needed 9 sqrt(a) terms and gave up at a = 1e10).
+constexpr double gamma_temme(double a, double x, bool upper) noexcept {
+  const double t = (x - a) / a;               // x - a is exact here (Sterbenz)
+  const double half_eta2 = -log1pmx_small(t); // eta^2 / 2
+  const double eta = t < 0 ? -sqrt(2.0 * half_eta2) : sqrt(2.0 * half_eta2);
+  const double inv_a = 1.0 / a;
+  double s = 0.0;
+  for (int k = temme_terms - 1; k >= 0; --k) {
+    double c = 0.0;
+    for (int n = temme_degree - 1; n >= 0; --n)
+      c = c * eta + temme_coefficients[k][n];
+    s = s * inv_a + c;
+  }
+  const double y = a * half_eta2;
+  const double r = exp(-y) / sqrt(2.0 * pi * a) * s;
+  const double tail = 0.5 * gamma_q(0.5, y); // erfc(sqrt y) / 2
+  if (t >= 0) {
+    const double q = tail + r;
+    return upper ? q : 1.0 - q;
+  }
+  const double p = tail - r;
+  return upper ? 1.0 - p : p;
+}
 } // namespace detail
 
 // Regularized lower incomplete gamma P(a, x), a > 0, x >= 0.
@@ -410,6 +588,8 @@ constexpr double gamma_p(double a, double x) noexcept {
     return 0.0;
   if (x == inf)
     return 1.0;
+  if (a >= 100.0 && fabs(x - a) <= 0.5 * a)
+    return detail::gamma_temme(a, x, false);
   return x < a + 1.0 ? detail::gamma_p_series(a, x) : 1.0 - detail::gamma_q_fraction(a, x);
 }
 // Regularized upper incomplete gamma Q(a, x) = 1 - P(a, x).
@@ -420,7 +600,11 @@ constexpr double gamma_q(double a, double x) noexcept {
     return 1.0;
   if (x == inf)
     return 0.0;
-  return x < a + 1.0 ? 1.0 - detail::gamma_p_series(a, x) : detail::gamma_q_fraction(a, x);
+  if (a >= 100.0 && fabs(x - a) <= 0.5 * a)
+    return detail::gamma_temme(a, x, true);
+  if (x >= a + 1.0)
+    return detail::gamma_q_fraction(a, x);
+  return a < 1.0 ? detail::gamma_q_small_a(a, x) : 1.0 - detail::gamma_p_series(a, x);
 }
 
 constexpr double chi2_cdf(double x, double nu) noexcept {
@@ -561,46 +745,6 @@ constexpr double copysign(double x, double sign) noexcept {
 
 namespace detail {
 
-// Double-double arithmetic: a value hi + lo with |lo| <= ulp(hi) / 2. The products below
-// are exact whether or not the compiler contracts them into fused multiply-adds.
-struct dd {
-  double hi;
-  double lo;
-};
-constexpr dd two_sum(double a, double b) noexcept {
-  const double s = a + b;
-  const double bb = s - a;
-  return {s, (a - (s - bb)) + (b - bb)};
-}
-constexpr dd fast_two_sum(double a, double b) noexcept { // |a| >= |b| or a == 0
-  const double s = a + b;
-  return {s, b - (s - a)};
-}
-// Dekker: a = h + l with h of 26 bits; |a| below 2^995.
-constexpr void split(double a, double& h, double& l) noexcept {
-  const double c = 134217729.0 * a; // 2^27 + 1
-  h = c - (c - a);
-  l = a - h;
-}
-// a * b = hi + lo exactly. With a hardware FMA the error term is fma(a, b, -p) (two
-// instructions instead of seventeen); without one, Dekker's split. Both are exact, so the
-// result is the same bit for bit on every target, at run time and in constant
-// evaluation, for operands whose split does not overflow (|a|, |b| < 2^996) and whose
-// product's error is not below the subnormal range: every use here (reduction constants
-// times n < 2^20 or a reduced argument) is far inside both.
-constexpr dd two_prod(double a, double b) noexcept {
-  const double p = a * b;
-#if defined(__FMA__) || defined(__ARM_FEATURE_FMA)
-  if !consteval {
-    return {p, __builtin_fma(a, b, -p)};
-  }
-#endif
-  double ah = 0, al = 0, bh = 0, bl = 0;
-  split(a, ah, al);
-  split(b, bh, bl);
-  return {p, ((ah * bh - p) + ah * bl + al * bh) + al * bl};
-}
-
 // pi/2 in four parts (152 bits); the first three have at most 33 bits, so n * part is
 // exact for |n| < 2^20. Three parts (119 bits) were not enough: near a multiple of pi/2
 // the remainder can be 2^-54 at n = 4e5, and the omitted bits cost 3 ulp there.
@@ -707,9 +851,6 @@ constexpr int reduce_pio2(double x, dd& r) noexcept {
 // (truncation below 1e-24 relative), the leading terms kept apart from the rounded tail.
 // Series coefficients, computed once at compile time (a table in .rodata, no divisions at
 // run time).
-struct coefficients11 {
-  double c[11];
-};
 struct coefficients30 {
   double c[30];
 };
@@ -739,13 +880,6 @@ inline constexpr coefficients30 atan_coefficients = [] { // (-1)^n / (2n + 1), n
     t.c[n - 1] = ((n & 1) ? -1.0 : 1.0) / (2 * n + 1);
   return t;
 }();
-inline constexpr coefficients11 atanh_coefficients = [] { // 2 / j, j = 3, 5, .., 25
-  coefficients11 t{};
-  for (int i = 0; i < 11; ++i)
-    t.c[i] = 2.0 / (2 * i + 3);
-  return t;
-}();
-
 constexpr double sin_kernel(dd r) noexcept {
   const double z = r.hi * r.hi;
   double p = 0.0;
@@ -770,32 +904,6 @@ constexpr double atan_series_tail(double u) noexcept { // u^3 A(u^2)
   for (int n = 30; n >= 1; --n)
     p = p * z + atan_coefficients.c[n - 1];
   return u * z * p;
-}
-
-// log x as a double-double for finite x > 0, relative error about 2^-58: log x =
-// k ln 2 + 2 atanh(s), s = f / (2 + f) carried in double-double, so only the small
-// s^3 terms are rounded to double.
-constexpr dd log_dd(double x) noexcept {
-  std::uint64_t m = 0;
-  int e = 0;
-  decompose(x, m, e);
-  double mant = std::bit_cast<double>((std::uint64_t{1023} << 52) | (m & frac_mask));
-  int k = e + 52;
-  if (mant > 1.41421356237309504880) {
-    mant *= 0.5;
-    ++k;
-  }
-  const double f = mant - 1.0; // exact
-  const dd d = two_sum(2.0, f);
-  const double q = f / d.hi;
-  const dd qd = two_prod(q, d.hi);
-  const double s_lo = (((f - qd.hi) - qd.lo) - q * d.lo) / d.hi;
-  const double z = q * q;
-  double t = 0.0;
-  for (int i = 10; i >= 0; --i) // j = 2i + 3 from 25 down to 3
-    t = z * (atanh_coefficients.c[i] + t);
-  const dd a = two_sum(k * ln2_hi, 2.0 * q);
-  return fast_two_sum(a.hi, a.lo + (2.0 * s_lo + q * t + k * ln2_lo));
 }
 
 constexpr bool is_integer(double y) noexcept {

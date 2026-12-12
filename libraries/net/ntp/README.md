@@ -39,7 +39,27 @@ pieces (`to_binary_fixed<32>` and `<16>`), as the `ntp-math` branch arranged.
   Per-client rate limiting (GCRA: `min_interval` on average, bursts of `burst`) in a table
   of `Clients` slots direct-mapped by a keyed hash of the address (`server_config::seed`,
   no default); a client over its limit gets one RATE kiss per `kiss_interval` and is
-  otherwise not answered, so the server cannot amplify.
+  otherwise not answered, so the server cannot amplify. `server<..., Interleaved = true>`
+  (and `responder`) also answers interleaved requests (RFC 9769, chrony's xleave): it
+  keeps each client's last receive timestamp and the precise transmit time of its reply
+  (`transmitted`, taken after the send) in the rate slot, and sends that transmit time
+  in the next reply. Without it the slot carries no such fields.
+- **Full client** (decision 0056; `full_client.hpp`, its sans-I/O core `engine.hpp`):
+  up to `N` servers polled at once on one socket, replies routed by source and origin.
+  Per source an RFC 5905 clock filter (`filter.hpp`: eight stages, least delay, the
+  popcorn spike suppressor); over the sources the RFC 5905 intersection (Marzullo),
+  cluster and combine (`select.hpp`); the clock disciplined by a two-state Kalman filter
+  (`discipline.hpp`, `estimation::ud_kalman`) steering the frequency only after the first
+  step (at most three steps at start, then only after 900 s of a persistent offset,
+  never past 1000 s). Every survivor's sample updates the discipline, less its source's
+  learned bias against the combined offset; the poll grows only while the clock model
+  predicts the time error over the longer poll well under the jitter. The adjustments
+  go to the composition (`on_adjust`); `steered_clock` applies them to a raw clock
+  through `timebase::rate_map`. `Interleaved = true` polls in interleaved mode (RFC 9769
+  2): the request's origin is the server's last receive timestamp, its receive and
+  transmit fields two nonces; a reply echoing the receive nonce carries the precise
+  transmit time of the previous reply, and the previous exchange's offset is used.
+  Requirement matrices: `rfc5905.md` (client rows), `rfc9769.md`.
 
 Example: `examples/ntp_example.cpp` (one exchange without a network: a request, a server's reply, the client's offset and delay). `examples/sntp-tool` (top level) queries and serves on io_uring.
 
@@ -47,9 +67,8 @@ Untrusted input: NTP packets from servers and clients, fuzzed by its own target 
 Footprint gate: `ntp_footprint`
 
 ## Not supported
-Full NTP (phase 13): clock filtering, selection and discipline, symmetric and broadcast
-modes, NTS and MACs (extension fields and MACs are ignored), the server's own
-synchronization (its `server_status` comes from the composition), IPv6 endpoints in a
+Symmetric and broadcast modes, the server's own synchronization from the full client
+(a composition can feed `server_status` from `engine::status`), NTPv5, NTS and MACs (extension fields and MACs are ignored), IPv6 endpoints in a
 composition (the code is generic over `io::endpoint`; no IPv6 socket exists yet).
 
 ## Ownership, cancellation, allocation
@@ -77,6 +96,15 @@ answers in the request's buffer. `query` and `run` end on their token.
   server's leap indicator misses it (timebase's hazard; the composition feeds the table).
 - **Address hashing is not keyed per run unless the seed is fresh**: a fixed
   `server_config::seed` lets clients aim collisions at each other's slots.
+- **The discipline's noise model must cover the oscillator.** Too small a
+  `discipline_config::noise.q2` and a temperature swing reads as spikes (held, then the
+  phase variance re-opened); too large and the poll stays short. The default suits an
+  uncompensated crystal.
+- **Path asymmetry is invisible.** The combined offset keeps the survivors' weighted
+  asymmetry / 2 as a bias (in the twin, -72 to -146 us with asymmetries up to 0.5 ms).
+- **An interleaved server that is a rate-table slot short** loses a client's saved
+  timestamps when another client takes the slot: the next reply is basic, as after a
+  loss.
 
 ## Verification
 `tests/ntp_test.cpp` (`ntp_test`): the codec field for field; timestamp round trips within
@@ -102,6 +130,26 @@ sends nothing (it had waited unbounded); a reply stamped in an announced leap se
 not used (it was a second off). Interoperability: `ntp_interop_chrony` (examples/sntp-tool) in a network
 namespace, chronyd 4.5 as server to our client and as client (`chronyd -Q`) to our server.
 
+Full client. `tests/full_test.cpp` (`ntp_full_test`): interleaved mode without a network
+(exact to the timestamps where basic mode is 50 us off for a 100 us late transmit; a
+lost reply falls back to basic and recovers; a server without it answers basic; a
+replayed or stale interleaved reply is ignored); then the simulated twin
+(`tests/twin.hpp`: a `clocksim` oscillator, four servers over asymmetric queueing
+paths, true time known) asserting decision 0056's bounds B1 to B6 over 12 hours on
+eight seeds: one step at 6 s (134 s with 30% loss); |time error| under 1 ms after 112
+to 192 s (576 s with a 20 ms liar, 528 s with loss); largest |time error| after 30
+minutes 193 to 330 us; the 900-s frequency under 1e-6 after 17 to 24 minutes; RMS 26
+to 36 us from 2 to 12 h (47 and 68 us with loss) about the asymmetry's mean of -72 to
+-146 us; the liar never a survivor after 10 minutes; a server stepping 1 s at 4 h a
+falseticker and the clock not stepped; at poll 1 (2 s) over a loopback-like path, a
+30 ppm clock 0.25 s off steps once and holds |time error| under 89 us from 12 s and its
+frequency estimate within 0.41 ppm from 40 s. DENY and RSTR end an association's
+polling, RATE lengthens it. `tests/full_client_test.cpp`
+(`ntp_full_client_test`): the driver in the simulator, four servers 1.5 s ahead on one
+socket: one step, then slews, within 1 ms after ten minutes. Without correcting a
+request in flight across a step the clock stepped three times (0.75 s back and forth).
+Interop: `ntp_full_interop_chrony` (examples/sntp-tool).
+
 ## Benchmarks
 `benchmarks/ntp_bench.cpp` (`ntp_bench`). 2026-12-09, Intel Core i7-4810MQ (2.8 GHz, not
 pinned), clang 20 optimized (linux-clang), median of 5 per run, fastest of 3 runs, under
@@ -111,3 +159,4 @@ the machine lock at a load average of 1.0 to 1.2:
 |---|---|
 | server answers a request (1024 clients, under their limits) | 516.5 |
 | client judges a reply (offset and delay) | 119.0 |
+| full client takes a reply (4 sources: filter, selection, discipline) | not yet measured |

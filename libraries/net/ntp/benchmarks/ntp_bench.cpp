@@ -2,6 +2,7 @@
 // encode) and of a client judging a reply (two conversions back, exact offset and delay).
 #include <array>
 #include <vtr/bench/bench.hpp>
+#include <vtr/ntp/engine.hpp>
 #include <vtr/ntp/ntp.hpp>
 
 using namespace vtr;
@@ -48,6 +49,36 @@ BENCHMARK("ntp: client judges a reply (offset and delay)", n) {
   for (std::uint64_t i = 0; i < n; ++i) {
     auto v = ntp::judge_reply(r, {7, 8}, base, t4, leaps);
     bench::do_not_optimize(v);
+  }
+}
+
+// The full client's work per reply: judge it, the clock filter, the selection over four
+// sources (intersection, clustering, combining) and a Kalman update of the discipline.
+BENCHMARK("ntp: full client takes a reply (4 sources: filter, selection, discipline)", n) {
+  ntp::engine<4> eng(ntp::engine_config{.seed = random::key{5, 6}});
+  std::array<std::size_t, 4> ids{};
+  for (auto& id : ids)
+    id = *eng.add();
+  for (std::uint64_t i = 0; i < n; ++i) {
+    const std::size_t s = i & 3;
+    // A clock 2 ms behind; paths of 1 to 4 ms; one exchange per source every 16 s.
+    const double t = 4.0 * static_cast<double>(i);
+    const double path = 0.001 * static_cast<double>(s + 1);
+    const ntp::instant t1 = base + ntp::from_seconds(t - 0.002);
+    auto rq = eng.request(ids[s], t1, leaps);
+    if (!rq)
+      continue;
+    eng.transmitted(ids[s], t1);
+    ntp::packet r;
+    r.mode = 4;
+    r.stratum = 2;
+    r.precision = -20;
+    r.origin = rq->transmit;
+    r.receive = *ntp::to_timestamp(base + ntp::from_seconds(t + path), leaps);
+    r.transmit = *ntp::to_timestamp(base + ntp::from_seconds(t + path + 1e-5), leaps);
+    r.reference = r.receive;
+    auto out = eng.reply(ids[s], r, base + ntp::from_seconds(t + 2 * path + 1e-5 - 0.002), leaps);
+    bench::do_not_optimize(out);
   }
 }
 

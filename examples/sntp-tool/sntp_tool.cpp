@@ -8,6 +8,13 @@
 //                                      polls the server named HOST (resolved by the DNS server
 //                                      at DNS:DNS_PORT, again when the TTL ends) until SAMPLES
 //                                      samples (exit 0), at most 90 s (exit 1)
+//   serve PORT SECONDS [ADDRESS] [skew=S] [ppm=P] [xleave]
+//                                      as serve, with a clock S seconds ahead and P ppm fast
+//                                      (a time to discover), in interleaved mode too
+//   sync SECONDS MINPOLL MAXPOLL [xleave] ADDRESS:PORT...
+//                                      the full NTP client (ntp::full_client) disciplining a
+//                                      software clock over the system's for SECONDS; prints
+//                                      each adjustment and the final state
 //
 // The local clock is the system's UTC clock (timespec_get), taken to TAI with the built-in
 // leap table. The server says stratum 2 and synchronized: it is a test tool, not a time
@@ -21,6 +28,7 @@
 #include <ctime>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
+#include <vtr/ntp/full_client.hpp>
 #include <vtr/ntp/ntp.hpp>
 #include <vtr/random/getrandom.hpp>
 #include <vtr/uring/net.hpp>
@@ -31,17 +39,101 @@ namespace {
 const ntp::leap_table leaps = ntp::leap_table::builtin();
 fixed_buffer_pool<2048, 16> pool;
 
+random::key fresh_key();
+task<void> stop_after(exec::executor& ex, io::cancel_source& stop, time::duration d);
+
+ntp::instant system_tai() {
+  std::timespec ts{};
+  std::timespec_get(&ts, TIME_UTC);
+  const timebase::utc_time u{static_cast<std::int64_t>(ts.tv_sec), 0, false};
+  return leaps.to_tai(u).value_or(ntp::instant{}) + ntp::duration::nanoseconds(ts.tv_nsec);
+}
+
+// The system clock, or (serve with skew= and ppm=) a synthetic one that is `skew` seconds
+// ahead of it and runs `ppm` fast from the start: a server whose time a client must
+// discover, for the comparison with chrony.
 struct system_clock {
+  double skew = 0.0, rate = 0.0;
+  ntp::instant start = system_tai();
   ntp::instant tai_now() const {
-    std::timespec ts{};
-    std::timespec_get(&ts, TIME_UTC);
-    const timebase::utc_time u{static_cast<std::int64_t>(ts.tv_sec), 0, false};
-    return leaps.to_tai(u).value_or(ntp::instant{}) + ntp::duration::nanoseconds(ts.tv_nsec);
+    const ntp::instant t = system_tai();
+    if (skew == 0.0 && rate == 0.0)
+      return t;
+    return t + ntp::from_seconds(skew + rate * ntp::to_seconds(t - start));
   }
   ntp::server_status status() const {
     return {.synchronized = true, .stratum = 2, .reference_id = ntp::code("LOCL")};
   }
 };
+
+// The full client's clock: the system clock steered in software (the system clock is
+// never touched).
+struct steered_system_clock {
+  ntp::steered_clock steer{system_tai()};
+  ntp::instant tai_now() const { return steer.at(system_tai()); }
+};
+struct sync_log {
+  steered_system_clock* clock;
+  ntp::instant start;
+  const ntp::clock_discipline* discipline = nullptr;
+};
+// `frequency` is the discipline's estimate of the correction the clock needs (without
+// the part steering out the time error), `correction` what it applies now.
+void on_adjust(void* ctx, const ntp::adjustment& a) noexcept {
+  auto* log = static_cast<sync_log*>(ctx);
+  const ntp::instant raw = system_tai();
+  log->clock->steer.apply(a, raw);
+  std::printf("adjust t %.3f offset %.9f frequency %.9e correction %.9e%s\n",
+              ntp::to_seconds(raw - log->start), ntp::to_seconds(log->clock->steer.at(raw) - raw),
+              log->discipline->frequency_estimate(), a.frequency,
+              a.what == ntp::adjustment::kind::stepped ? " stepped" : "");
+  std::fflush(stdout);
+}
+
+// Runs the full client against `servers` for `seconds`, printing every adjustment and
+// the final state.
+template <bool Interleaved>
+task<void> sync(uring::ring& ring, exec::executor& ex, std::span<const io::ipv4_endpoint> servers,
+                int seconds, int min_poll, int max_poll, int* result) {
+  auto s = uring::udp_socket::bind(ring, {io::ipv4_address::any(), 0});
+  if (!s) {
+    *result = 2;
+    co_return;
+  }
+  steered_system_clock clock;
+  ntp::engine_config cfg{.seed = fresh_key()};
+  cfg.min_poll = min_poll;
+  cfg.max_poll = max_poll;
+  ntp::full_client_stats stats;
+  ntp::full_client<uring::udp_socket, exec::executor, steered_system_clock, 8, alloc::default_pool,
+                   Interleaved>
+      c(*s, ex, clock, leaps, pool, cfg, stats);
+  for (const auto& ep : servers)
+    if (!c.add_server(ep)) {
+      *result = 2;
+      co_return;
+    }
+  io::cancel_source stop;
+  ex.spawn(stop_after(ex, stop, time::seconds(seconds)));
+  sync_log log{&clock, system_tai(), &c.state().discipline()};
+  co_await c.run(&on_adjust, &log, stop.token());
+  const auto& e = c.state();
+  std::uint64_t interleaved = 0;
+  for (std::size_t i = 0; i < servers.size(); ++i)
+    interleaved += e.stats(i).interleaved;
+  const ntp::instant raw = system_tai();
+  std::printf("final offset %.9f frequency %.9e updates %llu steps %llu peer %d stratum %u "
+              "sent %llu received %llu interleaved %llu\n",
+              ntp::to_seconds(clock.steer.at(raw) - raw), e.discipline().frequency_estimate(),
+              static_cast<unsigned long long>(e.stats().clock_updates),
+              static_cast<unsigned long long>(e.stats().steps),
+              e.has_system_peer() ? static_cast<int>(e.system_peer()) : -1,
+              static_cast<unsigned>(c.status().stratum),
+              static_cast<unsigned long long>(stats.sent),
+              static_cast<unsigned long long>(stats.received),
+              static_cast<unsigned long long>(interleaved));
+  *result = e.stats().clock_updates > 0 ? 0 : 1;
+}
 
 random::key fresh_key() {
   random::getrandom_source src;
@@ -145,33 +237,79 @@ int main(int argc, char** argv) {
     exec::drain(ex, ring);
     return result;
   }
-  if ((argc == 4 || argc == 5) && std::strcmp(argv[1], "serve") == 0) {
+  if (argc >= 4 && std::strcmp(argv[1], "serve") == 0) {
     const auto port = static_cast<std::uint16_t>(std::atoi(argv[2]));
     io::ipv4_address addr = io::ipv4_address::any(); // or one address (beside an ntpd)
-    if (argc == 5 && !parse_ipv4(argv[4], &addr))
-      return 2;
+    system_clock clock;
+    bool xleave = false;
+    for (int k = 4; k < argc; ++k) {
+      if (std::strncmp(argv[k], "skew=", 5) == 0)
+        clock.skew = std::atof(argv[k] + 5);
+      else if (std::strncmp(argv[k], "ppm=", 4) == 0)
+        clock.rate = std::atof(argv[k] + 4) * 1e-6;
+      else if (std::strcmp(argv[k], "xleave") == 0)
+        xleave = true;
+      else if (!parse_ipv4(argv[k], &addr))
+        return 2;
+    }
     auto s = uring::udp_socket::bind(ring, {addr, port});
     if (!s)
       return 2;
-    system_clock clock;
     ntp::server_stats stats;
     io::cancel_source stop;
     ex.spawn(stop_after(ex, stop, time::seconds(std::atoi(argv[3]))));
     std::printf("ready\n");
     std::fflush(stdout);
-    exec::run(ex, sntp_app::serve(*s, ex, clock, leaps, pool, fresh_key(), stop.token(), &stats),
-              ring);
+    if (xleave)
+      exec::run(ex,
+                sntp_app::serve<uring::udp_socket, exec::executor, system_clock, true>(
+                    *s, ex, clock, leaps, pool, fresh_key(), stop.token(), &stats),
+                ring);
+    else
+      exec::run(ex, sntp_app::serve(*s, ex, clock, leaps, pool, fresh_key(), stop.token(), &stats),
+                ring);
     exec::drain(ex, ring);
-    std::printf("requests %llu replies %llu kisses %llu dropped %llu\n",
+    std::printf("requests %llu replies %llu kisses %llu dropped %llu interleaved %llu\n",
                 static_cast<unsigned long long>(stats.requests),
                 static_cast<unsigned long long>(stats.replies),
                 static_cast<unsigned long long>(stats.kisses),
-                static_cast<unsigned long long>(stats.dropped));
+                static_cast<unsigned long long>(stats.dropped),
+                static_cast<unsigned long long>(stats.interleaved));
     return 0;
   }
+  if (argc >= 6 && std::strcmp(argv[1], "sync") == 0) {
+    const int seconds = std::atoi(argv[2]), min_poll = std::atoi(argv[3]),
+              max_poll = std::atoi(argv[4]);
+    bool xleave = false;
+    io::ipv4_endpoint servers[8];
+    std::size_t n = 0;
+    for (int k = 5; k < argc; ++k) {
+      if (std::strcmp(argv[k], "xleave") == 0) {
+        xleave = true;
+        continue;
+      }
+      char host[32]{};
+      unsigned p = 0;
+      if (n == 8 || std::sscanf(argv[k], "%31[0-9.]:%u", host, &p) != 2 || p > 65535)
+        return 2;
+      io::ipv4_address a;
+      if (!parse_ipv4(host, &a))
+        return 2;
+      servers[n++] = {a, static_cast<std::uint16_t>(p)};
+    }
+    int result = 1;
+    const std::span<const io::ipv4_endpoint> list(servers, n);
+    if (xleave)
+      exec::run(ex, sync<true>(ring, ex, list, seconds, min_poll, max_poll, &result), ring);
+    else
+      exec::run(ex, sync<false>(ring, ex, list, seconds, min_poll, max_poll, &result), ring);
+    exec::drain(ex, ring);
+    return result;
+  }
   std::fprintf(stderr,
-               "usage: %s query ADDRESS [PORT] | serve PORT SECONDS [ADDRESS] | "
-               "poll-name HOST DNS_ADDRESS DNS_PORT NTP_PORT SAMPLES\n",
+               "usage: %s query ADDRESS [PORT] | serve PORT SECONDS [ADDRESS] [skew=S] [ppm=P] "
+               "[xleave] | poll-name HOST DNS_ADDRESS DNS_PORT NTP_PORT SAMPLES | "
+               "sync SECONDS MINPOLL MAXPOLL [xleave] ADDRESS:PORT...\n",
                argv[0]);
   return 2;
 }

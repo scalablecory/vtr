@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Phase 13: the full client (decision 0056): `full_client` and its sans-I/O `engine`,
+  several servers at once; RFC 5905 clock filter, intersection, cluster and combine;
+  a Kalman clock discipline (`clock_discipline`) and `steered_clock`; convergence
+  bounds asserted by a simulated twin. Interleaved mode (RFC 9769) in the client and
+  the server (`Interleaved` template parameters, default off: no fields, no code);
+  `server_stats::interleaved`. New header-only dependencies: `fmath`, `linalg`,
+  `estimation`.
+
 - `client::run_named`: a server given by name, resolved through any name source
   (`dns::named_endpoint`) and again only when the answer's TTL ends (RFC 4330 10.6, 10.7);
   `client_stats::lookups`, `lookup_failures`.

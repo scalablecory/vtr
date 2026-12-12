@@ -71,13 +71,15 @@ poll_named(Sockets& sockets, Socket& s, Timers& t, Clock& clock, const vtr::ntp:
   out->dns = r.stats();
 }
 
-// Answers on `s` until `stop`; counts into *stats.
-template <class Socket, class Timers, class Clock>
+// Answers on `s` until `stop`; counts into *stats. `Interleaved`: answers interleaved
+// requests in interleaved mode too (RFC 9769).
+template <class Socket, class Timers, class Clock, bool Interleaved = false>
 vtr::task<void> serve(Socket& s, Timers& t, Clock& clock, const vtr::ntp::leap_table& leaps,
                       vtr::buffer_pool& pool, vtr::random::key seed, vtr::io::cancel_token stop,
                       vtr::ntp::server_stats* stats) {
   const vtr::ntp::server_config cfg{.seed = seed};
-  vtr::ntp::server<Socket, Timers, Clock> srv(s, t, clock, leaps, pool, cfg, *stats);
+  vtr::ntp::server<Socket, Timers, Clock, 64, vtr::alloc::default_pool, Interleaved> srv(
+      s, t, clock, leaps, pool, cfg, *stats);
   co_await srv.run(stop);
 }
 

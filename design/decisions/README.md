@@ -68,5 +68,9 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0049](0049-board-emulation-environment.md) | QEMU from source, the board test harness and the device-tree compiler | proposed |
 | [0050](0050-kernel-image-boot-platform.md) | The AArch64 kernel-image platform | proposed |
 | [0051](0051-block-devices-and-storage-model.md) | Block devices, durability and the storage area | proposed |
+| [0055](0055-temperature-and-gain-in-the-gpsdo-loop.md) | Temperature and EFC gain in the running GPSDO loop | proposed |
+| [0056](0056-full-ntp-client.md) | The full NTP client: filter, selection, Kalman discipline, convergence bounds | proposed |
+| [0057](0057-total-and-theo-edf.md) | EDF of the Total and Theo estimators, MTOT and HTOT bias factors | proposed |
+| [0058](0058-oscillator-loop-and-selection.md) | Oscillator support: the PPS loop, the oscillator model and the selection policy | proposed |
 
 Records are added to this index as they land.
