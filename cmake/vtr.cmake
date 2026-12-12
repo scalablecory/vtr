@@ -38,6 +38,19 @@ else()
   set(VTR_URING_RUNS TRUE)
 endif()
 
+# How much longer a test may take than its plain-build limit: code under an emulator
+# (linux-aarch64 runs qemu-aarch64 on x86-64) runs 10 to 50 times slower, the model
+# checkers and long double references in particular; AddressSanitizer with UBSan two to
+# three times slower, so the long simulations (m1_sim_*, the ECDSA vectors) hit a limit
+# sized for a plain build. vtr_test applies it; a hand-written test multiplies its TIMEOUT.
+if(CMAKE_CROSSCOMPILING_EMULATOR)
+  set(VTR_TEST_TIME_SCALE 20)
+elseif(CMAKE_CXX_FLAGS MATCHES "-fsanitize=address")
+  set(VTR_TEST_TIME_SCALE 3)
+else()
+  set(VTR_TEST_TIME_SCALE 1)
+endif()
+
 if(NOT TARGET vtr_warnings)
   add_library(vtr_warnings INTERFACE)
   target_compile_options(vtr_warnings INTERFACE
@@ -219,11 +232,7 @@ function(vtr_test)
   if(NOT A_TIMEOUT)
     set(A_TIMEOUT 120)
   endif()
-  # Under an emulator (linux-aarch64 runs qemu-aarch64 on x86-64) code runs 10 to 50
-  # times slower: the model checkers and the long double references in particular.
-  if(CMAKE_CROSSCOMPILING_EMULATOR)
-    math(EXPR A_TIMEOUT "${A_TIMEOUT} * 20")
-  endif()
+  math(EXPR A_TIMEOUT "${A_TIMEOUT} * ${VTR_TEST_TIME_SCALE}")
   set_tests_properties(${A_NAME} PROPERTIES TIMEOUT ${A_TIMEOUT})
   if(A_LABELS)
     set_tests_properties(${A_NAME} PROPERTIES LABELS "${A_LABELS}")
