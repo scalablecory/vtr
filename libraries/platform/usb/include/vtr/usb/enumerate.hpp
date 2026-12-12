@@ -1,0 +1,198 @@
+// Enumeration (USB 2.0 9.1.2, 9.2.6): a device on a port that was just reset answers at
+// address 0; the host reads the first eight bytes of its device descriptor for the
+// control endpoint's packet size, gives it an address, reads the whole device descriptor
+// and its configurations. Then a class driver picks a configuration (cdc_ecm.hpp's
+// find_ecm) and sets it.
+//
+// Every request here has a time limit (`request_limit`, 5 s: 9.2.6.4 gives a standard
+// request with a data stage 500 ms per packet and 5 s in all); a limit that cannot be
+// armed fails the request with no_buffer_space rather than wait without one. The delays
+// are the specification's: the root port held in reset 50 ms (7.1.7.5 TDRSTR), 10 ms of
+// reset recovery (TRSTRCY), 2 ms after SET_ADDRESS (9.2.6.3).
+//
+// Coroutine frames: each call is a task (one frame each, from the frame allocator the
+// composition installs), and control() one more under it; enumeration runs once per
+// device, not per packet.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/completion.hpp>
+#include <vtr/io/timer.hpp>
+#include <vtr/time/time.hpp>
+#include <vtr/usb/host.hpp>
+
+namespace vtr::usb {
+
+inline constexpr time::duration request_limit = time::seconds(5);
+inline constexpr time::duration root_reset_time = time::milliseconds(50);
+inline constexpr time::duration reset_recovery = time::milliseconds(10);
+inline constexpr time::duration set_address_recovery = time::milliseconds(2);
+// How long a reset port may take to report itself enabled, in 1 ms steps.
+inline constexpr int port_enable_polls = 20;
+
+// One control request with request_limit: the transfer is canceled at the limit (its
+// status is then canceled, whether the caller's token or the limit stopped it: the caller
+// tells them apart by its own token).
+template <host_controller H, io::timer_service T>
+task<io::completion<std::size_t>> control(H& h, T& timers, pipe& p, setup_packet s, vtr::lease l,
+                                          io::cancel_token stop,
+                                          time::duration limit = request_limit) {
+  io::linked_cancel_source src(stop);
+  typename T::deadline dl(timers, src.source(), timers.now() + limit);
+  if (!dl.active())
+    co_return io::completion<std::size_t>{std::unexpected(io::error::no_buffer_space),
+                                          std::move(l)};
+  co_return co_await submit(h, p, s, std::move(l), src.token());
+}
+
+// Resets the root port and returns the speed of the device on it: not_connected without
+// one; io_failure if the port does not report itself enabled within port_enable_polls ms
+// of the reset ending.
+template <class H, io::timer_service T>
+  requires root_hub<H>
+task<io::result<speed>> reset_root_port(H& h, T& timers, io::cancel_token stop) {
+  if (!h.port().connected)
+    co_return std::unexpected(io::error::not_connected);
+  h.set_port_reset(true);
+  const auto held = co_await timers.sleep_until(timers.now() + root_reset_time, stop);
+  h.set_port_reset(false);
+  if (!held)
+    co_return std::unexpected(held.error());
+  bool enabled = false;
+  for (int i = 0; i < port_enable_polls && !enabled; ++i) {
+    if (auto r = co_await timers.sleep_until(timers.now() + time::milliseconds(1), stop); !r)
+      co_return std::unexpected(r.error());
+    enabled = h.port().enabled;
+  }
+  if (!enabled)
+    co_return std::unexpected(h.port().connected ? io::error::io_failure
+                                                 : io::error::not_connected);
+  if (auto r = co_await timers.sleep_until(timers.now() + reset_recovery, stop); !r)
+    co_return std::unexpected(r.error());
+  co_return h.port().speed;
+}
+
+// What enumeration learned: the device's address and speed, its control pipe and its
+// device descriptor.
+struct device {
+  std::uint8_t address = 0;
+  usb::speed speed = usb::speed::full;
+  device_descriptor descriptor{};
+  pipe ep0{};
+};
+
+// Enumerates the device that answers at address 0 after its port was reset, giving it
+// `address` (1 to 127). `scratch`: a lease of at least `scratch_bytes` (the device
+// descriptor in whole 64-byte packets), returned to the caller (its contents undefined).
+// `d` must stay where it is while the task runs (its ep0 is the pipe in use) and is
+// filled on success. Errors: invalid_argument (an address out of range, a scratch lease
+// too small), the transfer errors of host.hpp, and io_failure for a descriptor that does
+// not parse.
+inline constexpr std::uint32_t scratch_bytes = 64;
+template <host_controller H, io::timer_service T>
+task<io::result<void>> enumerate(H& h, T& timers, usb::speed spd, std::uint8_t address,
+                                 vtr::lease& scratch, device& d, io::cancel_token stop) {
+  if (address == 0 || address > max_address || scratch.capacity() < scratch_bytes)
+    co_return std::unexpected(io::error::invalid_argument);
+  // Eight bytes at address 0 with an 8-byte control endpoint: every device's first
+  // packet holds them (9.6.1), whatever its bMaxPacketSize0.
+  d = device{};
+  d.speed = spd;
+  d.ep0 = control_pipe(0, 8, spd);
+  scratch.clear();
+  auto c = co_await control(h, timers, d.ep0, get_descriptor(descriptor::device, 0, 8),
+                            std::move(scratch), stop);
+  scratch = std::move(c.buffer);
+  if (!c.status)
+    co_return std::unexpected(c.status.error());
+  const auto mps0 = parse_max_packet0(scratch.bytes());
+  if (!mps0)
+    co_return std::unexpected(io::error::io_failure);
+  d.ep0.max_packet = *mps0;
+
+  scratch.clear();
+  c = co_await control(h, timers, d.ep0, set_address(address), std::move(scratch), stop);
+  scratch = std::move(c.buffer);
+  if (!c.status)
+    co_return std::unexpected(c.status.error());
+  if (auto r = co_await timers.sleep_until(timers.now() + set_address_recovery, stop); !r)
+    co_return std::unexpected(r.error());
+  d.ep0.address = address;
+  d.address = address;
+
+  scratch.clear();
+  c = co_await control(h, timers, d.ep0,
+                       get_descriptor(descriptor::device, 0, device_descriptor_size),
+                       std::move(scratch), stop);
+  scratch = std::move(c.buffer);
+  if (!c.status)
+    co_return std::unexpected(c.status.error());
+  const auto desc = parse_device_descriptor(scratch.bytes());
+  if (!desc || desc->max_packet0 != d.ep0.max_packet)
+    co_return std::unexpected(io::error::io_failure);
+  d.descriptor = *desc;
+  co_return io::result<void>{};
+}
+
+// Reads configuration `index` (0 to bNumConfigurations - 1) into `buf` (its active region
+// becomes the whole configuration, header first) and returns its header. message_too_long
+// if the configuration, in whole control packets, is larger than `buf`'s capacity;
+// io_failure if the header does not parse or the device returned fewer bytes than it said.
+template <host_controller H, io::timer_service T>
+task<io::result<configuration_header>> read_configuration(H& h, T& timers, device& d,
+                                                          std::uint8_t index, vtr::lease& buf,
+                                                          io::cancel_token stop) {
+  if (buf.capacity() < control_in_room(d.ep0, configuration_header_size))
+    co_return std::unexpected(io::error::invalid_argument);
+  buf.clear();
+  auto c = co_await control(
+      h, timers, d.ep0, get_descriptor(descriptor::configuration, index, configuration_header_size),
+      std::move(buf), stop);
+  buf = std::move(c.buffer);
+  if (!c.status)
+    co_return std::unexpected(c.status.error());
+  const auto head = parse_configuration_header(buf.bytes());
+  if (!head)
+    co_return std::unexpected(io::error::io_failure);
+  if (control_in_room(d.ep0, head->total_length) > buf.capacity())
+    co_return std::unexpected(io::error::message_too_long);
+  buf.clear();
+  c = co_await control(h, timers, d.ep0,
+                       get_descriptor(descriptor::configuration, index, head->total_length),
+                       std::move(buf), stop);
+  buf = std::move(c.buffer);
+  if (!c.status)
+    co_return std::unexpected(c.status.error());
+  const auto again = parse_configuration_header(buf.bytes());
+  if (*c.status != head->total_length || !again || again->total_length != head->total_length)
+    co_return std::unexpected(io::error::io_failure);
+  co_return *again;
+}
+
+// Reads string descriptor `index` in `language` into `buf` (its active region: the whole
+// descriptor; it asks for 255 bytes, so `buf` needs control_in_room(ep0, 255): 256 bytes
+// for any control packet size). io_failure if what came back is not a string descriptor.
+template <host_controller H, io::timer_service T>
+task<io::result<void>> read_string(H& h, T& timers, device& d, std::uint8_t index,
+                                   std::uint16_t language, vtr::lease& buf, io::cancel_token stop) {
+  constexpr std::uint16_t room = 255;
+  if (buf.capacity() < control_in_room(d.ep0, room))
+    co_return std::unexpected(io::error::invalid_argument);
+  buf.clear();
+  auto c =
+      co_await control(h, timers, d.ep0, get_descriptor(descriptor::string, index, room, language),
+                       std::move(buf), stop);
+  buf = std::move(c.buffer);
+  if (!c.status)
+    co_return std::unexpected(c.status.error());
+  if (!string_units(buf.bytes()))
+    co_return std::unexpected(io::error::io_failure);
+  co_return io::result<void>{};
+}
+
+} // namespace vtr::usb

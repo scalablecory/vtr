@@ -1,0 +1,549 @@
+// A register model of the DWC2 host controller in buffer DMA mode, for the driver tests:
+// the registers the driver uses as a regs::sim_space (an undeclared offset, a wrong width,
+// a read of a write-only or a write of a read-only register is a recorded fault), with the
+// side effects of the core's host-mode programming model:
+//  - GRSTCTL: a core soft reset (CSFTRST) and the FIFO flushes clear themselves (at once,
+//    or never with `reset_sticks`); AHBIDLE reads set;
+//  - GINTSTS: CURMODE reads host once GUSBCFG forces it (never with `mode_sticks`);
+//    HCHINT and PRTINT follow HAINT and HPRT0's change bits; the other bits clear when
+//    written 1. The interrupt line is (GINTSTS & GINTMSK) with GAHBCFG.GLBL_INTR_EN;
+//  - HPRT0: CONNSTS while a function is attached; releasing RST resets the function's bus
+//    state and sets ENA and ENACHG; CONNDET, ENA, ENACHG and OVRCURRCHG clear when written
+//    1 (a 1 written to ENA disables the port, which the driver must never do: recorded);
+//  - each host channel: setting HCCHAR.CHENA starts what HCCHAR, HCTSIZ and HCDMA
+//    describe; step() moves one packet on each enabled channel to or from the attached
+//    usb::testing::function, counting HCTSIZ's PKTCNT and XFERSIZE down and HCDMA up, and
+//    halts the channel (CHHLTD with XFERCOMPL, STALL, NAK on an interrupt endpoint,
+//    XACTERR or BBLERR) as the core does. NAKs on bulk and control endpoints are retried.
+//    Writing CHDIS with CHENA halts the channel at the next step.
+// The model keeps every endpoint's data toggle as a device does (DATA0 after
+// configuration, flipped by each packet it accepts) and records a packet whose PID is
+// not the one expected: the toggle the driver tracks is checked by every transfer.
+//
+// DMA addresses are host pointers; every access the model makes is checked against the
+// driver's mappings (host_dma), and a violation is recorded. Written from the core's
+// host-mode programming model as QEMU's hcd-dwc2.c and the BCM2835's USB documentation
+// describe it: it encodes the same reading of the core as the driver, so the driver's
+// independent checks are QEMU's raspi3b (kernel_usb_raspi3b_qemu) and, in phase 15, a Pi.
+#pragma once
+
+#include <cstring>
+#include <map>
+#include <span>
+#include <vector>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/dwc2/dwc2.hpp>
+#include <vtr/machine/machine.hpp>
+#include <vtr/regs/sim.hpp>
+#include <vtr/usb/testing/sim_host.hpp>
+
+namespace vtr::dwc2::testing {
+
+// A machine::dma_domain over host memory that keeps the books an IOMMU would, and gives
+// the device 32-bit bus addresses (the DWC2's HCDMA is 32 bits; host pointers are not):
+// each mapping gets its own range of a 32-bit space, with the pointer's offset within its
+// 4 KiB page kept so alignment carries over. The model turns a bus address back into the
+// host bytes only through a live mapping of the right direction.
+struct host_dma {
+  static constexpr bool coherent = true;
+  using direction = machine::dma_direction;
+  struct entry {
+    std::byte* host;
+    std::size_t size;
+    direction dir;
+  };
+  long live = 0, refused = 0, mismatched = 0;
+  long capacity = -1;                  // mappings available (-1: unlimited)
+  std::map<std::uint32_t, entry> held; // by bus address
+  std::uint32_t next = 0x1000'0000;
+
+  std::expected<dma_addr, machine::dma_error> map(const lease& l, direction d) noexcept {
+    if (capacity >= 0 && live >= capacity) {
+      ++refused;
+      return std::unexpected(machine::dma_error::exhausted);
+    }
+    const auto r = machine::dma_range(l);
+    for (const auto& [bus, e] : held)
+      if (e.host == r.data())
+        ++mismatched; // mapped twice
+    const auto page =
+        static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(r.data()) & 0xfff);
+    const std::uint32_t bus = next + page;
+    next += static_cast<std::uint32_t>((r.size() + page + 0x1fff) & ~std::size_t{0xfff});
+    held.emplace(bus, entry{r.data(), r.size(), d});
+    ++live;
+    return dma_addr{bus};
+  }
+  void unmap(const lease& l, direction d) noexcept {
+    const auto r = machine::dma_range(l);
+    auto it = held.begin();
+    while (it != held.end() && it->second.host != r.data())
+      ++it;
+    if (it == held.end() || it->second.dir != d || it->second.size != r.size())
+      ++mismatched;
+    if (it != held.end())
+      held.erase(it);
+    --live;
+  }
+  std::expected<dma_addr, machine::dma_error> map_static(std::span<const std::byte>) noexcept {
+    return std::unexpected(machine::dma_error::unaddressable); // the driver uses none
+  }
+  void unmap_static(std::span<const std::byte>) noexcept {}
+  // The host bytes [bus, bus + n) are, if one mapping of direction d covers them.
+  std::byte* resolve(std::uint32_t bus, std::size_t n, direction d) const noexcept {
+    auto it = held.upper_bound(bus);
+    if (it == held.begin())
+      return nullptr;
+    --it;
+    const entry& e = it->second;
+    const std::uint64_t off = bus - it->first;
+    if (off + n > e.size || (e.dir != d && e.dir != direction::both))
+      return nullptr;
+    return e.host + off;
+  }
+};
+static_assert(machine::dma_domain<host_dma>);
+
+struct sim_options {
+  std::uint32_t snpsid = 0x4f54294a;
+  bool external_dma = false; // GHWCFG2 says no internal DMA
+  bool reset_sticks = false;
+  bool mode_sticks = false;
+};
+
+class sim_dwc2 {
+public:
+  using space = regs::sim_space<24 + 6 * 8>;
+  static constexpr unsigned channels = 8;
+  using options = sim_options;
+
+  explicit sim_dwc2(host_dma& d, options o = {}) : dma_(&d), o_(o) { declare(); }
+  sim_dwc2(const sim_dwc2&) = delete;
+  sim_dwc2& operator=(const sim_dwc2&) = delete;
+
+  space s;
+  std::vector<const char*> violations;
+  // --- faults ------------------------------------------------------------------------------
+  unsigned xacterr_next = 0;      // the next N packets fail with a transaction error
+  bool never_halt = false;        // CHDIS is ignored (the channel keeps running)
+  unsigned finish_on_disable = 0; // packets a channel still moves after CHDIS
+  std::uint64_t packets = 0, naks = 0, toggle_mismatches = 0, halts_by_disable = 0;
+  unsigned max_enabled = 0;
+
+  typename space::bus_type bus() noexcept { return s.bus(); }
+  void attach(usb::testing::function* f) {
+    f_ = f;
+    hprt_ |= bits::hprt0_connsts | bits::hprt0_conndet;
+  }
+  void detach() {
+    f_ = nullptr;
+    hprt_ = (hprt_ & ~std::uint64_t{bits::hprt0_connsts | bits::hprt0_ena}) | bits::hprt0_conndet |
+            bits::hprt0_enachg;
+  }
+  [[nodiscard]] std::uint64_t port_register() const noexcept { return hprt_; }
+  [[nodiscard]] bool irq() const noexcept {
+    return (s.peek(dwc2::reg::gahbcfg::offset) & bits::gahbcfg_glbl_intr_en) &&
+           (gintsts() & s.peek(dwc2::reg::gintmsk::offset)) != 0;
+  }
+  [[nodiscard]] bool enabled(unsigned c) const noexcept {
+    return (hcchar_[c] & bits::hcchar_chena) != 0;
+  }
+
+  // One packet on each enabled channel; true if anything moved or halted.
+  bool step() {
+    bool any = false;
+    unsigned on = 0;
+    for (unsigned c = 0; c < channels; ++c)
+      on += enabled(c);
+    max_enabled = std::max(max_enabled, on);
+    for (unsigned c = 0; c < channels; ++c)
+      if (enabled(c))
+        any |= step_channel(c);
+    return any;
+  }
+
+private:
+  using hcchar_r = std::uint32_t;
+  static std::uint32_t at(unsigned c, std::uint32_t r) { return dwc2::reg::channel(c, r); }
+  struct endpoint_key {
+    std::uint8_t address, endpoint;
+    bool in;
+    auto operator<=>(const endpoint_key&) const = default;
+  };
+  struct control_state {
+    usb::setup_packet setup{};
+    usb::testing::bytes response{}, out{};
+    std::size_t sent = 0;
+    bool stalled = false;
+    bool data_done = false; // the data stage is over: the status stage is next
+    bool toggle = true;     // the data stage's next PID is DATA1
+  };
+
+  std::uint64_t gintsts() const noexcept {
+    std::uint64_t v = s.peek(dwc2::reg::gintsts::offset);
+    if ((s.peek(dwc2::reg::gusbcfg::offset) & bits::gusbcfg_force_host) && !o_.mode_sticks)
+      v |= bits::gintsts_curmode_host;
+    if (haint() & s.peek(dwc2::reg::haintmsk::offset))
+      v |= bits::gintsts_hchint;
+    if (hprt_ & (bits::hprt0_conndet | bits::hprt0_enachg | bits::hprt0_ovrcurrchg))
+      v |= bits::gintsts_prtint;
+    return v;
+  }
+  std::uint32_t haint() const noexcept {
+    std::uint32_t v = 0;
+    for (unsigned c = 0; c < channels; ++c)
+      if (s.peek(at(c, dwc2::reg::hcint)) & s.peek(at(c, dwc2::reg::hcintmsk)))
+        v |= 1u << c;
+    return v;
+  }
+
+  void declare() {
+    using namespace dwc2::reg;
+    s.add<gotgctl>();
+    s.add<gahbcfg>();
+    s.add<gusbcfg>();
+    s.add<grstctl>(
+        bits::grstctl_ahbidle,
+        [](void* ctx, space::slot& sl) noexcept -> std::uint64_t {
+          auto* m = static_cast<sim_dwc2*>(ctx);
+          const std::uint64_t v = sl.value | bits::grstctl_ahbidle;
+          if (!m->o_.reset_sticks)
+            sl.value &= ~std::uint64_t{bits::grstctl_csftrst | bits::grstctl_txfflsh |
+                                       bits::grstctl_rxfflsh};
+          return v;
+        },
+        [](void* ctx, space::slot&, std::uint64_t w) noexcept {
+          if (w & bits::grstctl_csftrst)
+            static_cast<sim_dwc2*>(ctx)->soft_reset();
+        },
+        this);
+    // Mixed: the event bits clear when written 1 (w1c here), the summary bits are derived.
+    s.add(
+        gintsts::offset, 4, regs::access::w1c, 0,
+        [](void* ctx, space::slot&) noexcept -> std::uint64_t {
+          return static_cast<sim_dwc2*>(ctx)->gintsts();
+        },
+        nullptr, this);
+    s.add<gintmsk>();
+    s.add<grxfsiz>(1024);
+    s.add<gnptxfsiz>(1024u << 16);
+    s.add<gsnpsid>(o_.snpsid);
+    s.add<ghwcfg2>((o_.external_dma ? 1u : 2u) << bits::ghwcfg2_arch_shift |
+                   (channels - 1) << bits::ghwcfg2_channels_shift);
+    s.add<ghwcfg3>(4080u << bits::ghwcfg3_fifo_depth_shift);
+    s.add<hptxfsiz>();
+    s.add<hcfg>();
+    s.add<hfnum>(0x3fff);
+    s.add<dwc2::reg::haint>(
+        0,
+        [](void* ctx, space::slot&) noexcept -> std::uint64_t {
+          return static_cast<sim_dwc2*>(ctx)->haint();
+        },
+        nullptr, this);
+    s.add<haintmsk>();
+    // HPRT0 and HCCHAR keep their state in the model (hprt_, hcchar_): a write's effect
+    // depends on the value before it.
+    s.add<hprt0>(
+        0,
+        [](void* ctx, space::slot&) noexcept -> std::uint64_t {
+          return static_cast<sim_dwc2*>(ctx)->hprt_;
+        },
+        [](void* ctx, space::slot&, std::uint64_t w) noexcept {
+          static_cast<sim_dwc2*>(ctx)->write_port(w);
+        },
+        this);
+    s.add<pcgctl>();
+    for (unsigned c = 0; c < channels; ++c) {
+      s.add(
+          at(c, hcchar), 4, regs::access::rw, 0,
+          [](void* ctx, space::slot& sl) noexcept -> std::uint64_t {
+            auto* m = static_cast<sim_dwc2*>(ctx);
+            return m->hcchar_[(sl.offset - dwc2::reg::channel_base) / dwc2::reg::channel_stride];
+          },
+          [](void* ctx, space::slot& sl, std::uint64_t w) noexcept {
+            static_cast<sim_dwc2*>(ctx)->write_hcchar(
+                (sl.offset - dwc2::reg::channel_base) / dwc2::reg::channel_stride, w);
+          },
+          this);
+      s.add(at(c, hcsplt), 4, regs::access::rw);
+      s.add(at(c, hcint), 4, regs::access::w1c);
+      s.add(at(c, hcintmsk), 4, regs::access::rw);
+      s.add(at(c, hctsiz), 4, regs::access::rw);
+      s.add(at(c, hcdma), 4, regs::access::rw);
+    }
+  }
+
+  void soft_reset() {
+    s.poke(dwc2::reg::gintsts::offset, 0);
+    s.poke(dwc2::reg::gintmsk::offset, 0);
+    s.poke(dwc2::reg::gahbcfg::offset, 0);
+    s.poke(dwc2::reg::haintmsk::offset, 0);
+    for (unsigned c = 0; c < channels; ++c) {
+      hcchar_[c] = 0;
+      for (std::uint32_t r :
+           {dwc2::reg::hcint, dwc2::reg::hcintmsk, dwc2::reg::hctsiz, dwc2::reg::hcdma})
+        s.poke(at(c, r), 0);
+    }
+  }
+
+  void write_port(std::uint64_t w) {
+    const std::uint64_t old = hprt_;
+    if (w & bits::hprt0_ena)
+      violations.push_back("HPRT0 written with ENA set (disables the port)");
+    std::uint64_t v = (w & ~std::uint64_t{bits::hprt0_w1c | bits::hprt0_connsts}) |
+                      (old & ~w & bits::hprt0_w1c) | (old & bits::hprt0_connsts);
+    if ((old & bits::hprt0_rst) && !(w & bits::hprt0_rst) && f_ != nullptr) {
+      f_->bus_reset();
+      v |= bits::hprt0_ena | bits::hprt0_enachg;
+      v = (v & ~(std::uint64_t{bits::hprt0_spd_mask} << bits::hprt0_spd_shift)) |
+          (std::uint64_t{f_->speed == usb::speed::high  ? 0u
+                         : f_->speed == usb::speed::low ? 2u
+                                                        : 1u}
+           << bits::hprt0_spd_shift);
+      toggles_.clear();
+      control_.clear();
+    }
+    if (w & bits::hprt0_rst)
+      v &= ~std::uint64_t{bits::hprt0_ena};
+    hprt_ = v;
+  }
+
+  void write_hcchar(unsigned c, std::uint64_t w) {
+    const bool was_on = (hcchar_[c] & bits::hcchar_chena) != 0;
+    if ((w & bits::hcchar_chdis) && was_on) {
+      if (never_halt)
+        return;
+      // The core may finish the transfer it is in before it sees the disable: up to
+      // `finish_on_disable` packets move first, and a transfer that completes in them
+      // halts with XFERCOMPL as it would have on its own.
+      for (unsigned i = 0; i < finish_on_disable && enabled(c); ++i)
+        step_channel(c);
+      if (!enabled(c))
+        return;
+      ++halts_by_disable;
+      hcchar_[c] = w & ~std::uint64_t{bits::hcchar_chena | bits::hcchar_chdis};
+      s.raise(at(c, dwc2::reg::hcint), bits::hcint_chhltd);
+      return;
+    }
+    if (w & bits::hcchar_chdis) { // undefined on the core: it may start the channel
+      violations.push_back("CHDIS written on a channel that was not enabled");
+      return;
+    }
+    hcchar_[c] = w;
+    if (!(w & bits::hcchar_chena))
+      return;
+    if (was_on)
+      violations.push_back("a channel enabled again while it ran");
+    if ((s.peek(dwc2::reg::gahbcfg::offset) & bits::gahbcfg_dma_en) == 0)
+      violations.push_back("a channel enabled without DMA");
+    if (s.peek(at(c, dwc2::reg::hcdma)) % 4 != 0)
+      violations.push_back("HCDMA not 4-byte aligned");
+  }
+
+  void halt(unsigned c, std::uint32_t why) {
+    hcchar_[c] &= ~std::uint64_t{bits::hcchar_chena};
+    s.raise(at(c, dwc2::reg::hcint), why | bits::hcint_chhltd);
+  }
+
+  // One packet of channel c's stage.
+  bool step_channel(unsigned c) {
+    const auto hc = static_cast<std::uint32_t>(hcchar_[c]);
+    std::uint32_t tsiz = static_cast<std::uint32_t>(s.peek(at(c, dwc2::reg::hctsiz)));
+    std::uint32_t dma = static_cast<std::uint32_t>(s.peek(at(c, dwc2::reg::hcdma)));
+    const std::uint16_t mps = hc & 0x7ff;
+    const std::uint8_t ep = (hc >> bits::hcchar_epnum_shift) & 0xf;
+    const bool in = (hc & bits::hcchar_epdir_in) != 0;
+    const auto type = static_cast<usb::transfer_type>((hc >> bits::hcchar_eptype_shift) & 3);
+    const std::uint8_t addr = (hc >> bits::hcchar_devaddr_shift) & 0x7f;
+    std::uint32_t size = tsiz & bits::hctsiz_xfersize_mask;
+    std::uint32_t pkts = (tsiz >> bits::hctsiz_pktcnt_shift) & bits::hctsiz_pktcnt_mask;
+    const std::uint32_t pid = (tsiz >> bits::hctsiz_pid_shift) & 3;
+    const bool port_on = (hprt_ & bits::hprt0_ena) != 0;
+    usb::testing::function* f = port_on && f_ != nullptr ? f_->find(addr) : nullptr;
+    if (mps == 0 || pkts == 0) {
+      violations.push_back("a channel enabled with no packets or packet size 0");
+      halt(c, bits::hcint_xacterr);
+      return true;
+    }
+    if (f == nullptr) { // no answer: a transaction error after the core's retries
+      halt(c, bits::hcint_xacterr);
+      return true;
+    }
+    ++packets;
+    if (xacterr_next > 0) {
+      --xacterr_next;
+      halt(c, bits::hcint_xacterr);
+      return true;
+    }
+    const auto dir_in = machine::dma_direction::from_device,
+               dir_out = machine::dma_direction::to_device;
+    std::byte* mem = nullptr;
+    auto covers = [&](std::size_t n, machine::dma_direction d) {
+      mem = dma_->resolve(dma, n, d);
+      return mem != nullptr;
+    };
+    auto advance = [&](std::uint32_t n, bool flip) {
+      size -= std::min(size, n);
+      --pkts;
+      dma += n;
+      s.poke(at(c, dwc2::reg::hctsiz), (size & bits::hctsiz_xfersize_mask) |
+                                           (pkts << bits::hctsiz_pktcnt_shift) |
+                                           ((flip ? pid ^ 2u : pid) << bits::hctsiz_pid_shift));
+      s.poke(at(c, dwc2::reg::hcdma), dma);
+    };
+    control_state& cs = control_[addr];
+    if (pid == bits::pid_setup) {
+      if (type != usb::transfer_type::control || in || size != 8) {
+        violations.push_back("a SETUP stage that is not 8 bytes OUT on a control endpoint");
+        halt(c, bits::hcint_xacterr);
+        return true;
+      }
+      if (!covers(8, dir_out)) {
+        violations.push_back("SETUP read from memory not mapped to the device");
+        halt(c, bits::hcint_ahberr);
+        return true;
+      }
+      cs = control_state{};
+      cs.setup = usb::setup_packet::decode(std::span<const std::byte, 8>(mem, 8));
+      if (cs.setup.in())
+        cs.stalled = f->control(cs.setup, {}, cs.response) != usb::testing::reply::ack;
+      advance(8, false);
+      halt(c, bits::hcint_xfercompl);
+      return true;
+    }
+    if (type == usb::transfer_type::control) {
+      if (cs.setup.length == 0)
+        cs.data_done = true;
+      // The data stage starts at DATA1 and alternates; the status stage is DATA1.
+      if (pid != (cs.data_done || cs.toggle ? bits::pid_data1 : bits::pid_data0))
+        violations.push_back("a control data or status packet with the wrong PID");
+      if (cs.data_done) { // the status stage: no data, opposite to the data stage
+        if (size != 0 || in != (cs.setup.length == 0 || !cs.setup.in()))
+          violations.push_back("a control status stage of the wrong direction or size");
+        if (!cs.setup.in() && !cs.stalled) {
+          cs.stalled = f->control(cs.setup, cs.out, cs.response) != usb::testing::reply::ack;
+        }
+        if (cs.stalled) {
+          halt(c, bits::hcint_stall);
+          return true;
+        }
+        f->after_status();
+        advance(0, true);
+        halt(c, bits::hcint_xfercompl);
+        return true;
+      }
+      if (cs.stalled) {
+        halt(c, bits::hcint_stall);
+        return true;
+      }
+      if (in != cs.setup.in())
+        violations.push_back("a control data stage of the wrong direction");
+      if (in) {
+        const std::size_t avail = std::min<std::size_t>(cs.response.size(), cs.setup.length);
+        const std::size_t n = std::min<std::size_t>({mps, avail - std::min(avail, cs.sent)});
+        if (n > size) {
+          halt(c, bits::hcint_bblerr);
+          return true;
+        }
+        if (n > 0 && !covers(n, dir_in)) {
+          violations.push_back("control data written to memory not mapped from the device");
+          halt(c, bits::hcint_ahberr);
+          return true;
+        }
+        if (n > 0)
+          std::memcpy(mem, cs.response.data() + cs.sent, n);
+        cs.sent += n;
+        cs.toggle = !cs.toggle;
+        advance(static_cast<std::uint32_t>(n), true);
+        if (n < mps || size == 0 || pkts == 0) {
+          cs.data_done = true;
+          halt(c, bits::hcint_xfercompl);
+        }
+        return true;
+      }
+      const std::size_t n = std::min<std::size_t>(mps, size);
+      if (n > 0 && !covers(n, dir_out)) {
+        violations.push_back("control data read from memory not mapped to the device");
+        halt(c, bits::hcint_ahberr);
+        return true;
+      }
+      if (n > 0)
+        cs.out.insert(cs.out.end(), mem, mem + n);
+      cs.toggle = !cs.toggle;
+      advance(static_cast<std::uint32_t>(n), true);
+      if (size == 0 || pkts == 0) {
+        cs.data_done = true;
+        halt(c, bits::hcint_xfercompl);
+      }
+      return true;
+    }
+    // Bulk and interrupt: the device checks the PID against its toggle.
+    bool& toggle = toggles_[endpoint_key{addr, ep, in}];
+    const std::uint32_t want = toggle ? bits::pid_data1 : bits::pid_data0;
+    if (pid != want)
+      ++toggle_mismatches;
+    if (in) {
+      usb::testing::bytes data;
+      const auto r = f->in(ep, mps, data);
+      if (r == usb::testing::reply::nak) {
+        ++naks;
+        if (type == usb::transfer_type::interrupt) {
+          halt(c, bits::hcint_nak);
+          return true;
+        }
+        return false;
+      }
+      if (r != usb::testing::reply::ack) {
+        halt(c, r == usb::testing::reply::stall ? bits::hcint_stall : bits::hcint_xacterr);
+        return true;
+      }
+      if (data.size() > mps || data.size() > size) {
+        halt(c, bits::hcint_bblerr);
+        return true;
+      }
+      if (!data.empty() && !covers(data.size(), dir_in)) {
+        violations.push_back("IN data written to memory not mapped from the device");
+        halt(c, bits::hcint_ahberr);
+        return true;
+      }
+      if (!data.empty())
+        std::memcpy(mem, data.data(), data.size());
+      toggle = !toggle;
+      advance(static_cast<std::uint32_t>(data.size()), true);
+      if (data.size() < mps || size == 0 || pkts == 0)
+        halt(c, bits::hcint_xfercompl);
+      return true;
+    }
+    const std::size_t n = std::min<std::size_t>(mps, size);
+    if (n > 0 && !covers(n, dir_out)) {
+      violations.push_back("OUT data read from memory not mapped to the device");
+      halt(c, bits::hcint_ahberr);
+      return true;
+    }
+    const auto r =
+        f->out(ep, n > 0 ? std::span<const std::byte>(mem, n) : std::span<const std::byte>{});
+    if (r == usb::testing::reply::nak) {
+      ++naks;
+      return false;
+    }
+    if (r != usb::testing::reply::ack) {
+      halt(c, r == usb::testing::reply::stall ? bits::hcint_stall : bits::hcint_xacterr);
+      return true;
+    }
+    toggle = !toggle;
+    advance(static_cast<std::uint32_t>(n), true);
+    if (size == 0 || pkts == 0)
+      halt(c, bits::hcint_xfercompl);
+    return true;
+  }
+
+  host_dma* dma_;
+  options o_;
+  usb::testing::function* f_ = nullptr;
+  std::map<endpoint_key, bool> toggles_;
+  std::map<std::uint8_t, control_state> control_;
+  std::uint64_t hprt_ = bits::hprt0_pwr;
+  std::uint64_t hcchar_[channels]{};
+};
+
+} // namespace vtr::dwc2::testing

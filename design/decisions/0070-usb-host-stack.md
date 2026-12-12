@@ -1,0 +1,94 @@
+# 0070: The USB host stack: a portable core with a callback transfer, DWC2 in `hal/`, CDC-ECM as a packet device
+
+- Status: proposed
+- Date: 2026-12-12
+- Phase: 13b
+
+## Context
+The Raspberry Pi path of M5 (`platforms/rpi-3b`, `platforms/rpi-zero-2w`) puts the M1 web
+application on a USB network function: the BCM283x has no Ethernet MAC of its own (the
+Pi 3B's LAN9514 and the gadget-mode Zero 2 W are both USB), and QEMU's `raspi3b` models
+the SoC's Synopsys DWC2 controller with `-device usb-net` (an RNDIS and CDC-ECM function)
+behind it. Phase 13b lists a USB core, a DWC2 host driver and a CDC-ECM class driver.
+Constraints: decision 0025 (drivers in `hal/` over explicit bus and DMA interfaces),
+decision 0039 (DMA domains; the BCM2837 is not DMA-coherent and reaches memory through
+`dma-ranges`), the `io::packet_device` contract, pay-for-use, freestanding profiles (no
+heap, no exceptions), and the fuzzing rule (descriptors and notifications are device
+input).
+
+Read for this record: USB 2.0 chapter 5 (transfers, toggles, zero-length packets) and
+chapter 9 (requests, descriptors, enumeration timing), CDC 1.2 and ECM 1.2 (functional
+descriptors, SET_ETHERNET_PACKET_FILTER, notifications), the DWC2 host-mode programming
+model as described by the BCM2835 peripherals documentation and QEMU 11.1.4's
+`hw/usb/hcd-dwc2.c` and `hw/usb/dev-network.c` (behaviour reference only, no code taken).
+What QEMU does that shapes the design: buffer DMA only; bulk and control NAKs retried by
+the core, an interrupt NAK halts the channel; HCTSIZ's PID is not updated; CHDIS sets
+CHHLTD at once; usb-net ends an OUT frame at a short packet or a zero-length one and
+sends a zero-length packet after an IN frame that is a multiple of the packet size.
+
+## Alternatives
+Transfer interface between class drivers and a controller:
+1. **Awaitable per controller** (each controller's `submit` returns its own awaiter). Class
+   drivers templated on the controller anyway; every controller reimplements queueing,
+   per-pipe order, cancellation registration and the awaiter.
+2. **A callback request (`usb::transfer`) plus a shared `transfer_queue`** that every
+   controller uses for its pending list, per-pipe order and cancellation bookkeeping, with
+   one awaiter adapter (`usb::submit`) over any controller. Class drivers that keep a
+   transfer in flight (ECM's receive, its notification poll) can resubmit from the
+   completion without a coroutine frame per packet.
+3. **A port of an existing host stack's URB model** (Linux, TinyUSB): against "from
+   scratch", and both assume allocation per request.
+
+Where the class driver sits: as an `io::packet_device` (ECM's receive and transmit map
+one frame to one bulk transfer) or behind a separate "netdev" layer. The packet device is
+what the stack and the contract suite already take.
+
+DMA buffers of the controller: the caller's lease directly (aligned case), always a
+bounce copy, or the lease with a per-channel bounce buffer only when the address is not
+4-byte aligned (a frame after an odd headroom).
+
+## Decision
+- `libraries/platform/usb` (portable, header-only): chapter 9 types and parsers, the
+  `transfer` request, `transfer_queue`, the `host_controller` and `root_hub` concepts, the
+  awaiter adapter, root-port reset and enumeration (`enumerate`, `read_configuration`,
+  `read_string`), and `usb::cdc::ecm_device<Host, Timers, Slots>`, an `io::packet_device`.
+  A simulated host and functions (`vtr/usb/testing/sim_host.hpp`) are the simulated
+  implementation for tests.
+- `hal/dwc2` (driver): `dwc2::host<Bus, Dma>`, a `host_controller` and `root_hub` in buffer
+  DMA mode, one transfer per channel, toggles tracked from the packets each stage moved
+  (PKTCNT counts down; QEMU leaves the PID alone), the caller's lease mapped per stage,
+  and a per-channel bounce buffer only for unaligned stages. A cancellation halts the
+  channel and completes at the halt; the channel is then pointed at nothing (size 0) so
+  a core that still services the stale request moves no data.
+- Errors: STALL is `unsupported`, an interrupt endpoint's NAK `timed_out`, babble
+  `message_too_long`, transaction and AHB errors `io_failure`, no device or a lost port
+  `not_connected`, a refused mapping `no_buffer_space`.
+- Hubs: `usb::hub_device<Host, Timers>` (`hub.hpp`) configures a hub, powers its ports
+  and resets one port at a time; a function behind it is then enumerated with the
+  ordinary `enumerate` (addresses are the composition's to hand out). Its status-change
+  endpoint is not read, so there is no hot-plug. The Pi 3B composition links it (the
+  board's LAN9514 hub; `usb-hub` on QEMU); the Zero 2 W composition does not, and its
+  footprint gate checks that.
+- Split transactions, isochronous transfers and other classes are not in this decision:
+  QEMU's raspi3b runs the bus at full speed, so a hub there needs no split transactions;
+  a high-speed hub with a full- or low-speed function is refused with `unsupported`.
+- QEMU chains a `usb-hub` in front of a device that would take the bus's last free port
+  unless the device names its port; the Zero 2 W tests put usb-net on `port=1`, the 3B
+  tests put a `usb-hub` on port 1 and usb-net on `port=1.1`.
+
+## Consequences
+- A second controller (xHCI, EHCI on a PC; DWC3) reuses the queue and the class drivers
+  and writes only its channel or ring logic.
+- ECM keeps one bulk IN in flight per `receive()`; a frame that arrives with no receive
+  waiting stays in the function (USB is host-driven, so nothing is dropped by the host).
+  Throughput is bounded by one IN at a time: acceptable for M5's web application, revisit
+  for bulk throughput (several receives in flight need the packet device to accept them,
+  which the contract allows).
+- The register model in `hal/dwc2/tests` encodes the same reading of the core as the
+  driver; QEMU's raspi3b and, in phase 15, a Pi are the independent checks.
+
+## Evidence
+- QEMU 11.1.4 raspi3b with `-device usb-net` (2026-12-12): GSNPSID 0x4f54294a, eight host
+  channels, the function at 12 Mb/s on the root port (and behind `-device usb-hub`).
+- `usb_test`, `dwc2_test` and their mutation checks (each library's README,
+  "Verification").
