@@ -91,7 +91,8 @@
       connection with CONNECTION_ID_LIMIT_ERROR.
     - P11Q-40: the server endpoint runs every slot's handler and send loop per datagram;
       route to the one slot.
-    - P11Q-50: `tools/probe.py` hides `undefined reference` lines of a failed link.
+    - [x] P11Q-50: `tools/probe.py` hides `undefined reference` lines of a failed link.
+      It now keeps them (and lld's `undefined symbol`).
 - [ ] HTTP/3 with QPACK.
 - [ ] Protocol negotiation and pooled connections across versions, with per-core shards.
   - [ ] Finding HTTP/3: `Alt-Svc` (RFC 7838) in both roles, and HTTPS/SVCB resource
