@@ -19,3 +19,18 @@ unchanged instead of the representable dry result 2. The independent probe
 Strength is fixed at bind, so no live-update continuity requires evolving the
 wet state during bypass. Skip wet arithmetic at zero strength and retain an
 overflowing-wet/finite-dry regression; validate input/gain/output as usual.
+
+## WAV-R2: Trailer byte query underflows after payload handoff
+
+Confirmed by `/tmp/wav-review-trailing.cpp` using tools/probe.py. One mono PCM16
+frame with no trailer reports zero at ready, but after resume_after_data it
+reports 18446744073709551614, including after complete. The accessor subtracts
+data_bytes again after resume already removed them from remaining. Return
+phase-appropriate remaining bytes without wrapping; test before/after handoff.
+
+## WAV-R3: Trailer parser paths absent from direct fuzz/unit coverage
+
+Incomplete verification. Initial wav fuzz and unit tests stop at the data header,
+so duplicate-data/trailing chunk rejection is unreachable. The app's memory
+composition calls resume, but lacks malformed trailer cases. Add payload handoff,
+odd trailing metadata, truncation, duplicate data and chunk-bound fuzz coverage.

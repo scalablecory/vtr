@@ -461,6 +461,9 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
 - [ ] Resolve WAV-R1 from `plan/reviews/2026-12-11-wav-composition.md`:
       exact zero-strength bypass must skip wet arithmetic and retain finite dry
       output even when the valid wet path would overflow. Recorded before fix.
+- [ ] Resolve WAV-R2/R3: phase-correct trailer remaining query and reachable
+      trailer malformed-input unit/fuzz coverage. Recorded in the same review
+      before fixes; no container/file robustness claim until verified.
 
 - [ ] Owner extension: reusable WAV PCM/IEEE-float container support and sample
       conversion, followed by a bounded-memory WAV-to-WAV SmartVektor example
