@@ -135,20 +135,27 @@ Full client. `tests/full_test.cpp` (`ntp_full_test`): interleaved mode without a
 lost reply falls back to basic and recovers; a server without it answers basic; a
 replayed or stale interleaved reply is ignored); then the simulated twin
 (`tests/twin.hpp`: a `clocksim` oscillator, four servers over asymmetric queueing
-paths, true time known) asserting decision 0056's bounds B1 to B6 over 12 hours on
-eight seeds: one step at 6 s (134 s with 30% loss); |time error| under 1 ms after 112
-to 192 s (576 s with a 20 ms liar, 528 s with loss); largest |time error| after 30
-minutes 193 to 330 us; the 900-s frequency under 1e-6 after 17 to 24 minutes; RMS 26
-to 36 us from 2 to 12 h (47 and 68 us with loss) about the asymmetry's mean of -72 to
--146 us; the liar never a survivor after 10 minutes; a server stepping 1 s at 4 h a
-falseticker and the clock not stepped; at poll 1 (2 s) over a loopback-like path, a
-30 ppm clock 0.25 s off steps once and holds |time error| under 89 us from 12 s and its
-frequency estimate within 0.41 ppm from 40 s. DENY and RSTR end an association's
-polling, RATE lengthens it. `tests/full_client_test.cpp`
+paths, true time known) asserting decision 0056's bounds B1 to B6 (as amended) over 12
+hours, each scenario on seeds 1 to 12: one step at 6 s (up to 198 s with 30% loss);
+|time error| under 1 ms after 112 to 192 s (up to 624 s with loss); largest |time
+error| after 30 minutes 187 to 307 us (471 us with loss); the 900-s frequency under
+1e-6 after 17 to 20 minutes (26 with loss); RMS 25 to 40 us from 2 to 12 h (42 to 78
+us with loss) about the asymmetry's mean of -77 to -151 us; the liar never a survivor
+after 10 minutes; a server stepping 1 s at 4 h a falseticker, never chosen on a stepped
+sample, and the clock not stepped; at poll 1 (2 s) over a loopback-like path, a 30 ppm
+clock 0.25 s off steps once and holds |time error| under 89 us from 12 s and its
+frequency estimate within 0.44 ppm from 40 s, and with 2 us of queueing (chrony's noise
+on loopback) within 1 ppm from 12 to 28 s. Unit tests of the clock filter (least delay,
+jitter, popcorn), the selection, the discipline (stepout, panic, holds) and the engine
+(loop detection, unsynchronized and unreachable servers, only samples the filter took
+reach the discipline, the interleaved resets and move to now). DENY and RSTR end an
+association's polling, RATE lengthens it. `tests/full_client_test.cpp`
 (`ntp_full_client_test`): the driver in the simulator, four servers 1.5 s ahead on one
 socket: one step, then slews, within 1 ms after ten minutes. Without correcting a
 request in flight across a step the clock stepped three times (0.75 s back and forth).
-Interop: `ntp_full_interop_chrony` (examples/sntp-tool).
+A socket whose send completions come 50 to 450 us late (a loaded host): T1 is read
+before the send, and the frequency holds within 0.02 ppm; read after the completion it
+was 2.8 ppm off. Interop: `ntp_full_interop_chrony` (examples/sntp-tool).
 
 ## Benchmarks
 `benchmarks/ntp_bench.cpp` (`ntp_bench`). 2026-12-09, Intel Core i7-4810MQ (2.8 GHz, not

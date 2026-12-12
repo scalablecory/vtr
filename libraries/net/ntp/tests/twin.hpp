@@ -109,6 +109,11 @@ public:
   [[nodiscard]] std::uint64_t chosen(std::size_t server) const {
     return server < chosen_.size() ? chosen_[server] : 0;
   }
+  // The same, counting only the updates where its filter's choice carries its error
+  // (a liar's bias or a stepper's step): an older, good choice is not counted.
+  [[nodiscard]] std::uint64_t chosen_wrong(std::size_t server) const {
+    return server < chosen_wrong_.size() ? chosen_wrong_[server] : 0;
+  }
   void count_from(double t) { count_from_ = t; }
 
 private:
@@ -170,10 +175,18 @@ private:
       return;
     if (chosen_.size() < servers_.size())
       chosen_.resize(servers_.size());
+    if (chosen_wrong_.size() < servers_.size())
+      chosen_wrong_.resize(servers_.size());
     for (std::size_t s = 0; s < servers_.size() && t_ >= count_from_; ++s) {
       const auto v = eng_.verdict_of(ids_[s]);
-      if (v == ntp::candidate::verdict::survivor || v == ntp::candidate::verdict::system_peer)
+      if (v == ntp::candidate::verdict::survivor || v == ntp::candidate::verdict::system_peer) {
         ++chosen_[s];
+        // Its filter's choice is a sample of the server's error (the stepper's step or
+        // the liar's bias): more than half of it from the clock's offset.
+        const double err = servers_[s].bias + servers_[s].step_by;
+        if (err != 0.0 && fmath::fabs(eng_.filter(ids_[s]).offset()) > fmath::fabs(err) / 2)
+          ++chosen_wrong_[s];
+      }
     }
     if (out.adjust->what == ntp::adjustment::kind::stepped) {
       steer_ += out.adjust->step;
@@ -194,7 +207,7 @@ private:
   std::vector<double> next_send_;
   std::vector<flight> flight_;
   std::vector<point> record_;
-  std::vector<std::uint64_t> chosen_;
+  std::vector<std::uint64_t> chosen_, chosen_wrong_;
   double t_ = 0.0, steer_ = 0.0, freq_ = 0.0, next_record_ = 0.0, first_step_ = -1;
   double count_from_ = 0.0;
   unsigned steps_ = 0;

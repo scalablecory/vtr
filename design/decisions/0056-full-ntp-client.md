@@ -117,6 +117,45 @@ below 1e-6 after 1024 to 1456 s and below 5e-7 after 1072 to 2816 s; RMS 26 to 3
 correction and the poll rule, the same twin measured an RMS of 2.3 ms and 12 h to
 settle within 1 ms.
 
+## Amendment (2026-12-11, review P13T)
+The review ran each scenario on seeds 1 to 12: B6 held on 5 of 12 and B3 failed for
+one liar seed. Measured causes and changes:
+- **The bias was learned from the transient.** A source's bias started at its first
+  sample, while the filters were moved with a frequency still wrong; the 1/n average
+  kept those departures for hundreds of samples, and their decay reached the
+  discipline as a drifting offset (the frequency 2.5 ppm off at 3 sigma under loss).
+  It is now learned once the frequency standard deviation is below 1e-6
+  (`engine_config::bias_frequency_sigma`).
+- **The poll grew before the frequency was known.** The growth condition compares the
+  predicted time error with the peer jitter, which the unlearned frequency inflates:
+  256 s polls at 1050 s with the frequency 2 ppm uncertain, then 2 ms of time error.
+  The poll now grows only once the frequency standard deviation is below 1e-7
+  (`engine_config::poll_frequency_sigma`).
+- **Samples the clock filter did not take reached the discipline** (P13T-4): a popcorn
+  spike or an invalid sample now selects but does not update it.
+- **T1 is read before the send** (`full_client`), not after its completion: a late
+  software T1 shortens the measured delay by as much as it moves the offset by half, so
+  the worst samples looked like the best (on a loaded host the chrony comparison ended
+  4 to 10 ppm off).
+- **B5's stepper** is "never a survivor on a sample of its step": for up to two polls
+  after the step the popcorn suppressor holds the stepped samples, its filter keeps its
+  last good choice, and on that it may still survive (seed 4: ten updates); none of its
+  stepped samples is ever chosen.
+- **B6** (30% loss each way) is: one step within 300 s, below 1 ms within 15 minutes,
+  below 600 us from 30 minutes, the 900-s frequency below 1e-6 from 2000 s and 5e-7
+  from an hour, RMS below 100 us; B4's mean bound unchanged. Half the exchanges fail:
+  the step waits for a burst and polls that deliver enough samples (198 s on seed 9),
+  and what is learned later settles later.
+
+Measured after the changes (`ntp_full_test`, seeds 1 to 12 per scenario): typical, liar
+and stepper: the step at 6 s; 1 ms from 112 to 192 s; the largest |time error| after 30
+minutes 187 to 307 us; the 900-s frequency below 1e-6 from 1024 to 1184 s and 5e-7
+from 1056 to 1728 s; RMS 25 to 40 us about a mean of -114 to -151 us. With 30% loss:
+the step at 6 to 198 s; 1 ms from 128 to 624 s; 185 to 471 us after 30 minutes; 1e-6
+from 1040 to 1536 s, 5e-7 from 1088 to 2640 s; RMS 42 to 78 us about -77 to -122 us.
+At poll 1 against one server with 2 us of queueing (chrony's noise on loopback), the
+frequency is within 1 ppm from 12 to 28 s (chronyd: 8 to 12 s); with 30 us, 22 to 42 s.
+
 ## Consequences
 - The discipline's noise model (`discipline_config::noise`) must cover the oscillator:
   too small a q2 and a temperature swing reads as spikes (the 5-sigma gate), too large

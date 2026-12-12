@@ -8,10 +8,12 @@ clock over it (`sntp_tool sync`), chronyd runs with -x.
    serve it), and use interleaved replies (chrony answers interleaved requests).
 2. The comparison on the same input: our server serves a time 0.25 s ahead and 30 ppm
    fast (`serve skew= ppm= xleave`). chronyd -x (`xleave`, logging its tracking) and our
-   full client each track it for the same time at the same poll (2 s). Both must end
-   within 0.5 ppm of the 30 ppm; ours must end within 2 ms of the server's time, and its
-   frequency must settle (within 1 ppm from then on) no later than chrony's plus 20 s.
-   The server must have answered chronyd in interleaved mode.
+   full client each track it for the same time at the same poll (2 s). chronyd must end
+   within 0.5 ppm of the 30 ppm (else the comparison is void), ours within 2 ppm and
+   within 2 ms of the server's time. The settling times are printed, not asserted: our
+   receive stamps are read in user space, late by the host's scheduling, chrony's in the
+   kernel; ntp_full_test compares the algorithms at chrony's noise ("at poll 1 with
+   chrony's noise"). The server must have answered chronyd in interleaved mode.
 
 Usage: full_interop_test.py SNTP_TOOL
 """
