@@ -127,7 +127,8 @@ single place that says, per library, which external evidence it has.
 
 ## Rules this needs
 
-Proposed for `plan/rules.md`, for the owner to accept:
+Suggested for `plan/rules.md`. The first goes further than the owner's words, which
+asked for the tests, not for a gate:
 
 1. A protocol library is not "implemented" until its behaviour checklist (GAP-35)
    has no `untested` row without a reason, the known suites for its protocol
@@ -141,13 +142,19 @@ Proposed for `plan/rules.md`, for the owner to accept:
 
 ## Order
 
-1. The matrix of what is tested against what today (a reading task; no code).
-2. TLS before M4 is declared: BoGo or tlsfuzzer, and `openssl` in both roles, since
-   phase 10 is open and a protocol state machine is where these suites earn the
-   most.
-3. packetdrill for `tcp`, which has been declared since M1 on its own tests and the
-   Linux peer.
-4. The surveys (GAP-35), one protocol family at a time, starting with TCP and
-   HTTP/1.1, the oldest code.
-5. The rest of GAP-36 as each library lands: Autobahn with WebSockets, the QUIC
-   interop runner with QUIC.
+This review places nothing in the plan (the owner, 2026-12-11: "this isn't being put
+in the plan, it's just being put in the review. another agent orchestrating larger
+development will add it to the plan. you can suggest where you think things
+belong"). Suggested homes, in the order I would do them:
+
+| Order | What | Suggested home | Why there |
+|---|---|---|---|
+| 1 | The three rules above | `plan/rules.md` | they apply to every phase, as the rules there do |
+| 2 | The matrix of what is tested against what today (a reading task; no code) | phase 9 (protocol completeness), which is open | it is the baseline every later item is measured against |
+| 3 | packetdrill for `tcp`; the surveys (GAP-35) for TCP/IP, DHCP, DNS and HTTP/1.1 | phase 9 | the oldest code, declared since M1 on its own tests and a Linux peer; phase 9 already carries completeness findings |
+| 4 | BoGo or tlsfuzzer, `openssl` in both roles, testssl.sh; the TLS and X.509 surveys | phase 10, before M4 is declared | a protocol state machine is where these suites earn the most, and it is being written now |
+| 5 | The QUIC interop runner, h3spec, the HPACK and QPACK cases, Autobahn; their surveys | phase 11, with QUIC, HTTP/3 and WebSockets | each lands with its library |
+| 6 | JSONTestSuite, the compression corpora, the headless-browser harness | phase 12, with `web` (GAP-9, GAP-10) | the browser is first needed there and by GAP-22 |
+| 7 | chrony and ntpd as peers; an NTS peer | phase 13 | with the time work (GAP-1) |
+| 8 | The TAHI IPv6 suite; Apple's Bonjour conformance test | phase 9 or 12 | heavier to set up; after the cheaper suites have run |
+| 9 | A software Bluetooth peer | with the radio work, if it is taken up | GAP-22 |

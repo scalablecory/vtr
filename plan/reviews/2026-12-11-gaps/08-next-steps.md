@@ -2,9 +2,12 @@
 
 Part of the [gap review of 2026-12-11](README.md).
 
-Scope is the owner's. Each finding needs one of: add to a phase, start as an ad-hoc
-branch, or record as out of scope so it is not raised again. Nothing in this review
-changes `PLAN.md` or a phase file.
+This is a review, not a plan change. Nothing here edits `PLAN.md` or a phase file,
+and this branch will not: the owner has said that the agent orchestrating
+development adds findings to the plan. What this file offers that agent and the
+owner is a suggested home and order for each finding, and the questions whose
+answers would change them. Scope is the owner's: each finding ends up in a phase, on
+an ad-hoc branch, or recorded as out of scope so it is not raised again.
 
 ## Contents
 
@@ -175,10 +178,10 @@ Protocols and scope:
 
 Testing:
 
-14. GAP-35 to GAP-37 are wanted in the plan (the owner's direction). Where: as a
-    rule in `plan/rules.md` plus items in each open phase, or as one phase of their
-    own? And are the three proposed rules in [09-testing.md](09-testing.md) right,
-    in particular that a library is not "implemented" without them?
+14. GAP-35 to GAP-37: suggested homes are in [09-testing.md](09-testing.md) (rules
+    in `plan/rules.md`, items spread over phases 9 to 13 with the libraries they
+    test). One of the suggested rules goes beyond what the owner asked: that a
+    library is not "implemented" without this evidence. Wanted?
 15. Third-party suites and peers each need a decision record. Is a headless browser
     acceptable as a test tool?
 

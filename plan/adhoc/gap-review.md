@@ -298,3 +298,9 @@ whether third-party co-processor firmware and test peers are acceptable for them
   good test/torture suites. we should have things tested against real peers like
   curl." Added `09-testing.md` (GAP-35 to GAP-37). `PLAN.md` is not changed here:
   the items go into the plan when this branch closes, where the owner says.
+- 2026-12-11: the owner corrected that: "this isn't being put in the plan, it's
+  just being put in the review. another agent orchestrating larger development will
+  add it to the plan. you can suggest where you think things belong, if you want, in
+  your review." So this branch carries nothing into `PLAN.md` or a phase file, at
+  its close either; the review suggests homes (`08-next-steps.md`, and a table in
+  `09-testing.md`).

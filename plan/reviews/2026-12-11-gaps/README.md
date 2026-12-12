@@ -13,7 +13,8 @@ It grew, through the owner's follow-up questions, into two things:
    write parsers above it, worked out in discussion with the owner.
 
 Everything here is a proposal. Nothing changes `PLAN.md` or a phase file; scope is
-the owner's. The branch's plan document, `plan/adhoc/gap-review.md`, has the dated
+the owner's, and the agent orchestrating development is the one that adds findings
+to the plan. Each finding suggests a home to make that easier. The branch's plan document, `plan/adhoc/gap-review.md`, has the dated
 log of the discussion with the owner's words.
 
 ## Where to start
