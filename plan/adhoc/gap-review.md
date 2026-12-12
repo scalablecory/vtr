@@ -39,6 +39,16 @@ GAP-23).
 - [x] Section H, one I/O model over more backends, GAP-30 to GAP-34 (2026-12-11):
       what the concepts need, epoll, IOCP, Registered I/O, Windows I/O rings.
 - [ ] untested: section H's description of the Windows interfaces (from memory).
+- [x] Section I, registered buffers and slicing (2026-12-11): analysis across io_uring,
+      Registered I/O, Windows I/O rings, native drivers and AF_XDP for streams,
+      datagrams and block devices; slicing as windows, views and counted parts.
+      Added to decision 0052.
+- [x] Section J, the stream contract from first principles (2026-12-11): decision
+      0053, proposed.
+- [ ] untested: sections I and J. No code, no measurement; the operating systems'
+      rules are from memory (section I lists what to verify).
+- [ ] The prototype that decides decision 0053 (its own branch, if the owner wants
+      the direction).
 - [ ] The owner's acceptance of decision 0052 as written.
 - [ ] untested: section F's protocol facts, licences and trademarks (from memory; each
       finding lists what to verify before it becomes a plan item).
@@ -51,6 +61,10 @@ GAP-23).
 - 0052, buffer sources in the I/O contracts: proposed. The owner agreed with the read
   capability's shape; the additions made for the Windows and epoll backends are not
   yet seen. No code follows it on this branch.
+
+- 0053, the stream contract as an exchange of owned buffers: proposed, to be accepted
+  or dropped on a prototype's numbers. Would replace `io::byte_stream` and the stream
+  parts of 0052.
 
 Not written: GAP-9 (a compression library's area), GAP-13 (interface model) and GAP-19
 (image signing) would each need a record before work starts.
@@ -133,3 +147,19 @@ whether third-party co-processor firmware and test peers are acceptable for them
   cross-compiling from Linux the first step, and its coverage is partial (completion
   ports yes; Registered I/O and I/O rings very likely not), so those tests skip
   under Wine and are not counted as passing.
+- 2026-12-11: the owner asked for analysis: "stream, datagram, block device apis with
+  registered buffers. how each OS wants to use and restrict registered buffers use
+  might be a little different. the user should be able to slice these buffers easy.
+  slicing shouldn't cost shared_ptr reference counting." Section I. The finding the
+  design rests on: every system lets an operation name a sub-range and recycles whole
+  buffers, so only splitting ownership needs a count, and a move-only part counted in
+  the pool's existing state byte pays once per split, not per hand-off.
+- 2026-12-11: while that was being written the owner added: "think outside the box.
+  what is a truly best-in-class API for this. it doesn't need to look like an
+  existing API, even the APIs that already exist in the project, but it should learn
+  from them. i want our http client to work against one stream api and get maximum
+  performance. i want TLS to be able to implement the stream api. and QUIC streams.
+  TCP sockets." Section J and decision 0053: a stream as two queues of owned buffers,
+  the stream owning the operations. It supersedes the stream parts of 0052 if
+  accepted, and is to be decided on a prototype, since it replaces the contract M1
+  to M3 were declared on.

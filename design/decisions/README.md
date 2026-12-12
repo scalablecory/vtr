@@ -69,5 +69,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0050](0050-kernel-image-boot-platform.md) | The AArch64 kernel-image platform | proposed |
 | [0051](0051-block-devices-and-storage-model.md) | Block devices, durability and the storage area | proposed |
 | [0052](0052-io-buffer-sources.md) | Buffer sources in the I/O contracts | proposed |
+| [0053](0053-stream-contract-buffer-exchange.md) | The stream contract as an exchange of owned buffers | proposed |
 
 Records are added to this index as they land.

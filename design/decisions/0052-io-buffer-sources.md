@@ -5,6 +5,10 @@
   IOCP, Registered I/O and Windows I/O rings, has not been seen)
 - Date: 2026-12-11
 - Phase: ad-hoc branch `gap-review`; amends decisions 0011 and 0012
+- See also decision 0053 (proposed), which redesigns the stream contract itself. If it
+  is accepted, it replaces this record's `buffered_read_stream`, "the general forms
+  stay" and helper bullets; `buffer_source`, binding, slicing, region lookup and the
+  block-device rule here are kept and used by it.
 
 ## Context
 In every I/O contract the caller supplies the buffer: `byte_stream::read(lease)` appends
@@ -110,8 +114,33 @@ D.
   inside the call that started the operation", is narrowed to: a coroutine other than
   the caller is never resumed from inside the call.
 
-- **Datagrams** get the same pair (`receive_buffer`, `buffers()`) in a second step.
-  `packet_device` already has the semantics and is not changed.
+- **Datagrams** get the same pair (`receive_buffer`, `buffers()`) in a second step,
+  and `send_segmented(lease, segment_size, endpoint)` for one buffer of equal-size
+  datagrams. `packet_device` already has the semantics and is not changed.
+
+- **Block devices** get `buffers()` only. The caller always chooses the memory, so
+  there is no `read_buffer`; the source hands out buffers that meet the device's
+  geometry (alignment, transfer size). Memory a device cannot use is refused with
+  `invalid_argument`, not copied: block transfers are large and all-or-nothing.
+
+- **Slicing** (the owner, 2026-12-11: easy, and without the cost of shared-pointer
+  reference counting; analysis in the review's section I). Three kinds:
+  - a window: `trim_front`, `trim_back`, `set_region` on a lease one owns (exist);
+  - a view: a span into a lease held elsewhere for at least as long (no cost);
+  - a part: `l.split_front(n)` and `l.split_back(n)` return an independent lease
+    over its own bytes (the front part keeps the headroom, the back the tailroom).
+    Parts are ordinary move-only leases, so passing one costs nothing; the number of
+    parts outstanding is kept in the source's per-buffer state (the byte
+    `buffer_pool` already has), changed once at a split and once at a release,
+    never atomically. The buffer returns to its source when the count reaches zero.
+  To let any holder split, `lease` carries a pointer to a static two-entry table
+  (`release`, `retain`) in place of its release function pointer; its size does not
+  change. A borrowed lease splits for free. At most 255 parts per buffer.
+  `basic_slice` stays for shared immutable bytes (one body sent on many connections).
+
+- **Finding the region.** A backend maps a lease to its registered region by the
+  lease's owner (a new accessor for the context pointer it already holds) or by
+  address range; nothing is stored per slice.
 
 ## Consequences
 - Bytes no longer accumulate in one buffer for a consumer that uses `read_buffer`.
@@ -136,7 +165,11 @@ D.
 - Pay-for-use: a stream without the capability gains no field and no code. The
   capability's cost on a backend is its pool pointer, reachable through state the
   stream already holds (the ring, the stack).
-- Not decided here: batched datagram I/O, a byte-granular file contract, sending a
+- Creating a registered source can fail (locked-memory limits on Linux, the working-set
+  quota on Windows). The composition decides whether that is fatal or it runs
+  unregistered; the source's stats say which, and count bounce copies.
+- Parts of one buffer stay on one core, as leases do.
+- Not decided here: batched datagram receive, a byte-granular file contract, sending a
   file range to a stream, and how a second completion source wakes the blocking one.
   The review lists them (GAP-30); each needs its own record when its first backend is
   written.
