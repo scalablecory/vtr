@@ -8,7 +8,7 @@
 The owner, 2026-12-11: "I want you to review the project's collection of libraries. are
 there any protocols or features that are a natural fit but not in the plan yet?" Then:
 "create a git-cow worktree. lets create a review document with this. try to organize your
-thoughts well in it."
+thoughts well in it." Then: "add to it: Thread, Bluetooth, Meshtastic, MeshCore".
 
 ## Scope
 A review document, `plan/reviews/2026-12-11-gaps.md`: what the open phases, the
@@ -20,11 +20,16 @@ owner to place, start as its own branch, or rule out.
 Roadmap items the findings touch (none is changed here): phase 10's `tls` state machines
 and `crypto` (GAP-1, GAP-6, GAP-8), phase 11's WebSockets, negotiation and pooling
 (GAP-3, GAP-4, GAP-16), phase 12's `web` and operability lines (GAP-10, GAP-18, GAP-19),
-phase 13 (GAP-1, GAP-2), phase 13b's gadget mode and GEM timestamps (GAP-2, GAP-15).
+phase 13 (GAP-1, GAP-2), phase 13b's gadget mode and GEM timestamps (GAP-2, GAP-15), phase 15's Bluetooth transport and device firmware record (GAP-22,
+GAP-23).
 
 ## Work items
 - [x] The review document, GAP-1 to GAP-20 (2026-12-11). Document-level only: plan
       files, architecture sections 5, 8, 10.6 and 12, READMEs; no source read.
+- [x] Section F, radio networks, GAP-21 to GAP-25 (2026-12-11): shared foundations,
+      Bluetooth LE, Thread, Meshtastic, MeshCore.
+- [ ] untested: section F's protocol facts, licences and trademarks (from memory; each
+      finding lists what to verify before it becomes a plan item).
 - [ ] untested: GAP-6's claim that ML-KEM's TLS code points are settled (from memory;
       check IANA and the draft before acting on it).
 - [ ] The owner's disposition of each finding (the review's "Questions for the owner").
@@ -41,10 +46,17 @@ None.
 The five in the review document's last section: phase 10 additions now (GAP-1, GAP-8);
 PTP in phase 13 (GAP-2); compression and JSON as phase items or branches (GAP-9,
 GAP-10); multiple interfaces before phase 15 (GAP-13); MQTT, CoAP and microVMs in scope
-(GAP-17, GAP-20).
+(GAP-17, GAP-20); which radio networks are in scope and in what order (section F);
+whether third-party co-processor firmware and test peers are acceptable for them.
 
 ## Log
 - 2026-12-11: review written from the plan, the architecture proposal and the READMEs.
   Twenty findings in five groups; the two with consequences for work in progress are
   NTS's needs from `tls` and `crypto` (exporters, AES-SIV) and QUIC's need for a TLS
   handshake that is not tied to the record layer.
+- 2026-12-11: section F added at the owner's request. The four radio networks share
+  foundations (a packet-radio contract, a simulated radio medium, AES-CCM, CMAC and
+  CTR, 6LoWPAN, a protobuf codec, an SX126x driver), written as GAP-21 so they are
+  counted once. Thread makes CoAP and multiple interfaces prerequisites and is the
+  only finding that needs DTLS. Meshtastic carries a licence and trademark question
+  that MeshCore (MIT) does not.
