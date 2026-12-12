@@ -166,7 +166,11 @@ struct server_app {
     auto& p = of(c);
     event e;
     while (c.poll_event(e)) {
-      if (e.kind == event_kind::connected && !p.established) {
+      if (e.kind == event_kind::connected) {
+        // A connection object is reused by the endpoint's slot: each handshake starts its
+        // state afresh.
+        p = per_connection{};
+        p.c = &c;
         p.established = true;
         ++served;
       }
