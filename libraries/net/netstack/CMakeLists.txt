@@ -9,14 +9,18 @@ set(netstack_sources src/stack.cpp src/stack_frames.cpp src/stack_input.cpp
 vtr_library(NAME netstack KIND portable DEPS core random coro time buffer pools async-io ethernet ip udp tcp
   SOURCES ${netstack_sources})
 vtr_test(NAME netstack_test SOURCES tests/netstack_test.cpp DEPS netstack executor simulation TIMEOUT 300)
-vtr_test(NAME netstack_ipv4_test SOURCES tests/ipv4_test.cpp DEPS netstack executor simulation TIMEOUT 300)
-vtr_test(NAME netstack_ipv6_test SOURCES tests/ipv6_test.cpp DEPS netstack executor simulation TIMEOUT 300)
+set(netstack_ipv4_test_sources tests/ipv4_test_udp.cpp tests/ipv4_test_icmp.cpp
+  tests/ipv4_test_pmtu.cpp tests/ipv4_test_tcp.cpp tests/ipv4_test_config.cpp
+  tests/ipv4_test_arp_igmp.cpp)
+set(netstack_ipv6_test_sources tests/ipv6_test.cpp)
+vtr_test(NAME netstack_ipv4_test SOURCES ${netstack_ipv4_test_sources} DEPS netstack executor simulation TIMEOUT 300)
+vtr_test(NAME netstack_ipv6_test SOURCES ${netstack_ipv6_test_sources} DEPS netstack executor simulation TIMEOUT 300)
 # The stack in a non-default TCP build (decision 0042; review P9R-11): no timestamps, SACK,
 # ECN or RACK, and CUBIC. The netstack's and tcp's sources are compiled into the tests
 # with those switches, so neither links vtr::netstack or vtr::tcp; the IPv4 and IPv6 cases
 # run as in the default build (those of a feature drop out with it).
 foreach(t IN ITEMS ipv4 ipv6)
-  vtr_test(NAME netstack_${t}_test_minimal_cubic SOURCES tests/${t}_test.cpp ${netstack_sources}
+  vtr_test(NAME netstack_${t}_test_minimal_cubic SOURCES ${netstack_${t}_test_sources} ${netstack_sources}
     ${VTR_ROOT}/libraries/net/tcp/src/tcp.cpp
     DEPS core random coro time buffer pools async-io ethernet ip udp executor simulation TIMEOUT 300)
   if(TARGET netstack_${t}_test_minimal_cubic)

@@ -348,7 +348,8 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 (`tests/sim_network.hpp`): the stream and datagram contract suites (also over loss,
 duplication, jitter and corruption), ARP and ICMP, hostile random frames, zero windows,
 refused and timed-out connects, slot recycling, keyed ISNs and ports.
-`tests/ipv4_test.cpp` (`netstack_ipv4_test`) drives one host from a raw peer: reassembly in
+`tests/ipv4_test_*.cpp` (`netstack_ipv4_test`; `tests/ipv4_test.hpp` maps its sections to
+files) drives one host from a raw peer: reassembly in
 reverse order, overlap rejection, timeouts with ICMP time exceeded, slot eviction,
 fragments without reassembly, option handling, port unreachable delivered to the sender's
 socket, the ICMP token bucket, forged ICMP errors outside the TCP window, path MTU
