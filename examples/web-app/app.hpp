@@ -22,6 +22,9 @@
 //             the app's in counters()
 //   optional: static constexpr bool stats_route = true   serve counters() as text at
 //             /stats (without it the route and its code are not in the binary)
+//   optional: https(), https_listener()   the TLS builds (https.hpp): HTTPS on the second
+//             listener beside plain HTTP on http_listener(), one connection budget for both,
+//             and both advertised with DNS-SD; without them no TLS code is instantiated
 #pragma once
 
 #include "bulk.hpp"
@@ -83,6 +86,13 @@ concept has_stats_route = requires { requires Env::stats_route; };
 // no wakeups for it.
 template <class Env>
 concept has_address_events = requires { requires Env::address_events; };
+
+// A TLS build (https.hpp): the env serves HTTPS on https_listener() beside plain HTTP.
+template <class Env>
+concept has_https = requires(Env& e) {
+  e.https();
+  e.https_listener();
+};
 
 // An env with on_mdns_state(state, hostname) is told of the responder's state changes
 // (boot milestones); without it the responder's observer compiles away.
@@ -256,22 +266,34 @@ struct app {
           {"bulk_accept_errors", discard_stats.accept_errors + chargen_stats.accept_errors}};
       emit("bulk", std::span<const report::counter>(b));
     }
+    if constexpr (has_https<Env>)
+      env->https().report(emit);
     if constexpr (requires { env->report_counters(emit); })
       env->report_counters(emit);
   }
 
   // The HTTP server is advertised with DNS-SD (RFC 6763, decision 0044) as `_http._tcp`
-  // under the host label, so a browser (avahi-browse, dns-sd -B) finds it.
+  // under the host label, so a browser (avahi-browse, dns-sd -B) finds it; a TLS build
+  // advertises its HTTPS server as `_https._tcp` too.
   task<void> run_mdns(io::cancel_token stop) {
-    http_service.instance = env->hostname();
-    http_service.port = env->http_listener().local_endpoint().port();
-    if (!responder.set_services(std::span<const mdns::service>(&http_service, 1)))
+    services[0].instance = env->hostname();
+    services[0].port = env->http_listener().local_endpoint().port();
+    if constexpr (has_https<Env>) {
+      services[1].instance = env->hostname();
+      services[1].port = env->https_listener().local_endpoint().port();
+    }
+    if (!responder.set_services(std::span<const mdns::service>(services)))
       vtr::panic("web-app: the HTTP service cannot be advertised (hostname over 63 bytes, "
                  "or its records do not fit a pool buffer)");
     co_await responder.run(stop);
   }
   task<void> run_http(io::cancel_token stop) {
-    co_await http::serve(env->http_listener(), env->timers(), env->spawner(), env->conn_pool(),
+    if constexpr (has_https<Env>)
+      co_await env->https().serve(env->http_listener(), env->https_listener(), env->timers(),
+                                  env->spawner(), env->conn_pool(), env->resp_pool(), handler,
+                                  http_cfg, http_stats, stop, frame_storage);
+    else
+      co_await http::serve(env->http_listener(), env->timers(), env->spawner(), env->conn_pool(),
                          env->resp_pool(), handler, http_cfg, http_stats, max_http_connections,
                          stop, frame_storage);
   }
@@ -281,8 +303,17 @@ struct app {
   static constexpr std::byte http_txt[] = {std::byte{6},   std::byte{'p'}, std::byte{'a'},
                                            std::byte{'t'}, std::byte{'h'}, std::byte{'='},
                                            std::byte{'/'}};
-  mdns::service http_service{nullptr, "_http._tcp", 0, http_txt};
-  mdns::responder<socket_type, timers_type, mdns_observer<Env>, frame_pools, 1> responder;
+  static constexpr std::size_t service_count = has_https<Env> ? 2 : 1;
+  std::array<mdns::service, service_count> services = make_services();
+  static constexpr std::array<mdns::service, service_count> make_services() noexcept {
+    if constexpr (service_count == 2)
+      return {mdns::service{nullptr, "_http._tcp", 0, http_txt},
+              mdns::service{nullptr, "_https._tcp", 0, http_txt}};
+    else
+      return {mdns::service{nullptr, "_http._tcp", 0, http_txt}};
+  }
+  mdns::responder<socket_type, timers_type, mdns_observer<Env>, frame_pools, service_count>
+      responder;
   const char* label = nullptr;
   greeting<timers_type, Env> handler;
   http::server_config http_cfg{};

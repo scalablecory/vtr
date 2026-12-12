@@ -35,6 +35,66 @@ two sessions (found by the phase 6c review, fixed in phase 7).
   (receive 128 KiB, so connections advertise a window scale, here a shift of 2; send
   16 KiB). That is 4.5 MiB of TCP memory.
 
+## HTTPS (M4)
+
+Each composition has a TLS build that serves plain HTTP on port 80 and HTTPS (TLS 1.3, the
+project's `tls` over `tls-stream`) on port 443 at once, from the same handler:
+`web_app_linux_tls`, `web_app_tap_tls`, `web_app_uefi_tls` and the twin `m1_sim_https`
+(`https.hpp`, selected by the env's `https()` and `https_listener()`; `VTR_WEB_APP_TLS`).
+The plaintext builds are unchanged and their footprint gates forbid `vtr::tls::`,
+`vtr::x509::`, `hmac_drbg` and the HTTPS composition (`https_server`,
+`connection_budget`); the TLS builds' gates (`m1_footprint_*_tls`) require the TLS server,
+the stream adapter, the DRBG and `https_server`, and forbid the TLS client. The TLS builds
+serve `/stats` (with an `https.` group) and none of the bulk services. DNS-SD advertises
+`_https._tcp` beside `_http._tcp`.
+
+- **Configuration, no defaults.** `https_config` holds the DRBG, the clock and
+  `tls_credentials` (the chain, DER, leaf first, and the leaf's P-256 key); none has a
+  default, so a composition that forgets one does not compile. The Linux builds read
+  `--tls-chain FILE` (DER certificates, concatenated) and `--tls-key FILE` (64 hex digits)
+  and refuse to start without them (`--https-port`, default 443); the image compiles in the
+  header `VTR_WEB_APP_TLS_CREDENTIALS` names (`uefi.cpp` has no default and does not
+  compile without it). `web_app_uefi_tls` and the twin use `test_credentials.hpp` (a
+  vtr.local leaf and its root, `tests/test_ca.pem`, valid until 2126, written by
+  `tools/crypto-vectors/web_app_credentials.py`; its key is public, never deploy it).
+  The DRBG (HMAC-DRBG, SP 800-90A) is instantiated from getrandom(2) on Linux, RDSEED/RDRAND
+  (RNDR on AArch64) on the image, the seed in the twin. The image has no wall clock;
+  the server issues no tickets, so its clock (milliseconds since power-on) reaches no client.
+- **One connection budget.** `connection_budget`: 32 connections at once over both
+  listeners (`max_http_connections`, as in the plaintext builds), each listener
+  guaranteed 8 (`listener_reserve`). A listener takes a connection only if the other could
+  still reach its reserve afterwards (`active[i] + 1 + max(active[other], 8) <= 32`), so
+  either holds at most 24 and a flood on one port never starves the other. Over the
+  budget, a plain connection gets a 503 and a TLS one is closed. Counters: `https.plain_active`,
+  `tls_active`, `plain_peak`, `tls_peak`, `plain_refused`, `tls_refused`, `handshakes`,
+  `handshake_failures`. The native stack's table has 48 connections in the TLS builds (32
+  for the budget, 16 for connections a flood opens past it while they are refused and
+  closing).
+- **Per-connection cost.** A TLS connection holds a slot (`tls_slot`) of 37,4xx bytes while
+  it is served: received records 16,645 (`max_record`), records to send 8,192 (the first
+  flight; the chain may be up to 7 KiB), plaintext held while the transport is busy 4,096,
+  ClientHello reassembly 8,192, the `tls::server` 3,616 and the stream state 192. There are
+  24 slots (the budget's most at once on port 443), inside `https_server`, static in the
+  image (`.bss`): SLOTTOTAL. With the 16 extra TCP connections (16 x 144 KiB = 2.25 MiB) the
+  TLS image needs about 3.1 MiB more than the plaintext one, of the 256 MiB QEMU gives it.
+  The handshake runs under a 10 s deadline (`https_config::handshake_timeout`), then
+  `http::connection` over the TLS stream; the slot is free again once the stream's last
+  send completed. Coroutine frames come from the app's `frame_pools`, as plain
+  connections' do (no fallback in the tests); the stream's pump takes its starter frame
+  from the platform default.
+- **Image sizes** (`kvm-x86_64`, clang 20 -O2): SIZES.
+
+Tests: `m1_linux_sockets_https`, `m1_linux_tap_https`, `m1_uefi_https` run
+`tests/m1_test.py --https`: mDNS resolution (and DHCP on the native and UEFI builds), two
+curl GETs over HTTP and over HTTPS (TLS 1.3, the chain verified for vtr.local) with the
+uptime advancing, 8 HTTP and 8 HTTPS curls at once, each port flooded with 30 silent
+connections while the other answers, the budget counters in `/stats` (each flood peaked at
+24 and was refused past it), and on the image an HTTPS GET after a link flap. The twin:
+`m1_sim_https` (1,000 HTTP and 40 HTTPS clients through the link fault matrix with fixed
+seeds and a link flap; DHCP renews, mDNS answers, every client of both kinds served, no
+frame fallback) and `m1_sim_https_budget` (50 silent connections on 443, then on 80: the
+flood holds exactly 24, the other port's clients are all served).
+
 Run by hand inside a namespace, for example:
 
 ```sh

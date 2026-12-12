@@ -3,10 +3,15 @@
 // device and the run loop's blocking source differ. The development vehicle for the no-OS
 // path. Usage: web_app_tap --interface tap0 [--port 80] [--hostname vtr]
 // [--lease-file path]
+// The TLS build (web_app_tap_tls, VTR_WEB_APP_TLS) also serves HTTPS (https.hpp):
+//   web_app_tap_tls ... --tls-chain FILE --tls-key FILE [--https-port 443]
 #include "app.hpp"
 #include "linux_common.hpp"
 #include "native.hpp"
 #include "report_net.hpp"
+#ifdef VTR_WEB_APP_TLS
+#include "linux_tls.hpp"
+#endif
 
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/exec/event_loop.hpp>
@@ -79,6 +84,15 @@ struct env {
   static constexpr bool stats_route = true;
   net::tcp_listener& discard_listener() { return discard; }
   net::tcp_listener& chargen_listener() { return chargen; }
+#endif
+#ifdef VTR_WEB_APP_TLS
+  // The TLS build serves /stats (its tests read the https and frame counters there), not
+  // the bulk services.
+  static constexpr bool stats_route = true;
+  web_app::https_server<net::tcp_listener>& tls;
+  net::tcp_listener& secure;
+  web_app::https_server<net::tcp_listener>& https() { return tls; }
+  net::tcp_listener& https_listener() { return secure; }
 #endif
 
   // Address changes come from the DHCP host's hook (address_changed below).
@@ -178,14 +192,28 @@ int main(int argc, char** argv) {
   dc.release_on_stop = opt.lease_file == nullptr;
   dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc, file_lease_store{opt.lease_file});
   net::report_address_loss(st, dhcp);
-#ifdef VTR_WEB_APP_TEST_SERVICES
+#ifdef VTR_WEB_APP_TLS
+  const auto topt = lh::parse_tls(argc, argv);
+  static lh::tls_material material;
+  lh::load_tls(topt, material);
+  static web_app::https_server<net::tcp_listener> tls(lh::tls_config(material));
+  auto secure = st.tcp_listen(topt.port);
+  if (!secure)
+    return 1;
+  env e{ex, st, *listener, *mdns_sock, dhcp, opt.hostname, ring, *tap, tls, *secure};
+#elif defined(VTR_WEB_APP_TEST_SERVICES)
   env e{ex, st, *listener, *mdns_sock, dhcp, opt.hostname, ring, *tap, *discard, *chargen};
 #else
   env e{ex, st, *listener, *mdns_sock, dhcp, opt.hostname, ring, *tap};
 #endif
   web_app::app<env> a(e);
   host.on_change(&address_changed, &a);
+#ifdef VTR_WEB_APP_TLS
+  lh::say("ready port %u, https port %u\n", static_cast<unsigned>(opt.port),
+          static_cast<unsigned>(topt.port));
+#else
   lh::say("ready port %u\n", static_cast<unsigned>(opt.port));
+#endif
   io::cancel_source stop;
   exec::run(ex, main_task(ex, ring, st, *tap, a, stop), ring, st);
   // Spawned tasks (connections, the receive loop) end on the stop; the ring and the TAP

@@ -156,6 +156,10 @@ __attribute__((no_builtin)) std::size_t strlen(const char* s) {
 void* __dso_handle = nullptr;
 int __cxa_atexit(void (*)(void*), void*, void*) { return 0; }
 [[noreturn]] void __cxa_pure_virtual() { vtr_panic_handler("pure virtual call", "", 0); }
+// libstdc++'s throw helpers under -fno-exceptions: a std::variant's emplace returns through
+// std::get, whose valueless check (unreachable without exceptions) calls abort. The TLS
+// record layer's emplace links it (web_app_uefi_tls); an image that never calls it drops it.
+[[noreturn]] void abort() { vtr_panic_handler("abort", "", 0); }
 
 [[noreturn]] void vtr_panic_handler(const char* message, const char* file, unsigned line) noexcept {
   vtr::platform::disable_interrupts();

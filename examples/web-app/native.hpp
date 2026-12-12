@@ -11,7 +11,15 @@
 // (HTTP limits itself to max_http_connections; a connection over the table's capacity is
 // refused by the stack). Reassembly: 4 datagrams, up to 9 KiB each (the largest mDNS
 // message, RFC 6762 17).
-inline constexpr vtr::net::stack_limits native_limits{.connections = 32,
+// The TLS builds (VTR_WEB_APP_TLS) have 48: the connection budget's 32 over both listeners,
+// and 16 more, so the connections a flood opens past the budget (refused, closing) do not
+// fill the table against the other listener's reserve (https.hpp).
+#ifdef VTR_WEB_APP_TLS
+inline constexpr unsigned native_connections = 48;
+#else
+inline constexpr unsigned native_connections = 32;
+#endif
+inline constexpr vtr::net::stack_limits native_limits{.connections = native_connections,
                                                       .listeners = 4,
                                                       .udp_sockets = 4,
                                                       .arp_pending = 16,
