@@ -63,3 +63,10 @@ whether third-party co-processor firmware and test peers are acceptable for them
 - 2026-12-11: the owner: "skip Meshtastic. Put a note that it is deemed unfriendly to
   interop." GAP-24 is now an out-of-scope record, listed in the review's "Excluded"
   table; the protobuf codec and AES-CTR it alone needed left GAP-21.
+- 2026-12-11: the owner set a first goal for Bluetooth: "Debug UART over Bluetooth,
+  and a hosted page over HTTP that returns a page that uses WebBLE. the idea is a
+  client will go to the website, open the page, and connect to the device over BLE,
+  and see a debug log." Written under GAP-22 with the stack slice it needs, the order
+  of targets and work items. Found while writing it: Web Bluetooth needs a secure
+  context, so a page served by the device over plain HTTP on the LAN cannot use it;
+  `localhost`, HTTPS or a public host of the static page can. Asked as question 8.
