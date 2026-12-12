@@ -20,7 +20,10 @@ two sessions (found by the phase 6c review, fixed in phase 7).
 - `linux_sockets.cpp` (`web_app_linux`): io_uring kernel sockets; no DHCP, no native stack.
 - `linux_tap.cpp` (`web_app_tap`): native stack, DHCP client and the app over a TAP device
   driven by io_uring.
-- `uefi.cpp` (`web_app_uefi`, `kvm-x86_64` preset): bootable image with virtio-net.
+- `uefi.cpp` (`web_app_uefi`, `kvm-x86_64` preset): bootable image with virtio-net. The
+  same source builds `web_app_uefi_e1000e` and `web_app_uefi_igb` (x86-64 only; with
+  `_test` twins) for QEMU's Intel 82574L and 82576 (decision 0060): the NIC is chosen at
+  compile time (`VTR_WEB_APP_NIC_E1000E`, `VTR_WEB_APP_NIC_IGB`), one driver per image.
 - `sim.cpp` (`m1_sim`, `m1_sim_week`): the simulated twin. The same app, native stack,
   DHCP client and mDNS responder on the virtio-net driver over the simulated device model
   (event indexes, checksum offload and segmentation offload negotiated; the stack gets
@@ -111,6 +114,9 @@ devices, firmware or KVM.
   For uefi it then takes the virtio link down and up through the QEMU monitor and requires
   the image to report both, confirm its lease (a second DHCPACK) and serve again. `Date` is
   checked: present and current on Linux, absent from the clockless image.
+  `--nic e1000e|igb` runs the image built for that NIC with QEMU's `-device e1000e` or
+  `-device igb` (`m1_uefi_e1000e`, `m1_uefi_igb` and their `_shipped` forms), link flap
+  included.
   `--idle` (`m1_uefi_idle`) boots the shipped image and makes no request: between its two
   30 s counter dumps the executor fires one timer (the dump's own). Nothing in the
   compositions polls: the address reaches the console and the mDNS responder from the DHCP
@@ -175,7 +181,9 @@ devices, firmware or KVM.
   for the record, not criteria.
 - `m1_footprint_linux`, `m1_footprint_tap`, `m1_footprint_uefi`: the cross-linkage gates
   (no native stack, driver, DHCP or platform code in the sockets build; no io_uring code in
-  the image; no streaming HTTP or date code in the image).
+  the image; no streaming HTTP or date code in the image). `m1_footprint_uefi_e1000e` and
+  `m1_footprint_uefi_igb`: each Intel image holds its own chip and neither the other nor
+  virtio-net; `m1_footprint_uefi` forbids the Intel driver.
 
 The simulated twin found two bugs the TAP and QEMU tests had not: a peer advertising a
 tiny MSS made the server send one byte per segment and hold connection slots for minutes
