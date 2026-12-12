@@ -685,6 +685,11 @@ changes or accepted architecture decisions at that baseline. The owner's next
 request authorizes their code implementation; current scope/evidence is in
 `research/projects/smartvektor/code-refactor.md` and the work item above.
 
+A dated 2026-12-12 addition against `2ecc433e` preserves the further Contour bass
+dynamics retrospective: DSP/control limitations, code organization, and the
+owner's clarification that the proposed early composition exercise is API review.
+These later recommendations are observations until separately taken up as work.
+
 ## Open questions
 
 Design topics to resolve incrementally; none blocks creation of this plan:
@@ -1032,3 +1037,8 @@ current research/design scope; they are not claimed complete by documentation.
   baselines. Code, config and software evidence are ready for listening trials;
   comparative preference, broader artifact sweeps and hardware character remain
   separate open work.
+- 2026-12-12: At the owner's request, appended the four further retrospective
+  exchanges to `smartvektor-patents-self-review.md`, with date and reviewed
+  revision `2ecc433e`. Preserved the original self-review and distinguished code
+  design/organization from development approach and pre-implementation API review.
+  Recording these recommendations does not implement or accept them as new work.
