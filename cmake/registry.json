@@ -21,12 +21,12 @@
     "driver": ["virtio", "bcm2835", "cadence", "nvme", "arm", "e1000", "dwc2"],
     "hosted": ["allocators-hosted", "random-linux", "simulation", "topology-linux", "uring"],
     "native": ["x86_64", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",
-               "mps2-an505", "riscv", "riscv32-virt"]
+               "mps2-an505", "riscv", "riscv32-virt", "rpi-3b", "rpi-zero-2w"]
   },
   "freestanding": {
     "x86_64": {"platform": "x86_64-uefi", "components": ["x86_64", "uefi", "x86_64-uefi"]},
     "aarch64": {"platform": "aarch64-uefi", "components": ["aarch64", "uefi", "aarch64-uefi"]},
-    "aarch64-kernel": {"platform": "aarch64-kernel", "components": ["aarch64", "aarch64-kernel"]},
+    "aarch64-kernel": {"platform": "aarch64-kernel", "components": ["aarch64", "aarch64-kernel", "rpi-3b", "rpi-zero-2w"]},
     "arm": {"platform": "mps2-an505", "components": ["cortex_m", "mps2-an505"]},
     "riscv32": {"platform": "riscv32-virt", "components": ["riscv", "riscv32-virt"]}
   },
