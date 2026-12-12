@@ -196,6 +196,12 @@ std::vector<std::byte> gem_tree(bool gem0_disabled, bool with_handle, std::uint3
       .prop_cells("clock-frequency", {100'000'000})
       .prop_cells("phandle", {1})
       .end();
+  t.begin("clock-ahb") // hclk, another rate: the pclk is taken by name
+      .prop_strings("compatible", "fixed-clock")
+      .prop_cells("#clock-cells", {0})
+      .prop_cells("clock-frequency", {250'000'000})
+      .prop_cells("phandle", {4})
+      .end();
   t.begin("ethernet@ff0b0000")
       .prop_strings("compatible", std::string_view("cdns,zynqmp-gem\0cdns,gem", 24))
       .prop_cells("reg", {0, 0xff0b0000, 0, 0x1000})
@@ -207,7 +213,7 @@ std::vector<std::byte> gem_tree(bool gem0_disabled, bool with_handle, std::uint3
       .prop_strings("compatible", std::string_view("cdns,zynqmp-gem\0cdns,gem", 24))
       .prop_cells("reg", {0, 0xff0e0000, 0, 0x1000})
       .prop_cells("interrupts", {0, 63, 4})
-      .prop_cells("clocks", {1, 1})
+      .prop_cells("clocks", {4, 1})
       .prop_strings("clock-names", std::string_view("hclk\0pclk", 9))
       .prop_strings("status", "okay");
   if (with_handle)

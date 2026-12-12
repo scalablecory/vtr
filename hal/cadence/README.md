@@ -153,7 +153,16 @@ buffer, unposted descriptors read (`cadence_gem_fuzz_replay`), transmit reclaime
 without its used bit, n frames in flight instead of n - 1, transmit errors not counted,
 misaligned buffers posted, priority queue 1 not parked, the MAC's high word not written,
 the hash filter left empty, 100 Mb/s not set, interrupts not counted, the transmitter
-stop timeout not counted, the copy path skipped, the ring not filled at init.
+stop timeout not counted, the copy path skipped, the ring not filled at init; after the
+review of 2026-12-12: the pre-fix `refill` (stop decided before posting; also by
+`cadence_gem_fuzz_replay`), no receive restart, BNA not cleared, a lost start not
+written again, a start written while busy, no ring reset after an error, a clear-on-write
+status not written back (in `acknowledge` and in `quiesce`), written back on a
+read-clear GEM, the MDC divider kept, a divider table row off, a pclk past the table
+accepted, either transmit interrupt not enabled, overruns or bus errors not counted, a
+spare posted without `clear()`, no MDIO wait after the frame. Equivalent: the transmit
+queue base not rewritten after an error (disabling transmit already returns the pointer
+to the base).
 
 ## Benchmarks
 `benchmarks/cadence_bench.cpp` (the baud search and a transmit over the model) and

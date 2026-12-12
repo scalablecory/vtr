@@ -304,38 +304,55 @@ groups, 1 performance finding, and 3 surviving mutations.
 4 plausible bugs, 5 hazards, 1 performance finding, 6 surviving mutations.
 
 - [ ] Fixes for the GEM/PHY review (each with a test that fails without it, killed with
-      `tools/mutate.py` unless said otherwise):
-  - [ ] P13BG-1 (blocker): the receive restart decided after posting, from
+      `tools/mutate.py` unless said otherwise; 30 mutations, 29 killed, 1 equivalent).
+      partial: P13BG-7 can only be verified on silicon (phase 15).
+  - [x] P13BG-1 (blocker): the receive restart decided after posting, from
         `RXSTATUS.BNA` (`cadence_gem_test` "a frame completed while refill posts does not
-        leave the receiver stopped", the review's repro on the fixture).
-  - [ ] P13BG-2: decision 0066 (still proposed), `kernel.cpp`, `zcu102.dts`,
+        leave the receiver stopped", the review's repro on the fixture). Killed: the
+        pre-fix `refill` (also by `cadence_gem_fuzz_replay`), no restart, BNA not cleared.
+        On QEMU: `kernel_gem_zcu102_qemu`, `m1_kernel_zcu102` pass.
+  - [x] P13BG-2: decision 0066 (still proposed), `kernel.cpp`, `zcu102.dts`,
         `board.cpp`, `qemu_run.py` and the READMEs say QEMU randomizes every rng-seed at
         reset; `qemu_run.seeded_dtb` removed (redundant); the placeholder stays for QEMU
-        to fill and for a board's bootloader.
-  - [ ] P13BG-3: `board::find_gem` (status, `phy-handle`, the `pclk` clock) used by
-        `kernel.cpp` and `gem_demo.cpp` (`aarch64_kernel_board_test`).
-  - [ ] P13BG-4: the transmit start written again when frames are queued and the
-        transmitter is idle (`cadence_gem_test`, the model's lost starts).
-  - [ ] P13BG-5: the transmit ring reset after a transmit error (`cadence_gem_test`,
-        the model's failing frame).
-  - [ ] P13BG-6: a clear-on-write interrupt status written back (design configuration
-        1 bit 23; `cadence_gem_test`).
+        to fill and for a board's bootloader. Evidence: `kernel_validate_zcu102_qemu`
+        prints `entropy: rng-seed, 32 bytes` with no harness rewrite (the placeholder
+        would be refused).
+  - [x] P13BG-3: `board::find_gem` (status, `phy-handle`, the `pclk` clock) used by
+        `kernel.cpp` and `gem_demo.cpp` (`aarch64_kernel_board_test`; killed: status
+        ignored, phy-handle ignored, the wrong clock taken). `validate.cpp` still scans
+        the port (it reports what is there).
+  - [x] P13BG-4: the transmit start written again when frames are queued and the
+        transmitter is idle (`cadence_gem_test`, the model's lost starts; killed: no
+        restart, a restart while go is set).
+  - [x] P13BG-5: the transmit ring reset after a transmit error (`cadence_gem_test`,
+        the model's failing frame; killed: no reset). The queue base rewrite survives
+        as equivalent: disabling transmit already returns the pointer to the base (QEMU,
+        UG1085, the model); it stays as a defence.
+  - [x] P13BG-6: a clear-on-write interrupt status written back (design configuration
+        1 bit 23; `cadence_gem_test`; killed: not written back in `acknowledge` or
+        `quiesce`, written back on a read-clear GEM).
   - [ ] P13BG-7: outer-shareable barriers (`dmb oshst`/`oshld`/`osh`) for the rings and
-        doorbells; reasoning in `gem.hpp` and the README. Not testable off silicon.
-  - [ ] P13BG-8: the MDC divider from the pclk (`gem_config::pclk_hz`,
-        `gem_mdc_divider`; `cadence_gem_test`).
-  - [ ] P13BG-9: transmit-complete and used-bit-read interrupts enabled
-        (`cadence_gem_test`).
-  - [ ] P13BG-10: the model's `on_map` hook runs the device inside the driver's work;
-        `cadence_gem_fuzz` writes frames back there and checks liveness after its
-        program (seed `seed-concurrent-refill`).
-  - [ ] P13BG-11: a seed of one byte repeated refused; the wipe tested
-        (`aarch64_kernel_board_test`).
-  - [ ] P13BG-12: the PHY poll backs off while MDIO fails (`phy::poll_backoff`, up to
-        64 s; `phy_test`); the costs in decision 0066.
-  - [ ] P13BG-13 to 18: tests for the surviving mutations (`phy_test`: c45 latched drop
+        doorbells; reasoning in `gem.hpp` and the README. partial: untestable off
+        silicon (TCG does not reorder); phase 15.
+  - [x] P13BG-8: the MDC divider from the pclk (`gem_config::pclk_hz`,
+        `gem_mdc_divider`; the zcu102 tree's GEMs get a 100 MHz pclk; `cadence_gem_test`;
+        killed: divider kept, a table row off, a pclk past the table accepted).
+  - [x] P13BG-9: transmit-complete and used-bit-read interrupts enabled
+        (`cadence_gem_test`; killed: either not enabled).
+  - [x] P13BG-10: the model's `on_map` hook runs the device inside the driver's work;
+        `cadence_gem_fuzz` writes frames back there, loses starts, fails frames and
+        checks liveness after its program (seeds `seed-concurrent-refill`,
+        `seed-tx-errors`; the pre-fix `refill` traps in the replay).
+  - [x] P13BG-11: a seed of one byte repeated refused; the wipe tested
+        (`aarch64_kernel_board_test`; killed: repeated byte taken, no wipe).
+  - [x] P13BG-12: the PHY poll backs off while MDIO fails (`phy::poll_backoff`, up to
+        64 s; `phy_test`; killed: no cap, no reset); the costs in decision 0066. The
+        composition's use in `kernel.cpp` is not exercised by a test (QEMU's MDIO does
+        not stick).
+  - [x] P13BG-13 to 18: tests for the surviving mutations (`phy_test`: c45 latched drop
         and return, power-down and isolate cleared, half-duplex pause; `cadence_gem_test`:
-        overrun and bus error counts, a lease with headroom, MDIO data after the frame).
+        overrun and bus error counts, a lease with headroom, MDIO data after the frame);
+        each of the review's six mutants now killed.
 
 ## Virtual machines (from the gap review; Claude, under the delegation, 2026-12-11)
 
