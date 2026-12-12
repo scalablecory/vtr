@@ -261,3 +261,6 @@ whether third-party co-processor firmware and test peers are acceptable for them
   atoms with a fast iterator and returns after one with a slow one, selected by
   `parse::stop_after_atom<It>` at compile time. My earlier text had one event per
   call as the only behaviour.
+- 2026-12-11: the owner on terms: "i'm using 'atom' to describe a token being
+  returned." Section L says so; section K's and early section L's other uses of the
+  word are to be read as "contiguous unit" and "lookahead".
