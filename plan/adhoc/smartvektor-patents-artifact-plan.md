@@ -6,8 +6,9 @@
 - Owning plan: [smartvektor-patents](smartvektor-patents.md)
 - Baseline: `0dd14e52`
 - Scope: the owner prioritizes artifact testing and revisiting behavior limits;
-  a release contract is not a priority. This records the proposed attack order,
-  not authorization to implement every candidate mechanism below.
+  a release contract is not a priority. Execution is authorized on 2026-12-12:
+  "okay, execute your plan now." Candidate mechanisms remain evidence-driven.
+  Current API/acceptance review: [artifact API](smartvektor-patents-artifact-api.md).
 
 ## 1. Establish a reusable, independently checked measurement harness
 

@@ -1158,3 +1158,9 @@ current research/design scope; they are not claimed complete by documentation.
   corrected current readiness wording: broad artifact/lifecycle validation is
   incomplete quality work alongside timing, not merely a release-policy issue.
   Limiter/lookahead remain candidate features whose necessity follows evidence.
+- 2026-12-12: Owner authorizes execution of the artifact/limitations plan. Start
+  with calibrated analyzer/exporter and a reproducible baseline; wrote the next
+  API/acceptance contract before runtime edits. Review tracking bypass, caller-backed
+  two-bank transitions and independent streaming metering, keeping additional
+  protection/lookahead/oversampling conditional on measured need. No timing-load
+  condition blocks sample-based artifact work.
