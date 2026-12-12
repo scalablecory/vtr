@@ -174,7 +174,6 @@ void expect_clean(const exfat::check_report& r) {
   CHECK_EQ(r.bad_hashes, 0u);
   CHECK_EQ(r.bad_chains, 0u);
   CHECK_EQ(r.cross_links, 0u);
-  CHECK_EQ(r.duplicates, 0u);
   CHECK_EQ(r.size_mismatches, 0u);
   CHECK_EQ(r.unallocated_in_use, 0u);
   CHECK_EQ(r.lost_clusters, 0u);
@@ -901,6 +900,20 @@ struct damaged {
     REQUIRE(f.mount({.read_only = true}));
     return f.check();
   }
+  // Repairs a copy, then checks it again from a new mount (what the repair made durable).
+  exfat::check_report repaired(exfat::repair_report* out = nullptr) {
+    disk copy(d.media);
+    {
+      fs f(copy);
+      REQUIRE(f.mount());
+      std::vector<std::uint64_t> bits(exfat::check_bitmap_words(f.v.geometry()));
+      REQUIRE(wait(copy.dev, exfat::repair(f.v, std::span(bits), out)));
+      REQUIRE(f.unmount());
+    }
+    fs f(copy);
+    REQUIRE(f.mount({.read_only = true}));
+    return f.check();
+  }
   std::size_t bitmap_byte(std::uint32_t c) const {
     return static_cast<std::size_t>(l.cluster_sector(2)) * 512 + (c - 2) / 8;
   }
@@ -922,20 +935,31 @@ struct damaged {
 };
 } // namespace
 
-TEST_CASE("exfat: the checker finds each kind of damage") {
+// Each kind of damage: what check() counts, and that repair() leaves a volume check() finds
+// clean (from a new mount: the repair is durable).
+TEST_CASE("exfat: the checker finds each kind of damage, and repair fixes it") {
   {
     damaged v;
     expect_clean(v.check());
+    exfat::repair_report fixed;
+    expect_clean(v.repaired(&fixed));
+    CHECK(!fixed.changed()); // nothing to do on a clean volume
   }
   { // a cluster the bitmap marks that nothing uses
     damaged v;
     v.set_bit(v.l.cluster_count, true);
     CHECK_EQ(v.check().lost_clusters, 1u);
+    exfat::repair_report fixed;
+    expect_clean(v.repaired(&fixed));
+    CHECK_EQ(fixed.clusters_freed, 1u);
   }
   { // a file's cluster the bitmap calls free
     damaged v;
     v.set_bit(v.contig.first_cluster + 1, false);
     CHECK_EQ(v.check().unallocated_in_use, 1u);
+    exfat::repair_report fixed;
+    expect_clean(v.repaired(&fixed));
+    CHECK_EQ(fixed.bits_set, 1u);
   }
   { // a set checksum that does not match
     damaged v;
@@ -943,12 +967,17 @@ TEST_CASE("exfat: the checker finds each kind of damage") {
     const auto r = v.check();
     CHECK_EQ(r.bad_sets, 1u);
     CHECK_EQ(r.lost_clusters, 3u); // its clusters are reached by nothing now
+    exfat::repair_report fixed;
+    expect_clean(v.repaired(&fixed));
+    CHECK_EQ(fixed.broken_removed, 1u);
+    CHECK_EQ(fixed.clusters_freed, 3u);
   }
   { // a name hash that does not match
     damaged v;
     v.d.media[entry_offset(v.contig, 1) + 4] ^= std::byte{1};
     v.reseal(v.contig);
     CHECK_EQ(v.check().bad_hashes, 1u);
+    expect_clean(v.repaired());
   }
   { // two files sharing clusters
     damaged v;
@@ -957,16 +986,19 @@ TEST_CASE("exfat: the checker finds each kind of damage") {
     v.reseal(v.chain);
     const auto r = v.check();
     CHECK(r.cross_links >= 1);
-    CHECK_EQ(r.duplicates, 0u);
+    expect_clean(v.repaired());
   }
-  { // two entries for one file (what a cut rename leaves)
+  { // P12S-3: two sets with the same first cluster, as a cut rename leaves them (one file,
+    // two names) or as two files sharing their clusters: the structures cannot tell them
+    // apart, and removing either frees what the other uses, so it is a cross-link.
     damaged v;
     store_le32(v.d.media.data() + entry_offset(v.chain, 1) + 20, v.contig.first_cluster);
     v.d.media[entry_offset(v.chain, 1) + 1] = std::byte{3};
     v.reseal(v.chain);
-    const auto r = v.check();
-    CHECK_EQ(r.duplicates, 1u);
-    CHECK_EQ(r.cross_links, 0u);
+    CHECK_EQ(v.check().cross_links, 1u);
+    exfat::repair_report fixed;
+    expect_clean(v.repaired(&fixed));
+    CHECK_EQ(fixed.sets_removed, 1u); // the second set goes; the first keeps the clusters
   }
   { // a chain longer than the data length
     damaged v;
@@ -974,25 +1006,78 @@ TEST_CASE("exfat: the checker finds each kind of damage") {
     store_le64(v.d.media.data() + entry_offset(v.chain, 1) + 8, v.cb + 1);
     v.reseal(v.chain);
     CHECK_EQ(v.check().size_mismatches, 1u);
+    exfat::repair_report fixed;
+    expect_clean(v.repaired(&fixed));
+    CHECK_EQ(fixed.chains_cut, 1u);
   }
   { // a chain that runs into a cluster out of range
     damaged v;
     const std::size_t fat = static_cast<std::size_t>(v.l.fat_offset) * 512;
     store_le32(v.d.media.data() + fat + 4 * std::size_t{v.chain.first_cluster}, 0xfffffff0u);
     CHECK_EQ(v.check().bad_chains, 1u);
+    exfat::repair_report fixed;
+    expect_clean(v.repaired(&fixed));
+    CHECK_EQ(fixed.sets_rewritten, 1u); // the length cut to the one cluster there is
   }
   { // a valid data length past the data length
     damaged v;
     store_le64(v.d.media.data() + entry_offset(v.contig, 1) + 8, 4 * v.cb);
     v.reseal(v.contig);
     CHECK_EQ(v.check().size_mismatches, 1u);
+    expect_clean(v.repaired());
   }
   { // a secondary entry outside any set
     damaged v;
     v.d.media[entry_offset(v.contig, 0)] = std::byte{0x05}; // the file entry deleted
     const auto r = v.check();
     CHECK(r.orphan_entries >= 2);
+    expect_clean(v.repaired());
   }
+}
+
+// P12S-20: a system cluster (here the root's) whose bitmap bit is clear would go to the
+// next allocation, and mkdir zeroes what it takes. The writable mount asks for repair.
+TEST_CASE("exfat: a system cluster the bitmap calls free needs repair before writes") {
+  damaged v;
+  v.set_bit(v.l.root_cluster, false);
+  disk d(v.d.media); // a fresh device: the edit is what it reads
+  {
+    fs f(d);
+    REQUIRE(f.mount());
+    CHECK(!f.v.was_dirty());
+    CHECK(f.v.needs_repair());
+    CHECK(f.mkdir("/new").error() == exfat::error::needs_repair);
+    std::vector<std::uint64_t> bits(exfat::check_bitmap_words(f.v.geometry()));
+    exfat::repair_report fixed;
+    REQUIRE(wait(d.dev, exfat::repair(f.v, std::span(bits), &fixed)));
+    CHECK_EQ(fixed.bits_set, 1u);
+    REQUIRE(f.mkdir("/new"));
+    REQUIRE(f.unmount());
+  }
+  fs f(d);
+  REQUIRE(f.mount());
+  CHECK(!f.v.needs_repair());
+  expect_clean(f.check());
+  CHECK(same(f.get("/contig"), pattern(1, 3 * v.cb)));
+}
+
+// P12S-22: an entry may claim a length up to 2^64 - 1; a read past 2^(32 + cluster shift)
+// used to wrap its cluster index to a low one and return the file's first bytes.
+TEST_CASE("exfat: a read past 2^32 clusters is corrupt, not a wrapped cluster") {
+  damaged v;
+  const std::uint64_t huge = std::uint64_t{1} << 42;
+  store_le64(v.d.media.data() + entry_offset(v.chain, 1) + 8, huge);
+  store_le64(v.d.media.data() + entry_offset(v.chain, 1) + 24, huge);
+  v.reseal(v.chain);
+  disk d(v.d.media);
+  fs f(d);
+  REQUIRE(f.mount({.read_only = true}));
+  auto h = f.open("/chain", {.write = false});
+  REQUIRE(h);
+  const std::uint64_t wrap = std::uint64_t{1} << (32 + v.l.cluster_shift);
+  CHECK_EQ(h->size, huge);
+  const auto r = f.read(*h, wrap, 10);
+  CHECK(!r && r.error() == exfat::error::corrupt);
 }
 
 TEST_CASE("exfat: reading a corrupt volume ends with corrupt, never a hang") {
@@ -1008,7 +1093,7 @@ TEST_CASE("exfat: reading a corrupt volume ends with corrupt, never a hang") {
   const auto got = f.get("/chain"); // reads three clusters along a two-cluster loop
   CHECK(got.has_value());           // bounded by the size: the loop is read, not followed forever
   const auto r = f.check();
-  CHECK(r.cross_links + r.duplicates >= 1);
+  CHECK(r.cross_links >= 1);
   // A contiguous file running off the end of the volume.
   store_le32(v.d.media.data() + entry_offset(v.contig, 1) + 20, v.l.cluster_count);
   v.reseal(v.contig);
@@ -1144,9 +1229,68 @@ std::vector<std::byte> crash_base(std::size_t blocks, exfat::format_options o) {
 
 const auto early_data = [] { return pattern(300, 2500); };
 
+const char* const long_name = "/work/New file with a long name.dat";
+const char* const moved_name = "/work/sub/moved.dat";
+
+// What a file the workload changes may hold after a cut and a repair: nothing (when the
+// workload creates, removes or renames it, or when a cut tore its entry set, which repair
+// removes), or a size of one of its versions, each byte from one of them or zero (beyond
+// the valid data length of a set whose stream entry was written before the data).
+struct versions {
+  std::string path;
+  std::vector<std::vector<std::byte>> v;
+};
+std::vector<versions> workload_files(std::uint32_t cb) {
+  std::vector<versions> out;
+  out.push_back({"/work/early.txt", {{}, early_data()}});
+  out.push_back({long_name, {{}, pattern(301, 2 * cb + 5)}});
+  out.push_back({moved_name, {pattern(301, 2 * cb + 5)}});
+  auto grown = pattern(203, 100);
+  const auto more = pattern(302, 3 * cb);
+  auto grown2 = grown;
+  grown2.insert(grown2.end(), more.begin(), more.end());
+  auto grown3 = grown2;
+  const auto more2 = pattern(304, cb);
+  grown3.insert(grown3.end(), more2.begin(), more2.end());
+  out.push_back({"/work/grow.txt", {grown, grown2, grown3}});
+  for (int i = 0; i < 12; ++i)
+    out.push_back({"/work/sub/entry number " + std::to_string(i), {{}, pattern(310 + i, 40)}});
+  const auto big = pattern(201, 6 * cb);
+  out.push_back({"/work/big.bin", {big, {big.begin(), big.begin() + cb + 1}}});
+  out.push_back({"/work/old.txt", {pattern(200, 3 * cb)}});
+  auto mid = pattern(202, 4 * cb);
+  auto mid2 = mid;
+  const auto patch = pattern(303, 2 * cb);
+  std::copy(patch.begin(), patch.end(), mid2.begin() + cb / 2);
+  out.push_back({"/work/mid.bin", {mid, mid2}});
+  return out;
+}
+
+// Whether `f` holds what `w` allows (see versions).
+template <class F>
+bool fits(F& f, const versions& w) {
+  auto got = f.get(w.path);
+  if (!got)
+    return got.error() == exfat::error::not_found;
+  bool sized = false;
+  for (const auto& v : w.v)
+    sized |= v.size() == got->size();
+  if (!sized)
+    return false;
+  for (std::size_t i = 0; i < got->size(); ++i) {
+    bool ok = (*got)[i] == std::byte{0};
+    for (const auto& v : w.v)
+      ok |= i < v.size() && v[i] == (*got)[i];
+    if (!ok)
+      return false;
+  }
+  return true;
+}
+
 // The workload. Returns the device's write count when the mid-way sync returned (0 if it
 // failed).
-std::uint64_t workload(fs<>& f, std::uint32_t cb) {
+template <class F>
+std::uint64_t workload(F& f, std::uint32_t cb) {
   std::uint64_t synced_at = 0;
   (void)f.put("/work/early.txt", early_data());
   if (f.sync())
@@ -1164,27 +1308,47 @@ std::uint64_t workload(fs<>& f, std::uint32_t cb) {
   (void)f.remove("/work/old.txt");
   if (auto m = f.open("/work/mid.bin"))
     (void)f.write(*m, cb / 2, pattern(303, 2 * cb));
+  (void)f.rename(long_name, moved_name); // a cut here may leave both names (P12S-2)
   (void)f.sync();
   return synced_at;
 }
 
 struct crash_tally {
-  int cuts = 0, runs = 0, lost = 0, size = 0, sets = 0, orphans = 0, dups = 0, dirty = 0, clean = 0;
+  int cuts = 0, runs = 0, lost = 0, size = 0, sets = 0, orphans = 0, twins = 0, dup_sets = 0,
+      dirty = 0, clean = 0, repaired = 0, metadata_syncs = 0;
   std::uint64_t writes_lost = 0, writes_torn = 0, writes_kept = 0;
   void print(const char* what) const {
     std::fprintf(stderr,
                  "  exfat crash sweep (%s): %d cuts, %d mounted; unflushed writes kept %llu, "
-                 "lost %llu, torn %llu; volumes clean %d, with lost clusters %d, size "
-                 "mismatches %d, bad entry sets %d, orphan entries %d, duplicate sets %d, "
-                 "dirty %d\n",
+                 "lost %llu, torn %llu; workloads that synced on a metadata eviction %d; "
+                 "volumes clean %d, with lost clusters %d, size mismatches %d, bad entry sets "
+                 "%d, orphan entries %d, two sets naming one chain %d (of them a renamed "
+                 "file under both names %d), dirty %d; changed by repair %d\n",
                  what, cuts, runs, static_cast<unsigned long long>(writes_kept),
                  static_cast<unsigned long long>(writes_lost),
-                 static_cast<unsigned long long>(writes_torn), clean, lost, size, sets, orphans,
-                 dups, dirty);
+                 static_cast<unsigned long long>(writes_torn), metadata_syncs, clean, lost, size,
+                 sets, orphans, dup_sets, twins, dirty, repaired);
   }
 };
 
-// A power cut at every `stride`-th write of the workload, `seeds` fault seeds each.
+// Seeded draws a cut: the default, times VTR_CRASH_DRAWS when set (a soak: e.g. 16).
+int draws(int seeds) {
+  const char* e = std::getenv("VTR_CRASH_DRAWS");
+  const int k = e != nullptr ? std::atoi(e) : 1;
+  return seeds * (k > 0 ? k : 1);
+}
+
+// A power cut at every `stride`-th write of the workload, `seeds` fault draws each (the
+// outcome of every unflushed write), through a volume with a cache of V's size. After
+// each cut the volume must mount, and:
+//   - before repair: the checker finds only what README "Crash consistency" allows (a
+//     cross-link only as the two names of the renamed file); the untouched files and what
+//     a completed sync wrote read back exactly; writes are refused (needs_repair);
+//   - repair() leaves a volume the checker finds clean, every file the workload touched
+//     holds bytes of one of its versions, and the untouched ones are exact;
+//   - writes after the repair (the renamed file's other name and two files removed, a new
+//     file that reuses what they freed) keep it so: what P12S-2 broke.
+template <class V>
 void crash_sweep(std::size_t blocks, exfat::format_options o, int stride, int seeds,
                  crash_tally& t) {
   const auto base = crash_base(blocks, o);
@@ -1192,23 +1356,30 @@ void crash_sweep(std::size_t blocks, exfat::format_options o, int stride, int se
   std::uint32_t cb = 0;
   {
     disk d(base);
-    fs f(d);
+    fs<V> f(d);
     REQUIRE(f.mount());
     cb = f.v.geometry().cluster_bytes;
     const std::uint64_t before = d.dev.stats().writes;
     synced_at = workload(f, cb) - before;
     total = d.dev.stats().writes - before;
+    t.metadata_syncs += f.v.stats().metadata_evictions != 0;
     REQUIRE(synced_at > 0);
     expect_clean(f.check());
     CHECK(f.v.stats().conversions > 0); // the workload reaches a chain
   }
   REQUIRE(total > 20);
+  const auto files = workload_files(cb);
+  const auto keep_intact = [cb](fs<V>& f) {
+    for (std::uint32_t i = 0; i < 3; ++i)
+      CHECK(same(f.get(keep_paths[i]), pattern(100 + i, (i + 1) * cb + 17)));
+  };
+  const int k = draws(seeds);
   for (std::uint64_t n = 1; n <= total; n += static_cast<std::uint64_t>(stride))
-    for (int seed = 0; seed < seeds; ++seed) {
+    for (int seed = 0; seed < k; ++seed) {
       ++t.cuts;
       disk d(base);
       {
-        fs f(d);
+        fs<V> f(d);
         REQUIRE(f.mount());
         d.dev.cut_power_after_writes(
             n, {.seed = n * 7919 + blocks * 31 + static_cast<std::uint64_t>(seed)});
@@ -1219,23 +1390,31 @@ void crash_sweep(std::size_t blocks, exfat::format_options o, int stride, int se
       t.writes_torn += d.dev.stats().writes_torn;
       t.writes_kept += d.dev.stats().writes_kept;
       d.dev.power_on();
-      fs f(d);
+      fs<V> f(d);
       const auto m = f.mount();
       CHECK(m.has_value()); // the volume always mounts
       if (!m)
         continue;
-      const auto r = f.check();
       ++t.runs;
-      // Never: a cross-link, a cluster in use the bitmap calls free, a broken chain, a bad
-      // boot region, damage to a file not touched.
-      CHECK_EQ(r.cross_links, 0u);
+      CHECK(f.v.needs_repair());
+      const auto refused = f.remove("/work/old.txt");
+      CHECK(!refused && refused.error() == exfat::error::needs_repair);
+      const auto r = f.check();
+      // Never: a cluster in use the bitmap calls free, a broken chain, a bad boot region,
+      // damage to a file not touched; a cross-link only as two sets naming one chain (the
+      // renamed file's two names, or a growing directory's two sets: point 3), one at most.
+      const bool twins = f.stat(long_name) && f.stat(moved_name);
+      t.twins += twins;
+      t.dup_sets += r.cross_links != 0;
+      CHECK(r.cross_links <= 1u);
+      if (twins)
+        CHECK_EQ(r.cross_links, 1u);
       CHECK_EQ(r.unallocated_in_use, 0u);
       CHECK_EQ(r.bad_chains, 0u);
       CHECK_EQ(r.bad_boot_regions, 0u);
       CHECK_EQ(r.bad_hashes, 0u);
       CHECK_EQ(r.too_deep, 0u);
-      for (std::uint32_t i = 0; i < 3; ++i)
-        CHECK(same(f.get(keep_paths[i]), pattern(100 + i, (i + 1) * cb + 17)));
+      keep_intact(f);
       // What a sync that returned made durable stays.
       if (n > synced_at)
         CHECK(same(f.get("/work/early.txt"), early_data()));
@@ -1243,36 +1422,70 @@ void crash_sweep(std::size_t blocks, exfat::format_options o, int stride, int se
       t.size += r.size_mismatches != 0;
       t.sets += r.bad_sets != 0;
       t.orphans += r.orphan_entries != 0;
-      t.dups += r.duplicates != 0;
       t.dirty += r.dirty;
       t.clean += r.clean();
+      // Repaired: clean, every file the workload touched holds one of its versions.
+      std::vector<std::uint64_t> bits(exfat::check_bitmap_words(f.v.geometry()));
+      exfat::repair_report fixed;
+      REQUIRE(wait(d.dev, exfat::repair(f.v, std::span(bits), &fixed)));
+      t.repaired += fixed.changed();
+      CHECK(!f.v.needs_repair());
+      expect_clean(f.check());
+      CHECK(!(f.stat(long_name) && f.stat(moved_name)));
+      keep_intact(f);
+      for (const auto& w : files)
+        CHECK(fits(f, w));
+      // Writes after the cut: the renamed file's first name goes (as an application
+      // finishing the rename would), what is freed is reused, and nothing else changes.
+      if (f.stat(moved_name))
+        (void)f.remove(long_name);
+      (void)f.remove("/work/old.txt");
+      (void)f.remove("/work/big.bin");
+      CHECK(f.put("/work/after.bin", std::vector<std::byte>(9 * cb, std::byte{0xee})));
+      CHECK(f.sync());
+      expect_clean(f.check());
+      keep_intact(f);
+      CHECK(same(f.get("/work/after.bin"), std::vector<std::byte>(9 * cb, std::byte{0xee})));
+      for (const auto& w : files)
+        if (w.path != "/work/old.txt" && w.path != "/work/big.bin")
+          CHECK(fits(f, w));
+      CHECK(f.unmount());
     }
 }
 
 } // namespace
 
+// P12S-30: several draws a cut, both cache sizes (the four-sector one syncs in the middle
+// of operations), writes after the cut, every file checked.
 TEST_CASE("exfat: crash consistency: a power cut at every write of a workload") {
   crash_tally t;
-  crash_sweep(small_blocks, tiny_clusters(), 1, 4, t);
-  t.print("512-byte clusters, four seeds a cut");
+  crash_sweep<small_vol>(small_blocks, tiny_clusters(), 1, 3, t);
+  crash_sweep<vol_t>(small_blocks, tiny_clusters(), 1, 2, t);
+  t.print("512-byte clusters, four- and sixteen-sector caches, 3 and 2 draws a cut");
   CHECK_EQ(t.runs, t.cuts); // every volume mounted
   CHECK(t.cuts > 100);
   CHECK(t.writes_lost > 0);
   CHECK(t.writes_torn > 0);
   CHECK(t.clean > 0);
+  CHECK(t.metadata_syncs > 0);
   CHECK(t.lost > 0); // the injector reached the states the README names
+  CHECK(t.twins > 0);
+  CHECK(t.repaired > 0);
 }
 
 TEST_CASE("exfat: crash consistency with 4 KiB clusters (every second write)") {
   crash_tally t;
-  crash_sweep(mid_blocks, {}, 2, 1, t);
-  t.print("4 KiB clusters");
+  crash_sweep<small_vol>(mid_blocks, {}, 2, 1, t);
+  t.print("4 KiB clusters, a four-sector cache");
   CHECK_EQ(t.runs, t.cuts);
   CHECK(t.cuts > 10);
   CHECK(t.writes_lost > 0);
 }
 
 // A rename cut at every write: the file keeps at least one of its names, with its bytes.
+// With both, the volume refuses writes until repair() has removed one; then the review's
+// P12S-2 sequence (remove the other name, write a new file into what that freed) leaves
+// the file intact: before, removing one name freed clusters the other still used.
 TEST_CASE("exfat: a rename cut by power loss leaves one name or both, never neither") {
   disk d0(small_blocks, false);
   REQUIRE(format(d0, tiny_clusters()));
@@ -1321,10 +1534,25 @@ TEST_CASE("exfat: a rename cut by power loss leaves one name or both, never neit
       const auto r = f.check();
       both += old_name && new_name;
       // Two names for one file is the duplicate a rename may leave, and only then.
-      if (!(old_name && new_name))
-        CHECK_EQ(r.duplicates, 0u);
-      CHECK_EQ(r.cross_links, 0u);
+      CHECK_EQ(r.cross_links, old_name && new_name ? 1u : 0u);
       CHECK_EQ(r.unallocated_in_use, 0u);
+      CHECK(f.v.needs_repair());
+      const auto refused = f.remove("/from name.bin");
+      CHECK(!refused && refused.error() == exfat::error::needs_repair);
+      std::vector<std::uint64_t> bits(exfat::check_bitmap_words(f.v.geometry()));
+      exfat::repair_report fixed;
+      REQUIRE(wait(d.dev, exfat::repair(f.v, std::span(bits), &fixed)));
+      CHECK_EQ(fixed.sets_removed, old_name && new_name ? 1u : 0u);
+      expect_clean(f.check());
+      // The application finishes its rename: whichever name is left is the file.
+      const bool to = f.stat("/to/to name.bin").has_value();
+      if (to)
+        (void)f.remove("/from name.bin");
+      const char* const kept = to ? "/to/to name.bin" : "/from name.bin";
+      CHECK(f.put("/new.bin", std::vector<std::byte>(3 * cb, std::byte{0xee})));
+      CHECK(f.sync());
+      CHECK(same(f.get(kept), pattern(5, 3 * cb)));
+      expect_clean(f.check());
     }
   std::fprintf(stderr, "  exfat rename sweep: %llu writes, %d cuts left both names\n",
                static_cast<unsigned long long>(total), both);
@@ -1401,7 +1629,7 @@ TEST_CASE("exfat: a directory grown into a reused cluster never shows its old by
     const auto r = f.check();
     CHECK_EQ(r.bad_sets, 0u);
     CHECK_EQ(r.orphan_entries, 0u);
-    CHECK_EQ(r.cross_links, 0u);
+    CHECK(r.cross_links <= 1u); // at most the directory's two sets (README point 3)
     CHECK_EQ(r.bad_chains, 0u);         // the FAT went out before the set naming it
     CHECK_EQ(r.unallocated_in_use, 0u); // and the bitmap
   }

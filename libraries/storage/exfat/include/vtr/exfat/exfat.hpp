@@ -74,6 +74,7 @@ enum class error : std::uint8_t {
   too_large, // an offset past 2^63
   read_only,
   invalid_argument, // a bad path or offset, a lease with no room, moving a directory into itself
+  needs_repair,     // found dirty at mount: writes wait for repair() (check.hpp)
 };
 template <class T>
 using result = std::expected<T, error>;
@@ -278,7 +279,7 @@ class volume {
     bool valid = false, dirty = false, fresh = false;
   };
   // What a step over cached sectors ended with.
-  enum class step : std::uint8_t { ok, end, miss, eoc, corrupt, no_space, taken };
+  enum class step : std::uint8_t { ok, end, miss, eoc, corrupt, no_space, taken, broken };
   using set_bytes = std::array<std::byte, max_set_entries * 32>;
 
 public:
@@ -291,6 +292,11 @@ public:
   [[nodiscard]] bool read_only() const noexcept { return ro_; }
   // VolumeDirty was set when mounted: the volume was not unmounted cleanly.
   [[nodiscard]] bool was_dirty() const noexcept { return was_dirty_; }
+  // Mounted for writing but found dirty: what a power cut may have left (two entry sets
+  // naming one file, from a rename or a directory's growth) turns into a cluster freed
+  // while in use at the next remove, so every write fails with needs_repair until
+  // repair() (check.hpp) has run.
+  [[nodiscard]] bool needs_repair() const noexcept { return needs_repair_; }
   [[nodiscard]] const volume_stats& stats() const noexcept { return stats_; }
   [[nodiscard]] const upcase_map& upcase() const noexcept { return up_; }
   // The volume label (UTF-8), empty if none.
@@ -356,6 +362,15 @@ public:
         co_return fail_mount(r.error());
       set_dirty_flag_ = true;
     }
+    needs_repair_ = !ro_ && was_dirty_;
+    // The clusters of the bitmap, the up-case table and the root are allocated: one the
+    // bitmap calls free would go to the next file, and mkdir zeroes what it takes (P12S-20).
+    if (!ro_ && !needs_repair_) {
+      auto ok = co_await system_clusters_allocated();
+      if (!ok)
+        co_return fail_mount(ok.error());
+      needs_repair_ = !*ok;
+    }
     co_return result<void>{};
   }
 
@@ -375,7 +390,7 @@ public:
           co_return r;
     }
     dev_ = nullptr;
-    set_dirty_flag_ = false;
+    set_dirty_flag_ = needs_repair_ = false;
     co_return result<void>{};
   }
 
@@ -420,8 +435,9 @@ public:
   }
 
   task<result<file>> open(std::string_view path, open_mode m = {}) {
-    if ((m.create || m.truncate) && ro_)
-      co_return std::unexpected(error::read_only);
+    if (m.create || m.truncate)
+      if (auto w = may_write(); !w)
+        co_return std::unexpected(w.error());
     file dir, up;
     std::string_view leaf;
     if (auto r = co_await walk_to_parent(path, dir, leaf, 0, &up); !r)
@@ -449,8 +465,8 @@ public:
   }
 
   task<result<file>> mkdir(std::string_view path) {
-    if (ro_)
-      co_return std::unexpected(error::read_only);
+    if (auto w = may_write(); !w)
+      co_return std::unexpected(w.error());
     file dir, up;
     std::string_view leaf;
     if (auto r = co_await walk_to_parent(path, dir, leaf, 0, &up); !r)
@@ -483,8 +499,8 @@ public:
   // Removes a file or an empty directory. The entry set's removal is made durable (a sync)
   // before its clusters are freed.
   task<result<void>> remove(std::string_view path) {
-    if (ro_)
-      co_return std::unexpected(error::read_only);
+    if (auto w = may_write(); !w)
+      co_return w;
     file dir;
     std::string_view leaf;
     if (auto r = co_await walk_to_parent(path, dir, leaf, 0); !r)
@@ -515,8 +531,8 @@ public:
   // during the call leaves one name or both, never neither; a rename that returned is
   // durable.
   task<result<void>> rename(std::string_view from, std::string_view to) {
-    if (ro_)
-      co_return std::unexpected(error::read_only);
+    if (auto w = may_write(); !w)
+      co_return w;
     file fdir;
     std::string_view fleaf;
     if (auto r = co_await walk_to_parent(from, fdir, fleaf, 0); !r)
@@ -663,8 +679,10 @@ public:
   // it are freed; growing allocates clusters and moves the data length only (the new
   // bytes, past the valid data length, read as zeros).
   task<result<void>> truncate(file& f, std::uint64_t size) {
-    if (ro_ || !f.writable)
+    if (!f.writable)
       co_return std::unexpected(error::read_only);
+    if (auto w = may_write(); !w)
+      co_return w;
     if (f.is_dir())
       co_return std::unexpected(error::is_dir);
     if (size >= f.size) {
@@ -706,8 +724,11 @@ private:
   std::uint64_t clusters_for(std::uint64_t bytes) const noexcept {
     return (bytes + l_.cluster_bytes - 1) >> l_.cluster_shift;
   }
+  // Saturated: an index past 2^32 - 1 (a hostile length, P12S-22) stays past every chain,
+  // so cluster_step refuses it rather than wrapping to a low cluster.
   std::uint32_t cluster_index(std::uint64_t pos) const noexcept {
-    return static_cast<std::uint32_t>(pos >> l_.cluster_shift);
+    const std::uint64_t i = pos >> l_.cluster_shift;
+    return i > 0xffffffffu ? 0xffffffffu : static_cast<std::uint32_t>(i);
   }
 
   // --- the sector cache
@@ -840,6 +861,19 @@ private:
   result<void> fail_mount(error e) noexcept {
     dev_ = nullptr;
     return std::unexpected(e);
+  }
+  // Whether a write may change the volume now.
+  [[nodiscard]] result<void> may_write() const noexcept {
+    if (ro_)
+      return std::unexpected(error::read_only);
+    if (needs_repair_)
+      return std::unexpected(error::needs_repair);
+    return {};
+  }
+  // repair() finished: writes are safe, and unmount() may call the volume clean.
+  void repaired() noexcept {
+    needs_repair_ = false;
+    set_dirty_flag_ = true;
   }
 
   // --- the boot region ---------------------------------------------------------------------
@@ -1088,6 +1122,31 @@ private:
       if (auto r = co_await load(m, kind::alloc); !r)
         co_return r;
     }
+  }
+
+  // Whether every cluster of the bitmap, the up-case table and the root directory has its
+  // bit set.
+  task<result<bool>> system_clusters_allocated() {
+    for (file f : {bm_, upf_, root_}) {
+      for (std::uint32_t i = 0; i < f.clusters; ++i) {
+        std::uint32_t c = 0;
+        bool used = false;
+        for (step st = step::miss; st != step::ok;) {
+          std::uint64_t m = 0;
+          st = cluster_step(f, i, c, m);
+          if (st == step::ok)
+            st = bit_peek(c, used, m);
+          if (st == step::corrupt)
+            co_return std::unexpected(error::corrupt);
+          if (st == step::miss)
+            if (auto r = co_await load(m, kind::alloc); !r)
+              co_return std::unexpected(r.error());
+        }
+        if (!used)
+          co_return false;
+      }
+    }
+    co_return true;
   }
 
   // Takes cluster `c` if it is free: ok, taken (in use), miss, corrupt.
@@ -1345,8 +1404,10 @@ private:
 
   task<result<std::size_t>> write_bytes(file& f, std::uint64_t offset,
                                         std::span<const std::byte> data) {
-    if (ro_ || !f.writable)
+    if (!f.writable)
       co_return std::unexpected(error::read_only);
+    if (auto w = may_write(); !w)
+      co_return std::unexpected(w.error());
     if (f.is_dir())
       co_return std::unexpected(error::is_dir);
     if (offset > max_offset)
@@ -1547,6 +1608,11 @@ private:
     name16 units;
     std::uint8_t count = 0, total = 0;
     std::uint32_t bad_sets = 0, orphans = 0; // for the checker
+    // For repair: scan_step stops at each broken set or orphan secondary entry outside
+    // another primary's set (step::broken, its entries in e.slots[0, broken_n)).
+    bool stop_on_broken = false;
+    bool foreign = false; // since the last primary that was not a file entry
+    std::uint8_t broken_n = 0;
   };
 
   // The set in s.buf (s.total entries): checked, decoded into s.e and s.units.
@@ -1596,6 +1662,13 @@ private:
   // is needed; the cursor stays at the entry that needs it), corrupt. Broken sets and
   // secondary entries outside a set are skipped (counted in s).
   step scan_step(dir_cursor& c, scan_state& s, std::uint64_t& miss, kind& mk) noexcept {
+    // A set that cannot be completed: counted, and for repair reported with its entries.
+    const auto drop = [&s]() noexcept {
+      ++s.bad_sets;
+      s.broken_n = s.count;
+      s.count = 0;
+      return s.stop_on_broken;
+    };
     for (;;) {
       const std::uint64_t at = c.index;
       slot_pos p;
@@ -1606,10 +1679,8 @@ private:
       }
       if (st == step::eoc) {
         c.done = true;
-        if (s.count != 0) {
-          ++s.bad_sets;
-          s.count = 0;
-        }
+        if (s.count != 0 && drop())
+          return step::broken; // the next call ends: the cursor is done
         return step::end;
       }
       if (st != step::ok)
@@ -1625,29 +1696,31 @@ private:
       const auto type = std::to_integer<std::uint8_t>(d[0]);
       if (type == entry_type::end) {
         c.done = true;
-        if (s.count != 0) {
-          ++s.bad_sets;
-          s.count = 0;
-        }
+        if (s.count != 0 && drop())
+          return step::broken;
         return step::end;
       }
       if (!(type & entry_type::in_use)) {
-        if (s.count != 0) {
-          ++s.bad_sets;
-          s.count = 0;
-        }
+        s.foreign = false;
+        if (s.count != 0 && drop())
+          return step::broken;
         continue;
       }
       if (!(type & entry_type::secondary)) { // a primary entry
-        if (s.count != 0) {
-          ++s.bad_sets;
-          s.count = 0;
+        if (s.count != 0 && drop()) {
+          c.index = at; // read this primary again on the next call
+          return step::broken;
         }
-        if (type != entry_type::file)
+        s.count = 0;
+        s.foreign = type != entry_type::file;
+        if (s.foreign)
           continue; // bitmap, up-case, label, GUID and others: not files
         const std::uint8_t sc = std::to_integer<std::uint8_t>(d[1]);
         if (sc < 2 || sc + 1 > static_cast<int>(max_set_entries)) {
-          ++s.bad_sets;
+          s.e.slots[0] = p;
+          s.count = 1;
+          if (drop())
+            return step::broken;
           continue;
         }
         s.total = static_cast<std::uint8_t>(sc + 1);
@@ -1658,16 +1731,24 @@ private:
       }
       if (s.count == 0) {
         ++s.orphans;
+        if (s.stop_on_broken && !s.foreign) { // a secondary of no set (another primary's kept)
+          s.e.slots[0] = p;
+          s.broken_n = 1;
+          return step::broken;
+        }
         continue;
       }
       std::memcpy(s.buf.data() + 32 * s.count, d, 32);
       s.e.slots[s.count++] = p;
       if (s.count < s.total)
         continue;
+      const std::uint8_t n = s.count;
       s.count = 0;
       if (finish_set(s))
         return step::ok;
-      ++s.bad_sets;
+      s.count = n;
+      if (drop())
+        return step::broken;
     }
   }
 
@@ -1948,7 +2029,8 @@ private:
   std::size_t label_size_ = 0;
   std::array<cache_entry, CacheSectors> cache_{};
   std::uint64_t clock_ = 0;
-  bool ro_ = false, was_dirty_ = false, set_dirty_flag_ = false, need_flush_ = false;
+  bool ro_ = false, was_dirty_ = false, set_dirty_flag_ = false, need_flush_ = false,
+       needs_repair_ = false;
   std::uint32_t next_free_ = 2, alloc_tried_ = 0;
   std::uint32_t time_ = timestamp(1980, 1, 1);
   volume_stats stats_{};

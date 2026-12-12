@@ -1,7 +1,8 @@
 // Untrusted volumes: the input is a disk-size choice (its first byte) and the start of a
 // disk image (512-byte blocks; the rest of the disk zero). It is mounted read-write over
 // the simulated device (boot region, checksums, the root's bitmap and up-case entries, the
-// up-case table), checked, its root and first-level directories listed, every file found
+// up-case table), checked, repaired (after which a second check must find none of what
+// repair() fixes), its root and first-level directories listed, every file found
 // read, and then a file created, written, read back, truncated, renamed and removed and a
 // directory made. Whatever the image holds, every call must end (no hang: each request
 // completes) and keep the volume's own invariants: what read returns is at most what was
@@ -60,6 +61,14 @@ task<void> run(device& d, volume& v, bool& done) {
     if (auto r = co_await exfat::check(v, bitmap);
         !r && r.error() == exfat::error::invalid_argument)
       __builtin_trap(); // the bitmap is large enough for any volume of these sizes
+    // Repaired, whatever it held, the volume checks clean of everything repair() fixes.
+    if (auto r = co_await exfat::repair(v, bitmap); r) {
+      auto again = co_await exfat::check(v, bitmap);
+      if (again && (again->cross_links || again->unallocated_in_use || again->bad_chains ||
+                    again->size_mismatches || again->lost_clusters || again->bad_sets ||
+                    again->orphan_entries || v.needs_repair()))
+        __builtin_trap();
+    }
     co_await walk(v, v.root(), 0);
     if (auto f = co_await v.open("/Fuzzed file name.txt", {.create = true, .truncate = true})) {
       lease w = lease::borrow(data_mem);
