@@ -1,0 +1,220 @@
+diff --git a/hal/dwc2/tests/dwc2_test.cpp b/hal/dwc2/tests/dwc2_test.cpp
+index dc56ff10..991f626f 100644
+--- a/hal/dwc2/tests/dwc2_test.cpp
++++ b/hal/dwc2/tests/dwc2_test.cpp
+@@ -558,4 +558,75 @@ TEST_CASE("dwc2: a halt on an idle channel is counted and ignored") {
+   CHECK(!f.dev.irq());
+ }
+ 
++// Review P13BU-3: rpi.cpp's sequence (init, then reset_root_port at once). A device that
++// connects 100 ms after the port is powered (USB 2.0 7.1.7.3: the host waits for the
++// connect and a 100 ms debounce) is never enumerated: the root port reset finds no device
++// and the composition gives up.
++task<void> attach_later(fixture& f, time::duration after) {
++  co_await f.ex.sleep_for(after);
++  f.dev.attach(&f.fn);
++}
++task<void> rpi_bring_up(fixture& f, usb::device& d, io::result<void>& out) {
++  auto s = co_await usb::reset_root_port(f.drv, f.ex, {});
++  if (!s) {
++    out = std::unexpected(s.error());
++    co_return;
++  }
++  lease scratch = f.pool.try_acquire();
++  out = co_await usb::enumerate(f.drv, f.ex, *s, 1, scratch, d, {});
++}
++task<void> late_device(fixture& f, usb::device& d, io::result<void>& out) {
++  co_await when_all(attach_later(f, time::milliseconds(100)), rpi_bring_up(f, d, out));
++}
++
++TEST_CASE("dwc2: review P13BU-3 a device that connects after power-on is enumerated") {
++  fixture f({}, {}, false);
++  f.dev.detach(); // not yet connected when the port is powered
++  REQUIRE(f.drv.init(f.dev.bus(), f.dma).has_value());
++  usb::device d;
++  io::result<void> r = std::unexpected(io::error::closed);
++  REQUIRE(f.run(late_device(f, d, r)));
++  if (!r)
++    std::fprintf(stderr, "  bring-up failed: %d\n", static_cast<int>(r.error()));
++  CHECK(r.has_value());
++}
++
++// Review P13BU-6: a control IN data stage is programmed as whole packets; a device that
++// answers past wLength (inside that last packet) is reported as success with more bytes
++// than were asked for, not as babble (host.hpp: the data stage is setup.length bytes).
++TEST_CASE("dwc2: review P13BU-6 a control IN reports at most wLength bytes") {
++  fixture f;
++  REQUIRE(f.ok);
++  usb::device d;
++  io::result<void> up = std::unexpected(io::error::closed);
++  REQUIRE(f.run(bring_up(f, d, up)));
++  REQUIRE(up.has_value());
++  f.dev.ignore_wlength = true;
++  usb::pipe& ep0 = d.ep0;
++  io::completion<std::size_t> c{};
++  auto ctl = [](driver& h, usb::pipe& p, lease l, io::completion<std::size_t>& o) -> task<void> {
++    o = co_await usb::submit(h, p, usb::get_descriptor(usb::descriptor::configuration, 1, 9),
++                             std::move(l));
++  };
++  REQUIRE(f.run(ctl(f.drv, ep0, f.pool.try_acquire(), c)));
++  REQUIRE(c.status.has_value());
++  CHECK_EQ(*c.status, 9u);
++  CHECK_EQ(c.buffer.size(), 9u);
++}
++
++// Review P13BU-7: host.hpp says an IN reads up to the lease's spare room in whole packets;
++// a lease past 1023 packets is refused with invalid_argument instead of being capped.
++TEST_CASE("dwc2: review P13BU-7 a bulk IN into a large lease is capped, not refused") {
++  ecm_fixture f;
++  REQUIRE(f.up);
++  static fixed_buffer_pool<70000, 1> big;
++  f.fn.to_host.push_back(f.frame(100, 5));
++  usb::pipe in{1, 2, usb::direction::in, usb::transfer_type::bulk, 64, 0, usb::speed::full};
++  io::completion<std::size_t> r{};
++  REQUIRE(f.fixture::run(one(f.drv, in, big.try_acquire(), {}, r)));
++  if (!r.status)
++    std::fprintf(stderr, "  bulk IN failed: %d\n", static_cast<int>(r.status.error()));
++  CHECK(r.status.has_value());
++}
++
+ } // namespace
+diff --git a/hal/dwc2/tests/sim_dwc2.hpp b/hal/dwc2/tests/sim_dwc2.hpp
+index ca8960e1..cdf088c2 100644
+--- a/hal/dwc2/tests/sim_dwc2.hpp
++++ b/hal/dwc2/tests/sim_dwc2.hpp
+@@ -127,6 +127,7 @@ public:
+   unsigned xacterr_next = 0;      // the next N packets fail with a transaction error
+   bool never_halt = false;        // CHDIS is ignored (the channel keeps running)
+   unsigned finish_on_disable = 0; // packets a channel still moves after CHDIS
++  bool ignore_wlength = false;    // review P13BU-6: a device that answers past wLength
+   std::uint64_t packets = 0, naks = 0, toggle_mismatches = 0, halts_by_disable = 0;
+   unsigned max_enabled = 0;
+ 
+@@ -439,7 +440,9 @@ private:
+       if (in != cs.setup.in())
+         violations.push_back("a control data stage of the wrong direction");
+       if (in) {
+-        const std::size_t avail = std::min<std::size_t>(cs.response.size(), cs.setup.length);
++        const std::size_t avail =
++            ignore_wlength ? cs.response.size()
++                           : std::min<std::size_t>(cs.response.size(), cs.setup.length);
+         const std::size_t n = std::min<std::size_t>({mps, avail - std::min(avail, cs.sent)});
+         if (n > size) {
+           halt(c, bits::hcint_bblerr);
+diff --git a/libraries/platform/usb/tests/p13bu_layout_probe.cpp b/libraries/platform/usb/tests/p13bu_layout_probe.cpp
+new file mode 100644
+index 00000000..a6f1f352
+--- /dev/null
++++ b/libraries/platform/usb/tests/p13bu_layout_probe.cpp
+@@ -0,0 +1,28 @@
++// Review P13BU-2: how ecm_device lays out its notification buffer (a DMA target of the
++// interrupt IN endpoint) relative to 64-byte cache lines. Run with
++// `tools/probe.py libraries/platform/usb/tests/p13bu_layout_probe.cpp`.
++#include <cstdio>
++#define private public
++#include <vtr/usb/cdc_ecm.hpp>
++#include <vtr/usb/testing/sim_host.hpp>
++#include <vtr/exec/event_loop.hpp>
++#undef private
++
++using namespace vtr;
++using nic = usb::cdc::ecm_device<usb::testing::sim_host, exec::executor, 32>;
++alignas(64) static unsigned char storage[sizeof(nic)];
++
++int main() {
++  auto* n = reinterpret_cast<nic*>(storage);
++  auto off = [&](const void* p) {
++    return static_cast<long>(static_cast<const unsigned char*>(p) - storage);
++  };
++  std::printf("sizeof(nic)=%zu alignof=%zu\n", sizeof(nic), alignof(nic));
++  std::printf("busy_slots_ at %ld (line %ld)\n", off(&n->busy_slots_), off(&n->busy_slots_) / 64);
++  std::printf("notify_buf_ at %ld..%ld (lines %ld..%ld)\n", off(&n->notify_buf_),
++              off(&n->notify_buf_) + 63, off(&n->notify_buf_) / 64,
++              (off(&n->notify_buf_) + 63) / 64);
++  std::printf("mac_ at %ld (line %ld), stats_ at %ld (line %ld)\n", off(&n->mac_),
++              off(&n->mac_) / 64, off(&n->stats_), off(&n->stats_) / 64);
++  std::printf("tx_ last slot zero[] at %ld\n", off(&n->tx_[31].zero));
++}
+diff --git a/libraries/platform/usb/tests/usb_test.cpp b/libraries/platform/usb/tests/usb_test.cpp
+index 638201a3..4b7d8815 100644
+--- a/libraries/platform/usb/tests/usb_test.cpp
++++ b/libraries/platform/usb/tests/usb_test.cpp
+@@ -1014,4 +1014,78 @@ TEST_CASE("usb: hub start refuses a device that is not a hub, and a stalled desc
+   CHECK(!x.h.ready());
+ }
+ 
++// Review P13BU-1: rpi.cpp's port loop (reset each hub port, enumerate at 1 + p, move on
++// when that fails). A device on port 1 that fails enumeration before SET_ADDRESS is left
++// on an enabled port at address 0, so the function on port 2 cannot be reached at 0.
++task<void> rpi_port_loop(hub_bench& x, std::uint8_t& found_on) {
++  io::result<void> r{};
++  co_await hub_up(x, r);
++  if (!r)
++    co_return;
++  for (std::uint8_t p = 1; p <= x.h.ports(); ++p) {
++    auto s = co_await x.h.reset_port(p, {});
++    if (!s)
++      continue;
++    lease scratch = x.b.pool.try_acquire();
++    if (!co_await enumerate(x.b.hc, x.b.ex, *s, static_cast<std::uint8_t>(1 + p), scratch, x.d,
++                            {}))
++      continue;
++    found_on = p;
++    co_return;
++  }
++}
++
++TEST_CASE("usb: review P13BU-1 a device failing enumeration does not hide the next port") {
++  hub_bench x(2); // the good function on port 2
++  ecm_model bad;  // port 1: stalls GET_DESCRIPTOR(device), so it keeps address 0
++  bad.stall_descriptor_type = descriptor::device;
++  x.hm.plug(1, &bad);
++  std::uint8_t found_on = 0;
++  REQUIRE(x.b.run(rpi_port_loop(x, found_on)));
++  CHECK_EQ(found_on, 2);
++  CHECK_EQ(x.b.fn.address, 3);
++}
++
++// Review P13BU-4: a bulk IN endpoint that stalled once (halted until CLEAR_FEATURE
++// (ENDPOINT_HALT), USB 2.0 9.4.5) is never cleared: every later receive fails.
++struct halting_ecm : ecm_model {
++  bool halted = false;
++  usb::testing::reply in(std::uint8_t ep, std::size_t max, testing_bytes& data) override {
++    if (ep == 2 && halted)
++      return usb::testing::reply::stall;
++    return ecm_model::in(ep, max, data);
++  }
++  usb::testing::reply control(const setup_packet& s, std::span<const std::byte> out,
++                         testing_bytes& in) override {
++    if (s.request == request::clear_feature && s.request_type == request_type::to_endpoint &&
++        s.value == feature_endpoint_halt && s.index == 0x82)
++      halted = false;
++    return ecm_model::control(s, out, in);
++  }
++};
++
++TEST_CASE("usb: review P13BU-4 a bulk IN endpoint that halted once recovers") {
++  bench b;
++  halting_ecm hfn;
++  b.hc.attach(&hfn);
++  device d;
++  ecm e(b.hc, b.ex);
++  io::result<void> r = std::unexpected(io::error::closed);
++  REQUIRE(b.run(bring_up(b, d, e, r)));
++  REQUIRE(r.has_value());
++  hfn.halted = true; // one STALL (a device-side error), then a frame waiting
++  hfn.to_host.push_back(testing_bytes(60, std::byte{0x11}));
++  io::completion<std::size_t> c{};
++  auto rx = [](ecm& dev, lease l, io::completion<std::size_t>& o) -> task<void> {
++    o = co_await dev.receive(std::move(l));
++  };
++  // What receive_loop does: on an error, back off and receive again (three tries here).
++  bool got = false;
++  for (int i = 0; i < 3 && !got; ++i) {
++    REQUIRE(b.run(rx(e, b.pool.try_acquire(), c)));
++    got = c.status.has_value();
++  }
++  CHECK(got);
++}
++
+ } // namespace
