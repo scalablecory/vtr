@@ -42,6 +42,17 @@ def drive_args(drives, nvme_drives=()):
     return args
 
 
+def sd_pattern_image(path, mib):
+    """An SD card image of `mib` MiB (QEMU needs a power of two) in which 512-byte block i
+    starts with i (32 bits, little-endian) and byte j > 3 is (i * 131) ^ (j * 7) ^ (j >> 8),
+    modulo 256: what platforms/aarch64-kernel/demo/sd_demo.cpp checks."""
+    with open(path, 'wb') as f:
+        for i in range(mib * 2048):
+            b = bytearray(((i * 131) ^ (j * 7) ^ (j >> 8)) & 0xff for j in range(512))
+            b[0:4] = i.to_bytes(4, 'little')
+            f.write(b)
+
+
 def nic_device(mac, queues):
     """The virtio-net device; with several queue pairs, multiqueue (the netdev must be
     opened with as many queues) and an MSI-X vector per queue plus config and control."""
@@ -142,13 +153,15 @@ MCU_ARCHES = ('cortex-m', 'riscv32', 'aarch64-kernel')
 
 def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host', arch='x86_64',
                  smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
-                 serial=0, drives=(), nvme_drives=()):
+                 serial=0, drives=(), nvme_drives=(), sd_card=None):
     if arch == 'aarch64-kernel':
         # The boards have no virtio NIC: --netdev is only the backend, and a --device
         # names the NIC on it (usb-net,netdev=n0 on raspi3b's USB).
         extra = ['-netdev', netdev] if netdev else []
         for d in devices:
             extra += ['-device', d]
+        if sd_card:  # the board's SD slot (raspi3b: on the SDHCI until the GPIOs move it)
+            extra += ['-drive', 'if=sd,format=raw,file=' + sd_card]
         return qemu_command_kernel(image, machine, dtb, serial, semihosting, smp) + extra + \
             drive_args(drives, nvme_drives)
     if arch == 'cortex-m':
@@ -206,8 +219,13 @@ class Guest:
 
     def __init__(self, image, netdev=None, mac=None, echo=True, cpu='host', arch='x86_64',
                  smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
-                 serial=0, drives=(), nvme_drives=(), input_text=None, input_after=None):
+                 serial=0, drives=(), nvme_drives=(), input_text=None, input_after=None,
+                 sd_mib=0):
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
+        sd_card = None
+        if sd_mib:
+            sd_card = os.path.join(self.tmp, 'sd.img')
+            sd_pattern_image(sd_card, sd_mib)
         vars_copy = os.path.join(self.tmp, 'vars.fd')
         if arch not in MCU_ARCHES:
             shutil.copy(vars_template(arch), vars_copy)
@@ -218,7 +236,8 @@ class Guest:
                                                   arch=arch, smp=smp, queues=queues,
                                                   semihosting=semihosting, machine=machine,
                                                   devices=devices, dtb=dtb, serial=serial,
-                                                  drives=drives, nvme_drives=nvme_drives),
+                                                  drives=drives, nvme_drives=nvme_drives,
+                                                  sd_card=sd_card),
                                      stdin=subprocess.PIPE if input_text else subprocess.DEVNULL,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.input_text = input_text
@@ -330,6 +349,9 @@ def main():
                     help='an extra QEMU -device (repeatable)')
     ap.add_argument('--input', help='text typed into the console (backslash escapes: \\n)')
     ap.add_argument('--input-after', help='type --input once the output matches this regex')
+    ap.add_argument('--sd-pattern', type=int, default=0, metavar='MIB',
+                    help='aarch64-kernel: an SD card of MIB MiB (a power of two) with a '
+                         'pattern per block (sd_pattern_image) in the board\'s slot')
     args = ap.parse_args()
     input_text = args.input.encode().decode('unicode_escape') if args.input else None
     machine = args.machine or ('raspi3b' if args.arch == 'aarch64-kernel' else 'q35')
@@ -338,7 +360,7 @@ def main():
     g = Guest(args.image, args.netdev, cpu=args.cpu, arch=args.arch, smp=args.smp,
               queues=args.queues, semihosting=not (args.halts or args.no_semihosting),
               machine=machine, devices=args.device, dtb=args.dtb, serial=args.serial,
-              input_text=input_text, input_after=args.input_after)
+              input_text=input_text, input_after=args.input_after, sd_mib=args.sd_pattern)
     try:
         if args.halts:
             return halts(g, args)

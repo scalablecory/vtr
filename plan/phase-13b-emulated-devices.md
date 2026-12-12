@@ -162,6 +162,13 @@ copied.
       through the DMA domains.
 - [ ] SDHOST and the Arasan SDHCI. The board's device tree says which serves the card
       and which serves Wi-Fi.
+      Partial: the Arasan SDHCI is `hal/sdhci` (decision 0080: the card on the SDHCI,
+      GPIO 48 to 53 at ALT3, as the `mmc` overlay does), PIO, 32-bit accesses only;
+      `sdhci_test` against a register model (`tests/sim_sdhci.hpp`) with the block
+      contract over it, `sdhci_status_fuzz`; on QEMU raspi3b `rpi_3b_sd_qemu` (the card
+      identified, 337 blocks read and checked, a write read back) and
+      `rpi_3b_no_card_qemu`. Gaps: SDHOST not written (no composition needs it while the
+      card is on the SDHCI); SDMA/ADMA not done; adversarial review not run.
 - [ ] DWC2 USB host. Device (gadget) mode for Zero 2 W's OTG port is optional.
       Partial: `hal/dwc2` (decision 0070) in buffer DMA mode: control, bulk and interrupt
       transfers, cancellation, port loss, bounce buffers; `dwc2_test` against a register
@@ -199,17 +206,33 @@ copied.
         gets a model from the USB class specification.
       Partial: CDC-ECM is done as `usb::cdc::ecm_device`, an `io::packet_device` passing
       the shared packet contract over the simulated host and over the DWC2 model, and
-      over usb-net on QEMU (`m1_rpi_zero_2w`, `m1_rpi_3b`). Gaps: HID keyboard, mass
-      storage and NCM not started; adversarial review not run.
+      over usb-net on QEMU (`m1_rpi_zero_2w`, `m1_rpi_3b`). The HID boot keyboard is
+      `usb::hid::keyboard` (`usb_hid_test` against a keyboard model; reports in
+      `usb_descriptor_fuzz`). Gaps: the keyboard not run against QEMU's `usb-kbd` (the
+      test runner cannot send key events yet); mass storage and NCM not started;
+      adversarial review not run.
 - [ ] SD memory card protocol under `block`: initialization, speed modes and block I/O
       on `sdhci-pci` and on `raspi3b`. Errors are command timeout, bad response, CRC and
       card removed.
+      Partial: `libraries/storage/sd` (decision 0080): init of version 1 and 2, SDSC and
+      SDHC/SDXC cards, CSD/CID, single and multi-block I/O with CMD12 and the busy wait,
+      recovery after failures and cancellation, every error above, the block contract
+      (`sd_test` over a card model, `sdhci_test` behind the SDHCI model), `sd_response_fuzz`;
+      on raspi3b `rpi_3b_sd_qemu`. Gaps: speed modes above default speed (CMD6, UHS)
+      not done; no `sdhci-pci` composition yet; adversarial review not run.
 - [ ] SDIO bus and function protocol, against a simulated SDIO function written from the
       SDIO simplified specification.
 - [ ] SPI NOR flash (JEDEC SFDP) on QEMU's emulated flash; the raw flash item of phase
       15 starts here.
 - [ ] LAN95xx USB Ethernet (the Pi 3B's LAN9514), against a simulated device at the USB
       transfer interface, written from Microchip's datasheet and databook.
+      Partial: `hal/lan95xx` (decision 0081), an `io::packet_device` over any USB host
+      controller: bring-up, the address given or the EEPROM's, one frame per transfer,
+      PHY link interrupts; `lan95xx_test` against a function model
+      (`tests/sim_lan95xx.hpp`) with the packet contract at 64- and 512-byte packets,
+      `lan95xx_rx_fuzz`. Gaps: not selected by the `rpi-3b` composition (QEMU has no
+      LAN95xx; the image stays on CDC-ECM), no independent model or board run;
+      adversarial review not run.
 
 ## Ethernet MACs and PHYs
 
@@ -334,8 +357,12 @@ groups, 1 performance finding, and 3 surviving mutations.
       Partial for the Pi boards: footprint gates `rpi_3b_footprint` and
       `rpi_zero_2w_footprint` (no virtio, Intel or GEM code; the Zero 2 W without the
       hub); ECM passes the packet contract against the DWC2 register model
-      (`dwc2_test`). Gap: no simulated twin of the Pi compositions (the USB path is
-      simulated in `usb_test`, not the whole image).
+      (`dwc2_test`); simulated twins `m1_sim_rpi_3b` and `m1_sim_rpi_zero_2w` (with
+      `_usb` and `_stats`: the stack over ECM, the DWC2 driver against its model and, on
+      the 3B, the hub driver against a hub model; the fault matrix with a cable pull and
+      starved pools). Gaps: the twin mirrors `rpi.cpp` in its own source
+      (`examples/web-app/sim_rpi.cpp`) rather than compiling it; exhaustion, idle and
+      week scenarios stay with the virtio twin.
 
 Decisions to close: first physical NICs (from the list in `decisions-and-risks.md`).
 

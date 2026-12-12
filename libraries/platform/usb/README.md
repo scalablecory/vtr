@@ -19,8 +19,10 @@ behind a hub; it is not a device-side (gadget) stack.
   filter, link notifications, zero-length packet framing both ways).
 - `usb::hub_device`: the hub class (USB 2.0 ch. 11): configuration, port power, port
   status and port reset, so a function behind a hub enumerates like one on a root port.
+- `usb::hid::keyboard`: a keyboard in the HID boot protocol (8-byte reports turned into
+  press and release events with US-layout characters, a bounded event ring).
 
-Untrusted input: descriptors, strings, notifications and hub status from a USB device, fuzzed by its own target (`usb_descriptor_fuzz`)
+Untrusted input: descriptors, strings, notifications, hub status and keyboard reports from a USB device, fuzzed by its own target (`usb_descriptor_fuzz`)
 Footprint gate: `usb_footprint`
 
 ## Files
@@ -37,6 +39,8 @@ Footprint gate: `usb_footprint`
   `parse_port_status`, port requests and `hub_device` (power, port status, port reset).
 - `include/vtr/usb/cdc_ecm.hpp`: CDC and ECM constants, `find_ecm`,
   `parse_notification`, `ecm_device`.
+- `include/vtr/usb/hid_keyboard.hpp`: the HID boot keyboard: `find_keyboard`,
+  `parse_report`, `to_ascii`, `keyboard` (its model is in `tests/hid_test.cpp`).
 - `include/vtr/usb/testing/sim_host.hpp`: hosted test doubles: a host controller over
   simulated functions, a standard function, a CDC-ECM function model and a hub model,
   with faults.
@@ -105,7 +109,10 @@ Mutations (`tools/mutate.py`, each `[killed]`, test and filter given):
   data (`dwc2_test`, `ECM comes up`);
 - `hub.hpp`: a port reset taken as done at the first poll (`usb_test`, `hub port
   reset`); a port its reset left disabled accepted (`leaves disabled`); a low-speed
-  function behind a hub accepted (`low-speed device behind`).
+  function behind a hub accepted (`low-speed device behind`);
+- `hid_keyboard.hpp` (`usb_hid_test`): the phantom state taken as keys (`phantom`); a
+  read longer than one packet (`presses and releases`); SET_PROTOCOL asking for the
+  report protocol (`boot protocol`); no wait after a failed read (`not in a spin`).
 
 ## Benchmarks
 

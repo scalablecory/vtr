@@ -23,7 +23,7 @@ update the date here, all in the same commit. When a phase is done, its file mov
 `plan/done/`.
 
 Last updated: 2026-12-12 (phase 13b: USB host stack, DWC2 and the Pi 3B and Zero 2 W
-compositions on QEMU raspi3b; phase 11: the QUIC review's findings fixed; M4's web
+compositions on QEMU raspi3b, their simulated twins, SD cards over the SDHCI, LAN95xx; phase 11: the QUIC review's findings fixed; M4's web
 application over HTTPS and its review fixes).
 
 ## Status
@@ -47,7 +47,7 @@ application over HTTPS and its review fixes).
 | [11b](plan/phase-11b-io-model.md) | One I/O model over more backends: buffer rings and multishot in io_uring, IPv6 hosted sockets, epoll, Windows IOCP, Registered I/O and I/O rings, judged first on a prototype (decisions 0053 and 0054) | Host (Windows VM for its Windows items) | Not started (added 2026-12-11) |
 | [12](plan/phase-12-storage-operability.md) | Storage, filesystems, operability, hardening | Host, QEMU | In progress (from 2026-12-11): block devices, partitions and FAT landed; nvme and exFAT are open |
 | [13](plan/phase-13-precision-time.md) | Precision time: a multi-source NTP client that converges like chrony or better, NTP interleaved mode and NTPv5, PPS, GNSS, oscillator disciplining and statistics | Host, QEMU (hardware parts in 15) | In progress: the full NTP client and oscillator statistics landed |
-| [13b](plan/phase-13b-emulated-devices.md) | Devices and boards on emulation: Raspberry Pi silicon on QEMU `raspi3b`, GEM and GIC-400 on `xlnx-zcu102`, PCIe, USB, SD, Intel NICs, register models for the rest (**M5**) | Host, QEMU | Started: the kernel-image platform boots four QEMU boards; the M1 app runs on raspi3b as the Pi 3B and Zero 2 W over DWC2 and CDC-ECM (partial) |
+| [13b](plan/phase-13b-emulated-devices.md) | Devices and boards on emulation: Raspberry Pi silicon on QEMU `raspi3b`, GEM and GIC-400 on `xlnx-zcu102`, PCIe, USB, SD, Intel NICs, register models for the rest (**M5**) | Host, QEMU | Started: the kernel-image platform boots four QEMU boards; the M1 app runs on raspi3b as the Pi 3B and Zero 2 W over DWC2 and CDC-ECM with simulated twins, the 3B reads its SD card through the SDHCI, and a LAN95xx driver runs against a model (all partial) |
 | [13c](plan/phase-13c-radio.md) | Radio networks on simulation: a packet-radio contract and simulated medium, MeshCore over LoRa, a Bluetooth LE host stack, Thread (not part of M5) | Host, QEMU | Not started (added 2026-12-11) |
 | [14](plan/phase-14-clouds.md) | Hyper-V, AWS, Azure | External hosts | Not started |
 | [15](plan/phase-15-hardware.md) | Physical hardware, the final bring-up once everything else is complete: what emulation stood in for verified on boards, and the drivers with neither emulation nor public registers | Hardware | Not started |
