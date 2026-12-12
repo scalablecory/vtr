@@ -429,6 +429,49 @@ TEST_CASE("virtio-blk: initialization failures leave nothing mapped and never DR
   fails(stuck, E::reset_timeout);
 }
 
+TEST_CASE("virtio-blk: a size_max below the block size or a seg_max of 0 is refused at init") {
+  using E = virtio::blk_init_error;
+  for (std::uint32_t size_max : {256u, 511u}) {
+    sim_blk_device::options o;
+    o.size_max = size_max;
+    fixture f(o);
+    CHECK(!f.ok);
+    CHECK(f.error == E::bad_geometry);
+    CHECK(!f.dev.driver_ok());
+  }
+  {
+    sim_blk_device::options o;
+    o.blk_size = 4096;
+    o.capacity_sectors = 64 * 8;
+    o.size_max = 2048;
+    fixture f(o);
+    CHECK(f.error == E::bad_geometry);
+  }
+  {
+    sim_blk_device::options o;
+    o.seg_max = 0;
+    fixture f(o);
+    CHECK(!f.ok);
+    CHECK(f.error == E::bad_geometry);
+  }
+  // At the bounds: one block a segment, one segment a request.
+  sim_blk_device::options o;
+  o.size_max = 512;
+  o.seg_max = 1;
+  fixture f(o);
+  REQUIRE(f.ok);
+  CHECK_EQ(f.drv.geometry().max_transfer_blocks, 1u);
+  CHECK(write_sync(f, 3, 512, 0x42).has_value());
+  CHECK(read_sync(f, 3).has_value());
+  // Without the features, the fields are not read: 0 there means nothing.
+  sim_blk_device::options off;
+  off.features &= ~(virtio::blk_feature::size_max | virtio::blk_feature::seg_max);
+  off.size_max = 0;
+  off.seg_max = 0;
+  fixture g(off);
+  CHECK(g.ok);
+}
+
 TEST_CASE("virtio-blk: the PCI transport reads 32-bit configuration fields") {
   static_assert(virtio::wide_config_transport<virtio::pci_transport>);
   static_assert(io::block_device<driver>);

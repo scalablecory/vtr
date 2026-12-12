@@ -190,7 +190,8 @@ Separate library; nothing else depends on it except Linux composition roots.
 segmentation contracts on the segmenting TAP), `uring_echo_examples`,
 `uring_block_test` (the block contract on a file, buffered and with `O_DIRECT` at 4096
 bytes, a skip where the file system refuses it; writes at the right offset; a file
-shrunk under it giving `io_failure`; refusals: a file under one block, block sizes that
+shrunk under it giving a short read, and `RLIMIT_FSIZE` half-way through a write giving
+a short write, both `io_failure` (P12S-34); refusals: a file under one block, block sizes that
 are not a power of two or under 512, a character device, a missing file, the partial
 last block, writes when read-only).
 

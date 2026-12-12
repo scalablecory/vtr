@@ -6,6 +6,9 @@
 //   typename F::device_type;  F::device_type& device();
 //   vtr::lease buffer();       // fresh, capacity >= 32 KiB, storage 4096-byte aligned
 //   bool run(vtr::task<void>); // drives the device's event source until the task ends
+// Optional:
+//   void lose_unflushed();     // power fails with every unflushed write lost, and returns
+//                              // (flush_durable checks durability only with it)
 // The device has at least 64 blocks, none of them read-only unless geometry() says so;
 // the suite overwrites blocks 0 to 31 and the last two.
 #pragma once
@@ -101,6 +104,49 @@ vtr::task<void> multi_block(F& f, report& r) {
     VTR_CONTRACT(r, co_await read_is(f, 4 + i, 1, 3));
   }
   VTR_CONTRACT(r, co_await read_is(f, 4, n, 3));
+}
+
+// A write sends the lease's active region, wherever it starts in the storage: here 4 KiB
+// in (aligned for any buffer_alignment the suite allows), after 4 KiB of other bytes and
+// before more of them.
+template <class F>
+vtr::task<void> write_offset(F& f, report& r) {
+  auto& d = f.device();
+  const std::uint32_t bs = d.geometry().block_size;
+  const std::uint32_t room = (f.buffer().capacity() - 8192) / bs;
+  const std::uint32_t n = room < 2 ? room : 2;
+  VTR_CONTRACT(r, n >= 1);
+  vtr::lease l = f.buffer();
+  std::memset(l.append(4096).data(), 0xa5, 4096);
+  l.trim_front(4096);
+  for (std::uint32_t i = 0; i < n; ++i)
+    fill_block(l.append(bs), 28 + i, 11);
+  std::memset(l.spare().data(), 0x5a, l.tailroom());
+  auto c = co_await d.write_blocks(28, std::move(l));
+  VTR_CONTRACT(r, c.status && *c.status == std::size_t{n} * bs);
+  VTR_CONTRACT(r, c.buffer.offset() == 4096 && c.buffer.size() == n * bs);
+  VTR_CONTRACT(r, co_await read_is(f, 28, n, 11));
+}
+
+// A flush makes every write completed before it durable, and so does FUA. Runs when the
+// fixture can cut the power with every unflushed write lost (`lose_unflushed()`: power
+// fails, then returns); otherwise it passes without checking.
+template <class F>
+vtr::task<void> flush_durable(F& f, report& r) {
+  if constexpr (requires { f.lose_unflushed(); }) {
+    VTR_CONTRACT(r, co_await write_ok(f, 28, 2, 12));
+    auto c = co_await f.device().flush({});
+    VTR_CONTRACT(r, c.has_value());
+    f.lose_unflushed();
+    VTR_CONTRACT(r, co_await read_is(f, 28, 2, 12));
+    VTR_CONTRACT(r, co_await write_ok(f, 30, 1, 13, block_write::fua));
+    f.lose_unflushed();
+    VTR_CONTRACT(r, co_await read_is(f, 30, 1, 13));
+  } else {
+    (void)f;
+    (void)r;
+  }
+  co_return;
 }
 
 // A read appends after what the lease already holds and leaves it alone.
@@ -281,8 +327,8 @@ vtr::task<void> cancel_in_flight(F& f, report& r) {
 } // namespace block_cases
 
 inline constexpr const char* block_case_names[] = {
-    "geometry", "write_read", "multi_block", "read_appends",  "invalid_requests",
-    "flush",    "fua",        "concurrent",  "cancel_before", "cancel_in_flight"};
+    "geometry", "write_read", "multi_block",   "read_appends", "write_offset",  "invalid_requests",
+    "flush",    "fua",        "flush_durable", "concurrent",   "cancel_before", "cancel_in_flight"};
 
 template <class F>
 report run_block_case(F& f, std::string_view name) {
@@ -292,16 +338,12 @@ report run_block_case(F& f, std::string_view name) {
     vtr::task<void> (*fn)(F&, report&);
   };
   const entry cases[] = {
-      {"geometry", &geometry<F>},
-      {"write_read", &write_read<F>},
-      {"multi_block", &multi_block<F>},
-      {"read_appends", &read_appends<F>},
-      {"invalid_requests", &invalid_requests<F>},
-      {"flush", &block_cases::flush<F>},
-      {"fua", &fua<F>},
-      {"concurrent", &concurrent<F>},
-      {"cancel_before", &cancel_before<F>},
-      {"cancel_in_flight", &cancel_in_flight<F>},
+      {"geometry", &geometry<F>},           {"write_read", &write_read<F>},
+      {"multi_block", &multi_block<F>},     {"read_appends", &read_appends<F>},
+      {"write_offset", &write_offset<F>},   {"invalid_requests", &invalid_requests<F>},
+      {"flush", &block_cases::flush<F>},    {"fua", &fua<F>},
+      {"flush_durable", &flush_durable<F>}, {"concurrent", &concurrent<F>},
+      {"cancel_before", &cancel_before<F>}, {"cancel_in_flight", &cancel_in_flight<F>},
   };
   static_assert(std::size(cases) == std::size(block_case_names));
   report r;

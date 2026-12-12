@@ -109,6 +109,14 @@ media; read and write errors on chosen ranges; a device that stops completing. T
 outcome model is the durability rule above, so a filesystem tested against it is tested
 against what the contract allows, not against a friendlier device.
 
+Amended after the storage review (P12S-33, 2026-12-11): the model as first built was a
+subset of the rule (a torn block was always new bytes before old, at most one a write,
+and a write larger than the log went straight to the media, so it could not be lost).
+Now a torn write lands block by block, each block old, new, or part of each with the new
+bytes before, after or between old ones, in any number of its blocks; every unflushed
+write can be kept, lost or torn whatever its size. The narrower tear survives as an
+option (`tear_shape::new_prefix`).
+
 **Storage libraries are generic over the concept, sans-heap and bounded**: partition
 tables parse from byte spans with an async reader over the concept; FAT keeps a fixed
 sector cache in caller memory and orders its writes with completions and flushes (its

@@ -23,7 +23,10 @@ Footprint gate: `nvme_footprint`, `m1_footprint_uefi`
 ## Initialization
 
 `init(regs, dma, memory, config)`: CAP is read (all ones: `absent`; no NVM command set,
-or a minimum page size above 4 KiB, or MQES 0, refused); the controller is disabled (CC.EN
+or a minimum page size above 4 KiB, or MQES 0, refused; a doorbell stride that puts the
+I/O queue's doorbells past the registers mapped, `registers::mapped()`, is refused with
+`doorbells_unmapped`, since a write there would be dropped and every command would wait
+for ever); the controller is disabled (CC.EN
 cleared, CSTS.RDY awaited 0: a controller firmware left running is taken over), the
 admin queues set (8 entries each), and it is enabled with 64-byte and 16-byte entries
 and 4 KiB pages (CSTS.RDY awaited 1; CSTS.CFS fails with `controller_fatal`). Then, one
@@ -39,7 +42,8 @@ released.
 
 The geometry: the namespace's block size and count; `max_transfer_blocks` from
 `config::max_transfer_bytes` (128 KiB by default, at most 256 KiB), MDTS and NLB's 16
-bits; `buffer_alignment` 4 (PRP1 must be dword aligned); `queue_depth` min(QueueDepth,
+bits (an MDTS smaller than one block is refused with `transfer_too_small`, so every
+request stays within MDTS); `buffer_alignment` 4 (PRP1 must be dword aligned); `queue_depth` min(QueueDepth,
 queue entries - 1), the queue entries min(the next power of two above QueueDepth, MQES +
 1); `read_only` from the namespace's write protection; `volatile_cache` from VWC;
 `native_fua` true.
@@ -113,10 +117,13 @@ pointer out of range; the stale phase; a full queue of forged entries; a full qu
 a DMA mapping refused; an abandoned request; shutdown with a request in flight; a
 controller that never disables (DMA stopped, a late answer not written); a fatal status;
 a controller that never becomes ready, never answers an admin command, answers stray
-ones, fails one, is absent or unusable; the namespace chosen or missing; identify data
+ones, fails one, is absent or unusable; a doorbell stride past an 8 KiB register window
+and an MDTS below one block refused (P12S-23, P12S-24), the bounds themselves accepted;
+the namespace chosen or missing; identify data
 with metadata, a bad block size or format index; a controller left enabled by firmware;
-the PCI register window. `nvme_fuzz` drives identify data and the controller's answers
-with the fuzzer's bytes. On QEMU: `storage_demo_uefi` runs the block contract on the
+the PCI register window. `nvme_fuzz` drives identify data (with a doorbell stride and
+register window from its first byte; init must keep transfers within MDTS and doorbells
+mapped) and the controller's answers with the fuzzer's bytes. On QEMU: `storage_demo_uefi` runs the block contract on the
 namespace of QEMU's emulated controller, formats a FAT volume on it and writes a file
 that the host then checks with fsck.fat and reads with mtools.
 
@@ -127,6 +134,7 @@ its flip at the wrap; `stop_dma` before buffers return; the FUA bit; a PRP list 
 pages; no Flush without a volatile cache; metadata formats and a format index past
 NLBAF refused; CSTS.CFS at enable; the unsupported status mapping; the shutdown
 notification; stray admin completions skipped; `check_device` finding CFS; the disable
-before taking over an enabled controller. One survives as an equivalent mutant: the
+before taking over an enabled controller; the doorbell-window and MDTS refusals at init
+(P12S-23, P12S-24). One survives as an equivalent mutant: the
 free-tag check in `submit` (the op_table, sized QueueDepth, already refuses a request
 past the depth, and with fewer queue entries the submission-queue check does).
