@@ -20,8 +20,11 @@
 //     no overlaps); an extended partition (0x05, 0x0F, 0x85) is followed through its EBR
 //     chain, each EBR and logical partition inside the extended partition, at most
 //     max_logical links (a loop ends there, refused as corrupt).
-// A disk whose LBA 0 has no 0x55AA signature, or an MBR with no partitions, is
-// kind::none (an unpartitioned disk: a file system may start at LBA 0).
+// A disk whose LBA 0 has no 0x55AA signature, an MBR with no partitions, or a volume boot
+// record (is_volume_boot_record: FAT, exFAT, NTFS) whose boot code makes the entries
+// invalid, is kind::none (an unpartitioned disk: a file system starts at LBA 0). A
+// logical partition must end before the next EBR, and GPT's usable range must exclude
+// both headers, so no partition covers the table's own blocks.
 //
 // Everything is bounded: one caller-supplied lease of at least one block is the only
 // buffer; the result is a fixed table. No allocation; frames: read_table's and one child
@@ -168,6 +171,36 @@ constexpr std::expected<mbr, error> parse_mbr(std::span<const std::byte> s,
   return m;
 }
 
+// Whether a block with the 0x55AA signature is a volume boot record rather than an MBR:
+// the boot sector of an unpartitioned FAT, exFAT or NTFS volume. exFAT and NTFS name
+// themselves at byte 3; FAT has a jump instruction and a BIOS parameter block whose
+// fields are in range (as Linux's msdos parser checks). Its boot code may reach into the
+// bytes an MBR keeps its entries in (exFAT's 0xF4 fill, Windows' messages), so read_table
+// asks this when those entries are not valid.
+constexpr bool is_volume_boot_record(std::span<const std::byte> s) noexcept {
+  if (s.size() < 512 || s[510] != std::byte{0x55} || s[511] != std::byte{0xaa})
+    return false;
+  const auto b = [&](std::size_t i) { return std::to_integer<std::uint8_t>(s[i]); };
+  const auto named = [&](const char (&n)[9]) {
+    for (int i = 0; i < 8; ++i)
+      if (b(3 + i) != static_cast<std::uint8_t>(n[i]))
+        return false;
+    return true;
+  };
+  const bool jump = (b(0) == 0xeb && b(2) == 0x90) || b(0) == 0xe9;
+  if (!jump)
+    return false;
+  if (named("EXFAT   ") || named("NTFS    "))
+    return true;
+  const std::uint32_t bps = load_le16(s.data() + 11);
+  const std::uint32_t spc = b(13);
+  const std::uint32_t reserved = load_le16(s.data() + 14);
+  const std::uint32_t fats = b(16);
+  const std::uint32_t media = b(21);
+  return (bps == 512 || bps == 1024 || bps == 2048 || bps == 4096) && spc != 0 &&
+         (spc & (spc - 1)) == 0 && reserved != 0 && fats != 0 && (media == 0xf0 || media >= 0xf8);
+}
+
 // --- GPT -----------------------------------------------------------------------------------
 struct gpt_header {
   std::uint32_t revision = 0, header_size = 0;
@@ -220,6 +253,10 @@ constexpr std::expected<gpt_header, error> parse_gpt_header(std::span<const std:
   h.entries_crc = load_le32(s.data() + 88);
   if (h.my_lba != lba || h.alternate_lba >= disk_blocks || h.alternate_lba == lba ||
       h.first_usable > h.last_usable || h.last_usable >= disk_blocks || h.first_usable < 2)
+    return std::unexpected(error::bad_lba);
+  // Neither header lies in the usable range, so no partition can cover one.
+  if (detail::overlap(h.first_usable, h.last_usable - h.first_usable + 1, h.my_lba, 1) ||
+      detail::overlap(h.first_usable, h.last_usable - h.first_usable + 1, h.alternate_lba, 1))
     return std::unexpected(error::bad_lba);
   if (h.entry_size < 128 || (h.entry_size & (h.entry_size - 1)) || h.entry_count == 0 ||
       h.entry_bytes() > max_entry_bytes)
@@ -409,8 +446,11 @@ task<std::expected<void, error>> read_logical(D& d, vtr::lease& scratch, const m
       co_return std::expected<void, error>{};
     // The next EBR is relative to the extended partition's start, inside it, after this
     // one (so the chain only moves forward and cannot loop).
+    // It also lies past this link's logical partition: with the EBRs in order, no logical
+    // partition then covers an EBR (a file system written there would rewrite the chain).
     const std::uint64_t at = std::uint64_t{ext.first} + next.first;
-    if (!next.extended() || at <= ebr || at >= end)
+    if (!next.extended() || at <= ebr || at >= end ||
+        (part.used() && at < ebr + part.first + part.count))
       co_return std::unexpected(error::bad_entry);
     ebr = at;
   }
@@ -428,8 +468,11 @@ task<std::expected<table<MaxPartitions>, error>> read_table(D& d, vtr::lease& sc
     co_return std::unexpected(error::io);
   auto m = parse_mbr(*b0, g.block_count);
   if (!m) {
-    if (m.error() == error::no_signature)
-      co_return t; // unpartitioned
+    // Unpartitioned: no signature, or a volume boot record whose boot code fills the
+    // entries (a file system at LBA 0).
+    if (m.error() == error::no_signature ||
+        (m.error() == error::bad_entry && is_volume_boot_record(*b0)))
+      co_return t;
     co_return std::unexpected(m.error());
   }
   if (!m->protective()) {

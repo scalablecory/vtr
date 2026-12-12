@@ -9,6 +9,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <unistd.h>
 #include <vector>
@@ -354,6 +355,109 @@ TEST_CASE("partition: bad MBRs and EBR chains are refused; no signature or no en
         }
       },
       pt::error::loop);
+}
+
+namespace {
+// An exFAT boot sector as exfat::format writes it: the jump, the name, and boot code filled
+// with 0xF4 (HLT) through byte 509, which puts 0xF4 in every MBR entry field.
+void exfat_boot_sector(std::span<std::byte> s) {
+  s[0] = std::byte{0xeb};
+  s[1] = std::byte{0x76};
+  s[2] = std::byte{0x90};
+  std::memcpy(s.data() + 3, "EXFAT   ", 8);
+  s[108] = std::byte{9}; // BytesPerSectorShift
+  for (std::size_t i = 120; i < 510; ++i)
+    s[i] = std::byte{0xf4};
+  s[510] = std::byte{0x55};
+  s[511] = std::byte{0xaa};
+}
+// A FAT32 boot sector with the boot code's error messages where Windows keeps them (from
+// 0x1AC, through the MBR entry area): synthetic text, the layout of a Windows-formatted one.
+void fat32_boot_sector(std::span<std::byte> s) {
+  s[0] = std::byte{0xeb};
+  s[1] = std::byte{0x58};
+  s[2] = std::byte{0x90};
+  std::memcpy(s.data() + 3, "MSDOS5.0", 8);
+  store_le16(s.data() + 11, 512);
+  s[13] = std::byte{8};
+  store_le16(s.data() + 14, 32);
+  s[16] = std::byte{2};
+  s[21] = std::byte{0xf8};
+  const char msg[] = "\r\nRemove disks or other media.\xff\r\nDisk error\xff\r\nPress any key to "
+                     "restart\r\n";
+  std::memcpy(s.data() + 0x1ac, msg, sizeof msg - 1);
+  s[510] = std::byte{0x55};
+  s[511] = std::byte{0xaa};
+}
+} // namespace
+
+// P12S-4: a volume boot record at LBA 0 (an unpartitioned FAT or exFAT medium) whose boot
+// code reaches into the MBR entry area is an unpartitioned disk, not a bad MBR.
+TEST_CASE("partition: an unpartitioned FAT or exFAT volume with boot code is kind::none") {
+  for (int which = 0; which < 2; ++which) {
+    disk d(4096);
+    if (which == 0)
+      exfat_boot_sector(d.block(0));
+    else
+      fat32_boot_sector(d.block(0));
+    CHECK(pt::is_volume_boot_record(d.block(0)));
+    CHECK(pt::parse_mbr(d.block(0), 4096).error() == pt::error::bad_entry);
+    auto t = read(d);
+    REQUIRE(t);
+    CHECK(t->k == pt::kind::none);
+  }
+  // Without a jump instruction, or with a BPB out of range, the same bytes are a bad MBR.
+  for (int damage = 0; damage < 2; ++damage) {
+    disk d(4096);
+    fat32_boot_sector(d.block(0));
+    if (damage == 0)
+      d.block(0)[0] = std::byte{0};
+    else
+      d.block(0)[13] = std::byte{3}; // sectors per cluster not a power of two
+    CHECK(!pt::is_volume_boot_record(d.block(0)));
+    auto t = read(d);
+    CHECK(!t);
+  }
+  // A real MBR whose entries are valid stays an MBR, whatever its boot code looks like.
+  {
+    disk d(4096);
+    fat32_boot_sector(d.block(0));
+    for (int i = 0; i < 4; ++i)
+      put_entry(d.block(0), i, 0, 0, 0, 0);
+    put_entry(d.block(0), 0, 0, 0x0c, 2048, 100);
+    auto t = read(d);
+    REQUIRE(t);
+    CHECK(t->k == pt::kind::mbr);
+  }
+}
+
+// P12S-31: a partition must not cover the table's own blocks, or a file system written into
+// it rewrites the table.
+TEST_CASE("partition: a logical partition over the next EBR, or GPT over a header, is refused") {
+  { // The logical partition at EBR 1000 runs over EBR 1100.
+    disk d(4096);
+    put_entry(d.block(0), 0, 0, 0x05, 1000, 1000);
+    put_entry(d.block(1000), 0, 0, 0x83, 10, 200);
+    put_entry(d.block(1000), 1, 0, 0x05, 100, 100);
+    put_entry(d.block(1100), 0, 0, 0x83, 150, 10);
+    auto t = read(d);
+    CHECK(!t);
+    if (!t)
+      CHECK(t.error() == pt::error::bad_entry);
+    // Ending right before it is fine.
+    put_entry(d.block(1000), 0, 0, 0x83, 10, 90);
+    CHECK(read(d).has_value());
+  }
+  { // A usable range that takes in the backup header: refused, so no entry can cover it.
+    disk d = two_partitions();
+    store_le64(d.block(1).data() + 48, 2047); // LastUsableLBA = the backup header
+    reseal(d, 1);
+    d.block(2047)[0] = std::byte{0};
+    auto t = read(d);
+    CHECK(!t);
+    if (!t)
+      CHECK(t.error() == pt::error::bad_lba);
+  }
 }
 
 TEST_CASE("partition: a device that fails its reads is an I/O error") {

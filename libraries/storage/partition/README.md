@@ -24,19 +24,26 @@ Footprint gate: `partition_footprint`, `m1_footprint_uefi`
 ## What is accepted
 
 - LBA 0 without the 0x55AA signature, or an MBR with no entries: `kind::none` (an
-  unpartitioned disk; a file system may start at LBA 0).
+  unpartitioned disk; a file system may start at LBA 0). So is a sector that fails the
+  MBR checks but is a volume boot record: a jump (EB xx 90 or E9) then "EXFAT   " or
+  "NTFS    ", or a sane BIOS parameter block (bytes per sector 512 to 4096, sectors per
+  cluster a power of two, reserved sectors and FATs nonzero, a valid media byte). FAT
+  and exFAT boot code lies where MBR entries would be, so formatters' boot sectors
+  (ours, mkfs.fat's, Windows') were read as a bad MBR (review P12S-4).
 - A protective MBR (an entry of type 0xEE) means GPT, and the GPT must be valid: a disk
   whose two GPT headers are both unusable is `bad_crc` or the like, never read as the
   MBR's partitions. A hybrid MBR's other entries are ignored.
 - GPT header: signature, revision 1.x, header size 92 to a block, header CRC, MyLBA,
-  usable range inside the disk and ordered, the entry array outside the usable range,
+  usable range inside the disk and ordered and covering neither header, the entry array
+  outside the usable range,
   entry size 128 * 2^n, at most 1 MiB of entries, the array's CRC. The primary is used
   when valid; else the backup (at the primary's AlternateLBA, or the last block).
 - GPT entries: unused ones skipped; a used one inside the usable range, first <= last,
   overlapping no other.
 - MBR: status 0x00 or 0x80, each partition inside the disk, no overlaps; an extended
   partition's EBR chain followed forward only, each EBR and logical partition inside the
-  extended partition, at most `max_logical` (64) links.
+  extended partition, a logical partition ending before the next EBR, at most
+  `max_logical` (64) links.
 
 ## Ownership, cancellation, allocation
 
@@ -61,7 +68,10 @@ addressing (LBA fields only), GPT revisions 2 and later.
   size, MyLBA, usable range, entry array position and size); entries outside the range,
   reversed or overlapping refused; more partitions than the table holds counted;
   MBR primary and logical partitions; bad MBRs, EBRs outside their partition, and EBR
-  loops (with and without a partition in the EBR) refused; a failing device; sgdisk's GPT and sfdisk's MBR read, and sgdisk
+  loops (with and without a partition in the EBR) refused; a logical partition over the
+  next EBR and a GPT usable range over the backup header refused; FAT32 and exFAT boot
+  sectors with boot code read as `kind::none`, a damaged one still refused; a failing
+  device; sgdisk's GPT and sfdisk's MBR read, and sgdisk
   accepting ours (`sgdisk -v`; a skip without the tools).
 - `partition_fuzz`: random disks (up to 128 blocks, sizes biased so headers can point
   past the data); every partition returned lies inside the disk. Seeds: a GPT made by
