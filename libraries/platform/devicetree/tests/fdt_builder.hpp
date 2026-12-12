@@ -54,15 +54,23 @@ public:
     return *this;
   }
 
-  // The blob: header, an empty reservation map, the structure block (FDT_END appended
-  // unless `terminate` is false), the strings.
+  // A /memreserve/ entry in the reservation block.
+  builder& reserve(std::uint64_t address, std::uint64_t size) {
+    reserved_.push_back(address);
+    reserved_.push_back(size);
+    return *this;
+  }
+
+  // The blob: header, the reservation map (its entries, then the terminating pair), the
+  // structure block (FDT_END appended unless `terminate` is false), the strings.
   std::vector<std::byte> finish(bool terminate = true, std::uint32_t version = 17,
                                 std::uint32_t last_comp = 16) {
     std::vector<std::byte> st = struct_;
     if (terminate)
       for (int s = 24; s >= 0; s -= 8)
         st.push_back(static_cast<std::byte>(9u >> s));
-    const std::uint32_t off_rsv = 40, off_struct = off_rsv + 16;
+    const std::uint32_t off_rsv = 40, off_struct = off_rsv + 16 +
+                                                   static_cast<std::uint32_t>(8 * reserved_.size());
     const auto off_strings = static_cast<std::uint32_t>(off_struct + st.size());
     const auto total = static_cast<std::uint32_t>(off_strings + strings_.size());
     std::vector<std::byte> out;
@@ -80,6 +88,9 @@ public:
     put(0);
     put(static_cast<std::uint32_t>(strings_.size()));
     put(static_cast<std::uint32_t>(st.size()));
+    for (std::uint64_t v : reserved_)
+      for (int s = 56; s >= 0; s -= 8)
+        out.push_back(static_cast<std::byte>(v >> s));
     for (int i = 0; i < 16; ++i)
       out.push_back(std::byte{0});
     out.insert(out.end(), st.begin(), st.end());
@@ -116,6 +127,7 @@ private:
     return off;
   }
   std::vector<std::byte> struct_, strings_;
+  std::vector<std::uint64_t> reserved_;
 };
 
 // A tree shaped like QEMU's `virt` machine (the parts the platform reads).

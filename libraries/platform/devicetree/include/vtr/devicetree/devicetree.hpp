@@ -334,7 +334,7 @@ public:
     if (be32(h) != magic)
       return std::unexpected(error::bad_magic);
     const std::uint32_t total = be32(h + 4), off_struct = be32(h + 8), off_strings = be32(h + 12),
-                        version = be32(h + 20), last_comp = be32(h + 24),
+                        off_rsvmap = be32(h + 16), version = be32(h + 20), last_comp = be32(h + 24),
                         size_strings = be32(h + 32), size_struct = be32(h + 36);
     if (total > bytes.size() || total < 40)
       return std::unexpected(error::too_short);
@@ -346,11 +346,31 @@ public:
     if (!inside(off_struct, size_struct) || !inside(off_strings, size_strings) ||
         (off_struct & 3) || (size_struct & 3))
       return std::unexpected(error::bad_layout);
+    // The memory reservation block: 8-byte aligned pairs of 64-bit address and size,
+    // ended by a pair of zeros inside the blob (Devicetree Specification 5.3).
+    if (off_rsvmap < 40 || off_rsvmap > total || (off_rsvmap & 7))
+      return std::unexpected(error::bad_layout);
+    std::size_t rsv_entries = 0;
+    for (std::uint32_t at = off_rsvmap;; at += 16, ++rsv_entries) {
+      if (total - at < 16)
+        return std::unexpected(error::bad_layout);
+      if (be64(h + at) == 0 && be64(h + at + 8) == 0)
+        break;
+    }
     blob b;
     b.b_ = {bytes.subspan(off_struct, size_struct), bytes.subspan(off_strings, size_strings)};
+    b.rsv_ = bytes.subspan(off_rsvmap, rsv_entries * 16);
     if (auto r = b.validate(); !r)
       return std::unexpected(r.error());
     return b;
+  }
+
+  // The i-th entry of the memory reservation block (the source's /memreserve/): memory
+  // the firmware keeps for itself, which the OS must not hand out; nothing past the last.
+  [[nodiscard]] std::optional<reg_entry> reservation(std::size_t i) const noexcept {
+    if (i >= rsv_.size() / 16)
+      return std::nullopt;
+    return reg_entry{be64(rsv_.data() + 16 * i), be64(rsv_.data() + 16 * i + 8)};
   }
 
   [[nodiscard]] node root() const noexcept { return root_; }
@@ -458,27 +478,34 @@ public:
   }
 
   // The address a DMA master at `n` puts on its bus to reach CPU physical address `phys`:
-  // through the `dma-ranges` of the nearest bus above `n` that has one; `phys` itself if
-  // none has (a 1:1 bus), nothing if `phys` lies outside every entry.
+  // through the `dma-ranges` of every bus above `n`, from the root down, each taking the
+  // address in its parent's space to its own (the BCM2711 nests two). A bus without
+  // `dma-ranges`, or with an empty one, passes the address through (1:1); nothing if the
+  // address lies outside every entry of a bus that has some.
   [[nodiscard]] std::optional<std::uint64_t> dma_address(const node& n,
                                                          std::uint64_t phys) const noexcept {
     std::array<node, max_depth> l;
     const std::size_t k = lineage(n, l);
-    for (std::size_t b = k - 1; k && b-- > 0;) {
+    std::uint64_t at = phys;
+    for (std::size_t b = 0; b + 1 < k; ++b) {
       const auto p = l[b].find("dma-ranges");
-      if (!p)
+      if (!p || p->value.empty())
         continue;
-      if (p->value.empty())
-        return phys;
+      bool hit = false;
       for (std::size_t e = 0;; ++e) {
         const auto w = l[b].dma_range(e);
         if (!w)
-          return std::nullopt;
-        if (phys >= w->parent && phys - w->parent < w->size)
-          return w->child + (phys - w->parent);
+          break;
+        if (at >= w->parent && at - w->parent < w->size) {
+          at = w->child + (at - w->parent);
+          hit = true;
+          break;
+        }
       }
+      if (!hit)
+        return std::nullopt;
     }
-    return phys;
+    return at;
   }
 
   // The interrupt controller `n`'s interrupts go to: its `interrupt-parent`, or the
@@ -658,7 +685,12 @@ private:
     return go;
   }
 
+  static constexpr std::uint64_t be64(const std::byte* p) noexcept {
+    return (std::uint64_t{detail::be32(p)} << 32) | detail::be32(p + 4);
+  }
+
   detail::blocks b_;
+  std::span<const std::byte> rsv_; // the reservation entries, the terminator excluded
   node root_;
 };
 
