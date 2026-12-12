@@ -61,7 +61,31 @@ with unsupported_extension (one extension lookup in the record-based server).
   transport parameters remembered with the ticket, RFC 9001 4.6), or when another QUIC
   version needs different labels.
 
+## Amendment 1 (2026-12-12, review P11T)
+The fresh-session review (`plan/reviews/2026-12-12-p11-tls-quic-h2.md`) found the
+following; the decision stands, with these changes:
+- PROTOCOL_VIOLATION also for a post-handshake CertificateRequest (RFC 9001 4.4) and a
+  NewSessionTicket whose early_data is not 0xffffffff (4.6.1); 0xffffffff is accepted (no
+  0-RTT is sent with it). The connection also refuses CRYPTO data that extends past the
+  end of a level TLS has left when it never reaches TLS (a gap, 4.1.3): `on_crypto` checks
+  once the next level's read keys are in.
+- `with_record_size_limit` and `with_quic` refuse each other in either order, and `core`
+  refuses a provider that sets both by hand.
+- The adapter's storage is configurable, with documented defaults:
+  `tls_client_session<P, A, Reassembly, Ticket, Scratch = Ticket + 1024, Params>` and
+  `tls_server_session<P, Signer, Reassembly, Scratch = 8192, Params>`. A client whose
+  ClientHello with a kept ticket does not fit its scratch offers no ticket and does a full
+  handshake (`tls::client::start`, both modes): a ticket's size is the server's choice,
+  and a server must not be able to stop the client from reconnecting. The server's
+  Scratch default follows the connection's default CryptoBuffer (8192), the real bound of
+  the server's whole Handshake flight.
+- The server hands QUIC the transport parameters of the ClientHello it answers with a
+  ServerHello (the second after a HelloRetryRequest), once: the connection applies what
+  the transcript goes on with.
+- The server wipes the resumption master secret once its tickets are out (the QUIC
+  machine lives as long as the connection).
+
 ## Evidence
-- RFC 9001 4.1, 4.8, 5.1, 6, 8.1 to 8.4 (rfc-editor.org text, read 2026-12-12).
+- RFC 9001 4.1, 4.4, 4.6.1, 4.8, 5.1, 6, 8.1 to 8.4 (rfc-editor.org text, read 2026-12-12).
 - `libraries/security/tls/include/vtr/tls/connection.hpp`, `client.hpp`, `server.hpp`, read
   2026-12-12.
