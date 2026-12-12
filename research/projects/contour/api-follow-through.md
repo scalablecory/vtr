@@ -28,7 +28,16 @@ CR-R1: process-time stage-owned alias rejection lost detail. The report was
 committed in `07568de6` before the fix. A retained test built against the unfixed
 branch failed exactly on missing `stage_detail` (one case, one failure; local
 `build/contour-api-cr-r1-before.log`). The implementation now captures cause/index
-before the sticky failure. Final evidence is still pending below.
+before the sticky failure. Final evidence is recorded below.
+
+Further caller inspection found CR-R2: adding an empty base preserved layout
+but broke the original positional progress aggregate initializer. The independent
+report was committed before fixes in `03e4f4cb`. The retained
+[compatibility probe](progress_compatibility.cpp) failed to compile on that form,
+then compiled/ran after `8f2fafbd` restored four direct fields for the no-detail
+specialization. Native audio-process tests now compile positional/designated
+initializers and assert unchanged default cascade size/alignment. Typed selected
+progress remains separate. Both findings have independent follow-up dispositions.
 
 ## Code boundaries and costs
 
@@ -82,19 +91,131 @@ positive attack boost, limiter or instrument-separation guarantee is added.
 
 ## Verification ledger
 
-In progress. The compiled two-stage caller and failing-first CR-R1 reproduction
-are recorded above. Initial integration configuration found a duplicate CTest
+The compiled two-stage caller and failing-first CR-R1/CR-R2 reproductions are
+recorded above. Initial integration configuration found a duplicate CTest
 footprint name on the second example; the second example now has a distinct run
 test and uses the existing minimal-consumer footprint gate. No product behavior
 was exercised by that configuration failure.
 
-Planned/current checks: core overlap boundaries; prepared-curve independent
-references; controller long-double oracle, repeated attacks and finite ramps;
-two-stage shared-readonly/conflicting-write layouts, binding/runtime cause
-transport, sticky detail, moving windows and reset; full WAV oracle, CLI, parser
-campaign and allocation watch; GCC/Clang/ASan/FMA; component gates, standalone
-packaging, freestanding links/runtime and default no-dynamics footprint; scoped
-compliance and retained source mutations. Results, measured modulation products
-and guarded timing attempts will be filled from completed logs, not inferred from
-source review. Calibration, desired analog character and comparative listening
-remain separate open questions.
+GCC, optimized Clang and ASan pass 97 native cases: core 8, envelope 3, gain curve
+3, dynamics 6, controller 6, sample conversion 5, WAV 6, filter design 4, audio
+process 7, Contour 3, serial composition 7, WAV simulation 9, cross-component
+model/allocation/streaming 30. The example, CLI and default no-dynamics footprint
+also pass. ASan replays 38 sample, 41 WAV and 42 configuration corpus inputs;
+the two new configuration seeds were added after the first GCC/Clang replays.
+
+After the narrow default-progress compatibility fix, all three hosted profiles
+again pass the 56 affected native consumer cases (audio process, both Contour
+suites, WAV simulation and cross-component model), example/CLI/footprint and 42
+config seeds. Unchanged primitive checks remain covered by the earlier full run.
+Explicit x86-64-v3/FMA contraction passes 43 cases across changed media suites,
+WAV simulation and both selected cross-component dynamics cases; affected
+post-compatibility FMA consumers pass again (18 cases). Logs:
+`build/contour-api-hosts.log`, `contour-api-compat-consumers.log`,
+`contour-api-fma.log`, `contour-api-compat-fma.log`.
+
+The parser's ASan/UBSan campaign is clean over 3,931,021 executions in 60 seconds,
+179 edges / 592 features, with no corpus merge (`build/contour-api-fuzz.log`).
+The scoped riff-wave compliance check passes. Independent review reads all new
+production headers, tests/caller, split WAV composition, configs/seeds and retained
+probes; it reports no remaining concrete source defect after CR-R1/CR-R2 fixes.
+All five affected component gates pass: core, gain-curve, audio-dynamics,
+audio-process and Contour. They include three hosted profiles, dependency/release
+checks, standalone build/tests and four freestanding links. The final runtime
+probe actually executes one- and two-stage dynamic processing plus a live target
+update on x86-64, AArch64, Cortex-M and RV32 QEMU; all four pass.
+
+Formatting passes for the changed implementation; the full optimized build and
+77-TU tidy pass. The compatibility-only native test also passes its selected tidy
+check. Independent review resolves both CR-R1 and CR-R2 and reads the final
+freestanding lifecycle and automation measurement, with no further concrete defect.
+
+All 40 retained compile-valid source mutations are killed: 22 migrated dynamics
+recipes and 18 API/parser/I/O recipes, with zero invalid or surviving mutations.
+They prove independent relief timing, finite/retargeted ramps, zero-amount
+advancement, state bounds, cross-access conflicts, original bind/runtime causes,
+sticky detail, reset targets, allocation freedom, numerical transfer and parser/
+I/O termination. Originals are restored byte-for-byte; no saved mutation files
+remain. The restored-source GCC build again passes all 97 native cases, example,
+CLI, footprint and three replays (38/41/42 inputs). The compatibility and layout
+probes compile/run against that restored source. Scoped compliance and whitespace
+checks pass; no PDFs are tracked.
+
+Local logs: `build/contour-api-gates.log`, `contour-api-final-lint.log`,
+`contour-api-compat-lint.log`, `contour-api-qemu-mutations.log`,
+`contour-api-restored.log`. Reproduce mutations serially, with no other
+source-reading build/probe/fuzz/tidy job active:
+
+```
+python3 tools/mutate.py --spec examples/contour-wav/dynamics-mutations.json
+python3 tools/mutate.py --spec examples/contour-wav/api-mutations.json
+```
+
+## Layout and modulation characterization
+
+The retained [layout probe](layout_measure.cpp) compares the default path with
+the original field-layout mirrors. On this x86-64 host:
+
+| Object | Bytes |
+| --- | --- |
+| Default cascade / progress | 104 / 48 (unchanged) |
+| Single detailed dynamic cascade / progress | 144 / 80 |
+| Two-stage detailed cascade / progress | 192 / 88 |
+| Per-group mutable control state / cold geometry | 40 / 16 |
+| Caller-owned prepared band plan / dynamics processor object | 424 / 192 |
+
+The default layout checks are compile-time assertions, including alignment;
+selected sizes are target-specific observations, not fixed ABI promises. There is
+still no heap allocation, hidden stream buffering or coroutine frame. Local
+output: `build/contour-api-layout.log`.
+
+Rerunning the actual-node [artifact probe](bass_dynamics_measure.cpp) gives the
+same printed stationary numbers as the earlier implementation across 10/48/192
+kHz: maximum observed gain ripple 0.002764 dB; harmonics 2–5/fundamental at most
+2.2037345e-5; selected two-tone IMD at most 2.45562871e-4; DC/fundamental RMS at
+most 2.85811587e-6 (`build/contour-api-artifacts.log`). The earlier report states
+the exact signals, settled measurement interval and marker bins. This is a new
+run, not an assumption that the implementation change preserved those numbers.
+
+The new repeated-attack control test separates relief speed from sustained
+recovery and compares an independent long-double oracle. Those mechanism tests
+and stationary measurements do not establish preferred musical voicing, universal
+alias/true-peak limits or original-ZO texture. No random hiss/noise is introduced.
+Structural changes/reset still have explicit transition hazards. Calibration,
+broader artifact sweeps and comparative listening remain separate open work.
+
+The retained [live amount probe](automation_measure.cpp) also measures the new
+10 ms fade from amount 0.8 to zero after two seconds of a settled 120 Hz cosine.
+It checks exact completion and isolates the per-sample gain-modulation increment
+using the discrete product difference, independently tracking the band state.
+For peak amplitude 0.5:
+
+| Rate | Ramp frames | Hypothetical abrupt jump at the event, FS | Largest observed modulation increment, FS |
+| --- | --- | --- | --- |
+| 10 kHz | 100 | 0.211676923 | 0.00254711534 |
+| 48 kHz | 480 | 0.212253843 | 0.000527308617 |
+| 192 kHz | 1920 | 0.212278395 | 0.000131658290 |
+
+The probe also checks amplitude 0.2; all six cases pass. This characterizes one
+fade-down event, including the detector's own gain variation. It is not a noise
+floor, spectral/alias bound, audibility threshold or re-enable-transient test.
+It gives no click-free guarantee for every waveform/control combination. Log:
+`build/contour-api-automation.log`. Stationary and automation measurements are
+amplitude/control observations, not CPU timing measurements.
+
+## Remaining timing gate
+
+After all owned compiler/test/mutation/probe jobs exited, guarded measurements
+for signal-envelope, gain-curve, audio-dynamics, audio-process and Contour all
+refused at load 19.32 (limit 1.00), exit 75. No benchmark ran. The guard found
+external tidy jobs; still-running process directories were confirmed in other
+worktrees. Host: Intel Core i7-4810MQ at 2.80 GHz, Linux 7.0.0-44 x86-64,
+glibc 2.39. Log: `build/contour-api-perf-attempt.log`.
+
+The [new-library skill](../../../.claude/skills/new-library/SKILL.md) requires
+"Take numbers only on a quiet machine". First quiet baselines and measured
+before/after CPU costs remain an explicit release-check gap; no throughput or
+real-time CPU-budget improvement is claimed. The software changes and functional
+verification above are complete for the reviewed scope. The owning release item
+remains partial until quiet measurements are available; calibration/listening
+and broader artifact work remain separately open.

@@ -156,3 +156,78 @@ Provide a no-detail specialization with the original four direct fields and no
 base; the selected detailed specialization can retain its typed optional context.
 Check positional initialization, designated initialization and unchanged default
 size/alignment. This requires no new default-path storage or processing work.
+
+## Final CR-R2 disposition
+
+**CR-R2 is resolved by `8f2fafbd`.** Read the committed no-detail specialization,
+native compile-time positional/designated initializer assertions, native default
+cascade size/alignment assertions, and retained
+`research/projects/contour/progress_compatibility.cpp`. The specialization restores
+the original four direct aggregate fields with their default initializers and no
+base. Detailed progress retains its selected typed context; the default path
+gains no storage or recurring work. The existing retained layout probe separately
+checks default progress size/alignment against the original field mirror.
+
+Read `build/contour-api-cr-r2-before.log`: the legacy positional initializer fails
+to compile on the empty-base form, with the diagnostic that the fault-context base
+initializer must be brace-enclosed. The parent reports the retained probe compiles
+and runs after specialization. The report was committed before the fix in
+`03e4f4cb`; this is meaningful failing-first source-compatibility evidence.
+
+No additional source defect was identified in this narrow follow-up. No build,
+mutation or runtime edit was performed by the reviewer. The parent reports all
+97 native cases passed three hosted profiles before this narrow fix, 43 FMA cases
+passed, the parser campaign completed 3,931,021 executions in 60 seconds with
+179 edges/592 features and no finding, and stationary artifact numbers were
+unchanged at printed precision. Affected consumers and gates are being rerun
+after the compatibility fix; those final results remain the author's evidence
+to record. Calibration, comparative listening and quiet performance-baseline
+limitations remain explicit.
+
+## Final read-only closure
+
+Read the final freestanding probe's complete composition lifecycle. The static
+cascade explicitly unbinds before the same state/frame scratch is reused by the
+single dynamic cascade; that dynamic cascade explicitly unbinds before the node
+and shared outer storage are borrowed by the two-stage composition. Both dynamic
+nodes retain separate workspace and share only the immutable plan. The serial
+probe exercises an actual live target update and admitted frame. No overlapping
+processing owner remains from the earlier compositions. No issue was found in
+this lifecycle follow-up.
+
+Read `research/projects/contour/automation_measure.cpp` in full. It runs the actual
+node on float32-quantized 120 Hz input at 10/48/192 kHz and amplitudes 0.2/0.5,
+settles for two seconds, then fades amount from 0.8 to exact zero over the prepared
+frame count. It independently tracks the band recurrence, verifies the discrete
+increment decomposition and reports the largest gain step and gain-modulation
+increment. Its abrupt-change comparator uses the preceding sample's gain and
+band value. This characterizes that particular automation event; it does not
+establish spectral/audibility/true-peak bounds or the behavior of re-enabling
+frozen histories. The source states those limits. No measurement code or runtime
+source was changed by the reviewer.
+
+The parent supplies completed results: all five affected component gates pass;
+the two-stage/live-update freestanding runtime probe passes all four QEMU profiles;
+and all 40 serialized compile-valid retained mutations are killed (22 dynamics,
+18 API/moved-parser/I/O), with zero invalid or surviving mutants. These results
+were not independently rerun by this reviewer. CR-R1 and CR-R2 remain resolved;
+no further concrete source defect was identified in the reviewed scope.
+
+At closure the restored-source GCC suite, CLI/corpus/footprint and compatibility/
+layout probes are still finishing, and final guarded performance attempts have
+not been recorded. The author must record their actual completion and outcomes
+separately; this report does not infer them from earlier runs. Numerical voicing,
+calibration, broad artifact and comparative-listening limitations remain explicit.
+
+## Author completion addendum
+
+The final restored-source GCC run passes all 97 native cases, example, CLI,
+default footprint and 38/41/42 corpus replays. Both retained compatibility and
+layout probes compile/run after restoration; all mutation originals are removed.
+All 40 valid mutations were killed with no invalid/survived results. Whitespace
+and scoped riff-wave compliance checks pass. After owned jobs exit, all five
+guarded timing attempts refuse at load 19.32 (limit 1.00), exit 75, with external
+tidy processes confirmed in other worktrees. No benchmark ran. Final conditions
+and logs are in the [implementation evidence](../../research/projects/contour/api-follow-through.md).
+These are the author's completed results, not an independent rerun. Both review
+findings remain resolved; the performance/calibration/listening limits remain.

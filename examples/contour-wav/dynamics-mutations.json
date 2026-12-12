@@ -133,7 +133,7 @@
     "to": "parameters[i].milliseconds ? x * .01 : x",
     "test": "contour_wav_sim",
     "filter": "dynamics config validates",
-    "why": "All fifteen parsed control values and time units."
+    "why": "All parsed control values and time units."
   },
   {
     "file": "examples/contour-wav/app.hpp",

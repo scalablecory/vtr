@@ -85,3 +85,8 @@ FMA, mutation and allocation-watch evidence is recorded in the
 [validation report](../../../research/projects/smartvektor/wav-example.md).
 `audio_process_bench` provides the first benchmark target; quiet-machine baseline
 numbers remain pending and no throughput claim is made from smoke runs.
+Current serial-stage composition and typed-fault checks are in the seven
+`contour_dynamics_test` cases; source/layout compatibility assertions are in
+`audio_process_test`. Final gates, four-profile runtime, 40 mutations and
+allocation/streaming evidence are recorded in the
+[API follow-through report](../../../research/projects/contour/api-follow-through.md).

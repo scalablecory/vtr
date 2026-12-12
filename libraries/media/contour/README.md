@@ -73,5 +73,9 @@ The optional dynamic path adds a long-double full-chain oracle, exact moving-win
 state/output checks and cross-stage alias/allocation tests. Its profile, artifact,
 fuzz and mutation evidence is in the
 [bass dynamics report](../../../research/projects/contour/bass-dynamics-implementation.md).
+The subsequent [API-reviewed follow-through](../../../research/projects/contour/api-follow-through.md)
+records independent relief timing, live target ramps, reusable serial composition,
+typed diagnostics, compatibility checks and final validation. Runnable two-band
+caller: `contour_chain_example` (`examples/chain.cpp`).
 `contour_bench` provides the first benchmark target; quiet-machine baseline
 numbers remain pending and no throughput claim is made from smoke runs.

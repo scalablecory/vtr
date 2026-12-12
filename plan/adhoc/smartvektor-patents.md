@@ -470,8 +470,9 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       two-stage composition, structured faults and thinner WAV orchestration.
       Caller contract, decisions and review: [API review](smartvektor-patents-api-review.md).
       Owner delegates implementation choices in this session; verification and
-      independent review still apply. Runtime implementation is in validation;
-      current evidence: `research/projects/contour/api-follow-through.md`.
+      independent review pass. Software changes are verified; partial release
+      status: first quiet timing baselines remain unavailable. Evidence:
+      `research/projects/contour/api-follow-through.md`.
 - [ ] Implement the owner-authorized bass dynamics change: independent envelope,
       gain-curve and linked dynamic-band components, optional binary64 wet-frame
       composition, WAV configuration/storage integration, meaningful numerical/
@@ -1099,3 +1100,24 @@ current research/design scope; they are not claimed complete by documentation.
   before reusing frame/state storage for dynamic compositions, matching the
   reviewed exclusive-borrow contract. No DSP behavior changed; final Contour
   links/runtime checks exercise this corrected test lifecycle on all four profiles.
+- 2026-12-12: All five affected component gates pass (core, gain-curve,
+  audio-dynamics, audio-process, Contour), including standalone packages and four
+  freestanding links. Full format/77-TU tidy passes; compatibility consumers pass
+  all three hosted profiles. Retained stationary artifacts are unchanged at
+  printed precision; a new actual-node live-amount probe characterizes six
+  fade-down events and exact ramp completion without claiming audibility or
+  universal alias/peak bounds. Final serial QEMU/mutation/restoration work remains.
+- 2026-12-12: API-reviewed follow-through software verification completes. All
+  97 native cases pass three hosted profiles, 43 FMA cases pass (affected
+  compatibility consumers rerun), parser fuzzing is clean over 3,931,021
+  executions/60 seconds, and all five package gates pass. Actual two-stage/live
+  processing runs on four QEMU profiles. All 40 compile-valid mutations are
+  killed with zero invalid/survived; restored-source GCC again passes 97 cases,
+  CLI/example/footprint and 38/41/42 corpus replays. Compatibility/layout probes
+  pass after restoration, and no saved originals remain. Independent review
+  resolves CR-R1/CR-R2 with failing-first evidence and finds no remaining concrete
+  source defect. Both stationary and live-amount artifacts are measured with
+  explicit limits. Final guarded timing attempts refuse at load 19.32 (limit
+  1.00), external tidy jobs confirmed in other worktrees, exit 75; no benchmark
+  ran. Software is ready for use/listening trials; release status stays partial
+  for quiet CPU baselines, with broader character/calibration work still open.

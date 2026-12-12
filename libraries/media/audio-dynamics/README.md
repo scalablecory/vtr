@@ -45,6 +45,8 @@ prepared initial settings. `unbind` releases borrows. The processor cannot be
 copied/moved. Synchronous: no in-flight work after return. During a composition
 borrow only read-only queries and `set_controls` are allowed on individual nodes;
 processing/reset/rebind/unbind must be coordinated by the composition owner.
+Bind validation is worst-case O(C*G) for nonempty-group coverage; per-frame work
+is O(C+G). There is no hidden temporary count allocation during validation.
 
 `set_controls({amount,punch_preserve})` validates [0,1] targets without resetting
 history. `control_seconds` defaults to 0.01 s. A changed target ramps from current
