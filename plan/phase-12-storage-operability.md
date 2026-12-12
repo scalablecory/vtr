@@ -34,11 +34,9 @@ Storage is developed against QEMU's emulated devices.
         Until the item below is done, the items above are partial:
         - `fat`: P12S-1, -5, -6, -40;
         - `exfat`: P12S-2, -3;
-        - `partition`: P12S-4;
-        - the contract and `block`: P12S-7, -8, -33;
-        - `block_file`: P12S-34;
-        - virtio-blk: P12S-25;
-        - `nvme`: P12S-23, -24.
+        - `partition`: P12S-4.
+        The block-device half (the contract and `block`: P12S-7, -8, -33; `block_file`:
+        P12S-34; virtio-blk: P12S-25; `nvme`: P12S-23, -24) is fixed.
   - [ ] Fix the storage review's findings, each with a test that fails first:
     - P12S-1: FAT's FSInfo free count is a hint. A count of 0 must not refuse allocation.
     - P12S-2: after a cut mid-rename, exFAT must not free clusters still in use under the
@@ -48,13 +46,22 @@ Storage is developed against QEMU's emulated devices.
       exFAT media, and our own `exfat::format`).
     - P12S-5: overflow of offset plus length in FAT `write`.
     - P12S-6: `fat::format` must refuse cluster sizes that aren't a power of two.
-    - P12S-7, -8: the contract tests durability after flush, and writes from a lease
-      offset that isn't zero.
+    - [x] P12S-7, -8: the contract tests durability after flush (`flush_durable`, on
+      fixtures that can cut the power), and writes from a lease offset that isn't zero
+      (`write_offset`). P12S-9: `memory_device`'s failing ranges no longer wrap.
     - P12S-20 to P12S-25: the plausible bugs, the NVMe doorbell stride, NVMe's maximum
-      transfer, and virtio-blk's `size_max` and `seg_max`.
-    - P12S-30 to P12S-36: the hazards and the surviving mutations.
+      transfer, and virtio-blk's `size_max` and `seg_max`. Done: P12S-23 (init refuses
+      a stride past `registers::mapped()`), P12S-24 (an MDTS below a block refused),
+      P12S-25 (`size_max` below a block or `seg_max` 0 refused at init).
+    - P12S-30 to P12S-36: the hazards and the surviving mutations. Done: P12S-33
+      (`memory_device` tears in any arrangement and can lose or tear writes larger than
+      the log; the old shape is `tear_shape::new_prefix`), P12S-34 (a short write
+      tested through `RLIMIT_FSIZE`), P12S-35 (recorded in the virtio README), and the
+      three surviving block-device mutations now killed.
     - P12S-40: FAT appends without walking the whole chain.
-    - The seven places where the documentation disagrees with the code.
+    - The seven places where the documentation disagrees with the code. Done: the nvme
+      README on MDTS, the `blk.hpp` comment on `seg_max`, decision 0051 on the
+      simulated device's model (amended).
   - [x] Footprint: the M1 gates forbid NVMe and exFAT code (`m1_footprint_uefi`,
         `m1_footprint_linux`, `m1_footprint_tap`; the Linux ones also FAT and
         `block_file`).
@@ -71,9 +78,9 @@ Storage is developed against QEMU's emulated devices.
   - [x] The adversarial review of the storage crash guarantees (fat and exfat): the same
         report. partial: the sweeps sample rather than prove. Each cut is one random
         draw, with one workload and one cache size, and nothing is written after the
-        cut. The simulated device is gentler than decision 0051 allows (P12S-30, P12S-33).
-        Fix item: sweeps that are exhaustive or seeded over many draws, a small cache,
-        writes after the cut, and fault shapes that are as harsh as 0051 allows.
+        cut (P12S-30). Fix item: sweeps that are exhaustive or seeded over many draws, a
+        small cache, and writes after the cut. The simulated device's fault shapes are
+        now as harsh as 0051 allows (P12S-33).
 - [ ] Raw flash and a power-loss-safe filesystem for it, compatible with littlefs. These
       are the storage for M3's constrained targets, which have flash and no block
       device. The flash contract has three implementations: memory with power cuts, 13b's
