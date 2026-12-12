@@ -29,6 +29,13 @@ GAP-23).
 - [x] Section F, radio networks, GAP-21 to GAP-25 (2026-12-11): shared foundations,
       Bluetooth LE, Thread, MeshCore; Meshtastic (GAP-24) ruled out by the owner as
       unfriendly to interoperability.
+- [x] Section G, the io_uring backend and an I/O buffer pool, GAP-26 to GAP-29
+      (2026-12-11), from the source: buffer rings (required by the owner), nine other
+      performance candidates, the stream-contract design, hosted sockets IPv4 only.
+- [ ] untested: every performance candidate in GAP-27 (reasoned from the code, not
+      measured).
+- [ ] GAP-28 as a decision record amending 0011 and 0012, once the owner agrees with
+      its shape.
 - [ ] untested: section F's protocol facts, licences and trademarks (from memory; each
       finding lists what to verify before it becomes a plan item).
 - [ ] untested: GAP-6's claim that ML-KEM's TLS code points are settled (from memory;
@@ -82,3 +89,18 @@ whether third-party co-processor firmware and test peers are acceptable for them
   (TLS server, HTTPS integration) and on a source for the certificate, which no phase
   plans; the first work item is a browser check that a self-signed page is offered
   Web Bluetooth at all.
+- 2026-12-11: the owner asked whether the io_uring backend avoids liburing and uses
+  registered buffer rings. It avoids liburing; it uses no buffer rings (the only
+  register call is the opcode probe). The owner: "buffer rings is absolutely required.
+  add that to the doc. additionally, look over the uring implementation -- if this gap
+  exists, i wonder if other performance is left on the table. additionally, take a
+  look at the stream API and devise a clean way to expose an 'I/O buffer pool'
+  concept. the stream API needs to work for all platforms this project targets."
+  Section G written from the source. Findings: the README's reason for declining
+  provided buffers (ownership) does not hold, since a lease already carries its
+  release path and `packet_device::receive` already returns different storage; the
+  measurement behind it missed memory per idle connection, which is the larger
+  effect (the HTTP server pins one buffer per open connection). The design (GAP-28)
+  adds a `buffer_source` concept and a `buffered_read_stream` capability with the
+  pool bound by the composition root; on the native stack the same call can hand
+  over the receive frame without a copy.
