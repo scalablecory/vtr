@@ -2,7 +2,8 @@
 
 Call reexec_in_netns() first thing in a test script; it re-executes the script under
 `unshare -Urn` (root inside the namespace, nothing outside). Then build the topology with
-the functions below. See CLAUDE.md for the background.
+the functions below. See design/toolchains.md ("The network namespace lab") for the
+background.
 """
 import os
 import socket

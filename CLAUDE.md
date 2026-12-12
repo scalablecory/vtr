@@ -122,19 +122,6 @@ appear (check-deps enforces it). Each has its own
   libstdc++ headers. Firmware entry points and calls need `__attribute__((ms_abi))`.
   Native code has no compiler-rt: avoid 128-bit division (`__udivti3`). Clang rejects
   libstdc++ headers under `-mgeneral-regs-only`, so the ISR file includes none.
-  AArch64 images (`cmake/toolchains/aarch64-freestanding.cmake`) compile for
-  `aarch64-linux-gnu` with the same headers, `-mno-outline-atomics` (no libgcc
-  `__aarch64_*` helpers), and save the SIMD registers on exception entry instead.
-  Cortex-M (decision 0038, `cmake/toolchains/cortex-m33-freestanding.cmake`): devkitARM's
-  `arm-none-eabi-g++` 16.1 in `/opt/devkitpro/devkitARM/bin` (not on PATH), its own
-  freestanding libstdc++ headers, libgcc from the `thumb/v6-m/nofp` multilib. There,
-  `uint32_t` is `unsigned long` (so `std::min(size_t, uint32_t)` does not compile), there
-  is no `__int128`, and 64-bit atomics are not lock-free (they fail to link).
-  RV32, the RP2350's Hazard3 cores (decision 0041, `cmake/toolchains/riscv32-freestanding.cmake`):
-  xPack's `riscv-none-elf-g++` 15.2 in `~/.local/opt/xpack/xpack-riscv-none-elf-gcc-15.2.0-1/bin`
-  (not on PATH; Ubuntu's `riscv64-unknown-elf-gcc` has no libstdc++), libgcc from the
-  `rv32imc` multilib. The same 32-bit rules as Cortex-M. clang-tidy needs
-  `--target=riscv32-unknown-elf` (`check.py` adds it).
 - Boot under QEMU:
   ```sh
   qemu-system-x86_64 -machine q35,accel=kvm -cpu host -m 256 -display none -serial stdio \
@@ -143,33 +130,17 @@ appear (check-deps enforces it). Each has its own
     -device isa-debug-exit,iobase=0xf4,iosize=0x04
   ```
   Writing value `v` to port 0xf4 exits QEMU with status `(v << 1) | 1`; tests use this.
-  AArch64 (decision 0036): `tools/test-runner/qemu_run.py --arch aarch64 --image X.img`
-  builds the command (`-machine virt,acpi=off,gic-version=2 -cpu max`, AAVMF pflash,
-  `-semihosting-config enable=on,target=native`: the image exits with semihosting, 33
-  success and 35 failure as on x86). `-cpu max` is needed for FEAT_RNG. The ESP holds
-  `EFI/BOOT/BOOTAA64.EFI` (`mkesp.sh ... aarch64`). AAVMF grows QEMU's device tree past
-  its header's original size: read the size from the header.
-  Boards without UEFI (decisions 0049, 0050; preset `qemu-aarch64-kernel`): QEMU 11.1.4
-  built from source in `~/.local/opt/qemu-11.1.4` (the system QEMU is 8.2, without
-  `raspi4b`); `qemu_run.py --arch aarch64-kernel --machine raspi3b|raspi4b|virt|xlnx-zcu102
-  --dtb D --image X.img` boots an arm64 Image with `-kernel` (`--serial 1`: the Pi's mini
-  UART; `VTR_QEMU_PREFIX=/usr` runs the system QEMU; `--input TEXT --input-after REGEX`
-  types on the console). The build has pixman from headers unpacked in
-  `~/.local/opt/pixman-0.42.2-dev` (decision 0049), so xlnx-zcu102 runs on it too. QEMU makes no tree for the raspi and zcu102 machines: ours are
-  `platforms/aarch64-kernel/dts/`, compiled by `tools/image-builder/dts2dtb.py` (there is
-  no `dtc`). With the MMU off, memory is Device memory and an unaligned access faults
-  (QEMU 11 enforces it, 8.2 did not): the profile builds with `-mstrict-align`.
-- Network tests run without root in `unshare -Urn`: create `tap0`, add an address and
-  `ip route add 224.0.0.0/4 dev tap0` (needed for mDNS), run dnsmasq with
-  `--user=root --group=root --port=0 --conf-file=/dev/null` and `LD_PRELOAD` of the
-  `tools/netns/nosetgroups.c` shim (setgroups is denied in the namespace), attach QEMU with
-  `-netdev tap,ifname=tap0,script=no,downscript=no`. Use `tcpdump -Z root` inside the
-  namespace. The tap has no carrier until QEMU attaches. `dig -p 5353 @224.0.0.251 <name>.local` does
-  not work (dig connects its socket to the group, so the responder's unicast reply is
-  dropped): query from an unconnected socket (as `examples/web-app/tests/m1_test.py` does) or
-  use `dig -p 5353 @<responder address>`. The host runs avahi-daemon on port 5353, so mDNS
-  tests belong in a namespace. `tools/netns/m1_lab.py` does all of this; see the
-  `debug-network` skill.
+- Other targets: read the section of `design/toolchains.md` before building or booting.
+  - **AArch64 UEFI** (`qemu-aarch64`): build flags, `qemu_run.py --arch aarch64`,
+    semihosting exit codes, the ESP name, AAVMF's grown device tree.
+  - **AArch64 kernel boards** (`qemu-aarch64-kernel`): QEMU 11.1.4 in `~/.local/opt`,
+    raspi3b/4b, virt, zcu102, our `dts/` and `dts2dtb.py`, `-mstrict-align`.
+  - **Cortex-M** (`qemu-cortex-m`): devkitARM's `arm-none-eabi-g++` 16.1, not on PATH;
+    32-bit rules (`uint32_t` is `unsigned long`, no `__int128`, 64-bit atomics).
+  - **RV32** (`qemu-riscv32`): xPack's `riscv-none-elf-g++` 15.2 in `~/.local/opt`, not
+    on PATH; the Cortex-M rules; clang-tidy's `--target`.
+  - **Network namespace lab**: `tools/netns/m1_lab.py` and the `debug-network` skill; the
+    manual recipe (`unshare -Urn`, tap, dnsmasq shim, mDNS traps) is in the design note.
 
 ## Working practices
 

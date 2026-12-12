@@ -5,7 +5,27 @@ heap and containers.
 
 Names: target `vtr::simulation`, include `<vtr/sim/...>`, namespace `vtr::sim` (decision 0035).
 
-Deterministic simulation for tests:
+Deterministic simulation for tests: a virtual clock, seeded randomness and simulated
+devices with latency and faults. The same seed and inputs produce the same event trace,
+so a failure reproduces exactly. The devices implement the async-io contracts through
+the same op-table ownership machinery as the io_uring backend.
+
+- a world of totally ordered events with a replayable trace hash;
+- simulated byte streams, datagram networks and Ethernet segments;
+- allocation failure injection for memory providers.
+
+## Files
+
+- `include/vtr/sim/world.hpp`: `world`, `rng`, `virtual_clock`.
+- `src/world.cpp`: scheduling and running due events, waiting (the blocking source),
+  `run(task, limit)` and the trace hash.
+- `include/vtr/sim/devices.hpp`: `io_backend` (the op table), stream pairs, datagram
+  networks and sockets, Ethernet segments and packet ports.
+- `src/devices.cpp`: the simulated devices' operations, delivery and faults.
+- `include/vtr/sim/memory.hpp`: `faulty_provider`.
+
+## API
+
 - `vtr/sim/world.hpp`: `world` (virtual clock, seeded `rng`, events ordered by time then
   insertion, trace hash for replay checks, `run(task)`), `virtual_clock`. A world is an
   `io::blocking_event_source`, so an executor can be driven by it.

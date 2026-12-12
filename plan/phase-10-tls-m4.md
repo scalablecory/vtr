@@ -134,7 +134,9 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
         (the mutant hangs). `segmenting_tap_device` is in no composition yet (P9R-3).
 
 - [ ] M4 itself: the M1 web application (`examples/web-app`) serves HTTPS with TLS 1.3
-      in each of its compositions: Linux io_uring, Linux native stack over TAP, the
+      and plain HTTP at the same time (the owner, 2026-12-11): port 443 and port 80 from
+      the same handlers, under one stated connection budget, with neither listener able
+      to starve the other. It does so in each of its compositions: Linux io_uring, Linux native stack over TAP, the
       UEFI image on QEMU, and the simulated twin. Its certificate and key come from
       configuration, with no default. The plaintext builds stay free of TLS, x509 and
       DRBG code under the m1 footprint gates, and the TLS builds have positive controls.

@@ -51,8 +51,8 @@ stage_build_test() {
 
 stage_release() {
   # Footprint gates are looked up in every configured preset (the images' in kvm-x86_64
-  # qemu-aarch64, qemu-cortex-m and qemu-riscv32).
-  for p in linux-gcc kvm-x86_64 qemu-aarch64 qemu-cortex-m qemu-riscv32; do
+  # qemu-aarch64, qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32).
+  for p in linux-gcc kvm-x86_64 qemu-aarch64 qemu-aarch64-kernel qemu-cortex-m qemu-riscv32; do
     [ -f "build/$p/CTestTestfile.cmake" ] || cmake --preset "$p" >/dev/null
   done
   python3 tools/release/bump.py --self-test &&
@@ -66,7 +66,11 @@ stage_packages() {
 stage_deps() {
   [ -f build/linux-gcc/vtr-manifest.json ] || cmake --preset linux-gcc >/dev/null
   python3 tools/check-deps/check_deps.py --self-test &&
-    python3 tools/check-deps/check_deps.py build/linux-gcc
+    python3 tools/check-deps/check_deps.py build/linux-gcc &&
+    # check.py list's test names without a configure, against ctest's in every configured
+    # tree; and the soft size rule's scanner.
+    python3 tools/cmake_tests.py --self-test &&
+    python3 tools/size/size_check.py --self-test
 }
 
 stage_compliance() {

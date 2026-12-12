@@ -2,21 +2,33 @@
 
 Status: preview (0.4.0).
 
-The few facilities every other library needs and nothing else: `VTR_ASSERT` and
-`vtr::panic` (decision 0004), intrusive list and queue hooks, and network/little-endian
-loads and stores. Header-only, freestanding, no allocation, no global state.
+The few facilities every other library needs, and nothing else. Header-only,
+freestanding, no allocation, no global state.
 
-Entry points: `vtr/core/assert.hpp`, `vtr/core/intrusive.hpp` (`list_hook`,
-`intrusive_list`, `intrusive_queue`), `vtr/core/endian.hpp` (`load_be16/32/64`,
-`store_be*`, little-endian forms), `vtr/core/printf.hpp` (`vprintf_to`, the machine
-consoles' printf subset over any char sink, and `buffer_sink`; its tests are
-`x86_64_console_test`), `vtr/core/address.hpp` (`phys_addr`, `bus_addr`, `dma_addr`: one
-type per address space with no conversion between them, `checked_end`, and
-`address_window<From, To>`, the one way across; decision 0039). Example:
-`examples/core_example.cpp`.
+- `VTR_ASSERT` and `vtr::panic` for broken invariants (decision 0004);
+- intrusive list and queue hooks;
+- big- and little-endian loads and stores on unaligned bytes;
+- a printf subset for consoles without a C library;
+- typed physical, bus and DMA addresses (decision 0039).
+
+Example: `examples/core_example.cpp`.
 
 Untrusted input: none
 Footprint gate: `core_footprint`
+
+## Files
+
+- `include/vtr/core/panic.hpp`: `vtr::panic`, the `vtr_panic_handler` a platform
+  supplies, `VTR_ASSERT` and `VTR_DEBUG_ASSERT`.
+- `include/vtr/core/intrusive.hpp`: `list_hook`, `intrusive_list`, `queue_hook`,
+  `intrusive_queue`.
+- `include/vtr/core/endian.hpp`: `load_be16/32/64`, `store_be*` and the little-endian
+  forms, constexpr.
+- `include/vtr/core/printf.hpp`: `vprintf_to`, the machine consoles' printf subset over
+  any char sink, and `buffer_sink`; its tests are `x86_64_console_test`.
+- `include/vtr/core/address.hpp`: `phys_addr`, `bus_addr`, `dma_addr` (one type per
+  address space with no conversion between them), `checked_end`, and
+  `address_window<From, To>`, the one way across.
 
 ## Ownership and lifetime
 

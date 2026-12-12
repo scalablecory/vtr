@@ -4,10 +4,28 @@ Status: preview (0.4.0). Single core per executor; multicore runs one per core (
 
 Names: target `vtr::executor`, include `<vtr/exec/...>`, namespace `vtr::exec` (decision 0035).
 
-Cooperative coroutine execution for one core.
+Cooperative coroutine execution for one core. The executor runs ready tasks and timers
+and does no I/O itself; an event loop drives it together with I/O sources (an io_uring
+ring, a platform's devices, the simulator) and idles in the one blocking source. No
+atomics or locks, except the interrupt handoff.
+
+- a FIFO ready queue and a bounded timer heap, with sleeps and deadlines;
+- the run loop with bounded budgets and race-free idle;
+- structured concurrency: task scopes and races;
+- the interrupt-safe completion handoff from handlers to tasks.
 
 Untrusted input: none
 Footprint gate: `executor_footprint`
+
+## Files
+
+- `include/vtr/exec/executor.hpp`: `executor`, `fixed_executor<N>`, schedule nodes,
+  timers, sleeps, `deadline`, `spawn`, stall detection and statistics.
+- `include/vtr/exec/event_loop.hpp`: `run`, `drain`, `event_loop` and `loop_config`.
+- `include/vtr/exec/scope.hpp`: `task_scope`.
+- `include/vtr/exec/when_any.hpp`: `when_any`, a race over a cancel source.
+- `include/vtr/exec/interrupt.hpp`: `interrupt_source`, the one place the single-core
+  profile uses atomics.
 
 ## Targets and profiles
 Header-only, portable: hosted, freestanding (compiled in the native probe) and simulated.

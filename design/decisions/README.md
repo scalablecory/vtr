@@ -77,5 +77,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0058](0058-oscillator-loop-and-selection.md) | Oscillator support: the PPS loop, the oscillator model and the selection policy | proposed |
 | [0059](0059-arm-ip-blocks-smp-and-the-pl011-stream.md) | Shared Arm IP blocks, every core on the kernel-image boards, and the PL011 stream | proposed |
 | [0060](0060-first-physical-nics.md) | The first physical NICs: the Intel 82574L and 82576 as one driver with a chip each | proposed |
+| [0062](0062-component-names-kept.md) | Directory, include-path and namespace mismatches kept, with a mapping table in `libraries/README.md` | proposed |
 
 Records are added to this index as they land.

@@ -386,6 +386,28 @@ def tidy_units(files):
     return sorted(units)
 
 
+def lint_size(files):
+    """The soft size rule of plan/rules.md (tools/size/size_check.py): prints warnings for
+    files and functions over the limits, or grown past their entry in the exception list.
+    Never a failure, of lint or of the gate."""
+    start = time.monotonic()
+    try:
+        warnings = size_check.check(files)
+    except (OSError, ValueError) as e:
+        print('[warn] size: not checked (%s)' % e)
+        return
+    secs = time.monotonic() - start
+    if not warnings:
+        print('[ok] size (%d files, %.1f s)' % (len(files), secs))
+        return
+    print('[warn] size: %d over the soft limits (plan/rules.md); a warning, lint does not '
+          'fail on it (%.1f s)' % (len(warnings), secs))
+    for w in warnings[:15]:
+        print('    ' + w)
+    if len(warnings) > 15:
+        print('    (%d more: tools/size/size_check.py FILE ...)' % (len(warnings) - 15))
+
+
 def cmd_lint(args):
     files = args.files or (all_sources() if args.all else changed_files(args.base))
     files = [f for f in files if f.endswith(('.cpp', '.hpp')) and f.startswith(SOURCE_DIRS)]
@@ -411,6 +433,7 @@ def cmd_lint(args):
             excerpt.append('fix with: tools/check.py lint --fix')
         report(st == 0, 'format (%d files)' % len(files), secs, log, excerpt)
     ok &= st == 0
+    lint_size(files)
 
     all_units = tidy_units(files)
     # Sources that compile only for another architecture are checked against that
@@ -447,6 +470,9 @@ def cmd_lint(args):
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import registry  # noqa: E402  cmake/registry.json
+import cmake_tests  # noqa: E402  test names without a configure
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'size'))
+import size_check  # noqa: E402  the soft size rule (plan/rules.md)
 
 LIBRARY_AREAS = registry.AREAS  # decisions 0024, 0031, 0033
 HAL_BACKENDS = registry.HAL_BACKENDS  # decision 0025: hal/<backend>/<name>, or hal/<name>
@@ -641,9 +667,24 @@ def components():
     return out
 
 
+def list_test_names(preset):
+    """(names, note) of the preset's ctest tests, without configuring: ctest's own list when
+    build/<preset> was configured from this checkout, else the CMake files read by
+    tools/cmake_tests.py (a fresh worktree waited minutes for a configure here; review
+    2026-12-11-navigability, finding 3). `note` says where the names came from, or None."""
+    if configured_here(preset):
+        return test_names(preset), None
+    try:
+        return cmake_tests.test_names(preset, ROOT), (
+            'test names read from the CMake files: build/%s is not configured here' % preset)
+    except (cmake_tests.Unsupported, OSError, ValueError, KeyError, IndexError) as e:
+        return [], ('test names need a configure here (tools/cmake_tests.py: %s); run '
+                    'tools/check.py build -p %s' % (str(e)[:160], preset))
+
+
 def cmd_list(args):
     """Names, so nobody guesses them: components (directory, include path, namespace),
-    ctest tests, test cases and headers containing SUBSTR."""
+    ctest tests, test cases and headers containing SUBSTR. Never configures."""
     sub = (args.substr or '').lower()
     shown = 0
 
@@ -657,11 +698,11 @@ def cmd_list(args):
         if sub in name.lower() or sub in cdir.lower():
             out('comp', '%s  %s  target vtr::%s  include %s  namespace %s' % (
                 name, cdir, name, ', '.join('vtr/%s/' % i for i in incs) or '-', ns))
-    if ensure_configured(args.preset):
-        for n in test_names(args.preset):
-            if sub in n.lower():
-                out('test', n)
-    files = subprocess.run(['git', 'ls-files', '*.cpp', '*.hpp'], cwd=ROOT, capture_output=True,
+    names, note = list_test_names(args.preset)
+    for n in names:
+        if sub in n.lower():
+            out('test', n)
+    files =subprocess.run(['git', 'ls-files', '*.cpp', '*.hpp'], cwd=ROOT, capture_output=True,
                            text=True).stdout.split()
     for f in files:
         if f.endswith('.hpp') and '/include/' in f and sub in f.lower():
@@ -675,6 +716,8 @@ def cmd_list(args):
                     out('case', '%s:%d "%s"' % (f, i, name))
     if shown > args.limit:
         print('(%d more; narrow SUBSTR or raise --limit)' % (shown - args.limit))
+    if note:
+        print('(%s)' % note)
     if shown == 0:
         print('nothing matches %r' % args.substr)
     return 0 if shown else 1
