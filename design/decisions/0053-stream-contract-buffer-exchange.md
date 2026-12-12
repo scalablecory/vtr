@@ -106,9 +106,19 @@ away. A sender knows both, so it supplies the bytes and lends them.
   Bytes from anywhere else are accepted at that backend's cost for foreign memory (a
   kernel copy; a copy into a registered buffer where the system requires one).
 
+**Every operation**
+- Abandoning an I/O operation is a usage error in general (the owner, 2026-12-11),
+  not only for writes. An operation that was issued (`read`, `read_into`, `write`,
+  and by the same rule accept, connect, datagram and block operations when their
+  contracts are revisited) is awaited until it completes; destroying its awaiter
+  first panics. Stopping early is cancel, then await. This replaces the rule in
+  `concepts.hpp` that destroying a suspended awaiter abandons the operation, and
+  with it the abandoned-operation machinery in every backend.
+
 **Beside the concept**
 - Optional capabilities, as concepts with helpers: `abort(code)` (QUIC and HTTP/2
-  streams; a reset on TCP), `read_into(lease)` (bytes at an address the caller chose),
+  streams; a reset on TCP), `read_into(span)` (bytes at an address the caller chose; the span is lent until the
+  await completes, which returns the count, under the same rules as a write's bytes),
   `drained()` (everything written has left).
 - Helpers in `async-io`, over any `stream`: `io::reader` (contiguous views with
   `need`, `until`, `consume`, and `take` to split off a part without copying),

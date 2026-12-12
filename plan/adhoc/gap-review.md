@@ -190,5 +190,8 @@ whether third-party co-processor firmware and test peers are acceptable for them
 - 2026-12-11: the owner: "i think concurrent reads shouldn't be supported for
   streams. for block devices and datagram streams, concurrent reads is fine."
   Written into decision 0053 (a second stream read while one is outstanding is a
-  usage error). Still unanswered: whether `read_into` takes a lent span in place of
-  a lease.
+  usage error).
+- 2026-12-11: the owner, on `read_into` taking a lent span: "yes, abandoning an I/O
+  should be a usage error in general." Decision 0053 and section J: `read_into(span)`
+  lends the span until completion; abandoning any issued operation panics, for every
+  I/O contract, which replaces the abandon rule in `concepts.hpp`.
