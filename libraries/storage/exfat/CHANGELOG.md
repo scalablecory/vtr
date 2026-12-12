@@ -8,5 +8,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   bitmap, the up-case table (read compressed or not, its checksum checked), boot-region,
   entry-set and name-hash checksums, contiguous (NoFatChain) files and FAT chains, valid
   data length, rename; format; a read-only consistency checker; ordered metadata writes
-  with documented crash guarantees. Known hazards: no repair, two handles to one file, a
-  torn directory sector loses the entry set being changed in it.
+  with documented crash guarantees. Known hazards: a dirty volume is read-only until
+  repaired, two handles to one file, a torn directory sector loses the entry set being
+  changed in it.
+- Phase 12 storage review (2026-12-11): `exfat::repair()`, and a volume found dirty (or
+  with a system cluster the bitmap calls free) refuses writes with `needs_repair` until
+  it succeeds, so the two names a cut rename leaves cannot become a cross-link (P12S-2,
+  P12S-20); the checker counts two sets sharing a first cluster as a cross-link and
+  drops `duplicates` (P12S-3); a read past 2^32 clusters is `corrupt` (P12S-22).
