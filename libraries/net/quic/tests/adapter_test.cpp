@@ -39,10 +39,13 @@ struct fixture {
   const io::ipv4_endpoint server_ep{io::ipv4_address::from_octets(10, 0, 0, 1), 443};
   const io::ipv4_endpoint client_ep{io::ipv4_address::from_octets(10, 0, 0, 2), 50000};
 
-  ~fixture() {
+  // Stops the tasks and runs them to their end. Call it before the sockets, stats and
+  // connections the tasks use leave scope (they are declared after the fixture).
+  bool shutdown() {
     stop.request_cancel();
-    (void)run_until([this] { return ex.stats().live_tasks == 0; }, time::seconds(60));
+    return run_until([this] { return ex.stats().live_tasks == 0; }, time::seconds(60));
   }
+  ~fixture() { (void)shutdown(); }
   template <class Done>
   bool run_until(Done&& done, time::duration limit) {
     const auto end = w.now() + limit;
@@ -171,7 +174,8 @@ bool round_trip(sim::datagram_config dc, std::uint64_t seed, std::size_t bytes) 
   const config cfg{.entropy = random::entropy_ref(f.ent), .static_key = f.key};
   auto srv = std::make_unique<server_side>();
   endpoint ep(endpoint_config{.connection = cfg,
-                              .tls = {&srv->tls, +[](void* p, std::size_t) noexcept -> tls_session* {
+                              .tls = {&srv->tls,
+                                      +[](void* p, std::size_t) noexcept -> tls_session* {
                                         return static_cast<fake_tls*>(p);
                                       }}},
               srv->slots);
@@ -195,6 +199,7 @@ bool round_trip(sim::datagram_config dc, std::uint64_t seed, std::size_t bytes) 
   CHECK(capp.got == expect);
   CHECK(cst.datagrams_out > 0);
   CHECK(sst.datagrams_in > 0);
+  CHECK(f.shutdown());
   return ok && capp.got == expect;
 }
 
@@ -222,5 +227,6 @@ TEST_CASE("quic adapter: path addresses convert both ways") {
   a.bytes[15] = 9;
   const io::ipv6_endpoint e6{a, 443};
   CHECK(from_path<io::ipv6_endpoint>(to_path(e6)) == e6);
-  CHECK(!(to_path(e4) == to_path(io::ipv4_endpoint{io::ipv4_address::from_octets(192, 0, 2, 7), 4434})));
+  CHECK(!(to_path(e4) ==
+          to_path(io::ipv4_endpoint{io::ipv4_address::from_octets(192, 0, 2, 7), 4434})));
 }

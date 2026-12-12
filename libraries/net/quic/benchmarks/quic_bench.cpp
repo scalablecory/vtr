@@ -1,6 +1,7 @@
 // QUIC per-packet costs: protecting and opening a full 1200-byte 1-RTT packet (AEAD and
 // header protection) under each suite, parsing a typical payload (ACK and STREAM), and
 // a client's whole first datagram (connect and send).
+#include <algorithm>
 #include <array>
 #include <vector>
 #include <vtr/bench/bench.hpp>
@@ -14,7 +15,14 @@ using namespace vtr::quic;
 
 namespace {
 
+// The smoke run (ctest, possibly under a sanitizer on a loaded machine) only proves the
+// cases run: 50 iterations instead of 1000. Measured runs are unchanged.
+std::uint64_t iterations(std::uint64_t n) {
+  return bench::smoke() ? std::min<std::uint64_t>(n, 50) : n;
+}
+
 void seal_open(cipher_suite s, std::uint64_t n) {
+  n = iterations(n);
   std::array<std::byte, 48> secret{};
   secret[0] = std::byte{1};
   packet_key k;
@@ -84,6 +92,7 @@ BENCHMARK("quic: a client's first datagram (connect, keys, padded Initial)", n) 
   path_address peer;
   peer.host_len = 4;
   std::array<std::byte, 1500> out{};
+  n = iterations(n);
   for (std::uint64_t i = 0; i < n; ++i) {
     connection c(st.memory());
     if (!c.connect(cfg, tls, peer, time::instant{1}))
