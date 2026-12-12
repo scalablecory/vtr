@@ -1,7 +1,7 @@
 // A fixed-capacity set of disjoint half-open ranges [lo, hi) of 64-bit values, kept in
 // ascending order: received packet numbers, received stream bytes, acknowledged and lost
 // stream bytes. It never allocates; each way it can run out of room is the caller's
-// choice (decision 0059): refuse (`add`), cover the gap (`add_merge`, a superset) or
+// choice (decision 0061): refuse (`add`), cover the gap (`add_merge`, a superset) or
 // forget the lowest range (`add_drop_lowest`).
 #pragma once
 

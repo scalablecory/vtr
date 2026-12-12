@@ -80,7 +80,8 @@ TEST_CASE("rfc9001 A.2: a server opens A.2's packet and its TLS gets the ClientH
   collecting_server tls;
   connection* slots[] = {&s};
   endpoint ep(endpoint_config{.connection = cfg,
-                              .tls = {&tls, +[](void* c, std::size_t) noexcept -> tls_session* {
+                              .tls = {&tls,
+                                      +[](void* c, std::size_t) noexcept -> tls_session* {
                                         return static_cast<collecting_server*>(c);
                                       }}},
               slots);
@@ -181,8 +182,9 @@ TEST_CASE("quic streams: a 100 KB transfer each way with FIN, over a clean link"
   CHECK(up.got == up.data);
   CHECK(down.got == down.data);
   // The stream is gone on both sides once everything is acknowledged and read.
-  REQUIRE(h.run_until([&] { return h.client.writable(*id) == 0 && !h.client.write(*id, {}).has_value(); },
-                      time::seconds(5)));
+  REQUIRE(h.run_until(
+      [&] { return h.client.writable(*id) == 0 && !h.client.write(*id, {}).has_value(); },
+      time::seconds(5)));
   CHECK_EQ(h.client.statistics().lost_packets, 0u);
 }
 
@@ -204,6 +206,17 @@ TEST_CASE("quic write options: flush_and_shutdown_write puts FIN on the last STR
   h.flush();
   for (const auto& p : seen)
     CHECK(!p.has(frame_type::stream));
+  // Not even when another stream's flush builds a packet with room for it.
+  const auto other = *h.client.open_stream(stream_kind::uni);
+  REQUIRE(h.client.write(other, pattern(10, 6), io::write_option::flush).value() == 10);
+  h.flush();
+  bool other_sent = false;
+  for (const auto& p : seen)
+    for (const auto& f : p.frames()) {
+      CHECK(!(f.type == frame_type::stream && f.stream == id));
+      other_sent = other_sent || (f.type == frame_type::stream && f.stream == other);
+    }
+  CHECK(other_sent);
   // flush_and_shutdown_write: both writes leave in one STREAM frame with FIN.
   const auto second = pattern(100, 4);
   REQUIRE(h.client.write(id, second, io::write_option::flush_and_shutdown_write).value() == 100);
@@ -212,7 +225,7 @@ TEST_CASE("quic write options: flush_and_shutdown_write puts FIN on the last STR
   std::size_t stream_frames = 0;
   for (const auto& p : seen)
     for (const auto& f : p.frames())
-      if (f.type == frame_type::stream) {
+      if (f.type == frame_type::stream && f.stream == id) {
         ++stream_frames;
         CHECK_EQ(f.offset, 0u);
         CHECK_EQ(f.data.size(), 200u);
@@ -295,7 +308,10 @@ TEST_CASE("quic lossy link: handshakes and transfers complete under fixed seeds"
   for (std::uint64_t seed = 1; seed <= 12; ++seed) {
     harness_options o;
     o.seed = seed;
-    o.link = {.loss = 0.1, .duplicate = 0.05, .reorder = 0.2, .corrupt = 0.03,
+    o.link = {.loss = 0.1,
+              .duplicate = 0.05,
+              .reorder = 0.2,
+              .corrupt = 0.03,
               .latency = time::milliseconds(15)};
     o.client_tls.seed = static_cast<std::uint8_t>(seed);
     o.server_tls.seed = static_cast<std::uint8_t>(seed + 100);
@@ -365,7 +381,21 @@ TEST_CASE("quic stream limits: opening beyond the peer's MAX_STREAMS fails until
   const auto b = h.client.open_stream(stream_kind::bidi);
   REQUIRE(a.has_value());
   REQUIRE(b.has_value());
-  CHECK(h.client.open_stream(stream_kind::bidi).error() == stream_error::limit);
+  // STREAMS_BLOCKED goes once per limit (19.14), however often the application asks.
+  auto ev = app_eavesdropper(h.ctls, true, cipher_suite::aes128_gcm_sha256);
+  std::size_t blocked = 0;
+  h.tap = [&](dir d, std::vector<std::byte>& bytes) {
+    if (d == dir::to_server)
+      for (const auto& p : ev.open(bytes))
+        for (const auto& f : p.frames())
+          blocked += f.type == frame_type::streams_blocked_bidi;
+    return true;
+  };
+  for (int i = 0; i < 5; ++i) {
+    CHECK(h.client.open_stream(stream_kind::bidi).error() == stream_error::limit);
+    h.flush();
+  }
+  CHECK_EQ(blocked, 1u);
   // Finish stream a both ways: the server frees it and sends MAX_STREAMS.
   REQUIRE(h.client.write(*a, hex("01"), io::write_option::flush_and_shutdown_write).has_value());
   REQUIRE(h.run_until([&] {
@@ -465,8 +495,9 @@ TEST_CASE("quic migration: the client moves to a new local address; the server f
     return up.fin;
   }));
   CHECK(up.got == up.data);
-  REQUIRE(h.run_until([&] { return h.client.local_path() == 1 && h.server.peer_address() == h.client_addr[1]; },
-                      time::seconds(10)));
+  REQUIRE(h.run_until(
+      [&] { return h.client.local_path() == 1 && h.server.peer_address() == h.client_addr[1]; },
+      time::seconds(10)));
   CHECK(h.client.statistics().paths_validated >= 1);
   CHECK(h.server.statistics().migrations >= 1);
   bool migrated = false;
@@ -490,13 +521,28 @@ TEST_CASE("quic idle timeout: both sides close silently after the negotiated per
   h.reconfigure_server();
   REQUIRE(h.handshake());
   const instant start = h.now;
-  REQUIRE(h.run_until([&] {
-    return h.client.state() == conn_state::closed && h.server.state() == conn_state::closed;
-  }, time::seconds(30)));
+  REQUIRE(h.run_until(
+      [&] {
+        return h.client.state() == conn_state::closed && h.server.state() == conn_state::closed;
+      },
+      time::seconds(30)));
   CHECK(h.client.close_reason().idle);
   CHECK(h.server.close_reason().idle);
   CHECK(h.now - start >= time::seconds(5));
   CHECK(h.now - start < time::seconds(7));
+}
+
+TEST_CASE("quic idle timeout: never shorter than three PTOs (10.1)") {
+  harness h;
+  h.ccfg->idle_timeout = time::milliseconds(1);
+  h.scfg->idle_timeout = time::milliseconds(1);
+  h.reconfigure_server();
+  REQUIRE(h.handshake());
+  const instant start = h.now;
+  REQUIRE(h.run_until([&] { return h.client.state() == conn_state::closed; }, time::seconds(30)));
+  CHECK(h.client.close_reason().idle);
+  // A PTO includes the peer's max_ack_delay (25 ms by default): three are over 75 ms.
+  CHECK(h.now - start >= time::milliseconds(75));
 }
 
 TEST_CASE("quic close: CONNECTION_CLOSE with an application code; draining; closed") {
@@ -505,8 +551,9 @@ TEST_CASE("quic close: CONNECTION_CLOSE with an application code; draining; clos
   const auto reason = hex("627965");
   h.client.close(7, reason);
   CHECK(h.client.state() == conn_state::closing);
-  REQUIRE(h.run_until([&] { return h.server.state() == conn_state::draining ||
-                                   h.server.state() == conn_state::closed; }));
+  REQUIRE(h.run_until([&] {
+    return h.server.state() == conn_state::draining || h.server.state() == conn_state::closed;
+  }));
   CHECK(!h.server.close_reason().local);
   CHECK(h.server.close_reason().app);
   CHECK_EQ(h.server.close_reason().code, 7u);
@@ -526,8 +573,9 @@ TEST_CASE("quic close: an application close before confirmation is APPLICATION_E
   REQUIRE(h.start());
   h.step(); // the client's Initial goes out
   h.client.close(5);
-  REQUIRE(h.run_until([&] { return h.server.state() == conn_state::draining ||
-                                   h.server.state() == conn_state::closed; }));
+  REQUIRE(h.run_until([&] {
+    return h.server.state() == conn_state::draining || h.server.state() == conn_state::closed;
+  }));
   CHECK(!h.server.close_reason().app);
   CHECK_EQ(h.server.close_reason().code,
            static_cast<std::uint64_t>(transport_error::application_error));
@@ -539,8 +587,9 @@ TEST_CASE("quic stateless reset: a server that lost the connection resets the cl
   h.server.reset(); // the server lost its state (a restart with the same static key)
   const auto id = *h.client.open_stream(stream_kind::bidi);
   REQUIRE(h.client.write(id, pattern(100), io::write_option::flush).has_value());
-  REQUIRE(h.run_until([&] { return h.client.state() == conn_state::draining ||
-                                   h.client.state() == conn_state::closed; }));
+  REQUIRE(h.run_until([&] {
+    return h.client.state() == conn_state::draining || h.client.state() == conn_state::closed;
+  }));
   CHECK(h.client.close_reason().reset);
   CHECK_EQ(h.client.statistics().stateless_resets, 1u);
   CHECK_EQ(h.ep->statistics().stateless_resets, 1u);

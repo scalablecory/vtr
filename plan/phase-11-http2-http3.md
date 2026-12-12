@@ -31,9 +31,33 @@
         fields refused at compile time (`http2_prepared_refused_*`), used by
         `http2::response::use`.
   - [ ] QPACK images, with HTTP/3.
-- [ ] Write options on QUIC streams: `flush_and_shutdown_write` sets FIN on the last
+- [x] Write options on QUIC streams: `flush_and_shutdown_write` sets FIN on the last
       STREAM frame, and buffered stream data is coalesced into as few packets as fit.
-- [ ] `quic`: transport, streams, recovery, congestion control, migration.
+      (`quic_connection_test` "quic write options: ...")
+- [ ] `quic`: transport, streams, recovery, congestion control, migration. Decision 0061:
+      a sans-I/O `quic` library over caller storage; TLS behind a narrow interface.
+  - [x] Packet protection (RFC 9001): RFC 9001 Appendix A byte for byte (A.1 to A.5),
+        three suites, header protection, Retry integrity, key update, AEAD limits.
+  - [ ] Transport (RFC 9000, 8999): codecs, connection IDs, streams and flow control,
+        the state machines, idle timeout, closing and draining, stateless reset, Version
+        Negotiation, Retry, path validation and migration, anti-amplification; every
+        nameable peer misbehaviour answered with its error (`quic_misbehaviour_test`).
+        partial: landed, but six `rfc9000.md` rows are untested in part (blocked frames,
+        Retire Prior To's frames, PATH_* datagram size, the 9.4 reset on migration,
+        closing-state CONNECTION_CLOSE repeats, coalesced packets with another DCID,
+        max_ack_delay timing).
+  - [x] Recovery and congestion control (RFC 9002): RTT, loss detection, PTO, NewReno,
+        persistent congestion. CUBIC not offered (tcp's is not shareable, decision 0061).
+  - [x] Server endpoint and the datagram driver over `io::datagram_socket`; simulated twin
+        (`quic_adapter_test`); fuzz target `quic_packet_fuzz`; benchmark (not yet
+        measured); matrix `rfc9000.md`.
+  - [ ] The real TLS 1.3 adapter: `libraries/security/tls`'s handshake behind
+        `quic::tls_session` (CRYPTO per level, secrets per level, the
+        quic_transport_parameters extension 0x39, ALPN), once the TLS state machines land;
+        until then the transport is tested against a test double and RFC 9001's vectors.
+        Then interop against another QUIC implementation.
+  - [ ] Adversarial review (fresh session); until then `partial: adversarial review not
+        run`.
 - [ ] HTTP/3 with QPACK.
 - [ ] Protocol negotiation and pooled connections across versions, with per-core shards.
 - [ ] BBR-family congestion control, WebSockets; WebTransport as standards mature.
@@ -41,7 +65,9 @@
   - [x] HTTP/1.1 and HTTP/2: `http2_only_footprint` (no HTTP/1.1 parser in `http2_hello`)
         and `http1_only_footprint` (no HTTP/2 or HPACK in `http_hello`); check-deps
         forbids `http` from depending on `http2`.
-  - [ ] HTTP/3 and QUIC, when they exist.
+  - [ ] HTTP/3 and QUIC, when they exist. QUIC's half: `http_hello_no_quic_footprint` and
+        `http2_hello_no_quic_footprint`; check-deps forbids `http` and `http2` from
+        depending on `quic`.
 
 ## HTTP/1.1 pipelining and the shared send path
 

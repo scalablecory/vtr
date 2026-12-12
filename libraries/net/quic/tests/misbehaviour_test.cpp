@@ -30,7 +30,8 @@ struct established {
   std::uint64_t pn = 1'000'000;
   cipher_suite suite;
 
-  explicit established(harness_options o = {}, std::function<void(basic_harness<Storage>&)> setup = {})
+  explicit established(harness_options o = {},
+                       std::function<void(basic_harness<Storage>&)> setup = {})
       : h(o), suite(o.client_tls.suite) {
     if (setup)
       setup(h);
@@ -67,15 +68,14 @@ struct established {
   void to_server(std::span<const std::byte> f, std::uint8_t reserved = 0) {
     packet_key k;
     REQUIRE(k.install(suite, h.ctls.secret(level::application, true)));
-    h.inject(dir::to_server,
-             seal_packet(k, packet_type::one_rtt, server_cid, {}, pn++, f, 0, h.client.key_phase(),
-                         reserved));
+    h.inject(dir::to_server, seal_packet(k, packet_type::one_rtt, server_cid, {}, pn++, f, 0,
+                                         h.client.key_phase(), reserved));
   }
   void to_client(std::span<const std::byte> f) {
     packet_key k;
     REQUIRE(k.install(suite, h.stls.secret(level::application, true)));
-    h.inject(dir::to_client,
-             seal_packet(k, packet_type::one_rtt, client_cid, {}, pn++, f, 0, h.server.key_phase()));
+    h.inject(dir::to_client, seal_packet(k, packet_type::one_rtt, client_cid, {}, pn++, f, 0,
+                                         h.server.key_phase()));
   }
 
   // The server closed the connection with `e` (frame type `ft` when given).
@@ -91,9 +91,11 @@ struct established {
   }
   // ... and the client learned it from the server's CONNECTION_CLOSE.
   bool client_told(transport_error e) {
-    h.run_until([&] { return h.client.state() == conn_state::draining ||
-                             h.client.state() == conn_state::closed; },
-                time::seconds(5));
+    h.run_until(
+        [&] {
+          return h.client.state() == conn_state::draining || h.client.state() == conn_state::closed;
+        },
+        time::seconds(5));
     const auto& c = h.client.close_reason();
     return !c.local && c.code == static_cast<std::uint64_t>(e);
   }
@@ -135,13 +137,34 @@ TEST_CASE("quic misbehaviour: data past MAX_DATA over two streams is FLOW_CONTRO
   CHECK(e.server_failed(transport_error::flow_control_error));
 }
 
+TEST_CASE("quic misbehaviour: forged packets past the integrity limit are AEAD_LIMIT_REACHED") {
+  // RFC 9001 6.6: past the integrity limit of failed authentications, the connection
+  // ends. The limit is lowered to 3 so the test can reach it.
+  established<> e({}, [](harness& h) {
+    h.scfg->integrity_limit = 3;
+    h.reconfigure_server();
+  });
+  // Sealed with the server's own secret: the server cannot authenticate them.
+  packet_key wrong;
+  REQUIRE(wrong.install(e.suite, e.h.stls.secret(level::application, true)));
+  const auto f = stream_frame(4, 0, 10, false);
+  for (int i = 0; i < 2; ++i)
+    e.h.inject(dir::to_server, seal_packet(wrong, packet_type::one_rtt, e.server_cid, {}, e.pn++, f,
+                                           0, e.h.client.key_phase()));
+  CHECK(e.h.server.state() == conn_state::established);
+  e.h.inject(dir::to_server, seal_packet(wrong, packet_type::one_rtt, e.server_cid, {}, e.pn++, f,
+                                         0, e.h.client.key_phase()));
+  CHECK(e.server_failed(transport_error::aead_limit_reached));
+}
+
 TEST_CASE("quic misbehaviour: a stream past MAX_STREAMS is STREAM_LIMIT_ERROR") {
   established<> e;
   e.to_server(stream_frame(4 * 8, 0, 1, false)); // the ninth client bidi stream
   CHECK(e.server_failed(transport_error::stream_limit_error));
 }
 
-TEST_CASE("quic misbehaviour: STREAM on a send-only or unopened local stream is STREAM_STATE_ERROR") {
+TEST_CASE(
+    "quic misbehaviour: STREAM on a send-only or unopened local stream is STREAM_STATE_ERROR") {
   {
     established<> e;
     e.to_server(stream_frame(3, 0, 1, false)); // the server's uni stream: it only sends
@@ -205,7 +228,8 @@ TEST_CASE("quic misbehaviour: an ACK of a packet never sent is PROTOCOL_VIOLATIO
 TEST_CASE("quic misbehaviour: frames only a server sends, from a client, are PROTOCOL_VIOLATION") {
   {
     established<> e;
-    e.to_server(frames([](writer& w) { w.u8(static_cast<std::uint8_t>(frame_type::handshake_done)); }));
+    e.to_server(
+        frames([](writer& w) { w.u8(static_cast<std::uint8_t>(frame_type::handshake_done)); }));
     CHECK(e.server_failed(transport_error::protocol_violation));
   }
   {
@@ -215,7 +239,8 @@ TEST_CASE("quic misbehaviour: frames only a server sends, from a client, are PRO
   }
 }
 
-TEST_CASE("quic misbehaviour: retiring an ID never issued, or the one in use, is PROTOCOL_VIOLATION") {
+TEST_CASE(
+    "quic misbehaviour: retiring an ID never issued, or the one in use, is PROTOCOL_VIOLATION") {
   {
     established<> e;
     e.to_server(frames([](writer& w) { write_retire_connection_id(w, 100); }));
@@ -232,7 +257,9 @@ TEST_CASE("quic misbehaviour: retiring an ID never issued, or the one in use, is
 TEST_CASE("quic misbehaviour: NEW_CONNECTION_ID past our limit is CONNECTION_ID_LIMIT_ERROR") {
   established<> e;
   std::array<std::byte, 16> token{};
-  for (std::uint64_t s = 10; s < 16; ++s) {
+  // The client issued its 4 (our active_connection_id_limit); one more is over the limit,
+  // though a slot is still free (the storage has 8).
+  for (std::uint64_t s = 10; s < 11; ++s) {
     token[0] = static_cast<std::byte>(s);
     std::array<std::byte, 8> cid{};
     cid.fill(static_cast<std::byte>(s));
@@ -283,7 +310,8 @@ TEST_CASE("quic misbehaviour: NEW_CONNECTION_ID to a peer using empty IDs is PRO
   const auto f = frames([&](writer& w) { write_new_connection_id(w, 9, 0, cid, token); });
   h.inject(dir::to_server, seal_packet(k, packet_type::one_rtt, server_cid, {}, 1'000'000, f, 0,
                                        h.client.key_phase()));
-  CHECK(h.server.close_reason().code == static_cast<std::uint64_t>(transport_error::protocol_violation));
+  CHECK(h.server.close_reason().code ==
+        static_cast<std::uint64_t>(transport_error::protocol_violation));
   CHECK(h.server.close_reason().local);
   CHECK(h.server.close_reason().frame == 0x18);
 }
@@ -328,15 +356,16 @@ TEST_CASE("quic misbehaviour: STREAM in an Initial packet is PROTOCOL_VIOLATION"
   int n = 0;
   h.tap = [&](dir d, std::vector<std::byte>&) { return d != dir::to_server || ++n == 1; };
   REQUIRE(h.start());
-  REQUIRE(h.run_until([&] { return h.server.state() == conn_state::handshaking; }, time::seconds(1)));
+  REQUIRE(
+      h.run_until([&] { return h.server.state() == conn_state::handshaking; }, time::seconds(1)));
   // The client's SCID, from its first Initial.
   header hd;
   REQUIRE(parse_header(h.log[0].second, 0, hd) == header_status::ok);
   packet_key read, write;
   initial_keys(h.client.original_dcid(), role::client, read, write);
   const auto f = stream_frame(0, 0, 4, false);
-  h.inject(dir::to_server, seal_packet(write, packet_type::initial, h.client.original_dcid(),
-                                       hd.scid, 7, f, 1200));
+  h.inject(dir::to_server,
+           seal_packet(write, packet_type::initial, h.client.original_dcid(), hd.scid, 7, f, 1200));
   CHECK(h.server.close_reason().code ==
         static_cast<std::uint64_t>(transport_error::protocol_violation));
   CHECK(h.server.close_reason().frame == 0x0a);
@@ -348,8 +377,11 @@ TEST_CASE("quic misbehaviour: a TLS alert closes with CRYPTO_ERROR (0x100 + aler
   o.server_tls.alert = 40;
   harness h(o);
   REQUIRE(h.start());
-  REQUIRE(h.run_until([&] { return h.client.state() == conn_state::draining ||
-                                   h.client.state() == conn_state::closed; }, time::seconds(10)));
+  REQUIRE(h.run_until(
+      [&] {
+        return h.client.state() == conn_state::draining || h.client.state() == conn_state::closed;
+      },
+      time::seconds(10)));
   CHECK_EQ(h.client.close_reason().code, 0x128u);
   CHECK(!h.client.close_reason().local);
   CHECK_EQ(h.server.close_reason().code, 0x128u);
@@ -360,8 +392,11 @@ TEST_CASE("quic misbehaviour: a bad Finished fails the handshake with CRYPTO_ERR
   o.client_tls.bad_finished = true;
   harness h(o);
   REQUIRE(h.start());
-  REQUIRE(h.run_until([&] { return h.client.state() == conn_state::draining ||
-                                   h.client.state() == conn_state::closed; }, time::seconds(10)));
+  REQUIRE(h.run_until(
+      [&] {
+        return h.client.state() == conn_state::draining || h.client.state() == conn_state::closed;
+      },
+      time::seconds(10)));
   CHECK_EQ(h.server.close_reason().code, 0x100u + 51);
   CHECK(!h.server.handshake_confirmed());
 }
@@ -371,8 +406,11 @@ TEST_CASE("quic misbehaviour: no transport parameters is a missing_extension ale
   o.client_tls.send_tp = false;
   harness h(o);
   REQUIRE(h.start());
-  REQUIRE(h.run_until([&] { return h.server.state() == conn_state::closing ||
-                                   h.server.state() == conn_state::closed; }, time::seconds(10)));
+  REQUIRE(h.run_until(
+      [&] {
+        return h.server.state() == conn_state::closing || h.server.state() == conn_state::closed;
+      },
+      time::seconds(10)));
   CHECK_EQ(h.server.close_reason().code, 0x100u + 109);
 }
 
@@ -382,8 +420,11 @@ TEST_CASE("quic misbehaviour: invalid transport parameters are TRANSPORT_PARAMET
     o.client_tls.tp_override = hex("0302447f"); // max_udp_payload_size 1151
     harness h(o);
     REQUIRE(h.start());
-    REQUIRE(h.run_until([&] { return h.server.state() == conn_state::closing ||
-                                     h.server.state() == conn_state::closed; }, time::seconds(10)));
+    REQUIRE(h.run_until(
+        [&] {
+          return h.server.state() == conn_state::closing || h.server.state() == conn_state::closed;
+        },
+        time::seconds(10)));
     CHECK_EQ(h.server.close_reason().code,
              static_cast<std::uint64_t>(transport_error::transport_parameter_error));
   }
@@ -400,8 +441,11 @@ TEST_CASE("quic misbehaviour: invalid transport parameters are TRANSPORT_PARAMET
     o.client_tls.tp_override.assign(buf.begin(), buf.begin() + static_cast<std::ptrdiff_t>(n));
     harness h(o);
     REQUIRE(h.start());
-    REQUIRE(h.run_until([&] { return h.server.state() == conn_state::closing ||
-                                     h.server.state() == conn_state::closed; }, time::seconds(10)));
+    REQUIRE(h.run_until(
+        [&] {
+          return h.server.state() == conn_state::closing || h.server.state() == conn_state::closed;
+        },
+        time::seconds(10)));
     CHECK_EQ(h.server.close_reason().code,
              static_cast<std::uint64_t>(transport_error::transport_parameter_error));
   }
@@ -418,8 +462,11 @@ TEST_CASE("quic misbehaviour: invalid transport parameters are TRANSPORT_PARAMET
     o.server_tls.tp_override.assign(buf.begin(), buf.begin() + static_cast<std::ptrdiff_t>(n));
     harness h(o);
     REQUIRE(h.start());
-    REQUIRE(h.run_until([&] { return h.client.state() == conn_state::closing ||
-                                     h.client.state() == conn_state::closed; }, time::seconds(10)));
+    REQUIRE(h.run_until(
+        [&] {
+          return h.client.state() == conn_state::closing || h.client.state() == conn_state::closed;
+        },
+        time::seconds(10)));
     CHECK_EQ(h.client.close_reason().code,
              static_cast<std::uint64_t>(transport_error::transport_parameter_error));
   }
@@ -474,7 +521,8 @@ TEST_CASE("quic exhaustion: a flood of PATH_CHALLENGE gets one PATH_RESPONSE") {
   CHECK(e.h.server.state() == conn_state::established);
 }
 
-TEST_CASE("quic exhaustion: STREAM fragments beyond the reassembly ranges are dropped, then healed") {
+TEST_CASE(
+    "quic exhaustion: STREAM fragments beyond the reassembly ranges are dropped, then healed") {
   established<> e;
   // 20 one-byte fragments with gaps: more than the 8 ranges a stream tracks.
   for (std::uint64_t off = 2; off <= 40; off += 2) {
@@ -562,10 +610,12 @@ TEST_CASE("quic exhaustion: with the ring full and no ACKs, PTO probes evict the
   // The server's ACKs are lost for a while: the client's ring fills, then PTOs fire.
   bool drop = true;
   h.tap = [&](dir d, std::vector<std::byte>&) { return !(drop && d == dir::to_client); };
-  (void)h.run_until([&] {
-    up.pump();
-    return h.client.statistics().evicted_records > 0;
-  }, time::seconds(30));
+  (void)h.run_until(
+      [&] {
+        up.pump();
+        return h.client.statistics().evicted_records > 0;
+      },
+      time::seconds(30));
   CHECK(h.client.statistics().evicted_records > 0);
   CHECK(h.client.statistics().pto_count > 0);
   drop = false;

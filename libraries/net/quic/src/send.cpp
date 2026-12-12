@@ -18,8 +18,8 @@ struct connection::builder {
   bool cwnd_ok = true;
 
   [[nodiscard]] bool full() const noexcept { return rec.nframes >= max_frames_per_packet; }
-  void note(detail::frame_kind k, std::uint64_t id = 0, std::uint64_t off = 0,
-            std::size_t len = 0, bool fin = false) noexcept {
+  void note(detail::frame_kind k, std::uint64_t id = 0, std::uint64_t off = 0, std::size_t len = 0,
+            bool fin = false) noexcept {
     auto& f = rec.frames[rec.nframes++];
     f.kind = k;
     f.id = id;
@@ -66,8 +66,7 @@ bool connection::stream_sendable(const detail::stream_slot& s) const noexcept {
     return true;
   if (s.fin_pending && s.tx.next == s.fin_at)
     return true;
-  const bool ready = s.flush || s.fin ||
-                     s.tx.end - s.tx.next >= cfg_.max_datagram_size - 64;
+  const bool ready = s.flush || s.fin || s.tx.end - s.tx.next >= cfg_.max_datagram_size - 64;
   const std::uint64_t credit = tx_max_data_ > tx_data_ ? tx_max_data_ - tx_data_ : 0;
   return ready && s.tx.end > s.tx.next && s.tx.next < s.tx_limit && credit > 0;
 }
@@ -122,8 +121,7 @@ bool connection::wants(level l, std::size_t p, bool probe_path) const noexcept {
 connection::datagram connection::send(std::span<std::byte> out, instant now) noexcept {
   now_ = now;
   datagram d{};
-  if (state_ == conn_state::idle || state_ == conn_state::closed ||
-      state_ == conn_state::draining)
+  if (state_ == conn_state::idle || state_ == conn_state::closed || state_ == conn_state::draining)
     return d;
   if (state_ == conn_state::closing && !close_pending_)
     return d;
@@ -396,7 +394,7 @@ void connection::add_stream_frames(builder& b) noexcept {
       const std::uint64_t credit = tx_max_data_ > tx_data_ ? tx_max_data_ - tx_data_ : 0;
       std::uint64_t limit = std::min(s.tx_limit, s.tx.next + credit);
       if (!ready)
-        limit = s.tx.next; // hold new bytes until there is a packet's worth (decision 0059)
+        limit = s.tx.next; // hold new bytes until there is a packet's worth (decision 0061)
       const std::size_t rem = b.w.remaining();
       const std::size_t overhead = stream_header_size(s.id, s.tx.end, rem);
       if (rem <= overhead)
@@ -455,12 +453,12 @@ void connection::add_frames(builder& b, level l, std::size_t p, bool probe) noex
     // 10.2.3: an application close outside 1-RTT is a transport close with
     // APPLICATION_ERROR and no reason.
     const bool app_frame = close_.app && l == level::application;
-    const std::uint64_t code =
-        close_.app && !app_frame ? static_cast<std::uint64_t>(transport_error::application_error)
-                                 : close_.code;
-    const auto reason = app_frame ? std::span<const std::byte>(close_reason_.data(),
-                                                                close_reason_len_)
-                                   : std::span<const std::byte>{};
+    const std::uint64_t code = close_.app && !app_frame
+                                   ? static_cast<std::uint64_t>(transport_error::application_error)
+                                   : close_.code;
+    const auto reason = app_frame
+                            ? std::span<const std::byte>(close_reason_.data(), close_reason_len_)
+                            : std::span<const std::byte>{};
     (void)b.put(
         [&](writer& w) { write_connection_close(w, app_frame, code, close_.frame, reason); });
     return;
@@ -485,9 +483,8 @@ void connection::add_frames(builder& b, level l, std::size_t p, bool probe) noex
     return;
   if (l == level::application) {
     using detail::frame_kind;
-    if (handshake_done_pending_ && !b.full() && b.put([](writer& w) {
-          w.u8(static_cast<std::uint8_t>(frame_type::handshake_done));
-        })) {
+    if (handshake_done_pending_ && !b.full() &&
+        b.put([](writer& w) { w.u8(static_cast<std::uint8_t>(frame_type::handshake_done)); })) {
       b.note(frame_kind::handshake_done);
       handshake_done_pending_ = false;
     }
@@ -577,8 +574,8 @@ detail::sent_packet* connection::slot_for_record(level l, instant) noexcept {
   if (s.count == size)
     compact(s);
   if (s.count == size) {
-    // Every record is live: the oldest is sent again now (decision 0059), so the ring
-    // never blocks a probe or new data.
+    // Every record is live: the oldest is sent again now (decision 0061), so the ring
+    // never blocks a probe. New data does not get here: it waits while the ring is full.
     auto& old = s.ring[s.head];
     ++stats_.evicted_records;
     requeue(l, old);

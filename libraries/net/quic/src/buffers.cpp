@@ -1,4 +1,4 @@
-// Stream and CRYPTO send and receive rings (decision 0059's overflow rules).
+// Stream and CRYPTO send and receive rings (decision 0061's overflow rules).
 #include <algorithm>
 #include <vtr/quic/connection.hpp>
 
@@ -61,7 +61,7 @@ bool send_buffer::on_ack(std::uint64_t lo, std::uint64_t hi) noexcept {
     lo = base;
   bool ok = true;
   if (!acked.add(lo, hi)) {
-    // No room to remember it: send it again instead (decision 0059), never forget it.
+    // No room to remember it: send it again instead (decision 0061), never forget it.
     lost.add_merge(lo, hi);
     ok = false;
   } else {

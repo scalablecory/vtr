@@ -1,4 +1,4 @@
-# 0059: QUIC: sans-I/O transport, the TLS handshake interface, fixed pools and recovery
+# 0061: QUIC: sans-I/O transport, the TLS handshake interface, fixed pools and recovery
 
 - Status: proposed (decided by Claude under the owner's 2026-12-09 delegation; a record Claude writes stays proposed until the owner accepts it)
 - Date: 2026-12-11
@@ -68,8 +68,9 @@ Bounded structures that can overflow, and what happens:
   into a retransmission (sending acknowledged bytes again is harmless; forgetting them
   would stall the stream).
 - Lost ranges: merged with their neighbour (a superset is retransmitted).
-- Sent-packet records full: the oldest in-flight record is declared lost early, so its
-  frames are sent again and the ring never blocks a probe.
+- Sent-packet records full: new data waits, as for the congestion window (evicting
+  records to send new data would feed itself at one instant); a probe is never blocked:
+  it evicts the oldest in-flight record, whose frames are sent again.
 - Stream slots: the peer's limits (MAX_STREAMS) never exceed the slots reserved for it;
   a local open fails when none is free.
 - Frames per sent packet: the builder stops adding retransmittable frames when the record
@@ -124,8 +125,8 @@ unreliable datagram extension, ACK frequency, CUBIC.
 A in each case.
 
 ## Consequences
-- An application that does not name `quic` links none of it; `http1_no_quic_footprint`
-  checks the HTTP/1.1 example. check-deps forbids `http` and `http2` from depending on
+- An application that does not name `quic` links none of it; `http_hello_no_quic_footprint`
+  and `http2_hello_no_quic_footprint` check the HTTP/1.1 and HTTP/2 examples. check-deps forbids `http` and `http2` from depending on
   `quic`, and `quic` from depending on the executor, `uring`, TCP, the native stack or
   HTTP.
 - All three TLS 1.3 AEADs are compiled in (the suite is negotiated at run time).

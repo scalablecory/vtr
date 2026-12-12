@@ -13,7 +13,7 @@ Only the directories moved: target names (`vtr::<name>`) and include paths
 |---|---|
 | `core/` | core, wide, fmath, linalg, buffer, pools, allocators, core-cache, coro, sync, time, telemetry, random |
 | `io/` | async-io, executor, simulation |
-| `net/` | ethernet, ip, udp, tcp, netstack, dhcp, mdns, http, http2, ntp |
+| `net/` | ethernet, ip, udp, tcp, netstack, dhcp, mdns, http, http2, quic, ntp |
 | `platform/` | acpi, devicetree, pci, topology, machine, regs (firmware, bus and machine description; HAL concepts) |
 | `time/` | stability, timebase, robust, estimation, servo, clocksim, gpsdo, oscillator (clock statistics, representation, estimation and control; PTP to come). Added by decision 0031, extended by 0032 and 0049 |
 | `media/` | color (typed color spaces, conversion, differences, gamut mapping, pixel formats, Y'CbCr video signals, BT.2100 HDR; images to come). Added by decision 0033 |
@@ -71,6 +71,7 @@ first is the subset needed for M1.
 | `mdns` | mDNS responder, later DNS-SD | 4, 9 |
 | `http` | HTTP/1.1 client and server; the field and handler types the other versions share | 5 |
 | `http2` | HTTP/2 and HPACK, client and server (decision 0048); HTTP/3 to follow | 11 |
+| `quic` | QUIC v1 transport, packet protection, recovery; server endpoint and datagram driver (decision 0061) | 11 |
 | `ntp` | SNTP client and server on timebase's TAI time; full NTP later | 7, 13 |
 | `platform` | Composition root for bootable applications (today `platforms/x86_64-uefi` and `platforms/aarch64-uefi`) | 3, 6 |
 | `telemetry` | Metrics, tracing, diagnostics | 6 |

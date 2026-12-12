@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0
 
-Experimental. Decision 0059.
+Experimental. Decision 0061.
 
 - QUIC version 1 (RFC 9000) for either role, sans-I/O over caller storage: long and short
   headers, coalesced packets, every frame type with its errors, connection IDs (issue,

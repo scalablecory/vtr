@@ -1,5 +1,5 @@
 // The QUIC connection (RFC 9000, 9001, 9002), sans-I/O, for either role, over caller
-// storage (decision 0059). No allocation; every limit is a storage size or a config value.
+// storage (decision 0061). No allocation; every limit is a storage size or a config value.
 //
 // Input: receive(datagram, from, local, now) processes one UDP datagram (its coalesced
 // packets are decrypted in place, so the datagram's bytes are modified). on_timeout(now)
@@ -79,18 +79,18 @@ struct config {
 };
 
 struct stats {
-  std::uint64_t datagrams_received = 0, datagrams_sent = 0, packets_received = 0,
-                packets_sent = 0, bytes_received = 0, bytes_sent = 0;
+  std::uint64_t datagrams_received = 0, datagrams_sent = 0, packets_received = 0, packets_sent = 0,
+                bytes_received = 0, bytes_sent = 0;
   // Drops, by reason.
-  std::uint64_t malformed = 0,    // header or Length past the datagram
-      no_keys = 0,                // a level whose keys we do not have (yet, or any more)
-      decrypt_failures = 0,       // AEAD authentication failed
-      duplicates = 0,             // packet number already processed or below the floor
-      wrong_cid = 0,              // a coalesced packet with another DCID, or an unknown one
-      unsupported = 0,            // 0-RTT, other versions, late Version Negotiation or Retry
-      short_initials = 0,         // server: client Initial datagrams under 1200 bytes
-      amplification_blocked = 0,  // sends held back by the 3x limit
-      migration_refused = 0;      // packets from a new address we would not move to
+  std::uint64_t malformed = 0,   // header or Length past the datagram
+      no_keys = 0,               // a level whose keys we do not have (yet, or any more)
+      decrypt_failures = 0,      // AEAD authentication failed
+      duplicates = 0,            // packet number already processed or below the floor
+      wrong_cid = 0,             // a coalesced packet with another DCID, or an unknown one
+      unsupported = 0,           // 0-RTT, other versions, late Version Negotiation or Retry
+      short_initials = 0,        // server: client Initial datagrams under 1200 bytes
+      amplification_blocked = 0, // sends held back by the 3x limit
+      migration_refused = 0;     // packets from a new address we would not move to
   std::uint64_t lost_packets = 0, pto_count = 0, retransmitted_bytes = 0, spurious_ranges = 0;
   std::uint64_t key_updates = 0, cids_issued = 0, cid_budget_exhausted = 0, cid_reused = 0;
   std::uint64_t evicted_records = 0, // sent-packet records evicted as lost (ring full)
@@ -110,10 +110,10 @@ enum class conn_state : std::uint8_t {
 
 // Why the connection ended.
 struct close_info {
-  bool local = true;  // we closed it (else the peer, a reset or the idle timer)
-  bool app = false;   // an application error code
-  bool idle = false;  // the idle timeout
-  bool reset = false; // a stateless reset
+  bool local = true;                // we closed it (else the peer, a reset or the idle timer)
+  bool app = false;                 // an application error code
+  bool idle = false;                // the idle timeout
+  bool reset = false;               // a stateless reset
   bool version_negotiation = false; // the server speaks no version we do
   std::uint64_t code = 0;
   std::uint64_t frame = 0; // the frame type that failed (transport errors)
@@ -138,12 +138,12 @@ struct event {
 };
 
 enum class stream_error : std::uint8_t {
-  unknown_stream,    // no such stream open
-  wrong_direction,   // reading a send-only stream or writing a receive-only one
-  limit,             // no stream credit from the peer, or no free slot
-  finished,          // a write after FIN
-  reset,             // the stream was reset (by us or the peer)
-  not_ready,         // the handshake is not complete
+  unknown_stream,  // no such stream open
+  wrong_direction, // reading a send-only stream or writing a receive-only one
+  limit,           // no stream credit from the peer, or no free slot
+  finished,        // a write after FIN
+  reset,           // the stream was reset (by us or the peer)
+  not_ready,       // the handshake is not complete
   connection_closed,
 };
 
@@ -153,9 +153,9 @@ namespace detail {
 struct send_buffer {
   std::byte* mem = nullptr;
   std::uint32_t cap = 0;
-  std::uint64_t base = 0; // everything below is acknowledged and freed
-  std::uint64_t end = 0;  // written by the application
-  std::uint64_t next = 0; // the first byte never sent
+  std::uint64_t base = 0;         // everything below is acknowledged and freed
+  std::uint64_t end = 0;          // written by the application
+  std::uint64_t next = 0;         // the first byte never sent
   range_set<buffer_ranges> acked; // above base
   range_set<buffer_ranges> lost;  // to send again
 
@@ -202,8 +202,24 @@ struct recv_buffer {
   }
 };
 
-enum class send_state : std::uint8_t { none, ready, send, data_sent, data_recvd, reset_sent, reset_recvd };
-enum class recv_state : std::uint8_t { none, recv, size_known, data_recvd, data_read, reset_recvd, reset_read };
+enum class send_state : std::uint8_t {
+  none,
+  ready,
+  send,
+  data_sent,
+  data_recvd,
+  reset_sent,
+  reset_recvd
+};
+enum class recv_state : std::uint8_t {
+  none,
+  recv,
+  size_known,
+  data_recvd,
+  data_read,
+  reset_recvd,
+  reset_read
+};
 
 struct stream_slot {
   bool used = false;
@@ -220,9 +236,9 @@ struct stream_slot {
   bool fin_pending = false;     // FIN still to be sent (again)
   bool fin_acked = false;
   bool flush = false;           // send what is buffered without waiting for a full packet
-  std::uint64_t reset_code = 0;     // our RESET_STREAM
-  std::uint64_t stop_code = 0;      // our STOP_SENDING
-  std::uint64_t peer_code = 0;      // the peer's RESET_STREAM or STOP_SENDING
+  std::uint64_t reset_code = 0; // our RESET_STREAM
+  std::uint64_t stop_code = 0;  // our STOP_SENDING
+  std::uint64_t peer_code = 0;  // the peer's RESET_STREAM or STOP_SENDING
   bool max_data_pending = false, blocked_pending = false, reset_pending = false,
        stop_pending = false;
   std::uint64_t blocked_at = 0;
@@ -370,8 +386,8 @@ public:
         io::write_option opt = io::write_option::none) noexcept;
   // Reads in-order bytes; `fin` turns true when the end has been read. 0 bytes and no fin:
   // nothing yet.
-  [[nodiscard]] std::expected<std::size_t, stream_error> read(stream_id id, std::span<std::byte> out,
-                                                              bool& fin) noexcept;
+  [[nodiscard]] std::expected<std::size_t, stream_error>
+  read(stream_id id, std::span<std::byte> out, bool& fin) noexcept;
   [[nodiscard]] std::expected<void, stream_error> reset_stream(stream_id id,
                                                                std::uint64_t code) noexcept;
   [[nodiscard]] std::expected<void, stream_error> stop_sending(stream_id id,
@@ -404,17 +420,17 @@ public:
   // routing): one of our live connection IDs, or the client's Initial DCID.
   [[nodiscard]] bool owns_cid(std::span<const std::byte> dcid) const noexcept;
   [[nodiscard]] std::size_t local_cid_length() const noexcept { return cfg_.local_cid_length; }
-  [[nodiscard]] std::span<const std::byte> original_dcid() const noexcept {
-    return odcid_.bytes();
-  }
+  [[nodiscard]] std::span<const std::byte> original_dcid() const noexcept { return odcid_.bytes(); }
 
 private:
   class sink final : public handshake_sink {
   public:
     explicit sink(connection& c) noexcept : c_(&c) {}
     bool write_handshake(level l, std::span<const std::byte> data) noexcept override;
-    bool set_write_secret(level l, cipher_suite s, std::span<const std::byte> secret) noexcept override;
-    bool set_read_secret(level l, cipher_suite s, std::span<const std::byte> secret) noexcept override;
+    bool set_write_secret(level l, cipher_suite s,
+                          std::span<const std::byte> secret) noexcept override;
+    bool set_read_secret(level l, cipher_suite s,
+                         std::span<const std::byte> secret) noexcept override;
 
   private:
     connection* c_;
@@ -585,7 +601,7 @@ private:
   std::size_t local_tp_len_ = 0;
 
   // Connection IDs.
-  connection_id odcid_;       // the client's first DCID
+  connection_id odcid_;        // the client's first DCID
   connection_id initial_dcid_; // the DCID of the client's Initial (after a Retry, ours)
   connection_id peer_initial_scid_;
   connection_id retry_scid_;
@@ -612,15 +628,15 @@ private:
   std::array<space, level_count> spaces_{};
   packet_key prev_read_, next_read_;
   bool read_phase_ = false, write_phase_ = false;
-  std::uint64_t phase_first_pn_ = 0;        // first PN received in the current read phase
+  std::uint64_t phase_first_pn_ = 0; // first PN received in the current read phase
   instant prev_read_expiry_ = instant::max();
-  bool update_unacked_ = false;             // we updated and no ACK for the new phase yet
-  std::uint64_t phase_start_pn_ = 0;        // first PN we sent in the current write phase
+  bool update_unacked_ = false;      // we updated and no ACK for the new phase yet
+  std::uint64_t phase_start_pn_ = 0; // first PN we sent in the current write phase
   std::uint64_t packets_in_phase_ = 0;
-  bool peer_update_unconfirmed_ = false;    // the peer updated; we have not acked it yet
+  bool peer_update_unconfirmed_ = false; // the peer updated; we have not acked it yet
   std::uint64_t peer_update_pn_ = 0;
   std::uint64_t auth_failures_ = 0;
-  bool sent_handshake_ = false;             // client: first Handshake packet sent
+  bool sent_handshake_ = false; // client: first Handshake packet sent
 
   // Recovery and congestion control.
   rtt_estimator rtt_{};
@@ -628,27 +644,28 @@ private:
   std::uint32_t pto_count_ = 0;
   instant loss_timer_ = instant::max();
   bool handshake_ack_received_ = false;
-  bool cwnd_limited_ = false;       // a send held back by the window since the last ACK
-  bool acked_app_limited_ = false;  // the ACK being processed found the window unused
+  bool cwnd_limited_ = false;      // a send held back by the window since the last ACK
+  bool acked_app_limited_ = false; // the ACK being processed found the window unused
   bool discard_initial_after_ = false;
 
   // Flow control.
-  std::uint64_t tx_max_data_ = 0;      // the peer's MAX_DATA
-  std::uint64_t tx_data_ = 0;          // stream bytes we sent (first transmissions)
-  std::uint64_t rx_max_data_ = 0;      // our advertised MAX_DATA
-  std::uint64_t rx_data_ = 0;          // sum of the highest offsets received
-  std::uint64_t rx_consumed_ = 0;      // bytes the application read (and reset streams)
+  std::uint64_t tx_max_data_ = 0; // the peer's MAX_DATA
+  std::uint64_t tx_data_ = 0;     // stream bytes we sent (first transmissions)
+  std::uint64_t rx_max_data_ = 0; // our advertised MAX_DATA
+  std::uint64_t rx_data_ = 0;     // sum of the highest offsets received
+  std::uint64_t rx_consumed_ = 0; // bytes the application read (and reset streams)
   bool max_data_pending_ = false, data_blocked_pending_ = false;
   std::uint64_t data_blocked_at_ = 0;
   // Stream counts.
-  std::uint64_t peer_max_bidi_ = 0, peer_max_uni_ = 0;   // streams we may open (theirs)
-  std::uint64_t local_max_bidi_ = 0, local_max_uni_ = 0; // streams the peer may open (ours)
+  std::uint64_t peer_max_bidi_ = 0, peer_max_uni_ = 0;     // streams we may open (theirs)
+  std::uint64_t local_max_bidi_ = 0, local_max_uni_ = 0;   // streams the peer may open (ours)
   std::uint64_t next_local_bidi_ = 0, next_local_uni_ = 0; // count opened by us
   std::uint64_t next_peer_bidi_ = 0, next_peer_uni_ = 0;   // count opened by the peer
   std::uint64_t peer_closed_bidi_ = 0, peer_closed_uni_ = 0;
   bool max_streams_bidi_pending_ = false, max_streams_uni_pending_ = false;
   bool streams_blocked_bidi_pending_ = false, streams_blocked_uni_pending_ = false;
-  std::uint64_t streams_blocked_bidi_at_ = ~std::uint64_t{0}, streams_blocked_uni_at_ = ~std::uint64_t{0};
+  std::uint64_t streams_blocked_bidi_at_ = ~std::uint64_t{0},
+                streams_blocked_uni_at_ = ~std::uint64_t{0};
   std::size_t rr_ = 0; // round-robin start among streams
   bool handshake_done_pending_ = false;
 

@@ -5,7 +5,7 @@
 // short-header packets of connections we do not hold, rate limited and always smaller than
 // the packet that caused them. Sans-I/O; the connections live in the caller's slots.
 //
-// Routing is a linear search of the slots' connection IDs (decision 0059): fine for tens
+// Routing is a linear search of the slots' connection IDs (decision 0061): fine for tens
 // of connections.
 #pragma once
 
@@ -36,13 +36,13 @@ struct endpoint_config {
 };
 
 struct endpoint_stats {
-  std::uint64_t datagrams = 0, routed = 0, accepted = 0, version_negotiations = 0,
-                retries = 0, stateless_resets = 0;
-  std::uint64_t dropped = 0,   // unparsable, or a long header for no connection
-      refused = 0,             // no free slot, or the TLS factory refused
-      short_initials = 0,      // Initials under 1200 bytes, or DCIDs under 8 bytes
-      invalid_tokens = 0,      // a Retry token that failed its check or expired
-      resets_limited = 0;      // stateless resets not sent (rate, or packet too small)
+  std::uint64_t datagrams = 0, routed = 0, accepted = 0, version_negotiations = 0, retries = 0,
+                stateless_resets = 0;
+  std::uint64_t dropped = 0, // unparsable, or a long header for no connection
+      refused = 0,           // no free slot, or the TLS factory refused
+      short_initials = 0,    // Initials under 1200 bytes, or DCIDs under 8 bytes
+      invalid_tokens = 0,    // a Retry token that failed its check or expired
+      resets_limited = 0;    // stateless resets not sent (rate, or packet too small)
 };
 
 class endpoint {

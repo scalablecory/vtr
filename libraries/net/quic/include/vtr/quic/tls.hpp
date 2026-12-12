@@ -1,5 +1,5 @@
 // The interface between a QUIC connection and a TLS 1.3 handshake (RFC 9001 4.1;
-// decision 0059). QUIC carries the handshake messages in CRYPTO frames at each encryption
+// decision 0061). QUIC carries the handshake messages in CRYPTO frames at each encryption
 // level instead of in TLS records, takes the traffic secrets TLS derives to make its own
 // packet keys, and carries its transport parameters in TLS's quic_transport_parameters
 // extension (0x39, RFC 9001 8.2).

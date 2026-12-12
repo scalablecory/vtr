@@ -91,9 +91,12 @@ public:
   bool start() { return client.connect(*ccfg, ctls, server_addr, now); }
 
   // Sends everything both sides have now.
+  // 256 datagrams from one side at one instant is far past any congestion window: a
+  // flood (a bug), which `run_until` reports as a failure instead of spinning.
   bool flush() {
     bool any = false;
-    for (int i = 0; i < 256; ++i) {
+    int i = 0;
+    for (; i < 256; ++i) {
       const auto d = client.send(buf, now);
       if (d.size == 0)
         break;
@@ -101,16 +104,20 @@ public:
       ++client_datagrams;
       emit(dir::to_server, std::span(buf.data(), d.size), client_addr[d.local], d.local);
     }
-    for (int i = 0; i < 256; ++i) {
+    flooded = flooded || i == 256;
+    for (i = 0; i < 256; ++i) {
       const auto d = server.send(buf, now);
-      if (d.size == 0)
+      if (d.size == 0) {
         break;
+      }
       any = true;
       ++server_datagrams;
       emit(dir::to_client, std::span(buf.data(), d.size), server_addr, local_of(d.to));
     }
+    flooded = flooded || i == 256;
     return any;
   }
+  bool flooded = false;
 
   // One step: send, deliver what is due, fire timers; if nothing happened, advance the
   // clock to the next event. False when there is no next event.
@@ -159,8 +166,11 @@ public:
       // fail instead of spinning.
       same_instant = now == last ? same_instant + 1 : 0;
       last = now;
-      if (same_instant > 20'000) {
-        CHECK(!"virtual time stopped: a connection keeps sending at one instant");
+      // Virtual time stopped, or a burst no window allows: a connection keeps sending.
+      const bool time_stopped = same_instant > 20'000;
+      if (time_stopped || flooded) {
+        CHECK(!time_stopped);
+        CHECK(!flooded);
         return false;
       }
     }
@@ -176,8 +186,12 @@ public:
 
   // Delivers a hand-made datagram to the server (through the endpoint) or the client.
   void inject(dir d, std::span<const std::byte> data, std::uint8_t local = 0) {
-    in_flight p{{data.begin(), data.end()}, d, d == dir::to_server ? client_addr[local] : server_addr,
-                local, now, seq++};
+    in_flight p{{data.begin(), data.end()},
+                d,
+                d == dir::to_server ? client_addr[local] : server_addr,
+                local,
+                now,
+                seq++};
     deliver(p);
   }
 
@@ -219,9 +233,7 @@ private:
     return h->refuse_tls ? nullptr : &h->stls;
   }
 
-  std::uint8_t local_of(const path_address& to) const {
-    return to == client_addr[1] ? 1 : 0;
-  }
+  std::uint8_t local_of(const path_address& to) const { return to == client_addr[1] ? 1 : 0; }
 
   double uniform() { return std::uniform_real_distribution<double>(0, 1)(rng); }
 

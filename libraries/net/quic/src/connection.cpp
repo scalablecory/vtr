@@ -72,12 +72,11 @@ bool connection::start_common(const config& cfg, tls_session& tls, const path_ad
     return false;
   const bool cid_ok = (cfg.local_cid_length == 0 && role_ == role::client) ||
                       (cfg.local_cid_length >= 4 && cfg.local_cid_length <= max_cid_length);
-  if (!cid_ok || cfg.max_datagram_size < min_initial_datagram ||
-      cfg.max_datagram_size > 16384 || cfg.active_connection_id_limit < 2 ||
-      cfg.active_connection_id_limit > max_peer_cids || cfg.ack_delay_exponent > 20 ||
-      cfg.max_ack_delay >= time::milliseconds(1 << 14) || cfg.max_data > max_varint ||
-      cfg.max_streams_bidi + cfg.max_streams_uni > mem_.streams.size() ||
-      mem_.streams.empty())
+  if (!cid_ok || cfg.max_datagram_size < min_initial_datagram || cfg.max_datagram_size > 16384 ||
+      cfg.active_connection_id_limit < 2 || cfg.active_connection_id_limit > max_peer_cids ||
+      cfg.ack_delay_exponent > 20 || cfg.max_ack_delay >= time::milliseconds(1 << 14) ||
+      cfg.max_data > max_varint ||
+      cfg.max_streams_bidi + cfg.max_streams_uni > mem_.streams.size() || mem_.streams.empty())
     return false;
   cfg_ = cfg;
   tls_ = &tls;
@@ -267,8 +266,7 @@ bool connection::check_reset_token(std::span<const std::byte> d) const noexcept 
 void connection::receive(std::span<std::byte> d, const path_address& from, std::uint8_t local,
                          instant now) noexcept {
   now_ = now;
-  if (state_ == conn_state::idle || state_ == conn_state::closed ||
-      state_ == conn_state::draining)
+  if (state_ == conn_state::idle || state_ == conn_state::closed || state_ == conn_state::draining)
     return;
   ++stats_.datagrams_received;
   stats_.bytes_received += d.size();
@@ -358,16 +356,15 @@ void connection::receive(std::span<std::byte> d, const path_address& from, std::
 void connection::on_version_negotiation(const header& h) noexcept {
   // 6.2: only a client, only before any other packet from the server, and only one that
   // echoes our connection IDs and does not list the version we used.
-  if (role_ != role::client || got_server_packet_ || retried_ ||
-      !(local_cids_[0].cid == h.dcid) || !(odcid_ == h.scid)) {
+  if (role_ != role::client || got_server_packet_ || retried_ || !(local_cids_[0].cid == h.dcid) ||
+      !(odcid_ == h.scid)) {
     ++stats_.unsupported;
     return;
   }
   for (std::size_t i = 0; i + 4 <= h.versions.size(); i += 4) {
-    const std::uint32_t v = (std::uint32_t(h.versions[i]) << 24) |
-                            (std::uint32_t(h.versions[i + 1]) << 16) |
-                            (std::uint32_t(h.versions[i + 2]) << 8) |
-                            std::uint32_t(h.versions[i + 3]);
+    const std::uint32_t v =
+        (std::uint32_t(h.versions[i]) << 24) | (std::uint32_t(h.versions[i + 1]) << 16) |
+        (std::uint32_t(h.versions[i + 2]) << 8) | std::uint32_t(h.versions[i + 3]);
     if (v == version_1) {
       ++stats_.unsupported;
       return;
@@ -519,9 +516,8 @@ bool connection::process_packet(std::span<std::byte> pkt, const header& h, std::
   if (state_ == conn_state::draining || state_ == conn_state::closed)
     return true;
   // Record it for acknowledgement.
-  s.floor = s.received.add_drop_lowest(pn, pn + 1) > s.floor
-                ? s.received.ranges().front().lo
-                : s.floor;
+  s.floor =
+      s.received.add_drop_lowest(pn, pn + 1) > s.floor ? s.received.ranges().front().lo : s.floor;
   const bool in_order = s.largest_received == none || pn == s.largest_received + 1;
   if (s.largest_received == none || pn > s.largest_received) {
     s.largest_received = pn;
@@ -563,10 +559,9 @@ bool connection::process_frames(level l, std::span<const std::byte> payload, std
     }
     const auto ft = f.wire_type;
     // Frames allowed in Initial and Handshake packets (12.4, table 3).
-    if (l != level::application && f.type != frame_type::padding &&
-        f.type != frame_type::ping && f.type != frame_type::ack &&
-        f.type != frame_type::ack_ecn && f.type != frame_type::crypto &&
-        f.type != frame_type::connection_close) {
+    if (l != level::application && f.type != frame_type::padding && f.type != frame_type::ping &&
+        f.type != frame_type::ack && f.type != frame_type::ack_ecn &&
+        f.type != frame_type::crypto && f.type != frame_type::connection_close) {
       fail(transport_error::protocol_violation, ft);
       return false;
     }
@@ -767,8 +762,8 @@ bool connection::issue_cid() noexcept {
   std::size_t live = 0;
   for (const auto& c : local_cids_)
     live += c.live;
-  const std::uint64_t limit = std::min<std::uint64_t>(peer_tp_.active_connection_id_limit,
-                                                      max_local_cids);
+  const std::uint64_t limit =
+      std::min<std::uint64_t>(peer_tp_.active_connection_id_limit, max_local_cids);
   if (live >= limit)
     return false;
   if (cids_issued_ >= cfg_.cid_budget) {
@@ -864,8 +859,7 @@ bool connection::on_new_connection_id(const frame& f) noexcept {
   return true;
 }
 
-bool connection::on_retire_connection_id(const frame& f,
-                                         std::span<const std::byte> dcid) noexcept {
+bool connection::on_retire_connection_id(const frame& f, std::span<const std::byte> dcid) noexcept {
   constexpr auto ft = static_cast<std::uint64_t>(frame_type::retire_connection_id);
   // 19.16: a sequence number we never sent, or the ID this packet came to, is an error;
   // so is any retirement when we use zero-length IDs.
@@ -972,8 +966,8 @@ void connection::maybe_migrate(std::size_t p, std::uint64_t pn, std::span<const 
 }
 
 bool connection::migrate(std::uint8_t local) noexcept {
-  if (role_ != role::client || !confirmed_ || peer_tp_.disable_active_migration ||
-      migrating_ || state_ != conn_state::established)
+  if (role_ != role::client || !confirmed_ || peer_tp_.disable_active_migration || migrating_ ||
+      state_ != conn_state::established)
     return false;
   std::size_t fresh = peer_cids_.size();
   for (std::size_t i = 0; i < peer_cids_.size(); ++i)
@@ -1074,7 +1068,7 @@ detail::stream_slot* connection::peer_stream(stream_id id, transport_error& err)
 }
 
 bool connection::on_stream(const frame& f) noexcept {
-  constexpr auto ft = static_cast<std::uint64_t>(frame_type::stream);
+  const std::uint64_t ft = f.wire_type; // 0x08 to 0x0f, as sent
   if (is_uni(f.stream) && is_local(f.stream, role_)) {
     fail(transport_error::stream_state_error, ft); // our send-only stream (19.8)
     return false;
@@ -1086,8 +1080,7 @@ bool connection::on_stream(const frame& f) noexcept {
     return false;
   }
   if (!s || s->rx_state == detail::recv_state::reset_recvd ||
-      s->rx_state == detail::recv_state::reset_read ||
-      s->rx_state == detail::recv_state::data_read)
+      s->rx_state == detail::recv_state::reset_read || s->rx_state == detail::recv_state::data_read)
     return true;
   const std::uint64_t end = f.offset + f.data.size();
   const bool known = s->rx_state == detail::recv_state::size_known ||
@@ -1138,8 +1131,7 @@ bool connection::on_reset_stream(const frame& f) noexcept {
     return false;
   }
   if (!s || s->rx_state == detail::recv_state::reset_recvd ||
-      s->rx_state == detail::recv_state::reset_read ||
-      s->rx_state == detail::recv_state::data_read)
+      s->rx_state == detail::recv_state::reset_read || s->rx_state == detail::recv_state::data_read)
     return true;
   const bool known = s->rx_state == detail::recv_state::size_known ||
                      s->rx_state == detail::recv_state::data_recvd;
@@ -1279,15 +1271,15 @@ std::expected<stream_id, stream_error> connection::open_stream(stream_kind k) no
   ++count;
   s->tx_state = detail::send_state::ready;
   s->rx_state = uni ? detail::recv_state::none : detail::recv_state::recv;
-  s->tx_limit = uni ? peer_tp_.initial_max_stream_data_uni
-                    : peer_tp_.initial_max_stream_data_bidi_remote;
+  s->tx_limit =
+      uni ? peer_tp_.initial_max_stream_data_uni : peer_tp_.initial_max_stream_data_bidi_remote;
   return id;
 }
 
 std::size_t connection::writable(stream_id id) const noexcept {
   const auto* s = find_stream(id);
-  if (!s || s->fin || (s->tx_state != detail::send_state::ready &&
-                       s->tx_state != detail::send_state::send))
+  if (!s || s->fin ||
+      (s->tx_state != detail::send_state::ready && s->tx_state != detail::send_state::send))
     return 0;
   return s->tx.room();
 }
