@@ -23,6 +23,12 @@ phase delivers:
   (`design/decisions/README.md`) only: READMEs and the plan cite the number without
   repeating the status, so accepting a record changes two files (C-O7). CHANGELOG
   entries keep what was true at their release.
+- Files and functions stay small enough to read whole (a soft rule, review
+  2026-12-11-navigability): a source file over 1,000 lines, a test file over 1,500, or a
+  function over 150 gets a warning from `tools/check.py lint` (`tools/size/size_check.py`).
+  It never fails lint or the gate. The outliers of 2026-12-11 are listed in
+  `tools/size/exceptions.json` at their size then and warn only when they grow; split a
+  file or function along its seams rather than raise its entry.
 
 ## What "implemented" means
 
