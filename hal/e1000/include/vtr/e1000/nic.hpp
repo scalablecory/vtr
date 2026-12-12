@@ -248,10 +248,16 @@ public:
       if (!restart_autoneg())
         return fail(init_error::phy_timeout);
 
-    const auto mapped = dma.map_static(mem);
-    if (!mapped || mapped->value % ring_align != 0)
+    // The span mapped is the one kept and later unmapped (unmap_static ends exactly the
+    // mapping map_static made), and it is kept before the address is checked, so a
+    // translating domain's misaligned mapping is ended by fail() too.
+    const auto ring_mem = mem.first(memory_needed(cfg.rx_ring, cfg.tx_ring));
+    const auto mapped = dma.map_static(ring_mem);
+    if (!mapped)
       return fail(init_error::no_memory);
-    mem_ = mem.first(memory_needed(cfg.rx_ring, cfg.tx_ring));
+    mem_ = ring_mem;
+    if (mapped->value % ring_align != 0)
+      return fail(init_error::no_memory);
     mem_dma_ = *mapped;
     std::memset(mem_.data(), 0, mem_.size());
     rx_ring_ = mem_.data();
@@ -411,7 +417,14 @@ public:
       }
       if (!d_->ready_)
         return true;
-      if (d_->waiter_ == nullptr && d_->rx_available())
+      if (d_->waiter_ != nullptr) {
+        // One receive at a time: a second fails at once with its lease, and the first
+        // stays the waiter (replacing it would leave it suspended for good).
+        result_ = {std::unexpected(io::error::no_buffer_space), std::move(l_)};
+        done_ = true;
+        return true;
+      }
+      if (d_->rx_available())
         if (auto r = d_->take_rx(l_)) {
           result_ = std::move(*r);
           done_ = true;
