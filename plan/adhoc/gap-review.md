@@ -127,3 +127,9 @@ whether third-party co-processor firmware and test peers are acceptable for them
   (the review had suggested MinGW-w64 to keep libstdc++) and the VM as the test host,
   with what the VM needs. Consequence noted: the portable libraries meet a second
   standard library for the first time.
+- 2026-12-11: the owner: "Wine should be used for development when Windows is not
+  avaliable." Recorded in GAP-32: Wine (9.0, installed, with `clang-cl-20` and
+  `lld-link-20`) for the development loop, the VM as the authority. It makes
+  cross-compiling from Linux the first step, and its coverage is partial (completion
+  ports yes; Registered I/O and I/O rings very likely not), so those tests skip
+  under Wine and are not counted as passing.
