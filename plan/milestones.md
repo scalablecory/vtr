@@ -33,6 +33,61 @@ Out of scope for M1: IPv6, TLS, DNS-SD service advertisement, multicore, a secon
 architecture, HTTP client, storage, advanced io_uring features beyond what the three
 compositions need.
 
+## M4 definition
+
+HTTPS ([phase 10](phase-10-tls-m4.md)). M4 is reached when all of these hold:
+
+1. **The M1 application over TLS 1.3, in every composition.** The same `app.hpp` serves
+   HTTP on port 80 and HTTPS on port 443 at once, from the same handler, with the
+   project's own TLS stack (`tls`, `tls-stream`, `x509`, `crypto`), in a TLS build of
+   each composition: Linux io_uring (`web_app_linux_tls`), Linux native stack over TAP
+   (`web_app_tap_tls`), the x86-64 UEFI image on QEMU (`web_app_uefi_tls`), and the
+   simulated twin (`m1_sim_https`). The plaintext builds stay as they were.
+2. **One connection budget, no starvation.** Both listeners share the 32 connections
+   the plaintext builds serve; each is guaranteed 8 of them, so a flood on one port
+   holds at most 24 and the other port is still served (`connection_budget`,
+   `examples/web-app/README.md`).
+3. **Credentials and secrets from configuration.** The certificate chain and key have no
+   default (`https_config`, `tls_credentials`: a composition that leaves them out does
+   not compile); the Linux builds read them from files, the image from the header
+   `VTR_WEB_APP_TLS_CREDENTIALS` names. The DRBG is instantiated from the platform
+   entropy source (RDSEED/RDRAND on bare metal, getrandom on Linux, the seed in the
+   simulator).
+4. **Tested from outside, in each composition.** An automated test with no hardware
+   starts each TLS composition in a network namespace, resolves `vtr.local` over mDNS
+   (the native and UEFI compositions take their address over DHCP), fetches the greeting
+   twice with curl over HTTP and over HTTPS (TLS 1.3, the chain verified for
+   `vtr.local`) and checks that the uptime advanced, runs 8 HTTP and 8 HTTPS curls at
+   once, and floods each port with 30 silent connections while fetching from the other
+   (`m1_linux_sockets_https`, `m1_linux_tap_https`, `m1_uefi_https`, the image also
+   across a link flap). The twin runs 1,000 HTTP and 40 HTTPS clients through the link
+   fault matrix with fixed seeds and a flood of each port in turn
+   (`m1_sim_https`, `m1_sim_https_budget`).
+5. **Pay-for-use.** The footprint gates confirm that the plaintext builds link no TLS,
+   X.509, DRBG or HTTPS composition code (`m1_footprint_linux`, `_tap`, `_uefi` and the
+   Intel and test images), and positive controls that the TLS builds link the TLS
+   server, the stream adapter and the DRBG and no TLS client (`m1_footprint_linux_tls`,
+   `_tap_tls`, `_uefi_tls`). The TLS memory per connection and its total in the image
+   are stated in the web-app README.
+6. **Implemented means [rules.md](rules.md#what-implemented-means)**, and the
+   `adversarial-review` skill has been run in fresh sessions over what phase 10 added
+   (crypto, X.509, TLS, the stream adapter and the HTTPS compositions); its findings are
+   fixed with failing-first tests or carried to the next phase.
+7. **Declared by Claude** (the owner's direction of 2026-12-08), after `tools/ci.sh all`.
+
+Evidence so far (2026-12-11, linux-gcc and kvm-x86_64, a machine at load 30 to 100):
+`m1_linux_sockets_https`, `m1_linux_tap_https` and `m1_uefi_https` pass (on the image
+each flood peaked at 24 connections and was refused past it, 11 handshakes, the address
+kept and HTTPS served again across the link flap); `m1_sim_https` passes every row of
+the matrix (1,000 HTTP and 40 HTTPS clients all served, 123 handshakes per row, none
+failed, no frame fallback); `m1_sim_https_budget` passes (443 flooded: 24 held, 2,492
+plain sessions served, none failed; 80 flooded: 24 held, 97 HTTPS sessions served, none
+failed), and fails with the reserve removed from the budget rule (`tools/mutate.py`).
+The plaintext and TLS footprint gates pass. The x86-64 image grows from 307,200 to
+574,464 bytes of PE image and by 3.4 MB of `.bss` (24 TLS slots of 40,992 bytes, 16 more
+TCP connections). Not run: the AArch64 TLS image (`qemu-aarch64`). Not declared: phase
+10's other items and the reviews of item 6 are open.
+
 ## M3 definition
 
 Portable and constrained ([phase 8](done/phase-08-second-arch-m3.md)). M3 is reached

@@ -2,7 +2,7 @@
 """M1 acceptance test for one composition.
 
 usage: m1_test.py linux-sockets|linux-tap|uefi <binary or image> [--shipped] [--idle]
-                  [--arch x86_64|aarch64] [--nic virtio|e1000e|igb]
+                  [--arch x86_64|aarch64] [--nic virtio|e1000e|igb] [--https]
 
 Starts the composition in an unprivileged network namespace, resolves its name with mDNS
 (a legacy unicast query to 224.0.0.251:5353, cross-checked with dig), makes two HTTP requests with curl to the
@@ -10,6 +10,15 @@ resolved address, and checks that the uptime advances. For linux-tap and uefi th
 its address from dnsmasq over DHCP. For uefi the virtio link is then taken down and up
 through the QEMU monitor: the image must report both, keep its address (DHCP INIT-REBOOT)
 and serve again.
+
+--https (M4): the composition is the TLS build, serving HTTP on port 80 and HTTPS on 443
+under one connection budget. The Linux builds get a certificate for vtr.local made fresh by
+openssl (--tls-chain, --tls-key); the UEFI image has the test credentials compiled in, and
+curl trusts tests/test_ca.pem. Beyond the plain checks: two HTTPS GETs with curl (TLS 1.3,
+the chain verified for vtr.local) whose uptime advances, 8 HTTP and 8 HTTPS curls at once,
+and each port flooded with 30 silent connections while the other port still answers; the
+budget's counters in /stats show the flood held no more than its share. With --https the
+link flap is also followed by an HTTPS GET.
 """
 import http.client
 import os
@@ -46,6 +55,97 @@ def get(url):
     if not m or 'Hello from vtr!' not in r.stdout:
         raise RuntimeError('unexpected response: %r' % r.stdout)
     return int(m.group(1)), r.stdout
+
+
+def make_credentials(work):
+    """A P-256 CA and a leaf for vtr.local it signed, by openssl; returns the CA's PEM, the
+    leaf's DER and a file with the leaf key's scalar in hex (the Linux TLS builds' format)."""
+    def run(*args):
+        subprocess.run(['openssl', *args], cwd=work, capture_output=True, text=True, check=True)
+    with open(os.path.join(work, 'x509.cnf'), 'w') as f:
+        f.write('[req]\ndistinguished_name = dn\nprompt = no\n[dn]\nCN = vtr m1 ca\n'
+                '[ca]\nbasicConstraints = critical,CA:TRUE\nkeyUsage = critical,keyCertSign\n'
+                'subjectKeyIdentifier = hash\n'
+                '[leaf]\nbasicConstraints = critical,CA:FALSE\n'
+                'keyUsage = critical,digitalSignature\nextendedKeyUsage = serverAuth\n'
+                'subjectAltName = DNS:vtr.local\nsubjectKeyIdentifier = hash\n'
+                'authorityKeyIdentifier = keyid\n')
+    run('req', '-x509', '-config', 'x509.cnf', '-extensions', 'ca', '-newkey', 'ec', '-pkeyopt',
+        'ec_paramgen_curve:P-256', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '2')
+    run('genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:P-256', '-out', 'leaf.key')
+    run('req', '-new', '-config', 'x509.cnf', '-key', 'leaf.key', '-subj', '/CN=vtr.local',
+        '-out', 'leaf.csr')
+    run('x509', '-req', '-in', 'leaf.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial',
+        '-days', '1', '-extfile', 'x509.cnf', '-extensions', 'leaf', '-out', 'leaf.pem')
+    run('x509', '-in', 'leaf.pem', '-outform', 'der', '-out', 'leaf.der')
+    text = subprocess.run(['openssl', 'pkey', '-in', 'leaf.key', '-text', '-noout'], cwd=work,
+                          capture_output=True, text=True, check=True).stdout
+    m = re.search(r'priv:\s*\n((?:\s+[0-9a-f:]+\n)+)', text)
+    raw = bytes.fromhex(re.sub(r'[\s:]', '', m.group(1)))
+    with open(os.path.join(work, 'leaf.hex'), 'w') as f:
+        f.write((b'\0' * (32 - len(raw)) + raw)[-32:].hex() + '\n')
+    return (os.path.join(work, 'ca.pem'), os.path.join(work, 'leaf.der'),
+            os.path.join(work, 'leaf.hex'))
+
+
+def curl_https(addr, ca, path='/'):
+    return ['curl', '-sS', '--max-time', '10', '--tlsv1.3', '--cacert', ca,
+            '--resolve', '%s.local:443:%s' % (NAME, addr), 'https://%s.local%s' % (NAME, path)]
+
+
+def get_https(addr, ca):
+    r = subprocess.run(curl_https(addr, ca), capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError('curl https://%s.local/ (%s): %s' % (NAME, addr, r.stderr))
+    m = re.search(r'uptime_ms: (\d+)', r.stdout)
+    if not m or 'Hello from vtr!' not in r.stdout:
+        raise RuntimeError('unexpected HTTPS response: %r' % r.stdout)
+    return int(m.group(1)), r.stdout
+
+
+def check_https(addr, ca):
+    # Two GETs over TLS 1.3, the chain verified for vtr.local; the uptime advances.
+    up1, _ = get_https(addr, ca)
+    time.sleep(1.0)
+    up2, body = get_https(addr, ca)
+    if up2 - up1 < 900:
+        raise RuntimeError('HTTPS uptime did not advance: %d then %d' % (up1, up2))
+    # Both ports at once: 8 curls to each.
+    procs = [subprocess.Popen(['curl', '-sS', '--max-time', '20', 'http://%s/' % addr],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+             for _ in range(8)]
+    procs += [subprocess.Popen(curl_https(addr, ca), stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True) for _ in range(8)]
+    for i, p in enumerate(procs):
+        out = p.communicate(timeout=30)[0]
+        if p.returncode != 0 or 'Hello from vtr!' not in out:
+            raise RuntimeError('concurrent %s curl %d failed: %r'
+                               % ('HTTP' if i < 8 else 'HTTPS', i, out[:200]))
+    # Neither port starves the other: 30 silent connections on one (more than it may hold),
+    # then the other answers.
+    for port, other in ((443, 'http'), (80, 'https')):
+        socks = [socket.create_connection((addr, port), timeout=5) for _ in range(30)]
+        time.sleep(1.0)
+        if other == 'http':
+            get('http://%s/' % addr)
+        else:
+            get_https(addr, ca)
+        for s in socks:
+            s.close()
+        time.sleep(0.5)
+    r = subprocess.run(['curl', '-sS', '--max-time', '5', 'http://%s/stats' % addr],
+                       capture_output=True, text=True)
+    stats = dict(re.findall(r'^(https\.\w+) (\d+)', r.stdout, re.M))
+    # Each flood took the 24 connections a listener may hold (32 less the other's reserve of
+    # 8), and no more: the rest were refused.
+    if (int(stats.get('https.tls_peak', 0)) != 24 or int(stats.get('https.plain_peak', 0)) != 24
+            or int(stats.get('https.tls_refused', 0)) == 0
+            or int(stats.get('https.plain_refused', 0)) == 0
+            or int(stats.get('https.handshakes', 0)) < 11):
+        raise RuntimeError('https counters after the floods: %r' % stats)
+    print('https: uptime %d -> %d ms; %s' % (up1, up2, ', '.join(
+        '%s %s' % kv for kv in sorted(stats.items()))))
+    return body
 
 
 def monitor(path, command):
@@ -118,7 +218,15 @@ def main():
     # instead of virtio-net.
     nic = sys.argv[sys.argv.index('--nic') + 1] if '--nic' in sys.argv[3:] else 'virtio'
     nic_device = {'virtio': 'virtio-net-pci', 'e1000e': 'e1000e', 'igb': 'igb'}[nic]
+    https = '--https' in sys.argv[3:]
     netns.reexec_in_netns()
+    tls_args, ca = [], None
+    if https:
+        if kind == 'uefi':
+            ca = os.path.join(HERE, 'test_ca.pem')  # the image's compiled-in test credentials
+        else:
+            ca, chain, key = make_credentials(tempfile.mkdtemp(prefix='vtr-m1-tls-'))
+            tls_args = ['--tls-chain', chain, '--tls-key', key]
     logs = []
     procs = []
     dns = None
@@ -128,15 +236,15 @@ def main():
         if kind == 'linux-sockets':
             netns.setup_dummy('eth0', HOST_ADDR + '/24')
             out = tempfile.TemporaryFile(mode='w+')
-            app = subprocess.Popen([target, '--interface', 'eth0', '--port', '80', '--hostname', NAME],
-                                   stdout=out, stderr=subprocess.STDOUT)
+            app = subprocess.Popen([target, '--interface', 'eth0', '--port', '80', '--hostname', NAME]
+                                   + tls_args, stdout=out, stderr=subprocess.STDOUT)
             procs.append(('app', app, out))
         else:
             netns.setup_tap('tap0', HOST_ADDR + '/24')
             dns = netns.Dnsmasq('tap0')
             out = tempfile.TemporaryFile(mode='w+')
             if kind == 'linux-tap':
-                cmd = [target, '--interface', 'tap0', '--port', '80', '--hostname', NAME]
+                cmd = [target, '--interface', 'tap0', '--port', '80', '--hostname', NAME] + tls_args
             else:
                 tmp = tempfile.mkdtemp(prefix='vtr-m1-')
                 vars_ = os.path.join(tmp, 'vars.fd')
@@ -161,7 +269,9 @@ def main():
             app = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT)
             procs.append(('app', app, out))
 
-        deadline = time.time() + 60
+        # OVMF alone took 65 s to reach the image on a loaded machine (load 75, 2026-12-11):
+        # the image gets longer to come up than a hosted process.
+        deadline = time.time() + (150 if kind == 'uefi' else 60)
         addr = netns.resolve(NAME, deadline)  # legacy unicast query, cross-checked with dig
         t_resolved = time.time() - started
         if kind != 'linux-sockets' and not addr.startswith('192.168.100.'):
@@ -224,6 +334,8 @@ def main():
                     continue
                 raise RuntimeError('shipped build accepts TCP port %d' % port)
         c.close()
+        if https:
+            check_https(addr, ca)
         if not shipped:
             check_frames(kind, addr)
         # ICMP echo and a 404 through the same path.
@@ -245,6 +357,8 @@ def main():
             if again != addr:
                 raise RuntimeError('address changed across the link flap: %s -> %s' % (addr, again))
             get('http://%s/' % addr)
+            if https:
+                get_https(addr, ca)
             acks = dns.read_log().count('DHCPACK(tap0) ' + addr)
             if acks < 2:
                 raise RuntimeError('lease not confirmed after link return (%d DHCPACKs)' % acks)

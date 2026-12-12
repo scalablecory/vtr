@@ -6,6 +6,15 @@ set(m1_forbid_ipv6 "")
 foreach(s IN LISTS m1_ipv6_symbols)
   list(APPEND m1_forbid_ipv6 --forbid ${s})
 endforeach()
+# The plaintext builds link no TLS (M4 pay-for-use): no state machine, record layer, stream
+# adapter, X.509, DRBG or the HTTPS composition's budget and slots.
+set(m1_forbid_tls --forbid "vtr::tls::" --forbid "vtr::x509::" --forbid "hmac_drbg"
+  --forbid "https_server" --forbid "connection_budget")
+# The TLS builds' positive control: the server side of TLS over the stream adapter, the
+# certificate chain, the DRBG and the HTTPS composition; no TLS client.
+set(m1_require_tls --require "vtr::tls::server<" --require "vtr::tls::stream_state<"
+  --require "hmac_drbg" --require "web_app::https_server<" --require "vtr::http::"
+  --forbid "vtr::tls::client<")
 if(VTR_FREESTANDING)
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
   # The shipped image serves the greeting only; web_app_uefi_test adds the test services
@@ -16,6 +25,12 @@ if(VTR_FREESTANDING)
   vtr_uefi_image(NAME web_app_uefi SOURCES uefi.cpp DEPS ${uefi_deps})
   vtr_uefi_image(NAME web_app_uefi_test SOURCES uefi.cpp DEPS ${uefi_deps})
   target_compile_definitions(web_app_uefi_test PRIVATE VTR_WEB_APP_TEST_SERVICES)
+  # The TLS image (M4, https.hpp): HTTP on port 80 and HTTPS on 443, one connection budget.
+  # Its credentials header is configuration with no default (uefi.cpp does not compile
+  # without one); this image is configured with the test credentials.
+  vtr_uefi_image(NAME web_app_uefi_tls SOURCES uefi.cpp DEPS ${uefi_deps} tls tls-stream)
+  target_compile_definitions(web_app_uefi_tls PRIVATE VTR_WEB_APP_TLS
+    VTR_WEB_APP_TLS_CREDENTIALS="test_credentials.hpp")
   # The same app on the Intel NICs QEMU's q35 has (decision 0060): one image per NIC, chosen
   # at compile time, each holding its own driver alone.
   set(m1_intel_nics "")
@@ -53,13 +68,13 @@ if(VTR_FREESTANDING)
         --forbid "vtr::virtio::" --forbid "igb_chip" --forbid "vtr::uring::"
         --forbid "serve_bulk" --forbid "vtr::block::"
         --require "e1000e_chip" --require "vtr::net::stack" --require "vtr::platform::"
-        ${m1_forbid_ipv6})
+        ${m1_forbid_ipv6} ${m1_forbid_tls})
       add_test(NAME m1_footprint_uefi_igb COMMAND ${Python3_EXECUTABLE}
         ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_app_uefi_igb>
         --forbid "vtr::virtio::" --forbid "e1000e_chip" --forbid "vtr::uring::"
         --forbid "serve_bulk" --forbid "vtr::block::"
         --require "igb_chip" --require "vtr::net::stack" --require "vtr::platform::"
-        ${m1_forbid_ipv6})
+        ${m1_forbid_ipv6} ${m1_forbid_tls})
       set_tests_properties(m1_footprint_uefi_e1000e m1_footprint_uefi_igb PROPERTIES
         LABELS "m1;footprint")
     endif()
@@ -98,10 +113,22 @@ if(VTR_FREESTANDING)
       # The Intel NIC drivers are other images' (decision 0060).
       --forbid "vtr::e1000::"
       --require "vtr::virtio::" --require "vtr::net::stack" --require "vtr::platform::"
-      --require "stack::on_tcp" ${m1_forbid_ipv6})
+      --require "stack::on_tcp" ${m1_forbid_ipv6} ${m1_forbid_tls})
     add_test(NAME m1_footprint_uefi_test COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
-      $<TARGET_FILE:web_app_uefi_test> --require "serve_bulk")
-    set_tests_properties(m1_footprint_uefi m1_footprint_uefi_test PROPERTIES LABELS "m1;footprint")
+      $<TARGET_FILE:web_app_uefi_test> --require "serve_bulk" ${m1_forbid_tls})
+    # The TLS image (M4): TLS's server side and the DRBG, nothing of io_uring or storage.
+    add_test(NAME m1_footprint_uefi_tls COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
+      $<TARGET_FILE:web_app_uefi_tls> ${m1_require_tls} --forbid "vtr::uring::"
+      --forbid "vtr::block::" --forbid "vtr::e1000::" --forbid "serve_bulk" --require "vtr::virtio::"
+      --require "stack::on_tcp" ${m1_forbid_ipv6})
+    set_tests_properties(m1_footprint_uefi m1_footprint_uefi_test m1_footprint_uefi_tls PROPERTIES
+      LABELS "m1;footprint")
+    # M4: the TLS image boots, takes a lease, answers mDNS, serves HTTP on 80 and HTTPS on
+    # 443 to curl (TLS 1.3, the test root), both at once and each under a flood of the other,
+    # and again after a link flap.
+    add_test(NAME m1_uefi_https COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
+      uefi $<TARGET_FILE_DIR:web_app_uefi_tls>/web_app_uefi_tls.img --https --arch ${VTR_UEFI_ARCH})
+    set_tests_properties(m1_uefi_https PROPERTIES LABELS "netns;m1;qemu" TIMEOUT 300)
     # A single-core build (kvm-x86_64-1core, review CA-4): atomics only in the interrupt
     # handoff, none in the allocators or the frame path.
     if(VTR_MAX_CORES EQUAL 1)
@@ -121,6 +148,16 @@ else()
   if(TARGET web_app_tap_test)
     target_compile_definitions(web_app_tap_test PRIVATE VTR_WEB_APP_TEST_SERVICES)
   endif()
+  # The TLS builds (M4, https.hpp): HTTP on port 80 and HTTPS on 443 at once, one connection
+  # budget. Separate targets: the builds above link no TLS (their footprint gates).
+  vtr_example(NAME web_app_linux_tls SOURCES linux_sockets.cpp
+    DEPS http mdns uring executor telemetry pools random-linux tls tls-stream)
+  vtr_example(NAME web_app_tap_tls SOURCES linux_tap.cpp DEPS ${tap_deps} tls tls-stream)
+  foreach(t web_app_linux_tls web_app_tap_tls)
+    if(TARGET ${t})
+      target_compile_definitions(${t} PRIVATE VTR_WEB_APP_TLS)
+    endif()
+  endforeach()
   # The simulated twin: the same app on the native stack and virtio driver over the
   # simulator (M1b item 4). m1_sim runs the link fault matrix in every preset; the
   # seven-day run (m1_sim_week, label "long") takes about 12 s optimized and minutes in
@@ -153,6 +190,19 @@ else()
     set_tests_properties(m1_sim_stats PROPERTIES LABELS "m1;sim" TIMEOUT 120)
     add_test(NAME m1_sim_week COMMAND m1_sim "seven virtual days")
     set_tests_properties(m1_sim_week PROPERTIES LABELS "m1;sim;long" TIMEOUT 1800)
+  endif()
+  # The TLS build's twin (M4): the same app serving HTTP on 80 and HTTPS on 443 under one
+  # budget, 40 HTTPS clients beside the 1,000 plain ones, the link fault matrix; then a
+  # flood on each port in turn while the other's clients are served.
+  vtr_test(NAME m1_sim_https SOURCES sim.cpp ARGS "m1-sim https: both ports" LABELS "m1;sim"
+    DEPS http mdns dhcp netstack virtio executor simulation pools random telemetry tls tls-stream
+    TIMEOUT 1800)
+  if(TARGET m1_sim_https)
+    target_include_directories(m1_sim_https PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
+      ${VTR_ROOT}/hal/virtio/tests)
+    target_compile_definitions(m1_sim_https PRIVATE VTR_WEB_APP_SIM_HTTPS VTR_WEB_APP_TLS)
+    add_test(NAME m1_sim_https_budget COMMAND m1_sim_https "m1-sim https: a flood")
+    set_tests_properties(m1_sim_https_budget PROPERTIES LABELS "m1;sim" TIMEOUT 1800)
   endif()
   # The Intel images' twins (decision 0060): the same scenarios on the e1000 driver over its
   # register model; the fault matrix and /stats run here, the rest is the virtio twin's.
@@ -192,17 +242,36 @@ else()
       --forbid "spsc_ring" --forbid "mpsc_ring" --forbid "wake_flag" --forbid "uring::doorbell"
       --forbid "pipelined_client" --forbid "scripted_stream"
       --forbid "vtr::nvme::" --forbid "vtr::exfat::" --forbid "vtr::fat::" --forbid "block_file"
-      --require "vtr::uring::" --require "vtr::mdns::" --require "vtr::http::")
+      --require "vtr::uring::" --require "vtr::mdns::" --require "vtr::http::" ${m1_forbid_tls})
     add_test(NAME m1_footprint_tap COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:web_app_tap> --forbid "vtr::virtio::" --forbid "vtr::platform::"
       --forbid "response_stream" --forbid "body_reader" --forbid "serve_bulk" --forbid "bulk_session"
       --forbid "spsc_ring" --forbid "mpsc_ring" --forbid "wake_flag" --forbid "uring::doorbell"
       --forbid "vtr::nvme::" --forbid "vtr::exfat::" --forbid "vtr::fat::" --forbid "block_file"
       --require "vtr::net::stack" --require "vtr::dhcp::" --require "vtr::uring::"
-      --require "stack::on_tcp" ${m1_forbid_ipv6})
+      --require "stack::on_tcp" ${m1_forbid_ipv6} ${m1_forbid_tls})
     add_test(NAME m1_footprint_tap_test COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
-      $<TARGET_FILE:web_app_tap_test> --require "serve_bulk")
+      $<TARGET_FILE:web_app_tap_test> --require "serve_bulk" ${m1_forbid_tls})
     set_tests_properties(m1_footprint_linux m1_footprint_tap m1_footprint_tap_test PROPERTIES
+      LABELS "m1;footprint")
+  endif()
+  if(TARGET web_app_linux_tls AND VTR_BUILD_TESTS)
+    # M4: the TLS builds serve HTTP on 80 and HTTPS on 443 (curl, TLS 1.3, a certificate
+    # made fresh for vtr.local), both at once and each under a flood of the other.
+    add_test(NAME m1_linux_sockets_https COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py linux-sockets $<TARGET_FILE:web_app_linux_tls> --https)
+    add_test(NAME m1_linux_tap_https COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py linux-tap $<TARGET_FILE:web_app_tap_tls> --https)
+    set_tests_properties(m1_linux_sockets_https m1_linux_tap_https PROPERTIES
+      LABELS "netns;m1" TIMEOUT 180)
+    # Positive controls: the TLS builds carry TLS's server side and the DRBG.
+    add_test(NAME m1_footprint_linux_tls COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
+      $<TARGET_FILE:web_app_linux_tls> ${m1_require_tls} --require "vtr::uring::"
+      --forbid "vtr::net::" --forbid "vtr::dhcp::")
+    add_test(NAME m1_footprint_tap_tls COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
+      $<TARGET_FILE:web_app_tap_tls> ${m1_require_tls} --require "vtr::net::stack"
+      --require "vtr::dhcp::" --forbid "vtr::virtio::" --forbid "serve_bulk" ${m1_forbid_ipv6})
+    set_tests_properties(m1_footprint_linux_tls m1_footprint_tap_tls PROPERTIES
       LABELS "m1;footprint")
   endif()
 endif()

@@ -23,7 +23,7 @@ update the date here, all in the same commit. When a phase is done, its file mov
 `plan/done/`.
 
 Last updated: 2026-12-11 (status rows cut to one sentence, their detail in
-`plan/history.md`; navigability items of phase 12).
+`plan/history.md`; navigability items of phase 12; M4's web application over HTTPS).
 
 ## Status
 
@@ -41,7 +41,7 @@ Last updated: 2026-12-11 (status rows cut to one sentence, their detail in
 | [7](plan/done/phase-07-multicore-m2.md) | Library areas and compile-time HAL, multicore executor, write options, HTTP client with prepared headers and buffering, SNTP, standalone library releases (**M2**) | Host | Done; M2 declared 2026-12-09 |
 | [8](plan/done/phase-08-second-arch-m3.md) | Second architecture and a constrained no-heap profile, on QEMU (**M3**) | QEMU | Done; M3 declared 2026-12-09 |
 | [9](plan/phase-09-protocol-completeness.md) | Protocol completeness: IPv6, full TCP feature set, DNS | Host, QEMU | In progress (from 2026-12-10): IPv6, the TCP feature set and a DNS stub resolver landed |
-| [10](plan/phase-10-tls-m4.md) | Crypto, X.509, TLS (**M4**) | Host, QEMU | Not started |
+| [10](plan/phase-10-tls-m4.md) | Crypto, X.509, TLS (**M4**) | Host, QEMU | In progress: the M1 app serves HTTP and HTTPS at once in every composition; review findings and gap items open. |
 | [11](plan/phase-11-http2-http3.md) | HTTP/2, QUIC, HTTP/3, connection pooling | Host, QEMU | In progress: `http2` landed; TLS ALPN and its review are open |
 | [11b](plan/phase-11b-io-model.md) | One I/O model over more backends: buffer rings and multishot in io_uring, IPv6 hosted sockets, epoll, Windows IOCP, Registered I/O and I/O rings, judged first on a prototype (decisions 0053 and 0054) | Host (Windows VM for its Windows items) | Not started (added 2026-12-11) |
 | [12](plan/phase-12-storage-operability.md) | Storage, filesystems, operability, hardening | Host, QEMU | In progress (from 2026-12-11): block devices, partitions and FAT landed; nvme and exFAT are open |

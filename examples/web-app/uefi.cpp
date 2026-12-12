@@ -7,9 +7,21 @@
 // The NIC is chosen at compile time (decision 0060), one image each: virtio-net by
 // default, the Intel 82574L with VTR_WEB_APP_NIC_E1000E, the 82576 with VTR_WEB_APP_NIC_IGB.
 // An image holds the code of its NIC's driver alone (the footprint gates check it).
+//
+// The TLS image (web_app_uefi_tls, VTR_WEB_APP_TLS) also serves HTTPS on port 443
+// (https.hpp). Its credentials are compiled in from the header VTR_WEB_APP_TLS_CREDENTIALS
+// names (no default: without it the image does not compile); the DRBG is instantiated from
+// RDSEED/RDRAND (RNDR on AArch64).
 #include "app.hpp"
 #include "native.hpp"
 #include "report_net.hpp"
+#ifdef VTR_WEB_APP_TLS
+#ifndef VTR_WEB_APP_TLS_CREDENTIALS
+#error "a TLS image names its credentials header with VTR_WEB_APP_TLS_CREDENTIALS (no default)"
+#endif
+#include "https.hpp"
+#include VTR_WEB_APP_TLS_CREDENTIALS
+#endif
 
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/exec/event_loop.hpp>
@@ -73,6 +85,16 @@ constexpr unsigned link_line = 1; // virtio config changes (link state)
 // Keyed from RDSEED/RDRAND in app_main before anything draws from it.
 random::generator root_rng(random::key{0, 0});
 random::key new_key() noexcept { return random::key{root_rng.next(), root_rng.next()}; }
+#ifdef VTR_WEB_APP_TLS
+// The image has no wall clock. The TLS server issues no tickets, so it reads this for
+// nothing a client sees; milliseconds since power-on stand in.
+struct uptime_clock {
+  exec::executor* ex;
+  std::uint64_t unix_ms() const noexcept {
+    return static_cast<std::uint64_t>(ex->now().ns / 1'000'000);
+  }
+};
+#endif
 
 struct env {
   exec::executor& ex;
@@ -88,6 +110,15 @@ struct env {
   static constexpr bool stats_route = true;
   net::tcp_listener& discard_listener() { return discard; }
   net::tcp_listener& chargen_listener() { return chargen; }
+#endif
+#ifdef VTR_WEB_APP_TLS
+  // The TLS image serves /stats (its tests read the https and frame counters there), not
+  // the bulk services.
+  static constexpr bool stats_route = true;
+  web_app::https_server<net::tcp_listener>& tls;
+  net::tcp_listener& secure;
+  web_app::https_server<net::tcp_listener>& https() { return tls; }
+  net::tcp_listener& https_listener() { return secure; }
 #endif
 
   // Address changes come from the DHCP host's hook (address_changed below), so neither the
@@ -181,8 +212,13 @@ bool reported_ready = false;
 void env::on_mdns_state(mdns::state s, const char* hostname) noexcept {
   if (s != mdns::state::serving || std::exchange(reported_ready, true))
     return;
+#ifdef VTR_WEB_APP_TLS
+  platform::print("ready: %s.local serving HTTP and HTTPS at %lld ms since power-on\n", hostname,
+                  ms(ex.now()));
+#else
   platform::print("ready: %s.local serving HTTP at %lld ms since power-on\n", hostname,
                   ms(ex.now()));
+#endif
 }
 
 // Every library's counters every 30 s (the soak test compares the resource gauges among
@@ -352,7 +388,32 @@ int vtr::platform::app_main() noexcept {
   dc.hostname = "vtr";
   static dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc);
   net::report_address_loss(st, dhcp);
-#ifdef VTR_WEB_APP_TEST_SERVICES
+#ifdef VTR_WEB_APP_TLS
+  // The DRBG refers to the entropy source for its reseeds: both live as long as the image.
+  static platform::entropy tls_entropy;
+  auto drbg = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(tls_entropy)});
+  std::array<std::byte, 32> d{};
+  for (std::size_t i = 0; i < d.size(); ++i)
+    d[i] = static_cast<std::byte>(web_app::credentials::key[i]);
+  auto key = web_app::tls_signer::from_private(d);
+  if (!drbg || !key) {
+    platform::print("tls: no DRBG (entropy) or a bad key\n");
+    return 1;
+  }
+  static crypto::hmac_drbg tls_drbg = std::move(*drbg);
+  static const web_app::tls_signer tls_key = std::move(*key);
+  static const std::span<const std::byte> chain[] = {
+      std::as_bytes(std::span(web_app::credentials::leaf))};
+  static uptime_clock tls_clock{&ex};
+  static web_app::https_server<net::tcp_listener> https_srv(
+      {.random = tls_drbg,
+       .clock = tls::clock_ref(tls_clock),
+       .credentials = web_app::tls_credentials(chain, tls_key)});
+  auto secure = st.tcp_listen(443);
+  if (!secure)
+    return 1;
+  static env e{ex, st, *listener, *mdns_sock, dhcp, nic, https_srv, *secure};
+#elif defined(VTR_WEB_APP_TEST_SERVICES)
   static env e{ex, st, *listener, *mdns_sock, dhcp, nic, *discard, *chargen};
 #else
   static env e{ex, st, *listener, *mdns_sock, dhcp, nic};

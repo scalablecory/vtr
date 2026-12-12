@@ -161,7 +161,7 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         "cancelable send" on the native stack (P9A-16). P9R-10's spin cannot be mutated
         (the mutant hangs). `segmenting_tap_device` is in no composition yet (P9R-3).
 
-- [ ] M4 itself: the M1 web application (`examples/web-app`) serves HTTPS with TLS 1.3
+- [x] M4 itself: the M1 web application (`examples/web-app`) serves HTTPS with TLS 1.3
       and plain HTTP at the same time (the owner, 2026-12-11): port 443 and port 80 from
       the same handlers, under one stated connection budget, with neither listener able
       to starve the other. It does so in each of its compositions: Linux io_uring, Linux native stack over TAP, the
@@ -169,7 +169,12 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
       configuration, with no default. The plaintext builds stay free of TLS, x509 and
       DRBG code under the m1 footprint gates, and the TLS builds have positive controls.
       The `examples/https` example (2026-12-11) is the first step; it isn't the M1
-      application.
+      application. Done 2026-12-11: the TLS builds `web_app_linux_tls`, `web_app_tap_tls`,
+      `web_app_uefi_tls` and the twin `m1_sim_https` (`examples/web-app/https.hpp`; a
+      32-connection budget, 8 guaranteed per listener); tests `m1_linux_sockets_https`,
+      `m1_linux_tap_https`, `m1_uefi_https`, `m1_sim_https`, `m1_sim_https_budget`; gates
+      `m1_footprint_*_tls` and the plaintext gates' TLS forbids. The evidence is in the
+      [M4 definition](milestones.md#m4-definition). untested: the AArch64 TLS image.
 - [ ] From the gap review (`plan/reviews/2026-12-11-gaps/`; placed by Claude under the
       delegation, 2026-12-11):
   - [ ] TLS exporters (RFC 8446 7.5, the RFC 5705 interface) in `tls`, and
