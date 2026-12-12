@@ -253,8 +253,13 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         `key_matches_leaf` in `https_server`'s constructor and the Linux builds' startup
         (`m1_sim_https_key`, mutation killed); `_https._tcp` in `m1_test.py` (dig PTR
         and SRV) and `m1_sim_https_dnssd`.
-  - [ ] M4R-9: follows P10T-1's fix (24 KeyUpdate clients holding every HTTPS slot);
-        add the M4-level test once it lands.
+  - [x] M4R-9: follows P10T-1's fix (24 KeyUpdate clients holding every HTTPS slot);
+        add the M4-level test once it lands. Done 2026-12-12: `m1_sim_https_keyupdate`
+        (24 clients complete the handshake, ask for up to 4,000 KeyUpdates each and never
+        read). Before P10T-1 (this branch before the merge of main): 24 slots still held
+        at 70 s, HTTPS ok 0 in the two minutes after. After: all 24 held at 10 s, 0 at
+        70 s (the HTTP idle deadline cancels the read waiting for room in `out`), HTTPS ok
+        33. Reverting P10T-1's read wait (its token dropped) fails it.
   - [x] M4R-10, M4R-11: the timer and frame sizing comments for TLS builds; `abort()` for
         the other freestanding platforms' TLS builds. Done 2026-12-12: `accept_loops` (4
         in TLS builds) in `timers_needed`, the frame comment names a TLS connection's

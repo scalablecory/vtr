@@ -100,8 +100,9 @@ graceful (M4R-2); item 4 gains `m1_sim_https_deadline`, the twelve
 (M4R-5, -6, -8); item 5's gates forbid `vtr::crypto::` (M4R-4); item 3: a credentials
 header carries intermediates and `test_only`, shipped TLS builds refuse the test
 credentials and serve no `/stats` (`web_app_uefi_tls`, `web_app_tap_tls`; the test builds
-are `*_tls_test`), and the key must match the leaf (M4R-7, -8). M4R-9 (24 KeyUpdate
-clients holding the HTTPS slots) follows P10T-1's fix.
+are `*_tls_test`), and the key must match the leaf (M4R-7, -8). With P10T-1's fix,
+24 clients that request KeyUpdates and never read give their HTTPS slots back at the idle
+deadline (`m1_sim_https_keyupdate`, M4R-9).
 
 ## M3 definition
 
