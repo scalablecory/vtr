@@ -30,3 +30,21 @@ add avoidable rounding, or couple reusable primitives to one effect.
 
 See [analysis](../../research/projects/contour/bass-dynamics.md) for reference
 probes, causal attack/recovery constraints, artifact limits and acceptance work.
+
+## API-reviewed follow-through (2026-12-12)
+
+The owner delegates the self-review improvements after asking for API review
+before implementation. The [contract](../../plan/adhoc/smartvektor-patents-api-review.md)
+and [independent review](../../plan/reviews/2026-12-12-contour-api.md) precede runtime
+edits. Named workspaces separate exclusive state/scratch from channel geometry.
+The independently usable power controller smooths sustain and onset relief
+separately. Live amount/punch targets use finite admitted-frame ramps, preserving
+history; structural changes retain explicit prepare/rebind semantics.
+
+Selected serial stages validate access-aware conflicts and return typed bind and
+runtime details by value. Default/untyped cascades keep their existing base-only
+error interface and footprint. Fixed-length homogeneous composition is sufficient
+for the concrete two-band caller; no type erasure, allocation, heterogeneous graph
+or implicit coefficient crossfade is introduced. Core owns shared byte overlap
+checking; gain-curve owns prepared constant transfer arithmetic. WAV parsing,
+preparation, bounded I/O and rendering have separate headers.

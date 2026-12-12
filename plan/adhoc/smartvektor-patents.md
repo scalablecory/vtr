@@ -470,7 +470,8 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       two-stage composition, structured faults and thinner WAV orchestration.
       Caller contract, decisions and review: [API review](smartvektor-patents-api-review.md).
       Owner delegates implementation choices in this session; verification and
-      independent review still apply. Runtime changes have not started.
+      independent review still apply. Runtime implementation is in validation;
+      current evidence: `research/projects/contour/api-follow-through.md`.
 - [ ] Implement the owner-authorized bass dynamics change: independent envelope,
       gain-curve and linked dynamic-band components, optional binary64 wet-frame
       composition, WAV configuration/storage integration, meaningful numerical/
@@ -1059,3 +1060,20 @@ current research/design scope; they are not claimed complete by documentation.
   lifecycle and reset targets, API-R3 typed bind faults/detail validity and
   API-R4 access-aware stage conflicts in the caller contract. Implementation
   now follows these decisions; compiled two-stage caller and tests come first.
+- 2026-12-12: Compiled and ran the reviewed two-stage caller before migrating
+  the app. Implemented named workspaces/separate geometry, a standalone power
+  controller with independent sustain/relief timing, finite live amount/punch
+  ramps, typed selected bind/process details and serial-stage conflict checks.
+  Split WAV config/preparation/I/O/rendering and preserve application faults by
+  value. Independent source review recorded CR-R1 in `07568de6` before its
+  failing-first alias regression and fix. Hosted builds and expanded tests are
+  in progress; see `research/projects/contour/api-follow-through.md`.
+- 2026-12-12: API-reviewed implementation now passes 97 native cases under GCC
+  and optimized Clang, plus the two-stage example, CLI, corpus replays and
+  static-no-dynamics footprint. New boundary tests cover independent relief
+  timing/state bounds, finite ramps and cross-access aliases. A retained layout
+  probe verifies unchanged default object sizes (cascade/progress 104/48 bytes
+  on x86-64), with selected error storage explicitly measured. ASan/FMA/fuzz,
+  the final 77-TU tidy, component/freestanding gates and final independent
+  follow-up are in progress. Commit the coherent implementation with those
+  remaining checks explicitly open; source mutations wait until readers exit.

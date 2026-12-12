@@ -13,6 +13,10 @@ TEST_CASE("gain-curve: hard and soft knees match independent long double transfe
           compression c{-24, ratio, knee, range};
           auto r = reduction(c, level);
           REQUIRE(r);
+          const auto p = prepared_compression::prepare(c);
+          REQUIRE(p);
+          CHECK(p->reduction(level) == r);
+          CHECK(p->settings().threshold_db == c.threshold_db);
           const long double d = static_cast<long double>(level) + 24,
                             h = static_cast<long double>(knee) / 2;
           long double expected = 0;

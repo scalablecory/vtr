@@ -773,11 +773,12 @@ TEST_CASE("audio libraries: optional dynamics moving windows preserve output and
   std::array<signal_filter::section_state, 8> states_a{}, states_b{};
   std::array<signal_filter::section_state, 2> band_a{}, band_b{};
   std::array<audio_dynamics::group_state, 1> group_a{}, group_b{};
+  std::array<audio_dynamics::group_geometry, 1> links_a{}, links_b{};
   std::array<double, 2> scratch_a{}, scratch_b{}, bands_a{}, bands_b{};
   std::array<double, 1> energy_a{}, energy_b{};
   audio_dynamics::processor node_a, node_b;
-  REQUIRE(node_a.bind(*plan, 2, band_a, group_a, bands_a, energy_a));
-  REQUIRE(node_b.bind(*plan, 2, band_b, group_b, bands_b, energy_b));
+  REQUIRE(node_a.bind(*plan, {2}, {band_a, group_a, links_a, bands_a, energy_a}));
+  REQUIRE(node_b.bind(*plan, {2}, {band_b, group_b, links_b, bands_b, energy_b}));
   contour::dynamic_cascade a, b;
   REQUIRE(a.bind(*co, 2, states_a, scratch_a, .73, .8, {&node_a}));
   REQUIRE(b.bind(*co, 2, states_b, scratch_b, .73, .8, {&node_b}));
@@ -816,6 +817,7 @@ TEST_CASE("audio libraries: optional dynamics preparation and streaming allocate
   std::array<vtr::signal_filter::section_state, 8> states{};
   std::array<vtr::signal_filter::section_state, 2> band{};
   std::array<vtr::audio_dynamics::group_state, 1> groups{};
+  std::array<vtr::audio_dynamics::group_geometry, 1> links{};
   std::array<double, 2> scratch{}, bands{};
   std::array<double, 1> energy{};
   std::array<float, 128> input{}, output{};
@@ -832,7 +834,7 @@ TEST_CASE("audio libraries: optional dynamics preparation and streaming allocate
     auto size = vtr::audio_dynamics::requirements(2);
     vtr::audio_dynamics::processor dynamics;
     ok = co.has_value() && p.has_value() && size.has_value();
-    ok = ok && dynamics.bind(*p, 2, band, groups, bands, energy).has_value();
+    ok = ok && dynamics.bind(*p, {2}, {band, groups, links, bands, energy}).has_value();
     vtr::contour::dynamic_cascade filter;
     ok = ok && filter.bind(*co, 2, states, scratch, .73, 1, {&dynamics}).has_value();
     for (unsigned i = 0; i < 100; ++i)

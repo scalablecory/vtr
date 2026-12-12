@@ -34,6 +34,74 @@ const char* diagnostic(wav_app::error code) noexcept {
   }
   return "unknown processing error";
 }
+const char* diagnostic(const wav_app::failure& failure) noexcept {
+  return diagnostic(failure.code);
+}
+const char* cause(vtr::audio_dynamics::error e) noexcept {
+  using code = vtr::audio_dynamics::error;
+  switch (e) {
+  case code::invalid_parameter:
+    return "invalid control or timing";
+  case code::design:
+    return "band design failed";
+  case code::size_overflow:
+    return "workspace size overflow";
+  case code::storage:
+    return "insufficient workspace";
+  case code::invalid_groups:
+    return "invalid channel groups";
+  case code::alias:
+    return "overlapping buffers";
+  case code::unbound:
+    return "processor not bound";
+  case code::malformed_frame:
+    return "incomplete audio frame";
+  case code::nonfinite_input:
+    return "nonfinite input";
+  case code::invalid_state:
+    return "invalid processing state";
+  case code::overflow:
+    return "arithmetic overflow";
+  }
+  return "unknown dynamics failure";
+}
+const char* cause(vtr::audio_process::error e) noexcept {
+  using code = vtr::audio_process::error;
+  switch (e) {
+  case code::unbound:
+    return "processor not bound";
+  case code::invalid_parameter:
+    return "invalid processing setting";
+  case code::size_overflow:
+    return "workspace size overflow";
+  case code::short_storage:
+    return "insufficient workspace";
+  case code::alias:
+    return "overlapping buffers";
+  case code::invalid_coefficients:
+    return "invalid filter coefficients";
+  case code::malformed_view:
+    return "incomplete audio frame";
+  case code::nonfinite_input:
+    return "nonfinite input";
+  case code::arithmetic_overflow:
+    return "arithmetic overflow";
+  case code::output_overflow:
+    return "output outside float32 range";
+  case code::stage_failure:
+    return "connected filter failed";
+  }
+  return "unknown filter failure";
+}
+void detail(const wav_app::failure& failure) noexcept {
+  if (failure.filter)
+    std::fprintf(stderr, "filter: %s; channel=%zu section=%zu\n", cause(failure.filter->code),
+                 failure.filter->channel, failure.filter->section);
+  if (failure.dynamics)
+    std::fprintf(stderr, "dynamics: %s; stage=%zu channel=%zu group=%zu\n",
+                 cause(failure.dynamics->code), failure.stage.value_or(0),
+                 failure.dynamics->channel, failure.dynamics->group);
+}
 struct io_file {
   std::FILE* file;
   std::expected<std::size_t, int> read(std::span<std::byte> bytes) {
@@ -122,6 +190,7 @@ int main(int argc, char** argv) {
   const auto prepared = wav_app::prepare(reader->info(), *config, {co.get(), count});
   if (!prepared) {
     std::fprintf(stderr, "%s\n", diagnostic(prepared.error()));
+    detail(prepared.error());
     return 1;
   }
   auto states = allocate<vtr::signal_filter::section_state>(size->states);
@@ -141,11 +210,14 @@ int main(int argc, char** argv) {
       allocate<vtr::audio_dynamics::group_state>(dynamics ? dynamic_size->groups : 0);
   auto dynamic_bands = allocate<double>(dynamics ? dynamic_size->band_scratch : 0);
   auto dynamic_energy = allocate<double>(dynamics ? dynamic_size->energy_scratch : 0);
+  auto dynamic_links =
+      allocate<vtr::audio_dynamics::group_geometry>(dynamics ? dynamic_size->link_groups : 0);
   if (!states || !scratch || !samples || !bytes) {
     std::fprintf(stderr, "working storage allocation failed\n");
     return 1;
   }
-  if (dynamics && (!dynamic_states || !dynamic_groups || !dynamic_bands || !dynamic_energy)) {
+  if (dynamics &&
+      (!dynamic_states || !dynamic_groups || !dynamic_bands || !dynamic_energy || !dynamic_links)) {
     std::fprintf(stderr, "dynamics allocation failed\n");
     return 1;
   }
@@ -156,19 +228,22 @@ int main(int argc, char** argv) {
     return 1;
   }
   io_file sink{output};
-  const auto result =
-      wav_app::render(source, sink, *reader, *config, {co.get(), count},
-                      {{states.get(), size->states},
-                       {scratch.get(), size->scratch},
-                       {samples.get(), samples_count},
-                       {bytes.get(), bytes_count},
-                       {dynamic_states.get(), dynamics ? dynamic_size->band_states : 0},
-                       {dynamic_groups.get(), dynamics ? dynamic_size->groups : 0},
-                       {dynamic_bands.get(), dynamics ? dynamic_size->band_scratch : 0},
-                       {dynamic_energy.get(), dynamics ? dynamic_size->energy_scratch : 0}});
+  const auto result = wav_app::render(
+      source, sink, *reader, *config, {co.get(), count},
+      {.states = {states.get(), size->states},
+       .scratch = {scratch.get(), size->scratch},
+       .samples = {samples.get(), samples_count},
+       .bytes = {bytes.get(), bytes_count},
+       .dynamics_states = {dynamic_states.get(), dynamics ? dynamic_size->band_states : 0},
+       .dynamics_groups = {dynamic_groups.get(), dynamics ? dynamic_size->groups : 0},
+       .dynamics_bands = {dynamic_bands.get(), dynamics ? dynamic_size->band_scratch : 0},
+       .dynamics_energy = {dynamic_energy.get(), dynamics ? dynamic_size->energy_scratch : 0},
+       .dynamics_links = {dynamic_links.get(), dynamics ? dynamic_size->link_groups : 0}});
   const bool closed = std::fclose(output) == 0;
   if (!result || !closed) {
     std::fprintf(stderr, "%s\n", result ? "output close failed" : diagnostic(result.error()));
+    if (!result)
+      detail(result.error());
     if (std::remove(argv[2]) == 0)
       std::fprintf(stderr, "incomplete output removed\n");
     else

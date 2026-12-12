@@ -107,9 +107,10 @@ int vtr::platform::app_main() noexcept {
     return 6;
   std::array<signal_filter::section_state, 1> dyn_state{};
   std::array<audio_dynamics::group_state, 1> dyn_group{};
+  std::array<audio_dynamics::group_geometry, 1> dyn_links{};
   std::array<double, 1> dyn_band{}, dyn_energy{};
   audio_dynamics::processor dyn;
-  if (!dyn.bind(*plan, 1, dyn_state, dyn_group, dyn_band, dyn_energy))
+  if (!dyn.bind(*plan, {1}, {dyn_state, dyn_group, dyn_links, dyn_band, dyn_energy}))
     return 7;
   contour::dynamic_cascade dynamic;
   if (!dynamic.bind(*coefficients, 1, states, work, .7, 1, {&dyn}) ||

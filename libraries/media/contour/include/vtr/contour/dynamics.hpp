@@ -5,13 +5,28 @@
 namespace vtr::contour {
 // Explicit opt-in composition. Default model.hpp has no dynamics state/type.
 struct dynamics_stage {
+  using fault_detail = audio_dynamics::fault;
   audio_dynamics::processor* processor = nullptr;
+  std::expected<void, fault_detail> validate(std::size_t channels) const noexcept {
+    if (!valid(channels))
+      return std::unexpected(fault_detail{audio_dynamics::error::unbound});
+    return {};
+  }
+  std::optional<fault_detail> alias_fault(const void* p, std::size_t n) const noexcept {
+    if (aliases(p, n))
+      return conflict_fault();
+    return std::nullopt;
+  }
+  fault_detail conflict_fault() const noexcept { return {audio_dynamics::error::alias}; }
+  bool conflicts(const dynamics_stage& other) const noexcept {
+    return processor && other.processor && processor->conflicts(*other.processor);
+  }
+  fault_detail last_fault() const noexcept { return processor->last_fault(); }
   bool valid(std::size_t channels) const noexcept {
     return processor && processor->bound(channels);
   }
   bool aliases(const void* p, std::size_t n) const noexcept {
-    return processor && (audio_dynamics::overlap(p, n, processor, sizeof(*processor)) ||
-                         processor->aliases(p, n));
+    return processor && processor->aliases(p, n);
   }
   void reset() noexcept {
     if (processor)

@@ -13,24 +13,45 @@ inline bool valid(compression c) noexcept {
          fmath::isfinite(c.knee_db) && c.knee_db >= 0 && fmath::isfinite(c.range_db) &&
          c.range_db >= 0 && (c.knee_db == 0 || c.knee_db * .5 > 0);
 }
-// Positive attenuation in dB. A quadratic soft knee joins zero and linear reduction.
+// Validated immutable transfer. Constant ratio/knee work belongs to preparation.
+class prepared_compression {
+  compression c_;
+  double slope_, half_;
+  prepared_compression(compression c, double slope, double half)
+      : c_(c), slope_(slope), half_(half) {}
+
+public:
+  static std::expected<prepared_compression, error> prepare(compression c) noexcept {
+    if (!valid(c))
+      return std::unexpected(error::invalid_parameter);
+    const double slope = 1 - 1 / c.ratio;
+    return prepared_compression{c, slope, c.knee_db * .5};
+  }
+  compression settings() const noexcept { return c_; }
+  // Positive attenuation in dB; the caller supplies a finite level.
+  std::expected<double, error> reduction(double level_db) const noexcept {
+    if (!fmath::isfinite(level_db))
+      return std::unexpected(error::invalid_input);
+    const auto c = c_;
+    if (c.ratio == 1 || c.range_db == 0)
+      return 0.;
+    const double d = level_db - c.threshold_db, half = half_;
+    if (!fmath::isfinite(d))
+      return std::unexpected(error::unrepresentable);
+    if (d <= -half)
+      return 0.;
+    const double slope = slope_;
+    if (c.knee_db == 0 || d >= half)
+      return std::min(c.range_db, slope * d);
+    const double t = d / c.knee_db + .5;
+    return std::min(c.range_db, (slope * half) * t * t);
+  }
+};
 inline std::expected<double, error> reduction(compression c, double level_db) noexcept {
-  if (!valid(c))
-    return std::unexpected(error::invalid_parameter);
-  if (!fmath::isfinite(level_db))
-    return std::unexpected(error::invalid_input);
-  if (c.ratio == 1 || c.range_db == 0)
-    return 0.;
-  const double d = level_db - c.threshold_db, half = c.knee_db * .5;
-  if (!fmath::isfinite(d))
-    return std::unexpected(error::unrepresentable);
-  if (d <= -half)
-    return 0.;
-  const double slope = 1 - 1 / c.ratio;
-  if (c.knee_db == 0 || d >= half)
-    return std::min(c.range_db, slope * d);
-  const double t = d / c.knee_db + .5;
-  return std::min(c.range_db, (slope * half) * t * t);
+  const auto p = prepared_compression::prepare(c);
+  if (!p)
+    return std::unexpected(p.error());
+  return p->reduction(level_db);
 }
 // Nonpositive values describe attenuation. Zero underflow is an explicit valid result.
 inline std::expected<double, error> linear(double db) noexcept {

@@ -59,7 +59,9 @@ TEST_CASE("contour-wav: dynamics config validates units duplicates and coupled l
       "dynamics_amount=.75\ndynamics_frequency_hz=90\ndynamics_q=1.1\n"
       "dynamics_threshold_db=-30\ndynamics_ratio=4\ndynamics_knee_db=3\ndynamics_range_db=4\n"
       "dynamics_punch=.5\ndynamics_fast_ms=10\ndynamics_body_ms=100\ndynamics_engage_ms=25\n"
-      "dynamics_recover_ms=200\ndynamics_onset_db=2\ndynamics_onset_width_db=5\ndynamics_floor_db=-"
+      "dynamics_recover_ms=200\ndynamics_relief_rise_ms=7\ndynamics_relief_fall_ms=40\ndynamics_"
+      "control_ms=15\n"
+      "dynamics_onset_db=2\ndynamics_onset_width_db=5\ndynamics_floor_db=-"
       "100\n",
       {});
   REQUIRE(c);
@@ -70,6 +72,7 @@ TEST_CASE("contour-wav: dynamics config validates units duplicates and coupled l
   CHECK(d.fast_seconds == .01 && d.body_seconds == .1 && d.engage_seconds == .025 &&
         d.recover_seconds == .2);
   CHECK(d.onset_db == 2 && d.onset_width_db == 5 && d.floor_db == -100);
+  CHECK(d.relief_rise_seconds == .007 && d.relief_fall_seconds == .04 && d.control_seconds == .015);
   for (auto bad :
        {"dynamics_amount=2", "dynamics_punch=-1", "dynamics_fast_ms=0", "dynamics_body_ms=1",
         "dynamics_frequency_hz=nan", "dynamics_ratio=.5", "dynamics_range_db=121",
@@ -100,6 +103,7 @@ TEST_CASE("contour-wav: selected dynamics requires storage while zero strength n
   CHECK(sink.bytes.empty());
   std::array<signal_filter::section_state, 2> ds{};
   std::array<audio_dynamics::group_state, 1> gs{};
+  std::array<audio_dynamics::group_geometry, 1> links{};
   std::array<double, 2> band{};
   work.dynamics_states = ds;
   work.dynamics_groups = gs;
@@ -108,8 +112,13 @@ TEST_CASE("contour-wav: selected dynamics requires storage while zero strength n
   CHECK(sink.bytes.empty());
   std::array<double, 1> energy{};
   work.dynamics_energy = energy;
+  work.dynamics_links = links;
   work.dynamics_bands = scratch; // The node must not borrow the cascade's frame scratch.
-  CHECK(!wav_app::render(source, sink, *h, cfg, co, work));
+  const auto alias = wav_app::render(source, sink, *h, cfg, co, work);
+  REQUIRE(!alias);
+  CHECK(alias.error().source == wav_app::origin::filter_bind);
+  REQUIRE(alias.error().dynamics);
+  CHECK(alias.error().dynamics->code == audio_dynamics::error::alias);
   CHECK(sink.bytes.empty());
   cfg.strength = 0;
   REQUIRE(wav_app::render(source, sink, *h, cfg, co, work));
@@ -144,11 +153,12 @@ TEST_CASE("contour-wav: dynamics composition matches independent long double fra
   std::array<std::byte, 4096> bytes{};
   std::array<signal_filter::section_state, 2> dband{};
   std::array<audio_dynamics::group_state, 1> groups{};
+  std::array<audio_dynamics::group_geometry, 1> links{};
   std::array<double, 2> bands{};
   std::array<double, 1> energy{};
   memory_sink sink;
   REQUIRE(wav_app::render(source, sink, *header, cfg, co,
-                          {states, scratch, samples, bytes, dband, groups, bands, energy}));
+                          {states, scratch, samples, bytes, dband, groups, bands, energy, links}));
   memory_source output{sink.bytes};
   auto out_header = wav_app::inspect(output);
   REQUIRE(out_header);
@@ -169,7 +179,7 @@ TEST_CASE("contour-wav: dynamics composition matches independent long double fra
     s = {coeff[1] * x + s[1] - coeff[3] * out, coeff[2] * x - coeff[4] * out};
     return out;
   };
-  long double fast = 0, body = 0, gain_db = 0;
+  long double fast = 0, body = 0, gain_db = 0, sustain_db = 0, relief_db = 0;
   const long double af =
       std::exp(-1.L / (48000 * static_cast<long double>(cfg.dynamics.fast_seconds)));
   const long double ab =
@@ -178,6 +188,10 @@ TEST_CASE("contour-wav: dynamics composition matches independent long double fra
       std::exp(-1.L / (48000 * static_cast<long double>(cfg.dynamics.engage_seconds)));
   const long double ar =
       std::exp(-1.L / (48000 * static_cast<long double>(cfg.dynamics.recover_seconds)));
+  const long double rise = std::exp(-1.L / (48000 * static_cast<long double>(
+                                                        cfg.dynamics.relief_rise_seconds))),
+                    fall = std::exp(-1.L / (48000 * static_cast<long double>(
+                                                        cfg.dynamics.relief_fall_seconds)));
   for (std::size_t i = 0; i < frames + tail; ++i) {
     std::array<long double, 2> v{}, b{}, dry{};
     for (std::size_t c = 0; c < 2; ++c) {
@@ -192,17 +206,20 @@ TEST_CASE("contour-wav: dynamics composition matches independent long double fra
     const long double p = (b[0] * b[0] + b[1] * b[1]) / 2;
     fast = af * fast + (1 - af) * p;
     body = ab * body + (1 - ab) * p;
-    long double target = 0;
+    long double target = 0, onset = 0;
     if (body >= 1e-12L) {
       const auto level = 10 * std::log10(body);
-      const auto onset =
-          std::clamp((10 * std::log10(std::max(fast, 1e-12L)) - level - 3) / 6, 0.L, 1.L);
+      onset = std::clamp((10 * std::log10(std::max(fast, 1e-12L)) - level - 3) / 6, 0.L, 1.L);
       const auto cut = std::clamp((level + 80) * (1 - 1 / 3.L), 0.L, 3.L);
-      target = -static_cast<long double>(cfg.dynamics.amount) *
-               (1 - static_cast<long double>(cfg.dynamics.punch_preserve) * onset) * cut;
+      target = -cut;
     }
-    const auto a = target < gain_db ? ae : ar;
-    gain_db = a * gain_db + (1 - a) * target;
+    const auto a = target < sustain_db ? ae : ar;
+    sustain_db = a * sustain_db + (1 - a) * target;
+    const auto relief_target =
+        -sustain_db * static_cast<long double>(cfg.dynamics.punch_preserve) * onset;
+    const auto r = relief_target > relief_db ? rise : fall;
+    relief_db = std::clamp(r * relief_db + (1 - r) * relief_target, 0.L, -sustain_db);
+    gain_db = static_cast<long double>(cfg.dynamics.amount) * (sustain_db + relief_db);
     const auto gain = std::pow(10.L, gain_db / 20);
     for (std::size_t c = 0; c < 2; ++c) {
       const auto wet = v[c] + (gain - 1) * b[c];

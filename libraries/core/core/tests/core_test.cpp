@@ -4,6 +4,7 @@
 #include <vtr/core/address.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/core/intrusive.hpp>
+#include <vtr/core/memory.hpp>
 #include <vtr/testing/testing.hpp>
 
 namespace {
@@ -142,4 +143,19 @@ TEST_CASE("core: byte order") {
   vtr::store_le16(b, 0xabcd);
   CHECK_EQ(std::to_integer<int>(b[0]), 0xcd);
   CHECK_EQ(vtr::load_le16(b), 0xabcd);
+}
+
+TEST_CASE("core: byte range overlap handles empty adjacent symmetric and top address ranges") {
+  std::byte bytes[16]{};
+  CHECK(!vtr::memory_overlaps(nullptr, 0, bytes, 16));
+  CHECK(!vtr::memory_overlaps(bytes, 16, nullptr, 0));
+  CHECK(!vtr::memory_overlaps(bytes, 8, bytes + 8, 8));
+  CHECK(vtr::memory_overlaps(bytes, 9, bytes + 8, 8));
+  CHECK(vtr::memory_overlaps(bytes + 8, 8, bytes, 9));
+  CHECK(vtr::memory_overlaps(bytes, 16, bytes, 1));
+  const auto top = ~std::uintptr_t{0};
+  const auto a = reinterpret_cast<const void*>(top - 3), b = reinterpret_cast<const void*>(top);
+  CHECK(vtr::memory_overlaps(a, 4, b, 1));
+  CHECK(!vtr::memory_overlaps(a, 3, b, 1));
+  CHECK(vtr::memory_overlaps(b, 1, a, 4));
 }

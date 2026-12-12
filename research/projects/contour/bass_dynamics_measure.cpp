@@ -14,9 +14,10 @@ int two_tone(unsigned rate) {
     return 1;
   std::array<vtr::signal_filter::section_state, 1> state{};
   std::array<vtr::audio_dynamics::group_state, 1> groups{};
+  std::array<vtr::audio_dynamics::group_geometry, 1> links{};
   std::array<double, 1> band{}, energy{};
   vtr::audio_dynamics::processor node;
-  if (!node.bind(*plan, 1, state, groups, band, energy))
+  if (!node.bind(*plan, {1}, {state, groups, links, band, energy}))
     return 2;
   constexpr std::array<double, 6> frequencies{40, 70, 10, 100, 150, 180};
   std::array<std::complex<long double>, 6> sums{};
@@ -54,9 +55,10 @@ int main() {
           return 1;
         std::array<vtr::signal_filter::section_state, 1> states{};
         std::array<vtr::audio_dynamics::group_state, 1> groups{};
+        std::array<vtr::audio_dynamics::group_geometry, 1> links{};
         std::array<double, 1> b{}, e{};
         vtr::audio_dynamics::processor processor;
-        if (!processor.bind(*plan, 1, states, groups, b, e))
+        if (!processor.bind(*plan, {1}, {states, groups, links, b, e}))
           return 2;
         std::array<std::complex<long double>, 5> sums{};
         double low_gain = 0, high_gain = -120, peak = 0;

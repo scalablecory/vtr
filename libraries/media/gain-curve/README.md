@@ -40,6 +40,12 @@ Positive expansion/makeup gain, detectors, parameter automation, I/O and limitin
 
 ## Verification
 
+`prepared_compression::prepare(config)` validates once and caches ratio/knee
+constants; its `reduction(level_db)` checks the supplied level and returns bounded
+attenuation. The existing `reduction(config,level_db)` convenience function
+prepares and evaluates the same transfer. Both are checked against the independent
+long-double oracle. No throughput improvement is claimed without measurements.
+
 `gain_curve_test` covers hard/soft knee and capped transfer against independent
 long-double formulas, attenuation conversion and invalid/unrepresentable domains.
 Standalone example: `gain_curve_example`. Benchmark: `gain_curve_bench`.

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 project(vtr-audio-process VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
-vtr_library(NAME audio-process KIND portable HEADER_ONLY DEPS signal-filter)
+vtr_library(NAME audio-process KIND portable HEADER_ONLY DEPS core signal-filter)
 vtr_test(NAME audio_process_test SOURCES tests/test.cpp DEPS audio-process)
 vtr_benchmark(NAME audio_process_bench SOURCES benchmarks/bench.cpp DEPS audio-process)
 vtr_example(NAME audio_process_example SOURCES examples/example.cpp DEPS audio-process RUN FOOTPRINT audio-process)

@@ -4,8 +4,11 @@
 #include <cstdint>
 #include <expected>
 #include <limits>
+#include <optional>
 #include <span>
 #include <type_traits>
+#include <utility>
+#include <vtr/core/memory.hpp>
 #include <vtr/signal_filter/section.hpp>
 
 namespace vtr::audio_process {
@@ -28,6 +31,31 @@ struct fault {
   error code;
   std::size_t channel = 0, section = 0;
 };
+struct no_stage_detail {};
+template <class Detail>
+struct fault_context {
+  std::optional<Detail> stage_detail{};
+};
+template <>
+struct fault_context<no_stage_detail> {};
+template <class Detail>
+struct binding_fault : fault_context<Detail> {
+  error code;
+  binding_fault(error e) : code(e) {}
+  binding_fault(error e, Detail d) : fault_context<Detail>{d}, code(e) {}
+};
+template <class Stage, class = void>
+struct stage_contract {
+  using detail = no_stage_detail;
+  using binding_error = error;
+  static constexpr bool detailed = false;
+};
+template <class Stage>
+struct stage_contract<Stage, std::void_t<typename Stage::fault_detail>> {
+  using detail = typename Stage::fault_detail;
+  using binding_error = binding_fault<detail>;
+  static constexpr bool detailed = true;
+};
 struct storage {
   std::size_t states, scratch;
   static constexpr auto state_alignment = alignof(section_state),
@@ -43,19 +71,23 @@ inline std::expected<storage, error> requirements(std::size_t channels,
     return std::unexpected(error::size_overflow);
   return storage{channels * sections, channels};
 }
+using vtr::memory_overlaps;
 inline bool overlap(const void* a, std::size_t an, const void* b, std::size_t bn) noexcept {
-  if (!an || !bn)
-    return false;
-  const auto x = reinterpret_cast<std::uintptr_t>(a), y = reinterpret_cast<std::uintptr_t>(b);
-  return x <= y ? y - x < an : x - y < bn;
+  return memory_overlaps(a, an, b, bn);
 }
+struct workspace_view {
+  std::span<section_state> states;
+  std::span<double> scratch;
+};
 enum class reason { need_input, need_output, yielded, failed };
 enum class phase { unbound, open, failed };
-struct progress {
+template <class Detail = no_stage_detail>
+struct basic_progress : fault_context<Detail> {
   std::size_t consumed = 0, produced = 0;
   reason why = reason::need_input;
   fault detail{};
 };
+using progress = basic_progress<>;
 // Optional stage protocol: valid(channels), aliases(pointer,bytes), reset(), and
 // process(span<double>) -> expected<void,fault>. Borrows must survive until unbind.
 struct no_stage {
@@ -73,15 +105,18 @@ class basic_cascade {
   phase phase_ = phase::unbound;
   fault fault_{error::unbound};
   [[no_unique_address]] WetStage stage_{};
+  [[no_unique_address]] fault_context<typename stage_contract<WetStage>::detail> failure_{};
 
 public:
+  using binding_error = typename stage_contract<WetStage>::binding_error;
+  using progress_type = basic_progress<typename stage_contract<WetStage>::detail>;
   // Every call is synchronous. No input history/lookahead: one interleaved frame
   // of input and output is sufficient; caller advances by the returned counts.
   static constexpr std::size_t input_window_frames = 1, output_window_frames = 1;
-  std::expected<void, error> bind(std::span<const section_coefficients> co, std::size_t channels,
-                                  std::span<section_state> states, std::span<double> scratch,
-                                  double strength = 1, double gain = 1,
-                                  WetStage stage = {}) noexcept {
+  std::expected<void, binding_error> bind(std::span<const section_coefficients> co,
+                                          std::size_t channels, std::span<section_state> states,
+                                          std::span<double> scratch, double strength = 1,
+                                          double gain = 1, WetStage stage = {}) noexcept {
     const auto size = requirements(channels, co.size());
     if (!size)
       return std::unexpected(size.error());
@@ -100,12 +135,23 @@ public:
       if (!signal_filter::validate(c))
         return std::unexpected(error::invalid_coefficients);
     if constexpr (!std::is_same_v<WetStage, no_stage>) {
-      if (!stage.valid(channels))
-        return std::unexpected(error::invalid_parameter);
-      if (stage.aliases(co.data(), co.size_bytes()) ||
-          stage.aliases(states.data(), states.size_bytes()) ||
-          stage.aliases(scratch.data(), scratch.size_bytes()))
-        return std::unexpected(error::alias);
+      if constexpr (stage_contract<WetStage>::detailed) {
+        const auto checked = stage.validate(channels);
+        if (!checked)
+          return std::unexpected(binding_error{error::invalid_parameter, checked.error()});
+        for (const auto& view : {std::pair<const void*, std::size_t>{co.data(), co.size_bytes()},
+                                 {states.data(), states.size_bytes()},
+                                 {scratch.data(), scratch.size_bytes()}})
+          if (const auto detail = stage.alias_fault(view.first, view.second))
+            return std::unexpected(binding_error{error::alias, *detail});
+      } else {
+        if (!stage.valid(channels))
+          return std::unexpected(error::invalid_parameter);
+        if (stage.aliases(co.data(), co.size_bytes()) ||
+            stage.aliases(states.data(), states.size_bytes()) ||
+            stage.aliases(scratch.data(), scratch.size_bytes()))
+          return std::unexpected(error::alias);
+      }
     }
     coefficients_ = co;
     state_ = states;
@@ -117,27 +163,39 @@ public:
     reset();
     return {};
   }
+  std::expected<void, binding_error> bind(std::span<const section_coefficients> co,
+                                          std::size_t channels, workspace_view work,
+                                          double strength = 1, double gain = 1,
+                                          WetStage stage = {}) noexcept {
+    return bind(co, channels, work.states, work.scratch, strength, gain, stage);
+  }
   phase lifecycle() const noexcept { return phase_; }
   void reset() noexcept {
     std::fill(state_.begin(), state_.end(), section_state{});
     if constexpr (!std::is_same_v<WetStage, no_stage>)
       stage_.reset();
     phase_ = channels_ ? phase::open : phase::unbound;
+    failure_ = {};
   }
   void unbind() noexcept { *this = basic_cascade{}; }
   const WetStage& wet_stage() const noexcept { return stage_; }
-  progress process(std::span<const float> input, std::span<float> output,
-                   std::size_t budget = std::numeric_limits<std::size_t>::max()) noexcept {
-    progress r;
+  progress_type process(std::span<const float> input, std::span<float> output,
+                        std::size_t budget = std::numeric_limits<std::size_t>::max()) noexcept {
+    progress_type r;
     auto fail = [&](fault f) {
       phase_ = phase::failed;
       fault_ = f;
       r.why = reason::failed;
       r.detail = f;
+      if constexpr (stage_contract<WetStage>::detailed)
+        failure_.stage_detail = r.stage_detail;
       return r;
     };
-    if (phase_ == phase::failed)
+    if (phase_ == phase::failed) {
+      if constexpr (stage_contract<WetStage>::detailed)
+        r.stage_detail = failure_.stage_detail;
       return fail(fault_);
+    }
     if (phase_ == phase::unbound)
       return fail({error::unbound});
     if (input.size() % channels_ || output.size() % channels_)
@@ -153,7 +211,14 @@ public:
         overlap(output.data(), out_bytes, coefficients_.data(), coefficients_.size_bytes()))
       return fail({error::alias});
     if constexpr (!std::is_same_v<WetStage, no_stage>) {
-      if (stage_.aliases(input.data(), in_bytes) || stage_.aliases(output.data(), out_bytes))
+      if constexpr (stage_contract<WetStage>::detailed) {
+        for (const auto& view : {std::pair<const void*, std::size_t>{input.data(), in_bytes},
+                                 {output.data(), out_bytes}})
+          if (const auto detail = stage_.alias_fault(view.first, view.second)) {
+            r.stage_detail = *detail;
+            return fail({error::alias});
+          }
+      } else if (stage_.aliases(input.data(), in_bytes) || stage_.aliases(output.data(), out_bytes))
         return fail({error::alias});
     }
     const auto in_frames = input.size() / channels_, out_frames = output.size() / channels_;
@@ -188,8 +253,11 @@ public:
       if constexpr (!std::is_same_v<WetStage, no_stage>) {
         if (strength_ != 0) {
           const auto result = stage_.process(scratch_);
-          if (!result)
+          if (!result) {
+            if constexpr (stage_contract<WetStage>::detailed)
+              r.stage_detail = stage_.last_fault();
             return fail(result.error());
+          }
         }
         for (std::size_t c = 0; c < channels_; ++c) {
           const double dry = input[at + c], x = scratch_[c];

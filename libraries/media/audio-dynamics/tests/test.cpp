@@ -7,12 +7,15 @@ using namespace vtr::audio_dynamics;
 struct fixture {
   std::array<vtr::signal_filter::section_state, 2> band{};
   std::array<group_state, 2> groups{};
+  std::array<group_geometry, 2> links{};
   std::array<double, 2> b{}, e{};
   processor node;
   void bind(const prepared& p, std::size_t channels = 2, std::size_t count = 1,
             std::span<const std::size_t> map = {}) {
-    REQUIRE(node.bind(p, channels, std::span(band).first(channels), std::span(groups).first(count),
-                      std::span(b).first(channels), std::span(e).first(count), map));
+    REQUIRE(node.bind(p, {channels, count, map},
+                      {std::span(band).first(channels), std::span(groups).first(count),
+                       std::span(links).first(count), std::span(b).first(channels),
+                       std::span(e).first(count)}));
   }
 };
 TEST_CASE("dynamics: preparation validates all controls and fractional sample rates") {
@@ -86,11 +89,12 @@ TEST_CASE("dynamics: caller storage groups aliases and failed rebind are checked
   CHECK(!requirements(0));
   CHECK(!requirements(2, 3));
   CHECK(!requirements(std::numeric_limits<std::size_t>::max()));
-  CHECK(!f.node.bind(*p, 2, {}, std::span(f.groups).first(1), f.b, f.e));
-  CHECK(!f.node.bind(*p, 2, f.band, f.groups, f.b, f.e)); // Multiple groups require a map.
+  CHECK(!f.node.bind(*p, {2}, {{}, std::span(f.groups).first(1), f.links, f.b, f.e}));
+  CHECK(!f.node.bind(*p, {2, 2},
+                     {f.band, f.groups, f.links, f.b, f.e})); // Multiple groups require a map.
   std::array<std::size_t, 2> bad{0, 2};
-  CHECK(!f.node.bind(*p, 2, f.band, f.groups, f.b, f.e, bad));
-  CHECK(!f.node.bind(*p, 2, f.band, std::span(f.groups).first(1), f.b, f.b));
+  CHECK(!f.node.bind(*p, {2, 2, bad}, {f.band, f.groups, f.links, f.b, f.e}));
+  CHECK(!f.node.bind(*p, {2}, {f.band, std::span(f.groups).first(1), f.links, f.b, f.b}));
   CHECK(f.band == old_band && f.groups == old_groups);
   REQUIRE(f.node.process(frame));
   CHECK(std::isfinite(frame[0]) && std::isfinite(frame[1]));

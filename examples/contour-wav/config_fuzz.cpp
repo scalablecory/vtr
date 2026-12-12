@@ -1,4 +1,4 @@
-#include "app.hpp"
+#include "config.hpp"
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
   if (size > 65536)
     return 0;

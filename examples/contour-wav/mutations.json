@@ -104,7 +104,7 @@
     "why": "Patent transfer versus committed independent oracle."
   },
   {
-    "file": "examples/contour-wav/app.hpp",
+    "file": "examples/contour-wav/config.hpp",
     "from": "if (seen & flag)",
     "to": "if (false)",
     "test": "contour_wav_sim",
@@ -127,7 +127,7 @@
     "why": "Independent float fact frame count."
   },
   {
-    "file": "examples/contour-wav/app.hpp",
+    "file": "examples/contour-wav/io.hpp",
     "from": "if (!*n)",
     "to": "if (false)",
     "test": "contour_wav_sim",
@@ -135,7 +135,7 @@
     "why": "EOF terminates immediately; test callback bounds retries."
   },
   {
-    "file": "examples/contour-wav/app.hpp",
+    "file": "examples/contour-wav/io.hpp",
     "from": "!n || !*n || *n > bytes.size()",
     "to": "!n || *n > bytes.size()",
     "test": "contour_wav_sim",
@@ -151,7 +151,7 @@
     "why": "All configured public cascade sections must affect output."
   },
   {
-    "file": "examples/contour-wav/app.hpp",
+    "file": "examples/contour-wav/config.hpp",
     "from": "if (s.empty() || s.front() == '+' || s.front() == '-')",
     "to": "if (false)",
     "test": "contour_wav_sim",
@@ -159,7 +159,7 @@
     "why": "WAV-R4 leading plus cannot enable doubled signs."
   },
   {
-    "file": "examples/contour-wav/app.hpp",
+    "file": "examples/contour-wav/prepare.hpp",
     "from": "i < cfg.bands.size()",
     "to": "i < std::min<std::size_t>(2, cfg.bands.size())",
     "test": "contour_wav_sim",

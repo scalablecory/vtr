@@ -33,9 +33,25 @@ branches keep that path free of stage fields/work. A selected stage implements
 `process(span<double>) -> expected<void,fault>`. Its immutable/exclusive borrows
 must outlive the outer binding, participate in alias checks and be independent
 of the outer coefficient/state/frame scratch. Stage errors are sticky and
-frame-atomic at the outer boundary. Detailed stage state/error stays with the
-borrowed stage object rather than adding fields to the base filter. Zero global
+frame-atomic at the outer boundary. Detailed stages additionally supply typed
+`validate`, `alias_fault` and `last_fault` operations. Their bind result and
+process progress carry optional typed detail by value, including sticky retries.
+Detail is absent on success, zero progress and unrelated base failures. The
+default/untyped path retains base-only errors with no detail fields. Zero global
 strength skips the entire wet stage. Reset also resets the selected stage.
+
+`workspace_view{.states=..., .scratch=...}` groups caller storage; the earlier
+positional bind overload remains supported. `serial.hpp` offers
+`serial_stage<Stage,N>` for fixed-length homogeneous wet stages. It checks each
+stage plus symmetric access-aware `conflicts(other)` before reset, allowing shared
+read-only plans/maps and rejecting exclusive-storage or processor conflicts.
+Its typed detail wraps the original cause with a zero-based stage index.
+Each serial child also supplies `conflict_fault()` for its typed alias cause;
+`conflicts(other)` compares exclusive-vs-all borrows in both directions.
+Serial processing may advance scratch/earlier stages on failure; the outer
+cascade owns all-channel output publication. This is synchronous frame composition,
+not a complete graph scheduler. See the
+[two-stage caller](../contour/examples/chain.cpp).
 
 ## Ownership
 

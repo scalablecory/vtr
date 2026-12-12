@@ -101,6 +101,8 @@ do not cancel in detection. The library separately supports explicit link groups
 | `dynamics_punch` | [0,1] onset relief, not positive attack boost |
 | `dynamics_fast_ms`, `dynamics_body_ms` | Positive power time constants; body greater than fast |
 | `dynamics_engage_ms`, `dynamics_recover_ms` | Positive dB gain-smoothing time constants |
+| `dynamics_relief_rise_ms`, `dynamics_relief_fall_ms` | Independent onset-relief time constants, positive; defaults 5/30 ms |
+| `dynamics_control_ms` | Live amount/punch ramp duration, positive; default 10 ms (file settings initialize immediately) |
 | `dynamics_onset_db`, `dynamics_onset_width_db` | Nonnegative onset threshold and positive transition width |
 | `dynamics_floor_db` | -600..0 dB control floor; does not gate audio |
 
@@ -109,12 +111,18 @@ sine is -3.0103 dBFS in this power-level convention. Threshold depends on the
 post-EQ signal; the example is not a preferred/calibrated voicing. Global strength
 zero uses the original dry path and needs no dynamics workspace.
 
-The selected application path queries C band states, one group state, C band
-doubles and one energy double in addition to existing storage. Group state includes
-three doubles and a cold channel count. There is no lookahead or added buffering
+The selected application path queries C band states, one five-double group state,
+one separate group-geometry object, C band doubles and one energy double in
+addition to existing storage. There is no lookahead or added buffering
 latency. Histories still affect response and explicit zero tails. Libraries allocate
 nothing; the host checks every additional allocation before creating output.
 
 Gain modulation can create harmonics/IMD and transient overshoot. Bounded gain
 is not a peak limiter, and a causal recovery cannot guarantee unchanged kicks
 arriving over preexisting reduction. Integer clipping policy remains explicit.
+
+Implementation boundaries: `config.hpp` parses settings, `prepare.hpp` prepares
+the composition, `io.hpp` handles bounded partial transfers/WAV inspection, and
+`app.hpp` orchestrates rendering. Render/preparation errors retain their base
+category plus origin and optional typed filter/dynamics details by value. The
+CLI prints named causes and available stage/channel/group context.
