@@ -385,16 +385,45 @@ TEST_CASE("lan95xx: a transfer that fills the request is dropped up to its short
   REQUIRE(f.ok);
   const std::uint32_t room = f.nic.receive_room();
   CHECK_EQ(room, 1600u); // 4 + 1514 + 4 + 3, in 64-byte packets, plus one
-  // The fixture's leases hold 2048 bytes, so a transfer asks for 32 packets: send 33 full
-  // ones and a short one.
-  for (std::uint32_t i = 0; i < 2048 / 64 + 1; ++i)
+  // The fixture's leases hold 2048 bytes, so a transfer asks for 32 packets: send 64 full
+  // ones (two requests filled, so the discard has to last past its second transfer), then
+  // the rest of the over-long transfer: a packet that reads like a whole frame (a status
+  // word for 56 bytes and its FCS: the hostile case) and the zero-length packet that ends
+  // it. The rest is dropped with the first part, not delivered.
+  for (std::uint32_t i = 0; i < 2 * 2048 / 64; ++i)
     f.fn.raw_to_host.push_back(usb::testing::bytes(64, std::byte{0x11}));
-  f.fn.raw_to_host.push_back(usb::testing::bytes(10, std::byte{0x11})); // its end
+  usb::testing::bytes tail(64, std::byte{0x22});
+  tail[0] = std::byte{0};
+  tail[1] = std::byte{0};
+  tail[2] = std::byte{60}; // 56 + FCS
+  tail[3] = std::byte{0};
+  f.fn.raw_to_host.push_back(tail);
+  f.fn.raw_to_host.push_back({}); // its end
   f.fn.to_host.push_back(fixture::frame(70, 3));
   auto c = f.receive_now(time::milliseconds(200));
   REQUIRE(c.status.has_value());
   CHECK_EQ(*c.status, 70u);
   CHECK_EQ(f.nic.stats().rx_too_long, 1u);
+  CHECK_EQ(f.nic.stats().rx_frames, 1u);
+}
+
+TEST_CASE("lan95xx: without the device's zero-length packet a frame is lost, none misframed") {
+  lan95xx_model::options o;
+  o.rx_zlp = false;
+  fixture f(o);
+  REQUIRE(f.ok);
+  f.fn.to_host.push_back(fixture::frame(56, 1));  // 4 + 56 + 4: one whole packet, no ZLP
+  f.fn.to_host.push_back(fixture::frame(100, 2)); // runs on in the same transfer: lost
+  f.fn.to_host.push_back(fixture::frame(70, 3));
+  auto a = f.receive_now();
+  REQUIRE(a.status.has_value());
+  CHECK(a.buffer.size() == 56u);
+  CHECK(std::memcmp(a.buffer.bytes().data(), fixture::frame(56, 1).data(), 56) == 0);
+  auto b = f.receive_now();
+  REQUIRE(b.status.has_value());
+  CHECK_EQ(*b.status, 70u);
+  CHECK(std::memcmp(b.buffer.bytes().data(), fixture::frame(70, 3).data(), 70) == 0);
+  CHECK_EQ(f.nic.stats().rx_trailing, 1u);
 }
 
 TEST_CASE("lan95xx: a lease short of receive_room is refused with invalid_argument") {
@@ -421,17 +450,37 @@ TEST_CASE("lan95xx: a frame goes out behind its TX command words") {
   CHECK_EQ(f.nic.tx_in_flight(), 0u);
 }
 
-TEST_CASE("lan95xx: a transfer of whole packets gets a pad byte, not a zero-length packet") {
+TEST_CASE("lan95xx: a transfer of whole packets ends with a zero-length packet, no pad byte") {
+  for (std::uint16_t mps : {std::uint16_t{64}, std::uint16_t{512}}) {
+    lan95xx_model::options o;
+    o.bulk_packet = mps;
+    fixture f(o);
+    REQUIRE(f.ok);
+    const std::size_t whole = mps - 8u; // 8 + n: one whole packet
+    REQUIRE(f.send(whole, 1).has_value());
+    REQUIRE(f.send(whole + 1, 2).has_value());
+    REQUIRE(f.send(2 * mps - 8u, 3).has_value()); // two whole packets
+    f.settle();
+    REQUIRE(f.fn.from_host.size() == 3u);
+    CHECK(f.fn.from_host[0] == fixture::frame(whole, 1));
+    CHECK(f.fn.from_host[1] == fixture::frame(whole + 1, 2));
+    CHECK(f.fn.from_host[2] == fixture::frame(2 * mps - 8u, 3));
+    CHECK_EQ(f.nic.stats().tx_zero_length, 2u);
+    CHECK_EQ(f.fn.zero_length_ends, 2u);
+    CHECK_EQ(f.nic.tx_in_flight(), 0u);
+  }
+}
+
+TEST_CASE("lan95xx: a send that needs a zero-length packet needs two free slots") {
   fixture f;
   REQUIRE(f.ok);
-  REQUIRE(f.send(56, 1).has_value()); // 8 + 56 = 64: one whole packet
-  REQUIRE(f.send(57, 2).has_value());
+  for (std::size_t i = 0; i + 1 < nic_t::tx_slots; ++i)
+    REQUIRE(f.send(100, static_cast<std::uint8_t>(i)).has_value());
+  auto r = f.send(56, 9); // one slot left, two needed
+  REQUIRE(!r.has_value());
+  CHECK(r.error() == io::error::no_buffer_space);
+  CHECK(f.send(57, 9).has_value()); // one is enough
   f.settle();
-  REQUIRE(f.fn.from_host.size() == 2u);
-  CHECK(f.fn.from_host[0] == fixture::frame(56, 1));
-  CHECK(f.fn.from_host[1] == fixture::frame(57, 2));
-  CHECK_EQ(f.nic.stats().tx_padded, 1u);
-  CHECK_EQ(f.fn.padded_transfers, 1u);
 }
 
 TEST_CASE("lan95xx: a frame with no room for its command words is message_too_long") {
@@ -534,4 +583,155 @@ TEST_CASE("lan95xx: a register request failing after a PHY interrupt is counted"
   f.fn.stall_registers = false;
   f.settle(time::milliseconds(50));
   CHECK(!f.nic.link_up()); // the next report is acted on
+}
+
+// --- halts, stop, disconnect, endpoint sizes (review 2026-12-12: P13BS-10, 11, 12) ---------
+
+TEST_CASE("lan95xx: a halted bulk IN is cleared within the receive") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.fn.halted_in = true;
+  f.fn.to_host.push_back(fixture::frame(60, 5));
+  auto c = f.receive_now();
+  REQUIRE(c.status.has_value());
+  CHECK_EQ(*c.status, 60u);
+  CHECK_EQ(f.fn.halts_cleared, 1u);
+  CHECK_EQ(f.nic.stats().halts, 1u);
+  // A halt whose clear is refused (the control request stalls too) fails the receive with
+  // the clear's error: no loop.
+  f.fn.halted_in = true;
+  f.fn.stall_everything = true;
+  c = f.receive_now();
+  CHECK(!c.status && c.status.error() == io::error::unsupported);
+  CHECK_EQ(f.fn.halts_cleared, 1u);
+  f.fn.stall_everything = false;
+  f.fn.halted_in = false;
+}
+
+TEST_CASE("lan95xx: a halted bulk OUT is cleared; the next send goes out") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.fn.halted_out = true;
+  REQUIRE(f.send(60, 1).has_value()); // stalls: lost, and the halt is cleared
+  f.settle();
+  CHECK_EQ(f.fn.halts_cleared, 1u);
+  CHECK_EQ(f.nic.stats().halts, 1u);
+  CHECK_EQ(f.nic.stats().tx_errors, 1u);
+  REQUIRE(f.send(70, 2).has_value());
+  f.settle();
+  REQUIRE(f.fn.from_host.size() == 1u);
+  CHECK(f.fn.from_host[0] == fixture::frame(70, 2));
+}
+
+TEST_CASE("lan95xx: a halted interrupt endpoint is cleared and the link still followed") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.nic.notify_period = time::milliseconds(10);
+  f.fn.halted_notify = true;
+  f.start_run();
+  f.settle(time::milliseconds(50));
+  CHECK_EQ(f.fn.halts_cleared, 1u);
+  CHECK_EQ(f.nic.stats().halts, 1u);
+  f.fn.set_cable(false);
+  f.settle(time::milliseconds(50));
+  CHECK(!f.nic.link_up());
+}
+
+TEST_CASE("lan95xx: stop cancels sends and receives; idle, then start again") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.hc.hang = true; // nothing completes by itself
+  REQUIRE(f.send(100, 1).has_value());
+  REQUIRE(f.send(56, 2).has_value()); // and its zero-length packet
+  io::completion<std::size_t> rx{std::unexpected(io::error::timed_out), {}};
+  struct recv {
+    static task<void> run(nic_t& n, lease l, io::completion<std::size_t>& out) {
+      out = co_await n.receive(std::move(l)); // no token of its own
+    }
+  };
+  start_detached(recv::run(f.nic, f.pool.try_acquire(), rx), nullptr);
+  f.settle();
+  CHECK(!f.nic.idle());
+  CHECK_EQ(f.nic.tx_in_flight(), 3u);
+  f.nic.stop();
+  CHECK(!f.nic.ready());
+  CHECK(f.send(60, 3).error() == io::error::closed);
+  {
+    // Not idle yet (the host has not completed the canceled transfers): start() refuses.
+    struct restart {
+      static task<void> run(fixture& f, io::result<void>& out) {
+        out = co_await f.nic.start(f.d, *lan95xx::find_function(f.fn.configurations[0]),
+                                   f.pool.try_acquire(), {});
+      }
+    };
+    io::result<void> early = {};
+    REQUIRE(f.run(restart::run(f, early)));
+    REQUIRE(!early.has_value());
+    CHECK(early.error() == io::error::invalid_argument);
+  }
+  f.settle();
+  CHECK(f.nic.idle());
+  CHECK_EQ(f.nic.tx_in_flight(), 0u);
+  REQUIRE(!rx.status.has_value());
+  CHECK(rx.status.error() == io::error::canceled);
+  CHECK(!rx.buffer.empty()); // the lease came back
+  CHECK(f.fn.from_host.empty());
+  f.hc.hang = false;
+  // A receive after stop is refused at once.
+  auto late = f.receive_now();
+  CHECK(!late.status && late.status.error() == io::error::closed);
+  // And the device comes up again.
+  f.bring_up();
+  REQUIRE(f.ok);
+  REQUIRE(f.send(80, 4).has_value());
+  f.settle();
+  REQUIRE(f.fn.from_host.size() == 1u);
+  CHECK(f.fn.from_host[0] == fixture::frame(80, 4));
+}
+
+TEST_CASE("lan95xx: a device gone from the bus stops the driver") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.start_run();
+  f.hc.detach();
+  auto c = f.receive_now();
+  REQUIRE(!c.status.has_value());
+  CHECK(c.status.error() == io::error::not_connected);
+  CHECK(f.nic.disconnected());
+  CHECK(!f.nic.ready());
+  CHECK_EQ(f.nic.stats().disconnects, 1u);
+  CHECK(f.send(60, 1).error() == io::error::closed);
+  auto again = f.receive_now();
+  CHECK(!again.status && again.status.error() == io::error::not_connected);
+  f.settle(time::milliseconds(300));
+  CHECK(f.nic.idle());
+  f.hc.attach(&f.fn); // for the fixture's teardown
+}
+
+TEST_CASE("lan95xx: an interrupt endpoint outside 4 to 64 bytes is not taken") {
+  for (const int sz : {0, 2, 65, 512}) {
+    const auto n = static_cast<std::uint16_t>(sz);
+    lan95xx_model::options o;
+    o.notify_packet = n;
+    lan95xx_model m(o);
+    CHECK(!lan95xx::find_function(m.configurations[0]));
+  }
+  lan95xx_model::options ok;
+  ok.notify_packet = 64;
+  lan95xx_model m(ok);
+  const auto fun = lan95xx::find_function(m.configurations[0]);
+  REQUIRE(fun.has_value());
+  // start() refuses one built by hand.
+  fixture f({}, {}, false);
+  auto bad = *fun;
+  bad.notify.max_packet = 512;
+  struct up_bad {
+    static task<void> run(fixture& f, lan95xx::function fn, io::result<void>& out) {
+      out = co_await f.nic.start(f.d, fn, f.pool.try_acquire(), {});
+    }
+  };
+  io::result<void> out = std::unexpected(io::error::closed);
+  REQUIRE(f.run(up_bad::run(f, bad, out)));
+  REQUIRE(!out.has_value());
+  CHECK(out.error() == io::error::invalid_argument);
 }

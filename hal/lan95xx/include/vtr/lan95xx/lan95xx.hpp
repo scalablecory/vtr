@@ -27,14 +27,30 @@
 // does not hold or longer than max_frame plus the FCS, is dropped and counted, and the
 // transfer submitted again; a transfer that fills the request is dropped with everything
 // up to the next short packet. The delivered lease holds the frame without its status
-// word and FCS.
+// word and FCS. A transfer that is a whole number of packets ends with the device's
+// zero-length packet; were one missing, the next frame would join the transfer: the first
+// frame is still delivered (the rest counted as trailing bytes, and dropped), never a
+// misframed one (decision 0081).
 //
 // Transmit: try_transmit puts the two TX command words (8 bytes: the buffer size with the
 // first and last segment bits, then the frame length) in front of the frame, in the
-// lease's headroom or by moving the frame up, and a pad byte after it when the total is
-// a multiple of the packet size (the device takes the length from the command words, so
-// no zero-length packet is needed). It fails with message_too_long without room for
-// either, and with no_buffer_space when every slot is in flight (counted).
+// lease's headroom or by moving the frame up; the transfer is exactly those bytes. When it
+// is a whole number of packets, a zero-length packet follows to end it (USB 2.0 5.8.3; no
+// pad byte: decision 0081 says why). It fails with message_too_long without room for the
+// command words, and with no_buffer_space when the slots it needs (two with the
+// zero-length packet) are not free (counted).
+//
+// Halted endpoints (a STALL, `unsupported`): the endpoint's toggle goes back to DATA0 and
+// CLEAR_FEATURE(ENDPOINT_HALT) is sent (USB 2.0 9.4.5): for bulk IN within the receive
+// (once; a second STALL fails it), for bulk OUT after the send that stalled (that frame
+// is lost, counted), for the interrupt endpoint by run() before its next read.
+//
+// Stop and disconnect: stop() refuses new sends and receives with closed and cancels the
+// device's own transfers (sends, halt clears); receives in flight complete when their
+// callers cancel them, and run() ends with its token. idle() says when nothing of the
+// device's is left with the host: then the leases are back, and start() may run again. A
+// transfer that fails with not_connected (the device is gone) stops the device the same
+// way: later receives fail with not_connected, sends with closed, and run() ends.
 //
 // Link (run()): the interrupt endpoint reports INT_STS; on PHY_INT the PHY's interrupt
 // source is read (which clears it), then BMSR's link bit, the duplex the link partner and
@@ -152,8 +168,18 @@ constexpr bool is_lan95xx(const usb::device_descriptor& d) noexcept {
   return false;
 }
 
+inline constexpr std::uint16_t max_notify_packet = 64; // the interrupt read buffer
+
+// Endpoint sizes the driver can use: bulk endpoints of at least 8 bytes (the TX command
+// words; a receive's packets), an interrupt endpoint of 4 (INT_STS) to 64 bytes.
+constexpr bool usable(const function& f) noexcept {
+  return f.bulk_in.max_packet >= 8 && f.bulk_out.max_packet >= 8 && f.notify.max_packet >= 4 &&
+         f.notify.max_packet <= max_notify_packet;
+}
+
 // The function in a configuration (read_configuration's bytes) of a device is_lan95xx
-// accepts: the first interface with a bulk IN, a bulk OUT and an interrupt IN endpoint.
+// accepts: the first interface with a bulk IN, a bulk OUT and an interrupt IN endpoint,
+// of sizes usable() takes.
 constexpr std::optional<function> find_function(std::span<const std::byte> config) noexcept {
   const auto head = usb::parse_configuration_header(config);
   if (!head || head->total_length > config.size())
@@ -191,21 +217,23 @@ constexpr std::optional<function> find_function(std::span<const std::byte> confi
   }
   if (w.malformed() || !in_iface || !have_in || !have_out || !have_notify)
     return std::nullopt;
-  if (f.bulk_in.max_packet == 0 || f.bulk_out.max_packet == 0)
+  if (!usable(f))
     return std::nullopt;
   return f;
 }
 
 struct device_stats {
   std::uint64_t rx_frames = 0, tx_frames = 0;
-  std::uint64_t tx_full = 0;     // sends refused: every slot in flight
-  std::uint64_t tx_errors = 0;   // OUT transfers that failed
-  std::uint64_t tx_padded = 0;   // transfers given a pad byte (a multiple of the packet size)
-  std::uint64_t rx_errors = 0;   // IN transfers that failed (then the receive fails)
-  std::uint64_t rx_runts = 0;    // transfers shorter than a status word and a header
-  std::uint64_t rx_bad = 0;      // status with the error summary bit, or a bad length
-  std::uint64_t rx_too_long = 0; // transfers that filled the request, dropped
-  std::uint64_t rx_trailing = 0; // transfers with bytes past the frame's padding
+  std::uint64_t tx_full = 0;        // sends refused: every slot in flight
+  std::uint64_t tx_errors = 0;      // OUT transfers that failed
+  std::uint64_t tx_zero_length = 0; // zero-length packets after a whole-packet transfer
+  std::uint64_t halts = 0;          // halted endpoints cleared
+  std::uint64_t disconnects = 0;    // transfers that found the device gone
+  std::uint64_t rx_errors = 0;      // IN transfers that failed (then the receive fails)
+  std::uint64_t rx_runts = 0;       // transfers shorter than a status word and a header
+  std::uint64_t rx_bad = 0;         // status with the error summary bit, or a bad length
+  std::uint64_t rx_too_long = 0;    // transfers that filled the request, dropped
+  std::uint64_t rx_trailing = 0;    // transfers with bytes past the frame's padding
   std::uint64_t link_changes = 0;
   std::uint64_t notify_errors = 0;   // interrupt reads that failed or were short
   std::uint64_t register_errors = 0; // register requests after start() that failed
@@ -236,8 +264,10 @@ public:
   task<io::result<void>> start(usb::device& d, const function& f, vtr::lease scratch,
                                io::cancel_token stop,
                                std::optional<io::mac_address> mac = std::nullopt) {
-    if (scratch.capacity() < 64)
+    if (scratch.capacity() < 64 || !usable(f) || !idle())
       co_return std::unexpected(io::error::invalid_argument);
+    ready_ = disconnected_ = discarding_ = phy_pending_ = false;
+    stop_src_.reset();
     dev_ = &d;
     f_ = f;
     scratch_ = std::move(scratch);
@@ -341,6 +371,19 @@ public:
   }
 
   [[nodiscard]] bool ready() const noexcept { return ready_; }
+  // A transfer found the device gone (not_connected); stopped since.
+  [[nodiscard]] bool disconnected() const noexcept { return disconnected_; }
+  // Nothing of the device's is with the host: every send, receive and halt clear is done.
+  [[nodiscard]] bool idle() const noexcept {
+    return busy_slots_ == 0 && receives_ == 0 && !out_clearing_;
+  }
+  // Refuses new sends and receives (closed) and cancels every transfer of the device's,
+  // sends, receives and halt clears; the host completes them from its poll(), and idle()
+  // says when it has.
+  void stop() noexcept {
+    ready_ = false;
+    stop_src_.request_cancel();
+  }
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
   [[nodiscard]] std::uint32_t chip_id() const noexcept { return id_ >> 16; }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
@@ -409,9 +452,22 @@ public:
         const io::error e = c.status.error();
         if (e == io::error::canceled || e == io::error::closed)
           break;
+        if (e == io::error::not_connected) {
+          gone();
+          break;
+        }
+        if (e == io::error::unsupported && !stop.requested()) { // halted: clear it (9.4.5)
+          notify_.toggle = false;
+          auto r = co_await usb::control(*h_, *timers_, dev_->ep0,
+                                         usb::clear_halt(f_.notify.address), vtr::lease{}, stop);
+          if (r.status)
+            ++stats_.halts;
+        }
         if (e != io::error::timed_out)
           ++stats_.notify_errors;
       }
+      if (!ready_)
+        break;
       // Failures wait the period too: an endpoint that fails at once is not a spin.
       if (!co_await io::pause_until(*timers_, timers_->now() + notify_period, stop))
         ++stats_.timer_failures;
@@ -422,22 +478,25 @@ public:
   // --- packet_device ---------------------------------------------------------------------
   class receive_awaiter {
   public:
-    receive_awaiter(device* d, vtr::lease l, io::cancel_token t) noexcept : d_(d) {
+    // The transfers run under a token canceled by the caller's or by stop().
+    receive_awaiter(device* d, vtr::lease l, io::cancel_token t) noexcept
+        : d_(d), caller_(t), link_(t) {
       t_.self = this;
+      stop_reg_.self = this;
       t_.p = &d->in_;
       t_.buffer = std::move(l);
-      t_.token = t;
+      t_.token = link_.token();
       t_.on_complete = &done;
     }
     receive_awaiter(const receive_awaiter&) = delete;
     receive_awaiter& operator=(const receive_awaiter&) = delete;
     bool await_ready() noexcept {
-      if (t_.token.requested()) {
+      if (caller_.requested()) {
         result_ = std::unexpected(io::error::canceled);
         return true;
       }
       if (!d_->ready_) {
-        result_ = std::unexpected(io::error::closed);
+        result_ = std::unexpected(d_->disconnected_ ? io::error::not_connected : io::error::closed);
         return true;
       }
       if (t_.buffer.empty() || t_.buffer.capacity() < d_->receive_room()) {
@@ -449,6 +508,8 @@ public:
     }
     void await_suspend(std::coroutine_handle<> h) noexcept {
       waiter_ = h;
+      ++d_->receives_;
+      d_->stop_src_.token().register_callback(stop_reg_, &on_stop);
       d_->h_->submit(t_);
     }
     io::completion<std::size_t> await_resume() noexcept {
@@ -459,18 +520,69 @@ public:
     struct node : usb::transfer {
       receive_awaiter* self = nullptr;
     };
+    struct stop_registration : io::cancel_registration {
+      receive_awaiter* self = nullptr;
+    };
+    static void on_stop(io::cancel_registration* r) noexcept {
+      static_cast<stop_registration*>(r)->self->link_.source().request_cancel();
+    }
+    void complete(io::result<std::size_t> r) noexcept {
+      stop_reg_.unregister();
+      --d_->receives_;
+      result_ = std::move(r);
+      waiter_.resume();
+    }
     static void done(usb::transfer& t) noexcept {
       auto* a = static_cast<node&>(t).self;
-      if (a->d_->take(t)) {
-        a->result_ = std::move(t.status);
-        a->waiter_.resume();
+      device& d = *a->d_;
+      if (!t.status && t.status.error() == io::error::unsupported && !a->cleared_ &&
+          !t.token.requested()) {
+        // The bulk IN endpoint is halted: DATA0 next, and CLEAR_FEATURE(ENDPOINT_HALT).
+        a->cleared_ = true;
+        d.in_.toggle = false;
+        a->c_.self = a;
+        a->c_.p = &d.dev_->ep0;
+        a->c_.setup = usb::clear_halt(d.f_.bulk_in.address);
+        a->c_.buffer = vtr::lease{};
+        a->c_.token = a->link_.token();
+        a->c_.on_complete = &cleared;
+        d.h_->submit(a->c_);
+        return;
+      }
+      if (!t.status && t.status.error() == io::error::not_connected)
+        d.gone();
+      if (d.take(t)) {
+        a->complete(std::move(t.status));
+      } else if (!d.ready_ || t.token.requested()) { // stopped while a frame was dropped
+        t.buffer.clear();
+        a->complete(std::unexpected(t.token.requested() ? io::error::canceled : io::error::closed));
       } else {
         t.buffer.clear();
-        a->d_->h_->submit(t); // dropped: the next transfer
+        d.h_->submit(t); // dropped: the next transfer
       }
     }
+    static void cleared(usb::transfer& t) noexcept {
+      auto* a = static_cast<node&>(t).self;
+      device& d = *a->d_;
+      if (!t.status) { // the clear failed: so does the receive
+        if (t.status.error() == io::error::not_connected)
+          d.gone();
+        else if (t.status.error() != io::error::canceled)
+          ++d.stats_.rx_errors;
+        a->complete(std::move(t.status));
+        return;
+      }
+      ++d.stats_.halts;
+      a->t_.buffer.clear();
+      d.h_->submit(a->t_);
+    }
     device* d_;
+    io::cancel_token caller_;
+    io::linked_cancel_source link_;
+    stop_registration stop_reg_{};
     node t_{};
+    node c_{}; // the CLEAR_FEATURE(ENDPOINT_HALT) of a stalled receive
+    bool cleared_ = false;
     std::coroutine_handle<> waiter_{};
     io::result<std::size_t> result_{std::size_t{0}};
   };
@@ -485,17 +597,16 @@ public:
     if (n == 0 || n > max_frame)
       return std::unexpected(io::error::message_too_long);
     const std::uint32_t total = n + tx_command_bytes;
-    const bool pad = total % out_.max_packet == 0;
+    const bool zlp = total % out_.max_packet == 0;
     if (l.headroom() < tx_command_bytes) {
-      if (l.capacity() < total + (pad ? 1 : 0))
+      if (l.capacity() < total)
         return std::unexpected(io::error::message_too_long);
       std::byte* base = l.storage();
       std::memmove(base + tx_command_bytes, l.bytes().data(), n);
       l.set_region(tx_command_bytes, n);
     }
-    if (pad && l.tailroom() < 1)
-      return std::unexpected(io::error::message_too_long);
-    if (busy_slots_ == Slots) {
+    const std::size_t need = zlp ? 2 : 1;
+    if (Slots - busy_slots_ < need) {
       ++stats_.tx_full;
       return std::unexpected(io::error::no_buffer_space);
     }
@@ -505,21 +616,10 @@ public:
       h[i] = static_cast<std::byte>(a >> (8 * i));
       h[4 + i] = static_cast<std::byte>(n >> (8 * i));
     }
-    if (pad) {
-      l.append(1)[0] = std::byte{0};
-      ++stats_.tx_padded;
-    }
-    for (auto& s : tx_) {
-      if (s.in_use)
-        continue;
-      s.in_use = true;
-      ++busy_slots_;
-      s.p = &out_;
-      s.buffer = std::move(l);
-      s.token = {};
-      s.on_complete = &sent;
-      h_->submit(s);
-      break;
+    send(std::move(l), false);
+    if (zlp) {
+      ++stats_.tx_zero_length;
+      send({}, true);
     }
     ++stats_.tx_frames;
     return {};
@@ -529,14 +629,64 @@ private:
   struct tx_slot : usb::transfer {
     device* owner = nullptr;
     bool in_use = false;
+    alignas(8) std::byte zero[8]{}; // a zero-length packet's (empty) buffer
   };
+  void send(vtr::lease l, bool zero_length) noexcept {
+    for (auto& s : tx_) {
+      if (s.in_use)
+        continue;
+      s.in_use = true;
+      ++busy_slots_;
+      s.p = &out_;
+      s.buffer = zero_length ? vtr::lease::borrow(std::span<std::byte>(s.zero)) : std::move(l);
+      s.token = stop_src_.token();
+      s.on_complete = &sent;
+      h_->submit(s);
+      return;
+    }
+  }
   static void sent(usb::transfer& t) noexcept {
     auto& s = static_cast<tx_slot&>(t);
-    if (!t.status)
-      ++s.owner->stats_.tx_errors;
+    device& d = *s.owner;
+    if (!t.status) {
+      const io::error e = t.status.error();
+      if (e != io::error::canceled)
+        ++d.stats_.tx_errors;
+      if (e == io::error::not_connected) {
+        d.gone();
+      } else if (e == io::error::unsupported && !d.out_clearing_ && d.ready_) {
+        // The bulk OUT endpoint is halted: no packet of this send moved, so DATA0 is next
+        // for every send from here on; and CLEAR_FEATURE(ENDPOINT_HALT).
+        d.out_clearing_ = true;
+        d.out_.toggle = false;
+        d.clear_out_.owner = &d;
+        d.clear_out_.p = &d.dev_->ep0;
+        d.clear_out_.setup = usb::clear_halt(d.f_.bulk_out.address);
+        d.clear_out_.buffer = vtr::lease{};
+        d.clear_out_.token = d.stop_src_.token();
+        d.clear_out_.on_complete = &out_cleared;
+        d.h_->submit(d.clear_out_);
+      }
+    }
     t.buffer.reset();
     s.in_use = false;
-    --s.owner->busy_slots_;
+    --d.busy_slots_;
+  }
+  static void out_cleared(usb::transfer& t) noexcept {
+    auto& d = *static_cast<tx_slot&>(t).owner;
+    d.out_clearing_ = false;
+    if (t.status)
+      ++d.stats_.halts;
+    else if (t.status.error() == io::error::not_connected)
+      d.gone();
+  }
+  // The device is gone: stopped, and said so.
+  void gone() noexcept {
+    if (disconnected_)
+      return;
+    disconnected_ = true;
+    ++stats_.disconnects;
+    stop();
   }
   // Whether a completed receive transfer is a frame to deliver (or an error to report);
   // false: dropped, submit again. A frame is trimmed to itself.
@@ -698,7 +848,9 @@ private:
   function f_{};
   usb::pipe in_{}, out_{}, notify_{};
   std::array<tx_slot, Slots> tx_{};
-  std::size_t busy_slots_ = 0;
+  tx_slot clear_out_{}; // the CLEAR_FEATURE(ENDPOINT_HALT) of a stalled send
+  std::size_t busy_slots_ = 0, receives_ = 0;
+  io::cancel_source stop_src_; // stop(): cancels the device's transfers
   vtr::static_storage<64, 8> notify_buf_{};
   vtr::lease scratch_{};
   io::mac_address mac_{};
@@ -708,6 +860,7 @@ private:
   bool link_up_ = false, reported_ = false;
   bool discarding_ = false;
   bool phy_pending_ = false; // a PHY interrupt not yet handled
+  bool disconnected_ = false, out_clearing_ = false;
 };
 
 } // namespace vtr::lan95xx

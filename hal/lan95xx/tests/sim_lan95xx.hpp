@@ -16,10 +16,17 @@
 //    changed since the last report, else NAKs;
 //  - bulk IN: with MAC_CR.RXEN, each frame in `to_host` goes as its own transfer: the RX
 //    status word, the frame, an FCS and padding to 4 bytes, in packets of the endpoint's
-//    size, ending with a short or zero-length packet; `rx_status_errors` frames carry
-//    the error summary bit; `raw_to_host` packets go as they are, first;
-//  - bulk OUT: a transfer (ending at a short packet) is two TX command words and a frame;
-//    with TX_CFG.TX_ON and MAC_CR.TXEN it lands in `from_host`, else it is a violation.
+//    size, ending with a short or zero-length packet (without the zero-length packet,
+//    `rx_zlp` false, the next frame runs on in the same transfer); `rx_status_errors`
+//    frames carry the error summary bit; `raw_to_host` packets go as they are, first;
+//  - bulk OUT: a transfer ends at a short packet, a zero-length one included (USB 2.0
+//    5.8.3: nothing device-specific), and must be exactly two TX command words and the
+//    buffer TX command A describes. Bytes past it are a violation: whether the device
+//    would drop them or take them as the next command word is not something this model
+//    claims to know (decision 0081), so a driver may not rely on either. With TX_CFG.TX_ON
+//    and MAC_CR.TXEN the frame lands in `from_host`, else it is a violation;
+//  - halted endpoints (`halted_in`, `halted_out`, `halted_notify`) STALL until the host
+//    sends CLEAR_FEATURE(ENDPOINT_HALT) for them (9.4.5).
 // Anything a driver does that the device would not accept is recorded in `violations`.
 #pragma once
 
@@ -45,6 +52,8 @@ struct model_options {
   bool lite_reset_sticks = false;
   bool mii_sticks = false;
   int reset_reads = 2;
+  bool rx_zlp = true;               // a whole-packet IN transfer ends with a zero-length packet
+  std::uint16_t notify_packet = 16; // the interrupt endpoint's wMaxPacketSize
 };
 
 class lan95xx_model : public usb::testing::standard_function {
@@ -63,7 +72,8 @@ public:
   std::map<std::uint16_t, std::uint32_t> regs;
   std::array<std::uint16_t, 32> phy_regs{};
   unsigned register_reads = 0, register_writes = 0, lite_resets = 0, phy_resets = 0,
-           int_reports = 0, padded_transfers = 0;
+           int_reports = 0, zero_length_ends = 0, halts_cleared = 0;
+  bool halted_in = false, halted_out = false, halted_notify = false;
   int rx_status_errors = 0;     // the next N frames carry the error summary bit
   bool stall_registers = false; // vendor requests stall
   bool short_reads = false;     // register reads answer 2 bytes
@@ -88,6 +98,8 @@ public:
   reply in(std::uint8_t ep, std::size_t max, bytes& data) override {
     data.clear();
     if (configuration != 1)
+      return reply::stall;
+    if ((ep == 1 && halted_in) || (ep == 3 && halted_notify))
       return reply::stall;
     if (ep == 3) {
       const std::uint32_t pending = reg(lan95xx::reg::int_sts) & reg(lan95xx::reg::int_ep_ctl);
@@ -118,7 +130,7 @@ public:
     data.assign(in_.begin() + static_cast<std::ptrdiff_t>(in_at_),
                 in_.begin() + static_cast<std::ptrdiff_t>(in_at_ + n));
     in_at_ += n;
-    if (in_at_ == in_.size() && (n < o_.bulk_packet || zlp_due_))
+    if (in_at_ == in_.size() && (n < o_.bulk_packet || zlp_due_ || !o_.rx_zlp))
       in_.clear();
     else if (in_at_ == in_.size())
       zlp_due_ = true;
@@ -126,16 +138,28 @@ public:
   }
 
   reply out(std::uint8_t ep, std::span<const std::byte> packet) override {
-    if (configuration != 1 || ep != 2)
+    if (configuration != 1 || ep != 2 || halted_out)
       return reply::stall;
     if (packet.size() > o_.bulk_packet)
       return reply::error;
     out_.insert(out_.end(), packet.begin(), packet.end());
     if (packet.size() == o_.bulk_packet)
       return reply::ack;
+    if (packet.empty())
+      ++zero_length_ends;
     take_out();
     out_.clear();
     return reply::ack;
+  }
+
+  void on_clear_halt(std::uint8_t ep) override {
+    ++halts_cleared;
+    if (ep == 0x81)
+      halted_in = false;
+    else if (ep == 0x02)
+      halted_out = false;
+    else if (ep == 0x83)
+      halted_notify = false;
   }
 
   void bus_reset() override {
@@ -182,7 +206,8 @@ private:
             static_cast<unsigned>(o_.bulk_packet >> 8), 0});
     put(c, {7, usb::descriptor::endpoint, 0x02, 2, static_cast<unsigned>(o_.bulk_packet & 0xff),
             static_cast<unsigned>(o_.bulk_packet >> 8), 0});
-    put(c, {7, usb::descriptor::endpoint, 0x83, 3, 16, 0, 4});
+    put(c, {7, usb::descriptor::endpoint, 0x83, 3, static_cast<unsigned>(o_.notify_packet & 0xff),
+            static_cast<unsigned>(o_.notify_packet >> 8), 4});
     c[2] = static_cast<std::byte>(c.size());
     configurations = {c};
     bytes langs;
@@ -348,12 +373,14 @@ private:
     const std::uint32_t a = word(0), b = word(4);
     const std::uint32_t size = a & 0x7ff, length = b & 0x7ff;
     if (!(a & bits::tx_cmd_a_first) || !(a & bits::tx_cmd_a_last) || size != length ||
-        size + tx_command_bytes > out_.size() || out_.size() > size + tx_command_bytes + 3) {
+        size + tx_command_bytes > out_.size()) {
       violations.push_back("TX command words that do not describe the transfer");
       return;
     }
-    if (out_.size() > size + tx_command_bytes)
-      ++padded_transfers;
+    if (out_.size() != size + tx_command_bytes) {
+      violations.push_back("bytes in a bulk OUT transfer past the buffer TX command A describes");
+      return;
+    }
     if (!tx_on()) {
       violations.push_back("a frame sent with the transmitter off");
       return;
