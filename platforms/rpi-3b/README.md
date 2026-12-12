@@ -50,8 +50,10 @@ function), hot-plug behind the hub, TLS, IPv6.
 - `rpi_3b_no_function_qemu`, `rpi_3b_empty_hub_qemu`: without a hub, or with a hub and
   nothing on it, the image reports that no function was found and stops.
 - `rpi_3b_footprint`: the hub driver present; no GEM, virtio or Intel NIC code.
-- Simulated twin: partial (the hub and the USB path are simulated in `usb_test`; the
-  whole composition has no simulated build yet).
+- Simulated twin (`examples/web-app/sim_rpi.cpp`, as `platforms/rpi-zero-2w`'s, with a
+  four-port hub model between the DWC2 model and the function, another device on its
+  first port and the ECM function on its third): `m1_sim_rpi_3b_usb`, `m1_sim_rpi_3b`,
+  `m1_sim_rpi_3b_stats`. Partial in the same way (a separate source mirroring `rpi.cpp`).
 
 ## Benchmarks
 

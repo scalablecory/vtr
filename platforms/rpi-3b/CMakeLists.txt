@@ -57,4 +57,20 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     set_tests_properties(m1_rpi_3b m1_rpi_3b_shipped PROPERTIES
       LABELS "netns;m1;qemu" TIMEOUT 240)
   endif()
+elseif(NOT VTR_FREESTANDING)
+  # The simulated twin (examples/web-app/sim_rpi.cpp): the same app and USB path (DWC2
+  # driver over its register model, the hub driver, CDC-ECM) over the simulator, with the
+  # function behind a simulated hub; the link fault matrix with a flap, USB bring-up, /stats.
+  vtr_test(NAME m1_sim_rpi_3b SOURCES ${VTR_ROOT}/examples/web-app/sim_rpi.cpp
+    ARGS "fault matrix" LABELS "m1;sim" TIMEOUT 900
+    DEPS http mdns dhcp netstack dwc2 usb executor simulation pools random telemetry)
+  if(TARGET m1_sim_rpi_3b)
+    target_include_directories(m1_sim_rpi_3b PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
+      ${VTR_ROOT}/hal/dwc2/tests)
+    target_compile_definitions(m1_sim_rpi_3b PRIVATE VTR_WEB_APP_BOARD_RPI_3B)
+    add_test(NAME m1_sim_rpi_3b_usb COMMAND m1_sim_rpi_3b "USB bring-up")
+    add_test(NAME m1_sim_rpi_3b_stats COMMAND m1_sim_rpi_3b "/stats")
+    set_tests_properties(m1_sim_rpi_3b_usb m1_sim_rpi_3b_stats PROPERTIES
+      LABELS "m1;sim" TIMEOUT 120)
+  endif()
 endif()

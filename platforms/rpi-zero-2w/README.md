@@ -54,8 +54,13 @@ hub (see `platforms/rpi-3b`), TLS (no TLS image for this board yet), IPv6.
 - `rpi_zero_2w_no_function_qemu`: without a USB function the image reports it and stops.
 - `rpi_zero_2w_footprint`: no hub driver, no GEM, virtio or Intel NIC code; the DWC2
   host, ECM and the stack present.
-- Simulated twin: partial (the USB path is simulated in `usb_test` and `dwc2_test`; the
-  whole composition has no simulated build yet).
+- Simulated twin (`examples/web-app/sim_rpi.cpp`): the composition's stack, DHCP, mDNS
+  and HTTP over CDC-ECM and the DWC2 driver against its register model, on the simulated
+  segment with fixed seeds. `m1_sim_rpi_zero_2w_usb` (bring-up as the image does it),
+  `m1_sim_rpi_zero_2w` (six seeds of link faults with a cable pull reported by ECM
+  notifications and starved pools, for 25 simulated minutes each), and
+  `m1_sim_rpi_zero_2w_stats`. Partial: it mirrors `rpi.cpp` in a separate source rather
+  than compiling it; exhaustion, idle and week scenarios stay with the virtio twin.
 
 ## Benchmarks
 
