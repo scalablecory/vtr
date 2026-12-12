@@ -18,7 +18,7 @@
   {
     "file": "libraries/media/audio-sample/include/vtr/audio_sample/convert.hpp",
     "from": "integer && policy == clipping::reject && (x < -1 || x > 1)",
-    "to": "false",
+    "to": "integer && policy == clipping::reject && (x < -2 || x > 2)",
     "test": "sample_test",
     "filter": "rejects block faults",
     "why": "Explicit overrange rejection before output."

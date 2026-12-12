@@ -1,6 +1,7 @@
 #include "../../tests/audio-model/reference.hpp"
 #include "app.hpp"
 #include <cstring>
+#include <limits>
 #include <vector>
 #include <vtr/testing/testing.hpp>
 struct memory_source {
@@ -170,7 +171,15 @@ TEST_CASE("smartvektor-wav: every extra band is independently prepared beyond tw
     const auto b = bands[i];
     auto expected = vtr::filter_design::peaking(48000, b.frequency, b.q, b.db);
     REQUIRE(expected);
-    CHECK(co[4 + i] == *expected);
+    const auto a = co[4 + i], e = *expected;
+    const std::array actual{a.b0, a.b1, a.b2, a.a1, a.a2};
+    const std::array reference{e.b0, e.b1, e.b2, e.a1, e.a2};
+    // This tests band wiring; independent numerical accuracy lives in filter-design.
+    // Contraction can round the inlined preparation paths differently by one ULP.
+    for (std::size_t j = 0; j < actual.size(); ++j)
+      CHECK(vtr::fmath::fabs(actual[j] - reference[j]) <=
+            8 * std::numeric_limits<double>::epsilon() *
+                std::max(1., vtr::fmath::fabs(reference[j])));
   }
   CHECK(co.back().b0 == 123);
 }

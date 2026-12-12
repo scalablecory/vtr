@@ -2,7 +2,8 @@
 
 RIFF/WAVE (Microsoft/IBM, PCM/IEEE float/extensible profile), 2026-12-11:
 `wav` and `audio-sample` implement the scoped reader/writer/conversion mechanisms;
-[matrix](compliance/riff-wave.md) records verification still in progress.
+[matrix](compliance/riff-wave.md) records passing functional verification and
+the remaining first quiet performance baselines.
 Compressed, RIFX/RF64 and unequal-valid-bit packing are not offered. Sources are
 linked in decision 0061; legacy float fmt16/missing fact are tolerated on read.
 

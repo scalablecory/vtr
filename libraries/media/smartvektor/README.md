@@ -48,8 +48,12 @@ Resampling, device/file I/O, automatic loudness, noise shaping and universal mov
 
 ## Verification
 
-`smartvektor_test` exercises the component; the standalone example is `smartvektor_example`.
-Hosted GCC/Clang/sanitizer, freestanding, fuzz/mutation and independent review
-results are recorded in the owning ad-hoc plan as they complete. No unrun check
-is claimed passed. `smartvektor_bench` provides the first benchmark target; quiet-machine
-baseline numbers remain pending and no throughput claim is made from smoke runs.
+All three `smartvektor_test` cases pass GCC, optimized Clang and ASan, covering
+the 96 rate/control grid, deterministic preparation/silence, and excited stereo
+against independent mono execution. The full component gate and independent
+review pass; the standalone example is `smartvektor_example`. The WAV composition
+also compares with six committed 80-digit time fixtures; FMA/mutation/allocation
+evidence is recorded in the
+[validation report](../../../research/projects/smartvektor/wav-example.md).
+`smartvektor_bench` provides the first benchmark target; quiet-machine baseline
+numbers remain pending and no throughput claim is made from smoke runs.

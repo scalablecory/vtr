@@ -47,8 +47,10 @@ Resampling, device/file I/O, automatic loudness, noise shaping and universal mov
 
 ## Verification
 
-`filter_design_test` exercises the component; the standalone example is `filter_design_example`.
-Hosted GCC/Clang/sanitizer, freestanding, fuzz/mutation and independent review
-results are recorded in the owning ad-hoc plan as they complete. No unrun check
-is claimed passed. `filter_design_bench` provides the first benchmark target; quiet-machine
-baseline numbers remain pending and no throughput claim is made from smoke runs.
+All three `filter_design_test` cases pass GCC, optimized Clang and ASan, using
+independent long-double transfer/center-gain and polynomial reconstruction checks.
+The full component gate and independent review pass; the standalone example is
+`filter_design_example`. FMA, mutation and composition evidence is recorded in the
+[validation report](../../../research/projects/smartvektor/wav-example.md).
+`filter_design_bench` provides the first benchmark target; quiet-machine baseline
+numbers remain pending and no throughput claim is made from smoke runs.

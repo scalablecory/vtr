@@ -458,14 +458,18 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
 
 ## Work items
 
-- [ ] Resolve WAV-R1 from `plan/reviews/2026-12-11-wav-composition.md`:
+- [x] Resolve WAV-R1 from `plan/reviews/2026-12-11-wav-composition.md`:
       exact zero-strength bypass must skip wet arithmetic and retain finite dry
-      output even when the valid wet path would overflow. Recorded before fix.
-- [ ] Resolve WAV-R2/R3: phase-correct trailer remaining query and reachable
+      output even when the valid wet path would overflow. Recorded before fix;
+      regression, independent follow-up, all gates and bypass mutation pass.
+- [x] Resolve WAV-R2/R3: phase-correct trailer remaining query and reachable
       trailer malformed-input unit/fuzz coverage. Recorded in the same review
-      before fixes; no container/file robustness claim until verified.
-- [ ] Resolve WAV-R4/R5 from the same committed review: reject doubled numeric
+      before fixes. Original repros, 2,160 retained trailer combinations, fuzz,
+      independent follow-up, gates and trailer/duplicate-data mutations pass.
+- [x] Resolve WAV-R4/R5 from the same committed review: reject doubled numeric
       signs and strengthen independent high-precision/channel payload checks.
+      Corrected parser, exact independent CLI assertions, follow-up review and
+      doubled-sign mutation pass.
 
 - [ ] Owner extension: reusable WAV PCM/IEEE-float container support and sample
       conversion, followed by a bounded-memory WAV-to-WAV SmartVektor example
@@ -478,10 +482,11 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       bands and the bass/treble default. Default output float32 avoids automatic
       clipping; integer output clipping must be an explicit selected policy.
       Code is present in five separate portable components and the hosted
-      `smartvektor_wav` example; current evidence and pending gates are recorded
-      in `research/projects/smartvektor/wav-example.md`. GCC, real-file integration,
-      independent source review and bounded sanitizer fuzz campaigns pass;
-      mutation/gate/lint work remains in progress before closing this item.
+      `smartvektor_wav` example; evidence is recorded in
+      `research/projects/smartvektor/wav-example.md`. All five gates, three hosted
+      profiles, real-file integration, independent review, fuzz campaigns and
+      all 22 compile-valid mutations pass. Partial: required first quiet-machine
+      performance baselines remain open; no production-ZO calibration is claimed.
 
 - [x] Separate the section kernel from frame/stream mechanics: experimental
       independently packaged `signal-filter` plus separate test-only adapters.
@@ -869,3 +874,32 @@ current research/design scope; they are not claimed complete by documentation.
   issues found. It also reads the complete opt-in check.py label change and
   six driver regressions, confirming safe target validation, preserved legacy
   fallback, mixed native/script prerequisites and path-boundary handling.
+- 2026-12-11: All five new component gates pass. The final filter-design
+  standalone suite finishes in 206.7 s with the unchanged fmath sweep and its
+  bounded 600 s budget. Final format/tidy also passes; only three test files
+  needed formatting. Started the 22 source mutations serially after all gate
+  processes exited; restoration and updated FMA checks follow.
+- 2026-12-11: All 22 retained compile-valid mutations are killed (21 in the
+  first run plus a corrected 1/1 retry; an invalid compile is not a pass).
+  Restored-source GCC passes all 56 cases, CLI and three replays. Updated FMA
+  probes pass audio-process/smartvektor, but expose exact coefficient equality
+  in the new many-band wiring test: retained probe `/tmp/wav-fma-coeff.cpp`
+  measures one b0 difference, 0.99023 scaled double epsilons. Use a tight
+  eight-epsilon coefficient comparison for this wiring check; independent
+  filter-design accuracy bounds and production contraction policy stay intact.
+  Rerun simulation profiles, FMA and the arbitrary-band mutation after this fix.
+- 2026-12-11: Corrected wiring test passes all six simulation cases under GCC,
+  optimized Clang, ASan and explicit FMA contraction. All 22 current FMA cases
+  pass in total; the final probe contains fused instructions. Independent
+  follow-up accepts the tightly bounded wiring assertion, and the missing-band
+  mutant is killed again (1/1). Production source is restored; rebuilding the
+  normal simulation binary is the final correctness step before quiet-load check.
+- 2026-12-11: Final normal simulation rebuild passes all six cases after the
+  last mutation restores production source. All source-mutating, compiler and
+  test jobs have exited; no `.orig` files remain. Scoped compliance check and
+  whitespace checks pass. An immediate guarded WAV benchmark attempt refuses
+  at load 130.72 (limit 1.00), exit 75, with external CMake/Ninja active. No
+  benchmark ran. The current WAV extension is functionally verified and usable;
+  its only remaining release-check gap is first quiet performance baselines.
+  Keep that gap explicit in the component READMEs and matrix; the broader
+  calibration/desired-character/full-graph work remains separately open.

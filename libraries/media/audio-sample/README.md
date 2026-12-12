@@ -46,8 +46,10 @@ Resampling, device/file I/O, automatic loudness, dither and noise shaping.
 
 ## Verification
 
-`sample_test` exercises the component; the standalone example is `sample_example`.
-Hosted GCC/Clang/sanitizer, freestanding, fuzz/mutation and independent review
-results are recorded in the owning ad-hoc plan as they complete. No unrun check
-is claimed passed. `sample_bench` provides the first benchmark target; quiet-machine
-baseline numbers remain pending and no throughput claim is made from smoke runs.
+All five `sample_test` cases pass GCC, optimized Clang and ASan, including every
+PCM16 code and transactional rejection checks. The full component gate and
+independent review pass; the standalone example is `sample_example`.
+Fuzz/mutation and composition evidence is recorded in the
+[validation report](../../../research/projects/smartvektor/wav-example.md).
+`sample_bench` provides the first benchmark target; quiet-machine baseline
+numbers remain pending and no throughput claim is made from smoke runs.
