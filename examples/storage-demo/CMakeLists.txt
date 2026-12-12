@@ -3,7 +3,7 @@
 if(VTR_FREESTANDING)
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
   vtr_uefi_image(NAME storage_demo_uefi SOURCES uefi.cpp
-    DEPS ${VTR_PLATFORM} virtio block partition fat pools pci)
+    DEPS ${VTR_PLATFORM} virtio nvme block partition fat pools pci)
   if(VTR_BUILD_TESTS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME storage_demo_uefi COMMAND ${Python3_EXECUTABLE}

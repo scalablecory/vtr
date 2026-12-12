@@ -9,13 +9,20 @@
 //     file with a long name written, and the volume checked and unmounted. The runner then
 //     checks the disk with fsck.fat and reads the guest's file with mtools.
 //
+//   - The NVMe disk, when the runner attaches one (QEMU's emulated controller, driven with
+//     the NVMe driver): the block contract on its namespace, then a FAT volume formatted
+//     on the whole namespace, a file written, checked and unmounted, and the controller
+//     shut down. The runner checks it with fsck.fat and reads the file with mtools.
+//
 // "storage demo: ok" on the serial console and exit status 0 mean every step passed.
 #include <cstring>
 #include <vtr/block/slice.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/fat/check.hpp>
 #include <vtr/fat/fat.hpp>
+#include <vtr/fat/format.hpp>
 #include <vtr/io/testing/block_contract.hpp>
+#include <vtr/nvme/nvme.hpp>
 #include <vtr/partition/partition.hpp>
 #include <vtr/pci/pci.hpp>
 #include <vtr/platform/platform.hpp>
@@ -32,6 +39,9 @@ using blk_type = virtio::blk_device<transport_type, platform::identity_dma, 16>;
 using part_type = block::slice<blk_type>;
 using volume_type = fat::volume<part_type, 16>;
 using esp_volume = fat::volume<blk_type, 16>;
+using nvme_regs = nvme::pci_registers<platform::config_access>;
+using nvme_type = nvme::device<nvme_regs, platform::identity_dma, 16>;
+using nvme_volume = fat::volume<nvme_type, 16>;
 
 constexpr unsigned max_disks = 2;
 constexpr std::uint16_t queue_size = 128;
@@ -43,20 +53,31 @@ struct disk {
 };
 disk disks[max_disks];
 unsigned disk_count = 0;
+struct nvme_disk {
+  nvme_regs regs;
+  nvme_type dev;
+};
+nvme_disk nvme_disk0;
+bool have_nvme = false;
 platform::identity_dma dma;
 buffer_pool* pool = nullptr;
 
 // Drives every device until `done`, polled (no interrupts), with a bound.
 void drive(const bool& done) noexcept {
-  for (std::uint64_t spins = 0; !done && spins < (std::uint64_t{1} << 34); ++spins)
+  for (std::uint64_t spins = 0; !done && spins < (std::uint64_t{1} << 34); ++spins) {
     for (unsigned i = 0; i < disk_count; ++i)
       disks[i].dev.poll();
+    if (have_nvme)
+      nvme_disk0.dev.poll();
+  }
 }
 
-// The contract on a partition, as the suite's fixture.
+// The contract on a block device (a partition, or the NVMe namespace), as the suite's
+// fixture.
+template <class D>
 struct contract_fixture {
-  using device_type = part_type;
-  part_type& part;
+  using device_type = D;
+  D& part;
   device_type& device() { return part; }
   lease buffer() { return pool->try_acquire(); }
   bool run(task<void> t) {
@@ -227,9 +248,53 @@ bool stage(task<void> t) noexcept {
   return done;
 }
 
+// The NVMe namespace: formatted FAT whole, a file written, the volume checked.
+constexpr std::uint32_t nvme_file_bytes = 12345;
+task<void> use_nvme(nvme_type& dev, std::span<std::byte> cache, std::span<std::uint64_t> bitmap,
+                    bool& ok) {
+  ok = false;
+  {
+    lease scratch = pool->try_acquire();
+    auto l = co_await fat::format(dev, std::span<std::byte>(scratch.storage(), scratch.capacity()),
+                                  {.label = "VTR NVME"});
+    if (!l) {
+      platform::print("nvme: format failed (%d)\n", static_cast<int>(l.error()));
+      co_return;
+    }
+  }
+  nvme_volume v;
+  if (auto m = co_await v.mount(dev, cache); !m) {
+    platform::print("nvme: mount failed (%d)\n", static_cast<int>(m.error()));
+    co_return;
+  }
+  auto f = co_await v.open("/NVME.TXT", {.create = true, .truncate = true});
+  if (!f)
+    co_return;
+  lease w = pool->try_acquire();
+  std::byte* p = w.append(nvme_file_bytes).data();
+  for (std::uint32_t i = 0; i < nvme_file_bytes; ++i)
+    p[i] = static_cast<std::byte>('0' + i % 10);
+  auto [wn, back] = co_await v.write(*f, 0, std::move(w));
+  if (!wn || *wn != nvme_file_bytes)
+    co_return;
+  auto report = co_await fat::check(v, bitmap);
+  if (!report || !report->clean()) {
+    platform::print("nvme: the check found damage\n");
+    co_return;
+  }
+  platform::print("nvme: FAT%s formatted, NVME.TXT written (%u bytes); clean\n",
+                  v.geometry().type == fat::fat_type::fat12   ? "12"
+                  : v.geometry().type == fat::fat_type::fat16 ? "16"
+                                                              : "32",
+                  nvme_file_bytes);
+  ok = static_cast<bool>(co_await v.unmount());
+}
+
 struct found {
   pci::address addr[max_disks];
   unsigned count = 0;
+  pci::address nvme_addr{};
+  bool nvme = false;
 };
 
 } // namespace
@@ -242,6 +307,10 @@ int vtr::platform::app_main() noexcept {
         (d.device_id() == virtio::pci_device_blk_modern ||
          d.device_id() == virtio::pci_device_blk_transitional))
       f.addr[f.count++] = d.addr();
+    if (!f.nvme && nvme_regs::is_nvme(d)) {
+      f.nvme_addr = d.addr();
+      f.nvme = true;
+    }
   });
   for (unsigned i = 0; i < f.count; ++i) {
     pci::device<platform::config_access> pdev(cfg, f.addr[i]);
@@ -259,6 +328,27 @@ int vtr::platform::app_main() noexcept {
     }
     ++disk_count;
   }
+  if (f.nvme) {
+    pci::device<platform::config_access> pdev(cfg, f.nvme_addr);
+    if (!nvme_disk0.regs.probe(pdev, platform::pci_bridge(), platform::mmio{})) {
+      platform::print("nvme: BAR0 not usable\n");
+      return 1;
+    }
+    auto mem = platform::memory().allocate(nvme_type::memory_needed, 4096);
+    if (!mem)
+      return 1;
+    if (auto r = nvme_disk0.dev.init(nvme_disk0.regs, dma, *mem); !r) {
+      platform::print("nvme: init failed (%d)\n", static_cast<int>(r.error()));
+      return 1;
+    }
+    const auto g = nvme_disk0.dev.geometry();
+    platform::print("nvme: namespace %u, %llu blocks of %u bytes, %u per transfer, depth %u, "
+                    "%s cache\n",
+                    nvme_disk0.dev.nsid(), static_cast<unsigned long long>(g.block_count),
+                    g.block_size, g.max_transfer_blocks, g.queue_depth,
+                    g.volatile_cache ? "volatile" : "no");
+    have_nvme = true;
+  }
   auto pool_mem =
       platform::memory().allocate(buffer_pool::memory_required(buf_size, buf_count), 4096);
   auto cache_mem = platform::memory().allocate(16 * 4096, 4096);
@@ -275,7 +365,7 @@ int vtr::platform::app_main() noexcept {
   layout_found found_layout;
   if (stage(prepare(*cache_mem, found_layout, ok)) && ok) {
     part_type scratch_part(*found_layout.test, found_layout.first[1], found_layout.count[1]);
-    contract_fixture fixture{scratch_part};
+    contract_fixture<part_type> fixture{scratch_part};
     const auto r = io::testing::run_block_contract(fixture);
     if (r.ok()) {
       platform::print("contract: every block case passed on partition 2\n");
@@ -288,6 +378,26 @@ int vtr::platform::app_main() noexcept {
   } else {
     ok = false;
   }
+  if (ok && have_nvme) {
+    contract_fixture<nvme_type> fixture{nvme_disk0.dev};
+    const auto r = io::testing::run_block_contract(fixture);
+    if (r.ok()) {
+      platform::print("nvme: every block case passed on the namespace\n");
+      ok = stage(use_nvme(nvme_disk0.dev, *cache_mem, bitmap, ok)) && ok;
+    } else {
+      platform::print("nvme: contract case %s failed at line %d: %s\n", r.suite_case, r.line,
+                      r.expr);
+      ok = false;
+    }
+    const auto& s = nvme_disk0.dev.stats();
+    platform::print(
+        "nvme: %llu reads, %llu writes (%llu FUA), %llu flushes; %llu bad completions\n",
+        static_cast<unsigned long long>(s.reads), static_cast<unsigned long long>(s.writes),
+        static_cast<unsigned long long>(s.fua_writes), static_cast<unsigned long long>(s.flushes),
+        static_cast<unsigned long long>(s.bad_cid + s.bad_sq_id + s.bad_sq_head));
+  }
+  if (have_nvme)
+    nvme_disk0.dev.shutdown();
   for (unsigned i = 0; i < disk_count; ++i)
     disks[i].dev.shutdown();
   platform::print("storage demo: %s\n", ok ? "ok" : "FAILED");

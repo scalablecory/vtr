@@ -15,9 +15,17 @@ Storage is developed against QEMU's emulated devices.
         against sfdisk and sgdisk images; `partition_fuzz`.
   - [x] `fat`: FAT12/16/32 with long names, read and write, mkfs, a checker; interop with
         mkfs.fat, fsck.fat and mtools; `fat_fuzz`.
-  - [ ] `nvme` (QEMU's emulated controller): not started.
+  - [x] `nvme` (QEMU's emulated controller, `hal/nvme`): one namespace over a polled I/O
+        queue pair, Read, Write with FUA, Flush, PRP lists; the contract against a
+        simulated controller with hostile completions, identify data and stuck or failed
+        controllers (`nvme_test`), `nvme_fuzz`; on QEMU through `storage_demo_uefi` on
+        x86-64 and AArch64. Decision 0051's amendment. partial: adversarial review not
+        run; no interrupts, one queue pair, no Abort (README "Not supported").
   - [ ] `exfat`: not started.
-  - [ ] The adversarial review of block, virtio-blk, partition and fat.
+  - [ ] The adversarial review of block, virtio-blk, partition and fat (and now nvme).
+  - [x] Footprint: the M1 gates forbid NVMe and exFAT code (`m1_footprint_uefi`,
+        `m1_footprint_linux`, `m1_footprint_tap`; the Linux ones also FAT and
+        `block_file`).
 - [ ] Power-loss and corruption fault injection for storage.
   - [x] `block::memory_device` injects power loss (unflushed writes lost, torn or
         reordered at the cut), bit corruption, failing ranges and requests, stalls and

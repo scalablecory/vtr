@@ -29,12 +29,16 @@ def vars_template(arch):
     return AAVMF_VARS if arch == 'aarch64' else OVMF_VARS
 
 
-def drive_args(drives):
-    """Extra raw disks, each a virtio-blk-pci device after the boot ESP (modern only)."""
+def drive_args(drives, nvme_drives=()):
+    """Extra raw disks, each a virtio-blk-pci device after the boot ESP (modern only), then
+    each of `nvme_drives` as the namespace of its own NVMe controller."""
     args = []
     for i, path in enumerate(drives):
         args += ['-drive', 'format=raw,file=%s,if=none,id=disk%d' % (path, i),
                  '-device', 'virtio-blk-pci,drive=disk%d,disable-legacy=on' % i]
+    for i, path in enumerate(nvme_drives):
+        args += ['-drive', 'format=raw,file=%s,if=none,id=nvme%d' % (path, i),
+                 '-device', 'nvme,serial=vtr%d,drive=nvme%d' % (i, i)]
     return args
 
 
@@ -131,17 +135,17 @@ MCU_ARCHES = ('cortex-m', 'riscv32', 'aarch64-kernel')
 
 def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host', arch='x86_64',
                  smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
-                 serial=0, drives=()):
+                 serial=0, drives=(), nvme_drives=()):
     if arch == 'aarch64-kernel':
         return qemu_command_kernel(image, machine, dtb, serial, semihosting) + \
-            drive_args(drives)
+            drive_args(drives, nvme_drives)
     if arch == 'cortex-m':
         return qemu_command_cortex_m(image)
     if arch == 'riscv32':
         return qemu_command_riscv32(image, smp, semihosting)
     if arch == 'aarch64':
         return qemu_command_aarch64(image, vars_copy, netdev, mac, memory, smp, queues) + \
-            drive_args(drives)
+            drive_args(drives, nvme_drives)
     # cpu 'host' runs under KVM; 'max' runs QEMU's TCG emulator with every feature it models
     # (RDSEED, for instance, which some hosts lack). TCG is much slower.
     accel = 'kvm' if cpu == 'host' else 'tcg'
@@ -159,7 +163,7 @@ def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'
         cmd += ['-nic', 'none']
     for d in devices:
         cmd += ['-device', d]
-    return cmd + drive_args(drives)
+    return cmd + drive_args(drives, nvme_drives)
 
 
 def qemu_command_aarch64(image, vars_copy, netdev, mac, memory, smp=1, queues=1):
@@ -190,7 +194,7 @@ class Guest:
 
     def __init__(self, image, netdev=None, mac=None, echo=True, cpu='host', arch='x86_64',
                  smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
-                 serial=0, drives=()):
+                 serial=0, drives=(), nvme_drives=()):
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
         vars_copy = os.path.join(self.tmp, 'vars.fd')
         if arch not in MCU_ARCHES:
@@ -202,7 +206,7 @@ class Guest:
                                                   arch=arch, smp=smp, queues=queues,
                                                   semihosting=semihosting, machine=machine,
                                                   devices=devices, dtb=dtb, serial=serial,
-                                                  drives=drives),
+                                                  drives=drives, nvme_drives=nvme_drives),
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT)
         self.output = ''
