@@ -1,0 +1,60 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-rpi-3b VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
+
+# The Raspberry Pi 3 Model B board composition (phase 13b): the M1 web application
+# (examples/web-app/rpi.cpp) on the aarch64-kernel platform, its network a CDC-ECM
+# function behind the USB hub on the BCM2837's DWC2 root port (the board's LAN9514 hub;
+# QEMU has no LAN9514, so a usb-hub with usb-net on its first port stands in on raspi3b).
+if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
+  include(${VTR_ROOT}/cmake/vtr-native.cmake)
+  vtr_require(aarch64-kernel)
+  set(app ${VTR_ROOT}/examples/web-app)
+  set(deps aarch64-kernel http mdns dhcp netstack dwc2 usb telemetry executor pools)
+  vtr_kernel_image(NAME web_app_rpi_3b SOURCES ${app}/rpi.cpp DEPS ${deps})
+  vtr_kernel_image(NAME web_app_rpi_3b_test SOURCES ${app}/rpi.cpp DEPS ${deps})
+  target_compile_definitions(web_app_rpi_3b PRIVATE VTR_WEB_APP_BOARD_RPI_3B)
+  target_compile_definitions(web_app_rpi_3b_test PRIVATE VTR_WEB_APP_BOARD_RPI_3B
+    VTR_WEB_APP_TEST_SERVICES)
+  # The time a USB frame takes there and back through the hub, in the guest.
+  vtr_kernel_image(NAME rpi_3b_bench SOURCES ${VTR_ROOT}/platforms/aarch64-kernel/demo/usb_demo.cpp
+    DEPS aarch64-kernel dwc2 usb pools)
+  target_compile_definitions(rpi_3b_bench PRIVATE VTR_USB_DEMO_BENCH VTR_USB_DEMO_HUB)
+
+  set(raspi3b --machine raspi3b --dtb ${VTR_DTB_raspi3b})
+  set(hub --device usb-hub,port=1)
+  # With no hub on the root port the image says so and stops.
+  vtr_qemu_test(NAME rpi_3b_no_function_qemu IMAGE web_app_rpi_3b TIMEOUT 60
+    ARGS ${raspi3b} --expect-status 35 EXPECT "usb: no CDC-ECM function")
+  # A hub with nothing on it: every port is tried, none has a function.
+  vtr_qemu_test(NAME rpi_3b_empty_hub_qemu IMAGE web_app_rpi_3b TIMEOUT 60
+    ARGS ${raspi3b} ${hub} --expect-status 35
+    EXPECT "usb: hub 0409:55aa, 8 ports" "usb: no CDC-ECM function")
+  vtr_qemu_test(NAME rpi_3b_bench_qemu IMAGE rpi_3b_bench TIMEOUT 120
+    ARGS ${raspi3b} ${hub} --netdev user,id=n0 --device usb-net,netdev=n0,port=1.1
+    EXPECT "usb: hub 0409:55aa, 8 ports" "usb bench: [0-9]+ ARP exchanges, mean [0-9]+ us"
+    "usb demo ok")
+  if(VTR_BUILD_TESTS)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    # The other boards' drivers are absent (no GEM, virtio or Intel NIC); the hub driver,
+    # the USB host, ECM and the stack are there.
+    add_test(NAME rpi_3b_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_app_rpi_3b>
+      --forbid "vtr::virtio::" --forbid "vtr::e1000::" --forbid "vtr::cadence::gem"
+      --forbid "serve_bulk" --forbid "vtr::tls::"
+      --require "hub_device<" --require "vtr::dwc2::host<" --require "ecm_device<"
+      --require "vtr::net::stack" --require "vtr::platform::")
+    set_tests_properties(rpi_3b_footprint PROPERTIES LABELS "m1;footprint")
+    # DHCP, mDNS, HTTP and ping over usb-net behind a usb-hub, on a tap in a namespace.
+    add_test(NAME m1_rpi_3b COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/examples/web-app/tests/m1_test.py kernel
+      $<TARGET_FILE_DIR:web_app_rpi_3b_test>/web_app_rpi_3b_test.img
+      --board 3b --dtb ${VTR_DTB_raspi3b})
+    add_test(NAME m1_rpi_3b_shipped COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/examples/web-app/tests/m1_test.py kernel
+      $<TARGET_FILE_DIR:web_app_rpi_3b>/web_app_rpi_3b.img --shipped
+      --board 3b --dtb ${VTR_DTB_raspi3b})
+    set_tests_properties(m1_rpi_3b m1_rpi_3b_shipped PROPERTIES
+      LABELS "netns;m1;qemu" TIMEOUT 240)
+  endif()
+endif()

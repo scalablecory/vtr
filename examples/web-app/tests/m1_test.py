@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """M1 acceptance test for one composition.
 
-usage: m1_test.py linux-sockets|linux-tap|uefi <binary or image> [--shipped] [--idle]
+usage: m1_test.py linux-sockets|linux-tap|uefi|kernel <binary or image> [--shipped] [--idle]
                   [--arch x86_64|aarch64] [--nic virtio|e1000e|igb] [--https]
+                  [--board zero2w|3b --dtb <raspi3b.dtb>]
 
 Starts the composition in an unprivileged network namespace, resolves its name with mDNS
 (a legacy unicast query to 224.0.0.251:5353, cross-checked with dig), makes two HTTP requests with curl to the
@@ -182,7 +183,7 @@ def check_frames(kind, addr):
         if m and int(m.group(1)) != 0:
             lines = [l for l in r.stdout.splitlines() if 'frames.' in l]
             raise RuntimeError('%s is %s: %s' % (key, m.group(1), ', '.join(lines)))
-    if kind == 'uefi' and '\nplatform_frames.allocated ' not in r.stdout:
+    if kind in ('uefi', 'kernel') and '\nplatform_frames.allocated ' not in r.stdout:
         raise RuntimeError('/stats without platform frame counters')
 
 
@@ -218,6 +219,13 @@ def main():
     # instead of virtio-net.
     nic = sys.argv[sys.argv.index('--nic') + 1] if '--nic' in sys.argv[3:] else 'virtio'
     nic_device = {'virtio': 'virtio-net-pci', 'e1000e': 'e1000e', 'igb': 'igb'}[nic]
+    # kernel: a Raspberry Pi kernel image on QEMU raspi3b (--dtb its tree), the network
+    # QEMU's usb-net on the DWC2 root port (--board zero2w) or behind a usb-hub (--board 3b).
+    # usb-net does not model link changes, so there is no link flap.
+    board = sys.argv[sys.argv.index('--board') + 1] if '--board' in sys.argv[3:] else 'zero2w'
+    dtb = sys.argv[sys.argv.index('--dtb') + 1] if '--dtb' in sys.argv[3:] else None
+    # The images without a wall clock: no Date header, platform frame counters in /stats.
+    image = kind in ('uefi', 'kernel')
     https = '--https' in sys.argv[3:]
     netns.reexec_in_netns()
     tls_args, ca = [], None
@@ -245,6 +253,14 @@ def main():
             out = tempfile.TemporaryFile(mode='w+')
             if kind == 'linux-tap':
                 cmd = [target, '--interface', 'tap0', '--port', '80', '--hostname', NAME] + tls_args
+            elif kind == 'kernel':
+                net = ['-netdev', 'tap,id=n0,ifname=tap0,script=no,downscript=no']
+                if board == '3b':
+                    net += ['-device', 'usb-hub,port=1',
+                            '-device', 'usb-net,netdev=n0,mac=02:76:74:72:00:02,port=1.1']
+                else:
+                    net += ['-device', 'usb-net,netdev=n0,mac=02:76:74:72:00:02,port=1']
+                cmd = qemu_run.qemu_command_kernel(target, 'raspi3b', dtb) + net
             else:
                 tmp = tempfile.mkdtemp(prefix='vtr-m1-')
                 vars_ = os.path.join(tmp, 'vars.fd')
@@ -271,7 +287,7 @@ def main():
 
         # OVMF alone took 65 s to reach the image on a loaded machine (load 75, 2026-12-11):
         # the image gets longer to come up than a hosted process.
-        deadline = time.time() + (150 if kind == 'uefi' else 60)
+        deadline = time.time() + (150 if image else 60)
         addr = netns.resolve(NAME, deadline)  # legacy unicast query, cross-checked with dig
         t_resolved = time.time() - started
         if kind != 'linux-sockets' and not addr.startswith('192.168.100.'):
@@ -298,9 +314,9 @@ def main():
             raise RuntimeError('http.client GET / failed: %d' % r.status)
         # Date only where the composition has a wall clock (RFC 9110 6.6.1).
         date = r.getheader('Date')
-        if kind == 'uefi' and date is not None:
+        if image and date is not None:
             raise RuntimeError('clockless image sent Date: %s' % date)
-        if kind != 'uefi':
+        if not image:
             import email.utils
             if date is None or abs(email.utils.parsedate_to_datetime(date).timestamp() - time.time()) > 5:
                 raise RuntimeError('missing or wrong Date: %r' % date)
@@ -369,7 +385,7 @@ def main():
         idle = socket.create_connection((addr, 80), timeout=5)
         time.sleep(0.2)
         for title, p, o in procs:
-            if title == 'app' and kind != 'uefi' and p.poll() is None:
+            if title == 'app' and not image and p.poll() is None:
                 p.terminate()
                 try:
                     code = p.wait(10)

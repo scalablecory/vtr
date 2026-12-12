@@ -24,6 +24,10 @@ two sessions (found by the phase 6c review, fixed in phase 7).
   same source builds `web_app_uefi_e1000e` and `web_app_uefi_igb` (x86-64 only; with
   `_test` twins) for QEMU's Intel 82574L and 82576 (decision 0060): the NIC is chosen at
   compile time (`VTR_WEB_APP_NIC_E1000E`, `VTR_WEB_APP_NIC_IGB`), one driver per image.
+- `rpi.cpp` (`qemu-aarch64-kernel` preset): the Raspberry Pi kernel images, built by
+  `platforms/rpi-3b` (`web_app_rpi_3b`, a CDC-ECM function behind a USB hub) and
+  `platforms/rpi-zero-2w` (`web_app_rpi_zero_2w`, the function on the root port, no hub
+  linked), both over DWC2 on QEMU `raspi3b`; `m1_test.py kernel` runs them in the lab.
 - `sim.cpp` (`m1_sim`, `m1_sim_week`): the simulated twin. The same app, native stack,
   DHCP client and mDNS responder on the virtio-net driver over the simulated device model
   (event indexes, checksum offload and segmentation offload negotiated; the stack gets
