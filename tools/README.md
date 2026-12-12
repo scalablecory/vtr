@@ -2,6 +2,13 @@
 
 Development tooling. Unlike the libraries, tools may use third-party dependencies.
 
+Script tests with known build prerequisites can declare CTest labels such as
+`build-target:smartvektor_wav` (one label per target). `check.py test` builds those
+targets and native test binaries, avoiding an unrelated whole-tree build for a
+Python integration driver. Legacy QEMU/netns scripts without declarations retain
+the whole-tree fallback. Regression checks:
+`python3 -m unittest discover -s tools/tests -p test_check_targets.py -v`.
+
 Everyday entry points. Each prints one `[ok]`/`[FAIL]` line per step, a short excerpt on
 failure, and the path of the full log, so output stays small:
 

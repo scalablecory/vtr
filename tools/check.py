@@ -279,6 +279,29 @@ def find_test(preset, name):
     return info
 
 
+def test_build_targets(command, props, build_dir):
+    """Explicit build-target:<name> labels let script tests declare prerequisites.
+
+    Legacy QEMU/netns scripts keep their whole-tree fallback. A Python integration
+    test whose only generated input is an app can opt in without building unrelated
+    components. Native harness binaries still infer their own target as before.
+    """
+    targets = set()
+    labels = props.get('LABELS', [])
+    if isinstance(labels, str):
+        labels = labels.split(';')
+    for label in labels:
+        if label.startswith('build-target:'):
+            name = label[len('build-target:'):]
+            if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_.+-]*', name):
+                raise ValueError('invalid build-target label: ' + label)
+            targets.add(name)
+    exe = command[0] if command else ''
+    if exe.startswith(build_dir + os.sep) and not exe.endswith('.py'):
+        targets.add(os.path.basename(exe))
+    return targets or None
+
+
 def cmd_test(args):
     preset = args.preset
     if not ensure_configured(preset):
@@ -295,12 +318,16 @@ def cmd_test(args):
         infos.append((n, info))
     build_dir = os.path.join(ROOT, 'build', preset)
     targets, whole_tree = set(), False
-    for _, (command, _) in infos:
-        exe = command[0] if command else ''
-        if exe.startswith(build_dir) and not exe.endswith('.py'):
-            targets.add(os.path.basename(exe))  # a test binary's target has its name
+    for _, (command, props) in infos:
+        try:
+            needed = test_build_targets(command, props, build_dir)
+        except ValueError as e:
+            print('[FAIL] ' + str(e))
+            return 1
+        if needed is None:
+            whole_tree = True
         else:
-            whole_tree = True  # script tests (QEMU, netns) need the whole tree
+            targets.update(needed)
     if not build(preset, [] if whole_tree else sorted(targets)):
         return 1
     status = 0
@@ -311,7 +338,7 @@ def cmd_test(args):
 
 def run_one_test(args, preset, build_dir, name, command, props):
     exe = command[0] if command else ''
-    is_binary = exe.startswith(build_dir) and not exe.endswith('.py')
+    is_binary = exe.startswith(build_dir + os.sep) and not exe.endswith('.py')
     timeout = args.timeout or float(props.get('TIMEOUT', 600)) * 2
     log = log_path('%s-test-%s' % (preset, name))
     if args.filter is not None:

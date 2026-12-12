@@ -850,3 +850,10 @@ current research/design scope; they are not claimed complete by documentation.
   next gate at host load about 49. Give only that fixed-work accuracy sweep a
   bounded 600 s test budget, preserving every case and numerical threshold,
   then rerun the failed gate. No production math or WAV acceptance is relaxed.
+- 2026-12-11: The Python CLI test exposed check.py's unconditional whole-tree
+  fallback for script tests: it started about 900 unrelated ASan build steps
+  despite the app already being built. Stopped only that verified owned process
+  tree, then added opt-in `build-target:<name>` CTest labels, preserving legacy
+  fallback behavior. Six targeted driver tests pass, including a negative
+  control that detects the old fallback. The app declares its sole generated
+  prerequisite; rerun ASan validation through the corrected wrapper.
