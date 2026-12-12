@@ -23,9 +23,7 @@
   "libraries/net/netstack/src/stack_ipv6.cpp": 1922,
   "libraries/net/netstack/tests/ipv4_test.cpp": 3571,
   "libraries/net/netstack/tests/ipv6_test.cpp": 4985,
-  "libraries/net/tcp/include/vtr/tcp/tcp.hpp": 1071,
-  "libraries/net/tcp/src/tcp.cpp": 2297,
-  "libraries/net/tcp/tests/tcp_test.cpp": 5101,
+  "libraries/net/tcp/include/vtr/tcp/tcp.hpp": 1092,
   "libraries/storage/exfat/include/vtr/exfat/exfat.hpp": 1957,
   "libraries/storage/fat/include/vtr/fat/fat.hpp": 1654
  },
@@ -38,8 +36,6 @@
   "libraries/net/netstack/fuzz/stack_input_fuzz.cpp:LLVMFuzzerTestOneInput": 166,
   "libraries/net/netstack/src/stack_reasm6.cpp:stack::v6_on_fragment": 168,
   "libraries/net/tcp/fuzz/connection_fuzz.cpp:LLVMFuzzerTestOneInput": 267,
-  "libraries/net/tcp/src/tcp.cpp:connection::next_output": 358,
-  "libraries/net/tcp/src/tcp.cpp:connection::on_segment": 191,
-  "libraries/net/tcp/src/tcp.cpp:connection::process_ack": 218
+  "libraries/net/tcp/src/tcp_input.cpp:connection::on_segment": 191
  }
 }
