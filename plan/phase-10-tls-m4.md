@@ -18,7 +18,28 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
   - [x] Constant-time multiprecision core (64- and 32-bit limbs), X25519 (RFC 7748),
         P-256 and P-384 ECDH and ECDSA with hedged RFC 6979 nonces, Ed25519 (RFC 8032),
         RSA PKCS#1 v1.5 and PSS verification (Wycheproof for each).
-  - [x] HMAC-DRBG (SP 800-90A) seeded from the platform entropy source.
+  - [x] HMAC-DRBG (SP 800-90A) seeded from the platform entropy source. partial: a
+        moved-from generator emits a fixed stream from K = V = 0 (P10C-1).
+  - [ ] The review of crypto and x509 (`plan/reviews/2026-12-11-p10-crypto-x509.md`,
+        2026-12-11; 14 findings), each fix landing with a test that failed first:
+    - P10C-1: a moved-from DRBG must refuse to generate;
+    - P10C-2: excluded directoryName constraints fail open (the encoding and the
+      case of the strings); compare per RFC 5280 7.1, or fail closed;
+    - P10C-3: the PSS salt-length overflow;
+    - P10C-4: a keyUsage BIT STRING that isn't valid DER;
+    - P10C-5: pathLenConstraint without cA;
+    - P10C-6: a signature verifier on `vtr::crypto` for x509, and tests with real
+      signatures that don't go through OpenSSL;
+    - P10C-7: the constant-time check at more optimization levels in ctest. The AArch64,
+      Cortex-M33 and RV32 builds stay unchecked until valgrind or an equivalent runs on
+      them;
+    - P10C-8: decision 0045's claim that the AES fallback isn't compiled: implement it,
+      or amend the claim;
+    - P10C-9: the nonce-reuse rule in the AEAD API documentation;
+    - P10C-10: the view `reference_identity` keeps of the host string;
+    - P10C-11: name-constraint work counted in the chain budget;
+    - P10C-12: benchmark numbers, on a quiet machine;
+    - P10C-13 and P10C-14: tests that kill mutations M4, M15 and M16.
 - [ ] An entropy source on each native target. x86-64 (RDSEED/RDRAND) and AArch64
       (RNDR) exist; the constrained profiles have no TRNG under QEMU (the AN505 has none;
       Hazard3 has no Zkr): the RP2350 TRNG driver goes with its register model in 13b.
@@ -26,6 +47,9 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
       chain building to trust anchors, validity, basicConstraints, keyUsage and
       extendedKeyUsage, name constraints, host-name matching (RFC 6125/9525),
       signature verification through the provider. Fuzz targets with seed corpora.
+      partial (review P10C-2, P10C-6): no verifier on `vtr::crypto`, since signatures
+      are checked only through OpenSSL in the tests; excluded directoryName
+      constraints fail open.
 - [ ] TLS 1.3 state machines, record layer, ALPN and resumption behind a crypto-provider
       interface: client and server, HelloRetryRequest, SNI, PSK tickets, KeyUpdate,
       close_notify (RFC 8448 traces as vectors); not 0-RTT or client certificates
