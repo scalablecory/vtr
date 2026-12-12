@@ -40,8 +40,10 @@
       (`quic_connection_test` "quic write options: ...")
 - [ ] `quic`: transport, streams, recovery, congestion control, migration. Decision 0063:
       a sans-I/O `quic` library over caller storage; TLS behind a narrow interface.
-  - [x] Packet protection (RFC 9001): RFC 9001 Appendix A byte for byte (A.1 to A.5),
+  - [ ] Packet protection (RFC 9001): RFC 9001 Appendix A byte for byte (A.1 to A.5),
         three suites, header protection, Retry integrity, key update, AEAD limits.
+        partial (review P11Q-30, P11Q-31): the key-update rules are untested at the
+        connection level, and there is no `rfc9001.md` matrix.
   - [ ] Transport (RFC 9000, 8999): codecs, connection IDs, streams and flow control,
         the state machines, idle timeout, closing and draining, stateless reset, Version
         Negotiation, Retry, path validation and migration, anti-amplification; every
@@ -49,19 +51,47 @@
         partial: landed, but six `rfc9000.md` rows are untested in part (blocked frames,
         Retire Prior To's frames, PATH_* datagram size, the 9.4 reset on migration,
         closing-state CONNECTION_CLOSE repeats, coalesced packets with another DCID,
-        max_ack_delay timing).
-  - [x] Recovery and congestion control (RFC 9002): RTT, loss detection, PTO, NewReno,
+        max_ack_delay timing), and the review's findings below.
+  - [ ] Recovery and congestion control (RFC 9002): RTT, loss detection, PTO, NewReno,
         persistent congestion. CUBIC not offered (tcp's is not shareable, decision 0063).
-  - [x] Server endpoint and the datagram driver over `io::datagram_socket`; simulated twin
+        partial (P11Q-30, P11Q-31): persistent congestion untested in the connection; no
+        `rfc9002.md` matrix.
+  - [ ] Server endpoint and the datagram driver over `io::datagram_socket`; simulated twin
         (`quic_adapter_test`); fuzz target `quic_packet_fuzz`; benchmark (not yet
-        measured); matrix `rfc9000.md`.
+        measured); matrix `rfc9000.md`. partial (P11Q-2, P11Q-32, P11Q-33).
   - [ ] The real TLS 1.3 adapter: `libraries/security/tls`'s handshake behind
         `quic::tls_session` (CRYPTO per level, secrets per level, the
         quic_transport_parameters extension 0x39, ALPN), once the TLS state machines land;
         until then the transport is tested against a test double and RFC 9001's vectors.
         Then interop against another QUIC implementation.
-  - [ ] Adversarial review (fresh session); until then `partial: adversarial review not
-        run`.
+  - [x] Adversarial review (fresh session): `plan/reviews/2026-12-12-p11-quic.md`
+        (2026-12-12): 3 confirmed bugs, 2 plausible, 5 hazards, 1 performance, 1 tooling;
+        12 of 14 review mutations survived.
+  - [ ] Fixes for that review, each with the test that fails first (placed by Claude under
+        the delegation, 2026-12-12):
+    - P11Q-1: a full set of receive ranges drops an out-of-order STREAM or CRYPTO
+      fragment that is then acknowledged, so the stream stalls for good. Don't
+      acknowledge what was not kept (or keep it); `rfc9000.md` row 65 partial until then.
+    - P11Q-2, P11Q-33: one spoofed Initial holds an endpoint slot for the idle timeout;
+      add a handshake deadline and fall back to Retry under pressure.
+    - P11Q-3: a `tls_session` that completes without 1-RTT secrets must close with
+      CRYPTO_ERROR, not idle out.
+    - P11Q-20, P11Q-21: a retired connection ID re-installed by a repeated
+      NEW_CONNECTION_ID; the server reusing its connection ID on peer migration (RFC 9000
+      9.5).
+    - P11Q-30: tests that kill the surviving review mutations (key update twice,
+      previous-key opens, Retry SCID, Version Negotiation echo, coalesced DCID, failed
+      path validation, `disable_active_migration`, authenticated amplification credit,
+      persistent congestion, Initial padding, the reassembly drop count). `rfc9000.md`
+      rows 20, 26, 27, 33, 34 and 57 partial until then.
+    - P11Q-31: `rfc9001.md` and `rfc9002.md` matrices.
+    - P11Q-32: client Initial DCIDs under 8 bytes refused and counted, as the comment
+      says.
+    - P11Q-34: a lost RETIRE_CONNECTION_ID with a full retire queue must not close the
+      connection with CONNECTION_ID_LIMIT_ERROR.
+    - P11Q-40: the server endpoint runs every slot's handler and send loop per datagram;
+      route to the one slot.
+    - P11Q-50: `tools/probe.py` hides `undefined reference` lines of a failed link.
 - [ ] HTTP/3 with QPACK.
 - [ ] Protocol negotiation and pooled connections across versions, with per-core shards.
   - [ ] Finding HTTP/3: `Alt-Svc` (RFC 7838) in both roles, and HTTPS/SVCB resource
