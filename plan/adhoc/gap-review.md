@@ -195,3 +195,13 @@ whether third-party co-processor firmware and test peers are acceptable for them
   should be a usage error in general." Decision 0053 and section J: `read_into(span)`
   lends the span until completion; abandoning any issued operation panics, for every
   I/O contract, which replaces the abandon rule in `concepts.hpp`.
+- 2026-12-11: the owner asked for research on parsing over a sequence of buffers:
+  "with templates and some helper types, we could allow one to write a parser once
+  and adapt it, as good as hand-written code". Section K: atoms (plain functions over
+  a contiguous cursor with compile-time slop), framers, and drivers that stitch the
+  one atom that straddles a boundary. untested: no code, no numbers. Sources read:
+  upb `eps_copy_input_stream.h` and protobuf `parse_context.h` (slop 16, patch 32);
+  picohttpparser `is_complete` (`last_len`); winnow's "Parsing Partial Input" topic;
+  learn.microsoft.com/dotnet/standard/io/buffers; github.com/scalablecory/parsecore
+  (span 2.2 s, sequence 16.8 s, reader 19.0 s). The coroutine-parser row and
+  Kestrel's two paths are from memory.
