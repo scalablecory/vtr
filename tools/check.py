@@ -352,16 +352,16 @@ def run_one_test(args, preset, build_dir, name, command, props):
 
 
 def changed_files(base=None):
-    """Files changed against HEAD (and untracked ones), or since `base` when given (CI: the
-    commit before a push, or a pull request's base)."""
+    """Files changed against HEAD (and untracked ones), and also those committed since `base`
+    when given (CI: the commit before a push, or a pull request's base; a gate on a branch:
+    main)."""
     def git(*a):
         return subprocess.run(['git'] + list(a), cwd=ROOT, capture_output=True,
                               text=True).stdout.split()
+    files = set(git('diff', '--name-only', 'HEAD')) | set(
+        git('ls-files', '--others', '--exclude-standard'))
     if base:
-        files = set(git('diff', '--name-only', base + '...HEAD'))
-    else:
-        files = set(git('diff', '--name-only', 'HEAD')) | set(
-            git('ls-files', '--others', '--exclude-standard'))
+        files |= set(git('diff', '--name-only', base + '...HEAD'))
     return sorted(f for f in files if os.path.exists(os.path.join(ROOT, f)))
 
 
@@ -569,7 +569,15 @@ def cmd_gate(args):
         else:
             presets = 'linux-gcc,linux-clang,linux-asan'
     # Format first: a gate that fails only on formatting is rerun whole (review 2026-12-09).
-    lint = argparse.Namespace(files=[], all=False, base=args.base, fix=not args.no_fix)
+    # On a branch, what it committed is linted too, not only what is still uncommitted (a
+    # gate once linted nothing after the work was committed, 2026-12-12).
+    base = args.base
+    if base is None:
+        branch = subprocess.run(['git', 'rev-parse', '--abbrev-ref', 'HEAD'], cwd=ROOT,
+                                capture_output=True, text=True).stdout.strip()
+        if branch not in ('main', 'HEAD', ''):
+            base = 'main'
+    lint = argparse.Namespace(files=[], all=False, base=base, fix=not args.no_fix)
     lint_ok = cmd_lint(lint) == 0
     for preset in presets.split(','):
         if not ensure_configured(preset):
