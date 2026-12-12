@@ -30,10 +30,14 @@ project does not copy.
   --disable-docs --enable-slirp`. Under the shared machine's load (25 to 90) the whole
   build would have taken hours, so only `qemu-system-aarch64` was built and copied to
   `~/.local/opt/qemu-11.1.4/bin`; the other targets and `make install` are open. The
-  machine has pixman's library but not its headers, so the build lacks the machines
-  that need pixman, xlnx-zcu102 among them: `qemu_run.py` runs zcu102 on the system
-  QEMU 8.2 until a rebuild with pixman (`apt-get download libpixman-1-dev` into the user
-  directory, or the owner's system install). CI installs the same way. `tools/test-runner/qemu_run.py` uses it for the kernel-image profile
+  machine has pixman's library but not its headers, which the machines that need pixman
+  (xlnx-zcu102 among them) require. Amended 2026-12-11 (phase 13b): the headers come
+  from Ubuntu's `libpixman-1-dev` 0.42.2-1build1, fetched with `apt-get download` (its
+  sha256 `e2e8dca7...dc94e8` matches the signed archive index) and unpacked into
+  `~/.local/opt/pixman-0.42.2-dev` with a `pixman-1.pc` there; `configure` runs with
+  `--enable-pixman` and a `pkg-config` wrapper on PATH that adds that directory. The
+  binary links the system's `libpixman-1.so.0` (the same 0.42.2). No root was needed.
+  `qemu_run.py` now runs xlnx-zcu102 on QEMU 11.1.4 too. CI installs the same way. `tools/test-runner/qemu_run.py` uses it for the kernel-image profile
   (`--arch aarch64-kernel`) and the system QEMU for the older profiles unless
   `VTR_QEMU_PREFIX` names another (moving them is a separate change, re-baselining their
   timings).

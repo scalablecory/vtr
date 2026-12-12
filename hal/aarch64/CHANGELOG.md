@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- Phase 13b (decision 0059): `gicv2.hpp` and `pl011.hpp` moved to `hal/arm`
+  (`vtr::arm::gic`, `vtr::arm::pl011`; `aarch64::gic` stays as an alias). Cores started
+  by the spin table (`core_spec::release`, entered at EL2) as well as PSCI;
+  `machine_description::core_init` and `wake` for a machine without a GIC.
+  `interrupt_core` is a per-core doorbell word plus SGI 0 (or `wake`), for any line below
+  64; wired SPIs through `bind_spi` and `rearm_spi`.
+
 - Phase 13b (decision 0050): a machine without a GIC (the BCM2836 path) names its own
   IRQ handler in `machine_description::irq`, which reports through `timer_interrupt`,
   `device_interrupt(line)`, `foreign_interrupt` and `spurious_interrupt`;

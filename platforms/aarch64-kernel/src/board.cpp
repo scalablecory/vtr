@@ -43,15 +43,25 @@ volatile void* map(std::uint64_t base, std::uint64_t size) noexcept {
   return base ? aarch64::map_mmio(phys_addr{base}, size) : nullptr;
 }
 
-// The BCM2836 local controller is the root on raspi3b: core 0's IRQ shows its virtual
-// timer (local line 3) and the BCM2835 controller (local line 8). A device line is masked
-// when it fires and stays masked until its driver calls rearm_irq. At most 32 lines in
-// one entry.
+// The core's number on the BCM2836 local controller: its MPIDR's Aff0.
+unsigned local_core(std::uint64_t mpidr) noexcept { return static_cast<unsigned>(mpidr & 0xff); }
+
+// The BCM2836 local controller is the root on raspi3b: each core's IRQ shows its virtual
+// timer (local line 3) and its mailbox 0 (local line 4: the doorbell), and the boot core's
+// the BCM2835 controller (local line 8). A device line is masked when it fires and stays
+// masked until its driver calls rearm_irq. At most 32 lines in one entry.
 void bcm_irq() noexcept {
-  const std::uint32_t src = local.p->source(0);
+  const unsigned core = local_core(aarch64::this_mpidr());
+  const std::uint32_t src = local.p->source(core);
   bool any = false;
   if (src & (1u << bcm2835::local_line::timer_virtual)) {
     aarch64::timer_interrupt();
+    any = true;
+  }
+  if (src & (1u << bcm2835::local_line::mailbox0)) {
+    // Cleared before the bits are taken: a ring after this raises the line again.
+    local.p->clear(core, 0, local.p->mailbox(core, 0));
+    aarch64::doorbell_interrupt();
     any = true;
   }
   if (src & (1u << bcm2835::local_line::gpu)) {
@@ -70,6 +80,14 @@ void bcm_irq() noexcept {
   if (!any)
     aarch64::spurious_interrupt();
 }
+
+// A core start_cores started: its virtual timer and its doorbell mailbox to its IRQ.
+void bcm_core_init(std::uint64_t mpidr) noexcept {
+  const unsigned core = local_core(mpidr);
+  (void)local.p->timer_irq(core, bcm2835::local_line::timer_virtual, true);
+  (void)local.p->mailbox_irq(core, 0, true);
+}
+void bcm_wake(std::uint64_t mpidr) noexcept { local.p->send(local_core(mpidr), 0, 1); }
 } // namespace
 
 void console_setup() noexcept {
@@ -108,6 +126,8 @@ aarch64::machine_description machine_for(const board::description& d) noexcept {
     m.timer_ppi = d.timer_ppi;
   } else if (d.intc == board::intc_kind::bcm2836) {
     m.irq = &bcm_irq;
+    m.core_init = &bcm_core_init;
+    m.wake = &bcm_wake;
   }
   m.psci = d.psci;
   m.psci_hvc = d.psci_hvc;
@@ -119,9 +139,11 @@ void board_setup() noexcept {
   if (d.intc == board::intc_kind::bcm2836) {
     if (!map(d.local_intc, 0x100) || !map(d.armctrl, 0x200))
       panic("the BCM2836 and BCM2835 interrupt controllers cannot be mapped");
-    local.make(bus(d.local_intc)).init(0);
+    const unsigned boot = local_core(aarch64::this_mpidr());
+    local.make(bus(d.local_intc)).init(boot);
     armctrl.make(bus(d.armctrl)).init();
-    (void)local.p->timer_irq(0, bcm2835::local_line::timer_virtual, true);
+    bcm_core_init(aarch64::this_mpidr());
+    local.p->clear(boot, 0, 0xffffffffu); // no stale doorbell
   }
   if (d.pm && map(d.pm, 0x114))
     pm.make(bus(d.pm));
@@ -138,10 +160,21 @@ namespace vtr::platform {
 
 bool bind_irq(const devicetree::blob::specifier& s, unsigned line) noexcept {
   using namespace detail;
-  if (line >= 64 || !armctrl.p || s.count != 2 || !s.provider.compatible("brcm,bcm2836-armctrl-ic"))
+  if (line >= 64)
+    return false;
+  if (info().board.intc == board::intc_kind::gicv2) {
+    if (s.count != 3 ||
+        !(s.provider.compatible("arm,gic-400") || s.provider.compatible("arm,cortex-a15-gic")))
+      return false;
+    const auto w = aarch64::gic::decode_spi(s.cells[0], s.cells[1], s.cells[2]);
+    return w.id && aarch64::bind_spi(w.id, line, w.edge);
+  }
+  if (!armctrl.p || s.count != 2 || !s.provider.compatible("brcm,bcm2836-armctrl-ic"))
+    return false;
+  if (s.cells[0] > 2 || s.cells[1] > 31)
     return false;
   const unsigned l = bcm2835::line(s.cells[0], s.cells[1]);
-  if (s.cells[0] > 2 || s.cells[1] > 31 || l >= bcm2835::armctrl_lines)
+  if (l >= bcm2835::armctrl_lines || bound[l])
     return false;
   bound[l] = static_cast<std::uint8_t>(line + 1);
   return armctrl.p->enable(l);
@@ -149,6 +182,10 @@ bool bind_irq(const devicetree::blob::specifier& s, unsigned line) noexcept {
 
 void rearm_irq(unsigned line) noexcept {
   using namespace detail;
+  if (info().board.intc == board::intc_kind::gicv2) {
+    aarch64::rearm_spi(line);
+    return;
+  }
   if (!armctrl.p)
     return;
   for (unsigned l = 0; l < bcm2835::armctrl_lines; ++l)

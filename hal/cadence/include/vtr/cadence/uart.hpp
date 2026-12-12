@@ -1,6 +1,6 @@
 // The Cadence UART (`cdns,uart-r1p12`: Zynq-7000 and Zynq UltraScale+ MPSoC, Xilinx
 // UG1085 appendix "UART"), over a regs bus: the console of QEMU's xlnx-zcu102. Polled
-// transmit and receive; 8 data bits, no parity, one stop bit.
+// transmit; receive polled or by its interrupt; 8 data bits, no parity, one stop bit.
 //
 // Baud rate = clock / (CD * (BDIV + 1)), CD in 1..65535 (BAUDGEN), BDIV in 4..254
 // (BAUDDIV); init picks the pair closest to the asked rate.
@@ -16,8 +16,15 @@ inline constexpr std::uint32_t rxrst = 1u << 0, txrst = 1u << 1, rxen = 1u << 2,
                                txen = 1u << 4, txdis = 1u << 5;
 struct mr : regs::reg<0x04, std::uint32_t, regs::access::rw> {};
 inline constexpr std::uint32_t mode_8n1 = 0x20; // 8 bits, no parity (PAR 0b100), 1 stop
+struct ier : regs::reg<0x08, std::uint32_t, regs::access::wo> {};
 struct idr : regs::reg<0x0c, std::uint32_t, regs::access::wo> {};
+struct imr : regs::reg<0x10, std::uint32_t, regs::access::ro> {};
+// Channel interrupt status: latched, write 1 to clear. RTRIG (bit 0) is set while the
+// receive FIFO holds at least RXWM characters; TIMEOUT (bit 8) after the receive timeout.
+struct cisr : regs::reg<0x14, std::uint32_t, regs::access::rw> {};
+inline constexpr std::uint32_t int_rtrig = 1u << 0, int_timeout = 1u << 8, int_all = 0x3fff;
 struct baudgen : regs::reg<0x18, std::uint32_t, regs::access::rw> {};
+struct rxwm : regs::reg<0x20, std::uint32_t, regs::access::rw> {};
 struct sr : regs::reg<0x2c, std::uint32_t, regs::access::ro> {};
 using rx_empty = regs::field<sr, 1, 1>;
 using tx_full = regs::field<sr, 4, 1>;
@@ -94,6 +101,27 @@ public:
     if (r_.template get<uart_regs::rx_empty>())
       return -1;
     return static_cast<int>(r_.template read<uart_regs::fifo>().raw() & 0xff);
+  }
+  // The receive interrupt: raised while the receive FIFO holds a character (RXWM 1), so
+  // no timeout is needed to see a lone byte. The interrupt line is level: the handler
+  // drains the FIFO with get() and then clears the status with ack().
+  void enable_receive_interrupt() noexcept {
+    namespace u = uart_regs;
+    r_.template write<u::rxwm>(1);
+    r_.template write<u::cisr>(u::int_all);
+    r_.template write<u::ier>(u::int_rtrig);
+  }
+  void disable_interrupts() noexcept {
+    namespace u = uart_regs;
+    r_.template write<u::idr>(u::int_all);
+    r_.template write<u::cisr>(u::int_all);
+  }
+  // Clears the latched status bits; returns them.
+  std::uint32_t ack() noexcept {
+    const std::uint32_t v = r_.template read<uart_regs::cisr>().raw();
+    if (v)
+      r_.template write<uart_regs::cisr>(v);
+    return v;
   }
   [[nodiscard]] std::uint64_t dropped() const noexcept { return dropped_; }
 

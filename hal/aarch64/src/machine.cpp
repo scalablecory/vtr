@@ -6,6 +6,8 @@
 namespace vtr::aarch64 {
 namespace detail {
 bool other_cores_started = false;
+core_block* core_blocks[1 + max_started_cores] = {};
+unsigned running_cores = 1;
 
 namespace {
 // --- state (nothing here has a constructor that runs at load: all constant-initialized
@@ -130,6 +132,22 @@ bool map_device(std::uint64_t start, std::uint64_t end) noexcept {
 
 [[noreturn]] void fatal(const exception_frame& f, std::uint64_t kind) noexcept;
 
+// Wired SPIs (bind_spi): an entry is claimed by an atomic increment of wired_used, filled,
+// then published by its id (0: not yet); the handler reads ids with acquire.
+struct wired_line {
+  std::uint32_t id = 0;
+  std::uint32_t core = 0;
+  std::uint32_t line = 0;
+  bool level = false;
+};
+wired_line wired[max_wired];
+unsigned wired_used = 0;
+
+void raise_line(core_block& b, std::uint64_t bits) noexcept {
+  if (b.pending_word)
+    __atomic_fetch_or(b.pending_word, bits, __ATOMIC_RELEASE);
+}
+
 void handle_irq() noexcept {
   core_block* const b = this_core_block(); // the core the interrupt was routed to
   gic::take_pending(
@@ -139,12 +157,40 @@ void handle_irq() noexcept {
         // level-sensitive line until the next wait arms it again.
         cpu::timer_control(cpu::timer_enable | cpu::timer_imask);
       },
-      [b](std::uint32_t line) {
-        if (b->pending_word)
-          __atomic_fetch_or(b->pending_word, std::uint64_t{1} << line, __ATOMIC_RELEASE);
-      });
+      [b](std::uint32_t line) { raise_line(*b, std::uint64_t{1} << line); },
+      [b](std::uint32_t id) { return claim_interrupt(*b, id); });
 }
 } // namespace
+
+void take_doorbell(core_block& b) noexcept {
+  if (!b.pending_word)
+    return; // kept until set_interrupt_sink gives the core a sink
+  const std::uint64_t bits = __atomic_exchange_n(&b.doorbell, 0, __ATOMIC_ACQUIRE);
+  if (bits)
+    raise_line(b, bits);
+}
+
+bool claim_interrupt(core_block& b, std::uint32_t id) noexcept {
+  if (id == doorbell_sgi) {
+    take_doorbell(b);
+    return true;
+  }
+  if (id < gic::first_spi)
+    return false;
+  const unsigned n = __atomic_load_n(&wired_used, __ATOMIC_ACQUIRE);
+  for (unsigned i = 0; i < n && i < max_wired; ++i) {
+    if (__atomic_load_n(&wired[i].id, __ATOMIC_ACQUIRE) != id)
+      continue;
+    const wired_line& w = wired[i];
+    if (w.core != b.index)
+      return false; // bound on another core: misrouted
+    if (w.level)
+      gicp->disable(id); // until rearm_spi: the device still holds the line
+    raise_line(b, std::uint64_t{1} << w.line);
+    return true;
+  }
+  return false;
+}
 
 extern "C" void vtr_a64_exception(exception_frame* f, std::uint64_t kind) noexcept {
   const std::uint64_t group = kind / 4, type = kind % 4;
@@ -264,6 +310,7 @@ void setup(const machine_description& m, const image_layout& image) noexcept {
   using namespace detail;
   desc = m;
   enter_core_block(boot);
+  core_blocks[0] = &boot;
   boot.stack_guard = guard_page();
   boot.stack_bytes = main_stack_bytes;
   boot.mpidr = VTR_AARCH64_MRS("mpidr_el1") & 0xff00ffffffull;
@@ -303,8 +350,10 @@ void setup(const machine_description& m, const image_layout& image) noexcept {
   }
   gicp = new (gic_storage) gic_type(bus(m.gicd), bus(m.gicc));
   gicp->init();
+  boot.gic_mask = gicp->this_cpu_mask();
   cpu::timer_control(0);
   gicp->enable(m.timer_ppi);
+  gicp->enable(doorbell_sgi);
   if (m.v2m) {
     v2m = gic::msi_frame::probe(bus(m.v2m));
     const std::uint32_t n = v2m.count < msi_lines ? v2m.count : msi_lines;
@@ -331,8 +380,9 @@ void run_on_main_stack(void (*fn)(void*), void* arg) noexcept {
 // --- interrupts ----------------------------------------------------------------------------
 void set_interrupt_sink(exec::interrupt_source* sink) noexcept {
   static_assert(sizeof(std::atomic<std::uint64_t>) == sizeof(std::uint64_t));
-  detail::this_core_block()->pending_word =
-      sink ? reinterpret_cast<std::uint64_t*>(&sink->pending_word()) : nullptr;
+  auto* b = detail::this_core_block();
+  b->pending_word = sink ? reinterpret_cast<std::uint64_t*>(&sink->pending_word()) : nullptr;
+  detail::take_doorbell(*b); // lines rung before the core had a sink
 }
 msi_message msi_for_line(unsigned line) noexcept {
   const auto* b = detail::this_core_block();
@@ -347,6 +397,70 @@ void self_interrupt(unsigned line) noexcept {
   const auto* b = detail::this_core_block();
   if (detail::gicp && line < b->spi_count)
     detail::gicp->set_pending(b->spi_first + line);
+  else
+    (void)interrupt_core(b->index, line);
+}
+
+bool interrupt_core(unsigned core, unsigned line) noexcept {
+  using namespace detail;
+  if (core >= __atomic_load_n(&running_cores, __ATOMIC_ACQUIRE) || line >= msi_lines)
+    return false;
+  core_block& b = *core_blocks[core];
+  // Release: the caller's stores are visible to whoever takes the bit (acquire).
+  __atomic_fetch_or(&b.doorbell, std::uint64_t{1} << line, __ATOMIC_RELEASE);
+  if (gicp) {
+    cpu::dsb_ishst(); // the doorbell word before the SGI that announces it
+    if (&b == this_core_block())
+      return gicp->send_sgi_self(doorbell_sgi);
+    return gicp->send_sgi(doorbell_sgi, b.gic_mask);
+  }
+  if (desc.wake) {
+    cpu::dsb_ishst();
+    desc.wake(b.mpidr);
+    return true;
+  }
+  return false;
+}
+
+bool bind_spi(std::uint32_t id, unsigned line, bool edge) noexcept {
+  using namespace detail;
+  if (!gicp || id < gic::first_spi || id >= gicp->lines() || line >= msi_lines)
+    return false;
+  if (v2m.count && id >= v2m.base && id - v2m.base < v2m.count)
+    return false; // an MSI line
+  const unsigned n = __atomic_load_n(&wired_used, __ATOMIC_ACQUIRE);
+  for (unsigned i = 0; i < n && i < max_wired; ++i)
+    if (__atomic_load_n(&wired[i].id, __ATOMIC_ACQUIRE) == id)
+      return false;
+  const unsigned slot = __atomic_fetch_add(&wired_used, 1, __ATOMIC_ACQ_REL);
+  if (slot >= max_wired) {
+    __atomic_store_n(&wired_used, max_wired, __ATOMIC_RELEASE);
+    return false;
+  }
+  const core_block& b = *this_core_block();
+  wired[slot].core = b.index;
+  wired[slot].line = line;
+  wired[slot].level = !edge;
+  __atomic_store_n(&wired[slot].id, id, __ATOMIC_RELEASE);
+  gicp->disable(id);
+  gicp->set_edge(id, edge);
+  if (b.gic_mask)
+    gicp->route(id, b.gic_mask);
+  gicp->enable(id);
+  return true;
+}
+
+void rearm_spi(unsigned line) noexcept {
+  using namespace detail;
+  if (!gicp)
+    return;
+  const auto& b = *this_core_block();
+  const unsigned n = __atomic_load_n(&wired_used, __ATOMIC_ACQUIRE);
+  for (unsigned i = 0; i < n && i < max_wired; ++i) {
+    const std::uint32_t id = __atomic_load_n(&wired[i].id, __ATOMIC_ACQUIRE);
+    if (id && wired[i].core == b.index && wired[i].line == line && wired[i].level)
+      gicp->enable(id);
+  }
 }
 interrupt_counts interrupts_taken() noexcept { return detail::this_core_block()->counts; }
 void timer_interrupt() noexcept {
@@ -363,6 +477,11 @@ void device_interrupt(unsigned line) noexcept {
   ++b->counts.device;
   if (b->pending_word)
     __atomic_fetch_or(b->pending_word, std::uint64_t{1} << line, __ATOMIC_RELEASE);
+}
+void doorbell_interrupt() noexcept {
+  auto* b = detail::this_core_block();
+  ++b->counts.device;
+  detail::take_doorbell(*b);
 }
 void foreign_interrupt() noexcept { ++detail::this_core_block()->counts.foreign; }
 void spurious_interrupt() noexcept { ++detail::this_core_block()->counts.spurious; }

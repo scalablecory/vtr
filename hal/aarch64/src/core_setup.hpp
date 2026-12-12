@@ -4,8 +4,8 @@
 
 #include <cstdint>
 #include <vtr/aarch64/aarch64.hpp>
-#include <vtr/aarch64/gicv2.hpp>
 #include <vtr/aarch64/page_tables.hpp>
+#include <vtr/arm/gicv2.hpp>
 #include <vtr/regs/regs.hpp>
 
 extern "C" char vtr_a64_vectors[];
@@ -29,6 +29,10 @@ struct core_block {
   // frame, forever (M3 review M3A-8); the handler's frames below are abandoned, since
   // fatal() never returns. Read by the vectors (vectors.cpp) at a fixed offset.
   std::uint64_t fatal_top = 0;
+  // Lines interrupt_core raised here and the doorbell interrupt has not yet moved to the
+  // sink (any core sets bits, atomically; this one takes them).
+  std::uint64_t doorbell = 0;
+  std::uint8_t gic_mask = 0; // this core's CPU interface bit (GICD_ITARGETSR), 0 without a GIC
 };
 inline constexpr std::size_t core_block_fatal_top = 80; // vectors.cpp asserts it
 inline core_block* this_core_block() noexcept {
@@ -50,5 +54,16 @@ core_block& boot_core() noexcept;
 // Set once a second core runs; from then on unmapping (which may split a live block
 // without break-before-make) asserts it is clear.
 extern bool other_cores_started;
+// Every running core's block by index (the boot core's at 0), and how many run: a
+// started core's block is stored before `running` counts it (release), so a core that
+// reads `running` (acquire) finds the block.
+extern core_block* core_blocks[1 + max_started_cores];
+extern unsigned running_cores; // atomic accesses only
+// The doorbell's interrupt was taken on this core: moves its doorbell bits to its sink
+// (they stay in the doorbell while it has none).
+void take_doorbell(core_block& b) noexcept;
+// A taken SPI or SGI other than the timer and the v2m lines: the doorbell SGI, or a wired
+// SPI bound on this core. False if nothing here claims it.
+bool claim_interrupt(core_block& b, std::uint32_t id) noexcept;
 
 } // namespace vtr::aarch64::detail

@@ -1,0 +1,171 @@
+// A PL011 register model written from DDI 0183 (the PrimeCell UART TRM), for the driver's
+// host tests and its fuzz target: both FIFOs (32 entries, as r1p5), the receive FIFO's
+// per-character flags (FE, PE, BE, OE in DR bits 11:8), FR, the raw and masked interrupt
+// status with the FIFO level triggers of IFLS, ICR, the BREAK of LCR_H, loopback.
+//
+// The line: what the transmitter sends goes to the peer model's receive FIFO (or this
+// model's own, in loopback), one character per step(), and only while that FIFO has room,
+// as with hardware flow control (RTS/CTS): the model loses nothing unless a test injects
+// an overrun. A BREAK set with LCR_H.BRK is sent once the transmit FIFO is empty (the
+// UART finishes the characters before it) and arrives as a received character with BE
+// set and data 0. Each FR read also steps the line, so a driver polling FR for the
+// transmitter to drain sees it drain. Driver mistakes are counted as `misuse`: a write
+// to DR with the transmit FIFO full, a read of DR with the receive FIFO empty, a change
+// of LCR_H, IBRD or FBRD while the UART is enabled.
+#pragma once
+
+#include <cstdint>
+#include <deque>
+#include <vtr/arm/pl011.hpp>
+#include <vtr/regs/sim.hpp>
+
+namespace vtr::arm::testing {
+
+class pl011_model {
+public:
+  using space = regs::sim_space<24>;
+  static constexpr unsigned depth = 32;
+
+  pl011_model() {
+    namespace p = pl011;
+    s.add<p::dr>(0, &read_dr, &write_dr, this);
+    s.add(0x004, 4, regs::access::rw, 0); // RSR/ECR
+    s.add<p::fr>(0x90, &read_fr, nullptr, this);
+    s.add<p::ibrd>(0, nullptr, &write_divisor, this);
+    s.add<p::fbrd>(0, nullptr, &write_divisor, this);
+    s.add<p::lcr_h>(0, nullptr, &write_lcr, this);
+    s.add<p::cr>(0x300);
+    s.add<p::ifls>(0x12);
+    s.add<p::imsc>(0);
+    s.add<p::ris>(0, &read_ris, nullptr, this);
+    s.add<p::mis>(0, &read_mis, nullptr, this);
+    s.add<p::icr>(0, nullptr, &write_icr, this);
+  }
+  pl011_model(const pl011_model&) = delete;
+
+  space s;
+  pl011_model* peer = nullptr; // where the transmitter's line goes (null: nowhere, dropped)
+  std::deque<std::uint16_t> rx;
+  std::deque<std::uint8_t> tx;
+  std::deque<std::uint8_t> wire; // what left the transmitter with no peer
+  unsigned misuse = 0, breaks_sent = 0;
+  bool break_pending = false;
+  bool step_on_fr = true;    // false: the line moves only on step() (a test counting FIFO entries)
+  std::uint32_t latched = 0; // OE and the error bits, until ICR clears them
+
+  space::bus_type bus() noexcept { return s.bus(); }
+  [[nodiscard]] std::uint32_t reg(std::uint32_t off) const noexcept {
+    return static_cast<std::uint32_t>(s.peek(off));
+  }
+  [[nodiscard]] bool enabled() const noexcept { return reg(0x030) & 1u; }
+  [[nodiscard]] bool loopback() const noexcept { return reg(0x030) & (1u << 7); }
+  [[nodiscard]] pl011_model* target() noexcept { return loopback() ? this : peer; }
+
+  // One character time on the line.
+  void step() noexcept {
+    pl011_model* to = target();
+    if (!tx.empty()) {
+      if (!to) {
+        wire.push_back(tx.front());
+        tx.pop_front();
+      } else if (to->rx.size() < depth) {
+        to->receive(tx.front());
+        tx.pop_front();
+      }
+      return;
+    }
+    if (break_pending && (!to || to->rx.size() < depth)) {
+      if (to)
+        to->receive(pl011::dr_be);
+      break_pending = false;
+      ++breaks_sent;
+    }
+  }
+  // A character arrives from the line (data with its flag bits); a full FIFO overruns.
+  void receive(std::uint16_t v) noexcept {
+    if (rx.size() >= depth) {
+      latched |= pl011::int_oe;
+      return;
+    }
+    if (v & pl011::dr_be)
+      latched |= pl011::int_be;
+    rx.push_back(v);
+  }
+
+  [[nodiscard]] std::uint32_t raw_status() const noexcept {
+    // IFLS: 0 to 4 are an eighth, a quarter, a half, three quarters, seven eighths full.
+    static constexpr unsigned levels[8] = {4, 8, 16, 24, 28, 28, 28, 28};
+    const std::uint32_t ifls = reg(0x034);
+    const unsigned rx_level = levels[(ifls >> 3) & 7], tx_level = levels[ifls & 7];
+    std::uint32_t r = latched;
+    if (rx.size() >= rx_level)
+      r |= pl011::int_rx;
+    if (!rx.empty())
+      r |= pl011::int_rt; // the receive timeout, as if the line had gone quiet
+    if (tx.size() <= tx_level)
+      r |= pl011::int_tx;
+    return r;
+  }
+
+private:
+  static pl011_model& self(void* c) noexcept { return *static_cast<pl011_model*>(c); }
+  static std::uint64_t read_dr(void* c, space::slot&) noexcept {
+    auto& m = self(c);
+    if (m.rx.empty()) {
+      ++m.misuse;
+      return 0;
+    }
+    const std::uint16_t v = m.rx.front();
+    m.rx.pop_front();
+    return v;
+  }
+  static void write_dr(void* c, space::slot&, std::uint64_t v) noexcept {
+    auto& m = self(c);
+    if (m.tx.size() >= depth || !m.enabled()) {
+      ++m.misuse;
+      return;
+    }
+    m.tx.push_back(static_cast<std::uint8_t>(v));
+  }
+  static std::uint64_t read_fr(void* c, space::slot&) noexcept {
+    auto& m = self(c);
+    if (m.step_on_fr)
+      m.step();
+    std::uint32_t v = 0;
+    if (!m.tx.empty())
+      v |= 1u << 3; // BUSY
+    if (m.rx.empty())
+      v |= 1u << 4;
+    if (m.tx.size() >= depth)
+      v |= 1u << 5;
+    if (m.rx.size() >= depth)
+      v |= 1u << 6;
+    if (m.tx.empty())
+      v |= 1u << 7;
+    return v;
+  }
+  static void write_divisor(void* c, space::slot&, std::uint64_t) noexcept {
+    if (self(c).enabled())
+      ++self(c).misuse;
+  }
+  static void write_lcr(void* c, space::slot& sl, std::uint64_t v) noexcept {
+    auto& m = self(c);
+    // Only BRK may change while the UART runs (DDI 0183 3.3.8).
+    if (m.enabled() && ((v ^ m.last_lcr_) & ~std::uint64_t{1}))
+      ++m.misuse;
+    if ((v & 1) && !(m.last_lcr_ & 1))
+      m.break_pending = true;
+    m.last_lcr_ = v;
+    sl.value = v;
+  }
+  static std::uint64_t read_ris(void* c, space::slot&) noexcept { return self(c).raw_status(); }
+  static std::uint64_t read_mis(void* c, space::slot&) noexcept {
+    return self(c).raw_status() & self(c).reg(0x038);
+  }
+  static void write_icr(void* c, space::slot&, std::uint64_t v) noexcept {
+    self(c).latched &= ~static_cast<std::uint32_t>(v);
+  }
+  std::uint64_t last_lcr_ = 0;
+};
+
+} // namespace vtr::arm::testing

@@ -1,0 +1,14 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-arm VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
+
+# Arm IP blocks shared by Arm boards (decisions 0025, 0036): the GICv2 (GIC-400) and its
+# v2m MSI frame, and the PL011 UART with its interrupt-driven port and byte stream.
+# Portable register logic over regs buses; the machine code that runs them is
+# hal/aarch64's, the boards' platforms/aarch64-*.
+vtr_library(NAME arm KIND driver HEADER_ONLY DEPS regs async-io time buffer)
+vtr_test(NAME arm_test SOURCES tests/arm_test.cpp DEPS arm regs pools coro)
+vtr_fuzz(NAME arm_pl011_fuzz SOURCES fuzz/pl011_fuzz.cpp DEPS arm regs pools coro
+  CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/corpus)
+vtr_benchmark(NAME arm_bench SOURCES benchmarks/arm_bench.cpp DEPS arm)
+vtr_example(NAME arm_example SOURCES examples/arm_example.cpp DEPS arm regs RUN FOOTPRINT arm)
