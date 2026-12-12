@@ -104,6 +104,25 @@ are `*_tls_test`), and the key must match the leaf (M4R-7, -8). With P10T-1's fi
 24 clients that request KeyUpdates and never read give their HTTPS slots back at the idle
 deadline (`m1_sim_https_keyupdate`, M4R-9).
 
+The M4 re-review (`plan/reviews/2026-12-12-m4-rereview.md`) found item 2 still unmet on
+the native compositions: peers that keep a small window open and read the server's
+flight slowly after it closes them never time out, so decision 0064 did not reclaim them
+and 48 of them held the table (M4RR-1). Fixed 2026-12-12 (decision 0065: the
+application's drain limit, 2 s in the web app; its ABORT, carried out only on a full
+table): `m1_sim_https_slow_readers` (48 such TLS peers, a connection each every 10 s:
+under attack plain ok 1,461 failed 0 with the table at 48 of 48; afterwards plain ok
+1,511 failed 0 and HTTPS ok 59 failed 0; 481 orphans reset; killed with the limit
+removed) and the re-review's netstack repro. Also fixed: with SYN cookies a SYN on a full
+table gets its cookie and resets nothing (M4RR-2); a zero-window closed connection whose
+peer answers the probes is not reset by the stack (MUST-37, M4RR-3); item 3: configuring
+the shipped TLS image without credentials fails unless throwaway ones are asked for by
+name (`VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS`, set by the image presets; the image says so
+at boot; M4RR-4); the Linux TLS builds refuse a wrong or malformed key, a bad chain and
+bad port options at startup (`m1_tls_startup_refused`, M4RR-5); the frame pools have no
+fallback with all 24 TLS connections past their handshakes (`m1_sim_https_keyupdate`:
+16 KiB class high water 25 of 40, M4RR-6). Not repeated after these fixes: the QEMU
+runs (`m1_uefi_https`, `m1_uefi_https_shipped`) and `tools/ci.sh all`.
+
 ## M3 definition
 
 Portable and constrained ([phase 8](done/phase-08-second-arch-m3.md)). M3 is reached

@@ -267,6 +267,53 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         once; no fallback in any TLS twin test); `abort()` in the `mps2-an505` and
         `riscv32-virt` runtimes (`aarch64-kernel` shares uefi-common's). untested: no TLS
         build on those platforms yet.
+      Fixes for the M4 re-review (`plan/reviews/2026-12-12-m4-rereview.md`, 2026-12-12;
+      placed and decided by Claude under the delegation, no RFC deviations):
+  - [x] M4RR-1 (blocker): closed connections a slow reader drains (a small window,
+        prompt ACKs: never timed out) held the native table and refused new clients on
+        both ports. Done 2026-12-12 (decision 0065, proposed): the application's drain
+        limit, `stack_config::tcp_orphan_drain_limit` (its ABORT, RFC 9293 3.10.5,
+        carried out only when a full table needs the slot); the native web app sets 2 s
+        (`native_orphan_drain_limit`). Tests: `netstack_ipv4_test` "closed connections
+        that slow readers drain are reset past the application's drain limit ..." (the
+        re-review's repro, with and without cookies, opened 15 s before the close; and
+        without a limit the client is still refused), `m1_sim_https_slow_readers` (48
+        TLS peers with 32-byte receive buffers, a connection each every 10 s, reading
+        the flight once a second: under attack plain ok 1,461 failed 0 with the table at
+        48 of 48; afterwards plain ok 1,511 failed 0, HTTPS ok 59 failed 0; 481 orphans
+        reset). Mutations killed: the limit ignored, counted from the open (netstack),
+        the app's limit removed (the twin).
+  - [x] M4RR-2: with SYN cookies on, a SYN on a full table reset a closed connection
+        instead of getting a cookie. Done 2026-12-12: the cookie comes first; the
+        cookie's ACK may reset. Test: `netstack_ipv4_test` "with SYN cookies, a SYN on a
+        full table gets a cookie and resets no closed connection that timed out (M4RR-2)"
+        (the repro); the old order is killed.
+  - [x] M4RR-3: a zero-window closed connection whose peer answers the probes was reset
+        under table pressure (MUST-37). Done 2026-12-12: only an unanswered probe (or a
+        timeout, or the application's drain limit) makes it reclaimable; decision 0064
+        amended ("Decision (as amended)"), still proposed; `rfc9293.md` row 29 states it.
+        Test: `netstack_ipv4_test` "a closed connection held by a zero window whose peer
+        answers the probes is not reset on a full table (RFC 9293 MUST-37, M4RR-3)";
+        mutations killed: an answered zero window counted, unanswered probes not counted.
+  - [x] M4RR-4: the shipped TLS image built silently with throwaway credentials. Done
+        2026-12-12: configuring without `VTR_WEB_APP_TLS_CREDENTIALS` fails unless
+        `VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS=ON` asks for them by name (the
+        `kvm-x86_64` and `qemu-aarch64` presets do; the image says so at boot); a
+        throwaway header in a build that did not ask does not compile. Tests:
+        `m1_tls_credentials_required`, `m1_tls_credentials_throwaway_asked`,
+        `m1_tls_credentials_refused_2/3`; mutations killed.
+  - [x] M4RR-5: Linux TLS startup checks untested; `--https-port` unchecked. Done
+        2026-12-12: port options take decimal 1 to 65535 only (`parse_port`); the
+        credentials load before anything opens. Test: `m1_tls_startup_refused` (a wrong
+        key, PEM, `0x` and short keys, a missing key, a PEM chain, bad ports, a control;
+        both Linux TLS builds, 26 cases); mutations killed: atoi back, the key/leaf check
+        skipped, a malformed key accepted.
+  - [x] M4RR-6: frame pools unmeasured with 24 TLS connections past their handshakes.
+        Done 2026-12-12: `m1_sim_https_keyupdate` reports the classes' high water and
+        checks no fallback with all 24 in their HTTP phase.
+  - [x] M4RR-7: `tools/mutate.py` took a test's own "timed out after" (curl's) for a
+        hang. Done 2026-12-12: only check.py's timeout line and ctest's `***Timeout`;
+        `mutate.py --self-test` (ci.sh deps) fails on the old marker.
 - [ ] From the gap review (`plan/reviews/2026-12-11-gaps/`; placed by Claude under the
       delegation, 2026-12-11):
   - [ ] TLS exporters (RFC 8446 7.5, the RFC 5705 interface) in `tls`, and
