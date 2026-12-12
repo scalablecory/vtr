@@ -11,7 +11,7 @@ each block.
 |---|---|---|
 | GND | everywhere | everywhere |
 | +5V_PI | `pi` (header pins 2, 4) | `power` (mux input 1) |
-| +3V3_PI | `pi` (header pins 1, 17) | `pi` (translators' Pi side, ID EEPROM), `mcu` (sense divider) |
+| +3V3_PI | `pi` (header pins 1, 17) | `pi` (translators' Pi side, ID EEPROM, PI3V3_ADC divider) |
 | VBUS | `power` (USB-C) | `power` (mux input 2) |
 | +5V_SYS | `power` (TPS2121 output) | `power` regulators, `synth` (PPS drivers at 5 V) |
 | +3V3 | `power` TLV75733P, always on | `mcu`, `pi` (HAT side), logic everywhere, TMP117s, `gnss` (V_BCKP via diode) |
@@ -23,6 +23,10 @@ each block.
 | +5V_REF | `power` TPS7A2050 from +6V_BOOST | `ocxo` (REF7040, DACs, op-amps) |
 
 ## Control and status (MCU GPIOs; `mcu` assigns the pins)
+Every RP2350 GPIO comes out of reset with its internal pull-down on (36 to 113 kohm), so
+a pull-up on an MCU-driven net is 10 kohm or less. All 48 GPIOs are used (the pin map is
+in `notes_mcu.md`): a new MCU signal takes a pin from an existing one.
+
 | Net | Direction | Other end |
 |---|---|---|
 | OCXO_PWR_EN | MCU out | `power`: boost and both LDO enables (pull-down: off at reset) |
@@ -31,7 +35,7 @@ each block.
 | USB_CC1_ADC, USB_CC2_ADC | MCU ADC | `power`: CC lines through 10 kohm |
 | V5_SYS_ADC | MCU ADC | `power`: +5V_SYS through a 2:1 divider |
 | PI3V3_ADC | MCU ADC | `pi`: +3V3_PI through a 2:1 divider |
-| ANT_ISENSE_HI, ANT_ISENSE_LO | MCU ADC | `gnss`: both ends of the antenna shunt |
+| ANT_ISENSE_HI, ANT_ISENSE_LO | MCU ADC | `gnss`: the antenna current and supply, scaled into 0 to 3.2 V (the ADC reads to ADC_AVDD and is not 5 V tolerant) |
 | ANT_EN | MCU out | `gnss`: TPS2553 EN |
 | ANT_FAULT_N | MCU in | `gnss`: TPS2553 FAULT (open drain, pulled up to +3V3) |
 | GNSS_RESET | MCU out | `gnss`: gate of the RESET_N open-drain NMOS (high resets) |
