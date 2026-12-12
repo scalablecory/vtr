@@ -2,9 +2,16 @@
 // native TCP/IP stack on two simulated hosts, with fixed seeds, loss, duplication and
 // reordering. The TLS records cross a lossy link inside TCP; the handshake, both requests
 // and close_notify must arrive whole.
+//
+// Built twice: https_sim (HTTP/1.1) and, with HTTPS_H2, https_h2_sim, where the server
+// offers "h2" and "http/1.1" by ALPN and the client asks for "h2": both requests travel as
+// HTTP/2 streams inside the TLS records (RFC 9113 3.2).
 #include "credentials.hpp"
 #include "https_app.hpp"
 #include "sim_network.hpp"
+#ifdef HTTPS_H2
+#include "https_h2.hpp"
+#endif
 
 #include <cstdio>
 #include <string>
@@ -40,26 +47,38 @@ struct keys {
 
 task<void> client(net::stack& st, network& n, https_app::slot& sl, buffer_pool& pool,
                   const tls::client_config<https_app::provider, https_app::auth_t>& cfg,
-                  std::string_view body, https_app::exchange_result* out, bool* connected) {
+                  std::string_view body, https_app::exchange_result* out, bool* connected,
+                  [[maybe_unused]] std::string* alpn) {
   auto s = co_await st.tcp_connect({net::testing::addr(1), https_port});
   if (!s)
     co_return;
   *connected = true;
+#ifdef HTTPS_H2
+  co_await https_app::exchange_h2(std::move(*s), sl, n.ex, pool, cfg, "server.test", body, out,
+                                  alpn);
+#else
   co_await https_app::exchange(std::move(*s), sl, n.ex, pool, cfg, "server.test", body, out);
+#endif
 }
 
 struct outcome {
   bool finished = false, connected = false;
   https_app::exchange_result r;
-  std::uint64_t handshakes = 0, connections = 0;
+  std::uint64_t handshakes = 0, connections = 0, h2_connections = 0;
   std::uint64_t retransmissions = 0, out_of_order = 0;
   bool slots_free = false;
+  std::string alpn; // what the client's handshake selected (HTTPS_H2)
 };
 
 outcome run(std::uint64_t seed, sim::link_config link, std::size_t body_size) {
   // The pools, slots and contexts outlive the network, whose stacks hold leases until
   // they go.
+#ifdef HTTPS_H2
+  // HTTP/2's buffers hold a frame of 16384 octets and its header.
+  fixed_buffer_pool<32768, 8> client_pool, conn_pool;
+#else
   fixed_buffer_pool<16384, 8> client_pool, conn_pool;
+#endif
   fixed_buffer_pool<4096, 8> resp_pool;
   static https_app::slots<2> server_slots;
   static https_app::slot client_slot;
@@ -72,11 +91,18 @@ outcome run(std::uint64_t seed, sim::link_config link, std::size_t body_size) {
                                 .stats = {},
                                 .conn_pool = &conn_pool,
                                 .resp_pool = &resp_pool};
-  const tls::client_config<https_app::provider, https_app::auth_t> ccfg{
-      .random = k.cd,
-      .clock = tls::clock_ref(k.clock),
-      .authenticator = k.auth,
-      .server_name = "server.test"};
+  tls::client_config<https_app::provider, https_app::auth_t> ccfg{.random = k.cd,
+                                                                  .clock = tls::clock_ref(k.clock),
+                                                                  .authenticator = k.auth,
+                                                                  .server_name = "server.test"};
+#ifdef HTTPS_H2
+  https_app::h2_server h2{.conn_pool = &conn_pool, .resp_pool = &resp_pool};
+  https_app::h2_server* h2_ptr = &h2;
+  ctx.tls.alpn = https_app::server_alpn_h2;
+  ccfg.alpn = https_app::client_alpn_h2;
+#else
+  https_app::no_h2* h2_ptr = nullptr;
+#endif
   io::cancel_source stop;
   outcome out;
   {
@@ -85,13 +111,13 @@ outcome run(std::uint64_t seed, sim::link_config link, std::size_t body_size) {
     auto& client_host = n.add_host(2);
     auto l = server.net.tcp_listen(https_port);
     REQUIRE(l.has_value());
-    n.ex.spawn(https_app::serve(*l, n.ex, n.ex, server_slots, ctx, stop.token()));
+    n.ex.spawn(https_app::serve(*l, n.ex, n.ex, server_slots, ctx, stop.token(), h2_ptr));
     std::string body(body_size, '\0');
     for (std::size_t i = 0; i < body.size(); ++i)
       body[i] = static_cast<char>('a' + i % 26);
-    out.finished = n.run(
-        client(client_host.net, n, client_slot, client_pool, ccfg, body, &out.r, &out.connected),
-        time::seconds(600));
+    out.finished = n.run(client(client_host.net, n, client_slot, client_pool, ccfg, body, &out.r,
+                                &out.connected, &out.alpn),
+                         time::seconds(600));
     // The server sees the client's close_notify and FIN, ends its connection and frees
     // the slot.
     (void)n.run_until([&] { return server_slots.in_use() == 0; }, time::seconds(120));
@@ -104,7 +130,12 @@ outcome run(std::uint64_t seed, sim::link_config link, std::size_t body_size) {
     (void)n.run_until([&] { return n.ex.stats().live_tasks == 0; }, time::seconds(120));
   }
   out.handshakes = ctx.handshakes;
+  out.h2_connections = ctx.h2_connections;
+#ifdef HTTPS_H2
+  out.connections = h2.stats.connections;
+#else
   out.connections = ctx.stats.connections;
+#endif
   return out;
 }
 
@@ -121,6 +152,12 @@ void check(const outcome& o, std::size_t body_size) {
   CHECK_EQ(o.handshakes, 1u);
   CHECK_EQ(o.connections, 1u);
   CHECK(o.slots_free);
+#ifdef HTTPS_H2
+  CHECK(o.alpn == "h2"); // RFC 9113 3.2: HTTP/2 over TLS is chosen by ALPN
+  CHECK_EQ(o.h2_connections, 1u);
+#else
+  CHECK_EQ(o.h2_connections, 0u);
+#endif
 }
 
 } // namespace

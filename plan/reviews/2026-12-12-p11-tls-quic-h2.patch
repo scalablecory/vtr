@@ -1,0 +1,121 @@
+diff --git a/libraries/net/quic/tests/tls_test.cpp b/libraries/net/quic/tests/tls_test.cpp
+index 842cb131..606b4bb9 100644
+--- a/libraries/net/quic/tests/tls_test.cpp
++++ b/libraries/net/quic/tests/tls_test.cpp
+@@ -4,6 +4,7 @@
+ // certificate chain, transfers, the three suites, lossy links, Retry, resumption; and the
+ // failures: ALPN, an unknown CA, a wrong server name, a session that reports a protocol
+ // violation.
++#include <cstdio>
+ #include <memory>
+ #include <optional>
+ #include <vtr/quic/tls_adapter.hpp>
+@@ -199,6 +200,36 @@ TEST_CASE("quic tls: a ticket from one connection resumes the next") {
+   CHECK(exchange(h, 1'000, 1'000, time::seconds(30)));
+ }
+ 
++// Review P11T-2 (repro): tls_client_session keeps tickets of up to `Ticket` (1024) bytes,
++// but writes its ClientHello into a fixed 1024-byte scratch: a kept ticket of a few
++// hundred bytes more than vtr's own makes the next connection fail at start, instead of
++// resuming or falling back to a full handshake.
++TEST_CASE("review P11T-2: a kept 1000-byte ticket makes the next ClientHello fail to start") {
++  tls_pair<> t;
++  tls::session sess;
++  {
++    harness h;
++    t.attach(h);
++    REQUIRE(h.handshake());
++    REQUIRE(h.run_until([&] { return t.c->ticket() != nullptr; }, time::seconds(5)));
++    sess = t.c->ticket()->clone();
++  }
++  for (const std::size_t n : {400u, 600u, 800u, 1000u}) {
++    std::vector<std::byte> big(n, std::byte{0x42}); // a ticket another server might issue
++    sess.ticket = big;
++    harness h;
++    t.ccfg.resume = &sess;
++    t.attach(h);
++    std::printf("ticket %zu bytes: start %d\n", n, h.start() ? 1 : 0);
++  }
++  std::vector<std::byte> big(1000, std::byte{0x42});
++  sess.ticket = big;
++  harness h;
++  t.ccfg.resume = &sess;
++  t.attach(h);
++  CHECK(h.handshake()); // a server that does not know the ticket: a full handshake
++}
++
+ TEST_CASE("quic tls: no protocol in common closes with CRYPTO_ERROR 0x178 (RFC 9001 8.1)") {
+   harness h;
+   tls_pair<> t;
+diff --git a/libraries/security/tls/tests/quic_test.cpp b/libraries/security/tls/tests/quic_test.cpp
+index ad04fb5c..18590923 100644
+--- a/libraries/security/tls/tests/quic_test.cpp
++++ b/libraries/security/tls/tests/quic_test.cpp
+@@ -470,6 +470,67 @@ TEST_CASE("quic: a ticket from a QUIC handshake resumes the next one") {
+   CHECK(d.s->resumed());
+ }
+ 
++// Review P11T-1 (repro): RFC 9001 4.6.1: a client MUST treat a NewSessionTicket whose
++// early_data extension holds anything but 0xffffffff as PROTOCOL_VIOLATION.
++TEST_CASE("review P11T-1: a NewSessionTicket with max_early_data_size 5 is PROTOCOL_VIOLATION") {
++  quic_duo<> d;
++  d.tamper = [](bool to_client, message& m) {
++    if (!to_client || m.data[0] != std::byte{4})
++      return;
++    // Replace the empty extensions block (00 00) with early_data(42) = 5.
++    m.data.resize(m.data.size() - 2);
++    const bytes ext{std::byte{0},    std::byte{8}, std::byte{0}, std::byte{42}, std::byte{0},
++                    std::byte{4},    std::byte{0}, std::byte{0}, std::byte{0},  std::byte{5}};
++    m.data.insert(m.data.end(), ext.begin(), ext.end());
++    const std::size_t n = m.data.size() - 4;
++    m.data[1] = static_cast<std::byte>(n >> 16);
++    m.data[2] = static_cast<std::byte>(n >> 8);
++    m.data[3] = static_cast<std::byte>(n);
++  };
++  d.make();
++  REQUIRE(d.c->start(d.scratch));
++  d.pump();
++  CHECK(d.cf.failed);
++  CHECK(d.cf.violation);
++  CHECK_EQ(d.cr.tickets.size(), 0u);
++}
++
++// Review P11T-3 (repro): RFC 9001 4.4: clients MUST treat a post-handshake
++// CertificateRequest as PROTOCOL_VIOLATION (not CRYPTO_ERROR unexpected_message).
++TEST_CASE("review P11T-3: a post-handshake CertificateRequest is PROTOCOL_VIOLATION") {
++  quic_duo<> d;
++  REQUIRE(d.run());
++  const message cr{quic_level::application,
++                   {std::byte{13}, std::byte{0}, std::byte{0}, std::byte{11}, std::byte{0},
++                    std::byte{0}, std::byte{8}, std::byte{0}, std::byte{13}, std::byte{0},
++                    std::byte{4}, std::byte{0}, std::byte{2}, std::byte{4}, std::byte{3}}};
++  d.give(*d.c, d.cr, d.cf, cr);
++  CHECK(d.cf.failed);
++  CHECK(d.cf.violation);
++}
++
++// Review P11T-4 (repro): with_quic refuses with_record_size_limit underneath it, but not on
++// top of it; the combination compiles and a QUIC-mode client then sends record_size_limit.
++TEST_CASE("review P11T-4: with_record_size_limit over with_quic compiles and sends RFC 8449's "
++          "extension in QUIC mode") {
++  using CP = with_record_size_limit<with_quic<default_provider>, 1024>;
++  static_assert(is_quic<CP> && record_size_limit_of<CP> == 1024);
++  quic_duo<> d;
++  d.make();
++  using auth_t = x509_authenticator<CP::schemes>;
++  client_config<CP, auth_t> cfg{.random = d.crng.drbg,
++                                .clock = clock_ref(d.clock),
++                                .authenticator = d.auth,
++                                .server_name = "server.test"};
++  cfg.alpn = d.client_alpn;
++  client<CP, auth_t> c(cfg, d.cstore);
++  recorder r;
++  c.set_quic(r, d.ctp);
++  REQUIRE(c.start(d.scratch));
++  REQUIRE(r.out.size() == 1);
++  CHECK(!has_extension(r.out[0].data, ext::record_size_limit)); // "the two do not combine"
++}
++
+ TEST_CASE("quic: over TCP, a ClientHello with quic_transport_parameters is unsupported_extension") {
+   // The QUIC client's hello, framed as a record, to a TLS server (RFC 9001 8.2).
+   quic_duo<> q;

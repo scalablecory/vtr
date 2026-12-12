@@ -17,7 +17,15 @@
         (`http2_adapter_test`); `http2_hello` on io_uring passes h2spec 2.6.0 (146/146)
         and curl `--http2-prior-knowledge` (`http2_interop`); fuzz targets
         `http2_connection_fuzz`, `http2_hpack_fuzz`; benchmark (not yet measured).
-  - [ ] HTTP/2 over TLS: ALPN "h2" from the TLS library, then h2spec over TLS.
+  - [x] HTTP/2 over TLS: ALPN "h2" from the TLS library, then h2spec over TLS.
+        (2026-12-12) `examples/https` builds `https_h2`: the server offers "h2" and
+        "http/1.1" and serves an "h2" connection with `http2::serve_connection`
+        (`https_app::serve`'s H2 parameter; the HTTP/1.1 build links no http2,
+        `https_footprint_no_h2`); simulated twin `https_h2_sim` (clean and four lossy
+        seeds); `https_h2_interop`: curl `--http2` (ALPN h2, three requests on one
+        connection, a POST) and `--http1.1` against the same server, and h2spec 2.6.0
+        `-t` 146/146 through a TLS 1.2-to-1.3 relay (h2spec's Go TLS stops at 1.2; the
+        server is TLS 1.3 only). ALPN's matrix `rfc7301.md`.
   - [ ] Streaming handlers on HTTP/2 (request bodies as they arrive, responses in pieces)
         and a whole-request deadline (README "Known hazards").
   - [ ] The client on the HTTP/1.1 client's request API and send path, once the
@@ -42,7 +50,7 @@
       a sans-I/O `quic` library over caller storage; TLS behind a narrow interface.
   - [x] Packet protection (RFC 9001): RFC 9001 Appendix A byte for byte (A.1 to A.5),
         three suites, header protection, Retry integrity, key update, AEAD limits; matrix
-        `rfc9001.md` (its TLS rows wait for the TLS adapter, below).
+        `rfc9001.md` (its TLS rows are met with the TLS adapter, below).
   - [ ] Transport (RFC 9000, 8999): codecs, connection IDs, streams and flow control,
         the state machines, idle timeout, closing and draining, stateless reset, Version
         Negotiation, Retry, path validation and migration, anti-amplification; every
@@ -63,7 +71,15 @@
         `quic::tls_session` (CRYPTO per level, secrets per level, the
         quic_transport_parameters extension 0x39, ALPN), once the TLS state machines land;
         until then the transport is tested against a test double and RFC 9001's vectors.
-        Then interop against another QUIC implementation.
+        Then interop against another QUIC implementation. (2026-12-12) Landed: the TLS
+        library's QUIC mode (`tls::with_quic`, decision 0075; `tls_quic_test`, 13 cases)
+        and `vtr/quic/tls_adapter.hpp` (`quic_tls_test`, 10 cases; `quic_adapter_test`'s
+        simulator case, clean and lossy); `quic_hq` (HTTP/0.9 on io_uring) interoperates
+        with aioquic 1.9.3 both ways (`quic_interop`, including no_application_protocol
+        0x178 for an h3-only client); `rfc9001.md` rows 7, 28 to 30, 33 to 37 met; 17
+        mutations killed (`libraries/security/tls/tests/quic_mutations.json`, two in
+        `libraries/net/quic/tests/mutations.json`). partial: adversarial review of the
+        QUIC mode and adapter not run; 0-RTT and client certificates not offered.
   - [x] Adversarial review (fresh session): `plan/reviews/2026-12-12-p11-quic.md`
         (2026-12-12): 3 confirmed bugs, 2 plausible, 5 hazards, 1 performance, 1 tooling;
         12 of 14 review mutations survived.

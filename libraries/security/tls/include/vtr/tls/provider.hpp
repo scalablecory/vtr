@@ -337,9 +337,14 @@ concept tls_provider = requires {
 //       keying material exporters (RFC 8446 7.5): export_keying_material()
 //   static constexpr std::uint16_t record_size_limit = N;   (64 <= N <= 2^14 + 1)
 //       RFC 8449: advertise N, and honour the limit the peer advertises
-// with_exporter<P> and with_record_size_limit<P, N> add them to a provider.
+//   static constexpr bool quic_transport = true;
+//       the handshake for QUIC (RFC 9001, quic.hpp): no records; handshake bytes and
+//       secrets per encryption level go to a quic_handler
+// with_exporter<P>, with_record_size_limit<P, N> and with_quic<P> add them to a provider.
 template <class P>
 inline constexpr bool has_exporter = requires { requires P::exporter; };
+template <class P>
+inline constexpr bool is_quic = requires { requires P::quic_transport; };
 template <class P>
 inline constexpr std::uint16_t record_size_limit_of = 0;
 template <class P>
@@ -356,6 +361,12 @@ template <class P, std::uint16_t N>
   requires(N >= 64 && N <= (1u << 14) + 1)
 struct with_record_size_limit : P {
   static constexpr std::uint16_t record_size_limit = N;
+};
+// RFC 8449's limit is about records, which QUIC does not have: the two do not combine.
+template <class P>
+  requires(record_size_limit_of<P> == 0)
+struct with_quic : P {
+  static constexpr bool quic_transport = true;
 };
 
 // Everything vtr implements, in its order of preference.

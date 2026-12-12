@@ -88,7 +88,9 @@ public:
     ep = std::make_unique<endpoint>(ec, std::span<connection* const>(slots));
   }
 
-  bool start() { return client.connect(*ccfg, ctls, server_addr, now); }
+  bool start() {
+    return client.connect(*ccfg, client_tls != nullptr ? *client_tls : ctls, server_addr, now);
+  }
 
   // Sends everything both sides have now.
   // 256 datagrams from one side at one instant is far past any congestion window: a
@@ -221,6 +223,10 @@ public:
   std::size_t client_datagrams = 0, server_datagrams = 0;
   std::size_t replies = 0;
   bool refuse_tls = false;
+  // Another TLS than the doubles: the client's session, and the server's for each new
+  // connection (the real TLS adapter's tests).
+  tls_session* client_tls = nullptr;
+  std::function<tls_session*()> server_tls;
   // Sees each datagram as it is sent; returning false drops it. `tap_local` is the
   // client's socket it leaves from or goes to, while the tap runs.
   std::function<bool(dir, std::vector<std::byte>&)> tap;
@@ -234,6 +240,8 @@ private:
     auto* h = static_cast<harness*>(ctx);
     if (h->refuse_tls)
       return nullptr;
+    if (h->server_tls)
+      return h->server_tls();
     // A slot reused (an evicted handshake) needs a fresh session; the first one is the
     // test's, as it set it up.
     if (h->tls_made++ > 0)
