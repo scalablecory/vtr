@@ -223,23 +223,30 @@ The pins are in `gpsdo-hat-protocol.md`, "Header pins".
   means 3 A. ESD: TPD4E05U06 on D+/D-/CC, TPD1E10B06 on VBUS. The data pair goes to the
   RP2350's USB through 27 ohm series resistors.
 - **Power mux.** A TPS2121 selects the Pi's 5 V (priority) or VBUS. It blocks reverse
-  current both ways and carries the soft start and current limit (about 1.2 A). The HAT
-  never sources current into the Pi, so it is not a "Power HAT+".
+  current both ways. It switches over in 5 us (comparator mode), cuts off above 5.75 V
+  (protecting the 6 V LDO inputs), and carries the soft start and current limit (3.1 A
+  typical, 2.6 A minimum, above the 2.3 A sum of datasheet maxima). The HAT never sources
+  current into the Pi, so it is not a "Power HAT+". The schematic's budget is in
+  `hardware/gpsdo-hat/design/notes_power.md`.
 - **Rails.**
 
 | Rail | Regulator | Load | Worst case | Steady |
 |---|---|---|---|---|
-| 5V_OCXO | TPS61089 6 V, then TPS7A47 | OCXO | 600 mA at 5 V (about 0.79 A from 5 V in) | 250 mA |
-| 3V3 (always on) | TLV75733P | RP2350, flash, logic, translators (HAT side), TMP117 | 150 mA | 100 mA |
-| 3V3_GNSS | TLV75733P, enable | LC99T, antenna | 300 mA + 130 mA | 300 mA |
-| 3V3_CLK | TPS7A2033 | LMK1C1106/1102, TCXO, edge pickers, AS6500 x 2 | 120 mA | 100 mA |
-| 1V8_SYN | TPS7A2018 from 3V3_CLK | Si5340 core | 150 mA | 130 mA |
-| 5V_REF | TPS7A2050 from the 6 V boost | REF7040, DACs, op-amps | 15 mA | 10 mA |
+| 5V_OCXO | TPS61089 6 V, LC filter, then TPS7A4701 | OCXO | 600 mA at 5 V (about 0.79 A from 5 V in) | 250 mA |
+| 3V3 (always on) | TLV75733P (2 x 2 mm) | RP2350, flash, logic, translators (HAT side), TMP117 | 150 mA | 100 mA |
+| 3V3_GNSS | TLV75733P (2 x 2 mm), enable | LC99T, antenna | 300 mA + 130 mA | 300 mA |
+| 3V3_CLK | TPS7A9401 (1 A) | Si5340 VDDA/VDDO, LMK1C110x, TCXO, edge pickers, AS6500 x 2, 10 MHz drivers | 780 mA (datasheet maxima) | about 410 mA |
+| 1V8_SYN | TPS7A9401 from 3V3_CLK | Si5340 core | 230 mA | 115 mA |
+| 5V_REF | TPS7A4901 from the 6 V boost | REF7040, DACs, op-amps | 15 mA | 10 mA |
 
-From 5 V that is about 1.4 A at the OCXO's start and about 0.9 A steady **(bench)**.
-- **Pi supplies.** A Pi 4B (3 A supply) or a Pi 5 (5 A) carries this. A Pi 3B on a
-  2.5 A supply is marginal, so the firmware delays the OCXO's start until the Pi has
-  booted.
+From 5 V that is 2.3 A summing datasheet maxima, about 1.8 A estimated at the OCXO's
+start and about 1.3 A steady **(bench)**. The +3V3_GNSS regulator dissipates 0.6 to
+0.84 W and is the hottest part after the OCXO: it gets copper area **(bench)**.
+- **Pi supplies.** A Pi 5 on its 5 A supply carries this. A Pi 4B (3 A) and a Pi 3B
+  (2.5 A) are marginal with the revised budget, so the firmware starts the OCXO only
+  after the Pi has booted and its own load has settled. The USB-C port powers the HAT
+  alone; it is not a second supply for a Pi-mounted HAT (the mux takes the Pi's 5 V
+  first) **(bench: the Pi 4B under load with the OCXO starting)**.
 - **USB-C sources.** A port advertising 1.5 A or 3 A runs everything. Default USB
   current runs only the 3.3 V rails: flashing works, and the OCXO stays off.
 

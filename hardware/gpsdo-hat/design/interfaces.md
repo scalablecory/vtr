@@ -16,11 +16,11 @@ each block.
 | +5V_SYS | `power` (TPS2121 output) | `power` regulators, `synth` (PPS drivers at 5 V) |
 | +3V3 | `power` TLV75733P, always on | `mcu`, `pi` (HAT side), logic everywhere, TMP117s, `gnss` (V_BCKP via diode) |
 | +3V3_GNSS | `power` TLV75733P, enabled by GNSS_PWR_EN | `gnss` (LC99T VCC, antenna supply) |
-| +3V3_CLK | `power` TPS7A2033 | `ocxo` (buffer, fan-out), `measure` (TDCs, TCXO, edge pickers, XIN mux), `synth` (Si5340 VDDA and VDDO, gates, retime flip-flop, 10 MHz drivers) |
-| +1V8_SYN | `power` TPS7A2018 from +3V3_CLK | `synth` (Si5340 VDD) |
-| +6V_BOOST | `power` TPS61089, enabled by OCXO_PWR_EN | `power` (TPS7A47, TPS7A2050) |
+| +3V3_CLK | `power` TPS7A9401 (1 A; the loads sum to about 410 mA, 780 mA at datasheet maxima) | `ocxo` (buffer, fan-out), `measure` (TDCs, TCXO, edge pickers, XIN mux), `synth` (Si5340 VDDA and VDDO, gates, retime flip-flop, 10 MHz drivers) |
+| +1V8_SYN | `power` TPS7A9401 from +3V3_CLK | `synth` (Si5340 VDD) |
+| +6V_BOOST | `power` TPS61089, enabled by OCXO_PWR_EN; LC-filtered to the local `+6V_FILT` | `power` (TPS7A4701, TPS7A4901) |
 | +5V_OCXO | `power` TPS7A47 | `ocxo` (OCXO Vcc only) |
-| +5V_REF | `power` TPS7A2050 from +6V_BOOST | `ocxo` (REF7040, DACs, op-amps) |
+| +5V_REF | `power` TPS7A4901 from +6V_BOOST (the TPS7A2050's 6.0 V input limit is below the boost's 6.14 V maximum) | `ocxo` (REF7040, DACs, op-amps) |
 
 ## Control and status (MCU GPIOs; `mcu` assigns the pins)
 Every RP2350 GPIO comes out of reset with its internal pull-down on (36 to 113 kohm), so
