@@ -211,3 +211,9 @@ whether third-party co-processor firmware and test peers are acceptable for them
   is closed by copying the smaller side into the next buffer's headroom or the
   current one's tailroom. The stitch buffer stays as the fallback for atoms larger
   than the reserve and for leases without margins (parts of shared buffers).
+- 2026-12-11: the owner corrected the granularity: "an entire header line isn't what
+  i'd use. HTTP's requirement might be very small, like 4 bytes to parse `\r\n\r\n`.
+  it would return header key and value in chunks." Section K: the atom is the
+  grammar's lookahead (about 16 bytes of reserve covers HTTP/1.1, HTTP/2, QUIC and
+  TLS framing), tokens are delivered as chunks, the stitch buffer and its fallback
+  are gone, and assembling a straddled token is a consumer-side helper.
