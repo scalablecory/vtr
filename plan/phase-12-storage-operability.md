@@ -155,4 +155,58 @@ Storage is developed against QEMU's emulated devices.
       the 24-hour soak of the M1 composition deferred from M1b (owner, 2026-12-07);
       `tools/soak/summary.py` reads the result.
 
+## Navigability (review 2026-12-11)
+
+From `plan/reviews/2026-12-11-navigability.md` (ad-hoc branch `nav-review`, merged
+7b194d2b). These are the eight recommendations, in the review's order of value for effort.
+Placed by Claude under the delegation, 2026-12-11.
+
+- [ ] A `.ignore` that excludes `**/fuzz/*corpus*/` and `build/`, so that corpus entries
+      (9,590 of about 11,100 tracked files) leave searches and globs. Check that every
+      fuzz tool names its corpus path explicitly (finding 2).
+- [ ] `tools/check.py list` without a configure. Print components, headers and test
+      cases from the source tree at once, and take test names from the `CMakeLists.txt`
+      files or a cached list. Configure only to build or run. In a fresh worktree, `list
+      tcp` took 180.6 s, all of it configure (finding 3). Also measure `git cow add`'s two
+      minutes and shorten them if the cause is ours.
+- [ ] Split the outliers along the seams they already mark (finding 1):
+  - `tcp_test.cpp` (5,101 lines), `ipv6_test.cpp` (4,985) and `ipv4_test.cpp` (3,571),
+    by their section comments, as one target built from several sources (`tcp_test`
+    builds in six feature variants, which must not multiply);
+  - `tcp.cpp` into input and ACK processing, output, timers and recovery, with
+    `connection::next_output` (about 357 lines) and `process_ack` (about 217) cut into
+    named steps;
+  - `class stack` in `net/stack.hpp` (lines 650 to 1,520) into per-protocol parts, as its
+    `.cpp` files already are;
+  - `stack_ipv6.cpp` and `http2/src/connection.cpp`;
+  - `exfat.hpp` and `fat.hpp` into directory, allocation and file parts, beside
+    `check.hpp`, `format.hpp` and `name.hpp`. These wait until the storage review's fix
+    branches have merged, because they edit the same files;
+  - `mdns/responder.hpp`, `http/pipeline.hpp` and `virtio/net.hpp`, where a seam exists.
+
+  Each split is a pure move: no behaviour change, the same tests passing, in a commit of
+  its own.
+- [ ] A `## Files` section in the README template, one line per file saying what lives
+      there. It is required by the release check (`check_release.py`) for components with
+      more than three source files (about 30 today), and added to each of them (finding
+      4).
+- [ ] A size rule in `plan/rules.md`: lint warns on a source file over 1,000 lines, a test
+      file over 1,500, and a function over 150. Exceptions are recorded in a list, so the
+      outliers stop growing (finding 1).
+- [ ] Each component README opens with a short summary and a feature list instead of one
+      long sentence (`tcp/README.md`'s is about 130 words). Update the `new-library`
+      template to match (finding 5).
+- [ ] Shorter always-loaded documents (finding 7):
+  - move per-target toolchain detail (Cortex-M, RV32, the arm64 kernel boards, the
+    namespace lab) out of `CLAUDE.md` into a `toolchains` skill or
+    `design/toolchains.md`, leaving a pointer;
+  - cut `PLAN.md` status rows back to one short sentence, with the detail in
+    `plan/history.md`;
+  - add an index to `plan/reviews/` with each report's open-finding count.
+- [ ] The four directories whose include path differs (`async-io` to `vtr/io/`,
+      `executor` to `vtr/exec/`, `simulation` to `vtr/sim/`, `netstack` to `vtr/net/`),
+      and the namespaces that differ (finding 6). Write a decision record: rename, or keep
+      the names and list the mapping in `libraries/README.md`. Renaming touches published
+      target names and every include, so keeping them is the likely outcome.
+
 Decisions to close: storage model; deployment and operations.

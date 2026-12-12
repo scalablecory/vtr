@@ -1,6 +1,6 @@
 # nav-review: how navigable the code base is for an agent
 
-- Status: active
+- Status: merged (7b194d2b)
 - Started: 2026-12-11, from 07bc0438
 - Worktree: ~/.worktrees/vtr/nav-review
 
@@ -37,3 +37,4 @@ None. Recommendations 4, 5 and 7 would change the README template, `plan/rules.m
 - 2026-12-11: survey done. `git cow add` took over two minutes and the first
   `check.py list` 180.6 s (configure), both recorded as finding 3. check-deps: 67
   libraries, 0 errors.
+- 2026-12-11: merged as 7b194d2b (tools/adhoc.py close).
