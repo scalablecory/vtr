@@ -153,3 +153,9 @@ covers the extracted `signal-filter` primitive and the specific test-model
 reset/history-projection/cold-crossfade policies. This supplies transition
 evidence for those mechanisms; the full sample-indexed automation profile,
 default contour calibration and generic graph runner remain separate work.
+
+The [WAV composition](../research/projects/smartvektor/wav-example.md) now uses
+public caller-backed `audio-process`, `filter-design` and `smartvektor` components,
+with reusable `wav` and `audio-sample` boundaries. It exercises fixed controls and
+arbitrary extra bands in a bounded-memory file path. This does not discharge
+sample-indexed automation, general graph scheduling or original-ZO calibration.

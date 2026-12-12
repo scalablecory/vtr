@@ -24,7 +24,7 @@ noise injection, automatic normalization or floating-point mode changes.
 
 ## Ownership
 
-Synchronous, no retained input/output views beyond documented binding borrows.
+Synchronous; input/output views are not retained after a call.
 All library storage belongs to the caller. No heap allocation, exceptions,
 coroutines, OS API, global mutable state or background work. Cancellation is
 returning from the synchronous call; there is no in-flight operation to reclaim.
@@ -35,14 +35,14 @@ No internal allocation or coroutine frames. Limits and rejected domains are stat
 
 ## Known hazards
 
-Frozen numeric validity does not promise audible transparency or arbitrary-waveform headroom.
-Callers must preserve valid spans, exclusive writable storage and any immutable
-coefficient borrows; floating-point arithmetic assumes IEEE nearest rounding and
-gradual underflow.
+Integer quantization adds error without dither; hard clipping is deliberately
+nonlinear. Float32 conversion loses low bits from PCM32/float64 and can underflow
+tiny float64 samples. Callers must supply valid, disjoint spans and exclusive
+writable output. Arithmetic assumes IEEE nearest rounding and gradual underflow.
 
 ## Not supported
 
-Resampling, device/file I/O, automatic loudness, noise shaping and universal moving-control guarantees.
+Resampling, device/file I/O, automatic loudness, dither and noise shaping.
 
 ## Verification
 

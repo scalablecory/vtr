@@ -767,8 +767,10 @@ TEST_CASE("audio libraries: public prepare conversion and processing allocate no
   std::array<float, 128> input{}, output{};
   std::array<std::byte, 512> bytes{};
   std::array<std::byte, 80> header{};
-  for(std::size_t i=0;i<input.size();++i)input[i]=input_at(i)*.125f;
-  REQUIRE(vtr::audio_sample::encode(vtr::audio_sample::format::pcm_s16,input,std::span(bytes).first(256)));
+  for (std::size_t i = 0; i < input.size(); ++i)
+    input[i] = input_at(i) * .125f;
+  REQUIRE(vtr::audio_sample::encode(vtr::audio_sample::format::pcm_s16, input,
+                                    std::span(bytes).first(256)));
   bool ok = true;
   {
     allocation_watch::scope watch;

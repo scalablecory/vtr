@@ -27,6 +27,10 @@ software feasibility using the independently shipped `signal-filter` kernel;
 its frame/stream/crossfade adapters remain test-only. It does not implement the
 generic streaming framework or establish ZO fidelity.
 
+The same target additionally checks allocation-free composition of the public
+WAV/conversion/design/cascade components. The runnable file processor and its
+shared memory-I/O twin live in `examples/smartvektor-wav/`.
+
 ## Large test files
 
 The largest test files (`tcp_test`, `netstack_ipv4_test`, `http_test`, `mdns_test`,

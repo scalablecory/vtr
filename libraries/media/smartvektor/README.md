@@ -25,14 +25,15 @@ or hardware fidelity is asserted. Depends on audio-process and filter-design.
 
 ## Ownership
 
-Synchronous, no retained input/output views beyond documented binding borrows.
+Synchronous; coefficients are returned by value with no retained views.
 All library storage belongs to the caller. No heap allocation, exceptions,
 coroutines, OS API, global mutable state or background work. Cancellation is
 returning from the synchronous call; there is no in-flight operation to reclaim.
 
 ## Limits and frames
 
-No internal allocation or coroutine frames. Limits and rejected domains are stated above; sample blocks use caller spans.
+No internal allocation or coroutine frames. Preparation returns a fixed four-section
+array; sample processing/storage is supplied separately through audio-process.
 
 ## Known hazards
 

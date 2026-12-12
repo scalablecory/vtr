@@ -380,7 +380,7 @@ reference work, but must not freeze a generic shelf/bell as the recovered algori
 | F4: desired character | Matched-level comparisons isolating contour, phase, nonlinear/level/load contributions; owner-selected references and operating range | Owner's perceptual target recorded; causal mechanism and listening references not established |
 | F5: artifact control | Per-stage/configuration limits, residual/noise/alias/transient tests and proof cleanup preserves F4 | Private models test decay, low-level error, instability, limit cycles and overflow; perceptual limits/character preservation and deployed components remain open |
 | F6: streaming correctness | Partition/control equivalence, truthful window/storage queries, bounded scheduling and EOF/ownership tests | Native private model tests caller storage/backpressure/final/failure cases; full generic runner, control/rate adapters and deployed APIs untested |
-| F7: independent shipping | Per-component API/docs/examples/benchmarks/dependency/footprint/freestanding/sanitizer/review gates | Experimental `signal-filter` extracted; broader audio/streaming components remain future work; see code-refactor evidence |
+| F7: independent shipping | Per-component API/docs/examples/benchmarks/dependency/footprint/freestanding/sanitizer/review gates | Six experimental media components and the WAV composition exist; quiet performance baselines, calibrated profile and full graph runner remain open; see code-refactor and wav-example evidence |
 
 Calibration is configuration data, not a hidden constant: record input volts per
 digital peak unit, hardware gain/mode and load when claiming voltage-dependent
@@ -597,8 +597,10 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
 - [ ] If implementation is requested, write the necessary architecture decisions,
       then agree the library/API scope, examples and meaningful validation. Apply
       `plan/rules.md`, library gates and independent review before calling a
-      library implemented. Test-only audio models exist; no deployed audio library
-      or acoustic/owner-character validation is claimed.
+      library implemented. Six experimental media components now exist, together
+      with the WAV composition and separate test-only transition adapters.
+      Quiet performance baselines, full graph/profile acceptance and
+      acoustic/owner-character validation remain open.
 
 ## Decisions
 
@@ -862,3 +864,8 @@ current research/design scope; they are not claimed complete by documentation.
   R4/R5 regressions with exact multichannel/PCM payload checks, arbitrary
   17-stage/band tests, excited allocation monitoring and bounded retry failure
   checks. Retained 22 mutation specifications for the final serialized run.
+- 2026-12-11: Fresh read-only follow-up confirms R4/R5, named diagnostics,
+  output cleanup and strengthened excited/many-band tests; no further material
+  issues found. It also reads the complete opt-in check.py label change and
+  six driver regressions, confirming safe target validation, preserved legacy
+  fallback, mixed native/script prerequisites and path-boundary handling.

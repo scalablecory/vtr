@@ -24,14 +24,15 @@ preparation, not a real-time parameter-modulation strategy.
 
 ## Ownership
 
-Synchronous, no retained input/output views beyond documented binding borrows.
+Synchronous; coefficients are returned by value with no retained views.
 All library storage belongs to the caller. No heap allocation, exceptions,
 coroutines, OS API, global mutable state or background work. Cancellation is
 returning from the synchronous call; there is no in-flight operation to reclaim.
 
 ## Limits and frames
 
-No internal allocation or coroutine frames. Limits and rejected domains are stated above; sample blocks use caller spans.
+No internal allocation or coroutine frames. Fixed-size coefficient arrays and
+bounded scalar iteration only; no sample buffers or sample processing.
 
 ## Known hazards
 

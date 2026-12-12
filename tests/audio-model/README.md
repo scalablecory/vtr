@@ -25,6 +25,11 @@ allocation constraints. Borrowed coefficient/state/scratch spans must stay alive
 and immutable/exclusive as appropriate; the model is single-threaded. It has no
 runtime coefficient designer, planar adapter, lookahead or automation queue.
 
+One cross-component test additionally watches the public WAV/sample-conversion,
+coefficient-preparation and cascade path for C/C++ allocation while processing
+excited stereo blocks. The hosted [WAV example](../../examples/smartvektor-wav/README.md)
+uses those public components; it does not link the private adapters here.
+
 `reference.hpp` is generated at 80 decimal digits from hypothetical circuit values
 by `research/projects/smartvektor/time_domain.py --emit-cpp`. The oracle's expanded
 recurrence and the candidate's factored realization differ; the physical circuit

@@ -19,6 +19,11 @@ The generic graph runner, arbitrary control automation, public audio adapters an
 the calibrated default two-knob EQ are still broader planned work. ADR0047 is a
 proposal, not an owner-accepted architecture decision.
 
+Later in this session, the owner's [WAV extension](wav-example.md) adds public
+sample/container/design/frame components and a hosted app. The private transition
+adapters above remain test-only; the full graph, automation and calibrated preset
+remain open. This report records the earlier refactor's evidence.
+
 ## Numerical and transition observations
 
 The conditioning comparison covers six rates (10k, 11,111.25, 44.1k, 48k, 96k,

@@ -30,7 +30,7 @@ packing, multi-data concatenation or metadata preservation.
 
 ## Ownership
 
-Synchronous, no retained input/output views beyond documented binding borrows.
+Synchronous; input/output views are not retained after a call.
 All library storage belongs to the caller. No heap allocation, exceptions,
 coroutines, OS API, global mutable state or background work. Cancellation is
 returning from the synchronous call; there is no in-flight operation to reclaim.
@@ -41,10 +41,10 @@ Classic RIFF 32-bit byte lengths; fixed 40-byte fmt/header accumulator in the ca
 
 ## Known hazards
 
-Frozen numeric validity does not promise audible transparency or arbitrary-waveform headroom.
-Callers must preserve valid spans, exclusive writable storage and any immutable
-coefficient borrows; floating-point arithmetic assumes IEEE nearest rounding and
-gradual underflow. The caller must actually consume the declared payload before resuming trailer validation.
+The reader validates container geometry; it cannot check payload bytes managed by
+the caller. Consume exactly the declared payload before resuming trailer
+validation, then verify actual EOF separately. The writer needs the final frame
+count in advance and cannot emit files exceeding classic RIFF's 32-bit lengths.
 
 ## Not supported
 
