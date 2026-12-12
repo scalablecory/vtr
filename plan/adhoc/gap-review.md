@@ -264,3 +264,11 @@ whether third-party co-processor firmware and test peers are acceptable for them
 - 2026-12-11: the owner on terms: "i'm using 'atom' to describe a token being
   returned." Section L says so; section K's and early section L's other uses of the
   word are to be read as "contiguous unit" and "lookahead".
+- 2026-12-11: the owner: "i haven't fully thought about it ... i'm trying to make
+  sure the seam-aware iterator is used only as [little] as possible, then switches
+  over to the sequential, SIMD-enabled iterator". Section L: the kernel pauses inside
+  a token (emitting decided bytes as a piece), so the seam iterator is used only when
+  a decision straddles the seam, and a `parse::yield_now(pos)` hook makes the kernel
+  leave once past it; whole tokens are joined by the wrapper. Second scratch probe
+  (not committed): 3828 splits agree; 10.7% of seams used the seam iterator, 2
+  increments each.
