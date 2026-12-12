@@ -80,5 +80,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0062](0062-component-names-kept.md) | Directory, include-path and namespace mismatches kept, with a mapping table in `libraries/README.md` | proposed |
 | [0063](0063-quic-transport.md) | QUIC: sans-I/O transport, the TLS handshake interface, fixed pools and recovery | proposed |
 | [0064](0064-gpsdo-hat-architecture.md) | The GPSDO HAT: three tiers, the measurement core, the control voltage and the boot clock | proposed |
+| [0065](0065-board-tools-kicad-and-freerouting.md) | Board design tools: KiCad 10, boards generated from Python, Freerouting | proposed |
 
 Records are added to this index as they land.
