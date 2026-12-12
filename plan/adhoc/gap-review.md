@@ -222,3 +222,13 @@ whether third-party co-processor firmware and test peers are acceptable for them
   code would have a little bit of potential atom stitching to do". Section K: which
   tokens are whole is each protocol library's choice; `http` assembles a straddling
   field name itself and delivers values in chunks (the latter not yet settled).
+- 2026-12-11: the owner asked for the read, buffer and parse APIs to be thought
+  through together, "Use the HTTP CRLFCRLF as an example." Section L: one rule (the
+  reader's window is contiguous; refilling carries the unconsumed tail into the next
+  buffer's headroom, or just grows the window when the buffers are adjacent), the
+  stream's `read_headroom` and `read_slop` constants, scanners with `whole` and
+  `chunks` drivers, held buffers for the consumer's views, and the split table for
+  CRLF CRLF. It replaces section K's stitch buffer. untested. Sources read: NetBSD
+  mbuf(9) (`m_pullup`), nginx `ngx_http_alloc_large_header_buffer` history,
+  learn.microsoft.com `PipeReader.AdvanceTo`, the `IOU_PBUF_RING_INC` patches and
+  io_uring_provided_buffers(7).
