@@ -380,7 +380,7 @@ reference work, but must not freeze a generic shelf/bell as the recovered algori
 | F4: desired character | Matched-level comparisons isolating contour, phase, nonlinear/level/load contributions; owner-selected references and operating range | Owner's perceptual target recorded; causal mechanism and listening references not established |
 | F5: artifact control | Per-stage/configuration limits, residual/noise/alias/transient tests and proof cleanup preserves F4 | Private models test decay, low-level error, instability, limit cycles and overflow; perceptual limits/character preservation and deployed components remain open |
 | F6: streaming correctness | Partition/control equivalence, truthful window/storage queries, bounded scheduling and EOF/ownership tests | Native private model tests caller storage/backpressure/final/failure cases; full generic runner, control/rate adapters and deployed APIs untested |
-| F7: independent shipping | Per-component API/docs/examples/benchmarks/dependency/footprint/freestanding/sanitizer/review gates | No runtime components implemented |
+| F7: independent shipping | Per-component API/docs/examples/benchmarks/dependency/footprint/freestanding/sanitizer/review gates | Experimental `signal-filter` extracted; broader audio/streaming components remain future work; see code-refactor evidence |
 
 Calibration is configuration data, not a hidden constant: record input volts per
 digital peak unit, hardware gain/mode and load when claiming voltage-dependent
@@ -458,18 +458,33 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
 
 ## Work items
 
-- [ ] Apply the code self-review at the owner's direction: extract the reusable
-      section kernel from frame/stream mechanics, use named coefficient/state
-      types, implement explicit coefficient transitions, evaluate section order/
-      gain distribution against peaks/error/stability, and return specific errors
-      with an explicit lifecycle. Preserve regression oracles and caller-owned
-      storage; complete new-component gates and independent review. Goal active.
-      All five code mechanisms are now present; `code-refactor.md` records their
-      boundaries. Eight kernel tests and 27 native adapter cases pass, including
-      excited cascade crossfade partitioning, explicit borrowed-table lifetimes
-      and named sticky errors. GCC/optimized Clang/ASan+UBSan and FMA experiments
-      pass. Final mutations, standalone/release gate and quiet benchmark remain
-      in progress; do not treat the whole goal as complete yet.
+- [x] Separate the section kernel from frame/stream mechanics: experimental
+      independently packaged `signal-filter` plus separate test-only adapters.
+      Eight kernel tests, 27 model cases and all new-component gate steps pass.
+- [x] Replace indexed coefficients/state with named caller-owned value types.
+      Independent long-double/80-digit recurrence, layout, constexpr and
+      allocation-instrumented lifecycle tests pass; recurrence mutation killed.
+- [x] Make coefficient replacement explicit: reset, history projection and
+      optional caller-backed cold crossfade. Excited DC/cascade, analytic stereo
+      endpoints, arbitrary windows/budgets/backpressure, busy/error/EOF/borrow
+      tests pass; endpoint/projection/borrow mutations killed. RF-01/RF-02 fixed.
+- [x] Evaluate section order/gain distribution against intermediate peaks and
+      rounded error, preserving stored denominators/stability margins. Eighteen
+      comparisons, 30 time-oracle cases and 216-section stability sweep pass.
+      CB-01/CB-02/CB-03 fixed after committed independent reports; five boundary
+      regressions pass and independent follow-up finds those findings resolved.
+- [x] Return named errors with channel/section details and explicit lifecycle.
+      Preparation, sticky failure, admitted/committed progress, resource/size/
+      counter/overlap and reset/drain tests pass; sticky-error mutation killed.
+- [ ] Finish the code-goal verification with the required quiet-machine first
+      benchmark baseline. All 29 Python and 35 native cases pass; native suites
+      pass GCC/optimized Clang/ASan+UBSan and FMA probes; all 14 mutations killed.
+      Fixture regeneration, empty-call negative control, four freestanding link
+      builds and four QEMU runtime probes pass. Component gate, standalone,
+      release/dependency/footprint checks and explicit final format/tidy pass.
+      Only quiet measurement remains pending; goal stays active. Evidence:
+      `research/projects/smartvektor/code-refactor.md`. This does not complete
+      the broader calibrated EQ or generic graph-runner plan.
 - [x] Complete the documented software-only time-domain/reference and native
       contract-model experiment suite requested by the owner. Evidence:
       `research/projects/smartvektor/software-verification.md`; 23 Python tests,
@@ -761,3 +776,10 @@ current research/design scope; they are not claimed complete by documentation.
   CB-01/CB-02/CB-03 with finite input/metric checks, overflow rejection and exact
   representability checks, including retained regression probes. Gate/mutation/
   quiet benchmark and final independent disposition remain open.
+- 2026-12-11: Completion audit confirms all five code recommendations at
+  `3d7c973d`, with independent RF/CB follow-up, 29 Python/35 native passing cases,
+  14/14 killed mutations, exact fixture regeneration, FMA probes (fused
+  instructions confirmed), full component gate and four QEMU architectures.
+  Explicit final lint covers ten files (none reformatted) and six tidy units.
+  Quiet benchmark collection is still waiting under the shared performance lock;
+  required first performance numbers remain unclaimed, so the goal stays active.

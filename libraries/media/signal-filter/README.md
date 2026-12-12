@@ -52,8 +52,20 @@ automatic parameter ramps, physical ZO calibration, denoising and limiting.
 
 ## Verification
 
-`signal_filter_test` compares with an independent long-double direct recurrence,
+Eight `signal_filter_test` cases compare with an independent long-double direct recurrence,
 checks stored-coefficient boundaries, errors, constexpr behavior and history
 projection. The cross-component `smartvektor_model_test` adds 80-digit reference
-fixtures and instrumented caller-storage processing. Full gate and benchmark
-results are recorded in the ad-hoc plan as they complete; no real-time claim yet.
+fixtures and 27 instrumented caller-storage/transition cases. GCC, optimized
+Clang, ASan/UBSan and FMA-enabled probes pass. The component gate passes host,
+four freestanding link builds, standalone tests, dependency/release checks and
+the selected example footprint gate. Fourteen retained cross-component mutations
+are killed (`python3 tools/mutate.py --spec tests/audio-model/mutations.json`),
+including section recurrence, projection and exact stored-coefficient stability.
+Independent review and numerical conditioning evidence are linked from the
+[refactor report](../../../research/projects/smartvektor/code-refactor.md).
+
+`signal_filter_bench` measures prepared arithmetic and checked advance. A quiet
+machine baseline remains pending: `tools/perf/lock.py` waits for load below 1 and
+no active builders. Smoke runs establish execution only; no throughput or
+real-time claim is made from shared-machine timings. Exact final lint and
+benchmark disposition are recorded in the owning ad-hoc plan.

@@ -24,12 +24,16 @@ proposal, not an owner-accepted architecture decision.
 The conditioning comparison covers six rates (10k, 11,111.25, 44.1k, 48k, 96k,
 192k) and three wiper combinations. Fourteen of eighteen layouts change; the best
 measured maximum intermediate-output/state peak ratio is **0.90689**. Each chosen
-layout must avoid worsening any sampled tone/transient peak. Five transient
+layout must avoid worsening the aggregate sampled-tone maximum and each transient
+stimulus maximum. Five transient
 stimuli, low-frequency/log/linear/DC/Nyquist tone points and both state values
 enter the metric. Actual conditioned transient execution is checked separately
 from predicted prefix scaling. Numerator magnitude is constrained; power-of-two
 scales must be exactly representable, including subnormals. This finite search is
 neither a global optimum nor an arbitrary-waveform peak/stability bound.
+The regression also requires identical multisets of stored binary64 denominator
+coefficients before/after conditioning, preserving every section's exact Jury
+stability margins. Root pairing itself remains the reference heuristic.
 
 The conditioned binary64 realization agrees with the independent 80-digit time
 oracle to **3.74e-13** worst peak-normalized error over 30 × 512-sample cases.
@@ -66,7 +70,18 @@ Python discovery command. Fixture regeneration uses the conditioned layout.
 Native allocation instrumentation retains positive controls for both C and C++
 routes and now covers the selected two-bank lifecycle on excited stereo input.
 
-Final gate, mutation, benchmark and independent follow-up results are recorded in
+The 29 Python tests, eight kernel tests and 27 native adapter cases pass. Native
+cases pass GCC debug, optimized Clang and ASan/UBSan; both native suites also pass
+FMA-enabled probes. Fixture regeneration matches exactly and the empty-window
+negative control detects its injected state advance. The new-component gate
+passes all three host profiles, four freestanding link builds, dependency/release
+checks and standalone build/tests. Final explicit lint checks ten files (none
+reformatted), builds optimized Clang and passes tidy on six translation units.
+Fourteen of fourteen retained mutations are killed; after restoration all 35
+native cases pass. Freestanding runtime probes pass in QEMU on all four target
+architectures, including the runtime section arithmetic/error path.
+
+Final mutation, quiet benchmark and independent follow-up results are recorded in
 the owning plan. No result here recovers production ZO values or identifies the
 owner's preferred analog character. No noise injection, clipping, denormal flush
 or implicit floating-point-mode change was added.

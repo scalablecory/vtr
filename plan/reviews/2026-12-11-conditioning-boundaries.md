@@ -39,3 +39,13 @@ on an unattenuated permutation. Record and test metric-overflow rejection too.
 These are research-helper boundary defects, not demonstrated corruption of the
 current finite moderate hypothetical fixtures. Neither finding identifies ZO
 hardware behavior. Follow-up review of RF-01/RF-02 remains separate.
+
+## Disposition after corrections
+
+Independent follow-up read the fixes and all five retained boundary tests,
+then ran that test class: 5/5 pass. CB-01 (including metric overflow), CB-02
+and CB-03 are resolved within the reported scope; no remaining defect found.
+The final excited-stereo partition test was also read: substantive varied-window,
+budget, backpressure, output/tail and both-bank-state comparisons. Corrected the
+report's tone claim to the aggregate sampled-tone maximum, not each frequency.
+No universal headroom, hardware-fidelity or click-free-transition claim follows.

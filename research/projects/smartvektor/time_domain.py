@@ -170,6 +170,10 @@ class TimeDomainResearch(unittest.TestCase):
                 parts=hypothetical_parts();parts.update(P1=p1,P2=p2)
                 original=sections(parts,rate,conditioning=False)
                 conditioned=sections(parts,rate)
+                # Ordering/numerator scaling must preserve every stored pole
+                # polynomial, hence its exact stored-coefficient Jury margins.
+                self.assertEqual(sorted(tuple(float(x) for x in row[3:]) for row in original),
+                                 sorted(tuple(float(x) for x in row[3:]) for row in conditioned))
                 layout=choose_layout(tuple(tuple(float(x) for x in row) for row in original),float(rate))
                 changed += layout.order!=(0,1,2) or layout.exponents!=(0,0,0)
                 best_ratio=min(best_ratio,max(layout.after)/max(layout.before))
