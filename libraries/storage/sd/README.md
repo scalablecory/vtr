@@ -38,7 +38,8 @@ Footprint gate: `sd_footprint`
 A request's lease is the caller's until `read_blocks` or `write_blocks` takes it; the
 host controller holds it while the request runs and gives it back with the completion.
 A read appends exactly the requested bytes to it (a controller that reports another count
-fails the request with `io_failure`). Cancellation asks the controller to stop the
+fails the request with `io_failure`); a failed read gives the lease back as it came, the
+blocks that did arrive trimmed off. Cancellation asks the controller to stop the
 request (it completes with `canceled` once the controller let go of the buffer), then
 the card is brought back to the transfer state with CMD13 and CMD12. Nothing allocates.
 
@@ -58,20 +59,37 @@ the card is brought back to the transfer state with CMD13 and CMD12. Nothing all
   retried.
 - Recovery after a failure is best effort: a card that does not come back to the
   transfer state fails the next request.
+- The command time limit relies on the host completing a request once polled (hal/sdhci
+  completes with `closed` after shutdown); a host that is never polled hangs a request.
+
+## Status errors and lost cards
+
+- A write succeeds only if no CMD13 after it, in `prg` or back in `tran`, reported an
+  error bit (the bits are clear-on-read, so each response is checked as it comes).
+- CMD55's answer must have APP_CMD; ILLEGAL_COMMAND and COM_CRC_ERROR there are the
+  previous command's (a version 1 card's unanswered CMD8) and do not fail init; other
+  error bits do. CMD3's R6 status bits (COM_CRC_ERROR, ILLEGAL_COMMAND, ERROR) fail init.
+- A request that timed out, or found the card gone, marks the card lost; the next
+  request first asks the card for its status at the old address and, unless it answers
+  in `tran`, identifies the card in the slot again (`card_stats::reidentified`). `init()`
+  refused while a request runs changes nothing.
 
 ## Not supported
 
 High-speed and UHS modes (CMD6, 1.8 V signalling, tuning), SDIO, MMC and eMMC, the
 card's cache and command queue (4.17, 4.18), erase and discard, password locking, the
 write-protect commands, SPI mode, card removal events (a removed card is found by the
-next request).
+next request, and a card put back is identified by the one after).
 
 ## Verification
 
 `sd_test` (linux-gcc, linux-clang, linux-asan): CSD and CID parsing, initialization of
 each card kind and each init failure, the block contract suite for SDHC and SDSC cards,
 and every error path (command timeout, response and data CRC, status error bits, busy
-timeout, removal, a controller that never completes, cancellation). `sdhci_test` runs
+timeout, removal, a controller that never completes, cancellation), error bits in a
+CMD13 during and after programming, CMD55 without APP_CMD and a version 1 card's
+ILLEGAL_COMMAND, R6 status bits, a refused init, a failed read's lease, and a card
+pulled and put back with and without card detect. `sdhci_test` runs
 the same card driver behind the SDHCI register model, and `rpi_3b_sd_qemu` against
 QEMU's card on raspi3b. `sd_response_fuzz` feeds hostile answers.
 
@@ -83,7 +101,15 @@ with the filter given):
 - CMD12 after any failure, also to a card back in tran (`not sent CMD12`);
 - no second CMD3 for a relative address of 0 (`relative address of 0`);
 - a short read not caught (`loses a block`);
-- requests before init not refused (`before init`).
+- requests before init not refused (`before init`);
+- only the final CMD13 after a write checked, or the errors seen in `prg` not kept
+  (`while the card is in prg`, `during programming`); no CMD13 checked (`back in tran`);
+- CMD55 without APP_CMD accepted (`CMD55 the card does not take`); ILLEGAL_COMMAND on
+  CMD55 failing init (`version 1 card reporting CMD8`); R6 status ignored (`R6`);
+- a refused `init()` marking the card not ready (`init refused`); a failed read's
+  partial blocks left in the lease (`failed read returns the lease`);
+- a lost card never checked (`pulled and put back`, `slot reports`); one still in `tran`
+  identified again (`only timed out once`).
 
 ## Benchmarks
 

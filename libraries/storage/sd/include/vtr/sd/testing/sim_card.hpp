@@ -8,7 +8,9 @@
 //    ILLEGAL_COMMAND in the next status (4.10.1) and is recorded in `violations`, as is a
 //    data transfer the host started without its command. Faults: removed (nothing answers),
 //    commands that time out, CRC errors on responses or data, a card that never finishes
-//    power-up, write protection, a busy state that lasts N status reads;
+//    power-up, write protection, a busy state that lasts N status reads, an error found
+//    while programming (reported in one status read and cleared by it), a CMD55 not taken
+//    as one, error bits in R6, and a card taken out and put back (`power_cycle`);
 //  - `sim_host`: a host controller (sd.hpp) over one sim_card, one command per poll and one
 //    data block per poll after it, with a switch for a controller that never completes.
 // hal/sdhci's register model drives the same card, so one card model serves every
@@ -23,6 +25,7 @@
 #include <optional>
 #include <set>
 #include <span>
+#include <utility>
 #include <vector>
 #include <vtr/sd/sd.hpp>
 
@@ -64,6 +67,13 @@ public:
   int data_stalls = 0;              // the next N data blocks never come (a data timeout)
   int busy_status_reads = 2;        // CMD13s that see the programming state after a write
   bool answer_cmd8_wrongly = false;
+  // An error the card finds while programming the next write (e.g. CC_ERROR): reported in
+  // the first CMD13 sent in `prg` (or, `program_error_late`, in the one that shows the card
+  // back in `tran`), and cleared by that read (4.10.1, clear condition C).
+  std::uint32_t program_error = 0;
+  bool program_error_late = false;
+  bool cmd55_without_app_cmd = false; // CMD55 answered without APP_CMD (and not taken)
+  std::uint16_t r6_status = 0;        // ORed into CMD3's status bits (15:0 of R6)
   // --- counters -------------------------------------------------------------------------
   unsigned commands = 0, blocks_read = 0, blocks_written = 0, stops = 0, status_reads = 0;
   std::vector<std::uint8_t> log; // command indexes in order (application ones + 100)
@@ -72,6 +82,17 @@ public:
     return std::span(data_).subspan(static_cast<std::size_t>(lba * 512), 512);
   }
   card_state state() const noexcept { return state_; }
+  // The card taken out and put back (or another put in): powered up again, idle, no
+  // relative address; `o_.rca` is the one it will publish.
+  void power_cycle() {
+    state_ = card_state::idle;
+    ocr_ = ocr::voltage_window;
+    rca_ = 0;
+    width_ = 1;
+    pending_ = 0;
+    app_ = cmd8_ = multi_ = blocklen_set_ = false;
+    o_.power_up_polls = 3;
+  }
   std::uint32_t bus_width() const noexcept { return width_; }
   bool app_pending() const noexcept { return app_; }
 
@@ -125,13 +146,21 @@ public:
       cmd8_ = false;
       return r; // no response
     case cmd::send_if_cond:
-      if (state_ != card_state::idle || !o_.version2)
-        return r; // a version 1 card does not answer (4.3.13)
+      if (!o_.version2) {
+        // A version 1 card does not know CMD8: no answer, and ILLEGAL_COMMAND in the next
+        // response (4.3.13, 4.10.1), which is the first CMD55's. Not the driver's fault.
+        pending_ |= status::illegal_command;
+        return r;
+      }
+      if (state_ != card_state::idle)
+        return r;
       cmd8_ = true;
       r.answered = true;
       r.words[0] = answer_cmd8_wrongly ? 0x1bb : (c.argument & 0xfff);
       return finish(r);
     case cmd::app_cmd:
+      if (cmd55_without_app_cmd)
+        return r1(r, 0);
       app_ = true;
       return r1(r, status::app_cmd);
     case cmd::all_send_cid:
@@ -148,7 +177,7 @@ public:
       state_ = card_state::stby;
       rca_ = o_.zero_rca_answers-- > 0 ? 0 : o_.rca;
       r.answered = true;
-      r.words[0] = std::uint32_t{rca_} << 16 | (std::uint32_t{state_bits()} & 0x1e00);
+      r.words[0] = std::uint32_t{rca_} << 16 | (std::uint32_t{state_bits()} & 0x1e00) | r6_status;
       return finish(r);
     case cmd::send_csd:
       if (state_ != card_state::stby || c.argument >> 16 != rca_)
@@ -171,8 +200,13 @@ public:
       ++status_reads;
       if (c.argument >> 16 != rca_)
         return addressed_elsewhere(r, c);
-      if (state_ == card_state::prg && busy_left_-- <= 0)
+      if (state_ == card_state::prg && program_error != 0 && !program_error_late)
+        pending_ |= std::exchange(program_error, 0); // found while programming
+      if (state_ == card_state::prg && busy_left_-- <= 0) {
         state_ = card_state::tran;
+        if (program_error_late)
+          pending_ |= std::exchange(program_error, 0);
+      }
       return r1(r, 0);
     case cmd::set_blocklen:
       if (state_ != card_state::tran)

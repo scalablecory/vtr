@@ -13,20 +13,42 @@
 // Blocks are 512 bytes; a request moves up to `max_transfer_blocks` (128). Reads are CMD17
 // or CMD18 followed by CMD12; writes CMD24 or CMD25 followed by CMD12, then CMD13 until the
 // card is back in the transfer state with READY_FOR_DATA (every 1 ms, at most
-// `write_limit`, 500 ms: 4.6.2.2 for SDXC). The card has no volatile cache (the cache of
-// 4.17 is never enabled), so a completed write is durable and a flush only checks the
-// card is there and idle.
+// `write_limit`, 500 ms: 4.6.2.2 for SDXC). The error bits of every one of those CMD13
+// responses count, the ones the card sends while still programming too: the errors found
+// during programming are cleared when read (4.10.1, clear condition C), so the first
+// status after the card notices them may be its only report. A write succeeds only if no
+// response after it carried one. The card has no volatile cache (the cache of 4.17 is
+// never enabled), so a completed write is durable and a flush only checks the card is
+// there and idle.
 //
 // Errors (the request's, sd.hpp; and): io_failure for a response whose status has an error
 // bit, or a register that does not parse; timed_out for a card that stays busy; closed
 // before init() succeeded; no_buffer_space while another request runs (the queue depth is
-// one) or when a time limit cannot be armed; unsupported for a card that cannot run at
-// 3.3 V or answers like an MMC card. After a data command that failed or was canceled,
-// CMD12 and CMD13 bring the card back to the transfer state (best effort; counted).
+// one; the running request is not disturbed, an init() refused so included) or when a time
+// limit cannot be armed; unsupported for a card that cannot run at 3.3 V or answers like
+// an MMC card. After a data command that failed or was canceled, CMD12 and CMD13 bring the
+// card back to the transfer state (best effort; counted). A failed read returns the lease
+// as it came: blocks that did arrive are trimmed off.
+//
+// CMD55's response: only APP_CMD is required (the card took the next command as an
+// application command); ILLEGAL_COMMAND and COM_CRC_ERROR there report the command before
+// it (clear condition B: a version 1 card's unanswered CMD8 shows up this way), every
+// other error bit fails the command.
+//
+// A lost card: a request that finds no card (not_connected) or a card that does not
+// answer (a command timeout; how a removal looks where the slot has no card detect) marks
+// the card lost. The next request first asks for the card's status; a card that does not
+// answer in the transfer state (removed and inserted again, or another card) is
+// identified again (counted in `reidentified`; its geometry may differ), and the request
+// then runs. A card that cannot be identified fails that request; the next one tries
+// again.
 //
 // Every command runs under a time limit (`command_limit`, 1 s; the controllers have
-// shorter hardware timeouts), so a controller that never completes fails the request with
-// timed_out instead of hanging it.
+// shorter hardware timeouts): the limit cancels the request, and the controller completes
+// a canceled request at its next poll() (sd.hpp's contract; hal/sdhci also completes, with
+// closed, a request submitted while it is shut down). The request then fails with
+// timed_out. The limit relies on the controller being polled: one nobody polls completes
+// nothing.
 //
 // Coroutine frames: each operation (init, read_blocks, write_blocks, flush) is a task, and
 // each command it sends one more under it.
@@ -54,6 +76,8 @@ inline constexpr std::uint32_t identification_hz = 400'000;
 inline constexpr std::uint32_t default_speed_hz = 25'000'000;
 inline constexpr std::uint32_t block_bytes = 512;
 inline constexpr std::uint32_t max_transfer_blocks = 128;
+// R6's status bits 15, 14 and 13: COM_CRC_ERROR, ILLEGAL_COMMAND and ERROR (4.9.5).
+inline constexpr std::uint32_t r6_errors = 0xe000;
 
 struct card_info {
   bool version2 = false;      // answered CMD8
@@ -76,6 +100,7 @@ struct card_stats {
   std::uint64_t recoveries = 0;       // CMD12/CMD13 after a failed or canceled transfer
   std::uint64_t refused_busy = 0;     // requests while another ran
   std::uint64_t timer_failures = 0;   // waits or limits that could not be armed
+  std::uint64_t reidentified = 0;     // lost cards identified again by a request
 };
 
 template <host_controller H, io::timer_service T>
@@ -103,15 +128,16 @@ public:
 
   // Identifies the card and puts it in the transfer state (above).
   task<io::result<void>> init(io::cancel_token stop) {
-    ready_ = false;
-    if (busy_) {
+    if (busy_) { // refused: nothing changes, the running request goes on
       ++stats_.refused_busy;
       co_return std::unexpected(io::error::no_buffer_space);
     }
+    ready_ = false;
     busy_ = true;
     auto r = co_await identify(stop);
     busy_ = false;
     ready_ = r.has_value();
+    lost_ = false;
     co_return r;
   }
 
@@ -121,11 +147,17 @@ public:
       co_return io::completion<std::size_t>{std::unexpected(io::error::canceled), std::move(l)};
     if (!ready_) // before the geometry check: no card, no geometry
       co_return io::completion<std::size_t>{std::unexpected(io::error::closed), std::move(l)};
-    const auto bytes = io::check_block_read(geometry(), lba, count, l);
-    if (!bytes)
-      co_return io::completion<std::size_t>{std::unexpected(bytes.error()), std::move(l)};
     if (auto e = enter(); !e)
       co_return io::completion<std::size_t>{std::unexpected(e.error()), std::move(l)};
+    if (auto e = co_await find_card(t); !e) {
+      busy_ = false;
+      co_return io::completion<std::size_t>{std::unexpected(e.error()), std::move(l)};
+    }
+    const auto bytes = io::check_block_read(geometry(), lba, count, l); // a new card's
+    if (!bytes) {
+      busy_ = false;
+      co_return io::completion<std::size_t>{std::unexpected(bytes.error()), std::move(l)};
+    }
     ++stats_.reads;
     request& q = req_;
     q.cmd = {count == 1 ? cmd::read_single_block : cmd::read_multiple_block, address(lba),
@@ -145,8 +177,11 @@ public:
     if (count > 1 || !r)
       r = co_await finish_transfer(r, count > 1, false, t);
     busy_ = false;
-    if (!r)
+    if (!r) {
+      if (l.size() > before) // the blocks that came before the failure
+        l.trim_back(l.size() - before);
       co_return io::completion<std::size_t>{std::unexpected(r.error()), std::move(l)};
+    }
     stats_.blocks_read += count;
     co_return io::completion<std::size_t>{*bytes, std::move(l)};
   }
@@ -158,11 +193,17 @@ public:
       co_return io::completion<std::size_t>{std::unexpected(io::error::canceled), std::move(l)};
     if (!ready_)
       co_return io::completion<std::size_t>{std::unexpected(io::error::closed), std::move(l)};
-    const auto count = io::check_block_write(geometry(), lba, l);
-    if (!count)
-      co_return io::completion<std::size_t>{std::unexpected(count.error()), std::move(l)};
     if (auto e = enter(); !e)
       co_return io::completion<std::size_t>{std::unexpected(e.error()), std::move(l)};
+    if (auto e = co_await find_card(t); !e) {
+      busy_ = false;
+      co_return io::completion<std::size_t>{std::unexpected(e.error()), std::move(l)};
+    }
+    const auto count = io::check_block_write(geometry(), lba, l);
+    if (!count) {
+      busy_ = false;
+      co_return io::completion<std::size_t>{std::unexpected(count.error()), std::move(l)};
+    }
     ++stats_.writes;
     request& q = req_;
     q.cmd = {*count == 1 ? cmd::write_block : cmd::write_multiple_block, address(lba),
@@ -191,6 +232,10 @@ public:
       co_return std::unexpected(io::error::canceled);
     if (auto e = enter(); !e)
       co_return e;
+    if (auto e = co_await find_card(t); !e) {
+      busy_ = false;
+      co_return e;
+    }
     auto r = co_await send_status(t);
     busy_ = false;
     if (!r)
@@ -238,15 +283,44 @@ private:
     const io::error e = q.status.error();
     if (e == io::error::canceled && !stop.requested()) {
       ++stats_.command_timeouts; // the limit, not the caller
+      lost_ = true;
       co_return std::unexpected(io::error::timed_out);
     }
-    if (e == io::error::timed_out)
+    if (e == io::error::timed_out) {
       ++stats_.command_timeouts;
-    else if (e == io::error::io_failure)
+      lost_ = true;
+    } else if (e == io::error::io_failure) {
       ++stats_.transfer_errors;
-    else if (e == io::error::not_connected)
+    } else if (e == io::error::not_connected) {
       ++stats_.removed;
+      lost_ = true;
+    }
     co_return std::unexpected(e);
+  }
+
+  // Before a request on a card marked lost: is it still the card identified, in the
+  // transfer state? If not, identify the card in the slot again.
+  task<io::result<void>> find_card(io::cancel_token stop) {
+    if (!lost_)
+      co_return io::result<void>{};
+    if (!h_->card_present()) {
+      ++stats_.removed;
+      co_return std::unexpected(io::error::not_connected);
+    }
+    auto s =
+        co_await command(cmd::send_status, std::uint32_t{info_.rca} << 16, response_type::r1, stop);
+    if (stop.requested())
+      co_return std::unexpected(io::error::canceled);
+    if (s && state_of(*s) == card_state::tran) {
+      lost_ = false;
+      co_return io::result<void>{};
+    }
+    auto r = co_await identify(stop);
+    if (!r)
+      co_return r;
+    lost_ = false;
+    ++stats_.reidentified;
+    co_return r;
   }
 
   // A command with no data; its first response word.
@@ -266,7 +340,9 @@ private:
         co_await command(cmd::app_cmd, std::uint32_t{info_.rca} << 16, response_type::r1, stop);
     if (!a)
       co_return a;
-    if (!(*a & status::app_cmd) || (*a & status::errors)) {
+    // ILLEGAL_COMMAND and COM_CRC_ERROR here are the previous command's (clear condition B).
+    constexpr std::uint32_t previous = status::illegal_command | status::com_crc_error;
+    if (!(*a & status::app_cmd) || (*a & status::errors & ~previous)) {
       ++stats_.status_errors;
       co_return std::unexpected(io::error::io_failure);
     }
@@ -314,11 +390,16 @@ private:
     if (!write && r)
       co_return r;
     const time::instant end = timers_->now() + write_limit;
+    // Errors found while programming are reported once, in whichever status read comes
+    // first, `prg` or not (clear condition C): every response counts.
+    std::uint32_t seen = 0;
     for (;;) {
       auto s = co_await command(cmd::send_status, std::uint32_t{info_.rca} << 16, response_type::r1,
                                 none);
+      if (s)
+        seen |= *s & status::errors;
       if (s && state_of(*s) == card_state::tran && (*s & status::ready_for_data)) {
-        if (r && (*s & status::errors)) {
+        if (r && seen != 0) {
           ++stats_.status_errors;
           r = std::unexpected(io::error::io_failure);
         }
@@ -396,6 +477,11 @@ private:
       auto r = co_await command(cmd::send_relative_addr, 0, response_type::r6, stop);
       if (!r)
         co_return std::unexpected(r.error());
+      // R6 (4.9.5): the address, then status bits 23, 22, 19 and 12:0 in bits 15:0.
+      if (*r & r6_errors) {
+        ++stats_.status_errors;
+        co_return std::unexpected(io::error::io_failure);
+      }
       info_.rca = static_cast<std::uint16_t>(*r >> 16);
     }
     if (info_.rca == 0) {
@@ -450,6 +536,7 @@ private:
   card_info info_{};
   card_stats stats_{};
   bool ready_ = false, busy_ = false;
+  bool lost_ = false; // a request found no card or no answer: check it before the next
 };
 
 } // namespace vtr::sd

@@ -535,3 +535,243 @@ TEST_CASE("sd: a canceled multi-block read leaves the card in the transfer state
   CHECK(f.sc.state() == sd::card_state::tran);
   CHECK(f.read(3).status.has_value());
 }
+
+// --- status errors, lost cards (review 2026-12-12-p13b-sd-lan95xx: P13BS-1, 2, 3, 9, 14,
+// 15, 16) -----------------------------------------------------------------------------------
+
+namespace {
+// sim_host with error bits ORed into the response of the next command `index` (with
+// `only_in_prg`: only one sent while the card is programming), once.
+struct injecting_host {
+  sim_card& sc;
+  sim_host& h;
+  std::uint8_t index = 0xff;
+  std::uint32_t bits = 0;
+  bool only_in_prg = false;
+  sd::request::complete_fn orig = nullptr;
+  static inline injecting_host* self = nullptr;
+
+  bool card_present() const noexcept { return h.card_present(); }
+  io::result<std::uint32_t> set_clock(std::uint32_t hz) noexcept { return h.set_clock(hz); }
+  io::result<void> set_bus_width(std::uint8_t w) noexcept { return h.set_bus_width(w); }
+  bool poll() noexcept { return h.poll(); }
+  static void hooked(sd::request& q) noexcept {
+    if (q.status)
+      q.response[0] |= self->bits;
+    self->bits = 0;
+    q.on_complete = self->orig;
+    self->orig(q);
+  }
+  void submit(sd::request& r) noexcept {
+    if (bits != 0 && orig == nullptr && r.cmd.index == index &&
+        (!only_in_prg || sc.state() == sd::card_state::prg)) {
+      orig = r.on_complete;
+      self = this;
+      r.on_complete = &hooked;
+    }
+    h.submit(r);
+  }
+};
+
+struct inj_fixture {
+  explicit inj_fixture(sd::testing::card_options o = {}) : sc(o) {}
+  sim_card sc;
+  sim_host host{sc};
+  injecting_host ih{sc, host};
+  sim::world w;
+  sim::virtual_clock clock{w};
+  exec::fixed_executor<64> ex{time::clock_ref(clock)};
+  sd::card<injecting_host, exec::executor> card{ih, ex};
+  aligned_pool buffers;
+
+  bool run(task<void> t) {
+    struct hook_t : detached_hook {
+      bool done = false;
+    } hook;
+    hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
+    start_detached(std::move(t), &hook);
+    for (int spins = 0; !hook.done; ++spins) {
+      if (spins > 2'000'000)
+        return false;
+      bool progress = ex.fire_timers() > 0;
+      progress |= ex.run_ready(64) > 0;
+      progress |= ih.poll();
+      if (progress)
+        continue;
+      const time::instant d = ex.next_timer();
+      if (d == time::instant::max())
+        return false;
+      w.wait(d);
+    }
+    return true;
+  }
+};
+
+template <class C>
+task<void> init_task(C& c, io::result<void>& out) {
+  out = co_await c.init({});
+}
+template <class C>
+task<void> write_task(C& c, std::uint64_t lba, lease l, io::completion<std::size_t>& out) {
+  out = co_await c.write_blocks(lba, std::move(l));
+}
+} // namespace
+
+TEST_CASE("sd: an error bit a CMD13 reports during programming fails the write (injected)") {
+  inj_fixture f;
+  io::result<void> up = std::unexpected(io::error::closed);
+  REQUIRE(f.run(init_task(f.card, up)));
+  REQUIRE(up.has_value());
+  // CC_ERROR and the other X-type bits are found during programming and cleared when read
+  // (4.10.1, clear condition C): the first CMD13 after the write carries it, the card still
+  // in prg; the later ones (tran) do not.
+  f.sc.busy_status_reads = 2;
+  f.ih.index = sd::cmd::send_status;
+  f.ih.bits = sd::status::cc_error;
+  f.ih.only_in_prg = true;
+  lease l = f.buffers.pool.try_acquire();
+  std::memset(l.append(512).data(), 0x5a, 512);
+  io::completion<std::size_t> out{std::unexpected(io::error::closed), {}};
+  REQUIRE(f.run(write_task(f.card, 7, std::move(l), out)));
+  CHECK_EQ(f.ih.bits, 0u);        // the error was reported to the driver
+  CHECK(!out.status.has_value()); // P13BS-1: it completed as a success
+}
+
+TEST_CASE("sd: a version 1 card reporting CMD8 as ILLEGAL_COMMAND still initializes (injected)") {
+  sd::testing::card_options o;
+  o.version2 = false;
+  o.high_capacity = false;
+  inj_fixture f(o);
+  // CMD8 is illegal to a version 1 card: no answer, ILLEGAL_COMMAND in the next response
+  // (the model's own illegal() reports every other illegal command this way).
+  f.ih.index = sd::cmd::app_cmd;
+  f.ih.bits = sd::status::illegal_command;
+  io::result<void> up = std::unexpected(io::error::closed);
+  REQUIRE(f.run(init_task(f.card, up)));
+  CHECK(up.has_value()); // P13BS-2: io_failure from app_command's error-bit check
+}
+
+TEST_CASE("sd: init refused while a read runs leaves the card usable") {
+  fixture f;
+  REQUIRE(f.up);
+  io::completion<std::size_t> a{std::unexpected(io::error::closed), {}};
+  io::result<void> b = std::unexpected(io::error::closed);
+  struct both {
+    static task<void> run(fixture& f, io::completion<std::size_t>& a, io::result<void>& b) {
+      co_await when_all(fixture::read_into(f.card, 1, 1, f.buffer(), {}, a),
+                        fixture::init_into(f.card, b));
+    }
+  };
+  REQUIRE(f.run(both::run(f, a, b)));
+  CHECK(a.status.has_value());
+  REQUIRE(!b.has_value());
+  CHECK(b.error() == io::error::no_buffer_space);
+  CHECK(f.card.ready());               // P13BS-3: the refused init cleared ready_
+  CHECK(f.read(2).status.has_value()); // and this failed with closed
+}
+
+TEST_CASE("sd: a programming error in a status read while the card is in prg fails the write") {
+  for (std::uint32_t blocks : {1u, 4u}) {
+    fixture f;
+    REQUIRE(f.up);
+    f.sc.busy_status_reads = 3;
+    f.sc.program_error = sd::status::cc_error;
+    auto c = f.write(30, blocks, 0x3c);
+    REQUIRE(!c.status.has_value());
+    CHECK(c.status.error() == io::error::io_failure);
+    CHECK_EQ(f.sc.program_error, 0u); // reported, and cleared by the read
+    CHECK(f.card.stats().status_errors >= 1u);
+    CHECK(f.sc.state() == sd::card_state::tran); // waited out, not abandoned in prg
+    CHECK(f.write(30, blocks, 0x3d).status.has_value());
+  }
+}
+
+TEST_CASE("sd: a programming error in the status that shows the card back in tran fails it") {
+  fixture f;
+  REQUIRE(f.up);
+  f.sc.program_error = sd::status::wp_violation;
+  f.sc.program_error_late = true;
+  auto c = f.write(31, 2, 0x3e);
+  REQUIRE(!c.status.has_value());
+  CHECK(c.status.error() == io::error::io_failure);
+  CHECK_EQ(f.sc.program_error, 0u);
+}
+
+TEST_CASE("sd: a CMD55 the card does not take as one fails init before any ACMD41") {
+  fixture f({}, false);
+  f.sc.cmd55_without_app_cmd = true;
+  auto r = f.init();
+  REQUIRE(!r.has_value());
+  CHECK(r.error() == io::error::io_failure);
+  CHECK_EQ(f.count(41), 0u);  // nothing sent as a plain CMD41
+  CHECK_EQ(f.count(141), 0u); // nor as ACMD41
+}
+
+TEST_CASE("sd: error bits in CMD3's R6 fail init with io_failure") {
+  fixture f({}, false);
+  f.sc.r6_status = 1u << 13; // ERROR
+  auto r = f.init();
+  REQUIRE(!r.has_value());
+  CHECK(r.error() == io::error::io_failure);
+  CHECK(f.card.stats().status_errors >= 1u);
+  CHECK_EQ(f.count(9), 0u); // stopped at CMD3
+}
+
+TEST_CASE("sd: a failed read returns the lease without the blocks that came") {
+  fixture f;
+  REQUIRE(f.up);
+  f.sc.data_crc_errors = 1; // the first block arrives, with a bad CRC
+  auto c = f.read(8, 4);
+  REQUIRE(!c.status.has_value());
+  CHECK(c.status.error() == io::error::io_failure);
+  CHECK_EQ(c.buffer.size(), 0u);
+  CHECK(c.buffer.tailroom() >= 4u * 512);
+}
+
+TEST_CASE("sd: a card pulled and put back where there is no card detect is identified again") {
+  fixture f;
+  REQUIRE(f.up);
+  f.sc.removed = true;
+  auto gone = f.read(1);
+  REQUIRE(!gone.status.has_value());
+  CHECK(gone.status.error() == io::error::timed_out);
+  f.sc.removed = false;
+  f.sc.o_.rca = 0x1234; // another card, or the same one powered up again
+  f.sc.power_cycle();
+  f.fill(5, 0x55);
+  auto c = f.read(5);
+  REQUIRE(c.status.has_value());
+  CHECK(c.buffer.bytes()[0] == std::byte{0x55});
+  CHECK_EQ(f.card.info().rca, 0x1234u);
+  CHECK_EQ(f.card.stats().reidentified, 1u);
+  CHECK(f.sc.state() == sd::card_state::tran);
+}
+
+TEST_CASE("sd: a card removed and inserted where the slot reports it is identified again") {
+  fixture f;
+  REQUIRE(f.up);
+  f.host.present = false;
+  auto gone = f.write(2, 1, 1);
+  REQUIRE(!gone.status.has_value());
+  CHECK(gone.status.error() == io::error::not_connected);
+  auto still = f.read(2); // the next request finds no card either
+  REQUIRE(!still.status.has_value());
+  CHECK(still.status.error() == io::error::not_connected);
+  f.host.present = true;
+  f.sc.power_cycle();
+  CHECK(f.write(2, 1, 2).status.has_value());
+  CHECK(f.sc.block(2)[0] == std::byte{2});
+  CHECK_EQ(f.card.stats().reidentified, 1u);
+}
+
+TEST_CASE("sd: a card that only timed out once is checked, not identified again") {
+  fixture f;
+  REQUIRE(f.up);
+  f.sc.no_answer.insert(sd::cmd::read_single_block);
+  REQUIRE(!f.read(1).status.has_value());
+  f.sc.no_answer.clear();
+  const auto before = f.count(2);
+  CHECK(f.read(1).status.has_value());
+  CHECK_EQ(f.count(2), before); // no CMD2: the card answered CMD13 in tran
+  CHECK_EQ(f.card.stats().reidentified, 0u);
+}
