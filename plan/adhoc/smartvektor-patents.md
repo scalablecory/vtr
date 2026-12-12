@@ -1002,3 +1002,8 @@ current research/design scope; they are not claimed complete by documentation.
   under the positive-control instrumentation. Full format completes; optimized
   build passes and 32-unit tidy is still running. Commit this coherent code
   slice with gates/review/mutation/artifact validation still explicitly open.
+- 2026-12-12: Independent review recorded before disposition in
+  `plan/reviews/2026-12-12-bass-dynamics.md`: BD-R1 documentation drift and
+  BD-R2 the independently identified late-channel atomicity regression gap.
+  No production defect confirmed. Commit the report before documentation fixes;
+  strengthened late-channel test and mutation proof follow as a separate change.
