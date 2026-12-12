@@ -59,7 +59,14 @@ Cancellation: a read's token cancels its transport read (the stream stays usable
 contract requires). A write's token, while the write waits for the transport, cancels the
 pump's transport write: part of a record may have gone, so the output ends (later writes
 fail with `canceled`). The handshake takes a token (a deadline is the caller's: the HTTPS
-example's is 10 s).
+example's is 10 s). A read or handshake waiting for room in `out` (the transport has not
+taken what the connection must send first: a flight, or the answers to a peer's
+KeyUpdates while that peer does not read) observes its token in the same way: the
+pump's transport write is canceled, the operation completes with `canceled`, and the
+output ends; a failed handshake waiting for its alert to go out ends the wait and returns
+the failure. So a peer that floods KeyUpdate requests and never reads holds a connection
+only until the caller's timeout (`tls_stream_test`, "a read waiting for room in `out`
+observes its cancel token").
 
 Frames: the state's coroutines take their frames from `Frames` (decision 0040, the
 default pool by default); each pump start also takes a starter frame from the default

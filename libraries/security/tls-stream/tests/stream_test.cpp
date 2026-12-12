@@ -263,16 +263,25 @@ TEST_CASE("tls stream: flush reaches the transport; the shutdown write sends its
 namespace {
 
 // A transport whose writes wait at a gate while it is held: a busy transport (a simulated
-// stream accepts every write at once).
+// stream accepts every write at once). A held write ends with canceled when its token is
+// canceled (as a TCP write held by a zero window does).
 struct gate {
   bool hold = false;
-  sim::world* defer = nullptr; // when set, every write completes a microsecond later
+  sim::world* defer = nullptr;    // when set, every write completes a microsecond later
+  sim::world* world = nullptr;    // completes canceled writes
+  std::uint32_t hold_after = ~0u; // writes after this many are held
   std::coroutine_handle<> waiting{};
   std::uint32_t writes = 0;
   void release() {
     hold = false;
+    hold_after = ~0u;
     tls::detail::wake(waiting);
   }
+};
+
+struct gate_cancel : io::cancel_registration {
+  gate* g = nullptr;
+  bool canceled = false;
 };
 
 struct gated_stream {
@@ -281,16 +290,28 @@ struct gated_stream {
   auto read(lease l, io::cancel_token t = {}) { return s.read(std::move(l), t); }
   static task<io::completion<std::size_t>> gated_write(gated_stream* self, lease l,
                                                        io::cancel_token t, io::write_option o) {
-    ++self->g->writes;
+    if (++self->g->writes > self->g->hold_after)
+      self->g->hold = true;
     if (gate* g = self->g; g->defer != nullptr) {
       tls::detail::slot_wait w{&g->waiting};
       g->defer->after(vtr::time::microseconds(1), [g] { tls::detail::wake(g->waiting); });
       co_await w;
     }
-    while (self->g->hold) {
+    gate_cancel link;
+    link.g = self->g;
+    if (self->g->hold && self->g->world != nullptr)
+      (void)t.register_callback(link, [](io::cancel_registration* r) noexcept {
+        auto* c = static_cast<gate_cancel*>(r);
+        c->canceled = true;
+        gate* g = c->g;
+        g->world->after(vtr::time::microseconds(0), [g] { tls::detail::wake(g->waiting); });
+      });
+    while (self->g->hold && !link.canceled) {
       tls::detail::slot_wait w{&self->g->waiting};
       co_await w;
     }
+    if (link.canceled)
+      co_return io::completion<std::size_t>{std::unexpected(io::error::canceled), std::move(l)};
     co_return co_await self->s.write(std::move(l), t, o);
   }
   tls::detail::task_op<io::completion<std::size_t>>
@@ -305,6 +326,7 @@ static_assert(io::byte_stream<gated_stream>);
 struct gated_duo {
   explicit gated_duo(std::string_view name = "server.test", sim::stream_config c = {})
       : w(5), b(w) {
+    g.world = &w;
     keys.server_name = name;
     auto [x, y] = sim::make_stream_pair(b, c);
     client = std::make_unique<rig::side<rig::client_t, gated_stream>>(
@@ -593,4 +615,121 @@ TEST_CASE("tls stream: a KeyUpdate request is answered by the reading side (4.6.
   CHECK_EQ(d.client->conn.stats().key_updates_received, 1u);
   CHECK_EQ(d.client->conn.stats().key_updates_sent, 1u);
   CHECK_EQ(d.server->conn.stats().key_updates_received, 1u);
+}
+
+// --- Cancellation while waiting for room in `out` (review P10T-1) ---------------------------
+
+namespace {
+
+task<void> sim_sleep(sim::world& w, std::uint64_t us) {
+  std::coroutine_handle<> h{};
+  tls::detail::slot_wait s{&h};
+  w.after(vtr::time::microseconds(us), [&h] { tls::detail::wake(h); });
+  co_await s;
+}
+
+struct cancel_probe {
+  io::cancel_source src;
+  bool sent = false, done = false, done_after_cancel = false;
+  io::result<std::size_t> status;
+  io::result<void> hs;
+};
+
+// The server asks for 1400 KeyUpdates; the client's transport takes nothing, so its
+// answers (26 bytes each) fill `out` and its read waits for room.
+task<void> ku_flood(gated_duo& d, cancel_probe* p) {
+  for (int i = 0; i < 1400; ++i)
+    for (int tries = 0; !d.server->state.update_key(true) && tries < 1000; ++tries)
+      co_await sim_sleep(d.w, 10);
+  p->sent = true;
+}
+
+task<void> canceled_reader(gated_duo& d, cancel_probe* p) {
+  bytes buf(64);
+  auto c = co_await d.client->state.read(lease::borrow(buf), p->src.token());
+  p->status = c.status;
+  p->done = true;
+}
+
+// Waits for `ready`, cancels, and 100 ms later notes whether the operation completed;
+// then lets everything end.
+task<void> canceler(gated_duo& d, cancel_probe* p, const bool* ready) {
+  while (!*ready)
+    co_await sim_sleep(d.w, 100);
+  co_await sim_sleep(d.w, 1000);
+  p->src.request_cancel();
+  co_await sim_sleep(d.w, 100000);
+  p->done_after_cancel = p->done;
+  d.g.release();
+  d.client->state.close();
+  d.server->state.close();
+}
+
+task<void> flood_and_cancel(gated_duo& d, cancel_probe* p) {
+  co_await when_all(ku_flood(d, p), canceled_reader(d, p), canceler(d, p, &p->sent));
+}
+
+task<void> canceled_handshake(gated_duo& d, cancel_probe* p) {
+  p->hs = co_await d.client->state.handshake(p->src.token());
+  p->done = true;
+}
+
+task<void> server_handshake(gated_duo& d, io::result<void>* r) {
+  *r = co_await d.server->state.handshake();
+}
+
+task<void> handshake_and_cancel(gated_duo& d, cancel_probe* p, io::result<void>* rs,
+                                const bool* ready) {
+  co_await when_all(canceled_handshake(d, p), server_handshake(d, rs), canceler(d, p, ready));
+}
+
+task<void> watch_failure(gated_duo& d, bool* failed) {
+  while (!d.client->state.failure().has_value())
+    co_await sim_sleep(d.w, 100);
+  *failed = true;
+}
+
+task<void> fail_and_cancel(gated_duo& d, cancel_probe* p, io::result<void>* rs, bool* failed) {
+  co_await when_all(watch_failure(d, failed), handshake_and_cancel(d, p, rs, failed));
+}
+
+} // namespace
+
+TEST_CASE("tls stream: a read waiting for room in `out` observes its cancel token") {
+  gated_duo d;
+  io::result<void> rc, rs;
+  REQUIRE(d.w.run(gated_handshake(d, &rc, &rs)));
+  REQUIRE((rc.has_value() && rs.has_value()));
+  d.g.hold = true;
+  cancel_probe p;
+  REQUIRE(d.w.run(flood_and_cancel(d, &p)));
+  CHECK(p.sent);
+  CHECK(p.done_after_cancel);
+  REQUIRE(!p.status.has_value());
+  CHECK(p.status.error() == io::error::canceled);
+}
+
+TEST_CASE("tls stream: a handshake waiting for its flight to leave observes its cancel token") {
+  gated_duo d;
+  d.g.hold = true; // the ClientHello waits at the gate
+  cancel_probe p;
+  io::result<void> rs;
+  const bool ready = true;
+  REQUIRE(d.w.run(handshake_and_cancel(d, &p, &rs, &ready)));
+  CHECK(p.done_after_cancel);
+  REQUIRE(!p.hs.has_value());
+  CHECK(p.hs.error() == io::error::canceled);
+}
+
+TEST_CASE("tls stream: a failed handshake waiting for its alert to leave observes its token") {
+  gated_duo d("wrong.test");
+  d.g.hold_after = 1; // the ClientHello goes; the alert waits at the gate
+  cancel_probe p;
+  io::result<void> rs;
+  bool failed = false;
+  REQUIRE(d.w.run(fail_and_cancel(d, &p, &rs, &failed)));
+  CHECK(d.client->state.failure() == tls::alert::bad_certificate);
+  CHECK(p.done_after_cancel);
+  REQUIRE(!p.hs.has_value());
+  CHECK(p.hs.error() == io::error::connection_aborted);
 }
