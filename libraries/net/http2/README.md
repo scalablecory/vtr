@@ -21,8 +21,10 @@ parser (the footprint gates below).
   control frames.
 - `vtr/http2/priority.hpp`: `parse_priority` reads urgency and incremental from a
   Structured Fields Dictionary (RFC 8941), for the Priority field and PRIORITY_UPDATE.
-- `vtr/http2/connection.hpp` (`src/connection.cpp`): the sans-I/O connection for either
-  role over `connection_storage<MaxStreams, DecoderTable, EncoderTable, MaxBlock, MaxList,
+- `vtr/http2/connection.hpp` (`src/connection.cpp`: construction, stream table, errors;
+  `src/connection_receive.cpp`: framing and frames; `src/connection_headers.cpp`: field
+  blocks and their checks; `src/connection_send.cpp`: output): the sans-I/O connection for
+  either role over `connection_storage<MaxStreams, DecoderTable, EncoderTable, MaxBlock, MaxList,
   MaxFields>`. `receive()` consumes whole frames and returns at most one event (headers,
   data, reset, stream error, GOAWAY, connection error); `write_control()` writes what the
   protocol owes (SETTINGS and their acknowledgements, PING answers, WINDOW_UPDATE,

@@ -49,4 +49,17 @@ constexpr bool cookie_fresh(std::uint32_t cookie, std::int64_t now_ns) noexcept 
   return ((now - (cookie >> cookie_period_shift)) & 31) <= 1;
 }
 
+// IPv6's, shared by its sections (stack_ipv6.cpp, stack_nd6.cpp, stack_mld6.cpp,
+// stack_output6.cpp).
+inline constexpr io::ipv6_address all_nodes6 = io::ipv6_address::all_nodes();
+inline constexpr io::ipv6_address all_routers6 = io::ipv6_address::all_routers();
+
+inline time::instant after_ms(time::instant now, std::uint32_t ms) noexcept {
+  return now + time::milliseconds(ms);
+}
+inline bool reportable(const io::ipv6_address& g) noexcept {
+  // RFC 3810 6: never all-nodes, nor interface-local or reserved scopes.
+  return g != all_nodes6 && g.multicast_scope() > 1;
+}
+
 } // namespace vtr::net::internal
