@@ -451,8 +451,8 @@ int run_get(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
   std::string body;
   client_run r;
   exec::run(ex,
-            fetch(ring, ex, {io::ipv4_address::from_octets(127, 0, 0, 1), port}, ccfg,
-                  qs.config(), option(argc, argv, "--path", "/"), &body, &r),
+            fetch(ring, ex, {io::ipv4_address::from_octets(127, 0, 0, 1), port}, ccfg, qs.config(),
+                  option(argc, argv, "--path", "/"), &body, &r),
             ring);
   exec::drain(ex, ring);
   std::fprintf(stderr, "connected %d alpn %s close 0x%llx\n", r.connected, r.alpn.c_str(),

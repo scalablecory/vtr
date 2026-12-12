@@ -868,7 +868,8 @@ protected:
     }
   }
   template <class S>
-  result<void> quic_secret(quic_level& l, bool write, std::span<const std::byte> secret_in) noexcept {
+  result<void> quic_secret(quic_level& l, bool write,
+                           std::span<const std::byte> secret_in) noexcept {
     if (l == quic_level::application)
       return std::unexpected(alert::internal_error);
     l = l == quic_level::initial ? quic_level::handshake : quic_level::application;

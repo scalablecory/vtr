@@ -135,8 +135,8 @@ TEST_CASE("quic tls: a HelloRetryRequest at Initial, then the handshake complete
   // The client's first share is X25519; the server takes only P-256.
   using CP = tls::provider<tls::default_suites, tls::group_list<tls::x25519, tls::secp256r1>,
                            tls::default_schemes>;
-  using SP = tls::provider<tls::default_suites, tls::group_list<tls::secp256r1>,
-                           tls::default_schemes>;
+  using SP =
+      tls::provider<tls::default_suites, tls::group_list<tls::secp256r1>, tls::default_schemes>;
   tls_pair<CP> tc;
   tls_pair<SP> ts;
   tc.attach(h);

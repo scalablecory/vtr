@@ -119,8 +119,8 @@ vtr::task<void> serve_one(Transport t, slot& sl, Timers& timers, server_context&
         }
       }
       if (!served)
-        co_await vtr::http::serve_connection(st.handle(), timers, *ctx.conn_pool,
-                                             *ctx.resp_pool, ctx.g, ctx.http, ctx.stats, stop);
+        co_await vtr::http::serve_connection(st.handle(), timers, *ctx.conn_pool, *ctx.resp_pool,
+                                             ctx.g, ctx.http, ctx.stats, stop);
     } else {
       ++ctx.handshake_failures;
     }

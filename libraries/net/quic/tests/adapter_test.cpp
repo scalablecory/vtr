@@ -312,17 +312,21 @@ struct real_tls {
   static constexpr std::string_view alpn[] = {"hq-interop"};
   example::fixed_clock clock;
   random::seeded_source cent{21}, sent{22};
-  crypto::hmac_drbg cdrbg = std::move(*crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(cent)}));
-  crypto::hmac_drbg sdrbg = std::move(*crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(sent)}));
+  crypto::hmac_drbg cdrbg =
+      std::move(*crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(cent)}));
+  crypto::hmac_drbg sdrbg =
+      std::move(*crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(sent)}));
   std::vector<std::byte> leaf = example::unhex(example::leaf_hex);
   std::vector<std::byte> root = example::unhex(example::root_hex);
   std::span<const std::byte> chain[1] = {leaf};
   signer key = std::move(*signer::from_private(example::leaf_key()));
   x509::certificate anchors[1] = {*x509::parse_trust_anchor(root)};
   tls::x509_authenticator<provider::schemes> auth{anchors};
-  server_t::config scfg{
-      .random = sdrbg, .clock = tls::clock_ref(clock), .certificates = chain, .key = key,
-      .alpn = alpn};
+  server_t::config scfg{.random = sdrbg,
+                        .clock = tls::clock_ref(clock),
+                        .certificates = chain,
+                        .key = key,
+                        .alpn = alpn};
   client_t::config ccfg{.random = cdrbg,
                         .clock = tls::clock_ref(clock),
                         .authenticator = auth,

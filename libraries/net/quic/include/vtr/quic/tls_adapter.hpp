@@ -55,8 +55,7 @@ public:
   tls_status provide(level l, std::span<const std::byte> data,
                      handshake_sink& sink) noexcept override {
     sink_ = &sink;
-    const auto r =
-        machine().provide(static_cast<tls::quic_level>(l), data, std::span(scratch_));
+    const auto r = machine().provide(static_cast<tls::quic_level>(l), data, std::span(scratch_));
     sink_ = nullptr;
     return status(r);
   }
@@ -119,14 +118,11 @@ private:
 
 } // namespace detail
 
-template <tls::tls_provider P,
-          tls::authenticator A = tls::x509_authenticator<typename P::schemes>,
+template <tls::tls_provider P, tls::authenticator A = tls::x509_authenticator<typename P::schemes>,
           std::size_t Reassembly = 16384, std::size_t Ticket = 1024>
 class tls_client_session final
-    : public detail::tls_bridge<tls::client<detail::quic_provider<P>, A>, Reassembly, 1024,
-                                1024> {
-  using base =
-      detail::tls_bridge<tls::client<detail::quic_provider<P>, A>, Reassembly, 1024, 1024>;
+    : public detail::tls_bridge<tls::client<detail::quic_provider<P>, A>, Reassembly, 1024, 1024> {
+  using base = detail::tls_bridge<tls::client<detail::quic_provider<P>, A>, Reassembly, 1024, 1024>;
 
 public:
   using provider = detail::quic_provider<P>;
@@ -168,8 +164,8 @@ private:
 template <tls::tls_provider P, tls::tls_signer Signer, std::size_t Reassembly = 4096,
           std::size_t Scratch = 16384>
 class tls_server_session final
-    : public detail::tls_bridge<tls::server<detail::quic_provider<P>, Signer>, Reassembly,
-                                Scratch, 1024> {
+    : public detail::tls_bridge<tls::server<detail::quic_provider<P>, Signer>, Reassembly, Scratch,
+                                1024> {
 public:
   using provider = detail::quic_provider<P>;
   using config = tls::server_config<provider, Signer>;

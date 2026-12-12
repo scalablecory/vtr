@@ -91,11 +91,10 @@ outcome run(std::uint64_t seed, sim::link_config link, std::size_t body_size) {
                                 .stats = {},
                                 .conn_pool = &conn_pool,
                                 .resp_pool = &resp_pool};
-  tls::client_config<https_app::provider, https_app::auth_t> ccfg{
-      .random = k.cd,
-      .clock = tls::clock_ref(k.clock),
-      .authenticator = k.auth,
-      .server_name = "server.test"};
+  tls::client_config<https_app::provider, https_app::auth_t> ccfg{.random = k.cd,
+                                                                  .clock = tls::clock_ref(k.clock),
+                                                                  .authenticator = k.auth,
+                                                                  .server_name = "server.test"};
 #ifdef HTTPS_H2
   https_app::h2_server h2{.conn_pool = &conn_pool, .resp_pool = &resp_pool};
   https_app::h2_server* h2_ptr = &h2;

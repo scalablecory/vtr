@@ -57,7 +57,9 @@ struct recorder final : quic_handler {
     peer.assign(b.begin(), b.end());
     return true;
   }
-  void ticket(std::span<const std::byte> b) noexcept override { tickets.emplace_back(b.begin(), b.end()); }
+  void ticket(std::span<const std::byte> b) noexcept override {
+    tickets.emplace_back(b.begin(), b.end());
+  }
 };
 
 struct failure {
@@ -187,7 +189,8 @@ bytes edit(const bytes& msg, std::uint16_t drop, const bytes* session_id = nullp
   const std::size_t len = (std::size_t(body[at]) << 8) | std::size_t(body[at + 1]);
   bytes exts;
   for (std::size_t p = at + 2; p < at + 2 + len;) {
-    const std::uint16_t type = static_cast<std::uint16_t>((std::size_t(body[p]) << 8) | std::size_t(body[p + 1]));
+    const std::uint16_t type =
+        static_cast<std::uint16_t>((std::size_t(body[p]) << 8) | std::size_t(body[p + 1]));
     const std::size_t n = (std::size_t(body[p + 2]) << 8) | std::size_t(body[p + 3]);
     if (type != drop)
       exts.insert(exts.end(), body.begin() + static_cast<std::ptrdiff_t>(p),
@@ -197,8 +200,8 @@ bytes edit(const bytes& msg, std::uint16_t drop, const bytes* session_id = nullp
   head.push_back(static_cast<std::byte>(exts.size() >> 8));
   head.push_back(static_cast<std::byte>(exts.size()));
   head.insert(head.end(), exts.begin(), exts.end());
-  bytes out{msg[0], static_cast<std::byte>(head.size() >> 16), static_cast<std::byte>(head.size() >> 8),
-            static_cast<std::byte>(head.size())};
+  bytes out{msg[0], static_cast<std::byte>(head.size() >> 16),
+            static_cast<std::byte>(head.size() >> 8), static_cast<std::byte>(head.size())};
   out.insert(out.end(), head.begin(), head.end());
   return out;
 }
@@ -257,10 +260,10 @@ TEST_CASE("quic: messages travel at their levels, without records or compatibili
   // ServerHello at Initial; EncryptedExtensions, Certificate, CertificateVerify, server
   // Finished at Handshake; the client's Finished at Handshake; the ticket at 1-RTT.
   const std::vector<std::pair<quic_level, std::byte>> want{
-      {quic_level::initial, std::byte{1}},       {quic_level::initial, std::byte{2}},
-      {quic_level::handshake, std::byte{8}},     {quic_level::handshake, std::byte{11}},
-      {quic_level::handshake, std::byte{15}},    {quic_level::handshake, std::byte{20}},
-      {quic_level::handshake, std::byte{20}},    {quic_level::application, std::byte{4}}};
+      {quic_level::initial, std::byte{1}},    {quic_level::initial, std::byte{2}},
+      {quic_level::handshake, std::byte{8}},  {quic_level::handshake, std::byte{11}},
+      {quic_level::handshake, std::byte{15}}, {quic_level::handshake, std::byte{20}},
+      {quic_level::handshake, std::byte{20}}, {quic_level::application, std::byte{4}}};
   CHECK_EQ(seen.size(), want.size());
   REQUIRE(seen.size() == want.size());
   for (std::size_t i = 0; i < seen.size(); ++i) {
