@@ -28,13 +28,39 @@
 #include <cstring>
 #include <functional>
 #include <memory>
-#include <semaphore>
+#include <condition_variable>
+#include <mutex>
 #include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 namespace model {
+
+// A binary semaphore on a mutex and a condition variable. std::binary_semaphore (atomic
+// wait, futex) hung this checker now and then under load: a handoff whose wakeup was lost
+// stopped the run until ctest's timeout (2026-12-11: the mpsc case, which takes seconds,
+// ran past 1800 s in linux-clang). This one cannot lose a release.
+class handoff {
+public:
+  void release() {
+    {
+      std::lock_guard lock(m_);
+      ready_ = true;
+    }
+    cv_.notify_one();
+  }
+  void acquire() {
+    std::unique_lock lock(m_);
+    cv_.wait(lock, [this] { return ready_; });
+    ready_ = false;
+  }
+
+private:
+  std::mutex m_;
+  std::condition_variable cv_;
+  bool ready_ = false;
+};
 
 class scheduler;
 inline scheduler* current = nullptr;
@@ -57,7 +83,7 @@ inline void drain_stores() {
 class scheduler {
 public:
   struct thread_state {
-    std::binary_semaphore go{0};
+    handoff go;
     bool finished = false;
   };
 
@@ -150,7 +176,7 @@ public:
 private:
   std::vector<std::unique_ptr<thread_state>> threads_;
   std::vector<std::function<void()>> fns_;
-  std::binary_semaphore back_{0};
+  handoff back_;
 };
 
 inline void step() {
