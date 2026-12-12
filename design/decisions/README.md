@@ -68,5 +68,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0049](0049-board-emulation-environment.md) | QEMU from source, the board test harness and the device-tree compiler | proposed |
 | [0050](0050-kernel-image-boot-platform.md) | The AArch64 kernel-image platform | proposed |
 | [0051](0051-block-devices-and-storage-model.md) | Block devices, durability and the storage area | proposed |
+| [0052](0052-io-buffer-sources.md) | Buffer sources in the I/O contracts | proposed |
 
 Records are added to this index as they land.

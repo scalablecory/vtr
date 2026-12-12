@@ -13,8 +13,8 @@ thoughts well in it." Then: "add to it: Thread, Bluetooth, Meshtastic, MeshCore"
 ## Scope
 A review document, `plan/reviews/2026-12-11-gaps.md`: what the open phases, the
 architecture proposal and the library READMEs imply or promise that no phase carries,
-with evidence, dependencies, a suggested home and an order. No code, no decision
-records, no edits to `PLAN.md` or the phase files: every finding is a proposal for the
+with evidence, dependencies, a suggested home and an order. No code, one decision
+record (0052, proposed, added when the owner agreed with its shape), no edits to `PLAN.md` or the phase files: every finding is a proposal for the
 owner to place, start as its own branch, or rule out.
 
 Roadmap items the findings touch (none is changed here): phase 10's `tls` state machines
@@ -34,8 +34,12 @@ GAP-23).
       performance candidates, the stream-contract design, hosted sockets IPv4 only.
 - [ ] untested: every performance candidate in GAP-27 (reasoned from the code, not
       measured).
-- [ ] GAP-28 as a decision record amending 0011 and 0012, once the owner agrees with
-      its shape.
+- [x] GAP-28 as a decision record amending 0011 and 0012: decision 0052, proposed
+      (2026-12-11), with GAP-30's additions.
+- [x] Section H, one I/O model over more backends, GAP-30 to GAP-34 (2026-12-11):
+      what the concepts need, epoll, IOCP, Registered I/O, Windows I/O rings.
+- [ ] untested: section H's description of the Windows interfaces (from memory).
+- [ ] The owner's acceptance of decision 0052 as written.
 - [ ] untested: section F's protocol facts, licences and trademarks (from memory; each
       finding lists what to verify before it becomes a plan item).
 - [ ] untested: GAP-6's claim that ML-KEM's TLS code points are settled (from memory;
@@ -44,7 +48,11 @@ GAP-23).
 - [ ] Per the disposition: items added to phases at the close, or branches started.
 
 ## Decisions
-None written. GAP-9 (a compression library's area), GAP-13 (interface model) and GAP-19
+- 0052, buffer sources in the I/O contracts: proposed. The owner agreed with the read
+  capability's shape; the additions made for the Windows and epoll backends are not
+  yet seen. No code follows it on this branch.
+
+Not written: GAP-9 (a compression library's area), GAP-13 (interface model) and GAP-19
 (image signing) would each need a record before work starts.
 
 ## Changes to shared rules
@@ -104,3 +112,12 @@ whether third-party co-processor firmware and test peers are acceptable for them
   adds a `buffer_source` concept and a `buffered_read_stream` capability with the
   pool bound by the composition root; on the native stack the same call can hand
   over the receive frame without a copy.
+- 2026-12-11: the owner on GAP-28: "this sounds right. also: i want to support Windows
+  IOCP, Registered I/O, and IO Rings. i want the I/O concepts in this project to be
+  general, so that things built on top can be built in just one way. but, i want them
+  to extract maximum performance and not pay for what they don't need. we should also
+  add a linux epoll backend." Section H written and decision 0052 proposed. The
+  backends decide the design between them: Registered I/O takes only registered
+  memory, epoll and IOCP take any, so the stream names its buffer source and code
+  above draws from it, resolved at compile time. Scope of the review now includes a
+  decision record, which its first scope statement excluded.
