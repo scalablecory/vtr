@@ -70,7 +70,8 @@ stage_deps() {
     # check.py list's test names without a configure, against ctest's in every configured
     # tree; and the soft size rule's scanner.
     python3 tools/cmake_tests.py --self-test &&
-    python3 tools/size/size_check.py --self-test
+    python3 tools/size/size_check.py --self-test &&
+    python3 tools/mutate.py --self-test
 }
 
 stage_compliance() {
