@@ -77,9 +77,15 @@ function), hot-plug behind the hub, TLS, IPv6.
   shown to matter: with the pins at ALT0 QEMU gives the card to SDHOST and the test
   fails (`tools/mutate.py`).
 - Simulated twin (`examples/web-app/sim_rpi.cpp`, as `platforms/rpi-zero-2w`'s, with a
-  four-port hub model between the DWC2 model and the function, another device on its
-  first port and the ECM function on its third): `m1_sim_rpi_3b_usb`, `m1_sim_rpi_3b`,
-  `m1_sim_rpi_3b_stats`. Partial in the same way (a separate source mirroring `rpi.cpp`).
+  four-port hub model between the DWC2 model and the function, the LAN9514's own
+  Ethernet function (hal/lan95xx's model) on its first port, which the image passes over
+  as it must on a board, and the ECM function on its third): `m1_sim_rpi_3b_usb`,
+  `m1_sim_rpi_3b`, `m1_sim_rpi_3b_stats`. Its USB path is `rpi_usb.hpp`, the image's;
+  partial in the same way as the Zero 2 W's for the rest.
+- `rpi_3b_sd_sim`: the `rpi_3b_sd` image's twin; the demo's checks
+  (`platforms/aarch64-kernel/demo/sd_check.hpp`, compiled by both) over the SDHCI register
+  model and an SDSC card model of the QEMU test's shape, with and without a card. It does
+  not cover the GPIO routing or the interrupt binding (the QEMU test does).
 
 ## Benchmarks
 

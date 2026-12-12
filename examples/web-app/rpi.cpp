@@ -13,6 +13,7 @@
 #include "app.hpp"
 #include "native.hpp"
 #include "report_net.hpp"
+#include "rpi_usb.hpp" // the USB path, shared with the simulated twin (sim_rpi.cpp)
 
 #include <optional>
 #include <vtr/bcm2835/firmware.hpp>
@@ -26,11 +27,6 @@
 #include <vtr/telemetry/counters.hpp>
 #include <vtr/usb/cdc_ecm.hpp>
 #include <vtr/usb/enumerate.hpp>
-#if defined(VTR_WEB_APP_BOARD_RPI_3B)
-#include <vtr/usb/hub.hpp>
-#elif !defined(VTR_WEB_APP_BOARD_RPI_ZERO_2W)
-#error "a Raspberry Pi image names its board: VTR_WEB_APP_BOARD_RPI_3B or _ZERO_2W"
-#endif
 
 using namespace vtr;
 
@@ -40,11 +36,7 @@ using dma_t = machine::linear_dma_domain<aarch64::noncoherent_memory>;
 using host_t = dwc2::host<bus, dma_t>;
 using nic_type = usb::cdc::ecm_device<host_t, exec::executor, 32>;
 using dhcp_client = dhcp::client<net::udp_socket, exec::executor, notifying_dhcp_host>;
-#if defined(VTR_WEB_APP_BOARD_RPI_3B)
-constexpr const char* board_name = "rpi-3b";
-#else
-constexpr const char* board_name = "rpi-zero-2w";
-#endif
+using web_app::rpi::board_name;
 
 fixed_buffer_pool<16384, 40> conn_pool;
 fixed_buffer_pool<4096, 40> resp_pool;
@@ -98,28 +90,7 @@ struct env {
   void report_counters(Emit&& emit) const {
     web_app::report::stack(emit, st);
     web_app::report::dhcp(emit, dhcp.stats());
-    const auto& n = nic.stats();
-    const telemetry::counter v[] = {{"rx_frames", n.rx_frames},
-                                    {"tx_frames", n.tx_frames},
-                                    {"tx_full", n.tx_full},
-                                    {"tx_errors", n.tx_errors},
-                                    {"rx_errors", n.rx_errors},
-                                    {"rx_runts", n.rx_runts},
-                                    {"rx_too_long", n.rx_too_long},
-                                    {"link_changes", n.link_changes},
-                                    {"notify_errors", n.notify_errors}};
-    emit("ecm", std::span<const telemetry::counter>(v));
-    const auto& u = hc.stats();
-    const telemetry::counter w[] = {{"transfers", u.transfers},
-                                    {"stages", u.stages},
-                                    {"stalls", u.stalls},
-                                    {"transaction_errors", u.transaction_errors},
-                                    {"babble", u.babble},
-                                    {"bounced", u.bounced},
-                                    {"dma_map_failures", u.dma_map_failures},
-                                    {"cancels", u.cancels},
-                                    {"port_losses", u.port_losses}};
-    emit("dwc2", std::span<const telemetry::counter>(w));
+    web_app::rpi::report_usb(emit, nic, hc);
     web_app::report::executor(emit, ex);
     web_app::report::pool(emit, "pool.conn", ::conn_pool);
     web_app::report::pool(emit, "pool.resp", ::resp_pool);
@@ -175,83 +146,9 @@ task<void> service_usb(exec::interrupt_source& irq, io::cancel_token stop) {
   }
 }
 
-// The function's link notifications (ECM's NETWORK_CONNECTION), read by nic.run, reach
-// DHCP and mDNS as the virtio composition's link interrupts do. The ECM driver records
-// them; this looks at the record at the notification period.
-task<void> watch_link(exec::executor& ex, nic_type& nic, dhcp_client& dhcp, web_app::app<env>& a,
-                      io::cancel_token stop) {
-  while (co_await ex.sleep_for(time::milliseconds(250), stop)) {
-    if (auto up = nic.link_changed()) {
-      platform::print("link %s\n", *up ? "up" : "down");
-      dhcp.link_changed(*up);
-      a.responder.link_changed(*up);
-    }
-  }
-}
-
-// Finds the CDC-ECM function: on the root port (Zero 2 W), or on the first port of the hub
-// there that has one (3B). `d` is the function's device; `f` its ECM interfaces.
-struct usb_tree {
-  usb::device root;
-#if defined(VTR_WEB_APP_BOARD_RPI_3B)
-  usb::device function;
-  usb::hub_device<host_t, exec::executor>* hub = nullptr;
-#endif
-  usb::device& ecm_device() noexcept {
-#if defined(VTR_WEB_APP_BOARD_RPI_3B)
-    return function;
-#else
-    return root;
-#endif
-  }
-};
-
-task<io::result<usb::cdc::ecm_function>> find_function(exec::executor& ex, usb::device& d,
-                                                       lease& scratch) {
-  for (std::uint8_t i = 0; i < d.descriptor.configurations; ++i)
-    if (co_await usb::read_configuration(hc, ex, d, i, scratch, {}))
-      if (auto f = usb::cdc::find_ecm(scratch.bytes()))
-        co_return *f;
-  co_return std::unexpected(io::error::unsupported);
-}
-
-task<io::result<usb::cdc::ecm_function>> bring_up_usb(exec::executor& ex, usb_tree& t,
-                                                      lease& scratch) {
-  // The device connects some time after init powered the port: reset_root_port waits for
-  // it (root_connect_limit) and its debounce.
-  auto spd = co_await usb::reset_root_port(hc, ex, {});
-  if (!spd)
-    co_return std::unexpected(spd.error());
-  if (auto r = co_await usb::enumerate(hc, ex, *spd, 1, scratch, t.root, {}); !r)
-    co_return std::unexpected(r.error());
-#if defined(VTR_WEB_APP_BOARD_RPI_3B)
-  if (auto r = co_await t.hub->start(t.root, usb_pool.try_acquire(), {}); !r) {
-    platform::print("usb: the device on the root port is not a working hub (%d)\n",
-                    static_cast<int>(r.error()));
-    co_return std::unexpected(r.error());
-  }
-  platform::print("usb: hub %04x:%04x, %u ports\n", t.root.descriptor.vendor,
-                  t.root.descriptor.product, t.hub->ports());
-  for (std::uint8_t p = 1; p <= t.hub->ports(); ++p) {
-    // Address 1 is the hub; a device on port p gets 1 + p (at most 16), so one left
-    // addressed on an earlier port (not ECM) never shares an address with the next, and
-    // one that failed enumeration is left behind a disabled port (enumerate_port).
-    const auto address = static_cast<std::uint8_t>(1 + p);
-    if (!co_await t.hub->enumerate_port(p, address, scratch, t.function, {}))
-      continue;
-    if (auto f = co_await find_function(ex, t.function, scratch)) {
-      platform::print("usb: CDC-ECM on hub port %u\n", p);
-      co_return *f;
-    }
-  }
-  co_return std::unexpected(io::error::not_connected);
-#else
-  co_return co_await find_function(ex, t.root, scratch);
-#endif
-}
-
 // The USB devices live as long as the image (the function's pipes point into them).
-usb_tree tree;
+web_app::rpi::usb_tree<host_t> tree;
+unsigned link_events = 0;
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
 usb::hub_device<host_t, exec::executor>* hub_of(exec::executor& ex) {
   static usb::hub_device<host_t, exec::executor> hub(hc, ex);
@@ -268,7 +165,8 @@ task<void> bring_up(exec::executor& ex, exec::interrupt_source& irq, nic_type& n
   tree.hub = hub_of(ex);
 #endif
   lease scratch = usb_pool.try_acquire();
-  auto f = co_await bring_up_usb(ex, tree, scratch);
+  auto f = co_await web_app::rpi::find_ecm(hc, ex, tree, scratch, usb_pool.try_acquire(),
+                                           &platform::print);
   if (!f) {
     platform::print("usb: no CDC-ECM function (%d)\n", static_cast<int>(f.error()));
     co_return;
@@ -284,7 +182,7 @@ task<void> serve(exec::executor& ex, net::stack& st, nic_type& nic, dhcp_client&
                  web_app::app<env>& a, io::cancel_source& stop) {
   ex.spawn(net::receive_loop(st, nic, rx_pool, stop.token()));
   ex.spawn(nic.run(stop.token()));
-  ex.spawn(watch_link(ex, nic, dhcp, a, stop.token()));
+  ex.spawn(web_app::rpi::watch_link(ex, nic, dhcp, a, &platform::print, link_events, stop.token()));
   ex.spawn(dump_counters(ex, a, stop.token()));
   co_await a.run(stop.token());
 }

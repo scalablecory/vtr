@@ -69,8 +69,12 @@ hub (see `platforms/rpi-3b`), TLS (no TLS image for this board yet), IPv6.
   segment with fixed seeds. `m1_sim_rpi_zero_2w_usb` (bring-up as the image does it),
   `m1_sim_rpi_zero_2w` (six seeds of link faults with a cable pull reported by ECM
   notifications and starved pools, for 25 simulated minutes each), and
-  `m1_sim_rpi_zero_2w_stats`. Partial: it mirrors `rpi.cpp` in a separate source rather
-  than compiling it; exhaustion, idle and week scenarios stay with the virtio twin.
+  `m1_sim_rpi_zero_2w_stats`. The USB path (finding the function, the link watch, the
+  ECM and DWC2 counters) is `examples/web-app/rpi_usb.hpp`, compiled by the image and the
+  twin alike. Partial: the rest of `rpi.cpp` is mirrored, not compiled (the twin polls the
+  controller every pass, DMA without cache maintenance, heap coroutine frames, no serial
+  counter dump or test services: `sim_rpi.cpp`'s header); exhaustion, idle and week
+  scenarios stay with the virtio twin.
 
 ## Benchmarks
 
