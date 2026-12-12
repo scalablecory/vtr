@@ -79,6 +79,14 @@ are tracked in the owning [plan](../../plan/adhoc/smartvektor-patents.md).
 
 ## Optional bass dynamics
 
+Append `--meter` to the command to report each channel's processed float32 sample
+peak, DC, RMS, frame count and over-unity count before output encoding. The report
+includes a sample-peak gain recommendation; no gain is applied. This is not a
+reconstructed true-peak or loudness meter. Integer encoding/clamping can change
+the final WAV's metrics. Metered and unmetered runs produce identical audio.
+The reusable implementation is the independent `audio-meter` library. The app's
+optional synchronous render observer compiles away for ordinary simulated callers.
+
 Use [bass-dynamics.conf](bass-dynamics.conf) as an experimental starting point:
 
 ```sh

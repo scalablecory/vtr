@@ -21,6 +21,22 @@ struct pre_detail_cascade_layout {
 };
 static_assert(sizeof(cascade) == sizeof(pre_detail_cascade_layout));
 static_assert(alignof(cascade) == alignof(pre_detail_cascade_layout));
+TEST_CASE("audio-process: selected double publisher preserves finite headroom and array calls") {
+  const std::array<section_coefficients, 1> co{{{2, 0, 0, 0, 0}}};
+  std::array<section_state, 1> state{};
+  std::array<double, 1> scratch{}, output{};
+  basic_cascade<no_stage, double> bank;
+  REQUIRE(bank.bind(co, 1, state, scratch));
+  const std::array<float, 1> input{std::numeric_limits<float>::max()};
+  auto r = bank.process(input, output);
+  CHECK(r.produced == 1 && r.consumed == 1 && output[0] == 2. * input[0]);
+  CHECK(bank.ready() && bank.channels() == 1);
+  r = bank.process({reinterpret_cast<const float*>(output.data()), 1}, output);
+  CHECK(r.why == reason::failed && r.detail.code == error::alias && r.consumed == 0);
+  CHECK(!bank.ready());
+  bank.reset();
+  CHECK(bank.ready());
+}
 struct test_stage {
   std::size_t* calls = nullptr;
   bool residual = false, fail = false;

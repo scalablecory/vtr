@@ -134,3 +134,12 @@ Independent review: [ART-API-R1..R7](../reviews/2026-12-12-contour-artifact-api.
 R1..R6 contracts are resolved above; implementation and adversarial validation
 remain pending. R7 closes only when the baseline and versioned budgets are
 recorded before runtime tuning; no limits will be raised silently.
+
+WAV integration: a compile-selected synchronous observer receives each processed
+float32 block before sample encoding. The default observer compiles away; app
+workspace and portable processing stay unchanged. An explicit CLI `--meter`
+selects a caller-backed meter and reports per-channel pre-encoding sample peak,
+DC, RMS/count/over-unity plus a sample-peak gain recommendation. It never changes
+gain or implies reconstructed-peak protection. Observer failures preserve typed
+meter cause in caller-owned observer status and return a named observer origin;
+no report is printed for failed/truncated rendering. No new config parser keys.

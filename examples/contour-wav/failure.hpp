@@ -4,7 +4,14 @@
 #include <type_traits>
 #include <vtr/contour/dynamics.hpp>
 namespace wav_app {
-enum class origin { application, filter_bind, filter_process, dynamics_prepare, dynamics_bind };
+enum class origin {
+  application,
+  filter_bind,
+  filter_process,
+  dynamics_prepare,
+  dynamics_bind,
+  observer
+};
 struct failure {
   error code;
   origin source = origin::application;

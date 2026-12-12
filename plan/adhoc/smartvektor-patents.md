@@ -1186,3 +1186,12 @@ current research/design scope; they are not claimed complete by documentation.
   reveals strong folded-product candidates in deliberately fast/full-band controls
   and nonsteady high-Q windows; neither is called transparent. Independent
   response-matched alias references and resulting mechanism decisions stay open.
+- 2026-12-12: Runtime follow-through passes the 82 selected native cases plus
+  real WAV CLI and both new compiled examples: tracking bypass (failing-first
+  at four rates), independent caller-backed audio-meter, reusable audio-transition,
+  selected double publication, recursive stage readiness/effective equivalence/
+  rights-aware conflict queries, and opt-in WAV pre-encoding meter reports.
+  ART-RUN-R1/R2 both have compile-valid failing-first regressions and now pass.
+  Default float cascade layout/aggregate compatibility checks remain unchanged.
+  Full candidate artifact matrix, profiles/gates, mutations, additional convergence
+  references and fresh final review remain active work; this is not completion.

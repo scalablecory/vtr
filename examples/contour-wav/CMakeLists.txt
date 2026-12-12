@@ -1,4 +1,4 @@
-vtr_example(NAME contour_wav SOURCES main.cpp DEPS wav contour)
+vtr_example(NAME contour_wav SOURCES main.cpp DEPS wav contour audio-meter)
 vtr_test(NAME contour_wav_sim SOURCES sim.cpp DEPS wav contour LABELS "sim")
 vtr_fuzz(NAME contour_config_fuzz SOURCES config_fuzz.cpp DEPS wav contour CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 if(TARGET contour_wav AND VTR_BUILD_TESTS)

@@ -118,6 +118,7 @@ TEST_CASE("dynamics control: finite ramps retarget without resetting histories a
 }
 TEST_CASE("dynamics control: punch only ramps finish at zero amount while wet state freezes") {
   config c;
+  c.bypass = bypass_mode::freeze;
   auto p = prepare(10000, c);
   REQUIRE(p);
   std::array<vtr::signal_filter::section_state, 1> band{};

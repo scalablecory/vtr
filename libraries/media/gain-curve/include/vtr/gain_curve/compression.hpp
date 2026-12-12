@@ -7,6 +7,7 @@ namespace vtr::gain_curve {
 enum class error { invalid_parameter, invalid_input, unrepresentable };
 struct compression {
   double threshold_db = -24, ratio = 3, knee_db = 6, range_db = 6;
+  friend bool operator==(const compression&, const compression&) = default;
 };
 inline bool valid(compression c) noexcept {
   return fmath::isfinite(c.threshold_db) && fmath::isfinite(c.ratio) && c.ratio >= 1 &&

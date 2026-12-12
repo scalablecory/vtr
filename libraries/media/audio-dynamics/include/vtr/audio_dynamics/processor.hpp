@@ -38,6 +38,34 @@ public:
   processor& operator=(processor&&) = delete;
   static constexpr std::size_t input_window_frames = 1, output_window_frames = 1;
   bool bound(std::size_t channels) const noexcept { return plan_ && layout_.channels == channels; }
+  bool ready() const noexcept {
+    if (!plan_ || failed_)
+      return false;
+    for (const auto& s : work_.band_states)
+      if (!fmath::isfinite(s.z1) || !fmath::isfinite(s.z2))
+        return false;
+    for (std::size_t g = 0; g < layout_.groups; ++g)
+      if (!controller::evaluate(plan_->control(), work_.controls[g], 0, ramp_.current()))
+        return false;
+    return true;
+  }
+  bool same_configuration(const processor& other) const noexcept {
+    if (!ready() || !other.ready() || ramp_remaining() || other.ramp_remaining() ||
+        layout_.channels != other.layout_.channels || layout_.groups != other.layout_.groups ||
+        plan_->sample_rate() != other.plan_->sample_rate())
+      return false;
+    auto a = plan_->settings(), b = other.plan_->settings();
+    a.amount = current_controls().amount;
+    a.punch_preserve = current_controls().punch_preserve;
+    b.amount = other.current_controls().amount;
+    b.punch_preserve = other.current_controls().punch_preserve;
+    if (a != b)
+      return false;
+    for (std::size_t c = 0; c < layout_.channels; ++c)
+      if (group(c) != other.group(c))
+        return false;
+    return true;
+  }
   fault last_fault() const noexcept { return fault_; }
   controls current_controls() const noexcept { return ramp_.current(); }
   controls target_controls() const noexcept { return ramp_.target(); }
@@ -60,6 +88,12 @@ public:
       for (const auto& b : other.regions())
         if ((a.exclusive || b.exclusive) && memory_overlaps(a.data, a.bytes, b.data, b.bytes))
           return true;
+    return false;
+  }
+  bool conflicts_region(const void* p, std::size_t n, bool exclusive) const noexcept {
+    for (const auto& r : regions())
+      if ((exclusive || r.exclusive) && memory_overlaps(p, n, r.data, r.bytes))
+        return true;
     return false;
   }
   std::expected<void, error> bind(const prepared& plan, link_layout layout,
@@ -151,7 +185,8 @@ public:
     ramp_.advance(); // Punch-only updates still finish when wet arithmetic is bypassed.
     const auto control = ramp_.current();
     const auto& cfg = plan_->settings();
-    if (control.amount == 0 || cfg.curve.range_db == 0 || cfg.curve.ratio == 1) {
+    if ((control.amount == 0 && cfg.bypass == bypass_mode::freeze) || cfg.curve.range_db == 0 ||
+        cfg.curve.ratio == 1) {
       for (auto& g : work_.controls)
         g.gain_db = 0;
       return {};

@@ -12,6 +12,12 @@ bandpass preparation, power estimation and gain-curve primitives, independently
 of Contour or file I/O. `prepare(rate, config)` returns an immutable prepared
 plan; `valid(config)` checks rate-independent controls.
 
+Prepared plans expose `sample_rate()`. Passive `ready`, `same_configuration` and
+rights-aware `conflicts_region` support structural transitions without resetting
+excited histories. Effective configuration compares every prepared setting/rate,
+actual settled live controls, bypass policy and group mapping; pending ramps
+prevent equivalence. Histories are deliberately not configuration.
+
 For each linked group, mean channel power drives fast/body estimates. Their
 relative dB level supplies bounded onset relief of a soft-knee sustained cut.
 A smoothed dB gain weights the band: `out = in + (gain-1)*band(in)`.
@@ -80,8 +86,11 @@ external sample-rate limits. Invalid power arithmetic returns overflow.
 
 The level convention is per-channel mean square: constant unit amplitude is
 0 dBFS and a full-scale sine is -3.0103 dBFS. The floor suppresses control action,
-without gating audio. Amount zero, range zero and ratio one are identity paths
-that freeze unused band/envelope state, set the reported gain to zero and keep
+without gating audio. Amount zero is exact dry output; default `bypass_mode::track`
+keeps band and controller histories warm to prevent stale-history re-enable
+transients. Explicit `bypass_mode::freeze` skips that work at zero amount, with
+measured re-enable consequences. Range zero and ratio one are structural identity
+paths that freeze unused histories. These paths set reported gain to zero and keep
 control ramps advancing; input/view validation remains active.
 
 ## Known hazards

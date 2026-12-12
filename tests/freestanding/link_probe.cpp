@@ -12,7 +12,9 @@
 #include <vtr/allocators/arena.hpp>
 #include <vtr/allocators/heap.hpp>
 #include <vtr/allocators/provider.hpp>
+#include <vtr/audio_meter/meter.hpp>
 #include <vtr/audio_process/serial.hpp>
+#include <vtr/audio_transition/processor.hpp>
 #include <vtr/buffer/chain.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/buffer/shared.hpp>
@@ -133,6 +135,32 @@ int vtr::platform::app_main() noexcept {
   if (!serial.bind(*coefficients, 1, {states, work}, .7, 1, wet) || !dyn.set_controls({.5, .9}) ||
       serial.process(decoded, output).produced != 1)
     return 10;
+  serial.unbind();
+  using transition_bank = audio_process::basic_cascade<audio_process::no_stage, double>;
+  transition_bank a, b;
+  std::array<signal_filter::section_state, 4> target_states{};
+  std::array<double, 1> target_work{}, source_frame{}, target_frame{};
+  if (!a.bind(*coefficients, 1, states, work) ||
+      !b.bind(*coefficients, 1, target_states, target_work, 1, .5))
+    return 11;
+  audio_transition::processor<transition_bank> transition;
+  if (!transition.bind(a, 1, {source_frame, target_frame}) || !transition.transition_to(b, {4, 2}))
+    return 12;
+  const std::array<float, 6> transition_input{.25f, .5f, .25f, .5f, .25f, .5f};
+  std::array<float, 6> transition_output{};
+  if (transition.process(transition_input, transition_output).produced != 6 ||
+      transition.active_bank() != &b)
+    return 13;
+  std::array<audio_meter::channel_state, 1> meter_states{};
+  audio_meter::processor meter;
+  if (!meter.bind(1, meter_states))
+    return 14;
+  for (float sample : transition_output)
+    if (!meter.process(std::span(&sample, 1)))
+      return 15;
+  const auto reading = meter.read(0);
+  if (!reading || reading->count != 6 || reading->rms <= 0)
+    return 16;
   platform::print("freestanding link probe ok\n");
   return 0;
 }

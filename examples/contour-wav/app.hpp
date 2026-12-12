@@ -2,6 +2,7 @@
 #include "io.hpp"
 #include "prepare.hpp"
 namespace wav_app {
+struct no_observer {};
 struct workspace {
   std::span<vtr::signal_filter::section_state> states;
   std::span<double> scratch;
@@ -18,11 +19,12 @@ inline bool dynamics_enabled(settings cfg) noexcept {
 // Source is positioned at first audio byte. Fixed 256-frame working blocks,
 // caller storage, partial I/O handling; same composition used by the file app
 // and deterministic memory-source/sink tests. Zero-extension tail is explicit.
-template <class Source, class Sink, class Stage = vtr::audio_process::no_stage>
+template <class Source, class Sink, class Stage = vtr::audio_process::no_stage,
+          class Observer = no_observer>
 std::expected<void, failure>
 render_with_stage(Source& source, Sink& sink, const vtr::wav::reader& reader, settings cfg,
                   std::span<const vtr::signal_filter::section_coefficients> sections,
-                  workspace work, Stage stage = {}) {
+                  workspace work, Stage stage = {}, Observer observer = {}) {
   const auto in = reader.info();
   auto out = in;
   out.encoding = cfg.output;
@@ -75,6 +77,10 @@ render_with_stage(Source& source, Sink& sink, const vtr::wav::reader& reader, se
           attach(f, *result.stage_detail);
       return std::unexpected(f);
     }
+    if constexpr (!std::is_same_v<Observer, no_observer>) {
+      if (auto observed = observer(samples); !observed)
+        return std::unexpected(observed.error());
+    }
     auto bytes = work.bytes.first(frames * out.frame_bytes());
     if (!vtr::audio_sample::encode(out.encoding, samples, bytes, cfg.clipping))
       return std::unexpected(error::conversion);
@@ -106,12 +112,14 @@ render_with_stage(Source& source, Sink& sink, const vtr::wav::reader& reader, se
   }
   return {};
 }
-template <class Source, class Sink>
+template <class Source, class Sink, class Observer = no_observer>
 std::expected<void, failure>
 render(Source& source, Sink& sink, const vtr::wav::reader& reader, settings cfg,
-       std::span<const vtr::signal_filter::section_coefficients> sections, workspace work) {
+       std::span<const vtr::signal_filter::section_coefficients> sections, workspace work,
+       Observer observer = {}) {
   if (!dynamics_enabled(cfg))
-    return render_with_stage(source, sink, reader, cfg, sections, work);
+    return render_with_stage(source, sink, reader, cfg, sections, work,
+                             vtr::audio_process::no_stage{}, observer);
   const auto plan = vtr::audio_dynamics::prepare(reader.info().sample_rate, cfg.dynamics);
   if (!plan)
     return std::unexpected(
@@ -126,6 +134,6 @@ render(Source& source, Sink& sink, const vtr::wav::reader& reader, settings cfg,
       !r)
     return std::unexpected(dynamics_failure(error::storage, origin::dynamics_bind, {r.error()}));
   return render_with_stage(source, sink, reader, cfg, sections, work,
-                           vtr::contour::dynamics_stage{&dynamics});
+                           vtr::contour::dynamics_stage{&dynamics}, observer);
 }
 } // namespace wav_app

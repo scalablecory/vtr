@@ -5,6 +5,8 @@ import subprocess
 import sys
 import tempfile
 import wave
+import math
+import re
 
 binary = pathlib.Path(sys.argv[1]).resolve()
 with tempfile.TemporaryDirectory() as directory:
@@ -41,6 +43,24 @@ with tempfile.TemporaryDirectory() as directory:
     actual=struct.unpack('<'+'f'*len(values),chunks[b'data'])
     assert all(abs(x)<100 for x in actual)
     assert any(abs(x-y/32768)>1e-4 for x,y in zip(actual,values))
+    metered=root/'metered.wav'
+    measured=run(source,metered,config,'--meter')
+    assert measured.returncode==0,measured.stderr
+    assert metered.read_bytes()==data
+    lines=[line for line in measured.stderr.decode().splitlines() if line.startswith('meter pre-encoding')]
+    assert len(lines)==2
+    for channel,line in enumerate(lines):
+        fields=dict(re.findall(r'(\w+)=([^ ]+)',line))
+        samples=actual[channel::2]
+        peak=max(abs(x) for x in samples)
+        rms=math.sqrt(math.fsum(x*x for x in samples)/len(samples))
+        dc=math.fsum(samples)/len(samples)
+        assert int(fields['channel'])==channel and int(fields['count'])==len(samples)
+        assert float(fields['peak'])==peak
+        assert abs(float(fields['rms'])-rms)<=rms*2e-12
+        assert abs(float(fields['dc'])-dc)<=peak*2e-12
+        assert int(fields['over_unity'])==sum(abs(x)>1 for x in samples)
+        assert float(fields['sample_peak_gain'])==(1/peak if peak>1 else 1)
     output.unlink()
     for encoding,width,tag in [('pcm8',1,1),('pcm24',3,1),('pcm32',4,1),('float64',8,3)]:
         config.write_text(f'strength=0\noutput={encoding}\n')

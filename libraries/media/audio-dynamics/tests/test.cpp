@@ -18,6 +18,45 @@ struct fixture {
                        std::span(e).first(count)}));
   }
 };
+TEST_CASE("dynamics: default bypass tracks changed input and reenables against warm reference") {
+  for (double rate : {10000., 11111.25, 48000., 192000.}) {
+    config c;
+    c.amount = .8;
+    auto p = prepare(rate, c);
+    c.amount = 1;
+    auto warm = prepare(rate, c);
+    REQUIRE(p && warm);
+    fixture f, reference;
+    f.bind(*p, 1);
+    reference.bind(*warm, 1);
+    vtr::signal_filter::section_state bp{};
+    double worst = 0;
+    for (std::size_t n = 0; n < static_cast<std::size_t>(rate * 1.1); ++n) {
+      if (n == static_cast<std::size_t>(.2 * rate))
+        REQUIRE(f.node.set_controls({0, .75}));
+      if (n == static_cast<std::size_t>(.9 * rate))
+        REQUIRE(f.node.set_controls({1, .75}));
+      const double t = static_cast<double>(n) / rate;
+      const float sample =
+          static_cast<float>(t < .5 ? .7 * std::sin(2 * 3.14159265358979323846 * 120 * t)
+                                    : .105 * std::sin(2 * 3.14159265358979323846 * 370 * t + 1.2));
+      std::array<double, 1> x{sample}, r{sample};
+      REQUIRE(f.node.process(x));
+      REQUIRE(reference.node.process(r));
+      const auto next = vtr::signal_filter::evaluate(p->coefficients(), bp, sample);
+      bp = next.next;
+      if (f.node.current_controls().amount == 0)
+        CHECK(x[0] == sample);
+      if (n >= static_cast<std::size_t>(.9 * rate)) {
+        const double db = f.node.current_controls().amount *
+                          (reference.groups[0].sustain_db + reference.groups[0].relief_db);
+        const double expected = sample + (std::pow(10., db / 20) - 1) * next.output;
+        worst = std::max(worst, std::abs(x[0] - expected));
+      }
+    }
+    CHECK(worst <= 2e-6);
+  }
+}
 TEST_CASE("dynamics: preparation validates all controls and fractional sample rates") {
   for (double r : {10000., 11111.25, 44100., 48000., 96000., 192000.}) {
     auto p = prepare(r);
@@ -208,6 +247,7 @@ TEST_CASE("dynamics: frame atomic faults stay sticky and zero amount skips wet a
   x = {.1, .2};
   CHECK(!f.node.process(x));
   c.amount = 0;
+  c.bypass = bypass_mode::freeze;
   auto off = prepare(48000, c);
   REQUIRE(off);
   f.bind(*off);

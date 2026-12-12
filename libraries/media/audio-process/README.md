@@ -40,6 +40,16 @@ Detail is absent on success, zero progress and unrelated base failures. The
 default/untyped path retains base-only errors with no detail fields. Zero global
 strength skips the entire wet stage. Reset also resets the selected stage.
 
+`basic_cascade<Stage,double>` selects double output, admitting finite double
+headroom before a surrounding mixer performs the final float32 conversion. The
+default float specialization retains its non-template process signature, layout
+and float-range checks. Double input/output overlap is rejected; exact float
+in-place behavior is unchanged. `channels`, `ready`, `aliases`, `conflicts` and
+`same_configuration` are passive transition queries. Readiness/equivalence recurse
+through selected stages; unsupported custom introspection fails closed. Rights-aware
+`conflicts_region(pointer,bytes,exclusive)` includes root coefficients and nested
+stage regions, allowing shared immutable plans while rejecting writable overlaps.
+
 `workspace_view{.states=..., .scratch=...}` groups caller storage; the earlier
 positional bind overload remains supported. `serial.hpp` offers
 `serial_stage<Stage,N>` for fixed-length homogeneous wet stages. It checks each

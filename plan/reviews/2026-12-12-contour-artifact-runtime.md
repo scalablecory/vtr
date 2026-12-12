@@ -70,12 +70,22 @@ the provenance of every possible externally forged state.
 ## Read scope and known draft limits
 
 Read in full for this pass: new `audio-meter` and `audio-transition` headers,
-their complete initial unit tests and READMEs; current `audio-process/cascade.hpp`;
+their complete initial unit tests, READMEs, examples, benchmarks and CMake files;
+current `audio-process/cascade.hpp`;
 and its changed tests. Relevant dynamics/serial/Contour headers were read in full
 in the preceding API review. Recursive dynamics readiness/equivalence/tracking
 and additional integration tests are known author work still pending, not new
 findings merely because they are absent in this draft. No complete library gate
 or artifact-quality approval is implied.
+
+The reviewed cancellation implementation starts a return from the last committed
+weight, retains the target through successful zero-weight publication, and does
+not release either bank on a sticky failure. No new cancellation-state defect
+was found in this source pass. Meter all-channel input/state/count preflight
+precedes accumulation; finite float32 values with uint64 counts keep sums and
+squared sums safely within binary64 range. Its initial tests check the proposed
+numerical tolerances on four scale families, but the broader accuracy/domain
+obligation remains part of the author's ongoing validation work.
 
 The original API review remains unchanged. Carry unresolved runtime findings into
 the owning plan; commit this report before source fixes.

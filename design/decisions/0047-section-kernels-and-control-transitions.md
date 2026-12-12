@@ -72,3 +72,25 @@ separate component task; the implemented policy rejects requests it cannot admit
 RF-01/RF-02 table-borrow/EOF behavior was independently reviewed before correction.
 The plan records regression, mutation, release-gate and conditioning results as
 they complete. No original-ZO circuit values or preferred texture is inferred.
+
+## Production streaming transitions (2026-12-12)
+
+The owner authorized the artifact/limitations plan after an API review.
+`audio-transition` promotes caller-backed two-bank transitions into a shippable
+component. Unlike the older test model it preserves pre-bound bank histories,
+supports warmup and bounded cancel-to-source, and commits the active borrow only
+after a successful endpoint publication. Linear weights sum to one: equal-power
+mixing would boost identical correlated streams. Phase cancellation is an explicit
+tradeoff; cold candidate histories remain the caller's preparation choice.
+
+Selected double-output cascades defer float range/rounding to the final publisher;
+default float output/layout remains unchanged. Recursive readiness, effective
+configuration equivalence and rights-aware storage conflict queries make nested
+stage ownership inspectable without resetting the excited source. ART-API-R1..R5
+and ART-RUN-R1 drive the tests; unsupported custom stage introspection fails closed.
+
+Independent `audio-meter` reports sample peak/DC/RMS with float32 inputs, double
+compensated moments and uint64 counts. Full valid float32 moment sums fit double,
+so scaled RMS storage is unnecessary. Explicit preflight rejects bad input/state/
+counts atomically. No processing gain, denoising or limiting follows from a meter.
+Offline interpolation remains separate and carries convergence/error caveats.

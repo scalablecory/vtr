@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-audio-transition VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+vtr_library(NAME audio-transition KIND portable HEADER_ONLY DEPS audio-process)
+vtr_test(NAME audio_transition_test SOURCES tests/test.cpp DEPS audio-transition contour)
+vtr_benchmark(NAME audio_transition_bench SOURCES benchmarks/bench.cpp DEPS audio-transition)
+vtr_example(NAME audio_transition_example SOURCES examples/example.cpp DEPS audio-transition RUN FOOTPRINT audio-transition)

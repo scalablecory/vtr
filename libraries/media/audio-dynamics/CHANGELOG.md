@@ -2,6 +2,10 @@
 
 ## 0.1.0 — 2026-12-12
 
+- Default zero-amount tracking keeps filter/detector histories warm with exact
+  dry output; explicit freeze remains available. Add readiness, rate/effective
+  configuration equivalence and rights-aware storage queries for transitions.
+
 - API-reviewed follow-through: split control/preparation/workspace/processor
   headers, named workspace binding, separate cold link geometry and noncopyable
   processors. Experimental bind callers must migrate to the new typed views.

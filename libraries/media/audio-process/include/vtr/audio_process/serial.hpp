@@ -41,6 +41,31 @@ public:
   bool aliases(const void* p, std::size_t n) const noexcept {
     return alias_fault(p, n).has_value();
   }
+  bool ready(std::size_t channels) const noexcept {
+    for (const auto& s : stages_)
+      if (!s.ready(channels))
+        return false;
+    return true;
+  }
+  bool same_configuration(const serial_stage& other) const noexcept {
+    for (std::size_t i = 0; i < N; ++i)
+      if (!stages_[i].same_configuration(other.stages_[i]))
+        return false;
+    return true;
+  }
+  bool conflicts(const serial_stage& other) const noexcept {
+    for (const auto& a : stages_)
+      for (const auto& b : other.stages_)
+        if (a.conflicts(b))
+          return true;
+    return false;
+  }
+  bool conflicts_region(const void* p, std::size_t n, bool exclusive) const noexcept {
+    for (const auto& s : stages_)
+      if (s.conflicts_region(p, n, exclusive))
+        return true;
+    return false;
+  }
   void reset() noexcept {
     for (auto& s : stages_)
       s.reset();

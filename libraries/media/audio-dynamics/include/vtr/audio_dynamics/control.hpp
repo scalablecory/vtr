@@ -40,6 +40,7 @@ struct controller_config {
   double engage_seconds = .03, recover_seconds = .12;
   double relief_rise_seconds = .005, relief_fall_seconds = .03, control_seconds = .01;
   double onset_db = 3, onset_width_db = 6, floor_db = -120;
+  friend bool operator==(const controller_config&, const controller_config&) = default;
 };
 inline bool valid(controller_config c) noexcept {
   const double values[]{c.fast_seconds,        c.body_seconds,

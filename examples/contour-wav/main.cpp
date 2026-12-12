@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "meter.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -139,8 +140,9 @@ auto allocate(std::size_t n) {
 }
 } // namespace
 int main(int argc, char** argv) {
-  if (argc != 4) {
-    std::fprintf(stderr, "usage: contour_wav INPUT.wav OUTPUT.wav CONFIG.txt\n");
+  const bool report_meter = argc == 5 && std::string_view(argv[4]) == "--meter";
+  if (argc != 4 && !report_meter) {
+    std::fprintf(stderr, "usage: contour_wav INPUT.wav OUTPUT.wav CONFIG.txt [--meter]\n");
     return 2;
   }
   using file_ptr = std::unique_ptr<std::FILE, close_file>;
@@ -228,22 +230,35 @@ int main(int argc, char** argv) {
     return 1;
   }
   io_file sink{output};
-  const auto result = wav_app::render(
-      source, sink, *reader, *config, {co.get(), count},
-      {.states = {states.get(), size->states},
-       .scratch = {scratch.get(), size->scratch},
-       .samples = {samples.get(), samples_count},
-       .bytes = {bytes.get(), bytes_count},
-       .dynamics_states = {dynamic_states.get(), dynamics ? dynamic_size->band_states : 0},
-       .dynamics_groups = {dynamic_groups.get(), dynamics ? dynamic_size->groups : 0},
-       .dynamics_bands = {dynamic_bands.get(), dynamics ? dynamic_size->band_scratch : 0},
-       .dynamics_energy = {dynamic_energy.get(), dynamics ? dynamic_size->energy_scratch : 0},
-       .dynamics_links = {dynamic_links.get(), dynamics ? dynamic_size->link_groups : 0}});
+  const wav_app::workspace workspace{
+      .states = {states.get(), size->states},
+      .scratch = {scratch.get(), size->scratch},
+      .samples = {samples.get(), samples_count},
+      .bytes = {bytes.get(), bytes_count},
+      .dynamics_states = {dynamic_states.get(), dynamics ? dynamic_size->band_states : 0},
+      .dynamics_groups = {dynamic_groups.get(), dynamics ? dynamic_size->groups : 0},
+      .dynamics_bands = {dynamic_bands.get(), dynamics ? dynamic_size->band_scratch : 0},
+      .dynamics_energy = {dynamic_energy.get(), dynamics ? dynamic_size->energy_scratch : 0},
+      .dynamics_links = {dynamic_links.get(), dynamics ? dynamic_size->link_groups : 0}};
+  auto meter_state = allocate<vtr::audio_meter::channel_state>(report_meter ? channels : 0);
+  vtr::audio_meter::processor meter;
+  std::optional<vtr::audio_meter::fault> meter_fault;
+  std::expected<void, wav_app::failure> result;
+  if (report_meter && (!meter_state || !meter.bind(channels, {meter_state.get(), channels})))
+    result = std::unexpected(wav_app::error::storage);
+  else if (report_meter)
+    result = wav_app::render(source, sink, *reader, *config, {co.get(), count}, workspace,
+                             wav_app::meter_observer{meter, meter_fault});
+  else
+    result = wav_app::render(source, sink, *reader, *config, {co.get(), count}, workspace);
   const bool closed = std::fclose(output) == 0;
   if (!result || !closed) {
     std::fprintf(stderr, "%s\n", result ? "output close failed" : diagnostic(result.error()));
     if (!result)
       detail(result.error());
+    if (meter_fault)
+      std::fprintf(stderr, "meter failure: code=%u channel=%zu\n",
+                   static_cast<unsigned>(meter_fault->code), meter_fault->channel);
     if (std::remove(argv[2]) == 0)
       std::fprintf(stderr, "incomplete output removed\n");
     else
@@ -253,5 +268,20 @@ int main(int argc, char** argv) {
   std::fprintf(stderr,
                "Wrote %u Hz, %u channels; hypothetical patent model, uncalibrated ZO response\n",
                reader->info().sample_rate, channels);
+  if (report_meter)
+    for (std::size_t channel = 0; channel < channels; ++channel) {
+      const auto reading = meter.read(channel);
+      if (!reading) {
+        std::fprintf(stderr, "meter reading failed\n");
+        return 1;
+      }
+      const auto& r = *reading;
+      std::fprintf(stderr,
+                   "meter pre-encoding channel=%zu count=%llu peak=%.17g dc=%.17g rms=%.17g "
+                   "over_unity=%llu sample_peak_gain=%.17g\n",
+                   channel, static_cast<unsigned long long>(r.count), r.sample_peak, r.dc, r.rms,
+                   static_cast<unsigned long long>(r.over_unity),
+                   r.sample_peak > 1 ? 1 / r.sample_peak : 1);
+    }
   return 0;
 }
