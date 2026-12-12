@@ -1168,6 +1168,31 @@ TEST_CASE("netstack-ipv6: bad UDP datagrams are dropped; one for no socket draws
   advance(t.n, milliseconds(1));
 }
 
+// Review P9D-4: as for IPv4 (steering_test), another core's ephemeral port may be open
+// there; the core a datagram for it reached sends no port unreachable.
+TEST_CASE("netstack-ipv6: a datagram for another share's ephemeral port draws no port "
+          "unreachable") {
+  lab t(1, [](net::stack_config& c) {
+    c.flow_share = 3;
+    c.flow_shares = 4;
+  });
+  REQUIRE(t.link_local_up());
+  for (const std::uint16_t port : {std::uint16_t{49152}, std::uint16_t{49155}, std::uint16_t{9}})
+    t.peer.send(ipv6_frame(t.mac(), peer_ll, t.ll(), v6::next::udp,
+                           udp6_msg(peer_ll, t.ll(), 4000, port, 10), 64));
+  advance(t.n, milliseconds(10));
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), na_msg(peer_ll, true, true)));
+  advance(t.n, milliseconds(10));
+  CHECK_EQ(t.h.net.ipv6_stats()->udp_no_port, 3u);
+  const auto errors = t.peer.icmp(icmp6::type::dest_unreachable);
+  REQUIRE(errors.size() == 2u); // 49155 (its own share) and 9, not 49152
+  for (const auto& e : errors) {
+    const auto info = icmp6::parse_error(e.upper, e.h.source);
+    REQUIRE(info.has_value());
+    CHECK(load_be16(info->transport.data() + 2) != 49152);
+  }
+}
+
 TEST_CASE("netstack-ipv6: udp6 sends: multicast with hop limit 1, too long refused, no source "
           "or route") {
   lab t;
@@ -2602,7 +2627,11 @@ TEST_CASE("netstack-ipv6: every packet the host sends but TCP's has traffic clas
     if (auto s = decode(f); s && s->protocol != v6::next::tcp) {
       ++seen;
       CHECK_EQ(s->h.traffic_class, 0);
-      CHECK_EQ(s->h.flow_label, 0u);
+      // Flows (UDP, the echo reply) carry their label; the rest, which is no flow, 0.
+      const bool flow = s->protocol == v6::next::udp ||
+                        (s->protocol == v6::next::icmp6 &&
+                         std::to_integer<std::uint8_t>(s->upper[0]) == icmp6::type::echo_reply);
+      CHECK_EQ(s->h.flow_label != 0u, flow);
     }
   CHECK(seen >= 8u); // MLD reports, DAD, router solicitations, UDP, echo reply, the error
 }
@@ -3618,6 +3647,19 @@ TEST_CASE("netstack-ipv6: with SYN cookies a flood over IPv6 evicts nothing, and
   CHECK(out[0].acknowledgment == tcp::seq{7001});
   CHECK_EQ(out[0].mss, 1440); // the link MTU less IPv6's 60 bytes of headers
   CHECK_EQ(t.h.net.connections_in_use(), full);
+  // The flow's label, on the cookie SYN-ACK as on the connection's segments later (RFC 6437).
+  const std::uint32_t label = t.h.net.ipv6_flow_label(t.ll(), peer_ll, v6::next::tcp, 80, 41000);
+  const auto labels_to_41000 = [&](std::size_t first) {
+    std::size_t n = 0;
+    for (std::size_t i = first; i < t.peer.captured.size(); ++i)
+      if (auto s = decode(t.peer.captured[i]);
+          s && s->protocol == v6::next::tcp && load_be16(s->upper.data() + 2) == 41000) {
+        ++n;
+        CHECK_EQ(s->h.flow_label, label);
+      }
+    return n;
+  };
+  CHECK_EQ(labels_to_41000(from), 1u);
   // Its ACK with data: a connection the listener accepts.
   const std::byte hello[5] = {std::byte{'h'}, std::byte{'e'}, std::byte{'l'}, std::byte{'l'},
                               std::byte{'o'}};
@@ -3640,6 +3682,7 @@ TEST_CASE("netstack-ipv6: with SYN cookies a flood over IPv6 evicts nothing, and
   out = tcp6_to(t.peer, 41000, from);
   REQUIRE(!out.empty());
   CHECK(out.back().acknowledgment == tcp::seq{7006});
+  CHECK(labels_to_41000(from) >= 1u);
 }
 
 TEST_CASE("netstack-ipv6: a forged, altered or stale SYN cookie over IPv6 is reset, not "
@@ -4591,4 +4634,352 @@ TEST_CASE("netstack-ipv6: TCP's forward progress confirms its peer's reachabilit
   CHECK_EQ(probes, 0u);
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
+}
+
+// --- flow labels (RFC 6437, RFC 8200 3) and echo requests (RFC 4443 4.1) ----------------------
+
+namespace {
+struct pinged {
+  bool done = false;
+  io::completion<net::echo_reply> c{std::unexpected(io::error::closed), {}};
+};
+task<void> ping_into(net::stack& st, io::ipv6_address to, std::uint16_t id, std::uint16_t seq,
+                     lease data, io::cancel_token t, pinged* out) {
+  out->c = co_await st.ping(to, id, seq, std::move(data), t);
+  out->done = true;
+}
+lease filled(buffer_pool& pool, std::size_t n, std::uint8_t seed) {
+  auto l = pool.try_acquire();
+  auto d = l.append(static_cast<std::uint32_t>(n));
+  for (std::size_t i = 0; i < n; ++i)
+    d[i] = static_cast<std::byte>((i * 7 + seed) & 0xff);
+  return l;
+}
+std::vector<std::byte> echo_reply_msg(std::uint16_t id, std::uint16_t seq,
+                                      std::span<const std::byte> data) {
+  std::vector<std::byte> m(icmp6::header_size);
+  icmp6::write_echo(m, icmp6::type::echo_reply, id, seq);
+  m.insert(m.end(), data.begin(), data.end());
+  return m;
+}
+// The frame with its IPv6 flow label set to `label`.
+std::vector<std::byte> labelled(std::vector<std::byte> f, std::uint32_t label) {
+  auto h = std::span(f).subspan(ethernet::header_size);
+  h[1] = (h[1] & std::byte{0xf0}) | std::byte{static_cast<std::uint8_t>(label >> 16 & 0x0f)};
+  h[2] = std::byte{static_cast<std::uint8_t>(label >> 8)};
+  h[3] = std::byte{static_cast<std::uint8_t>(label)};
+  return f;
+}
+task<void> connect6_quiet(net::stack& st, io::ipv6_endpoint to, io::cancel_token t) {
+  (void)co_await st.tcp6_connect(to, t);
+}
+} // namespace
+
+TEST_CASE("netstack-ipv6: TCP, UDP and echo flows carry a nonzero label, the keyed hash of "
+          "their 5-tuple, the same on every packet (RFC 6437 3)") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  introduce(t);
+  const auto me = t.ll();
+  fixed_buffer_pool<2048, 8> pool;
+  // UDP: two datagrams from one socket to one port share a label; another port has another.
+  auto sock = t.h.net.udp6_bind(5000);
+  REQUIRE(sock.has_value());
+  for (const std::uint16_t port : {std::uint16_t{7}, std::uint16_t{7}, std::uint16_t{9}}) {
+    auto r = send6(*sock, pool, {peer_ll, port}, 40);
+    REQUIRE(r.status.has_value());
+  }
+  advance(t.n, milliseconds(5));
+  auto u = udp_sent(t.peer);
+  REQUIRE(u.size() == 3u);
+  const std::uint32_t l7 = t.h.net.ipv6_flow_label(me, peer_ll, v6::next::udp, 5000, 7);
+  CHECK(l7 != 0u);
+  CHECK_EQ(u[0].h.flow_label, l7);
+  CHECK_EQ(u[1].h.flow_label, l7);
+  CHECK_EQ(u[2].h.flow_label, t.h.net.ipv6_flow_label(me, peer_ll, v6::next::udp, 5000, 9));
+  CHECK(u[2].h.flow_label != l7);
+  // TCP: the SYN and its retransmissions carry the connection's label.
+  io::cancel_source stop;
+  t.n.ex.spawn(connect6_quiet(t.h.net, {peer_ll, 80}, stop.token()));
+  advance(t.n, seconds(4));
+  std::vector<sent> syns;
+  for (auto& f : t.peer.captured)
+    if (auto s = decode(f); s && s->protocol == v6::next::tcp)
+      syns.push_back(*s);
+  REQUIRE(syns.size() >= 2u);
+  const std::uint16_t sport = load_be16(syns[0].upper.data());
+  const std::uint32_t lt = t.h.net.ipv6_flow_label(me, peer_ll, v6::next::tcp, sport, 80);
+  CHECK(lt != 0u);
+  for (const auto& s : syns)
+    CHECK_EQ(s.h.flow_label, lt);
+  stop.request_cancel();
+  advance(t.n, milliseconds(1));
+  // A reset for a segment to a closed port: the label of that flow.
+  tcp::segment ack;
+  ack.source_port = 4444;
+  ack.destination_port = 81;
+  ack.sequence = tcp::seq{1};
+  ack.acknowledgment = tcp::seq{2};
+  ack.flags = tcp::flag::ack;
+  t.peer.captured.clear();
+  t.peer.send(tcp6_frame(t, ack));
+  advance(t.n, milliseconds(5));
+  bool reset = false;
+  for (auto& f : t.peer.captured)
+    if (auto s = decode(f); s && s->protocol == v6::next::tcp) {
+      reset = true;
+      CHECK_EQ(s->h.flow_label, t.h.net.ipv6_flow_label(me, peer_ll, v6::next::tcp, 81, 4444));
+    }
+  CHECK(reset);
+  // Echo: a reply is labelled by its identifier's flow, not with the request's label.
+  t.peer.captured.clear();
+  t.peer.send(labelled(icmp6_frame(t.mac(), peer_ll, me, echo_msg(7, 1, 16), 64), 0xabcde));
+  t.peer.send(labelled(icmp6_frame(t.mac(), peer_ll, me, echo_msg(7, 2, 16), 64), 0x12345));
+  advance(t.n, milliseconds(5));
+  auto replies = t.peer.icmp(icmp6::type::echo_reply);
+  REQUIRE(replies.size() == 2u);
+  const std::uint32_t le = t.h.net.ipv6_flow_label(me, peer_ll, v6::next::icmp6, 7, 0);
+  CHECK_EQ(replies[0].h.flow_label, le);
+  CHECK_EQ(replies[1].h.flow_label, le);
+  CHECK(le != 0xabcdeu);
+}
+
+TEST_CASE("netstack-ipv6: flow labels are uniform over 20 bits, never 0, and keyed by the "
+          "stack's secret") {
+  network n(7);
+  auto& a = n.add_host(1);
+  auto& b = n.add_host(2);
+  const auto src = io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1);
+  const auto dst = io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, 2);
+  constexpr int samples = 4096;
+  int ones[20]{};
+  int same = 0, zero = 0;
+  for (int i = 0; i < samples; ++i) {
+    const auto sport = static_cast<std::uint16_t>(40000 + i);
+    const std::uint32_t la = a.net.ipv6_flow_label(src, dst, v6::next::tcp, sport, 443);
+    zero += la == 0;
+    CHECK(la < (1u << 20));
+    for (int bit = 0; bit < 20; ++bit)
+      ones[bit] += (la >> bit) & 1;
+    // Another secret, another label for the same flow (all but by chance, 1 in 2^20).
+    same += la == b.net.ipv6_flow_label(src, dst, v6::next::tcp, sport, 443);
+  }
+  CHECK_EQ(zero, 0);
+  CHECK(same <= 1);
+  // Each bit set in about half: within 6 standard deviations (32) of 2048.
+  for (int bit = 0; bit < 20; ++bit) {
+    CHECK(ones[bit] > samples / 2 - 200);
+    CHECK(ones[bit] < samples / 2 + 200);
+  }
+}
+
+TEST_CASE("netstack-ipv6: received flow labels are ignored: UDP and TCP take any label") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  introduce(t);
+  fixed_buffer_pool<2048, 4> pool;
+  auto sock = t.h.net.udp6_bind(5000);
+  REQUIRE(sock.has_value());
+  for (std::uint32_t label : {0u, 0x1u, 0xfffffu, 0x5a5a5u}) {
+    received6 got;
+    t.n.ex.spawn(receive6(*sock, pool, &got));
+    t.peer.send(labelled(ipv6_frame(t.mac(), peer_ll, t.ll(), v6::next::udp,
+                                    udp6_msg(peer_ll, t.ll(), 4000, 5000, 10), 64),
+                         label));
+    REQUIRE(t.n.run_until([&] { return got.done; }, seconds(1)));
+    CHECK(got.c.status.has_value());
+  }
+  // A SYN with a label is answered by a SYN-ACK with ours.
+  auto l = t.h.net.tcp6_listen(80);
+  REQUIRE(l.has_value());
+  tcp::segment syn;
+  syn.source_port = 4444;
+  syn.destination_port = 80;
+  syn.sequence = tcp::seq{100};
+  syn.flags = tcp::flag::syn;
+  syn.window = 65535;
+  t.peer.captured.clear();
+  t.peer.send(labelled(tcp6_frame(t, syn), 0x77777));
+  advance(t.n, milliseconds(5));
+  bool syn_ack = false;
+  for (auto& f : t.peer.captured)
+    if (auto s = decode(f); s && s->protocol == v6::next::tcp) {
+      syn_ack = true;
+      CHECK_EQ(s->h.flow_label, t.h.net.ipv6_flow_label(t.ll(), peer_ll, v6::next::tcp, 80, 4444));
+    }
+  CHECK(syn_ack);
+}
+
+TEST_CASE("netstack-ipv6: a ping gets its reply: identifier, sequence, data and RTT; several "
+          "wait at once (RFC 4443 4.1)") {
+  network n(51);
+  auto& a = n.add_host(1);
+  auto& b = n.add_host(2);
+  REQUIRE(n.run_until(
+      [&] { return !a.net.ipv6_link_local().is_any() && !b.net.ipv6_link_local().is_any(); },
+      seconds(10)));
+  fixed_buffer_pool<2048, 4> pool;
+  pinged p1, p2;
+  n.ex.spawn(ping_into(a.net, b.net.ipv6_link_local(), 0x1234, 1, filled(pool, 100, 1), {}, &p1));
+  n.ex.spawn(ping_into(a.net, b.net.ipv6_link_local(), 0x1234, 2, filled(pool, 30, 2), {}, &p2));
+  REQUIRE(n.run_until([&] { return p1.done && p2.done; }, seconds(2)));
+  for (auto* p : {&p1, &p2}) {
+    REQUIRE(p->c.status.has_value());
+    CHECK(p->c.status->source == b.net.ipv6_link_local());
+    CHECK_EQ(p->c.status->identifier, 0x1234);
+    CHECK(!p->c.status->truncated);
+    CHECK(p->c.status->rtt > duration{});
+    CHECK(p->c.status->rtt < milliseconds(10));
+  }
+  CHECK_EQ(p1.c.status->sequence, 1);
+  CHECK_EQ(p2.c.status->sequence, 2);
+  REQUIRE(p1.c.status->size == 100u);
+  REQUIRE(p2.c.status->size == 30u);
+  const auto want1 = filled(pool, 100, 1);
+  CHECK(std::memcmp(p1.c.buffer.bytes().data(), want1.bytes().data(), 100) == 0);
+  CHECK_EQ(b.net.ipv6_stats()->echo_replies, 2u);
+}
+
+TEST_CASE("netstack-ipv6: a ping takes only the reply from its destination with its "
+          "identifier and sequence; to a group, any member's") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  introduce(t);
+  fixed_buffer_pool<2048, 4> pool;
+  pinged p;
+  t.n.ex.spawn(ping_into(t.h.net, peer_ll, 9, 3, filled(pool, 20, 3), {}, &p));
+  advance(t.n, milliseconds(5));
+  auto req = t.peer.icmp(icmp6::type::echo_request);
+  REQUIRE(req.size() == 1u);
+  CHECK(req[0].h.source == t.ll());
+  CHECK_EQ(req[0].h.hop_limit, 64);
+  CHECK_EQ(req[0].h.flow_label, t.h.net.ipv6_flow_label(t.ll(), peer_ll, v6::next::icmp6, 9, 0));
+  CHECK_EQ(load_be16(req[0].upper.data() + 4), 9);
+  CHECK_EQ(load_be16(req[0].upper.data() + 6), 3);
+  CHECK_EQ(icmp6::verify(t.ll(), peer_ll, req[0].upper), 0);
+  const auto data = std::span(req[0].upper).subspan(icmp6::header_size);
+  CHECK_EQ(data.size(), 20u);
+  const auto other = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x98);
+  // Another identifier, another sequence, another source: none is taken.
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), echo_reply_msg(10, 3, data), 64));
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), echo_reply_msg(9, 4, data), 64));
+  t.peer.send(icmp6_frame(t.mac(), other, t.ll(), echo_reply_msg(9, 3, data), 64));
+  advance(t.n, milliseconds(20));
+  CHECK(!p.done);
+  CHECK_EQ(t.h.net.pings_waiting(), 1u);
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), echo_reply_msg(9, 3, data), 64));
+  REQUIRE(t.n.run_until([&] { return p.done; }, seconds(1)));
+  CHECK_EQ(t.h.net.pings_waiting(), 0u);
+  REQUIRE(p.c.status.has_value());
+  CHECK(p.c.status->source == peer_ll);
+  CHECK(p.c.status->rtt >= milliseconds(20));
+  // To all nodes: the request goes with hop limit 1, and the first member's reply is taken.
+  pinged g;
+  t.peer.captured.clear();
+  t.n.ex.spawn(ping_into(t.h.net, io::ipv6_address::all_nodes(), 9, 5, filled(pool, 8, 4), {}, &g));
+  advance(t.n, milliseconds(5));
+  req = t.peer.icmp(icmp6::type::echo_request);
+  REQUIRE(req.size() == 1u);
+  CHECK_EQ(req[0].h.hop_limit, 1);
+  const auto gdata = std::span(req[0].upper).subspan(icmp6::header_size);
+  t.peer.send(icmp6_frame(t.mac(), other, t.ll(), echo_reply_msg(9, 5, gdata), 64));
+  REQUIRE(t.n.run_until([&] { return g.done; }, seconds(1)));
+  REQUIRE(g.c.status.has_value());
+  CHECK(g.c.status->source == other);
+  CHECK_EQ(g.c.status->size, 8u);
+  // A reply with more data than the lease holds: what fits, marked truncated.
+  std::array<std::byte, 8> small{};
+  auto sl = lease::borrow(small);
+  sl.append(8);
+  pinged tr;
+  t.n.ex.spawn(ping_into(t.h.net, peer_ll, 9, 6, std::move(sl), {}, &tr));
+  advance(t.n, milliseconds(5));
+  const std::vector<std::byte> more(40, std::byte{0x33});
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), echo_reply_msg(9, 6, more), 64));
+  REQUIRE(t.n.run_until([&] { return tr.done; }, seconds(1)));
+  REQUIRE(tr.c.status.has_value());
+  CHECK(tr.c.status->truncated);
+  CHECK_EQ(tr.c.status->size, 8u);
+  CHECK(tr.c.buffer.bytes()[7] == std::byte{0x33});
+}
+
+TEST_CASE("netstack-ipv6: a ping without an answer ends with its token; a large one goes in "
+          "fragments") {
+  network n(52);
+  auto& a = n.add_host(1);
+  auto& b = n.add_host(2);
+  REQUIRE(n.run_until(
+      [&] { return !a.net.ipv6_link_local().is_any() && !b.net.ipv6_link_local().is_any(); },
+      seconds(10)));
+  fixed_buffer_pool<4096, 4> pool;
+  // Nobody there: no reply, until the token.
+  const auto nobody = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x77);
+  io::cancel_source stop;
+  pinged p;
+  n.ex.spawn(ping_into(a.net, nobody, 1, 1, filled(pool, 8, 0), stop.token(), &p));
+  advance(n, seconds(5));
+  CHECK(!p.done);
+  stop.request_cancel();
+  REQUIRE(n.run_until([&] { return p.done; }, seconds(1)));
+  REQUIRE(!p.c.status.has_value());
+  CHECK(p.c.status.error() == io::error::canceled);
+  CHECK(!p.c.buffer.empty()); // the lease comes back
+  CHECK_EQ(a.net.pings_waiting(), 0u);
+  // 1800 bytes: past the link MTU each way (within what the hosts reassemble), sent and
+  // answered in fragments, each with its flow's label.
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  pinged big;
+  n.ex.spawn(ping_into(a.net, b.net.ipv6_link_local(), 2, 1, filled(pool, 1800, 5), {}, &big));
+  REQUIRE(n.run_until([&] { return big.done; }, seconds(2)));
+  REQUIRE(big.c.status.has_value());
+  CHECK_EQ(big.c.status->size, 1800u);
+  const auto want = filled(pool, 1800, 5);
+  CHECK(std::memcmp(big.c.buffer.bytes().data(), want.bytes().data(), 1800) == 0);
+  CHECK(a.net.ipv6_stats()->fragments_sent >= 2u);
+  CHECK(b.net.ipv6_stats()->fragments_sent >= 2u);
+  const auto al = a.net.ipv6_link_local(), bl = b.net.ipv6_link_local();
+  const std::uint32_t la = a.net.ipv6_flow_label(al, bl, v6::next::icmp6, 2, 0);
+  const std::uint32_t lb = b.net.ipv6_flow_label(bl, al, v6::next::icmp6, 2, 0);
+  std::size_t fragments = 0;
+  for (auto& f : peer.captured)
+    if (auto s = decode(f); s && s->h.next_header == v6::next::fragment) {
+      ++fragments;
+      CHECK_EQ(s->h.flow_label, s->h.source == al ? la : lb);
+    }
+  CHECK(fragments >= 4u);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+TEST_CASE("netstack-ipv6: ping fails early without IPv6 or a source; a canceled token sends "
+          "nothing") {
+  net::testing::sim_network n4(53); // no IPv6 limits
+  auto& h4 = n4.add_host(1);
+  fixed_buffer_pool<2048, 2> pool;
+  pinged p;
+  n4.ex.spawn(ping_into(h4.net, peer_ll, 1, 1, filled(pool, 8, 0), {}, &p));
+  REQUIRE(n4.run_until([&] { return p.done; }, seconds(1)));
+  REQUIRE(!p.c.status.has_value());
+  CHECK(p.c.status.error() == io::error::unsupported);
+  p.c.buffer.reset();
+  // Before the link-local address passes DAD there is no source.
+  lab t;
+  pinged early;
+  t.n.ex.spawn(ping_into(t.h.net, peer_ll, 1, 1, filled(pool, 8, 0), {}, &early));
+  REQUIRE(t.n.run_until([&] { return early.done; }, milliseconds(1)));
+  REQUIRE(!early.c.status.has_value());
+  CHECK(early.c.status.error() == io::error::address_unavailable);
+  early.c.buffer.reset();
+  REQUIRE(t.link_local_up());
+  introduce(t); // the peer's address resolved: a request would leave at once
+  io::cancel_source stop;
+  stop.request_cancel();
+  pinged c;
+  t.peer.captured.clear();
+  t.n.ex.spawn(ping_into(t.h.net, peer_ll, 1, 1, filled(pool, 8, 0), stop.token(), &c));
+  advance(t.n, milliseconds(5));
+  REQUIRE(c.done);
+  CHECK(c.c.status.error() == io::error::canceled);
+  CHECK_EQ(t.peer.count(icmp6::type::echo_request), 0u);
 }

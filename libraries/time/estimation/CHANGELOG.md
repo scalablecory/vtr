@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Phase 13: `rls::set_theta`, an estimate known better from elsewhere (the covariance
+  kept), for `servo::efc_model::set_gain`.
 - Experimental: UD Kalman filter, Zucca-Tavella clock model with noise fitting and
   holdover variance, exact and weighted regression, RLS, alpha-beta-gamma filter
   (decision 0032, proposed).

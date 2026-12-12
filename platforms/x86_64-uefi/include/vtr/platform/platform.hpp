@@ -59,8 +59,9 @@ using entropy = cpu_entropy;
 using interrupt_lines = apic_lines;
 using mmio = uncached_mmio;
 using config_access = x86_64::pci_config_access;
-// ECAM over the MCFG's segment-0 window (mapped uncached on the first call, so make it
-// before start_cores), ports for buses outside it, ports alone without an MCFG.
+// ECAM over the MCFG's segment-0 window (mapped uncached on the first call, which must be
+// the boot core's before start_cores: a first call on another core panics), ports for
+// buses outside it, ports alone without an MCFG.
 config_access pci_config() noexcept;
 // Where BARs are seen by the CPU: at their bus addresses on a PC (decision 0039).
 inline const pci::host_bridge& pci_bridge() noexcept {

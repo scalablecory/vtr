@@ -20,6 +20,9 @@ translates BARs through a `pci::host_bridge` before mapping them.
   pair it is itself an `io::packet_device` and `io::event_source`; with more
   (VIRTIO_NET_F_MQ, decision 0037), `queue(i)` is pair i's `net_queue`, which is both,
   for the core that owns it.
+- `vtr/virtio/blk.hpp`: `virtio::blk_device<Transport, Dma, QueueDepth = 32>`, an
+  `io::block_device` and `io::event_source` (decision 0051; see "virtio-blk" below). It
+  needs a transport with 32-bit configuration reads (`wide_config_transport`).
 
 Example: `examples/virtio_example.cpp` (the driver over the test device model).
 
@@ -65,8 +68,12 @@ Negotiated when the device offers them, each with the software path kept:
   ring. A `num_buffers` of 0, or larger than the used entries the device has returned
   (it must return them together, 5.1.6.4.2), is a device error: counted in `bad_used`,
   the packet and every entry it claims are dropped and reposted, and nothing past what
-  the device returned is read. Frames still never exceed 1514 bytes (no GUEST_TSO), so
-  QEMU puts each in one buffer.
+  the device returned is read. A packet whose first entry is refused (an id naming no
+  buffer in flight, or a length past its buffer) leaves its count unknown, and its other
+  parts, read as packets, would hand frame bytes on as headers (review P9D-6): every
+  entry the device has returned is then dropped and reposted (`rx_discarded`), since the
+  packet ends among them (5.1.6.4.2). Frames still never exceed 1514 bytes (no
+  GUEST_TSO), so QEMU puts each in one buffer.
 - `VIRTIO_NET_F_HOST_TSO4` and `HOST_TSO6` (`net_config::segmentation_offload`),
   accepted together and only with CSUM (5.1.3.1): `capabilities()` reports
   `tso_max_frame` (14 + 65535), and `try_transmit_segmented(lease, segment_size)` (the
@@ -106,7 +113,11 @@ power of two. Requirement-level status: `research/protocols/compliance/virtio-1.
 
 ## Locality and concurrency
 One core per queue pair. With `MaxPairs > 1`, `init` (core 0) negotiates CTRL_VQ and MQ,
-sets the pair count through the control queue (a bounded wait,
+uses the smallest of the device's `max_virtqueue_pairs`, `MaxPairs` and
+`net_config::max_pairs` (give it the cores that will start pairs: the device spreads
+flows over every pair it enables, and one no core starts has no receive buffers, so its
+flows were lost, review P9D-1; 1 negotiates no MQ at all), sets that pair count through
+the control queue (a bounded wait,
 `control_poll_attempts`; a refusal leaves one pair, counted in
 `stats().control_rejected`) and starts pair 0; each other core starts its own pair
 with `queue(i).start(pool)` from its own pool, and then alone uses that `net_queue`:
@@ -117,7 +128,13 @@ stopped. A `DEVICE_NEEDS_RESET` seen by `link_changed` while they run resets the
 releases pair 0 and sets an atomic stop flag (the one atomic, several pairs only); each
 other pair releases its own buffers at its core's next `poll` ("each releasing its
 own"). With one pair there is no control queue (its state is an empty member,
-checked by `virtio_test`). Interrupts (MSI-X entry `rx_vector`, and `config_vector` for link changes)
+checked by `virtio_test`). `max_virtqueue_pairs` is read before FEATURES_OK (3.1.1
+allows reading the configuration then); a value outside 1 to 0x7fff is not taken and the
+device is driven without MQ, as one pair: 0 and values past 0x8000 break 5.1.4.2, and
+0x8000, which 5.1.4.2 allows, puts the control queue at index 0x10000, which no 16-bit
+queue index can name (it wrapped onto queue 0 before review P9D-2; decided by Claude
+under the owner's delegation, 2026-12-11: one working pair rather than a refused
+device). Interrupts (MSI-X entry `rx_vector`, and `config_vector` for link changes)
 only need to wake the core; the run loop polls the driver. Transmit interrupts are
 suppressed.
 
@@ -131,7 +148,8 @@ control queue) bounds the queues set up, so a multiqueue composition names
 `basic_pci_transport<2 * MaxPairs + 1>` (a queue past it fails `setup_queue`); each queue
 of up to 256 descriptors
 (`max_queue`; a power of two, smaller if the device offers less); frames up to 1514
-bytes without the virtio header (`max_frame`; no jumbo frames, no segmentation offload);
+bytes without the virtio header (`max_frame`; no jumbo frames), and frames for the device
+to segment up to `max_segmented_frame` (14 + 65535);
 a bounded reset wait (`reset_polls`, one million reads); the MAC read at most 100 times
 while the configuration generation changes (`config_read_attempts`, then
 `init_error::config_unstable`). No coroutines: operations are
@@ -149,12 +167,47 @@ awaiters and take no frames.
   time).
 - **A device that never resets is fatal at shutdown.** `init` fails cleanly, but at
   `shutdown()` the driver panics, since the device may still write its buffers.
+- **A stale duplicate used entry is taken as a fresh one.** A used entry naming a slot
+  whose buffer was just posted again is accepted (`slot_of` checks that a buffer is in
+  flight there; the used ring has no generation to tell a repeat from a fill), handing
+  back the reposted buffer's unwritten bytes as a frame. Only a device breaking 2.7.8
+  does this; there is no way to detect it without VIRTIO_F_IN_ORDER (review P9D-6).
+- **A mergeable packet whose first entry is refused and whose parts come later** (a
+  device breaking 5.1.6.4.2 as well) can still be misread: the driver drops the entries
+  returned with the first, not ones that follow.
 
 ## Not supported
 Legacy/transitional interface, packed virtqueues, indirect descriptors for receive
 chains (above), HOST_ECN and UFO, receive coalescing (GUEST_TSO4/6), RSS and hash
 reports (steering is the host's: a multiqueue tap keeps each flow on the queue the
-guest sent it from), virtio-blk (phase 12).
+guest sent it from). For virtio-blk: discard, write zeroes, secure erase, zoned
+devices, multiqueue (VIRTIO_BLK_F_MQ), GET_ID and lifetime requests, the topology and
+geometry fields (only capacity, size_max, seg_max and blk_size are read), and
+writeback-mode switching (CONFIG_WCE is not negotiated: the cache is assumed volatile
+and every flush is sent).
+
+## virtio-blk
+
+VIRTIO 1.2 section 5.2. One request queue; each request is a three-descriptor chain
+(header, the lease's data mapped through the DMA domain, the status byte) from a fixed
+set of `QueueDepth` triples (`queue_size / 3` at most); the header and status live in
+memory the driver takes at init (`memory_needed`). Features accepted: SIZE_MAX, SEG_MAX
+(both bound the transfer limit), RO (writes fail with `unsupported`), BLK_SIZE (the
+logical block size; one not a power of two from 512 to 64 KiB falls back to 512),
+FLUSH (without it the device has no volatile cache: flush completes at once, and FUA is
+a plain write), VERSION_1 and EVENT_IDX. Sectors are always 512
+bytes on the wire: LBAs are scaled by the block size. A FUA write is the write followed
+by a flush on the same triple (virtio-blk has no FUA bit), completed when the flush is.
+Configuration is read with the generation loop (bounded; a device whose generation never
+settles fails init).
+
+The device's answers are untrusted: a used length shorter than the status byte (or, for
+a read, the data plus status) and a status other than OK (IOERR is `io_failure`, UNSUPP
+`unsupported`) fail that request alone, with the lease returned; a used id that is not
+the head of a triple in flight is counted (`bad_used`) and ignored. NEEDS_RESET
+(`check_device()`) and `shutdown()` reset the device first, then fail every request in
+flight (`io_failure`, `closed`) and resume their waiters. Cancellation is not supported
+by the device: `cancel` only marks the request, which completes normally.
 
 GUEST_TSO is not adopted (decided by Claude under the owner's delegation, 2026-12-11):
 the device would hand the guest coalesced frames of up to 64 KiB, which every receive
@@ -210,15 +263,29 @@ link state with and without STATUS; mergeable buffers and indirect tables: the r
 capacity with each on and off (and the packet contract with both off), a frame spread
 over two and three buffers (the model's `rx_buffer_limit`), headers stripped, a forged
 `num_buffers` (0, past the returned entries, a part naming no buffer or longer than
-its buffer, a used index skewed past the ring), non-head ids refused, every buffer back
+its buffer, a used index skewed past the ring), a refused first entry whose parts read as
+headers ("a mergeable packet whose first entry is refused drops its parts too"), non-head ids refused, every buffer back
 in its pool, the indirect tables within `memory_needed`, and the model's own checks
 (nested tables, NEXT beside INDIRECT, a table length not a multiple of 16); several pairs: negotiation, the control command
-(taken, refused, never answered), per-pair vectors, per-pair receive and transmit,
+(taken, refused, never answered), `max_pairs` below the device's ("max_pairs caps the
+pairs the device enables"), a `max_virtqueue_pairs` of 0, 0x8000 and above ("driven as
+one pair without MQ"), per-pair vectors, per-pair receive and transmit,
 a pair started late (the model, like QEMU, waits for the notification), shutdown into
 every pair's pool, and the packet contract on one pair of four. `netstack_ipv4_test` covers the stack side of both
 checksum directions. On QEMU: the `m1_uefi` acceptance test, which also takes the link
 down and up through the QEMU monitor and requires the image to report both, confirm its
 lease with the DHCP server and serve again.
+
+virtio-blk: `virtio_blk_test` against a simulated device (`tests/sim_blk_device.hpp`):
+negotiation and geometry, the shared block contract (`io/testing/block_contract.hpp`)
+with a write-back cache and again with 4 KiB blocks, write-through and a small queue,
+LBA-to-sector translation, FUA as a write then a flush, the device's error statuses, a
+short used length, used entries naming no request, completions in reverse order, an
+abandoned request keeping its buffer until the device answers, a full queue and a refused
+DMA mapping, shutdown with requests in flight, DEVICE_NEEDS_RESET, a read-only device,
+initialization failures, and 32-bit PCI configuration reads. `virtio_blk_fuzz` drives
+the device's answers with the fuzzer's bytes. On QEMU: `storage_demo_uefi` (`examples/storage-demo`), the driver against QEMU's
+virtio-blk-pci.
 
 ## Benchmarks
 

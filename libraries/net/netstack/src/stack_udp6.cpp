@@ -59,6 +59,8 @@ void stack::on_udp6(vtr::lease& frame, const ip::v6::parsed& pk,
   udp_slot* sp = find_udp6(dport);
   if (!sp) {
     ++st.udp_no_port;
+    if (other_share(dport)) // another core's ephemeral port (flow steering): not unreachable
+      return;
     // RFC 4443 3.1: port unreachable, for unicast destinations only.
     send_icmp6_error(ip::icmp6::type::dest_unreachable, ip::icmp6::unreachable::port, 0, pk);
     return;
@@ -148,7 +150,8 @@ udp_socket::send_awaiter udp6_socket::send_to(vtr::lease l, io::ipv6_endpoint to
         ip::checksum_add(ip::v6::pseudo_header_sum(src, dst, ip::v6::next::udp, len), h),
         l.bytes()));
     store_be16(h + 6, c == 0 ? 0xffff : c);
-    if (!s->send_ipv6_fragments(ip::v6::next::udp, src, dst, hop, h, l.bytes(), mtu))
+    if (!s->send_ipv6_fragments(ip::v6::next::udp, src, dst, hop, h, l.bytes(), mtu,
+                                s->flow_label6(src, dst, ip::v6::next::udp, u->port, to.port())))
       return {{std::unexpected(io::error::no_buffer_space), std::move(l)}};
     return {{n, std::move(l)}};
   }
@@ -166,7 +169,8 @@ udp_socket::send_awaiter udp6_socket::send_to(vtr::lease l, io::ipv6_endpoint to
   const auto c = ip::checksum_fold(
       ip::checksum_add(ip::v6::pseudo_header_sum(src, dst, ip::v6::next::udp, len), seg));
   store_be16(seg.data() + 6, c == 0 ? 0xffff : c);
-  s->finish_ipv6(f, ip::v6::next::udp, src, dst, hop);
+  s->finish_ipv6(f, ip::v6::next::udp, src, dst, hop, 0,
+                 s->flow_label6(src, dst, ip::v6::next::udp, u->port, to.port()));
   (void)s->send_ipv6(std::move(f), dst);
   return {{n, std::move(l)}};
 }

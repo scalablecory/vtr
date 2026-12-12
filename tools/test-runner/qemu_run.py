@@ -29,6 +29,15 @@ def vars_template(arch):
     return AAVMF_VARS if arch == 'aarch64' else OVMF_VARS
 
 
+def drive_args(drives):
+    """Extra raw disks, each a virtio-blk-pci device after the boot ESP (modern only)."""
+    args = []
+    for i, path in enumerate(drives):
+        args += ['-drive', 'format=raw,file=%s,if=none,id=disk%d' % (path, i),
+                 '-device', 'virtio-blk-pci,drive=disk%d,disable-legacy=on' % i]
+    return args
+
+
 def nic_device(mac, queues):
     """The virtio-net device; with several queue pairs, multiqueue (the netdev must be
     opened with as many queues) and an MSI-X vector per queue plus config and control."""
@@ -67,18 +76,72 @@ def qemu_command_riscv32(image, smp=1, semihosting=True):
     return cmd + ['-kernel', image]
 
 
+# The QEMU built from source for the board machines (decision 0049): QEMU 8.2 has no
+# raspi4b. The kernel-image profile runs its machines on it; the older profiles keep the
+# system QEMU unless VTR_QEMU_PREFIX names another. The build has no pixman (its headers
+# are not installed), so it lacks xlnx-zcu102, which runs on the system QEMU until a
+# rebuild with pixman (phase 13b).
+PINNED_QEMU = os.path.expanduser('~/.local/opt/qemu-11.1.4')
+PINNED_MACHINES = ('raspi3b', 'raspi4b', 'virt')
+
+
+def qemu_binary(name, arch, machine=None):
+    prefix = os.environ.get('VTR_QEMU_PREFIX')
+    if not prefix and arch == 'aarch64-kernel' and machine in PINNED_MACHINES:
+        prefix = PINNED_QEMU
+    if not prefix:
+        return name
+    path = os.path.join(prefix, 'bin', name)
+    if not os.access(path, os.X_OK):
+        sys.exit('qemu_run: %s not found: build QEMU into %s (decision 0049)' % (path, prefix))
+    return path
+
+
+# The kernel-image profile's machines (decision 0050): QEMU loads the arm64 Image with
+# -kernel and passes the tree in x0, as the Pi firmware does with kernel8.img. QEMU makes
+# the tree for virt only; the others take the platform's (--dtb). The Raspberry Pi
+# machines have their RAM and cores fixed by the board; virt runs -cpu max (FEAT_RNG) with
+# a GICv2 and v2m; xlnx-zcu102 has four A53s entered at EL1 with PSCI by SMC.
+KERNEL_MACHINES = {
+    'raspi3b': ['-machine', 'raspi3b'],
+    'raspi4b': ['-machine', 'raspi4b'],
+    'virt': ['-machine', 'virt,gic-version=2', '-cpu', 'max', '-m', '256'],
+    'xlnx-zcu102': ['-machine', 'xlnx-zcu102', '-m', '2G'],
+}
+
+
+def qemu_command_kernel(image, machine, dtb=None, serial=0, semihosting=True):
+    cmd = [qemu_binary('qemu-system-aarch64', 'aarch64-kernel', machine)] + KERNEL_MACHINES[machine]
+    cmd += ['-display', 'none', '-no-reboot', '-nic', 'none']
+    # Serial port `serial` (0: the PL011 or Cadence UART 0; 1: the raspi's mini UART) is
+    # the console; the ports before it go nowhere.
+    for _ in range(serial):
+        cmd += ['-serial', 'null']
+    cmd += ['-serial', 'stdio']
+    if semihosting:
+        cmd += ['-semihosting-config', 'enable=on,target=native']
+    if dtb:
+        cmd += ['-dtb', dtb]
+    return cmd + ['-kernel', image]
+
+
 # Profiles that boot a bare ELF: no firmware, so no variable store.
-MCU_ARCHES = ('cortex-m', 'riscv32')
+MCU_ARCHES = ('cortex-m', 'riscv32', 'aarch64-kernel')
 
 
 def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host', arch='x86_64',
-                 smp=1, queues=1, semihosting=True, machine='q35', devices=()):
+                 smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
+                 serial=0, drives=()):
+    if arch == 'aarch64-kernel':
+        return qemu_command_kernel(image, machine, dtb, serial, semihosting) + \
+            drive_args(drives)
     if arch == 'cortex-m':
         return qemu_command_cortex_m(image)
     if arch == 'riscv32':
         return qemu_command_riscv32(image, smp, semihosting)
     if arch == 'aarch64':
-        return qemu_command_aarch64(image, vars_copy, netdev, mac, memory, smp, queues)
+        return qemu_command_aarch64(image, vars_copy, netdev, mac, memory, smp, queues) + \
+            drive_args(drives)
     # cpu 'host' runs under KVM; 'max' runs QEMU's TCG emulator with every feature it models
     # (RDSEED, for instance, which some hosts lack). TCG is much slower.
     accel = 'kvm' if cpu == 'host' else 'tcg'
@@ -96,7 +159,7 @@ def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'
         cmd += ['-nic', 'none']
     for d in devices:
         cmd += ['-device', d]
-    return cmd
+    return cmd + drive_args(drives)
 
 
 def qemu_command_aarch64(image, vars_copy, netdev, mac, memory, smp=1, queues=1):
@@ -126,7 +189,8 @@ class Guest:
     """A running QEMU guest whose serial output is collected in the background."""
 
     def __init__(self, image, netdev=None, mac=None, echo=True, cpu='host', arch='x86_64',
-                 smp=1, queues=1, semihosting=True, machine='q35', devices=()):
+                 smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
+                 serial=0, drives=()):
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
         vars_copy = os.path.join(self.tmp, 'vars.fd')
         if arch not in MCU_ARCHES:
@@ -137,7 +201,8 @@ class Guest:
         self.proc = subprocess.Popen(qemu_command(img_copy, vars_copy, netdev, mac, cpu=cpu,
                                                   arch=arch, smp=smp, queues=queues,
                                                   semihosting=semihosting, machine=machine,
-                                                  devices=devices),
+                                                  devices=devices, dtb=dtb, serial=serial,
+                                                  drives=drives),
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT)
         self.output = ''
@@ -212,21 +277,34 @@ def main():
     ap.add_argument('--netdev')
     ap.add_argument('--expect-status', type=int, default=SUCCESS)
     ap.add_argument('--cpu', default='host', help="'host' (KVM) or a TCG model such as 'max'")
-    ap.add_argument('--arch', default='x86_64', choices=['x86_64', 'aarch64', 'cortex-m', 'riscv32'])
+    ap.add_argument('--arch', default='x86_64',
+                    choices=['x86_64', 'aarch64', 'aarch64-kernel', 'cortex-m', 'riscv32'])
     ap.add_argument('--smp', type=int, default=1, help='virtual CPUs')
     ap.add_argument('--queues', type=int, default=1,
                     help='virtio-net queue pairs (the --netdev needs queues=N too)')
     ap.add_argument('--halts', action='store_true',
                     help='riscv32 without semihosting: the guest must print every --expect '
                          'and then go quiet without exiting (a halted hart)')
-    ap.add_argument('--machine', default='q35', choices=['q35', 'pc'],
-                    help="x86-64 machine: q35 (PCIe, MCFG) or pc (i440FX, no MCFG)")
+    ap.add_argument('--machine', default=None,
+                    choices=['q35', 'pc'] + sorted(KERNEL_MACHINES),
+                    help="x86-64: q35 (PCIe, MCFG, the default) or pc (i440FX, no MCFG); "
+                         "aarch64-kernel: the board (raspi3b by default)")
+    ap.add_argument('--dtb', help='aarch64-kernel: the device tree to pass (-dtb)')
+    ap.add_argument('--serial', type=int, default=0,
+                    help='aarch64-kernel: the serial port that is the console (raspi: 1 is '
+                         'the mini UART)')
+    ap.add_argument('--no-semihosting', action='store_true',
+                    help='run without a semihosting host (the guest must end the run itself, '
+                         'by reset or power-off)')
     ap.add_argument('--device', action='append', default=[],
                     help='an extra QEMU -device (repeatable)')
     args = ap.parse_args()
+    machine = args.machine or ('raspi3b' if args.arch == 'aarch64-kernel' else 'q35')
+    if (args.arch == 'aarch64-kernel') != (machine in KERNEL_MACHINES):
+        ap.error('machine %s does not go with --arch %s' % (machine, args.arch))
     g = Guest(args.image, args.netdev, cpu=args.cpu, arch=args.arch, smp=args.smp,
-              queues=args.queues, semihosting=not args.halts, machine=args.machine,
-              devices=args.device)
+              queues=args.queues, semihosting=not (args.halts or args.no_semihosting),
+              machine=machine, devices=args.device, dtb=args.dtb, serial=args.serial)
     try:
         if args.halts:
             return halts(g, args)

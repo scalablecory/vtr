@@ -6,6 +6,7 @@
 #include <vtr/io/testing/datagram_contract.hpp>
 #include <vtr/io/testing/socket_source_contract.hpp>
 #include <vtr/io/testing/stream_contract.hpp>
+#include <vtr/io/testing/stream_source_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/uring/doorbell.hpp>
@@ -129,6 +130,32 @@ struct socket_source_fixture {
   source_type& source() { return src; }
   uring::udp_socket& peer() { return peer_sock; }
   io::ipv4_endpoint peer_endpoint() const { return peer_sock.local_endpoint(); }
+  lease buffer() { return pool.try_acquire(); }
+  bool run(task<void> t) { return drive(r, std::move(t)); }
+};
+
+// The source of TCP connections a DNS resolver takes after a truncated answer
+// (`uring::tcp_stream_source`): a listener on loopback, and a loopback port whose listener
+// was closed (nobody listens there).
+struct stream_source_fixture {
+  using source_type = uring::tcp_stream_source;
+  uring::sized_ring<> r;
+  fixed_buffer_pool<2048, 64> pool;
+  source_type src{&r};
+  uring::tcp_listener l;
+  io::ipv4_endpoint closed{};
+  stream_source_fixture() {
+    VTR_ASSERT(r.init().has_value());
+    auto a = uring::tcp_listener::listen(r, {loopback, 0});
+    auto b = uring::tcp_listener::listen(r, {loopback, 0});
+    VTR_ASSERT(a.has_value() && b.has_value());
+    l = std::move(*a);
+    closed = b->local_endpoint();
+  }
+  source_type& source() { return src; }
+  uring::tcp_listener& listener() { return l; }
+  io::ipv4_endpoint listener_endpoint() const { return l.local_endpoint(); }
+  io::ipv4_endpoint closed_endpoint() const { return closed; }
   lease buffer() { return pool.try_acquire(); }
   bool run(task<void> t) { return drive(r, std::move(t)); }
 };
@@ -281,6 +308,26 @@ TEST_CASE("uring: socket source contract: two sockets at once, each on its own p
 }
 TEST_CASE("uring: socket source contract: successive ports follow no stride") {
   CHECK(source_case("unpredictable"));
+}
+
+namespace {
+bool stream_source_case(const char* name) {
+  stream_source_fixture f;
+  auto r = io::testing::run_stream_source_case(f, name);
+  print(r);
+  return r.ok() && f.r.table().in_use() == 0;
+}
+} // namespace
+
+// The stream source contract (`uring::tcp_stream_source`, a DNS resolver's TCP retry).
+TEST_CASE("uring: stream source contract: a connection carries bytes both ways") {
+  CHECK(stream_source_case("connects"));
+}
+TEST_CASE("uring: stream source contract: a port nobody listens on refuses") {
+  CHECK(stream_source_case("refused"));
+}
+TEST_CASE("uring: stream source contract: a canceled token gives no stream") {
+  CHECK(stream_source_case("cancels"));
 }
 
 TEST_CASE("uring: monotonic clock passes the clock contract") {

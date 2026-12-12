@@ -63,7 +63,7 @@ stack::conn_slot& stack::setup_conn6(std::uint16_t idx, const io::ipv6_address& 
   c.v6 = true;
   c.local = {io::ipv4_address{}, lport};
   c.remote = {io::ipv4_address{}, rport};
-  v6v().conns[idx] = {local, remote};
+  v6v().conns[idx] = {local, remote, flow_label6(local, remote, ip::v6::next::tcp, lport, rport)};
   index_insert_at(c, index_hash6(local, lport, remote, rport));
   // The connection budgets 40 bytes of headers against a path MTU; IPv6's are 20 more. A
   // Packet Too Big may already have lowered the estimate to this peer.
@@ -220,7 +220,8 @@ void stack::send_cookie6(const ip::v6::parsed& pk, const tcp::segment& syn) noex
   auto seg = f.append(n);
   tcp::write(seg, r, {}, {}, true);
   seal_tcp6(seg, local, remote);
-  finish_ipv6(f, ip::v6::next::tcp, local, remote, v6v().s->hop_limit); // not ECT
+  finish_ipv6(f, ip::v6::next::tcp, local, remote, v6v().s->hop_limit, 0, // not ECT
+              flow_label6(local, remote, ip::v6::next::tcp, r.source_port, r.destination_port));
   (void)send_ipv6(std::move(f), remote);
 }
 
@@ -347,7 +348,9 @@ void stack::send_reset6(const ip::v6::parsed& pk, const tcp::segment& s) noexcep
   auto seg = f.append(tcp::header_size);
   tcp::write(seg, r, {}, {}, true);
   seal_tcp6(seg, pk.h.destination, pk.h.source);
-  finish_ipv6(f, ip::v6::next::tcp, pk.h.destination, pk.h.source, v6v().s->hop_limit);
+  finish_ipv6(f, ip::v6::next::tcp, pk.h.destination, pk.h.source, v6v().s->hop_limit, 0,
+              flow_label6(pk.h.destination, pk.h.source, ip::v6::next::tcp, r.source_port,
+                          r.destination_port));
   (void)send_ipv6(std::move(f), pk.h.source);
 }
 
@@ -408,7 +411,7 @@ void stack::flush_conn6(conn_slot& c) noexcept {
 #else
     const std::uint8_t ecn = 0;
 #endif
-    finish_ipv6(f, ip::v6::next::tcp, a.local, a.remote, hops, ecn);
+    finish_ipv6(f, ip::v6::next::tcp, a.local, a.remote, hops, ecn, a.flow_label);
     if (!send_ipv6(std::move(f), a.remote, nullptr, o->segment_size)) {
       ++stats_.tcp_segments_refused;
       c.c.not_sent(*o);

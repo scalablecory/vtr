@@ -1,5 +1,5 @@
 // A request head and chunk framing as both clients write them (http::client and
-// http::pipelined_client, decision 0051), so their wire output is the same.
+// http::pipelined_client, decision 0052), so their wire output is the same.
 #pragma once
 
 #include <cstddef>

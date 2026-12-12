@@ -13,6 +13,7 @@ namespace vtr::virtio {
 
 inline constexpr std::uint16_t pci_vendor = 0x1af4;
 inline constexpr std::uint16_t pci_device_net_transitional = 0x1000, pci_device_net_modern = 0x1041;
+inline constexpr std::uint16_t pci_device_blk_transitional = 0x1001, pci_device_blk_modern = 0x1042;
 
 // `Queues`: how many virtqueues the transport can set up and kick (each keeps its index
 // and notify offset; 4 bytes apiece). A device with N queue pairs puts its control queue
@@ -196,6 +197,13 @@ public:
                ? *reinterpret_cast<volatile std::uint16_t*>(device_ + off)
                : 0;
   }
+  // `off` a multiple of 4: an aligned 32-bit read, as 32- and 64-bit fields need
+  // (VIRTIO 1.2 4.1.3.1).
+  std::uint32_t config32(std::uint16_t off) noexcept {
+    return device_ && off + 4u <= device_len_
+               ? *reinterpret_cast<volatile std::uint32_t*>(device_ + off)
+               : 0;
+  }
   std::uint8_t config_generation() noexcept { return r8(21); }
   std::uint8_t isr() noexcept { return *isr_; }
 
@@ -248,5 +256,6 @@ private:
 // One queue pair and the control queue.
 using pci_transport = basic_pci_transport<3>;
 static_assert(transport<pci_transport>);
+static_assert(wide_config_transport<pci_transport>);
 
 } // namespace vtr::virtio

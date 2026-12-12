@@ -210,6 +210,24 @@ TEST_CASE("servo: the EFC model learns no curvature from two codes") {
   CHECK(std::fabs(m.frequency(hi) - 1.3e-7) < 1e-10);
 }
 
+// A gain measured at one code (gpsdo::efc_dither's) sets the slope there; the curvature
+// and the mid-scale frequency stay; a non-finite gain changes nothing.
+TEST_CASE("servo: the EFC model takes a measured gain at a code") {
+  const std::int64_t lo = 0, hi = (1 << 20) - 1;
+  efc_model m(lo, hi, 8e-8); // the prior pull is 20% low
+  const double half = 0.5 * hi, mid = 0.5 * hi, at = mid - 0.3 * half;
+  for (const double u : {-0.8, -0.2, 0.4, 0.9}) // some curvature first
+    m.learn(mid + u * half, 3e-9 + 8e-8 * u + 4e-9 * u * u);
+  const auto before = m.coefficients();
+  const double truth = 1.1e-7 / half; // per code
+  m.set_gain(at, truth);
+  CHECK(std::fabs(m.gain_per_code(at) / truth - 1) < 1e-12);
+  CHECK_EQ(m.coefficients()[2], before[2]);
+  CHECK_EQ(m.coefficients()[0], before[0]);
+  m.set_gain(at, std::nan(""));
+  CHECK(std::fabs(m.gain_per_code(at) / truth - 1) < 1e-12);
+}
+
 TEST_CASE("servo: the NCO actuator realizes a frequency far finer than one addend step") {
   nco_actuator nco(0x80000000u); // resolution 2^-31 = 4.7e-10
   const double y = 1.234567e-11; // 1/38 of a step

@@ -19,3 +19,15 @@ vtr_example(NAME virtio_example SOURCES examples/virtio_example.cpp DEPS virtio 
 if(TARGET virtio_example)
   target_include_directories(virtio_example PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 endif()
+
+# virtio-blk (blk.hpp): its simulated device, tests, fuzz target and benchmark. The tests
+# take host_dma from sim_device.hpp, which needs netstack.
+vtr_test(NAME virtio_blk_test SOURCES tests/blk_test.cpp DEPS virtio pools netstack)
+vtr_fuzz(NAME virtio_blk_fuzz SOURCES fuzz/blk_fuzz.cpp DEPS virtio pools coro netstack
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/blk_corpus)
+vtr_benchmark(NAME virtio_blk_bench SOURCES benchmarks/blk_bench.cpp DEPS virtio pools netstack)
+foreach(t virtio_blk_fuzz virtio_blk_bench)
+  if(TARGET ${t})
+    target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  endif()
+endforeach()

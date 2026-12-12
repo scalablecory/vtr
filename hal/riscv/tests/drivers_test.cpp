@@ -1,9 +1,11 @@
-// hal/riscv on the host: the NS16550 and machine timer drivers over simulated registers.
+// hal/riscv on the host: the NS16550 and machine timer drivers over simulated registers,
+// and the bound on the PLIC handler's claims.
 #include <string>
 #include <vector>
 #include <vtr/regs/sim.hpp>
 #include <vtr/riscv/mtimer.hpp>
 #include <vtr/riscv/ns16550.hpp>
+#include <vtr/riscv/plic.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -157,4 +159,38 @@ TEST_CASE("riscv mtimer: set_compare writes low to max, then high, then low; dis
   t::disarm(b);
   CHECK_EQ(m.s.peek(0) | (m.s.peek(4) << 32), ~u64{0});
   CHECK_EQ(m.s.faults(), 0u);
+}
+
+// Review P9R-15: the PLIC handler's claims are bounded. A conforming PLIC empties after
+// at most one claim per source; one whose claim register keeps a source id is refused
+// after that many, not followed for good.
+TEST_CASE("riscv plic: claims are taken until 0, at most one per source; a stuck register "
+          "is refused") {
+  namespace p = riscv::plic::detail;
+  std::vector<std::uint32_t> taken;
+  const auto take = [&](std::uint32_t id) { taken.push_back(id); };
+  // Two pending, then none.
+  std::vector<std::uint32_t> pending{3, 7};
+  std::size_t next = 0;
+  const auto from_list = [&]() -> std::uint32_t {
+    return next < pending.size() ? pending[next++] : 0;
+  };
+  CHECK(p::claim_all(from_list, take));
+  CHECK(taken == pending);
+  // Every source pending at once: still drained.
+  pending.clear();
+  for (std::uint32_t s = 1; s <= 1023; ++s)
+    pending.push_back(s);
+  taken.clear();
+  next = 0;
+  CHECK(p::claim_all(from_list, take));
+  CHECK_EQ(taken.size(), 1023u);
+  // A register that keeps reading source 5 (until a read far past the bound, so an
+  // unbounded loop ends and is seen): refused after 1023 claims.
+  unsigned reads = 0;
+  const auto stuck = [&]() -> std::uint32_t { return ++reads < 100'000 ? 5 : 0; };
+  taken.clear();
+  CHECK(!p::claim_all(stuck, take));
+  CHECK_EQ(taken.size(), std::size_t{p::max_claims});
+  CHECK(reads <= p::max_claims + 1);
 }

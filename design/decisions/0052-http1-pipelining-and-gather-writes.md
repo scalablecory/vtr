@@ -1,4 +1,4 @@
-# 0051: HTTP/1.1 pipelining, the shared send path and gather writes
+# 0052: HTTP/1.1 pipelining, the shared send path and gather writes
 
 - Status: proposed (decided by Claude under the owner's 2026-12-09 delegation; a record Claude writes stays proposed until the owner accepts it)
 - Date: 2026-12-11

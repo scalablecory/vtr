@@ -22,7 +22,7 @@
         and a whole-request deadline (README "Known hazards").
   - [ ] The client on the HTTP/1.1 client's request API and send path, once the
         pipelining section below lands (today `http2::client::exchange` has its own).
-        The pipelining section has landed (decision 0051); the move is not small (a
+        The pipelining section has landed (decision 0052); the move is not small (a
         request handle over streams instead of byte positions, timing per stream), so it
         stays a separate item: `pipelined_client::request`'s API and `request_timing`
         are the shape to follow.
@@ -76,7 +76,7 @@ Where the code stands:
 
 Adopted from the note, with what the code changes about it:
 
-- [x] **Decision record first** (decision 0051). It settles:
+- [x] **Decision record first** (decision 0052). It settles:
       - the shared-connection API: send ownership, receive ownership and the flush
         reservation, as awaitables on `sync::wait_list` (intrusive, cancellation-safe
         waiters; `libraries/core/sync`);
@@ -95,7 +95,7 @@ Adopted from the note, with what the code changes about it:
 - [x] **Gather writes in the stream contract** (`io::byte_stream` writes one lease at a
       time). An ordered write of several leases, owned or borrowed, as one operation.
       Done: `io::write_gather` landed in phase 9 on uring (`sendmsg`), the native stack
-      and the simulator, each passing the stream contract's `gather_sends`; decision 0051
+      and the simulator, each passing the stream contract's `gather_sends`; decision 0052
       records it as an extension of 0027. First users: the server's and the client's
       chunked borrowed writes (one send), and the client's buffered prefix (the head too)
       with large borrowed content (one gather, `http_client_test` "a borrowed body leaves

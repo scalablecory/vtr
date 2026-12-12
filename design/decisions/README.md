@@ -65,6 +65,13 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0046](0046-x509-validation-profile.md) | The X.509 certificate and path-validation profile | proposed |
 | [0047](0047-tls-record-layer-and-codec-policy.md) | TLS 1.3 record limits, key schedule shape and codec policy | proposed |
 | [0048](0048-http2.md) | HTTP/2: library split, sans-I/O core, fixed limits, abuse budgets and priorities | proposed |
-| [0051](0051-http1-pipelining-and-gather-writes.md) | HTTP/1.1 pipelining, the shared send path and gather writes | proposed |
+| [0049](0049-board-emulation-environment.md) | QEMU from source, the board test harness and the device-tree compiler | proposed |
+| [0050](0050-kernel-image-boot-platform.md) | The AArch64 kernel-image platform | proposed |
+| [0051](0051-block-devices-and-storage-model.md) | Block devices, durability and the storage area | proposed |
+| [0052](0052-http1-pipelining-and-gather-writes.md) | HTTP/1.1 pipelining, the shared send path and gather writes | proposed |
+| [0055](0055-temperature-and-gain-in-the-gpsdo-loop.md) | Temperature and EFC gain in the running GPSDO loop | proposed |
+| [0056](0056-full-ntp-client.md) | The full NTP client: filter, selection, Kalman discipline, convergence bounds | proposed |
+| [0057](0057-total-and-theo-edf.md) | EDF of the Total and Theo estimators, MTOT and HTOT bias factors | proposed |
+| [0058](0058-oscillator-loop-and-selection.md) | Oscillator support: the PPS loop, the oscillator model and the selection policy | proposed |
 
 Records are added to this index as they land.

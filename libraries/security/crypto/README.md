@@ -4,8 +4,8 @@ Status: experimental (0.1.0). Not reviewed for production use. Decision 0045.
 
 Established cryptographic primitives, written from the standards, for the project's TLS
 stack and anything else that needs them. Portable (no OS or hardware API), freestanding,
-no allocation, no exceptions. Phase 10 adds the rest of decision 0045's set (AEADs, key
-exchange, signatures, a DRBG); this is the first slice.
+no allocation, no exceptions. Decision 0045's algorithm set: hashes, MAC and KDF, AEADs,
+key exchange, signatures and a DRBG.
 
 ## API
 
@@ -25,14 +25,40 @@ exchange, signatures, a DRBG); this is the first slice.
   instructions on AArch64; otherwise, and on every other target, the portable path.
   The library never probes the CPU; the HAL or the composition fills the features.
   `implementation()` says which path a key uses.
-- `vtr/crypto/concepts.hpp`: the `hash` and `aead` contracts the TLS stack is written
-  against.
+- `vtr/crypto/hmac_drbg.hpp`: `hmac_drbg` (SP 800-90A HMAC_DRBG with SHA-256),
+  `instantiate(hmac_drbg_config)` with the platform's `random::entropy_ref` (no default:
+  forgetting it does not compile), `generate`, `reseed`, optional prediction resistance,
+  automatic reseed after `reseed_interval` requests. Every key generation and ECDSA
+  signature draws from one.
+- `vtr/crypto/x25519.hpp`: `x25519` (RFC 7748) as a key-exchange share: `generate`,
+  `from_private`, `public_key()`, `agree(peer)`; `x25519_function` is the bare function.
+- `vtr/crypto/ecdh.hpp`: `ecdh_p256`, `ecdh_p384` (SP 800-56A; uncompressed points with
+  full validation), the same interface.
+- `vtr/crypto/ecdsa.hpp`: `ecdsa_p256_sha256`, `ecdsa_p384_sha384`: `verify(key, msg,
+  der)`, `verify_raw` (r || s), `verify_digest` (any hash); `::signer` with `generate`,
+  `from_private`, `sign` (DER) and `sign_raw`, nonces per RFC 6979 hedged with DRBG output.
+- `vtr/crypto/ed25519.hpp`: `ed25519::verify`, `ed25519::signer` (`from_seed`,
+  `generate`, `sign`; deterministic).
+- `vtr/crypto/rsa.hpp`: `rsa_pkcs1_sha256/384/512` and `rsa_pss_sha256/384/512`
+  verification (`verify` with salt = hash length for PSS; `verify_digest` with an
+  explicit salt length), keys as `rsa_public_key{modulus, exponent}` big-endian.
+- `vtr/crypto/concepts.hpp`: the `hash`, `aead`, `key_exchange`, `verifier` and `signer`
+  contracts the TLS stack is written against; `vtr/crypto/secret.hpp`: `secret<N>`, bytes
+  wiped on destruction; `vtr/crypto/error.hpp`: why a public-key operation failed.
 - `vtr/crypto/bytes.hpp`: big- and little-endian loads and stores, `wipe` (stores the
   optimizer cannot drop), constant-time `equal`.
 
-Example: `examples/digest.cpp` (a digest, an HMAC tag and an HKDF key).
+Examples: `examples/digest.cpp` (a digest, an HMAC tag and an HKDF key);
+`examples/tls_keys.cpp` (a DRBG, an X25519 agreement, an ECDSA P-256 signature).
 
-Untrusted input: AEAD records and their associated data (from the wire, through TLS), fuzzed by `crypto_aead_fuzz` (forgeries refused with nothing written, round trips)
+The public-key code is one multiprecision core (`detail/mp.hpp`: fixed-size integers,
+Montgomery multiplication, constant-time selection), templated on the limb: 64-bit limbs
+with 128-bit products where the compiler has `unsigned __int128`, 32-bit limbs elsewhere
+(Cortex-M, RV32). Curves (`detail/weierstrass.hpp`, `detail/curve25519.hpp`) and RSA
+(`detail/rsa.hpp`) are templates over it; each algorithm is its own translation unit, so a
+composition links only what it names (`crypto_footprint_tls_minimal`).
+
+Untrusted input: AEAD records and their associated data (from the wire, through TLS), fuzzed by `crypto_aead_fuzz` (forgeries refused with nothing written, round trips); signatures, public keys, key shares and RSA moduli and exponents (from certificates and handshakes), fuzzed by `crypto_verify_fuzz` (no forgery under fixed keys, round trips, anything without a crash under keys from the input)
 Footprint gate: `crypto_footprint`
 
 ## Ownership, cancellation, allocation
@@ -44,12 +70,27 @@ compression functions wipe their message schedules. Digests are returned by valu
 key object is 1,232 bytes on x86-64 (the round keys in both byte and bitsliced form, and H); it
 wipes them in its destructor.
 
+Private keys and shared secrets are `secret<N>` (wiped on destruction); key-share and
+signer objects own theirs. Public-key operations work on the stack: a P-384 scalar
+multiplication keeps a 16-point table (2.3 KB with 64-bit limbs), RSA verification about
+5 KB (the 4096-bit modulus, its Montgomery constants and the encoded message). The DRBG
+holds 64 bytes of state, wiped in its destructor; it is movable, not copyable.
+
 ## Limits and frames
 
 - Message lengths are counted in bytes in 64 bits: up to 2^61 - 1 bytes (the bit length
   must fit 64 bits for SHA-256; SHA-512's 128-bit field is written from the same count).
 - `hkdf_expand` refuses more than 255 hash lengths of output (RFC 5869), leaving `out`
   untouched.
+- `hmac_drbg::generate` gives at most 65,536 bytes per call (2^19 bits, SP 800-90A table
+  2), refusing more with `out` untouched; `reseed_interval` is clamped to [1, 2^48] (the
+  default 2^32). A source failure fails instantiate, reseed, and a generate that needs a
+  reseed, leaving the state untouched; the next call tries the source again.
+- RSA: moduli of 2048 to 4096 bits, odd public exponents from 3 to 2^64 - 1, signatures
+  exactly the modulus length. ECDSA DER signatures use short-form lengths only (they are
+  below 128 bytes for both curves).
+- Rejection loops (private keys, RFC 6979 candidates) are bounded at 64 tries; each retry
+  has probability below 2^-32, so reaching the bound reports `retries_exhausted`.
 - No coroutines.
 
 ## Known hazards
@@ -65,12 +106,33 @@ wipes them in its destructor.
   holds on x86-64 and the Cortex-A cores but not on some small cores (Cortex-M0's
   optional 32-cycle multiplier), where the constrained profile should prefer
   ChaCha20-Poly1305.
+- The public-key arithmetic leans on the same assumption: the Montgomery core multiplies
+  secret limbs. On a core whose multiplier takes data-dependent time (Cortex-M3's UMULL
+  terminates early on small operands) X25519, ECDH and signing leak through timing.
+  Whether the Cortex-M33's and the Hazard3's (a configuration option) multipliers are
+  fixed-latency is not verified here.
+- Constant time is checked by memcheck on x86-64 builds only (`crypto_ct_test`), not on
+  the 32-bit limb path's machine code or on other compilers' output.
+- Only the long-lived secrets are wiped (private keys, nonces, shared secrets, the DRBG
+  state, the intermediate scalars of signing). Field temporaries left on the stack by the
+  arithmetic are not; a stack that outlives its secrets should be cleared by the caller.
+- Ed25519 verification is cofactorless and accepts small- and mixed-order public keys
+  (RFC 8032 allows both): a signer who chooses such a key can make signatures that
+  cofactored verifiers judge differently. Protocols that need strong unforgeability
+  across implementations (consensus) need more than this verifier.
+- The generic Montgomery field is slower than specialized curve code (decision 0045
+  expects two to three times for X25519); the numbers are pending, as below.
 
 ## Not supported
 
 SHA-1, MD5, SHA-224, SHA-512/224 and SHA-512/256, SHA-3; bit-oriented (non-byte)
 messages. AES-192; AES decryption and modes other than GCM; GCM nonces other than 96
-bits and tags shorter than 128 bits (TLS 1.3 uses neither).
+bits and tags shorter than 128 bits (TLS 1.3 uses neither). X448, Ed448, Ed25519ctx and
+Ed25519ph; P-521 and other curves; compressed points; ECDSA with other hash pairings
+except through `verify_digest`; RSA signing, encryption and decryption, moduli below 2048
+or above 4096 bits, PSS with an MGF1 hash other than the signature's; Hash_DRBG and
+CTR_DRBG. RFC 7748's 1,000,000-iteration X25519 value is not run (about a minute in a
+debug build); the 1,000-iteration one is.
 
 ## Verification
 
@@ -109,6 +171,65 @@ bits and tags shorter than 128 bits (TLS 1.3 uses neither).
   valgrind.
 - `crypto_aead_fuzz`: random records refused with nothing written; round trips; for
   ChaCha20-Poly1305 and both AES-GCM key sizes (portable path).
+- `crypto_mp_test`: the Montgomery core at both limb widths against Python's integers
+  (`tools/crypto-vectors/mp_vectors.py`, 426 cases each: products, sums, differences,
+  powers and inverses for moduli of 64 to 4096 bits, operands at 0, 1, m-1 and random);
+  masks, selection, byte conversion; reduction by m = 2^64 - 59.
+- `crypto_drbg_test`: the CAVP HMAC_DRBG SHA-256 sections, without and with prediction
+  resistance (64 cases each, four per parameter group); a failed instantiation; the
+  reseed interval; a failed reseed leaves the output untouched; requests over 2^19 bits
+  refused; personalization; moves.
+- `crypto_x25519_test`, both limb widths: RFC 7748 5.2 (with the 1,000-iteration case)
+  and 6.1; Wycheproof X25519 (518 cases; all 31 all-zero shared secrets refused by the
+  public type); wrong sizes; a failing DRBG.
+- `crypto_ecdsa_test`, both limb widths where the arithmetic differs: the group law
+  (2G = G + G, nG = O, (n-1)G = -G); point decoding (prefix, size, coordinates plus p
+  that still reduce to points, off-curve); Wycheproof ECDH ecpoint sets (P-256 355,
+  P-384 790); Wycheproof ECDSA (P-256 SHA-256 DER 484 and P1363 262, P-384 SHA-384 DER
+  504 and P1363 280, P-256 with SHA-512 digests 554; valid counts checked too; 32-bit
+  limbs run the DER sets and ECDH P-256, the rest at 64 bits only, to keep the ASan run
+  under 15 minutes on a loaded machine); RFC 6979
+  A.2.5 and A.2.6; key generation's rejection sampling with scripted candidates; hedged
+  signatures differ and verify; strict DER; r and s of 0 and n refused.
+- `crypto_ed25519_test`, both limb widths: RFC 8032 7.1 (5 cases); Wycheproof Ed25519
+  (210 cases); non-canonical encodings, x = 0 with the sign bit, S + L; every flipped
+  bit; the wide reduction mod L at 2^512 - 1.
+- `crypto_rsa_test`, both limb widths: Wycheproof PKCS#1 v1.5 (2048 SHA-256 259, 2048
+  SHA-384 258, 3072 SHA-256 259, 4096 SHA-512 259) and PSS (2048 SHA-256 salts 32 and
+  0, 2048 SHA-384, 3072 SHA-256, 4096 SHA-512 salt 64, and the misc set's 18 same-hash
+  cases); key limits (sizes, even moduli, exponents 1, even, and over 64 bits); PSS with
+  the wrong salt length or digest; crafted keys over prime moduli
+  (`tools/crypto-vectors/rsa_crafted.py`) whose signatures verify except for the one
+  check: e = 2, e = 1, a 2047-bit modulus, a 2049-bit PSS modulus with a nonzero top
+  byte.
+- `crypto_ct_test` also covers the DRBG, X25519, P-256 and P-384 ECDH, ECDSA and Ed25519
+  signing and key generation. It found a real leak: clang -O2 turned the mask select
+  into a secret-dependent conditional move; masks now pass through a volatile
+  (`detail::mask_of`, no inline assembly in portable code).
+- `crypto_verify_fuzz` (seed corpus `fuzz/corpus_verify/`): point and signature
+  decoding, every verifier on random input (a forgery traps), sign-verify round trips.
+- Public-key and DRBG mutations (`tools/mutate.py`, 65: 62 killed, 3 equivalent). The
+  core (9): the final subtraction, the CIOS carry word, mod_add's carry and mod_sub's
+  condition, the Newton inverse, R^2, less_mask, table_select's index, zero_mask. The
+  constant-time check (4): a branch in select, secret-indexed tables in both curves'
+  windows, a branch in the X25519 ladder. Curves, ECDH and ECDSA (18): b in the complete
+  addition, both Z terms, the window's doublings, x and y >= p, the curve equation, the
+  0x04 prefix, s's range, the digest reduction, the hedge, the key in the nonce, s
+  without the digest, rejection sampling, DER sign, minimality, trailing bytes and the
+  encoder's padding. X25519 (5): both clamping bits, a24, the all-zero result, peer
+  sizes. Ed25519 (7): 2 Z1 Z2, x = 0 with the sign bit, non-canonical y, the sqrt(-1)
+  branch, the wide reduction, S >= L, clamping. RSA (11): s >= n, the padding bytes, the
+  modulus size, even and unit exponents, PSS's top byte, masked bits, separator, zeros,
+  MGF1 counter and M' prefix. DRBG (8): update's second round, prediction resistance,
+  the additional input under it, the update after generation, the reseed counter and
+  interval, oversized requests, a failed reseed, personalization. Equivalent: ECDSA's r
+  range check (r >= n never equals x mod n, and r = 0 needs a discrete log; kept as
+  FIPS 186-5 asks), the X25519 ladder's final swap (bit 0 of a clamped scalar is 0, so
+  it is a no-op; kept as RFC 7748 writes it), and decoding R in Ed25519 verification
+  (the comparison is with an encoding, which only a canonical point matches; kept as
+  RFC 8032 5.1.7 asks).
+- `crypto_footprint_tls_minimal`: an X25519 + P-256 + DRBG composition
+  (`examples/tls_keys.cpp`) links no P-384, Ed25519, RSA or AEAD code.
 - Vectors are in `tests/vectors/`: the CAVP `.rsp` files as published (downloaded
   2026-12-11) and Wycheproof JSON converted with `tools/crypto-vectors/wycheproof.py`.
 - Mutations (all killed; `tools/mutate.py`): a SHA-256 and a SHA-512 round constant, a
@@ -131,4 +252,5 @@ bits and tags shorter than 128 bits (TLS 1.3 uses neither).
 `crypto_bench`: SHA-256 and SHA-512 of 16 KiB, HMAC-SHA-256 of 64 bytes with the key
 set up once, one HKDF-SHA-256 expansion. Not yet measured: the machine's load was 42 on
 2026-12-11 (other sessions' builds); the numbers land with the AEAD benchmarks, on a
-quiet machine.
+quiet machine. Also X25519 agreement, P-256 ECDSA signing and verification, Ed25519
+signing and verification, RSA-2048 PKCS#1 v1.5 verification: not yet measured (load 23 to 28 on 2026-12-11).

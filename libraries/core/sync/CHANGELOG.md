@@ -5,7 +5,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## Unreleased
 
 - `wait_list::waiter_type`, so code that may not name `sync` (the `http` pipelined client,
-  decision 0051) can be generic over it.
+  decision 0052) can be generic over it.
+- `mpsc_ring::try_push_with(fill)`: a producer default-initializes the value in the cell
+  it claimed and fills it there (review P9D-13: the multiqueue example copied each
+  1,514-byte frame cell twice).
 - `mpsc_ring` takes a cell layout: `cell_layout::padded` gives each cell a cache line
   (15% less per message with two contending producers; README); `packed`, the default,
   is the layout as before. `wake_flag`'s fences are proved by the model's TSO mode, and

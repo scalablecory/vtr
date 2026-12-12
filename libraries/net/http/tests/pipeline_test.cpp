@@ -1,4 +1,4 @@
-// http::pipelined_client (decision 0051): the note's validation list over a scripted
+// http::pipelined_client (decision 0052): the note's validation list over a scripted
 // stream that holds, partly completes, fails and releases each write; the peer's
 // behaviours (100 Continue accepted, refused, late, twice, never; early, malformed and
 // closing responses); exhaustion and cancellation; and a simulated twin against the vtr

@@ -1,4 +1,4 @@
-// A pipelined HTTP/1.1 client on io_uring kernel sockets (decision 0051): WORKERS coroutines
+// A pipelined HTTP/1.1 client on io_uring kernel sockets (decision 0052): WORKERS coroutines
 // share one connection to 127.0.0.1:PORT and make COUNT requests between them, GET /<i>
 // (HEAD for every fifth), the next one starting while earlier responses are outstanding.
 // Prints one line per request, "<i> <method> <status> <body>", in completion order, then

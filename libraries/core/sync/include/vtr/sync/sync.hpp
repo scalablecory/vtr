@@ -33,7 +33,7 @@ struct waiter : waiter_hook, io::cancel_registration {
 // FIFO of waiters with cancellation: the building block of every primitive here.
 class wait_list {
 public:
-  // For code generic over a wait queue (http::wait_queue, decision 0051), which may not
+  // For code generic over a wait queue (http::wait_queue, decision 0052), which may not
   // name this library.
   using waiter_type = waiter;
   explicit wait_list(exec::executor& ex) noexcept : ex_(&ex) {}

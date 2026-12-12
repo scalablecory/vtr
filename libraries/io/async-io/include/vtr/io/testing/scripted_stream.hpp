@@ -1,4 +1,4 @@
-// A byte stream driven by the test, one operation at a time (decision 0051's tests): each
+// A byte stream driven by the test, one operation at a time (decision 0052's tests): each
 // write is held until the test completes it (in full or in part) or fails it; an owned
 // write's buffer is held after completion until the test releases it (TCP releases on
 // acknowledgement, later than completion). Reads complete with the bytes the test feeds,

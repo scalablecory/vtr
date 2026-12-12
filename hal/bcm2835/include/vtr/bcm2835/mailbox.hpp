@@ -1,0 +1,204 @@
+// The VideoCore mailbox (`brcm,bcm2835-mbox`, 0x7e00b880) and the firmware's property
+// channel on it (channel 8, ARM to VideoCore): board revision, memory split, clock rates,
+// power domains, the MAC address, the framebuffer.
+//
+// Mailbox 0 carries the VideoCore's messages to the ARM (read at 0x00, its status at
+// 0x18), mailbox 1 the ARM's to the VideoCore (written at 0x20, its status at 0x38). A
+// message is a 32-bit word: a 16-byte-aligned buffer's bus address in bits 31:4, the
+// channel in bits 3:0.
+//
+// A property request is a buffer of little-endian 32-bit words: its size in bytes, a code
+// (0 for a request; 0x80000000 in a response that was processed, 0x80000001 for a parse
+// error), tags, and an end tag 0. A tag is its id, its value buffer's size in bytes, a
+// request/response code (bit 31 set in a response, bits 30:0 the response's value length)
+// and the value buffer, padded to 4 bytes. The firmware writes the responses in place.
+//
+// The response is untrusted input (a firmware bug, or a device that is not what the
+// device tree says): `property_buffer::find` checks every size against the buffer and the
+// response bit before it gives out a value.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <span>
+#include <vtr/regs/regs.hpp>
+
+namespace vtr::bcm2835 {
+
+namespace mailbox_regs {
+struct read0 : regs::reg<0x00, std::uint32_t, regs::access::ro> {};
+struct status0 : regs::reg<0x18, std::uint32_t, regs::access::ro> {};
+struct write1 : regs::reg<0x20, std::uint32_t, regs::access::wo> {};
+struct status1 : regs::reg<0x38, std::uint32_t, regs::access::ro> {};
+inline constexpr std::uint32_t full = 1u << 31, empty = 1u << 30;
+} // namespace mailbox_regs
+
+inline constexpr unsigned property_channel = 8;
+// Polls of a mailbox status are bounded: about 100 ms of register reads on a Cortex-A53,
+// more than the firmware takes for any property request.
+inline constexpr unsigned mailbox_max_polls = 1'000'000;
+
+enum class mailbox_error : std::uint8_t {
+  misaligned, // the buffer's bus address is not 16-byte aligned or does not fit 32 bits
+  busy,       // mailbox 1 stayed full
+  no_answer,  // mailbox 0 stayed empty, or held only other channels' messages
+  bad_answer, // the answer named another buffer
+};
+
+template <regs::bus B>
+class mailbox {
+public:
+  explicit mailbox(B bus) noexcept : r_(bus) {}
+
+  // Sends `bus_address` (the buffer as the VideoCore sees it) on `channel` and waits for
+  // the answer on that channel. Messages for other channels read while waiting are
+  // dropped and counted. The caller has cleaned the buffer to the point of coherency and
+  // invalidates it after.
+  std::expected<void, mailbox_error> call(unsigned channel, std::uint64_t bus_address) noexcept {
+    if ((bus_address & 0xf) || bus_address > 0xffffffffu || channel > 0xf)
+      return std::unexpected(mailbox_error::misaligned);
+    const auto message = static_cast<std::uint32_t>(bus_address) | channel;
+    unsigned i = 0;
+    while (r_.template read<mailbox_regs::status1>().raw() & mailbox_regs::full)
+      if (++i == mailbox_max_polls)
+        return std::unexpected(mailbox_error::busy);
+    r_.template write<mailbox_regs::write1>(message);
+    for (i = 0; i < mailbox_max_polls; ++i) {
+      if (r_.template read<mailbox_regs::status0>().raw() & mailbox_regs::empty)
+        continue;
+      const std::uint32_t answer = r_.template read<mailbox_regs::read0>().raw();
+      if ((answer & 0xf) != channel) {
+        ++foreign_;
+        continue;
+      }
+      if (answer != message)
+        return std::unexpected(mailbox_error::bad_answer);
+      return {};
+    }
+    return std::unexpected(mailbox_error::no_answer);
+  }
+  // Messages for other channels dropped while waiting.
+  [[nodiscard]] std::uint64_t foreign() const noexcept { return foreign_; }
+
+private:
+  regs::block<B> r_;
+  std::uint64_t foreign_ = 0;
+};
+
+// Property tags this code uses (the firmware's "Mailbox property interface").
+namespace tag {
+inline constexpr std::uint32_t firmware_revision = 0x00000001;
+inline constexpr std::uint32_t board_model = 0x00010001, board_revision = 0x00010002,
+                               mac_address = 0x00010003, board_serial = 0x00010004,
+                               arm_memory = 0x00010005, vc_memory = 0x00010006;
+inline constexpr std::uint32_t power_state = 0x00020001, set_power_state = 0x00028001;
+inline constexpr std::uint32_t clock_rate = 0x00030002, max_clock_rate = 0x00030004;
+inline constexpr std::uint32_t temperature = 0x00030006, max_temperature = 0x0003000a;
+inline constexpr std::uint32_t throttled = 0x00030046;
+} // namespace tag
+// Clock ids (get and set clock rate).
+namespace clock_id {
+inline constexpr std::uint32_t emmc = 1, uart = 2, arm = 3, core = 4;
+}
+
+enum class property_error : std::uint8_t {
+  no_room,        // the request does not fit the buffer
+  not_answered,   // the buffer's code is not 0x80000000 (unprocessed, or a parse error)
+  bad_layout,     // a size in the response runs past the buffer, or no end tag
+  no_tag,         // the tag is not in the response
+  tag_unanswered, // the tag's response bit is clear (the firmware does not know it)
+  short_value,    // the response's value is shorter than asked
+};
+
+// A property request built in, and its response read from, caller-owned memory (16-byte
+// aligned, in memory the VideoCore reaches). Nothing is allocated.
+class property_buffer {
+public:
+  static constexpr std::uint32_t request = 0, answered = 0x80000000u;
+
+  explicit property_buffer(std::span<std::uint32_t> words) noexcept : w_(words) { clear(); }
+
+  // Starts a new request (size and code; no tags).
+  void clear() noexcept {
+    used_ = 2;
+    if (w_.size() >= 3) {
+      w_[0] = 12;
+      w_[1] = request;
+      w_[2] = 0;
+    }
+  }
+  // Appends tag `id` with `value` as its request and room for `response_words` words of
+  // response (the value buffer is the larger of the two). False if it does not fit.
+  bool add(std::uint32_t id, std::span<const std::uint32_t> value,
+           std::size_t response_words) noexcept {
+    const std::size_t room = value.size() > response_words ? value.size() : response_words;
+    if (w_.size() < 3 || room > (w_.size() - used_) || w_.size() - used_ - room < 4)
+      return false; // tag header 3 words, the value, the end tag
+    w_[used_] = id;
+    w_[used_ + 1] = static_cast<std::uint32_t>(room * 4);
+    w_[used_ + 2] = static_cast<std::uint32_t>(value.size() * 4);
+    for (std::size_t i = 0; i < room; ++i)
+      w_[used_ + 3 + i] = i < value.size() ? value[i] : 0;
+    used_ += 3 + room;
+    w_[used_] = 0; // end tag
+    w_[0] = static_cast<std::uint32_t>((used_ + 1) * 4);
+    return true;
+  }
+  [[nodiscard]] std::span<const std::uint32_t> words() const noexcept {
+    return w_.first(used_ + 1 <= w_.size() ? used_ + 1 : w_.size());
+  }
+  [[nodiscard]] std::span<std::uint32_t> storage() noexcept { return w_; }
+
+  // The response value of tag `id`: at least `min_words` words, as the firmware wrote
+  // them, a partial last word counted (its length may be shorter than the value buffer;
+  // a longer one is cut to it).
+  [[nodiscard]] std::expected<std::span<const std::uint32_t>, property_error>
+  find(std::uint32_t id, std::size_t min_words) const noexcept {
+    return find_in(w_, id, min_words);
+  }
+
+  // The same over any words (the fuzz target's entry): only `words` is read.
+  static std::expected<std::span<const std::uint32_t>, property_error>
+  find_in(std::span<const std::uint32_t> words, std::uint32_t id, std::size_t min_words) noexcept {
+    if (words.size() < 3)
+      return std::unexpected(property_error::bad_layout);
+    if (words[1] != answered)
+      return std::unexpected(property_error::not_answered);
+    const std::uint32_t size = words[0];
+    if (size % 4 || size / 4 > words.size() || size < 12)
+      return std::unexpected(property_error::bad_layout);
+    const std::span<const std::uint32_t> all = words.first(size / 4);
+    std::size_t at = 2;
+    while (at < all.size()) {
+      const std::uint32_t t = all[at];
+      if (t == 0)
+        return std::unexpected(property_error::no_tag);
+      if (all.size() - at < 3)
+        return std::unexpected(property_error::bad_layout);
+      const std::uint32_t bytes = all[at + 1], code = all[at + 2];
+      if (bytes % 4 || bytes / 4 > all.size() - at - 3)
+        return std::unexpected(property_error::bad_layout);
+      if (t == id) {
+        if (!(code & 0x80000000u))
+          return std::unexpected(property_error::tag_unanswered);
+        // The words what was written touches: the firmware answers the MAC address in six
+        // bytes (the rest of its second word is the request's, zeroed by add()).
+        std::size_t len = ((code & 0x7fffffffu) + 3) / 4;
+        if (len > bytes / 4)
+          len = bytes / 4;
+        if (len < min_words)
+          return std::unexpected(property_error::short_value);
+        return all.subspan(at + 3, len);
+      }
+      at += 3 + bytes / 4;
+    }
+    return std::unexpected(property_error::bad_layout); // no end tag inside the size
+  }
+
+private:
+  std::span<std::uint32_t> w_;
+  std::size_t used_ = 2;
+};
+
+} // namespace vtr::bcm2835

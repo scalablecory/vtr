@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <vtr/net/stack.hpp>
+#include <vtr/net/steering.hpp>
 
 namespace vtr::net::internal {
 
@@ -22,6 +23,9 @@ inline constexpr time::duration igmpv1_router_timeout = time::seconds(400); // R
 inline constexpr io::ipv4_address all_routers = io::ipv4_address::from_octets(224, 0, 0, 2);
 inline constexpr io::ipv4_address all_systems = io::ipv4_address::from_octets(224, 0, 0, 1);
 inline constexpr std::uint16_t ephemeral_min = 49152, ephemeral_count = 16384; // RFC 6335
+// Flow steering gives an ephemeral port to port % cores from the same bound, through the
+// top of the range (review P9D-7).
+static_assert(ephemeral_min == steering_ephemeral_min && ephemeral_min + ephemeral_count == 65536);
 // A SYN cookie: bits 31 to 27 count 64-second periods, 26 to 24 the MSS index, 23 to 0 a
 // keyed hash of the four-tuple, the client's ISN, the period and the index (RFC 4987
 // 3.6). A forgery succeeds once in 2^24 guesses at a listener. The hash's last word is

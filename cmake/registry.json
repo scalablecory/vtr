@@ -8,23 +8,24 @@
     "ones build only on a hosted profile; native ones contribute host tests on a hosted profile",
     "and are composed by the platform their freestanding profile names."
   ],
-  "areas": ["core", "io", "net", "platform", "time", "media", "security"],
+  "areas": ["core", "io", "net", "platform", "time", "media", "security", "storage"],
   "hal_backends": ["linux"],
   "components": {
     "portable": ["core", "wide", "fmath", "linalg", "random", "coro", "time", "buffer", "pools",
                  "allocators", "async-io", "executor", "sync", "core-cache", "pci", "acpi",
                  "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "dhcp6", "dns", "mdns", "http", "http2", "ntp",
                  "telemetry", "topology", "machine", "regs", "devicetree", "stability",
-                 "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "color", "crypto",
-                 "x509", "tls"],
-    "driver": ["virtio"],
+                 "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "oscillator",
+                 "color", "crypto", "x509", "tls", "block", "partition", "fat"],
+    "driver": ["virtio", "bcm2835", "cadence"],
     "hosted": ["allocators-hosted", "random-linux", "simulation", "topology-linux", "uring"],
-    "native": ["x86_64", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "cortex_m",
+    "native": ["x86_64", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",
                "mps2-an505", "riscv", "riscv32-virt"]
   },
   "freestanding": {
     "x86_64": {"platform": "x86_64-uefi", "components": ["x86_64", "uefi", "x86_64-uefi"]},
     "aarch64": {"platform": "aarch64-uefi", "components": ["aarch64", "uefi", "aarch64-uefi"]},
+    "aarch64-kernel": {"platform": "aarch64-kernel", "components": ["aarch64", "aarch64-kernel"]},
     "arm": {"platform": "mps2-an505", "components": ["cortex_m", "mps2-an505"]},
     "riscv32": {"platform": "riscv32-virt", "components": ["riscv", "riscv32-virt"]}
   },

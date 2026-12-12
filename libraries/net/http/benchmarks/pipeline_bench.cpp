@@ -1,5 +1,5 @@
 // Client request throughput: the sequential http::client against http::pipelined_client
-// with one and with eight coroutines sharing the connection (decision 0051), over an
+// with one and with eight coroutines sharing the connection (decision 0052), over an
 // in-memory stream whose every operation completes on the executor's next turn (so a
 // send is in flight while other coroutines run, as on a real transport). Each benchmark
 // also checks the sends per request it expects; those are counts, not timings.

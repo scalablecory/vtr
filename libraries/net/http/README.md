@@ -31,7 +31,7 @@ concepts: no executor, TCP, `uring`, TLS or platform code.
   kept alive when the server allows. The request head is buffered (no I/O) and sent with
   the first content: copied writes, owned leases (the head in the first one's headroom:
   one send), borrowed spans (what is buffered, the chunk framing and the caller's bytes as
-  one gather write, decision 0051); Content-Length when declared or when the whole body was buffered,
+  one gather write, decision 0052); Content-Length when declared or when the whole body was buffered,
   chunked otherwise; `flush()` passes `write_option::flush`. `begin(prepared_request)`
   takes a request line and a prepared field set (decision 0028), `add_field` adds per
   request fields. Responses are parsed strictly by `response_parser` (`parser.hpp`:
@@ -44,7 +44,7 @@ concepts: no executor, TCP, `uring`, TLS or platform code.
   are refused before any is sent (they would be a second request to the server). A
   failure of the connection breaks the client (close the stream). Fuzzed by
   `http_response_fuzz`.
-- `vtr/http/pipeline.hpp` (decision 0051): `http::pipelined_client<Stream, Timers, Waits,
+- `vtr/http/pipeline.hpp` (decision 0052): `http::pipelined_client<Stream, Timers, Waits,
   MaxOutstanding = 8, Clock = void>`, HTTP/1.1 pipelining (RFC 9112 9.3.2) for many
   coroutines sharing one connection. `co_await begin(...)` returns a move-only `request`
   handle (write, `write_borrowed`, `flush`, `finish`, `receive`, `read`, as in
@@ -86,7 +86,7 @@ concepts: no executor, TCP, `uring`, TLS or platform code.
   content or framing fields, 205 with `Content-Length: 0`. A handler's final status
   outside 200 to 599 (a 1xx is interim, and no upgrade is implemented for 101) is answered
   with 500, counted in `invalid_status`, and the connection closes. Pipelined responses are
-  batched (decision 0051): a buffered response whose next request is already complete in
+  batched (decision 0052): a buffered response whose next request is already complete in
   the connection buffer (no body, or all of a Content-Length body) is held and copied in
   front of the next response, so a run of pipelined requests gets one send
   (`server_stats::batched`); any other send goes after what is held, and a next response
@@ -236,7 +236,7 @@ scans, a table for token characters, a single pass for name and colon, and compa
 field names only when the length matches a framing field. A scratch probe with 12 extra
 fields measured 1351 ns before and 541 ns after (1105 ns with `VTR_HTTP_NO_SIMD`).
 
-Pipelining (decision 0051), not yet measured: the development machine was shared with
+Pipelining (decision 0052), not yet measured: the development machine was shared with
 other builds. `http_pipeline_bench` runs the sequential client and the pipelined one with
 one and with eight coroutines over an in-memory stream whose operations complete on the
 executor's next turn, and checks the sends per request (one each for the first two, fewer
@@ -291,7 +291,7 @@ lifetime" above.
 - **Request handles must not outlive their `pipelined_client`.** They point at it.
 - **A pipelined `finish()` may send.** When it does not hand off (no writer waiting, the
   batch full, or it is the flush owner) it sends the batch and waits for that one send
-  (decision 0051's deviation from "finish never waits on I/O").
+  (decision 0052's deviation from "finish never waits on I/O").
 
 ## Verification
 - `tests/http_test.cpp`: parser under every segmentation, a rejection table for framing

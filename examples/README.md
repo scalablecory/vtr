@@ -25,3 +25,6 @@ library's own `examples/` directory.
 - [`reverse-proxy`](reverse-proxy/README.md): an HTTP server whose handler forwards each
   request upstream with `http::client`, bodies in pieces without an intermediate copy
   (phase 7).
+- [`storage-demo`](storage-demo/README.md): a bootable image that reads its own ESP over
+  virtio-blk, runs the block contract on a GPT partition and writes a FAT16 partition the
+  host then checks with `fsck.fat` (phase 12).

@@ -3,7 +3,11 @@
 // or a memory index that depends on a secret is then a "conditional jump depends on
 // uninitialised value" or "use of uninitialised value" error, and ctest runs this under
 // `valgrind --error-exitcode` so any such error fails the test. Outputs are marked defined
-// again before they are compared (the comparison itself is public).
+// again before they are compared (the comparison itself is public). Covered: the hashes,
+// HMAC, HKDF, the AEADs, the HMAC-DRBG (its seed secret), X25519 and P-256/P-384 ECDH
+// (private keys), ECDSA and Ed25519 signing (private keys, nonces), key generation. Public
+// verdicts (a scalar in range, a nonzero r or s, a public key) pass through
+// detail::declassify.
 //
 // `--planted` runs a deliberately leaky comparison instead; ctest expects that run to
 // fail, which shows the check can fail. Without valgrind the client requests are no-ops
@@ -14,8 +18,14 @@
 #include <vtr/crypto/aes_gcm.hpp>
 #include <vtr/crypto/bytes.hpp>
 #include <vtr/crypto/chacha20_poly1305.hpp>
+#include <vtr/crypto/ecdh.hpp>
+#include <vtr/crypto/ecdsa.hpp>
+#include <vtr/crypto/ed25519.hpp>
 #include <vtr/crypto/hmac.hpp>
+#include <vtr/crypto/hmac_drbg.hpp>
 #include <vtr/crypto/sha2.hpp>
+#include <vtr/crypto/x25519.hpp>
+#include <vtr/random/entropy.hpp>
 
 using namespace vtr;
 
@@ -114,6 +124,110 @@ void aes_gcm(crypto::cpu_features f) {
   expect(ok, "aes-128-gcm seal");
 }
 
+// An entropy source whose output memcheck treats as secret: everything the DRBG derives
+// from it (keys, nonces) is then tracked.
+struct secret_source {
+  std::uint8_t next = 0x21;
+  bool fill(std::span<std::byte> out) {
+    for (auto& b : out)
+      b = std::byte(next++);
+    VALGRIND_MAKE_MEM_UNDEFINED(out.data(), out.size());
+    return true;
+  }
+};
+
+void drbg() {
+  secret_source src;
+  auto d = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(src)});
+  bool ok = d.has_value();
+  std::byte out[100];
+  ok = ok && d->generate(out) && d->reseed() && d->generate(out, std::span(out, 10));
+  reveal(out);
+  expect(ok, "hmac_drbg instantiate, generate, reseed");
+}
+
+// X25519 with a secret private key: the ladder, the inversion, the all-zero check.
+void x25519() {
+  std::byte k[32], peer[32] = {std::byte{9}};
+  std::memset(k, 0x77, sizeof k);
+  secret(k);
+  const auto me = crypto::x25519::from_private(std::span<const std::byte, 32>(k));
+  auto s = me.agree(peer);
+  bool ok = s.has_value();
+  if (ok)
+    reveal(*s);
+  expect(ok, "x25519 agree");
+  // Key generation through a secret DRBG.
+  secret_source src;
+  auto d = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(src)});
+  expect(d.has_value() && crypto::x25519::generate(*d).has_value(), "x25519 generate");
+}
+
+// ECDH on both curves: secret private keys (from_private's range check and generate's
+// rejection sampling declassify only their verdict), a public peer point.
+template <class E>
+void ecdh() {
+  secret_source src;
+  auto d = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(src)});
+  auto peer = E::generate(*d);
+  auto me = E::generate(*d);
+  bool ok = peer.has_value() && me.has_value();
+  if (ok) {
+    auto pub = peer->public_key();
+    reveal(pub);
+    auto s = me->agree(pub);
+    ok = s.has_value();
+    if (ok)
+      reveal(*s);
+  }
+  std::byte k[E::private_key_size];
+  std::memset(k, 0x3c, sizeof k);
+  secret(k);
+  ok = ok && E::from_private(std::span<const std::byte, E::private_key_size>(k)).has_value();
+  expect(ok, "ecdh generate, from_private, agree");
+}
+
+// ECDSA signing: the private key and the DRBG are secret; RFC 6979's nonce, k^-1 and s
+// stay secret until the signature (public) is out.
+template <class S>
+void ecdsa() {
+  secret_source src;
+  auto d = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(src)});
+  std::byte k[S::scalar_size], msg[40];
+  std::memset(k, 0x42, sizeof k);
+  std::memset(msg, 0x61, sizeof msg);
+  secret(k);
+  auto signer = S::signer::from_private(std::span<const std::byte, S::scalar_size>(k));
+  bool ok = signer.has_value() && d.has_value();
+  if (ok) {
+    auto sig = signer->sign(*d, msg);
+    ok = sig.has_value();
+    if (ok) {
+      reveal(*sig);
+      auto pub = signer->public_key();
+      reveal(pub);
+      ok = S::verify(pub, msg, sig->view());
+    }
+  }
+  expect(ok, "ecdsa sign");
+  expect(d.has_value() && S::signer::generate(*d).has_value(), "ecdsa generate");
+}
+
+// Ed25519 signing with a secret seed and message.
+void ed25519() {
+  std::byte seed[32], msg[50];
+  std::memset(seed, 0x19, sizeof seed);
+  std::memset(msg, 0x2a, sizeof msg);
+  secret(seed);
+  secret(msg);
+  const auto s = crypto::ed25519::signer::from_seed(std::span<const std::byte, 32>(seed));
+  auto sig = s.sign(msg);
+  reveal(sig);
+  reveal(msg);
+  auto pub = s.public_key();
+  expect(crypto::ed25519::verify(pub, msg, sig), "ed25519 sign");
+}
+
 // The controls, which the check must catch in every build: a table load indexed by a
 // secret (a cache-timing leak) and a branch on a secret whose arm has a side effect.
 // (An early-exit comparison is not a reliable control: clang -O2 turns it into a
@@ -145,6 +259,13 @@ int main(int argc, char** argv) {
     if (__builtin_cpu_supports("aes") && __builtin_cpu_supports("pclmul"))
       aes_gcm({.aes = true, .clmul = true});
 #endif
+    drbg();
+    x25519();
+    ecdh<crypto::ecdh_p256>();
+    ecdh<crypto::ecdh_p384>();
+    ecdsa<crypto::ecdsa_p256_sha256>();
+    ecdsa<crypto::ecdsa_p384_sha384>();
+    ed25519();
   }
   const unsigned errors = VALGRIND_COUNT_ERRORS;
   std::printf("crypto ct: %s, %u memcheck errors, %d failures\n",

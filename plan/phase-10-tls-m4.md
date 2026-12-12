@@ -15,10 +15,10 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
   - [x] AES-128/256-GCM: bitsliced software AES and table-free GHASH; AES-NI with
         PCLMULQDQ and ARMv8 AES with PMULL selected from `crypto::cpu_features`
         filled by the HAL (FIPS 197, SP 800-38D vectors, Wycheproof).
-  - [ ] Constant-time multiprecision core (64- and 32-bit limbs), X25519 (RFC 7748),
+  - [x] Constant-time multiprecision core (64- and 32-bit limbs), X25519 (RFC 7748),
         P-256 and P-384 ECDH and ECDSA with hedged RFC 6979 nonces, Ed25519 (RFC 8032),
         RSA PKCS#1 v1.5 and PSS verification (Wycheproof for each).
-  - [ ] HMAC-DRBG (SP 800-90A) seeded from the platform entropy source.
+  - [x] HMAC-DRBG (SP 800-90A) seeded from the platform entropy source.
 - [ ] An entropy source on each native target. x86-64 (RDSEED/RDRAND) and AArch64
       (RNDR) exist; the constrained profiles have no TRNG under QEMU (the AN505 has none;
       Hazard3 has no Zkr): the RP2350 TRNG driver goes with its register model in 13b.
@@ -53,6 +53,51 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
       and the TCP FIN where possible.
 - [ ] HTTPS integration; verification that a plaintext-only build contains no TLS code or
       per-connection state.
+
+- [ ] Carried from phase 9's review (Claude, under the delegation, 2026-12-11; ids in
+      `plan/reviews/2026-12-11-p9-*.md`):
+  - [x] IPv6 flow labels (RFC 6437, RFC 8200 3's SHOULD) and an ICMPv6 echo request API
+        (RFC 4443 4.1's SHOULD): `rfc8200.md` row 3 and `rfc4443.md` row 28 are `not
+        offered`; the owner's "no RFC deviations" asks for both (P9V6-19). Done
+        2026-12-11: TCP connections (cookie SYN-ACKs and resets too), UDP flows and echo
+        identifiers carry a nonzero 20-bit label, SipHash of the 5-tuple under a subkey of
+        `stack_config::secret`, on every packet and fragment; ND, MLD and errors carry 0;
+        received labels are ignored. `stack::ping` serves both families (IPv4 had no echo
+        client either: `rfc1122.md` rows 55 and 60 met too), returns the reply's source,
+        data and RTT, waits until its token ends it, and links only into a composition
+        that pings (one pointer in the stack; `netstack_udp_only` forbids the symbols).
+        Rows 3 (8200), 28 and 34 (4443) met.
+  - [x] Resolver TCP fallback (RFC 7766) for truncated answers: `rfc1035.md` row 22 is
+        partial (P9A-17). Done 2026-12-11: `dns::resolver`'s `Streams` parameter (a
+        `stream_source`: `net::tcp_stream_source`, `net::tcp6_stream_source`,
+        `uring::tcp_stream_source`, each passing the new stream source contract) asks a
+        truncated answer again over TCP, length-framed, one connection per retry, bounded
+        by the attempt's wait and the pool's lease; tested against a scripted TCP server
+        that answers, refuses, resets, stalls, sends a short or oversize length, ends early,
+        truncates again or answers another ID. Row 22 met; RFC 7766 rows 24 to 28 added.
+        Off by default (`no_streams`, pay-for-use): no composition uses it yet.
+  - [x] The dhcp "TCP on a link under 576" hazard: TCP now bounds a peer's default MSS by
+        `config::mss` (P9A-7); `set_interface_mtu` must also lower `config::mss` from a
+        DHCP-given MTU before the hazard leaves the dhcp README and CHANGELOG. Done
+        2026-12-11: new connections already offered `mtu - 40`; live ones now take it too
+        through `tcp::connection::set_link_mtu` (no 536 floor), so the hazard is gone
+        (netstack_ipv4_test "an interface MTU under 576 bounds a live connection's
+        segments"; three mutations killed). What a live connection advertised in its SYN
+        cannot change (RFC 9293 3.7.1).
+  - [x] `sync_rings_test` timed out at 600 s on every preset at load 30 to 60 (it passed
+        in 524 s at load 17): rerun on a quiet machine, and size the model test so it
+        has margin (P9D-13's change is not the cause: the base version also timed out).
+        Done 2026-12-11: the wake-flag model case took over 900 s at -O0 and 17 s at -O2;
+        the test is built with -O2 in every preset (27 s on linux-gcc, 131 s on
+        linux-asan, at load 10 to 20).
+  - [ ] Benchmark numbers for the phase 9 paths (steering, segmentation, SYN cookies, TCP
+        bursts and SACK/RACK repair, `try_push_with`), on a quiet machine (P9R-14,
+        P9D-13).
+  - [ ] Hazards recorded, no fix possible in the design: two IPv6 reassembly slots an
+        off-path sender can keep busy (P9V6-16). Surviving mutations shown unobservable
+        through the API: TCP SYN to a joined multicast group (review M1), dns
+        "cancelable send" on the native stack (P9A-16). P9R-10's spin cannot be mutated
+        (the mutant hangs). `segmenting_tap_device` is in no composition yet (P9R-3).
 
 Decision to close: crypto provider contracts (decision 0045, proposed).
 

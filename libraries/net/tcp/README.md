@@ -37,10 +37,13 @@ immediate for every second full segment and for anything out of order), window s
 offered, keep-alive off (2 h idle, 75 s interval, 9 probes when on). `set_nodelay`,
 `set_quickack` and `set_keepalive` change them on a live connection.
 
-The effective send MSS is the smaller of the negotiated MSS and the path's
-(`set_path_mtu(mtu)` from the host, `mtu - 40`, never below 536). Without the peer's MSS
-option it is 536 (RFC 9293 3.7.1), but never above `config::mss`: on an interface MTU
-under 576 (DHCP option 26 allows 68), the host's `config::mss` bounds every segment. A decrease resends what is
+The effective send MSS is the smaller of the negotiated MSS, the path's
+(`set_path_mtu(mtu)` from the host, `mtu - 40`, never below 536) and the interface's
+(`set_link_mtu(mtu)`, `mtu - 40` with no floor: RFC 9293 3.7.1's MMS_S, which a forged
+ICMP message cannot set). Without the peer's MSS option it is 536 (RFC 9293 3.7.1), but
+never above `config::mss`: on an interface MTU under 576 (DHCP option 26 allows 68), the
+host's `config::mss` bounds every segment of a new connection, and `set_link_mtu` those of
+a live one (the MSS it advertised in its SYN cannot change). A decrease resends what is
 in flight at once and scales cwnd and ssthresh to the same number of segments; an increase
 restores up to the negotiated MSS. After `black_hole_timeouts` (2) retransmission timeouts
 in a row with more than 536 bytes in flight, the connection drops to 536 on its own and
@@ -183,7 +186,11 @@ multiplier, grown by D-SACKs) and its TSecr test of a retransmission's ACK, RFC 
 one segment (the retransmission timer then paces it), RFC 6675's pipe estimate and its rescue
 retransmission, the sender's use of D-SACK beyond TLP (RFC 8985 7.4: a received D-SACK
 tells whether a probe repaired a loss; otherwise received D-SACKs are ignored, so a
-spurious recovery is not undone), out-of-band urgent data.
+spurious recovery is not undone), out-of-band urgent data. TCP Fast Open (RFC 7413) is
+out of scope, decided by the owner (2026-12-11): the RFC is experimental, middleboxes and
+browsers dropped it, and data in the SYN can be replayed (the reason TLS 0-RTT is
+excluded, decision 0045). A Fast Open option in a SYN is ignored, as RFC 7413 lets a
+server do, so the client falls back to the ordinary handshake.
 
 ## SYN cookies
 The host keys and checks a cookie (`netstack` does, RFC 4987 3.6); this library builds

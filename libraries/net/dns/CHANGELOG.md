@@ -2,6 +2,15 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- TCP retry of a truncated answer (RFC 7766 5; review P9A-17, `rfc1035.md` row 22): a
+  fifth template parameter `Streams` (a `stream_source`; `no_streams` by default, with none
+  of its code or fields) and a constructor taking it. One connection per retry, two-byte
+  length framing, bounded by the attempt's wait and the pool's lease;
+  `resolver::tcp_stats()` (`resolver_tcp_stats`). The judging of an answer moved into
+  `judge` (shared by both transports).
+
 ## 0.1.0 (2026-12-10, unreleased; phase 9)
 
 - First version: the DNS message codec (`vtr/dns/message.hpp`, moved from `mdns`, with

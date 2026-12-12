@@ -220,7 +220,7 @@ private:
       co_return fail();
     if (data.size() <= pending_.tailroom() - chunk_tail)
       co_return co_await copy_in(data);
-    // One gather write (decision 0051): what is buffered (with the head, when it has not
+    // One gather write (decision 0052): what is buffered (with the head, when it has not
     // gone), the chunk-size line, the caller's bytes and CR LF. The buffered prefix is
     // kept here until the write completes.
     if (!head_sent_) {

@@ -105,6 +105,9 @@ void stack::hook_tcp_path_mtu(stack& s, io::ipv4_address dst) noexcept {
   for (auto& c : s.conns_) { // dst any(): every connection (the interface MTU changed)
     if (!c.in_use || c.v6 || (!dst.is_any() && c.remote.address() != dst))
       continue;
+    // The interface MTU first (no floor: DHCP option 26 may set 68 to 575, review P9A-7),
+    // then the path's (floored at 576 by lower_path_mtu, and at 536 bytes by TCP).
+    c.c.set_link_mtu(s.caps_.mtu);
     c.c.set_path_mtu(s.path_mtu(c.remote.address()));
     s.flush_conn(c);
     s.after_change(c);
@@ -219,6 +222,10 @@ void stack::on_icmp(const ip::parsed& pk) noexcept {
       ++stats_.icmp_errors_ignored;
     return;
   }
+  if (type == ip::icmp::echo_reply) { // to a waiting ping, if any (RFC 1122 3.2.2.6)
+    echo_input(io::ipv6_address::mapped(pk.h.source), d);
+    return;
+  }
   if (type != ip::icmp::echo_request)
     return; // other informational messages: silently discarded (RFC 1122 3.2.2)
   ++stats_.icmp_echo;
@@ -312,8 +319,11 @@ void stack::on_udp(vtr::lease& frame, const ip::parsed& pk) noexcept {
     return;
   }
   // No socket: port unreachable for unicast datagrams (RFC 1122 4.1.3.1); send_icmp_error
-  // skips broadcast and multicast destinations.
+  // skips broadcast and multicast destinations. An ephemeral port of another core's share
+  // (flow steering) may be open there: this host does not say it is unreachable.
   ++stats_.udp_no_port;
+  if (other_share(u->h.destination_port))
+    return;
   send_icmp_error(ip::icmp::dest_unreachable, ip::icmp::port_unreachable, pk);
 }
 

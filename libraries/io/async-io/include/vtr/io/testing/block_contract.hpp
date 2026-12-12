@@ -1,0 +1,329 @@
+// Contract suite for block_device implementations (decision 0051): the simulated device
+// (block::memory_device), the Linux file backend (uring::block_file), virtio-blk (against
+// its simulated device and on QEMU), NVMe.
+//
+// Fixture requirements:
+//   typename F::device_type;  F::device_type& device();
+//   vtr::lease buffer();       // fresh, capacity >= 32 KiB, storage 4096-byte aligned
+//   bool run(vtr::task<void>); // drives the device's event source until the task ends
+// The device has at least 64 blocks, none of them read-only unless geometry() says so;
+// the suite overwrites blocks 0 to 31 and the last two.
+#pragma once
+
+#include <array>
+#include <cstring>
+#include <iterator>
+#include <string_view>
+#include <vtr/coro/when_all.hpp>
+#include <vtr/io/concepts.hpp>
+#include <vtr/io/testing/report.hpp>
+
+namespace vtr::io::testing {
+
+namespace block_cases {
+
+// Block `lba`'s pattern for round `seed`: every byte depends on both, so a block read
+// from the wrong place or a stale round does not match.
+inline void fill_block(std::span<std::byte> b, std::uint64_t lba, std::uint8_t seed) noexcept {
+  for (std::size_t i = 0; i < b.size(); ++i)
+    b[i] = static_cast<std::byte>((i * 7) ^ (lba * 131) ^ (seed * 29) ^ (i >> 8));
+}
+inline bool is_block(std::span<const std::byte> b, std::uint64_t lba, std::uint8_t seed) noexcept {
+  for (std::size_t i = 0; i < b.size(); ++i)
+    if (b[i] != static_cast<std::byte>((i * 7) ^ (lba * 131) ^ (seed * 29) ^ (i >> 8)))
+      return false;
+  return true;
+}
+
+// A lease holding `count` patterned blocks starting at `lba`.
+template <class F>
+vtr::lease pattern(F& f, std::uint64_t lba, std::uint32_t count, std::uint8_t seed) {
+  const std::uint32_t bs = f.device().geometry().block_size;
+  vtr::lease l = f.buffer();
+  for (std::uint32_t i = 0; i < count; ++i)
+    fill_block(l.append(bs), lba + i, seed);
+  return l;
+}
+
+template <class F>
+vtr::task<bool> write_ok(F& f, std::uint64_t lba, std::uint32_t count, std::uint8_t seed,
+                         block_write o = block_write::none) {
+  const std::uint32_t bs = f.device().geometry().block_size;
+  auto c = co_await f.device().write_blocks(lba, pattern(f, lba, count, seed), {}, o);
+  co_return c.status && *c.status == std::size_t{count} * bs && !c.buffer.empty();
+}
+
+template <class F>
+vtr::task<bool> read_is(F& f, std::uint64_t lba, std::uint32_t count, std::uint8_t seed) {
+  const std::uint32_t bs = f.device().geometry().block_size;
+  auto c = co_await f.device().read_blocks(lba, count, f.buffer());
+  if (!c.status || *c.status != std::size_t{count} * bs || c.buffer.size() != *c.status)
+    co_return false;
+  for (std::uint32_t i = 0; i < count; ++i)
+    if (!is_block(c.buffer.bytes().subspan(std::size_t{i} * bs, bs), lba + i, seed))
+      co_return false;
+  co_return true;
+}
+
+template <class F>
+vtr::task<void> geometry(F& f, report& r) {
+  const block_geometry g = f.device().geometry();
+  VTR_CONTRACT(r, valid_geometry(g));
+  VTR_CONTRACT(r, g.block_count >= 64);
+  VTR_CONTRACT(r, g.buffer_alignment <= 4096);
+  VTR_CONTRACT(r, !g.read_only);
+  co_return;
+}
+
+template <class F>
+vtr::task<void> write_read(F& f, report& r) {
+  const std::uint64_t last = f.device().geometry().block_count - 1;
+  for (std::uint64_t lba : {std::uint64_t{0}, std::uint64_t{1}, last - 1, last}) {
+    VTR_CONTRACT(r, co_await write_ok(f, lba, 1, 1));
+  }
+  for (std::uint64_t lba : {std::uint64_t{0}, std::uint64_t{1}, last - 1, last}) {
+    VTR_CONTRACT(r, co_await read_is(f, lba, 1, 1));
+  }
+  // Overwritten: the newer round is what reads see.
+  VTR_CONTRACT(r, co_await write_ok(f, 1, 1, 2));
+  VTR_CONTRACT(r, co_await read_is(f, 1, 1, 2));
+  VTR_CONTRACT(r, co_await read_is(f, 0, 1, 1));
+}
+
+template <class F>
+vtr::task<void> multi_block(F& f, report& r) {
+  const block_geometry g = f.device().geometry();
+  const std::uint32_t room = f.buffer().capacity() / g.block_size;
+  std::uint32_t n = g.max_transfer_blocks < 8 ? g.max_transfer_blocks : 8;
+  n = n < room ? n : room;
+  VTR_CONTRACT(r, co_await write_ok(f, 4, n, 3));
+  for (std::uint32_t i = 0; i < n; ++i) {
+    VTR_CONTRACT(r, co_await read_is(f, 4 + i, 1, 3));
+  }
+  VTR_CONTRACT(r, co_await read_is(f, 4, n, 3));
+}
+
+// A read appends after what the lease already holds and leaves it alone.
+template <class F>
+vtr::task<void> read_appends(F& f, report& r) {
+  auto& d = f.device();
+  const std::uint32_t bs = d.geometry().block_size;
+  VTR_CONTRACT(r, co_await write_ok(f, 12, 1, 4));
+  vtr::lease l = f.buffer();
+  // The prefix is one block, so the spare region stays aligned for any alignment <= bs.
+  auto head = l.append(bs);
+  std::memset(head.data(), 0x5a, bs);
+  auto c = co_await d.read_blocks(12, 1, std::move(l));
+  VTR_CONTRACT(r, c.status && *c.status == bs);
+  VTR_CONTRACT(r, c.buffer.size() == 2 * bs);
+  VTR_CONTRACT(r, c.buffer.bytes()[0] == std::byte{0x5a} &&
+                      c.buffer.bytes()[bs - 1] == std::byte{0x5a});
+  VTR_CONTRACT(r, is_block(c.buffer.bytes().subspan(bs, bs), 12, 4));
+}
+
+// The request is refused with invalid_argument and the lease comes back as it went in.
+template <class F>
+vtr::task<bool> read_refused(F& f, std::uint64_t lba, std::uint32_t count, vtr::lease l) {
+  const std::byte* s = l.storage();
+  const std::uint32_t off = l.offset(), size = l.size();
+  auto c = co_await f.device().read_blocks(lba, count, std::move(l));
+  co_return !c.status && c.status.error() == error::invalid_argument && c.buffer.storage() == s &&
+      c.buffer.offset() == off && c.buffer.size() == size;
+}
+template <class F>
+vtr::task<bool> write_refused(F& f, std::uint64_t lba, vtr::lease l) {
+  const std::byte* s = l.storage();
+  const std::uint32_t off = l.offset(), size = l.size();
+  auto c = co_await f.device().write_blocks(lba, std::move(l));
+  co_return !c.status && c.status.error() == error::invalid_argument && c.buffer.storage() == s &&
+      c.buffer.offset() == off && c.buffer.size() == size;
+}
+
+// Every malformed request is refused with invalid_argument, the lease back as it was.
+template <class F>
+vtr::task<void> invalid_requests(F& f, report& r) {
+  auto& d = f.device();
+  const block_geometry g = d.geometry();
+  const std::uint32_t bs = g.block_size;
+  const std::uint64_t n = g.block_count;
+  VTR_CONTRACT(r, co_await read_refused(f, 0, 0, f.buffer()));                 // no blocks
+  VTR_CONTRACT(r, co_await read_refused(f, n, 1, f.buffer()));                 // past the end
+  VTR_CONTRACT(r, co_await read_refused(f, n - 1, 2, f.buffer()));             // runs off the end
+  VTR_CONTRACT(r, co_await read_refused(f, ~std::uint64_t{0}, 1, f.buffer())); // wraps
+  {
+    vtr::lease small = f.buffer();
+    small.set_region(0, small.capacity() - bs + 1); // room for less than one block
+    VTR_CONTRACT(r, co_await read_refused(f, 0, 1, std::move(small)));
+  }
+  VTR_CONTRACT(r, co_await write_refused(f, 0, vtr::lease{})); // no buffer
+  VTR_CONTRACT(r, co_await write_refused(f, 0, f.buffer()));   // nothing to write
+  {
+    vtr::lease odd = f.buffer();
+    odd.append(bs + 1); // not a whole number of blocks
+    VTR_CONTRACT(r, co_await write_refused(f, 0, std::move(odd)));
+  }
+  VTR_CONTRACT(r, co_await write_refused(f, n - 1, pattern(f, n - 1, 2, 5))); // runs off
+  VTR_CONTRACT(r, co_await write_refused(f, n, pattern(f, n, 1, 5)));
+  if (g.max_transfer_blocks < f.buffer().capacity() / bs) { // over the transfer limit
+    VTR_CONTRACT(r, co_await read_refused(f, 0, g.max_transfer_blocks + 1, f.buffer()));
+    VTR_CONTRACT(r, co_await write_refused(f, 0, pattern(f, 0, g.max_transfer_blocks + 1, 5)));
+  }
+  if (g.buffer_alignment > 1) { // misaligned data
+    vtr::lease l = f.buffer();
+    l.set_region(1, 0);
+    VTR_CONTRACT(r, co_await read_refused(f, 0, 1, std::move(l)));
+    vtr::lease w = f.buffer();
+    w.set_region(1, bs);
+    VTR_CONTRACT(r, co_await write_refused(f, 0, std::move(w)));
+  }
+  // Nothing refused reached the device: block n - 1 still reads as written by write_read
+  // when it ran first, and is at least readable.
+  auto c = co_await d.read_blocks(n - 1, 1, f.buffer());
+  VTR_CONTRACT(r, c.status && *c.status == bs);
+}
+
+template <class F>
+vtr::task<void> flush(F& f, report& r) {
+  VTR_CONTRACT(r, co_await write_ok(f, 14, 2, 6));
+  auto c = co_await f.device().flush({});
+  VTR_CONTRACT(r, c.has_value());
+  VTR_CONTRACT(r, co_await read_is(f, 14, 2, 6));
+  // A flush with nothing written since is fine too.
+  auto again = co_await f.device().flush({});
+  VTR_CONTRACT(r, again.has_value());
+}
+
+template <class F>
+vtr::task<void> fua(F& f, report& r) {
+  VTR_CONTRACT(r, co_await write_ok(f, 16, 1, 7, block_write::fua));
+  VTR_CONTRACT(r, co_await read_is(f, 16, 1, 7));
+}
+
+template <class F>
+vtr::task<void> write_child(F& f, std::uint64_t lba, std::uint8_t seed, bool& ok) {
+  ok = co_await write_ok(f, lba, 1, seed);
+}
+template <class F>
+vtr::task<void> read_child(F& f, std::uint64_t lba, std::uint8_t seed, bool& ok) {
+  ok = co_await read_is(f, lba, 1, seed);
+}
+
+// Up to four requests in flight at once, each to its own block, all complete.
+template <class F>
+vtr::task<void> concurrent(F& f, report& r) {
+  const std::uint32_t depth = f.device().geometry().queue_depth;
+  std::array<bool, 4> ok{};
+  if (depth >= 4) {
+    co_await vtr::when_all(write_child(f, 20, 8, ok[0]), write_child(f, 21, 8, ok[1]),
+                           write_child(f, 22, 8, ok[2]), write_child(f, 23, 8, ok[3]));
+    VTR_CONTRACT(r, ok[0] && ok[1] && ok[2] && ok[3]);
+    co_await vtr::when_all(read_child(f, 23, 8, ok[0]), read_child(f, 22, 8, ok[1]),
+                           read_child(f, 21, 8, ok[2]), read_child(f, 20, 8, ok[3]));
+    VTR_CONTRACT(r, ok[0] && ok[1] && ok[2] && ok[3]);
+  } else if (depth >= 2) {
+    co_await vtr::when_all(write_child(f, 20, 8, ok[0]), write_child(f, 21, 8, ok[1]));
+    VTR_CONTRACT(r, ok[0] && ok[1]);
+    co_await vtr::when_all(read_child(f, 21, 8, ok[0]), read_child(f, 20, 8, ok[1]));
+    VTR_CONTRACT(r, ok[0] && ok[1]);
+  } else {
+    VTR_CONTRACT(r, co_await write_ok(f, 20, 1, 8));
+    VTR_CONTRACT(r, co_await read_is(f, 20, 1, 8));
+  }
+}
+
+// A token canceled before the request: nothing is submitted, the lease comes back.
+template <class F>
+vtr::task<void> cancel_before(F& f, report& r) {
+  auto& d = f.device();
+  cancel_source src;
+  src.request_cancel();
+  vtr::lease l = f.buffer();
+  const std::byte* s = l.storage();
+  auto c = co_await d.read_blocks(0, 1, std::move(l), src.token());
+  VTR_CONTRACT(r, !c.status && c.status.error() == error::canceled);
+  VTR_CONTRACT(r, c.buffer.storage() == s);
+  auto w = co_await d.write_blocks(24, pattern(f, 24, 1, 9), src.token());
+  VTR_CONTRACT(r, !w.status && w.status.error() == error::canceled && !w.buffer.empty());
+  auto fl = co_await d.flush(src.token());
+  VTR_CONTRACT(r, !fl && fl.error() == error::canceled);
+}
+
+template <class F, class D>
+vtr::task<void> read_canceled_or_done(F& f, D& d, cancel_token t, report& r, std::uint8_t seed) {
+  auto c = co_await d.read_blocks(26, 1, f.buffer(), t);
+  // Either outcome is allowed (best effort); the lease comes back either way.
+  VTR_CONTRACT(r, !c.buffer.empty());
+  if (c.status) {
+    VTR_CONTRACT(r, is_block(c.buffer.bytes(), 26, seed));
+  } else {
+    VTR_CONTRACT(r, c.status.error() == error::canceled);
+  }
+}
+
+inline vtr::task<void> cancel_soon(cancel_source& src) {
+  src.request_cancel();
+  co_return;
+}
+
+// A cancel while a read is in flight: canceled or completed, the lease back, and the
+// device still serves requests afterwards.
+template <class F>
+vtr::task<void> cancel_in_flight(F& f, report& r) {
+  auto& d = f.device();
+  VTR_CONTRACT(r, co_await write_ok(f, 26, 1, 10));
+  cancel_source src;
+  co_await vtr::when_all(read_canceled_or_done(f, d, src.token(), r, 10), cancel_soon(src));
+  if (!r.ok())
+    co_return;
+  VTR_CONTRACT(r, co_await read_is(f, 26, 1, 10));
+}
+
+} // namespace block_cases
+
+inline constexpr const char* block_case_names[] = {
+    "geometry", "write_read", "multi_block", "read_appends",  "invalid_requests",
+    "flush",    "fua",        "concurrent",  "cancel_before", "cancel_in_flight"};
+
+template <class F>
+report run_block_case(F& f, std::string_view name) {
+  using namespace block_cases;
+  struct entry {
+    const char* name;
+    vtr::task<void> (*fn)(F&, report&);
+  };
+  const entry cases[] = {
+      {"geometry", &geometry<F>},
+      {"write_read", &write_read<F>},
+      {"multi_block", &multi_block<F>},
+      {"read_appends", &read_appends<F>},
+      {"invalid_requests", &invalid_requests<F>},
+      {"flush", &block_cases::flush<F>},
+      {"fua", &fua<F>},
+      {"concurrent", &concurrent<F>},
+      {"cancel_before", &cancel_before<F>},
+      {"cancel_in_flight", &cancel_in_flight<F>},
+  };
+  static_assert(std::size(cases) == std::size(block_case_names));
+  report r;
+  for (const auto& c : cases) {
+    if (name != c.name)
+      continue;
+    r.suite_case = c.name;
+    if (!f.run(c.fn(f, r)))
+      r.expr = "did not complete (stall or timeout)";
+    return r;
+  }
+  r.suite_case = "unknown case";
+  r.expr = "no block contract case of that name";
+  return r;
+}
+
+template <class F>
+report run_block_contract(F& f) {
+  for (const char* name : block_case_names)
+    if (report r = run_block_case(f, name); !r.ok())
+      return r;
+  return {};
+}
+
+} // namespace vtr::io::testing

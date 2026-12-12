@@ -27,7 +27,10 @@ tcp::config stack::tcp_config_for(io::ipv4_address peer) const noexcept {
 
 std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, io::ipv4_address peer,
                                                bool evict) noexcept {
-  return alloc_conn(for_syn, tcp_config_for(peer), evict);
+  auto idx = alloc_conn(for_syn, tcp_config_for(peer), evict);
+  if (idx) // the interface's limit, above any floor of TCP's (its 64 bytes with timestamps)
+    conns_[*idx].c.set_link_mtu(caps_.mtu);
+  return idx;
 }
 
 std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, const tcp::config& tc,
@@ -163,6 +166,11 @@ std::uint32_t stack::make_ts_offset(io::ipv4_endpoint local, io::ipv4_endpoint r
   return static_cast<std::uint32_t>(random::siphash24_words(isn_key_, w) >> 32);
 }
 
+bool stack::other_share(std::uint16_t port) const noexcept {
+  return cfg_.flow_shares > 1 && port >= ephemeral_min &&
+         port % cfg_.flow_shares != cfg_.flow_share;
+}
+
 std::uint16_t stack::ephemeral_port(io::ipv4_endpoint to) noexcept {
   // RFC 6056 3.3.3 (algorithm 3): offset = F(local address, remote address, remote port,
   // secret); try min + (offset + counter) % count, counter advancing on every attempt.
@@ -177,7 +185,7 @@ std::uint16_t stack::ephemeral_port(io::ipv4_endpoint to) noexcept {
   for (unsigned tries = 0; tries < ephemeral_count; ++tries) {
     const auto p =
         static_cast<std::uint16_t>(ephemeral_min + (offset + port_counter_++) % ephemeral_count);
-    if (cfg_.flow_shares > 1 && p % cfg_.flow_shares != cfg_.flow_share)
+    if (other_share(p))
       continue; // another core's share (flow steering): its replies would go there
     bool used = false;
     for (auto& c : conns_)

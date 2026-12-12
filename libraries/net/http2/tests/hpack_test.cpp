@@ -4,6 +4,7 @@
 #include <vtr/http2/hpack.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <map>

@@ -18,7 +18,8 @@ Clock state estimation for the GPSDO's disciplining loop and integrity monitorin
   `weighted_line` (double, inverse-variance weights, slope and prediction variances);
   `rls<N>` (exponentially weighted recursive least squares with a covariance cap
   against windup: on the trace, or with a prior variance per parameter, on each
-  diagonal entry, which keeps a parameter the data do not excite near its prior);
+  diagonal entry, which keeps a parameter the data do not excite near its prior;
+  `set_theta` replaces the estimate with one known from elsewhere);
   `abg_filter` (alpha-beta-gamma tracker, fading-memory gains).
 
 Units throughout: seconds for phase, dimensionless fractional frequency, 1/s for drift.

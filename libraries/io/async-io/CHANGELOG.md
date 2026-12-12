@@ -7,12 +7,19 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `vtr/io/testing/scripted_stream.hpp`: a scripted byte-stream double (writes completed,
   cut short or failed by the test; owned leases held until released; reads fed by hand),
   used by `http_pipeline_test` and `http_pipeline_fuzz`.
-
+- `block_device` (decision 0051), replacing the reserved placeholder: `geometry()`,
+  `read_blocks`, `write_blocks` with an optional FUA, `flush`; `vtr/io/block.hpp`
+  (`block_geometry`, `block_write`, argument checks) and the contract suite
+  `vtr/io/testing/block_contract.hpp`.
+- `vtr/io/testing/stream_source_contract.hpp`: the contract of a source of TCP
+  connections (a DNS resolver's TCP retry, RFC 7766): a connection carries bytes both
+  ways, a port nobody listens on gives `connection_refused`, a canceled token `canceled`.
 - `vtr/io/testing/socket_source_contract.hpp`: the contract of a source of fresh datagram
   sockets (review P9R-8): two at once on distinct ports, each reachable; successive ports
   with no stride.
 - `segmenting_packet_device` and `packet_capabilities::tso_max_frame` (TCP segmentation
-  offload).
+  offload); its shared contract suite `vtr/io/testing/segmentation_contract.hpp` (review
+  P9R-3).
 - `ipv6_address` and `ipv6_endpoint` (an `io::endpoint`, decision 0026; IPv4 held mapped
   for dual-stack use), RFC 5952 `format`, strict `parse_ipv4` and `parse_ipv6`, and
   `mac_address::for_ipv6_multicast` (RFC 2464 7). Fuzz target `address_text_fuzz`.

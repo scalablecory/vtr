@@ -22,6 +22,12 @@ Streaming (feed `history::push`, then `update(history)` on each estimator):
 | `gcodev.hpp` | `gcodev` (Groslambert codeviance of two paired series) | signed variance |
 | `davar.hpp` | `davar` (Allan variance of the last Nw samples, slid exactly) | variance |
 | `holdover.hpp` | `holdover<K, Order>` (simulated loss at every sample) | mean, mean square, worst error at K horizons |
+| `windowed.hpp` | `windowed_adev`, `windowed_mdev`, `windowed_tdev`, `windowed_tie_rms` (any kernel: `windowed_estimator<Kernel, K>`) | the same, over the terms of the last `window` samples |
+
+The windowed estimators answer "how is the oscillator now": each term enters when it
+ends and leaves `window` samples later, both exact integer operations, so the value is
+the batch estimator over the window at every sample, with no drift from rounding. Their
+`span()` is the largest term's span plus the window.
 
 Batch (a span of samples): `total.hpp` `avar`, `hvar`, `totvar`, `mtotvar`, `ttotvar`,
 `htotvar`; `theo.hpp` `theo1`, `theobr`, `theoh`; `holdover.hpp` `holdover_errors` (the
@@ -76,10 +82,27 @@ noise type, degrees of freedom and confidence interval of each).
 Untrusted input: none (phase values, not bytes)
 Footprint gate: `stability_footprint`
 
+The Total and Theo estimators have their own EDF and bias factors (decision 0057):
+`edf_totvar`, `edf_mtotvar` (also TTOT), `edf_htotvar` and `edf_theo1` in
+`confidence.hpp`; `totvar_bias`, `mtotvar_bias` (also
+TTOT) and `htotvar_bias` in `total.hpp`, by which an estimate is divided to compare it
+with AVAR, MVAR or HVAR (the estimators do not apply them). The EDF and the MTOT and HTOT
+factors come from exact values: each estimator is a quadratic form of the record, so for
+Gaussian power-law noise its mean and variance are traces (`tests/edf_reference.py`),
+with no Monte Carlo spread. TOT and MTOT ship fitted forms (one per m below 8, one
+across m from 8), Theo1 a table of 585 values interpolated in log m and
+log((N - m) / m), the bias factors the exact values to m = 16 and a fit past it;
+accuracy as measured is under "Verification". `edf_reference.py` regenerates all of them
+(`--fit`, `--theo1`, `--bias`) and the test's reference table. SP 1065's TOT form
+agrees with the exact values for large m; its MTOT and Theo1 forms as recalled do not,
+and its MTOT bias constants are up to 12% off, so none of them is used as such.
+
 ## Not supported
-Bias factors for MTOT and HTOT, and EDF for the Total and Theo estimators
-(`edf_greenhall` covers AVAR, MVAR and TVAR, and HVAR; `totvar_bias` gives TOT's factor,
-which the estimator does not apply itself); gaps in the
+EDF of TheoBR, and so of TheoH above its boundary: it is not a quadratic form, and its
+spread is much wider than Theo1's on short records (simulated EDF 1.9 against Theo1's
+5.8 at N = 64, m = 40, white FM; within 4% of it only for white PM), so `edf_theo1`
+overstates it; EDF of Theo1 for PM noise past m = 512 (0: its EDF per m keeps changing
+with m, and the table does not extrapolate it); gaps in the
 data (a missing sample must be filled by the caller or the record split); non-overlapping
 estimator variants; frequency-data input (convert with x[k+1] = x[k] + y[k] tau0);
 modified Hadamard variance; fast (decimated) TheoBR.
@@ -113,9 +136,15 @@ time). No I/O, no coroutines.
   Size the ring to the largest `span()` plus the longest gap between `update` calls.
 - **The Total estimators are returned biased.** Divide TOT by `totvar_bias(N, m, alpha)`
   (SP 1065's factor; simulation reproduces it within 0.05, which resolves the flicker-FM
-  term only at large m / N) to compare it with AVAR. MTOT and HTOT have no factor here:
-  measured MTOT/MVAR is 1.00 (white PM), 0.72 (flicker FM) and 0.68 (random-walk FM) at
-  N = 256, m = 8, and the recalled published constants disagree by up to 12%.
+  term only at large m / N), MTOT and TTOT by `mtotvar_bias(m, alpha)` and HTOT by
+  `htotvar_bias(m, alpha)` to compare them with AVAR, MVAR (TVAR) and HVAR. MTOT reads
+  low by up to a third: 0.995 (white PM) to 0.679 (random-walk FM) at large m, 1/2 at
+  m = 1. The factor depends on the noise type, which `identify_noise` estimates.
+- **The EDF depends on the noise model.** The exact values behind the EDF functions are
+  for discrete power-law noise (white or Kasdin flicker noise, summed); random-walk FM
+  as a double sum has independent second differences, so at m = 1 its EDF is N - 2, where
+  Greenhall's continuous model (`edf_greenhall`, and `edf_htotvar` at m = 1, which is
+  HVAR) gives less. A misidentified noise type moves the EDF more than any of these.
 - **TheoBR's bias factor is noisy on short records** (0.7 to 1.3 across white-FM
   realizations of 1200 samples), because it averages out to AVAR(N/2), which has few
   terms; this is the estimator as defined, not an arithmetic error.
@@ -140,6 +169,13 @@ several pushes equals `update` after each; samples lost from the ring; DAVAR fol
 cases; ratio conversions; white-FM expectations (TOTVAR ~ AVAR, HTOTVAR ~ HVAR,
 Theo1(m) ~ AVAR(0.75 m)).
 
+`tests/windowed_test.cpp` (`stability_windowed_test`): each windowed kernel (ADEV, HDEV,
+MDEV, TDEV, TIE, PDEV) equals a brute-force sum of the kernel's own terms over the window,
+compared exactly (as doubles from one exact value), every 97 samples of 3000 including
+the first window; a tenfold rise of white PM is read within one window while the
+cumulative ADEV still shows the quiet part; a factor whose span exceeds the history is
+`history_too_small`; the telemetry export of a windowed estimator.
+
 `tests/confidence_test.cpp` (`confidence_test`): noise identification on white PM,
 white FM and random-walk FM at m = 1, 4, 16 over five seeds, and on exact (Kasdin)
 flicker FM; EDF limits; the 90% chi-squared interval with SP 1065's EDF covers the true
@@ -149,6 +185,28 @@ simulated records (2 mean^2 / variance) for AVAR, MVAR and HVAR on white PM, whi
 flicker FM and random-walk FM at several m, within 20%; against SP 1065's AVAR formulas
 within 10%; its refusals. The Total bias factors against the ratio of means over 300
 simulated records.
+
+`tests/total_edf_test.cpp` (`total_edf_test`): the shipped EDF functions against the
+exact EDF of `tests/edf_reference.py` (`edf_reference.inc`, 355 rows, most off the grids
+the fits and the table were made on). Measured worst relative error, there and (Theo1)
+on 335 further cells: TOT 0.3% (1.1% on the fitting grid), MTOT and HTOT 4.3% for white
+PM, 2.1% flicker PM, 1.7% for the FM noises (HTOT at m = 1: 0.6%), Theo1 4% for m >= 8
+and 5.7% below (the test's bounds: 1.5%, 5% / 3%, 1%, 4.5% / 6%). The MTOT and HTOT bias
+factors against the exact ratio of expectations within 2e-4 (flicker FM 5e-4: its
+discrete model is not quite stationary, so the factor moves with N; measured 4.7e-4),
+the tail at odd and even m to 256 within 3e-5, and their limits. The reference
+itself against the library's own estimators over 300 simulated records per cell (the
+spread, 2 mean^2 / variance, and the ratio of means), two cells for each estimator
+(16 cells at 500 records agreed within 10%, run once: 760 s under ASan); and TheoBR's
+spread against `edf_theo1`. HTOT's EDF equal to MTOT's on the frequency record,
+and refusals (odd m for Theo1, m past N/2 for TOT, PM noise for TOT, a 3m that wraps).
+Mutations (`tools/mutate.py`), each killed by `total_edf_test`: a constant of the TOT
+form for m >= 8, of TOT's m = 4 form, every small m reading m = 1's row; the same two
+constants for MTOT and its segment count one short; HTOT on N instead of N - 1 values; a
+constant of HTOT's m = 1 form; two Theo1 table nodes; Theo1's single-term interpolation
+off; its linear extension past t = 8 flat; PM noise covered past m = 512; TOT past N / 2;
+MTOT below 3m; a bias tail constant, a bias table value, HTOT's bias without the + 2,
+and the bias tail without its parity split.
 
 ## Performance
 Measured 2026-12-09, Intel Core i7-4810MQ (Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang),

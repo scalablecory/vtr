@@ -4,6 +4,21 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `stack::ping` (RFC 1122 3.2.2.6, RFC 4443 4.1; review P9V6-19): echo requests over ICMP
+  or ICMPv6 with the reply's source, identifier, sequence, data and round-trip time;
+  `net::echo_reply`. Linked only by a composition that pings (`src/stack_echo.cpp`); the
+  stack gains one pointer (the head of the waiting pings, 8 bytes).
+- IPv6 flow labels (RFC 6437, RFC 8200 3): TCP, UDP and echo flows carry the keyed hash
+  of their 5-tuple under a subkey of `stack_config::secret` (`ipv6_flow_label` shows it);
+  received labels stay ignored. `finish_ipv6` and `send_ipv6_fragments` take the label.
+- `net::tcp_stream_source` and `net::tcp6_stream_source` (`host_adapters.hpp`): TCP
+  connections for a DNS resolver's retry of a truncated answer (`dns::stream_source`,
+  RFC 7766); they pass the stream source contract (`dns_test`).
+- `set_interface_mtu` lowers a live TCP connection's segments to the interface MTU even
+  under 576 (`tcp::connection::set_link_mtu`, no 536 floor), and every new IPv4
+  connection starts with it: with DHCP option 26 under 576 no segment exceeds the link
+  (review P9A-7; netstack_ipv4_test "an interface MTU under 576 bounds a live
+  connection's segments").
 - `set_interface_mtu` takes values from 68 (was 576) to the device's MTU, so a DHCP
   option 26 under 576 is honoured (review P9A-7). `dhcp_host_adapter::bind` configures
   the address only when address, prefix or gateway change, or the address was lost: an
@@ -38,6 +53,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   (`netstack_ipv4_test_minimal_cubic`, `netstack_ipv6_test_minimal_cubic`; P9R-11); the
   M1 images' footprint gates forbid every IPv6 symbol (`VTR_NETSTACK_IPV6_SYMBOLS`,
   P9R-12); benchmarks for flow steering, software segmentation and SYN cookies (P9R-14).
+- Review fixes (2026-12-11, `plan/reviews/2026-12-11-p9-devices.md`): the steering
+  classifier walks every IPv6 extension header the stack would (P9D-3); a datagram for an
+  ephemeral port of another core's share draws no port unreachable (P9D-4); a
+  `flow_share` past `flow_shares` is refused, and so is a `steered_receive_loop` whose
+  steering disagrees with its stack's share (P9D-7); `stack::flow_share()` and
+  `flow_shares()`; a test of the reference segmenter's CWR, FIN and PSH placement
+  (P9D-10).
 - Flow steering for per-core stacks sharing one address: `vtr/net/steering.hpp`
   (`flow_steering`, `steer`, `flow_owner`, `fragment_owner`), `steered_receive_loop` and
   `steering_stats` in `device.hpp`, `stack_config::flow_share` and `flow_shares` (the

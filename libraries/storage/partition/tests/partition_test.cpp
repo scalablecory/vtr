@@ -1,0 +1,410 @@
+// partition: GPT (both headers, CRCs, LBAs, entries; the backup used when the primary is
+// damaged) and MBR (primary and logical partitions, the EBR chain's bounds and loops)
+// read through the simulated block device; interop with sgdisk and sfdisk when installed.
+#include <vtr/block/memory_device.hpp>
+#include <vtr/coro/detached.hpp>
+#include <vtr/partition/build.hpp>
+#include <vtr/partition/partition.hpp>
+#include <vtr/testing/testing.hpp>
+
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <unistd.h>
+#include <vector>
+
+using namespace vtr;
+namespace pt = vtr::partition;
+
+namespace {
+
+using device = block::memory_device<4, 8>;
+
+struct disk {
+  explicit disk(std::size_t blocks, std::uint32_t block_size = 512)
+      : bs(block_size), image(blocks * block_size) {}
+  std::uint32_t bs;
+  std::vector<std::byte> image;
+  std::span<std::byte> block(std::uint64_t lba) { return {image.data() + lba * bs, bs}; }
+};
+
+template <std::size_t N = 16>
+std::expected<pt::table<N>, pt::error> read(disk& d, bool fail_reads = false) {
+  std::vector<std::byte> log(8 * d.bs);
+  device dev({.block_size = d.bs, .volatile_cache = false}, d.image, {}, log);
+  if (fail_reads)
+    dev.fail_reads(0, d.image.size() / d.bs);
+  alignas(64) static std::byte scratch_mem[4096];
+  lease scratch = lease::borrow(scratch_mem);
+  std::expected<pt::table<N>, pt::error> out = std::unexpected(pt::error::io);
+  struct body {
+    static task<void> run(device& dev, lease& s, std::expected<pt::table<N>, pt::error>& out) {
+      out = co_await pt::read_table<N>(dev, s);
+    }
+  };
+  bool done = false;
+  struct hook_t : detached_hook {
+    bool* done;
+  } hook;
+  hook.done = &done;
+  hook.on_done = [](detached_hook* h) noexcept { *static_cast<hook_t*>(h)->done = true; };
+  start_detached(body::run(dev, scratch, out), &hook);
+  for (int i = 0; i < 100000 && !done; ++i)
+    dev.poll();
+  VTR_ASSERT(done);
+  return out;
+}
+
+const pt::guid disk_id = pt::guid::parse("11111111-2222-3333-4444-555555555555");
+const pt::guid part_a = pt::guid::parse("AAAAAAAA-0000-0000-0000-000000000001");
+const pt::guid part_b = pt::guid::parse("BBBBBBBB-0000-0000-0000-000000000002");
+
+// A 2048-block disk with an EFI system partition and a Linux one.
+disk two_partitions(std::uint32_t bs = 512) {
+  disk d(2048, bs);
+  const auto l = pt::layout_for(2048, bs);
+  const pt::gpt_spec parts[] = {
+      {pt::type_guid::efi_system, part_a, l.first_usable, 999, 0, "EFI system"},
+      {pt::type_guid::linux_data, part_b, 1000, l.last_usable, 1ull << 60, "data"},
+  };
+  REQUIRE(pt::build_gpt(d.image, bs, disk_id, parts));
+  return d;
+}
+
+// Rewrites a GPT header's CRC after a change to it.
+void reseal(disk& d, std::uint64_t lba) {
+  std::byte* h = d.block(lba).data();
+  store_le32(h + 16, 0);
+  store_le32(h + 16, pt::crc32(std::span<const std::byte>(h, load_le32(h + 12))));
+}
+
+// An MBR entry or an EBR.
+void put_entry(std::span<std::byte> s, int slot, std::uint8_t status, std::uint8_t type,
+               std::uint32_t first, std::uint32_t count) {
+  std::byte* e = s.data() + pt::mbr_entry_offset + 16 * slot;
+  e[0] = std::byte{status};
+  e[4] = std::byte{type};
+  store_le32(e + 8, first);
+  store_le32(e + 12, count);
+  s[510] = std::byte{0x55};
+  s[511] = std::byte{0xaa};
+}
+
+bool have(const char* tool) {
+  const std::string cmd = std::string("command -v ") + tool + " >/dev/null 2>&1";
+  return std::system(cmd.c_str()) == 0;
+}
+std::string run(const std::string& cmd) {
+  std::string out;
+  FILE* p = ::popen(cmd.c_str(), "r");
+  if (!p)
+    return out;
+  char buf[256];
+  while (std::fgets(buf, sizeof buf, p))
+    out += buf;
+  ::pclose(p);
+  return out;
+}
+struct temp_image {
+  explicit temp_image(std::size_t bytes) {
+    // A name ending in a letter: sfdisk names partitions "<path>N", but "<path>pN" when the
+    // path ends in a digit (a random suffix did a quarter of the time, and the script's
+    // named lines then did not match).
+    char name[] = "partition_test.XXXXXX.img";
+    const int fd = ::mkstemps(name, 4);
+    VTR_ASSERT(fd >= 0 && ::ftruncate(fd, static_cast<off_t>(bytes)) == 0);
+    ::close(fd);
+    path = name;
+  }
+  ~temp_image() { ::unlink(path.c_str()); }
+  std::vector<std::byte> load() const {
+    std::vector<std::byte> v;
+    FILE* f = std::fopen(path.c_str(), "rb");
+    std::byte b[4096];
+    std::size_t n;
+    while ((n = std::fread(b, 1, sizeof b, f)) > 0)
+      v.insert(v.end(), b, b + n);
+    std::fclose(f);
+    return v;
+  }
+  void store(const std::vector<std::byte>& v) const {
+    FILE* f = std::fopen(path.c_str(), "wb");
+    std::fwrite(v.data(), 1, v.size(), f);
+    std::fclose(f);
+  }
+  std::string path;
+};
+
+} // namespace
+
+TEST_CASE("partition: CRC-32 and GUIDs as GPT stores them") {
+  const char text[] = "123456789";
+  CHECK_EQ(pt::crc32(std::as_bytes(std::span(text, 9))), 0xcbf43926u);
+  const std::uint8_t esp[16] = {0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8, 0xd2, 0x11,
+                                0xba, 0x4b, 0x00, 0xa0, 0xc9, 0x3e, 0xc9, 0x3b};
+  for (int i = 0; i < 16; ++i)
+    CHECK_EQ(pt::type_guid::efi_system.bytes[i], esp[i]);
+  CHECK(pt::guid::parse("not a guid").is_zero());
+  CHECK(pt::guid::parse("C12A7328-F81F-11D2-BA4B-00A0C93EC93").is_zero()); // 31 digits
+}
+
+TEST_CASE("partition: a GPT disk's partitions, both headers valid") {
+  for (std::uint32_t bs : {512u, 4096u}) {
+    disk d = two_partitions(bs);
+    auto t = read(d);
+    REQUIRE(t);
+    CHECK(t->k == pt::kind::gpt);
+    CHECK(t->primary_ok);
+    CHECK(t->backup_ok);
+    CHECK(t->disk_guid == disk_id);
+    REQUIRE(t->count == 2u);
+    const auto l = pt::layout_for(2048, bs);
+    CHECK_EQ(t->parts[0].first, l.first_usable);
+    CHECK_EQ(t->parts[0].count, 1000 - l.first_usable);
+    CHECK(t->parts[0].type == pt::type_guid::efi_system);
+    CHECK(t->parts[0].unique == part_a);
+    CHECK(t->parts[0].name[0] == u'E');
+    CHECK_EQ(t->parts[1].first, 1000u);
+    CHECK_EQ(t->parts[1].count, l.last_usable - 999);
+    CHECK_EQ(t->parts[1].attributes, 1ull << 60);
+  }
+}
+
+TEST_CASE("partition: a damaged primary GPT header or array falls back to the backup") {
+  {
+    disk d = two_partitions();
+    d.block(1)[100] ^= std::byte{1}; // inside the header? no: past header_size (92)
+    d.block(1)[40] ^= std::byte{1};  // first_usable: the header CRC no longer matches
+    auto t = read(d);
+    REQUIRE(t);
+    CHECK(!t->primary_ok);
+    CHECK(t->backup_ok);
+    CHECK_EQ(t->count, 2u);
+    CHECK(t->parts[1].unique == part_b);
+  }
+  {
+    disk d = two_partitions();
+    d.block(2)[200] ^= std::byte{0x80}; // the primary entry array
+    auto t = read(d);
+    REQUIRE(t);
+    CHECK(!t->primary_ok);
+    CHECK(t->backup_ok);
+    CHECK_EQ(t->count, 2u);
+  }
+  {
+    disk d = two_partitions();
+    d.block(2047)[30] ^= std::byte{1}; // the backup header
+    auto t = read(d);
+    REQUIRE(t);
+    CHECK(t->primary_ok);
+    CHECK(!t->backup_ok);
+    CHECK_EQ(t->count, 2u);
+  }
+  {
+    disk d = two_partitions();
+    d.block(1)[40] ^= std::byte{1};
+    d.block(2047)[40] ^= std::byte{1};
+    CHECK(read(d).error() == pt::error::bad_crc);
+  }
+}
+
+TEST_CASE("partition: GPT headers with the right CRC but wrong fields are refused") {
+  const auto refused = [](auto change, pt::error want) {
+    disk d = two_partitions();
+    change(d);
+    reseal(d, 1);
+    // The backup must fail too for the error to show: damage it.
+    d.block(2047)[0] = std::byte{0};
+    auto t = read(d);
+    REQUIRE(!t);
+    CHECK(t.error() == want);
+  };
+  refused([](disk& d) { store_le64(d.block(1).data() + 24, 5); }, pt::error::bad_lba); // MyLBA
+  refused([](disk& d) { store_le64(d.block(1).data() + 48, 2048); }, pt::error::bad_lba);
+  refused([](disk& d) { store_le64(d.block(1).data() + 32, 1); }, pt::error::bad_lba); // alt = my
+  refused([](disk& d) { store_le32(d.block(1).data() + 8, 0x00020000); }, pt::error::bad_revision);
+  refused([](disk& d) { store_le32(d.block(1).data() + 12, 91); }, pt::error::bad_size);
+  refused([](disk& d) { store_le32(d.block(1).data() + 12, 513); }, pt::error::bad_size);
+  refused([](disk& d) { store_le32(d.block(1).data() + 84, 100); }, pt::error::bad_size);
+  refused([](disk& d) { store_le32(d.block(1).data() + 80, 0); }, pt::error::bad_size);
+  refused([](disk& d) { store_le32(d.block(1).data() + 80, 1u << 20); }, pt::error::bad_size);
+  // The entry array inside the usable range.
+  refused([](disk& d) { store_le64(d.block(1).data() + 72, 40); }, pt::error::bad_lba);
+}
+
+TEST_CASE("partition: GPT entries outside the usable range, reversed or overlapping are "
+          "refused") {
+  const auto l = pt::layout_for(2048, 512);
+  const auto refused = [&](pt::gpt_spec a, pt::gpt_spec b) {
+    disk d(2048);
+    const pt::gpt_spec parts[] = {a, b};
+    REQUIRE(pt::build_gpt(d.image, 512, disk_id, parts));
+    auto t = read(d);
+    CHECK(!t);
+    if (!t)
+      CHECK(t.error() == pt::error::bad_entry);
+  };
+  const pt::gpt_spec ok{pt::type_guid::linux_data, part_a, l.first_usable, 100, 0, ""};
+  refused(ok, {pt::type_guid::linux_data, part_b, 100, 200, 0, ""});               // overlaps
+  refused(ok, {pt::type_guid::linux_data, part_b, 300, 200, 0, ""});               // reversed
+  refused(ok, {pt::type_guid::linux_data, part_b, 300, l.last_usable + 1, 0, ""}); // past end
+  refused({pt::type_guid::linux_data, part_a, 1, 10, 0, ""}, ok);                  // in the array
+}
+
+TEST_CASE("partition: more partitions than the table holds are counted, not kept") {
+  disk d(4096);
+  const auto l = pt::layout_for(4096, 512);
+  std::vector<pt::gpt_spec> parts;
+  for (std::uint64_t i = 0; i < 6; ++i)
+    parts.push_back({pt::type_guid::basic_data, part_a, l.first_usable + 100 * i,
+                     l.first_usable + 100 * i + 99, 0, ""});
+  REQUIRE(pt::build_gpt(d.image, 512, disk_id, parts));
+  auto t = read<4>(d);
+  REQUIRE(t);
+  CHECK_EQ(t->count, 4u);
+  CHECK_EQ(t->dropped, 2u);
+}
+
+TEST_CASE("partition: MBR primary and logical partitions") {
+  disk d(4096);
+  auto s = d.block(0);
+  put_entry(s, 0, 0x80, 0x0c, 2048, 100);  // FAT32 LBA, bootable
+  put_entry(s, 1, 0x00, 0x0f, 2200, 1000); // extended
+  // EBR 1 at 2200: a logical partition 10 blocks after it, the next EBR at +300.
+  put_entry(d.block(2200), 0, 0, 0x83, 10, 50);
+  put_entry(d.block(2200), 1, 0, 0x05, 300, 200);
+  // EBR 2 at 2500: the last.
+  put_entry(d.block(2500), 0, 0, 0x07, 5, 60);
+  auto t = read(d);
+  REQUIRE(t);
+  CHECK(t->k == pt::kind::mbr);
+  REQUIRE(t->count == 3u);
+  CHECK_EQ(t->parts[0].first, 2048u);
+  CHECK(t->parts[0].bootable);
+  CHECK_EQ(t->parts[0].mbr_type, 0x0cu);
+  CHECK_EQ(t->parts[1].first, 2210u);
+  CHECK_EQ(t->parts[1].count, 50u);
+  CHECK(t->parts[1].logical);
+  CHECK_EQ(t->parts[2].first, 2505u);
+  CHECK_EQ(t->parts[2].mbr_type, 0x07u);
+}
+
+TEST_CASE("partition: bad MBRs and EBR chains are refused; no signature or no entries is "
+          "unpartitioned") {
+  {
+    disk d(64);
+    auto t = read(d);
+    REQUIRE(t);
+    CHECK(t->k == pt::kind::none);
+    d.block(0)[510] = std::byte{0x55};
+    d.block(0)[511] = std::byte{0xaa};
+    t = read(d);
+    REQUIRE(t);
+    CHECK(t->k == pt::kind::none); // signature, no entries
+  }
+  const auto bad = [](auto setup, pt::error want) {
+    disk d(4096);
+    setup(d);
+    auto t = read(d);
+    CHECK(!t);
+    if (!t)
+      CHECK(t.error() == want);
+  };
+  bad([](disk& d) { put_entry(d.block(0), 0, 0x12, 0x83, 10, 10); }, pt::error::bad_entry);
+  bad([](disk& d) { put_entry(d.block(0), 0, 0, 0x83, 4000, 200); }, pt::error::bad_entry);
+  bad([](disk& d) { put_entry(d.block(0), 0, 0, 0x83, 0, 10); }, pt::error::bad_entry);
+  bad(
+      [](disk& d) {
+        put_entry(d.block(0), 0, 0, 0x83, 100, 100);
+        put_entry(d.block(0), 1, 0, 0x83, 150, 100);
+      },
+      pt::error::bad_entry);
+  // An EBR pointing back at itself, or backwards: refused.
+  bad(
+      [](disk& d) {
+        put_entry(d.block(0), 0, 0, 0x05, 1000, 1000);
+        put_entry(d.block(1000), 0, 0, 0x83, 1, 10);
+        put_entry(d.block(1000), 1, 0, 0x05, 0, 10);
+      },
+      pt::error::bad_entry);
+  // The same with no logical partition in the EBR (nothing overlaps): still refused at
+  // once, not walked until the chain limit.
+  bad(
+      [](disk& d) {
+        put_entry(d.block(0), 0, 0, 0x05, 1000, 1000);
+        put_entry(d.block(1000), 1, 0, 0x05, 0, 10);
+      },
+      pt::error::bad_entry);
+  // A logical partition outside the extended one.
+  bad(
+      [](disk& d) {
+        put_entry(d.block(0), 0, 0, 0x05, 1000, 100);
+        put_entry(d.block(1000), 0, 0, 0x83, 50, 100);
+      },
+      pt::error::bad_entry);
+  // An EBR without a signature.
+  bad([](disk& d) { put_entry(d.block(0), 0, 0, 0x05, 1000, 100); }, pt::error::no_signature);
+  // A chain longer than max_logical.
+  bad(
+      [](disk& d) {
+        put_entry(d.block(0), 0, 0, 0x05, 100, 3000);
+        for (unsigned k = 0; k <= pt::max_logical; ++k) {
+          put_entry(d.block(100 + 10 * k), 0, 0, 0x83, 1, 1);
+          put_entry(d.block(100 + 10 * k), 1, 0, 0x05, 10 * (k + 1), 10);
+        }
+      },
+      pt::error::loop);
+}
+
+TEST_CASE("partition: a device that fails its reads is an I/O error") {
+  disk d = two_partitions();
+  CHECK(read(d, true).error() == pt::error::io);
+}
+
+TEST_CASE("partition: reads sgdisk's GPT and sfdisk's MBR; sgdisk accepts ours") {
+  if (!have("sgdisk") || !have("sfdisk"))
+    SKIP("sgdisk and sfdisk (gdisk, fdisk packages) are not installed");
+  {
+    temp_image img(8 << 20);
+    run("sgdisk -o -n 1:2048:+1M -t 1:ef00 -c 1:boot -n 2:0:0 -t 2:8300 " + img.path +
+        " >/dev/null 2>&1");
+    disk d(0);
+    d.image = img.load();
+    auto t = read(d);
+    REQUIRE(t);
+    CHECK(t->k == pt::kind::gpt);
+    CHECK(t->primary_ok && t->backup_ok);
+    REQUIRE(t->count == 2u);
+    CHECK_EQ(t->parts[0].first, 2048u);
+    CHECK_EQ(t->parts[0].count, 2048u);
+    CHECK(t->parts[0].type == pt::type_guid::efi_system);
+    CHECK(t->parts[1].type == pt::type_guid::linux_data);
+    CHECK_EQ(t->parts[1].first, 4096u);
+  }
+  {
+    temp_image img(8 << 20);
+    // Named lines: unnamed ones after the extended partition become primary 3 first.
+    const std::string n = img.path;
+    run("printf 'label: dos\\n" + n + "1 : start=2048, size=4096, type=c, bootable\\n" + n +
+        "2 : start=6144, size=8192, type=5\\n" + n + "5 : size=1024, type=83\\n" + n +
+        "6 : size=1024, type=83\\n' | sfdisk " + n + " >/dev/null 2>&1");
+    disk d(0);
+    d.image = img.load();
+    auto t = read(d);
+    REQUIRE(t);
+    CHECK(t->k == pt::kind::mbr);
+    REQUIRE(t->count == 3u);
+    CHECK(t->parts[0].bootable);
+    CHECK(t->parts[1].logical && t->parts[2].logical);
+    CHECK_EQ(t->parts[1].count, 1024u);
+  }
+  {
+    disk d = two_partitions();
+    temp_image img(d.image.size());
+    img.store(d.image);
+    const std::string out = run("sgdisk -v " + img.path + " 2>&1");
+    CHECK(out.find("No problems found") != std::string::npos);
+    if (out.find("No problems found") == std::string::npos)
+      std::fprintf(stderr, "%s", out.c_str());
+  }
+}

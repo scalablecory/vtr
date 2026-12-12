@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Address translation and references (phase 13b): `blob::cpu_reg` translates a node's
+  `reg` through every ancestor's `ranges` (absent ranges: not translatable; empty:
+  identity), `dma_address` through `dma-ranges`; `parent`, `lineage`,
+  `interrupt_parent`, `interrupt(node, i)` and `clock(node, i)` (the provider's node and
+  its specifier cells, sized by `#interrupt-cells` and `#clock-cells`), `clock_rate`
+  (a fixed clock, or a gate followed to its parent, bounded), `resolve` (a path or an
+  alias, with a `stdout-path` option stripped). `node::dma_range(i)`, `range_of`, an
+  empty `node{}` and `operator==`. Fuzzed with QEMU's raspi3b, raspi4b and zcu102 trees
+  as new seeds.
 - A property length from 0xfffffffd up is refused where `size_t` is 32 bits: its padded
   length wrapped to 0, so parse accepted it and the accessors read ~4 GiB past the blob
   (M3 review M3A-2). The check (`detail::value_fits`) is computed in 64 bits and tested

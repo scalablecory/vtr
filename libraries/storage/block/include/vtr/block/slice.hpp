@@ -1,0 +1,58 @@
+// A block device seen through a window of another: blocks [first, first + count) of the
+// inner device, renumbered from 0 (a partition). Requests are forwarded with the offset
+// added; a request that leaves the window is forwarded with an LBA the inner device
+// refuses (past its end), so it fails with invalid_argument exactly as the inner device
+// would fail one past its own end, lease returned. Everything else (alignment, transfer
+// limit, queue, flush, FUA, cancellation, completion) is the inner device's: a flush of a
+// slice flushes the whole device.
+#pragma once
+
+#include <cstdint>
+#include <utility>
+#include <vtr/core/panic.hpp>
+#include <vtr/io/concepts.hpp>
+
+namespace vtr::block {
+
+template <io::block_device D>
+class slice {
+public:
+  // [first, first + count) must lie within the inner device.
+  slice(D& inner, std::uint64_t first, std::uint64_t count) noexcept
+      : inner_(&inner), first_(first), count_(count) {
+    const std::uint64_t total = inner.geometry().block_count;
+    VTR_ASSERT(count > 0 && first < total && count <= total - first);
+  }
+
+  [[nodiscard]] io::block_geometry geometry() const noexcept {
+    io::block_geometry g = inner_->geometry();
+    g.block_count = count_;
+    return g;
+  }
+  [[nodiscard]] std::uint64_t first() const noexcept { return first_; }
+  [[nodiscard]] D& inner() const noexcept { return *inner_; }
+
+  auto read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease l,
+                   io::cancel_token t = {}) noexcept {
+    return inner_->read_blocks(translate(lba, count), count, std::move(l), t);
+  }
+  auto write_blocks(std::uint64_t lba, vtr::lease l, io::cancel_token t = {},
+                    io::block_write o = io::block_write::none) noexcept {
+    const std::uint32_t bs = inner_->geometry().block_size;
+    const std::uint64_t count = l.size() / bs;
+    return inner_->write_blocks(translate(lba, count == 0 ? 1 : count), std::move(l), t, o);
+  }
+  auto flush(io::cancel_token t = {}) noexcept { return inner_->flush(t); }
+
+private:
+  // The inner LBA, or one past every device's end for a request that leaves the window.
+  [[nodiscard]] std::uint64_t translate(std::uint64_t lba, std::uint64_t count) const noexcept {
+    if (lba >= count_ || count > count_ - lba)
+      return ~std::uint64_t{0};
+    return first_ + lba;
+  }
+  D* inner_;
+  std::uint64_t first_, count_;
+};
+
+} // namespace vtr::block

@@ -1,4 +1,4 @@
-// HTTP/1.1 client with pipelining (decision 0051): several coroutines share one
+// HTTP/1.1 client with pipelining (decision 0052): several coroutines share one
 // connection, each with its own request, and several requests are in flight at once.
 //
 //   http::pipelined_client<Stream, Timers, sync::wait_list> c(stream, timers, ex, pool, cfg, st);
@@ -127,7 +127,7 @@ struct pipeline_stats : client_stats {
       continue_timeouts = 0;
 };
 
-// The note's twelve boundaries (decision 0051); instant::min() until stamped.
+// The note's twelve boundaries (decision 0052); instant::min() until stamped.
 // first_response_byte is when the receiver first attributed a byte to the response (an
 // observation, not the arrival).
 struct request_timing {

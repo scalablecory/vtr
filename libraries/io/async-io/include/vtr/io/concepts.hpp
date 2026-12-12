@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <utility>
+#include <vtr/io/block.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
 #include <vtr/time/time.hpp>
@@ -164,13 +165,32 @@ concept segmenting_packet_device =
       { p.try_transmit_segmented(std::move(l), segment_size) } -> std::same_as<result<void>>;
     };
 
-// Block devices are phase 12; the contract is reserved here so stream, datagram, packet
-// and block stay separate abstractions.
+// Block device: a disk, a partition of one, a file (decision 0051; types in block.hpp).
+//  geometry(): block size and count, the transfer limit, the buffer alignment, the queue
+//    depth, read-only, whether there is a volatile cache and whether FUA is native.
+//  read_blocks(lba, count, lease): appends count blocks to the lease's active region
+//    (into its spare region, which must hold them and start aligned). Status: bytes read.
+//  write_blocks(lba, lease, token, option = none): writes the active region, a whole
+//    number of blocks starting aligned. Status: bytes written. With block_write::fua the
+//    write is durable when it completes.
+//  flush(): every write completed before the flush was issued is durable when it
+//    completes.
+// All or nothing: a short transfer is io_failure. Bad ranges, sizes, counts, alignment
+// or a transfer over max_transfer_blocks fail with invalid_argument before reaching the
+// device (lease returned unchanged); a write to a read-only device with unsupported; a
+// full queue with no_buffer_space, at once. No order between operations in flight; a read
+// after a completed write sees it. After power loss a write neither flushed nor FUA may
+// be absent, present or partly present (whole blocks, any subset, a block torn), in any
+// order relative to other such writes. Cancellation is best effort: canceled, or the real
+// result; a canceled write leaves its range unspecified.
 template <class B>
-concept block_device = requires(B& b, std::uint64_t lba, vtr::lease l, cancel_token t) {
-  { b.read_blocks(lba, std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
+concept block_device = requires(B& b, const B& cb, std::uint64_t lba, std::uint32_t n, vtr::lease l,
+                                cancel_token t, block_write o) {
+  { cb.geometry() } -> std::same_as<block_geometry>;
+  { b.read_blocks(lba, n, std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
   { b.write_blocks(lba, std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
-  { b.block_size() } -> std::same_as<std::uint32_t>;
+  { b.write_blocks(lba, std::move(l), t, o) } -> awaiter_of<completion<std::size_t>>;
+  { b.flush(t) } -> awaiter_of<result<void>>;
 };
 
 // Something that delivers completions: a ring, a device, a protocol stack, the simulator.

@@ -15,9 +15,10 @@ Only the directories moved: target names (`vtr::<name>`) and include paths
 | `io/` | async-io, executor, simulation |
 | `net/` | ethernet, ip, udp, tcp, netstack, dhcp, mdns, http, http2, ntp |
 | `platform/` | acpi, devicetree, pci, topology, machine, regs (firmware, bus and machine description; HAL concepts) |
-| `time/` | stability, timebase, robust, estimation, servo, clocksim, gpsdo (clock statistics, representation, estimation and control; NTP and PTP to come). Added by decision 0031, extended by 0032 |
+| `time/` | stability, timebase, robust, estimation, servo, clocksim, gpsdo, oscillator (clock statistics, representation, estimation and control; PTP to come). Added by decision 0031, extended by 0032 and 0049 |
 | `media/` | color (typed color spaces, conversion, differences, gamut mapping, pixel formats, Y'CbCr video signals, BT.2100 HDR; images to come). Added by decision 0033 |
 | `security/` | crypto (hashes, MACs, KDFs, AEADs; key exchange and signatures to come), x509 (certificates, path validation; decision 0046), tls (TLS 1.3 key schedule, record layer and message codec, decision 0047; the handshake to come). Added by decision 0045 |
+| `storage/` | block (memory and fault-injecting devices, slices), partition (MBR, GPT), fat (FAT12/16/32 with long names); exfat to come. Added by decision 0051 |
 
 Host-OS, device and machine code is not here but in [`hal/`](../hal/README.md) (decision
 0025): `hal/linux/` holds uring, allocators-hosted, random-linux and topology-linux.

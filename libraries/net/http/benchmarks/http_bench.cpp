@@ -270,7 +270,7 @@ BENCHMARK("http: round trip, owned body without room for the head (2 sends)", n)
                                        owned_body{&resp, 32}, &resp),
                n, 2);
 }
-// Pipelined requests (decision 0051): a response whose next request is already in the
+// Pipelined requests (decision 0052): a response whose next request is already in the
 // buffer is held and leaves with the next one's, so eight GETs in one read get one send
 // (it was eight, one per response).
 BENCHMARK("http: round trip, eight pipelined GETs per read (1 send per 8 responses)", n) {

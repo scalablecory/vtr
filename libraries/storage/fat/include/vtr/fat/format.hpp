@@ -1,0 +1,262 @@
+// Making a FAT file system on a block device (spec sections 3 to 5): the boot sector, for
+// FAT32 FSInfo and the backup boot sector, zeroed FATs with their reserved entries, and an
+// empty root directory (with a volume label entry when one is given). The device is
+// flushed at the end.
+//
+// The type, unless asked for, follows the size: FAT12 below 16 MiB, FAT16 below 512 MiB,
+// FAT32 above; the cluster size is the smallest power of two that puts the cluster count
+// in the type's range (spec 3.5: FAT12 < 4085 <= FAT16 < 65525 <= FAT32), at most 32 KiB.
+#pragma once
+
+#include <cstring>
+#include <span>
+#include <vtr/fat/fat.hpp>
+
+namespace vtr::fat {
+
+struct format_options {
+  enum class type_choice : std::uint8_t { automatic, fat12, fat16, fat32 };
+  type_choice type = type_choice::automatic;
+  std::uint32_t sectors_per_cluster = 0; // 0: chosen by size
+  std::uint8_t num_fats = 2;
+  std::uint16_t root_entries = 512; // FAT12/16
+  std::uint32_t volume_id = 0x12345678;
+  const char* label = "NO NAME"; // up to 11 characters; "NO NAME" writes no label entry
+  std::uint8_t media = 0xf8;
+};
+
+namespace detail {
+struct plan {
+  layout l;
+  bool ok = false;
+};
+
+// The layout for a type and cluster size, or !ok when the count misses the type's range.
+constexpr plan plan_for(fat_type t, std::uint64_t total, std::uint32_t bps, std::uint32_t spc,
+                        const format_options& o) noexcept {
+  plan p;
+  layout& l = p.l;
+  l.type = t;
+  l.sector_size = bps;
+  l.sectors_per_cluster = spc;
+  l.cluster_bytes = bps * spc;
+  l.total_sectors = total;
+  l.num_fats = o.num_fats;
+  l.reserved = t == fat_type::fat32 ? 32 : 1;
+  l.root_entries = t == fat_type::fat32 ? 0 : o.root_entries;
+  l.root_sectors = (l.root_entries * 32 + bps - 1) / bps;
+  l.media = o.media;
+  if (l.cluster_bytes > 32768 || total <= l.reserved + l.root_sectors + 2)
+    return p;
+  // The FAT size and the cluster count depend on each other: grow the FAT until it holds
+  // an entry for each cluster the rest of the volume makes.
+  std::uint64_t fat = 1;
+  std::uint64_t clusters = 0;
+  for (int i = 0; i < 64; ++i) {
+    const std::uint64_t meta = l.reserved + std::uint64_t{l.num_fats} * fat + l.root_sectors;
+    if (meta >= total)
+      return p;
+    clusters = (total - meta) / spc;
+    const std::uint64_t bytes = t == fat_type::fat12   ? (clusters + 2) * 3 / 2 + 1
+                                : t == fat_type::fat16 ? (clusters + 2) * 2
+                                                       : (clusters + 2) * 4;
+    const std::uint64_t need = (bytes + bps - 1) / bps;
+    if (need <= fat)
+      break;
+    fat = need;
+  }
+  if (clusters == 0 || clusters > 0x0ffffff5 || type_for(static_cast<std::uint32_t>(clusters)) != t)
+    return p;
+  l.fat_sectors = static_cast<std::uint32_t>(fat);
+  l.root_start = l.reserved + std::uint64_t{l.num_fats} * l.fat_sectors;
+  l.data_start = l.root_start + l.root_sectors;
+  l.cluster_count = static_cast<std::uint32_t>(clusters);
+  l.root_cluster = t == fat_type::fat32 ? 2 : 0;
+  l.fsinfo_sector = t == fat_type::fat32 ? 1 : 0;
+  p.ok = true;
+  return p;
+}
+
+constexpr plan choose(std::uint64_t total, std::uint32_t bps, const format_options& o) noexcept {
+  fat_type order[3] = {fat_type::fat12, fat_type::fat16, fat_type::fat32};
+  int first = 0, last = 2;
+  const std::uint64_t bytes = total * bps;
+  switch (o.type) {
+  case format_options::type_choice::fat12:
+    first = last = 0;
+    break;
+  case format_options::type_choice::fat16:
+    first = last = 1;
+    break;
+  case format_options::type_choice::fat32:
+    first = last = 2;
+    break;
+  default:
+    first = bytes < (16u << 20) ? 0 : bytes < (512u << 20) ? 1 : 2;
+    break;
+  }
+  for (int t = first; t <= last; ++t)
+    for (std::uint32_t spc = o.sectors_per_cluster ? o.sectors_per_cluster : 1; spc <= 128;
+         spc *= 2) {
+      plan p = plan_for(order[t], total, bps, spc, o);
+      if (p.ok)
+        return p;
+      if (o.sectors_per_cluster)
+        break;
+    }
+  return {};
+}
+
+inline void boot_sector(std::byte* s, const layout& l, const format_options& o) noexcept {
+  std::memset(s, 0, l.sector_size);
+  const bool f32 = l.type == fat_type::fat32;
+  s[0] = std::byte{0xeb};
+  s[1] = std::byte{static_cast<std::uint8_t>(f32 ? 0x58 : 0x3c)};
+  s[2] = std::byte{0x90};
+  std::memcpy(s + 3, "VTR     ", 8);
+  store_le16(s + 11, static_cast<std::uint16_t>(l.sector_size));
+  s[13] = std::byte{static_cast<std::uint8_t>(l.sectors_per_cluster)};
+  store_le16(s + 14, static_cast<std::uint16_t>(l.reserved));
+  s[16] = std::byte{l.num_fats};
+  store_le16(s + 17, static_cast<std::uint16_t>(l.root_entries));
+  if (l.total_sectors < 0x10000 && !f32)
+    store_le16(s + 19, static_cast<std::uint16_t>(l.total_sectors));
+  else
+    store_le32(s + 32, static_cast<std::uint32_t>(l.total_sectors));
+  s[21] = std::byte{l.media};
+  if (!f32)
+    store_le16(s + 22, static_cast<std::uint16_t>(l.fat_sectors));
+  store_le16(s + 24, 63); // sectors per track, heads: not used, the conventional values
+  store_le16(s + 26, 255);
+  char label[11];
+  std::memset(label, ' ', 11);
+  for (int i = 0; i < 11 && o.label[i]; ++i)
+    label[i] = o.label[i];
+  std::size_t ext = 36; // the extended boot record
+  if (f32) {
+    store_le32(s + 36, l.fat_sectors);
+    store_le16(s + 40, 0); // mirrored, FAT 0 active
+    store_le16(s + 42, 0);
+    store_le32(s + 44, l.root_cluster);
+    store_le16(s + 48, 1); // FSInfo
+    store_le16(s + 50, 6); // backup boot sector
+    ext = 64;
+  }
+  s[ext] = std::byte{0x80};     // drive number
+  s[ext + 2] = std::byte{0x29}; // extended boot signature
+  store_le32(s + ext + 3, o.volume_id);
+  std::memcpy(s + ext + 7, label, 11);
+  std::memcpy(s + ext + 18,
+              f32                         ? "FAT32   "
+              : l.type == fat_type::fat16 ? "FAT16   "
+                                          : "FAT12   ",
+              8);
+  s[510] = std::byte{0x55};
+  s[511] = std::byte{0xaa};
+}
+} // namespace detail
+
+// Formats `dev` (all of it: pass a block::slice for a partition). `scratch`: memory of at
+// least one block, aligned to the device's buffer_alignment; a larger one writes the
+// zeroed areas in fewer requests.
+template <io::block_device D>
+task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options o = {}) {
+  const io::block_geometry g = dev.geometry();
+  if (g.read_only)
+    co_return std::unexpected(error::read_only);
+  const std::uint32_t bps = g.block_size;
+  if (bps > 4096 || scratch.size() < bps ||
+      reinterpret_cast<std::uintptr_t>(scratch.data()) % g.buffer_alignment || o.num_fats == 0 ||
+      o.num_fats > 4 || (o.root_entries * 32) % bps)
+    co_return std::unexpected(error::invalid_argument);
+  const std::uint64_t total = g.block_count > 0xffffffffu ? 0xffffffffu : g.block_count;
+  const detail::plan p = detail::choose(total, bps, o);
+  if (!p.ok)
+    co_return std::unexpected(error::unsupported); // no cluster size fits the size
+  const layout& l = p.l;
+  // Zero the reserved region, the FATs and the root directory (or root cluster).
+  const std::uint64_t zero_end =
+      l.data_start + (l.type == fat_type::fat32 ? l.sectors_per_cluster : 0);
+  std::uint64_t chunk = scratch.size() / bps;
+  if (chunk > g.max_transfer_blocks)
+    chunk = g.max_transfer_blocks;
+  std::memset(scratch.data(), 0, chunk * bps);
+  for (std::uint64_t at = 0; at < zero_end;) {
+    const std::uint64_t n = zero_end - at < chunk ? zero_end - at : chunk;
+    vtr::lease w = vtr::lease::borrow(scratch.first(n * bps));
+    w.commit(static_cast<std::uint32_t>(n * bps));
+    auto r = co_await dev.write_blocks(at, std::move(w));
+    if (!r.status)
+      co_return std::unexpected(error::io);
+    at += n;
+  }
+  std::byte* s = scratch.data();
+  // The FATs' first sector: the reserved entries (and FAT32's root cluster).
+  std::memset(s, 0, bps);
+  if (l.type == fat_type::fat12) {
+    s[0] = std::byte{l.media};
+    s[1] = std::byte{0xff};
+    s[2] = std::byte{0xff};
+  } else if (l.type == fat_type::fat16) {
+    store_le16(s, static_cast<std::uint16_t>(0xff00 | l.media));
+    store_le16(s + 2, 0xffff); // end of chain, clean, no hard error
+  } else {
+    store_le32(s, 0x0fffff00u | l.media);
+    store_le32(s + 4, 0x0fffffffu);
+    store_le32(s + 8, 0x0fffffffu); // the root directory's one cluster
+  }
+  for (std::uint8_t k = 0; k < l.num_fats; ++k) {
+    vtr::lease w = vtr::lease::borrow(scratch.first(bps));
+    w.commit(bps);
+    auto r = co_await dev.write_blocks(l.reserved + std::uint64_t{k} * l.fat_sectors, std::move(w));
+    if (!r.status)
+      co_return std::unexpected(error::io);
+  }
+  // A volume label entry in the root directory.
+  if (std::strncmp(o.label, "NO NAME", 8) != 0 && o.label[0] != 0) {
+    std::memset(s, 0, bps);
+    std::memset(s, ' ', 11);
+    for (int i = 0; i < 11 && o.label[i]; ++i)
+      s[i] = std::byte{static_cast<std::uint8_t>(o.label[i])};
+    s[11] = std::byte{attr::volume_id};
+    vtr::lease w = vtr::lease::borrow(scratch.first(bps));
+    w.commit(bps);
+    auto r = co_await dev.write_blocks(
+        l.type == fat_type::fat32 ? l.cluster_sector(2) : l.root_start, std::move(w));
+    if (!r.status)
+      co_return std::unexpected(error::io);
+  }
+  if (l.type == fat_type::fat32) {
+    // FSInfo at 1 and its backup at 7: every cluster but the root's free, the next after it.
+    std::memset(s, 0, bps);
+    store_le32(s, 0x41615252);
+    store_le32(s + 484, 0x61417272);
+    store_le32(s + 488, l.cluster_count - 1);
+    store_le32(s + 492, 3);
+    store_le32(s + 508, 0xaa550000);
+    for (std::uint64_t lba : {std::uint64_t{1}, std::uint64_t{7}}) {
+      vtr::lease w = vtr::lease::borrow(scratch.first(bps));
+      w.commit(bps);
+      auto r = co_await dev.write_blocks(lba, std::move(w));
+      if (!r.status)
+        co_return std::unexpected(error::io);
+    }
+  }
+  // The boot sector last (with its backup at 6 for FAT32): a format cut short leaves no
+  // volume that looks valid.
+  detail::boot_sector(s, l, o);
+  for (std::uint64_t lba : {std::uint64_t{6}, std::uint64_t{0}}) {
+    if (lba == 6 && l.type != fat_type::fat32)
+      continue;
+    vtr::lease w = vtr::lease::borrow(scratch.first(bps));
+    w.commit(bps);
+    auto r = co_await dev.write_blocks(lba, std::move(w));
+    if (!r.status)
+      co_return std::unexpected(error::io);
+  }
+  if (auto f = co_await dev.flush(); !f)
+    co_return std::unexpected(error::io);
+  co_return l;
+}
+
+} // namespace vtr::fat

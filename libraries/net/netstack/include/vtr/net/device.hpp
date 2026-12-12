@@ -68,6 +68,10 @@ template <io::packet_device D, class Forward>
 vtr::task<void> steered_receive_loop(stack& s, D& d, buffer_pool& rx_pool, const flow_steering& fs,
                                      std::uint16_t self, Forward forward, steering_stats& stats,
                                      io::cancel_token t) {
+  // The steering and the stack's ephemeral share are the same split, or replies to the
+  // flows a core opens are steered to another (review P9D-7).
+  VTR_ASSERT(fs.cores >= 1 && self < fs.cores && s.flow_shares() == fs.cores &&
+             s.flow_share() == self);
   time::duration pool_wait = detail::rx_retry_delay;
   while (!t.requested()) {
     vtr::lease l = rx_pool.try_acquire();

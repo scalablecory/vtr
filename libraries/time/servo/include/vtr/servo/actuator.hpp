@@ -110,6 +110,21 @@ public:
     const double u = normalized(code);
     est_.update(linalg::vector<3>{{1.0, u, u * u}}, measured_frequency / scale_);
   }
+  // Sets the gain (d frequency / d code) at a code to a value measured directly, such as
+  // gpsdo::efc_dither's: the linear coefficient changes so the slope there is `gain`; the
+  // curvature, and the frequency at mid-scale, stay (the frequency elsewhere moves with
+  // the slope). The caller decides how fast the model moves (an estimate averaged over
+  // many measurements, stepped in): a recursive update would weigh each estimate as one
+  // more sample of the frequency and barely move.
+  constexpr void set_gain(double code, double gain) noexcept {
+    if (!fmath::isfinite(gain))
+      return;
+    const double u = normalized(code);
+    const double half = 0.5 * (static_cast<double>(hi_) - static_cast<double>(lo_));
+    auto t = est_.theta();
+    t[1] = gain * half / scale_ - 2.0 * t[2] * u;
+    est_.set_theta(t);
+  }
   // The code (fractional) that gives frequency y, clamped to the DAC range: Newton from
   // the linear solution (the quadratic term is small for an EFC).
   [[nodiscard]] constexpr double inverse(double y_actual) const noexcept {

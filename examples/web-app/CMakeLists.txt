@@ -45,6 +45,9 @@ if(VTR_FREESTANDING)
       --forbid "format_http_date" --forbid "response_stream" --forbid "body_reader"
       --forbid "serve_bulk" --forbid "bulk_session"
       --forbid "spsc_ring" --forbid "mpsc_ring" --forbid "wake_flag" --forbid "pipelined_client"
+      # Storage is not selected (decision 0051): no block, partition, FAT or virtio-blk code.
+      --forbid "vtr::block::" --forbid "vtr::partition::" --forbid "vtr::fat::"
+      --forbid "blk_device"
       --require "vtr::virtio::" --require "vtr::net::stack" --require "vtr::platform::"
       --require "stack::on_tcp" ${m1_forbid_ipv6})
     add_test(NAME m1_footprint_uefi_test COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
@@ -82,13 +85,16 @@ else()
     set_tests_properties(m1_sim_exhaustion PROPERTIES LABELS "m1;sim" TIMEOUT 900)
     # One test per resource (L5.16): together they took 695 s of a 900 s timeout under
     # ASan. Each filter names one TEST_CASE in sim.cpp ("m1-sim exhausted: <what> ...").
+    # The buffer cases took 257 s alone under ASan at load 30 (2026-12-11) and timed out at
+    # 300 s inside ci.sh beside other tests: 600 s.
     foreach(r IN ITEMS "connection buffer" "response buffer" "mDNS buffer" "DHCP buffer"
                        "transmit buffer" "device receive" "receive swap" "reassembly pool"
-                       "coroutine frame" "device transmit ring" "timer heap")
+                       "coroutine frame" "device transmit ring" "timer heap"
+                       "segmentation frame pool")
       string(REPLACE " " "_" n "${r}")
       string(TOLOWER "${n}" n)
       add_test(NAME m1_sim_exhausted_${n} COMMAND m1_sim "m1-sim exhausted: ${r}")
-      set_tests_properties(m1_sim_exhausted_${n} PROPERTIES LABELS "m1;sim" TIMEOUT 300)
+      set_tests_properties(m1_sim_exhausted_${n} PROPERTIES LABELS "m1;sim" TIMEOUT 600)
     endforeach()
     add_test(NAME m1_sim_accept COMMAND m1_sim "failing bulk accept")
     set_tests_properties(m1_sim_accept PROPERTIES LABELS "m1;sim" TIMEOUT 60)

@@ -8,6 +8,14 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phase 12 (from 2026-12-11)
+
+- Phase 12 started alongside phase 9 with its storage items: decision 0051 (proposed),
+  `io::block_device` and its
+  contract, `block` (memory device with power-loss and corruption injection, slices),
+  `uring::block_file`, virtio-blk (on QEMU in `storage-demo`), `partition` (MBR, GPT) and
+  `fat` (FAT12/16/32, long names, crash sweeps). nvme, exfat and the review stay open.
+
 ## Phase 11 (from 2026-12-11)
 
 - 2026-12-11: phase 11 started with HTTP/2 (decision 0048): the `http2` library (HPACK,
@@ -233,3 +241,12 @@ Moved from `PLAN.md`'s status table on 2026-12-09:
   `qemu-riscv32`, `hal/riscv`, `platforms/riscv32-virt`, and decision 0041 (proposed).
   Its open items (review, external interrupts) are in phase 9. Phase 15's RP2350 item
   now covers both kinds of core.
+- 2026-12-11: phase 13 started. The full NTP client (decision 0056, proposed) with its
+  simulated twin and chrony comparison, interleaved mode in client and server, the
+  `oscillator` library (decision 0058, proposed), windowed stability estimators, and
+  the carried items (stability EDF and bias, decision 0057; gpsdo temperature and EFC
+  gain in the running loop, decision 0055; fmath NM-4 to NM-6).
+- 2026-12-11: phase 13b started beside phase 9: QEMU 11.1.4 built from source (decision
+  0049), the AArch64 kernel-image platform on raspi3b, raspi4b, virt and xlnx-zcu102
+  (decision 0050), `hal/bcm2835` and `hal/cadence`, and the device tree's address,
+  interrupt and clock references.

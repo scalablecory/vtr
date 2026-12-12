@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Phase 13, the ntp-math review's carried items: the incomplete gamma takes Temme's
+  uniform asymptotic expansion for a >= 100 near the transition, so it is right and O(1)
+  for any a (P(1e9, 1e9) was 0.124 before phase 8's fix and NaN past 1e10 after it;
+  NM-4); Q is formed directly for a < 1 below x = a + 1 (Q(0.005, 1) 3.9e-16 relative,
+  was 5.4e-13), and the prefix's exponent in double-double beyond |x/a - 1| = 1/2
+  (NM-5); `log` is the double-double logarithm rounded once, within 0.52 ulp of the
+  exact value (was 1.21; NM-6). A subnormal a gives a small positive Q instead of 0.
+
 - M3 review: the incomplete gamma prefix takes log x - log a when x / a overflows, so
   `gamma_p` and `gamma_q` stay in [0, 1] (M3T-2); a subnormal a gives P = 1, Q = 0 below
   x = 1 instead of NaN. `expm1(-0)` is -0 (M3T-15). The accuracy rows of the incomplete

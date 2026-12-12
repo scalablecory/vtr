@@ -18,7 +18,8 @@ Footprint gate: `uring_footprint`, `m1_footprint_linux`, `m1_footprint_tap`
   `IORING_OP_SENDMSG`, its iovecs in the table's scratch so they live as long as the
   operation), `udp_socket` (with multicast options and `set_ttl`),
   `udp_socket_source` (a fresh socket on a kernel-chosen random port per `open()`: the
-  `dns::socket_source` a resolver takes), `interface_address()`.
+  `dns::socket_source` a resolver takes), `tcp_stream_source` (`connect()` for a
+  resolver's TCP retry of a truncated answer, `dns::stream_source`), `interface_address()`.
 - `vtr/uring/doorbell.hpp`: `doorbell`, an eventfd that any thread rings and the owning
   core reads through its ring (decision 0029's targeted wakeup, with `sync::wake_flag`).
   Close it only once no producer can ring it (the header; `examples/multicore-http`).
@@ -27,7 +28,35 @@ Footprint gate: `uring_footprint`, `m1_footprint_linux`, `m1_footprint_tap`
   without `IFF_VNET_HDR`, so there are no offloads: the stack computes and checks every
   checksum. That costs about 74 ns per full segment each way (ip README) against about
   5 µs per segment of linux-tap chargen, so checksum offload would gain about 3%; the gain
-  worth the header handling is segmentation offload, which needs TSO in the stack first.
+  worth the header handling is segmentation offload.
+- `vtr/uring/block.hpp`: `block_file`, an `io::block_device` (decision 0051) over a
+  regular file or a block device, opened with `block_file::open(ring, path, options)`
+  (block size, `O_DIRECT`, read-only, transfer limit). A block device reports its
+  logical block size and size; a file its size divided by the block size (a partial last
+  block is not addressable); with `O_DIRECT` the buffer alignment comes from `statx`
+  (`STATX_DIOALIGN`). Reads and writes are `IORING_OP_READ`/`WRITE` at the block's
+  offset (a short transfer is `io_failure`, the lease not committed), FUA is
+  `RWF_DSYNC`, flush is `IORING_OP_FSYNC` with `IORING_FSYNC_DATASYNC`. Its queue depth
+  is the ring's.
+- `segmenting_tap_device` (same header; review P9R-3): the Linux
+  `io::segmenting_packet_device`. The TAP is opened with `IFF_VNET_HDR` and a 12-byte
+  `virtio_net_hdr` (`TUNSETVNETHDRSZ`) on every frame both ways. `try_transmit_segmented`
+  describes an IPv4 or IPv6 TCP frame (no IPv6 extension headers, no IPv4 fragment, no
+  CWR, as virtio-net refuses it; anything else is `invalid_argument`) as TCPV4 or TCPV6
+  GSO with NEEDS_CSUM, up to 14 + 65,535 bytes; the kernel cuts it where it needs to.
+  `try_transmit` marks an unfragmented IPv4 TCP or UDP frame NEEDS_CSUM (the stack leaves
+  the pseudo-header sum: `tx_checksum_offload`). `TUNSETOFFLOAD` is 0, so the kernel
+  sends this device only whole frames with their checksums computed, and receiving strips
+  the header (a read shorter than it is `io_failure`, counted in `rx_short`). Decided by
+  Claude under the delegation (2026-12-11): offloads toward the kernel only, so receiving
+  stays the plain device's; receive buffers need 12 bytes more than the largest frame.
+  Each frame in flight is one `IORING_OP_WRITEV` of the header and the frame, the header
+  and iovecs in a record allocated with the device (`tx_queue` of them). It passes the
+  packet contract and the shared segmentation contract
+  (`vtr/io/testing/segmentation_contract.hpp`), which virtio-net and the simulator's
+  offload port also pass; the TAP's test reads the kernel's own description of each frame
+  (`PACKET_VNET_HDR`) and cuts it as the kernel's TCP GSO would. Not measured yet: no
+  composition selects it (the M1 TAP image keeps `tap_device`).
 - Examples: `examples/tcp_echo.cpp`, `examples/udp_echo.cpp` (no executor: the ring is the
   loop).
 
@@ -150,13 +179,20 @@ Separate library; nothing else depends on it except Linux composition roots.
 - Zero copy over a real NIC and registered buffers (which mainly serve zero-copy sends)
   are measured on phase 14's cloud hosts: this machine has no NIC to measure them on
   (loopback says nothing about either).
-- IPv6 sockets, Unix sockets, files and block I/O.
+- IPv6 sockets, Unix sockets, and files other than as block devices (`block_file`):
+  no byte-granular file I/O, no discard.
 - Kernels without single-mmap rings, extended enter arguments, no-drop completions or
   the probed opcodes: the ring refuses to start rather than degrade.
 
 ## Verification
-`uring_test` (stream/datagram/clock/socket source contracts over loopback, abandonment), `uring_tap_netns`
-(packet contract on a TAP in a network namespace), `uring_echo_examples`.
+`uring_test` (stream/datagram/clock/socket source contracts over loopback, abandonment),
+`uring_tap_netns` (packet contract on a TAP in a network namespace, and the packet and
+segmentation contracts on the segmenting TAP), `uring_echo_examples`,
+`uring_block_test` (the block contract on a file, buffered and with `O_DIRECT` at 4096
+bytes, a skip where the file system refuses it; writes at the right offset; a file
+shrunk under it giving `io_failure`; refusals: a file under one block, block sizes that
+are not a power of two or under 512, a character device, a missing file, the partial
+last block, writes when read-only).
 
 ## Benchmarks
 
