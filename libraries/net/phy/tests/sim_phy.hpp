@@ -3,8 +3,9 @@
 //  - a clause 22 PHY: BMCR reset restores the defaults (self-clearing, or stuck), restart
 //    of auto-negotiation completes it against the link partner's abilities (ANLPAR and
 //    1000BASE-T status filled in, BMSR's complete bit set) when a cable is in, the link
-//    bit of BMSR latches low (a drop reads once as down even if the link is back), the
-//    MMD access registers 13 and 14 reach its clause 45 registers;
+//    bit of BMSR latches low (a drop reads once as down even if the link is back), a PHY
+//    powered down or isolated in BMCR has no link, the MMD access registers 13 and 14
+//    reach its clause 45 registers;
 //  - a clause 45 PHY: devices in package, the PMA/PMD and PCS status bits latching low,
 //    the AN MMD's restart completing negotiation, PMA/PMD control 1's reset;
 //  - an absent address reads all ones; a bus that fails (every access, or from the n-th
@@ -226,7 +227,8 @@ public:
 private:
   bool failing() { return fail_from >= 0 && accesses++ >= fail_from; }
   static bool link22(const c22_model& p) {
-    if (!p.cable)
+    // Powered down or isolated (a strapped PHY): no link (22.2.4.1.5, 22.2.4.1.6).
+    if (!p.cable || (p.regs[c22::bmcr] & (c22::bmcr_power_down | c22::bmcr_isolate)))
       return false;
     if ((p.regs[c22::bmcr] & c22::bmcr_an_enable) || p.qemu_gem)
       return p.an_done;

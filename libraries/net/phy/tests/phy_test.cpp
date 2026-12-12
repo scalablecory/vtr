@@ -498,3 +498,79 @@ TEST_CASE("a clause 45 PHY behind mmd_over_c22 is driven by c45_phy") {
   CHECK_EQ(id->id.raw, 0x12345678u);
   CHECK_EQ(id->devices, 3u);
 }
+
+// --- review 2026-12-12 (plan/reviews/2026-12-12-p13b-gem-phy.md) ---------------------------
+
+// P13BG-13: the drop is seen only through the latched read; status() reads twice.
+TEST_CASE("c45: a drop and return between two polls is reported, then the return") {
+  sim_mdio b;
+  b.add_c45(2);
+  phy::c45_phy p(b, 2);
+  REQUIRE(p.identify().has_value());
+  CHECK((*p.link_changed())->up);
+  CHECK(!p.link_changed()->has_value());
+  b.set_cable(2, false);
+  b.set_cable(2, true);
+  b.c45p[2].an_done = true; // negotiated again, unseen: status() alone would say up
+  const auto flap = p.link_changed();
+  REQUIRE(flap.has_value() && flap->has_value());
+  CHECK(!(*flap)->up);
+  const auto back = p.link_changed();
+  REQUIRE(back.has_value() && back->has_value());
+  CHECK((*back)->up);
+}
+
+// P13BG-14: a PHY strapped powered down or isolated never links unless both are cleared.
+TEST_CASE("start_autoneg clears power-down and isolate, so a strapped PHY links") {
+  auto b = with_c22();
+  auto& m = b.c22p[qemu_addr];
+  m.regs[phy::c22::bmcr] |= phy::c22::bmcr_power_down | phy::c22::bmcr_isolate;
+  phy::c22_phy p(b, qemu_addr);
+  CHECK(!p.status()->up);
+  REQUIRE(p.start_autoneg().has_value());
+  const unsigned kept =
+      *p.read(phy::c22::bmcr) & (phy::c22::bmcr_power_down | phy::c22::bmcr_isolate);
+  CHECK_EQ(kept, 0u);
+  CHECK(p.status()->up);
+}
+
+// P13BG-15: table 28B-3 applies to full duplex links only.
+TEST_CASE("pause is not resolved on a half-duplex link, whatever both sides advertise") {
+  auto b = with_c22();
+  auto& m = b.c22p[qemu_addr];
+  m.lp.abilities = phy::c22::an_100tx_hd | phy::c22::an_10_hd;
+  m.lp.gig_fd = m.lp.gig_hd = false;
+  m.lp.pause = m.lp.asym_pause = true;
+  phy::c22_phy p(b, qemu_addr);
+  phy::advertisement a;
+  a.pause = a.asym_pause = true;
+  REQUIRE(p.start_autoneg(a).has_value());
+  const auto s = p.status();
+  REQUIRE(s.has_value() && s->up);
+  CHECK_EQ(s->mbps, 100u);
+  CHECK(!s->full_duplex);
+  CHECK(!s->tx_pause);
+  CHECK(!s->rx_pause);
+}
+
+// P13BG-12: a stuck MDIO port is polled less and less often, up to the cap.
+TEST_CASE("poll_backoff doubles after each failure up to the cap and resets on an answer") {
+  phy::poll_backoff b;
+  CHECK_EQ(b.interval, 1u);
+  const std::uint32_t want[] = {2, 4, 8, 16, 32, 64, 64, 64};
+  for (std::uint32_t w : want) {
+    b.failed();
+    CHECK_EQ(b.interval, w);
+  }
+  b.answered();
+  CHECK_EQ(b.interval, 1u);
+  phy::poll_backoff c{.base = 2, .cap = 10, .interval = 2};
+  c.failed();
+  CHECK_EQ(c.interval, 4u);
+  c.failed();
+  CHECK_EQ(c.interval, 8u);
+  c.failed();
+  CHECK_EQ(c.interval, 10u);
+  c.answered();
+  CHECK_EQ(c.interval, 2u);
+}

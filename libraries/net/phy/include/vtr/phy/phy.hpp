@@ -578,4 +578,18 @@ private:
   link_status last_{};
 };
 
+// The interval between a composition's link polls (seconds): `base` while the PHY
+// answers; after a poll that failed on the bus, twice the last interval, at most `cap`;
+// back to `base` at the first answer. A stuck MDIO port costs a MAC its bounded wait per
+// failed frame (gem_mdio: up to 100,000 status reads, 10 to 20 ms on silicon), so polling
+// one every second would spend that every second, forever; backing off bounds it to one
+// such wait per `cap` seconds.
+struct poll_backoff {
+  std::uint32_t base = 1, cap = 64;
+  std::uint32_t interval = 1;
+
+  constexpr void answered() noexcept { interval = base; }
+  constexpr void failed() noexcept { interval = interval >= cap / 2 ? cap : interval * 2; }
+};
+
 } // namespace vtr::phy

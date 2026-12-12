@@ -16,10 +16,13 @@ is not a vendor PHY library: no vendor registers, cable tests, PHY interrupts or
   AN MMDs, speed from PMA/PMD control 1, reset, loopback, restart of negotiation.
 - Clause 45 registers over a clause 22 bus (registers 13 and 14, 22.2.4.3.11).
 - Every bus failure reported as an error, never read as a state.
+- `poll_backoff`: the interval between a composition's link polls, doubled (to a cap)
+  while the bus fails, so a stuck MDIO port is not waited on every second.
 
 API: `vtr/phy/mdio.hpp` (`mdio_bus`, `mdio45_bus`, `mmd_over_c22<B>`, `mdio_error`),
 `vtr/phy/phy.hpp` (`c22_phy<B>`, `c45_phy<B>`, `find_c22`, `link_status`, `phy_id`,
-`resolve_autoneg`, `resolve_pause`, the `c22::` and `c45::` register constants).
+`resolve_autoneg`, `resolve_pause`, `poll_backoff`, the `c22::` and `c45::` register
+constants).
 
 ```cpp
 auto bus = gem.mdio();                   // any type with read(phy, reg) and write(phy, reg, v)
@@ -80,7 +83,9 @@ half, 10 full and half), the pause table's every row, no common mode,
 negotiation not complete, a flap between two polls, a stale latched drop, forced modes
 and the reserved speed, loopback, QEMU's GEM PHY, a bus failure at every access of every
 operation, clause 45 over clause 22, and the clause 45 driver's identity, status, latched
-drops, speeds, reset, loopback and failures. The cadence tests drive these drivers over
+drops (a drop that stays, and a drop and return between two polls), speeds, reset,
+loopback and failures; a PHY strapped powered down and isolated linking after
+`start_autoneg`, no pause on a half-duplex link, and `poll_backoff`. The cadence tests drive these drivers over
 the GEM's MDIO port, and `kernel_validate_zcu102_qemu` prints QEMU's PHY ID through them.
 Mutations killed (`tools/mutate.py`, test `phy_test`): BMSR read once in `status`, the
 latched drop not reported by `link_changed`, 1000BASE-T full resolved from the partner

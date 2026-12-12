@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0
 
+- Review fixes (`plan/reviews/2026-12-12-p13b-gem-phy.md`): `poll_backoff` for a
+  composition's link polls (P13BG-12); tests for the clause 45 latched drop and return,
+  power-down and isolate cleared by `start_autoneg`, and no pause on half duplex
+  (P13BG-13 to 15).
 - First version (phase 13b, decision 0066): the MDIO bus concepts, clause 45 over clause
   22, `c22_phy` and `c45_phy` (identify, reset, auto-negotiation, forced modes, loopback,
   status, `link_changed`), the Annex 28B resolution and pause tables.
