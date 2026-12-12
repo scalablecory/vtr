@@ -458,6 +458,18 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
 
 ## Work items
 
+- [x] Research improvements beyond the patent reference against the implemented
+      path; retain source links, component boundaries and a reproducible strength
+      probe. See `research/projects/smartvektor/beyond-patents.md`. This completes
+      the design study, not the proposed processing stages or a listening result.
+- [ ] Build the next comparison/texture experiment described there: fixed-level
+      WAV comparisons, independently packaged antialias/texture primitives,
+      then separately evaluated bass dynamics. Validate artifacts and owner
+      preference before selecting a new default; preserve existing core behavior.
+- [ ] Evaluate profile-level strength mapping, digital response fitting and live
+      transitions against the new study's explicit acceptance experiments. Keep
+      optional playback-specific virtual bass distinct from original-ZO fidelity.
+
 - [x] Resolve WAV-R1 from `plan/reviews/2026-12-11-wav-composition.md`:
       exact zero-strength bypass must skip wet arithmetic and retain finite dry
       output even when the valid wet path would overflow. Recorded before fix;
@@ -903,3 +915,12 @@ current research/design scope; they are not claimed complete by documentation.
   its only remaining release-check gap is first quiet performance baselines.
   Keep that gap explicit in the component READMEs and matrix; the broader
   calibration/desired-character/full-graph work remains separately open.
+- 2026-12-11: Owner asks to improve beyond the patents. Reviewed the current
+  linear preparation/blend code and primary EQ, nonlinear-antialiasing, virtual
+  bass, SVF and loudness references. Recorded a prioritized experimental design
+  and recursive reusable components in `beyond-patents.md`. Retained an analytic
+  strength-response probe: 54,054 sampled cases, largest dip below both endpoints
+  0.92287 dB in an extreme deep low-frequency cut. This is a mapping observation,
+  not an audibility, hardware-fidelity or sound-improvement claim. Proposed
+  texture/dynamics/control/protection stages remain unimplemented; no defaults
+  or runtime code changed. New sound selection requires comparative listening.

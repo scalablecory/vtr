@@ -375,3 +375,8 @@ it no longer requires the private contract model to process audio. Scope, eviden
 and remaining release checks are in [the WAV implementation report](smartvektor/wav-example.md).
 The general graph scheduler and calibrated original-ZO character remain separate
 plan items; neither follows from a working file path.
+
+The next [beyond-patent study](smartvektor/beyond-patents.md) prioritizes comparison
+renders, controlled texture, bass dynamics and perceptual control mapping. Its
+recursive primitive list extends the conditional branches above; these remain
+proposed components, with no new runtime implementation or preferred sound claimed.
