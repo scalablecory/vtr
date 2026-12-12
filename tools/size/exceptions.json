@@ -1,0 +1,45 @@
+{
+ "_doc": [
+  "Outliers of the soft size rule (plan/rules.md) when it came in, with their size then, in lines.",
+  "tools/check.py lint warns when one grows past it; a split that brings one under the limit removes its entry.",
+  "Regenerate with tools/size/size_check.py --update (only to drop entries, not to accept growth)."
+ ],
+ "limits": {
+  "source_file": 1000,
+  "test_file": 1500,
+  "function": 150
+ },
+ "files": {
+  "examples/web-app/sim.cpp": 1608,
+  "hal/virtio/include/vtr/virtio/net.hpp": 1110,
+  "hal/virtio/tests/virtio_test.cpp": 1804,
+  "libraries/core/fmath/include/vtr/fmath/fmath.hpp": 1110,
+  "libraries/net/http/include/vtr/http/pipeline.hpp": 1457,
+  "libraries/net/http/tests/http_test.cpp": 1929,
+  "libraries/net/http2/src/connection.cpp": 1305,
+  "libraries/net/mdns/include/vtr/mdns/responder.hpp": 1650,
+  "libraries/net/mdns/tests/mdns_test.cpp": 1558,
+  "libraries/net/netstack/include/vtr/net/stack.hpp": 1637,
+  "libraries/net/netstack/src/stack_ipv6.cpp": 1922,
+  "libraries/net/netstack/tests/ipv4_test.cpp": 3571,
+  "libraries/net/netstack/tests/ipv6_test.cpp": 4985,
+  "libraries/net/tcp/include/vtr/tcp/tcp.hpp": 1071,
+  "libraries/net/tcp/src/tcp.cpp": 2297,
+  "libraries/net/tcp/tests/tcp_test.cpp": 5101,
+  "libraries/storage/exfat/include/vtr/exfat/exfat.hpp": 1957,
+  "libraries/storage/fat/include/vtr/fat/fat.hpp": 1654
+ },
+ "functions": {
+  "libraries/net/http/src/parser.cpp:head_parser::parse": 151,
+  "libraries/net/http2/src/hpack.cpp:decoder::decode": 155,
+  "libraries/net/http2/tests/connection_test.cpp:TEST_CASE(\"h2 frames: errors of every frame type are connection or stream errors (5.4)\")": 199,
+  "libraries/net/mdns/include/vtr/mdns/responder.hpp:handle": 290,
+  "libraries/net/netstack/fuzz/stack_input6_fuzz.cpp:LLVMFuzzerTestOneInput": 204,
+  "libraries/net/netstack/fuzz/stack_input_fuzz.cpp:LLVMFuzzerTestOneInput": 166,
+  "libraries/net/netstack/src/stack_reasm6.cpp:stack::v6_on_fragment": 168,
+  "libraries/net/tcp/fuzz/connection_fuzz.cpp:LLVMFuzzerTestOneInput": 267,
+  "libraries/net/tcp/src/tcp.cpp:connection::next_output": 358,
+  "libraries/net/tcp/src/tcp.cpp:connection::on_segment": 191,
+  "libraries/net/tcp/src/tcp.cpp:connection::process_ack": 218
+ }
+}

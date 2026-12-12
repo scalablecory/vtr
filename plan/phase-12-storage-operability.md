@@ -165,11 +165,25 @@ Placed by Claude under the delegation, 2026-12-11.
       (9,590 of about 11,100 tracked files) leave searches and globs (finding 2). Done
       2026-12-11: `rg -l Content-Length` finds 44 files instead of 97, and `rg --files`
       lists 1,496. Git and the fuzz tools don't read `.ignore`.
-- [ ] `tools/check.py list` without a configure. Print components, headers and test
+- [x] `tools/check.py list` without a configure. Print components, headers and test
       cases from the source tree at once, and take test names from the `CMakeLists.txt`
       files or a cached list. Configure only to build or run. In a fresh worktree, `list
       tcp` took 180.6 s, all of it configure (finding 3). Also measure `git cow add`'s two
-      minutes and shorten them if the cause is ours.
+      minutes and shorten them if the cause is ours. Done 2026-12-11: `list` never
+      configures; without a tree configured here it reads the names from the CMake files
+      (`tools/cmake_tests.py`, which runs `cmake/vtr.cmake`'s own functions with the
+      preset's variables). The names and their order equal ctest's in all nine presets
+      configured (`--self-test`, in `ci.sh deps`), and `list` printed the same lines as
+      before for tcp, "zero window", http, uring, retransmit, sack and everything. In a
+      fresh worktree `list tcp` took 7.3 s at load 65, against 109.8 s (107.5 s of
+      configure) at load 50. `git cow add` (the external `~/.cargo/bin/git-cow`, not in
+      this repository) took 45 to 90 s here: its time goes to reflink-copying files one
+      by one, the 9,589 fuzz corpus files (9 to 22 s) and the extra checkout's `build/`
+      (90,000 files, 11 GB apparent: 39 s, of which `build/standalone` 12 s and
+      `build/fuzz-campaigns` 9 s), and to `git update-index --refresh` re-hashing every
+      copied file (5 to 15 s; 0.2 s with `core.checkStat=minimal`). Nothing tracked
+      causes it, so nothing was changed; pruning stale build output in the main checkout
+      and `git config core.checkStat minimal` are the owner's to choose.
 - [ ] Split the outliers along the seams they already mark (finding 1):
   - `tcp_test.cpp` (5,101 lines), `ipv6_test.cpp` (4,985) and `ipv4_test.cpp` (3,571),
     by their section comments, as one target built from several sources (`tcp_test`
@@ -201,9 +215,13 @@ Placed by Claude under the delegation, 2026-12-11.
       and x86_64-uefi (those at or under the threshold today are listed so that files
       added on those branches do not fail CI). Write each one's section and take it off
       the list.
-- [ ] A size rule in `plan/rules.md`: lint warns on a source file over 1,000 lines, a test
+- [x] A size rule in `plan/rules.md`: lint warns on a source file over 1,000 lines, a test
       file over 1,500, and a function over 150. Exceptions are recorded in a list, so the
-      outliers stop growing (finding 1).
+      outliers stop growing (finding 1). Done 2026-12-11: `tools/size/size_check.py`
+      (a brace-matching scan, no compile database, about 2 s of CPU for the tree), run by
+      `lint` on the files it lints as `[warn]` lines, never a failure;
+      `tools/size/exceptions.json` holds 29 outliers (18 files, 11 functions), so lint is
+      quiet today.
 - [ ] Each component README opens with a short summary and a feature list instead of one
       long sentence (`tcp/README.md`'s is about 130 words). Update the `new-library`
       template to match (finding 5). Partial, 2026-12-11: the template, and the fourteen

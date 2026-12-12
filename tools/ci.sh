@@ -66,7 +66,11 @@ stage_packages() {
 stage_deps() {
   [ -f build/linux-gcc/vtr-manifest.json ] || cmake --preset linux-gcc >/dev/null
   python3 tools/check-deps/check_deps.py --self-test &&
-    python3 tools/check-deps/check_deps.py build/linux-gcc
+    python3 tools/check-deps/check_deps.py build/linux-gcc &&
+    # check.py list's test names without a configure, against ctest's in every configured
+    # tree; and the soft size rule's scanner.
+    python3 tools/cmake_tests.py --self-test &&
+    python3 tools/size/size_check.py --self-test
 }
 
 stage_compliance() {
