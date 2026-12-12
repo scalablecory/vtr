@@ -23,8 +23,11 @@ using it_lines = regs::field<typer, 0, 5>; // lines = 32 * (it_lines + 1)
 // 1: every core but this one, 2: this core), CPUTargetList 23:16, SGIINTID 3:0.
 struct sgir : regs::reg<0xf00, std::uint32_t, regs::access::wo> {};
 inline constexpr std::uint32_t isenabler = 0x100, icenabler = 0x180, ispendr = 0x200,
-                               icpendr = 0x280, ipriorityr = 0x400, itargetsr = 0x800,
-                               icfgr = 0xc00;
+                               icpendr = 0x280, icactiver = 0x380, ipriorityr = 0x400,
+                               itargetsr = 0x800, icfgr = 0xc00;
+// SGI clear-pending (four registers, a byte per SGI, a bit per source core): ICPENDR0
+// does not clear SGIs (IHI 0048B 4.3.8).
+inline constexpr std::uint32_t cpendsgir = 0xf10;
 } // namespace d
 namespace c { // CPU interface
 struct ctlr : regs::reg<0x000, std::uint32_t, regs::access::rw> {};
@@ -51,17 +54,22 @@ class gicv2 {
 public:
   gicv2(Dist dist, Cpu cpu) noexcept : d_(dist), c_(cpu) {}
 
-  // Distributor off; every SPI disabled, not pending, priority default_priority, routed to
-  // CPU 0, level-sensitive; then distributor and CPU interface on with priority mask
-  // priority_mask and no preemption grouping. Banked SGIs and PPIs keep their reset
-  // configuration except that each is disabled.
+  // Distributor off; every SPI disabled, not pending, not active, priority
+  // default_priority, routed to CPU 0, level-sensitive; then distributor and CPU interface
+  // on with priority mask priority_mask and no preemption grouping. Banked SGIs and PPIs
+  // keep their reset configuration except that each is disabled, not pending and not
+  // active. What an earlier stage left (an interrupt it acknowledged and never ended
+  // stays active and is never signalled again; an SGI it sent stays pending) is cleared,
+  // as Linux's gic_dist_config and gic_cpu_config do (P13B-12).
   void init() noexcept {
     d_.template write<d::ctlr>(0);
     lines_ = read_lines();
     for (std::uint32_t i = 0; i < lines_ / 32; ++i) {
       w32(d::icenabler + 4 * i, 0xffffffffu);
       w32(d::icpendr + 4 * i, 0xffffffffu);
+      w32(d::icactiver + 4 * i, 0xffffffffu);
     }
+    clear_sgis();
     const std::uint32_t prio = default_priority * 0x01010101u;
     for (std::uint32_t i = 0; i < lines_ / 4; ++i)
       w32(d::ipriorityr + 4 * i, prio);
@@ -76,13 +84,15 @@ public:
   }
 
   // On a core started after init (decision 0037): its banked state (SGIs and PPIs
-  // disabled, not pending, at default_priority) and its CPU interface on, as init leaves
-  // the first core's. The distributor is not touched.
+  // disabled, not pending, not active, at default_priority) and its CPU interface on, as
+  // init leaves the first core's. The distributor is not touched.
   void init_cpu() noexcept {
     if (lines_ == 0) // a driver object of its own on a controller another core initialized
       lines_ = read_lines();
     w32(d::icenabler, 0xffffffffu);
     w32(d::icpendr, 0xffffffffu);
+    w32(d::icactiver, 0xffffffffu);
+    clear_sgis();
     for (std::uint32_t i = 0; i < 8; ++i)
       w32(d::ipriorityr + 4 * i, default_priority * 0x01010101u);
     c_.template write<c::pmr>(priority_mask);
@@ -154,6 +164,11 @@ private:
   }
   void w32(std::uint32_t off, std::uint32_t v) noexcept {
     d_.bus().template write<std::uint32_t>(off, v);
+  }
+  // This core's pending SGIs, from every source, cleared (banked).
+  void clear_sgis() noexcept {
+    for (std::uint32_t i = 0; i < 4; ++i)
+      w32(d::cpendsgir + 4 * i, 0xffffffffu);
   }
   regs::block<Dist> d_;
   regs::block<Cpu> c_;
