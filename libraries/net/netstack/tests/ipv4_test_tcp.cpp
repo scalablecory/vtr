@@ -898,8 +898,8 @@ TEST_CASE("netstack-ipv4: frames waiting on evicted ARP resolutions are released
 namespace {
 // Acknowledges, for each source port 43000..43031, everything the host has sent to it, with
 // `window` (a live peer that reads slowly).
-void ack_what_arrived(raw_peer& peer, net::testing::sim_host& h, std::array<std::uint32_t, 32>& acked,
-                      std::uint16_t window) {
+void ack_what_arrived(raw_peer& peer, net::testing::sim_host& h,
+                      std::array<std::uint32_t, 32>& acked, std::uint16_t window) {
   for (auto& f : peer.captured) {
     if (f.size() < 54 || load_be16(f.data() + 12) != 0x0800 ||
         std::to_integer<std::uint8_t>(f[23]) != ip::proto::tcp)
@@ -1001,7 +1001,7 @@ TEST_CASE("netstack-ipv4: closed connections that slow readers drain are reset p
     std::fprintf(stderr, "  cookies %d, drain limit 20 s: in use %zu, reset %llu (by 10 s %llu)\n",
                  cookies ? 1 : 0, r.in_use_after_30s, static_cast<unsigned long long>(r.reset),
                  static_cast<unsigned long long>(r.reset_by_10s));
-    CHECK_EQ(r.reset_by_10s, 0u); // within the limit they drain undisturbed
+    CHECK_EQ(r.reset_by_10s, 0u);      // within the limit they drain undisturbed
     CHECK_EQ(r.in_use_after_30s, 32u); // the table has room otherwise: nothing reset early
     CHECK(r.admitted);
     CHECK_EQ(r.reset, 1u);

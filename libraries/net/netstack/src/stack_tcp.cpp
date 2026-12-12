@@ -83,8 +83,7 @@ std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, const tcp::config& 
   // timed out at least once (the count is cleared when the peer acknowledges something
   // new), or the peer has closed its window on data we hold.
   auto stalled = [](const conn_slot& c) noexcept {
-    return c.c.timeouts_in_a_row() > 0 ||
-           (c.c.send_window() == 0 && c.c.unsent_or_unacked() > 0);
+    return c.c.timeouts_in_a_row() > 0 || (c.c.send_window() == 0 && c.c.unsent_or_unacked() > 0);
   };
   // With SYN cookies on, a SYN that finds no slot gets a cookie (no state, no cost): it
   // resets nothing and evicts nothing (M4RR-2). The cookie's ACK, which proves a real
@@ -575,7 +574,7 @@ void stack::detach_conn(handle_id id) noexcept {
   else {
     c->c.shutdown_write();
     c->c.orphan(clock_.now()); // a peer that never sends its FIN cannot hold the slot
-    c->opened = clock_.now(); // from now on: when it was closed (the drain limit's start)
+    c->opened = clock_.now();  // from now on: when it was closed (the drain limit's start)
   }
   flush_conn(*c);
   after_change(*c);
