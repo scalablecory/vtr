@@ -464,6 +464,13 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
 
 ## Work items
 
+- [ ] Follow through on the 2026-12-12 self-review under an API review before
+      implementation: named workspaces/immutable geometry, independent control
+      evaluation and onset-relief timing, smooth amount/punch updates, reusable
+      two-stage composition, structured faults and thinner WAV orchestration.
+      Caller contract, decisions and review: [API review](smartvektor-patents-api-review.md).
+      Owner delegates implementation choices in this session; verification and
+      independent review still apply. Runtime changes have not started.
 - [ ] Implement the owner-authorized bass dynamics change: independent envelope,
       gain-curve and linked dynamic-band components, optional binary64 wet-frame
       composition, WAV configuration/storage integration, meaningful numerical/
@@ -1042,3 +1049,8 @@ current research/design scope; they are not claimed complete by documentation.
   revision `2ecc433e`. Preserved the original self-review and distinguished code
   design/organization from development approach and pre-implementation API review.
   Recording these recommendations does not implement or accept them as new work.
+- 2026-12-12: Owner authorizes behavioral and organization improvements, with
+  implementation choices delegated, and asks the author to practice API review
+  before implementation. Wrote `smartvektor-patents-api-review.md` with object
+  roles/lifetimes, reset/update rules, a concrete two-stage caller and typed
+  failure contract. Independent API review precedes runtime edits.
