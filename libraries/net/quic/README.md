@@ -4,10 +4,11 @@ Status: experimental (0.1.0). Decision 0063.
 
 QUIC version 1 (RFC 9000, RFC 8999's invariants) with its packet protection (RFC 9001)
 and loss recovery with NewReno (RFC 9002), for either role, sans-I/O over caller storage.
-The TLS 1.3 handshake plugs in through a narrow interface (`vtr/quic/tls.hpp`); the TLS
-library's adapter is a phase 11 sub-item, so today the transport is tested against a test
-double and RFC 9001's vectors, not a real TLS peer. It depends on `core`, `crypto`, `tls`
-(only `hkdf_expand_label`), `random`, `time`, `buffer`, `pools`, `coro` and the
+The TLS 1.3 handshake plugs in through a narrow interface (`vtr/quic/tls.hpp`);
+`vtr/quic/tls_adapter.hpp` puts the TLS library's client and server behind it (decision
+0075), and `quic_hq` runs HTTP/0.9 over QUIC against aioquic. It depends on `core`,
+`crypto`, `tls` (`hkdf_expand_label`; the state machines only through the adapter's
+headers), `random`, `time`, `buffer`, `pools`, `coro` and the
 `async-io` concepts: no executor, `uring`, UDP stack or platform code. An application
 that serves HTTP/1.1 or HTTP/2 links none of it (the footprint gates below).
 
@@ -25,7 +26,16 @@ that serves HTTP/1.1 or HTTP/2 links none of it (the footprint gates below).
   CRYPTO bytes per encryption level; the session answers through `handshake_sink`
   (`write_handshake` per level, `set_write_secret` and `set_read_secret` per level and
   suite); the transport parameters travel as an opaque extension both ways. An alert
-  becomes CRYPTO_ERROR (0x100 + alert).
+  becomes CRYPTO_ERROR (0x100 + alert); what RFC 9001 calls a PROTOCOL_VIOLATION
+  (`tls_status::protocol_violation()`) closes with that.
+- `vtr/quic/tls_adapter.hpp` (headers only, decision 0075): `tls_client_session<P,
+  Authenticator>` and `tls_server_session<P, Signer>`, the TLS library's state machines
+  in QUIC mode (`tls::with_quic`): CRYPTO data per level, secrets per level to packet
+  protection, quic_transport_parameters (0x39), ALPN required, no middlebox
+  compatibility mode, no TLS KeyUpdate, no 0-RTT. Each owns its reassembly storage, a
+  scratch buffer for the largest message it writes and the peer's transport parameters; a
+  client keeps the last ticket (`ticket()`, to resume with). A server endpoint's
+  tls_factory makes one per slot (`reset()` or re-construct for a slot used again).
 - `vtr/quic/connection.hpp` (`src/connection.cpp` receives, `src/send.cpp` sends and
   recovers): `connection` over `connection_storage<Streams, StreamBuffer, CryptoBuffer,
   SentPackets>`. `receive(datagram, from, local, now)`, `send(out, now)` (one datagram
@@ -93,12 +103,13 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 validated), ECN, DPLPMTUD (datagrams are `max_datagram_size`, 1200 by default), QUIC
 version 2, the datagram and ACK frequency extensions, pacing, CUBIC (tcp's is compiled
 into tcp and cannot be shared, decision 0063), buffering of packets that arrive before
-their keys (they are dropped; the peer's retransmission recovers them).
+their keys (they are dropped; the peer's retransmission recovers them), client
+certificates (the TLS library answers a CertificateRequest with an empty Certificate).
 
 ## Known hazards
-- **No real TLS yet.** The handshake is proven against a test double that follows TLS's
-  message flow and levels, and against RFC 9001's vectors. Until the TLS adapter lands,
-  nothing authenticates the peer.
+- **The TLS library is not independently reviewed** (its README): QUIC's handshake is as
+  strong as it. A connection built on a `tls_session` other than the adapter (a test
+  double) authenticates nothing.
 - **The driver uses one socket.** Client migration to a second local socket is the
   connection's API (`migrate`) and is tested sans-I/O; the driver does not wire a second
   socket.
@@ -151,9 +162,24 @@ their keys (they are dropped; the peer's retransmission recovers them).
   slot, the handshake deadline.
 - `quic_adapter_test` (the simulated twin): a client and an endpoint on the simulator's
   datagram sockets and the executor's timers, a clean link and four seeds of jitter, 8%
-  loss and 5% duplication; a datagram runs only its own connection's handler.
+  loss and 5% duplication; a datagram runs only its own connection's handler; and the
+  same with the TLS library's handshake (`quic_hq`'s composition: certificates, ALPN
+  hq-interop), clean and lossy.
+- `quic_tls_test`: QUIC over the TLS library (tls_adapter.hpp) in the in-memory harness:
+  a certificate-authenticated handshake and 100 KB each way, each of the three suites, a
+  HelloRetryRequest, six lossy seeds, Retry (retry_source_connection_id authenticated),
+  resumption with a ticket from a CRYPTO frame at 1-RTT; no ALPN protocol in common
+  (CRYPTO_ERROR 0x178 on both sides), an unknown CA and a wrong name (the client's
+  alert), a session's protocol violation (PROTOCOL_VIOLATION, not CRYPTO_ERROR).
+- `quic_interop` (exit 77 without aioquic or openssl): aioquic 1.9.3's client against
+  `quic_hq serve` (two requests, 50 KB, and an h3-only client refused with 0x178), and
+  `quic_hq get` against aioquic's server (a greeting and 70 KB). aioquic is found in
+  `$VTR_AIOQUIC_PYTHON` or `~/.local/opt/aioquic-*/bin/python` (a venv installed from
+  PyPI wheels whose SHA-256 matched PyPI's published digests).
 - Matrices: `rfc9000.md`, `rfc9001.md`, `rfc9002.md` in
-  `research/protocols/compliance/`.
+  `research/protocols/compliance/`. Examples: `quic_initial` (a first flight, no
+  network), `quic_hq` (HTTP/0.9 over QUIC with real TLS on io_uring; `--self-test` runs
+  in ctest).
 - Fuzz target `quic_packet_fuzz` (headers, frames, transport parameters, the endpoint, a
   client's Initial-level frame processing, raw datagrams), 22 seeds in `fuzz/corpus`.
 - Mutations (`tools/mutate.py --spec tests/mutations.json`): 54 of 54 killed (each

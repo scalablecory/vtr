@@ -15,12 +15,37 @@ vtr_test(NAME quic_recovery_test SOURCES tests/recovery_test.cpp DEPS quic)
 vtr_test(NAME quic_connection_test SOURCES tests/connection_test.cpp DEPS quic TIMEOUT 900)
 vtr_test(NAME quic_misbehaviour_test SOURCES tests/misbehaviour_test.cpp DEPS quic TIMEOUT 600)
 vtr_test(NAME quic_endpoint_test SOURCES tests/endpoint_test.cpp DEPS quic)
+# QUIC over the TLS library's handshake (tls_adapter.hpp, RFC 9001), with the TLS tests'
+# certificates.
+vtr_test(NAME quic_tls_test SOURCES tests/tls_test.cpp DEPS quic random TIMEOUT 900)
+if(TARGET quic_tls_test)
+  target_compile_definitions(quic_tls_test PRIVATE
+    VTR_TLS_VECTORS="${VTR_ROOT}/libraries/security/tls/tests/vectors")
+endif()
 vtr_test(NAME quic_adapter_test SOURCES tests/adapter_test.cpp DEPS quic executor simulation
   TIMEOUT 600)
+if(TARGET quic_adapter_test) # the TLS examples' credentials, for the real handshake
+  target_include_directories(quic_adapter_test PRIVATE ${VTR_ROOT}/libraries/security/tls/examples)
+endif()
 vtr_fuzz(NAME quic_packet_fuzz SOURCES fuzz/packet_fuzz.cpp DEPS quic
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME quic_bench SOURCES benchmarks/quic_bench.cpp DEPS quic)
 vtr_example(NAME quic_initial SOURCES examples/initial.cpp DEPS quic RUN FOOTPRINT quic)
+# HTTP/0.9 over QUIC with the TLS library's handshake on io_uring UDP sockets; the run is
+# hermetic (--self-test: server and client in one process on loopback).
+vtr_example(NAME quic_hq SOURCES examples/hq.cpp DEPS quic uring executor random-linux RUN
+  ARGS --self-test)
+if(TARGET quic_hq)
+  target_include_directories(quic_hq PRIVATE ${VTR_ROOT}/libraries/security/tls/examples)
+  if(VTR_BUILD_TESTS)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    # aioquic (an independent QUIC and TLS implementation) against both sides; exit 77, a
+    # skip, without it (VTR_AIOQUIC_PYTHON, or ~/.local/opt/aioquic-*/bin/python).
+    add_test(NAME quic_interop COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:quic_hq>)
+    set_tests_properties(quic_interop PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+  endif()
+endif()
 # Pay-for-use (phase 11, decision 0063): HTTP/1.1 and HTTP/2 servers link no QUIC.
 if(VTR_BUILD_TESTS)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)

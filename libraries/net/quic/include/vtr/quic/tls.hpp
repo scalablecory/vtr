@@ -25,13 +25,24 @@
 
 namespace vtr::quic {
 
-// The outcome of a session call: 0 is success, otherwise the TLS alert (RFC 8446 6).
+// The outcome of a session call: 0 is success, otherwise the TLS alert (RFC 8446 6), or
+// PROTOCOL_VIOLATION for what RFC 9001 names so (4.1.3: handshake bytes at a level TLS has
+// left; 8.4: a ClientHello in middlebox compatibility mode).
 struct tls_status {
   std::uint8_t alert = 0;
   bool failed = false;
+  bool violation = false;
   [[nodiscard]] static constexpr tls_status ok() noexcept { return {}; }
   [[nodiscard]] static constexpr tls_status fail(std::uint8_t a) noexcept { return {a, true}; }
+  [[nodiscard]] static constexpr tls_status protocol_violation() noexcept {
+    return {0, true, true};
+  }
   explicit constexpr operator bool() const noexcept { return !failed; }
+  // The connection's error for a failure: CRYPTO_ERROR (0x100 + alert, RFC 9001 4.8) or
+  // PROTOCOL_VIOLATION.
+  [[nodiscard]] constexpr transport_error error() const noexcept {
+    return violation ? transport_error::protocol_violation : crypto_alert(alert);
+  }
 };
 
 // TLS alerts QUIC itself raises.
