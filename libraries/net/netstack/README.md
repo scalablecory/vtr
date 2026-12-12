@@ -356,7 +356,8 @@ socket, the ICMP token bucket, forged ICMP errors outside the TCP window, path M
 discovery through a simulated router (fragmentation needed with and without the next-hop
 MTU, a black hole, forged errors, UDP, ageing back up), IGMP timers,
 suppression and Leave, and address defense.
-`tests/ipv6_test.cpp` (`netstack_ipv6_test`) drives an IPv6 host from a raw peer: DAD and
+`tests/ipv6_test_*.cpp` (`netstack_ipv6_test`; `tests/ipv6_test.hpp` maps its sections to
+files) drives an IPv6 host from a raw peer: DAD and
 its failures, the defence, router solicitation, stable identifiers, resolution with a
 parked reply, its failure, the stale, delay and probe states, the override flag, SLAAC and
 the prefixes it refuses, lifetimes and the two-hour rule, router removal, redirects, MLD
