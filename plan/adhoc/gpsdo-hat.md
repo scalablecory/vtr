@@ -36,6 +36,7 @@ Settled in the same conversation (the owner's answers, 2026-12-12):
 - "and the RP2350 will be running VTR."
 - "the HAT also needs a way to update its GNSS (if it is flashable), and a way to flash
   its RP2350."
+- "a usb-c can be added to allow flashing independent from the hat being on a pi".
 
 ## Scope
 The branch designs the HAT down to a board that can be ordered: the bill of materials,
@@ -243,10 +244,11 @@ peripherals are driven against register models written from the datasheet (the p
       replaced by their register models.
 
 ### Updating the firmware (the owner's direction, 2026-12-12)
-Both programmable parts are updated from the Pi, with no other tools or cables. The
-Pi's header has no USB, so the RP2350's USB boot mode is not the path.
+Both programmable parts are updated from the Pi, with no other tools or cables. A USB-C
+port on the HAT also flashes the RP2350 from any computer, with the HAT on a Pi or not
+(the owner's direction, 2026-12-12; decision D12).
 
-The RP2350 has two paths (decision D10):
+The RP2350 has three paths (decisions D10 and D12):
 - **Normal update, in band.** The Pi sends a new image over the host channel; the
   firmware writes it to the inactive slot of an A/B pair in flash and reboots into it
   on trial. The image confirms itself only after its self-test (clocks running, the
@@ -255,6 +257,10 @@ The RP2350 has two paths (decision D10):
 - **Recovery, out of band.** The Pi's GPIO drives the RP2350's debug port (SWD: clock,
   data) and its reset line, so a Pi can load and flash any image, even over a firmware
   that no longer boots or answers.
+- **USB-C, independent of the Pi.** The RP2350's boot ROM, entered with a BOOTSEL
+  button, offers USB mass storage (copy a UF2 file) and its PICOBOOT protocol. This
+  works on a bare HAT and on a bricked one, and needs no vtr USB code: vtr has no USB
+  device stack (phase 13b plans host controllers only).
 
 The LC99T is flashable: its hardware guide says firmware is upgraded over its one UART,
 entered by holding BOOT high for about 50 ms at reset (RESET_N, active low, at least
@@ -283,6 +289,18 @@ The RP2350 drives RESET_N and BOOT and owns the receiver's UART (decision D11).
 - [ ] U6. The Pi's tool: one command for each path (update the RP2350, recover the
       RP2350 over SWD, update the LC99T), built as a hosted vtr program; it refuses an
       image for the wrong board or receiver and reports what it did.
+- [ ] U7. USB-C research, recorded in the hardware profile: the boot ROM's UF2 and
+      PICOBOOT behaviour with the A/B partition table (which slot a copied UF2 lands
+      in, the family ID), the RP2350's USB pins and series resistors, the CC
+      resistors for a sink, and reading the source's current advertisement from CC.
+- [ ] U8. Board: the USB-C receptacle (USB 2.0 only) on the outline's edge, ESD
+      protection on D+/D-, 5.1 kohm CC pull-downs, the BOOTSEL button; the power path
+      of D12 (an ideal-diode or load-switch mux so USB never back-feeds the Pi's 5 V
+      and the Pi never drives the USB connector; the Raspberry Pi HAT specification's
+      back-powering rule checked). Placement is part of R9.
+- [ ] U9. Build output: the image as a UF2 file as well as the A/B slot image, for
+      flashing from any computer with no tool. A vtr USB device stack (a serial port
+      for the host protocol over USB) is not in v1; it would be its own item.
 
 ## Decisions
 Decided on the branch (the owner's standing delegation for ad-hoc work); none is a
@@ -319,6 +337,13 @@ decision record yet (D-2).
   NMEA (with its own sentences added) and bridges it for an upgrade, so the GPSDO knows
   when the receiver goes away and enters holdover first. Test pads keep a direct path
   for recovery by hand.
+- D12. USB-C is for flashing in v1, through the RP2350's boot ROM. USB power runs the
+  digital domain (RP2350, flash, EEPROM, LC99T) through a power mux that cannot
+  back-feed the Pi. The OCXO rail (up to about 3 W at start) is enabled only when its
+  source can carry it: the Pi's 5 V, or a USB-C source advertising 1.5 A or more on CC.
+  So a bare HAT on a capable USB-C supply also runs as a standalone GPSDO on the
+  bench, and one on a weak port still flashes. A USB serial port in the firmware would
+  need a vtr USB device stack, which is left for later (U9).
 
 ## Changes to shared rules
 - A new top-level directory, `hardware/` (D7). `CLAUDE.md` and `README.md` gain a line
@@ -346,3 +371,6 @@ None.
   flashable over its UART (BOOT high at reset; Quectel's firmware upgrade guide, not
   yet read). Items U1 to U6; the RP2350 updated in band and recovered over SWD (D10),
   the receiver's UART owned by the RP2350 (D11).
+- 2026-12-12: The owner: a USB-C port flashes the HAT without a Pi. Items U7 to U9;
+  flashing through the boot ROM, the OCXO powered from USB only when the source
+  advertises enough current, no back-feeding of the Pi (D12).
