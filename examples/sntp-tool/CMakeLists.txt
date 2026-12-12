@@ -18,7 +18,7 @@ if(TARGET sntp_tool AND VTR_BUILD_TESTS)
   # chronyd tracking the same server (decision 0056).
   add_test(NAME ntp_full_interop_chrony COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/full_interop_test.py $<TARGET_FILE:sntp_tool>)
-  set_tests_properties(ntp_full_interop_chrony PROPERTIES LABELS "netns;interop" TIMEOUT 300
+  set_tests_properties(ntp_full_interop_chrony PROPERTIES LABELS "netns;interop" TIMEOUT 600
     SKIP_RETURN_CODE 77)
   # ntpsec, fetched without root by tools/interop/fetch-ntpsec.sh (both directions).
   add_test(NAME ntp_interop_ntpsec COMMAND ${Python3_EXECUTABLE}

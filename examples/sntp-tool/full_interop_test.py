@@ -9,7 +9,9 @@ clock over it (`sntp_tool sync`), chronyd runs with -x.
 2. The comparison on the same input: our server serves a time 0.25 s ahead and 30 ppm
    fast (`serve skew= ppm= xleave`). chronyd -x (`xleave`, logging its tracking) and our
    full client each track it for the same time at the same poll (2 s). chronyd must end
-   within 0.5 ppm of the 30 ppm (else the comparison is void), ours within 2 ppm and
+   within 0.5 ppm of the 30 ppm (else the comparison is void: chronyd is the control, and
+   on a loaded host it sometimes ends 1 to 2 ppm off; a void comparison is run again, up
+   to ATTEMPTS times, and fails only if chronyd never converges), ours within 2 ppm and
    within 2 ms of the server's time. The settling times are printed, not asserted: our
    receive stamps are read in user space, late by the host's scheduling, chrony's in the
    kernel; ntp_full_test compares the algorithms at chrony's noise ("at poll 1 with
@@ -30,6 +32,11 @@ import netns  # noqa: E402
 
 CHRONYD = '/usr/sbin/chronyd'
 RUN = 60  # seconds each client runs in part 2
+ATTEMPTS = 3  # comparisons run when chronyd (the control) does not converge
+
+
+class Void(Exception):
+    """chronyd did not converge: the comparison says nothing about our client."""
 
 
 def fail(msg):
@@ -106,8 +113,8 @@ def against_chrony_server(tool):
             s.wait(timeout=10)
 
 
-def comparison(tool):
-    port = 12330
+def comparison(tool, attempt):
+    port = 12330 + attempt
     skew, ppm = 0.25, 30.0
     # The server outlives both clients by a little, then prints its counters and ends.
     srv = start_server(tool, port, 2 * RUN + 25, 'skew=%g' % skew, 'ppm=%g' % ppm, 'xleave')
@@ -115,6 +122,9 @@ def comparison(tool):
     # AppArmor lets chronyd write only its own directories; /run is the namespace's tmpfs.
     logdir = '/run/chrony'
     os.makedirs(logdir, exist_ok=True)
+    tracking = os.path.join(logdir, 'tracking.log')
+    if os.path.exists(tracking):
+        os.remove(tracking)  # a previous attempt's
     try:
         # chronyd -x: it tracks the server's time without touching the clock.
         c = subprocess.Popen([CHRONYD, '-d', '-x', '-u', 'root',
@@ -128,7 +138,7 @@ def comparison(tool):
         c.wait(timeout=10)
         chrony_freq = []
         try:
-            with open(os.path.join(logdir, 'tracking.log')) as f:
+            with open(tracking) as f:
                 for line in f:
                     cols = line.split()
                     if len(cols) > 5 and re.match(r'\d{4}-\d\d-\d\d', cols[0]):
@@ -146,6 +156,8 @@ def comparison(tool):
         chrony_settle = settled(chrony_freq, chrony_target, 1.0)
         print('chronyd -x: frequency %.3f ppm at the end (target %.1f), within 1 ppm from %s s'
               % (chrony_end, chrony_target, chrony_settle))
+        if abs(chrony_end - chrony_target) > 0.5:
+            raise Void()
 
         s_start = time.time()
         p = subprocess.run([tool, 'sync', str(RUN), '1', '1', '127.0.0.1:%d' % port],
@@ -158,8 +170,6 @@ def comparison(tool):
         print('sync: frequency %.3f ppm at the end, within 1 ppm from %s s; offset %.6f s '
               '(server %.6f s)' % (final['frequency'] * 1e6, our_settle, final['offset'],
                                     expected))
-        if abs(chrony_end - chrony_target) > 0.5:
-            fail('chronyd did not converge on this input (the comparison is void)')
         if abs(final['frequency'] * 1e6 - ppm) > 2.0:
             fail('our frequency is off by more than 2 ppm')
         if abs(final['offset'] - expected) > 2e-3:
@@ -190,7 +200,15 @@ def main():
     netns.sh('mount', '-t', 'tmpfs', 'tmpfs', '/run/chrony')
     netns.sh('ip', 'link', 'set', 'lo', 'up')
     against_chrony_server(sys.argv[1])
-    comparison(sys.argv[1])
+    for attempt in range(ATTEMPTS):
+        try:
+            comparison(sys.argv[1], attempt)
+            break
+        except Void:
+            print('chronyd did not converge on this input (the comparison is void); '
+                  'attempt %d of %d' % (attempt + 1, ATTEMPTS))
+    else:
+        fail('chronyd did not converge in %d attempts (the comparison is void)' % ATTEMPTS)
     print('PASS')
     return 0
 
