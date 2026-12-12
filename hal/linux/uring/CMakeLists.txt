@@ -7,7 +7,9 @@ vtr_library(NAME uring KIND hosted DEPS async-io coro
 vtr_test(NAME uring_test SOURCES tests/uring_test.cpp DEPS uring pools)
 vtr_test(NAME uring_block_test SOURCES tests/block_file_test.cpp DEPS uring pools)
 vtr_test(NAME uring_tap_test SOURCES tests/tap_test.cpp DEPS uring pools)
-if(TARGET uring_tap_test)
+# The tests below run rings too: registered only where io_uring exists (VTR_URING_RUNS,
+# not under qemu-user).
+if(TARGET uring_tap_test AND VTR_URING_RUNS)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   # Replace the plain registration with one that runs inside a network namespace.
   set_tests_properties(uring_tap_test PROPERTIES DISABLED TRUE)
@@ -17,7 +19,8 @@ if(TARGET uring_tap_test)
 endif()
 vtr_example(NAME tcp_echo SOURCES examples/tcp_echo.cpp DEPS uring pools FOOTPRINT uring)
 vtr_example(NAME udp_echo SOURCES examples/udp_echo.cpp DEPS uring pools)
-if(TARGET tcp_echo AND VTR_BUILD_TESTS)
+if(TARGET tcp_echo AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
   add_test(NAME uring_echo_examples COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/echo_examples_test.py $<TARGET_FILE_DIR:tcp_echo>)
 endif()

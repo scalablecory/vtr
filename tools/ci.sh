@@ -37,12 +37,12 @@ stage_build_test() {
     # x86-64-v3 (FMA): the numeric libraries must give the baseline's results (C-FMA1).
     linux-fma) ctest --preset "$preset" -R "$NUMERIC_TESTS" ;;
     # AArch64 under qemu-aarch64 (user mode): weak memory ordering, the double FMA, 64-bit
-    # long double. qemu-user has no io_uring and the namespace tests re-exec host tools, so
-    # those are left to x86-64 and to the phase-14 Arm cloud hosts. QEMU_LD_PREFIX lets
-    # scripts exec target binaries through binfmt.
+    # long double. qemu-user has no io_uring (the tests that run rings are not registered
+    # under an emulator, VTR_URING_RUNS in cmake/vtr.cmake) and the namespace tests re-exec
+    # host tools, so those are left to x86-64 and to the phase-14 Arm cloud hosts. Scripts
+    # run target binaries through the emulator they are given (CMAKE_CROSSCOMPILING_EMULATOR).
     linux-aarch64)
-      QEMU_LD_PREFIX=/usr/aarch64-linux-gnu ctest --preset "$preset" -LE "long|netns|example" \
-        -E '^(uring_test|uring_bench_smoke|uring_echo_examples|http_interop)$' ;;
+      ctest --preset "$preset" -LE "long|netns|example" ;;
     # Tests labelled "long" (the simulated week) run optimized only.
     linux-clang) ctest --preset "$preset" ;;
     *) ctest --preset "$preset" -LE long ;;

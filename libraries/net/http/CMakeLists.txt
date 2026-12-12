@@ -28,14 +28,15 @@ vtr_fuzz(NAME http_pipeline_fuzz SOURCES fuzz/pipeline_fuzz.cpp DEPS http execut
 vtr_benchmark(NAME http_bench SOURCES benchmarks/http_bench.cpp DEPS http)
 vtr_benchmark(NAME http_pipeline_bench SOURCES benchmarks/pipeline_bench.cpp DEPS http executor sync)
 vtr_example(NAME http_hello SOURCES examples/hello.cpp DEPS http uring executor pools FOOTPRINT http)
-if(TARGET http_hello AND VTR_BUILD_TESTS)
+# The interop tests run the examples on io_uring: not under qemu-user (VTR_URING_RUNS).
+if(TARGET http_hello AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   add_test(NAME http_interop COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:http_hello>)
   set_tests_properties(http_interop PROPERTIES TIMEOUT 60)
 endif()
 vtr_example(NAME http_pipeline_client SOURCES examples/pipeline_client.cpp DEPS http uring executor sync pools)
-if(TARGET http_pipeline_client AND TARGET http_hello AND VTR_BUILD_TESTS)
+if(TARGET http_pipeline_client AND TARGET http_hello AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
   add_test(NAME http_pipeline_interop COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/pipeline_interop_test.py
     $<TARGET_FILE:http_pipeline_client> $<TARGET_FILE:http_hello>)
