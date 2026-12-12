@@ -1077,3 +1077,8 @@ current research/design scope; they are not claimed complete by documentation.
   the final 77-TU tidy, component/freestanding gates and final independent
   follow-up are in progress. Commit the coherent implementation with those
   remaining checks explicitly open; source mutations wait until readers exit.
+- 2026-12-12: Further API compatibility inspection identified CR-R2: inheriting
+  an empty detail base preserves default progress size but breaks the original
+  positional aggregate initializer. Independent source review records this
+  before the fix; retain a compile-time positional/designated caller regression
+  and use a direct-field no-detail specialization without new default storage.

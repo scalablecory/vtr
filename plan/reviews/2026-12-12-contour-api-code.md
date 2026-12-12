@@ -66,3 +66,93 @@ copied by value; unrelated base failures start without typed detail. The indepen
 controller preserves bounded nonpositive gain while separating sustain and relief
 timing. Numerical/artifact/behavior and mutation claims require the parent's new
 tests and actual validation, not this inspection alone.
+
+## Follow-up disposition after formatting
+
+Read the frozen formatted implementation and new/migrated tests after the
+parent's first integration runs. **CR-R1 is resolved in the current source.**
+Detailed stages now use `alias_fault` for both external views, copy cause/index
+into progress before failure, and retain that value on sticky retries. Default
+and older untyped stages retain their base-only branch.
+
+The retained `build/contour-api-cr-r1-before.log` was read: the unfixed source
+compiled, then the selected alias case failed on `r.stage_detail` (one case, one
+failure). The current native regression covers both input and output aliases for
+each of the two stage indices, zero admission/publication, untouched output and
+band histories, and original cause/index on sticky retry. The separate runtime
+fault case checks that a later-stage arithmetic/state fault may advance the
+earlier stage but publishes no partial output, and that unrelated output overflow
+and its sticky retry carry no stage detail. This is meaningful failing-first
+evidence supplied by the author's run, not an independent test rerun.
+
+No additional concrete production defect was found in this follow-up. Read in
+full:
+
+- Six `dynamics_control_test` cases: the independent long-double controller
+  recurrence at four rates; repeated power attacks with independent relief timing;
+  finite/retargeted exact-endpoint ramps and invalid reset/update preservation;
+  zero-amount punch-only advancement with frozen band history; timing/input/state
+  rejection; and relief bounded by the recovering sustain cut. The last case
+  deliberately supplies large residual relief so removing that bound is observable.
+- Seven `contour_dynamics_test` cases: shared immutable plan/map versus mutable
+  conflict rejection before reset; second-stage unbound validation cause;
+  cross-access read-only-map/writable-scratch rejection; atomic/sticky typed runtime
+  faults and absent unrelated detail; CR-R1 alias detail; ramp pause/reset; and
+  binary64 two-band wiring across moving windows and backpressure. The map-alias
+  test relies only on range checks before any typed scratch access.
+- Migrated single-stage allocation/window tests in the cross-component model;
+  the new core overlap-boundary case; prepared gain-curve assertions alongside
+  its existing independent long-double transfer reference; and migrated dynamic
+  band tests, including late-channel arithmetic atomicity and zero-amount bypass.
+- Current controller, band preparation, workspace and processor headers; gain
+  curve prepared transfer and core memory helper; cascade, serial stage and
+  Contour adapter; the complete two-stage caller; the changed freestanding
+  callsite; and the retained layout-measurement source.
+- Split WAV error/failure/configuration/preparation/I/O/render headers and file
+  main, including named diagnostics and copied causes before local nodes die;
+  the changed simulation assertions/full-chain long-double oracle; the sample
+  dynamics config; parser fuzz entry and both new timing/ramp seeds. The three
+  new timing keys have explicit parser value/unit assertions. The parser header
+  no longer includes rendering/process state, and I/O includes only its own
+  error category and WAV contract.
+
+The retained layout probe compares default cascade/progress sizes and alignment
+with a mirror of the original fields, then prints selected costs. The parent
+reports x86-64 bytes 104/48 for default cascade/progress, 144/80 for one selected
+stage, 192/88 for two, and 40/16 for group history/geometry. Those selected costs
+are explicit; this inspection is not a throughput measurement.
+
+At this follow-up the parent reports 97 native cases passing GCC and optimized
+Clang; ASan, final 77-TU tidy, broader gate/mutation/fuzz/artifact checks and timing
+attempts are still in progress. No compiler, mutation, benchmark or runtime source
+edit was performed by the reviewer. Final evidence must be recorded from completed
+runs. This review does not establish preferred voicing, calibrated ZO fidelity,
+universal artifact bounds or a real-time CPU budget.
+
+## CR-R2 — default progress aggregate initialization changes despite equal layout (medium)
+
+The parent identified this concern during final validation; source review confirms
+the compatibility mismatch. In `61e30f20`, public `audio_process::progress` was an
+aggregate whose direct elements were `consumed`, `produced`, `why` and `detail`.
+The new alias is `basic_progress<no_stage_detail>`, whose first aggregate element
+is the empty `fault_context<no_stage_detail>` base, followed by those four fields.
+
+Existing caller notation such as
+
+```cpp
+audio_process::progress p{1, 1, audio_process::reason::need_input,
+                          {audio_process::error::unbound}};
+```
+
+therefore no longer initializes the same public aggregate. The first scalar now
+encounters the empty base aggregate; brace elision cannot assign it to an empty
+base, and the legacy initializer is ill-formed. Equal `sizeof`, alignment and
+member names do not establish source compatibility. The owner-facing contract
+promises the original base-only/default progress API, so this should be preserved.
+
+No compile was run by the reviewer while readers are active. The parent will
+retain a legacy-initializer probe to establish failing-first executable evidence.
+Provide a no-detail specialization with the original four direct fields and no
+base; the selected detailed specialization can retain its typed optional context.
+Check positional initialization, designated initialization and unchanged default
+size/alignment. This requires no new default-path storage or processing work.
