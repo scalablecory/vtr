@@ -190,9 +190,14 @@ decision 0064.
 The research items choose the parts; these items turn the choices into a board. A check
 the tools cannot make (noise, impedance, thermal behaviour) is written `untested` until
 phase 15 measures it.
-- [ ] B1. KiCad installed in the user directory (no system install), with its
+- [x] B1. KiCad installed in the user directory (no system install), with its
       command-line tool; `hardware/gpsdo-hat/README.md` says how to open, check and
-      export the project.
+      export the project. Done 2026-12-12:
+      - KiCad 10.0.9 is installed as a user Flatpak, and Freerouting 2.6.0 in
+        `~/.local/opt` with its checksum verified (decision 0065).
+      - `build.py` drives both: `sch`, `pcb`, `drc`, `render` and `fab`.
+      - An empty board passes DRC with schematic parity, and Freerouting round-trips
+        its DSN.
 - [ ] B2. Bill of materials, complete: every part of R1 to R8 and every passive, by
       manufacturer part number, with datasheet, reason, second source, availability and
       price, and the total. The OCXO is salvage: the BOM says where units come from and
@@ -436,3 +441,13 @@ choices.
   The hardware profile, decision 0064 and the host protocol were written. KiCad 10.0.9
   was installed as a user Flatpak (B1, its README still to come). Sub-branches
   `ghat-nmea` (L1), `ghat-ensemble` (L4) and `ghat-efc` (L5) are in progress.
+- 2026-12-12: The board generator (`hardware/gpsdo-hat/`):
+  - The schematic and board are written from Python.
+  - ERC, the netlist comparison, DRC with schematic parity, Freerouting and the
+    renders are run by `build.py`.
+  - Decision 0065 records the tools.
+  - Freerouting's analytics were found on by default and turned off.
+
+  B1 done. Four sub-branches draw the sheets: `ghat-sch-power` (power and Pi header),
+  `ghat-sch-clock` (OCXO, control voltage, synthesizer and outputs), `ghat-sch-gnss`
+  (receiver and measurement) and `ghat-sch-mcu` (RP2350).
