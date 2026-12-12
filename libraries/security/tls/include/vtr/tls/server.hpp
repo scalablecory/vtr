@@ -289,12 +289,10 @@ private:
       // 8.1: an application protocol is negotiated, or the handshake fails.
       if (alpn_index_ >= cfg_.alpn.size())
         return std::unexpected(alert::no_application_protocol);
-      // 8.2: the client's transport parameters.
-      const extension* tp = exts.find(ext::quic_transport_parameters);
-      if (tp == nullptr)
+      // 8.2: the client's transport parameters, given to QUIC below, from the ClientHello
+      // the handshake goes on with (the second after a HelloRetryRequest).
+      if (exts.find(ext::quic_transport_parameters) == nullptr)
         return std::unexpected(alert::missing_extension);
-      if (!this->quic_.handler->peer_parameters(tp->data))
-        return std::unexpected(alert::internal_error);
     } else if (exts.find(ext::quic_transport_parameters) != nullptr) {
       return std::unexpected(alert::unsupported_extension); // RFC 9001 8.2: not over TCP
     }
@@ -326,6 +324,13 @@ private:
     if (chosen == nullptr) {
       group_ = retry_group;
       return send_hello_retry(ch, m);
+    }
+    if constexpr (is_quic<P>) {
+      // Only now, so that QUIC applies the parameters of the ClientHello the transcript
+      // goes on with: after a HelloRetryRequest the first one's are never applied
+      // (review P11T-6).
+      if (!this->quic_.handler->peer_parameters(exts.find(ext::quic_transport_parameters)->data))
+        return std::unexpected(alert::internal_error);
     }
     group_ = chosen->group;
     result<void> r = std::unexpected(alert::internal_error);
@@ -581,6 +586,9 @@ private:
       for (std::uint8_t i = 0; i < cfg_.tickets_per_handshake; ++i)
         if (auto t = send_ticket<S>(i); !t)
           return t;
+    // Every ticket this connection issues is out: the secret every ticket's PSK derives
+    // from is not kept for the connection's life (review P11T-11).
+    this->res_master_ = {};
     return {};
   }
 

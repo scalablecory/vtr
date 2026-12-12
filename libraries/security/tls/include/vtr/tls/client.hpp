@@ -188,8 +188,19 @@ public:
       });
     }
     this->plain_version_ = 0x0301; // the first ClientHello's record (5.1)
-    if (auto r = write_hello({}); !r)
-      return std::unexpected(r.error());
+    auto hello = write_hello({});
+    if (!hello && offer_psk_) {
+      // A ticket that leaves the ClientHello too large for `out` (its size is the server's
+      // choice, up to 2^16 - 1): a full handshake instead, so what a server issued cannot
+      // stop the client from connecting to it again (review P11T-2).
+      offer_psk_ = false;
+      psk_dropped_ = true;
+      this->transcripts_ = {};
+      this->begin_output(out);
+      hello = write_hello({});
+    }
+    if (!hello)
+      return std::unexpected(hello.error());
     if (auto r = this->close_record(); !r)
       return std::unexpected(r.error());
     this->plain_version_ = legacy_record_version;
@@ -207,6 +218,9 @@ public:
   // The server's CertificateVerify scheme (0 when resumed).
   [[nodiscard]] std::uint16_t signature_scheme() const noexcept { return scheme_; }
   [[nodiscard]] bool hello_retried() const noexcept { return hello_retried_; }
+  // config.resume was usable but not offered: the ClientHello with its ticket did not fit
+  // start()'s `out`, so the handshake is a full one.
+  [[nodiscard]] bool resumption_dropped() const noexcept { return psk_dropped_; }
   // The session of the last event::ticket, without its ticket bytes (the step's data).
   [[nodiscard]] const session& ticket() const noexcept { return ticket_; }
 
@@ -723,11 +737,29 @@ private:
   // --- After the handshake -------------------------------------------------------------
 
   result<void> on_post_handshake(const handshake_message& m, step& s) noexcept {
-    if (m.type != handshake_type::new_session_ticket)
+    if (m.type != handshake_type::new_session_ticket) {
+      if constexpr (is_quic<P>) {
+        // RFC 9001 4.4: post-handshake client authentication is not used with QUIC.
+        if (m.type == handshake_type::certificate_request)
+          this->quic_.violation = true;
+      }
       return std::unexpected(alert::unexpected_message);
+    }
     new_session_ticket t;
     if (auto r = parse_new_session_ticket(m.body, t); !r)
       return r;
+    if constexpr (is_quic<P>) {
+      // RFC 9001 4.6.1: a ticket's early_data, if any, must hold 0xffffffff.
+      if (const extension* e = t.extensions.find(ext::early_data)) {
+        auto v = parse_early_data_ticket(e->data);
+        if (!v)
+          return std::unexpected(v.error());
+        if (*v != 0xffffffffu) {
+          this->quic_.violation = true;
+          return std::unexpected(alert::illegal_parameter);
+        }
+      }
+    }
     if (t.ticket_lifetime > max_ticket_lifetime)
       return std::unexpected(alert::illegal_parameter);
     if (t.ticket_lifetime == 0)
@@ -767,6 +799,7 @@ private:
   std::uint16_t scheme_ = 0;
   std::uint8_t session_id_size_ = 0;
   state state_ = state::idle;
+  bool psk_dropped_ = false;
   bool offer_psk_ = false;
   bool psk_accepted_ = false;
   bool ccs_sent_ = false;

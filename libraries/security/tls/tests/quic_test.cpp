@@ -454,7 +454,25 @@ TEST_CASE("quic: a HelloRetryRequest stays at Initial, with no change_cipher_spe
     CHECK(seen[i].first == quic_level::initial);
     CHECK(seen[i].second == std::byte(i % 2 == 0 ? 1 : 2));
   }
-  CHECK_EQ(d.sr.peer_calls, 2u); // each ClientHello carried the parameters
+  // Each ClientHello carried the parameters; QUIC gets those of the second, once.
+  CHECK_EQ(d.sr.peer_calls, 1u);
+}
+
+TEST_CASE("quic: after a HelloRetryRequest the server hands QUIC the second ClientHello's "
+          "transport parameters only") {
+  // Review P11T-6: the first ClientHello's parameters were applied and the second's kept
+  // beside them. Here the client's parameters change between the two hellos; QUIC must see
+  // the second's (the ClientHello the handshake goes on with), and only those.
+  quic_duo<group_list<x25519, secp256r1>, group_list<secp256r1>> d;
+  const bytes second{std::byte{9}, std::byte{8}, std::byte{7}};
+  d.tamper = [&](bool to_client, message& m) {
+    if (to_client && m.data[0] == std::byte{2} && !d.c->hello_retried())
+      d.ctp = second; // what the client's span refers to (same size, same storage)
+  };
+  REQUIRE(d.run());
+  REQUIRE(d.s->hello_retried());
+  CHECK(d.sr.peer == second);
+  CHECK_EQ(d.sr.peer_calls, 1u);
 }
 
 TEST_CASE("quic: a ticket from a QUIC handshake resumes the next one") {
@@ -468,6 +486,174 @@ TEST_CASE("quic: a ticket from a QUIC handshake resumes the next one") {
   REQUIRE(d.run());
   CHECK(d.c->resumed());
   CHECK(d.s->resumed());
+}
+
+namespace {
+
+// The server's NewSessionTicket with its empty extensions block replaced by early_data
+// (42) holding `max` (review P11T-1).
+void ticket_with_early_data(message& m, std::uint32_t max) {
+  m.data.resize(m.data.size() - 2);
+  const bytes ext{std::byte{0},
+                  std::byte{8},
+                  std::byte{0},
+                  std::byte{42},
+                  std::byte{0},
+                  std::byte{4},
+                  static_cast<std::byte>(max >> 24),
+                  static_cast<std::byte>(max >> 16),
+                  static_cast<std::byte>(max >> 8),
+                  static_cast<std::byte>(max)};
+  m.data.insert(m.data.end(), ext.begin(), ext.end());
+  const std::size_t n = m.data.size() - 4;
+  m.data[1] = static_cast<std::byte>(n >> 16);
+  m.data[2] = static_cast<std::byte>(n >> 8);
+  m.data[3] = static_cast<std::byte>(n);
+}
+
+} // namespace
+
+TEST_CASE("quic: a NewSessionTicket whose early_data is not 0xffffffff is PROTOCOL_VIOLATION "
+          "(RFC 9001 4.6.1)") {
+  for (const std::uint32_t max : {std::uint32_t{5}, std::uint32_t{0}, std::uint32_t{0xfffffffe}}) {
+    quic_duo<> d;
+    d.tamper = [&](bool to_client, message& m) {
+      if (to_client && m.data[0] == std::byte{4})
+        ticket_with_early_data(m, max);
+    };
+    d.make();
+    REQUIRE(d.c->start(d.scratch));
+    d.pump();
+    CHECK(d.cf.failed);
+    CHECK(d.cf.violation);
+    CHECK_EQ(d.cr.tickets.size(), 0u);
+  }
+  { // 0xffffffff is what 4.6.1 allows: the ticket is kept (and no 0-RTT is sent with it)
+    quic_duo<> d;
+    d.tamper = [](bool to_client, message& m) {
+      if (to_client && m.data[0] == std::byte{4})
+        ticket_with_early_data(m, 0xffffffffu);
+    };
+    REQUIRE(d.run());
+    CHECK(!d.cf.failed);
+    CHECK_EQ(d.cr.tickets.size(), 1u);
+  }
+}
+
+TEST_CASE("quic: a post-handshake CertificateRequest is PROTOCOL_VIOLATION (RFC 9001 4.4)") {
+  quic_duo<> d;
+  REQUIRE(d.run());
+  const message cr{quic_level::application,
+                   {std::byte{13}, std::byte{0}, std::byte{0}, std::byte{11}, std::byte{0},
+                    std::byte{0}, std::byte{8}, std::byte{0}, std::byte{13}, std::byte{0},
+                    std::byte{4}, std::byte{0}, std::byte{2}, std::byte{4}, std::byte{3}}};
+  d.give(*d.c, d.cr, d.cf, cr);
+  CHECK(d.cf.failed);
+  CHECK(d.cf.violation);
+  // Any other unexpected message after the handshake stays CRYPTO_ERROR unexpected_message.
+  quic_duo<> e;
+  REQUIRE(e.run());
+  e.give(*e.c, e.cr, e.cf,
+         message{quic_level::application, {std::byte{8}, std::byte{0}, std::byte{0}, std::byte{0}}});
+  CHECK(e.cf.failed);
+  CHECK(e.cf.error == alert::unexpected_message);
+  CHECK(!e.cf.violation);
+}
+
+TEST_CASE("quic: a received EndOfEarlyData is unexpected_message (RFC 9001 8.3)") {
+  // Review P11T-14: 0-RTT is never accepted, so an EndOfEarlyData (before the client's
+  // Finished, where TLS over TCP would have it) is refused, not taken.
+  quic_duo<> d;
+  d.tamper = [](bool to_client, message& m) {
+    if (!to_client && m.level == quic_level::handshake && m.data[0] == std::byte{20})
+      m.data.insert(m.data.begin(), {std::byte{5}, std::byte{0}, std::byte{0}, std::byte{0}});
+  };
+  CHECK(!d.run());
+  CHECK(d.sf.failed);
+  CHECK(d.sf.error == alert::unexpected_message);
+  CHECK(!d.sf.violation);
+}
+
+namespace {
+
+template <class P>
+concept record_limit_wraps = requires { typename with_record_size_limit<P, 1024>; };
+template <class P>
+concept quic_wraps = requires { typename with_quic<P>; };
+
+} // namespace
+
+TEST_CASE("quic: with_record_size_limit and with_quic do not combine, in either order") {
+  // Review P11T-4: with_quic refused the limit underneath it, but not on top of it, and a
+  // QUIC-mode client then sent RFC 8449's extension.
+  static_assert(!record_limit_wraps<with_quic<default_provider>>);
+  static_assert(record_limit_wraps<default_provider>);
+  static_assert(!quic_wraps<with_record_size_limit<default_provider, 1024>>);
+  static_assert(quic_wraps<default_provider>);
+  CHECK(true);
+}
+
+TEST_CASE("quic: a client handler that refuses the server's parameters fails with "
+          "internal_error") {
+  // Review P11T-20: the client's side of the rule had no test.
+  quic_duo<> d;
+  d.make();
+  d.cr.refuse_params = true;
+  REQUIRE(d.c->start(d.scratch));
+  d.pump();
+  CHECK(d.cf.failed);
+  CHECK(d.cf.error == alert::internal_error);
+  CHECK(!d.cf.violation);
+  CHECK(!d.c->connected());
+}
+
+TEST_CASE("quic: a kept ticket too large for the ClientHello's scratch: a full handshake, "
+          "not a failure") {
+  // Review P11T-2, P11T-19: the ticket's size is the server's choice. A ClientHello that
+  // would not fit is written without the session (never handed over truncated), and the
+  // handshake goes on as a full one.
+  quic_duo<> d;
+  REQUIRE(d.run());
+  REQUIRE(d.cr.tickets.size() == 1);
+  session sess = d.c->ticket().clone();
+  const bytes big(d.scratch.size() + 1000, std::byte{0x42});
+  sess.ticket = big;
+  d.ccfg.resume = &sess;
+  d.make();
+  REQUIRE(d.c->start(d.scratch));
+  CHECK(d.c->resumption_dropped());
+  REQUIRE(d.cr.out.size() == 1);
+  CHECK(d.cr.out[0].data.size() < d.scratch.size());
+  CHECK(!has_extension(d.cr.out[0].data, ext::pre_shared_key));
+  d.pump();
+  CHECK(d.c->connected());
+  CHECK(d.s->connected());
+  CHECK(!d.c->resumed());
+  // A ticket that fits is still offered.
+  REQUIRE(!d.cr.tickets.empty());
+  sess.ticket = d.cr.tickets[0];
+  d.make();
+  REQUIRE(d.c->start(d.scratch));
+  CHECK(!d.c->resumption_dropped());
+  CHECK(has_extension(d.cr.out[0].data, ext::pre_shared_key));
+}
+
+namespace {
+
+struct peek_quic_server : server<quic_duo<>::SP, p256_signer> {
+  static auto res_master() { return &peek_quic_server::res_master_; }
+};
+
+} // namespace
+
+TEST_CASE("quic: the server wipes the resumption master secret once its tickets are out") {
+  // Review P11T-11: a QUIC server's machine lives as long as the connection.
+  quic_duo<> d;
+  REQUIRE(d.run());
+  REQUIRE(d.cr.tickets.size() == 1);
+  for (const auto b : ((*d.s).*peek_quic_server::res_master()).view())
+    REQUIRE(b == std::byte{0});
+  CHECK(true);
 }
 
 TEST_CASE("quic: over TCP, a ClientHello with quic_transport_parameters is unsupported_extension") {

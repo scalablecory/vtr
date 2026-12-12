@@ -357,12 +357,14 @@ template <class P>
 struct with_exporter : P {
   static constexpr bool exporter = true;
 };
+// RFC 8449's limit is about records, which QUIC does not have: the two do not combine, in
+// either order (each wrapper refuses the other underneath it, and the connection refuses a
+// provider that sets both by hand).
 template <class P, std::uint16_t N>
-  requires(N >= 64 && N <= (1u << 14) + 1)
+  requires(N >= 64 && N <= (1u << 14) + 1 && !is_quic<P>)
 struct with_record_size_limit : P {
   static constexpr std::uint16_t record_size_limit = N;
 };
-// RFC 8449's limit is about records, which QUIC does not have: the two do not combine.
 template <class P>
   requires(record_size_limit_of<P> == 0)
 struct with_quic : P {

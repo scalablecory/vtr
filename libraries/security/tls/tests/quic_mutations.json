@@ -118,5 +118,61 @@
   "test": "tls_connection_test",
   "why": "an empty ALPN name is never sent (RFC 7301 3.1)",
   "filter": "cannot be sent"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/client.hpp",
+  "from": "        if (*v != 0xffffffffu) {",
+  "to": "        if (false) {",
+  "test": "tls_quic_test",
+  "why": "P11T-1: a ticket's early_data other than 0xffffffff is PROTOCOL_VIOLATION (RFC 9001 4.6.1)",
+  "filter": "early_data is not"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/client.hpp",
+  "from": "        if (m.type == handshake_type::certificate_request)\n          this->quic_.violation = true;",
+  "to": "        if (false)\n          this->quic_.violation = true;",
+  "test": "tls_quic_test",
+  "why": "P11T-3: a post-handshake CertificateRequest is PROTOCOL_VIOLATION (RFC 9001 4.4)",
+  "filter": "post-handshake CertificateRequest"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/client.hpp",
+  "from": "    if (!hello && offer_psk_) {",
+  "to": "    if (false) {",
+  "test": "tls_quic_test",
+  "why": "P11T-2: a ClientHello too large with its ticket goes without it (a full handshake)",
+  "filter": "too large for the ClientHello"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
+  "from": "      if (!w.ok())\n        return std::unexpected(alert::internal_error);\n      std::span<std::byte> msg = out_.first(w.size());",
+  "to": "      std::span<std::byte> msg = out_.first(w.size());",
+  "test": "tls_quic_test",
+  "why": "P11T-19: a QUIC-mode message that does not fit scratch fails instead of going out truncated",
+  "filter": "too large for the ClientHello"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/client.hpp",
+  "from": "          if (!this->quic_.handler->peer_parameters(e.data))\n            return std::unexpected(alert::internal_error);",
+  "to": "          (void)this->quic_.handler->peer_parameters(e.data);",
+  "test": "tls_quic_test",
+  "why": "P11T-20: a client whose handler refuses the server's parameters fails",
+  "filter": "client handler that refuses"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/server.hpp",
+  "from": "      if (exts.find(ext::quic_transport_parameters) == nullptr)\n        return std::unexpected(alert::missing_extension);",
+  "to": "      if (exts.find(ext::quic_transport_parameters) == nullptr ||\n          !this->quic_.handler->peer_parameters(exts.find(ext::quic_transport_parameters)->data))\n        return std::unexpected(alert::missing_extension);",
+  "test": "tls_quic_test",
+  "why": "P11T-6: after a HelloRetryRequest QUIC gets only the second ClientHello's parameters",
+  "filter": "second ClientHello's transport"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/server.hpp",
+  "from": "    this->res_master_ = {};\n    return {};",
+  "to": "    return {};",
+  "test": "tls_quic_test",
+  "why": "P11T-11: the server wipes the resumption master secret once its tickets are out",
+  "filter": "resumption master secret"
  }
 ]

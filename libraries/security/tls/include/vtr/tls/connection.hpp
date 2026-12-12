@@ -228,6 +228,9 @@ inline constexpr std::byte change_cipher_spec_record[6] = {
 //       anything but KeyUpdate)
 template <tls_provider P, class Derived>
 class core {
+  static_assert(!(is_quic<P> && record_size_limit_of<P> != 0),
+                "RFC 8449's record_size_limit is about records, which QUIC does not have");
+
 public:
   using provider_type = P;
   using suites = typename P::suites;
