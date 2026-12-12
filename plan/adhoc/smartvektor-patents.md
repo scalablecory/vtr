@@ -458,6 +458,21 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
 
 ## Work items
 
+- [ ] Resolve WAV-R1 from `plan/reviews/2026-12-11-wav-composition.md`:
+      exact zero-strength bypass must skip wet arithmetic and retain finite dry
+      output even when the valid wet path would overflow. Recorded before fix.
+
+- [ ] Owner extension: reusable WAV PCM/IEEE-float container support and sample
+      conversion, followed by a bounded-memory WAV-to-WAV SmartVektor example
+      with a small text configuration. Keep container, sample encoding, generic
+      filter design, frame execution and patent-specific model independently
+      shippable. Use caller-owned storage in libraries; file I/O/allocation in
+      the hosted app. Include independent parser fuzzing, malformed input,
+      conversion boundaries, partial I/O, end-to-end reference tests and review.
+      Preserve float32 processing, continuous strength, arbitrary extra parametric
+      bands and the bass/treble default. Default output float32 avoids automatic
+      clipping; integer output clipping must be an explicit selected policy.
+
 - [x] Separate the section kernel from frame/stream mechanics: experimental
       independently packaged `signal-filter` plus separate test-only adapters.
       Eight kernel tests, 27 model cases and all new-component gate steps pass.
