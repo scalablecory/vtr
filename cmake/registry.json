@@ -14,7 +14,7 @@
     "portable": ["core", "wide", "fmath", "linalg", "random", "coro", "time", "buffer", "pools",
                  "allocators", "async-io", "executor", "sync", "core-cache", "pci", "acpi",
                  "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "dhcp6", "dns", "mdns", "http", "http2", "ntp",
-                 "telemetry", "topology", "machine", "regs", "devicetree", "stability",
+                 "phy", "telemetry", "topology", "machine", "regs", "devicetree", "stability",
                  "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "oscillator",
                  "color", "crypto", "x509", "x509-crypto", "tls", "tls-stream", "quic", "block",
                  "partition", "fat", "exfat"],

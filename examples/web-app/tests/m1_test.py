@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """M1 acceptance test for one composition.
 
-usage: m1_test.py linux-sockets|linux-tap|uefi <binary or image> [--shipped] [--idle]
+usage: m1_test.py linux-sockets|linux-tap|uefi|kernel <binary or image> [--shipped] [--idle]
                   [--arch x86_64|aarch64] [--nic virtio|e1000e|igb] [--https]
+                  [--machine xlnx-zcu102 --dtb TREE]   (kernel)
 
 Starts the composition in an unprivileged network namespace, resolves its name with mDNS
 (a legacy unicast query to 224.0.0.251:5353, cross-checked with dig), makes two HTTP requests with curl to the
 resolved address, and checks that the uptime advances. For linux-tap and uefi the app gets
-its address from dnsmasq over DHCP. For uefi the virtio link is then taken down and up
-through the QEMU monitor: the image must report both, keep its address (DHCP INIT-REBOOT)
-and serve again.
+its address from dnsmasq over DHCP. For uefi and kernel the NIC's link is then taken down
+and up through the QEMU monitor: the image must report both, keep its address (DHCP
+INIT-REBOOT) and serve again. kernel is the arm64 Image on a QEMU board (xlnx-zcu102: the
+Cadence GEM, its PHY polled over MDIO).
 
 --https (M4): the composition is the TLS build, serving HTTP on port 80 and HTTPS on 443
 under one connection budget. The Linux builds get a certificate for vtr.local made fresh by
@@ -161,16 +163,21 @@ def monitor(path, command):
     s.close()
 
 
-def wait_output(out, text, deadline):
+def count_output(out, text):
+    out.seek(0)
+    return out.read().count(text)
+
+
+def wait_output(out, text, deadline, seen=0):
+    """Waits until `text` appears more than `seen` times in the output."""
     while time.time() < deadline:
-        out.seek(0)
-        if text in out.read():
+        if count_output(out, text) > seen:
             return True
         time.sleep(0.1)
     return False
 
 
-def check_frames(kind, addr):
+def check_frames(native, addr):
     # Every coroutine frame found a block of its size class (the app's pools, and on UEFI
     # the platform default): none fell back to a general allocator.
     r = subprocess.run(['curl', '-sS', '--max-time', '5', 'http://%s/stats' % addr],
@@ -182,7 +189,7 @@ def check_frames(kind, addr):
         if m and int(m.group(1)) != 0:
             lines = [l for l in r.stdout.splitlines() if 'frames.' in l]
             raise RuntimeError('%s is %s: %s' % (key, m.group(1), ', '.join(lines)))
-    if kind == 'uefi' and '\nplatform_frames.allocated ' not in r.stdout:
+    if native and '\nplatform_frames.allocated ' not in r.stdout:
         raise RuntimeError('/stats without platform frame counters')
 
 
@@ -219,6 +226,11 @@ def main():
     nic = sys.argv[sys.argv.index('--nic') + 1] if '--nic' in sys.argv[3:] else 'virtio'
     nic_device = {'virtio': 'virtio-net-pci', 'e1000e': 'e1000e', 'igb': 'igb'}[nic]
     https = '--https' in sys.argv[3:]
+    # kernel: an arm64 Image (the aarch64-kernel platform) on --machine (xlnx-zcu102 by
+    # default) with the tree --dtb; it has no wall clock and links as a UEFI image does.
+    machine = sys.argv[sys.argv.index('--machine') + 1] if '--machine' in sys.argv[3:] \
+        else 'xlnx-zcu102'
+    native = kind in ('uefi', 'kernel')
     netns.reexec_in_netns()
     tls_args, ca = [], None
     if https:
@@ -245,6 +257,17 @@ def main():
             out = tempfile.TemporaryFile(mode='w+')
             if kind == 'linux-tap':
                 cmd = [target, '--interface', 'tap0', '--port', '80', '--hostname', NAME] + tls_args
+            elif kind == 'kernel':
+                # The arm64 Image on a QEMU board (TCG), the tree from --dtb with a fresh
+                # rng-seed (qemu_run.seeded_dtb), the tap on the board's first NIC.
+                tmp = tempfile.mkdtemp(prefix='vtr-m1-')
+                mon = os.path.join(tmp, 'monitor')
+                dtb = qemu_run.seeded_dtb(sys.argv[sys.argv.index('--dtb') + 1],
+                                          os.path.join(tmp, 'board.dtb'))
+                cmd = qemu_run.qemu_command_kernel(
+                    target, machine, dtb,
+                    netdev='tap,id=n0,ifname=tap0,script=no,downscript=no',
+                    mac='02:76:74:72:00:02') + ['-monitor', 'unix:%s,server,nowait' % mon]
             else:
                 tmp = tempfile.mkdtemp(prefix='vtr-m1-')
                 vars_ = os.path.join(tmp, 'vars.fd')
@@ -271,7 +294,7 @@ def main():
 
         # OVMF alone took 65 s to reach the image on a loaded machine (load 75, 2026-12-11):
         # the image gets longer to come up than a hosted process.
-        deadline = time.time() + (150 if kind == 'uefi' else 60)
+        deadline = time.time() + (150 if native else 60)
         addr = netns.resolve(NAME, deadline)  # legacy unicast query, cross-checked with dig
         t_resolved = time.time() - started
         if kind != 'linux-sockets' and not addr.startswith('192.168.100.'):
@@ -298,9 +321,9 @@ def main():
             raise RuntimeError('http.client GET / failed: %d' % r.status)
         # Date only where the composition has a wall clock (RFC 9110 6.6.1).
         date = r.getheader('Date')
-        if kind == 'uefi' and date is not None:
+        if native and date is not None:
             raise RuntimeError('clockless image sent Date: %s' % date)
-        if kind != 'uefi':
+        if not native:
             import email.utils
             if date is None or abs(email.utils.parsedate_to_datetime(date).timestamp() - time.time()) > 5:
                 raise RuntimeError('missing or wrong Date: %r' % date)
@@ -337,18 +360,23 @@ def main():
         if https:
             check_https(addr, ca)
         if not shipped:
-            check_frames(kind, addr)
+            check_frames(native, addr)
         # ICMP echo and a 404 through the same path.
         if kind != 'linux-sockets':
             subprocess.run(['ping', '-c', '1', '-W', '2', addr], check=True, capture_output=True)
         if mon:
             # Carrier loss and return: reported by the image, the lease confirmed, served again.
+            # The kernel image polls its PHY once a second (QEMU's GEM raises no interrupt
+            # for a PHY change), under TCG: it gets longer to notice.
+            # The boot banner may say "link up" too: a report counts only if it is new.
+            notice = 15 if kind == 'kernel' else 5
+            downs, ups = count_output(out, 'link down'), count_output(out, 'link up')
             monitor(mon, 'set_link n0 off')
-            if not wait_output(out, 'link down', time.time() + 5):
+            if not wait_output(out, 'link down', time.time() + notice, downs):
                 raise RuntimeError('no "link down" from the image')
             time.sleep(1.0)
             monitor(mon, 'set_link n0 on')
-            if not wait_output(out, 'link up', time.time() + 5):
+            if not wait_output(out, 'link up', time.time() + notice, ups):
                 raise RuntimeError('no "link up" from the image')
             # The responder probes its name again on link return (RFC 6762 13) and answers
             # nothing while it does; let that finish (about 1 s, noticed within 1 s).
@@ -369,7 +397,7 @@ def main():
         idle = socket.create_connection((addr, 80), timeout=5)
         time.sleep(0.2)
         for title, p, o in procs:
-            if title == 'app' and kind != 'uefi' and p.poll() is None:
+            if title == 'app' and not native and p.poll() is None:
                 p.terminate()
                 try:
                     code = p.wait(10)

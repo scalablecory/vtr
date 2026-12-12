@@ -15,7 +15,41 @@ set(m1_forbid_tls --forbid "vtr::tls::" --forbid "vtr::x509::" --forbid "hmac_dr
 set(m1_require_tls --require "vtr::tls::server<" --require "vtr::tls::stream_state<"
   --require "hmac_drbg" --require "web_app::https_server<" --require "vtr::http::"
   --forbid "vtr::tls::client<")
-if(VTR_FREESTANDING)
+if(VTR_FREESTANDING AND VTR_PLATFORM STREQUAL "aarch64-kernel")
+  include(${VTR_ROOT}/cmake/vtr-native.cmake)
+  # The arm64 kernel image on a board with a Cadence GEM (kernel.cpp, decision 0066):
+  # xlnx-zcu102 under QEMU, the GEM's PHY polled over MDIO, entropy from /chosen/rng-seed.
+  set(kernel_app_deps aarch64-kernel http mdns dhcp netstack cadence phy regs telemetry
+    executor pools)
+  vtr_kernel_image(NAME web_app_kernel SOURCES kernel.cpp DEPS ${kernel_app_deps})
+  vtr_kernel_image(NAME web_app_kernel_test SOURCES kernel.cpp DEPS ${kernel_app_deps})
+  target_compile_definitions(web_app_kernel_test PRIVATE VTR_WEB_APP_TEST_SERVICES)
+  if(VTR_BUILD_TESTS)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    # DHCP, mDNS, HTTP, ping and a link flap through the QEMU monitor, as m1_uefi, on
+    # xlnx-zcu102 (TCG: slower than KVM, hence the longer timeout).
+    add_test(NAME m1_kernel_zcu102 COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
+      kernel $<TARGET_FILE_DIR:web_app_kernel_test>/web_app_kernel_test.img
+      --machine xlnx-zcu102 --dtb ${VTR_DTB_zcu102})
+    add_test(NAME m1_kernel_zcu102_shipped COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
+      kernel $<TARGET_FILE_DIR:web_app_kernel>/web_app_kernel.img --shipped
+      --machine xlnx-zcu102 --dtb ${VTR_DTB_zcu102})
+    set_tests_properties(m1_kernel_zcu102 m1_kernel_zcu102_shipped PROPERTIES
+      LABELS "netns;m1;qemu" TIMEOUT 300)
+    # Pay-for-use: the GEM image carries the GEM and the clause 22 PHY driver, and none of
+    # virtio, the Intel NICs, io_uring, storage, IPv6 or TLS.
+    add_test(NAME m1_footprint_kernel COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_app_kernel>
+      --forbid "vtr::virtio::" --forbid "vtr::e1000::" --forbid "vtr::uring::"
+      --forbid "serve_bulk" --forbid "vtr::block::" --forbid "vtr::nvme::"
+      --require "vtr::cadence::gem_device<" --require "vtr::phy::c22_phy<"
+      --require "vtr::net::stack" --require "vtr::platform::" --require "stack::on_tcp"
+      ${m1_forbid_ipv6} ${m1_forbid_tls})
+    set_tests_properties(m1_footprint_kernel PROPERTIES LABELS "m1;footprint")
+  endif()
+elseif(VTR_FREESTANDING)
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
   # The shipped image serves the greeting only; web_app_uefi_test adds the test services
   # (TCP discard and chargen, /stats) that the composition tests and measurements use.

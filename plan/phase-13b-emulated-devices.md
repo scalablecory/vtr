@@ -73,7 +73,11 @@ copied.
         `raspi3b` platform becomes their second consumer. Done (decision 0059): one
         component, `hal/arm` (`vtr::arm`, target `arm`), holding both.
       - The entropy fallback is also needed on `xlnx-zcu102` (A53, no FEAT_RNG, no
-        BCM2835 RNG): `entropy_name()` reports `none` there today.
+        BCM2835 RNG). Done there (decision 0066, proposed): `board_entropy` falls back to
+        `/chosen/rng-seed`, which `qemu_run.py` writes fresh at every launch
+        (`kernel_validate_zcu102_qemu` expects `entropy: rng-seed, 32 bytes`;
+        `aarch64_kernel_board_test` refuses a short seed, the placeholder and a tree
+        without one).
 - [ ] A board validation image that prints:
       - board and SoC revision;
       - `CurrentEL`, `MPIDR_EL1`, `MIDR_EL1`, the `ID_AA64*` registers and `CNTFRQ_EL0`;
@@ -88,7 +92,9 @@ copied.
       partial: `kernel_validate` (`platforms/aarch64-kernel/demo/validate.cpp`) runs on
       raspi3b, raspi4b, virt and xlnx-zcu102 (`kernel_validate_*_qemu`); results in
       `design/hardware/qemu-boards.md`. Open:
-      - [ ] the PHY ID (waits for the GEM and MDIO items);
+      - [x] the PHY ID: on xlnx-zcu102 through the GEM's MDIO port and `phy::c22_phy`
+            (`kernel_validate_zcu102_qemu` expects "PHY at 23, ID 0x01410cc2 ... link up
+            1000 Mb/s full duplex"); the other machines have no MAC QEMU models;
       - [ ] the PCIe link state (virt's bus 0 is listed; links wait for the PCIe item).
 
 ## BCM2837 on QEMU `raspi3b` (Pi 3B and Zero 2 W silicon)
@@ -200,11 +206,24 @@ copied.
 
 Each implements `io::packet_device`, which the native stack runs on.
 
-- [ ] Cadence GEM on `xlnx-zcu102`. Its PTP timestamping is a refinement, since QEMU
-      does not model it. The same driver serves Pi 5 behind RP1 in phase 15.
-- [ ] MDIO bus and generic Clause 22 and 45 PHYs, against the PHY QEMU's GEM model
+- [x] Cadence GEM on `xlnx-zcu102`. Its PTP timestamping is a refinement, since QEMU
+      does not model it. The same driver serves Pi 5 behind RP1 in phase 15. Done on QEMU
+      (decision 0066, proposed): `hal/cadence` `gem_device` (0.2.0); `cadence_gem_test`
+      (35 cases against `tests/sim_gem.hpp`, a model of QEMU 11.1.4's GEM, the packet
+      contract among them), `cadence_gem_fuzz` (forged write-backs, used bits anywhere,
+      multi-buffer frames, DMA exhaustion), and `kernel_gem_zcu102_qemu` (the packet
+      contract on QEMU's GEM with the PHY in loopback, frames by interrupt). Mutations in
+      `hal/cadence/README.md`. partial: adversarial review not run; non-coherent DMA and
+      the transmit clock's rate are phase 15 hazards (README).
+- [x] MDIO bus and generic Clause 22 and 45 PHYs, against the PHY QEMU's GEM model
       answers. Link negotiation and status are reported to the stack. A PHY does not
-      know whose MDIO bus it is on.
+      know whose MDIO bus it is on. Done (decision 0066, proposed): `libraries/net/phy`
+      (`mdio_bus` concepts, `c22_phy`, `c45_phy`, clause 45 over 22), `phy_test` (26
+      cases), `phy_registers_fuzz`; on the GEM's port in `cadence_gem_test` and on QEMU
+      in `kernel_validate_zcu102_qemu`; the link reaches DHCP and mDNS in
+      `m1_kernel_zcu102` (a flap through the QEMU monitor). partial: adversarial review
+      not run; QEMU's GEM answers no clause 45 frame, so clause 45 is tested on the model
+      only.
 - [x] Intel `e1000e` (82574L) and `igb` (82576) on `q35`: the first physical NIC
       drivers, closing the "first physical NICs" decision. They are verified on a real
       Intel NIC in phase 15. Done on QEMU (decision 0060, proposed): `hal/e1000`, one
@@ -298,7 +317,12 @@ groups, 1 performance finding, and 3 surviving mutations.
       with no hub and USB Ethernet on the OTG port. This shows that board and silicon
       are separate.
 - [ ] An AArch64 GEM composition on `xlnx-zcu102`: the M1 web application on GIC-400 and
-      GEM, as the Pi 5's network path short of RP1.
+      GEM, as the Pi 5's network path short of RP1. partial: `examples/web-app/kernel.cpp`
+      (`web_app_kernel`, `web_app_kernel_test`) passes `m1_kernel_zcu102` and
+      `m1_kernel_zcu102_shipped` (DHCP, mDNS, HTTP, ping, a link flap noticed by the PHY
+      poll) and `m1_footprint_kernel`; open: its simulated twin (a GEM variant of
+      `sim.cpp`, as `m1_sim_e1000e`), and an idle test (the PHY poll is a wakeup a
+      second).
 - [x] The x86-64 UEFI web application on `e1000e` and `igb`. Done: `m1_uefi_e1000e`,
       `m1_uefi_igb` and their `_shipped` forms (DHCP, mDNS, HTTP, ping, a link flap);
       footprint gates `m1_footprint_uefi_e1000e`/`_igb` (only its own chip, no virtio);

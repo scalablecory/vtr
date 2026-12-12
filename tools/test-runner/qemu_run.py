@@ -118,12 +118,19 @@ KERNEL_MACHINES = {
 }
 
 
-def qemu_command_kernel(image, machine, dtb=None, serial=0, semihosting=True, smp=1):
+def qemu_command_kernel(image, machine, dtb=None, serial=0, semihosting=True, smp=1,
+                        netdev=None, mac=None):
     cmd = [qemu_binary('qemu-system-aarch64', 'aarch64-kernel', machine)] + KERNEL_MACHINES[machine]
     # virt takes its core count from -smp (and writes it into its tree); the boards' are fixed.
     if machine in ('virt', 'virt-el2') and smp > 1:
         cmd += ['-smp', str(smp)]
-    cmd += ['-display', 'none', '-no-reboot', '-nic', 'none']
+    cmd += ['-display', 'none', '-no-reboot']
+    # A netdev (its id n0) goes to the board's first on-board NIC (xlnx-zcu102: GEM0);
+    # without one the NICs exist with no backend (a frame sent goes nowhere).
+    if netdev:
+        cmd += ['-netdev', netdev, '-net', 'nic,netdev=n0,macaddr=' + (mac or '52:54:00:12:34:56')]
+    else:
+        cmd += ['-nic', 'none']
     # Serial port `serial` (0: the PL011 or Cadence UART 0; 1: the raspi's mini UART) is
     # the console; the ports before it go nowhere.
     for _ in range(serial):
@@ -136,6 +143,27 @@ def qemu_command_kernel(image, machine, dtb=None, serial=0, semihosting=True, sm
     return cmd + ['-kernel', image]
 
 
+# The placeholder our trees carry in /chosen/rng-seed (platforms/aarch64-kernel/dts): a
+# string property starting "vtr:rng-seed placeholder", 64 bytes with its NUL.
+RNG_SEED_PLACEHOLDER = b'vtr:rng-seed placeholder'
+
+
+def seeded_dtb(dtb, out):
+    """Copies the tree to `out`, the /chosen/rng-seed placeholder overwritten with fresh
+    random bytes of the same length (decision 0066): what a bootloader does on a board
+    without an entropy source QEMU models. The blob's layout does not change. A tree
+    without the placeholder is copied as it is."""
+    with open(dtb, 'rb') as f:
+        blob = bytearray(f.read())
+    at = blob.find(RNG_SEED_PLACEHOLDER)
+    if at >= 0:
+        end = blob.index(b'\0', at) + 1
+        blob[at:end] = os.urandom(end - at)
+    with open(out, 'wb') as f:
+        f.write(blob)
+    return out
+
+
 # Profiles that boot a bare ELF: no firmware, so no variable store.
 MCU_ARCHES = ('cortex-m', 'riscv32', 'aarch64-kernel')
 
@@ -144,7 +172,7 @@ def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'
                  smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
                  serial=0, drives=(), nvme_drives=()):
     if arch == 'aarch64-kernel':
-        return qemu_command_kernel(image, machine, dtb, serial, semihosting, smp) + \
+        return qemu_command_kernel(image, machine, dtb, serial, semihosting, smp, netdev, mac) + \
             drive_args(drives, nvme_drives)
     if arch == 'cortex-m':
         return qemu_command_cortex_m(image)
@@ -208,6 +236,8 @@ class Guest:
             shutil.copy(vars_template(arch), vars_copy)
         img_copy = os.path.join(self.tmp, 'esp.img')
         shutil.copy(image, img_copy)
+        if dtb:
+            dtb = seeded_dtb(dtb, os.path.join(self.tmp, 'board.dtb'))
         self.start = time.monotonic()
         self.proc = subprocess.Popen(qemu_command(img_copy, vars_copy, netdev, mac, cpu=cpu,
                                                   arch=arch, smp=smp, queues=queues,
@@ -299,7 +329,7 @@ def main():
     ap.add_argument('--image', required=True)
     ap.add_argument('--expect', action='append', default=[])
     ap.add_argument('--timeout', type=float, default=60)
-    ap.add_argument('--netdev')
+    ap.add_argument('--netdev', help='a QEMU -netdev with id n0 (the board NIC or virtio-net)')
     ap.add_argument('--expect-status', type=int, default=SUCCESS)
     ap.add_argument('--cpu', default='host', help="'host' (KVM) or a TCG model such as 'max'")
     ap.add_argument('--arch', default='x86_64',

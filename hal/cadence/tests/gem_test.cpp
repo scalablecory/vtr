@@ -1,0 +1,734 @@
+// The Cadence GEM driver against its register model (sim_gem.hpp): initialization and its
+// failures, the shared packet contract, ring wraparound, the stop at a full receive ring
+// and the restart, hostile write-backs, transmit backpressure and errors, DMA refusals,
+// interrupts, the link mode from the PHY, the MDIO port with the PHY drivers on it, PHY
+// loopback, and shutdown with buffers in flight. Every fixture checks on destruction that
+// the model saw no access the hardware would refuse and no broken device rule (the
+// priority queue parked included), and that every mapping was given back.
+#include "sim_gem.hpp"
+
+#include <vtr/coro/detached.hpp>
+#include <vtr/io/testing/packet_contract.hpp>
+#include <vtr/testing/testing.hpp>
+
+#include <array>
+#include <cstdio>
+
+using namespace vtr;
+using cadence::testing::host_dma;
+using cadence::testing::sim_gem;
+namespace bits = cadence::gem_bits;
+namespace reg = cadence::gem_reg;
+
+namespace {
+
+cadence::gem_config small_config() {
+  cadence::gem_config c;
+  c.rx_ring = 16;
+  c.tx_ring = 16;
+  return c;
+}
+
+constexpr std::size_t rx_count = 48;
+const io::mac_address board_mac{{0x02, 0x76, 0x74, 0x72, 0x00, 0x02}};
+
+struct fixture {
+  using bus = sim_gem::space::bus_type;
+  using driver = cadence::gem_device<bus, host_dma>;
+  using device_type = driver;
+
+  explicit fixture(sim_gem::options o = sim_gem::options(), cadence::gem_config c = small_config())
+      : dev(dma, o) {
+    auto r = drv.init(dev.bus(), dma, mem, rx_pool, c);
+    ok = r.has_value();
+    if (!ok)
+      err = r.error();
+  }
+  ~fixture() {
+    drv.shutdown();
+    for (const char* v : dev.violations)
+      std::fprintf(stderr, "  driver broke a device rule: %s\n", v);
+    CHECK(dev.violations.empty());
+    if (dev.s.faults() != 0)
+      std::fprintf(stderr, "  register fault at 0x%x (kind %d, write %d)\n",
+                   dev.s.first_fault().offset, static_cast<int>(dev.s.first_fault().kind),
+                   static_cast<int>(dev.s.first_fault().write));
+    CHECK_EQ(dev.s.faults(), 0u);
+    CHECK_EQ(dma.mismatched, 0);
+    CHECK_EQ(dma.live, 0);
+    CHECK_EQ(dma.live_static, 0);
+  }
+  fixture(const fixture&) = delete;
+  fixture& operator=(const fixture&) = delete;
+
+  host_dma dma;
+  sim_gem dev;
+  fixed_buffer_pool<2048, rx_count> rx_pool;
+  fixed_buffer_pool<2048, 64> pool;
+  alignas(64) std::byte mem[driver::memory_needed(256, 256)];
+  driver drv;
+  bool ok = false;
+  cadence::gem_init_error err{};
+
+  driver& device() { return drv; }
+  task<void> inject(std::span<const std::byte> f) {
+    dev.deliver(f);
+    co_return;
+  }
+  task<std::size_t> capture(std::span<std::byte> out) {
+    if (dev.sent.empty())
+      co_return 0;
+    auto f = std::move(dev.sent.front());
+    dev.sent.pop_front();
+    std::memcpy(out.data(), f.data(), f.size());
+    co_return f.size();
+  }
+  lease buffer() { return pool.try_acquire(); }
+  bool run(task<void> t, int polls = 100000) {
+    struct hook_t : detached_hook {
+      bool done = false;
+    } hook;
+    hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
+    start_detached(std::move(t), &hook);
+    for (int i = 0; i < polls && !hook.done; ++i)
+      drv.poll();
+    return hook.done;
+  }
+  static std::vector<std::byte> frame(io::mac_address dst, std::size_t n, std::uint8_t k) {
+    std::vector<std::byte> f(n);
+    for (int i = 0; i < 6; ++i)
+      f[i] = std::byte{dst.bytes[i]};
+    for (int i = 6; i < 12; ++i)
+      f[i] = std::byte{0x02};
+    f[12] = std::byte{0x88};
+    f[13] = std::byte{0xb5};
+    for (std::size_t i = 14; i < n; ++i)
+      f[i] = static_cast<std::byte>(k + i);
+    return f;
+  }
+  std::vector<std::byte> frame(std::size_t n, std::uint8_t k) { return frame(drv.mac(), n, k); }
+  static task<void> receive_into(driver& d, lease b, io::cancel_token t,
+                                 io::completion<std::size_t>& o) {
+    o = co_await d.receive(std::move(b), t);
+  }
+  // Receives one frame now (polling); one that does not complete within 1000 polls is
+  // canceled (and completes with error::canceled).
+  io::completion<std::size_t> receive_now(lease l) {
+    io::completion<std::size_t> out{std::unexpected(io::error::timed_out), {}};
+    io::cancel_source stop;
+    struct hook_t : detached_hook {
+      bool done = false;
+    } hook;
+    hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
+    start_detached(receive_into(drv, std::move(l), stop.token(), out), &hook);
+    for (int i = 0; i < 1000 && !hook.done; ++i)
+      drv.poll();
+    if (!hook.done) {
+      stop.request_cancel();
+      drv.poll();
+    }
+    REQUIRE(hook.done);
+    return out;
+  }
+  bool send(std::size_t n, std::uint8_t k) {
+    auto l = pool.try_acquire();
+    auto f = frame(n, k);
+    std::memcpy(l.append(static_cast<std::uint32_t>(n)).data(), f.data(), n);
+    return drv.try_transmit(std::move(l)).has_value();
+  }
+};
+
+} // namespace
+
+// --- initialization ------------------------------------------------------------------------
+
+TEST_CASE("init reads the MAC, programs the MAC and DMA and fills the receive ring") {
+  fixture f;
+  REQUIRE(f.ok);
+  CHECK(f.drv.mac() == board_mac);
+  CHECK(f.dev.sar_active()); // the high word written after the low
+  CHECK_EQ(f.dev.reg32(reg::nwctrl::offset), bits::nwctrl_mpe | bits::nwctrl_te | bits::nwctrl_re);
+  CHECK_EQ(f.dev.reg32(reg::nwcfg::offset), 0x00080000u | bits::nwcfg_fcs_remove |
+                                                bits::nwcfg_mcast_hash | bits::nwcfg_fd |
+                                                bits::nwcfg_gige);
+  CHECK_EQ(f.dev.reg32(reg::dmacfg::offset), bits::dmacfg_addr64 | (0x20u << 16) |
+                                                 bits::dmacfg_rx_pbuf_full |
+                                                 bits::dmacfg_tx_pbuf_full | 0x10u);
+  CHECK_EQ(f.dev.reg32(reg::hashlo::offset), 0xffffffffu);
+  CHECK_EQ(f.dev.reg32(reg::hashhi::offset), 0xffffffffu);
+  CHECK_EQ(f.drv.rx_posted(), 16u); // every descriptor holds a buffer
+  CHECK_EQ(f.rx_pool.available(), rx_count - 16u);
+  CHECK_EQ(f.drv.priority_queues(), 0x2u);
+  CHECK(!f.dev.rx_stopped());
+  CHECK_EQ(f.dev.imr(), 0x07ffffffu & ~(bits::isr_rx_complete | bits::isr_rx_used |
+                                        bits::isr_rx_overrun | bits::isr_resp_not_ok));
+}
+
+TEST_CASE("the data bus width is the design's") {
+  sim_gem::options o;
+  o.dcfg1 = 0x02d00110 | (2u << 25); // 64 bits
+  fixture f(o);
+  REQUIRE(f.ok);
+  CHECK_EQ(f.dev.reg32(reg::nwcfg::offset) & bits::nwcfg_dbw_mask, 1u << 21);
+  sim_gem::options p;
+  p.dcfg1 = (p.dcfg1 & ~(7u << 25)) | (4u << 25); // 128 bits
+  fixture g(p);
+  CHECK_EQ(g.dev.reg32(reg::nwcfg::offset) & bits::nwcfg_dbw_mask, 2u << 21);
+}
+
+TEST_CASE("a configured MAC replaces the one in specific address 1") {
+  auto c = small_config();
+  c.mac = io::mac_address{{0x02, 0, 0, 0, 0, 0x42}};
+  fixture f({}, c);
+  REQUIRE(f.ok);
+  CHECK(f.drv.mac() == c.mac);
+  CHECK_EQ(f.dev.reg32(reg::spaddr1lo::offset), 0x00000002u);
+  CHECK_EQ(f.dev.reg32(reg::spaddr1hi::offset), 0x4200u);
+  // Unicast to it is received, to the board's MAC is not.
+  CHECK(f.dev.deliver(f.frame(c.mac, 60, 1)));
+  CHECK(!f.dev.deliver(f.frame(board_mac, 60, 1)));
+}
+
+TEST_CASE("without priority queues nothing is parked; with seven all are") {
+  sim_gem::options o;
+  o.queues = 1;
+  fixture f(o);
+  REQUIRE(f.ok);
+  CHECK_EQ(f.drv.priority_queues(), 0u);
+  sim_gem::options p;
+  p.queues = 8;
+  fixture g(p);
+  REQUIRE(g.ok);
+  CHECK_EQ(g.drv.priority_queues(), 0xfeu);
+  for (std::uint32_t q = 1; q < 8; ++q)
+    CHECK(g.dev.reg32(reg::q_rxqbase + 4 * (q - 1)) != 0);
+}
+
+TEST_CASE("init failures are reported and give every buffer and mapping back") {
+  for (std::uint16_t bad : {std::uint16_t{0}, std::uint16_t{1}, std::uint16_t{257}}) {
+    auto c = small_config();
+    c.rx_ring = bad;
+    fixture f({}, c);
+    CHECK(f.err == cadence::gem_init_error::bad_config);
+    c = small_config();
+    c.tx_ring = bad;
+    fixture g({}, c);
+    CHECK(g.err == cadence::gem_init_error::bad_config);
+  }
+  {
+    sim_gem::options o;
+    o.modid = 0x00010000; // a MACB: module ID 1
+    fixture f(o);
+    CHECK(f.err == cadence::gem_init_error::not_gem);
+  }
+  {
+    sim_gem::options o;
+    o.addr64 = false;
+    fixture f(o);
+    CHECK(f.err == cadence::gem_init_error::unsupported);
+  }
+  {
+    sim_gem::options o;
+    o.mac = io::mac_address{};
+    fixture f(o);
+    CHECK(f.err == cadence::gem_init_error::no_mac);
+    CHECK_EQ(f.rx_pool.available(), rx_count);
+    sim_gem::options m;
+    m.mac = io::mac_address{{0x01, 0, 0x5e, 0, 0, 1}};
+    fixture g(m);
+    CHECK(g.err == cadence::gem_init_error::no_mac);
+  }
+  {
+    auto c = small_config();
+    c.rx_ring = 64; // more than the pool holds
+    fixture f({}, c);
+    CHECK(f.err == cadence::gem_init_error::no_buffers);
+    CHECK_EQ(f.rx_pool.available(), rx_count);
+    CHECK(!f.drv.memory_mapped());
+  }
+  {
+    fixture f;
+    f.drv.shutdown();
+    f.dma.refuse_static = true;
+    auto r = f.drv.init(f.dev.bus(), f.dma, f.mem, f.rx_pool, small_config());
+    CHECK(!r && r.error() == cadence::gem_init_error::no_memory);
+    f.dma.refuse_static = false;
+    r = f.drv.init(f.dev.bus(), f.dma, std::span<std::byte>(f.mem).first(100), f.rx_pool,
+                   small_config());
+    CHECK(!r && r.error() == cadence::gem_init_error::no_memory);
+    r = f.drv.init(f.dev.bus(), f.dma, std::span<std::byte>(f.mem).subspan(16), f.rx_pool,
+                   small_config());
+    CHECK(!r && r.error() == cadence::gem_init_error::no_memory);
+    f.dma.static_bias = 8; // mapped misaligned
+    r = f.drv.init(f.dev.bus(), f.dma, f.mem, f.rx_pool, small_config());
+    CHECK(!r && r.error() == cadence::gem_init_error::no_memory);
+    // Mapped across a 4 GiB boundary: the queue base's high word is shared.
+    f.dma.static_bias =
+        ((std::uint64_t{1} << 32) - 64) - (reinterpret_cast<std::uintptr_t>(f.mem) & 0xffffffffu);
+    r = f.drv.init(f.dev.bus(), f.dma, f.mem, f.rx_pool, small_config());
+    CHECK(!r && r.error() == cadence::gem_init_error::no_memory);
+    f.dma.static_bias = 0;
+    CHECK_EQ(f.dma.live_static, 0);
+    CHECK_EQ(f.rx_pool.available(), rx_count);
+  }
+}
+
+// --- the shared packet contract -------------------------------------------------------------
+
+namespace {
+bool contract_case(const char* name) {
+  fixture f;
+  if (!f.ok)
+    return false;
+  auto r = io::testing::run_packet_case(f, name);
+  if (!r.ok())
+    std::fprintf(stderr, "  contract %s: %s\n", r.suite_case, r.expr);
+  return r.ok();
+}
+} // namespace
+
+TEST_CASE("contract: a unicast address and an MTU of at least 1500") {
+  CHECK(contract_case("identity"));
+}
+TEST_CASE("contract: transmitted frames reach the device unchanged") {
+  CHECK(contract_case("transmit"));
+}
+TEST_CASE("contract: frames from the device are received unchanged") {
+  CHECK(contract_case("receive"));
+}
+TEST_CASE("contract: a canceled receive returns its buffer; receiving goes on") {
+  CHECK(contract_case("cancel_receive"));
+}
+
+// --- rings ---------------------------------------------------------------------------------
+
+TEST_CASE("rings of 2 and 8 wrap many times, in both directions") {
+  for (std::uint16_t n : {std::uint16_t{2}, std::uint16_t{8}}) {
+    auto c = small_config();
+    c.rx_ring = n;
+    c.tx_ring = n;
+    fixture f({}, c);
+    REQUIRE(f.ok);
+    for (unsigned k = 0; k < 50; ++k) {
+      const std::size_t len = 60 + (k * 37) % 1400;
+      auto in = f.frame(len, static_cast<std::uint8_t>(k));
+      REQUIRE(f.dev.deliver(in));
+      auto r = f.receive_now(f.pool.try_acquire());
+      REQUIRE(r.status.has_value());
+      CHECK_EQ(*r.status, len);
+      CHECK(std::memcmp(r.buffer.bytes().data(), in.data(), len) == 0);
+      REQUIRE(f.send(len, static_cast<std::uint8_t>(k)));
+      REQUIRE(!f.dev.sent.empty());
+      CHECK(f.dev.sent.back() == in);
+      f.dev.sent.clear();
+      f.drv.poll();
+    }
+    CHECK_EQ(f.drv.stats().rx_frames, 50u);
+    CHECK_EQ(f.drv.stats().tx_frames, 50u);
+    CHECK_EQ(f.drv.rx_posted(), n);
+    CHECK_EQ(f.drv.tx_in_flight(), 0u);
+  }
+}
+
+TEST_CASE("a short frame is reported at the device's padded length of 60") {
+  fixture f;
+  REQUIRE(f.ok);
+  auto in = f.frame(42, 1);
+  REQUIRE(f.dev.deliver(in));
+  auto r = f.receive_now(f.pool.try_acquire());
+  REQUIRE(r.status.has_value());
+  CHECK_EQ(*r.status, 60u);
+  CHECK(std::memcmp(r.buffer.bytes().data(), in.data(), 42) == 0);
+}
+
+TEST_CASE("a full ring stops the device; receiving restarts it, frames in order") {
+  fixture f;
+  REQUIRE(f.ok);
+  for (unsigned k = 0; k < 16; ++k)
+    REQUIRE(f.dev.deliver(f.frame(100, static_cast<std::uint8_t>(k))));
+  CHECK(f.dev.rx_stopped());
+  CHECK(!f.dev.deliver(f.frame(100, 99))); // no descriptor: not taken
+  CHECK_EQ(f.dev.rx_stalled, 1u);
+  for (unsigned k = 0; k < 16; ++k) {
+    auto r = f.receive_now(f.pool.try_acquire());
+    REQUIRE(r.status.has_value());
+    CHECK(r.buffer.bytes()[14] == static_cast<std::byte>(k + 14));
+  }
+  // The first buffer posted after the stop re-enabled receive: the device reads again.
+  CHECK(!f.dev.rx_stopped());
+  CHECK_EQ(f.drv.stats().rx_restarts, 1u);
+  REQUIRE(f.dev.deliver(f.frame(100, 7)));
+  CHECK(f.receive_now(f.pool.try_acquire()).status.has_value());
+  CHECK_EQ(f.drv.rx_posted(), 16u);
+}
+
+TEST_CASE("receive is not re-enabled while the device still holds buffers") {
+  fixture f;
+  REQUIRE(f.ok);
+  for (unsigned k = 0; k < 40; ++k) {
+    REQUIRE(f.dev.deliver(f.frame(80, static_cast<std::uint8_t>(k))));
+    REQUIRE(f.receive_now(f.pool.try_acquire()).status.has_value());
+  }
+  CHECK_EQ(f.drv.stats().rx_restarts, 0u);
+}
+
+// --- write-backs the driver must not believe -----------------------------------------------
+
+TEST_CASE("bad lengths and frames over several buffers are dropped and counted") {
+  fixture f;
+  REQUIRE(f.ok);
+  REQUIRE(f.dev.forge_rx(bits::rx_sof | bits::rx_eof | 0));    // length 0
+  REQUIRE(f.dev.forge_rx(bits::rx_sof | bits::rx_eof | 4000)); // past the buffer
+  REQUIRE(f.dev.forge_rx(bits::rx_sof));                       // start, no end
+  REQUIRE(f.dev.forge_rx(0));                                  // a continuation
+  REQUIRE(f.dev.forge_rx(bits::rx_eof | 100));                 // its end
+  REQUIRE(f.dev.forge_rx(bits::rx_eof | 100));                 // an end with no start
+  auto in = f.frame(80, 3);
+  REQUIRE(f.dev.deliver(in));
+  auto r = f.receive_now(f.pool.try_acquire());
+  REQUIRE(r.status.has_value());
+  CHECK_EQ(*r.status, 80u);
+  CHECK_EQ(f.drv.stats().rx_bad_length, 2u);
+  CHECK_EQ(f.drv.stats().rx_fragmented, 2u);
+  CHECK_EQ(f.drv.stats().rx_frames, 1u);
+  CHECK_EQ(f.drv.rx_posted(), 16u); // every dropped buffer went back
+}
+
+TEST_CASE("a frame longer than the device's buffer size is dropped whole") {
+  fixture f;
+  REQUIRE(f.ok);
+  // The model splits by the DMA buffer size; with 64-byte buffers a 200-byte frame spans
+  // four descriptors.
+  f.dev.s.poke(reg::dmacfg::offset,
+               (f.dev.reg32(reg::dmacfg::offset) & ~(0xffu << 16)) | (1u << 16));
+  REQUIRE(f.dev.deliver(f.frame(200, 1)));
+  f.dev.s.poke(reg::dmacfg::offset,
+               (f.dev.reg32(reg::dmacfg::offset) & ~(0xffu << 16)) | (0x20u << 16));
+  auto in = f.frame(90, 2);
+  REQUIRE(f.dev.deliver(in));
+  auto r = f.receive_now(f.pool.try_acquire());
+  REQUIRE(r.status.has_value());
+  CHECK_EQ(*r.status, 90u);
+  CHECK_EQ(f.drv.stats().rx_fragmented, 1u);
+}
+
+TEST_CASE("a used bit set on a descriptor not in flight is not believed") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.dev.forge_used(false, 5); // transmit: nothing queued there
+  f.drv.poll();
+  CHECK_EQ(f.drv.tx_in_flight(), 0u);
+  REQUIRE(f.send(64, 1));
+  CHECK_EQ(f.drv.stats().tx_frames, 1u);
+}
+
+// --- transmit -------------------------------------------------------------------------------
+
+TEST_CASE("a full transmit ring refuses sends until the device completes them") {
+  sim_gem::options o;
+  o.tx_paused = true;
+  fixture f(o);
+  REQUIRE(f.ok);
+  for (unsigned k = 0; k < 15; ++k)
+    REQUIRE(f.send(64, static_cast<std::uint8_t>(k)));
+  CHECK(!f.send(64, 15));
+  CHECK_EQ(f.drv.stats().tx_full, 1u);
+  CHECK_EQ(f.drv.tx_in_flight(), 15u);
+  f.dev.run_tx();
+  CHECK_EQ(f.dev.sent.size(), 15u);
+  CHECK(f.drv.poll());
+  CHECK_EQ(f.drv.tx_in_flight(), 0u);
+  CHECK_EQ(f.pool.available(), 64u);
+  for (unsigned k = 0; k < 15; ++k)
+    CHECK(f.dev.sent[k][14] == static_cast<std::byte>(k + 14));
+}
+
+TEST_CASE("frame sizes: 1 to 1514 bytes are sent, 0 and 1515 refused") {
+  fixture f;
+  REQUIRE(f.ok);
+  CHECK(f.send(1514, 1));
+  auto l = f.pool.try_acquire();
+  CHECK(f.drv.try_transmit(std::move(l)).error() == io::error::message_too_long);
+  auto m = f.pool.try_acquire();
+  m.append(1515);
+  CHECK(f.drv.try_transmit(std::move(m)).error() == io::error::message_too_long);
+  // The refused leases released, and the first frame reclaimed by the next try_transmit.
+  CHECK_EQ(f.pool.available(), 64u);
+  CHECK_EQ(f.drv.stats().tx_frames, 1u);
+  CHECK_EQ(f.dev.sent.size(), 1u);
+}
+
+TEST_CASE("transmit error bits in a completed descriptor are counted") {
+  sim_gem::options o;
+  o.tx_paused = true;
+  fixture f(o);
+  REQUIRE(f.ok);
+  REQUIRE(f.send(64, 1));
+  // The device reports a retry limit exceeded on the frame (bit 29) with used.
+  f.dev.forge_used(false, 0);
+  auto* d = reinterpret_cast<std::byte*>(static_cast<std::uintptr_t>(
+      f.dev.reg32(reg::txqbase::offset) | (std::uint64_t{f.dev.reg32(reg::tbqph::offset)} << 32)));
+  std::uint32_t w1;
+  std::memcpy(&w1, d + 4, 4);
+  w1 |= 1u << 29;
+  std::memcpy(d + 4, &w1, 4);
+  f.drv.poll();
+  CHECK_EQ(f.drv.stats().tx_errors, 1u);
+  CHECK_EQ(f.drv.tx_in_flight(), 0u);
+}
+
+TEST_CASE("sends after shutdown fail with closed") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.drv.shutdown();
+  CHECK(!f.send(64, 1));
+  CHECK_EQ(f.pool.available(), 64u);
+}
+
+// --- DMA refusals and buffers ---------------------------------------------------------------
+
+TEST_CASE("DMA refusals: a send fails, a receive buffer waits and is posted later") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.dma.capacity = f.dma.live; // no more mappings
+  CHECK(!f.send(64, 1));
+  CHECK_EQ(f.drv.stats().dma_map_failures, 1u);
+  REQUIRE(f.dev.deliver(f.frame(64, 2)));
+  // The received buffer's mapping ends on receive; the fresh lease's is refused.
+  f.dma.capacity = f.dma.live - 1;
+  auto r = f.receive_now(f.pool.try_acquire());
+  REQUIRE(r.status.has_value());
+  CHECK_EQ(f.drv.rx_posted(), 15u);
+  CHECK_EQ(f.drv.stats().dma_map_failures, 2u);
+  f.drv.poll();
+  CHECK_EQ(f.drv.rx_posted(), 15u); // one attempt per poll, still refused
+  CHECK_EQ(f.drv.stats().dma_map_failures, 3u);
+  f.dma.capacity = -1;
+  f.drv.poll();
+  CHECK_EQ(f.drv.rx_posted(), 16u);
+  CHECK_EQ(f.drv.stats().dma_map_failures, 3u);
+}
+
+TEST_CASE("a receive buffer the GEM cannot address is returned to its pool") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.dma.lease_bias = 4; // mapped at an address with a flag bit set
+  REQUIRE(f.dev.deliver(f.frame(64, 2)));
+  auto r = f.receive_now(f.pool.try_acquire());
+  REQUIRE(r.status.has_value());
+  CHECK_EQ(f.drv.stats().rx_misaligned, 1u);
+  CHECK_EQ(f.drv.rx_posted(), 15u);
+  CHECK_EQ(f.pool.available(), 64u); // the refused lease went back (r holds an rx_pool one)
+  f.dma.lease_bias = 0;
+}
+
+TEST_CASE("a small lease gets a copy; one too small for the frame gets message_too_long") {
+  fixture f;
+  REQUIRE(f.ok);
+  fixed_buffer_pool<256, 4> small;
+  auto in = f.frame(200, 1);
+  REQUIRE(f.dev.deliver(in));
+  auto r = f.receive_now(small.try_acquire());
+  REQUIRE(r.status.has_value());
+  CHECK_EQ(*r.status, 200u);
+  CHECK(std::memcmp(r.buffer.bytes().data(), in.data(), 200) == 0);
+  CHECK_EQ(f.drv.stats().rx_copied, 1u);
+  REQUIRE(f.dev.deliver(f.frame(600, 2)));
+  auto t = f.receive_now(small.try_acquire());
+  CHECK(!t.status && t.status.error() == io::error::message_too_long);
+  CHECK(!t.buffer.empty());
+  CHECK_EQ(f.drv.stats().rx_too_long, 1u);
+  CHECK_EQ(f.drv.rx_posted(), 16u);
+}
+
+TEST_CASE("a second receive at once fails with its lease; the first keeps waiting") {
+  fixture f;
+  REQUIRE(f.ok);
+  io::completion<std::size_t> first{std::unexpected(io::error::timed_out), {}};
+  struct hook_t : detached_hook {
+    bool done = false;
+  } hook;
+  hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
+  start_detached(fixture::receive_into(f.drv, f.pool.try_acquire(), {}, first), &hook);
+  auto second = f.receive_now(f.pool.try_acquire());
+  CHECK(!second.status && second.status.error() == io::error::no_buffer_space);
+  CHECK(!second.buffer.empty());
+  REQUIRE(f.dev.deliver(f.frame(70, 1)));
+  f.drv.poll();
+  REQUIRE(hook.done);
+  CHECK(first.status && *first.status == 70u);
+}
+
+TEST_CASE("shutdown with buffers in flight gives everything back; a waiting receive closes") {
+  sim_gem::options o;
+  o.tx_paused = true;
+  fixture f(o);
+  REQUIRE(f.ok);
+  for (unsigned k = 0; k < 5; ++k)
+    REQUIRE(f.send(64, static_cast<std::uint8_t>(k)));
+  REQUIRE(f.dev.deliver(f.frame(64, 1)));
+  io::completion<std::size_t> out{std::unexpected(io::error::timed_out), {}};
+  struct hook_t : detached_hook {
+    bool done = false;
+  } hook;
+  hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
+  REQUIRE(f.receive_now(f.pool.try_acquire()).status.has_value());
+  start_detached(fixture::receive_into(f.drv, f.pool.try_acquire(), {}, out), &hook);
+  f.drv.shutdown();
+  CHECK_EQ(f.dev.reg32(reg::nwctrl::offset) & (bits::nwctrl_re | bits::nwctrl_te), 0u);
+  CHECK_EQ(f.dev.imr(), 0x07ffffffu);
+  f.drv.poll();
+  REQUIRE(hook.done);
+  CHECK(!out.status && out.status.error() == io::error::closed);
+  out.buffer.reset();
+  CHECK_EQ(f.rx_pool.available(), rx_count);
+  CHECK_EQ(f.dma.live, 0);
+}
+
+TEST_CASE("a transmitter that never stops is waited for a bounded time and counted") {
+  sim_gem::options o;
+  o.tx_go_stuck = true;
+  fixture f(o);
+  REQUIRE(f.ok);
+  CHECK_EQ(f.drv.stats().tx_stop_timeouts, 1u); // init's quiesce
+  f.drv.shutdown();
+  CHECK_EQ(f.drv.stats().tx_stop_timeouts, 2u);
+}
+
+// --- interrupts -----------------------------------------------------------------------------
+
+TEST_CASE("a received frame raises the line; acknowledge clears it and counts") {
+  fixture f;
+  REQUIRE(f.ok);
+  CHECK(!f.dev.line());
+  REQUIRE(f.dev.deliver(f.frame(64, 1)));
+  CHECK(f.dev.line());
+  const auto causes = f.drv.acknowledge();
+  CHECK(causes & bits::isr_rx_complete);
+  CHECK(!f.dev.line());
+  CHECK_EQ(f.drv.stats().interrupts, 1u);
+  CHECK(f.receive_now(f.pool.try_acquire()).status.has_value());
+  CHECK_EQ(f.drv.acknowledge(), 0u);
+  CHECK_EQ(f.drv.stats().interrupts, 1u);
+}
+
+TEST_CASE("without interrupts nothing is enabled and the driver is polled") {
+  auto c = small_config();
+  c.interrupts = false;
+  fixture f({}, c);
+  REQUIRE(f.ok);
+  CHECK_EQ(f.dev.imr(), 0x07ffffffu);
+  REQUIRE(f.dev.deliver(f.frame(64, 1)));
+  CHECK(!f.dev.line());
+  CHECK(f.receive_now(f.pool.try_acquire()).status.has_value());
+  CHECK_EQ(f.dev.irq_raises, 0u);
+}
+
+// --- addresses ------------------------------------------------------------------------------
+
+TEST_CASE("broadcast, multicast and our unicast are received; other unicast is not") {
+  fixture f;
+  REQUIRE(f.ok);
+  CHECK(f.dev.deliver(f.frame(io::mac_address{{0xff, 0xff, 0xff, 0xff, 0xff, 0xff}}, 60, 1)));
+  CHECK(f.dev.deliver(f.frame(io::mac_address{{0x01, 0x00, 0x5e, 0x00, 0x00, 0xfb}}, 60, 1)));
+  CHECK(f.dev.deliver(f.frame(io::mac_address{{0x33, 0x33, 0xff, 0x00, 0x00, 0x02}}, 60, 1)));
+  CHECK(f.dev.deliver(f.frame(board_mac, 60, 1)));
+  CHECK(!f.dev.deliver(f.frame(io::mac_address{{0x02, 0, 0, 0, 0, 9}}, 60, 1)));
+  CHECK_EQ(f.dev.rx_dropped, 1u);
+}
+
+// --- link and MDIO --------------------------------------------------------------------------
+
+TEST_CASE("set_link puts the PHY's mode in the network configuration") {
+  fixture f;
+  REQUIRE(f.ok);
+  const std::uint32_t base =
+      f.dev.reg32(reg::nwcfg::offset) & ~(bits::nwcfg_gige | bits::nwcfg_speed100 | bits::nwcfg_fd);
+  CHECK(!f.drv.set_link({true, 1000, true, true, false, false})); // as init set it
+  CHECK(f.drv.set_link({true, 100, false, true, false, false}));
+  CHECK_EQ(f.dev.reg32(reg::nwcfg::offset), base | bits::nwcfg_speed100);
+  CHECK(f.drv.set_link({true, 10, true, false, false, false}));
+  CHECK_EQ(f.dev.reg32(reg::nwcfg::offset), base | bits::nwcfg_fd);
+  CHECK(!f.drv.set_link({})); // down: the MAC keeps its mode
+  CHECK_EQ(f.dev.reg32(reg::nwcfg::offset), base | bits::nwcfg_fd);
+  CHECK(f.drv.set_link({true, 1000, true, true, false, false}));
+  CHECK_EQ(f.dev.reg32(reg::nwcfg::offset), base | bits::nwcfg_gige | bits::nwcfg_fd);
+  CHECK_EQ(f.drv.stats().link_changes, 3u);
+}
+
+TEST_CASE("the PHY drivers run on the GEM's MDIO port: QEMU's PHY at 23, 1000 Mb/s") {
+  fixture f;
+  REQUIRE(f.ok);
+  auto m = f.drv.mdio();
+  const auto a = phy::find_c22(m);
+  REQUIRE(a.has_value());
+  CHECK_EQ(*a, 23u);
+  phy::c22_phy p(m, *a);
+  const auto id = p.identify();
+  REQUIRE(id.has_value());
+  CHECK_EQ(id->raw, 0x01410cc2u);
+  REQUIRE(p.start_autoneg().has_value());
+  const auto s = p.link_changed();
+  REQUIRE(s.has_value() && s->has_value());
+  CHECK((*s)->up);
+  CHECK_EQ((*s)->mbps, 1000u);
+  CHECK(!f.drv.set_link(**s));
+  f.dev.set_cable(false);
+  const auto d = p.link_changed();
+  REQUIRE(d.has_value() && d->has_value());
+  CHECK(!(*d)->up);
+}
+
+TEST_CASE("clause 45 frames on the GEM's MDIO port reach a clause 45 PHY") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.dev.mdio_bus().add_c45(5);
+  auto m = f.drv.mdio();
+  phy::c45_phy p(m, 5);
+  const auto id = p.identify();
+  REQUIRE(id.has_value());
+  CHECK_EQ(id->id.raw, 0x002b09abu);
+  CHECK(p.status()->up);
+  REQUIRE(m.write45(5, phy::mmd::pcs, 0x1234, 0xbeef).has_value());
+  CHECK_EQ(*m.read45(5, phy::mmd::pcs, 0x1234), 0xbeefu);
+  CHECK(m.read(32, 0).error() == phy::mdio_error::bad_frame);
+  CHECK(m.read(0, 32).error() == phy::mdio_error::bad_frame);
+  CHECK(m.read45(0, 32, 0).error() == phy::mdio_error::bad_frame);
+  CHECK(m.write45(32, 1, 0, 0).error() == phy::mdio_error::bad_frame);
+}
+
+TEST_CASE("an MDIO port that never goes idle times out, bounded") {
+  sim_gem::options o;
+  o.mdio_stuck = true;
+  fixture f(o);
+  REQUIRE(f.ok);
+  auto m = f.drv.mdio();
+  CHECK(m.read(23, 2).error() == phy::mdio_error::timeout);
+  CHECK(m.write(23, 0, 0).error() == phy::mdio_error::timeout);
+  CHECK(m.read45(23, 1, 0).error() == phy::mdio_error::timeout);
+  CHECK(phy::find_c22(m).error() == phy::error::bus);
+  CHECK_EQ(f.dev.mdio_frames, 0u);
+}
+
+TEST_CASE("gem_mdio::enable sets the management port enable bit and keeps the rest") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.dev.s.poke(reg::nwctrl::offset, bits::nwctrl_te);
+  auto m = f.drv.mdio();
+  m.enable();
+  CHECK_EQ(f.dev.reg32(reg::nwctrl::offset), bits::nwctrl_te | bits::nwctrl_mpe);
+}
+
+TEST_CASE("with the PHY in loopback, what is sent is received") {
+  fixture f;
+  REQUIRE(f.ok);
+  auto m = f.drv.mdio();
+  phy::c22_phy p(m, 23);
+  REQUIRE(p.set_loopback(true).has_value());
+  REQUIRE(f.send(300, 9));
+  auto r = f.receive_now(f.pool.try_acquire());
+  REQUIRE(r.status.has_value());
+  CHECK_EQ(*r.status, 300u);
+  CHECK(r.buffer.bytes()[100] == static_cast<std::byte>(9 + 100));
+  CHECK(f.dev.sent.empty());
+}

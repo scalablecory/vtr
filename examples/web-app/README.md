@@ -24,6 +24,14 @@ two sessions (found by the phase 6c review, fixed in phase 7).
   same source builds `web_app_uefi_e1000e` and `web_app_uefi_igb` (x86-64 only; with
   `_test` twins) for QEMU's Intel 82574L and 82576 (decision 0060): the NIC is chosen at
   compile time (`VTR_WEB_APP_NIC_E1000E`, `VTR_WEB_APP_NIC_IGB`), one driver per image.
+- `kernel.cpp` (`web_app_kernel`, `qemu-aarch64-kernel` preset; decision 0066): the arm64
+  kernel image on QEMU xlnx-zcu102, the Cadence GEM (`hal/cadence`) and its PHY (`phy`):
+  the GEM's GIC SPI bound from the tree, the PHY found on the MDIO port, negotiated and
+  polled once a second (QEMU raises no interrupt for a link change), entropy from
+  `/chosen/rng-seed`. `m1_kernel_zcu102` (and `_shipped`) run `m1_test.py kernel` with
+  the link flap; `m1_footprint_kernel` checks it holds the GEM and the clause 22 PHY and
+  none of virtio, the Intel NICs, io_uring, storage, IPv6 or TLS. No simulated twin yet
+  (`sim.cpp` has no GEM model wired in; the driver's model is `hal/cadence/tests/sim_gem.hpp`).
 - `sim.cpp` (`m1_sim`, `m1_sim_week`): the simulated twin. The same app, native stack,
   DHCP client and mDNS responder on the virtio-net driver over the simulated device model
   (event indexes, checksum offload and segmentation offload negotiated; the stack gets

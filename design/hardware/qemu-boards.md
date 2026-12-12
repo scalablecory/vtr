@@ -35,8 +35,9 @@ own for virt.
 | SD | SDHCI 0x3f300000 v0x2402; SDHOST 0x3f202000 | SDHCI 0xfe340000 v0x2402 | - | - |
 | USB | DWC2 0x3f980000 id 0x4f54294a | DWC2 0xfe980000 id 0x4f54294a | - | - |
 | PCI | - | - (QEMU has no BCM2711 PCIe) | 00:00.0 1b36:0008 host bridge | - |
-| Ethernet | - | - (no GENET in QEMU) | - | GEM 0xff0e0000 (PHY ID open) |
-| Entropy | BCM2835 RNG | none (RNG200 not modelled) | FEAT_RNG | none |
+| Ethernet | - | - (no GENET in QEMU) | - | GEM 0xff0b0000 (GEM0), module 0x40070106 |
+| PHY (MDIO) | - | - | - | address 23, ID 0x01410cc2 (OUI 0x005043, model 0x0c, rev 2: QEMU's 88E1111-like model), link up 1000 Mb/s full duplex |
+| Entropy | BCM2835 RNG | none (RNG200 not modelled) | FEAT_RNG | /chosen/rng-seed (written by the harness at launch; decision 0066) |
 
 Differences to look for on hardware:
 - QEMU's firmware answers are fixed: the firmware revision, the clocks, the
