@@ -27,7 +27,8 @@ GAP-23).
 - [x] The review document, GAP-1 to GAP-20 (2026-12-11). Document-level only: plan
       files, architecture sections 5, 8, 10.6 and 12, READMEs; no source read.
 - [x] Section F, radio networks, GAP-21 to GAP-25 (2026-12-11): shared foundations,
-      Bluetooth LE, Thread, Meshtastic, MeshCore.
+      Bluetooth LE, Thread, MeshCore; Meshtastic (GAP-24) ruled out by the owner as
+      unfriendly to interoperability.
 - [ ] untested: section F's protocol facts, licences and trademarks (from memory; each
       finding lists what to verify before it becomes a plan item).
 - [ ] untested: GAP-6's claim that ML-KEM's TLS code points are settled (from memory;
@@ -58,5 +59,7 @@ whether third-party co-processor firmware and test peers are acceptable for them
   foundations (a packet-radio contract, a simulated radio medium, AES-CCM, CMAC and
   CTR, 6LoWPAN, a protobuf codec, an SX126x driver), written as GAP-21 so they are
   counted once. Thread makes CoAP and multiple interfaces prerequisites and is the
-  only finding that needs DTLS. Meshtastic carries a licence and trademark question
-  that MeshCore (MIT) does not.
+  only finding that needs DTLS.
+- 2026-12-11: the owner: "skip Meshtastic. Put a note that it is deemed unfriendly to
+  interop." GAP-24 is now an out-of-scope record, listed in the review's "Excluded"
+  table; the protobuf codec and AES-CTR it alone needed left GAP-21.
