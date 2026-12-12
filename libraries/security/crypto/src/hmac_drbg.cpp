@@ -21,8 +21,15 @@ hmac_drbg::hmac_drbg(const hmac_drbg_config& c) noexcept
 hmac_drbg::hmac_drbg(hmac_drbg&& o) noexcept
     : entropy_(o.entropy_), k_(o.k_), v_(o.v_), counter_(o.counter_), interval_(o.interval_),
       prediction_resistance_(o.prediction_resistance_) {
-  wipe(o.k_);
-  wipe(o.v_);
+  o.kill();
+}
+
+// The source's K and V are gone; a counter of 0 marks it uninstantiated, so generate and
+// reseed refuse instead of running HMAC_DRBG from the all-zero state.
+void hmac_drbg::kill() noexcept {
+  wipe(k_);
+  wipe(v_);
+  counter_ = 0;
 }
 
 hmac_drbg& hmac_drbg::operator=(hmac_drbg&& o) noexcept {
@@ -33,8 +40,7 @@ hmac_drbg& hmac_drbg::operator=(hmac_drbg&& o) noexcept {
     counter_ = o.counter_;
     interval_ = o.interval_;
     prediction_resistance_ = o.prediction_resistance_;
-    wipe(o.k_);
-    wipe(o.v_);
+    o.kill();
   }
   return *this;
 }
@@ -75,6 +81,8 @@ std::expected<hmac_drbg, error> hmac_drbg::instantiate(const hmac_drbg_config& c
 }
 
 bool hmac_drbg::reseed(std::span<const std::byte> additional) noexcept {
+  if (counter_ == 0) // moved from
+    return false;
   std::array<std::byte, entropy_size> seed{};
   if (!entropy_.fill(seed)) {
     wipe(seed);
@@ -87,7 +95,7 @@ bool hmac_drbg::reseed(std::span<const std::byte> additional) noexcept {
 }
 
 bool hmac_drbg::generate(std::span<std::byte> out, std::span<const std::byte> additional) noexcept {
-  if (out.size() > max_request)
+  if (out.size() > max_request || counter_ == 0) // too long, or moved from
     return false;
   if (prediction_resistance_ || counter_ > interval_) {
     if (!reseed(additional))

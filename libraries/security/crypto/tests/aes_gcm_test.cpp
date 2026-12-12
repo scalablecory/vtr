@@ -32,10 +32,11 @@ crypto::cpu_features host() {
 #endif
 }
 
-// The feature sets to run: portable, and the host's acceleration when it has one.
+// The feature sets to run: portable, and the host's acceleration when it has one. A
+// build whose target guarantees the instructions has no portable path: one set.
 std::vector<crypto::cpu_features> variants() {
   std::vector<crypto::cpu_features> v{crypto::cpu_features{}};
-  if (host().aes && host().clmul)
+  if (!VTR_CRYPTO_AES_GUARANTEED && host().aes && host().clmul)
     v.push_back(host());
   return v;
 }
@@ -226,6 +227,23 @@ TEST_CASE("crypto: aes-gcm Wycheproof set for 128- and 256-bit keys") {
   }
 }
 
+// Review P10C-8: with the instructions guaranteed by the target, the portable code and
+// the bitsliced round keys are not compiled, and every key is accelerated
+// (crypto_aes_gcm_guaranteed_test is this file built with -maes -mpclmul -mssse3).
+TEST_CASE("crypto: aes-gcm on a target that guarantees the instructions has no portable path") {
+  std::vector<std::byte> key(16);
+#if VTR_CRYPTO_AES_GUARANTEED
+  static_assert(sizeof(crypto::detail::gcm_key) <= 16 + 15 * 16 + 16);
+  CHECK(crypto::aes128_gcm(fixed<16>(key)).implementation() != gcm_impl::portable);
+  std::printf("guaranteed: %s\n", name(crypto::aes128_gcm(fixed<16>(key)).implementation()));
+#else
+  static_assert(sizeof(crypto::detail::gcm_key) >= 15 * 8 * 8);
+  CHECK(crypto::aes128_gcm(fixed<16>(key)).implementation() == gcm_impl::portable);
+#endif
+}
+
+// The choice between paths, and their agreement: only where there is a portable path.
+#if !VTR_CRYPTO_AES_GUARANTEED
 TEST_CASE("crypto: aes-gcm selects the accelerated path only when both features exist") {
   std::vector<std::byte> key(16);
   CHECK(crypto::aes128_gcm(fixed<16>(key)).implementation() == gcm_impl::portable);
@@ -261,6 +279,7 @@ TEST_CASE("crypto: aes-gcm implementations agree on random keys, lengths and aad
     CHECK(a.out == b.out);
   }
 }
+#endif
 
 TEST_CASE("crypto: ghash matches SP 800-38D's bitwise algorithm") {
   // With an empty message and a one-block aad X, the tag is X H^2 + L H + E(K, J0) (L

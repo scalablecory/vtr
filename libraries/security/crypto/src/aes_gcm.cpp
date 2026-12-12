@@ -71,6 +71,8 @@ void sub_bytes(planes q) noexcept {
   }
 }
 
+#if !VTR_CRYPTO_AES_GUARANTEED // the portable cipher (the S-box above serves the key schedule)
+
 // --- Layout ------------------------------------------------------------------------------
 
 constexpr unsigned lane(unsigned block, unsigned pos) noexcept {
@@ -150,6 +152,8 @@ void portable_encrypt4(const gcm_key& k, const std::byte in[64], std::byte out[6
   wipe_object(q);
 }
 
+#endif // !VTR_CRYPTO_AES_GUARANTEED
+
 // --- Key schedule (FIPS 197 5.2), constant time on every path -----------------------------
 
 void sub_word(std::byte w[4]) noexcept {
@@ -192,6 +196,13 @@ void expand_key(std::span<const std::byte> key, std::byte* rk, int rounds) noexc
     wipe(t);
   }
 }
+
+void counter_block(std::byte out[16], const std::byte nonce[12], std::uint32_t ctr) noexcept {
+  std::memcpy(out, nonce, 12);
+  store_be32(out + 12, ctr);
+}
+
+#if !VTR_CRYPTO_AES_GUARANTEED
 
 // --- Portable GHASH ---------------------------------------------------------------------
 
@@ -236,11 +247,6 @@ void portable_ghash(const gcm_key& k, u128& y, const std::byte* in, std::size_t 
   }
 }
 
-void counter_block(std::byte out[16], const std::byte nonce[12], std::uint32_t ctr) noexcept {
-  std::memcpy(out, nonce, 12);
-  store_be32(out + 12, ctr);
-}
-
 void portable_ctr(const gcm_key& k, const std::byte nonce[12], std::uint32_t ctr,
                   const std::byte* in, std::byte* out, std::size_t n) noexcept {
   std::byte blocks[64], stream[64];
@@ -259,10 +265,23 @@ void portable_ctr(const gcm_key& k, const std::byte nonce[12], std::uint32_t ctr
   wipe(stream);
 }
 
+#endif // !VTR_CRYPTO_AES_GUARANTEED
+
 // --- Dispatch -------------------------------------------------------------------------------
+// With the instructions guaranteed, every key is accelerated and there is nothing to
+// choose; otherwise the key's implementation picks.
+
+#if VTR_CRYPTO_AES_GUARANTEED && defined(__x86_64__)
+#define VTR_AES_ACCEL(fn) x86_##fn
+#elif VTR_CRYPTO_AES_GUARANTEED
+#define VTR_AES_ACCEL(fn) arm_##fn
+#endif
 
 void ctr(const gcm_key& k, const std::byte nonce[12], std::uint32_t c, const std::byte* in,
          std::byte* out, std::size_t n) noexcept {
+#if VTR_CRYPTO_AES_GUARANTEED
+  return VTR_AES_ACCEL(ctr)(k, nonce, c, in, out, n);
+#else
   switch (k.impl) {
 #if defined(__x86_64__)
   case gcm_impl::x86:
@@ -275,9 +294,13 @@ void ctr(const gcm_key& k, const std::byte nonce[12], std::uint32_t c, const std
   default:
     return portable_ctr(k, nonce, c, in, out, n);
   }
+#endif
 }
 
 void ghash_blocks(const gcm_key& k, u128& y, const std::byte* in, std::size_t blocks) noexcept {
+#if VTR_CRYPTO_AES_GUARANTEED
+  return VTR_AES_ACCEL(ghash)(k, y, in, blocks);
+#else
   switch (k.impl) {
 #if defined(__x86_64__)
   case gcm_impl::x86:
@@ -290,6 +313,7 @@ void ghash_blocks(const gcm_key& k, u128& y, const std::byte* in, std::size_t bl
   default:
     return portable_ghash(k, y, in, blocks);
   }
+#endif
 }
 
 // GHASH over `data` zero-padded to a whole number of blocks.
@@ -331,6 +355,9 @@ std::array<std::byte, 16> gcm_tag(const gcm_key& k, std::span<const std::byte, 1
 } // namespace
 
 void aes_encrypt_block(const gcm_key& k, const std::byte in[16], std::byte out[16]) noexcept {
+#if VTR_CRYPTO_AES_GUARANTEED
+  return VTR_AES_ACCEL(encrypt_block)(k, in, out);
+#else
   switch (k.impl) {
 #if defined(__x86_64__)
   case gcm_impl::x86:
@@ -349,11 +376,20 @@ void aes_encrypt_block(const gcm_key& k, const std::byte in[16], std::byte out[1
     return;
   }
   }
+#endif
 }
 
 void gcm_init(gcm_key& k, std::span<const std::byte> key, cpu_features f) noexcept {
   k.rounds = key.size() == 32 ? 14 : 10;
   expand_key(key, k.round_keys, k.rounds);
+#if VTR_CRYPTO_AES_GUARANTEED
+  (void)f; // the target has the instructions
+#if defined(__x86_64__)
+  k.impl = gcm_impl::x86;
+#else
+  k.impl = gcm_impl::arm;
+#endif
+#else
   k.impl = gcm_impl::portable;
 #if defined(__x86_64__)
   if (f.aes && f.clmul)
@@ -372,6 +408,7 @@ void gcm_init(gcm_key& k, std::span<const std::byte> key, cpu_features f) noexce
     pack(four, k.sliced[r]);
     wipe(four);
   }
+#endif
   const std::byte zero[16] = {};
   std::byte h[16];
   aes_encrypt_block(k, zero, h);

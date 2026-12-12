@@ -96,8 +96,10 @@ emulates EL0 reads of the AArch64 ID registers, so no `hal/linux/` component and
 until a SHA path exists. A provider is constructed with it and picks an
 implementation once per key setup (AES-NI with PCLMULQDQ, ARMv8 AES with PMULL, or the
 bitsliced fallback); the per-record path carries one predictable branch. When the
-build's target guarantees an instruction set (`__AES__ && __PCLMUL__`, or
-`__ARM_FEATURE_AES`), the fallback is not compiled. Accelerated functions are compiled
+build's target guarantees an instruction set (`__AES__ && __PCLMUL__ && __SSSE3__`, or
+`__ARM_FEATURE_AES`), the fallback is not compiled, and the key holds no bitsliced round
+keys (`VTR_CRYPTO_AES_GUARANTEED`; implemented for review P10C-8, checked by
+`crypto_footprint_aes_guaranteed`). Accelerated functions are compiled
 with `__attribute__((target(...)))`, so the baseline build contains them.
 
 **Contracts** (concepts in `vtr/crypto/concepts.hpp`; each algorithm has a contract test

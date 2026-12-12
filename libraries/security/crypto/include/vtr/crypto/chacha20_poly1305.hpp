@@ -46,6 +46,9 @@ private:
   std::size_t used_ = 0;
 };
 
+// The AEAD (crypto::aead). A nonce must never repeat under one key: a repeat reveals that
+// message's one-time Poly1305 key (so forgeries) and the XOR of the plaintexts. Nothing
+// here tracks nonces; the caller derives them (see concepts.hpp).
 class chacha20_poly1305 {
 public:
   static constexpr std::size_t key_size = 32;

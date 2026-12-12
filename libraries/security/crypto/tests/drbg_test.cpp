@@ -174,3 +174,52 @@ TEST_CASE("crypto drbg: outputs differ per request and per personalization; move
   CHECK(std::memcmp(y, z, 32) != 0);
   CHECK_EQ(moved.reseed_counter(), 4u);
 }
+
+// Review P10C-1: a moved-from generator held K = V = 0 and kept generating that fixed
+// stream. Both the source and the destination are checked, for construction and
+// assignment.
+TEST_CASE("crypto drbg: a moved-from generator refuses to generate and to reseed") {
+  scripted_source s1, s2;
+  s1.data.assign(48 + 32 * 4, std::byte{9});
+  s2.data.assign(48 + 32 * 4, std::byte{4});
+  auto a = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(s1)});
+  auto b = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(s2)});
+  REQUIRE(a.has_value() && b.has_value());
+  std::byte out[32];
+  crypto::hmac_drbg taken = std::move(*a);
+  std::memset(out, 0xa5, sizeof out);
+  CHECK(!a->generate(out));
+  for (auto x : out)
+    CHECK(x == std::byte{0xa5});
+  CHECK(!a->reseed());
+  CHECK_EQ(s1.at, 48u); // the dead generator does not draw on the source
+  CHECK_EQ(a->reseed_counter(), 0u);
+  CHECK(taken.generate(out));
+  CHECK_EQ(taken.reseed_counter(), 2u);
+
+  taken = std::move(*b);
+  CHECK(!b->generate(out));
+  CHECK(!b->reseed());
+  CHECK_EQ(s2.at, 48u);
+  CHECK(taken.generate(out));
+  CHECK_EQ(taken.reseed_counter(), 2u);
+  // A dead generator brought back by assignment works again.
+  *a = std::move(taken);
+  CHECK(a->generate(out));
+  CHECK(!taken.generate(out)); // NOLINT(bugprone-use-after-move): the behaviour under test
+}
+
+// Review P10C-14 (M15): a reseed_interval of 0 is clamped to 1, so the first request is
+// served from the instantiation seed and the second reseeds.
+TEST_CASE("crypto drbg: a reseed_interval of 0 is clamped to 1") {
+  scripted_source src;
+  src.data.assign(48 + 32 * 2, std::byte{7});
+  auto d =
+      crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(src), .reseed_interval = 0});
+  REQUIRE(d.has_value());
+  std::byte out[16];
+  REQUIRE(d->generate(out));
+  CHECK_EQ(src.at, 48u);
+  REQUIRE(d->generate(out));
+  CHECK_EQ(src.at, 80u);
+}

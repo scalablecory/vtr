@@ -85,9 +85,12 @@ holds 64 bytes of state, wiped in its destructor; it is movable, not copyable.
 - `hmac_drbg::generate` gives at most 65,536 bytes per call (2^19 bits, SP 800-90A table
   2), refusing more with `out` untouched; `reseed_interval` is clamped to [1, 2^48] (the
   default 2^32). A source failure fails instantiate, reseed, and a generate that needs a
-  reseed, leaving the state untouched; the next call tries the source again.
+  reseed, leaving the state untouched; the next call tries the source again. A
+  moved-from generator is dead: its generate and reseed return false and
+  `reseed_counter()` is 0 (assigning a live generator to it revives it).
 - RSA: moduli of 2048 to 4096 bits, odd public exponents from 3 to 2^64 - 1, signatures
-  exactly the modulus length. ECDSA DER signatures use short-form lengths only (they are
+  exactly the modulus length; a PSS salt length above emLen - hLen - 2 is refused before
+  any sum that could wrap. ECDSA DER signatures use short-form lengths only (they are
   below 128 bytes for both curves).
 - Rejection loops (private keys, RFC 6979 candidates) are bounded at 64 tries; each retry
   has probability below 2^-32, so reaching the bound reports `retries_exhausted`.
@@ -96,13 +99,21 @@ holds 64 bytes of state, wiped in its destructor; it is movable, not copyable.
 ## Known hazards
 
 - Not independently reviewed: no production claim (decision 0045).
+- **A nonce must never repeat under one AEAD key.** `aes_gcm` and `chacha20_poly1305`
+  are stateless and copyable, so nothing in the API can stop a repeat: under AES-GCM it
+  reveals the GHASH key and allows forgeries under that key, under ChaCha20-Poly1305 the
+  message's one-time Poly1305 key, and under both the XOR of the two plaintexts. The
+  caller derives nonces so they cannot repeat (TLS 1.3 XORs the record sequence number
+  into the per-key IV, RFC 8446 5.3). Review P10C-9.
 - The SHA-2 code is portable scalar code with no secret-dependent branches or indices;
   there is no SHA-NI or ARMv8 SHA path yet (the development machine has no SHA-NI).
 - The portable AES is bitsliced (four blocks at a time, the S-box computed as an
   inversion in GF(2^8)) and the portable GHASH multiplies with integer products of
   operands with every fourth bit kept, so neither indexes a table by a secret. Both are
   slower than the accelerated paths; a target with neither instruction set pays that
-  (benchmark numbers pending). Integer multiplication is assumed constant-time; that
+  (benchmark numbers pending). A target that guarantees the instructions (`-maes
+  -mpclmul -mssse3` or a -march with them; `__ARM_FEATURE_AES`) compiles neither, and its
+  keys carry no bitsliced round keys (272 bytes instead of 1,232). Integer multiplication is assumed constant-time; that
   holds on x86-64 and the Cortex-A cores but not on some small cores (Cortex-M0's
   optional 32-cycle multiplier), where the constrained profile should prefer
   ChaCha20-Poly1305.
@@ -111,8 +122,12 @@ holds 64 bytes of state, wiped in its destructor; it is movable, not copyable.
   terminates early on small operands) X25519, ECDH and signing leak through timing.
   Whether the Cortex-M33's and the Hazard3's (a configuration option) multipliers are
   fixed-latency is not verified here.
-- Constant time is checked by memcheck on x86-64 builds only (`crypto_ct_test`), not on
-  the 32-bit limb path's machine code or on other compilers' output.
+- Constant time is checked by memcheck on x86-64 builds only: `crypto_ct_test` at the
+  preset's level (gcc -O0 in linux-gcc, clang -O2 in linux-clang), and
+  `crypto_ct_test_O2`, `crypto_ct_test_Os` and `crypto_ct_test_limb32` (32-bit limbs,
+  the Cortex-M and RV32 arithmetic, at -O3) with each preset's compiler (review P10C-7).
+  The AArch64, Cortex-M33 and RV32 machine code is not checked (valgrind does not run
+  there), nor are variable-time instructions, which memcheck cannot see.
 - Only the long-lived secrets are wiped (private keys, nonces, shared secrets, the DRBG
   state, the intermediate scalars of signing). Field temporaries left on the stack by the
   arithmetic are not; a stack that outlives its secrets should be cleared by the caller.

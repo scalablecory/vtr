@@ -36,17 +36,66 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS MATCHES "san
   target_compile_definitions(crypto_ct_test PRIVATE
     VTR_CRYPTO_CT_HOOK="${CMAKE_CURRENT_SOURCE_DIR}/tests/ct_hook.hpp")
   _vtr_link_common(crypto_ct_test)
+  # Review P10C-7: the code the shipping profiles compile, not only the preset's level.
+  # The optimizer may turn a mask into a branch at one level and not another, so the
+  # check also runs at -O2 and -Os (the release and constrained profiles' levels) and with
+  # 32-bit limbs (the Cortex-M and RV32 arithmetic) at -O3. Each is one more compile of
+  # the library. The machine code of other ISAs stays unchecked (README).
+  set(ct_variants crypto_ct_test)
+  foreach(v O2 Os limb32)
+    add_executable(crypto_ct_test_${v} tests/ct_test.cpp ${crypto_sources})
+    target_include_directories(crypto_ct_test_${v} PRIVATE
+      $<TARGET_PROPERTY:vtr_crypto,INTERFACE_INCLUDE_DIRECTORIES>)
+    target_link_libraries(crypto_ct_test_${v} PRIVATE vtr::core vtr::random)
+    target_compile_definitions(crypto_ct_test_${v} PRIVATE
+      VTR_CRYPTO_CT_HOOK="${CMAKE_CURRENT_SOURCE_DIR}/tests/ct_hook.hpp")
+    _vtr_link_common(crypto_ct_test_${v})
+    list(APPEND ct_variants crypto_ct_test_${v})
+  endforeach()
+  # Last on the command line, so they override the build type's level.
+  target_compile_options(crypto_ct_test_O2 PRIVATE -O2)
+  target_compile_options(crypto_ct_test_Os PRIVATE -Os)
+  target_compile_options(crypto_ct_test_limb32 PRIVATE -O3)
+  target_compile_definitions(crypto_ct_test_limb32 PRIVATE VTR_CRYPTO_LIMB32=1)
   find_program(VTR_VALGRIND valgrind)
+  foreach(t IN LISTS ct_variants)
+    if(VTR_VALGRIND)
+      set(vg ${VTR_VALGRIND} -q --error-exitcode=99 --track-origins=yes)
+      add_test(NAME ${t} COMMAND ${vg} $<TARGET_FILE:${t}>)
+      set_tests_properties(${t} PROPERTIES TIMEOUT 600)
+    else()
+      add_test(NAME ${t} COMMAND sh -c "echo 'valgrind not found'; exit 77")
+      set_tests_properties(${t} PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
+  endforeach()
   if(VTR_VALGRIND)
-    set(vg ${VTR_VALGRIND} -q --error-exitcode=99 --track-origins=yes)
-    add_test(NAME crypto_ct_test COMMAND ${vg} $<TARGET_FILE:crypto_ct_test>)
     # The control: a planted secret-dependent branch must make the check fail.
     add_test(NAME crypto_ct_planted COMMAND ${vg} $<TARGET_FILE:crypto_ct_test> --planted)
-    set_tests_properties(crypto_ct_planted PROPERTIES WILL_FAIL TRUE)
-    set_tests_properties(crypto_ct_test crypto_ct_planted PROPERTIES TIMEOUT 300)
-  else()
-    add_test(NAME crypto_ct_test COMMAND sh -c "echo 'valgrind not found'; exit 77")
-    set_tests_properties(crypto_ct_test PROPERTIES SKIP_RETURN_CODE 77)
+    set_tests_properties(crypto_ct_planted PROPERTIES WILL_FAIL TRUE TIMEOUT 300)
+  endif()
+endif()
+# Review P10C-8: a target that guarantees AES-NI and PCLMULQDQ compiles no portable AES
+# or GHASH; the AES-GCM tests built that way, and the binary checked for it. Only where
+# the build host can run the instructions.
+if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64"
+   AND NOT CMAKE_CROSSCOMPILING AND EXISTS /proc/cpuinfo)
+  file(STRINGS /proc/cpuinfo cpu_flags REGEX "^flags" LIMIT_COUNT 1)
+  if(cpu_flags MATCHES " aes " AND cpu_flags MATCHES " pclmulqdq " AND cpu_flags MATCHES " ssse3 ")
+    get_target_property(crypto_sources_g vtr_crypto SOURCES)
+    list(TRANSFORM crypto_sources_g PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+    vtr_test(NAME crypto_aes_gcm_guaranteed_test SOURCES tests/aes_gcm_test.cpp
+      ${crypto_sources_g} DEPS core random)
+    target_include_directories(crypto_aes_gcm_guaranteed_test PRIVATE
+      $<TARGET_PROPERTY:vtr_crypto,INTERFACE_INCLUDE_DIRECTORIES>)
+    target_compile_options(crypto_aes_gcm_guaranteed_test PRIVATE -maes -mpclmul -mssse3)
+    target_compile_definitions(crypto_aes_gcm_guaranteed_test PRIVATE
+      VTR_CRYPTO_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors")
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME crypto_footprint_aes_guaranteed COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check
+      $<TARGET_FILE:crypto_aes_gcm_guaranteed_test> --forbid "portable_" --forbid "clmul32"
+      --require "x86_ctr")
+    set_tests_properties(crypto_footprint_aes_guaranteed PROPERTIES LABELS footprint TIMEOUT 60)
   endif()
 endif()
 vtr_fuzz(NAME crypto_aead_fuzz SOURCES fuzz/aead_fuzz.cpp DEPS crypto CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
