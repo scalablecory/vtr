@@ -121,3 +121,9 @@ whether third-party co-processor firmware and test peers are acceptable for them
   memory, epoll and IOCP take any, so the stream names its buffer source and code
   above draws from it, resolved at compile time. Scope of the review now includes a
   decision record, which its first scope statement excluded.
+- 2026-12-11: the owner on the Windows toolchain and host: "i believe clang works on
+  windows and is even supported by vc++. i can run a windows VM on this laptop for
+  you to test with." GAP-32 now records clang with Microsoft's standard library
+  (the review had suggested MinGW-w64 to keep libstdc++) and the VM as the test host,
+  with what the VM needs. Consequence noted: the portable libraries meet a second
+  standard library for the first time.
