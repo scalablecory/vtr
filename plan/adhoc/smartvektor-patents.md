@@ -739,3 +739,7 @@ current research/design scope; they are not claimed complete by documentation.
   confirmed arithmetic/memory defect; RF-01/RF-02 identify borrowed-table
   ownership/EOF policy gaps and RF-03 stale transition wording. Recorded the report
   before changes; all new-component gates and remaining goal work stay open.
+- 2026-12-11: Follow-up review confirmed CB-01/CB-02 in the offline conditioning
+  search: overflowing candidates abort and NaNs can be hidden by peak reduction.
+  Recorded `plan/reviews/2026-12-11-conditioning-boundaries.md` before fixes;
+  correction and boundary regressions are required by the active code goal.
