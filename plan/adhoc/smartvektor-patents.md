@@ -743,3 +743,6 @@ current research/design scope; they are not claimed complete by documentation.
   search: overflowing candidates abort and NaNs can be hidden by peak reduction.
   Recorded `plan/reviews/2026-12-11-conditioning-boundaries.md` before fixes;
   correction and boundary regressions are required by the active code goal.
+- 2026-12-11: The same review confirmed CB-03: nonzero subnormal power-of-two
+  scaling can round and change a transfer coefficient. Recorded before its fix;
+  require exact representability as well as finite/nonzero scaled values.

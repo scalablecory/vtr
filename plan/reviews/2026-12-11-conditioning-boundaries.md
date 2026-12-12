@@ -17,6 +17,19 @@ zeros: `max(0,NaN)` retains zero. `choose_layout` returns a zero-score result
 with a NaN numerator instead of rejecting the input. Validate input fields and
 detect nonfinite intermediate metrics explicitly; add retained boundary tests.
 
+## CB-03: Nonzero subnormal scaling can alter the transfer function
+
+Confirmed follow-up, recorded before correction. Rows
+`((8.,ldexp(3.,-1074),0,0,0),(.125,0,0,0,0),(1.,0,0,0,0))` at 48 kHz
+select order `(1,0,2)` and exponents `(1,-2,1)`. The tiny delayed numerator
+coefficient rounds from three minimum-subnormal units divided by four to one
+unit. Exact rational convolution shows a 4/3 change in that transfer coefficient.
+Reject every inexact scale, including nonzero subnormal rounding; a zero-only
+underflow guard cannot support the exact power-of-two redistribution claim.
+
+RF-01/RF-02 follow-up found the table-adoption and EOF-borrow fixes correct on
+read. No build/mutation was run by the reviewer during the author's gate run.
+
 These are research-helper boundary defects, not demonstrated corruption of the
 current finite moderate hypothetical fixtures. Neither finding identifies ZO
 hardware behavior. Follow-up review of RF-01/RF-02 remains separate.
