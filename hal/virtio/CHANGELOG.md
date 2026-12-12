@@ -9,8 +9,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   `pci_transport::config32`; the virtio-blk PCI device IDs.
 - virtio-blk storage review fixes (2026-12-11, `plan/reviews/2026-12-11-p12-storage.md`,
   P12S-25): a `size_max` below the block size, or a `seg_max` of 0, fails init with
-  `bad_geometry` instead of sending segments that break them; the forged-used-entry
-  hazard is recorded in the README (P12S-35).
+  `bad_geometry` instead of sending segments that break them. Known hazards, new
+  (README): a forged virtio-blk used entry returns a lease early (P12S-35).
 - Review fixes (2026-12-11, `plan/reviews/2026-12-11-p9-devices.md`):
   `net_config::max_pairs` caps the pairs the device enables at the cores that start them
   (P9D-1: a device with more pairs than cores lost the flows it put on the unstarted
