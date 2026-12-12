@@ -159,6 +159,13 @@ task<void> main_task(exec::executor& ex, uring::ring& ring, net::stack& st, urin
 
 int main(int argc, char** argv) {
   const auto opt = lh::parse(argc, argv);
+#ifdef VTR_WEB_APP_TLS
+  // The credentials first: a bad option, chain or key exits before anything is opened
+  // (m1_tls_startup_refused).
+  const auto topt = lh::parse_tls(argc, argv);
+  static lh::tls_material material;
+  lh::load_tls(topt, material);
+#endif
   lh::install_signals();
   uring::sized_ring<> ring;
   if (!ring.init())
@@ -173,7 +180,7 @@ int main(int argc, char** argv) {
   }
   net::stack_config cfg{.secret = lh::new_key()};
   cfg.mac = mac;
-  apply_native_buffers(cfg);
+  apply_native_config(cfg);
   native_stack st(cfg, time::clock_ref(clock), tx_pool, tcp_memory);
   net::attach_device(st, *tap);
   st.enable_reassembly(reasm_pool);
@@ -197,9 +204,6 @@ int main(int argc, char** argv) {
   dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc, file_lease_store{opt.lease_file});
   net::report_address_loss(st, dhcp);
 #ifdef VTR_WEB_APP_TLS
-  const auto topt = lh::parse_tls(argc, argv);
-  static lh::tls_material material;
-  lh::load_tls(topt, material);
   static web_app::https_server<net::tcp_listener> tls(lh::tls_config(material));
   auto secure = st.tcp_listen(topt.port);
   if (!secure)

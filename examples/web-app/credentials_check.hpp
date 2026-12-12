@@ -17,6 +17,15 @@ static_assert(!web_app::credentials::test_only,
               "a shipped TLS build with the TEST credentials (their key is public): name a "
               "deployment's credentials header with VTR_WEB_APP_TLS_CREDENTIALS");
 #endif
+// Throwaway credentials (`web_app_credentials.py --throwaway` defines the macro in the
+// header it writes) only in a build that asked for them by name (review M4RR-4): the
+// option VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS (credentials.cmake). A throwaway header
+// named as a deployment's is refused.
+#if defined(VTR_WEB_APP_TLS_CREDENTIALS_ARE_THROWAWAY) && !defined(VTR_WEB_APP_TLS_TEST) &&        \
+    !defined(VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS)
+#error                                                                                             \
+    "throwaway TLS credentials (no client trusts them) in a build that did not ask for them: name a deployment's credentials header with VTR_WEB_APP_TLS_CREDENTIALS"
+#endif
 
 namespace web_app {
 

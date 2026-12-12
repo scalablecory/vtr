@@ -14,8 +14,11 @@ examples/web-app/tests/test_ca.pem, the root the tests give curl. The keys are f
 signatures and serial numbers. Test credentials: a deployment configures its own.
 
 --throwaway: fresh random keys and `test_only = false`, for a build tree that has no
-deployment credentials (review M4R-7): the build makes them so the shipped TLS image
-(web_app_uefi_tls) can be built and booted; they live in the build tree only.
+deployment credentials and asked for throwaway ones (VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS;
+reviews M4R-7, M4RR-4): the build makes them so the shipped TLS image (web_app_uefi_tls)
+can be built and booted; they live in the build tree only. The header defines
+VTR_WEB_APP_TLS_CREDENTIALS_ARE_THROWAWAY, and credentials_check.hpp refuses it in a build
+that did not ask.
 """
 import datetime
 import sys
@@ -124,7 +127,11 @@ def main():
                 '// credentials_check.hpp), `chain` (the certificates the server sends, DER, leaf\n'
                 '// first, then its intermediates) and `key` (the leaf\'s P-256 private key, a\n'
                 '// big-endian scalar).\n'
-                '#pragma once\n\n#include <cstdint>\n#include <span>\n\n'
+                '#pragma once\n\n#include <cstdint>\n#include <span>\n\n' +
+                ('// Throwaway: a build takes them only when it asks by name\n'
+                 '// (VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS, credentials_check.hpp).\n'
+                 '#define VTR_WEB_APP_TLS_CREDENTIALS_ARE_THROWAWAY 1\n\n'
+                 if throwaway else '') +
                 'namespace web_app::credentials {\n\n'
                 '// True for the public test credentials: only test builds may use them.\n'
                 'inline constexpr bool test_only = %s;\n\n' % ('false' if throwaway else 'true'))

@@ -83,8 +83,10 @@ static_assert(timers_needed <= executor_timers);
 // A class that is full hands its frames up to the next, so both fit. The TLS frames are not
 // counted separately: a TLS connection is one of max_http_connections, and its own frames
 // share the headroom of the 512-byte class (4 per user). Measured in the TLS twin
-// (m1_sim_https, m1_sim_https_budget, m1_sim_https_vanishing): no fallback; not measured
-// with 24 TLS connections in their HTTP phase at once (review M4R-10).
+// (m1_sim_https, m1_sim_https_budget, m1_sim_https_vanishing): no fallback; with all 24
+// TLS connections in their HTTP phase at once (m1_sim_https_keyupdate, clang 20 -O2) the
+// 16 KiB class peaked at 25 of 40, the 4 KiB at 25, the 512-byte at 73 of 160, the
+// largest frame 16,320 B (review M4RR-6).
 inline constexpr std::size_t frame_users =
     max_http_connections + lingering_rejections + 2 * max_bulk_sessions + 2;
 using frame_pools =

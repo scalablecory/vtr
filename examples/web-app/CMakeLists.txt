@@ -31,15 +31,17 @@ if(VTR_FREESTANDING)
   # without one). web_app_uefi_tls_test has the public test credentials and /stats; the
   # shipped web_app_uefi_tls has neither: it refuses the test credentials at compile time
   # (credentials_check.hpp, review M4R-7) and takes the header VTR_WEB_APP_TLS_CREDENTIALS
-  # names, or, when none is given, throwaway credentials made for this build tree (fresh
-  # random keys, `web_app_credentials.py --throwaway`) so CI builds and boots it.
+  # names, or, only when VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS asks for them, throwaway
+  # credentials made for this build tree (fresh random keys, `web_app_credentials.py
+  # --throwaway`) so CI builds and boots it. With neither, configuring fails
+  # (credentials.cmake; review M4RR-4).
   vtr_uefi_image(NAME web_app_uefi_tls_test SOURCES uefi.cpp DEPS ${uefi_deps} tls tls-stream)
   target_compile_definitions(web_app_uefi_tls_test PRIVATE VTR_WEB_APP_TLS VTR_WEB_APP_TLS_TEST
     VTR_WEB_APP_TLS_CREDENTIALS="test_credentials.hpp")
-  set(VTR_WEB_APP_TLS_CREDENTIALS "" CACHE FILEPATH
-    "A deployment's TLS credentials header for the shipped web_app_uefi_tls (empty: throwaway)")
+  include(${CMAKE_CURRENT_SOURCE_DIR}/credentials.cmake)
+  web_app_tls_credentials_choice(m1_tls_choice)
   set(m1_tls_ca "")
-  if(VTR_WEB_APP_TLS_CREDENTIALS)
+  if(m1_tls_choice STREQUAL "deployment")
     set(m1_tls_credentials ${VTR_WEB_APP_TLS_CREDENTIALS})
   else()
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -55,6 +57,9 @@ if(VTR_FREESTANDING)
     DEPS ${uefi_deps} tls tls-stream)
   target_compile_definitions(web_app_uefi_tls PRIVATE VTR_WEB_APP_TLS
     VTR_WEB_APP_TLS_CREDENTIALS="${m1_tls_credentials}")
+  if(m1_tls_choice STREQUAL "throwaway") # asked for: credentials_check.hpp lets them through
+    target_compile_definitions(web_app_uefi_tls PRIVATE VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS)
+  endif()
   # The same app on the Intel NICs QEMU's q35 has (decision 0060): one image per NIC, chosen
   # at compile time, each holding its own driver alone.
   set(m1_intel_nics "")
@@ -206,12 +211,27 @@ else()
   # A shipped build refuses the public test credentials at compile time (review M4R-7):
   # case 0 (a test build) compiles, case 1 (a shipped one) must not.
   if(VTR_BUILD_TESTS)
-    foreach(n 0 1)
+    # Cases 2 and 3 (review M4RR-4): throwaway credentials in a shipped build that did not
+    # ask for them must not compile; with VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS they do.
+    foreach(n 0 1 2 3)
       add_test(NAME m1_tls_credentials_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
         -fsyntax-only -DVTR_CASE=${n} ${CMAKE_CURRENT_SOURCE_DIR}/tests/credentials_refused.cpp)
       set_tests_properties(m1_tls_credentials_refused_${n} PROPERTIES LABELS "m1")
     endforeach()
-    set_tests_properties(m1_tls_credentials_refused_1 PROPERTIES WILL_FAIL TRUE)
+    set_tests_properties(m1_tls_credentials_refused_1 m1_tls_credentials_refused_2 PROPERTIES
+      WILL_FAIL TRUE)
+    # Configuring the shipped TLS image without credentials fails (review M4RR-4): neither
+    # variable set must fail, the throwaway option alone must not.
+    add_test(NAME m1_tls_credentials_required COMMAND ${CMAKE_COMMAND}
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/credentials.cmake)
+    add_test(NAME m1_tls_credentials_throwaway_asked COMMAND ${CMAKE_COMMAND}
+      -DVTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS=ON -P ${CMAKE_CURRENT_SOURCE_DIR}/credentials.cmake)
+    set_tests_properties(m1_tls_credentials_required m1_tls_credentials_throwaway_asked
+      PROPERTIES LABELS "m1")
+    set_tests_properties(m1_tls_credentials_required PROPERTIES
+      PASS_REGULAR_EXPRESSION "CMake Error at [^\n]*credentials[.]cmake")
+    set_tests_properties(m1_tls_credentials_throwaway_asked PROPERTIES
+      PASS_REGULAR_EXPRESSION "web-app TLS credentials: throwaway")
   endif()
   # The simulated twin: the same app on the native stack and virtio driver over the
   # simulator (M1b item 4). m1_sim runs the link fault matrix in every preset; the
@@ -264,6 +284,11 @@ else()
     # table holds, while the other port is served (decision 0064).
     add_test(NAME m1_sim_https_vanishing COMMAND m1_sim_https "m1-sim https: peers that vanish")
     set_tests_properties(m1_sim_https_vanishing PROPERTIES LABELS "m1;sim" TIMEOUT 1800)
+    # Review M4RR-1: 48 peers that read the server's flight slowly after it closes them
+    # (decision 0065's drain limit).
+    add_test(NAME m1_sim_https_slow_readers
+             COMMAND m1_sim_https "m1-sim https: peers that read the server's flight slowly")
+    set_tests_properties(m1_sim_https_slow_readers PROPERTIES LABELS "m1;sim" TIMEOUT 1800)
     # The rest of the review's findings: a plain connection over the budget gets its 503
     # (M4R-2), the handshake deadline (M4R-5), DNS-SD and the key/leaf check (M4R-8), and
     # KeyUpdate clients that never read giving their HTTPS slots back (M4R-9).
@@ -356,6 +381,12 @@ else()
       --https --shipped)
     set_tests_properties(m1_linux_sockets_https m1_linux_tap_https m1_linux_tap_https_shipped
       PROPERTIES LABELS "netns;m1" TIMEOUT 240)
+    # A key that is not the leaf's, malformed key and chain files and port options that are
+    # not ports are refused at startup, before anything is opened (review M4RR-5).
+    add_test(NAME m1_tls_startup_refused COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_refused.py $<TARGET_FILE:web_app_linux_tls>
+      $<TARGET_FILE:web_app_tap_tls>)
+    set_tests_properties(m1_tls_startup_refused PROPERTIES LABELS "m1" TIMEOUT 120)
     # Positive controls: the TLS builds carry TLS's server side and the DRBG.
     add_test(NAME m1_footprint_linux_tls COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:web_app_linux_tls> ${m1_require_tls} --require "vtr::uring::"

@@ -229,7 +229,7 @@ struct app_host {
 #endif
     net::stack_config cfg{.secret = random::key{rng.next(), rng.next()}};
     cfg.mac = mac;
-    apply_native_buffers(cfg);
+    apply_native_config(cfg);
     tcp_mem.resize(native_stack::tcp_memory_needed(cfg));
     st.emplace(cfg, time::clock_ref(n.clock), tx_pool, tcp_mem);
     net::attach_device(*st, nic);
@@ -994,7 +994,8 @@ struct world_cfg {
   client_cfg clients{minutes(30), minutes(90)};
   duration resolve_every = minutes(5);
   bool vouch_all = false;
-  unsigned attacker_hosts = 0; // hosts .100 and up, for the exhaustion scenario
+  unsigned attacker_hosts = 0;          // hosts .100 and up, for the exhaustion scenario
+  std::uint32_t attacker_rx_buffer = 0; // their TCP receive buffer (0: the default)
 };
 
 constexpr std::uint8_t first_attacker_octet = 100;
@@ -1014,6 +1015,8 @@ struct sim_world {
     n->add_host(resolver_octet);
     for (unsigned i = 0; i < client_hosts; ++i)
       n->add_host(static_cast<std::uint8_t>(first_client_octet + i));
+    if (c.attacker_rx_buffer)
+      n->tcp_rx_buffer = c.attacker_rx_buffer;
     for (unsigned i = 0; i < c.attacker_hosts; ++i) {
       n->add_host(static_cast<std::uint8_t>(first_attacker_octet + i));
       attacker_pools.push_back(std::make_unique<fixed_buffer_pool<2048, 64>>());
@@ -2162,6 +2165,120 @@ TEST_CASE("m1-sim https: peers that vanish after the handshake on one port do no
   CHECK_EQ(w.spins, 0u);
 }
 
+// --- the M4 re-review's findings (plan/reviews/2026-12-12-m4-rereview.md) ------------------
+namespace {
+// Reads what the server sends a few bytes at a time (its host's receive buffer is tiny, so
+// the window it advertises is too), once a second, acknowledging as it reads: a slow but
+// live reader. Ends at the server's FIN or reset.
+task<void> read_slowly(network& n, net::tcp_stream s, buffer_pool& pool, io::cancel_token stop) {
+  for (;;) {
+    if (!co_await n.ex.sleep_for(seconds(1), stop))
+      break;
+    auto c = co_await s.read(pool.try_acquire(), stop);
+    if (!c.status || *c.status == 0)
+      break;
+  }
+  s.close();
+}
+// Review M4RR-1: a TLS peer that sends a ClientHello and reads the server's first flight
+// slowly (read_slowly). The server closes it at the handshake deadline with most of the
+// flight unsent. It opens another every 10 s and keeps reading the old ones.
+task<void> slow_tls_peer(network& n, net::stack& st, buffer_pool& pool, client_slot& sl,
+                         const tls_client_config& cfg, io::ipv4_address server, unsigned* opened,
+                         io::cancel_token stop, io::cancel_token stop_reading) {
+  while (!stop.requested()) {
+    if (auto s = co_await st.tcp_connect({server, 443}, stop)) {
+      tls::client<web_app::tls_provider> conn(cfg, sl.storage);
+      const auto hello = conn.start(sl.out);
+      lease l = pool.try_acquire();
+      if (hello && !l.empty()) {
+        std::memcpy(l.append(static_cast<std::uint32_t>(*hello)).data(), sl.out.data(), *hello);
+        if ((co_await s->write(std::move(l), stop)).status) {
+          ++*opened;
+          n.ex.spawn(read_slowly(n, std::move(*s), pool, stop_reading));
+        }
+      }
+    }
+    if (!co_await n.ex.sleep_for(seconds(10), stop))
+      co_return;
+  }
+}
+} // namespace
+
+// Review M4RR-1: 48 TLS peers (the table's size) with a 32-byte receive buffer, each opening
+// a connection every 10 s and reading slowly. Every connection the server closes at the
+// handshake deadline drains its flight at about 32 bytes a second for a minute; before the
+// drain limit (decision 0065) those closed connections kept the native table full and both
+// ports refused new clients. Now one closed longer than native_orphan_drain_limit ago is
+// reset when the table needs its slot: plain clients are served throughout the attack, and
+// both ports afterwards.
+TEST_CASE("m1-sim https: peers that read the server's flight slowly after it closes do not "
+          "take the table") {
+  constexpr unsigned peers_n = 48;
+  world_cfg c;
+  c.seed = 53;
+  c.attacker_hosts = peers_n;
+  c.attacker_rx_buffer = 32;
+  c.lease_seconds = 3600;
+  c.resolve_every = seconds(30);
+  c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
+  sim_world w(c);
+  w.start();
+  w.run_for(minutes(4));
+  const auto server = w.app->st->interface().address;
+  unsigned opened = 0;
+  io::cancel_source attack, readers;
+  std::vector<std::unique_ptr<client_slot>> slots;
+  // Port 443 under attack; the HTTPS clients rest (the budget refuses them while the
+  // attackers hold its TLS share: the flood tests cover that), the plain ones carry on.
+  w.sh.tls_paused = true;
+  for (unsigned i = 0; i < peers_n; ++i) {
+    slots.push_back(std::make_unique<client_slot>());
+    w.n->ex.spawn(slow_tls_peer(*w.n, w.n->hosts[2 + client_hosts + i]->net, *w.attacker_pools[i],
+                                *slots.back(), w.tls_side->cfg, server, &opened, attack.token(),
+                                readers.token()));
+    w.run_for(milliseconds(200));
+  }
+  w.run_for(seconds(30)); // the first closes, and their drains, are under way
+  const auto ok0 = w.sh.ok, failed0 = w.sh.failed + w.sh.refused;
+  w.run_for(minutes(3));
+  const auto plain_ok = w.sh.ok - ok0;
+  const auto plain_failed = w.sh.failed + w.sh.refused - failed0;
+  const auto table_attacked = w.app->st->connections_in_use();
+  // The attackers stop opening connections but keep reading the old ones; both ports serve.
+  attack.request_cancel();
+  w.sh.tls_paused = false;
+  w.run_for(seconds(10));
+  const auto aok0 = w.sh.ok, afailed0 = w.sh.failed + w.sh.refused;
+  const auto tok0 = w.sh.tls_ok, tfailed0 = w.sh.tls_failed + w.sh.tls_refused;
+  w.run_for(minutes(3));
+  const auto after_ok = w.sh.ok - aok0, after_failed = w.sh.failed + w.sh.refused - afailed0;
+  const auto tls_ok = w.sh.tls_ok - tok0;
+  const auto tls_failed = w.sh.tls_failed + w.sh.tls_refused - tfailed0;
+  readers.request_cancel();
+  w.run_for(seconds(5));
+  const auto& ns = w.app->st->stats();
+  std::fprintf(stderr,
+               "  slow readers: opened %u; under attack plain ok %llu failed %llu, table %zu; "
+               "after: plain ok %llu failed %llu, https ok %llu failed %llu; orphans reset %llu\n",
+               opened, static_cast<unsigned long long>(plain_ok),
+               static_cast<unsigned long long>(plain_failed), table_attacked,
+               static_cast<unsigned long long>(after_ok),
+               static_cast<unsigned long long>(after_failed),
+               static_cast<unsigned long long>(tls_ok), static_cast<unsigned long long>(tls_failed),
+               static_cast<unsigned long long>(ns.tcp_orphans_reset));
+  report_https(w, "slow readers");
+  CHECK(opened > peers_n);
+  CHECK(plain_ok > 100u);
+  CHECK_EQ(plain_failed, 0u);
+  CHECK(after_ok > 100u);
+  CHECK_EQ(after_failed, 0u);
+  CHECK(tls_ok > 20u);
+  CHECK_EQ(tls_failed, 0u);
+  CHECK(ns.tcp_orphans_reset > 0u); // the table did fill, and the slow drains made way
+  CHECK_EQ(w.spins, 0u);
+}
+
 namespace {
 // One GET on port 80; *result: 1 a response read to the end, 2 the read failed (a reset).
 task<void> probe_reject(network& n, net::stack& st, buffer_pool& pool, io::ipv4_address server,
@@ -2351,8 +2468,20 @@ TEST_CASE("m1-sim https: clients that request KeyUpdates and never read do not h
                "  key update flood: %u connected, %u KeyUpdates asked, %u slots held at 10 s, %u "
                "(slots %u) at 70 s; https ok %llu after\n",
                connected, sent, held, after, slots_after, static_cast<unsigned long long>(tls_ok));
+  // Review M4RR-6 (M4R-10): the frame pools with every TLS connection past its handshake
+  // at once, each with an HTTP connection whose read waits for room in the TLS `out`,
+  // beside the plain clients: every frame found a block of its class.
+  const auto& fr = w.app->a->frame_storage;
+  std::fprintf(stderr,
+               "  key update flood frames: %zu allocated, largest %zu B, high water 512 B "
+               "%zu/%zu, 1 KiB %zu/%zu, 4 KiB %zu/%zu, 16 KiB %zu/%zu, fallbacks %zu\n",
+               fr.allocations(), fr.largest(), fr.pool<0>().high_water(), fr.pool<0>().block_count,
+               fr.pool<1>().high_water(), fr.pool<1>().block_count, fr.pool<2>().high_water(),
+               fr.pool<2>().block_count, fr.pool<3>().high_water(), fr.pool<3>().block_count,
+               fr.fallbacks());
   flood.request_cancel();
   w.run_for(seconds(5));
+  CHECK_EQ(fr.fallbacks(), 0u);
   CHECK_EQ(connected, web_app::max_https_connections);
   CHECK_EQ(held, web_app::max_https_connections);
   CHECK_EQ(after, 0u);

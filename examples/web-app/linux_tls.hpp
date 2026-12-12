@@ -7,6 +7,7 @@
 #pragma once
 
 #include "https.hpp"
+#include "linux_common.hpp"
 
 #include <cerrno>
 #include <cstdio>
@@ -37,7 +38,7 @@ inline tls_options parse_tls(int argc, char** argv) {
     else if (k == "--tls-key")
       o.key = argv[i + 1];
     else if (k == "--https-port")
-      o.port = static_cast<std::uint16_t>(std::atoi(argv[i + 1]));
+      o.port = parse_port(k, argv[i + 1]);
   }
   return o;
 }

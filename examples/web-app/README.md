@@ -58,7 +58,11 @@ advertises `_https._tcp` on 443 beside `_http._tcp` on 80 (checked by `m1_test.p
   default, so a composition that forgets one does not compile. The Linux builds read
   `--tls-chain FILE` (DER certificates, concatenated, leaf first) and `--tls-key FILE` (64
   hex digits and whitespace, nothing else) and refuse to start without them, or when the
-  key is not the leaf's (`key_matches_leaf`; `--https-port`, default 443). The key file is
+  key is not the leaf's (`key_matches_leaf`; `--https-port`, default 443), before they open
+  anything; port options (`--port`, `--https-port`, `--discard-port`, `--chargen-port`)
+  take decimal 1 to 65535 and nothing else (`m1_tls_startup_refused`: a wrong key, PEM,
+  `0x`-prefixed and short key files, a PEM chain, and bad ports, on both Linux TLS
+  builds; review M4RR-5). The key file is
   read with read(2) onto the stack and wiped there with `crypto::wipe`, as is the parsed
   scalar. The image compiles in the header `VTR_WEB_APP_TLS_CREDENTIALS` names (`uefi.cpp`
   has no default and does not compile without it): `test_only`, `chain` (leaf first, then
@@ -68,9 +72,15 @@ advertises `_https._tcp` on 443 beside `_http._tcp` on 80 (checked by `m1_test.p
   `tools/crypto-vectors/web_app_credentials.py`; its key is public, never deploy it). A
   shipped build refuses them at compile time (`test_only`, checked by
   `m1_tls_credentials_refused_*`); the shipped `web_app_uefi_tls` takes the CMake cache
-  variable `VTR_WEB_APP_TLS_CREDENTIALS` (a deployment's header) or, without one,
-  throwaway credentials the build makes (`web_app_credentials.py --throwaway`, fresh random
-  keys in the build tree) so it can be booted in CI (`m1_uefi_https_shipped`).
+  variable `VTR_WEB_APP_TLS_CREDENTIALS` (a deployment's header). Without one, configuring
+  fails (`credentials.cmake`, `m1_tls_credentials_required`; review M4RR-4) unless the
+  build asks for throwaway credentials by name with
+  `-DVTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS=ON` (the `kvm-x86_64` and `qemu-aarch64`
+  presets do, for CI and development): the build then makes them
+  (`web_app_credentials.py --throwaway`, fresh random keys in the build tree, a root no
+  client trusts), the image says so on its console at boot, and it can be booted in CI
+  (`m1_uefi_https_shipped`). A throwaway header in a build that did not ask is refused at
+  compile time (`m1_tls_credentials_refused_2/3`).
   `https_server` refuses at construction a key that is not the leaf's.
   The DRBG (HMAC-DRBG, SP 800-90A) is instantiated from getrandom(2) on Linux, RDSEED/RDRAND
   (RNDR on AArch64) on the image, the seed in the twin. The image has no wall clock;
@@ -87,11 +97,16 @@ advertises `_https._tcp` on 443 beside `_http._tcp` on 80 (checked by `m1_test.p
   `tls_active`, `plain_peak`, `tls_peak`, `plain_refused`, `tls_refused`, `handshakes`,
   `handshake_failures`. The native stack's table has 48 connections in the TLS builds (32
   for the budget, 16 for the accept backlogs and the connections a flood opens past the
-  budget while they are refused and closing). A connection the app has closed holds its
-  entry only while its peer acknowledges: one whose peer stopped (a peer that vanished after
-  the handshake) is reset when the table is full (decision 0064, `tcp.orphans_reset`), so
-  peers that vanish on one port cannot fill the table against the other's reserve
-  (`m1_sim_https_vanishing`; `m1_test.py` on the compositions).
+  budget while they are refused and closing). When the table is full, a connection the
+  app has closed is reset for a new one if its peer stopped acknowledging (a peer that
+  vanished after the handshake; decision 0064) or if it was closed more than 2 s ago and
+  still has data or its FIN unacknowledged (a peer that reads slowly; the app's drain
+  limit, `native_orphan_drain_limit`, decision 0065), counted in `tcp.orphans_reset`. So
+  peers that vanish, or read the server's flight a few bytes at a time, on one port cannot
+  fill the table against the other's reserve (`m1_sim_https_vanishing`,
+  `m1_sim_https_slow_readers`; `m1_test.py` on the compositions). A closed connection
+  whose peer keeps a zero window and answers the probes is reset only past the drain
+  limit, never on the stack's own initiative (RFC 9293 MUST-37).
 - **Per-connection cost.** A TLS connection holds a slot (`tls_slot`,
   `https_server::slot_bytes`) of 40,992 bytes on x86-64 while it is served: received
   records 16,645 (`max_record`), records to send 8,192 (the first flight; the chain may be
@@ -105,8 +120,9 @@ advertises `_https._tcp` on 443 beside `_http._tcp` on 80 (checked by `m1_test.p
   The handshake runs under a 10 s deadline (`https_config::handshake_timeout`), then
   `http::connection` over the TLS stream; the slot is free again once the stream's last
   send completed. Coroutine frames come from the app's `frame_pools`, as plain
-  connections' do (no fallback in the tests); the stream's pump takes its starter frame
-  from the platform default.
+  connections' do (no fallback in the tests, including `m1_sim_https_keyupdate` with all
+  24 TLS connections past their handshakes at once, review M4RR-6); the stream's pump
+  takes its starter frame from the platform default.
 - **Image sizes** (`kvm-x86_64`, clang 20 -O2, 2026-12-11): `web_app_uefi` (plaintext)
   307,200 bytes of PE image, `.text` 277,387, `.rodata` 19,280, `.data` 3,680, `.bss`
   8,445,986; `web_app_uefi_tls` 574,464 bytes of PE image, `.text` 526,279, `.rodata`

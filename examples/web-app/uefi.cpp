@@ -14,7 +14,8 @@
 // RDSEED/RDRAND (RNDR on AArch64). The test image (web_app_uefi_tls_test,
 // VTR_WEB_APP_TLS_TEST) has the test credentials and /stats; a shipped one
 // (web_app_uefi_tls) refuses the test credentials at compile time (credentials_check.hpp)
-// and serves no /stats.
+// and serves no /stats; it takes throwaway credentials only when the build asked for them
+// (VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS, credentials.cmake), and says so at boot.
 #include "app.hpp"
 #include "native.hpp"
 #include "report_net.hpp"
@@ -371,7 +372,7 @@ int vtr::platform::app_main() noexcept {
 
   net::stack_config scfg{.secret = new_key()};
   scfg.mac = mac;
-  apply_native_buffers(scfg);
+  apply_native_config(scfg);
   static native_stack st(scfg, time::clock_ref(clock), tx_pool, tcp_memory);
   net::attach_device(st, nic);
   st.enable_reassembly(reasm_pool);
@@ -408,6 +409,10 @@ int vtr::platform::app_main() noexcept {
     platform::print("tls: no DRBG (entropy) or a bad key\n");
     return 1;
   }
+#ifdef VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS
+  platform::print("tls: THROWAWAY credentials made for this build: no client trusts them "
+                  "(VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS; CI and development only)\n");
+#endif
   static crypto::hmac_drbg tls_drbg = std::move(*drbg);
   static const web_app::tls_signer tls_key = std::move(*key);
   // The leaf and its intermediates (review M4R-8); https_server checks the key against

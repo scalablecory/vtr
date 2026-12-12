@@ -16,7 +16,9 @@
 // the budget while they are refused and closing (https.hpp). Entries no application holds
 // do not fill the table against the other listener's reserve: closed connections whose peer
 // stopped acknowledging are reset when it is full (decision 0064; review M4R-1, which found
-// peers that vanish after the handshake holding all 48 in FIN-WAIT-1 for minutes).
+// peers that vanish after the handshake holding all 48 in FIN-WAIT-1 for minutes), and so
+// are those closed longer than native_orphan_drain_limit ago that still have data or a FIN
+// unacknowledged (decision 0065; review M4RR-1: peers that read a few bytes at a time).
 #ifdef VTR_WEB_APP_TLS
 inline constexpr unsigned native_connections = 48;
 #else
@@ -37,9 +39,19 @@ inline constexpr std::uint32_t native_tcp_tx = vtr::net::default_tcp_buffer;
 inline constexpr std::size_t native_tcp_memory =
     native_stack::tcp_memory_needed(native_tcp_rx, native_tcp_tx);
 
-inline void apply_native_buffers(vtr::net::stack_config& c) noexcept {
+// How long a connection the app has closed may take to deliver the rest of its response
+// and its FIN before the app's ABORT may take its slot on a full table (decision 0065).
+// A response on a LAN drains in milliseconds, and 2 s covers several retransmission
+// timeouts; to keep the table full of closed connections that are younger, an attacker
+// must make the server close 24 a second (48 / 2 s), each after a full TCP handshake.
+// Without table pressure nothing is reset, however slow the reader.
+inline constexpr vtr::time::duration native_orphan_drain_limit = vtr::time::seconds(2);
+
+// The stack configuration every native composition shares: buffers and the drain limit.
+inline void apply_native_config(vtr::net::stack_config& c) noexcept {
   c.tcp_rx_buffer = native_tcp_rx;
   c.tcp_tx_buffer = native_tcp_tx;
+  c.tcp_orphan_drain_limit = native_orphan_drain_limit;
 }
 
 // The native compositions' DHCP host: applies the lease to the stack (as

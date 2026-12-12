@@ -26,6 +26,28 @@ struct options {
   const char* lease_file = nullptr;                  // TAP build: DHCP lease kept across restarts
 };
 
+// A port option's value: decimal digits alone, 1 to 65535. Anything else exits with a
+// message (review M4RR-5: atoi took "abc" for 0, an ephemeral port then advertised over
+// DNS-SD, and 70000 for 4464).
+inline std::uint16_t parse_port(std::string_view option, std::string_view text) {
+  unsigned v = 0;
+  bool ok = !text.empty() && text.size() <= 5;
+  for (char c : text) {
+    if (c < '0' || c > '9') {
+      ok = false;
+      break;
+    }
+    v = v * 10 + static_cast<unsigned>(c - '0');
+  }
+  if (!ok || v == 0 || v > 65535) {
+    std::fprintf(stderr, "%.*s: not a port number (1 to 65535): %.*s\n",
+                 static_cast<int>(option.size()), option.data(), static_cast<int>(text.size()),
+                 text.data());
+    std::exit(2);
+  }
+  return static_cast<std::uint16_t>(v);
+}
+
 inline options parse(int argc, char** argv) {
   options o;
   for (int i = 1; i + 1 < argc; i += 2) {
@@ -37,11 +59,11 @@ inline options parse(int argc, char** argv) {
     else if (k == "--lease-file")
       o.lease_file = argv[i + 1];
     else if (k == "--port")
-      o.port = static_cast<std::uint16_t>(std::atoi(argv[i + 1]));
+      o.port = parse_port(k, argv[i + 1]);
     else if (k == "--discard-port")
-      o.discard_port = static_cast<std::uint16_t>(std::atoi(argv[i + 1]));
+      o.discard_port = parse_port(k, argv[i + 1]);
     else if (k == "--chargen-port")
-      o.chargen_port = static_cast<std::uint16_t>(std::atoi(argv[i + 1]));
+      o.chargen_port = parse_port(k, argv[i + 1]);
   }
   return o;
 }
