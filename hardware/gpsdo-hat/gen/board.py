@@ -230,6 +230,9 @@ def main():
         fp.SetSheetfile(p["sheetfile"])
         if p.get("dnp"):
             fp.SetDNP(True)
+        if not p.get("in_bom", True):
+            fp.SetExcludedFromBOM(True)
+            fp.SetExcludedFromPosFiles(True)
         for pad in fp.Pads():
             n = p["pads"].get(pad.GetNumber())
             if n:

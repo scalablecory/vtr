@@ -105,7 +105,7 @@ def cmd_bom(args) -> int:
     missing = []
     for p in d.parts():
         f = {k: str(p.fields.get(k, "")).strip() for k in BOM_FIELDS}
-        if p.symbol == "PWR_FLAG":
+        if p.symbol == "PWR_FLAG" or not p.in_bom:
             continue
         gaps = [k for k in BOM_FIELDS if not f[k]]
         if gaps:

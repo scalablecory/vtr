@@ -87,6 +87,7 @@ def FB(s: sch.Sheet, value: str, a, b, *, size="0603", **fields) -> sch.Part:
 
 def TP(s: sch.Sheet, net: str) -> sch.Part:
     kicad_symbol(s.design, "Connector", "TestPoint")
-    p = s.part("TP", "TestPoint", footprint("TestPoint", "TestPoint_Pad_D1.0mm"), net)
+    p = s.part("TP", "TestPoint", footprint("TestPoint", "TestPoint_Pad_D1.0mm"), net,
+               in_bom=False)
     p["1"] = net
     return p

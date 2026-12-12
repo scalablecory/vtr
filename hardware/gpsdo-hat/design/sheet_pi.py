@@ -172,11 +172,11 @@ def build(d):
     decouple(s, "+3V3_PI", "100n")
     sym = kicad_symbol(d, "Jumper", "SolderJumper_2_Open")
     jp = s.part("JP", sym, footprint("Jumper", "SolderJumper-2_P1.3mm_Open_RoundedPad1.0x1.5mm"),
-                "WP write enable", Manufacturer="-", MPN="-", LCSC="-", Datasheet="-")
+                "WP write enable", in_bom=False)
     jp["A"], jp["B"] = "ID_WP", "GND"
     kicad_symbol(d, "Connector", "TestPoint")
     tp = s.part("TP", "TestPoint", footprint("TestPoint", "TestPoint_Pad_D1.0mm"), "ID_WP",
-                Manufacturer="-", MPN="-", LCSC="-", Datasheet="-")
+                in_bom=False)
     tp["1"] = "ID_WP"
 
     # PI3V3_ADC: +3V3_PI / 2 for the MCU's ADC.

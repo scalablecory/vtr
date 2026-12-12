@@ -35,6 +35,7 @@ class Part:
     fields: dict = field(default_factory=dict)
     conns: dict = field(default_factory=dict)  # pin number -> net name or NC
     dnp: bool = False
+    in_bom: bool = True  # False for copper-only parts (test pads, jumpers): nothing to buy
 
     def pin_table(self):
         return symlib.pin_infos(self.sheet.design.symbol(self.symbol))
@@ -72,13 +73,14 @@ class Sheet:
     counters: dict = field(default_factory=dict)
     flags: list[str] = field(default_factory=list)
 
-    def part(self, prefix, symbol, footprint, value, *, ref=None, dnp=False, **fields) -> Part:
+    def part(self, prefix, symbol, footprint, value, *, ref=None, dnp=False, in_bom=True,
+             **fields) -> Part:
         if ref is None:
             n = self.counters.get(prefix, 0) + 1
             self.counters[prefix] = n
             ref = f"{prefix}{self.index}{n:02d}"
         self.design.symbol(symbol)  # must exist
-        p = Part(self, ref, symbol, footprint, value, dict(fields), {}, dnp)
+        p = Part(self, ref, symbol, footprint, value, dict(fields), {}, dnp, in_bom)
         self.parts.append(p)
         self.design.check_ref(ref)
         return p
@@ -220,7 +222,7 @@ class Design:
                 row_h = max(row_h, h)
                 inst = S("symbol", S("lib_id", f"{symlib.LIB}:{p.symbol}"), S("at", ax, ay, 0),
                          S("unit", unit), S("exclude_from_sim", Sym("no")),
-                         S("in_bom", Sym("yes")), S("on_board", Sym("yes")),
+                         S("in_bom", Sym("yes" if p.in_bom else "no")), S("on_board", Sym("yes")),
                          S("dnp", Sym("yes" if p.dnp else "no")),
                          S("uuid", self.symbol_uuid(p, unit)))
                 props = {"Reference": p.ref, "Value": p.value, "Footprint": p.footprint}
@@ -319,6 +321,7 @@ class Design:
             for p in s.parts:
                 parts.append({
                     "ref": p.ref, "value": p.value, "footprint": p.footprint, "dnp": p.dnp,
+                    "in_bom": p.in_bom,
                     "path": f"/{self.sheet_uuid(s)}/{self.symbol_uuid(p, 1)}",
                     "sheet": s.name, "sheetfile": f"{s.name}.kicad_sch",
                     "fields": p.fields,
