@@ -70,3 +70,10 @@ whether third-party co-processor firmware and test peers are acceptable for them
   of targets and work items. Found while writing it: Web Bluetooth needs a secure
   context, so a page served by the device over plain HTTP on the LAN cannot use it;
   `localhost`, HTTPS or a public host of the static page can. Asked as question 8.
+- 2026-12-11: the owner answered: "the device is serving the page. this means it also
+  establishes itself via ethernet/dhcp/mdns. unpaired, unencrypted is what i want."
+  The goal's section now describes that composition (the M1 bring-up plus a BLE
+  peripheral, as a new example) and records no pairing as chosen. The secure-context
+  rule therefore applies to the chosen setup; the section lists the routes (a browser
+  setting on plain HTTP now, HTTPS after M4) and recommends the first. What remains
+  of question 8 is whether that browser setting is acceptable.
