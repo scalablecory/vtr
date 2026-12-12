@@ -15,6 +15,7 @@
 #include <vtr/buffer/chain.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/buffer/shared.hpp>
+#include <vtr/contour/dynamics.hpp>
 #include <vtr/contour/model.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/core/intrusive.hpp>
@@ -98,6 +99,22 @@ int vtr::platform::app_main() noexcept {
       filter.process(decoded, output).produced != 1 ||
       !audio_sample::encode(wav::format::float32, output, bytes))
     return 5;
+  audio_dynamics::config dyn_config;
+  dyn_config.amount = 1;
+  dyn_config.curve.threshold_db = -120;
+  auto plan = audio_dynamics::prepare(rate, dyn_config);
+  if (!plan)
+    return 6;
+  std::array<signal_filter::section_state, 1> dyn_state{};
+  std::array<audio_dynamics::group_state, 1> dyn_group{};
+  std::array<double, 1> dyn_band{}, dyn_energy{};
+  audio_dynamics::processor dyn;
+  if (!dyn.bind(*plan, 1, dyn_state, dyn_group, dyn_band, dyn_energy))
+    return 7;
+  contour::dynamic_cascade dynamic;
+  if (!dynamic.bind(*coefficients, 1, states, work, .7, 1, {&dyn}) ||
+      dynamic.process(decoded, output).produced != 1)
+    return 8;
   platform::print("freestanding link probe ok\n");
   return 0;
 }

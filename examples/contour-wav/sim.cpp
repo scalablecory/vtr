@@ -1,5 +1,6 @@
 #include "../../tests/audio-model/reference.hpp"
 #include "app.hpp"
+#include <cmath>
 #include <cstring>
 #include <limits>
 #include <vector>
@@ -52,6 +53,161 @@ TEST_CASE("contour-wav: config accepts repeated bands and rejects every ambiguou
   auto plus = wav_app::parse("gain_db=+3\nstrength=+1e-3\nband=+100,+.7,+3\n", bands);
   REQUIRE(plus);
   CHECK(plus->gain_db == 3 && plus->strength == .001 && plus->bands[0].db == 3);
+}
+TEST_CASE("contour-wav: dynamics config validates units duplicates and coupled limits") {
+  auto c = wav_app::parse(
+      "dynamics_amount=.75\ndynamics_frequency_hz=90\ndynamics_q=1.1\n"
+      "dynamics_threshold_db=-30\ndynamics_ratio=4\ndynamics_knee_db=3\ndynamics_range_db=4\n"
+      "dynamics_punch=.5\ndynamics_fast_ms=10\ndynamics_body_ms=100\ndynamics_engage_ms=25\n"
+      "dynamics_recover_ms=200\ndynamics_onset_db=2\ndynamics_onset_width_db=5\ndynamics_floor_db=-"
+      "100\n",
+      {});
+  REQUIRE(c);
+  const auto& d = c->dynamics;
+  CHECK(d.amount == .75 && d.frequency_hz == 90 && d.q == 1.1 && d.punch_preserve == .5);
+  CHECK(d.curve.threshold_db == -30 && d.curve.ratio == 4 && d.curve.knee_db == 3 &&
+        d.curve.range_db == 4);
+  CHECK(d.fast_seconds == .01 && d.body_seconds == .1 && d.engage_seconds == .025 &&
+        d.recover_seconds == .2);
+  CHECK(d.onset_db == 2 && d.onset_width_db == 5 && d.floor_db == -100);
+  for (auto bad :
+       {"dynamics_amount=2", "dynamics_punch=-1", "dynamics_fast_ms=0", "dynamics_body_ms=1",
+        "dynamics_frequency_hz=nan", "dynamics_ratio=.5", "dynamics_range_db=121",
+        "dynamics_typo=1", "dynamics_amount=.5\ndynamics_amount=.7", "dynamics_engage_ms=+-3"})
+    CHECK(!wav_app::parse(bad, {}));
+  c->dynamics.frequency_hz = 30000;
+  std::array<vtr::signal_filter::section_coefficients, 4> co{};
+  CHECK(!wav_app::prepare({vtr::wav::format::pcm_s16, 2, 48000}, *c, co));
+}
+TEST_CASE("contour-wav: selected dynamics requires storage while zero strength needs none") {
+  using namespace vtr;
+  std::array<std::byte, 48> file{};
+  REQUIRE(wav::write_header({wav::format::pcm_s16, 2, 48000}, 1, file));
+  memory_source source{file};
+  auto h = wav_app::inspect(source);
+  REQUIRE(h);
+  wav_app::settings cfg;
+  cfg.dynamics.amount = 1;
+  std::array<signal_filter::section_coefficients, 4> co{};
+  REQUIRE(wav_app::prepare(h->info(), cfg, co));
+  std::array<signal_filter::section_state, 8> states{};
+  std::array<double, 2> scratch{};
+  std::array<float, 512> samples{};
+  std::array<std::byte, 4096> bytes{};
+  wav_app::workspace work{states, scratch, samples, bytes};
+  memory_sink sink;
+  CHECK(!wav_app::render(source, sink, *h, cfg, co, work));
+  CHECK(sink.bytes.empty());
+  std::array<signal_filter::section_state, 2> ds{};
+  std::array<audio_dynamics::group_state, 1> gs{};
+  std::array<double, 2> band{};
+  work.dynamics_states = ds;
+  work.dynamics_groups = gs;
+  work.dynamics_bands = band;
+  CHECK(!wav_app::render(source, sink, *h, cfg, co, work));
+  CHECK(sink.bytes.empty());
+  cfg.strength = 0;
+  REQUIRE(wav_app::render(source, sink, *h, cfg, co, work));
+  CHECK(!sink.bytes.empty());
+}
+TEST_CASE("contour-wav: dynamics composition matches independent long double frame reference") {
+  using namespace vtr;
+  constexpr std::size_t frames = 1024, tail = 32, channels = 2;
+  std::array<float, frames * channels> input{};
+  for (std::size_t i = 0; i < frames; ++i) {
+    input[2 * i] = static_cast<float>(static_cast<int>(i * 73 % 257) - 128) / 256;
+    input[2 * i + 1] = -input[2 * i];
+  }
+  std::vector<std::byte> file(44 + input.size() * 2);
+  REQUIRE(wav::write_header({wav::format::pcm_s16, 2, 48000}, frames, file));
+  REQUIRE(audio_sample::encode(wav::format::pcm_s16, input, std::span(file).subspan(44)));
+  memory_source source{file};
+  auto header = wav_app::inspect(source);
+  REQUIRE(header);
+  wav_app::settings cfg;
+  cfg.strength = .6;
+  cfg.gain_db = -3;
+  cfg.tail_frames = tail;
+  cfg.dynamics.amount = .8;
+  cfg.dynamics.punch_preserve = .5;
+  cfg.dynamics.curve = {-80, 3, 0, 3};
+  std::array<signal_filter::section_coefficients, 4> co{};
+  REQUIRE(wav_app::prepare(header->info(), cfg, co));
+  std::array<signal_filter::section_state, 8> states{};
+  std::array<double, 2> scratch{};
+  std::array<float, 512> samples{};
+  std::array<std::byte, 4096> bytes{};
+  std::array<signal_filter::section_state, 2> dband{};
+  std::array<audio_dynamics::group_state, 1> groups{};
+  std::array<double, 2> bands{};
+  std::array<double, 1> energy{};
+  memory_sink sink;
+  REQUIRE(wav_app::render(source, sink, *header, cfg, co,
+                          {states, scratch, samples, bytes, dband, groups, bands, energy}));
+  memory_source output{sink.bytes};
+  auto out_header = wav_app::inspect(output);
+  REQUIRE(out_header);
+  std::array<float, (frames + tail) * channels> actual{};
+  REQUIRE(
+      audio_sample::decode(wav::format::float32, output.bytes.first(actual.size() * 4), actual));
+  // Independent DF2 recurrence and long-double design/control arithmetic.
+  std::array<std::array<long double, 2>, 8> z{};
+  std::array<std::array<long double, 2>, 2> bz{};
+  const long double omega = 96000.L * std::tan(std::acos(-1.L) * cfg.dynamics.frequency_hz / 48000);
+  const long double gamma = omega / static_cast<long double>(cfg.dynamics.q), k = 96000;
+  const long double den = omega * omega + gamma * k + k * k;
+  const std::array<long double, 5> bc{gamma * k / den, 0, -gamma * k / den,
+                                      2 * (omega * omega - k * k) / den,
+                                      (omega * omega - gamma * k + k * k) / den};
+  auto step = [](auto coeff, std::array<long double, 2>& s, long double x) {
+    const long double out = coeff[0] * x + s[0];
+    s = {coeff[1] * x + s[1] - coeff[3] * out, coeff[2] * x - coeff[4] * out};
+    return out;
+  };
+  long double fast = 0, body = 0, gain_db = 0;
+  const long double af =
+      std::exp(-1.L / (48000 * static_cast<long double>(cfg.dynamics.fast_seconds)));
+  const long double ab =
+      std::exp(-1.L / (48000 * static_cast<long double>(cfg.dynamics.body_seconds)));
+  const long double ae =
+      std::exp(-1.L / (48000 * static_cast<long double>(cfg.dynamics.engage_seconds)));
+  const long double ar =
+      std::exp(-1.L / (48000 * static_cast<long double>(cfg.dynamics.recover_seconds)));
+  for (std::size_t i = 0; i < frames + tail; ++i) {
+    std::array<long double, 2> v{}, b{}, dry{};
+    for (std::size_t c = 0; c < 2; ++c) {
+      dry[c] = i < frames ? input[2 * i + c] : 0;
+      v[c] = dry[c];
+      for (std::size_t s = 0; s < 4; ++s) {
+        const auto t = co[s];
+        v[c] = step(std::array<long double, 5>{t.b0, t.b1, t.b2, t.a1, t.a2}, z[c * 4 + s], v[c]);
+      }
+      b[c] = step(bc, bz[c], v[c]);
+    }
+    const long double p = (b[0] * b[0] + b[1] * b[1]) / 2;
+    fast = af * fast + (1 - af) * p;
+    body = ab * body + (1 - ab) * p;
+    long double target = 0;
+    if (body >= 1e-12L) {
+      const auto level = 10 * std::log10(body);
+      const auto onset =
+          std::clamp((10 * std::log10(std::max(fast, 1e-12L)) - level - 3) / 6, 0.L, 1.L);
+      const auto cut = std::clamp((level + 80) * (1 - 1 / 3.L), 0.L, 3.L);
+      target = -static_cast<long double>(cfg.dynamics.amount) *
+               (1 - static_cast<long double>(cfg.dynamics.punch_preserve) * onset) * cut;
+    }
+    const auto a = target < gain_db ? ae : ar;
+    gain_db = a * gain_db + (1 - a) * target;
+    const auto gain = std::pow(10.L, gain_db / 20);
+    for (std::size_t c = 0; c < 2; ++c) {
+      const auto wet = v[c] + (gain - 1) * b[c];
+      const auto expected = ((1 - static_cast<long double>(cfg.strength)) * dry[c] +
+                             static_cast<long double>(cfg.strength) * wet) *
+                            std::pow(10.L, static_cast<long double>(cfg.gain_db) / 20);
+      CHECK(std::abs(static_cast<long double>(actual[2 * i + c]) - expected) < 2e-7L);
+    }
+  }
+  CHECK(groups[0].gain_db < -.1); // Ensures the dynamic branch was exercised.
 }
 TEST_CASE("contour-wav: bounded partial IO composition matches independent 80 digit oracle") {
   for (const auto& fixture : zo_test_data::fixtures) {

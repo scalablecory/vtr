@@ -16,6 +16,14 @@ bisection and product-based deflation, rejecting unrepresentable results.
 `peaking` implements the RBJ/W3C Q-based peaking EQ formula with frequency
 strictly between zero and Nyquist and gain within ±120 dB.
 
+`<vtr/filter_design/bands.hpp>` adds `normalized_bandpass(rate,frequency,Q)`:
+a prewarped unity-center, fixed-pole bandpass for parallel gain weighting.
+`1+(g-1)*B` has magnitude between g and one for frozen g in [0,1] in the exact
+reference. Rounded coefficients and dynamic modulation require their own error
+and transient checks; this is not a sample-peak limiter. Frequency is positive
+and strictly below Nyquist; Q is positive. Unrepresentable/stability failures
+remain explicit errors.
+
 All returned stored sections pass signal-filter validation. Invalid/nonfinite
 parameters, overflow, inadequate factor reconstruction and rounded instability
 return errors; arbitrary ill-conditioned input is not promised to factor. The

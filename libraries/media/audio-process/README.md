@@ -25,6 +25,18 @@ input implements a caller-selected tail; EOF/graph scheduling/control events
 belong to the surrounding driver. Arbitrary section/channel counts are bounded
 by caller storage and checked size arithmetic.
 
+`basic_cascade<WetStage>` optionally composes a statically selected binary64
+frame stage after section evaluation and before dry/wet blending/output gain.
+`cascade` remains the empty-stage alias; `[[no_unique_address]]` and compile-time
+branches keep that path free of stage fields/work. A selected stage implements
+`valid(channels)`, `aliases(pointer,bytes)`, `reset()`, and
+`process(span<double>) -> expected<void,fault>`. Its immutable/exclusive borrows
+must outlive the outer binding, participate in alias checks and be independent
+of the outer coefficient/state/frame scratch. Stage errors are sticky and
+frame-atomic at the outer boundary. Detailed stage state/error stays with the
+borrowed stage object rather than adding fields to the base filter. Zero global
+strength skips the entire wet stage. Reset also resets the selected stage.
+
 ## Ownership
 
 Synchronous, no retained input/output views beyond documented binding borrows.

@@ -76,3 +76,45 @@ config errors, truncation and input/output alias preservation. Native reference
 tests use committed 80-digit fixtures; fuzz targets cover WAV, sample decoding
 and config parsing. Exact validation results and open performance measurements
 are tracked in the owning [plan](../../plan/adhoc/smartvektor-patents.md).
+
+## Optional bass dynamics
+
+Use [bass-dynamics.conf](bass-dynamics.conf) as an experimental starting point:
+
+```sh
+build/linux-gcc/vtr/contour-wav/contour_wav input.wav output.wav examples/contour-wav/bass-dynamics.conf
+```
+
+This applies a fixed-pole dynamic bass band after static EQ and before global
+strength/output gain. It reduces sustained energy above threshold and relaxes
+that reduction during rising energy. It does not boost attacks above the static
+contour. All channels share a mean-power detector/gain; opposite-polarity channels
+do not cancel in detection. The library separately supports explicit link groups.
+
+| Key | Meaning / accepted domain |
+| --- | --- |
+| `dynamics_amount` | [0,1], default 0 disables the stage |
+| `dynamics_frequency_hz`, `dynamics_q` | Center strictly between zero and Nyquist; positive Q |
+| `dynamics_threshold_db` | Post-EQ band mean-square level, -600..600 dBFS |
+| `dynamics_ratio` | At least one; one gives no reduction |
+| `dynamics_knee_db`, `dynamics_range_db` | Soft-knee width and maximum reduction, 0..120 dB |
+| `dynamics_punch` | [0,1] onset relief, not positive attack boost |
+| `dynamics_fast_ms`, `dynamics_body_ms` | Positive power time constants; body greater than fast |
+| `dynamics_engage_ms`, `dynamics_recover_ms` | Positive dB gain-smoothing time constants |
+| `dynamics_onset_db`, `dynamics_onset_width_db` | Nonnegative onset threshold and positive transition width |
+| `dynamics_floor_db` | -600..0 dB control floor; does not gate audio |
+
+Tau is time to reach 1-1/e of a step, not a hold or full-settling time. A full-scale
+sine is -3.0103 dBFS in this power-level convention. Threshold depends on the
+post-EQ signal; the example is not a preferred/calibrated voicing. Global strength
+zero uses the original dry path and needs no dynamics workspace.
+
+The selected application path queries C band states, one group state, C band
+doubles and one energy double in addition to existing storage. Group state includes
+three doubles and a cold channel count. There is no lookahead or added buffering
+latency. Histories still affect response and explicit zero tails. Libraries allocate
+nothing; the host checks every additional allocation before creating output.
+
+Gain modulation can create harmonics/IMD and transient overshoot. Bounded gain
+is not a peak limiter, and a causal recovery cannot guarantee unchanged kicks
+arriving over preexisting reduction. Integer clipping policy remains explicit.

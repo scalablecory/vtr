@@ -13,6 +13,7 @@
 #include <limits>
 #include <new>
 #include <span>
+#include <vtr/contour/dynamics.hpp>
 #include <vtr/contour/model.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/wav/wav.hpp>
@@ -761,6 +762,38 @@ TEST_CASE("zo model: excited crossfade is invariant to windows budgets and backp
   CHECK(b.frames.transition_remaining() == 0);
 }
 
+TEST_CASE("audio libraries: optional dynamics preparation and streaming allocate nothing") {
+  std::array<vtr::signal_filter::section_state, 8> states{};
+  std::array<vtr::signal_filter::section_state, 2> band{};
+  std::array<vtr::audio_dynamics::group_state, 1> groups{};
+  std::array<double, 2> scratch{}, bands{};
+  std::array<double, 1> energy{};
+  std::array<float, 128> input{}, output{};
+  for (std::size_t i = 0; i < input.size(); ++i)
+    input[i] = input_at(i) * .25f;
+  bool ok = true;
+  {
+    allocation_watch::scope watch;
+    auto co = vtr::contour::prepare(11111.25);
+    vtr::audio_dynamics::config cfg;
+    cfg.amount = 1;
+    cfg.curve.threshold_db = -80;
+    auto p = vtr::audio_dynamics::prepare(11111.25, cfg);
+    auto size = vtr::audio_dynamics::requirements(2);
+    vtr::audio_dynamics::processor dynamics;
+    ok = co.has_value() && p.has_value() && size.has_value();
+    ok = ok && dynamics.bind(*p, 2, band, groups, bands, energy).has_value();
+    vtr::contour::dynamic_cascade filter;
+    ok = ok && filter.bind(*co, 2, states, scratch, .73, 1, {&dynamics}).has_value();
+    for (unsigned i = 0; i < 100; ++i)
+      ok = ok && filter.process(input, output).produced == 64;
+    filter.reset();
+    filter.unbind();
+    dynamics.unbind();
+  }
+  CHECK(ok);
+  CHECK(allocation_watch::calls == 0);
+}
 TEST_CASE("audio libraries: public prepare conversion and processing allocate nothing") {
   std::array<vtr::signal_filter::section_state, 8> states{};
   std::array<double, 2> scratch{};

@@ -1,0 +1,6 @@
+dynamics_amount=0.75
+dynamics_frequency_hz=120
+dynamics_range_db=3
+dynamics_punch=0.5
+dynamics_fast_ms=20
+dynamics_body_ms=120

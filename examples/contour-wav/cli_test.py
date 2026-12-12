@@ -116,4 +116,37 @@ with tempfile.TemporaryDirectory() as directory:
     source.write_bytes(original);config.write_text('unknown=1\n')
     result=run(source,output,config)
     assert result.returncode!=0 and b'configuration' in result.stderr and not output.exists()
-print('WAV CLI independent PCM/float decoding, DSP, config and file-failure checks passed')
+    source.write_bytes(original)
+    common='strength=.6\ngain_db=-3\noutput=float32\n'
+    config.write_text(common)
+    result=run(source,output,config);assert result.returncode==0,result.stderr
+    baseline=output.read_bytes();output.unlink()
+    config.write_text(common+'dynamics_amount=0\n')
+    result=run(source,output,config);assert result.returncode==0,result.stderr
+    assert output.read_bytes()==baseline
+    output.unlink()
+    config.write_text(common+'dynamics_amount=1\ndynamics_threshold_db=-90\n'
+                      'dynamics_range_db=6\ndynamics_punch=0\n')
+    result=run(source,output,config);assert result.returncode==0,result.stderr
+    changed=output.read_bytes()
+    def floats(data):
+        at=12
+        while at<len(data):
+            name=data[at:at+4];size=struct.unpack_from('<I',data,at+4)[0]
+            if name==b'data':return struct.unpack('<'+'f'*(size//4),data[at+8:at+8+size])
+            at+=8+size+(size&1)
+        raise AssertionError('missing data')
+    assert max(abs(a-b) for a,b in zip(floats(changed),floats(baseline)))>1e-7
+    output.unlink()
+    config.write_text('strength=0\noutput=pcm16\ndynamics_amount=1\n')
+    result=run(source,output,config);assert result.returncode==0,result.stderr
+    with wave.open(str(output),'rb') as f:
+        assert list(struct.unpack('<'+'h'*len(values),f.readframes(1200)))==values
+    output.unlink()
+    for bad in ['dynamics_amount=2','dynamics_amount=.5\ndynamics_amount=.7',
+                'dynamics_body_ms=1','dynamics_typo=1',
+                'dynamics_amount=1\ndynamics_frequency_hz=25000']:
+        config.write_text(bad)
+        result=run(source,output,config)
+        assert result.returncode!=0 and not output.exists()
+print('WAV CLI independent PCM/float decoding, dynamics, bypass and file-failure checks passed')

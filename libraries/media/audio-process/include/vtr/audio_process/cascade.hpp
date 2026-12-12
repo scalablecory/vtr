@@ -5,6 +5,7 @@
 #include <expected>
 #include <limits>
 #include <span>
+#include <type_traits>
 #include <vtr/signal_filter/section.hpp>
 
 namespace vtr::audio_process {
@@ -20,7 +21,8 @@ enum class error {
   malformed_view,
   nonfinite_input,
   arithmetic_overflow,
-  output_overflow
+  output_overflow,
+  stage_failure
 };
 struct fault {
   error code;
@@ -54,7 +56,15 @@ struct progress {
   reason why = reason::need_input;
   fault detail{};
 };
-class cascade {
+// Optional stage protocol: valid(channels), aliases(pointer,bytes), reset(), and
+// process(span<double>) -> expected<void,fault>. Borrows must survive until unbind.
+struct no_stage {
+  bool valid(std::size_t) const noexcept { return true; }
+  bool aliases(const void*, std::size_t) const noexcept { return false; }
+  void reset() noexcept {}
+};
+template <class WetStage = no_stage>
+class basic_cascade {
   std::span<const section_coefficients> coefficients_{};
   std::span<section_state> state_{};
   std::span<double> scratch_{};
@@ -62,6 +72,7 @@ class cascade {
   double strength_ = 1, gain_ = 1;
   phase phase_ = phase::unbound;
   fault fault_{error::unbound};
+  [[no_unique_address]] WetStage stage_{};
 
 public:
   // Every call is synchronous. No input history/lookahead: one interleaved frame
@@ -69,7 +80,8 @@ public:
   static constexpr std::size_t input_window_frames = 1, output_window_frames = 1;
   std::expected<void, error> bind(std::span<const section_coefficients> co, std::size_t channels,
                                   std::span<section_state> states, std::span<double> scratch,
-                                  double strength = 1, double gain = 1) noexcept {
+                                  double strength = 1, double gain = 1,
+                                  WetStage stage = {}) noexcept {
     const auto size = requirements(channels, co.size());
     if (!size)
       return std::unexpected(size.error());
@@ -87,21 +99,33 @@ public:
     for (const auto& c : co)
       if (!signal_filter::validate(c))
         return std::unexpected(error::invalid_coefficients);
+    if constexpr (!std::is_same_v<WetStage, no_stage>) {
+      if (!stage.valid(channels))
+        return std::unexpected(error::invalid_parameter);
+      if (stage.aliases(co.data(), co.size_bytes()) ||
+          stage.aliases(states.data(), states.size_bytes()) ||
+          stage.aliases(scratch.data(), scratch.size_bytes()))
+        return std::unexpected(error::alias);
+    }
     coefficients_ = co;
     state_ = states;
     scratch_ = scratch;
     channels_ = channels;
     strength_ = strength;
     gain_ = gain;
+    stage_ = stage;
     reset();
     return {};
   }
   phase lifecycle() const noexcept { return phase_; }
   void reset() noexcept {
     std::fill(state_.begin(), state_.end(), section_state{});
+    if constexpr (!std::is_same_v<WetStage, no_stage>)
+      stage_.reset();
     phase_ = channels_ ? phase::open : phase::unbound;
   }
-  void unbind() noexcept { *this = cascade{}; }
+  void unbind() noexcept { *this = basic_cascade{}; }
+  const WetStage& wet_stage() const noexcept { return stage_; }
   progress process(std::span<const float> input, std::span<float> output,
                    std::size_t budget = std::numeric_limits<std::size_t>::max()) noexcept {
     progress r;
@@ -128,6 +152,10 @@ public:
         overlap(input.data(), in_bytes, coefficients_.data(), coefficients_.size_bytes()) ||
         overlap(output.data(), out_bytes, coefficients_.data(), coefficients_.size_bytes()))
       return fail({error::alias});
+    if constexpr (!std::is_same_v<WetStage, no_stage>) {
+      if (stage_.aliases(input.data(), in_bytes) || stage_.aliases(output.data(), out_bytes))
+        return fail({error::alias});
+    }
     const auto in_frames = input.size() / channels_, out_frames = output.size() / channels_;
     while (r.consumed < in_frames && r.produced < out_frames && budget) {
       for (std::size_t c = 0; c < channels_; ++c)
@@ -144,14 +172,35 @@ public:
           state = next.next;
           x = next.output;
         }
-        const double dry = input[at + c];
-        scratch_[c] = (strength_ == 0   ? dry
-                       : strength_ == 1 ? x
-                                        : (1 - strength_) * dry + strength_ * x) *
-                      gain_;
-        if (!fmath::isfinite(scratch_[c]) ||
-            fmath::fabs(scratch_[c]) > std::numeric_limits<float>::max())
-          return fail({error::output_overflow, c});
+        if constexpr (std::is_same_v<WetStage, no_stage>) {
+          const double dry = input[at + c];
+          scratch_[c] = (strength_ == 0   ? dry
+                         : strength_ == 1 ? x
+                                          : (1 - strength_) * dry + strength_ * x) *
+                        gain_;
+          if (!fmath::isfinite(scratch_[c]) ||
+              fmath::fabs(scratch_[c]) > std::numeric_limits<float>::max())
+            return fail({error::output_overflow, c});
+        } else {
+          scratch_[c] = x;
+        }
+      }
+      if constexpr (!std::is_same_v<WetStage, no_stage>) {
+        if (strength_ != 0) {
+          const auto result = stage_.process(scratch_);
+          if (!result)
+            return fail(result.error());
+        }
+        for (std::size_t c = 0; c < channels_; ++c) {
+          const double dry = input[at + c], x = scratch_[c];
+          scratch_[c] = (strength_ == 0   ? dry
+                         : strength_ == 1 ? x
+                                          : (1 - strength_) * dry + strength_ * x) *
+                        gain_;
+          if (!fmath::isfinite(scratch_[c]) ||
+              fmath::fabs(scratch_[c]) > std::numeric_limits<float>::max())
+            return fail({error::output_overflow, c});
+        }
       }
       for (std::size_t c = 0; c < channels_; ++c)
         output[r.produced * channels_ + c] = static_cast<float>(scratch_[c]);
@@ -164,4 +213,5 @@ public:
     return r;
   }
 };
+using cascade = basic_cascade<>;
 } // namespace vtr::audio_process

@@ -1,8 +1,37 @@
 #include <complex>
 #include <limits>
+#include <vtr/filter_design/bands.hpp>
 #include <vtr/filter_design/design.hpp>
 #include <vtr/testing/testing.hpp>
 using namespace vtr::filter_design;
+TEST_CASE("filter-design: normalized bandpass has unity center and bounded parallel cuts") {
+  for (double rate : {10000., 11111.25, 48000., 192000.})
+    for (double frequency : {40., 120., 1000.}) {
+      auto c = normalized_bandpass(rate, frequency, .7);
+      REQUIRE(c);
+      for (double multiple : {.1, .5, 1., 2., 4.}) {
+        const long double f = static_cast<long double>(frequency) * multiple;
+        const auto z = std::polar(1.L, -2 * std::acos(-1.L) * f / rate);
+        const auto actual =
+            (static_cast<long double>(c->b0) + static_cast<long double>(c->b1) * z +
+             static_cast<long double>(c->b2) * z * z) /
+            (1.L + static_cast<long double>(c->a1) * z + static_cast<long double>(c->a2) * z * z);
+        const long double r =
+            std::tan(std::acos(-1.L) * f / rate) / std::tan(std::acos(-1.L) * frequency / rate);
+        const auto numerator = std::complex<long double>(0, r / .7L);
+        const auto expected = numerator / (1 - r * r + numerator);
+        CHECK(std::abs(actual - expected) < 2e-9L);
+        if (multiple == 1)
+          CHECK(std::abs(actual - 1.L) < 2e-9L);
+        for (long double gain : {.25L, .5L, 1.L}) {
+          const auto h = std::abs(1.L + (gain - 1) * actual);
+          CHECK(h >= gain - 2e-9L && h <= 1 + 2e-9L);
+        }
+      }
+    }
+  CHECK(!normalized_bandpass(48000, 24000, .7));
+  CHECK(!normalized_bandpass(48000, 120, 0));
+}
 TEST_CASE("filter-design: bilinear agrees with independent analog transfer") {
   for (double rate : {10000., 11111.25, 48000., 192000.}) {
     auto c = bilinear({0, .01, .0001}, {1, .1, .00001}, rate);

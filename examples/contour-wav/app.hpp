@@ -6,7 +6,7 @@
 #include <expected>
 #include <span>
 #include <string_view>
-#include <vtr/contour/model.hpp>
+#include <vtr/contour/dynamics.hpp>
 #include <vtr/wav/wav.hpp>
 
 namespace wav_app {
@@ -21,6 +21,7 @@ struct settings {
   vtr::audio_sample::clipping clipping = vtr::audio_sample::clipping::reject;
   std::uint32_t tail_frames = 0;
   std::span<band> bands{};
+  vtr::audio_dynamics::config dynamics{};
 };
 enum class error {
   config,
@@ -144,6 +145,40 @@ inline std::expected<settings, error> parse(std::string_view text, std::span<ban
         cfg.output = f::float64;
       else
         return std::unexpected(error::config);
+    } else if (key.starts_with("dynamics_")) {
+      struct parameter {
+        std::string_view key;
+        double* value;
+        bool milliseconds = false;
+      };
+      const parameter parameters[]{{"dynamics_amount", &cfg.dynamics.amount},
+                                   {"dynamics_frequency_hz", &cfg.dynamics.frequency_hz},
+                                   {"dynamics_q", &cfg.dynamics.q},
+                                   {"dynamics_threshold_db", &cfg.dynamics.curve.threshold_db},
+                                   {"dynamics_ratio", &cfg.dynamics.curve.ratio},
+                                   {"dynamics_knee_db", &cfg.dynamics.curve.knee_db},
+                                   {"dynamics_range_db", &cfg.dynamics.curve.range_db},
+                                   {"dynamics_punch", &cfg.dynamics.punch_preserve},
+                                   {"dynamics_fast_ms", &cfg.dynamics.fast_seconds, true},
+                                   {"dynamics_body_ms", &cfg.dynamics.body_seconds, true},
+                                   {"dynamics_engage_ms", &cfg.dynamics.engage_seconds, true},
+                                   {"dynamics_recover_ms", &cfg.dynamics.recover_seconds, true},
+                                   {"dynamics_onset_db", &cfg.dynamics.onset_db},
+                                   {"dynamics_onset_width_db", &cfg.dynamics.onset_width_db},
+                                   {"dynamics_floor_db", &cfg.dynamics.floor_db}};
+      bool found = false;
+      for (std::size_t i = 0; i < std::size(parameters); ++i)
+        if (key == parameters[i].key) {
+          double x = 0;
+          if (!number(value, x))
+            return std::unexpected(error::config);
+          *parameters[i].value = parameters[i].milliseconds ? x * .001 : x;
+          flag = 1u << (7 + i);
+          found = true;
+          break;
+        }
+      if (!found)
+        return std::unexpected(error::config);
     } else
       return std::unexpected(error::config);
     if (seen & flag)
@@ -151,6 +186,8 @@ inline std::expected<settings, error> parse(std::string_view text, std::span<ban
     seen |= flag;
   }
   cfg.bands = bands.first(count);
+  if (!vtr::audio_dynamics::valid(cfg.dynamics))
+    return std::unexpected(error::config);
   return cfg;
 }
 template <class Source>
@@ -201,6 +238,8 @@ prepare(vtr::wav::description format, settings cfg,
     return std::unexpected(base.error() == vtr::contour::error::invalid_rate
                                ? error::unsupported_rate
                                : error::design);
+  if (!vtr::audio_dynamics::prepare(format.sample_rate, cfg.dynamics))
+    return std::unexpected(error::design);
   std::copy(base->begin(), base->end(), sections.begin());
   for (std::size_t i = 0; i < cfg.bands.size(); ++i) {
     const auto b = cfg.bands[i];
@@ -216,14 +255,21 @@ struct workspace {
   std::span<double> scratch;
   std::span<float> samples;
   std::span<std::byte> bytes;
+  std::span<vtr::signal_filter::section_state> dynamics_states{};
+  std::span<vtr::audio_dynamics::group_state> dynamics_groups{};
+  std::span<double> dynamics_bands{}, dynamics_energy{};
 };
+inline bool dynamics_enabled(settings cfg) noexcept {
+  return cfg.dynamics.amount > 0 && cfg.strength > 0;
+}
 // Source is positioned at first audio byte. Fixed 256-frame working blocks,
 // caller storage, partial I/O handling; same composition used by the file app
 // and deterministic memory-source/sink tests. Zero-extension tail is explicit.
-template <class Source, class Sink>
+template <class Source, class Sink, class Stage = vtr::audio_process::no_stage>
 std::expected<void, error>
-render(Source& source, Sink& sink, const vtr::wav::reader& reader, settings cfg,
-       std::span<const vtr::signal_filter::section_coefficients> sections, workspace work) {
+render_with_stage(Source& source, Sink& sink, const vtr::wav::reader& reader, settings cfg,
+                  std::span<const vtr::signal_filter::section_coefficients> sections,
+                  workspace work, Stage stage = {}) {
   const auto in = reader.info();
   auto out = in;
   out.encoding = cfg.output;
@@ -237,9 +283,9 @@ render(Source& source, Sink& sink, const vtr::wav::reader& reader, settings cfg,
   auto written = vtr::wav::write_header(out, total, header);
   if (!written)
     return std::unexpected(error::size_overflow);
-  vtr::audio_process::cascade filter;
+  vtr::audio_process::basic_cascade<Stage> filter;
   if (!filter.bind(sections, channels, work.states, work.scratch, cfg.strength,
-                   vtr::fmath::pow(10, cfg.gain_db / 20)))
+                   vtr::fmath::pow(10, cfg.gain_db / 20), stage))
     return std::unexpected(error::process);
   if (auto r = write_all(sink, std::span(header).first(*written)); !r)
     return r;
@@ -289,5 +335,21 @@ render(Source& source, Sink& sink, const vtr::wav::reader& reader, settings cfg,
       return r;
   }
   return {};
+}
+template <class Source, class Sink>
+std::expected<void, error>
+render(Source& source, Sink& sink, const vtr::wav::reader& reader, settings cfg,
+       std::span<const vtr::signal_filter::section_coefficients> sections, workspace work) {
+  if (!dynamics_enabled(cfg))
+    return render_with_stage(source, sink, reader, cfg, sections, work);
+  const auto plan = vtr::audio_dynamics::prepare(reader.info().sample_rate, cfg.dynamics);
+  if (!plan)
+    return std::unexpected(error::design);
+  vtr::audio_dynamics::processor dynamics;
+  if (!dynamics.bind(*plan, reader.info().channels, work.dynamics_states, work.dynamics_groups,
+                     work.dynamics_bands, work.dynamics_energy))
+    return std::unexpected(error::storage);
+  return render_with_stage(source, sink, reader, cfg, sections, work,
+                           vtr::contour::dynamics_stage{&dynamics});
 }
 } // namespace wav_app

@@ -26,6 +26,16 @@ prepared by filter-design and appended by the consumer; there is no fixed limit
 on their count in the processing library. No original-unit texture, nonlinearity
 or hardware fidelity is asserted. Depends on audio-process and filter-design.
 
+`<vtr/contour/dynamics.hpp>` is a separate opt-in composition with
+`dynamic_cascade` and a `dynamics_stage` borrowing a caller-owned
+`audio_dynamics::processor`. Bind that processor first, then pass `{&processor}`
+as the final cascade bind argument. The selected stage runs before global
+strength/output gain, with binary64 intermediates. Keep the processor, its plan
+and all storage alive until unbind; inspect its `last_fault()` for group/detail
+when the outer filter reports `stage_failure`. Default `model.hpp` carries no
+dynamics state or execution; `contour_static_no_dynamics` checks the minimal
+example for absent envelope/gain/dynamics symbols.
+
 ## Ownership
 
 Synchronous; coefficients are returned by value with no retained views.

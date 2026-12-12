@@ -6,6 +6,10 @@ with retained analytic/numerical probes, not an implemented production effect or
 a listening result. [Owning plan](../../../plan/adhoc/smartvektor-patents.md),
 [earlier improvement study](../smartvektor/beyond-patents.md).
 
+Subsequent implementation/evidence is tracked in
+[bass-dynamics-implementation.md](bass-dynamics-implementation.md); the analysis
+below retains its original proposal/reference scope.
+
 ## Recommendation
 
 Add an optional feedforward dynamic bass band after the existing static contour

@@ -4,6 +4,62 @@
 #include <vtr/audio_process/cascade.hpp>
 #include <vtr/testing/testing.hpp>
 using namespace vtr::audio_process;
+struct test_stage {
+  std::size_t* calls = nullptr;
+  bool residual = false, fail = false;
+  bool valid(std::size_t c) const noexcept { return c == 1 && calls; }
+  bool aliases(const void* p, std::size_t n) const noexcept {
+    return overlap(p, n, calls, sizeof(*calls));
+  }
+  void reset() noexcept {
+    if (calls)
+      *calls = 0;
+  }
+  std::expected<void, fault> process(std::span<double> frame) noexcept {
+    ++*calls;
+    if (fail)
+      return std::unexpected(fault{error::stage_failure});
+    frame[0] = residual ? (frame[0] - 1) * 1073741824. : frame[0] * 3;
+    return {};
+  }
+};
+TEST_CASE(
+    "audio-process: optional wet stage runs before blend and preserves binary64 intermediates") {
+  std::array<section_coefficients, 1> co{{{1 + 0x1p-30, 0, 0, 0, 0}}};
+  std::array<section_state, 1> state{};
+  std::array<double, 1> work{};
+  std::size_t calls = 0;
+  basic_cascade<test_stage> f;
+  REQUIRE(f.bind(co, 1, state, work, 1, 1, {&calls, true, false}));
+  std::array<float, 1> in{1}, out{7};
+  auto p = f.process(in, out);
+  CHECK(p.produced == 1 && out[0] == 1 && calls == 1); // A float32 intermediate would produce zero.
+  co[0].b0 = 2;
+  REQUIRE(f.bind(co, 1, state, work, .5, .5, {&calls, false, false}));
+  in[0] = .25f;
+  REQUIRE(f.process(in, out).produced == 1);
+  CHECK(out[0] == .4375f);
+  CHECK(f.process(in, {}).why == reason::need_output && calls == 1);
+}
+TEST_CASE(
+    "audio-process: optional stage failures are atomic sticky and bypassed at zero strength") {
+  std::array<section_coefficients, 1> co{};
+  std::array<section_state, 1> state{};
+  std::array<double, 1> work{};
+  std::size_t calls = 0;
+  basic_cascade<test_stage> f;
+  CHECK(!f.bind(co, 1, state, work, 1, 1, {}));
+  REQUIRE(f.bind(co, 1, state, work, 1, 1, {&calls, false, true}));
+  std::array<float, 1> in{2}, out{7};
+  auto p = f.process(in, out);
+  CHECK(p.consumed == 1 && p.produced == 0 && out[0] == 7 &&
+        p.detail.code == error::stage_failure && calls == 1);
+  CHECK(f.process(in, out).why == reason::failed && calls == 1);
+  co[0].b0 = std::numeric_limits<double>::max();
+  REQUIRE(f.bind(co, 1, state, work, 0, 1, {&calls, false, true}));
+  p = f.process(in, out);
+  CHECK(p.produced == 1 && out == in && calls == 0 && state[0] == section_state{});
+}
 TEST_CASE("audio-process: caller storage many sections and partition invariance") {
   std::array<section_coefficients, 17> co{};
   for (auto& c : co)

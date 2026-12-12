@@ -63,6 +63,8 @@ struct close_file {
 };
 template <class T>
 auto allocate(std::size_t n) {
+  if (!n)
+    return std::unique_ptr<T, free_memory>{};
   return std::unique_ptr<T, free_memory>(n > std::numeric_limits<std::size_t>::max() / sizeof(T)
                                              ? nullptr
                                              : static_cast<T*>(std::calloc(n, sizeof(T))));
@@ -127,8 +129,24 @@ int main(int argc, char** argv) {
   const auto samples_count = std::size_t{256} * channels, bytes_count = samples_count * 8;
   auto samples = allocate<float>(samples_count);
   auto bytes = allocate<std::byte>(bytes_count);
+  const bool dynamics = wav_app::dynamics_enabled(*config);
+  const auto dynamic_size = vtr::audio_dynamics::requirements(channels);
+  if (!dynamic_size) {
+    std::fprintf(stderr, "dynamics storage size overflow\n");
+    return 1;
+  }
+  auto dynamic_states =
+      allocate<vtr::signal_filter::section_state>(dynamics ? dynamic_size->band_states : 0);
+  auto dynamic_groups =
+      allocate<vtr::audio_dynamics::group_state>(dynamics ? dynamic_size->groups : 0);
+  auto dynamic_bands = allocate<double>(dynamics ? dynamic_size->band_scratch : 0);
+  auto dynamic_energy = allocate<double>(dynamics ? dynamic_size->energy_scratch : 0);
   if (!states || !scratch || !samples || !bytes) {
     std::fprintf(stderr, "working storage allocation failed\n");
+    return 1;
+  }
+  if (dynamics && (!dynamic_states || !dynamic_groups || !dynamic_bands || !dynamic_energy)) {
+    std::fprintf(stderr, "dynamics allocation failed\n");
     return 1;
   }
   // Exclusive creation also rejects aliases/hardlinks of input without truncation.
@@ -138,11 +156,16 @@ int main(int argc, char** argv) {
     return 1;
   }
   io_file sink{output};
-  const auto result = wav_app::render(source, sink, *reader, *config, {co.get(), count},
-                                      {{states.get(), size->states},
-                                       {scratch.get(), size->scratch},
-                                       {samples.get(), samples_count},
-                                       {bytes.get(), bytes_count}});
+  const auto result =
+      wav_app::render(source, sink, *reader, *config, {co.get(), count},
+                      {{states.get(), size->states},
+                       {scratch.get(), size->scratch},
+                       {samples.get(), samples_count},
+                       {bytes.get(), bytes_count},
+                       {dynamic_states.get(), dynamics ? dynamic_size->band_states : 0},
+                       {dynamic_groups.get(), dynamics ? dynamic_size->groups : 0},
+                       {dynamic_bands.get(), dynamics ? dynamic_size->band_scratch : 0},
+                       {dynamic_energy.get(), dynamics ? dynamic_size->energy_scratch : 0}});
   const bool closed = std::fclose(output) == 0;
   if (!result || !closed) {
     std::fprintf(stderr, "%s\n", result ? "output close failed" : diagnostic(result.error()));

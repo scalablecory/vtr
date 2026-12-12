@@ -91,5 +91,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0047](0047-section-kernels-and-control-transitions.md) | Section kernels and explicit coefficient transitions | proposed |
 
 | [0061](0061-wav-and-file-audio-composition.md) | Reusable WAV and caller-backed file audio processing | proposed |
+| [0064](0064-bass-dynamics-and-wet-frame-stages.md) | Caller-backed bass dynamics and optional wet frame stages | proposed |
 
 Records are added to this index as they land.

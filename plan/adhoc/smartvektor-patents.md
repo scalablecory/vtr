@@ -464,6 +464,12 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
 
 ## Work items
 
+- [ ] Implement the owner-authorized bass dynamics change: independent envelope,
+      gain-curve and linked dynamic-band components, optional binary64 wet-frame
+      composition, WAV configuration/storage integration, meaningful numerical/
+      artifact/streaming tests, mutations, fuzzing, gates and fresh review.
+      Work is in progress under decision 0064; first version is causal bounded
+      sustain reduction with attack preservation, retaining static defaults.
 - [x] Analyze separating bass punch from sustained boom and its integration
       with Contour. See `research/projects/contour/bass-dynamics.md` and the
       retained standard-library probe. Quantify detector ripple, gain recovery
@@ -982,3 +988,17 @@ current research/design scope; they are not claimed complete by documentation.
   -4.299 dB after 5 ms from an initial -6 dB, limiting causal attack preservation.
   These are synthetic reference observations, not production or listening
   results. Runtime code/defaults remain unchanged; no PDFs were added.
+- 2026-12-12: Owner says "make this change". Implementing three reusable
+  primitives and optional binary64 wet-frame composition under decision 0064,
+  plus WAV controls/storage and deterministic simulation. Initial GCC run passes
+  74 native cases, CLI and three replays, including the independent long-double
+  dynamic pipeline and allocation watch. Added selected-storage and real-file
+  controls/bypass cases; gates, artifacts, mutations, fuzz and fresh review remain
+  open. Progress/evidence: `research/projects/contour/bass-dynamics-implementation.md`.
+- 2026-12-12: Current integrated GCC run passes all 75 native cases, independent
+  real-file CLI checks, three corpus replays and the new static-no-dynamics
+  symbol footprint check. All fifteen dynamics controls have explicit parser
+  value/unit assertions. Prepared/streaming dynamics remains allocation-free
+  under the positive-control instrumentation. Full format completes; optimized
+  build passes and 32-unit tidy is still running. Commit this coherent code
+  slice with gates/review/mutation/artifact validation still explicitly open.
