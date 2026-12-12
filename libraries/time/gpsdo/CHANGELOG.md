@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Review P13T-10: `efc_dither` forgets: its running gain estimate weighs each period's
+  sums by `1 - 1/dither_config::memory` (16 estimates; 0 keeps them all), so a gain that
+  changes with age or temperature is followed.
 - Phase 13 (decision 0055): `temperature_feedforward` regresses on differences of
   minute means 30 minutes apart, with a constant, so aging is a parameter of its own
   (`coefficients()[0]`, per second) instead of tempco learned during a swing (M3T-1's

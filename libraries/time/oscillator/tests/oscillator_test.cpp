@@ -118,6 +118,22 @@ TEST_CASE("oscillator: a PPS dropout restarts the windows instead of bridging th
   CHECK(*s.adev(0) < 1e-9);
 }
 
+// P13T-8, the limit decision 0058 states: with one pulse in 200 missing, ADEV is
+// reported up to factor 2^6 (129 consecutive pulses) and never at 2^7 (257).
+TEST_CASE("oscillator: dropouts every 200 pulses bound the reported averaging time at 64 s") {
+  oscillator::pps_statistics<8, 4096> s;
+  pps_rig r(steady_long(), 9, 1e-12);
+  for (int k = 0; k < 1990; ++k) { // ends 190 pulses after the last dropout
+    const double x = r.next();
+    if (k % 200 == 199)
+      s.gap();
+    else
+      s.push(ps(x));
+  }
+  CHECK(s.adev(6).has_value());
+  CHECK(!s.adev(7).has_value());
+}
+
 TEST_CASE("oscillator: statistics export four telemetry groups per oscillator") {
   oscillator::pps_statistics<3, 64> s;
   pps_rig r(steady_long(), 8, 1e-12);
@@ -224,29 +240,37 @@ TEST_CASE("oscillator: the PPS loop locks an OCXO within its bound and holds it 
   c.ocxo = {0.0, 1e-24, 1e-27, 1e-36};
   c.measurement_variance = 9e-18;
   c.max_steer = 1e-6;
-  loop_rig r(p, c, 3e-9, 21);
-  int lock_at = -1;
-  std::vector<double> te;
-  oscillator::pps_statistics<8, 4096> out_stats; // the disciplined output against truth
-  for (int k = 0; k < 4 * 3600; ++k) {
-    // Dropouts: one pulse in 200 missing, and a 30 s outage at 2 h.
-    const bool drop = (k % 200 == 199) || (k >= 7200 && k < 7230);
-    const auto o = r.step(drop);
-    if (lock_at < 0 && o.m == gpsdo::mode::lock)
-      lock_at = k;
-    if (k >= 3600) {
-      te.push_back(r.true_error());
-      out_stats.push(ps(r.true_error()));
+  // Decision 0058's bounds, tightened to what is measured (review P13T-9): seeds 21 to 28
+  // locked at 1134 to 1200 s, held 0.14 to 0.69 ns rms and an ADEV(128 s) of 3.0e-13 to
+  // 5.7e-12; the bounds are the largest with a margin of 1.25 to 1.5. These two hold the
+  // largest rms (23) and ADEV (22) of the eight; the others cost run time and add
+  // nothing.
+  for (std::uint64_t seed : {22, 23}) {
+    loop_rig r(p, c, 3e-9, seed);
+    int lock_at = -1;
+    std::vector<double> te;
+    oscillator::pps_statistics<8, 4096> out_stats; // the disciplined output against truth
+    for (int k = 0; k < 4 * 3600; ++k) {
+      // Dropouts: one pulse in 200 missing, and a 30 s outage at 2 h.
+      const bool drop = (k % 200 == 199) || (k >= 7200 && k < 7230);
+      const auto o = r.step(drop);
+      if (lock_at < 0 && o.m == gpsdo::mode::lock)
+        lock_at = k;
+      if (k >= 3600) {
+        te.push_back(r.true_error());
+        out_stats.push(ps(r.true_error()));
+      }
     }
+    double s2 = 0;
+    for (double x : te)
+      s2 += x * x;
+    const double rms = std::sqrt(s2 / static_cast<double>(te.size()));
+    std::printf("OCXO loop, seed %llu: lock at %d s, rms time error %.2f ns after 1 h, "
+                "ADEV(1 s) %.2e, ADEV(128 s) %.2e\n",
+                static_cast<unsigned long long>(seed), lock_at, rms * 1e9, *out_stats.adev(0),
+                *out_stats.adev(7));
+    CHECK(lock_at >= 0 && lock_at <= 1500); // decision 0058: lock within 25 minutes
+    CHECK(rms < 1e-9);                      // rms in lock
+    CHECK(*out_stats.adev(7) < 8e-12);      // the output at 128 s
   }
-  double s2 = 0;
-  for (double x : te)
-    s2 += x * x;
-  const double rms = std::sqrt(s2 / static_cast<double>(te.size()));
-  std::printf("OCXO loop: lock at %d s, rms time error %.2f ns after 1 h, ADEV(1 s) %.2e, "
-              "ADEV(128 s) %.2e\n",
-              lock_at, rms * 1e9, *out_stats.adev(0), *out_stats.adev(7));
-  CHECK(lock_at >= 0 && lock_at <= 1800); // decision 0058: lock within 30 minutes
-  CHECK(rms < 5e-9);                      // under 5 ns rms in lock
-  CHECK(*out_stats.adev(7) < 1e-10);      // the output at 128 s
 }

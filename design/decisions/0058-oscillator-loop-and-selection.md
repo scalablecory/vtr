@@ -47,8 +47,19 @@ Alternative 2.
   temperature are in one regression, so neither is learned as the other (M3T-1's
   confusion), and while the temperature does not move the tempco stays at its prior.
 
-Bounds (`oscillator_test`, seed 21): lock within 30 minutes; from 1 h to 4 h the
-output's rms time error below 5 ns and its ADEV at 128 s below 1e-10.
+Bounds (`oscillator_test`, seeds 22 and 23, the noisiest of 21 to 28): lock within 25
+minutes; from 1 h to 4 h
+the output's rms time error below 1 ns and its ADEV at 128 s below 8e-12. (Amended
+2026-12-11, review P13T-9: the first bounds, 30 minutes, 5 ns and 1e-10, were 12 and 28
+times what one seed measured; these are the largest of eight seeds with a margin of
+1.25 to 1.5.)
+
+Limit of the statistics (review P13T-8): since a dropout restarts the windows, the
+longest averaging time reported is bounded by the run of pulses between dropouts. ADEV
+at factor 2^i needs 2^(i+1) + 1 consecutive pulses: with one pulse in 200 missing (the
+rate of this decision's loop twin) nothing past 2^6 = 64 s is reported and `selector`
+chooses none there. Real GNSS receivers drop pulses far less often; a composition whose
+PPS drops more should choose at a shorter averaging time.
 
 ## Consequences
 - The library is header-only and adds nothing to a composition that does not include
@@ -59,7 +70,9 @@ output's rms time error below 5 ns and its ADEV at 128 s below 1e-10.
 
 ## Evidence
 `oscillator_test`, 2026-12-11: lock at 1147 s; rms time error 0.40 ns from 1 h to
-4 h; the output's ADEV 9.6e-12 at 1 s and 3.6e-12 at 128 s. The selector test: of an
+4 h; the output's ADEV 9.6e-12 at 1 s and 3.6e-12 at 128 s. Seeds 21 to 28 (the
+amendment): lock at 1134 to 1200 s, 0.14 to 0.69 ns rms, ADEV(128 s) 3.0e-13 to
+5.7e-12. The selector test: of an
 oscillator quiet at 1 s (white FM 1e-12) that wanders (random-walk FM) and one noisy
 at 1 s (1e-10) but steady, the first is chosen at 1 s and the second at 512 s; two
 oscillators of the same kind are switched between once in 3400 choices (the first).
