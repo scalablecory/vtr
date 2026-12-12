@@ -63,6 +63,16 @@ than raising limits silently to fit each candidate.
 
 ## 3. First behavior target: re-enable without stale histories
 
+Execution note (2026-12-12): clean baseline-v2 exports 732 deterministic cases;
+the renderer binary is preserved under `build/contour-artifacts/baseline-renderer`.
+Before bypass tuning, freeze [budgets-v1](../../tools/audio-artifacts/budgets-v1.json):
+tracked-reference error <=2e-6 FS, exact bypass/window/endpoints, independent meter
+accuracy and unchanged-law bitwise regressions. These are scoped engineering
+criteria, not universal audibility limits. Nonsteady windows (half-window gain
+drift >.001 dB) cannot establish stationary distortion/DC. The search also exposes
+strong folded-product candidates for near-Nyquist bands with microsecond controls;
+response-matched converged references and any necessary mechanism remain open.
+
 Current zero amount freezes unused band/envelope histories. Re-enabling after
 the input changes can resume a stale filter phase and stale energy estimate.
 Reproduce and quantify this before selecting a replacement policy.

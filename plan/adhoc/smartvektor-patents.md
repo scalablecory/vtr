@@ -1179,3 +1179,10 @@ current research/design scope; they are not claimed complete by documentation.
   [artifact runtime](../reviews/2026-12-12-contour-artifact-runtime.md).
   Both require reproductions and failing-first regressions; component gates and
   artifact acceptance remain open.
+- 2026-12-12: Clean baseline-v2 completes all 732 renders, with zero preparation/
+  processing faults. Preserve its native executable and inputs. Freeze version-1
+  engineering/reference/regression budgets before bypass tuning. Re-enable
+  criterion is <=2e-6 FS against continuously tracked histories. The wider search
+  reveals strong folded-product candidates in deliberately fast/full-band controls
+  and nonsteady high-Q windows; neither is called transparent. Independent
+  response-matched alias references and resulting mechanism decisions stay open.
