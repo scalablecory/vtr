@@ -236,6 +236,14 @@ s = finish(srv)[0]
 check('KeyUpdate both ways with s_client', ok and int(s['key_updates_received']) >= 2 and
       int(s['key_updates_sent']) >= 2 and s['failed'] == '0', str(s) + text[-600:])
 
+# The exporter (RFC 8446 7.5): s_client's keying material for the same label, no context.
+srv, port = vtr_server('p256')
+ok, text = s_client(port, '-keymatexport', 'EXPORTER-vtr-interop', '-keymatexportlen', '32')
+s = finish(srv)[0]
+m = re.search(r'Keying material: ([0-9A-F]+)', text)
+check('vtr server exporter (RFC 8446 7.5) equals s_client\'s',
+      ok and m is not None and s['exporter'] == m.group(1), str(s) + text[-600:])
+
 # --- The vtr client against s_server -------------------------------------------------------
 
 
@@ -245,11 +253,15 @@ def free_port():
         return so.getsockname()[1]
 
 
-def against_s_server(key, *opts, client_opts=(), naccept=1):
+def against_s_server(key, *opts, client_opts=(), naccept=1, full=False, rev=True):
+    # Without -rev, s_server echoes its stdin to the client: a pipe left open sends nothing
+    # (EOF on stdin would end the connection).
     port = free_port()
-    srv = subprocess.Popen([openssl, 's_server', '-accept', str(port), '-tls1_3', '-rev',
+    srv = subprocess.Popen([openssl, 's_server', '-accept', str(port), '-tls1_3',
+                            *(['-rev'] if rev else []),
                             '-naccept', str(naccept), '-cert', path(key + '.pem'), '-key',
-                            path(key + '.key'), *opts], cwd=work, stdin=subprocess.DEVNULL,
+                            path(key + '.key'), *opts], cwd=work,
+                           stdin=subprocess.DEVNULL if rev else subprocess.PIPE,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     r = reader(srv.stdout)
     if not r.wait_for('ACCEPT'):
@@ -261,7 +273,8 @@ def against_s_server(key, *opts, client_opts=(), naccept=1):
         srv.wait(timeout=30)
     except subprocess.TimeoutExpired:
         srv.kill()
-    return (c.returncode, summaries(c.stdout, 'client')), c.stdout + c.stderr + r.text[-600:]
+    return (c.returncode, summaries(c.stdout, 'client')), \
+        c.stdout + c.stderr + (r.text if full else r.text[-600:])
 
 
 for suite, group in combos:
@@ -289,6 +302,13 @@ check('vtr client resumes with s_server\'s ticket',
 res, text = against_s_server('p256', client_opts=('--key-update',))
 check('vtr client KeyUpdate, s_server answers',
       res and res[0] == 0 and int(res[1][0]['key_updates_received']) >= 1, text)
+
+res, text = against_s_server('p256', '-keymatexport', 'EXPORTER-vtr-interop',
+                             '-keymatexportlen', '32', full=True, rev=False,
+                             client_opts=('--no-data',))
+m = re.search(r'Keying material: ([0-9A-F]+)', text)
+check('vtr client exporter (RFC 8446 7.5) equals s_server\'s',
+      res and res[0] == 0 and m is not None and res[1][0]['exporter'] == m.group(1), text)
 
 res, text = against_s_server('p256', client_opts=('--host', 'wrong.test'))
 check('vtr client refuses a certificate for another name',

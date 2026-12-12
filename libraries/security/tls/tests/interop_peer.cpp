@@ -12,7 +12,9 @@
 //                [--expect-alpn X] [--expect-retry]
 //     connects, sends "hello from vtr\n", expects the echo server's answer (s_server -rev:
 //     the line reversed); with --key-update it asks for a KeyUpdate and sends a second
-//     line; with --resume it reconnects with the ticket it was given and checks it resumed.
+//     line; with --resume it reconnects with the ticket it was given and checks it resumed;
+//     with --no-data it sends no line, waits for a ticket and closes (s_server's default
+//     mode, the one that prints the exporter's output).
 //
 // Each connection's outcome is printed as one line of key=value pairs for the script.
 #include <arpa/inet.h>
@@ -206,17 +208,37 @@ std::string scheme_name(std::uint16_t c) {
   return b;
 }
 
+// The exporter (RFC 8446 7.5) the test compares with OpenSSL's -keymatexport: this label,
+// no context (OpenSSL's "no context" is the empty one in TLS 1.3), 32 bytes.
+constexpr std::string_view interop_label = "EXPORTER-vtr-interop";
+
+template <class E>
+std::string exported(const E& e) {
+  std::byte k[32];
+  if (!e.export_keying_material(interop_label, {}, k))
+    return "-";
+  std::string h;
+  for (const std::byte b : k) {
+    char x[3];
+    std::snprintf(x, sizeof x, "%02X", static_cast<unsigned>(b));
+    h += x;
+  }
+  return h;
+}
+
 template <class E>
 void print_summary(const char* who, E& e, const summary& s, bool resumed, std::string_view alpn,
-                   std::uint16_t group, bool retried, std::uint16_t scheme) {
+                   std::uint16_t group, bool retried, std::uint16_t scheme,
+                   const std::string& exporter) {
   std::printf("%s connected=%d failed=%d alert=%d from_peer=%d resumed=%d suite=%s group=%s "
               "retry=%d scheme=%s alpn=%.*s tickets=%zu key_updates_received=%llu "
-              "key_updates_sent=%llu peer_closed=%d\n",
+              "key_updates_sent=%llu peer_closed=%d exporter=%s\n",
               who, s.connected, s.failed, s.alert_code, s.from_peer, resumed,
               scheme_name(e.cipher_suite()).c_str(), scheme_name(group).c_str(), retried,
               scheme_name(scheme).c_str(), static_cast<int>(alpn.size()), alpn.data(), s.tickets,
               static_cast<unsigned long long>(e.stats().key_updates_received),
-              static_cast<unsigned long long>(e.stats().key_updates_sent), s.peer_closed);
+              static_cast<unsigned long long>(e.stats().key_updates_sent), s.peer_closed,
+              exporter.c_str());
   std::fflush(stdout);
 }
 
@@ -224,7 +246,7 @@ void print_summary(const char* who, E& e, const summary& s, bool resumed, std::s
 
 template <class Signer>
 int serve(const args& a, const Signer& key) {
-  using provider = tls::default_provider;
+  using provider = tls::with_exporter<tls::default_provider>;
   os_entropy entropy;
   auto drbg = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(entropy)});
   if (!drbg)
@@ -266,14 +288,16 @@ int serve(const args& a, const Signer& key) {
         .alpn = alpn,
         .server_names = names,
         .tickets = tls::ticket_ref(tickets),
-        .tickets_per_handshake = static_cast<std::uint8_t>(
-            std::atoi(a.get("--tickets").value_or("1").c_str()))};
+        .tickets_per_handshake =
+            static_cast<std::uint8_t>(std::atoi(a.get("--tickets").value_or("1").c_str()))};
     bytes storage(16384), in;
     tls::server<provider, Signer> s(cfg, storage);
     summary sum;
     std::size_t answered = 0;
     // Answer each whole line until the peer closes.
-    auto line_ready = [&] { return sum.peer_closed || sum.data.find('\n', answered) != std::string::npos; };
+    auto line_ready = [&] {
+      return sum.peer_closed || sum.data.find('\n', answered) != std::string::npos;
+    };
     while (run_until(s, fd, in, sum, line_ready) && !sum.peer_closed) {
       std::size_t nl;
       while ((nl = sum.data.find('\n', answered)) != std::string::npos) {
@@ -295,7 +319,7 @@ int serve(const args& a, const Signer& key) {
         (void)send_all(fd, std::span(out).first(*n));
     }
     print_summary("server", s, sum, s.resumed(), s.alpn(), s.key_share_group(), s.hello_retried(),
-                  0);
+                  0, exported(s));
     ::close(fd);
   }
   ::close(ls);
@@ -306,15 +330,18 @@ int server_main(const args& a) {
   const std::string type = a.get("--key-type").value_or("");
   const bytes k = unhex(a.get("--key").value_or(""));
   if (type == "p256" && k.size() == 32) {
-    auto key = crypto::ecdsa_p256_sha256::signer::from_private(std::span<const std::byte, 32>(k.data(), 32));
+    auto key = crypto::ecdsa_p256_sha256::signer::from_private(
+        std::span<const std::byte, 32>(k.data(), 32));
     return key ? serve(a, *key) : 2;
   }
   if (type == "p384" && k.size() == 48) {
-    auto key = crypto::ecdsa_p384_sha384::signer::from_private(std::span<const std::byte, 48>(k.data(), 48));
+    auto key = crypto::ecdsa_p384_sha384::signer::from_private(
+        std::span<const std::byte, 48>(k.data(), 48));
     return key ? serve(a, *key) : 2;
   }
   if (type == "ed25519" && k.size() == 32)
-    return serve(a, crypto::ed25519::signer::from_seed(std::span<const std::byte, 32>(k.data(), 32)));
+    return serve(a,
+                 crypto::ed25519::signer::from_seed(std::span<const std::byte, 32>(k.data(), 32)));
   die("--key-type p256|p384|ed25519 with --key HEX of its size");
 }
 
@@ -335,7 +362,7 @@ int connect_to(int port) {
 }
 
 int client_main(const args& a) {
-  using provider = tls::default_provider;
+  using provider = tls::with_exporter<tls::default_provider>;
   using auth_t = tls::x509_authenticator<provider::schemes>;
   os_entropy entropy;
   auto drbg = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(entropy)});
@@ -374,8 +401,11 @@ int client_main(const args& a) {
     const std::string line = "hello from vtr";
     const std::string reversed(line.rbegin(), line.rend());
     bool ok = run_until(c, fd, in, sum, [&] { return sum.connected; });
-    ok = ok && write_all(c, fd, line + "\n") &&
-         run_until(c, fd, in, sum, [&] { return sum.data.find(reversed) != std::string::npos; });
+    if (a.has("--no-data")) // s_server's echo mode (it prints the exporter only there)
+      ok = ok && run_until(c, fd, in, sum, [&] { return sum.tickets > 0; });
+    else
+      ok = ok && write_all(c, fd, line + "\n") &&
+           run_until(c, fd, in, sum, [&] { return sum.data.find(reversed) != std::string::npos; });
     if (ok && a.has("--key-update")) {
       auto k = c.update_key(true, out);
       ok = k && send_all(fd, std::span(out).first(*k)) && write_all(c, fd, "second\n") &&
@@ -395,7 +425,7 @@ int client_main(const args& a) {
       kept.ticket = kept_ticket;
     }
     print_summary("client", c, sum, c.resumed(), c.alpn(), c.key_share_group(), c.hello_retried(),
-                  c.signature_scheme());
+                  c.signature_scheme(), exported(c));
     ::close(fd);
     if (!ok || sum.failed)
       status = 1;

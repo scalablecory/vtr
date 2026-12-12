@@ -72,8 +72,8 @@ inline constexpr std::uint32_t max_ticket_lifetime = 604800;
 
 // What a client keeps from a NewSessionTicket to resume a session (4.6.1). The ticket's
 // bytes are the caller's: copy them where `ticket` can point while the session is kept.
-// The caller keys sessions by the server name: a session is offered only to the server it
-// came from (4.6.1's SNI rule is the caller's to keep).
+// A session is bound to the server name it was issued under (whose certificate was
+// verified for it): the client offers it only when connecting to that name again (4.6.1).
 struct session {
   std::uint16_t suite = 0;
   secret_bytes<max_psk> psk;
@@ -82,6 +82,8 @@ struct session {
   std::uint32_t age_add = 0;
   std::uint32_t lifetime = 0; // seconds
   std::uint64_t received_ms = 0;
+  // Hash of the server name (detail::session_binding, ALPN empty), psk_size bytes.
+  std::array<std::byte, max_psk> name_binding{};
 
   [[nodiscard]] session clone() const noexcept {
     session s;
@@ -92,6 +94,7 @@ struct session {
     s.age_add = age_add;
     s.lifetime = lifetime;
     s.received_ms = received_ms;
+    s.name_binding = name_binding;
     return s;
   }
   // Whether the session may still be offered at `now_ms`.
@@ -137,8 +140,7 @@ public:
 
   // `storage` holds a handshake message split across records and bounds the largest the
   // client accepts (the server's Certificate is the largest: 16 KiB covers usual chains).
-  client(const config& c, std::span<std::byte> storage) noexcept
-      : base(storage, c.cpu), cfg_(c) {}
+  client(const config& c, std::span<std::byte> storage) noexcept : base(storage, c.cpu), cfg_(c) {}
 
   // Writes the ClientHello into `out`; its size. internal_error when called twice, when
   // the generator fails, when server_name is neither a DNS name nor an IP literal, or when
@@ -152,6 +154,7 @@ public:
     std::string_view host = cfg_.server_name;
     if (host.ends_with('.'))
       host.remove_suffix(1);
+    host_ = host;
     if (!host.empty() && x509::parse_ip(host, ip) == 0) {
       if (!x509::valid_dns_name(host, false))
         return std::unexpected(alert::internal_error);
@@ -166,10 +169,14 @@ public:
     }
     if (auto r = make_share(groups::codes[0]); !r)
       return std::unexpected(r.error());
-    if (const session* s = cfg_.resume; s != nullptr && s->usable(cfg_.clock.unix_ms()) &&
-                                        s->lifetime <= max_ticket_lifetime) {
+    if (const session* s = cfg_.resume;
+        s != nullptr && s->usable(cfg_.clock.unix_ms()) && s->lifetime <= max_ticket_lifetime) {
+      // A session of a suite we offer, issued under this server name (4.6.1).
       suites::visit(s->suite, [&](auto suite) {
-        offer_psk_ = s->psk_size == decltype(suite)::hash::digest_size;
+        using H = typename decltype(suite)::hash;
+        const auto b = detail::session_binding<H>(host_, {});
+        offer_psk_ = s->psk_size == H::digest_size &&
+                     std::memcmp(b.data(), s->name_binding.data(), H::digest_size) == 0;
       });
     }
     this->plain_version_ = 0x0301; // the first ClientHello's record (5.1)
@@ -237,7 +244,8 @@ private:
     const session* s = cfg_.resume;
     std::uint32_t obfuscated_age = 0;
     if (offer_psk_)
-      obfuscated_age = static_cast<std::uint32_t>(cfg_.clock.unix_ms() - s->received_ms) + s->age_add;
+      obfuscated_age =
+          static_cast<std::uint32_t>(cfg_.clock.unix_ms() - s->received_ms) + s->age_add;
     std::byte zeros[digest_max]{};
     const auto body = [&](writer& w) {
       w.u16(tls12);
@@ -259,6 +267,8 @@ private:
       write_signature_algorithms(w, ext::signature_algorithms, schemes::codes);
       if (!cfg_.alpn.empty())
         write_alpn(w, cfg_.alpn);
+      if constexpr (record_size_limit_of<P> != 0)
+        write_record_size_limit(w, record_size_limit_of<P>);
       if (!cookie.empty())
         write_cookie(w, cookie);
       if (cfg_.request_tickets || offer_psk_) {
@@ -420,9 +430,9 @@ private:
         return;
       }
       const std::span<const std::byte> psk =
-          psk_accepted_ ? std::span<const std::byte>(cfg_.resume->psk.view().first(
-                              cfg_.resume->psk_size))
-                        : std::span<const std::byte>{};
+          psk_accepted_
+              ? std::span<const std::byte>(cfg_.resume->psk.view().first(cfg_.resume->psk_size))
+              : std::span<const std::byte>{};
       this->template derive_handshake_secrets<S>(psk, shared->view());
       r = {};
     });
@@ -511,6 +521,14 @@ private:
         if (i == cfg_.alpn.size())
           return std::unexpected(alert::illegal_parameter);
         alpn_index_ = i;
+      } else if (e.type == ext::record_size_limit) {
+        // Only when we sent one (the check above): RFC 8449 4.
+        auto v = parse_record_size_limit(e.data);
+        if (!v)
+          return std::unexpected(v.error());
+        this->set_peer_limit(*v);
+        if constexpr (record_size_limit_of<P> != 0)
+          this->limit_.enforce = true; // the server knows ours from now on
       }
     }
     this->hash_message(m.raw);
@@ -560,7 +578,8 @@ private:
     if (n == 0)
       return std::unexpected(alert::decode_error);
     const auto now_s = static_cast<std::int64_t>(cfg_.clock.unix_ms() / 1000);
-    auto key = cfg_.authenticator.authenticate(certificate_chain(chain, n), cfg_.server_name, now_s);
+    auto key =
+        cfg_.authenticator.authenticate(certificate_chain(chain, n), cfg_.server_name, now_s);
     if (!key)
       return std::unexpected(key.error());
     if (auto r = keep_peer_key(*key); !r)
@@ -580,8 +599,7 @@ private:
     peer_key_ = x509::public_key_view{};
     peer_key_.algorithm = k.algorithm;
     peer_key_.spki = std::span<const std::byte>(peer_spki_, spki.size());
-    const auto rebase = [&](std::span<const std::byte> v,
-                            std::span<const std::byte>& to) -> bool {
+    const auto rebase = [&](std::span<const std::byte> v, std::span<const std::byte>& to) -> bool {
       if (v.empty())
         return true;
       if (v.data() < spki.data() || v.data() + v.size() > spki.data() + spki.size())
@@ -638,10 +656,9 @@ private:
       return std::unexpected(alert::decrypt_error);
     this->hash_message(m.raw);
     const auto th = this->template transcript_for<H>().current(); // ClientHello..server Finished
-    const auto c_ap =
-        derive_secret<H>(base::template get<H>(this->master_), "c ap traffic", th);
-    const auto s_ap =
-        derive_secret<H>(base::template get<H>(this->master_), "s ap traffic", th);
+    this->template keep_exporter<H>(th);
+    const auto c_ap = derive_secret<H>(base::template get<H>(this->master_), "c ap traffic", th);
+    const auto s_ap = derive_secret<H>(base::template get<H>(this->master_), "s ap traffic", th);
     this->template set_read_key<S>(s_ap.view());
     this->app_read_ = true;
     this->rules_.ccs_allowed = false;
@@ -686,6 +703,8 @@ private:
       (void)resumption_psk<H>(base::template get<H>(this->res_master_), t.ticket_nonce, psk);
       std::memcpy(ticket_.psk.data().data(), psk.view().data(), H::digest_size);
       ticket_.psk_size = H::digest_size;
+      const auto b = detail::session_binding<H>(host_, {});
+      std::memcpy(ticket_.name_binding.data(), b.data(), H::digest_size);
     });
     ticket_.suite = this->suite_;
     ticket_.ticket = {}; // the caller's copy of s.data, which lives only until the next step
@@ -705,6 +724,7 @@ private:
   std::byte random_[32]{};
   std::byte session_id_[32]{};
   std::string_view sni_;
+  std::string_view host_; // server_name without a trailing dot
   std::uint64_t sent_ = 0;
   std::size_t alpn_index_ = static_cast<std::size_t>(-1);
   std::uint16_t share_group_ = 0;

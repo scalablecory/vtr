@@ -158,3 +158,58 @@ Consequences: a caller must loop on `receive` until it reports nothing consumed,
 written and no event; it owns the input buffer and must not compact it while it reads a
 step's data. Revisit the single-share policy if a peer is seen whose first group is not
 X25519 often enough to make the retry matter.
+
+## Amendment 2 (2026-12-11): session binding, exporters, record_size_limit, the transport adapter
+
+Status: proposed, decided by Claude under the delegation; the owner has not reviewed it.
+
+The owner's rule is "no RFC deviations", so requirements amendment 1 left to the caller
+are now the library's:
+
+- **A session is bound to the name it was issued under** (RFC 8446 4.6.1: a client
+  resumes only with a server name the certificate was valid for; 4.2.11: a PSK is used
+  with the ALPN protocol it was issued for). The binding is
+  `Hash(u8 len || lower-case name || u8 len || ALPN)` under the suite's hash
+  (`detail::session_binding`). The client keeps `Hash(name, "")` in its `session` and
+  offers a session only when its configured name gives the same value (a trailing dot and
+  letter case do not matter). The server puts `Hash(SNI, selected ALPN)` in the sealed
+  ticket state (version 2; version 1 tickets no longer open) and refuses, as an identity
+  it cannot use, a ticket whose binding differs from this hello's SNI and the ALPN it
+  selects. Alternatives: a binding callback from the caller (every caller would have to
+  get it right), or the raw name in the ticket (up to 255 bytes in every ticket).
+  Because the client binds to the name alone, a server that changes the ALPN it selects
+  refuses the session and a full handshake follows, which is the RFC's intent.
+- **Exporters (7.5)** are a provider feature: `with_exporter<P>` keeps the exporter master
+  secret (one digest per connection) and adds `export_keying_material(label, context,
+  out)`; a provider without it has neither the member nor the code. No context and an
+  empty context are the same in TLS 1.3, as OpenSSL treats them.
+- **record_size_limit (RFC 8449)** is a provider feature: `with_record_size_limit<P, N>`
+  (64 <= N <= 2^14 + 1) offers N in the ClientHello or answers it in
+  EncryptedExtensions (the server answers only a client that offered it), refuses a
+  protected record whose inner plaintext would exceed N once the peer has acknowledged
+  it (record_overflow, checked on the record's length), and seals at most the peer's
+  limit minus one content bytes per record (no padding, so the limit is never reached by
+  padding). Unprotected records are not limited (RFC 8449 4). Without the feature the
+  extension is unsupported_extension in EncryptedExtensions and ignored in a ClientHello.
+- **Padding.** No SHOULD in RFC 8446 asks for padding (5.4 makes it optional), and none
+  is sent; RFC 7685's ClientHello padding extension is a workaround for one TLS 1.2
+  middlebox bug, not required: not sent.
+- **2^32 tickets per key** is tested through `ticket_keys_test_access`, a class template
+  `ticket_keys` befriends and only a test specializes (it moves a key's counter to the
+  end of its range); a composition that never names it compiles nothing of it.
+- **The transport adapter** (`tls-stream`, a separate component so a composition that
+  drives the state machines itself does not depend on async-io): `tls::stream_state`
+  owns the transport and three caller buffers (received records, records to send,
+  plaintext held while the transport is busy); `tls::stream` is a handle to it and an
+  `io::byte_stream`. One sender, the pump (a detached task started when there is
+  something to send), seals and writes; writes are coalesced while a transport write is
+  in flight (Nagle's rule, per record). `flush` waits until everything is accepted by the
+  transport, the last transport write carrying `flush`; `flush_and_shutdown_write` and
+  `shutdown_write()` send close_notify in the same transport write as the last record,
+  with the transport's `flush_and_shutdown_write`. `close()` is an abort (the transport
+  closes; no close_notify): the graceful end is a shutdown first, which the HTTP server
+  always does. A transport EOF without close_notify is reported as connection_reset (a
+  truncation, 6.1). Alternatives: a write that seals and awaits its own transport write
+  (no coalescing, and a synchronous `shutdown_write()` could not send close_notify
+  without a task anyway), or buffering until an explicit flush (the stream contract's
+  writes with no option must still arrive, as TCP's do under Nagle).

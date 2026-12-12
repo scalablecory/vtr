@@ -140,7 +140,7 @@ struct ecdsa_secp256r1_sha256 {
   [[nodiscard]] static constexpr bool covers(x509::signature_algorithm a,
                                              x509::key_algorithm k) noexcept {
     return k == x509::key_algorithm::ec_p256 && (a == x509::signature_algorithm::ecdsa_sha256 ||
-                                                  a == x509::signature_algorithm::ecdsa_sha384);
+                                                 a == x509::signature_algorithm::ecdsa_sha384);
   }
   [[nodiscard]] static bool verify_certificate(x509::signature_algorithm a,
                                                const x509::public_key_view& k, x509_bytes m,
@@ -166,7 +166,7 @@ struct ecdsa_secp384r1_sha384 {
   [[nodiscard]] static constexpr bool covers(x509::signature_algorithm a,
                                              x509::key_algorithm k) noexcept {
     return k == x509::key_algorithm::ec_p384 && (a == x509::signature_algorithm::ecdsa_sha256 ||
-                                                  a == x509::signature_algorithm::ecdsa_sha384);
+                                                 a == x509::signature_algorithm::ecdsa_sha384);
   }
   [[nodiscard]] static bool verify_certificate(x509::signature_algorithm a,
                                                const x509::public_key_view& k, x509_bytes m,
@@ -284,11 +284,10 @@ struct scheme_list {
     return ((S::code == code && S::certificate_verify) || ...);
   }
   // The CertificateVerify check of the scheme `code` (false for a code not listed).
-  [[nodiscard]] static bool verify(std::uint16_t code, const x509::public_key_view& k,
-                                   x509_bytes m, x509_bytes sig) noexcept {
+  [[nodiscard]] static bool verify(std::uint16_t code, const x509::public_key_view& k, x509_bytes m,
+                                   x509_bytes sig) noexcept {
     bool ok = false;
-    (void)((S::code == code && S::certificate_verify ? (ok = S::verify(k, m, sig), true)
-                                                     : false) ||
+    (void)((S::code == code && S::certificate_verify ? (ok = S::verify(k, m, sig), true) : false) ||
            ...);
     return ok;
   }
@@ -298,8 +297,7 @@ struct scheme_list {
                                                const x509::public_key_view& k, x509_bytes m,
                                                x509_bytes sig) noexcept {
     bool ok = false;
-    (void)((S::covers(a, k.algorithm) ? (ok = S::verify_certificate(a, k, m, sig), true)
-                                      : false) ||
+    (void)((S::covers(a, k.algorithm) ? (ok = S::verify_certificate(a, k, m, sig), true) : false) ||
            ...);
     return ok;
   }
@@ -333,12 +331,38 @@ concept tls_provider = requires {
   P::schemes::size;
 } && random_generator<typename P::random>;
 
+// Optional features, selected at compile time so that a provider without them carries no
+// code or connection state for them (decision 0047 amendment 2):
+//   static constexpr bool exporter = true;
+//       keying material exporters (RFC 8446 7.5): export_keying_material()
+//   static constexpr std::uint16_t record_size_limit = N;   (64 <= N <= 2^14 + 1)
+//       RFC 8449: advertise N, and honour the limit the peer advertises
+// with_exporter<P> and with_record_size_limit<P, N> add them to a provider.
+template <class P>
+inline constexpr bool has_exporter = requires { requires P::exporter; };
+template <class P>
+inline constexpr std::uint16_t record_size_limit_of = 0;
+template <class P>
+  requires requires {
+    { P::record_size_limit } -> std::convertible_to<std::uint16_t>;
+  }
+inline constexpr std::uint16_t record_size_limit_of<P> = P::record_size_limit;
+
+template <class P>
+struct with_exporter : P {
+  static constexpr bool exporter = true;
+};
+template <class P, std::uint16_t N>
+  requires(N >= 64 && N <= (1u << 14) + 1)
+struct with_record_size_limit : P {
+  static constexpr std::uint16_t record_size_limit = N;
+};
+
 // Everything vtr implements, in its order of preference.
 using default_groups = group_list<x25519, secp256r1, secp384r1>;
-using default_schemes =
-    scheme_list<ecdsa_secp256r1_sha256, ed25519, ecdsa_secp384r1_sha384, rsa_pss_rsae_sha256,
-                rsa_pss_rsae_sha384, rsa_pss_rsae_sha512, rsa_pkcs1_sha256, rsa_pkcs1_sha384,
-                rsa_pkcs1_sha512>;
+using default_schemes = scheme_list<ecdsa_secp256r1_sha256, ed25519, ecdsa_secp384r1_sha384,
+                                    rsa_pss_rsae_sha256, rsa_pss_rsae_sha384, rsa_pss_rsae_sha512,
+                                    rsa_pkcs1_sha256, rsa_pkcs1_sha384, rsa_pkcs1_sha512>;
 using default_provider = provider<default_suites, default_groups, default_schemes>;
 
 } // namespace vtr::tls

@@ -35,19 +35,20 @@ bool wrote_plain_alert(const bytes& out, alert a) {
 
 using cp1 = provider<suite_list<aes_128_gcm_sha256>, group_list<x25519>, default_schemes>;
 
-struct client_rig {
+template <class CP = cp1>
+struct client_rig_t {
   fixed_clock clock;
   seeded_drbg rng{3};
   anchors trust{"root_p256"};
   x509_authenticator<default_schemes> auth{trust.list};
   bytes store = bytes(16384);
   std::vector<std::string_view> alpn;
-  client_config<cp1, x509_authenticator<default_schemes>> cfg{.random = rng.drbg,
-                                                              .clock = clock_ref(clock),
-                                                              .authenticator = auth,
-                                                              .server_name = "server.test",
-                                                              .middlebox_compat = false};
-  std::optional<client<cp1>> c;
+  client_config<CP, x509_authenticator<default_schemes>> cfg{.random = rng.drbg,
+                                                             .clock = clock_ref(clock),
+                                                             .authenticator = auth,
+                                                             .server_name = "server.test",
+                                                             .middlebox_compat = false};
+  std::optional<client<CP>> c;
   side cs;
   rogue r{false};
   bytes ch_msg;
@@ -149,6 +150,7 @@ struct client_rig {
     CHECK(c->failed());
   }
 };
+using client_rig = client_rig_t<>;
 
 } // namespace
 
@@ -223,6 +225,8 @@ TEST_CASE("client: a selected PSK identity it did not offer is illegal_parameter
   resume.ticket = ticket;
   resume.lifetime = 60;
   resume.received_ms = t.clock.ms;
+  const auto binding = detail::session_binding<crypto::sha256>("server.test", {});
+  std::memcpy(resume.name_binding.data(), binding.data(), 32);
   t.cfg.resume = &resume;
   t.start();
   REQUIRE(t.ch.extensions.find(ext::pre_shared_key) != nullptr);
@@ -948,7 +952,8 @@ namespace {
 
 using sp1 = default_provider;
 
-struct server_rig {
+template <class SP = sp1>
+struct server_rig_t {
   fixed_clock clock;
   seeded_drbg rng{8};
   p256_signer key = p256_key();
@@ -956,14 +961,14 @@ struct server_rig {
   ticket_keys<> tickets;
   std::vector<std::string_view> names, alpn;
   bytes store = bytes(4096);
-  server_config<sp1, p256_signer> cfg{
+  server_config<SP, p256_signer> cfg{
       .random = rng.drbg, .clock = clock_ref(clock), .certificates = {}, .key = key};
-  std::optional<server<sp1, p256_signer>> s;
+  std::optional<server<SP, p256_signer>> s;
   side ss;
   rogue r{true};
   bytes ch;
 
-  server_rig() { REQUIRE(tickets.rotate(rng.drbg)); }
+  server_rig_t() { REQUIRE(tickets.rotate(rng.drbg)); }
   void make() {
     cfg.certificates = chain;
     cfg.server_names = names;
@@ -1004,6 +1009,7 @@ struct server_rig {
     CHECK(ss.error == a);
   }
 };
+using server_rig = server_rig_t<>;
 
 } // namespace
 
@@ -1357,4 +1363,185 @@ TEST_CASE("server: alerts from the client end the handshake without an answer") 
   CHECK(t.ss.from_peer);
   CHECK(t.ss.error == alert::unknown_ca);
   CHECK(out.empty());
+}
+
+// --- record_size_limit (RFC 8449) --------------------------------------------------------
+
+namespace {
+
+bytes rsl_ext(std::uint16_t v) {
+  return ext_bytes([&](writer& w) { write_record_size_limit(w, v); });
+}
+
+// The sizes of the records in `b`.
+std::vector<std::size_t> record_sizes(const bytes& b) {
+  std::vector<std::size_t> sizes;
+  for (std::size_t at = 0; at < b.size();) {
+    auto f = frame_record(std::span(b).subspan(at));
+    REQUIRE(f.has_value());
+    REQUIRE(f->size != 0);
+    sizes.push_back(f->size);
+    at += f->size;
+  }
+  return sizes;
+}
+
+// The largest record a TLSInnerPlaintext of `limit` bytes makes (header, tag).
+constexpr std::size_t record_for(std::size_t limit) { return 5 + limit + 16; }
+
+} // namespace
+
+TEST_CASE("client: record_size_limit is offered, checked, enforced and honoured (RFC 8449)") {
+  using small = with_record_size_limit<cp1, 64>;
+  using large = with_record_size_limit<cp1, 16385>;
+  { // offered with the provider's value; not offered without the feature
+    client_rig_t<small> t;
+    t.start();
+    const extension* e = t.ch.extensions.find(ext::record_size_limit);
+    REQUIRE(e != nullptr);
+    CHECK_EQ(*parse_record_size_limit(e->data), 64u);
+    client_rig plain;
+    plain.start();
+    CHECK(plain.ch.extensions.find(ext::record_size_limit) == nullptr);
+  }
+  { // unsolicited in EncryptedExtensions
+    client_rig t;
+    t.start();
+    (void)t.hello();
+    (void)t.send(t.seal_all({t.ee({rsl_ext(64)})}));
+    t.expect_fail(alert::unsupported_extension);
+  }
+  { // under 64
+    client_rig_t<small> t;
+    t.start();
+    (void)t.hello();
+    (void)t.send(t.seal_all({t.ee({rsl_ext(63)})}));
+    t.expect_fail(alert::illegal_parameter);
+  }
+  { // acknowledged: a record past our limit is record_overflow
+    client_rig_t<small> t;
+    t.start();
+    (void)t.hello();
+    (void)t.send(t.seal_all({t.ee({rsl_ext(64)})}));
+    REQUIRE(!t.cs.failed);
+    (void)t.send(t.seal_all({t.certificate()}));
+    t.expect_fail(alert::record_overflow);
+  }
+  { // records of exactly our limit complete the handshake
+    client_rig_t<small> t;
+    t.start();
+    (void)t.hello();
+    (void)t.send(t.seal_all({t.ee({rsl_ext(64)})}));
+    bytes content;
+    const auto add = [&](const bytes& m) {
+      t.r.hash(m);
+      content.insert(content.end(), m.begin(), m.end());
+    };
+    add(t.certificate());
+    add(t.cv());
+    add(t.r.finished());
+    bytes records;
+    for (std::size_t i = 0; i < content.size(); i += 63) {
+      const bytes chunk(content.begin() + static_cast<std::ptrdiff_t>(i),
+                        content.begin() +
+                            static_cast<std::ptrdiff_t>(std::min(i + 63, content.size())));
+      const bytes r = t.r.seal(content_type::handshake, chunk);
+      records.insert(records.end(), r.begin(), r.end());
+    }
+    (void)t.send(records);
+    CHECK(!t.cs.failed); // the Finished arrived in pieces: the key change still follows it
+    CHECK(t.cs.done);
+    CHECK_EQ(t.c->peer_record_size_limit(), 64u);
+  }
+  { // the server's limit caps what the client sends: its Finished and its data
+    client_rig_t<large> t;
+    t.start();
+    (void)t.hello();
+    bytes content;
+    for (const bytes& m : {t.ee({rsl_ext(64)}), t.certificate()}) {
+      t.r.hash(m);
+      content.insert(content.end(), m.begin(), m.end());
+    }
+    const bytes v = t.cv();
+    t.r.hash(v);
+    content.insert(content.end(), v.begin(), v.end());
+    const bytes fin = t.r.finished();
+    t.r.hash(fin);
+    content.insert(content.end(), fin.begin(), fin.end());
+    const bytes out = t.send(t.r.seal(content_type::handshake, content));
+    REQUIRE(t.cs.done);
+    for (const std::size_t n : record_sizes(out))
+      CHECK(n <= record_for(64));
+    bytes data(200, std::byte{'d'}), wire(out_size);
+    auto w = t.c->write(data, wire);
+    REQUIRE(w.has_value());
+    CHECK_EQ(w->consumed, 200u);
+    const auto sizes =
+        record_sizes(bytes(wire.begin(), wire.begin() + static_cast<std::ptrdiff_t>(w->written)));
+    CHECK_EQ(sizes.size(), 4u); // 63 + 63 + 63 + 11
+    for (const std::size_t n : sizes)
+      CHECK(n <= record_for(64));
+  }
+  { // a limit above 2^14 + 1 is taken as 2^14 + 1
+    client_rig_t<large> t;
+    t.start();
+    (void)t.hello();
+    (void)t.send(t.seal_all({t.ee({rsl_ext(0xffff)})}));
+    REQUIRE(!t.cs.failed);
+    CHECK_EQ(t.c->peer_record_size_limit(), 16385u);
+  }
+}
+
+TEST_CASE("server: record_size_limit is answered, enforced and honoured (RFC 8449)") {
+  using small = with_record_size_limit<sp1, 64>;
+  { // the client's limit caps every protected record; ours is answered in EE
+    server_rig_t<small> t;
+    auto h = t.spec();
+    h.extra.push_back(rsl_ext(64));
+    const bytes out = t.hello(h);
+    REQUIRE(!t.ss.failed);
+    const auto sizes = record_sizes(out);
+    REQUIRE(sizes.size() > 3);
+    for (std::size_t i = 1; i < sizes.size(); ++i) // the ServerHello is not protected
+      CHECK(sizes[i] <= record_for(64));
+    const auto msgs = t.read_flight(out);
+    encrypted_extensions ee;
+    REQUIRE(parse_encrypted_extensions(std::span(msgs[0]).subspan(4), ee).has_value());
+    const extension* e = ee.extensions.find(ext::record_size_limit);
+    REQUIRE(e != nullptr);
+    CHECK_EQ(*parse_record_size_limit(e->data), 64u);
+    CHECK_EQ(t.s->peer_record_size_limit(), 64u);
+    // A record from the client past our limit: record_overflow.
+    const bytes big(100, std::byte{1});
+    (void)deliver(*t.s, t.ss, t.r.seal(content_type::handshake, big));
+    t.expect_fail(alert::record_overflow);
+  }
+  { // not offered by the client: not answered, nothing enforced
+    server_rig_t<small> t;
+    const bytes out = t.hello(t.spec());
+    const auto msgs = t.read_flight(out);
+    encrypted_extensions ee;
+    REQUIRE(parse_encrypted_extensions(std::span(msgs[0]).subspan(4), ee).has_value());
+    CHECK(ee.extensions.find(ext::record_size_limit) == nullptr);
+    CHECK_EQ(t.s->peer_record_size_limit(), 0u);
+  }
+  { // under 64
+    server_rig_t<small> t;
+    auto h = t.spec();
+    h.extra.push_back(rsl_ext(63));
+    (void)t.hello(h);
+    t.expect_fail(alert::illegal_parameter);
+  }
+  { // a server without the feature ignores the client's
+    server_rig t;
+    auto h = t.spec();
+    h.extra.push_back(rsl_ext(64));
+    const bytes out = t.hello(h);
+    const auto msgs = t.read_flight(out);
+    encrypted_extensions ee;
+    REQUIRE(parse_encrypted_extensions(std::span(msgs[0]).subspan(4), ee).has_value());
+    CHECK(ee.extensions.find(ext::record_size_limit) == nullptr);
+    const auto sizes = record_sizes(out);
+    CHECK(sizes.back() > record_for(64)); // its flight is in one record
+  }
 }

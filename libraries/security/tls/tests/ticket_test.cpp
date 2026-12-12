@@ -23,6 +23,8 @@ ticket_state sample() {
   for (std::size_t i = 0; i < 48; ++i)
     t.psk.data()[i] = static_cast<std::byte>(i + 1);
   t.psk_size = 48;
+  for (std::size_t i = 0; i < 48; ++i)
+    t.binding[i] = static_cast<std::byte>(0xb0 + i);
   return t;
 }
 
@@ -40,7 +42,7 @@ TEST_CASE("ticket state: encoded and decoded field for field") {
   bytes buf(max_ticket_state);
   const std::size_t n = encode_ticket_state(t, buf);
   CHECK_EQ(n, max_ticket_state);
-  CHECK_EQ(to_hex(std::span(buf).first(20)), "011302010203040506070800001c20a1b2c3d430");
+  CHECK_EQ(to_hex(std::span(buf).first(20)), "021302010203040506070800001c20a1b2c3d430");
   auto d = decode_ticket_state(std::span(buf).first(n));
   REQUIRE(d.has_value());
   CHECK_EQ(d->suite, t.suite);
@@ -49,6 +51,7 @@ TEST_CASE("ticket state: encoded and decoded field for field") {
   CHECK_EQ(d->age_add, t.age_add);
   CHECK_EQ(d->psk_size, 48u);
   CHECK_EQ(to_hex(d->psk.view()), to_hex(t.psk.view()));
+  CHECK_EQ(to_hex(d->binding), to_hex(t.binding));
 }
 
 TEST_CASE("ticket state: anything else is refused") {
@@ -56,16 +59,18 @@ TEST_CASE("ticket state: anything else is refused") {
   bytes buf(max_ticket_state);
   const std::size_t n = encode_ticket_state(t, buf);
   REQUIRE(n == max_ticket_state);
-  CHECK(!decode_ticket_state(std::span(buf).first(19)).has_value()); // short
-  CHECK(!decode_ticket_state(std::span(buf).first(n - 1)).has_value()); // the PSK cut
+  CHECK(!decode_ticket_state(std::span(buf).first(19)).has_value());      // short
+  CHECK(!decode_ticket_state(std::span(buf).first(n - 1)).has_value());   // the binding cut
+  CHECK(!decode_ticket_state(std::span(buf).first(20 + 48)).has_value()); // no binding
   bytes longer = buf;
   longer.push_back(std::byte{0});
   CHECK(!decode_ticket_state(longer).has_value()); // trailing bytes
   bytes v = buf;
-  v[0] = std::byte{2};
-  CHECK(!decode_ticket_state(v).has_value()); // another version
+  v[0] = std::byte{1};
+  CHECK(!decode_ticket_state(v).has_value()); // another version (1: before the binding)
   bytes big = buf;
   big[19] = std::byte{49};
+  big.push_back(std::byte{0});
   big.push_back(std::byte{0});
   CHECK(!decode_ticket_state(big).has_value()); // a PSK over 48 bytes
   ticket_state wrong = sample();
@@ -74,8 +79,10 @@ TEST_CASE("ticket state: anything else is refused") {
   CHECK_EQ(encode_ticket_state(t, std::span(buf).first(n - 1)), 0u); // no room
   ticket_state small = sample();
   small.psk_size = 32;
-  CHECK_EQ(encode_ticket_state(small, buf), 52u);
-  CHECK(decode_ticket_state(std::span(buf).first(52)).has_value());
+  CHECK_EQ(encode_ticket_state(small, buf), 84u);
+  auto d = decode_ticket_state(std::span(buf).first(84));
+  REQUIRE(d.has_value());
+  CHECK_EQ(to_hex(std::span(d->binding).first(32)), to_hex(std::span(small.binding).first(32)));
 }
 
 TEST_CASE("ticket keys: no key seals nothing; a sealed ticket opens to its plaintext") {
@@ -94,7 +101,7 @@ TEST_CASE("ticket keys: no key seals nothing; a sealed ticket opens to its plain
   CHECK_EQ(k.stats().sealed, 1u);
   CHECK_EQ(k.stats().opened, 1u);
   CHECK_EQ(k.seal(plain, std::span(out).first(plain.size() + 27)), 0u); // no room
-  CHECK_EQ(k.open(t, std::span(back).first(plain.size() - 1)), 0u);    // no room
+  CHECK_EQ(k.open(t, std::span(back).first(plain.size() - 1)), 0u);     // no room
 }
 
 TEST_CASE("ticket keys: each ticket has its own nonce: the key's id, then a counter") {
@@ -113,6 +120,36 @@ TEST_CASE("ticket keys: each ticket has its own nonce: the key's id, then a coun
   REQUIRE(k.rotate(rng));
   const bytes t = sealed(k, plain);
   CHECK_EQ(to_hex(std::span(t).first(12)), "000000010000000000000000");
+}
+
+namespace vtr::tls {
+// ticket.hpp's test hook: moves a key's counter to the end of its range.
+template <>
+struct ticket_keys_test_access<ticket_keys<>> {
+  static void set_counter(ticket_keys<>& k, std::uint64_t c) { k.current_->counter = c; }
+};
+} // namespace vtr::tls
+
+namespace {
+using access = ticket_keys_test_access<ticket_keys<>>;
+} // namespace
+
+TEST_CASE("ticket keys: a key seals at most 2^32 tickets, then refuses until rotated") {
+  seeded_drbg rng(9);
+  ticket_keys<> k;
+  REQUIRE(k.rotate(rng));
+  const bytes plain(20, std::byte{1});
+  access::set_counter(k, ticket_keys<>::max_per_key - 1);
+  const bytes last = sealed(k, plain); // the 2^32nd
+  REQUIRE(!last.empty());
+  CHECK_EQ(crypto::load_be64(last.data() + 4), ticket_keys<>::max_per_key - 1);
+  bytes out(plain.size() + ticket_keys<>::overhead);
+  CHECK_EQ(k.seal(plain, out), 0u);
+  CHECK_EQ(k.stats().exhausted, 1u);
+  bytes opened(plain.size());
+  CHECK_EQ(k.open(last, opened), plain.size()); // what it sealed still opens
+  REQUIRE(k.rotate(rng));
+  CHECK_EQ(k.seal(plain, out), out.size()); // a new key starts again
 }
 
 TEST_CASE("ticket keys: every changed byte, including the nonce (the AAD), is refused") {

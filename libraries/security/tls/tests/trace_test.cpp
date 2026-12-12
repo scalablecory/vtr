@@ -126,8 +126,8 @@ bool openssl_pss_sha256(x509_bytes spki, x509_bytes m, x509_bytes sig) {
   evp_md_ctx_st* ctx = EVP_MD_CTX_new();
   evp_pkey_ctx_st* pctx = nullptr;
   bool ok = EVP_DigestVerifyInit(ctx, &pctx, EVP_sha256(), nullptr, pkey) == 1 &&
-            EVP_PKEY_CTX_set_rsa_padding(pctx, 6) == 1 &&       // RSA_PKCS1_PSS_PADDING
-            EVP_PKEY_CTX_set_rsa_pss_saltlen(pctx, -1) == 1 &&  // the digest's length
+            EVP_PKEY_CTX_set_rsa_padding(pctx, 6) == 1 &&      // RSA_PKCS1_PSS_PADDING
+            EVP_PKEY_CTX_set_rsa_pss_saltlen(pctx, -1) == 1 && // the digest's length
             EVP_PKEY_CTX_set_rsa_mgf1_md(pctx, EVP_sha256()) == 1 &&
             EVP_DigestVerify(ctx, reinterpret_cast<const unsigned char*>(sig.data()), sig.size(),
                              reinterpret_cast<const unsigned char*>(m.data()), m.size()) == 1;
@@ -241,7 +241,8 @@ struct pinned {
 };
 
 bytes trace_certificate(const std::string& section) {
-  const bytes msg = field(section, "server construct a Certificate handshake message", "Certificate");
+  const bytes msg =
+      field(section, "server construct a Certificate handshake message", "Certificate");
   auto c = parse_certificate(std::span(msg).subspan(4));
   REQUIRE(c.has_value());
   auto it = c->entries();
@@ -257,7 +258,8 @@ bytes trace_signature(const std::string& section) {
   return bytes(cv->signature.begin(), cv->signature.end());
 }
 bytes server_random(const std::string& section, int nth = 0) {
-  const bytes sh = field(section, "server construct a ServerHello handshake message", "ServerHello", nth);
+  const bytes sh =
+      field(section, "server construct a ServerHello handshake message", "ServerHello", nth);
   return bytes(sh.begin() + 6, sh.begin() + 38);
 }
 bytes client_random(const std::string& section) {
@@ -308,7 +310,8 @@ struct trace_server {
 
   explicit trace_server(std::string sec, int sh_nth = 0) : section(std::move(sec)) {
     hooks::reset();
-    server_x25519::key = field(section, "server create an ephemeral x25519 key pair", "private key");
+    server_x25519::key =
+        field(section, "server create an ephemeral x25519 key pair", "private key");
     rnd.q.push_back(server_random(section, sh_nth));
     der = trace_certificate("simple");
     chain = {der};
@@ -333,8 +336,8 @@ struct trace_server {
 
 TEST_CASE("rfc8448 simple: the server's flight, ticket and records byte for byte") {
   trace_server t("simple");
-  const bytes nst_msg = field("simple", "server construct a NewSessionTicket handshake message",
-                              "NewSessionTicket");
+  const bytes nst_msg =
+      field("simple", "server construct a NewSessionTicket handshake message", "NewSessionTicket");
   new_session_ticket nst;
   REQUIRE(parse_new_session_ticket(std::span(nst_msg).subspan(4), nst).has_value());
   t.sealer.ticket.assign(nst.ticket.begin(), nst.ticket.end());
@@ -377,8 +380,9 @@ TEST_CASE("rfc8448 simple: the server's flight, ticket and records byte for byte
   REQUIRE(state.has_value());
   CHECK_EQ(state->suite, aes_128_gcm_sha256::code);
   CHECK_EQ(state->lifetime, 30u);
-  CHECK_EQ(hx(state->psk.view().first(state->psk_size)),
-           hx(field("simple", "server generate resumption secret \"tls13 resumption\"", "expanded")));
+  CHECK_EQ(
+      hx(state->psk.view().first(state->psk_size)),
+      hx(field("simple", "server generate resumption secret \"tls13 resumption\"", "expanded")));
 
   const bytes payload = field("simple", "client send application_data record", "payload");
   (void)deliver(s, t.ss, rec("simple", "client send application_data record"));
@@ -387,7 +391,8 @@ TEST_CASE("rfc8448 simple: the server's flight, ticket and records byte for byte
   const bytes spayload = field("simple", "server send application_data record", "payload");
   auto w = s.write(spayload, out);
   REQUIRE(w.has_value());
-  CHECK_EQ(hx(std::span(out).first(w->written)), hx(rec("simple", "server send application_data record")));
+  CHECK_EQ(hx(std::span(out).first(w->written)),
+           hx(rec("simple", "server send application_data record")));
   (void)deliver(s, t.ss, rec("simple", "client send alert record"));
   CHECK(t.ss.saw(event::peer_closed));
   auto c = s.close(out);
@@ -406,12 +411,16 @@ TEST_CASE("rfc8448 hrr: the server's HelloRetryRequest, flight and alert byte fo
   const bytes der = trace_certificate("hrr");
   std::vector<std::span<const std::byte>> chain{der};
   std::string_view names[] = {"server"};
-  const bytes hrr = field("hrr", "server construct a ServerHello handshake message", "ServerHello", 0);
+  const bytes hrr =
+      field("hrr", "server construct a ServerHello handshake message", "ServerHello", 0);
   hooks::replace[handshake_type::server_hello].push_back(hrr); // it carries a cookie
-  hooks::replace[handshake_type::encrypted_extensions].push_back(
-      field("hrr", "server construct an EncryptedExtensions handshake message", "EncryptedExtensions"));
-  server_config<sp, canned_signer> cfg{.random = rnd, .clock = clock_ref(clock), .certificates = chain,
-                                       .key = key, .server_names = names};
+  hooks::replace[handshake_type::encrypted_extensions].push_back(field(
+      "hrr", "server construct an EncryptedExtensions handshake message", "EncryptedExtensions"));
+  server_config<sp, canned_signer> cfg{.random = rnd,
+                                       .clock = clock_ref(clock),
+                                       .certificates = chain,
+                                       .key = key,
+                                       .server_names = names};
   bytes store(4096);
   server<sp, canned_signer> s(cfg, store);
   side ss;
@@ -448,11 +457,12 @@ TEST_CASE("rfc8448 compat: the server's change_cipher_spec after its ServerHello
   auto& s = *t.s;
   const bytes flight = deliver(s, t.ss, rec("compat", "client send handshake record", 0));
   CHECK_EQ(hx(flight), hx(cat(cat(rec("compat", "server send handshake record", 0),
-                                   rec("compat", "server send change_cipher_spec record")),
-                               rec("compat", "server send handshake record", 1))));
+                                  rec("compat", "server send change_cipher_spec record")),
+                              rec("compat", "server send handshake record", 1))));
   // The client's change_cipher_spec is dropped, its Finished accepted.
-  (void)deliver(s, t.ss, cat(rec("compat", "client send change_cipher_spec record"),
-                            rec("compat", "client send handshake record", 1)));
+  (void)deliver(s, t.ss,
+                cat(rec("compat", "client send change_cipher_spec record"),
+                    rec("compat", "client send handshake record", 1)));
   CHECK(t.ss.done);
   CHECK_EQ(s.stats().records_dropped, 1u);
   (void)deliver(s, t.ss, rec("compat", "client send alert record"));
@@ -464,8 +474,8 @@ TEST_CASE("rfc8448 compat: the server's change_cipher_spec after its ServerHello
 
 TEST_CASE("rfc8448 resumed: the server resumes from the trace's ticket, then rejects 0-RTT") {
   trace_server t("resumed");
-  const bytes nst_msg = field("simple", "server construct a NewSessionTicket handshake message",
-                              "NewSessionTicket");
+  const bytes nst_msg =
+      field("simple", "server construct a NewSessionTicket handshake message", "NewSessionTicket");
   new_session_ticket nst;
   REQUIRE(parse_new_session_ticket(std::span(nst_msg).subspan(4), nst).has_value());
   t.sealer.ticket.assign(nst.ticket.begin(), nst.ticket.end());
@@ -478,6 +488,9 @@ TEST_CASE("rfc8448 resumed: the server resumes from the trace's ticket, then rej
       field("simple", "server generate resumption secret \"tls13 resumption\"", "expanded");
   std::memcpy(state.psk.data().data(), psk.data(), 32);
   state.psk_size = 32;
+  // Issued under the trace's server name, no ALPN (as the resumed hello asks).
+  const auto binding = detail::session_binding<crypto::sha256>("server", {});
+  std::memcpy(state.binding.data(), binding.data(), 32);
   t.sealer.plaintext.resize(max_ticket_state);
   t.sealer.plaintext.resize(encode_ticket_state(state, t.sealer.plaintext));
   t.make();
@@ -532,7 +545,8 @@ struct trace_client {
 
   explicit trace_client(std::string sec) : section(std::move(sec)) {
     hooks::reset();
-    client_x25519::key = field(section, "client create an ephemeral x25519 key pair", "private key");
+    client_x25519::key =
+        field(section, "client create an ephemeral x25519 key pair", "private key");
     if (section == "hrr")
       client_p256::key = field("hrr", "client create an ephemeral P-256 key pair", "private key");
     rnd.q.push_back(client_random(section));
@@ -567,14 +581,16 @@ TEST_CASE("rfc8448 simple: the client's hello, Finished, ticket and records byte
   t.make();
   auto& c = *t.c;
   CHECK_EQ(hx(t.start()), hx(rec("simple", "client send handshake record", 0)));
-  const bytes trace_ch = field("simple", "client construct a ClientHello handshake message", "ClientHello");
-  check_hello_fields(hooks::first(handshake_type::client_hello), trace_ch,
-                     {ext::server_name, ext::key_share, ext::supported_versions,
-                      ext::psk_key_exchange_modes});
+  const bytes trace_ch =
+      field("simple", "client construct a ClientHello handshake message", "ClientHello");
+  check_hello_fields(
+      hooks::first(handshake_type::client_hello), trace_ch,
+      {ext::server_name, ext::key_share, ext::supported_versions, ext::psk_key_exchange_modes});
 
   openssl_pss::calls = 0;
-  const bytes fin = deliver(c, t.cs, cat(rec("simple", "server send handshake record", 0),
-                                         rec("simple", "server send handshake record", 1)));
+  const bytes fin = deliver(c, t.cs,
+                            cat(rec("simple", "server send handshake record", 0),
+                                rec("simple", "server send handshake record", 1)));
   CHECK(t.cs.done);
   CHECK_EQ(hx(fin), hx(rec("simple", "client send handshake record", 1)));
   CHECK_EQ(c.signature_scheme(), scheme_code::rsa_pss_rsae_sha256);
@@ -584,8 +600,9 @@ TEST_CASE("rfc8448 simple: the client's hello, Finished, ticket and records byte
   (void)deliver(c, t.cs, rec("simple", "server send handshake record", 2));
   REQUIRE(t.cs.saw(event::ticket));
   const session& s = c.ticket();
-  CHECK_EQ(hx(s.psk.view().first(s.psk_size)),
-           hx(field("simple", "server generate resumption secret \"tls13 resumption\"", "expanded")));
+  CHECK_EQ(
+      hx(s.psk.view().first(s.psk_size)),
+      hx(field("simple", "server generate resumption secret \"tls13 resumption\"", "expanded")));
   CHECK_EQ(s.lifetime, 30u);
   CHECK_EQ(s.suite, aes_128_gcm_sha256::code);
 
@@ -593,7 +610,8 @@ TEST_CASE("rfc8448 simple: the client's hello, Finished, ticket and records byte
   const bytes payload = field("simple", "client send application_data record", "payload");
   auto w = c.write(payload, out);
   REQUIRE(w.has_value());
-  CHECK_EQ(hx(std::span(out).first(w->written)), hx(rec("simple", "client send application_data record")));
+  CHECK_EQ(hx(std::span(out).first(w->written)),
+           hx(rec("simple", "client send application_data record")));
   (void)deliver(c, t.cs, rec("simple", "server send application_data record"));
   CHECK_EQ(hx(t.cs.app), hx(field("simple", "server send application_data record", "payload")));
   auto a = c.close(out);
@@ -607,7 +625,8 @@ TEST_CASE("rfc8448 hrr: the client's second hello and Finished byte for byte") {
   if (!have_openssl)
     SKIP("libcrypto is not available to verify the trace's 1024-bit RSA-PSS signature");
   trace_client t("hrr");
-  const bytes ch2 = field("hrr", "client construct a ClientHello handshake message", "ClientHello", 1);
+  const bytes ch2 =
+      field("hrr", "client construct a ClientHello handshake message", "ClientHello", 1);
   hooks::replace[handshake_type::client_hello].push_back(ch2);
   t.make();
   auto& c = *t.c;
@@ -619,8 +638,9 @@ TEST_CASE("rfc8448 hrr: the client's second hello and Finished byte for byte") {
                      {ext::server_name, ext::key_share, ext::supported_versions, ext::cookie,
                       ext::psk_key_exchange_modes});
   CHECK(c.hello_retried());
-  const bytes fin = deliver(c, t.cs, cat(rec("hrr", "server send handshake record", 1),
-                                         rec("hrr", "server send handshake record", 2)));
+  const bytes fin = deliver(c, t.cs,
+                            cat(rec("hrr", "server send handshake record", 1),
+                                rec("hrr", "server send handshake record", 2)));
   CHECK(t.cs.done);
   CHECK_EQ(c.key_share_group(), group_code::secp256r1);
   CHECK_EQ(hx(fin), hx(rec("hrr", "client send handshake record", 2)));
@@ -634,18 +654,19 @@ TEST_CASE("rfc8448 compat: the client's session ID and change_cipher_spec") {
   if (!have_openssl)
     SKIP("libcrypto is not available to verify the trace's 1024-bit RSA-PSS signature");
   trace_client t("compat");
-  const bytes ch = field("compat", "client construct a ClientHello handshake message", "ClientHello");
+  const bytes ch =
+      field("compat", "client construct a ClientHello handshake message", "ClientHello");
   t.rnd.q.push_back(bytes(ch.begin() + 39, ch.begin() + 39 + 32)); // the session ID
   t.make(true);
   auto& c = *t.c;
   CHECK_EQ(hx(t.start()), hx(rec("compat", "client send handshake record", 0)));
-  check_hello_fields(hooks::first(handshake_type::client_hello), ch,
-                     {ext::server_name, ext::key_share, ext::supported_versions,
-                      ext::psk_key_exchange_modes});
-  const bytes fin =
-      deliver(c, t.cs, cat(cat(rec("compat", "server send handshake record", 0),
-                               rec("compat", "server send change_cipher_spec record")),
-                           rec("compat", "server send handshake record", 1)));
+  check_hello_fields(
+      hooks::first(handshake_type::client_hello), ch,
+      {ext::server_name, ext::key_share, ext::supported_versions, ext::psk_key_exchange_modes});
+  const bytes fin = deliver(c, t.cs,
+                            cat(cat(rec("compat", "server send handshake record", 0),
+                                    rec("compat", "server send change_cipher_spec record")),
+                                rec("compat", "server send handshake record", 1)));
   CHECK(t.cs.done);
   CHECK_EQ(hx(fin), hx(cat(rec("compat", "client send change_cipher_spec record"),
                            rec("compat", "client send handshake record", 1))));
@@ -659,8 +680,8 @@ TEST_CASE("rfc8448 resumed: the client's PSK offer and binder, then its refusal 
   if (!have_openssl)
     SKIP("libcrypto is not available (the trace client's provider names the OpenSSL scheme)");
   trace_client t("resumed");
-  const bytes nst_msg = field("simple", "server construct a NewSessionTicket handshake message",
-                              "NewSessionTicket");
+  const bytes nst_msg =
+      field("simple", "server construct a NewSessionTicket handshake message", "NewSessionTicket");
   new_session_ticket nst;
   REQUIRE(parse_new_session_ticket(std::span(nst_msg).subspan(4), nst).has_value());
   const bytes ch = field("resumed", "client send handshake record", "payload");
@@ -679,6 +700,8 @@ TEST_CASE("rfc8448 resumed: the client's PSK offer and binder, then its refusal 
   t.resume.age_add = nst.ticket_age_add;
   t.resume.lifetime = nst.ticket_lifetime;
   t.resume.received_ms = t.clock.ms - age;
+  const auto binding = detail::session_binding<crypto::sha256>("server", {});
+  std::memcpy(t.resume.name_binding.data(), binding.data(), 32);
   t.make(false, &t.resume);
   auto& c = *t.c;
   CHECK_EQ(hx(t.start()), hx(rec("resumed", "client send handshake record", 0)));

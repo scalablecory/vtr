@@ -855,6 +855,9 @@ TEST_CASE("reassembly: a message larger than the storage is refused") {
   const auto cert = r3.next();
   REQUIRE(cert.has_value() && cert->has_value());
   CHECK_EQ((*cert)->raw.size(), 445u);
+  // The message completed in the storage was the record's last: the boundary is clean, as
+  // a key change after a split Finished needs (5.1; RFC 8449's small records split it).
+  CHECK(r3.check_boundary().has_value());
 }
 
 TEST_CASE("reassembly: boundary checks and push before draining") {

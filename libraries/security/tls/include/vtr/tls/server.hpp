@@ -135,8 +135,7 @@ public:
 
   // `storage` holds a handshake message split across records and bounds the largest
   // ClientHello accepted (2 KiB covers hellos with tickets; tickets are at most 512 bytes).
-  server(const config& c, std::span<std::byte> storage) noexcept
-      : base(storage, c.cpu), cfg_(c) {}
+  server(const config& c, std::span<std::byte> storage) noexcept : base(storage, c.cpu), cfg_(c) {}
 
   [[nodiscard]] bool resumed() const noexcept { return psk_accepted_; }
   [[nodiscard]] std::string_view alpn() const noexcept {
@@ -247,10 +246,12 @@ private:
       scheme_offered = list->contains(scheme);
     }
     name_index_ = static_cast<std::size_t>(-1);
+    client_name_ = {};
     if (const extension* sn = exts.find(ext::server_name)) {
       auto name = parse_server_name(sn->data);
       if (!name)
         return std::unexpected(name.error());
+      client_name_ = *name; // a view of this ClientHello: used before it returns
       if (!cfg_.server_names.empty()) {
         std::size_t i = 0;
         while (i < cfg_.server_names.size() && !same_name(cfg_.server_names[i], *name))
@@ -272,6 +273,16 @@ private:
         if (i == cfg_.alpn.size())
           return std::unexpected(alert::no_application_protocol);
         alpn_index_ = i;
+      }
+    }
+    if constexpr (record_size_limit_of<P> != 0) {
+      // RFC 8449 4: the client's limit applies to every protected record we send; ours is
+      // answered in EncryptedExtensions. A server without the feature ignores it.
+      if (const extension* l = exts.find(ext::record_size_limit)) {
+        auto v = parse_record_size_limit(l->data);
+        if (!v)
+          return std::unexpected(v.error());
+        this->set_peer_limit(*v);
       }
     }
     psk_dhe_ = false;
@@ -353,8 +364,11 @@ private:
       const std::size_t n = cfg_.tickets.open(offered->identity(i).identity, plain);
       auto t = n == 0 ? std::nullopt : decode_ticket_state(std::span(plain, n));
       crypto::wipe(plain);
+      // A live ticket of the suite's hash, issued under the same server name and ALPN
+      // protocol (4.6.1; a session is not carried to another name or protocol).
       if (!t || t->psk_size != H::digest_size || now < t->issued_ms ||
-          now - t->issued_ms > std::uint64_t(t->lifetime) * 1000) {
+          now - t->issued_ms > std::uint64_t(t->lifetime) * 1000 ||
+          std::memcmp(t->binding.data(), binding_.data(), H::digest_size) != 0) {
         ++counters_.psk_refused;
         continue;
       }
@@ -377,6 +391,11 @@ private:
                       const key_share_entry& peer, const extension* pk,
                       bool scheme_offered) noexcept {
     using H = typename S::hash;
+    {
+      const auto b = detail::session_binding<H>(client_name_, alpn());
+      std::memcpy(binding_.data(), b.data(), H::digest_size);
+    }
+    client_name_ = {};
     ticket_state psk;
     int psk_index = -1;
     if (pk != nullptr) {
@@ -448,8 +467,13 @@ private:
         write_empty_extension(w, ext::server_name);
       if (alpn_index_ < cfg_.alpn.size())
         write_alpn(w, cfg_.alpn.subspan(alpn_index_, 1));
+      if constexpr (record_size_limit_of<P> != 0)
+        if (this->limit_.peer != 0)
+          write_record_size_limit(w, record_size_limit_of<P>);
       w.close(e, 0, 0xffff);
     };
+    if constexpr (record_size_limit_of<P> != 0)
+      this->limit_.enforce = this->limit_.peer != 0; // the client reads ours before it sends
     if (auto e = this->emit_hashed(handshake_type::encrypted_extensions, ee); !e)
       return e;
     if (!psk_accepted_) {
@@ -481,10 +505,11 @@ private:
     if (auto e = this->emit_hashed(handshake_type::finished, [&](writer& w) { w.bytes(fin); }); !e)
       return e;
     const auto th = this->template transcript_for<H>().current(); // ..server Finished
+    this->template keep_exporter<H>(th);
     const auto master = base::template get<H>(this->master_);
     base::store(c_ap_, derive_secret<H>(master, "c ap traffic", th).view());
-    if (auto w = this->template set_write_key<S>(
-            derive_secret<H>(master, "s ap traffic", th).view());
+    if (auto w =
+            this->template set_write_key<S>(derive_secret<H>(master, "s ap traffic", th).view());
         !w)
       return w;
     this->s_hs_ = {};
@@ -546,6 +571,7 @@ private:
     (void)resumption_psk<H>(base::template get<H>(this->res_master_), nonce, psk);
     std::memcpy(t.psk.data().data(), psk.view().data(), H::digest_size);
     t.psk_size = H::digest_size;
+    std::memcpy(t.binding.data(), binding_.data(), H::digest_size);
     std::byte plain[max_ticket_state];
     const std::size_t pn = encode_ticket_state(t, plain);
     std::byte ticket[max_ticket];
@@ -562,8 +588,9 @@ private:
       w.vector(2, std::span<const std::byte>(ticket, tn), 1, 0xffff);
       w.u16(0); // no extensions: no early data (decision 0045)
     };
-    if (auto e = this->emit(handshake_type::new_session_ticket, body, [](std::span<std::byte>) {},
-                            [](std::span<const std::byte>) {});
+    if (auto e = this->emit(
+            handshake_type::new_session_ticket, body, [](std::span<std::byte>) {},
+            [](std::span<const std::byte>) {});
         !e)
       return e;
     ++counters_.tickets_sent;
@@ -577,6 +604,8 @@ private:
   config cfg_;
   typename base::stored_secret c_ap_;
   server_stats counters_;
+  std::array<std::byte, base::digest_max> binding_{}; // session_binding of this connection
+  std::string_view client_name_;                      // during on_client_hello only
   std::size_t alpn_index_ = static_cast<std::size_t>(-1);
   std::size_t name_index_ = static_cast<std::size_t>(-1);
   std::uint16_t group_ = 0;

@@ -195,6 +195,28 @@ bool visit_active(V& v, F&& f) {
   }(std::make_index_sequence<std::variant_size_v<V> - 1>{});
 }
 
+// What a session is bound to (RFC 8446 4.6.1, 4.2.11): Hash(u8 length || the server name
+// in lower case || u8 length || the ALPN protocol). The client binds to the name alone
+// (ALPN empty); the server to both. Names and protocols are at most 255 bytes on the wire.
+template <crypto::hash H>
+crypto::digest_of<H> session_binding(std::string_view name, std::string_view alpn) noexcept {
+  std::byte buf[2 + 255 + 255];
+  std::size_t n = 0;
+  const std::size_t nl = std::min<std::size_t>(name.size(), 255);
+  buf[n++] = static_cast<std::byte>(nl);
+  for (std::size_t i = 0; i < nl; ++i) {
+    const char c = name[i];
+    buf[n++] = static_cast<std::byte>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+  }
+  const std::size_t al = std::min<std::size_t>(alpn.size(), 255);
+  buf[n++] = static_cast<std::byte>(al);
+  for (std::size_t i = 0; i < al; ++i)
+    buf[n++] = static_cast<std::byte>(alpn[i]);
+  H h;
+  h.update(std::span<const std::byte>(buf, n));
+  return h.finish();
+}
+
 inline constexpr std::byte change_cipher_spec_record[6] = {
     std::byte{20}, std::byte{3}, std::byte{3}, std::byte{0}, std::byte{1}, std::byte{1}};
 
@@ -219,6 +241,35 @@ public:
   [[nodiscard]] const connection_stats& stats() const noexcept { return stats_; }
   [[nodiscard]] bool write_closed() const noexcept { return write_closed_; }
   [[nodiscard]] bool read_closed() const noexcept { return read_closed_; }
+
+  // Keying material (RFC 8446 7.5), for a provider with `exporter`: TLS-Exporter(label,
+  // context, out.size()) from the exporter master secret. internal_error before the
+  // handshake completes, after a failure, for a label longer than max_label or more than
+  // 255 hash lengths of output.
+  [[nodiscard]] result<void> export_keying_material(std::string_view label,
+                                                    std::span<const std::byte> context,
+                                                    std::span<std::byte> out) const noexcept
+    requires has_exporter<P>
+  {
+    if (phase_ != phase::connected)
+      return std::unexpected(alert::internal_error);
+    bool ok = false;
+    suites::visit(suite_, [&](auto s) {
+      using H = typename decltype(s)::hash;
+      ok = tls_exporter<H>(get<H>(exp_master_), label, context, out);
+    });
+    if (!ok)
+      return std::unexpected(alert::internal_error);
+    return {};
+  }
+
+  // RFC 8449, for a provider with `record_size_limit`: the limit the peer advertised (the
+  // largest TLSInnerPlaintext we send it), or 0 when it advertised none.
+  [[nodiscard]] std::uint16_t peer_record_size_limit() const noexcept
+    requires(record_size_limit_of<P> != 0)
+  {
+    return limit_.peer;
+  }
 
   // Handles at most one record of `in`; see the file comment.
   [[nodiscard]] step receive(std::span<std::byte> in, std::span<std::byte> out) noexcept {
@@ -249,6 +300,13 @@ public:
     ++stats_.records_received;
     if (read_closed_)
       return s; // 6.1: data after a closure alert is ignored
+    if constexpr (own_limit != 0) {
+      // RFC 8449 4: a protected record whose TLSInnerPlaintext exceeds the limit we
+      // advertised (and the peer acknowledged) is record_overflow. Every suite's tag is 16.
+      if (limit_.enforce && rec[0] == static_cast<std::byte>(content_type::application_data) &&
+          f->size > record_header_size + 16 + own_limit)
+        return fail(s, alert::record_overflow);
+    }
     auto opened = open_record(rec);
     if (!opened)
       return fail(s, opened.error());
@@ -302,7 +360,7 @@ public:
       const std::size_t room = out_.size() - pos_;
       if (room <= overhead)
         break;
-      const std::size_t n = std::min({max_plaintext, data.size() - w.consumed, room - overhead});
+      const std::size_t n = std::min({max_content(), data.size() - w.consumed, room - overhead});
       result<std::size_t> sealed = std::unexpected(alert::internal_error);
       visit_active(write_, [&](auto& p) {
         sealed = p.seal(content_type::application_data, data.subspan(w.consumed, n), 0,
@@ -471,16 +529,18 @@ protected:
     }
     after(std::span<const std::byte>(msg));
     len_ += msg.size();
-    // Split at 2^14 bytes of content: move the rest past the next record's header (and
-    // this record's type byte and tag), close this record, open the next.
-    while (len_ > max_plaintext) {
-      const std::size_t over = len_ - max_plaintext;
+    // Split at 2^14 bytes of content (less for a protected record when the peer set a
+    // record_size_limit): move the rest past the next record's header (and this record's
+    // type byte and tag), close this record, open the next.
+    const std::size_t limit = prot ? max_content() : max_plaintext;
+    while (len_ > limit) {
+      const std::size_t over = len_ - limit;
       const std::size_t shift = record_header_size + reserve;
-      const std::size_t src = rec_ + record_header_size + max_plaintext;
+      const std::size_t src = rec_ + record_header_size + limit;
       if (out_.size() < src + shift + over + reserve)
         return std::unexpected(alert::internal_error);
       std::memmove(out_.data() + src + shift, out_.data() + src, over);
-      len_ = max_plaintext;
+      len_ = limit;
       if (auto r = close_record(); !r)
         return r;
       rec_ = pos_;
@@ -515,6 +575,30 @@ protected:
     bool due = false;
     visit_active(write_, [&](const auto& p) { due = p.key_update_due(); });
     return due;
+  }
+
+  // The most content one protected record we send may hold: 2^14, or the peer's
+  // record_size_limit less the content type byte (RFC 8449 4; we send no padding).
+  [[nodiscard]] std::size_t max_content() const noexcept {
+    if constexpr (own_limit != 0) {
+      if (limit_.peer != 0)
+        return std::min<std::size_t>(max_plaintext, limit_.peer - 1u);
+    }
+    return max_plaintext;
+  }
+
+  // The peer's record_size_limit (RFC 8449 4): at least 64 (the codec checks); a value
+  // above TLS 1.3's 2^14 + 1 is taken as 2^14 + 1.
+  void set_peer_limit(std::uint16_t v) noexcept {
+    if constexpr (own_limit != 0)
+      limit_.peer = std::min<std::uint16_t>(v, max_plaintext + 1);
+  }
+
+  // The exporter master secret (7.1), with the transcript through the server Finished.
+  template <class H>
+  void keep_exporter(const crypto::digest_of<H>& th) noexcept {
+    if constexpr (has_exporter<P>)
+      store(exp_master_, derive_secret<H>(get<H>(master_), "exp master", th).view());
   }
 
   step finish(step& s) noexcept {
@@ -700,6 +784,17 @@ protected:
   transcripts transcripts_{};
   stored_secret c_hs_, s_hs_, master_, res_master_;
   connection_stats stats_;
+
+  // Optional features (provider.hpp): no state unless selected.
+  static constexpr std::uint16_t own_limit = record_size_limit_of<P>;
+  struct limit_state {
+    std::uint16_t peer = 0; // the peer's limit; 0: none
+    bool enforce = false;   // the peer acknowledged ours: refuse records over it
+  };
+  struct no_exporter {};
+  struct no_limit {};
+  [[no_unique_address]] std::conditional_t<has_exporter<P>, stored_secret, no_exporter> exp_master_;
+  [[no_unique_address]] std::conditional_t<own_limit != 0, limit_state, no_limit> limit_;
 
   std::span<std::byte> out_;
   std::size_t pos_ = 0;

@@ -2,9 +2,10 @@
 // the ticket itself (no server-side store), with an AEAD key drawn from the caller's
 // generator and rotated by the caller (decision 0045).
 //
-// What a ticket carries (ticket_state, version 1, 20 + PSK bytes): the cipher suite, the
-// time it was issued (Unix ms), its lifetime, the ticket_age_add sent with it, and the
-// PSK (HKDF-Expand-Label(resumption_master_secret, "resumption", nonce), 4.6.1).
+// What a ticket carries (ticket_state, version 2, 20 + 2 * PSK bytes): the cipher suite,
+// the time it was issued (Unix ms), its lifetime, the ticket_age_add sent with it, the
+// PSK (HKDF-Expand-Label(resumption_master_secret, "resumption", nonce), 4.6.1) and the
+// hash of the server name and ALPN protocol it was issued under.
 //
 // ticket_keys<A> seals with the AEAD A under the current key: ticket = key id (4 bytes) ||
 // counter (8 bytes) || ciphertext || tag, the 12 bytes being the nonce and the associated
@@ -17,6 +18,7 @@
 // A server takes any `ticket_sealer` through ticket_ref (tests substitute fixed tickets).
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -38,16 +40,19 @@ struct ticket_state {
   std::uint32_t age_add = 0;
   secret_bytes<48> psk;
   std::uint8_t psk_size = 0;
+  // Hash(server name, ALPN) of the connection that issued it (connection.hpp's
+  // session_binding), psk_size bytes: a ticket resumes only the same name and protocol.
+  std::array<std::byte, 48> binding{};
 };
 
 inline constexpr std::size_t ticket_state_header = 20;
-inline constexpr std::size_t max_ticket_state = ticket_state_header + 48;
+inline constexpr std::size_t max_ticket_state = ticket_state_header + 2 * 48;
 
 // The plaintext of a ticket; its size (0 if `out` is too small or the PSK too long).
 inline std::size_t encode_ticket_state(const ticket_state& t, std::span<std::byte> out) noexcept {
-  if (t.psk_size > 48 || out.size() < ticket_state_header + t.psk_size)
+  if (t.psk_size > 48 || out.size() < ticket_state_header + 2 * std::size_t{t.psk_size})
     return 0;
-  out[0] = std::byte{1};
+  out[0] = std::byte{2};
   out[1] = static_cast<std::byte>(t.suite >> 8);
   out[2] = static_cast<std::byte>(t.suite);
   crypto::store_be64(out.data() + 3, t.issued_ms);
@@ -55,15 +60,16 @@ inline std::size_t encode_ticket_state(const ticket_state& t, std::span<std::byt
   crypto::store_be32(out.data() + 15, t.age_add);
   out[19] = static_cast<std::byte>(t.psk_size);
   std::memcpy(out.data() + ticket_state_header, t.psk.view().data(), t.psk_size);
-  return ticket_state_header + t.psk_size;
+  std::memcpy(out.data() + ticket_state_header + t.psk_size, t.binding.data(), t.psk_size);
+  return ticket_state_header + 2 * std::size_t{t.psk_size};
 }
 
 // Reads a plaintext encode_ticket_state wrote; nullopt for anything else.
 inline std::optional<ticket_state> decode_ticket_state(std::span<const std::byte> in) noexcept {
-  if (in.size() < ticket_state_header || in[0] != std::byte{1})
+  if (in.size() < ticket_state_header || in[0] != std::byte{2})
     return std::nullopt;
   const std::size_t psk = std::to_integer<std::size_t>(in[19]);
-  if (psk > 48 || in.size() != ticket_state_header + psk)
+  if (psk > 48 || in.size() != ticket_state_header + 2 * psk)
     return std::nullopt;
   ticket_state t;
   t.suite = static_cast<std::uint16_t>((std::to_integer<unsigned>(in[1]) << 8) |
@@ -73,6 +79,7 @@ inline std::optional<ticket_state> decode_ticket_state(std::span<const std::byte
   t.age_add = crypto::load_be32(in.data() + 15);
   t.psk_size = static_cast<std::uint8_t>(psk);
   std::memcpy(t.psk.data().data(), in.data() + ticket_state_header, psk);
+  std::memcpy(t.binding.data(), in.data() + ticket_state_header + psk, psk);
   return t;
 }
 
@@ -91,17 +98,20 @@ public:
   template <ticket_sealer T>
     requires(!std::same_as<std::remove_cv_t<T>, ticket_ref>)
   explicit ticket_ref(T& t) noexcept
-      : ctx_(&t), seal_([](void* p, std::span<const std::byte> in, std::span<std::byte> out) noexcept {
+      : ctx_(&t),
+        seal_([](void* p, std::span<const std::byte> in, std::span<std::byte> out) noexcept {
           return static_cast<T*>(p)->seal(in, out);
         }),
         open_([](void* p, std::span<const std::byte> in, std::span<std::byte> out) noexcept {
           return static_cast<T*>(p)->open(in, out);
         }) {}
   [[nodiscard]] explicit operator bool() const noexcept { return ctx_ != nullptr; }
-  [[nodiscard]] std::size_t seal(std::span<const std::byte> in, std::span<std::byte> out) const noexcept {
+  [[nodiscard]] std::size_t seal(std::span<const std::byte> in,
+                                 std::span<std::byte> out) const noexcept {
     return ctx_ ? seal_(ctx_, in, out) : 0;
   }
-  [[nodiscard]] std::size_t open(std::span<const std::byte> in, std::span<std::byte> out) const noexcept {
+  [[nodiscard]] std::size_t open(std::span<const std::byte> in,
+                                 std::span<std::byte> out) const noexcept {
     return ctx_ ? open_(ctx_, in, out) : 0;
   }
 
@@ -111,6 +121,9 @@ private:
   fn seal_ = nullptr;
   fn open_ = nullptr;
 };
+
+template <class>
+struct ticket_keys_test_access;
 
 struct ticket_key_stats {
   std::uint64_t sealed = 0;
@@ -155,7 +168,8 @@ public:
     crypto::store_be32(nonce, current_->id);
     crypto::store_be64(nonce + 4, current_->counter++);
     const std::span<const std::byte, nonce_size> n(nonce, nonce_size);
-    if (!current_->aead.seal(n, n, plaintext, out.subspan(nonce_size, plaintext.size() + A::tag_size)))
+    if (!current_->aead.seal(n, n, plaintext,
+                             out.subspan(nonce_size, plaintext.size() + A::tag_size)))
       return 0;
     ++stats_.sealed;
     return total;
@@ -167,7 +181,7 @@ public:
       return 0;
     }
     const std::uint32_t id = crypto::load_be32(ticket.data());
-    key* k = current_ && current_->id == id    ? &*current_
+    key* k = current_ && current_->id == id     ? &*current_
              : previous_ && previous_->id == id ? &*previous_
                                                 : nullptr;
     const std::size_t n = ticket.size() - overhead;
@@ -183,6 +197,11 @@ public:
   [[nodiscard]] const ticket_key_stats& stats() const noexcept { return stats_; }
 
 private:
+  // Tests reach the counter through a specialization of this template (no code unless one
+  // is defined and used).
+  template <class>
+  friend struct ticket_keys_test_access;
+
   struct key {
     A aead;
     std::uint32_t id = 0;

@@ -19,5 +19,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   traces byte for byte, client against server in memory, a hand-played misbehaving peer,
   a fuzz target over whole conversations and OpenSSL 3; footprint gates for no-RSA,
   server-only and client-only builds.
+- Decision 0047 amendment 2: a session is bound to the server name it was issued under
+  (the client offers it only to that name) and, on the server, to the ALPN protocol too
+  (RFC 8446 4.6.1); the ticket state is version 2. Exporters (7.5,
+  `export_keying_material`, with `with_exporter<P>`) and record_size_limit (RFC 8449,
+  with `with_record_size_limit<P, N>`), each free when not selected. A key-changing
+  handshake message reassembled from several records no longer fails the key-change
+  boundary check. The 2^32 tickets-per-key limit is tested through a test hook.
 - `crypto` key types without a `generate` for the provider's generator get their
   private key from its bytes (`group::generate`).

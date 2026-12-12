@@ -437,6 +437,7 @@ bytes resumption_hello(const kept& k, std::span<const std::byte> share, bytes mo
                        std::size_t count, std::size_t valid) {
   hello_spec h;
   h.share_list = {{group_code::x25519, share}};
+  h.sni = "server.test"; // the name the session is bound to
   h.extra.push_back(ext_bytes([&](writer& w) { write_psk_key_exchange_modes(w, modes); }));
   std::vector<bytes> junk(count, bytes(40, std::byte{0x77}));
   std::vector<psk_identity> ids;
@@ -670,6 +671,131 @@ TEST_CASE("connection: the authenticator needs a host name unless told otherwise
     pump(*d.c, d.cs, *d.s, d.ss);
     CHECK(d.connected());
   }
+}
+
+namespace {
+// Whether the first ClientHello of a run offered a PSK (the tamper hook sees it).
+struct psk_watch {
+  int to_server = 0;
+  bool offered = false;
+  void operator()(bool to_client, bytes& b) {
+    if (to_client || ++to_server != 1)
+      return;
+    rogue reader(false);
+    const auto msgs = reader.read(b);
+    REQUIRE(!msgs.empty());
+    client_hello ch;
+    REQUIRE(parse_client_hello(std::span(msgs[0]).subspan(4), ch).has_value());
+    offered = ch.extensions.find(ext::pre_shared_key) != nullptr;
+  }
+};
+// The exporter is there only when the provider selects it (pay-for-use).
+template <class C>
+concept can_export = requires(const C& c, std::span<std::byte> o) {
+  c.export_keying_material(std::string_view{}, std::span<const std::byte>{}, o);
+};
+} // namespace
+
+TEST_CASE("connection: a session is offered only to the server name it was issued under (4.6.1)") {
+  duo<> d;
+  kept k;
+  first_connection(d, k);
+  { // another name the same certificate is valid for: not offered
+    d.ccfg.resume = &k.s;
+    d.ccfg.server_name = "a.wild.test";
+    psk_watch w;
+    d.run(std::ref(w));
+    REQUIRE(d.connected());
+    CHECK(!w.offered);
+    CHECK(!d.c->resumed());
+  }
+  { // the same name, in another case and with a trailing dot: offered and resumed
+    d.ccfg.server_name = "SERVER.test.";
+    psk_watch w;
+    d.run(std::ref(w));
+    REQUIRE(d.connected());
+    CHECK(w.offered);
+    CHECK(d.c->resumed());
+  }
+  { // a client that breaks the rule: the server refuses a ticket from another name
+    session other = k.s.clone();
+    const auto b = detail::session_binding<crypto::sha256>("a.wild.test", {});
+    std::memcpy(other.name_binding.data(), b.data(), 32);
+    d.ccfg.resume = &other;
+    d.ccfg.server_name = "a.wild.test";
+    psk_watch w;
+    d.run(std::ref(w));
+    REQUIRE(d.connected());
+    CHECK(w.offered);
+    CHECK(!d.s->resumed());
+    CHECK_EQ(d.s->server_counters().psk_refused, 1u);
+  }
+}
+
+TEST_CASE("connection: the server resumes a ticket only under the ALPN protocol it was issued "
+          "for") {
+  duo<> d;
+  d.server_alpn = {"h2", "http/1.1"};
+  d.client_alpn = {"h2"};
+  kept k;
+  first_connection(d, k);
+  CHECK_EQ(std::string(d.s->alpn()), "h2");
+  d.ccfg.resume = &k.s;
+  d.client_alpn = {"http/1.1"};
+  d.run();
+  REQUIRE(d.connected());
+  CHECK_EQ(std::string(d.s->alpn()), "http/1.1");
+  CHECK(!d.s->resumed());
+  CHECK_EQ(d.s->server_counters().psk_refused, 1u);
+  d.client_alpn = {"h2"};
+  d.run();
+  REQUIRE(d.connected());
+  CHECK(d.s->resumed());
+}
+
+TEST_CASE("connection: exporters (7.5) agree and depend on the label, context and length") {
+  using xp = with_exporter<default_provider>;
+  static_assert(!can_export<client<default_provider>>);
+  static_assert(!can_export<server<default_provider, p256_signer>>);
+  static_assert(can_export<client<xp>> && can_export<server<xp, p256_signer>>);
+  {
+    duo<xp, xp> e;
+    e.make();
+    std::byte a[32];
+    CHECK(e.c->export_keying_material("EXPORTER-test", {}, a).error() == alert::internal_error);
+    CHECK(e.s->export_keying_material("EXPORTER-test", {}, a).error() == alert::internal_error);
+    // Mid-handshake: the server has chosen its suite and sent its flight, not connected.
+    REQUIRE(e.start());
+    bytes out(out_size);
+    const auto st = e.s->receive(e.ss.inbox, out);
+    REQUIRE((st.written != 0 && !e.s->connected()));
+    CHECK(e.s->export_keying_material("EXPORTER-test", {}, a).error() == alert::internal_error);
+  }
+  duo<xp, xp> d;
+  kept k;
+  first_connection(d, k);
+  const auto ctx = as_bytes("context");
+  std::byte c1[32], s1[32], c2[32], c3[32], c4[20];
+  REQUIRE(d.c->export_keying_material("EXPORTER-test", ctx, c1).has_value());
+  REQUIRE(d.s->export_keying_material("EXPORTER-test", ctx, s1).has_value());
+  CHECK_EQ(to_hex(c1), to_hex(s1));
+  REQUIRE(d.c->export_keying_material("EXPORTER-other", ctx, c2).has_value());
+  CHECK(to_hex(c1) != to_hex(c2));
+  REQUIRE(d.c->export_keying_material("EXPORTER-test", {}, c3).has_value());
+  CHECK(to_hex(c1) != to_hex(c3));
+  REQUIRE(d.c->export_keying_material("EXPORTER-test", ctx, c4).has_value());
+  CHECK(to_hex(std::span(c1).first(20)) != to_hex(c4)); // the length is in the label
+  static std::byte big[255 * 32 + 1];
+  CHECK(!d.c->export_keying_material("EXPORTER-test", {}, big).has_value());
+  // A resumed connection has its own exporter secret.
+  d.ccfg.resume = &k.s;
+  d.run();
+  REQUIRE(d.c->resumed());
+  std::byte r1[32], r2[32];
+  REQUIRE(d.c->export_keying_material("EXPORTER-test", ctx, r1).has_value());
+  REQUIRE(d.s->export_keying_material("EXPORTER-test", ctx, r2).has_value());
+  CHECK_EQ(to_hex(r1), to_hex(r2));
+  CHECK(to_hex(r1) != to_hex(c1));
 }
 
 TEST_CASE("connection: without a ticket key, or with tickets not requested, no ticket is sent") {
