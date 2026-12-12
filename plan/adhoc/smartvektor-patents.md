@@ -1054,3 +1054,8 @@ current research/design scope; they are not claimed complete by documentation.
   before implementation. Wrote `smartvektor-patents-api-review.md` with object
   roles/lifetimes, reset/update rules, a concrete two-stage caller and typed
   failure contract. Independent API review precedes runtime edits.
+- 2026-12-12: Independent API review is committed in `debdc18e`, before runtime
+  edits. Resolved API-R1 finite ramps/bypass ordering, API-R2 exclusive node
+  lifecycle and reset targets, API-R3 typed bind faults/detail validity and
+  API-R4 access-aware stage conflicts in the caller contract. Implementation
+  now follows these decisions; compiled two-stage caller and tests come first.

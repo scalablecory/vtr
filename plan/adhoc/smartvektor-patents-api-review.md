@@ -17,9 +17,9 @@
 | `control_plan` / band `prepared` | Validated immutable control/filter coefficients | Caller-owned, borrowed by processor | Structural changes require preparation/rebind |
 | `link_layout` | Channel/group count and optional channel-to-group map | Descriptor copied; map borrowed immutable | Fixed while bound |
 | `group_geometry` | Membership and normalization weight | Caller storage initialized on successful bind, then borrowed immutable | Preserved by reset |
-| `group_state` | Envelope, sustain/relief gain, ramped amount/punch | Caller mutable storage, exclusive while bound | Reset to initial controls and zero histories |
+| `group_state` | Envelope and sustain/relief gain | Caller mutable storage, exclusive while bound | Reset to zero histories |
 | `workspace_view` | Named band-state, control-state, geometry and scratch views | Caller-owned, exclusive borrows while bound | No hidden allocations |
-| `controls` | Target amount/punch, both [0,1] | Copied by `set_controls` | Bounded linear ramp; advances only on admitted frames |
+| `controls` / control ramp | Current and target amount/punch, both [0,1] | Fixed-size processor-owned values | Finite linear ramp; advances only on admitted frames |
 | Selected-stage progress | Base failure plus typed component detail | Returned by value, no allocation | Sticky until reset/rebind |
 
 Split audio-dynamics headers into control preparation/evaluation, band preparation,
@@ -72,8 +72,8 @@ The unselected default retains no selected-stage fields or detailed-error payloa
 2. Amount/punch updates use a finite bounded ramp with exact endpoints; changes do
    not reset histories. Invalid targets leave the old target/state untouched.
    Structural filter/curve/timing/map changes require rebind and are explicitly
-   not a click-free operation. Full coefficient-crossfade machinery remains a
-   separate existing library facility, not silently added to every dynamic band.
+   not a click-free operation. Full coefficient-crossfade work remains a
+   separate transition concern, not silently added to every dynamic band.
 3. Amount zero after its ramp is exact identity and freezes unused wet state;
    ratio one/range zero are identity paths. A ramp from zero resumes from frozen
    history; callers may explicitly reset when they want new history.
@@ -102,4 +102,44 @@ The unselected default retains no selected-stage fields or detailed-error payloa
 
 ## Review findings
 
-Pending independent API review. No runtime source changed for this proposal.
+[Independent report](../reviews/2026-12-12-contour-api.md), committed before these
+resolutions in `debdc18e`. Findings are design ambiguities, not runtime defects.
+
+- **API-R1:** `control_seconds` defaults to 0.01 seconds. Prepare computes
+  `N = max(1, ceil(rate * control_seconds))`, refusing nonfinite/zero products or
+  counts beyond `UINT32_MAX`. A changed target starts N admitted frames from the
+  current value. Each step moves `(target-current)/remaining`; the last step
+  assigns the target exactly. Thus completion is exactly N admitted frames,
+  including fractional rates. Same-target calls do not restart a ramp; a target
+  equal to the current value completes immediately. The processor owns one ramp
+  shared across groups. It advances after input preflight but before wet bypass,
+  so punch-only updates finish at zero amount. Zero budgets/backpressure and
+  rejected input do not advance it. Admitted arithmetic failures may advance it.
+- **API-R2:** Borrowed node addresses, plans and workspaces remain stable.
+  Only `set_controls`, read-only queries and inspection may be called directly
+  while a cascade exclusively owns processing. No independent process/reset/
+  bind/unbind, simultaneous processing owner or relocation/copy of a bound node.
+  The processor is noncopyable/nonmovable; unbind explicitly releases its views.
+  Cascade reset coordinates histories and restores BOTH current and target to
+  prepared initial controls, with no pending ramp. Failed rebind/invalid updates
+  preserve prior binding, target, ramp and histories. Calls are synchronous and
+  externally serialized; no thread-safety claim is added.
+- **API-R3:** Detailed stages expose `validate(channels)` returning their typed
+  failure and `alias_fault(pointer,bytes)` identifying an overlap. Selected
+  cascade bind returns a base error code plus optional typed stage detail;
+  selected progress carries optional detail by value. Serial detail wraps the
+  original cause with a zero-based stage index. Detail is engaged ONLY for a
+  failed stage validation, stage-owned alias or stage runtime failure; it is
+  absent on success, zero progress and unrelated base failures. Sticky retries
+  preserve the original detail by value until coordinated reset/rebind. Default
+  and older untyped stages retain the original base-only bind/progress API.
+  The file app captures binding/process detail before its local nodes die.
+- **API-R4:** Serial stages require `conflicts(other)`. Check writable views
+  against every other borrowed view/object in both directions, including geometry
+  initialized by bind. Read-only plan/map sharing is permitted. Shared processor
+  addresses and any writable overlap are rejected before reset. Cross-stage
+  geometry is exclusive despite being read-only during processing, since reset/
+  future rebind lifecycle ownership must remain unambiguous.
+
+The concrete runtime implementation and compiled caller must substantiate these
+decisions. No runtime source changed before the independent review and resolutions.
