@@ -74,6 +74,7 @@ tests/        Cross-library conformance, interoperability, simulation and integr
 benchmarks/   Cross-library and end-to-end benchmarks, pay-for-use footprint checks
 research/     Research records on existing projects, protocols and hardware
 design/       Architecture, requirements, threat model and decision records
+hardware/     Board projects (KiCad, generated from Python): what a manufacturer needs
 tools/        Image builder, test runner and other development tooling
 ```
 
