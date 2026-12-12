@@ -1,0 +1,195 @@
+diff --git a/hal/sdhci/tests/sdhci_test.cpp b/hal/sdhci/tests/sdhci_test.cpp
+index d2ce4020..dfca0b33 100644
+--- a/hal/sdhci/tests/sdhci_test.cpp
++++ b/hal/sdhci/tests/sdhci_test.cpp
+@@ -418,3 +418,29 @@ TEST_CASE("sdhci: shutdown fails queued requests with closed") {
+   f.drv.shutdown();
+   CHECK_EQ(closed, 2);
+ }
++
++// --- review repros (plan/reviews/2026-12-12-p13b-sd-lan95xx.md) ----------------------------
++
++TEST_CASE("review P13BS-4: a request after shutdown is completed, a canceled one at least") {
++  fixture f;
++  REQUIRE(f.up);
++  f.drv.shutdown();
++  sd::request r;
++  r.cmd = {sd::cmd::send_status, std::uint32_t{f.card.info().rca} << 16, sd::response_type::r1};
++  bool done = false;
++  r.context = &done;
++  r.on_complete = [](sd::request& q) noexcept { *static_cast<bool*>(q.context) = true; };
++  io::cancel_source src;
++  r.token = src.token();
++  f.drv.submit(r);
++  src.request_cancel(); // what sd::card's command_limit deadline does
++  for (int i = 0; i < 1000 && !done; ++i) {
++    f.dev.step();
++    f.drv.poll();
++  }
++  CHECK(done); // fails: poll() returns at once when not ready; the request is never completed
++  if (!done) { // let the fixture end cleanly: a new init and shutdown complete it
++    REQUIRE(f.drv.init(f.dev.bus()).has_value());
++    f.drv.shutdown();
++  }
++}
+diff --git a/libraries/platform/usb/tests/hid_test.cpp b/libraries/platform/usb/tests/hid_test.cpp
+index 54e58f95..3c6f9ea2 100644
+--- a/libraries/platform/usb/tests/hid_test.cpp
++++ b/libraries/platform/usb/tests/hid_test.cpp
+@@ -301,3 +301,15 @@ TEST_CASE("hid: typing a line") {
+   CHECK_EQ(line, "hello\n");
+   CHECK_EQ(f.kbd.stats().events_dropped, 0u);
+ }
++
++// Review repro (plan/reviews/2026-12-12-p13b-sd-lan95xx.md).
++TEST_CASE("review P13BS-6: a usage repeated in one report is one press and one release") {
++  fixture f;
++  REQUIRE(f.started.has_value());
++  f.start_run();
++  f.fn.press(0, {0x04, 0x04, 0x04}); // a hostile or broken keyboard
++  f.fn.press(0, {});
++  f.settle(time::milliseconds(100));
++  CHECK_EQ(f.kbd.stats().events, 2u); // fails: 6 (three presses, three releases)
++  CHECK_EQ(f.typed(), "a");            // fails: "aaa"
++}
+diff --git a/libraries/storage/sd/tests/sd_test.cpp b/libraries/storage/sd/tests/sd_test.cpp
+index 19331311..551aba54 100644
+--- a/libraries/storage/sd/tests/sd_test.cpp
++++ b/libraries/storage/sd/tests/sd_test.cpp
+@@ -535,3 +535,136 @@ TEST_CASE("sd: a canceled multi-block read leaves the card in the transfer state
+   CHECK(f.sc.state() == sd::card_state::tran);
+   CHECK(f.read(3).status.has_value());
+ }
++
++// --- review repros (plan/reviews/2026-12-12-p13b-sd-lan95xx.md) ----------------------------
++
++namespace {
++// sim_host with error bits ORed into the response of the next command `index` (with
++// `only_in_prg`: only one sent while the card is programming), once.
++struct injecting_host {
++  sim_card& sc;
++  sim_host& h;
++  std::uint8_t index = 0xff;
++  std::uint32_t bits = 0;
++  bool only_in_prg = false;
++  sd::request::complete_fn orig = nullptr;
++  static inline injecting_host* self = nullptr;
++
++  bool card_present() const noexcept { return h.card_present(); }
++  io::result<std::uint32_t> set_clock(std::uint32_t hz) noexcept { return h.set_clock(hz); }
++  io::result<void> set_bus_width(std::uint8_t w) noexcept { return h.set_bus_width(w); }
++  bool poll() noexcept { return h.poll(); }
++  static void hooked(sd::request& q) noexcept {
++    if (q.status)
++      q.response[0] |= self->bits;
++    self->bits = 0;
++    q.on_complete = self->orig;
++    self->orig(q);
++  }
++  void submit(sd::request& r) noexcept {
++    if (bits != 0 && orig == nullptr && r.cmd.index == index &&
++        (!only_in_prg || sc.state() == sd::card_state::prg)) {
++      orig = r.on_complete;
++      self = this;
++      r.on_complete = &hooked;
++    }
++    h.submit(r);
++  }
++};
++
++struct inj_fixture {
++  explicit inj_fixture(sd::testing::card_options o = {}) : sc(o) {}
++  sim_card sc;
++  sim_host host{sc};
++  injecting_host ih{sc, host};
++  sim::world w;
++  sim::virtual_clock clock{w};
++  exec::fixed_executor<64> ex{time::clock_ref(clock)};
++  sd::card<injecting_host, exec::executor> card{ih, ex};
++  aligned_pool buffers;
++
++  bool run(task<void> t) {
++    struct hook_t : detached_hook {
++      bool done = false;
++    } hook;
++    hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
++    start_detached(std::move(t), &hook);
++    for (int spins = 0; !hook.done; ++spins) {
++      if (spins > 2'000'000)
++        return false;
++      bool progress = ex.fire_timers() > 0;
++      progress |= ex.run_ready(64) > 0;
++      progress |= ih.poll();
++      if (progress)
++        continue;
++      const time::instant d = ex.next_timer();
++      if (d == time::instant::max())
++        return false;
++      w.wait(d);
++    }
++    return true;
++  }
++};
++
++template <class C>
++task<void> init_task(C& c, io::result<void>& out) {
++  out = co_await c.init({});
++}
++template <class C>
++task<void> write_task(C& c, std::uint64_t lba, lease l, io::completion<std::size_t>& out) {
++  out = co_await c.write_blocks(lba, std::move(l));
++}
++} // namespace
++
++TEST_CASE("review P13BS-1: an error bit a CMD13 reports during programming fails the write") {
++  inj_fixture f;
++  io::result<void> up = std::unexpected(io::error::closed);
++  REQUIRE(f.run(init_task(f.card, up)));
++  REQUIRE(up.has_value());
++  // CC_ERROR and the other X-type bits are found during programming and cleared when read
++  // (4.10.1, clear condition C): the first CMD13 after the write carries it, the card still
++  // in prg; the later ones (tran) do not.
++  f.sc.busy_status_reads = 2;
++  f.ih.index = sd::cmd::send_status;
++  f.ih.bits = sd::status::cc_error;
++  f.ih.only_in_prg = true;
++  lease l = f.buffers.pool.try_acquire();
++  std::memset(l.append(512).data(), 0x5a, 512);
++  io::completion<std::size_t> out{std::unexpected(io::error::closed), {}};
++  REQUIRE(f.run(write_task(f.card, 7, std::move(l), out)));
++  CHECK_EQ(f.ih.bits, 0u);         // the error was reported to the driver
++  CHECK(!out.status.has_value()); // fails: the write completes as a success
++}
++
++TEST_CASE("review P13BS-2: a version 1 card reporting CMD8 as ILLEGAL_COMMAND still initializes") {
++  sd::testing::card_options o;
++  o.version2 = false;
++  o.high_capacity = false;
++  inj_fixture f(o);
++  // CMD8 is illegal to a version 1 card: no answer, ILLEGAL_COMMAND in the next response
++  // (the model's own illegal() reports every other illegal command this way).
++  f.ih.index = sd::cmd::app_cmd;
++  f.ih.bits = sd::status::illegal_command;
++  io::result<void> up = std::unexpected(io::error::closed);
++  REQUIRE(f.run(init_task(f.card, up)));
++  CHECK(up.has_value()); // fails: io_failure from app_command's error-bit check
++}
++
++TEST_CASE("review P13BS-3: init refused while a read runs leaves the card usable") {
++  fixture f;
++  REQUIRE(f.up);
++  io::completion<std::size_t> a{std::unexpected(io::error::closed), {}};
++  io::result<void> b = std::unexpected(io::error::closed);
++  struct both {
++    static task<void> run(fixture& f, io::completion<std::size_t>& a, io::result<void>& b) {
++      co_await when_all(fixture::read_into(f.card, 1, 1, f.buffer(), {}, a),
++                        fixture::init_into(f.card, b));
++    }
++  };
++  REQUIRE(f.run(both::run(f, a, b)));
++  CHECK(a.status.has_value());
++  REQUIRE(!b.has_value());
++  CHECK(b.error() == io::error::no_buffer_space);
++  CHECK(f.card.ready());                // fails: the refused init cleared ready_
++  CHECK(f.read(2).status.has_value()); // fails: closed
++}
