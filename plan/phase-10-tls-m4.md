@@ -133,6 +133,13 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
         "cancelable send" on the native stack (P9A-16). P9R-10's spin cannot be mutated
         (the mutant hangs). `segmenting_tap_device` is in no composition yet (P9R-3).
 
+- [ ] M4 itself: the M1 web application (`examples/web-app`) serves HTTPS with TLS 1.3
+      in each of its compositions: Linux io_uring, Linux native stack over TAP, the
+      UEFI image on QEMU, and the simulated twin. Its certificate and key come from
+      configuration, with no default. The plaintext builds stay free of TLS, x509 and
+      DRBG code under the m1 footprint gates, and the TLS builds have positive controls.
+      The `examples/https` example (2026-12-11) is the first step; it isn't the M1
+      application.
 - [ ] From the gap review (`plan/reviews/2026-12-11-gaps/`; placed by Claude under the
       delegation, 2026-12-11):
   - [ ] TLS exporters (RFC 8446 7.5, the RFC 5705 interface) in `tls`, and
