@@ -103,7 +103,7 @@ A Raspberry Pi HAT (Pi 3B, 4B, 5; HAT+ outline, 65 x 56 mm) with:
 ## Measurement channels
 | TDC | Channel | Input | Path |
 |---|---|---|---|
-| 1 | 1 | GNSS PPS | direct |
+| 1 | 1 | GNSS PPS | SN74LVC1G17 Schmitt buffer on +3V3_CLK. The receiver's high level is guaranteed only to VCC - 0.4 V of its own rail, and the TDC needs VDD - 0.4 V of +3V3_CLK. The buffer's fixed delay is calibrated with the cable delay. |
 | 1 | 2 | Ensemble PPS (read-back) | direct, from the output driver's input |
 | 1 | 3 | Receiver 10 MHz (CLK_OUT) | edge picker |
 | 1 | 4 | TCXO 12 MHz | edge picker |

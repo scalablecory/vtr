@@ -35,7 +35,7 @@ in `notes_mcu.md`): a new MCU signal takes a pin from an existing one.
 | USB_CC1_ADC, USB_CC2_ADC | MCU ADC | `power`: CC lines through 10 kohm |
 | V5_SYS_ADC | MCU ADC | `power`: +5V_SYS through a 2:1 divider |
 | PI3V3_ADC | MCU ADC | `pi`: +3V3_PI through a 2:1 divider |
-| ANT_ISENSE_HI, ANT_ISENSE_LO | MCU ADC | `gnss`: the antenna current and supply, scaled into 0 to 3.2 V (the ADC reads to ADC_AVDD and is not 5 V tolerant) |
+| ANT_ISENSE_HI, ANT_ISENSE_LO | MCU ADC | `gnss`: each end of the 10 ohm antenna shunt through a 10k/10k divider (about 1.65 V; the ADC reads to ADC_AVDD and is not 5 V tolerant). Current = 2 (HI - LO) / 10 ohm; the dividers' offset (up to 3 mA) is calibrated with the antenna off. |
 | ANT_EN | MCU out | `gnss`: TPS2553 EN |
 | ANT_FAULT_N | MCU in | `gnss`: TPS2553 FAULT (open drain, pulled up to +3V3) |
 | GNSS_RESET | MCU out | `gnss`: gate of the RESET_N open-drain NMOS (high resets) |
@@ -79,7 +79,7 @@ in `notes_mcu.md`): a new MCU signal takes a pin from an existing one.
 | OCXO_10M_HDR | `ocxo` fan-out | `synth` (LMK1C1102 gate for the header) |
 | OCXO_PPS_PIO | MCU (PIO) | `ocxo` (retime flip-flop D) |
 | OCXO_PPS | `ocxo` (flip-flop Q, clocked by the OCXO) | `measure` (TDC2 channel 4, via the external-input mux), `pi` (translator) |
-| GNSS_PPS | `gnss` (LC99T 1PPS) | `measure` (TDC1 channel 1), `mcu` (GPIO), `synth` (GNSS PPS SMA driver), `pi` (translator) |
+| GNSS_PPS | `gnss` (LC99T 1PPS through 33 ohm; TDC1 takes it through a Schmitt buffer on `measure`) | `measure` (TDC1 channel 1), `mcu` (GPIO), `synth` (GNSS PPS SMA driver), `pi` (translator) |
 | GNSS_CLK10 | `gnss` (CLK_OUT) | `measure` (edge picker) |
 | ENS_10M | `synth` Si5340 OUT0 | `synth` (SMA driver bank, header gate) |
 | ENS_10M_RB | `synth` Si5340 OUT2 | `measure` (edge picker, TDC2 channel 2) |
@@ -88,3 +88,29 @@ in `notes_mcu.md`): a new MCU signal takes a pin from an existing one.
 | OCXO_10M_GATED, ENS_10M_GATED | `synth` (LMK1C1102) | `pi` (translator) |
 | PI_GPCLK_H | `pi` (translator) | `measure` (edge picker, TDC2 channel 1) |
 | MARKER_H | `pi` (translator) | `measure` (TDC2 channel 3, via the external-input mux) |
+
+## Pull resistors: one owner per net
+A net's pull resistor is placed once, on the sheet named here; no other sheet adds one.
+
+| Pull | Nets | Sheet |
+|---|---|---|
+| Down | ANT_EN, UART_SEL, GNSS_RESET | `gnss` |
+| Down | PICK_ARM, XIN_SEL, EXT_SEL, TDC_RSTIDX; PI_GPCLK_H, MARKER_H, ENS_10M_RB, GNSS_CLK10, CLK_OCXO_XIN, OCXO_PPS (100k, so inputs never float) | `measure` |
+| Up | TDC1_CS_N, TDC2_CS_N (10k to +3V3_CLK) | `measure` |
+| Up | ANT_FAULT_N (10k to +3V3) | `gnss` |
+| Up | GNSS_PWR_EN (10k), PWR_SRC_ST (10k) | `power` |
+| Down | OCXO_PWR_EN (100k) | `power` |
+| Up | PI_SPI_CS_N_H, PI_TXD_H (10k to +3V3) | `pi` |
+| Up | SYN_OE_N (2.2k: beats the Si5340's internal 20k pull-down and the RP2350's) | `synth` |
+| Down | HDR_OCXO10M_EN, HDR_ENS10M_EN (10k) | `synth` |
+| Up | RUN_N (10k), I2C_SDA, I2C_SCL (2.2k) | `mcu` |
+
+Local nets: GNSS_RXD (`gnss`), +6V_FILT (`power`). The module's TXD is the net
+MCU_U1_RX itself.
+
+## Firmware rules the hardware imposes
+- The Si5340 starts with 1.8 V control levels: write IO_VDD_SEL (0x0943 bit 0) = 1 first.
+- While +3V3_GNSS is off, keep UART_SEL low and stop driving MCU_U1_TX: the LC99T
+  forbids voltage on its I/O while unpowered.
+- Start the OCXO (OCXO_PWR_EN) only after the Pi has booted, and on USB only when the
+  CC voltages advertise 1.5 A or more.
