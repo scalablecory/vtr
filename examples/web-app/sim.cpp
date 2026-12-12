@@ -2281,7 +2281,7 @@ namespace {
 // then waits for room in `out`.
 task<void> key_update_flooder(network& n, net::stack& st, client_slot& sl,
                               const tls_client_config& cfg, io::ipv4_address server,
-                              unsigned* connected, io::cancel_token stop) {
+                              unsigned* connected, unsigned* sent, io::cancel_token stop) {
   auto s = co_await st.tcp_connect({server, 443}, stop);
   if (!s)
     co_return;
@@ -2291,15 +2291,20 @@ task<void> key_update_flooder(network& n, net::stack& st, client_slot& sl,
       conn, std::move(*s), tls::stream_buffers{.in = sl.in, .out = sl.out, .plain = sl.plain});
   if (co_await state.handshake(stop)) {
     ++*connected;
-    for (int i = 0; i < 4000 && !stop.requested();) {
+    // 1,500 (the answers, 26 bytes each, are more than the client's receive window, the
+    // server's send ring and its `out` hold), or until nothing has left for a second.
+    for (int i = 0, stuck = 0; i < 1500 && stuck < 100 && !stop.requested();) {
       const auto r = state.update_key(true);
       if (r) {
         ++i;
+        ++*sent;
+        stuck = 0;
         continue;
       }
       if (r.error() != io::error::no_buffer_space ||
           !co_await n.ex.sleep_for(milliseconds(10), stop))
         break;
+      ++stuck;
     }
     (void)co_await n.ex.sleep_for(hours(1), stop); // and never reads
   }
@@ -2325,12 +2330,12 @@ TEST_CASE("m1-sim https: clients that request KeyUpdates and never read do not h
   w.run_for(minutes(1));
   const auto server = w.app->st->interface().address;
   std::vector<std::unique_ptr<client_slot>> slots;
-  unsigned connected = 0;
+  unsigned connected = 0, sent = 0;
   io::cancel_source flood;
   for (unsigned i = 0; i < c.attacker_hosts; ++i) {
     slots.push_back(std::make_unique<client_slot>());
     w.n->ex.spawn(key_update_flooder(*w.n, w.n->hosts[2 + client_hosts + i]->net, *slots.back(),
-                                     w.tls_side->cfg, server, &connected, flood.token()));
+                                     w.tls_side->cfg, server, &connected, &sent, flood.token()));
   }
   w.run_for(seconds(10));
   const auto& srv = w.app->tls->server;
@@ -2343,9 +2348,9 @@ TEST_CASE("m1-sim https: clients that request KeyUpdates and never read do not h
   w.run_for(minutes(2));
   const auto tls_ok = w.sh.tls_ok - tok0;
   std::fprintf(stderr,
-               "  key update flood: %u connected, %u slots held at 10 s, %u (slots %u) at 70 s; "
-               "https ok %llu after\n",
-               connected, held, after, slots_after, static_cast<unsigned long long>(tls_ok));
+               "  key update flood: %u connected, %u KeyUpdates asked, %u slots held at 10 s, %u "
+               "(slots %u) at 70 s; https ok %llu after\n",
+               connected, sent, held, after, slots_after, static_cast<unsigned long long>(tls_ok));
   flood.request_cancel();
   w.run_for(seconds(5));
   CHECK_EQ(connected, web_app::max_https_connections);

@@ -268,14 +268,17 @@ else()
     # (M4R-2), the handshake deadline (M4R-5), DNS-SD and the key/leaf check (M4R-8), and
     # KeyUpdate clients that never read giving their HTTPS slots back (M4R-9).
     foreach(p "reject:a plain client over the budget" "deadline:a silent TLS connection"
-              "dnssd:_https._tcp is advertised" "key:the key must match"
-              "keyupdate:clients that request KeyUpdates")
+              "dnssd:_https._tcp is advertised" "key:the key must match")
       string(REPLACE ":" ";" pair "${p}")
       list(GET pair 0 n)
       list(GET pair 1 f)
       add_test(NAME m1_sim_https_${n} COMMAND m1_sim_https "m1-sim https: ${f}")
       set_tests_properties(m1_sim_https_${n} PROPERTIES LABELS "m1;sim" TIMEOUT 600)
     endforeach()
+    # 36,000 KeyUpdates: six minutes under ASan on a loaded machine.
+    add_test(NAME m1_sim_https_keyupdate
+             COMMAND m1_sim_https "m1-sim https: clients that request KeyUpdates")
+    set_tests_properties(m1_sim_https_keyupdate PROPERTIES LABELS "m1;sim" TIMEOUT 1800)
     # The resource-exhaustion matrix on the TLS twin (M4R-6), with its HTTPS checks: the
     # HTTPS clients served again after each shortage, TLS slots and budget back to their
     # quiet values, and under a full timer heap handshakes refused, not run unbounded.
