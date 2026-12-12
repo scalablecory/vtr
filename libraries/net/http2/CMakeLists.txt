@@ -25,10 +25,13 @@ vtr_example(NAME http2_hello SOURCES examples/hello.cpp DEPS http2 uring executo
 if(TARGET http2_hello AND VTR_BUILD_TESTS)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   # h2spec (pinned by SHA-256, decision 0048) and curl against the server on io_uring
-  # sockets; each tool that is absent is skipped, never passed.
-  add_test(NAME http2_interop COMMAND ${Python3_EXECUTABLE}
-    ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:http2_hello>)
-  set_tests_properties(http2_interop PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+  # sockets; each tool that is absent is skipped, never passed. Not under qemu-user, which
+  # has no io_uring (VTR_URING_RUNS).
+  if(VTR_URING_RUNS)
+    add_test(NAME http2_interop COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:http2_hello>)
+    set_tests_properties(http2_interop PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+  endif()
   # Single-protocol builds (phase 11): the HTTP/2 server carries no HTTP/1.1 parser.
   add_test(NAME http2_only_footprint COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:http2_hello>

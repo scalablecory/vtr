@@ -220,20 +220,23 @@ else()
   endforeach()
   if(TARGET web_app_linux AND VTR_BUILD_TESTS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    add_test(NAME m1_linux_sockets COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
-      linux-sockets $<TARGET_FILE:web_app_linux>)
-    add_test(NAME m1_linux_tap COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
-      linux-tap $<TARGET_FILE:web_app_tap_test>)
-    add_test(NAME m1_linux_tap_shipped COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
-      linux-tap $<TARGET_FILE:web_app_tap> --shipped)
-    set_tests_properties(m1_linux_sockets m1_linux_tap m1_linux_tap_shipped PROPERTIES
-      LABELS "netns;m1" TIMEOUT 120)
-    add_test(NAME interop_linux_sockets COMMAND ${Python3_EXECUTABLE}
-      ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py linux-sockets $<TARGET_FILE:web_app_linux>)
-    add_test(NAME interop_linux_tap COMMAND ${Python3_EXECUTABLE}
-      ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py linux-tap $<TARGET_FILE:web_app_tap_test> --netem)
-    set_tests_properties(interop_linux_sockets interop_linux_tap PROPERTIES
-      LABELS "netns;m1;interop" TIMEOUT 600)
+    # The run tests: not under qemu-user, which has no io_uring (VTR_URING_RUNS).
+    if(VTR_URING_RUNS)
+      add_test(NAME m1_linux_sockets COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
+        linux-sockets $<TARGET_FILE:web_app_linux>)
+      add_test(NAME m1_linux_tap COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
+        linux-tap $<TARGET_FILE:web_app_tap_test>)
+      add_test(NAME m1_linux_tap_shipped COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
+        linux-tap $<TARGET_FILE:web_app_tap> --shipped)
+      set_tests_properties(m1_linux_sockets m1_linux_tap m1_linux_tap_shipped PROPERTIES
+        LABELS "netns;m1" TIMEOUT 120)
+      add_test(NAME interop_linux_sockets COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py linux-sockets $<TARGET_FILE:web_app_linux>)
+      add_test(NAME interop_linux_tap COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py linux-tap $<TARGET_FILE:web_app_tap_test> --netem)
+      set_tests_properties(interop_linux_sockets interop_linux_tap PROPERTIES
+        LABELS "netns;m1;interop" TIMEOUT 600)
+    endif()
     # M1 footprint gate: the Linux sockets build carries no native stack, driver, DHCP or
     # platform code; the TAP build carries no virtio or platform code.
     add_test(NAME m1_footprint_linux COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
@@ -258,12 +261,14 @@ else()
   if(TARGET web_app_linux_tls AND VTR_BUILD_TESTS)
     # M4: the TLS builds serve HTTP on 80 and HTTPS on 443 (curl, TLS 1.3, a certificate
     # made fresh for vtr.local), both at once and each under a flood of the other.
-    add_test(NAME m1_linux_sockets_https COMMAND ${Python3_EXECUTABLE}
-      ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py linux-sockets $<TARGET_FILE:web_app_linux_tls> --https)
-    add_test(NAME m1_linux_tap_https COMMAND ${Python3_EXECUTABLE}
-      ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py linux-tap $<TARGET_FILE:web_app_tap_tls> --https)
-    set_tests_properties(m1_linux_sockets_https m1_linux_tap_https PROPERTIES
-      LABELS "netns;m1" TIMEOUT 180)
+    if(VTR_URING_RUNS)
+      add_test(NAME m1_linux_sockets_https COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py linux-sockets $<TARGET_FILE:web_app_linux_tls> --https)
+      add_test(NAME m1_linux_tap_https COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py linux-tap $<TARGET_FILE:web_app_tap_tls> --https)
+      set_tests_properties(m1_linux_sockets_https m1_linux_tap_https PROPERTIES
+        LABELS "netns;m1" TIMEOUT 180)
+    endif()
     # Positive controls: the TLS builds carry TLS's server side and the DRBG.
     add_test(NAME m1_footprint_linux_tls COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:web_app_linux_tls> ${m1_require_tls} --require "vtr::uring::"

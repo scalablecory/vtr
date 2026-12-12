@@ -5,7 +5,10 @@ against `openssl s_client`, and the vtr client against `openssl s_server -rev`, 
 every cipher suite and group, a HelloRetryRequest each way, each certificate type
 (ECDSA P-256 and P-384, Ed25519, and RSA for the client's RSA-PSS verification), ALPN, SNI,
 ticket resumption and KeyUpdate both ways. Certificates are made fresh by openssl for each
-run (valid now). Without openssl: exit 77, a skip, never a pass."""
+run (valid now). Without openssl: exit 77, a skip, never a pass.
+
+Usage: interop_test.py [EMULATOR...] PEER. A cross build passes its emulator's command
+(CMAKE_CROSSCOMPILING_EMULATOR) before the peer, which then runs through it."""
 import os
 import re
 import shutil
@@ -17,7 +20,7 @@ import threading
 import time
 
 SKIP = 77
-peer = sys.argv[1]
+peer = sys.argv[1:]  # the peer's command: the emulator's words, if any, then the binary
 openssl = shutil.which('openssl')
 if not openssl:
     print('openssl is not installed')
@@ -164,7 +167,7 @@ def s_client(port, *opts, lines=('hello',), commands=(), expect_fail=False):
 
 
 def vtr_server(key, *opts, connections=1):
-    p = subprocess.Popen([peer, 'server', '--chain', path(key + '.der'), '--key-type', key,
+    p = subprocess.Popen([*peer, 'server', '--chain', path(key + '.der'), '--key-type', key,
                           '--key', private_hex(key), '--connections', str(connections), *opts],
                          stdout=subprocess.PIPE, text=True)
     port = int(p.stdout.readline())
@@ -267,7 +270,7 @@ def against_s_server(key, *opts, client_opts=(), naccept=1, full=False, rev=True
     if not r.wait_for('ACCEPT'):
         srv.kill()
         return None, r.text
-    c = subprocess.run([peer, 'client', '--port', str(port), '--anchor', path('ca.der'),
+    c = subprocess.run([*peer, 'client', '--port', str(port), '--anchor', path('ca.der'),
                         *client_opts], capture_output=True, text=True, timeout=60)
     try:
         srv.wait(timeout=30)

@@ -16,10 +16,13 @@ endif()
 if(VTR_BUILD_TESTS AND TARGET https)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   # curl against the HTTPS server, the HTTPS client against openssl s_server -www (exit
-  # 77, a skip, without curl or openssl).
-  add_test(NAME https_interop COMMAND ${Python3_EXECUTABLE}
-    ${CMAKE_CURRENT_SOURCE_DIR}/interop_test.py $<TARGET_FILE:https>)
-  set_tests_properties(https_interop PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+  # 77, a skip, without curl or openssl). Not under qemu-user, which has no io_uring
+  # (VTR_URING_RUNS).
+  if(VTR_URING_RUNS)
+    add_test(NAME https_interop COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/interop_test.py $<TARGET_FILE:https>)
+    set_tests_properties(https_interop PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+  endif()
   # Pay-for-use: the plaintext HTTP client and server (hosted-http-client, the same HTTP
   # library on the same transport) link no TLS: no state machine, record layer, stream
   # adapter or their state.

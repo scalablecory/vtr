@@ -27,6 +27,17 @@ if(VTR_BUILD_TESTS)
   enable_testing()
 endif()
 
+# qemu-user, the emulator the linux-aarch64 preset runs its tests under, has no io_uring
+# (io_uring_setup is an unknown syscall there: ENOSYS). A test that sets up a ring is
+# built in every hosted profile but registered only where it can run: vtr_test and
+# vtr_benchmark and vtr_example (RUN) drop those that depend on uring, and a hand-written
+# test checks this variable.
+if(CMAKE_CROSSCOMPILING_EMULATOR)
+  set(VTR_URING_RUNS FALSE)
+else()
+  set(VTR_URING_RUNS TRUE)
+endif()
+
 if(NOT TARGET vtr_warnings)
   add_library(vtr_warnings INTERFACE)
   target_compile_options(vtr_warnings INTERFACE
@@ -199,6 +210,9 @@ function(vtr_test)
   add_executable(${A_NAME} ${A_SOURCES})
   target_link_libraries(${A_NAME} PRIVATE ${deps} vtr_testing vtr_testing_main)
   _vtr_link_common(${A_NAME})
+  if(uring IN_LIST A_DEPS AND NOT VTR_URING_RUNS)
+    return()
+  endif()
   add_test(NAME ${A_NAME} COMMAND ${A_NAME} ${A_ARGS})
   # The harness exits 77 when every case it ran called SKIP: ctest reports a skip, not a pass.
   set_tests_properties(${A_NAME} PROPERTIES SKIP_RETURN_CODE 77)
@@ -232,7 +246,7 @@ function(vtr_benchmark)
   add_executable(${A_NAME} ${A_SOURCES})
   target_link_libraries(${A_NAME} PRIVATE ${deps} vtr_bench)
   _vtr_link_common(${A_NAME})
-  if(VTR_BUILD_TESTS)
+  if(VTR_BUILD_TESTS AND NOT (uring IN_LIST A_DEPS AND NOT VTR_URING_RUNS))
     add_test(NAME ${A_NAME}_smoke COMMAND ${A_NAME} --quick)
     set_tests_properties(${A_NAME}_smoke PROPERTIES LABELS bench-smoke TIMEOUT 120)
   endif()
@@ -260,7 +274,7 @@ function(vtr_example)
   if(NOT VTR_BUILD_TESTS)
     return()
   endif()
-  if(A_RUN)
+  if(A_RUN AND NOT (uring IN_LIST A_DEPS AND NOT VTR_URING_RUNS))
     add_test(NAME ${A_NAME}_runs COMMAND ${A_NAME} ${A_ARGS})
     set_tests_properties(${A_NAME}_runs PROPERTIES LABELS example TIMEOUT 60)
   endif()

@@ -88,7 +88,7 @@ if(TARGET tcp_differential_test)
   set_tests_properties(tcp_differential_test PROPERTIES DISABLED TRUE)
   add_test(NAME tcp_differential_netns COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/netns/run_in_netns.py --tap vtrtap0 --addr 10.0.0.1/24
-    --addr6 fd00::1/64 --
+    --addr6 fd00::1/64 -- ${CMAKE_CROSSCOMPILING_EMULATOR}
     $<TARGET_FILE:tcp_differential_test>)
   set_tests_properties(tcp_differential_netns PROPERTIES LABELS netns TIMEOUT 300)
 endif()

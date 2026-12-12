@@ -41,8 +41,10 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   target_link_libraries(tls_interop_peer PRIVATE ${tls_target})
   _vtr_link_common(tls_interop_peer)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  # The script runs the peer itself: through the emulator in a cross build (linux-aarch64).
   add_test(NAME tls_interop COMMAND ${Python3_EXECUTABLE}
-    ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:tls_interop_peer>)
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py ${CMAKE_CROSSCOMPILING_EMULATOR}
+    $<TARGET_FILE:tls_interop_peer>)
   set_tests_properties(tls_interop PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
 endif()
 vtr_fuzz(NAME tls_record_fuzz SOURCES fuzz/record_fuzz.cpp DEPS tls CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/record_corpus)
