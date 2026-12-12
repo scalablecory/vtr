@@ -13,7 +13,7 @@ Only the directories moved: target names (`vtr::<name>`) and include paths
 |---|---|
 | `core/` | core, wide, fmath, linalg, buffer, pools, allocators, core-cache, coro, sync, time, telemetry, random |
 | `io/` | async-io, executor, simulation |
-| `net/` | ethernet, ip, udp, tcp, netstack, dhcp, mdns, http, http2, quic, ntp |
+| `net/` | ethernet, ip, udp, tcp, netstack, dhcp, mdns, http, http2, quic, ntp, phy |
 | `platform/` | acpi, devicetree, pci, topology, machine, regs (firmware, bus and machine description; HAL concepts) |
 | `time/` | stability, timebase, robust, estimation, servo, clocksim, gpsdo, oscillator (clock statistics, representation, estimation and control; PTP to come). Added by decision 0031, extended by 0032 and 0049 |
 | `media/` | color (typed color spaces, conversion, differences, gamut mapping, pixel formats, Y'CbCr video signals, BT.2100 HDR; images to come). Added by decision 0033 |
@@ -95,6 +95,7 @@ first is the subset needed for M1.
 | `ethernet`, `ip`, `udp`, `tcp` | Native network stack cores | 4, 9 |
 | `netstack` | Integration of the cores into one interface's stack, sockets on the I/O contracts | 4, 9 |
 | `dhcp` | DHCPv4 client, later DHCPv6 | 4, 9 |
+| `phy` | Ethernet PHYs over MDIO: clause 22 and 45 drivers, auto-negotiation resolution (decision 0066) | 13b |
 | `mdns` | mDNS responder, later DNS-SD | 4, 9 |
 | `http` | HTTP/1.1 client and server; the field and handler types the other versions share | 5 |
 | `http2` | HTTP/2 and HPACK, client and server (decision 0048); HTTP/3 to follow | 11 |
