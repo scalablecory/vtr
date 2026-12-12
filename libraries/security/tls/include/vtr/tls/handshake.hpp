@@ -48,7 +48,8 @@ namespace ext {
 inline constexpr std::uint16_t server_name = 0;
 inline constexpr std::uint16_t supported_groups = 10;
 inline constexpr std::uint16_t signature_algorithms = 13;
-inline constexpr std::uint16_t alpn = 16; // application_layer_protocol_negotiation
+inline constexpr std::uint16_t alpn = 16;              // application_layer_protocol_negotiation
+inline constexpr std::uint16_t record_size_limit = 28; // RFC 8449
 inline constexpr std::uint16_t pre_shared_key = 41;
 inline constexpr std::uint16_t early_data = 42;
 inline constexpr std::uint16_t supported_versions = 43;
@@ -259,6 +260,9 @@ struct key_share_list {
 [[nodiscard]] result<std::string_view> parse_server_name(std::span<const std::byte> d) noexcept;
 [[nodiscard]] result<void> parse_empty(std::span<const std::byte> d) noexcept;
 
+// record_size_limit (RFC 8449 4): one uint16 of at least 64 (less is illegal_parameter).
+[[nodiscard]] result<std::uint16_t> parse_record_size_limit(std::span<const std::byte> d) noexcept;
+
 // application_layer_protocol_negotiation (RFC 7301 3.1): a list of non-empty names.
 struct protocol_name_list {
   std::span<const std::byte> bytes; // the list's contents
@@ -345,6 +349,7 @@ void write_server_name(writer& w, std::string_view host) noexcept;
 // in a ClientHello).
 void write_empty_extension(writer& w, std::uint16_t type) noexcept;
 void write_alpn(writer& w, std::span<const std::string_view> names) noexcept;
+void write_record_size_limit(writer& w, std::uint16_t limit) noexcept;
 // `binders`: each binder's bytes (zeros to be filled in once the transcript is known).
 void write_pre_shared_key_client(writer& w, std::span<const psk_identity> identities,
                                  std::span<const std::span<const std::byte>> binders) noexcept;
@@ -380,8 +385,14 @@ public:
   // The next whole message, nullopt when more records are needed, or illegal_parameter
   // for a message longer than the storage.
   [[nodiscard]] result<std::optional<handshake_message>> next() noexcept;
-  // Nothing buffered or unread.
-  [[nodiscard]] bool empty() const noexcept { return pending_.empty() && buffered_ == 0; }
+  // Nothing buffered or unread. A message just returned from the storage is read: a
+  // key-changing message split across records ends at the change like any other (5.1).
+  [[nodiscard]] bool empty() const noexcept {
+    return pending_.empty() && (buffered_ == 0 || delivered_from_storage_);
+  }
+  // Unread content of the last record pushed: next() has more to return from it (or to
+  // buffer) before the record's bytes may be released.
+  [[nodiscard]] bool record_pending() const noexcept { return !pending_.empty(); }
   [[nodiscard]] result<void> check_boundary() const noexcept {
     if (!empty())
       return std::unexpected(alert::unexpected_message);

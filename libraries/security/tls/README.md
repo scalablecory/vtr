@@ -2,158 +2,198 @@
 
 Status: experimental (0.1.0). Not reviewed for production use. Decisions 0045, 0047.
 
-TLS 1.3 (RFC 8446), sans-I/O and transport-agnostic: the caller moves bytes, the library
-frames, protects and parses them. This first slice is everything that needs only hashes,
-HKDF and AEADs: the key schedule, the record layer and the handshake message codec with
-reassembly. The client and server state machines come once `crypto` has key exchange,
-signatures and a DRBG and `x509` exists (phase 10). Portable, freestanding, no
+TLS 1.3 (RFC 8446) client and server, sans-I/O and transport-agnostic: the caller moves
+bytes, the library frames, protects, parses and answers them. Everything is chosen at
+compile time by a static provider (decision 0045): its cipher suites, key-exchange groups
+and signature schemes are types, so a composition links only the algorithms it names, a
+server-only build links no client code and the reverse. Portable, freestanding, no
 allocation, no exceptions: every refusal is a `std::expected` carrying the alert to send.
+Secrets and randoms come from the provider's generator (crypto's HMAC-DRBG by default),
+which the caller seeds from the platform entropy source; nothing has a default seed.
 
 ## API
 
-- `vtr/tls/key_schedule.hpp` (RFC 8446 7): `early_secret<H>` (from a PSK or none) ->
-  `handshake_secret<H>` (with the (EC)DHE secret) -> `master_secret<H>`, each deriving
-  its stage's traffic, exporter and resumption secrets from a transcript hash;
-  `transcript<H>` (with `replace_with_message_hash` after a HelloRetryRequest);
-  `hkdf_expand_label`, `derive_secret`, `finished_key`, `verify_data`,
-  `check_verify_data` (constant time; also the PSK binder), `next_traffic_secret`
-  (KeyUpdate), `resumption_psk` (4.6.1), `derive_traffic_keys` (7.3). `H` is any
-  `crypto::hash`. Secrets are `secret_bytes<N>`: move-only, wiped on destruction and on
-  move, copied only by `clone()`.
-- `vtr/tls/suites.hpp`: `aes_128_gcm_sha256`, `aes_256_gcm_sha384`,
-  `chacha20_poly1305_sha256` (code point, hash, AEAD, record limit) and
-  `suite_list<...>` (`contains`, `visit` by code point: a fold, so only listed suites are
-  compiled in); `default_suites` lists all three.
-- `vtr/tls/record.hpp` (RFC 8446 5): `frame_record` (is a whole record there; refuses
-  unknown types and oversized lengths from the header), `open_plaintext` and
-  `write_plaintext_record` for records before keys, `record_protection<Suite>` per
-  direction (`seal` into a caller buffer, in place when the content is already at
-  `out[5]`; `open` in place; `update_key` for KeyUpdate; `key_update_due`), and
-  `receive_rules` (the change_cipher_spec window and the early-data skip budget the
-  handshake sets). The file comment lists every check and its alert.
-- `vtr/tls/handshake.hpp` (RFC 8446 4): `parse_*` for ClientHello, ServerHello (a
-  HelloRetryRequest is recognized by its random), EncryptedExtensions, Certificate (a
-  lazily read entry list), CertificateVerify, Finished, NewSessionTicket, KeyUpdate and
-  EndOfEarlyData; `parse_extensions` (the 4.2 rules); typed decoders for
-  supported_versions, supported_groups, signature_algorithms(_cert), key_share,
-  server_name, ALPN, pre_shared_key (with the binder truncation point),
-  psk_key_exchange_modes, cookie and early_data; `write_*` for each message and
-  extension; `handshake_reader` (reassembly).
-- `vtr/tls/wire.hpp`: the bounds-checked `reader` and `writer` the codec uses.
-- `vtr/tls/alert.hpp`: `alert`, `level_of`, `result<T>`.
+- `vtr/tls/provider.hpp`: `provider<suite_list<...>, group_list<...>, scheme_list<...>,
+  Random>`. Groups `x25519`, `secp256r1`, `secp384r1`; schemes `ecdsa_secp256r1_sha256`,
+  `ecdsa_secp384r1_sha384`, `ed25519`, `rsa_pss_rsae_sha256/384/512`,
+  `rsa_pkcs1_sha256/384/512` (the last only for certificates). `default_provider` lists
+  everything; `default_groups`, `default_schemes` (no RSA) and `default_suites` are the
+  pieces. Optional features, selected by wrapping the provider (nothing of them is
+  compiled otherwise): `with_exporter<P>` (RFC 8446 7.5:
+  `export_keying_material(label, context, out)` on either side once connected) and
+  `with_record_size_limit<P, N>` (RFC 8449: offers or answers N, 64 to 2^14 + 1, enforces
+  it, and seals to the peer's limit; `peer_record_size_limit()`).
+- `vtr/tls/client.hpp`: `client<P, Authenticator>` with `client_config` (generator, clock,
+  authenticator, server name, ALPN list, a `session` to resume, middlebox compatibility,
+  whether to ask for tickets). `start(out)` writes the ClientHello. `ticket()` is the
+  `session` from the last NewSessionTicket (the PSK, suite, lifetime, age_add, a hash of
+  the server name it is bound to; its `ticket` bytes are the caller's copy): it is offered
+  only to that name (4.6.1). `alpn()`, `resumed()`, `hello_retried()`. The
+  file comment lists every check on the server's messages with its alert.
+- `vtr/tls/server.hpp`: `server<P, Signer>` with `server_config` (generator, clock, chain,
+  signing key, ALPN list, served names, ticket sealer, tickets per handshake, lifetime,
+  PSK identities tried, the early-data skip budget). `alpn()`, `server_name()`,
+  `resumed()`, `server_counters()`. The file comment lists every check on the client's
+  messages with its alert.
+- `vtr/tls/connection.hpp` (both sides): `receive(in, out) -> step` (bytes consumed,
+  bytes written, one event: `handshake_done`, `data`, `ticket`, `peer_closed`,
+  `peer_canceled`, `failed`), `write(data, out)` (application data, 2^14 bytes per
+  record; sends a KeyUpdate first when the key is due), `update_key(ask_peer, out)`,
+  `close(out)` (close_notify), `connected()`, `read_closed()`, `write_closed()`,
+  `stats()`.
+- `vtr/tls/ticket.hpp`: `ticket_keys<Aead>` seals and opens the server's tickets
+  (AES-256-GCM by default, a current and a previous key, `rotate(rng)`); `ticket_ref`
+  is the type-erased sealer the server takes; `ticket_state` is what a ticket carries.
+- `vtr/tls/authenticate.hpp`: `x509_authenticator<Schemes>` (chain validation against
+  trust anchors, the host name, the clock) and `x509_signature_verifier<Schemes>`; any
+  type with the same `authenticate` member may replace it.
+- The layers underneath, usable alone: `key_schedule.hpp` (RFC 8446 7: `early_secret`,
+  `handshake_secret`, `master_secret`, `transcript`, `hkdf_expand_label`,
+  `resumption_psk`, `next_traffic_secret`), `suites.hpp` (the three suites and
+  `suite_list`), `record.hpp` (5: framing, `record_protection<Suite>`, `receive_rules`),
+  `handshake.hpp` (4: `parse_*` and `write_*` for every message and extension in scope,
+  `handshake_reader` for reassembly), `wire.hpp`, `alert.hpp`.
 
-Example: `examples/records.cpp` (derive keys, seal a padded record, frame and open it,
-write a KeyUpdate).
+Examples: `examples/handshake.cpp` (a client and server in memory: handshake, a ticket,
+data both ways, close_notify both ways), `examples/server_only.cpp` and
+`examples/client_only.cpp` (one side each; the footprint gates check what they link),
+`examples/records.cpp` (the record layer alone).
 
-Untrusted input: records from the network (`tls_record_fuzz`) and handshake messages
-(`tls_handshake_fuzz`), both seeded from RFC 8448.
-Footprint gate: `tls_footprint`
+Transport: the state machines are sans-I/O; a caller loops on `receive` over the bytes
+its stream delivered and sends what each step wrote. The tests drive them over memory,
+`tls_interop_peer` over blocking sockets. `tls-stream`
+([../tls-stream](../tls-stream/README.md)) runs them over any `io::byte_stream` and is a
+byte stream itself (HTTPS is the HTTP library over it).
+
+Untrusted input: records (`tls_record_fuzz`), handshake messages (`tls_handshake_fuzz`)
+and whole conversations against the client and the server (`tls_connection_fuzz`: eight
+modes, client or server under test, with and without a HelloRetryRequest and a
+resumption; the fuzzer rewrites the peer's records before they are delivered).
+
+Footprint gate: `tls_footprint`, `tls_footprint_no_rsa`, `tls_footprint_server_only`, `tls_footprint_client_only`
+
+The first checks the record layer alone; `tls_footprint_no_rsa` that the handshake
+example links no RSA, P-384, Ed25519 or ChaCha20; `tls_footprint_server_only` no client,
+x509 chain verification or RSA; `tls_footprint_client_only` no server, ticket sealing,
+signing or RSA.
 
 ## Ownership, cancellation, allocation
 
-Nothing allocates or blocks. Received records are opened in the caller's buffer; the
-returned content is a view into it. Parsed messages are views into the message bytes,
-which must outlive them; a `handshake_reader` returns a message that lies whole in a
-record as a view into that record (no copy) and copies only a message split across
-records into the storage the caller gives it. `record_protection<Suite>` holds the
-traffic secret, the keyed AEAD and the IV (with AES-GCM, 1,232 bytes of key schedule;
-see crypto's README) and wipes them when it dies. No coroutines.
+Nothing allocates or blocks. The caller owns every buffer: received bytes stay in its
+input buffer, where records are opened in place; `step::data` (application data, a
+ticket's bytes) is a view into that buffer or the reassembly storage, valid until the
+next call. `out` must hold what one step writes (`2 * max_record` holds a server flight
+with a 16 KiB chain). The reassembly storage given to the constructor bounds the largest
+message split across records (a ClientHello on the server, the Certificate on the
+client). A `session` holds a PSK (wiped when it dies), the hash of its server name and a
+view of ticket bytes the caller copied; the caller uses each once (C.4). Secrets are
+move-only and wiped on destruction and move. Sizes on x86-64 with the default provider:
+see `tls_footprint`. No coroutines, no cancellation state: dropping an endpoint drops the
+connection (send `close` first for a clean close).
 
 ## Limits and frames
 
-- Records: 2^14 bytes of plaintext, 2^14 + 1 of inner plaintext, 2^14 + 256 of
-  ciphertext (`max_record` = 16,645 bytes is the receive buffer a caller needs).
-- A key seals at most `Suite::max_records` records: floor(2^24.5) for AES-GCM (RFC 8446
-  5.5), 2^64 - 1 for ChaCha20-Poly1305; `key_update_due()` is true from half of it.
-  Sequence numbers stop at 2^64 - 2 in both directions (decision 0047).
-- At most 32 extensions per extension block (`max_extensions`; more is decode_error), 16
-  key shares per ClientHello (`max_key_shares`; more is illegal_parameter). An
-  `extension_list` is 776 bytes, a `key_share_list` 392 bytes (x86-64).
-- The largest handshake message split across records is the reassembly storage the
-  caller provides (more is illegal_parameter).
-- HKDF-Expand-Label: labels up to 249 bytes, contexts up to 255.
+- Records: 2^14 bytes of plaintext, 2^14 + 256 of ciphertext (`max_record` = 16,645
+  bytes); handshake messages over 2^14 are split across records when sent.
+- A key seals at most `Suite::max_records` records: floor(2^24.5) for AES-GCM (5.5); a
+  KeyUpdate is sent before the next write once half is used. Sequence numbers stop at
+  2^64 - 2.
+- 32 extensions per block, 16 key shares per ClientHello, 4 PSK identities tried, 8
+  certificates per chain (the authenticator's bound; more is certificate_unknown),
+  tickets of at most 512 bytes, 64 KiB of rejected early data skipped.
+- Tickets: lifetime at most 7 days (the server clamps; the client refuses more), at most
+  2^32 tickets per ticket key (then `seal` refuses until `rotate`).
 
 ## Known hazards
 
 - Not independently reviewed: no production claim (decision 0045).
-- The padding of a received record is stripped by scanning from the end, in time
-  proportional to the padding (RFC 8446 5.4 discusses this channel); the padding length
-  is bounded by the record length, which is visible anyway.
-- Nothing sends a KeyUpdate yet (no connection layer): a sender that reaches an AES-GCM
-  key's limit stops sealing (internal_error) instead of rekeying. The state machines will
-  act on `key_update_due()`.
-- Rules that need handshake state are the state machines' (not yet written): which
-  message may arrive when, unsolicited extensions in a ServerHello or
-  EncryptedExtensions (unsupported_extension), the ClientHello's compression method
-  for TLS 1.3, the downgrade sentinel, ticket lifetimes over 7 days. The codec parses
-  what these checks need.
+- A 1-RTT ticket can be replayed within its lifetime: the replayed ClientHello gets a
+  ServerHello, but the replayer cannot finish the handshake (no 0-RTT is accepted, so no
+  data is processed). There is no single-use list.
+- A client may offer one session more than once (C.4 is a SHOULD left to the caller,
+  which holds the sessions): a passive observer can link the connections.
+- The padding of a received record is stripped by scanning from the end (5.4's known
+  channel); the record length bounds it.
+- `step::data` dangles once the caller compacts its input buffer: use it first.
 
 ## Not supported
 
-The handshake state machines (client, server, HelloRetryRequest flow, resumption, ALPN
-and SNI selection, alerts, close_notify), key exchange and signatures (crypto, next),
-0-RTT data and client certificates (decision 0045: early data is recognized and
-skipped, CertificateRequest is not parsed), record_size_limit (RFC 8449),
-max_fragment_length, TLS 1.2 and earlier, compression, exporters beyond the exporter
-master secrets (RFC 8446 7.5).
+0-RTT data (rejected and skipped), client certificates (a CertificateRequest is answered
+with an empty Certificate), post-handshake authentication, PSKs other than this server's
+tickets, psk_ke, max_fragment_length, padding on send (RFC 8446 5.4 makes it optional;
+no SHOULD asks for it), several key shares or credentials, TLS 1.2 and earlier,
+compression.
 
 ## Verification
 
-- `tls_key_schedule_test`: walks all five RFC 8448 traces (simple 1-RTT, resumed with
-  0-RTT, HelloRetryRequest, client authentication, compatibility mode) step by step,
-  keeping the transcript from the handshake messages the trace lists (message_hash after
-  the HelloRetryRequest, the resumed ClientHello with its binders) and checking every
-  extracted and derived secret, every transcript hash the trace prints, every traffic key
-  and IV, both Finished values per handshake, the PSK binder (with the truncated
-  ClientHello) and the ticket's PSK; SHA-256 and SHA-384 schedules with and without a
-  PSK, KeyUpdate secrets, external binder keys and 32-byte keys against Python hashlib
-  (`tools/crypto-vectors/tls13_schedule.py`, 84 values); HKDF-Expand-Label's limits;
-  verify_data refusing each flipped byte and a short value; secrets wiped on move.
-- `tls_record_test`: RFC 8448's 27 protected records (all five traces) opened with the trace's keys at
-  their sequence numbers and sealed again byte for byte, its plaintext records framed,
-  opened and written again; round trips with all three suites at 0, 1, 100 and 2^14
-  bytes with padding; every flipped bit of a record (version bytes and body);
-  replay and reordering; the nonce at a 64-bit sequence number against a hand-built
-  one; the length limits at max and max + 1 (plaintext, ciphertext, inner); inner
-  plaintext of only zeros, each inner type, protected change_cipher_spec; the
-  change_cipher_spec window; unprotected records once keyed; early-data skipping within
-  and past its budget; the 2^64 - 2 sequence limit on both sides; the AES-GCM record
-  limit and `key_update_due`; KeyUpdate on both sides and old-key records refused; seal's
-  refusals; in-place seal.
-- `tls_handshake_test`: RFC 8448's 39 handshake messages (every one of the five traces
-  but the CertificateRequest) parsed and written back byte for byte, each extension in
-  scope decoded and encoded again by its typed functions; fields of the simple, HRR and
-  resumed hellos; every length field at 0, 1, its maximum and maximum + 1 (or the
-  nearest the grammar allows); duplicates, wrong contexts, pre_shared_key not last, 32
-  and 33 extensions; every truncation of a ClientHello; reassembly of a four-message
-  flight in place, cut into two records at every point, one byte per record, a message
-  larger than the storage, boundary checks.
-- `tls_record_fuzz_replay`, `tls_handshake_fuzz_replay`: the seed corpora (RFC 8448's
-  records and record streams; its messages and flights, written by
-  `tools/crypto-vectors/tls_seeds.py`). The record fuzzer checks that refused records
-  are left unchanged and opened contents reseal; the handshake fuzzer that every message
-  it parses serializes back to the same bytes.
+- `tls_trace_test` (9 cases): the RFC 8448 simple, HelloRetryRequest, compatibility-mode
+  and resumed traces played against our server and our client: every message and record
+  either side writes is compared byte for byte with the trace (a test-only provider hook
+  sends the trace's hellos, which carry extensions we do not implement); the resumed
+  trace's server rejects 0-RTT and skips the early data; a ticket that does not open
+  falls back to a full handshake. The client cases verify the trace's RSA-PSS
+  signature with OpenSSL's libcrypto when it is installed (SKIP otherwise).
+- `tls_connection_test` (34): client against server in memory: every suite with every
+  group (27 combinations), P-384 and Ed25519 credentials, an RSA-signed chain, suite
+  preference, ALPN, SNI with names, wildcards and IP literals, resumption (several
+  tickets, a lifetime clamp, psk_ke only, the identity bound, tampered, changed, replayed
+  and expired tickets, key rotation, another hash's suite with and without a retry, a
+  session offered only to its server name and resumed only under its ALPN protocol),
+  exporters (both sides agree; label, context and length change the output; refused
+  before and during the handshake), KeyUpdate both ways and when due, byte-at-a-time
+  delivery, a flipped bit, buffers and storage too small, failing generators and signers.
+- `tls_peer_test` (44): a hand-played peer (`tests/rogue.hpp`) that sends each wrong
+  order, extension, value, signature or Finished the RFC names, against both sides;
+  each case checks the alert and that nothing more is sent. record_size_limit on both
+  sides: offered only with the feature, below 64 refused, the limit clamped, oversized
+  records refused with record_overflow, our records and handshake messages split to the
+  peer's limit, answered only when offered.
+- `tls_ticket_test` (9): the ticket state's encoding and refusals (version 2, the
+  binding); ticket keys' nonces, AAD, every changed byte, rotation, a failing generator,
+  and the 2^32 tickets-per-key limit through a test hook
+  (`ticket_keys_test_access`).
+- `tls_key_schedule_test`, `tls_record_test`, `tls_handshake_test`: the layers
+  underneath against all five RFC 8448 traces and Python hashlib (see the CHANGELOG of
+  0.1.0 for their coverage).
+- `tls_interop` (33 checks; exit 77 without `openssl`): `tls_interop_peer` against
+  OpenSSL 3's `s_server` and `s_client`: every suite with every group each way, a
+  HelloRetryRequest each way, P-256, P-384, Ed25519 and RSA certificates, ALPN, SNI
+  (unrecognized_name), resumption each way, KeyUpdate both ways, a wrong host name
+  (bad_certificate), the exporter's output equal to OpenSSL's each way.
+- `tls_fuzz_seed_test`, `tls_connection_fuzz_replay`: the connection corpus is what the
+  fuzzer's seed generator writes, and replays to the end of each conversation.
+- Mutations of the state machines (`tools/mutate.py`, 85 in all; 83 killed): every
+  check in the client's and server's alert tables (downgrade sentinels, versions and
+  legacy_version, session ID echo, suites, unsolicited extensions in each message, key
+  share group and point, each HelloRetryRequest rule, ALPN and SNI both sides with case,
+  CertificateRequest and Certificate contexts and entry extensions, the chain bound,
+  CertificateVerify scheme and signature, both Finished, the empty Certificate answer,
+  ticket lifetime limits and the clamp, the post-handshake message rules, compat
+  change_cipher_spec on both sides, the binder's truncation, the obfuscated age, the
+  PSK dropped after a retry to another hash), the server's resumption policy (psk_dhe_ke,
+  the identity bound, the ticket's hash, expiry, the binder, tickets only when asked, one
+  nonce per ticket), the connection core (ignoring input after close_notify, data before
+  keys, close_notify and user_canceled, the KeyUpdate answer, read-key update and record
+  boundary, the key-change boundary, KeyUpdate when due, splitting large messages, the
+  alert on failure, no write after close) and the ticket keys (previous key, counter
+  nonce, AAD, failed rotation, state version and size); and in the example, the provider
+  with RSA schemes (killed by `tls_footprint_no_rsa`). Survivors: the client's own
+  check for an empty Certificate (x509 refuses an empty chain with the same
+  decode_error, so it is equivalent with `x509_authenticator`), and the server's check of
+  a failed signature (without it the empty result is read, undefined behaviour that the
+  writer's length bound happens to refuse with the same internal_error). Equivalent and
+  not run: the client's early_data clause in EncryptedExtensions (early_data is never
+  sent, so the unsolicited-extension check refuses it too). Specs:
+  `build/tls_sm_mutations*.json` in the session; rerun with `tools/mutate.py --spec`.
+- Mutations of amendment 2 (24; 23 killed): the client's binding check, its trailing-dot
+  and ALPN-free binding, the server's binding refusal (name and ALPN) and its binding
+  input, case folding; the exporter's connected check, kept secret, context and label
+  limit; record_size_limit's lower bound, enforcement and its off-by-one, the clamp, the
+  content and handshake split, the answer only when offered, enforcement on each side;
+  the reader's boundary fix (twice); the 2^32 limit's off-by-one. Survivor, equivalent:
+  `tls_exporter`'s own 255 × Hash.length check (`hkdf_expand_label` refuses the same
+  length). Specs: `build/tls_rfc_mutations*.json`.
 - Benchmarks (`tls_bench`): seal and seal+open of a 16 KiB record with each suite. Not
-  yet measured (the development machine is shared; numbers to be taken on a quiet one).
-- Mutations (`tools/mutate.py`, 84 in all; 82 killed): every HKDF-Expand-Label field
-  (prefix, the length's high byte with a 300-byte output, context length, limits), the
-  PSK into the early secret, each label (binders, early, handshake, application,
-  exporter, resumption, derived, finished, traffic upd, key, iv), the ticket nonce,
-  message_hash's type, the whole verify_data compared, the wipe on move; the record
-  layer's outer type set, plaintext and ciphertext limits at max + 1, framing waiting for
-  the body, empty handshake, alert length, the change_cipher_spec window and value, the
-  early-data budget with and without keys and its end, unprotected records once keyed,
-  the inner limit, all-zero inner plaintext, protected change_cipher_spec, protected
-  alert length and empty handshake, a lone tag, the nonce byte order, the AEAD record
-  limit, the receive sequence limit, key_update_due at half, the sequence reset on
-  KeyUpdate, seal's inner limit and empty handshake; the codec's duplicate and context
-  rules (cookie), the extension count, pre_shared_key last, every length minimum and
-  maximum listed in Limits, even-length lists, ServerHello compression, the whole HRR
-  random, cert_data and entry extensions, Finished and KeyUpdate values, one key share
-  per group, host_name type, one name, NUL, ALPN names and the server's single name,
-  binder count and size, cookie, the message limit (both paths), push before draining,
-  the zero-copy path, the storage reset. Equivalent (not killable): the maxima of
-  supported_versions (255) and signature_algorithms (0xffff), where an odd length is
-  refused by the even-length check anyway. The ALPN loop's stop on a failed read (a spin
-  found by the length tests) shows as a test timeout. Specs: `build/tls_mutations*.json`
-  in the session; rerun with `tools/mutate.py --spec`.
+  yet measured (the development machine is shared); the handshake is not yet measured
+  either.
+- Requirement matrix: `research/protocols/compliance/rfc8446.md`.

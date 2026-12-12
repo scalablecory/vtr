@@ -1,0 +1,20 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-tls-stream VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+
+vtr_library(NAME tls-stream KIND portable HEADER_ONLY DEPS core allocators coro async-io buffer tls)
+vtr_test(NAME tls_stream_test SOURCES tests/stream_test.cpp DEPS tls-stream random pools simulation
+  TIMEOUT 600)
+if(TARGET tls_stream_test)
+  target_include_directories(tls_stream_test PRIVATE ${VTR_ROOT}/libraries/security/tls/examples)
+endif()
+vtr_example(NAME tls_stream_example SOURCES examples/stream_example.cpp
+  DEPS tls-stream random simulation RUN FOOTPRINT tls-stream)
+vtr_benchmark(NAME tls_stream_bench SOURCES benchmarks/tls_stream_bench.cpp
+  DEPS tls-stream random simulation)
+foreach(t tls_stream_example tls_stream_bench)
+  if(TARGET ${t})
+    target_include_directories(${t} PRIVATE ${VTR_ROOT}/libraries/security/tls/examples
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  endif()
+endforeach()
