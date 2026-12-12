@@ -140,8 +140,8 @@ A in each case.
 - All three TLS 1.3 AEADs are compiled in (the suite is negotiated at run time).
 - A connection's memory is fixed at compile time: tens of KiB with the defaults (the
   README gives the numbers).
-- Until the TLS adapter lands, QUIC runs only against test handshakes; no interop with
-  other implementations is possible.
+- The TLS adapter landed with decision 0075 (`vtr/quic/tls_adapter.hpp`, the TLS
+  library in QUIC mode); QUIC interoperates with aioquic (`quic_interop`).
 - Revisit: when HTTP/3 needs stream adapters (`io::byte_stream` over a QUIC stream), when
   `tcp` exposes a separable CUBIC, or when an endpoint must hold thousands of connections.
 

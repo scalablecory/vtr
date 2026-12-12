@@ -58,6 +58,7 @@
 #include <vtr/tls/handshake.hpp>
 #include <vtr/tls/key_schedule.hpp>
 #include <vtr/tls/provider.hpp>
+#include <vtr/tls/quic.hpp>
 #include <vtr/tls/record.hpp>
 #include <vtr/tls/suites.hpp>
 
@@ -271,8 +272,64 @@ public:
     return limit_.peer;
   }
 
+  // --- QUIC (with_quic<P>, quic.hpp) ---------------------------------------------------
+
+  // The handler and our transport parameters (the quic_transport_parameters body), before
+  // start() or the first provide(); both must outlive the handshake.
+  void set_quic(quic_handler& h, std::span<const std::byte> transport_parameters) noexcept
+    requires is_quic<P>
+  {
+    quic_.handler = &h;
+    quic_.local_params = transport_parameters;
+  }
+
+  // Handshake bytes received at `level`, in order (the CRYPTO stream of that level). What
+  // TLS sends in answer, its secrets and the peer's transport parameters go to the
+  // handler. `scratch` holds the largest message we write (a server's Certificate). The
+  // error is the alert (CRYPTO_ERROR 0x100 + alert), or PROTOCOL_VIOLATION when
+  // protocol_violation() says so; after one, every call fails again.
+  [[nodiscard]] result<void> provide(quic_level level, std::span<const std::byte> data,
+                                     std::span<std::byte> scratch) noexcept
+    requires is_quic<P>
+  {
+    begin_output(scratch);
+    if (phase_ == phase::failed)
+      return std::unexpected(failure_);
+    step s;
+    if (quic_.handler == nullptr)
+      return quit(s, alert::internal_error);
+    // 4.1.3: TLS reads one level at a time. Bytes at an earlier level extend a flow that
+    // already ended; QUIC cannot open a later one before TLS gives it the keys.
+    if (level != quic_.read) {
+      quic_.violation = level < quic_.read;
+      return quit(s, alert::unexpected_message);
+    }
+    if (data.empty())
+      return {};
+    if (auto p = reader_.push(data); !p)
+      return quit(s, p.error());
+    do {
+      s = step{};
+      if (auto r = drain(s); !r)
+        return quit(s, r.error());
+      if (s.what == event::ticket)
+        quic_.handler->ticket(s.data);
+    } while (reader_.record_pending());
+    return {};
+  }
+
+  // The last failure is QUIC's PROTOCOL_VIOLATION rather than the alert (RFC 9001 4.1.3,
+  // 8.4).
+  [[nodiscard]] bool protocol_violation() const noexcept
+    requires is_quic<P>
+  {
+    return quic_.violation;
+  }
+
   // Handles at most one record of `in`; see the file comment.
-  [[nodiscard]] step receive(std::span<std::byte> in, std::span<std::byte> out) noexcept {
+  [[nodiscard]] step receive(std::span<std::byte> in, std::span<std::byte> out) noexcept
+    requires(!is_quic<P>)
+  {
     begin_output(out);
     step s;
     if (phase_ == phase::failed) {
@@ -353,7 +410,9 @@ public:
   // of at most 2^14 bytes, preceded by a KeyUpdate when the key is due (5.5).
   // internal_error before the handshake completes, after close() or after a failure.
   [[nodiscard]] result<write_step> write(std::span<const std::byte> data,
-                                         std::span<std::byte> out) noexcept {
+                                         std::span<std::byte> out) noexcept
+    requires(!is_quic<P>)
+  {
     if (phase_ != phase::connected || write_closed_)
       return std::unexpected(alert::internal_error);
     begin_output(out);
@@ -384,7 +443,9 @@ public:
 
   // Sends a KeyUpdate (4.6.3) and moves to the next sending key; `ask_peer` sets
   // update_requested. Its size in `out`.
-  [[nodiscard]] result<std::size_t> update_key(bool ask_peer, std::span<std::byte> out) noexcept {
+  [[nodiscard]] result<std::size_t> update_key(bool ask_peer, std::span<std::byte> out) noexcept
+    requires(!is_quic<P>)
+  {
     if (phase_ != phase::connected || write_closed_)
       return std::unexpected(alert::internal_error);
     begin_output(out);
@@ -396,7 +457,9 @@ public:
   }
 
   // Sends close_notify (6.1): nothing more will be sent. Its size in `out`.
-  [[nodiscard]] result<std::size_t> close(std::span<std::byte> out) noexcept {
+  [[nodiscard]] result<std::size_t> close(std::span<std::byte> out) noexcept
+    requires(!is_quic<P>)
+  {
     if (phase_ == phase::failed || write_closed_)
       return std::unexpected(alert::internal_error);
     begin_output(out);
@@ -426,6 +489,8 @@ protected:
 
   // Seals or frames the open handshake record.
   result<void> close_record() noexcept {
+    if constexpr (is_quic<P>)
+      return {}; // no records
     if (open_ == open_kind::none)
       return {};
     const auto kind = open_;
@@ -471,6 +536,8 @@ protected:
   }
 
   result<void> write_alert(alert a) noexcept {
+    if constexpr (is_quic<P>)
+      return {}; // QUIC sends the alert as CRYPTO_ERROR (RFC 9001 4.8)
     if (auto r = close_record(); !r)
       return r;
     const std::byte body[2] = {static_cast<std::byte>(level_of(a)), static_cast<std::byte>(a)};
@@ -499,6 +566,22 @@ protected:
   // 2^14 bytes.
   template <class Body, class Patch, class After>
   result<void> emit(handshake_type type, Body&& body, Patch&& patch, After&& after) noexcept {
+    if constexpr (is_quic<P>) {
+      // RFC 9001 4.1.3: each message goes to QUIC whole, at the level we write at; `out_`
+      // is scratch.
+      writer w(out_);
+      const auto m = begin_message(w, type);
+      body(w);
+      end_message(w, m);
+      if (!w.ok())
+        return std::unexpected(alert::internal_error);
+      std::span<std::byte> msg = out_.first(w.size());
+      patch(msg);
+      after(std::span<const std::byte>(msg));
+      if (!quic_.handler->handshake_data(quic_.write, msg))
+        return std::unexpected(alert::internal_error);
+      return {};
+    }
     const bool prot = writing_protected();
     const open_kind kind = prot ? open_kind::protected_ : open_kind::plain;
     if (open_ != kind) {
@@ -676,21 +759,32 @@ protected:
       const handshake_message& msg = **m;
       if (phase_ == phase::connected) {
         if (msg.type == handshake_type::key_update) {
-          if (auto r = on_key_update(msg); !r)
-            return r;
-          if (auto b = reader_.check_boundary(); !b)
-            return b;
-          continue;
+          if constexpr (is_quic<P>) {
+            return std::unexpected(alert::unexpected_message); // RFC 9001 6
+          } else {
+            if (auto r = on_key_update(msg); !r)
+              return r;
+            if (auto b = reader_.check_boundary(); !b)
+              return b;
+            continue;
+          }
         }
         if (auto r = self().on_post_handshake(msg, s); !r)
           return r;
       } else {
+        [[maybe_unused]] quic_level before{};
+        if constexpr (is_quic<P>)
+          before = quic_.read;
         auto key_change = self().on_handshake_message(msg, s);
         if (!key_change)
           return std::unexpected(key_change.error());
         if (*key_change)
-          if (auto b = reader_.check_boundary(); !b)
+          if (auto b = reader_.check_boundary(); !b) {
+            // RFC 9001 4.1.3: bytes of a level TLS has left are PROTOCOL_VIOLATION.
+            if constexpr (is_quic<P>)
+              quic_.violation = quic_.read != before;
             return b;
+          }
       }
       if (s.what != event::none)
         return {};
@@ -751,16 +845,43 @@ protected:
     store(master_, hs.master().view());
   }
 
+  // The next level's keys. In QUIC mode the secret goes to the handler instead (RFC 9001
+  // 4.1.4): the first is the Handshake level's, the second the application's.
   template <class S>
-  void set_read_key(std::span<const std::byte, S::hash::digest_size> secret_in) noexcept {
-    read_.template emplace<record_protection<S>>(secret_in, cpu_);
+  result<void> set_read_key(std::span<const std::byte, S::hash::digest_size> secret_in) noexcept {
+    if constexpr (is_quic<P>) {
+      return quic_secret<S>(quic_.read, false, secret_in);
+    } else {
+      read_.template emplace<record_protection<S>>(secret_in, cpu_);
+      return {};
+    }
   }
   template <class S>
   result<void> set_write_key(std::span<const std::byte, S::hash::digest_size> secret_in) noexcept {
-    if (auto r = close_record(); !r)
-      return r;
-    write_.template emplace<record_protection<S>>(secret_in, cpu_);
+    if constexpr (is_quic<P>) {
+      return quic_secret<S>(quic_.write, true, secret_in);
+    } else {
+      if (auto r = close_record(); !r)
+        return r;
+      write_.template emplace<record_protection<S>>(secret_in, cpu_);
+      return {};
+    }
+  }
+  template <class S>
+  result<void> quic_secret(quic_level& l, bool write,
+                           std::span<const std::byte> secret_in) noexcept {
+    if (l == quic_level::application)
+      return std::unexpected(alert::internal_error);
+    l = l == quic_level::initial ? quic_level::handshake : quic_level::application;
+    if (!quic_.handler->secret(l, write, S::code, secret_in))
+      return std::unexpected(alert::internal_error);
     return {};
+  }
+
+  // provide()'s failure.
+  result<void> quit(step& s, alert a) noexcept {
+    (void)fail(s, a);
+    return std::unexpected(a);
   }
 
   // Finished.verify_data for our side (base: our handshake traffic secret) over the
@@ -802,6 +923,15 @@ protected:
   struct no_limit {};
   [[no_unique_address]] std::conditional_t<has_exporter<P>, stored_secret, no_exporter> exp_master_;
   [[no_unique_address]] std::conditional_t<own_limit != 0, limit_state, no_limit> limit_;
+  struct quic_state {
+    quic_handler* handler = nullptr;
+    std::span<const std::byte> local_params;
+    quic_level read = quic_level::initial;  // the level TLS reads at
+    quic_level write = quic_level::initial; // the level it writes at
+    bool violation = false;                 // the failure is PROTOCOL_VIOLATION
+  };
+  struct no_quic {};
+  [[no_unique_address]] std::conditional_t<is_quic<P>, quic_state, no_quic> quic_;
 
   std::span<std::byte> out_;
   std::size_t pos_ = 0;

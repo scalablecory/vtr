@@ -260,6 +260,21 @@ TEST_CASE("connection: a chain signed with RSA verifies through the provider's R
 
 // --- SNI and ALPN ---------------------------------------------------------------------------
 
+TEST_CASE("connection: an ALPN name that cannot be sent (empty, over 255 bytes) fails start") {
+  // RFC 7301 3.1: empty names are not sent and names are not truncated.
+  const std::string long_name(256, 'x');
+  for (const std::string_view bad : {std::string_view{}, std::string_view(long_name)}) {
+    duo<> d;
+    d.client_alpn = {"h2", bad};
+    d.make();
+    CHECK(!d.start());
+  }
+  duo<> d;
+  d.client_alpn = {"h2", std::string_view(long_name).substr(0, 255)};
+  d.make();
+  CHECK(d.start());
+}
+
 TEST_CASE("connection: ALPN agrees on the server's preference; none in common fails both") {
   {
     duo<> d;

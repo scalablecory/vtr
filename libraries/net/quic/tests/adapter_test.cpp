@@ -2,10 +2,17 @@
 // client and a server endpoint handshake and transfer over a link with latency, jitter
 // (reordering), loss and duplication from fixed seeds; and the driver's failure handling
 // (no buffers) does not spin.
+#include <memory>
+#include <optional>
+#include <string>
 #include <vector>
 #include <vtr/coro/detached.hpp>
+#include <vtr/crypto/hmac_drbg.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/quic/adapter.hpp>
+#include <vtr/quic/tls_adapter.hpp>
+
+#include "credentials.hpp"
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
@@ -291,6 +298,107 @@ TEST_CASE("quic adapter: the same with jitter, loss and duplication, fixed seeds
                       .loss = 0.08,
                       .duplicate = 0.05},
                      seed, 30'000));
+}
+
+namespace {
+
+// The TLS library's handshake (tls_adapter.hpp) instead of the double: the composition of
+// examples/hq.cpp, on the simulator. The examples' credentials, at their fixed clock.
+struct real_tls {
+  using provider = tls::default_provider;
+  using signer = crypto::ecdsa_p256_sha256::signer;
+  using client_t = tls_client_session<provider>;
+  using server_t = tls_server_session<provider, signer>;
+  static constexpr std::string_view alpn[] = {"hq-interop"};
+  example::fixed_clock clock;
+  random::seeded_source cent{21}, sent{22};
+  crypto::hmac_drbg cdrbg =
+      std::move(*crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(cent)}));
+  crypto::hmac_drbg sdrbg =
+      std::move(*crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(sent)}));
+  std::vector<std::byte> leaf = example::unhex(example::leaf_hex);
+  std::vector<std::byte> root = example::unhex(example::root_hex);
+  std::span<const std::byte> chain[1] = {leaf};
+  signer key = std::move(*signer::from_private(example::leaf_key()));
+  x509::certificate anchors[1] = {*x509::parse_trust_anchor(root)};
+  tls::x509_authenticator<provider::schemes> auth{anchors};
+  server_t::config scfg{.random = sdrbg,
+                        .clock = tls::clock_ref(clock),
+                        .certificates = chain,
+                        .key = key,
+                        .alpn = alpn};
+  client_t::config ccfg{.random = cdrbg,
+                        .clock = tls::clock_ref(clock),
+                        .authenticator = auth,
+                        .server_name = "server.test",
+                        .alpn = alpn};
+  std::optional<server_t> s;
+  client_t c{ccfg};
+};
+
+task<void> run_real_client(fixture& f, sim::datagram_socket& s, connection& c, tls_session& tls,
+                           const config& cfg, client_app& app, driver_stats& st, bool& done) {
+  driver_t d(s, f.ex, f.pool, st);
+  if (c.connect(cfg, tls, to_path(f.server_ep), f.ex.now()))
+    co_await d.run(c, app, f.stop.token());
+  done = true;
+}
+
+bool real_round_trip(sim::datagram_config dc, std::uint64_t seed, std::size_t bytes) {
+  fixture f(dc, seed);
+  auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
+  auto cs = sim::datagram_socket::bind(f.net, f.client_ep);
+  REQUIRE(ss.has_value());
+  REQUIRE(cs.has_value());
+  const config cfg{.entropy = random::entropy_ref(f.ent), .static_key = f.key};
+  auto t = std::make_unique<real_tls>();
+  struct one_slot {
+    storage st;
+    connection conn{st.memory()};
+    connection* slots[1] = {&conn};
+  };
+  auto srv = std::make_unique<one_slot>();
+  endpoint ep(endpoint_config{.connection = cfg,
+                              .tls = {t.get(),
+                                      +[](void* p, std::size_t) noexcept -> tls_session* {
+                                        auto* r = static_cast<real_tls*>(p);
+                                        r->s.emplace(r->scfg);
+                                        return &*r->s;
+                                      }}},
+              srv->slots);
+  server_app sapp;
+  driver_stats sst, cst;
+  f.ex.spawn(serve(f, *ss, ep, sapp, sst));
+  auto cst_mem = std::make_unique<storage>();
+  connection client(cst_mem->memory());
+  client_app capp;
+  capp.up.resize(bytes);
+  for (std::size_t i = 0; i < bytes; ++i)
+    capp.up[i] = static_cast<std::byte>(i * 7 + seed);
+  bool done = false;
+  f.ex.spawn(run_real_client(f, *cs, client, t->c, cfg, capp, cst, done));
+  const bool ok = f.run_until([&] { return done; }, time::seconds(600));
+  CHECK(ok);
+  CHECK(t->c.complete());
+  CHECK_EQ(std::string(t->c.machine().alpn()), "hq-interop");
+  CHECK(capp.fin);
+  std::vector<std::byte> expect(capp.up.rbegin(), capp.up.rend());
+  CHECK(capp.got == expect);
+  CHECK(f.shutdown());
+  return ok && capp.got == expect;
+}
+
+} // namespace
+
+TEST_CASE("quic adapter: a TLS 1.3 handshake (the TLS library) and an exchange on the "
+          "simulator, clean and lossy") {
+  CHECK(real_round_trip({.latency = time::milliseconds(5)}, 1, 20'000));
+  for (std::uint64_t seed = 2; seed <= 3; ++seed)
+    CHECK(real_round_trip({.latency = time::milliseconds(10),
+                           .jitter = time::milliseconds(8),
+                           .loss = 0.08,
+                           .duplicate = 0.05},
+                          seed, 30'000));
 }
 
 TEST_CASE("quic adapter: path addresses convert both ways") {

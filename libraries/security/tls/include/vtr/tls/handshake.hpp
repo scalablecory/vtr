@@ -57,6 +57,7 @@ inline constexpr std::uint16_t cookie = 44;
 inline constexpr std::uint16_t psk_key_exchange_modes = 45;
 inline constexpr std::uint16_t signature_algorithms_cert = 50;
 inline constexpr std::uint16_t key_share = 51;
+inline constexpr std::uint16_t quic_transport_parameters = 57; // RFC 9001 8.2
 } // namespace ext
 
 inline constexpr std::uint16_t tls13 = 0x0304;

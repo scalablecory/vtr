@@ -32,6 +32,9 @@
 //   a binder that does not verify for the chosen PSK (4.2.11)           decrypt_error
 //   a Finished that does not verify                                     decrypt_error
 // The codec's own checks (handshake.hpp) and the record layer's (record.hpp) come first.
+// Over TCP, quic_transport_parameters is unsupported_extension (RFC 9001 8.2); in QUIC
+// mode (quic.hpp) a legacy_session_id is PROTOCOL_VIOLATION, no ALPN protocol (or none
+// offered) no_application_protocol, and no quic_transport_parameters missing_extension.
 // 0-RTT is rejected (decision 0045): early data a client sends anyway is skipped by the
 // record layer, up to `early_data_skip` bytes (4.2.10). A client Certificate or
 // EndOfEarlyData is unexpected_message (none was requested or accepted).
@@ -275,6 +278,26 @@ private:
         alpn_index_ = i;
       }
     }
+    if constexpr (is_quic<P>) {
+      if (this->quic_.handler == nullptr)
+        return std::unexpected(alert::internal_error);
+      // RFC 9001 8.4: no middlebox compatibility mode (PROTOCOL_VIOLATION).
+      if (!ch.legacy_session_id.empty()) {
+        this->quic_.violation = true;
+        return std::unexpected(alert::illegal_parameter);
+      }
+      // 8.1: an application protocol is negotiated, or the handshake fails.
+      if (alpn_index_ >= cfg_.alpn.size())
+        return std::unexpected(alert::no_application_protocol);
+      // 8.2: the client's transport parameters.
+      const extension* tp = exts.find(ext::quic_transport_parameters);
+      if (tp == nullptr)
+        return std::unexpected(alert::missing_extension);
+      if (!this->quic_.handler->peer_parameters(tp->data))
+        return std::unexpected(alert::internal_error);
+    } else if (exts.find(ext::quic_transport_parameters) != nullptr) {
+      return std::unexpected(alert::unsupported_extension); // RFC 9001 8.2: not over TCP
+    }
     if constexpr (record_size_limit_of<P> != 0) {
       // RFC 8449 4: the client's limit applies to every protected record we send; ours is
       // answered in EncryptedExtensions. A server without the feature ignores it.
@@ -459,7 +482,8 @@ private:
     }
     if (auto w = this->template set_write_key<S>(base::template get<H>(this->s_hs_)); !w)
       return w;
-    this->template set_read_key<S>(base::template get<H>(this->c_hs_));
+    if (auto rk = this->template set_read_key<S>(base::template get<H>(this->c_hs_)); !rk)
+      return rk;
     // The client has no keys until it has read our ServerHello: an alert refusing it comes
     // unprotected (RFC 8446 6), and is the client's.
     this->rules_.plain_alert_allowed = true;
@@ -473,6 +497,10 @@ private:
       if constexpr (record_size_limit_of<P> != 0)
         if (this->limit_.peer != 0)
           write_record_size_limit(w, record_size_limit_of<P>);
+      if constexpr (is_quic<P>) {
+        w.u16(ext::quic_transport_parameters); // RFC 9001 8.2
+        w.vector(2, this->quic_.local_params, 0, 0xffff);
+      }
       w.close(e, 0, 0xffff);
     };
     if constexpr (record_size_limit_of<P> != 0)
@@ -542,7 +570,8 @@ private:
     const auto th = this->template transcript_for<H>().current(); // ..client Finished
     base::store(this->res_master_,
                 derive_secret<H>(base::template get<H>(this->master_), "res master", th).view());
-    this->template set_read_key<S>(base::template get<H>(c_ap_));
+    if (auto rk = this->template set_read_key<S>(base::template get<H>(c_ap_)); !rk)
+      return rk;
     this->app_read_ = true;
     this->rules_ = receive_rules{};
     this->c_hs_ = {};

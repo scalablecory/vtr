@@ -24,7 +24,8 @@ constexpr unsigned allowed_contexts(std::uint16_t type) noexcept {
   case ext::server_name:
   case ext::supported_groups:
   case ext::alpn:
-  case ext::record_size_limit: // RFC 8449 4
+  case ext::record_size_limit:         // RFC 8449 4
+  case ext::quic_transport_parameters: // RFC 9001 8.2
     return CH | EE;
   case ext::signature_algorithms:
   case ext::signature_algorithms_cert:
