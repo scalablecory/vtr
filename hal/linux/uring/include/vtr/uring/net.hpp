@@ -211,6 +211,16 @@ struct udp_socket_source {
     return udp_socket::bind(*r, {io::ipv4_address::any(), 0});
   }
 };
+// TCP connections to a server, for a resolver's retry of a truncated answer
+// (`dns::stream_source`, RFC 7766).
+struct tcp_stream_source {
+  using stream_type = tcp_stream;
+  using endpoint_type = io::ipv4_endpoint;
+  ring* r;
+  vtr::task<io::result<tcp_stream>> connect(io::ipv4_endpoint to, io::cancel_token t) {
+    return uring::connect(*r, to, t);
+  }
+};
 
 // The first IPv4 address of a named interface (for compositions where the OS owns
 // addressing).

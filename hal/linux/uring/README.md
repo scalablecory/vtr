@@ -18,7 +18,8 @@ Footprint gate: `uring_footprint`, `m1_footprint_linux`, `m1_footprint_tap`
   `IORING_OP_SENDMSG`, its iovecs in the table's scratch so they live as long as the
   operation), `udp_socket` (with multicast options and `set_ttl`),
   `udp_socket_source` (a fresh socket on a kernel-chosen random port per `open()`: the
-  `dns::socket_source` a resolver takes), `interface_address()`.
+  `dns::socket_source` a resolver takes), `tcp_stream_source` (`connect()` for a
+  resolver's TCP retry of a truncated answer, `dns::stream_source`), `interface_address()`.
 - `vtr/uring/doorbell.hpp`: `doorbell`, an eventfd that any thread rings and the owning
   core reads through its ring (decision 0029's targeted wakeup, with `sync::wake_flag`).
   Close it only once no producer can ring it (the header; `examples/multicore-http`).

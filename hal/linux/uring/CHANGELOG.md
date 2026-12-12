@@ -6,6 +6,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - `block_file`: an `io::block_device` over a file or a block device (decision 0051),
   passing the block contract in `uring_block_test`.
+- `tcp_stream_source`: kernel TCP connections for a DNS resolver's TCP retry
+  (`dns::stream_source`, RFC 7766); it passes the stream source contract (`uring_test`
+  "stream source contract: ...").
 - `udp_socket_source`: fresh kernel UDP sockets on random ephemeral ports, a DNS resolver's
   `socket_source` (review P9R-8); it passes the socket source contract
   (`vtr/io/testing/socket_source_contract.hpp`) in `uring_test`.

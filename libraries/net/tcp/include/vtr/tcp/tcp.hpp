@@ -707,11 +707,18 @@ public:
   // Returns true if the error was accepted.
   bool on_icmp_error(io::error e, bool hard, seq quoted) noexcept;
   // The path MTU to the peer (RFC 1191): the effective send MSS becomes the smaller of the
-  // negotiated MSS and `mtu - 40`, never below 536 (the negotiated MSS, which on an
-  // interface MTU under 576 is the smaller, never exceeds `config::mss`). A decrease with data in flight sends
+  // negotiated MSS and `mtu - 40`, never below 536 (an interface under 576 is
+  // set_link_mtu's, which has no floor). A decrease with data in flight sends
   // it again from SND.UNA at once (the oversized segments were dropped on the way; not a
   // congestion signal). A larger value lets the MSS grow back, up to the negotiated one.
   void set_path_mtu(std::uint16_t mtu) noexcept;
+  // The MTU of this host's own interface (RFC 9293 3.7.1's MMS_S, e.g. from DHCP option
+  // 26): the effective send MSS stays within `mtu - 40` with no 536 floor, since a local
+  // link is not a forged ICMP message and a segment above it cannot be sent at all (RFC 791
+  // allows links down to 68). A decrease with data in flight resends as set_path_mtu
+  // does; a larger value lets the MSS grow back, up to the negotiated one. The MSS this
+  // host advertised in its SYN cannot change (RFC 9293 3.7.1 sends it only there).
+  void set_link_mtu(std::uint16_t mtu) noexcept;
   // Whether `quoted` (from an ICMP error's quote) is sent and not yet acknowledged: the
   // RFC 5927 4.1 check that an error is about this connection.
   [[nodiscard]] bool in_flight(seq quoted) const noexcept {
@@ -831,6 +838,7 @@ private:
   std::uint8_t wanted_shift() const noexcept;
   // mss_ from the negotiated and path values, less the per-segment options (RFC 6691).
   void update_mss() noexcept;
+  void on_mss_limit_changed() noexcept; // set_path_mtu, set_link_mtu
   void rtt_sample(time::duration r) noexcept;
   // Starts fast recovery at SND.UNA (RFC 6582 3.2 step 1, RFC 6675 5 step 4).
   void enter_recovery() noexcept;
@@ -891,8 +899,9 @@ private:
   std::uint16_t mss_ = 536;            // effective: min(negotiated, path)
   std::uint16_t mss_negotiated_ = 536; // from the peer's SYN option, within our limits
   std::uint16_t mss_path_ = 65535;     // path MTU - 40 (set_path_mtu, black hole)
-  bool mss_reduced_ = false;           // a black hole lowered mss_path_ (take_mss_reduction)
+  std::uint16_t mss_link_ = 65535;     // interface MTU - 40 (set_link_mtu, MMS_S): no floor
   std::uint32_t max_snd_wnd_ = 0;      // largest window the peer offered (sender SWS avoidance)
+  bool mss_reduced_ = false;           // a black hole lowered mss_path_ (take_mss_reduction)
   std::uint8_t snd_shift_ = 0, rcv_shift_ = 0;
   bool ws_offered_ = false; // we put a window scale option on our SYN
 #if VTR_TCP_TIMESTAMPS

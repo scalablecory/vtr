@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `connection::set_link_mtu(mtu)`: the interface's MTU bounds the send MSS of a live
+  connection at `mtu - 40` with no 536 floor (RFC 9293 3.7.1, MMS_S), resending what is in
+  flight at once on a decrease, so a DHCP option 26 under 576 applies to connections open
+  before it came (review P9A-7). `connection` is no larger (the field sits in padding).
 - A peer without the MSS option is sent 536-byte segments only if `config::mss` allows:
   on an interface MTU under 576 (DHCP option 26 from 68) segments no longer exceed it
   (RFC 9293 3.7.1, MMS_S). A duplicate PAWS drops is reported as a D-SACK (tested).

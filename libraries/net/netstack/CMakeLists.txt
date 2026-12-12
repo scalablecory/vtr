@@ -4,7 +4,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 set(netstack_sources src/stack.cpp src/stack_frames.cpp src/stack_input.cpp
   src/stack_protocols.cpp src/stack_tcp.cpp src/stack_streams.cpp src/stack_udp.cpp
-  src/stack_ipv6.cpp src/stack_udp6.cpp src/stack_tcp6.cpp src/stack_reasm6.cpp)
+  src/stack_ipv6.cpp src/stack_udp6.cpp src/stack_tcp6.cpp src/stack_reasm6.cpp
+  src/stack_echo.cpp)
 vtr_library(NAME netstack KIND portable DEPS core random coro time buffer pools async-io ethernet ip udp tcp
   SOURCES ${netstack_sources})
 vtr_test(NAME netstack_test SOURCES tests/netstack_test.cpp DEPS netstack executor simulation TIMEOUT 300)
@@ -47,6 +48,9 @@ set(netstack_protocol_symbols "stack::on_tcp"
   "vtr::tcp::(ts[01]_sack[01]_ecn[01]_rack[01]_cubic[01]_pace[01]::)?connection::"
   "vtr::tcp::(ts[01]_sack[01]_ecn[01]_rack[01]_cubic[01]_pace[01]::)?send_buffer"
   "stack::on_fragment" "fragment_tracker::" "stack::on_igmp" "stack::send_igmp")
+# Echo requests (stack::ping): linked only by a composition that pings; the example does
+# not, netstack_ipv4_test does (netstack_echo_linked shows the patterns match).
+set(netstack_echo_symbols "stack::send_echo" "stack::deliver_echo" "stack::ping_awaiter::")
 # IPv6 (decision 0043): the example's stack has no IPv6 addresses, so none of it is linked;
 # netstack_ipv6_test's has (netstack_ipv6_linked shows the patterns match).
 set(netstack_ipv6_symbols "stack::on_ipv6" "stack::on_icmp6" "stack::v6_service"
@@ -68,6 +72,15 @@ if(VTR_BUILD_TESTS AND VTR_BUILD_EXAMPLES AND NOT VTR_FREESTANDING)
     list(APPEND forbid --forbid ${s})
     list(APPEND require --require ${s})
   endforeach()
+  set(require_echo "")
+  foreach(s IN LISTS netstack_echo_symbols)
+    list(APPEND forbid --forbid ${s})
+    list(APPEND require_echo --require ${s})
+  endforeach()
+  add_test(NAME netstack_echo_linked COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:netstack_ipv4_test>
+    ${require_echo})
+  set_tests_properties(netstack_echo_linked PROPERTIES LABELS footprint TIMEOUT 60)
   get_property(all_ipv6_symbols GLOBAL PROPERTY VTR_NETSTACK_IPV6_SYMBOLS)
   foreach(s IN LISTS all_ipv6_symbols)
     list(APPEND forbid --forbid ${s})

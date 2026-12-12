@@ -66,9 +66,28 @@ time. Their TCP features are per build (`VTR_TCP_*`, selectable as CMake options
 `netstack_udp_only` checks that the example links no TCP, reassembly or IGMP symbols;
 `netstack_all_protocols` shows the same patterns match in `netstack_test`.
 
-IPv6 (decision 0043; partial: no `udp6_connect`, no echo request API (RFC 4443 4.1, a
-SHOULD), flow label 0 on every packet (RFC 6437 permits it), no temporary addresses or
-optimistic DAD, whole-group MLD joins only; the matrices list the rest).
+Echo requests (`stack::ping`, RFC 1122 3.2.2.6 and RFC 4443 4.1, both SHOULD; since
+2026-12-11): one call for both families (an IPv4 address as is or mapped: ICMP; an IPv6
+one: ICMPv6) sends a request with the caller's identifier, sequence and data and waits
+for the reply with the same identifier and sequence from the address asked (any member's
+for a group or broadcast address); the reply's data comes back in the lease with its
+source and the round-trip time on the stack's clock. No reply waits for the token (a
+deadline makes the timeout); several pings wait at once; requests past the path MTU go in
+fragments. The waiters are a list linked through the awaiters from one pointer in the
+stack (8 bytes, null when nothing waits), and the reply input is reached through a waiting
+awaiter, so a composition that never pings links none of the code (`src/stack_echo.cpp`).
+
+Flow labels (RFC 6437, RFC 8200 3's SHOULD; since 2026-12-11): every TCP connection, UDP
+datagram flow and echo identifier carries a 20-bit label, never 0, from SipHash of its
+5-tuple (addresses, protocol, ports; an echo's identifier as its source port) under a
+subkey of `stack_config::secret` (the entropy-fed secret that keys the ISNs, no default):
+uniform, the same on every packet of the flow (a connection's is fixed when it is set
+up, its fragments carry it), and not predictable from other flows'. Neighbor discovery,
+MLD and ICMPv6 errors, which are no flow, carry 0. Received labels are ignored (RFC 8200
+3: no decision depends on them; a reply does not copy the request's).
+
+IPv6 (decision 0043; partial: no `udp6_connect`, no temporary addresses or optimistic
+DAD, whole-group MLD joins only; the matrices list the rest).
 `stack_limits::ipv6_addresses` (0 by default: none of it) sizes the address table;
 `ipv6_neighbors` (8) the neighbor cache; `ipv6_groups` (4) the groups the application may
 join at once (`join_group6` refuses more and counts `groups_full`; each address's
@@ -247,8 +266,10 @@ else the router of the longest matching static route (`set_routes`, up to
 0.0.0.0 is on the link), else the gateway; any() is no route. `set_interface_mtu(m)` sets
 the interface MTU below the device's (DHCP option 26), at least 68 (RFC 791; before
 2026-12-11 at least 576, review P9A-7); 0 restores the device's. It bounds the path MTU,
-the MSS offered (TCP keeps its own floor of 536), and live connections' segments at
-once. `dhcp_host_adapter` applies both from a lease and clears them on unbind; a renewal
+the MSS offered, and live connections' segments at once, under 576 too
+(`tcp::connection::set_link_mtu`: TCP's 536 floor is for ICMP's path estimates, not the
+host's own link). A live connection's peer keeps the MSS it was offered before (it is
+sent only in the SYN). `dhcp_host_adapter` applies both from a lease and clears them on unbind; a renewal
 that changes neither address, prefix nor gateway does not configure the address again
 (no ARP flush, no new announcement; review P9A-8).
 

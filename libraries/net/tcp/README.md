@@ -37,10 +37,13 @@ immediate for every second full segment and for anything out of order), window s
 offered, keep-alive off (2 h idle, 75 s interval, 9 probes when on). `set_nodelay`,
 `set_quickack` and `set_keepalive` change them on a live connection.
 
-The effective send MSS is the smaller of the negotiated MSS and the path's
-(`set_path_mtu(mtu)` from the host, `mtu - 40`, never below 536). Without the peer's MSS
-option it is 536 (RFC 9293 3.7.1), but never above `config::mss`: on an interface MTU
-under 576 (DHCP option 26 allows 68), the host's `config::mss` bounds every segment. A decrease resends what is
+The effective send MSS is the smaller of the negotiated MSS, the path's
+(`set_path_mtu(mtu)` from the host, `mtu - 40`, never below 536) and the interface's
+(`set_link_mtu(mtu)`, `mtu - 40` with no floor: RFC 9293 3.7.1's MMS_S, which a forged
+ICMP message cannot set). Without the peer's MSS option it is 536 (RFC 9293 3.7.1), but
+never above `config::mss`: on an interface MTU under 576 (DHCP option 26 allows 68), the
+host's `config::mss` bounds every segment of a new connection, and `set_link_mtu` those of
+a live one (the MSS it advertised in its SYN cannot change). A decrease resends what is
 in flight at once and scales cwnd and ssthresh to the same number of segments; an increase
 restores up to the negotiated MSS. After `black_hole_timeouts` (2) retransmission timeouts
 in a row with more than 536 bytes in flight, the connection drops to 536 on its own and

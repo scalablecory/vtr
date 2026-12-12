@@ -1002,6 +1002,39 @@ TEST_CASE("netstack-ipv4: the interface MTU (DHCP option 26) sizes segments, liv
   CHECK_EQ(a.interface_mtu(), 1500);
 }
 
+TEST_CASE("netstack-ipv4: an interface MTU under 576 bounds a live connection's segments "
+          "(review P9A-7)") {
+  sim_network n(43);
+  add_routed_hosts(n);
+  router r(n, 1500, false); // drops larger frames, sends no ICMP: only the MTU avoids it
+  auto& a = n.hosts[0]->net;
+  net::tcp_stream client, server;
+  REQUIRE(n.run(open_pair(n, &client, &server), seconds(5)));
+  // Full-sized data in flight when the link becomes a 500-byte one and DHCP's option 26
+  // says so: the 536-byte floor against forged ICMP is not one on the host's own link.
+  struct hook_t : detached_hook {
+    bool done = false;
+  } hook;
+  hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
+  std::size_t got = 0;
+  start_detached(push(client, server, 30000, &got), &hook);
+  REQUIRE(n.run_until([&] { return got > 0; }, seconds(5)));
+  CHECK(r.largest_forwarded > 1000);
+  r.mtu = r.reported = 500;
+  r.largest_forwarded = 0;
+  a.set_interface_mtu(500);
+  REQUIRE(n.run_until([&] { return hook.done; }, seconds(10)));
+  CHECK_EQ(got, 30000u);
+  CHECK(r.largest_forwarded <= 500);
+  // A new connection offers 460 and sends within it from the start.
+  net::tcp_stream c2, s2;
+  REQUIRE(n.run(open_pair(n, &c2, &s2), seconds(5)));
+  got = 0;
+  REQUIRE(n.run(push(c2, s2, 30000, &got), seconds(10)));
+  CHECK_EQ(got, 30000u);
+  CHECK(r.largest_forwarded <= 500);
+}
+
 TEST_CASE("netstack-ipv4: a router without next-hop MTU walks the plateaus; floor 576") {
   sim_network n(32);
   add_routed_hosts(n);
@@ -3380,4 +3413,159 @@ TEST_CASE("netstack-ipv4: broadcast and multicast go to link-layer group address
   const sent_frames out = udp_after(false);
   CHECK_EQ(out.broadcast, 2u); // both broadcast forms as link-layer broadcasts
   CHECK_EQ(out.multicast, 1u); // multicast to the group's link-layer address
+}
+
+// --- echo requests (RFC 1122 3.2.2.6) ------------------------------------------------------
+
+namespace {
+struct pinged {
+  bool done = false;
+  io::completion<net::echo_reply> c{std::unexpected(io::error::closed), {}};
+};
+task<void> ping_into(net::stack& st, io::ipv4_address to, std::uint16_t id, std::uint16_t seq,
+                     lease data, io::cancel_token t, pinged* out) {
+  out->c = co_await st.ping(to, id, seq, std::move(data), t);
+  out->done = true;
+}
+// The same with the awaiter kept past its wait: `waiting` is how many pings the stack
+// still lists after the wait ends, while the awaiter lives.
+task<void> ping_held(net::stack& st, io::ipv4_address to, std::uint16_t id, std::uint16_t seq,
+                     lease data, io::cancel_token t, pinged* out, std::size_t* waiting) {
+  auto a = st.ping(to, id, seq, std::move(data), t);
+  out->c = co_await a;
+  *waiting = st.pings_waiting();
+  out->done = true;
+}
+lease filled(buffer_pool& pool, std::size_t n, std::uint8_t seed) {
+  auto l = pool.try_acquire();
+  auto d = l.append(static_cast<std::uint32_t>(n));
+  for (std::size_t i = 0; i < n; ++i)
+    d[i] = static_cast<std::byte>((i * 7 + seed) & 0xff);
+  return l;
+}
+std::vector<std::byte> icmp_echo_reply(std::uint16_t id, std::uint16_t seq,
+                                       std::span<const std::byte> data) {
+  std::vector<std::byte> m(8);
+  m[0] = std::byte{ip::icmp::echo_reply};
+  store_be16(m.data() + 4, id);
+  store_be16(m.data() + 6, seq);
+  m.insert(m.end(), data.begin(), data.end());
+  store_be16(m.data() + 2, ip::checksum(m));
+  return m;
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: a ping gets its reply: identifier, sequence, data and RTT; several "
+          "wait at once; a large one goes in fragments") {
+  fixed_buffer_pool<4096, 4> reasm_a, reasm_b; // outlive the stacks
+  sim_network n(61);
+  auto& a = n.add_host(1);
+  auto& b = n.add_host(2);
+  a.net.enable_reassembly(reasm_a);
+  b.net.enable_reassembly(reasm_b);
+  fixed_buffer_pool<4096, 6> pool;
+  pinged p1, p2, big;
+  n.ex.spawn(ping_into(a.net, addr(2), 0x4242, 1, filled(pool, 56, 1), {}, &p1));
+  n.ex.spawn(ping_into(a.net, addr(2), 0x4242, 2, filled(pool, 10, 2), {}, &p2));
+  n.ex.spawn(ping_into(a.net, addr(2), 0x4243, 1, filled(pool, 3000, 3), {}, &big));
+  REQUIRE(n.run_until([&] { return p1.done && p2.done && big.done; }, seconds(2)));
+  CHECK_EQ(a.net.pings_waiting(), 0u);
+  for (auto* p : {&p1, &p2, &big}) {
+    REQUIRE(p->c.status.has_value());
+    CHECK(p->c.status->source == io::ipv6_address::mapped(addr(2)));
+    CHECK(!p->c.status->truncated);
+    CHECK(p->c.status->rtt > duration{});
+    CHECK(p->c.status->rtt < milliseconds(10));
+  }
+  CHECK_EQ(p1.c.status->identifier, 0x4242);
+  CHECK_EQ(p1.c.status->sequence, 1);
+  CHECK_EQ(p2.c.status->sequence, 2);
+  CHECK_EQ(big.c.status->identifier, 0x4243);
+  REQUIRE(p1.c.status->size == 56u);
+  REQUIRE(big.c.status->size == 3000u);
+  const auto w1 = filled(pool, 56, 1);
+  CHECK(std::memcmp(p1.c.buffer.bytes().data(), w1.bytes().data(), 56) == 0);
+  p1.c.buffer.reset();
+  const auto w3 = filled(pool, 3000, 3);
+  CHECK(std::memcmp(big.c.buffer.bytes().data(), w3.bytes().data(), 3000) == 0);
+  CHECK_EQ(b.net.stats().icmp_echo, 3u);
+  CHECK(a.net.stats().fragments_sent >= 3u);
+  CHECK(b.net.stats().fragments_sent >= 3u);
+}
+
+TEST_CASE("netstack-ipv4: a ping takes only the reply with its identifier and sequence from "
+          "its destination; without one it ends with its token") {
+  sim_network n(62);
+  auto& h = n.add_host(2);
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  fixed_buffer_pool<2048, 4> pool;
+  io::cancel_source stop;
+  pinged p;
+  n.ex.spawn(ping_into(h.net, addr(99), 5, 9, filled(pool, 12, 4), stop.token(), &p));
+  advance(n, milliseconds(2));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(2));
+  REQUIRE(peer.count(ethernet::type_ipv4, ip::proto::icmp, ip::icmp::echo_request) == 1u);
+  const std::vector<std::byte> data(12, std::byte{0x11});
+  peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, icmp_echo_reply(6, 9, data)));
+  peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, icmp_echo_reply(5, 8, data)));
+  advance(n, milliseconds(5));
+  CHECK(!p.done);
+  peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, icmp_echo_reply(5, 9, data)));
+  REQUIRE(n.run_until([&] { return p.done; }, seconds(1)));
+  REQUIRE(p.c.status.has_value());
+  CHECK(p.c.status->source == io::ipv6_address::mapped(addr(99)));
+  CHECK(p.c.buffer.bytes()[0] == std::byte{0x11});
+  // To another address the reply from 10.0.0.99 is not taken; the token ends the wait.
+  pinged q;
+  n.ex.spawn(ping_into(h.net, addr(98), 5, 9, filled(pool, 12, 4), stop.token(), &q));
+  advance(n, milliseconds(2));
+  peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, icmp_echo_reply(5, 9, data)));
+  advance(n, seconds(3));
+  CHECK(!q.done);
+  CHECK_EQ(h.net.pings_waiting(), 1u);
+  stop.request_cancel();
+  REQUIRE(n.run_until([&] { return q.done; }, seconds(1)));
+  REQUIRE(!q.c.status.has_value());
+  CHECK(q.c.status.error() == io::error::canceled);
+  CHECK_EQ(h.net.pings_waiting(), 0u);
+  // An awaiter kept past its wait is out of the list when the wait ends, answered or not.
+  io::cancel_source stop2;
+  pinged held, held2;
+  std::size_t waiting = 9, waiting2 = 9;
+  n.ex.spawn(ping_held(h.net, addr(99), 5, 10, filled(pool, 12, 4), {}, &held, &waiting));
+  advance(n, milliseconds(2));
+  peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, icmp_echo_reply(5, 10, data)));
+  REQUIRE(n.run_until([&] { return held.done; }, seconds(1)));
+  CHECK(held.c.status.has_value());
+  CHECK_EQ(waiting, 0u);
+  n.ex.spawn(
+      ping_held(h.net, addr(99), 5, 11, filled(pool, 12, 4), stop2.token(), &held2, &waiting2));
+  advance(n, milliseconds(2));
+  stop2.request_cancel();
+  REQUIRE(n.run_until([&] { return held2.done; }, seconds(1)));
+  CHECK(!held2.c.status.has_value());
+  CHECK_EQ(waiting2, 0u);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+TEST_CASE("netstack-ipv4: ping fails early without an address or a route, or when too long") {
+  sim_network n(63);
+  auto& unconfigured = n.add_host(3, false);
+  auto& h = n.add_host(2); // no gateway
+  fixed_buffer_pool<2048, 2> pool;
+  pinged a, b, c;
+  n.ex.spawn(ping_into(unconfigured.net, addr(2), 1, 1, filled(pool, 8, 0), {}, &a));
+  n.ex.spawn(ping_into(h.net, io::ipv4_address::from_octets(192, 0, 2, 1), 1, 1, filled(pool, 8, 0),
+                       {}, &b));
+  std::vector<std::byte> huge(65520);
+  auto hl = lease::borrow(huge);
+  hl.append(65520);
+  n.ex.spawn(ping_into(h.net, addr(1), 1, 1, std::move(hl), {}, &c));
+  REQUIRE(n.run_until([&] { return a.done && b.done && c.done; }, milliseconds(1)));
+  CHECK(a.c.status.error() == io::error::address_unavailable);
+  CHECK(b.c.status.error() == io::error::network_unreachable);
+  CHECK(c.c.status.error() == io::error::message_too_long);
 }

@@ -53,7 +53,10 @@ Footprint gate: `async-io_footprint`
 - `vtr/io/testing/*.hpp`: contract suites (stream, datagram, packet, clock), used by every
   implementation's tests; `socket_source_contract.hpp` for sources of fresh datagram
   sockets (`dns::socket_source`: each on its own port, ports with no stride between them;
-  `dns_test` on the native stack, `uring_test` on kernel sockets).
+  `dns_test` on the native stack, `uring_test` on kernel sockets);
+  `stream_source_contract.hpp` for sources of TCP connections (`dns::stream_source`: a
+  connection carries bytes both ways, a closed port refuses, a canceled token gives no
+  stream; the same two tests).
 
 ## Ownership and lifetime
 An operation owns the lease passed to it until terminal completion and returns it in the

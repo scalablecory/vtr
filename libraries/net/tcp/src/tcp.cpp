@@ -387,13 +387,17 @@ void connection::open_passive(const segment& syn, seq iss, time::instant now,
 
 void connection::update_mss() noexcept {
   std::uint16_t m = std::min(mss_negotiated_, mss_path_);
+  std::uint16_t link = mss_link_;
 #if VTR_TCP_TIMESTAMPS
   // Every segment carries the 12 option bytes, out of the MSS (RFC 6691, RFC 7323 3.2).
   constexpr auto opt = static_cast<std::uint16_t>(timestamps_option_size);
-  if (ts_on_)
+  if (ts_on_) {
     m = m > opt + 64 ? static_cast<std::uint16_t>(m - opt) : 64;
+    link = link > opt ? static_cast<std::uint16_t>(link - opt) : 1;
+  }
 #endif
-  mss_ = m;
+  // The interface's own limit has no floor: nothing larger leaves the host.
+  mss_ = std::min(m, link);
 }
 
 void connection::rtt_sample(time::duration r) noexcept {
@@ -1605,6 +1609,15 @@ void connection::set_path_mtu(std::uint16_t mtu) noexcept {
   constexpr std::uint16_t min_mss = 536;
   const std::uint16_t path = std::max<std::uint16_t>(mtu > 40 ? mtu - 40 : 0, min_mss);
   mss_path_ = path;
+  on_mss_limit_changed();
+}
+
+void connection::set_link_mtu(std::uint16_t mtu) noexcept {
+  mss_link_ = mtu > 40 ? static_cast<std::uint16_t>(mtu - 40) : 1;
+  on_mss_limit_changed();
+}
+
+void connection::on_mss_limit_changed() noexcept {
   const std::uint16_t was = mss_;
   if (state_ == state::closed || state_ == state::syn_sent || state_ == state::syn_received)
     return; // applied when the MSS is negotiated

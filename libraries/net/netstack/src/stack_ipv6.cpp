@@ -16,6 +16,7 @@ namespace nd = ip::icmp6::nd;
 
 namespace {
 constexpr std::uint64_t purpose_frag = 0x66726167; // "frag"
+constexpr std::uint64_t purpose_flow = 0x666c6f77; // "flow"
 constexpr io::ipv6_address link_local_prefix =
     io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0);
 constexpr io::ipv6_address all_nodes6 = io::ipv6_address::all_nodes();
@@ -225,6 +226,7 @@ void stack::v6_start() noexcept {
   v.s->started = true;
   // The identifiers' key is ipv6_config::stable_secret (sized_stack), kept across restarts.
   v.s->frag_key = random::derive(cfg_.secret, purpose_frag);
+  v.s->flow_key = random::derive(cfg_.secret, purpose_flow);
   v6_randomize_reachable();
   // RFC 4862 5.3: the link-local address from the identifier; its DAD waits a random
   // delay first (5.4.2), and router solicitation follows it (RFC 4861 6.3.7).
@@ -793,6 +795,9 @@ void stack::on_icmp6(const ip::v6::parsed& pk, std::span<const std::byte> msg,
         pk.h.destination.is_multicast() ? ipv6_source_for(pk.h.source) : pk.h.destination;
     if (src.is_any())
       return;
+    // The replies to one identifier are a flow of their own (RFC 6437 3); the request's
+    // label is not copied (it is ignored on receipt, RFC 8200 3).
+    const std::uint16_t id = load_be16(msg.data() + 4);
     // A request reassembled from fragments may not fit the path back: the reply, all its
     // data (RFC 4443 4.2), goes in fragments.
     if (const std::uint16_t mtu = v6_path_mtu(pk.h.source);
@@ -810,7 +815,7 @@ void stack::on_icmp6(const ip::v6::parsed& pk, std::span<const std::byte> msg,
                                body)));
       ++v.s->st.echo_replies;
       (void)send_ipv6_fragments(ip::v6::next::icmp6, src, pk.h.source, v.s->hop_limit, head, body,
-                                mtu);
+                                mtu, flow_label6(src, pk.h.source, ip::v6::next::icmp6, id, 0));
       return;
     }
     vtr::lease f = begin_ipv6(msg.size());
@@ -821,11 +826,16 @@ void stack::on_icmp6(const ip::v6::parsed& pk, std::span<const std::byte> msg,
     out[0] = std::byte{icmp6::type::echo_reply};
     out[2] = out[3] = std::byte{0};
     icmp6::seal(src, pk.h.source, out);
-    finish_ipv6(f, ip::v6::next::icmp6, src, pk.h.source, v.s->hop_limit);
+    finish_ipv6(f, ip::v6::next::icmp6, src, pk.h.source, v.s->hop_limit, 0,
+                flow_label6(src, pk.h.source, ip::v6::next::icmp6, id, 0));
     ++v.s->st.echo_replies;
     (void)send_ipv6(std::move(f), pk.h.source);
     return;
   }
+  case icmp6::type::echo_reply: // to a waiting ping, if any (RFC 4443 4.2)
+    if (!pk.h.source.is_any())
+      echo_input(pk.h.source, msg);
+    return;
   case icmp6::type::neighbor_solicitation:
     on_ns(pk.h, msg);
     return;
@@ -1421,15 +1431,35 @@ vtr::lease stack::begin_ipv6(std::size_t payload) noexcept {
 
 void stack::finish_ipv6(vtr::lease& f, std::uint8_t next_header, const io::ipv6_address& src,
                         const io::ipv6_address& dst, std::uint8_t hop_limit,
-                        std::uint8_t traffic_class) noexcept {
+                        std::uint8_t traffic_class, std::uint32_t flow_label) noexcept {
   ip::v6::header h;
   h.traffic_class = traffic_class;
+  h.flow_label = flow_label;
   h.payload_length = static_cast<std::uint16_t>(f.size());
   h.next_header = next_header;
   h.hop_limit = hop_limit;
   h.source = src;
   h.destination = dst;
   ip::v6::write(f.prepend(ip::v6::header_size), h);
+}
+
+std::uint32_t stack::flow_label6(const io::ipv6_address& src, const io::ipv6_address& dst,
+                                 std::uint8_t protocol, std::uint16_t sport,
+                                 std::uint16_t dport) noexcept {
+  // RFC 6437 appendix A: a hash of the 5-tuple under a secret key, so labels are uniform
+  // over the 20 bits and an observer cannot predict another flow's (RFC 6437 6.1). Its
+  // first nonzero 20 bits of the 64; 1 should all three be zero.
+  std::byte m[37];
+  std::memcpy(m, src.bytes.data(), 16);
+  std::memcpy(m + 16, dst.bytes.data(), 16);
+  m[32] = std::byte{protocol};
+  store_be16(m + 33, sport);
+  store_be16(m + 35, dport);
+  std::uint64_t h = random::siphash24(v6v().s->flow_key, m);
+  for (int i = 0; i < 3; ++i, h >>= 20)
+    if (const auto label = static_cast<std::uint32_t>(h & 0xfffff); label != 0)
+      return label;
+  return 1;
 }
 
 bool stack::send_icmp6(std::span<const std::byte> msg, const io::ipv6_address& src,
@@ -1604,7 +1634,7 @@ void stack::v6_router_failed(const io::ipv6_address& ip) noexcept {
 bool stack::send_ipv6_fragments(std::uint8_t next_header, const io::ipv6_address& src,
                                 const io::ipv6_address& dst, std::uint8_t hop_limit,
                                 std::span<const std::byte> head, std::span<const std::byte> body,
-                                std::uint16_t mtu) noexcept {
+                                std::uint16_t mtu, std::uint32_t flow_label) noexcept {
   auto v = v6v();
   const std::size_t total = head.size() + body.size();
   // Each fragment's data a multiple of 8 bytes but the last's.
@@ -1654,7 +1684,7 @@ bool stack::send_ipv6_fragments(std::uint8_t next_header, const io::ipv6_address
       std::memcpy(data.data() + i, from.data(), k);
       i += k;
     }
-    finish_ipv6(f, ip::v6::next::fragment, src, dst, hop_limit);
+    finish_ipv6(f, ip::v6::next::fragment, src, dst, hop_limit, 0, flow_label);
     ++v.s->st.fragments_sent;
     if (!send_ipv6(std::move(f), dst)) {
       ++v.s->st.fragmentation_failures;

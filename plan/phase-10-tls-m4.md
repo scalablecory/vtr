@@ -56,14 +56,34 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
 
 - [ ] Carried from phase 9's review (Claude, under the delegation, 2026-12-11; ids in
       `plan/reviews/2026-12-11-p9-*.md`):
-  - [ ] IPv6 flow labels (RFC 6437, RFC 8200 3's SHOULD) and an ICMPv6 echo request API
+  - [x] IPv6 flow labels (RFC 6437, RFC 8200 3's SHOULD) and an ICMPv6 echo request API
         (RFC 4443 4.1's SHOULD): `rfc8200.md` row 3 and `rfc4443.md` row 28 are `not
-        offered`; the owner's "no RFC deviations" asks for both (P9V6-19).
-  - [ ] Resolver TCP fallback (RFC 7766) for truncated answers: `rfc1035.md` row 22 is
-        partial (P9A-17).
-  - [ ] The dhcp "TCP on a link under 576" hazard: TCP now bounds a peer's default MSS by
+        offered`; the owner's "no RFC deviations" asks for both (P9V6-19). Done
+        2026-12-11: TCP connections (cookie SYN-ACKs and resets too), UDP flows and echo
+        identifiers carry a nonzero 20-bit label, SipHash of the 5-tuple under a subkey of
+        `stack_config::secret`, on every packet and fragment; ND, MLD and errors carry 0;
+        received labels are ignored. `stack::ping` serves both families (IPv4 had no echo
+        client either: `rfc1122.md` rows 55 and 60 met too), returns the reply's source,
+        data and RTT, waits until its token ends it, and links only into a composition
+        that pings (one pointer in the stack; `netstack_udp_only` forbids the symbols).
+        Rows 3 (8200), 28 and 34 (4443) met.
+  - [x] Resolver TCP fallback (RFC 7766) for truncated answers: `rfc1035.md` row 22 is
+        partial (P9A-17). Done 2026-12-11: `dns::resolver`'s `Streams` parameter (a
+        `stream_source`: `net::tcp_stream_source`, `net::tcp6_stream_source`,
+        `uring::tcp_stream_source`, each passing the new stream source contract) asks a
+        truncated answer again over TCP, length-framed, one connection per retry, bounded
+        by the attempt's wait and the pool's lease; tested against a scripted TCP server
+        that answers, refuses, resets, stalls, sends a short or oversize length, ends early,
+        truncates again or answers another ID. Row 22 met; RFC 7766 rows 24 to 28 added.
+        Off by default (`no_streams`, pay-for-use): no composition uses it yet.
+  - [x] The dhcp "TCP on a link under 576" hazard: TCP now bounds a peer's default MSS by
         `config::mss` (P9A-7); `set_interface_mtu` must also lower `config::mss` from a
-        DHCP-given MTU before the hazard leaves the dhcp README and CHANGELOG.
+        DHCP-given MTU before the hazard leaves the dhcp README and CHANGELOG. Done
+        2026-12-11: new connections already offered `mtu - 40`; live ones now take it too
+        through `tcp::connection::set_link_mtu` (no 536 floor), so the hazard is gone
+        (netstack_ipv4_test "an interface MTU under 576 bounds a live connection's
+        segments"; three mutations killed). What a live connection advertised in its SYN
+        cannot change (RFC 9293 3.7.1).
   - [x] `sync_rings_test` timed out at 600 s on every preset at load 30 to 60 (it passed
         in 524 s at load 17): rerun on a quiet machine, and size the model test so it
         has margin (P9D-13's change is not the cause: the base version also timed out).

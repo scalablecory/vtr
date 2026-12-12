@@ -362,6 +362,37 @@ TEST_CASE("tcp: on an interface MTU under 576 no segment exceeds it (RFC 9293 3.
   CHECK_EQ(largest, 260u);
 }
 
+TEST_CASE("tcp: a lower link MTU bounds a live connection under 536; a higher one restores it") {
+  harness h;
+  h.connect();
+  CHECK_EQ(h.c[0].peer_mss(), 1000);
+  // Full-sized segments in flight when the interface turns out to carry 300 (DHCP option
+  // 26): they are resent at 260 at once, below the 536 an ICMP message may set.
+  h.w.max_payload = 260;
+  auto d = pattern(8000, 5);
+  std::size_t sent = h.c[0].write(d);
+  h.flush(0);
+  h.c[0].set_link_mtu(300);
+  CHECK_EQ(h.c[0].peer_mss(), 260);
+  CHECK_EQ(h.c[0].stats().mss_decreases, 1u);
+  h.c[0].set_path_mtu(9000); // the path's estimate does not lift the interface's limit
+  CHECK_EQ(h.c[0].peer_mss(), 260);
+  std::vector<std::byte> got;
+  std::byte buf[700];
+  REQUIRE(h.run_until([&] {
+    if (sent < d.size())
+      sent += h.c[0].write(std::span(d).subspan(sent));
+    std::size_t n;
+    while ((n = h.c[1].read(buf)) > 0)
+      got.insert(got.end(), buf, buf + n);
+    return got.size() >= d.size();
+  }));
+  CHECK(got == d);
+  CHECK_EQ(h.c[0].stats().timeouts, 0u);
+  h.c[0].set_link_mtu(1500);
+  CHECK_EQ(h.c[0].peer_mss(), 1000);
+}
+
 TEST_CASE("tcp: repeated timeouts of full-sized segments drop the MSS (black hole)") {
   harness h;
   h.connect();

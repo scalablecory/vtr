@@ -200,6 +200,8 @@ struct state {
   // and a counter.
   random::key frag_key{0, 0};
   std::uint32_t frag_id = 0;
+  // Flow labels (RFC 6437 3): a keyed hash of each flow's 5-tuple (stack::flow_label6).
+  random::key flow_key{0, 0};
   stats st;
 };
 
@@ -208,6 +210,7 @@ struct state {
 // slot keeps only the ports; decision 0043).
 struct conn_addrs {
   io::ipv6_address local{}, remote{};
+  std::uint32_t flow_label = 0; // its packets' (RFC 6437 3), fixed when it is set up
 };
 
 struct view {
