@@ -559,8 +559,8 @@ constexpr double theo1_lookup(std::size_t a, double x, double y, bool single) no
 // through t = 4 and 8 (the EDF grows linearly with the record). Past m = 512 the row at
 // 512 serves for the FM noises, whose EDF at a given t settles with m; PM noise is not
 // covered there (0): its EDF per m keeps changing with m. Within 4% of the exact EDF on
-// cells off the table for m >= 8, 5.7% below (white FM at m = 6, N = 10). Not for TheoBR, whose spread is
-// wider (README).
+// cells off the table for m >= 8, 5.7% below (white FM at m = 6, N = 10). Not for
+// TheoBR, whose spread is wider (README).
 constexpr double edf_theo1(std::size_t n_points, std::size_t m, int alpha) noexcept {
   if (m < 2 || m % 2 != 0 || n_points <= m || alpha > 2 || alpha < -2)
     return 0.0;
