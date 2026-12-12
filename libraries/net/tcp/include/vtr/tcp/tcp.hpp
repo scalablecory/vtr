@@ -826,6 +826,11 @@ private:
   void after_handshake_timeout() noexcept;
   void note_urgent(const segment& s) noexcept;
   bool process_ack(const segment& s, time::instant now) noexcept; // false: drop the segment
+  // process_ack's steps: an ACK of new data (`grow`: cwnd may grow), a duplicate ACK of
+  // SND.UNA (`a`), and the send window from the ACK's scaled window field.
+  void ack_new_data(const segment& s, bool grow, time::instant now) noexcept;
+  void ack_duplicate(seq a, time::instant now) noexcept;
+  void ack_update_window(const segment& s, std::uint32_t seg_wnd) noexcept;
   void process_data(const segment& s, time::instant now) noexcept;
   void enter_closed(std::optional<io::error> e) noexcept;
   void enter_time_wait(time::instant now) noexcept;
@@ -834,6 +839,17 @@ private:
   std::uint32_t flight() const noexcept { return static_cast<std::uint32_t>(snd_max_ - snd_una_); }
   seq data_end() const noexcept { return data_seq_ + static_cast<std::uint32_t>(tx_.size()); }
   outgoing make(std::uint8_t flags, seq s) noexcept;
+  // next_output's steps, in its order; each returns the segment to send, or nothing to
+  // go on to the next (`end`: data_end()). nagle_holds: whether Nagle or sender SWS
+  // avoidance holds `n` new bytes back.
+  std::optional<outgoing> output_handshake(time::instant now) noexcept;
+  std::optional<outgoing> output_retransmission(seq end, time::instant now) noexcept;
+  std::optional<outgoing> output_new_data(seq end, std::uint32_t burst, bool probe,
+                                          time::instant now) noexcept;
+  bool nagle_holds(std::uint32_t n, std::uint32_t avail, std::uint32_t can, std::uint32_t full,
+                   time::instant now) noexcept;
+  std::optional<outgoing> output_window_probe(seq end, time::instant now) noexcept;
+  std::optional<outgoing> output_fin(seq end, time::instant now) noexcept;
   void challenge(time::instant now) noexcept;
   std::uint8_t wanted_shift() const noexcept;
   // mss_ from the negotiated and path values, less the per-segment options (RFC 6691).
@@ -873,6 +889,11 @@ private:
   void xmit_note(seq begin, seq end, time::instant at, bool retx) noexcept;
   // RFC 8985 6.2 steps 1 to 3 for what this ACK delivered: [old_una, ACK) and its blocks.
   void rack_on_ack(const segment& s, seq old_una, time::instant now) noexcept;
+  // process_ack's RACK-TLP step: a probe's episode, and recovery for what RACK finds lost.
+  void rack_process_ack(const segment& s, std::uint32_t flight_before, seq una_before,
+                        time::instant now) noexcept;
+  // next_output's tail loss probe that no new data carried: the last segment again.
+  std::optional<outgoing> output_tail_probe(seq end, time::instant now) noexcept;
   // Whether `x`'s latest transmission is lost by RACK (6.2 step 5), and the reordering
   // window (step 4).
   [[nodiscard]] bool rack_lost(seq x, time::instant now) const noexcept;

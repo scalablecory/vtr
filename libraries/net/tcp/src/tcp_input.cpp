@@ -312,118 +312,171 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
   // without bound.
   const bool cwnd_limited = 2 * std::uint64_t{flight()} >= cc_.window();
   if (a > snd_una_) {
-    // The SYN's sequence number is not data: its ACK grows no window (RFC 5681 3.1).
-    const std::uint32_t acked = static_cast<std::uint32_t>(a - snd_una_) - (snd_una_ == iss_);
-    // Data bytes acknowledged.
-    seq data_ack = a > data_end() ? data_end() : a;
-    if (data_ack > data_seq_) {
-      const auto n = static_cast<std::uint32_t>(data_ack - data_seq_);
-      tx_.consume(n);
-      data_seq_ += n;
-    }
-    snd_una_ = a;
-    if (snd_nxt_ < snd_una_)
-      snd_nxt_ = snd_una_;
-    if (rtt_active_ && a > rtt_seq_) {
-      rtt_active_ = false;
-      rtt_sample(now - rtt_start_);
-#if VTR_TCP_TIMESTAMPS
-      ts_rtt_seq_ = snd_max_;
-    } else if (ts_on_ && s.tsecr != 0 && a > ts_rtt_seq_) {
-      // No timed segment (Karn's rule stopped the timer on a retransmission, or none was
-      // timed): the echoed timestamp names the transmission it answers, so it gives a
-      // sample anyway (RFC 7323 4.1), once a window, at the clock's 1 ms resolution.
-      const auto ms = static_cast<std::int32_t>(ts_clock(now) - s.tsecr);
-      if (ms >= 0) {
-        rtt_sample(time::milliseconds(ms));
-        ts_rtt_seq_ = snd_max_;
-      }
-#endif
-    }
-    after_handshake_timeout();
-    retries_ = 0;
-    rto_deadline_ = flight() == 0 ? time::instant::max() : now + rto_;
-    if (in_recovery_) {
-      if (a >= recover_) {
-        in_recovery_ = false;
-        cc_.on_recovery_exit();
-      } else {
-        retransmit_one_ = true; // NewReno partial ACK (RFC 6582 3.2 step 5)
-        cc_.on_partial_ack(acked, mss_);
-      }
-    } else if (acked > 0 && cwnd_limited && !echo) {
-      cc_.on_ack(acked, mss_, max_snd_wnd_, now, srtt_);
-    }
-    dup_acks_ = 0;
+    ack_new_data(s, cwnd_limited && !echo, now);
   } else if (a == snd_una_ && s.payload.empty() && !s.has(flag::syn) && !s.has(flag::fin) &&
              !window_changed && seg_wnd > 0 && flight() > 0) {
     // A zero window's ACK (a refused probe) is no sign of loss and counts as no duplicate.
-    ++stats_.dup_acks;
-    if (++dup_acks_ == 1)
-      flight_at_dup_ = flight();
-    // After a timeout, duplicate ACKs below `recover` come from the go-back-N
-    // retransmissions and start no fast retransmit (RFC 6582 3.2 step 2).
-    bool lost = dup_acks_ == 3;
-    bool clocked = dup_acks_ > 3;
-#if VTR_TCP_SACK
-    // RFC 6675 5: with SACK, loss is also declared once more than two segments' worth
-    // above SND.UNA has been SACKed (IsLost), and every duplicate ACK in recovery clocks
-    // out a segment: the next lost hole if there is one, else (by inflation) new data.
-    if (sack_on_) {
-      lost = lost || sack_lost(snd_una_);
-      clocked = true;
-    }
-#endif
-    if (lost && !in_recovery_ && a >= recover_) {
-      enter_recovery();
-    } else if (clocked && in_recovery_) {
-#if VTR_TCP_SACK
-      if (sack_on_ && next_hole(rxt_next_, now).second > 0)
-        retransmit_one_ = true; // a hole goes in the place of new data: no inflation
-      else
-#endif
-        cc_.on_dup_ack_in_recovery(mss_, max_snd_wnd_);
-    }
+    ack_duplicate(a, now);
   }
 #if VTR_TCP_RACK
-  if (rack_on()) {
-    // A tail loss probe's episode (RFC 8985 7.4.2, TLP_process_ack), once its sequence is
-    // acknowledged: a probe of new data, or one reported as a duplicate (a D-SACK, RFC
-    // 2883, ending at the probe's end; it lies at or below the ACK since the ACK covers
-    // that end), repaired nothing. An ACK past the probe without one: the probe repaired
-    // a loss, and the window is cut as for one. An ACK of exactly the probe's end may be
-    // the original's, merely late (the receiver has not seen the probe yet): the episode
-    // waits for the next ACK, ending without a cut on a duplicate ACK with no SACK
-    // blocks (both arrived; the receiver reports no D-SACK).
-    if (tlp_out_ && a >= tlp_end_) {
-      bool dsack = false;
-      for (unsigned b = 0; b < s.sack_count; ++b)
-        dsack |= s.sack[b].end == tlp_end_ && s.sack[b].begin < s.sack[b].end;
-      if (!tlp_retx_ || dsack) {
-        tlp_out_ = false;
-      } else if (a > tlp_end_) {
-        tlp_out_ = false;
-        cc_.on_congestion_echo(flight_before, mss_);
-        ++stats_.tlp_recoveries;
-      } else if (a == una_before && s.sack_count == 0 && s.payload.empty()) {
-        tlp_out_ = false;
-      }
-    }
-    // RACK found a loss on this ACK (RFC 8985 6.2 step 5): recovery, as for three
-    // duplicates.
-    if (!in_recovery_ && a >= recover_ && flight() > 0) {
-      const auto [at, n] = next_hole(snd_una_, now);
-      if (n > 0) {
-        const bool by_rack = rack_lost(at, now);
-        enter_recovery();
-        if (by_rack)
-          ++stats_.rack_recoveries;
-      }
-    } else if (in_recovery_ && next_hole(rxt_next_, now).second > 0) {
-      retransmit_one_ = true; // a resent hole lost again, or a hole any ACK showed lost
-    }
+  if (rack_on())
+    rack_process_ack(s, flight_before, una_before, now);
+#endif
+  ack_update_window(s, seg_wnd);
+#if VTR_TCP_RACK
+  if (rack_on()) { // after the window and the RTO are settled
+    rack_arm(now);
+    tlp_arm(now);
   }
 #endif
+  // FIN acknowledged?
+  const bool fin_acked = fin_sent_ && snd_una_ == data_end() + 1;
+  if (fin_acked) {
+    if (state_ == state::fin_wait_1) {
+      state_ = state::fin_wait_2;
+      if (orphaned_)
+        time_wait_deadline_ = now + cfg_.orphan_fin_timeout;
+    } else if (state_ == state::closing)
+      enter_time_wait(now);
+    else if (state_ == state::last_ack)
+      enter_closed(std::nullopt);
+  }
+  // Urgent data we sent is acknowledged: stop flagging segments.
+  if (snd_urgent_ && snd_una_ >= snd_up_)
+    snd_urgent_ = false;
+  return true;
+}
+
+// An ACK of new data (process_ack): what it acknowledges leaves the send buffer, an RTT
+// sample, the RTO restarted, and the congestion window grown (`grow`: cwnd limited the
+// sender and no ECN echo) or recovery advanced.
+void connection::ack_new_data(const segment& s, bool grow, time::instant now) noexcept {
+  const seq a = s.acknowledgment;
+  // The SYN's sequence number is not data: its ACK grows no window (RFC 5681 3.1).
+  const std::uint32_t acked = static_cast<std::uint32_t>(a - snd_una_) - (snd_una_ == iss_);
+  // Data bytes acknowledged.
+  seq data_ack = a > data_end() ? data_end() : a;
+  if (data_ack > data_seq_) {
+    const auto n = static_cast<std::uint32_t>(data_ack - data_seq_);
+    tx_.consume(n);
+    data_seq_ += n;
+  }
+  snd_una_ = a;
+  if (snd_nxt_ < snd_una_)
+    snd_nxt_ = snd_una_;
+  if (rtt_active_ && a > rtt_seq_) {
+    rtt_active_ = false;
+    rtt_sample(now - rtt_start_);
+#if VTR_TCP_TIMESTAMPS
+    ts_rtt_seq_ = snd_max_;
+  } else if (ts_on_ && s.tsecr != 0 && a > ts_rtt_seq_) {
+    // No timed segment (Karn's rule stopped the timer on a retransmission, or none was
+    // timed): the echoed timestamp names the transmission it answers, so it gives a
+    // sample anyway (RFC 7323 4.1), once a window, at the clock's 1 ms resolution.
+    const auto ms = static_cast<std::int32_t>(ts_clock(now) - s.tsecr);
+    if (ms >= 0) {
+      rtt_sample(time::milliseconds(ms));
+      ts_rtt_seq_ = snd_max_;
+    }
+#endif
+  }
+  after_handshake_timeout();
+  retries_ = 0;
+  rto_deadline_ = flight() == 0 ? time::instant::max() : now + rto_;
+  if (in_recovery_) {
+    if (a >= recover_) {
+      in_recovery_ = false;
+      cc_.on_recovery_exit();
+    } else {
+      retransmit_one_ = true; // NewReno partial ACK (RFC 6582 3.2 step 5)
+      cc_.on_partial_ack(acked, mss_);
+    }
+  } else if (acked > 0 && grow) {
+    cc_.on_ack(acked, mss_, max_snd_wnd_, now, srtt_);
+  }
+  dup_acks_ = 0;
+}
+
+// A duplicate ACK of `a`, SND.UNA (process_ack): fast retransmit on the third (or on
+// IsLost with SACK), and in recovery each one clocks out a segment.
+void connection::ack_duplicate(seq a, [[maybe_unused]] time::instant now) noexcept {
+  ++stats_.dup_acks;
+  if (++dup_acks_ == 1)
+    flight_at_dup_ = flight();
+  // After a timeout, duplicate ACKs below `recover` come from the go-back-N
+  // retransmissions and start no fast retransmit (RFC 6582 3.2 step 2).
+  bool lost = dup_acks_ == 3;
+  bool clocked = dup_acks_ > 3;
+#if VTR_TCP_SACK
+  // RFC 6675 5: with SACK, loss is also declared once more than two segments' worth
+  // above SND.UNA has been SACKed (IsLost), and every duplicate ACK in recovery clocks
+  // out a segment: the next lost hole if there is one, else (by inflation) new data.
+  if (sack_on_) {
+    lost = lost || sack_lost(snd_una_);
+    clocked = true;
+  }
+#endif
+  if (lost && !in_recovery_ && a >= recover_) {
+    enter_recovery();
+  } else if (clocked && in_recovery_) {
+#if VTR_TCP_SACK
+    if (sack_on_ && next_hole(rxt_next_, now).second > 0)
+      retransmit_one_ = true; // a hole goes in the place of new data: no inflation
+    else
+#endif
+      cc_.on_dup_ack_in_recovery(mss_, max_snd_wnd_);
+  }
+}
+
+#if VTR_TCP_RACK
+// RACK-TLP's part of an ACK (process_ack, with RACK on), after the cumulative and
+// duplicate ACK handling: the end of a tail loss probe's episode, and recovery for what
+// RACK finds lost. `flight_before` and `una_before` are from before this ACK.
+void connection::rack_process_ack(const segment& s, std::uint32_t flight_before, seq una_before,
+                                  time::instant now) noexcept {
+  const seq a = s.acknowledgment;
+  // A tail loss probe's episode (RFC 8985 7.4.2, TLP_process_ack), once its sequence is
+  // acknowledged: a probe of new data, or one reported as a duplicate (a D-SACK, RFC
+  // 2883, ending at the probe's end; it lies at or below the ACK since the ACK covers
+  // that end), repaired nothing. An ACK past the probe without one: the probe repaired
+  // a loss, and the window is cut as for one. An ACK of exactly the probe's end may be
+  // the original's, merely late (the receiver has not seen the probe yet): the episode
+  // waits for the next ACK, ending without a cut on a duplicate ACK with no SACK
+  // blocks (both arrived; the receiver reports no D-SACK).
+  if (tlp_out_ && a >= tlp_end_) {
+    bool dsack = false;
+    for (unsigned b = 0; b < s.sack_count; ++b)
+      dsack |= s.sack[b].end == tlp_end_ && s.sack[b].begin < s.sack[b].end;
+    if (!tlp_retx_ || dsack) {
+      tlp_out_ = false;
+    } else if (a > tlp_end_) {
+      tlp_out_ = false;
+      cc_.on_congestion_echo(flight_before, mss_);
+      ++stats_.tlp_recoveries;
+    } else if (a == una_before && s.sack_count == 0 && s.payload.empty()) {
+      tlp_out_ = false;
+    }
+  }
+  // RACK found a loss on this ACK (RFC 8985 6.2 step 5): recovery, as for three
+  // duplicates.
+  if (!in_recovery_ && a >= recover_ && flight() > 0) {
+    const auto [at, n] = next_hole(snd_una_, now);
+    if (n > 0) {
+      const bool by_rack = rack_lost(at, now);
+      enter_recovery();
+      if (by_rack)
+        ++stats_.rack_recoveries;
+    }
+  } else if (in_recovery_ && next_hole(rxt_next_, now).second > 0) {
+    retransmit_one_ = true; // a resent hole lost again, or a hole any ACK showed lost
+  }
+}
+#endif
+
+// The send window from an acceptable ACK (process_ack) whose window field, scaled, is
+// `seg_wnd`; a window that closes with data or a FIN outstanding goes to the persist timer.
+void connection::ack_update_window(const segment& s, std::uint32_t seg_wnd) noexcept {
+  const seq a = s.acknowledgment;
   // The peer answers: a zero window held open this way stays open (RFC 1122 4.2.2.17).
   probes_unanswered_ = 0;
   // Window update (RFC 9293 3.10.7.4).
@@ -453,28 +506,6 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
     retries_ = 0;
     rtt_active_ = false;
   }
-#if VTR_TCP_RACK
-  if (rack_on()) { // after the window and the RTO are settled
-    rack_arm(now);
-    tlp_arm(now);
-  }
-#endif
-  // FIN acknowledged?
-  const bool fin_acked = fin_sent_ && snd_una_ == data_end() + 1;
-  if (fin_acked) {
-    if (state_ == state::fin_wait_1) {
-      state_ = state::fin_wait_2;
-      if (orphaned_)
-        time_wait_deadline_ = now + cfg_.orphan_fin_timeout;
-    } else if (state_ == state::closing)
-      enter_time_wait(now);
-    else if (state_ == state::last_ack)
-      enter_closed(std::nullopt);
-  }
-  // Urgent data we sent is acknowledged: stop flagging segments.
-  if (snd_urgent_ && snd_una_ >= snd_up_)
-    snd_urgent_ = false;
-  return true;
 }
 
 void connection::on_data_received(bool full_sized, bool immediate, time::instant now) noexcept {
