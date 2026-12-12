@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Review P13T fixes: `full_client` reads T1 before the send (after the completion it
+  was late on a loaded host, and the latest samples looked like the best); a source's
+  bias is learned once the frequency is known (`engine_config::bias_frequency_sigma`)
+  and the poll grows only then (`poll_frequency_sigma`); samples the clock filter held
+  back or ignored no longer reach the discipline; an interleaved responder's basic
+  replies never carry equal receive and transmit stamps; the interleaved client returns
+  to basic mode after four unanswered polls (it was three).
 - Phase 13: the full client (decision 0056): `full_client` and its sans-I/O `engine`,
   several servers at once; RFC 5905 clock filter, intersection, cluster and combine;
   a Kalman clock discipline (`clock_discipline`) and `steered_clock`; convergence

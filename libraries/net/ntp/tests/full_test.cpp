@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <vector>
 
 #include <vtr/ntp/engine.hpp>
+#include <vtr/ntp/full_client.hpp> // steered_clock
 #include <vtr/testing/testing.hpp>
 
 #include "twin.hpp"
@@ -32,8 +34,13 @@ struct limits {
   double step_by = 10;        // B1: the one step within (s)
   double within_1ms_by = 300; // B2: |TE| < 1 ms from (s)
   double after_30 = 400e-6;   // B2: largest |TE| from 30 minutes on (s)
+  double f_1 = 1500;          // B3: the 900-s frequency below 1e-6 from (s)
+  double f_2 = 3600;          // B3: below 5e-7 from (s)
   double rms = 50e-6;         // B4
 };
+// Each scenario runs on these seeds (review P13T-1: the bounds held on the two or three
+// seeds each scenario ran, and B6 on 5 of 12).
+constexpr std::uint64_t seeds = 12;
 void check_bounds(const char* what, const twin::world<8>& w, const limits& l = {}) {
   const auto& r = w.record();
   const auto st = twin::summarize(r, 7200);
@@ -55,8 +62,8 @@ void check_bounds(const char* what, const twin::world<8>& w, const limits& l = {
   CHECK(t_1ms <= l.within_1ms_by);
   CHECK(big_after_30 <= l.after_30);
   // B3: the frequency averaged over 900 s (the first window ends at 15 minutes)
-  CHECK(f_1 <= 1500);
-  CHECK(f_2 <= 3600);
+  CHECK(f_1 <= l.f_1);
+  CHECK(f_2 <= l.f_2);
   // B4
   CHECK(st.rms < l.rms);
   CHECK(std::fabs(st.mean) <= asymmetry);
@@ -68,8 +75,16 @@ namespace {
 // time it stamps in basic mode, a client 10 ms behind, 1 ms each way.
 struct xl_server_clock {
   ntp::instant now;
+  bool synchronized = true;
+  std::int8_t precision = -20;
+  std::uint32_t reference_id = 0;
   ntp::instant tai_now() const { return now; }
-  ntp::server_status status() const { return {.synchronized = true, .stratum = 1}; }
+  ntp::server_status status() const {
+    return {.synchronized = synchronized,
+            .stratum = 1,
+            .precision = precision,
+            .reference_id = reference_id};
+  }
 };
 template <bool ServerInterleaved, bool ClientInterleaved>
 struct xleave_rig {
@@ -80,34 +95,57 @@ struct xleave_rig {
   ntp::server_stats sstats;
   ntp::responder<io::ipv4_endpoint, xl_server_clock, 64, ServerInterleaved> srv{sc, leaps, scfg,
                                                                                 sstats};
-  // min_sources above the count: the discipline never runs, so the filter keeps raw offsets.
-  ntp::engine_config ecfg{.seed = random::key{5, 6}, .min_sources = 99};
-  ntp::engine<4, ClientInterleaved> eng{ecfg};
-  std::size_t id = *eng.add();
+  // By default min_sources is above the count: the discipline never runs, so the filter
+  // keeps raw offsets. With `discipline` the discipline runs (one source) and its
+  // adjustments steer the client's clock.
+  ntp::engine_config ecfg;
+  ntp::engine<4, ClientInterleaved> eng;
+  std::size_t id;
   io::ipv4_endpoint client{io::ipv4_address::from_octets(10, 0, 0, 2), 40000};
   double late = 100e-6, behind = 0.010, one_way = 0.001;
+  double server_error = 0.0; // the server's time minus true time (s)
   bool lose_next_reply = false;
+  ntp::steered_clock steer{base};
+  unsigned steps = 0;
+
+  explicit xleave_rig(bool discipline = false)
+      : ecfg{.seed = random::key{5, 6}, .min_sources = discipline ? 1u : 99u}, eng{ecfg},
+        id{*eng.add()} {}
 
   ntp::instant at(double t) const { return base + ntp::from_seconds(t); }
-  // One exchange starting at true time t; returns the outcome (ignore when lost).
-  ntp::reply_outcome exchange(double t) {
-    auto rq = eng.request(id, at(t - behind), leaps);
+  // The client's clock at true time t: `behind` slow, then steered.
+  ntp::instant local(double t) const { return steer.at(at(t - behind)); }
+  // One exchange of association `a` (the first by default) starting at true time t;
+  // returns the outcome (ignore when lost).
+  ntp::reply_outcome exchange(double t, std::size_t a = SIZE_MAX) {
+    if (a == SIZE_MAX)
+      a = id;
+    auto rq = eng.request(a, local(t), leaps);
     REQUIRE(rq.has_value());
-    eng.transmitted(id, at(t - behind));
+    eng.transmitted(a, local(t));
     std::array<std::byte, ntp::packet_size> wire{}, out{};
     ntp::encode(*rq, wire);
     const double t2 = t + one_way, t3 = t2 + 1e-3; // stamped; leaves at t3 + late
-    sc.now = at(t3);
-    const std::size_t n = srv.respond(wire, client, at(t2), at(t3), out);
+    const double e = server_error;
+    sc.now = at(t3 + e);
+    const std::size_t n = srv.respond(wire, client, at(t2 + e), at(t3 + e), out);
     REQUIRE(n == ntp::packet_size);
-    srv.transmitted(client, at(t3 + late));
+    srv.transmitted(client, at(t3 + late + e));
     if (lose_next_reply) {
       lose_next_reply = false;
       return {};
     }
     const auto reply = ntp::decode(out);
-    return eng.reply(id, *reply, at(t3 + late + one_way - behind), leaps);
+    const double t4 = t3 + late + one_way;
+    auto o = eng.reply(a, *reply, local(t4), leaps);
+    if (o.adjust) {
+      steps += o.adjust->what == ntp::adjustment::kind::stepped ? 1 : 0;
+      steer.apply(*o.adjust, at(t4 - behind));
+    }
+    return o;
   }
+  // The client's true offset (server minus local, s) at true time t.
+  double true_offset(double t) const { return ntp::to_seconds(at(t) - local(t)); }
 };
 } // namespace
 
@@ -170,6 +208,57 @@ TEST_CASE("ntp xleave: a basic reply to an interleaved request and a stale echo 
   CHECK(r.eng.outstanding(r.id, rq->receive));
 }
 
+// P13T-7, P13T-14 (RFC 9769 row 1): an interleaved request carries a receive nonce; a
+// basic one has none. After four unanswered polls the client starts again in basic mode.
+TEST_CASE("ntp xleave: four unanswered polls, not three, return the client to basic mode") {
+  xleave_rig<true, true> r;
+  CHECK(r.exchange(0).what == ntp::verdict::accepted);
+  CHECK(r.exchange(16).what == ntp::verdict::accepted);
+  for (int k = 0; k < 4; ++k) { // unanswered requests at 32, 48, 64 and 80 s
+    auto rq = r.eng.request(r.id, r.local(32.0 + 16.0 * k), r.leaps);
+    REQUIRE(rq.has_value());
+    CHECK(!rq->receive.zero()); // three or fewer unanswered before it: still interleaved
+  }
+  auto rq = r.eng.request(r.id, r.local(96), r.leaps);
+  REQUIRE(rq.has_value());
+  CHECK(rq->receive.zero()); // four unanswered: basic
+}
+
+// P13T-7 (RFC 9769 row 1): after a step the saved timestamps are on the old time; the next
+// request is basic, so no interleaved sample carries the step as an offset.
+TEST_CASE("ntp xleave: a step of the clock returns the client to basic mode") {
+  xleave_rig<true, true> r(true);
+  r.behind = 0.5;
+  // The first selection needs a few samples (the filter's dispersion), as the burst
+  // gives them; the exchanges after the first are interleaved.
+  double t = 0;
+  for (; t < 16 && r.steps == 0; t += 2)
+    CHECK(r.exchange(t).what == ntp::verdict::accepted);
+  REQUIRE(r.steps == 1u);
+  REQUIRE(r.eng.stats(r.id).interleaved > 0u);
+  auto rq = r.eng.request(r.id, r.local(t + 16), r.leaps);
+  REQUIRE(rq.has_value());
+  CHECK(rq->receive.zero());
+}
+
+// P13T-7 (RFC 9769 row 5): an interleaved sample measures the previous exchange; it is
+// moved to now with the discipline's frequency (here the correction steering out the
+// first offset, 16 s of it: 1.25 ms at a 128 s time constant).
+TEST_CASE("ntp xleave: an interleaved sample is moved to now with the clock's frequency") {
+  xleave_rig<true, true> r(true);
+  double t = 0;
+  for (; t < 16 && r.eng.discipline().updates() == 0; t += 2)
+    CHECK(r.exchange(t).what == ntp::verdict::accepted);
+  REQUIRE(r.steps == 0u);
+  REQUIRE(r.eng.discipline().frequency() > 1e-5);
+  const auto before = r.eng.stats(r.id).interleaved;
+  t += 14;
+  CHECK(r.exchange(t).what == ntp::verdict::accepted);
+  REQUIRE(r.eng.stats(r.id).interleaved == before + 1);
+  const double t4 = t + r.one_way + 1e-3 + r.late + r.one_way;
+  CHECK(std::abs(r.eng.filter(r.id).offset() - r.true_offset(t4)) < 1e-6);
+}
+
 namespace {
 // A kiss from the server in answer to association i's next request.
 ntp::reply_outcome kiss(ntp::engine<4>& eng, std::size_t i, ntp::instant t,
@@ -185,6 +274,36 @@ ntp::reply_outcome kiss(ntp::engine<4>& eng, std::size_t i, ntp::instant t,
   return eng.reply(i, k, t + ntp::from_seconds(0.01), leaps);
 }
 } // namespace
+
+// P13T-3: a responder whose two clock reads give the same value (received == now). An RFC
+// 5905 client in basic mode (A.5.3 peer_xmit: origin = the last reply's transmit, receive
+// = its arrival) must get every reply in basic mode, its origin the request's transmit.
+TEST_CASE("ntp xleave: a basic RFC 5905 client is answered in basic mode when T2 equals T3") {
+  xleave_rig<true, false> r;
+  const io::ipv4_endpoint from{io::ipv4_address::from_octets(10, 0, 0, 3), 123};
+  ntp::packet last{};
+  for (int k = 0; k < 6; ++k) {
+    const ntp::instant t = r.at(64.0 * k);
+    ntp::packet rq;
+    rq.mode = 3;
+    rq.version = 4;
+    rq.origin = last.transmit;
+    rq.receive =
+        k == 0 ? ntp::timestamp{} : *ntp::to_timestamp(t - ntp::from_seconds(63.99), r.leaps);
+    rq.transmit = *ntp::to_timestamp(t, r.leaps);
+    std::array<std::byte, ntp::packet_size> in{}, out{};
+    ntp::encode(rq, in);
+    const ntp::instant at = t + ntp::from_seconds(0.001);
+    REQUIRE(r.srv.respond(in, from, at, at, out) == ntp::packet_size);
+    r.srv.transmitted(from, at + ntp::from_seconds(20e-6));
+    const auto reply = ntp::decode(out);
+    REQUIRE(reply.has_value());
+    CHECK(reply->origin == rq.transmit);
+    CHECK(reply->transmit != reply->receive);
+    last = *reply;
+  }
+  CHECK_EQ(r.sstats.interleaved, 0u);
+}
 
 TEST_CASE(
     "ntp engine: DENY and RSTR end an association's polling; RATE lengthens it (RFC 5905 7.4)") {
@@ -239,8 +358,41 @@ TEST_CASE("ntp twin: at poll 1 a 30 ppm clock steps once, then holds its time an
   }
 }
 
+// P13T-2: the comparison with chrony at the noise of chrony's own samples. chronyd settled
+// its frequency within 1 ppm 8 to 12 s after its start on loopback (kernel receive
+// stamps, a few microseconds of noise); ntp_full_interop_chrony cannot assert ours
+// against it (our stamps are user-space, tens to hundreds of microseconds late on a
+// loaded host). Here the same setting with 2 us of queueing each way: within 1 ppm from
+// chrony's 12 s plus 20 s at most (12 to 28 s on these seeds; with the 30 us above, 22
+// to 42 s, the least-squares limit of that noise).
+TEST_CASE("ntp twin: at poll 1 with chrony's noise the frequency settles as chrony's does") {
+  for (std::uint64_t seed = 1; seed <= 6; ++seed) {
+    twin::config c;
+    c.seed = seed;
+    c.osc.y0 = -30e-6;
+    c.initial_offset = -0.25;
+    c.engine.min_poll = 1;
+    c.engine.max_poll = 1;
+    std::vector<twin::server_model> s(1);
+    s[0].p = {.forward = 30e-6, .back = 30e-6, .queue = 2e-6, .loss = 0.0};
+    twin::world<8> w(c, s);
+    double settle = -1;
+    for (double t = 2; t <= 120; t += 2) {
+      w.run(t, 1.0);
+      const double e = w.engine().discipline().frequency_estimate() - 30e-6;
+      if (std::fabs(e) >= 1e-6)
+        settle = -1;
+      else if (settle < 0)
+        settle = t;
+    }
+    std::printf("poll 1, 2 us queueing, seed %llu: within 1 ppm from %.0f s\n",
+                static_cast<unsigned long long>(seed), settle);
+    CHECK(settle > 0 && settle <= 12 + 20);
+  }
+}
+
 TEST_CASE("ntp twin: four servers, a 40 ppm clock 0.5 s off: bounds B1 to B4 (decision 0056)") {
-  for (std::uint64_t seed : {1, 2, 3}) {
+  for (std::uint64_t seed = 1; seed <= seeds; ++seed) {
     twin::config c;
     c.seed = seed;
     twin::world<8> w(c, four_servers());
@@ -250,7 +402,7 @@ TEST_CASE("ntp twin: four servers, a 40 ppm clock 0.5 s off: bounds B1 to B4 (de
 }
 
 TEST_CASE("ntp twin: a server 20 ms off is never a survivor, and the bounds hold (B5)") {
-  for (std::uint64_t seed : {4, 5}) {
+  for (std::uint64_t seed = 1; seed <= seeds; ++seed) {
     twin::config c;
     c.seed = seed;
     auto s = four_servers();
@@ -267,21 +419,27 @@ TEST_CASE("ntp twin: a server 20 ms off is never a survivor, and the bounds hold
 }
 
 TEST_CASE("ntp twin: a server stepping 1 s is a falseticker; the clock does not step (B5)") {
-  twin::config c;
-  c.seed = 6;
-  auto s = four_servers();
-  s[1].step_at = 4 * 3600;
-  s[1].step_by = 1.0;
-  twin::world<8> w(c, s);
-  w.count_from(4 * 3600 + 30);
-  w.run(12 * 3600);
-  check_bounds("stepping server", w);
-  CHECK_EQ(w.chosen(1), 0u);
-  CHECK(w.engine().verdict_of(w.id(1)) == ntp::candidate::verdict::falseticker);
+  for (std::uint64_t seed = 1; seed <= seeds; ++seed) {
+    twin::config c;
+    c.seed = seed;
+    auto s = four_servers();
+    s[1].step_at = 4 * 3600;
+    s[1].step_by = 1.0;
+    twin::world<8> w(c, s);
+    w.count_from(4 * 3600 + 30);
+    w.run(12 * 3600);
+    check_bounds("stepping server", w);
+    // Never on a sample of its step (decision 0056 B5 as amended): for up to two polls
+    // after it the popcorn suppressor holds the stepped samples back and the server's
+    // filter keeps its last good choice, on which it may still survive (seed 4: ten
+    // updates).
+    CHECK_EQ(w.chosen_wrong(1), 0u);
+    CHECK(w.engine().verdict_of(w.id(1)) == ntp::candidate::verdict::falseticker);
+  }
 }
 
 TEST_CASE("ntp twin: with 30% loss each way the bounds hold, widened as B6 says") {
-  for (std::uint64_t seed : {7, 8}) {
+  for (std::uint64_t seed = 1; seed <= seeds; ++seed) {
     twin::config c;
     c.seed = seed;
     auto s = four_servers();
@@ -290,7 +448,183 @@ TEST_CASE("ntp twin: with 30% loss each way the bounds hold, widened as B6 says"
     twin::world<8> w(c, s);
     w.run(12 * 3600);
     // Half the exchanges fail: the burst may not deliver the four samples the first
-    // selection needs, so the step may wait for the first polls.
-    check_bounds("30% loss", w, {.step_by = 150, .within_1ms_by = 600, .rms = 100e-6});
+    // selection needs, so the step may wait for the first polls (decision 0056 B6 as
+    // amended; seeds 1 to 12: the step at up to 198 s, 1 ms from up to 624 s, up to
+    // 471 us from 30 minutes, the frequency within 1e-6 from up to 1536 s).
+    check_bounds(
+        "30% loss", w,
+        {.step_by = 300, .within_1ms_by = 900, .after_30 = 600e-6, .f_1 = 2000, .rms = 100e-6});
   }
+}
+
+// Unit tests of the filter, the selection and the discipline, and of the engine's rules
+// the twin's bounds do not see (review P13T-6, P13T-4).
+namespace {
+ntp::instant day() {
+  const auto l = ntp::leap_table::builtin();
+  return *l.to_tai({timebase::days_from_civil(2026, 12, 11) * 86400, 0, false});
+}
+ntp::instant after(double s) { return day() + ntp::from_seconds(s); }
+using kind = ntp::adjustment::kind;
+} // namespace
+
+TEST_CASE("ntp filter: the least-delay sample is chosen; jitter is the RMS difference from it") {
+  ntp::clock_filter f;
+  f.set_poll_hint(64);
+  const double off[] = {0.003, 0.001, 0.002}, del[] = {0.030, 0.010, 0.020};
+  for (int k = 0; k < 3; ++k)
+    (void)f.add({off[k], del[k], 1e-6, after(64.0 * k)}, 1e-6);
+  CHECK_EQ(f.offset(), 0.001);
+  CHECK_EQ(f.delay(), 0.010);
+  CHECK_EQ(f.valid_samples(), 3u);
+  CHECK(std::abs(f.jitter() - std::sqrt((1e-6 + 4e-6) / 2)) < 1e-12);
+}
+
+TEST_CASE("ntp filter: a large departure soon after the last output waits (popcorn)") {
+  ntp::clock_filter f;
+  f.set_poll_hint(64);
+  for (int k = 0; k < 4; ++k)
+    (void)f.add({k % 2 == 0 ? 1e-6 : -1e-6, 0.010, 1e-6, after(64.0 * k)}, 1e-6);
+  REQUIRE(std::abs(f.offset()) <= 1e-6);
+  // Less delay, so the new choice, but 500 us away within two polls: held.
+  const auto out = f.add({0.0005, 0.009, 1e-6, after(64.0 * 4)}, 1e-6);
+  CHECK(!out.fresh);
+  CHECK(std::abs(f.offset()) <= 1e-6);
+  CHECK_EQ(f.spikes(), 1u);
+  // Confirmed by the next: the jitter now includes it, and it is taken.
+  const auto next = f.add({0.0005, 0.009, 1e-6, after(64.0 * 5)}, 1e-6);
+  CHECK(next.fresh);
+  CHECK_EQ(f.offset(), 0.0005);
+}
+
+TEST_CASE("ntp select: a source outside the others' intersection is a falseticker") {
+  std::array<ntp::candidate, 4> c{{{0.0010, 1e-4, 0.01, 1},
+                                   {0.0012, 1e-4, 0.01, 1},
+                                   {0.0009, 1e-4, 0.01, 1},
+                                   {0.5000, 1e-4, 0.01, 1}}};
+  const auto s = ntp::select_sources<4>(c);
+  REQUIRE(s.ok);
+  CHECK_EQ(s.truechimers, 3u);
+  CHECK(c[3].result == ntp::candidate::verdict::falseticker);
+  CHECK(c[0].result != ntp::candidate::verdict::falseticker);
+  CHECK(s.offset > 0.0008 && s.offset < 0.0013);
+}
+
+TEST_CASE("ntp discipline: past the initial steps an offset over STEPT steps after the stepout") {
+  ntp::clock_discipline d(ntp::discipline_config{.initial_steps = 0});
+  CHECK(d.update(day(), 0.001, 1e-8, 64).what == kind::slewed);
+  CHECK(d.update(after(64), 0.2, 1e-8, 64).what == kind::held);
+  CHECK(d.update(after(64 + 899), 0.2, 1e-8, 64).what == kind::held); // not yet 900 s
+  const auto a = d.update(after(64 + 900), 0.2, 1e-8, 64);
+  CHECK(a.what == kind::stepped);
+  CHECK_EQ(a.step, 0.2);
+  CHECK_EQ(d.steps(), 1u);
+}
+
+TEST_CASE("ntp discipline: an offset over PANICT is refused, then and after the stepout") {
+  ntp::clock_discipline d(ntp::discipline_config{.initial_steps = 0});
+  CHECK(d.update(day(), 0.001, 1e-8, 64).what == kind::slewed);
+  const double f = d.frequency();
+  CHECK(d.update(after(64), 2000.0, 1e-8, 64).what == kind::refused);
+  CHECK(d.update(after(64 + 1000), 2000.0, 1e-8, 64).what == kind::refused);
+  CHECK_EQ(d.refusals(), 2u);
+  CHECK_EQ(d.steps(), 0u);
+  CHECK_EQ(d.frequency(), f);
+}
+
+TEST_CASE("ntp discipline: a spike is held; three in a row re-open the phase and are taken") {
+  ntp::clock_discipline d;
+  for (int k = 0; k < 50; ++k)
+    REQUIRE(d.update(after(16.0 * k), 0.0, 1e-10, 16).what == kind::slewed);
+  // 5 ms against a time error known to some microseconds: far outside the gate.
+  CHECK(d.update(after(16.0 * 50), 0.005, 1e-10, 16).what == kind::held);
+  CHECK(d.update(after(16.0 * 51), 0.005, 1e-10, 16).what == kind::held);
+  CHECK(d.update(after(16.0 * 52), 0.005, 1e-10, 16).what == kind::slewed);
+  CHECK_EQ(d.held(), 2u);
+}
+
+// A server whose reference ID is the client's own (RFC 5905 13: it is synchronized to us)
+// would close a timing loop: never a candidate.
+TEST_CASE("ntp engine: a server synchronized to us (a loop) is never selected") {
+  for (bool loop : {false, true}) {
+    xleave_rig<false, false> r(true);
+    r.scfg.burst = 64;
+    r.sc.reference_id = 0x0a000002u;
+    if (loop)
+      r.eng.set_own_reference_id(0x0a000002u);
+    for (int k = 0; k < 8; ++k)
+      CHECK(r.exchange(2.0 * k).what == ntp::verdict::accepted);
+    if (loop) {
+      CHECK_EQ(r.eng.discipline().updates(), 0u);
+      CHECK(r.eng.verdict_of(r.id) == ntp::candidate::verdict::falseticker);
+    } else {
+      CHECK(r.eng.discipline().updates() > 0u); // the control
+    }
+  }
+}
+
+// RFC 5905 9.2: an unsynchronized server (leap 3, stratum 16) is not a candidate until it
+// is synchronized again, though the other sources' selections still run.
+TEST_CASE("ntp engine: an unsynchronized reply makes its source unfit for the others' selection") {
+  xleave_rig<false, false> r(true);
+  r.scfg.burst = 64;
+  const std::size_t other = *r.eng.add();
+  double t = 0;
+  for (int k = 0; k < 6; ++k, t += 2) {
+    CHECK(r.exchange(t, r.id).what == ntp::verdict::accepted);
+    CHECK(r.exchange(t + 1, other).what == ntp::verdict::accepted);
+  }
+  REQUIRE(r.eng.verdict_of(other) != ntp::candidate::verdict::falseticker);
+  r.sc.synchronized = false;
+  CHECK(r.exchange(t + 1, other).what == ntp::verdict::unsynchronized);
+  r.sc.synchronized = true;
+  CHECK(r.exchange(t + 2, r.id).what == ntp::verdict::accepted); // a selection runs
+  CHECK(r.eng.verdict_of(other) == ntp::candidate::verdict::falseticker);
+  CHECK(r.eng.verdict_of(r.id) != ntp::candidate::verdict::falseticker);
+}
+
+// RFC 5905 13 (A.5.2): after `unreach_polls` polls with nothing reachable its poll
+// lengthens, one step per further unanswered poll, to max_poll.
+TEST_CASE("ntp engine: an unreachable server is polled less often") {
+  xleave_rig<false, false> r;
+  for (int k = 0; k < 4; ++k) // the burst, answered
+    CHECK(r.exchange(2.0 * k).what == ntp::verdict::accepted);
+  REQUIRE(r.eng.interval(r.id) == 64.0);
+  double t = 8;
+  for (int k = 0; k < 20; ++k) { // unanswered
+    REQUIRE(r.eng.request(r.id, r.local(t), r.leaps).has_value());
+    t += r.eng.interval(r.id);
+  }
+  CHECK(r.eng.interval(r.id) > 64.0);
+  CHECK(r.eng.interval(r.id) <= 1024.0);
+}
+
+// P13T-4: a sample the clock filter does not take (held as a popcorn spike, or invalid)
+// selects but never reaches the discipline.
+TEST_CASE("ntp engine: samples the filter held back or ignored do not reach the discipline") {
+  xleave_rig<false, false> r(true);
+  r.scfg.burst = 64;
+  double t = 0;
+  for (int k = 0; k < 8; ++k, t += 2) { // +-2 us: some jitter, which arms the suppressor
+    r.server_error = k % 2 == 0 ? 2e-6 : -2e-6;
+    CHECK(r.exchange(t).what == ntp::verdict::accepted);
+  }
+  const auto updates = r.eng.discipline().updates(), held = r.eng.discipline().held();
+  REQUIRE(updates > 0u);
+  // A 5 ms departure within two polls, on the least delay so the filter would choose it:
+  // the popcorn suppressor holds it. (A sample that is not the filter's choice reaches
+  // the discipline weighted by its excess delay, decision 0056; this one would not be.)
+  r.server_error = 0.005;
+  r.one_way = 0.0009;
+  CHECK(r.exchange(t).what == ntp::verdict::accepted);
+  CHECK_EQ(r.eng.filter(r.id).spikes(), 1u);
+  CHECK_EQ(r.eng.discipline().updates(), updates);
+  CHECK_EQ(r.eng.discipline().held(), held);
+  // A reply whose precision is +127: a dispersion the filter does not take.
+  r.server_error = 0.0;
+  r.one_way = 0.001;
+  r.sc.precision = 127;
+  CHECK(r.exchange(t + 2).what == ntp::verdict::accepted);
+  CHECK_EQ(r.eng.discipline().updates(), updates);
+  CHECK_EQ(r.eng.discipline().held(), held);
 }

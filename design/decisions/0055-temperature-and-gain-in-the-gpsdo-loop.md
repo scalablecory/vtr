@@ -61,6 +61,9 @@ as one more sample and barely moves after the first; one jump of 17% at once lef
 filter with 1.1e-11 of unlearned frequency (the error of the last dither step no longer
 alternates) and threw the twin's loop out of lock. So `efc_model::set_gain` sets the
 slope from the estimate over all periods since start, by at most 5% per estimate.
+(Amended 2026-12-11, review P13T-10: the periods since start fade by 1 - 1/16 per
+estimate, `dither_config::memory`, so a gain that changes after weeks is followed
+within days, not as 1/n.)
 
 ## Decision
 Differenced regression for the feed-forward (3), with its compensation's reference

@@ -127,6 +127,16 @@ private:
       ++stats_->no_buffer;
       co_return;
     }
+    // T1 is the clock read before the send, not after it completed. A software reading can
+    // only be early before the send and late after it; an early T1 lengthens the measured
+    // delay, as a late T2 or T4 does, so the clock filter and the sample's variance (from
+    // its excess over the least delay) see it. A late T1 shortens the delay by as much as
+    // it moves the offset (by half): the worst samples would look like the best. On a
+    // loaded Linux host the completion of a loopback send is reaped 70 us to some hundreds
+    // of us after the datagram left, often after the reply has arrived; read after it, T1
+    // gave samples of near-zero delay and offsets 100 to 170 us off, which the Kalman
+    // filter trusted most (the chrony comparison ended 4 to 10 ppm off). A driver or NIC
+    // transmit timestamp, exact, would go to engine::transmitted.
     const auto rq = engine_.request(i, clock_->tai_now(), *leaps_);
     if (!rq)
       co_return;
@@ -136,7 +146,6 @@ private:
       ++stats_->socket_errors;
       co_return;
     }
-    engine_.transmitted(i, clock_->tai_now()); // T1: after the request left
     ++stats_->sent;
   }
   void handle(const endpoint& from, std::span<const std::byte> bytes, instant t4,

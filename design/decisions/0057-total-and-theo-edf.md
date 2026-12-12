@@ -21,10 +21,13 @@ flicker noise, summed 0 to 3 times).
 ## Alternatives
 1. **Ship SP 1065's empirical forms as published.** Checked against the exact values:
    the TOT form (b T/tau - c) agrees for m >= 16 (within about 3%) and needs AVAR's
-   small-m factor below; the MTOT form as recalled (b (T/tau)^c, c up to 2.1) is wrong by
-   orders of magnitude at long records; the Theo1 forms, with r = 0.75 m, are within
-   5 to 25% and go negative for random-walk FM on short records. Without the source to
-   check the transcription, unusable.
+   small-m factor below; the MTOT form (Table 8, linear like TOT's: b N/m - c, as
+   allantools transcribes it in `ci.py`'s `edf_mtotdev`) is off by tens of percent
+   against the exact values (at N = 99, m = 9: +18% white PM, +5% flicker PM, +11% white
+   FM, -2% flicker FM, +13% random-walk FM; review P13T-12, which corrected this
+   decision's first text, a misrecalled power-law form "wrong by orders of magnitude");
+   the Theo1 forms, with r = 0.75 m, are within 5 to 25% and go negative for random-walk
+   FM on short records. Too coarse for the confidence intervals the library promises.
 2. **Compute the exact EDF at run time.** O(N^3) (or O(m^3) per lag structure with the
    generalized autocovariance), far too slow for an on-line confidence interval and
    heavy on a microcontroller.

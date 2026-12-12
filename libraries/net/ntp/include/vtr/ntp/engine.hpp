@@ -55,6 +55,11 @@ struct engine_config {
   std::int8_t precision = -20;        // log2 s of the local clock's reading
   std::size_t min_sources = 1;        // RFC 5905 MINSANE: survivors needed to discipline
   std::uint32_t own_reference_id = 0; // 0: no loop check
+  // Each source's bias (its asymmetry against the others) is learned once the
+  // discipline's frequency standard deviation is below this.
+  double bias_frequency_sigma = 1e-6;
+  // The system poll grows only once the frequency standard deviation is below this.
+  double poll_frequency_sigma = 1e-7;
 };
 
 struct association_stats {
@@ -137,8 +142,10 @@ public:
     a.nonce = timestamp::from_raw(rng_.next() | 1);
     rq.transmit = a.nonce;
     if constexpr (Interleaved) {
-      if ((a.reach & 0xf) == 0 && a.outstanding)
-        a.x.have_prev = false; // four polls unanswered: start again in basic mode
+      // Four polls unanswered: start again in basic mode. After the shift above, bit 0 is
+      // this request's and bits 1 to 4 the last four's.
+      if ((a.reach & 0x1f) == 0 && a.outstanding)
+        a.x.have_prev = false;
       if (a.x.have_prev) {
         rq.origin = a.x.prev_rx;
         do
@@ -259,8 +266,13 @@ public:
     const double since = a.filter.has_output() ? to_seconds(t4 - a.filter.time()) : 0.0;
     const double fsig = discipline_.started() ? discipline_.frequency_sigma()
                                               : cfg_.discipline.initial_frequency_sigma;
+    const auto spikes = a.filter.spikes();
     (void)a.filter.add(o, local_precision, 3 * fsig * since);
-    out.adjust = clock_select(t4, i, o);
+    // A sample the filter did not take (held back by the popcorn suppressor, or stored
+    // as invalid: a dispersion of MAXDISP or more) selects but does not reach the
+    // discipline (review P13T-4).
+    const bool took = a.filter.spikes() == spikes && o.dispersion < maxdisp;
+    out.adjust = clock_select(t4, i, o, took);
     return out;
   }
 
@@ -387,7 +399,7 @@ private:
 
   // Selection after association `from` got the sample `o`.
   constexpr std::optional<adjustment> clock_select(instant now, std::size_t from,
-                                                   const observation& o) noexcept {
+                                                   const observation& o, bool took) noexcept {
     std::array<candidate, N> c{};
     std::array<std::size_t, N> owner{};
     std::size_t n = 0;
@@ -425,8 +437,8 @@ private:
     // of the source's jitter squared for the error of the least-delay sample itself. A
     // large combined offset is acted on as one (a step).
     association& src = a_[from];
-    if (src.verdict != candidate::verdict::survivor &&
-        src.verdict != candidate::verdict::system_peer)
+    if (!took || (src.verdict != candidate::verdict::survivor &&
+                  src.verdict != candidate::verdict::system_peer))
       return std::nullopt;
     const double prec = exp2_seconds(cfg_.precision);
     const double excess = o.delay > src.filter.delay() ? o.delay - src.filter.delay() : 0.0;
@@ -459,9 +471,15 @@ private:
     } else {
       // The departure is measured against the combined offset of the moment (every
       // filter is kept current by the frequency correction), not against the clock's
-      // prediction: the clock's own wander is common to both and cancels, so the bias is
-      // learned from the first sample on, also while the frequency is still unknown.
-      if (src.filter.has_output()) {
+      // prediction: the clock's own wander is common to both and cancels. But only once
+      // the frequency is known (to `bias_frequency_sigma`): before, the filters are moved
+      // with a frequency that is still wrong, their choices of different ages disagree by
+      // that error times their age, and the 1/n average kept those first departures as
+      // bias for hundreds of samples. Their slow decay fed the discipline a drifting
+      // offset that it took for frequency, 2.5 ppm off at 3 sigma under 30% loss (review
+      // P13T-1: B6 then failed on 7 of 12 seeds, B3 with a liar on one).
+      if (src.filter.has_output() && discipline_.started() &&
+          discipline_.frequency_sigma() < cfg_.bias_frequency_sigma) {
         const double e = src.filter.offset() - s.offset;
         ++src.bias_n;
         const double alpha = src.bias_n < 32 ? 1.0 / static_cast<double>(src.bias_n) : 1.0 / 32;
@@ -525,7 +543,13 @@ private:
         // frequency's uncertainty, not only the residual, set how long it may go
         // unmeasured.
         const double grow = discipline_.phase_sigma_after(exp2_seconds(poll_ + 1));
-        if (poll_ < cfg_.max_poll && grow < jitter / 8) {
+        // And (review P13T-1) only once the frequency is known to poll_frequency_sigma:
+        // while it converges, the filters hold samples moved with a frequency still
+        // wrong, the peer jitter grows with that error, and the comparison above passed
+        // with the frequency 2 ppm uncertain (and 2.7 ppm off): 256 s polls at 1050 s
+        // under 30% loss, then 2 ms of time error.
+        if (poll_ < cfg_.max_poll && grow < jitter / 8 &&
+            discipline_.frequency_sigma() < cfg_.poll_frequency_sigma) {
           count_ = 0;
           ++poll_;
         }
