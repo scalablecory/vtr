@@ -5,6 +5,10 @@
 - Date: 2026-12-12
 - Phase: 10
 - Amends: decision 0022's "SYN backlog" policy (reclaim, drop while draining, evict)
+- Amended by: decision 0065 (2026-12-12, the M4 re-review): a SYN with cookies on resets
+  nothing (M4RR-2); a zero window whose probes are answered does not make a closed
+  connection stuck (MUST-37, M4RR-3); the application's drain limit covers peers that
+  acknowledge slowly (M4RR-1). The final rule is in "Decision (as amended)" below.
 
 ## Context
 The M4 review (`plan/reviews/2026-12-12-m4-web-app-https.md`, M4R-1) found that the native
@@ -68,10 +72,35 @@ too through the connection's error) before the `evict` and drain checks, so it a
 to SYNs with or without SYN cookies, to the ACK of a cookie and to outgoing connects. The
 drain check counts only orphans that are not stuck.
 
+### Decision (as amended by 0065)
+On a full table, after TIME-WAIT and nothing-outstanding FIN-wait reclaim:
+1. A SYN with SYN cookies on gets a cookie: nothing is reset or evicted for it. (The
+   original order reset a stuck orphan first, so a spoofed SYN could cost a real client
+   the tail of its response where a cookie costs nothing; review M4RR-2.)
+2. For anything else (the ACK of a cookie, a SYN with cookies off, an outgoing connect),
+   an orphan in FIN-WAIT-1, CLOSING or LAST-ACK is reset and its slot reused if its peer
+   has gone silent: its data or FIN has timed out at least once, or a zero-window probe
+   went unanswered (`probes_unanswered() > 1`). A zero window whose probes the peer answers
+   is not enough: RFC 9293 MUST-37 lets such a connection stay open as long as the peer
+   answers, and a stack reset of it on its own initiative would be a deviation (review
+   M4RR-3; the original rule counted any zero window with data held). Or it was closed
+   longer ago than the application's drain limit (0065). Most timeouts first, then the
+   longest closed.
+3. The drain check and the eviction of the oldest half-open connection are unchanged.
+The RFC argument for 2 (silent peers): the application has closed the connection and no
+longer holds it; the peer is not acknowledging, so no data is moving; R2 still governs
+every connection that is not in a full table's way (SHLD-11 met, row 83), and the reset
+is the ABORT (3.10.5) the stack carries out for the closed connection only when a new
+connection needs the record (OPEN otherwise answers "insufficient resources", 3.10.1). A
+peer that is still answering, at any pace, is never reset unless the application set a
+drain limit (0065).
+
 ## Consequences
 - A peer that stops acknowledging after our FIN holds a slot for one retransmission
   timeout (200 ms to 1 s on a LAN) and then only until the table needs it; an attacker
   who wants the table must keep it full of fresh orphans, a handshake per slot per RTO.
+  (A peer that keeps acknowledging slowly is not covered by this record: review M4RR-1
+  found it holding the table indefinitely; decision 0065's drain limit bounds it.)
 - A legitimate peer whose FIN is lost while the table is full may get an RST instead of
   the retransmission: it has all the data the FIN follows only if nothing was
   outstanding; a lossy path under a full table can cost a peer the tail of a response.

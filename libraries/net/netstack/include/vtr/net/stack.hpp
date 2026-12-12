@@ -88,6 +88,10 @@ struct stack_config {
   time::duration challenge_ack_window = time::seconds(1);
   // Fragments of one datagram must all arrive within this time (decision 0022).
   time::duration reassembly_timeout = time::seconds(30);
+  // How long a connection the application has closed may take to deliver its data and FIN
+  // (decision 0065): past it, the application's ABORT (RFC 9293 3.10.5), carried out when
+  // a full table needs the slot. max(): none (decision 0064's silent peers only).
+  time::duration tcp_orphan_drain_limit = time::duration::max();
 };
 
 struct stack_stats {
@@ -908,7 +912,7 @@ private:
     io::ipv4_endpoint local{}, remote{};
     std::uint16_t generation = 0;
     std::int16_t listener = -1;
-    time::instant opened{};                        // when the slot was taken (SYN eviction order)
+    time::instant opened{}; // when taken (SYN eviction order); once closed, when closed
     time::instant timer_at = time::instant::max(); // its key in the timer heap
     std::int16_t heap_pos = -1;                    // index in timer_heap_, -1 if not there
     bool indexed = false;                          // in the 4-tuple index

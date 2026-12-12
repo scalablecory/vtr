@@ -816,6 +816,8 @@ public:
   [[nodiscard]] std::uint16_t peer_mss() const noexcept { return mss_; }
   // Consecutive timeouts of the current segment (0 once something new is acknowledged).
   [[nodiscard]] unsigned timeouts_in_a_row() const noexcept { return retries_; }
+  // Zero-window probes sent since the peer's last ACK (2 or more: one went unanswered).
+  [[nodiscard]] unsigned probes_unanswered() const noexcept { return probes_unanswered_; }
 
 private:
   std::uint32_t receive_window() const noexcept;
