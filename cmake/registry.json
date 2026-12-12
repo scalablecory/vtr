@@ -17,7 +17,7 @@
                  "telemetry", "topology", "machine", "regs", "devicetree", "stability",
                  "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "oscillator",
                  "color", "crypto", "x509", "tls", "block", "partition", "fat", "exfat"],
-    "driver": ["virtio", "bcm2835", "cadence", "nvme"],
+    "driver": ["virtio", "bcm2835", "cadence", "nvme", "arm", "e1000"],
     "hosted": ["allocators-hosted", "random-linux", "simulation", "topology-linux", "uring"],
     "native": ["x86_64", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",
                "mps2-an505", "riscv", "riscv32-virt"]

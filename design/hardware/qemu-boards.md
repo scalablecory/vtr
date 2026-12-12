@@ -5,8 +5,9 @@ What the board validation image (`platforms/aarch64-kernel/demo/validate.cpp`, p
 line. Run: `tools/check.py test -p qemu-aarch64-kernel kernel_validate_<machine>_qemu`
 (the log is in `build/logs/`). Recorded 2026-12-11.
 
-QEMU 11.1.4 built from source (decision 0049) for raspi3b, raspi4b and virt; xlnx-zcu102
-on the system QEMU 8.2.2 (the source build has no pixman, which that machine needs).
+QEMU 11.1.4 built from source (decision 0049) for all four machines (xlnx-zcu102 since
+the rebuild with pixman, 2026-12-11; the table's zcu102 column was recorded on the
+system QEMU 8.2.2 and rechecked on 11.1.4).
 Trees: ours (`platforms/aarch64-kernel/dts/`) for raspi3b, raspi4b and zcu102; QEMU's
 own for virt.
 
@@ -21,6 +22,9 @@ own for virt.
 | CNTFRQ_EL0 | 62.5 MHz | 62.5 MHz | 1 GHz (62.5 MHz on 8.2) | 62.5 MHz |
 | Memory (tree) | 0, 960 MiB | 0, 960 MiB | 0x40000000, 256 MiB | 0, 2048 MiB |
 | CPUs (tree) | 4, spin table 0xd8..0xf0 | 4, spin table 0xd8..0xf0 | 1, PSCI HVC | 4, PSCI SMC |
+| CPUs started (`kernel_smp_*`) | 4 of 4, entered at EL2 | 4 of 4, entered at EL2 | 4 of 4 (`-smp 4`) | 4 of 4 |
+| Doorbell | BCM2836 mailbox 0 | SGI 0 | SGI 0 | SGI 0 |
+| Console UART interrupt | BCM2835 `<2 25>` | GIC SPI 121 | GIC SPI 1 | GIC SPI 21 |
 | Console | PL011 0x3f201000 (or the mini UART 0x3f215040) | PL011 0xfe201000 | PL011 0x9000000 | Cadence 0xff000000 |
 | Interrupts | BCM2836 local 0x40000000 + BCM2835 0x3f00b200 | GIC-400 0xff841000 | GICv2 0x8000000, v2m | GIC-400 0xf9010000 |
 | Board revision | 0xa02082 | 0xb03115 | - | - |
@@ -40,4 +44,8 @@ Differences to look for on hardware:
 - QEMU's raspi4b is a 2 GiB board whose tree we describe as 960 MiB below the VideoCore
   split; the board's firmware passes the full memory map.
 - Not modelled, so unchecked: the BCM2711 PCIe and VL805, GENET, RNG200, thermal; the
-  watchdog's countdown (QEMU resets at once).
+  watchdog's countdown (QEMU resets at once); on raspi4b the system timer's lines on the
+  GIC, which QEMU leaves unwired (only the UARTs, the VideoCore mailbox, SD, USB, DMA
+  and I2C reach it); the PL011's DMA requests.
+- TCG on an x86 host orders memory more strongly than an A53 or A72: the coherence test
+  passing here says nothing about a missing barrier on hardware.

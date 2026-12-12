@@ -106,7 +106,7 @@ on the chip in phase 15:
   encoding is not the CLINT's write-1/write-0 `msip`, so `board.msip` becomes a small
   adapter.
 - **External interrupts:** Xh3irq, a custom CSR interface, not a PLIC.
-- **Console:** a PL011 UART (`hal/aarch64/pl011.hpp` has a driver), not an NS16550.
+- **Console:** a PL011 UART (`hal/arm`'s `pl011.hpp` has a driver), not an NS16550.
 - **Boot:** the bootrom needs an `IMAGE_DEF` block that names the RISC-V architecture,
   in the first 4 KiB of flash. Code runs from XIP flash at 0x10000000 and SRAM is at
   0x20000000.

@@ -20,16 +20,18 @@ only here.
 | `virtio/` | the virtio driver: PCI transport, feature negotiation, net, blk | driver |
 | `nvme/` | NVMe: one namespace over a polled I/O queue pair, the PCI register window | driver |
 | `x86_64/` | CPU setup, paging, x2APIC and MSI, interrupt entry, TSC clock, RDSEED/RDRAND, COM1, MMIO, PCI port access | machine |
-| `aarch64/` | translation tables, vectors, GICv2 and v2m MSIs, generic timer, FEAT_RNG, PL011, PSCI and semihosting | machine |
+| `aarch64/` | translation tables, vectors, the GIC's use (interrupt entry, wired lines, the inter-core doorbell), generic timer, FEAT_RNG, the PL011 console, PSCI and spin-table core start, semihosting | machine |
+| `arm/` | Arm IP blocks shared by Arm boards (decision 0059): the GICv2 (GIC-400) with SGIs, wired SPIs and the v2m MSI frame; the PL011 UART, its interrupt-driven port and byte stream | driver |
 | `cortex_m/` | NVIC, CMSDK timers (clock and idle deadline), MSPLIM stack limit, fault reports, CMSDK UART, semihosting | machine |
 | `riscv/` | RV32 machine mode: trap vector on its own stack, `mtime` clock and `mtimecmp` deadline, software interrupt lines, PMP stack guard, exception reports, NS16550, semihosting | machine |
 | `uefi/` | UEFI tables, ExitBootServices, the memory map, the RSDP and device tree, ConOut, reset | machine |
 | `bcm2835/` | BCM2835-family blocks: the BCM2835 and BCM2836 interrupt controllers, system timer, mini UART, VideoCore mailbox and property channel, RNG, PM watchdog, reset and power-off | driver |
 | `cadence/` | Cadence IP blocks (Zynq UltraScale+): the UART | driver |
+| `e1000/` | Intel gigabit NICs: the 82574L (QEMU `e1000e`) and 82576 (QEMU `igb`), one driver with a chip each (decision 0060) | driver |
 
 `platforms/x86_64-uefi` composes `x86_64` and `uefi` into a bootable image, and
-`platforms/aarch64-uefi` composes `aarch64` and `uefi` (decision 0036), and
-`platforms/aarch64-kernel` composes `aarch64`, `bcm2835` and `cadence` (decision 0050,
+`platforms/aarch64-uefi` composes `aarch64`, `arm` and `uefi` (decision 0036), and
+`platforms/aarch64-kernel` composes `aarch64`, `arm`, `bcm2835` and `cadence` (decision 0050,
 proposed), and
 `platforms/mps2-an505` composes `cortex_m` alone (decision 0038), and
 `platforms/riscv32-virt` composes `riscv` alone (decision 0041, proposed).
@@ -39,7 +41,6 @@ Planned (phase numbers refer to [PLAN.md](../PLAN.md)):
 | Backend | Scope | Phase |
 |---|---|---|
 | `aarch64/` | GICv3 and ITS, ACPI on Arm, an entropy fallback (decision 0036's open items) | 13b |
-| `arm/` | IP-block drivers shared by Arm boards (`pl011`, `gicv2` move here from `aarch64/`) | 13b |
 | `nvme/` | MSI-X, a queue pair per core, Abort | later |
 | `vmbus` | Hyper-V VMBus, NetVSC, StorVSC | 13 |
 | `ena`, `mana` | AWS and Azure accelerated NICs | 13 |

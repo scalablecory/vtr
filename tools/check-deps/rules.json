@@ -3,7 +3,7 @@
     "portable": ["portable"],
     "hosted": ["portable", "hosted"],
     "driver": ["portable", "driver"],
-    "machine": ["portable", "machine"],
+    "machine": ["portable", "machine", "driver"],
     "platform": ["portable", "hosted", "driver", "machine", "platform"],
     "tool": ["portable", "hosted", "driver", "machine", "platform", "tool"]
   },

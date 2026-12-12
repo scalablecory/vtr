@@ -49,8 +49,11 @@ copied.
       partial (decision 0049): QEMU 11.1.4's `qemu-system-aarch64` built from the
       verified tarball into `~/.local/opt/qemu-11.1.4`; raspi3b, raspi4b and virt boot
       on it (`design/hardware/qemu-boards.md`). Open:
-      - [ ] a rebuild with pixman (xlnx-zcu102 needs it; it runs on QEMU 8.2 meanwhile),
-            the other targets and `make install`;
+      - [x] a rebuild with pixman (xlnx-zcu102 needs it). Done (decision 0049 amended):
+            Ubuntu's `libpixman-1-dev` headers, checksum-checked against the signed
+            index, unpacked into `~/.local/opt/pixman-0.42.2-dev`; no root. xlnx-zcu102
+            runs on QEMU 11.1.4 (`kernel_*_zcu102_qemu`).
+      - [ ] the other targets and `make install`;
       - [ ] CI installs it; the I²C controller check.
 - [x] A QEMU test harness for the AArch64 machines, as `check.py -p kvm-x86_64` does for
       x86-64: boot an image on `raspi3b`, `xlnx-zcu102` and `virt`, read the serial
@@ -66,10 +69,9 @@ copied.
       - ACPI on Arm (`virt` with `acpi=on`: MADT, GTDT, MCFG, SPCR) through `acpi`;
       - an entropy fallback for cores without FEAT_RNG (virtio-rng, or EFI_RNG_PROTOCOL
         before ExitBootServices);
-      - `pl011` and `gicv2` moved to their own components (`hal/arm/<block>`) when the
-        `raspi3b` platform becomes their second consumer. Triggered:
-        `platforms/aarch64-kernel` uses both through `hal/aarch64`; the move waits until
-        phase 9's edits to `platforms/aarch64-uefi` have landed.
+      - [x] `pl011` and `gicv2` moved to their own components (`hal/arm/<block>`) when the
+        `raspi3b` platform becomes their second consumer. Done (decision 0059): one
+        component, `hal/arm` (`vtr::arm`, target `arm`), holding both.
       - The entropy fallback is also needed on `xlnx-zcu102` (A53, no FEAT_RNG, no
         BCM2835 RNG): `entropy_name()` reports `none` there today.
 - [ ] A board validation image that prints:
@@ -104,8 +106,14 @@ copied.
       with the tree in x0, reads `CurrentEL` (EL2 on raspi3b and raspi4b, EL1 on
       xlnx-zcu102), drops to EL1, relocates itself and runs `hal/aarch64` on core 0.
       Open:
-      - [ ] secondaries released by spin table (the tree's `cpu-release-addr`), and the
-            coherent-memory test on all four cores.
+      - [x] secondaries released by spin table (the tree's `cpu-release-addr`), and the
+            coherent-memory test on all four cores. Done (decision 0059, proposed):
+            `platforms/aarch64-kernel/src/smp.cpp` starts every core by its
+            `enable-method` (spin table on raspi3b and raspi4b, entered at EL2 and
+            dropped to EL1; PSCI on virt and xlnx-zcu102); `kernel_smp_*_qemu`,
+            `kernel_doorbell_*_qemu` and `kernel_coherence_*_qemu` (atomic and
+            spinlock counters and 300 barrier rounds on four cores, no mismatch) on all
+            four machines. Weak ordering is unverified under TCG (phase 14's Arm hosts).
 - [x] Device tree: phase 8's parser reads addresses, `dma-ranges`, interrupts and
       clocks; none are hard-coded. `devicetree`'s `cpu_reg`, `dma_address`,
       `interrupt`, `clock`, `clock_rate`, `resolve`; `platform::board::describe`.
@@ -113,8 +121,14 @@ copied.
       (`hal/bcm2835/intc.hpp`; `kernel_bcm_raspi3b_qemu`: the system timer's interrupt
       through both, the generic timer through the local one).
 - [ ] PL011 UART: the console (polling, then interrupts and DMA), implementing
-      `machine::console` and a byte stream. partial: the polled console on raspi3b,
-      raspi4b and virt (`hal/aarch64`). Open: interrupts, DMA, the byte stream.
+      `machine::console` and a byte stream. partial: no DMA (QEMU wires no DMA
+      controller to the PL011, so it cannot be verified here). Done: the polled console
+      on raspi3b, raspi4b and virt; interrupts and the byte stream (`hal/arm`
+      `pl011_stream.hpp`, decision 0059: `io::byte_stream`, BREAK as end of stream; the
+      stream contract suite over two register models; `kernel_uart_*_qemu` in loopback
+      and `kernel_uart_input_*_qemu` reading host input through the receive interrupt;
+      fuzzed by `arm_pl011_fuzz`). Open:
+      - [ ] DMA, on hardware (phase 15) or a QEMU that models it.
 - [x] Mini UART (AUX): `hal/bcm2835/aux_uart.hpp`, polled; the console when the tree's
       `stdout-path` names it (`kernel_mini_uart_raspi3b_qemu`).
 - [ ] GPIO, pin mux and pads:
@@ -191,15 +205,25 @@ Each implements `io::packet_device`, which the native stack runs on.
 - [ ] MDIO bus and generic Clause 22 and 45 PHYs, against the PHY QEMU's GEM model
       answers. Link negotiation and status are reported to the stack. A PHY does not
       know whose MDIO bus it is on.
-- [ ] Intel `e1000e` (82574L) and `igb` (82576) on `q35`: the first physical NIC
+- [x] Intel `e1000e` (82574L) and `igb` (82576) on `q35`: the first physical NIC
       drivers, closing the "first physical NICs" decision. They are verified on a real
-      Intel NIC in phase 15.
+      Intel NIC in phase 15. Done on QEMU (decision 0060, proposed): `hal/e1000`, one
+      driver with a chip each, MSI-X; `e1000_test` (42 cases on both chips, the packet
+      contract), `e1000_writeback_fuzz`, 19 mutations killed. partial: the reset settle
+      delays and the 82576's EEPROM auto-read are not waited for (QEMU models neither;
+      phase 15).
 
 ## GIC-400 and the Cortex-A53 cluster on `xlnx-zcu102`
 
-- [ ] GIC-400 (GICv2) on real-board-like wiring: distributor, CPU interface, and SGIs for
+- [x] GIC-400 (GICv2) on real-board-like wiring: distributor, CPU interface, and SGIs for
       cross-core wakeup. This is the controller of the Pi 4B and 5. It is shared with
-      phase 8's `virt` GIC when that is v2.
+      phase 8's `virt` GIC when that is v2. Done (decision 0059, proposed): `hal/arm`
+      `gicv2.hpp` (SGIs, wired SPIs from the binding's specifier); the doorbell is SGI 0
+      on raspi4b, virt and xlnx-zcu102 (`kernel_doorbell_*_qemu`,
+      `a64_smp_doorbell_qemu`); wired interrupts through `bind_irq`: the PL011 (SPI
+      121) on raspi4b, the PL011 on virt, the Cadence UART (SPI 21) on xlnx-zcu102
+      (`kernel_uart_*_qemu`, `kernel_uart_input_*_qemu`). QEMU's raspi4b wires no
+      system-timer or other BCM2835 GPU line to its GIC.
 - [ ] PMU cycle and event counting as a `time` source for measurement.
 
 ## RP1 against register models (Pi 5)
@@ -229,7 +253,11 @@ RP1's peripheral specification is public, so its blocks get models.
       are separate.
 - [ ] An AArch64 GEM composition on `xlnx-zcu102`: the M1 web application on GIC-400 and
       GEM, as the Pi 5's network path short of RP1.
-- [ ] The x86-64 UEFI web application on `e1000e` and `igb`.
+- [x] The x86-64 UEFI web application on `e1000e` and `igb`. Done: `m1_uefi_e1000e`,
+      `m1_uefi_igb` and their `_shipped` forms (DHCP, mDNS, HTTP, ping, a link flap);
+      footprint gates `m1_footprint_uefi_e1000e`/`_igb` (only its own chip, no virtio);
+      simulated twins `m1_sim_e1000e`/`_igb` (partial: the fault matrix and /stats
+      only; exhaustion, idle and week scenarios stay with the virtio twin).
 - [ ] Each board composition passes:
       - a footprint gate showing the other boards' drivers are absent;
       - its simulated twin;

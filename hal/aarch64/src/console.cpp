@@ -1,12 +1,12 @@
 // The PL011 serial console; formatting is vtr/core/printf.hpp's.
 #include <new>
 #include <vtr/aarch64/aarch64.hpp>
-#include <vtr/aarch64/pl011.hpp>
+#include <vtr/arm/pl011.hpp>
 #include <vtr/core/printf.hpp>
 
 namespace vtr::aarch64 {
 namespace {
-using uart_type = pl011::uart<regs::mmio_bus<>>;
+using uart_type = arm::pl011::uart<regs::mmio_bus<>>;
 alignas(uart_type) std::byte uart_storage[sizeof(uart_type)];
 uart_type* uart = nullptr;   // nullptr until console_init: output goes nowhere
 console_put board = nullptr; // a board's UART, when the console is not a PL011

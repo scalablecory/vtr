@@ -20,10 +20,44 @@ struct model {
   std::deque<char> received;
   unsigned room = 64; // transmit FIFO space
   bool drains = true;
+  std::uint32_t imr = 0, latched = 0;
+  // The status latches RTRIG while the FIFO holds RXWM characters or more (RXWM 0 never).
+  std::uint32_t status() {
+    const auto wm = s.peek(u::rxwm::offset);
+    if (wm && received.size() >= wm)
+      latched |= u::int_rtrig;
+    return latched;
+  }
+  bool irq() { return (imr & status()) != 0; }
   model() {
     s.add<u::cr>(0x128); // reset: both directions disabled (UG1085 reset value)
     s.add<u::mr>();
-    s.add<u::idr>();
+    s.add<u::ier>(
+        0, nullptr,
+        [](void* c, space::slot&, std::uint64_t w) noexcept {
+          static_cast<model*>(c)->imr |= static_cast<std::uint32_t>(w);
+        },
+        this);
+    s.add<u::idr>(
+        0, nullptr,
+        [](void* c, space::slot&, std::uint64_t w) noexcept {
+          static_cast<model*>(c)->imr &= ~static_cast<std::uint32_t>(w);
+        },
+        this);
+    s.add<u::imr>(
+        0,
+        [](void* c, space::slot&) noexcept -> std::uint64_t { return static_cast<model*>(c)->imr; },
+        nullptr, this);
+    s.add<u::cisr>(
+        0,
+        [](void* c, space::slot&) noexcept -> std::uint64_t {
+          return static_cast<model*>(c)->status();
+        },
+        [](void* c, space::slot&, std::uint64_t w) noexcept {
+          static_cast<model*>(c)->latched &= ~static_cast<std::uint32_t>(w);
+        },
+        this);
+    s.add<u::rxwm>(0x20);
     s.add<u::baudgen>(0x28b);
     s.add<u::bauddiv>(0xf);
     s.add<u::sr>(
@@ -98,6 +132,32 @@ TEST_CASE("cadence uart: init enables both directions in 8N1 and sends") {
   m.received = {'a'};
   CHECK_EQ(d.get(), 'a');
   CHECK_EQ(d.get(), -1);
+  CHECK_EQ(m.s.faults(), 0u);
+}
+
+TEST_CASE("cadence uart: the receive interrupt rises with one character and clears once drained") {
+  model m;
+  uart<space::bus_type> d(m.s.bus());
+  REQUIRE(d.init(100'000'000, 115200));
+  CHECK_EQ(m.imr, 0u); // init leaves every interrupt off
+  m.received = {'a'};
+  CHECK(!m.irq());
+  m.latched = 0;
+  d.enable_receive_interrupt();
+  CHECK_EQ(m.s.peek(u::rxwm::offset), 1u); // one character is enough (reset value 32)
+  CHECK_EQ(m.imr, u::int_rtrig);
+  CHECK(m.irq());
+  // The handler drains, then acknowledges: the line falls.
+  CHECK_EQ(d.get(), 'a');
+  CHECK_EQ(d.ack(), u::int_rtrig);
+  CHECK(!m.irq());
+  // Acknowledging before draining leaves it raised (a level source): nothing is lost.
+  m.received = {'b', 'c'};
+  CHECK(d.ack() != 0);
+  CHECK(m.irq());
+  d.disable_interrupts();
+  CHECK_EQ(m.imr, 0u);
+  CHECK(!m.irq());
   CHECK_EQ(m.s.faults(), 0u);
 }
 

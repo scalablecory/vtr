@@ -2,9 +2,12 @@
 
 Status: experimental (0.1.0). Decision 0036 (platform abstraction, AArch64).
 
-The AArch64 machine backend: what the no-OS image needs from the CPU once UEFI has handed
-the machine over, on QEMU's `virt` machine (GICv2 with the v2m MSI frame, PL011, the
-generic timer). `platforms/aarch64-uefi` is the composition root that calls it. The
+The AArch64 machine backend: what the no-OS image needs from the CPU once UEFI or a boot
+loader has handed the machine over, on QEMU's `virt` machine (GICv2 with the v2m MSI
+frame, PL011, the generic timer) and the kernel-image boards (raspi3b, raspi4b,
+xlnx-zcu102). `platforms/aarch64-uefi` and `platforms/aarch64-kernel` are the
+composition roots that call it. The GICv2 and PL011 drivers are `hal/arm`'s (decision
+0059). The
 counterpart of `hal/x86_64`; arch-neutral pieces both use are in `core` (`printf.hpp`),
 `time` (`tick_scale`), `pci` (`ecam_access`) and `devicetree`.
 
@@ -22,9 +25,7 @@ counterpart of `hal/x86_64`; arch-neutral pieces both use are in `core` (`printf
   registers, so Linux processes on AArch64 use it too).
 - Pure logic, compiled and tested on any host (no AArch64 instruction):
   `page_tables.hpp` (identity map: 4 KiB granule, four levels, blocks split on demand,
-  MAIR layout compatible with EDK2's), `gicv2.hpp` (distributor, CPU interface, v2m frame
-  over a `regs` bus), `pl011.hpp` (UART over a `regs` bus; a transmit wait is bounded and
-  counted).
+  MAIR layout compatible with EDK2's).
 
 The freestanding build (`qemu-aarch64` preset) compiles all of it with `src/`
 (vectors, exception dispatch, translation switch, console). A hosted build compiles only
@@ -79,22 +80,34 @@ syndrome and the registers, then panics.
 
 ## Several cores
 
-`start_cores(specs, count, entry, arg)` turns the cores named by MPIDR on with PSCI
-CPU_ON at a small entry routine (MMU off), which loads the boot core's MAIR, TCR, TTBR0,
-VBAR and SCTLR, then runs `entry(index, arg)` with interrupts enabled. Each core's
+`start_cores(specs, count, entry, arg)` turns the cores named by MPIDR on at a small
+entry routine (MMU off): with PSCI CPU_ON, or, for a spec with a `release` address (the
+tree's `spin-table` method), by writing the entry there, cleaning it to the point of
+coherency and waking the spinning core with SEV. A core entered at EL2 drops to EL1 as
+the boot core does; one entered at EL3 parks. The routine loads the boot core's MAIR, TCR,
+TTBR0, VBAR and SCTLR, then runs `entry(index, arg)` with interrupts enabled. Each core's
 stacks are mapped a second time in a window above the identity map
 (`aarch64::stack_window`, 1 MiB a core, an unmapped page below each stack), so no live
 block mapping is split (which would need break-before-make). Each core brings up its GIC
 CPU interface and timer, and routes its share of the v2m frame's SPIs to itself; GICv2
 reaches eight CPU interfaces, so at most seven cores are started. The core's own state is
-a block at TPIDR_EL1, set on the boot core too. `interrupt_core(core, line)` raises a
-line on another core by setting that core's SPI pending (after `dsb ishst`): the
-cross-core doorbell (`a64_smp_doorbell_qemu`). It uses the v2m SPIs, not SGIs, so a
-line means the same on every core and a device MSI and a doorbell share one path.
+a block at TPIDR_EL1, set on the boot core too. A machine without a GIC (the BCM2836)
+brings up its per-core controller through `machine_description::core_init`.
+
+`interrupt_core(core, line)` is the cross-core doorbell (decision 0059): it ORs the
+line's bit into the target's doorbell word, then raises SGI 0 at it (or calls
+`machine_description::wake`, the BCM2836 mailbox); the target's handler moves the word
+into its interrupt sink (`a64_smp_doorbell_qemu`, `kernel_doorbell_*_qemu`). One SGI
+carries every line, so any line below 64 can be raised and the other 15 SGIs stay free.
+
+Wired interrupts (a board's peripherals on GIC SPIs): `bind_spi(id, line, edge)` routes
+SPI `id` to the calling core and enables it, and the handler raises `line`; a level SPI
+is masked when it fires and `rearm_spi(line)` unmasks it once the driver has serviced
+the device. Up to `max_wired` (32) SPIs.
 
 ## Not supported
 
-More than eight cores, a core stopping (PSCI CPU_OFF), the spin-table method, EL2 entry, GICv3 and the ITS, ACPI on Arm, non-coherent DMA for virtio's rings (uncached memory), an IOMMU
+More than eight cores, a core stopping (PSCI CPU_OFF), running at EL2 (a core entered there drops to EL1), GICv3 and the ITS, ACPI on Arm, non-coherent DMA for virtio's rings (uncached memory), an IOMMU
 (SMMU), big-endian, a 16 or 64 KiB granule, power management beyond SYSTEM_OFF.
 
 ## Verification
@@ -103,9 +116,13 @@ More than eight cores, a core stopping (PSCI CPU_OFF), the spin-table method, EL
   `linux-aarch64` (qemu-user) the register read against `getauxval(AT_HWCAP)`, selecting
   the ARMv8 AES path.
 - Host tests: `aarch64_drivers_test` (page-table mapping, block splitting, permissions and
-  lookup; GICv2 initialization, enable, pending, acknowledge and end against a simulated
-  distributor and CPU interface; the v2m frame probe; PL011 transmit, a full FIFO bounded
-  and counted).
+  lookup, the window map). The GIC and PL011 drivers' tests are `hal/arm`'s `arm_test`.
+- Booted through `platforms/aarch64-kernel` (`qemu-aarch64-kernel`): all four cores on
+  raspi3b and raspi4b (spin table, entered at EL2), virt (PSCI by HVC) and xlnx-zcu102
+  (PSCI by SMC): `kernel_smp_*_qemu`, `kernel_doorbell_*_qemu` (SGI 0 on the GIC
+  machines, the BCM2836 mailbox on raspi3b) and `kernel_coherence_*_qemu` (an atomic
+  counter, a spinlock-protected counter and 300 barrier rounds over shared and per-core
+  lines on all four cores, no mismatch).
 - Booted through `platforms/aarch64-uefi` (`qemu-aarch64` preset, TCG): `a64_boot_smoke_qemu`,
   `a64_tick_demo_qemu` (timer interrupts, GIC-raised lines handed to a task, entropy), the
   five fault images (`a64_null_deref_qemu`, `a64_write_text_qemu`, `a64_exec_data_qemu`,

@@ -153,8 +153,9 @@ appear (check-deps enforces it). Each has its own
   built from source in `~/.local/opt/qemu-11.1.4` (the system QEMU is 8.2, without
   `raspi4b`); `qemu_run.py --arch aarch64-kernel --machine raspi3b|raspi4b|virt|xlnx-zcu102
   --dtb D --image X.img` boots an arm64 Image with `-kernel` (`--serial 1`: the Pi's mini
-  UART; `VTR_QEMU_PREFIX=/usr` runs the system QEMU; xlnx-zcu102 always does, the source
-  build has no pixman). QEMU makes no tree for the raspi and zcu102 machines: ours are
+  UART; `VTR_QEMU_PREFIX=/usr` runs the system QEMU; `--input TEXT --input-after REGEX`
+  types on the console). The build has pixman from headers unpacked in
+  `~/.local/opt/pixman-0.42.2-dev` (decision 0049), so xlnx-zcu102 runs on it too. QEMU makes no tree for the raspi and zcu102 machines: ours are
   `platforms/aarch64-kernel/dts/`, compiled by `tools/image-builder/dts2dtb.py` (there is
   no `dtc`). With the MMU off, memory is Device memory and an unaligned access faults
   (QEMU 11 enforces it, 8.2 did not): the profile builds with `-mstrict-align`.

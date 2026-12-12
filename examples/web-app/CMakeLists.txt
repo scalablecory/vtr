@@ -16,7 +16,53 @@ if(VTR_FREESTANDING)
   vtr_uefi_image(NAME web_app_uefi SOURCES uefi.cpp DEPS ${uefi_deps})
   vtr_uefi_image(NAME web_app_uefi_test SOURCES uefi.cpp DEPS ${uefi_deps})
   target_compile_definitions(web_app_uefi_test PRIVATE VTR_WEB_APP_TEST_SERVICES)
+  # The same app on the Intel NICs QEMU's q35 has (decision 0060): one image per NIC, chosen
+  # at compile time, each holding its own driver alone.
+  set(m1_intel_nics "")
+  if(VTR_UEFI_ARCH STREQUAL "x86_64")
+    set(m1_intel_nics e1000e igb)
+  endif()
+  foreach(nic IN LISTS m1_intel_nics)
+    string(TOUPPER ${nic} nic_upper)
+    set(nic_deps ${VTR_PLATFORM} http mdns dhcp netstack e1000 regs telemetry executor pools pci)
+    vtr_uefi_image(NAME web_app_uefi_${nic} SOURCES uefi.cpp DEPS ${nic_deps})
+    vtr_uefi_image(NAME web_app_uefi_${nic}_test SOURCES uefi.cpp DEPS ${nic_deps})
+    target_compile_definitions(web_app_uefi_${nic} PRIVATE VTR_WEB_APP_NIC_${nic_upper})
+    target_compile_definitions(web_app_uefi_${nic}_test PRIVATE VTR_WEB_APP_NIC_${nic_upper}
+      VTR_WEB_APP_TEST_SERVICES)
+  endforeach()
   if(VTR_BUILD_TESTS)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    foreach(nic IN LISTS m1_intel_nics)
+      # DHCP, mDNS, HTTP, ping and a link flap through the QEMU monitor, as m1_uefi.
+      add_test(NAME m1_uefi_${nic} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
+        uefi $<TARGET_FILE_DIR:web_app_uefi_${nic}_test>/web_app_uefi_${nic}_test.img
+        --arch x86_64 --nic ${nic})
+      add_test(NAME m1_uefi_${nic}_shipped COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
+        uefi $<TARGET_FILE_DIR:web_app_uefi_${nic}>/web_app_uefi_${nic}.img --shipped
+        --arch x86_64 --nic ${nic})
+      set_tests_properties(m1_uefi_${nic} m1_uefi_${nic}_shipped PROPERTIES
+        LABELS "netns;m1;qemu" TIMEOUT 240)
+    endforeach()
+    # Strict pay-for-use across NICs: each image carries its own driver and neither the
+    # other chip nor virtio-net.
+    if(m1_intel_nics)
+      add_test(NAME m1_footprint_uefi_e1000e COMMAND ${Python3_EXECUTABLE}
+        ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_app_uefi_e1000e>
+        --forbid "vtr::virtio::" --forbid "igb_chip" --forbid "vtr::uring::"
+        --forbid "serve_bulk" --forbid "vtr::block::"
+        --require "e1000e_chip" --require "vtr::net::stack" --require "vtr::platform::"
+        ${m1_forbid_ipv6})
+      add_test(NAME m1_footprint_uefi_igb COMMAND ${Python3_EXECUTABLE}
+        ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_app_uefi_igb>
+        --forbid "vtr::virtio::" --forbid "e1000e_chip" --forbid "vtr::uring::"
+        --forbid "serve_bulk" --forbid "vtr::block::"
+        --require "igb_chip" --require "vtr::net::stack" --require "vtr::platform::"
+        ${m1_forbid_ipv6})
+      set_tests_properties(m1_footprint_uefi_e1000e m1_footprint_uefi_igb PROPERTIES
+        LABELS "m1;footprint")
+    endif()
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME m1_uefi COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
       uefi $<TARGET_FILE_DIR:web_app_uefi_test>/web_app_uefi_test.img --arch ${VTR_UEFI_ARCH})
@@ -49,6 +95,8 @@ if(VTR_FREESTANDING)
       # or NVMe code.
       --forbid "vtr::block::" --forbid "vtr::partition::" --forbid "vtr::fat::"
       --forbid "vtr::exfat::" --forbid "blk_device" --forbid "vtr::nvme::"
+      # The Intel NIC drivers are other images' (decision 0060).
+      --forbid "vtr::e1000::"
       --require "vtr::virtio::" --require "vtr::net::stack" --require "vtr::platform::"
       --require "stack::on_tcp" ${m1_forbid_ipv6})
     add_test(NAME m1_footprint_uefi_test COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
@@ -106,6 +154,20 @@ else()
     add_test(NAME m1_sim_week COMMAND m1_sim "seven virtual days")
     set_tests_properties(m1_sim_week PROPERTIES LABELS "m1;sim;long" TIMEOUT 1800)
   endif()
+  # The Intel images' twins (decision 0060): the same scenarios on the e1000 driver over its
+  # register model; the fault matrix and /stats run here, the rest is the virtio twin's.
+  foreach(nic e1000e igb)
+    string(TOUPPER ${nic} nic_upper)
+    vtr_test(NAME m1_sim_${nic} SOURCES sim.cpp ARGS "fault matrix" LABELS "m1;sim"
+      DEPS http mdns dhcp netstack e1000 executor simulation pools random telemetry TIMEOUT 900)
+    if(TARGET m1_sim_${nic})
+      target_include_directories(m1_sim_${nic} PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
+        ${VTR_ROOT}/hal/e1000/tests)
+      target_compile_definitions(m1_sim_${nic} PRIVATE VTR_WEB_APP_SIM_${nic_upper})
+      add_test(NAME m1_sim_${nic}_stats COMMAND m1_sim_${nic} "/stats")
+      set_tests_properties(m1_sim_${nic}_stats PROPERTIES LABELS "m1;sim" TIMEOUT 120)
+    endif()
+  endforeach()
   if(TARGET web_app_linux AND VTR_BUILD_TESTS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME m1_linux_sockets COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py

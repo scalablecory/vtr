@@ -13,7 +13,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   set(VTR_KERNEL_LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/kernel.ld CACHE INTERNAL "")
   set(runtime ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/runtime.cpp)
   vtr_library(NAME aarch64-kernel KIND platform DEPS ${kernel_deps}
-    SOURCES src/entry.cpp src/board.cpp ${runtime})
+    SOURCES src/entry.cpp src/board.cpp src/smp.cpp ${runtime})
   set_source_files_properties(${runtime} PROPERTIES COMPILE_OPTIONS -fno-builtin)
 
   # The QEMU machines' trees (QEMU makes none for raspi3b, raspi4b or xlnx-zcu102).
@@ -45,12 +45,57 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     ARGS ${zcu102} EXPECT ${validated} "compatible: xlnx,zynqmp-zcu102" "console: Cadence"
     "interrupts: GICv2 .0xf9010000")
 
+  # Every core (decision 0037): by the spin table on raspi3b and raspi4b (entered at EL2),
+  # by PSCI on virt (HVC) and xlnx-zcu102 (SMC). The shared SMP demo (each core's executor,
+  # timer and self-interrupts at once; the doorbell between two cores: an SGI on a GIC, a
+  # BCM2836 mailbox on raspi3b) and the coherent-memory test on all four cores.
+  set(smp_demo ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/smp_demo.cpp)
+  vtr_kernel_image(NAME kernel_smp_demo SOURCES ${smp_demo} DEPS aarch64-kernel)
+  vtr_kernel_image(NAME kernel_doorbell_demo SOURCES ${smp_demo} DEPS aarch64-kernel sync)
+  target_compile_definitions(kernel_doorbell_demo PRIVATE VTR_SMP_DOORBELL)
+  vtr_kernel_image(NAME kernel_coherence_demo SOURCES demo/coherence_demo.cpp DEPS aarch64-kernel)
+  foreach(m IN ITEMS raspi3b raspi4b virt zcu102)
+    set(args ${${m}})
+    if(m STREQUAL "virt")
+      list(APPEND args --smp 4) # virt's cores are -smp's; the boards' are fixed at four
+    endif()
+    vtr_qemu_test(NAME kernel_smp_${m}_qemu IMAGE kernel_smp_demo TIMEOUT 120
+      ARGS ${args} EXPECT "smp: 4 of 4 cores started" "core 3: id [0-9]+, 20 of 20 handoffs"
+      "smp demo ok")
+    vtr_qemu_test(NAME kernel_doorbell_${m}_qemu IMAGE kernel_doorbell_demo TIMEOUT 120
+      ARGS ${args} EXPECT "smp doorbell: 2000 and 2000 of 2000 messages" "smp doorbell ok")
+    vtr_qemu_test(NAME kernel_coherence_${m}_qemu IMAGE kernel_coherence_demo TIMEOUT 120
+      ARGS ${args} EXPECT "coherence: 4 of 4 cores started"
+      "atomic 80000 and locked 80000 of 80000, 300 rounds, 0 mismatches" "coherence ok")
+  endforeach()
+
   # The BCM2835 drivers on raspi3b: interrupts through both controllers, the system timer,
   # the firmware's property channel, the RNG as the entropy source, the PM block.
   vtr_kernel_image(NAME kernel_bcm_demo SOURCES demo/bcm_demo.cpp DEPS aarch64-kernel)
   vtr_qemu_test(NAME kernel_bcm_raspi3b_qemu IMAGE kernel_bcm_demo TIMEOUT 60
     ARGS ${raspi3b} EXPECT "system timer: 5 of 5 matches by interrupt"
     "generic timer: woke [0-9]+ times" "entropy: bcm2835-rng, 64 bytes" "bcm demo ok")
+  # The console UART's interrupt through bind_irq: a GIC SPI on raspi4b, virt and
+  # xlnx-zcu102, a BCM2835 line on raspi3b. The PL011 as an interrupt-driven byte stream
+  # (hal/arm pl011_stream.hpp) in loopback; then a line typed on the host read through the
+  # receive interrupt (the Cadence UART's on xlnx-zcu102). QEMU's raspi4b wires no
+  # system-timer line to the GIC, so the UARTs are its wired-interrupt test.
+  vtr_kernel_image(NAME kernel_uart_demo SOURCES demo/uart_demo.cpp
+    DEPS aarch64-kernel arm cadence pools)
+  vtr_kernel_image(NAME kernel_uart_input_demo SOURCES demo/uart_demo.cpp
+    DEPS aarch64-kernel arm cadence pools)
+  target_compile_definitions(kernel_uart_input_demo PRIVATE VTR_UART_INPUT)
+  foreach(m IN ITEMS raspi3b raspi4b virt zcu102)
+    if(NOT m STREQUAL "zcu102")
+      vtr_qemu_test(NAME kernel_uart_${m}_qemu IMAGE kernel_uart_demo TIMEOUT 120
+        ARGS ${${m}} EXPECT "uart: 64 of 64 round trips, 0 bad, end of file after the BREAK"
+        "1 breaks, 0 errors, 0 overruns" "uart demo ok")
+    endif()
+    vtr_qemu_test(NAME kernel_uart_input_${m}_qemu IMAGE kernel_uart_input_demo TIMEOUT 120
+      ARGS ${${m}} --input "typed on the host\\n" --input-after "uart: ready for a line"
+      EXPECT "uart: received line 'typed on the host'" "uart demo ok")
+  endforeach()
+
   # The mini UART as the console, as on a Pi 3 whose PL011 serves Bluetooth: the tree's
   # stdout-path names serial1, QEMU's second serial port (--serial 1).
   vtr_dtb(NAME raspi3b_mini_uart SOURCE ${CMAKE_CURRENT_LIST_DIR}/dts/raspi3b.dts

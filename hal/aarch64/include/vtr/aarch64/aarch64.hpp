@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <string_view>
 #include <vtr/aarch64/cpu.hpp>
-#include <vtr/aarch64/gicv2.hpp>
+#include <vtr/arm/gicv2.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/exec/interrupt.hpp>
@@ -23,6 +23,8 @@
 
 namespace vtr::aarch64 {
 
+namespace gic = arm::gic; // hal/arm's GICv2 driver
+
 // --- what the firmware's description gives the machine ------------------------------------
 struct machine_description {
   std::uint64_t uart = 0;           // PL011 registers (0: another console, or none)
@@ -32,16 +34,23 @@ struct machine_description {
   bool psci_hvc = true;             // PSCI conduit: HVC, else SMC
   bool psci = false;                // PSCI present
   // A machine without a GIC (the BCM2836 per-core controller of raspi3b) takes its own
-  // interrupts: setup leaves the GIC alone and an IRQ calls this, which reports through
-  // timer_interrupt and device_interrupt. Null with a GIC.
+  // interrupts: setup leaves the GIC alone and an IRQ calls `irq`, which reports through
+  // timer_interrupt, device_interrupt and doorbell_interrupt. `core_init` runs on each
+  // core start_cores starts (with its MPIDR), before its interrupts are unmasked: it
+  // routes that core's timer and doorbell to it. `wake` raises the doorbell interrupt on
+  // the core with that MPIDR (this one included). All null with a GIC.
   void (*irq)() noexcept = nullptr;
+  void (*core_init)(std::uint64_t mpidr) noexcept = nullptr;
+  void (*wake)(std::uint64_t mpidr) noexcept = nullptr;
 };
 
 // For a machine_description::irq handler: the virtual timer fired (masked until the next
 // idle wait arms it, and counted), and line `line` of this core's interrupt sink was
-// raised (counted; a line past 63 is counted as foreign).
+// raised (counted; a line past 63 is counted as foreign), and this core's doorbell rang
+// (the lines interrupt_core raised are moved to its sink; counted as a device interrupt).
 void timer_interrupt() noexcept;
 void device_interrupt(unsigned line) noexcept;
+void doorbell_interrupt() noexcept;
 // An interrupt the handler did not recognize, counted as foreign; a spurious entry.
 void foreign_interrupt() noexcept;
 void spurious_interrupt() noexcept;
@@ -138,25 +147,36 @@ inline constexpr std::uint64_t stack_window = std::uint64_t{0xff} << 40;
 struct core_spec {
   std::uint64_t mpidr = 0;
   std::byte* memory = nullptr; // core_memory_bytes, 4 KiB aligned, identity mapped RAM
+  // The device tree's cpu-release-addr when the core's enable-method is "spin-table"
+  // (the Raspberry Pi firmware's, and QEMU's raspi machines'); 0 for PSCI.
+  std::uint64_t release = 0;
 };
 using core_entry = void (*)(unsigned index, void* arg) noexcept;
-// Starts the cores in `cores` (at most max_started_cores) with PSCI CPU_ON (smp.cpp:
-// linked only into images that call it), on the boot core, once. The v2m SPIs are shared
-// out: with n = count + 1 cores, each index i owns lines() = total / n of them, from
-// base + i * lines() (the boot core keeps the first share, so its drivers must use lines
-// below it), each routed to its own core. A started core takes the next index (1, 2,
-// ...), enables its MMU on the boot core's tables, its FP/SIMD unit, exception vectors,
-// GIC CPU interface and timer, and runs `entry(index, arg)` with interrupts enabled on its
-// own stacks; if entry returns the core waits for interrupts with them masked. A core
-// PSCI refuses is skipped; one PSCI turned on that has not reached its entry within 2 s
-// panics (nothing can stop it, and it may yet run on the memory and interrupts it was
-// given). Returns the number started; 0 without PSCI.
+// Starts the cores in `cores` (at most max_started_cores) on the boot core, once
+// (smp.cpp: linked only into images that call it): by PSCI CPU_ON, or for a core with a
+// release address by the spin table (Linux's arm64 booting protocol: the entry's physical
+// address is written there, cleaned to the point of coherency, and an SEV wakes the
+// core; it may enter at EL2, and is brought to EL1 as the boot core was). The v2m SPIs
+// are shared out: with n = count + 1 cores, each index i owns lines() = total / n of
+// them, from base + i * lines() (the boot core keeps the first share, so its drivers must
+// use lines below it), each routed to its own core. A started core takes the next index
+// (1, 2, ...), enables its MMU on the boot core's tables, its FP/SIMD unit, exception
+// vectors, GIC CPU interface (or the board's core_init) and timer, and runs
+// `entry(index, arg)` with interrupts enabled on its own stacks; if entry returns the
+// core waits for interrupts with them masked. A core PSCI refuses is skipped (without
+// PSCI, every PSCI core is); one turned on or released that has not reached its entry
+// within 2 s panics (nothing can stop it, and it may yet run on the memory and
+// interrupts it was given). Returns the number started.
 unsigned start_cores(const core_spec* cores, unsigned count, core_entry entry, void* arg) noexcept;
-// Raises interrupt line `line` on core `core` (sets that core's SPI pending; it is routed
-// there), from any core: the cross-core doorbell (M3 review M3A-6). Stores before the
-// call are visible to that core when it takes the interrupt. Reaches the started cores
-// once start_cores has returned; false for a core not running or a line past its share.
+// Raises interrupt line `line` (0 to 63) on core `core`, from any core, this one
+// included: the cross-core doorbell (M3 review M3A-6). The line's bit goes into that
+// core's doorbell word, and SGI doorbell_sgi (or the board's wake) interrupts it; its
+// handler moves the bits to the core's interrupt sink (kept until it has one). Stores
+// before the call are visible to that core when it takes the interrupt. Reaches the
+// started cores once start_cores has returned; false for a core not running or a line
+// past 63.
 bool interrupt_core(unsigned core, unsigned line) noexcept;
+inline constexpr std::uint32_t doorbell_sgi = 0;
 
 // --- interrupts ----------------------------------------------------------------------------
 // Line L of the interrupt sink is v2m SPI base + L (edge-triggered, routed to this core).
@@ -172,14 +192,29 @@ struct gic_lines {
   void set_sink(exec::interrupt_source* s) noexcept { set_interrupt_sink(s); }
 };
 static_assert(machine::interrupt_lines<gic_lines, exec::interrupt_source>);
-// Raises `line` through the distributor (GICD_SGIR cannot target an SPI; this sets the
-// SPI pending, GICD_ISPENDR): the same path a device MSI takes after the frame.
+// Raises `line` on this core: for a line in this core's v2m share, through the
+// distributor (GICD_SGIR cannot target an SPI; this sets the SPI pending, GICD_ISPENDR),
+// the same path a device MSI takes after the frame; otherwise (no v2m frame: raspi4b,
+// xlnx-zcu102, raspi3b) through this core's doorbell, as interrupt_core does.
 void self_interrupt(unsigned line) noexcept;
 // Interrupts this core has taken. The sink, lines, messages and idle wait here are this
 // core's too: each core sets its own sink.
-// `foreign`: SPIs outside this core's share, ended with no effect (gic::taken).
+// `foreign`: interrupts no one on this core claimed (SPIs outside its share, unbound
+// wired lines), ended with no effect (gic::taken).
 using interrupt_counts = gic::taken;
 interrupt_counts interrupts_taken() noexcept;
+
+// Wired interrupts on the GIC: SPI `id` (32 up, not a v2m line) raises line `line` (0 to
+// 63) of the calling core's interrupt sink; it is configured edge-triggered or
+// level-sensitive, routed to this core and enabled. A level-sensitive SPI is disabled when
+// it is taken (the device holds it asserted until its driver services it, which would
+// otherwise interrupt again at once) and enabled again by rearm_spi; an edge SPI stays
+// enabled. At most max_wired bindings, made once each; false without a GIC, for an ID
+// out of range, a v2m line, an ID already bound, a line past 63 or a full table.
+inline constexpr unsigned max_wired = 32;
+bool bind_spi(std::uint32_t id, unsigned line, bool edge) noexcept;
+// Enables again the level-sensitive SPIs bound to `line` on this core.
+void rearm_spi(unsigned line) noexcept;
 
 // The blocking event source for the run loop: arms the virtual timer at the deadline and
 // waits for an interrupt (WFI). Returns at once if a device line is already pending.

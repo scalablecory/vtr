@@ -82,11 +82,11 @@ def qemu_command_riscv32(image, smp=1, semihosting=True):
 
 # The QEMU built from source for the board machines (decision 0049): QEMU 8.2 has no
 # raspi4b. The kernel-image profile runs its machines on it; the older profiles keep the
-# system QEMU unless VTR_QEMU_PREFIX names another. The build has no pixman (its headers
-# are not installed), so it lacks xlnx-zcu102, which runs on the system QEMU until a
-# rebuild with pixman (phase 13b).
+# system QEMU unless VTR_QEMU_PREFIX names another. xlnx-zcu102 needs pixman: the build
+# is configured with the pixman headers of Ubuntu's libpixman-1-dev unpacked into the
+# user directory (design/hardware/qemu-boards.md), linking the system's libpixman.
 PINNED_QEMU = os.path.expanduser('~/.local/opt/qemu-11.1.4')
-PINNED_MACHINES = ('raspi3b', 'raspi4b', 'virt')
+PINNED_MACHINES = ('raspi3b', 'raspi4b', 'virt', 'xlnx-zcu102')
 
 
 def qemu_binary(name, arch, machine=None):
@@ -114,8 +114,11 @@ KERNEL_MACHINES = {
 }
 
 
-def qemu_command_kernel(image, machine, dtb=None, serial=0, semihosting=True):
+def qemu_command_kernel(image, machine, dtb=None, serial=0, semihosting=True, smp=1):
     cmd = [qemu_binary('qemu-system-aarch64', 'aarch64-kernel', machine)] + KERNEL_MACHINES[machine]
+    # virt takes its core count from -smp (and writes it into its tree); the boards' are fixed.
+    if machine == 'virt' and smp > 1:
+        cmd += ['-smp', str(smp)]
     cmd += ['-display', 'none', '-no-reboot', '-nic', 'none']
     # Serial port `serial` (0: the PL011 or Cadence UART 0; 1: the raspi's mini UART) is
     # the console; the ports before it go nowhere.
@@ -137,7 +140,7 @@ def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'
                  smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
                  serial=0, drives=(), nvme_drives=()):
     if arch == 'aarch64-kernel':
-        return qemu_command_kernel(image, machine, dtb, serial, semihosting) + \
+        return qemu_command_kernel(image, machine, dtb, serial, semihosting, smp) + \
             drive_args(drives, nvme_drives)
     if arch == 'cortex-m':
         return qemu_command_cortex_m(image)
@@ -194,7 +197,7 @@ class Guest:
 
     def __init__(self, image, netdev=None, mac=None, echo=True, cpu='host', arch='x86_64',
                  smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
-                 serial=0, drives=(), nvme_drives=()):
+                 serial=0, drives=(), nvme_drives=(), input_text=None, input_after=None):
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
         vars_copy = os.path.join(self.tmp, 'vars.fd')
         if arch not in MCU_ARCHES:
@@ -207,13 +210,27 @@ class Guest:
                                                   semihosting=semihosting, machine=machine,
                                                   devices=devices, dtb=dtb, serial=serial,
                                                   drives=drives, nvme_drives=nvme_drives),
-                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                     stderr=subprocess.STDOUT)
+                                     stdin=subprocess.PIPE if input_text else subprocess.DEVNULL,
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.input_text = input_text
+        self.input_after = input_after
         self.output = ''
         self.lock = threading.Lock()
         self.echo = echo
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
+        if input_text:
+            threading.Thread(target=self._type, daemon=True).start()
+
+    def _type(self):
+        """Sends input_text to the console once the guest printed input_after."""
+        if self.input_after and not self.wait_for(self.input_after, 600):
+            return
+        try:
+            self.proc.stdin.write(self.input_text.encode())
+            self.proc.stdin.flush()
+        except (BrokenPipeError, ValueError):
+            pass
 
     def _read(self):
         for raw in iter(lambda: self.proc.stdout.readline(), b''):
@@ -302,13 +319,17 @@ def main():
                          'by reset or power-off)')
     ap.add_argument('--device', action='append', default=[],
                     help='an extra QEMU -device (repeatable)')
+    ap.add_argument('--input', help='text typed into the console (backslash escapes: \\n)')
+    ap.add_argument('--input-after', help='type --input once the output matches this regex')
     args = ap.parse_args()
+    input_text = args.input.encode().decode('unicode_escape') if args.input else None
     machine = args.machine or ('raspi3b' if args.arch == 'aarch64-kernel' else 'q35')
     if (args.arch == 'aarch64-kernel') != (machine in KERNEL_MACHINES):
         ap.error('machine %s does not go with --arch %s' % (machine, args.arch))
     g = Guest(args.image, args.netdev, cpu=args.cpu, arch=args.arch, smp=args.smp,
               queues=args.queues, semihosting=not (args.halts or args.no_semihosting),
-              machine=machine, devices=args.device, dtb=args.dtb, serial=args.serial)
+              machine=machine, devices=args.device, dtb=args.dtb, serial=args.serial,
+              input_text=input_text, input_after=args.input_after)
     try:
         if args.halts:
             return halts(g, args)

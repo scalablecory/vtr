@@ -7,7 +7,8 @@
 // identity page tables, the generic timer; a GICv2, or the BCM2836 per-core controller
 // with the BCM2835 one chained to it), the console (PL011, BCM2835 mini UART or Cadence
 // UART) and the memory the tree names, then calls the application's
-// `vtr::platform::app_main`. One core.
+// `vtr::platform::app_main` on the boot core; `start_cores` starts the others by the
+// tree's enable-method (spin table or PSCI; decision 0059).
 //
 // The arch-neutral names at the end are decision 0036's, as on aarch64-uefi.
 #pragma once
@@ -60,14 +61,28 @@ struct frame_counters {
 };
 frame_counters default_frames() noexcept;
 
-// --- cores ---------------------------------------------------------------------------------
-// One core for now: starting the others by spin table (raspi) or PSCI is a phase-13b
-// item still open.
-inline constexpr unsigned max_cores = 1;
+// --- cores (decision 0037; src/smp.cpp, linked only into images that start cores) ----------
+// The boot core and the seven a GICv2 can route to.
+inline constexpr unsigned max_cores = 1 + aarch64::max_started_cores;
+// The device tree's cpu nodes this platform can start (enable-method "psci" with PSCI in
+// the tree, or "spin-table" with a cpu-release-addr), the boot core included, at most
+// max_cores.
+unsigned cores() noexcept;
+// This core's index: 0 for the boot core, 1 to n - 1 for the cores start_cores started.
 using aarch64::this_core;
+// The firmware's id of this core (MPIDR_EL1's affinity fields).
 inline std::uint64_t this_core_id() noexcept { return aarch64::this_mpidr(); }
 using aarch64::interrupt_counts;
 using aarch64::interrupts_taken;
+using core_main = void (*)(unsigned core) noexcept;
+// As on aarch64-uefi: starts up to n - 1 more cores running main(core), by PSCI or the
+// spin table as each cpu node says, memory from memory(), once, from the boot core.
+// Returns the cores running, the boot core included. On the BCM2836 controller (raspi3b)
+// the BCM2835's interrupts (bind_irq) stay on the boot core.
+unsigned start_cores(unsigned n, core_main main) noexcept;
+// Raises `line` on core `core` from any core (the cross-core doorbell: an SGI on a GIC,
+// a BCM2836 mailbox on raspi3b).
+using aarch64::interrupt_core;
 
 // --- boot information ----------------------------------------------------------------------
 struct boot_info {
@@ -87,10 +102,13 @@ void print_boot_timing() noexcept;
 
 // --- board interrupts ----------------------------------------------------------------------
 // A device's wired interrupt (its device tree specifier) raises sink line `line` (0 to
-// 63, below msi lines in use) through the board's controller: on the BCM2836/BCM2835 pair
-// the line is masked when it fires, and `rearm_irq` unmasks it once the driver has
-// serviced the device (a level-triggered line would otherwise fire again at once). False
-// for a controller or specifier this platform does not route yet (GIC SPIs: open item).
+// 63, below the msi lines in use) of the calling core through the board's controller:
+// a GIC SPI (`<0 n flags>`, rising edge or high level; aarch64::bind_spi), or a BCM2835
+// line (`<bank irq>`, delivered on the boot core). A level-triggered line is masked when
+// it fires, and `rearm_irq` unmasks it once the driver has serviced the device (it would
+// otherwise fire again at once); an edge line needs no rearm. False for a controller or
+// specifier this platform does not route (a PPI, a falling edge or low level, another
+// controller's specifier), or a line bound already.
 bool bind_irq(const devicetree::blob::specifier& s, unsigned line) noexcept;
 void rearm_irq(unsigned line) noexcept;
 
