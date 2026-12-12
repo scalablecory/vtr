@@ -167,8 +167,10 @@ copied.
       `sdhci_test` against a register model (`tests/sim_sdhci.hpp`) with the block
       contract over it, `sdhci_status_fuzz`; on QEMU raspi3b `rpi_3b_sd_qemu` (the card
       identified, 337 blocks read and checked, a write read back) and
-      `rpi_3b_no_card_qemu`. Gaps: SDHOST not written (no composition needs it while the
-      card is on the SDHCI); SDMA/ADMA not done; adversarial review not run.
+      `rpi_3b_no_card_qemu`, and its simulated twin `rpi_3b_sd_sim` (the demo's checks,
+      `demo/sd_check.hpp`, over the register model). Reviewed 2026-12-12 (P13BS-4, 8, 17
+      fixed: "Fixes for the SD/LAN95xx review" below). Gaps: SDHOST not written (no
+      composition needs it while the card is on the SDHCI); SDMA/ADMA not done.
 - [ ] DWC2 USB host. Device (gadget) mode for Zero 2 W's OTG port is optional.
       Partial: `hal/dwc2` (decision 0070) in buffer DMA mode: control, bulk and interrupt
       transfers, cancellation, port loss, bounce buffers; `dwc2_test` against a register
@@ -210,7 +212,8 @@ copied.
       the shared packet contract over the simulated host and over the DWC2 model, and
       over usb-net on QEMU (`m1_rpi_zero_2w`, `m1_rpi_3b`); reviewed 2026-12-12 (P13BU-2,
       4, 5 fixed). The HID boot keyboard is `usb::hid::keyboard` (`usb_hid_test` against
-      a keyboard model; reports in `usb_descriptor_fuzz`). Gaps: the keyboard not run
+      a keyboard model; reports in `usb_descriptor_fuzz`); reviewed 2026-12-12 (P13BS-6,
+      10, 11, 19 fixed). Gaps: the keyboard not run
       against QEMU's `usb-kbd` (the test runner cannot send key events yet); mass storage
       and NCM not started; no ECM transmit deadline (P13BU-12).
 - [ ] SD memory card protocol under `block`: initialization, speed modes and block I/O
@@ -220,8 +223,9 @@ copied.
       SDHC/SDXC cards, CSD/CID, single and multi-block I/O with CMD12 and the busy wait,
       recovery after failures and cancellation, every error above, the block contract
       (`sd_test` over a card model, `sdhci_test` behind the SDHCI model), `sd_response_fuzz`;
-      on raspi3b `rpi_3b_sd_qemu`. Gaps: speed modes above default speed (CMD6, UHS)
-      not done; no `sdhci-pci` composition yet; adversarial review not run.
+      on raspi3b `rpi_3b_sd_qemu`. Reviewed 2026-12-12 (P13BS-1, 2, 3, 9, 14, 15, 16
+      fixed). Gaps: speed modes above default speed (CMD6, UHS) not done; no `sdhci-pci`
+      composition yet.
 - [ ] SDIO bus and function protocol, against a simulated SDIO function written from the
       SDIO simplified specification.
 - [ ] SPI NOR flash (JEDEC SFDP) on QEMU's emulated flash; the raw flash item of phase
@@ -232,9 +236,12 @@ copied.
       controller: bring-up, the address given or the EEPROM's, one frame per transfer,
       PHY link interrupts; `lan95xx_test` against a function model
       (`tests/sim_lan95xx.hpp`) with the packet contract at 64- and 512-byte packets,
-      `lan95xx_rx_fuzz`. Gaps: not selected by the `rpi-3b` composition (QEMU has no
-      LAN95xx; the image stays on CDC-ECM), no independent model or board run;
-      adversarial review not run.
+      `lan95xx_rx_fuzz`; halted endpoints cleared, `stop()`, `idle()` and disconnects.
+      Reviewed 2026-12-12 (P13BS-5, 7, 10, 11, 12, 18). Gaps: not selected by the
+      `rpi-3b` composition (QEMU has no LAN95xx; the image stays on CDC-ECM; the twin
+      passes over the model on hub port 1, as the image must on a board); no independent
+      model or board run; the TX zero-length packet and the device's RX zero-length
+      packet rest on the USB rule, not the datasheet (P13BS-5, 7: decision 0081).
 
 ## Ethernet MACs and PHYs
 
@@ -376,6 +383,89 @@ without it, shown with `tools/mutate.py` (linux-gcc).
 - [x] P13BU-16: `host.hpp`, `dwc2.hpp`, `cdc_ecm.hpp`, `hub.hpp`, the usb, dwc2 and board
       READMEs and decision 0070 (still proposed: P13BU-11, 12 open) match the code.
 
+## Fixes for the SD/LAN95xx review (2026-12-12)
+
+`plan/reviews/2026-12-12-p13b-sd-lan95xx.md` (SD card driver, SDHCI, LAN95xx, the HID
+keyboard, the Pi twins). Each fix has a test that fails without it, shown with
+`tools/mutate.py` (linux-gcc; the mutations are listed in the READMEs).
+
+- [x] P13BS-1 (sd): every CMD13 after a write is checked for error bits, in `prg` and
+      back in `tran` (clear-on-read bits); the write succeeds only if none was seen
+      (`sd_test` "programming error in a status read while the card is in prg", "... back
+      in tran", "error bit a CMD13 reports during programming").
+- [x] P13BS-2 (sd): CMD55 ignores ILLEGAL_COMMAND and COM_CRC_ERROR (the previous
+      command's: a version 1 card's unanswered CMD8); other error bits still fail
+      (`sd_test` "version 1 card reporting CMD8"; the card model sets the bit).
+- [x] P13BS-3 (sd): `init()` refused while a request runs changes nothing (`sd_test`
+      "init refused while a read runs").
+- [x] P13BS-4 (sdhci, sd): a request submitted to a host not running (after `shutdown()`)
+      completes with `closed` at the next `poll()`, canceled or not, returning its lease;
+      `sd::card`'s command limit is documented as relying on a polled host, which hal/sdhci
+      now always completes (`sdhci_test` "request after shutdown", "card driver over a
+      shut-down host fails at once").
+- [x] P13BS-5 (lan95xx): partial: a transfer of whole packets ends with a zero-length
+      packet (USB 2.0 5.8.3), no pad byte; the model requires exactly the bytes TX command
+      A describes, so it no longer encodes the driver's assumption (`lan95xx_test` "ends
+      with a zero-length packet", "needs two free slots"). Gap: Microchip's datasheets
+      could not be fetched (microchip.com refused, mirrors not allowed), so decision 0081
+      (still proposed) records the reasoning without a datasheet citation; a board
+      (phase 15) or the datasheet settles it.
+- [x] P13BS-6 (hid): a usage repeated in one report is one press and one release (`usb_hid_test`
+      "repeated in one report").
+- [ ] P13BS-7 (lan95xx): partial: the model can leave out its RX zero-length packet
+      (`rx_zlp`), and the driver then loses the frame that joined the transfer, never
+      misframes one (`lan95xx_test` "without the device's zero-length packet"). Open:
+      whether the device sends it is unverified (decision 0081, README hazard).
+- [x] P13BS-8 (sdhci): the inhibit wait is bounded in time (`inhibit_limit`, 750 ms by the
+      clock `init` now takes), not polls (`sdhci_test` "inhibit_limit": 300000 polls do
+      not fail it, the limit does, not before).
+- [x] P13BS-9 (sd): a request that timed out or found the card gone marks it lost; the next
+      one checks the card at its address and identifies it again unless it answers in
+      `tran` (`reidentified`) (`sd_test` "pulled and put back where there is no card
+      detect", "removed and inserted where the slot reports", "only timed out once").
+- [x] P13BS-10 (hid, lan95xx): halted endpoints are cleared (CLEAR_FEATURE(ENDPOINT_HALT),
+      toggle to DATA0): the keyboard's interrupt IN, the LAN95xx bulk IN (once per
+      receive), bulk OUT and interrupt endpoints (`usb_hid_test` "halted endpoint is
+      cleared"; `lan95xx_test` "halted bulk IN", "halted bulk OUT", "halted interrupt
+      endpoint"). Partial for the keyboard: its model does not check the toggle.
+- [x] P13BS-11 (hid, lan95xx): the keyboard takes interrupt endpoints of 8 to 64 bytes
+      (`find_keyboard` and `start`), the LAN95xx an interrupt endpoint of 4 to 64 bytes
+      (`usb_hid_test` "more than 64 bytes"; `lan95xx_test` "outside 4 to 64 bytes").
+- [x] P13BS-12 (lan95xx): `stop()` refuses new work and cancels every transfer of the
+      device's (sends, receives, halt clears); a `not_connected` completion marks the
+      device gone (`disconnected()`) and stops it; `idle()` says when the host has
+      completed everything, and `start()` refuses before that (`lan95xx_test` "stop
+      cancels sends and receives", "gone from the bus"). Partial: no composition selects
+      the driver (QEMU has no LAN95xx); the 3B twin now passes over it on hub port 1.
+- [x] P13BS-13 (Pi twins): partial: the USB path (`find_ecm` with the hub's
+      `enumerate_port` loop, `find_function`, `watch_link`, the `ecm` and `dwc2` counter
+      groups, the board name) moved from `rpi.cpp` into `examples/web-app/rpi_usb.hpp`,
+      which `rpi.cpp` and `sim_rpi.cpp` both compile; the 3B twin's port 1 holds the
+      LAN9514's Ethernet function (the lan95xx model) as on a board, and the twin checks
+      the image's serial lines. The `rpi_3b_sd` image's checks moved into
+      `platforms/aarch64-kernel/demo/sd_check.hpp`, run by the new twin `rpi_3b_sd_sim`
+      over the SDHCI model. Gaps (in `sim_rpi.cpp`'s header): the twin polls the
+      controller every pass (not on its interrupt), DMA through `host_dma` (no cache
+      maintenance, no dma-ranges window), heap coroutine frames, no 30 s counter dump or
+      test services; the SD twin does not cover the GPIO routing or interrupt binding.
+- [x] P13BS-14 (sd): a failed read returns the lease as it came, partial blocks trimmed
+      (`sd_test` "failed read returns the lease").
+- [x] P13BS-15 (sd): CMD3's R6 status bits fail init (`sd_test` "R6 fail init").
+- [x] P13BS-16 (sd): the two surviving card mutations killed (the final CMD13's errors:
+      "back in tran"; APP_CMD: "CMD55 the card does not take", the model's
+      `cmd55_without_app_cmd`).
+- [x] P13BS-17 (sdhci): the three surviving controller mutations killed: the model holds
+      the DAT line after a canceled read until it is reset ("canceled read resets the DAT
+      line"), stale status before a command ("stale completion status"), an early
+      Transfer Complete (`end_transfer_after`; "Transfer Complete before every block").
+- [x] P13BS-18 (lan95xx): the over-long discard is tested across two filled requests and
+      a tail that reads like a frame ("fills the request").
+- [x] P13BS-19 (hid): POSTFail and ErrorUndefined, alone or among keys, keep the state
+      ("POSTFail and ErrorUndefined"; the mutation narrowing the error range is killed).
+
+Benchmarks (sd, sdhci, lan95xx): not recorded; the machine's load was 28 to 37 during
+this work, and the READMEs still say "to be recorded on a quiet machine".
+
 ## Virtual machines (from the gap review; Claude, under the delegation, 2026-12-11)
 
 - [ ] virtio-console: an out-of-band channel on VMs that is not the UART, because
@@ -396,9 +486,11 @@ without it, shown with `tools/mutate.py` (linux-gcc).
       (`examples/web-app/rpi.cpp`): `m1_rpi_3b` and `m1_rpi_3b_shipped` (DHCP, mDNS,
       HTTP, ping in the netns lab), `rpi_3b_no_function_qemu`, `rpi_3b_empty_hub_qemu`,
       `rpi_3b_bench_qemu`, `rpi_3b_footprint`. Reviewed 2026-12-12 (P13BU-1, 3, 8 fixed).
-      Gaps: SD block reads, LAN95xx (not started), no link-flap test (usb-net models no
-      link changes), no recovery after a USB loss (P13BU-11), no simulated twin
-      (P13BU-14).
+      SD block reads are the separate `rpi_3b_sd` image (`rpi_3b_sd_qemu`, twin
+      `rpi_3b_sd_sim`). The twin (`m1_sim_rpi_3b`) compiles the image's USB path
+      (`examples/web-app/rpi_usb.hpp`, P13BS-13). Gaps: SD not in the web image, LAN95xx
+      not selected, no link-flap test on QEMU (usb-net models no link changes), no
+      recovery after a USB loss (P13BU-11).
 - [ ] `platforms/rpi-zero-2w` on `raspi3b`: the same silicon composed as another board,
       with no hub and USB Ethernet on the OTG port. This shows that board and silicon
       are separate. Partial: the same source with no hub linked (`rpi_zero_2w_footprint`

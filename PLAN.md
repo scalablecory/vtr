@@ -23,7 +23,8 @@ update the date here, all in the same commit. When a phase is done, its file mov
 `plan/done/`.
 
 Last updated: 2026-12-12 (phase 13b: USB host stack, DWC2 and the Pi 3B and Zero 2 W
-compositions on QEMU raspi3b, their simulated twins, SD cards over the SDHCI, LAN95xx; phase 11: the QUIC review's findings fixed; M4's web
+compositions on QEMU raspi3b, their simulated twins, SD cards over the SDHCI, LAN95xx, and
+the SD/LAN95xx review's fixes; phase 11: the QUIC review's findings fixed; M4's web
 application over HTTPS and its review fixes).
 
 ## Status
