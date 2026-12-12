@@ -46,10 +46,11 @@ TEST_CASE("tsc: a calibration whose stalls fail gives 0, not a garbage frequency
            }),
            0u);
   // A stall that succeeds: a busy wait of about 10 ms of TSC. A preemption around it
-  // stretches what is timed (it failed so on a loaded machine, 2026-12-10), so the least
-  // of five tries counts.
+  // stretches what is timed (it failed so on a loaded machine, 2026-12-10, and again with
+  // five tries at load 57, 2026-12-11), so the least of up to 200 tries counts, stopping
+  // at the first in range (at most about 6 s).
   std::uint64_t hz = UINT64_MAX;
-  for (int i = 0; i < 5; ++i)
+  for (int i = 0; i < 200 && hz >= 2'100'000'000u; ++i)
     hz = std::min(hz, x86_64::time_tsc([](std::uint64_t) {
                     const std::uint64_t t0 = x86_64::cpu::rdtsc();
                     while (x86_64::cpu::rdtsc() - t0 < 20'000'000) {
