@@ -187,3 +187,8 @@ whether third-party co-processor firmware and test peers are acceptable for them
   abandoned." Decision 0053 and section J now say so: the awaiter's destructor
   detects it and panics; early stop is cancel, then await. `closed()` left the
   concept, since nothing needs it any more.
+- 2026-12-11: the owner: "i think concurrent reads shouldn't be supported for
+  streams. for block devices and datagram streams, concurrent reads is fine."
+  Written into decision 0053 (a second stream read while one is outstanding is a
+  usage error). Still unanswered: whether `read_into` takes a lent span in place of
+  a lease.

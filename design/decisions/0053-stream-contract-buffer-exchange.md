@@ -63,6 +63,11 @@ away. A sender knows both, so it supplies the bytes and lends them.
 - `read(token)`: the next received bytes as the active region of a lease that becomes
   the caller's. An empty lease is the end of the stream. It waits while the receive
   queue is empty. Canceling it is local: no bytes are lost, they stay queued.
+- One read at a time (the owner, 2026-12-11): a stream does not support concurrent
+  reads, since they have no meaningful order. Calling `read` or `read_into` while
+  one is outstanding is a usage error and panics. Datagram sockets and block devices
+  do support concurrent reads: each datagram is whole, and each block read names
+  its own blocks.
 - Flow control is the receive queue: a reader that stops reading stops the stream
   receiving (TCP window, no re-armed receive, withheld QUIC or HTTP/2 credit).
 - A received lease is sliced by decision 0052's windows, views and counted parts.
